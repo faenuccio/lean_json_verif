@@ -1,0 +1,15 @@
+name = "lean_json_verif"
+version = "0.1.0"
+defaultTargets = ["lean_json_verif"]
+
+[[require]]
+name = "batteries"
+git = "https://github.com/leanprover-community/batteries"
+rev = "v4.34.0-rc1"
+
+[[lean_lib]]
+name = "LeanJsonVerif"
+
+[[lean_exe]]
+name = "lean_json_verif"
+root = "Main"
