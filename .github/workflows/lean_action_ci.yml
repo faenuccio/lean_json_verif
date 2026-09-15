@@ -12,3 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: leanprover/lean-action@v1
+      - name: Check that the copied implementation agrees with the toolchain text
+        run: python3 scripts/check_copy.py
+      - name: Differential test of the copy against the toolchain implementation
+        run: lake exe lean_json_verif tests/corpus

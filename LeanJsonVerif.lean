@@ -1,3 +1,5 @@
--- This module serves as the root of the `LeanJsonVerif` library.
--- Import modules here that should be built as part of the library.
+/-
+`LeanJsonVerif`: the verification of the JSON parser and printers of `Lean.Data.Json`
+(through the copy `JsonImpl`) against the specification `JsonSpec`.
+-/
 import LeanJsonVerif.Basic

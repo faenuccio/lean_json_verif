@@ -1,15 +1,26 @@
 name = "lean_json_verif"
 version = "0.1.0"
-defaultTargets = ["lean_json_verif"]
+defaultTargets = ["JsonSpec", "JsonImpl", "LeanJsonVerif", "lean_json_verif"]
 
 [[require]]
 name = "batteries"
 git = "https://github.com/leanprover-community/batteries"
 rev = "v4.34.0-rc1"
 
+# The inherent notion of JSON according to RFC 8259, independent of any implementation.
+[[lean_lib]]
+name = "JsonSpec"
+
+# A copy of the parser and printers of `Lean.Data.Json` in which every `partial`
+# definition is re-declared with `partial_fixpoint` or well-founded recursion.
+[[lean_lib]]
+name = "JsonImpl"
+
+# The verification: theorems relating `JsonImpl` to `JsonSpec`.
 [[lean_lib]]
 name = "LeanJsonVerif"
 
+# Differential test of the copy against the toolchain's implementation.
 [[lean_exe]]
 name = "lean_json_verif"
 root = "Main"

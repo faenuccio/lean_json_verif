@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(timeout 600 lake env lean /tmp/claude-1001/-home-nf51454h-Desktop-Lean-BAIF-lean-json-verif/5ffbcebd-c07c-42a0-b0f5-4311c8d6dced/scratchpad/probe2.lean)",
+      "Bash(timeout 600 lake env lean JsonImpl/Number.lean)",
+      "Bash(timeout 600 lake env lean JsonImpl/TreeMapWf.lean)",
+      "Bash(T=/home/nf51454h/.elan/toolchains/leanprover--lean4---v4.34.0-rc1/src/lean && grep -rn \"theorem Const.toList\\\\|toList_eq_toListModel\\\\|Const.toList_eq\\\\|theorem toList_eq\" $T/Std/Data/DTreeMap/Internal/*.lean $T/Std/Data/DTreeMap/Raw/*.lean $T/Std/Data/TreeMap/Raw/*.lean 2>/dev/null | head -12; echo \"--- Const.toList def\"; grep -n \"def Const.toList\\\\|def toList \" $T/Std/Data/DTreeMap/Internal/Def.lean $T/Std/Data/DTreeMap/Internal/Impl.lean $T/Std/Data/DTreeMap/Internal/Model.lean 2>/dev/null | head; grep -rn \"def Const.toList\" $T/Std/Data/DTreeMap/Internal/ | head -3)",
+      "Read(//home/nf51454h/.elan/toolchains/leanprover--lean4---v4.34.0-rc1/src/lean/Std/Data/DTreeMap/Internal/**)",
+      "Bash(python3 scripts/check_copy.py)",
+      "Bash(T=/home/nf51454h/.elan/toolchains/leanprover--lean4---v4.34.0-rc1/src/lean; ls $T/Lean/Elab/PreDefinition/WF/ | head -20; grep -n \"zeta\\\\|Simp.Config\\\\|simpOnly\\\\|wf_preprocess\\\\|register_option\\\\|option\" $T/Lean/Elab/PreDefinition/WF/Preprocess.lean | head -30)",
+      "Read(//home/nf51454h/.elan/toolchains/leanprover--lean4---v4.34.0-rc1/src/lean/Lean/Elab/PreDefinition/WF/**)",
+      "Bash(timeout 600 lake env lean /tmp/claude-1001/-home-nf51454h-Desktop-Lean-BAIF-lean-json-verif/5ffbcebd-c07c-42a0-b0f5-4311c8d6dced/scratchpad/render_test.lean)",
+      "Bash(timeout 1200 lake build JsonSpec)",
+      "Bash(T=/home/nf51454h/.elan/toolchains/leanprover--lean4---v4.34.0-rc1/src/lean && grep -rn \"theorem pow_pos\\\\|theorem pos_pow_of_pos\" $T/Init/Data/Nat/Basic.lean $T/Init/Data/Nat/Lemmas.lean | head -3; sed -i 's/Nat.pos_pow_of_pos n \\(by decide\\)/Nat.pow_pos \\(by decide\\)/' JsonSpec/Value.lean && timeout 1200 lake build JsonSpec 2>&1 | grep -v \"^✔\\\\|^⣿\\\\|^trace\" | head -120)",
+      "Read(//home/nf51454h/.elan/toolchains/leanprover--lean4---v4.34.0-rc1/src/lean/Init/Data/Nat/**)"
+    ]
+  }
+}
