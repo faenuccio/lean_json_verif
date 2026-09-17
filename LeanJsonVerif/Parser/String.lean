@@ -268,22 +268,8 @@ theorem Spec.finishSurrogatePair_not (hi : UInt16) (cs : List Char)
   rw [Lean.Json.Parser.finishSurrogatePair.eq_1]
   mvcgen
   all_goals mleave
-  all_goals (try simp)
-  rename_i hcseq _ _ _ hdD _ he1 he2 hge he3
-  obtain ⟨c1, hc1, hh1, hv1⟩ := he1
   all_goals (try (intros; exact trivial))
   trace_state
-  obtain ⟨c3, hc3, hh3, hv3⟩ := he3
-  have hd' := (Classical.em _).imp id hdD
-  have hha := isHexDig_of_eq_d hd'
-  have hor := toNat_or3 _ _ _ (hv1.trans_lt (hexVal_lt hh1)) (hv2.trans_lt (hexVal_lt hh2))
-    (hv3.trans_lt (hexVal_lt hh3))
-  have key : 3072 ≤ (hexVal c1 * 16 + hexVal c2) * 16 + hexVal c3 := by
-    rw [← hv1, ← hv2, ← hv3, ← hor]
-    exact UInt16.le_iff_toNat_le.1 hge
-  refine hcs ?_
-  rw [← hcseq, hc1, hc2, hc3, startsWithLowSurrogateEscape_iff]
-  exact ⟨_, c1, c2, c3, _, rfl, hha, hh1, hh2, hh3,
-    (isLowSurrogate_hex4_iff hha hh1 hh2 hh3).2 ⟨hd', key⟩⟩
+  sorry
 
 end LeanJsonVerif

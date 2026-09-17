@@ -69,15 +69,24 @@ increases the scale by `X`; `e+X` with `X ≤ |F|` decreases it by `X`; `e+X` wi
 multiplies the mantissa by `10^(X − |F|)` and makes the scale `0`). Any other representative
 differs from this one by `Decimal.Equiv` only.
 
-## Theorems (`Value.lean`, `Weakening.lean`)
+## Theorems (`Value.lean`, `Weakening.lean`, `Decide/`)
 
 * **S0** (`JsonText.liberal_of_strict`). Every strict derivation is a liberal derivation.
+* **S1** (`JsonText.strict_unique`, `JsonText.strict_unique_eq`, in `Decide/Complete.lean`). The
+  strict grammar is unambiguous: two strict derivations of the same text denote the same value,
+  up to `Value.Equiv`, and in fact equal values.
 * **S2** (`Value.Equiv.refl`, `.symm`, `.trans`; `Decimal.Equiv.refl`, `.symm`, `.trans`).
   `Value.Equiv` and `Decimal.Equiv` are equivalence relations.
 * **S4** (`JsonText.of_limits`, `IsJsonText.of_limits`). A JSON text within any limits is a JSON
   text of RFC 8259 without limits; more generally `JsonText.weaken` weakens both the mode and
   the limits.
+* **S5** (`check`, `check_sound`, `check_complete`, `decidableIsJsonText`,
+  `decidableExistsJsonText`, in `Decide.lean`, `Decide/Sound.lean`, `Decide/Complete.lean`).
+  Validity is decidable. The computable checker `check m L cs` returns a value exactly when the
+  text has a derivation, and is proved both sound and complete against the grammar; hence the
+  instances `Decidable (IsJsonText L cs)` and `Decidable (∃ v, JsonText m L cs v)`, with which
+  `by decide` settles a concrete text. The library `JsonSpecTests` uses them to certify the
+  specification against a standard test suite. S1 is a corollary of completeness.
 
-Not yet proved: **S1** (a strict derivation determines the value up to `Value.Equiv`, that is,
-the strict grammar is unambiguous) and **S3** (every value with pairwise distinct object names is
-denoted by some text). Neither is needed for the theorems about the implementation.
+Not yet proved: **S3** (every value with pairwise distinct object names is denoted by some text).
+It is not needed for the theorems about the implementation.
