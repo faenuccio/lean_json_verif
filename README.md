@@ -16,7 +16,7 @@ parser and printers of the Lean core library `Lean.Data.Json` against the gramma
 ## The main theorems
 
 `LeanJsonVerif/Theorems.lean` states five results about the parser `parse` and the printer
-`compress`. Writing `⊨` for "is a JSON text of RFC 8259 denoting":
+`compress`.
 
 | | Statement | Status |
 |---|---|---|
