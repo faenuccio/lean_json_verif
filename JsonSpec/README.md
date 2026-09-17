@@ -67,7 +67,10 @@ The denotation of a number text `[-] I [. F] [e ±X]` is the decimal with mantis
 `±(digits of I followed by those of F)` and scale `|F|`, shifted by the exponent (`e−X`
 increases the scale by `X`; `e+X` with `X ≤ |F|` decreases it by `X`; `e+X` with `X > |F|`
 multiplies the mantissa by `10^(X − |F|)` and makes the scale `0`). Any other representative
-differs from this one by `Decimal.Equiv` only.
+differs from this one by `Decimal.Equiv` only. The relation `NumberText L cs d` thus holds exactly when
+`cs` is a number text within the limits `L` and `d` is that representative; for a given text
+there is at most one such `d` (`NumberText.unique`, in `Decide/Complete.lean`), so the relation is
+the graph of a partial function from texts to decimals.
 
 ## Theorems (`Value.lean`, `Weakening.lean`, `Decide/`)
 

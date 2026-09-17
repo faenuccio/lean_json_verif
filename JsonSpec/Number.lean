@@ -60,7 +60,26 @@ def Decimal.ofParts (neg : Bool) (int frac : List Char) (exp : Int) : Decimal :=
   else if exp.toNat ≤ f then ⟨m, f - exp.toNat⟩
   else ⟨m * (10 : Int) ^ (exp.toNat - f), 0⟩
 
-/-- `number = [ minus ] int [ frac ] [ exp ]`, with the limits `L` (RFC 8259 §6). -/
+/-- `number = [ minus ] int [ frac ] [ exp ]`, with the limits `L` (RFC 8259 §6).
+
+**Meaning.** `NumberText L cs d` is a proposition, not a Boolean; it holds exactly when both of
+the following are true: the character list `cs` is a `number` production of RFC 8259 whose
+fraction and exponent respect the limits `L`, and the decimal `d` is the value denoted by that
+text, computed by `Decimal.ofParts` from its sign, integer digits, fraction digits and exponent
+as described in the header of this file. If `cs` is not a well-formed number text, then
+`NumberText L cs d` is false for every `d`. If it is well-formed, then it holds for exactly one
+`d`, namely the representative whose mantissa is the digit string of the text; it does not hold
+for the other decimals equivalent to it under `Decimal.Equiv` (thus `NumberText L "1.0" ⟨10, 1⟩`
+holds whereas `NumberText L "1.0" ⟨1, 0⟩` does not). The relation is therefore the graph of a
+partial function from texts to decimals; uniqueness of `d` is the theorem `NumberText.unique`
+in `JsonSpec.Decide.Complete`, and the decision procedure `checkNumber` of `JsonSpec.Decide`
+computes that function.
+
+The relation is defined as an inductive predicate with a single introduction rule rather than as
+an existential statement, so that `cases h` on a hypothesis `h : NumberText L cs d` yields the
+parts of the text directly; the constructor arguments `int`, `fracPart`, `frac`, `expPart` and
+`exp` are the integer digits, the fraction text `.F` with its digits `F`, and the exponent text
+with its signed value, each of which may be absent. -/
 inductive NumberText (L : Limits) : List Char → Decimal → Prop
   | mk (neg : Bool) (int fracPart frac expPart : List Char) (exp : Int)
       (hint : IntText int)

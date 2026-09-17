@@ -995,4 +995,14 @@ example : IsJsonText ⟨some 2, some 1⟩ "1.5".toList := by decide
 
 end Tests
 
+/-- A number text denotes exactly one decimal: the relation `NumberText L ns d` is the graph of a
+partial function from texts to decimals (see the docstring of `NumberText`). The proof applies the
+completeness of `checkNumber` with an empty remainder to both derivations. -/
+theorem NumberText.unique {L : Limits} {ns : List Char} {d₁ d₂ : Decimal}
+    (h₁ : NumberText L ns d₁) (h₂ : NumberText L ns d₂) : d₁ = d₂ := by
+  have hdel : Delimited ([] : List Char) := fun _ h => nomatch h
+  have h := (checkNumber_complete h₁ hdel).symm.trans (checkNumber_complete h₂ hdel)
+  simp only [Option.some.injEq, Prod.mk.injEq, and_true] at h
+  exact h
+
 end JsonSpec
