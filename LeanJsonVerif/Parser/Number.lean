@@ -1,5 +1,41 @@
 /-
-# The number parser
+# The number parser reads exactly the `number` productions
+
+The number parser of `JsonImpl.Json.Parser` (a copy of `Lean.Json.Parser`) is verified against
+the relation `JsonSpec.NumberText` of RFC 8259 §6 (RFC: Request for Comments, the series of the
+IETF, the Internet Engineering Task Force, in which the JSON standard is published; JSON:
+JavaScript Object Notation). The main results are
+
+* `num_sound`: whenever `num` succeeds, the text it consumed is a `number` production within the
+  implementation limits `implLimits`, and the decimal it denotes is *exactly*
+  `⟨mantissa, exponent⟩` of the returned `Lean.JsonNumber` (equality, not `Decimal.Equiv`);
+* `num_complete`: on a `number` production within the limits, followed by a text that begins with
+  a delimiter (`JsonSpec.Delimited`: nothing, whitespace, `,`, `]` or `}`), `num` succeeds,
+  consumes exactly the production and returns exactly the denoted decimal.
+
+The parser is exact because `numWithDecimals` computes `±(digits of int ++ frac)` with scale
+`|frac|`, that is `Decimal.ofParts neg int frac 0`, and `exponent` applies
+`Lean.JsonNumber.shiftr` (for `e-X`) or `Lean.JsonNumber.shiftl` (for `e+X`/`eX`), which are
+precisely the two arms of `Decimal.ofParts` (`ofParts_applyExp`, `applyExp_shiftr`,
+`applyExp_shiftl`); the truncated subtractions of `shiftl` match the case split
+`exp.toNat ≤ |frac|` of `ofParts`. The two limit checks of the code (`d > USize.size` in
+`numWithDecimals`, `n > USize.size` in the non-negative branch of `exponent`) are exactly the
+hypotheses `hfracLimit` and `hexpLimit` of `NumberText.mk`.
+
+The side condition `Delimited` is needed because the parser is greedy: `1` followed by `e5`
+parses as `1e5`, and `12` followed by `3` as `123`.
+
+Structure of the proofs. The digit runs `natCore`/`natCoreNumDigits` (declared with
+`partial_fixpoint`) are specified by structural induction on the list of digits read, unfolding
+one step with the equation lemma and passing the induction hypothesis to `mvcgen`
+(`natCore_spec`); the registered `@[spec]` forms `natCore_greedy`/`natCoreNumDigits_greedy` state
+the result for an arbitrary input through the greedy split `takeWhile`/`dropWhile`. The toolchain
+helpers `lookahead` and `numSign` get registered specs with exact failure conditions
+(`lookahead_greedy`, `numSign_greedy`). Every other function (`nat`, `natNumDigits`,
+`natMaybeZero`, `numWithDecimals`, `exponent`, `num`) has a soundness triple (`_sound`, failure
+part trivial, `⇓?`) and a completeness triple (`_complete`, no failure, `⇓`); they are not
+registered and are passed to `mvcgen` explicitly, since a registered strongest form would have to
+be inverted in the completeness proofs.
 -/
 import LeanJsonVerif.Parsec.Rest
 import LeanJsonVerif.Json.Value
@@ -38,7 +74,7 @@ theorem all_isDigit_takeWhile (cs : List Char) : ∀ c ∈ cs.takeWhile isDigitB
   | cons c cs ih =>
     rw [List.takeWhile_cons]
     by_cases h : isDigitB c
-    · simp only [h, if_true]
+    · simp only [h, ite_true]
       intro a ha
       rcases List.mem_cons.1 ha with rfl | ha
       · exact of_decide_eq_true h
@@ -309,7 +345,7 @@ theorem ofParts_pos (neg : Bool) (int frac : List Char) (k : Nat) :
   · have hk : k = 0 := by omega
     subst hk
     simp
-  · simp only [h, if_false, Int.toNat_natCast]
+  · simp only [h, ite_false, Int.toNat_natCast]
     by_cases h' : k ≤ frac.length
     · simp [h', Nat.sub_eq_zero_of_le h']
     · simp [h', Nat.sub_eq_zero_of_le (Nat.le_of_lt (Nat.lt_of_not_le h'))]
@@ -454,5 +490,210 @@ theorem applyExp_shiftl (v : Lean.JsonNumber) (n : Nat) :
   · subst h; simp
   · have hc : ¬ ((n : Int) ≤ 0) := by omega
     simp [hc, h]
+
+theorem applyExp_zero (d : Decimal) : applyExp d 0 = d := by
+  unfold applyExp
+  simp
+
+theorem eq_cons_cons_of_head? {α : Type} {l : List α} {a b : α} (h1 : l.head? = some a)
+    (h2 : l[1]? = some b) : l = a :: b :: l.tail.tail := by
+  cases l with
+  | nil => simp at h1
+  | cons x xs =>
+    cases xs with
+    | nil => simp at h2
+    | cons y ys => simp_all
+
+theorem usize_size_nonneg : (0 : Int) ≤ (2 : Int) ^ System.Platform.numBits :=
+  Int.le_of_lt (Int.pow_pos (by decide))
+
+set_option maxHeartbeats 1000000 in
+/-- Soundness of `exponent value`: what it consumes is an `exp` production (or nothing), within
+the limit, and the result is `value` shifted by the exponent. -/
+theorem exponent_sound (value : Lean.JsonNumber) (cs : List Char) :
+    ⦃fun it => ⌜rest it = cs⌝⦄ exponent value
+      ⦃⇓? r it' => ⌜∃ (expPart : List Char) (exp : Int),
+          cs = expPart ++ rest it' ∧
+          ((expPart = [] ∧ exp = 0) ∨ ExpText expPart exp) ∧
+          (0 ≤ exp → exp.toNat ≤ USize.size) ∧
+          (⟨r.mantissa, r.exponent⟩ : Decimal) = applyExp ⟨value.mantissa, value.exponent⟩ exp⌝⦄ := by
+  unfold exponent
+  mvcgen -trivial [natMaybeZero_sound]
+  all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?])
+  · exact Or.inl ⟨usize_size_nonneg, (applyExp_zero _).symm⟩
+  · rename_i _ _ he hhead _ _ h1 _ hds
+    obtain ⟨ds, hd, hne, hdig, rfl⟩ := hds
+    have hcs := eq_cons_cons_of_head? hhead.2 h1.2
+    rw [hd] at hcs
+    exact ⟨_ :: '-' :: ds, by simpa using hcs, _, Or.inr (ExpText.minus he hne hdig),
+      fun _ => Int.le_trans (Int.neg_nonpos_of_nonneg (Int.natCast_nonneg _)) usize_size_nonneg,
+      applyExp_shiftr value _⟩
+  · rename_i _ _ he hhead _ _ h1 _ hlim hds
+    obtain ⟨ds, hd, hne, hdig, rfl⟩ := hds
+    have hcs := eq_cons_cons_of_head? hhead.2 h1.2
+    rw [hd] at hcs
+    exact ⟨_ :: '+' :: ds, by simpa using hcs, _, Or.inr (ExpText.plus he hne hdig),
+      fun _ => by exact_mod_cast hlim, applyExp_shiftl value _⟩
+  · rename_i _ _ he hhead _ _ _ _ hlim hds
+    obtain ⟨ds, hd, hne, hdig, rfl⟩ := hds
+    have hcs := eq_cons_tail_of_head? hhead.2
+    rw [hd] at hcs
+    exact ⟨_ :: ds, by simpa using hcs, _, Or.inr (ExpText.plain he hne hdig),
+      fun _ => by exact_mod_cast hlim, applyExp_shiftl value _⟩
+  · exact Or.inl ⟨usize_size_nonneg, (applyExp_zero _).symm⟩
+
+theorem IsDigit.ne_minus {c : Char} (h : IsDigit c) : c ≠ '-' := by
+  intro hc; rw [hc] at h; exact absurd h (by decide)
+
+theorem IsDigit.ne_plus {c : Char} (h : IsDigit c) : c ≠ '+' := by
+  intro hc; rw [hc] at h; exact absurd h (by decide)
+
+set_option maxHeartbeats 1000000 in
+/-- Completeness of `exponent value`: on an `exp` production (or nothing) within the limit,
+followed by a text that begins neither with a digit nor with `e`/`E`, `exponent` succeeds,
+consumes exactly the production and shifts `value` by its exponent. -/
+theorem exponent_complete (value : Lean.JsonNumber) {expPart after : List Char} {exp : Int}
+    (hexp : (expPart = [] ∧ exp = 0) ∨ ExpText expPart exp)
+    (hlim : 0 ≤ exp → exp.toNat ≤ USize.size)
+    (hafter : ∀ c, after.head? = some c → ¬ IsDigit c ∧ c ≠ 'e' ∧ c ≠ 'E') :
+    ⦃fun it => ⌜rest it = expPart ++ after⌝⦄ exponent value
+      ⦃⇓ r it' => ⌜rest it' = after ∧
+          (⟨r.mantissa, r.exponent⟩ : Decimal) = applyExp ⟨value.mantissa, value.exponent⟩ exp⌝⦄ := by
+  have hafter' : ∀ c, after.head? = some c → ¬ IsDigit c := fun c hc => (hafter c hc).1
+  unfold exponent
+  rcases hexp with ⟨rfl, rfl⟩ | hE
+  · mvcgen -trivial
+    all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?, applyExp_zero])
+    all_goals first | omega | (exfalso; simp_all [eq_comm])
+  · cases hE with
+    | @plain e ds he hne hds =>
+      have hn := natMaybeZero_complete hne hds hafter'
+      obtain ⟨d, ds', rfl⟩ : ∃ d ds', ds = d :: ds' := by
+        cases ds with
+        | nil => exact absurd rfl hne
+        | cons d ds' => exact ⟨d, ds', rfl⟩
+      have hd : IsDigit d := hds d (by simp)
+      have hlim' : digitsVal (d :: ds') ≤ USize.size := by simpa using hlim (by omega)
+      have hdm := IsDigit.ne_minus hd
+      have hdp := IsDigit.ne_plus hd
+      rcases he with rfl | rfl <;> mvcgen -trivial [hn] <;>
+        (all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?, applyExp_shiftl]))
+      all_goals first | omega | (exfalso; simp_all [eq_comm])
+    | @plus e ds he hne hds =>
+      have hn := natMaybeZero_complete hne hds hafter'
+      have hlim' : digitsVal ds ≤ USize.size := by simpa using hlim (by omega)
+      rcases he with rfl | rfl <;> mvcgen -trivial [hn] <;>
+        (all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?, applyExp_shiftl]))
+      all_goals first | omega | (exfalso; simp_all [eq_comm])
+    | @minus e ds he hne hds =>
+      have hn := natMaybeZero_complete hne hds hafter'
+      rcases he with rfl | rfl <;> mvcgen -trivial [hn] <;>
+        (all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?, applyExp_shiftr]))
+      all_goals first | omega | (exfalso; simp_all [eq_comm])
+
+/-! ### `number = [ minus ] int [ frac ] [ exp ]` -/
+
+/-- Soundness of `num`: what it consumes is a `number` production within the implementation
+limits, denoting exactly the decimal `⟨mantissa, exponent⟩` returned. -/
+theorem num_sound (cs : List Char) :
+    ⦃fun it => ⌜rest it = cs⌝⦄ num
+      ⦃⇓? n it' => ⌜∃ ns, cs = ns ++ rest it' ∧
+        NumberText LeanJsonVerif.implLimits ns ⟨n.mantissa, n.exponent⟩⌝⦄ := by
+  unfold num
+  mvcgen -trivial [numWithDecimals_sound, exponent_sound]
+  all_goals (mleave; intros)
+  rename_i h0 _ _ hw _ _ he
+  obtain ⟨neg, int, fracPart, frac, hcs, hint, hfrac, hlim, hval⟩ := hw
+  obtain ⟨expPart, exp, hcs', hexp, hlimE, hval'⟩ := he
+  refine ⟨(if neg then ['-'] else []) ++ int ++ fracPart ++ expPart, ?_, ?_⟩
+  · rw [← h0, hcs, hcs']
+    simp only [List.append_assoc]
+  · have hnt := NumberText.mk (L := LeanJsonVerif.implLimits) neg int fracPart frac expPart exp
+      hint hfrac hexp (Limits.within_some.2 hlim) (fun h => Limits.within_some.2 (hlimE h))
+    rwa [hval', hval, ← ofParts_applyExp]
+
+/-- A delimiter (`JsonSpec.Delimited`) is not a digit, `.`, `e` or `E`. -/
+theorem Delimited.head_not {rest₀ : List Char} (hd : Delimited rest₀) {c : Char}
+    (hc : rest₀.head? = some c) : ¬ IsDigit c ∧ c ≠ '.' ∧ c ≠ 'e' ∧ c ≠ 'E' := by
+  rcases hd c hc with hw | rfl | rfl | rfl
+  · simp only [IsWs] at hw
+    rcases hw with rfl | rfl | rfl | rfl <;> exact ⟨by decide, by decide, by decide, by decide⟩
+  all_goals exact ⟨by decide, by decide, by decide, by decide⟩
+
+/-- The text after `[ minus ] int [ frac ]`, that is, the exponent part followed by a delimited
+text, begins neither with a digit nor with `.`. -/
+theorem expPart_append_head {expPart rest₀ : List Char} {exp : Int}
+    (hexp : (expPart = [] ∧ exp = 0) ∨ ExpText expPart exp) (hd : Delimited rest₀) :
+    ∀ c, (expPart ++ rest₀).head? = some c → ¬ IsDigit c ∧ c ≠ '.' := by
+  intro c hc
+  rcases hexp with ⟨rfl, -⟩ | hE
+  · exact ⟨(Delimited.head_not hd hc).1, (Delimited.head_not hd hc).2.1⟩
+  · cases hE with
+    | plain he _ _ | plus he _ _ | minus he _ _ =>
+      simp only [List.cons_append, List.head?_cons, Option.some.injEq] at hc
+      subst hc
+      rcases he with rfl | rfl <;> exact ⟨by decide, by decide⟩
+
+/-- Completeness of `num`: on a `number` production within the implementation limits followed
+by a delimited text, `num` succeeds, consumes exactly the production and returns exactly the
+denoted decimal. -/
+theorem num_complete {ns rest₀ : List Char} {d : Decimal}
+    (h : NumberText LeanJsonVerif.implLimits ns d) (hd : Delimited rest₀) :
+    ⦃fun it => ⌜rest it = ns ++ rest₀⌝⦄ num
+      ⦃⇓ n it' => ⌜rest it' = rest₀ ∧ n.mantissa = d.mantissa ∧ n.exponent = d.scale⌝⦄ := by
+  cases h with
+  | mk neg int fracPart frac expPart exp hint hfrac hexp hfracLimit hexpLimit =>
+    have hafterN : ∀ c, (expPart ++ rest₀).head? = some c → ¬ IsDigit c :=
+      fun c hc => (expPart_append_head hexp hd c hc).1
+    have hafterN' : (expPart ++ rest₀).head? ≠ some '.' :=
+      fun hc => (expPart_append_head hexp hd _ hc).2 rfl
+    have hafterE : ∀ c, rest₀.head? = some c → ¬ IsDigit c ∧ c ≠ 'e' ∧ c ≠ 'E' :=
+      fun c hc => ⟨(Delimited.head_not hd hc).1, (Delimited.head_not hd hc).2.2⟩
+    have hw := numWithDecimals_complete (neg := neg) hint hfrac (Limits.within_some.1 hfracLimit)
+      hafterN hafterN'
+    have he := fun v => exponent_complete v hexp (fun h => Limits.within_some.1 (hexpLimit h))
+      hafterE
+    unfold num
+    mvcgen -trivial [hw, he]
+    all_goals (mleave; intros)
+    · rename_i h
+      simpa only [List.append_assoc] using h
+    · rename_i h
+      exact h.1
+    · rename_i h1 _ _ h2 h3
+      refine ⟨h2, ?_⟩
+      rw [h1.2, ← ofParts_applyExp] at h3
+      exact ⟨congrArg Decimal.mantissa h3, congrArg Decimal.scale h3⟩
+
+/-! ### Sanity checks
+
+The parser and `Decimal.ofParts` agree on the samples, by evaluation. -/
+
+/-- The mantissa and exponent computed by `num` on a string, if it succeeds. -/
+private def evalNum (s : String) : Option (Int × Nat) :=
+  match num.run s with
+  | .ok n => some (n.mantissa, n.exponent)
+  | .error _ => none
+
+private def ofDecimal (d : Decimal) : Option (Int × Nat) := some (d.mantissa, d.scale)
+
+#guard evalNum "-0" == some (0, 0)
+#guard evalNum "-0" == ofDecimal (Decimal.ofParts true ['0'] [] 0)
+#guard evalNum "1.500" == some (1500, 3)
+#guard evalNum "1.500" == ofDecimal (Decimal.ofParts false ['1'] ['5', '0', '0'] 0)
+#guard evalNum "1.5e1" == some (15, 0)
+#guard evalNum "1.5e1" == ofDecimal (Decimal.ofParts false ['1'] ['5'] 1)
+#guard evalNum "1.5e-1" == some (15, 2)
+#guard evalNum "1.5e-1" == ofDecimal (Decimal.ofParts false ['1'] ['5'] (-1))
+#guard evalNum "0.00123" == some (123, 5)
+#guard evalNum "0.00123" == ofDecimal (Decimal.ofParts false ['0'] ['0', '0', '1', '2', '3'] 0)
+#guard evalNum "1e+00003" == some (1000, 0)
+#guard evalNum "1e+00003" == ofDecimal (Decimal.ofParts false ['1'] [] 3)
+#guard evalNum "1.25e5" == some (125000, 0)
+#guard evalNum "1.25e5" == ofDecimal (Decimal.ofParts false ['1'] ['2', '5'] 5)
+#guard evalNum "01" == some (0, 0)
+#guard evalNum "-" == none
+#guard evalNum "1." == none
+#guard evalNum "1e" == none
 
 end LeanJsonVerif
