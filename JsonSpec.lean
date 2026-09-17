@@ -10,3 +10,5 @@ import JsonSpec.Number
 import JsonSpec.Grammar
 import JsonSpec.Weakening
 import JsonSpec.Examples
+import JsonSpec.Decide
+import JsonSpec.Decide.Sound

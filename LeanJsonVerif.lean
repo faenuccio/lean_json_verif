@@ -4,4 +4,5 @@
 -/
 import LeanJsonVerif.Basic
 import LeanJsonVerif.Json.Value
+import LeanJsonVerif.Printer.Escape
 import LeanJsonVerif.Theorems
