@@ -4,7 +4,7 @@
 The statements below relate the parser `parse` and the printer `compress` of the implementation
 (through the copy `JsonImpl`) to the grammar of RFC 8259 as formalised in `JsonSpec`. They are
 stated here first; their proofs are developed in the other files of this library and assembled
-here. Until then, the proofs that are still open are marked `sorry`.
+here.
 
 Reading guide.
 
@@ -29,6 +29,7 @@ rejects. See `FINDINGS.md` and `JsonNumber.toString_zero_not_numberText`.
 import LeanJsonVerif.Basic
 import LeanJsonVerif.Json.Value
 import LeanJsonVerif.Printer.Text
+import LeanJsonVerif.Parser.Value
 
 namespace LeanJsonVerif
 
@@ -36,8 +37,8 @@ open JsonSpec Lean
 
 /-- **T1**, soundness of the parser. -/
 theorem parse_sound (s : String) (j : Lean.Json) (h : parse s = .ok j) :
-    JsonText .liberal implLimits s.toList j.toValue ∧ j.WF := by
-  sorry
+    JsonText .liberal implLimits s.toList j.toValue ∧ j.WF :=
+  parse_sound' s j h
 
 /-- **T1'**: the parser rejects every text that is not a JSON text within the limits. -/
 theorem parse_error_of_not_isJsonText (s : String) (h : ¬ IsJsonText implLimits s.toList) :
@@ -53,14 +54,14 @@ theorem parse_error_of_not_isJsonText_none (s : String) (h : ¬ IsJsonText Limit
 
 /-- **T2**, completeness of the parser. -/
 theorem parse_ok_of_isJsonText (cs : List Char) (h : IsJsonText implLimits cs) :
-    ∃ j, parse (String.ofList cs) = .ok j := by
-  sorry
+    ∃ j, parse (String.ofList cs) = .ok j :=
+  parse_ok_of_isJsonText' cs h
 
 /-- **T3**, determinacy on the strict grammar: the parsed datum denotes the value of the text. -/
 theorem parse_equiv_of_strict {L : Limits} {cs : List Char} {v : Value} {j : Lean.Json}
     (h : JsonText .strict L cs v) (hp : parse (String.ofList cs) = .ok j) :
-    Value.Equiv j.toValue v := by
-  sorry
+    Value.Equiv j.toValue v :=
+  parse_equiv_of_strict' h hp
 
 /-- **T4**, validity of the printer. The limits `⟨some 0, some (compress j).length⟩` record that
 the printed text contains no exponent part without minus sign, and, trivially, no more fraction
@@ -89,6 +90,16 @@ a positive exponent). -/
 theorem parse_compress (j : Lean.Json) (hj : j.WF) (hp : j.PrintableNumbers)
     (hlen : (compress j).length ≤ USize.size) :
     ∃ j', parse (compress j) = .ok j' ∧ Value.Equiv j'.toValue j.toValue := by
-  sorry
+  obtain ⟨v, hv, heq⟩ := compress_jsonText j hj hp
+  have hweaker : Limits.Weaker ⟨some 0, some (compress j).length⟩ implLimits := by
+    refine ⟨fun n hn => ?_, fun n hn => ?_⟩
+    · exact Limits.within_some.mpr (by have := Limits.within_some.mp hn; omega)
+    · exact Limits.within_some.mpr (by have := Limits.within_some.mp hn; omega)
+  have hv' : JsonText .liberal implLimits (compress j).toList v :=
+    JsonText.weaken (Mode.Le.refl _) hweaker hv.liberal_of_strict
+  obtain ⟨j', hj'⟩ := parse_ok_of_isJsonText (compress j).toList ⟨v, hv'⟩
+  have heqv := (parse_equiv_of_strict hv hj').trans heq
+  rw [String.ofList_toList] at hj'
+  exact ⟨j', hj', heqv⟩
 
 end LeanJsonVerif

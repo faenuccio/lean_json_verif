@@ -24,11 +24,12 @@ the encoding outside the grammar); they are skipped, logged, and must be listed 
 
 Two summary declarations are generated as well: `JsonSpecTests.corpus` (and `strictCorpus`) list
 `(file name, text, expected)` for every tested file, and the theorems `JsonSpecTests.all_cases`
-(and `all_cases_strict`) state that the expectation holds for every entry of the list. They are
-designed to be proved by a single `decide` once `JsonSpec` provides the decidability instances.
+(and `all_cases_strict`) state that the expectation holds for every entry of the list, each
+proved by a single `decide` through the decidability instances of `JsonSpec.Decide.Complete`.
 
-The proof term is a parameter of the command, so that the library can be built with `sorry`
-until the decision procedure of `JsonSpec.Decide` is available, and then with `by decide`.
+The proof term is a parameter of the command; `JsonSpecTests.lean` supplies `by decide`, which
+evaluates the checker `JsonSpec.check` in the kernel, sound and complete by
+`JsonSpec.Decide.Sound` and `JsonSpec.Decide.Complete`.
 -/
 import Lean
 import JsonSpec.Decide.Complete

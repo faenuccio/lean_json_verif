@@ -20,12 +20,16 @@ parser and printers of the Lean core library `Lean.Data.Json` against the gramma
 
 | | Statement | Status |
 |---|---|---|
-| **T1** `parse_sound` | whatever the parser accepts is a JSON text denoting the value of the datum returned | open |
-| **T1'** `parse_error_of_not_isJsonText` | the parser rejects every text that is not a JSON text | follows from T1 |
-| **T2** `parse_ok_of_isJsonText` | the parser accepts every JSON text within its limits | open |
-| **T3** `parse_equiv_of_strict` | on a text of the strict grammar the parsed datum denotes the value of the text | open |
+| **T1** `parse_sound` | whatever the parser accepts is a JSON text denoting the value of the datum returned | **proved** |
+| **T1'** `parse_error_of_not_isJsonText` | the parser rejects every text that is not a JSON text | **proved** |
+| **T2** `parse_ok_of_isJsonText` | the parser accepts every JSON text within its limits | **proved** |
+| **T3** `parse_equiv_of_strict` | on a text of the strict grammar the parsed datum denotes the value of the text | **proved** |
 | **T4** `compress_jsonText` | the printer writes a text of the strict grammar denoting the datum | **proved** |
-| **T5** `parse_compress` | printing and parsing back yields an equivalent datum | open |
+| **T5** `parse_compress` | printing and parsing back yields an equivalent datum | **proved** |
+
+All five theorems, together with S1 and S5 of `JsonSpec/README.md`, depend only on the standard
+axioms `propext`, `Classical.choice` and `Quot.sound`; there is no `sorry` anywhere in the
+project and no use of `native_decide`.
 
 The printer theorems assume `Lean.Json.PrintableNumbers`; that hypothesis is necessary, and why
 is the subject of `FINDINGS.md`.
