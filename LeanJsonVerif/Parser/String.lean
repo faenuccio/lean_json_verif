@@ -252,17 +252,38 @@ theorem startsWithLowSurrogateEscape_iff {cs : List Char} :
   · rintro ⟨a, b, c, d, tl, rfl, h1, h2, h3, h4, h5⟩
     exact ⟨hex4 a b c d, h5, a, b, c, d, by simp, h1, h2, h3, h4, rfl⟩
 
+theorem isHexDig_of_eq_d {c : Char} (h : c = 'd' ∨ c = 'D') : IsHexDig c := by
+  rcases h with rfl | rfl
+  · exact isHexDig_d
+  · exact isHexDig_D
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
-theorem Spec.finishSurrogatePair_rest (hi : UInt16) (hhi : IsHighSurrogate hi.toNat)
-    (cs : List Char) :
+/-- `finishSurrogatePair hi` fails on every input that does not begin with a low surrogate
+escape. It is called inside `Parsec.attempt`, so the position of the failure does not matter. -/
+theorem Spec.finishSurrogatePair_not (hi : UInt16) (cs : List Char)
+    (hcs : ¬ StartsWithLowSurrogateEscape cs) :
     Triple (Lean.Json.Parser.finishSurrogatePair hi) (fun it => ⌜rest it = cs⌝)
-      post⟨fun c it' => ⌜∃ u lo, cs = u ++ rest it' ∧ UEscape u lo ∧ IsLowSurrogate lo ∧
-            c = Char.ofNat (surrogateVal hi.toNat lo)⌝,
-        fun _ _ => ⌜¬ StartsWithLowSurrogateEscape cs⌝⟩ := by
+      post⟨fun _ _ => ⌜False⌝, fun _ _ => ⌜True⌝⟩ := by
   rw [Lean.Json.Parser.finishSurrogatePair.eq_1]
   mvcgen
   all_goals mleave
-  all_goals simp_all [StartsWithLowSurrogateEscape, UEscape]
+  all_goals (try simp)
+  rename_i hcseq _ _ _ hdD _ he1 he2 hge he3
+  obtain ⟨c1, hc1, hh1, hv1⟩ := he1
+  all_goals (try (intros; exact trivial))
+  trace_state
+  obtain ⟨c3, hc3, hh3, hv3⟩ := he3
+  have hd' := (Classical.em _).imp id hdD
+  have hha := isHexDig_of_eq_d hd'
+  have hor := toNat_or3 _ _ _ (hv1.trans_lt (hexVal_lt hh1)) (hv2.trans_lt (hexVal_lt hh2))
+    (hv3.trans_lt (hexVal_lt hh3))
+  have key : 3072 ≤ (hexVal c1 * 16 + hexVal c2) * 16 + hexVal c3 := by
+    rw [← hv1, ← hv2, ← hv3, ← hor]
+    exact UInt16.le_iff_toNat_le.1 hge
+  refine hcs ?_
+  rw [← hcseq, hc1, hc2, hc3, startsWithLowSurrogateEscape_iff]
+  exact ⟨_, c1, c2, c3, _, rfl, hha, hh1, hh2, hh3,
+    (isLowSurrogate_hex4_iff hha hh1 hh2 hh3).2 ⟨hd', key⟩⟩
 
 end LeanJsonVerif

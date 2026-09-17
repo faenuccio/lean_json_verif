@@ -28,6 +28,7 @@ rejects. See `FINDINGS.md` and `JsonNumber.toString_zero_not_numberText`.
 -/
 import LeanJsonVerif.Basic
 import LeanJsonVerif.Json.Value
+import LeanJsonVerif.Printer.Text
 
 namespace LeanJsonVerif
 
@@ -66,8 +67,8 @@ the printed text contains no exponent part without minus sign, and, trivially, n
 digits than characters. -/
 theorem compress_jsonText (j : Lean.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
     ∃ v, JsonText .strict ⟨some 0, some (compress j).length⟩ (compress j).toList v ∧
-      Value.Equiv v j.toValue := by
-  sorry
+      Value.Equiv v j.toValue :=
+  compress_jsonText' j hj hp
 
 /-- **T4'**: the printed text is a JSON text of RFC 8259 (strict grammar, no limits). -/
 theorem compress_jsonText_none (j : Lean.Json) (hj : j.WF) (hp : j.PrintableNumbers) :

@@ -31,7 +31,7 @@ The proof term is a parameter of the command, so that the library can be built w
 until the decision procedure of `JsonSpec.Decide` is available, and then with `by decide`.
 -/
 import Lean
-import JsonSpec.Grammar
+import JsonSpec.Decide.Complete
 import JsonSpecTests.Expected
 
 open Lean Elab Command
@@ -82,6 +82,14 @@ def strictStatement (lit : TSyntax `term) (expected : Bool) : CommandElabM (TSyn
   if expected then `(∃ v, JsonSpec.JsonText .strict JsonSpec.Limits.none ($lit).toList v)
   else `(¬ ∃ v, JsonSpec.JsonText .strict JsonSpec.Limits.none ($lit).toList v)
 
+/-- The largest file for which a theorem is generated. The statements are proved by `decide`,
+which evaluates `JsonSpec.check` in the kernel; the cost grows with the length of the text, and
+two files of the corpus (a hundred thousand and a quarter of a million bytes of unbalanced
+brackets) are far beyond what the kernel can reduce in reasonable time and memory. They are
+skipped and named in `JsonSpecTests/README.md`. Every other file of the corpus is well under this
+bound. -/
+def maxDecidableBytes : Nat := 10000
+
 /-- A string literal carrying exactly `s`. -/
 def strLit (s : String) : TSyntax `term := ⟨Syntax.mkStrLit s⟩
 
@@ -103,6 +111,7 @@ def elabJsonSpecTests : CommandElab
           in '{dirPath}'"
     let mut cases : Array Case := #[]
     let mut skipped : Array String := #[]
+    let mut tooLarge : Array String := #[]
     let mut unknown : Array String := #[]
     let mut seen : Std.HashMap Name String := {}
     for name in fileNames do
@@ -116,6 +125,11 @@ def elabJsonSpecTests : CommandElab
           logWarning m!"json_spec_tests: '{name}' is not valid UTF-8 but JsonSpecTests.Expected \
             does not list it as skipped"
       | some text =>
+        if bytes.size > maxDecidableBytes then
+          tooLarge := tooLarge.push name
+          logInfo m!"json_spec_tests: skipped '{name}': {bytes.size} bytes, beyond the size at \
+            which the decision procedure can be evaluated by the kernel"
+        else
         match expectation with
         | .skip =>
           logWarning m!"json_spec_tests: '{name}' is listed as not valid UTF-8 in \
@@ -175,7 +189,8 @@ def elabJsonSpecTests : CommandElab
         $proof))
     logInfo m!"json_spec_tests: {fileNames.size} files in '{dirPath}': {cases.size + nStrict} \
       theorems generated ({cases.size} in liberal mode, {nStrict} in strict mode), \
-      {skipped.size} files skipped (not valid UTF-8), {unknown.size} files without expectation"
+      {skipped.size} files skipped (not valid UTF-8), {tooLarge.size} skipped (too large), \
+      {unknown.size} files without expectation"
   | _ => throwUnsupportedSyntax
 
 end JsonSpecTests

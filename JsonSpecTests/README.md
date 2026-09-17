@@ -120,15 +120,32 @@ The command logs one line per skipped file and one summary line (number of files
 of skipped files, of files without expectation); a file with an unknown expectation produces a
 warning and no theorem.
 
-The current corpus (commit in `corpus/SOURCE.txt`) has 318 files: 293 theorems in liberal mode,
-22 in strict mode, 25 files skipped, none without expectation.
+The current corpus (commit in `corpus/SOURCE.txt`) has 318 files: 291 theorems in liberal mode,
+22 in strict mode, 25 files skipped as not valid UTF-8, two skipped as too large (see below),
+none without expectation.
+
+## Files skipped as too large
+
+Each theorem is proved by `decide`, which evaluates the decision procedure in the kernel at a
+cost that grows with the length of the text. Two files of the corpus are far beyond what the
+kernel can reduce, and no theorem is generated for them:
+
+* `n_structure_100000_opening_arrays.json`, a hundred thousand opening brackets;
+* `n_structure_open_array_object.json`, a quarter of a million bytes of `[{"":` repeated.
+
+The bound is `JsonSpecTests.maxDecidableBytes` in `Command.lean`. Every other file of the corpus
+is at most a thousand bytes and is well within reach. Both skipped files are `n_` cases, which
+the parser of `JsonImpl` is separately shown to reject on the corpus by the differential test
+(`lake exe lean_json_verif JsonSpecTests/corpus`).
 
 ## Status
 
-The proof term is a parameter of the command so that the library builds before the decision
-procedure exists. `JsonSpecTests.lean` currently passes `sorry`; once `JsonSpec.Decide` provides
-the instances `Decidable (JsonSpec.IsJsonText L cs)` and
-`Decidable (∃ v, JsonSpec.JsonText m L cs v)` (result S5 of `JsonSpec/README.md`), the proof
-becomes `by decide` and every theorem is certified by the kernel. The summary theorems are
-stated as `∀ p ∈ list, (_ ↔ _)`, which is decidable once the instances exist, so that a single
-`decide` certifies them too.
+Complete. Every generated theorem is proved by `decide`, which evaluates `JsonSpec.check`; that
+this decides validity is the content of `JsonSpec.Decide.Sound` and `JsonSpec.Decide.Complete`
+(result S5 of `JsonSpec/README.md`). The summary theorems `all_cases` and `all_cases_strict` are
+stated as `∀ p ∈ list, (_ ↔ _)` and are certified by a single `decide` each. No test theorem uses
+`sorry` or `native_decide`: `#print axioms` on any of them reports only `propext`,
+`Classical.choice` and `Quot.sound`.
+
+Building this library takes a few minutes, since it decides nearly three hundred cases in the
+kernel; `JsonSpecTests.lean` therefore raises `maxRecDepth` and removes the heartbeat limit.

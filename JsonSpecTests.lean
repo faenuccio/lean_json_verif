@@ -10,7 +10,10 @@ file (`JsonSpecTests/Command.lean`), with the expected outcomes of `JsonSpecTest
 import JsonSpecTests.Expected
 import JsonSpecTests.Command
 
--- The proof term becomes `by decide` once `JsonSpec.Decide` provides the instances
--- `Decidable (JsonSpec.IsJsonText L cs)` and `Decidable (∃ v, JsonSpec.JsonText m L cs v)`
--- (phase E-d of the plan). Until then the theorems are admitted with `sorry`.
-json_spec_tests "JsonSpecTests/corpus" sorry
+-- Each theorem is proved by `decide`, which evaluates the decision procedure `JsonSpec.check`
+-- in the kernel; it is a decision procedure for validity because `JsonSpec.Decide.Sound` and
+-- `JsonSpec.Decide.Complete` prove it sound and complete. The limits below are raised because
+-- the evaluation recurses once per character of the text.
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+json_spec_tests "JsonSpecTests/corpus" by decide

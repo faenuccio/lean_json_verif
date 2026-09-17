@@ -8,4 +8,6 @@ import LeanJsonVerif.Parsec.WP
 import LeanJsonVerif.Parsec.Rest
 import LeanJsonVerif.Printer.Escape
 import LeanJsonVerif.Printer.Compress
+import LeanJsonVerif.Printer.Number
+import LeanJsonVerif.Printer.Text
 import LeanJsonVerif.Theorems
