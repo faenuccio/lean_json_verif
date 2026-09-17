@@ -779,4 +779,220 @@ theorem MembersText.complete {m : Mode} {L : Limits} : ∀ {inner : List Char}
 
 end
 
+
+/-! ## The whole text -/
+
+theorem skipWs_of_ws {w : List Char} (hw : Ws w) : skipWs w = [] := by
+  have h := skipWs_append_of_ws hw []
+  rwa [List.append_nil] at h
+
+/-- **Completeness of `check`.** A JSON text is accepted by the checker; in `strict` mode the
+value returned is exactly the denoted value. -/
+theorem check_complete {m : Mode} {L : Limits} {cs : List Char} {v : Value}
+    (h : JsonText m L cs v) : ∃ v', check m L cs = some v' ∧ (m = .strict → v' = v) := by
+  obtain ⟨w₁, body, w₂, hw₁, hw₂, rfl, hb⟩ := h
+  have hf : (body ++ w₂).length < (w₁ ++ body ++ w₂).length + 1 := by
+    simp only [List.length_append]; omega
+  obtain ⟨v', hv', hs⟩ := ValueText.complete hb w₂ _ (Delimited.of_ws hw₂) hf
+  refine ⟨v', ?_, hs⟩
+  unfold check
+  rw [List.append_assoc] at hv' ⊢
+  rw [checkValue_ws_append m L _ hw₁, hv', skipWs_of_ws hw₂]
+
+/-- A JSON text in `strict` mode denotes the value computed by the checker. -/
+theorem check_eq_of_strict {L : Limits} {cs : List Char} {v : Value}
+    (h : JsonText .strict L cs v) : check .strict L cs = some v := by
+  obtain ⟨v', hv', hs⟩ := check_complete h
+  rw [hv', hs rfl]
+
+/-- **S5** (decidability). `check` in `liberal` mode decides whether a text is a JSON text of
+RFC 8259 within the limits `L`. -/
+theorem isSome_check_iff {L : Limits} {cs : List Char} :
+    (check .liberal L cs).isSome ↔ IsJsonText L cs := by
+  constructor
+  · exact isJsonText_of_check
+  · rintro ⟨v, hv⟩
+    obtain ⟨v', hv', -⟩ := check_complete hv
+    rw [hv']; rfl
+
+/-- **S5** (decidability). `check` in mode `m` decides whether a text is a JSON text in mode `m`
+within the limits `L`. -/
+theorem isSome_check_iff_exists {m : Mode} {L : Limits} {cs : List Char} :
+    (check m L cs).isSome ↔ ∃ v, JsonText m L cs v := by
+  constructor
+  · intro h
+    obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
+    exact ⟨v, check_sound hv⟩
+  · rintro ⟨v, hv⟩
+    obtain ⟨v', hv', -⟩ := check_complete hv
+    rw [hv']; rfl
+
+theorem isSome_check_strict_iff {L : Limits} {cs : List Char} :
+    (check .strict L cs).isSome ↔ ∃ v, JsonText .strict L cs v :=
+  isSome_check_iff_exists
+
+instance decidableIsJsonText (L : Limits) (cs : List Char) : Decidable (IsJsonText L cs) :=
+  decidable_of_iff _ isSome_check_iff
+
+instance decidableExistsJsonText (m : Mode) (L : Limits) (cs : List Char) :
+    Decidable (∃ v, JsonText m L cs v) :=
+  decidable_of_iff _ isSome_check_iff_exists
+
+/-! ## S1: the strict grammar is unambiguous -/
+
+/-- **S1** (exact form). A strict derivation determines the value: two strict derivations of the
+same text denote the same value (both are the value computed by the checker). -/
+theorem JsonText.strict_unique_eq {L : Limits} {cs : List Char} {v₁ v₂ : Value}
+    (h₁ : JsonText .strict L cs v₁) (h₂ : JsonText .strict L cs v₂) : v₁ = v₂ := by
+  have e₁ := check_eq_of_strict h₁
+  have e₂ := check_eq_of_strict h₂
+  rw [e₁] at e₂
+  exact Option.some.inj e₂
+
+/-- **S1.** The strict grammar is unambiguous: a strict derivation determines the value up to
+`Value.Equiv`. -/
+theorem JsonText.strict_unique {L : Limits} {cs : List Char} {v₁ v₂ : Value}
+    (h₁ : JsonText .strict L cs v₁) (h₂ : JsonText .strict L cs v₂) : Value.Equiv v₁ v₂ :=
+  (JsonText.strict_unique_eq h₁ h₂) ▸ Value.Equiv.refl v₁
+
+/-! ## Fuel monotonicity
+
+Not needed for completeness (whose statements quantify over the fuel), but a natural property of
+the checker: more fuel never changes an accepted result. -/
+
+theorem checkElements_mono {val val' : List Char → Option (Value × List Char)}
+    (hval : ∀ cs r, val cs = some r → val' cs = some r) :
+    ∀ (n : Nat) (cs : List Char) (r : List Value × List Char),
+    checkElements val n cs = some r → checkElements val' (n + 1) cs = some r := by
+  intro n
+  induction n with
+  | zero => intro cs r h; simp [checkElements] at h
+  | succ n ih =>
+    intro cs r h
+    rw [checkElements.eq_2] at h
+    rw [checkElements.eq_2]
+    split at h
+    · rename_i v rest hv
+      rw [hval _ _ hv]
+      simp only []
+      split at h
+      · rename_i vs rest' hrec
+        rw [ih _ _ hrec]
+        exact h
+      · simp at h
+    · rename_i v rest hne hv
+      rw [hval _ _ hv]
+      split
+      · rename_i heq
+        simp at heq; obtain ⟨-, rfl⟩ := heq; exact (hne _ rfl).elim
+      · rename_i heq
+        simp at heq
+        obtain ⟨rfl, rfl⟩ := heq
+        exact h
+      · rename_i heq
+        simp at heq
+    · simp at h
+
+theorem checkMembers_mono {m : Mode} {val val' : List Char → Option (Value × List Char)}
+    (hval : ∀ cs r, val cs = some r → val' cs = some r) :
+    ∀ (n : Nat) (cs : List Char) (r : List (List Char × Value) × List Char),
+    checkMembers m val n cs = some r → checkMembers m val' (n + 1) cs = some r := by
+  intro n
+  induction n with
+  | zero => intro cs r h; simp [checkMembers] at h
+  | succ n ih =>
+    intro cs r h
+    rw [checkMembers.eq_2] at h
+    rw [checkMembers.eq_2]
+    split at h
+    · split at h
+      · split at h
+        · split at h
+          · rename_i v rest hv
+            rw [hval _ _ hv]
+            simp only []
+            split at h
+            · rename_i ms rest' hrec
+              rw [ih _ _ hrec]
+              exact h
+            · simp at h
+          · rename_i v rest hne hv
+            rw [hval _ _ hv]
+            split
+            · rename_i heq'
+              simp at heq'; obtain ⟨-, rfl⟩ := heq'; exact (hne _ rfl).elim
+            · rename_i heq'
+              simp at heq'
+              obtain ⟨rfl, rfl⟩ := heq'
+              exact h
+            · rename_i heq'
+              simp at heq'
+          · simp at h
+        · simp at h
+      · simp at h
+    · simp at h
+
+/-- **Fuel monotonicity of `checkValue`.** -/
+theorem checkValue_mono (m : Mode) (L : Limits) :
+    ∀ (n : Nat) (cs : List Char) (r : Value × List Char),
+    checkValue m L n cs = some r → checkValue m L (n + 1) cs = some r := by
+  intro n
+  induction n with
+  | zero => intro cs r h; simp [checkValue] at h
+  | succ n ih =>
+    intro cs r h
+    rw [checkValue.eq_2] at h
+    rw [checkValue.eq_2]
+    split at h
+    · exact h
+    · exact h
+    · exact h
+    · exact h
+    · -- array
+      split at h
+      · exact h
+      · split at h
+        · rename_i vs rest' helems
+          rw [checkElements_mono ih _ _ _ helems]
+          exact h
+        · simp at h
+    · -- object
+      split at h
+      · exact h
+      · split at h
+        · rename_i ms rest' hmems
+          rw [checkMembers_mono ih _ _ _ hmems]
+          exact h
+        · simp at h
+    · exact h
+
+theorem checkValue_mono_le (m : Mode) (L : Limits) {n n' : Nat} (hn : n ≤ n') {cs : List Char}
+    {r : Value × List Char} (h : checkValue m L n cs = some r) : checkValue m L n' cs = some r := by
+  induction hn with
+  | refl => exact h
+  | step _ ih => exact checkValue_mono m L _ _ _ ih
+
+/-! ## Tests
+
+The decision procedure at work: texts certified or refuted by `decide`. -/
+
+section Tests
+
+example : IsJsonText Limits.none "[1, 2]".toList := by decide
+example : IsJsonText Limits.none " {\"a\" : [true, null, -1.5e3], \"b\" : \"x\\ny\"} ".toList := by
+  decide
+example : ¬ IsJsonText Limits.none "[1,]".toList := by decide
+example : ¬ IsJsonText Limits.none "".toList := by decide
+example : ¬ IsJsonText Limits.none "truex".toList := by decide
+example : ¬ IsJsonText Limits.none "01".toList := by decide
+example : IsJsonText Limits.none "{\"a\":1,\"a\":2}".toList := by decide
+example : ¬ ∃ v, JsonText .strict Limits.none "{\"a\":1,\"a\":2}".toList v := by decide
+example : ∃ v, JsonText .strict Limits.none "{\"a\":1,\"b\":2}".toList v := by decide
+example : IsJsonText Limits.none "\"\\uDEAD\"".toList := by decide
+example : ¬ ∃ v, JsonText .strict Limits.none "\"\\uDEAD\"".toList v := by decide
+example : ¬ IsJsonText ⟨some 2, some 1⟩ "1.55".toList := by decide
+example : IsJsonText ⟨some 2, some 1⟩ "1.5".toList := by decide
+
+end Tests
+
 end JsonSpec
