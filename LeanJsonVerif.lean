@@ -3,3 +3,5 @@
 (through the copy `JsonImpl`) against the specification `JsonSpec`.
 -/
 import LeanJsonVerif.Basic
+import LeanJsonVerif.Json.Value
+import LeanJsonVerif.Theorems

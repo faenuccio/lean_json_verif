@@ -56,4 +56,12 @@ theorem foldl_wfParam {δ : Type w} {t : Raw α β cmp} {f : δ → α → β �
       t.toList.attach.unattach.foldl (fun acc p => f acc p.1 p.2) init := by
   simp [wfParam, foldl_eq_foldl_toList]
 
+omit [SizeOf α] [SizeOf β] in
+/-- A recursion through `t.toList` (for instance `t.toList.map f`) is given, by the toolchain's
+`List.map_unattach` and its relatives, the information that each element is a member of
+`t.toList`, so that `sizeOf_lt_of_mem_toList` applies. -/
+@[wf_preprocess]
+theorem toList_wfParam {t : Raw α β cmp} : (wfParam t).toList = t.toList.attach.unattach := by
+  simp [wfParam]
+
 end Std.TreeMap.Raw

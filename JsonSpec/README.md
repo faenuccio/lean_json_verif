@@ -20,7 +20,8 @@ on numbers, element by element on arrays, and as finite maps from names to value
 
 ## The two parameters of the specification (`Basic.lean`)
 
-RFC 8259 leaves two matters undetermined. (§8.2) The ABNF admits a string containing an unpaired
+The grammar of RFC 8259 is written in Augmented Backus–Naur Form (ABNF, RFC 5234). RFC 8259
+leaves two matters undetermined. (§8.2) The ABNF admits a string containing an unpaired
 UTF-16 surrogate escape, such as `"\uDEAD"`, which does not encode a Unicode character. (§4) The
 names within an object *should* be unique; when they are not, "the behavior of software that
 receives such an object is unpredictable." Every relation of the grammar therefore carries a
