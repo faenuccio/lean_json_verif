@@ -18,3 +18,5 @@ jobs:
         run: bash scripts/diff_copy.sh --check
       - name: Differential test of the copy against the toolchain implementation
         run: lake exe lean_json_verif tests/corpus
+      - name: Differential test on the JSON Test Suite corpus
+        run: lake exe lean_json_verif JsonSpecTests/corpus

@@ -52,11 +52,21 @@ def main (args : List String) : IO UInt32 := do
   let entries := entries.qsort (fun a b => a.fileName < b.fileName)
   let mut failures := 0
   let mut accepted := 0
+  let mut texts := 0
+  let mut skipped := 0
   for e in entries do
-    let s ← IO.FS.readFile e.path
-    let ok ← check e.fileName s
-    if isOk (Lean.Json.parse s) then accepted := accepted + 1
-    unless ok do failures := failures + 1
-  IO.println s!"{entries.size} texts, {accepted} accepted by the toolchain parser, \
-    {failures} disagreements between the toolchain and the copy"
+    if e.path.extension != some "json" then continue
+    -- A text that is not valid UTF-8 is not a sequence of Unicode scalar values, so it is
+    -- outside the model (RFC 8259 §8.1 puts the encoding outside the grammar) and outside the
+    -- domain of the parsers, which take a `String`.
+    match String.fromUTF8? (← IO.FS.readBinFile e.path) with
+    | none => skipped := skipped + 1
+    | some s =>
+      texts := texts + 1
+      let ok ← check e.fileName s
+      if isOk (Lean.Json.parse s) then accepted := accepted + 1
+      unless ok do failures := failures + 1
+  IO.println s!"{texts} texts, {accepted} accepted by the toolchain parser, \
+    {failures} disagreements between the toolchain and the copy, \
+    {skipped} files skipped (not valid UTF-8)"
   pure (if failures == 0 then 0 else 1)
