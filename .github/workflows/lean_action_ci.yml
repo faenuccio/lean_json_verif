@@ -14,5 +14,9 @@ jobs:
       - uses: leanprover/lean-action@v1
       - name: Check that the copied implementation agrees with the toolchain text
         run: python3 scripts/check_copy.py
+      - name: Check that JsonImpl/toolchain.diff is up to date
+        run: bash scripts/diff_copy.sh --check
       - name: Differential test of the copy against the toolchain implementation
         run: lake exe lean_json_verif tests/corpus
+      - name: Differential test on the JSON Test Suite corpus
+        run: lake exe lean_json_verif JsonSpecTests/corpus

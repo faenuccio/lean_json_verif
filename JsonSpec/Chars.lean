@@ -22,6 +22,8 @@ unescaped = %x20-21 / %x23-5B / %x5D-10FFFF
 "To escape an extended character that is not in the Basic Multilingual Plane, the character is
 represented as a 12-character sequence, encoding the UTF-16 surrogate pair." (§7)
 
+In the words of the RFC, whose grammar is written in Augmented Backus–Naur Form (ABNF):
+
 "The ABNF in this specification allows member names and string values to contain bit sequences
 that cannot encode Unicode characters; for example, "\uDEAD" (a single unpaired UTF-16
 surrogate). […] the behavior of software that receives such texts is unpredictable." (§8.2)

@@ -1,6 +1,6 @@
 name = "lean_json_verif"
 version = "0.1.0"
-defaultTargets = ["JsonSpec", "JsonImpl", "LeanJsonVerif", "lean_json_verif"]
+defaultTargets = ["JsonSpec", "JsonImpl", "LeanJsonVerif", "lean_json_verif", "JsonSpecTests"]
 
 [[require]]
 name = "batteries"
@@ -19,6 +19,10 @@ name = "JsonImpl"
 # The verification: theorems relating `JsonImpl` to `JsonSpec`.
 [[lean_lib]]
 name = "LeanJsonVerif"
+
+# Standard JSON test corpora with generated theorems that each text is or is not a JSON text according to `JsonSpec`.
+[[lean_lib]]
+name = "JsonSpecTests"
 
 # Differential test of the copy against the toolchain's implementation.
 [[lean_exe]]

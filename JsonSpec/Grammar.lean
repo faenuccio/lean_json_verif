@@ -26,7 +26,8 @@ The relations below carry the mode `m` and the limits `L` of `JsonSpec.Basic`. I
 the names of an object must be pairwise distinct and the object denotes its member list; in
 `liberal` mode repeated names are admitted and the object denotes any selection of one member
 per name (`Select`). The whitespace of `begin-array`, `end-array`, `value-separator`,
-`begin-object`, `end-object` and `name-separator` is placed exactly as in the ABNF.
+`begin-object`, `end-object` and `name-separator` is placed exactly as in the grammar of the
+RFC, which is written in Augmented Backus–Naur Form (ABNF).
 -/
 import JsonSpec.Value
 import JsonSpec.Chars
@@ -127,7 +128,7 @@ def JsonText (m : Mode) (L : Limits) (cs : List Char) (v : Value) : Prop :=
   ∃ w₁ body w₂, Ws w₁ ∧ Ws w₂ ∧ cs = w₁ ++ body ++ w₂ ∧ ValueText m L body v
 
 /-- `cs` is a JSON text of RFC 8259 within the limits `L` (liberal mode, so that exactly the
-texts admitted by the ABNF are admitted). -/
+texts admitted by the grammar of the RFC are admitted). -/
 def IsJsonText (L : Limits) (cs : List Char) : Prop := ∃ v, JsonText .liberal L cs v
 
 end JsonSpec
