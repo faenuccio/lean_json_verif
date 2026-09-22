@@ -79,7 +79,15 @@ The relation is defined as an inductive predicate with a single introduction rul
 an existential statement, so that `cases h` on a hypothesis `h : NumberText L cs d` yields the
 parts of the text directly; the constructor arguments `int`, `fracPart`, `frac`, `expPart` and
 `exp` are the integer digits, the fraction text `.F` with its digits `F`, and the exponent text
-with its signed value, each of which may be absent. -/
+with its signed value, each of which may be absent.
+
+**The hypotheses.** None of `hint`, `hfrac`, `hexp`, `hfracLimit` and `hexpLimit` occurs in the
+conclusion above; each instead restricts which data may be so combined. `hint` excludes a
+leading zero followed by further digits; `hfrac` and `hexp` tie `fracPart` and `expPart`, which
+occur in the text, to `frac` and `exp`, which occur in the decimal denoted, so that neither can
+be chosen independently of the other; `hfracLimit` and `hexpLimit` enforce the bounds
+`L.maxFrac` and `L.maxExp`. Omitting any one of them would let `NumberText` hold of a text, or
+of a decimal, that it ought to exclude. -/
 inductive NumberText (L : Limits) : List Char → Decimal → Prop
   | mk (neg : Bool) (int fracPart frac expPart : List Char) (exp : Int)
       (hint : IntText int)
