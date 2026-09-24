@@ -77,7 +77,10 @@ The patched toolchain is published, for x86_64 Linux, as the release `v4.34.0-rc
 fork [faenuccio/BAIF_lean4_json_verif](https://github.com/faenuccio/BAIF_lean4_json_verif), whose
 branch `json-partial-fixpoint` carries the patch as a commit. The file `lean-toolchain` names it
 as `faenuccio/BAIF_lean4_json_verif:v4.34.0-rc1-baif1`, and `elan` installs it as it installs an
-official release, so that on Linux `lake build` needs nothing further.
+official release. Unlike the official archives, it bundles neither a C compiler nor the static
+libraries `libgmp.a` and `libuv.a`: compiling and checking Lean files needs nothing further, but
+linking an executable such as `lean_json_verif` uses the system's C compiler and development
+libraries (on Ubuntu, `libgmp-dev` and `libuv1-dev`).
 
 On another platform, or in order to work on the patch itself, the toolchain is built from the
 sources and registered with `elan` under the name `lean-BAIF-json-verif` by

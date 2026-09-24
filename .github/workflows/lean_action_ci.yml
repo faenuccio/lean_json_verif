@@ -16,6 +16,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Install the development libraries that linking an executable needs
+        # Unlike the official archives, the published toolchain bundles neither a C compiler nor
+        # the static libraries libgmp.a and libuv.a; `lake build` of the executable links against
+        # the system's.
+        run: sudo apt-get install -y libgmp-dev libuv1-dev
       - uses: leanprover/lean-action@v1
       - name: Install the released toolchain the patch is based on, for the comparison
         run: elan toolchain install leanprover/lean4:v4.34.0-rc1
