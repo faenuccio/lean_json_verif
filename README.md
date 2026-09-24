@@ -32,7 +32,8 @@ axioms `propext`, `Classical.choice` and `Quot.sound`; there is no `sorry` anywh
 project and no use of `native_decide`.
 
 The printer theorems assume `Lean.Json.PrintableNumbers`; that hypothesis is necessary, and why
-is the subject of `FINDINGS.md`.
+is the subject of
+[`docs/findings/compress-zero-numbers.md`](docs/findings/compress-zero-numbers.md).
 
 On the side of the specification alone, `JsonSpec/README.md` records S0 to S5; S1, the
 unambiguity of the strict grammar, and S5, the decidability of validity, were proved in the
@@ -74,8 +75,14 @@ currency in CI by `bash scripts/diff_copy.sh --check`.
 
 The verification has already turned up a defect in the Lean core library: `compress` can print a
 number that is not JSON and that Lean's own parser rejects, for instance on the input
-`0.00000000000`. See [`FINDINGS.md`](FINDINGS.md), where it is reproduced against the toolchain's
-own code and formalised.
+`0.00000000000`. See
+[`docs/findings/compress-zero-numbers.md`](docs/findings/compress-zero-numbers.md), where it is
+reproduced against the toolchain's own code and formalised.
+
+## Documentation
+
+Explanations of the notions and design of the project, and the findings about `Lean.Data.Json`,
+are collected in [`docs/`](docs/README.md); its README explains how the documents are arranged.
 
 ## Building
 

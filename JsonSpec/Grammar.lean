@@ -28,6 +28,9 @@ the names of an object must be pairwise distinct and the object denotes its memb
 per name (`Select`). The whitespace of `begin-array`, `end-array`, `value-separator`,
 `begin-object`, `end-object` and `name-separator` is placed exactly as in the grammar of the
 RFC, which is written in Augmented Backus–Naur Form (ABNF).
+
+The sense in which these relations are a grammar, and the respects in which they go beyond one,
+are explained in `docs/documentation/grammar.md`.
 -/
 import JsonSpec.Value
 import JsonSpec.Chars

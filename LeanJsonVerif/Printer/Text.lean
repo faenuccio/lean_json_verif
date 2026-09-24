@@ -29,7 +29,8 @@ model of `JsonSpec.Value.inductionOn`. Three points deserve comment.
 
 The hypothesis `Lean.Json.PrintableNumbers` excludes a number with zero mantissa and a scale
 above ten, which the toolchain's number printer writes as `0.e-N`, a text the grammar does not
-admit; see `FINDINGS.md` and `LeanJsonVerif.JsonNumber.toString_zero_not_numberText`.
+admit; see `docs/findings/compress-zero-numbers.md` and
+`LeanJsonVerif.JsonNumber.toString_zero_not_numberText`.
 -/
 import LeanJsonVerif.Printer.Compress
 import LeanJsonVerif.Printer.Escape

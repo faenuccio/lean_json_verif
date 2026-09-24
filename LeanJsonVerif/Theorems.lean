@@ -24,7 +24,7 @@ Reading guide.
 The printer theorems assume `Lean.Json.PrintableNumbers`, which excludes a number with zero
 mantissa and a scale above ten. That is not a technical convenience: on such a number the
 printer of the toolchain emits `0.e-N`, which is not JSON and which the toolchain's own parser
-rejects. See `FINDINGS.md` and `JsonNumber.toString_zero_not_numberText`.
+rejects. See `docs/findings/compress-zero-numbers.md` and `JsonNumber.toString_zero_not_numberText`.
 -/
 import LeanJsonVerif.Basic
 import LeanJsonVerif.Json.Value

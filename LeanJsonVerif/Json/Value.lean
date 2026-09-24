@@ -65,7 +65,7 @@ decreasing_by
 
 /-- No number in the datum has a zero mantissa together with a scale above ten. The number
 printer of the toolchain writes such a number as `0.e-N`, whose fraction part is empty, which is
-not a `number` production of RFC 8259; see `FINDINGS.md` and
+not a `number` production of RFC 8259; see `docs/findings/compress-zero-numbers.md` and
 `LeanJsonVerif.JsonNumber.toString_zero_not_numberText`. Every printer theorem assumes this, and
 the hypothesis is necessary, not merely convenient. Note that such a datum is never produced by
 the parser from a text of at most ten fraction digits. -/
