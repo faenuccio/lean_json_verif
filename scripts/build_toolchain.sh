@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Build the toolchain that this project uses, and register it with elan.
+# Build the toolchain that this project uses from the sources, and register it with elan.
 #
 # The toolchain is Lean at the tag `v4.34.0-rc1` with the patch `toolchain/lean-BAIF-json-verif.patch`
 # applied, which gives the parser and the printers of `Lean.Data.Json` defining equations (`partial`
 # becomes `partial_fixpoint`). The patch is the export of the branch `json-partial-fixpoint` of a
 # clone of lean4; that clone is the place where the patch is edited, and this script keeps the two
-# in step.
+# in step. The same toolchain is published for x86_64 Linux as the release `v4.34.0-rc1-baif1` of
+# github.com/faenuccio/BAIF_lean4_json_verif, which `lean-toolchain` names and elan installs
+# directly; this script serves other platforms and work on the patch itself.
 #
 # Usage (from the repository root):
 #   bash scripts/build_toolchain.sh            # clone the tag if absent, apply the patch, build, link

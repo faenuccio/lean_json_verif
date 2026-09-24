@@ -73,8 +73,14 @@ that the compiled behaviour of the toolchain is unaffected. The patch is the exp
 [lean4](https://github.com/leanprover/lean4); it is the intended content of a future pull request
 to Lean.
 
-The file `lean-toolchain` names the patched toolchain `lean-BAIF-json-verif`. It is built and
-registered with `elan` by
+The patched toolchain is published, for x86_64 Linux, as the release `v4.34.0-rc1-baif1` of the
+fork [faenuccio/BAIF_lean4_json_verif](https://github.com/faenuccio/BAIF_lean4_json_verif), whose
+branch `json-partial-fixpoint` carries the patch as a commit. The file `lean-toolchain` names it
+as `faenuccio/BAIF_lean4_json_verif:v4.34.0-rc1-baif1`, and `elan` installs it as it installs an
+official release, so that on Linux `lake build` needs nothing further.
+
+On another platform, or in order to work on the patch itself, the toolchain is built from the
+sources and registered with `elan` under the name `lean-BAIF-json-verif` by
 
 ```
 bash scripts/build_toolchain.sh
@@ -82,8 +88,9 @@ bash scripts/build_toolchain.sh
 
 which clones lean4 at the tag (shallowly, some 640 MB) into `~/Desktop/Lean/BAIF/lean4` unless
 the clone exists, applies the patch, builds Lean with `cmake --preset release` and `make`
-(between half an hour and an hour on sixteen cores), and links the result under that name. The
-prerequisites on Ubuntu are those of lean4's `doc/make/ubuntu.md`:
+(between half an hour and an hour on sixteen cores), and links the result under that name; to
+use it, `lean-toolchain` is set to `lean-BAIF-json-verif`. The prerequisites on Ubuntu are those
+of lean4's `doc/make/ubuntu.md`:
 `sudo apt-get install git libgmp-dev libuv1-dev libssl-dev cmake ccache clang pkgconf`. The
 script's `--export` mode regenerates the patch from the clone's branch, and its `--check` mode
 verifies that the committed patch is current; CI verifies, in addition, that the patch applies to
@@ -109,11 +116,11 @@ own code and formalised.
 
 ## Building
 
-With the patched toolchain built and linked as described above,
-
 ```
 lake build
 ```
 
-builds every library. `JsonSpec` and `JsonSpecTests` do not depend on the patch and also build
-under the released toolchain `leanprover/lean4:v4.34.0-rc1`, which is what CI does.
+builds every library; on x86_64 Linux `elan` obtains the toolchain named in `lean-toolchain` from
+the release described above, and on other platforms it is first built with
+`scripts/build_toolchain.sh`. `JsonSpec` and `JsonSpecTests` do not depend on the patch and also
+build under the released toolchain `leanprover/lean4:v4.34.0-rc1`.

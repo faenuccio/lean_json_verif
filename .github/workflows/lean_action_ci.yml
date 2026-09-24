@@ -1,10 +1,10 @@
 name: Lean Action CI
 
-# The branch `core` uses a toolchain built locally from lean4 with the patch
-# `toolchain/lean-BAIF-json-verif.patch` applied (see `scripts/build_toolchain.sh`). That toolchain is
-# not installable by elan on the runner, so CI checks what it can without it: that the patch
-# applies to the base tag, and that the two libraries which do not depend on the patch build under
-# the released toolchain.
+# `lean-toolchain` names a toolchain published as a release of the fork
+# faenuccio/BAIF_lean4_json_verif: Lean v4.34.0-rc1 with the patch
+# `toolchain/lean-BAIF-json-verif.patch` applied. elan installs it on the runner as it installs an
+# official release, so the whole project builds here; a separate job checks that the committed
+# patch still applies to the base tag.
 
 on:
   push:
@@ -12,6 +12,16 @@ on:
   workflow_dispatch:
 
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: leanprover/lean-action@v1
+      - name: Install the released toolchain the patch is based on, for the comparison
+        run: elan toolchain install leanprover/lean4:v4.34.0-rc1
+      - name: Differential test of the patched toolchain against the released one
+        run: bash scripts/compare_toolchains.sh
+
   patch-applies:
     runs-on: ubuntu-latest
     steps:
@@ -20,13 +30,3 @@ jobs:
         run: git clone --depth 1 --branch v4.34.0-rc1 https://github.com/leanprover/lean4 lean4
       - name: Check that the patch applies to the base tag
         run: git -C lean4 apply --check ../toolchain/lean-BAIF-json-verif.patch
-
-  spec:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - name: Use the released toolchain for the libraries that do not depend on the patch
-        run: echo leanprover/lean4:v4.34.0-rc1 > lean-toolchain
-      - uses: leanprover/lean-action@v1
-        with:
-          build-args: JsonSpec JsonSpecTests
