@@ -41,7 +41,7 @@ specifications.
   `implLimits` or the remaining input is `Delimited`. The proviso comes from the number parser:
   on a number outside `implLimits`, `num` may fail, and only `num_sound` describes what it does,
   which pins down the number read only when what follows it is delimited
-  (`NumberText.unique`). The callers of `anyCore` always know what follows a value they accept,
+  (`NumberText.unique_of_delimited`). The callers of `anyCore` always know what follows a value they accept,
   so the proviso disappears in `any_complete`; `anyCore_complete` (total, within `implLimits`)
   and `anyCore_det` (partial, any limits) are the two readings of the combined statement.
 
@@ -129,7 +129,7 @@ theorem checkNumber_eq_of_some {L L' : Limits} {cs : List Char} {x y : Decimal �
 
 /-- Two `number` productions at the head of the same text, each followed by a delimited text,
 are the same production and denote the same decimal. -/
-theorem NumberText.unique {L L' : Limits} {ns ns' r r' : List Char} {d d' : Decimal}
+theorem NumberText.unique_of_delimited {L L' : Limits} {ns ns' r r' : List Char} {d d' : Decimal}
     (h : NumberText L ns d) (h' : NumberText L' ns' d') (heq : ns ++ r = ns' ++ r')
     (hr : Delimited r) (hr' : Delimited r') : ns = ns' ∧ d = d' := by
   have c := checkNumber_complete h hr
@@ -959,7 +959,7 @@ theorem anyComp_number_exact {m : Mode} {L : Limits} {d : Decimal} {rest₀ : Li
   exact Value.Equiv.refl _
 
 /-- The number branch outside the limits: `num_sound` describes a successful run, and the number
-read is the number of the derivation when what follows is delimited (`NumberText.unique`). -/
+read is the number of the derivation when what follows is delimited (`NumberText.unique_of_delimited`). -/
 theorem anyComp_number_sound {m : Mode} {L : Limits} {ns ns' rest₀ r₁ : List Char} {d : Decimal}
     {n : JsonNumber} (hn : NumberText L ns d) (hd : Delimited rest₀)
     (hlim : ¬ NumberText implLimits ns d) (heq : ns ++ rest₀ = ns' ++ r₁)
@@ -967,7 +967,7 @@ theorem anyComp_number_sound {m : Mode} {L : Limits} {ns ns' rest₀ r₁ : List
     AnyComp m L (.number d) rest₀ (.num n) (skipWs r₁) := by
   rintro (hok | hdel)
   · exact absurd (hn.weaken hok) hlim
-  · obtain ⟨rfl, hdd⟩ := NumberText.unique hn hn' heq hd hdel.of_skipWs
+  · obtain ⟨rfl, hdd⟩ := NumberText.unique_of_delimited hn hn' heq hd hdel.of_skipWs
     have hr : rest₀ = r₁ := List.append_cancel_left heq
     subst hr
     refine ⟨rfl, Lean.Json.WF_num n, fun _ => ?_⟩
