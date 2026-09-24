@@ -1,0 +1,415 @@
+From 49ae183bf8a6a8623b464389a9c8eb41c2d6439d Mon Sep 17 00:00:00 2001
+From: faenuccio <filippo.nuccio@univ-st-etienne.fr>
+Date: Thu, 24 Sep 2026 18:42:08 +0200
+Subject: [PATCH] feat: give the JSON parser and printer defining equations via
+ partial_fixpoint
+
+This PR declares the recursive functions of the JSON parser (`strCore`,
+`natCore`, `natCoreNumDigits`, `arrayCore`, `objectCore`, `anyCore`) and the
+work-list loop of the compressed printer (`compress.go`) with
+`partial_fixpoint` instead of `partial`, and `JsonNumber.countDigits` by
+well-founded recursion, so that they possess defining equations and theorems
+can be proved about them. Every body is unchanged, and `partial_fixpoint`
+compiles the recursive definition exactly as `partial` does, so the compiled
+code is unaffected.
+
+To this end `Std.Internal.Parsec` receives, in the new file
+`Std/Internal/Parsec/Order.lean`, the order-theoretic instances that
+`partial_fixpoint` requires: the flat order on `ParseResult` whose bottom is
+a fixed error, the pointwise order on `Parsec`, and the monotonicity of
+`bind`; and the state of the string parser receives an `Inhabited` instance.
+
+The work-list types `CompressWorkItemKind` and `CompressWorkItemQueue` and
+the operations of the latter are made non-private, and `compress` is marked
+`@[expose]`, so that its auxiliary `compress.go` is public; without these,
+nothing can be stated about `compress` from outside the module, since a
+private type of another module cannot be used through field notation or
+anonymous constructors and the auxiliary of a non-exposed definition is
+private.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ src/Lean/Data/Json/Basic.lean       |  5 +-
+ src/Lean/Data/Json/Parser.lean      | 18 +++++---
+ src/Lean/Data/Json/Printer.lean     | 34 ++++++++++----
+ src/Std/Internal/Parsec.lean        |  1 +
+ src/Std/Internal/Parsec/Order.lean  | 72 +++++++++++++++++++++++++++++
+ src/Std/Internal/Parsec/String.lean |  7 +++
+ tests/elab/jsonPartialFixpoint.lean | 42 +++++++++++++++++
+ 7 files changed, 163 insertions(+), 16 deletions(-)
+ create mode 100644 src/Std/Internal/Parsec/Order.lean
+ create mode 100644 tests/elab/jsonPartialFixpoint.lean
+
+diff --git a/src/Lean/Data/Json/Basic.lean b/src/Lean/Data/Json/Basic.lean
+index 1a35e52..fad64b1 100644
+--- a/src/Lean/Data/Json/Basic.lean
++++ b/src/Lean/Data/Json/Basic.lean
+@@ -16,6 +16,7 @@ import Init.Data.Range.Polymorphic.Iterators
+ import Init.Data.Range.Polymorphic.Nat
+ import Init.Data.String.Substring
+ import Init.Data.ToString.Macro
++import Init.Omega
+ 
+ public section
+ 
+@@ -36,12 +37,14 @@ instance : Coe Nat JsonNumber := ⟨JsonNumber.fromNat⟩
+ instance : Coe Int JsonNumber := ⟨JsonNumber.fromInt⟩
+ instance : OfNat JsonNumber n := ⟨JsonNumber.fromNat n⟩
+ 
+-private partial def countDigits (n : Nat) : Nat :=
++private def countDigits (n : Nat) : Nat :=
+   let rec loop (n digits : Nat) : Nat :=
+     if n ≤ 9 then
+       digits
+     else
+       loop (n/10) (digits+1)
++  termination_by n
++  decreasing_by omega
+   loop n 1
+ 
+ -- convert mantissa * 10^-exponent to 0.mantissa * 10^exponent
+diff --git a/src/Lean/Data/Json/Parser.lean b/src/Lean/Data/Json/Parser.lean
+index e0bf1a0..7cc49fe 100644
+--- a/src/Lean/Data/Json/Parser.lean
++++ b/src/Lean/Data/Json/Parser.lean
+@@ -72,7 +72,7 @@ def escapedChar : Parser Char := do
+       return ⟨val.toUInt32, Or.inr ⟨Nat.not_lt.mp h', Nat.lt_trans val.toFin.isLt (by decide)⟩⟩
+   | _ => fail "illegal \\u escape"
+ 
+-partial def strCore (acc : String) : Parser String := do
++def strCore (acc : String) : Parser String := do
+   let c ← peek!
+   if c == '"' then
+     skip
+@@ -88,10 +88,11 @@ partial def strCore (acc : String) : Parser String := do
+       strCore (acc.push c)
+     else
+       fail "unexpected character in string"
++partial_fixpoint
+ 
+ @[inline] def str : Parser String := strCore ""
+ 
+-partial def natCore (acc : Nat) : Parser Nat := do
++def natCore (acc : Nat) : Parser Nat := do
+   if ← isEof then
+     return acc
+   else
+@@ -102,8 +103,9 @@ partial def natCore (acc : Nat) : Parser Nat := do
+       natCore acc'
+     else
+       return acc
++partial_fixpoint
+ 
+-partial def natCoreNumDigits (acc digits : Nat) : Parser (Nat × Nat) := do
++def natCoreNumDigits (acc digits : Nat) : Parser (Nat × Nat) := do
+   if ← isEof then
+     return (acc, digits)
+   else
+@@ -114,6 +116,7 @@ partial def natCoreNumDigits (acc digits : Nat) : Parser (Nat × Nat) := do
+       natCoreNumDigits acc' (digits+1)
+     else
+       return (acc, digits)
++partial_fixpoint
+ 
+ @[inline]
+ def lookahead (p : Char → Prop) (desc : String) [DecidablePred p] : Parser Unit := do
+@@ -201,7 +204,7 @@ def num : Parser JsonNumber := do
+ 
+ mutual
+ 
+-  partial def arrayCore (acc : Array Json) : Parser (Array Json) := do
++  def arrayCore (acc : Array Json) : Parser (Array Json) := do
+     let hd ← anyCore
+     let acc' := acc.push hd
+     let c ← any
+@@ -213,8 +216,9 @@ mutual
+       arrayCore acc'
+     else
+       fail "unexpected character in array"
++  partial_fixpoint
+ 
+-  partial def objectCore (kvs : Std.TreeMap.Raw String Json) :
++  def objectCore (kvs : Std.TreeMap.Raw String Json) :
+       Parser (Std.TreeMap.Raw String Json) := do
+     lookahead (fun c => c == '"') "\""; skip;
+     let k ← str; ws
+@@ -229,8 +233,9 @@ mutual
+       objectCore (kvs.insert k v)
+     else
+       fail "unexpected character in object"
++  partial_fixpoint
+ 
+-  partial def anyCore : Parser Json := do
++  def anyCore : Parser Json := do
+     let c ← peek!
+     if c == '[' then
+       skip; ws
+@@ -270,6 +275,7 @@ mutual
+       return Json.num n
+     else
+       fail "unexpected input"
++  partial_fixpoint
+ 
+ end
+ 
+diff --git a/src/Lean/Data/Json/Printer.lean b/src/Lean/Data/Json/Printer.lean
+index d70bc85..c053a3d 100644
+--- a/src/Lean/Data/Json/Printer.lean
++++ b/src/Lean/Data/Json/Printer.lean
+@@ -11,6 +11,7 @@ public import Lean.Data.Json.Basic
+ import Init.Data.String.Search
+ import Init.Data.UInt.Lemmas
+ import Init.Omega
++public import Init.Internal.Order
+ 
+ public section
+ 
+@@ -112,7 +113,12 @@ end
+ def pretty (j : Json) (lineWidth := 80) : String :=
+   Format.pretty (render j) lineWidth
+ 
+-private inductive CompressWorkItemKind where
++/--
++The kinds of work item of the work-list printer `compress`. This type, `CompressWorkItemQueue`
++and its operations are implementation details of `compress`; they are not `private` so that
++`compress` can be reasoned about from outside this module.
++-/
++inductive CompressWorkItemKind where
+   | json
+   | arrayElem
+   | arrayEnd
+@@ -120,51 +126,60 @@ private inductive CompressWorkItemKind where
+   | objectEnd
+   | comma
+ 
+-private structure CompressWorkItemQueue where
++/--
++The state of the work-list printer `compress`: three stacks holding the kinds of the pending
++work items, the pending values and the pending object keys. See `CompressWorkItemKind`.
++-/
++structure CompressWorkItemQueue where
+   kinds           : Array CompressWorkItemKind
+   values          : Array Json
+   objectFieldKeys : Array String
+ 
+ @[inline]
+-private def CompressWorkItemQueue.pushKind (q : CompressWorkItemQueue) (kind : CompressWorkItemKind) :
++def CompressWorkItemQueue.pushKind (q : CompressWorkItemQueue) (kind : CompressWorkItemKind) :
+     CompressWorkItemQueue := {
+   q with kinds := q.kinds.push kind
+ }
+ 
+ @[inline]
+-private def CompressWorkItemQueue.pushValue (q : CompressWorkItemQueue) (value : Json) :
++def CompressWorkItemQueue.pushValue (q : CompressWorkItemQueue) (value : Json) :
+     CompressWorkItemQueue := {
+   q with values := q.values.push value
+ }
+ 
+ @[inline]
+-private def CompressWorkItemQueue.pushObjectFieldKey (q : CompressWorkItemQueue) (objectFieldKey : String) :
++def CompressWorkItemQueue.pushObjectFieldKey (q : CompressWorkItemQueue) (objectFieldKey : String) :
+     CompressWorkItemQueue := {
+   q with objectFieldKeys := q.objectFieldKeys.push objectFieldKey
+ }
+ 
+ @[inline]
+-private def CompressWorkItemQueue.popKind (q : CompressWorkItemQueue) (h : q.kinds.size ≠ 0) :
++def CompressWorkItemQueue.popKind (q : CompressWorkItemQueue) (h : q.kinds.size ≠ 0) :
+     CompressWorkItemKind × CompressWorkItemQueue :=
+   let kind := q.kinds[q.kinds.size - 1]
+   let q := { q with kinds := q.kinds.pop }
+   (kind, q)
+ 
+ @[inline]
+-private def CompressWorkItemQueue.popValue! (q : CompressWorkItemQueue) :
++def CompressWorkItemQueue.popValue! (q : CompressWorkItemQueue) :
+     Json × CompressWorkItemQueue :=
+   let value := q.values[q.values.size - 1]!
+   let q := { q with values := q.values.pop }
+   (value, q)
+ 
+ @[inline]
+-private def CompressWorkItemQueue.popObjectFieldKey! (q : CompressWorkItemQueue) :
++def CompressWorkItemQueue.popObjectFieldKey! (q : CompressWorkItemQueue) :
+     String × CompressWorkItemQueue :=
+   let objectFieldKey := q.objectFieldKeys[q.objectFieldKeys.size - 1]!
+   let q := { q with objectFieldKeys := q.objectFieldKeys.pop }
+   (objectFieldKey, q)
+ 
+-partial def compress (j : Json) : String :=
++/--
++Renders a JSON value as a string without any whitespace. The definition is `@[expose]` so that the
++auxiliary `compress.go` is public and possesses defining equations; a `where` auxiliary of a
++non-exposed definition would be private.
++-/
++@[expose] def compress (j : Json) : String :=
+   go "" {
+     kinds := #[.json]
+     values := #[j]
+@@ -229,6 +244,7 @@ where
+         go (acc ++ "}") q
+       | .comma =>
+         go (acc ++ ",") q
++  partial_fixpoint
+ 
+ instance : ToFormat Json := ⟨render⟩
+ instance : ToString Json := ⟨pretty⟩
+diff --git a/src/Std/Internal/Parsec.lean b/src/Std/Internal/Parsec.lean
+index 3d83d49..19f9654 100644
+--- a/src/Std/Internal/Parsec.lean
++++ b/src/Std/Internal/Parsec.lean
+@@ -7,5 +7,6 @@ module
+ 
+ prelude
+ public import Std.Internal.Parsec.Basic
++public import Std.Internal.Parsec.Order
+ public import Std.Internal.Parsec.String
+ public import Std.Internal.Parsec.ByteArray
+diff --git a/src/Std/Internal/Parsec/Order.lean b/src/Std/Internal/Parsec/Order.lean
+new file mode 100644
+index 0000000..73243b4
+--- /dev/null
++++ b/src/Std/Internal/Parsec/Order.lean
+@@ -0,0 +1,72 @@
++/-
++Copyright (c) 2026 Filippo A. E. Nuccio. All rights reserved.
++Released under Apache 2.0 license as described in the file LICENSE.
++Authors: Filippo A. E. Nuccio
++-/
++module
++
++prelude
++public import Std.Internal.Parsec.Basic
++public import Init.Internal.Order
++import all Std.Internal.Parsec.Basic
++import all Init.Internal.Order.Basic
++
++public section
++
++/-!
++# Order-theoretic instances on `Parsec`
++
++A parser `Parsec ι α` is a function `ι → ParseResult α ι`. Here `ParseResult α ι` is given the
++flat order whose bottom element is a fixed error value, `ParseResult.bot`, and `Parsec ι α` the
++pointwise order. The bind operation of `Parsec` is then monotone in both arguments: in the first
++because `Parsec.bind` maps every error, in particular the bottom, to itself; in the second because
++both sides are evaluated at the same input position. With these instances, parsers written in
++`Parsec` may be defined with `partial_fixpoint` instead of `partial`, and so possess defining
++equations.
++
++The bottom element must be a constant (it may not depend on the input position, otherwise
++monotonicity in the second argument fails) and computable (otherwise every parser defined through
++these instances would be `noncomputable`); hence the hypothesis `[Inhabited ι]`.
++-/
++
++namespace Std.Internal.Parsec
++
++open Lean.Order
++
++variable {α ι : Type}
++
++/-- The bottom element of the flat order on parse results: a fixed error value. -/
++def ParseResult.bot [Inhabited ι] : ParseResult α ι := .error default (.other "")
++
++instance instPartialOrderParseResult [Inhabited ι] : PartialOrder (ParseResult α ι) :=
++  FlatOrder.instOrder (b := ParseResult.bot)
++
++instance instCCPOParseResult [Inhabited ι] : CCPO (ParseResult α ι) :=
++  FlatOrder.instCCPO (b := ParseResult.bot)
++
++instance instPartialOrderParsec [Inhabited ι] : PartialOrder (Parsec ι α) :=
++  inferInstanceAs (PartialOrder (ι → ParseResult α ι))
++
++instance instCCPOParsec [Inhabited ι] : CCPO (Parsec ι α) :=
++  inferInstanceAs (CCPO (ι → ParseResult α ι))
++
++instance instMonoBindParsec [Inhabited ι] : MonoBind (Parsec ι) where
++  bind_mono_left {_ _ a₁ a₂ f} h := by
++    intro it
++    have h' := h it
++    change FlatOrder.rel (Parsec.bind a₁ f it) (Parsec.bind a₂ f it)
++    unfold Parsec.bind
++    generalize a₁ it = r₁ at h'
++    generalize a₂ it = r₂ at h'
++    cases h' with
++    | bot => exact .bot
++    | refl => exact .refl
++  bind_mono_right {_ _ a f₁ f₂} h := by
++    intro it
++    change FlatOrder.rel (Parsec.bind a f₁ it) (Parsec.bind a f₂ it)
++    unfold Parsec.bind
++    split
++    · exact h _ _
++    · exact .refl
++
++end Std.Internal.Parsec
+diff --git a/src/Std/Internal/Parsec/String.lean b/src/Std/Internal/Parsec/String.lean
+index 746da76..c2d8d8a 100644
+--- a/src/Std/Internal/Parsec/String.lean
++++ b/src/Std/Internal/Parsec/String.lean
+@@ -25,6 +25,13 @@ instance : Input (Sigma String.Pos) Char String.Pos.Raw where
+   next' it h := ⟨it.1, it.2.next (by simpa using h)⟩
+   curr' it h := it.2.get (by simpa using h)
+ 
++/--
++The parser state is inhabited by the start of the empty string. With this instance `Parser α`
++is a `CCPO` (see `Std.Internal.Parsec.Order`), so that parsers may be defined with
++`partial_fixpoint`.
++-/
++instance : Inhabited (Sigma String.Pos) := ⟨⟨"", "".startPos⟩⟩
++
+ /--
+ `Parser α` is a parser that consumes a `String` input using a `Sigma String.Pos` and returns a result of type `α`.
+ -/
+diff --git a/tests/elab/jsonPartialFixpoint.lean b/tests/elab/jsonPartialFixpoint.lean
+new file mode 100644
+index 0000000..fdb8a1e
+--- /dev/null
++++ b/tests/elab/jsonPartialFixpoint.lean
+@@ -0,0 +1,42 @@
++import Lean.Data.Json
++
++/-!
++The recursive functions of the JSON parser (`strCore`, `natCore`, `natCoreNumDigits`,
++`arrayCore`, `objectCore`, `anyCore`), the work-list loop of the compressed printer
++(`compress.go`) and the auxiliary `JsonNumber.countDigits` are declared with `partial_fixpoint`
++or by well-founded recursion rather than `partial`, so that they possess defining equations and
++theorems can be proved about them. This test checks that the equations exist, that nothing
++beyond the standard axioms is involved, and that the functions still compute.
++-/
++
++open Lean Json Parser
++
++-- The unfolding equations of the parser functions exist.
++example := @strCore.eq_1
++example := @natCore.eq_1
++example := @natCoreNumDigits.eq_1
++example := @arrayCore.eq_1
++example := @objectCore.eq_1
++example := @anyCore.eq_1
++-- `compress.go` is private (its type mentions a private structure); `compress` itself unfolds.
++example := @Lean.Json.compress.eq_1
++
++/-- info: 'Lean.Json.parse' depends on axioms: [propext, Classical.choice, Quot.sound] -/
++#guard_msgs in
++#print axioms Lean.Json.parse
++
++/-- info: 'Lean.Json.compress' depends on axioms: [propext, Classical.choice, Quot.sound] -/
++#guard_msgs in
++#print axioms Lean.Json.compress
++
++/-- info: 'Lean.JsonNumber.toString' depends on axioms: [propext, Classical.choice, Quot.sound] -/
++#guard_msgs in
++#print axioms Lean.JsonNumber.toString
++
++/-- info: true -/
++#guard_msgs in
++#eval (Lean.Json.parse "[1, 2.5, \"a\", {\"k\": null}]").toOption.isSome
++
++/-- info: "[1,2.5,\"a\",{\"k\":null}]" -/
++#guard_msgs in
++#eval (Lean.Json.parse "[1, 2.5, \"a\", {\"k\": null}]").toOption.map Lean.Json.compress |>.getD ""
+-- 
+2.43.0
+

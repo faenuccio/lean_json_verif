@@ -4,14 +4,14 @@ project; this file fixes the imports shared by all of them.
 -/
 import Batteries
 import JsonSpec
-import JsonImpl
+import Lean.Data.Json
 
 namespace LeanJsonVerif
 
 /-- The parser under verification. -/
-abbrev parse := JsonImpl.Json.parse
+abbrev parse := Lean.Json.parse
 
 /-- The printer under verification. -/
-abbrev compress := JsonImpl.Json.compress
+abbrev compress := Lean.Json.compress
 
 end LeanJsonVerif

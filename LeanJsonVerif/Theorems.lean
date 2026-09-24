@@ -1,8 +1,8 @@
 /-
 # The main theorems
 
-The statements below relate the parser `parse` and the printer `compress` of the implementation
-(through the copy `JsonImpl`) to the grammar of RFC 8259 as formalised in `JsonSpec`. They are
+The statements below relate the parser `parse` and the printer `compress` of `Lean.Data.Json`, as
+declared in the patched toolchain, to the grammar of RFC 8259 as formalised in `JsonSpec`. They are
 stated here first; their proofs are developed in the other files of this library and assembled
 here.
 

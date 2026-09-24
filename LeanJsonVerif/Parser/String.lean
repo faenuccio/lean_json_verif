@@ -1,7 +1,7 @@
 /-
 # The string parser against the `string` production
 
-`JsonImpl.Json.Parser.str` is `strCore ""`, and `strCore acc` is called with the opening
+`Lean.Json.Parser.str` is `strCore ""`, and `strCore acc` is called with the opening
 quotation mark already consumed: it reads characters until the closing quotation mark, which it
 consumes, and returns the accumulated text. A character is copied verbatim when it is at least
 U+0020, and a reverse solidus starts an escape, read by the toolchain's `escapedChar` (which in
@@ -45,11 +45,11 @@ with `strCore.eq_1`, inside a strong induction on the length of the remaining in
 (soundness) or an induction on the derivation (completeness).
 -/
 import LeanJsonVerif.Parsec.Rest
-import JsonImpl.Parser
+import Lean.Data.Json.Parser
 
 namespace LeanJsonVerif
 
-open JsonSpec JsonImpl.Json.Parser Std.Do Std.Internal.Parsec Std.Internal.Parsec.String
+open JsonSpec Lean.Json.Parser Std.Do Std.Internal.Parsec Std.Internal.Parsec.String
 
 /-! ## Hexadecimal digits -/
 

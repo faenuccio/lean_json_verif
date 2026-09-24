@@ -1,7 +1,7 @@
 /-
 # The reference printer writes a JSON text of the strict grammar
 
-`Lean.Json.toText` is the structural printer that `JsonImpl.Json.compress` was shown to compute
+`Lean.Json.toText` is the structural printer that `Lean.Json.compress` was shown to compute
 (`LeanJsonVerif.compress_eq_toText`). This file proves that its output is a `value` production
 of the strict grammar of RFC 8259 (`JsonSpec.ValueText`) denoting the datum up to
 `JsonSpec.Value.Equiv`, and derives the main printer theorem **T4** in the form
@@ -37,7 +37,7 @@ import LeanJsonVerif.Printer.Number
 
 namespace LeanJsonVerif
 
-open JsonSpec Lean JsonImpl.Json
+open JsonSpec Lean Lean.Json
 
 /-! ## The characters of one-character string literals
 
@@ -390,14 +390,14 @@ theorem toText_valueText (j : Lean.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
 /-- **T4**, validity of the printer: `compress` writes a JSON text of the strict grammar
 denoting the datum. -/
 theorem compress_jsonText' (j : Lean.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
-    ∃ v, JsonText .strict ⟨some 0, some (JsonImpl.Json.compress j).length⟩
-      (JsonImpl.Json.compress j).toList v ∧ Value.Equiv v j.toValue := by
+    ∃ v, JsonText .strict ⟨some 0, some (Lean.Json.compress j).length⟩
+      (Lean.Json.compress j).toList v ∧ Value.Equiv v j.toValue := by
   rw [compress_eq_toText]
   obtain ⟨v, hv, he⟩ := toText_valueText j hj hp
   exact ⟨v, ⟨[], j.toText.toList, [], Ws.nil, Ws.nil, by simp, hv⟩, he⟩
 
 /-- The statement of **T4** as it is worded in `LeanJsonVerif.Theorems`, with the abbreviation
-`compress` in place of `JsonImpl.Json.compress`. -/
+`compress` in place of `Lean.Json.compress`. -/
 example (j : Lean.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
     ∃ v, JsonText .strict ⟨some 0, some (compress j).length⟩ (compress j).toList v ∧
       Value.Equiv v j.toValue := compress_jsonText' j hj hp

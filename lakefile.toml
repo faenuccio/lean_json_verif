@@ -1,6 +1,6 @@
 name = "lean_json_verif"
 version = "0.1.0"
-defaultTargets = ["JsonSpec", "JsonImpl", "LeanJsonVerif", "lean_json_verif", "JsonSpecTests"]
+defaultTargets = ["JsonSpec", "LeanJsonVerif", "lean_json_verif", "JsonSpecTests"]
 
 [[require]]
 name = "batteries"
@@ -11,12 +11,8 @@ rev = "v4.34.0-rc1"
 [[lean_lib]]
 name = "JsonSpec"
 
-# A copy of the parser and printers of `Lean.Data.Json` in which every `partial`
-# definition is re-declared with `partial_fixpoint` or well-founded recursion.
-[[lean_lib]]
-name = "JsonImpl"
-
-# The verification: theorems relating `JsonImpl` to `JsonSpec`.
+# The verification: theorems relating the parser and printers of `Lean.Data.Json`, as declared
+# in the patched toolchain named by `lean-toolchain` (see `scripts/build_toolchain.sh`), to `JsonSpec`.
 [[lean_lib]]
 name = "LeanJsonVerif"
 
@@ -24,7 +20,8 @@ name = "LeanJsonVerif"
 [[lean_lib]]
 name = "JsonSpecTests"
 
-# Differential test of the copy against the toolchain's implementation.
+# Dump of the toolchain's parser and printer on a corpus; `scripts/compare_toolchains.sh` runs
+# it under the released and the patched toolchain and compares.
 [[lean_exe]]
 name = "lean_json_verif"
 root = "Main"

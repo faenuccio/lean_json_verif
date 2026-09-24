@@ -1,7 +1,7 @@
 /-
 # The value parser against the `value` production, and the main parser theorems
 
-`JsonImpl.Json.Parser.anyCore` reads one `value` production of RFC 8259 (Request for Comments
+`Lean.Json.Parser.anyCore` reads one `value` production of RFC 8259 (Request for Comments
 8259) together with the whitespace that follows it; it dispatches on the first character to the
 literals `false`, `true`, `null`, to the string parser `str`, to the number parser `num`, or to
 the loops `arrayCore` and `objectCore` over the elements of an array and the members of an
@@ -143,7 +143,7 @@ end JsonSpec
 
 namespace LeanJsonVerif
 
-open JsonSpec Lean JsonImpl.Json.Parser Std.Do Std.Internal.Parsec Std.Internal.Parsec.String
+open JsonSpec Lean Lean.Json.Parser Std.Do Std.Internal.Parsec Std.Internal.Parsec.String
 
 /-- The specification of `ws` produces `List.dropWhile`; the grammar-level lemmas are stated with
 `skipWs`, which is the same function. -/
@@ -841,10 +841,10 @@ set_option maxRecDepth 100000 in
 /-- Soundness of `any`: whatever it accepts is a JSON text of the liberal grammar within the
 limits, denoting the value of the returned datum, and the whole input is consumed. -/
 theorem any_sound (cs : List Char) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ JsonImpl.Json.Parser.any
+    ⦃fun it => ⌜rest it = cs⌝⦄ Lean.Json.Parser.any
       ⦃⇓? j it' => ⌜JsonText .liberal implLimits cs j.toValue ∧ j.WF ∧ rest it' = []⌝⦄ := by
   have hany := anyCore_sound
-  unfold JsonImpl.Json.Parser.any
+  unfold Lean.Json.Parser.any
   mvcgen [hany]
   all_goals (mleave; simp_all)
   rename_i h3 h2 h1 h0
@@ -855,7 +855,7 @@ theorem any_sound (cs : List Char) :
 /-- **T1**, soundness of the parser. -/
 theorem parse_sound' (s : String) (j : Lean.Json) (h : parse s = .ok j) :
     JsonText .liberal implLimits s.toList j.toValue ∧ j.WF := by
-  obtain ⟨cs', h1, h2, -⟩ := run_ok_sound (p := JsonImpl.Json.Parser.any) h
+  obtain ⟨cs', h1, h2, -⟩ := run_ok_sound (p := Lean.Json.Parser.any) h
     (Q := fun j cs' => JsonText .liberal implLimits s.toList j.toValue ∧ j.WF ∧ cs' = [])
     (any_sound s.toList)
   exact ⟨h1, h2⟩
@@ -1382,7 +1382,7 @@ set_option maxRecDepth 100000 in
 succeeds; whenever it succeeds the datum is well-formed and, in strict mode, denotes the value of
 the text. -/
 theorem any_complete {m : Mode} {L : Limits} {cs : List Char} {v : Value} (h : JsonText m L cs v) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ JsonImpl.Json.Parser.any
+    ⦃fun it => ⌜rest it = cs⌝⦄ Lean.Json.Parser.any
       ⦃post⟨fun j _ => ⌜j.WF ∧ (m = .strict → Value.Equiv j.toValue v)⌝,
         fun _ _ => ⌜¬ Limits.Weaker L implLimits⌝⟩⦄ := by
   obtain ⟨w₁, body, w₂, hw₁, hw₂, rfl, hb⟩ := h
@@ -1390,7 +1390,7 @@ theorem any_complete {m : Mode} {L : Limits} {cs : List Char} {v : Value} (h : J
   have e1 : skipWs (w₁ ++ body ++ w₂) = skipWs body ++ w₂ := by
     rw [List.append_assoc, skipWs_append_of_ws hw₁, hb.skipWs_append]
   have e2 : skipWs w₂ = [] := skipWs_of_ws hw₂
-  unfold JsonImpl.Json.Parser.any
+  unfold Lean.Json.Parser.any
   mvcgen [hany]
   all_goals (mleave; simp_all)
   -- `eof` succeeds: the whole text is consumed, and `[]` is delimited
@@ -1409,11 +1409,11 @@ theorem parse_ok_of_isJsonText' (cs : List Char) (h : IsJsonText implLimits cs) 
   obtain ⟨v, hv⟩ := h
   have hspec := triple_of_not_fail (Q' := fun _ _ => True) (any_complete hv)
     (fun hn => hn (Limits.Weaker.refl _)) (fun _ _ _ => trivial)
-  have hspec' : ⦃fun it => ⌜rest it = (String.ofList cs).toList⌝⦄ JsonImpl.Json.Parser.any
+  have hspec' : ⦃fun it => ⌜rest it = (String.ofList cs).toList⌝⦄ Lean.Json.Parser.any
       ⦃⇓ j it' => ⌜(fun (_ : Lean.Json) (_ : List Char) => True) j (rest it')⌝⦄ := by
     rw [String.toList_ofList]
     exact hspec
-  obtain ⟨j, _, hj, -⟩ := run_ok_of_triple (p := JsonImpl.Json.Parser.any)
+  obtain ⟨j, _, hj, -⟩ := run_ok_of_triple (p := Lean.Json.Parser.any)
     (Q := fun (_ : Lean.Json) (_ : List Char) => True) hspec'
   exact ⟨j, hj⟩
 
@@ -1422,12 +1422,12 @@ theorem parse_equiv_of_strict' {L : Limits} {cs : List Char} {v : Value} {j : Le
     (h : JsonText .strict L cs v) (hp : parse (String.ofList cs) = .ok j) :
     Value.Equiv j.toValue v := by
   have hspec := triple_may_throw (any_complete h) (fun _ _ hq => hq)
-  have hspec' : ⦃fun it => ⌜rest it = (String.ofList cs).toList⌝⦄ JsonImpl.Json.Parser.any
+  have hspec' : ⦃fun it => ⌜rest it = (String.ofList cs).toList⌝⦄ Lean.Json.Parser.any
       ⦃⇓? j it' => ⌜(fun (j : Lean.Json) (_ : List Char) =>
         j.WF ∧ (Mode.strict = Mode.strict → Value.Equiv j.toValue v)) j (rest it')⌝⦄ := by
     rw [String.toList_ofList]
     exact hspec
-  obtain ⟨_, -, he⟩ := run_ok_sound (p := JsonImpl.Json.Parser.any)
+  obtain ⟨_, -, he⟩ := run_ok_sound (p := Lean.Json.Parser.any)
     (Q := fun (j : Lean.Json) (_ : List Char) =>
       j.WF ∧ (Mode.strict = Mode.strict → Value.Equiv j.toValue v)) hp hspec'
   exact he rfl

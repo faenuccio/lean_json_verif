@@ -1,7 +1,7 @@
 /-
 # The compressed printer `compress` computes the structural reference printer `toText`
 
-The compressed printer of the implementation, `JsonImpl.Json.compress`, is not written by
+The compressed printer of the implementation, `Lean.Json.compress`, is not written by
 recursion on the datum: it is an iterative machine driving a work list. Its loop `compress.go`
 holds an accumulator string and a `CompressWorkItemQueue`, three arrays used as stacks, the
 kinds of the pending work items, the pending values and the pending object keys, and at each
@@ -26,25 +26,24 @@ stack cannot arise from a datum, but they need no separate invariant: the machin
 there agrees with the denotation as well.
 -/
 import LeanJsonVerif.Json.Value
-import JsonImpl
+import LeanJsonVerif.TreeMapWf
+import Lean.Data.Json
 
 namespace Lean.Json
 
-open JsonImpl.Json
-
 /-- The reference printer: the text of a datum written without any white space, numbers
-rendered by `JsonImpl.JsonNumber.toString` and strings by `JsonImpl.Json.renderString`, array
+rendered by `Lean.JsonNumber.toString` and strings by `Lean.Json.renderString`, array
 elements and object members separated by single commas, and the members of an object in the
 order of `toList` of its tree map, that is, in increasing order of the keys. -/
 def toText : Lean.Json → String
   | .null => "null"
   | .bool b => toString b
-  | .num n => JsonImpl.JsonNumber.toString n
-  | .str s => JsonImpl.Json.renderString s
+  | .num n => Lean.JsonNumber.toString n
+  | .str s => Lean.Json.renderString s
   | .arr elems => "[" ++ String.intercalate "," (elems.map toText).toList ++ "]"
   | .obj kvs =>
     "{" ++ String.intercalate ","
-      (kvs.toList.map fun p => JsonImpl.Json.renderString p.1 ++ ":" ++ toText p.2) ++ "}"
+      (kvs.toList.map fun p => Lean.Json.renderString p.1 ++ ":" ++ toText p.2) ++ "}"
 termination_by j => sizeOf j
 decreasing_by
   all_goals first
@@ -54,8 +53,8 @@ decreasing_by
 @[simp] theorem toText_null : toText .null = "null" := by simp [toText]
 @[simp] theorem toText_bool (b : Bool) : toText (.bool b) = toString b := by simp [toText]
 @[simp] theorem toText_num (n : JsonNumber) :
-    toText (.num n) = JsonImpl.JsonNumber.toString n := by simp [toText]
-@[simp] theorem toText_str (s : String) : toText (.str s) = JsonImpl.Json.renderString s := by
+    toText (.num n) = Lean.JsonNumber.toString n := by simp [toText]
+@[simp] theorem toText_str (s : String) : toText (.str s) = Lean.Json.renderString s := by
   simp [toText]
 theorem toText_arr (elems : Array Lean.Json) :
     toText (.arr elems) = "[" ++ String.intercalate "," (elems.map toText).toList ++ "]" := by
@@ -63,14 +62,17 @@ theorem toText_arr (elems : Array Lean.Json) :
 theorem toText_obj (kvs : Std.TreeMap.Raw String Lean.Json) :
     toText (.obj kvs) =
       "{" ++ String.intercalate ","
-        (kvs.toList.map fun p => JsonImpl.Json.renderString p.1 ++ ":" ++ toText p.2) ++ "}" := by
+        (kvs.toList.map fun p => Lean.Json.renderString p.1 ++ ":" ++ toText p.2) ++ "}" := by
   rw [toText]
 
 end Lean.Json
 
 namespace LeanJsonVerif
 
-open JsonImpl.Json
+open Lean.Json
+/-! `escapeAux` is `private` in `Lean.Data.Json.Printer`; Batteries' `open private` makes it
+accessible under its short name. -/
+open private escapeAux from Lean.Data.Json.Printer
 
 /-! ## Abstract work items
 
@@ -221,7 +223,7 @@ theorem go_json_bool (acc : String) (b : Bool) (items : List WorkItem) :
 
 theorem go_json_num (acc : String) (n : Lean.JsonNumber) (items : List WorkItem) :
     compress.go acc (queueOf (.json (.num n) :: items)) =
-      compress.go (acc ++ JsonImpl.JsonNumber.toString n) (queueOf items) := by
+      compress.go (acc ++ Lean.JsonNumber.toString n) (queueOf items) := by
   rw [compress.go.eq_1, queueOf.eq_2]; queue_step; rfl
 
 theorem go_json_str (acc : String) (s : String) (items : List WorkItem) :

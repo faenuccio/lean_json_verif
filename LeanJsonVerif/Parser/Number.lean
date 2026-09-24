@@ -1,7 +1,7 @@
 /-
 # The number parser reads exactly the `number` productions
 
-The number parser of `JsonImpl.Json.Parser` (a copy of `Lean.Json.Parser`) is verified against
+The number parser of `Lean.Json.Parser` is verified against
 the relation `JsonSpec.NumberText` of RFC 8259 §6 (RFC: Request for Comments, the series of the
 IETF, the Internet Engineering Task Force, in which the JSON standard is published; JSON:
 JavaScript Object Notation). The main results are
@@ -42,7 +42,7 @@ import LeanJsonVerif.Json.Value
 
 namespace LeanJsonVerif
 
-open JsonSpec JsonImpl.Json.Parser Std.Do
+open JsonSpec Lean.Json.Parser Std.Do
 open Std.Internal.Parsec Std.Internal.Parsec.String
 
 /-! ### Digits -/

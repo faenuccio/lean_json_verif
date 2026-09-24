@@ -8,7 +8,8 @@ well-formedness predicate `WF` on the tree maps that represent objects, and the 
 -/
 import Batteries
 import JsonSpec
-import JsonImpl
+import Lean.Data.Json
+import LeanJsonVerif.TreeMapWf
 
 namespace LeanJsonVerif
 

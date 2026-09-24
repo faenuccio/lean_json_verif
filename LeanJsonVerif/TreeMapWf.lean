@@ -2,10 +2,11 @@
 Well-founded recursion through `Std.TreeMap.Raw`.
 
 `Lean.Json` is a nested inductive type whose objects are `Std.TreeMap.Raw String Json`. To
-define `render` by well-founded recursion on `sizeOf` with its body unchanged, the recursive
-call inside `kvs.foldl (fun acc k j => … render j …)` must come with the information that `j`
-is stored in `kvs`. The lemma `foldl_wfParam` below, registered with `wf_preprocess`, rewrites
-such a fold into a fold over `kvs.toList.attach`, exactly as the toolchain's
+define a function on `Lean.Json` by well-founded recursion on `sizeOf` (as `toValue` and `WF`
+are defined in `LeanJsonVerif.Json.Value`), a recursive call inside
+`kvs.foldl (fun acc k j => … f j …)` or inside `kvs.toList.map f` must come with the information
+that `j` is stored in `kvs`. The lemma `foldl_wfParam` below, registered with `wf_preprocess`,
+rewrites such a fold into a fold over `kvs.toList.attach`, exactly as the toolchain's
 `List.foldl_wfParam` does for lists; and `sizeOf_lt_of_mem_toList` bounds the size of a stored
 value by the size of the map.
 -/

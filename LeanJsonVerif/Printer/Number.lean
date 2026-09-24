@@ -1,8 +1,7 @@
 /-
 # The number printer writes valid number texts
 
-`JsonImpl.JsonNumber.toString` (a verbatim copy of `Lean.JsonNumber.toString`) prints a
-`Lean.JsonNumber` `⟨m, e⟩`, which denotes `m · 10^(−e)`, as a decimal text: the integer part
+`Lean.JsonNumber.toString` prints a `Lean.JsonNumber` `⟨m, e⟩`, which denotes `m · 10^(−e)`, as a decimal text: the integer part
 `m / 10^e`, a fraction part made of the remaining digits with the trailing zeros stripped, and,
 when `e` exceeds the number of digits of `m` by more than nine, a negative exponent part that
 keeps the text short. This file proves that the text is a `number` production of RFC 8259
@@ -39,6 +38,10 @@ import LeanJsonVerif.Basic
 namespace LeanJsonVerif
 
 open JsonSpec
+
+/-! `countDigits` is `private` in `Lean.Data.Json.Basic`; Batteries' `open private` makes it and
+its inner loop accessible under their short names. -/
+open private countDigits countDigits.loop from Lean.Data.Json.Basic
 
 /-! ### Characters and digits -/
 
@@ -83,21 +86,24 @@ theorem lt_pow_length_toDigits (n : Nat) : n < 10 ^ (Nat.toDigits 10 n).length :
 
 /-- `countDigits` counts the decimal digits. -/
 theorem countDigits_loop_add_one (n d : Nat) :
-    JsonImpl.JsonNumber.countDigits.loop n d + 1 = d + (Nat.toDigits 10 n).length := by
-  induction n, d using JsonImpl.JsonNumber.countDigits.loop.induct with
-  | case1 n d h =>
-    rw [JsonImpl.JsonNumber.countDigits.loop, ite_eq_left h, Nat.toDigits_of_lt_base (by omega)]
-    rfl
-  | case2 n d h ih =>
-    rw [JsonImpl.JsonNumber.countDigits.loop, ite_eq_right h,
-      Nat.toDigits_of_base_le (by decide) (by omega)]
-    simp only [List.length_append, List.length_singleton]
-    omega
+    countDigits.loop n d + 1 = d + (Nat.toDigits 10 n).length := by
+  -- `countDigits.loop` is private to `Lean.Data.Json.Basic`, so its induction principle is not
+  -- available here; strong induction on `n` with its unfolding equation takes its place.
+  induction n using Nat.strongRecOn generalizing d with
+  | ind n ih =>
+    rw [countDigits.loop.eq_def]
+    by_cases h : n ≤ 9
+    · rw [ite_eq_left h, Nat.toDigits_of_lt_base (by omega)]
+      rfl
+    · rw [ite_eq_right h, Nat.toDigits_of_base_le (by decide) (by omega)]
+      simp only [List.length_append, List.length_singleton]
+      have := ih (n / 10) (by omega) (d + 1)
+      omega
 
 theorem countDigits_eq_length (n : Nat) :
-    JsonImpl.JsonNumber.countDigits n = (Nat.toDigits 10 n).length := by
+    countDigits n = (Nat.toDigits 10 n).length := by
   have := countDigits_loop_add_one n 1
-  unfold JsonImpl.JsonNumber.countDigits
+  unfold countDigits
   omega
 
 /-- The padded number `10^k + r` (`r < 10^k`) is written `'1'` followed by `k` digits. -/
@@ -470,9 +476,9 @@ theorem numberText_frac (m : Int) (e k : Nat) (X : Int) (hX : X ≤ 0) (hk : k +
 /-- The defect of the printer: a zero with an exponent above ten prints with an empty fraction
 part, which the grammar of RFC 8259 forbids (`frac = decimal-point 1*DIGIT`). The output of the
 toolchain's `Lean.JsonNumber.toString` is the same. -/
-theorem toString_zero_eleven : JsonImpl.JsonNumber.toString ⟨0, 11⟩ = "0.e-1" := by
-  rw [JsonImpl.JsonNumber.toString.eq_2 0 11 (by decide)]
-  have hcd : JsonImpl.JsonNumber.countDigits (Int.natAbs 0) = 1 := by
+theorem toString_zero_eleven : Lean.JsonNumber.toString ⟨0, 11⟩ = "0.e-1" := by
+  rw [Lean.JsonNumber.toString.eq_2 0 11 (by decide)]
+  have hcd : countDigits (Int.natAbs 0) = 1 := by
     rw [countDigits_eq_length]; rfl
   rw [hcd]
   simp
@@ -487,9 +493,9 @@ theorem toString_zero_eleven : JsonImpl.JsonNumber.toString ⟨0, 11⟩ = "0.e-1
 /-- The general form of the defect: a zero with an exponent `e > 10` prints as `0.e-(e−10)`,
 with an empty fraction part. -/
 theorem toString_zero_of_ten_lt {e : Nat} (he : 10 < e) :
-    JsonImpl.JsonNumber.toString ⟨0, e⟩ = "0.e-" ++ (e - 10).repr := by
-  rw [JsonImpl.JsonNumber.toString.eq_2 0 e (by omega)]
-  have hcd : JsonImpl.JsonNumber.countDigits (Int.natAbs 0) = 1 := by
+    Lean.JsonNumber.toString ⟨0, e⟩ = "0.e-" ++ (e - 10).repr := by
+  rw [Lean.JsonNumber.toString.eq_2 0 e (by omega)]
+  have hcd : countDigits (Int.natAbs 0) = 1 := by
     rw [countDigits_eq_length]; rfl
   rw [hcd]
   have hneg : (9 : Int) + ((1 : Nat) : Int) - (e : Int) < 0 := by omega
@@ -545,7 +551,7 @@ theorem not_numberText_zero_dot_e {L : Limits} {rest : List Char} {d : Decimal} 
 /-- The hypothesis of the main theorem is exactly necessary: for a zero with an exponent above
 ten the output is not a `number` production, under any limits. -/
 theorem toString_zero_not_numberText {e : Nat} (he : 10 < e) (L : Limits) (d : Decimal) :
-    ¬ NumberText L (JsonImpl.JsonNumber.toString ⟨0, e⟩).toList d := by
+    ¬ NumberText L (Lean.JsonNumber.toString ⟨0, e⟩).toList d := by
   rw [toString_zero_of_ten_lt he]
   simp only [String.toList_append]
   simp only [show "0.e-".toList = ['0', '.', 'e', '-'] from rfl, List.cons_append,
@@ -557,21 +563,21 @@ input is not a zero with an exponent above ten (see `toString_zero_eleven`); the
 exponent part without minus sign, and no more fraction digits than characters. -/
 theorem JsonNumber.toString_numberText (n : Lean.JsonNumber)
     (hn : n.mantissa ≠ 0 ∨ n.exponent ≤ 10) :
-    ∃ d, NumberText ⟨some 0, some (JsonImpl.JsonNumber.toString n).length⟩
-        (JsonImpl.JsonNumber.toString n).toList d ∧ Decimal.Equiv d ⟨n.mantissa, n.exponent⟩ := by
+    ∃ d, NumberText ⟨some 0, some (Lean.JsonNumber.toString n).length⟩
+        (Lean.JsonNumber.toString n).toList d ∧ Decimal.Equiv d ⟨n.mantissa, n.exponent⟩ := by
   obtain ⟨m, e⟩ := n
   simp only at hn
   rcases Nat.eq_zero_or_pos e with rfl | he
-  · rw [JsonImpl.JsonNumber.toString.eq_1]
+  · rw [Lean.JsonNumber.toString.eq_1]
     exact numberText_int m 0 m.natAbs (Nat.mul_one _) _ (toList_int_repr m)
-  · rw [JsonImpl.JsonNumber.toString.eq_2 m e (by omega)]
+  · rw [Lean.JsonNumber.toString.eq_2 m e (by omega)]
     simp only [Bool.and_eq_true, decide_eq_true_eq, toString_string]
     have hcd := countDigits_eq_length m.natAbs
     have hlt := lt_pow_length_toDigits m.natAbs
-    generalize hX : (if 9 + (JsonImpl.JsonNumber.countDigits m.natAbs : Int) - (e : Int) < 0 then
-      9 + (JsonImpl.JsonNumber.countDigits m.natAbs : Int) - (e : Int) else 0) = X
-    have hXcases : (X = 0 ∧ 0 ≤ 9 + (JsonImpl.JsonNumber.countDigits m.natAbs : Int) - e) ∨
-        (X = 9 + (JsonImpl.JsonNumber.countDigits m.natAbs : Int) - e ∧ X < 0) := by
+    generalize hX : (if 9 + (countDigits m.natAbs : Int) - (e : Int) < 0 then
+      9 + (countDigits m.natAbs : Int) - (e : Int) else 0) = X
+    have hXcases : (X = 0 ∧ 0 ≤ 9 + (countDigits m.natAbs : Int) - e) ∨
+        (X = 9 + (countDigits m.natAbs : Int) - e ∧ X < 0) := by
       rw [← hX]; split <;> omega
     have hXle : X ≤ 0 := by omega
     have hXabs : X.natAbs ≤ e := by omega
@@ -593,7 +599,7 @@ theorem JsonNumber.toString_numberText (n : Lean.JsonNumber)
         rcases hXcases with ⟨hX0, -⟩ | ⟨hXeq, hXneg⟩
         · exact hX0
         · exfalso
-          have hk : e - X.natAbs = 9 + JsonImpl.JsonNumber.countDigits m.natAbs := by omega
+          have hk : e - X.natAbs = 9 + countDigits m.natAbs := by omega
           rw [hk, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hlt
             (Nat.pow_le_pow_right (by decide) (by omega)))] at hr
           rcases hn with hm | hm
@@ -606,9 +612,9 @@ theorem JsonNumber.toString_numberText (n : Lean.JsonNumber)
 
 /-- The first character of the output is a minus sign or a digit. -/
 theorem JsonNumber.toString_head (n : Lean.JsonNumber) (hn : n.mantissa ≠ 0 ∨ n.exponent ≤ 10) :
-    ∃ c cs, (JsonImpl.JsonNumber.toString n).toList = c :: cs ∧ (c = '-' ∨ IsDigit c) := by
+    ∃ c cs, (Lean.JsonNumber.toString n).toList = c :: cs ∧ (c = '-' ∨ IsDigit c) := by
   obtain ⟨d, h, -⟩ := JsonNumber.toString_numberText n hn
-  generalize hcs : (JsonImpl.JsonNumber.toString n).toList = cs at h
+  generalize hcs : (Lean.JsonNumber.toString n).toList = cs at h
   cases h with
   | mk neg int fracPart frac expPart exp hint _ _ _ _ =>
     cases neg with
@@ -621,10 +627,10 @@ theorem JsonNumber.toString_head (n : Lean.JsonNumber) (hn : n.mantissa ≠ 0 �
 /-- The output contains only minus signs, digits, `.`, `e`, `E`, and `+`: in particular no
 whitespace and none of `,`, `]`, `}`. -/
 theorem JsonNumber.mem_toString (n : Lean.JsonNumber) (hn : n.mantissa ≠ 0 ∨ n.exponent ≤ 10)
-    {c : Char} (hc : c ∈ (JsonImpl.JsonNumber.toString n).toList) :
+    {c : Char} (hc : c ∈ (Lean.JsonNumber.toString n).toList) :
     c = '-' ∨ IsDigit c ∨ c = '.' ∨ c = 'e' ∨ c = 'E' ∨ c = '+' := by
   obtain ⟨d, h, -⟩ := JsonNumber.toString_numberText n hn
-  generalize hcs : (JsonImpl.JsonNumber.toString n).toList = cs at h hc
+  generalize hcs : (Lean.JsonNumber.toString n).toList = cs at h hc
   cases h with
   | mk neg int fracPart frac expPart exp hint hfrac hexp _ _ =>
     simp only [List.mem_append] at hc

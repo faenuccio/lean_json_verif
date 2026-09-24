@@ -1,8 +1,9 @@
 /-
-`LeanJsonVerif`: the verification of the JSON parser and printers of `Lean.Data.Json`
-(through the copy `JsonImpl`) against the specification `JsonSpec`.
+`LeanJsonVerif`: the verification of the JSON parser and printers of `Lean.Data.Json`, as
+declared in the patched toolchain named by `lean-toolchain`, against the specification `JsonSpec`.
 -/
 import LeanJsonVerif.Basic
+import LeanJsonVerif.TreeMapWf
 import LeanJsonVerif.Json.Value
 import LeanJsonVerif.Parsec.WP
 import LeanJsonVerif.Parsec.Rest

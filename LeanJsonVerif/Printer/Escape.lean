@@ -29,12 +29,16 @@ The proof has two halves.
 Note that the escaped text may contain the character `"` itself, inside the escape `\"`; only
 the grammar, not the absence of `"`, delimits the string.
 -/
-import JsonImpl.Printer
+import Lean.Data.Json.Printer
+import Batteries.Tactic.OpenPrivate
 import JsonSpec.Chars
 
 namespace LeanJsonVerif
 
-open JsonSpec JsonImpl.Json
+open JsonSpec Lean.Json
+/-! `escapeTable`, `escapeAux` and `needEscape` are `private` in `Lean.Data.Json.Printer`;
+Batteries' `open private` makes them accessible under their short names. -/
+open private escapeTable escapeAux needEscape needEscape.go from Lean.Data.Json.Printer
 
 /-! ## The slow path: `escapeAux` -/
 
