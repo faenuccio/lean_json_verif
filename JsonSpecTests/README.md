@@ -93,7 +93,7 @@ The command
 json_spec_tests "JsonSpecTests/corpus" <proof>
 ```
 
-(invoked in `JsonSpecTests.lean`) runs at elaboration time. It lists the `.json` files of the
+runs at elaboration time. It lists the `.json` files of the
 directory (sorted by name; the path is resolved relative to the current directory, which is the
 package root under `lake build`, or else relative to the directory of the source file), reads each
 file as bytes, converts it with `String.fromUTF8?`, looks up the expectation, and elaborates
@@ -120,9 +120,49 @@ The command logs one line per skipped file and one summary line (number of files
 of skipped files, of files without expectation); a file with an unknown expectation produces a
 warning and no theorem.
 
+The proofs of a module are all held in memory until the module is written, and those of the
+whole corpus together take more than 18 GB (measured: 18.4 GB and five minutes on sixteen
+cores), beyond the memory of an ordinary machine and of the runners of GitHub Actions. The corpus is therefore divided over sixteen modules,
+`JsonSpecTests/Part1.lean` to `Part16.lean`, each invoking
+
+```lean
+json_spec_tests part k of 16 "JsonSpecTests/corpus" <proof>
+```
+
+which generates the theorems of the tested files whose index in the sorted list is congruent to
+`k − 1` modulo 16, together with summary declarations named `corpus_k`, `strictCorpus_k`,
+`all_cases_k` and `all_cases_strict_k`; the parts together cover the corpus exactly once, the
+files set apart as heavy excepted (see below). The root module `JsonSpecTests.lean` then defines
+`corpus` and `strictCorpus` as the concatenation of the parts' lists and proves `all_cases` and
+`all_cases_strict` from the parts' theorems by list reasoning alone, so that the statements
+above are unchanged. The theorem of a given file lives in the part its index falls in, under its
+name `JsonSpecTests.<stem>` regardless of the part. With the corpus so divided, the library
+builds in seconds on a few cores, each part needing under 2 GB.
+
 The current corpus (commit in `corpus/SOURCE.txt`) has 318 files: 291 theorems in liberal mode,
 22 in strict mode, 25 files skipped as not valid UTF-8, two skipped as too large (see below),
-none without expectation.
+none without expectation. Two of the 313 theorems, those of the one file set apart as heavy, are
+in `JsonSpecTests/Deep.lean` rather than in the parts.
+
+## The file set apart as heavy (`Deep.lean`)
+
+`i_structure_500_nested_arrays.json` — five hundred nested arrays, a thousand characters — makes
+`decide` evaluate the checker to depth five hundred in the kernel, which takes 16.5 GB of memory
+and four and a half minutes on sixteen cores, whereas the other 311 theorems together need under
+2 GB per part; it exceeds the memory of the runners of GitHub Actions (16 GB). Its two theorems
+(`JsonSpecTests.i_structure_500_nested_arrays` and `…_strict`, both affirmative) are therefore
+generated in `JsonSpecTests/Deep.lean` by
+
+```lean
+json_spec_tests heavy "JsonSpecTests/corpus" <proof>
+```
+
+which takes the files of the list `JsonSpecTests.heavyFiles` in `Command.lean` alone, with the
+summary declarations `corpus_heavy`, `strictCorpus_heavy`, `all_cases_heavy` and
+`all_cases_strict_heavy`. That module is not imported by `JsonSpecTests.lean` and is not built by
+`lake build`; it is checked on demand, on a machine with enough memory, with
+`lake build JsonSpecTests.Deep`. The lists `corpus` and `strictCorpus` and the theorems
+`all_cases` and `all_cases_strict` of the root module cover every tested file except this one.
 
 ## Files skipped as too large
 
@@ -142,10 +182,11 @@ corpus (`lake exe lean_json_verif JsonSpecTests/corpus`, or `scripts/compare_too
 
 Complete. Every generated theorem is proved by `decide`, which evaluates `JsonSpec.check`; that
 this decides validity is the content of `JsonSpec.Decide.Sound` and `JsonSpec.Decide.Complete`
-(result S5 of `JsonSpec/README.md`). The summary theorems `all_cases` and `all_cases_strict` are
-stated as `∀ p ∈ list, (_ ↔ _)` and are certified by a single `decide` each. No test theorem uses
-`sorry` or `native_decide`: `#print axioms` on any of them reports only `propext`,
+(result S5 of `JsonSpec/README.md`). The summary theorems `all_cases_k` and `all_cases_strict_k`
+of each part are stated as `∀ p ∈ list, (_ ↔ _)` and are certified by a single `decide` each, and
+`all_cases` and `all_cases_strict` of the whole corpus follow from them by list reasoning. No test
+theorem uses `sorry` or `native_decide`: `#print axioms` on any of them reports only `propext`,
 `Classical.choice` and `Quot.sound`.
 
-Building this library takes a few minutes, since it decides nearly three hundred cases in the
-kernel; `JsonSpecTests.lean` therefore raises `maxRecDepth` and removes the heartbeat limit.
+The part modules and `Deep.lean` raise `maxRecDepth` and remove the heartbeat limit, since the
+evaluation recurses once per character of the text.

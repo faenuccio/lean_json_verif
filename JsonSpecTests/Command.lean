@@ -91,17 +91,48 @@ skipped and named in `JsonSpecTests/README.md`. Every other file of the corpus i
 bound. -/
 def maxDecidableBytes : Nat := 10000
 
+/-- Files whose theorems need exceptional resources. `i_structure_500_nested_arrays.json`, five
+hundred nested arrays, makes `decide` evaluate the checker to depth five hundred in the kernel,
+which takes 16.5 GB of memory and four and a half minutes on sixteen cores — beyond the memory of
+the runners of GitHub Actions (16 GB), whereas every other file of the corpus is cheap. The parts
+(`json_spec_tests part k of n …`) skip these files; `json_spec_tests heavy …` generates their
+theorems alone, in `JsonSpecTests/Deep.lean`, which is built on demand. -/
+def heavyFiles : List String := ["i_structure_500_nested_arrays.json"]
+
 /-- A string literal carrying exactly `s`. -/
 def strLit (s : String) : TSyntax `term := ⟨Syntax.mkStrLit s⟩
 
 /-- `json_spec_tests "<directory>" <proof>`: for every `.json` file of the directory, elaborate the
 theorem that its text is or is not a JSON text according to `JsonSpec`, with `<proof>` (typically
-`by decide`) as proof term. See the file header. -/
-syntax (name := jsonSpecTests) "json_spec_tests " str term : command
+`by decide`) as proof term. See the file header.
+
+`json_spec_tests part <k> of <n> "<directory>" <proof>`, with `1 ≤ k ≤ n`, does the same for the
+files whose index in the sorted list of tested files (the files of `heavyFiles` set apart) is
+congruent to `k − 1` modulo `n`, and names the summary declarations `corpus_k`, `strictCorpus_k`,
+`all_cases_k` and `all_cases_strict_k`. The proofs of a file are held in memory until the file is
+written, so the corpus is divided over several modules, each elaborating one part; the whole
+`corpus` and `all_cases` are then assembled in `JsonSpecTests.lean` from the parts.
+
+`json_spec_tests heavy "<directory>" <proof>` generates the theorems of the files of `heavyFiles`
+alone, with the summary declarations `corpus_heavy`, `strictCorpus_heavy`, `all_cases_heavy` and
+`all_cases_strict_heavy`. -/
+syntax (name := jsonSpecTests)
+  "json_spec_tests " (&"part " num &" of " num)? (&"heavy ")? str term : command
 
 @[command_elab jsonSpecTests]
 def elabJsonSpecTests : CommandElab
-  | `(json_spec_tests $dir:str $proof:term) => do
+  | `(json_spec_tests $[part $k?:num of $n?:num]? $[heavy%$heavy?]? $dir:str $proof:term) => do
+    let heavy := heavy?.isSome
+    let part? : Option (Nat × Nat) ← match k?, n? with
+      | some k, some n =>
+        let k := k.getNat
+        let n := n.getNat
+        unless 1 ≤ k ∧ k ≤ n do
+          throwError "json_spec_tests: 'part {k} of {n}' requires 1 ≤ {k} ≤ {n}"
+        if heavy then
+          throwError "json_spec_tests: 'part' and 'heavy' cannot be combined"
+        pure (some (k, n))
+      | _, _ => pure none
     let dirPath ← resolveDir dir.getString
     let entries ← (dirPath.readDir : IO _)
     let fileNames := (entries.map (·.fileName)).filter (·.endsWith ".json") |>.qsort (· < ·)
@@ -149,6 +180,18 @@ def elabJsonSpecTests : CommandElab
           unless (strLit text).raw.isStrLit? == some text do
             throwError "json_spec_tests: the text of '{name}' does not survive as a string literal"
           cases := cases.push { fileName := name, declName, text, liberal, strict }
+    -- The files needing exceptional resources are set apart: `heavy` selects them alone, and
+    -- otherwise they are excluded. Then the selection of a part, taken from the sorted list of
+    -- the remaining tested files, so that the parts together cover it exactly once.
+    cases := cases.filter fun c => heavyFiles.contains c.fileName == heavy
+    let total := cases.size
+    if let some (k, n) := part? then
+      let mut selected : Array Case := #[]
+      let mut i := 0
+      for c in cases do
+        if i % n == k - 1 then selected := selected.push c
+        i := i + 1
+      cases := selected
     -- One theorem per case (two when the strict mode is tested).
     let mut nStrict := 0
     for c in cases do
@@ -168,11 +211,13 @@ def elabJsonSpecTests : CommandElab
     let strictCases := cases.filterMap fun c => c.strict.map (c, ·)
     let strictEntries ← strictCases.mapM fun (c, b) => entry c b
     -- Declaration names are passed as `mkIdent` antiquotations: written literally in a quotation
-    -- they would receive hygiene scopes.
-    let corpusId := mkIdent `_root_.JsonSpecTests.corpus
-    let strictCorpusId := mkIdent `_root_.JsonSpecTests.strictCorpus
-    let allCasesId := mkIdent `_root_.JsonSpecTests.all_cases
-    let allCasesStrictId := mkIdent `_root_.JsonSpecTests.all_cases_strict
+    -- they would receive hygiene scopes. For a part they carry the suffix `_k`.
+    let suffix := if heavy then "_heavy" else match part? with | some (k, _) => s!"_{k}" | none => ""
+    let summaryId (s : String) : Ident := mkIdent (`_root_.JsonSpecTests ++ Name.mkSimple (s ++ suffix))
+    let corpusId := summaryId "corpus"
+    let strictCorpusId := summaryId "strictCorpus"
+    let allCasesId := summaryId "all_cases"
+    let allCasesStrictId := summaryId "all_cases_strict"
     elabCommand (← `(
       /-- Every tested file of the corpus, as `(file name, text, expected outcome in liberal mode)`. -/
       def $corpusId : List (String × String × Bool) := [$liberalEntries,*]))
@@ -180,18 +225,24 @@ def elabJsonSpecTests : CommandElab
       /-- The files with a strict-mode expectation, as `(file name, text, expected outcome)`. -/
       def $strictCorpusId : List (String × String × Bool) := [$strictEntries,*]))
     elabCommand (← `(
-      /-- The expectation holds for every entry of `JsonSpecTests.corpus`. -/
+      /-- The expectation holds for every entry of the corpus list. -/
       theorem $allCasesId : ∀ p ∈ $corpusId,
           (JsonSpec.IsJsonText JsonSpec.Limits.none p.2.1.toList ↔ p.2.2 = true) := $proof))
     elabCommand (← `(
-      /-- The expectation holds for every entry of `JsonSpecTests.strictCorpus`. -/
+      /-- The expectation holds for every entry of the strict corpus list. -/
       theorem $allCasesStrictId : ∀ p ∈ $strictCorpusId,
           ((∃ v, JsonSpec.JsonText .strict JsonSpec.Limits.none p.2.1.toList v) ↔ p.2.2 = true) :=
         $proof))
-    logInfo m!"json_spec_tests: {fileNames.size} files in '{dirPath}': {cases.size + nStrict} \
-      theorems generated ({cases.size} in liberal mode, {nStrict} in strict mode), \
-      {skipped.size} files skipped (not valid UTF-8), {tooLarge.size} skipped (too large), \
-      {unknown.size} files without expectation"
+    let partMsg :=
+      if heavy then m!" (files set apart as heavy: {cases.size})"
+      else match part? with
+        | some (k, n) => m!" (part {k} of {n}: {cases.size} of the {total} tested files, the \
+            heavy files set apart)"
+        | none => m!" (the heavy files set apart)"
+    logInfo m!"json_spec_tests: {fileNames.size} files in '{dirPath}'{partMsg}: \
+      {cases.size + nStrict} theorems generated ({cases.size} in liberal mode, {nStrict} in \
+      strict mode), {skipped.size} files skipped (not valid UTF-8), {tooLarge.size} skipped \
+      (too large), {unknown.size} files without expectation"
   | _ => throwUnsupportedSyntax
 
 end JsonSpecTests
