@@ -16,6 +16,9 @@ name = "JsonSpec"
 [[lean_lib]]
 name = "JsonImpl"
 
+[[lean_lib]]
+name = "JsonLib"
+
 # The verification: theorems relating `JsonImpl` to `JsonSpec`.
 [[lean_lib]]
 name = "LeanJsonVerif"

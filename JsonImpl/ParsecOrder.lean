@@ -12,14 +12,19 @@ The bottom element must be a constant (it may not depend on the input position, 
 monotonicity in the second argument fails) and computable (otherwise every parser defined
 through the instance would be `noncomputable`); hence the hypothesis `[Inhabited ι]`.
 -/
-import Std.Internal.Parsec
-import Init.Internal.Order
+module
+
+public import Std.Internal.Parsec
+public import Init.Internal.Order
+import all Std.Internal.Parsec.Basic
 
 open Lean.Order
 
 namespace Std.Internal.Parsec
 
 variable {α ι : Type}
+
+public section
 
 /-- The bottom element of the flat order on parse results: a fixed error value. -/
 def ParseResult.bot [Inhabited ι] : ParseResult α ι := .error default (.other "")
@@ -35,6 +40,8 @@ instance instPartialOrderParsec [Inhabited ι] : PartialOrder (Parsec ι α) :=
 
 instance instCCPOParsec [Inhabited ι] : CCPO (Parsec ι α) :=
   inferInstanceAs (CCPO (ι → ParseResult α ι))
+
+#print Parsec.bind
 
 instance instMonoBindParsec [Inhabited ι] : MonoBind (Parsec ι) where
   bind_mono_left {_ _ a₁ a₂ f} h := by
@@ -70,7 +77,7 @@ theorem ParseResult.admissible_eq_success [Inhabited ι] (P : Prop) (p : ι) (a 
   intro h
   exact absurd h (ParseResult.bot_ne_success p a)
 
-end Std.Internal.Parsec
+end
 
 /-- The parser state of `Std.Internal.Parsec.String.Parser` is inhabited by the start of the
 empty string. -/
