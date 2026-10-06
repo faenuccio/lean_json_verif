@@ -18,7 +18,8 @@ import Init.Data.ToString.Macro
 
 public section
 
-namespace Lean
+namespace JsonLib
+open Lean
 
 -- mantissa * 10^-exponent
 structure JsonNumber where
@@ -33,7 +34,7 @@ namespace JsonNumber
 
 instance : Coe Nat JsonNumber := ⟨JsonNumber.fromNat⟩
 instance : Coe Int JsonNumber := ⟨JsonNumber.fromInt⟩
-instance : OfNat JsonNumber n := ⟨JsonNumber.fromNat n⟩
+instance {n} : OfNat JsonNumber n := ⟨JsonNumber.fromNat n⟩
 
 private def countDigits (n : Nat) : Nat :=
   let rec loop (n digits : Nat) : Nat :=
@@ -228,7 +229,7 @@ instance : Coe Nat Json := ⟨fun n => Json.num n⟩
 instance : Coe Int Json := ⟨fun n => Json.num n⟩
 instance : Coe String Json := ⟨Json.str⟩
 instance : Coe Bool Json := ⟨Json.bool⟩
-instance : OfNat Json n := ⟨Json.num n⟩
+instance {n} : OfNat Json n := ⟨Json.num n⟩
 
 def isNull : Json -> Bool
   | null => true
@@ -299,4 +300,4 @@ instance : Coe (Array Json) Structured := ⟨Structured.arr⟩
 instance : Coe (Std.TreeMap.Raw String Json) Structured := ⟨Structured.obj⟩
 
 end Json
-end Lean
+end JsonLib

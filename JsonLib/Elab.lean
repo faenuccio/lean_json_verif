@@ -16,7 +16,7 @@ public section
 Now you can write
 
 ```lean
-open Lean.Json
+open JsonLib.Json
 
 #eval json% {
   hello : "world",
@@ -29,55 +29,56 @@ open Lean.Json
 ```
 -/
 
-namespace Lean.Json
+namespace JsonLib.Json
+open Lean
 
 /-- Json syntactic category -/
-declare_syntax_cat json (behavior := symbol)
+declare_syntax_cat jsonLib (behavior := symbol)
 /-- Json null value syntax. -/
-syntax "null" : json
+syntax "null" : jsonLib
 /-- Json true value syntax. -/
-syntax "true" : json
+syntax "true" : jsonLib
 /-- Json false value syntax. -/
-syntax "false" : json
+syntax "false" : jsonLib
 /-- Json string syntax. -/
-syntax str : json
+syntax str : jsonLib
 /-- Json number negation syntax for ordinary numbers. -/
-syntax "-"? num : json
+syntax "-"? num : jsonLib
 /-- Json number negation syntax for scientific numbers. -/
-syntax "-"? scientific : json
+syntax "-"? scientific : jsonLib
 /-- Json array syntax. -/
-syntax "[" json,* "]" : json
+syntax "[" jsonLib,* "]" : jsonLib
 /-- Json identifier syntax. -/
 syntax jsonIdent := ident <|> str
 /-- Json key/value syntax. -/
-syntax jsonField := jsonIdent ": " json
+syntax jsonField := jsonIdent ": " jsonLib
 /-- Json object syntax. -/
-syntax "{" jsonField,* "}" : json
+syntax "{" jsonField,* "}" : jsonLib
 /-- Allows to use Json syntax in a Lean file. -/
-syntax "json% " json : term
+syntax "json% " jsonLib : term
 
 
 macro_rules
-  | `(json% null)           => `(Lean.Json.null)
-  | `(json% true)           => `(Lean.Json.bool Bool.true)
-  | `(json% false)          => `(Lean.Json.bool Bool.false)
-  | `(json% $n:str)         => `(Lean.Json.str $n)
-  | `(json% $n:num)         => `(Lean.Json.num $n)
-  | `(json% $n:scientific)  => `(Lean.Json.num $n)
-  | `(json% -$n:num)        => `(Lean.Json.num (-$n))
-  | `(json% -$n:scientific) => `(Lean.Json.num (-$n))
-  | `(json% [$[$xs],*])     => `(Lean.Json.arr #[$[json% $xs],*])
-  | `(json% {$[$ks:jsonIdent : $vs:json],*}) => do
+  | `(json% null)           => `(JsonLib.Json.null)
+  | `(json% true)           => `(JsonLib.Json.bool Bool.true)
+  | `(json% false)          => `(JsonLib.Json.bool Bool.false)
+  | `(json% $n:str)         => `(JsonLib.Json.str $n)
+  | `(json% $n:num)         => `(JsonLib.Json.num $n)
+  | `(json% $n:scientific)  => `(JsonLib.Json.num $n)
+  | `(json% -$n:num)        => `(JsonLib.Json.num (-$n))
+  | `(json% -$n:scientific) => `(JsonLib.Json.num (-$n))
+  | `(json% [$[$xs],*])     => `(JsonLib.Json.arr #[$[json% $xs],*])
+  | `(json% {$[$ks:jsonIdent : $vs:jsonLib],*}) => do
     let ks : Array (TSyntax `term) ← ks.mapM fun
       | `(jsonIdent| $k:ident) => pure (k.getId |> toString |> quote)
       | `(jsonIdent| $k:str)   => pure k
       | _                     => Macro.throwUnsupported
-    `(Lean.Json.mkObj [$[($ks, json% $vs)],*])
+    `(JsonLib.Json.mkObj [$[($ks, json% $vs)],*])
   | `(json% $stx)           =>
     if stx.raw.isAntiquot then
       let stx := ⟨stx.raw.getAntiquotTerm⟩
-      `(Lean.toJson $stx)
+      `(JsonLib.toJson $stx)
     else
       Macro.throwUnsupported
 
-end Lean.Json
+end JsonLib.Json

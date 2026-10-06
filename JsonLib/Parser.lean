@@ -14,7 +14,7 @@ public section
 open Std.Internal.Parsec
 open Std.Internal.Parsec.String
 
-namespace Lean.Json.Parser
+namespace JsonLib.Json.Parser
 
 def hexChar : Parser UInt16 := do
   let c ← any
@@ -282,9 +282,9 @@ end Json.Parser
 
 namespace Json
 
-def parse (s : String) : Except String Lean.Json :=
+def parse (s : String) : Except String Json :=
   Parser.run Json.Parser.any s
 
 end Json
 
-end Lean
+end JsonLib

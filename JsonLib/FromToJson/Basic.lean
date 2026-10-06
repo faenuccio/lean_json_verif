@@ -17,14 +17,14 @@ public section
 namespace JsonLib
 open Lean
 
-universe u
+universe u v
 
 /--
 Types that can be decoded from JSON.
 
 Use `deriving FromJson`
 to {manual section "deriving-instances"}[automatically generate] an instance.
-See {name (scope := "Lean.Data.Json.FromToJson.Basic")}`ToJson`
+See {name (scope := "JsonLib.FromToJson.Basic")}`ToJson`
 for details of auto-generated instances.
 -/
 class FromJson (α : Type u) where
@@ -109,48 +109,48 @@ instance : FromJson System.FilePath := ⟨fun j => System.FilePath.mk <$> Json.g
 instance : ToJson System.FilePath := ⟨fun p => p.toString⟩
 
 -- This is intentionally in the `Lean` namespace to avoid polluting the global namespace.
-protected def Array.fromJson? [FromJson α] : Json → Except String (Array α)
+protected def Array.fromJson? {α} [FromJson α] : Json → Except String (Array α)
   | Json.arr a => a.mapM fromJson?
   | j          => throw s!"expected JSON array, got '{j}'"
 
-instance [FromJson α] : FromJson (Array α) where
+instance {α} [FromJson α] : FromJson (Array α) where
   fromJson? := Array.fromJson?
 
 -- This is intentionally in the `Lean` namespace to avoid polluting the global namespace.
-protected def Array.toJson [ToJson α] (a : Array α) : Json :=
+protected def Array.toJson {α} [ToJson α] (a : Array α) : Json :=
   Json.arr (a.map toJson)
 
-instance [ToJson α] : ToJson (Array α) where
+instance {α} [ToJson α] : ToJson (Array α) where
   toJson := Array.toJson
 
 -- This is intentionally in the `Lean` namespace to avoid polluting the global namespace.
-protected def List.fromJson? [FromJson α] (j : Json) : Except String (List α) :=
+protected def List.fromJson? {α} [FromJson α] (j : Json) : Except String (List α) :=
   (fromJson? j (α := Array α)).map Array.toList
 
-instance [FromJson α] : FromJson (List α) where
+instance {α} [FromJson α] : FromJson (List α) where
   fromJson? := List.fromJson?
 
 -- This is intentionally in the `Lean` namespace to avoid polluting the global namespace.
-protected def List.toJson [ToJson α] (a : List α) : Json :=
+protected def List.toJson {α} [ToJson α] (a : List α) : Json :=
   toJson a.toArray
 
-instance [ToJson α] : ToJson (List α) where
+instance {α} [ToJson α] : ToJson (List α) where
   toJson := List.toJson
 
 -- This is intentionally in the `Lean` namespace to avoid polluting the global namespace.
-protected def Option.fromJson? [FromJson α] : Json → Except String (Option α)
+protected def Option.fromJson? {α} [FromJson α] : Json → Except String (Option α)
   | Json.null => Except.ok none
   | j         => some <$> fromJson? j
 
-instance [FromJson α] : FromJson (Option α) where
+instance {α} [FromJson α] : FromJson (Option α) where
   fromJson? := Option.fromJson?
 
 -- This is intentionally in the `Lean` namespace to avoid polluting the global namespace.
-protected def Option.toJson [ToJson α] : Option α → Json
+protected def Option.toJson {α} [ToJson α] : Option α → Json
   | none   => Json.null
   | some a => toJson a
 
-instance [ToJson α] : ToJson (Option α) where
+instance {α} [ToJson α] : ToJson (Option α) where
   toJson := Option.toJson
 
 -- This is intentionally in the `Lean` namespace to avoid polluting the global namespace.
@@ -165,10 +165,10 @@ instance {α : Type u} {β : Type v} [FromJson α] [FromJson β] : FromJson (α 
   fromJson? := Prod.fromJson?
 
 -- This is intentionally in the `Lean` namespace to avoid polluting the global namespace.
-protected def Prod.toJson [ToJson α] [ToJson β] : α × β → Json
+protected def Prod.toJson {α β} [ToJson α] [ToJson β] : α × β → Json
   | (a, b) => Json.arr #[toJson a, toJson b]
 
-instance [ToJson α] [ToJson β] : ToJson (α × β) where
+instance {α β} [ToJson α] [ToJson β] : ToJson (α × β) where
   toJson := Prod.toJson
 
 protected def Name.fromJson? (j : Json) : Except String Name := do
@@ -186,7 +186,7 @@ instance : FromJson Name where
 instance : ToJson Name where
   toJson n := toString n
 
-protected def NameMap.fromJson? [FromJson α] : Json → Except String (NameMap α)
+protected def NameMap.fromJson? {α} [FromJson α] : Json → Except String (NameMap α)
   | .obj obj => obj.foldlM (init := {}) fun m k v => do
     if k == "[anonymous]" then
       return m.insert .anonymous (← fromJson? v)
@@ -198,13 +198,13 @@ protected def NameMap.fromJson? [FromJson α] : Json → Except String (NameMap 
         return m.insert n (← fromJson? v)
   | j => throw s!"expected a `NameMap`, got '{j}'"
 
-instance [FromJson α] : FromJson (NameMap α) where
+instance {α} [FromJson α] : FromJson (NameMap α) where
   fromJson? := NameMap.fromJson?
 
-protected def NameMap.toJson [ToJson α] (m : NameMap α) : Json :=
+protected def NameMap.toJson {α} [ToJson α] (m : NameMap α) : Json :=
   Json.obj <| m.foldl (fun n k v => n.insert k.toString (toJson v)) ∅
 
-instance [ToJson α] : ToJson (NameMap α) where
+instance {α} [ToJson α] : ToJson (NameMap α) where
   toJson := NameMap.toJson
 
 /-- Note that {name}`USize`s and {name}`UInt64`s are stored as strings because JavaScript
@@ -264,6 +264,8 @@ protected def Float.fromJson? : Json → Except String Float
 instance : FromJson Float where
   fromJson? := Float.fromJson?
 
+namespace Json
+
 protected def Structured.fromJson? : Json → Except String Structured
   | .arr a => return Structured.arr a
   | .obj o => return Structured.obj o
@@ -279,7 +281,7 @@ protected def Structured.toJson : Structured → Json
 instance : ToJson Structured where
   toJson := Structured.toJson
 
-def toStructured? [ToJson α] (v : α) : Except String Structured :=
+def toStructured? {α} [ToJson α] (v : α) : Except String Structured :=
   fromJson? (toJson v)
 
 def getObjValAs? (j : Json) (α : Type u) [FromJson α] (k : String) : Except String α :=
@@ -288,7 +290,7 @@ def getObjValAs? (j : Json) (α : Type u) [FromJson α] (k : String) : Except St
 def setObjValAs! (j : Json) {α : Type u} [ToJson α] (k : String) (v : α) : Json :=
   j.setObjVal! k <| toJson v
 
-def opt [ToJson α] (k : String) : Option α → List (String × Json)
+def opt {α} [ToJson α] (k : String) : Option α → List (String × Json)
   | none   => []
   | some o => [⟨k, toJson o⟩]
 
@@ -355,4 +357,4 @@ def parseCtorFields
         Except.error s!"incorrect number of fields: {fields.size} ≟ {nFields}"
 
 end Json
-end Lean
+end JsonLib

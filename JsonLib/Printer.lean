@@ -14,7 +14,8 @@ import Init.Omega
 
 public section
 
-namespace Lean
+namespace JsonLib
+open Lean
 namespace Json
 
 set_option maxRecDepth 1024 in
@@ -234,4 +235,4 @@ instance : ToFormat Json := ⟨render⟩
 instance : ToString Json := ⟨pretty⟩
 
 end Json
-end Lean
+end JsonLib

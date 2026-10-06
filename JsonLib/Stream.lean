@@ -14,7 +14,7 @@ public section
 
 open IO
 
-namespace Lean.IO.FS.Stream
+namespace JsonLib.IO.FS.Stream
 
 open Lean
 
@@ -33,4 +33,4 @@ def writeJson (h : FS.Stream) (j : Json) : IO Unit := do
   h.putStr j.compress
   h.flush
 
-end Lean.IO.FS.Stream
+end JsonLib.IO.FS.Stream

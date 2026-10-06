@@ -12,6 +12,8 @@ value by the size of the map.
 import Std.Data.TreeMap.Raw
 import Std.Data.TreeMap.Raw.Lemmas
 
+universe u v w
+
 namespace Std.DTreeMap.Internal.Impl
 
 variable {α : Type u} {β : α → Type v} [SizeOf α] [∀ a, SizeOf (β a)]
