@@ -6,8 +6,7 @@ Authors: Gabriel Ebner, Marc Huisinga
 -/
 module
 
-prelude
-public import Lean.Data.Json.FromToJson.Basic
+public import JsonLib.FromToJson.Basic
 public import Std.Data.TreeMap.AdditionalOperations
 
 public section

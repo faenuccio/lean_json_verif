@@ -6,8 +6,7 @@ Authors: Gabriel Ebner, Marc Huisinga
 -/
 module
 
-prelude
-public import Lean.Data.Json.Basic
+public import JsonLib.Basic
 public import Std.Internal.Parsec
 
 public section

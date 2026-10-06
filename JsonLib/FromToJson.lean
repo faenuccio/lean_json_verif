@@ -6,6 +6,5 @@ Authors: Gabriel Ebner, Marc Huisinga
 -/
 module
 
-prelude
-public import Lean.Data.Json.FromToJson.Basic
-public import Lean.Data.Json.FromToJson.Extra
+public import JsonLib.FromToJson.Basic
+public import JsonLib.FromToJson.Extra

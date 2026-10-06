@@ -7,7 +7,7 @@ module
 
 prelude
 public import Lean.Data.Format
-public import Lean.Data.Json.Basic
+public import JsonLib.Basic
 import Init.Data.String.Search
 import Init.Data.UInt.Lemmas
 import Init.Omega

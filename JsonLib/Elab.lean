@@ -5,8 +5,7 @@ Authors: E.W.Ayers, Wojciech Nawrocki
 -/
 module
 
-prelude
-public import Lean.Data.Json.FromToJson
+public import JsonLib.FromToJson
 public meta import Lean.Syntax
 
 public section

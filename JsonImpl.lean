@@ -7,6 +7,5 @@ are copied. The correspondence with the toolchain text is checked by `scripts/ch
 -/
 import JsonImpl.ParsecOrder
 import JsonImpl.TreeMapWf
-import JsonImpl.Number
 import JsonImpl.Parser
 import JsonImpl.Printer

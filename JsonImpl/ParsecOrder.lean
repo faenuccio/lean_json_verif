@@ -41,8 +41,6 @@ instance instPartialOrderParsec [Inhabited ι] : PartialOrder (Parsec ι α) :=
 instance instCCPOParsec [Inhabited ι] : CCPO (Parsec ι α) :=
   inferInstanceAs (CCPO (ι → ParseResult α ι))
 
-#print Parsec.bind
-
 instance instMonoBindParsec [Inhabited ι] : MonoBind (Parsec ι) where
   bind_mono_left {_ _ a₁ a₂ f} h := by
     intro it

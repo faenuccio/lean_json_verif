@@ -16,7 +16,6 @@ Nawrocki.
 -/
 import Lean.Data.Format
 import Lean.Data.Json.Basic
-import JsonImpl.Number
 import JsonImpl.TreeMapWf
 
 namespace JsonImpl

@@ -7,8 +7,8 @@ Authors: Marc Huisinga
 module
 
 prelude
-public import Lean.Data.Json.Parser
-public import Lean.Data.Json.Printer
+public import JsonLib.Parser
+public import JsonLib.Printer
 
 public section
 

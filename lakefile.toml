@@ -2,6 +2,9 @@ name = "lean_json_verif"
 version = "0.1.0"
 defaultTargets = ["JsonSpec", "JsonImpl", "LeanJsonVerif", "lean_json_verif", "JsonSpecTests"]
 
+[leanOptions]
+autoImplicit = false
+
 [[require]]
 name = "batteries"
 git = "https://github.com/leanprover-community/batteries"

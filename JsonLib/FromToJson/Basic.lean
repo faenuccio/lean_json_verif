@@ -6,8 +6,7 @@ Authors: Gabriel Ebner, Marc Huisinga
 -/
 module
 
-prelude
-public import Lean.Data.Json.Printer
+public import JsonLib.Printer
 public import Init.Data.ToString.Macro
 import Init.Data.Array.GetLit
 
@@ -15,7 +14,8 @@ set_option doc.verso true
 
 public section
 
-namespace Lean
+namespace JsonLib
+open Lean
 
 universe u
 
@@ -263,8 +263,6 @@ protected def Float.fromJson? : Json → Except String Float
 
 instance : FromJson Float where
   fromJson? := Float.fromJson?
-
-namespace Json
 
 protected def Structured.fromJson? : Json → Except String Structured
   | .arr a => return Structured.arr a
