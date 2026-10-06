@@ -15,7 +15,7 @@ through the instance would be `noncomputable`); hence the hypothesis `[Inhabited
 module
 
 public import Std.Internal.Parsec
-public import Init.Internal.Order
+import all Init.Internal.Order.Basic
 import all Std.Internal.Parsec.Basic
 
 open Lean.Order
