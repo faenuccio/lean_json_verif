@@ -5,14 +5,14 @@ Authors: Gabriel Ebner, Marc Huisinga, Wojciech Nawrocki
 -/
 module
 
-prelude
 public import Lean.Data.Format
 public import JsonLib.Basic
+public import JsonLib.TreeMapWf
 import Init.Data.String.Search
 import Init.Data.UInt.Lemmas
 import Init.Omega
 
-public section
+@[expose] public section
 
 namespace JsonLib
 open Lean
@@ -22,7 +22,7 @@ set_option maxRecDepth 1024 in
 /--
 This table contains for each UTF-8 byte whether we need to escape a string that contains it.
 -/
-private def escapeTable : { xs : ByteArray // xs.size = 256 } :=
+def escapeTable : { xs : ByteArray // xs.size = 256 } :=
   ⟨ByteArray.mk #[
     1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
     0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
@@ -34,7 +34,7 @@ private def escapeTable : { xs : ByteArray // xs.size = 256 } :=
     1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
   ], by rfl⟩
 
-private def escapeAux (acc : String) (c : Char) : String :=
+def escapeAux (acc : String) (c : Char) : String :=
   -- escape ", \, \n and \r, keep all other characters ≥ 0x20 and render characters < 0x20 with \u
   if c = '"' then -- hack to prevent emacs from regarding the rest of the file as a string: "
     acc ++ "\\\""
@@ -63,7 +63,7 @@ private def escapeAux (acc : String) (c : Char) : String :=
     acc ++ "\\u" |>.push d1 |>.push d2 |>.push d3 |>.push d4
 
 set_option maxRecDepth 10240 in
-private def needEscape (s : String) : Bool :=
+def needEscape (s : String) : Bool :=
   go s 0
 where
   go (s : String) (i : Nat) : Bool :=
@@ -94,7 +94,7 @@ def renderString (s : String) (acc : String := "") : String :=
 
 section
 
-partial def render : Json → Format
+def render : Json → Format
   | null       => "null"
   | bool true  => "true"
   | bool false => "false"
@@ -104,16 +104,19 @@ partial def render : Json → Format
     let elems := Format.joinSep (elems.map render).toList ("," ++ Format.line);
     Format.bracket "[" elems "]"
   | obj kvs =>
-    let renderKV : String → Json → Format := fun k v =>
-      Format.group (renderString k ++ ":" ++ Format.line ++ render v);
-    let kvs := Format.joinSep (kvs.foldl (fun acc k j => renderKV k j :: acc) []) ("," ++ Format.line);
+    let kvs := Format.joinSep (kvs.foldl (fun acc k j => Format.group (renderString k ++ ":" ++ Format.line ++ render j) :: acc) []) ("," ++ Format.line);
     Format.bracket "{" kvs "}"
+termination_by j => sizeOf j
+decreasing_by
+  all_goals first
+    | decreasing_tactic
+    | (simp_wf; have := Std.TreeMap.Raw.sizeOf_lt_of_mem_toList ‹_›; omega)
 end
 
 def pretty (j : Json) (lineWidth := 80) : String :=
   Format.pretty (render j) lineWidth
 
-private inductive CompressWorkItemKind where
+inductive CompressWorkItemKind where
   | json
   | arrayElem
   | arrayEnd
@@ -121,51 +124,51 @@ private inductive CompressWorkItemKind where
   | objectEnd
   | comma
 
-private structure CompressWorkItemQueue where
+structure CompressWorkItemQueue where
   kinds           : Array CompressWorkItemKind
   values          : Array Json
   objectFieldKeys : Array String
 
 @[inline]
-private def CompressWorkItemQueue.pushKind (q : CompressWorkItemQueue) (kind : CompressWorkItemKind) :
+def CompressWorkItemQueue.pushKind (q : CompressWorkItemQueue) (kind : CompressWorkItemKind) :
     CompressWorkItemQueue := {
   q with kinds := q.kinds.push kind
 }
 
 @[inline]
-private def CompressWorkItemQueue.pushValue (q : CompressWorkItemQueue) (value : Json) :
+def CompressWorkItemQueue.pushValue (q : CompressWorkItemQueue) (value : Json) :
     CompressWorkItemQueue := {
   q with values := q.values.push value
 }
 
 @[inline]
-private def CompressWorkItemQueue.pushObjectFieldKey (q : CompressWorkItemQueue) (objectFieldKey : String) :
+def CompressWorkItemQueue.pushObjectFieldKey (q : CompressWorkItemQueue) (objectFieldKey : String) :
     CompressWorkItemQueue := {
   q with objectFieldKeys := q.objectFieldKeys.push objectFieldKey
 }
 
 @[inline]
-private def CompressWorkItemQueue.popKind (q : CompressWorkItemQueue) (h : q.kinds.size ≠ 0) :
+def CompressWorkItemQueue.popKind (q : CompressWorkItemQueue) (h : q.kinds.size ≠ 0) :
     CompressWorkItemKind × CompressWorkItemQueue :=
   let kind := q.kinds[q.kinds.size - 1]
   let q := { q with kinds := q.kinds.pop }
   (kind, q)
 
 @[inline]
-private def CompressWorkItemQueue.popValue! (q : CompressWorkItemQueue) :
+def CompressWorkItemQueue.popValue! (q : CompressWorkItemQueue) :
     Json × CompressWorkItemQueue :=
   let value := q.values[q.values.size - 1]!
   let q := { q with values := q.values.pop }
   (value, q)
 
 @[inline]
-private def CompressWorkItemQueue.popObjectFieldKey! (q : CompressWorkItemQueue) :
+def CompressWorkItemQueue.popObjectFieldKey! (q : CompressWorkItemQueue) :
     String × CompressWorkItemQueue :=
   let objectFieldKey := q.objectFieldKeys[q.objectFieldKeys.size - 1]!
   let q := { q with objectFieldKeys := q.objectFieldKeys.pop }
   (objectFieldKey, q)
 
-partial def compress (j : Json) : String :=
+def compress (j : Json) : String :=
   go "" {
     kinds := #[.json]
     values := #[j]
@@ -230,6 +233,7 @@ where
         go (acc ++ "}") q
       | .comma =>
         go (acc ++ ",") q
+  partial_fixpoint
 
 instance : ToFormat Json := ⟨render⟩
 instance : ToString Json := ⟨pretty⟩

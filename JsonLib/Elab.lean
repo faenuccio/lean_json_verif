@@ -54,8 +54,9 @@ syntax jsonIdent := ident <|> str
 syntax jsonField := jsonIdent ": " jsonLib
 /-- Json object syntax. -/
 syntax "{" jsonField,* "}" : jsonLib
-/-- Allows to use Json syntax in a Lean file. -/
-syntax "json% " jsonLib : term
+/-- Allows to use Json syntax in a Lean file. It has higher priority than the `json%` of Lean core,
+so that in a file importing `JsonLib` it always builds a `JsonLib.Json`. -/
+syntax (priority := high) "json% " jsonLib : term
 
 
 macro_rules

@@ -16,7 +16,7 @@ import Init.Data.Range.Polymorphic.Nat
 import Init.Data.String.Substring
 import Init.Data.ToString.Macro
 
-public section
+@[expose] public section
 
 namespace JsonLib
 open Lean
@@ -29,19 +29,21 @@ structure JsonNumber where
 
 namespace JsonNumber
 
-@[expose] protected def fromNat (n : Nat) : JsonNumber := ⟨n, 0⟩
-@[expose] protected def fromInt (n : Int) : JsonNumber := ⟨n, 0⟩
+protected def fromNat (n : Nat) : JsonNumber := ⟨n, 0⟩
+protected def fromInt (n : Int) : JsonNumber := ⟨n, 0⟩
 
 instance : Coe Nat JsonNumber := ⟨JsonNumber.fromNat⟩
 instance : Coe Int JsonNumber := ⟨JsonNumber.fromInt⟩
 instance {n} : OfNat JsonNumber n := ⟨JsonNumber.fromNat n⟩
 
-private def countDigits (n : Nat) : Nat :=
+def countDigits (n : Nat) : Nat :=
   let rec loop (n digits : Nat) : Nat :=
     if n ≤ 9 then
       digits
     else
       loop (n/10) (digits+1)
+  termination_by n
+  decreasing_by omega
   loop n 1
 
 -- convert mantissa * 10^-exponent to 0.mantissa * 10^exponent
@@ -155,7 +157,7 @@ def toFloat : JsonNumber → Float
 /-- Creates a json number from a positive float, panicking if it isn't.
 [todo]EdAyers: Currently goes via a string representation, when more float primitives are available
 should switch to using those. -/
-private def fromPositiveFloat! (x : Float) : JsonNumber :=
+def fromPositiveFloat! (x : Float) : JsonNumber :=
   match Lean.Syntax.decodeScientificLitVal? (toString x) with
   | none => panic! s!"Failed to parse {toString x}"
   | some (m, sign, e) => OfScientific.ofScientific m sign e

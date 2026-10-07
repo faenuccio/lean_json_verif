@@ -1,6 +1,6 @@
 name = "lean_json_verif"
 version = "0.1.0"
-defaultTargets = ["JsonSpec", "JsonImpl"] # "JsonSpecTests", "LeanJsonVerif"
+defaultTargets = ["JsonGrammar", "JsonSpecTests", "JsonLib", "JsonExamples", "JsonVerif"]
 
 [leanOptions]
 autoImplicit = false
@@ -10,25 +10,28 @@ name = "batteries"
 git = "https://github.com/leanprover-community/batteries"
 rev = "v4.34.0-rc1"
 
-# The inherent notion of JSON according to RFC 8259, independent of any implementation. 
-# (Reference implementation.)
+# The grammar of JSON according to RFC 8259, independent of any implementation, with a verified
+# decision procedure.
 [[lean_lib]]
-name = "JsonSpec" 
-# Rename to JsonGrammar
+name = "JsonGrammar"
 
-# Standard JSON test suite. As evidence that `JsonGrammar` is faithful translation of the RFC.
+# The JSONTestSuite corpus, with one generated theorem per file, as evidence that `JsonGrammar`
+# is a faithful formalisation of the RFC. `JsonSpecTests.Deep` is not imported by the root and is
+# built on demand (`lake build JsonSpecTests.Deep`).
 [[lean_lib]]
 name = "JsonSpecTests"
 
-[[lean_lib]]
-name = "JsonImpl"
-# integrate this into JsonLib or JsonGammar or wherever it belongs
-
-# A JSON parser and printer library. Designed as a useful component to be used by other projects.
+# The JSON library: types, parser, printers, `ToJson`/`FromJson`, `json%`, deriving handlers.
+# Designed as a component for other projects. `JsonLib.Interop` (conversions to and from
+# core's `Lean.Json`) is opt-in and not imported by the root.
 [[lean_lib]]
 name = "JsonLib"
+globs = ["JsonLib", "JsonLib.Interop"]
 
-# Verification: theorems which specify the behaviour of `JsonLib`.
+# Usage examples of `JsonLib`, checked with `#guard` at every build.
 [[lean_lib]]
-name = "LeanJsonVerif"
-# Rename to JsonVerif
+name = "JsonExamples"
+
+# Verification: theorems relating `JsonLib`'s parser and printer to `JsonGrammar`.
+[[lean_lib]]
+name = "JsonVerif"

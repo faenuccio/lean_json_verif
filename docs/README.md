@@ -14,7 +14,7 @@ index.
   [`findings/index.md`](findings/index.md).
 
 The files of each library are described in the README of that library:
-[`JsonSpec/README.md`](../JsonSpec/README.md) (the specification),
+[`JsonGrammar/README.md`](../JsonGrammar/README.md) (the specification),
 [`JsonImpl/README.md`](../JsonImpl/README.md) (the copy of Lean's parser and printers) and
 [`JsonSpecTests/README.md`](../JsonSpecTests/README.md) (the test corpus). The main theorems are
 summarised in the root [`README.md`](../README.md).

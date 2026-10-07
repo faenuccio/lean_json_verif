@@ -8,8 +8,9 @@ module
 
 public import JsonLib.Basic
 public import Std.Internal.Parsec
+public import JsonLib.Parsec.Order
 
-public section
+@[expose] public section
 
 open Std.Internal.Parsec
 open Std.Internal.Parsec.String
@@ -71,7 +72,7 @@ def escapedChar : Parser Char := do
       return ⟨val.toUInt32, Or.inr ⟨Nat.not_lt.mp h', Nat.lt_trans val.toFin.isLt (by decide)⟩⟩
   | _ => fail "illegal \\u escape"
 
-partial def strCore (acc : String) : Parser String := do
+def strCore (acc : String) : Parser String := do
   let c ← peek!
   if c == '"' then
     skip
@@ -87,10 +88,11 @@ partial def strCore (acc : String) : Parser String := do
       strCore (acc.push c)
     else
       fail "unexpected character in string"
+partial_fixpoint
 
 @[inline] def str : Parser String := strCore ""
 
-partial def natCore (acc : Nat) : Parser Nat := do
+def natCore (acc : Nat) : Parser Nat := do
   if ← isEof then
     return acc
   else
@@ -101,8 +103,9 @@ partial def natCore (acc : Nat) : Parser Nat := do
       natCore acc'
     else
       return acc
+partial_fixpoint
 
-partial def natCoreNumDigits (acc digits : Nat) : Parser (Nat × Nat) := do
+def natCoreNumDigits (acc digits : Nat) : Parser (Nat × Nat) := do
   if ← isEof then
     return (acc, digits)
   else
@@ -113,6 +116,7 @@ partial def natCoreNumDigits (acc digits : Nat) : Parser (Nat × Nat) := do
       natCoreNumDigits acc' (digits+1)
     else
       return (acc, digits)
+partial_fixpoint
 
 @[inline]
 def lookahead (p : Char → Prop) (desc : String) [DecidablePred p] : Parser Unit := do
@@ -200,7 +204,7 @@ def num : Parser JsonNumber := do
 
 mutual
 
-  partial def arrayCore (acc : Array Json) : Parser (Array Json) := do
+  def arrayCore (acc : Array Json) : Parser (Array Json) := do
     let hd ← anyCore
     let acc' := acc.push hd
     let c ← any
@@ -212,8 +216,9 @@ mutual
       arrayCore acc'
     else
       fail "unexpected character in array"
+  partial_fixpoint
 
-  partial def objectCore (kvs : Std.TreeMap.Raw String Json) :
+  def objectCore (kvs : Std.TreeMap.Raw String Json) :
       Parser (Std.TreeMap.Raw String Json) := do
     lookahead (fun c => c == '"') "\""; skip;
     let k ← str; ws
@@ -228,8 +233,9 @@ mutual
       objectCore (kvs.insert k v)
     else
       fail "unexpected character in object"
+  partial_fixpoint
 
-  partial def anyCore : Parser Json := do
+  def anyCore : Parser Json := do
     let c ← peek!
     if c == '[' then
       skip; ws
@@ -269,6 +275,7 @@ mutual
       return Json.num n
     else
       fail "unexpected input"
+  partial_fixpoint
 
 end
 
