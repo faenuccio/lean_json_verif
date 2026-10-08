@@ -1,7 +1,7 @@
 /-
 # The string printer writes a `string` production
 
-The printer of `Lean.Data.Json` writes a string `s` as `renderString s acc`, which appends to
+The printer of `JsonLib` writes a string `s` as `renderString s acc`, which appends to
 the accumulator `acc` a quotation mark, the escaped text of `s`, and a closing quotation mark.
 The escaped text is computed by `escape`, which has a fast path and a slow path: `needEscape`
 scans the UTF-8 (Unicode Transformation Format, 8-bit) bytes of `s` and looks each one up in
@@ -11,7 +11,7 @@ escapes, writes the other control characters (below U+0020) as `\uXXXX` escapes,
 other character.
 
 This file proves that the text written by `renderString` is a `string` production of the strict
-grammar of RFC 8259 (`StringText .strict`, see `JsonSpec.Chars`) denoting `s.toList`
+grammar of RFC 8259 (`StringText .strict`, see `JsonGrammar.Chars`) denoting `s.toList`
 (`renderString_stringText`), and gives the exact text (`toList_renderString`).
 
 The proof has two halves.
@@ -29,12 +29,20 @@ The proof has two halves.
 Note that the escaped text may contain the character `"` itself, inside the escape `\"`; only
 the grammar, not the absence of `"`, delimits the string.
 -/
-import JsonImpl.Printer
-import JsonSpec.Chars
+module
 
-namespace LeanJsonVerif
+public import JsonLib.Printer
+public import JsonGrammar.Chars
+import all Std.Internal.Parsec.Basic
+import all Std.Internal.Parsec.String
+import all Init.Data.Nat.ToString
+import all Init.Data.Repr
 
-open JsonSpec JsonImpl.Json
+@[expose] public section
+
+namespace JsonVerif
+
+open JsonGrammar JsonLib.Json
 
 /-! ## The slow path: `escapeAux` -/
 
@@ -309,4 +317,4 @@ theorem renderString_stringText (s acc : String) :
   ⟨'"' :: escapeList s.toList ++ ['"'], toList_renderString s acc,
     escapeList s.toList, rfl, escapeList_charsText s.toList⟩
 
-end LeanJsonVerif
+end JsonVerif

@@ -13,18 +13,18 @@ later proof sees the input:
 * R1 `rest_mk_startPos`: at the start position, `rest` is the whole string;
 * R2 `hasNext_iff`/`hasNext_eq_false_iff`: `Input.hasNext` means `rest ≠ []`;
 * R3 `rest_eq_cons`, `curr'_eq_head`, `rest_next'`: stepping consumes the head of `rest`;
-* R4 `Spec.ws`: `ws` drops the leading whitespace (`JsonSpec.IsWs`; `isWs_iff` relates the
+* R4 `Spec.ws`: `ws` drops the leading whitespace (`JsonGrammar.IsWs`; `isWs_iff` relates the
   predicate to the character set tested by the toolchain's private `skipWs`);
 * R5 `Spec.pstring`, `Spec.skipString`: `pstring s` succeeds exactly when `s.toList` is a prefix
   of `rest`, consuming it, and otherwise fails at the same position.
 
 On top of these come the weakest-precondition (WP) specifications of the primitive parsers
 specialised to the string input and stated in terms of `rest` (`Spec.any_rest`, `Spec.peek!_rest`,
-…), and corollaries of the bridge lemmas of `LeanJsonVerif.Parsec.WP` for `Parser.run`.
+…), and corollaries of the bridge lemmas of `JsonVerif.Parsec.WP` for `Parser.run`.
 
 Two forms of specification are provided for every primitive. The `_rest` form is registered
 with `@[spec]` (at priority `high`, so that it is preferred to the generic lemmas of
-`LeanJsonVerif.Parsec.WP`): its precondition is `rest it = cs` for a schematic `cs`, which
+`JsonVerif.Parsec.WP`): its precondition is `rest it = cs` for a schematic `cs`, which
 `mspec`/`mvcgen` instantiate with the current input, and its postcondition is the strongest one,
 so `mvcgen` always continues through it and leaves the case analysis on `cs` to the user; the
 resulting verification conditions are pure propositions about lists that `mleave; simp_all`
@@ -33,14 +33,20 @@ resulting verification conditions are pure propositions about lists that `mleave
 for use with `mspec` or in manual proofs; they are not registered, and `mvcgen` keeps using the
 registered `_rest` forms even when they are passed explicitly.
 -/
-import LeanJsonVerif.Parsec.WP
-import JsonSpec.Grammar
-import Batteries.Tactic.OpenPrivate
+module
+
+public import JsonVerif.Parsec.WP
+public import JsonGrammar.Grammar
+import all Std.Internal.Parsec.String
+import all Std.Internal.Parsec.Basic
+import all Init.Data.Nat.ToString
+import all Init.Data.Repr
+
+@[expose] public section
 
 namespace Std.Internal.Parsec.String
 
-open Std.Do Std.Internal.Parsec JsonSpec
-open private skipWs from Std.Internal.Parsec.String
+open Std.Do Std.Internal.Parsec JsonGrammar
 
 variable {α : Type}
 
@@ -123,12 +129,12 @@ theorem rest_nextn (it : Sigma String.Pos) (n : Nat) :
 
 /-! ### R4: whitespace -/
 
-/-- `JsonSpec.IsWs` is the character set tested by the toolchain's `skipWs`. -/
+/-- `JsonGrammar.IsWs` is the character set tested by the toolchain's `skipWs`. -/
 theorem isWs_iff (c : Char) : IsWs c ↔ (c = '\t' ∨ c = '\n' ∨ c = '\x0d' ∨ c = ' ') := by
   unfold IsWs
   constructor <;> (intro h; rcases h with h | h | h | h <;> simp [h])
 
-theorem rest_skipWs (s : String) (p : s.Pos) :
+private theorem rest_skipWs (s : String) (p : s.Pos) :
     rest ⟨s, skipWs p⟩ = (rest ⟨s, p⟩).dropWhile (fun c => decide (IsWs c)) := by
   induction p using String.Pos.next_induction with
   | next x hx ih =>

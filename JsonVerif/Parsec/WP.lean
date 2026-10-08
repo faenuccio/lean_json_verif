@@ -30,9 +30,17 @@ Naming: inside a declaration `theorem Spec.foo`, the namespace `Spec` is open, s
 parsers are referred to by their qualified names `Parsec.any`, `Parsec.attempt`, … to avoid
 capture by the spec lemmas of the same name.
 -/
-import Std.Internal.Parsec
-import Std.Do
-import Std.Tactic.Do
+module
+
+public import Std.Internal.Parsec
+import all Std.Internal.Parsec.Basic
+public import Std.Do
+public import Std.Tactic.Do
+import all Std.Internal.Parsec.String
+import all Init.Data.Nat.ToString
+import all Init.Data.Repr
+
+@[expose] public section
 
 namespace Std.Internal.Parsec
 

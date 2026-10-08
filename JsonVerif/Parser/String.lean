@@ -1,14 +1,14 @@
 /-
 # The string parser against the `string` production
 
-`JsonImpl.Json.Parser.str` is `strCore ""`, and `strCore acc` is called with the opening
+`JsonLib.Json.Parser.str` is `strCore ""`, and `strCore acc` is called with the opening
 quotation mark already consumed: it reads characters until the closing quotation mark, which it
 consumes, and returns the accumulated text. A character is copied verbatim when it is at least
-U+0020, and a reverse solidus starts an escape, read by the toolchain's `escapedChar` (which in
+U+0020, and a reverse solidus starts an escape, read by the parser's `escapedChar` (which in
 turn uses `hexChar` and `finishSurrogatePair`). Raw control characters below U+0020 are rejected.
 
-This file verifies `strCore` against `JsonSpec.CharsText` and `str` against
-`JsonSpec.StringText` (RFC 8259 §7, see `JsonSpec.Chars`), in the two directions:
+This file verifies `strCore` against `JsonGrammar.CharsText` and `str` against
+`JsonGrammar.StringText` (RFC 8259 §7, see `JsonGrammar.Chars`), in the two directions:
 
 * soundness (`strCore_sound`, `str_sound`): whatever `str` accepts is a `string` production of
   the liberal grammar denoting the returned text;
@@ -25,17 +25,17 @@ parser never fails on an unpaired surrogate: `escapedChar` runs `finishSurrogate
 escape is re-read from the start (a lone high surrogate escape followed by a complete pair
 yields U+FFFD followed by the scalar value of the pair).
 
-The specifications are Hoare triples for `Std.Internal.Parsec` (see `LeanJsonVerif.Parsec.WP`)
+The specifications are Hoare triples for `Std.Internal.Parsec` (see `JsonVerif.Parsec.WP`)
 whose pre- and postconditions speak about the remaining input `rest it : List Char`
-(`LeanJsonVerif.Parsec.Rest`).
+(`JsonVerif.Parsec.Rest`).
 
 Structure:
 
 * `Spec.hexChar_rest` (and its total form `Spec.hexChar_cons`): one hexadecimal digit, with its
-  value (`JsonSpec.hexVal`);
+  value (`JsonGrammar.hexVal`);
 * `Spec.finishSurrogatePair_not`, `Spec.finishSurrogatePair_escape` and the two-sided
   `Spec.finishSurrogatePair_strong`: the continuation of a surrogate pair, which succeeds exactly
-  on a low surrogate escape (`JsonSpec.StartsWithLowSurrogateEscape`);
+  on a low surrogate escape (`JsonGrammar.StartsWithLowSurrogateEscape`);
 * `EscapeDenotes`, `escapedChar_sound` and the five `escapedChar_complete_*` lemmas: one `char`
   production after the reverse solidus;
 * `strCore_sound`, `strCore_complete` and the corollaries `str_sound`, `str_complete`.
@@ -44,12 +44,20 @@ The recursion of `strCore` is a `partial_fixpoint`, so the proofs unfold it one 
 with `strCore.eq_1`, inside a strong induction on the length of the remaining input
 (soundness) or an induction on the derivation (completeness).
 -/
-import LeanJsonVerif.Parsec.Rest
-import JsonImpl.Parser
+module
 
-namespace LeanJsonVerif
+public import JsonVerif.Parsec.Rest
+public import JsonLib.Parser
+import all Std.Internal.Parsec.Basic
+import all Std.Internal.Parsec.String
+import all Init.Data.Nat.ToString
+import all Init.Data.Repr
 
-open JsonSpec JsonImpl.Json.Parser Std.Do Std.Internal.Parsec Std.Internal.Parsec.String
+@[expose] public section
+
+namespace JsonVerif
+
+open JsonGrammar JsonLib.Json.Parser Std.Do Std.Internal.Parsec Std.Internal.Parsec.String
 
 /-! ## Hexadecimal digits -/
 
@@ -113,10 +121,10 @@ theorem hexVal_lt {c : Char} (h : IsHexDig c) : hexVal c < 16 := by
 is empty or does not start with a hexadecimal digit. -/
 @[spec]
 theorem Spec.hexChar_rest (cs : List Char) :
-    Triple Lean.Json.Parser.hexChar (fun it => ⌜rest it = cs⌝)
+    Triple JsonLib.Json.Parser.hexChar (fun it => ⌜rest it = cs⌝)
       post⟨fun v it' => ⌜∃ c, cs = c :: rest it' ∧ IsHexDig c ∧ v.toNat = hexVal c⌝,
         fun _ _ => ⌜∀ c cs', cs = c :: cs' → ¬ IsHexDig c⌝⟩ := by
-  rw [Lean.Json.Parser.hexChar.eq_1]
+  rw [JsonLib.Json.Parser.hexChar.eq_1]
   mvcgen
   all_goals (mleave; simp_all [isHexDig_iff, Char.le_def, UInt32.le_iff_toNat_le])
   · rename_i it₀ c it hcs hd hit
@@ -207,7 +215,7 @@ private theorem toNat_or3 (u2 u3 u4 : UInt16)
   omega
 
 /-- The scalar value computed by `finishSurrogatePair` from a high surrogate `x` and the twelve
-low bits `y` of a low surrogate is `JsonSpec.surrogateVal`. -/
+low bits `y` of a low surrogate is `JsonGrammar.surrogateVal`. -/
 private theorem toNat_surrogate (x y : UInt32)
     (h1 : 55296 ≤ x.toNat) (h2 : x.toNat ≤ 56319) (h3 : 3072 ≤ y.toNat) (h4 : y.toNat ≤ 4095) :
     (((x &&& 1023) <<< 10 ||| y &&& 1023) + 65536).toNat
@@ -328,9 +336,9 @@ set_option maxHeartbeats 2000000 in
 escape. It is called inside `Parsec.attempt`, so the position of the failure does not matter. -/
 theorem Spec.finishSurrogatePair_not (hi : UInt16) (cs : List Char)
     (hcs : ¬ StartsWithLowSurrogateEscape cs) :
-    Triple (Lean.Json.Parser.finishSurrogatePair hi) (fun it => ⌜rest it = cs⌝)
+    Triple (JsonLib.Json.Parser.finishSurrogatePair hi) (fun it => ⌜rest it = cs⌝)
       post⟨fun _ _ => ⌜False⌝, fun _ _ => ⌜True⌝⟩ := by
-  rw [Lean.Json.Parser.finishSurrogatePair.eq_1]
+  rw [JsonLib.Json.Parser.finishSurrogatePair.eq_1]
   mvcgen
   all_goals mleave
   -- every failure of `finishSurrogatePair` satisfies the trivial failure condition
@@ -360,13 +368,13 @@ hexadecimal digit: `hexChar` then cannot fail. It is not registered as a specifi
 `mvcgen` prefers the registered strongest form `Spec.hexChar_rest`; it is meant for callers that
 already know the digit. -/
 theorem Spec.hexChar_cons {c : Char} (cs : List Char) (h : IsHexDig c) :
-    Triple Lean.Json.Parser.hexChar (fun it => ⌜rest it = c :: cs⌝)
+    Triple JsonLib.Json.Parser.hexChar (fun it => ⌜rest it = c :: cs⌝)
       (⇓ v it' => ⌜rest it' = cs ∧ v.toNat = hexVal c⌝) := by
   intro it hit
   have h2 := Spec.hexChar_rest (c :: cs) it hit
   rw [wp_apply] at h2 ⊢
   revert h2
-  cases Lean.Json.Parser.hexChar it with
+  cases JsonLib.Json.Parser.hexChar it with
   | success it' v =>
     intro h2
     obtain ⟨c', hc', -, hv'⟩ := h2
@@ -421,7 +429,7 @@ private theorem surrogateVal_bounds {hi lo : Nat} (hhi : IsHighSurrogate hi)
   omega
 
 set_option maxRecDepth 100000 in
-/-- The scalar value that `finishSurrogatePair` computes is `JsonSpec.surrogateVal`. -/
+/-- The scalar value that `finishSurrogatePair` computes is `JsonGrammar.surrogateVal`. -/
 private theorem charVal_eq (hi : UInt16) (hhi : IsHighSurrogate hi.toNat) {a b c d : Char}
     (hva : hexVal a = 13) (hb : IsHexDig b) (hc : IsHexDig c) (hd : IsHexDig d)
     {u2 u3 u4 : UInt16} (h2 : u2.toNat = hexVal b) (h3 : u3.toNat = hexVal c)
@@ -450,7 +458,7 @@ set_option maxHeartbeats 2000000 in
 the escape and returns the scalar value of the pair. -/
 theorem Spec.finishSurrogatePair_escape (hi : UInt16) (hhi : IsHighSurrogate hi.toNat)
     {u : List Char} {lo : Nat} (hu : UEscape u lo) (hlo : IsLowSurrogate lo) (tl : List Char) :
-    Triple (Lean.Json.Parser.finishSurrogatePair hi) (fun it => ⌜rest it = u ++ tl⌝)
+    Triple (JsonLib.Json.Parser.finishSurrogatePair hi) (fun it => ⌜rest it = u ++ tl⌝)
       (⇓ c it' => ⌜rest it' = tl ∧ c = Char.ofNat (surrogateVal hi.toNat lo)⌝) := by
   obtain ⟨a, b, c, d, rfl, ha, hb, hc, hd, rfl⟩ := hu
   obtain ⟨had, hge⟩ := (isLowSurrogate_hex4_iff ha hb hc hd).1 hlo
@@ -458,7 +466,7 @@ theorem Spec.finishSurrogatePair_escape (hi : UInt16) (hhi : IsHighSurrogate hi.
     rcases had with rfl | rfl
     · exact hexVal_d
     · exact hexVal_D
-  rw [Lean.Json.Parser.finishSurrogatePair.eq_1]
+  rw [JsonLib.Json.Parser.finishSurrogatePair.eq_1]
   mvcgen
   all_goals (mleave; simp_all)
   -- the last three digits are at least `0xC00`, so the test `val < 3072` fails
@@ -502,7 +510,7 @@ low surrogate escape of a pair follows and is consumed, or nothing is consumed a
 returned, and then no low surrogate escape follows. -/
 theorem Spec.attempt_finishSurrogatePair (v : UInt16) (hv : IsHighSurrogate v.toNat)
     (cs : List Char) :
-    Triple (Std.Internal.Parsec.attempt (Lean.Json.Parser.finishSurrogatePair v) <|>
+    Triple (Std.Internal.Parsec.attempt (JsonLib.Json.Parser.finishSurrogatePair v) <|>
         pure '�')
       (fun it => ⌜rest it = cs⌝)
       (⇓ c it' => ⌜(∃ u₂ lo, cs = u₂ ++ rest it' ∧ UEscape u₂ lo ∧ IsLowSurrogate lo ∧
@@ -525,7 +533,7 @@ theorem Spec.attempt_finishSurrogatePair (v : UInt16) (hv : IsHighSurrogate v.to
 whether a low surrogate escape follows. -/
 theorem Spec.finishSurrogatePair_strong (v : UInt16) (hv : IsHighSurrogate v.toNat)
     (cs : List Char) :
-    Triple (Lean.Json.Parser.finishSurrogatePair v) (fun it => ⌜rest it = cs⌝)
+    Triple (JsonLib.Json.Parser.finishSurrogatePair v) (fun it => ⌜rest it = cs⌝)
       post⟨fun c it' => ⌜∃ u₂ lo, cs = u₂ ++ rest it' ∧ UEscape u₂ lo ∧ IsLowSurrogate lo ∧
             c = Char.ofNat (surrogateVal v.toNat lo)⌝,
         fun _ _ => ⌜¬ StartsWithLowSurrogateEscape cs⌝⟩ := by
@@ -540,7 +548,7 @@ theorem Spec.finishSurrogatePair_strong (v : UInt16) (hv : IsHighSurrogate v.toN
     have hsp := Spec.finishSurrogatePair_escape v hv hu hlo tl it hpre
     rw [wp_apply] at hsp ⊢
     revert hsp
-    cases Lean.Json.Parser.finishSurrogatePair v it with
+    cases JsonLib.Json.Parser.finishSurrogatePair v it with
     | success it' c' =>
       intro h
       exact ⟨['\\', 'u', a, b, c, d], hex4 a b c d, by rw [heq, h.1]; simp, hu, hlo, h.2⟩
@@ -548,7 +556,7 @@ theorem Spec.finishSurrogatePair_strong (v : UInt16) (hv : IsHighSurrogate v.toN
   · have hsp := Spec.finishSurrogatePair_not v cs hs it hit
     rw [wp_apply] at hsp ⊢
     revert hsp
-    cases Lean.Json.Parser.finishSurrogatePair v it with
+    cases JsonLib.Json.Parser.finishSurrogatePair v it with
     | success it' c' => intro h; exact h.elim
     | error it' e => intro _; exact hs
 
@@ -671,10 +679,10 @@ set_option maxHeartbeats 4000000 in
 /-- `escapedChar` consumes the text of one `char` production (after the reverse solidus) and
 returns a character it denotes in the liberal grammar. -/
 theorem escapedChar_sound (cs : List Char) :
-    Triple Lean.Json.Parser.escapedChar (fun it => ⌜rest it = cs⌝)
+    Triple JsonLib.Json.Parser.escapedChar (fun it => ⌜rest it = cs⌝)
       (⇓? c it' => ⌜∃ u, cs = u ++ rest it' ∧ EscapeDenotes u c (rest it')⌝) := by
   have hstrong := @Spec.finishSurrogatePair_strong
-  rw [Lean.Json.Parser.escapedChar.eq_1]
+  rw [JsonLib.Json.Parser.escapedChar.eq_1]
   mvcgen [hstrong]
   all_goals (mleave; simp_all)
   -- the eight two-character escapes
@@ -735,9 +743,9 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 /-- Completeness of `escapedChar` on a two-character escape. -/
 theorem escapedChar_complete_simple {e c : Char} (h : SimpleEscape e c) (tl : List Char) :
-    Triple Lean.Json.Parser.escapedChar (fun it => ⌜rest it = e :: tl⌝)
+    Triple JsonLib.Json.Parser.escapedChar (fun it => ⌜rest it = e :: tl⌝)
       (⇓ r it' => ⌜rest it' = tl ∧ r = c⌝) := by
-  rw [Lean.Json.Parser.escapedChar.eq_1]
+  rw [JsonLib.Json.Parser.escapedChar.eq_1]
   rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
       ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
     (mvcgen; all_goals (mleave; simp_all))
@@ -745,12 +753,12 @@ theorem escapedChar_complete_simple {e c : Char} (h : SimpleEscape e c) (tl : Li
 /-- Completeness of `escapedChar` on a `\uXXXX` escape that is not a surrogate. -/
 theorem escapedChar_complete_unicode {u : List Char} {n : Nat} (h : UEscape ('\\' :: u) n)
     (hn : ¬ IsSurrogate n) (tl : List Char) :
-    Triple Lean.Json.Parser.escapedChar (fun it => ⌜rest it = u ++ tl⌝)
+    Triple JsonLib.Json.Parser.escapedChar (fun it => ⌜rest it = u ++ tl⌝)
       (⇓ r it' => ⌜rest it' = tl ∧ r = Char.ofNat n⌝) := by
   obtain ⟨a, b, c, d, heq, ha, hb, hc, hd, rfl⟩ := h
   have hu : u = ['u', a, b, c, d] := by simpa using heq
   subst hu
-  rw [Lean.Json.Parser.escapedChar.eq_1]
+  rw [JsonLib.Json.Parser.escapedChar.eq_1]
   mvcgen
   all_goals (mleave; simp_all)
   -- the value is below `0xD800`
@@ -807,20 +815,20 @@ theorem escapedChar_complete_unicode {u : List Char} {n : Nat} (h : UEscape ('\\
 theorem escapedChar_complete_pair {u₁ u₂ : List Char} {hi lo : Nat}
     (h₁ : UEscape ('\\' :: u₁) hi) (h₂ : UEscape u₂ lo)
     (hhi : IsHighSurrogate hi) (hlo : IsLowSurrogate lo) (tl : List Char) :
-    Triple Lean.Json.Parser.escapedChar (fun it => ⌜rest it = u₁ ++ u₂ ++ tl⌝)
+    Triple JsonLib.Json.Parser.escapedChar (fun it => ⌜rest it = u₁ ++ u₂ ++ tl⌝)
       (⇓ r it' => ⌜rest it' = tl ∧ r = Char.ofNat (surrogateVal hi lo)⌝) := by
   obtain ⟨a, b, c, d, heq, ha, hb, hc, hd, rfl⟩ := h₁
   have hu : u₁ = ['u', a, b, c, d] := by simpa using heq
   subst hu
   have hfsp : ∀ v : UInt16, v.toNat = hex4 a b c d →
-      Triple (Lean.Json.Parser.finishSurrogatePair v) (fun it => ⌜rest it = u₂ ++ tl⌝)
+      Triple (JsonLib.Json.Parser.finishSurrogatePair v) (fun it => ⌜rest it = u₂ ++ tl⌝)
         (⇓ r it' => ⌜rest it' = tl ∧ r = Char.ofNat (surrogateVal (hex4 a b c d) lo)⌝) := by
     intro v hv
     have hhv : IsHighSurrogate v.toNat := by rw [hv]; exact hhi
     have hsp := Spec.finishSurrogatePair_escape v hhv h₂ hlo tl
     rw [hv] at hsp
     exact hsp
-  rw [Lean.Json.Parser.escapedChar.eq_1]
+  rw [JsonLib.Json.Parser.escapedChar.eq_1]
   mvcgen [hfsp]
   all_goals (mleave; simp_all)
   -- below `0xD800`: excluded, the value is a high surrogate
@@ -889,15 +897,15 @@ surrogate escape: the parser succeeds, consumes only the escape and returns U+FF
 liberal mode is one of the admitted denotations. -/
 theorem escapedChar_complete_loneHigh {u : List Char} {hi : Nat} (h : UEscape ('\\' :: u) hi)
     (hhi : IsHighSurrogate hi) {tl : List Char} (hnot : ¬ StartsWithLowSurrogateEscape tl) :
-    Triple Lean.Json.Parser.escapedChar (fun it => ⌜rest it = u ++ tl⌝)
+    Triple JsonLib.Json.Parser.escapedChar (fun it => ⌜rest it = u ++ tl⌝)
       (⇓ _ it' => ⌜rest it' = tl⌝) := by
   obtain ⟨a, b, c, d, heq, ha, hb, hc, hd, rfl⟩ := h
   have hu : u = ['u', a, b, c, d] := by simpa using heq
   subst hu
-  have hfsp : ∀ v : UInt16, Triple (Lean.Json.Parser.finishSurrogatePair v)
+  have hfsp : ∀ v : UInt16, Triple (JsonLib.Json.Parser.finishSurrogatePair v)
       (fun it => ⌜rest it = tl⌝) post⟨fun _ _ => ⌜False⌝, fun _ _ => ⌜True⌝⟩ :=
     fun v => Spec.finishSurrogatePair_not v tl hnot
-  rw [Lean.Json.Parser.escapedChar.eq_1]
+  rw [JsonLib.Json.Parser.escapedChar.eq_1]
   mvcgen [hfsp]
   all_goals (mleave; simp_all)
   -- the value is below `0xD800`
@@ -955,12 +963,12 @@ set_option maxHeartbeats 2000000 in
 the escape and returns U+FFFD. -/
 theorem escapedChar_complete_loneLow {u : List Char} {lo : Nat} (h : UEscape ('\\' :: u) lo)
     (hlo : IsLowSurrogate lo) (tl : List Char) :
-    Triple Lean.Json.Parser.escapedChar (fun it => ⌜rest it = u ++ tl⌝)
+    Triple JsonLib.Json.Parser.escapedChar (fun it => ⌜rest it = u ++ tl⌝)
       (⇓ _ it' => ⌜rest it' = tl⌝) := by
   obtain ⟨a, b, c, d, heq, ha, hb, hc, hd, rfl⟩ := h
   have hu : u = ['u', a, b, c, d] := by simpa using heq
   subst hu
-  rw [Lean.Json.Parser.escapedChar.eq_1]
+  rw [JsonLib.Json.Parser.escapedChar.eq_1]
   mvcgen
   all_goals (mleave; simp_all)
   · rename_i e1 e2 e3 _ e4
@@ -1237,4 +1245,4 @@ theorem str_complete {m : Mode} {body t : List Char} (h : CharsText m body t)
   triple_mono (strCore_complete h rest₀ "")
     (fun _ _ hr => ⟨hr.1, fun hm => by simpa using congrArg String.toList (hr.2 hm)⟩)
 
-end LeanJsonVerif
+end JsonVerif

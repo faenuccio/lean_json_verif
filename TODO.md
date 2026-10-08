@@ -5,7 +5,7 @@ component of other software, with its behaviour verified against RFC 8259 (Reque
 8259, "The JavaScript Object Notation (JSON) Data Interchange Format"). It records what has been
 decided, what is done, and what remains, in enough detail for someone else to continue the work.
 
-Last updated: 2026-10-07. Work happens on branch `jsonlib` (off `master`). Toolchain
+Last updated: 2026-10-08. Work happens on branch `jsonlib` (off `master`). Toolchain
 `leanprover/lean4:v4.34.0-rc1`.
 
 ## Working rules
@@ -72,7 +72,7 @@ Everything is judged against that aim.
 | `JsonSpecTests` | `JsonSpecTests` | JSONTestSuite corpus, one generated theorem per file | done |
 | `JsonLib` | `JsonLib` | **the product**: types, parser, printers, classes, syntax, deriving, streams | done |
 | `JsonExamples` | `JsonExamples` | usage examples, one topic per file, checked with `#guard` | done |
-| `JsonVerif` (was `LeanJsonVerif`) | `JsonVerif` | theorems about `JsonLib.Json.parse` and `JsonLib.Json.compress` | **to do (S1.7)** |
+| `JsonVerif` (was `LeanJsonVerif`) | `JsonVerif` | theorems about `JsonLib.Json.parse` and `JsonLib.Json.compress` | done |
 
 `JsonLib` files:
 
@@ -169,6 +169,40 @@ Everything is judged against that aim.
 `#guard` passes. Each file has `import JsonLib` and `meta import JsonLib`, because `#guard`/`#eval`
 compile their term as `meta` code.
 
+**S1.7 Verification port to `JsonVerif`.** Done on 2026-10-08.
+* The files were taken from `core` (`git show core:LeanJsonVerif/<f>.lean`), except
+  `TreeMapWf.lean`, which `JsonLib.TreeMapWf` replaces. Master's broken `LeanJsonVerif/` was
+  removed with `git rm`.
+* Mechanical renaming: `Lean.Json(.Parser)`, `Lean.JsonNumber` → `JsonLib.…`; `Lean.Data.Json.*`
+  imports → `JsonLib.*`; `LeanJsonVerif` → `JsonVerif`; `JsonSpec` → `JsonGrammar`. `open … Lean`
+  became `open … JsonLib` in `Theorems`, `Printer/Text` and `Parser/Value` (otherwise `Json`
+  would resolve to core's, which the deriving handler loads).
+* `open private` is gone. The JsonLib helpers are public; `countDigits` is opened as
+  `open JsonLib.JsonNumber (countDigits countDigits.loop)`; for `skipWs`, `Parsec/Rest.lean` has
+  `import all Std.Internal.Parsec.String`, and `rest_skipWs` is a `private theorem`, because a
+  public statement cannot mention a private definition.
+* Every file is a module (`@[expose] public section`).
+* `import all` of the core and `Std` modules whose bodies the proofs unfold: every proof module has
+  `Std.Internal.Parsec.Basic`, `Std.Internal.Parsec.String`, `Init.Data.Nat.ToString` and
+  `Init.Data.Repr`; `Printer/Number.lean` also has `Init.Data.String.Substring` and
+  `Init.Data.Int.Repr`.
+* `public import Batteries` is kept in `Basic.lean` and `Json/Value.lean`, as on `core`. It provides
+  `List.Forall₂` and the `DecidableEq (Except …)` used by the `#guard`s.
+* The `#guard` checks in `Printer/Compress`, `Printer/Text`, `Parser/Number` and `Parser/Value`
+  need `meta import`s of what they evaluate (`Batteries`, `JsonGrammar`, `JsonLib` and, where
+  used, `JsonVerif.Basic`, `JsonVerif.Json.Value`, `JsonVerif.Printer.Compress`).
+* `universe u` was added to `Printer/Compress.lean` and `Printer/Text.lean`; `core` had
+  `autoImplicit` on.
+* `digitsVal_zero` is proved `by rw [digitsVal_eq]; rfl` rather than `:= rfl`: a term-mode `rfl`
+  theorem exported from a module may unfold exposed definitions only, and `Nat.ofDigitChars` is
+  not exposed.
+* Prose that called the verified code "the toolchain's" now refers to `JsonLib`.
+* Checked: `lake build` (all default targets) succeeds. `#print axioms` for `parse_sound`,
+  `parse_error_of_not_isJsonText`, `parse_ok_of_isJsonText`, `parse_equiv_of_strict`,
+  `compress_jsonText`, `compress_isJsonText` and `parse_compress` gives only `propext`,
+  `Classical.choice` and `Quot.sound`. No `sorry`. No proof needed changing beyond the points above,
+  which confirms that `JsonLib` is the code that was verified.
+
 ### Changes not in the original plan
 
 * **`json%` has `priority := high`** (`JsonLib/Elab.lean`). `JsonLib.Deriving` imports
@@ -183,54 +217,6 @@ compile their term as `meta` code.
   Init.Data.Nat.ToString`, `privateToUserName` in deriving errors).
 
 ### Remaining
-
-**S1.7 Port the verification to `JsonVerif`.** Not started. (An attempt to fetch the files was
-interrupted before running; `JsonVerif/` does not exist, and master's broken `LeanJsonVerif/` is
-still there.)
-
-1. Fetch `core`'s complete verification:
-   `mkdir -p JsonVerif/Json JsonVerif/Parsec JsonVerif/Parser JsonVerif/Printer`, then for each
-   of `Basic Json/Value Parsec/Rest Parsec/WP Parser/Number Parser/String Parser/Value
-   Printer/Compress Printer/Escape Printer/Number Printer/Text Theorems` run
-   `git show core:LeanJsonVerif/<f>.lean > JsonVerif/<f>.lean`, and
-   `git show core:LeanJsonVerif.lean > JsonVerif.lean`. Do **not** fetch
-   `LeanJsonVerif/TreeMapWf.lean`: it is replaced by `JsonLib.TreeMapWf`. Sizes on `core`:
-   about 6,950 lines in total; the largest files are `Parser/Value` (1,456 lines), `Parser/String` (1,240),
-   `Parser/Number` (699) and `Printer/Number` (676).
-2. `git rm -r -q LeanJsonVerif LeanJsonVerif.lean` (master's broken half-port).
-3. Mechanical renaming, in this order:
-   * `Lean.Json.Parser` → `JsonLib.Json.Parser` (about 45 occurrences);
-   * `Lean.JsonNumber` → `JsonLib.JsonNumber` (about 42);
-   * the remaining `Lean.Json` → `JsonLib.Json` (about 246);
-   * `namespace Lean.Json` → `namespace JsonLib.Json` (in `Json/Value.lean` and
-     `Printer/Compress.lean`);
-   * `open Lean …` → `open JsonLib …` where it was opened for JSON names;
-   * the imports `Lean.Data.Json.*` → `JsonLib.*`, and `LeanJsonVerif.TreeMapWf` →
-     `JsonLib.TreeMapWf`;
-   * namespace and imports `LeanJsonVerif` → `JsonVerif`;
-   * `JsonSpec` → `JsonGrammar` (use the `(?!Tests)` regex).
-   Unqualified `JsonNumber` (17 uses) resolves once `JsonLib` is open.
-4. `JsonVerif/Basic.lean`: the abbreviations `parse`/`compress` point to
-   `JsonLib.Json.parse`/`JsonLib.Json.compress`.
-5. Private names: remove the three `open private … from Lean.Data.Json.*` lines (JsonLib's
-   helpers are public now). Replace the one for `skipWs` (in `Parsec/Rest.lean`) with
-   `import all Std.Internal.Parsec.String`. Drop `import Batteries.Tactic.OpenPrivate` if it is
-   no longer used, and check whether any other Batteries import is still needed.
-6. Make every file a module, with the conversion script described in S1.5 (it inserts `module`,
-   makes the imports `public` and adds `@[expose] public section`; rewrite it if it is gone). Some
-   proofs may need `import all JsonLib.<Module>` or `import all Init.Data.Nat.ToString` where
-   exposure is not enough.
-7. The proofs unfold `hexChar`, `finishSurrogatePair`, `escapedChar`, `lookahead`, `numSign`,
-   `JsonNumber.shiftl/shiftr/fromInt/toString`, `countDigits(.loop)`, `escapeAux`,
-   `needEscape(.go)`, `escapeTable`, `renderString` and `compress.go`. These have the same names
-   and bodies in `JsonLib` as on `core`, so differences should be limited to name resolution.
-8. `lake build JsonVerif`, one module at a time if memory is tight. Fix what remains (expected:
-   name-resolution slips, `@[expose]`/`import all` gaps, and the fact that core's `Lean.Json`
-   objects are `Std.TreeMap.Raw String Json` with `compare`, as JsonLib's are).
-9. Check: `#print axioms` for `JsonVerif.parse_sound`, `parse_error_of_not_isJsonText`,
-   `parse_ok_of_isJsonText`, `parse_equiv_of_strict`, `compress_jsonText` and `parse_compress`
-   shows only `propext`, `Classical.choice` and `Quot.sound`; and
-   `grep -rn sorry JsonLib JsonGrammar JsonVerif JsonExamples` finds nothing except comments.
 
 **S1.8 CI and documentation.**
 * `.github/workflows/lean_action_ci.yml`: a single `lake build` of the default targets (which

@@ -1,21 +1,21 @@
 /-
 # The number parser reads exactly the `number` productions
 
-The number parser of `JsonImpl.Json.Parser` (a copy of `Lean.Json.Parser`) is verified against
-the relation `JsonSpec.NumberText` of RFC 8259 §6 (RFC: Request for Comments, the series of the
+The number parser of `JsonLib.Json.Parser` is verified against
+the relation `JsonGrammar.NumberText` of RFC 8259 §6 (RFC: Request for Comments, the series of the
 IETF, the Internet Engineering Task Force, in which the JSON standard is published; JSON:
 JavaScript Object Notation). The main results are
 
 * `num_sound`: whenever `num` succeeds, the text it consumed is a `number` production within the
   implementation limits `implLimits`, and the decimal it denotes is *exactly*
-  `⟨mantissa, exponent⟩` of the returned `Lean.JsonNumber` (equality, not `Decimal.Equiv`);
+  `⟨mantissa, exponent⟩` of the returned `JsonLib.JsonNumber` (equality, not `Decimal.Equiv`);
 * `num_complete`: on a `number` production within the limits, followed by a text that begins with
-  a delimiter (`JsonSpec.Delimited`: nothing, whitespace, `,`, `]` or `}`), `num` succeeds,
+  a delimiter (`JsonGrammar.Delimited`: nothing, whitespace, `,`, `]` or `}`), `num` succeeds,
   consumes exactly the production and returns exactly the denoted decimal.
 
 The parser is exact because `numWithDecimals` computes `±(digits of int ++ frac)` with scale
 `|frac|`, that is `Decimal.ofParts neg int frac 0`, and `exponent` applies
-`Lean.JsonNumber.shiftr` (for `e-X`) or `Lean.JsonNumber.shiftl` (for `e+X`/`eX`), which are
+`JsonLib.JsonNumber.shiftr` (for `e-X`) or `JsonLib.JsonNumber.shiftl` (for `e+X`/`eX`), which are
 precisely the two arms of `Decimal.ofParts` (`ofParts_applyExp`, `applyExp_shiftr`,
 `applyExp_shiftl`); the truncated subtractions of `shiftl` match the case split
 `exp.toNat ≤ |frac|` of `ofParts`. The two limit checks of the code (`d > USize.size` in
@@ -29,7 +29,7 @@ Structure of the proofs. The digit runs `natCore`/`natCoreNumDigits` (declared w
 `partial_fixpoint`) are specified by structural induction on the list of digits read, unfolding
 one step with the equation lemma and passing the induction hypothesis to `mvcgen`
 (`natCore_spec`); the registered `@[spec]` forms `natCore_greedy`/`natCoreNumDigits_greedy` state
-the result for an arbitrary input through the greedy split `takeWhile`/`dropWhile`. The toolchain
+the result for an arbitrary input through the greedy split `takeWhile`/`dropWhile`. The parser
 helpers `lookahead` and `numSign` get registered specs with exact failure conditions
 (`lookahead_greedy`, `numSign_greedy`). Every other function (`nat`, `natNumDigits`,
 `natMaybeZero`, `numWithDecimals`, `exponent`, `num`) has a soundness triple (`_sound`, failure
@@ -37,12 +37,24 @@ part trivial, `⇓?`) and a completeness triple (`_complete`, no failure, `⇓`)
 registered and are passed to `mvcgen` explicitly, since a registered strongest form would have to
 be inverted in the completeness proofs.
 -/
-import LeanJsonVerif.Parsec.Rest
-import LeanJsonVerif.Json.Value
+module
 
-namespace LeanJsonVerif
+public import JsonVerif.Parsec.Rest
+public import JsonVerif.Json.Value
+-- for the `#guard` checks, which run code at elaboration time
+meta import Batteries
+meta import JsonGrammar
+meta import JsonLib
+import all Std.Internal.Parsec.Basic
+import all Std.Internal.Parsec.String
+import all Init.Data.Nat.ToString
+import all Init.Data.Repr
 
-open JsonSpec JsonImpl.Json.Parser Std.Do
+@[expose] public section
+
+namespace JsonVerif
+
+open JsonGrammar JsonLib.Json.Parser Std.Do
 open Std.Internal.Parsec Std.Internal.Parsec.String
 
 /-! ### Digits -/
@@ -157,27 +169,27 @@ theorem natCoreNumDigits_greedy (cs : List Char) (acc digits : Nat) :
     (all_isDigit_takeWhile cs) (head?_dropWhile_isDigit cs) acc digits
   rwa [List.takeWhile_append_dropWhile] at h
 
-/-! ### The toolchain helpers `lookahead` and `numSign` -/
+/-! ### The parser helpers `lookahead` and `numSign` -/
 
 /-- `lookahead p desc` consumes nothing: it succeeds when the next character satisfies `p` and
 fails otherwise (including at the end of the input). -/
 @[spec]
 theorem lookahead_greedy (p : Char → Prop) [DecidablePred p] (desc : String) (cs : List Char) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ Lean.Json.Parser.lookahead p desc
+    ⦃fun it => ⌜rest it = cs⌝⦄ JsonLib.Json.Parser.lookahead p desc
       ⦃post⟨fun _ it' => ⌜rest it' = cs ∧ ∃ c, cs.head? = some c ∧ p c⌝,
         fun _ it' => ⌜rest it' = cs ∧ ¬ ∃ c, cs.head? = some c ∧ p c⌝⟩⦄ := by
-  unfold Lean.Json.Parser.lookahead
+  unfold JsonLib.Json.Parser.lookahead
   mvcgen -trivial
   all_goals (mleave; simp_all [exists_eq_cons_iff_head?])
 
 /-- `numSign` reads an optional minus sign. -/
 @[spec]
 theorem numSign_greedy (cs : List Char) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ Lean.Json.Parser.numSign
+    ⦃fun it => ⌜rest it = cs⌝⦄ JsonLib.Json.Parser.numSign
       ⦃post⟨fun s it' => ⌜(cs.head? = some '-' ∧ s = -1 ∧ rest it' = cs.tail) ∨
               (cs.head? ≠ some '-' ∧ s = 1 ∧ rest it' = cs)⌝,
         fun _ it' => ⌜cs = [] ∧ rest it' = cs⌝⟩⦄ := by
-  unfold Lean.Json.Parser.numSign
+  unfold JsonLib.Json.Parser.numSign
   mvcgen -trivial
   all_goals (mleave; simp_all [exists_eq_cons_iff_head?])
 
@@ -188,7 +200,7 @@ theorem IsDigit19.isDigit {c : Char} (h : IsDigit19 c) : IsDigit c :=
 
 theorem digitsVal_eq (ds : List Char) : digitsVal ds = Nat.ofDigitChars 10 ds 0 := rfl
 
-@[simp] theorem digitsVal_zero : digitsVal ['0'] = 0 := rfl
+@[simp] theorem digitsVal_zero : digitsVal ['0'] = 0 := by rw [digitsVal_eq]; rfl
 
 theorem eq_cons_tail_of_head? {α : Type} {l : List α} {a : α} (h : l.head? = some a) :
     l = a :: l.tail := by
@@ -372,9 +384,9 @@ theorem numWithDecimals_sound (cs : List Char) :
     obtain ⟨hIT, hv⟩ := hint
     rcases hsign with ⟨hm, rfl, hr⟩ | ⟨hm, rfl, hr⟩
     · exact Or.inr ⟨_, [], by rw [hr]; simpa using eq_cons_tail_of_head? hm, hIT, [],
-        Or.inl ⟨rfl, rfl⟩, by simp, by simp [ofParts_zero, Lean.JsonNumber.fromInt]⟩
+        Or.inl ⟨rfl, rfl⟩, by simp, by simp [ofParts_zero, JsonLib.JsonNumber.fromInt]⟩
     · exact Or.inl ⟨_, [], by simp [hr], hIT, [], Or.inl ⟨rfl, rfl⟩, by simp,
-        by simp [ofParts_zero, Lean.JsonNumber.fromInt]⟩
+        by simp [ofParts_zero, JsonLib.JsonNumber.fromInt]⟩
   · rename_i hsign hint _ _ _ hpeek _ hlim hds
     obtain ⟨int, hi, hIT, rfl⟩ := hint
     obtain ⟨ds, hd, hne, hdig, rfl⟩ := hds
@@ -396,11 +408,11 @@ theorem numWithDecimals_sound (cs : List Char) :
     obtain ⟨int, hi, hIT, rfl⟩ := hint
     rcases hsign with ⟨hm, rfl, hr⟩ | ⟨hm, rfl, hr⟩
     · refine Or.inr ⟨int, [], ?_, hIT, [], Or.inl ⟨rfl, rfl⟩, by simp,
-        by simp [ofParts_zero, Lean.JsonNumber.fromInt]⟩
+        by simp [ofParts_zero, JsonLib.JsonNumber.fromInt]⟩
       rw [List.nil_append, ← hi, hr]
       simpa using eq_cons_tail_of_head? hm
     · refine Or.inl ⟨int, [], ?_, hIT, [], Or.inl ⟨rfl, rfl⟩, by simp,
-        by simp [ofParts_zero, Lean.JsonNumber.fromInt]⟩
+        by simp [ofParts_zero, JsonLib.JsonNumber.fromInt]⟩
       rw [List.nil_append, ← hi, hr]
 
 theorem IntText.head_isDigit {int : List Char} (h : IntText int) :
@@ -433,7 +445,7 @@ theorem numWithDecimals_complete {neg : Bool} {int fracPart frac after : List Ch
       first
         | omega
         | (exfalso; rename_i h1 h2; exact absurd h2.2.symm h1)
-        | simp [ofParts_zero, Lean.JsonNumber.fromInt, digitsVal_append, Int.mul_comm]
+        | simp [ofParts_zero, JsonLib.JsonNumber.fromInt, digitsVal_append, Int.mul_comm]
   · have hdotrest : ∀ c, ('.' :: (frac ++ after)).head? = some c → ¬ IsDigit c := by
       intro c hc
       simp only [List.head?_cons, Option.some.injEq] at hc
@@ -448,12 +460,12 @@ theorem numWithDecimals_complete {neg : Bool} {int fracPart frac after : List Ch
       first
         | omega
         | (exfalso; rename_i h1 h2; exact absurd h2.2.symm h1)
-        | simp [ofParts_zero, Lean.JsonNumber.fromInt, digitsVal_append, Int.mul_comm]
+        | simp [ofParts_zero, JsonLib.JsonNumber.fromInt, digitsVal_append, Int.mul_comm]
 
 /-! ### The exponent part -/
 
 /-- The effect of an exponent part of value `exp` on the decimal read so far. This is exactly
-what `Lean.JsonNumber.shiftr` (for `exp ≤ 0`) and `Lean.JsonNumber.shiftl` (for `exp > 0`) do. -/
+what `JsonLib.JsonNumber.shiftr` (for `exp ≤ 0`) and `JsonLib.JsonNumber.shiftl` (for `exp > 0`) do. -/
 def applyExp (d : Decimal) (exp : Int) : Decimal :=
   if exp ≤ 0 then ⟨d.mantissa, d.scale + (-exp).toNat⟩
   else ⟨d.mantissa * ((10 ^ (exp.toNat - d.scale) : Nat) : Int), d.scale - exp.toNat⟩
@@ -473,19 +485,19 @@ theorem ofParts_applyExp (neg : Bool) (int frac : List Char) (exp : Int) :
     have hk : k ≠ 0 := by omega
     simp [hc, hk]
 
-theorem applyExp_shiftr (v : Lean.JsonNumber) (n : Nat) :
+theorem applyExp_shiftr (v : JsonLib.JsonNumber) (n : Nat) :
     (⟨(v.shiftr n).mantissa, (v.shiftr n).exponent⟩ : Decimal) =
       applyExp ⟨v.mantissa, v.exponent⟩ (-(n : Int)) := by
   obtain ⟨m, e⟩ := v
-  unfold applyExp Lean.JsonNumber.shiftr
+  unfold applyExp JsonLib.JsonNumber.shiftr
   have hc : -(n : Int) ≤ 0 := by omega
   simp [hc]
 
-theorem applyExp_shiftl (v : Lean.JsonNumber) (n : Nat) :
+theorem applyExp_shiftl (v : JsonLib.JsonNumber) (n : Nat) :
     (⟨(v.shiftl n).mantissa, (v.shiftl n).exponent⟩ : Decimal) =
       applyExp ⟨v.mantissa, v.exponent⟩ (n : Int) := by
   obtain ⟨m, e⟩ := v
-  unfold applyExp Lean.JsonNumber.shiftl
+  unfold applyExp JsonLib.JsonNumber.shiftl
   by_cases h : n = 0
   · subst h; simp
   · have hc : ¬ ((n : Int) ≤ 0) := by omega
@@ -510,7 +522,7 @@ theorem usize_size_nonneg : (0 : Int) ≤ (2 : Int) ^ System.Platform.numBits :=
 set_option maxHeartbeats 1000000 in
 /-- Soundness of `exponent value`: what it consumes is an `exp` production (or nothing), within
 the limit, and the result is `value` shifted by the exponent. -/
-theorem exponent_sound (value : Lean.JsonNumber) (cs : List Char) :
+theorem exponent_sound (value : JsonLib.JsonNumber) (cs : List Char) :
     ⦃fun it => ⌜rest it = cs⌝⦄ exponent value
       ⦃⇓? r it' => ⌜∃ (expPart : List Char) (exp : Int),
           cs = expPart ++ rest it' ∧
@@ -552,7 +564,7 @@ set_option maxHeartbeats 1000000 in
 /-- Completeness of `exponent value`: on an `exp` production (or nothing) within the limit,
 followed by a text that begins neither with a digit nor with `e`/`E`, `exponent` succeeds,
 consumes exactly the production and shifts `value` by its exponent. -/
-theorem exponent_complete (value : Lean.JsonNumber) {expPart after : List Char} {exp : Int}
+theorem exponent_complete (value : JsonLib.JsonNumber) {expPart after : List Char} {exp : Int}
     (hexp : (expPart = [] ∧ exp = 0) ∨ ExpText expPart exp)
     (hlim : 0 ≤ exp → exp.toNat ≤ USize.size)
     (hafter : ∀ c, after.head? = some c → ¬ IsDigit c ∧ c ≠ 'e' ∧ c ≠ 'E') :
@@ -598,7 +610,7 @@ limits, denoting exactly the decimal `⟨mantissa, exponent⟩` returned. -/
 theorem num_sound (cs : List Char) :
     ⦃fun it => ⌜rest it = cs⌝⦄ num
       ⦃⇓? n it' => ⌜∃ ns, cs = ns ++ rest it' ∧
-        NumberText LeanJsonVerif.implLimits ns ⟨n.mantissa, n.exponent⟩⌝⦄ := by
+        NumberText JsonVerif.implLimits ns ⟨n.mantissa, n.exponent⟩⌝⦄ := by
   unfold num
   mvcgen -trivial [numWithDecimals_sound, exponent_sound]
   all_goals (mleave; intros)
@@ -608,11 +620,11 @@ theorem num_sound (cs : List Char) :
   refine ⟨(if neg then ['-'] else []) ++ int ++ fracPart ++ expPart, ?_, ?_⟩
   · rw [← h0, hcs, hcs']
     simp only [List.append_assoc]
-  · have hnt := NumberText.mk (L := LeanJsonVerif.implLimits) neg int fracPart frac expPart exp
+  · have hnt := NumberText.mk (L := JsonVerif.implLimits) neg int fracPart frac expPart exp
       hint hfrac hexp (Limits.within_some.2 hlim) (fun h => Limits.within_some.2 (hlimE h))
     rwa [hval', hval, ← ofParts_applyExp]
 
-/-- A delimiter (`JsonSpec.Delimited`) is not a digit, `.`, `e` or `E`. -/
+/-- A delimiter (`JsonGrammar.Delimited`) is not a digit, `.`, `e` or `E`. -/
 theorem Delimited.head_not {rest₀ : List Char} (hd : Delimited rest₀) {c : Char}
     (hc : rest₀.head? = some c) : ¬ IsDigit c ∧ c ≠ '.' ∧ c ≠ 'e' ∧ c ≠ 'E' := by
   rcases hd c hc with hw | rfl | rfl | rfl
@@ -638,7 +650,7 @@ theorem expPart_append_head {expPart rest₀ : List Char} {exp : Int}
 by a delimited text, `num` succeeds, consumes exactly the production and returns exactly the
 denoted decimal. -/
 theorem num_complete {ns rest₀ : List Char} {d : Decimal}
-    (h : NumberText LeanJsonVerif.implLimits ns d) (hd : Delimited rest₀) :
+    (h : NumberText JsonVerif.implLimits ns d) (hd : Delimited rest₀) :
     ⦃fun it => ⌜rest it = ns ++ rest₀⌝⦄ num
       ⦃⇓ n it' => ⌜rest it' = rest₀ ∧ n.mantissa = d.mantissa ∧ n.exponent = d.scale⌝⦄ := by
   cases h with
@@ -696,4 +708,4 @@ private def ofDecimal (d : Decimal) : Option (Int × Nat) := some (d.mantissa, d
 #guard evalNum "1." == none
 #guard evalNum "1e" == none
 
-end LeanJsonVerif
+end JsonVerif

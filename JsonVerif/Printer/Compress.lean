@@ -1,7 +1,7 @@
 /-
 # The compressed printer `compress` computes the structural reference printer `toText`
 
-The compressed printer of the implementation, `JsonImpl.Json.compress`, is not written by
+The compressed printer of the implementation, `JsonLib.Json.compress`, is not written by
 recursion on the datum: it is an iterative machine driving a work list. Its loop `compress.go`
 holds an accumulator string and a `CompressWorkItemQueue`, three arrays used as stacks, the
 kinds of the pending work items, the pending values and the pending object keys, and at each
@@ -9,7 +9,7 @@ step pops the topmost kind and does what it prescribes: emit a value, emit a bra
 comma or unfold an array or an object into further work items. The datum is printed once the
 stacks are empty.
 
-This file defines the obvious structural printer `Lean.Json.toText` and proves that `compress`
+This file defines the obvious structural printer `JsonLib.Json.toText` and proves that `compress`
 computes it (`compress_eq_toText`). The proof interprets a work-list state as a list of
 abstract work items (`WorkItem`, read from the top of the stacks), gives it the denotation
 `renderItems`, the text the machine will still emit from that state, and shows that each step
@@ -25,26 +25,37 @@ branches of the loop that handle an `arrayElem` or `objectField` item on an othe
 stack cannot arise from a datum, but they need no separate invariant: the machine's behaviour
 there agrees with the denotation as well.
 -/
-import LeanJsonVerif.Json.Value
-import JsonImpl
+module
 
-namespace Lean.Json
+public import JsonVerif.Json.Value
+public import JsonLib.TreeMapWf
+public import JsonLib
+-- for the `#guard` checks at the end, which run code at elaboration time
+meta import JsonLib
+import all Std.Internal.Parsec.Basic
+import all Std.Internal.Parsec.String
+import all Init.Data.Nat.ToString
+import all Init.Data.Repr
 
-open JsonImpl.Json
+@[expose] public section
+
+universe u
+
+namespace JsonLib.Json
 
 /-- The reference printer: the text of a datum written without any white space, numbers
-rendered by `JsonImpl.JsonNumber.toString` and strings by `JsonImpl.Json.renderString`, array
+rendered by `JsonLib.JsonNumber.toString` and strings by `JsonLib.Json.renderString`, array
 elements and object members separated by single commas, and the members of an object in the
 order of `toList` of its tree map, that is, in increasing order of the keys. -/
-def toText : Lean.Json → String
+def toText : JsonLib.Json → String
   | .null => "null"
   | .bool b => toString b
-  | .num n => JsonImpl.JsonNumber.toString n
-  | .str s => JsonImpl.Json.renderString s
+  | .num n => JsonLib.JsonNumber.toString n
+  | .str s => JsonLib.Json.renderString s
   | .arr elems => "[" ++ String.intercalate "," (elems.map toText).toList ++ "]"
   | .obj kvs =>
     "{" ++ String.intercalate ","
-      (kvs.toList.map fun p => JsonImpl.Json.renderString p.1 ++ ":" ++ toText p.2) ++ "}"
+      (kvs.toList.map fun p => JsonLib.Json.renderString p.1 ++ ":" ++ toText p.2) ++ "}"
 termination_by j => sizeOf j
 decreasing_by
   all_goals first
@@ -54,23 +65,23 @@ decreasing_by
 @[simp] theorem toText_null : toText .null = "null" := by simp [toText]
 @[simp] theorem toText_bool (b : Bool) : toText (.bool b) = toString b := by simp [toText]
 @[simp] theorem toText_num (n : JsonNumber) :
-    toText (.num n) = JsonImpl.JsonNumber.toString n := by simp [toText]
-@[simp] theorem toText_str (s : String) : toText (.str s) = JsonImpl.Json.renderString s := by
+    toText (.num n) = JsonLib.JsonNumber.toString n := by simp [toText]
+@[simp] theorem toText_str (s : String) : toText (.str s) = JsonLib.Json.renderString s := by
   simp [toText]
-theorem toText_arr (elems : Array Lean.Json) :
+theorem toText_arr (elems : Array JsonLib.Json) :
     toText (.arr elems) = "[" ++ String.intercalate "," (elems.map toText).toList ++ "]" := by
   rw [toText]
-theorem toText_obj (kvs : Std.TreeMap.Raw String Lean.Json) :
+theorem toText_obj (kvs : Std.TreeMap.Raw String JsonLib.Json) :
     toText (.obj kvs) =
       "{" ++ String.intercalate ","
-        (kvs.toList.map fun p => JsonImpl.Json.renderString p.1 ++ ":" ++ toText p.2) ++ "}" := by
+        (kvs.toList.map fun p => JsonLib.Json.renderString p.1 ++ ":" ++ toText p.2) ++ "}" := by
   rw [toText]
 
-end Lean.Json
+end JsonLib.Json
 
-namespace LeanJsonVerif
+namespace JsonVerif
 
-open JsonImpl.Json
+open JsonLib.Json
 
 /-! ## Abstract work items
 
@@ -81,13 +92,13 @@ and `objectFieldKeys` stacks that the machine pops along with it. -/
 /-- One pending item of the work list of `compress.go`. -/
 inductive WorkItem where
   /-- Print the datum. -/
-  | json (j : Lean.Json)
+  | json (j : JsonLib.Json)
   /-- Print the datum as an array element: followed by a comma unless it is the last one. -/
-  | arrayElem (j : Lean.Json)
+  | arrayElem (j : JsonLib.Json)
   /-- Close an array. -/
   | arrayEnd
   /-- Print the member `k : j` of an object: followed by a comma unless it is the last one. -/
-  | objectField (k : String) (j : Lean.Json)
+  | objectField (k : String) (j : JsonLib.Json)
   /-- Close an object. -/
   | objectEnd
   /-- Print a comma. -/
@@ -166,14 +177,14 @@ theorem size_kinds_queueOf_cons (it : WorkItem) (items : List WorkItem) :
     (queueOf (it :: items)).kinds.size = (queueOf items).kinds.size + 1 := by
   rw [kinds_queueOf_cons, Array.size_push]
 
-theorem queueOf_map_arrayElem (L : List Lean.Json) (items : List WorkItem) :
+theorem queueOf_map_arrayElem (L : List JsonLib.Json) (items : List WorkItem) :
     L.foldr (fun e acc => acc.pushKind .arrayElem |>.pushValue e) (queueOf items) =
       queueOf (L.map .arrayElem ++ items) := by
   induction L with
   | nil => rfl
   | cons e L ih => simp only [List.foldr_cons, List.map_cons, List.cons_append, ih]; rfl
 
-theorem queueOf_map_objectField (L : List (String × Lean.Json)) (items : List WorkItem) :
+theorem queueOf_map_objectField (L : List (String × JsonLib.Json)) (items : List WorkItem) :
     L.foldr (fun p acc => acc.pushKind .objectField |>.pushObjectFieldKey p.1 |>.pushValue p.2)
         (queueOf items) =
       queueOf (L.map (fun p => .objectField p.1 p.2) ++ items) := by
@@ -219,9 +230,9 @@ theorem go_json_bool (acc : String) (b : Bool) (items : List WorkItem) :
       compress.go (acc ++ toString b) (queueOf items) := by
   rw [compress.go.eq_1, queueOf.eq_2]; queue_step
 
-theorem go_json_num (acc : String) (n : Lean.JsonNumber) (items : List WorkItem) :
+theorem go_json_num (acc : String) (n : JsonLib.JsonNumber) (items : List WorkItem) :
     compress.go acc (queueOf (.json (.num n) :: items)) =
-      compress.go (acc ++ JsonImpl.JsonNumber.toString n) (queueOf items) := by
+      compress.go (acc ++ JsonLib.JsonNumber.toString n) (queueOf items) := by
   rw [compress.go.eq_1, queueOf.eq_2]; queue_step; rfl
 
 theorem go_json_str (acc : String) (s : String) (items : List WorkItem) :
@@ -229,13 +240,13 @@ theorem go_json_str (acc : String) (s : String) (items : List WorkItem) :
       compress.go (renderString s acc) (queueOf items) := by
   rw [compress.go.eq_1, queueOf.eq_2]; queue_step
 
-theorem go_json_arr (acc : String) (elems : Array Lean.Json) (items : List WorkItem) :
+theorem go_json_arr (acc : String) (elems : Array JsonLib.Json) (items : List WorkItem) :
     compress.go acc (queueOf (.json (.arr elems) :: items)) =
       compress.go (acc ++ "[") (queueOf (elems.toList.map .arrayElem ++ .arrayEnd :: items)) := by
   rw [compress.go.eq_1, queueOf.eq_2]; queue_step
   rw [← Array.foldr_toList, ← queueOf_map_arrayElem]; rfl
 
-theorem go_json_obj (acc : String) (kvs : Std.TreeMap.Raw String Lean.Json)
+theorem go_json_obj (acc : String) (kvs : Std.TreeMap.Raw String JsonLib.Json)
     (items : List WorkItem) :
     compress.go acc (queueOf (.json (.obj kvs) :: items)) =
       compress.go (acc ++ "{")
@@ -243,7 +254,7 @@ theorem go_json_obj (acc : String) (kvs : Std.TreeMap.Raw String Lean.Json)
   rw [compress.go.eq_1, queueOf.eq_2]; queue_step
   rw [Std.TreeMap.Raw.foldr_eq_foldr_toList, ← queueOf_map_objectField]; rfl
 
-theorem go_arrayElem (acc : String) (j : Lean.Json) (items : List WorkItem) :
+theorem go_arrayElem (acc : String) (j : JsonLib.Json) (items : List WorkItem) :
     compress.go acc (queueOf (.arrayElem j :: items)) =
       compress.go acc
         (queueOf (.json j :: (if headIsArrayEnd items then items else .comma :: items))) := by
@@ -256,7 +267,7 @@ theorem go_arrayEnd (acc : String) (items : List WorkItem) :
     compress.go acc (queueOf (.arrayEnd :: items)) = compress.go (acc ++ "]") (queueOf items) := by
   rw [compress.go.eq_1, queueOf.eq_2]; queue_step
 
-theorem go_objectField (acc : String) (k : String) (j : Lean.Json) (items : List WorkItem) :
+theorem go_objectField (acc : String) (k : String) (j : JsonLib.Json) (items : List WorkItem) :
     compress.go acc (queueOf (.objectField k j :: items)) =
       compress.go (renderString k acc ++ ":")
         (queueOf (.json j :: (if headIsObjectEnd items then items else .comma :: items))) := by
@@ -275,9 +286,9 @@ theorem go_comma (acc : String) (items : List WorkItem) :
 
 /-! ## The denotation of unfolded arrays and objects -/
 
-theorem renderItems_arrayElems_cons (L : List Lean.Json) (items : List WorkItem) (e : Lean.Json) :
+theorem renderItems_arrayElems_cons (L : List JsonLib.Json) (items : List WorkItem) (e : JsonLib.Json) :
     renderItems (.arrayElem e :: (L.map .arrayElem ++ .arrayEnd :: items)) =
-      String.intercalate "," (e.toText :: L.map Lean.Json.toText) ++ "]" ++ renderItems items := by
+      String.intercalate "," (e.toText :: L.map JsonLib.Json.toText) ++ "]" ++ renderItems items := by
   induction L generalizing e with
   | nil =>
     simp [renderItems, headIsArrayEnd, String.intercalate_singleton, String.append_assoc]
@@ -286,15 +297,15 @@ theorem renderItems_arrayElems_cons (L : List Lean.Json) (items : List WorkItem)
       String.intercalate_cons_cons]
     simp [headIsArrayEnd, String.append_assoc]
 
-theorem renderItems_arrayElems (L : List Lean.Json) (items : List WorkItem) :
+theorem renderItems_arrayElems (L : List JsonLib.Json) (items : List WorkItem) :
     renderItems (L.map .arrayElem ++ .arrayEnd :: items) =
-      String.intercalate "," (L.map Lean.Json.toText) ++ "]" ++ renderItems items := by
+      String.intercalate "," (L.map JsonLib.Json.toText) ++ "]" ++ renderItems items := by
   cases L with
   | nil => simp [renderItems]
   | cons e L => rw [List.map_cons, List.cons_append, renderItems_arrayElems_cons, List.map_cons]
 
-theorem renderItems_objectFields_cons (L : List (String × Lean.Json)) (items : List WorkItem)
-    (p : String × Lean.Json) :
+theorem renderItems_objectFields_cons (L : List (String × JsonLib.Json)) (items : List WorkItem)
+    (p : String × JsonLib.Json) :
     renderItems
         (.objectField p.1 p.2 :: (L.map (fun p => .objectField p.1 p.2) ++ .objectEnd :: items)) =
       String.intercalate ","
@@ -309,7 +320,7 @@ theorem renderItems_objectFields_cons (L : List (String × Lean.Json)) (items : 
       String.intercalate_cons_cons]
     simp [headIsObjectEnd, String.append_assoc]
 
-theorem renderItems_objectFields (L : List (String × Lean.Json)) (items : List WorkItem) :
+theorem renderItems_objectFields (L : List (String × JsonLib.Json)) (items : List WorkItem) :
     renderItems (L.map (fun p => .objectField p.1 p.2) ++ .objectEnd :: items) =
       String.intercalate "," (L.map fun p => renderString p.1 ++ ":" ++ p.2.toText) ++ "}"
         ++ renderItems items := by
@@ -329,7 +340,7 @@ theorem measure_cons (it : WorkItem) (items : List WorkItem) :
 theorem measure_append (l l' : List WorkItem) : measure (l ++ l') = measure l + measure l' := by
   simp [measure, List.sum_append]
 
-theorem measure_map_arrayElem_lt (L : List Lean.Json) :
+theorem measure_map_arrayElem_lt (L : List JsonLib.Json) :
     measure (L.map .arrayElem) < 3 * sizeOf L := by
   induction L with
   | nil => simp [measure_nil]
@@ -337,7 +348,7 @@ theorem measure_map_arrayElem_lt (L : List Lean.Json) :
     simp only [List.map_cons, measure_cons, WorkItem.weight, List.cons.sizeOf_spec]
     omega
 
-theorem measure_map_objectField (L : List (String × Lean.Json)) :
+theorem measure_map_objectField (L : List (String × JsonLib.Json)) :
     measure (L.map fun p => .objectField p.1 p.2) =
       3 * ((L.map fun p => sizeOf p.2).sum + L.length) := by
   induction L with
@@ -346,13 +357,13 @@ theorem measure_map_objectField (L : List (String × Lean.Json)) :
     simp only [List.map_cons, measure_cons, WorkItem.weight, List.sum_cons, List.length_cons, ih]
     omega
 
-theorem sizeOf_arr (elems : Array Lean.Json) :
-    sizeOf (Lean.Json.arr elems) = 2 + sizeOf elems.toList := by
+theorem sizeOf_arr (elems : Array JsonLib.Json) :
+    sizeOf (JsonLib.Json.arr elems) = 2 + sizeOf elems.toList := by
   cases elems with
-  | mk L => simp only [Lean.Json.arr.sizeOf_spec, Array.mk.sizeOf_spec]; omega
+  | mk L => simp only [JsonLib.Json.arr.sizeOf_spec, Array.mk.sizeOf_spec]; omega
 
-theorem sizeOf_obj (kvs : Std.TreeMap.Raw String Lean.Json) :
-    sizeOf (Lean.Json.obj kvs) = 1 + sizeOf kvs := Lean.Json.obj.sizeOf_spec kvs
+theorem sizeOf_obj (kvs : Std.TreeMap.Raw String JsonLib.Json) :
+    sizeOf (JsonLib.Json.obj kvs) = 1 + sizeOf kvs := JsonLib.Json.obj.sizeOf_spec kvs
 
 /-! ## The accumulator of `renderString`
 
@@ -412,14 +423,14 @@ theorem compress_go_queueOf (n : Nat) : ∀ (items : List WorkItem), measure ite
       simp [renderItems, String.append_assoc]
     | arr elems =>
       rw [go_json_arr, ih _ ?_ _ rfl, renderItems_arrayElems]
-      · simp only [renderItems, Lean.Json.toText_arr, Array.toList_map, String.append_assoc]
+      · simp only [renderItems, JsonLib.Json.toText_arr, Array.toList_map, String.append_assoc]
       · rw [measure_append, measure_cons, measure_cons]
         simp only [WorkItem.weight, sizeOf_arr]
         have := measure_map_arrayElem_lt elems.toList
         omega
     | obj kvs =>
       rw [go_json_obj, ih _ ?_ _ rfl, renderItems_objectFields]
-      · simp only [renderItems, Lean.Json.toText_obj, String.append_assoc]
+      · simp only [renderItems, JsonLib.Json.toText_obj, String.append_assoc]
       · rw [measure_append, measure_cons, measure_cons, measure_map_objectField]
         simp only [WorkItem.weight, sizeOf_obj]
         have := Std.TreeMap.Raw.sum_sizeOf_toList_add_length_lt (t := kvs)
@@ -443,19 +454,19 @@ theorem compress_go_queueOf (n : Nat) : ∀ (items : List WorkItem), measure ite
     simp [renderItems, String.append_assoc]
 
 /-- The compressed printer computes the reference printer. -/
-theorem compress_eq_toText (j : Lean.Json) : compress j = j.toText := by
+theorem compress_eq_toText (j : JsonLib.Json) : compress j = j.toText := by
   have h : compress j = compress.go "" (queueOf [.json j]) := rfl
   rw [h, compress_go_queueOf _ _ rfl]
   simp [renderItems]
 
 /-! ## Spot checks
 
-The two printers are evaluated on a few texts parsed by the toolchain's parser; the checks are
+The two printers are evaluated on a few texts parsed by `JsonLib`'s parser; the checks are
 evaluated whenever this file is elaborated. -/
 
 /-- Whether `compress` and `toText` agree on the datum denoted by the text. -/
 def compressAgreesWithToText (text : String) : Bool :=
-  match Lean.Json.parse text with
+  match JsonLib.Json.parse text with
   | .ok j => compress j == j.toText
   | .error _ => false
 
@@ -467,8 +478,8 @@ def compressAgreesWithToText (text : String) : Bool :=
 #guard compressAgreesWithToText "{\"z\":[1,2,3],\"a\":\"q\\\"\\\\\\n\\r\\t\"}"
 #guard compressAgreesWithToText "{\"m\":[true,false,null,-0.0,1e5,12345678901234567890]}"
 #guard compressAgreesWithToText "[\"\\u0001\\u001f\", \"\\ud83d\\ude00\", \"é\"]"
-#guard (Lean.Json.parse "[1.500, {\"b\":1,\"a\":{\"x\":\"\\b\"}}]").map compress ==
-  .ok "[1.5,{\"a\":{\"x\":\"\\u0008\"},\"b\":1}]"
+#guard ((JsonLib.Json.parse "[1.500, {\"b\":1,\"a\":{\"x\":\"\\b\"}}]").map compress).toOption ==
+  some "[1.5,{\"a\":{\"x\":\"\\u0008\"},\"b\":1}]"
 
-end LeanJsonVerif
+end JsonVerif
 

@@ -1,27 +1,27 @@
 /-
 # The value parser against the `value` production, and the main parser theorems
 
-`JsonImpl.Json.Parser.anyCore` reads one `value` production of RFC 8259 (Request for Comments
+`JsonLib.Json.Parser.anyCore` reads one `value` production of RFC 8259 (Request for Comments
 8259) together with the whitespace that follows it; it dispatches on the first character to the
 literals `false`, `true`, `null`, to the string parser `str`, to the number parser `num`, or to
 the loops `arrayCore` and `objectCore` over the elements of an array and the members of an
 object. `any` is `ws; anyCore; eof`, and `parse` runs `any` on a string.
 
 This file verifies the mutual block `arrayCore`/`objectCore`/`anyCore` against the mutual
-relations `JsonSpec.ElementsText`/`JsonSpec.MembersText`/`JsonSpec.ValueText` of
-`JsonSpec.Grammar`, and derives the main theorems about `parse`:
+relations `JsonGrammar.ElementsText`/`JsonGrammar.MembersText`/`JsonGrammar.ValueText` of
+`JsonGrammar.Grammar`, and derives the main theorems about `parse`:
 
 * soundness (`anyCore_sound`, `any_sound`, `parse_sound'`, theorem **T1**): whatever the parser
   accepts is a JSON text of the liberal grammar within the limits `implLimits`, denoting the
-  value of the returned datum, and the datum is well-formed (`Lean.Json.WF`);
+  value of the returned datum, and the datum is well-formed (`JsonLib.Json.WF`);
 * completeness (`anyCore_complete`, `any_complete`, `parse_ok_of_isJsonText'`, theorem **T2**):
   every JSON text within the limits is accepted;
 * determinacy (`anyCore_det`, `parse_equiv_of_strict'`, theorem **T3**): on a text of the strict
   grammar, under any limits, an accepted datum denotes the value of the text.
 
-The specifications are Hoare triples for `Std.Internal.Parsec` (see `LeanJsonVerif.Parsec.WP`)
+The specifications are Hoare triples for `Std.Internal.Parsec` (see `JsonVerif.Parsec.WP`)
 whose pre- and postconditions speak about the remaining input `rest it : List Char`
-(`LeanJsonVerif.Parsec.Rest`). Whitespace is written with `JsonSpec.skipWs`, which is by
+(`JsonVerif.Parsec.Rest`). Whitespace is written with `JsonGrammar.skipWs`, which is by
 definition the `List.dropWhile` that the specification of `ws` produces.
 
 Structure of the proofs. The three parsers are `partial_fixpoint` definitions, so the proofs
@@ -34,7 +34,7 @@ specifications.
   `arrayCore` and `objectCore` on strictly shorter inputs, and those call `anyCore` on an input
   of length at most `n` and themselves on strictly shorter inputs.
 * Completeness and determinacy are proved together, by structural recursion on the derivation
-  (a `mutual` block, as in `JsonSpec.Decide.Complete`). The combined statement is
+  (a `mutual` block, as in `JsonGrammar.Decide.Complete`). The combined statement is
   `anyCore_complete_aux`, with the postcondition `AnyComp`: on a `value` production under the
   limits `L`, the parser fails only if `L` is not within `implLimits`, and when it succeeds the
   remaining input and the result are as expected, provided that either `L` is within
@@ -48,16 +48,30 @@ specifications.
 The object accumulator. `objectCore` inserts every member into a `Std.TreeMap.Raw`, where a
 repeated name replaces the earlier value (last wins). The soundness invariant is `Covers`: the
 members of the map are members of the text, and every name of the text has a member in the map;
-with the distinctness of the keys of a well-formed map this is `JsonSpec.Select .liberal`. The
+with the distinctness of the keys of a well-formed map this is `JsonGrammar.Select .liberal`. The
 determinacy invariant is `MembersEquiv`: the same, with values compared up to `Value.Equiv`.
 -/
-import LeanJsonVerif.Basic
-import LeanJsonVerif.Parser.String
-import LeanJsonVerif.Parser.Number
-import LeanJsonVerif.Json.Value
-import JsonSpec.Decide.Complete
+module
 
-namespace JsonSpec
+public import JsonVerif.Basic
+public import JsonVerif.Parser.String
+public import JsonVerif.Parser.Number
+public import JsonVerif.Json.Value
+public import JsonGrammar.Decide.Complete
+-- for the `#guard` checks, which run code at elaboration time
+meta import Batteries
+meta import JsonGrammar
+meta import JsonLib
+meta import JsonVerif.Basic
+meta import JsonVerif.Json.Value
+import all Std.Internal.Parsec.Basic
+import all Std.Internal.Parsec.String
+import all Init.Data.Nat.ToString
+import all Init.Data.Repr
+
+@[expose] public section
+
+namespace JsonGrammar
 
 /-! ## Whitespace and the first character of a production -/
 
@@ -103,7 +117,7 @@ theorem MembersText.skipWs_eq {m : Mode} {L : Limits} {inner : List Char}
 /-! ## Numbers
 
 The number parser is greedy, so the number it reads is determined by the text when what follows
-is delimited; this is expressed through the reference checker of `JsonSpec.Decide`, whose result
+is delimited; this is expressed through the reference checker of `JsonGrammar.Decide`, whose result
 does not depend on the limits beyond accepting or rejecting. -/
 
 /-- `checkNumber` computes the same result under any two limits, when it accepts under both. -/
@@ -139,11 +153,11 @@ theorem NumberText.unique_of_delimited {L L' : Limits} {ns ns' r r' : List Char}
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj hxy
   exact ⟨List.append_cancel_right heq, rfl⟩
 
-end JsonSpec
+end JsonGrammar
 
-namespace LeanJsonVerif
+namespace JsonVerif
 
-open JsonSpec Lean JsonImpl.Json.Parser Std.Do Std.Internal.Parsec Std.Internal.Parsec.String
+open JsonGrammar JsonLib JsonLib.Json.Parser Std.Do Std.Internal.Parsec Std.Internal.Parsec.String
 
 /-- The specification of `ws` produces `List.dropWhile`; the grammar-level lemmas are stated with
 `skipWs`, which is the same function. -/
@@ -195,36 +209,36 @@ theorem Value.Equiv.array_of_elemsEquiv {vs vs' : List Value} (h : ElemsEquiv vs
 
 /-! ## The members of an object
 
-`objectCore` accumulates the members in a `Std.TreeMap.Raw String Lean.Json`; `members` reads
-them back as the specification sees them (`Lean.Json.toValue_obj`). -/
+`objectCore` accumulates the members in a `Std.TreeMap.Raw String JsonLib.Json`; `members` reads
+them back as the specification sees them (`JsonLib.Json.toValue_obj`). -/
 
 /-- The members of the tree map of an object, as the specification sees them. -/
-def members (kvs : Std.TreeMap.Raw String Lean.Json) : List (List Char × Value) :=
+def members (kvs : Std.TreeMap.Raw String JsonLib.Json) : List (List Char × Value) :=
   kvs.toList.map fun p => (p.1.toList, p.2.toValue)
 
-theorem toValue_obj_members (kvs : Std.TreeMap.Raw String Lean.Json) :
-    Lean.Json.toValue (.obj kvs) = .object (members kvs) :=
-  Lean.Json.toValue_obj kvs
+theorem toValue_obj_members (kvs : Std.TreeMap.Raw String JsonLib.Json) :
+    JsonLib.Json.toValue (.obj kvs) = .object (members kvs) :=
+  JsonLib.Json.toValue_obj kvs
 
-theorem mem_members_iff {kvs : Std.TreeMap.Raw String Lean.Json} {p : List Char × Value} :
+theorem mem_members_iff {kvs : Std.TreeMap.Raw String JsonLib.Json} {p : List Char × Value} :
     p ∈ members kvs ↔ ∃ q ∈ kvs.toList, p = (q.1.toList, q.2.toValue) := by
   simp only [members, List.mem_map]
   constructor
   · rintro ⟨q, hq, rfl⟩; exact ⟨q, hq, rfl⟩
   · rintro ⟨q, hq, rfl⟩; exact ⟨q, hq, rfl⟩
 
-theorem toList_emptyc : (∅ : Std.TreeMap.Raw String Lean.Json).toList = [] := by
+theorem toList_emptyc : (∅ : Std.TreeMap.Raw String JsonLib.Json).toList = [] := by
   rw [List.eq_nil_iff_forall_not_mem]
   rintro ⟨k, v⟩ h
   rw [Std.TreeMap.Raw.mem_toList_iff_getElem?_eq_some Std.TreeMap.Raw.WF.emptyc,
     Std.TreeMap.Raw.getElem?_emptyc] at h
   exact absurd h (by simp)
 
-theorem members_emptyc : members (∅ : Std.TreeMap.Raw String Lean.Json) = [] := by
+theorem members_emptyc : members (∅ : Std.TreeMap.Raw String JsonLib.Json) = [] := by
   rw [members, toList_emptyc, List.map_nil]
 
 /-- The names of the members of a well-formed tree map are pairwise distinct. -/
-theorem nodup_names_members {kvs : Std.TreeMap.Raw String Lean.Json} (h : kvs.WF) :
+theorem nodup_names_members {kvs : Std.TreeMap.Raw String JsonLib.Json} (h : kvs.WF) :
     (names (members kvs)).Nodup := by
   have hk : (kvs.toList.map Prod.fst).Nodup := by
     rw [Std.TreeMap.Raw.map_fst_toList_eq_keys]
@@ -236,8 +250,8 @@ theorem nodup_names_members {kvs : Std.TreeMap.Raw String Lean.Json} (h : kvs.WF
 
 /-- Membership in the list of a well-formed tree map after an insertion: the new pair, or an old
 pair with a different key. -/
-theorem mem_toList_insert {kvs : Std.TreeMap.Raw String Lean.Json} (hwf : kvs.WF)
-    {p : String × Lean.Json} {k : String} {v : Lean.Json} :
+theorem mem_toList_insert {kvs : Std.TreeMap.Raw String JsonLib.Json} (hwf : kvs.WF)
+    {p : String × JsonLib.Json} {k : String} {v : JsonLib.Json} :
     p ∈ (kvs.insert k v).toList ↔ p = (k, v) ∨ (p.1 ≠ k ∧ p ∈ kvs.toList) := by
   obtain ⟨a, b⟩ := p
   rw [Std.TreeMap.Raw.mem_toList_iff_getElem?_eq_some hwf.insert,
@@ -279,8 +293,8 @@ theorem Select.liberal_of_covers {ms ms' : List (List Char × Value)} (hnd : (na
 
 /-- Inserting a member into a well-formed map: the members afterwards cover the members before
 together with the new one (last wins). -/
-theorem covers_members_insert {kvs : Std.TreeMap.Raw String Lean.Json} (hwf : kvs.WF)
-    (k : String) (v : Lean.Json) :
+theorem covers_members_insert {kvs : Std.TreeMap.Raw String JsonLib.Json} (hwf : kvs.WF)
+    (k : String) (v : JsonLib.Json) :
     Covers (members (kvs.insert k v)) (members kvs ++ [(k.toList, v.toValue)]) := by
   refine ⟨fun p hp => ?_, fun p hp => ?_⟩
   · obtain ⟨q, hq, rfl⟩ := mem_members_iff.1 hp
@@ -340,8 +354,8 @@ theorem MembersEquiv.cons_equiv {k : List Char} {v v' : Value} (h : Value.Equiv 
 
 /-- The step of the determinacy invariant of `objectCore`: inserting the parsed member `(k, v)`,
 equivalent to the member `(k.toList, v')` of the text. -/
-theorem membersEquiv_insert_step {kvs kvs' : Std.TreeMap.Raw String Lean.Json} (hwf : kvs.WF)
-    {k : String} {v : Lean.Json} {v' : Value} (he : Value.Equiv v.toValue v')
+theorem membersEquiv_insert_step {kvs kvs' : Std.TreeMap.Raw String JsonLib.Json} (hwf : kvs.WF)
+    {k : String} {v : JsonLib.Json} {v' : Value} (he : Value.Equiv v.toValue v')
     {ms : List (List Char × Value)}
     (h : MembersEquiv (members kvs') (members (kvs.insert k v) ++ ms)) :
     MembersEquiv (members kvs') (members kvs ++ (k.toList, v') :: ms) := by
@@ -400,31 +414,31 @@ remaining input. -/
 
 /-- Soundness postcondition of `anyCore` on the input `cs`: the consumed text is a `value`
 production followed by whitespace, denoting the value of the well-formed result. -/
-def AnyPost (cs : List Char) (j : Lean.Json) (rest' : List Char) : Prop :=
+def AnyPost (cs : List Char) (j : JsonLib.Json) (rest' : List Char) : Prop :=
   ∃ body w, cs = body ++ w ++ rest' ∧ Ws w ∧ ValueText .liberal implLimits body j.toValue ∧ j.WF
 
 /-- Soundness postcondition of `arrayCore acc` on the input `cs`: the consumed text is the
 elements of an array followed by `ws ] ws`, and the result extends `acc` by their values. -/
-def ArrPost (acc : Array Lean.Json) (cs : List Char) (arr : Array Lean.Json)
+def ArrPost (acc : Array JsonLib.Json) (cs : List Char) (arr : Array JsonLib.Json)
     (rest' : List Char) : Prop :=
   ∃ inner w₃ w₄ vs, cs = inner ++ w₃ ++ ']' :: w₄ ++ rest' ∧ Ws w₃ ∧ Ws w₄ ∧
     ElementsText .liberal implLimits inner vs ∧
-    arr.toList.map Lean.Json.toValue = acc.toList.map Lean.Json.toValue ++ vs ∧ ∀ e ∈ arr, e.WF
+    arr.toList.map JsonLib.Json.toValue = acc.toList.map JsonLib.Json.toValue ++ vs ∧ ∀ e ∈ arr, e.WF
 
 /-- All values stored in a tree map are well-formed. (A definition rather than the bare
 quantifier, so that `simp_all` leaves the hypothesis alone.) -/
-def MembersWF (kvs : Std.TreeMap.Raw String Lean.Json) : Prop := ∀ p ∈ kvs.toList, p.2.WF
+def MembersWF (kvs : Std.TreeMap.Raw String JsonLib.Json) : Prop := ∀ p ∈ kvs.toList, p.2.WF
 
 /-- Soundness postcondition of `objectCore kvs` on the input `cs`: the consumed text is the
 members of an object followed by `ws } ws`, and the well-formed result covers the members of
 `kvs` and of the text (last wins). -/
-def ObjPost (kvs : Std.TreeMap.Raw String Lean.Json) (cs : List Char)
-    (kvs' : Std.TreeMap.Raw String Lean.Json) (rest' : List Char) : Prop :=
+def ObjPost (kvs : Std.TreeMap.Raw String JsonLib.Json) (cs : List Char)
+    (kvs' : Std.TreeMap.Raw String JsonLib.Json) (rest' : List Char) : Prop :=
   ∃ inner w₃ w₄ ms, cs = inner ++ w₃ ++ '}' :: w₄ ++ rest' ∧ Ws w₃ ∧ Ws w₄ ∧
     MembersText .liberal implLimits inner ms ∧ kvs'.WF ∧ MembersWF kvs' ∧
     Covers (members kvs') (members kvs ++ ms)
 
-theorem MembersWF.emptyc : MembersWF (∅ : Std.TreeMap.Raw String Lean.Json) := by
+theorem MembersWF.emptyc : MembersWF (∅ : Std.TreeMap.Raw String JsonLib.Json) := by
   intro p hp
   rw [toList_emptyc] at hp
   exact absurd hp List.not_mem_nil
@@ -452,24 +466,24 @@ theorem anyPost_arrayEmpty {cs₁ cs₃ : List Char} (h : skipWs cs₁ = ']' :: 
   subst h
   rw [hs₃]
   refine ⟨[] ++ '[' :: w₂ ++ [] ++ ']' :: w₄, [], by simp, Ws.nil, ?_, ?_⟩
-  · rw [Lean.Json.toValue_arr]
+  · rw [JsonLib.Json.toValue_arr]
     simp only [Array.map_empty, Array.toList_empty]
     exact ValueText.arrayEmpty Ws.nil hw₂ Ws.nil hw₄
-  · rw [Lean.Json.WF_arr]
+  · rw [JsonLib.Json.WF_arr]
     intro e he
     simp at he
 
-theorem anyPost_array {cs₁ : List Char} {arr : Array Lean.Json} {rest' : List Char}
+theorem anyPost_array {cs₁ : List Char} {arr : Array JsonLib.Json} {rest' : List Char}
     (h : ArrPost #[] (skipWs cs₁) arr rest') : AnyPost ('[' :: cs₁) (.arr arr) rest' := by
   obtain ⟨inner, w₃, w₄, vs, heq, hw₃, hw₄, hel, hvals, hwf⟩ := h
   obtain ⟨w₂, cs₁', hw₂, rfl, hs₁⟩ := skipWs_split cs₁
   rw [hs₁] at heq
   subst heq
   refine ⟨[] ++ '[' :: w₂ ++ inner ++ w₃ ++ ']' :: w₄, [], by simp, Ws.nil, ?_, ?_⟩
-  · rw [Lean.Json.toValue_arr, Array.toList_map, hvals]
+  · rw [JsonLib.Json.toValue_arr, Array.toList_map, hvals]
     simp only [List.map_nil, List.nil_append]
     exact ValueText.array Ws.nil hw₂ hw₃ hw₄ hel
-  · rw [Lean.Json.WF_arr]
+  · rw [JsonLib.Json.WF_arr]
     exact hwf
 
 theorem anyPost_objectEmpty {cs₁ cs₃ : List Char} (h : skipWs cs₁ = '}' :: cs₃) :
@@ -483,10 +497,10 @@ theorem anyPost_objectEmpty {cs₁ cs₃ : List Char} (h : skipWs cs₁ = '}' ::
   refine ⟨[] ++ '{' :: w₂ ++ [] ++ '}' :: w₄, [], by simp, Ws.nil, ?_, ?_⟩
   · rw [toValue_obj_members, members_emptyc]
     exact ValueText.objectEmpty Ws.nil hw₂ Ws.nil hw₄
-  · rw [Lean.Json.WF_obj, toList_emptyc]
+  · rw [JsonLib.Json.WF_obj, toList_emptyc]
     exact ⟨Std.TreeMap.Raw.WF.emptyc, fun _ h => absurd h List.not_mem_nil⟩
 
-theorem anyPost_object {cs₁ : List Char} {kvs' : Std.TreeMap.Raw String Lean.Json}
+theorem anyPost_object {cs₁ : List Char} {kvs' : Std.TreeMap.Raw String JsonLib.Json}
     {rest' : List Char} (h : ObjPost ∅ (skipWs cs₁) kvs' rest') :
     AnyPost ('{' :: cs₁) (.obj kvs') rest' := by
   obtain ⟨inner, w₃, w₄, ms, heq, hw₃, hw₄, hmem, hwf, hwf', hcov⟩ := h
@@ -498,7 +512,7 @@ theorem anyPost_object {cs₁ : List Char} {kvs' : Std.TreeMap.Raw String Lean.J
   · rw [toValue_obj_members]
     exact ValueText.object Ws.nil hw₂ hw₃ hw₄ hmem
       (Select.liberal_of_covers (nodup_names_members hwf) hcov)
-  · rw [Lean.Json.WF_obj]
+  · rw [JsonLib.Json.WF_obj]
     exact ⟨hwf, hwf'⟩
 
 theorem anyPost_string {cs₁ body rest' : List Char} {s : String} (h : cs₁ = body ++ '"' :: rest')
@@ -506,11 +520,11 @@ theorem anyPost_string {cs₁ body rest' : List Char} {s : String} (h : cs₁ = 
   subst h
   obtain ⟨w, rest'', hw, rfl, hs⟩ := skipWs_split rest'
   rw [hs]
-  refine ⟨'"' :: body ++ ['"'], w, by simp, hw, ?_, Lean.Json.WF_str s⟩
-  rw [Lean.Json.toValue_str]
+  refine ⟨'"' :: body ++ ['"'], w, by simp, hw, ?_, JsonLib.Json.WF_str s⟩
+  rw [JsonLib.Json.toValue_str]
   exact ValueText.string ⟨body, rfl, hb⟩
 
-theorem anyPost_literal {lit tl : List Char} {j : Lean.Json} {v : Value}
+theorem anyPost_literal {lit tl : List Char} {j : JsonLib.Json} {v : Value}
     (hv : ValueText .liberal implLimits lit v) (hj : j.toValue = v) (hwf : j.WF) (n : Nat)
     (hn : n = lit.length) : AnyPost (lit ++ tl) j (skipWs (List.drop n (lit ++ tl))) := by
   subst hn hj
@@ -525,8 +539,8 @@ theorem anyPost_number {cs ns rest' : List Char} {r : JsonNumber} (h : cs = ns +
   subst h
   obtain ⟨w, rest'', hw, rfl, hs⟩ := skipWs_split rest'
   rw [hs]
-  refine ⟨ns, w, by simp, hw, ?_, Lean.Json.WF_num r⟩
-  rw [Lean.Json.toValue_num]
+  refine ⟨ns, w, by simp, hw, ?_, JsonLib.Json.WF_num r⟩
+  rw [JsonLib.Json.toValue_num]
   exact ValueText.number hn
 
 set_option maxRecDepth 100000 in
@@ -534,9 +548,9 @@ set_option maxHeartbeats 4000000 in
 /-- The soundness step for `anyCore`: given the soundness of `arrayCore` and `objectCore` on
 strictly shorter inputs. -/
 theorem anyCore_sound_step (n : Nat)
-    (harr : ∀ (acc : Array Lean.Json), (∀ e ∈ acc, e.WF) → ∀ cs : List Char, cs.length < n →
+    (harr : ∀ (acc : Array JsonLib.Json), (∀ e ∈ acc, e.WF) → ∀ cs : List Char, cs.length < n →
       ⦃fun it => ⌜rest it = cs⌝⦄ arrayCore acc ⦃⇓? arr it' => ⌜ArrPost acc cs arr (rest it')⌝⦄)
-    (hobj : ∀ (kvs : Std.TreeMap.Raw String Lean.Json), kvs.WF → MembersWF kvs →
+    (hobj : ∀ (kvs : Std.TreeMap.Raw String JsonLib.Json), kvs.WF → MembersWF kvs →
       ∀ cs : List Char, cs.length < n →
       ⦃fun it => ⌜rest it = cs⌝⦄ objectCore kvs ⦃⇓? kvs' it' => ⌜ObjPost kvs cs kvs' (rest it')⌝⦄)
     (cs : List Char) (hcs : cs.length ≤ n) :
@@ -580,13 +594,13 @@ theorem anyCore_sound_step (n : Nat)
   -- the three literals
   · rename_i h4 h3 h2 h1 h0
     obtain ⟨tl, rfl⟩ := h1.1
-    exact anyPost_literal .false_ (Lean.Json.toValue_bool false) (Lean.Json.WF_bool false) _ (by decide)
+    exact anyPost_literal .false_ (JsonLib.Json.toValue_bool false) (JsonLib.Json.WF_bool false) _ (by decide)
   · rename_i h4 h3 h2 h1 h0
     obtain ⟨tl, rfl⟩ := h1.1
-    exact anyPost_literal .true_ (Lean.Json.toValue_bool true) (Lean.Json.WF_bool true) _ (by decide)
+    exact anyPost_literal .true_ (JsonLib.Json.toValue_bool true) (JsonLib.Json.WF_bool true) _ (by decide)
   · rename_i h4 h3 h2 h1 h0
     obtain ⟨tl, rfl⟩ := h1.1
-    exact anyPost_literal .null_ Lean.Json.toValue_null Lean.Json.WF_null _ (by decide)
+    exact anyPost_literal .null_ JsonLib.Json.toValue_null JsonLib.Json.WF_null _ (by decide)
   -- a number
   · rename_i h10 h9 h8 h7 h6 h5 h4 h3 h2 h1 h0
     obtain ⟨ns, h1', h2'⟩ := h1
@@ -596,19 +610,19 @@ theorem anyCore_sound_step (n : Nat)
 /-! ### The cases of `arrayCore` and `objectCore` -/
 
 /-- After a value followed by one character, the remaining input is shorter than the input. -/
-theorem length_lt_of_anyPost {cs r : List Char} {j : Lean.Json} {c : Char}
+theorem length_lt_of_anyPost {cs r : List Char} {j : JsonLib.Json} {c : Char}
     (h : AnyPost cs j (c :: r)) : r.length < cs.length := by
   obtain ⟨body, w, rfl, -, -, -⟩ := h
   simp only [List.length_append, List.length_cons]
   omega
 
-theorem length_skipWs_lt_of_anyPost {cs r : List Char} {j : Lean.Json} {c : Char} {n : Nat}
+theorem length_skipWs_lt_of_anyPost {cs r : List Char} {j : JsonLib.Json} {c : Char} {n : Nat}
     (h : AnyPost cs j (c :: r)) (hcs : cs.length ≤ n) : (skipWs r).length < n := by
   have h1 := length_lt_of_anyPost h
   have h2 := length_skipWs_le r
   omega
 
-theorem wf_push {acc : Array Lean.Json} (hacc : ∀ e ∈ acc, e.WF) {hd : Lean.Json} (hwf : hd.WF) :
+theorem wf_push {acc : Array JsonLib.Json} (hacc : ∀ e ∈ acc, e.WF) {hd : JsonLib.Json} (hwf : hd.WF) :
     ∀ e ∈ acc.push hd, e.WF := by
   intro e he
   rcases Array.mem_push.1 he with he | rfl
@@ -616,7 +630,7 @@ theorem wf_push {acc : Array Lean.Json} (hacc : ∀ e ∈ acc, e.WF) {hd : Lean.
   · exact hwf
 
 /-- `arrayCore`, the branch `]`: the last element. -/
-theorem arrPost_close {cs r₁ : List Char} {acc : Array Lean.Json} {hd : Lean.Json}
+theorem arrPost_close {cs r₁ : List Char} {acc : Array JsonLib.Json} {hd : JsonLib.Json}
     (hacc : ∀ e ∈ acc, e.WF) (h : AnyPost cs hd (']' :: r₁)) :
     ArrPost acc cs (acc.push hd) (skipWs r₁) := by
   obtain ⟨body, w, rfl, hw, hv, hwf⟩ := h
@@ -625,7 +639,7 @@ theorem arrPost_close {cs r₁ : List Char} {acc : Array Lean.Json} {hd : Lean.J
   refine ⟨body, w, w₄, [hd.toValue], by simp, hw, hw₄, .single hv, by simp, wf_push hacc hwf⟩
 
 /-- `arrayCore`, the branch `,`: one more element before the recursive call. -/
-theorem arrPost_comma {cs r₂ r : List Char} {acc arr : Array Lean.Json} {hd : Lean.Json}
+theorem arrPost_comma {cs r₂ r : List Char} {acc arr : Array JsonLib.Json} {hd : JsonLib.Json}
     (h : AnyPost cs hd (',' :: r₂)) (h' : ArrPost (acc.push hd) (skipWs r₂) arr r) :
     ArrPost acc cs arr r := by
   obtain ⟨body, w, rfl, hw, hv, -⟩ := h
@@ -638,8 +652,8 @@ theorem arrPost_comma {cs r₂ r : List Char} {acc arr : Array Lean.Json} {hd : 
   rw [hvals, Array.toList_push, List.map_append]
   simp
 
-theorem MembersWF.insert {kvs : Std.TreeMap.Raw String Lean.Json} (hwf : kvs.WF)
-    (hacc : MembersWF kvs) {k : String} {v : Lean.Json} (hv : v.WF) :
+theorem MembersWF.insert {kvs : Std.TreeMap.Raw String JsonLib.Json} (hwf : kvs.WF)
+    (hacc : MembersWF kvs) {k : String} {v : JsonLib.Json} (hv : v.WF) :
     MembersWF (kvs.insert k v) := by
   intro p hp
   rcases (mem_toList_insert hwf).1 hp with rfl | ⟨-, hp⟩
@@ -663,8 +677,8 @@ theorem objectCore_member_shape {cs body r₇ : List Char} (hhd : cs.head? = som
   simp
 
 /-- `objectCore`, the branch `}`: the last member. -/
-theorem objPost_close {cs r₇ r₁ : List Char} {kvs : Std.TreeMap.Raw String Lean.Json}
-    (hwf : kvs.WF) (hacc : MembersWF kvs) {k : String} {v : Lean.Json}
+theorem objPost_close {cs r₇ r₁ : List Char} {kvs : Std.TreeMap.Raw String JsonLib.Json}
+    (hwf : kvs.WF) (hacc : MembersWF kvs) {k : String} {v : JsonLib.Json}
     (hhd : cs.head? = some '"') {body : List Char} (hbody : cs.tail = body ++ '"' :: r₇)
     (hk : CharsText .liberal body k.toList) (hcolon : (skipWs r₇).head? = some ':')
     (hA : AnyPost (skipWs (skipWs r₇).tail) v ('}' :: r₁)) :
@@ -679,8 +693,8 @@ theorem objPost_close {cs r₇ r₁ : List Char} {kvs : Std.TreeMap.Raw String L
     hacc.insert hwf hwfv, covers_members_insert hwf k v⟩
 
 /-- `objectCore`, the branch `,`: one more member before the recursive call. -/
-theorem objPost_comma {cs r₇ r₂ r : List Char} {kvs kvs' : Std.TreeMap.Raw String Lean.Json}
-    (hwf : kvs.WF) {k : String} {v : Lean.Json}
+theorem objPost_comma {cs r₇ r₂ r : List Char} {kvs kvs' : Std.TreeMap.Raw String JsonLib.Json}
+    (hwf : kvs.WF) {k : String} {v : JsonLib.Json}
     (hhd : cs.head? = some '"') {body : List Char} (hbody : cs.tail = body ++ '"' :: r₇)
     (hk : CharsText .liberal body k.toList) (hcolon : (skipWs r₇).head? = some ':')
     (hA : AnyPost (skipWs (skipWs r₇).tail) v (',' :: r₂))
@@ -711,7 +725,7 @@ theorem length_after_key_le {cs body r₇ : List Char} {n : Nat} (hbody : cs.tai
   omega
 
 /-- The remaining input after a member and a comma is strictly shorter than the input. -/
-theorem length_after_member_lt {cs body r₇ r₂ : List Char} {v : Lean.Json} {n : Nat}
+theorem length_after_member_lt {cs body r₇ r₂ : List Char} {v : JsonLib.Json} {n : Nat}
     (hbody : cs.tail = body ++ '"' :: r₇) (hA : AnyPost (skipWs (skipWs r₇).tail) v (',' :: r₂))
     (hcs : cs.length ≤ n) : (skipWs r₂).length < n := by
   have h1 := length_after_key_le hbody hcs
@@ -726,9 +740,9 @@ the same length and of `arrayCore` on strictly shorter inputs. -/
 theorem arrayCore_sound_step (n : Nat)
     (hany : ∀ cs : List Char, cs.length ≤ n →
       ⦃fun it => ⌜rest it = cs⌝⦄ anyCore ⦃⇓? j it' => ⌜AnyPost cs j (rest it')⌝⦄)
-    (harr : ∀ (acc : Array Lean.Json), (∀ e ∈ acc, e.WF) → ∀ cs : List Char, cs.length < n →
+    (harr : ∀ (acc : Array JsonLib.Json), (∀ e ∈ acc, e.WF) → ∀ cs : List Char, cs.length < n →
       ⦃fun it => ⌜rest it = cs⌝⦄ arrayCore acc ⦃⇓? arr it' => ⌜ArrPost acc cs arr (rest it')⌝⦄)
-    (acc : Array Lean.Json) (hacc : ∀ e ∈ acc, e.WF) (cs : List Char) (hcs : cs.length ≤ n) :
+    (acc : Array JsonLib.Json) (hacc : ∀ e ∈ acc, e.WF) (cs : List Char) (hcs : cs.length ≤ n) :
     ⦃fun it => ⌜rest it = cs⌝⦄ arrayCore acc ⦃⇓? arr it' => ⌜ArrPost acc cs arr (rest it')⌝⦄ := by
   rw [arrayCore.eq_1]
   mvcgen [hany, harr]
@@ -752,10 +766,10 @@ the same length and of `objectCore` on strictly shorter inputs. -/
 theorem objectCore_sound_step (n : Nat)
     (hany : ∀ cs : List Char, cs.length ≤ n →
       ⦃fun it => ⌜rest it = cs⌝⦄ anyCore ⦃⇓? j it' => ⌜AnyPost cs j (rest it')⌝⦄)
-    (hobj : ∀ (kvs : Std.TreeMap.Raw String Lean.Json), kvs.WF → MembersWF kvs →
+    (hobj : ∀ (kvs : Std.TreeMap.Raw String JsonLib.Json), kvs.WF → MembersWF kvs →
       ∀ cs : List Char, cs.length < n →
       ⦃fun it => ⌜rest it = cs⌝⦄ objectCore kvs ⦃⇓? kvs' it' => ⌜ObjPost kvs cs kvs' (rest it')⌝⦄)
-    (kvs : Std.TreeMap.Raw String Lean.Json) (hwf : kvs.WF) (hacc : MembersWF kvs)
+    (kvs : Std.TreeMap.Raw String JsonLib.Json) (hwf : kvs.WF) (hacc : MembersWF kvs)
     (cs : List Char) (hcs : cs.length ≤ n) :
     ⦃fun it => ⌜rest it = cs⌝⦄ objectCore kvs ⦃⇓? kvs' it' => ⌜ObjPost kvs cs kvs' (rest it')⌝⦄ := by
   have hstr := str_sound
@@ -789,17 +803,17 @@ theorem objectCore_sound_step (n : Nat)
 theorem sound_all (n : Nat) :
     (∀ cs : List Char, cs.length ≤ n →
       ⦃fun it => ⌜rest it = cs⌝⦄ anyCore ⦃⇓? j it' => ⌜AnyPost cs j (rest it')⌝⦄) ∧
-    (∀ (acc : Array Lean.Json), (∀ e ∈ acc, e.WF) → ∀ cs : List Char, cs.length ≤ n →
+    (∀ (acc : Array JsonLib.Json), (∀ e ∈ acc, e.WF) → ∀ cs : List Char, cs.length ≤ n →
       ⦃fun it => ⌜rest it = cs⌝⦄ arrayCore acc ⦃⇓? arr it' => ⌜ArrPost acc cs arr (rest it')⌝⦄) ∧
-    (∀ (kvs : Std.TreeMap.Raw String Lean.Json), kvs.WF → MembersWF kvs →
+    (∀ (kvs : Std.TreeMap.Raw String JsonLib.Json), kvs.WF → MembersWF kvs →
       ∀ cs : List Char, cs.length ≤ n →
       ⦃fun it => ⌜rest it = cs⌝⦄ objectCore kvs ⦃⇓? kvs' it' => ⌜ObjPost kvs cs kvs' (rest it')⌝⦄) := by
   induction n using Nat.strongRecOn with
   | _ n ih =>
-    have harr : ∀ (acc : Array Lean.Json), (∀ e ∈ acc, e.WF) → ∀ cs : List Char, cs.length < n →
+    have harr : ∀ (acc : Array JsonLib.Json), (∀ e ∈ acc, e.WF) → ∀ cs : List Char, cs.length < n →
         ⦃fun it => ⌜rest it = cs⌝⦄ arrayCore acc ⦃⇓? arr it' => ⌜ArrPost acc cs arr (rest it')⌝⦄ :=
       fun acc hacc cs hcs => (ih cs.length hcs).2.1 acc hacc cs (Nat.le_refl _)
-    have hobj : ∀ (kvs : Std.TreeMap.Raw String Lean.Json), kvs.WF → MembersWF kvs →
+    have hobj : ∀ (kvs : Std.TreeMap.Raw String JsonLib.Json), kvs.WF → MembersWF kvs →
         ∀ cs : List Char, cs.length < n →
         ⦃fun it => ⌜rest it = cs⌝⦄ objectCore kvs ⦃⇓? kvs' it' => ⌜ObjPost kvs cs kvs' (rest it')⌝⦄ :=
       fun kvs hwf hacc cs hcs => (ih cs.length hcs).2.2 kvs hwf hacc cs (Nat.le_refl _)
@@ -818,18 +832,18 @@ theorem anyCore_sound (cs : List Char) :
 
 /-- Soundness of `arrayCore acc`: whatever it accepts is the elements of an array followed by
 `ws ] ws`, and the result extends `acc` by the values of the elements. -/
-theorem arrayCore_sound (acc : Array Lean.Json) (hacc : ∀ e ∈ acc, e.WF) (cs : List Char) :
+theorem arrayCore_sound (acc : Array JsonLib.Json) (hacc : ∀ e ∈ acc, e.WF) (cs : List Char) :
     ⦃fun it => ⌜rest it = cs⌝⦄ arrayCore acc
       ⦃⇓? arr it' => ⌜∃ inner w₃ w₄ vs, cs = inner ++ w₃ ++ ']' :: w₄ ++ rest it' ∧ Ws w₃ ∧ Ws w₄ ∧
         ElementsText .liberal implLimits inner vs ∧
-        arr.toList.map Lean.Json.toValue = acc.toList.map Lean.Json.toValue ++ vs ∧
+        arr.toList.map JsonLib.Json.toValue = acc.toList.map JsonLib.Json.toValue ++ vs ∧
         ∀ e ∈ arr, e.WF⌝⦄ :=
   (sound_all cs.length).2.1 acc hacc cs (Nat.le_refl _)
 
 /-- Soundness of `objectCore kvs`: whatever it accepts is the members of an object followed by
 `ws } ws`, and the well-formed result covers, with pairwise distinct names, the members of `kvs`
 and of the text (last wins). -/
-theorem objectCore_sound (kvs : Std.TreeMap.Raw String Lean.Json) (hwf : kvs.WF)
+theorem objectCore_sound (kvs : Std.TreeMap.Raw String JsonLib.Json) (hwf : kvs.WF)
     (hacc : ∀ p ∈ kvs.toList, p.2.WF) (cs : List Char) :
     ⦃fun it => ⌜rest it = cs⌝⦄ objectCore kvs
       ⦃⇓? kvs' it' => ⌜∃ inner w₃ w₄ ms, cs = inner ++ w₃ ++ '}' :: w₄ ++ rest it' ∧ Ws w₃ ∧ Ws w₄ ∧
@@ -841,10 +855,10 @@ set_option maxRecDepth 100000 in
 /-- Soundness of `any`: whatever it accepts is a JSON text of the liberal grammar within the
 limits, denoting the value of the returned datum, and the whole input is consumed. -/
 theorem any_sound (cs : List Char) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ JsonImpl.Json.Parser.any
+    ⦃fun it => ⌜rest it = cs⌝⦄ JsonLib.Json.Parser.any
       ⦃⇓? j it' => ⌜JsonText .liberal implLimits cs j.toValue ∧ j.WF ∧ rest it' = []⌝⦄ := by
   have hany := anyCore_sound
-  unfold JsonImpl.Json.Parser.any
+  unfold JsonLib.Json.Parser.any
   mvcgen [hany]
   all_goals (mleave; simp_all)
   rename_i h3 h2 h1 h0
@@ -853,9 +867,9 @@ theorem any_sound (cs : List Char) :
   rw [List.append_assoc, ← hb, takeWs_append_skipWs]
 
 /-- **T1**, soundness of the parser. -/
-theorem parse_sound' (s : String) (j : Lean.Json) (h : parse s = .ok j) :
+theorem parse_sound' (s : String) (j : JsonLib.Json) (h : parse s = .ok j) :
     JsonText .liberal implLimits s.toList j.toValue ∧ j.WF := by
-  obtain ⟨cs', h1, h2, -⟩ := run_ok_sound (p := JsonImpl.Json.Parser.any) h
+  obtain ⟨cs', h1, h2, -⟩ := run_ok_sound (p := JsonLib.Json.Parser.any) h
     (Q := fun j cs' => JsonText .liberal implLimits s.toList j.toValue ∧ j.WF ∧ cs' = [])
     (any_sound s.toList)
   exact ⟨h1, h2⟩
@@ -870,37 +884,37 @@ in the file header: the conclusions hold when either the limits `L` of the deriv
 
 /-- Completeness postcondition of `anyCore` on a `value` production denoting `v`, followed by
 `rest₀`. -/
-def AnyComp (m : Mode) (L : Limits) (v : Value) (rest₀ : List Char) (j : Lean.Json)
+def AnyComp (m : Mode) (L : Limits) (v : Value) (rest₀ : List Char) (j : JsonLib.Json)
     (rest' : List Char) : Prop :=
   (Limits.Weaker L implLimits ∨ Delimited rest') →
     rest' = skipWs rest₀ ∧ j.WF ∧ (m = .strict → Value.Equiv j.toValue v)
 
 /-- Completeness postcondition of `arrayCore acc` on the elements of an array denoting `vs`,
 followed by `ws ]` and `rest₀`. -/
-def ArrComp (m : Mode) (acc : Array Lean.Json) (vs : List Value) (rest₀ : List Char)
-    (arr : Array Lean.Json) (rest' : List Char) : Prop :=
+def ArrComp (m : Mode) (acc : Array JsonLib.Json) (vs : List Value) (rest₀ : List Char)
+    (arr : Array JsonLib.Json) (rest' : List Char) : Prop :=
   rest' = skipWs rest₀ ∧ (∀ e ∈ arr, e.WF) ∧
-    (m = .strict → ∃ vs', arr.toList.map Lean.Json.toValue = acc.toList.map Lean.Json.toValue ++ vs' ∧
+    (m = .strict → ∃ vs', arr.toList.map JsonLib.Json.toValue = acc.toList.map JsonLib.Json.toValue ++ vs' ∧
       ElemsEquiv vs' vs)
 
 /-- Completeness postcondition of `objectCore kvs` on the members of an object denoting `ms`,
 followed by `ws }` and `rest₀`. -/
-def ObjComp (m : Mode) (kvs : Std.TreeMap.Raw String Lean.Json) (ms : List (List Char × Value))
-    (rest₀ : List Char) (kvs' : Std.TreeMap.Raw String Lean.Json) (rest' : List Char) : Prop :=
+def ObjComp (m : Mode) (kvs : Std.TreeMap.Raw String JsonLib.Json) (ms : List (List Char × Value))
+    (rest₀ : List Char) (kvs' : Std.TreeMap.Raw String JsonLib.Json) (rest' : List Char) : Prop :=
   rest' = skipWs rest₀ ∧ kvs'.WF ∧ MembersWF kvs' ∧
     (m = .strict → MembersEquiv (members kvs') (members kvs ++ ms))
 
 /-! ### Reading the postcondition of `anyCore` in its callers -/
 
 theorem AnyComp.of_delimited {m : Mode} {L : Limits} {v : Value} {rest₀ : List Char}
-    {j : Lean.Json} {rest' : List Char} (h : AnyComp m L v rest₀ j rest') (hd : Delimited rest') :
+    {j : JsonLib.Json} {rest' : List Char} (h : AnyComp m L v rest₀ j rest') (hd : Delimited rest') :
     rest' = skipWs rest₀ ∧ j.WF ∧ (m = .strict → Value.Equiv j.toValue v) :=
   h (Or.inr hd)
 
 /-- After a value followed by `ws c`, the parser sees `c`: the continuation cannot begin with
 another character within the limits. -/
 theorem AnyComp.not_ok_of_ne {m : Mode} {L : Limits} {v : Value} {w rest₀ : List Char} {c c' : Char}
-    {j : Lean.Json} {r : List Char} (h : AnyComp m L v (w ++ c :: rest₀) j (c' :: r)) (hw : Ws w)
+    {j : JsonLib.Json} {r : List Char} (h : AnyComp m L v (w ++ c :: rest₀) j (c' :: r)) (hw : Ws w)
     (hc : ¬ IsWs c) (hne : c' ≠ c) : ¬ Limits.Weaker L implLimits := by
   intro hok
   have := (h (Or.inl hok)).1
@@ -909,7 +923,7 @@ theorem AnyComp.not_ok_of_ne {m : Mode} {L : Limits} {v : Value} {w rest₀ : Li
 
 /-- After a value followed by `ws c`, the input is not exhausted within the limits. -/
 theorem AnyComp.not_ok_of_nil {m : Mode} {L : Limits} {v : Value} {w rest₀ : List Char} {c : Char}
-    {j : Lean.Json} (h : AnyComp m L v (w ++ c :: rest₀) j []) (hw : Ws w) (hc : ¬ IsWs c) :
+    {j : JsonLib.Json} (h : AnyComp m L v (w ++ c :: rest₀) j []) (hw : Ws w) (hc : ¬ IsWs c) :
     ¬ Limits.Weaker L implLimits := by
   intro hok
   have := (h (Or.inl hok)).1
@@ -918,7 +932,7 @@ theorem AnyComp.not_ok_of_nil {m : Mode} {L : Limits} {v : Value} {w rest₀ : L
 
 /-- After a value followed by `ws c`, the parser sees exactly `c` and then the rest. -/
 theorem AnyComp.cons {m : Mode} {L : Limits} {v : Value} {w rest₀ : List Char} {c : Char}
-    {j : Lean.Json} {r : List Char} (h : AnyComp m L v (w ++ c :: rest₀) j (c :: r)) (hw : Ws w)
+    {j : JsonLib.Json} {r : List Char} (h : AnyComp m L v (w ++ c :: rest₀) j (c :: r)) (hw : Ws w)
     (hc : ¬ IsWs c) (hd : Delimited (c :: r)) :
     r = rest₀ ∧ j.WF ∧ (m = .strict → Value.Equiv j.toValue v) := by
   obtain ⟨h1, h2, h3⟩ := h.of_delimited hd
@@ -935,7 +949,7 @@ macro "vc_discharge" : tactic =>
   `(tactic| (all_goals (mleave; simp_all)
              all_goals (try (rename_i hpeek; obtain ⟨-, rfl⟩ := hpeek; simp_all (config := { decide := true })))))
 
-theorem anyComp_literal {m : Mode} {L : Limits} {v : Value} {j : Lean.Json}
+theorem anyComp_literal {m : Mode} {L : Limits} {v : Value} {j : JsonLib.Json}
     (lit : List Char) {rest₀ cs : List Char} (hv : j.toValue = v) (hwf : j.WF) (n : Nat)
     (hn : n = lit.length) (hcs : cs = lit ++ rest₀) :
     AnyComp m L v rest₀ j (skipWs (List.drop n cs)) := by
@@ -946,16 +960,16 @@ theorem anyComp_literal {m : Mode} {L : Limits} {v : Value} {j : Lean.Json}
 theorem anyComp_string {m : Mode} {L : Limits} {t rest₀ : List Char} {r : String}
     (hr : m = .strict → r.toList = t) :
     AnyComp m L (.string t) rest₀ (.str r) (skipWs rest₀) := by
-  refine fun _ => ⟨rfl, Lean.Json.WF_str r, fun hm => ?_⟩
-  rw [Lean.Json.toValue_str, hr hm]
+  refine fun _ => ⟨rfl, JsonLib.Json.WF_str r, fun hm => ?_⟩
+  rw [JsonLib.Json.toValue_str, hr hm]
   exact Value.Equiv.string t
 
 /-- The number branch within the limits: `num_complete` gives the exact decimal. -/
 theorem anyComp_number_exact {m : Mode} {L : Limits} {d : Decimal} {rest₀ : List Char}
     {n : JsonNumber} (h1 : n.mantissa = d.mantissa) (h2 : n.exponent = d.scale) :
     AnyComp m L (.number d) rest₀ (.num n) (skipWs rest₀) := by
-  refine fun _ => ⟨rfl, Lean.Json.WF_num n, fun _ => ?_⟩
-  rw [Lean.Json.toValue_num, h1, h2]
+  refine fun _ => ⟨rfl, JsonLib.Json.WF_num n, fun _ => ?_⟩
+  rw [JsonLib.Json.toValue_num, h1, h2]
   exact Value.Equiv.refl _
 
 /-- The number branch outside the limits: `num_sound` describes a successful run, and the number
@@ -970,44 +984,44 @@ theorem anyComp_number_sound {m : Mode} {L : Limits} {ns ns' rest₀ r₁ : List
   · obtain ⟨rfl, hdd⟩ := NumberText.unique_of_delimited hn hn' heq hd hdel.of_skipWs
     have hr : rest₀ = r₁ := List.append_cancel_left heq
     subst hr
-    refine ⟨rfl, Lean.Json.WF_num n, fun _ => ?_⟩
-    rw [Lean.Json.toValue_num, ← hdd]
+    refine ⟨rfl, JsonLib.Json.WF_num n, fun _ => ?_⟩
+    rw [JsonLib.Json.toValue_num, ← hdd]
     exact Value.Equiv.refl _
 
 theorem anyComp_arrayEmpty {m : Mode} {L : Limits} {rest₀ : List Char} :
     AnyComp m L (.array []) rest₀ (.arr (Array.mkEmpty 0)) (skipWs rest₀) := by
   refine fun _ => ⟨rfl, ?_, fun _ => ?_⟩
-  · rw [Lean.Json.WF_arr]; intro e he; simp at he
-  · rw [Array.mkEmpty_eq, Lean.Json.toValue_arr]
+  · rw [JsonLib.Json.WF_arr]; intro e he; simp at he
+  · rw [Array.mkEmpty_eq, JsonLib.Json.toValue_arr]
     simp only [Array.map_empty, Array.toList_empty]
     exact Value.Equiv.refl _
 
 theorem anyComp_array {m : Mode} {L : Limits} {vs : List Value} {rest₀ rest₁ rest' : List Char}
-    {arr : Array Lean.Json} (e : skipWs rest₁ = skipWs rest₀) (h : ArrComp m #[] vs rest₁ arr rest') :
+    {arr : Array JsonLib.Json} (e : skipWs rest₁ = skipWs rest₀) (h : ArrComp m #[] vs rest₁ arr rest') :
     AnyComp m L (.array vs) rest₀ (.arr arr) rest' := by
   obtain ⟨h1, h2, h3⟩ := h
   rw [e] at h1
-  refine fun _ => ⟨h1, (Lean.Json.WF_arr arr).2 h2, fun hm => ?_⟩
+  refine fun _ => ⟨h1, (JsonLib.Json.WF_arr arr).2 h2, fun hm => ?_⟩
   obtain ⟨vs', hvs, he⟩ := h3 hm
-  rw [Lean.Json.toValue_arr, Array.toList_map, hvs]
+  rw [JsonLib.Json.toValue_arr, Array.toList_map, hvs]
   simp only [List.map_nil, List.nil_append]
   exact Value.Equiv.array_of_elemsEquiv he
 
 theorem anyComp_objectEmpty {m : Mode} {L : Limits} {rest₀ : List Char} :
     AnyComp m L (.object []) rest₀ (.obj ∅) (skipWs rest₀) := by
   refine fun _ => ⟨rfl, ?_, fun _ => ?_⟩
-  · rw [Lean.Json.WF_obj]
+  · rw [JsonLib.Json.WF_obj]
     exact ⟨Std.TreeMap.Raw.WF.emptyc, MembersWF.emptyc⟩
   · rw [toValue_obj_members, members_emptyc]
     exact Value.Equiv.refl _
 
 theorem anyComp_object {m : Mode} {L : Limits} {ms ms' : List (List Char × Value)}
-    {rest₀ rest₁ rest' : List Char} {kvs' : Std.TreeMap.Raw String Lean.Json}
+    {rest₀ rest₁ rest' : List Char} {kvs' : Std.TreeMap.Raw String JsonLib.Json}
     (hsel : Select m ms ms') (e : skipWs rest₁ = skipWs rest₀) (h : ObjComp m ∅ ms rest₁ kvs' rest') :
     AnyComp m L (.object ms') rest₀ (.obj kvs') rest' := by
   obtain ⟨h1, h2, h3, h4⟩ := h
   rw [e] at h1
-  refine fun _ => ⟨h1, (Lean.Json.WF_obj kvs').2 ⟨h2, h3⟩, fun hm => ?_⟩
+  refine fun _ => ⟨h1, (JsonLib.Json.WF_obj kvs').2 ⟨h2, h3⟩, fun hm => ?_⟩
   subst hm
   obtain ⟨rfl, hnd⟩ := hsel
   have h4 := h4 rfl
@@ -1033,7 +1047,7 @@ theorem ElementsText.skipWs_head {m : Mode} {L : Limits} {inner : List Char} {vs
 /-- After a value followed by `ws c`, the parser cannot see another character `c'` (the
 contradiction closing the impossible branches of the loops). -/
 theorem AnyComp.ne_cons {m : Mode} {L : Limits} {v : Value} {w rest₀ : List Char} {c c' : Char}
-    {j : Lean.Json} {r : List Char} (h : AnyComp m L v (w ++ c :: rest₀) j (c' :: r)) (hw : Ws w)
+    {j : JsonLib.Json} {r : List Char} (h : AnyComp m L v (w ++ c :: rest₀) j (c' :: r)) (hw : Ws w)
     (hc : ¬ IsWs c) (hd : Delimited (c' :: r)) (hne : c' ≠ c) : False := by
   have := (h.of_delimited hd).1
   rw [skipWs_append_cons_of_not_ws hw hc] at this
@@ -1045,14 +1059,14 @@ theorem triple_false {α : Type} (p : Parser α) :
   fun _ h => h.elim
 
 theorem arrComp_close {m : Mode} {L : Limits} {v : Value} {w rest₀ r : List Char}
-    {acc : Array Lean.Json} (hacc : ∀ e ∈ acc, e.WF) {hd : Lean.Json}
+    {acc : Array JsonLib.Json} (hacc : ∀ e ∈ acc, e.WF) {hd : JsonLib.Json}
     (h : AnyComp m L v (w ++ ']' :: rest₀) hd (']' :: r)) (hw : Ws w) :
     ArrComp m acc [v] rest₀ (acc.push hd) (skipWs r) := by
   obtain ⟨rfl, hwf, he⟩ := h.cons hw (by decide) (Delimited.closeArray r)
   refine ⟨rfl, wf_push hacc hwf, fun hm => ⟨[hd.toValue], by simp, .cons (he hm) .nil⟩⟩
 
 theorem arrComp_comma {m : Mode} {v : Value} {vs : List Value} {rest₀ r : List Char}
-    {acc arr : Array Lean.Json} {hd : Lean.Json} (he : m = .strict → Value.Equiv hd.toValue v)
+    {acc arr : Array JsonLib.Json} {hd : JsonLib.Json} (he : m = .strict → Value.Equiv hd.toValue v)
     (h : ArrComp m (acc.push hd) vs rest₀ arr r) : ArrComp m acc (v :: vs) rest₀ arr r := by
   obtain ⟨h1, h2, h3⟩ := h
   refine ⟨h1, h2, fun hm => ?_⟩
@@ -1062,8 +1076,8 @@ theorem arrComp_comma {m : Mode} {v : Value} {vs : List Value} {rest₀ r : List
   simp
 
 theorem objComp_close {m : Mode} {L : Limits} {v : Value} {w rest₀ r kt : List Char}
-    {kvs : Std.TreeMap.Raw String Lean.Json} (hwf : kvs.WF) (hacc : MembersWF kvs) {k : String}
-    (hk : m = .strict → k.toList = kt) {j : Lean.Json}
+    {kvs : Std.TreeMap.Raw String JsonLib.Json} (hwf : kvs.WF) (hacc : MembersWF kvs) {k : String}
+    (hk : m = .strict → k.toList = kt) {j : JsonLib.Json}
     (h : AnyComp m L v (w ++ '}' :: rest₀) j ('}' :: r)) (hw : Ws w) :
     ObjComp m kvs [(kt, v)] rest₀ (kvs.insert k j) (skipWs r) := by
   obtain ⟨rfl, hwfj, he⟩ := h.cons hw (by decide) (Delimited.closeObject r)
@@ -1073,8 +1087,8 @@ theorem objComp_close {m : Mode} {L : Limits} {v : Value} {w rest₀ r kt : List
     (by rw [List.append_nil]; exact MembersEquiv.of_covers (Covers.refl _))
 
 theorem objComp_comma {m : Mode} {v : Value} {ms : List (List Char × Value)} {rest₀ r kt : List Char}
-    {kvs kvs' : Std.TreeMap.Raw String Lean.Json} (hwf : kvs.WF) {k : String}
-    (hk : m = .strict → k.toList = kt) {j : Lean.Json} (he : m = .strict → Value.Equiv j.toValue v)
+    {kvs kvs' : Std.TreeMap.Raw String JsonLib.Json} (hwf : kvs.WF) {k : String}
+    (hk : m = .strict → k.toList = kt) {j : JsonLib.Json} (he : m = .strict → Value.Equiv j.toValue v)
     (h : ObjComp m (kvs.insert k j) ms rest₀ kvs' r) : ObjComp m kvs ((kt, v) :: ms) rest₀ kvs' r := by
   obtain ⟨h1, h2, h3, h4⟩ := h
   refine ⟨h1, h2, h3, fun hm => ?_⟩
@@ -1097,23 +1111,23 @@ theorem anyCore_complete_aux {m : Mode} {L : Limits} : ∀ {body : List Char} {v
     rw [hsk, anyCore.eq_1]
     mvcgen
     vc_discharge
-    refine anyComp_literal ['f', 'a', 'l', 's', 'e'] (Lean.Json.toValue_bool false)
-      (Lean.Json.WF_bool false) _ ?_ rfl
+    refine anyComp_literal ['f', 'a', 'l', 's', 'e'] (JsonLib.Json.toValue_bool false)
+      (JsonLib.Json.WF_bool false) _ ?_ rfl
     decide
   | _, _, .null_ => fun rest₀ _ => by
     have hsk : skipWs ['n', 'u', 'l', 'l'] = ['n', 'u', 'l', 'l'] := by decide
     rw [hsk, anyCore.eq_1]
     mvcgen
     vc_discharge
-    refine anyComp_literal ['n', 'u', 'l', 'l'] Lean.Json.toValue_null Lean.Json.WF_null _ ?_ rfl
+    refine anyComp_literal ['n', 'u', 'l', 'l'] JsonLib.Json.toValue_null JsonLib.Json.WF_null _ ?_ rfl
     decide
   | _, _, .true_ => fun rest₀ _ => by
     have hsk : skipWs ['t', 'r', 'u', 'e'] = ['t', 'r', 'u', 'e'] := by decide
     rw [hsk, anyCore.eq_1]
     mvcgen
     vc_discharge
-    refine anyComp_literal ['t', 'r', 'u', 'e'] (Lean.Json.toValue_bool true)
-      (Lean.Json.WF_bool true) _ ?_ rfl
+    refine anyComp_literal ['t', 'r', 'u', 'e'] (JsonLib.Json.toValue_bool true)
+      (JsonLib.Json.WF_bool true) _ ?_ rfl
     decide
   | _, _, @ValueText.number _ _ ns d hn => fun rest₀ hd => by
     obtain ⟨c, ns', rfl, hc⟩ := hn.head
@@ -1202,7 +1216,7 @@ theorem anyCore_complete_aux {m : Mode} {L : Limits} : ∀ {body : List Char} {v
 /-- Completeness and determinacy of `arrayCore acc` on the elements of an array followed by
 `ws ]`. -/
 theorem arrayCore_complete_aux {m : Mode} {L : Limits} : ∀ {inner : List Char} {vs : List Value},
-    ElementsText m L inner vs → ∀ (acc : Array Lean.Json), (∀ e ∈ acc, e.WF) →
+    ElementsText m L inner vs → ∀ (acc : Array JsonLib.Json), (∀ e ∈ acc, e.WF) →
     ∀ (w rest₀ : List Char), Ws w →
     ⦃fun it => ⌜rest it = skipWs inner ++ w ++ ']' :: rest₀⌝⦄ arrayCore acc
       ⦃post⟨fun arr it' => ⌜ArrComp m acc vs rest₀ arr (rest it')⌝,
@@ -1259,7 +1273,7 @@ theorem arrayCore_complete_aux {m : Mode} {L : Limits} : ∀ {inner : List Char}
 `ws }`. -/
 theorem objectCore_complete_aux {m : Mode} {L : Limits} : ∀ {inner : List Char}
     {ms : List (List Char × Value)},
-    MembersText m L inner ms → ∀ (kvs : Std.TreeMap.Raw String Lean.Json), kvs.WF → MembersWF kvs →
+    MembersText m L inner ms → ∀ (kvs : Std.TreeMap.Raw String JsonLib.Json), kvs.WF → MembersWF kvs →
     ∀ (w rest₀ : List Char), Ws w →
     ⦃fun it => ⌜rest it = inner ++ w ++ '}' :: rest₀⌝⦄ objectCore kvs
       ⦃post⟨fun kvs' it' => ⌜ObjComp m kvs ms rest₀ kvs' (rest it')⌝,
@@ -1382,7 +1396,7 @@ set_option maxRecDepth 100000 in
 succeeds; whenever it succeeds the datum is well-formed and, in strict mode, denotes the value of
 the text. -/
 theorem any_complete {m : Mode} {L : Limits} {cs : List Char} {v : Value} (h : JsonText m L cs v) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ JsonImpl.Json.Parser.any
+    ⦃fun it => ⌜rest it = cs⌝⦄ JsonLib.Json.Parser.any
       ⦃post⟨fun j _ => ⌜j.WF ∧ (m = .strict → Value.Equiv j.toValue v)⌝,
         fun _ _ => ⌜¬ Limits.Weaker L implLimits⌝⟩⦄ := by
   obtain ⟨w₁, body, w₂, hw₁, hw₂, rfl, hb⟩ := h
@@ -1390,7 +1404,7 @@ theorem any_complete {m : Mode} {L : Limits} {cs : List Char} {v : Value} (h : J
   have e1 : skipWs (w₁ ++ body ++ w₂) = skipWs body ++ w₂ := by
     rw [List.append_assoc, skipWs_append_of_ws hw₁, hb.skipWs_append]
   have e2 : skipWs w₂ = [] := skipWs_of_ws hw₂
-  unfold JsonImpl.Json.Parser.any
+  unfold JsonLib.Json.Parser.any
   mvcgen [hany]
   all_goals (mleave; simp_all)
   -- `eof` succeeds: the whole text is consumed, and `[]` is delimited
@@ -1409,26 +1423,26 @@ theorem parse_ok_of_isJsonText' (cs : List Char) (h : IsJsonText implLimits cs) 
   obtain ⟨v, hv⟩ := h
   have hspec := triple_of_not_fail (Q' := fun _ _ => True) (any_complete hv)
     (fun hn => hn (Limits.Weaker.refl _)) (fun _ _ _ => trivial)
-  have hspec' : ⦃fun it => ⌜rest it = (String.ofList cs).toList⌝⦄ JsonImpl.Json.Parser.any
-      ⦃⇓ j it' => ⌜(fun (_ : Lean.Json) (_ : List Char) => True) j (rest it')⌝⦄ := by
+  have hspec' : ⦃fun it => ⌜rest it = (String.ofList cs).toList⌝⦄ JsonLib.Json.Parser.any
+      ⦃⇓ j it' => ⌜(fun (_ : JsonLib.Json) (_ : List Char) => True) j (rest it')⌝⦄ := by
     rw [String.toList_ofList]
     exact hspec
-  obtain ⟨j, _, hj, -⟩ := run_ok_of_triple (p := JsonImpl.Json.Parser.any)
-    (Q := fun (_ : Lean.Json) (_ : List Char) => True) hspec'
+  obtain ⟨j, _, hj, -⟩ := run_ok_of_triple (p := JsonLib.Json.Parser.any)
+    (Q := fun (_ : JsonLib.Json) (_ : List Char) => True) hspec'
   exact ⟨j, hj⟩
 
 /-- **T3**, determinacy on the strict grammar: the parsed datum denotes the value of the text. -/
-theorem parse_equiv_of_strict' {L : Limits} {cs : List Char} {v : Value} {j : Lean.Json}
+theorem parse_equiv_of_strict' {L : Limits} {cs : List Char} {v : Value} {j : JsonLib.Json}
     (h : JsonText .strict L cs v) (hp : parse (String.ofList cs) = .ok j) :
     Value.Equiv j.toValue v := by
   have hspec := triple_may_throw (any_complete h) (fun _ _ hq => hq)
-  have hspec' : ⦃fun it => ⌜rest it = (String.ofList cs).toList⌝⦄ JsonImpl.Json.Parser.any
-      ⦃⇓? j it' => ⌜(fun (j : Lean.Json) (_ : List Char) =>
+  have hspec' : ⦃fun it => ⌜rest it = (String.ofList cs).toList⌝⦄ JsonLib.Json.Parser.any
+      ⦃⇓? j it' => ⌜(fun (j : JsonLib.Json) (_ : List Char) =>
         j.WF ∧ (Mode.strict = Mode.strict → Value.Equiv j.toValue v)) j (rest it')⌝⦄ := by
     rw [String.toList_ofList]
     exact hspec
-  obtain ⟨_, -, he⟩ := run_ok_sound (p := JsonImpl.Json.Parser.any)
-    (Q := fun (j : Lean.Json) (_ : List Char) =>
+  obtain ⟨_, -, he⟩ := run_ok_sound (p := JsonLib.Json.Parser.any)
+    (Q := fun (j : JsonLib.Json) (_ : List Char) =>
       j.WF ∧ (Mode.strict = Mode.strict → Value.Equiv j.toValue v)) hp hspec'
   exact he rfl
 
@@ -1436,7 +1450,7 @@ theorem parse_equiv_of_strict' {L : Limits} {cs : List Char} {v : Value} {j : Le
 
 -- `parse` accepts a small text with an array, a number, an object, whitespace, and a literal.
 #guard (match parse "[1, {\"a\":null}] " with
-  | .ok j => Lean.Json.compress j == "[1,{\"a\":null}]"
+  | .ok j => JsonLib.Json.compress j == "[1,{\"a\":null}]"
   | .error _ => false)
 
 -- `parse` rejects an unterminated array, a trailing comma, and a bare exponent.
@@ -1446,11 +1460,11 @@ theorem parse_equiv_of_strict' {L : Limits} {cs : List Char} {v : Value} {j : Le
 
 -- Repeated names: the last member wins, as `Select .liberal` admits.
 #guard (match parse "{\"a\":1,\"a\":2}" with
-  | .ok j => Lean.Json.compress j == "{\"a\":2}"
+  | .ok j => JsonLib.Json.compress j == "{\"a\":2}"
   | .error _ => false)
 
 #print axioms parse_sound'
 #print axioms parse_ok_of_isJsonText'
 #print axioms parse_equiv_of_strict'
 
-end LeanJsonVerif
+end JsonVerif

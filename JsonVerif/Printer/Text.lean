@@ -1,15 +1,15 @@
 /-
 # The reference printer writes a JSON text of the strict grammar
 
-`Lean.Json.toText` is the structural printer that `JsonImpl.Json.compress` was shown to compute
-(`LeanJsonVerif.compress_eq_toText`). This file proves that its output is a `value` production
-of the strict grammar of RFC 8259 (`JsonSpec.ValueText`) denoting the datum up to
-`JsonSpec.Value.Equiv`, and derives the main printer theorem **T4** in the form
+`JsonLib.Json.toText` is the structural printer that `JsonLib.Json.compress` was shown to compute
+(`JsonVerif.compress_eq_toText`). This file proves that its output is a `value` production
+of the strict grammar of RFC 8259 (`JsonGrammar.ValueText`) denoting the datum up to
+`JsonGrammar.Value.Equiv`, and derives the main printer theorem **T4** in the form
 `compress_jsonText'`.
 
-The proof is one induction on `sizeOf` of the datum, because `Lean.Json` is a nested inductive
+The proof is one induction on `sizeOf` of the datum, because `JsonLib.Json` is a nested inductive
 type (over `Array` and `Std.TreeMap.Raw`) whose recursor is unusable directly; it follows the
-model of `JsonSpec.Value.inductionOn`. Three points deserve comment.
+model of `JsonGrammar.Value.inductionOn`. Three points deserve comment.
 
 * *The limits.* The grammar is parameterised by the limits (RFC 8259 §6) that an implementation
   places on numbers. The number printer produces a text with no exponent part without minus
@@ -21,24 +21,38 @@ model of `JsonSpec.Value.inductionOn`. Three points deserve comment.
   limits of a single number to `N`).
 * *Whitespace.* The productions `array` and `object` carry four whitespace slots each
   (`begin-array`, the separators and `end-array`); the printer emits none, so all four are
-  instantiated with the empty list and `JsonSpec.Ws.nil`.
-* *Equivalence.* The printed value differs from `Lean.Json.toValue` only in the representation
+  instantiated with the empty list and `JsonGrammar.Ws.nil`.
+* *Equivalence.* The printed value differs from `JsonLib.Json.toValue` only in the representation
   of numbers (`1500 · 10^-3` is printed `1.5`), so the two are related by `Value.Equiv`, which
   on arrays and objects is stated through indices and name lookup. The bridge from the pointwise
   relation produced by the induction (`List.Forall₂`) to `Value.Equiv` is proved first.
 
-The hypothesis `Lean.Json.PrintableNumbers` excludes a number with zero mantissa and a scale
-above ten, which the toolchain's number printer writes as `0.e-N`, a text the grammar does not
-admit; see `docs/findings/compress-zero-numbers.md` and
-`LeanJsonVerif.JsonNumber.toString_zero_not_numberText`.
+The hypothesis `JsonLib.Json.PrintableNumbers` excludes a number with zero mantissa and a scale
+above ten, which the number printer writes as `0.e-N`, a text the grammar does not
+admit; see `FINDINGS.md` and `JsonVerif.JsonNumber.toString_zero_not_numberText`.
 -/
-import LeanJsonVerif.Printer.Compress
-import LeanJsonVerif.Printer.Escape
-import LeanJsonVerif.Printer.Number
+module
 
-namespace LeanJsonVerif
+public import JsonVerif.Printer.Compress
+public import JsonVerif.Printer.Escape
+public import JsonVerif.Printer.Number
+-- for the `#guard` checks, which run code at elaboration time
+meta import Batteries
+meta import JsonGrammar
+meta import JsonLib
+meta import JsonVerif.Printer.Compress
+import all Std.Internal.Parsec.Basic
+import all Std.Internal.Parsec.String
+import all Init.Data.Nat.ToString
+import all Init.Data.Repr
 
-open JsonSpec Lean JsonImpl.Json
+@[expose] public section
+
+universe u
+
+namespace JsonVerif
+
+open JsonGrammar JsonLib JsonLib.Json
 
 /-! ## The characters of one-character string literals
 
@@ -150,31 +164,31 @@ theorem length_le_length_intercalate {α : Type u} (sep : List α) {L : List (Li
 /-! ## The texts of the elements of an array and of the members of an object -/
 
 /-- The characters of the texts of a list of array elements, separated by commas. -/
-noncomputable def elemsChars (L : List Lean.Json) : List Char :=
+noncomputable def elemsChars (L : List JsonLib.Json) : List Char :=
   List.intercalate [','] (L.map fun e => e.toText.toList)
 
 /-- The characters of the texts of a list of object members, separated by commas. -/
-noncomputable def membersChars (L : List (String × Lean.Json)) : List Char :=
+noncomputable def membersChars (L : List (String × JsonLib.Json)) : List Char :=
   List.intercalate [','] (L.map fun p => (renderString p.1 ++ ":" ++ p.2.toText).toList)
 
-theorem toList_toText_arr (elems : Array Lean.Json) :
-    (Lean.Json.toText (.arr elems)).toList = [] ++ '[' :: [] ++ elemsChars elems.toList
+theorem toList_toText_arr (elems : Array JsonLib.Json) :
+    (JsonLib.Json.toText (.arr elems)).toList = [] ++ '[' :: [] ++ elemsChars elems.toList
       ++ [] ++ ']' :: ([] : List Char) := by
-  rw [Lean.Json.toText_arr]
+  rw [JsonLib.Json.toText_arr]
   simp only [String.toList_append, String.toList_intercalate, Array.toList_map, List.map_map,
     Function.comp_def, toList_comma, toList_lbracket, toList_rbracket, elemsChars,
     List.nil_append, List.append_nil, List.cons_append]
 
-theorem toList_toText_obj (kvs : Std.TreeMap.Raw String Lean.Json) :
-    (Lean.Json.toText (.obj kvs)).toList = [] ++ '{' :: [] ++ membersChars kvs.toList
+theorem toList_toText_obj (kvs : Std.TreeMap.Raw String JsonLib.Json) :
+    (JsonLib.Json.toText (.obj kvs)).toList = [] ++ '{' :: [] ++ membersChars kvs.toList
       ++ [] ++ '}' :: ([] : List Char) := by
-  rw [Lean.Json.toText_obj]
+  rw [JsonLib.Json.toText_obj]
   simp only [String.toList_append, String.toList_intercalate, List.map_map, Function.comp_def,
     toList_comma, toList_lbrace, toList_rbrace, membersChars, List.nil_append, List.append_nil,
     List.cons_append]
 
 /-- The text of one member is a `string`, a colon and the text of the value. -/
-theorem memberChars_eq (p : String × Lean.Json) :
+theorem memberChars_eq (p : String × JsonLib.Json) :
     ∃ ks, (renderString p.1 ++ ":" ++ p.2.toText).toList
         = ks ++ [] ++ ':' :: [] ++ p.2.toText.toList ∧ StringText .strict ks p.1.toList := by
   obtain ⟨ks, hks, hst⟩ := renderString_stringText p.1 ""
@@ -184,11 +198,11 @@ theorem memberChars_eq (p : String × Lean.Json) :
 
 /-- From a derivation for each element of a nonempty list of data, a derivation of the
 comma-separated join as an `elements` production. -/
-theorem elementsText_of_forall (N : Nat) : ∀ (L : List Lean.Json), L ≠ [] →
+theorem elementsText_of_forall (N : Nat) : ∀ (L : List JsonLib.Json), L ≠ [] →
     (∀ e ∈ L, ∃ v, ValueText .strict ⟨some 0, some N⟩ e.toText.toList v ∧
       Value.Equiv v e.toValue) →
     ∃ vs, ElementsText .strict ⟨some 0, some N⟩ (elemsChars L) vs ∧
-      List.Forall₂ Value.Equiv vs (L.map Lean.Json.toValue) := by
+      List.Forall₂ Value.Equiv vs (L.map JsonLib.Json.toValue) := by
   intro L
   induction L with
   | nil => intro h; exact absurd rfl h
@@ -213,7 +227,7 @@ theorem elementsText_of_forall (N : Nat) : ∀ (L : List Lean.Json), L ≠ [] �
 
 /-- From a derivation for the value of each member of a nonempty list, a derivation of the
 comma-separated join as a `members` production. -/
-theorem membersText_of_forall (N : Nat) : ∀ (L : List (String × Lean.Json)), L ≠ [] →
+theorem membersText_of_forall (N : Nat) : ∀ (L : List (String × JsonLib.Json)), L ≠ [] →
     (∀ p ∈ L, ∃ v, ValueText .strict ⟨some 0, some N⟩ p.2.toText.toList v ∧
       Value.Equiv v p.2.toValue) →
     ∃ ms, MembersText .strict ⟨some 0, some N⟩ (membersChars L) ms ∧
@@ -249,7 +263,7 @@ theorem membersText_of_forall (N : Nat) : ∀ (L : List (String × Lean.Json)), 
 The members are those of a well-formed tree map, whose keys are pairwise distinct as `String`s;
 they are pairwise distinct as `List Char` because `String.toList` is injective. -/
 
-theorem nodup_names_toList (kvs : Std.TreeMap.Raw String Lean.Json) (h : kvs.WF) :
+theorem nodup_names_toList (kvs : Std.TreeMap.Raw String JsonLib.Json) (h : kvs.WF) :
     (kvs.toList.map fun p => p.1.toList).Nodup := by
   have hk : (kvs.toList.map Prod.fst).Nodup := by
     rw [Std.TreeMap.Raw.map_fst_toList_eq_keys]
@@ -265,7 +279,7 @@ theorem nodup_names_toList (kvs : Std.TreeMap.Raw String Lean.Json) (h : kvs.WF)
 /-- The text of a datum of size at most `n` and length at most `N` is a `value` production of
 the strict grammar, within the limits `⟨some 0, some N⟩`, denoting a value equivalent to the
 datum. The two bounds are what makes the statement amenable to induction. -/
-theorem toText_valueText_of_sizeOf_le (N : Nat) : ∀ (n : Nat) (j : Lean.Json), sizeOf j ≤ n →
+theorem toText_valueText_of_sizeOf_le (N : Nat) : ∀ (n : Nat) (j : JsonLib.Json), sizeOf j ≤ n →
     j.WF → j.PrintableNumbers → j.toText.length ≤ N →
     ∃ v, ValueText .strict ⟨some 0, some N⟩ j.toText.toList v ∧ Value.Equiv v j.toValue := by
   intro n
@@ -276,36 +290,36 @@ theorem toText_valueText_of_sizeOf_le (N : Nat) : ∀ (n : Nat) (j : Lean.Json),
     match j with
     | .null =>
       refine ⟨.null, ?_, ?_⟩
-      · rw [Lean.Json.toText_null]
+      · rw [JsonLib.Json.toText_null]
         exact .null_
-      · simp only [Lean.Json.toValue_null]
+      · simp only [JsonLib.Json.toValue_null]
         exact Value.Equiv.null
     | .bool b =>
       refine ⟨.bool b, ?_, ?_⟩
-      · rw [Lean.Json.toText_bool]
+      · rw [JsonLib.Json.toText_bool]
         cases b
         · exact .false_
         · exact .true_
-      · simp only [Lean.Json.toValue_bool]
+      · simp only [JsonLib.Json.toValue_bool]
         exact Value.Equiv.bool b
     | .num m =>
-      rw [Lean.Json.toText_num] at hlen ⊢
+      rw [JsonLib.Json.toText_num] at hlen ⊢
       obtain ⟨d, hd, heq⟩ :=
-        JsonNumber.toString_numberText m (Lean.Json.printableNumbers_num m |>.1 hpn)
+        JsonNumber.toString_numberText m (JsonLib.Json.printableNumbers_num m |>.1 hpn)
       refine ⟨.number d, .number (hd.weaken (weaker_of_le hlen)), ?_⟩
-      simp only [Lean.Json.toValue_num]
+      simp only [JsonLib.Json.toValue_num]
       exact Value.Equiv.number heq
     | .str s =>
-      rw [Lean.Json.toText_str]
+      rw [JsonLib.Json.toText_str]
       obtain ⟨cs, hcs, hst⟩ := renderString_stringText s ""
       refine ⟨.string s.toList, ?_, ?_⟩
       · rw [hcs]
         simpa using ValueText.string hst
-      · simp only [Lean.Json.toValue_str]
+      · simp only [JsonLib.Json.toValue_str]
         exact Value.Equiv.string _
     | .arr elems =>
       rw [toList_toText_arr]
-      rw [Lean.Json.toValue_arr, Array.toList_map]
+      rw [JsonLib.Json.toValue_arr, Array.toList_map]
       have hsub : ∀ e ∈ elems.toList, ∃ v,
           ValueText .strict ⟨some 0, some N⟩ e.toText.toList v ∧ Value.Equiv v e.toValue := by
         intro e hmemL
@@ -313,8 +327,8 @@ theorem toText_valueText_of_sizeOf_le (N : Nat) : ∀ (n : Nat) (j : Lean.Json),
         · have h₁ := List.sizeOf_lt_of_mem hmemL
           have h₂ := sizeOf_arr elems
           omega
-        · exact (Lean.Json.WF_arr elems).1 hwf e (by simpa using hmemL)
-        · exact (Lean.Json.printableNumbers_arr elems).1 hpn e (by simpa using hmemL)
+        · exact (JsonLib.Json.WF_arr elems).1 hwf e (by simpa using hmemL)
+        · exact (JsonLib.Json.printableNumbers_arr elems).1 hpn e (by simpa using hmemL)
         · have hmem : e.toText.toList ∈ elems.toList.map (fun e => e.toText.toList) :=
             List.mem_map_of_mem hmemL
           have := length_le_length_intercalate [','] hmem
@@ -326,7 +340,7 @@ theorem toText_valueText_of_sizeOf_le (N : Nat) : ∀ (n : Nat) (j : Lean.Json),
       cases hL : elems.toList with
       | nil =>
         refine ⟨.array [], ?_, ?_⟩
-        · have : elemsChars ([] : List Lean.Json) = [] := by simp [elemsChars]
+        · have : elemsChars ([] : List JsonLib.Json) = [] := by simp [elemsChars]
           rw [this]
           exact .arrayEmpty Ws.nil Ws.nil Ws.nil Ws.nil
         · simp only [List.map_nil]
@@ -337,12 +351,12 @@ theorem toText_valueText_of_sizeOf_le (N : Nat) : ∀ (n : Nat) (j : Lean.Json),
         exact ⟨.array vs, .array Ws.nil Ws.nil Ws.nil Ws.nil hvs, equiv_array_of_forall₂ hes⟩
     | .obj kvs =>
       rw [toList_toText_obj]
-      rw [Lean.Json.toValue_obj]
-      obtain ⟨hkvs, hwf'⟩ := (Lean.Json.WF_obj kvs).1 hwf
+      rw [JsonLib.Json.toValue_obj]
+      obtain ⟨hkvs, hwf'⟩ := (JsonLib.Json.WF_obj kvs).1 hwf
       have hsub : ∀ p ∈ kvs.toList, ∃ v,
           ValueText .strict ⟨some 0, some N⟩ p.2.toText.toList v ∧ Value.Equiv v p.2.toValue := by
         intro p hp
-        refine ih p.2 ?_ (hwf' p hp) ((Lean.Json.printableNumbers_obj kvs).1 hpn p hp) ?_
+        refine ih p.2 ?_ (hwf' p hp) ((JsonLib.Json.printableNumbers_obj kvs).1 hpn p hp) ?_
         · have h₁ := Std.TreeMap.Raw.sizeOf_lt_of_mem_toList hp
           have h₂ := sizeOf_obj kvs
           omega
@@ -362,7 +376,7 @@ theorem toText_valueText_of_sizeOf_le (N : Nat) : ∀ (n : Nat) (j : Lean.Json),
       cases hL : kvs.toList with
       | nil =>
         refine ⟨.object [], ?_, ?_⟩
-        · have : membersChars ([] : List (String × Lean.Json)) = [] := by simp [membersChars]
+        · have : membersChars ([] : List (String × JsonLib.Json)) = [] := by simp [membersChars]
           rw [this]
           exact .objectEmpty Ws.nil Ws.nil Ws.nil Ws.nil
         · simp only [List.map_nil]
@@ -383,35 +397,35 @@ theorem toText_valueText_of_sizeOf_le (N : Nat) : ∀ (n : Nat) (j : Lean.Json),
 /-- The reference printer writes a `value` production of the strict grammar of RFC 8259
 denoting the datum (up to `Value.Equiv`). The limits record that the text contains no exponent
 part without minus sign and, trivially, no more fraction digits than characters. -/
-theorem toText_valueText (j : Lean.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
+theorem toText_valueText (j : JsonLib.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
     ∃ v, ValueText .strict ⟨some 0, some j.toText.length⟩ j.toText.toList v ∧
       Value.Equiv v j.toValue :=
   toText_valueText_of_sizeOf_le _ (sizeOf j) j (Nat.le_refl _) hj hp (Nat.le_refl _)
 
 /-- **T4**, validity of the printer: `compress` writes a JSON text of the strict grammar
 denoting the datum. -/
-theorem compress_jsonText' (j : Lean.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
-    ∃ v, JsonText .strict ⟨some 0, some (JsonImpl.Json.compress j).length⟩
-      (JsonImpl.Json.compress j).toList v ∧ Value.Equiv v j.toValue := by
+theorem compress_jsonText' (j : JsonLib.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
+    ∃ v, JsonText .strict ⟨some 0, some (JsonLib.Json.compress j).length⟩
+      (JsonLib.Json.compress j).toList v ∧ Value.Equiv v j.toValue := by
   rw [compress_eq_toText]
   obtain ⟨v, hv, he⟩ := toText_valueText j hj hp
   exact ⟨v, ⟨[], j.toText.toList, [], Ws.nil, Ws.nil, by simp, hv⟩, he⟩
 
-/-- The statement of **T4** as it is worded in `LeanJsonVerif.Theorems`, with the abbreviation
-`compress` in place of `JsonImpl.Json.compress`. -/
-example (j : Lean.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
+/-- The statement of **T4** as it is worded in `JsonVerif.Theorems`, with the abbreviation
+`compress` in place of `JsonLib.Json.compress`. -/
+example (j : JsonLib.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
     ∃ v, JsonText .strict ⟨some 0, some (compress j).length⟩ (compress j).toList v ∧
       Value.Equiv v j.toValue := compress_jsonText' j hj hp
 
 /-! ## Spot checks
 
 The shape of the statement is checked against the printer on a few data, parsed from texts by
-the toolchain's parser; the checks are evaluated whenever this file is elaborated. -/
+`JsonLib`'s parser; the checks are evaluated whenever this file is elaborated. -/
 
-#guard (Lean.Json.parse "[1, \"a\\nb\"]").map Lean.Json.toText == .ok "[1,\"a\\nb\"]"
-#guard (Lean.Json.parse "{\"b\":2,\"a\":[]}").map Lean.Json.toText == .ok "{\"a\":[],\"b\":2}"
-#guard (Lean.Json.parse "[[],{},[{}]]").map Lean.Json.toText == .ok "[[],{},[{}]]"
-#guard (Lean.Json.parse "1.500").map Lean.Json.toText == .ok "1.5"
+#guard (JsonLib.Json.parse "[1, \"a\\nb\"]").map JsonLib.Json.toText == .ok "[1,\"a\\nb\"]"
+#guard (JsonLib.Json.parse "{\"b\":2,\"a\":[]}").map JsonLib.Json.toText == .ok "{\"a\":[],\"b\":2}"
+#guard (JsonLib.Json.parse "[[],{},[{}]]").map JsonLib.Json.toText == .ok "[[],{},[{}]]"
+#guard (JsonLib.Json.parse "1.500").map JsonLib.Json.toText == .ok "1.5"
 
-end LeanJsonVerif
+end JsonVerif
 
