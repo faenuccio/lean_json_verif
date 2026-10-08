@@ -1,7 +1,7 @@
-# JsonExamples
+# Examples
 
 Usage examples of `JsonLib`, one topic per file. Every claim in them is checked with `#guard`
-when the library is built (`lake build JsonExamples`, part of the default build and of CI), so
+when the library is built (`lake build Examples`, part of the default build and of CI), so
 the examples cannot drift from the library.
 
 | File | Topic |

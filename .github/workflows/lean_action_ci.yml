@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  # Builds every default target: JsonGrammar, JsonSpecTests, JsonLib (with JsonLib.Interop),
-  # JsonExamples (whose `#guard`s are checked during the build) and JsonVerif.
+  # Builds every default target: Grammar, SpecTests, JsonLib (with JsonLib.Interop),
+  # Examples (whose `#guard`s are checked during the build) and Verif.
   build:
     runs-on: ubuntu-latest
     steps:
@@ -22,6 +22,6 @@ jobs:
         with:
           build: false
       - name: Build the corpus theorems
-        run: lake build JsonSpecTests
+        run: lake build SpecTests
       - name: Summary of the generated theorems
-        run: lake build JsonSpecTests --log-level=info 2>&1 | grep "theorems generated" || true
+        run: lake build SpecTests --log-level=info 2>&1 | grep "theorems generated" || true

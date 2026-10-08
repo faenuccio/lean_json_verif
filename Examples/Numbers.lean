@@ -13,7 +13,7 @@ meta import JsonLib
 
 open JsonLib
 
-namespace JsonExamples.Numbers
+namespace Examples.Numbers
 
 /-- The number of a parsed text, or `none`. -/
 def numberOf (s : String) : Option JsonNumber :=
@@ -65,4 +65,4 @@ numbers and integers coerce. -/
 #guard (⟨15, 1⟩ : JsonNumber) < ⟨2, 0⟩
 #guard compare (⟨15, 1⟩ : JsonNumber) ⟨150, 2⟩ == .eq
 
-end JsonExamples.Numbers
+end Examples.Numbers

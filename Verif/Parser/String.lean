@@ -7,8 +7,8 @@ consumes, and returns the accumulated text. A character is copied verbatim when 
 U+0020, and a reverse solidus starts an escape, read by the parser's `escapedChar` (which in
 turn uses `hexChar` and `finishSurrogatePair`). Raw control characters below U+0020 are rejected.
 
-This file verifies `strCore` against `JsonGrammar.CharsText` and `str` against
-`JsonGrammar.StringText` (RFC 8259 §7, see `JsonGrammar.Chars`), in the two directions:
+This file verifies `strCore` against `Grammar.CharsText` and `str` against
+`Grammar.StringText` (RFC 8259 §7, see `Grammar.Chars`), in the two directions:
 
 * soundness (`strCore_sound`, `str_sound`): whatever `str` accepts is a `string` production of
   the liberal grammar denoting the returned text;
@@ -25,17 +25,17 @@ parser never fails on an unpaired surrogate: `escapedChar` runs `finishSurrogate
 escape is re-read from the start (a lone high surrogate escape followed by a complete pair
 yields U+FFFD followed by the scalar value of the pair).
 
-The specifications are Hoare triples for `Std.Internal.Parsec` (see `JsonVerif.Parsec.WP`)
+The specifications are Hoare triples for `Std.Internal.Parsec` (see `Verif.Parsec.WP`)
 whose pre- and postconditions speak about the remaining input `rest it : List Char`
-(`JsonVerif.Parsec.Rest`).
+(`Verif.Parsec.Rest`).
 
 Structure:
 
 * `Spec.hexChar_rest` (and its total form `Spec.hexChar_cons`): one hexadecimal digit, with its
-  value (`JsonGrammar.hexVal`);
+  value (`Grammar.hexVal`);
 * `Spec.finishSurrogatePair_not`, `Spec.finishSurrogatePair_escape` and the two-sided
   `Spec.finishSurrogatePair_strong`: the continuation of a surrogate pair, which succeeds exactly
-  on a low surrogate escape (`JsonGrammar.StartsWithLowSurrogateEscape`);
+  on a low surrogate escape (`Grammar.StartsWithLowSurrogateEscape`);
 * `EscapeDenotes`, `escapedChar_sound` and the five `escapedChar_complete_*` lemmas: one `char`
   production after the reverse solidus;
 * `strCore_sound`, `strCore_complete` and the corollaries `str_sound`, `str_complete`.
@@ -46,7 +46,7 @@ with `strCore.eq_1`, inside a strong induction on the length of the remaining in
 -/
 module
 
-public import JsonVerif.Parsec.Rest
+public import Verif.Parsec.Rest
 public import JsonLib.Parser
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
@@ -55,9 +55,9 @@ import all Init.Data.Repr
 
 @[expose] public section
 
-namespace JsonVerif
+namespace Verif
 
-open JsonGrammar JsonLib.Json.Parser Std.Do Std.Internal.Parsec Std.Internal.Parsec.String
+open Grammar JsonLib.Json.Parser Std.Do Std.Internal.Parsec Std.Internal.Parsec.String
 
 /-! ## Hexadecimal digits -/
 
@@ -215,7 +215,7 @@ private theorem toNat_or3 (u2 u3 u4 : UInt16)
   omega
 
 /-- The scalar value computed by `finishSurrogatePair` from a high surrogate `x` and the twelve
-low bits `y` of a low surrogate is `JsonGrammar.surrogateVal`. -/
+low bits `y` of a low surrogate is `Grammar.surrogateVal`. -/
 private theorem toNat_surrogate (x y : UInt32)
     (h1 : 55296 ≤ x.toNat) (h2 : x.toNat ≤ 56319) (h3 : 3072 ≤ y.toNat) (h4 : y.toNat ≤ 4095) :
     (((x &&& 1023) <<< 10 ||| y &&& 1023) + 65536).toNat
@@ -429,7 +429,7 @@ private theorem surrogateVal_bounds {hi lo : Nat} (hhi : IsHighSurrogate hi)
   omega
 
 set_option maxRecDepth 100000 in
-/-- The scalar value that `finishSurrogatePair` computes is `JsonGrammar.surrogateVal`. -/
+/-- The scalar value that `finishSurrogatePair` computes is `Grammar.surrogateVal`. -/
 private theorem charVal_eq (hi : UInt16) (hhi : IsHighSurrogate hi.toNat) {a b c d : Char}
     (hva : hexVal a = 13) (hb : IsHexDig b) (hc : IsHexDig c) (hd : IsHexDig d)
     {u2 u3 u4 : UInt16} (h2 : u2.toNat = hexVal b) (h3 : u3.toNat = hexVal c)
@@ -1245,4 +1245,4 @@ theorem str_complete {m : Mode} {body t : List Char} (h : CharsText m body t)
   triple_mono (strCore_complete h rest₀ "")
     (fun _ _ hr => ⟨hr.1, fun hm => by simpa using congrArg String.toList (hr.2 hm)⟩)
 
-end JsonVerif
+end Verif

@@ -13,7 +13,7 @@ meta import JsonLib
 
 open JsonLib
 
-namespace JsonExamples.Files
+namespace Examples.Files
 
 structure Settings where
   theme : String
@@ -59,4 +59,4 @@ def streamRoundTrip (j : Json) : IO Json := do
   let j := json% { a : [1, 2, 3], b : "x" }
   unless (← streamRoundTrip j) == j do throw (IO.userError "stream round trip failed")
 
-end JsonExamples.Files
+end Examples.Files

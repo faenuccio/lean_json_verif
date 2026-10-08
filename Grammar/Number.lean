@@ -15,7 +15,7 @@ zero = %x30                ; 0
 ```
 
 "An implementation may set limits on the range and precision of numbers accepted." (§6) The
-relation `NumberText L cs d` takes the limits `L` as a parameter (see `JsonGrammar.Basic`).
+relation `NumberText L cs d` takes the limits `L` as a parameter (see `Grammar.Basic`).
 
 The decimal denoted by the text `[-] I [. F] [e ±X]` has mantissa `±(digits of I followed by
 those of F)` and scale `|F|`, shifted by the exponent: `e−X` increases the scale by `X`; `e+X`
@@ -25,12 +25,12 @@ with `X ≤ |F|` decreases it by `X`; `e+X` with `X > |F|` multiplies the mantis
 -/
 module
 
-public import JsonGrammar.Value
-public import JsonGrammar.Chars
+public import Grammar.Value
+public import Grammar.Chars
 
 @[expose] public section
 
-namespace JsonGrammar
+namespace Grammar
 
 /-- The natural number written by a list of decimal digits (most significant first). -/
 def digitsVal (ds : List Char) : Nat := Nat.ofDigitChars 10 ds 0
@@ -76,7 +76,7 @@ as described in the header of this file. If `cs` is not a well-formed number tex
 for the other decimals equivalent to it under `Decimal.Equiv` (thus `NumberText L "1.0" ⟨10, 1⟩`
 holds whereas `NumberText L "1.0" ⟨1, 0⟩` does not). The relation is therefore the graph of a
 partial function from texts to decimals; uniqueness of `d` is the theorem `NumberText.unique`
-in `JsonGrammar.Decide.Complete`, and the decision procedure `checkNumber` of `JsonGrammar.Decide`
+in `Grammar.Decide.Complete`, and the decision procedure `checkNumber` of `Grammar.Decide`
 computes that function.
 
 The relation is defined as an inductive predicate with a single introduction rule rather than as
@@ -110,4 +110,4 @@ theorem NumberText.weaken {L L' : Limits} (hL : Limits.Weaker L L') {cs : List C
     exact .mk neg int fracPart frac expPart exp hint hfrac hexp (hL.2 _ hfracLimit)
       (fun hpos => hL.1 _ (hexpLimit hpos))
 
-end JsonGrammar
+end Grammar

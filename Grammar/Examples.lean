@@ -5,13 +5,13 @@ A few derivations, checked at compile time, showing that the grammar admits the 
 -/
 module
 
-public import JsonGrammar.Grammar
-public import JsonGrammar.Weakening
+public import Grammar.Grammar
+public import Grammar.Weakening
 import all Init.Data.Nat.ToString
 
 @[expose] public section
 
-namespace JsonGrammar.Examples
+namespace Grammar.Examples
 
 open Value
 
@@ -73,4 +73,4 @@ example : ValueText .liberal Limits.none
       (.single (w₁ := []) (w₂ := []) hk Ws.nil Ws.nil h2))
     ⟨by decide, by simp, by simp⟩
 
-end JsonGrammar.Examples
+end Grammar.Examples

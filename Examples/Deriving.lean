@@ -21,7 +21,7 @@ meta import JsonLib
 
 open JsonLib
 
-namespace JsonExamples.Deriving
+namespace Examples.Deriving
 
 /-! ## Structures -/
 
@@ -88,4 +88,4 @@ def tree : Tree := .node (.node .leaf 1 .leaf) 2 .leaf
   == "{\"node\":{\"left\":{\"node\":{\"left\":\"leaf\",\"right\":\"leaf\",\"value\":1}},\"right\":\"leaf\",\"value\":2}}"
 #guard (fromJson? (toJson tree) : Except String Tree).toOption == some tree
 
-end JsonExamples.Deriving
+end Examples.Deriving

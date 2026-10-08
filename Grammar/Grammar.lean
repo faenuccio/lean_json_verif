@@ -22,7 +22,7 @@ array = begin-array [ value *( value-separator value ) ] end-array
 "The names within an object SHOULD be unique. […] When the names within an object are not
 unique, the behavior of software that receives such an object is unpredictable." (§4)
 
-The relations below carry the mode `m` and the limits `L` of `JsonGrammar.Basic`. In `strict` mode
+The relations below carry the mode `m` and the limits `L` of `Grammar.Basic`. In `strict` mode
 the names of an object must be pairwise distinct and the object denotes its member list; in
 `liberal` mode repeated names are admitted and the object denotes any selection of one member
 per name (`Select`). The whitespace of `begin-array`, `end-array`, `value-separator`,
@@ -34,13 +34,13 @@ are explained in `docs/documentation/grammar.md`.
 -/
 module
 
-public import JsonGrammar.Value
-public import JsonGrammar.Chars
-public import JsonGrammar.Number
+public import Grammar.Value
+public import Grammar.Chars
+public import Grammar.Number
 
 @[expose] public section
 
-namespace JsonGrammar
+namespace Grammar
 
 /-- `%x20 / %x09 / %x0A / %x0D`. -/
 def IsWs (c : Char) : Prop := c = ' ' ∨ c = '\t' ∨ c = '\n' ∨ c = '\x0d'
@@ -138,4 +138,4 @@ def JsonText (m : Mode) (L : Limits) (cs : List Char) (v : Value) : Prop :=
 texts admitted by the grammar of the RFC are admitted). -/
 def IsJsonText (L : Limits) (cs : List Char) : Prop := ∃ v, JsonText .liberal L cs v
 
-end JsonGrammar
+end Grammar

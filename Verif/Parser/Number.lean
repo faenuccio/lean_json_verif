@@ -2,7 +2,7 @@
 # The number parser reads exactly the `number` productions
 
 The number parser of `JsonLib.Json.Parser` is verified against
-the relation `JsonGrammar.NumberText` of RFC 8259 §6 (RFC: Request for Comments, the series of the
+the relation `Grammar.NumberText` of RFC 8259 §6 (RFC: Request for Comments, the series of the
 IETF, the Internet Engineering Task Force, in which the JSON standard is published; JSON:
 JavaScript Object Notation). The main results are
 
@@ -10,7 +10,7 @@ JavaScript Object Notation). The main results are
   implementation limits `implLimits`, and the decimal it denotes is *exactly*
   `⟨mantissa, exponent⟩` of the returned `JsonLib.JsonNumber` (equality, not `Decimal.Equiv`);
 * `num_complete`: on a `number` production within the limits, followed by a text that begins with
-  a delimiter (`JsonGrammar.Delimited`: nothing, whitespace, `,`, `]` or `}`), `num` succeeds,
+  a delimiter (`Grammar.Delimited`: nothing, whitespace, `,`, `]` or `}`), `num` succeeds,
   consumes exactly the production and returns exactly the denoted decimal.
 
 The parser is exact because `numWithDecimals` computes `±(digits of int ++ frac)` with scale
@@ -39,11 +39,11 @@ be inverted in the completeness proofs.
 -/
 module
 
-public import JsonVerif.Parsec.Rest
-public import JsonVerif.Json.Value
+public import Verif.Parsec.Rest
+public import Verif.Json.Value
 -- for the `#guard` checks, which run code at elaboration time
 meta import Batteries
-meta import JsonGrammar
+meta import Grammar
 meta import JsonLib
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
@@ -52,9 +52,9 @@ import all Init.Data.Repr
 
 @[expose] public section
 
-namespace JsonVerif
+namespace Verif
 
-open JsonGrammar JsonLib.Json.Parser Std.Do
+open Grammar JsonLib.Json.Parser Std.Do
 open Std.Internal.Parsec Std.Internal.Parsec.String
 
 /-! ### Digits -/
@@ -610,7 +610,7 @@ limits, denoting exactly the decimal `⟨mantissa, exponent⟩` returned. -/
 theorem num_sound (cs : List Char) :
     ⦃fun it => ⌜rest it = cs⌝⦄ num
       ⦃⇓? n it' => ⌜∃ ns, cs = ns ++ rest it' ∧
-        NumberText JsonVerif.implLimits ns ⟨n.mantissa, n.exponent⟩⌝⦄ := by
+        NumberText Verif.implLimits ns ⟨n.mantissa, n.exponent⟩⌝⦄ := by
   unfold num
   mvcgen -trivial [numWithDecimals_sound, exponent_sound]
   all_goals (mleave; intros)
@@ -620,11 +620,11 @@ theorem num_sound (cs : List Char) :
   refine ⟨(if neg then ['-'] else []) ++ int ++ fracPart ++ expPart, ?_, ?_⟩
   · rw [← h0, hcs, hcs']
     simp only [List.append_assoc]
-  · have hnt := NumberText.mk (L := JsonVerif.implLimits) neg int fracPart frac expPart exp
+  · have hnt := NumberText.mk (L := Verif.implLimits) neg int fracPart frac expPart exp
       hint hfrac hexp (Limits.within_some.2 hlim) (fun h => Limits.within_some.2 (hlimE h))
     rwa [hval', hval, ← ofParts_applyExp]
 
-/-- A delimiter (`JsonGrammar.Delimited`) is not a digit, `.`, `e` or `E`. -/
+/-- A delimiter (`Grammar.Delimited`) is not a digit, `.`, `e` or `E`. -/
 theorem Delimited.head_not {rest₀ : List Char} (hd : Delimited rest₀) {c : Char}
     (hc : rest₀.head? = some c) : ¬ IsDigit c ∧ c ≠ '.' ∧ c ≠ 'e' ∧ c ≠ 'E' := by
   rcases hd c hc with hw | rfl | rfl | rfl
@@ -650,7 +650,7 @@ theorem expPart_append_head {expPart rest₀ : List Char} {exp : Int}
 by a delimited text, `num` succeeds, consumes exactly the production and returns exactly the
 denoted decimal. -/
 theorem num_complete {ns rest₀ : List Char} {d : Decimal}
-    (h : NumberText JsonVerif.implLimits ns d) (hd : Delimited rest₀) :
+    (h : NumberText Verif.implLimits ns d) (hd : Delimited rest₀) :
     ⦃fun it => ⌜rest it = ns ++ rest₀⌝⦄ num
       ⦃⇓ n it' => ⌜rest it' = rest₀ ∧ n.mantissa = d.mantissa ∧ n.exponent = d.scale⌝⦄ := by
   cases h with
@@ -708,4 +708,4 @@ private def ofDecimal (d : Decimal) : Option (Int × Nat) := some (d.mantissa, d
 #guard evalNum "1." == none
 #guard evalNum "1e" == none
 
-end JsonVerif
+end Verif

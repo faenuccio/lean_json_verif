@@ -1,9 +1,9 @@
 /-
 # Soundness of the decision procedure
 
-Every value returned by the checker of `JsonGrammar.Decide` is denoted by the text according to the
+Every value returned by the checker of `Grammar.Decide` is denoted by the text according to the
 grammar of RFC 8259 (Request for Comments 8259, whose grammar is written in Augmented
-Backus–Naur Form, ABNF) as formalised in `JsonGrammar.Grammar`: `check m L cs = some v → JsonText
+Backus–Naur Form, ABNF) as formalised in `Grammar.Grammar`: `check m L cs = some v → JsonText
 m L cs v` (`check_sound`). Each checking function has a soundness lemma of the same shape,
 stating that the text it consumed is a production of the grammar denoting the returned value and
 that the remainder it returns is exactly what follows that production. The proofs are by
@@ -11,15 +11,15 @@ induction on the fuel (`checkStringFuel`, `checkElements`, `checkMembers`, `chec
 case analysis on the text (the number checkers).
 
 The file begins with the facts about whitespace splitting (`takeWs`, `skipWs`) that the
-soundness proof needs and that the completeness proof (`JsonGrammar.Decide.Complete`) will reuse.
+soundness proof needs and that the completeness proof (`Grammar.Decide.Complete`) will reuse.
 -/
 module
 
-public import JsonGrammar.Decide
+public import Grammar.Decide
 
 @[expose] public section
 
-namespace JsonGrammar
+namespace Grammar
 
 /-! ## Whitespace -/
 
@@ -634,4 +634,4 @@ theorem isJsonText_of_check {L : Limits} {cs : List Char} (h : (check .liberal L
   obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
   exact ⟨v, check_sound hv⟩
 
-end JsonGrammar
+end Grammar

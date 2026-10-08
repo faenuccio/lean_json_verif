@@ -14,7 +14,7 @@ meta import JsonLib
 
 open JsonLib
 
-namespace JsonExamples.Instances
+namespace Examples.Instances
 
 /-- A point in the plane, encoded as a two-element array `[x, y]` rather than as an object. -/
 structure Point where
@@ -83,4 +83,4 @@ itself, so they compose. -/
 #guard (fromJson? (Json.arr #[.null, 3]) : Except String (Array (Option Nat))).toOption
   == some #[none, some 3]
 
-end JsonExamples.Instances
+end Examples.Instances

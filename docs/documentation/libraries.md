@@ -1,7 +1,7 @@
 # The rationale for the four libraries of the repository
 
 *Question (17 September 2026).* Explain the rationale for having four folders: `JsonImpl`,
-`JsonGrammar`, `JsonSpecTests` and `LeanJsonVerif`.
+`Grammar`, `SpecTests` and `LeanJsonVerif`.
 
 The rationale is that a verification involves three objects of different standing, and a fourth
 arises from the question of how the standard itself is to be trusted. Each library corresponds to
@@ -12,11 +12,11 @@ one of these, and the import relation between them records their standing exactl
 A verification has a subject, a standard, and a proof that the subject meets the standard.
 `JsonImpl` is the subject: the parser and the printers, textually identical to the toolchain
 apart from the termination annotations and the one recorded change to `render`, together with
-the order-theoretic instances that the re-declarations need. `JsonGrammar` is the standard: the
+the order-theoretic instances that the re-declarations need. `Grammar` is the standard: the
 grammar of RFC 8259 as derivation relations, the values, and the equivalences. `LeanJsonVerif`
 is the proof: the theorems relating the two. The imports make the separation enforceable rather
-than merely conventional. `JsonGrammar` imports nothing of `Lean.Data.Json` and nothing of
-`JsonImpl`; `JsonImpl` imports nothing of `JsonGrammar`; `LeanJsonVerif` imports both.
+than merely conventional. `Grammar` imports nothing of `Lean.Data.Json` and nothing of
+`JsonImpl`; `JsonImpl` imports nothing of `Grammar`; `LeanJsonVerif` imports both.
 Consequently the specification cannot borrow a notion from the implementation, and the
 implementation cannot be shaped by the specification.
 
@@ -38,22 +38,22 @@ serve to verify a different JSON library without change.
 ## Why the tests of the specification form a fourth library
 
 Since the specification is the part that must be believed rather than proved, the only means of
-gaining confidence in it is to confront it with an external authority. `JsonSpecTests` does
+gaining confidence in it is to confront it with an external authority. `SpecTests` does
 this. Its corpus is the `test_parsing` directory of the JSONTestSuite, three hundred and twenty
 files whose names begin with `y_` for texts that every conforming parser must accept, `n_` for
 texts it must reject, and `i_` for texts whose treatment the RFC leaves to the implementation. A
 command in `Command.lean` reads the directory at elaboration time and generates one theorem per
-file, stating that the text is, or is not, a JSON text according to `JsonGrammar`; each theorem is
+file, stating that the text is, or is not, a JSON text according to `Grammar`; each theorem is
 proved by `decide`, which runs the decision procedure `check` in the kernel, a procedure that
-`JsonGrammar.Decide.Sound` and `JsonGrammar.Decide.Complete` prove sound and complete against the
+`Grammar.Decide.Sound` and `Grammar.Decide.Complete` prove sound and complete against the
 grammar. For the `i_` files the table `Expected.lean` records the outcome that the formalised
 grammar gives in liberal and, where meaningful, in strict mode, so that the two modes of the
 specification are exercised against real texts.
 
-Four considerations make this a separate library rather than a part of `JsonGrammar`.
+Four considerations make this a separate library rather than a part of `Grammar`.
 
-- It tests the specification and does not belong to it. Its subject is `JsonGrammar`, its
-  authority is the test suite's expectations, and it imports `JsonGrammar` alone; a reader auditing
+- It tests the specification and does not belong to it. Its subject is `Grammar`, its
+  authority is the test suite's expectations, and it imports `Grammar` alone; a reader auditing
   the specification should not have to read it, and a failure in it indicates a defect in the
   specification or in the corpus, not in the implementation.
 - Its cost is of a different order. Deciding validity of three hundred texts inside the kernel
@@ -69,9 +69,9 @@ Four considerations make this a separate library rather than a part of `JsonGram
   two uses apart keeps the two questions apart: whether the specification agrees with the
   community's understanding of the RFC, and whether the copy agrees with the toolchain.
 
-In sum, the import relation is a small directed graph: `LeanJsonVerif` points to `JsonGrammar` and
-`JsonImpl`; `JsonSpecTests` points to `JsonGrammar`; the executable points to `JsonImpl` and to the
-toolchain; and `JsonGrammar` and `JsonImpl` point to nothing in the repository. The trusted part is
-`JsonGrammar` and the fidelity of `JsonImpl`; `JsonSpecTests` is the evidence for the first, the
+In sum, the import relation is a small directed graph: `LeanJsonVerif` points to `Grammar` and
+`JsonImpl`; `SpecTests` points to `Grammar`; the executable points to `JsonImpl` and to the
+toolchain; and `Grammar` and `JsonImpl` point to nothing in the repository. The trusted part is
+`Grammar` and the fidelity of `JsonImpl`; `SpecTests` is the evidence for the first, the
 diff and the executable are the evidence for the second, and `LeanJsonVerif` is the part that
 needs no trust at all.

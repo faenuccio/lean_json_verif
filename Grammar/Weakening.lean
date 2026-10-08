@@ -7,11 +7,11 @@ Both are instances of `ValueText.weaken`.
 -/
 module
 
-public import JsonGrammar.Grammar
+public import Grammar.Grammar
 
 @[expose] public section
 
-namespace JsonGrammar
+namespace Grammar
 
 mutual
 
@@ -65,4 +65,4 @@ theorem IsJsonText.of_limits {L : Limits} {cs : List Char} (h : IsJsonText L cs)
   let ⟨v, hv⟩ := h
   ⟨v, hv.of_limits⟩
 
-end JsonGrammar
+end Grammar

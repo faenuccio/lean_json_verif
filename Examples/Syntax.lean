@@ -12,7 +12,7 @@ meta import JsonLib
 
 open JsonLib
 
-namespace JsonExamples.Syntax
+namespace Examples.Syntax
 
 def literal : Json := json% {
   name : "Ada",
@@ -43,4 +43,4 @@ a `Lean.Json`, convert: `(json% …).toLean`, with `JsonLib.Interop` (see `Inter
 
 #guard (json% [1, null]).compress == "[1,null]"
 
-end JsonExamples.Syntax
+end Examples.Syntax

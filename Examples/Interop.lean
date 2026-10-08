@@ -26,7 +26,7 @@ meta import JsonLib.Interop
 open Lean hiding Json ToJson toJson FromJson fromJson?
 open JsonLib
 
-namespace JsonExamples.Interop
+namespace Examples.Interop
 
 /-! ## Converting values -/
 
@@ -73,4 +73,4 @@ def coreValue : Lean.Json := (json% {a : 1}).toLean
 
 #guard coreValue == Lean.Json.mkObj [("a", 1)]
 
-end JsonExamples.Interop
+end Examples.Interop

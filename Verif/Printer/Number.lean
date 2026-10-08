@@ -5,7 +5,7 @@
 `m / 10^e`, a fraction part made of the remaining digits with the trailing zeros stripped, and,
 when `e` exceeds the number of digits of `m` by more than nine, a negative exponent part that
 keeps the text short. This file proves that the text is a `number` production of RFC 8259
-(`JsonGrammar.NumberText`) denoting a decimal equivalent to `⟨m, e⟩` (`JsonGrammar.Decimal.Equiv`) —
+(`Grammar.NumberText`) denoting a decimal equivalent to `⟨m, e⟩` (`Grammar.Decimal.Equiv`) —
 with one exception, which is a genuine defect of the printer, inherited from Lean core:
 
 * `⟨0, e⟩` with `e > 10` prints as `0.e-1`, `0.e-2`, …: the fraction part is empty, which the
@@ -35,7 +35,7 @@ The proof has three layers.
 -/
 module
 
-public import JsonVerif.Basic
+public import Verif.Basic
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
 import all Init.Data.Nat.ToString
@@ -45,9 +45,9 @@ import all Init.Data.Int.Repr
 
 @[expose] public section
 
-namespace JsonVerif
+namespace Verif
 
-open JsonGrammar
+open Grammar
 
 /-! `countDigits` and its inner loop, under their short names. -/
 open JsonLib.JsonNumber (countDigits countDigits.loop)
@@ -682,4 +682,4 @@ theorem JsonNumber.mem_toString (n : JsonLib.JsonNumber) (hn : n.mantissa ≠ 0 
             · exact .inl rfl
             · exact .inr (.inl (hds c hc))
 
-end JsonVerif
+end Verif

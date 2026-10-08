@@ -1,4 +1,4 @@
-# `JsonGrammar`: the inherent notion of JSON according to RFC 8259
+# `Grammar`: the inherent notion of JSON according to RFC 8259
 
 This library formalises the grammar of [RFC 8259](https://datatracker.ietf.org/doc/html/rfc8259)
 and the values that JSON texts denote. It does not depend on any implementation of a parser or a
@@ -88,7 +88,7 @@ the graph of a partial function from texts to decimals.
   Validity is decidable. The computable checker `check m L cs` returns a value exactly when the
   text has a derivation, and is proved both sound and complete against the grammar; hence the
   instances `Decidable (IsJsonText L cs)` and `Decidable (∃ v, JsonText m L cs v)`, with which
-  `by decide` settles a concrete text. The library `JsonSpecTests` uses them to certify the
+  `by decide` settles a concrete text. The library `SpecTests` uses them to certify the
   specification against a standard test suite. S1 is a corollary of completeness.
 
 Not yet proved: **S3** (every value with pairwise distinct object names is denoted by some text).

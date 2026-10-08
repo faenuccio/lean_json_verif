@@ -1,7 +1,7 @@
 /-
 # The expectation table of the test corpus
 
-The corpus in `JsonSpecTests/corpus/` is the directory `test_parsing/` of the JSONTestSuite
+The corpus in `SpecTests/corpus/` is the directory `test_parsing/` of the JSONTestSuite
 (https://github.com/nst/JSONTestSuite, MIT licence; see `corpus/SOURCE.txt` for the commit).
 The name of each file begins with a prefix stating the expected outcome:
 
@@ -9,11 +9,11 @@ The name of each file begins with a prefix stating the expected outcome:
   Comments 8259, "The JavaScript Object Notation (JSON) Data Interchange Format");
 * `n_`: the text must be rejected;
 * `i_`: the outcome is implementation-defined. For these files the table `iExpected` below gives
-  the outcome decided from the grammar of RFC 8259 as formalised in `JsonGrammar`, in liberal mode
-  (`JsonGrammar.IsJsonText JsonGrammar.Limits.none`) and, when meaningful, in strict mode
-  (`∃ v, JsonGrammar.JsonText .strict JsonGrammar.Limits.none _ v`).
+  the outcome decided from the grammar of RFC 8259 as formalised in `Grammar`, in liberal mode
+  (`Grammar.IsJsonText Grammar.Limits.none`) and, when meaningful, in strict mode
+  (`∃ v, Grammar.JsonText .strict Grammar.Limits.none _ v`).
 
-The grammar of `JsonGrammar` is over `List Char`, that is, over sequences of Unicode scalar values
+The grammar of `Grammar` is over `List Char`, that is, over sequences of Unicode scalar values
 (RFC 8259 §8.1 prescribes UTF-8 (Unicode Transformation Format, 8-bit) for interchange but places
 the encoding outside the grammar). A file whose bytes are not valid UTF-8 cannot be represented as
 a Lean `String`; it is outside the model and is skipped. The skipped files are listed here so that
@@ -23,10 +23,10 @@ module
 
 @[expose] public section
 
-namespace JsonSpecTests
+namespace SpecTests
 
 /-- The expected outcome of an implementation-defined (`i_`) test file: whether the text is a JSON
-text of RFC 8259 (liberal mode, `JsonGrammar.IsJsonText JsonGrammar.Limits.none`), and, when the strict
+text of RFC 8259 (liberal mode, `Grammar.IsJsonText Grammar.Limits.none`), and, when the strict
 mode is also tested, whether it is a JSON text in strict mode. -/
 structure IExpected where
   /-- Is the text a JSON text in liberal mode (that is, according to the grammar of RFC 8259)? -/
@@ -39,14 +39,14 @@ structure IExpected where
 skipped because its bytes are not valid UTF-8. Every `i_` file of the corpus must appear here.
 
 **Numbers** (`i_number_*`). RFC 8259 §6: "An implementation may set limits on the range and
-precision of numbers accepted." Under `JsonGrammar.Limits.none` no limit is imposed, so every
+precision of numbers accepted." Under `Grammar.Limits.none` no limit is imposed, so every
 syntactically correct number is accepted, however large its exponent or mantissa. All these
 texts are well-formed numbers inside an array, so they are JSON texts in both modes.
 
 **Unpaired surrogate escapes** (`i_object_key_lone_2nd_surrogate`, `i_string_*surrogate*`).
 RFC 8259 §8.2: the grammar "allows member names and string values to contain bit sequences that
 cannot encode Unicode characters; for example, `"\uDEAD"` (a single unpaired UTF-16 surrogate)".
-In `JsonGrammar` such an escape is admitted in liberal mode (constructors `CharsText.loneHigh` and
+In `Grammar` such an escape is admitted in liberal mode (constructors `CharsText.loneHigh` and
 `CharsText.loneLow`) and excluded in strict mode. So: liberal `true`, strict `false`. Each case:
 * `i_object_key_lone_2nd_surrogate` `{"\uDFAA":0}`: a lone low surrogate in a member name.
 * `i_string_1st_surrogate_but_2nd_missing` `["\uDADA"]`: a lone high surrogate.
@@ -170,4 +170,4 @@ def expected (fileName : String) : Expected :=
     | none => .unknown
   else .unknown
 
-end JsonSpecTests
+end SpecTests

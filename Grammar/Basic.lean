@@ -19,7 +19,7 @@ module
 
 @[expose] public section
 
-namespace JsonGrammar
+namespace Grammar
 
 /-- The treatment of the points left undetermined by RFC 8259 (see the file header). -/
 inductive Mode where
@@ -73,4 +73,4 @@ theorem weaker_none (L : Limits) : Weaker L none :=
 
 end Limits
 
-end JsonGrammar
+end Grammar

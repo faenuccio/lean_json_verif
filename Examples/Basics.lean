@@ -13,7 +13,7 @@ meta import JsonLib
 
 open JsonLib
 
-namespace JsonExamples.Basics
+namespace Examples.Basics
 
 /-! ## Parsing -/
 
@@ -41,7 +41,7 @@ def doc : Json :=
 /-! ## Round trip
 
 Printing and parsing back gives the same value. For the compact printer this is a theorem of
-`JsonVerif` (`parse_compress`), not just a test. -/
+`Verif` (`parse_compress`), not just a test. -/
 
 #guard (Json.parse doc.compress).toOption == some doc
 
@@ -77,4 +77,4 @@ def nameAndFirstLanguage (j : Json) : Except String (String × String) := do
 #guard ((doc.setObjVal! "born" (1816 : Nat)).getObjValAs? Nat "born").toOption == some 1816
 #guard (doc.mergeObj (Json.mkObj [("born", .null)])).getObjValD "born" == .null
 
-end JsonExamples.Basics
+end Examples.Basics

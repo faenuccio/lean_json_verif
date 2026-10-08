@@ -2,10 +2,10 @@
 # Completeness of the decision procedure, decidability, and unambiguity of the strict grammar
 
 Every JSON text according to the grammar of RFC 8259 (Request for Comments 8259, whose grammar
-is written in Augmented Backus–Naur Form, ABNF) as formalised in `JsonGrammar.Grammar` is accepted
-by the checker of `JsonGrammar.Decide`: `JsonText m L cs v → ∃ v', check m L cs = some v'`
+is written in Augmented Backus–Naur Form, ABNF) as formalised in `Grammar.Grammar` is accepted
+by the checker of `Grammar.Decide`: `JsonText m L cs v → ∃ v', check m L cs = some v'`
 (`check_complete`); in `strict` mode the checker returns exactly the denoted value, `v' = v`.
-Together with the soundness theorems of `JsonGrammar.Decide.Sound` this makes `check` a decision
+Together with the soundness theorems of `Grammar.Decide.Sound` this makes `check` a decision
 procedure for `IsJsonText` and for `∃ v, JsonText m L cs v`, whence the `Decidable` instances at
 the end of the file, and it proves theorem **S1**: the strict grammar is unambiguous
 (`JsonText.strict_unique`).
@@ -19,11 +19,11 @@ the text, which `check` guarantees by using `cs.length + 1`.
 -/
 module
 
-public import JsonGrammar.Decide.Sound
+public import Grammar.Decide.Sound
 
 @[expose] public section
 
-namespace JsonGrammar
+namespace Grammar
 
 /-! ## Whitespace -/
 
@@ -1009,4 +1009,4 @@ theorem NumberText.unique {L : Limits} {ns : List Char} {d₁ d₂ : Decimal}
   simp only [Option.some.injEq, Prod.mk.injEq, and_true] at h
   exact h
 
-end JsonGrammar
+end Grammar

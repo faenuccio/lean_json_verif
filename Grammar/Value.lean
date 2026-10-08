@@ -5,17 +5,17 @@ A JSON value (RFC 8259 §3) is `null`, `false`, `true`, a number, a string, an a
 object. Numbers are represented exactly, as decimals `mantissa · 10^(−scale)` (§6 permits
 implementations to limit range and precision, but the grammar itself does not); strings are
 sequences of scalar values; arrays are lists of values; objects are lists of name/value pairs.
-The grammar (`JsonGrammar.Grammar`) only produces objects whose names are pairwise distinct, and
+The grammar (`Grammar.Grammar`) only produces objects whose names are pairwise distinct, and
 the order of the members of an object is immaterial (§4: "An object is an unordered collection
 of zero or more name/value pairs"), which is expressed by the equivalence `Value.Equiv`.
 -/
 module
 
-public import JsonGrammar.Basic
+public import Grammar.Basic
 
 @[expose] public section
 
-namespace JsonGrammar
+namespace Grammar
 
 /-- A decimal number, denoting `mantissa · 10^(−scale)`. -/
 structure Decimal where
@@ -186,4 +186,4 @@ theorem Equiv.trans {v₁ v₂ v₃ : Value} (h₁ : Equiv v₁ v₂) (h₂ : Eq
 
 end Value
 
-end JsonGrammar
+end Grammar

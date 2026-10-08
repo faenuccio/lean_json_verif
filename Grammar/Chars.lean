@@ -35,11 +35,11 @@ surrogate escape denotes an arbitrary scalar value; in `strict` mode it is exclu
 -/
 module
 
-public import JsonGrammar.Basic
+public import Grammar.Basic
 
 @[expose] public section
 
-namespace JsonGrammar
+namespace Grammar
 
 /-- `DIGIT = %x30-39`. -/
 def IsDigit (c : Char) : Prop := '0' ≤ c ∧ c ≤ '9'
@@ -150,4 +150,4 @@ theorem StringText.weaken {m m' : Mode} (hm : Mode.Le m m') {cs t : List Char}
   obtain ⟨body, hcs, hb⟩ := h
   exact ⟨body, hcs, hb.weaken hm⟩
 
-end JsonGrammar
+end Grammar

@@ -5,7 +5,7 @@ project; this file fixes the imports shared by all of them.
 module
 
 public import Batteries
-public import JsonGrammar
+public import Grammar
 public import JsonLib
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
@@ -14,7 +14,7 @@ import all Init.Data.Repr
 
 @[expose] public section
 
-namespace JsonVerif
+namespace Verif
 
 /-- The parser under verification. -/
 abbrev parse := JsonLib.Json.parse
@@ -22,4 +22,4 @@ abbrev parse := JsonLib.Json.parse
 /-- The printer under verification. -/
 abbrev compress := JsonLib.Json.compress
 
-end JsonVerif
+end Verif

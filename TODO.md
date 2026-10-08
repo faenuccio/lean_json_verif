@@ -59,8 +59,14 @@ Everything is judged against that aim.
 * **The module system is used everywhere.** Every `.lean` file is a `module`. Declarations are in
   a `public section` (`@[expose] public section` where proofs or `decide` need to unfold the
   bodies), and re-exported imports are `public import`. Elaboration-time code uses `meta`.
-* The renames `JsonSpec → JsonGrammar` and `LeanJsonVerif → JsonVerif` happen in Stage 1.
-* `JsonSpecTests` is taken from `core`, whose split into 16 parts keeps memory per part low
+* The renames `JsonSpec → Grammar` and `LeanJsonVerif → Verif` happen in Stage 1.
+* **Library names without the `Json` prefix** (owner's decision, 2026-10-08): `Grammar`,
+  `SpecTests`, `Examples`, `Verif`, with namespaces to match. The product keeps the name `JsonLib`
+  (it is what users import, and module names are global across packages). The package is named
+  `JsonLib` in `lakefile.toml`. Note that `Grammar`, `Examples` and `Verif` are generic module
+  names: a downstream project with a module of the same name would clash, which is acceptable
+  because only `JsonLib` is meant to be imported by users.
+* `SpecTests` is taken from `core`, whose split into 16 parts keeps memory per part low
   enough to build.
 * The deriving handler is in the root module, because `deriving ToJson` should work on day one.
 
@@ -68,11 +74,11 @@ Everything is judged against that aim.
 
 | `lean_lib` | Namespace | Contents | State |
 |---|---|---|---|
-| `JsonGrammar` (was `JsonSpec`) | `JsonGrammar` | RFC 8259 grammar, values, decision procedure | done |
-| `JsonSpecTests` | `JsonSpecTests` | JSONTestSuite corpus, one generated theorem per file | done |
+| `Grammar` (was `JsonSpec`) | `Grammar` | RFC 8259 grammar, values, decision procedure | done |
+| `SpecTests` | `SpecTests` | JSONTestSuite corpus, one generated theorem per file | done |
 | `JsonLib` | `JsonLib` | **the product**: types, parser, printers, classes, syntax, deriving, streams | done |
-| `JsonExamples` | `JsonExamples` | usage examples, one topic per file, checked with `#guard` | done |
-| `JsonVerif` (was `LeanJsonVerif`) | `JsonVerif` | theorems about `JsonLib.Json.parse` and `JsonLib.Json.compress` | done |
+| `Examples` | `Examples` | usage examples, one topic per file, checked with `#guard` | done |
+| `Verif` (was `LeanJsonVerif`) | `Verif` | theorems about `JsonLib.Json.parse` and `JsonLib.Json.compress` | done |
 
 `JsonLib` files:
 
@@ -138,43 +144,43 @@ Everything is judged against that aim.
 **S1.4 Lakefile and removal of `JsonImpl`.**
 * `JsonImpl/`, `JsonImpl.lean`, `scripts/check_copy.py` and `scripts/diff_copy.sh` were removed
   with `git rm`.
-* `lakefile.toml` lists `JsonGrammar`, `JsonSpecTests`, `JsonLib` (globs `JsonLib`,
-  `JsonLib.Interop`), `JsonExamples` and `JsonVerif`, all in `defaultTargets`. There is no
+* `lakefile.toml` lists `Grammar`, `SpecTests`, `JsonLib` (globs `JsonLib`,
+  `JsonLib.Interop`), `Examples` and `Verif`, all in `defaultTargets`. There is no
   executable.
 * `tests/corpus/` (87 files) is kept for now; it has no consumer any more (owner's call: keep, or
   use it in an example, or delete).
 
 **S1.5 Renames and modules for the grammar and the tests.**
-* `git mv JsonSpec JsonGrammar` and `JsonSpec.lean → JsonGrammar.lean`. `JsonSpec` was replaced
-  by `JsonGrammar` everywhere except in `JsonSpecTests`, using `perl -pi -e
-  's/JsonSpec(?!Tests)/JsonGrammar/g'`, over the grammar, the tests, `docs/` and `README.md`.
-* `JsonSpecTests.lean`, `Command.lean`, `Deep.lean`, `Expected.lean`, `README.md` and
-  `Part1..16.lean` were taken from `core`. The corpus (`JsonSpecTests/corpus/`, 320 files) was
+* `git mv JsonSpec Grammar` and `JsonSpec.lean → Grammar.lean`. `JsonSpec` was replaced
+  by `Grammar` everywhere except in `SpecTests`, using `perl -pi -e
+  's/JsonSpec(?!Tests)/Grammar/g'`, over the grammar, the tests, `docs/` and `README.md`.
+* `SpecTests.lean`, `Command.lean`, `Deep.lean`, `Expected.lean`, `README.md` and
+  `Part1..16.lean` were taken from `core`. The corpus (`SpecTests/corpus/`, 320 files) was
   already on master.
 * Every grammar and test file is a module, converted by a script that inserts `module` after the
   header comment, makes the imports `public` and adds `@[expose] public section`.
-* `JsonSpecTests/Command.lean` has `public meta import Lean`,
-  `public meta import JsonSpecTests.Expected` and `public meta section`.
-* Core's `Nat.ofDigitChars` (used by `JsonGrammar.digitsVal`) is not exposed. Every module that
-  evaluates the checker therefore has `import all Init.Data.Nat.ToString`: `JsonGrammar/Decide.lean`,
-  `JsonGrammar/Examples.lean`, every `Part*.lean` and `Deep.lean`. Do not redefine `digitsVal`:
+* `SpecTests/Command.lean` has `public meta import Lean`,
+  `public meta import SpecTests.Expected` and `public meta section`.
+* Core's `Nat.ofDigitChars` (used by `Grammar.digitsVal`) is not exposed. Every module that
+  evaluates the checker therefore has `import all Init.Data.Nat.ToString`: `Grammar/Decide.lean`,
+  `Grammar/Examples.lean`, every `Part*.lean` and `Deep.lean`. Do not redefine `digitsVal`:
   the parser proofs rely on `digitsVal_eq : digitsVal ds = Nat.ofDigitChars 10 ds 0 := rfl`.
 * Checked: all 16 parts build (each in about 1 to 5 seconds); `corpus.length = 290`,
   `strictCorpus.length = 21`, 311 theorems in all; `all_cases_1` depends only on `propext`,
   `Classical.choice` and `Quot.sound`. `Deep` (the 500-nested-arrays file, 16.5 GB) is not
   imported by the root and has not been built.
 
-**S1.6 `JsonExamples`.** `JsonExamples.lean` and the topic files `Basics`, `Numbers`, `Instances`,
+**S1.6 `Examples`.** `Examples.lean` and the topic files `Basics`, `Numbers`, `Instances`,
 `Deriving`, `Syntax`, `Files`, `Errors` and `Interop`, plus `README.md`. All build and every
 `#guard` passes. Each file has `import JsonLib` and `meta import JsonLib`, because `#guard`/`#eval`
 compile their term as `meta` code.
 
-**S1.7 Verification port to `JsonVerif`.** Done on 2026-10-08.
+**S1.7 Verification port to `Verif`.** Done on 2026-10-08.
 * The files were taken from `core` (`git show core:LeanJsonVerif/<f>.lean`), except
   `TreeMapWf.lean`, which `JsonLib.TreeMapWf` replaces. Master's broken `LeanJsonVerif/` was
   removed with `git rm`.
 * Mechanical renaming: `Lean.Json(.Parser)`, `Lean.JsonNumber` → `JsonLib.…`; `Lean.Data.Json.*`
-  imports → `JsonLib.*`; `LeanJsonVerif` → `JsonVerif`; `JsonSpec` → `JsonGrammar`. `open … Lean`
+  imports → `JsonLib.*`; `LeanJsonVerif` → `Verif`; `JsonSpec` → `Grammar`. `open … Lean`
   became `open … JsonLib` in `Theorems`, `Printer/Text` and `Parser/Value` (otherwise `Json`
   would resolve to core's, which the deriving handler loads).
 * `open private` is gone. The JsonLib helpers are public; `countDigits` is opened as
@@ -189,8 +195,8 @@ compile their term as `meta` code.
 * `public import Batteries` is kept in `Basic.lean` and `Json/Value.lean`, as on `core`. It provides
   `List.Forall₂` and the `DecidableEq (Except …)` used by the `#guard`s.
 * The `#guard` checks in `Printer/Compress`, `Printer/Text`, `Parser/Number` and `Parser/Value`
-  need `meta import`s of what they evaluate (`Batteries`, `JsonGrammar`, `JsonLib` and, where
-  used, `JsonVerif.Basic`, `JsonVerif.Json.Value`, `JsonVerif.Printer.Compress`).
+  need `meta import`s of what they evaluate (`Batteries`, `Grammar`, `JsonLib` and, where
+  used, `Verif.Basic`, `Verif.Json.Value`, `Verif.Printer.Compress`).
 * `universe u` was added to `Printer/Compress.lean` and `Printer/Text.lean`; `core` had
   `autoImplicit` on.
 * `digitsVal_zero` is proved `by rw [digitsVal_eq]; rfl` rather than `:= rfl`: a term-mode `rfl`
@@ -219,12 +225,14 @@ compile their term as `meta` code.
 ### Remaining
 
 **S1.8 CI and documentation.**
-* `.github/workflows/lean_action_ci.yml`: a single `lake build` of the default targets (which
-  includes `JsonExamples`, so every `#guard` runs in CI). Remove the steps for the copy check and
-  the executable. Keep `JsonSpecTests.Deep` out of CI (it needs 16.5 GB).
+* CI: done (2026-10-08). `.github/workflows/lean_action_ci.yml` has two jobs: `build` (the
+  default `lake build` of every target, so the `#guard`s of `Examples` run) and `spec-tests`
+  (`lake build SpecTests`, then a per-part summary of the generated theorems). One part needs
+  about 1.2 GB and a few seconds, so the parts fit on a 16 GB runner. `SpecTests.Deep` is not
+  built in CI (16.5 GB). The workflow has not yet run on GitHub (it runs on the next push).
 * `README.md`: the new structure table; the theorem table, now about `JsonLib`; a section
   "Using the library" (installation through Lake, `import JsonLib`, the `open Lean hiding …`
-  idiom, `meta import` for `#eval` in modules, a pointer to `JsonExamples/`); a findings section
+  idiom, `meta import` for `#eval` in modules, a pointer to `Examples/`); a findings section
   pointing to `docs/findings/`.
 * New `JsonLib/README.md`: a map of the API; what is verified (parser, `compress`); what is not
   (`pretty`/`render`, `BEq`/`Hashable`, `FromJson`/`ToJson`, deriving, streams).
@@ -233,9 +241,9 @@ compile their term as `meta` code.
 
 **Final verification of Stage 1.**
 1. `lake build` builds every default target without errors.
-2. `JsonSpecTests` builds (311 theorems).
+2. `SpecTests` builds (311 theorems).
 3. No `sorry`; standard axioms only for T1 to T5.
-4. `JsonExamples` builds with every `#guard` passing.
+4. `Examples` builds with every `#guard` passing.
 5. A scratch file importing both `Lean.Data.Json` and `JsonLib` compiles, with
    `deriving JsonLib.ToJson` and `json%` working.
 6. The CI workflow is checked by reading it (the owner pushes).
@@ -289,5 +297,5 @@ compile their term as `meta` code.
   proof module; for `decide`, `import all` the module that defines the stuck function.
 * A deriving handler registered with `initialize` cannot be used in the module that defines it.
   The examples import `JsonLib`, which is fine.
-* Each `JsonSpecTests` part needs some memory; build them one at a time if memory is short. Keep
+* Each `SpecTests` part needs some memory; build them one at a time if memory is short. Keep
   `Deep` out of the default targets.

@@ -1,7 +1,7 @@
 /-
 # The main theorems
 
-The statements below relate the parser `parse` and the printer `compress` of `JsonLib` to the grammar of RFC 8259 as formalised in `JsonGrammar`. They are
+The statements below relate the parser `parse` and the printer `compress` of `JsonLib` to the grammar of RFC 8259 as formalised in `Grammar`. They are
 stated here first; their proofs are developed in the other files of this library and assembled
 here.
 
@@ -27,10 +27,10 @@ itself rejects. See `docs/findings/` and `JsonNumber.toString_zero_not_numberTex
 -/
 module
 
-public import JsonVerif.Basic
-public import JsonVerif.Json.Value
-public import JsonVerif.Printer.Text
-public import JsonVerif.Parser.Value
+public import Verif.Basic
+public import Verif.Json.Value
+public import Verif.Printer.Text
+public import Verif.Parser.Value
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
 import all Init.Data.Nat.ToString
@@ -38,9 +38,9 @@ import all Init.Data.Repr
 
 @[expose] public section
 
-namespace JsonVerif
+namespace Verif
 
-open JsonGrammar JsonLib
+open Grammar JsonLib
 
 /-- **T1**, soundness of the parser. -/
 theorem parse_sound (s : String) (j : JsonLib.Json) (h : parse s = .ok j) :
@@ -109,4 +109,4 @@ theorem parse_compress (j : JsonLib.Json) (hj : j.WF) (hp : j.PrintableNumbers)
   rw [String.ofList_toList] at hj'
   exact ⟨j', hj', heqv⟩
 
-end JsonVerif
+end Verif

@@ -2,7 +2,7 @@
 # What the parser rejects
 
 `Json.parse` accepts exactly the JSON texts of RFC 8259, within its limits on numbers (theorems
-`parse_sound` and `parse_ok_of_isJsonText` of `JsonVerif`). Everything else is an error, with a
+`parse_sound` and `parse_ok_of_isJsonText` of `Verif`). Everything else is an error, with a
 message that gives the position. The cases below are common mistakes, all rejected.
 -/
 module
@@ -13,7 +13,7 @@ meta import JsonLib
 
 open JsonLib
 
-namespace JsonExamples.Errors
+namespace Examples.Errors
 
 def rejected (s : String) : Bool := !(Json.parse s).toBool
 
@@ -47,4 +47,4 @@ The message names the offset at which the parser stopped. -/
 #eval Json.parse "[1, 2,]"
 #eval Json.parse "{\"a\" 1}"
 
-end JsonExamples.Errors
+end Examples.Errors

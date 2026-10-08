@@ -1,11 +1,11 @@
 /-
 # A decision procedure for the grammar (RFC 8259)
 
-`JsonGrammar.Grammar` defines the JSON texts of RFC 8259 (Request for Comments 8259, whose grammar
+`Grammar.Grammar` defines the JSON texts of RFC 8259 (Request for Comments 8259, whose grammar
 is written in Augmented Backus–Naur Form, ABNF) as inductive relations. This file gives a
 computable *checker*: a recursive-descent function over `List Char` that follows the grammar
 production by production and returns the value denoted by the text, or `none`. Its soundness
-(`JsonGrammar.Decide.Sound`) and its completeness (`JsonGrammar.Decide.Complete`) make it a decision
+(`Grammar.Decide.Sound`) and its completeness (`Grammar.Decide.Complete`) make it a decision
 procedure for `IsJsonText`, so that a text can be certified, or refuted, by `decide`.
 
 Design.
@@ -17,7 +17,7 @@ Design.
 * Whitespace (`ws`): `checkValue` skips the whitespace before *and after* the value, so that the
   remainder it returns never begins with whitespace; the whitespace of `begin-array = ws %x5B ws`
   and of the other bracketing productions is skipped after each bracket and separator.
-* The points that the RFC leaves undetermined (see `JsonGrammar.Basic`). In `strict` mode an
+* The points that the RFC leaves undetermined (see `Grammar.Basic`). In `strict` mode an
   unpaired UTF-16 (16-bit Unicode Transformation Format) surrogate escape and an object with
   repeated names are rejected. In `liberal` mode the checker chooses one canonical value among
   the admissible ones: an unpaired surrogate escape denotes U+FFFD, the Unicode replacement
@@ -32,12 +32,12 @@ Design.
 -/
 module
 
-public import JsonGrammar.Grammar
+public import Grammar.Grammar
 import all Init.Data.Nat.ToString
 
 @[expose] public section
 
-namespace JsonGrammar
+namespace Grammar
 
 /-! ## Whitespace -/
 
@@ -377,4 +377,4 @@ example : (check .liberal Limits.none "[[[[[[[[[[1]]]]]]]]]".toList).isSome = fa
 
 end Tests
 
-end JsonGrammar
+end Grammar

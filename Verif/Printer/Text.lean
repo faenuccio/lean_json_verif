@@ -2,14 +2,14 @@
 # The reference printer writes a JSON text of the strict grammar
 
 `JsonLib.Json.toText` is the structural printer that `JsonLib.Json.compress` was shown to compute
-(`JsonVerif.compress_eq_toText`). This file proves that its output is a `value` production
-of the strict grammar of RFC 8259 (`JsonGrammar.ValueText`) denoting the datum up to
-`JsonGrammar.Value.Equiv`, and derives the main printer theorem **T4** in the form
+(`Verif.compress_eq_toText`). This file proves that its output is a `value` production
+of the strict grammar of RFC 8259 (`Grammar.ValueText`) denoting the datum up to
+`Grammar.Value.Equiv`, and derives the main printer theorem **T4** in the form
 `compress_jsonText'`.
 
 The proof is one induction on `sizeOf` of the datum, because `JsonLib.Json` is a nested inductive
 type (over `Array` and `Std.TreeMap.Raw`) whose recursor is unusable directly; it follows the
-model of `JsonGrammar.Value.inductionOn`. Three points deserve comment.
+model of `Grammar.Value.inductionOn`. Three points deserve comment.
 
 * *The limits.* The grammar is parameterised by the limits (RFC 8259 §6) that an implementation
   places on numbers. The number printer produces a text with no exponent part without minus
@@ -21,7 +21,7 @@ model of `JsonGrammar.Value.inductionOn`. Three points deserve comment.
   limits of a single number to `N`).
 * *Whitespace.* The productions `array` and `object` carry four whitespace slots each
   (`begin-array`, the separators and `end-array`); the printer emits none, so all four are
-  instantiated with the empty list and `JsonGrammar.Ws.nil`.
+  instantiated with the empty list and `Grammar.Ws.nil`.
 * *Equivalence.* The printed value differs from `JsonLib.Json.toValue` only in the representation
   of numbers (`1500 · 10^-3` is printed `1.5`), so the two are related by `Value.Equiv`, which
   on arrays and objects is stated through indices and name lookup. The bridge from the pointwise
@@ -29,18 +29,18 @@ model of `JsonGrammar.Value.inductionOn`. Three points deserve comment.
 
 The hypothesis `JsonLib.Json.PrintableNumbers` excludes a number with zero mantissa and a scale
 above ten, which the number printer writes as `0.e-N`, a text the grammar does not
-admit; see `FINDINGS.md` and `JsonVerif.JsonNumber.toString_zero_not_numberText`.
+admit; see `FINDINGS.md` and `Verif.JsonNumber.toString_zero_not_numberText`.
 -/
 module
 
-public import JsonVerif.Printer.Compress
-public import JsonVerif.Printer.Escape
-public import JsonVerif.Printer.Number
+public import Verif.Printer.Compress
+public import Verif.Printer.Escape
+public import Verif.Printer.Number
 -- for the `#guard` checks, which run code at elaboration time
 meta import Batteries
-meta import JsonGrammar
+meta import Grammar
 meta import JsonLib
-meta import JsonVerif.Printer.Compress
+meta import Verif.Printer.Compress
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
 import all Init.Data.Nat.ToString
@@ -50,9 +50,9 @@ import all Init.Data.Repr
 
 universe u
 
-namespace JsonVerif
+namespace Verif
 
-open JsonGrammar JsonLib JsonLib.Json
+open Grammar JsonLib JsonLib.Json
 
 /-! ## The characters of one-character string literals
 
@@ -411,7 +411,7 @@ theorem compress_jsonText' (j : JsonLib.Json) (hj : j.WF) (hp : j.PrintableNumbe
   obtain ⟨v, hv, he⟩ := toText_valueText j hj hp
   exact ⟨v, ⟨[], j.toText.toList, [], Ws.nil, Ws.nil, by simp, hv⟩, he⟩
 
-/-- The statement of **T4** as it is worded in `JsonVerif.Theorems`, with the abbreviation
+/-- The statement of **T4** as it is worded in `Verif.Theorems`, with the abbreviation
 `compress` in place of `JsonLib.Json.compress`. -/
 example (j : JsonLib.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
     ∃ v, JsonText .strict ⟨some 0, some (compress j).length⟩ (compress j).toList v ∧
@@ -427,5 +427,5 @@ The shape of the statement is checked against the printer on a few data, parsed 
 #guard (JsonLib.Json.parse "[[],{},[{}]]").map JsonLib.Json.toText == .ok "[[],{},[{}]]"
 #guard (JsonLib.Json.parse "1.500").map JsonLib.Json.toText == .ok "1.5"
 
-end JsonVerif
+end Verif
 

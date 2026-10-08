@@ -27,7 +27,7 @@ there agrees with the denotation as well.
 -/
 module
 
-public import JsonVerif.Json.Value
+public import Verif.Json.Value
 public import JsonLib.TreeMapWf
 public import JsonLib
 -- for the `#guard` checks at the end, which run code at elaboration time
@@ -79,7 +79,7 @@ theorem toText_obj (kvs : Std.TreeMap.Raw String JsonLib.Json) :
 
 end JsonLib.Json
 
-namespace JsonVerif
+namespace Verif
 
 open JsonLib.Json
 
@@ -481,5 +481,5 @@ def compressAgreesWithToText (text : String) : Bool :=
 #guard ((JsonLib.Json.parse "[1.500, {\"b\":1,\"a\":{\"x\":\"\\b\"}}]").map compress).toOption ==
   some "[1.5,{\"a\":{\"x\":\"\\u0008\"},\"b\":1}]"
 
-end JsonVerif
+end Verif
 

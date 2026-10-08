@@ -3,45 +3,45 @@
 
 `json_spec_tests "<directory>" <proof>` reads, at elaboration time, every `.json` file of the
 directory and elaborates for each one a theorem stating that the text is, or is not, a JSON text
-according to `JsonGrammar`, the formalisation of RFC 8259 (Request for Comments 8259, "The
+according to `Grammar`, the formalisation of RFC 8259 (Request for Comments 8259, "The
 JavaScript Object Notation (JSON) Data Interchange Format"). The expected outcome comes from
-`JsonSpecTests.Expected`. Nothing is written by hand: the corpus is the single source of truth,
+`SpecTests.Expected`. Nothing is written by hand: the corpus is the single source of truth,
 and the command is re-run at every build.
 
-For a file `<name>.json` with text `t`, the theorem `JsonSpecTests.<name>` states
+For a file `<name>.json` with text `t`, the theorem `SpecTests.<name>` states
 
-* `JsonGrammar.IsJsonText JsonGrammar.Limits.none t.toList`, or its negation, according to the
+* `Grammar.IsJsonText Grammar.Limits.none t.toList`, or its negation, according to the
   expectation in liberal mode (the grammar of the RFC itself, without limits on numbers);
 * and, for the implementation-defined files with a strict-mode expectation, the theorem
-  `JsonSpecTests.<name>_strict` states `∃ v, JsonGrammar.JsonText .strict JsonGrammar.Limits.none t.toList v`
+  `SpecTests.<name>_strict` states `∃ v, Grammar.JsonText .strict Grammar.Limits.none t.toList v`
   or its negation.
 
 The text is embedded as a string literal, so the theorem is about exactly the bytes of the file
 (a Lean `String` is by construction the UTF-8 (Unicode Transformation Format, 8-bit) encoding of
 `t.toList`). Files whose bytes are not valid UTF-8 are outside the model (RFC 8259 §8.1 places
 the encoding outside the grammar); they are skipped, logged, and must be listed in
-`JsonSpecTests.Expected`, otherwise a warning is issued.
+`SpecTests.Expected`, otherwise a warning is issued.
 
-Two summary declarations are generated as well: `JsonSpecTests.corpus` (and `strictCorpus`) list
-`(file name, text, expected)` for every tested file, and the theorems `JsonSpecTests.all_cases`
+Two summary declarations are generated as well: `SpecTests.corpus` (and `strictCorpus`) list
+`(file name, text, expected)` for every tested file, and the theorems `SpecTests.all_cases`
 (and `all_cases_strict`) state that the expectation holds for every entry of the list, each
-proved by a single `decide` through the decidability instances of `JsonGrammar.Decide.Complete`.
+proved by a single `decide` through the decidability instances of `Grammar.Decide.Complete`.
 
-The proof term is a parameter of the command; `JsonSpecTests.lean` supplies `by decide`, which
-evaluates the checker `JsonGrammar.check` in the kernel, sound and complete by
-`JsonGrammar.Decide.Sound` and `JsonGrammar.Decide.Complete`.
+The proof term is a parameter of the command; `SpecTests.lean` supplies `by decide`, which
+evaluates the checker `Grammar.check` in the kernel, sound and complete by
+`Grammar.Decide.Sound` and `Grammar.Decide.Complete`.
 -/
 module
 
 public meta import Lean
-public import JsonGrammar.Decide.Complete
-public meta import JsonSpecTests.Expected
+public import Grammar.Decide.Complete
+public meta import SpecTests.Expected
 
 public meta section
 
 open Lean Elab Command
 
-namespace JsonSpecTests
+namespace SpecTests
 
 /-- One test file to be turned into a theorem. -/
 structure Case where
@@ -56,13 +56,13 @@ structure Case where
   /-- Whether the text is expected to be a JSON text in strict mode, when tested. -/
   strict : Option Bool
 
-/-- The declaration name of the theorem for a test file: `JsonSpecTests.<stem>`, where the stem
+/-- The declaration name of the theorem for a test file: `SpecTests.<stem>`, where the stem
 (the file name without `.json`) is taken verbatim as one atomic component. Stems made of letters,
-digits and `_` give ordinary names (`JsonSpecTests.y_array_empty`); the others are written with
-guillemets (`JsonSpecTests.«n_number_1.0e-»`). Taking the stem verbatim keeps the map from files
+digits and `_` give ordinary names (`SpecTests.y_array_empty`); the others are written with
+guillemets (`SpecTests.«n_number_1.0e-»`). Taking the stem verbatim keeps the map from files
 to theorems injective (the corpus contains both `n_number_1.0e-.json` and `n_number_1.0e+.json`). -/
 def declNameOf (fileName : String) : Name :=
-  `JsonSpecTests ++ Name.mkSimple ((System.FilePath.mk fileName).fileStem.getD fileName)
+  `SpecTests ++ Name.mkSimple ((System.FilePath.mk fileName).fileStem.getD fileName)
 
 /-- Resolve the directory named in the command: first relative to the current directory (the
 package root under `lake build`), then relative to the directory of the source file being
@@ -79,19 +79,19 @@ def resolveDir (dir : String) : CommandElabM System.FilePath := do
 
 /-- The statement, in liberal mode, that the text is (or is not) a JSON text. -/
 def liberalStatement (lit : TSyntax `term) (expected : Bool) : CommandElabM (TSyntax `term) :=
-  if expected then `(JsonGrammar.IsJsonText JsonGrammar.Limits.none ($lit).toList)
-  else `(¬ JsonGrammar.IsJsonText JsonGrammar.Limits.none ($lit).toList)
+  if expected then `(Grammar.IsJsonText Grammar.Limits.none ($lit).toList)
+  else `(¬ Grammar.IsJsonText Grammar.Limits.none ($lit).toList)
 
 /-- The statement, in strict mode, that the text is (or is not) a JSON text. -/
 def strictStatement (lit : TSyntax `term) (expected : Bool) : CommandElabM (TSyntax `term) :=
-  if expected then `(∃ v, JsonGrammar.JsonText .strict JsonGrammar.Limits.none ($lit).toList v)
-  else `(¬ ∃ v, JsonGrammar.JsonText .strict JsonGrammar.Limits.none ($lit).toList v)
+  if expected then `(∃ v, Grammar.JsonText .strict Grammar.Limits.none ($lit).toList v)
+  else `(¬ ∃ v, Grammar.JsonText .strict Grammar.Limits.none ($lit).toList v)
 
 /-- The largest file for which a theorem is generated. The statements are proved by `decide`,
-which evaluates `JsonGrammar.check` in the kernel; the cost grows with the length of the text, and
+which evaluates `Grammar.check` in the kernel; the cost grows with the length of the text, and
 two files of the corpus (a hundred thousand and a quarter of a million bytes of unbalanced
 brackets) are far beyond what the kernel can reduce in reasonable time and memory. They are
-skipped and named in `JsonSpecTests/README.md`. Every other file of the corpus is well under this
+skipped and named in `SpecTests/README.md`. Every other file of the corpus is well under this
 bound. -/
 def maxDecidableBytes : Nat := 10000
 
@@ -100,14 +100,14 @@ hundred nested arrays, makes `decide` evaluate the checker to depth five hundred
 which takes 16.5 GB of memory and four and a half minutes on sixteen cores — beyond the memory of
 the runners of GitHub Actions (16 GB), whereas every other file of the corpus is cheap. The parts
 (`json_spec_tests part k of n …`) skip these files; `json_spec_tests heavy …` generates their
-theorems alone, in `JsonSpecTests/Deep.lean`, which is built on demand. -/
+theorems alone, in `SpecTests/Deep.lean`, which is built on demand. -/
 def heavyFiles : List String := ["i_structure_500_nested_arrays.json"]
 
 /-- A string literal carrying exactly `s`. -/
 def strLit (s : String) : TSyntax `term := ⟨Syntax.mkStrLit s⟩
 
 /-- `json_spec_tests "<directory>" <proof>`: for every `.json` file of the directory, elaborate the
-theorem that its text is or is not a JSON text according to `JsonGrammar`, with `<proof>` (typically
+theorem that its text is or is not a JSON text according to `Grammar`, with `<proof>` (typically
 `by decide`) as proof term. See the file header.
 
 `json_spec_tests part <k> of <n> "<directory>" <proof>`, with `1 ≤ k ≤ n`, does the same for the
@@ -115,7 +115,7 @@ files whose index in the sorted list of tested files (the files of `heavyFiles` 
 congruent to `k − 1` modulo `n`, and names the summary declarations `corpus_k`, `strictCorpus_k`,
 `all_cases_k` and `all_cases_strict_k`. The proofs of a file are held in memory until the file is
 written, so the corpus is divided over several modules, each elaborating one part; the whole
-`corpus` and `all_cases` are then assembled in `JsonSpecTests.lean` from the parts.
+`corpus` and `all_cases` are then assembled in `SpecTests.lean` from the parts.
 
 `json_spec_tests heavy "<directory>" <proof>` generates the theorems of the files of `heavyFiles`
 alone, with the summary declarations `corpus_heavy`, `strictCorpus_heavy`, `all_cases_heavy` and
@@ -143,7 +143,7 @@ def elabJsonSpecTests : CommandElab
     -- Stale entries in the expectation table.
     for name in skippedNonUtf8 ++ iExpected.map (·.1) do
       unless fileNames.contains name do
-        logWarning m!"json_spec_tests: '{name}' is listed in JsonSpecTests.Expected but is not \
+        logWarning m!"json_spec_tests: '{name}' is listed in SpecTests.Expected but is not \
           in '{dirPath}'"
     let mut cases : Array Case := #[]
     let mut skipped : Array String := #[]
@@ -158,7 +158,7 @@ def elabJsonSpecTests : CommandElab
         skipped := skipped.push name
         logInfo m!"json_spec_tests: skipped '{name}': not valid UTF-8 (outside the model)"
         if expectation matches .test .. then
-          logWarning m!"json_spec_tests: '{name}' is not valid UTF-8 but JsonSpecTests.Expected \
+          logWarning m!"json_spec_tests: '{name}' is not valid UTF-8 but SpecTests.Expected \
             does not list it as skipped"
       | some text =>
         if bytes.size > maxDecidableBytes then
@@ -169,7 +169,7 @@ def elabJsonSpecTests : CommandElab
         match expectation with
         | .skip =>
           logWarning m!"json_spec_tests: '{name}' is listed as not valid UTF-8 in \
-            JsonSpecTests.Expected, but it is; no theorem generated"
+            SpecTests.Expected, but it is; no theorem generated"
           unknown := unknown.push name
         | .unknown =>
           logWarning m!"json_spec_tests: no expectation for '{name}'; no theorem generated"
@@ -217,7 +217,7 @@ def elabJsonSpecTests : CommandElab
     -- Declaration names are passed as `mkIdent` antiquotations: written literally in a quotation
     -- they would receive hygiene scopes. For a part they carry the suffix `_k`.
     let suffix := if heavy then "_heavy" else match part? with | some (k, _) => s!"_{k}" | none => ""
-    let summaryId (s : String) : Ident := mkIdent (`_root_.JsonSpecTests ++ Name.mkSimple (s ++ suffix))
+    let summaryId (s : String) : Ident := mkIdent (`_root_.SpecTests ++ Name.mkSimple (s ++ suffix))
     let corpusId := summaryId "corpus"
     let strictCorpusId := summaryId "strictCorpus"
     let allCasesId := summaryId "all_cases"
@@ -231,11 +231,11 @@ def elabJsonSpecTests : CommandElab
     elabCommand (← `(
       /-- The expectation holds for every entry of the corpus list. -/
       theorem $allCasesId : ∀ p ∈ $corpusId,
-          (JsonGrammar.IsJsonText JsonGrammar.Limits.none p.2.1.toList ↔ p.2.2 = true) := $proof))
+          (Grammar.IsJsonText Grammar.Limits.none p.2.1.toList ↔ p.2.2 = true) := $proof))
     elabCommand (← `(
       /-- The expectation holds for every entry of the strict corpus list. -/
       theorem $allCasesStrictId : ∀ p ∈ $strictCorpusId,
-          ((∃ v, JsonGrammar.JsonText .strict JsonGrammar.Limits.none p.2.1.toList v) ↔ p.2.2 = true) :=
+          ((∃ v, Grammar.JsonText .strict Grammar.Limits.none p.2.1.toList v) ↔ p.2.2 = true) :=
         $proof))
     let partMsg :=
       if heavy then m!" (files set apart as heavy: {cases.size})"
@@ -249,4 +249,4 @@ def elabJsonSpecTests : CommandElab
       (too large), {unknown.size} files without expectation"
   | _ => throwUnsupportedSyntax
 
-end JsonSpecTests
+end SpecTests

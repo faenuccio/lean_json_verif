@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Fetch the parsing corpus of the JSONTestSuite (https://github.com/nst/JSONTestSuite, MIT
-# licence) into `JsonSpecTests/corpus/`.
+# licence) into `SpecTests/corpus/`.
 #
 # Usage (from the repository root):
 #   bash scripts/fetch_json_test_suite.sh            # fetch the default branch
 #   bash scripts/fetch_json_test_suite.sh <commit>   # fetch a specific commit
 #
 # The script shallow-clones the repository into a temporary directory, copies
-# `test_parsing/*.json` and the repository `LICENSE` into `JsonSpecTests/corpus/`, records the
-# commit hash in `JsonSpecTests/corpus/SOURCE.txt`, and removes the clone. Existing `.json`
+# `test_parsing/*.json` and the repository `LICENSE` into `SpecTests/corpus/`, records the
+# commit hash in `SpecTests/corpus/SOURCE.txt`, and removes the clone. Existing `.json`
 # files in the corpus directory are removed first, so that the corpus mirrors the upstream
 # directory exactly.
 set -euo pipefail
@@ -16,7 +16,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 repo=https://github.com/nst/JSONTestSuite
-dest=JsonSpecTests/corpus
+dest=SpecTests/corpus
 commit=${1:-}
 
 tmp=$(mktemp -d)

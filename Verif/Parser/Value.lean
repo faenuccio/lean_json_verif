@@ -8,8 +8,8 @@ the loops `arrayCore` and `objectCore` over the elements of an array and the mem
 object. `any` is `ws; anyCore; eof`, and `parse` runs `any` on a string.
 
 This file verifies the mutual block `arrayCore`/`objectCore`/`anyCore` against the mutual
-relations `JsonGrammar.ElementsText`/`JsonGrammar.MembersText`/`JsonGrammar.ValueText` of
-`JsonGrammar.Grammar`, and derives the main theorems about `parse`:
+relations `Grammar.ElementsText`/`Grammar.MembersText`/`Grammar.ValueText` of
+`Grammar.Grammar`, and derives the main theorems about `parse`:
 
 * soundness (`anyCore_sound`, `any_sound`, `parse_sound'`, theorem **T1**): whatever the parser
   accepts is a JSON text of the liberal grammar within the limits `implLimits`, denoting the
@@ -19,9 +19,9 @@ relations `JsonGrammar.ElementsText`/`JsonGrammar.MembersText`/`JsonGrammar.Valu
 * determinacy (`anyCore_det`, `parse_equiv_of_strict'`, theorem **T3**): on a text of the strict
   grammar, under any limits, an accepted datum denotes the value of the text.
 
-The specifications are Hoare triples for `Std.Internal.Parsec` (see `JsonVerif.Parsec.WP`)
+The specifications are Hoare triples for `Std.Internal.Parsec` (see `Verif.Parsec.WP`)
 whose pre- and postconditions speak about the remaining input `rest it : List Char`
-(`JsonVerif.Parsec.Rest`). Whitespace is written with `JsonGrammar.skipWs`, which is by
+(`Verif.Parsec.Rest`). Whitespace is written with `Grammar.skipWs`, which is by
 definition the `List.dropWhile` that the specification of `ws` produces.
 
 Structure of the proofs. The three parsers are `partial_fixpoint` definitions, so the proofs
@@ -34,7 +34,7 @@ specifications.
   `arrayCore` and `objectCore` on strictly shorter inputs, and those call `anyCore` on an input
   of length at most `n` and themselves on strictly shorter inputs.
 * Completeness and determinacy are proved together, by structural recursion on the derivation
-  (a `mutual` block, as in `JsonGrammar.Decide.Complete`). The combined statement is
+  (a `mutual` block, as in `Grammar.Decide.Complete`). The combined statement is
   `anyCore_complete_aux`, with the postcondition `AnyComp`: on a `value` production under the
   limits `L`, the parser fails only if `L` is not within `implLimits`, and when it succeeds the
   remaining input and the result are as expected, provided that either `L` is within
@@ -48,22 +48,22 @@ specifications.
 The object accumulator. `objectCore` inserts every member into a `Std.TreeMap.Raw`, where a
 repeated name replaces the earlier value (last wins). The soundness invariant is `Covers`: the
 members of the map are members of the text, and every name of the text has a member in the map;
-with the distinctness of the keys of a well-formed map this is `JsonGrammar.Select .liberal`. The
+with the distinctness of the keys of a well-formed map this is `Grammar.Select .liberal`. The
 determinacy invariant is `MembersEquiv`: the same, with values compared up to `Value.Equiv`.
 -/
 module
 
-public import JsonVerif.Basic
-public import JsonVerif.Parser.String
-public import JsonVerif.Parser.Number
-public import JsonVerif.Json.Value
-public import JsonGrammar.Decide.Complete
+public import Verif.Basic
+public import Verif.Parser.String
+public import Verif.Parser.Number
+public import Verif.Json.Value
+public import Grammar.Decide.Complete
 -- for the `#guard` checks, which run code at elaboration time
 meta import Batteries
-meta import JsonGrammar
+meta import Grammar
 meta import JsonLib
-meta import JsonVerif.Basic
-meta import JsonVerif.Json.Value
+meta import Verif.Basic
+meta import Verif.Json.Value
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
 import all Init.Data.Nat.ToString
@@ -71,7 +71,7 @@ import all Init.Data.Repr
 
 @[expose] public section
 
-namespace JsonGrammar
+namespace Grammar
 
 /-! ## Whitespace and the first character of a production -/
 
@@ -117,7 +117,7 @@ theorem MembersText.skipWs_eq {m : Mode} {L : Limits} {inner : List Char}
 /-! ## Numbers
 
 The number parser is greedy, so the number it reads is determined by the text when what follows
-is delimited; this is expressed through the reference checker of `JsonGrammar.Decide`, whose result
+is delimited; this is expressed through the reference checker of `Grammar.Decide`, whose result
 does not depend on the limits beyond accepting or rejecting. -/
 
 /-- `checkNumber` computes the same result under any two limits, when it accepts under both. -/
@@ -153,11 +153,11 @@ theorem NumberText.unique_of_delimited {L L' : Limits} {ns ns' r r' : List Char}
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj hxy
   exact ⟨List.append_cancel_right heq, rfl⟩
 
-end JsonGrammar
+end Grammar
 
-namespace JsonVerif
+namespace Verif
 
-open JsonGrammar JsonLib JsonLib.Json.Parser Std.Do Std.Internal.Parsec Std.Internal.Parsec.String
+open Grammar JsonLib JsonLib.Json.Parser Std.Do Std.Internal.Parsec Std.Internal.Parsec.String
 
 /-- The specification of `ws` produces `List.dropWhile`; the grammar-level lemmas are stated with
 `skipWs`, which is the same function. -/
@@ -1467,4 +1467,4 @@ theorem parse_equiv_of_strict' {L : Limits} {cs : List Char} {v : Value} {j : Js
 #print axioms parse_ok_of_isJsonText'
 #print axioms parse_equiv_of_strict'
 
-end JsonVerif
+end Verif

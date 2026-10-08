@@ -2,14 +2,14 @@
 # The bridge between `JsonLib.Json` and the specification
 
 The theorems of this library compare the data of the implementation, `JsonLib.Json`, with the
-values of the specification, `JsonGrammar.Value`. This file provides the translation `toValue`, the
+values of the specification, `Grammar.Value`. This file provides the translation `toValue`, the
 well-formedness predicate `WF` on the tree maps that represent objects, and the numeric limits
 `implLimits` that the implementation imposes.
 -/
 module
 
 public import Batteries
-public import JsonGrammar
+public import Grammar
 public import JsonLib
 public import JsonLib.TreeMapWf
 import all Std.Internal.Parsec.Basic
@@ -19,9 +19,9 @@ import all Init.Data.Repr
 
 @[expose] public section
 
-namespace JsonVerif
+namespace Verif
 
-open JsonGrammar
+open Grammar
 
 /-- The limits (RFC 8259 §6) that the implementation places on numbers: the parser rejects a
 fraction part of more than `USize.size` digits (`numWithDecimals`, "too many decimals") and a
@@ -29,11 +29,11 @@ non-negative exponent of value above `USize.size` (`exponent`, "exp too large").
 is `2^32` or `2^64` depending on the platform; nothing below depends on its value. -/
 def implLimits : Limits := ⟨some USize.size, some USize.size⟩
 
-end JsonVerif
+end Verif
 
 namespace JsonLib.Json
 
-open JsonGrammar
+open Grammar
 
 /-- The value denoted by a datum of the implementation. A number `⟨m, e⟩` of `JsonLib.JsonNumber`
 denotes `m · 10^(−e)`, exactly the decimal `⟨m, e⟩`; a string is taken to its list of scalar
@@ -75,7 +75,7 @@ decreasing_by
 /-- No number in the datum has a zero mantissa together with a scale above ten. The number
 number printer (inherited from Lean core) writes such a number as `0.e-N`, whose fraction part is empty, which is
 not a `number` production of RFC 8259; see `FINDINGS.md` and
-`JsonVerif.JsonNumber.toString_zero_not_numberText`. Every printer theorem assumes this, and
+`Verif.JsonNumber.toString_zero_not_numberText`. Every printer theorem assumes this, and
 the hypothesis is necessary, not merely convenient. Note that such a datum is never produced by
 the parser from a text of at most ten fraction digits. -/
 def PrintableNumbers : JsonLib.Json → Prop
