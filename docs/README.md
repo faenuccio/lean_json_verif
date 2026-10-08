@@ -13,11 +13,13 @@ index.
   behaviour of Lean's own code, reproduced against the toolchain. Its files are listed in
   [`findings/index.md`](findings/index.md).
 
-The files of each library are described in the README of that library:
-[`Grammar/README.md`](../Grammar/README.md) (the specification),
-[`JsonImpl/README.md`](../JsonImpl/README.md) (the copy of Lean's parser and printers) and
-[`SpecTests/README.md`](../SpecTests/README.md) (the test corpus). The main theorems are
-summarised in the root [`README.md`](../README.md).
+The repository holds two Lake packages, described in their READMEs:
+[`json_lib/README.md`](../json_lib/README.md) (the library `JsonLib`), with
+[`json_lib/JsonLib/Grammar/README.md`](../json_lib/JsonLib/Grammar/README.md) for the
+specification, and [`json_lib_verif/README.md`](../json_lib_verif/README.md) (the verification,
+with its main theorems), with
+[`json_lib_verif/JsonLibVerif/SpecTests/README.md`](../json_lib_verif/JsonLibVerif/SpecTests/README.md)
+for the test corpus. The root [`README.md`](../README.md) explains how to require either package.
 
 ## Rules for adding a document
 

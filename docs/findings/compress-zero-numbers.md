@@ -3,7 +3,7 @@
 A defect of the Lean core library (`Lean.Data.Json`, toolchain v4.34.0-rc1), found on
 17 September 2026 in the course of this verification by attempting to prove a theorem, failing,
 and inspecting the obstruction. It is reproduced here against the *toolchain's own* code
-(`Lean.Json`), not against the copy in `JsonImpl/`.
+(`Lean.Json`), not against `JsonLib`, whose printer derives from it.
 
 **Status:** believed new; no matching report found in the Lean issue tracker.
 
@@ -33,10 +33,10 @@ branch that prints `sign ++ left ++ "." ++ right ++ exp` is taken anyway, becaus
 by `m % e' = 0 && exp = 0` and the second conjunct is false. The zero case needs to be handled
 before the exponent is computed.
 
-**Formalised** in `LeanJsonVerif/Printer/Number.lean`:
+**Formalised** in `json_lib_verif/JsonLibVerif/Printer/Number.lean`:
 
-* `JsonNumber.toString_zero_of_ten_lt : 10 < e → JsonImpl.JsonNumber.toString ⟨0, e⟩ = "0.e-" ++ (e - 10).repr`
-* `JsonNumber.toString_zero_not_numberText : 10 < e → ¬ NumberText L (JsonImpl.JsonNumber.toString ⟨0, e⟩).toList d`
+* `JsonNumber.toString_zero_of_ten_lt : 10 < e → JsonLib.JsonNumber.toString ⟨0, e⟩ = "0.e-" ++ (e - 10).repr`
+* `JsonNumber.toString_zero_not_numberText : 10 < e → ¬ NumberText L (JsonLib.JsonNumber.toString ⟨0, e⟩).toList d`
 
 Consequently the printer theorems of this project carry the hypothesis
 `n.mantissa ≠ 0 ∨ n.exponent ≤ 10` (`Lean.Json.PrintableNumbers` for a whole datum), and that

@@ -2,7 +2,7 @@
 
 A defect of the Lean core library (`Lean.Data.Json`, toolchain v4.34.0-rc1), observed on
 17 September 2026 in the course of this verification. It is reproduced here against the
-*toolchain's own* code (`Lean.Json`), not against the copy in `JsonImpl/`.
+*toolchain's own* code (`Lean.Json`), not against `JsonLib`.
 
 **Status:** already reported upstream as
 [leanprover/lean4#13987](https://github.com/leanprover/lean4/issues/13987).

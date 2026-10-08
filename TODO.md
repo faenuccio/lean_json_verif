@@ -17,9 +17,13 @@ Last updated: 2026-10-08. Work happens on branch `jsonlib` (off `master`). Toolc
   `git ls-tree -r <branch> --name-only`. Files are removed with `git rm`.
 * Use single-line shell commands: no `cd`, no heredocs and no `2>&1` in commands that need
   approval. Prefer the file tools for writing files, since shell quoting of Lean strings is error-prone.
-* Do not run several `lake build`s at once. The machine has 31 GB of RAM, of which about 9 GB is
-  usually free.
+* Do not run several `lake build`s at once. The machine has 86 GB of RAM (measured 2026-10-08;
+  an earlier note said 31 GB), of which about 75 GB is usually available.
 * `autoImplicit = false` throughout: declare `universe` variables and binders explicitly.
+* Since 2026-10-08 the repository holds two Lake packages (see S1.9) and no lakefile at the root:
+  `lake` is run inside a package directory, as `cd json_lib && lake build` or
+  `cd json_lib_verif && lake build` (one line; elan reads `lean-toolchain` from the current
+  directory). Lake 4.34 has no option limiting the number of parallel jobs.
 
 ## Background
 
@@ -69,16 +73,34 @@ Everything is judged against that aim.
 * `SpecTests` is taken from `core`, whose split into 16 parts keeps memory per part low
   enough to build.
 * The deriving handler is in the root module, because `deriving ToJson` should work on day one.
+* **Two packages** (owner's decision, 2026-10-08). A Lake package's dependencies are transitive
+  and cannot be made optional, so the proofs' dependencies (Batteries now, perhaps Mathlib later)
+  must not be in the package users require. The base package `JsonLib` (directory `json_lib/`,
+  no dependencies) holds the library and the grammar's definitions, the latter as the opt-in
+  module `JsonLib.Grammar`; the verification package `JsonLibVerif` (directory `json_lib_verif/`,
+  requires `JsonLib` by `path = "../json_lib"` and `batteries`) holds the grammar's soundness and
+  completeness proofs, the theorems, `SpecTests` and `Examples`. Module names are prefixed by the
+  package's library root (`JsonLib.*`, `JsonLibVerif.*`), which supersedes the note above about
+  generic module names; the Lean namespaces `Grammar`, `Verif`, `SpecTests`, `Examples` are
+  unchanged. The package directories bear names different from the library roots so that no
+  name is repeated in a path. Both packages are self-contained (own `lakefile.toml`,
+  `lean-toolchain`, `lake-manifest.json`), so that a later move to Reservoir or to two
+  repositories changes only the verification's `[[require]]` of `JsonLib`.
 
 ## Target layout
 
-| `lean_lib` | Namespace | Contents | State |
-|---|---|---|---|
-| `Grammar` (was `JsonSpec`) | `Grammar` | RFC 8259 grammar, values, decision procedure | done |
-| `SpecTests` | `SpecTests` | JSONTestSuite corpus, one generated theorem per file | done |
-| `JsonLib` | `JsonLib` | **the product**: types, parser, printers, classes, syntax, deriving, streams | done |
-| `Examples` | `Examples` | usage examples, one topic per file, checked with `#guard` | done |
-| `Verif` (was `LeanJsonVerif`) | `Verif` | theorems about `JsonLib.Json.parse` and `JsonLib.Json.compress` | done |
+Since S1.9 (2026-10-08), two packages:
+
+| Package (directory) | Modules | Namespace | Contents | State |
+|---|---|---|---|---|
+| `JsonLib` (`json_lib/`) | `JsonLib`, `JsonLib.*` | `JsonLib` | **the product**: types, parser, printers, classes, syntax, deriving, streams; `JsonLib.Interop` opt-in | done |
+| `JsonLib` (`json_lib/`) | `JsonLib.Grammar`, `JsonLib.Grammar.*` (opt-in) | `Grammar` | RFC 8259 grammar, values, the checker `Grammar.check` (was the library `Grammar`, earlier `JsonSpec`) | done |
+| `JsonLibVerif` (`json_lib_verif/`) | `JsonLibVerif.Grammar.{Sound,Complete,Examples}` | `Grammar` | soundness and completeness of the checker, example derivations | done |
+| `JsonLibVerif` (`json_lib_verif/`) | `JsonLibVerif.Theorems` and the modules beneath | `Verif` | theorems about `JsonLib.Json.parse` and `JsonLib.Json.compress` (was `Verif`, earlier `LeanJsonVerif`) | done |
+| `JsonLibVerif` (`json_lib_verif/`) | `JsonLibVerif.SpecTests.*` | `SpecTests` | JSONTestSuite corpus, one generated theorem per file; corpus in `JsonLibVerif/SpecTests/corpus/` | done |
+| `JsonLibVerif` (`json_lib_verif/`) | `JsonLibVerif.Examples.*` | `Examples` | usage examples, one topic per file, checked with `#guard` | done |
+
+The file table below predates S1.9; paths are now relative to `json_lib/`.
 
 `JsonLib` files:
 
@@ -224,24 +246,35 @@ compile their term as `meta` code.
 
 ### Remaining
 
-**S1.8 CI and documentation.**
-* CI: done (2026-10-08). `.github/workflows/lean_action_ci.yml` has two jobs: `build` (the
-  default `lake build` of every target, so the `#guard`s of `Examples` run) and `spec-tests`
-  (`lake build SpecTests`, then a per-part summary of the generated theorems). One part needs
-  about 1.2 GB and a few seconds, so the parts fit on a 16 GB runner. `SpecTests.Deep` is not
-  built in CI (16.5 GB). The workflow has not yet run on GitHub (it runs on the next push).
-* `README.md`: the new structure table; the theorem table, now about `JsonLib`; a section
-  "Using the library" (installation through Lake, `import JsonLib`, the `open Lean hiding …`
-  idiom, `meta import` for `#eval` in modules, a pointer to `Examples/`); a findings section
-  pointing to `docs/findings/`.
-* New `JsonLib/README.md`: a map of the API; what is verified (parser, `compress`); what is not
-  (`pretty`/`render`, `BEq`/`Hashable`, `FromJson`/`ToJson`, deriving, streams).
-* Update the references to `JsonImpl`, `LeanJsonVerif` and `JsonSpec` in `docs/` (`JsonSpec` is
-  already renamed there; check `JsonImpl` and `LeanJsonVerif`).
+**S1.8 CI and documentation.** Done on 2026-10-08, in the two-package layout of S1.9.
+* CI: `.github/workflows/lean_action_ci.yml` has two jobs, `base` (`lean-action` with
+  `lake-package-directory: json_lib`, after checking that the two `lean-toolchain` files agree)
+  and `verif` (`lake-package-directory: json_lib_verif`, which builds the base as a dependency,
+  Batteries, the proofs, the sixteen `SpecTests` parts and the `Examples`, then a per-part summary
+  of the generated theorems). `SpecTests.Deep` is not built in CI (16.5 GB). The workflow has not
+  yet run on GitHub (it runs on the next push).
+* `README.md` (root): the two packages, how to require each (`subDir`), building; every detail
+  of the theorems is in `json_lib_verif/README.md` (theorem table, S1 and S5, axioms, corpus).
+  `json_lib/README.md`: the map of the API and what is verified. The three moved READMEs
+  (`Grammar`, `SpecTests`, `Examples`) and `docs/` were updated to the new paths and names.
+
+**S1.9 Two packages.** Done on 2026-10-08 (see "Decisions"). Files were moved with `mv` (Git
+detects the renames at commit): `JsonLib/`, `JsonLib.lean` and the grammar's definitions to
+`json_lib/JsonLib/`; `Verif/`, `Verif.lean`, `Grammar/Decide/{Sound,Complete}.lean`,
+`Grammar/Examples.lean`, `SpecTests/`, `SpecTests.lean`, `Examples/`, `Examples.lean` to
+`json_lib_verif/JsonLibVerif/`; `scripts/` to `json_lib_verif/scripts/`. Import lines were
+rewritten by exact `sed` rules (`Grammar.X` → `JsonLib.Grammar.X`, `Grammar.Decide.Sound` →
+`JsonLibVerif.Grammar.Sound`, `Verif.X` → `JsonLibVerif.X`, `SpecTests.X` →
+`JsonLibVerif.SpecTests.X`, `Examples.X` → `JsonLibVerif.Examples.X`). New aggregators
+`JsonLib.Grammar` (definitions only) and `JsonLibVerif.Grammar` (proofs and examples); the
+verification root imports everything except `SpecTests.Deep`. `json_spec_tests` now receives
+`"corpus"` and `resolveDir` tries the directory of the source file first, so the corpus is found
+whatever the current directory. The old manifest was moved to `json_lib_verif/` and both
+manifests regenerated by `lake update`; `.gitignore` is `.lake/`. `tests/corpus/` is untouched.
 
 **Final verification of Stage 1.**
-1. `lake build` builds every default target without errors.
-2. `SpecTests` builds (311 theorems).
+1. `cd json_lib && lake build` and `cd json_lib_verif && lake build` succeed.
+2. `JsonLibVerif.SpecTests` builds (311 theorems).
 3. No `sorry`; standard axioms only for T1 to T5.
 4. `Examples` builds with every `#guard` passing.
 5. A scratch file importing both `Lean.Data.Json` and `JsonLib` compiles, with
@@ -285,6 +318,9 @@ compile their term as `meta` code.
 * JSON Pointer (RFC 6901) and convenient chains of `getObjVal?`.
 * Streaming or incremental parsing, if wanted.
 * Packaging for Reservoir (the Lean package registry): versioning and a documentation site.
+  Publishing requires changing the verification's `[[require]]` of `JsonLib` from
+  `path = "../json_lib"` to `git` with `subDir = "json_lib"` and a tag (or a Reservoir scope);
+  Lake's Reservoir lookup supports a subdirectory, so the two packages may stay in one repository.
 * A better stream API, and type-directed `json%`.
 
 **Upstream.**
@@ -298,4 +334,7 @@ compile their term as `meta` code.
 * A deriving handler registered with `initialize` cannot be used in the module that defines it.
   The examples import `JsonLib`, which is fine.
 * Each `SpecTests` part needs some memory; build them one at a time if memory is short. Keep
-  `Deep` out of the default targets.
+  `Deep` out of the root module and of the `globs`; it is built with
+  `lake build JsonLibVerif.SpecTests.Deep`.
+* `.claude/settings.json` still allows `bash scripts/*` (the script is now
+  `json_lib_verif/scripts/fetch_json_test_suite.sh`) and the stale `python3 scripts/check_copy.py`.

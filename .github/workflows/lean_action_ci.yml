@@ -6,22 +6,30 @@ on:
   workflow_dispatch:
 
 jobs:
-  # Builds every default target: Grammar, SpecTests, JsonLib (with JsonLib.Interop),
-  # Examples (whose `#guard`s are checked during the build) and Verif.
-  build:
+  # The base package: `lake build` in json_lib/ compiles JsonLib, JsonLib.Interop and
+  # JsonLib.Grammar. It has no dependencies.
+  base:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: The two packages must declare the same toolchain
+        run: cmp json_lib/lean-toolchain json_lib_verif/lean-toolchain
       - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: json_lib
 
-  spec-tests:
+  # The verification package: `lake build` in json_lib_verif/ builds the base (a path
+  # dependency), Batteries, the grammar proofs, the theorems, the sixteen SpecTests parts (each
+  # under 2 GB; the runner has 16 GB and 4 cores) and the Examples with their `#guard`s.
+  # `JsonLibVerif.SpecTests.Deep` (16.5 GB) is not imported by the root and is not built here.
+  verif:
+    needs: base
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: leanprover/lean-action@v1
         with:
-          build: false
-      - name: Build the corpus theorems
-        run: lake build SpecTests
+          lake-package-directory: json_lib_verif
       - name: Summary of the generated theorems
-        run: lake build SpecTests --log-level=info 2>&1 | grep "theorems generated" || true
+        working-directory: json_lib_verif
+        run: lake build JsonLibVerif.SpecTests --log-level=info 2>&1 | grep "theorems generated" || true

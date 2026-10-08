@@ -1,0 +1,25 @@
+name = "JsonLibVerif"
+version = "0.1.0"
+defaultTargets = ["JsonLibVerif"]
+
+[leanOptions]
+autoImplicit = false
+
+# The library under verification: the sibling package of this repository.
+[[require]]
+name = "JsonLib"
+path = "../json_lib"
+
+[[require]]
+name = "batteries"
+git = "https://github.com/leanprover-community/batteries"
+rev = "v4.34.0-rc1"
+
+# The verification of `JsonLib`: the soundness and completeness of the grammar's checker
+# (`JsonLibVerif.Grammar`), the theorems relating parser and printer to the grammar
+# (`JsonLibVerif.Theorems` and the modules beneath it), the JSONTestSuite corpus theorems
+# (`JsonLibVerif.SpecTests`) and the usage examples checked with `#guard` (`JsonLibVerif.Examples`).
+# The root imports everything except `JsonLibVerif.SpecTests.Deep` (16.5 GB), built on demand
+# with `lake build JsonLibVerif.SpecTests.Deep`.
+[[lean_lib]]
+name = "JsonLibVerif"
