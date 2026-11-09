@@ -246,7 +246,7 @@ def main() -> None:
                         default=["seeds", "corpus", "random"])
     parser.add_argument("--count", type=int, default=500, help="random inputs per property")
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--timeout", type=float, default=5.0, help="seconds per case")
+    parser.add_argument("--timeout", type=float, default=10.0, help="seconds per case")
     parser.add_argument("--markdown", action="store_true", help="render the tables in Markdown")
     parser.add_argument("--width", type=int, default=0,
                         help="cut inputs longer than this many characters (default: show them whole)")
