@@ -185,6 +185,9 @@ def judged(data: bytes) -> Case:
     return Case(data, features(data), expect, "Grammar.check .liberal implLimits", "random")
 
 
+SOURCES = ["seeds", "corpus", "random"]
+
+
 def gather(sources: list[str], count: int, seed_: int) -> Iterator[Case]:
     if "seeds" in sources:
         yield from SEEDS
@@ -242,8 +245,8 @@ def property_failures(checks: list[Check]) -> Table:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("sources", nargs="*", choices=["seeds", "corpus", "random"],
-                        default=["seeds", "corpus", "random"])
+    # No list default: argparse before Python 3.14 checks a list default against `choices`.
+    parser.add_argument("sources", nargs="*", choices=SOURCES, help="default: all of them")
     parser.add_argument("--count", type=int, default=500, help="random inputs per property")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--timeout", type=float, default=10.0, help="seconds per case")
@@ -251,6 +254,7 @@ def main() -> None:
     parser.add_argument("--width", type=int, default=0,
                         help="cut inputs longer than this many characters (default: show them whole)")
     args = parser.parse_args()
+    args.sources = args.sources or SOURCES
 
     lean.timeout = args.timeout
     checks = check_properties(args.sources, args.count, args.seed)
