@@ -24,6 +24,14 @@ Other inputs reaching the same state: `-0.00000000000`, `0e-11`, `0.000000000000
 (which prints `0.e-5`), and any datum containing one, for instance `{"a":0.00000000000}`
 printing `{"a":0.e-1}`.
 
+**Found again by the fuzzer** (`json_lib_fuzz/`, November 2026), against `JsonLib`. The
+properties `compact_printer_writes_valid_json`, `compact_printing_then_parsing_keeps_the_value`,
+`reprinting_a_printed_text_changes_nothing` and `pretty_printer_writes_json_with_the_same_value`
+all fail on it, so the indented printer `pretty`, which no theorem covers, has the same defect.
+Hypothesis shrinks random failures to inputs such as `0e-48` (printed `0.e-38`), `0E-309`,
+`-0e-14` (printed `0.e-4`) and `0E-48`: a zero needs no long fraction, only a scale above ten,
+however it is written.
+
 **Cause.** `Lean.JsonNumber.toString ⟨m, e⟩` with `e ≠ 0` computes
 `exp := 9 + countDigits m - e`, clamped above at `0`, and prints the fraction as the digits of
 `m % 10^(e - |exp|)`, zero-padded and then stripped of trailing zeros. For `m = 0` we have
