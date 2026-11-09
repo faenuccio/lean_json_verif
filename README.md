@@ -49,8 +49,8 @@ The verification turned up a defect in the Lean core library, from which the pri
 derives: `compress` can print a number that is not JSON and that the parser rejects, for instance
 on the input `0.00000000000`. See
 [`docs/findings/compress-zero-numbers.md`](docs/findings/compress-zero-numbers.md), where it is
-reproduced against the toolchain's own code and formalised; it is the reason for the hypothesis
-`PrintableNumbers` of the printer theorems.
+reproduced against the toolchain's own code. JsonLib's printer is fixed, so its printer theorems
+need no hypothesis on numbers.
 
 ## Documentation
 

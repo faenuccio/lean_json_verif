@@ -41,11 +41,7 @@ branch that prints `sign ++ left ++ "." ++ right ++ exp` is taken anyway, becaus
 by `m % e' = 0 && exp = 0` and the second conjunct is false. The zero case needs to be handled
 before the exponent is computed.
 
-**Formalised** in `json_lib_verif/JsonLibVerif/Printer/Number.lean`:
-
-* `JsonNumber.toString_zero_of_ten_lt : 10 < e → JsonLib.JsonNumber.toString ⟨0, e⟩ = "0.e-" ++ (e - 10).repr`
-* `JsonNumber.toString_zero_not_numberText : 10 < e → ¬ NumberText L (JsonLib.JsonNumber.toString ⟨0, e⟩).toList d`
-
-Consequently the printer theorems of this project carry the hypothesis
-`n.mantissa ≠ 0 ∨ n.exponent ≤ 10` (`Lean.Json.PrintableNumbers` for a whole datum), and that
-hypothesis is proved necessary, not merely convenient.
+**Fixed in JsonLib** (November 2026): `JsonNumber.toString` prints every zero as `0`. The printer
+theorems therefore hold for every datum. Earlier they carried the hypothesis `PrintableNumbers`
+(`n.mantissa ≠ 0 ∨ n.exponent ≤ 10`), and theorems in `Printer/Number.lean` showed that the
+hypothesis was necessary for the old printer. Lean core still has the defect.

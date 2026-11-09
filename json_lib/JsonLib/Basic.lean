@@ -100,6 +100,7 @@ instance : Ord JsonNumber where
     else Ordering.eq
 
 protected def toString : JsonNumber → String
+  | ⟨0, _⟩ => "0"
   | ⟨m, 0⟩ => m.repr
   | ⟨m, e⟩ =>
     let sign := if m ≥ 0 then "" else "-"

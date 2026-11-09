@@ -11,7 +11,7 @@ relative path `../json_lib`, and Batteries.
 | `JsonLibVerif` | The root: imports everything below except `SpecTests.Deep`. | |
 | `JsonLibVerif.Grammar` | The soundness and completeness of the grammar's checker `Grammar.check` (`Grammar.Sound`, `Grammar.Complete`), whence the `Decidable` instances for validity, and example derivations (`Grammar.Examples`). | `Grammar` |
 | `JsonLibVerif.Theorems` | The main statements about the parser and the compact printer, listed below. | `Verif` |
-| `JsonLibVerif.Json.Value` | The bridge from the library's `Json` to the grammar's values: `toValue`, well-formedness, `PrintableNumbers`, the implementation's limits. | `Verif` |
+| `JsonLibVerif.Json.Value` | The bridge from the library's `Json` to the grammar's values: `toValue`, well-formedness, the implementation's limits. | `Verif` |
 | `JsonLibVerif.Parsec.WP`, `JsonLibVerif.Parsec.Rest` | A weakest-precondition calculus for `Std.Internal.Parsec` (lawful monad and `WP` instances, usable on their own) and the abstraction of the parser state as the list of remaining characters. | `Verif` |
 | `JsonLibVerif.Parser.Number`, `.String`, `.Value` | The parser against the productions for numbers, strings and values. | `Verif` |
 | `JsonLibVerif.Printer.Escape`, `.Number`, `.Compress`, `.Text` | The compact printer: escaping, numbers, the equality of `compress` with a structural reference printer, and the validity of its output. | `Verif` |
@@ -32,8 +32,8 @@ relative path `../json_lib`, and Batteries.
 | **T4** `compress_jsonText` | the printer writes a text of the strict grammar denoting the datum | **proved** |
 | **T5** `parse_compress` | printing and parsing back yields an equivalent datum | **proved** |
 
-The printer theorems assume `JsonLib.Json.PrintableNumbers`; that hypothesis is necessary, and why
-is the subject of
+The printer theorems hold for every well-formed datum. Lean core's printer, from which JsonLib's
+derives, writes some zeros as `0.e-N`, which is not JSON; JsonLib prints them as `0`. See
 [`docs/findings/compress-zero-numbers.md`](../docs/findings/compress-zero-numbers.md) at the root
 of the repository.
 
