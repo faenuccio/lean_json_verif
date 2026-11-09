@@ -25,9 +25,8 @@ open Grammar
 
 /-- The limits (RFC 8259 §6) that the implementation places on numbers: the parser rejects a
 fraction part of more than `USize.size` digits (`numWithDecimals`, "too many decimals") and a
-non-negative exponent of value above `USize.size` (`exponent`, "exp too large"). `USize.size`
-is `2^32` or `2^64` depending on the platform; nothing below depends on its value. -/
-def implLimits : Limits := ⟨some USize.size, some USize.size⟩
+non-negative exponent above `JsonLib.JsonNumber.maxExponent` (`exponent`, "exp too large"). -/
+def implLimits : Limits := ⟨some JsonLib.JsonNumber.maxExponent, some USize.size⟩
 
 end Verif
 

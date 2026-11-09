@@ -20,3 +20,8 @@ function in the logic, so `parse` is total as a mathematical function and the co
 theorem holds as stated. The gap is between the logic and the compiled code, which runs out of
 memory or panics. A reader should not take "the parser accepts every JSON text within
 `implLimits`" to mean that the executable terminates on every such text.
+
+**Fixed in JsonLib** (November 2026): the parser rejects a non-negative exponent above
+`JsonNumber.maxExponent` (4300), and `implLimits` uses the same bound, so the theorems describe
+an executable that terminates quickly. RFC 8259 §6 and §9 allow such a limit. Lean core still
+has the defect.

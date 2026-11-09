@@ -19,7 +19,7 @@ The parser is exact because `numWithDecimals` computes `±(digits of int ++ frac
 precisely the two arms of `Decimal.ofParts` (`ofParts_applyExp`, `applyExp_shiftr`,
 `applyExp_shiftl`); the truncated subtractions of `shiftl` match the case split
 `exp.toNat ≤ |frac|` of `ofParts`. The two limit checks of the code (`d > USize.size` in
-`numWithDecimals`, `n > USize.size` in the non-negative branch of `exponent`) are exactly the
+`numWithDecimals`, `n > maxExponent` in the non-negative branch of `exponent`) are exactly the
 hypotheses `hfracLimit` and `hexpLimit` of `NumberText.mk`.
 
 The side condition `Delimited` is needed because the parser is greedy: `1` followed by `e5`
@@ -516,9 +516,6 @@ theorem eq_cons_cons_of_head? {α : Type} {l : List α} {a b : α} (h1 : l.head?
     | nil => simp at h2
     | cons y ys => simp_all
 
-theorem usize_size_nonneg : (0 : Int) ≤ (2 : Int) ^ System.Platform.numBits :=
-  Int.le_of_lt (Int.pow_pos (by decide))
-
 set_option maxHeartbeats 1000000 in
 /-- Soundness of `exponent value`: what it consumes is an `exp` production (or nothing), within
 the limit, and the result is `value` shifted by the exponent. -/
@@ -527,18 +524,18 @@ theorem exponent_sound (value : JsonLib.JsonNumber) (cs : List Char) :
       ⦃⇓? r it' => ⌜∃ (expPart : List Char) (exp : Int),
           cs = expPart ++ rest it' ∧
           ((expPart = [] ∧ exp = 0) ∨ ExpText expPart exp) ∧
-          (0 ≤ exp → exp.toNat ≤ USize.size) ∧
+          (0 ≤ exp → exp.toNat ≤ JsonLib.JsonNumber.maxExponent) ∧
           (⟨r.mantissa, r.exponent⟩ : Decimal) = applyExp ⟨value.mantissa, value.exponent⟩ exp⌝⦄ := by
   unfold exponent
   mvcgen -trivial [natMaybeZero_sound]
   all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?])
-  · exact Or.inl ⟨usize_size_nonneg, (applyExp_zero _).symm⟩
+  · exact Or.inl (applyExp_zero _).symm
   · rename_i _ _ he hhead _ _ h1 _ hds
     obtain ⟨ds, hd, hne, hdig, rfl⟩ := hds
     have hcs := eq_cons_cons_of_head? hhead.2 h1.2
     rw [hd] at hcs
     exact ⟨_ :: '-' :: ds, by simpa using hcs, _, Or.inr (ExpText.minus he hne hdig),
-      fun _ => Int.le_trans (Int.neg_nonpos_of_nonneg (Int.natCast_nonneg _)) usize_size_nonneg,
+      fun _ => Int.le_trans (Int.neg_nonpos_of_nonneg (Int.natCast_nonneg _)) (Int.natCast_nonneg _),
       applyExp_shiftr value _⟩
   · rename_i _ _ he hhead _ _ h1 _ hlim hds
     obtain ⟨ds, hd, hne, hdig, rfl⟩ := hds
@@ -552,7 +549,7 @@ theorem exponent_sound (value : JsonLib.JsonNumber) (cs : List Char) :
     rw [hd] at hcs
     exact ⟨_ :: ds, by simpa using hcs, _, Or.inr (ExpText.plain he hne hdig),
       fun _ => by exact_mod_cast hlim, applyExp_shiftl value _⟩
-  · exact Or.inl ⟨usize_size_nonneg, (applyExp_zero _).symm⟩
+  · exact Or.inl (applyExp_zero _).symm
 
 theorem IsDigit.ne_minus {c : Char} (h : IsDigit c) : c ≠ '-' := by
   intro hc; rw [hc] at h; exact absurd h (by decide)
@@ -566,7 +563,7 @@ followed by a text that begins neither with a digit nor with `e`/`E`, `exponent`
 consumes exactly the production and shifts `value` by its exponent. -/
 theorem exponent_complete (value : JsonLib.JsonNumber) {expPart after : List Char} {exp : Int}
     (hexp : (expPart = [] ∧ exp = 0) ∨ ExpText expPart exp)
-    (hlim : 0 ≤ exp → exp.toNat ≤ USize.size)
+    (hlim : 0 ≤ exp → exp.toNat ≤ JsonLib.JsonNumber.maxExponent)
     (hafter : ∀ c, after.head? = some c → ¬ IsDigit c ∧ c ≠ 'e' ∧ c ≠ 'E') :
     ⦃fun it => ⌜rest it = expPart ++ after⌝⦄ exponent value
       ⦃⇓ r it' => ⌜rest it' = after ∧
@@ -585,7 +582,7 @@ theorem exponent_complete (value : JsonLib.JsonNumber) {expPart after : List Cha
         | nil => exact absurd rfl hne
         | cons d ds' => exact ⟨d, ds', rfl⟩
       have hd : IsDigit d := hds d (by simp)
-      have hlim' : digitsVal (d :: ds') ≤ USize.size := by simpa using hlim (by omega)
+      have hlim' : digitsVal (d :: ds') ≤ JsonLib.JsonNumber.maxExponent := by simpa using hlim (by omega)
       have hdm := IsDigit.ne_minus hd
       have hdp := IsDigit.ne_plus hd
       rcases he with rfl | rfl <;> mvcgen -trivial [hn] <;>
@@ -593,7 +590,7 @@ theorem exponent_complete (value : JsonLib.JsonNumber) {expPart after : List Cha
       all_goals first | omega | (exfalso; simp_all [eq_comm])
     | @plus e ds he hne hds =>
       have hn := natMaybeZero_complete hne hds hafter'
-      have hlim' : digitsVal ds ≤ USize.size := by simpa using hlim (by omega)
+      have hlim' : digitsVal ds ≤ JsonLib.JsonNumber.maxExponent := by simpa using hlim (by omega)
       rcases he with rfl | rfl <;> mvcgen -trivial [hn] <;>
         (all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?, applyExp_shiftl]))
       all_goals first | omega | (exfalso; simp_all [eq_comm])
