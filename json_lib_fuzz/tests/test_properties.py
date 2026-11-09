@@ -9,8 +9,8 @@ Run from `json_lib_fuzz/` (after `lake build`, which builds the Lean server):
     uv run pytest -k "not fixed"               # only the random tests, not the seeds and corpus
     uv run pytest --hypothesis-show-statistics # how often each tag was generated
 
-Each distinct failure (property, failure mode, tags of the input) is reported and shrunk
-separately; see `jsonfuzz/property.py`.
+Each distinct failure (property and failure mode) is reported and shrunk separately, with the tags
+of its minimal input; see `jsonfuzz/property.py`.
 """
 
 import pytest
@@ -18,7 +18,7 @@ import pytest
 from jsonfuzz.cases import FIXED
 from jsonfuzz.properties import PROPERTIES
 from jsonfuzz.property import Failure, NotApplicable
-from jsonfuzz.server import lean
+from jsonfuzz.client import lean
 
 for _property in PROPERTIES:
     globals()[f"test_{_property.name}"] = _property.test()

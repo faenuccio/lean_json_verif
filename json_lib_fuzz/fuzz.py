@@ -7,10 +7,10 @@
     uv run fuzz.py corpus --markdown              # the tables in Markdown, e.g. for a findings file
     uv run fuzz.py --width 80                     # cut long inputs in the tables
 
-The properties are the same as those `pytest` runs (`tests/test_properties.py`); `--count` random
-inputs are drawn for each. Unlike pytest, this report does not shrink: it groups the failures by
-signature (property, failure mode, tags) and shows the shortest input of each group. The verdict
-a random input should get is decided by the reference checker `Grammar.check`.
+The properties are the ones pytest runs (`tests/test_properties.py`), on `--count` random inputs
+each. Unlike pytest, this report does not shrink: it groups failures by signature (property and
+failure mode) and shows the shortest input of each group, with its tags. The verdict a random
+input should get comes from the reference checker `Grammar.check`.
 
 Each case ends in one of three outcomes:
 
@@ -33,7 +33,7 @@ from jsonfuzz.cases import SEEDS, Case, corpus, features
 from jsonfuzz.generate import any_input
 from jsonfuzz.properties import PROPERTIES
 from jsonfuzz.property import Failure, NotApplicable, Outcome, Passed, Property
-from jsonfuzz.server import ServerDied, lean
+from jsonfuzz.client import ServerDied, lean
 
 KINDS = ["ok", "parse", "utf8", "crash", "timeout"]
 # How the summary table names each kind of reply, read as "the server ...".
@@ -44,7 +44,7 @@ EXPECTS = ["accept", "reject", "implementation-defined"]
 
 @dataclass(frozen=True)
 class Reply:
-    kind: str                     # ok, parse, utf8, crash or timeout
+    kind: str                     # one of KINDS
     printed: bytes | None = None  # `compress` of the value, when kind == "ok"
     detail: str = ""
 
@@ -159,6 +159,7 @@ def render_markdown(table: Table) -> str:
 
 
 # ---------------------------------------------------------------------------------------------
+# Cases: the seeds, the corpus, and random inputs judged by `Grammar.check`
 
 def sample[T](strategy: SearchStrategy[T], count: int, seed_: int) -> list[T]:
     """`count` values drawn from `strategy`, reproducibly."""
@@ -232,10 +233,11 @@ def property_failures(checks: list[Check]) -> Table:
             groups[c.outcome.signature].append(c.outcome)
     rows = []
     for sig, fs in groups.items():
-        name, mode, tags = sig.split(" | ", 2)
-        rows.append([name, mode, tags, str(len(fs)), preview(min((f.subject for f in fs), key=len))])
+        name, mode = sig.split(" | ", 1)
+        shortest = min((f.subject for f in fs), key=len)
+        rows.append([name, mode, str(len(fs)), preview(shortest), ", ".join(sorted(features(shortest)))])
     return Table(f"Property failures, by signature ({len(rows)})",
-                 ["property", "failure", "tags", "count", "shortest input"], rows)
+                 ["property", "failure", "count", "shortest input", "its tags"], rows)
 
 
 def main() -> None:

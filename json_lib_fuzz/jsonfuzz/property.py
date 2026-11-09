@@ -9,13 +9,14 @@ A `Property` is defined once and run two ways: `.test()` is a Hypothesis test fo
 
 Hypothesis treats two failures as the same bug when they raise the same exception type from the
 same line, and then reports only one of them. `expect` therefore raises an exception class named
-by the failure's *signature*,
+by the failure's *signature*, the property and the failure mode,
 
-    Failed[compact_printer_writes_valid_json | compress wrote a text that is not JSON | number, number.zero]
+    Failed[compact_printer_writes_valid_json | compress wrote a text that is not JSON]
 
-that is, the property, the failure mode and the tags of the input (less the tags that only say
-where a feature sits). Hypothesis reports and shrinks each signature separately, and keeps a
-shrunk input only if it fails with the same signature.
+Hypothesis reports and shrinks each signature separately, and keeps a shrunk input only if it
+fails with the same signature. So a signature must not change while its input shrinks: when
+signatures included the input's tags, one bug was reported, and shrunk, over a hundred times.
+The tags of the minimal input are shown with each report (`note`) instead.
 """
 
 from __future__ import annotations
@@ -31,8 +32,8 @@ from hypothesis import strategies as st
 from hypothesis.control import currently_in_test_context
 from hypothesis.strategies import SearchStrategy
 
-from .cases import features, signature_tags
-from .server import Parsed, ServerDied, lean
+from .cases import features
+from .client import Parsed, ServerDied, lean
 
 _property: ContextVar[str] = ContextVar("property", default="?")
 
@@ -42,7 +43,7 @@ class Failed(AssertionError):
 
     def __init__(self, subject: bytes, message: str = ""):
         super().__init__(message or f"input: {subject!r}")
-        self.subject = subject  # the input the failure is about
+        self.subject = subject
 
 
 @cache
@@ -50,14 +51,14 @@ def failure(signature: str) -> type[Failed]:
     return type(f"Failed[{signature}]", (Failed,), {"signature": signature})
 
 
-def signature(mode: str, subject: bytes) -> str:
-    return f"{_property.get()} | {mode} | {', '.join(sorted(signature_tags(subject)))}"
+def signature(mode: str) -> str:
+    return f"{_property.get()} | {mode}"
 
 
 def expect(ok: bool, mode: str, subject: bytes) -> None:
-    """Fail, with a signature made of `mode` and the tags of `subject`, unless `ok`."""
+    """Fail with the signature of `mode`, about the input `subject`, unless `ok`."""
     if not ok:
-        raise failure(signature(mode, subject))(subject)
+        raise failure(signature(mode))(subject)
 
 
 class NotAccepted(Exception):
@@ -105,8 +106,8 @@ class Property:
         return (self.body.__doc__ or "").strip()
 
     def __call__(self, *args: Any) -> None:
-        """Check the property on `args`: raises `Failed`, with a signature, if it does not hold.
-        A crash or timeout of the server fails with a signature of its own."""
+        """Check the property on `args`: raises `Failed`, with a signature, if the property fails.
+        A crash or timeout of the server fails with its own signature."""
         token = _property.set(self.name)
         try:
             if currently_in_test_context():
@@ -118,7 +119,7 @@ class Property:
                             event(tag)
             self.body(*args)
         except ServerDied as died:
-            raise failure(signature(f"{died.command} {died.kind}", died.data))(died.data, str(died)) from None
+            raise failure(signature(f"{died.command} {died.kind}"))(died.data, str(died)) from None
         finally:
             _property.reset(token)
 

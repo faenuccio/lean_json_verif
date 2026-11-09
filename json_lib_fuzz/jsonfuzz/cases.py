@@ -24,13 +24,13 @@ Expect = Literal["accept", "reject", "implementation-defined"]
 @dataclass(frozen=True)
 class Case:
     data: bytes
-    # The features of JSON the input exercises. A tag is a name made of parts separated by dots,
-    # from the most general part to the most specific, so that failures can be grouped at any
-    # level: e.g. "string", "string.escape", "string.escape.surrogate.lone_low".
+    # The features of JSON the input exercises. Tags go from general to specific, so failures can
+    # be grouped at any level: "string", "string.escape", "string.escape.surrogate.lone_low".
     tags: frozenset[str]
     # What RFC 8259 requires a parser to do with `data`.
     expect: Expect
-    # The rule of RFC 8259 that decides `expect`, e.g. "§6: no leading zeros".
+    # The rule of RFC 8259 that decides `expect`, e.g. "§6: no leading zeros". It is shown next to
+    # a wrong verdict, so the reader sees which rule was broken without looking it up.
     spec_rule: str = ""
     # Where the case came from, e.g. "seed:number.zero", "corpus:n_number_0_capital_E.json", "mutate:trailing_comma".
     source: str = ""
@@ -264,7 +264,7 @@ SEEDS = [
     reject("structure.object.non_string_key", b"{1:1}", "§4: member = string name-separator value"),
     reject("structure.object.missing_colon", b'{"a" 1}', "§4: member = string name-separator value"),
     accept("structure.object.duplicate_key", b'{"a":1,"a":2}', "§4: names SHOULD be unique, but the text is still JSON"),
-    reject("structure.two_values", b"1 2", TEXT),
+    reject("structure.extra_value", b"1 2", TEXT),
     reject("structure.trailing_garbage", b"[1]x", TEXT),
     reject("structure.comment", b"[1]//c", TEXT),
     reject("structure.comment", b"/*c*/[1]", TEXT),
@@ -298,8 +298,8 @@ def corpus(directory: Path = CORPUS) -> Iterator[Case]:
 
 FIXED = [*SEEDS, *corpus()]
 
-# Tags naming where a feature sits rather than what it is; left out of failure signatures, so that
-# one bug found in many contexts is reported once.
+# Tags naming where a feature sits rather than what it is. Unused: tags are kept out of failure
+# signatures (see `jsonfuzz.property`).
 CONTEXT_TAGS = frozenset({"structure.array", "structure.object"})
 
 

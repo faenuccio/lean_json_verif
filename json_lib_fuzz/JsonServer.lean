@@ -1,12 +1,12 @@
 /-
-A line-oriented server around `JsonLib` and the reference checker `Grammar.check`, for the fuzzer
+A line-based server around `JsonLib` and the reference checker `Grammar.check`, for the fuzzer
 in this directory.
 
-Protocol, one request per line on stdin, one response per line on stdout. Every payload is hex,
-so that arbitrary bytes (invalid UTF-8, newlines) pass through, and so that a reply stays readable
-even when a printer emits something that is not JSON.
+One request per line on stdin, one reply per line on stdout. Every payload is hex, so any bytes
+(invalid UTF-8, newlines) pass through, and a reply stays readable even when a printer writes
+something that is not JSON.
 
-  parse <hex>   JsonLib's parser, then its compact printer
+  parse <hex>   JsonLib's parser, followed by its compact printer
                 ok <compact> <value>            `compress` and the canonical value
                 err utf8 <msg>                  couldn't decode the input bytes
                 err parse <msg>                 the parser rejected the given input
@@ -20,11 +20,9 @@ even when a printer emits something that is not JSON.
 
 A *canonical value* is a string `canonical v` such that `canonical v = canonical w` exactly when
 `Grammar.Value.Equiv v w`, so that the fuzzer compares values without interpreting JSON itself.
-Mantissas are written in hex, which takes linear time; decimal (`Nat.repr`) takes quadratic time
-and several seconds for a number of 100,000 digits.
 
-Run with a file argument, `json_server FILE`, it reports what the parser and the checker make of
-that file, which is convenient for reproducing a finding.
+`json_server FILE` prints what the parser and the checker make of that file, for reproducing a
+failure by hand.
 -/
 import JsonLibVerif.Json.Value
 
@@ -50,9 +48,9 @@ def encodeHex (s : String) : String :=
 
 /-! ## Canonical values -/
 
-/-- `m · 10^(−s)` with trailing zeros moved out of the mantissa: two decimals denote the same
-rational exactly when their reductions are equal. Zero reduces to `(0, 0)` at once, since its
-scale may be as large as `10^10`. -/
+/-- `m · 10^(−s)` with trailing zeros moved out of the mantissa, so that two decimals denote the
+same rational exactly when their reductions are equal. Zero is handled first: every step would
+succeed on it, so `0e-10000000000` would otherwise take 10^10 steps. -/
 def reduce (m : Int) (s : Nat) : Int × Nat :=
   if m = 0 then (0, 0) else go m s
 where
@@ -60,7 +58,8 @@ where
     | m, s + 1 => if m % 10 = 0 then go (m / 10) s else (m, s + 1)
     | m, 0 => (m, 0)
 
-/-- Hex digits of `n`, 64 bits at a time, so that the time is linear in the length of `n`. -/
+/-- Hex digits of `n`, 64 bits at a time, in time linear in the length of `n`. Canonical numbers
+are hex because decimal (`Nat.repr`) is quadratic: seconds for a number of 100,000 digits. -/
 partial def natHex (n : Nat) : String :=
   let digits (k : Nat) := String.ofList (Nat.toDigits 16 k)
   if n < 2 ^ 64 then digits n
@@ -79,8 +78,7 @@ def canonicalString (cs : List Char) : String :=
     else c.toString
   "\"" ++ String.join (cs.map char) ++ "\""
 
-/-- Arrays element by element; objects as maps, each distinct name with the value `Value.lookup`
-gives it, in increasing order of names. This is `Value.Equiv` read as a normal form. -/
+/-- Printed normal form of values which can be compared exactly for equality. -/
 partial def canonical : Value → String
   | .null => "null"
   | .bool b => toString b
@@ -95,9 +93,9 @@ partial def canonical : Value → String
 /-! ## Commands -/
 
 inductive Outcome (α : Type) where
-  | ok (a : α)               -- parsed the value as the following
-  | badUtf8                  -- couldn't decode the input bytes
-  | rejected (msg : String)  -- the given input was rejected
+  | ok (a : α)
+  | badUtf8
+  | rejected (msg : String)
 
 def decode {α : Type} (bytes : ByteArray) (k : String → Outcome α) : Outcome α :=
   match String.fromUTF8? bytes with

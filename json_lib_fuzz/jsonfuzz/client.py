@@ -1,4 +1,4 @@
-"""A client for `json_server`: what JsonLib, and what the reference checker, make of some bytes.
+"""A client for `json_server`: the responses JsonLib, and the reference checker give.
 
     lean.parse(b'[1.50]')   # Parsed(kind='ok', compact=b'[1.5]', value='[0xfe-1]')
     lean.pretty(b'[1.50]')  # b'[1.5]'
@@ -6,12 +6,11 @@
     lean.parse(b'[1,]')     # Parsed(kind='parse', detail='offset 3: unexpected input')
 
 `value` is the canonical form of the value a text denotes: two texts denote equivalent values
-(`Grammar.Value.Equiv`) exactly when their canonical forms are equal, so values are compared with
+(`Grammar.Value.Equiv`) precisely when their canonical forms are equal, so values are compared with
 `==` on strings and Python never interprets JSON.
 
 A server that dies or does not answer in time raises `ServerDied`, and is restarted on the next
-request. The server is deterministic, so replies (and deaths) are remembered per input: the
-properties ask about the same input many times.
+request. The server is deterministic, so replies (and deaths) are remembered per input.
 """
 
 from __future__ import annotations
@@ -45,7 +44,7 @@ class Parsed:
 
 @dataclass(frozen=True)
 class Checked:
-    """What the reference checker `Grammar.check .liberal implLimits` made of some bytes."""
+    """Response from reference checker `Grammar.check .liberal implLimits`."""
     kind: Literal["ok", "utf8", "reject"]
     value: str | None = None
 
@@ -130,7 +129,8 @@ class LeanJson:
             if not self.exe.exists():
                 raise FileNotFoundError(f"{self.exe} not found; run `lake build` in {HERE}")
             self.stderr = tempfile.TemporaryFile()
-            env = {**os.environ, "LEAN_ABORT_ON_PANIC": "1"}  # a panic is a crash, not a value
+            # Without this, a Lean panic prints a message and carries on with a default value.
+            env = {**os.environ, "LEAN_ABORT_ON_PANIC": "1"}
             self.proc = subprocess.Popen(
                 [str(self.exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=self.stderr, env=env, bufsize=0,
@@ -139,7 +139,8 @@ class LeanJson:
         return self.proc
 
     def _read_line(self, fd: int) -> bytes | None:
-        """One line from the server; b"" if it exited, None if it timed out."""
+        """One line from the server; b"" if it exited, None if it timed out. Uses `select` rather
+        than `readline`, which would block forever on a server that hangs."""
         while b"\n" not in self.buffer:
             ready, _, _ = select.select([fd], [], [], self.timeout)
             if not ready:

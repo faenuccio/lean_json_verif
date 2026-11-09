@@ -1,16 +1,15 @@
 """The properties of JsonLib's parser and printers.
 
-Values are compared by their canonical forms (`Parsed.value`, `Checked.value`), which are equal
-exactly when the values are equivalent in the sense of `Grammar.Value.Equiv`; Python never
-interprets JSON. The verdicts and values of the specification come from `Grammar.check` in
-liberal mode, within the limits `implLimits` that the parser is verified against.
+Values are compared by their canonical forms (see `jsonfuzz.client`). The expected verdicts and
+values come from `Grammar.check` in liberal mode, within `implLimits`, the limits the parser is
+verified against.
 """
 
 from dataclasses import replace
 
 from .generate import Doc, Style, any_input, docs, json_texts, render, styles
 from .property import expect, parsed, prop
-from .server import lean
+from .client import lean
 from .tuning import Chance, Layout, Tuning
 
 TUNING = Tuning()

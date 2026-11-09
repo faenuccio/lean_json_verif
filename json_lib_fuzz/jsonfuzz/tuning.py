@@ -1,9 +1,9 @@
 """The knobs of the generators.
 
-Every invariant is checked when a value is built (a smart constructor, in Haskell terms), so that a
-tuning that would make the "valid JSON" generator produce invalid JSON cannot be written.
+Every invariant is checked when a value is built, so a tuning that would make the "valid JSON"
+generator produce invalid JSON cannot be written.
 
-    Tuning()                                                            # the baseline
+    Tuning()                                                             # the baseline
     replace(Tuning(), numbers=replace(Numbers(), scientific=Chance(1)))  # every number has an exponent
 """
 
@@ -152,11 +152,12 @@ class Layout:
 
 
 class Mutation(Enum):
-    """An edit that turns JSON into near-JSON, to reach the parser's error paths. The verdict on
-    the result is decided by `Grammar.check`, not by the mutation."""
+    """An edit that turns JSON into near-JSON, to reach the parser's error paths. `Grammar.check`
+    decides whether the result is valid JSON, so a mutation only denotes the edit, but
+    may leave the text valid."""
     TRAILING_COMMA = "a comma before a closing bracket"
     TRUNCATE = "a proper prefix of the text"
-    TWO_VALUES = "the text twice"
+    EXTRA_VALUE = "a second JSON value after the first, e.g. [1] [1]"
     COMMENT = "a /* */ or // comment between tokens"
     FOREIGN_WHITESPACE = "form feed, vertical tab, NUL, NBSP, U+2028 or U+3000 between tokens"
     INVALID_UTF8 = "an invalid UTF-8 sequence inside a string"

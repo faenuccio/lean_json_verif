@@ -5,9 +5,9 @@ defaultTargets = ["json_server"]
 [leanOptions]
 autoImplicit = false
 
-# A stdio server around `JsonLib` (parser and printers) and the reference checker
-# `Grammar.check`, driven by the Python fuzzer in this directory. `JsonLibVerif` provides
-# `JsonLib.Json.toValue` and `Verif.implLimits`, the definitions the theorems are stated with.
+# `json_server` wraps JsonLib and the reference checker `Grammar.check` for the Python fuzzer.
+# It needs `JsonLibVerif` for `JsonLib.Json.toValue` and `Verif.implLimits`, the definitions the
+# theorems are stated with.
 [[require]]
 name = "JsonLibVerif"
 path = "../json_lib_verif"

@@ -361,7 +361,7 @@ def insert_byte(data: bytes, draw: DrawFn) -> bytes:
 MUTATE: dict[Mutation, Mutate] = {
     Mutation.TRAILING_COMMA: insert_one_of(before_nonempty_close, [b","]),
     Mutation.TRUNCATE: truncate,
-    Mutation.TWO_VALUES: lambda data, draw: data + b" " + data,
+    Mutation.EXTRA_VALUE: lambda data, draw: data + b" " + data,
     Mutation.COMMENT: insert_one_of(token_boundaries, [b"/*c*/", b"//c\n"]),
     Mutation.FOREIGN_WHITESPACE: insert_one_of(
         token_boundaries, [b"\x00", b"\x0b", b"\x0c", b"\xc2\xa0", b"\xe2\x80\xa8", b"\xe3\x80\x80"]),
