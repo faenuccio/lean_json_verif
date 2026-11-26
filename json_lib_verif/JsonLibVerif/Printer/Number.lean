@@ -4,16 +4,11 @@
 `JsonLib.JsonNumber.toString` prints a `JsonLib.JsonNumber` `⟨m, e⟩`, which denotes `m · 10^(−e)`, as a decimal text: the integer part
 `m / 10^e`, a fraction part made of the remaining digits with the trailing zeros stripped, and,
 when `e` exceeds the number of digits of `m` by more than nine, a negative exponent part that
-keeps the text short. This file proves that the text is a `number` production of RFC 8259
-(`Grammar.NumberText`) denoting a decimal equivalent to `⟨m, e⟩` (`Grammar.Decimal.Equiv`) —
-with one exception, which is a genuine defect of the printer, inherited from Lean core:
-
-* `⟨0, e⟩` with `e > 10` prints as `0.e-1`, `0.e-2`, …: the fraction part is empty, which the
-  grammar (`frac = decimal-point 1*DIGIT`) forbids (`toString_zero_eleven`,
-  `toString_zero_of_ten_lt`, `toString_zero_not_numberText`).
-
-The main theorem `JsonNumber.toString_numberText` therefore carries the hypothesis
-`n.mantissa ≠ 0 ∨ n.exponent ≤ 10`, which excludes exactly these inputs. Its corollaries
+keeps the text short; a zero prints as `0`. This file proves that the text is a `number`
+production of RFC 8259 (`Grammar.NumberText`) denoting a decimal equivalent to `⟨m, e⟩`
+(`Grammar.Decimal.Equiv`), for every number (`JsonNumber.toString_numberText`). Lean core's
+printer, from which this one derives, lacks the zero case and prints `⟨0, e⟩` with `e > 10` as
+`0.e-…`, which is not JSON; see `docs/findings/compress-zero-numbers.md`. The corollaries
 `JsonNumber.toString_head` (the text starts with `-` or a digit) and `JsonNumber.mem_toString`
 (the text contains neither whitespace nor `,`, `]`, `}`) are what the printer of values needs to
 place a number in context.
@@ -482,104 +477,20 @@ theorem numberText_frac (m : Int) (e k : Nat) (X : Int) (hX : X ≤ 0) (hk : k +
 
 /-! ### The main theorem -/
 
-/-- The defect of the printer: a zero with an exponent above ten prints with an empty fraction
-part, which the grammar of RFC 8259 forbids (`frac = decimal-point 1*DIGIT`). Lean core's
-`Lean.JsonNumber.toString` prints the same. -/
-theorem toString_zero_eleven : JsonLib.JsonNumber.toString ⟨0, 11⟩ = "0.e-1" := by
-  rw [JsonLib.JsonNumber.toString.eq_2 0 11 (by decide)]
-  have hcd : countDigits (Int.natAbs 0) = 1 := by
-    rw [countDigits_eq_length]; rfl
-  rw [hcd]
-  simp
-  apply String.ext
-  have hpad : (Nat.repr 10000000000).toList = '1' :: List.replicate 10 '0' := by
-    rw [Nat.toList_repr]; decide
-  have hright := toList_drop_one_dropRightWhile (oneByte_of_digits (fun c hc =>
-    isDigit_of_mem_toDigits (Nat.toList_repr ▸ hc))) hpad (fun c => decide (c = '0'))
-  simp only [String.toList_append, hright]
-  decide
-
-/-- The general form of the defect: a zero with an exponent `e > 10` prints as `0.e-(e−10)`,
-with an empty fraction part. -/
-theorem toString_zero_of_ten_lt {e : Nat} (he : 10 < e) :
-    JsonLib.JsonNumber.toString ⟨0, e⟩ = "0.e-" ++ (e - 10).repr := by
-  rw [JsonLib.JsonNumber.toString.eq_2 0 e (by omega)]
-  have hcd : countDigits (Int.natAbs 0) = 1 := by
-    rw [countDigits_eq_length]; rfl
-  rw [hcd]
-  have hneg : (9 : Int) + ((1 : Nat) : Int) - (e : Int) < 0 := by omega
-  have hne : ¬ ((9 : Int) + ((1 : Nat) : Int) - (e : Int) = 0) := by omega
-  have hk : e - ((9 : Int) + ((1 : Nat) : Int) - (e : Int)).natAbs = 10 := by omega
-  have hrepr : ((9 : Int) + ((1 : Nat) : Int) - (e : Int)).repr = "-" ++ (e - 10).repr := by
-    rw [Int.repr_eq_ite, ite_eq_right (by omega)]
-    congr 2
-    omega
-  simp only [hneg, ↓reduceIte, hk, hne, Bool.and_eq_true, decide_eq_true_eq, and_false,
-    Int.natAbs_zero, Nat.zero_mod, Nat.zero_div, Nat.add_zero, hrepr, toString_string]
-  apply String.ext
-  have hpad : (Nat.repr (10 ^ 10)).toList = '1' :: List.replicate 10 '0' := by
-    rw [Nat.toList_repr]; decide
-  have hright := toList_drop_one_dropRightWhile (oneByte_of_digits (fun c hc =>
-    isDigit_of_mem_toDigits (Nat.toList_repr ▸ hc))) hpad (fun c => decide (c = '0'))
-  simp only [String.toList_append, hright, Nat.toList_repr]
-  simp
-
-/-- No text of the form `0.e…` is a `number` production: after the `int` `0`, a fraction part
-needs a digit, and an exponent part cannot start with `.`. -/
-theorem not_numberText_zero_dot_e {L : Limits} {rest : List Char} {d : Decimal} :
-    ¬ NumberText L ('0' :: '.' :: 'e' :: rest) d := by
-  intro h
-  generalize hcs : '0' :: '.' :: 'e' :: rest = cs at h
-  cases h with
-  | mk neg int fracPart frac expPart exp hint hfrac hexp _ _ =>
-    cases neg with
-    | true => simp at hcs
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append] at hcs
-      cases hint with
-      | zero =>
-        simp only [List.singleton_append] at hcs
-        rcases hfrac with ⟨rfl, -⟩ | ⟨rfl, hne, hds⟩
-        · rcases hexp with ⟨rfl, -⟩ | hexp
-          · simp at hcs
-          · cases hexp with
-            | plain he _ _ | plus he _ _ | minus he _ _ => rcases he with rfl | rfl <;> simp at hcs
-        · simp only [List.cons_append, List.cons.injEq, true_and] at hcs
-          cases frac with
-          | nil => exact hne rfl
-          | cons d ds =>
-            rw [List.cons_append, List.cons.injEq] at hcs
-            have := hds d (List.mem_cons_self ..)
-            rw [← hcs.1] at this
-            exact absurd this (by decide)
-      | nonzero hd _ =>
-        rw [List.cons_append, List.cons_append, List.cons.injEq] at hcs
-        rw [← hcs.1] at hd
-        exact absurd hd (by decide)
-
-/-- The hypothesis of the main theorem is exactly necessary: for a zero with an exponent above
-ten the output is not a `number` production, under any limits. -/
-theorem toString_zero_not_numberText {e : Nat} (he : 10 < e) (L : Limits) (d : Decimal) :
-    ¬ NumberText L (JsonLib.JsonNumber.toString ⟨0, e⟩).toList d := by
-  rw [toString_zero_of_ten_lt he]
-  simp only [String.toList_append]
-  simp only [show "0.e-".toList = ['0', '.', 'e', '-'] from rfl, List.cons_append,
-    List.nil_append]
-  exact not_numberText_zero_dot_e
-
-/-- The number printer writes a `number` production denoting an equivalent decimal, provided the
-input is not a zero with an exponent above ten (see `toString_zero_eleven`); the text has no
-exponent part without minus sign, and no more fraction digits than characters. -/
-theorem JsonNumber.toString_numberText (n : JsonLib.JsonNumber)
-    (hn : n.mantissa ≠ 0 ∨ n.exponent ≤ 10) :
+/-- The number printer writes a `number` production denoting an equivalent decimal; the text has
+no exponent part without minus sign, and no more fraction digits than characters. -/
+theorem JsonNumber.toString_numberText (n : JsonLib.JsonNumber) :
     ∃ d, NumberText ⟨some 0, some (JsonLib.JsonNumber.toString n).length⟩
         (JsonLib.JsonNumber.toString n).toList d ∧ Decimal.Equiv d ⟨n.mantissa, n.exponent⟩ := by
   obtain ⟨m, e⟩ := n
-  simp only at hn
+  by_cases hm : m = 0
+  · subst hm
+    rw [JsonLib.JsonNumber.toString.eq_1]
+    exact numberText_int 0 e 0 (by simp) "0" (by decide)
   rcases Nat.eq_zero_or_pos e with rfl | he
-  · rw [JsonLib.JsonNumber.toString.eq_1]
+  · rw [JsonLib.JsonNumber.toString.eq_2 m hm]
     exact numberText_int m 0 m.natAbs (Nat.mul_one _) _ (toList_int_repr m)
-  · rw [JsonLib.JsonNumber.toString.eq_2 m e (by omega)]
+  · rw [JsonLib.JsonNumber.toString.eq_3 m e hm (by omega)]
     simp only [Bool.and_eq_true, decide_eq_true_eq, toString_string]
     have hcd := countDigits_eq_length m.natAbs
     have hlt := lt_pow_length_toDigits m.natAbs
@@ -611,18 +522,14 @@ theorem JsonNumber.toString_numberText (n : JsonLib.JsonNumber)
           have hk : e - X.natAbs = 9 + countDigits m.natAbs := by omega
           rw [hk, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hlt
             (Nat.pow_le_pow_right (by decide) (by omega)))] at hr
-          rcases hn with hm | hm
-          · exact hm (Int.natAbs_eq_zero.1 hr)
-          · rw [hr] at hcd hXeq
-            rw [Nat.toDigits_zero] at hcd; simp at hcd
-            omega
+          exact hm (Int.natAbs_eq_zero.1 hr)
       · simp only [String.toList_append, toList_sign, Nat.toList_repr, toList_exp X hXle]
         simp
 
 /-- The first character of the output is a minus sign or a digit. -/
-theorem JsonNumber.toString_head (n : JsonLib.JsonNumber) (hn : n.mantissa ≠ 0 ∨ n.exponent ≤ 10) :
+theorem JsonNumber.toString_head (n : JsonLib.JsonNumber) :
     ∃ c cs, (JsonLib.JsonNumber.toString n).toList = c :: cs ∧ (c = '-' ∨ IsDigit c) := by
-  obtain ⟨d, h, -⟩ := JsonNumber.toString_numberText n hn
+  obtain ⟨d, h, -⟩ := JsonNumber.toString_numberText n
   generalize hcs : (JsonLib.JsonNumber.toString n).toList = cs at h
   cases h with
   | mk neg int fracPart frac expPart exp hint _ _ _ _ =>
@@ -635,10 +542,10 @@ theorem JsonNumber.toString_head (n : JsonLib.JsonNumber) (hn : n.mantissa ≠ 0
 
 /-- The output contains only minus signs, digits, `.`, `e`, `E`, and `+`: in particular no
 whitespace and none of `,`, `]`, `}`. -/
-theorem JsonNumber.mem_toString (n : JsonLib.JsonNumber) (hn : n.mantissa ≠ 0 ∨ n.exponent ≤ 10)
+theorem JsonNumber.mem_toString (n : JsonLib.JsonNumber)
     {c : Char} (hc : c ∈ (JsonLib.JsonNumber.toString n).toList) :
     c = '-' ∨ IsDigit c ∨ c = '.' ∨ c = 'e' ∨ c = 'E' ∨ c = '+' := by
-  obtain ⟨d, h, -⟩ := JsonNumber.toString_numberText n hn
+  obtain ⟨d, h, -⟩ := JsonNumber.toString_numberText n
   generalize hcs : (JsonLib.JsonNumber.toString n).toList = cs at h hc
   cases h with
   | mk neg int fracPart frac expPart exp hint hfrac hexp _ _ =>

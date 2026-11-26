@@ -1,0 +1,17 @@
+name = "JsonFuzz"
+version = "0.1.0"
+defaultTargets = ["json_server"]
+
+[leanOptions]
+autoImplicit = false
+
+# `json_server` wraps JsonLib and the reference checker `Grammar.check` for the Python fuzzer.
+# It needs `JsonLibVerif` for `JsonLib.Json.toValue` and `Verif.implLimits`, the definitions the
+# theorems are stated with.
+[[require]]
+name = "JsonLibVerif"
+path = "../json_lib_verif"
+
+[[lean_exe]]
+name = "json_server"
+root = "JsonServer"

@@ -24,6 +24,14 @@ Other inputs reaching the same state: `-0.00000000000`, `0e-11`, `0.000000000000
 (which prints `0.e-5`), and any datum containing one, for instance `{"a":0.00000000000}`
 printing `{"a":0.e-1}`.
 
+**Found again by the fuzzer** (`json_lib_fuzz/`, November 2026), against `JsonLib`. The
+properties `compact_printer_writes_valid_json`, `compact_printing_then_parsing_keeps_the_value`,
+`reprinting_a_printed_text_changes_nothing` and `pretty_printer_writes_json_with_the_same_value`
+all fail on it, so the indented printer `pretty`, which no theorem covers, has the same defect.
+Hypothesis shrinks random failures to inputs such as `0e-48` (printed `0.e-38`), `0E-309`,
+`-0e-14` (printed `0.e-4`) and `0E-48`: a zero needs no long fraction, only a scale above ten,
+however it is written.
+
 **Cause.** `Lean.JsonNumber.toString ⟨m, e⟩` with `e ≠ 0` computes
 `exp := 9 + countDigits m - e`, clamped above at `0`, and prints the fraction as the digits of
 `m % 10^(e - |exp|)`, zero-padded and then stripped of trailing zeros. For `m = 0` we have
@@ -33,11 +41,7 @@ branch that prints `sign ++ left ++ "." ++ right ++ exp` is taken anyway, becaus
 by `m % e' = 0 && exp = 0` and the second conjunct is false. The zero case needs to be handled
 before the exponent is computed.
 
-**Formalised** in `json_lib_verif/JsonLibVerif/Printer/Number.lean`:
-
-* `JsonNumber.toString_zero_of_ten_lt : 10 < e → JsonLib.JsonNumber.toString ⟨0, e⟩ = "0.e-" ++ (e - 10).repr`
-* `JsonNumber.toString_zero_not_numberText : 10 < e → ¬ NumberText L (JsonLib.JsonNumber.toString ⟨0, e⟩).toList d`
-
-Consequently the printer theorems of this project carry the hypothesis
-`n.mantissa ≠ 0 ∨ n.exponent ≤ 10` (`Lean.Json.PrintableNumbers` for a whole datum), and that
-hypothesis is proved necessary, not merely convenient.
+**Fixed in JsonLib** (November 2026): `JsonNumber.toString` prints every zero as `0`. The printer
+theorems therefore hold for every datum. Earlier they carried the hypothesis `PrintableNumbers`
+(`n.mantissa ≠ 0 ∨ n.exponent ≤ 10`), and theorems in `Printer/Number.lean` showed that the
+hypothesis was necessary for the old printer. Lean core still has the defect.

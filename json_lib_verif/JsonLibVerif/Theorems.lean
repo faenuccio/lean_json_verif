@@ -19,11 +19,6 @@ Reading guide.
   which is how the limits in the statement are to be read.
 * **T5** `parse_compress`: printing and parsing back yields an equivalent datum, for every datum
   whose printed text fits the implementation's limits.
-
-The printer theorems assume `JsonLib.Json.PrintableNumbers`, which excludes a number with zero
-mantissa and a scale above ten. That is not a technical convenience: on such a number the
-printer emits `0.e-N` (a defect inherited from Lean core), which is not JSON and which the parser
-itself rejects. See `docs/findings/` and `JsonNumber.toString_zero_not_numberText`.
 -/
 module
 
@@ -73,31 +68,31 @@ theorem parse_equiv_of_strict {L : Limits} {cs : List Char} {v : Value} {j : Jso
 /-- **T4**, validity of the printer. The limits `⟨some 0, some (compress j).length⟩` record that
 the printed text contains no exponent part without minus sign, and, trivially, no more fraction
 digits than characters. -/
-theorem compress_jsonText (j : JsonLib.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
+theorem compress_jsonText (j : JsonLib.Json) (hj : j.WF) :
     ∃ v, JsonText .strict ⟨some 0, some (compress j).length⟩ (compress j).toList v ∧
       Value.Equiv v j.toValue :=
-  compress_jsonText' j hj hp
+  compress_jsonText' j hj
 
 /-- **T4'**: the printed text is a JSON text of RFC 8259 (strict grammar, no limits). -/
-theorem compress_jsonText_none (j : JsonLib.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
+theorem compress_jsonText_none (j : JsonLib.Json) (hj : j.WF) :
     ∃ v, JsonText .strict Limits.none (compress j).toList v ∧ Value.Equiv v j.toValue :=
-  let ⟨v, hv, he⟩ := compress_jsonText j hj hp
+  let ⟨v, hv, he⟩ := compress_jsonText j hj
   ⟨v, JsonText.of_limits hv, he⟩
 
 /-- **T4''**: the printed text is a JSON text in the sense of `IsJsonText`. -/
-theorem compress_isJsonText (j : JsonLib.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
+theorem compress_isJsonText (j : JsonLib.Json) (hj : j.WF) :
     IsJsonText Limits.none (compress j).toList :=
-  let ⟨v, hv, _⟩ := compress_jsonText_none j hj hp
+  let ⟨v, hv, _⟩ := compress_jsonText_none j hj
   ⟨v, JsonText.liberal_of_strict hv⟩
 
 /-- **T5**, the round trip: parsing the printed text of a well-formed datum succeeds and yields
 an equivalent datum, provided the printed text fits the limits of the parser (a text of at most
 `USize.size` characters cannot have more fraction digits than that, and the printer never writes
 a positive exponent). -/
-theorem parse_compress (j : JsonLib.Json) (hj : j.WF) (hp : j.PrintableNumbers)
+theorem parse_compress (j : JsonLib.Json) (hj : j.WF)
     (hlen : (compress j).length ≤ USize.size) :
     ∃ j', parse (compress j) = .ok j' ∧ Value.Equiv j'.toValue j.toValue := by
-  obtain ⟨v, hv, heq⟩ := compress_jsonText j hj hp
+  obtain ⟨v, hv, heq⟩ := compress_jsonText j hj
   have hweaker : Limits.Weaker ⟨some 0, some (compress j).length⟩ implLimits := by
     refine ⟨fun n hn => ?_, fun n hn => ?_⟩
     · exact Limits.within_some.mpr (by have := Limits.within_some.mp hn; omega)

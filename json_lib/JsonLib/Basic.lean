@@ -36,6 +36,10 @@ instance : Coe Nat JsonNumber := ⟨JsonNumber.fromNat⟩
 instance : Coe Int JsonNumber := ⟨JsonNumber.fromInt⟩
 instance {n} : OfNat JsonNumber n := ⟨JsonNumber.fromNat n⟩
 
+/-- The largest exponent the parser accepts. `shiftl` computes `10 ^ n` exactly, so this keeps
+the number, and the time to print it, small. -/
+def maxExponent : Nat := 4300
+
 def countDigits (n : Nat) : Nat :=
   let rec loop (n digits : Nat) : Nat :=
     if n ≤ 9 then
@@ -100,6 +104,7 @@ instance : Ord JsonNumber where
     else Ordering.eq
 
 protected def toString : JsonNumber → String
+  | ⟨0, _⟩ => "0"
   | ⟨m, 0⟩ => m.repr
   | ⟨m, e⟩ =>
     let sign := if m ≥ 0 then "" else "-"

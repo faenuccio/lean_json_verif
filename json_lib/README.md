@@ -39,9 +39,8 @@ add the specification and the conversions.
 
 The theorems of `JsonLibVerif` concern `Json.parse` and `Json.compress`: the parser accepts
 exactly the JSON texts of the RFC, within its limits on numbers, and returns a datum denoting the
-value of the text; the compact printer writes a text of the strict grammar denoting its datum,
-under the hypothesis `Json.PrintableNumbers`; and parsing the printed text gives back an
-equivalent datum. The checker `Grammar.check` is proved sound and complete, so that validity
+value of the text; the compact printer writes a text of the strict grammar denoting its datum;
+and parsing the printed text gives back an equivalent datum. The checker `Grammar.check` is proved sound and complete, so that validity
 according to the grammar is decidable by `decide`. The indented printers, the `ToJson` and
 `FromJson` instances and deriving handlers, the `json%` notation, the streams and the
 conversions of `JsonLib.Interop` are not the subject of theorems.

@@ -26,11 +26,6 @@ model of `Grammar.Value.inductionOn`. Three points deserve comment.
   of numbers (`1500 · 10^-3` is printed `1.5`), so the two are related by `Value.Equiv`, which
   on arrays and objects is stated through indices and name lookup. The bridge from the pointwise
   relation produced by the induction (`List.Forall₂`) to `Value.Equiv` is proved first.
-
-The hypothesis `JsonLib.Json.PrintableNumbers` excludes a number with zero mantissa and a scale
-above ten, which the number printer writes as `0.e-N`, a text the grammar does not
-admit; see `docs/findings/compress-zero-numbers.md` at the root of the repository and
-`Verif.JsonNumber.toString_zero_not_numberText`.
 -/
 module
 
@@ -281,13 +276,13 @@ theorem nodup_names_toList (kvs : Std.TreeMap.Raw String JsonLib.Json) (h : kvs.
 the strict grammar, within the limits `⟨some 0, some N⟩`, denoting a value equivalent to the
 datum. The two bounds are what makes the statement amenable to induction. -/
 theorem toText_valueText_of_sizeOf_le (N : Nat) : ∀ (n : Nat) (j : JsonLib.Json), sizeOf j ≤ n →
-    j.WF → j.PrintableNumbers → j.toText.length ≤ N →
+    j.WF → j.toText.length ≤ N →
     ∃ v, ValueText .strict ⟨some 0, some N⟩ j.toText.toList v ∧ Value.Equiv v j.toValue := by
   intro n
   induction n with
   | zero => intro j hsz; exact absurd hsz (by cases j <;> simp)
   | succ n ih =>
-    intro j hsz hwf hpn hlen
+    intro j hsz hwf hlen
     match j with
     | .null =>
       refine ⟨.null, ?_, ?_⟩
@@ -306,7 +301,7 @@ theorem toText_valueText_of_sizeOf_le (N : Nat) : ∀ (n : Nat) (j : JsonLib.Jso
     | .num m =>
       rw [JsonLib.Json.toText_num] at hlen ⊢
       obtain ⟨d, hd, heq⟩ :=
-        JsonNumber.toString_numberText m (JsonLib.Json.printableNumbers_num m |>.1 hpn)
+        JsonNumber.toString_numberText m
       refine ⟨.number d, .number (hd.weaken (weaker_of_le hlen)), ?_⟩
       simp only [JsonLib.Json.toValue_num]
       exact Value.Equiv.number heq
@@ -324,12 +319,11 @@ theorem toText_valueText_of_sizeOf_le (N : Nat) : ∀ (n : Nat) (j : JsonLib.Jso
       have hsub : ∀ e ∈ elems.toList, ∃ v,
           ValueText .strict ⟨some 0, some N⟩ e.toText.toList v ∧ Value.Equiv v e.toValue := by
         intro e hmemL
-        refine ih e ?_ ?_ ?_ ?_
+        refine ih e ?_ ?_ ?_
         · have h₁ := List.sizeOf_lt_of_mem hmemL
           have h₂ := sizeOf_arr elems
           omega
         · exact (JsonLib.Json.WF_arr elems).1 hwf e (by simpa using hmemL)
-        · exact (JsonLib.Json.printableNumbers_arr elems).1 hpn e (by simpa using hmemL)
         · have hmem : e.toText.toList ∈ elems.toList.map (fun e => e.toText.toList) :=
             List.mem_map_of_mem hmemL
           have := length_le_length_intercalate [','] hmem
@@ -357,7 +351,7 @@ theorem toText_valueText_of_sizeOf_le (N : Nat) : ∀ (n : Nat) (j : JsonLib.Jso
       have hsub : ∀ p ∈ kvs.toList, ∃ v,
           ValueText .strict ⟨some 0, some N⟩ p.2.toText.toList v ∧ Value.Equiv v p.2.toValue := by
         intro p hp
-        refine ih p.2 ?_ (hwf' p hp) ((JsonLib.Json.printableNumbers_obj kvs).1 hpn p hp) ?_
+        refine ih p.2 ?_ (hwf' p hp) ?_
         · have h₁ := Std.TreeMap.Raw.sizeOf_lt_of_mem_toList hp
           have h₂ := sizeOf_obj kvs
           omega
@@ -398,25 +392,25 @@ theorem toText_valueText_of_sizeOf_le (N : Nat) : ∀ (n : Nat) (j : JsonLib.Jso
 /-- The reference printer writes a `value` production of the strict grammar of RFC 8259
 denoting the datum (up to `Value.Equiv`). The limits record that the text contains no exponent
 part without minus sign and, trivially, no more fraction digits than characters. -/
-theorem toText_valueText (j : JsonLib.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
+theorem toText_valueText (j : JsonLib.Json) (hj : j.WF) :
     ∃ v, ValueText .strict ⟨some 0, some j.toText.length⟩ j.toText.toList v ∧
       Value.Equiv v j.toValue :=
-  toText_valueText_of_sizeOf_le _ (sizeOf j) j (Nat.le_refl _) hj hp (Nat.le_refl _)
+  toText_valueText_of_sizeOf_le _ (sizeOf j) j (Nat.le_refl _) hj (Nat.le_refl _)
 
 /-- **T4**, validity of the printer: `compress` writes a JSON text of the strict grammar
 denoting the datum. -/
-theorem compress_jsonText' (j : JsonLib.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
+theorem compress_jsonText' (j : JsonLib.Json) (hj : j.WF) :
     ∃ v, JsonText .strict ⟨some 0, some (JsonLib.Json.compress j).length⟩
       (JsonLib.Json.compress j).toList v ∧ Value.Equiv v j.toValue := by
   rw [compress_eq_toText]
-  obtain ⟨v, hv, he⟩ := toText_valueText j hj hp
+  obtain ⟨v, hv, he⟩ := toText_valueText j hj
   exact ⟨v, ⟨[], j.toText.toList, [], Ws.nil, Ws.nil, by simp, hv⟩, he⟩
 
 /-- The statement of **T4** as it is worded in `JsonLibVerif.Theorems`, with the abbreviation
 `compress` in place of `JsonLib.Json.compress`. -/
-example (j : JsonLib.Json) (hj : j.WF) (hp : j.PrintableNumbers) :
+example (j : JsonLib.Json) (hj : j.WF) :
     ∃ v, JsonText .strict ⟨some 0, some (compress j).length⟩ (compress j).toList v ∧
-      Value.Equiv v j.toValue := compress_jsonText' j hj hp
+      Value.Equiv v j.toValue := compress_jsonText' j hj
 
 /-! ## Spot checks
 
