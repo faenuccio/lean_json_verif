@@ -13,7 +13,7 @@ later proof sees the input:
 * R1 `rest_mk_startPos`: at the start position, `rest` is the whole string;
 * R2 `hasNext_iff`/`hasNext_eq_false_iff`: `Input.hasNext` means `rest ≠ []`;
 * R3 `rest_eq_cons`, `curr'_eq_head`, `rest_next'`: stepping consumes the head of `rest`;
-* R4 `Spec.ws`: `ws` drops the leading whitespace (`Grammar.IsWs`; `isWs_iff` relates the
+* R4 `Spec.ws`: `ws` drops the leading whitespace (`JsonSpec.IsWs`; `isWs_iff` relates the
   predicate to the character set tested by the toolchain's private `skipWs`);
 * R5 `Spec.pstring`, `Spec.skipString`: `pstring s` succeeds exactly when `s.toList` is a prefix
   of `rest`, consuming it, and otherwise fails at the same position.
@@ -34,7 +34,7 @@ shape, for use in manual proofs; they are not registered.
 module
 
 public import JsonLibVerif.Parsec.WP
-public import JsonLib.Grammar.Grammar
+public import JsonSpec.Grammar
 import all Std.Internal.Parsec.String
 import all Std.Internal.Parsec.Basic
 import all Init.Data.Nat.ToString
@@ -44,7 +44,7 @@ import all Init.Data.Repr
 
 namespace Std.Internal.Parsec.String
 
-open Std.WP Std.Internal.Parsec Grammar
+open Std.WP Std.Internal.Parsec JsonSpec
 
 variable {α : Type}
 
@@ -127,7 +127,7 @@ theorem rest_nextn (it : Sigma String.Pos) (n : Nat) :
 
 /-! ### R4: whitespace -/
 
-/-- `Grammar.IsWs` is the character set tested by the toolchain's `skipWs`. -/
+/-- `JsonSpec.IsWs` is the character set tested by the toolchain's `skipWs`. -/
 theorem isWs_iff (c : Char) : IsWs c ↔ (c = '\t' ∨ c = '\n' ∨ c = '\x0d' ∨ c = ' ') := by
   unfold IsWs
   constructor <;> (intro h; rcases h with h | h | h | h <;> simp [h])

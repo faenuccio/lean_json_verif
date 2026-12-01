@@ -10,7 +10,7 @@
 The properties are the ones pytest runs (`tests/test_properties.py`), on `--count` random inputs
 each. Unlike pytest, this report does not shrink: it groups failures by signature (property and
 failure mode) and shows the shortest input of each group, with its tags. The verdict a random
-input should get comes from the reference checker `Grammar.check`.
+input should get comes from the reference checker `JsonSpec.check`.
 
 Each case ends in one of three outcomes:
 
@@ -159,7 +159,7 @@ def render_markdown(table: Table) -> str:
 
 
 # ---------------------------------------------------------------------------------------------
-# Cases: the seeds, the corpus, and random inputs judged by `Grammar.check`
+# Cases: the seeds, the corpus, and random inputs judged by `JsonSpec.check`
 
 def sample[T](strategy: SearchStrategy[T], count: int, seed_: int) -> list[T]:
     """`count` values drawn from `strategy`, reproducibly."""
@@ -177,12 +177,12 @@ def sample[T](strategy: SearchStrategy[T], count: int, seed_: int) -> list[T]:
 
 
 def judged(data: bytes) -> Case:
-    """A random input, with the verdict of `Grammar.check` as what RFC 8259 requires."""
+    """A random input, with the verdict of `JsonSpec.check` as what RFC 8259 requires."""
     try:
         expect = "accept" if lean.check(data).accepted else "reject"
     except ServerDied:
         expect = "implementation-defined"  # the checker itself gave up
-    return Case(data, features(data), expect, "Grammar.check .liberal implLimits", "random")
+    return Case(data, features(data), expect, "JsonSpec.check .liberal implLimits", "random")
 
 
 SOURCES = ["seeds", "corpus", "random"]

@@ -36,5 +36,5 @@ def test_fixed(property, case):
 @pytest.mark.parametrize("case", [c for c in FIXED if c.expect != "implementation-defined"],
                          ids=lambda c: c.source)
 def test_fixed_verdicts_agree_with_the_checker(case):
-    """The verdicts written into the seeds and the corpus agree with `Grammar.check`."""
+    """The verdicts written into the seeds and the corpus agree with `JsonSpec.check`."""
     assert lean.check(case.data).accepted == (case.expect == "accept"), case.spec_rule

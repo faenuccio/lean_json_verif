@@ -152,7 +152,7 @@ class Layout:
 
 
 class Mutation(Enum):
-    """An edit that turns JSON into near-JSON, to reach the parser's error paths. `Grammar.check`
+    """An edit that turns JSON into near-JSON, to reach the parser's error paths. `JsonSpec.check`
     decides whether the result is valid JSON, so a mutation only denotes the edit, but
     may leave the text valid."""
     TRAILING_COMMA = "a comma before a closing bracket"

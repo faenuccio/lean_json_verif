@@ -1,0 +1,17 @@
+name = "JsonSpec"
+version = "0.1.0"
+defaultTargets = ["JsonSpec"]
+
+[leanOptions]
+autoImplicit = false
+
+# The specification of JSON according to RFC 8259 (Request for Comments 8259): the grammar as
+# derivation relations with denotations, the reference checker `JsonSpec.check` and the proofs
+# that it is sound and complete. The root module `JsonSpec` imports all of these. The theorems
+# about the JSONTestSuite corpus (`JsonSpec.Tests`, sixteen parts) are compiled with the package
+# through `globs` but are not imported by the root, so that a project requiring this package does
+# not build them. `JsonSpec.Tests.Deep` (16.5 GB) is imported by neither and is built on demand
+# with `lake build JsonSpec.Tests.Deep`. This package has no dependencies.
+[[lean_lib]]
+name = "JsonSpec"
+globs = ["JsonSpec", "JsonSpec.Tests"]

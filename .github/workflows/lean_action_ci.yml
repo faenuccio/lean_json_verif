@@ -6,15 +6,15 @@ on:
   workflow_dispatch:
 
 jobs:
-  # The base package: `lake build` in json_lib/ compiles JsonLib, JsonLib.Interop and
-  # JsonLib.Grammar. It has no dependencies. Both builds run with `--wfail`, so that a warning
-  # fails the job.
+  # The base package: `lake build` in json_lib/ compiles JsonLib and JsonLib.Interop. It has no
+  # dependencies. All builds run with `--wfail`, so that a warning fails the job.
   base:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: The three packages must declare the same toolchain
+      - name: The four packages must declare the same toolchain
         run: |
+          cmp json_lib/lean-toolchain json_spec/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_verif/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_fuzz/lean-toolchain
       - name: The Batteries rev must be the toolchain tag
@@ -26,10 +26,33 @@ jobs:
           lake-package-directory: json_lib
           build-args: "--wfail"
 
-  # The verification package: `lake build` in json_lib_verif/ builds the base (a path
-  # dependency), Batteries, the grammar proofs, the theorems, the sixteen SpecTests parts (each
-  # under 2 GB; the runner has 16 GB and 4 cores) and the Examples with their `#guard`s.
-  # `JsonLibVerif.SpecTests.Deep` (16.5 GB) is not imported by the root and is not built here.
+  # The specification package: `lake build` in json_spec/ builds the grammar, the checker and
+  # its proofs, and the sixteen corpus parts (each under 2 GB; the runner has 16 GB and 4 cores).
+  # It has no dependencies. `JsonSpec.Tests.Deep` (16.5 GB) is imported by nothing and is not
+  # built here.
+  spec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: json_spec
+          build-args: "--wfail"
+      # Each part logs how many theorems it generated; a file that silently stops being tested
+      # (moved, renamed, newly skipped) changes the total, so the total is checked.
+      - name: The corpus must yield 311 theorems
+        working-directory: json_spec
+        run: |
+          log=$(lake build JsonSpec.Tests --log-level=info 2>&1)
+          echo "$log" | grep "theorems generated"
+          total=$(echo "$log" | grep -o "[0-9]* theorems generated" | awk '{ s += $1 } END { print s + 0 }')
+          echo "Total: $total theorems generated (expected 311)"
+          test "$total" -eq 311
+
+  # The verification package: `lake build` in json_lib_verif/ builds the base and the
+  # specification (path dependencies, the latter without its corpus theorems), Batteries, the
+  # theorems and the Examples with their `#guard`s. It does not use the corpus theorems, so it
+  # does not wait for the job spec.
   verif:
     needs: base
     runs-on: ubuntu-latest
@@ -39,6 +62,3 @@ jobs:
         with:
           lake-package-directory: json_lib_verif
           build-args: "--wfail"
-      - name: Summary of the generated theorems
-        working-directory: json_lib_verif
-        run: lake build JsonLibVerif.SpecTests --log-level=info 2>&1 | grep "theorems generated" || true

@@ -1,7 +1,7 @@
 [project]
 name = "jsonfuzz"
 version = "0.1.0"
-description = "Property-based fuzzing of JsonLib against the reference checker Grammar.check"
+description = "Property-based fuzzing of JsonLib against the reference checker JsonSpec.check"
 requires-python = ">=3.12"
 dependencies = ["hypothesis>=6.100", "pytest>=8"]
 
