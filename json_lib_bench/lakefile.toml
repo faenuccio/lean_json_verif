@@ -1,0 +1,19 @@
+name = "JsonBench"
+version = "0.1.0"
+defaultTargets = ["json_bench"]
+
+[leanOptions]
+autoImplicit = false
+
+# Benchmarks of JsonLib's parser and printers against core's `Lean.Json`, compiled to native code.
+# See README.md for the cases and how to run them.
+[[require]]
+name = "JsonLib"
+path = "../json_lib"
+
+[[lean_lib]]
+name = "JsonBench"
+
+[[lean_exe]]
+name = "json_bench"
+root = "Main"

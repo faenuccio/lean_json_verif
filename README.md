@@ -12,6 +12,7 @@ The repository holds two Lake packages, each in a directory of its own.
 |---|---|---|---|
 | `JsonLib` | `json_lib/` | The library: the types `Json` and `JsonNumber`, the parser, the printers, the classes `ToJson` and `FromJson` with their instances and deriving handlers, the `json%` notation, and streams. Two opt-in modules, not imported by the root: `JsonLib.Interop` (conversions to and from core's `Lean.Json`) and `JsonLib.Grammar` (the grammar of RFC 8259 with its reference checker, the specification against which the library is verified). | none |
 | `JsonLibVerif` | `json_lib_verif/` | The verification: the proofs that the grammar's checker is sound and complete, the theorems relating the parser and the compact printer to the grammar, the theorems generated from the JSONTestSuite corpus, and the usage examples, checked with `#guard`. | `JsonLib` (by path) and Batteries |
+| `JsonBench` | `json_lib_bench/` | Benchmarks of the parser and the printers against core's `Lean.Json`, compiled to native code; see [`json_lib_bench/README.md`](json_lib_bench/README.md). | `JsonLib` (by path) |
 
 Only `JsonLib` is needed to use the library; `JsonLibVerif` is what one builds to check the claims.
 The theorems proved, the corpus and the axioms used are described in
