@@ -6,7 +6,7 @@
     lean.parse(b'[1,]')     # Parsed(kind='parse', detail='offset 3: unexpected input')
 
 `value` is the canonical form of the value a text denotes: two texts denote equivalent values
-(`Grammar.Value.Equiv`) precisely when their canonical forms are equal, so values are compared with
+(`JsonSpec.Value.Equiv`) precisely when their canonical forms are equal, so values are compared with
 `==` on strings and Python never interprets JSON.
 
 A server that dies or does not answer in time raises `ServerDied`, and is restarted on the next
@@ -44,7 +44,7 @@ class Parsed:
 
 @dataclass(frozen=True)
 class Checked:
-    """Response from reference checker `Grammar.check .liberal implLimits`."""
+    """Response from reference checker `JsonSpec.check .liberal implLimits`."""
     kind: Literal["ok", "utf8", "reject"]
     value: str | None = None
 

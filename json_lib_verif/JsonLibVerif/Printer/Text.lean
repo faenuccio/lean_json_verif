@@ -3,13 +3,13 @@
 
 `JsonLib.Json.toText` is the structural printer that `JsonLib.Json.compress` was shown to compute
 (`Verif.compress_eq_toText`). This file proves that its output is a `value` production
-of the strict grammar of RFC 8259 (`Grammar.ValueText`) denoting the datum up to
-`Grammar.Value.Equiv`, and derives the main printer theorem **T4** in the form
+of the strict grammar of RFC 8259 (`JsonSpec.ValueText`) denoting the datum up to
+`JsonSpec.Value.Equiv`, and derives the main printer theorem **T4** in the form
 `compress_jsonText'`.
 
 The proof is one induction on `sizeOf` of the datum, because `JsonLib.Json` is a nested inductive
 type (over `Array` and `Std.TreeMap.Raw`) whose recursor is unusable directly; it follows the
-model of `Grammar.Value.inductionOn`. Three points deserve comment.
+model of `JsonSpec.Value.inductionOn`. Three points deserve comment.
 
 * *The limits.* The grammar is parameterised by the limits (RFC 8259 §6) that an implementation
   places on numbers. The number printer produces a text with no exponent part without minus
@@ -21,7 +21,7 @@ model of `Grammar.Value.inductionOn`. Three points deserve comment.
   limits of a single number to `N`).
 * *Whitespace.* The productions `array` and `object` carry four whitespace slots each
   (`begin-array`, the separators and `end-array`); the printer emits none, so all four are
-  instantiated with the empty list and `Grammar.Ws.nil`.
+  instantiated with the empty list and `JsonSpec.Ws.nil`.
 * *Equivalence.* The printed value differs from `JsonLib.Json.toValue` only in the representation
   of numbers (`1500 · 10^-3` is printed `1.5`), so the two are related by `Value.Equiv`, which
   on arrays and objects is stated through indices and name lookup. The bridge from the pointwise
@@ -34,7 +34,7 @@ public import JsonLibVerif.Printer.Escape
 public import JsonLibVerif.Printer.Number
 -- for the `#guard` checks, which run code at elaboration time
 meta import Batteries
-meta import JsonLib.Grammar
+meta import JsonSpec
 meta import JsonLib
 meta import JsonLibVerif.Printer.Compress
 import all Std.Internal.Parsec.Basic
@@ -48,7 +48,7 @@ universe u
 
 namespace Verif
 
-open Grammar JsonLib JsonLib.Json
+open JsonSpec JsonLib JsonLib.Json
 
 /-! ## The characters of one-character string literals
 

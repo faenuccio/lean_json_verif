@@ -11,7 +11,7 @@ escapes, writes the other control characters (below U+0020) as `\uXXXX` escapes,
 other character.
 
 This file proves that the text written by `renderString` is a `string` production of the strict
-grammar of RFC 8259 (`StringText .strict`, see `JsonLib.Grammar.Chars`) denoting `s.toList`
+grammar of RFC 8259 (`StringText .strict`, see `JsonSpec.Chars`) denoting `s.toList`
 (`renderString_stringText`), and gives the exact text (`toList_renderString`).
 
 The proof has two halves.
@@ -32,7 +32,7 @@ the grammar, not the absence of `"`, delimits the string.
 module
 
 public import JsonLib.Printer
-public import JsonLib.Grammar.Chars
+public import JsonSpec.Chars
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
 import all Init.Data.Nat.ToString
@@ -42,7 +42,7 @@ import all Init.Data.Repr
 
 namespace Verif
 
-open Grammar JsonLib.Json
+open JsonSpec JsonLib.Json
 
 /-! ## The slow path: `escapeAux` -/
 

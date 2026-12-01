@@ -2,14 +2,14 @@
 # The bridge between `JsonLib.Json` and the specification
 
 The theorems of this library compare the data of the implementation, `JsonLib.Json`, with the
-values of the specification, `Grammar.Value`. This file provides the translation `toValue`, the
+values of the specification, `JsonSpec.Value`. This file provides the translation `toValue`, the
 well-formedness predicate `WF` on the tree maps that represent objects, and the numeric limits
 `implLimits` that the implementation imposes.
 -/
 module
 
 public import Batteries
-public import JsonLib.Grammar
+public import JsonSpec
 public import JsonLib
 public import JsonLib.TreeMapWf
 import all Std.Internal.Parsec.Basic
@@ -21,7 +21,7 @@ import all Init.Data.Repr
 
 namespace Verif
 
-open Grammar
+open JsonSpec
 
 /-- The limits (RFC 8259 §6) that the implementation places on numbers: the parser rejects a
 fraction part of more than `USize.size` digits (`numWithDecimals`, "too many decimals") and a
@@ -32,7 +32,7 @@ end Verif
 
 namespace JsonLib.Json
 
-open Grammar
+open JsonSpec
 
 /-- The value denoted by a datum of the implementation. A number `⟨m, e⟩` of `JsonLib.JsonNumber`
 denotes `m · 10^(−e)`, exactly the decimal `⟨m, e⟩`; a string is taken to its list of scalar

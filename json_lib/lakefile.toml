@@ -6,10 +6,10 @@ defaultTargets = ["JsonLib"]
 autoImplicit = false
 
 # The JSON library: types, parser, printers, `ToJson`/`FromJson`, `json%`, deriving handlers,
-# streams. Two opt-in modules are not imported by the root module but are compiled with the
-# library through `globs`: `JsonLib.Interop` (conversions to and from core's `Lean.Json`) and
-# `JsonLib.Grammar` (the grammar of RFC 8259 and its reference checker, against which the
-# library is verified in the sibling package `JsonLibVerif`). This package has no dependencies.
+# streams. One opt-in module is not imported by the root module but is compiled with the library
+# through `globs`: `JsonLib.Interop` (conversions to and from core's `Lean.Json`). The grammar of
+# RFC 8259 against which the library is verified is the sibling package `JsonSpec`. This package
+# has no dependencies.
 [[lean_lib]]
 name = "JsonLib"
-globs = ["JsonLib", "JsonLib.Interop", "JsonLib.Grammar"]
+globs = ["JsonLib", "JsonLib.Interop"]
