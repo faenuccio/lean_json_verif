@@ -1,5 +1,5 @@
 /-
-A line-based server around `JsonLib` and the reference checker `Grammar.check`, for the fuzzer
+A line-based server around `JsonLib` and the reference checker `JsonSpec.check`, for the fuzzer
 in this directory.
 
 One request per line on stdin, one reply per line on stdout. Every payload is hex, so any bytes
@@ -13,20 +13,20 @@ something that is not JSON.
   pretty <hex>  JsonLib's parser, then its indented printer
                 ok <pretty>                     `pretty`
                 err utf8 <msg> / err parse <msg>
-  check <hex>   the reference checker, `Grammar.check .liberal implLimits`
+  check <hex>   the reference checker, `JsonSpec.check .liberal implLimits`
                 ok <value>                      the canonical value the text denotes
                 err utf8 <msg>
                 err reject <msg>                the text is not JSON
 
 A *canonical value* is a string `canonical v` such that `canonical v = canonical w` exactly when
-`Grammar.Value.Equiv v w`, so that the fuzzer compares values without interpreting JSON itself.
+`JsonSpec.Value.Equiv v w`, so that the fuzzer compares values without interpreting JSON itself.
 
 `json_server FILE` prints what the parser and the checker make of that file, for reproducing a
 failure by hand.
 -/
 import JsonLibVerif.Json.Value
 
-open JsonLib Grammar
+open JsonLib JsonSpec
 
 /-! ## Hex -/
 
@@ -108,7 +108,7 @@ def parse (bytes : ByteArray) : Outcome Json :=
     | .error e => .rejected e
 
 def check (bytes : ByteArray) : Outcome Value :=
-  decode bytes fun s => match Grammar.check .liberal Verif.implLimits s.toList with
+  decode bytes fun s => match JsonSpec.check .liberal Verif.implLimits s.toList with
     | some v => .ok v
     | none => .rejected "not a JSON text"
 

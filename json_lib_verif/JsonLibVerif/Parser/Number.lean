@@ -2,7 +2,7 @@
 # The number parser reads exactly the `number` productions
 
 The number parser of `JsonLib.Json.Parser` is verified against
-the relation `Grammar.NumberText` of RFC 8259 §6 (RFC: Request for Comments, the series of the
+the relation `JsonSpec.NumberText` of RFC 8259 §6 (RFC: Request for Comments, the series of the
 IETF, the Internet Engineering Task Force, in which the JSON standard is published; JSON:
 JavaScript Object Notation). The main results are
 
@@ -10,7 +10,7 @@ JavaScript Object Notation). The main results are
   implementation limits `implLimits`, and the decimal it denotes is *exactly*
   `⟨mantissa, exponent⟩` of the returned `JsonLib.JsonNumber` (equality, not `Decimal.Equiv`);
 * `num_complete`: on a `number` production within the limits, followed by a text that begins with
-  a delimiter (`Grammar.Delimited`: nothing, whitespace, `,`, `]` or `}`), `num` succeeds,
+  a delimiter (`JsonSpec.Delimited`: nothing, whitespace, `,`, `]` or `}`), `num` succeeds,
   consumes exactly the production and returns exactly the denoted decimal.
 
 The parser is exact because `numWithDecimals` computes `±(digits of int ++ frac)` with scale
@@ -46,7 +46,7 @@ public import JsonLibVerif.Parsec.Rest
 public import JsonLibVerif.Json.Value
 -- for the `#guard` checks, which run code at elaboration time
 meta import Batteries
-meta import JsonLib.Grammar
+meta import JsonSpec
 meta import JsonLib
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
@@ -57,7 +57,7 @@ import all Init.Data.Repr
 
 namespace Verif
 
-open Grammar JsonLib.Json.Parser Std.WP
+open JsonSpec JsonLib.Json.Parser Std.WP
 open Std.Internal.Parsec Std.Internal.Parsec.String
 
 /-! ### Digits -/
@@ -614,7 +614,7 @@ theorem num_sound (cs : List Char) :
       hint hfrac hexp (Limits.within_some.2 hlim) (fun h => Limits.within_some.2 (hlimE h))
     rwa [hval', hval, ← ofParts_applyExp]
 
-/-- A delimiter (`Grammar.Delimited`) is not a digit, `.`, `e` or `E`. -/
+/-- A delimiter (`JsonSpec.Delimited`) is not a digit, `.`, `e` or `E`. -/
 theorem Delimited.head_not {rest₀ : List Char} (hd : Delimited rest₀) {c : Char}
     (hc : rest₀.head? = some c) : ¬ IsDigit c ∧ c ≠ '.' ∧ c ≠ 'e' ∧ c ≠ 'E' := by
   rcases hd c hc with hw | rfl | rfl | rfl

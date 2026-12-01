@@ -283,7 +283,7 @@ SEEDS = [
 # ---------------------------------------------------------------------------------------------
 # The JSONTestSuite corpus.
 
-CORPUS = Path(__file__).resolve().parents[2] / "json_lib_verif" / "JsonLibVerif" / "SpecTests" / "corpus"
+CORPUS = Path(__file__).resolve().parents[2] / "json_spec" / "JsonSpec" / "Tests" / "corpus"
 PREFIX: dict[str, Expect] = {"y": "accept", "n": "reject", "i": "implementation-defined"}
 
 

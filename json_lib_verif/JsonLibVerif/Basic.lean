@@ -5,7 +5,7 @@ project; this file fixes the imports shared by all of them.
 module
 
 public import Batteries
-public import JsonLib.Grammar
+public import JsonSpec
 public import JsonLib
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String

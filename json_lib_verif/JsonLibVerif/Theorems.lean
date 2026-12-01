@@ -1,7 +1,7 @@
 /-
 # The main theorems
 
-The statements below relate the parser `parse` and the printer `compress` of `JsonLib` to the grammar of RFC 8259 as formalised in `Grammar`. They are
+The statements below relate the parser `parse` and the printer `compress` of `JsonLib` to the grammar of RFC 8259 as formalised in `JsonSpec`. They are
 stated here first; their proofs are developed in the other files of this library and assembled
 here.
 
@@ -35,7 +35,7 @@ import all Init.Data.Repr
 
 namespace Verif
 
-open Grammar JsonLib
+open JsonSpec JsonLib
 
 /-- **T1**, soundness of the parser. -/
 theorem parse_sound (s : String) (j : JsonLib.Json) (h : parse s = .ok j) :
