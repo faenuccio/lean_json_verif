@@ -7,16 +7,24 @@ on:
 
 jobs:
   # The base package: `lake build` in json_lib/ compiles JsonLib, JsonLib.Interop and
-  # JsonLib.Grammar. It has no dependencies.
+  # JsonLib.Grammar. It has no dependencies. Both builds run with `--wfail`, so that a warning
+  # fails the job.
   base:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: The two packages must declare the same toolchain
-        run: cmp json_lib/lean-toolchain json_lib_verif/lean-toolchain
+      - name: The three packages must declare the same toolchain
+        run: |
+          cmp json_lib/lean-toolchain json_lib_verif/lean-toolchain
+          cmp json_lib/lean-toolchain json_lib_fuzz/lean-toolchain
+      - name: The Batteries rev must be the toolchain tag
+        run: |
+          rev=$(sed -n 's/^rev = "\(.*\)"$/\1/p' json_lib_verif/lakefile.toml)
+          test "$rev" = "$(cut -d: -f2 json_lib/lean-toolchain)"
       - uses: leanprover/lean-action@v1
         with:
           lake-package-directory: json_lib
+          build-args: "--wfail"
 
   # The verification package: `lake build` in json_lib_verif/ builds the base (a path
   # dependency), Batteries, the grammar proofs, the theorems, the sixteen SpecTests parts (each
@@ -30,6 +38,7 @@ jobs:
       - uses: leanprover/lean-action@v1
         with:
           lake-package-directory: json_lib_verif
+          build-args: "--wfail"
       - name: Summary of the generated theorems
         working-directory: json_lib_verif
         run: lake build JsonLibVerif.SpecTests --log-level=info 2>&1 | grep "theorems generated" || true

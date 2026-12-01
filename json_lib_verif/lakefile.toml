@@ -4,6 +4,9 @@ defaultTargets = ["JsonLibVerif"]
 
 [leanOptions]
 autoImplicit = false
+# The parser proofs use the `vcgen` tactic of `Std.WP`, which toolchain v4.37.0-rc1 marks as
+# experimental; this option acknowledges that status (it silences only the per-call notice).
+experimental.vcgen = true
 
 # The library under verification: the sibling package of this repository.
 [[require]]
@@ -13,7 +16,7 @@ path = "../json_lib"
 [[require]]
 name = "batteries"
 git = "https://github.com/leanprover-community/batteries"
-rev = "v4.34.0-rc1"
+rev = "v4.37.0-rc1"
 
 # The verification of `JsonLib`: the soundness and completeness of the grammar's checker
 # (`JsonLibVerif.Grammar`), the theorems relating parser and printer to the grammar

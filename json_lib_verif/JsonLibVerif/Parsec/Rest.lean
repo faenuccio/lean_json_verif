@@ -18,20 +18,18 @@ later proof sees the input:
 * R5 `Spec.pstring`, `Spec.skipString`: `pstring s` succeeds exactly when `s.toList` is a prefix
   of `rest`, consuming it, and otherwise fails at the same position.
 
-On top of these come the weakest-precondition (WP) specifications of the primitive parsers
-specialised to the string input and stated in terms of `rest` (`Spec.any_rest`, `Spec.peek!_rest`,
-…), and corollaries of the bridge lemmas of `JsonLibVerif.Parsec.WP` for `Parser.run`.
+On top of these come the specifications of the primitive parsers specialised to the string input
+and stated in terms of `rest` (`Spec.any_rest`, `Spec.peek!_rest`, …), and corollaries of the
+bridge lemmas of `JsonLibVerif.Parsec.WP` for `Parser.run`.
 
 Two forms of specification are provided for every primitive. The `_rest` form is registered
 with `@[spec]` (at priority `high`, so that it is preferred to the generic lemmas of
 `JsonLibVerif.Parsec.WP`): its precondition is `rest it = cs` for a schematic `cs`, which
-`mspec`/`mvcgen` instantiate with the current input, and its postcondition is the strongest one,
-so `mvcgen` always continues through it and leaves the case analysis on `cs` to the user; the
-resulting verification conditions are pure propositions about lists that `mleave; simp_all`
-(with `decide := true` for literal inputs) discharges, see the smoke tests at the end. The
-`_cons`/`_nil`/`_append` forms are total-correctness specifications for an input of known shape,
-for use with `mspec` or in manual proofs; they are not registered, and `mvcgen` keeps using the
-registered `_rest` forms even when they are passed explicitly.
+`vcgen` instantiates with the current input, and its postconditions are the strongest ones,
+so `vcgen` always continues through it and leaves the case analysis on `cs` to the user; the
+resulting verification conditions are propositions about lists, see the smoke tests at the end.
+The `_cons`/`_nil`/`_append` forms are total-correctness specifications for an input of known
+shape, for use in manual proofs; they are not registered.
 -/
 module
 
@@ -46,14 +44,14 @@ import all Init.Data.Repr
 
 namespace Std.Internal.Parsec.String
 
-open Std.Do Std.Internal.Parsec Grammar
+open Std.WP Std.Internal.Parsec Grammar
 
 variable {α : Type}
 
 /-- The remaining input: the characters from the current position to the end of the string.
 
 The definition is irreducible: after this file, positions are never unfolded again, and
-`decide`/`trivial` (run by `mvcgen` on verification conditions) must not try to evaluate it. -/
+`decide` must not try to evaluate it. -/
 @[irreducible]
 def rest (it : Sigma String.Pos) : List Char := (it.1.sliceFrom it.2).copy.toList
 
@@ -156,12 +154,11 @@ private theorem rest_skipWs (s : String) (p : s.Pos) :
 /-- R4: `ws` succeeds, without failing, and drops the leading whitespace. -/
 @[spec]
 theorem Spec.ws (cs : List Char) :
-    Triple String.ws (fun it => ⌜rest it = cs⌝)
-      (⇓ _ it' => ⌜rest it' = cs.dropWhile (fun c => decide (IsWs c))⌝) := by
-  intro it h
-  rw [wp_apply]
+    ⦃fun it => rest it = cs⦄ String.ws
+      ⦃fun _ it' => rest it' = cs.dropWhile (fun c => decide (IsWs c))⦄ := by
+  refine triple_iff_apply.2 fun it h => ?_
   unfold String.ws
-  dsimp only at h ⊢
+  dsimp only
   rw [← h]
   exact rest_skipWs it.1 it.2
 
@@ -179,12 +176,11 @@ theorem pstring_eq (s : String) (it : Sigma String.Pos) :
 consuming it; otherwise it fails at the same position. -/
 @[spec]
 theorem Spec.pstring (s : String) (cs : List Char) :
-    Triple (String.pstring s) (fun it => ⌜rest it = cs⌝)
-      post⟨fun r it' => ⌜r = s ∧ s.toList <+: cs ∧ rest it' = cs.drop s.length⌝,
-        fun e it' => ⌜¬ s.toList <+: cs ∧ e = .other s!"expected: {s}" ∧ rest it' = cs⌝⟩ := by
-  intro it h
-  rw [wp_apply, pstring_eq]
-  dsimp only at h
+    ⦃fun it => rest it = cs⦄ String.pstring s
+      ⦃fun r it' => r = s ∧ s.toList <+: cs ∧ rest it' = cs.drop s.length;
+        fun e it' => ¬ s.toList <+: cs ∧ e = .other s!"expected: {s}" ∧ rest it' = cs⦄ := by
+  refine triple_iff_apply.2 fun it h => ?_
+  rw [pstring_eq]
   subst h
   by_cases hp : s.toList <+: rest it
   · rw [ite_eq_left hp]
@@ -194,12 +190,10 @@ theorem Spec.pstring (s : String) (cs : List Char) :
 
 /-- R5, total form: on an input starting with `s`, `pstring s` succeeds and consumes `s`. -/
 theorem Spec.pstring_append (s : String) (cs : List Char) :
-    Triple (String.pstring s) (fun it => ⌜rest it = s.toList ++ cs⌝)
-      (⇓ r it' => ⌜r = s ∧ rest it' = cs⌝) := by
-  intro it h
-  rw [wp_apply, pstring_eq]
-  dsimp only at h
-  rw [ite_eq_left (h ▸ List.prefix_append _ _)]
+    ⦃fun it => rest it = s.toList ++ cs⦄ String.pstring s
+      ⦃fun r it' => r = s ∧ rest it' = cs⦄ := by
+  refine triple_iff_apply.2 fun it h => ?_
+  rw [pstring_eq, ite_eq_left (h ▸ List.prefix_append _ _)]
   refine ⟨rfl, ?_⟩
   rw [rest_nextn, h, List.drop_left' String.length_toList]
 
@@ -214,12 +208,11 @@ theorem skipString_eq (s : String) (it : Sigma String.Pos) :
 /-- R5 for `skipString`, strongest form. -/
 @[spec]
 theorem Spec.skipString (s : String) (cs : List Char) :
-    Triple (String.skipString s) (fun it => ⌜rest it = cs⌝)
-      post⟨fun _ it' => ⌜s.toList <+: cs ∧ rest it' = cs.drop s.length⌝,
-        fun e it' => ⌜¬ s.toList <+: cs ∧ e = .other s!"expected: {s}" ∧ rest it' = cs⌝⟩ := by
-  intro it h
-  rw [wp_apply, skipString_eq, pstring_eq]
-  dsimp only at h
+    ⦃fun it => rest it = cs⦄ String.skipString s
+      ⦃fun _ it' => s.toList <+: cs ∧ rest it' = cs.drop s.length;
+        fun e it' => ¬ s.toList <+: cs ∧ e = .other s!"expected: {s}" ∧ rest it' = cs⦄ := by
+  refine triple_iff_apply.2 fun it h => ?_
+  rw [skipString_eq, pstring_eq]
   subst h
   by_cases hp : s.toList <+: rest it
   · rw [ite_eq_left hp]
@@ -229,12 +222,9 @@ theorem Spec.skipString (s : String) (cs : List Char) :
 
 /-- R5 for `skipString`, total form. -/
 theorem Spec.skipString_append (s : String) (cs : List Char) :
-    Triple (String.skipString s) (fun it => ⌜rest it = s.toList ++ cs⌝)
-      (⇓ _ it' => ⌜rest it' = cs⌝) := by
-  intro it h
-  rw [wp_apply, skipString_eq, pstring_eq]
-  dsimp only at h
-  rw [ite_eq_left (h ▸ List.prefix_append _ _)]
+    ⦃fun it => rest it = s.toList ++ cs⦄ String.skipString s ⦃fun _ it' => rest it' = cs⦄ := by
+  refine triple_iff_apply.2 fun it h => ?_
+  rw [skipString_eq, pstring_eq, ite_eq_left (h ▸ List.prefix_append _ _)]
   show rest ⟨it.1, it.2.nextn s.length⟩ = cs
   rw [rest_nextn, h, List.drop_left' String.length_toList]
 
@@ -246,12 +236,10 @@ lemmas are total-correctness forms for inputs of known shape. -/
 /-- `any` consumes the head of the input and fails with `.eof` on empty input. -/
 @[spec high]
 theorem Spec.any_rest (cs : List Char) :
-    Triple (Parsec.any : Parser Char) (fun it => ⌜rest it = cs⌝)
-      post⟨fun c it' => ⌜cs = c :: rest it'⌝, fun e it' => ⌜cs = [] ∧ e = .eof ∧ rest it' = cs⌝⟩ := by
-  intro it h
-  rw [wp_apply]
+    ⦃fun it => rest it = cs⦄ (Parsec.any : Parser Char)
+      ⦃fun c it' => cs = c :: rest it'; fun e it' => cs = [] ∧ e = .eof ∧ rest it' = cs⦄ := by
+  refine triple_iff_apply.2 fun it h => ?_
   unfold Parsec.any
-  dsimp only at h
   subst h
   by_cases hc : Input.hasNext (elem := Char) (idx := String.Pos.Raw) it
   · rw [dite_eq_left hc]
@@ -260,14 +248,12 @@ theorem Spec.any_rest (cs : List Char) :
     exact ⟨(hasNext_eq_false_iff it).1 (Bool.eq_false_iff.2 hc), rfl, rfl⟩
 
 theorem Spec.any_cons (c : Char) (cs : List Char) :
-    Triple (Parsec.any : Parser Char) (fun it => ⌜rest it = c :: cs⌝)
-      (⇓ r it' => ⌜r = c ∧ rest it' = cs⌝) := by
-  intro it h
-  rw [wp_apply]
+    ⦃fun it => rest it = c :: cs⦄ (Parsec.any : Parser Char)
+      ⦃fun r it' => r = c ∧ rest it' = cs⦄ := by
+  refine triple_iff_apply.2 fun it h => ?_
   unfold Parsec.any
-  dsimp only at h
   have hc : Input.hasNext (elem := Char) (idx := String.Pos.Raw) it :=
-    (hasNext_iff it).2 (by rw [show rest it = c :: cs from h]; simp)
+    (hasNext_iff it).2 (by rw [h]; simp)
   rw [dite_eq_left hc]
   have := rest_eq_cons it hc
   rw [h] at this
@@ -277,29 +263,25 @@ theorem Spec.any_cons (c : Char) (cs : List Char) :
 input. -/
 @[spec high]
 theorem Spec.peek!_rest (cs : List Char) :
-    Triple (Parsec.peek! : Parser Char) (fun it => ⌜rest it = cs⌝)
-      post⟨fun c it' => ⌜rest it' = cs ∧ ∃ cs', cs = c :: cs'⌝,
-        fun e it' => ⌜cs = [] ∧ e = .eof ∧ rest it' = cs⌝⟩ := by
-  intro it h
-  rw [wp_apply]
+    ⦃fun it => rest it = cs⦄ (Parsec.peek! : Parser Char)
+      ⦃fun c it' => rest it' = cs ∧ cs.head? = some c;
+        fun e it' => cs = [] ∧ e = .eof ∧ rest it' = cs⦄ := by
+  refine triple_iff_apply.2 fun it h => ?_
   unfold Parsec.peek!
-  dsimp only at h
   subst h
   by_cases hc : Input.hasNext (elem := Char) (idx := String.Pos.Raw) it
   · rw [dite_eq_left hc]
-    exact ⟨rfl, _, rest_eq_cons it hc⟩
+    exact ⟨rfl, by rw [rest_eq_cons it hc]; rfl⟩
   · rw [dite_eq_right hc]
     exact ⟨(hasNext_eq_false_iff it).1 (Bool.eq_false_iff.2 hc), rfl, rfl⟩
 
 theorem Spec.peek!_cons (c : Char) (cs : List Char) :
-    Triple (Parsec.peek! : Parser Char) (fun it => ⌜rest it = c :: cs⌝)
-      (⇓ r it' => ⌜r = c ∧ rest it' = c :: cs⌝) := by
-  intro it h
-  rw [wp_apply]
+    ⦃fun it => rest it = c :: cs⦄ (Parsec.peek! : Parser Char)
+      ⦃fun r it' => r = c ∧ rest it' = c :: cs⦄ := by
+  refine triple_iff_apply.2 fun it h => ?_
   unfold Parsec.peek!
-  dsimp only at h
   have hc : Input.hasNext (elem := Char) (idx := String.Pos.Raw) it :=
-    (hasNext_iff it).2 (by rw [show rest it = c :: cs from h]; simp)
+    (hasNext_iff it).2 (by rw [h]; simp)
   rw [dite_eq_left hc]
   have := rest_eq_cons it hc
   rw [h] at this
@@ -308,12 +290,10 @@ theorem Spec.peek!_cons (c : Char) (cs : List Char) :
 /-- `peek?` returns the head of the input, if any, without consuming it and never fails. -/
 @[spec high]
 theorem Spec.peek?_rest (cs : List Char) :
-    Triple (Parsec.peek? : Parser (Option Char)) (fun it => ⌜rest it = cs⌝)
-      (⇓ r it' => ⌜rest it' = cs ∧ r = cs.head?⌝) := by
-  intro it h
-  rw [wp_apply]
+    ⦃fun it => rest it = cs⦄ (Parsec.peek? : Parser (Option Char))
+      ⦃fun r it' => rest it' = cs ∧ r = cs.head?⦄ := by
+  refine triple_iff_apply.2 fun it h => ?_
   unfold Parsec.peek?
-  dsimp only at h
   subst h
   by_cases hc : Input.hasNext (elem := Char) (idx := String.Pos.Raw) it
   · rw [dite_eq_left hc]
@@ -328,12 +308,11 @@ theorem Spec.peek?_rest (cs : List Char) :
 /-- `skip` consumes one character and fails with `.eof` on empty input. -/
 @[spec high]
 theorem Spec.skip_rest (cs : List Char) :
-    Triple (Parsec.skip : Parser Unit) (fun it => ⌜rest it = cs⌝)
-      post⟨fun _ it' => ⌜rest it' = cs.tail ∧ cs ≠ []⌝, fun e it' => ⌜cs = [] ∧ e = .eof ∧ rest it' = cs⌝⟩ := by
-  intro it h
-  rw [wp_apply]
+    ⦃fun it => rest it = cs⦄ (Parsec.skip : Parser Unit)
+      ⦃fun _ it' => rest it' = cs.tail ∧ cs ≠ [];
+        fun e it' => cs = [] ∧ e = .eof ∧ rest it' = cs⦄ := by
+  refine triple_iff_apply.2 fun it h => ?_
   unfold Parsec.skip
-  dsimp only at h
   subst h
   by_cases hc : Input.hasNext (elem := Char) (idx := String.Pos.Raw) it
   · rw [dite_eq_left hc]
@@ -342,13 +321,11 @@ theorem Spec.skip_rest (cs : List Char) :
     exact ⟨(hasNext_eq_false_iff it).1 (Bool.eq_false_iff.2 hc), rfl, rfl⟩
 
 theorem Spec.skip_cons (c : Char) (cs : List Char) :
-    Triple (Parsec.skip : Parser Unit) (fun it => ⌜rest it = c :: cs⌝) (⇓ _ it' => ⌜rest it' = cs⌝) := by
-  intro it h
-  rw [wp_apply]
+    ⦃fun it => rest it = c :: cs⦄ (Parsec.skip : Parser Unit) ⦃fun _ it' => rest it' = cs⦄ := by
+  refine triple_iff_apply.2 fun it h => ?_
   unfold Parsec.skip
-  dsimp only at h
   have hc : Input.hasNext (elem := Char) (idx := String.Pos.Raw) it :=
-    (hasNext_iff it).2 (by rw [show rest it = c :: cs from h]; simp)
+    (hasNext_iff it).2 (by rw [h]; simp)
   rw [dite_eq_left hc]
   show rest (Input.next' it hc) = cs
   rw [rest_next', h]
@@ -357,13 +334,11 @@ theorem Spec.skip_cons (c : Char) (cs : List Char) :
 /-- `eof` succeeds exactly on empty input, without moving. -/
 @[spec high]
 theorem Spec.eof_rest (cs : List Char) :
-    Triple (Parsec.eof : Parser Unit) (fun it => ⌜rest it = cs⌝)
-      post⟨fun _ it' => ⌜cs = [] ∧ rest it' = cs⌝,
-        fun e it' => ⌜cs ≠ [] ∧ e = .other "expected end of input" ∧ rest it' = cs⌝⟩ := by
-  intro it h
-  rw [wp_apply]
+    ⦃fun it => rest it = cs⦄ (Parsec.eof : Parser Unit)
+      ⦃fun _ it' => cs = [] ∧ rest it' = cs;
+        fun e it' => cs ≠ [] ∧ e = .other "expected end of input" ∧ rest it' = cs⦄ := by
+  refine triple_iff_apply.2 fun it h => ?_
   unfold Parsec.eof
-  dsimp only at h
   subst h
   by_cases hc : Input.hasNext (elem := Char) (idx := String.Pos.Raw) it
   · rw [ite_eq_left hc]
@@ -372,11 +347,9 @@ theorem Spec.eof_rest (cs : List Char) :
     exact ⟨(hasNext_eq_false_iff it).1 (Bool.eq_false_iff.2 hc), rfl⟩
 
 theorem Spec.eof_nil :
-    Triple (Parsec.eof : Parser Unit) (fun it => ⌜rest it = []⌝) (⇓ _ it' => ⌜rest it' = []⌝) := by
-  intro it h
-  rw [wp_apply]
+    ⦃fun it => rest it = []⦄ (Parsec.eof : Parser Unit) ⦃fun _ it' => rest it' = []⦄ := by
+  refine triple_iff_apply.2 fun it h => ?_
   unfold Parsec.eof
-  dsimp only at h
   have hc : Input.hasNext (elem := Char) (idx := String.Pos.Raw) it = false :=
     (hasNext_eq_false_iff it).2 h
   rw [ite_eq_right (by simp [hc])]
@@ -385,11 +358,9 @@ theorem Spec.eof_nil :
 /-- `isEof` tests for empty input, without moving and without failing. -/
 @[spec high]
 theorem Spec.isEof_rest (cs : List Char) :
-    Triple (Parsec.isEof : Parser Bool) (fun it => ⌜rest it = cs⌝)
-      (⇓ b it' => ⌜rest it' = cs ∧ b = cs.isEmpty⌝) := by
-  intro it h
-  rw [wp_apply]
-  dsimp only at h
+    ⦃fun it => rest it = cs⦄ (Parsec.isEof : Parser Bool)
+      ⦃fun b it' => rest it' = cs ∧ b = cs.isEmpty⦄ := by
+  refine triple_iff_apply.2 fun it h => ?_
   subst h
   refine ⟨rfl, ?_⟩
   show (!Input.hasNext it) = (rest it).isEmpty
@@ -399,6 +370,28 @@ theorem Spec.isEof_rest (cs : List Char) :
   · have hc' := Bool.eq_false_iff.2 hc
     rw [hc', List.isEmpty_iff.2 ((hasNext_eq_false_iff it).1 hc')]
     rfl
+
+/-! ### Path conditions
+
+The parsers branch on Boolean tests such as `c == '"'` or `'0' <= c && c <= '9'`. `vcgen`
+rewrites the hypotheses it introduces (path conditions and postconditions) with the
+`@[vcgen_simp]` set, which with these lemmas turns `(c == '"') = true` into the proposition
+`c = '"'`, and `(decide ('0' ≤ c) && decide (c ≤ '9')) = true` into `'0' ≤ c ∧ c ≤ '9'`,
+which `isDigit_fold` then folds into `IsDigit c`: the forms in which the case analysis of the
+proofs is done.
+
+The tags are `scoped`: they are active only where this namespace is open, that is, in the proofs
+about the parser, and do not change `vcgen` for any other importer. -/
+
+attribute [scoped vcgen_simp] beq_iff_eq Bool.and_eq_true Bool.or_eq_true decide_eq_true_eq
+
+/-- The digit test of the parser, folded into the predicate of the grammar. -/
+@[scoped vcgen_simp]
+theorem isDigit_fold (c : Char) : ('0' ≤ c ∧ c ≤ '9') = IsDigit c := rfl
+
+/-- The test for a nonzero digit, folded likewise. -/
+@[scoped vcgen_simp]
+theorem isDigit19_fold (c : Char) : ('1' ≤ c ∧ c ≤ '9') = IsDigit19 c := rfl
 
 /-! ### `Parser.run` -/
 
@@ -412,72 +405,57 @@ theorem run_eq_error_iff (p : Parser α) (s : String) :
   unfold Parser.run
   split <;> simp_all
 
-/-- Soundness for `Parser.run`: a triple with trivial failure part and precondition
-`rest it = s.toList` yields the success postcondition of a successful run. -/
+/-- Soundness for `Parser.run`: a triple with precondition `rest it = s.toList` yields the
+success postcondition of a successful run, whatever its failure postcondition. -/
 theorem run_ok_sound {p : Parser α} {s : String} {a : α} (hrun : p.run s = .ok a)
-    {Q : α → List Char → Prop}
-    (hspec : Triple p (fun it => ⌜rest it = s.toList⌝) (⇓? a it' => ⌜Q a (rest it')⌝)) :
+    {Q : α → List Char → Prop} {E : Parsec.Error → Sigma String.Pos → Prop}
+    (hspec : ⦃fun it => rest it = s.toList⦄ p ⦃fun a it' => Q a (rest it'); E⦄) :
     ∃ cs', Q a cs' := by
   obtain ⟨it', h⟩ := (run_eq_ok_iff p s a).1 hrun
-  exact ⟨_, of_success_of_triple (P := fun it => rest it = s.toList)
-    (Q := fun a it' => Q a (rest it')) h (rest_mk_startPos s) hspec⟩
+  exact ⟨_, of_success_of_triple (Q := fun a it' => Q a (rest it')) h (rest_mk_startPos s) hspec⟩
 
 /-- Completeness for `Parser.run`: a total-correctness triple with precondition
 `rest it = s.toList` yields a successful run. -/
 theorem run_ok_of_triple {p : Parser α} {s : String} {Q : α → List Char → Prop}
-    (hspec : Triple p (fun it => ⌜rest it = s.toList⌝) (⇓ a it' => ⌜Q a (rest it')⌝)) :
+    (hspec : ⦃fun it => rest it = s.toList⦄ p ⦃fun a it' => Q a (rest it')⦄) :
     ∃ a cs', p.run s = .ok a ∧ Q a cs' := by
-  obtain ⟨it', a, h, hQ⟩ := exists_success_of_triple (P := fun it => rest it = s.toList)
-    (Q := fun a it' => Q a (rest it')) (rest_mk_startPos s) hspec
+  obtain ⟨it', a, h, hQ⟩ := exists_success_of_triple (Q := fun a it' => Q a (rest it'))
+    (rest_mk_startPos s) hspec
   exact ⟨a, _, (run_eq_ok_iff p s a).2 ⟨it', h⟩, hQ⟩
 
-/-- Failure for `Parser.run`: a triple with success part `False` yields a failing run. -/
+/-- Failure for `Parser.run`: a triple with success postcondition `False` yields a failing
+run. -/
 theorem run_error_of_triple {p : Parser α} {s : String} {E : Parsec.Error → List Char → Prop}
-    (hspec : Triple p (fun it => ⌜rest it = s.toList⌝)
-      post⟨fun _ _ => ⌜False⌝, fun e it' => ⌜E e (rest it')⌝⟩) :
+    (hspec : ⦃fun it => rest it = s.toList⦄ p ⦃fun _ _ => False; fun e it' => E e (rest it')⦄) :
     ∃ msg, p.run s = .error msg := by
-  obtain ⟨it', e, h, -⟩ := exists_error_of_triple (P := fun it => rest it = s.toList)
-    (E := fun e it' => E e (rest it')) (rest_mk_startPos s) hspec
+  obtain ⟨it', e, h, -⟩ := exists_error_of_triple (E := fun e it' => E e (rest it'))
+    (rest_mk_startPos s) hspec
   exact (run_eq_error_iff p s).2 ⟨it', e, h⟩
-
-/-! ### Discharging failure conditions
-
-After `mvcgen`, the verification condition for the failure part of a specification has the form
-`(fun e it' => ⌜…⌝, ()) ⊢ₑ Q.2`, which `mleave` does not unfold. This lemma turns it into an
-ordinary proposition, so that `simp_all` finishes it. -/
-
-/-- Entailment of failure conditions, pointwise. -/
-@[simp]
-theorem exceptConds_entails_iff {ι : Type} {x y : ExceptConds (PostShape' ι)} :
-    (x ⊢ₑ y) ↔ ∀ e it, (x.1 e it).down → (y.1 e it).down := by
-  constructor
-  · intro h e it hx
-    exact h.1 e it hx
-  · intro h
-    exact ⟨fun e it hx => h e it hx, trivial⟩
 
 /-! ### Smoke tests -/
 
 /-- `ws; skipString "null"; eof` accepts `"  null"`. -/
-example : Triple (do ws; skipString "null"; Parsec.eof : Parser Unit)
-    (fun it => ⌜rest it = "  null".toList⌝) (⇓ _ it' => ⌜rest it' = []⌝) := by
-  mvcgen
-  all_goals (mleave; simp_all (config := { decide := true }) [IsWs])
+example : ⦃fun it => rest it = "  null".toList⦄ (do ws; skipString "null"; Parsec.eof : Parser Unit)
+    ⦃fun _ it' => rest it' = []⦄ := by
+  vcgen
+  all_goals simp_all (config := { decide := true }) [IsWs]
 
 /-- `skipString "null"` rejects `"nul"`. -/
 example (it : Sigma String.Pos) (h : rest it = "nul".toList) :
     ∃ it' e, skipString "null" it = .error it' e := by
   obtain ⟨it', e, he, -⟩ := exists_error_of_triple (p := skipString "null")
     (P := fun it => rest it = "nul".toList) (E := fun _ _ => True) h (by
-      mvcgen
-      all_goals (mleave; simp_all (config := { decide := true })))
+      vcgen
+      all_goals simp_all (config := { decide := true }))
   exact ⟨it', e, he⟩
 
-/-- The total-correctness forms, passed explicitly, for an input of known shape. -/
+/-- The total-correctness forms, passed explicitly, for an input of known shape: their
+parameters are left as goals, which the hypotheses about the input instantiate. -/
 example (cs : List Char) :
-    Triple (do let c ← Parsec.any; Parsec.skip; pure c : Parser Char)
-      (fun it => ⌜rest it = 'a' :: 'b' :: cs⌝) (⇓ r it' => ⌜r = 'a' ∧ rest it' = cs⌝) := by
-  mvcgen [Spec.any_cons, Spec.skip_cons]
-  all_goals (mleave; simp_all)
+    ⦃fun it => rest it = 'a' :: 'b' :: cs⦄
+      (do let c ← Parsec.any; Parsec.skip; pure c : Parser Char)
+      ⦃fun r it' => r = 'a' ∧ rest it' = cs⦄ := by
+  vcgen [Spec.any_cons, Spec.skip_cons]
+  all_goals assumption
 
 end Std.Internal.Parsec.String
