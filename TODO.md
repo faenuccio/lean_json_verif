@@ -6,7 +6,7 @@ component of other software, with its behaviour verified against RFC 8259 (Reque
 decided, what is done, and what remains, in enough detail for someone else to continue the work.
 
 Last updated: 2026-10-08. Work happens on branch `jsonlib` (off `master`). Toolchain
-`leanprover/lean4:v4.34.0-rc1`.
+`leanprover/lean4:v4.37.0-rc1`.
 
 ## Working rules
 
