@@ -70,26 +70,26 @@ protected def normalize : JsonNumber → Int × Nat × Int
 def lt (a b : JsonNumber) : Bool :=
   let (as, am, ae) := a.normalize
   let (bs, bm, be) := b.normalize
-  match (as, bs) with
-  | (-1, 1) => true
-  | (1, -1) => false
-  | _ =>
+  if as ≠ bs then as < bs
+  else if as = 0 then false -- 0 ≮ 0
+  else
     let ((am, ae), (bm, be)) :=
-      if as = -1 && bs = -1 then
+      if as = -1 then
         ((bm, be), (am, ae))
       else
         ((am, ae), (bm, be))
-    let amDigits := countDigits am
-    let bmDigits := countDigits bm
-    -- align the mantissas
-    let (am, bm) :=
-      if amDigits < bmDigits then
-        (am * 10^(bmDigits - amDigits), bm)
-      else
-        (am, bm * 10^(amDigits - bmDigits))
     if ae < be then true
     else if ae > be then false
-    else am < bm
+    else
+      let amDigits := countDigits am
+      let bmDigits := countDigits bm
+      -- align the mantissas
+      let (am, bm) :=
+        if amDigits < bmDigits then
+          (am * 10^(bmDigits - amDigits), bm)
+        else
+          (am, bm * 10^(amDigits - bmDigits))
+      am < bm
 
 instance ltProp : LT JsonNumber :=
   ⟨fun a b => lt a b = true⟩
