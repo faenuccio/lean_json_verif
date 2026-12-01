@@ -4,6 +4,9 @@ defaultTargets = ["JsonLibVerif"]
 
 [leanOptions]
 autoImplicit = false
+# The parser proofs use the `vcgen` tactic of `Std.WP`, which toolchain v4.37.0-rc1 marks as
+# experimental; this option acknowledges that status (it silences only the per-call notice).
+experimental.vcgen = true
 
 # The library under verification: the sibling package of this repository.
 [[require]]

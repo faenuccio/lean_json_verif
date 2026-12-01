@@ -27,15 +27,18 @@ parses as `1e5`, and `12` followed by `3` as `123`.
 
 Structure of the proofs. The digit runs `natCore`/`natCoreNumDigits` (declared with
 `partial_fixpoint`) are specified by structural induction on the list of digits read, unfolding
-one step with the equation lemma and passing the induction hypothesis to `mvcgen`
+one step with the equation lemma and passing the induction hypothesis to `vcgen`
 (`natCore_spec`); the registered `@[spec]` forms `natCore_greedy`/`natCoreNumDigits_greedy` state
 the result for an arbitrary input through the greedy split `takeWhile`/`dropWhile`. The parser
 helpers `lookahead` and `numSign` get registered specs with exact failure conditions
 (`lookahead_greedy`, `numSign_greedy`). Every other function (`nat`, `natNumDigits`,
 `natMaybeZero`, `numWithDecimals`, `exponent`, `num`) has a soundness triple (`_sound`, failure
-part trivial, `⇓?`) and a completeness triple (`_complete`, no failure, `⇓`); they are not
-registered and are passed to `mvcgen` explicitly, since a registered strongest form would have to
-be inverted in the completeness proofs.
+postcondition `fun _ _ => True`) and a completeness triple (`_complete`, failure postcondition
+omitted, hence `⊥`: no failure); they are not registered and are passed to `vcgen` explicitly,
+since a registered strongest form would have to be inverted in the completeness proofs. In a
+branch that the hypotheses rule out, the call to such a function has no specification in scope;
+`vcgen (errorOnMissingSpec := false)` leaves it in a verification condition, which the
+contradictory hypotheses close.
 -/
 module
 
@@ -54,7 +57,7 @@ import all Init.Data.Repr
 
 namespace Verif
 
-open Grammar JsonLib.Json.Parser Std.Do
+open Grammar JsonLib.Json.Parser Std.WP
 open Std.Internal.Parsec Std.Internal.Parsec.String
 
 /-! ### Digits -/
@@ -69,11 +72,15 @@ theorem digit_val_eq {c : Char} (h : IsDigit c) :
 theorem decide_isDigit (c : Char) : (decide ('0' ≤ c) && decide (c ≤ '9')) = decide (IsDigit c) :=
   (Bool.decide_and _ _).symm
 
-/-- The existential shape produced by `Spec.peek!_rest`, as a statement about `head?`, which is
-the form in which the side conditions on the text following a number are stated. -/
-theorem exists_eq_cons_iff_head? {α : Type} (l : List α) (a : α) :
-    (∃ t, l = a :: t) ↔ l.head? = some a := by
-  cases l <;> simp [eq_comm]
+/-- The digit test of the parser, folded into the predicate of the grammar. `vcgen` rewrites the
+path conditions and postconditions it introduces with it, after `Bool.and_eq_true` and
+`decide_eq_true_eq` have turned the Boolean test into a conjunction. -/
+@[vcgen_simp]
+theorem isDigit_fold (c : Char) : ('0' ≤ c ∧ c ≤ '9') = IsDigit c := rfl
+
+/-- The test for a nonzero digit, folded likewise. -/
+@[vcgen_simp]
+theorem isDigit19_fold (c : Char) : ('1' ≤ c ∧ c ≤ '9') = IsDigit19 c := rfl
 
 /-! ### The greedy digit split -/
 
@@ -121,39 +128,39 @@ theorem digit_split_eq {ds rest₀ : List Char} (hds : ∀ c ∈ ds, IsDigit c)
 
 theorem natCore_spec (ds rest₀ : List Char) (hds : ∀ c ∈ ds, IsDigit c)
     (hrest₀ : ∀ c, rest₀.head? = some c → ¬ IsDigit c) (acc : Nat) :
-    ⦃fun it => ⌜rest it = ds ++ rest₀⌝⦄ natCore acc
-      ⦃⇓ n it' => ⌜rest it' = rest₀ ∧ n = Nat.ofDigitChars 10 ds acc⌝⦄ := by
+    ⦃fun it => rest it = ds ++ rest₀⦄ natCore acc
+      ⦃fun n it' => rest it' = rest₀ ∧ n = Nat.ofDigitChars 10 ds acc⦄ := by
   induction ds generalizing acc with
   | nil =>
     rw [natCore.eq_1]
-    mvcgen -trivial
-    all_goals (mleave; simp_all [exists_eq_cons_iff_head?])
+    vcgen (errorOnMissingSpec := false)
+    all_goals (simp_all)
   | cons d ds ih =>
     rw [natCore.eq_1]
-    mvcgen -trivial [ih]
-    all_goals (mleave; simp_all [Nat.ofDigitChars_cons, digit_val_eq])
+    vcgen [ih]
+    all_goals (simp_all (config := { zetaDelta := true }) [Nat.ofDigitChars_cons, digit_val_eq])
 
 theorem natCoreNumDigits_spec (ds rest₀ : List Char) (hds : ∀ c ∈ ds, IsDigit c)
     (hrest₀ : ∀ c, rest₀.head? = some c → ¬ IsDigit c) (acc digits : Nat) :
-    ⦃fun it => ⌜rest it = ds ++ rest₀⌝⦄ natCoreNumDigits acc digits
-      ⦃⇓ p it' => ⌜rest it' = rest₀ ∧ p = (Nat.ofDigitChars 10 ds acc, digits + ds.length)⌝⦄ := by
+    ⦃fun it => rest it = ds ++ rest₀⦄ natCoreNumDigits acc digits
+      ⦃fun p it' => rest it' = rest₀ ∧ p = (Nat.ofDigitChars 10 ds acc, digits + ds.length)⦄ := by
   induction ds generalizing acc digits with
   | nil =>
     rw [natCoreNumDigits.eq_1]
-    mvcgen -trivial
-    all_goals (mleave; simp_all [exists_eq_cons_iff_head?])
+    vcgen (errorOnMissingSpec := false)
+    all_goals (simp_all)
   | cons d ds ih =>
     rw [natCoreNumDigits.eq_1]
-    mvcgen -trivial [ih]
+    vcgen [ih]
     all_goals
-      (mleave; simp_all [Nat.ofDigitChars_cons, digit_val_eq]; try omega)
+      (simp_all (config := { zetaDelta := true }) [Nat.ofDigitChars_cons, digit_val_eq]; try omega)
 
 /-- `natCore` reads the longest prefix of digits. -/
 @[spec]
 theorem natCore_greedy (cs : List Char) (acc : Nat) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ natCore acc
-      ⦃⇓ n it' => ⌜rest it' = cs.dropWhile isDigitB ∧
-        n = Nat.ofDigitChars 10 (cs.takeWhile isDigitB) acc⌝⦄ := by
+    ⦃fun it => rest it = cs⦄ natCore acc
+      ⦃fun n it' => rest it' = cs.dropWhile isDigitB ∧
+        n = Nat.ofDigitChars 10 (cs.takeWhile isDigitB) acc⦄ := by
   have h := natCore_spec (cs.takeWhile isDigitB) (cs.dropWhile isDigitB)
     (all_isDigit_takeWhile cs) (head?_dropWhile_isDigit cs) acc
   rwa [List.takeWhile_append_dropWhile] at h
@@ -161,10 +168,10 @@ theorem natCore_greedy (cs : List Char) (acc : Nat) :
 /-- `natCoreNumDigits` reads the longest prefix of digits, counting them. -/
 @[spec]
 theorem natCoreNumDigits_greedy (cs : List Char) (acc digits : Nat) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ natCoreNumDigits acc digits
-      ⦃⇓ p it' => ⌜rest it' = cs.dropWhile isDigitB ∧
+    ⦃fun it => rest it = cs⦄ natCoreNumDigits acc digits
+      ⦃fun p it' => rest it' = cs.dropWhile isDigitB ∧
         p = (Nat.ofDigitChars 10 (cs.takeWhile isDigitB) acc,
-          digits + (cs.takeWhile isDigitB).length)⌝⦄ := by
+          digits + (cs.takeWhile isDigitB).length)⦄ := by
   have h := natCoreNumDigits_spec (cs.takeWhile isDigitB) (cs.dropWhile isDigitB)
     (all_isDigit_takeWhile cs) (head?_dropWhile_isDigit cs) acc digits
   rwa [List.takeWhile_append_dropWhile] at h
@@ -175,23 +182,21 @@ theorem natCoreNumDigits_greedy (cs : List Char) (acc digits : Nat) :
 fails otherwise (including at the end of the input). -/
 @[spec]
 theorem lookahead_greedy (p : Char → Prop) [DecidablePred p] (desc : String) (cs : List Char) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ JsonLib.Json.Parser.lookahead p desc
-      ⦃post⟨fun _ it' => ⌜rest it' = cs ∧ ∃ c, cs.head? = some c ∧ p c⌝,
-        fun _ it' => ⌜rest it' = cs ∧ ¬ ∃ c, cs.head? = some c ∧ p c⌝⟩⦄ := by
+    ⦃fun it => rest it = cs⦄ JsonLib.Json.Parser.lookahead p desc
+      ⦃fun _ it' => rest it' = cs ∧ ∃ c, cs.head? = some c ∧ p c; fun _ it' => rest it' = cs ∧ ¬ ∃ c, cs.head? = some c ∧ p c⦄ := by
   unfold JsonLib.Json.Parser.lookahead
-  mvcgen -trivial
-  all_goals (mleave; simp_all [exists_eq_cons_iff_head?])
+  vcgen
+  all_goals (simp_all)
 
 /-- `numSign` reads an optional minus sign. -/
 @[spec]
 theorem numSign_greedy (cs : List Char) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ JsonLib.Json.Parser.numSign
-      ⦃post⟨fun s it' => ⌜(cs.head? = some '-' ∧ s = -1 ∧ rest it' = cs.tail) ∨
-              (cs.head? ≠ some '-' ∧ s = 1 ∧ rest it' = cs)⌝,
-        fun _ it' => ⌜cs = [] ∧ rest it' = cs⌝⟩⦄ := by
+    ⦃fun it => rest it = cs⦄ JsonLib.Json.Parser.numSign
+      ⦃fun s it' => (cs.head? = some '-' ∧ s = -1 ∧ rest it' = cs.tail) ∨
+              (cs.head? ≠ some '-' ∧ s = 1 ∧ rest it' = cs); fun _ it' => cs = [] ∧ rest it' = cs⦄ := by
   unfold JsonLib.Json.Parser.numSign
-  mvcgen -trivial
-  all_goals (mleave; simp_all [exists_eq_cons_iff_head?])
+  vcgen
+  all_goals (simp_all)
 
 /-! ### The integer part -/
 
@@ -219,11 +224,11 @@ theorem intText_takeWhile {cs : List Char} {c : Char} (hc : cs.head? = some c)
 
 /-- Soundness of `nat`: what it consumes is an `int` production denoting its result. -/
 theorem nat_sound (cs : List Char) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ nat
-      ⦃⇓? n it' => ⌜∃ int, cs = int ++ rest it' ∧ IntText int ∧ n = digitsVal int⌝⦄ := by
+    ⦃fun it => rest it = cs⦄ nat
+      ⦃fun n it' => ∃ int, cs = int ++ rest it' ∧ IntText int ∧ n = digitsVal int; fun _ _ => True⦄ := by
   unfold nat natNonZero
-  mvcgen -trivial
-  all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?])
+  vcgen
+  all_goals (intros; simp_all)
   · have h : cs = '0' :: cs.tail := eq_cons_tail_of_head? (a := '0') (by simp_all)
     exact ⟨['0'], by simpa using h, IntText.zero, rfl⟩
   · exact ⟨cs.takeWhile isDigitB, List.takeWhile_append_dropWhile.symm,
@@ -233,16 +238,13 @@ theorem nat_sound (cs : List Char) :
 digit, `nat` succeeds, consumes exactly the production and returns its value. -/
 theorem nat_complete {int rest₀ : List Char} (h : IntText int)
     (hrest₀ : ∀ c, rest₀.head? = some c → ¬ IsDigit c) :
-    ⦃fun it => ⌜rest it = int ++ rest₀⌝⦄ nat
-      ⦃⇓ n it' => ⌜rest it' = rest₀ ∧ n = digitsVal int⌝⦄ := by
+    ⦃fun it => rest it = int ++ rest₀⦄ nat
+      ⦃fun n it' => rest it' = rest₀ ∧ n = digitsVal int⦄ := by
   unfold nat natNonZero
   cases h with
   | zero =>
-    mvcgen -trivial
-    all_goals
-      (mleave; intros
-       simp_all
-       try (exfalso; rename_i h1 h2; exact absurd h2.2.symm h1))
+    vcgen
+    all_goals (intros; simp_all; try grind)
   | @nonzero d ds hd hds =>
     have hall : ∀ c ∈ d :: ds, IsDigit c := by
       intro c hc
@@ -253,10 +255,11 @@ theorem nat_complete {int rest₀ : List Char} (h : IntText int)
     have hd0 : ¬ d = '0' := by
       intro hdz
       exact absurd (hdz ▸ hd.1) (by decide)
-    mvcgen -trivial
+    vcgen
     all_goals
-      (mleave; intros
-       simp_all [digitsVal, IsDigit19])
+      (intros
+       try simp only [Bool.and_eq_true, decide_eq_true_eq, isDigit19_fold] at *
+       simp_all [digitsVal])
 
 /-! ### Digit runs with a leading digit: the fraction and the exponent digits -/
 
@@ -278,20 +281,20 @@ theorem takeWhile_isDigit_ne_nil' {cs : List Char} (h : ∃ c, cs.head? = some c
 /-- Soundness of `natNumDigits`: it reads a nonempty run of digits, returning its value and its
 length. -/
 theorem natNumDigits_sound (cs : List Char) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ natNumDigits
-      ⦃⇓? p it' => ⌜∃ ds, cs = ds ++ rest it' ∧ ds ≠ [] ∧ (∀ c ∈ ds, IsDigit c) ∧
-        p = (digitsVal ds, ds.length)⌝⦄ := by
+    ⦃fun it => rest it = cs⦄ natNumDigits
+      ⦃fun p it' => ∃ ds, cs = ds ++ rest it' ∧ ds ≠ [] ∧ (∀ c ∈ ds, IsDigit c) ∧
+        p = (digitsVal ds, ds.length); fun _ _ => True⦄ := by
   unfold natNumDigits
-  mvcgen -trivial
-  all_goals (mleave; intros; simp_all)
+  vcgen
+  all_goals (intros; simp_all)
   exact ⟨cs.takeWhile isDigitB, List.takeWhile_append_dropWhile.symm,
     takeWhile_isDigit_ne_nil' (by simp_all), all_isDigit_takeWhile cs, by simp [digitsVal]⟩
 
 /-- Completeness of `natNumDigits`. -/
 theorem natNumDigits_complete {ds rest₀ : List Char} (hne : ds ≠ [])
     (hds : ∀ c ∈ ds, IsDigit c) (hrest₀ : ∀ c, rest₀.head? = some c → ¬ IsDigit c) :
-    ⦃fun it => ⌜rest it = ds ++ rest₀⌝⦄ natNumDigits
-      ⦃⇓ p it' => ⌜rest it' = rest₀ ∧ p = (digitsVal ds, ds.length)⌝⦄ := by
+    ⦃fun it => rest it = ds ++ rest₀⦄ natNumDigits
+      ⦃fun p it' => rest it' = rest₀ ∧ p = (digitsVal ds, ds.length)⦄ := by
   unfold natNumDigits
   have hsplit := digit_split_eq hds hrest₀
   obtain ⟨d, ds', rfl⟩ : ∃ d ds', ds = d :: ds' := by
@@ -299,27 +302,27 @@ theorem natNumDigits_complete {ds rest₀ : List Char} (hne : ds ≠ [])
     | nil => exact absurd rfl hne
     | cons d ds' => exact ⟨d, ds', rfl⟩
   have hd : IsDigit d := hds d (by simp)
-  mvcgen -trivial
+  vcgen
   all_goals
-    (mleave; intros
+    (intros
      simp_all [digitsVal, IsDigit])
 
 /-- Soundness of `natMaybeZero`: it reads a nonempty run of digits. -/
 theorem natMaybeZero_sound (cs : List Char) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ natMaybeZero
-      ⦃⇓? n it' => ⌜∃ ds, cs = ds ++ rest it' ∧ ds ≠ [] ∧ (∀ c ∈ ds, IsDigit c) ∧
-        n = digitsVal ds⌝⦄ := by
+    ⦃fun it => rest it = cs⦄ natMaybeZero
+      ⦃fun n it' => ∃ ds, cs = ds ++ rest it' ∧ ds ≠ [] ∧ (∀ c ∈ ds, IsDigit c) ∧
+        n = digitsVal ds; fun _ _ => True⦄ := by
   unfold natMaybeZero
-  mvcgen -trivial
-  all_goals (mleave; intros; simp_all)
+  vcgen
+  all_goals (intros; simp_all)
   exact ⟨cs.takeWhile isDigitB, List.takeWhile_append_dropWhile.symm,
     takeWhile_isDigit_ne_nil' (by simp_all), all_isDigit_takeWhile cs, by simp [digitsVal]⟩
 
 /-- Completeness of `natMaybeZero`. -/
 theorem natMaybeZero_complete {ds rest₀ : List Char} (hne : ds ≠ [])
     (hds : ∀ c ∈ ds, IsDigit c) (hrest₀ : ∀ c, rest₀.head? = some c → ¬ IsDigit c) :
-    ⦃fun it => ⌜rest it = ds ++ rest₀⌝⦄ natMaybeZero
-      ⦃⇓ n it' => ⌜rest it' = rest₀ ∧ n = digitsVal ds⌝⦄ := by
+    ⦃fun it => rest it = ds ++ rest₀⦄ natMaybeZero
+      ⦃fun n it' => rest it' = rest₀ ∧ n = digitsVal ds⦄ := by
   unfold natMaybeZero
   have hsplit := digit_split_eq hds hrest₀
   obtain ⟨d, ds', rfl⟩ : ∃ d ds', ds = d :: ds' := by
@@ -327,9 +330,9 @@ theorem natMaybeZero_complete {ds rest₀ : List Char} (hne : ds ≠ [])
     | nil => exact absurd rfl hne
     | cons d ds' => exact ⟨d, ds', rfl⟩
   have hd : IsDigit d := hds d (by simp)
-  mvcgen -trivial
+  vcgen
   all_goals
-    (mleave; intros
+    (intros
      simp_all [digitsVal, IsDigit])
 
 /-! ### The decimal denoted by the parts -/
@@ -369,27 +372,26 @@ theorem digitsVal_append (a b : List Char) :
 
 /-! ### `[ minus ] int [ frac ]` -/
 
-set_option maxHeartbeats 1000000 in
 theorem numWithDecimals_sound (cs : List Char) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ numWithDecimals
-      ⦃⇓? r it' => ⌜∃ (neg : Bool) (int fracPart frac : List Char),
+    ⦃fun it => rest it = cs⦄ numWithDecimals
+      ⦃fun r it' => ∃ (neg : Bool) (int fracPart frac : List Char),
           cs = (if neg then ['-'] else []) ++ int ++ fracPart ++ rest it' ∧
           IntText int ∧ ((fracPart = [] ∧ frac = []) ∨ FracText fracPart frac) ∧
           frac.length ≤ USize.size ∧
-          (⟨r.mantissa, r.exponent⟩ : Decimal) = Decimal.ofParts neg int frac 0⌝⦄ := by
+          (⟨r.mantissa, r.exponent⟩ : Decimal) = Decimal.ofParts neg int frac 0; fun _ _ => True⦄ := by
   unfold numWithDecimals
-  mvcgen -trivial [nat_sound, natNumDigits_sound]
-  all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?])
+  vcgen [nat_sound, natNumDigits_sound]
+  all_goals (intros; simp_all)
   · rename_i hsign hint _ _
-    obtain ⟨hIT, hv⟩ := hint
+    obtain ⟨hIT, -⟩ := hint
     rcases hsign with ⟨hm, rfl, hr⟩ | ⟨hm, rfl, hr⟩
     · exact Or.inr ⟨_, [], by rw [hr]; simpa using eq_cons_tail_of_head? hm, hIT, [],
         Or.inl ⟨rfl, rfl⟩, by simp, by simp [ofParts_zero, JsonLib.JsonNumber.fromInt]⟩
     · exact Or.inl ⟨_, [], by simp [hr], hIT, [], Or.inl ⟨rfl, rfl⟩, by simp,
         by simp [ofParts_zero, JsonLib.JsonNumber.fromInt]⟩
-  · rename_i hsign hint _ _ _ hpeek _ hlim hds
+  · rename_i hsign hint _ _ hpeek _ _ hds hlim
     obtain ⟨int, hi, hIT, rfl⟩ := hint
-    obtain ⟨ds, hd, hne, hdig, rfl⟩ := hds
+    obtain ⟨ds, hd, hne, hdig, rfl, rfl⟩ := hds
     have h4 := eq_cons_tail_of_head? hpeek.2
     rw [hd] at h4
     rw [h4] at hi
@@ -399,12 +401,12 @@ theorem numWithDecimals_sound (cs : List Char) :
       · have hc : cs = '-' :: cs.tail := eq_cons_tail_of_head? hm
         rw [← hr, hi] at hc
         simpa using hc
-      · simp [ofParts_zero, digitsVal_append, Int.mul_comm]
+      · simp [mantissa', ofParts_zero, digitsVal_append, Int.mul_comm]
     · refine Or.inl ⟨int, '.' :: ds, ?_, hIT, ds, Or.inr ⟨rfl, hne, hdig⟩, hlim', ?_⟩
       · rw [← hr, hi]
         simp
-      · simp [ofParts_zero, digitsVal_append, Int.mul_comm]
-  · rename_i hsign hint _ _ _ hpeek
+      · simp [mantissa', ofParts_zero, digitsVal_append, Int.mul_comm]
+  · rename_i hsign hint _ _ _ _
     obtain ⟨int, hi, hIT, rfl⟩ := hint
     rcases hsign with ⟨hm, rfl, hr⟩ | ⟨hm, rfl, hr⟩
     · refine Or.inr ⟨int, [], ?_, hIT, [], Or.inl ⟨rfl, rfl⟩, by simp,
@@ -421,17 +423,16 @@ theorem IntText.head_isDigit {int : List Char} (h : IntText int) :
   | zero => exact ⟨'0', rfl, by decide⟩
   | nonzero hd _ => exact ⟨_, rfl, IsDigit19.isDigit hd⟩
 
-set_option maxHeartbeats 1000000 in
 theorem numWithDecimals_complete {neg : Bool} {int fracPart frac after : List Char}
     (hint : IntText int)
     (hfrac : (fracPart = [] ∧ frac = []) ∨ FracText fracPart frac)
     (hlim : frac.length ≤ USize.size)
     (hafter : ∀ c, after.head? = some c → ¬ IsDigit c)
     (hafter' : after.head? ≠ some '.') :
-    ⦃fun it => ⌜rest it = (if neg then ['-'] else []) ++ int ++ fracPart ++ after⌝⦄
+    ⦃fun it => rest it = (if neg then ['-'] else []) ++ int ++ fracPart ++ after⦄
       numWithDecimals
-      ⦃⇓ r it' => ⌜rest it' = after ∧
-          (⟨r.mantissa, r.exponent⟩ : Decimal) = Decimal.ofParts neg int frac 0⌝⦄ := by
+      ⦃fun r it' => rest it' = after ∧
+          (⟨r.mantissa, r.exponent⟩ : Decimal) = Decimal.ofParts neg int frac 0⦄ := by
   obtain ⟨c0, hc0, hc0d⟩ := IntText.head_isDigit hint
   have hc0' : c0 ≠ '-' := by intro h; rw [h] at hc0d; exact absurd hc0d (by decide)
   have hintne : int ≠ [] := by intro h; rw [h] at hc0; simp at hc0
@@ -439,12 +440,12 @@ theorem numWithDecimals_complete {neg : Bool} {int fracPart frac after : List Ch
   rcases hfrac with ⟨rfl, rfl⟩ | ⟨rfl, hne, hdig⟩
   · have hn := nat_complete hint hafter
     cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append, List.append_nil] <;>
-      mvcgen -trivial [hn] <;>
-      (all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?]))
+      vcgen (errorOnMissingSpec := false) [hn] <;>
+      (all_goals (intros; simp_all))
     all_goals
       first
         | omega
-        | (exfalso; rename_i h1 h2; exact absurd h2.2.symm h1)
+        | (exfalso; grind)
         | simp [ofParts_zero, JsonLib.JsonNumber.fromInt]
   · have hdotrest : ∀ c, ('.' :: (frac ++ after)).head? = some c → ¬ IsDigit c := by
       intro c hc
@@ -454,12 +455,12 @@ theorem numWithDecimals_complete {neg : Bool} {int fracPart frac after : List Ch
     have hn := nat_complete hint hdotrest
     have hf := natNumDigits_complete hne hdig hafter
     cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append] <;>
-      mvcgen -trivial [hn, hf] <;>
-      (all_goals (mleave; intros; simp_all))
+      vcgen [hn, hf] <;>
+      (all_goals (intros; simp_all))
     all_goals
       first
         | omega
-        | (exfalso; rename_i h1 h2; exact absurd h2.2.symm h1)
+        | (exfalso; grind)
         | simp [ofParts_zero, digitsVal_append, Int.mul_comm]
 
 /-! ### The exponent part -/
@@ -516,34 +517,33 @@ theorem eq_cons_cons_of_head? {α : Type} {l : List α} {a b : α} (h1 : l.head?
     | nil => simp at h2
     | cons y ys => simp_all
 
-set_option maxHeartbeats 1000000 in
 /-- Soundness of `exponent value`: what it consumes is an `exp` production (or nothing), within
 the limit, and the result is `value` shifted by the exponent. -/
 theorem exponent_sound (value : JsonLib.JsonNumber) (cs : List Char) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ exponent value
-      ⦃⇓? r it' => ⌜∃ (expPart : List Char) (exp : Int),
+    ⦃fun it => rest it = cs⦄ exponent value
+      ⦃fun r it' => ∃ (expPart : List Char) (exp : Int),
           cs = expPart ++ rest it' ∧
           ((expPart = [] ∧ exp = 0) ∨ ExpText expPart exp) ∧
           (0 ≤ exp → exp.toNat ≤ JsonLib.JsonNumber.maxExponent) ∧
-          (⟨r.mantissa, r.exponent⟩ : Decimal) = applyExp ⟨value.mantissa, value.exponent⟩ exp⌝⦄ := by
+          (⟨r.mantissa, r.exponent⟩ : Decimal) = applyExp ⟨value.mantissa, value.exponent⟩ exp; fun _ _ => True⦄ := by
   unfold exponent
-  mvcgen -trivial [natMaybeZero_sound]
-  all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?])
+  vcgen [natMaybeZero_sound]
+  all_goals (intros; simp_all)
   · exact Or.inl (applyExp_zero _).symm
-  · rename_i _ _ he hhead _ _ h1 _ hds
+  · rename_i hhead he _ h1 _ _ hds
     obtain ⟨ds, hd, hne, hdig, rfl⟩ := hds
     have hcs := eq_cons_cons_of_head? hhead.2 h1.2
     rw [hd] at hcs
     exact ⟨_ :: '-' :: ds, by simpa using hcs, _, Or.inr (ExpText.minus he hne hdig),
       fun _ => Int.le_trans (Int.neg_nonpos_of_nonneg (Int.natCast_nonneg _)) (Int.natCast_nonneg _),
       applyExp_shiftr value _⟩
-  · rename_i _ _ he hhead _ _ h1 _ hlim hds
+  · rename_i hhead he _ h1 _ _ hds hlim
     obtain ⟨ds, hd, hne, hdig, rfl⟩ := hds
     have hcs := eq_cons_cons_of_head? hhead.2 h1.2
     rw [hd] at hcs
     exact ⟨_ :: '+' :: ds, by simpa using hcs, _, Or.inr (ExpText.plus he hne hdig),
       fun _ => by exact_mod_cast hlim, applyExp_shiftl value _⟩
-  · rename_i _ _ he hhead _ _ _ _ hlim hds
+  · rename_i hhead he _ _ _ _ hds hlim
     obtain ⟨ds, hd, hne, hdig, rfl⟩ := hds
     have hcs := eq_cons_tail_of_head? hhead.2
     rw [hd] at hcs
@@ -557,7 +557,6 @@ theorem IsDigit.ne_minus {c : Char} (h : IsDigit c) : c ≠ '-' := by
 theorem IsDigit.ne_plus {c : Char} (h : IsDigit c) : c ≠ '+' := by
   intro hc; rw [hc] at h; exact absurd h (by decide)
 
-set_option maxHeartbeats 1000000 in
 /-- Completeness of `exponent value`: on an `exp` production (or nothing) within the limit,
 followed by a text that begins neither with a digit nor with `e`/`E`, `exponent` succeeds,
 consumes exactly the production and shifts `value` by its exponent. -/
@@ -565,14 +564,14 @@ theorem exponent_complete (value : JsonLib.JsonNumber) {expPart after : List Cha
     (hexp : (expPart = [] ∧ exp = 0) ∨ ExpText expPart exp)
     (hlim : 0 ≤ exp → exp.toNat ≤ JsonLib.JsonNumber.maxExponent)
     (hafter : ∀ c, after.head? = some c → ¬ IsDigit c ∧ c ≠ 'e' ∧ c ≠ 'E') :
-    ⦃fun it => ⌜rest it = expPart ++ after⌝⦄ exponent value
-      ⦃⇓ r it' => ⌜rest it' = after ∧
-          (⟨r.mantissa, r.exponent⟩ : Decimal) = applyExp ⟨value.mantissa, value.exponent⟩ exp⌝⦄ := by
+    ⦃fun it => rest it = expPart ++ after⦄ exponent value
+      ⦃fun r it' => rest it' = after ∧
+          (⟨r.mantissa, r.exponent⟩ : Decimal) = applyExp ⟨value.mantissa, value.exponent⟩ exp⦄ := by
   have hafter' : ∀ c, after.head? = some c → ¬ IsDigit c := fun c hc => (hafter c hc).1
   unfold exponent
   rcases hexp with ⟨rfl, rfl⟩ | hE
-  · mvcgen -trivial
-    all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?, applyExp_zero])
+  · vcgen (errorOnMissingSpec := false)
+    all_goals (intros; simp_all [applyExp_zero])
   · cases hE with
     | @plain e ds he hne hds =>
       have hn := natMaybeZero_complete hne hds hafter'
@@ -584,19 +583,19 @@ theorem exponent_complete (value : JsonLib.JsonNumber) {expPart after : List Cha
       have hlim' : digitsVal (d :: ds') ≤ JsonLib.JsonNumber.maxExponent := by simpa using hlim (by omega)
       have hdm := IsDigit.ne_minus hd
       have hdp := IsDigit.ne_plus hd
-      rcases he with rfl | rfl <;> mvcgen -trivial [hn] <;>
-        (all_goals (mleave; intros; simp_all [applyExp_shiftl]))
+      rcases he with rfl | rfl <;> vcgen [hn] <;>
+        (all_goals (intros; simp_all [applyExp_shiftl]))
       all_goals first | omega | (exfalso; simp_all [eq_comm])
     | @plus e ds he hne hds =>
       have hn := natMaybeZero_complete hne hds hafter'
       have hlim' : digitsVal ds ≤ JsonLib.JsonNumber.maxExponent := by simpa using hlim (by omega)
-      rcases he with rfl | rfl <;> mvcgen -trivial [hn] <;>
-        (all_goals (mleave; intros; simp_all [applyExp_shiftl]))
+      rcases he with rfl | rfl <;> vcgen [hn] <;>
+        (all_goals (intros; simp_all [applyExp_shiftl]))
       all_goals first | omega | (exfalso; simp_all [eq_comm])
     | @minus e ds he hne hds =>
       have hn := natMaybeZero_complete hne hds hafter'
-      rcases he with rfl | rfl <;> mvcgen -trivial [hn] <;>
-        (all_goals (mleave; intros; simp_all [applyExp_shiftr]))
+      rcases he with rfl | rfl <;> vcgen [hn] <;>
+        (all_goals (intros; simp_all [applyExp_shiftr]))
       all_goals first | omega | (exfalso; simp_all [eq_comm])
 
 /-! ### `number = [ minus ] int [ frac ] [ exp ]` -/
@@ -604,12 +603,12 @@ theorem exponent_complete (value : JsonLib.JsonNumber) {expPart after : List Cha
 /-- Soundness of `num`: what it consumes is a `number` production within the implementation
 limits, denoting exactly the decimal `⟨mantissa, exponent⟩` returned. -/
 theorem num_sound (cs : List Char) :
-    ⦃fun it => ⌜rest it = cs⌝⦄ num
-      ⦃⇓? n it' => ⌜∃ ns, cs = ns ++ rest it' ∧
-        NumberText Verif.implLimits ns ⟨n.mantissa, n.exponent⟩⌝⦄ := by
+    ⦃fun it => rest it = cs⦄ num
+      ⦃fun n it' => ∃ ns, cs = ns ++ rest it' ∧
+        NumberText Verif.implLimits ns ⟨n.mantissa, n.exponent⟩; fun _ _ => True⦄ := by
   unfold num
-  mvcgen -trivial [numWithDecimals_sound, exponent_sound]
-  all_goals (mleave; intros)
+  vcgen [numWithDecimals_sound, exponent_sound]
+  all_goals (intros)
   rename_i h0 _ _ hw _ _ he
   obtain ⟨neg, int, fracPart, frac, hcs, hint, hfrac, hlim, hval⟩ := hw
   obtain ⟨expPart, exp, hcs', hexp, hlimE, hval'⟩ := he
@@ -647,8 +646,8 @@ by a delimited text, `num` succeeds, consumes exactly the production and returns
 denoted decimal. -/
 theorem num_complete {ns rest₀ : List Char} {d : Decimal}
     (h : NumberText Verif.implLimits ns d) (hd : Delimited rest₀) :
-    ⦃fun it => ⌜rest it = ns ++ rest₀⌝⦄ num
-      ⦃⇓ n it' => ⌜rest it' = rest₀ ∧ n.mantissa = d.mantissa ∧ n.exponent = d.scale⌝⦄ := by
+    ⦃fun it => rest it = ns ++ rest₀⦄ num
+      ⦃fun n it' => rest it' = rest₀ ∧ n.mantissa = d.mantissa ∧ n.exponent = d.scale⦄ := by
   cases h with
   | mk neg int fracPart frac expPart exp hint hfrac hexp hfracLimit hexpLimit =>
     have hafterN : ∀ c, (expPart ++ rest₀).head? = some c → ¬ IsDigit c :=
@@ -662,16 +661,19 @@ theorem num_complete {ns rest₀ : List Char} {d : Decimal}
     have he := fun v => exponent_complete v hexp (fun h => Limits.within_some.1 (hexpLimit h))
       hafterE
     unfold num
-    mvcgen -trivial [hw, he]
-    all_goals (mleave; intros)
+    vcgen [hw, he]
+    all_goals (intros)
     · rename_i h
       simpa only [List.append_assoc] using h
     · rename_i h
       exact h.1
-    · rename_i h1 _ _ h2 h3
-      refine ⟨h2, ?_⟩
+    · rename_i h
+      exact h.1
+    all_goals
+      rename_i h1 _ _ h3
       rw [h1.2, ← ofParts_applyExp] at h3
-      exact ⟨congrArg Decimal.mantissa h3, congrArg Decimal.scale h3⟩
+    · exact congrArg Decimal.mantissa h3.2
+    · exact congrArg Decimal.scale h3.2
 
 /-! ### Sanity checks
 
