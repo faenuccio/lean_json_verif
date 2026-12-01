@@ -288,6 +288,9 @@ PREFIX: dict[str, Expect] = {"y": "accept", "n": "reject", "i": "implementation-
 
 
 def corpus(directory: Path = CORPUS) -> Iterator[Case]:
+    # A missing directory would otherwise yield no cases, and the corpus would drop out unnoticed.
+    if not directory.is_dir():
+        raise FileNotFoundError(f"the JSONTestSuite corpus is not at {directory}")
     for path in sorted(directory.glob("*.json")):
         prefix, category, rest = (path.stem.split("_", 2) + [""])[:3]
         data = path.read_bytes()
