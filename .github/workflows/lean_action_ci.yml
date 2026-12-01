@@ -17,6 +17,10 @@ jobs:
         run: |
           cmp json_lib/lean-toolchain json_lib_verif/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_fuzz/lean-toolchain
+      - name: The Batteries rev must be the toolchain tag
+        run: |
+          rev=$(sed -n 's/^rev = "\(.*\)"$/\1/p' json_lib_verif/lakefile.toml)
+          test "$rev" = "$(cut -d: -f2 json_lib/lean-toolchain)"
       - uses: leanprover/lean-action@v1
         with:
           lake-package-directory: json_lib
