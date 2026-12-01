@@ -111,11 +111,11 @@ theorem digit_split_eq {ds rest₀ : List Char} (hds : ∀ c ∈ ds, IsDigit c)
     | nil => simp
     | cons c cs =>
       have : isDigitB c = false := by simp [hrest₀ c rfl]
-      simp [List.takeWhile_cons, List.dropWhile_cons, this]
+      simp [this]
   | cons d ds ih =>
     have hd : isDigitB d = true := by simp [hds d (by simp)]
     have ih' := ih (fun c hc => hds c (List.mem_cons_of_mem _ hc))
-    simp [List.takeWhile_cons, List.dropWhile_cons, hd, ih'.1, ih'.2]
+    simp [hd, ih'.1, ih'.2]
 
 /-! ### The digit runs -/
 
@@ -127,11 +127,11 @@ theorem natCore_spec (ds rest₀ : List Char) (hds : ∀ c ∈ ds, IsDigit c)
   | nil =>
     rw [natCore.eq_1]
     mvcgen -trivial
-    all_goals (mleave; simp_all [exists_eq_cons_iff_head?, Nat.ofDigitChars_cons, digit_val_eq])
+    all_goals (mleave; simp_all [exists_eq_cons_iff_head?])
   | cons d ds ih =>
     rw [natCore.eq_1]
     mvcgen -trivial [ih]
-    all_goals (mleave; simp_all [exists_eq_cons_iff_head?, Nat.ofDigitChars_cons, digit_val_eq])
+    all_goals (mleave; simp_all [Nat.ofDigitChars_cons, digit_val_eq])
 
 theorem natCoreNumDigits_spec (ds rest₀ : List Char) (hds : ∀ c ∈ ds, IsDigit c)
     (hrest₀ : ∀ c, rest₀.head? = some c → ¬ IsDigit c) (acc digits : Nat) :
@@ -141,12 +141,12 @@ theorem natCoreNumDigits_spec (ds rest₀ : List Char) (hds : ∀ c ∈ ds, IsDi
   | nil =>
     rw [natCoreNumDigits.eq_1]
     mvcgen -trivial
-    all_goals (mleave; simp_all [exists_eq_cons_iff_head?, Nat.ofDigitChars_cons, digit_val_eq])
+    all_goals (mleave; simp_all [exists_eq_cons_iff_head?])
   | cons d ds ih =>
     rw [natCoreNumDigits.eq_1]
     mvcgen -trivial [ih]
     all_goals
-      (mleave; simp_all [exists_eq_cons_iff_head?, Nat.ofDigitChars_cons, digit_val_eq]; try omega)
+      (mleave; simp_all [Nat.ofDigitChars_cons, digit_val_eq]; try omega)
 
 /-- `natCore` reads the longest prefix of digits. -/
 @[spec]
@@ -241,7 +241,7 @@ theorem nat_complete {int rest₀ : List Char} (h : IntText int)
     mvcgen -trivial
     all_goals
       (mleave; intros
-       simp_all [exists_eq_cons_iff_head?]
+       simp_all
        try (exfalso; rename_i h1 h2; exact absurd h2.2.symm h1))
   | @nonzero d ds hd hds =>
     have hall : ∀ c ∈ d :: ds, IsDigit c := by
@@ -256,7 +256,7 @@ theorem nat_complete {int rest₀ : List Char} (h : IntText int)
     mvcgen -trivial
     all_goals
       (mleave; intros
-       simp_all [exists_eq_cons_iff_head?, digitsVal, IsDigit19, hsplit.1, hsplit.2])
+       simp_all [digitsVal, IsDigit19])
 
 /-! ### Digit runs with a leading digit: the fraction and the exponent digits -/
 
@@ -283,7 +283,7 @@ theorem natNumDigits_sound (cs : List Char) :
         p = (digitsVal ds, ds.length)⌝⦄ := by
   unfold natNumDigits
   mvcgen -trivial
-  all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?])
+  all_goals (mleave; intros; simp_all)
   exact ⟨cs.takeWhile isDigitB, List.takeWhile_append_dropWhile.symm,
     takeWhile_isDigit_ne_nil' (by simp_all), all_isDigit_takeWhile cs, by simp [digitsVal]⟩
 
@@ -302,7 +302,7 @@ theorem natNumDigits_complete {ds rest₀ : List Char} (hne : ds ≠ [])
   mvcgen -trivial
   all_goals
     (mleave; intros
-     simp_all [exists_eq_cons_iff_head?, digitsVal, IsDigit, hsplit.1, hsplit.2])
+     simp_all [digitsVal, IsDigit])
 
 /-- Soundness of `natMaybeZero`: it reads a nonempty run of digits. -/
 theorem natMaybeZero_sound (cs : List Char) :
@@ -311,7 +311,7 @@ theorem natMaybeZero_sound (cs : List Char) :
         n = digitsVal ds⌝⦄ := by
   unfold natMaybeZero
   mvcgen -trivial
-  all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?])
+  all_goals (mleave; intros; simp_all)
   exact ⟨cs.takeWhile isDigitB, List.takeWhile_append_dropWhile.symm,
     takeWhile_isDigit_ne_nil' (by simp_all), all_isDigit_takeWhile cs, by simp [digitsVal]⟩
 
@@ -330,7 +330,7 @@ theorem natMaybeZero_complete {ds rest₀ : List Char} (hne : ds ≠ [])
   mvcgen -trivial
   all_goals
     (mleave; intros
-     simp_all [exists_eq_cons_iff_head?, digitsVal, IsDigit, hsplit.1, hsplit.2])
+     simp_all [digitsVal, IsDigit])
 
 /-! ### The decimal denoted by the parts -/
 
@@ -445,7 +445,7 @@ theorem numWithDecimals_complete {neg : Bool} {int fracPart frac after : List Ch
       first
         | omega
         | (exfalso; rename_i h1 h2; exact absurd h2.2.symm h1)
-        | simp [ofParts_zero, JsonLib.JsonNumber.fromInt, digitsVal_append, Int.mul_comm]
+        | simp [ofParts_zero, JsonLib.JsonNumber.fromInt]
   · have hdotrest : ∀ c, ('.' :: (frac ++ after)).head? = some c → ¬ IsDigit c := by
       intro c hc
       simp only [List.head?_cons, Option.some.injEq] at hc
@@ -453,14 +453,14 @@ theorem numWithDecimals_complete {neg : Bool} {int fracPart frac after : List Ch
       decide
     have hn := nat_complete hint hdotrest
     have hf := natNumDigits_complete hne hdig hafter
-    cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append, List.append_nil] <;>
+    cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append] <;>
       mvcgen -trivial [hn, hf] <;>
-      (all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?]))
+      (all_goals (mleave; intros; simp_all))
     all_goals
       first
         | omega
         | (exfalso; rename_i h1 h2; exact absurd h2.2.symm h1)
-        | simp [ofParts_zero, JsonLib.JsonNumber.fromInt, digitsVal_append, Int.mul_comm]
+        | simp [ofParts_zero, digitsVal_append, Int.mul_comm]
 
 /-! ### The exponent part -/
 
@@ -483,7 +483,7 @@ theorem ofParts_applyExp (neg : Bool) (int frac : List Char) (exp : Int) :
     rw [ofParts_pos, hscale]
     have hc : ¬ ((k : Int) ≤ 0) := by omega
     have hk : k ≠ 0 := by omega
-    simp [hc, hk]
+    simp [hk]
 
 theorem applyExp_shiftr (v : JsonLib.JsonNumber) (n : Nat) :
     (⟨(v.shiftr n).mantissa, (v.shiftr n).exponent⟩ : Decimal) =
@@ -501,7 +501,7 @@ theorem applyExp_shiftl (v : JsonLib.JsonNumber) (n : Nat) :
   by_cases h : n = 0
   · subst h; simp
   · have hc : ¬ ((n : Int) ≤ 0) := by omega
-    simp [hc, h]
+    simp [h]
 
 theorem applyExp_zero (d : Decimal) : applyExp d 0 = d := by
   unfold applyExp
@@ -573,7 +573,6 @@ theorem exponent_complete (value : JsonLib.JsonNumber) {expPart after : List Cha
   rcases hexp with ⟨rfl, rfl⟩ | hE
   · mvcgen -trivial
     all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?, applyExp_zero])
-    all_goals first | omega | (exfalso; simp_all [eq_comm])
   · cases hE with
     | @plain e ds he hne hds =>
       have hn := natMaybeZero_complete hne hds hafter'
@@ -586,18 +585,18 @@ theorem exponent_complete (value : JsonLib.JsonNumber) {expPart after : List Cha
       have hdm := IsDigit.ne_minus hd
       have hdp := IsDigit.ne_plus hd
       rcases he with rfl | rfl <;> mvcgen -trivial [hn] <;>
-        (all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?, applyExp_shiftl]))
+        (all_goals (mleave; intros; simp_all [applyExp_shiftl]))
       all_goals first | omega | (exfalso; simp_all [eq_comm])
     | @plus e ds he hne hds =>
       have hn := natMaybeZero_complete hne hds hafter'
       have hlim' : digitsVal ds ≤ JsonLib.JsonNumber.maxExponent := by simpa using hlim (by omega)
       rcases he with rfl | rfl <;> mvcgen -trivial [hn] <;>
-        (all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?, applyExp_shiftl]))
+        (all_goals (mleave; intros; simp_all [applyExp_shiftl]))
       all_goals first | omega | (exfalso; simp_all [eq_comm])
     | @minus e ds he hne hds =>
       have hn := natMaybeZero_complete hne hds hafter'
       rcases he with rfl | rfl <;> mvcgen -trivial [hn] <;>
-        (all_goals (mleave; intros; simp_all [exists_eq_cons_iff_head?, applyExp_shiftr]))
+        (all_goals (mleave; intros; simp_all [applyExp_shiftr]))
       all_goals first | omega | (exfalso; simp_all [eq_comm])
 
 /-! ### `number = [ minus ] int [ frac ] [ exp ]` -/
