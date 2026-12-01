@@ -13,8 +13,10 @@ repository, against the grammar of RFC 8259 as formalised in the sibling package
 name = "JsonLib"
 git = "https://github.com/faenuccio/lean_json_verif"
 subDir = "json_lib"
-rev = "jsonlib"
+rev = "master"
 ```
+
+A tag may replace the branch name.
 
 ## Modules
 

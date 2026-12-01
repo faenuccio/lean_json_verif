@@ -30,7 +30,7 @@ Add to the `lakefile.toml` of your project
 name = "JsonLib"
 git = "https://github.com/faenuccio/lean_json_verif"
 subDir = "json_lib"
-rev = "jsonlib"
+rev = "master"
 ```
 
 (a tag may replace the branch name) and write `import JsonLib`. The conversions to core's

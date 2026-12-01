@@ -20,8 +20,10 @@ and well-founded recursion in place of `partial`). The package `JsonSpec` is the
 grammar of RFC 8259 as derivation relations, the values, the equivalences, and the reference
 checker with the proofs that it is sound and complete. The package `JsonLibVerif` is the proof:
 the theorems relating the two. The packages make the separation enforceable rather than merely
-conventional. `JsonSpec` requires nothing and imports nothing of the library or of
-`Lean.Data.Json`; `JsonLib` requires nothing either; `JsonLibVerif` requires both. Consequently
+conventional. `JsonSpec` requires nothing: its root module imports only Lean core's `Init`, and
+so nothing of the library or of `Lean.Data.Json`; only the command that generates the corpus
+theorems (`JsonSpec.Tests.Command`) imports `Lean`, the compiler's own library, for its
+metaprogramming. `JsonLib` requires nothing either; `JsonLibVerif` requires both. Consequently
 the specification cannot borrow a notion from the implementation, and the implementation cannot
 be shaped by the specification. A user who wishes to state a property of a JSON text in the
 terms of the RFC may require `JsonSpec` alone, without the library or the proofs about it.

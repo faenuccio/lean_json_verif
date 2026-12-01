@@ -65,7 +65,8 @@ built; they are built in the directory `json_spec`.
 name = "JsonLibVerif"
 git = "https://github.com/faenuccio/lean_json_verif"
 subDir = "json_lib_verif"
-rev = "jsonlib"
+rev = "master"
 ```
 
-This brings `JsonSpec`, `JsonLib` and Batteries into the workspace of the requiring project.
+A tag may replace the branch name. This brings `JsonSpec`, `JsonLib` and Batteries into the
+workspace of the requiring project.

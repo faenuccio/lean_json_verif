@@ -60,7 +60,7 @@ they may be built one at a time by name, as `lake build JsonSpec.Tests.Part1`).
 name = "JsonSpec"
 git = "https://github.com/faenuccio/lean_json_verif"
 subDir = "json_spec"
-rev = "jsonlib"
+rev = "master"
 ```
 
 (a tag may replace the branch name), then `import JsonSpec`. This brings no other package into
