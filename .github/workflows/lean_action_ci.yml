@@ -12,11 +12,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: The four packages must declare the same toolchain
+      - name: The five packages must declare the same toolchain
         run: |
           cmp json_lib/lean-toolchain json_spec/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_verif/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_fuzz/lean-toolchain
+          cmp json_lib/lean-toolchain json_lib_bench/lean-toolchain
       - name: The Batteries rev must be the toolchain tag
         run: |
           rev=$(sed -n 's/^rev = "\(.*\)"$/\1/p' json_lib_verif/lakefile.toml)
@@ -61,4 +62,17 @@ jobs:
       - uses: leanprover/lean-action@v1
         with:
           lake-package-directory: json_lib_verif
+          build-args: "--wfail"
+
+  # The benchmark package: `lake build` in json_lib_bench/ compiles the benchmark driver against
+  # JsonLib (a path dependency), so that a change of JsonLib's API cannot break it unnoticed. The
+  # benchmark itself is not run and its data are not fetched.
+  bench:
+    needs: base
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: json_lib_bench
           build-args: "--wfail"
