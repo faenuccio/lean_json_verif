@@ -1,5 +1,5 @@
 /-
-# Examples
+# Example derivations
 
 A few derivations, checked at compile time, showing that the grammar admits the texts it should.
 -/
@@ -11,7 +11,7 @@ import all Init.Data.Nat.ToString
 
 @[expose] public section
 
-namespace JsonSpec.Examples
+namespace JsonSpec.Derivations
 
 open Value
 
@@ -73,4 +73,4 @@ example : ValueText .liberal Limits.none
       (.single (w₁ := []) (w₂ := []) hk Ws.nil Ws.nil h2))
     ⟨by decide, by simp, by simp⟩
 
-end JsonSpec.Examples
+end JsonSpec.Derivations

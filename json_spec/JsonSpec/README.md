@@ -6,7 +6,7 @@ imported by `import JsonSpec`) formalise the grammar of
 They do not depend on any implementation of a parser or a printer; in particular they do not
 import `Lean.Data.Json`. The Lean namespace is `JsonSpec`. The proofs
 that the checker of `Decide.lean` is sound and complete are in the same package (modules
-`JsonSpec.Sound` and `JsonSpec.Complete`), as are the example derivations (`JsonSpec.Examples`).
+`JsonSpec.Sound` and `JsonSpec.Complete`), as are the example derivations (`JsonSpec.Derivations`).
 
 ## Setting
 
