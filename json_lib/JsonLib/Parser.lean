@@ -37,7 +37,7 @@ def finishSurrogatePair (low : UInt16) : Parser Char := do
   if c != 'd' && c != 'D' then fail ""
   let u2 ← hexChar; let u3 ← hexChar; let u4 ← hexChar
   let val := (u2 <<< 8) ||| (u3 <<< 4) ||| u4
-  if val < 0xC00 then fail "" -- low or not a surrogate
+  if val < 0xC00 then fail "" -- high or not a surrogate
   let charVal := (((low.toUInt32 &&& 0x3FF) <<< 10) ||| (val.toUInt32 &&& 0x3FF)) + 0x10000
   if h : charVal.isValidChar then
     return ⟨charVal, h⟩
@@ -61,12 +61,12 @@ def escapedChar : Parser Char := do
     if h : val < 0xD800 then
       return ⟨val.toUInt32, Or.inl h⟩
     else if h' : val < 0xE000 then
-      -- low or high surrogate
+      -- high or low surrogate
       if val < 0xDC00 then
-        -- low surrogate
+        -- high surrogate
         attempt (finishSurrogatePair val) <|> pure '\ufffd'
       else
-        -- high/lone surrogate
+        -- lone low surrogate
         return '\ufffd' -- replacement character
     else
       return ⟨val.toUInt32, Or.inr ⟨Nat.not_lt.mp h', Nat.lt_trans val.toFin.isLt (by decide)⟩⟩
