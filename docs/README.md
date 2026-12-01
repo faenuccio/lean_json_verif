@@ -13,13 +13,14 @@ index.
   behaviour of Lean's own code, reproduced against the toolchain. Its files are listed in
   [`findings/index.md`](findings/index.md).
 
-The repository holds two Lake packages, described in their READMEs:
-[`json_lib/README.md`](../json_lib/README.md) (the library `JsonLib`), with
-[`json_lib/JsonLib/Grammar/README.md`](../json_lib/JsonLib/Grammar/README.md) for the
-specification, and [`json_lib_verif/README.md`](../json_lib_verif/README.md) (the verification,
-with its main theorems), with
-[`json_lib_verif/JsonLibVerif/SpecTests/README.md`](../json_lib_verif/JsonLibVerif/SpecTests/README.md)
-for the test corpus. The root [`README.md`](../README.md) explains how to require either package.
+The Lake packages of the repository are described in their READMEs:
+[`json_lib/README.md`](../json_lib/README.md) (the library `JsonLib`),
+[`json_spec/README.md`](../json_spec/README.md) (the specification `JsonSpec`), with
+[`json_spec/JsonSpec/README.md`](../json_spec/JsonSpec/README.md) for the correspondence with
+the RFC and [`json_spec/JsonSpec/Tests/README.md`](../json_spec/JsonSpec/Tests/README.md) for
+the test corpus, and [`json_lib_verif/README.md`](../json_lib_verif/README.md) (the verification,
+with its main theorems). The root [`README.md`](../README.md) explains how to require each
+package.
 
 ## Rules for adding a document
 

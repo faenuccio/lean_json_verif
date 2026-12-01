@@ -81,7 +81,7 @@ equal as numbers, whilst `JsonNumber.lt` normalises before comparing and `toStri
 `⟨10, 1⟩` as `1`. This intermediate behaviour is an accident of the representation rather than a
 design, and it is the reason the differential test compares printed forms after a round trip.
 
-The specification `Grammar` holds both views in their proper places. The derivation
+The specification `JsonSpec` holds both views in their proper places. The derivation
 `NumberText L cs d` is the expression: it records the sign, the integer digits, the fraction and
 the exponent of the text. The decimal `d`, obtained by `Decimal.ofParts`, is its evaluation, and
 the theorems about the parser are stated up to `Decimal.Equiv`, the relation of denoting the

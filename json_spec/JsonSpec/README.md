@@ -1,12 +1,12 @@
-# `JsonLib.Grammar`: the inherent notion of JSON according to RFC 8259
+# `JsonSpec`: the inherent notion of JSON according to RFC 8259
 
-These modules (`JsonLib.Grammar.*` of the package `JsonLib`, opt-in: `import JsonLib.Grammar`)
-formalise the grammar of [RFC 8259](https://datatracker.ietf.org/doc/html/rfc8259) and the
-values that JSON texts denote. They do not depend on any implementation of a parser or a printer;
-in particular they do not import `Lean.Data.Json`. The Lean namespace is `Grammar`. The proofs
-that the checker of `Decide.lean` is sound and complete are in the verification package
-`JsonLibVerif` of this repository (modules `JsonLibVerif.Grammar.Sound` and
-`JsonLibVerif.Grammar.Complete`), as are the example derivations (`JsonLibVerif.Grammar.Examples`).
+These modules (the package `JsonSpec` apart from the corpus theorems `JsonSpec.Tests.*`, all
+imported by `import JsonSpec`) formalise the grammar of
+[RFC 8259](https://datatracker.ietf.org/doc/html/rfc8259) and the values that JSON texts denote.
+They do not depend on any implementation of a parser or a printer; in particular they do not
+import `Lean.Data.Json`. The Lean namespace is `JsonSpec`. The proofs
+that the checker of `Decide.lean` is sound and complete are in the same package (modules
+`JsonSpec.Sound` and `JsonSpec.Complete`), as are the example derivations (`JsonSpec.Examples`).
 
 ## Setting
 
@@ -73,13 +73,13 @@ increases the scale by `X`; `e+X` with `X ≤ |F|` decreases it by `X`; `e+X` wi
 multiplies the mantissa by `10^(X − |F|)` and makes the scale `0`). Any other representative
 differs from this one by `Decimal.Equiv` only. The relation `NumberText L cs d` thus holds exactly when
 `cs` is a number text within the limits `L` and `d` is that representative; for a given text
-there is at most one such `d` (`NumberText.unique`, in `JsonLibVerif.Grammar.Complete`), so the relation is
+there is at most one such `d` (`NumberText.unique`, in `JsonSpec.Complete`), so the relation is
 the graph of a partial function from texts to decimals.
 
-## Theorems (`Value.lean`, `Weakening.lean`, and the package `JsonLibVerif`)
+## Theorems (`Value.lean`, `Weakening.lean`, `Sound.lean` and `Complete.lean`)
 
 * **S0** (`JsonText.liberal_of_strict`). Every strict derivation is a liberal derivation.
-* **S1** (`JsonText.strict_unique`, `JsonText.strict_unique_eq`, in `JsonLibVerif.Grammar.Complete`). The
+* **S1** (`JsonText.strict_unique`, `JsonText.strict_unique_eq`, in `JsonSpec.Complete`). The
   strict grammar is unambiguous: two strict derivations of the same text denote the same value,
   up to `Value.Equiv`, and in fact equal values.
 * **S2** (`Value.Equiv.refl`, `.symm`, `.trans`; `Decimal.Equiv.refl`, `.symm`, `.trans`).
@@ -88,12 +88,12 @@ the graph of a partial function from texts to decimals.
   text of RFC 8259 without limits; more generally `JsonText.weaken` weakens both the mode and
   the limits.
 * **S5** (`check`, `check_sound`, `check_complete`, `decidableIsJsonText`,
-  `decidableExistsJsonText`; the checker in `Decide.lean`, the rest in `JsonLibVerif.Grammar.Sound`
-  and `JsonLibVerif.Grammar.Complete`).
+  `decidableExistsJsonText`; the checker in `Decide.lean`, the rest in `JsonSpec.Sound`
+  and `JsonSpec.Complete`).
   Validity is decidable. The computable checker `check m L cs` returns a value exactly when the
   text has a derivation, and is proved both sound and complete against the grammar; hence the
   instances `Decidable (IsJsonText L cs)` and `Decidable (∃ v, JsonText m L cs v)`, with which
-  `by decide` settles a concrete text. The module `JsonLibVerif.SpecTests` uses them to certify the
+  `by decide` settles a concrete text. The module `JsonSpec.Tests` uses them to certify the
   specification against a standard test suite. S1 is a corollary of completeness.
 
 Not yet proved: **S3** (every value with pairwise distinct object names is denoted by some text).
