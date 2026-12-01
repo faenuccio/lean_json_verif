@@ -45,3 +45,8 @@ before the exponent is computed.
 theorems therefore hold for every datum. Earlier they carried the hypothesis `PrintableNumbers`
 (`n.mantissa ≠ 0 ∨ n.exponent ≤ 10`), and theorems in `Printer/Number.lean` showed that the
 hypothesis was necessary for the old printer. Lean core still has the defect.
+
+**Update (1 December 2026, toolchain v4.37.0-rc1).** Lean core has fixed the defect in the same
+way: `Lean.JsonNumber.toString` now begins with the case `| ⟨0, _⟩ => "0"`, so every zero
+prints as `0`, and the examples above now print `0` (`{"a":0}` for the object). The observation
+above, made against v4.34.0-rc1, is kept as history.
