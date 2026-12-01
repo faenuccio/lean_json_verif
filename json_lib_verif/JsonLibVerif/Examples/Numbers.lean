@@ -105,4 +105,19 @@ numbers and integers coerce. -/
 #guard compare (⟨10 ^ 4000, 0⟩ : JsonNumber) (JsonNumber.shiftl ⟨10, 0⟩ 3999) == .eq
 #guard (⟨1, 4300⟩ : JsonNumber) < ⟨10 ^ 4300, 0⟩
 
+-- An exhaustive check on a small grid (mantissas -10..10, exponents 0..3): `compare` and `<`
+-- agree with the exact comparison of `m₁ · 10^e₂` and `m₂ · 10^e₁` (cross-multiplication).
+def grid : List JsonNumber := Id.run do
+  let mut ns := []
+  for m in [0:21] do
+    for e in [0:4] do
+      ns := ⟨(m : Int) - 10, e⟩ :: ns
+  return ns
+
+def exactCompare (a b : JsonNumber) : Ordering :=
+  compare (a.mantissa * 10 ^ b.exponent) (b.mantissa * 10 ^ a.exponent)
+
+#guard grid.all fun a => grid.all fun b =>
+  compare a b == exactCompare a b && (decide (a < b) == (exactCompare a b == .lt))
+
 end Examples.Numbers

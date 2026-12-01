@@ -24,13 +24,13 @@ memory or panics. A reader should not take "the parser accepts every JSON text w
 **Fixed in JsonLib** (November 2026): the parser rejects a non-negative exponent above
 `JsonNumber.maxExponent` (4300), and `implLimits` uses the same bound, so the theorems describe
 an executable that terminates quickly. RFC 8259 §6 and §9 allow such a limit. Lean core still
-has the defect.
+had the defect (as of November 2026).
 
 **Update (1 December 2026, toolchain v4.37.0-rc1).** Lean core no longer panics on this input.
 Its parser (`Lean/Data/Json/Parser.lean`) now rejects a non-negative exponent above 100 000
 with the error `exponent too large`, and arrays and objects nested deeper than
 `Lean.Json.Parser.maxDepth` (10 000 levels) with `nesting deeper than 10000 levels`. The
 example above now returns `Except.error "offset 13: exponent too large"` instead of
-panicking. Negative exponents are still unbounded, which is harmless: they only add to the
-stored exponent. The observation above, made against v4.34.0-rc1, is kept as history.
-`JsonLib` keeps its own, lower bound of 4300.
+panicking. Negative exponents are still unbounded, which is harmless for parsing: they only
+add to the stored exponent. The observation above, made against v4.34.0-rc1, is kept as
+history. `JsonLib` keeps its own, lower bound of 4300.

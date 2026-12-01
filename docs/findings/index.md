@@ -1,7 +1,8 @@
 # Index of `docs/findings/`
 
-Facts established about the implementation of JSON in the Lean core library (`Lean.Data.Json`,
-toolchain v4.34.0-rc1), one file per finding, each reproduced against the toolchain's own code.
+Facts established about the implementation of JSON in the Lean core library (`Lean.Data.Json`),
+one file per finding, each reproduced against the toolchain's own code. The findings were observed
+against toolchain v4.34.0-rc1; their status was rechecked against v4.37.0-rc1 on 1 December 2026.
 
 | File | Finding |
 |---|---|

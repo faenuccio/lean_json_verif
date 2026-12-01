@@ -28,7 +28,7 @@ def hexChar : Parser UInt16 := do
   else
     fail "invalid hex character"
 
-def finishSurrogatePair (low : UInt16) : Parser Char := do
+def finishSurrogatePair (high : UInt16) : Parser Char := do
   let c ← any
   if c != '\\' then fail ""
   let c ← any
@@ -38,7 +38,7 @@ def finishSurrogatePair (low : UInt16) : Parser Char := do
   let u2 ← hexChar; let u3 ← hexChar; let u4 ← hexChar
   let val := (u2 <<< 8) ||| (u3 <<< 4) ||| u4
   if val < 0xC00 then fail "" -- high or not a surrogate
-  let charVal := (((low.toUInt32 &&& 0x3FF) <<< 10) ||| (val.toUInt32 &&& 0x3FF)) + 0x10000
+  let charVal := (((high.toUInt32 &&& 0x3FF) <<< 10) ||| (val.toUInt32 &&& 0x3FF)) + 0x10000
   if h : charVal.isValidChar then
     return ⟨charVal, h⟩
   else
