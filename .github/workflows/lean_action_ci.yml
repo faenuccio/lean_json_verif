@@ -38,15 +38,23 @@ jobs:
         with:
           lake-package-directory: json_spec
           build-args: "--wfail"
-      - name: Summary of the generated theorems
+      # Each part logs how many theorems it generated; a file that silently stops being tested
+      # (moved, renamed, newly skipped) changes the total, so the total is checked.
+      - name: The corpus must yield 311 theorems
         working-directory: json_spec
-        run: lake build JsonSpec.Tests --log-level=info 2>&1 | grep "theorems generated" || true
+        run: |
+          log=$(lake build JsonSpec.Tests --log-level=info 2>&1)
+          echo "$log" | grep "theorems generated"
+          total=$(echo "$log" | grep -o "[0-9]* theorems generated" | awk '{ s += $1 } END { print s + 0 }')
+          echo "Total: $total theorems generated (expected 311)"
+          test "$total" -eq 311
 
   # The verification package: `lake build` in json_lib_verif/ builds the base and the
-  # specification (path dependencies), Batteries, the theorems and the Examples with their
-  # `#guard`s.
+  # specification (path dependencies, the latter without its corpus theorems), Batteries, the
+  # theorems and the Examples with their `#guard`s. It does not use the corpus theorems, so it
+  # does not wait for the job spec.
   verif:
-    needs: [base, spec]
+    needs: base
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
