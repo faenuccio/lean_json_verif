@@ -39,6 +39,10 @@ lake build --wfail
 
 The report is printed as Markdown and, with `--out DIR`, written to `DIR/results.md` with the raw
 measurements in `DIR/results.csv` (or to `DIR/bisect.md`). Progress goes to standard error.
+The committed `results/bisect.md` combines two bisections, each of which overwrites
+`DIR/bisect.md`: the one above, with the runtime's default stack, and
+`json_bench bisect --stack-kb 8192 --out DIR` with an 8 MiB stack; their tables are placed one
+after the other under a short introduction.
 `json_bench report A.csv B.csv --out DIR` rebuilds the report from CSV files, a row of a later
 file replacing the same measurement in an earlier one, so that a group can be re-measured alone.
 `json_bench list` lists the cases; `json_bench child CASE LIB OP RUNS` measures one case and
