@@ -72,16 +72,6 @@ theorem digit_val_eq {c : Char} (h : IsDigit c) :
 theorem decide_isDigit (c : Char) : (decide ('0' ≤ c) && decide (c ≤ '9')) = decide (IsDigit c) :=
   (Bool.decide_and _ _).symm
 
-/-- The digit test of the parser, folded into the predicate of the grammar. `vcgen` rewrites the
-path conditions and postconditions it introduces with it, after `Bool.and_eq_true` and
-`decide_eq_true_eq` have turned the Boolean test into a conjunction. -/
-@[vcgen_simp]
-theorem isDigit_fold (c : Char) : ('0' ≤ c ∧ c ≤ '9') = IsDigit c := rfl
-
-/-- The test for a nonzero digit, folded likewise. -/
-@[vcgen_simp]
-theorem isDigit19_fold (c : Char) : ('1' ≤ c ∧ c ≤ '9') = IsDigit19 c := rfl
-
 /-! ### The greedy digit split -/
 
 /-- The digit test as a `Bool`-valued predicate, for `List.takeWhile`/`List.dropWhile`. -/
@@ -183,7 +173,8 @@ fails otherwise (including at the end of the input). -/
 @[spec]
 theorem lookahead_greedy (p : Char → Prop) [DecidablePred p] (desc : String) (cs : List Char) :
     ⦃fun it => rest it = cs⦄ JsonLib.Json.Parser.lookahead p desc
-      ⦃fun _ it' => rest it' = cs ∧ ∃ c, cs.head? = some c ∧ p c; fun _ it' => rest it' = cs ∧ ¬ ∃ c, cs.head? = some c ∧ p c⦄ := by
+      ⦃fun _ it' => rest it' = cs ∧ ∃ c, cs.head? = some c ∧ p c;
+        fun _ it' => rest it' = cs ∧ ¬ ∃ c, cs.head? = some c ∧ p c⦄ := by
   unfold JsonLib.Json.Parser.lookahead
   vcgen
   all_goals (simp_all)
@@ -193,7 +184,8 @@ theorem lookahead_greedy (p : Char → Prop) [DecidablePred p] (desc : String) (
 theorem numSign_greedy (cs : List Char) :
     ⦃fun it => rest it = cs⦄ JsonLib.Json.Parser.numSign
       ⦃fun s it' => (cs.head? = some '-' ∧ s = -1 ∧ rest it' = cs.tail) ∨
-              (cs.head? ≠ some '-' ∧ s = 1 ∧ rest it' = cs); fun _ it' => cs = [] ∧ rest it' = cs⦄ := by
+              (cs.head? ≠ some '-' ∧ s = 1 ∧ rest it' = cs);
+                fun _ it' => cs = [] ∧ rest it' = cs⦄ := by
   unfold JsonLib.Json.Parser.numSign
   vcgen
   all_goals (simp_all)
@@ -225,7 +217,8 @@ theorem intText_takeWhile {cs : List Char} {c : Char} (hc : cs.head? = some c)
 /-- Soundness of `nat`: what it consumes is an `int` production denoting its result. -/
 theorem nat_sound (cs : List Char) :
     ⦃fun it => rest it = cs⦄ nat
-      ⦃fun n it' => ∃ int, cs = int ++ rest it' ∧ IntText int ∧ n = digitsVal int; fun _ _ => True⦄ := by
+      ⦃fun n it' => ∃ int, cs = int ++ rest it' ∧ IntText int ∧ n = digitsVal int;
+        fun _ _ => True⦄ := by
   unfold nat natNonZero
   vcgen
   all_goals (intros; simp_all)
@@ -244,7 +237,9 @@ theorem nat_complete {int rest₀ : List Char} (h : IntText int)
   cases h with
   | zero =>
     vcgen
-    all_goals (intros; simp_all; try grind)
+    all_goals (intros; simp_all)
+    -- `nat` reads `0`, so the test `c = '0'` succeeds: the other branch is impossible
+    all_goals exact absurd ‹_ ∧ '0' = c›.2.symm ‹¬c = '0'›
   | @nonzero d ds hd hds =>
     have hall : ∀ c ∈ d :: ds, IsDigit c := by
       intro c hc
@@ -378,25 +373,24 @@ theorem numWithDecimals_sound (cs : List Char) :
           cs = (if neg then ['-'] else []) ++ int ++ fracPart ++ rest it' ∧
           IntText int ∧ ((fracPart = [] ∧ frac = []) ∨ FracText fracPart frac) ∧
           frac.length ≤ USize.size ∧
-          (⟨r.mantissa, r.exponent⟩ : Decimal) = Decimal.ofParts neg int frac 0; fun _ _ => True⦄ := by
+          (⟨r.mantissa, r.exponent⟩ : Decimal) = Decimal.ofParts neg int frac 0;
+            fun _ _ => True⦄ := by
   unfold numWithDecimals
   vcgen [nat_sound, natNumDigits_sound]
   all_goals (intros; simp_all)
-  · rename_i hsign hint _ _
-    obtain ⟨hIT, -⟩ := hint
-    rcases hsign with ⟨hm, rfl, hr⟩ | ⟨hm, rfl, hr⟩
+  · obtain ⟨hIT, -⟩ := ‹IntText _ ∧ _›
+    rcases ‹(cs.head? = some '-' ∧ _) ∨ _› with ⟨hm, rfl, hr⟩ | ⟨hm, rfl, hr⟩
     · exact Or.inr ⟨_, [], by rw [hr]; simpa using eq_cons_tail_of_head? hm, hIT, [],
         Or.inl ⟨rfl, rfl⟩, by simp, by simp [ofParts_zero, JsonLib.JsonNumber.fromInt]⟩
     · exact Or.inl ⟨_, [], by simp [hr], hIT, [], Or.inl ⟨rfl, rfl⟩, by simp,
         by simp [ofParts_zero, JsonLib.JsonNumber.fromInt]⟩
-  · rename_i hsign hint _ _ hpeek _ _ hds hlim
-    obtain ⟨int, hi, hIT, rfl⟩ := hint
-    obtain ⟨ds, hd, hne, hdig, rfl, rfl⟩ := hds
-    have h4 := eq_cons_tail_of_head? hpeek.2
+  · obtain ⟨int, hi, hIT, rfl⟩ := ‹∃ int, _ = int ++ _ ∧ IntText int ∧ _›
+    obtain ⟨ds, hd, hne, hdig, rfl, rfl⟩ := ‹∃ ds, _ = ds ++ _ ∧ ¬ds = [] ∧ _›
+    have h4 := eq_cons_tail_of_head? ‹_ ∧ (_ : List Char).head? = some '.'›.2
     rw [hd] at h4
     rw [h4] at hi
-    have hlim' : ds.length ≤ USize.size := by simpa using hlim
-    rcases hsign with ⟨hm, rfl, hr⟩ | ⟨hm, rfl, hr⟩
+    have hlim' : ds.length ≤ USize.size := by simpa using ‹_ ≤ 2 ^ System.Platform.numBits›
+    rcases ‹(cs.head? = some '-' ∧ _) ∨ _› with ⟨hm, rfl, hr⟩ | ⟨hm, rfl, hr⟩
     · refine Or.inr ⟨int, '.' :: ds, ?_, hIT, ds, Or.inr ⟨rfl, hne, hdig⟩, hlim', ?_⟩
       · have hc : cs = '-' :: cs.tail := eq_cons_tail_of_head? hm
         rw [← hr, hi] at hc
@@ -406,9 +400,8 @@ theorem numWithDecimals_sound (cs : List Char) :
       · rw [← hr, hi]
         simp
       · simp [mantissa', ofParts_zero, digitsVal_append, Int.mul_comm]
-  · rename_i hsign hint _ _ _ _
-    obtain ⟨int, hi, hIT, rfl⟩ := hint
-    rcases hsign with ⟨hm, rfl, hr⟩ | ⟨hm, rfl, hr⟩
+  · obtain ⟨int, hi, hIT, rfl⟩ := ‹∃ int, _ = int ++ _ ∧ IntText int ∧ _›
+    rcases ‹(cs.head? = some '-' ∧ _) ∨ _› with ⟨hm, rfl, hr⟩ | ⟨hm, rfl, hr⟩
     · refine Or.inr ⟨int, [], ?_, hIT, [], Or.inl ⟨rfl, rfl⟩, by simp,
         by simp [ofParts_zero, JsonLib.JsonNumber.fromInt]⟩
       rw [List.nil_append, ← hi, hr]
@@ -442,11 +435,7 @@ theorem numWithDecimals_complete {neg : Bool} {int fracPart frac after : List Ch
     cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append, List.append_nil] <;>
       vcgen (errorOnMissingSpec := false) [hn] <;>
       (all_goals (intros; simp_all))
-    all_goals
-      first
-        | omega
-        | (exfalso; grind)
-        | simp [ofParts_zero, JsonLib.JsonNumber.fromInt]
+    all_goals simp [ofParts_zero, JsonLib.JsonNumber.fromInt]
   · have hdotrest : ∀ c, ('.' :: (frac ++ after)).head? = some c → ¬ IsDigit c := by
       intro c hc
       simp only [List.head?_cons, Option.some.injEq] at hc
@@ -460,7 +449,8 @@ theorem numWithDecimals_complete {neg : Bool} {int fracPart frac after : List Ch
     all_goals
       first
         | omega
-        | (exfalso; grind)
+        -- the fraction begins with `.`, so the other branch of the test `c = '.'` is impossible
+        | exact absurd ‹_ ∧ '.' = c›.2.symm ‹¬c = '.'›
         | simp [ofParts_zero, digitsVal_append, Int.mul_comm]
 
 /-! ### The exponent part -/
@@ -525,27 +515,30 @@ theorem exponent_sound (value : JsonLib.JsonNumber) (cs : List Char) :
           cs = expPart ++ rest it' ∧
           ((expPart = [] ∧ exp = 0) ∨ ExpText expPart exp) ∧
           (0 ≤ exp → exp.toNat ≤ JsonLib.JsonNumber.maxExponent) ∧
-          (⟨r.mantissa, r.exponent⟩ : Decimal) = applyExp ⟨value.mantissa, value.exponent⟩ exp; fun _ _ => True⦄ := by
+          (⟨r.mantissa, r.exponent⟩ : Decimal) = applyExp ⟨value.mantissa, value.exponent⟩ exp;
+            fun _ _ => True⦄ := by
   unfold exponent
   vcgen [natMaybeZero_sound]
   all_goals (intros; simp_all)
   · exact Or.inl (applyExp_zero _).symm
-  · rename_i hhead he _ h1 _ _ hds
-    obtain ⟨ds, hd, hne, hdig, rfl⟩ := hds
-    have hcs := eq_cons_cons_of_head? hhead.2 h1.2
+  · have he := ‹_ = 'e' ∨ _ = 'E'›
+    obtain ⟨ds, hd, hne, hdig, rfl⟩ := ‹∃ ds, _ = ds ++ _ ∧ _›
+    have hcs := eq_cons_cons_of_head? ‹_ ∧ cs.head? = some _›.2 ‹_ ∧ cs[1]? = some '-'›.2
     rw [hd] at hcs
     exact ⟨_ :: '-' :: ds, by simpa using hcs, _, Or.inr (ExpText.minus he hne hdig),
       fun _ => Int.le_trans (Int.neg_nonpos_of_nonneg (Int.natCast_nonneg _)) (Int.natCast_nonneg _),
       applyExp_shiftr value _⟩
-  · rename_i hhead he _ h1 _ _ hds hlim
-    obtain ⟨ds, hd, hne, hdig, rfl⟩ := hds
-    have hcs := eq_cons_cons_of_head? hhead.2 h1.2
+  · have he := ‹_ = 'e' ∨ _ = 'E'›
+    have hlim := ‹_ ≤ JsonLib.JsonNumber.maxExponent›
+    obtain ⟨ds, hd, hne, hdig, rfl⟩ := ‹∃ ds, _ = ds ++ _ ∧ _›
+    have hcs := eq_cons_cons_of_head? ‹_ ∧ cs.head? = some _›.2 ‹_ ∧ cs[1]? = some '+'›.2
     rw [hd] at hcs
     exact ⟨_ :: '+' :: ds, by simpa using hcs, _, Or.inr (ExpText.plus he hne hdig),
       fun _ => by exact_mod_cast hlim, applyExp_shiftl value _⟩
-  · rename_i hhead he _ _ _ _ hds hlim
-    obtain ⟨ds, hd, hne, hdig, rfl⟩ := hds
-    have hcs := eq_cons_tail_of_head? hhead.2
+  · have he := ‹_ = 'e' ∨ _ = 'E'›
+    have hlim := ‹_ ≤ JsonLib.JsonNumber.maxExponent›
+    obtain ⟨ds, hd, hne, hdig, rfl⟩ := ‹∃ ds, _ = ds ++ _ ∧ _›
+    have hcs := eq_cons_tail_of_head? ‹_ ∧ cs.head? = some _›.2
     rw [hd] at hcs
     exact ⟨_ :: ds, by simpa using hcs, _, Or.inr (ExpText.plain he hne hdig),
       fun _ => by exact_mod_cast hlim, applyExp_shiftl value _⟩
@@ -566,7 +559,8 @@ theorem exponent_complete (value : JsonLib.JsonNumber) {expPart after : List Cha
     (hafter : ∀ c, after.head? = some c → ¬ IsDigit c ∧ c ≠ 'e' ∧ c ≠ 'E') :
     ⦃fun it => rest it = expPart ++ after⦄ exponent value
       ⦃fun r it' => rest it' = after ∧
-          (⟨r.mantissa, r.exponent⟩ : Decimal) = applyExp ⟨value.mantissa, value.exponent⟩ exp⦄ := by
+          (⟨r.mantissa, r.exponent⟩ : Decimal) =
+            applyExp ⟨value.mantissa, value.exponent⟩ exp⦄ := by
   have hafter' : ∀ c, after.head? = some c → ¬ IsDigit c := fun c hc => (hafter c hc).1
   unfold exponent
   rcases hexp with ⟨rfl, rfl⟩ | hE
@@ -609,9 +603,10 @@ theorem num_sound (cs : List Char) :
   unfold num
   vcgen [numWithDecimals_sound, exponent_sound]
   all_goals (intros)
-  rename_i h0 _ _ hw _ _ he
-  obtain ⟨neg, int, fracPart, frac, hcs, hint, hfrac, hlim, hval⟩ := hw
-  obtain ⟨expPart, exp, hcs', hexp, hlimE, hval'⟩ := he
+  have h0 := ‹rest _ = cs›
+  obtain ⟨neg, int, fracPart, frac, hcs, hint, hfrac, hlim, hval⟩ :=
+    ‹∃ (neg : Bool) (int fracPart frac : List Char), _›
+  obtain ⟨expPart, exp, hcs', hexp, hlimE, hval'⟩ := ‹∃ (expPart : List Char) (exp : Int), _›
   refine ⟨(if neg then ['-'] else []) ++ int ++ fracPart ++ expPart, ?_, ?_⟩
   · rw [← h0, hcs, hcs']
     simp only [List.append_assoc]
@@ -663,14 +658,13 @@ theorem num_complete {ns rest₀ : List Char} {d : Decimal}
     unfold num
     vcgen [hw, he]
     all_goals (intros)
-    · rename_i h
+    · have h := ‹rest _ = _›
       simpa only [List.append_assoc] using h
-    · rename_i h
-      exact h.1
-    · rename_i h
-      exact h.1
+    · exact ‹rest _ = expPart ++ rest₀ ∧ _›.1
+    · exact ‹rest _ = rest₀ ∧ _›.1
     all_goals
-      rename_i h1 _ _ h3
+      have h1 := ‹rest _ = expPart ++ rest₀ ∧ _›
+      have h3 := ‹rest _ = rest₀ ∧ _›
       rw [h1.2, ← ofParts_applyExp] at h3
     · exact congrArg Decimal.mantissa h3.2
     · exact congrArg Decimal.scale h3.2

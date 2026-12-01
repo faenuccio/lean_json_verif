@@ -547,10 +547,12 @@ theorem anyPost_number {cs ns rest' : List Char} {r : JsonNumber} (h : cs = ns +
 strictly shorter inputs. -/
 theorem anyCore_sound_step (n : Nat)
     (harr : ∀ (acc : Array JsonLib.Json), (∀ e ∈ acc, e.WF) → ∀ cs : List Char, cs.length < n →
-      ⦃fun it => rest it = cs⦄ arrayCore acc ⦃fun arr it' => ArrPost acc cs arr (rest it'); fun _ _ => True⦄)
+      ⦃fun it => rest it = cs⦄ arrayCore acc ⦃fun arr it' => ArrPost acc cs arr (rest it');
+        fun _ _ => True⦄)
     (hobj : ∀ (kvs : Std.TreeMap.Raw String JsonLib.Json), kvs.WF → MembersWF kvs →
       ∀ cs : List Char, cs.length < n →
-      ⦃fun it => rest it = cs⦄ objectCore kvs ⦃fun kvs' it' => ObjPost kvs cs kvs' (rest it'); fun _ _ => True⦄)
+      ⦃fun it => rest it = cs⦄ objectCore kvs ⦃fun kvs' it' => ObjPost kvs cs kvs' (rest it');
+        fun _ _ => True⦄)
     (cs : List Char) (hcs : cs.length ≤ n) :
     ⦃fun it => rest it = cs⦄ anyCore ⦃fun j it' => AnyPost cs j (rest it'); fun _ _ => True⦄ := by
   have hstr := str_sound
@@ -559,49 +561,45 @@ theorem anyCore_sound_step (n : Nat)
   vcgen [harr, hobj, hstr, hnum]
   all_goals (simp_all)
   -- `[` `]`: the empty array
-  · rename_i hopen _ _ _ hclose _ _ _
-    obtain ⟨cs₁, rfl⟩ : ∃ cs₁, cs = '[' :: cs₁ := ⟨_, eq_cons_tail_of_head? hopen.2⟩
+  · have hclose := ‹_ ∧ (skipWs cs.tail).head? = some ']'›
+    obtain ⟨cs₁, rfl⟩ : ∃ cs₁, cs = '[' :: cs₁ :=
+      ⟨_, eq_cons_tail_of_head? ‹_ ∧ cs.head? = some '['›.2⟩
     simp only [List.tail_cons] at hclose ⊢
     exact anyPost_arrayEmpty (eq_cons_tail_of_head? hclose.2)
   -- `[` value: the result, then the input is shorter
-  · rename_i hopen _ _ _ _ _ harr
-    obtain ⟨cs₁, rfl⟩ : ∃ cs₁, cs = '[' :: cs₁ := ⟨_, eq_cons_tail_of_head? hopen.2⟩
-    exact anyPost_array harr
-  · rename_i hne _ _ _
-    exact length_skipWs_tail_lt hcs hne.2
+  · obtain ⟨cs₁, rfl⟩ : ∃ cs₁, cs = '[' :: cs₁ :=
+      ⟨_, eq_cons_tail_of_head? ‹_ ∧ cs.head? = some '['›.2⟩
+    exact anyPost_array ‹ArrPost _ _ _ _›
+  · exact length_skipWs_tail_lt hcs ‹_ ∧ ¬cs = []›.2
   -- `{` `}`: the empty object
-  · rename_i hopen _ _ _ hclose _ _ _
-    obtain ⟨cs₁, rfl⟩ : ∃ cs₁, cs = '{' :: cs₁ := ⟨_, eq_cons_tail_of_head? hopen.2⟩
+  · have hclose := ‹_ ∧ (skipWs cs.tail).head? = some '}'›
+    obtain ⟨cs₁, rfl⟩ : ∃ cs₁, cs = '{' :: cs₁ :=
+      ⟨_, eq_cons_tail_of_head? ‹_ ∧ cs.head? = some '{'›.2⟩
     simp only [List.tail_cons] at hclose ⊢
     exact anyPost_objectEmpty (eq_cons_tail_of_head? hclose.2)
   -- `{` member: the result, the empty map is well-formed, the input is shorter
-  · rename_i hopen _ _ _ _ _ hobj'
-    obtain ⟨cs₁, rfl⟩ : ∃ cs₁, cs = '{' :: cs₁ := ⟨_, eq_cons_tail_of_head? hopen.2⟩
-    exact anyPost_object hobj'
+  · obtain ⟨cs₁, rfl⟩ : ∃ cs₁, cs = '{' :: cs₁ :=
+      ⟨_, eq_cons_tail_of_head? ‹_ ∧ cs.head? = some '{'›.2⟩
+    exact anyPost_object ‹ObjPost _ _ _ _›
   · exact Std.TreeMap.Raw.WF.emptyc
   · exact MembersWF.emptyc
-  · rename_i hne _ _ _
-    exact length_skipWs_tail_lt hcs hne.2
+  · exact length_skipWs_tail_lt hcs ‹_ ∧ ¬cs = []›.2
   -- a string
-  · rename_i hopen _ _ hstr' _
-    obtain ⟨cs₁, rfl⟩ : ∃ cs₁, cs = '"' :: cs₁ := ⟨_, eq_cons_tail_of_head? hopen.2⟩
-    obtain ⟨body, hb1, hb2⟩ := hstr'
+  · obtain ⟨body, hb1, hb2⟩ := ‹∃ body, cs.tail = body ++ '"' :: _ ∧ _›
+    obtain ⟨cs₁, rfl⟩ : ∃ cs₁, cs = '"' :: cs₁ :=
+      ⟨_, eq_cons_tail_of_head? ‹_ ∧ cs.head? = some '"'›.2⟩
     exact anyPost_string hb1 hb2
   -- the three literals
-  · rename_i _ hpre _
-    obtain ⟨tl, rfl⟩ := hpre.1
+  · obtain ⟨tl, rfl⟩ := ‹_ <+: cs ∧ _›.1
     exact anyPost_literal .false_ (JsonLib.Json.toValue_bool false) (JsonLib.Json.WF_bool false) _
       (by decide)
-  · rename_i _ hpre _
-    obtain ⟨tl, rfl⟩ := hpre.1
+  · obtain ⟨tl, rfl⟩ := ‹_ <+: cs ∧ _›.1
     exact anyPost_literal .true_ (JsonLib.Json.toValue_bool true) (JsonLib.Json.WF_bool true) _
       (by decide)
-  · rename_i _ hpre _
-    obtain ⟨tl, rfl⟩ := hpre.1
+  · obtain ⟨tl, rfl⟩ := ‹_ <+: cs ∧ _›.1
     exact anyPost_literal .null_ JsonLib.Json.toValue_null JsonLib.Json.WF_null _ (by decide)
   -- a number
-  · rename_i hnum' _
-    obtain ⟨ns, h1', h2'⟩ := hnum'
+  · obtain ⟨ns, h1', h2'⟩ := ‹∃ ns, cs = ns ++ _ ∧ _›
     exact anyPost_number h1' h2'
 
 /-! ### The cases of `arrayCore` and `objectCore` -/
@@ -736,25 +734,23 @@ theorem arrayCore_sound_step (n : Nat)
     (hany : ∀ cs : List Char, cs.length ≤ n →
       ⦃fun it => rest it = cs⦄ anyCore ⦃fun j it' => AnyPost cs j (rest it'); fun _ _ => True⦄)
     (harr : ∀ (acc : Array JsonLib.Json), (∀ e ∈ acc, e.WF) → ∀ cs : List Char, cs.length < n →
-      ⦃fun it => rest it = cs⦄ arrayCore acc ⦃fun arr it' => ArrPost acc cs arr (rest it'); fun _ _ => True⦄)
+      ⦃fun it => rest it = cs⦄ arrayCore acc ⦃fun arr it' => ArrPost acc cs arr (rest it');
+        fun _ _ => True⦄)
     (acc : Array JsonLib.Json) (hacc : ∀ e ∈ acc, e.WF) (cs : List Char) (hcs : cs.length ≤ n) :
-    ⦃fun it => rest it = cs⦄ arrayCore acc ⦃fun arr it' => ArrPost acc cs arr (rest it'); fun _ _ => True⦄ := by
+    ⦃fun it => rest it = cs⦄ arrayCore acc ⦃fun arr it' => ArrPost acc cs arr (rest it');
+      fun _ _ => True⦄ := by
   rw [arrayCore.eq_1]
   vcgen [hany, harr]
   all_goals (simp_all +zetaDelta)
   -- `]`
-  · rename_i hA _ _ _
-    exact arrPost_close hacc hA
+  · exact arrPost_close hacc ‹AnyPost _ _ (']' :: _)›
   -- `,`: the result, the accumulator is well-formed, the input is shorter
-  · rename_i hA _ _ _ hR
-    exact arrPost_comma hA hR
-  · rename_i hA _ _ _ hmem
-    obtain ⟨_, _, _, _, _, hwf⟩ := hA
-    rcases hmem with he | rfl
+  · exact arrPost_comma ‹AnyPost _ _ (',' :: _)› ‹ArrPost _ _ _ _›
+  · obtain ⟨_, _, _, _, _, hwf⟩ := ‹AnyPost _ _ (',' :: _)›
+    rcases ‹_ ∈ acc ∨ _› with he | rfl
     · exact hacc _ he
     · exact hwf
-  · rename_i hA _ _ _
-    exact length_skipWs_lt_of_anyPost hA hcs
+  · exact length_skipWs_lt_of_anyPost ‹AnyPost _ _ (',' :: _)› hcs
 
 /-- The soundness step for `objectCore`: given the soundness of `anyCore` on inputs of at most
 the same length and of `objectCore` on strictly shorter inputs. -/
@@ -763,32 +759,31 @@ theorem objectCore_sound_step (n : Nat)
       ⦃fun it => rest it = cs⦄ anyCore ⦃fun j it' => AnyPost cs j (rest it'); fun _ _ => True⦄)
     (hobj : ∀ (kvs : Std.TreeMap.Raw String JsonLib.Json), kvs.WF → MembersWF kvs →
       ∀ cs : List Char, cs.length < n →
-      ⦃fun it => rest it = cs⦄ objectCore kvs ⦃fun kvs' it' => ObjPost kvs cs kvs' (rest it'); fun _ _ => True⦄)
+      ⦃fun it => rest it = cs⦄ objectCore kvs ⦃fun kvs' it' => ObjPost kvs cs kvs' (rest it');
+        fun _ _ => True⦄)
     (kvs : Std.TreeMap.Raw String JsonLib.Json) (hwf : kvs.WF) (hacc : MembersWF kvs)
     (cs : List Char) (hcs : cs.length ≤ n) :
-    ⦃fun it => rest it = cs⦄ objectCore kvs ⦃fun kvs' it' => ObjPost kvs cs kvs' (rest it'); fun _ _ => True⦄ := by
+    ⦃fun it => rest it = cs⦄ objectCore kvs ⦃fun kvs' it' => ObjPost kvs cs kvs' (rest it');
+      fun _ _ => True⦄ := by
   have hstr := str_sound
   rw [objectCore.eq_1]
   vcgen [hany, hobj, hstr]
   all_goals (simp_all)
   -- `}`
-  · rename_i hhd _ hkey _ hcolon _ _ hA _ _ _
-    obtain ⟨body, hb, hk⟩ := hkey
-    exact objPost_close hwf hacc hhd.2 hb hk hcolon.2 hA
+  · obtain ⟨body, hb, hk⟩ := ‹∃ body, cs.tail = body ++ '"' :: _ ∧ _›
+    exact objPost_close hwf hacc ‹_ ∧ cs.head? = some '"'›.2 hb hk
+      ‹_ ∧ (Grammar.skipWs _).head? = some ':'›.2 ‹AnyPost _ _ ('}' :: _)›
   -- `,`: the result, the accumulator is well-formed, the input is shorter
-  · rename_i hhd _ hkey _ hcolon _ _ hA _ _ _ hR
-    obtain ⟨body, hb, hk⟩ := hkey
-    exact objPost_comma hwf hhd.2 hb hk hcolon.2 hA hR
+  · obtain ⟨body, hb, hk⟩ := ‹∃ body, cs.tail = body ++ '"' :: _ ∧ _›
+    exact objPost_comma hwf ‹_ ∧ cs.head? = some '"'›.2 hb hk
+      ‹_ ∧ (Grammar.skipWs _).head? = some ':'›.2 ‹AnyPost _ _ (',' :: _)› ‹ObjPost _ _ _ _›
   · exact hwf.insert
-  · rename_i hA _ _ _
-    obtain ⟨_, _, _, _, _, hwfv⟩ := hA
+  · obtain ⟨_, _, _, _, _, hwfv⟩ := ‹AnyPost _ _ (',' :: _)›
     exact hacc.insert hwf hwfv
-  · rename_i hkey _ _ _ _ hA _ _ _
-    obtain ⟨body, hb, -⟩ := hkey
-    exact length_after_member_lt hb hA hcs
+  · obtain ⟨body, hb, -⟩ := ‹∃ body, cs.tail = body ++ '"' :: _ ∧ _›
+    exact length_after_member_lt hb ‹AnyPost _ _ (',' :: _)› hcs
   -- the value is read on an input of at most the same length
-  · rename_i hkey _ _ _ _
-    obtain ⟨body, hb, -⟩ := hkey
+  · obtain ⟨body, hb, -⟩ := ‹∃ body, cs.tail = body ++ '"' :: _ ∧ _›
     exact length_after_key_le hb hcs
 
 
@@ -799,18 +794,22 @@ theorem sound_all (n : Nat) :
     (∀ cs : List Char, cs.length ≤ n →
       ⦃fun it => rest it = cs⦄ anyCore ⦃fun j it' => AnyPost cs j (rest it'); fun _ _ => True⦄) ∧
     (∀ (acc : Array JsonLib.Json), (∀ e ∈ acc, e.WF) → ∀ cs : List Char, cs.length ≤ n →
-      ⦃fun it => rest it = cs⦄ arrayCore acc ⦃fun arr it' => ArrPost acc cs arr (rest it'); fun _ _ => True⦄) ∧
+      ⦃fun it => rest it = cs⦄ arrayCore acc ⦃fun arr it' => ArrPost acc cs arr (rest it');
+        fun _ _ => True⦄) ∧
     (∀ (kvs : Std.TreeMap.Raw String JsonLib.Json), kvs.WF → MembersWF kvs →
       ∀ cs : List Char, cs.length ≤ n →
-      ⦃fun it => rest it = cs⦄ objectCore kvs ⦃fun kvs' it' => ObjPost kvs cs kvs' (rest it'); fun _ _ => True⦄) := by
+      ⦃fun it => rest it = cs⦄ objectCore kvs ⦃fun kvs' it' => ObjPost kvs cs kvs' (rest it');
+        fun _ _ => True⦄) := by
   induction n using Nat.strongRecOn with
   | _ n ih =>
     have harr : ∀ (acc : Array JsonLib.Json), (∀ e ∈ acc, e.WF) → ∀ cs : List Char, cs.length < n →
-        ⦃fun it => rest it = cs⦄ arrayCore acc ⦃fun arr it' => ArrPost acc cs arr (rest it'); fun _ _ => True⦄ :=
+        ⦃fun it => rest it = cs⦄ arrayCore acc ⦃fun arr it' => ArrPost acc cs arr (rest it');
+          fun _ _ => True⦄ :=
       fun acc hacc cs hcs => (ih cs.length hcs).2.1 acc hacc cs (Nat.le_refl _)
     have hobj : ∀ (kvs : Std.TreeMap.Raw String JsonLib.Json), kvs.WF → MembersWF kvs →
         ∀ cs : List Char, cs.length < n →
-        ⦃fun it => rest it = cs⦄ objectCore kvs ⦃fun kvs' it' => ObjPost kvs cs kvs' (rest it'); fun _ _ => True⦄ :=
+        ⦃fun it => rest it = cs⦄ objectCore kvs ⦃fun kvs' it' => ObjPost kvs cs kvs' (rest it');
+          fun _ _ => True⦄ :=
       fun kvs hwf hacc cs hcs => (ih cs.length hcs).2.2 kvs hwf hacc cs (Nat.le_refl _)
     have hany := anyCore_sound_step n harr hobj
     exact ⟨hany, fun acc hacc cs hcs => arrayCore_sound_step n hany harr acc hacc cs hcs,
@@ -850,14 +849,14 @@ theorem objectCore_sound (kvs : Std.TreeMap.Raw String JsonLib.Json) (hwf : kvs.
 limits, denoting the value of the returned datum, and the whole input is consumed. -/
 theorem any_sound (cs : List Char) :
     ⦃fun it => rest it = cs⦄ JsonLib.Json.Parser.any
-      ⦃fun j it' => JsonText .liberal implLimits cs j.toValue ∧ j.WF ∧ rest it' = []; fun _ _ => True⦄ := by
+      ⦃fun j it' => JsonText .liberal implLimits cs j.toValue ∧ j.WF ∧ rest it' = [];
+        fun _ _ => True⦄ := by
   have hany := anyCore_sound
   unfold JsonLib.Json.Parser.any
   vcgen [hany]
   all_goals (simp_all)
   all_goals
-    rename_i hA _
-    obtain ⟨body, w, hb, hw, hv, hwf⟩ := hA
+    obtain ⟨body, w, hb, hw, hv, hwf⟩ := ‹∃ body w, _ = body ++ w ∧ _›
   · refine ⟨takeWs cs, body, w, ws_takeWs cs, hw, ?_, hv⟩
     rw [List.append_assoc, ← hb, takeWs_append_skipWs]
   · exact hwf
@@ -937,13 +936,19 @@ theorem AnyComp.cons {m : Mode} {L : Limits} {v : Value} {w rest₀ : List Char}
 
 /-! ### The cases of `anyCore` -/
 
-/-- Discharges the verification conditions of one unfolded step: `simp_all`, and then `grind` for
-the impossible branches that `simp_all` cannot close because the character read by `peek!` is only
+/-- Discharges the verification conditions of one unfolded step: `simp_all`, and then the
+impossible branches that `simp_all` cannot close because the character read by `peek!` is only
 known through an equation `x = c` with the literal on the left, which `simp_all` does not rewrite
-with. -/
+with: that character is substituted and the goal simplified again. A goal is changed only if this
+closes it, so the goals of the possible branches are left as they are. -/
 macro "vc_discharge" : tactic =>
   `(tactic| (all_goals (simp_all)
-             all_goals (try grind)))
+             all_goals
+               try
+                 obtain ⟨_, h⟩ := ‹_ ∧ (_ : Char) = _›
+                 subst h
+                 simp_all (config := { decide := true })
+                 done))
 
 theorem anyComp_literal {m : Mode} {L : Limits} {v : Value} {j : JsonLib.Json}
     (lit : List Char) {rest₀ cs : List Char} (hv : j.toValue = v) (hwf : j.WF) (n : Nat)
@@ -1131,14 +1136,13 @@ theorem anyCore_complete_aux {m : Mode} {L : Limits} : ∀ {body : List Char} {v
     · have hnum := num_complete hlim hd
       vcgen (errorOnMissingSpec := false) [hnum]
       vc_discharge
-      rename_i h1 h2
+      have h1 := ‹_ ∧ _ = d.mantissa ∧ _ = d.scale›
       exact anyComp_number_exact h1.2.1 h1.2.2
     · have hnum := num_sound ((c :: ns') ++ rest₀)
       vcgen (errorOnMissingSpec := false) [hnum]
       vc_discharge
       · exact fun hok => hlim (hn.weaken hok)
-      · rename_i hns _
-        obtain ⟨ns'', heq, hn'⟩ := hns
+      · obtain ⟨ns'', heq, hn'⟩ := ‹∃ ns, _ = ns ++ _ ∧ _›
         exact anyComp_number_sound hn hd hlim heq hn'
   | _, _, .string hs => fun rest₀ _ => by
     obtain ⟨b, rfl, hb⟩ := hs
@@ -1147,8 +1151,7 @@ theorem anyCore_complete_aux {m : Mode} {L : Limits} : ∀ {body : List Char} {v
     rw [hsk, anyCore.eq_1]
     vcgen (errorOnMissingSpec := false) [hstr]
     vc_discharge
-    rename_i h1 h2
-    exact anyComp_string h1.2
+    exact anyComp_string ‹_ ∧ (_ = Mode.strict → _)›.2
   | _, _, @ValueText.arrayEmpty _ _ w₁ w₂ w₃ w₄ h₁ h₂ h₃ h₄ => fun rest₀ _ => by
     have hsk : skipWs (w₁ ++ '[' :: w₂ ++ w₃ ++ ']' :: w₄) = '[' :: (w₂ ++ (w₃ ++ ']' :: w₄)) := by
       simp only [List.append_assoc, List.cons_append]
@@ -1174,8 +1177,7 @@ theorem anyCore_complete_aux {m : Mode} {L : Limits} : ∀ {body : List Char} {v
     rw [hsk, anyCore.eq_1]
     vcgen (errorOnMissingSpec := false) [harr]
     vc_discharge
-    rename_i h
-    exact anyComp_array e2 h
+    exact anyComp_array e2 ‹ArrComp _ _ _ _ _ _›
   | _, _, @ValueText.objectEmpty _ _ w₁ w₂ w₃ w₄ h₁ h₂ h₃ h₄ => fun rest₀ _ => by
     have hsk : skipWs (w₁ ++ '{' :: w₂ ++ w₃ ++ '}' :: w₄) = '{' :: (w₂ ++ (w₃ ++ '}' :: w₄)) := by
       simp only [List.append_assoc, List.cons_append]
@@ -1202,8 +1204,7 @@ theorem anyCore_complete_aux {m : Mode} {L : Limits} : ∀ {body : List Char} {v
     rw [hsk, anyCore.eq_1]
     vcgen (errorOnMissingSpec := false) [hobj]
     vc_discharge
-    rename_i h
-    exact anyComp_object hsel e2 h
+    exact anyComp_object hsel e2 ‹ObjComp _ _ _ _ _ _›
 
 /-- Completeness and determinacy of `arrayCore acc` on the elements of an array followed by
 `ws ]`. -/
@@ -1211,7 +1212,8 @@ theorem arrayCore_complete_aux {m : Mode} {L : Limits} : ∀ {inner : List Char}
     ElementsText m L inner vs → ∀ (acc : Array JsonLib.Json), (∀ e ∈ acc, e.WF) →
     ∀ (w rest₀ : List Char), Ws w →
     ⦃fun it => rest it = skipWs inner ++ w ++ ']' :: rest₀⦄ arrayCore acc
-      ⦃fun arr it' => ArrComp m acc vs rest₀ arr (rest it'); fun _ _ => ¬ Limits.Weaker L implLimits⦄
+      ⦃fun arr it' => ArrComp m acc vs rest₀ arr (rest it');
+        fun _ _ => ¬ Limits.Weaker L implLimits⦄
   | _, _, .single hv => fun acc hacc w rest₀ hw => by
     have hany := anyCore_complete_aux hv (w ++ ']' :: rest₀)
       ((Delimited.closeArray rest₀).ws_append hw)
@@ -1220,17 +1222,17 @@ theorem arrayCore_complete_aux {m : Mode} {L : Limits} : ∀ {inner : List Char}
     vcgen [hany, hfalse]
     all_goals (simp_all +zetaDelta)
     -- the input ends after the value
-    · rename_i hA _
+    · have hA := ‹AnyComp _ _ _ _ _ _›
       exact AnyComp.not_ok_of_nil hA hw (by decide)
     -- `]`
-    · rename_i hA _ _ _
+    · have hA := ‹AnyComp _ _ _ _ _ _›
       exact arrComp_close hacc hA hw
     -- `,`: excluded, the value is followed by `]`
-    · rename_i hA _ _ _
+    · have hA := ‹AnyComp _ _ _ _ _ _›
       exact AnyComp.ne_cons hA hw (by decide) (Delimited.comma _) (by decide)
     -- another character
-    · rename_i hA _ hne _
-      exact AnyComp.not_ok_of_ne hA hw (by decide) hne
+    · have hA := ‹AnyComp _ _ _ _ _ _›
+      exact AnyComp.not_ok_of_ne hA hw (by decide) ‹_›
   | _, _, @ElementsText.cons _ _ cs w₁ w₂ rest₁ v vs hv h₁ h₂ hel => fun acc hacc w rest₀ hw => by
     have hany := anyCore_complete_aux hv (w₁ ++ ',' :: (w₂ ++ (rest₁ ++ (w ++ ']' :: rest₀))))
       ((Delimited.comma _).ws_append h₁)
@@ -1246,24 +1248,24 @@ theorem arrayCore_complete_aux {m : Mode} {L : Limits} : ∀ {inner : List Char}
     vcgen [hany, harr]
     all_goals (simp_all +zetaDelta)
     -- the input ends after the value
-    · rename_i hA _
+    · have hA := ‹AnyComp _ _ _ _ _ _›
       exact AnyComp.not_ok_of_nil hA h₁ (by decide)
     -- `]`: excluded, the value is followed by `,`
-    · rename_i hA _ _ _
+    · have hA := ‹AnyComp _ _ _ _ _ _›
       exact (AnyComp.ne_cons hA h₁ (by decide) (Delimited.closeArray _) (by decide)).elim
     -- `,`: the remaining elements, the result, the accumulator is well-formed
-    · rename_i hA _ _ _
+    · have hA := ‹AnyComp _ _ _ _ _ _›
       rw [(AnyComp.cons hA h₁ (by decide) (Delimited.comma _)).1]
       exact e1
-    · rename_i hA _ _ _ hR
-      exact arrComp_comma (AnyComp.cons hA h₁ (by decide) (Delimited.comma _)).2.2 hR
-    · rename_i hA _ _ _ hmem
-      rcases hmem with he | rfl
+    · have hA := ‹AnyComp _ _ _ _ _ _›
+      exact arrComp_comma (AnyComp.cons hA h₁ (by decide) (Delimited.comma _)).2.2 ‹_›
+    · have hA := ‹AnyComp _ _ _ _ _ _›
+      rcases ‹_ ∈ acc ∨ _› with he | rfl
       · exact hacc _ he
       · exact (AnyComp.cons hA h₁ (by decide) (Delimited.comma _)).2.1
     -- another character
-    · rename_i hA _ _ hne
-      exact AnyComp.not_ok_of_ne hA h₁ (by decide) hne
+    · have hA := ‹AnyComp _ _ _ _ _ _›
+      exact AnyComp.not_ok_of_ne hA h₁ (by decide) ‹_›
 
 /-- Completeness and determinacy of `objectCore kvs` on the members of an object followed by
 `ws }`. -/
@@ -1272,7 +1274,8 @@ theorem objectCore_complete_aux {m : Mode} {L : Limits} : ∀ {inner : List Char
     MembersText m L inner ms → ∀ (kvs : Std.TreeMap.Raw String JsonLib.Json), kvs.WF → MembersWF kvs →
     ∀ (w rest₀ : List Char), Ws w →
     ⦃fun it => rest it = inner ++ w ++ '}' :: rest₀⦄ objectCore kvs
-      ⦃fun kvs' it' => ObjComp m kvs ms rest₀ kvs' (rest it'); fun _ _ => ¬ Limits.Weaker L implLimits⦄
+      ⦃fun kvs' it' => ObjComp m kvs ms rest₀ kvs' (rest it');
+        fun _ _ => ¬ Limits.Weaker L implLimits⦄
   | _, _, @MembersText.single _ _ ks kt w₁ w₂ cs v hk h₁ h₂ hv => fun kvs hwf hacc w rest₀ hw => by
     obtain ⟨kb, rfl, hkb⟩ := hk
     have hstr := str_complete hkb (w₁ ++ ':' :: (w₂ ++ (cs ++ (w ++ '}' :: rest₀))))
@@ -1287,17 +1290,17 @@ theorem objectCore_complete_aux {m : Mode} {L : Limits} : ∀ {inner : List Char
     vcgen (errorOnMissingSpec := false) [hstr, hany, hfalse]
     vc_discharge
     -- the input ends after the value
-    · rename_i hA _
+    · have hA := ‹AnyComp _ _ _ _ _ _›
       exact AnyComp.not_ok_of_nil hA hw (by decide)
     -- `}`
-    · rename_i hkey _ _ _ _ hA _ _ _
-      exact objComp_close hwf hacc hkey.2 hA hw
+    · have hA := ‹AnyComp _ _ _ _ _ _›
+      exact objComp_close hwf hacc ‹_ ∧ (_ = Mode.strict → _)›.2 hA hw
     -- `,`: excluded, the value is followed by `}`
-    · rename_i hA _ _ _
+    · have hA := ‹AnyComp _ _ _ _ _ _›
       exact AnyComp.ne_cons hA hw (by decide) (Delimited.comma _) (by decide)
     -- another character
-    · rename_i hA _ hne _
-      exact AnyComp.not_ok_of_ne hA hw (by decide) hne
+    · have hA := ‹AnyComp _ _ _ _ _ _›
+      exact AnyComp.not_ok_of_ne hA hw (by decide) ‹_›
   | _, _, @MembersText.cons _ _ ks kt w₁ w₂ cs w₃ w₄ rest₁ v ms hk h₁ h₂ hv h₃ h₄ hmem =>
     fun kvs hwf hacc w rest₀ hw => by
     obtain ⟨kb, rfl, hkb⟩ := hk
@@ -1318,23 +1321,24 @@ theorem objectCore_complete_aux {m : Mode} {L : Limits} : ∀ {inner : List Char
     vcgen (errorOnMissingSpec := false) [hstr, hany, hobj]
     vc_discharge
     -- the input ends after the value
-    · rename_i hA _
+    · have hA := ‹AnyComp _ _ _ _ _ _›
       exact AnyComp.not_ok_of_nil hA h₃ (by decide)
     -- `}`: excluded, the value is followed by `,`
-    · rename_i hA _ _ _
+    · have hA := ‹AnyComp _ _ _ _ _ _›
       exact (AnyComp.ne_cons hA h₃ (by decide) (Delimited.closeObject _) (by decide)).elim
     -- `,`: the remaining members, the result, the accumulator is well-formed
-    · rename_i hA _ _ _
+    · have hA := ‹AnyComp _ _ _ _ _ _›
       rw [(AnyComp.cons hA h₃ (by decide) (Delimited.comma _)).1]
       exact e3
-    · rename_i hkey _ _ _ _ hA _ _ _ hR
-      exact objComp_comma hwf hkey.2 (AnyComp.cons hA h₃ (by decide) (Delimited.comma _)).2.2 hR
+    · have hA := ‹AnyComp _ _ _ _ _ _›
+      exact objComp_comma hwf ‹_ ∧
+        (_ = Mode.strict → _)›.2 (AnyComp.cons hA h₃ (by decide) (Delimited.comma _)).2.2 ‹_›
     · exact hwf.insert
-    · rename_i hA _ _ _
+    · have hA := ‹AnyComp _ _ _ _ _ _›
       exact hacc.insert hwf (AnyComp.cons hA h₃ (by decide) (Delimited.comma _)).2.1
     -- another character
-    · rename_i hA _ _ hne
-      exact AnyComp.not_ok_of_ne hA h₃ (by decide) hne
+    · have hA := ‹AnyComp _ _ _ _ _ _›
+      exact AnyComp.not_ok_of_ne hA h₃ (by decide) ‹_›
 
 end
 
@@ -1358,7 +1362,8 @@ theorem triple_of_not_fail {α : Type} {p : Parser α} {P : Sigma String.Pos →
 theorem triple_may_throw {α : Type} {p : Parser α} {P : Sigma String.Pos → Prop}
     {Q Q' : α → Sigma String.Pos → Prop} {E : Std.Internal.Parsec.Error → Sigma String.Pos → Prop}
     (h : ⦃fun it => P it⦄ p ⦃fun a it' => Q a it'; fun e it' => E e it'⦄)
-    (hQ : ∀ a it', Q a it' → Q' a it') : ⦃fun it => P it⦄ p ⦃fun a it' => Q' a it'; fun _ _ => True⦄ := by
+    (hQ : ∀ a it', Q a it' → Q' a it') : ⦃fun it => P it⦄ p ⦃fun a it' => Q' a it';
+      fun _ _ => True⦄ := by
   refine triple_iff.2 fun it hit => ?_
   have h2 := triple_iff.1 h it hit
   rw [wp_apply] at h2 ⊢
@@ -1384,7 +1389,8 @@ production. -/
 theorem anyCore_det {L : Limits} {body : List Char} {v : Value}
     (h : ValueText .strict L body v) (rest₀ : List Char) (hd : Delimited rest₀) :
     ⦃fun it => rest it = skipWs body ++ rest₀⦄ anyCore
-      ⦃fun j it' => Delimited (rest it') → rest it' = skipWs rest₀ ∧ Value.Equiv j.toValue v; fun _ _ => True⦄ := by
+      ⦃fun j it' => Delimited (rest it') → rest it' = skipWs rest₀ ∧ Value.Equiv j.toValue v;
+        fun _ _ => True⦄ := by
   refine triple_may_throw (anyCore_complete_aux h rest₀ hd) ?_
   intro j it' hc hdel
   obtain ⟨h1, -, h3⟩ := hc (Or.inr hdel)
@@ -1395,7 +1401,8 @@ succeeds; whenever it succeeds the datum is well-formed and, in strict mode, den
 the text. -/
 theorem any_complete {m : Mode} {L : Limits} {cs : List Char} {v : Value} (h : JsonText m L cs v) :
     ⦃fun it => rest it = cs⦄ JsonLib.Json.Parser.any
-      ⦃fun j _ => j.WF ∧ (m = .strict → Value.Equiv j.toValue v); fun _ _ => ¬ Limits.Weaker L implLimits⦄ := by
+      ⦃fun j _ => j.WF ∧ (m = .strict → Value.Equiv j.toValue v);
+        fun _ _ => ¬ Limits.Weaker L implLimits⦄ := by
   obtain ⟨w₁, body, w₂, hw₁, hw₂, rfl, hb⟩ := h
   have hany := anyCore_complete_aux hb w₂ (Delimited.of_ws hw₂)
   have e1 : skipWs (w₁ ++ body ++ w₂) = skipWs body ++ w₂ := by
@@ -1405,7 +1412,8 @@ theorem any_complete {m : Mode} {L : Limits} {cs : List Char} {v : Value} (h : J
   vcgen [hany]
   all_goals (simp_all)
   -- `eof` fails: within the limits the remaining input would be `skipWs w₂ = []`
-  · rename_i hA hne
+  · have hA := ‹AnyComp _ _ _ _ _ _›
+    have hne := ‹¬_ = [] ∧ _›
     intro hok
     have := (hA (Or.inl hok)).1
     rw [e2] at this
@@ -1435,7 +1443,8 @@ theorem parse_equiv_of_strict' {L : Limits} {cs : List Char} {v : Value} {j : Js
   have hspec := triple_may_throw (any_complete h) (fun _ _ hq => hq)
   have hspec' : ⦃fun it => rest it = (String.ofList cs).toList⦄ JsonLib.Json.Parser.any
       ⦃fun j it' => (fun (j : JsonLib.Json) (_ : List Char) =>
-        j.WF ∧ (Mode.strict = Mode.strict → Value.Equiv j.toValue v)) j (rest it'); fun _ _ => True⦄ := by
+        j.WF ∧ (Mode.strict = Mode.strict → Value.Equiv j.toValue v)) j (rest it');
+          fun _ _ => True⦄ := by
     rw [String.toList_ofList]
     exact hspec
   obtain ⟨_, -, he⟩ := run_ok_sound (p := JsonLib.Json.Parser.any)

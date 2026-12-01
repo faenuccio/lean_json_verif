@@ -376,10 +376,22 @@ theorem Spec.isEof_rest (cs : List Char) :
 The parsers branch on Boolean tests such as `c == '"'` or `'0' <= c && c <= '9'`. `vcgen`
 rewrites the hypotheses it introduces (path conditions and postconditions) with the
 `@[vcgen_simp]` set, which with these lemmas turns `(c == '"') = true` into the proposition
-`c = '"'` and `(decide ('0' ≤ c) && decide (c ≤ '9')) = true` into `'0' ≤ c ∧ c ≤ '9'`, the forms
-in which the case analysis of the proofs is done. -/
+`c = '"'`, and `(decide ('0' ≤ c) && decide (c ≤ '9')) = true` into `'0' ≤ c ∧ c ≤ '9'`,
+which `isDigit_fold` then folds into `IsDigit c`: the forms in which the case analysis of the
+proofs is done.
 
-attribute [vcgen_simp] beq_iff_eq Bool.and_eq_true Bool.or_eq_true decide_eq_true_eq
+The tags are `scoped`: they are active only where this namespace is open, that is, in the proofs
+about the parser, and do not change `vcgen` for any other importer. -/
+
+attribute [scoped vcgen_simp] beq_iff_eq Bool.and_eq_true Bool.or_eq_true decide_eq_true_eq
+
+/-- The digit test of the parser, folded into the predicate of the grammar. -/
+@[scoped vcgen_simp]
+theorem isDigit_fold (c : Char) : ('0' ≤ c ∧ c ≤ '9') = IsDigit c := rfl
+
+/-- The test for a nonzero digit, folded likewise. -/
+@[scoped vcgen_simp]
+theorem isDigit19_fold (c : Char) : ('1' ≤ c ∧ c ≤ '9') = IsDigit19 c := rfl
 
 /-! ### `Parser.run` -/
 
@@ -440,7 +452,8 @@ example (it : Sigma String.Pos) (h : rest it = "nul".toList) :
 /-- The total-correctness forms, passed explicitly, for an input of known shape: their
 parameters are left as goals, which the hypotheses about the input instantiate. -/
 example (cs : List Char) :
-    ⦃fun it => rest it = 'a' :: 'b' :: cs⦄ (do let c ← Parsec.any; Parsec.skip; pure c : Parser Char)
+    ⦃fun it => rest it = 'a' :: 'b' :: cs⦄
+      (do let c ← Parsec.any; Parsec.skip; pure c : Parser Char)
       ⦃fun r it' => r = 'a' ∧ rest it' = cs⦄ := by
   vcgen [Spec.any_cons, Spec.skip_cons]
   all_goals assumption

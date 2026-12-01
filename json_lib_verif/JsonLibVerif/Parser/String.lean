@@ -122,19 +122,20 @@ is empty or does not start with a hexadecimal digit. -/
 @[spec]
 theorem Spec.hexChar_rest (cs : List Char) :
     ⦃fun it => rest it = cs⦄ JsonLib.Json.Parser.hexChar
-      ⦃fun v it' => ∃ c, cs = c :: rest it' ∧ IsHexDig c ∧ v.toNat = hexVal c; fun _ _ => ∀ c cs', cs = c :: cs' → ¬ IsHexDig c⦄ := by
+      ⦃fun v it' => ∃ c, cs = c :: rest it' ∧ IsHexDig c ∧ v.toNat = hexVal c;
+        fun _ _ => ∀ c cs', cs = c :: cs' → ¬ IsHexDig c⦄ := by
   rw [JsonLib.Json.Parser.hexChar.eq_1]
   vcgen
-  all_goals (simp_all [isHexDig_iff, Char.le_def, UInt32.le_iff_toNat_le])
-  · rename_i hcs _ hd
-    subst hcs
+  all_goals (simp_all [isHexDig_iff, IsDigit, Char.le_def, UInt32.le_iff_toNat_le])
+  · obtain rfl := ‹c :: rest _ = cs›
+    have hd := ‹48 ≤ c.toNat ∧ c.toNat ≤ 57›
     exact ⟨c, rfl, Or.inl hd, by rw [hexVal_digit hd.1 hd.2]; exact toNat_sub_digit hd.1 hd.2⟩
-  · rename_i hcs _ _ hd
-    subst hcs
+  · obtain rfl := ‹c :: rest _ = cs›
+    have hd := ‹97 ≤ c.toNat ∧ c.toNat ≤ 102›
     exact ⟨c, rfl, Or.inr (Or.inl hd), by
       rw [hexVal_lower hd.1 hd.2]; exact toNat_sub_lower hd.1 hd.2⟩
-  · rename_i hcs _ _ _ hd
-    subst hcs
+  · obtain rfl := ‹c :: rest _ = cs›
+    have hd := ‹65 ≤ c.toNat ∧ c.toNat ≤ 70›
     exact ⟨c, rfl, Or.inr (Or.inr hd), by
       rw [hexVal_upper hd.1 hd.2]; exact toNat_sub_upper hd.1 hd.2⟩
 
@@ -315,6 +316,39 @@ theorem isHexDig_of_eq_d {c : Char} (h : c = 'd' ∨ c = 'D') : IsHexDig c := by
   · exact isHexDig_d
   · exact isHexDig_D
 
+/-- What a successful run of `finishSurrogatePair` establishes about its input `cs`, stated with
+the facts in the order of the program: the characters `\`, `u` and `d`/`D`, three hexadecimal
+digits, and the test of their value. Each fact mentions the position the previous one reached, so
+the arguments can be supplied by `‹_›`. -/
+private theorem finishSurrogatePair_shape {s₀ s₁ s₂ s₃ s₄ s₅ s₆ : Sigma String.Pos}
+    {cs : List Char} {c₁ c₂ c₃ : Char} {u₂ u₃ u₄ : UInt16}
+    (heq : rest s₀ = cs) (hr₁ : rest s₀ = c₁ :: rest s₁) (hbs : ¬ (c₁ != '\\') = true)
+    (hr₂ : rest s₁ = c₂ :: rest s₂) (hu : ¬ (c₂ != 'u') = true)
+    (hr₃ : rest s₂ = c₃ :: rest s₃) (hdD : ¬ ((c₃ != 'd') = true ∧ (c₃ != 'D') = true))
+    (he₁ : ∃ c, rest s₃ = c :: rest s₄ ∧ IsHexDig c ∧ u₂.toNat = hexVal c)
+    (he₂ : ∃ c, rest s₄ = c :: rest s₅ ∧ IsHexDig c ∧ u₃.toNat = hexVal c)
+    (he₃ : ∃ c, rest s₅ = c :: rest s₆ ∧ IsHexDig c ∧ u₄.toNat = hexVal c)
+    (hge : ¬ (u₂ <<< 8 ||| u₃ <<< 4 ||| u₄) < 3072) : StartsWithLowSurrogateEscape cs := by
+  obtain ⟨d₁, hc₁, hh₁, hv₁⟩ := he₁
+  obtain ⟨d₂, hc₂, hh₂, hv₂⟩ := he₂
+  obtain ⟨d₃, hc₃, hh₃, hv₃⟩ := he₃
+  have hb₁ : u₂.toNat < 16 := by rw [hv₁]; exact hexVal_lt hh₁
+  have hb₂ : u₃.toNat < 16 := by rw [hv₂]; exact hexVal_lt hh₂
+  have hb₃ : u₄.toNat < 16 := by rw [hv₃]; exact hexVal_lt hh₃
+  have hor := toNat_or3 u₂ u₃ u₄ hb₁ hb₂ hb₃
+  have key : 3072 ≤ (hexVal d₁ * 16 + hexVal d₂) * 16 + hexVal d₃ := by
+    rw [← hv₁, ← hv₂, ← hv₃, ← hor]
+    exact Nat.le_of_not_lt (fun hlt => hge (UInt16.lt_iff_toNat_lt.2 hlt))
+  have hdD' : c₃ = 'd' ∨ c₃ = 'D' := by
+    by_cases h : c₃ = 'd'
+    · exact Or.inl h
+    · exact Or.inr (by simpa [h] using hdD)
+  have hha := isHexDig_of_eq_d hdD'
+  rw [← heq, hr₁, eq_of_not_bne hbs, hr₂, eq_of_not_bne hu, hr₃, hc₁, hc₂, hc₃,
+    startsWithLowSurrogateEscape_iff]
+  exact ⟨_, d₁, d₂, d₃, _, rfl, hha, hh₁, hh₂, hh₃,
+    (isLowSurrogate_hex4_iff hha hh₁ hh₂ hh₃).2 ⟨hdD', key⟩⟩
+
 /-- `finishSurrogatePair hi` fails on every input that does not begin with a low surrogate
 escape. It is called inside `Parsec.attempt`, so the position of the failure does not matter. -/
 theorem Spec.finishSurrogatePair_not (hi : UInt16) (cs : List Char)
@@ -326,28 +360,7 @@ theorem Spec.finishSurrogatePair_not (hi : UInt16) (cs : List Char)
   -- every failure of `finishSurrogatePair` satisfies the trivial failure postcondition, and
   -- `vcgen` discharges those; the one remaining goal: a success would exhibit a low surrogate
   -- escape
-  rename_i _ heq _ _ hr1 hbs _ _ hr2 hu _ hr3 hdD _ he1 _ he2 _ he3 hge _
-  obtain ⟨c1, hc1, hh1, hv1⟩ := he1
-  obtain ⟨c2, hc2, hh2, hv2⟩ := he2
-  obtain ⟨c3, hc3, hh3, hv3⟩ := he3
-  have hb1 : u2.toNat < 16 := by rw [hv1]; exact hexVal_lt hh1
-  have hb2 : u3.toNat < 16 := by rw [hv2]; exact hexVal_lt hh2
-  have hb3 : u4.toNat < 16 := by rw [hv3]; exact hexVal_lt hh3
-  have hor := toNat_or3 u2 u3 u4 hb1 hb2 hb3
-  have key : 3072 ≤ (hexVal c1 * 16 + hexVal c2) * 16 + hexVal c3 := by
-    rw [← hv1, ← hv2, ← hv3, ← hor]
-    exact Nat.le_of_not_lt (fun hlt => hge (UInt16.lt_iff_toNat_lt.2 hlt))
-  have hdD' : c = 'd' ∨ c = 'D' := by
-    by_cases h : c = 'd'
-    · exact Or.inl h
-    · exact Or.inr (by simpa [h] using hdD)
-  have hha := isHexDig_of_eq_d hdD'
-  refine hcs ?_
-  rw [← heq, hr1, eq_of_not_bne hbs, hr2, eq_of_not_bne hu, hr3, hc1, hc2, hc3,
-    startsWithLowSurrogateEscape_iff]
-  exact ⟨_, c1, c2, c3, _, rfl, hha, hh1, hh2, hh3,
-    (isLowSurrogate_hex4_iff hha hh1 hh2 hh3).2 ⟨hdD', key⟩⟩
-
+  exact hcs (finishSurrogatePair_shape ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›)
 
 /-- Total-correctness form of `Spec.hexChar_rest` for an input that starts with a known
 hexadecimal digit: `hexChar` then cannot fail. It is not registered as a specification, because
@@ -510,51 +523,34 @@ theorem Spec.finishSurrogatePair_escape (hi : UInt16) (hhi : IsHighSurrogate hi.
   vcgen
   all_goals (simp_all)
   -- the remaining digits are hexadecimal, so `hexChar` cannot fail
-  · rename_i e1 hfail
-    obtain ⟨hs1, -⟩ := hexFirst e1
-    exact hfail x (d :: tl) hs1 hx
-  · rename_i e1 e2 hfail
-    obtain ⟨hs1, -⟩ := hexFirst e1
-    obtain ⟨hs2, -⟩ := hexOne e2 hs1
-    exact hfail d tl hs2 hd
+  · exact hexFail1 ‹_› ‹_› hx
+  · exact hexFail2 ‹_› ‹_› ‹_› hd
   -- the last three digits are at least `0xC00`, so the test `val < 3072` fails
-  · rename_i e1 e2 e3 hlt
-    obtain ⟨hs1, hv1⟩ := hexFirst e1
-    obtain ⟨hs2, hv2⟩ := hexOne e2 hs1
-    obtain ⟨hs3, hv3⟩ := hexOne e3 hs2
+  · obtain ⟨-, hv1, hv2, hv3⟩ := hexChain3 ‹_› ‹_› ‹_›
     have hor := toNat_or3 _ _ _ (by rw [hv1]; exact hexVal_lt hb) (by rw [hv2]; exact hexVal_lt hx)
       (by rw [hv3]; exact hexVal_lt hd)
     have key : (hexVal b * 16 + hexVal x) * 16 + hexVal d < 3072 := by
       rw [← hv1, ← hv2, ← hv3, ← hor]
-      exact UInt16.lt_iff_toNat_lt.1 hlt
+      exact ‹(_ : Nat) < 3072›
     omega
   -- the pair is read, the input that remains is `tl` …
-  · rename_i e1 e2 e3 _ _
-    obtain ⟨hs1, -⟩ := hexFirst e1
-    obtain ⟨hs2, -⟩ := hexOne e2 hs1
-    exact (hexOne e3 hs2).1
+  · exact (hexChain3 ‹_› ‹_› ‹_›).1
   -- … and its scalar value is `surrogateVal`
-  · rename_i e1 e2 e3 _
-    obtain ⟨hs1, hv1⟩ := hexFirst e1
-    obtain ⟨hs2, hv2⟩ := hexOne e2 hs1
-    obtain ⟨-, hv3⟩ := hexOne e3 hs2
+  · obtain ⟨-, hv1, hv2, hv3⟩ := hexChain3 ‹_› ‹_› ‹_›
     exact char_eq_ofNat (charVal_eq hi hhi hva hb hx hd hv1 hv2 hv3 hge)
   -- the scalar value of a pair is always a valid one
-  · rename_i e1 e2 e3 _ hinv
-    obtain ⟨hs1, hv1⟩ := hexFirst e1
-    obtain ⟨hs2, hv2⟩ := hexOne e2 hs1
-    obtain ⟨-, hv3⟩ := hexOne e3 hs2
+  · obtain ⟨-, hv1, hv2, hv3⟩ := hexChain3 ‹_› ‹_› ‹_›
     have hcv := charVal_eq hi hhi hva hb hx hd hv1 hv2 hv3 hge
     obtain ⟨hlow, hhigh⟩ := surrogateVal_bounds hhi hlo
     simp_all +zetaDelta
     omega
-
 /-- The alternation of the `\uXXXX` branch of `escapedChar` for a high surrogate: either the
 low surrogate escape of a pair follows and is consumed, or nothing is consumed and U+FFFD is
 returned, and then no low surrogate escape follows. -/
 theorem Spec.attempt_finishSurrogatePair (v : UInt16) (hv : IsHighSurrogate v.toNat)
     (cs : List Char) :
-    ⦃fun it => rest it = cs⦄ (Std.Internal.Parsec.attempt (JsonLib.Json.Parser.finishSurrogatePair v) <|>
+    ⦃fun it => rest it = cs⦄
+      (Std.Internal.Parsec.attempt (JsonLib.Json.Parser.finishSurrogatePair v) <|>
         pure '�')
       ⦃fun c it' => (∃ u₂ lo, cs = u₂ ++ rest it' ∧ UEscape u₂ lo ∧ IsLowSurrogate lo ∧
           c = Char.ofNat (surrogateVal v.toNat lo)) ∨
@@ -577,7 +573,8 @@ theorem Spec.finishSurrogatePair_strong (v : UInt16) (hv : IsHighSurrogate v.toN
     (cs : List Char) :
     ⦃fun it => rest it = cs⦄ (JsonLib.Json.Parser.finishSurrogatePair v)
       ⦃fun c it' => ∃ u₂ lo, cs = u₂ ++ rest it' ∧ UEscape u₂ lo ∧ IsLowSurrogate lo ∧
-            c = Char.ofNat (surrogateVal v.toNat lo); fun _ _ => ¬ StartsWithLowSurrogateEscape cs⦄ := by
+            c = Char.ofNat (surrogateVal v.toNat lo);
+              fun _ _ => ¬ StartsWithLowSurrogateEscape cs⦄ := by
   refine triple_iff.2 fun it hit => ?_
   by_cases hs : StartsWithLowSurrogateEscape cs
   · obtain ⟨a, b, c, d, tl, heq, ha, hb, hc, hd, hlo⟩ := startsWithLowSurrogateEscape_iff.1 hs
@@ -718,56 +715,54 @@ theorem escapedChar_sound (cs : List Char) :
   vcgen [hstrong]
   all_goals (simp_all)
   -- the eight two-character escapes
-  · rename_i hcs _ _
-    exact ⟨['\\'], hcs.symm, escapeDenotes_simple (by decide) _⟩
-  · rename_i hcs _ _
-    exact ⟨['"'], hcs.symm, escapeDenotes_simple (by decide) _⟩
-  · rename_i hcs _ _
-    exact ⟨['/'], hcs.symm, escapeDenotes_simple (by decide) _⟩
-  · rename_i hcs _ _
-    exact ⟨['b'], hcs.symm, escapeDenotes_simple (by decide) _⟩
-  · rename_i hcs _ _
-    exact ⟨['f'], hcs.symm, escapeDenotes_simple (by decide) _⟩
-  · rename_i hcs _ _
-    exact ⟨['n'], hcs.symm, escapeDenotes_simple (by decide) _⟩
-  · rename_i hcs _ _
-    exact ⟨['r'], hcs.symm, escapeDenotes_simple (by decide) _⟩
-  · rename_i hcs _ _
-    exact ⟨['t'], hcs.symm, escapeDenotes_simple (by decide) _⟩
+  · exact ⟨['\\'], ‹_ :: rest _ = cs›.symm, escapeDenotes_simple (by decide) _⟩
+  · exact ⟨['"'], ‹_ :: rest _ = cs›.symm, escapeDenotes_simple (by decide) _⟩
+  · exact ⟨['/'], ‹_ :: rest _ = cs›.symm, escapeDenotes_simple (by decide) _⟩
+  · exact ⟨['b'], ‹_ :: rest _ = cs›.symm, escapeDenotes_simple (by decide) _⟩
+  · exact ⟨['f'], ‹_ :: rest _ = cs›.symm, escapeDenotes_simple (by decide) _⟩
+  · exact ⟨['n'], ‹_ :: rest _ = cs›.symm, escapeDenotes_simple (by decide) _⟩
+  · exact ⟨['r'], ‹_ :: rest _ = cs›.symm, escapeDenotes_simple (by decide) _⟩
+  · exact ⟨['t'], ‹_ :: rest _ = cs›.symm, escapeDenotes_simple (by decide) _⟩
   -- `\uXXXX` below `0xD800`
-  · rename_i hlt hcs _ _ e1 e2 e3 e4
-    obtain ⟨a, b, c, d, hchain, hu, hval⟩ := hexFour e1 e2 e3 e4
+  · have hcs := ‹_ :: rest _ = cs›
+    obtain ⟨a, b, c, d, hchain, hu, hval⟩ :=
+      hexFour (u1 := u1) (u2 := u2) (u3 := u3) (u4 := u4) ‹_› ‹_› ‹_› ‹_›
     refine ⟨['u', a, b, c, d], ?_, escapeDenotes_unicode hu
-      (not_isSurrogate_of_lt hval hlt) (char_val_eq_ofNat hval _) _⟩
+      (not_isSurrogate_of_lt hval ‹val < 55296›) (char_val_eq_ofNat hval _) _⟩
     simp [← hcs, hchain]
   -- a high surrogate not followed by a low one
-  · rename_i hcs _ _ e1 e2 e3 e4 hge _ hlt hnot
-    obtain ⟨a, b, c, d, hchain, hu, hval⟩ := hexFour e1 e2 e3 e4
+  · have hcs := ‹_ :: rest _ = cs›
+    obtain ⟨a, b, c, d, hchain, hu, hval⟩ :=
+      hexFour (u1 := u1) (u2 := u2) (u3 := u3) (u4 := u4) ‹_› ‹_› ‹_› ‹_›
     refine ⟨['u', a, b, c, d], ?_, escapeDenotes_loneHigh _ hu
-      (isHighSurrogate_of_bounds hval hge hlt) hnot⟩
+      (isHighSurrogate_of_bounds hval ‹55296 ≤ val› ‹val < 56320›)
+      ‹¬StartsWithLowSurrogateEscape _›⟩
     simp [← hcs, hchain]
   -- a surrogate pair
-  · rename_i hcs _ _ e1 e2 e3 e4 hge _ hlt hpair
-    obtain ⟨a, b, c, d, hchain, hu, hval⟩ := hexFour e1 e2 e3 e4
-    obtain ⟨u₂, hu₂, lo, h2, hlo, hch⟩ := hpair
+  · have hcs := ‹_ :: rest _ = cs›
+    obtain ⟨a, b, c, d, hchain, hu, hval⟩ :=
+      hexFour (u1 := u1) (u2 := u2) (u3 := u3) (u4 := u4) ‹_› ‹_› ‹_› ‹_›
+    obtain ⟨u₂, hu₂, lo, h2, hlo, hch⟩ := ‹∃ u₂, _ = u₂ ++ _ ∧ _›
     refine ⟨['u', a, b, c, d] ++ u₂, ?_, ?_⟩
     · simp [← hcs, hchain, hu₂]
-    · exact escapeDenotes_pair hu h2 (isHighSurrogate_of_bounds hval hge hlt) hlo
+    · exact escapeDenotes_pair hu h2
+        (isHighSurrogate_of_bounds hval ‹55296 ≤ val› ‹val < 56320›) hlo
         (hch.trans (congrArg (fun n => Char.ofNat (surrogateVal n lo)) hval)) _
   -- the side condition of `Spec.finishSurrogatePair_strong`
-  · rename_i hge _ hlt
-    exact isHighSurrogate_of_bounds rfl hge hlt
+  · exact isHighSurrogate_of_bounds rfl ‹55296 ≤ val› ‹val < 56320›
   -- a low surrogate
-  · rename_i hcs _ _ e1 e2 e3 e4 _ hlt57 hge56
-    obtain ⟨a, b, c, d, hchain, hu, hval⟩ := hexFour e1 e2 e3 e4
+  · have hcs := ‹_ :: rest _ = cs›
+    obtain ⟨a, b, c, d, hchain, hu, hval⟩ :=
+      hexFour (u1 := u1) (u2 := u2) (u3 := u3) (u4 := u4) ‹_› ‹_› ‹_› ‹_›
     refine ⟨['u', a, b, c, d], ?_, escapeDenotes_loneLow _ hu
-      (isLowSurrogate_of_bounds hval hge56 hlt57) _⟩
+      (isLowSurrogate_of_bounds hval ‹56320 ≤ val› ‹val < 57344›) _⟩
     simp [← hcs, hchain]
   -- `\uXXXX` at least `0xE000`
-  · rename_i hnlt57 hcs _ _ e1 e2 e3 e4 _
-    obtain ⟨a, b, c, d, hchain, hu, hval⟩ := hexFour e1 e2 e3 e4
+  · have hcs := ‹_ :: rest _ = cs›
+    obtain ⟨a, b, c, d, hchain, hu, hval⟩ :=
+      hexFour (u1 := u1) (u2 := u2) (u3 := u3) (u4 := u4) ‹_› ‹_› ‹_› ‹_›
     refine ⟨['u', a, b, c, d], ?_, escapeDenotes_unicode hu
-      (not_isSurrogate_of_not_lt hval hnlt57) (char_val_eq_ofNat hval _) _⟩
+      (not_isSurrogate_of_not_lt hval ‹¬val < 57344›) (char_val_eq_ofNat hval _) _⟩
     simp [← hcs, hchain]
 
 
@@ -959,43 +954,43 @@ private theorem strCore_sound_aux : ∀ (n : Nat) (cs : List Char), cs.length �
     vcgen [escapedChar_sound, ih]
     all_goals (simp_all)
     -- the closing quotation mark: the empty sequence of `char` productions
-    · rename_i hp _ _
-      refine ⟨[], ?_, [], CharsText.nil, by simp⟩
-      have hh := hp.2
+    · refine ⟨[], ?_, [], CharsText.nil, by simp⟩
+      have hh := ‹_ ∧ cs.head? = some '"'›.2
       cases cs <;> simp_all
     -- an escape: the derivation of the remainder is extended by `EscapeDenotes`
-    · rename_i ec _ _ _ _ hcs2 _ _ _ hesc hind
-      obtain ⟨u, hu1, hu2⟩ := hesc
-      obtain ⟨body, hb1, t, hb2, hb3⟩ := hind
-      refine ⟨'\\' :: (u ++ body), ?_, ec :: t, hu2 body t ⟨_, hb1.symm⟩ hb2, ?_⟩
+    · have hcs2 := ‹'\\' :: rest _ = cs ∧ _›
+      obtain ⟨u, hu1, hu2⟩ := ‹∃ u, _ = u ++ _ ∧ EscapeDenotes u _ _›
+      obtain ⟨body, hb1, t, hb2, hb3⟩ := ‹∃ body, _ = body ++ '"' :: _ ∧ _›
+      refine ⟨'\\' :: (u ++ body), ?_, _ :: t, hu2 body t ⟨_, hb1.symm⟩ hb2, ?_⟩
       · rw [← hcs2.1, hu1, hb1]
         simp
       · rw [hb3, ← String.toList_inj]
         simp
     -- the measure decreases across the escape
-    · rename_i hcs2 _ _ _ hesc
-      obtain ⟨u, hu1, -⟩ := hesc
+    · have hcs2 := ‹'\\' :: rest _ = cs ∧ _›
+      obtain ⟨u, hu1, -⟩ := ‹∃ u, _ = u ++ _ ∧ EscapeDenotes u _ _›
       have l1 := congrArg List.length hcs2.1
       have l2 := congrArg List.length hu1
       simp only [List.length_cons, List.length_append] at l1 l2
       omega
     -- an `unescaped` character
-    · rename_i hcs2 hq _ hbs hrange hind
-      obtain ⟨body, hb1, t, hb2, hb3⟩ := hind
+    · have hcs2 := ‹c :: rest _ = cs ∧ _›
+      have hq := ‹¬_ = '"'›
+      have hrange := ‹32 ≤ c.val ∧ _›
+      obtain ⟨body, hb1, t, hb2, hb3⟩ := ‹∃ body, _ = body ++ '"' :: _ ∧ _›
       have hhead := hcs2.2
       rw [← hcs2.1] at hhead
       simp only [List.head?_cons, Option.some.injEq] at hhead
       have hun : IsUnescaped c :=
         ⟨by simpa using UInt32.le_iff_toNat_le.1 hrange.1, fun h => hq (by rw [← hhead]; exact h),
-          hbs⟩
+          ‹¬c = '\\'›⟩
       refine ⟨c :: body, ?_, c :: t, CharsText.unescaped hun hb2, ?_⟩
       · rw [← hcs2.1, hb1]
         simp
       · rw [hb3, ← String.toList_inj]
         simp
     -- the measure decreases across an `unescaped` character
-    · rename_i hcs2 _ _ _ _
-      have l1 := congrArg List.length hcs2.1
+    · have l1 := congrArg List.length ‹c :: rest _ = cs ∧ _›.1
       simp only [List.length_cons] at l1
       omega
 
@@ -1019,14 +1014,21 @@ theorem strCore_complete {m : Mode} {body t : List Char} (h : CharsText m body t
     rw [strCore.eq_1]
     vcgen (errorOnMissingSpec := false)
     all_goals (simp_all [← String.toList_inj])
-    all_goals (exfalso; grind)
+    -- the quotation mark is read, so the branch of another character is impossible
+    all_goals exact absurd ‹_ ∧ '"' = _›.2.symm ‹¬_ = '"'›
   | @unescaped c cs t hc _ ih =>
     rw [strCore.eq_1]
     vcgen (errorOnMissingSpec := false) [ih]
     all_goals (simp_all [IsUnescaped, UInt32.le_iff_toNat_le,
       char_toNat_le, ← String.toList_inj, String.toList_append, String.toList_ofList,
       String.toList_push])
-    all_goals (exfalso; grind)
+    -- the character read is the `unescaped` one: the branch of the reverse solidus and the
+    -- branch of a control character are impossible
+    all_goals
+      first
+        | omega
+        | obtain ⟨⟨h1, -⟩, h2⟩ := ‹((_ : Char) = _ ∧ _) ∧ (_ : Char) = _›
+          exact absurd (h1.trans h2).symm ‹_ ∧ ¬_ = '\\'›.2
   | @escape e c cs t he _ ih =>
     have hesc := escapedChar_complete_simple he (cs ++ '"' :: rest₀)
     rw [strCore.eq_1]
@@ -1100,7 +1102,8 @@ private theorem triple_mono' {α : Type} {p : Parser α} {P : Sigma String.Pos �
 /-- Soundness of `str` (`strCore ""`), the parser of a string body. -/
 theorem str_sound (cs : List Char) :
     ⦃fun it => rest it = cs⦄ str
-      ⦃fun r it' => ∃ body, cs = body ++ '"' :: rest it' ∧ CharsText .liberal body r.toList; fun _ _ => True⦄ := by
+      ⦃fun r it' => ∃ body, cs = body ++ '"' :: rest it' ∧ CharsText .liberal body r.toList;
+        fun _ _ => True⦄ := by
   refine triple_mono' (strCore_sound cs "") (fun r it' hr => ?_)
   obtain ⟨body, t, h1, h2, h3⟩ := hr
   refine ⟨body, h1, ?_⟩

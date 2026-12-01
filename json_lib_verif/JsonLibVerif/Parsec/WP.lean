@@ -4,16 +4,17 @@ Weakest-precondition reasoning for `Std.Internal.Parsec`.
 A parser `Parsec ι α` is a function `ι → ParseResult α ι` and is isomorphic to the exception
 state monad `EStateM Parsec.Error ι`. The toolchain provides neither a `LawfulMonad` instance nor
 a weakest-precondition (WP) interpretation of it in the program logic `Std.WP`, so the
-verification-condition generator `vcgen` cannot be used on parsers out of the box. This file
-supplies
+verification-condition generator `vcgen` cannot be used on parsers out of the box.
+
+This file supplies:
 
 * `LawfulMonad (Parsec ι)`;
 * `WP (Parsec ι α) α (ι → Prop) (Parsec.Error → ι → Prop)` and `WPMonad`, modelled on the
   instances for `EStateM` (`Std.WP.Monad.Instances`). An assertion is a predicate on the input
   `ι`; a specification `⦃pre⦄ p ⦃post; eposts⦄` has a success postcondition
-  `post : α → ι → Prop` and a failure postcondition `eposts : Parsec.Error → ι → Prop`, both of
-  which see the input position at which the parser stopped. When `eposts` is omitted it is `⊥`
-  (the parser does not fail), which is total correctness;
+  `post : α → ι → Prop` and a failure postcondition `eposts : Parsec.Error → ι → Prop`,
+  both of which see the input position at which the parser stopped. When `eposts` is omitted
+  it is `⊥` (the parser does not fail), which is total correctness;
 * `@[spec]` Hoare-triple lemmas for the primitive parsers of `Std.Internal.Parsec.Basic`
   (`fail`, `any`, `peek!`, `peek?`, `skip`, `eof`, `isEof`, `attempt`, `notFollowedBy`) and for
   the alternation `attempt p <|> q`, generic over the input type `ι` through the class `Input`;
@@ -297,12 +298,11 @@ example (it₀ : ι) : ⦃fun it => it = it₀ ∧ Input.hasNext it⦄
     (do let c ← Parsec.peek!; Parsec.skip; pure c : Parsec ι elem)
     ⦃fun c it' => ∃ h : Input.hasNext it₀, c = Input.curr' it₀ h ∧ it' = Input.next' it₀ h⦄ := by
   vcgen
-  rename_i hn
+  have hn : Input.hasNext it₀ = true := ‹_›
   rw [dite_eq_left hn, binderNameHint]
   refine triple_iff.1 ?_ it₀ rfl
   vcgen
-  rename_i hn'
-  subst hn'
+  subst_vars
   rw [dite_eq_left hn, binderNameHint, wp_apply]
   exact ⟨hn, rfl, rfl⟩
 
