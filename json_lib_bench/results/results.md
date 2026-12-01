@@ -2,11 +2,12 @@
 
 - Lean 4.37.0-rc1, compiled executable
 - CPU: 12th Gen Intel(R) Core(TM) i7-12700
-- stack limit (soft, hard, unit): 8388608              unlimited            bytes
-- each time is the median of 7 samples after a warm-up; a sample is a batch of calls lasting at least about 10 ms, divided by the number of calls (3 samples if the warm-up took more than 2 s, the warm-up alone if more than 10 s); a doubling series stops for a library and operation once a time exceeds 10 s
+- stack of each child's main thread (LEAN_STACK_SIZE_KB): runtime default (1 GiB)
+- cap on each child's address space: 6 GB (prlimit --as)
+- each time is the median of 7 samples after a warm-up; a sample is a batch of calls lasting at least about 10 ms, divided by the number of calls (3 samples if the first call took more than 2 s, the first call alone if more than 10 s); a doubling series stops for a library and operation once a time exceeds 10 s or a child crashes
+- a parse time includes freeing the parsed value, for both libraries
 - MB/s is input bytes per second for `parse` and output bytes per second for the printers; 1 MB = 10^6 bytes
-- peak MB is the peak resident set size of the child process (input and value included); (+op) is its growth during the timed runs
-- each child process runs with its address space capped at 6 GB (0: no cap), so that a runaway case fails alone
+- peak MB is the peak resident set size of the child process (input and value included); (+op) is its growth during the timed calls
 
 ### files
 
@@ -97,110 +98,110 @@
 
 | case | input | op | JsonLib ms | core ms | core ÷ JsonLib | JsonLib MB/s | core MB/s | JsonLib peak MB (+op) | core peak MB (+op) |
 |---|--:|---|--:|--:|--:|--:|--:|--:|--:|
-| exp-1e4300 | 6 B | parse | 0.0042 | 0.0056 | 1.33 | 1.4 | 1.1 | 70 (+0) | 70 (+0) |
-| exp-1e4300 | 6 B | compress | 4.33 | 4.26 | 0.98 | 1.0 | 1.0 | 70 (+0) | 71 (+0) |
-| exp-1e4300 | 6 B | pretty | 4.27 | 4.35 | 1.02 | 1.0 | 1.0 | 70 (+0) | 70 (+0) |
-| exp-neg-1.5e+4300 | 10 B | parse | 0.0029 | 0.0029 | 1.02 | 3.5 | 3.4 | 69 (+0) | 70 (+0) |
-| exp-neg-1.5e+4300 | 10 B | compress | 4.54 | 4.41 | 0.97 | 0.9 | 1.0 | 70 (+0) | 71 (+0) |
-| exp-neg-1.5e+4300 | 10 B | pretty | 4.36 | 4.48 | 1.03 | 1.0 | 1.0 | 71 (+0) | 69 (+0) |
-| exp-1e4301 | 6 B | parse | rejected (0.0003) | 0.0046 |  |  | 1.3 | 71 (+0) | 70 (+0) |
-| exp-1e4301 | 6 B | compress | n/a (parse rejected) | 4.41 |  |  | 1.0 |  | 70 (+0) |
-| exp-1e4301 | 6 B | pretty | n/a (parse rejected) | 4.40 |  |  | 1.0 |  | 71 (+0) |
-| exp-1e100000 | 8 B | parse | rejected (0.0003) | 0.231 |  |  | 0.0 | 70 (+0) | 70 (+0) |
-| exp-1e100000 | 8 B | compress | n/a (parse rejected) | 1859 |  |  | 0.1 |  | 77 (+6) |
-| exp-1e100000 | 8 B | pretty | n/a (parse rejected) | 1817 |  |  | 0.1 |  | 76 (+6) |
-| exp-1e100001 | 8 B | parse | rejected (0.0004) | rejected (0.0002) |  |  |  | 71 (+0) | 70 (+0) |
+| exp-1e4300 | 6 B | parse | 0.00271 | 0.00276 | 1.02 | 2.2 | 2.2 | 69 (+0) | 70 (+0) |
+| exp-1e4300 | 6 B | compress | 4.19 | 4.16 | 0.99 | 1.0 | 1.0 | 73 (+2) | 72 (+2) |
+| exp-1e4300 | 6 B | pretty | 4.19 | 4.18 | 1.00 | 1.0 | 1.0 | 73 (+2) | 72 (+2) |
+| exp-neg-1.5e+4300 | 10 B | parse | 0.00281 | 0.00280 | 1.00 | 3.6 | 3.6 | 70 (+0) | 70 (+0) |
+| exp-neg-1.5e+4300 | 10 B | compress | 4.16 | 4.16 | 1.00 | 1.0 | 1.0 | 72 (+2) | 72 (+2) |
+| exp-neg-1.5e+4300 | 10 B | pretty | 4.16 | 4.16 | 1.00 | 1.0 | 1.0 | 72 (+2) | 72 (+2) |
+| exp-1e4301 | 6 B | parse | rejected (0.00021) | 0.00278 |  |  | 2.2 | 70 (+0) | 70 (+0) |
+| exp-1e4301 | 6 B | compress | n/a (parse rejected) | 4.33 |  |  | 1.0 |  | 72 (+2) |
+| exp-1e4301 | 6 B | pretty | n/a (parse rejected) | 4.33 |  |  | 1.0 |  | 73 (+2) |
+| exp-1e100000 | 8 B | parse | rejected (0.00024) | 0.230 |  |  | 0.0 | 70 (+0) | 70 (+0) |
+| exp-1e100000 | 8 B | compress | n/a (parse rejected) | 1779 |  |  | 0.1 |  | 76 (+6) |
+| exp-1e100000 | 8 B | pretty | n/a (parse rejected) | 1783 |  |  | 0.1 |  | 76 (+6) |
+| exp-1e100001 | 8 B | parse | rejected (0.00022) | rejected (0.00022) |  |  |  | 70 (+0) | 70 (+0) |
 | exp-1e100001 | 8 B | compress | n/a (parse rejected) | n/a (parse rejected) |  |  |  |  |  |
 | exp-1e100001 | 8 B | pretty | n/a (parse rejected) | n/a (parse rejected) |  |  |  |  |  |
-| exp-1e-4300 | 7 B | parse | 0.0001 | 0.0001 | 0.99 | 47.0 | 47.3 | 70 (+0) | 70 (+0) |
-| exp-1e-4300 | 7 B | compress | 0.0003 | 0.0003 | 0.98 | 66.4 | 67.7 | 70 (+0) | 70 (+0) |
-| exp-1e-4300 | 7 B | pretty | 0.0003 | 0.0003 | 1.00 | 59.4 | 59.4 | 69 (+0) | 69 (+0) |
-| exp-1e-1000000 | 10 B | parse | 0.0001 | 0.0002 | 1.46 | 89.3 | 61.0 | 70 (+0) | 69 (+0) |
-| exp-1e-1000000 | 10 B | compress | 0.0004 | 0.0003 | 0.62 | 47.5 | 76.0 | 69 (+0) | 69 (+0) |
-| exp-1e-1000000 | 10 B | pretty | 0.0003 | 0.0004 | 1.47 | 66.7 | 45.2 | 71 (+0) | 70 (+0) |
-| exp-1e-10^18 | 22 B | parse | 0.0001 | 0.0002 | 1.07 | 148.6 | 138.4 | 71 (+0) | 70 (+0) |
-| exp-1e-10^18 | 22 B | compress | 0.0005 | 0.0005 | 0.99 | 65.6 | 66.0 | 70 (+0) | 70 (+0) |
-| exp-1e-10^18 | 22 B | pretty | 0.0006 | 0.0008 | 1.40 | 57.2 | 40.9 | 70 (+0) | 70 (+0) |
-| exp-1e-(10^4 digits) | 10 kB | parse | 5.44 | 5.36 | 0.98 | 1.8 | 1.9 | 70 (+0) | 70 (+0) |
-| exp-1e-(10^4 digits) | 10 kB | compress | 19.5 | 20.2 | 1.04 | 0.5 | 0.5 | 74 (+4) | 75 (+4) |
-| exp-1e-(10^4 digits) | 10 kB | pretty | 19.6 | 21.0 | 1.07 | 0.5 | 0.5 | 75 (+4) | 74 (+4) |
-| exp-arr-1e4300x10000 | 70 kB | parse | 34.8 | 34.7 | 1.00 | 2.0 | 2.0 | 90 (+21) | 91 (+20) |
-| exp-arr-1e4300x10000 | 70 kB | compress | 43420 (1 run) | 42992 (1 run) | 0.99 | 1.0 | 1.0 | 163 (+72) | 164 (+72) |
-| exp-arr-1e4300x10000 | 70 kB | pretty | 42947 (1 run) | 42735 (1 run) | 1.00 | 1.0 | 1.0 | 259 (+167) | 258 (+167) |
-| exp-arr-1e-1000000x10000 | 110 kB | parse | 0.984 | 0.998 | 1.01 | 111.8 | 110.2 | 73 (+4) | 74 (+4) |
-| exp-arr-1e-1000000x10000 | 110 kB | compress | 2.51 | 2.51 | 1.00 | 83.6 | 83.6 | 82 (+8) | 82 (+8) |
-| exp-arr-1e-1000000x10000 | 110 kB | pretty | 3.93 | 3.88 | 0.99 | 58.6 | 59.3 | 91 (+17) | 92 (+17) |
+| exp-1e-4300 | 7 B | parse | 0.00011 | 0.00010 | 0.92 | 66.0 | 72.2 | 69 (+0) | 70 (+0) |
+| exp-1e-4300 | 7 B | compress | 0.00028 | 0.00026 | 0.93 | 65.2 | 70.3 | 71 (+0) | 71 (+0) |
+| exp-1e-4300 | 7 B | pretty | 0.00030 | 0.00030 | 1.00 | 59.4 | 59.2 | 70 (+0) | 69 (+0) |
+| exp-1e-1000000 | 10 B | parse | 0.00012 | 0.00011 | 0.94 | 84.0 | 89.3 | 69 (+0) | 71 (+0) |
+| exp-1e-1000000 | 10 B | compress | 0.00027 | 0.00027 | 1.01 | 74.3 | 73.8 | 70 (+0) | 69 (+0) |
+| exp-1e-1000000 | 10 B | pretty | 0.00031 | 0.00031 | 1.00 | 65.1 | 65.4 | 70 (+0) | 69 (+0) |
+| exp-1e-10^18 | 22 B | parse | 0.00015 | 0.00015 | 0.97 | 145.7 | 150.7 | 70 (+0) | 70 (+0) |
+| exp-1e-10^18 | 22 B | compress | 0.00048 | 0.00048 | 1.00 | 67.1 | 67.2 | 70 (+0) | 70 (+0) |
+| exp-1e-10^18 | 22 B | pretty | 0.00054 | 0.00056 | 1.04 | 59.1 | 57.1 | 71 (+0) | 70 (+0) |
+| exp-1e-(10^4 digits) | 10 kB | parse | 5.25 | 5.50 | 1.05 | 1.9 | 1.8 | 70 (+0) | 70 (+0) |
+| exp-1e-(10^4 digits) | 10 kB | compress | 19.7 | 19.3 | 0.98 | 0.5 | 0.5 | 75 (+4) | 74 (+4) |
+| exp-1e-(10^4 digits) | 10 kB | pretty | 20.1 | 19.3 | 0.96 | 0.5 | 0.5 | 73 (+2) | 71 (+2) |
+| exp-arr-1e4300x10000 | 70 kB | parse | 32.8 | 33.5 | 1.02 | 2.1 | 2.1 | 91 (+20) | 91 (+21) |
+| exp-arr-1e4300x10000 | 70 kB | compress | 41842 (1 run) | 42396 (1 run) | 1.01 | 1.0 | 1.0 | 163 (+72) | 164 (+72) |
+| exp-arr-1e4300x10000 | 70 kB | pretty | 42100 (1 run) | 42344 (1 run) | 1.01 | 1.0 | 1.0 | 214 (+123) | 258 (+167) |
+| exp-arr-1e-1000000x10000 | 110 kB | parse | 0.995 | 0.906 | 0.91 | 110.6 | 121.5 | 73 (+4) | 73 (+4) |
+| exp-arr-1e-1000000x10000 | 110 kB | compress | 2.53 | 2.42 | 0.96 | 83.0 | 86.8 | 88 (+14) | 88 (+14) |
+| exp-arr-1e-1000000x10000 | 110 kB | pretty | 3.89 | 3.92 | 1.01 | 59.1 | 58.7 | 91 (+17) | 91 (+17) |
 
 ### nesting
 
 | case | input | op | JsonLib ms | core ms | core ÷ JsonLib | JsonLib MB/s | core MB/s | JsonLib peak MB (+op) | core peak MB (+op) |
 |---|--:|---|--:|--:|--:|--:|--:|--:|--:|
-| deep-arr-1000 | 2000 B | parse | 0.0328 | 0.0346 | 1.06 | 61.0 | 57.7 | 73 (+2) | 72 (+2) |
-| deep-arr-1000 | 2000 B | compress | 0.0452 | 0.0440 | 0.97 | 44.2 | 45.5 | 73 (+4) | 74 (+4) |
-| deep-arr-1000 | 2000 B | pretty | 0.491 | 0.391 | 0.79 | 4.1 | 5.1 | 73 (+2) | 72 (+2) |
-| deep-arr-2000 | 4000 B | parse | 0.0692 | 0.0706 | 1.02 | 57.8 | 56.7 | 72 (+2) | 72 (+2) |
-| deep-arr-2000 | 4000 B | compress | 0.0862 | 0.0876 | 1.02 | 46.4 | 45.7 | 74 (+4) | 74 (+4) |
-| deep-arr-2000 | 4000 B | pretty | 0.668 | 0.668 | 1.00 | 6.0 | 6.0 | 73 (+2) | 71 (+2) |
-| deep-arr-4000 | 8000 B | parse | 0.152 | 0.148 | 0.97 | 52.6 | 54.0 | 74 (+3) | 75 (+3) |
-| deep-arr-4000 | 8000 B | compress | 0.178 | 0.193 | 1.09 | 45.1 | 41.4 | 74 (+0) | 74 (+0) |
-| deep-arr-4000 | 8000 B | pretty | 1.18 | 1.18 | 1.00 | 6.8 | 6.8 | 74 (+0) | 74 (+0) |
-| deep-arr-8000 | 16 kB | parse | 0.325 | 0.343 | 1.05 | 49.2 | 46.7 | 75 (+1) | 75 (+1) |
-| deep-arr-8000 | 16 kB | compress | 0.338 | 0.342 | 1.01 | 47.4 | 46.7 | 78 (+4) | 78 (+4) |
-| deep-arr-8000 | 16 kB | pretty | 2.23 | 2.25 | 1.01 | 7.2 | 7.1 | 75 (+1) | 75 (+1) |
-| deep-arr-16000 | 32 kB | parse | 0.734 | rejected (0.354) |  | 43.6 |  | 76 (+2) | 77 (+2) |
-| deep-arr-16000 | 32 kB | compress | 0.751 | 0.696 | 0.93 | 42.6 | 46.0 | 79 (+6) | 80 (+6) |
-| deep-arr-16000 | 32 kB | pretty | 4.45 | 4.35 | 0.98 | 7.2 | 7.3 | 77 (+3) | 78 (+3) |
-| deep-arr-32000 | 64 kB | parse | 1.50 | rejected (0.429) |  | 42.6 |  | 79 (+4) | 76 (+2) |
-| deep-arr-32000 | 64 kB | compress | 1.54 | 1.55 | 1.01 | 41.5 | 41.3 | 90 (+16) | 90 (+16) |
-| deep-arr-32000 | 64 kB | pretty | 8.72 | 8.73 | 1.00 | 7.3 | 7.3 | 81 (+7) | 80 (+7) |
-| deep-arr-64000 | 128 kB | parse | 3.04 | rejected (0.330) |  | 42.1 |  | 87 (+11) | 77 (+2) |
-| deep-arr-64000 | 128 kB | compress | 3.08 | 3.00 | 0.97 | 41.5 | 42.6 | 93 (+16) | 93 (+16) |
-| deep-arr-64000 | 128 kB | pretty | 17.9 | 16.9 | 0.95 | 7.2 | 7.6 | 89 (+14) | 90 (+14) |
-| deep-arr-128000 | 256 kB | parse | 5.87 | rejected (0.341) |  | 43.6 |  | 100 (+22) | 80 (+2) |
-| deep-arr-128000 | 256 kB | compress | 5.60 | 5.70 | 1.02 | 45.7 | 44.9 | 100 (+20) | 100 (+20) |
-| deep-arr-128000 | 256 kB | pretty | 34.7 | 33.9 | 0.98 | 7.4 | 7.5 | 123 (+44) | 124 (+44) |
-| deep-arr-256000 | 512 kB | parse | 13.0 | rejected (0.340) |  | 39.3 |  | 126 (+45) | 82 (+2) |
-| deep-arr-256000 | 512 kB | compress | 12.2 | 12.0 | 0.98 | 42.0 | 42.8 | 98 (+12) | 98 (+12) |
-| deep-arr-256000 | 512 kB | pretty | 69.5 | 67.7 | 0.97 | 7.4 | 7.6 | 149 (+63) | 149 (+63) |
-| deep-arr-512000 | 1024 kB | parse | 23.3 | rejected (0.371) |  | 44.0 |  | 192 (+110) | 83 (+2) |
-| deep-arr-512000 | 1024 kB | compress | 22.3 | 22.0 | 0.99 | 45.9 | 46.5 | 104 (+8) | 103 (+8) |
-| deep-arr-512000 | 1024 kB | pretty | 138 | 137 | 1.00 | 7.4 | 7.5 | 206 (+109) | 205 (+109) |
-| deep-arr-1024000 | 2048 kB | parse | 50.1 | rejected (0.328) |  | 40.9 |  | 297 (+213) | 86 (+2) |
-| deep-arr-1024000 | 2048 kB | compress | 50.1 | 52.8 | 1.05 | 40.9 | 38.8 | 161 (+42) | 162 (+42) |
-| deep-arr-1024000 | 2048 kB | pretty | 284 | 280 | 0.99 | 7.2 | 7.3 | 347 (+227) | 348 (+227) |
-| deep-obj-1000 | 5996 B | parse | 0.0640 | 0.0633 | 0.99 | 93.7 | 94.7 | 72 (+2) | 72 (+2) |
-| deep-obj-1000 | 5996 B | compress | 0.0624 | 0.0621 | 0.99 | 96.1 | 96.6 | 74 (+4) | 74 (+4) |
-| deep-obj-1000 | 5996 B | pretty | 1.09 | 1.08 | 0.98 | 462.7 | 470.5 | 85 (+14) | 85 (+14) |
-| deep-obj-2000 | 12 kB | parse | 0.129 | 0.127 | 0.98 | 92.7 | 94.5 | 74 (+2) | 74 (+2) |
-| deep-obj-2000 | 12 kB | compress | 0.125 | 0.133 | 1.07 | 96.3 | 89.9 | 74 (+0) | 75 (+0) |
-| deep-obj-2000 | 12 kB | pretty | 2.92 | 3.00 | 1.03 | 689.3 | 672.0 | 81 (+8) | 81 (+8) |
-| deep-obj-4000 | 24 kB | parse | 0.260 | 0.265 | 1.02 | 92.2 | 90.6 | 75 (+1) | 74 (+1) |
-| deep-obj-4000 | 24 kB | compress | 0.250 | 0.260 | 1.04 | 96.2 | 92.3 | 76 (+2) | 77 (+2) |
-| deep-obj-4000 | 24 kB | pretty | 9.72 | 9.64 | 0.99 | 825.5 | 832.8 | 109 (+34) | 109 (+34) |
-| deep-obj-8000 | 48 kB | parse | 0.550 | 0.572 | 1.04 | 87.3 | 83.9 | 76 (+1) | 75 (+1) |
-| deep-obj-8000 | 48 kB | compress | 0.556 | 0.570 | 1.02 | 86.4 | 84.3 | 81 (+8) | 83 (+8) |
-| deep-obj-8000 | 48 kB | pretty | 33.7 | 34.2 | 1.01 | 949.9 | 936.2 | 174 (+101) | 175 (+101) |
-| deep-obj-16000 | 96 kB | parse | 1.17 | rejected (0.558) |  | 82.3 |  | 76 (+2) | 75 (+2) |
-| deep-obj-16000 | 96 kB | compress | 1.25 | 1.10 | 0.88 | 77.0 | 87.3 | 99 (+26) | 99 (+26) |
-| deep-obj-16000 | 96 kB | pretty | 121 | 123 | 1.01 | 1054.8 | 1040.0 | 428 (+353) | 428 (+354) |
-| deep-obj-32000 | 192 kB | parse | 2.35 | rejected (0.571) |  | 81.7 |  | 83 (+7) | 78 (+2) |
-| deep-obj-32000 | 192 kB | compress | 2.22 | 2.25 | 1.01 | 86.4 | 85.2 | 108 (+32) | 108 (+32) |
-| deep-obj-32000 | 192 kB | pretty | 508 | 518 | 1.02 | 1007.9 | 989.2 | 1485 (+1409) | 1485 (+1409) |
-| deep-obj-64000 | 384 kB | parse | 4.58 | rejected (0.560) |  | 83.9 |  | 89 (+12) | 79 (+2) |
-| deep-obj-64000 | 384 kB | compress | 3.99 | 3.94 | 0.99 | 96.2 | 97.5 | 110 (+30) | 109 (+30) |
+| deep-arr-1000 | 2000 B | parse | 0.0335 | 0.0325 | 0.97 | 59.6 | 61.5 | 72 (+2) | 73 (+2) |
+| deep-arr-1000 | 2000 B | compress | 0.0432 | 0.0423 | 0.98 | 46.3 | 47.3 | 73 (+4) | 74 (+4) |
+| deep-arr-1000 | 2000 B | pretty | 0.378 | 0.378 | 1.00 | 5.3 | 5.3 | 74 (+4) | 74 (+4) |
+| deep-arr-2000 | 4000 B | parse | 0.0660 | 0.0663 | 1.00 | 60.6 | 60.3 | 73 (+0) | 73 (+0) |
+| deep-arr-2000 | 4000 B | compress | 0.0854 | 0.0828 | 0.97 | 46.9 | 48.3 | 75 (+2) | 74 (+2) |
+| deep-arr-2000 | 4000 B | pretty | 0.644 | 0.617 | 0.96 | 6.2 | 6.5 | 72 (+0) | 72 (+0) |
+| deep-arr-4000 | 8000 B | parse | 0.139 | 0.139 | 1.00 | 57.4 | 57.4 | 75 (+1) | 75 (+1) |
+| deep-arr-4000 | 8000 B | compress | 0.167 | 0.163 | 0.98 | 48.0 | 48.9 | 76 (+2) | 76 (+2) |
+| deep-arr-4000 | 8000 B | pretty | 1.13 | 1.16 | 1.03 | 7.1 | 6.9 | 75 (+0) | 74 (+0) |
+| deep-arr-8000 | 16 kB | parse | 0.411 | 0.326 | 0.79 | 38.9 | 49.1 | 75 (+1) | 76 (+1) |
+| deep-arr-8000 | 16 kB | compress | 0.346 | 0.331 | 0.96 | 46.3 | 48.3 | 79 (+4) | 78 (+4) |
+| deep-arr-8000 | 16 kB | pretty | 2.15 | 2.21 | 1.03 | 7.4 | 7.2 | 75 (+1) | 75 (+1) |
+| deep-arr-16000 | 32 kB | parse | 0.724 | rejected (0.335) |  | 44.2 |  | 76 (+2) | 76 (+2) |
+| deep-arr-16000 | 32 kB | compress | 0.685 | 0.691 | 1.01 | 46.7 | 46.3 | 81 (+6) | 80 (+6) |
+| deep-arr-16000 | 32 kB | pretty | 4.41 | 4.44 | 1.01 | 7.3 | 7.2 | 77 (+3) | 78 (+3) |
+| deep-arr-32000 | 64 kB | parse | 1.34 | rejected (0.334) |  | 47.7 |  | 81 (+4) | 78 (+2) |
+| deep-arr-32000 | 64 kB | compress | 1.53 | 1.51 | 0.99 | 42.0 | 42.4 | 91 (+16) | 91 (+16) |
+| deep-arr-32000 | 64 kB | pretty | 8.54 | 8.61 | 1.01 | 7.5 | 7.4 | 81 (+5) | 80 (+5) |
+| deep-arr-64000 | 128 kB | parse | 2.75 | rejected (0.336) |  | 46.5 |  | 87 (+11) | 78 (+2) |
+| deep-arr-64000 | 128 kB | compress | 3.03 | 2.84 | 0.94 | 42.3 | 45.1 | 94 (+18) | 94 (+18) |
+| deep-arr-64000 | 128 kB | pretty | 17.3 | 16.8 | 0.97 | 7.4 | 7.6 | 90 (+14) | 89 (+14) |
+| deep-arr-128000 | 256 kB | parse | 7.08 | rejected (0.343) |  | 36.2 |  | 100 (+22) | 79 (+2) |
+| deep-arr-128000 | 256 kB | compress | 6.00 | 5.75 | 0.96 | 42.7 | 44.5 | 102 (+22) | 102 (+22) |
+| deep-arr-128000 | 256 kB | pretty | 34.1 | 34.8 | 1.02 | 7.5 | 7.3 | 123 (+44) | 124 (+44) |
+| deep-arr-256000 | 512 kB | parse | 11.8 | rejected (0.339) |  | 43.4 |  | 126 (+45) | 81 (+2) |
+| deep-arr-256000 | 512 kB | compress | 11.7 | 11.8 | 1.01 | 43.7 | 43.4 | 98 (+12) | 98 (+12) |
+| deep-arr-256000 | 512 kB | pretty | 70.2 | 68.7 | 0.98 | 7.3 | 7.5 | 149 (+63) | 150 (+63) |
+| deep-arr-512000 | 1024 kB | parse | 23.3 | rejected (0.326) |  | 44.0 |  | 193 (+110) | 83 (+2) |
+| deep-arr-512000 | 1024 kB | compress | 22.0 | 23.0 | 1.04 | 46.5 | 44.5 | 104 (+8) | 104 (+8) |
+| deep-arr-512000 | 1024 kB | pretty | 144 | 142 | 0.99 | 7.1 | 7.2 | 204 (+109) | 205 (+108) |
+| deep-arr-1024000 | 2048 kB | parse | 48.0 | rejected (0.328) |  | 42.7 |  | 296 (+213) | 86 (+2) |
+| deep-arr-1024000 | 2048 kB | compress | 54.9 | 52.5 | 0.96 | 37.3 | 39.0 | 162 (+42) | 162 (+42) |
+| deep-arr-1024000 | 2048 kB | pretty | 285 | 290 | 1.02 | 7.2 | 7.1 | 348 (+227) | 347 (+228) |
+| deep-obj-1000 | 5996 B | parse | 0.0657 | 0.0688 | 1.05 | 91.3 | 87.2 | 72 (+0) | 72 (+0) |
+| deep-obj-1000 | 5996 B | compress | 0.0665 | 0.0641 | 0.96 | 90.2 | 93.5 | 73 (+2) | 75 (+2) |
+| deep-obj-1000 | 5996 B | pretty | 1.08 | 1.11 | 1.03 | 468.6 | 456.5 | 84 (+12) | 84 (+12) |
+| deep-obj-2000 | 12 kB | parse | 0.124 | 0.132 | 1.07 | 96.7 | 90.7 | 74 (+0) | 74 (+0) |
+| deep-obj-2000 | 12 kB | compress | 0.129 | 0.127 | 0.99 | 92.8 | 94.1 | 76 (+2) | 77 (+2) |
+| deep-obj-2000 | 12 kB | pretty | 2.90 | 2.91 | 1.00 | 694.3 | 691.2 | 81 (+8) | 82 (+8) |
+| deep-obj-4000 | 24 kB | parse | 0.252 | 0.267 | 1.06 | 95.2 | 89.7 | 75 (+1) | 74 (+1) |
+| deep-obj-4000 | 24 kB | compress | 0.254 | 0.253 | 1.00 | 94.6 | 94.7 | 76 (+2) | 76 (+2) |
+| deep-obj-4000 | 24 kB | pretty | 10.3 | 9.89 | 0.96 | 782.0 | 811.3 | 109 (+34) | 108 (+34) |
+| deep-obj-8000 | 48 kB | parse | 0.541 | 0.574 | 1.06 | 88.7 | 83.7 | 75 (+1) | 76 (+1) |
+| deep-obj-8000 | 48 kB | compress | 0.587 | 0.573 | 0.98 | 81.7 | 83.7 | 82 (+8) | 81 (+8) |
+| deep-obj-8000 | 48 kB | pretty | 35.3 | 34.5 | 0.98 | 907.7 | 929.1 | 175 (+101) | 175 (+101) |
+| deep-obj-16000 | 96 kB | parse | 1.07 | rejected (0.563) |  | 89.9 |  | 79 (+2) | 78 (+2) |
+| deep-obj-16000 | 96 kB | compress | 1.16 | 1.16 | 1.00 | 82.8 | 83.0 | 99 (+24) | 100 (+24) |
+| deep-obj-16000 | 96 kB | pretty | 124 | 123 | 0.99 | 1030.4 | 1040.4 | 419 (+344) | 419 (+344) |
+| deep-obj-32000 | 192 kB | parse | 2.33 | rejected (0.556) |  | 82.5 |  | 83 (+7) | 77 (+2) |
+| deep-obj-32000 | 192 kB | compress | 2.21 | 2.20 | 1.00 | 86.9 | 87.1 | 108 (+32) | 108 (+32) |
+| deep-obj-32000 | 192 kB | pretty | 505 | 505 | 1.00 | 1013.7 | 1013.6 | 1485 (+1409) | 1485 (+1409) |
+| deep-obj-64000 | 384 kB | parse | 4.65 | rejected (0.559) |  | 82.6 |  | 90 (+12) | 80 (+2) |
+| deep-obj-64000 | 384 kB | compress | 4.08 | 4.10 | 1.01 | 94.2 | 93.7 | 110 (+30) | 110 (+30) |
 | deep-obj-64000 | 384 kB | pretty | **crash** (out of memory) | **crash** (out of memory) |  |  |  |  |  |
-| deep-obj-128000 | 768 kB | parse | 9.33 | rejected (0.551) |  | 82.3 |  | 106 (+26) | 83 (+2) |
-| deep-obj-128000 | 768 kB | compress | 7.89 | 8.19 | 1.04 | 97.4 | 93.8 | 113 (+28) | 102 (+18) |
-| deep-obj-128000 | 768 kB | pretty | **crash** (out of memory) | **crash** (out of memory) |  |  |  |  |  |
-| deep-obj-256000 | 1536 kB | parse | 19.3 | rejected (0.553) |  | 79.5 |  | 157 (+75) | 85 (+2) |
-| deep-obj-256000 | 1536 kB | compress | 17.0 | 16.2 | 0.96 | 90.6 | 94.6 | 118 (+30) | 118 (+30) |
-| deep-obj-256000 | 1536 kB | pretty | **crash** (out of memory) | **crash** (out of memory) |  |  |  |  |  |
-| deep-obj-512000 | 3072 kB | parse | 40.8 | rejected (0.567) |  | 75.3 |  | 236 (+150) | 89 (+2) |
-| deep-obj-512000 | 3072 kB | compress | 32.4 | 33.8 | 1.04 | 94.8 | 91.0 | 141 (+26) | 140 (+26) |
-| deep-obj-512000 | 3072 kB | pretty | **crash** (out of memory) | **crash** (out of memory) |  |  |  |  |  |
-| deep-obj-1024000 | 6144 kB | parse | 81.2 | rejected (0.579) |  | 75.6 |  | 352 (+260) | 94 (+2) |
-| deep-obj-1024000 | 6144 kB | compress | 66.5 | 65.5 | 0.99 | 92.4 | 93.8 | 168 (+34) | 168 (+34) |
-| deep-obj-1024000 | 6144 kB | pretty | **crash** (out of memory) | **crash** (out of memory) |  |  |  |  |  |
+| deep-obj-128000 | 768 kB | parse | 9.36 | rejected (0.565) |  | 82.1 |  | 105 (+26) | 81 (+2) |
+| deep-obj-128000 | 768 kB | compress | 8.23 | 8.12 | 0.99 | 93.3 | 94.6 | 112 (+28) | 112 (+28) |
+| deep-obj-128000 | 768 kB | pretty | skipped | skipped |  |  |  |  |  |
+| deep-obj-256000 | 1536 kB | parse | 19.9 | rejected (0.559) |  | 77.3 |  | 157 (+75) | 84 (+2) |
+| deep-obj-256000 | 1536 kB | compress | 16.4 | 16.0 | 0.97 | 93.4 | 95.8 | 118 (+30) | 117 (+30) |
+| deep-obj-256000 | 1536 kB | pretty | skipped | skipped |  |  |  |  |  |
+| deep-obj-512000 | 3072 kB | parse | 40.7 | rejected (0.573) |  | 75.5 |  | 236 (+150) | 88 (+2) |
+| deep-obj-512000 | 3072 kB | compress | 32.8 | 32.5 | 0.99 | 93.6 | 94.6 | 140 (+26) | 140 (+26) |
+| deep-obj-512000 | 3072 kB | pretty | skipped | skipped |  |  |  |  |  |
+| deep-obj-1024000 | 6144 kB | parse | 81.9 | rejected (0.562) |  | 75.0 |  | 352 (+260) | 93 (+2) |
+| deep-obj-1024000 | 6144 kB | compress | 65.6 | 64.6 | 0.99 | 93.7 | 95.1 | 162 (+28) | 161 (+28) |
+| deep-obj-1024000 | 6144 kB | pretty | skipped | skipped |  |  |  |  |  |
 
 ### strings
 
@@ -299,11 +300,11 @@ The slope of log(time) against log(size) over each doubling series (points of at
 | frac | parse | 1.87 (9 pts) | 1.87 (9 pts) |
 | frac | compress | 1.94 (8 pts) | 1.93 (8 pts) |
 | frac | pretty | 1.93 (8 pts) | 1.93 (8 pts) |
-| deep-arr | parse | 1.01 (6 pts) |  |
-| deep-arr | compress | 0.99 (6 pts) | 1.00 (6 pts) |
-| deep-arr | pretty | 0.99 (9 pts) | 0.99 (9 pts) |
-| deep-obj | parse | 1.02 (7 pts) |  |
-| deep-obj | compress | 0.97 (7 pts) | 0.98 (7 pts) |
+| deep-arr | parse | 1.02 (6 pts) |  |
+| deep-arr | compress | 1.01 (6 pts) | 1.02 (6 pts) |
+| deep-arr | pretty | 1.00 (9 pts) | 1.00 (9 pts) |
+| deep-obj | parse | 1.04 (7 pts) |  |
+| deep-obj | compress | 0.97 (7 pts) | 0.97 (7 pts) |
 | deep-obj | pretty | 1.78 (6 pts) | 1.78 (6 pts) |
 | str-plain | parse | 1.06 (5 pts) | 1.07 (5 pts) |
 | str-plain | compress | 1.00 (5 pts) | 1.00 (4 pts) |
@@ -333,7 +334,7 @@ The slope of log(time) against log(size) over each doubling series (points of at
 | deep-arr | core | pretty | 1024000 | none |
 | deep-obj | jsonlib | parse | 1024000 | none |
 | deep-obj | jsonlib | compress | 1024000 | none |
-| deep-obj | jsonlib | pretty | 32000 | 64000: crash (out of memory: INTERNAL PANIC: out of memory) |
+| deep-obj | jsonlib | pretty | 32000 | 64000: crash (out of memory, exit code 1: INTERNAL PANIC: out of memory) |
 | deep-obj | core | parse | 8000 | 16000: rejected (offset 50000: nesting deeper than 10000 levels) |
 | deep-obj | core | compress | 1024000 | none |
-| deep-obj | core | pretty | 32000 | 64000: crash (out of memory: INTERNAL PANIC: out of memory) |
+| deep-obj | core | pretty | 32000 | 64000: crash (out of memory, exit code 1: INTERNAL PANIC: out of memory) |
