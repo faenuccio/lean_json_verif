@@ -60,9 +60,64 @@ numbers and integers coerce. -/
 -- A `Float` is obtained on request, with the usual rounding of floating point.
 #guard (JsonNumber.toFloat ⟨15, 1⟩) == 1.5
 
-/-! ## Comparison -/
+/-! ## Comparison
+
+`<` and `compare` order numbers by their value, whatever their representation. -/
 
 #guard (⟨15, 1⟩ : JsonNumber) < ⟨2, 0⟩
 #guard compare (⟨15, 1⟩ : JsonNumber) ⟨150, 2⟩ == .eq
+
+-- Zero against positive and negative numbers, both ways.
+#guard (0 : JsonNumber) < ⟨1, 3⟩
+#guard ¬ ((⟨1, 3⟩ : JsonNumber) < 0)
+#guard (-1 : JsonNumber) < 0
+#guard ¬ ((0 : JsonNumber) < -1)
+#guard (⟨-1, 3⟩ : JsonNumber) < 0
+#guard ¬ ((0 : JsonNumber) < ⟨-1, 3⟩)
+#guard ¬ ((0 : JsonNumber) < ⟨0, 5⟩)
+#guard compare (-1 : JsonNumber) 0 == .lt
+#guard compare (0 : JsonNumber) (-1) == .gt
+#guard compare (0 : JsonNumber) ⟨1, 3⟩ == .lt
+#guard compare (⟨1, 3⟩ : JsonNumber) 0 == .gt
+#guard compare (0 : JsonNumber) ⟨0, 5⟩ == .eq
+
+-- Equal values with different representations: `1.0` and `1`.
+#guard ¬ ((⟨10, 1⟩ : JsonNumber) < 1)
+#guard ¬ ((1 : JsonNumber) < ⟨10, 1⟩)
+#guard compare (⟨10, 1⟩ : JsonNumber) 1 == .eq
+#guard compare (⟨-10, 1⟩ : JsonNumber) (-1) == .eq
+
+-- Negative against negative.
+#guard (-2 : JsonNumber) < -1
+#guard ¬ ((-1 : JsonNumber) < -2)
+#guard (⟨-15, 1⟩ : JsonNumber) < ⟨-125, 2⟩
+#guard compare (⟨-125, 2⟩ : JsonNumber) ⟨-15, 1⟩ == .gt
+#guard compare (⟨-15, 1⟩ : JsonNumber) ⟨-150, 2⟩ == .eq
+#guard (-10 : JsonNumber) < ⟨-95, 1⟩
+
+-- Large exponents, positive and negative.
+#guard (⟨1, 1000⟩ : JsonNumber) < ⟨1, 999⟩
+#guard compare (⟨10, 1001⟩ : JsonNumber) ⟨1, 1000⟩ == .eq
+#guard (0 : JsonNumber) < ⟨1, 100000⟩
+#guard (⟨-1, 100000⟩ : JsonNumber) < 0
+#guard (⟨-1, 999⟩ : JsonNumber) < ⟨-1, 1000⟩
+#guard (⟨9 * 10 ^ 3999, 0⟩ : JsonNumber) < ⟨10 ^ 4000, 0⟩
+#guard compare (⟨10 ^ 4000, 0⟩ : JsonNumber) (JsonNumber.shiftl ⟨10, 0⟩ 3999) == .eq
+#guard (⟨1, 4300⟩ : JsonNumber) < ⟨10 ^ 4300, 0⟩
+
+-- An exhaustive check on a small grid (mantissas -10..10, exponents 0..3): `compare` and `<`
+-- agree with the exact comparison of `m₁ · 10^e₂` and `m₂ · 10^e₁` (cross-multiplication).
+def grid : List JsonNumber := Id.run do
+  let mut ns := []
+  for m in [0:21] do
+    for e in [0:4] do
+      ns := ⟨(m : Int) - 10, e⟩ :: ns
+  return ns
+
+def exactCompare (a b : JsonNumber) : Ordering :=
+  compare (a.mantissa * 10 ^ b.exponent) (b.mantissa * 10 ^ a.exponent)
+
+#guard grid.all fun a => grid.all fun b =>
+  compare a b == exactCompare a b && (decide (a < b) == (exactCompare a b == .lt))
 
 end Examples.Numbers

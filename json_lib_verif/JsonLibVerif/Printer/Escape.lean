@@ -22,9 +22,11 @@ The proof has two halves.
   `escapeList_charsText`).
 * The fast path. When `needEscape s = false`, every character of `s` is `unescaped`
   (`isUnescaped_of_needEscape_eq_false`): a character that is not `unescaped` lies below
-  U+0080, so its UTF-8 encoding is the single byte of its code, and `escapeTable` flags exactly
-  these bytes (`escapeTable_get_ne_zero`). Hence the two paths agree (`escape_eq_foldl`), and
-  everything downstream uses only the fold.
+  U+0080, so its UTF-8 encoding is the single byte of its code, and `escapeTable` flags these
+  bytes (`escapeTable_get_ne_zero`). The table flags no byte from `0x80` on, so a string with
+  other characters from U+0080 on also takes the fast path; this is sound because such characters
+  are `unescaped`, and `escapeAux` copies them (`escapeChar_eq_singleton`). Hence the two paths
+  agree (`escape_eq_foldl`), and everything downstream uses only the fold.
 
 Note that the escaped text may contain the character `"` itself, inside the escape `\"`; only
 the grammar, not the absence of `"`, delimits the string.

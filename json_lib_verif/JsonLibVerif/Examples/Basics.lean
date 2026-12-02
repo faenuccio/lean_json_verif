@@ -35,6 +35,11 @@ def doc : Json :=
 -- objects are stored as maps ordered by key.
 #guard doc.compress == "{\"born\":1815,\"languages\":[\"en\",\"fr\"],\"name\":\"Ada\"}"
 
+-- Strings are written as UTF-8: characters from U+0080 on are never escaped; only `"`, `\` and
+-- the control characters are.
+#guard (Json.str "Zürich, 日本, 😀").compress == "\"Zürich, 日本, 😀\""
+#guard (Json.str "é\"\n").compress == "\"é\\\"\\n\""
+
 -- `pretty` indents and breaks lines; `toString` on a `Json` is `pretty`.
 #eval IO.println doc.pretty
 

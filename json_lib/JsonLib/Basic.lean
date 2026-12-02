@@ -70,26 +70,26 @@ protected def normalize : JsonNumber → Int × Nat × Int
 def lt (a b : JsonNumber) : Bool :=
   let (as, am, ae) := a.normalize
   let (bs, bm, be) := b.normalize
-  match (as, bs) with
-  | (-1, 1) => true
-  | (1, -1) => false
-  | _ =>
+  if as ≠ bs then as < bs
+  else if as = 0 then false -- 0 ≮ 0
+  else
     let ((am, ae), (bm, be)) :=
-      if as = -1 && bs = -1 then
+      if as = -1 then
         ((bm, be), (am, ae))
       else
         ((am, ae), (bm, be))
-    let amDigits := countDigits am
-    let bmDigits := countDigits bm
-    -- align the mantissas
-    let (am, bm) :=
-      if amDigits < bmDigits then
-        (am * 10^(bmDigits - amDigits), bm)
-      else
-        (am, bm * 10^(amDigits - bmDigits))
     if ae < be then true
     else if ae > be then false
-    else am < bm
+    else
+      let amDigits := countDigits am
+      let bmDigits := countDigits bm
+      -- align the mantissas
+      let (am, bm) :=
+        if amDigits < bmDigits then
+          (am * 10^(bmDigits - amDigits), bm)
+        else
+          (am, bm * 10^(amDigits - bmDigits))
+      am < bm
 
 instance ltProp : LT JsonNumber :=
   ⟨fun a b => lt a b = true⟩
@@ -289,7 +289,16 @@ def getObjValD (j : Json) (k : String) : Json :=
 
 def setObjVal! : Json → String → Json → Json
   | obj kvs, k, v => obj <| kvs.insert k v
-  | _      , _, _ => panic! "Json.setObjVal!: not an object: {j}"
+  | j      , _, _ =>
+    -- The printer is defined after this module, so the message names the kind of value.
+    let kind := match j with
+      | null => "null"
+      | bool _ => "a boolean"
+      | num _ => "a number"
+      | str _ => "a string"
+      | arr _ => "an array"
+      | obj _ => "an object"
+    panic! s!"Json.setObjVal!: not an object: {kind}"
 
 /-- Assuming both inputs `o₁, o₂` are json objects, will compute `{...o₁, ...o₂}`.
 If `o₁` is not a json object, `o₂` will be returned.
