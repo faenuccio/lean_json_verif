@@ -33,4 +33,6 @@ public import JsonLibNewVerif.WriteAscii
 public import JsonLibNewVerif.Equal
 public import JsonLibNewVerif.Hash
 public import JsonLibNewVerif.RoundTrip
+public import JsonLibNewVerif.Fixed
+public import JsonLibNewVerif.Lawful
 public import JsonLibNewVerif.Examples

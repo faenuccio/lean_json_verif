@@ -901,18 +901,20 @@ Deriving generates both. A hand-written instance gives only `toJson`.
 
 ```lean
 /-- Reading back what was written gives the same datum, from whatever text it is read. -/
-class LawfulJson (α : Type u) [ToJson α] [FromJson α] where
+class LawfulJson (α : Type) [ToJson α] [FromJson α] where
   /-- The data for which this holds; for `Float`, all but `-0.0`. -/
   Ok : α → Prop := fun _ => True
   /-- The zeros that reading `a` back writes out; 0 for every type that needs no limit (§4). -/
   zeros : α → Nat := fun _ => 0
-  read_toJson : ∀ (a : α) {d : Doc} (n : d.Node) (j : Json) (maxZeros : Option Nat), Ok a →
-    (∀ z, maxZeros = some z → zeros a ≤ z) →
-    n.toJson = .ok j → (j == ToJson.toJson a) = true → FromJson.read n maxZeros = .ok a
+  /-- `n.Says c`: the node `n` of a document says `c`. -/
+  read_toJson {a : α} {d : Doc} {n : d.Node} {c : Content} {v : Value} {maxZeros : Option Nat} :
+    n.Says c → c.value? d.options.policy = some v → Value.Equiv v (toJson a).value → Ok a →
+    (∀ z, maxZeros = some z → zeros a ≤ z) → FromJson.read n maxZeros = .ok a
 
 /-- The main consequence, under the default options. -/
-theorem fromString?_toJsonString {α : Type} [ToJson α] [FromJson α] [LawfulJson α] (a : α)
-    (h : LawfulJson.Ok a) : fromString? α (toJsonString a) = .ok a
+theorem fromString?_toJsonString_default {α : Type} [ToJson α] [FromJson α] [LawfulJson α] (a : α)
+    (h : LawfulJson.Ok a) (hs : (toJsonString a).utf8ByteSize < USize.size) :
+    fromString? α (toJsonString a) = .ok a
 ```
 
 * *`zeros`* matters only when a limit is set; the main consequence, without one, does not mention

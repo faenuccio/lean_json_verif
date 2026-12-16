@@ -173,6 +173,26 @@ def rewrite (s : String) (o : WriteOptions := {}) : String :=
 #guard (Json.obj ⟨#["a", "b"], by decide⟩ #[.null]).write = "{\"a\":null}"
 #guard (Json.obj ⟨#["a"], by decide⟩ #[.null, .null]).write { layout := .indent 1 } = "{\n \"a\": null\n}"
 
+/-! ## Typed writing -/
+
+-- The text is that of Python's `repr`, up to the form of the exponent.
+#guard toJsonString [0.1, -2.5, 100.0, 1e21, 1e22, 5e-324, 2.0 ^ (-44), 1.7976931348623157e308, 0.1 + 0.2, 1.0 / 3.0] =
+  "[0.1,-2.5,100,1e+21,1e+22,5e-324,5.684341886080802e-14,1.7976931348623157e+308,0.30000000000000004,0.3333333333333333]"
+#guard toJsonString [9007199254740993.0, 5e-324, -0.0, 0.0, Float.inf, -Float.inf, Float.nan] =
+  "[9007199254740992,5e-324,0,0,\"Infinity\",\"-Infinity\",\"NaN\"]"
+#guard toJsonString #[(some "a\n", [(1 : Nat), 20]), (none, [])] = "[[\"a\\n\",[1,20]],[null,[]]]"
+#guard toJsonString ((), (255 : UInt8), (-128 : Int8), true) = "[{},[255,[-128,true]]]"
+-- Every power of two, up and down from 1.
+#guard (List.range 2098).all fun k =>
+  let x := Float.scaleB 1.0 (k - 1074)
+  match fromString? Float (toJsonString x) with
+  | .ok y => y.toBits == x.toBits
+  | .error _ => false
+#guard match fromString? UInt8 "256", fromString? Int8 "-128", fromString? Unit "{}", fromString? Unit "{\"a\":1}" with
+  | .error e, .ok i, .ok (), .error e' => toString e = "not a value of type UInt8" && i = -128 &&
+    toString e' = "unknown field \"a\""
+  | _, _, _, _ => false
+
 /-! ## Equality -/
 
 def same (s s' : String) : Bool :=

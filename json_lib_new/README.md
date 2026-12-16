@@ -24,6 +24,9 @@ open JsonLib
 | `Write`, `Internal.Write` | `Json.write`, `appendTo`, `writeBytes`, `writeTo` |
 | `Equal` | `==` and `hash` of trees |
 | `FromJson` | typed reading, without a tree |
+| `OfFloat` | `JsonNumber.ofFloat?`: the shortest number for a float |
+| `ToJson`, `Internal.Append` | typed writing, without a tree |
+| `Fixed` | reading and writing of the smaller integers and `Unit` |
 | `Types`, `Options`, `Errors` | |
 
 **Untrusted input.** Conversions to `Nat`, `Int` and `Rat` have no limit unless the caller sets one:
@@ -80,6 +83,14 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * `Json.beq_iff`: `a == b` exactly if `a` and `b` are the same JSON value, whatever the order of members.
   `Json.hash_eq`: then their hashes are equal.
 
+* Floats: `JsonNumber.ofFloat?` gives a number that `toFloat` turns into the same float (`ofFloat?_toFloat`), at most 17
+  digits long (`ofFloat?_digits`); no number with fewer digits does this (`ofFloat?_shortest`), and none that is no longer
+  is nearer (`ofFloat?_nearest`, also for the choice between two equally near). The exception is -0.0, which becomes 0.
+* Typed writing: `ToJson` contains the proof that writing without a tree gives the text of the tree.
+  `fromString?_toJsonString`: for every type with `LawfulJson`, what `toJsonString` writes is read back as the same
+  datum, if the text is shorter than `USize.size` bytes. There are instances for all types that have both `ToJson` and
+  `FromJson`, except `Json` (for which there is `Json.parse_write`) and `Option (Option α)`.
+
 ## Not proved
 
 * Readers for structures that go through the members once (`Doc.Node.choose`, `fieldAt`), the shape for deriving.
@@ -90,8 +101,8 @@ The functions without a theorem are tried on small inputs in `JsonLibNewVerif/Ex
 
 ## Not there yet
 
-`members?`, `ToJson`, `writeCanonical`, deriving, changing a tree, input in pieces.
+`members?`, `writeCanonical`, `fromJson?`, the instances for `Std.TreeMap`, deriving, changing a tree, input in pieces.
 
-To be fulfilled: `toJson` of a `Float` loses no digit. That no data overflow a stack of 8 MiB when they are written,
+That no data overflow a stack of 8 MiB when they are written,
 compared or hashed was tried on 400 000 nested arrays and objects and on an array of 1 000 000 elements. Indentation
 makes a text grow with the square of the depth: the nested data were written with `indent 0`.
