@@ -37,6 +37,7 @@ public import JsonLibNewVerif.Build
 public import JsonLibNewVerif.Limit
 public import JsonLibNewVerif.Refuse
 public import JsonLibNewVerif.Conforms
+public import JsonLibNewVerif.Found
 public import JsonLibNewVerif.WriteNumber
 public import JsonLibNewVerif.WriteText
 public import JsonLibNewVerif.WriteValid
