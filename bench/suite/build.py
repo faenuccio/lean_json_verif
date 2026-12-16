@@ -240,6 +240,6 @@ def build(only_steps=None):
             build_rust(name)
         print("building lean-core", flush=True)
         build_lean("lean-core", "core", BUILD / "lean-core", REPOSITORY / "json_lib/lean-toolchain")
-    for step in steps():
+    for step in {step.name: step for step in steps()}.values():  # all modes of a step are in one driver
         if not only_steps or step.name in only_steps:
             build_step(step)

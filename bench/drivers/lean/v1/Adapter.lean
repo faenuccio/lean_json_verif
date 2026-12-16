@@ -53,18 +53,20 @@ partial def use (tree : Json) (u : Use) : Use :=
 
 def typed (α : Type) [ToJson α] [FromJson α] : Typed α where
   read bytes := do fromJson? (← parse bytes)
-  write value := (toJson value).compress
+  write := some fun value => (toJson value).compress
 
 def library : Library Json where
   read := parse
-  write := Json.compress
-  writeIndented := Json.pretty
+  write := some Json.compress
+  writeIndented := some fun tree => tree.pretty
   lookup bytes path := do (← path.foldlM member (← parse bytes)).getStr?
-  update bytes path value := return (set (← parse bytes) path (.str value)).compress
+  update := some fun bytes path value => return (set (← parse bytes) path (.str value)).compress
   digest
   use
-  records := typed (Array Record)
-  record := typed Record
-  canada := typed Canada
+  records := some (typed (Array Record))
+  record := some (typed Record)
+  canada := some (typed Canada)
+
+def main := run library
 
 end Bench

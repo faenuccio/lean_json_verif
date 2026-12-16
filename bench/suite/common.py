@@ -85,6 +85,8 @@ NUMBERS = {
 def holds(library, kinds, task):
     """How a library holds numbers of these kinds in the tree of a task: "exact", "rounded" or "text"
     (kept as it stands, not converted)."""
+    if library.endswith("-document"):  # our documents convert a number when it is asked for, and exactly
+        return "text" if kinds and task == "read" else "exact"
     if library not in NUMBERS:
         return "exact"
     found = {NUMBERS[library][kind] for kind in kinds}
@@ -100,10 +102,11 @@ class Step:
     commit: str
     name: str
     adapter: str
+    mode: str | None = None  # for a library with several ways of use; the driver sees it in the name
 
     @property
     def library(self):
-        return f"ours:{self.name}"
+        return f"ours:{self.name}" + (f"-{self.mode}" if self.mode else "")
 
     @property
     def directory(self):
@@ -111,7 +114,11 @@ class Step:
 
 
 def steps():
-    return [Step(**step) for step in load("steps.toml")["step"]]
+    """The steps, each once for each of its modes."""
+    found = []
+    for step in load("steps.toml")["step"]:
+        found += [Step(**step, mode=mode) for mode in step.pop("modes", [None])]
+    return found
 
 
 def python_executable():

@@ -226,7 +226,7 @@ def run(arguments):
     plan = FINAL if arguments.final else ROUGH
     plan = Plan(**{
         **asdict(plan),
-        **{name: getattr(arguments, name) for name in ("rounds", "samples", "seconds", "memory_gb") if getattr(arguments, name) is not None},
+        **{name: getattr(arguments, name) for name in ("rounds", "samples", "seconds", "memory_gb", "repeats") if getattr(arguments, name) is not None},
     })  # fmt: skip
     libraries = chosen([step.library for step in steps()] + list(REFERENCES), arguments.libraries)
     default = [point.name for point in POINTS if point.rough or arguments.final]
@@ -239,6 +239,8 @@ def run(arguments):
     if not names and not series:
         raise SystemExit("no such point")
     tasks = chosen(TASKS, arguments.tasks)
+    if not tasks or not libraries:
+        raise SystemExit("no such task or library")
     date = datetime.date.today().isoformat()
     name = arguments.name or f"{plan.kind}-{date}"
     if (RESULTS / name).exists() and not arguments.replace:

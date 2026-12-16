@@ -36,7 +36,8 @@ deleted; it takes about 1 GB.
 small adapter from `drivers/lean/`. So at the end every step can be measured again, on one day and
 under the same conditions. To add a step, add an entry; with `commit = "."` the files are taken as
 they are now, for trying out a change before it is committed. A step includes the effect of the Lean
-version that it uses.
+version that it uses. A library that can be used in several ways has a step with `modes`, and each mode is measured
+as a library of its own: `ours:new-tree` and `ours:new-document`.
 
 When the interface of the library changes, add a directory in `drivers/lean/` with three files:
 `adapter.toml` (where in the repository the library is), `lakefile.toml`, and `Adapter.lean`, which

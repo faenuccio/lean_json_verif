@@ -110,25 +110,26 @@ end Use
 /-- Reading and writing of a type. -/
 structure Typed (α : Type) where
   read : ByteArray → Except String α
-  write : α → String
+  write : Option (α → String) := none
 
 /-- A library, whose generic tree is `J`. Every reader starts from bytes, as in the other languages, so
-the conversion to `String` (with its check of UTF-8) counts where a library needs it. -/
+the conversion to `String` (with its check of UTF-8) counts where a library needs it. What is `none` the library
+does not have. -/
 structure Library (J : Type) where
   validate : Option (ByteArray → Bool) := none
   read : ByteArray → Except String J
-  write : J → String
-  writeIndented : J → String
+  write : Option (J → String) := none
+  writeIndented : Option (J → String) := none
   /-- The string at a place given by names and positions. -/
   lookup : ByteArray → List String → Except String String
   /-- Read, replace the string at a place, write. -/
-  update : ByteArray → List String → (value : String) → Except String String
+  update : Option (ByteArray → List String → (value : String) → Except String String) := none
   digest : J → Digest → Digest
   /-- Visit every value, with every string decoded and every number converted. -/
   use : J → Use → Use
-  records : Typed (Array Record)
-  record : Typed Record
-  canada : Typed Canada
+  records : Option (Typed (Array Record)) := none
+  record : Option (Typed Record) := none
+  canada : Option (Typed Canada) := none
 
 /-! ## The tasks -/
 
@@ -150,10 +151,10 @@ structure Task where
   digest := some fun _ => return (← documents.foldlM (fun d document => return digest (← read document) d) {}).render
 
 /-- A task that writes a text for each item. -/
-@[specialize] def writing {α} [Inhabited α] (items : Array α) (write : α → Except String String) :
+@[specialize] def writing {α} (items : Array α) (write : α → Except String String) :
     Task where
   call _ := items.foldlM (fun size item => return size + (← write item).utf8ByteSize) 0
-  output := some fun i => write items[i]!
+  output := some fun i => (items[i]?.map write).getD (.error "no such document")
 
 /-- Read every document and use every value. -/
 @[specialize] def useAll {J} (library : Library J) (documents : Array ByteArray) : Except String Use := Id.run do
@@ -179,16 +180,17 @@ def Digest.canada (c : Canada) (d : Digest) : Digest := Id.run do
         d := (d.number x).number y
   return d
 
-def typedTask {α} [Inhabited α] (typed : Typed α) (digest : α → Digest → Digest) (task : String)
+def typedTask {α} (typed : Option (Typed α)) (digest : α → Digest → Digest) (task : String)
     (documents : Array ByteArray) : Except String (Option Task) := do
+  let some typed := typed | return none
   if task == "read-typed" then
     return some (reading documents typed.read digest)
-  else
-    return some (writing (← documents.mapM typed.read) fun value => .ok (typed.write value))
+  let some write := typed.write | return none
+  return some (writing (← documents.mapM typed.read) fun value => .ok (write value))
 
 /-- The task, `none` if the library does not have it; an error if a writing task cannot read its
 input. -/
-def makeTask {J} [Inhabited J] (library : Library J) (task : String) (documents : Array ByteArray)
+def makeTask {J} (library : Library J) (task : String) (documents : Array ByteArray)
     (schema : String) (pointer : List String) : Except String (Option Task) := do
   match task with
   | "validate" =>
@@ -199,11 +201,11 @@ def makeTask {J} [Inhabited J] (library : Library J) (task : String) (documents 
     return some {
       call := fun _ => (useAll library documents).map (·.numbers.toNat)
       digest := some fun _ => (useAll library documents).map Use.render }
-  | "write" => return some (writing (← documents.mapM library.read) fun tree => .ok (library.write tree))
-  | "write-indented" =>
-    return some (writing (← documents.mapM library.read) fun tree => .ok (library.writeIndented tree))
+  | "write" | "write-indented" =>
+    let some write := if task == "write" then library.write else library.writeIndented | return none
+    return some (writing (← documents.mapM library.read) fun tree => .ok (write tree))
   | "lookup" => return some (reading documents (library.lookup · pointer) fun text d => d.string text)
-  | "update" => return some (writing documents (library.update · pointer "changed"))
+  | "update" => return library.update.map fun update => writing documents (update · pointer "changed")
   | "read-typed" | "write-typed" =>
     match schema with
     | "records" => typedTask library.records (fun rs d => rs.foldl (fun d r => Digest.record r d) d.array) task documents
@@ -298,7 +300,7 @@ def known (task documents schema : String) : Bool :=
     && documents ∈ ["one", "lines"]
     && (schema ∈ ["records", "record", "canada"] || (schema == "-" && !typed))
 
-def run {J} [Inhabited J] (library : Library J) (arguments : List String) : IO UInt32 := do
+def run {J} (library : Library J) (arguments : List String) : IO UInt32 := do
   let [_, name, file, lines, schema, pointer, samples, microseconds, digest, target] := arguments
     | IO.eprintln "expected 10 arguments, see drivers/README.md"; return 2
   unless known name lines schema do

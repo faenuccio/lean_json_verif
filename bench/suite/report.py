@@ -138,7 +138,6 @@ def fastest(summary, point, task, libraries, way=None):
 def speed_tables(summary, records):
     """For each task, the throughput of every library on every point."""
     size = {record["point"]: record["bytes"] for record in records}
-    ours = next((name for name in reversed(summary.libraries) if name.startswith("ours")), None)
     for task, meaning in TASKS.items():
         points = [
             point.name
@@ -155,15 +154,26 @@ def speed_tables(summary, records):
         yield f"### `{task}`: {meaning}\n"
         rows = [[point, *(cell(summary, size[point], point, task, name) for name in libraries)] for point in points]
         yield table(["MB/s", *libraries], rows) + "\n"
-        if ours not in libraries:
+        steps = [name for name in libraries if name.startswith("ours")]
+        if not steps:
             continue
+        ours = steps[-1]
+        # Each other step (or mode) of ours against the first one, then the last against the others.
+        first, *later = steps
+        last, base_name = [name.removeprefix("ours:") for name in (ours, first)]
         ways = {"exact": "exact", "rounded": "rounding", "text": "text"} if task in TREES else {None: "fastest"}
         rows = []
         for point in points:
             mine, core = summary.time(point, task, ours), summary.time(point, task, "lean-core")
             rows.append([point, three(core / mine) if mine and core else ""])
             rows[-1] += [fastest(summary, point, task, [ours, *libraries], way) for way in ways]
-        yield table([f"`{task}`", "ours : core", *(f"{name} : ours" for name in ways.values())], rows) + "\n"
+        for row, point in zip(rows, points, strict=True):
+            base = summary.time(point, task, first)
+            faster = [(time := summary.time(point, task, name)) and base and base / time for name in later]
+            row[1:1] = [three(value) if value else "" for value in faster]
+        compared = [f"{name.removeprefix('ours:')} : {base_name}" for name in later]
+        header = [f"`{task}`", *compared, f"{last} : core", *(f"{name} : {last}" for name in ways.values())]
+        yield table(header, rows) + "\n"
 
 
 def first_call_table(summary):
@@ -358,10 +368,11 @@ all do the same work, so the marks and the second table of each task keep them a
 `read` does not touch the result, so a library that leaves work for later looks fast in it; **compare designs
 by `read-use`**. Writing to a longer text is more work: see the lengths of the outputs below.
 
-In the second table, `ours : core` above 1 means that our library (the last step) is faster than Lean's.
-`exact : ours`, `rounding : ours` and `text : ours` say how many times faster than ours the fastest reference of that
+In the second table, the first columns say how many times faster each later step (or mode) of our library is than the first.
+The others are about the last one that has the task: `... : core` above 1 means that it is faster than Lean's library;
+`exact : ...`, `rounding : ...` and `text : ...` say how many times faster than it the fastest reference of that
 group is, and which it is. Where no number matters (`validate`, `lookup`) or the type decides (`read-typed`, `write-typed`)
-there is one column, `fastest : ours`.
+there is one column, `fastest : ...`.
 
 Kinds of numbers that are less than 1 in 1000 of those of the input are neglected for this: `twitter` contains a single decimal.
 

@@ -26,6 +26,7 @@ def main():
     run.add_argument("--libraries", nargs="+", metavar="L", help="libraries (patterns); ours are 'ours:STEP'")
     run.add_argument("--rounds", type=int, help="processes for each measurement")
     run.add_argument("--samples", type=int, help="samples in each process")
+    run.add_argument("--repeats", type=int, help="how often a disturbed process is measured again")
     run.add_argument("--seconds", type=int, help="time limit of a process")
     run.add_argument("--memory-gb", type=float, help="memory limit of a process (default 4)")
     run.add_argument("--cpu", type=int, help="the processor to measure on (default: an idle fast core)")
