@@ -79,10 +79,9 @@ theorem rawSurrogate_declared {D : Type} {view : D → Option Content} {parse : 
 abbrev sized (n : Option Nat) : ParserDeclaration (List UInt8) :=
   { encoding := .utf8, ignoresMark := true, limits := { size := n } }
 
-/-- **Not every limit can be enforced as declared.** A byte order mark is not counted. A parser that counts it, and
-takes at most four bytes, accepts `1234` and refuses the mark before `12`. With no declared
-size does it both conform and enforce its limit. (It conforms with the size 1, since a text of one byte is within its
-limit also after a mark.) -/
+/-- **A byte order mark is not counted.** A parser that counts it, and takes at most four bytes, accepts `1234` and
+refuses the mark before `12`. If it declares that it ignores the mark, and a size, it does not both conform and enforce
+its limit. (It conforms with the size 1, since a text of one byte is within its limit also after a mark.) -/
 theorem mark_counted {D : Type} {view : D → Option Content} {parse : List UInt8 → Outcome D} {n : Option Nat}
     (h : Parser.Conforms (sized n) view parse) (he : Parser.Enforces (sized n) parse) {d : D}
     (h4 : parse [0x31, 0x32, 0x33, 0x34] = .accepted d)
@@ -94,6 +93,76 @@ theorem mark_counted {D : Type} {view : D → Option Content} {parse : List UInt
   obtain ⟨d, hd⟩ := h.accepts s5
     ⟨fun m hm => Nat.le_trans (by decide) (a m hm), nofun, fun _ _ _ _ => trivial, fun _ _ => trivial⟩ rfl
   exact h5 d hd
+
+/-- A parser for bytes that ignores the mark, counts it, and takes at most four bytes. -/
+def counting (i : List UInt8) : Outcome Content :=
+  if i.length ≤ 4 then referenceParseBytes {} .keepAll true i else .refused
+
+/-- What `counting` can declare: a text after a mark is not a JSON text, but is read as one if both together have at
+most four bytes. -/
+def countingDeclared : ParserDeclaration (List UInt8) :=
+  { encoding := .utf8, limits := { size := some 4 },
+    readsAs := fun i cs => utf8String ('\uFEFF' :: cs) = i ∧ i.length ≤ 4 }
+
+theorem counting_accepted {i : List UInt8} {d : Content} (h : counting i = .accepted d) :
+    i.length ≤ 4 ∧ referenceParseBytes {} .keepAll true i = .accepted d := by
+  unfold counting at h; split at h
+  · exact ⟨‹_›, h⟩
+  · cases h
+
+theorem countingDeclared_says {i : List UInt8} {cs : List Char} {c : Content} (h : countingDeclared.Says i cs c) :
+    (referenceDeclarationBytes {} .keepAll true).Says i cs c ∧ utf8String cs = i := by
+  obtain ⟨h | ⟨h, _⟩, hc⟩ := h
+  · exact ⟨⟨.inl h, hc⟩, h⟩
+  · cases h
+
+/-- **The way out** is the field `readsAs`. With it the parser conforms and enforces its limit, and it still accepts
+`1234` and refuses the mark before `12`. -/
+theorem mark_declared : Parser.Conforms countingDeclared some counting ∧ Parser.Enforces countingDeclared counting ∧
+    counting [0x31, 0x32, 0x33, 0x34] = .accepted (int 1234) ∧
+      ∀ d, counting (byteOrderMark ++ [0x31, 0x32]) ≠ .accepted d := by
+  have R := referenceParseBytes_conforms {} .keepAll true
+  refine ⟨⟨fun {i _ _ _} h hL ht => ?_, fun h hd => R.returns (countingDeclared_says h).1 (counting_accepted hd).2,
+    fun {i _} hn hd => ?_, fun {i} h => ?_⟩, fun {_ cs _ _} h hd => ?_, rfl, fun _ => nofun⟩
+  · obtain ⟨hk, e⟩ := countingDeclared_says h
+    have : i.length ≤ 4 := e ▸ hL.size 4 rfl
+    obtain ⟨d, hd⟩ := R.accepts hk ⟨nofun, nofun, fun _ _ _ _ => trivial, fun _ _ => trivial⟩ ht
+    exact ⟨d, by simp [counting, this, hd]⟩
+  · obtain ⟨hl, hd⟩ := counting_accepted hd
+    by_cases hk : (referenceDeclarationBytes {} .keepAll true).IsJson i
+    · obtain ⟨cs, c, h | ⟨_, h⟩, hc⟩ := hk
+      · exact absurd ⟨cs, c, .inl h, hc⟩ hn
+      · exact .inl ⟨cs, c, ⟨h, hl⟩, hc, R.returns ⟨.inr ⟨rfl, h⟩, hc⟩ hd⟩
+    · rcases R.extends_ hk hd with ⟨_, _, h, _⟩ | h <;> exact h.elim
+  · unfold counting at h; split at h
+    · rintro ⟨cs, c, hs⟩; exact R.truthful h ⟨cs, c, (countingDeclared_says hs).1⟩
+    · cases h
+  · have hl := (counting_accepted hd).1
+    refine ⟨fun m hm => ?_, nofun, fun _ _ _ _ => trivial, fun _ _ => trivial⟩
+    cases hm
+    rcases h with h | ⟨_, ⟨h, _⟩, _⟩
+    · rw [(countingDeclared_says h).2]; exact hl
+    · have : (utf8String ('\uFEFF' :: cs)).length = (utf8 '\uFEFF').length + (utf8String cs).length := by
+        simp [utf8String]
+      rw [h] at this; omega
+
+/-- **Not every limit can be declared and enforced.** A parser that takes at most two elements accepts `[0,0]` with
+two spaces after it and refuses `[0,0,0]`, which is no longer, no deeper, and has the same numbers. Whatever it
+declares, it does not both conform and enforce its limits. -/
+theorem elements_counted {D : Type} {view : D → Option Content} {parse : List Char → Outcome D}
+    {P : ParserDeclaration (List Char)} (hP : P.encoding = .characters) (h : Parser.Conforms P view parse)
+    (he : Parser.Enforces P parse) {d : D} (h2 : parse "[0,0]  ".toList = .accepted d)
+    (h3 : ∀ d, parse "[0,0,0]".toList ≠ .accepted d) : False := by
+  have s2 : P.Says "[0,0]  ".toList "[0,0]  ".toList (.array [int 0, int 0]) :=
+    ⟨.inl (by rw [hP]; rfl), check_iff.mp rfl⟩
+  have s3 : P.Says "[0,0,0]".toList "[0,0,0]".toList (.array [int 0, int 0, int 0]) :=
+    ⟨.inl (by rw [hP]; rfl), check_iff.mp rfl⟩
+  have a := he (.inl s2) h2
+  have e3 : numerals "[0,0,0]".toList = [['0'], ['0'], ['0']] := by decide +kernel
+  have e2 : numerals "[0,0]  ".toList = [['0'], ['0']] := by decide +kernel
+  obtain ⟨d, hd⟩ := h.accepts s3 ⟨a.size, a.depth, fun n hn => a.number n (by rw [e3] at hn; rw [e2]; simpa using hn),
+    nofun⟩ rfl
+  exact h3 d hd
 
 /-- **Conforming parsers need not agree.** Of two members with the same name the one keeps the first and the other the
 last. They agree if their declarations are the same (`Parser.Conforms.agree`), or if one of them is strict
@@ -148,15 +217,16 @@ integer exactly if its exponent is not negative.) -/
 def exactIntegers (d d' : Decimal) : Prop := d = d' ∨ d'.exponent < 0 ∧ RoundsToBinary64 d d'
 
 /-- With this declaration an integer is written exactly, by every generator. -/
-theorem integer_exact {D : Type} {view : D → Option Content} {write : D → Option (List Char)} {t : Treatment}
-    (h : Generator.Conforms .characters view write t exactIntegers) {d : D} {n : Decimal} (hn : 0 ≤ n.exponent)
-    (hv : view d = some (.number n)) {o : List Char} (hw : write d = some o) : JsonText o (.number n) := by
-  obtain ⟨_, _, _, rfl, hc, hv', _, hm⟩ := h.writes hw
+theorem integer_exact {D O : Type} {e : Encoding O} {view : D → Option Content} {write : D → Option O} {t : Treatment}
+    (h : Generator.Conforms e view write t exactIntegers) {d : D} {n : Decimal} (hn : 0 ≤ n.exponent)
+    (hv : view d = some (.number n)) {o : O} (hw : write d = some o) :
+    ∃ cs, e.encode cs = o ∧ JsonText cs (.number n) := by
+  obtain ⟨cs, _, _, rfl, hc, hv', _, hm⟩ := h.writes hw
   cases hv.symm.trans hv'
   cases hm with
   | number h =>
     rcases h with rfl | ⟨hlt, -⟩
-    · exact hc
+    · exact ⟨cs, rfl, hc⟩
     · omega
 
 /-- A number that is an integer has an exponent that is not negative, so it is not 0.1 rounded: that lies nearer to 1/8
@@ -193,7 +263,8 @@ theorem large_not_shortened {D : Type} {view : D → Option Content} {write : D 
     {d : D} (hv : view d = some (int 99999999999999991611392)) (hw : write d = some "1e23".toList) :
     ¬ Generator.Conforms .characters view write t exactIntegers := fun h => by
   have e : JsonText "1e23".toList (.number ⟨1, 23, by decide⟩) := check_iff.mp rfl
-  cases (integer_exact h (by decide) hv hw).unique e
+  obtain ⟨_, rfl, h⟩ := integer_exact h (by decide) hv hw
+  cases h.unique e
 
 /-- **A generator may not refuse data**, for their depth or for any other reason, if they mean something and its
 treatment leaves them as they are. -/

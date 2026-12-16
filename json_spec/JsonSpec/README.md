@@ -198,7 +198,7 @@ core proves about strings applies.
   are equal (`Decimal.toRat_inj`), and every decimal is denoted by a number text (`exists_numberText`).
 * *Parsers and generators* (`Proofs/Conformance.lean`; the definitions are in `Spec/Treatment.lean`,
   `Spec/Limits.lean` and `Spec/Conformance.lean`). Two conforming parsers with the same declaration agree
-  on every JSON text that both accept (`Parser.Conforms.agree`); without limits and extensions the texts that are
+  on every JSON text that both accept, if the rounding that they declare leaves no choice (`Parser.Conforms.agree`); without limits and extensions the texts that are
   accepted are determined (`Parser.Conforms.accepted_iff`); a parser may declare narrower limits than it has
   (`Parser.Conforms.narrow`). If a parser that refuses lone surrogates and repeated names accepts a JSON text, every
   other that accepts it reads it in the same way, up to rounding (`Parser.Conforms.agree_of_strict`). What a generator writes

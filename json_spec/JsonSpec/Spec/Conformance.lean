@@ -61,7 +61,8 @@ namespace JsonSpec
 an encoding that someone else has written.
 
 An input need not be the form of any text: bytes may be invalid UTF-8, and a sequence of code units may contain a lone
-surrogate. Such an input is not a JSON text, and a parser that accepts it has to declare this as an extension.
+surrogate. Such an input is not a JSON text, and a parser that accepts it has to declare this as an extension. For a
+lone surrogate the field `readsAs` suffices: the input is read as the text that has the escape `\uD800` in its place.
 
 A parser for input of another type can be composed with a function that converts one of these to that type. But *a
 theorem about the composition says nothing about inputs that are not results of the conversion*: the parser may
@@ -180,8 +181,10 @@ JSON text beyond them (`readsAs`). Conformance does not demand this. Nothing is 
 accepted by the field `extension`: whoever relies on limits has to see that it is not used.
 
 Not every parser can state its limits so that it both conforms and enforces them. `Limits` has no field for the number
-of members, for instance, and it measures size in bytes of UTF-8 without a byte order mark (`Warnings.mark_counted`).
-Such a parser can declare narrower limits and conform, but it does not enforce those. -/
+of members or elements, for instance (`Warnings.elements_counted`). Such a parser can declare narrower limits and
+conform, but it does not enforce those. A parser that ignores a byte order mark and counts it in the size cannot
+declare this by `ignoresMark` and `limits` alone (`Warnings.mark_counted`), but it can with `readsAs`
+(`Warnings.mark_declared`). -/
 def Parser.Enforces {I D : Type} (P : ParserDeclaration I) (parse : I → Outcome D) : Prop :=
   ∀ {i cs c d}, P.Says i cs c ∨ ¬ P.IsJson i ∧ P.readsAs i cs ∧ JsonText cs c →
     parse i = .accepted d → P.limits.Admits cs c

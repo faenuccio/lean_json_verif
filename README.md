@@ -11,7 +11,8 @@ A JSON library for Lean 4, `JsonLib`, together with its formal verification agai
   [`json_lib_verif/ChallengeLib.lean`](json_lib_verif/ChallengeLib.lean) states the theorems, and
   [`json_lib_verif/README.md`](json_lib_verif/README.md) explains them.
 * *About the specification.* Every JSON text says exactly one thing, the checker is right, conforming parsers with the
-  same declaration agree, and more: [`json_spec/ChallengeSpec.lean`](json_spec/ChallengeSpec.lean) states the main theorems in one short file.
+  same declaration agree on the texts that both accept, if the rounding of numbers that they declare leaves no choice,
+  and more: [`json_spec/ChallengeSpec.lean`](json_spec/ChallengeSpec.lean) states the main theorems in one short file.
 
 ## What has to be trusted
 

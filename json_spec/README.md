@@ -9,10 +9,10 @@ independent of any implementation. The package has no dependencies: it imports o
 [`ChallengeSpec.lean`](ChallengeSpec.lean) states the main theorems, each with a sentence in plain words and without
 its proof (`sorry` stands there on purpose). Among them: a JSON text says exactly one thing; the texts are those of a
 second transcription of the grammar, without meanings; the checker is right; parsers that conform to the RFC with the
-same declaration of their choices agree, and so does every conforming parser with one that refuses lone surrogates and
-repeated names, up to rounding and on the texts that both accept; what a generator writes that conforms without
-declaring anything is read back as the same datum, up to rounding, by every conforming parser within whose limits it
-is. [`JsonSpec/Theorems.lean`](JsonSpec/Theorems.lean)
+same declaration of their choices agree on the texts that both accept, if the rounding that they declare leaves no
+choice; on the texts that both accept, every conforming parser agrees, up to rounding, with one that refuses lone
+surrogates and repeated names; what a generator writes that conforms without declaring anything is read back as the same
+datum, up to rounding, by every conforming parser for the same form of text within whose limits it is. [`JsonSpec/Theorems.lean`](JsonSpec/Theorems.lean)
 states these and further theorems with their proofs.
 
 ## What has to be trusted
