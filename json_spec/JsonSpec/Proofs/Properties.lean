@@ -38,14 +38,17 @@ namespace JsonSpec
 
 /-! ## Whitespace around a text -/
 
+/-- Whitespace around a text changes neither what it says nor whether its numbers are within limits. -/
+theorem JsonTextWithin.ws_append {L : NumberLimits} {cs w w' : List Char} {c : Content} (hw : Ws w) (hw' : Ws w')
+    (h : JsonTextWithin L cs c) : JsonTextWithin L (w ++ cs ++ w') c := by
+  obtain ⟨w₁, body, w₂, h₁, h₂, rfl, hb⟩ := h
+  exact ⟨w ++ w₁, body, w₂ ++ w', JsonSpec.ws_append hw h₁, JsonSpec.ws_append h₂ hw',
+    by simp only [List.append_assoc], hb⟩
+
 /-- Whitespace before and after a JSON text does not change what it says. -/
 theorem JsonText.ws_append {cs w w' : List Char} {c : Content} (hw : Rfc8259.Matches .ws w ())
-    (hw' : Rfc8259.Matches .ws w' ()) (h : JsonText cs c) : JsonText (w ++ cs ++ w') c := by
-  have hw : Ws w := hw.reading
-  have hw' : Ws w' := hw'.reading
-  obtain ⟨w₁, body, w₂, h₁, h₂, rfl, hb⟩ := jsonText_iff.mp h
-  exact jsonText_iff.mpr ⟨w ++ w₁, body, w₂ ++ w', JsonSpec.ws_append hw h₁, JsonSpec.ws_append h₂ hw',
-    by simp only [List.append_assoc], hb⟩
+    (hw' : Rfc8259.Matches .ws w' ()) (h : JsonText cs c) : JsonText (w ++ cs ++ w') c :=
+  jsonText_iff.mpr ((jsonText_iff.mp h).ws_append hw.reading hw'.reading)
 
 /-! ## Objects with distinct names -/
 
