@@ -104,12 +104,14 @@ partial def digest (tree : Json) (d : Digest) : Digest :=
   | .arr elements => elements.foldl (fun d element => digest element d) d.array
   | .obj names values => (names.keys.zip values).foldl (fun d (name, value) => digest value (d.name name)) d.object
 
-/-- `read` has already decoded all strings and converted all numbers to `JsonNumber`. -/
+/-- `read` has already decoded all strings and converted all numbers to `JsonNumber`. The coefficient is a
+`Nat`; `Use.decimal` takes an `Int`, and to make one of it would allocate. -/
 partial def use (tree : Json) (u : Use) : Use :=
   match tree with
   | .null => u.value
   | .bool value => u.bool value
-  | .num value => u.decimal value.coeff value.exp
+  | .num value =>
+    { u with values := u.values + 1, numbers := u.numbers + value.coeff.toUInt64 + value.exp.natAbs.toUInt64 }
   | .str text => u.string text
   | .arr elements => elements.foldl (fun u element => use element u) u.value
   | .obj names values =>

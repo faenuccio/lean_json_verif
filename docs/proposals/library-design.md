@@ -1012,6 +1012,21 @@ strings, escapes, 17-digit decimals, deep nesting.
 | **2. Direct tree** | The same machine building `Json` at once, with the same inner loops | Whether the tree needs a reader of its own | The index alone suffices unless the direct tree saves so much that the way through the index takes more than 1.25 times as long on two of the three whole files, or more than 1.5 times on two of the four small values |
 | **3. Direct typed** | Readers without an index for small records, `Array Nat`, `Array Float` and `Array (Array Float)` | For each shape separately, whether it gets a direct reader | The way through the index takes more than 1.5 times as long |
 
+**Result of prototype 1** (rough, 2 rounds, with other jobs running; MB/s, against today's library,
+commit d037843). It is not slower on any of the 19 points measured.
+
+| `read-use` | today | prototype | | `read-use` | today | prototype |
+|---|---|---|---|---|---|---|
+| `twitter` | 159 | 314 | | `array_flat` | 105 | 173 |
+| `citm_catalog` | 255 | 598 | | `small_containers` | 46 | 48 |
+| `canada` | 41 | 275 | | `nested_100` | 53 | 54 |
+| `documents_100k` | 82 | 98 | | `object_flat` | 37 | 48 |
+| `records` | 86 | 145 | | `strings_escapes` | 130 | 131 |
+
+Typed reading: `records` 78 → 138, `documents_100k` 72 → 118, `canada` 15 → 61. Where hardly more than
+small objects are made, the gain is small or none. Memory is higher on five points, by up to twice
+(`twitter` 3.4 → 6.7 bytes for each byte of text), probably because the index reserves its space at once.
+
 * *If prototype 2 goes against the index*, one number per entry is tried first; if that does not
   suffice, the direct tree is added, proved equal to the one through the index.
 * *Prototype 3 does not question the foundation.* A direct reader is a later addition in stage C,
@@ -1020,7 +1035,7 @@ strings, escapes, 17-digit decimals, deep nesting.
 * *`[[],[],…]`* is measured and reported but does not decide: it is far from real data, and still
   read at 158 MB/s.
 
-Settled within prototype 1, each by one comparison:
+Within prototype 1:
 
 * *`ByteArray` or `String` as the text.* Strings come out of a `String` 15 ns faster, but
   `asm_extern` is documented for a `ByteArray`, and bytes as input would be copied. Recommended:
@@ -1029,7 +1044,8 @@ Settled within prototype 1, each by one comparison:
   takes about as long as the index of `twitter` (1.7 GB/s, without any check). Checking only strings
   with a byte from 0x80 should save most of it.
 * *Two numbers per entry or one*, with the end found again when needed: at most 4 times the text
-  instead of 8, and less to write, which is what costs time for small values; against slower access.
+  instead of 8, and less to write, which is what costs time for small values; against slower
+  access. Not tried; the prototype has two.
 
 ## 11. Decisions
 
