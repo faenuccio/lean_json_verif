@@ -1,0 +1,17 @@
+name = "driver"
+defaultTargets = ["driver"]
+
+# The library as it was at the measured commit, put here by `bench.py build`.
+[[require]]
+name = "JsonLib"
+path = "library"
+
+[[lean_lib]]
+name = "Harness"
+
+[[lean_lib]]
+name = "Adapter"
+
+[[lean_exe]]
+name = "driver"
+root = "Main"
