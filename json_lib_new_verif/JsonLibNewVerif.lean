@@ -25,4 +25,11 @@ public import JsonLibNewVerif.Build
 public import JsonLibNewVerif.Limit
 public import JsonLibNewVerif.Refuse
 public import JsonLibNewVerif.Conforms
+public import JsonLibNewVerif.WriteNumber
+public import JsonLibNewVerif.WriteText
+public import JsonLibNewVerif.WriteValid
+public import JsonLibNewVerif.WriteAscii
+public import JsonLibNewVerif.Equal
+public import JsonLibNewVerif.Hash
+public import JsonLibNewVerif.RoundTrip
 public import JsonLibNewVerif.Examples

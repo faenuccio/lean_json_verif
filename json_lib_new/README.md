@@ -21,6 +21,8 @@ open JsonLib
 | `Internal.Text`, `Internal.Digits` | strings and numbers from the text |
 | `Number` | `JsonNumber` and its conversions |
 | `Json` | the tree and `Json.parse` |
+| `Write`, `Internal.Write` | `Json.write`, `appendTo`, `writeBytes`, `writeTo` |
+| `Equal` | `==` and `hash` of trees |
 | `FromJson` | typed reading, without a tree |
 | `Types`, `Options`, `Errors` | |
 
@@ -68,6 +70,14 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * The names of an object in a tree are distinct, by the type `Names`, and there are as many values
   (`Json.parseBytes_balanced`, `toJson_balanced`). `Json.get?`, `Json.at?` and `Json.members` return what stands in the
   value of the tree.
+* Writing, for every tree and all options: `Json.write_strict`, `writeBytes_strict`: the text is JSON, and its value in
+  the strict reading is that of the tree. `write_conforms`, `writeBytes_conforms`: a conforming JSON generator that
+  declares nothing. `writeTo_eq`: `writeTo` puts the same text in pieces, in order. `write_ascii`: with `asciiOnly`
+  nothing beyond U+007F. `Json.text_valueText` holds for whatever whitespace is inserted, so a new layout needs
+  only the proof that it inserts nothing else.
+* `Json.parse_write`: what was written is read back as an equal tree, if the text is shorter than `USize.size` bytes.
+* `Json.beq_iff`: `a == b` exactly if `a` and `b` are the same JSON value, whatever the order of members.
+  `Json.hash_eq`: then their hashes are equal.
 
 ## Not proved
 
@@ -79,7 +89,8 @@ The functions without a theorem are tried on small inputs in `JsonLibNewVerif/Ex
 
 ## Not there yet
 
-`members?`, writing, deriving, instances of `Json` such as `==` and `hash`, changing a tree, input in pieces.
+`members?`, `ToJson`, `writeCanonical`, deriving, changing a tree, input in pieces.
 
-To be fulfilled when writing is added: `toJson` of a `Float` loses no digit, and no data, deep or long,
-overflow a stack of 8 MiB.
+To be fulfilled: `toJson` of a `Float` loses no digit. That no data overflow a stack of 8 MiB when they are written,
+compared or hashed was tried on 400 000 nested arrays and objects and on an array of 1 000 000 elements. Indentation
+makes a text grow with the square of the depth: the nested data were written with `indent 0`.

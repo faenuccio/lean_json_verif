@@ -519,12 +519,12 @@ tree copies the names when a new one is added, so an object is built with `mkObj
 * **Buffer: a `String`**, with `push` (1.4 ns) and `append`. To append a `String` of 10 bytes to a
   `String` took 3.5 ns, to a `ByteArray` 13 ns, since the string is first copied to bytes.
   `writeBytes` converts at the end, `writeTo` writes the buffer out whenever it exceeds 64 KB.
-* **Strings**: `plainEnd` finds the next character that needs an escape, and the piece before it is
-  copied. Escaped are `"`, `\` and the control characters, with the short forms where they exist.
+* **Strings**: a string in which nothing needs an escape is copied as a whole; otherwise it is written
+  character by character. (To copy the pieces between the escapes is left to stage C.) Escaped are `"`, `\` and the control characters, with the short forms where they exist.
   `asciiOnly` escapes everything else too.
 * **Numbers** in one form that depends only on the number, hence canonical. `write` uses plain
   digits, unless that would append more than 20 zeros or the number is not 0 and below 10^-6 in
-  absolute value; then `d.ddde±x`. So 2^200 is written with its 61 digits, and `1e300` does not
+  absolute value; then `d.ddde±x`, the sign always written. So 2^200 is written with its 61 digits, and `1e300` does not
   become 301 digits. No power of ten is computed.
 * **Deep and long data**: the writer is a loop with a stack of its own. **Required of stage B:** no
   data overflow a stack of 8 MiB, neither deep nor long; today indented writing does on a flat array
@@ -541,7 +541,7 @@ tree copies the names when a new one is added, so an object is built with `mkObj
   JSON in a new layout, or the error that says why it is impossible. Reformatting without a tree
   would save memory; it can be added when someone needs it, with the same refusals.
 
-*Proved:* validity, value, round trip, and that the canonical form is the same for two data exactly
+*Proved* in the prototype: validity, value, round trip, for all options. *To be proved:* that the canonical form is the same for two data exactly
 if they are equal. `pretty` has no theorem today.
 
 ## 7. The interface
@@ -948,7 +948,7 @@ that a statement can be read without knowing the index. Statements are abbreviat
 | 5 | `limit_position`, `policy_position` | over a limit: the first bracket too deep, the first digit too many, or the start of the first string too long, whichever comes first (§3.1). Refused: the first lone surrogate, or the first name that repeats an earlier one of its object (equality as in §5), whichever comes first |
 | 6 | `line_column` | line and column are the numbers of line ends and of characters before the offset, plus one |
 | 7 | `write_strict` | for every `j`, layout and option: the output is a JSON text with the value of `j` in the strict reading |
-| 8 | `parse_write` | `Json.parse (j.write o) = .ok j'` with `j' == j`, for every `j`, under the default options |
+| 8 | `parse_write` | `Json.parse (j.write o) = .ok j'` with `j' == j`, for every `j`, under the default options, if the text is shorter than `USize.size` bytes |
 | 9 | `beq_iff` | `a == b ↔ Value.Equiv a.value b.value`; `hash` respects it |
 | 10 | `writeCanonical_inj` | for data that are not refused: equal canonical texts ↔ equal data; the text satisfies the rules of RFC 8785 |
 | 11 | `toInt?_ok`, `toInt?_error`, `toIntUpTo?_ok`, `toIntUpTo?_tooManyZeros`, the same for `Nat` and `Rat`; `toFloat_nearest`, `compare_iff` | conversions and order, against `Decimal.toRat`; a limit on appended zeros appears only where the caller sets one (§4) |
@@ -1000,9 +1000,10 @@ The specification provides what this design needs (`JsonSpec/Spec/Conformance.le
 
 Done: the machine, the indexer, all accessors, the conversions of numbers, the tree and its accessors, typed
 reading for the types of the library, and for `Doc.parse` and `Json.parse` with all options: conformance, limits, the
-kind of an error, the position where a text is not JSON, the first violation of a limit or option. Then:
+kind of an error, the position where a text is not JSON, the first violation of a limit or option; `write`,
+`writeBytes`, `writeTo`, `==` and `hash`. Then:
 
-1. Writer.
+1. `ToJson`, with the shortest form of a `Float`; `writeCanonical`.
 2. Readers for structures, with deriving; path and position of their errors.
 
 ### 9.5 Risks

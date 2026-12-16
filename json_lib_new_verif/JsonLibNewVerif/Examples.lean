@@ -144,4 +144,38 @@ def at? (s : String) (path : Array PathSegment) : Option String := do
 #guard at? "{\"a\":[1,\n {\"b]\" : [\"]\", 2]}]}" #[.name "a", .index 1, .name "b]", .index 0] = some "\"]\" 2:11"
 #guard at? "{\"a\":1}" #[.name "b"] = none
 
+/-! ## Writing -/
+
+def rewrite (s : String) (o : WriteOptions := {}) : String :=
+  match Json.parse s with
+  | .ok j => j.write o
+  | .error e => toString e
+
+#guard rewrite " { \"a\" : [ 1 , 2.50 , { } ] , \"b\" : \"\\u00e9\\/\\u0001\\n\\\"\" } " =
+  "{\"a\":[1,2.5,{}],\"b\":\"é/\\u0001\\n\\\"\"}"
+#guard rewrite "{\"a\":[1,[]],\"b\":{\"é😀\":null}}" { layout := .indent, asciiOnly := true } =
+  "{\n  \"a\": [\n    1,\n    []\n  ],\n  \"b\": {\n    \"\\u00e9\\ud83d\\ude00\": null\n  }\n}"
+#guard rewrite "[1e20,1e21,1.5e30,0.000001,0.0000001,0.000000123,-0,-1.50,65.613616999999977,1e-1000000000]" =
+  "[100000000000000000000,1e+21,1.5e+30,0.000001,1e-7,1.23e-7,0,-1.5,65.613616999999977,1e-1000000000]"
+-- Numbers of more than 18 digits are converted by halves.
+#guard [17, 18, 19, 36, 37, 300, 1000].all fun k => [10 ^ k - 1, 10 ^ k, 10 ^ k + 1, 7 ^ k].all fun n =>
+  (Json.num (.ofInt n)).write == (if n % 10 ^ 21 = 0 then s!"1e+{k}" else n.repr)
+-- More names than values, and more values than names.
+#guard (Json.obj ⟨#["a", "b"], by decide⟩ #[.null]).write = "{\"a\":null}"
+#guard (Json.obj ⟨#["a"], by decide⟩ #[.null, .null]).write { layout := .indent 1 } = "{\n \"a\": null\n}"
+
+/-! ## Equality -/
+
+def same (s s' : String) : Bool :=
+  match Json.parse s, Json.parse s' with
+  | .ok a, .ok b => a == b && hash a == hash b
+  | _, _ => false
+
+def object (ks : List Nat) : String := "{" ++ ",".intercalate (ks.map fun k => s!"\"{k}\":[{k}]") ++ "}"
+
+#guard same "{\"a\":1,\"b\":[1.0,{\"c\":2,\"d\":3}]}" "{\"b\":[1,{\"d\":3,\"c\":2}],\"a\":1}"
+#guard !same "[1,2]" "[2,1]" && !same "[1]" "[1,1]" && !same "{\"a\":1}" "{\"b\":1}" && !same "{\"a\":1}" "{}"
+#guard same (object (List.range 40)) (object (List.range 40).reverse)
+#guard !same (object (List.range 40)) (object ((List.range 39).reverse ++ [40]))
+
 end JsonLib.Examples
