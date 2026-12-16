@@ -80,6 +80,8 @@ jobs:
           use-github-cache: "false"
           axiom-audit: "true"
           axiom-audit-root: JsonSpec.Tests
+      - name: The challenge must name only theorems that are explained in Theorems.lean
+        run: bash json_spec/scripts/check_challenge.sh
       # A file in the corpus directory that is not tested, except the two that are listed as too
       # large, gives a warning, which fails the step above. A file that is removed gives none if it
       # is in no table, but it changes the number of theorems, which each part logs. So the total is
