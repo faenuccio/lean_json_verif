@@ -50,7 +50,7 @@ conforming parser must accept, `n_` for texts it must reject, and `i_` for texts
 the RFC leaves to the implementation. A command in `Command.lean` reads the directory at
 elaboration time and generates one theorem per file, stating that the text is, or is not, a JSON
 text according to the grammar; each theorem is proved by `decide`, which runs the decision
-procedure `check` in the kernel, a procedure that `JsonSpec.Sound` and `JsonSpec.Complete` prove
+procedure `check` in the kernel, a procedure that `JsonSpec.Proofs.Sound` and `JsonSpec.Proofs.Complete` prove
 sound and complete against the grammar. For the `i_` files the table `Expected.lean` records the
 outcome that the specification gives: whether the text is a JSON text and, where meaningful, whether it
 has a value in the strict reading, so that both are exercised against real texts.
@@ -98,10 +98,13 @@ that a project reusing it meets no clash of names.
 ## The import relation
 
 In sum, the import relation is a small directed graph. `JsonLib` points to nothing in the
-repository. Within `JsonSpec`, the proofs about the checker point to the grammar modules, and
-`JsonSpec.Tests` points to the grammar and the completeness proofs; nothing in the package
-points to `JsonSpec.Tests`. Within `JsonLibVerif`, `JsonLibVerif.Theorems` and the modules beneath
-it point to the library, to the grammar and to its proofs, and `JsonLibVerif.Examples` points to
-the library alone. The trusted part is the grammar, that is, the definitions of the package
-`JsonSpec`; `JsonSpec.Tests` is the evidence for it; and the theorems, those of `JsonSpec` about
-its checker included, are the part that needs no trust at all.
+repository. Within `JsonSpec`, the definitions (`JsonSpec.Spec`) point to nothing else; the checker
+(`JsonSpec.Checker.*`) points to them, the proofs (`JsonSpec.Proofs.*`) to both, and
+`JsonSpec.Tests` to the definitions and the proofs; nothing in the package
+points to `JsonSpec.Tests`. Within `JsonLibVerif`, `JsonLibVerif.Definitions` points to the library, to the
+definitions of the specification and to one function of its checker; `JsonLibVerif.Theorems` and the proofs
+beneath it (`JsonLibVerif.Proofs.*`) point to these and to the proofs of the specification; and
+`JsonLibVerif.Examples` points to the library alone. The trusted part is the directory
+`JsonSpec/Spec/`, that is, the definitions of the specification; `JsonSpec.Tests` is the evidence for
+it; and the theorems, those of `JsonSpec` about its checker included, are the part that needs no trust at
+all.

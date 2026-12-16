@@ -42,8 +42,9 @@ with the idioms needed alongside core's `Lean.Json`, are in
 ## Using the specification
 
 The same requirement with `name = "JsonSpec"` and `subDir = "json_spec"`, then
-`import JsonSpec` for the grammar, the checker and its proofs. This brings no other package into
-your workspace, and does not build the corpus theorems.
+`import JsonSpec` for the grammar, the checker and the theorems, or `import JsonSpec.Spec` for the
+definitions alone. This brings no other package into your workspace, and does not build the corpus
+theorems. What has to be believed is the directory [`json_spec/JsonSpec/Spec/`](json_spec/JsonSpec/Spec).
 
 ## Using the verification
 

@@ -12,12 +12,23 @@ are in `JsonSpec`; see [`../json_spec/README.md`](../json_spec/README.md).
 |---|---|---|
 | `JsonLibVerif` | The root: imports everything below. | |
 | `JsonLibVerif.Theorems` | The main statements about the parser and the compact printer, listed below. | `Verif` |
-| `JsonLibVerif.Json.Value` | The bridge from the library's `Json` to the specification's values: `toValue`, well-formedness, the implementation's limits (`implLimits`) and its policy (`implPolicy`). | `Verif` |
-| `JsonLibVerif.Parsec.WP`, `JsonLibVerif.Parsec.Rest` | A weakest-precondition calculus for `Std.Internal.Parsec` (lawful monad and `WP` instances, usable on their own) and the abstraction of the parser state as the list of remaining characters. | `Verif` |
-| `JsonLibVerif.Parser.Number`, `.String`, `.Value` | The parser against the productions for numbers, strings and values; for a number also the exact `JsonNumber` returned. | `Verif` |
-| `JsonLibVerif.Printer.Escape`, `.Number`, `.Compress`, `.Text` | The compact printer: escaping, numbers, the equality of `compress` with a structural reference printer, and the validity of its output. | `Verif` |
+| `JsonLibVerif.Definitions` | The definitions in which these are stated: the bridge from the library's `Json` to the specification's values (`toValue`), well-formedness, the implementation's limits (`implLimits`) and its policy (`implPolicy`), the exact number read (`numberOfParts`). | `Verif`, `JsonLib` |
+| `JsonLibVerif.Proofs.Definitions` | First facts about these definitions. | `JsonLib` |
+| `JsonLibVerif.Proofs.Parsec.WP`, `.Rest` | A weakest-precondition calculus for `Std.Internal.Parsec` (lawful monad and `WP` instances, usable on their own) and the abstraction of the parser state as the list of remaining characters. | `Verif` |
+| `JsonLibVerif.Proofs.Parser.Number`, `.String`, `.Value` | The parser against the productions for numbers, strings and values; for a number also the exact `JsonNumber` returned. | `Verif` |
+| `JsonLibVerif.Proofs.Printer.Escape`, `.Number`, `.Compress`, `.Text` | The compact printer: escaping, numbers, the equality of `compress` with a structural reference printer, and the validity of its output. | `Verif` |
 | `JsonLibVerif.Tests` | The properties stated by T1 and T2 for any parser: two parsers that have them agree; one that misreads a name with a lone surrogate does not have the first. | `Verif.Tests` |
 | `JsonLibVerif.Examples` | Usage examples of the library, every claim checked with `#guard` when the module is built; see [`JsonLibVerif/Examples/README.md`](JsonLibVerif/Examples/README.md). | `Examples` |
+
+## What a reader must trust
+
+To know what the main theorems say, read [`JsonLibVerif/Definitions.lean`](JsonLibVerif/Definitions.lean)
+(a single file, without theorems) and the definitions of the specification, the directory
+[`json_spec/JsonSpec/Spec/`](../json_spec/JsonSpec/Spec). The theorems are about the functions
+`JsonLib.Json.parse` and `JsonLib.Json.compress`, which need not be read. One function that the
+definitions use, `Decimal.normalize`, belongs to the checker of the specification; the theorem
+`JsonNumber.toRat_toDecimal` says what it does for the numbers of the library, so it need not be read either.
+`JsonLibVerif.Definitions` can be imported without any of the proofs.
 
 ## The main theorems
 
@@ -56,7 +67,7 @@ in that package, which also holds the theorems about the JSONTestSuite corpus.
 
 All these theorems depend only on the standard axioms `propext`, `Classical.choice` and
 `Quot.sound`; there is no `sorry` anywhere in the packages and no use of `native_decide`.
-The two `#print axioms` at the end of `JsonLibVerif/Parser/Value.lean` record this for the
+The two `#print axioms` at the end of `JsonLibVerif/Proofs/Parser/Value.lean` record this for the
 parser theorems.
 
 ## Building
