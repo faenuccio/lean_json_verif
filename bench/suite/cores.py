@@ -1,0 +1,162 @@
+"""Several cores: threads of one process, each on a performance core of its own.
+
+* own: each thread reads its own copy of the text, or writes its own tree. This is the best case for any library.
+* shared: all threads read the same text, or use and write the same tree. In Lean this makes the reference counts of
+  the tree atomic, which costs time even with one thread.
+* lines: one large file with a document on each line, shared out among the threads.
+
+The text is small enough for the cache of a core only where its size says so; the memory and the last cache are shared by all.
+"""
+
+import datetime
+import fnmatch
+import json
+import os
+import statistics
+
+from . import machine
+from .build import built
+from .common import RESULTS, driver_command, steps
+from .memory import table
+from .points import POINTS
+from .process import measure
+
+COUNTS = (1, 2, 4, 8)
+INPUTS = ("size_100KB", "twitter", "canada")
+LINES = "documents_100k"
+TASKS = {"own": ("read", "read-use", "use", "write"), "shared": ("read", "use", "write"), "lines": ("read", "read-use", "write")}
+LIBRARIES = ["lean-core", "yyjson", "simdjson", "serde"]
+STACK = 64 << 20  # bytes of address space for each thread of Lean
+
+
+def processors():
+    """One logical processor of each performance core, that of processor 0 last: the kernel gives it work of its own."""
+    cores = sorted({tuple(machine.siblings(cpu)) for cpu in machine.performance_cpus()})
+    return [core[0] for core in cores[1:] + cores[:1]]
+
+
+def once(library, task, way, point, count, milliseconds, attempts=3):
+    cpus = processors()[:count]
+    command = [*driver_command(library), task, str(point.prepare()), "lines" if way == "lines" else "one", "-", "-",
+               f"threads:{count}:{'shared' if way == 'shared' else 'own'}", str(milliseconds * 1000), "0", "-"]  # fmt: skip
+    for attempt in range(attempts):
+        result = measure(command, cpus, memory_gb=24, seconds=30, lean_stack=STACK)
+        state = result["machine"]
+        disturbed = [f"throttled ({name})" for name in state["throttled"]]
+        if state["busy_sibling"] > 0.1:
+            disturbed.append("sibling busy")
+        if state["busy_elsewhere"] > 1:
+            disturbed.append("others busy")
+        result |= {"disturbed": disturbed, "attempt": attempt}
+        if not disturbed:
+            break
+    return result
+
+
+def speed(record):
+    """MB each second, of all threads together."""
+    texts = 1 if record["way"] == "lines" else record["count"]
+    return record["bytes"] * record["calls"] * texts / record["wall_ns"] * 1000
+
+
+def report(directory):
+    with open(directory / "cores.jsonl") as file:
+        environment, *records = map(json.loads, file)
+    libraries = environment["libraries"]
+    yield f"# Several cores: {directory.name}\n"
+    yield __doc__.split("\n\n", 1)[1]
+    yield f"{environment['machine']['processor']}, turbo {'on' if environment['machine']['turbo'] else 'off'}; the median of {environment['rounds']} processes. "
+    yield "Each cell: **MB each second with one core**; with 2, 4 and 8 cores, the factor against it, and in brackets the processor time for each byte with 8 cores, against one core.\n"
+    found = {}
+    for r in records:
+        if r["status"] == "ok":
+            found.setdefault((r["way"], r["task"], r["point"], r["library"], r["count"]), []).append(r)
+    for way, tasks in TASKS.items():
+        for task in tasks:
+            rows = []
+            for point in [LINES] if way == "lines" else INPUTS:
+                row = [point]
+                for library in libraries:
+                    values = {n: rs for n in COUNTS if (rs := found.get((way, task, point, library, n)))}
+                    if 1 not in values:
+                        row.append("")
+                        continue
+                    speeds = {n: statistics.median(map(speed, rs)) for n, rs in values.items()}
+                    cost = {n: statistics.median(r["cpu_ns"] / r["calls"] / (1 if way == "lines" else n) for r in rs) for n, rs in values.items()}
+                    factors = " / ".join(f"{speeds[n] / speeds[1]:.1f}" if n in speeds else "-" for n in COUNTS[1:])
+                    row.append(f"**{speeds[1]:,.0f}**; {factors}" + (f" ({cost[8] / cost[1]:.2f})" if 8 in cost else ""))
+                if any(row[1:]):
+                    rows.append(row)
+            if rows:
+                yield f"\n## {way}, `{task}`\n"
+                yield table(["", *libraries], rows)
+                yield "\nWith unlimited cores (the best of the counts measured, not an extrapolation), MB each second (cores):\n"
+                best = []
+                for row in rows:
+                    line = [row[0]]
+                    for library in libraries:
+                        speeds = {n: statistics.median(map(speed, rs)) for n in COUNTS if (rs := found.get((way, task, row[0], library, n)))}
+                        top = max(speeds, key=speeds.get, default=None)
+                        line.append(f"{speeds[top]:,.0f} ({top})" if top else "")
+                    best.append(line)
+                yield table(["", *libraries], best)
+    yield "\n## The machine\n\nThe frequency falls with the number of cores, which explains a part of every factor below the number of cores.\n"
+    rows = []
+    for n in COUNTS:
+        mhz = [r["machine"]["mhz"][1] for r in records if r["count"] == n and r["machine"]["mhz"][1]]
+        rows.append([str(n), f"{statistics.median(mhz):,.0f}" if mhz else "", f"{min(mhz):,.0f}" if mhz else ""])
+    yield table(["cores", "median MHz", "lowest median of a process"], rows)
+    disturbed = [r for r in records if r["disturbed"]]
+    yield f"\n{len(disturbed)} of {len(records)} processes were disturbed even in the last of 3 attempts."
+    for reason in sorted({reason for r in disturbed for reason in r["disturbed"]}):
+        yield f"\n* {reason}: {sum(reason in r['disturbed'] for r in disturbed)}"
+    if failed := [r for r in records if r["status"] not in ("ok", "unsupported")]:
+        yield "\n## Failures\n"
+        yield from sorted({f"* {r['library']}, {r['way']} `{r['task']}` {r['point']}, {r['count']} threads: {r['status']} {r['note']}" for r in failed})
+
+
+def write_report(directory):
+    (directory / "cores.md").write_text("\n".join(report(directory)) + "\n")
+    print(f"wrote {directory / 'cores.md'}")
+
+
+def cores(arguments):
+    libraries = [step.library for step in steps() if step.name in (arguments.steps or ["baseline", "new"])] + LIBRARIES
+    libraries = [name for name in libraries if not arguments.libraries or any(fnmatch.fnmatch(name, p) for p in arguments.libraries)]
+    ways = arguments.ways or list(TASKS)
+    directory = RESULTS / arguments.name
+    directory.mkdir(parents=True, exist_ok=True)
+    file = directory / "cores.jsonl"
+    points = {point.name: point for point in POINTS}
+    for name in (*INPUTS, LINES):
+        points[name].prepare()
+    used = {cpu for first in processors() for cpu in machine.siblings(first)}
+    os.sched_setaffinity(0, set(os.sched_getaffinity(0)) - used or os.sched_getaffinity(0))
+    # A later call with other ways adds to the file.
+    earlier = [json.loads(line) for line in open(file)][1:] if file.exists() and arguments.add else []
+    records = [r for r in earlier if r["way"] not in ways or r["library"] not in libraries]
+    everyone = list(dict.fromkeys([r["library"] for r in records] + libraries))
+    environment = {"libraries": {name: built(name) for name in everyone}, "machine": machine.describe(processors()[0]), "rounds": arguments.rounds,
+                   "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}  # fmt: skip
+    unsupported = set()
+    try:
+        for number in range(arguments.rounds):
+            for way in ways:
+                for name in [LINES] if way == "lines" else INPUTS:
+                    for task in TASKS[way]:
+                        for count in COUNTS:
+                            for library in libraries:
+                                if (library, way, task) in unsupported:
+                                    continue
+                                result = once(library, task, way, points[name], count, arguments.milliseconds)
+                                if result["status"] == "unsupported":
+                                    unsupported.add((library, way, task))
+                                    continue
+                                records.append({"library": library, "way": way, "task": task, "point": name, "count": count, "round": number,
+                                                "bytes": points[name].prepare().stat().st_size, **result})  # fmt: skip
+                    print(f"round {number + 1}, {way}, {name}: {len(records)} processes", flush=True)
+    finally:
+        with open(file, "w") as out:
+            for line in [environment, *records]:
+                print(json.dumps(line), file=out)
+    write_report(directory)

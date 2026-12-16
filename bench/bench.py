@@ -30,6 +30,18 @@ def main():
     run.add_argument("--seconds", type=int, help="time limit of a process")
     run.add_argument("--memory-gb", type=float, help="memory limit of a process (default 4)")
     run.add_argument("--cpu", type=int, help="the processor to measure on (default: an idle fast core)")
+    memory = commands.add_parser("memory", help="measure the memory of every task, and write results/NAME/memory.md")
+    memory.add_argument("--name", required=True, help="directory of the results")
+    memory.add_argument("--steps", nargs="+", help="of our library (default: baseline and new)")
+    memory.add_argument("--parallel", type=int, default=3, help="how many processes at a time")
+    cores = commands.add_parser("cores", help="measure with 1, 2, 4 and 8 cores, and write results/NAME/cores.md")
+    cores.add_argument("--name", required=True, help="directory of the results")
+    cores.add_argument("--steps", nargs="+", help="of our library (default: baseline and new)")
+    cores.add_argument("--libraries", nargs="+", metavar="L", help="libraries (patterns)")
+    cores.add_argument("--ways", nargs="+", choices=["own", "shared", "lines"])
+    cores.add_argument("--add", action="store_true", help="keep the other ways and libraries of an earlier run of this name")
+    cores.add_argument("--rounds", type=int, default=3, help="processes for each measurement")
+    cores.add_argument("--milliseconds", type=int, default=150, help="least duration")
     report = commands.add_parser("report", help="write the report and the charts of a run again")
     report.add_argument("run", type=Path, help="the directory of the results")
     arguments = parser.parse_args()
@@ -54,6 +66,14 @@ def main():
         from suite.features import features
 
         features()
+    elif arguments.command == "memory":
+        from suite.memory import memory
+
+        memory(arguments)
+    elif arguments.command == "cores":
+        from suite.cores import cores
+
+        cores(arguments)
     elif arguments.command == "run":
         from suite.measure import run
         from suite.report import report

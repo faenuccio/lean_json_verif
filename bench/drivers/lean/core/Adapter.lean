@@ -55,7 +55,30 @@ def typed (α : Type) [ToJson α] [FromJson α] : Typed α where
   read bytes := do fromJson? (← parse bytes)
   write := some fun value => (toJson value).compress
 
+/-- Change the first element, and put one more at the end. -/
+def edit (tree : Json) : Except String Json :=
+  match tree with
+  | .arr elements => .ok (.arr ((elements.modify 0 fun _ => .str "changed").push .null))
+  | .obj members => .ok (.obj (members.insert "a new name" .null))
+  | _ => .error "nothing to edit"
+
+def fromTree (schema : String) (tree : Json) : Except String Held :=
+  let read (α : Type) [FromJson α] : Except String Held := return keep (← (fromJson? tree : Except String α)) fun _ => 1
+  match schema with
+  | "records" => read (Array Record)
+  | "naturals" => read (Array Nat)
+  | "floats" => read (Array Float)
+  | "strings" => read (Array String)
+  | "map" => read (Std.TreeMap String Nat)
+  | _ => .error "no such type"
+
 def library : Library Json where
+  kept := [
+    ("edit-shared", fun documents _ => return keeping (← parse documents[0]!) edit fun _ => 1),
+    ("edit-own", fun documents _ => do
+      let tree ← parse documents[0]!
+      return fun _ => return keep (← edit tree) fun _ => 1),
+    ("from-tree", fun documents schema => return keeping (← parse documents[0]!) (fromTree schema) (· ()))]
   read := parse
   write := some Json.compress
   writeIndented := some fun tree => tree.pretty
@@ -66,6 +89,10 @@ def library : Library Json where
   records := some (typed (Array Record))
   record := some (typed Record)
   canada := some (typed Canada)
+  naturals := some (typed (Array Nat))
+  floats := some (typed (Array Float))
+  strings := some (typed (Array String))
+  map := some (typed (Std.TreeMap String Nat))
 
 def main := run library
 

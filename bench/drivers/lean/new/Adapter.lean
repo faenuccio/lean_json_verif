@@ -4,10 +4,8 @@ import JsonLibNew
 /-! # The new library, in two modes
 
 * `tree`: `Json.parseBytes`, and writing of trees;
-* `document`: `Doc.parse`, whose values are decoded when they are asked for, and typed reading, which uses
+* `document`: `Doc.parse`, whose values are decoded when they are asked for, and typed reading and writing, which use
   no tree.
-
-A document has no writer. Typed writing uses no tree either, so it stands with the document.
 -/
 
 namespace Bench
@@ -17,173 +15,7 @@ open JsonLib
 @[inline] def Use.number (u : Use) (n : JsonNumber) : Use :=
   { u with values := u.values + 1, numbers := u.numbers + n.coeff.toUInt64 + n.exp.natAbs.toUInt64 }
 
-/-! ## Typed data, in the shape that deriving is to generate -/
-
-structure Record.Slots where
-  id : Nat := 0
-  name : Nat := 0
-  email : Nat := 0
-  active : Nat := 0
-  score : Nat := 0
-  tags : Nat := 0
-
-instance : FromJson Record where
-  read n := do
-    let s ← n.foldMembers (fun (s : Record.Slots) k v => do
-      if k.is "id" then return { s with id := ← k.choose s.id v }
-      else if k.is "name" then return { s with name := ← k.choose s.name v }
-      else if k.is "email" then return { s with email := ← k.choose s.email v }
-      else if k.is "active" then return { s with active := ← k.choose s.active v }
-      else if k.is "score" then return { s with score := ← k.choose s.score v }
-      else if k.is "tags" then return { s with tags := ← k.choose s.tags v }
-      else return s) {}
-    return {
-      id := ← n.fieldAt Nat "id" s.id
-      name := ← n.fieldAt String "name" s.name
-      email := ← n.fieldAt (Option String) "email" s.email
-      active := ← n.fieldAt Bool "active" s.active
-      score := ← n.fieldAt Float "score" s.score
-      tags := ← n.fieldAt (Array String) "tags" s.tags }
-
-structure Geometry.Slots where
-  type : Nat := 0
-  coordinates : Nat := 0
-
-instance : FromJson Geometry where
-  read n := do
-    let s ← n.foldMembers (fun (s : Geometry.Slots) k v => do
-      if k.is "type" then return { s with type := ← k.choose s.type v }
-      else if k.is "coordinates" then return { s with coordinates := ← k.choose s.coordinates v }
-      else return s) {}
-    return {
-      type := ← n.fieldAt String "type" s.type
-      coordinates := ← n.fieldAt (Array (Array (Float × Float))) "coordinates" s.coordinates }
-
-instance : FromJson Properties where
-  read n := do
-    let s ← n.foldMembers (fun s k v => if k.is "name" then k.choose s v else .ok s) 0
-    return { name := ← n.fieldAt String "name" s }
-
-structure Feature.Slots where
-  type : Nat := 0
-  properties : Nat := 0
-  geometry : Nat := 0
-
-instance : FromJson Feature where
-  read n := do
-    let s ← n.foldMembers (fun (s : Feature.Slots) k v => do
-      if k.is "type" then return { s with type := ← k.choose s.type v }
-      else if k.is "properties" then return { s with properties := ← k.choose s.properties v }
-      else if k.is "geometry" then return { s with geometry := ← k.choose s.geometry v }
-      else return s) {}
-    return {
-      type := ← n.fieldAt String "type" s.type
-      properties := ← n.fieldAt Properties "properties" s.properties
-      geometry := ← n.fieldAt Geometry "geometry" s.geometry }
-
-structure Canada.Slots where
-  type : Nat := 0
-  features : Nat := 0
-
-instance : FromJson Canada where
-  read n := do
-    let s ← n.foldMembers (fun (s : Canada.Slots) k v => do
-      if k.is "type" then return { s with type := ← k.choose s.type v }
-      else if k.is "features" then return { s with features := ← k.choose s.features v }
-      else return s) {}
-    return {
-      type := ← n.fieldAt String "type" s.type
-      features := ← n.fieldAt (Array Feature) "features" s.features }
-
-/-! Writing member by member. -/
-
-open Internal in
-instance : ToJson Record where
-  toJson x := .obj ⟨#["id", "name", "email", "active", "score", "tags"], by decide⟩ #[toJson x.id, toJson x.name, toJson x.email, toJson x.active, toJson x.score, toJson x.tags]
-  append x out :=
-    let out := out.push '{'
-    let out := ToJson.append x.id (appendHead true "id" 0 out)
-    let out := ToJson.append x.name (appendHead true "name" 1 out)
-    let out := ToJson.append x.email (appendHead true "email" 2 out)
-    let out := ToJson.append x.active (appendHead true "active" 3 out)
-    let out := ToJson.append x.score (appendHead true "score" 4 out)
-    let out := ToJson.append x.tags (appendHead true "tags" 5 out)
-    out.push '}'
-  append_eq x out := by
-    simp only [ToJson.append_eq]
-    rw [appendTo_obj,
-      appendRest_step (by simp) (.inr (by simp)),
-      appendRest_step (by simp) (.inr (by simp)),
-      appendRest_step (by simp) (.inr (by simp)),
-      appendRest_step (by simp) (.inr (by simp)),
-      appendRest_step (by simp) (.inr (by simp)),
-      appendRest_step (by simp) (.inr (by simp)),
-      appendRest_end (by simp)]
-    rfl
-
-open Internal in
-instance : ToJson Geometry where
-  toJson x := .obj ⟨#["type", "coordinates"], by decide⟩ #[toJson x.type, toJson x.coordinates]
-  append x out :=
-    let out := out.push '{'
-    let out := ToJson.append x.type (appendHead true "type" 0 out)
-    let out := ToJson.append x.coordinates (appendHead true "coordinates" 1 out)
-    out.push '}'
-  append_eq x out := by
-    simp only [ToJson.append_eq]
-    rw [appendTo_obj,
-      appendRest_step (by simp) (.inr (by simp)),
-      appendRest_step (by simp) (.inr (by simp)),
-      appendRest_end (by simp)]
-    rfl
-
-open Internal in
-instance : ToJson Properties where
-  toJson x := .obj ⟨#["name"], by decide⟩ #[toJson x.name]
-  append x out :=
-    let out := out.push '{'
-    let out := ToJson.append x.name (appendHead true "name" 0 out)
-    out.push '}'
-  append_eq x out := by
-    simp only [ToJson.append_eq]
-    rw [appendTo_obj,
-      appendRest_step (by simp) (.inr (by simp)),
-      appendRest_end (by simp)]
-    rfl
-
-open Internal in
-instance : ToJson Feature where
-  toJson x := .obj ⟨#["type", "properties", "geometry"], by decide⟩ #[toJson x.type, toJson x.properties, toJson x.geometry]
-  append x out :=
-    let out := out.push '{'
-    let out := ToJson.append x.type (appendHead true "type" 0 out)
-    let out := ToJson.append x.properties (appendHead true "properties" 1 out)
-    let out := ToJson.append x.geometry (appendHead true "geometry" 2 out)
-    out.push '}'
-  append_eq x out := by
-    simp only [ToJson.append_eq]
-    rw [appendTo_obj,
-      appendRest_step (by simp) (.inr (by simp)),
-      appendRest_step (by simp) (.inr (by simp)),
-      appendRest_step (by simp) (.inr (by simp)),
-      appendRest_end (by simp)]
-    rfl
-
-open Internal in
-instance : ToJson Canada where
-  toJson x := .obj ⟨#["type", "features"], by decide⟩ #[toJson x.type, toJson x.features]
-  append x out :=
-    let out := out.push '{'
-    let out := ToJson.append x.type (appendHead true "type" 0 out)
-    let out := ToJson.append x.features (appendHead true "features" 1 out)
-    out.push '}'
-  append_eq x out := by
-    simp only [ToJson.append_eq]
-    rw [appendTo_obj,
-      appendRest_step (by simp) (.inr (by simp)),
-      appendRest_step (by simp) (.inr (by simp)),
-      appendRest_end (by simp)]
-    rfl
+deriving instance FromJson, ToJson for Record, Geometry, Properties, Feature, Canada
 
 def typed (α : Type) [ToJson α] [FromJson α] : Typed α where
   read bytes := (fromBytes? α bytes).mapError toString
@@ -204,6 +36,48 @@ def readOptions (options : List String) : Except String ReadOptions :=
     | ["digits", n] => .ok { o with limits.maxDigits := n.toNat? }
     | ["length", n] => .ok { o with limits.maxStringLength := n.toNat? }
     | _ => .error s!"unknown option {option}"
+
+/-! ## Operations of which only the memory is measured -/
+
+/-- The text in pieces of 64 KB. -/
+def pieces (bytes : ByteArray) : List ByteArray :=
+  (List.range ((bytes.size + 65535) / 65536)).map fun i => bytes.extract (i * 65536) (min bytes.size ((i + 1) * 65536))
+
+/-- A stream that keeps nothing. -/
+def nowhere : IO.FS.Stream where
+  flush := pure ()
+  read _ := pure .empty
+  write _ := pure ()
+  getLine := pure ""
+  putStr _ := pure ()
+  isTty := pure false
+
+def perform {α : Type} (action : IO α) : Except String α :=
+  match unsafe unsafeBaseIO action.toBaseIO with
+  | .ok x => .ok x
+  | .error e => .error (toString e)
+
+/-- `fromJson?` and `toJson` for the type that the schema names. -/
+def fromTree (schema : String) (tree : Json) : Except String Held :=
+  let read (α : Type) [FromJson α] : Except String Held := (fromJson? (α := α) tree).map (keep · fun _ => 1) |>.mapError toString
+  match schema with
+  | "records" => read (Array Record)
+  | "naturals" => read (Array Nat)
+  | "floats" => read (Array Float)
+  | "strings" => read (Array String)
+  | "map" => read (Std.TreeMap String Nat)
+  | _ => .error "no such type"
+
+def toTree (bytes : ByteArray) (schema : String) : Except String (Unit → Except String Held) :=
+  let make (α : Type) [FromJson α] [ToJson α] : Except String (Unit → Except String Held) := do
+    return keeping (← (fromBytes? α bytes).mapError toString) (fun x => .ok (toJson x)) fun _ => 1
+  match schema with
+  | "records" => make (Array Record)
+  | "naturals" => make (Array Nat)
+  | "floats" => make (Array Float)
+  | "strings" => make (Array String)
+  | "map" => make (Std.TreeMap String Nat)
+  | _ => .error "no such type"
 
 /-! ## The tree -/
 
@@ -248,7 +122,33 @@ def set (tree : Json) (path : List String) (value : Json) : Json :=
 
 def read (bytes : ByteArray) : Except String Json := (Json.parseBytes bytes).mapError toString
 
+/-- Change the first element, and put one more at the end. -/
+def edit (tree : Json) : Except String Json :=
+  match tree with
+  | .arr elements => .ok (.arr ((elements.modify 0 fun _ => .str "changed").push .null))
+  | .obj .. => (tree.set "a new name" .null).elim (.error "no object") .ok
+  | _ => .error "nothing to edit"
+
+/-- An operation on the tree of the text, which stays in memory. -/
+def onTree {β : Type} (f : Json → Except String β) (size : β → Nat) (documents : Array ByteArray) :
+    Except String (Unit → Except String Held) := do
+  return keeping (← read documents[0]!) f size
+
 def library : Library Json where
+  kept := [
+    ("write-bytes", fun documents _ => onTree (fun tree => .ok tree.writeBytes) ByteArray.size documents),
+    ("write-stream", fun documents _ => onTree (fun tree => perform (tree.writeTo nowhere)) (fun _ => 0) documents),
+    ("write-canonical", fun documents _ => onTree (fun tree => tree.writeCanonical.mapError toString) String.utf8ByteSize documents),
+    ("edit-shared", fun documents _ => onTree edit (fun _ => 1) documents),
+    -- Here nothing else refers to the tree.
+    ("edit-own", fun documents _ => do
+      let tree ← read documents[0]!
+      return fun _ => return keep (← edit tree) fun _ => 1),
+    ("compare", fun documents _ => do
+      let other ← read documents[0]!
+      onTree (fun tree => .ok (tree == other)) (·.toNat) documents),
+    ("from-tree", fun documents schema => onTree (fromTree schema) (· ()) documents),
+    ("to-tree", fun documents schema => toTree documents[0]! schema)]
   read
   readWith := some fun options => do
     let o ← readOptions options
@@ -302,6 +202,23 @@ def lookup (bytes : ByteArray) (path : List String) : Except String String := do
   | .error e => throw (toString e)
 
 def library : Library Doc where
+  kept := [
+    ("read-pieces", fun documents _ => .ok fun _ => return keep (← (Reader.read (pieces documents[0]!)).mapError toString) fun _ => 1),
+    -- `ofBuffer` holds one more copy of the text, which is part of the memory before.
+    ("read-stream", fun documents _ => do
+      let buffer ← perform (IO.mkRef { data := documents[0]! ++ ByteArray.empty : IO.FS.Stream.Buffer })
+      return fun _ => return keep (← (← perform (Doc.parseStream (.ofBuffer buffer))).mapError toString) fun _ => 1),
+    ("read-lines", fun documents _ => .ok fun _ =>
+      .ok (keep (LineReader.read (pieces documents[0]!)) Array.size)),
+    ("fold-lines", fun documents _ => do
+      let buffer ← perform (IO.mkRef { data := documents[0]! ++ ByteArray.empty : IO.FS.Stream.Buffer })
+      return fun _ => return keep (← perform (Doc.foldLines (.ofBuffer buffer) (fun n _ _ => pure (n + 1)) 0)) id),
+    ("elements", fun documents _ => do
+      let d ← read documents[0]!
+      return keeping d (fun d => d.root.elems?.mapError toString |>.map fun nodes => nodes.map (·.entry)) Array.size),
+    ("members", fun documents _ => do
+      let d ← read documents[0]!
+      return keeping d (fun d => d.root.members?.mapError toString |>.map fun ms => ms.map fun m => (m.1, m.2.entry)) Array.size)]
   read
   readWith := some fun options => do
     let o ← readOptions options
@@ -312,6 +229,10 @@ def library : Library Doc where
   records := some (typed (Array Record))
   record := some (typed Record)
   canada := some (typed Canada)
+  naturals := some (typed (Array Nat))
+  floats := some (typed (Array Float))
+  strings := some (typed (Array String))
+  map := some (typed (Std.TreeMap String Nat))
 
 end Document
 

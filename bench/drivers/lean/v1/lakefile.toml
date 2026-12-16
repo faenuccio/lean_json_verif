@@ -15,3 +15,5 @@ name = "Adapter"
 [[lean_exe]]
 name = "driver"
 root = "Main"
+# Compiled by `bench.py build`.
+moreLinkArgs = ["native.o"]

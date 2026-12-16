@@ -9,12 +9,13 @@ import json
 import os
 import shutil
 import tarfile
+from pathlib import Path
 
 from .common import BUILD, DRIVERS, REFERENCES, REPOSITORY, SOURCES, executable, load, output, run, steps
 
 CXX = os.environ.get("CXX", "g++")
 CC = os.environ.get("CC", "gcc")
-FLAGS = ["-O3", "-DNDEBUG", "-march=native"]
+FLAGS = ["-O3", "-DNDEBUG", "-march=native", "-pthread"]
 INCLUDES = {
     "simdjson": "singleheader",
     "yyjson": "src",
@@ -47,7 +48,7 @@ def driver_sources(library):
         return [DRIVERS / "rust" / name for name in ("src/main.rs", "Cargo.toml", "Cargo.lock")]
     adapter = next((step.adapter for step in steps() if step.library == library), "core")
     own = [DRIVERS / "lean" / adapter / name for name in ("Adapter.lean", "lakefile.toml")]
-    return [DRIVERS / "lean/Harness.lean", DRIVERS / "lean/Main.lean", *own]
+    return [*(DRIVERS / "lean" / name for name in ("Harness.lean", "Main.lean", "native.c")), *own]
 
 
 def note_file(binary):
@@ -171,6 +172,12 @@ def build_lean(library, adapter, directory, toolchain, **source):
     update(toolchain, directory / "lean-toolchain")
     binary = directory / ".lake/build/bin/driver"
     note_file(binary).unlink(missing_ok=True)
+    native = directory / "native.c"
+    if not native.exists() or native.read_bytes() != (DRIVERS / "lean/native.c").read_bytes() or not native.with_suffix(".o").exists():
+        shutil.copyfile(DRIVERS / "lean/native.c", native)
+        include = Path(output("lean", "--print-prefix", cwd=directory)) / "include"
+        run(CC, "-O2", "-fPIC", "-I", include, "-c", "native.c", "-o", "native.o", cwd=directory)
+        binary.unlink(missing_ok=True)
     run("lake", "build", "--wfail", "--quiet", cwd=directory)
     note = {
         "version": toolchain.read_text().strip(),

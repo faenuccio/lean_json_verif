@@ -6,8 +6,10 @@
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::hint::black_box;
+use std::sync::Barrier;
 use std::time::Instant;
 
 #[derive(Serialize, Deserialize)]
@@ -182,6 +184,37 @@ impl Typed for Canada {
     }
 }
 
+impl Typed for Vec<u64> {
+    fn digest(&self, sum: &mut Digest) {
+        sum.shape += 11;
+        self.iter().for_each(|value| sum.number(*value as f64));
+    }
+}
+
+impl Typed for Vec<f64> {
+    fn digest(&self, sum: &mut Digest) {
+        sum.shape += 11;
+        self.iter().for_each(|value| sum.number(*value));
+    }
+}
+
+impl Typed for Vec<String> {
+    fn digest(&self, sum: &mut Digest) {
+        sum.shape += 11;
+        self.iter().for_each(|value| sum.string(value));
+    }
+}
+
+impl Typed for BTreeMap<String, u64> {
+    fn digest(&self, sum: &mut Digest) {
+        sum.shape += 13;
+        for (name, value) in self {
+            sum.names = sum.names.wrapping_add(hash(name));
+            sum.number(*value as f64);
+        }
+    }
+}
+
 type Failure = Box<dyn std::error::Error>;
 
 /// One call on every document gives the size of the output.
@@ -191,12 +224,23 @@ struct Task<'a> {
     call: Call<'a>,
     digest: Option<Box<dyn Fn() -> Result<String, Failure> + 'a>>,
     output: Option<Box<dyn Fn(usize) -> Result<Vec<u8>, Failure> + 'a>>,
+    /// One call whose result is kept.
+    hold: Box<dyn Fn() -> Result<Box<dyn Kept + 'a>, Failure> + 'a>,
 }
+
+/// A result that is kept, whatever its type.
+trait Kept {}
+impl<T> Kept for T {}
 
 /// A task that writes a text for each of `count` documents.
 fn writing<'a>(count: usize, write: impl Fn(usize) -> Result<Vec<u8>, Failure> + Clone + 'a) -> Task<'a> {
     let output = write.clone();
+    let hold = write.clone();
     Task {
+        hold: Box::new(move || {
+            let texts = (0..count).map(&hold).collect::<Result<Vec<_>, _>>()?;
+            Ok(Box::new(texts) as Box<dyn Kept>)
+        }),
         call: Box::new(move || {
             let mut size = 0;
             for i in 0..count {
@@ -210,13 +254,18 @@ fn writing<'a>(count: usize, write: impl Fn(usize) -> Result<Vec<u8>, Failure> +
 }
 
 /// A task that makes a value from each document.
-fn reading<'a, T>(
+fn reading<'a, T: 'a>(
     documents: &'a [&'a [u8]],
     read: impl Fn(&[u8]) -> Result<T, Failure> + Clone + 'a,
     digest: impl Fn(&T, &mut Digest) + 'a,
 ) -> Task<'a> {
     let again = read.clone();
+    let hold = read.clone();
     Task {
+        hold: Box::new(move || {
+            let values = documents.iter().map(|document| hold(document)).collect::<Result<Vec<_>, _>>()?;
+            Ok(Box::new(values) as Box<dyn Kept>)
+        }),
         call: Box::new(move || {
             for document in documents {
                 black_box(read(document)?);
@@ -279,6 +328,13 @@ fn make_task<'a>(
             }),
             digest: Some(Box::new(move || Ok(use_all(documents)?.text()))),
             output: None,
+            hold: Box::new(move || {
+                let trees = documents.iter().map(|document| parse(document)).collect::<Result<Vec<_>, _>>()?;
+                let mut sum = Use::default();
+                trees.iter().for_each(|tree| sum.tree(tree));
+                black_box(sum);
+                Ok(Box::new(trees) as Box<dyn Kept>)
+            }),
         },
         ("lookup", _) => reading(documents, move |document| find(document, pointer), |text, sum| sum.string(text)),
         ("update", _) => writing(count, move |i| change(documents[i], pointer)),
@@ -294,6 +350,10 @@ fn make_task<'a>(
         ("read-typed" | "write-typed", "records") => typed_task::<Vec<Record>>(task, documents)?,
         ("read-typed" | "write-typed", "record") => typed_task::<Record>(task, documents)?,
         ("read-typed" | "write-typed", "canada") => typed_task::<Canada>(task, documents)?,
+        ("read-typed" | "write-typed", "naturals") => typed_task::<Vec<u64>>(task, documents)?,
+        ("read-typed" | "write-typed", "floats") => typed_task::<Vec<f64>>(task, documents)?,
+        ("read-typed" | "write-typed", "strings") => typed_task::<Vec<String>>(task, documents)?,
+        ("read-typed" | "write-typed", "map") => typed_task::<BTreeMap<String, u64>>(task, documents)?,
         _ => return Ok(None),
     }))
 }
@@ -378,12 +438,141 @@ fn measure(mut task: Task, mut samples: u64, least: f64, fixed: u64, want_digest
     Ok(report)
 }
 
+/// What the C library, whose allocator Rust uses, says about its memory (`man mallinfo2`).
+#[repr(C)]
+struct Mallinfo {
+    fields: [usize; 10],
+}
+
+#[repr(C)]
+struct Timespec {
+    seconds: i64,
+    nanoseconds: i64,
+}
+
+unsafe extern "C" {
+    fn mallinfo2() -> Mallinfo;
+    fn malloc_trim(pad: usize) -> i32;
+    fn clock_gettime(clock: i32, now: *mut Timespec) -> i32;
+}
+
+/// Give free memory back; the bytes in use, and the memory that the process has (in kB).
+fn settle() -> (usize, u64) {
+    // SAFETY: functions of the C library without conditions.
+    let now = unsafe {
+        malloc_trim(0);
+        mallinfo2()
+    };
+    (now.fields[7] + now.fields[4], memory("VmRSS:"))
+}
+
+/// The processor time of all threads, in nanoseconds.
+fn processor_time() -> f64 {
+    let mut now = Timespec { seconds: 0, nanoseconds: 0 };
+    // SAFETY: `now` is what the function expects; 2 is CLOCK_PROCESS_CPUTIME_ID.
+    unsafe { clock_gettime(2, &mut now) };
+    now.seconds as f64 * 1e9 + now.nanoseconds as f64
+}
+
+fn clean(note: &str) -> String {
+    note.chars().take(150).map(|c| if c == '"' || c == '\\' || !(' '..='~').contains(&c) { ' ' } else { c }).collect()
+}
+
+/// The memory that one operation needs, and that its result keeps.
+fn measure_memory(name: &str, documents: &[&[u8]], schema: &str, pointer: &str) -> String {
+    let task = match make_task(name, documents, schema, pointer) {
+        Ok(Some(task)) => task,
+        Ok(None) => return format!("{{\"task\":\"{name}\",\"status\":\"unsupported\"}}"),
+        Err(error) => {
+            let note = clean(&error.to_string());
+            return format!("{{\"task\":\"{name}\",\"status\":\"rejected\",\"note\":\"input: {note}\"}}");
+        }
+    };
+    let (live_before, before) = settle();
+    let _ = std::fs::write("/proc/self/clear_refs", "5");
+    let result = black_box((task.hold)());
+    let peak = memory("VmHWM:");
+    let (live_after, after) = settle();
+    let (status, note) = match &result {
+        Ok(_) => ("ok", String::new()),
+        Err(error) => ("rejected", clean(&error.to_string())),
+    };
+    black_box(&result);
+    format!(
+        "{{\"task\":\"{name}\",\"status\":\"{status}\",\"note\":\"{note}\",\"before_kb\":{before},\"peak_kb\":{peak},\"after_kb\":{after},\"live_before\":{live_before},\"live_after\":{live_after},\"documents\":{}}}",
+        documents.len()
+    )
+}
+
+/// `count` threads do a task again and again: each on texts and trees of its own, or all on the same. With `lines`,
+/// the documents are shared out among them. Wall time and processor time from the moment when all are ready.
+fn together(task: &str, documents: &[&[u8]], common: &[Value], lines: bool, shared: bool, count: usize, threads: usize, calls: u64) -> Result<(f64, f64), Failure> {
+    let ready = Barrier::new(threads + 1);
+    let (ready, n) = (&ready, documents.len());
+    std::thread::scope(|scope| {
+        let running: Vec<_> = (0..threads)
+            .map(|i| {
+                scope.spawn(move || -> Result<(), String> {
+                    let part = if lines { n * i / count..n * (i + 1) / count } else { 0..n };
+                    let own: Vec<Vec<u8>> = if shared { vec![] } else { documents[part].iter().map(|text| text.to_vec()).collect() };
+                    let texts: Vec<&[u8]> = if shared { documents.to_vec() } else { own.iter().map(|text| &text[..]).collect() };
+                    let trees = matches!(task, "use" | "write");
+                    let mine = if trees && !shared { texts.iter().map(|text| parse(text)).collect::<Result<Vec<_>, _>>() } else { Ok(vec![]) };
+                    ready.wait();
+                    let mine = mine.map_err(|error| error.to_string())?;
+                    let used = if shared { common } else { &mine[..] };
+                    for _ in 0..calls {
+                        match task {
+                            "read" => for text in &texts { black_box(parse(text).map_err(|error| error.to_string())?); },
+                            "read-use" => { black_box(use_all(&texts).map_err(|error| error.to_string())?); }
+                            "use" => {
+                                let mut sum = Use::default();
+                                used.iter().for_each(|tree| sum.tree(black_box(tree)));
+                                black_box(sum);
+                            }
+                            _ => for tree in used { black_box(serde_json::to_vec(tree).map_err(|error| error.to_string())?); },
+                        }
+                    }
+                    Ok(())
+                })
+            })
+            .collect();
+        ready.wait();
+        let (cpu, start) = (processor_time(), Instant::now());
+        for thread in running {
+            thread.join().map_err(|_| "a thread failed")??;
+        }
+        Ok((start.elapsed().as_nanos() as f64, processor_time() - cpu))
+    })
+}
+
+fn measure_threads(task: &str, documents: &[&[u8]], lines: bool, shared: bool, count: usize, least: f64) -> Result<String, Failure> {
+    if !matches!(task, "read" | "read-use" | "use" | "write") {
+        return Ok(format!("{{\"task\":\"{task}\",\"status\":\"unsupported\"}}"));
+    }
+    let common = if shared && matches!(task, "use" | "write") { documents.iter().map(|text| parse(text)).collect::<Result<Vec<_>, _>>()? } else { vec![] };
+    let mut calls = 1;
+    for _ in 0..8 {
+        let (wall, _) = together(task, documents, &common, lines, shared, count, 1, calls)?;
+        if wall >= 0.8 * least {
+            break;
+        }
+        calls = (calls * 100).min((calls as f64 * least / wall) as u64 + 1);
+    }
+    let (wall, cpu) = together(task, documents, &common, lines, shared, count, count, calls)?;
+    Ok(format!("{{\"task\":\"{task}\",\"status\":\"ok\",\"note\":\"\",\"calls\":{calls},\"wall_ns\":{wall:.0},\"cpu_ns\":{cpu:.0}}}"))
+}
+
+fn split<'a>(content: &'a [u8], lines: &str) -> Vec<&'a [u8]> {
+    if lines == "lines" { content.split(|byte| *byte == b'\n').filter(|line| !line.is_empty()).collect() } else { vec![content] }
+}
+
 /// Whether the drivers know what they are asked for. A driver that does not must not answer.
 fn known(task: &str, documents: &str, schema: &str) -> bool {
     let typed = matches!(task, "read-typed" | "write-typed");
     (typed || matches!(task, "validate" | "read" | "read-use" | "lookup" | "write" | "write-indented" | "update"))
         && matches!(documents, "one" | "lines")
-        && (matches!(schema, "records" | "record" | "canada") || (schema == "-" && !typed))
+        && (matches!(schema, "records" | "record" | "canada" | "naturals" | "floats" | "strings" | "map") || (schema == "-" && !typed))
 }
 
 fn main() -> Result<(), Failure> {
@@ -391,16 +580,29 @@ fn main() -> Result<(), Failure> {
     let [_, _, name, file, lines, schema, pointer, samples, microseconds, digest, target] = &arguments[..] else {
         return Err("expected 10 arguments, see drivers/README.md".into());
     };
+    if samples.starts_with("threads:") {
+        let content = std::fs::read(file)?;
+        let count = samples.split(':').nth(1).ok_or("threads:N:own")?.parse()?;
+        println!("{}", measure_threads(name, &split(&content, lines), lines == "lines", samples.ends_with(":shared"), count, microseconds.parse::<f64>()? * 1000.0)?);
+        return Ok(());
+    }
+    if samples == "memory" {
+        if !known(name, lines, schema) {
+            println!("{{\"task\":\"{name}\",\"status\":\"unsupported\"}}"); // an operation that only some libraries have
+            return Ok(());
+        }
+        // The last argument names a small text of the same kind, so that the program itself is in memory.
+        let (small, content) = (std::fs::read(target)?, std::fs::read(file)?);
+        black_box(measure_memory(name, &split(&small, lines), schema, pointer));
+        println!("{}", measure_memory(name, &split(&content, lines), schema, pointer));
+        return Ok(());
+    }
     if !known(name, lines, schema) {
         eprintln!("unknown: task {name}, documents {lines}, schema {schema}");
         std::process::exit(64);
     }
     let content = std::fs::read(file)?;
-    let documents: Vec<&[u8]> = if lines == "lines" {
-        content.split(|byte| *byte == b'\n').filter(|line| !line.is_empty()).collect()
-    } else {
-        vec![&content]
-    };
+    let documents = split(&content, lines);
     let report = match make_task(name, &documents, schema, pointer) {
         Ok(None) => Report { status: "unsupported", ..Report::default() },
         // A writing task whose input the library does not read.
