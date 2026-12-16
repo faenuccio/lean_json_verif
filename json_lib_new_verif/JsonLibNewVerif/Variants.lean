@@ -143,7 +143,7 @@ theorem Says.variant_ok (h : n.Says c) (hp : tagged.toList.Nodup) {v : Nat × d.
   unfold variant at hv
   split at hv
   · next hk =>
-    obtain ⟨us, rfl⟩ := h.isString hk.1
+    obtain ⟨us, rfl⟩ := h.isString hk
     have hs := h.saysString
     rcases hs.place plain with ⟨h1, h2⟩ | ⟨h1, _⟩
     · simp only [h1, ite_true] at hv
@@ -153,38 +153,36 @@ theorem Says.variant_ok (h : n.Says c) (hp : tagged.toList.Nodup) {v : Nat × d.
       simp only [Nat.lt_irrefl, ite_false] at hv
       split at hv <;> cases hv
   · split at hv
-    · cases hv
-    · split at hv
-      · next hk =>
-        obtain ⟨ms, rfl⟩ := h.isObject hk
+    · next hk =>
+      obtain ⟨ms, rfl⟩ := h.isObject hk
+      split at hv
+      · next s hs =>
+        obtain ⟨_, h1, h2, h3⟩ := h.entries_ok hp hs
         split at hv
-        · next s hs =>
-          obtain ⟨_, h1, h2, h3⟩ := h.entries_ok hp hs
-          split at hv
-          · next hone =>
-            cases hv
-            obtain ⟨h4, h5, h6⟩ := one_of_countP hone
-            generalize s.findIdx (· != 0) = i at h4 h5 h6
-            have hi : i < tagged.size := by omega
-            have h7 := h2 i hi
-            rw [ofEntry, ite_eq_right h5] at h7
-            have h8 := h.get? tagged[i]
-            rw [h7, step_name] at h8
-            obtain ⟨c', h9, h10⟩ := Doc.Answers.some h8
-            refine .inr ⟨i, hi, rfl, h.get?_inside h7, h.get?_contains h7, c', ⟨?_, h9⟩, h10⟩
-            -- a member with another of the names would have an entry
-            intro ms' e m hm
-            cases e
-            obtain ⟨name, hn, h11⟩ := h3 rfl ms rfl m hm
-            obtain ⟨l, hl, rfl⟩ := Array.mem_iff_getElem.1 hn
-            by_cases hli : l = i
-            · subst hli; exact ⟨_, by simp, h11⟩
-            · have h12 := h2 l hl
-              rw [h6 l hli, ofEntry, ite_eq_left rfl] at h12
-              exact absurd h11 (h.get?_none.1 h12 m hm)
-          · cases hv
-        · cases hv
+        · next hone =>
+          cases hv
+          obtain ⟨h4, h5, h6⟩ := one_of_countP hone
+          generalize s.findIdx (· != 0) = i at h4 h5 h6
+          have hi : i < tagged.size := by omega
+          have h7 := h2 i hi
+          rw [ofEntry, ite_eq_right h5] at h7
+          have h8 := h.get? tagged[i]
+          rw [h7, step_name] at h8
+          obtain ⟨c', h9, h10⟩ := Doc.Answers.some h8
+          refine .inr ⟨i, hi, rfl, h.get?_inside h7, h.get?_contains h7, c', ⟨?_, h9⟩, h10⟩
+          -- a member with another of the names would have an entry
+          intro ms' e m hm
+          cases e
+          obtain ⟨name, hn, h11⟩ := h3 rfl ms rfl m hm
+          obtain ⟨l, hl, rfl⟩ := Array.mem_iff_getElem.1 hn
+          by_cases hli : l = i
+          · subst hli; exact ⟨_, by simp, h11⟩
+          · have h12 := h2 l hl
+            rw [h6 l hli, ofEntry, ite_eq_left rfl] at h12
+            exact absurd h11 (h.get?_none.1 h12 m hm)
+        · split at hv <;> cases hv
       · cases hv
+    · cases hv
 
 section
 variable {v : Nat × d.Node}
@@ -218,20 +216,21 @@ end
 theorem next_le {i j : Nat} (h : j ≤ i) (h' : ¬ i = j) : j + 1 ≤ i := by omega
 theorem eq_of_le {i j k : Nat} (h : j ≤ i) (h' : i < k) (hk : k = j + 1) : i = j := by omega
 
-theorem variant_plain (hk : n.code = kString) (hp : plain.size ≠ 0) : n.variant plain tagged =
+theorem variant_plain (hk : n.code = kString) : n.variant plain tagged =
     if n.place plain < plain.size then .ok (n.place plain, n) else match n.str? with
-      | .ok s => n.fail (.unknownConstructor s plain)
+      | .ok s => n.fail (if s ∈ tagged then .constructorForm s true else .unknownConstructor s (plain ++ tagged))
       | .error e => .error e := by
-  unfold variant; rw [ite_eq_left ⟨hk, hp⟩]; rfl
+  unfold variant; rw [ite_eq_left hk]; rfl
 
-theorem variant_tagged (hk : n.code = kObject) (hp : tagged.size ≠ 0) : n.variant plain tagged =
-    match n.entries tagged (some (.unknownConstructor · tagged)) with
+theorem variant_tagged (hk : n.code = kObject) : n.variant plain tagged =
+    match n.entries tagged (some (nameError plain tagged)) with
     | .ok s =>
       if s.countP (· != 0) = 1 then .ok (plain.size + s.findIdx (· != 0), ⟨s.getD (s.findIdx (· != 0)) 0⟩)
+      else if tagged.size = 0 then n.wrongType "string"
       else n.fail .notOneName
     | .error e => .error e := by
   unfold variant
-  rw [ite_eq_right (by rw [hk]; simp [kObject, kString]), ite_eq_right hp, ite_eq_left hk]
+  rw [ite_eq_right (by rw [hk]; simp [kObject, kString]), ite_eq_left hk]
   rfl
 
 /-- A constructor without arguments is found where `n` is its name. -/
@@ -239,7 +238,7 @@ theorem Says.variant_exists_plain (h : n.Says c) (hp : plain.toList.Nodup) {i : 
     (hc : Means d.options z c plain[i]) : ∃ v, n.variant plain tagged = .ok v ∧ v.1 = i := by
   obtain ⟨us, rfl, hu⟩ := hc
   have hs := h.saysString
-  rw [variant_plain hs.code (by omega)]
+  rw [variant_plain hs.code]
   rcases hs.place plain with ⟨h1, h2⟩ | ⟨_, h1⟩
   · rw [ite_eq_left h1]
     refine ⟨_, rfl, ?_⟩
@@ -252,7 +251,7 @@ theorem Says.variant_exists_tagged (h : n.Says c) (hp : tagged.toList.Nodup) {i 
     (hc : d.options.Tagged c tagged[i] c') :
     ∃ v, n.variant plain tagged = .ok v ∧ v.1 = plain.size + i ∧ v.2.Says c' ∧ v.2.rest < n.rest := by
   obtain ⟨ms, rfl⟩ := hc.isObject
-  rw [variant_tagged h.code (by omega)]
+  rw [variant_tagged h.code]
   have hi' := h.get? tagged[i]
   rw [step_name, hc.2] at hi'
   obtain ⟨m, hm, hm'⟩ := Doc.Answers.of_some hi'
@@ -262,7 +261,7 @@ theorem Says.variant_exists_tagged (h : n.Says c) (hp : tagged.toList.Nodup) {i 
     have hn : name = tagged[i] := by simpa using hn
     have := Option.some.inj (e.symm.trans h1)
     exact (List.Nodup.getElem_inj hp (hi := by simpa using hl) (hj := by simpa using hi)).1 (by simpa [← hn] using this)
-  obtain ⟨s, hs⟩ := h.entries_exists (unknown := some (.unknownConstructor · tagged)) hp ⟨ms, rfl⟩ (fun l hl => by
+  obtain ⟨s, hs⟩ := h.entries_exists (unknown := some (nameError plain tagged)) hp ⟨ms, rfl⟩ (fun l hl => by
     by_cases hli : l = i
     · subst hli; exact ⟨_, hm⟩
     · exact ⟨_, others l hl hli⟩) (fun _ ms' e m hm => by
@@ -286,13 +285,13 @@ theorem Says.variant_exists_tagged (h : n.Says c) (hp : tagged.toList.Nodup) {i 
   cases h3
   exact ⟨_, rfl, rfl, hm', h.get?_inside hm⟩
 
-/-- **The errors of `variant` are true**, if there is a constructor. -/
-theorem Says.variant_holds (h : n.Says c) (h0 : plain.size + tagged.size ≠ 0) (hp : tagged.toList.Nodup) (hn : ∃ k, d.Contains k n) {e : d.Error}
+/-- **The errors of `variant` are true.** -/
+theorem Says.variant_holds (h : n.Says c) (hp : tagged.toList.Nodup) (hn : ∃ k, d.Contains k n) {e : d.Error}
     (he : n.variant plain tagged = .error e) : e.Holds := by
-  by_cases hk : n.code = kString ∧ plain.size ≠ 0
-  · obtain ⟨us, rfl⟩ := h.isString hk.1
+  by_cases hk : n.code = kString
+  · obtain ⟨us, rfl⟩ := h.isString hk
     have hs := h.saysString
-    rw [variant_plain hk.1 hk.2] at he
+    rw [variant_plain hk] at he
     rcases hs.place plain with ⟨h1, _⟩ | ⟨h1, h2⟩
     · rw [ite_eq_left h1] at he; cases he
     · rw [ite_eq_right (by omega)] at he
@@ -301,58 +300,71 @@ theorem Says.variant_holds (h : n.Says c) (h0 : plain.size + tagged.size ≠ 0) 
         cases he
         obtain ⟨_, e, hu⟩ := h.str?_ok.1 hs'
         cases e
-        exact ⟨⟨us, hs, (shown_of_string hu).symm, h2⟩, hn⟩
-      · next hs' => cases he; exact h.str?_holds hn hs'
-  · by_cases ht : tagged.size = 0
-    · unfold variant at he
-      rw [ite_eq_right hk, ite_eq_left ht] at he
-      by_cases hs : n.code = kString
-      · exact absurd ⟨hs, by omega⟩ hk
-      · exact wrongType_holds hn (h.describe_ne hs (by simp)) he
-    · by_cases ho : n.code = kObject
-      · obtain ⟨ms, rfl⟩ := h.isObject ho
-        rw [variant_tagged ho ht] at he
-        split at he
-        · next s hs =>
-          obtain ⟨_, h1, h2, h3⟩ := h.entries_ok hp hs
-          split at he
-          · cases he
-          · next h4 =>
-            cases he
-            refine ⟨⟨ms, h, ?_⟩, hn⟩
-            apply Classical.byContradiction
-            intro h5
-            obtain ⟨h5, h6⟩ := not_or.1 h5
-            obtain ⟨name, h6⟩ := Classical.not_not.1 h6
-            obtain ⟨m, hm⟩ := List.exists_mem_of_ne_nil ms h5
-            obtain ⟨name', hn', h7⟩ := h3 rfl ms rfl m hm
-            cases Option.some.inj ((h6 m hm).symm.trans h7)
-            obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.1 hn'
-            refine h4 (countP_of_one (j := i) (fun h0 => ?_) fun l hli => ?_).1
-            · have h8 := h2 i hi
-              rw [h0, ofEntry, ite_eq_left rfl] at h8
-              exact h.get?_none.1 h8 m hm h7
-            · by_cases hl : l < tagged.size
-              · have h8 := h2 l hl
-                rw [h.get?_none.2 fun m hm e => hli ?_, ofEntry] at h8
-                · apply Classical.byContradiction; intro h9
-                  rw [ite_eq_right h9] at h8; cases h8
-                · have := Option.some.inj (e.symm.trans (h6 m hm))
-                  exact (List.Nodup.getElem_inj hp (hi := by simpa using hl) (hj := by simpa using hi)).1 (by simpa using this)
-              · simp [show ¬ l < s.size by omega]
-        · next e' hs =>
-          cases he
-          rcases h.entries_error hp hn hs with h1 | ⟨f, hf, ns, hns, m, hm, us, hus, rfl, h1⟩
-          · exact h1
-          · cases hf
-            obtain ⟨k, hn⟩ := hn
-            exact ⟨⟨us, hus, rfl, h1⟩, _, hn.name hns hm⟩
-      · unfold variant at he
-        rw [ite_eq_right hk, ite_eq_right ht, ite_eq_right ho] at he
-        refine wrongType_holds hn ?_ he
+        have e := (shown_of_string hu).symm
         split
-        · exact h.describe_ne ho (by simp)
-        · rw [h.kind]; cases c <;> simp only [kindOfContent, JsonKind.describe] <;> decide
+        · exact ⟨⟨us, hs, e⟩, hn⟩
+        · next ht =>
+          refine ⟨⟨us, hs, e, fun t h3 h4 => ?_⟩, hn⟩
+          rcases Array.mem_append.1 h3 with h3 | h3
+          · exact h2 t h3 h4
+          · cases Option.some.inj (h4.symm.trans hu); exact ht h3
+      · next hs' => cases he; exact h.str?_holds hn hs'
+  · by_cases ho : n.code = kObject
+    · obtain ⟨ms, rfl⟩ := h.isObject ho
+      rw [variant_tagged ho] at he
+      split at he
+      · next s hs =>
+        obtain ⟨_, h1, h2, h3⟩ := h.entries_ok hp hs
+        split at he
+        · cases he
+        · next h4 =>
+          split at he
+          · exact wrongType_holds hn (h.describe_ne hk (by simp)) he
+          cases he
+          refine ⟨⟨ms, h, ?_⟩, hn⟩
+          apply Classical.byContradiction
+          intro h5
+          obtain ⟨h5, h6⟩ := not_or.1 h5
+          obtain ⟨name, h6⟩ := Classical.not_not.1 h6
+          obtain ⟨m, hm⟩ := List.exists_mem_of_ne_nil ms h5
+          obtain ⟨name', hn', h7⟩ := h3 rfl ms rfl m hm
+          cases Option.some.inj ((h6 m hm).symm.trans h7)
+          obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.1 hn'
+          refine h4 (countP_of_one (j := i) (fun h0 => ?_) fun l hli => ?_).1
+          · have h8 := h2 i hi
+            rw [h0, ofEntry, ite_eq_left rfl] at h8
+            exact h.get?_none.1 h8 m hm h7
+          · by_cases hl : l < tagged.size
+            · have h8 := h2 l hl
+              rw [h.get?_none.2 fun m hm e => hli ?_, ofEntry] at h8
+              · apply Classical.byContradiction; intro h9
+                rw [ite_eq_right h9] at h8; cases h8
+              · have := Option.some.inj (e.symm.trans (h6 m hm))
+                exact (List.Nodup.getElem_inj hp (hi := by simpa using hl) (hj := by simpa using hi)).1 (by simpa using this)
+            · simp [show ¬ l < s.size by omega]
+      · next e' hs =>
+        cases he
+        rcases h.entries_error hp hn hs with h1 | ⟨f, hf, ns, hns, m, hm, us, hus, rfl, h1⟩
+        · exact h1
+        · cases hf
+          obtain ⟨k, hn⟩ := hn
+          refine ⟨?_, _, hn.name hns hm⟩
+          unfold nameError Error.IsTrue
+          by_cases hpl : shown us ∈ plain
+          · simp only [ite_eq_left hpl]; exact ⟨us, hus, rfl⟩
+          · simp only [ite_eq_right hpl]
+            refine ⟨us, hus, rfl, fun t h3 h4 => ?_⟩
+            rcases Array.mem_append.1 h3 with h3 | h3
+            · exact hpl (shown_of_string h4 ▸ h3)
+            · exact h1 t h3 h4
+    · unfold variant at he
+      rw [ite_eq_right hk, ite_eq_right ho] at he
+      refine wrongType_holds hn ?_ he
+      split
+      · exact h.describe_ne hk (by simp)
+      split
+      · exact h.describe_ne ho (by simp)
+      · rw [h.kind]; cases c <;> simp only [kindOfContent, JsonKind.describe] <;> decide
 
 /-! ## A single argument -/
 

@@ -110,11 +110,12 @@ def servers (s : String) (z : Option Nat := none) : String :=
 #guard servers "[{\"host\":\"a\"},{\"x\":[{}],\"port\":1e3,\"host\":\"b\",\"tags\":[\"c\"],\"note\":\"d\"}]" =
   "a:80#[]none, b:1000#[c](some d)"
 #guard servers "[{\"host\":\"a\",\"port\":\"x\",\"port\":1}]" = "a:1#[]none"
-#guard servers "[{\"host\":\"a\"},{\"port\":\"x\",\"host\":\"b\"}]" = "[1].port: expected number, found string"
-#guard servers "[{\"port\":1}]" = "[0]: missing field \"host\""
-#guard servers "[{\"host\":\"a\",\"port\":1.5}]" = "[0].port: not a value of type Nat"
+#guard servers "[{\"host\":\"a\"},{\"port\":\"x\",\"host\":\"b\"}]" =
+  "line 1, column 23, at [1].port: expected number, found string"
+#guard servers "[{\"port\":1}]" = "line 1, column 2, at [0]: missing field \"host\""
+#guard servers "[{\"host\":\"a\",\"port\":1.5}]" = "line 1, column 21, at [0].port: not a value of type Nat"
 #guard servers "[{\"host\":\"a\",\"port\":1e5000}]" = s!"a:{10 ^ 5000}#[]none"
-#guard servers "[{\"host\":\"a\",\"port\":1e5}]" (some 4) = "[0].port: more than 4 zeros to write out"
+#guard servers "[{\"host\":\"a\",\"port\":1e5}]" (some 4) = "line 1, column 21, at [0].port: more than 4 zeros to write out"
 #guard servers "[{\"host\":\"a\"" = "line 1, column 13: expected ',' or '}', found the end of the text"
 
 def floats (s : String) : String :=
@@ -124,7 +125,7 @@ def floats (s : String) : String :=
 
 #guard floats "[\"Infinity\",\"-\\u0049nfinity\",\"NaN\",0,-0.0,-1e-400,1e400]" =
   toString ([Float.inf, -Float.inf, Float.nan, 0.0, 0.0, -0.0, Float.inf].map Float.toBits)
-#guard floats "[1,\"infinity\"]" = "[1]: expected number, found string"
+#guard floats "[1,\"infinity\"]" = "line 1, column 4, at [1]: expected number, found string"
 
 /-! ## Nodes -/
 
@@ -148,14 +149,14 @@ def twoWays (s : String) (r : RepeatedNames := .keepLast) : String × Bool :=
   (x, x = show' ((fromString? ExampleReader.FastServer s { repeatedNames := r }).map (server ·.toServer)))
 
 #guard twoWays "{\"host\":\"a\",\"x\":null}" = ("a 80 none", true)
-#guard twoWays "{\"port\":81}" = ("missing field \"host\"", true)
-#guard twoWays "{\"host\":\"a\",\n \"port\":\"b\"}" = ("port: expected number, found string", true)
+#guard twoWays "{\"port\":81}" = ("line 1, column 1: missing field \"host\"", true)
+#guard twoWays "{\"host\":\"a\",\n \"port\":\"b\"}" = ("line 2, column 9, at port: expected number, found string", true)
 #guard twoWays "{\"port\":81,\"host\":\"a\",\"port\":82}" = ("a 82 none", true)
 #guard twoWays "{\"port\":81,\"host\":\"a\",\"port\":82}" .keepFirst = ("a 81 none", true)
-#guard twoWays "{\"port\":81,\"host\":\"a\",\"port\":82}" .keepAll = ("repeated name \"port\"", true)
+#guard twoWays "{\"port\":81,\"host\":\"a\",\"port\":82}" .keepAll = ("line 1, column 23: repeated name \"port\"", true)
 #guard twoWays "{\"port\":81,\"host\":\"a\",\"port\":82}" .reject = ("line 1, column 23: repeated name \"port\"", true)
-#guard twoWays "{\"port\":\"b\",\"host\":1}" = ("host: expected string, found number", true)
-#guard twoWays "[]" = ("expected object, found array", true)
+#guard twoWays "{\"port\":\"b\",\"host\":1}" = ("line 1, column 20, at host: expected string, found number", true)
+#guard twoWays "[]" = ("line 1, column 1: expected object, found array", true)
 
 /-! ## Derived readers: the types of `ExampleTypes.lean` -/
 
@@ -171,15 +172,15 @@ def read (α : Type) [FromJson α] [Repr α] (s : String) (o : ReadOptions := {}
   | .error e => toString e
 
 #guard read NoField "{\"a\":1}" = "{ }"
-#guard read NoField "[]" = "expected object, found array"
+#guard read NoField "[]" = "line 1, column 1: expected object, found array"
 #guard read NoFieldStrict "{}" = "{ }"
-#guard read NoFieldStrict "{\"a\":1}" = "unknown field \"a\""
+#guard read NoFieldStrict "{\"a\":1}" = "line 1, column 2: unknown field \"a\""
 #guard read Single "{\"b\":[],\"a\":1}" = "{ a := 1 }"
-#guard read Single "{\"b\":1}" = "missing field \"a\""
+#guard read Single "{\"b\":1}" = "line 1, column 1: missing field \"a\""
 #guard read Inner "{\"one\":{\"a\":1},\"ones\":[[\"x\",{\"a\":2}]],\"no\":{}}" =
   "{ one := { a := 1 }, ones := #[(\"x\", { a := 2 })], no := some { } }"
 #guard read Inner "{\"one\":{\"a\":1},\"ones\":[[\"x\",{\"a\":2}],[\"y\",{\"a\":\"z\"}]]}" =
-  "ones[1][1].a: expected number, found string"
+  "line 1, column 48, at ones[1][1].a: expected number, found string"
 
 -- defaults that depend on other fields, and inherited fields
 #guard read Defaults "{}" = "{ c := 3, a := 1, b := 2 }"
@@ -191,13 +192,14 @@ def read (α : Type) [FromJson α] [Repr α] (s : String) (o : ReadOptions := {}
 -- other names in JSON, escaped or not in the text
 #guard read Named "{\"type\":\"t\",\"a\\\"b\\\\\\u00e9\\n\":1,\"\":2,\"large\":true,\"kind\":0}" =
   "{ kind := \"t\", quoted := 1, empty := 2, large? := true }"
+#guard read Named "{\"type\":\"t\",\"large?\":true}" = "{ kind := \"t\", quoted := 0, empty := 0, large? := false }"
 #guard read Named "{\"t\\u0079pe\":\"t\"}" = "{ kind := \"t\", quoted := 0, empty := 0, large? := false }"
-#guard read Named "{\"kind\":\"t\"}" = "missing field \"type\""
+#guard read Named "{\"kind\":\"t\"}" = "line 1, column 1: missing field \"type\""
 
 -- `@[json_strict]`; a lone surrogate is equal to no string, unless it is replaced
 #guard read Known "{\"a\":1,\"\uFFFD\":2}" = "{ a := 1, b := 2 }"
-#guard read Known "{\"a\":1,\"c\":{}}" = "unknown field \"c\""
-#guard read Known "{\"a\":1,\"\\ud800\":2}" = "unknown field \"\uFFFD\""
+#guard read Known "{\"a\":1,\"c\":{}}" = "line 1, column 8: unknown field \"c\""
+#guard read Known "{\"a\":1,\"\\ud800\":2}" = "line 1, column 8: unknown field \"�\""
 #guard read Known "{\"a\":1,\"\\ud800\":2}" { loneSurrogates := .replace } = "{ a := 1, b := 2 }"
 #guard read Single "{\"a\":1,\"\\ud800\":2}" = "{ a := 1 }"
 
@@ -210,39 +212,46 @@ def read (α : Type) [FromJson α] [Repr α] (s : String) (o : ReadOptions := {}
 def twice := "{\"a\":1,\"a\":2}"
 #guard read Single twice = "{ a := 2 }"
 #guard read Single twice { repeatedNames := .keepFirst } = "{ a := 1 }"
-#guard read Single twice { repeatedNames := .keepAll } = "repeated name \"a\""
+#guard read Single twice { repeatedNames := .keepAll } = "line 1, column 8: repeated name \"a\""
 #guard read Single twice { repeatedNames := .reject } = "line 1, column 8: repeated name \"a\""
 #guard read Single "{\"a\":\"x\",\"a\":2}" = "{ a := 2 }"
 #guard read Single "{\"b\":1,\"b\":2,\"a\":3}" { repeatedNames := .keepAll } = "{ a := 3 }"
 #guard read (Outcome Nat) "{\"later\":1,\"later\":2}" = "Outcome.later (some 2)"
-#guard read (Outcome Nat) "{\"later\":1,\"later\":2}" { repeatedNames := .keepAll } = "repeated name \"later\""
+#guard read (Outcome Nat) "{\"later\":1,\"later\":2}" { repeatedNames := .keepAll } =
+  "line 1, column 12: repeated name \"later\""
 
 -- constructors
 #guard read Color "\"gr\\u0065en\"" = "Color.green"
-#guard read Color "\"grey\"" = "unknown constructor \"grey\", expected one of red, green, blue"
-#guard read Color "{\"red\":[]}" = "expected string, found object"
+#guard read Color "\"grey\"" = "line 1, column 1: unknown constructor \"grey\", expected one of \"red\", \"green\", \"blue\""
+#guard read Color "{\"red\":[]}" = "line 1, column 2: constructor \"red\" has no arguments"
 #guard read (Outcome Nat) "\"\\n\"" = "Outcome.none"
 #guard read (Outcome Nat) "{\"Ok\":{\"the value\":3}}" = "Outcome.ok 3 1"
 #guard read (Outcome Nat) "{\"error\":[\"a\",2]}" = "Outcome.error \"a\" 2"
-#guard read (Outcome Nat) "{\"error\":[\"a\"]}" = "error: expected 2 elements, found 1"
-#guard read (Outcome Nat) "{\"error\":[\"a\",\"b\"]}" = "error[1]: expected number, found string"
+#guard read (Outcome Nat) "{\"error\":[\"a\"]}" = "line 1, column 10, at error: expected 2 elements, found 1"
+#guard read (Outcome Nat) "{\"error\":[\"a\",\"b\"]}" = "line 1, column 15, at error[1]: expected number, found string"
 #guard read (Outcome Nat) "{\"later\":null}" = "Outcome.later none"
-#guard read (Outcome Nat) "{\"Ok\":{\"the value\":3},\"later\":null}" = "expected an object with one name"
-#guard read (Outcome Nat) "{}" = "expected an object with one name"
-#guard read (Outcome Nat) "{\"ok\":1}" = "unknown constructor \"ok\", expected one of Ok, error, later"
-#guard read (Outcome Nat) "1" = "expected string or object, found number"
-#guard read OnlyArguments "{\"a\":{\"n\":1,\"m\":2}}" = "a: unknown field \"m\""
+#guard read (Outcome Nat) "{\"Ok\":{\"the value\":3},\"later\":null}" = "line 1, column 1: expected an object with one name"
+#guard read (Outcome Nat) "{}" = "line 1, column 1: expected an object with one name"
+#guard read (Outcome Nat) "{\"ok\":1}" = "line 1, column 2: unknown constructor \"ok\", expected one of \"\\n\", \"Ok\", \"error\", \"later\""
+#guard read (Outcome Nat) "1" = "line 1, column 1: expected string or object, found number"
+#guard read OnlyArguments "{\"a\":{\"n\":1,\"m\":2}}" = "line 1, column 13, at a: unknown field \"m\""
+#guard read (Outcome Nat) "\"Ok\"" = "line 1, column 1: constructor \"Ok\" needs arguments"
+#guard read (Outcome Nat) "{\"\\n\":{}}" = "line 1, column 2: constructor \"\\n\" has no arguments"
+#guard read Color "{}" = "line 1, column 1: expected string, found object"
+#guard read Color "[{}]" = "line 1, column 1: expected string, found array"
 #guard read OnlyArguments "{\"b\":1}" = "OnlyArguments.b 1"
-#guard read OnlyArguments "\"a\"" = "expected object, found string"
+#guard read OnlyArguments "\"a\"" = "line 1, column 1: constructor \"a\" needs arguments"
 
 -- recursive types
 #guard read Person "{\"name\":\"a\",\"boss\":{\"name\":\"b\",\"boss\":null},\"team\":[[\"x\",{\"name\":\"c\"}]]}" =
   "{ name := \"a\", boss := some { name := \"b\", boss := none, team := [] }, \
   team := [(\"x\", { name := \"c\", boss := none, team := [] })] }"
-#guard read Person "{\"name\":\"a\",\"team\":[[\"x\",{\"name\":\"c\",\"boss\":{}}]]}" = "team[0][1].boss: missing field \"name\""
+#guard read Person "{\"name\":\"a\",\"team\":[[\"x\",{\"name\":\"c\",\"boss\":{}}]]}" =
+  "line 1, column 45, at team[0][1].boss: missing field \"name\""
 #guard read Expr "{\"add\":[{\"neg\":{\"lit\":1}},{\"call\":{\"f\":\"g\",\"args\":[\"zero\"]}}]}" =
   "Expr.add (Expr.neg (Expr.lit 1)) (Expr.call \"g\" #[Expr.zero])"
-#guard read Expr "{\"add\":[\"zero\",{\"neg\":{\"lit\":-1}}]}" = "add[1].neg.lit: not a value of type Nat"
+#guard read Expr "{\"add\":[\"zero\",{\"neg\":{\"lit\":-1}}]}" =
+  "line 1, column 30, at add[1].neg.lit: not a value of type Nat"
 #guard read Around "{\"result\":{\"Ok\":{\"the value\":{\"pair\":{\"p\":{\"fst\":\"stop\"}}}}}}" =
   "Around.result (Outcome.ok (Around.pair { fst := Around.stop, snd := none, size := 2 }) 1)"
 #guard read (Rose Nat) "{\"rose\":{\"value\":1,\"children\":[{\"rose\":{\"value\":2,\"children\":[]}}]}}" =
@@ -262,7 +271,7 @@ def wide (n : Nat) : String :=
 #guard (fromString? Wide20 (wide 20)).toOption.map (fun w => (w.f0, w.f15, w.f16, w.f19)) = some (0, 15, 0, #[1])
 #guard (fromString? Wide50 (wide 50)).toOption.map (fun w => (w.f0, w.f45, w.f47, w.f49)) = some (0, 45, some "s", #[1])
 #guard read Wide50 (wide 49) = read Wide50 ((wide 49).replace "\"f1\":0," "\"f1\":0,\"f49\":[],")
-#guard read Wide50 (wide 45) = "missing field \"f45\""
+#guard read Wide50 (wide 45) = "line 1, column 1: missing field \"f45\""
 
 /-! ## Writing -/
 
@@ -300,8 +309,8 @@ def rewrite (s : String) (o : WriteOptions := {}) : String :=
   | .ok y => y.toBits == x.toBits
   | .error _ => false
 #guard match fromString? UInt8 "256", fromString? Int8 "-128", fromString? Unit "{}", fromString? Unit "{\"a\":1}" with
-  | .error e, .ok i, .ok (), .error e' => toString e = "not a value of type UInt8" && i = -128 &&
-    toString e' = "unknown field \"a\""
+  | .error e, .ok i, .ok (), .error e' => toString e = "line 1, column 1: not a value of type UInt8" && i = -128 &&
+    toString e' = "line 1, column 2: unknown field \"a\""
   | _, _, _, _ => false
 
 /-! ## Equality -/

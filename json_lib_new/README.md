@@ -10,7 +10,7 @@ import JsonLibNew
 open JsonLib
 
 #eval fromString? (Array (String × Nat)) "[[\"a\", 1], [\"b\", \"x\"]]"
--- error: [1][1]: expected number, found string
+-- error: line 1, column 18, at [1][1]: expected number, found string
 
 structure Server where
   host : String
@@ -81,7 +81,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * Typed reading: `JsonMeans α` says for each type of the library which data are right for which content, and
   `FromJsonSpec α` that the reader returns only these, and returns one wherever there is one. `fromBytes?_ok`,
   `fromBytes?_exists`, and the same for `fromString?`, say it for a text.
-* Derived readers: `deriving FromJsonSpec` defines what is right for the type, `T.Right`, and proves that the derived
+* Derived readers: a field `shape?` is the member `"shape"`, as in Lean's core library; a member `"shape?"` is ignored, or
+  refused with `@[json_strict]`. Two fields `a` and `a?` are refused. `deriving FromJsonSpec` defines what is right for the type, `T.Right`, and proves that the derived
   reader does it; `deriving FromJsonErrors` proves that its errors are true. What is right for a structure is the
   conjunction of `MeansField` over its fields, and with `@[json_strict]` also that there are no other members
   (`ReadOptions.Only`); for an inductive type there is one case for each constructor. The proofs are made anew for each
@@ -94,8 +95,7 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `position` is its line and column.
 * Errors of typed reading (`FromJsonErrors α`, for each type of the library): the node is one of the document and the
   kind is true of it (`Doc.Error.Holds`). The kind `custom` is for readers written by
-  hand and claims nothing. A derived reader for a recursive type contains it for a case that does not occur; that it
-  does not occur is not proved.
+  hand and claims nothing. The kind `impossible`, in derived readers of recursive types, never occurs.
 * The path of an error (`Leads.locate_value`, `Leads.locate_name`, `locate_position`): it consists of the names and
   indices on the way from the root to the node, for a name those of its object; the position is that of the node. For a
   node reached by `elems?`, `at?`, `get?` or `find?`, `find?` with this path gives the node (`Reached.find?_locate`).

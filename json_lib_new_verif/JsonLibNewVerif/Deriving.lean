@@ -425,7 +425,7 @@ def mkErrors (info : Info) : TermElabM Command := do
       pure (#[← `(tactic| have hs := h)] ++ (← errorParts info.ctors[0]!.2.2))
     else
       pure (#[← `(tactic| rcases Doc.Decode.after_error he with he | ⟨v, hv, he⟩),
-        ← `(tactic| · exact Doc.Node.Says.variant_holds h (by decide) (by decide) hn he),
+        ← `(tactic| · exact Doc.Node.Says.variant_holds h (by decide) hn he),
         ← `(tactic| have hok := Doc.Node.Says.variant_ok h (by decide) hv),
         ← `(tactic| have hlt := Doc.Node.variant_lt hok),
         ← `(tactic| clear hv)] ++ (← cases info ⟨← `(he)⟩ fun j => do

@@ -42,25 +42,29 @@ the option decides. A member with another name is the error `unknown`, or is ign
       | some f => k.fail (f k.display)
       | none => .ok s) (Array.replicate names.size 0)
 
+/-- The error for a name that is not one of `tagged`. -/
+def nameError (plain tagged : Array String) (s : String) : DecodeError.Kind :=
+  if s ∈ plain then .constructorForm s false else .unknownConstructor s (plain ++ tagged)
+
 /-- The constructor that `n` names, by its place in `plain ++ tagged`, and the node of its arguments. Those of `plain` have
 none and are strings; the others are objects with one name. -/
 def variant (n : d.Node) (plain tagged : Array String) : Except d.Error (Nat × d.Node) :=
-  if n.code = kString ∧ plain.size ≠ 0 then
+  if n.code = kString then
     let i := n.place plain
     if i < plain.size then .ok (i, n)
     else match n.str? with
-      | .ok s => n.fail (.unknownConstructor s plain)
+      | .ok s => n.fail (if s ∈ tagged then .constructorForm s true else .unknownConstructor s (plain ++ tagged))
       | .error e => .error e
-  else if tagged.size = 0 then n.wrongType "string"
   else if n.code = kObject then
-    match n.entries tagged (some (.unknownConstructor · tagged)) with
+    match n.entries tagged (some (nameError plain tagged)) with
     | .ok s =>
       if s.countP (· != 0) = 1 then
         let i := s.findIdx (· != 0)
         .ok (plain.size + i, ⟨s.getD i 0⟩)
+      else if tagged.size = 0 then n.wrongType "string"
       else n.fail .notOneName
     | .error e => .error e
-  else n.wrongType (if plain.size = 0 then "object" else "string or object")
+  else n.wrongType (if tagged.size = 0 then "string" else if plain.size = 0 then "object" else "string or object")
 
 /-- The elements of an array of the length `k`. -/
 def items (n : d.Node) (k : Nat) : Except d.Error (Array d.Node) :=
@@ -94,7 +98,7 @@ variable {α β : Type}
 asks it for others. -/
 @[inline, instance_reducible] def inside (n : d.Node) (go : {d' : Doc} → (m : d'.Node) → m.rest < n.rest → d'.Decode α) :
     FromJson α where
-  read m z := if h : m.rest < n.rest then go m h z else m.fail (.custom "a part that is not inside the whole")
+  read m z := if h : m.rest < n.rest then go m h z else m.fail .impossible
 
 end Decode
 

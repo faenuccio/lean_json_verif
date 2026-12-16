@@ -88,6 +88,56 @@ error: `json_names` on `JsonLib.ExamplePlain.Unknown` names `c`, which does not 
   a : Nat
   deriving FromJson
 
+@[json_names b => "x"] structure UnknownInBase where
+  a : Nat
+
+/--
+error: `json_names` on `JsonLib.ExamplePlain.UnknownInBase` names `b`, which does not exist
+-/
+#guard_msgs in
+structure Unknown' extends UnknownInBase where
+  b : Nat
+  deriving FromJson
+
+/--
+error: `json_names` on `JsonLib.ExamplePlain.NamedTwice` names `a` twice
+-/
+#guard_msgs in
+@[json_names a => "b" a => "c"] structure NamedTwice where
+  a : Nat
+  deriving FromJson
+
+/-! The question mark at the end of a name is left out, also when the fields come from different structures. -/
+
+/--
+error: cannot derive a reader for `JsonLib.ExamplePlain.Question`: two of its parts have the name "a" in JSON
+-/
+#guard_msgs in
+structure Question where
+  a : Nat
+  a? : Option Nat
+  deriving FromJson
+
+structure Asked where
+  a? : Option Nat
+
+/--
+error: cannot derive a reader for `JsonLib.ExamplePlain.Question'`: two of its parts have the name "a" in JSON
+-/
+#guard_msgs in
+structure Question' extends Asked where
+  a : Nat
+  deriving FromJson
+
+/--
+error: cannot derive a reader for `JsonLib.ExamplePlain.Clash`: two of its parts have the name "b" in JSON
+-/
+#guard_msgs in
+@[json_names a => "b"] inductive Clash where
+  | a (x y : Nat)
+  | b
+  deriving FromJson
+
 /--
 error: cannot derive a reader: `JsonLib.ExamplePlain.Nothing` has no constructors
 -/

@@ -653,9 +653,11 @@ inductive DecodeError.Kind where
   | unknownConstructor (found : String) (expected : Array String)
   | wrongLength (expected found : Nat)
   | notOneName                          -- a constructor with arguments is an object with one name
+  | constructorForm (name : String) (needed : Bool)  -- with arguments where it has none, or without
   | repeatedName (name : String)        -- only after parsing with `keepAll`
   | loneSurrogate                       -- only after parsing with `onAccess`
   | notCanonical                        -- only from `writeCanonical`: not the form of a float
+  | impossible                          -- no error has this kind (§9.1, theorem 13)
   | custom (message : String)
 
 structure DecodeError where
@@ -667,7 +669,7 @@ inductive ReadError where | parse (e : ParseError) | decode (e : DecodeError)
 ```
 
 These and `Doc.Error` (§7.4) have `ToString`: `line 3, column 7: expected ',' or ']', found '2'` and
-`servers[2].port: expected Nat, found string`. Line and column are computed only when an error is
+`line 3, column 7, at servers[2].port: expected number, found string`. Line and column are computed only when an error is
 reported. A line ends with the byte 0x0A.
 
 ### 7.4 Documents
@@ -837,7 +839,7 @@ structure Server where
 
 -- typed data, no tree
 #eval fromString? (Array Server) "[{\"host\": \"a\"}, {\"host\": \"b\", \"port\": \"x\"}]"
--- error: [1].port: expected Nat, found string
+-- error: line 1, column 39, at [1].port: expected number, found string
 
 -- one value out of a large file; only this value is decoded
 def portOf (file : System.FilePath) : IO Nat := do
@@ -901,7 +903,10 @@ Deriving generates both. A hand-written instance gives only `toJson`.
 * *Recursive types:* the generated functions terminate, because an inner node has fewer entries
   below it. Today they are `partial` (`Deriving.lean:187`, `:209`), and nothing can be proved about
   them.
-* *Refused, with a message:* types defined by mutual recursion, families of types, proofs and parts whose
+* *Question marks:* as in Lean core, one at the end of the name of a field is left out: the field `shape?` is
+  the member `"shape"`, and a member `"shape?"` is an unknown one.
+* *Refused, with a message:* two parts with the same name in JSON, also `a` and `a?`, and also if inherited;
+  names in `json_names` that do not exist; types defined by mutual recursion, families of types, proofs and parts whose
   type depends on another part. Their readers are written by hand.
 * *Proofs:* `deriving FromJsonSpec, FromJsonErrors` in the proof package (§9.1) defines what is right for the
   type and proves that the derived reader does it.

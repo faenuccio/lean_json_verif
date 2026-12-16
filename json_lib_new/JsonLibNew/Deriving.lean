@@ -4,7 +4,8 @@
 `deriving FromJson` for structures and inductive types:
 
 * a structure is an object, a field is the member with its name. A question mark at the end of the name of a field is
-  left out, as in Lean core. An absent field takes the default of the structure, or else `FromJson.onMissing`;
+  left out, as in Lean core: the field `shape?` is the member `"shape"`, and a member `"shape?"` is an unknown one. Two
+  fields `a` and `a?` are refused, unless `json_names` gives one of them another name. An absent field takes the default of the structure, or else `FromJson.onMissing`;
 * a constructor `c` without arguments is the string `"c"`, one with arguments the object `{"c": …}`: with an object of the
   arguments if all have names, with the argument itself if it is the only one, with an array otherwise.
 
@@ -74,8 +75,11 @@ def given? (env : Environment) (T n : Name) : Option String :=
 
 /-- Every name in `json_names` is one of those that exist. -/
 def checkGiven (T : Name) (existing : Array Name) : MetaM Unit := do
+  let mut seen : Array Name := #[]
   for (n, _) in (jsonNamesAttr.getParam? (← getEnv) T).getD #[] do
     unless existing.contains n do throwError "`json_names` on `{T}` names `{n}`, which does not exist"
+    if seen.contains n then throwError "`json_names` on `{T}` names `{n}` twice"
+    seen := seen.push n
 
 def checkNames (type : Name) (names : Array String) : MetaM Unit := do
   let mut seen : Std.HashSet String := {}
@@ -102,8 +106,8 @@ partial def structureFields (type : Expr) : MetaM (Array (Field × Expr)) := do
   let names := getStructureFieldsFlattened env S (includeSubobjectFields := false)
   withLocalDeclD `x type fun x => do
     let mut open_ : Array (Field × Expr × Array Name) := #[]
-    checkGiven S names
     let types := #[S] ++ (← getAllParentStructures S)
+    for T in types do checkGiven T (getStructureFieldsFlattened env T (includeSubobjectFields := false))
     for f in names do
       let json := (types.findSome? (given? env · f)).getD (f.eraseMacroScopes.getString!.dropEndWhile (· == '?')).copy
       let t ← checkType m!"the field `{f}`" #[x] (← inferType (← mkProjection x f))

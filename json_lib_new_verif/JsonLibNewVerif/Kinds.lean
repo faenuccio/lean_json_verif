@@ -6,9 +6,9 @@ error of the reader of `α`, and that the node of the error belongs to the docum
 the library; that of a compound type is composed from those of its parts. `fromBytes?_error` brings this to texts, with
 the path and the position of `JsonLibNewVerif.Locate`.
 
-The kind `custom` is for readers written by others, and nothing is claimed for it. In the library only the derived reader of
-a recursive type has it, for a node that is not inside the one being read (`Doc.Decode.inside`); no instance asks for such a
-node, but there is no theorem that says so.
+The kind `custom` is for readers written by others, and nothing is claimed for it. The kind `impossible` is never true: the
+derived reader of a recursive type contains it for a node that is not inside the one being read (`Doc.Decode.inside`), and
+the instance of `FromJsonErrors` proves that this does not occur.
 -/
 module
 
@@ -74,6 +74,9 @@ variable {d : Doc}
       ∀ s ∈ expected, d.options.text us ≠ some s
   -- the node is an object, and there is no name that all its members have, or it has no members
   | .notOneName => ∃ ms, e.node.Says (.object ms) ∧ (ms = [] ∨ ¬ ∃ name, ∀ m ∈ ms, d.options.text m.1 = some name)
+  -- the node is a string or name, shown as `name`; that a constructor has this name is said by the reader
+  | .constructorForm name _ => ∃ us, e.node.SaysString us ∧ name = shown us
+  | .impossible => False
   -- the node is a number, and not the shortest form of a float
   | .notCanonical => ∃ y : JsonNumber, e.node.Says (.number y.decimal) ∧ y.isShortest = false
   | .custom _ => True
