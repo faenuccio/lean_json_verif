@@ -125,6 +125,66 @@ def documents : List Case := texts.flatMap fun (t, text) =>
    node "locate the last entry" fun d =>
      errorSize (Doc.Error.locate (d := d) ⟨⟨d.index.size - 2⟩, .loneSurrogate⟩)]
 
+/-! ## Derived readers and writers -/
+
+structure Item where
+  id : Nat
+  name : String
+  tags : Array String := #[]
+  size? : Option Nat
+  price : Option Float
+  deriving FromJson, ToJson
+
+structure Wide where
+  a0 : Nat
+  a1 : Nat
+  a2 : Nat
+  a3 : Nat
+  a4 : Nat
+  a5 : Nat
+  a6 : Nat
+  a7 : Nat
+  a8 : Nat
+  a9 : Nat
+  b0 : Option Nat
+  b1 : Option Nat
+  b2 : Option Nat
+  b3 : Option Nat
+  b4 : Option Nat
+  b5 : Option Nat
+  b6 : Option Nat
+  b7 : Option Nat
+  b8 : Option Nat
+  b9 : Option Nat
+  c0 : Nat := 0
+  c1 : Nat := 1
+  c2 : Nat := 2
+  c3 : Nat := 3
+  c4 : Nat := 4
+  c5 : Nat := 5
+  c6 : Nat := 6
+  c7 : Nat := 7
+  c8 : Nat := 8
+  c9 : Nat := 9
+  deriving FromJson, ToJson
+
+inductive Shape where
+  | empty
+  | circle (radius : Nat) (label : Option String)
+  | square : Nat → Shape
+  | box : Nat → Shape → Shape
+  | group (parts : Array Shape)
+  deriving FromJson, ToJson
+
+def item (i : Nat) : Item := { id := i, name := s!"n{i}", tags := #["a", "b"], size? := some i, price := none }
+def wide (i : Nat) : Wide :=
+  ⟨i, 1, 2, 3, 4, 5, 6, 7, 8, 9, i, none, none, none, none, none, none, none, none, none, 0, 1, 2, 3, 4, 5, 6, 7, 8, i⟩
+def shape (i : Nat) : Shape := if i % 2 = 0 then .box i (.circle i "c") else .empty
+/-- `n` shapes, each inside the one before. -/
+def deep (n : Nat) : Shape := n.fold (fun i _ s => .box i s) .empty
+
+def Shape.count : Shape → Nat | .group ps => ps.size | .box i _ => i | _ => 0
+
 /-- Functions with inputs of their own. -/
 def others : List Case :=
   let typed (name : String) (α : Type) [FromJson α] (f : α → Nat) (text : Nat → String) : Case :=
@@ -132,6 +192,9 @@ def others : List Case :=
   let array (n : Nat) (f : Nat → String) : String := "[" ++ list n f ++ "]"
   let writes (name : String) {α : Type} [ToJson α] (x : Nat → α) : Case :=
     case s!"toJsonString: {name}" x fun x => (toJsonString x).utf8ByteSize
+  let itemText (i : Nat) : String := s!"\{\"id\":{i},\"name\":\"n{i}\",\"tags\":[\"a\"],\"price\":null}"
+  let rest : String := "\"name\":\"n\",\"price\":1}"
+  let shallow (c : Case) : Case := { c with size := 100 }
   let object (n : Nat) : Json := treeOf ("{" ++ list n (fun i => s!"\"{i}\":{i}") ++ "}")
   [typed "Array Nat" (Array Nat) Array.size fun n => array n toString,
    typed "Array Nat, last one wrong" (Array Nat) Array.size fun n => array n fun i => if i + 1 = n then "-1" else "1",
@@ -145,6 +208,20 @@ def others : List Case :=
    writes "Array Nat" fun n => Array.range n,
    writes "List Float" fun n => (List.range n).map fun i => i.toFloat / 8,
    writes "Array (String × Option Bool)" fun n => (Array.range n).map fun i => (toString i, some true),
+   typed "structures" (Array Item) Array.size fun n => array n itemText,
+   typed "structures, last one wrong" (Array Item) Array.size fun n => array n fun i => if i + 1 = n then "{}" else itemText i,
+   typed "structures with 30 fields" (Array Wide) Array.size fun n => toJsonString ((Array.range (n / 10)).map wide),
+   typed "structure, unknown members" Item (·.id) fun n => "{\"id\":1," ++ list n (fun i => s!"\"{i}\":{i}") ++ "," ++ rest,
+   typed "structure, same name" Item (·.id) fun n => "{" ++ list n (fun i => s!"\"id\":{i}") ++ "," ++ rest,
+   typed "constructors" (Array Shape) Array.size fun n => toJsonString ((Array.range n).map shape),
+   typed "recursive type, wide" Shape Shape.count fun n => toJsonString (Shape.group ((Array.range n).map shape)),
+   shallow (typed "recursive type, deep" Shape Shape.count fun n => toJsonString (deep n)),
+   writes "structures" fun n => (Array.range n).map item,
+   writes "structures with 30 fields" fun n => (Array.range (n / 10)).map wide,
+   writes "constructors" fun n => (List.range n).map shape,
+   writes "recursive type, wide" fun n => Shape.group ((Array.range n).map shape),
+   shallow (writes "recursive type, deep" deep),
+   case "toJson: structures" (fun n => (Array.range n).map item) fun x => match toJson x with | .arr es => es.size | _ => 0,
    case "mkObj" (fun n => (List.range n).map fun i => (toString i, (.null : Json))) fun l => (Json.mkObj l).members.size,
    case "mkObj, names repeated" (fun n => (List.range n).map fun i => (toString (i / 2), (.null : Json)))
      fun l => (Json.mkObj l).members.size,
