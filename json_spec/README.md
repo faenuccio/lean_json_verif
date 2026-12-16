@@ -8,14 +8,19 @@ independent of any implementation. The package has no dependencies: it imports o
 
 [`ChallengeSpec.lean`](ChallengeSpec.lean) states the main theorems, each with a sentence in plain words and without
 its proof (`sorry` stands there on purpose). Among them: a JSON text says exactly one thing; the texts are those of a
-second transcription of the grammar, without meanings; the checker is right; parsers that conform to the RFC agree;
-what a conforming generator writes is read back as the same datum. [`JsonSpec/Theorems.lean`](JsonSpec/Theorems.lean)
+second transcription of the grammar, without meanings; the checker is right; parsers that conform to the RFC with the
+same declaration of their choices agree on the texts that both accept, if the rounding that they declare leaves no
+choice; on the texts that both accept, every conforming parser agrees, up to rounding, with one that refuses lone
+surrogates and repeated names; what a generator writes that conforms without declaring anything is read back as the same
+datum, up to rounding, by every conforming parser for the same form of text within whose limits it is. [`JsonSpec/Theorems.lean`](JsonSpec/Theorems.lean)
 states these and further theorems with their proofs.
 
 ## What has to be trusted
 
-**The directory [`JsonSpec/Spec/`](JsonSpec/Spec), and nothing else in this package.** It holds the definitions, about
-1300 lines, of which some 500 are Lean and the rest comments, and no theorems. No proof can show that they say what the
+**The directory [`JsonSpec/Spec/`](JsonSpec/Spec).** Nothing else in this package enters the meaning of `Spec`. But a
+theorem that a program conforms has to be read with two things that the program supplies: its *declaration*, with what
+it names (such as `RoundsToBinary64`, in `Related/`), and its *view*, which says what its data mean. The directory holds
+the definitions, about 1400 lines, of which some 500 are Lean and the rest comments, and no theorems. No proof can show that they say what the
 RFC says; a reader has to compare the two. **The file to compare with the RFC is
 [`Rfc8259.lean`](JsonSpec/Spec/Rfc8259.lean)**: it quotes each rule of the grammar, with the same rule in Lean below it
 and its meaning beside it. Each file uses only files that precede it in this table:
@@ -114,9 +119,11 @@ lake build JsonSpec.Tests.Deep
   name limits, a treatment of lone surrogates and repeated names, the rounding of numbers, whether a byte order mark is
   ignored, and extensions. A limit is a promise to accept what is within it; that the parser refuses the rest is a
   separate statement, `Parser.Enforces`. `view` says what the returned data mean, and a reader has to judge whether
-  this is what users can read from them.
+  this is what users can read from them. What conformance does not exclude is shown in
+  [`JsonSpec/Tests/Warnings.lean`](JsonSpec/Tests/Warnings.lean).
 * **A generator** conforms (§10), `Generator.Conforms`, if it writes every datum as a text that says what the datum
-  means. Unless it declares otherwise it writes neither lone surrogates nor repeated names.
+  means. Unless it declares otherwise it writes neither lone surrogates nor repeated names. One that may refuse data,
+  for their depth or size, is described on the subtype of the data that it does write.
 
 `JSON.parse` of JavaScript and the module `json` of Python keep lone surrogates, but only the last of repeated names. No
 `Policy` describes this, since the strings of a `Value` consist of characters; a `Treatment` does, which makes the same

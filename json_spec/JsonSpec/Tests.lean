@@ -17,7 +17,7 @@ What texts say, and the values that they have, are tested separately, by the exa
 `JsonSpec.Tests.Values`, and for texts written as bytes by those of `JsonSpec.Tests.ByteValues`. A few
 small texts show the checker at work (`JsonSpec.Tests.Checker`) and what a derivation is
 (`JsonSpec.Tests.Derivations`). Parsers and generators that conform, and others that do not, are in
-`JsonSpec.Tests.Conformance`.
+`JsonSpec.Tests.Conformance`; what conformance does not exclude is in `JsonSpec.Tests.Warnings`.
 
 One file, `i_structure_500_nested_arrays.json`, is set apart (`JsonSpec.Tests.heavyFiles`): its
 two theorems alone need 16.5 GB, and they live in `JsonSpec.Tests.Deep`, which is not imported
@@ -47,6 +47,7 @@ public import JsonSpec.Tests.ByteValues
 public import JsonSpec.Tests.Checker
 public import JsonSpec.Tests.Derivations
 public import JsonSpec.Tests.Conformance
+public import JsonSpec.Tests.Warnings
 
 @[expose] public section
 

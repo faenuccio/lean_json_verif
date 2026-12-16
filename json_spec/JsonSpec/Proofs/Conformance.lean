@@ -14,7 +14,7 @@ About the definitions of `JsonSpec.Spec.Treatment`, `JsonSpec.Spec.Limits` and
 * a parser or a generator for strings, used with a decoder or an encoder, conforms for bytes
   (`Parser.Conforms.onBytes`, `Generator.Conforms.onBytes`);
 * the definitions can be satisfied (`referenceParse_conforms`, `exists_generator_conforms`). Programs that do
-  not satisfy them are in `JsonSpec.Tests.Conformance`.
+  not satisfy them are in `JsonSpec.Tests.Conformance`, and what they do not exclude is in `JsonSpec.Tests.Warnings`.
 -/
 module
 
@@ -606,6 +606,7 @@ theorem Encoding.encode_inj {I : Type} {e : Encoding I} {cs cs' : List Char}
   | string => exact String.ofList_injective h
   | utf8 => exact utf8String_inj.mp h
   | utf8Array => exact utf8String_inj.mp (Array.toList_inj.mpr (congrArg ByteArray.data h) : _)
+  | utf16 => exact utf16String_inj.mp h
 
 /-- An input is at most one text and says at most one thing, also if a byte order mark is ignored. -/
 theorem ParserDeclaration.Says.unique {I : Type} {P Q : ParserDeclaration I} (he : P.encoding = Q.encoding)
