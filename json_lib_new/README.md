@@ -8,6 +8,7 @@ specification [`json_spec`](../json_spec) of RFC 8259 (Request for Comments 8259
 * [Guide](#guide): how to read, change and write JSON
 * [Public names](#public-names)
 * [Modules](#modules)
+* [The main guarantees, and how to check them](#the-main-guarantees-and-how-to-check-them)
 * [Proved](#proved), [Not proved](#not-proved), [Not there yet](#not-there-yet)
 * [What has to be trusted](#what-has-to-be-trusted)
 
@@ -67,8 +68,12 @@ def message {ε α : Type} [ToString ε] : Except ε α → String
 
 #guard message (fromString? (Array Server) "[{\"host\": \"a\"}, {\"host\": \"b\", \"port\": \"x\"}]") =
   "line 1, column 39, at [1].port: expected number, found string"
+#guard message (fromString? Server "{\"host\": \"a\", \"port\": null}") =
+  "line 1, column 23, at port: expected number, found null"
 #guard message (fromString? Server "{\"host\": \"a\", }") = "line 1, column 15: expected a name, found '}'"
 ```
+
+`null` at a field with a default is an error, as the third example shows, not absence.
 
 Inductive types have the form that Lean's core library gives them. A type may be recursive.
 
@@ -82,8 +87,12 @@ inductive Shape where
 #guard toJsonString (Shape.group #[.dot, .circle 2]) = "{\"group\":{\"parts\":[\"dot\",{\"circle\":{\"radius\":2}}]}}"
 ```
 
-`@[json_strict]` makes an unknown member an error, and `@[json_names]` gives fields and constructors other names in JSON. A
-question mark at the end of a field's name is left out, and such a field is not written when it is `none`.
+`@[json_strict]` makes an unknown member an error, and `@[json_names]` gives fields and constructors other names in JSON.
+`@[json_strict]` is inherited, like `@[json_names]`. Both must stand before `deriving`; a late one is an error.
+
+A question mark at the end of the name of a field, or of an argument of a constructor, is left out, and such a part is not
+written when it is `none`, unless it has a default other than `none`. (Lean core keeps the question mark for arguments of
+constructors.) A default `:= by …` is refused; `:= (by …)` is accepted.
 
 ```lean
 @[json_strict, json_names kind => "type"]
@@ -100,7 +109,11 @@ An object whose names are data is read as a map:
 
 ```lean
 #guard (fromString? (Std.TreeMap String Nat) "{\"b\": 1, \"a\": 2}").toOption.map (·.toList) = some [("a", 2), ("b", 1)]
+#guard message (fromString? (Std.TreeMap String (Array Nat)) "{\"a.b\": [true]}") =
+  "line 1, column 10, at \"a.b\"[0]: expected number, found Boolean"
 ```
+
+The last line shows how the path of an error writes a name that is empty or could be misread: in quotation marks, as in `"a.b".c`.
 
 There are instances for `Bool`, `Nat`, `Int`, `Float`, `String`, `Unit` (an empty object), `JsonNumber`, `Json`, the integers
 of fixed size, and `Array`, `List`, `Option`, pairs and `Std.TreeMap String` of types that have one. The infinities and NaN ("not a
@@ -226,6 +239,10 @@ JSON Lines, one text in each line, can be larger than memory. `Doc.foldLines` go
 a position are those in the stream; `offset` is counted from the beginning of the line. With `skipBom` only the first line may
 begin with a byte order mark.
 
+`Doc.foldLines` gives each line as soon as its end has arrived, so the other side may wait for an answer. For a file,
+`(blocks := true)` is faster: it reads 64 KB at a time. `Doc.parseStream` waits for the end of the stream; where it stays open,
+use one line for each text and `Doc.foldLines`.
+
 ```lean
 def pieces : List ByteArray := ["[1, 2".toUTF8, "0, ".toUTF8, "3]".toUTF8]
 
@@ -302,6 +319,9 @@ theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.siz
   `Server.Right` (printed below). `FromJsonErrors`: the kinds of its errors are true.
 * `LawfulJson`: what is written comes back, for data with `Ok z x`, where `z` is the limit on zeros with which they are read,
   and `none` is no limit. `simp` knows what `Ok` is for the types of the library and for derived types.
+
+`fromString?_ok` holds for all options `o`, with `o.textIn s` in place of `s.toList`: the characters of `s`, without a byte order mark
+at the beginning if `o` skips it.
 
 ```lean
 /--
@@ -419,6 +439,29 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 | `Interop` | conversion to and from `Lean.Json`; only with `import JsonLibNew.Interop` |
 | `Types`, `Options`, `Errors` | |
 
+## The main guarantees, and how to check them
+
+[`ChallengeNew.lean`](../json_lib_new_verif/ChallengeNew.lean) states the main theorems in one file, without the proofs. Its head
+says which definitions have to be read to understand them. From the root of the repository,
+
+```
+bash json_lib_new_verif/scripts/check_library.sh
+```
+
+has `lake comparator` check that the proof package proves exactly these statements, with no axioms but the three standard ones of
+Lean. It needs Linux with `bubblewrap`, and Python. CI (continuous integration) runs it with `--paranoid`, so that all the kernels
+that come with Lean check the proofs.
+
+[`json_lib_new_fuzz/`](../json_lib_new_fuzz) tests the compiled library on random texts, options and cuts into pieces. It compares it with
+an independent implementation in Python: the verdict, the kind and the place of errors, values, positions, the order of members,
+and the bytes written, also by `writeCanonical`. Verdict and value are compared with the checker of the specification too.
+
+```
+(cd json_lib_new_fuzz && lake build && uv run --project ../json_lib_fuzz pytest --examples 1000)
+```
+
+`Doc.parseStream` and `Doc.foldLines` have no theorem. They are only tested.
+
 ## Proved
 
 No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
@@ -469,11 +512,13 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `"-Infinity"` and `"NaN"`.
 * Typed reading: `JsonMeans α` says for each type of the library which data are right for which content, and
   `FromJsonSpec α` that the reader returns only these, and returns one wherever there is one. `fromBytes?_ok`,
-  `fromBytes?_exists`, and the same for `fromString?`, say it for a text.
+  `fromBytes?_exists`, `fromString?_ok` and `fromString?_exists` say it for a text.
+* Strings: `fromString?_ok`, `fromString?_exists`, `Doc.parseString_ok`, `Doc.parseString_exists`, `Json.parse_ok` and
+  `Json.parse_exists` hold for all options. The text is `o.textIn s`.
 * `fromJson?_ok`, `fromJson?_exists`: the same for a tree, by its value. `fromJson?_toJson`: what `toJson` gives is read
   back, for the types with `LawfulJson`. The last two hold for trees whose text is shorter than `USize.size` bytes. Errors of `fromJson?` have no position (`fromJson?_pos`).
 * Derived readers: a field `shape?` is the member `"shape"`, as in Lean's core library; a member `"shape?"` is ignored, or
-  refused with `@[json_strict]`. Two fields `a` and `a?` are refused. `deriving FromJsonSpec` defines what is right for the type, `T.Right`, and proves that the derived
+  refused with `@[json_strict]`. The same holds for arguments of constructors. Two parts `a` and `a?` are refused. `deriving FromJsonSpec` defines what is right for the type, `T.Right`, and proves that the derived
   reader does it; `deriving FromJsonErrors` proves that its errors are true. What is right for a structure is the
   conjunction of `MeansField` over its fields, and with `@[json_strict]` also that there are no other members
   (`ReadOptions.Only`); for an inductive type there is one case for each constructor. The proofs are made anew for each
@@ -486,7 +531,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `position` is its line and column.
 * Errors of typed reading (`FromJsonErrors α`, for each type of the library): the node is one of the document and the
   kind is true of it (`Doc.Error.Holds`). The kind `custom` is for readers written by
-  hand and claims nothing. The kind `impossible`, in derived readers of recursive types, never occurs.
+  hand and claims nothing. The kind `impossible` is not true of any value, so it is excluded here. It can occur only
+  with a hand-written reader inside a recursive type that leaves its node.
 * The path of an error (`Leads.locate_value`, `Leads.locate_name`, `locate_position`): it consists of the names and
   indices on the way from the root to the node, for a name those of its object; the position is that of the node. For a
   node reached by `elems?`, `at?`, `get?`, `members?` or `find?`, `find?` with this path gives the node (`Reached.find?_locate`).
@@ -527,7 +573,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   zeros no integer with more of them at its end. There are instances for all types that have both `ToJson` and
   `FromJson`, except `Json` (for which there is `Json.parse_write`), maps (see below) and `Option (Option α)`.
 * Derived writers: `deriving ToJson` also proves that the text written without a tree is that of the tree, and what the tree
-  is (`instToJsonT.eq`). A field `a? : Option α` is left out for `none`, unless its default is another value.
+  is (`instToJsonT.eq`). A field or an argument of a constructor `a? : Option α` is left out for `none`, unless its default is another
+  value.
   `deriving LawfulJson` proves `LawfulJson T`, with `simp` lemmas that say what `Ok` is for the type (`T.ok`, `T.ok_c`). It refuses
   types with a part that may not come back: `Option (Option α)`, maps, `Json`.
 * `Std.TreeMap String α`: the map has for each string what is right for the member with this name, which the option for
@@ -558,7 +605,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * `Doc.parseStream` and `Doc.foldLines`: that the stream is read to its end, piece by piece. They pass what they read to `Reader`
   and `LineReader`, to which the theorems apply.
 
-The functions without a theorem are tried on small inputs in `JsonLibNewVerif/Examples.lean`.
+The functions without a theorem are tried on small inputs in `Examples.lean` and `ExampleStream.lean` of the proof package, and by
+the fuzzer.
 
 No theorem says anything about time. `lake test` measures each function for an input and for one four times as long, also
 for texts that are refused at their end, and fails if the second takes more than ten times as long (`Growth.lean`).

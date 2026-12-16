@@ -1255,8 +1255,6 @@ State of the prototype, 2026-12-16. Names in §9.1 that stand for several theore
 | Promise | Instead |
 |---|---|
 | `ParseError.Kind.failure`, the type `Failure` (§7.3) | the constructors of `ParseError.Kind` |
-| `Challenge.lean`, checked by `comparator` (§9.1) | – |
-| The fuzzer also runs on the new library (§12) | `#guard` examples, and `Growth.lean` |
 
 **Different**
 
@@ -1278,6 +1276,8 @@ State of the prototype, 2026-12-16. Names in §9.1 that stand for several theore
 * *`Expected.literal`* does not say what is left of the word (§7.3).
 * *`EquivBEq Json` and `LawfulHashable Json`* are in the proof package (§7.1).
 * *Maps* have their round trip as a theorem of their own, up to equal members; data that contain maps or a `Json` have none.
+* *The challenge file* (§9.1) is `json_lib_new_verif/ChallengeNew.lean`, compared with the proofs by `scripts/check_library.sh`.
+* *The fuzzer for the new library* (§12) is a package of its own, `json_lib_new_fuzz/`. It also has a model of the library in Python.
 * *Records with the same names share one `Names`* already (§2.3 left it to stage C).
 * *The order of members* is proved for trees made of a text or a node and for `mkObj`; for `set` and `erase` the members
   themselves are given.

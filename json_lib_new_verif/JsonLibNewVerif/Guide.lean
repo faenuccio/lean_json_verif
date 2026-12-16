@@ -29,6 +29,8 @@ def message {ε α : Type} [ToString ε] : Except ε α → String
 
 #guard message (fromString? (Array Server) "[{\"host\": \"a\"}, {\"host\": \"b\", \"port\": \"x\"}]") =
   "line 1, column 39, at [1].port: expected number, found string"
+#guard message (fromString? Server "{\"host\": \"a\", \"port\": null}") =
+  "line 1, column 23, at port: expected number, found null"
 #guard message (fromString? Server "{\"host\": \"a\", }") = "line 1, column 15: expected a name, found '}'"
 
 inductive Shape where
@@ -49,6 +51,8 @@ structure Item where
 #guard message (fromString? Item "{\"type\": \"a\", \"Size\": 1}") = "line 1, column 15: unknown field \"Size\""
 
 #guard (fromString? (Std.TreeMap String Nat) "{\"b\": 1, \"a\": 2}").toOption.map (·.toList) = some [("a", 2), ("b", 1)]
+#guard message (fromString? (Std.TreeMap String (Array Nat)) "{\"a.b\": [true]}") =
+  "line 1, column 10, at \"a.b\"[0]: expected number, found Boolean"
 
 /-! ## A document -/
 
