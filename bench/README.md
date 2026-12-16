@@ -9,7 +9,7 @@ libraries most used elsewhere: simdjson, yyjson, RapidJSON and nlohmann/json (C 
 ```sh
 bench/bench.py fetch       # download the pinned libraries and data files
 bench/bench.py build       # build all drivers, and our library at each step of steps.toml
-bench/bench.py run         # a rough run of the main points, about 25 minutes
+bench/bench.py run         # a rough run of the main points, about 35 minutes
 bench/bench.py report bench/results/NAME    # write the report again, and draw the charts
 ```
 
@@ -178,12 +178,19 @@ marked and repeated in the same way, may be shown beside the first.
 
 ## Results so far
 
-* [`results/rough-2026-12-16`](results/rough-2026-12-16/report.md): a **rough** run of the main points. The time limit of 10 s
-  was too short for Lean's writing of `exponents`; this point was measured again in
-  [`results/rough-2026-12-16-exponents`](results/rough-2026-12-16-exponents/report.md).
-  The suite commit that both name, `6bfe5e6`, was rewritten before it was published; the drivers are those of the first
-  commit that contains them.
+* [`results/rough-2026-12-16-full`](results/rough-2026-12-16-full/report.md): a **rough** run of the main points, for orientation only. Other
+  programs were running. Every fifth process stayed disturbed although it was measured twice; 91 of 2208 results have no undisturbed round and
+  are marked `!`, most of them in `records` (`read-use`) and `strings_unicode_escapes` (`read`). It ran in a group with a limit of 6 GB.
+  Against an earlier, unfinished run of the same programs outside of such a group, the median difference is 0.1 %, so the group does not disturb.
 * [`results/features.md`](results/features.md): what each library does not do.
+
+What the run shows, for the step `baseline` and `read-use`:
+
+* Our library is as fast as Lean core: between 0.97 and 1.08 times, and 1.20 times on `object_flat`.
+* Where the input has decimals that a 64-bit number does not hold, the fastest library that keeps them exactly is at most 1.5 times as fast as ours; the fastest that
+  rounds them is 12 to 34 times as fast. Long numbers are an exception: there exact libraries are 10 times (`integers_20_to_40`) and 54 times (`decimals_1000`) as fast.
+* On the other inputs, where no digit can be lost, the fastest library is 5 to 64 times as fast.
+* Keeping numbers as text is cheap only until they are used: on `canada`, `yyjson-raw` falls from 1695 MB/s in `read` to 235 in `read-use`.
 
 The charts are not in git; `bench.py report` draws them.
 
@@ -191,14 +198,16 @@ The charts are not in git; `bench.py report` draws them.
 
 | | published | here | |
 |---|--:|--:|---|
-| simdjson, `twitter`, read | 5110 (typed, part of the file) | 5178 (tree) | [its README](https://github.com/simdjson/simdjson): Intel Xeon Gold 6548N (Emerald Rapids), gcc 16.2 |
-| yyjson, `twitter`, read | 1720 | 1769 | [its README](https://github.com/ibireme/yyjson), AMD EPYC 7R32, 2020 |
-| yyjson, `twitter`, write | 1420 | 7774 | the same. Today's version notes while reading which strings need no escape, and copies them |
-| serde_json, `canada`, `citm_catalog`, `twitter`, read | 320, 420, 300 | 331, 680, 335 | [json-benchmark](https://github.com/serde-rs/json-benchmark), i7-6600U (2015), with the allocator jemalloc; here that of the C library. That may explain a part, but only a part, of why a much newer processor gains so little; we have not looked for the rest |
-| RapidJSON, the same files, read | 390, 890, 440 | 791, 1804, 868 | the same, gcc 10 |
+| simdjson, `twitter`, read | 5110 (typed, part of the file) | 5218 (tree) | [its README](https://github.com/simdjson/simdjson): Intel Xeon Gold 6548N (Emerald Rapids), gcc 16.2 |
+| yyjson, `twitter`, read | 1720 | 1774 | [its README](https://github.com/ibireme/yyjson), AMD EPYC 7R32, 2020 |
+| yyjson, `twitter`, write | 1420 | 7742 | the same. Today's version notes while reading which strings need no escape, and copies them |
+| serde_json, `canada`, `citm_catalog`, `twitter`, read | 320, 420, 300 | 326, 657, 339 | [json-benchmark](https://github.com/serde-rs/json-benchmark), i7-6600U (2015), with the allocator jemalloc; here that of the C library. That may explain a part, but only a part, of why a much newer processor gains so little; we have not looked for the rest |
+| RapidJSON, the same files, read | 390, 890, 440 | 872, 1643, 734; with a length 797, 1761, 863 | the same, gcc 10 |
 
 ## Limits
 
+* The same source code can differ in speed between two programs, by where the compiler puts it. `serde` and `serde-roundtrip` write `twitter` by the same
+  code, at 2808 and 2232 MB/s in this run, and the other way round in an earlier one.
 * `size_1KB` and other small inputs are read again and again, so the branch predictor learns them by heart. A program that reads
   many different small documents is slower; `documents_100k` shows that.
 * One machine, one compiler for each language, one allocator (the default of each).
