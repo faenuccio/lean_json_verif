@@ -35,6 +35,7 @@ public import JsonLibNewVerif.Hash
 public import JsonLibNewVerif.RoundTrip
 public import JsonLibNewVerif.Fixed
 public import JsonLibNewVerif.Lawful
+public import JsonLibNewVerif.FromTree
 public import JsonLibNewVerif.Canonical
 public import JsonLibNewVerif.Edit
 public import JsonLibNewVerif.Examples

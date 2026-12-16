@@ -41,4 +41,15 @@ def text (j : Option Json) : String := j.elim "none" (·.write)
 #guard text ((Json.obj ⟨#["a", "b"], by decide⟩ #[.null]).set "b" 1) = "{\"a\":null,\"b\":1}"
 #guard text ((Json.obj ⟨#["a"], by decide⟩ #[.null, .null]).set "b" 1) = "{\"a\":null,\"b\":1}"
 
+/-! ## Typed data from a tree -/
+
+def read (α : Type) [FromJson α] [ToString α] (j : Json) (z : Option Nat := none) : String :=
+  match fromJson? (α := α) j z with
+  | .ok x => toString x
+  | .error e => if e.pos.isSome then "position" else toString e
+
+#guard read (Array (String × Nat)) (json% [["a", 1], ["é", 2]]) = "#[(a, 1), (é, 2)]"
+#guard read (Array (String × Nat)) (json% [["a", 1], ["b", "x"]]) = "[1][1]: expected number, found string"
+#guard read Nat (json% 1e5) (some 4) = "more than 4 zeros to write out"
+
 end JsonLib.ExampleTree

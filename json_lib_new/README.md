@@ -26,6 +26,7 @@ open JsonLib
 | `Write`, `Internal.Write` | `Json.write`, `appendTo`, `writeBytes`, `writeTo` |
 | `Equal` | `==` and `hash` of trees |
 | `FromJson` | typed reading, without a tree |
+| `FromTree` | `fromJson?`: typed data from a tree |
 | `OfFloat` | `JsonNumber.ofFloat?`: the shortest number for a float |
 | `ToJson`, `Internal.Append` | typed writing, without a tree |
 | `Fixed` | reading and writing of the smaller integers and `Unit` |
@@ -74,6 +75,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * Typed reading: `FromJsonSpec α` says for each type of the library which data are right for which content, and contains
   the proof that the reader returns only these, and returns one wherever there is one. `fromBytes?_ok`,
   `fromBytes?_exists`, and the same for `fromString?`, say it for a text; `Says.field_ok`, `Says.field_exists` for `field`.
+* `fromJson?_ok`, `fromJson?_exists`: the same for a tree, by its value. `fromJson?_toJson`: what `toJson` gives is read
+  back, for the types with `LawfulJson`. Its errors have no position (`fromJson?_pos`).
 * The names of an object in a tree are distinct, by the type `Names`, and there are as many values
   (`Json.parseBytes_balanced`, `toJson_balanced`). `Json.get?`, `Json.at?` and `Json.members` return what stands in the
   value of the tree.
@@ -116,7 +119,7 @@ for texts that are refused at their end, and fails if the second takes more than
 
 ## Not there yet
 
-`members?`, `fromJson?`, the instances for `Std.TreeMap`, deriving, input in pieces.
+`members?`, the instances for `Std.TreeMap`, deriving, input in pieces.
 
 That no data overflow a stack of 8 MiB when they are written
 (also by `writeCanonical`), compared or hashed was tried on 400 000 nested arrays and objects and on an array of 1 000 000 elements. Indentation
