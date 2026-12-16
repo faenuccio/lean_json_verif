@@ -1,0 +1,243 @@
+/-
+# Conversion of numbers, and the bound on the zeros that it appends
+
+For `toInt?`, `toNat?` and `toRat?`: the conversion succeeds exactly when the number is of the type asked
+for and needs at most `maxZeros` zeros (`*_ok`), so without a bound it always succeeds for such a number;
+the result is exact; its size is bounded by the digits stored plus the zeros allowed (`*_size`); and a
+failure because of the bound is never confused with another (`*_notInteger`, `*_negative`,
+`*_tooManyZeros`). The fixed-size integers have no bound: `toIntWithin?_eq`.
+-/
+module
+
+public import JsonLibNew
+public import JsonSpec.Spec
+public import JsonSpec.Proofs.Decimal
+
+public section
+
+namespace JsonLib.JsonNumber
+
+open JsonSpec
+
+/-- The number in the sense of the specification. -/
+@[expose] def decimal (n : JsonNumber) : Decimal where
+  coefficient := n.signed
+  exponent := n.exp
+  reduced := by
+    obtain ⟨neg, c, e, h⟩ := n
+    cases neg <;> simp only [signed] <;> simp at * <;> omega
+
+/-- The bound allows `k` zeros. -/
+@[expose] def Allows (maxZeros : Option Nat) (k : Nat) : Prop := ∀ z, maxZeros = some z → k ≤ z
+
+theorem allows_none (k : Nat) : Allows none k := fun _ h => nomatch h
+
+theorem bounded_ok {α : Type} {b : Option Nat} {k : Nat} {v : Unit → α} {x : α} :
+    bounded b k v = .ok x ↔ x = v () ∧ Allows b k := by
+  cases b with
+  | none => simp [bounded, Allows, eq_comm]
+  | some z => by_cases h : k ≤ z <;> simp [bounded, Allows, h, eq_comm]
+
+theorem bounded_error {α : Type} {b : Option Nat} {k : Nat} {v : Unit → α} {e : ConvertError} :
+    bounded b k v = .error e ↔ ∃ z, b = some z ∧ z < k ∧ e = .tooManyZeros z := by
+  cases b with
+  | none => simp [bounded]
+  | some z => by_cases h : k ≤ z <;> simp [bounded, h, eq_comm, Nat.not_lt.2, Nat.not_le.1]
+
+/-- A number is an integer exactly when its exponent is not negative. -/
+theorem toRat_eq_int {n : JsonNumber} {i : Int} :
+    n.decimal.toRat = i ↔ 0 ≤ n.exp ∧ i = n.signed * 10 ^ n.exp.toNat := by
+  constructor
+  · intro h
+    have hn : 0 ≤ n.exp := by
+      apply Classical.byContradiction; intro hlt
+      have hlt : n.exp < 0 := Int.not_le.1 hlt
+      rcases n.decimal.reduced with hr | ⟨_, hr⟩
+      · have := (Decimal.eq_of_mul_zpow_eq (c' := i) (e' := 0) (Int.le_of_lt hlt) hr (by
+          simpa [Decimal.toRat, decimal] using h)).2
+        omega
+      · exact absurd hr (Int.ne_of_lt hlt)
+    refine ⟨hn, ?_⟩
+    have e : n.exp = (n.exp.toNat : Int) := (Int.toNat_of_nonneg hn).symm
+    rw [Decimal.toRat, show n.decimal.exponent = n.exp from rfl, e, Rat.zpow_natCast] at h
+    exact_mod_cast h.symm
+  · rintro ⟨hn, rfl⟩
+    have e : n.exp = (n.exp.toNat : Int) := (Int.toNat_of_nonneg hn).symm
+    rw [Decimal.toRat, show n.decimal.exponent = n.exp from rfl, show n.decimal.coefficient = n.signed from rfl]
+    conv => lhs; rw [e]
+    rw [Rat.zpow_natCast]
+    push_cast
+    rfl
+
+/-! ## Integers -/
+
+theorem toInt?_ok {n : JsonNumber} {b : Option Nat} {i : Int} :
+    n.toInt? b = .ok i ↔ n.decimal.toRat = i ∧ Allows b n.exp.toNat := by
+  rw [toRat_eq_int, toInt?]
+  split
+  · next h => simp [Int.not_le.2 h]
+  · next h => rw [bounded_ok]; simp [Int.not_lt.1 h]
+
+theorem toInt?_notInteger {n : JsonNumber} {b : Option Nat} :
+    n.toInt? b = .error .notInteger ↔ ¬ ∃ i : Int, n.decimal.toRat = i := by
+  simp only [toRat_eq_int, toInt?]
+  split
+  · next h => simp [Int.not_le.2 h]
+  · next h => rw [bounded_error]; simp [Int.not_lt.1 h]
+
+theorem toInt?_tooManyZeros {n : JsonNumber} {b : Option Nat} {z : Nat} :
+    n.toInt? b = .error (.tooManyZeros z) ↔ (∃ i : Int, n.decimal.toRat = i) ∧ b = some z ∧ z < n.exp.toNat := by
+  simp only [toRat_eq_int, toInt?]
+  split
+  · next h => simp [Int.not_le.2 h]
+  · next h =>
+    rw [bounded_error]; simp only [Int.not_lt.1 h, true_and, exists_eq, ConvertError.tooManyZeros.injEq]
+    constructor
+    · rintro ⟨_, h, h', rfl⟩; exact ⟨h, h'⟩
+    · rintro ⟨h, h'⟩; exact ⟨_, h, h', rfl⟩
+
+/-- `k` digits are stored and `z` zeros allowed: the result has at most `k + z` digits. -/
+theorem toInt?_size {n : JsonNumber} {z k : Nat} {i : Int} (h : n.toInt? (some z) = .ok i)
+    (hk : n.coeff < 10 ^ k) : i.natAbs < 10 ^ (k + z) := by
+  obtain ⟨h, hz⟩ := toInt?_ok.1 h
+  obtain ⟨_, rfl⟩ := toRat_eq_int.1 h
+  have hs : n.signed.natAbs = n.coeff := by unfold signed; split <;> simp
+  rw [Int.natAbs_mul, hs, Int.natAbs_pow, Nat.pow_add]
+  exact Nat.mul_lt_mul_of_lt_of_le hk (Nat.pow_le_pow_right (by decide) (hz z rfl)) (Nat.pow_pos (by decide))
+
+/-! ## Natural numbers -/
+
+theorem signed_of_neg {n : JsonNumber} (h : n.neg = true) : n.signed < 0 := by
+  have := n.reduced
+  simp only [h, signed, ite_true]
+  simp only [h, Bool.true_eq_false, false_and, or_false] at this
+  omega
+
+theorem toRat_eq_nat {n : JsonNumber} {k : Nat} :
+    n.decimal.toRat = k ↔ n.neg = false ∧ 0 ≤ n.exp ∧ k = n.coeff * 10 ^ n.exp.toNat := by
+  rw [← Rat.intCast_natCast, toRat_eq_int]
+  cases h : n.neg with
+  | true =>
+    have := Int.mul_neg_of_neg_of_pos (signed_of_neg h) (Int.pow_pos (by decide) : (0 : Int) < 10 ^ n.exp.toNat)
+    simp; omega
+  | false => simp only [signed, h, Bool.false_eq_true, ite_false, true_and]; norm_cast
+
+theorem toNat?_ok {n : JsonNumber} {b : Option Nat} {k : Nat} :
+    n.toNat? b = .ok k ↔ n.decimal.toRat = k ∧ Allows b n.exp.toNat := by
+  rw [toRat_eq_nat, toNat?]
+  split
+  · next h => simp [Int.not_le.2 h]
+  split
+  · next h => simp [h]
+  · next h h' => rw [bounded_ok]; simp [Int.not_lt.1 h, h']
+
+theorem toNat?_notInteger {n : JsonNumber} {b : Option Nat} :
+    n.toNat? b = .error .notInteger ↔ ¬ ∃ i : Int, n.decimal.toRat = i := by
+  simp only [toRat_eq_int, toNat?]
+  split
+  · next h => simp [Int.not_le.2 h]
+  split
+  · next h _ => simp [Int.not_lt.1 h]
+  · next h _ => rw [bounded_error]; simp [Int.not_lt.1 h]
+
+theorem toNat?_negative {n : JsonNumber} {b : Option Nat} :
+    n.toNat? b = .error .negative ↔ ∃ i : Int, n.decimal.toRat = i ∧ i < 0 := by
+  have hp : (0 : Int) < 10 ^ n.exp.toNat := Int.pow_pos (by decide)
+  simp only [toRat_eq_int, toNat?]
+  split
+  · next h => simp [Int.not_le.2 h]
+  split
+  · next h h' => simp [Int.not_lt.1 h, Int.mul_neg_of_neg_of_pos (signed_of_neg h') hp]
+  · next h h' =>
+    rw [bounded_error]
+    have : 0 ≤ n.signed := by simp [signed, h']
+    have := Int.mul_nonneg this (Int.le_of_lt hp)
+    simp; omega
+
+theorem toNat?_tooManyZeros {n : JsonNumber} {b : Option Nat} {z : Nat} :
+    n.toNat? b = .error (.tooManyZeros z) ↔ (∃ k : Nat, n.decimal.toRat = k) ∧ b = some z ∧ z < n.exp.toNat := by
+  simp only [toRat_eq_nat, toNat?]
+  split
+  · next h => simp [Int.not_le.2 h]
+  split
+  · next h => simp [h]
+  · next h h' =>
+    rw [bounded_error]
+    simp only [Int.not_lt.1 h, Bool.eq_false_iff.2 h', true_and, exists_eq, ConvertError.tooManyZeros.injEq]
+    constructor
+    · rintro ⟨_, h, h', rfl⟩; exact ⟨h, h'⟩
+    · rintro ⟨h, h'⟩; exact ⟨_, h, h', rfl⟩
+
+theorem toNat?_size {n : JsonNumber} {z k i : Nat} (h : n.toNat? (some z) = .ok i) (hk : n.coeff < 10 ^ k) :
+    i < 10 ^ (k + z) := by
+  obtain ⟨h, hz⟩ := toNat?_ok.1 h
+  obtain ⟨_, _, rfl⟩ := toRat_eq_nat.1 h
+  rw [Nat.pow_add]
+  exact Nat.mul_lt_mul_of_lt_of_le hk (Nat.pow_le_pow_right (by decide) (hz z rfl)) (Nat.pow_pos (by decide))
+
+/-! ## Rational numbers -/
+
+theorem toRat?_ok {n : JsonNumber} {b : Option Nat} {q : Rat} :
+    n.toRat? b = .ok q ↔ q = n.decimal.toRat ∧ Allows b n.exp.natAbs := bounded_ok
+
+theorem toRat?_error {n : JsonNumber} {b : Option Nat} {e : ConvertError} :
+    n.toRat? b = .error e ↔ ∃ z, b = some z ∧ z < n.exp.natAbs ∧ e = .tooManyZeros z := bounded_error
+
+/-! ## Fixed-size integers -/
+
+/-- The answer is right for every number, without a bound on zeros. -/
+theorem toIntWithin?_eq {n : JsonNumber} {bits : Nat} {i : Int} :
+    n.toIntWithin? bits = some i ↔ n.decimal.toRat = i ∧ -2 ^ bits ≤ i ∧ i < 2 ^ bits := by
+  rw [toRat_eq_int, toIntWithin?]
+  split
+  · next h =>
+    simp only [reduceCtorEq, false_iff]
+    rintro ⟨⟨h0, rfl⟩, h1, h2⟩
+    have hb : (bits : Int) < n.exp := by omega
+    have hs : 1 ≤ n.signed.natAbs := by
+      have := n.reduced
+      unfold signed; split <;> simp <;> omega
+    have key : 2 ^ bits < (n.signed * 10 ^ n.exp.toNat).natAbs := by
+      rw [Int.natAbs_mul, Int.natAbs_pow]
+      have e1 : 2 ^ bits < 2 ^ n.exp.toNat := Nat.pow_lt_pow_right (by decide) (by omega)
+      have e2 : 2 ^ n.exp.toNat ≤ 10 ^ n.exp.toNat := Nat.pow_le_pow_left (by decide) _
+      have e3 := Nat.mul_le_mul_right (10 ^ n.exp.toNat) hs
+      simp only [show (10 : Int).natAbs = 10 from rfl]
+      omega
+    have hc : ((2 ^ bits : Nat) : Int) = 2 ^ bits := by simp
+    generalize n.signed * 10 ^ n.exp.toNat = v at *
+    omega
+  · next h =>
+    have h : 0 ≤ n.exp := by omega
+    simp only [h, true_and]
+    split <;> simp <;> grind
+
+theorem toUInt64?_eq {n : JsonNumber} {u : UInt64} : n.toUInt64? = some u ↔ n.decimal.toRat = u.toNat := by
+  have hu := u.toNat_lt
+  have key := toIntWithin?_eq (n := n) (bits := 64) (i := u.toNat)
+  rw [Rat.intCast_natCast] at key
+  rw [toUInt64?]
+  constructor
+  · intro h
+    split at h
+    · next k hk =>
+      cases h
+      have := (toIntWithin?_eq.1 hk).2.2
+      have hk' : (UInt64.ofNat k).toNat = k := UInt64.toNat_ofNat_of_lt' (by simp at this; simp only [UInt64.size]; omega)
+      rw [hk', ← Rat.intCast_natCast]
+      exact (toIntWithin?_eq.1 hk).1
+    · cases h
+  · intro h
+    rw [key.2 ⟨h, by omega, by omega⟩]
+    exact congrArg some UInt64.ofNat_toNat
+
+theorem toInt64?_eq {n : JsonNumber} {u : Int64} : n.toInt64? = some u ↔ n.decimal.toRat = u.toInt := by
+  rw [toInt64?, Option.map_eq_some_iff]
+  constructor
+  · rintro ⟨i, hi, rfl⟩
+    obtain ⟨h, h1, h2⟩ := toIntWithin?_eq.1 hi
+    rw [Int64.toInt_ofInt_of_le h1 h2]; exact h
+  · intro h
+    exact ⟨_, toIntWithin?_eq.2 ⟨h, u.le_toInt, u.toInt_lt⟩, Int64.ofInt_toInt u⟩
+
+end JsonLib.JsonNumber
