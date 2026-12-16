@@ -12,10 +12,11 @@ are in `JsonSpec`; see [`../json_spec/README.md`](../json_spec/README.md).
 |---|---|---|
 | `JsonLibVerif` | The root: imports everything below. | |
 | `JsonLibVerif.Theorems` | The main statements about the parser and the compact printer, listed below. | `Verif` |
-| `JsonLibVerif.Json.Value` | The bridge from the library's `Json` to the grammar's values: `toValue`, well-formedness, the implementation's limits. | `Verif` |
+| `JsonLibVerif.Json.Value` | The bridge from the library's `Json` to the specification's values: `toValue`, well-formedness, the implementation's limits (`implLimits`) and its policy (`implPolicy`). | `Verif` |
 | `JsonLibVerif.Parsec.WP`, `JsonLibVerif.Parsec.Rest` | A weakest-precondition calculus for `Std.Internal.Parsec` (lawful monad and `WP` instances, usable on their own) and the abstraction of the parser state as the list of remaining characters. | `Verif` |
 | `JsonLibVerif.Parser.Number`, `.String`, `.Value` | The parser against the productions for numbers, strings and values; for a number also the exact `JsonNumber` returned. | `Verif` |
 | `JsonLibVerif.Printer.Escape`, `.Number`, `.Compress`, `.Text` | The compact printer: escaping, numbers, the equality of `compress` with a structural reference printer, and the validity of its output. | `Verif` |
+| `JsonLibVerif.Tests` | A parser that misreads a name with a lone surrogate, and the proof that it does not have the property stated by T1. | `Verif.Tests` |
 | `JsonLibVerif.Examples` | Usage examples of the library, every claim checked with `#guard` when the module is built; see [`JsonLibVerif/Examples/README.md`](JsonLibVerif/Examples/README.md). | `Examples` |
 
 ## The main theorems
@@ -25,12 +26,21 @@ are in `JsonSpec`; see [`../json_spec/README.md`](../json_spec/README.md).
 
 | | Statement | Status |
 |---|---|---|
-| **T1** `parse_sound` | whatever the parser accepts is a JSON text denoting the value of the datum returned | **proved** |
+| **T1** `parse_sound` | whatever the parser accepts is a JSON text, and the datum returned has the value that the policy `implPolicy` gives to it | **proved** |
 | **T1'** `parse_error_of_not_isJsonText` | the parser rejects every text that is not a JSON text | **proved** |
 | **T2** `parse_ok_of_isJsonText` | the parser accepts every JSON text within its limits | **proved** |
-| **T3** `parse_equiv_of_strict` | on a text of the strict grammar the parsed datum denotes the value of the text | **proved** |
-| **T4** `compress_jsonText` | the printer writes a text of the strict grammar denoting the datum | **proved** |
+| **T3** `parse_equiv_of_hasValue` | the parsed datum has *the* value of the text under `implPolicy` | **proved** |
+| **T3'** `parse_equiv_of_strict` | on a text without lone surrogates and repeated names it has the value on which all software agrees | **proved** |
+| **T4** `compress_strictText` | the text that the printer writes has, in the strict reading, exactly the value of the datum | **proved** |
 | **T5** `parse_compress` | printing and parsing back yields an equivalent datum | **proved** |
+
+**The policy of the library.** RFC 8259 observes that software differs in what it does with a lone
+surrogate (§8.2) and with a repeated name (§4). The specification first says what the text contains, which
+leaves no choice, and then what a named policy makes of it. The policy of `JsonLib` is
+`implPolicy = ⟨.replace, .keepLast⟩`: each lone surrogate is replaced by U+FFFD, and of the members of an
+object with the same name the last is kept. Names are compared after the replacement, so that
+`{"\uD800": 1, "\uDC00": 2}` is read as an object with one member. T1 therefore determines the value that
+the parser returns for every text, up to the order in which the members of an object are listed.
 
 The printer theorems hold for every well-formed datum. Lean core's printer, from which JsonLib's
 derives, writes some zeros as `0.e-N`, which is not JSON; JsonLib prints them as `0`. See
@@ -39,13 +49,13 @@ of the repository.
 
 On the side of the specification alone, [`JsonSpec/README.md`](../json_spec/JsonSpec/README.md)
 in the package `JsonSpec` records the theorems about the grammar, among them that it admits the same
-texts as the grammar of the RFC, that a text denotes at most one value in strict mode, and that
-validity is decidable, which rests on the soundness and completeness of the checker. They are proved
+texts as the grammar of the RFC, that every text says one thing and has at most one value under each policy,
+and that validity is decidable, which rests on the soundness and completeness of the checker. They are proved
 in that package, which also holds the theorems about the JSONTestSuite corpus.
 
 All these theorems depend only on the standard axioms `propext`, `Classical.choice` and
 `Quot.sound`; there is no `sorry` anywhere in the packages and no use of `native_decide`.
-The three `#print axioms` at the end of `JsonLibVerif/Parser/Value.lean` record this for the
+The two `#print axioms` at the end of `JsonLibVerif/Parser/Value.lean` record this for the
 parser theorems.
 
 ## Building

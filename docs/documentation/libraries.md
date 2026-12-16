@@ -15,18 +15,19 @@ records these distinctions exactly.
 
 A verification has a subject, a standard, and a proof that the subject meets the standard. The
 library `JsonLib` is the subject: the types, the parser, the printers, the classes and the
-notation, written so that every recursive function has defining equations (`partial_fixpoint`
-and well-founded recursion in place of `partial`). The package `JsonSpec` is the standard: the
-grammar of RFC 8259 as derivation relations, the values, the equivalences, and the reference
-checker with the proofs that it is sound and complete. The package `JsonLibVerif` is the proof:
-the theorems relating the two. The packages make the separation enforceable rather than merely
-conventional. `JsonSpec` requires nothing: its root module imports only Lean core's `Init`, and
-so nothing of the library or of `Lean.Data.Json`; only the command that generates the corpus
-theorems (`JsonSpec.Tests.Command`) imports `Lean`, the compiler's own library, for its
-metaprogramming. `JsonLib` requires nothing either; `JsonLibVerif` requires both. Consequently
-the specification cannot borrow a notion from the implementation, and the implementation cannot
-be shaped by the specification. A user who wishes to state a property of a JSON text in the
-terms of the RFC may require `JsonSpec` alone, without the library or the proofs about it.
+notation, written so that every recursive function has defining equations (`partial_fixpoint` and
+well-founded recursion in place of `partial`). The package `JsonSpec` is the standard: the
+grammar of RFC 8259 as relations between texts and what they say, the values and the policies
+that make them of it, the equivalences, and the reference checker with the proofs that it is
+sound and complete. The package `JsonLibVerif` is the proof: the theorems relating the two. The
+packages make the separation enforceable rather than merely conventional. `JsonSpec` requires
+nothing: its root module imports only Lean core's `Init`, and so nothing of the library or of
+`Lean.Data.Json`; only the command that generates the corpus theorems (`JsonSpec.Tests.Command`)
+imports `Lean`, the compiler's own library, for its metaprogramming. `JsonLib` requires nothing
+either; `JsonLibVerif` requires both. Consequently the specification cannot borrow a notion from
+the implementation, and the implementation cannot be shaped by the specification. A user who
+wishes to state a property of a JSON text in the terms of the RFC may require `JsonSpec` alone,
+without the library or the proofs about it.
 
 The separation matters because the three objects are trusted in different ways. A reader who
 wishes to believe the final theorems must read and accept the specification, since no proof can
@@ -51,8 +52,8 @@ elaboration time and generates one theorem per file, stating that the text is, o
 text according to the grammar; each theorem is proved by `decide`, which runs the decision
 procedure `check` in the kernel, a procedure that `JsonSpec.Sound` and `JsonSpec.Complete` prove
 sound and complete against the grammar. For the `i_` files the table `Expected.lean` records the
-outcome that the formalised grammar gives in liberal and, where meaningful, in strict mode, so
-that the two modes of the specification are exercised against real texts.
+outcome that the specification gives: whether the text is a JSON text and, where meaningful, whether it
+has a value in the strict reading, so that both are exercised against real texts.
 
 These modules live in the package `JsonSpec`, since their subject is the specification alone and
 they import nothing else, but the root module `JsonSpec` does not import them, for three reasons.

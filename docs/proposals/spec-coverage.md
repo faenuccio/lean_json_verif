@@ -4,6 +4,11 @@ Done since, in PR #11: the `Decimal` of the specification is now coefficient · 
 signed exponent and in lowest terms. `⟨mantissa, scale⟩` and `Decimal.Equiv` below are the former
 definitions.
 
+Superseded by item 3 of the roadmap in `TODO.md`: the modes `strict` and `liberal` and the relation
+`Select` no longer exist, nor is there need of the mode `.resolved` proposed below. Every text has one
+content, and the choices of the parser are the policy `Verif.implPolicy`; theorem T1 states the value
+that it returns under this policy, which is what `parse_exact` was to achieve up to the order of members.
+
 Status: proposal, 2026-12-01. Basis: the working tree at `ccc5a5b` (one commit behind
 `origin/master`, which changes only proofs and the toolchain). The grammar is referred to by the
 names it will have after PR #4 (package `json_spec`, namespace `JsonSpec`, corpus theorems in

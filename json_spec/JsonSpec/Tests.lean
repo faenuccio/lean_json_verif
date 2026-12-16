@@ -15,7 +15,8 @@ This module assembles the lists `corpus` and `strictCorpus` and the summary theo
 `all_cases` and `all_cases_strict` of the whole corpus from those of the parts, by list
 reasoning alone.
 
-What texts say, and the values that they have, are tested separately, by the examples of `JsonSpec.Tests.Values`.
+What texts say, and the values that they have, are tested separately, by the examples of
+`JsonSpec.Tests.Values`.
 
 One file, `i_structure_500_nested_arrays.json`, is set apart (`JsonSpec.Tests.heavyFiles`): its
 two theorems alone need 16.5 GB, and they live in `JsonSpec.Tests.Deep`, which is not imported

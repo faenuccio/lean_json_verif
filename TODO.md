@@ -4,7 +4,7 @@ This file tracks the work on a JSON library meant to be used as a component of o
 with its behaviour verified against RFC 8259 (Request for Comments 8259, "The JavaScript Object
 Notation (JSON) Data Interchange Format"). It records what is open and the plan for it.
 
-Last updated: 2026-12-16. Done and on `master`: the library `JsonLib`, the specification
+Last updated: 2026-12-16. Done: the library `JsonLib`, the specification
 `JsonSpec`, theorems T1 to T5 (`JsonLibVerif`), the JSONTestSuite corpus, the examples, the
 fuzzer and continuous integration (CI). The history is in git and in the pull requests.
 
@@ -106,10 +106,9 @@ serialiser proved to respect it can be used in critical code. Our library is the
 conform. The specification is a package of its own, without dependencies (PR #4).
 
 **State** (reviewed clause by clause in December 2026). The definitions are right: no text was
-found that is wrongly accepted, wrongly rejected or given a wrong number. They are not yet
-complete. A lone surrogate may denote any
-character, so that a dangerous parser satisfies T1 to T3; bytes, most limits, and what it means
-for a parser or generator to conform are missing.
+found that is wrongly accepted, wrongly rejected or given a wrong number. Every text has exactly one
+meaning, and the choices that software makes are named policies. The definitions are not yet complete:
+bytes, most limits, and what it means for a parser or generator to conform are missing.
 
 **Roadmap**, one pull request each, in this order:
 
@@ -117,7 +116,7 @@ for a parser or generator to conform are missing.
 |---|---|---|
 | 1 (done) | **Statements.** The grammar proved equal to the RFC's; which characters may and which must be escaped; tests of the values of texts; a table of every clause of the RFC; corrected quotations | No existing definition has changed |
 | 2 (done) | **Numbers.** The value as ±(I + F / 10^\|F\|) · 10^X, a signed exponent, equality of values decidable | A reader has to trust only that formula |
-| 3 | **One meaning per text.** Strings as UTF-16 code units, objects with all their members; rejecting, keeping the last member, and so on are named policies applied afterwards | Every text has exactly one meaning; the strict and liberal modes follow from it |
+| 3 (done) | **One meaning per text.** Strings as UTF-16 code units, objects with all their members; rejecting, keeping the last member, and so on are named policies applied afterwards | Every text has exactly one meaning; the strict reading is one of the policies, and the parser that misread a lone surrogate no longer satisfies T1 |
 | 4 | **Layout.** Definitions to be trusted, checker, and proofs in separate places | Files have moved, nothing else has changed |
 | 5 | **Bytes** (§8.1). UTF-8 and the byte order mark | The 25 corpus files skipped today are tested |
 | 6 | **Limits and conformance** (§9, §10). What a conforming parser and generator are, and what they guarantee together | The known bad parsers do not conform, or only by declaring what they do |
@@ -136,13 +135,31 @@ for a parser or generator to conform are missing.
   surrogate, no depth limit). Improving the implementation is a later stage.
 * *Licence:* Apache 2.0, as Lean and Mathlib.
 
-**To return to: a single specification of validity and meaning.** After PR 1 the RFC is written down
-twice: a literal transcription of its grammar, which says which texts are valid, and the relation
-`JsonText`, which also says what each text means, with a theorem that they admit the same texts.
-The RFC itself does both at once, although it mostly implies the meaning rather than writing it
-down. The aim is one formal text that does the same: rules that an auditor can compare with the
-RFC one by one, each with its meaning beside it. One meaning per text (PR 3) brings the two much
-closer; look at this again after it, and at the latest in the final audit (PR 8).
+**To decide: a single specification of validity and meaning.** The RFC is written down twice: a literal
+transcription of its grammar (`Abnf.lean`), which says which texts are valid, and the relation `JsonText`,
+which also says what each text means, with a theorem that they admit the same texts. The RFC itself does
+both at once, although it mostly implies the meaning rather than writing it down. The aim is one formal
+text that does the same: rules that an auditor can compare with the RFC one by one, each with its meaning
+beside it. What was found while doing item 3:
+
+* *The relation could take the place of the transcription.* It now has one relation for each of the
+  principal rules and one constructor for each alternative, without side conditions. What still differs
+  from the text of the RFC: sequences written with `*` are relations of their own; `[ … ]` is written as two
+  constructors, or in `number` as a disjunction; characters are given by predicates (`IsUnescaped` excludes
+  two characters, where the RFC lists three ranges); the small rules `e`, `minus`, `zero`, `escape` and so
+  on are written out where they are used; and the limits `L` run through the relations.
+* *Meanings can instead be attached to the transcribed rules.* A prototype gives every element of the
+  notation the type of what it means and adds one element, "the meaning of `a`, transformed by `f`". Each
+  line of `Abnf.definition` is kept as it is and followed by its meaning, for instance
+  `| .member => string ⬝ «name-separator» ⬝ value ⟹ fun (k, _, c) => (k, c)`. It is about a hundred lines,
+  including the meaning of the notation, and Lean accepts it. Proved for it: without the meanings it is
+  `Abnf.definition`, rule for rule, by `rfl`, and so it admits the same texts. Not yet proved: that it gives
+  each text the same content as `JsonText`.
+* *Recommendation: the second.* The annotated grammar would be the one text to audit, closest to the RFC,
+  and would replace both `Abnf.lean` and the relations as what has to be believed. The relations are far
+  more convenient in proofs, and would remain as a tool, proved equivalent and not audited. The limits,
+  which are not part of the grammar, would have to be stated apart from it; item 6 redesigns them, so the
+  change is best made with that item or directly after it, and before the final audit.
 
 After this stage: the benchmark (its roadmap is to be discussed first), faster conversion of long
 numbers, arbitrary exponents in the library, and the public API.
@@ -151,15 +168,14 @@ numbers, arbitrary exponents in the library, and the public API.
 
 Goal: theorems that determine the behaviour of the library completely.
 
-* **`parse` exactly, not up to equivalence.** State and prove the exact datum returned, including
-  the liberal-mode choices above (last duplicate wins, U+FFFD) and the exact number
-  representation.
+* **`parse` exactly, not up to equivalence.** T1 determines the value returned for every text, the last of
+  repeated names and U+FFFD for a lone surrogate included, up to the order of members and the
+  representation of numbers. State and prove the exact datum.
 * **The mantissa and exponent of every number in a document.** Since PR #11 a value contains the
   number and not its spelling, so T1 no longer fixes the pairs inside arrays and objects;
   `parse_number` fixes the pair for a text that is a single number, and `num_exact` for the parser
-  function that reads every number. Once each text has one meaning (roadmap item 3), state it for
-  whole documents: a syntax tree that keeps the sign, digits and exponent of each number, and the
-  theorem that `parse` returns the conversion of that tree.
+  function that reads every number. State it for whole documents: a syntax tree that keeps the sign, digits
+  and exponent of each number, and the theorem that `parse` returns the conversion of that tree.
 * **`compress` exactly.** Its output is valid and round-trips, but the exact text (member order,
   escaping, number format) is not stated. Promote the existing result "`compress` equals a
   structural reference printer" to a main theorem, or target a canonical form such as RFC 8785
@@ -269,6 +285,8 @@ Goal: theorems that determine the behaviour of the library completely.
 
 ## Open questions
 
+* A single specification of validity and meaning: attach the meanings to the transcribed rules, as
+  recommended in section 3?
 * Benchmark: which industry-standard parsers to compare with?
 * Exact output of `compress`: RFC 8785 (JCS), or a canonical form of our own?
 * The values of the new limits (digits, depth): fixed defaults, or parameters of `parse`?

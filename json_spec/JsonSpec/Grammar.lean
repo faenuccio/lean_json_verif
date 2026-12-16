@@ -24,9 +24,9 @@ constructor for each alternative of the rule; the optional part of `array` and o
 alternatives, and the sequence `value *( value-separator value )` inside it, which has no name in the
 RFC, a relation of its own (`ElementsText`), as does that of the members (`MembersText`). The names of
 the constructors and of their hypotheses follow the rule. Each constructor states the meaning beside the
-production: an array says the list of what its elements say, and an object the list of its members, all of them, in the
-order of the text. Nothing in the relations is a choice and no hypothesis is negative: a text says one
-thing (`JsonText.unique`, in `JsonSpec.Complete`).
+production: an array says the list of what its elements say, and an object the list of its members, all
+of them, in the order of the text. Nothing in the relations is a choice and no hypothesis is negative: a
+text says one thing (`JsonText.unique`, in `JsonSpec.Complete`).
 
 The RFC recommends that names be unique ("The names within an object SHOULD be unique." §4) and
 describes what software does when they are not. That is not a property of the text; see

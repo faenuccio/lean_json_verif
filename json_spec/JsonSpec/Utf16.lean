@@ -13,9 +13,9 @@ Every sequence of characters is thus a sequence of code units (`utf16String`). T
 since a surrogate may stand alone: "a single unpaired UTF-16 surrogate" (§8.2). The function
 `characters` reads a sequence of code units as characters and marks each lone surrogate as such.
 
-**What has to be read.** The definitions, up to and including `characters`. That `characters` undoes `utf16String`, and that a sequence without
-lone surrogates is the encoding of its characters, is `characters_eq_map_some_iff`; the rest is
-proofs.
+**What has to be read.** The definitions, up to and including `characters`. That `characters` undoes
+`utf16String`, and that a sequence without lone surrogates is the encoding of its characters, is
+`characters_eq_map_some_iff`; the rest is proofs.
 -/
 module
 

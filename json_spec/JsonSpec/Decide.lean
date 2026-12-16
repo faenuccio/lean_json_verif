@@ -16,8 +16,8 @@ Nothing here has to be read in order to trust the specification: `check_iff` and
 Design.
 
 * Every function is structurally recursive: on the input list, or on a fuel argument for
-  `checkValue` (fuel `cs.length + 1`, following the nesting of arrays and objects), so that the kernel can evaluate the checker by reduction,
-  as `decide` requires. Well-founded recursion is avoided.
+  `checkValue` (fuel `cs.length + 1`, following the nesting of arrays and objects), so that the
+  kernel can evaluate the checker by reduction, as `decide` requires. Well-founded recursion is avoided.
 * Whitespace (`ws`): `checkValue` skips the whitespace before *and after* the value, so that the
   remainder it returns never begins with whitespace; the whitespace of `begin-array = ws %x5B ws`
   and of the other bracketing productions is skipped after each bracket and separator.

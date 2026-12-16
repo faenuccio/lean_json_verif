@@ -8,18 +8,52 @@ The theorems about the library `JsonLib` (in the sibling package `JsonLibVerif`)
 terms of the definitions here, so they mean what is intended exactly when these definitions render
 the RFC faithfully. The definitions are compared with the productions of the RFC in
 [`JsonSpec/README.md`](JsonSpec/README.md), and tested against the JSONTestSuite corpus and by
-examples of values, below. [`RFC8259-COVERAGE.md`](RFC8259-COVERAGE.md) goes through the RFC
+examples of contents and values, below. [`RFC8259-COVERAGE.md`](RFC8259-COVERAGE.md) goes through the RFC
 statement by statement and says which are formalised and which are not yet.
+
+## What it says, in two steps
+
+**What a text says.** To every JSON text the specification assigns exactly one `Content`: null, a
+Boolean, a number, a string as the sequence of its UTF-16 code units, an array, or an object with all
+its members in the order of the text. (UTF-16 is the 16-bit Unicode Transformation Format; the RFC
+refers to its code units in §7, §8.2 and §8.3.) A lone surrogate such as `"\uDEAD"` and a repeated name
+are part of the content. `JsonText L cs c` states that the text `cs` says `c`, within the limits `L` on
+numbers, and `JsonText.unique` that it says nothing else.
+
+**What software makes of it.** The RFC observes that software differs in what it does with a lone
+surrogate (§8.2) and with a repeated name (§4). A `Policy` names the choice, and turns a content into an
+ordinary `Value`, with strings of characters and distinct names, or refuses it:
+
+| | |
+|---|---|
+| lone surrogates | `reject`, or `replace` each by U+FFFD |
+| repeated names | `reject`, `keepFirst` or `keepLast` |
+
+`HasValue p L cs v` states that the text `cs` has the value `v` under the policy `p`. The *strict reading*
+`StrictText` is the policy that rejects both; on a text that has a value there all policies agree
+(`StrictText.hasValue`). Software that reports every member, or lone surrogates as they are, returns the
+content itself.
+
+Strings are interpreted before names are compared, so that the names of a value are always distinct. This
+has a consequence to be aware of: the names of `{"\uD800": 1, "\uDC00": 2}` differ, but both become
+U+FFFD when surrogates are replaced, and then the policy for repeated names decides. With `keepLast` a
+member is lost although no name is repeated in the text. See the head of `JsonSpec/Policy.lean`.
 
 ## What a reader must trust
 
-The definitions in six modules: `JsonSpec.Basic`, `JsonSpec.Decimal`, `JsonSpec.Value`,
-`JsonSpec.Chars`, `JsonSpec.Number` and `JsonSpec.Grammar` (the theorems in them may be skipped).
-No proof can show that they say what the RFC says; a reader has to compare the two. For the
-question which texts are admitted the comparison may be made with `JsonSpec.Abnf` instead, a
-literal transcription of the grammar of the RFC, since `isJsonText_iff_abnf` proves that it admits
-the same texts as liberal mode without limits. Which value a text denotes is determined by the six
-modules alone.
+* *For what a text says*: the definitions in `JsonSpec.Content`, `JsonSpec.Utf16` (`utf16`),
+  `JsonSpec.Chars`, `JsonSpec.Number`, `JsonSpec.Decimal`, `JsonSpec.Grammar` and `JsonSpec.Basic` (the
+  limits).
+* *For the values*: in addition those in `JsonSpec.Value`, `JsonSpec.Policy` and the rest of
+  `JsonSpec.Utf16` (`characters`). A reader who needs the strict reading only may read `strictText_iff`
+  instead of the policies: the strict value of a text is `v` exactly when the text says `v`, with its
+  strings in UTF-16, and the names in `v` are distinct.
+
+The head of each file says which of its definitions have to be read; the theorems may be skipped. No proof
+can show that the definitions say what the RFC says; a reader has to compare the two. The relations follow
+the rules of the RFC one by one, with the meaning of each alternative beside it. For the question which
+texts are admitted the comparison may be made with `JsonSpec.Abnf` instead, a literal transcription of the
+grammar of the RFC, since `isJsonText_iff_abnf` proves that it admits the same texts.
 
 For numbers this comes to the grammar (`IsDigit`, `IsDigit19`, `IntText`, `FracText`,
 `ExpText`, `NumberText`) with its limits (`Limits.within`), the number that a numeral expresses,
@@ -28,28 +62,31 @@ a `Decimal` stands for, coefficient · 10^exponent (`Decimal.toRat`). How a deci
 text (`Decimal.normalize`, `Decimal.ofParts`) is proved right and need not be read.
 
 Nothing else need be read in order to believe the theorems: not the proofs, including those in the
-modules above, and not the reference checker `JsonSpec.check` (`JsonSpec.Decide`), which is proved
-sound and complete. They are checked by Lean, whose kernel, with the three axioms named below, is
-trusted throughout.
+modules above, and not the reference checker (`JsonSpec.check` and `JsonSpec.evaluate`, in
+`JsonSpec.Decide`), which is proved sound and complete. They are checked by Lean, whose kernel, with
+the three axioms named below, is trusted throughout.
 
 ## Modules
 
 | Module | Contents |
 |---|---|
 | `JsonSpec` | The root: imports every module below except the corpus theorems. |
-| `JsonSpec.Basic` | The two parameters of the specification: the mode (`strict` or `liberal`) and the limits on numbers. |
+| `JsonSpec.Basic` | The parameter of the grammar: the limits on numbers. |
 | `JsonSpec.Decimal` | Decimal numbers in lowest terms: equal numbers are equal decimals. |
-| `JsonSpec.Value` | The values that JSON texts denote, with exact decimals, and their equivalence `Value.Equiv`. |
-| `JsonSpec.Chars`, `JsonSpec.Number`, `JsonSpec.Grammar` | The grammar of RFC 8259 as derivation relations with denotations: strings, numbers, values and `JsonText`, `IsJsonText`. `JsonSpec.Chars` also states which characters may be escaped and which must be. |
+| `JsonSpec.Utf16` | UTF-16 code units: those of a character, and the characters that a sequence of them encodes, with the lone surrogates marked. |
+| `JsonSpec.Content` | What a JSON text says. |
+| `JsonSpec.Chars`, `JsonSpec.Number`, `JsonSpec.Grammar` | The grammar of RFC 8259 as relations between texts and what they say: strings, numbers, values and `JsonText`, `IsJsonText`. `JsonSpec.Chars` also states which characters may be escaped and which must be, and how strings are compared (§8.3). |
+| `JsonSpec.Value` | Ordinary JSON values, and their equivalence `Value.Equiv`. |
+| `JsonSpec.Policy` | The policies on lone surrogates and repeated names, which turn a content into a value; `HasValue`, `StrictText`. |
 | `JsonSpec.Abnf`, `JsonSpec.AbnfEquiv` | The grammar of the RFC transcribed as it stands, in Augmented Backus–Naur Form (ABNF, RFC 5234), and the proof that the relations admit exactly its texts. |
-| `JsonSpec.Weakening` | Weakening: every strict derivation is a liberal one, and every derivation within limits holds within weaker limits. |
-| `JsonSpec.Decide` | The reference checker `JsonSpec.check`, a structurally recursive function that the kernel can evaluate. |
-| `JsonSpec.Sound`, `JsonSpec.Complete` | The checker is sound and complete; whence the `Decidable` instances for validity and the uniqueness of the value of a text in strict mode. |
-| `JsonSpec.Properties`, `JsonSpec.Determinacy` | Theorems that test the definitions against expectation: which values have a text, the order of members, whitespace, the characters that escapes denote; on a strict text liberal mode gives the same value. |
-| `JsonSpec.Lemmas` | Further lemmas about whitespace and the number productions, used by the proofs about a parser. |
+| `JsonSpec.Weakening` | Every derivation within limits holds within weaker limits. |
+| `JsonSpec.Decide` | The reference checker: `JsonSpec.check` computes the content of a text and `JsonSpec.evaluate` its value under a policy, by structurally recursive functions that the kernel can evaluate. |
+| `JsonSpec.Sound`, `JsonSpec.Complete` | The checker is sound and complete; whence the `Decidable` instances, and the theorems that a text says one thing and has at most one value under each policy. |
+| `JsonSpec.Properties` | Theorems that test the definitions against expectation: every content is said by a text, which values texts have, the strict reading, the agreement of the policies, the order of members, whitespace. |
+| `JsonSpec.Lemmas` | Further lemmas about whitespace, used by the proofs about a parser. |
 | `JsonSpec.Interoperability` | Advice of the RFC, not part of the grammar: the integers on which implementations agree, and the range and rounding of IEEE 754 binary64 (double precision) numbers. |
 | `JsonSpec.Derivations` | A few example derivations, checked at compile time. |
-| `JsonSpec.Tests` | The JSONTestSuite corpus: one theorem per file, generated by a command and proved by `decide`, in sixteen parts, and examples giving the values of particular texts (`JsonSpec.Tests.Values`); see [`JsonSpec/Tests/README.md`](JsonSpec/Tests/README.md). |
+| `JsonSpec.Tests` | The JSONTestSuite corpus: one theorem per file, generated by a command and proved by `decide`, in sixteen parts, and examples giving the contents and values of particular texts (`JsonSpec.Tests.Values`); see [`JsonSpec/Tests/README.md`](JsonSpec/Tests/README.md). |
 
 The Lean namespace is `JsonSpec`; the corpus theorems are in `JsonSpec.Tests`. All the theorems
 depend only on the standard axioms `propext`, `Classical.choice` and `Quot.sound`.

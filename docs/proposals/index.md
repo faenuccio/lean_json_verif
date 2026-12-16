@@ -2,7 +2,8 @@
 
 Designs for work not yet done, each with its alternatives, a recommendation, an estimate of the
 effort and the decisions left open. None of them has been adopted as a whole
-(PR #11 gave the `Decimal` of the specification a signed exponent). The plan they belong to is
+(PR #11 gave the `Decimal` of the specification a signed exponent, and roadmap item 3 replaced the two
+modes of the specification by one content for each text and named policies). The plan they belong to is
 [`TODO.md`](../../TODO.md). Each proposal states the commit it was written against; its line
 numbers refer to that commit.
 
