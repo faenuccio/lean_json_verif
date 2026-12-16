@@ -182,19 +182,23 @@ class Run:
             for size in series.sizes:
                 file = series.prepare(size)
                 for task in series.tasks:
+                    # Options, and how a typed reader refuses, are questions for the libraries in Lean only.
+                    lean = task in ("read-with", "read-typed")
+                    users = [name for name in libraries if not lean or name.startswith(("ours:", "lean-core"))]
                     for number in range(self.plan.series_rounds):
-                        for library in self.shuffled(libraries, series.name, size, task, number):
+                        for library in self.shuffled(users, series.name, size, task, number):
                             if (library, task) in failed:
                                 continue
-                            result = self.once(library, task, file, samples=3, **options)
+                            pointer = series.options(size) if task == "read-with" else None
+                            result = self.once(library, task, file, samples=3, schema=series.schema, pointer=pointer, **options)
                             if result["status"] in ("crash", "memory", "timeout"):
                                 failed.add((library, task))
                             elif number == 0 and result["status"] != "unsupported":
                                 self.output.unlink(missing_ok=True)
-                                if task != "read" and result["status"] == "ok":
+                                if task.startswith("write") and result["status"] == "ok":
                                     # By a process of its own, as writing the file takes more time and memory.
                                     self.once(library, task, file, samples=0, write=True, **options)
-                                result["check"] = check_series(series, file, result["status"], self.output)
+                                result["check"] = check_series(series, task, file, result, self.output)
                             self.record(library, series.name, task, result, round=number, size=size, bytes=file.stat().st_size)
             self.save()
 

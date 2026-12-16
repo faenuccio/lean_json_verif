@@ -256,13 +256,19 @@ def counter_tables(summary):
             yield table(["", *summary.libraries], rows) + "\n"
 
 
-def growth(times):
-    """The exponent k in time = c * size^k, between the two largest sizes; only for times over 100 µs."""
-    good = [(size, time) for size, time in times if time >= 1e5]
+STEEP = 1.2  # a growth that is marked; caches and the allocation of memory alone give up to about 1.15
+
+
+def growth(times, stopped=None):
+    """The exponent k in time = c * size^k, between the two largest sizes; only for times over 100 µs. `stopped` is
+    a larger size and the time after which it was stopped: then k is at least what is given."""
+    good = [(size, time) for size, time in [*times, *([stopped] if stopped else [])] if time >= 1e5]
     if len(good) < 2:
         return ""
     (size, time), (size2, time2) = good[-2:]
-    return f"{math.log(time2 / time) / math.log(size2 / size):.1f}"
+    k = math.log(time2 / time) / math.log(size2 / size)
+    text = f"{'≥ ' if stopped else ''}{k:.2f}"
+    return f"**{text}**" if k >= STEEP else text
 
 
 def middle(rounds):
@@ -279,7 +285,7 @@ def series_tables(records, libraries):
                     found.setdefault((r["library"], r["size"]), []).append(r)
             rows = []
             for library in libraries:
-                row, times, notes, status = [library], [], [], None
+                row, times, notes, status, stopped = [library], [], [], None, None
                 for size in series.sizes:
                     rounds = found.get((library, size), [None])
                     # A failure in any round counts; otherwise the round with the median time.
@@ -297,13 +303,15 @@ def series_tables(records, libraries):
                         )
                     else:
                         row.append(record["status"])
+                        if record["status"] == "timeout":
+                            stopped = (size, 1e9 * record["machine"]["seconds"])
                     if record and record.get("note") and record["note"] not in notes:
                         notes.append(record["note"])
                 if any(row[1:]):
                     rows.append(
                         [
                             *row,
-                            growth(times) if series.sizes[-1] <= 10**7 and series.name[:8] != "exponent" else "",
+                            growth(times, stopped) if series.sizes[-1] <= 10**7 and series.name[:8] != "exponent" else "",
                             "; ".join(notes[:2]),
                         ]
                     )
@@ -414,7 +422,7 @@ def write_report(directory):
         yield from counter_tables(summary)
     if any("size" in record for record in records):
         yield "## Adversarial inputs\n"
-        yield "Times for one document. `growth` is the exponent k of time = c · N^k between the two largest sizes: 1 is linear, 2 quadratic.\n"
+        yield f"Times for one document. `growth` is the exponent k of time = c · N^k between the two largest sizes: 1 is linear, 2 quadratic. From {STEEP} on it is in bold.\n"
         yield from series_tables([record for record in records if "size" in record], summary.libraries)
 
 

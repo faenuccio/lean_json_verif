@@ -7,7 +7,7 @@ import JsonLibNew
 * `document`: `Doc.parse`, whose values are decoded when they are asked for, and typed reading, which uses
   no tree.
 
-A document has no writer, and typed writing does not exist yet.
+A document has no writer. Typed writing uses no tree either, so it stands with the document.
 -/
 
 namespace Bench
@@ -95,8 +95,115 @@ instance : FromJson Canada where
       type := ← n.fieldAt String "type" s.type
       features := ← n.fieldAt (Array Feature) "features" s.features }
 
-def typed (α : Type) [FromJson α] : Typed α where
+/-! Writing member by member. -/
+
+open Internal in
+instance : ToJson Record where
+  toJson x := .obj ⟨#["id", "name", "email", "active", "score", "tags"], by decide⟩ #[toJson x.id, toJson x.name, toJson x.email, toJson x.active, toJson x.score, toJson x.tags]
+  append x out :=
+    let out := out.push '{'
+    let out := ToJson.append x.id (appendHead true "id" 0 out)
+    let out := ToJson.append x.name (appendHead true "name" 1 out)
+    let out := ToJson.append x.email (appendHead true "email" 2 out)
+    let out := ToJson.append x.active (appendHead true "active" 3 out)
+    let out := ToJson.append x.score (appendHead true "score" 4 out)
+    let out := ToJson.append x.tags (appendHead true "tags" 5 out)
+    out.push '}'
+  append_eq x out := by
+    simp only [ToJson.append_eq]
+    rw [appendTo_obj,
+      appendRest_step (by simp) (.inr (by simp)),
+      appendRest_step (by simp) (.inr (by simp)),
+      appendRest_step (by simp) (.inr (by simp)),
+      appendRest_step (by simp) (.inr (by simp)),
+      appendRest_step (by simp) (.inr (by simp)),
+      appendRest_step (by simp) (.inr (by simp)),
+      appendRest_end (by simp)]
+    rfl
+
+open Internal in
+instance : ToJson Geometry where
+  toJson x := .obj ⟨#["type", "coordinates"], by decide⟩ #[toJson x.type, toJson x.coordinates]
+  append x out :=
+    let out := out.push '{'
+    let out := ToJson.append x.type (appendHead true "type" 0 out)
+    let out := ToJson.append x.coordinates (appendHead true "coordinates" 1 out)
+    out.push '}'
+  append_eq x out := by
+    simp only [ToJson.append_eq]
+    rw [appendTo_obj,
+      appendRest_step (by simp) (.inr (by simp)),
+      appendRest_step (by simp) (.inr (by simp)),
+      appendRest_end (by simp)]
+    rfl
+
+open Internal in
+instance : ToJson Properties where
+  toJson x := .obj ⟨#["name"], by decide⟩ #[toJson x.name]
+  append x out :=
+    let out := out.push '{'
+    let out := ToJson.append x.name (appendHead true "name" 0 out)
+    out.push '}'
+  append_eq x out := by
+    simp only [ToJson.append_eq]
+    rw [appendTo_obj,
+      appendRest_step (by simp) (.inr (by simp)),
+      appendRest_end (by simp)]
+    rfl
+
+open Internal in
+instance : ToJson Feature where
+  toJson x := .obj ⟨#["type", "properties", "geometry"], by decide⟩ #[toJson x.type, toJson x.properties, toJson x.geometry]
+  append x out :=
+    let out := out.push '{'
+    let out := ToJson.append x.type (appendHead true "type" 0 out)
+    let out := ToJson.append x.properties (appendHead true "properties" 1 out)
+    let out := ToJson.append x.geometry (appendHead true "geometry" 2 out)
+    out.push '}'
+  append_eq x out := by
+    simp only [ToJson.append_eq]
+    rw [appendTo_obj,
+      appendRest_step (by simp) (.inr (by simp)),
+      appendRest_step (by simp) (.inr (by simp)),
+      appendRest_step (by simp) (.inr (by simp)),
+      appendRest_end (by simp)]
+    rfl
+
+open Internal in
+instance : ToJson Canada where
+  toJson x := .obj ⟨#["type", "features"], by decide⟩ #[toJson x.type, toJson x.features]
+  append x out :=
+    let out := out.push '{'
+    let out := ToJson.append x.type (appendHead true "type" 0 out)
+    let out := ToJson.append x.features (appendHead true "features" 1 out)
+    out.push '}'
+  append_eq x out := by
+    simp only [ToJson.append_eq]
+    rw [appendTo_obj,
+      appendRest_step (by simp) (.inr (by simp)),
+      appendRest_step (by simp) (.inr (by simp)),
+      appendRest_end (by simp)]
+    rfl
+
+def typed (α : Type) [ToJson α] [FromJson α] : Typed α where
   read bytes := (fromBytes? α bytes).mapError toString
+  write := some toJsonString
+
+/-! ## Options -/
+
+/-- Options as the suite writes them, such as `names=reject` and `depth=10`. -/
+def readOptions (options : List String) : Except String ReadOptions :=
+  options.foldlM (init := {}) fun o option =>
+    match option.splitOn "=" with
+    | ["names", "reject"] => .ok { o with repeatedNames := .reject }
+    | ["names", "keepFirst"] => .ok { o with repeatedNames := .keepFirst }
+    | ["surrogates", "reject"] => .ok { o with loneSurrogates := .reject }
+    | ["surrogates", "replace"] => .ok { o with loneSurrogates := .replace }
+    | ["bytes", n] => .ok { o with limits.maxBytes := n.toNat? }
+    | ["depth", n] => .ok { o with limits.maxDepth := n.toNat? }
+    | ["digits", n] => .ok { o with limits.maxDigits := n.toNat? }
+    | ["length", n] => .ok { o with limits.maxStringLength := n.toNat? }
+    | _ => .error s!"unknown option {option}"
 
 /-! ## The tree -/
 
@@ -143,6 +250,9 @@ def read (bytes : ByteArray) : Except String Json := (Json.parseBytes bytes).map
 
 def library : Library Json where
   read
+  readWith := some fun options => do
+    let o ← readOptions options
+    return fun bytes => (Json.parseBytes bytes o).mapError toString
   write := some fun tree => tree.write
   writeIndented := some fun tree => tree.write { layout := .indent 2 }
   lookup bytes path := do
@@ -193,6 +303,9 @@ def lookup (bytes : ByteArray) (path : List String) : Except String String := do
 
 def library : Library Doc where
   read
+  readWith := some fun options => do
+    let o ← readOptions options
+    return fun bytes => (Doc.parse bytes o).mapError toString
   lookup
   digest document s := (digest document.root s).toOption.getD {}
   use document u := (use document.root u).toOption.getD {}

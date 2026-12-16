@@ -118,6 +118,8 @@ does not have. -/
 structure Library (J : Type) where
   validate : Option (ByteArray → Bool) := none
   read : ByteArray → Except String J
+  /-- `read` with options, each of the form `name=value`; an error if one is not known. -/
+  readWith : Option (List String → Except String (ByteArray → Except String J)) := none
   write : Option (J → String) := none
   writeIndented : Option (J → String) := none
   /-- The string at a place given by names and positions. -/
@@ -197,6 +199,9 @@ def makeTask {J} (library : Library J) (task : String) (documents : Array ByteAr
     return library.validate.map fun validate =>
       { call := fun _ => if documents.all validate then .ok 0 else .error "not valid" }
   | "read" => return some (reading documents library.read library.digest)
+  | "read-with" =>
+    let some readWith := library.readWith | return none
+    return some (reading documents (← readWith pointer) library.digest)
   | "read-use" =>
     return some {
       call := fun _ => (useAll library documents).map (·.numbers.toNat)
@@ -296,7 +301,7 @@ def splitLines (content : ByteArray) : Array ByteArray := Id.run do
 /-- Whether the drivers know what they are asked for. A driver that does not must not answer. -/
 def known (task documents schema : String) : Bool :=
   let typed := task ∈ ["read-typed", "write-typed"]
-  (typed || task ∈ ["validate", "read", "read-use", "lookup", "write", "write-indented", "update"])
+  (typed || task ∈ ["validate", "read", "read-with", "read-use", "lookup", "write", "write-indented", "update"])
     && documents ∈ ["one", "lines"]
     && (schema ∈ ["records", "record", "canada"] || (schema == "-" && !typed))
 

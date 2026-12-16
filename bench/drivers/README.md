@@ -10,11 +10,11 @@ driver LIBRARY TASK FILE DOCUMENTS SCHEMA POINTER SAMPLES MICROSECONDS DIGEST OU
 | Argument | Meaning |
 |---|---|
 | `LIBRARY` | the library and its mode, as `yyjson-raw` |
-| `TASK` | `validate`, `read`, `read-use`, `read-typed`, `lookup`, `write`, `write-indented`, `write-typed`, `update` |
+| `TASK` | `validate`, `read`, `read-with` (only in Lean), `read-use`, `read-typed`, `lookup`, `write`, `write-indented`, `write-typed`, `update` |
 | `FILE` | the input |
 | `DOCUMENTS` | `one`, or `lines` when each line of the file is a document |
 | `SCHEMA` | `records`, `record`, `canada` or `-`: the type for the typed tasks |
-| `POINTER` | the place of a string, as a JSON Pointer (RFC 6901, without escapes), or `-` |
+| `POINTER` | the place of a string, as a JSON Pointer (RFC 6901, without escapes), or `-`. For `read-with` the options, such as `/names=reject/depth=10` |
 | `SAMPLES`, `MICROSECONDS` | how many samples to take, and the least duration of each. `xN` in place of the microseconds makes every sample a batch of exactly N calls, whatever it takes, so that instructions can be counted from outside |
 | `DIGEST` | 1 to compute the digest of the result |
 | `OUTPUT` | a file for the text written by the task, or `-` |

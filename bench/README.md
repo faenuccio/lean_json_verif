@@ -66,7 +66,10 @@ then use every value), `read-typed`, `lookup` (one string, from the text), `writ
 `write-typed`, and `update` (read, replace one string, write). A library without a function for a task has an empty place in the tables.
 
 *Adversarial inputs* are a separate part: numbers with up to a million digits, enormous exponents, deep
-nesting, repeated names, names that collide in Lean's hash function, and texts that stop early.
+nesting, repeated names, names that collide in Lean's hash function, and texts that are rejected. For every kind of text there
+is one that lacks its last byte (`cut_*`) and one whose last byte is wrong (`wrong_*`), as the search for the reason of an error may
+take longer than reading. For the steps of our library that have options, the task `read-with` measures correct texts that an option
+refuses because of something at their end: a repeated name, a lone surrogate, or a limit. A growth of 1.2 or more is in bold.
 There the growth of the time matters, and how a library fails. A rough run has one process for each, a final run five. Invalid
 texts must be rejected, and what is written is compared with the input; trees that are only read are not checked here.
 
