@@ -89,6 +89,7 @@ inductive Shape where
 
 `@[json_strict]` makes an unknown member an error, and `@[json_names]` gives fields and constructors other names in JSON.
 `@[json_strict]` is inherited, like `@[json_names]`. Both must stand before `deriving`; a late one is an error.
+One `json_names` has to give all names of a type: a second one is an error too.
 
 A question mark at the end of the name of a field, or of an argument of a constructor, is left out, and such a part is not
 written when it is `none`, unless it has a default other than `none`. (Lean core keeps the question mark for arguments of
@@ -487,9 +488,10 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   continued to a JSON text, and with the next byte they cannot; or the text ends there too early.
 * `toJson` (`Says.toJson`): the tree of a node is the value that the policy gives to what the node says, and an error
   exactly if it gives none.
-* Nodes: the constructor of `Doc.Node` is private, so that nobody makes a node of a number that is none. `Doc.node?` checks it: it
-  gives exactly the nodes of the document (`node?_eq_some`), which are the even numbers below the size of the index
-  (`exists_contains_iff`).
+* Nodes: the constructor of `Doc.Node` is private, so that nobody makes a node by accident of a number that is none. This is no
+  protection against intent: a tactic, `by constructor; exact k`, gets around it. For such a node the accessors return
+  something arbitrary, and no theorem says what. `Doc.node?` checks the number: it gives exactly the nodes of the document
+  (`node?_eq_some`), which are the even numbers below the size of the index (`exists_contains_iff`).
 * `Doc.Node.Says` relates a node to what it says. For such a node: `kind`, `isNull`, `bool?`, `elems?`, `at?`,
   `foldElems`, `allMembers?`, `foldMembers`. `for x in n` is the loop over `elems?` (`forIn_eq`). `members?` gives the names
   that occur, each once, in the order in which they first occur, each with the node that `get?` gives for it
@@ -530,7 +532,11 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * The text of a node (`Says.stands`): it starts at `start`, `source` is this text without white space around it, and
   `position` is its line and column.
 * Errors of typed reading (`FromJsonErrors α`, for each type of the library): the node is one of the document and the
-  kind is true of it (`Doc.Error.Holds`). The kind `custom` is for readers written by
+  kind is true of it (`Doc.Error.Holds`). What that means for each kind is said by `Doc.Error.IsTrue`, as a claim about the
+  document, not about the type: `wrongType` says that the value is of none of the kinds in the message, but not that those are
+  all that is accepted; `missingField` that the object has no such member; `unknownField` only that it has this one;
+  `constructorForm` in which form the name stands there, not that there is such a constructor. The texts that
+  `wrongType` and `outOfRange` name have to be those of the library. The kind `custom` is for readers written by
   hand and claims nothing. The kind `impossible` is not true of any value, so it is excluded here. It can occur only
   with a hand-written reader inside a recursive type that leaves its node.
 * The path of an error (`Leads.locate_value`, `Leads.locate_name`, `locate_position`): it consists of the names and
@@ -608,8 +614,9 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 The functions without a theorem are tried on small inputs in `Examples.lean` and `ExampleStream.lean` of the proof package, and by
 the fuzzer.
 
-No theorem says anything about time. `lake test` measures each function for an input and for one four times as long, also
-for texts that are refused at their end, and fails if the second takes more than ten times as long (`Growth.lean`).
+No theorem says anything about time. `lake test` measures the functions whose time depends on the size of the input,
+for an input and for one four times as long, also for texts that are refused at their end, and fails if the second takes more
+than ten times as long (`Growth.lean`).
 
 ## Not there yet
 

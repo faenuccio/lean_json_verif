@@ -1265,7 +1265,7 @@ State of the prototype, 2026-12-16. Names in §9.1 that stand for several theore
   `JsonLib.Internal` and the constructor of `Doc` included. The README lists which names are the interface.
 * *A node has no proof that it is one of its document* (§2.3, §7.4). `Doc.Node` is a number only. The accessors are total
   nevertheless, since the index gives 0 outside its range. Nodes come from the accessors and from `Doc.node?`, which checks the
-  number; only `Internal.node` makes one of any number, and for that the accessors return something arbitrary. The theorems are
+  number; only `Internal.node`, or a tactic that uses the private constructor, makes one of any number, and for that the accessors return something arbitrary. The theorems are
   about nodes of the document.
 * *The limit on zeros is an option* (§4, §7.4). `maxZeros` is a field of `ReadOptions`, and `Doc.Decode d α` is
   `Except d.Error α`: there is no `run`, and `int?` and `nat?` follow the options of the document. Only functions on a tree take
