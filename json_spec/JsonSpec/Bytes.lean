@@ -13,8 +13,8 @@ a sequence of bytes says: `JsonBytes L bs c`. Inside a closed ecosystem a text m
 any way that is agreed there; the definitions of `JsonSpec.Grammar` and `JsonSpec.Policy`, which speak
 of characters, then apply to it, and those of this file do not.
 
-**The encoding.** RFC 3629 §3 gives this table, in which "the letter x indicates bits available for
-encoding bits of the character number", filled in from the lowest-order bit, from the last octet to the
+**The encoding.** RFC 3629 §3 gives this table, in which the "letter x indicates bits available for
+encoding bits of the character number"; they are filled in from the lowest-order bit, from the last octet to the
 first:
 
 ```
@@ -101,7 +101,7 @@ abbrev StrictBytes : Limits → List UInt8 → Value → Prop := HasValueBytes .
 def byteOrderMark : List UInt8 := utf8 '﻿'
 
 /-- `MarkedJsonBytes L bs c`: the bytes `bs` are one byte order mark followed by a JSON text that says
-`c`. Such bytes are not themselves a JSON text, and "implementations MUST NOT" write them; a parser
+`c`. Such bytes are not themselves a JSON text, and software "MUST NOT" write them; a parser
 "MAY ignore the presence of a byte order mark", and then reads `c`. -/
 def MarkedJsonBytes (L : Limits) (bs : List UInt8) (c : Content) : Prop :=
   ∃ bs', bs = byteOrderMark ++ bs' ∧ JsonBytes L bs' c

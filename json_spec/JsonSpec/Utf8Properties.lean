@@ -8,9 +8,10 @@
   `utf8String_eq_utf8Encode`); hence the bytes of a string are the encoding of its characters
   (`utf8String_toList`), and the bytes that core calls valid are those that encode some characters
   (`isValidUTF8_iff`);
-* the sequences of bytes that encode some characters are those of the grammar that RFC 3629 §4 gives "for
-  the convenience of implementors" (`utf8Octets_iff`). That grammar says in so many words which bytes are
-  invalid: overlong forms, surrogates, and numbers above `10FFFF` are excluded by its ranges;
+* the sequences of bytes that encode some characters are those of the grammar that RFC 3629 §4 gives
+  "For the convenience of implementors using ABNF" (Augmented Backus–Naur Form; `utf8Octets_iff`).
+  That grammar shows directly which bytes are invalid: its ranges exclude overlong forms, surrogates
+  and numbers above `10FFFF`;
 * no two sequences of characters have the same encoding (`utf8String_inj`).
 
 **What has to be read.** Nothing. A reader who doubts the definition of `utf8` may compare
@@ -194,18 +195,27 @@ theorem utf8Char_iff {bs : List UInt8} : Utf8Char bs ↔ ∃ c, utf8 c = bs := b
       dsimp only
       rw [hx, ite_eq_right (by omega), ite_eq_left (by omega), ofNat_eq (b := a) (by omega),
         ofNat_eq (b := b) (by omega)]
-    | threeE0 hb hc => simp only [Tail, InRange] at hb hc; apply exists_utf8_three <;> first | omega | (simp only [Tail, InRange]; omega)
+    | threeE0 hb hc =>
+      simp only [Tail, InRange] at hb hc
+      apply exists_utf8_three <;> first | omega | (simp only [Tail, InRange]; omega)
     | threeE1 ha hb hc =>
-      simp only [Tail, InRange] at ha hb hc; apply exists_utf8_three <;> first | omega | (simp only [Tail, InRange]; omega)
-    | threeED hb hc => simp only [Tail, InRange] at hb hc; apply exists_utf8_three <;> first | omega | (simp only [Tail, InRange]; omega)
+      simp only [Tail, InRange] at ha hb hc
+      apply exists_utf8_three <;> first | omega | (simp only [Tail, InRange]; omega)
+    | threeED hb hc =>
+      simp only [Tail, InRange] at hb hc
+      apply exists_utf8_three <;> first | omega | (simp only [Tail, InRange]; omega)
     | threeEE ha hb hc =>
-      simp only [Tail, InRange] at ha hb hc; apply exists_utf8_three <;> first | omega | (simp only [Tail, InRange]; omega)
+      simp only [Tail, InRange] at ha hb hc
+      apply exists_utf8_three <;> first | omega | (simp only [Tail, InRange]; omega)
     | fourF0 hb hc hd =>
-      simp only [Tail, InRange] at hb hc hd; apply exists_utf8_four <;> first | omega | (simp only [Tail, InRange]; omega)
+      simp only [Tail, InRange] at hb hc hd
+      apply exists_utf8_four <;> first | omega | (simp only [Tail, InRange]; omega)
     | fourF1 ha hb hc hd =>
-      simp only [Tail, InRange] at ha hb hc hd; apply exists_utf8_four <;> first | omega | (simp only [Tail, InRange]; omega)
+      simp only [Tail, InRange] at ha hb hc hd
+      apply exists_utf8_four <;> first | omega | (simp only [Tail, InRange]; omega)
     | fourF4 hb hc hd =>
-      simp only [Tail, InRange] at hb hc hd; apply exists_utf8_four <;> first | omega | (simp only [Tail, InRange]; omega)
+      simp only [Tail, InRange] at hb hc hd
+      apply exists_utf8_four <;> first | omega | (simp only [Tail, InRange]; omega)
   · rintro ⟨c, rfl⟩
     exact utf8Char_utf8 c
 
