@@ -1,0 +1,559 @@
+/-
+# The kind of an error is true of its node
+
+`Doc.Error.IsTrue e`: what the kind of `e` claims holds of the node of `e`. `FromJsonErrors α` states that this is so for every
+error of the reader of `α`, and that the node of the error belongs to the document. There is an instance for each type of
+the library; that of a compound type is composed from those of its parts. `fromBytes?_error` brings this to texts, with
+the path and the position of `JsonLibNewVerif.Locate`.
+
+The kinds `unknownField`, `unknownConstructor` and `custom` are for readers written by others; no function of the library
+returns them, and nothing is claimed for them.
+-/
+module
+
+public import JsonLibNewVerif.Locate
+
+public section
+
+namespace JsonLib
+
+open JsonSpec Internal
+
+/-- The numbers of the type that an error names. -/
+@[expose] def OfType (type : String) (x : Decimal) : Prop :=
+  (type = "Int" ∧ ∃ i : Int, x.toRat = i) ∨ (type = "Nat" ∧ ∃ i : Nat, x.toRat = i) ∨
+    (type = "UInt64" ∧ ∃ u : UInt64, x.toRat = u.toNat) ∨ (type = "Int64" ∧ ∃ i : Int64, x.toRat = i.toInt)
+
+namespace Doc
+
+variable {d : Doc}
+
+/-- What the kind of an error says about the node of the error. -/
+@[expose] def Error.IsTrue (e : d.Error) : Prop :=
+  match e.kind with
+  -- the node is of the kind `found`, and that is not the one expected
+  | .wrongType expected found => e.node.kind = found ∧ found.describe ≠ expected
+  -- the node is an object without a member of this name
+  | .missingField name => ∃ ms, e.node.Says (.object ms) ∧ d.named name ms = []
+  -- the node is a number, and not one of this type
+  | .outOfRange type => ∃ x, e.node.Says (.number x) ∧ ¬ OfType type x
+  -- the node is an integer that needs more than `z` zeros after its coefficient
+  | .tooManyZeros z => ∃ x, e.node.Says (.number x) ∧ (∃ i : Int, x.toRat = i) ∧ z < x.exponent.toNat
+  -- the node is an array of `found` elements, and that is not the number expected
+  | .wrongLength expected found => ∃ cs, e.node.Says (.array cs) ∧ cs.length = found ∧ found ≠ expected
+  -- the node is the name of a member of an object, an earlier member has the same name, and the options do not say
+  -- which of them to keep
+  | .repeatedName name => (d.options.repeatedNames ≠ .keepFirst ∧ d.options.repeatedNames ≠ .keepLast) ∧
+      ∃ (n : d.Node) (ms : Array (d.Node × d.Node)), n.allMembers? = .ok ms ∧ ∃ i j, ∃ (hij : i < j) (hj : j < ms.size), e.node = ms[j].1 ∧
+        ms[i].1.str? = .ok name ∧ ms[j].1.str? = .ok name
+  -- the node is a string or name with a lone surrogate, and the options do not say to replace it
+  | .loneSurrogate => d.options.loneSurrogates ≠ .replace ∧ ∃ us, e.node.SaysString us ∧ none ∈ characters us
+  | .unknownField _ | .unknownConstructor .. | .custom _ => True
+
+/-- The error is true, and its node belongs to the document. -/
+structure Error.Holds (e : d.Error) : Prop where
+  isTrue : e.IsTrue
+  contains : ∃ k, d.Contains k e.node
+
+end Doc
+
+/-- The errors of the reader of `α` are true. -/
+class FromJsonErrors (α : Type) [FromJson α] : Prop where
+  read_error {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hn : ∃ k, d.Contains k n) {z : Option Nat}
+    {e : d.Error} : FromJson.read (α := α) n z = .error e → e.Holds
+
+namespace Doc.Node
+
+variable {d : Doc} {n : d.Node} {c : Content} {e : d.Error}
+
+/-! ## Scalars -/
+
+theorem wrongType_holds {β : Type} (hn : ∃ k, d.Contains k n) {expected : String} (hk : n.kind.describe ≠ expected)
+    (he : (n.wrongType expected : Except d.Error β) = .error e) : e.Holds := by
+  cases he; exact ⟨⟨rfl, hk⟩, hn⟩
+
+/-- The node is not of the kind with this entry. -/
+theorem Says.describe_ne (h : n.Says c) {k : Nat} (hk : n.code ≠ k) {s : String}
+    (hs : (k, s) ∈ [(kNumber, "number"), (kString, "string"), (kArray, "array"), (kObject, "object")]) :
+    n.kind.describe ≠ s := by
+  rw [h.kind]
+  rw [h.code] at hk
+  simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hs
+  rcases hs with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases c <;>
+    first | exact absurd rfl hk | (simp only [kindOfContent, JsonKind.describe]; decide)
+
+theorem Says.num?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.num? = .error e) : e.Holds := by
+  unfold Node.num? at he
+  split at he
+  · cases he
+  · next hk => exact wrongType_holds hn (h.describe_ne hk (by simp)) he
+
+theorem Says.str?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.str? = .error e) : e.Holds := by
+  by_cases hk : n.code = kString
+  · obtain ⟨us, rfl⟩ : ∃ us, c = .string us := by
+      rw [h.code] at hk
+      cases c with
+      | string us => exact ⟨us, rfl⟩
+      | bool b => cases b <;> cases hk
+      | _ => cases hk
+    have hs := h.saysString
+    rw [hs.str?] at he
+    split at he
+    · cases he
+    · next hu =>
+      cases he
+      obtain ⟨h1, h2⟩ := stringOf_eq_none.1 hu
+      exact ⟨⟨h1, us, hs, h2⟩, hn⟩
+  · rw [Node.str?, ite_eq_right hk] at he
+    exact wrongType_holds hn (h.describe_ne hk (by simp)) he
+
+theorem Says.bool?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.bool? = .error e) : e.Holds := by
+  have hb : ∀ b, c ≠ .bool b := fun b hb => by rw [h.bool?.2 hb] at he; cases he
+  have hw : n.bool? = n.wrongType "Boolean" := by
+    simp only [Node.bool?, h.code]
+    cases c with
+    | bool b => exact absurd rfl (hb b)
+    | _ => rfl
+  rw [hw] at he
+  refine wrongType_holds hn ?_ he
+  rw [h.kind]
+  cases c with
+  | bool b => exact absurd rfl (hb b)
+  | _ => simp only [kindOfContent, JsonKind.describe]; decide
+
+theorem Says.int?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {z : Option Nat} (he : n.int? z = .error e) : e.Holds := by
+  have key := he
+  unfold Node.int? at he
+  split at he
+  · split at he
+    · cases he
+    · next e' _ =>
+      cases e' with
+      | tooManyZeros k =>
+        cases he
+        obtain ⟨x, rfl, h1, _, h2⟩ := h.int?_tooManyZeros.1 key
+        exact ⟨⟨x, h, h1, h2⟩, hn⟩
+      | _ =>
+        cases he
+        obtain ⟨x, rfl, h1⟩ := h.int?_outOfRange.1 key
+        exact ⟨⟨x, h, by simpa [OfType] using h1⟩, hn⟩
+  · next hx => cases he; exact h.num?_holds hn hx
+
+theorem Says.nat?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {z : Option Nat} (he : n.nat? z = .error e) : e.Holds := by
+  have key := he
+  unfold Node.nat? at he
+  split at he
+  · split at he
+    · cases he
+    · next e' _ =>
+      cases e' with
+      | tooManyZeros k =>
+        cases he
+        obtain ⟨x, rfl, ⟨i, hi⟩, _, h2⟩ := h.nat?_tooManyZeros.1 key
+        exact ⟨⟨x, h, ⟨i, by rw [hi, Rat.intCast_natCast]⟩, h2⟩, hn⟩
+      | _ =>
+        cases he
+        obtain ⟨x, rfl, h1⟩ := h.nat?_outOfRange.1 key
+        exact ⟨⟨x, h, by simpa [OfType] using h1⟩, hn⟩
+  · next hx => cases he; exact h.num?_holds hn hx
+
+/-! ## Arrays -/
+
+theorem Says.foldElems_holds {β : Type} (h : n.Says c) (hn : ∃ k, d.Contains k n) {f : β → d.Node → Except d.Error β}
+    (hf : ∀ {x : β} {m : d.Node} {c : Content} {e : d.Error}, m.Says c → (∃ k, d.Contains k m) → f x m = .error e → e.Holds) {x : β}
+    (he : n.foldElems f x = .error e) : e.Holds := by
+  by_cases hk : n.code = kArray
+  · obtain ⟨cs, rfl⟩ : ∃ cs, c = .array cs := by
+      rw [h.code] at hk
+      cases c with
+      | array cs => exact ⟨cs, rfl⟩
+      | bool b => cases b <;> cases hk
+      | _ => cases hk
+    obtain ⟨ns, h1, h2, h3⟩ := h.foldElems
+    have hns : n.elems? = .ok ns.toArray := by
+      rw [Node.elems?, h3, foldlM_push]; simp
+    rw [h3] at he
+    have key : ∀ {l : List d.Node} {x : β}, (∀ m ∈ l, m ∈ ns) → l.foldlM f x = .error e → e.Holds := by
+      intro l
+      induction l with
+      | nil => intro x _ h; cases h
+      | cons m l ih =>
+        intro x hl h
+        rw [List.foldlM_cons] at h
+        cases hm : f x m with
+        | error e' =>
+          rw [hm] at h; cases h
+          have hmem := hl m (by simp)
+          obtain ⟨i, hi, e1⟩ := List.mem_iff_getElem.1 hmem
+          obtain ⟨k, hn⟩ := hn
+          exact hf (e1 ▸ h2 i hi (by omega)) ⟨_, hn.element hns (by simpa using hmem)⟩ hm
+        | ok y => rw [hm] at h; exact ih (fun m hm => hl m (by simp [hm])) h
+    exact key (fun _ h => h) he
+  · rw [Node.foldElems, ite_eq_right hk] at he
+    exact wrongType_holds hn (h.describe_ne hk (by simp)) he
+
+/-! ## Members -/
+
+theorem Says.foldMembers_wrongType {β : Type} (h : n.Says c) (hn : ∃ k, d.Contains k n) (hk : n.code ≠ kObject)
+    {f : β → d.Node → d.Node → Except d.Error β} {x : β} (he : n.foldMembers f x = .error e) : e.Holds := by
+  rw [Node.foldMembers, ite_eq_right hk] at he
+  exact wrongType_holds hn (h.describe_ne hk (by simp)) he
+
+theorem Says.isObject (h : n.Says c) (hk : n.code = kObject) : ∃ ms, c = .object ms := by
+  rw [h.code] at hk
+  cases c with
+  | object ms => exact ⟨ms, rfl⟩
+  | bool b => cases b <;> cases hk
+  | _ => cases hk
+
+/-- An error of `choose` is true, if `old` is the entry of an earlier member with this name. -/
+theorem choose_holds (hn : ∃ k, d.Contains k n) {ms : Array (d.Node × d.Node)} (hms : n.allMembers? = .ok ms)
+    (hs : ∀ m ∈ ms, ∃ us, m.1.SaysString us) {name : String}
+    {old j : Nat} (hj : j < ms.size) (ho : old ≠ 0 → ∃ i, ∃ h : i < j, ms[i].1.is name = true)
+    (hk : ms[j].1.is name = true) (he : ms[j].1.choose old ms[j].2 = .error e) : e.Holds := by
+  have str : ∀ {i} (hi : i < ms.size), ms[i].1.is name = true → ms[i].1.str? = .ok name := by
+    intro i hi h
+    obtain ⟨us, hu⟩ := hs _ (Array.getElem_mem hi)
+    rw [hu.str?, hu.is.1 h]
+  unfold choose at he
+  split at he
+  · cases he
+  · next h0 =>
+    obtain ⟨i, hi, h1⟩ := ho h0
+    split at he
+    · cases he
+    · next hr =>
+      have he : ms[j].1.fail (.repeatedName ((ms[j].1.str?).toOption.getD "")) = (.error e : Except d.Error Nat) := he
+      rw [str hj hk] at he
+      cases he
+      refine ⟨⟨by simp [hr], n, ms, hms, i, j, hi, hj, rfl, str _ h1, str hj hk⟩, ?_⟩
+      obtain ⟨k, hn⟩ := hn
+      exact ⟨_, hn.name hms (Array.getElem_mem hj)⟩
+    · cases he
+
+theorem Says.names {ms : List (List UInt16 × Content)} (h : n.Says (.object ms)) {ns : Array (d.Node × d.Node)}
+    (hn : n.allMembers? = .ok ns) : ∀ m ∈ ns, ∃ us, m.1.SaysString us := by
+  obtain ⟨_, e, h1, h2⟩ := h.allMembers?
+  rw [hn] at e; cases e
+  intro m hm
+  obtain ⟨j, hj, rfl⟩ := Array.mem_iff_getElem.1 hm
+  exact ⟨_, (h2 j hj (by omega)).1⟩
+
+theorem Says.get?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {name : String} (he : n.get? name = .error e) :
+    e.Holds := by
+  unfold Node.get? at he
+  have he : (n.foldMembers (fun old k v => if k.is name then choose old k v else .ok old) 0) = .error e := by
+    simp only [bind, Except.bind] at he
+    split at he
+    · next h => cases he; exact h
+    · cases he
+  by_cases hk : n.code = kObject
+  · obtain ⟨cs, rfl⟩ := h.isObject hk
+    obtain ⟨ms, hms, _, _⟩ := h.allMembers?
+    rw [foldMembers_all hms] at he
+    have key : ∀ (l : List (d.Node × d.Node)) (j old : Nat), ms.toList.drop j = l →
+        (old ≠ 0 → ∃ i, ∃ (h : i < j) (h' : i < ms.size), ms[i].1.is name = true) →
+        l.foldlM (fun old m => if m.1.is name then choose old m.1 m.2 else .ok old) old = .error e → e.Holds := by
+      intro l
+      induction l with
+      | nil => intro j old _ _ h; cases h
+      | cons m l ih =>
+        intro j old hl ho h
+        have hj : j < ms.size := by
+          have := congrArg List.length hl
+          simp only [List.length_drop, List.length_cons, Array.length_toList] at this; omega
+        rw [List.drop_eq_getElem_cons (by simpa using hj)] at hl
+        obtain ⟨hm, hl'⟩ := List.cons.inj hl
+        rw [Array.getElem_toList] at hm
+        subst hm
+        rw [List.foldlM_cons] at h
+        split at h
+        · next hm =>
+          cases hc : ms[j].1.choose old ms[j].2 with
+          | error e' =>
+            rw [hc] at h; cases h
+            exact choose_holds hn hms (h.names hms) hj (fun h0 => by obtain ⟨i, h1, _, h2⟩ := ho h0; exact ⟨i, h1, h2⟩) hm hc
+          | ok p => rw [hc] at h; exact ih (j + 1) p hl' (fun _ => ⟨j, by omega, hj, hm⟩) h
+        · exact ih (j + 1) old hl' (fun h0 => by obtain ⟨i, h1, h2⟩ := ho h0; exact ⟨i, by omega, h2⟩) h
+    exact key _ 0 0 rfl (fun h0 => absurd rfl h0) he
+  · exact h.foldMembers_wrongType hn hk he
+
+/-- The errors of `field` are true: those of `get?`, a missing field, and those of the reader of the value. -/
+theorem Says.field_holds {α : Type} [FromJson α] [FromJsonErrors α] (h : n.Says c) (hn : ∃ k, d.Contains k n)
+    {name : String} {z : Option Nat} (he : n.field α name z = .error e) : e.Holds := by
+  have ha := h.get? name
+  cases hg : n.get? name with
+  | error e' => unfold Node.field at he; rw [hg] at he; cases he; exact h.get?_holds hn hg
+  | ok m =>
+    rw [hg] at ha
+    have hk : n.code = kObject := by
+      apply Classical.byContradiction; intro hk
+      rw [Node.get?, Node.foldMembers, ite_eq_right hk] at hg; cases hg
+    obtain ⟨cs, rfl⟩ := h.isObject hk
+    obtain ⟨ms, hms, _, _⟩ := h.allMembers?
+    cases m with
+    | none =>
+      rw [field_none hg] at he
+      split at he
+      · cases he
+      · cases he
+        refine ⟨⟨cs, h, ?_⟩, hn⟩
+        have := Doc.Answers.none ha
+        simp only [Doc.step, Doc.select] at this
+        generalize d.named name cs = l at this
+        cases l with
+        | nil => rfl
+        | cons x l => split at this <;> first | simp at this | (split at this <;> simp at this)
+    | some m =>
+      obtain ⟨c', _, hm⟩ := Doc.Answers.some ha
+      rw [field_some hg] at he
+      obtain ⟨v, hv, rfl, _⟩ := get?_member hms hg
+      obtain ⟨k, hn⟩ := hn
+      exact FromJsonErrors.read_error hm ⟨_, hn.value hms hv⟩ he
+
+/-! ## Trees -/
+
+private theorem nodup_of_map {l : List (List Char)} (h : (l.map (Sum.inl (β := List Nat))).Nodup) : l.Nodup := by
+  induction l with
+  | nil => exact List.nodup_nil
+  | cons x l ih =>
+    rw [List.map_cons, List.nodup_cons] at h
+    exact List.nodup_cons.2 ⟨fun hx => h.1 (List.mem_map_of_mem hx), ih h.2⟩
+
+theorem Says.toJson_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.toJson = .error e) : e.Holds := by
+  have hp : n.entry % 2 = 0 := by
+    obtain ⟨k, hn⟩ := hn
+    obtain ⟨i, h1, _⟩ := hn.lt; omega
+  have ht : TreeError d 0 e := by
+    rcases h.toJson_cases with ⟨_, _, _, h1, _⟩ | ⟨_, e', h1, h2⟩
+    · rw [he] at h1; cases h1
+    · rw [he] at h1; cases h1; rwa [hp] at h2
+  -- every entry at an even place is that of a node of the document
+  have node : ∀ {p}, p % 2 = 0 → p < d.index.size → ∃ k, d.Contains k ⟨p⟩ := by
+    intro p hp hs
+    obtain ⟨c, hc⟩ := d.exists_root_says
+    obtain ⟨h1, h2⟩ := contains_entry hc
+    have := h2 (p / 2) (by omega)
+    rw [show 2 * (p / 2) = p by omega] at this
+    exact ⟨_, this⟩
+  cases ht with
+  | @lone T p us hT hp h hn =>
+    have hs : p < d.index.size := by
+      apply Classical.byContradiction; intro hs
+      have := h.kind
+      rw [numAt, dite_eq_right hs] at this; cases this
+    have hu : (⟨p⟩ : d.Node).SaysString us := ⟨T, hT, h⟩
+    obtain ⟨h1, h2⟩ := stringOf_eq_none.1 (by rw [stringOf_eq, hn]; rfl : d.stringOf us = none)
+    exact ⟨⟨h1, us, hu, h2⟩, node hp hs⟩
+  | @repeated T p ms ks hT hp h ho hk hn =>
+    have hs := (h.after 0).2
+    obtain ⟨k, hc⟩ := node hp hs
+    have hsays : Node.Says (d := d) ⟨p⟩ (.object ms) := ⟨T, hT, h⟩
+    obtain ⟨ns, hns, hsz, hns'⟩ := hsays.allMembers?
+    have hcode : numAt d.index p % 8 = kObject := h.code
+    obtain ⟨es, hl, he⟩ := h
+    obtain ⟨k₁, r, rfl, hr⟩ := he.object_inv
+    have h1 := second_of_prefix hl
+    have hl := prefix_tail (l := [k₁, _]) hl
+    have keys : ms.map (fun m => nameKey d.replaces m.1) = ks.map .inl := by
+      have : ∀ {ms : List (List UInt16 × Content)} {ks : List (List Char)},
+          ms.map (fun m => charsOf d.replaces m.1) = ks.map some → ms.map (fun m => nameKey d.replaces m.1) = ks.map .inl := by
+        intro ms
+        induction ms with
+        | nil => intro ks h; cases ks with | nil => rfl | cons => cases h
+        | cons m ms ih =>
+          intro ks h
+          cases ks with
+          | nil => cases h
+          | cons k ks =>
+            obtain ⟨h1, h2⟩ := List.cons.inj h
+            have h1 : charsOf d.replaces m.1 = some k := h1
+            rw [List.map_cons, ih h2, nameKey, h1]; rfl
+      exact this hk
+    cases hq : repeatedName? d.bytes d.replaces d.index (p + 2) (numAt d.index (p + 1)) {} with
+    | none =>
+      have := ((repeatedName?_eq_none d.small hT hr hl h1).1 hq).1
+      rw [keys] at this
+      exact absurd (nodup_of_map this) hn
+    | some q =>
+      obtain ⟨j, h2, ⟨x, h3, h4⟩, _⟩ := repeatedName?_first d.small hT hr hl h1 hq
+      have h4 : ∃ i, i < j ∧ (ks.map Sum.inl)[i]? = some x := by
+        rcases h4 with h4 | h4
+        · cases x <;> simp [Seen] at h4
+        · rwa [keys] at h4
+      obtain ⟨i, hij, h4⟩ := h4
+      rw [keys] at h3
+      rw [List.getElem?_map] at h3 h4
+      obtain ⟨s, hs3, rfl⟩ := Option.map_eq_some_iff.1 h3
+      obtain ⟨s', hs4, e4⟩ := Option.map_eq_some_iff.1 h4
+      cases e4
+      have hlen : ks.length = ms.length := by simpa using (congrArg List.length hk).symm
+      obtain ⟨hj, hs3⟩ := List.getElem?_eq_some_iff.1 hs3
+      obtain ⟨hi, hs4⟩ := List.getElem?_eq_some_iff.1 hs4
+      have str : ∀ {i} (hi : i < ks.length), ks[i] = s → (ns[i]'(by omega)).1.str? = .ok (String.ofList s) := by
+        intro i hi hs
+        have e : charsOf d.replaces (ms[i]'(by omega)).1 = some s := by
+          have := congrArg (·[i]?) hk
+          simp only [List.getElem?_map, List.getElem?_eq_getElem hi, List.getElem?_eq_getElem (show i < ms.length by omega),
+            Option.map_some, Option.some.injEq] at this
+          rw [this, hs]
+        rw [(hns' i (by omega) (by omega)).1.str?, stringOf_eq, e]; rfl
+      have hnode : (⟨q⟩ : d.Node) = (ns[j]'(by omega)).1 := by
+        obtain ⟨_, rfl⟩ := allMembers?_code hns
+        obtain ⟨h5, h6⟩ := List.getElem?_eq_some_iff.1 h2
+        simp only [List.getElem_toArray, List.getElem_map]
+        exact congrArg Node.mk h6.symm
+      have err : repeatedError d p (numAt d.index (p + 1)) = ⟨(ns[j]'(by omega)).1, .repeatedName (String.ofList s)⟩ := by
+        unfold repeatedError
+        rw [hq]
+        simp only [Option.getD_some]
+        rw [hnode, str hj hs3]; rfl
+      rw [err]
+      exact ⟨⟨ho, ⟨p⟩, ns, hns, i, j, hij, by omega, rfl, str hi hs4, str hj hs3⟩, _, hc.name hns (Array.getElem_mem _)⟩
+
+end Doc.Node
+
+/-! ## The types of the library -/
+
+instance : FromJsonErrors Bool where read_error {_ _ _} h hn {_ _} he := h.bool?_holds hn he
+instance : FromJsonErrors String where read_error {_ _ _} h hn {_ _} he := h.str?_holds hn he
+instance : FromJsonErrors JsonNumber where read_error {_ _ _} h hn {_ _} he := h.num?_holds hn he
+instance : FromJsonErrors Int where read_error {_ _ _} h hn {_ _} he := h.int?_holds hn he
+instance : FromJsonErrors Nat where read_error {_ _ _} h hn {_ _} he := h.nat?_holds hn he
+instance : FromJsonErrors Json where read_error {_ _ _} h hn {_ _} he := h.toJson_holds hn he
+
+instance : FromJsonErrors Float where
+  read_error {d n c} h hn {z e} he := by
+    have he : n.float? = .error e := he
+    unfold Doc.Node.float? at he
+    split at he
+    · cases he
+    · next hx => cases he; exact h.num?_holds hn hx
+
+instance : FromJsonErrors UInt64 where
+  read_error {d n c} h hn {z e} he := by
+    rw [read_uint64] at he
+    split at he
+    · next y hy =>
+      split at he
+      · cases he
+      · next hx =>
+        cases he
+        cases h.num?_ok.1 hy
+        refine ⟨⟨_, h, ?_⟩, hn⟩
+        simp only [OfType, show ("UInt64" = "Int") = False by decide, show ("UInt64" = "Nat") = False by decide,
+          show ("UInt64" = "Int64") = False by decide, false_and, or_false, false_or, true_and]
+        rintro ⟨u, hu⟩
+        rw [JsonNumber.toUInt64?_eq.2 hu] at hx; cases hx
+    · next hx => cases he; exact h.num?_holds hn hx
+
+instance : FromJsonErrors Int64 where
+  read_error {d n c} h hn {z e} he := by
+    rw [read_int64] at he
+    split at he
+    · next y hy =>
+      split at he
+      · cases he
+      · next hx =>
+        cases he
+        cases h.num?_ok.1 hy
+        refine ⟨⟨_, h, ?_⟩, hn⟩
+        simp only [OfType, show ("Int64" = "Int") = False by decide, show ("Int64" = "Nat") = False by decide,
+          show ("Int64" = "UInt64") = False by decide, false_and, false_or, true_and]
+        rintro ⟨u, hu⟩
+        rw [JsonNumber.toInt64?_eq.2 hu] at hx; cases hx
+    · next hx => cases he; exact h.num?_holds hn hx
+
+instance {α : Type} [FromJson α] [FromJsonErrors α] : FromJsonErrors (Array α) where
+  read_error {d n c} h hn {z e} he := by
+    have he : n.readArray α z = .error e := he
+    rw [Doc.Node.readArray_eq] at he
+    refine h.foldElems_holds hn (fun hm hm' he => ?_) he
+    unfold pushRead at he
+    split at he
+    · cases he
+    · next hr => cases he; exact FromJsonErrors.read_error hm hm' hr
+
+instance {α : Type} [FromJson α] [FromJsonErrors α] : FromJsonErrors (List α) where
+  read_error {d n c} h hn {z e} he := by
+    simp only [FromJson.read] at he
+    split at he
+    · cases he
+    · next hr => cases he; exact FromJsonErrors.read_error (α := Array α) h hn hr
+
+instance {α : Type} [FromJson α] [FromJsonErrors α] : FromJsonErrors (Option α) where
+  read_error {d n c} h hn {z e} he := by
+    simp only [FromJson.read] at he
+    split at he
+    · cases he
+    · split at he
+      · cases he
+      · next hr => cases he; exact FromJsonErrors.read_error h hn hr
+
+instance {α β : Type} [FromJson α] [FromJson β] [FromJsonErrors α] [FromJsonErrors β] : FromJsonErrors (α × β) where
+  read_error {d n c} h hn {z e} he := by
+    simp only [FromJson.read] at he
+    split at he
+    · next hk =>
+      obtain ⟨cs, rfl⟩ : ∃ cs, c = .array cs := by
+        rw [h.code] at hk
+        cases c with
+        | array cs => exact ⟨cs, rfl⟩
+        | bool b => cases b <;> cases hk
+        | _ => cases hk
+      obtain ⟨h1, h2⟩ := h.pair
+      obtain ⟨ns, hns, hsz, _⟩ := h.elems?
+      split at he
+      · next h3 =>
+        match cs, h1.1 h3 with
+        | [c₁, c₂], _ =>
+          obtain ⟨h4, h5⟩ := h2 _ _ rfl
+          obtain ⟨k, hn⟩ := hn
+          have mem : ∀ {p}, p ∈ starts d.index (n.entry + 2) n.second → d.Contains (k + 1) ⟨p⟩ := by
+            intro p hp
+            refine hn.element hns ?_
+            obtain ⟨_, rfl⟩ := Doc.Node.elems?_code hns
+            exact List.mem_toArray.2 (List.mem_map.2 ⟨p, hp, rfl⟩)
+          have size : ∀ {p : Nat} {c : Content}, Doc.Node.Says (d := d) ⟨p⟩ c → p < d.index.size ∧ p < after d.index p := by
+            rintro p c ⟨T, _, h⟩
+            have := h.after 0
+            have h8 : 0 < (nodesOf 0 c).length := by cases c <;> simp [nodesOf]
+            have h9 : after d.index p = p + _ := this.1
+            exact ⟨this.2, by omega⟩
+          have s1 := size h4
+          have s2 := size h5
+          have e1 : starts d.index (n.entry + 2) n.second = (n.entry + 2) :: starts d.index (after d.index (n.entry + 2)) n.second := by
+            rw [starts, ite_eq_left h3.1, dite_eq_left ⟨s1.2, s1.1⟩]
+          have e2 : after d.index (n.entry + 2) ∈ starts d.index (after d.index (n.entry + 2)) n.second := by
+            rw [starts, ite_eq_left h3.2.1, dite_eq_left ⟨s2.2, s2.1⟩]; simp
+          split at he
+          · split at he
+            · cases he
+            · next hr => cases he; exact FromJsonErrors.read_error h5 ⟨_, mem (by rw [e1]; exact List.mem_cons_of_mem _ e2)⟩ hr
+          · next hr => cases he; exact FromJsonErrors.read_error h4 ⟨_, mem (by rw [e1]; simp)⟩ hr
+      · next h3 =>
+        rw [hns] at he
+        cases he
+        refine ⟨⟨cs, h, hsz.symm, fun h => h3 (h1.2 (by omega))⟩, hn⟩
+    · next hk => exact Doc.Node.wrongType_holds hn (h.describe_ne hk (by simp)) he
+
+/-! ## From a text -/
+
+/-- **What a decoding error means.** It is the error of a node of the document that the text gives: its kind is true of this
+node, and its path and position are those of the node (`Doc.Error.locate`; see `Doc.Contains.leads`,
+`Doc.Leads.locate_value`, `Doc.Leads.locate_name` and `Doc.Contains.stands`). -/
+theorem fromBytes?_error {α : Type} [FromJson α] [FromJsonErrors α] {a : ByteArray} {o : ReadOptions} {z : Option Nat}
+    {e : DecodeError} (h : fromBytes? α a o z = .error (.decode e)) :
+    ∃ (d : Doc) (e' : d.Error), Doc.parse a o = .ok d ∧ e = e'.locate ∧ e'.Holds := by
+  unfold fromBytes? at h
+  split at h
+  · cases h
+  · next d hd =>
+    split at h
+    · cases h
+    · next e' he =>
+      cases h
+      obtain ⟨c, hc⟩ := d.exists_root_says
+      exact ⟨d, e', hd, rfl, FromJsonErrors.read_error hc ⟨0, .root⟩ he⟩
+
+end JsonLib
