@@ -20,6 +20,10 @@ concurrency:
 # about a minute; the cache contains only Batteries. A cache of our own .lake directories would keep the compiled
 # files of modules that have been deleted, and leanchecker checks every compiled file that it finds.
 
+# leanchecker holds in memory all modules that it checks at the same time, and needs much more with more threads.
+env:
+  LEAN_NUM_THREADS: 2
+
 jobs:
   # The base package: `lake build` in json_lib/ compiles JsonLib and JsonLib.Interop. It has no
   # dependencies. All builds run with `--wfail`, so that a warning fails the job.
@@ -37,14 +41,20 @@ jobs:
         run: |
           rev=$(sed -n 's/^rev = "\(.*\)"$/\1/p' json_lib_verif/lakefile.toml)
           test "$rev" = "$(cut -d: -f2 json_lib/lean-toolchain)"
+          # The manifest decides which commit is used, and Lake only warns if it is out of date.
+          grep -q "\"inputRev\": \"$rev\"" json_lib_verif/lake-manifest.json
+          grep -q "\"inputRev\": \"$rev\"" json_lib_fuzz/lake-manifest.json
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           lake-package-directory: json_lib
           build-args: "--wfail"
           use-github-cache: "false"
+          # For this package alone: in the other jobs these two look only at the modules of the package built there.
+          axiom-audit: "true"
+          leanchecker: "true"
 
   # The specification package: `lake build` in json_spec/ builds the grammar, the checker and
-  # its proofs, and the sixteen corpus parts (each under 2 GB; the runner has 16 GB and 4 cores).
+  # its proofs, and the sixteen corpus parts (each under 2 GB; the runner of a private repository has 8 GB and 2 cores).
   # It has no dependencies. `JsonSpec.Tests.Deep` (16.5 GB) is imported by nothing and is not
   # built here.
   spec:
@@ -61,6 +71,15 @@ jobs:
           # checks the compiled proofs once more.
           axiom-audit: "true"
           leanchecker: "true"
+      # The audit above sees what the root module imports, which the corpus theorems are not. (leanchecker sees them.)
+      - name: The axioms of the corpus theorems
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: json_spec
+          auto-config: "false"
+          use-github-cache: "false"
+          axiom-audit: "true"
+          axiom-audit-root: JsonSpec.Tests
       # A file in the corpus directory that is not tested, except the two that are listed as too
       # large, gives a warning, which fails the step above. A file that is removed gives none if it
       # is in no table, but it changes the number of theorems, which each part logs. So the total is
