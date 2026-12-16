@@ -415,18 +415,40 @@ aligned by a power bounded by their digits.
 
 **Where a power of ten comes from an exponent.** In two places only: the conversion to an integer, as
 `1e1000000000` has a thousand million digits, and `toRat?`, where a negative exponent does the same
-to the denominator. The option `maxZeros` (4300 by default) bounds the absolute value of the
-*normalised* exponent there. (`toFloat` is safe: core's definition returns infinity or zero for
-exponents far out of range before it computes a power.) The bounded types (`UInt8` … `Int64`) compare
-the magnitude first and need no option.
+to the denominator. Parsing computes no such power, so it has no option, limit or error for it. The
+bound is an argument of these conversions, `maxZeros`, with the default `defaultMaxZeros = 4300`
+(open, §11); `none` means no bound. It is compared with the *normalised* exponent, that is with the
+zeros that the conversion appends.
 
-* *An integer with more than 4300 final zeros is refused* unless the option is changed, even one
-  written out in full: `10^5000` and `1e5000` are one number, and the answer must depend only on the
-  number. So `Nat` and `Int` come back under the default options only with this condition, which the
-  law states (§8).
+* *Who takes it:* `toInt?`, `toNat?`, `toRat?`, and the typed readers. The call that reads data
+  (`fromString?`, `fromBytes?`, `fromJson?`) takes it as an argument next to the options for parsing.
+  The result of a reader is a function of the bound (`Doc.Decode`), and `do` passes it to every nested
+  field; derived instances and those made of `n.field`, `int?` and `nat?` do not mention it. Only a
+  reader that calls `JsonNumber.toInt?` itself has to pass the bound on.
+* *Who does not need it:* `JsonNumber` keeps the exponent. The fixed-size integers (`UInt8` …
+  `Int64`) are out of range as soon as the number is not 0 and the normalised exponent exceeds the
+  number of bits, so no larger power is computed. `toFloat` uses core's definition, which returned
+  infinity or zero for the exponents ±10^12 at once.
+* *Its theorems* stand on their own and are usable by other software. `n.decimal` is the number in the
+  sense of the specification; `Allows maxZeros k` says that `k` is within the bound:
+
+```lean
+theorem toInt?_ok : n.toInt? b = .ok i ↔ n.decimal.toRat = i ∧ Allows b n.exp.toNat
+theorem toInt?_notInteger : n.toInt? b = .error .notInteger ↔ ¬ ∃ i : Int, n.decimal.toRat = i
+theorem toInt?_tooManyZeros : n.toInt? b = .error (.tooManyZeros z) ↔
+    (∃ i : Int, n.decimal.toRat = i) ∧ b = some z ∧ z < n.exp.toNat
+theorem toInt?_size : n.toInt? (some z) = .ok i → n.coeff < 10 ^ k → i.natAbs < 10 ^ (k + z)
+```
+
+  The first gives success, exactness and, for `b = none`, success for every integer. The same holds for
+  `toNat?`, which has the error `negative` in addition, and for `toRat?`, which can only fail because of
+  the bound. They are proved in the prototype (`JsonLibNewVerif/Number.lean`), with the statement for
+  fixed-size integers.
+* *An integer with more final zeros than the bound is refused*, even one written out in full: `10^5000`
+  and `1e5000` are one number, and the answer must depend only on the number.
 * *Growth that remains:* `1e4300` has 6 bytes and becomes a number of 1.8 KB, so an array of these
   grows by a factor of about 250. Whoever reads integers from an untrusted source sets `maxZeros`
-  lower or uses a bounded type.
+  lower or uses a fixed-size type.
 
 **`Float`.** Core's `Float.ofScientific` is defined in Lean as the rounding of the exact product or
 quotient, with a fast path for coefficients below 2^53 and exponents up to 22 in absolute value
@@ -601,8 +623,6 @@ structure ReadOptions where
   limits : Limits := {}
   /-- Skip a byte order mark at the start (RFC 8259 §8.1 allows it). -/
   skipBom : Bool := false
-  /-- How many zeros a conversion may append on account of an exponent (§4). -/
-  maxZeros : Option Nat := some 4300
 
 inductive Layout where | compact | indent (width : Nat := 2)
 structure WriteOptions where
@@ -648,7 +668,7 @@ inductive DecodeError.Kind where
   | missingField (name : String)
   | unknownField (name : String)
   | outOfRange (type : String)          -- 1.5 as `Nat`, 300 as `UInt8`
-  | tooManyZeros (bound : Nat)          -- `ReadOptions.maxZeros`
+  | tooManyZeros (bound : Nat)          -- an integer, but over the bound `maxZeros` (§4)
   | unknownConstructor (found : String) (expected : Array String)
   | wrongLength (expected found : Nat)
   | repeatedName (name : String)        -- only after parsing with `keepAll`
@@ -691,6 +711,15 @@ structure Doc.Error (d : Doc) where
   kind : DecodeError.Kind
 def Doc.Error.locate {d : Doc} (e : d.Error) : DecodeError
 
+/-- The result of a typed reader: a function of the bound `maxZeros` (§4), which `do` passes on. -/
+def Doc.Decode (d : Doc) (α : Type u) : Type u := (maxZeros : Option Nat) → Except d.Error α
+instance {d : Doc} : Monad d.Decode where
+  pure a _ := .ok a
+  bind x f z := x z >>= (f · z)
+instance {d : Doc} : MonadLift (Except d.Error) d.Decode := ⟨fun x _ => x⟩
+def Doc.Decode.run {d : Doc} {α : Type u} (x : d.Decode α) (maxZeros : Option Nat := some defaultMaxZeros) :
+    Except d.Error α := x maxZeros
+
 def Doc.parse (input : ByteArray) (o : ReadOptions := {}) : Except ParseError Doc
 def Doc.parseString (input : String) (o : ReadOptions := {}) : Except ParseError Doc
 def Doc.root (d : Doc) : d.Node
@@ -703,8 +732,8 @@ def bool? (n : d.Node) : Except d.Error Bool
 def str? (n : d.Node) : Except d.Error String
 def units? (n : d.Node) : Except d.Error (Array UInt16)
 def num? (n : d.Node) : Except d.Error JsonNumber
-def int? (n : d.Node) : Except d.Error Int
-def nat? (n : d.Node) : Except d.Error Nat
+def int? (n : d.Node) : d.Decode Int       -- `n.int?.run` gives an `Except`
+def nat? (n : d.Node) : d.Decode Nat
 def float? (n : d.Node) : Except d.Error Float
 def elems? (n : d.Node) : Except d.Error (Array d.Node)
 def members? (n : d.Node) : Except d.Error (Array (String × d.Node))
@@ -750,12 +779,14 @@ def writeCanonical (j : Json) : Except DecodeError String
 def writeTo (h : IO.FS.Stream) (j : Json) (o : WriteOptions := {}) : IO Unit
 end Json
 
-def fromString? (α : Type) [FromJson α] (input : String) (o : ReadOptions := {}) : Except ReadError α
-def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions := {}) : Except ReadError α
-def fromJson? {α : Type} [FromJson α] (j : Json) (maxZeros : Option Nat := some 4300) :
+def fromString? (α : Type) [FromJson α] (input : String) (o : ReadOptions := {})
+    (maxZeros : Option Nat := some defaultMaxZeros) : Except ReadError α
+def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions := {})
+    (maxZeros : Option Nat := some defaultMaxZeros) : Except ReadError α
+def fromJson? {α : Type} [FromJson α] (j : Json) (maxZeros : Option Nat := some defaultMaxZeros) :
     Except DecodeError α
 def toJsonString {α : Type} [ToJson α] (a : α) : String
-def Doc.Node.field {d : Doc} (n : d.Node) (α : Type) [FromJson α] (name : String) : Except d.Error α
+def Doc.Node.field {d : Doc} (n : d.Node) (α : Type) [FromJson α] (name : String) : d.Decode α
 ```
 
 `mkObj` keeps the last of repeated names; `set`, `modify` return `none` where there is no object or
@@ -765,13 +796,22 @@ has a path but no position, since the user has never seen a text.
 ### 7.6 Numbers
 
 ```lean
+/-- The default bound on the zeros that a conversion appends on account of an exponent (§4). -/
+def defaultMaxZeros : Nat := 4300
+
+inductive ConvertError where
+  | notInteger
+  | negative                            -- an integer, asked for as `Nat`
+  | tooManyZeros (bound : Nat)          -- the number is of the type asked for
+
 namespace JsonNumber
 def make (neg : Bool) (coeff : Nat) (exp : Int) : JsonNumber
 def ofInt (i : Int) : JsonNumber
 def ofFloat? (x : Float) : Option JsonNumber
-def toInt? (n : JsonNumber) (maxZeros : Option Nat := some 4300) : Option Int
-def toNat? (n : JsonNumber) (maxZeros : Option Nat := some 4300) : Option Nat
-def toRat? (n : JsonNumber) (maxZeros : Option Nat := some 4300) : Option Rat
+def toInt? (n : JsonNumber) (maxZeros : Option Nat := some defaultMaxZeros) : Except ConvertError Int
+def toNat? (n : JsonNumber) (maxZeros : Option Nat := some defaultMaxZeros) : Except ConvertError Nat
+def toRat? (n : JsonNumber) (maxZeros : Option Nat := some defaultMaxZeros) : Except ConvertError Rat
+def toUInt64? (n : JsonNumber) : Option UInt64   -- and so on, for each fixed-size type
 def toFloat (n : JsonNumber) : Float
 end JsonNumber
 ```
@@ -780,7 +820,7 @@ end JsonNumber
 
 ```lean
 class FromJson (α : Type u) where
-  read : {d : Doc} → d.Node → Except d.Error α
+  read : {d : Doc} → d.Node → d.Decode α
   /-- The value of a field of this type that is absent; `none`: the field is required. -/
   onMissing : Option α := none
 
@@ -793,6 +833,10 @@ class ToJson (α : Type u) where
   append : α → String → String := fun a out => (toJson a).appendTo out
   append_eq : ∀ a out, append a out = (toJson a).appendTo out := by intros; rfl
 ```
+
+A hand-written reader uses `n.field` or the accessors; both fit into the same `do` block. `int?` and
+`nat?` are themselves of type `Doc.Decode`, so that inside a reader they take the bound of the caller
+and not the default.
 
 Instances of both: the types of §8, and `Std.TreeMap String α` for objects whose names are data.
 
@@ -813,7 +857,7 @@ structure Server where
 def portOf (file : System.FilePath) : IO Nat := do
   let d ← IO.ofExcept (Doc.parse (← IO.FS.readBinFile file))
   match ← IO.ofExcept (d.root.find? #[.name "servers", .index 2, .name "port"]) with
-  | some n => IO.ofExcept n.nat?
+  | some n => IO.ofExcept n.nat?.run
   | none => throw (.userError "no such server")
 
 -- read, change, write
@@ -872,27 +916,26 @@ Deriving generates both. A hand-written instance gives only `toJson`.
 **The law**
 
 ```lean
-/-- The largest positive exponent of a number in `j`: the zeros that a conversion appends. -/
-def Json.zeros (j : Json) : Nat
-
 /-- Reading back what was written gives the same datum, from whatever text it is read. -/
 class LawfulJson (α : Type u) [ToJson α] [FromJson α] where
   /-- The data for which this holds; for `Float`, all but `-0.0`. -/
   Ok : α → Prop := fun _ => True
-  read_toJson : ∀ (a : α) {d : Doc} (n : d.Node) (j : Json), Ok a →
-    (∀ z, d.options.maxZeros = some z → (ToJson.toJson a).zeros ≤ z) →
-    n.toJson = .ok j → (j == ToJson.toJson a) = true → FromJson.read n = .ok a
+  /-- The zeros that reading `a` back appends; 0 for every type that needs no bound (§4). -/
+  zeros : α → Nat := fun _ => 0
+  read_toJson : ∀ (a : α) {d : Doc} (n : d.Node) (j : Json) (maxZeros : Option Nat), Ok a →
+    (∀ z, maxZeros = some z → zeros a ≤ z) →
+    n.toJson = .ok j → (j == ToJson.toJson a) = true → FromJson.read n maxZeros = .ok a
 
 /-- The main consequence, under the default options. -/
 theorem fromString?_toJsonString {α : Type} [ToJson α] [FromJson α] [LawfulJson α] (a : α)
-    (h : LawfulJson.Ok a) (hz : (ToJson.toJson a).zeros ≤ 4300) :
+    (h : LawfulJson.Ok a) (hz : LawfulJson.zeros a ≤ defaultMaxZeros) :
     fromString? α (toJsonString a) = .ok a
 ```
 
-* *The condition on zeros* concerns integers only (§4). It holds by itself for strings, booleans,
-  floats and the fixed-size integers; for a `Nat` or `Int` it says that the number has at most 4300
-  final zeros. With `maxZeros := none` it disappears. `JsonNumber` and `Json` are read without a
-  conversion, so for them a separate theorem omits it.
+* *`zeros`* names the bound of §4 only for the types concerned. For `Nat` and `Int` it is the number of
+  final zeros, for a structure or array the maximum over its parts. For strings, booleans, `Float`,
+  `JsonNumber` and the fixed-size integers it is 0, and the condition disappears, as it does for every
+  type with `maxZeros := none`.
 * *`Ok`* makes the law usable for types with exceptions. For `Float` it excludes `-0.0`, which comes
   back as `0.0`; for a structure or array it says that all parts are `Ok`. The infinities and NaN (not
   a number) are written as the strings `"Infinity"`, `"-Infinity"` and `"NaN"`, as in Lean core, and
@@ -926,7 +969,7 @@ statement can be read without knowing the index. Statements are abbreviated.
 | 8 | `parse_write` | `Json.parse (j.write o) = .ok j'` with `j' == j`, for every `j`, under the default options |
 | 9 | `beq_iff` | `a == b ↔ Value.Equiv a.value b.value`; `hash` respects it |
 | 10 | `writeCanonical_inj` | for data that are not refused: equal canonical texts ↔ equal data; the text satisfies the rules of RFC 8785 |
-| 11 | `toInt?_iff`, `toRat?_iff`, `toFloat_nearest`, `compare_iff` | conversions and order, against `Decimal.toRat` |
+| 11 | `toInt?_ok`, `toInt?_notInteger`, `toInt?_tooManyZeros`, `toInt?_size`, the same for `toNat?` and `toRat?`; `toFloat_nearest`, `compare_iff` | conversions and order, against `Decimal.toRat`; the bound on appended zeros (§4). No theorem about parsing mentions it |
 | 12 | `read_iff`, for each type of the library | a typed reader accepts exactly what it should: `UInt8` gives `k` if and only if the node is a number equal to `k`. For arrays and maps in terms of their parts; deriving generates it for structures: each field is read from the member with its name, or has its default; for inductive types: the constructor is the one named, and its arguments are read |
 | 13 | `read_error`, `locate_path` | the kind of a decoding error is true of its node; the node's text starts at the position; for a node reached by `get?`, `at?`, `find?`, `elems?` or `members?`, `find?` with the path leads from the root to the node |
 | 14 | `LawfulJson` instances | round trip of typed data |
@@ -1033,10 +1076,10 @@ Settled within prototype 1, each by one comparison:
 
 **Open, for the owner**
 
-* **A default bound for appended zeros**, an exception to "no limits by default". Recommended:
-  `maxZeros = 4300`, only where a number is converted to an integer or `Rat`; parsing never uses it.
-  The price is the condition in the round trip of `Nat` and `Int`. The alternative is no bound, with
-  12 bytes of input able to exhaust the memory.
+* **The default value of the bound on appended zeros** (§4). That it belongs to the conversions and not
+  to parsing is settled. Proposed: `defaultMaxZeros = 4300`. The price is the condition in the round
+  trip of `Nat` and `Int`. With `none` as the default, 12 bytes of input can exhaust the memory of a
+  program that reads a `Nat`.
 
 ## 12. Packages, modules, and who can work in parallel
 
