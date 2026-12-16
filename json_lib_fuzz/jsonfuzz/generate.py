@@ -114,8 +114,9 @@ def render(doc: Doc, style: Style = COMPACT) -> bytes:
 
 
 def names_are_unique(members: list[tuple[String, Doc]]) -> bool:
-    """Reordering keeps the value only if no name repeats; a lone surrogate may stand for U+FFFD,
-    so names containing one are not trusted to be distinct."""
+    """Reordering keeps the value only if no name repeats; the parser reads each lone
+    surrogate as U+FFFD before it compares names, so names containing one are not trusted to be
+    distinct."""
     names = [k.value for k, _ in members]
     return len(set(names)) == len(names) and not any(is_surrogate(c) for n in names for c in n)
 

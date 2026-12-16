@@ -1,8 +1,9 @@
 """The properties of JsonLib's parser and printers.
 
 Values are compared by their canonical forms (see `jsonfuzz.client`). The expected verdicts and
-values come from `JsonSpec.check` in liberal mode, within `implLimits`, the limits the parser is
-verified against.
+values come from `JsonSpec.evaluate`, under `implPolicy` (each lone surrogate becomes U+FFFD, the last of
+repeated names is kept) and within `implLimits`: the policy and the limits the parser is verified
+against.
 """
 
 from dataclasses import replace
@@ -18,8 +19,8 @@ LAYOUTS = replace(TUNING, layout=Layout(whitespace=Chance(0.5), reorder=Chance(0
 
 @prop(any_input(TUNING))
 def parser_accepts_exactly_what_the_grammar_accepts(s: bytes) -> None:
-    """The parser accepts a text exactly when `JsonSpec.check` does."""
-    expect(lean.parse(s).accepted == lean.check(s).accepted, "parse and JsonSpec.check disagree", s)
+    """The parser accepts a text exactly when `JsonSpec.evaluate` does."""
+    expect(lean.parse(s).accepted == lean.check(s).accepted, "parse and JsonSpec.evaluate disagree", s)
 
 
 @prop(any_input(TUNING))
@@ -50,8 +51,8 @@ def reprinting_a_printed_text_changes_nothing(s: bytes) -> None:
 
 @prop(json_texts(TUNING))
 def parser_returns_the_value_the_grammar_denotes(s: bytes) -> None:
-    """The parser's value is equivalent to the value `JsonSpec.check` assigns the text."""
-    expect(parsed(s).value == lean.check(s).value, "parse and JsonSpec.check denote different values", s)
+    """The parser's value is equivalent to the value `JsonSpec.evaluate` gives the text."""
+    expect(parsed(s).value == lean.check(s).value, "parse and JsonSpec.evaluate give different values", s)
 
 
 @prop(docs(LAYOUTS), styles(LAYOUTS), styles(LAYOUTS))

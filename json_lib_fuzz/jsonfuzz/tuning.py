@@ -88,7 +88,7 @@ class Piece(Enum):
     UPPER_HEX_ESCAPE = r"\uXXXX with uppercase hex"
     CONTROL_ESCAPE = r"\u0000 to \u001f"
     SURROGATE_PAIR = r"a character beyond U+FFFF as a pair of \u escapes"
-    LONE_SURROGATE = r"an unpaired \uD800-\uDFFF escape (valid in liberal mode)"
+    LONE_SURROGATE = r"an unpaired \uD800-\uDFFF escape (valid; read as U+FFFD)"
 
 
 class Kind(Enum):
@@ -152,7 +152,7 @@ class Layout:
 
 
 class Mutation(Enum):
-    """An edit that turns JSON into near-JSON, to reach the parser's error paths. `JsonSpec.check`
+    """An edit that turns JSON into near-JSON, to reach the parser's error paths. `JsonSpec.evaluate`
     decides whether the result is valid JSON, so a mutation only denotes the edit, but
     may leave the text valid."""
     TRAILING_COMMA = "a comma before a closing bracket"

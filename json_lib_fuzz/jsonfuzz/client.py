@@ -5,7 +5,7 @@
     lean.check(b'[1.50]')   # Checked(kind='ok', value='[0xfe-1]')
     lean.parse(b'[1,]')     # Parsed(kind='parse', detail='offset 3: unexpected input')
 
-`value` is the canonical form of the value a text denotes: two texts denote equivalent values
+`value` is the canonical form of the value of a text: two texts have equivalent values
 (`JsonSpec.Value.Equiv`) precisely when their canonical forms are equal, so values are compared with
 `==` on strings and Python never interprets JSON.
 
@@ -44,7 +44,7 @@ class Parsed:
 
 @dataclass(frozen=True)
 class Checked:
-    """Response from reference checker `JsonSpec.check .liberal implLimits`."""
+    """Response from reference checker `JsonSpec.evaluate implPolicy implLimits`."""
     kind: Literal["ok", "utf8", "reject"]
     value: str | None = None
 

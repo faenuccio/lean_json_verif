@@ -1,10 +1,9 @@
 /-
 # Further lemmas about the grammar
 
-Facts about whitespace, the first character of a production and the number productions that
-follow from the grammar and from the completeness of the checker, and that the proofs about a
-parser need: skipping the whitespace after a production skips only its own, and a number followed
-by a delimited text is determined by the text (`NumberText.unique_of_delimited`).
+Facts about whitespace and the first character of a production that follow from the completeness of
+the checker, and that the proofs about a parser need: skipping the whitespace of a production followed
+by anything skips only its own.
 -/
 module
 
@@ -18,11 +17,6 @@ namespace JsonSpec
 
 theorem length_skipWs_le (cs : List Char) : (skipWs cs).length ≤ cs.length :=
   (List.dropWhile_suffix _).length_le
-
-theorem Delimited.of_skipWs {cs : List Char} (h : Delimited (skipWs cs)) : Delimited cs := by
-  obtain ⟨w, cs', hw, rfl, hcs'⟩ := skipWs_split cs
-  rw [hcs'] at h
-  exact h.ws_append hw
 
 /-- A `value` production begins, after whitespace, with a character that is not whitespace, so
 skipping the whitespace of a `value` production followed by anything skips only its own. -/
@@ -51,44 +45,5 @@ theorem MembersText.skipWs_eq {L : Limits} {inner : List Char}
     {ms : List (List UInt16 × Content)} (h : MembersText L inner ms) (X : List Char) :
     skipWs (inner ++ X) = inner ++ X :=
   (h.skipWs_append X).1
-
-/-! ## Numbers
-
-The number parser is greedy, so the number it reads is determined by the text when what follows
-is delimited; this is expressed through the reference checker of `JsonSpec.Decide`, whose result
-does not depend on the limits beyond accepting or rejecting. -/
-
-/-- `checkNumber` computes the same result under any two limits, when it accepts under both. -/
-theorem checkNumber_eq_of_some {L L' : Limits} {cs : List Char} {x y : Decimal × List Char}
-    (h : checkNumber L cs = some x) (h' : checkNumber L' cs = some y) : x = y := by
-  unfold checkNumber at h h'
-  rcases hm : checkMinus cs with ⟨neg, cs₁⟩
-  simp only [hm] at h h'
-  rcases hi : checkInt cs₁ with _ | ⟨int, cs₂⟩
-  · simp [hi] at h
-  simp only [hi] at h h'
-  rcases hf : checkFrac cs₂ with _ | ⟨frac, cs₃⟩
-  · simp [hf] at h
-  simp only [hf] at h h'
-  rcases he : checkExp cs₃ with _ | ⟨exp, cs₄⟩
-  · simp [he] at h
-  simp only [he] at h h'
-  split at h
-  · split at h'
-    · rw [← Option.some.inj h, ← Option.some.inj h']
-    · exact absurd h' (by simp)
-  · exact absurd h (by simp)
-
-/-- Two `number` productions at the head of the same text, each followed by a delimited text,
-are the same production and denote the same decimal. -/
-theorem NumberText.unique_of_delimited {L L' : Limits} {ns ns' r r' : List Char} {d d' : Decimal}
-    (h : NumberText L ns d) (h' : NumberText L' ns' d') (heq : ns ++ r = ns' ++ r')
-    (hr : Delimited r) (hr' : Delimited r') : ns = ns' ∧ d = d' := by
-  have c := checkNumber_complete h hr
-  have c' := checkNumber_complete h' hr'
-  rw [heq] at c
-  have hxy := checkNumber_eq_of_some c c'
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj hxy
-  exact ⟨List.append_cancel_right heq, rfl⟩
 
 end JsonSpec
