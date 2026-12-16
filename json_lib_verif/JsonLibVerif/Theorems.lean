@@ -4,7 +4,8 @@
 The statements below relate the parser `parse` and the printer `compress` of `JsonLib` to RFC 8259
 (Request for Comments 8259) as formalised in `JsonSpec`. Their proofs are developed in
 `JsonLibVerif.Proofs.*` and assembled here. To know what the statements say, read `JsonSpec.Spec`, the
-definitions of the specification, and `JsonLibVerif.Definitions`.
+definitions of the specification, and `JsonLibVerif.Definitions`, whose head names the three definitions
+of `JsonLib` that are needed as well.
 
 The specification speaks in two steps. A JSON text *says* one thing, a `Content`, in which lone
 surrogates and repeated names are retained. A *policy* makes an ordinary value of it. The policy of this

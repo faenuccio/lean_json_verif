@@ -25,11 +25,14 @@ are in `JsonSpec`; see [`../json_spec/README.md`](../json_spec/README.md).
 
 To know what the main theorems say, read [`JsonLibVerif/Definitions.lean`](JsonLibVerif/Definitions.lean)
 (a single file, without theorems) and the definitions of the specification, the directory
-[`json_spec/JsonSpec/Spec/`](../json_spec/JsonSpec/Spec). The theorems are about the functions
+[`json_spec/JsonSpec/Spec/`](../json_spec/JsonSpec/Spec). These refer to three short definitions of the
+library, in [`json_lib/JsonLib/Basic.lean`](../json_lib/JsonLib/Basic.lean): the types `Json` and
+`JsonNumber`, and `JsonNumber.maxExponent`, the bound on exponents that enters the limits of the parser.
+The theorems are about the functions
 `JsonLib.Json.parse` and `JsonLib.Json.compress`, which need not be read. One function that the
 definitions use, `Decimal.normalize`, belongs to the checker of the specification; the theorem
 `JsonNumber.toRat_toDecimal` says what it does for the numbers of the library, so it need not be read either.
-`JsonLibVerif.Definitions` can be imported without any of the proofs.
+`JsonLibVerif.Definitions` can be imported without any of the proofs of this package.
 
 ## The main theorems
 

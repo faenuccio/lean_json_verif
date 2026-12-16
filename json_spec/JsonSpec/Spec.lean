@@ -28,7 +28,7 @@ What a sequence of bytes says:
     mark (§8.1); `JsonBytes`, `HasValueBytes`.
 
 Every file uses only files that precede it. A few of the docstrings name theorems, which are proved in
-`JsonSpec/Proofs/` and collected in `JsonSpec.Theorems`.
+`JsonSpec/Proofs/`; the main ones are collected in `JsonSpec.Theorems`.
 
 `JsonSpec.Related` contains definitions on which nothing here depends: the grammar of the RFC transcribed
 as it stands, by which the files above can be checked, and advice of the RFC. Importing this module

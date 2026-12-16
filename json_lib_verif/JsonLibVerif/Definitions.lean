@@ -3,7 +3,9 @@
 
 The theorems of this library compare the data of the implementation, `JsonLib.Json`, with the
 values of the specification, `JsonSpec.Value`. To know what they say (`JsonLibVerif.Theorems`) one has to
-read this file, and the specification, `JsonSpec.Spec`. It contains no theorem; the tactics after
+read this file, the specification, `JsonSpec.Spec`, and three short definitions in `JsonLib.Basic`: the
+types `Json` and `JsonNumber`, and the bound `JsonNumber.maxExponent`, which enters `implLimits`. This file
+contains no theorem; the tactics after
 `decreasing_by` only show Lean that a definition terminates.
 
 * `parse`, `compress`: the functions of `JsonLib` that are verified.

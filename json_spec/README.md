@@ -59,7 +59,8 @@ begins with a byte order mark; what a parser reads that ignores one, as the RFC 
 **The directory [`JsonSpec/Spec/`](JsonSpec/Spec), and nothing else.** It holds the definitions of the
 specification with their explanations, about 920 lines, of which some 300 are Lean and the rest
 comments, and no theorems. Read its ten files in this order, which
-[`JsonSpec/Spec.lean`](JsonSpec/Spec.lean) also gives; each uses only files that precede it.
+[`JsonSpec/Spec.lean`](JsonSpec/Spec.lean) also gives; each uses only files that precede it. Some theorems about the
+specification compare it with definitions of [`JsonSpec/Related/`](JsonSpec/Related), and say so.
 
 | | File | Contents |
 |---|---|---|
