@@ -2,7 +2,7 @@
 
 The verification of the JSON library `JsonLib` of this repository ([`../json_lib`](../json_lib/README.md)) against the
 specification `JsonSpec` ([`../json_spec`](../json_spec/README.md)), which formalises
-[RFC 8259](https://datatracker.ietf.org/doc/html/rfc8259). It requires both by their relative paths, and Batteries.
+[RFC 8259](https://datatracker.ietf.org/doc/html/rfc8259). It requires both by their relative paths, and nothing else.
 
 ## What is proved: `JsonLib` conforms to RFC 8259
 
@@ -61,15 +61,14 @@ bash scripts/check_library.sh
 
 in this directory checks with `lake comparator` that the package proves exactly the statements of `ChallengeLib.lean`,
 with only the axioms `propext`, `Classical.choice` and `Quot.sound`, and has the kernel check the proofs again. It
-needs Linux with `bubblewrap`, Python, and the network to fetch Batteries, and works on a temporary copy.
+needs Linux with `bubblewrap` and Python, and works on a temporary copy.
 
 ```
 lake build
 ```
 
-in this directory builds `JsonSpec` and `JsonLib`, the module of Batteries that is used, and every module of this
-package, and so has Lean check all proofs. No module that is built contains `sorry`, and `native_decide` is not used.
-(The corpus theorems of `JsonSpec` are built in `json_spec`.)
+in this directory builds `JsonSpec`, `JsonLib` and every module of this package, and so has Lean check all proofs. No
+module that is built contains `sorry`, and `native_decide` is not used. (The corpus theorems of `JsonSpec` are built in `json_spec`.)
 
 ## The theorems about values
 
@@ -136,5 +135,5 @@ subDir = "json_lib_verif"
 rev = "master"
 ```
 
-A tag may replace the branch name. This brings `JsonSpec`, `JsonLib` and Batteries into the
-workspace of the requiring project.
+A tag may replace the branch name. This brings `JsonSpec` and `JsonLib` into the
+workspace of the requiring project, and nothing else.

@@ -32,7 +32,7 @@ bash json_lib_verif/scripts/check_library.sh
 
 The first command checks the theorems about the specification, the second those about the library: that exactly the
 statements in the two files above are proved, with no axioms but the three standard ones of Lean. Both need Linux with
-`bubblewrap`, the second also Python and the network. CI (continuous integration) runs them on every change. Without
+`bubblewrap`, the second also Python. CI (continuous integration) runs them on every change. Without
 `bubblewrap`, `lake build` in `json_spec` or `json_lib_verif` has Lean check all proofs, but does not compare them
 with these files. Run `lake` inside a package directory: there is no Lake configuration at the root.
 
@@ -42,7 +42,7 @@ with these files. Run `lake` inside a package directory: there is no Lake config
 |---|---|---|---|
 | `JsonLib` | `json_lib/` | The library: the types `Json` and `JsonNumber`, the parser, the printers, the classes `ToJson` and `FromJson` with their instances and deriving handlers, the `json%` notation, and streams. One opt-in module, not imported by the root: `JsonLib.Interop` (conversions to and from core's `Lean.Json`). | none |
 | `JsonSpec` | `json_spec/` | The specification: the grammar of RFC 8259, rule by rule, with what each rule means beside it; the policies by which software makes a value of it; the reference checker `JsonSpec.check` with the proofs that it is sound and complete, and the theorems generated from the JSONTestSuite corpus. The definitions a reader must trust are in `json_spec/JsonSpec/Spec/`. | none |
-| `JsonLibVerif` | `json_lib_verif/` | The verification: the theorems relating the parser and the compact printer of `JsonLib` to the grammar of `JsonSpec`, and the usage examples, checked with `#guard`. | `JsonSpec` and `JsonLib` (by path) and Batteries |
+| `JsonLibVerif` | `json_lib_verif/` | The verification: the theorems relating the parser and the compact printer of `JsonLib` to the grammar of `JsonSpec`, and the usage examples, checked with `#guard`. | `JsonSpec` and `JsonLib` (by path) |
 | `JsonFuzz` | `json_lib_fuzz/` | A property-based fuzzer (in Python) comparing `JsonLib` with the reference checker, through a small Lean server. | `JsonLibVerif` (by path) |
 | (no Lean package) | `bench/` | Benchmarks of `JsonLib`, at any commit, beside Lean core's `Lean.Json` and libraries in C, C++, Rust and Python; see [`bench/README.md`](bench/README.md). | its own build; nothing depends on it |
 
@@ -77,7 +77,7 @@ theorems. What has to be believed is the directory [`json_spec/JsonSpec/Spec/`](
 
 The same requirement with `name = "JsonLibVerif"` and `subDir = "json_lib_verif"`, then
 `import JsonLibVerif.Theorems` for the main theorems, or `import JsonLibVerif` for everything.
-This brings `JsonSpec`, `JsonLib` and Batteries into your workspace.
+This brings `JsonSpec` and `JsonLib` into your workspace, and nothing else.
 
 ## Findings
 

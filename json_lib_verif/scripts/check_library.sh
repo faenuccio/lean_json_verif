@@ -8,7 +8,7 @@
 # the rest of the home directory is hidden. This package needs its neighbours `json_spec` and `json_lib`. So the
 # sources of the three are copied to a temporary directory, as three libraries of one package, and compared there.
 # The copy is made of the files as they are in the working tree, without anything that has been built. It needs
-# `bubblewrap` (Linux only), Python, and the network for Batteries.
+# `bubblewrap` (Linux only) and Python.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -31,11 +31,6 @@ name = "CheckLibrary"
 weakLeanArgs = ["-M2048"]
 leanOptions = { autoImplicit = false, experimental.vcgen = true }
 
-[[require]]
-name = "batteries"
-git = "https://github.com/leanprover-community/batteries"
-rev = "$(sed -n 's/^rev = "\(.*\)"$/\1/p' "$root/json_lib_verif/lakefile.toml")"
-
 [[lean_lib]]
 name = "ChallengeLib"
 
@@ -52,14 +47,8 @@ name = "JsonLibVerif"
 srcDir = "json_lib_verif"
 END
 
-# The manifest of this package without the two neighbours, so that Batteries has the same commit.
-python3 - "$root/json_lib_verif/lake-manifest.json" "$copy/lake-manifest.json" <<'END'
-import json, sys
-manifest = json.load(open(sys.argv[1]))
-manifest["name"] = "CheckLibrary"
-manifest["packages"] = [p for p in manifest["packages"] if p["type"] == "git"]
-json.dump(manifest, open(sys.argv[2], "w"))
-END
+# The comparator wants a manifest. There are no dependencies, so that of `json_spec`, which has none either, will do.
+sed 's/"JsonSpec"/"CheckLibrary"/' "$root/json_spec/lake-manifest.json" > "$copy/lake-manifest.json"
 
 cd "$copy"
 lake comparator "$@"

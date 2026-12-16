@@ -30,7 +30,6 @@ public import JsonLibVerif.Proofs.Printer.Compress
 public import JsonLibVerif.Proofs.Printer.Escape
 public import JsonLibVerif.Proofs.Printer.Number
 -- for the `#guard` checks, which run code at elaboration time
-meta import Batteries.Data.Except
 meta import JsonSpec.Checker.Decide
 meta import JsonLib.Parser
 meta import JsonLib.Printer
@@ -309,10 +308,10 @@ theorem compress_numerals' (j : JsonLib.Json) : ∀ n ∈ numerals (compress j).
 The shape of the statement is checked against the printer on a few data, parsed from texts by
 `JsonLib`'s parser; the checks are evaluated whenever this file is elaborated. -/
 
-#guard (JsonLib.Json.parse "[1, \"a\\nb\"]").map JsonLib.Json.toText == .ok "[1,\"a\\nb\"]"
-#guard (JsonLib.Json.parse "{\"b\":2,\"a\":[]}").map JsonLib.Json.toText == .ok "{\"a\":[],\"b\":2}"
-#guard (JsonLib.Json.parse "[[],{},[{}]]").map JsonLib.Json.toText == .ok "[[],{},[{}]]"
-#guard (JsonLib.Json.parse "1.500").map JsonLib.Json.toText == .ok "1.5"
+#guard ((JsonLib.Json.parse "[1, \"a\\nb\"]").map JsonLib.Json.toText).toOption == some "[1,\"a\\nb\"]"
+#guard ((JsonLib.Json.parse "{\"b\":2,\"a\":[]}").map JsonLib.Json.toText).toOption == some "{\"a\":[],\"b\":2}"
+#guard ((JsonLib.Json.parse "[[],{},[{}]]").map JsonLib.Json.toText).toOption == some "[[],{},[{}]]"
+#guard ((JsonLib.Json.parse "1.500").map JsonLib.Json.toText).toOption == some "1.5"
 
 end Verif
 

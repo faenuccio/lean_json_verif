@@ -16,9 +16,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# All jobs run at the same time. The actions are pinned to commits. Our own code is always built from scratch, in
-# about a minute; the cache contains only Batteries. A cache of our own .lake directories would keep the compiled
-# files of modules that have been deleted, and leanchecker checks every compiled file that it finds.
+# All jobs run at the same time. The actions are pinned to commits. Everything is built from scratch, in about a
+# minute. A cache of the .lake directories would keep the compiled files of modules that have been deleted, and
+# leanchecker checks every compiled file that it finds.
 
 # leanchecker holds in memory all modules that it checks at the same time, and needs much more with more threads.
 env:
@@ -37,13 +37,6 @@ jobs:
           cmp json_lib/lean-toolchain json_spec/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_verif/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_fuzz/lean-toolchain
-      - name: The Batteries rev must be the toolchain tag
-        run: |
-          rev=$(sed -n 's/^rev = "\(.*\)"$/\1/p' json_lib_verif/lakefile.toml)
-          test "$rev" = "$(cut -d: -f2 json_lib/lean-toolchain)"
-          # The manifest decides which commit is used, and Lake only warns if it is out of date.
-          grep -q "\"inputRev\": \"$rev\"" json_lib_verif/lake-manifest.json
-          grep -q "\"inputRev\": \"$rev\"" json_lib_fuzz/lake-manifest.json
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           lake-package-directory: json_lib
@@ -94,7 +87,7 @@ jobs:
           test "$total" -eq 340
 
   # The verification package: `lake build` in json_lib_verif/ builds the base and the
-  # specification (path dependencies, the latter without its corpus theorems), Batteries, the
+  # specification (path dependencies, the latter without its corpus theorems), the
   # theorems and the Examples with their `#guard`s. It does not use the corpus theorems, so it
   # does not wait for the job spec.
   verif:
@@ -102,10 +95,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: json_lib_verif/.lake/packages
-          key: batteries-json_lib_verif-${{ runner.os }}-${{ hashFiles('json_lib_verif/lean-toolchain', 'json_lib_verif/lake-manifest.json') }}
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           lake-package-directory: json_lib_verif
@@ -117,7 +106,7 @@ jobs:
           leanchecker: "true"
 
   # The fuzzer: `lake build` in json_lib_fuzz/ builds the Lean server (with the base, the
-  # specification, the one module of the verification package that it imports, and Batteries), then
+  # specification, and the one module of the verification package that it imports), then
   # pytest compares the library with the reference checker. It needs no theorem, so it does not wait
   # for the job verif.
   fuzz:
@@ -125,10 +114,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: json_lib_fuzz/.lake/packages
-          key: batteries-json_lib_fuzz-${{ runner.os }}-${{ hashFiles('json_lib_fuzz/lean-toolchain', 'json_lib_fuzz/lake-manifest.json') }}
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           lake-package-directory: json_lib_fuzz
