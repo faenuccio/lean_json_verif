@@ -976,4 +976,124 @@ theorem refused?_first {o : ReadOptions} : IsFirst (d.RefusedAt o) (refused? d.b
 
 end Doc
 
+/-! ## Errors of the parser -/
+
+/-- The options that only say whether a byte order mark is skipped: `Doc.parse` then accepts every JSON text. -/
+@[expose] def ReadOptions.accepting (o : ReadOptions) : ReadOptions := { skipBom := o.skipBom }
+
+namespace Doc
+
+/-- The document that the same text gives without limits and options. -/
+theorem parse_accepting {a : ByteArray} {o : ReadOptions} {t : Array Nat} (hs : (body a o).size < USize.size)
+    (h : Internal.index (body a o) = some t) : ∃ d, parse a o.accepting = .ok d ∧ d.bytes = body a o ∧ d.index = t ∧
+      d.offset = bodyStart a o := by
+  have hb : body a o.accepting = body a o := rfl
+  obtain ⟨c, T, hT, hj⟩ := (index_isSome hs).1 (by rw [h]; rfl)
+  have hsize : JsonSpec.Limits.within o.accepting.limit.size (utf8String T).length := by
+    intro m hm
+    have hm : some (USize.size - 1) = some m := hm
+    cases hm
+    have hT : utf8String T = (body a o).data.toList := hT
+    rw [hT, Array.length_toList]
+    show (body a o).size ≤ _; omega
+  have ht : (c.treat? o.accepting.treatment).isSome := by
+    show (c.treat? .keepAll).isSome
+    rw [Content.treat?_keepAll]; rfl
+  obtain ⟨d, hd⟩ := (accepted_iff (o := o.accepting) (declaration_says.2 ⟨hT, hj⟩)).2 ⟨⟨hsize, fun _ h => (nomatch h),
+    fun _ _ _ _ _ h => (nomatch h), fun _ _ _ h => (nomatch h)⟩, ht⟩
+  obtain ⟨_, h1, h2, _⟩ := parse_says hd
+  refine ⟨d, hd, h1, ?_, h2⟩
+  have := d.valid
+  rw [h1, hb, h] at this
+  exact (Option.some.inj this).symm
+
+/-- What stands behind an error that is neither of the syntax nor of the size. -/
+theorem parse_objection {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : parse a o = .error e)
+    (hr : outcome (D := Doc) (.error e) = .refused) (hb : ∀ n, e.kind ≠ .overLimit .bytes n) :
+    ∃ d i, parse a o.accepting = .ok d ∧ e.pos = Internal.position d.bytes d.offset i ∧
+      objection? d.bytes o d.index = some (i, e.kind) := by
+  have hc := parse_cases a o
+  rw [h] at hc
+  cases hc with
+  | size => exact absurd rfl (hb _)
+  | @notJson i k => cases k <;> cases hr
+  | @objection t i k h1 h2 h3 =>
+    obtain ⟨d, hd, h4, h5, h6⟩ := parse_accepting h1.1 h2
+    exact ⟨d, i, hd, by rw [h4, h6], by rw [h4, h5]; exact h3⟩
+
+/-- **Over a limit, the reported place is the first** (the limit on the bytes apart, which is checked before reading). It is
+that of the first array or object too deep, the first digit too many, or the first string or name too long, whichever
+comes first in the text; line and column belong to the same byte. The places are those in the document `d` that the
+text gives without limits. -/
+theorem parse_limit_first {a : ByteArray} {o : ReadOptions} {p : Position} {l : LimitKind} {n : Nat}
+    (h : parse a o = .error ⟨p, .overLimit l n⟩) (hl : l ≠ .bytes) :
+    ∃ d i, parse a o.accepting = .ok d ∧ p = Internal.position d.bytes d.offset i ∧
+      d.OverLimitAt o.limits i (.overLimit l n) ∧ ∀ i' k', d.OverLimitAt o.limits i' k' → i ≤ i' := by
+  obtain ⟨d, i, h1, h2, h3⟩ := parse_objection h rfl (fun _ e => hl (by cases e; rfl))
+  refine ⟨d, i, h1, h2, ?_⟩
+  unfold objection? at h3
+  have hf := overLimit?_first (d := d) (l := o.limits)
+  split at h3
+  · next e => cases h3; rw [e] at hf; exact hf
+  · split at h3
+    · rcases refused?_kind h3 with ⟨_, h, _⟩ | ⟨_, h, _⟩ <;> cases h
+    · cases h3
+
+/-- **Refused by an option, the reported place is the first**: that of the first lone surrogate, or of the first name that
+repeats an earlier one of its object, whichever comes first in the text, and the name shown is that name. A text that
+is also over a limit is reported as such instead. -/
+theorem parse_refused_first {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : parse a o = .error e)
+    (hr : outcome (D := Doc) (.error e) = .refused) (hl : ∀ l n, e.kind ≠ .overLimit l n) :
+    ∃ d i, parse a o.accepting = .ok d ∧ e.pos = Internal.position d.bytes d.offset i ∧
+      d.RefusedAt o i e.kind ∧ (∀ i' k', d.RefusedAt o i' k' → i ≤ i') ∧ ∀ i' k', ¬ d.OverLimitAt o.limits i' k' := by
+  obtain ⟨d, i, h1, h2, h3⟩ := parse_objection h hr (hl _)
+  refine ⟨d, i, h1, h2, ?_⟩
+  unfold objection? at h3
+  have hf := overLimit?_first (d := d) (l := o.limits)
+  split at h3
+  · next e' =>
+    cases h3; rw [e'] at hf
+    rcases hf.1 with ⟨_, h, _⟩ | ⟨_, h, _⟩ | ⟨_, h, _⟩ <;> exact absurd h (hl _ _)
+  · next e' =>
+    rw [e'] at hf
+    split at h3
+    · have := refused?_first (d := d) (o := o)
+      rw [h3] at this
+      exact ⟨this.1, this.2, hf⟩
+    · cases h3
+
+end Doc
+
+namespace Json
+
+/-- The same for a tree. A tree has no place for lone surrogates and repeated names, so `onAccess` and `keepAll` refuse
+them like `reject` (`treeOptions`). -/
+theorem parse_refused_first {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : parseBytes a o = .error e)
+    (hd : ∀ e', Doc.parse a o ≠ .error e') :
+    ∃ d i, Doc.parse a o.accepting = .ok d ∧ e.pos = Internal.position d.bytes d.offset i ∧
+      d.RefusedAt (treeOptions o) i e.kind ∧ ∀ i' k', d.RefusedAt (treeOptions o) i' k' → i ≤ i' := by
+  rcases parseBytes_cases a o with ⟨e', h1, _⟩ | ⟨_, _, _, _, h1⟩ | ⟨d, c, p, k, h1, h2, h3, h4, h5, _⟩
+  · exact absurd h1 (hd e')
+  · rw [h] at h1; cases h1
+  · obtain ⟨_, hb, hp, _⟩ := Doc.parse_says h1
+    obtain ⟨d', h6, h7, h8, h9⟩ := Doc.parse_accepting (a := a) (o := o) (hb ▸ d.small) (hb ▸ d.valid)
+    obtain ⟨e', he'⟩ := (h2.toJson_error).2 (by rw [(Doc.parse_says h1).1]; exact h3)
+    have he : e = ⟨p, k⟩ := by rw [h] at h4; exact Except.error.inj h4
+    unfold parseBytes at h
+    rw [h1] at h
+    simp only [he'] at h
+    have hf := Doc.refused?_first (d := d') (o := treeOptions o)
+    rw [h7, h8, ← hb] at hf
+    split at h
+    · next i k' hr =>
+      cases h
+      rw [hr] at hf
+      exact ⟨d', i, h6, by rw [h7, h9, hb, hp], hf.1, hf.2⟩
+    · next hr =>
+      cases h
+      cases he
+      cases h5
+
+end Json
+
 end JsonLib
