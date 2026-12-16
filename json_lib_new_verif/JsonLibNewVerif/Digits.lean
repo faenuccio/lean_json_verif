@@ -8,6 +8,7 @@ module
 
 public import JsonLibNewVerif.Text
 public import JsonLibNewVerif.Number
+public import JsonLibNew.Internal.Digits
 public import JsonSpec.Proofs.Number
 public import JsonSpec.Proofs.Numerals
 

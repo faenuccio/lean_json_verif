@@ -79,12 +79,13 @@ theorem step_begins {i : Nat} {b : UInt8} {s s' : State} (hs : s.control.Whole) 
 
 theorem not_invalid_value {i : Nat} {b : UInt8} {x : Expected} {t : Array Nat} {st : Stack} :
     stepValue i b x t st ≠ .error .invalidUtf8 ∧ stepValue i b x t st ≠ .error .controlCharacter := by
-  unfold stepValue
-  constructor
-  all_goals
-    intro h
+  have key : ∀ {k}, stepValue i b x t st = .error k → k = .unexpected x := by
+    intro k h
+    unfold stepValue at h
     repeat' split at h
     all_goals cases h
+    rfl
+  exact ⟨fun h => Kind.noConfusion (key h), fun h => Kind.noConfusion (key h)⟩
 
 theorem not_invalid_after {b : UInt8} {t : Array Nat} {st : Stack} : stepAfter b t st ≠ .error .invalidUtf8 ∧
     stepAfter b t st ≠ .error .controlCharacter := by

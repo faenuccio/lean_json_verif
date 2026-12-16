@@ -9,6 +9,7 @@ module
 
 public import JsonLibNewVerif.WriteText
 public import JsonLibNewVerif.Conforms
+public import JsonLibNew.Write
 -- `Nat.digitChar` and the operations of `IO` are not exposed
 import all Init.Data.Repr
 import all Init.System.ST

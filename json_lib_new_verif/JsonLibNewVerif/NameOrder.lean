@@ -12,16 +12,24 @@ namespace JsonLib
 open JsonSpec Internal
 namespace Internal
 
+/-- `rank` for numbers. -/
+def rankNat (b : Nat) : Nat := if b = 0xEE ∨ b = 0xEF then b + 0x10 else b
+
+/-- Comparing two ranks, for `omega`. -/
+theorem rankNat_le {b c : Nat} {P : Prop} (h : ∀ x y, x = b ∧ (b < 0xEE ∨ 0xEF < b) ∨ x = b + 0x10 ∧ 0xEE ≤ b ∧ b ≤ 0xEF →
+    y = c ∧ (c < 0xEE ∨ 0xEF < c) ∨ y = c + 0x10 ∧ 0xEE ≤ c ∧ c ≤ 0xEF → (x ≤ y ↔ P)) : rankNat b ≤ rankNat c ↔ P :=
+  h _ _ (by unfold rankNat; split <;> omega) (by unfold rankNat; split <;> omega)
+
 /-- `notAfter` for lists of bytes, here numbers. -/
 def bytesLe : List Nat → List Nat → Bool
   | [], _ => true
   | _ :: _, [] => false
   | b :: bs, c :: cs =>
     if b = c then bytesLe bs cs
-    else decide ((if b = 0xEE ∨ b = 0xEF then b + 0x10 else b) ≤ if c = 0xEE ∨ c = 0xEF then c + 0x10 else c)
+    else decide (rankNat b ≤ rankNat c)
 
-theorem rank_toNat (b : UInt8) : (rank b).toNat = if b.toNat = 0xEE ∨ b.toNat = 0xEF then b.toNat + 0x10 else b.toNat := by
-  have : ∀ m < 256, (rank (.ofNat m)).toNat = if m = 0xEE ∨ m = 0xEF then m + 0x10 else m := by decide +kernel
+theorem rank_toNat (b : UInt8) : (rank b).toNat = rankNat b.toNat := by
+  have : ∀ m < 256, (rank (.ofNat m)).toNat = rankNat m := by decide +kernel
   simpa using this b.toNat b.toNat_lt
 
 theorem notAfter_eq (s t : String) : ∀ (n i : Nat), s.utf8ByteSize - i ≤ n →
@@ -56,6 +64,10 @@ theorem notAfter_eq (s t : String) : ∀ (n i : Nat), s.utf8ByteSize - i ≤ n �
 /-- The place of a character in the order of the code units: U+E000 to U+FFFF come last. -/
 def place (c : Char) : Nat := if 0xE000 ≤ c.toNat ∧ c.toNat < 0x10000 then c.toNat + 0x110000 else c.toNat
 
+theorem place_cases (c : Char) : place c = c.toNat ∧ (c.toNat < 0xE000 ∨ 0x10000 ≤ c.toNat) ∨
+    place c = c.toNat + 0x110000 ∧ 0xE000 ≤ c.toNat ∧ c.toNat < 0x10000 := by
+  unfold place; split <;> omega
+
 theorem bytesLe_prefix (p xs ys : List Nat) : bytesLe (p ++ xs) (p ++ ys) = bytesLe xs ys := by
   induction p with
   | nil => rfl
@@ -82,7 +94,10 @@ theorem bytesLe_char {c d : Char} (h : c ≠ d) (xs ys : List Nat) :
   have hc := toNat_range c
   have hd := toNat_range d
   have hn : c.toNat ≠ d.toNat := fun e => h (Char.toNat_inj.1 e)
-  unfold place
+  have pc := place_cases c
+  have pd := place_cases d
+  generalize place c = p at *
+  generalize place d = q at *
   generalize c.toNat = m at *
   generalize d.toNat = n at *
   clear h
@@ -92,7 +107,7 @@ theorem bytesLe_char {c d : Char} (h : c ≠ d) (xs ys : List Nat) :
   all_goals repeat' split
   all_goals first
     | (exfalso; omega)
-    | (rw [decide_eq_decide]; omega)
+    | exact decide_eq_decide.2 (rankNat_le fun _ _ _ _ => by omega)
 
 theorem unitsLe_char {c d : Char} (h : c ≠ d) (us vs : List UInt16) :
     utf16 c ++ us ≤ utf16 d ++ vs ↔ place c < place d := by

@@ -7,6 +7,7 @@ grammar, and denotes exactly the number written.
 module
 
 public import JsonLibNewVerif.Digits
+public import JsonLibNew.Internal.Write
 public import JsonSpec.Proofs.Properties
 
 public section

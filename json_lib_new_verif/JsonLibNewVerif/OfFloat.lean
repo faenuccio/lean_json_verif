@@ -379,19 +379,36 @@ theorem zpow_split {b : Rat} (hb : b ≠ 0) (e : Int) : b ^ e * b ^ (-e).toNat =
   rw [← Rat.zpow_natCast, ← Rat.zpow_natCast, ← Rat.zpow_add hb]
   congr 1; omega
 
+/-- Powers with integers as exponents are compared as natural numbers. -/
+theorem zpow_le_zpow_of {a b p q i k : Nat} {x y : Int} (ha : 0 < a) (hb : 0 < b) (hx : x + p = i) (hy : y + q = k)
+    (h : a ^ i * b ^ q ≤ b ^ k * a ^ p) : (a : Rat) ^ x ≤ (b : Rat) ^ y := by
+  have up : ∀ {a p i : Nat} {x : Int}, 0 < a → x + p = i → (a : Rat) ^ x * (a : Rat) ^ p = (a : Rat) ^ i := by
+    intro a p i x ha e
+    have : (a : Rat) ≠ 0 := by have : (0 : Rat) < a := Rat.natCast_pos.2 ha; grind
+    rw [← Rat.zpow_natCast, ← Rat.zpow_natCast, ← Rat.zpow_add this, e]
+  have pos : ∀ {a : Nat} (n : Nat), 0 < a → (0 : Rat) < (a : Rat) ^ n := fun n ha => Rat.pow_pos (Rat.natCast_pos.2 ha)
+  have h : ((a ^ i * b ^ q : Nat) : Rat) ≤ ((b ^ k * a ^ p : Nat) : Rat) := Rat.natCast_le_natCast.2 h
+  rw [Rat.natCast_mul, Rat.natCast_mul, Rat.natCast_pow, Rat.natCast_pow, Rat.natCast_pow, Rat.natCast_pow, ← up ha hx,
+    ← up hb hy] at h
+  refine Rat.le_of_mul_le_mul_right (c := (a : Rat) ^ p * (b : Rat) ^ q) ?_ (Rat.mul_pos (pos p ha) (pos q hb))
+  grind
+
 set_option exponentiation.threshold 1100 in
-/-- The estimate of the logarithm. -/
-theorem estimate_aux : ∀ i : Fin 66, ∀ j : Fin 32, let x := (i.val * 32 + j.val : Int) - 1074
-    (10 : Rat) ^ (x * 78913 / 262144) ≤ 2 ^ x ∧ (2 : Rat) ^ (x + 1) ≤ 10 ^ (x * 78913 / 262144 + 2) := by
+/-- `x * 78913 / 262144` is about the logarithm of `2 ^ x` to the base 10, here for `x = i - 1074` and multiplied by
+`2 ^ 1074 * 10 ^ 324`, so that the exponents are natural numbers. -/
+theorem estimate_nat : ∀ m : Fin 66, ∀ n : Fin 32, let i := m.val * 32 + n.val
+    10 ^ ((i * 78913 + 182094) / 262144) * 2 ^ 1074 ≤ 2 ^ i * 10 ^ 324 ∧
+      2 ^ (i + 1) * 10 ^ 324 ≤ 10 ^ ((i * 78913 + 182094) / 262144 + 2) * 2 ^ 1074 := by
   decide +kernel
 
+/-- The estimate of the logarithm. -/
 theorem estimate {x : Int} (h1 : -1074 ≤ x) (h2 : x ≤ 1023) :
     (10 : Rat) ^ (x * 78913 / 262144) ≤ 2 ^ x ∧ (2 : Rat) ^ (x + 1) ≤ 10 ^ (x * 78913 / 262144 + 2) := by
-  have := estimate_aux ⟨(x + 1074).toNat / 32, by omega⟩ ⟨(x + 1074).toNat % 32, by omega⟩
-  have e : (((x + 1074).toNat / 32 : Nat) * 32 + ((x + 1074).toNat % 32 : Nat) : Int) - 1074 = x := by omega
-  simp only [e] at this
-  exact this
-
+  have h := estimate_nat ⟨(x + 1074).toNat / 32, by omega⟩ ⟨(x + 1074).toNat % 32, by omega⟩
+  have e : (x + 1074).toNat / 32 * 32 + (x + 1074).toNat % 32 = (x + 1074).toNat := by omega
+  simp only [e] at h
+  exact ⟨zpow_le_zpow_of (a := 10) (b := 2) (by decide) (by decide) (by omega) (by omega) h.1,
+    zpow_le_zpow_of (a := 2) (b := 10) (by decide) (by decide) (by omega) (by omega) h.2⟩
 theorem tenth_eq_zero {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) (h : (a + b) / 10 = 0) : a = 0 ∧ b = 0 := by
   have : a + b = 10 * ((a + b) / 10) := by grind
   rw [h] at this

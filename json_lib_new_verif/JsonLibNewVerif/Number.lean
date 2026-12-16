@@ -15,7 +15,7 @@ The fixed-size integers need no limit: `toIntOfBits?_eq`.
 -/
 module
 
-public import JsonLibNew
+public import JsonLibNew.Number
 public import JsonSpec.Spec
 public import JsonSpec.Proofs.Decimal
 

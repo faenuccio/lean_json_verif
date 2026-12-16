@@ -7,7 +7,7 @@ the function of the indexer says; the theorem is an induction on the number of b
 -/
 module
 
-public import JsonLibNew
+public import JsonLibNew.Internal.Index
 
 public section
 

@@ -12,6 +12,7 @@ module
 
 public import JsonLibNewVerif.Describes
 public import JsonLibNewVerif.Sound
+public import JsonLibNew.Internal.Text
 public import JsonSpec.Proofs.Chars
 public import JsonSpec.Proofs.Bytes
 
