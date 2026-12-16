@@ -120,7 +120,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * `Json.writeCanonical`: where two trees have canonical texts, these are equal exactly if the trees are
   (`writeCanonical_inj`). The text is JSON with the value of the tree (`writeCanonical_strict`) and follows the rules of
   RFC 8785, which `CanonicalText` states (`writeCanonical_canonical`). There is one exactly if each number is the shortest
-  form of a float (`writeCanonical_exists`); otherwise the result is an error.
+  form of a float (`writeCanonical_exists`); otherwise the path of the error leads to a number that is not
+  (`writeCanonical_error`).
 
 ## Not proved
 
@@ -130,7 +131,6 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * Errors: which of several errors a reader returns. For a node in a member that the option for repeated names drops,
   `find?` with the path of the error may lead to another node or to nothing.
 * That the text of a part lies inside the text of the array or object.
-* The path in an error of `writeCanonical`.
 
 The functions without a theorem are tried on small inputs in `JsonLibNewVerif/Examples.lean`.
 

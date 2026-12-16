@@ -46,4 +46,5 @@ public import JsonLibNewVerif.RoundTrip
 public import JsonLibNewVerif.Fixed
 public import JsonLibNewVerif.Lawful
 public import JsonLibNewVerif.Canonical
+public import JsonLibNewVerif.CanonicalError
 public import JsonLibNewVerif.Examples
