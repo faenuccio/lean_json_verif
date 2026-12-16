@@ -14,10 +14,11 @@ always compiles everything).
 For a file `<name>.json` with text `t`, the theorem `JsonSpec.Tests.<name>` states
 
 * `JsonSpec.IsJsonText JsonSpec.Limits.none t.toList`, or its negation, according to the
-  expectation in liberal mode (the grammar of the RFC itself, without limits on numbers);
-* and, for the implementation-defined files with a strict-mode expectation, the theorem
-  `JsonSpec.Tests.<name>_strict` states `∃ v, JsonSpec.JsonText .strict JsonSpec.Limits.none t.toList v`
-  or its negation.
+  expectation (the grammar of the RFC itself, without limits on numbers);
+* and, for the implementation-defined files with an expectation for the strict reading, the theorem
+  `JsonSpec.Tests.<name>_strict` states `∃ v, JsonSpec.StrictText JsonSpec.Limits.none t.toList v`
+  (the text has a value under the policy that rejects lone surrogates and repeated names) or its
+  negation.
 
 The text is embedded as a string literal, so the theorem is about exactly the bytes of the file
 (a Lean `String` is by construction the UTF-8 (Unicode Transformation Format, 8-bit) encoding of
@@ -31,7 +32,7 @@ Two summary declarations are generated as well: `JsonSpec.Tests.corpus` (and `st
 proved by a single `decide` through the decidability instances of `JsonSpec.Complete`.
 
 The proof term is a parameter of the command; the part modules supply `by decide`, which
-evaluates the checker `JsonSpec.check` in the kernel, sound and complete by
+evaluates the checker `JsonSpec.check`, or `JsonSpec.evaluate`, in the kernel, sound and complete by
 `JsonSpec.Sound` and `JsonSpec.Complete`.
 -/
 module
@@ -54,9 +55,9 @@ structure Case where
   declName : Name
   /-- The text of the file. -/
   text : String
-  /-- Whether the text is expected to be a JSON text in liberal mode. -/
-  liberal : Bool
-  /-- Whether the text is expected to be a JSON text in strict mode, when tested. -/
+  /-- Whether the text is expected to be a JSON text. -/
+  valid : Bool
+  /-- Whether the text is expected to have a value in the strict reading, when tested. -/
   strict : Option Bool
 
 /-- The declaration name of the theorem for a test file: `JsonSpec.Tests.<stem>`, where the stem
@@ -81,15 +82,15 @@ def resolveDir (dir : String) : CommandElabM System.FilePath := do
   throwError "json_spec_tests: directory '{dir}' not found (tried relative to the directory of \
     '{file}' and relative to the current directory)"
 
-/-- The statement, in liberal mode, that the text is (or is not) a JSON text. -/
-def liberalStatement (lit : TSyntax `term) (expected : Bool) : CommandElabM (TSyntax `term) :=
+/-- The statement that the text is (or is not) a JSON text. -/
+def validStatement (lit : TSyntax `term) (expected : Bool) : CommandElabM (TSyntax `term) :=
   if expected then `(JsonSpec.IsJsonText JsonSpec.Limits.none ($lit).toList)
   else `(¬ JsonSpec.IsJsonText JsonSpec.Limits.none ($lit).toList)
 
-/-- The statement, in strict mode, that the text is (or is not) a JSON text. -/
+/-- The statement that the text has (or has not) a value in the strict reading. -/
 def strictStatement (lit : TSyntax `term) (expected : Bool) : CommandElabM (TSyntax `term) :=
-  if expected then `(∃ v, JsonSpec.JsonText .strict JsonSpec.Limits.none ($lit).toList v)
-  else `(¬ ∃ v, JsonSpec.JsonText .strict JsonSpec.Limits.none ($lit).toList v)
+  if expected then `(∃ v, JsonSpec.StrictText JsonSpec.Limits.none ($lit).toList v)
+  else `(¬ ∃ v, JsonSpec.StrictText JsonSpec.Limits.none ($lit).toList v)
 
 /-- The largest file for which a theorem is generated. The statements are proved by `decide`,
 which evaluates `JsonSpec.check` in the kernel; the cost grows with the length of the text, and
@@ -178,7 +179,7 @@ def elabJsonSpecTests : CommandElab
         | .unknown =>
           logWarning m!"json_spec_tests: no expectation for '{name}'; no theorem generated"
           unknown := unknown.push name
-        | .test liberal strict =>
+        | .test valid strict =>
           let declName := declNameOf name
           if let some other := seen[declName]? then
             throwError "json_spec_tests: '{name}' and '{other}' both yield the declaration \
@@ -187,7 +188,7 @@ def elabJsonSpecTests : CommandElab
           -- The literal must carry the text exactly.
           unless (strLit text).raw.isStrLit? == some text do
             throwError "json_spec_tests: the text of '{name}' does not survive as a string literal"
-          cases := cases.push { fileName := name, declName, text, liberal, strict }
+          cases := cases.push { fileName := name, declName, text, valid, strict }
     -- The files needing exceptional resources are set apart: `heavy` selects them alone, and
     -- otherwise they are excluded. Then the selection of a part, taken from the sorted list of
     -- the remaining tested files, so that the parts together cover it exactly once.
@@ -200,12 +201,12 @@ def elabJsonSpecTests : CommandElab
         if i % n == k - 1 then selected := selected.push c
         i := i + 1
       cases := selected
-    -- One theorem per case (two when the strict mode is tested).
+    -- One theorem per case (two when the strict reading is tested).
     let mut nStrict := 0
     for c in cases do
       let lit := strLit c.text
       let id := mkIdent (`_root_ ++ c.declName)
-      let stmt ← liberalStatement lit c.liberal
+      let stmt ← validStatement lit c.valid
       elabCommand (← `(theorem $id : $stmt := $proof))
       if let some b := c.strict then
         nStrict := nStrict + 1
@@ -215,7 +216,7 @@ def elabJsonSpecTests : CommandElab
     -- The summary: the corpus as data, and one theorem over the whole list.
     let entry (c : Case) (b : Bool) : CommandElabM (TSyntax `term) :=
       `(($(strLit c.fileName), $(strLit c.text), $(quote b)))
-    let liberalEntries ← cases.mapM fun c => entry c c.liberal
+    let validEntries ← cases.mapM fun c => entry c c.valid
     let strictCases := cases.filterMap fun c => c.strict.map (c, ·)
     let strictEntries ← strictCases.mapM fun (c, b) => entry c b
     -- Declaration names are passed as `mkIdent` antiquotations: written literally in a quotation
@@ -227,10 +228,10 @@ def elabJsonSpecTests : CommandElab
     let allCasesId := summaryId "all_cases"
     let allCasesStrictId := summaryId "all_cases_strict"
     elabCommand (← `(
-      /-- Every tested file of the corpus, as `(file name, text, expected outcome in liberal mode)`. -/
-      def $corpusId : List (String × String × Bool) := [$liberalEntries,*]))
+      /-- Every tested file of the corpus, as `(file name, text, whether it is a JSON text)`. -/
+      def $corpusId : List (String × String × Bool) := [$validEntries,*]))
     elabCommand (← `(
-      /-- The files with a strict-mode expectation, as `(file name, text, expected outcome)`. -/
+      /-- The files with an expectation for the strict reading, as `(file name, text, expected outcome)`. -/
       def $strictCorpusId : List (String × String × Bool) := [$strictEntries,*]))
     elabCommand (← `(
       /-- The expectation holds for every entry of the corpus list. -/
@@ -239,7 +240,7 @@ def elabJsonSpecTests : CommandElab
     elabCommand (← `(
       /-- The expectation holds for every entry of the strict corpus list. -/
       theorem $allCasesStrictId : ∀ p ∈ $strictCorpusId,
-          ((∃ v, JsonSpec.JsonText .strict JsonSpec.Limits.none p.2.1.toList v) ↔ p.2.2 = true) :=
+          ((∃ v, JsonSpec.StrictText JsonSpec.Limits.none p.2.1.toList v) ↔ p.2.2 = true) :=
         $proof))
     let partMsg :=
       if heavy then m!" (files set apart as heavy: {cases.size})"
@@ -248,8 +249,8 @@ def elabJsonSpecTests : CommandElab
             heavy files set apart)"
         | none => m!" (the heavy files set apart)"
     logInfo m!"json_spec_tests: {fileNames.size} files in '{dirPath}'{partMsg}: \
-      {cases.size + nStrict} theorems generated ({cases.size} in liberal mode, {nStrict} in \
-      strict mode), {skipped.size} files skipped (not valid UTF-8), {tooLarge.size} skipped \
+      {cases.size + nStrict} theorems generated ({cases.size} of validity, {nStrict} of \
+      the strict reading), {skipped.size} files skipped (not valid UTF-8), {tooLarge.size} skipped \
       (too large), {unknown.size} files without expectation"
   | _ => throwUnsupportedSyntax
 

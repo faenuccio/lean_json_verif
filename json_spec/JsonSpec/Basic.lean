@@ -1,46 +1,24 @@
 /-
 # The inherent notion of JSON (RFC 8259): preliminaries
 
-This library formalises the grammar of RFC 8259 and the values denoted by JSON texts,
-independently of any implementation. A JSON text is modelled as a `List Char`, that is, a finite
+This library formalises the grammar of RFC 8259, what JSON texts say and the values that software
+makes of them, independently of any implementation. A JSON text is modelled as a `List Char`, that is, a finite
 sequence of Unicode scalar values (RFC 8259 §8.1 prescribes the UTF-8 encoding for interchange;
 the encoding is outside the scope of the grammar).
 
-This file introduces the two parameters of the specification.
+This file introduces the one parameter of the grammar, the *limits*: the bounds that an
+implementation may place on numbers. "This specification allows implementations to set limits on the
+range and precision of numbers accepted." (§6; §9 repeats it: "An implementation may set limits on
+the range and precision of numbers.")
 
-* The *mode* records how the two points that the RFC leaves undetermined are treated: the value
-  of an unpaired surrogate escape (§8.2) and the value of an object whose member names are not
-  unique (§4). In `strict` mode such texts are excluded; in `liberal` mode they are admitted and
-  their value is undetermined (any admissible value may be chosen).
-* The *limits* record the bounds that an implementation may place on numbers: "This specification
-  allows implementations to set limits on the range and precision of numbers accepted." (§6; §9
-  repeats it: "An implementation may set limits on the range and precision of numbers.")
+**What has to be read.** `Limits`, `Limits.none` and `Limits.within`. The rest compares limits with
+one another, and serves the proofs.
 -/
 module
 
 @[expose] public section
 
 namespace JsonSpec
-
-/-- The treatment of the points left undetermined by RFC 8259 (see the file header). -/
-inductive Mode where
-  | strict
-  | liberal
-  deriving DecidableEq, Repr
-
-/-- `Mode.Le m m'` holds when every text admitted in mode `m` is admitted in mode `m'`. -/
-def Mode.Le : Mode → Mode → Prop
-  | .strict, _ => True
-  | .liberal, .liberal => True
-  | .liberal, .strict => False
-
-theorem Mode.Le.refl (m : Mode) : Mode.Le m m := by cases m <;> trivial
-
-theorem Mode.le_liberal (m : Mode) : Mode.Le m .liberal := by cases m <;> trivial
-
-theorem Mode.eq_liberal_of_le {m m' : Mode} (h : Mode.Le m m') (hm : m = .liberal) :
-    m' = .liberal := by
-  subst hm; cases m' <;> simp_all [Mode.Le]
 
 /-- Limits that an implementation places on the numbers it accepts (RFC 8259 §6): `maxExp`
 bounds the value of an exponent part without minus sign, `maxFrac` bounds the number of digits

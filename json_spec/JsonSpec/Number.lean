@@ -37,7 +37,8 @@ and `Limits.within` of `JsonSpec.Basic`. The last section shows how the decimal 
 -/
 module
 
-public import JsonSpec.Value
+public import JsonSpec.Basic
+public import JsonSpec.Decimal
 public import JsonSpec.Chars
 
 @[expose] public section

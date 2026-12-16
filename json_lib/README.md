@@ -39,8 +39,9 @@ The opt-in module is compiled with the library but not imported by the root modu
 ## What is verified
 
 The theorems of `JsonLibVerif` concern `Json.parse` and `Json.compress`: the parser accepts
-exactly the JSON texts of the RFC, within its limits on numbers, and returns a datum denoting the
-value of the text; the compact printer writes a text of the strict grammar denoting its datum;
+exactly the JSON texts of the RFC, within its limits on numbers, and returns the value of the
+text, where each lone surrogate is read as U+FFFD and of several members with the same name the last is
+kept; the compact printer writes a text that contains neither, with the value of its datum;
 and parsing the printed text gives back an equivalent datum. The indented printers, the `ToJson` and
 `FromJson` instances and deriving handlers, the `json%` notation, the streams and the
 conversions of `JsonLib.Interop` are not the subject of theorems.

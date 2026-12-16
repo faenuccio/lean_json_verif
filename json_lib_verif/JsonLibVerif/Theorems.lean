@@ -1,21 +1,29 @@
 /-
 # The main theorems
 
-The statements below relate the parser `parse` and the printer `compress` of `JsonLib` to the grammar of RFC 8259 as formalised in `JsonSpec`. They are
-stated here first; their proofs are developed in the other files of this library and assembled
-here.
+The statements below relate the parser `parse` and the printer `compress` of `JsonLib` to RFC 8259
+(Request for Comments 8259) as formalised in `JsonSpec`. Their proofs are developed in the other files
+of this library and assembled here.
+
+The specification speaks in two steps. A JSON text *says* one thing, a `Content`, in which lone
+surrogates and repeated names are retained. A *policy* makes an ordinary value of it. The policy of this
+library is `implPolicy`: each lone surrogate is replaced by U+FFFD, and the last of several members with
+the same name is kept. For every text there is at most one `v` with
+`HasValue implPolicy implLimits s.toList v` (`JsonSpec.HasValue.unique`), so the theorems leave the
+parser no freedom but the order in which the members of an object are listed, which `Value.Equiv`
+disregards, and the representation of numbers, which `Json.toValue` disregards (see below).
 
 Reading guide.
 
-* **T1** `parse_sound`: whatever the parser accepts is a JSON text, within the implementation's
-  limits, denoting exactly the value of the returned datum (in the liberal reading of the RFC, since
-  the parser admits unpaired surrogate escapes and repeated names). Its contrapositive **T1'**
+* **T1** `parse_sound`: whatever the parser accepts is a JSON text within the implementation's limits,
+  and the returned datum has the value that `implPolicy` gives to the text. Its contrapositive **T1'**
   `parse_error_of_not_isJsonText` is the statement that the parser rejects every invalid text.
 * **T2** `parse_ok_of_isJsonText`: the parser accepts every JSON text within the limits.
-* **T3** `parse_equiv_of_strict`: on a text of the strict grammar, the parsed datum denotes the
-  value that the text denotes, up to `Value.Equiv`.
-* **T4** `compress_jsonText`: the printer produces a text of the strict grammar denoting the
-  datum; the text uses no positive exponent and has no more fraction digits than characters,
+* **T3** `parse_equiv_of_hasValue`: if the text has the value `v` under `implPolicy`, within any limits,
+  then the parsed datum has the value `v`. In particular (**T3'**, `parse_equiv_of_strict`) on a text
+  without lone surrogates and repeated names it has the value that every policy gives to the text.
+* **T4** `compress_strictText`: the text that the printer writes has, in the strict reading, exactly the
+  value of the datum; it uses no positive exponent and has no more fraction digits than characters,
   which is how the limits in the statement are to be read.
 * **T5** `parse_compress`: printing and parsing back yields an equivalent datum, for every datum
   whose printed text fits the implementation's limits.
@@ -43,16 +51,19 @@ namespace Verif
 
 open JsonSpec JsonLib
 
-/-- **T1**, soundness of the parser. -/
+/-- **T1**, soundness of the parser: the returned datum has the value that the policy `implPolicy` gives
+to the text, up to the order of the members of objects. -/
 theorem parse_sound (s : String) (j : JsonLib.Json) (h : parse s = .ok j) :
-    JsonText .liberal implLimits s.toList j.toValue ∧ j.WF :=
+    (∃ v, HasValue implPolicy implLimits s.toList v ∧ Value.Equiv j.toValue v) ∧ j.WF :=
   parse_sound' s j h
 
 /-- **T1'**: the parser rejects every text that is not a JSON text within the limits. -/
 theorem parse_error_of_not_isJsonText (s : String) (h : ¬ IsJsonText implLimits s.toList) :
     ∃ msg, parse s = .error msg := by
   match hp : parse s with
-  | .ok j => exact absurd ⟨_, (parse_sound s j hp).1⟩ h
+  | .ok j =>
+    obtain ⟨⟨_, hv, _⟩, _⟩ := parse_sound s j hp
+    exact absurd hv.isJsonText h
   | .error msg => exact ⟨msg, rfl⟩
 
 /-- **T1''**: the parser rejects every text that is not a JSON text of RFC 8259 at all. -/
@@ -65,31 +76,35 @@ theorem parse_ok_of_isJsonText (cs : List Char) (h : IsJsonText implLimits cs) :
     ∃ j, parse (String.ofList cs) = .ok j :=
   parse_ok_of_isJsonText' cs h
 
-/-- **T3**, determinacy on the strict grammar: the parsed datum denotes the value of the text. -/
+/-- **T3**, determinacy: the parsed datum has *the* value that `implPolicy` gives to the text. The
+limits `L` need not be those of the implementation. -/
+theorem parse_equiv_of_hasValue {L : Limits} {cs : List Char} {v : Value} {j : JsonLib.Json}
+    (h : HasValue implPolicy L cs v) (hp : parse (String.ofList cs) = .ok j) :
+    Value.Equiv j.toValue v := by
+  obtain ⟨⟨v', hv', he⟩, -⟩ := parse_sound _ j hp
+  rw [String.toList_ofList] at hv'
+  exact hv'.unique h ▸ he
+
+/-- **T3'**: on a text that has a value in the strict reading, the parsed datum has that value. -/
 theorem parse_equiv_of_strict {L : Limits} {cs : List Char} {v : Value} {j : JsonLib.Json}
-    (h : JsonText .strict L cs v) (hp : parse (String.ofList cs) = .ok j) :
-    Value.Equiv j.toValue v :=
-  parse_equiv_of_strict' h hp
+    (h : StrictText L cs v) (hp : parse (String.ofList cs) = .ok j) : Value.Equiv j.toValue v :=
+  parse_equiv_of_hasValue (h.hasValue implPolicy) hp
 
 /-- **T4**, validity of the printer. The limits `⟨some 0, some (compress j).length⟩` record that
 the printed text contains no exponent part without minus sign, and, trivially, no more fraction
 digits than characters. -/
-theorem compress_jsonText (j : JsonLib.Json) (hj : j.WF) :
-    ∃ v, JsonText .strict ⟨some 0, some (compress j).length⟩ (compress j).toList v ∧
-      Value.Equiv v j.toValue :=
-  compress_jsonText' j hj
+theorem compress_strictText (j : JsonLib.Json) (hj : j.WF) :
+    StrictText ⟨some 0, some (compress j).length⟩ (compress j).toList j.toValue :=
+  compress_strictText' j hj
 
-/-- **T4'**: the printed text is a JSON text of RFC 8259 (strict grammar, no limits). -/
-theorem compress_jsonText_none (j : JsonLib.Json) (hj : j.WF) :
-    ∃ v, JsonText .strict Limits.none (compress j).toList v ∧ Value.Equiv v j.toValue :=
-  let ⟨v, hv, he⟩ := compress_jsonText j hj
-  ⟨v, JsonText.of_limits hv, he⟩
+/-- **T4'**: the same without limits. -/
+theorem compress_strictText_none (j : JsonLib.Json) (hj : j.WF) :
+    StrictText Limits.none (compress j).toList j.toValue :=
+  (compress_strictText j hj).of_limits
 
-/-- **T4''**: the printed text is a JSON text in the sense of `IsJsonText`. -/
-theorem compress_isJsonText (j : JsonLib.Json) (hj : j.WF) :
-    IsJsonText Limits.none (compress j).toList :=
-  let ⟨v, hv, _⟩ := compress_jsonText_none j hj
-  ⟨v, JsonText.liberal_of_strict hv⟩
+/-- **T4''**: the printed text is a JSON text of RFC 8259, also when the datum is not well-formed. -/
+theorem compress_isJsonText (j : JsonLib.Json) : IsJsonText Limits.none (compress j).toList :=
+  ⟨_, (compress_jsonText' j).of_limits⟩
 
 /-- **T5**, the round trip: parsing the printed text of a well-formed datum succeeds and yields
 an equivalent datum, provided the printed text fits the limits of the parser (a text of at most
@@ -98,17 +113,15 @@ a positive exponent). -/
 theorem parse_compress (j : JsonLib.Json) (hj : j.WF)
     (hlen : (compress j).length ≤ USize.size) :
     ∃ j', parse (compress j) = .ok j' ∧ Value.Equiv j'.toValue j.toValue := by
-  obtain ⟨v, hv, heq⟩ := compress_jsonText j hj
+  have hv := compress_strictText j hj
   have hweaker : Limits.Weaker ⟨some 0, some (compress j).length⟩ implLimits := by
     refine ⟨fun n hn => ?_, fun n hn => ?_⟩
     · exact Limits.within_some.mpr (by have := Limits.within_some.mp hn; omega)
     · exact Limits.within_some.mpr (by have := Limits.within_some.mp hn; omega)
-  have hv' : JsonText .liberal implLimits (compress j).toList v :=
-    JsonText.weaken (Mode.Le.refl _) hweaker hv.liberal_of_strict
-  obtain ⟨j', hj'⟩ := parse_ok_of_isJsonText (compress j).toList ⟨v, hv'⟩
-  have heqv := (parse_equiv_of_strict hv hj').trans heq
+  obtain ⟨j', hj'⟩ := parse_ok_of_isJsonText (compress j).toList (hv.weaken hweaker).isJsonText
+  have he := parse_equiv_of_strict hv hj'
   rw [String.ofList_toList] at hj'
-  exact ⟨j', hj', heqv⟩
+  exact ⟨j', hj', he⟩
 
 /-- **The exact number** that the parser returns. If `ns` is a number text within the limits, with
 the minus sign `neg`, the integer digits `int`, the fraction digits `frac` and the signed exponent

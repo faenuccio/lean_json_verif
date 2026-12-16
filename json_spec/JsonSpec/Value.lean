@@ -1,27 +1,30 @@
 /-
 # JSON values and their equivalence
 
-A JSON value (RFC 8259 §3) is `null`, `false`, `true`, a number, a string, an array or an
-object. Numbers are represented exactly, as decimals `coefficient · 10^exponent` in lowest terms
-(`JsonSpec.Decimal`), so that equal numbers are equal values (§6 permits implementations to limit
-range and precision, but the grammar itself does not); strings are sequences of scalar values;
-arrays are lists of values; objects are lists of name/value pairs.
-The grammar (`JsonSpec.Grammar`) only produces objects whose names are pairwise distinct
-(`JsonText.namesDistinct`, in `JsonSpec.Properties`), and the order of the members of an object is
+A value is what software usually returns for a JSON text: `null`, `false`, `true`, a number, a string,
+an array or an object (RFC 8259 §3). In comparison with the type `Content`, which represents what a
+text says, the strings are sequences of characters (Unicode scalar values) and not of code units, and
+objects are used as maps from names to values. A content becomes a value under a policy
+(`JsonSpec.Policy`), and the names within every object of the value are then distinct
+(`Content.value?_namesDistinct`, in `JsonSpec.Properties`).
+
+Numbers are represented exactly, as decimals `coefficient · 10^exponent` in lowest terms
+(`JsonSpec.Decimal`), so that equal numbers are equal values. The order of the members of an object is
 immaterial (§1: "An object is an unordered collection of zero or more name/value pairs"), which is
 expressed by the equivalence `Value.Equiv`.
+
+**What has to be read.** `Value`, `names`, `Value.lookup`, `Value.Equiv`.
 -/
 module
 
-public import JsonSpec.Basic
 public import JsonSpec.Decimal
 
 @[expose] public section
 
 namespace JsonSpec
 
-/-- A JSON value. Object members are listed with their names; the grammar produces lists with
-pairwise distinct names, in the textual order of the members. -/
+/-- A JSON value. The members of an object are listed with their names, which are pairwise distinct in
+every value that a text has. -/
 inductive Value where
   | null
   | bool (b : Bool)
@@ -30,6 +33,9 @@ inductive Value where
   | array (elems : List Value)
   | object (members : List (List Char × Value))
   deriving Inhabited
+
+/-- The names of a member list. -/
+def names (ms : List (List Char × Value)) : List (List Char) := ms.map (·.1)
 
 namespace Value
 
@@ -99,7 +105,7 @@ theorem inductionOn {motive : Value → Prop} (v : Value)
 rational numbers they denote, `Decimal.toRat_inj`), arrays are compared element by element, and
 objects as finite maps from names to values. It is meant for values in which the names within
 every object are distinct (`Value.NamesDistinct`, in `JsonSpec.Properties`), as they are in every
-value that a JSON text denotes; for these the order of the members is immaterial
+value that a JSON text has; for these the order of the members is immaterial
 (`Value.equiv_of_perm`). The type `Value` also contains objects with repeated names. Of such an
 object `Equiv` sees only the first member with each name, the one that `lookup` finds, and ignores
 the others: `{"a": 1, "a": 2}`, as an element of `Value`, is equivalent to `{"a": 1}`. -/

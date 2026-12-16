@@ -3,8 +3,9 @@
 
 The theorems of this library compare the data of the implementation, `JsonLib.Json`, with the
 values of the specification, `JsonSpec.Value`. This file provides the translation `toValue`, the
-well-formedness predicate `WF` on the tree maps that represent objects, and the numeric limits
-`implLimits` that the implementation imposes.
+well-formedness predicate `WF` on the tree maps that represent objects, the numeric limits
+`implLimits` that the implementation imposes, and the policy `implPolicy` by which it treats lone
+surrogates and repeated names.
 -/
 module
 
@@ -26,6 +27,12 @@ open JsonSpec
 fraction part of more than `USize.size` digits (`numWithDecimals`, "too many decimals") and a
 non-negative exponent above `JsonLib.JsonNumber.maxExponent` (`exponent`, "exp too large"). -/
 def implLimits : Limits := ⟨some JsonLib.JsonNumber.maxExponent, some USize.size⟩
+
+/-- What the parser does where RFC 8259 observes that software differs: each lone surrogate is
+replaced by U+FFFD (§8.2), and of the members of an object with the same name the last is kept (§4).
+The names are compared after the replacement. See `JsonSpec.Policy` for the consequences; in
+particular `{"\uD800": 1, "\uDC00": 2}` is read as an object with one member. -/
+def implPolicy : Policy := ⟨.replace, .keepLast⟩
 
 end Verif
 
@@ -49,7 +56,7 @@ namespace JsonLib.Json
 
 open JsonSpec
 
-/-- The value denoted by a datum of the implementation. A number `⟨m, e⟩` of `JsonLib.JsonNumber`
+/-- The value of a datum of the implementation. A number `⟨m, e⟩` of `JsonLib.JsonNumber`
 denotes `m · 10^(−e)` (`JsonLib.JsonNumber.toDecimal`); a string is taken to its list of scalar
 values; the members of an object are those of its tree map, in the order of `toList`, that is,
 in increasing order of the keys. -/

@@ -7,23 +7,23 @@ consumes, and returns the accumulated text. A character is copied verbatim when 
 U+0020, and a reverse solidus starts an escape, read by the parser's `escapedChar` (which in
 turn uses `hexChar` and `finishSurrogatePair`). Raw control characters below U+0020 are rejected.
 
-This file verifies `strCore` against `JsonSpec.CharsText` and `str` against
-`JsonSpec.StringText` (RFC 8259 §7, see `JsonSpec.Chars`), in the two directions:
+This file verifies `strCore` against `JsonSpec.CharsText` (RFC 8259 §7, see `JsonSpec.Chars`), in the
+two directions:
 
-* soundness (`strCore_sound`, `str_sound`): whatever `str` accepts is a `string` production of
-  the liberal grammar denoting the returned text;
-* completeness (`strCore_complete`, `str_complete`): every `string` production is accepted, and
-  in strict mode the returned text is the denoted one.
+* soundness (`strCore_sound`, `str_sound`): whatever `str` accepts is the inside of a `string`
+  production, and the returned text is what the policy `LoneSurrogates.replace` makes of its code
+  units: each lone surrogate is replaced by U+FFFD;
+* completeness (`strCore_complete`, `str_complete`): the inside of every `string` production is
+  accepted.
 
-The asymmetry between the two modes comes from unpaired UTF-16 (Unicode Transformation Format,
-16-bit) surrogate escapes. The grammar of RFC 8259 admits them only in liberal mode, where they
-denote an *arbitrary* scalar value (§8.2); the parser always accepts them and always returns
-U+FFFD, which is one of the admitted denotations. Hence soundness holds in liberal mode, and
-completeness holds in every mode but pins down the returned text only in strict mode. The
-parser never fails on an unpaired surrogate: `escapedChar` runs `finishSurrogatePair` inside
-`attempt`, which consumes nothing when it fails, so after a lone high surrogate the following
-escape is re-read from the start (a lone high surrogate escape followed by a complete pair
-yields U+FFFD followed by the scalar value of the pair).
+The grammar reads a string one `char` at a time, each escape `\uXXXX` being one code unit. The parser
+reads the two escapes of a surrogate pair together, since it returns characters. The relation
+`CharsRead` follows the parser: it has one rule for a pair, and one for each kind of lone surrogate.
+That it says the same as the grammar followed by the policy is `CharsRead.charsText` and
+`exists_charsRead`. The parser never fails on a lone surrogate: `escapedChar` runs
+`finishSurrogatePair` inside `attempt`, which consumes nothing when it fails, so after a lone high
+surrogate the following escape is re-read from the start (a lone high surrogate escape followed by a
+complete pair yields U+FFFD followed by the character of the pair).
 
 The specifications are Hoare triples for `Std.Internal.Parsec` (see `JsonLibVerif.Parsec.WP`)
 whose pre- and postconditions speak about the remaining input `rest it : List Char`
@@ -35,7 +35,8 @@ Structure:
   value (`JsonSpec.hexVal`);
 * `Spec.finishSurrogatePair_not`, `Spec.finishSurrogatePair_escape` and the two-sided
   `Spec.finishSurrogatePair_strong`: the continuation of a surrogate pair, which succeeds exactly
-  on a low surrogate escape (`JsonSpec.StartsWithLowSurrogateEscape`);
+  on a low surrogate escape (`StartsWithLowSurrogateEscape`);
+* `CharsRead`: what the parser returns for the inside of a string;
 * `EscapeDenotes`, `escapedChar_sound` and the five `escapedChar_complete_*` lemmas: one `char`
   production after the reverse solidus;
 * `strCore_sound`, `strCore_complete` and the corollaries `str_sound`, `str_complete`.
@@ -48,6 +49,7 @@ module
 
 public import JsonLibVerif.Parsec.Rest
 public import JsonLib.Parser
+public import JsonSpec.Policy
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
 import all Init.Data.Repr
@@ -287,6 +289,10 @@ theorem isLowSurrogate_hex4_iff {a b c d : Char} (ha : IsHexDig a) (hb : IsHexDi
       · exact hexVal_D
     unfold IsLowSurrogate
     omega
+
+/-- The text begins with a low surrogate escape. -/
+def StartsWithLowSurrogateEscape (cs : List Char) : Prop :=
+  ∃ n, IsLowSurrogate n ∧ UEscape (cs.take 6) n
 
 /-- A text begins with a low surrogate escape exactly when it begins with the six characters of
 such an escape. -/
@@ -550,7 +556,7 @@ theorem Spec.attempt_finishSurrogatePair (v : UInt16) (hv : IsHighSurrogate v.to
     (cs : List Char) :
     ⦃fun it => rest it = cs⦄
       (Std.Internal.Parsec.attempt (JsonLib.Json.Parser.finishSurrogatePair v) <|>
-        pure '�')
+        pure '\uFFFD')
       ⦃fun c it' => (∃ u₂ lo, cs = u₂ ++ rest it' ∧ UEscape u₂ lo ∧ IsLowSurrogate lo ∧
           c = Char.ofNat (surrogateVal v.toNat lo)) ∨
           (rest it' = cs ∧ ¬ StartsWithLowSurrogateEscape cs)⦄ := by
@@ -598,20 +604,153 @@ theorem Spec.finishSurrogatePair_strong (v : UInt16) (hv : IsHighSurrogate v.toN
     | error it' e => intro _; exact hs
 
 
+/-! ## What the parser returns for the inside of a string -/
+
+/-- `CharsRead cs t`: the parser reads the inside `cs` of a string as the characters `t`. The rules are
+those of `JsonSpec.CharText`, except that a surrogate pair is read at once, and that a surrogate escape
+which is not part of a pair gives U+FFFD. -/
+inductive CharsRead : List Char → List Char → Prop
+  | nil : CharsRead [] []
+  | unescaped {c : Char} {cs t : List Char} (h : IsUnescaped c) (ih : CharsRead cs t) :
+      CharsRead (c :: cs) (c :: t)
+  | escape {e c : Char} {cs t : List Char} (h : SimpleEscape e c) (ih : CharsRead cs t) :
+      CharsRead ('\\' :: e :: cs) (c :: t)
+  | unicode {u cs t : List Char} {n : Nat} (h : UEscape u n) (hn : ¬ IsSurrogate n)
+      (ih : CharsRead cs t) : CharsRead (u ++ cs) (Char.ofNat n :: t)
+  | pair {u₁ u₂ cs t : List Char} {hi lo : Nat} (h₁ : UEscape u₁ hi) (h₂ : UEscape u₂ lo)
+      (hhi : IsHighSurrogate hi) (hlo : IsLowSurrogate lo) (ih : CharsRead cs t) :
+      CharsRead (u₁ ++ u₂ ++ cs) (Char.ofNat (surrogateVal hi lo) :: t)
+  | loneHigh {u cs t : List Char} {hi : Nat} (h : UEscape u hi) (hhi : IsHighSurrogate hi)
+      (hnot : ¬ StartsWithLowSurrogateEscape cs) (ih : CharsRead cs t) :
+      CharsRead (u ++ cs) ('\uFFFD' :: t)
+  | loneLow {u cs t : List Char} {lo : Nat} (h : UEscape u lo) (hlo : IsLowSurrogate lo)
+      (ih : CharsRead cs t) : CharsRead (u ++ cs) ('\uFFFD' :: t)
+
+/-- If the first code unit of the inside of a string is a low surrogate, then the text begins with its
+escape: the encoding of a character does not begin with a low surrogate. -/
+theorem head_not_low {cs : List Char} {us : List UInt16} (h : CharsText cs us)
+    (hnot : ¬ StartsWithLowSurrogateEscape cs) :
+    ∀ v, us.head? = some v → ¬ IsLowSurrogate v.toNat := by
+  have enc (c : Char) (us : List UInt16) :
+      ∀ v, (utf16 c ++ us).head? = some v → ¬ IsLowSurrogate v.toNat := by
+    intro v hv
+    rcases utf16_cases c with ⟨u, hu, -, e⟩ | ⟨u, w, hu, -, -, e⟩ <;> rw [e] at hv <;> cases hv
+    · exact (not_high_of_not_isSurrogate hu).2
+    · exact hu.not_low
+  cases h with
+  | nil => exact fun _ hv => nomatch hv
+  | cons h _ =>
+    cases h with
+    | unescaped _ => exact enc _ _
+    | escape _ => exact enc _ _
+    | unicode h =>
+      intro v hv hlo
+      cases hv
+      rw [h.toNat_ofNat] at hlo
+      refine hnot ⟨_, hlo, ?_⟩
+      rwa [← h.length_eq, List.take_left]
+
+/-- What the parser returns is what the policy `replace` makes of the code units that the grammar
+assigns. -/
+theorem CharsRead.charsText {cs t : List Char} (h : CharsRead cs t) :
+    ∃ us, CharsText cs us ∧ LoneSurrogates.replace.apply us = some t := by
+  have step {us us' : List UInt16} {c : Char} {t : List Char}
+      (h : LoneSurrogates.replace.apply us = some t) (e : characters us' = some c :: characters us) :
+      LoneSurrogates.replace.apply us' = some (c :: t) := by
+    simp only [LoneSurrogates.apply, Option.some.injEq] at h ⊢
+    rw [e, List.map_cons, h, Option.getD_some]
+  have lone {us us' : List UInt16} {t : List Char}
+      (h : LoneSurrogates.replace.apply us = some t) (e : characters us' = none :: characters us) :
+      LoneSurrogates.replace.apply us' = some ('\uFFFD' :: t) := by
+    simp only [LoneSurrogates.apply, Option.some.injEq] at h ⊢
+    rw [e, List.map_cons, h, Option.getD_none]
+  induction h with
+  | nil => exact ⟨[], .nil, rfl⟩
+  | unescaped h _ ih =>
+    obtain ⟨us, hus, ht⟩ := ih
+    exact ⟨_, .unescaped h hus, step ht (characters_utf16_append _ us)⟩
+  | escape h _ ih =>
+    obtain ⟨us, hus, ht⟩ := ih
+    exact ⟨_, .escape h hus, step ht (characters_utf16_append _ us)⟩
+  | unicode h hn _ ih =>
+    obtain ⟨us, hus, ht⟩ := ih
+    have e := h.toNat_ofNat
+    have := step ht (characters_scalar (e.symm ▸ hn) us)
+    rw [e] at this
+    exact ⟨_, .unicode h hus, this⟩
+  | @pair _ _ _ _ hi lo h₁ h₂ hhi hlo _ ih =>
+    obtain ⟨us, hus, ht⟩ := ih
+    have e₁ := h₁.toNat_ofNat
+    have e₂ := h₂.toNat_ofNat
+    have hp := characters_pair (u := .ofNat hi) (v := .ofNat lo) (by rwa [e₁]) (by rwa [e₂]) us
+    rw [e₁, e₂] at hp
+    have := step ht hp
+    refine ⟨_, ?_, this⟩
+    rw [List.append_assoc]
+    exact .unicode h₁ (.unicode h₂ hus)
+  | loneHigh h hhi hnot _ ih =>
+    obtain ⟨us, hus, ht⟩ := ih
+    exact ⟨_, .unicode h hus,
+      lone ht (characters_loneHigh (h.toNat_ofNat.symm ▸ hhi) (head_not_low hus hnot))⟩
+  | loneLow h hlo _ ih =>
+    obtain ⟨us, hus, ht⟩ := ih
+    exact ⟨_, .unicode h hus, lone ht (characters_loneLow (h.toNat_ofNat.symm ▸ hlo) us)⟩
+
+/-- Every sequence of `char` productions is read by the rules of `CharsRead`. The induction is on the
+length, since a pair is read at once. -/
+theorem exists_charsRead {cs : List Char} {us : List UInt16} (h : CharsText cs us) :
+    ∃ t, CharsRead cs t := by
+  suffices H : ∀ n cs us, cs.length ≤ n → CharsText cs us → ∃ t, CharsRead cs t from
+    H _ _ _ (Nat.le_refl _) h
+  intro n
+  induction n with
+  | zero =>
+    intro cs us hn _
+    obtain rfl := List.eq_nil_of_length_eq_zero (Nat.le_zero.1 hn)
+    exact ⟨[], .nil⟩
+  | succ n ih =>
+    intro cs us hn h
+    cases h with
+    | nil => exact ⟨[], .nil⟩
+    | @cons x y _ _ hx hy =>
+      rw [List.length_append] at hn
+      cases hx with
+      | unescaped hc =>
+        obtain ⟨t, ht⟩ := ih y _ (by simp only [List.length_singleton] at hn; omega) hy
+        exact ⟨_, .unescaped hc ht⟩
+      | escape he =>
+        obtain ⟨t, ht⟩ := ih y _ (by simp only [List.length_cons] at hn; omega) hy
+        exact ⟨_, .escape he ht⟩
+      | @unicode _ m hu =>
+        have hx6 := hu.length_eq
+        obtain ⟨t, ht⟩ := ih y _ (by omega) hy
+        by_cases hhi : IsHighSurrogate m
+        · by_cases hlow : StartsWithLowSurrogateEscape y
+          · obtain ⟨lo, hlo, hu'⟩ := hlow
+            rw [← List.take_append_drop 6 y] at hy
+            obtain ⟨_, -, hy'⟩ := (charsText_unicode_iff hu').mp hy
+            obtain ⟨t', ht'⟩ := ih (y.drop 6) _ (by rw [List.length_drop]; omega) hy'
+            have := CharsRead.pair hu hu' hhi hlo ht'
+            rw [List.append_assoc, List.take_append_drop] at this
+            exact ⟨_, this⟩
+          · exact ⟨_, .loneHigh hu hhi hlow ht⟩
+        · by_cases hlo : IsLowSurrogate m
+          · exact ⟨_, .loneLow hu hlo ht⟩
+          · exact ⟨_, .unicode hu (not_isSurrogate hhi hlo) ht⟩
+
 /-! ## One escape
 
-`escapedChar` reads the text of one `char` production after the reverse solidus that `strCore`
-has already consumed. Its soundness is stated through `EscapeDenotes`, which packages the
-extension of a derivation by one `char`: the awkward part is the constructor `CharsText.loneHigh`,
-whose side condition `¬ StartsWithLowSurrogateEscape` mentions the text that *follows* the
-escape, and which therefore cannot be expressed by looking at the consumed text alone. -/
+`escapedChar` reads the text of one `char` production, or of the two of a surrogate pair, after the
+reverse solidus that `strCore` has already consumed. Its soundness is stated through `EscapeDenotes`,
+which packages the extension of a derivation by one character: the awkward part is the rule
+`CharsRead.loneHigh`, whose side condition `¬ StartsWithLowSurrogateEscape` mentions the text that
+*follows* the escape, and which therefore cannot be expressed by looking at the consumed text alone. -/
 
 /-- `EscapeDenotes u c follow` states that the text `'\\' :: u`, in a context where `follow` comes
-after it, is one `char` production of the liberal grammar denoting `c`: it extends every
-derivation of a prefix of `follow` by the character `c`. -/
+after it, is read as the character `c`: it extends every derivation of a prefix of `follow` by
+`c`. -/
 def EscapeDenotes (u : List Char) (c : Char) (follow : List Char) : Prop :=
-  ∀ tl t, tl <+: follow → CharsText .liberal tl t →
-    CharsText .liberal ('\\' :: (u ++ tl)) (c :: t)
+  ∀ tl t, tl <+: follow → CharsRead tl t → CharsRead ('\\' :: (u ++ tl)) (c :: t)
 
 /-- The four digits read by the `\uXXXX` branch, extracted from the verification conditions of
 the four calls to `hexChar`. -/
@@ -674,7 +813,7 @@ theorem startsWithLowSurrogateEscape_mono {l₁ l₂ : List Char} (h : l₁ <+: 
 /-! ### The five ways of extending a derivation by one `char` -/
 
 private theorem escapeDenotes_simple {e c : Char} (h : SimpleEscape e c) (follow : List Char) :
-    EscapeDenotes [e] c follow := fun _ _ _ ht => CharsText.escape h ht
+    EscapeDenotes [e] c follow := fun _ _ _ ht => CharsRead.escape h ht
 
 private theorem escapeDenotes_unicode {a b c d : Char} {n : Nat} {ch : Char}
     (hu : UEscape ['\\', 'u', a, b, c, d] n) (hns : ¬ IsSurrogate n)
@@ -682,7 +821,7 @@ private theorem escapeDenotes_unicode {a b c d : Char} {n : Nat} {ch : Char}
     EscapeDenotes ['u', a, b, c, d] ch follow := by
   intro tl t _ ht
   rw [hch]
-  exact CharsText.unicode hu hns ht
+  exact CharsRead.unicode hu hns ht
 
 private theorem escapeDenotes_pair {a b c d : Char} {u₂ : List Char} {hi lo : Nat} {ch : Char}
     (h₁ : UEscape ['\\', 'u', a, b, c, d] hi) (h₂ : UEscape u₂ lo)
@@ -691,21 +830,21 @@ private theorem escapeDenotes_pair {a b c d : Char} {u₂ : List Char} {hi lo : 
     EscapeDenotes (['u', a, b, c, d] ++ u₂) ch follow := by
   intro tl t _ ht
   rw [hch]
-  have h := CharsText.pair h₁ h₂ hhi hlo ht
+  have h := CharsRead.pair h₁ h₂ hhi hlo ht
   simpa using h
 
-private theorem escapeDenotes_loneHigh {a b c d : Char} {hi : Nat} (ch : Char)
+private theorem escapeDenotes_loneHigh {a b c d : Char} {hi : Nat}
     (h : UEscape ['\\', 'u', a, b, c, d] hi) (hhi : IsHighSurrogate hi)
     {follow : List Char} (hnot : ¬ StartsWithLowSurrogateEscape follow) :
-    EscapeDenotes ['u', a, b, c, d] ch follow := fun _ _ hpre ht =>
-  CharsText.loneHigh rfl h hhi (fun hs => hnot (startsWithLowSurrogateEscape_mono hpre hs)) ht
+    EscapeDenotes ['u', a, b, c, d] '\uFFFD' follow := fun _ _ hpre ht =>
+  CharsRead.loneHigh h hhi (fun hs => hnot (startsWithLowSurrogateEscape_mono hpre hs)) ht
 
-private theorem escapeDenotes_loneLow {a b c d : Char} {lo : Nat} (ch : Char)
+private theorem escapeDenotes_loneLow {a b c d : Char} {lo : Nat}
     (h : UEscape ['\\', 'u', a, b, c, d] lo) (hlo : IsLowSurrogate lo) (follow : List Char) :
-    EscapeDenotes ['u', a, b, c, d] ch follow := fun _ _ _ ht => CharsText.loneLow rfl h hlo ht
+    EscapeDenotes ['u', a, b, c, d] '\uFFFD' follow := fun _ _ _ ht => CharsRead.loneLow h hlo ht
 
-/-- `escapedChar` consumes the text of one `char` production (after the reverse solidus) and
-returns a character it denotes in the liberal grammar. -/
+/-- `escapedChar` consumes the text of one escape, or of the two of a surrogate pair (after the first
+reverse solidus), and returns the character as which it is read. -/
 theorem escapedChar_sound (cs : List Char) :
     ⦃fun it => rest it = cs⦄ JsonLib.Json.Parser.escapedChar
       ⦃fun c it' => ∃ u, cs = u ++ rest it' ∧ EscapeDenotes u c (rest it'); fun _ _ => True⦄ := by
@@ -733,7 +872,7 @@ theorem escapedChar_sound (cs : List Char) :
   · have hcs := ‹_ :: rest _ = cs›
     obtain ⟨a, b, c, d, hchain, hu, hval⟩ :=
       hexFour (u1 := u1) (u2 := u2) (u3 := u3) (u4 := u4) ‹_› ‹_› ‹_› ‹_›
-    refine ⟨['u', a, b, c, d], ?_, escapeDenotes_loneHigh _ hu
+    refine ⟨['u', a, b, c, d], ?_, escapeDenotes_loneHigh hu
       (isHighSurrogate_of_bounds hval ‹55296 ≤ val› ‹val < 56320›)
       ‹¬StartsWithLowSurrogateEscape _›⟩
     simp [← hcs, hchain]
@@ -753,7 +892,7 @@ theorem escapedChar_sound (cs : List Char) :
   · have hcs := ‹_ :: rest _ = cs›
     obtain ⟨a, b, c, d, hchain, hu, hval⟩ :=
       hexFour (u1 := u1) (u2 := u2) (u3 := u3) (u4 := u4) ‹_› ‹_› ‹_› ‹_›
-    refine ⟨['u', a, b, c, d], ?_, escapeDenotes_loneLow _ hu
+    refine ⟨['u', a, b, c, d], ?_, escapeDenotes_loneLow hu
       (isLowSurrogate_of_bounds hval ‹56320 ≤ val› ‹val < 57344›) _⟩
     simp [← hcs, hchain]
   -- `\uXXXX` at least `0xE000`
@@ -841,8 +980,7 @@ theorem escapedChar_complete_pair {u₁ u₂ : List Char} {hi lo : Nat}
           omega
 
 /-- Completeness of `escapedChar` on a high surrogate escape that is not followed by a low
-surrogate escape: the parser succeeds, consumes only the escape and returns U+FFFD, which in
-liberal mode is one of the admitted denotations. -/
+surrogate escape: the parser succeeds and consumes only the escape. -/
 theorem escapedChar_complete_loneHigh {u : List Char} {hi : Nat} (h : UEscape ('\\' :: u) hi)
     (hhi : IsHighSurrogate hi) {tl : List Char} (hnot : ¬ StartsWithLowSurrogateEscape tl) :
     ⦃fun it => rest it = u ++ tl⦄ JsonLib.Json.Parser.escapedChar
@@ -864,8 +1002,8 @@ theorem escapedChar_complete_loneHigh {u : List Char} {hi : Nat} (h : UEscape ('
     | exact hexFail3 ‹_› ‹_› ‹_› ‹_› hd
     | exact (hexChain4 ‹_› ‹_› ‹_› ‹_›).1
 
-/-- Completeness of `escapedChar` on a low surrogate escape: the parser succeeds, consumes only
-the escape and returns U+FFFD. -/
+/-- Completeness of `escapedChar` on a low surrogate escape: the parser succeeds and consumes
+only the escape. -/
 theorem escapedChar_complete_loneLow {u : List Char} {lo : Nat} (h : UEscape ('\\' :: u) lo)
     (hlo : IsLowSurrogate lo) (tl : List Char) :
     ⦃fun it => rest it = u ++ tl⦄ JsonLib.Json.Parser.escapedChar
@@ -936,7 +1074,7 @@ theorem not_startsWithLowSurrogateEscape_append {cs : List Char} (rest₀ : List
 strong induction on the length of the remaining input. -/
 private theorem strCore_sound_aux : ∀ (n : Nat) (cs : List Char), cs.length ≤ n →
     ∀ acc : String, ⦃fun it => rest it = cs⦄ (strCore acc)
-      ⦃fun r it' => ∃ body t, cs = body ++ '"' :: rest it' ∧ CharsText .liberal body t ∧
+      ⦃fun r it' => ∃ body t, cs = body ++ '"' :: rest it' ∧ CharsRead body t ∧
         r = acc ++ String.ofList t; fun _ _ => True⦄ := by
   intro n
   induction n with
@@ -953,7 +1091,7 @@ private theorem strCore_sound_aux : ∀ (n : Nat) (cs : List Char), cs.length �
     vcgen [escapedChar_sound, ih]
     all_goals (simp_all)
     -- the closing quotation mark: the empty sequence of `char` productions
-    · refine ⟨[], ?_, [], CharsText.nil, by simp⟩
+    · refine ⟨[], ?_, [], CharsRead.nil, by simp⟩
       have hh := ‹_ ∧ cs.head? = some '"'›.2
       cases cs <;> simp_all
     -- an escape: the derivation of the remainder is extended by `EscapeDenotes`
@@ -983,7 +1121,7 @@ private theorem strCore_sound_aux : ∀ (n : Nat) (cs : List Char), cs.length �
       have hun : IsUnescaped c :=
         ⟨by simpa using UInt32.le_iff_toNat_le.1 hrange.1, fun h => hq (by rw [← hhead]; exact h),
           ‹¬c = '\\'›⟩
-      refine ⟨c :: body, ?_, c :: t, CharsText.unescaped hun hb2, ?_⟩
+      refine ⟨c :: body, ?_, c :: t, CharsRead.unescaped hun hb2, ?_⟩
       · rw [← hcs2.1, hb1]
         simp
       · rw [hb3, ← String.toList_inj]
@@ -993,34 +1131,32 @@ private theorem strCore_sound_aux : ∀ (n : Nat) (cs : List Char), cs.length �
       simp only [List.length_cons] at l1
       omega
 
-/-- Soundness of `strCore`: whatever it accepts is a sequence of `char` productions of the
-liberal grammar followed by the closing quotation mark, denoting the text it appends to the
-accumulator. -/
+/-- Soundness of `strCore`: whatever it accepts is a sequence of `char` productions followed by the
+closing quotation mark, and the text it appends to the accumulator is the one as which it is
+read. -/
 theorem strCore_sound (cs : List Char) (acc : String) :
     ⦃fun it => rest it = cs⦄ (strCore acc)
-      ⦃fun r it' => ∃ body t, cs = body ++ '"' :: rest it' ∧ CharsText .liberal body t ∧
+      ⦃fun r it' => ∃ body t, cs = body ++ '"' :: rest it' ∧ CharsRead body t ∧
         r = acc ++ String.ofList t; fun _ _ => True⦄ :=
   strCore_sound_aux cs.length cs (Nat.le_refl _) acc
 
 /-- Completeness of `strCore`: every sequence of `char` productions followed by a quotation mark
-is accepted; in strict mode the text returned is the one the derivation denotes. -/
-theorem strCore_complete {m : Mode} {body t : List Char} (h : CharsText m body t)
+is accepted. -/
+theorem strCore_complete {body t : List Char} (h : CharsRead body t)
     (rest₀ : List Char) (acc : String) :
     ⦃fun it => rest it = body ++ '"' :: rest₀⦄ (strCore acc)
-      ⦃fun r it' => rest it' = rest₀ ∧ (m = .strict → r = acc ++ String.ofList t)⦄ := by
+      ⦃fun _ it' => rest it' = rest₀⦄ := by
   induction h generalizing acc with
   | nil =>
     rw [strCore.eq_1]
     vcgen (errorOnMissingSpec := false)
-    all_goals (simp_all [← String.toList_inj])
+    all_goals (simp_all)
     -- the quotation mark is read, so the branch of another character is impossible
     all_goals exact absurd ‹_ ∧ '"' = _›.2.symm ‹¬_ = '"'›
   | @unescaped c cs t hc _ ih =>
     rw [strCore.eq_1]
     vcgen (errorOnMissingSpec := false) [ih]
-    all_goals (simp_all [IsUnescaped, UInt32.le_iff_toNat_le,
-      char_toNat_le, ← String.toList_inj, String.toList_append, String.toList_ofList,
-      String.toList_push])
+    all_goals (simp_all [IsUnescaped, UInt32.le_iff_toNat_le, char_toNat_le])
     -- the character read is the `unescaped` one: the branch of the reverse solidus and the
     -- branch of a control character are impossible
     all_goals
@@ -1032,25 +1168,22 @@ theorem strCore_complete {m : Mode} {body t : List Char} (h : CharsText m body t
     have hesc := escapedChar_complete_simple he (cs ++ '"' :: rest₀)
     rw [strCore.eq_1]
     vcgen [hesc, ih]
-    all_goals (simp_all [← String.toList_inj, String.toList_append, String.toList_ofList,
-      String.toList_push])
+    all_goals (simp_all)
   | @unicode u cs t n hu hn _ ih =>
     obtain ⟨a, b, c, d, rfl, ha, hb, hc, hd, rfl⟩ := hu
     have hesc := escapedChar_complete_unicode (u := ['u', a, b, c, d])
       ⟨a, b, c, d, rfl, ha, hb, hc, hd, rfl⟩ hn (cs ++ '"' :: rest₀)
     rw [strCore.eq_1]
     vcgen [hesc, ih]
-    all_goals (simp_all [← String.toList_inj, String.toList_append, String.toList_ofList,
-      String.toList_push])
+    all_goals (simp_all)
   | @pair u₁ u₂ cs t hi lo h₁ h₂ hhi hlo _ ih =>
     obtain ⟨a, b, c, d, rfl, ha, hb, hc, hd, rfl⟩ := h₁
     have hesc := escapedChar_complete_pair (u₁ := ['u', a, b, c, d])
       ⟨a, b, c, d, rfl, ha, hb, hc, hd, rfl⟩ h₂ hhi hlo (cs ++ '"' :: rest₀)
     rw [strCore.eq_1]
     vcgen [hesc, ih]
-    all_goals (simp_all [← String.toList_inj, String.toList_append, String.toList_ofList,
-      String.toList_push])
-  | @loneHigh u cs t hi c hm hu hhi hnot _ ih =>
+    all_goals (simp_all)
+  | @loneHigh u cs t hi hu hhi hnot _ ih =>
     obtain ⟨a, b, c', d, rfl, ha, hb, hc, hd, rfl⟩ := hu
     have hesc := escapedChar_complete_loneHigh (u := ['u', a, b, c', d])
       ⟨a, b, c', d, rfl, ha, hb, hc, hd, rfl⟩ hhi
@@ -1058,29 +1191,13 @@ theorem strCore_complete {m : Mode} {body t : List Char} (h : CharsText m body t
     rw [strCore.eq_1]
     vcgen [hesc, ih]
     all_goals (simp_all)
-  | @loneLow u cs t lo c hm hu hlo _ ih =>
+  | @loneLow u cs t lo hu hlo _ ih =>
     obtain ⟨a, b, c', d, rfl, ha, hb, hc, hd, rfl⟩ := hu
     have hesc := escapedChar_complete_loneLow (u := ['u', a, b, c', d])
       ⟨a, b, c', d, rfl, ha, hb, hc, hd, rfl⟩ hlo (cs ++ '"' :: rest₀)
     rw [strCore.eq_1]
     vcgen [hesc, ih]
     all_goals (simp_all)
-
-/-- Weakening of the success part of a total-correctness triple. -/
-private theorem triple_mono {α : Type} {p : Parser α} {P : Sigma String.Pos → Prop}
-    {Q Q' : α → Sigma String.Pos → Prop}
-    (h : ⦃fun it => P it⦄ p
-      ⦃fun a it' => Q a it'⦄)
-    (hQ : ∀ a it', Q a it' → Q' a it') :
-    ⦃fun it => P it⦄ p
-      ⦃fun a it' => Q' a it'⦄ := by
-  refine triple_iff.2 fun it hit => ?_
-  have h2 := triple_iff.1 h it hit
-  rw [wp_apply] at h2 ⊢
-  revert h2
-  cases p it with
-  | success it' a => exact fun h2 => hQ a it' h2
-  | error it' e => exact fun h2 => h2
 
 /-- Weakening of the success part of a partial-correctness triple. -/
 private theorem triple_mono' {α : Type} {p : Parser α} {P : Sigma String.Pos → Prop}
@@ -1098,24 +1215,22 @@ private theorem triple_mono' {α : Type} {p : Parser α} {P : Sigma String.Pos �
   | success it' a => exact fun h2 => hQ a it' h2
   | error it' e => exact fun _ => trivial
 
-/-- Soundness of `str` (`strCore ""`), the parser of a string body. -/
+/-- Soundness of `str` (`strCore ""`), the parser of a string body: the characters returned are those
+that the policy `replace` gives to the code units of the string. -/
 theorem str_sound (cs : List Char) :
     ⦃fun it => rest it = cs⦄ str
-      ⦃fun r it' => ∃ body, cs = body ++ '"' :: rest it' ∧ CharsText .liberal body r.toList;
-        fun _ _ => True⦄ := by
+      ⦃fun r it' => ∃ body us, cs = body ++ '"' :: rest it' ∧ CharsText body us ∧
+        LoneSurrogates.replace.apply us = some r.toList; fun _ _ => True⦄ := by
   refine triple_mono' (strCore_sound cs "") (fun r it' hr => ?_)
   obtain ⟨body, t, h1, h2, h3⟩ := hr
-  refine ⟨body, h1, ?_⟩
-  have ht : r.toList = t := by rw [h3]; simp
-  rw [ht]
-  exact h2
+  obtain ⟨us, hus, ht⟩ := h2.charsText
+  exact ⟨body, us, h1, hus, by rw [ht, h3]; simp⟩
 
 /-- Completeness of `str`. -/
-theorem str_complete {m : Mode} {body t : List Char} (h : CharsText m body t)
+theorem str_complete {body : List Char} {us : List UInt16} (h : CharsText body us)
     (rest₀ : List Char) :
-    ⦃fun it => rest it = body ++ '"' :: rest₀⦄ str
-      ⦃fun r it' => rest it' = rest₀ ∧ (m = .strict → r.toList = t)⦄ :=
-  triple_mono (strCore_complete h rest₀ "")
-    (fun _ _ hr => ⟨hr.1, fun hm => by simpa using congrArg String.toList (hr.2 hm)⟩)
+    ⦃fun it => rest it = body ++ '"' :: rest₀⦄ str ⦃fun _ it' => rest it' = rest₀⦄ :=
+  let ⟨_, ht⟩ := exists_charsRead h
+  strCore_complete ht rest₀ ""
 
 end Verif

@@ -7,7 +7,7 @@ defaultTargets = ["json_server"]
 [leanOptions]
 autoImplicit = false
 
-# `json_server` wraps JsonLib and the reference checker `JsonSpec.check` for the Python fuzzer.
+# `json_server` wraps JsonLib and the reference checker `JsonSpec.evaluate` for the Python fuzzer.
 # It needs `JsonLibVerif` for `JsonLib.Json.toValue` and `Verif.implLimits`, the definitions the
 # theorems are stated with.
 [[require]]

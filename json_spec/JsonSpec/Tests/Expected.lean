@@ -9,9 +9,10 @@ The name of each file begins with a prefix stating the expected outcome:
   Comments 8259, "The JavaScript Object Notation (JSON) Data Interchange Format");
 * `n_`: the text must be rejected;
 * `i_`: the outcome is implementation-defined. For these files the table `iExpected` below gives
-  the outcome decided from the grammar of RFC 8259 as formalised in `JsonSpec`, in liberal mode
-  (`JsonSpec.IsJsonText JsonSpec.Limits.none`) and, when meaningful, in strict mode
-  (`∃ v, JsonSpec.JsonText .strict JsonSpec.Limits.none _ v`).
+  the outcome decided from RFC 8259 as formalised in `JsonSpec`: whether the text is a JSON text
+  (`JsonSpec.IsJsonText JsonSpec.Limits.none`) and, when meaningful, whether it has a value in the
+  strict reading (`∃ v, JsonSpec.StrictText JsonSpec.Limits.none _ v`), that is, under the policy that
+  rejects lone surrogates and repeated names.
 
 The grammar of `JsonSpec` is over `List Char`, that is, over sequences of Unicode scalar values
 (RFC 8259 §8.1 prescribes UTF-8 (Unicode Transformation Format, 8-bit) for interchange but places
@@ -26,12 +27,12 @@ module
 namespace JsonSpec.Tests
 
 /-- The expected outcome of an implementation-defined (`i_`) test file: whether the text is a JSON
-text of RFC 8259 (liberal mode, `JsonSpec.IsJsonText JsonSpec.Limits.none`), and, when the strict
-mode is also tested, whether it is a JSON text in strict mode. -/
+text of RFC 8259 (`JsonSpec.IsJsonText JsonSpec.Limits.none`), and, when the strict reading is also
+tested, whether it has a value there. -/
 structure IExpected where
-  /-- Is the text a JSON text in liberal mode (that is, according to the grammar of RFC 8259)? -/
-  liberal : Bool
-  /-- Is the text a JSON text in strict mode? `none` when the strict mode is not tested. -/
+  /-- Is the text a JSON text, according to the grammar of RFC 8259? -/
+  valid : Bool
+  /-- Does the text have a value in the strict reading? `none` when that is not tested. -/
   strict : Option Bool
   deriving Repr, DecidableEq
 
@@ -41,17 +42,18 @@ skipped because its bytes are not valid UTF-8. Every `i_` file of the corpus mus
 **Numbers** (`i_number_*`). RFC 8259 §6: "This specification allows implementations to set limits on
 the range and precision of numbers accepted." Under `JsonSpec.Limits.none` no limit is imposed, so
 every syntactically correct number is accepted, however large its exponent or mantissa. All these
-texts are well-formed numbers inside an array, so they are JSON texts in both modes.
+texts are well-formed numbers inside an array, so they are JSON texts, with a value in the strict reading.
 
 **Unpaired surrogate escapes** (`i_object_key_lone_2nd_surrogate`, `i_string_*surrogate*`).
 RFC 8259 §8.2: the grammar "allows member names and string values to contain bit sequences that
 cannot encode Unicode characters; for example, `"\uDEAD"` (a single unpaired UTF-16 surrogate)".
-In `JsonSpec` such an escape is admitted in liberal mode (constructors `CharsText.loneHigh` and
-`CharsText.loneLow`) and excluded in strict mode. So: liberal `true`, strict `false`. Each case:
+In `JsonSpec` such an escape is a `char` like any other and denotes the code unit it states
+(`CharText.unicode`), and the strict reading rejects the text. So: valid `true`, strict `false`. Each
+case:
 * `i_object_key_lone_2nd_surrogate` `{"\uDFAA":0}`: a lone low surrogate in a member name.
 * `i_string_1st_surrogate_but_2nd_missing` `["\uDADA"]`: a lone high surrogate.
 * `i_string_1st_valid_surrogate_2nd_invalid` `["\uD888\u1234"]`: a high surrogate followed by an
-  escape that is not a low surrogate (`loneHigh`, then `unicode` for `\u1234`).
+  escape that is not a low surrogate.
 * `i_string_incomplete_surrogate_and_escape_valid` `["\uD800\n"]`: a lone high surrogate followed
   by a simple escape.
 * `i_string_incomplete_surrogate_pair` `["\uDd1ea"]`: `\uDd1e` is a lone low surrogate (the
@@ -60,22 +62,22 @@ In `JsonSpec` such an escape is admitted in liberal mode (constructors `CharsTex
 * `i_string_invalid_lonely_surrogate` `["\ud800"]`, `i_string_invalid_surrogate` `["\ud800abc"]`:
   a lone high surrogate.
 * `i_string_inverted_surrogates_U+1D11E` `["\uDd1e\uD834"]`: a low surrogate followed by a high
-  surrogate; neither forms a pair (`loneLow`, then `loneHigh`).
+  surrogate; the two do not form a pair.
 * `i_string_lone_second_surrogate` `["\uDFAA"]`: a lone low surrogate.
 
 **Repeated member names**: no `i_` file of the corpus has repeated names (the files
-`y_object_duplicated_key` and `y_object_duplicated_key_and_value` are `y_` files, and liberal mode
+`y_object_duplicated_key` and `y_object_duplicated_key_and_value` are `y_` files, and the grammar
 admits repeated names, as their prefix requires).
 
 **Nesting** (`i_structure_500_nested_arrays`): 500 nested arrays. The grammar has no depth limit,
-so the text is a JSON text in both modes.
+so the text is a JSON text, with a value in the strict reading.
 
 **Byte order mark** (`i_structure_UTF-8_BOM_empty_object`): the bytes `EF BB BF` followed by
 `{}`. The bytes are valid UTF-8 and decode to U+FEFF `{` `}`. RFC 8259 §8.1: "Implementations
 MUST NOT add a byte order mark (U+FEFF) to the beginning of a networked-transmitted JSON text. In
 the interests of interoperability, implementations that parse JSON texts MAY ignore the presence
 of a byte order mark rather than treating it as an error." U+FEFF is not `ws` and no production
-begins with it, so according to the grammar the text is not a JSON text, in either mode.
+begins with it, so according to the grammar the text is not a JSON text.
 
 **Not valid UTF-8** (marked `none`, skipped): `i_string_UTF-16LE_with_BOM`,
 `i_string_utf16BE_no_BOM` and `i_string_utf16LE_no_BOM` are UTF-16 encoded;
@@ -87,7 +89,7 @@ UTF-8; `i_string_UTF8_surrogate_U+D800` encodes the surrogate U+D800 (not a scal
 `i_string_overlong_sequence_6_bytes_null` are overlong encodings. None of these is a sequence of
 Unicode scalar values, so none is in the domain of the grammar. -/
 def iExpected : List (String × Option IExpected) := [
-  -- numbers: accepted without limits, in both modes
+  -- numbers: accepted without limits
   ("i_number_double_huge_neg_exp.json", some ⟨true, some true⟩),
   ("i_number_huge_exp.json", some ⟨true, some true⟩),
   ("i_number_neg_int_huge_exp.json", some ⟨true, some true⟩),
@@ -98,7 +100,7 @@ def iExpected : List (String × Option IExpected) := [
   ("i_number_too_big_neg_int.json", some ⟨true, some true⟩),
   ("i_number_too_big_pos_int.json", some ⟨true, some true⟩),
   ("i_number_very_big_negative_int.json", some ⟨true, some true⟩),
-  -- unpaired surrogate escapes: liberal yes, strict no
+  -- unpaired surrogate escapes: valid, but refused by the strict reading
   ("i_object_key_lone_2nd_surrogate.json", some ⟨true, some false⟩),
   ("i_string_1st_surrogate_but_2nd_missing.json", some ⟨true, some false⟩),
   ("i_string_1st_valid_surrogate_2nd_invalid.json", some ⟨true, some false⟩),
@@ -148,9 +150,9 @@ def skippedNonUtf8 : List String := [
 
 /-- What the generating command should do with a test file. -/
 inductive Expected where
-  /-- Generate the theorem(s): the text is (`liberal = true`) or is not a JSON text; when
-  `strict = some b`, also the theorem that it is or is not a JSON text in strict mode. -/
-  | test (liberal : Bool) (strict : Option Bool)
+  /-- Generate the theorem(s): the text is (`valid = true`) or is not a JSON text; when
+  `strict = some b`, also the theorem that it has or has not a value in the strict reading. -/
+  | test (valid : Bool) (strict : Option Bool)
   /-- The file is not valid UTF-8; it is outside the model and skipped. -/
   | skip
   /-- No expectation is recorded for this file name. -/
@@ -165,7 +167,7 @@ def expected (fileName : String) : Expected :=
   else if fileName.startsWith "n_" then .test false none
   else if fileName.startsWith "i_" then
     match iExpected.lookup fileName with
-    | some (some e) => .test e.liberal e.strict
+    | some (some e) => .test e.valid e.strict
     | some none => .skip
     | none => .unknown
   else .unknown

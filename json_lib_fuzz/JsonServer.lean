@@ -1,5 +1,5 @@
 /-
-A line-based server around `JsonLib` and the reference checker `JsonSpec.check`, for the fuzzer
+A line-based server around `JsonLib` and the reference checker `JsonSpec.evaluate`, for the fuzzer
 in this directory.
 
 One request per line on stdin, one reply per line on stdout. Every payload is hex, so any bytes
@@ -13,8 +13,10 @@ something that is not JSON.
   pretty <hex>  JsonLib's parser, then its indented printer
                 ok <pretty>                     `pretty`
                 err utf8 <msg> / err parse <msg>
-  check <hex>   the reference checker, `JsonSpec.check .liberal implLimits`
-                ok <value>                      the canonical value the text denotes
+  check <hex>   the reference checker, `JsonSpec.evaluate implPolicy implLimits`: the value that the
+                policy of the library (U+FFFD for a lone surrogate, the last of repeated names) gives
+                to what the text says; this policy refuses no text
+                ok <value>                      the canonical value of the text
                 err utf8 <msg>
                 err reject <msg>                the text is not JSON
 
@@ -98,7 +100,7 @@ def parse (bytes : ByteArray) : Outcome Json :=
     | .error e => .rejected e
 
 def check (bytes : ByteArray) : Outcome Value :=
-  decode bytes fun s => match JsonSpec.check .liberal Verif.implLimits s.toList with
+  decode bytes fun s => match evaluate Verif.implPolicy Verif.implLimits s.toList with
     | some v => .ok v
     | none => .rejected "not a JSON text"
 

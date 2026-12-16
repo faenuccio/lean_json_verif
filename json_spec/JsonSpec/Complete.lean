@@ -1,14 +1,17 @@
 /-
-# Completeness of the decision procedure, decidability, and uniqueness of strict values
+# Completeness of the checker, decidability, and the one meaning of a text
 
 Every JSON text according to the grammar of RFC 8259 (Request for Comments 8259, whose grammar
 is written in Augmented Backus–Naur Form, ABNF) as formalised in `JsonSpec.Grammar` is accepted
-by the checker of `JsonSpec.Decide`: `JsonText m L cs v → ∃ v', check m L cs = some v'`
-(`check_complete`); in `strict` mode the checker returns exactly the denoted value, `v' = v`.
-Together with the soundness theorems of `JsonSpec.Sound` this makes `check` a decision
-procedure for `IsJsonText` and for `∃ v, JsonText m L cs v`, whence the `Decidable` instances at
-the end of the file, and it proves that a text denotes at most one value in strict mode
-(`JsonText.strict_unique_eq`).
+by the checker of `JsonSpec.Decide`, which returns what the text says: `JsonText L cs c → check L cs =
+some c` (`check_complete`). Together with the soundness theorems of `JsonSpec.Sound` this has two
+consequences.
+
+* **A text says one thing** (`JsonText.unique`): two derivations of a text have the same content, since
+  both have that which the checker returns. Under each policy it has at most one value
+  (`HasValue.unique`).
+* `check` is a decision procedure for `IsJsonText`, and `evaluate` one for `∃ v, HasValue p L cs v`,
+  whence the `Decidable` instances at the end of the file.
 
 The proofs are by induction on the derivation. The checker reads literals and digit runs
 greedily, so each completeness lemma assumes that the text after the production is `Delimited`
@@ -20,6 +23,7 @@ the text, which `check` guarantees by using `cs.length + 1`.
 module
 
 public import JsonSpec.Sound
+public import JsonSpec.Weakening
 
 @[expose] public section
 
@@ -75,48 +79,17 @@ theorem not_isDigit_of_not_ws_delim {c : Char} (h : IsWs c ∨ c = ',' ∨ c = '
 
 /-! ## Strings -/
 
-/-- The six characters at the head of `cs ++ '"' :: rest`, when they are a `\uXXXX` escape with
-four hexadecimal digits, all belong to `cs` (the quotation mark is not a hexadecimal digit). -/
-theorem take_six_of_hex {cs rest : List Char} {a b c d : Char} {rest' : List Char}
-    (h : cs ++ '"' :: rest = '\\' :: 'u' :: a :: b :: c :: d :: rest')
-    (hhex : IsHexDig a ∧ IsHexDig b ∧ IsHexDig c ∧ IsHexDig d) :
-    cs.take 6 = ['\\', 'u', a, b, c, d] := by
-  have hq : ¬ IsHexDig '"' := by decide
-  match cs with
-  | [] => simp at h
-  | [_] => simp at h
-  | [_, _] => simp at h; obtain ⟨-, -, ha, -⟩ := h; subst ha; exact absurd hhex.1 hq
-  | [_, _, _] => simp at h; obtain ⟨-, -, -, hb, -⟩ := h; subst hb; exact absurd hhex.2.1 hq
-  | [_, _, _, _] =>
-    simp at h; obtain ⟨-, -, -, -, hc, -⟩ := h; subst hc; exact absurd hhex.2.2.1 hq
-  | [_, _, _, _, _] =>
-    simp at h; obtain ⟨-, -, -, -, -, hd, -⟩ := h; subst hd; exact absurd hhex.2.2.2 hq
-  | _ :: _ :: _ :: _ :: _ :: _ :: _ =>
-    simp at h; obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, -⟩ := h; rfl
-
-theorem uEscape_elim {u : List Char} {n : Nat} (h : UEscape u n) :
-    ∃ a b c d, u = ['\\', 'u', a, b, c, d] ∧ (IsHexDig a ∧ IsHexDig b ∧ IsHexDig c ∧ IsHexDig d) ∧
-      n = hex4 a b c d := by
-  obtain ⟨a, b, c, d, rfl, ha, hb, hc, hd, rfl⟩ := h
-  exact ⟨a, b, c, d, rfl, ⟨ha, hb, hc, hd⟩, rfl⟩
-
 theorem simpleEscape?_complete {e c : Char} (h : SimpleEscape e c) : simpleEscape? e = some c := by
   rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
     ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
 
-theorem SimpleEscape.ne_u {e c : Char} (h : SimpleEscape e c) : e ≠ 'u' := by
-  rcases h with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ <;> decide
-
-/-- `checkStringFuel` on a two-character escape `\e` with `e ≠ 'u'`. -/
-theorem checkStringFuel_succ_escape (m : Mode) (n : Nat) {e : Char} (he : e ≠ 'u')
-    (rest : List Char) :
-    checkStringFuel m (n + 1) ('\\' :: e :: rest) =
+/-- `checkString` on a two-character escape `\e` with `e ≠ 'u'`. -/
+theorem checkString_escape {e : Char} (he : e ≠ 'u') (rest : List Char) :
+    checkString ('\\' :: e :: rest) =
       match simpleEscape? e with
-      | some c => consChar c (checkStringFuel m n rest)
+      | some c => consUnits (utf16 c) (checkString rest)
       | none => none := by
-  rw [checkStringFuel.eq_def]
-  simp only []
+  rw [checkString.eq_def]
   split
   · rename_i h; simp at h
   · rename_i h; simp at h
@@ -124,12 +97,10 @@ theorem checkStringFuel_succ_escape (m : Mode) (n : Nat) {e : Char} (he : e ≠ 
   · rename_i h; obtain ⟨rfl, rfl⟩ := h; rfl
   · rename_i hne h; obtain ⟨rfl, rfl⟩ := h; exact absurd rfl (hne e rest rfl)
 
-/-- `checkStringFuel` on an `unescaped` character. -/
-theorem checkStringFuel_succ_unescaped (m : Mode) (n : Nat) {c : Char} (hc : IsUnescaped c)
-    (rest : List Char) :
-    checkStringFuel m (n + 1) (c :: rest) = consChar c (checkStringFuel m n rest) := by
-  rw [checkStringFuel.eq_def]
-  simp only []
+/-- `checkString` on an `unescaped` character. -/
+theorem checkString_unescaped {c : Char} (hc : IsUnescaped c) (rest : List Char) :
+    checkString (c :: rest) = consUnits (utf16 c) (checkString rest) := by
+  rw [checkString.eq_def]
   split
   · rename_i h; simp at h
   · rename_i h; simp at h; obtain ⟨rfl, -⟩ := h; exact absurd rfl hc.2.1
@@ -137,104 +108,26 @@ theorem checkStringFuel_succ_unescaped (m : Mode) (n : Nat) {c : Char} (hc : IsU
   · rename_i h; simp at h; obtain ⟨rfl, -⟩ := h; exact absurd rfl hc.2.2
   · rename_i h; obtain ⟨rfl, rfl⟩ := h; rw [ite_eq_left hc]
 
-/-- **Completeness of `checkStringFuel`**, by induction on the derivation: with fuel exceeding
-the length of the body, the checker accepts `body ++ '"' :: rest` and returns `rest`; in `strict`
-mode it returns exactly the denoted scalar values. -/
-theorem checkStringFuel_complete {m : Mode} {body t : List Char} (h : CharsText m body t) :
-    ∀ (n : Nat) (rest : List Char), body.length < n →
-    ∃ t', checkStringFuel m n (body ++ '"' :: rest) = some (t', rest) ∧ (m = .strict → t' = t) := by
+/-- **Completeness of `checkString`**, by induction on the derivation: the checker accepts
+`body ++ '"' :: rest` and returns the code units of `body`, and `rest`. -/
+theorem checkString_complete {body : List Char} {us : List UInt16} (h : CharsText body us)
+    (rest : List Char) : checkString (body ++ '"' :: rest) = some (us, rest) := by
   induction h with
-  | nil =>
-    intro n rest hn
-    cases n with
-    | zero => exact absurd hn (Nat.lt_irrefl 0)
-    | succ n => exact ⟨[], rfl, fun _ => rfl⟩
-  | unescaped hc _ ih =>
-    intro n rest hn
-    cases n with
-    | zero => exact absurd hn (Nat.not_lt_zero _)
-    | succ n =>
-      obtain ⟨t', ht', hs⟩ := ih n rest (Nat.lt_of_succ_lt_succ hn)
-      refine ⟨_ :: t', ?_, fun hm => by rw [hs hm]⟩
-      rw [List.cons_append, checkStringFuel_succ_unescaped m n hc, ht']
+  | nil => rfl
+  | cons h _ ih =>
+    cases h with
+    | unescaped h =>
+      rw [List.append_assoc, List.cons_append, List.nil_append, checkString_unescaped h, ih]
       rfl
-  | escape he _ ih =>
-    intro n rest hn
-    cases n with
-    | zero => exact absurd hn (Nat.not_lt_zero _)
-    | succ n =>
-      obtain ⟨t', ht', hs⟩ := ih n rest (by simp at hn; omega)
-      refine ⟨_ :: t', ?_, fun hm => by rw [hs hm]⟩
-      rw [List.cons_append, List.cons_append, checkStringFuel_succ_escape m n he.ne_u,
-        simpleEscape?_complete he, ht']
+    | escape h =>
+      rw [List.append_assoc, List.cons_append, List.cons_append, List.nil_append,
+        checkString_escape h.ne_u, simpleEscape?_complete h, ih]
       rfl
-  | unicode hu hn' _ ih =>
-    intro n rest hn
-    obtain ⟨a, b, c, d, rfl, hhex, rfl⟩ := uEscape_elim hu
-    cases n with
-    | zero => exact absurd hn (Nat.not_lt_zero _)
-    | succ n =>
-      obtain ⟨t', ht', hs⟩ := ih n rest (by simp at hn; omega)
-      refine ⟨_ :: t', ?_, fun hm => by rw [hs hm]⟩
-      have hhi : ¬ IsHighSurrogate (hex4 a b c d) := fun h => hn' ⟨h.1, by unfold IsHighSurrogate at h; omega⟩
-      have hlo : ¬ IsLowSurrogate (hex4 a b c d) := fun h => hn' ⟨by unfold IsLowSurrogate at h; omega, h.2⟩
-      simp only [List.cons_append, List.nil_append, checkStringFuel, ite_eq_left hhex, ite_eq_right hhi,
-        ite_eq_right hlo, ht']
+    | unicode h =>
+      obtain ⟨a, b, c, d, rfl, ha, hb, hc, hd, rfl⟩ := h
+      simp only [List.cons_append, List.nil_append, checkString,
+        ite_eq_left (And.intro ha (And.intro hb (And.intro hc hd))), ih]
       rfl
-  | pair hu₁ hu₂ hhi hlo _ ih =>
-    intro n rest hn
-    obtain ⟨a, b, c, d, rfl, hhex, rfl⟩ := uEscape_elim hu₁
-    obtain ⟨a', b', c', d', rfl, hhex', rfl⟩ := uEscape_elim hu₂
-    cases n with
-    | zero => exact absurd hn (Nat.not_lt_zero _)
-    | succ n =>
-      obtain ⟨t', ht', hs⟩ := ih n rest (by simp at hn; omega)
-      refine ⟨_ :: t', ?_, fun hm => by rw [hs hm]⟩
-      simp only [List.cons_append, List.nil_append, checkStringFuel, ite_eq_left hhex, ite_eq_left hhi,
-        ite_eq_left (And.intro hhex'.1 (And.intro hhex'.2.1 (And.intro hhex'.2.2.1
-          (And.intro hhex'.2.2.2 hlo)))), ht']
-      rfl
-  | loneHigh hm hu hhi hnot _ ih =>
-    intro n rest hn
-    obtain ⟨a, b, c, d, rfl, hhex, rfl⟩ := uEscape_elim hu
-    cases n with
-    | zero => exact absurd hn (Nat.not_lt_zero _)
-    | succ n =>
-      rename_i cs t' hcs
-      obtain ⟨t'', ht'', -⟩ := ih n rest (by simp at hn; omega)
-      subst hm
-      refine ⟨'�' :: t'', ?_, fun hm => nomatch hm⟩
-      simp only [List.cons_append, List.nil_append, checkStringFuel, ite_eq_left hhex, ite_eq_left hhi]
-      split
-      · rename_i a' b' c' d' rest' heq
-        rw [ite_eq_right]
-        · simp only [loneSurrogate, ht'']; rfl
-        · intro hcond
-          apply hnot
-          refine ⟨hex4 a' b' c' d', hcond.2.2.2.2, a', b', c', d', ?_, hcond.1, hcond.2.1,
-            hcond.2.2.1, hcond.2.2.2.1, rfl⟩
-          exact take_six_of_hex heq ⟨hcond.1, hcond.2.1, hcond.2.2.1, hcond.2.2.2.1⟩
-      · simp only [loneSurrogate, ht'']; rfl
-  | loneLow hm hu hlo _ ih =>
-    intro n rest hn
-    obtain ⟨a, b, c, d, rfl, hhex, rfl⟩ := uEscape_elim hu
-    cases n with
-    | zero => exact absurd hn (Nat.not_lt_zero _)
-    | succ n =>
-      obtain ⟨t'', ht'', -⟩ := ih n rest (by simp at hn; omega)
-      subst hm
-      refine ⟨'�' :: t'', ?_, fun hm => nomatch hm⟩
-      have hhi : ¬ IsHighSurrogate (hex4 a b c d) := by
-        unfold IsHighSurrogate IsLowSurrogate at *; omega
-      simp only [List.cons_append, List.nil_append, checkStringFuel, ite_eq_left hhex, ite_eq_right hhi,
-        ite_eq_left hlo, loneSurrogate, ht'']
-      rfl
-
-/-- **Completeness of `checkString`.** -/
-theorem checkString_complete {m : Mode} {body t : List Char} (h : CharsText m body t)
-    (rest : List Char) :
-    ∃ t', checkString m (body ++ '"' :: rest) = some (t', rest) ∧ (m = .strict → t' = t) :=
-  checkStringFuel_complete h _ rest (by simp)
 
 /-! ## Numbers -/
 
@@ -408,41 +301,41 @@ theorem checkNumber_complete {L : Limits} {ns : List Char} {d : Decimal} (h : Nu
 
 /-! ## Values: whitespace invariance of the checkers -/
 
-theorem checkValue_skipWs (m : Mode) (L : Limits) (fuel : Nat) (cs : List Char) :
-    checkValue m L fuel (skipWs cs) = checkValue m L fuel cs := by
+theorem checkValue_skipWs (L : Limits) (fuel : Nat) (cs : List Char) :
+    checkValue L fuel (skipWs cs) = checkValue L fuel cs := by
   cases fuel with
   | zero => rfl
   | succ n => simp only [checkValue, skipWs_skipWs]
 
-theorem checkValue_ws_append (m : Mode) (L : Limits) (fuel : Nat) {w : List Char} (hw : Ws w)
-    (cs : List Char) : checkValue m L fuel (w ++ cs) = checkValue m L fuel cs := by
+theorem checkValue_ws_append (L : Limits) (fuel : Nat) {w : List Char} (hw : Ws w)
+    (cs : List Char) : checkValue L fuel (w ++ cs) = checkValue L fuel cs := by
   rw [← checkValue_skipWs, skipWs_append_of_ws hw, checkValue_skipWs]
 
-theorem checkElements_ws_append (m : Mode) (L : Limits) (fuel n : Nat) {w : List Char} (hw : Ws w)
+theorem checkElements_ws_append (L : Limits) (fuel n : Nat) {w : List Char} (hw : Ws w)
     (cs : List Char) :
-    checkElements (checkValue m L fuel) n (w ++ cs) = checkElements (checkValue m L fuel) n cs := by
+    checkElements (checkValue L fuel) n (w ++ cs) = checkElements (checkValue L fuel) n cs := by
   cases n with
   | zero => rfl
-  | succ n => simp only [checkElements, checkValue_ws_append m L fuel hw]
+  | succ n => simp only [checkElements, checkValue_ws_append L fuel hw]
 
-theorem checkMembers_ws_append (m : Mode) (L : Limits) (fuel n : Nat) {w : List Char} (hw : Ws w)
+theorem checkMembers_ws_append (L : Limits) (fuel n : Nat) {w : List Char} (hw : Ws w)
     (cs : List Char) :
-    checkMembers m (checkValue m L fuel) n (w ++ cs) =
-      checkMembers m (checkValue m L fuel) n cs := by
+    checkMembers (checkValue L fuel) n (w ++ cs) =
+      checkMembers (checkValue L fuel) n cs := by
   cases n with
   | zero => rfl
   | succ n => simp only [checkMembers, skipWs_append_of_ws hw]
 
 
-theorem checkElements_skipWs (m : Mode) (L : Limits) (fuel n : Nat) (cs : List Char) :
-    checkElements (checkValue m L fuel) n (skipWs cs) = checkElements (checkValue m L fuel) n cs := by
-  have h := checkElements_ws_append m L fuel n (ws_takeWs cs) (skipWs cs)
+theorem checkElements_skipWs (L : Limits) (fuel n : Nat) (cs : List Char) :
+    checkElements (checkValue L fuel) n (skipWs cs) = checkElements (checkValue L fuel) n cs := by
+  have h := checkElements_ws_append L fuel n (ws_takeWs cs) (skipWs cs)
   rw [takeWs_append_skipWs] at h; exact h.symm
 
-theorem checkMembers_skipWs (m : Mode) (L : Limits) (fuel n : Nat) (cs : List Char) :
-    checkMembers m (checkValue m L fuel) n (skipWs cs) =
-      checkMembers m (checkValue m L fuel) n cs := by
-  have h := checkMembers_ws_append m L fuel n (ws_takeWs cs) (skipWs cs)
+theorem checkMembers_skipWs (L : Limits) (fuel n : Nat) (cs : List Char) :
+    checkMembers (checkValue L fuel) n (skipWs cs) =
+      checkMembers (checkValue L fuel) n cs := by
+  have h := checkMembers_ws_append L fuel n (ws_takeWs cs) (skipWs cs)
   rw [takeWs_append_skipWs] at h; exact h.symm
 
 /-! ## Values: the first character of a production -/
@@ -462,9 +355,12 @@ theorem NumberText.head {L : Limits} {ns : List Char} {d : Decimal} (h : NumberT
 
 /-- A `value` production is whitespace followed by a character that is not whitespace and not a
 closing bracket. -/
-theorem ValueText.head {m : Mode} {L : Limits} {body : List Char} {v : Value}
-    (h : ValueText m L body v) :
-    ∃ w c body', Ws w ∧ body = w ++ c :: body' ∧ ¬ IsWs c ∧ c ≠ ']' ∧ c ≠ '}' := by
+theorem ValueText.head {L : Limits} {body : List Char} {c : Content} (h : ValueText L body c) :
+    ∃ w d body', Ws w ∧ body = w ++ d :: body' ∧ ¬ IsWs d ∧ d ≠ ']' ∧ d ≠ '}' := by
+  have bracket {o : Char} {b x : List Char} (hb : Structural o b) (ho : ¬ IsWs o ∧ o ≠ ']' ∧ o ≠ '}') :
+      ∃ w d body', Ws w ∧ b ++ x = w ++ d :: body' ∧ ¬ IsWs d ∧ d ≠ ']' ∧ d ≠ '}' := by
+    obtain ⟨w, w', rfl, hw, -⟩ := hb
+    exact ⟨w, o, w' ++ x, hw, by simp only [List.append_assoc, List.cons_append], ho⟩
   cases h with
   | false_ => exact ⟨[], 'f', _, Ws.nil, rfl, by decide, by decide, by decide⟩
   | null_ => exact ⟨[], 'n', _, Ws.nil, rfl, by decide, by decide, by decide⟩
@@ -484,26 +380,22 @@ theorem ValueText.head {m : Mode} {L : Limits} {body : List Char} {v : Value}
   | string hs =>
     obtain ⟨body, rfl, -⟩ := hs
     exact ⟨[], '"', _, Ws.nil, rfl, by decide, by decide, by decide⟩
-  | @arrayEmpty w₁ w₂ w₃ w₄ h₁ _ _ _ =>
-    exact ⟨w₁, '[', w₂ ++ (w₃ ++ ']' :: w₄), h₁, by simp only [List.append_assoc, List.cons_append],
-      by decide, by decide, by decide⟩
-  | @array w₁ w₂ inner w₃ w₄ _ h₁ _ _ _ _ =>
-    exact ⟨w₁, '[', w₂ ++ (inner ++ (w₃ ++ ']' :: w₄)), h₁,
-      by simp only [List.append_assoc, List.cons_append], by decide, by decide, by decide⟩
-  | @objectEmpty w₁ w₂ w₃ w₄ h₁ _ _ _ =>
-    exact ⟨w₁, '{', w₂ ++ (w₃ ++ '}' :: w₄), h₁, by simp only [List.append_assoc, List.cons_append],
-      by decide, by decide, by decide⟩
-  | @object w₁ w₂ inner w₃ w₄ _ _ h₁ _ _ _ _ _ =>
-    exact ⟨w₁, '{', w₂ ++ (inner ++ (w₃ ++ '}' :: w₄)), h₁,
-      by simp only [List.append_assoc, List.cons_append], by decide, by decide, by decide⟩
+  | array h =>
+    cases h with
+    | empty hb _ => exact bracket hb (by decide)
+    | elements hb _ _ => rw [List.append_assoc]; exact bracket hb (by decide)
+  | object h =>
+    cases h with
+    | empty hb _ => exact bracket hb (by decide)
+    | members hb _ _ => rw [List.append_assoc]; exact bracket hb (by decide)
 
 /-- The text of the elements of an array, followed by anything, does not begin (after
 whitespace) with `]`. -/
-theorem ElementsText.skipWs_ne_close {m : Mode} {L : Limits} {inner : List Char} {vs : List Value}
-    (h : ElementsText m L inner vs) (X rest' : List Char) : skipWs (inner ++ X) ≠ ']' :: rest' := by
-  have key : ∀ {body : List Char} {v : Value}, ValueText m L body v → ∀ Y,
+theorem ElementsText.skipWs_ne_close {L : Limits} {inner : List Char} {es : List Content}
+    (h : ElementsText L inner es) (X rest' : List Char) : skipWs (inner ++ X) ≠ ']' :: rest' := by
+  have key : ∀ {body : List Char} {c : Content}, ValueText L body c → ∀ Y,
       skipWs (body ++ Y) ≠ ']' :: rest' := by
-    intro body v hv Y
+    intro body c hv Y
     obtain ⟨w, c, body', hw, rfl, hcws, hc, -⟩ := hv.head
     rw [List.append_assoc, List.cons_append, skipWs_append_cons_of_not_ws hw hcws]
     intro heq
@@ -511,58 +403,57 @@ theorem ElementsText.skipWs_ne_close {m : Mode} {L : Limits} {inner : List Char}
     exact hc heq.1
   cases h with
   | single hv => exact key hv X
-  | cons hv _ _ _ =>
-    simp only [List.append_assoc, List.cons_append]
+  | cons hv _ _ =>
+    simp only [List.append_assoc]
     exact key hv _
 
 /-- The text of the members of an object, followed by anything, begins with a quotation mark. -/
-theorem MembersText.skipWs_append {m : Mode} {L : Limits} {inner : List Char}
-    {ms : List (List Char × Value)} (h : MembersText m L inner ms) (X : List Char) :
+theorem MembersText.skipWs_append {L : Limits} {inner : List Char}
+    {ms : List (List UInt16 × Content)} (h : MembersText L inner ms) (X : List Char) :
     skipWs (inner ++ X) = inner ++ X ∧ ∃ inner', inner ++ X = '"' :: inner' := by
-  have hq : ¬ IsWs '"' := by decide
+  have key {cs : List Char} {m : List UInt16 × Content} (h : MemberText L cs m) (Y : List Char) :
+      skipWs (cs ++ Y) = cs ++ Y ∧ ∃ inner', cs ++ Y = '"' :: inner' := by
+    cases h with
+    | mk hk _ _ =>
+      obtain ⟨kb, rfl, -⟩ := hk
+      simp only [List.append_assoc, List.cons_append]
+      exact ⟨skipWs_cons_of_not_ws (by decide) _, _, rfl⟩
   cases h with
-  | single hk _ _ _ =>
-    obtain ⟨kb, rfl, -⟩ := hk
-    simp only [List.append_assoc, List.cons_append]
-    exact ⟨skipWs_cons_of_not_ws hq _, _, rfl⟩
-  | cons hk _ _ _ _ _ _ =>
-    obtain ⟨kb, rfl, -⟩ := hk
-    simp only [List.append_assoc, List.cons_append]
-    exact ⟨skipWs_cons_of_not_ws hq _, _, rfl⟩
+  | single h => exact key h X
+  | cons h _ _ =>
+    simp only [List.append_assoc]
+    exact key h _
 
 /-! ## Values: the dispatch of `checkValue` on the first character -/
 
-theorem checkValue_succ_string (m : Mode) (L : Limits) (n : Nat) (rest : List Char) :
-    checkValue m L (n + 1) ('"' :: rest) =
-      match checkString m rest with
+theorem checkValue_succ_string (L : Limits) (n : Nat) (rest : List Char) :
+    checkValue L (n + 1) ('"' :: rest) =
+      match checkString rest with
       | some (t, rest') => some (.string t, skipWs rest')
       | none => none := rfl
 
-theorem checkValue_succ_array (m : Mode) (L : Limits) (n : Nat) (rest : List Char) :
-    checkValue m L (n + 1) ('[' :: rest) =
+theorem checkValue_succ_array (L : Limits) (n : Nat) (rest : List Char) :
+    checkValue L (n + 1) ('[' :: rest) =
       match skipWs rest with
       | ']' :: rest' => some (.array [], skipWs rest')
       | cs' =>
-        match checkElements (checkValue m L n) n cs' with
+        match checkElements (checkValue L n) n cs' with
         | some (vs, ']' :: rest') => some (.array vs, skipWs rest')
         | _ => none := rfl
 
-theorem checkValue_succ_object (m : Mode) (L : Limits) (n : Nat) (rest : List Char) :
-    checkValue m L (n + 1) ('{' :: rest) =
+theorem checkValue_succ_object (L : Limits) (n : Nat) (rest : List Char) :
+    checkValue L (n + 1) ('{' :: rest) =
       match skipWs rest with
       | '}' :: rest' => some (.object [], skipWs rest')
       | cs' =>
-        match checkMembers m (checkValue m L n) n cs' with
-        | some (ms, '}' :: rest') =>
-          match selectMembers m ms with
-          | some ms' => some (.object ms', skipWs rest')
-          | none => none
+        match checkMembers (checkValue L n) n cs' with
+        | some (ms, '}' :: rest') => some (.object ms, skipWs rest')
         | _ => none := rfl
 
 /-- A text beginning with `-` or a digit is read as a number. -/
-theorem checkValue_succ_number (m : Mode) (L : Limits) (n : Nat) {c : Char} (cs : List Char)
+theorem checkValue_succ_number (L : Limits) (n : Nat) {c : Char} (cs : List Char)
     (hc : c = '-' ∨ IsDigit c) :
-    checkValue m L (n + 1) (c :: cs) =
+    checkValue L (n + 1) (c :: cs) =
       match checkNumber L (c :: cs) with
       | some (d, rest) => some (.number d, skipWs rest)
       | none => none := by
@@ -586,203 +477,130 @@ theorem checkValue_succ_number (m : Mode) (L : Limits) (n : Nat) {c : Char} (cs 
 mutual
 
 /-- **Completeness of `checkValue`**, by induction on the derivation. A `value` production
-followed by a delimited text is accepted, with fuel exceeding the length of the text, and the
-remainder returned is the delimited text without its leading whitespace; in `strict` mode the
-value returned is exactly the denoted value. -/
-theorem ValueText.complete {m : Mode} {L : Limits} : ∀ {body : List Char} {v : Value},
-    ValueText m L body v → ∀ (rest : List Char) (fuel : Nat), Delimited rest →
-    (body ++ rest).length < fuel →
-    ∃ v', checkValue m L fuel (body ++ rest) = some (v', skipWs rest) ∧ (m = .strict → v' = v)
-  | _, _, .false_ => fun rest fuel _ hf => by
-    cases fuel with
-    | zero => exact absurd hf (Nat.not_lt_zero _)
-    | succ n => exact ⟨_, rfl, fun _ => rfl⟩
-  | _, _, .null_ => fun rest fuel _ hf => by
-    cases fuel with
-    | zero => exact absurd hf (Nat.not_lt_zero _)
-    | succ n => exact ⟨_, rfl, fun _ => rfl⟩
-  | _, _, .true_ => fun rest fuel _ hf => by
-    cases fuel with
-    | zero => exact absurd hf (Nat.not_lt_zero _)
-    | succ n => exact ⟨_, rfl, fun _ => rfl⟩
-  | _, _, .number hn => fun rest fuel hd hf => by
-    cases fuel with
-    | zero => exact absurd hf (Nat.not_lt_zero _)
-    | succ n =>
-      obtain ⟨c, cs, rfl, hc⟩ := hn.head
-      rw [List.cons_append, checkValue_succ_number m L n _ hc, ← List.cons_append,
-        checkNumber_complete hn hd]
-      exact ⟨_, rfl, fun _ => rfl⟩
-  | _, _, .string hs => fun rest fuel _ hf => by
-    cases fuel with
-    | zero => exact absurd hf (Nat.not_lt_zero _)
-    | succ n =>
-      obtain ⟨body, rfl, hb⟩ := hs
-      obtain ⟨t', ht', hst⟩ := checkString_complete hb rest
-      simp only [List.cons_append, List.append_assoc, List.nil_append]
-      rw [checkValue_succ_string, ht']
-      exact ⟨_, rfl, fun hm => by rw [hst hm]⟩
-  | _, _, @ValueText.arrayEmpty _ _ w₁ w₂ w₃ w₄ h₁ h₂ h₃ h₄ => fun rest fuel _ hf => by
-    cases fuel with
-    | zero => exact absurd hf (Nat.not_lt_zero _)
-    | succ n =>
-      simp only [List.append_assoc, List.cons_append]
-      rw [checkValue_ws_append m L _ h₁, checkValue_succ_array, skipWs_append_of_ws h₂,
-        skipWs_append_cons_of_not_ws h₃ (by decide)]
-      refine ⟨.array [], ?_, fun _ => rfl⟩
-      show some (Value.array [], skipWs (w₄ ++ rest)) = _
+followed by a delimited text is accepted, with fuel exceeding the length of the text; what is returned
+is what the production says, and the delimited text without its leading whitespace. -/
+theorem ValueText.complete {L : Limits} : ∀ {body : List Char} {c : Content},
+    ValueText L body c → ∀ (rest : List Char) (fuel : Nat), Delimited rest →
+    (body ++ rest).length < fuel → checkValue L fuel (body ++ rest) = some (c, skipWs rest)
+  | _, _, _, _, 0, _, hf => absurd hf (Nat.not_lt_zero _)
+  | _, _, .false_, _, _ + 1, _, _ => rfl
+  | _, _, .null_, _, _ + 1, _, _ => rfl
+  | _, _, .true_, _, _ + 1, _, _ => rfl
+  | _, _, .number hn, rest, n + 1, hd, _ => by
+    obtain ⟨c, cs, rfl, hc⟩ := hn.head
+    rw [List.cons_append, checkValue_succ_number L n _ hc, ← List.cons_append,
+      checkNumber_complete hn hd]
+  | _, _, .string hs, rest, n + 1, _, _ => by
+    obtain ⟨body, rfl, hb⟩ := hs
+    simp only [List.cons_append, List.append_assoc, List.nil_append]
+    rw [checkValue_succ_string, checkString_complete hb rest]
+  | _, _, .array (.empty ⟨w₁, w₂, rfl, h₁, h₂⟩ ⟨w₃, w₄, rfl, h₃, h₄⟩), rest, n + 1, _, _ => by
+    simp only [List.append_assoc, List.cons_append]
+    rw [checkValue_ws_append L _ h₁, checkValue_succ_array, skipWs_append_of_ws h₂,
+      skipWs_append_cons_of_not_ws h₃ (by decide)]
+    show some (Content.array [], skipWs (w₄ ++ rest)) = _
+    rw [skipWs_append_of_ws h₄]
+  | _, _, .array (@ArrayText.elements _ _ inner _ es ⟨w₁, w₂, rfl, h₁, h₂⟩ h ⟨w₃, w₄, rfl, h₃, h₄⟩),
+      rest, n + 1, _, hf => by
+    simp only [List.append_assoc, List.cons_append] at hf ⊢
+    have hf' : (inner ++ (w₃ ++ ']' :: (w₄ ++ rest))).length < n := by
+      simp only [List.length_append, List.length_cons] at hf ⊢; omega
+    rw [checkValue_ws_append L _ h₁, checkValue_succ_array, skipWs_append_of_ws h₂]
+    split
+    · rename_i rest' heq
+      exact absurd heq (h.skipWs_ne_close _ _)
+    · rw [checkElements_skipWs, ElementsText.complete h w₃ (w₄ ++ rest) n n h₃ hf' hf']
+      show some (Content.array es, skipWs (w₄ ++ rest)) = _
       rw [skipWs_append_of_ws h₄]
-  | _, _, @ValueText.array _ _ w₁ w₂ inner w₃ w₄ vs h₁ h₂ h₃ h₄ h => fun rest fuel _ hf => by
-    cases fuel with
-    | zero => exact absurd hf (Nat.not_lt_zero _)
-    | succ n =>
-      simp only [List.append_assoc, List.cons_append] at hf ⊢
-      have hf' : (inner ++ (w₃ ++ ']' :: (w₄ ++ rest))).length < n := by
-        simp only [List.length_append, List.length_cons] at hf ⊢; omega
-      obtain ⟨vs', hvs, hs⟩ := ElementsText.complete h w₃ (w₄ ++ rest) n n h₃ hf' hf'
-      rw [checkValue_ws_append m L _ h₁, checkValue_succ_array, skipWs_append_of_ws h₂]
-      split
-      · rename_i rest' heq
-        exact absurd heq (h.skipWs_ne_close _ _)
-      · rw [checkElements_skipWs, hvs]
-        refine ⟨.array vs', ?_, fun hm => by rw [hs hm]⟩
-        show some (Value.array vs', skipWs (w₄ ++ rest)) = _
-        rw [skipWs_append_of_ws h₄]
-  | _, _, @ValueText.objectEmpty _ _ w₁ w₂ w₃ w₄ h₁ h₂ h₃ h₄ => fun rest fuel _ hf => by
-    cases fuel with
-    | zero => exact absurd hf (Nat.not_lt_zero _)
-    | succ n =>
-      simp only [List.append_assoc, List.cons_append]
-      rw [checkValue_ws_append m L _ h₁, checkValue_succ_object, skipWs_append_of_ws h₂,
-        skipWs_append_cons_of_not_ws h₃ (by decide)]
-      refine ⟨.object [], ?_, fun _ => rfl⟩
-      show some (Value.object [], skipWs (w₄ ++ rest)) = _
+  | _, _, .object (.empty ⟨w₁, w₂, rfl, h₁, h₂⟩ ⟨w₃, w₄, rfl, h₃, h₄⟩), rest, n + 1, _, _ => by
+    simp only [List.append_assoc, List.cons_append]
+    rw [checkValue_ws_append L _ h₁, checkValue_succ_object, skipWs_append_of_ws h₂,
+      skipWs_append_cons_of_not_ws h₃ (by decide)]
+    show some (Content.object [], skipWs (w₄ ++ rest)) = _
+    rw [skipWs_append_of_ws h₄]
+  | _, _, .object (@ObjectText.members _ _ inner _ ms ⟨w₁, w₂, rfl, h₁, h₂⟩ h ⟨w₃, w₄, rfl, h₃, h₄⟩),
+      rest, n + 1, _, hf => by
+    simp only [List.append_assoc, List.cons_append] at hf ⊢
+    have hf' : (inner ++ (w₃ ++ '}' :: (w₄ ++ rest))).length < n := by
+      simp only [List.length_append, List.length_cons] at hf ⊢; omega
+    obtain ⟨hskip, inner', hinner⟩ := h.skipWs_append (w₃ ++ '}' :: (w₄ ++ rest))
+    rw [checkValue_ws_append L _ h₁, checkValue_succ_object, skipWs_append_of_ws h₂]
+    split
+    · rename_i rest' heq
+      rw [hskip, hinner] at heq
+      simp at heq
+    · rw [checkMembers_skipWs, MembersText.complete h w₃ (w₄ ++ rest) n n h₃ hf' hf']
+      show some (Content.object ms, skipWs (w₄ ++ rest)) = _
       rw [skipWs_append_of_ws h₄]
-  | _, _, @ValueText.object _ _ w₁ w₂ inner w₃ w₄ ms ms'' h₁ h₂ h₃ h₄ h hsel =>
-    fun rest fuel _ hf => by
-    cases fuel with
-    | zero => exact absurd hf (Nat.not_lt_zero _)
-    | succ n =>
-      simp only [List.append_assoc, List.cons_append] at hf ⊢
-      have hf' : (inner ++ (w₃ ++ '}' :: (w₄ ++ rest))).length < n := by
-        simp only [List.length_append, List.length_cons] at hf ⊢; omega
-      obtain ⟨ms', hms, hs⟩ := MembersText.complete h w₃ (w₄ ++ rest) n n h₃ hf' hf'
-      obtain ⟨hskip, inner', hinner⟩ := h.skipWs_append (w₃ ++ '}' :: (w₄ ++ rest))
-      rw [checkValue_ws_append m L _ h₁, checkValue_succ_object, skipWs_append_of_ws h₂]
-      split
-      · rename_i rest' heq
-        rw [hskip, hinner] at heq
-        simp at heq
-      rw [checkMembers_skipWs, hms]
-      cases m with
-      | strict =>
-        obtain ⟨heq, hnd⟩ := hsel
-        rw [hs rfl]
-        refine ⟨Value.object ms, ?_, fun _ => by rw [heq]⟩
-        show (match selectMembers .strict ms with
-          | some ms' => some (Value.object ms', skipWs (w₄ ++ rest))
-          | none => none) = _
-        rw [show selectMembers .strict ms = some ms by simp only [selectMembers, ite_eq_left hnd]]
-        show some (Value.object ms, skipWs (w₄ ++ rest)) = _
-        rw [skipWs_append_of_ws h₄]
-      | liberal =>
-        refine ⟨Value.object (selectLast ms'), ?_, fun hm => nomatch hm⟩
-        show some (Value.object (selectLast ms'), skipWs (w₄ ++ rest)) = _
-        rw [skipWs_append_of_ws h₄]
 
 /-- Completeness of the loop over the elements of an array: the elements followed by whitespace
 and `]` are accepted, with fuel exceeding the length of the text, and the remainder returned
 begins with the `]`. -/
-theorem ElementsText.complete {m : Mode} {L : Limits} : ∀ {inner : List Char} {vs : List Value},
-    ElementsText m L inner vs → ∀ (w rest : List Char) (fuel n : Nat), Ws w →
+theorem ElementsText.complete {L : Limits} : ∀ {inner : List Char} {es : List Content},
+    ElementsText L inner es → ∀ (w rest : List Char) (fuel n : Nat), Ws w →
     (inner ++ (w ++ ']' :: rest)).length < fuel → (inner ++ (w ++ ']' :: rest)).length < n →
-    ∃ vs', checkElements (checkValue m L fuel) n (inner ++ (w ++ ']' :: rest)) =
-      some (vs', ']' :: rest) ∧ (m = .strict → vs' = vs)
-  | _, _, .single hv => fun w rest fuel n hw hf hn => by
-    cases n with
-    | zero => exact absurd hn (Nat.not_lt_zero _)
-    | succ n =>
-      obtain ⟨v', hv', hs⟩ := ValueText.complete hv _ fuel ((Delimited.closeArray rest).ws_append hw) hf
-      rw [checkElements.eq_2, hv', skipWs_append_cons_of_not_ws hw (by decide)]
-      exact ⟨[v'], rfl, fun hm => by rw [hs hm]⟩
-  | _, _, @ElementsText.cons _ _ cs w₁ w₂ rest₀ v vs hv h₁ h₂ h => fun w rest fuel n hw hf hn => by
-    cases n with
-    | zero => exact absurd hn (Nat.not_lt_zero _)
-    | succ n =>
-      simp only [List.append_assoc, List.cons_append] at hf hn ⊢
-      have hd : Delimited (w₁ ++ ',' :: (w₂ ++ (rest₀ ++ (w ++ ']' :: rest)))) :=
-        (Delimited.comma _).ws_append h₁
-      obtain ⟨v', hv', hs⟩ := ValueText.complete hv _ fuel hd hf
-      have hf' : (rest₀ ++ (w ++ ']' :: rest)).length < fuel := by
-        simp only [List.length_append, List.length_cons] at hf ⊢; omega
-      have hn' : (rest₀ ++ (w ++ ']' :: rest)).length < n := by
-        simp only [List.length_append, List.length_cons] at hn ⊢; omega
-      obtain ⟨vs', hvs, hs'⟩ := ElementsText.complete h w rest fuel n hw hf' hn'
-      rw [checkElements.eq_2, hv', skipWs_append_cons_of_not_ws h₁ (by decide)]
-      simp only []
-      rw [checkElements_ws_append m L fuel n h₂, hvs]
-      exact ⟨v' :: vs', rfl, fun hm => by rw [hs hm, hs' hm]⟩
+    checkElements (checkValue L fuel) n (inner ++ (w ++ ']' :: rest)) = some (es, ']' :: rest)
+  | _, _, _, _, _, _, 0, _, _, hn => absurd hn (Nat.not_lt_zero _)
+  | _, _, .single hv, w, rest, fuel, n + 1, hw, hf, _ => by
+    rw [checkElements.eq_2, ValueText.complete hv _ fuel ((Delimited.closeArray rest).ws_append hw) hf,
+      skipWs_append_cons_of_not_ws hw (by decide)]
+    rfl
+  | _, _, @ElementsText.cons _ cs _ rest₀ _ _ hv ⟨w₁, w₂, rfl, h₁, h₂⟩ h, w, rest, fuel, n + 1, hw,
+      hf, hn => by
+    simp only [List.append_assoc, List.cons_append] at hf hn ⊢
+    have hf' : (rest₀ ++ (w ++ ']' :: rest)).length < fuel := by
+      simp only [List.length_append, List.length_cons] at hf ⊢; omega
+    have hn' : (rest₀ ++ (w ++ ']' :: rest)).length < n := by
+      simp only [List.length_append, List.length_cons] at hn ⊢; omega
+    rw [checkElements.eq_2, ValueText.complete hv _ fuel ((Delimited.comma _).ws_append h₁) hf,
+      skipWs_append_cons_of_not_ws h₁ (by decide)]
+    simp only []
+    rw [checkElements_ws_append L fuel n h₂, ElementsText.complete h w rest fuel n hw hf' hn']
 
 /-- Completeness of the loop over the members of an object: the members followed by whitespace
 and `}` are accepted, with fuel exceeding the length of the text, and the remainder returned
-begins with the `}`; in `strict` mode the members returned are exactly those of the text. -/
-theorem MembersText.complete {m : Mode} {L : Limits} : ∀ {inner : List Char}
-    {ms : List (List Char × Value)},
-    MembersText m L inner ms → ∀ (w rest : List Char) (fuel n : Nat), Ws w →
+begins with the `}`. -/
+theorem MembersText.complete {L : Limits} : ∀ {inner : List Char}
+    {ms : List (List UInt16 × Content)},
+    MembersText L inner ms → ∀ (w rest : List Char) (fuel n : Nat), Ws w →
     (inner ++ (w ++ '}' :: rest)).length < fuel → (inner ++ (w ++ '}' :: rest)).length < n →
-    ∃ ms', checkMembers m (checkValue m L fuel) n (inner ++ (w ++ '}' :: rest)) =
-      some (ms', '}' :: rest) ∧ (m = .strict → ms' = ms)
-  | _, _, @MembersText.single _ _ ks k w₁ w₂ cs v hk h₁ h₂ hv => fun w rest fuel n hw hf hn => by
-    cases n with
-    | zero => exact absurd hn (Nat.not_lt_zero _)
-    | succ n =>
-      obtain ⟨kb, rfl, hkb⟩ := hk
-      simp only [List.append_assoc, List.cons_append, List.nil_append] at hf hn ⊢
-      obtain ⟨k', hk', hks⟩ := checkString_complete hkb (w₁ ++ ':' :: (w₂ ++ (cs ++ (w ++ '}' :: rest))))
-      have hf' : (cs ++ (w ++ '}' :: rest)).length < fuel := by
-        simp only [List.length_append, List.length_cons] at hf ⊢; omega
-      obtain ⟨v', hv', hs⟩ :=
-        ValueText.complete hv _ fuel ((Delimited.closeObject rest).ws_append hw) hf'
-      rw [checkMembers.eq_2, skipWs_cons_of_not_ws (by decide)]
-      simp only []
-      rw [hk']
-      simp only []
-      rw [skipWs_append_cons_of_not_ws h₁ (by decide)]
-      simp only []
-      rw [checkValue_ws_append m L fuel h₂, hv', skipWs_append_cons_of_not_ws hw (by decide)]
-      exact ⟨[(k', v')], rfl, fun hm => by rw [hks hm, hs hm]⟩
-  | _, _, @MembersText.cons _ _ ks k w₁ w₂ cs w₃ w₄ rest₀ v ms hk h₁ h₂ hv h₃ h₄ h =>
-    fun w rest fuel n hw hf hn => by
-    cases n with
-    | zero => exact absurd hn (Nat.not_lt_zero _)
-    | succ n =>
-      obtain ⟨kb, rfl, hkb⟩ := hk
-      simp only [List.append_assoc, List.cons_append, List.nil_append] at hf hn ⊢
-      obtain ⟨k', hk', hks⟩ := checkString_complete hkb
-        (w₁ ++ ':' :: (w₂ ++ (cs ++ (w₃ ++ ',' :: (w₄ ++ (rest₀ ++ (w ++ '}' :: rest)))))))
-      have hf' : (cs ++ (w₃ ++ ',' :: (w₄ ++ (rest₀ ++ (w ++ '}' :: rest))))).length < fuel := by
-        simp only [List.length_append, List.length_cons] at hf ⊢; omega
-      have hd : Delimited (w₃ ++ ',' :: (w₄ ++ (rest₀ ++ (w ++ '}' :: rest)))) :=
-        (Delimited.comma _).ws_append h₃
-      obtain ⟨v', hv', hs⟩ := ValueText.complete hv _ fuel hd hf'
-      have hf'' : (rest₀ ++ (w ++ '}' :: rest)).length < fuel := by
-        simp only [List.length_append, List.length_cons] at hf ⊢; omega
-      have hn' : (rest₀ ++ (w ++ '}' :: rest)).length < n := by
-        simp only [List.length_append, List.length_cons] at hn ⊢; omega
-      obtain ⟨ms', hms, hs'⟩ := MembersText.complete h w rest fuel n hw hf'' hn'
-      rw [checkMembers.eq_2, skipWs_cons_of_not_ws (by decide)]
-      simp only []
-      rw [hk']
-      simp only []
-      rw [skipWs_append_cons_of_not_ws h₁ (by decide)]
-      simp only []
-      rw [checkValue_ws_append m L fuel h₂, hv', skipWs_append_cons_of_not_ws h₃ (by decide)]
-      simp only []
-      rw [checkMembers_ws_append m L fuel n h₄, hms]
-      exact ⟨(k', v') :: ms', rfl, fun hm => by rw [hks hm, hs hm, hs' hm]⟩
+    checkMembers (checkValue L fuel) n (inner ++ (w ++ '}' :: rest)) = some (ms, '}' :: rest)
+  | _, _, _, _, _, _, 0, _, _, hn => absurd hn (Nat.not_lt_zero _)
+  | _, _, .single (@MemberText.mk _ _ _ cs _ _ ⟨kb, hks, hkb⟩ ⟨w₁, w₂, hs, h₁, h₂⟩ hv), w, rest,
+      fuel, n + 1, hw, hf, _ => by
+    subst hks hs
+    simp only [List.append_assoc, List.cons_append, List.nil_append] at hf ⊢
+    have hf' : (cs ++ (w ++ '}' :: rest)).length < fuel := by
+      simp only [List.length_append, List.length_cons] at hf ⊢; omega
+    rw [checkMembers.eq_2, skipWs_cons_of_not_ws (by decide)]
+    simp only [checkString_complete hkb]
+    rw [skipWs_append_cons_of_not_ws h₁ (by decide)]
+    simp only []
+    rw [checkValue_ws_append L fuel h₂,
+      ValueText.complete hv _ fuel ((Delimited.closeObject rest).ws_append hw) hf',
+      skipWs_append_cons_of_not_ws hw (by decide)]
+    rfl
+  | _, _, @MembersText.cons _ _ _ rest₀ _ _ (@MemberText.mk _ _ _ cs _ _ ⟨kb, hks, hkb⟩
+      ⟨w₁, w₂, hs, h₁, h₂⟩ hv) ⟨w₃, w₄, hs', h₃, h₄⟩ h, w, rest, fuel, n + 1, hw, hf, hn => by
+    subst hks hs hs'
+    simp only [List.append_assoc, List.cons_append, List.nil_append] at hf hn ⊢
+    have hf' : (cs ++ (w₃ ++ ',' :: (w₄ ++ (rest₀ ++ (w ++ '}' :: rest))))).length < fuel := by
+      simp only [List.length_append, List.length_cons] at hf ⊢; omega
+    have hf'' : (rest₀ ++ (w ++ '}' :: rest)).length < fuel := by
+      simp only [List.length_append, List.length_cons] at hf ⊢; omega
+    have hn' : (rest₀ ++ (w ++ '}' :: rest)).length < n := by
+      simp only [List.length_append, List.length_cons] at hn ⊢; omega
+    rw [checkMembers.eq_2, skipWs_cons_of_not_ws (by decide)]
+    simp only [checkString_complete hkb]
+    rw [skipWs_append_cons_of_not_ws h₁ (by decide)]
+    simp only []
+    rw [checkValue_ws_append L fuel h₂,
+      ValueText.complete hv _ fuel ((Delimited.comma _).ws_append h₃) hf',
+      skipWs_append_cons_of_not_ws h₃ (by decide)]
+    simp only []
+    rw [checkMembers_ws_append L fuel n h₄, MembersText.complete h w rest fuel n hw hf'' hn']
 
 end
-
 
 /-! ## The whole text -/
 
@@ -790,87 +608,73 @@ theorem skipWs_of_ws {w : List Char} (hw : Ws w) : skipWs w = [] := by
   have h := skipWs_append_of_ws hw []
   rwa [List.append_nil] at h
 
-/-- **Completeness of `check`.** A JSON text is accepted by the checker; in `strict` mode the
-value returned is exactly the denoted value. -/
-theorem check_complete {m : Mode} {L : Limits} {cs : List Char} {v : Value}
-    (h : JsonText m L cs v) : ∃ v', check m L cs = some v' ∧ (m = .strict → v' = v) := by
+/-- **Completeness of `check`.** A JSON text is accepted by the checker, which returns what the text
+says. -/
+theorem check_complete {L : Limits} {cs : List Char} {c : Content} (h : JsonText L cs c) :
+    check L cs = some c := by
   obtain ⟨w₁, body, w₂, hw₁, hw₂, rfl, hb⟩ := h
   have hf : (body ++ w₂).length < (w₁ ++ body ++ w₂).length + 1 := by
     simp only [List.length_append]; omega
-  obtain ⟨v', hv', hs⟩ := ValueText.complete hb w₂ _ (Delimited.of_ws hw₂) hf
-  refine ⟨v', ?_, hs⟩
+  have hc := hb.complete w₂ _ (Delimited.of_ws hw₂) hf
   unfold check
-  rw [List.append_assoc] at hv' ⊢
-  rw [checkValue_ws_append m L _ hw₁, hv', skipWs_of_ws hw₂]
+  rw [List.append_assoc] at hc ⊢
+  rw [checkValue_ws_append L _ hw₁, hc, skipWs_of_ws hw₂]
 
-/-- A JSON text in `strict` mode denotes the value computed by the checker. -/
-theorem check_eq_of_strict {L : Limits} {cs : List Char} {v : Value}
-    (h : JsonText .strict L cs v) : check .strict L cs = some v := by
-  obtain ⟨v', hv', hs⟩ := check_complete h
-  rw [hv', hs rfl]
+/-- The checker computes the relation `JsonText`. -/
+theorem check_iff {L : Limits} {cs : List Char} {c : Content} :
+    check L cs = some c ↔ JsonText L cs c :=
+  ⟨check_sound, check_complete⟩
 
-/-- Decidability: `check` in `liberal` mode decides whether a text is a JSON text of
-RFC 8259 within the limits `L`. -/
+/-- The function `evaluate` computes the relation `HasValue`. -/
+theorem evaluate_iff {p : Policy} {L : Limits} {cs : List Char} {v : Value} :
+    evaluate p L cs = some v ↔ HasValue p L cs v :=
+  ⟨evaluate_sound, fun ⟨_, hc, hv⟩ => Option.bind_eq_some_iff.mpr ⟨_, check_complete hc, hv⟩⟩
+
 theorem isSome_check_iff {L : Limits} {cs : List Char} :
-    (check .liberal L cs).isSome ↔ IsJsonText L cs := by
-  constructor
-  · exact isJsonText_of_check
-  · rintro ⟨v, hv⟩
-    obtain ⟨v', hv', -⟩ := check_complete hv
-    rw [hv']; rfl
+    (check L cs).isSome ↔ IsJsonText L cs := by
+  simp only [Option.isSome_iff_exists, check_iff, IsJsonText]
 
-/-- Decidability: `check` in mode `m` decides whether a text is a JSON text in mode `m`
-within the limits `L`. -/
-theorem isSome_check_iff_exists {m : Mode} {L : Limits} {cs : List Char} :
-    (check m L cs).isSome ↔ ∃ v, JsonText m L cs v := by
-  constructor
-  · intro h
-    obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
-    exact ⟨v, check_sound hv⟩
-  · rintro ⟨v, hv⟩
-    obtain ⟨v', hv', -⟩ := check_complete hv
-    rw [hv']; rfl
+theorem isSome_evaluate_iff {p : Policy} {L : Limits} {cs : List Char} :
+    (evaluate p L cs).isSome ↔ ∃ v, HasValue p L cs v := by
+  simp only [Option.isSome_iff_exists, evaluate_iff]
 
-theorem isSome_check_strict_iff {L : Limits} {cs : List Char} :
-    (check .strict L cs).isSome ↔ ∃ v, JsonText .strict L cs v :=
-  isSome_check_iff_exists
-
+/-- `check` decides whether a text is a JSON text within the limits `L`. -/
 instance decidableIsJsonText (L : Limits) (cs : List Char) : Decidable (IsJsonText L cs) :=
   decidable_of_iff _ isSome_check_iff
 
-instance decidableExistsJsonText (m : Mode) (L : Limits) (cs : List Char) :
-    Decidable (∃ v, JsonText m L cs v) :=
-  decidable_of_iff _ isSome_check_iff_exists
+/-- `evaluate` decides whether a text has a value under the policy `p`. -/
+instance decidableExistsHasValue (p : Policy) (L : Limits) (cs : List Char) :
+    Decidable (∃ v, HasValue p L cs v) :=
+  decidable_of_iff _ isSome_evaluate_iff
 
-/-! ## A text denotes at most one value in strict mode
+/-! ## A text says one thing
 
-This is uniqueness of the value and not of the derivation: the grammar of the RFC is ambiguous in
+This is uniqueness of the content and not of the derivation: the grammar of the RFC is ambiguous in
 the usual sense, since the space of the text ` []` belongs either to the first `ws` of `JSON-text`
-or to that of `begin-array`, and both derivations are strict. All derivations of a text give the
-same value. -/
+or to that of `begin-array`. All derivations of a text have the same content. -/
 
-/-- A strict derivation determines the value: two strict derivations of the
-same text denote the same value (both are the value computed by the checker). -/
-theorem JsonText.strict_unique_eq {L : Limits} {cs : List Char} {v₁ v₂ : Value}
-    (h₁ : JsonText .strict L cs v₁) (h₂ : JsonText .strict L cs v₂) : v₁ = v₂ := by
-  have e₁ := check_eq_of_strict h₁
-  have e₂ := check_eq_of_strict h₂
-  rw [e₁] at e₂
-  exact Option.some.inj e₂
+/-- **A JSON text says one thing.** This holds of every JSON text whatever, and the limits of the two
+derivations are unrelated. -/
+theorem JsonText.unique {L L' : Limits} {cs : List Char} {c c' : Content} (h : JsonText L cs c)
+    (h' : JsonText L' cs c') : c = c' :=
+  Option.some.inj ((check_complete h.of_limits).symm.trans (check_complete h'.of_limits))
 
-/-- The weaker form of `JsonText.strict_unique_eq` with `Value.Equiv` in place of equality. -/
-theorem JsonText.strict_unique {L : Limits} {cs : List Char} {v₁ v₂ : Value}
-    (h₁ : JsonText .strict L cs v₁) (h₂ : JsonText .strict L cs v₂) : Value.Equiv v₁ v₂ :=
-  (JsonText.strict_unique_eq h₁ h₂) ▸ Value.Equiv.refl v₁
+/-- **Under each policy a text has at most one value.** -/
+theorem HasValue.unique {p : Policy} {L L' : Limits} {cs : List Char} {v v' : Value}
+    (h : HasValue p L cs v) (h' : HasValue p L' cs v') : v = v' := by
+  obtain ⟨c, hc, hv⟩ := h
+  obtain ⟨c', hc', hv'⟩ := h'
+  rw [hc.unique hc', hv'] at hv
+  exact (Option.some.inj hv).symm
 
 /-! ## Fuel monotonicity
 
 Not needed for completeness (whose statements quantify over the fuel), but a natural property of
 the checker: more fuel never changes an accepted result. -/
 
-theorem checkElements_mono {val val' : List Char → Option (Value × List Char)}
+theorem checkElements_mono {val val' : List Char → Option (Content × List Char)}
     (hval : ∀ cs r, val cs = some r → val' cs = some r) :
-    ∀ (n : Nat) (cs : List Char) (r : List Value × List Char),
+    ∀ (n : Nat) (cs : List Char) (r : List Content × List Char),
     checkElements val n cs = some r → checkElements val' (n + 1) cs = some r := by
   intro n
   induction n with
@@ -901,10 +705,10 @@ theorem checkElements_mono {val val' : List Char → Option (Value × List Char)
         simp at heq
     · simp at h
 
-theorem checkMembers_mono {m : Mode} {val val' : List Char → Option (Value × List Char)}
+theorem checkMembers_mono {val val' : List Char → Option (Content × List Char)}
     (hval : ∀ cs r, val cs = some r → val' cs = some r) :
-    ∀ (n : Nat) (cs : List Char) (r : List (List Char × Value) × List Char),
-    checkMembers m val n cs = some r → checkMembers m val' (n + 1) cs = some r := by
+    ∀ (n : Nat) (cs : List Char) (r : List (List UInt16 × Content) × List Char),
+    checkMembers val n cs = some r → checkMembers val' (n + 1) cs = some r := by
   intro n
   induction n with
   | zero => intro cs r h; simp [checkMembers] at h
@@ -941,9 +745,9 @@ theorem checkMembers_mono {m : Mode} {val val' : List Char → Option (Value × 
     · simp at h
 
 /-- **Fuel monotonicity of `checkValue`.** -/
-theorem checkValue_mono (m : Mode) (L : Limits) :
-    ∀ (n : Nat) (cs : List Char) (r : Value × List Char),
-    checkValue m L n cs = some r → checkValue m L (n + 1) cs = some r := by
+theorem checkValue_mono (L : Limits) :
+    ∀ (n : Nat) (cs : List Char) (r : Content × List Char),
+    checkValue L n cs = some r → checkValue L (n + 1) cs = some r := by
   intro n
   induction n with
   | zero => intro cs r h; simp [checkValue] at h
@@ -974,11 +778,11 @@ theorem checkValue_mono (m : Mode) (L : Limits) :
         · simp at h
     · exact h
 
-theorem checkValue_mono_le (m : Mode) (L : Limits) {n n' : Nat} (hn : n ≤ n') {cs : List Char}
-    {r : Value × List Char} (h : checkValue m L n cs = some r) : checkValue m L n' cs = some r := by
+theorem checkValue_mono_le (L : Limits) {n n' : Nat} (hn : n ≤ n') {cs : List Char}
+    {r : Content × List Char} (h : checkValue L n cs = some r) : checkValue L n' cs = some r := by
   induction hn with
   | refl => exact h
-  | step _ ih => exact checkValue_mono m L _ _ _ ih
+  | step _ ih => exact checkValue_mono L _ _ _ ih
 
 /-! ## Tests
 
@@ -994,10 +798,10 @@ example : ¬ IsJsonText Limits.none "".toList := by decide
 example : ¬ IsJsonText Limits.none "truex".toList := by decide
 example : ¬ IsJsonText Limits.none "01".toList := by decide
 example : IsJsonText Limits.none "{\"a\":1,\"a\":2}".toList := by decide
-example : ¬ ∃ v, JsonText .strict Limits.none "{\"a\":1,\"a\":2}".toList v := by decide
-example : ∃ v, JsonText .strict Limits.none "{\"a\":1,\"b\":2}".toList v := by decide
+example : ¬ ∃ v, StrictText Limits.none "{\"a\":1,\"a\":2}".toList v := by decide
+example : ∃ v, StrictText Limits.none "{\"a\":1,\"b\":2}".toList v := by decide
 example : IsJsonText Limits.none "\"\\uDEAD\"".toList := by decide
-example : ¬ ∃ v, JsonText .strict Limits.none "\"\\uDEAD\"".toList v := by decide
+example : ¬ ∃ v, StrictText Limits.none "\"\\uDEAD\"".toList v := by decide
 example : ¬ IsJsonText ⟨some 2, some 1⟩ "1.55".toList := by decide
 example : IsJsonText ⟨some 2, some 1⟩ "1.5".toList := by decide
 
