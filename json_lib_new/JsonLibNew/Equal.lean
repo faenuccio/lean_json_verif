@@ -155,7 +155,8 @@ noncomputable def Hashing.remaining : Hashing → Nat
 @[inline] def hashStep (isObject : Bool) (names : Array String) (i : Nat) (acc h : UInt64) : UInt64 :=
   if isObject then acc + mixHash (hash (names.getD i "")) h else mixHash acc h
 
-@[inline] def hashStart (isObject : Bool) : UInt64 := if isObject then 13 else 11
+/-- Other numbers than the hashes of `true` and `false`, 11 and 13, and that of `null`. -/
+@[inline] def hashStart (isObject : Bool) : UInt64 := if isObject then 19 else 17
 
 def hashFrom (isObject : Bool) (names : Array String) (values : Array Json) (i : Nat) (acc : UInt64) (rest : Hashing) :
     UInt64 :=

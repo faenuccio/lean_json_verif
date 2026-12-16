@@ -184,6 +184,14 @@ structure Optional where
   d : Option Nat
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson, DecidableEq
 
+/-- The same for the arguments of constructors: `c?` and `e?` are always written, since they have a default that is not `none`, or depends on
+another argument. -/
+@[json_strict, json_names given.x? => "y?"] inductive OptionalArgs where
+  | one (o? : Option Nat)
+  | more (a : Nat) (b? : Option (Array Nat) := none) (c? : Option Nat := some 7) (d : Option Nat) (e? : Option Nat := some a) (f? : Nat)
+  | given (x? : Option Nat)
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson, DecidableEq, Repr
+
 /-- `Ok` excludes the numbers that are `-0.0`. -/
 structure Measured (α : Type) where
   value : Float
@@ -290,6 +298,10 @@ theorem person_ok_mark {s : String} {o : ReadOptions} {x : Person}
 /-- Every `Optional` that is written is read back, if its text fits into the memory. -/
 theorem optional_back (x : Optional) (hs : (toJsonString x).utf8ByteSize < USize.size) :
     fromString? Optional (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs
+
+/-- Every `OptionalArgs` that is written is read back, if its text fits into the memory. -/
+theorem optionalArgs_back (x : OptionalArgs) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+    fromString? OptionalArgs (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs
 
 theorem wide_back (x : Wide50) (hs : (toJsonString x).utf8ByteSize < USize.size) :
     fromString? Wide50 (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs

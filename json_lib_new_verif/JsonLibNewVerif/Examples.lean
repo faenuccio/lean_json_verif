@@ -306,6 +306,12 @@ def twice := "{\"a\":1,\"a\":2}"
 #guard read Single twice { repeatedNames := .reject } = "line 1, column 8: repeated name \"a\""
 #guard read Single "{\"a\":\"x\",\"a\":2}" = "{ a := 2 }"
 #guard read Single "{\"b\":1,\"b\":2,\"a\":3}" { repeatedNames := .keepAll } = "{ a := 3 }"
+-- A name in a path stands in quotation marks if it is empty or could be taken for something else.
+#guard read (Std.TreeMap String (Std.TreeMap String Nat)) "{\"\":{\"a\":1.5}}" = "line 1, column 10, at \"\".a: not a value of type Nat"
+#guard read (Std.TreeMap String (Std.TreeMap String Nat)) "{\"a.b\":{\"c\":1.5}}" =
+  "line 1, column 13, at \"a.b\".c: not a value of type Nat"
+#guard describePath #[.index 0, .name "", .index 1, .name "a b", .name "x\"", .name "é-1", .name "[0]", .name "\n"] =
+  "[0].\"\"[1].\"a b\".\"x\\\"\".é-1.\"[0]\".\"\\n\""
 #guard read (Outcome Nat) "{\"later\":1,\"later\":2}" = "Outcome.later (some 2)"
 #guard read (Outcome Nat) "{\"later\":1,\"later\":2}" { repeatedNames := .keepAll } =
   "line 1, column 12: repeated name \"later\""
@@ -415,6 +421,14 @@ open ExampleTypes
 #guard toJsonString ({ kind := "x" } : Named) = "{\"type\":\"x\",\"a\\\"b\\\\é\\n\":0,\"\":0,\"large\":false}"
 #guard toJsonString ({ a? := none, c? := none, d := none } : Optional) = "{\"c\":null,\"d\":null}"
 #guard toJsonString ({ a? := none, b? := some #[], d := some 1 } : Optional) = "{\"b\":[],\"c\":7,\"d\":1}"
+#guard toJsonString #[OptionalArgs.one none, .one (some 1), .more 1 none none none none 2, .more 1 (some #[]) (some 3) (some 4) (some 5) 6, .given none,
+    .given (some 1)] =
+  "[{\"one\":{}},{\"one\":{\"o\":1}},{\"more\":{\"a\":1,\"c\":null,\"d\":null,\"e\":null,\"f\":2}}," ++
+    "{\"more\":{\"a\":1,\"b\":[],\"c\":3,\"d\":4,\"e\":5,\"f\":6}},{\"given\":{}},{\"given\":{\"y?\":1}}]"
+#guard (fromString? OptionalArgs "{\"one\":{\"o\":1}}").toOption = some (.one (some 1))
+#guard (fromString? OptionalArgs "{\"more\":{\"a\":1,\"d\":null,\"f\":2}}").toOption = some (.more 1 none (some 7) none (some 1) 2)
+-- a member with the question mark is an unknown one
+#guard read OptionalArgs "{\"one\":{\"o?\":null}}" = "line 1, column 9, at one: unknown field \"o?\""
 #guard toJsonString ({ z := 1 } : Both) = "{\"X\":2,\"y\":3,\"z\":1,\"w\":3}"
 #guard toJsonString #[Color.red, .blue] = "[\"red\",\"blue\"]"
 #guard toJsonString #[Outcome.none, .ok true, .error "e" 3, .later none] =
@@ -443,6 +457,8 @@ def object (ks : List Nat) : String := "{" ++ ",".intercalate (ks.map fun k => s
 
 #guard same "{\"a\":1,\"b\":[1.0,{\"c\":2,\"d\":3}]}" "{\"b\":[1,{\"d\":3,\"c\":2}],\"a\":1}"
 #guard !same "[1,2]" "[2,1]" && !same "[1]" "[1,1]" && !same "{\"a\":1}" "{\"b\":1}" && !same "{\"a\":1}" "{}"
+-- different hashes, not only different values
+#guard (([Json.null, .bool true, .bool false, .arr #[], Json.mkObj [], .arr #[.null], .num 0, .str ""].map hash).eraseDups).length = 8
 #guard same (object (List.range 40)) (object (List.range 40).reverse)
 #guard !same (object (List.range 40)) (object ((List.range 39).reverse ++ [40]))
 

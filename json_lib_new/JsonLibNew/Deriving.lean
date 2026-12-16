@@ -4,8 +4,8 @@
 `deriving FromJson` for structures and inductive types:
 
 * a structure is an object, a field is the member with its name. A question mark at the end of the name of a field is
-  left out, as in Lean core: the field `shape?` is the member `"shape"`, and a member `"shape?"` is an unknown one. Two
-  fields `a` and `a?` are refused, unless `json_names` gives one of them another name. An absent field takes the default of the structure, or else `FromJson.onMissing`.
+  left out, as in Lean core: the field `shape?` is the member `"shape"`, and a member `"shape?"` is an unknown one. The same holds for the
+  arguments of a constructor, where Lean core keeps the question mark. Two fields `a` and `a?` are refused, unless `json_names` gives one of them another name. An absent field takes the default of the structure, or else `FromJson.onMissing`.
   A member with the value `null` is not absent: for `port : Nat := 80` it is an error, as `null` is no number;
 * a constructor `c` without arguments is the string `"c"`, one with arguments the object `{"c": …}`: with an object of the
   arguments if all have names, with the argument itself if it is the only one, with an array otherwise.
@@ -100,6 +100,9 @@ structure Ctor where
 def given? (env : Environment) (T n : Name) : Option String :=
   ((jsonNamesAttr.getParam? env T).getD #[]).findSome? fun (m, s) => if m == n then some s else none
 
+/-- The name in JSON of a field or an argument without `json_names`: without question marks at its end. -/
+def plainName (n : Name) : String := (n.eraseMacroScopes.getString!.dropEndWhile (· == '?')).copy
+
 /-- Every name in `json_names` is one of those that exist. -/
 def checkGiven (T : Name) (existing : Array Name) : MetaM Unit := do
   let mut seen : Array Name := #[]
@@ -141,7 +144,7 @@ partial def structureFields (type : Expr) : MetaM (Array (Field × Expr)) := do
     let tactics ← forallTelescope flat.type fun xs _ => do
       (← xs.filterM fun x => return (← inferType x).isAutoParam).mapM (·.fvarId!.getUserName)
     for f in names do
-      let json := (types.findSome? (given? env · f)).getD (f.eraseMacroScopes.getString!.dropEndWhile (· == '?')).copy
+      let json := (types.findSome? (given? env · f)).getD (plainName f)
       let t ← checkType m!"the field `{f}`" #[x] (← inferType (← mkProjection x f)) (tactics.contains f)
       let deps ← match getEffectiveDefaultFnForField? env S f with
         | some fn => dependencies (← instantiateValueLevelParams (← getConstInfo fn) us) params.size
@@ -198,7 +201,7 @@ def constructors (type : Expr) : MetaM (Array Ctor) := do
       let fields ← if names.any (·.hasMacroScopes) then pure none else
         some <$> (xs.zip names).mapIdxM fun i (x, n) => do
           let d := (← inferType x).getOptParamDefault?
-          return ⟨n, (given? env T (short ++ n)).getD n.getString!, ← d.mapM fun d => mkLambdaFVars (xs.take i) d⟩
+          return ⟨n, (given? env T (short ++ n)).getD (plainName n), ← d.mapM fun d => mkLambdaFVars (xs.take i) d⟩
       if let some fs := fields then checkNames c (fs.map (·.json))
       return ⟨c, (given? env T short).getD c.eraseMacroScopes.getString!, types, fields⟩
   let short (c : Ctor) := c.name.replacePrefix T .anonymous

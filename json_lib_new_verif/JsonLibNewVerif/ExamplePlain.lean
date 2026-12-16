@@ -126,6 +126,14 @@ structure Question where
   a? : Option Nat
   deriving FromJson
 
+/--
+error: cannot derive for `JsonLib.ExamplePlain.AskedCtor.c`: two of its parts have the name "a" in JSON
+-/
+#guard_msgs in
+inductive AskedCtor where
+  | c (a : Nat) (a? : Option Nat)
+  deriving FromJson
+
 structure Asked where
   a? : Option Nat
 

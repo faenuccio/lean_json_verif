@@ -6,7 +6,8 @@
 and the proof that they agree.
 
 * A field with a question mark at the end of its name and a type `Option` is left out for `none`, as in Lean core, unless it
-  has a default other than `none`, which the reader would take instead. All other fields are written, with `null` for `none`.
+  has a default other than `none`, which the reader would take instead. The same holds for the arguments of a constructor, for which
+  Lean core always writes a member. All other fields are written, with `null` for `none`.
 * A recursive type may occur in its parts directly and inside `Array`, `List`, `Option`, pairs, and types with derived
   writers that are not recursive themselves.
 
@@ -312,6 +313,14 @@ partial def leftOut? (type : Expr) (f : Field) (t : Expr) : MetaM (Option Expr) 
     let some d := d | return some α
     return if (← whnf d).isAppOf ``Option.none then some α else none
 
+/-- The same for an argument of a constructor. -/
+partial def leftOutArg? (f : Field) (t : Expr) : MetaM (Option Expr) := do
+  unless f.name.eraseMacroScopes.getString!.endsWith "?" do return none
+  let_expr Option α := ← whnfR t | return none
+  match f.default? with
+  | none => return some α
+  | some d => lambdaTelescope d fun _ d => return if (← whnf d).isAppOf ``Option.none then some α else none
+
 /-- A constructor with the arguments `xs`. -/
 partial def constructor_ (w : Walk) (g : Goal) (c : Ctor) (xs : Array Expr) (h : Expr → MetaM Expr) : MetaM Expr := do
   if xs.isEmpty then
@@ -324,7 +333,8 @@ partial def constructor_ (w : Walk) (g : Goal) (c : Ctor) (xs : Array Expr) (h :
     | .treeEq => mkEqRefl j
   let inner (g : Goal) : MetaM Expr := match c.fields? with
     | some fs => do
-      object_ w g ((fs.zip xs).map fun (f, x) => { json := f.json, val := x, smaller := h x, inner? := none })
+      object_ w g (← (fs.zip (c.types.zip xs)).mapM fun (f, t, x) =>
+        return { json := f.json, val := x, smaller := h x, inner? := ← leftOutArg? f t })
     | none => do
       if xs.size = 1 then value w g c.types[0]! xs[0]! (h xs[0]!)
       else items w g ((c.types.zip xs).map fun (t, x) => (t, x, h x))

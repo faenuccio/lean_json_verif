@@ -189,10 +189,14 @@ def DecodeError.Kind.describe : DecodeError.Kind → String
   | .impossible => "a part that is not inside the whole"
   | .custom m => m
 
-/-- `servers[2].port` -/
+/-- A name in a path: in quotation marks if it is empty or could be taken for something else, as `"a.b"`. -/
+def describeName (k : String) : String :=
+  if k.isEmpty || k.any (fun (c : Char) => c.isWhitespace || c.val < 0x20 || ".[]:\"".contains c) then k.quote else k
+
+/-- `servers[2].port`, or `"a.b"[2].""` with the names `a.b` and the empty one. -/
 def describePath (path : Array PathSegment) : String :=
   path.foldl (init := "") fun s p => match p with
-    | .name k => if s.isEmpty then k else s ++ "." ++ k
+    | .name k => (if s.isEmpty then s else s ++ ".") ++ describeName k
     | .index i => s ++ "[" ++ toString i ++ "]"
 
 /-- `line 2, column 24, at shape.circle.r: not a value of type Nat`; what is not known, or empty, is left out. -/
