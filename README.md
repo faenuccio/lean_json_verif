@@ -2,7 +2,7 @@
 
 A JSON library for Lean 4, `JsonLib`, together with its formal verification against the grammar of
 [RFC 8259](https://datatracker.ietf.org/doc/html/rfc8259), for the toolchain
-`leanprover/lean4:v4.37.0-rc1`.
+`leanprover/lean4:v4.37.0`.
 
 ## Four packages
 
