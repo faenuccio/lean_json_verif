@@ -1,0 +1,13 @@
+name = "JsonLibNew"
+version = "0.1.0"
+license = "Apache-2.0"
+licenseFiles = ["../LICENSE"]
+defaultTargets = ["JsonLibNew"]
+
+[leanOptions]
+autoImplicit = false
+
+# Prototype of the new JSON library, after `docs/proposals/library-design.md`. The namespace is `JsonLib`,
+# as it will be when the package replaces `json_lib/`. This package has no dependencies.
+[[lean_lib]]
+name = "JsonLibNew"

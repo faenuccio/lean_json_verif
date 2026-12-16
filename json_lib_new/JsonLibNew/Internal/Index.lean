@@ -1,0 +1,218 @@
+/-
+# The fast indexer
+
+`go` goes from token to token and computes the same index as the machine (`JsonLibNew.Internal.Machine`),
+which is proved in `JsonLibNewVerif.Index` for texts shorter than `USize.size`. It says nothing about an
+error; whoever needs the reason runs the machine.
+
+The functions that find the end of a token return 0 if the token is not correct. Positions after a token
+are never 0.
+-/
+module
+
+public import JsonLibNew.Internal.Scan
+
+@[expose] public section
+
+namespace JsonLib.Internal
+
+/-! ## Numbers -/
+
+/-- The end of one or more digits. -/
+@[inline] def digits1 (a : @& ByteArray) (i : USize) : USize :=
+  let j := digitsEnd a i
+  if i < j then j else 0
+
+/-- After `e` or `E`. -/
+def exponentEnd (a : @& ByteArray) (i : USize) : USize :=
+  if h : i < a.usize then
+    let b := a.uget i (lt_size h)
+    if b = 0x2B ∨ b = 0x2D then digits1 a (i + 1) else digits1 a i
+  else 0
+
+/-- Where an exponent may begin. -/
+@[inline] def exponent? (a : @& ByteArray) (i : USize) : USize :=
+  if h : i < a.usize then
+    let b := a.uget i (lt_size h)
+    if b = 0x65 ∨ b = 0x45 then exponentEnd a (i + 1) else i
+  else i
+
+/-- After the digits of the integer. -/
+def fraction? (a : @& ByteArray) (i : USize) : USize :=
+  if h : i < a.usize then
+    let b := a.uget i (lt_size h)
+    if b = 0x2E then
+      let j := digits1 a (i + 1)
+      if j = 0 then 0 else exponent? a j
+    else exponent? a i
+  else i
+
+/-- After the minus sign. -/
+def integerEnd (a : @& ByteArray) (i : USize) : USize :=
+  if h : i < a.usize then
+    let b := a.uget i (lt_size h)
+    if b = 0x30 then fraction? a (i + 1)
+    else if isDigit b then fraction? a (digitsEnd a (i + 1))
+    else 0
+  else 0
+
+/-! ## Strings -/
+
+/-- `n` hexadecimal digits. -/
+def hexEnd (a : @& ByteArray) (i : USize) : Nat → USize
+  | 0 => i
+  | n + 1 =>
+    if h : i < a.usize then if isHex (a.uget i (lt_size h)) then hexEnd a (i + 1) n else 0 else 0
+
+/-- After `\`. -/
+def escapeEnd (a : @& ByteArray) (i : USize) : USize :=
+  if h : i < a.usize then
+    let b := a.uget i (lt_size h)
+    if isSimpleEscape b then i + 1
+    else if b = 0x75 then hexEnd a (i + 1) 4
+    else 0
+  else 0
+
+/-- The rest of a UTF-8 sequence: `n + 1` bytes, the first between `lo` and `hi`. -/
+def utf8Rest (a : @& ByteArray) (i : USize) (lo hi : UInt8) (n : Nat) : USize :=
+  if h : i < a.usize then
+    let b := a.uget i (lt_size h)
+    if lo ≤ b ∧ b ≤ hi then
+      if n = 0 then i + 1 else utf8Rest a (i + 1) 0x80 0xBF (n - 1)
+    else 0
+  else 0
+termination_by n
+
+/-- After the first byte `b` of a longer UTF-8 sequence. -/
+@[inline] def utf8End (a : @& ByteArray) (i : USize) (b : UInt8) : USize :=
+  match utf8Lead b with
+  | some (.utf8 n lo hi) => utf8Rest a i lo hi n
+  | _ => 0
+
+/-- Inside a string. The result is the second number of its entry, or 0. -/
+def stringEnd (a : @& ByteArray) (i : USize) (esc : Bool) : Nat :=
+  let j := plainEnd a i
+  if h : j < a.usize then
+    let b := a.uget j (lt_size h)
+    if b = 0x22 then 2 * (j + 1).toNat + esc.toNat
+    else if b = 0x5C then
+      let k := escapeEnd a (j + 1)
+      if i < k then stringEnd a k true else 0
+    else if b < 0x20 then 0
+    else
+      let k := utf8End a (j + 1) b
+      if i < k then stringEnd a k esc else 0
+  else 0
+termination_by a.size - i.toNat
+decreasing_by
+  all_goals
+    have : i.toNat ≤ j.toNat := le_plainEnd a i
+    have := lt_size h
+    exact Nat.sub_lt_sub_left (by omega) (USize.lt_iff_toNat_lt.1 (by assumption : i < k))
+
+/-! ## Literals -/
+
+/-- The bytes `r`. -/
+def literalEnd (a : @& ByteArray) (i : USize) : List UInt8 → USize
+  | [] => i
+  | x :: r =>
+    if h : i < a.usize then if a.uget i (lt_size h) = x then literalEnd a (i + 1) r else 0 else 0
+
+/-! ## The text -/
+
+/-- What is expected at a position, whitespace aside. -/
+inductive Mode where
+  | value | after | name
+
+/-- From token to token. All calls are tail calls; `st` holds the open arrays and objects. -/
+def go (a : @& ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : Option (Array Nat) :=
+  let j := skipWs a i
+  if h : j < a.usize then
+    let b := a.uget j (lt_size h)
+    match m with
+    | .value =>
+      if b = 0x22 then
+        let v := stringEnd a (j + 1) false
+        let e := (v / 2).toUSize
+        if i < e then go a .after e ((t.push (8 * j.toNat + kString)).push v) st else none
+      else if b = 0x5B then
+        let k := skipWs a (j + 1)
+        let o := t.size
+        let t := (t.push (8 * j.toNat + kArray)).push 0
+        if h' : k < a.usize then
+          if a.uget k (lt_size h') = 0x5D then go a .after (k + 1) (t.set! (o + 1) t.size) st
+          else go a .value k t (.array o st)
+        else none
+      else if b = 0x7B then
+        let k := skipWs a (j + 1)
+        let o := t.size
+        let t := (t.push (8 * j.toNat + kObject)).push 0
+        if h' : k < a.usize then
+          if a.uget k (lt_size h') = 0x7D then go a .after (k + 1) (t.set! (o + 1) t.size) st
+          else go a .name k t (.object o st)
+        else none
+      else if b = 0x2D ∨ isDigit b then
+        let e := integerEnd a (if b = 0x2D then j + 1 else j)
+        if i < e then go a .after e ((t.push (8 * j.toNat + kNumber)).push e.toNat) st else none
+      else if b = 0x6E then
+        let e := literalEnd a (j + 1) [0x75, 0x6C, 0x6C]
+        if i < e then go a .after e ((t.push (8 * j.toNat + kNull)).push e.toNat) st else none
+      else if b = 0x74 then
+        let e := literalEnd a (j + 1) [0x72, 0x75, 0x65]
+        if i < e then go a .after e ((t.push (8 * j.toNat + kTrue)).push e.toNat) st else none
+      else if b = 0x66 then
+        let e := literalEnd a (j + 1) [0x61, 0x6C, 0x73, 0x65]
+        if i < e then go a .after e ((t.push (8 * j.toNat + kFalse)).push e.toNat) st else none
+      else none
+    | .name =>
+      if b = 0x22 then
+        let v := stringEnd a (j + 1) false
+        let e := (v / 2).toUSize
+        if i < e then
+          let c := skipWs a e
+          if h' : c < a.usize then
+            if a.uget c (lt_size h') = 0x3A then
+              go a .value (c + 1) ((t.push (8 * j.toNat + kString)).push v) st
+            else none
+          else none
+        else none
+      else none
+    | .after =>
+      match st with
+      | .nil => none
+      | .array o st' =>
+        if b = 0x2C then go a .value (j + 1) t (.array o st')
+        else if b = 0x5D then go a .after (j + 1) (t.set! (o + 1) t.size) st'
+        else none
+      | .object o st' =>
+        if b = 0x2C then go a .name (j + 1) t (.object o st')
+        else if b = 0x7D then go a .after (j + 1) (t.set! (o + 1) t.size) st'
+        else none
+  else
+    match m, st with
+    | .after, .nil => some t
+    | _, _ => none
+termination_by a.size - i.toNat
+decreasing_by
+  all_goals
+    have : i.toNat ≤ j.toNat := le_skipWs a i
+    have := lt_size h
+    have := toNat_succ h
+    try have : (j + 1).toNat ≤ k.toNat := le_skipWs a (j + 1)
+    try have := USize.lt_iff_toNat_lt.1 (by assumption : i < e)
+    try have : e.toNat ≤ c.toNat := le_skipWs a e
+    try have := lt_size h'
+    try have := toNat_succ h'
+    refine Nat.sub_lt_sub_left (by omega) ?_
+    first
+      | exact (by omega : i.toNat < (j + 1).toNat)
+      | exact (by omega : i.toNat < e.toNat)
+      | exact (by omega : i.toNat < k.toNat)
+      | exact (by omega : i.toNat < (k + 1).toNat)
+      | exact (by omega : i.toNat < (c + 1).toNat)
+
+/-- The index of `a`, or `none` if `a` is not JSON. -/
+def index (a : @& ByteArray) : Option (Array Nat) :=
+  go a .value 0 (Array.mkEmpty (a.size / 8)) .nil
+
+end JsonLib.Internal
