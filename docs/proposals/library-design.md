@@ -355,7 +355,7 @@ That a limit or an option is reported at its *first* violation (theorem 5 in §9
 text (`Order.lean`). The places are those of nodes of the document that the same text gives without limits and
 options; `Walk.lean` shows that its nodes are exactly the entries of the index.
 
-*What remains for the parser:* line and column, and reading in pieces (§13).
+Line and column, and reading in pieces (§13), are done too.
 
 **Comparison.** The proofs about today's parser have 4 098 lines (`JsonLibVerif/Parser/`, `Parsec/`)
 and say nothing about the positions of errors. Without limits and options
@@ -546,7 +546,7 @@ rules of RFC 8785, and is the same for two data exactly if they are equal. `pret
 
 ## 7. The interface
 
-The complete list of public names, except `Reader` (§13.1) and the modules imported on request. It
+The complete list of public names, except `Reader`, JSON Lines (§13.1) and the modules imported on request; §15 says what the library has instead. It
 type-checks in Lean v4.37.0 with the bodies left open. Everything is in the namespace `JsonLib`.
 
 ### 7.1 Data
@@ -985,8 +985,8 @@ that a statement can be read without knowing the index. Statements are abbreviat
 | 12 | `read_iff`, for each type of the library | a typed reader accepts exactly what it should: `UInt8` gives `k` if and only if the node is a number equal to `k`. For arrays and maps in terms of their parts; deriving generates it for structures: each field is read from the member with its name, or has its default; for inductive types: the constructor is the one named, and its arguments are read |
 | 13 | `read_error`, `locate_path` | the kind of a decoding error is true of its node; the node's text starts at the position; for a node reached by `get?`, `at?`, `find?`, `elems?` or `members?`, `find?` with the path leads from the root to the node |
 | 14 | `LawfulJson` instances | round trip of typed data |
-| 15 | `get?_iff`, `members_iff`, `members_order`, `set_value`, … | the accessors, against content and value; the kept members stand in the order of the first occurrences of their names |
-| 16 | `run_append`, `feed_eq` | reading in pieces (§13) |
+| 15 | `get?_value`, `get?_iff`, `parse_ordered`, `set_value`, … | the accessors, against content and value; the kept members stand in the order of the first occurrences of their names |
+| 16 | `Reader.read_ok`, `Reader.read_eq`, `LineReader.read_eq` | reading in pieces (§13) |
 
 They go into a `Challenge.lean` checked by `comparator`, as planned in `TODO.md`.
 
@@ -1033,7 +1033,8 @@ reading for the types of the library, and for `Doc.parse` and `Json.parse` with 
 kind of an error, the position where a text is not JSON, the first violation of a limit or option; line and column, the
 text of a node, kind, path and position of a `DecodeError`, `deriving FromJson` with its proofs; `write`,
 `writeBytes`, `writeTo`, `==` and `hash`; `ToJson`, with the shortest form of a `Float`; `writeCanonical`; changing a
-tree; `fromJson?`; maps with strings as keys; the order of numbers; `deriving ToJson` and `LawfulJson`.
+tree; `fromJson?`; maps with strings as keys; the order of numbers; `deriving ToJson` and `LawfulJson`; input in pieces and JSON
+Lines. What differs from this design is listed in §15.
 
 ### 9.5 Risks
 
@@ -1164,38 +1165,56 @@ pattern matching on `.obj` and `.num` changes.
 
 ## 13. Streaming: what it would take
 
-There are two quite different things. The sizes are estimates; nothing here has been tried.
+There are two quite different things. §13.1 is done, and its description is that of the result; §13.2 has not been tried, and
+its sizes are estimates.
 
 ### 13.1 Input in pieces, then the usual document
 
 The data fit in memory but arrive in pieces, from a network or a pipe.
 
 ```lean
-structure Reader                                   -- machine state, the bytes and the index so far
+inductive Reader             -- waiting for three bytes, if `skipBom`; or the machine's state, the bytes and the index so far
 def Reader.start (o : ReadOptions := {}) : Reader
 def Reader.feed (r : Reader) (piece : ByteArray) : Except ParseError Reader
 def Reader.finish (r : Reader) : Except ParseError Doc
+def Reader.read (pieces : List ByteArray) (o : ReadOptions := {}) : Except ParseError Doc
+def Doc.parseStream (h : IO.FS.Stream) (o : ReadOptions := {}) : IO (Except ParseError Doc)
 ```
 
 * *What it gains.* Not memory: the document needs the whole text anyway, and whoever only wants the
   result can collect the pieces and call `Doc.parse`. It finds a syntax error or a text longer
-  than `maxBytes` at once instead of after the last byte, and works while waiting. The other limits and the
+  than `maxBytes` with the piece in which it stands, and works while waiting. (With `skipBom` an error in the first two
+  bytes is reported when the third has arrived.) The other limits and the
   policies `reject` are checked on the finished index, so `finish` reports them.
-* *Code:* the machine of §3.1, which must now also run well; `feed` and `finish`; two states for a
-  byte order mark that is cut between pieces (if `skipBom`); and a function that reads an
-  `IO.FS.Stream`. About 100 lines. It takes one byte at a time, so it is slower than `Doc.parse`,
-  which is acceptable where the source is a network.
-* *Theorem:* `feed_eq`, feeding pieces and finishing equals `Doc.parse` of their concatenation, the
-  error included, wherever the text is cut. It follows from `run_append` (a fact about folds) and
-  `index_eq`. About as much again in proofs.
-* *JSON Lines*, one document per line, is as easy and covers many files larger than memory. The file
-  is cut at the byte 0x0A, which is never part of a longer UTF-8 sequence and is an error inside a
+* *Code:* the machine of §3.1. The index that it writes is the one that the document keeps, so no second pass is
+  needed; therefore the field `valid` of `Doc` permits the index of the machine beside that of the indexer. About 170 lines with
+  the proof that the state is that of `run`. It takes one byte at a time, so it is slower than `Doc.parse`.
+  `feed` appends to the bytes that it has and does not copy them, provided that the old reader is not used again.
+* *Theorems,* 340 lines: `Reader.read_ok`: the pieces give a document exactly if `Doc.parse` gives one for the whole text, and the same one.
+  `Reader.read_eq`: the errors are the same too, wherever the text is cut, if it is not longer than `maxBytes` and
+  `USize.size`. Without this condition it is false: `Doc.parse` looks at the length first, and a reader may have
+  reported a syntax error before the limit was reached.
+
+**JSON Lines**, one document per line, covers many files larger than memory.
+
+```lean
+structure LineReader         -- the number of the line and its bytes so far
+def LineReader.start (o : ReadOptions := {}) : LineReader
+def LineReader.feed (r : LineReader) (piece : ByteArray) : Array (Nat × Except ParseError Doc) × LineReader
+def LineReader.finish (r : LineReader) : Option (Nat × Except ParseError Doc)
+def Doc.foldLines (h : IO.FS.Stream) (f : β → Nat → Except ParseError Doc → IO β) (init : β) (o : ReadOptions := {}) : IO β
+```
+
+* The file is cut at the byte 0x0A, which is never part of a longer UTF-8 sequence and is an error inside a
   string, and each line goes to `Doc.parse`. Between tokens 0x0A is legal JSON, so refusing a
   document that spans several lines is a rule of this format. A byte 0x0D before the line end is
-  whitespace. Lines of whitespace only are skipped, and the last line needs no line end. `maxBytes`
-  is checked while a line is collected. Errors carry the number of the line in the file.
-
-Together a few percent of the library.
+  whitespace. Lines of whitespace only are skipped, and the last line needs no line end.
+* Each line comes with its number in the file and its own result, so the caller decides whether to go on after an error.
+  Positions are relative to the line.
+* The limits are for each line. Of a line over `maxBytes` at most `maxBytes + 4` bytes are kept, which suffice for the error; it is
+  reported at the end of the line, so that the next line can be read. A byte order mark is skipped, with `skipBom`, before the
+  first line only.
+* *Theorem:* `LineReader.read_eq`: wherever the text is cut, the results are those of `Doc.parse` for each line.
 
 ### 13.2 Data larger than memory
 
@@ -1218,12 +1237,47 @@ Both have weaker guarantees, which no implementation can avoid:
 
 ### 13.3 Conclusion
 
-**Do 13.1 with the library itself**, after `index_eq`: the machine has to exist for the proofs and
-the errors, and the theorem is nearly free. If it turns out to need more, it is dropped without
-loss. **Leave 13.2 until after the precise benchmarks.** Then begin with the elements of a large
+13.1 belongs to the library. **Leave 13.2 until after the precise benchmarks.** Then begin with the elements of a large
 array, the common case, and add events only if somebody needs them.
 
 ## 14. Not included
 
 Parallel reading; comments, final commas and other extensions of
 JSON; JSON Schema; keeping the layout of a document that is changed.
+
+## 15. Where the library differs from this design
+
+State of the prototype, 2026-12-16. Names in §9.1 that stand for several theorems are not listed; the README gives the real ones.
+
+**Not there**
+
+| Promise | Instead |
+|---|---|
+| `Doc.Node.members?` (§5, §7.4), and theorem 13 for it | `allMembers?` gives all members; a `Std.TreeMap String α` the kept ones |
+| `for x in n` over the elements (§7.4) | `foldElems`, `foldMembers` |
+| `ParseError.Kind.failure`, the type `Failure` (§7.3) | the constructors of `ParseError.Kind` |
+| `JsonNumber.toUInt8?` and so on for each fixed-size type (§7.6) | `toUInt64?`, `toInt64?`; the others only through `fromString?` or `fromJson?` |
+| `Interop`, conversion to and from `Lean.Json` (§7.8, §12) | – |
+| `Challenge.lean`, checked by `comparator` (§9.1) | – |
+| The fuzzer also runs on the new library (§12) | `#guard` examples, and `Growth.lean` |
+| `LEAN_ABORT_ON_NONLINEAR` in CI (§9.5) | `lake test` measures the growth of the time |
+
+**Different**
+
+* *Nothing is hidden* (§7.8). All definitions are public and exposed, those of `JsonLib.Internal` and the constructors of `Doc`
+  and `Doc.Node` included. The README lists which names are the interface.
+* *A node has no proof that it is one of its document* (§2.3, §7.4). `Doc.Node` is a number only. The accessors are total
+  nevertheless, since the index gives 0 outside its range; for a node that somebody makes with a number of his own they
+  return something arbitrary. The theorems are about nodes of the document.
+* *`Reader` has two theorems* instead of `feed_eq`, since equality of the errors fails for a text over `maxBytes` (§13.1).
+* *JSON Lines:* a line over `maxBytes` is reported at its end, not while it is collected. The number of the line stands beside
+  the error and not in its position, which is relative to the line. The module is imported with the library, not on request.
+* *`Expected.literal`* does not say what is left of the word (§7.3).
+* *`EquivBEq Json` and `LawfulHashable Json`* are in the proof package (§7.1).
+* *Maps* have their round trip as a theorem of their own, up to equal members; data that contain maps or a `Json` have none.
+* *Records with the same names share one `Names`* already (§2.3 left it to stage C).
+* *The order of members* is proved for trees made of a text or a node and for `mkObj`; for `set` and `erase` the members
+  themselves are given.
+
+**Added:** `Doc.decode?`, typed data from a document; `Doc.Node.foldElems`, `foldMembers`, `is`; `Reader.read`, `Doc.parseStream`,
+`LineReader`, `Doc.foldLines`; `JsonNumber.isShortest`; `Names.ofKeys?`.

@@ -15,7 +15,9 @@ namespace JsonLib
 
 universe u
 
+/-- Types that are read from JSON. `deriving FromJson` makes an instance for a structure or inductive type. -/
 class FromJson (α : Type u) where
+  /-- The datum that the node says, or an error. -/
   read : {d : Doc} → d.Node → d.Decode α
   /-- The value of a field of this type that is absent; `none`: the field is required. -/
   onMissing : Option α := none
@@ -124,6 +126,7 @@ def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions :=
     | .ok x => .ok x
     | .error e => .error (.decode e.locate)
 
+/-- Read a datum from a JSON text: `fromBytes?` for a `String`, with the same warning for untrusted input. -/
 def fromString? (α : Type) [FromJson α] (input : String) (o : ReadOptions := {})
     (maxZeros : Option Nat := none) : Except ReadError α := fromBytes? α input.toUTF8 o maxZeros
 

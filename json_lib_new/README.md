@@ -5,23 +5,318 @@ The design is in [`docs/proposals/library-design.md`](../docs/proposals/library-
 depends on nothing. Its theorems are in the package [`json_lib_new_verif`](../json_lib_new_verif), against the
 specification [`json_spec`](../json_spec) of RFC 8259 (Request for Comments 8259, the standard for JSON).
 
+* [Guide](#guide): how to read, change and write JSON
+* [Public names](#public-names)
+* [Modules](#modules)
+* [Proved](#proved), [Not proved](#not-proved), [Not there yet](#not-there-yet)
+
+## Guide
+
+The examples are taken from [`JsonLibNewVerif/Guide.lean`](../json_lib_new_verif/JsonLibNewVerif/Guide.lean), where they are
+compiled; `#guard` there fails the build if a result is not the one stated. A program needs
+
 ```lean
 import JsonLibNew
 open JsonLib
+```
 
-#eval fromString? (Array (String × Nat)) "[[\"a\", 1], [\"b\", \"x\"]]"
--- error: line 1, column 18, at [1][1]: expected number, found string
+There are three ways to read a text: as typed data, as a document (`Doc`), from which single values are taken, and as a
+tree (`Json`), which can be changed. All three check the whole text first.
 
+### Typed data
+
+```lean
 structure Server where
   host : String
   port : Nat := 80
+  tags : Array String := #[]
+  deriving FromJson, ToJson, Repr, BEq
+
+#guard fromString? Server "{\"host\": \"a\", \"tags\": [\"x\"]}" matches .ok { host := "a", port := 80, tags := #["x"] }
+#guard toJsonString ({ host := "a" } : Server) = "{\"host\":\"a\",\"port\":80,\"tags\":[]}"
+```
+
+A field that is absent takes its default value; a field of type `Option` without a default becomes `none`; otherwise the
+absence is an error. Unknown members are ignored. Errors say where they are:
+
+```lean
+/-- The text of an error. -/
+def message {ε α : Type} [ToString ε] : Except ε α → String
+  | .ok _ => "no error"
+  | .error e => toString e
+
+#guard message (fromString? (Array Server) "[{\"host\": \"a\"}, {\"host\": \"b\", \"port\": \"x\"}]") =
+  "line 1, column 39, at [1].port: expected number, found string"
+#guard message (fromString? Server "{\"host\": \"a\", }") = "line 1, column 15: expected a name, found '}'"
+```
+
+Inductive types have the form that Lean's core library gives them. A type may be recursive.
+
+```lean
+inductive Shape where
+  | dot
+  | circle (radius : Nat)
+  | group (parts : Array Shape)
   deriving FromJson, ToJson
 
-#eval (fromString? Server "{\"host\": \"a\"}").map (·.port)
--- Except.ok 80
-#eval toJsonString ({ host := "a" } : Server)
--- "{\"host\":\"a\",\"port\":80}"
+#guard toJsonString (Shape.group #[.dot, .circle 2]) = "{\"group\":{\"parts\":[\"dot\",{\"circle\":{\"radius\":2}}]}}"
 ```
+
+`@[json_strict]` makes an unknown member an error, and `@[json_names]` gives fields and constructors other names in JSON. A
+question mark at the end of a field's name is left out, and such a field is not written when it is `none`.
+
+```lean
+@[json_strict, json_names kind => "type"]
+structure Item where
+  kind : String
+  size? : Option Nat
+  deriving FromJson, ToJson
+
+#guard toJsonString ({ kind := "a", size? := none } : Item) = "{\"type\":\"a\"}"
+#guard message (fromString? Item "{\"type\": \"a\", \"Size\": 1}") = "line 1, column 15: unknown field \"Size\""
+```
+
+An object whose names are data is read as a map:
+
+```lean
+#guard (fromString? (Std.TreeMap String Nat) "{\"b\": 1, \"a\": 2}").toOption.map (·.toList) = some [("a", 2), ("b", 1)]
+```
+
+There are instances for `Bool`, `Nat`, `Int`, `Float`, `String`, `Unit` (an empty object), `JsonNumber`, `Json`, the integers
+of fixed size, and `Array`, `List`, `Option`, pairs and `Std.TreeMap String` of types that have one. The infinities and NaN ("not a
+number") are the strings `"Infinity"`, `"-Infinity"` and `"NaN"`.
+
+**The stack.** The derived readers and writers of a recursive type are recursive functions, so very deep data overflow the
+stack. Set `maxDepth` for texts from others (see below). Documents, trees and the types of the library have no such bound.
+
+### A document
+
+`Doc.parse` takes bytes, `Doc.parseString` a string. A node (`d.Node`) is a value in the document `d`. Nothing is decoded before
+it is asked for. `Except` stands for "the value is not of this kind", `Option` for "there is none".
+
+```lean
+/-- The port of the third server. Only this value is decoded. -/
+def thirdPort (d : Doc) : Except String Nat := do
+  let some n ← (d.root.find? #[.name "servers", .index 2, .name "port"]).mapError (toString ·.locate)
+    | throw "no such server"
+  n.nat?.run.mapError (toString ·.locate)
+
+/-- `f` for the document in a text. -/
+def onDoc {α : Type} (s : String) (f : Doc → Except String α) (o : ReadOptions := {}) : Except String α := do
+  f (← (Doc.parseString s o).mapError toString)
+
+#guard onDoc "{\"servers\": [1, 2, {\"port\": 80}]}" thirdPort matches .ok 80
+#guard message (onDoc "{\"servers\": [1, 2, {\"port\": true}]}" thirdPort) =
+  "line 1, column 29, at servers[2].port: expected number, found Boolean"
+#guard message (onDoc "{\"servers\": []}" thirdPort) = "no such server"
+
+def total (d : Doc) : Except String Int :=
+  (d.root.foldElems (fun s n => return s + (← n.int?.run)) 0).mapError (toString ·.locate)
+
+#guard onDoc "[1, 2, -5]" total matches .ok (-2)
+```
+
+`n.source` is the text of a node, `n.position` its line and column, and `allMembers?` gives all members, repeated names
+included. `get?` and `at?` go through the members or elements one after the other; whoever looks up many names in a large
+object reads it as a map. `d.decode? α` reads typed data from a document.
+
+An error of an accessor (`d.Error`) is only a node and a reason; `locate` computes the path and the position. `int?` and `nat?`
+take a limit (see below); `n.int?.run` is without one.
+
+### A tree
+
+```lean
+def bump (s : String) : Except String String := do
+  let j ← (Json.parse s).mapError toString
+  let some j := j.modify #[.name "version"] fun _ => 2 | throw "no field `version`"
+  return j.write { layout := .indent }
+
+#guard bump "{\"name\":\"x\",\"version\":1}" matches .ok "{\n  \"name\": \"x\",\n  \"version\": 2\n}"
+
+def page (title : String) (sizes : Array Nat) : Json :=
+  json% {"title": (title), "sizes": (sizes), "draft": false, "scale": 1.5}
+
+#guard (page "t" #[1, 2]).write = "{\"title\":\"t\",\"sizes\":[1,2],\"draft\":false,\"scale\":1.5}"
+#guard (Json.mkObj [("a", 1), ("b", "x"), ("a", 2)]).write = "{\"a\":2,\"b\":\"x\"}"
+#guard (Json.parse "{\"a\": 1.0, \"b\": 2}").toOption == (Json.parse "{\"b\": 2, \"a\": 1}").toOption
+#guard (fromJson? (α := Server) (json% {"host": "a", "port": 1})) matches .ok { host := "a", port := 1, .. }
+#guard (Json.parse "{\"b\": 1e2, \"a\": \"é\"}").toOption.map (·.writeCanonical.toOption) = some (some "{\"a\":\"é\",\"b\":100}")
+```
+
+The members keep the order of the text. `==` ignores it, and compares numbers by value. `set`, `modify` and `find?` return
+`none` where there is no object or no such path. `set` copies the names when it adds one, so a large object is
+built with `mkObj`. `fromJson?` reads typed data from a tree and `toJson` makes a tree of them.
+
+`write` takes `WriteOptions`: `layout := .indent 4`, and `asciiOnly := true` for `\u` escapes instead of characters beyond ASCII.
+`writeBytes` gives bytes, `writeTo` writes to a stream. `writeCanonical` gives the text that RFC 8785 prescribes for signatures.
+
+### Options and untrusted input
+
+| Option | Default | Others |
+|---|---|---|
+| `repeatedNames` | `keepLast`: the last counts | `keepFirst`; `reject`: error; `keepAll`: error when the name is looked up |
+| `loneSurrogates`, as in `"\ud800"` | `onAccess`: error when that string is asked for | `reject`: error; `replace`: by U+FFFD |
+| `limits` | none | `maxBytes`, `maxDepth`, `maxDigits`, `maxStringLength` |
+| `skipBom` | `false`: a byte order mark is an error | `true` |
+
+A tree cannot hold repeated names or lone surrogates, so for `Json.parse` `keepAll` and `onAccess` mean `reject`.
+
+```lean
+def careful : ReadOptions where
+  repeatedNames := .reject
+  loneSurrogates := .reject
+  limits := { maxBytes := some 1_000_000, maxDepth := some 64 }
+
+#guard message (Json.parse "{\"a\": 1, \"a\": 2}" careful) = "line 1, column 10: repeated name \"a\""
+#guard message (Json.parse ("".pushn '[' 100) careful) = "line 1, column 101: expected a value or ']', found the end of the text"
+#guard message (Json.parse ("".pushn '[' 100 ++ "".pushn ']' 100) careful) = "line 1, column 65: more than 64 levels of nesting"
+#guard message (fromString? Nat "1e1000000000" careful (maxZeros := some 100)) = "line 1, column 1: more than 100 zeros to write out"
+```
+
+**Numbers.** `1e1000000000` has 12 characters and becomes an integer of about 400 MB, and larger exponents exhaust the memory.
+Reading the text is harmless, and so are `JsonNumber`, `Float` and the integers of fixed size. For `Int`, `Nat` and `Rat` set a
+limit on the zeros that are written out: the argument `maxZeros`, or `toIntUpTo?` and its companions.
+
+### Streams
+
+`Doc.parseStream` reads one text from a stream. `Reader` takes a text in pieces, for example from a network: `start`, `feed` for
+each piece, `finish`. It gives the same as `Doc.parse` for the whole text, and reports an error of syntax as soon as the
+piece with it arrives; only the memory is not less. It is slower than `Doc.parse`, since it takes one byte at a time.
+
+JSON Lines, one text in each line, can be larger than memory. `Doc.foldLines` goes through the lines of a stream, and
+`LineReader` takes them in pieces. Empty lines are skipped, and an error ends only its line. Positions are relative to the line.
+
+```lean
+def pieces : List ByteArray := ["[1, 2".toUTF8, "0, ".toUTF8, "3]".toUTF8]
+
+#guard (Reader.read pieces).toOption.bind (fun d => (d.decode? (Array Nat)).toOption) = some #[1, 20, 3]
+
+/-- Add up the lines of a stream, each an array of numbers. -/
+def sumLines (h : IO.FS.Stream) : IO Nat :=
+  Doc.foldLines h (init := 0) fun sum line r => do
+    match r with
+    | .error e => throw (.userError s!"line {line}: {e}")
+    | .ok d => match d.decode? (Array Nat) with
+      | .ok xs => return sum + xs.sum
+      | .error e => throw (.userError s!"line {line}: {e}")
+```
+
+### Readers and writers by hand
+
+```lean
+structure Point where
+  x : Float
+  y : Float
+
+instance : FromJson Point where
+  read n := do
+    let p : Point := { x := ← n.field Float "x", y := ← n.field Float "y" (default? := some 0) }
+    if p.x < 0 then n.fail (.custom "x is negative") else return p
+
+instance : ToJson Point where
+  toJson p := json% {"x": (p.x), "y": (p.y)}
+
+#guard toJsonString #[({ x := 0.1, y := 2 } : Point)] = "[{\"x\":0.1,\"y\":2}]"
+#guard message (fromString? (Array Point) "[{\"x\": -1}]") = "line 1, column 2, at [0]: x is negative"
+```
+
+`field` goes through the members each time, a derived reader only once for all fields.
+
+### What is proved for your type
+
+The proof package `JsonLibNewVerif` derives theorems for a type with derived reader and writer.
+
+```lean
+deriving instance FromJsonSpec, FromJsonErrors, LawfulJson for Server
+
+/-- What was read is right for the text. -/
+theorem server_read {s : String} {x : Server} (h : fromString? Server s = .ok x) :
+    ∃ c, JsonSpec.JsonText s.toList c ∧ Means {} none c x := fromString?_ok h
+
+/-- What was written is read back. -/
+theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+    fromString? Server (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs
+```
+
+* `FromJsonSpec`: the reader returns exactly what is right for the text. What that is, `Means`, is defined from the fields
+  (`Server.Right`). `FromJsonErrors`: the kinds of its errors are true.
+* `LawfulJson`: what is written comes back, for data with `Ok z x`, where `z` is the limit on zeros with which they are read,
+  and `none` is no limit. `simp` knows what `Ok` is for the types of the library and for derived types.
+
+**Read what `Ok` says for your type.** It is part of the statement: with an instance of `JsonOk` written by hand that is
+false for all data, `LawfulJson` says nothing. For derived types it says that all parts are `Ok`, and it excludes only
+`-0.0`, and with a limit the integers with more zeros at their end.
+
+```lean
+inductive Colour where
+  | red | green
+  deriving FromJson, ToJson, LawfulJson
+
+structure Pixel where
+  colour : Colour
+  level : Float
+  deriving FromJson, ToJson, LawfulJson
+
+/-- A float comes back unless it is `-0.0`. -/
+theorem pixel_back (x : Pixel) (h : x.level ≠ -0.0) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+    fromString? Pixel (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp [h]) hs
+
+/-- If `simp` does not close a part, the cases are distinguished by hand. -/
+example (x : Pixel) (h : x.level ≠ -0.0) : Ok none x := by
+  have hc : Ok none x.colour := by cases x.colour <;> simp
+  simp [hc, h]
+```
+
+For a recursive type `Ok` needs a short induction:
+
+```lean
+deriving instance LawfulJson for Shape
+
+theorem shape_ok : ∀ x : Shape, Ok none x
+  | .dot | .circle _ => by simp
+  | .group parts => by
+    simp only [Shape.ok_group, ok_array]
+    exact fun x _ => shape_ok x
+
+/-- The same for a recursive type, where `Ok` needs an induction. -/
+theorem shape_back (x : Shape) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+    fromString? Shape (toJsonString x) = .ok x := fromString?_toJsonString_default x (shape_ok x) hs
+```
+
+`deriving LawfulJson` refuses types with parts that may not come back: `Option (Option α)`, where both kinds of nothing are
+`null`; maps, which come back with the same members but maybe as another tree; and `Json`, where the order of members may
+change.
+
+## Public names
+
+All names are in the namespace `JsonLib`. Everything in `JsonLib.Internal` and `JsonLib.Deriving`, and what the last paragraph
+lists, can change without notice. Lean does not hide it, since the proofs need it.
+
+| | |
+|---|---|
+| Typed data | `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `fromJson?`, `toJsonString`; `deriving FromJson, ToJson`, `@[json_names]`, `@[json_strict]` |
+| Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseString`, `Doc.parseStream`, `Doc.root`, `Doc.decode?` |
+| Nodes, `Doc.Node` | `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `at?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `is`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
+| Results | `Doc.Decode`, `Doc.Decode.run`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
+| Streams | `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`), `Doc.foldLines` |
+| Trees, `Json` | `null`, `bool`, `num`, `str`, `arr`, `obj`; `parse`, `parseBytes`, `mkObj`, `members`, `get?`, `at?`, `find?`, `set`, `erase`, `modify`, `write`, `writeBytes`, `writeTo`, `appendTo`, `writeCanonical`; `==`, `hash`, coercions and literals, `json%`; `Names` (`keys`, `distinct`), `Names.ofKeys?` |
+| Numbers, `JsonNumber` | `neg`, `coeff`, `exp`, `reduced`; `make`, `ofInt`, `ofFloat?`, `zero`, `toInt?`, `toNat?`, `toRat`, `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`, `toUInt64?`, `toInt64?`, `toFloat`, `isShortest`; `compare`, `<`, `≤`; `ConvertError` |
+| Options | `ReadOptions`, `RepeatedNames`, `LoneSurrogates`, `Limits`, `WriteOptions`, `Layout` |
+| Errors | `ParseError`, `DecodeError`, `ReadError`, their `Kind`, `Position`, `PathSegment`, `LimitKind`, `Expected`, `JsonKind`; `ToString` for all errors |
+
+In the proof package: `JsonMeans` (`Means`), `FromJsonSpec`, `FromJsonErrors`, `JsonOk` (`Ok`), `LawfulJson`, `NeverNull`, and the
+theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, LawfulJson` gives instances of all six. The instances
+`EquivBEq Json` and `LawfulHashable Json` are there too.
+
+**Internal, though outside `Internal`.** `Doc`: `index`, `offset`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `entry`,
+`code`, `second`, `start`, `stop`, `choose`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `readArray`, `floatNamed?`,
+`intOfBits?`, and what derived readers consist of: `place`, `display`, `entries`, `nameError`, `variant`, `items`, `rest`,
+`Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`; `Reader`: its constructors. `Json`: `beq`, `child?`,
+`canonical?`, `treeOptions`. `Names`: `empty`, `absent`, `distinctPairs`, `distinctFrom`, `distinctKeys`, `hashOf`, `ofKeysLike?`.
+`JsonNumber`: `compareAbs`, `compareScaled`, `limited`, `makeSlow`, `nearestFloat`, `powersOfTen`, `scaled`, `signed`, `stripOne`, `stripPowers`,
+`toIntOfBits?`, `Leading`, `leading`, `ofBinary`, `ofDigits?`. `Layout.space`, and the functions `describe…`, whose texts may change.
+
+## Modules
 
 | Module | Contents |
 |---|---|
@@ -43,14 +338,11 @@ structure Server where
 | `ToJson`, `Internal.Append` | typed writing, without a tree |
 | `DerivingToJson`, `Internal.Object` | `deriving ToJson`, and what the derived writers consist of |
 | `Fixed` | reading and writing of the smaller integers and `Unit` |
+| `Reader` | `Reader`, `Doc.parseStream`: texts that arrive in pieces |
+| `Lines` | `LineReader`, `Doc.foldLines`: JSON Lines |
 | `TreeMap` | reading and writing of `Std.TreeMap String α` |
 | `Canonical` | `Json.writeCanonical`, after RFC 8785 (JCS, JSON Canonicalization Scheme) |
 | `Types`, `Options`, `Errors` | |
-
-**Untrusted input.** Conversions to `Nat`, `Int` and `Rat` have no limit unless the caller sets one:
-`1e1000000000` is 12 characters and becomes an integer of about 400 MB, and larger exponents exhaust the
-memory. Give `fromString?` and `fromBytes?` the argument `maxZeros`, or use `toIntUpTo?` and its
-companions.
 
 ## Proved
 
@@ -114,6 +406,13 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * The names of an object in a tree are distinct, by the type `Names`, and there are as many values
   (`Json.parseBytes_balanced`, `toJson_balanced`). `Json.get?`, `Json.at?` and `Json.members` return what stands in the
   value of the tree.
+* Texts in pieces, wherever they are cut: `Reader.read_ok`: the pieces give a document exactly if `Doc.parse` gives one for the
+  whole text, and the same. `Reader.read_eq`: the errors are the same too, if the text is not longer than `maxBytes` and
+  `USize.size`. (For a longer text `Doc.parse` reports only its length; a reader may have found another error before.)
+* JSON Lines: `LineReader.read_eq`, `mem_read`: wherever the text is cut, each line (`splitLines`, with `splitLines_spec` and
+  `splitLines_unique`) gives what `Doc.parse` gives for it alone, in order; only lines of white space are left out (`skipped_iff`).
+* The order of members in the tree of a text (`Json.parse_ordered`, `Says.toJson_ordered`): in every object that in which the names
+  first occur, whichever of the members with a name is kept.
 * Changing a tree, for every tree: `mkObj` gives the value of the members with the last of repeated names
   (`mkObj_value`), in the order in which the names first occur (`mkObj_names`). `set_members`, `set_value`,
   `erase_members`, `erase_value`: the members afterwards, in order. `find?_value`: what stands at the end of the path in
@@ -158,6 +457,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * Errors: which of several errors a reader returns. For a node in a member that the option for repeated names drops,
   `find?` with the path of the error may lead to another node or to nothing.
 * That the text of a part lies inside the text of the array or object.
+* `Doc.parseStream` and `Doc.foldLines`: that the stream is read to its end, piece by piece. They pass what they read to `Reader`
+  and `LineReader`, to which the theorems apply.
 
 The functions without a theorem are tried on small inputs in `JsonLibNewVerif/Examples.lean`.
 
@@ -166,8 +467,11 @@ for texts that are refused at their end, and fails if the second takes more than
 
 ## Not there yet
 
-`members?`, `FromJsonErrors` for `Std.TreeMap`, input in pieces.
+`members?`, which would give the members that the option for repeated names keeps (`allMembers?` gives all, a map those that are
+kept); `for x in n` over an array (`foldElems` does the same); conversions of a `JsonNumber` to the smaller integers, except by
+`fromString?`; conversion from and to `Lean.Json`. A list of what differs from the design is in §15 of the design.
 
 That no data overflow a stack of 8 MiB when they are written (also by `writeCanonical`), compared or hashed was tried on
-400 000 nested arrays and objects and on an array of 1 000 000 elements. Indentation makes a text grow with the square of
+400 000 nested arrays and objects and on an array of 1 000 000 elements; also that `Reader` and `LineReader` do not, on
+1 000 000 nested arrays, 400 000 nested objects and 1 000 000 lines, in pieces of one byte and more. Indentation makes a text grow with the square of
 the depth: the nested data were written with `indent 0`.

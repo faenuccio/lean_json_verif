@@ -162,6 +162,7 @@ it stands. -/
 partial def Doc.parseStream (h : IO.FS.Stream) (o : ReadOptions := {}) : IO (Except ParseError Doc) :=
   go (.start o)
 where
+  /-- The rest of the stream. -/
   go (r : Reader) : IO (Except ParseError Doc) := do
     let piece ← h.read 65536
     if piece.isEmpty then return r.finish

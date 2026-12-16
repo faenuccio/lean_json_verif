@@ -257,6 +257,7 @@ def parseBytes (input : ByteArray) (o : ReadOptions := {}) : Except ParseError J
       | some (i, k) => .error ⟨Internal.position d.bytes d.offset i, k⟩
       | none => .error ⟨⟨0, 1, 1⟩, .unexpected .value none⟩       -- does not occur
 
+/-- Read a tree from a text. By default the last of repeated names counts, and a lone surrogate is an error. -/
 def parse (input : String) (o : ReadOptions := {}) : Except ParseError Json := parseBytes input.toUTF8 o
 
 /-- The members of an object, none for other values. -/
@@ -264,11 +265,13 @@ def members : Json → Array (String × Json)
   | .obj names values => names.keys.zip values
   | _ => #[]
 
+/-- The value of the member with this name; `none` if there is none or `j` is no object. -/
 def get? (j : Json) (name : String) : Option Json :=
   match j with
   | .obj names values => (names.keys.idxOf? name).bind (values[·]?)
   | _ => none
 
+/-- The element `i`, counted from 0; `none` if there are fewer or `j` is no array. -/
 def at? (j : Json) (i : Nat) : Option Json :=
   match j with
   | .arr elems => elems[i]?

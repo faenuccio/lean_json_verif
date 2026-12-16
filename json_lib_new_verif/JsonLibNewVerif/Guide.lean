@@ -1,0 +1,193 @@
+/-
+# The examples of the guide
+
+The code in the guide in `json_lib_new/README.md` is taken from here, where it is compiled and its results are checked.
+Like `ExamplePlain.lean` this file is not a module, as most programs that use the library.
+-/
+import JsonLibNewVerif
+
+open JsonLib
+
+namespace Guide
+
+/-! ## Typed data -/
+
+structure Server where
+  host : String
+  port : Nat := 80
+  tags : Array String := #[]
+  deriving FromJson, ToJson, Repr, BEq
+
+#guard fromString? Server "{\"host\": \"a\", \"tags\": [\"x\"]}" matches .ok { host := "a", port := 80, tags := #["x"] }
+#guard toJsonString ({ host := "a" } : Server) = "{\"host\":\"a\",\"port\":80,\"tags\":[]}"
+
+/-- The text of an error. -/
+def message {ε α : Type} [ToString ε] : Except ε α → String
+  | .ok _ => "no error"
+  | .error e => toString e
+
+#guard message (fromString? (Array Server) "[{\"host\": \"a\"}, {\"host\": \"b\", \"port\": \"x\"}]") =
+  "line 1, column 39, at [1].port: expected number, found string"
+#guard message (fromString? Server "{\"host\": \"a\", }") = "line 1, column 15: expected a name, found '}'"
+
+inductive Shape where
+  | dot
+  | circle (radius : Nat)
+  | group (parts : Array Shape)
+  deriving FromJson, ToJson
+
+#guard toJsonString (Shape.group #[.dot, .circle 2]) = "{\"group\":{\"parts\":[\"dot\",{\"circle\":{\"radius\":2}}]}}"
+
+@[json_strict, json_names kind => "type"]
+structure Item where
+  kind : String
+  size? : Option Nat
+  deriving FromJson, ToJson
+
+#guard toJsonString ({ kind := "a", size? := none } : Item) = "{\"type\":\"a\"}"
+#guard message (fromString? Item "{\"type\": \"a\", \"Size\": 1}") = "line 1, column 15: unknown field \"Size\""
+
+#guard (fromString? (Std.TreeMap String Nat) "{\"b\": 1, \"a\": 2}").toOption.map (·.toList) = some [("a", 2), ("b", 1)]
+
+/-! ## A document -/
+
+/-- The port of the third server. Only this value is decoded. -/
+def thirdPort (d : Doc) : Except String Nat := do
+  let some n ← (d.root.find? #[.name "servers", .index 2, .name "port"]).mapError (toString ·.locate)
+    | throw "no such server"
+  n.nat?.run.mapError (toString ·.locate)
+
+/-- `f` for the document in a text. -/
+def onDoc {α : Type} (s : String) (f : Doc → Except String α) (o : ReadOptions := {}) : Except String α := do
+  f (← (Doc.parseString s o).mapError toString)
+
+#guard onDoc "{\"servers\": [1, 2, {\"port\": 80}]}" thirdPort matches .ok 80
+#guard message (onDoc "{\"servers\": [1, 2, {\"port\": true}]}" thirdPort) =
+  "line 1, column 29, at servers[2].port: expected number, found Boolean"
+#guard message (onDoc "{\"servers\": []}" thirdPort) = "no such server"
+
+def total (d : Doc) : Except String Int :=
+  (d.root.foldElems (fun s n => return s + (← n.int?.run)) 0).mapError (toString ·.locate)
+
+#guard onDoc "[1, 2, -5]" total matches .ok (-2)
+
+#guard onDoc "{\"a\": {\"b\": [ 1.50 ]}, \"c\": 2}" (fun d => do
+  let some n ← (d.root.get? "a").mapError (toString ·.locate) | throw "no member"
+  return (String.fromUTF8! n.source, toString (← (d.decode? (Std.TreeMap String Json)).mapError toString).size)) matches
+    .ok ("{\"b\": [ 1.50 ]}", "2")
+
+/-! ## A tree -/
+
+def bump (s : String) : Except String String := do
+  let j ← (Json.parse s).mapError toString
+  let some j := j.modify #[.name "version"] fun _ => 2 | throw "no field `version`"
+  return j.write { layout := .indent }
+
+#guard bump "{\"name\":\"x\",\"version\":1}" matches .ok "{\n  \"name\": \"x\",\n  \"version\": 2\n}"
+
+def page (title : String) (sizes : Array Nat) : Json :=
+  json% {"title": (title), "sizes": (sizes), "draft": false, "scale": 1.5}
+
+#guard (page "t" #[1, 2]).write = "{\"title\":\"t\",\"sizes\":[1,2],\"draft\":false,\"scale\":1.5}"
+#guard (Json.mkObj [("a", 1), ("b", "x"), ("a", 2)]).write = "{\"a\":2,\"b\":\"x\"}"
+#guard (Json.parse "{\"a\": 1.0, \"b\": 2}").toOption == (Json.parse "{\"b\": 2, \"a\": 1}").toOption
+#guard (fromJson? (α := Server) (json% {"host": "a", "port": 1})) matches .ok { host := "a", port := 1, .. }
+#guard (Json.parse "{\"b\": 1e2, \"a\": \"é\"}").toOption.map (·.writeCanonical.toOption) = some (some "{\"a\":\"é\",\"b\":100}")
+
+/-! ## Options and untrusted input -/
+
+def careful : ReadOptions where
+  repeatedNames := .reject
+  loneSurrogates := .reject
+  limits := { maxBytes := some 1_000_000, maxDepth := some 64 }
+
+#guard message (Json.parse "{\"a\": 1, \"a\": 2}" careful) = "line 1, column 10: repeated name \"a\""
+#guard message (Json.parse ("".pushn '[' 100) careful) = "line 1, column 101: expected a value or ']', found the end of the text"
+#guard message (Json.parse ("".pushn '[' 100 ++ "".pushn ']' 100) careful) = "line 1, column 65: more than 64 levels of nesting"
+#guard message (fromString? Nat "1e1000000000" careful (maxZeros := some 100)) = "line 1, column 1: more than 100 zeros to write out"
+
+/-! ## Streams -/
+
+def pieces : List ByteArray := ["[1, 2".toUTF8, "0, ".toUTF8, "3]".toUTF8]
+
+#guard (Reader.read pieces).toOption.bind (fun d => (d.decode? (Array Nat)).toOption) = some #[1, 20, 3]
+
+/-- Add up the lines of a stream, each an array of numbers. -/
+def sumLines (h : IO.FS.Stream) : IO Nat :=
+  Doc.foldLines h (init := 0) fun sum line r => do
+    match r with
+    | .error e => throw (.userError s!"line {line}: {e}")
+    | .ok d => match d.decode? (Array Nat) with
+      | .ok xs => return sum + xs.sum
+      | .error e => throw (.userError s!"line {line}: {e}")
+
+def streamOf (s : String) : BaseIO IO.FS.Stream := return .ofBuffer (← IO.mkRef { data := s.toUTF8 })
+
+/-- info: 10 -/
+#guard_msgs in #eval show IO Nat from do sumLines (← streamOf "[1,2]\n\n[3]\n[4]")
+/-- error: line 2: line 1, column 2, at [0]: expected number, found string -/
+#guard_msgs in #eval show IO Nat from do sumLines (← streamOf "[1,2]\n[\"3\"]\n[4]")
+
+/-! ## Readers and writers by hand -/
+
+structure Point where
+  x : Float
+  y : Float
+
+instance : FromJson Point where
+  read n := do
+    let p : Point := { x := ← n.field Float "x", y := ← n.field Float "y" (default? := some 0) }
+    if p.x < 0 then n.fail (.custom "x is negative") else return p
+
+instance : ToJson Point where
+  toJson p := json% {"x": (p.x), "y": (p.y)}
+
+#guard toJsonString #[({ x := 0.1, y := 2 } : Point)] = "[{\"x\":0.1,\"y\":2}]"
+#guard message (fromString? (Array Point) "[{\"x\": -1}]") = "line 1, column 2, at [0]: x is negative"
+
+/-! ## What is proved for a type -/
+
+deriving instance FromJsonSpec, FromJsonErrors, LawfulJson for Server
+
+/-- What was read is right for the text. -/
+theorem server_read {s : String} {x : Server} (h : fromString? Server s = .ok x) :
+    ∃ c, JsonSpec.JsonText s.toList c ∧ Means {} none c x := fromString?_ok h
+
+/-- What was written is read back. -/
+theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+    fromString? Server (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs
+
+inductive Colour where
+  | red | green
+  deriving FromJson, ToJson, LawfulJson
+
+structure Pixel where
+  colour : Colour
+  level : Float
+  deriving FromJson, ToJson, LawfulJson
+
+/-- A float comes back unless it is `-0.0`. -/
+theorem pixel_back (x : Pixel) (h : x.level ≠ -0.0) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+    fromString? Pixel (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp [h]) hs
+
+/-- If `simp` does not close a part, the cases are distinguished by hand. -/
+example (x : Pixel) (h : x.level ≠ -0.0) : Ok none x := by
+  have hc : Ok none x.colour := by cases x.colour <;> simp
+  simp [hc, h]
+
+deriving instance LawfulJson for Shape
+
+theorem shape_ok : ∀ x : Shape, Ok none x
+  | .dot | .circle _ => by simp
+  | .group parts => by
+    simp only [Shape.ok_group, ok_array]
+    exact fun x _ => shape_ok x
+
+/-- The same for a recursive type, where `Ok` needs an induction. -/
+theorem shape_back (x : Shape) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+    fromString? Shape (toJsonString x) = .ok x := fromString?_toJsonString_default x (shape_ok x) hs
+
+/-- info: 'Guide.shape_back' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms shape_back
+
+end Guide

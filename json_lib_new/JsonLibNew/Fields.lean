@@ -81,8 +81,10 @@ namespace Decode
 
 variable {α β : Type}
 
+/-- The result `x`. -/
 @[inline] def done (x : α) : d.Decode α := fun _ => .ok x
 
+/-- Go on with the result of a reader. -/
 @[inline] def andThen (r : d.Decode α) (f : α → d.Decode β) : d.Decode β := fun z =>
   match r z with
   | .ok x => f x z

@@ -24,11 +24,15 @@ open Internal
 /-- A text that has been read: its bytes, without a byte order mark that was skipped, and the index of its
 values. -/
 structure Doc where
+  /-- the text, without a byte order mark that was skipped -/
   bytes : ByteArray
+  /-- two numbers for each value and name: where it starts and what it is, and where it ends -/
   index : Array Nat
+  /-- the options with which it was read; the accessors follow them -/
   options : ReadOptions
   /-- The number of bytes before `bytes` in the input: 3 if a byte order mark was skipped, or 0. -/
   offset : Nat
+  /-- A longer text has no document. -/
   small : bytes.size < USize.size
   /-- The index is that of the text: from the fast indexer, or from the machine if the text arrived in pieces (`Reader`).
   Both compute the same (`index_eq` in `JsonLibNewVerif`). -/
@@ -36,11 +40,14 @@ structure Doc where
 
 /-- A value or a name inside `d`: the position of its entry in the index. At run time a number. -/
 structure Doc.Node (d : Doc) where
+  /-- the position of its entry in the index -/
   entry : Nat
 
 /-- An error at a node. Making one costs nothing; `locate` looks up path and position. -/
 structure Doc.Error (d : Doc) where
+  /-- the value or name at fault -/
   node : d.Node
+  /-- why -/
   kind : DecodeError.Kind
 
 /-- The result of a typed reader: a function of the limit `maxZeros` for conversions to `Int` and `Nat`, which
@@ -239,6 +246,7 @@ def parseFrom (a : ByteArray) (o : ReadOptions) (offset : Nat) : Except ParseErr
   | some n => if n < a.size then .error ⟨position a offset n, .overLimit .bytes n⟩ else go
   | none => go
 where
+  /-- without the limit on the size -/
   go : Except ParseError Doc :=
     if small : a.size < USize.size then
       match valid : Internal.index a with
@@ -255,8 +263,10 @@ def parse (input : ByteArray) (o : ReadOptions := {}) : Except ParseError Doc :=
   if o.skipBom && input.extract 0 3 == bom then parseFrom (input.extract 3 input.size) o 3
   else parseFrom input o 0
 
+/-- `parse` for a `String`. -/
 def parseString (input : String) (o : ReadOptions := {}) : Except ParseError Doc := parse input.toUTF8 o
 
+/-- The whole value. -/
 @[inline] def root (d : Doc) : d.Node := ⟨0⟩
 
 /-- Whether a lone surrogate is replaced. -/
@@ -271,22 +281,28 @@ variable {d : Doc}
 
 /-- The position of the first byte. -/
 @[inline] def start (n : d.Node) : Nat := numAt d.index n.entry / 8
+/-- The kind as a number. -/
 @[inline] def code (n : d.Node) : Nat := numAt d.index n.entry % 8
 /-- The second number of the entry. -/
 @[inline] def second (n : d.Node) : Nat := numAt d.index (n.entry + 1)
 
+/-- What kind of value it is. -/
 @[inline] def kind (n : d.Node) : JsonKind := kindOf n.code
+/-- Whether it is `null`. -/
 @[inline] def isNull (n : d.Node) : Bool := n.code == kNull
 
+/-- The error that this node is not `expected`. -/
 @[inline] def wrongType {α : Type u} (n : d.Node) (expected : String) : Except d.Error α :=
   n.fail (.wrongType expected n.kind)
 
 /-! ## Scalars -/
 
+/-- The value of `true` or `false`; an error for other values. -/
 @[inline] def bool? (n : d.Node) : Except d.Error Bool :=
   let k := n.code
   if k = kTrue then .ok true else if k = kFalse then .ok false else n.wrongType "Boolean"
 
+/-- The string, with its escapes decoded. A lone surrogate is an error, unless the option is to replace it. -/
 @[inline] def str? (n : d.Node) : Except d.Error String :=
   if n.code = kString then
     match string? d.bytes d.replaces (n.start + 1).toUSize n.second with
@@ -299,6 +315,7 @@ def units? (n : d.Node) : Except d.Error (Array UInt16) :=
   if n.code = kString then .ok (unitsFrom d.bytes (n.start + 1).toUSize (n.second / 2 - 1).toUSize #[])
   else n.wrongType "string"
 
+/-- The number, exactly, however long it is. -/
 @[inline] def num? (n : d.Node) : Except d.Error JsonNumber :=
   if n.code = kNumber then .ok (number d.bytes n.start.toUSize n.second.toUSize) else n.wrongType "number"
 
@@ -319,6 +336,7 @@ def convertError {α : Type u} (n : d.Node) (type : String) : ConvertError → E
   | .ok x => match x.toNatUpTo? z with | .ok i => .ok i | .error e => n.convertError "Nat" e
   | .error e => .error e
 
+/-- The float nearest to the number, as `JsonNumber.toFloat`. -/
 @[inline] def float? (n : d.Node) : Except d.Error Float :=
   match n.num? with
   | .ok x => .ok x.toFloat
@@ -344,12 +362,14 @@ termination_by t.size - p
   if n.code = kArray then foldFrom d.index (fun x p => f x ⟨p⟩) (n.entry + 2) n.second x
   else n.wrongType "array"
 
+/-- The elements of an array. `foldElems` goes through them without making an array of them. -/
 def elems? (n : d.Node) : Except d.Error (Array d.Node) := n.foldElems (fun ns m => .ok (ns.push m)) #[]
 
 /-- The element `i`, counted from 0; `none` if there are fewer. -/
 def at? (n : d.Node) (i : Nat) : Except d.Error (Option d.Node) :=
   if n.code = kArray then .ok (find (n.entry + 2) i) else n.wrongType "array"
 where
+  /-- The value that stands `i` values after the one at `p`. -/
   find (p i : Nat) : Option d.Node :=
     if p < n.second then
       match i with
@@ -401,6 +421,8 @@ def get? (n : d.Node) (name : String) : Except d.Error (Option d.Node) := do
   let p ← n.foldMembers (fun old k v => if k.is name then choose old k v else .ok old) 0
   return if p = 0 then none else some ⟨p⟩
 
+/-- What is at the end of the path; `none` if a name or index on the way does not exist. It is an error if a name is looked
+up in something that is no object, or an index in something that is no array. -/
 def find? (n : d.Node) (path : Array PathSegment) : Except d.Error (Option d.Node) :=
   path.foldlM (init := some n) fun
     | none, _ => .ok none
@@ -433,6 +455,7 @@ where
 /-- The bytes of the value as they are written. -/
 def source (n : d.Node) : ByteArray := d.bytes.extract n.start n.stop
 
+/-- Where the value starts. The time is proportional to the text before it. -/
 def position (n : d.Node) : Position := Internal.position d.bytes d.offset n.start
 
 end Node

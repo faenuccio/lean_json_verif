@@ -31,9 +31,13 @@ structure Limits where
   maxStringLength : Option Nat := none
   deriving DecidableEq, Repr
 
+/-- How a text is read. Every field has a default; with the defaults every JSON text is accepted by `Doc.parse`. -/
 structure ReadOptions where
+  /-- which of several members with the same name counts -/
   repeatedNames : RepeatedNames := .keepLast
+  /-- what is done with half of a surrogate pair, such as `"\ud800"`, which is no character -/
   loneSurrogates : LoneSurrogates := .onAccess
+  /-- what is refused as too large; by default nothing -/
   limits : Limits := {}
   /-- Skip a byte order mark at the start (RFC 8259 §8.1 allows it). -/
   skipBom : Bool := false
@@ -46,7 +50,9 @@ inductive Layout where
   | indent (width : Nat := 2)
   deriving DecidableEq, Repr
 
+/-- How a tree is written. -/
 structure WriteOptions where
+  /-- the whitespace between the parts -/
   layout : Layout := .compact
   /-- Write the characters from U+0080 on as `\u` escapes. -/
   asciiOnly : Bool := false

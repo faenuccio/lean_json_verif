@@ -194,6 +194,7 @@ protected def beq (a b : Json) : Bool := Internal.equalPairs #[a] #[b] 0 .nil
 
 instance : BEq Json := ⟨Json.beq⟩
 
+/-- Equal trees have equal hashes. -/
 protected def hash (j : Json) : UInt64 := Internal.hashFrom false #[] #[j] 0 0 .nil
 
 instance : Hashable Json := ⟨Json.hash⟩

@@ -72,6 +72,7 @@ open Internal
 
 /-- A text in lines of which the pieces so far have been read. -/
 structure LineReader where
+  /-- the options for each line -/
   options : ReadOptions
   /-- of the line that is being read, from 1 -/
   number : Nat
@@ -128,6 +129,7 @@ partial def Doc.foldLines {β : Type} (h : IO.FS.Stream) (f : β → Nat → Exc
     (o : ReadOptions := {}) : IO β :=
   go (.start o) init
 where
+  /-- The rest of the stream. -/
   go (r : LineReader) (acc : β) : IO β := do
     let piece ← h.read 65536
     if piece.isEmpty then

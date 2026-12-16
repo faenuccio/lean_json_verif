@@ -13,6 +13,7 @@ public import JsonLibNew.Types
 
 namespace JsonLib
 
+/-- A place in a text. A line ends with the byte 0x0A. -/
 structure Position where
   /-- in bytes, from 0 -/
   offset : Nat
@@ -24,10 +25,12 @@ structure Position where
 
 export Internal (Expected)
 
+/-- Which of the limits (`Limits`). -/
 inductive LimitKind where
   | bytes | depth | digits | stringLength
   deriving DecidableEq, Repr
 
+/-- Why a text was refused. -/
 inductive ParseError.Kind where
   /-- `found` is the byte at the position, `none` at the end of the text -/
   | unexpected (expected : Expected) (found : Option UInt8)
@@ -39,25 +42,35 @@ inductive ParseError.Kind where
   | loneSurrogate (unit : UInt16)
   deriving DecidableEq, Repr
 
+/-- A text was refused: it is not JSON, is over a limit, or has what an option refuses. -/
 structure ParseError where
+  /-- of the byte at fault, or the end of the text -/
   pos : Position
+  /-- why -/
   kind : ParseError.Kind
   deriving DecidableEq, Repr
 
+/-- A step from an object to a member, or from an array to an element. -/
 inductive PathSegment where
   | name (k : String)
   | index (i : Nat)
   deriving DecidableEq, Repr
 
+/-- Why a value is not what was asked for. -/
 inductive DecodeError.Kind where
+  /-- a value of another kind -/
   | wrongType (expected : String) (found : JsonKind)
+  /-- an object without a member that is required -/
   | missingField (name : String)
+  /-- a member that `@[json_strict]` does not allow -/
   | unknownField (name : String)
   /-- 1.5 as `Nat`, 300 as `UInt8` -/
   | outOfRange (type : String)
   /-- an integer, but with more zeros to write out than the limit `maxZeros` set by the caller -/
   | tooManyZeros (bound : Nat)
+  /-- no constructor of the inductive type has this name -/
   | unknownConstructor (found : String) (expected : Array String)
+  /-- an array with another number of elements than the pair or constructor needs -/
   | wrongLength (expected found : Nat)
   /-- a constructor with arguments is an object with one name, that of the constructor -/
   | notOneName
@@ -71,17 +84,21 @@ inductive DecodeError.Kind where
   | notCanonical
   /-- No error has this kind. It stands in the derived readers of recursive types for a case that does not occur. -/
   | impossible
+  /-- a message of a reader written by hand -/
   | custom (message : String)
   deriving DecidableEq, Repr
 
+/-- A value is not what was asked for. -/
 structure DecodeError where
   /-- from the root -/
   path : Array PathSegment := #[]
   /-- of the value at fault -/
   pos : Option Position := none
+  /-- why -/
   kind : DecodeError.Kind
   deriving DecidableEq, Repr
 
+/-- An error of reading typed data from a text: in the text, or in what it says. -/
 inductive ReadError where
   | parse (e : ParseError)
   | decode (e : DecodeError)
@@ -89,10 +106,12 @@ inductive ReadError where
 
 /-! ## As text -/
 
+/-- For messages. -/
 def JsonKind.describe : JsonKind → String
   | .null => "null" | .bool => "Boolean" | .number => "number" | .string => "string"
   | .array => "array" | .object => "object"
 
+/-- For messages. -/
 def describeExpected : Expected → String
   | .value => "a value"
   | .valueOrBracket => "a value or ']'"
@@ -108,6 +127,7 @@ def describeExpected : Expected → String
   | .stringEnd => "the rest of a string"
   | .endOfInput => "the end of the text"
 
+/-- For messages. -/
 def LimitKind.describe : LimitKind → String
   | .bytes => "bytes" | .depth => "levels of nesting" | .digits => "digits in a number"
   | .stringLength => "UTF-16 code units in a string"
@@ -116,6 +136,7 @@ def LimitKind.describe : LimitKind → String
 def describeByte (b : UInt8) : String :=
   if 0x20 ≤ b ∧ b < 0x7F then s!"'{Char.ofUInt8 b}'" else s!"byte {b.toNat}"
 
+/-- For messages: the kind without the position. -/
 def ParseError.Kind.describe : ParseError.Kind → String
   | .unexpected e (some b) => s!"expected {describeExpected e}, found {describeByte b}"
   | .unexpected e none => s!"expected {describeExpected e}, found the end of the text"
@@ -128,6 +149,7 @@ def ParseError.Kind.describe : ParseError.Kind → String
 instance : ToString ParseError where
   toString e := s!"line {e.pos.line}, column {e.pos.column}: {e.kind.describe}"
 
+/-- For messages: the kind without path and position. -/
 def DecodeError.Kind.describe : DecodeError.Kind → String
   | .wrongType e f => s!"expected {e}, found {f.describe}"
   | .missingField k => s!"missing field {k.quote}"

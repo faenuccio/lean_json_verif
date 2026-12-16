@@ -15,13 +15,19 @@ namespace JsonLib
 
 /-- The number `±coeff · 10^exp`, in lowest terms: equal numbers are equal terms. -/
 structure JsonNumber where
+  /-- whether it is negative; 0 is not -/
   neg : Bool
+  /-- the digits, without zeros at the end -/
   coeff : Nat
+  /-- the exponent of ten -/
   exp : Int
+  /-- lowest terms: the last digit is not 0, and there is only one 0 -/
   reduced : coeff % 10 ≠ 0 ∨ neg = false ∧ coeff = 0 ∧ exp = 0
   deriving DecidableEq
 
+/-- Why a number is not turned into an integer or a fraction. -/
 inductive ConvertError where
+  /-- not an integer, as 1.5 -/
   | notInteger
   /-- an integer, asked for as `Nat` -/
   | negative
@@ -31,6 +37,7 @@ inductive ConvertError where
 
 namespace JsonNumber
 
+/-- 0 -/
 def zero : JsonNumber := ⟨false, 0, 0, .inr ⟨rfl, rfl, rfl⟩⟩
 instance : Inhabited JsonNumber := ⟨zero⟩
 
@@ -57,6 +64,7 @@ def makeSlow (neg : Bool) (c : Nat) (x : Int) : JsonNumber :=
 @[inline] def make (neg : Bool) (c : Nat) (x : Int) : JsonNumber :=
   if h : c % 10 ≠ 0 then ⟨neg, c, x, .inl h⟩ else makeSlow neg c x
 
+/-- An integer. -/
 def ofInt (i : Int) : JsonNumber := make (decide (i < 0)) i.natAbs 0
 
 /-- `10^0`, …, `10^250`. -/
@@ -149,11 +157,13 @@ def toIntOfBits? (n : JsonNumber) (bits : Nat) : Option Int :=
     let i := n.signed * 10 ^ n.exp.toNat
     if -2 ^ bits ≤ i ∧ i < 2 ^ bits then some i else none
 
+/-- The number as a `UInt64`, if it is an integer from 0 to 2^64 - 1. No large power is computed, so no limit is needed. -/
 def toUInt64? (n : JsonNumber) : Option UInt64 :=
   match n.toIntOfBits? 64 with
   | some (.ofNat k) => some (.ofNat k)
   | _ => none
 
+/-- The number as an `Int64`, if it is an integer from -2^63 to 2^63 - 1. -/
 def toInt64? (n : JsonNumber) : Option Int64 := (n.toIntOfBits? 63).map .ofInt
 
 end JsonNumber

@@ -16,10 +16,14 @@ namespace JsonLib
 
 universe u
 
+/-- Types that are written as JSON. An instance needs only `toJson`; `append` writes the text without making the tree, and
+`append_eq` says that it is the same text. `deriving ToJson` gives all three. -/
 class ToJson (α : Type u) where
+  /-- The tree. -/
   toJson : α → Json
   /-- Append the compact text. -/
   append : α → String → String := fun a out => (toJson a).appendTo out
+  /-- The text is that of the tree. -/
   append_eq : ∀ a out, append a out = (toJson a).appendTo out := by intros; rfl
 
 export ToJson (toJson)
