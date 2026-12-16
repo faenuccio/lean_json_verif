@@ -299,7 +299,9 @@ def series_tables(records, libraries):
                         times = [*(times if record["status"] == status else []), (size, typical(record))]
                         status = record["status"]
                         row.append(
-                            duration(typical(record)) + (" (rejected)" if record["status"] == "rejected" else "")
+                            duration(typical(record))
+                            + (" (rejected)" if record["status"] == "rejected" else "")
+                            + (" !" if record["disturbed"] else "")
                         )
                     else:
                         row.append(record["status"])
@@ -422,7 +424,7 @@ def write_report(directory):
         yield from counter_tables(summary)
     if any("size" in record for record in records):
         yield "## Adversarial inputs\n"
-        yield f"Times for one document. `growth` is the exponent k of time = c · N^k between the two largest sizes: 1 is linear, 2 quadratic. From {STEEP} on it is in bold.\n"
+        yield f"Times for one document. `growth` is the exponent k of time = c · N^k between the two largest sizes: 1 is linear, 2 quadratic. From {STEEP} on it is in bold. `!`: the process was disturbed, also when repeated.\n"
         yield from series_tables([record for record in records if "size" in record], summary.libraries)
 
 

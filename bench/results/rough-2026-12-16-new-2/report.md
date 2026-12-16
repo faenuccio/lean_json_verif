@@ -172,7 +172,7 @@ Disturbed rounds are left out where there are others.
 
 ## Adversarial inputs
 
-Times for one document. `growth` is the exponent k of time = c · N^k between the two largest sizes: 1 is linear, 2 quadratic. From 1.2 on it is in bold.
+Times for one document. `growth` is the exponent k of time = c · N^k between the two largest sizes: 1 is linear, 2 quadratic. From 1.2 on it is in bold. `!`: the process was disturbed, also when repeated.
 
 ### `integer_digits`, `read`: an integer of N digits
 
@@ -222,20 +222,20 @@ Times for one document. `growth` is the exponent k of time = c · N^k between th
 
 | N = | 300 | 4,000 | 100,000 | 10,000,000 | 1e+18 | growth | notes |
 | --- | --: | --: | --: | --: | --: | --: | --: |
-| ours:baseline | 332 ns | 2.59 µs | 267 ns (rejected) | 275 ns (rejected) | 332 ns (rejected) |  | offset 8: exp too large; offset 10: exp too large |
-| ours:new-tree | 88.6 ns | 92.5 ns | 92.8 ns | 126 ns | 251 ns |  |  |
-| ours:new-document | 62.9 ns | 66.4 ns | 60.3 ns | 68.3 ns | 68.1 ns |  |  |
-| simdjson | 25.0 ns | 1.25 µs (rejected) | 1.21 µs (rejected) | 1.29 µs (rejected) | 1.32 µs (rejected) |  | NUMBER_ERROR: Problem while parsing a number |
-| yyjson | 29.8 ns | 1.16 µs (rejected) | 1.15 µs (rejected) | 2.10 µs (rejected) | 1.26 µs (rejected) |  | number is infinity when parsed as double |
-| python-exact | 1.61 µs | 1.61 µs | 1.66 µs | 2.88 µs | 3.16 µs (rejected) |  | InvalidOperation: [<class 'decimal.InvalidOperation'>] |
-| lean-core | 330 ns | 2.57 µs | 229 µs | 268 ns (rejected) | 479 ns (rejected) |  | offset 10: exponent too large; offset 21: exponent too large |
+| ours:baseline | 332 ns | 2.59 µs | 267 ns (rejected) | 275 ns (rejected) ! | 332 ns (rejected) ! |  | offset 8: exp too large; offset 10: exp too large |
+| ours:new-tree | 88.6 ns | 92.5 ns | 92.8 ns | 126 ns ! | 251 ns ! |  |  |
+| ours:new-document | 62.9 ns | 66.4 ns | 60.3 ns | 68.3 ns ! | 68.1 ns ! |  |  |
+| simdjson | 25.0 ns | 1.25 µs (rejected) | 1.21 µs (rejected) | 1.29 µs (rejected) | 1.32 µs (rejected) ! |  | NUMBER_ERROR: Problem while parsing a number |
+| yyjson | 29.8 ns | 1.16 µs (rejected) | 1.15 µs (rejected) | 2.10 µs (rejected) ! | 1.26 µs (rejected) ! |  | number is infinity when parsed as double |
+| python-exact | 1.61 µs | 1.61 µs | 1.66 µs | 2.88 µs ! | 3.16 µs (rejected) ! |  | InvalidOperation: [<class 'decimal.InvalidOperation'>] |
+| lean-core | 330 ns | 2.57 µs | 229 µs | 268 ns (rejected) ! | 479 ns (rejected) ! |  | offset 10: exponent too large; offset 21: exponent too large |
 
 ### `exponent`, `write`: 1eN
 
 | N = | 300 | 4,000 | 100,000 | 10,000,000 | 1e+18 | growth | notes |
 | --- | --: | --: | --: | --: | --: | --: | --: |
 | ours:baseline | 71.6 µs | 3.79 ms | input rejected | input rejected | input rejected |  | input: offset 8: exp too large; input: offset 10: exp too large |
-| ours:new-tree | 76.6 ns | 74.8 ns | 76.0 ns | 83.0 ns | 246 ns |  |  |
+| ours:new-tree | 76.6 ns | 74.8 ns | 76.0 ns | 83.0 ns ! | 246 ns ! |  |  |
 | simdjson | 17.6 ns | input rejected | input rejected | input rejected | input rejected |  | input: NUMBER_ERROR: Problem while parsing a number |
 | yyjson | 17.7 ns | input rejected | input rejected | input rejected | input rejected |  | input: number is infinity when parsed as double |
 | lean-core | 70.4 µs | 3.80 ms | 1.83 s | input rejected | input rejected |  | input: offset 10: exponent too large; input: offset 21: exponent too large |
@@ -244,23 +244,23 @@ Times for one document. `growth` is the exponent k of time = c · N^k between th
 
 | N = | 300 | 4,000 | 100,000 | 10,000,000 | 1e+18 | growth | notes |
 | --- | --: | --: | --: | --: | --: | --: | --: |
-| ours:baseline | 152 ns | 134 ns | 146 ns | 152 ns | 198 ns |  |  |
-| ours:new-tree | 94.1 ns | 94.3 ns | 93.4 ns | 95.1 ns | 271 ns |  |  |
-| ours:new-document | 62.9 ns | 63.0 ns | 61.0 ns | 66.5 ns | 66.8 ns |  |  |
-| simdjson | 27.2 ns | 25.7 ns | 28.1 ns | 28.7 ns | 36.3 ns |  |  |
-| yyjson | 31.1 ns | 30.0 ns | 29.2 ns | 28.6 ns | 31.8 ns |  |  |
-| python-exact | 3.14 µs | 1.64 µs | 1.64 µs | 1.69 µs | 1.68 µs |  |  |
-| lean-core | 119 ns | 126 ns | 127 ns | 141 ns | 194 ns |  |  |
+| ours:baseline | 152 ns ! | 134 ns ! | 146 ns ! | 152 ns | 198 ns |  |  |
+| ours:new-tree | 94.1 ns ! | 94.3 ns ! | 93.4 ns ! | 95.1 ns | 271 ns |  |  |
+| ours:new-document | 62.9 ns ! | 63.0 ns ! | 61.0 ns ! | 66.5 ns | 66.8 ns |  |  |
+| simdjson | 27.2 ns ! | 25.7 ns ! | 28.1 ns ! | 28.7 ns | 36.3 ns |  |  |
+| yyjson | 31.1 ns ! | 30.0 ns ! | 29.2 ns ! | 28.6 ns | 31.8 ns |  |  |
+| python-exact | 3.14 µs ! | 1.64 µs ! | 1.64 µs ! | 1.69 µs | 1.68 µs |  |  |
+| lean-core | 119 ns ! | 126 ns ! | 127 ns ! | 141 ns | 194 ns |  |  |
 
 ### `exponent_negative`, `write`: 1e-N
 
 | N = | 300 | 4,000 | 100,000 | 10,000,000 | 1e+18 | growth | notes |
 | --- | --: | --: | --: | --: | --: | --: | --: |
-| ours:baseline | 290 ns | 289 ns | 285 ns | 288 ns | 499 ns |  |  |
-| ours:new-tree | 120 ns | 79.7 ns | 82.4 ns | 82.8 ns | 307 ns |  |  |
-| simdjson | 17.9 ns | 10.3 ns | 10.4 ns | 10.1 ns | 9.90 ns |  |  |
-| yyjson | 18.4 ns | 11.2 ns | 10.9 ns | 11.0 ns | 11.0 ns |  |  |
-| lean-core | 285 ns | 281 ns | 277 ns | 275 ns | 496 ns |  |  |
+| ours:baseline | 290 ns ! | 289 ns ! | 285 ns | 288 ns | 499 ns |  |  |
+| ours:new-tree | 120 ns ! | 79.7 ns ! | 82.4 ns ! | 82.8 ns | 307 ns |  |  |
+| simdjson | 17.9 ns ! | 10.3 ns ! | 10.4 ns | 10.1 ns | 9.90 ns |  |  |
+| yyjson | 18.4 ns ! | 11.2 ns ! | 10.9 ns | 11.0 ns | 11.0 ns |  |  |
+| lean-core | 285 ns ! | 281 ns ! | 277 ns | 275 ns | 496 ns |  |  |
 
 ### `flat_array`, `read`: one array of N numbers, side by side
 
@@ -278,10 +278,10 @@ Times for one document. `growth` is the exponent k of time = c · N^k between th
 
 | N = | 1,000 | 10,000 | 100,000 | 1,000,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: | --: |
-| ours:baseline | 42.1 µs | 422 µs | 4.41 ms | 81.9 ms | **1.27** |  |
-| ours:new-tree | 18.5 µs | 195 µs | 1.93 ms | 19.8 ms | 1.01 |  |
+| ours:baseline | 42.1 µs | 422 µs | 4.41 ms | 81.9 ms ! | **1.27** |  |
+| ours:new-tree | 18.5 µs | 195 µs | 1.93 ms | 19.8 ms ! | 1.01 |  |
 | simdjson | 2.91 µs | 28.4 µs | 342 µs | 3.66 ms | 1.03 |  |
-| yyjson | 1.71 µs | 16.8 µs | 173 µs | 2.01 ms | 1.07 |  |
+| yyjson | 1.71 µs | 16.8 µs | 173 µs | 2.01 ms ! | 1.07 |  |
 | lean-core | 41.9 µs | 431 µs | 4.16 ms | 77.2 ms | **1.27** |  |
 
 ### `flat_array`, `write-indented`: one array of N numbers, side by side
@@ -290,30 +290,30 @@ Times for one document. `growth` is the exponent k of time = c · N^k between th
 | --- | --: | --: | --: | --: | --: | --: |
 | ours:baseline | 170 µs | 1.79 ms | crash |  | 1.02 | stack overflow |
 | ours:new-tree | 30.9 µs | 304 µs | 3.13 ms | 32.2 ms | 1.01 |  |
-| simdjson | 4.63 µs | 51.4 µs | 797 µs | 8.67 ms | 1.04 |  |
-| yyjson | 2.38 µs | 24.4 µs | 232 µs | 2.43 ms | 1.02 |  |
+| simdjson | 4.63 µs | 51.4 µs | 797 µs | 8.67 ms ! | 1.04 |  |
+| yyjson | 2.38 µs | 24.4 µs | 232 µs | 2.43 ms ! | 1.02 |  |
 | lean-core | 168 µs | 1.76 ms | crash |  | 1.02 | stack overflow |
 
 ### `nested_arrays`, `read`: N arrays in each other
 
 | N = | 1,000 | 10,000 | 100,000 | 1,000,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: | --: |
-| ours:baseline | 57.6 µs | 442 µs | crash |  |  | stack overflow |
-| ours:new-tree | 109 µs | 339 µs | 6.92 ms | 35.5 ms | 0.71 |  |
-| ours:new-document | 20.0 µs | 87.4 µs | 1.69 ms | 10.7 ms | 0.80 |  |
-| simdjson | 3.78 µs | 14.1 µs (rejected) | 169 µs (rejected) | 1.17 ms (rejected) | 0.84 | DEPTH_ERROR: The JSON document was too deep (too many nested objects and arrays) |
-| yyjson | 2.60 µs | 37.0 µs | 380 µs | 3.36 ms | 0.95 |  |
-| python-exact | 41.6 µs | 594 µs | 4.20 ms (rejected) | 2.37 ms (rejected) | -0.25 | RecursionError: Stack overflow (used 8156 kB) while decoding a JSON array from a unicode string; RecursionError: Stack overflow (used 8160 kB) while decoding a JSON array from a unicode string |
-| lean-core | 58.1 µs | 466 µs | 551 µs (rejected) | 2.11 ms (rejected) | 0.58 | offset 10000: nesting deeper than 10000 levels |
+| ours:baseline | 57.6 µs ! | 442 µs | crash |  |  | stack overflow |
+| ours:new-tree | 109 µs ! | 339 µs | 6.92 ms ! | 35.5 ms | 0.71 |  |
+| ours:new-document | 20.0 µs ! | 87.4 µs | 1.69 ms ! | 10.7 ms | 0.80 |  |
+| simdjson | 3.78 µs ! | 14.1 µs (rejected) | 169 µs (rejected) ! | 1.17 ms (rejected) | 0.84 | DEPTH_ERROR: The JSON document was too deep (too many nested objects and arrays) |
+| yyjson | 2.60 µs ! | 37.0 µs | 380 µs ! | 3.36 ms | 0.95 |  |
+| python-exact | 41.6 µs ! | 594 µs | 4.20 ms (rejected) ! | 2.37 ms (rejected) | -0.25 | RecursionError: Stack overflow (used 8156 kB) while decoding a JSON array from a unicode string; RecursionError: Stack overflow (used 8160 kB) while decoding a JSON array from a unicode string |
+| lean-core | 58.1 µs ! | 466 µs | 551 µs (rejected) ! | 2.11 ms (rejected) | 0.58 | offset 10000: nesting deeper than 10000 levels |
 
 ### `nested_arrays`, `write`: N arrays in each other
 
 | N = | 1,000 | 10,000 | 100,000 | 1,000,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: | --: |
 | ours:baseline | 43.1 µs | 492 µs | crash |  |  | stack overflow |
-| ours:new-tree | 27.4 µs | 281 µs | 5.14 ms | 31.5 ms | 0.79 |  |
-| simdjson | 2.65 µs | input rejected | input rejected | input rejected |  | input: DEPTH_ERROR: The JSON document was too deep (too many nested objects and arrays) |
-| yyjson | 1.77 µs | 17.5 µs | 238 µs | 2.06 ms | 0.94 |  |
+| ours:new-tree | 27.4 µs | 281 µs | 5.14 ms ! | 31.5 ms | 0.79 |  |
+| simdjson | 2.65 µs ! | input rejected | input rejected | input rejected |  | input: DEPTH_ERROR: The JSON document was too deep (too many nested objects and arrays) |
+| yyjson | 1.77 µs | 17.5 µs | 238 µs ! | 2.06 ms | 0.94 |  |
 | lean-core | 42.8 µs | 483 µs | input rejected | input rejected |  | input: offset 10000: nesting deeper than 10000 levels |
 
 ### `nested_arrays`, `write-indented`: N arrays in each other
@@ -472,47 +472,47 @@ Times for one document. `growth` is the exponent k of time = c · N^k between th
 
 | N = | 5,000 | 20,000 | 80,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: |
-| ours:baseline | 1.11 ms (rejected) | 4.58 ms (rejected) | 30.7 ms (rejected) | **1.37** | offset 140001: unexpected character in array; offset 560001: unexpected character in array |
-| ours:new-tree | 3.13 ms (rejected) | 13.2 ms (rejected) | 72.7 ms (rejected) | **1.23** | line 1, column 140001: expected ',' or ']', found 'x'; line 1, column 560001: expected ',' or ']', found 'x' |
-| ours:new-document | 3.21 ms (rejected) | 12.9 ms (rejected) | 51.3 ms (rejected) | 1.00 | line 1, column 140001: expected ',' or ']', found 'x'; line 1, column 560001: expected ',' or ']', found 'x' |
-| simdjson | 13.5 µs (rejected) | 49.1 µs (rejected) | 203 µs (rejected) |  | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
-| yyjson | 74.2 µs (rejected) | 292 µs (rejected) | 1.78 ms (rejected) | **1.30** | unexpected character, expected ',' or ']' |
-| python-exact | 603 µs (rejected) | 2.56 ms (rejected) | 18.5 ms (rejected) | **1.42** | JSONDecodeError: Expecting ',' delimiter: line 1 column 140001 (char 140000); JSONDecodeError: Expecting ',' delimiter: line 1 column 560001 (char 560000) |
-| lean-core | 1.15 ms (rejected) | 4.68 ms (rejected) | 21.9 ms (rejected) | 1.11 | offset 140001: unexpected character in array; offset 560001: unexpected character in array |
+| ours:baseline | 1.11 ms (rejected) | 4.58 ms (rejected) | 30.7 ms (rejected) ! | **1.37** | offset 140001: unexpected character in array; offset 560001: unexpected character in array |
+| ours:new-tree | 3.13 ms (rejected) | 13.2 ms (rejected) ! | 72.7 ms (rejected) ! | **1.23** | line 1, column 140001: expected ',' or ']', found 'x'; line 1, column 560001: expected ',' or ']', found 'x' |
+| ours:new-document | 3.21 ms (rejected) | 12.9 ms (rejected) | 51.3 ms (rejected) ! | 1.00 | line 1, column 140001: expected ',' or ']', found 'x'; line 1, column 560001: expected ',' or ']', found 'x' |
+| simdjson | 13.5 µs (rejected) | 49.1 µs (rejected) | 203 µs (rejected) ! |  | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
+| yyjson | 74.2 µs (rejected) ! | 292 µs (rejected) | 1.78 ms (rejected) ! | **1.30** | unexpected character, expected ',' or ']' |
+| python-exact | 603 µs (rejected) | 2.56 ms (rejected) ! | 18.5 ms (rejected) ! | **1.42** | JSONDecodeError: Expecting ',' delimiter: line 1 column 140001 (char 140000); JSONDecodeError: Expecting ',' delimiter: line 1 column 560001 (char 560000) |
+| lean-core | 1.15 ms (rejected) | 4.68 ms (rejected) | 21.9 ms (rejected) ! | 1.11 | offset 140001: unexpected character in array; offset 560001: unexpected character in array |
 
 ### `cut_strings_non_ascii`, `read`: N strings that are not ASCII, without the last byte
 
 | N = | 5,000 | 20,000 | 80,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: |
-| ours:baseline | 503 µs (rejected) | 2.12 ms (rejected) | 8.95 ms (rejected) | 1.04 | offset 100000: unexpected end of input; offset 400000: unexpected end of input |
-| ours:new-tree | 2.80 ms (rejected) | 14.5 ms (rejected) | 40.0 ms (rejected) | 0.73 | line 1, column 65001: expected ',' or ']', found the end of the text; line 1, column 260001: expected ',' or ']', found the end of the text |
-| ours:new-document | 2.33 ms (rejected) | 15.3 ms (rejected) | 48.7 ms (rejected) | 0.83 | line 1, column 65001: expected ',' or ']', found the end of the text; line 1, column 260001: expected ',' or ']', found the end of the text |
-| simdjson | 14.9 µs (rejected) | 56.9 µs (rejected) | 282 µs (rejected) |  | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
-| yyjson | 100 µs (rejected) | 309 µs (rejected) | 1.35 ms (rejected) | 1.07 | unexpected end of data |
-| python-exact | 390 µs (rejected) | 1.86 ms (rejected) | 14.0 ms (rejected) | **1.46** | JSONDecodeError: Expecting ',' delimiter: line 1 column 65001 (char 65000); JSONDecodeError: Expecting ',' delimiter: line 1 column 260001 (char 260000) |
-| lean-core | 528 µs (rejected) | 2.34 ms (rejected) | 12.1 ms (rejected) | 1.19 | offset 100000: unexpected end of input; offset 400000: unexpected end of input |
+| ours:baseline | 503 µs (rejected) ! | 2.12 ms (rejected) ! | 8.95 ms (rejected) ! | 1.04 | offset 100000: unexpected end of input; offset 400000: unexpected end of input |
+| ours:new-tree | 2.80 ms (rejected) ! | 14.5 ms (rejected) ! | 40.0 ms (rejected) ! | 0.73 | line 1, column 65001: expected ',' or ']', found the end of the text; line 1, column 260001: expected ',' or ']', found the end of the text |
+| ours:new-document | 2.33 ms (rejected) ! | 15.3 ms (rejected) ! | 48.7 ms (rejected) ! | 0.83 | line 1, column 65001: expected ',' or ']', found the end of the text; line 1, column 260001: expected ',' or ']', found the end of the text |
+| simdjson | 14.9 µs (rejected) ! | 56.9 µs (rejected) ! | 282 µs (rejected) ! |  | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
+| yyjson | 100 µs (rejected) ! | 309 µs (rejected) ! | 1.35 ms (rejected) ! | 1.07 | unexpected end of data |
+| python-exact | 390 µs (rejected) ! | 1.86 ms (rejected) ! | 14.0 ms (rejected) ! | **1.46** | JSONDecodeError: Expecting ',' delimiter: line 1 column 65001 (char 65000); JSONDecodeError: Expecting ',' delimiter: line 1 column 260001 (char 260000) |
+| lean-core | 528 µs (rejected) ! | 2.34 ms (rejected) ! | 12.1 ms (rejected) ! | 1.19 | offset 100000: unexpected end of input; offset 400000: unexpected end of input |
 
 ### `wrong_strings_non_ascii`, `read`: N strings that are not ASCII, the last byte wrong
 
 | N = | 5,000 | 20,000 | 80,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: |
-| ours:baseline | 510 µs (rejected) | 3.45 ms (rejected) | 9.17 ms (rejected) | 0.70 | offset 100001: unexpected character in array; offset 400001: unexpected character in array |
-| ours:new-tree | 2.31 ms (rejected) | 9.82 ms (rejected) | 42.3 ms (rejected) | 1.05 | line 1, column 65001: expected ',' or ']', found 'x'; line 1, column 260001: expected ',' or ']', found 'x' |
-| ours:new-document | 2.38 ms (rejected) | 9.36 ms (rejected) | 35.9 ms (rejected) | 0.97 | line 1, column 65001: expected ',' or ']', found 'x'; line 1, column 260001: expected ',' or ']', found 'x' |
-| simdjson | 15.2 µs (rejected) | 56.9 µs (rejected) | 230 µs (rejected) |  | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
-| yyjson | 108 µs (rejected) | 322 µs (rejected) | 1.53 ms (rejected) | 1.12 | unexpected character, expected ',' or ']' |
-| python-exact | 406 µs (rejected) | 1.81 ms (rejected) | 8.57 ms (rejected) | 1.12 | JSONDecodeError: Expecting ',' delimiter: line 1 column 65001 (char 65000); JSONDecodeError: Expecting ',' delimiter: line 1 column 260001 (char 260000) |
-| lean-core | 518 µs (rejected) | 2.10 ms (rejected) | 9.30 ms (rejected) | 1.07 | offset 100001: unexpected character in array; offset 400001: unexpected character in array |
+| ours:baseline | 510 µs (rejected) ! | 3.45 ms (rejected) ! | 9.17 ms (rejected) ! | 0.70 | offset 100001: unexpected character in array; offset 400001: unexpected character in array |
+| ours:new-tree | 2.31 ms (rejected) ! | 9.82 ms (rejected) ! | 42.3 ms (rejected) ! | 1.05 | line 1, column 65001: expected ',' or ']', found 'x'; line 1, column 260001: expected ',' or ']', found 'x' |
+| ours:new-document | 2.38 ms (rejected) ! | 9.36 ms (rejected) ! | 35.9 ms (rejected) ! | 0.97 | line 1, column 65001: expected ',' or ']', found 'x'; line 1, column 260001: expected ',' or ']', found 'x' |
+| simdjson | 15.2 µs (rejected) ! | 56.9 µs (rejected) ! | 230 µs (rejected) ! |  | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
+| yyjson | 108 µs (rejected) ! | 322 µs (rejected) ! | 1.53 ms (rejected) ! | 1.12 | unexpected character, expected ',' or ']' |
+| python-exact | 406 µs (rejected) ! | 1.81 ms (rejected) ! | 8.57 ms (rejected) ! | 1.12 | JSONDecodeError: Expecting ',' delimiter: line 1 column 65001 (char 65000); JSONDecodeError: Expecting ',' delimiter: line 1 column 260001 (char 260000) |
+| lean-core | 518 µs (rejected) ! | 2.10 ms (rejected) ! | 9.30 ms (rejected) ! | 1.07 | offset 100001: unexpected character in array; offset 400001: unexpected character in array |
 
 ### `cut_numbers`, `read`: N decimals, without the last byte
 
 | N = | 5,000 | 20,000 | 80,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: |
-| ours:baseline | 816 µs (rejected) | 3.26 ms (rejected) | 13.0 ms (rejected) | 1.00 | offset 65000: unexpected end of input; offset 260000: unexpected end of input |
+| ours:baseline | 816 µs (rejected) ! | 3.26 ms (rejected) | 13.0 ms (rejected) | 1.00 | offset 65000: unexpected end of input; offset 260000: unexpected end of input |
 | ours:new-tree | 892 µs (rejected) | 3.57 ms (rejected) | 14.4 ms (rejected) | 1.00 | line 1, column 65001: expected ',' or ']', found the end of the text; line 1, column 260001: expected ',' or ']', found the end of the text |
 | ours:new-document | 913 µs (rejected) | 3.62 ms (rejected) | 14.3 ms (rejected) | 0.99 | line 1, column 65001: expected ',' or ']', found the end of the text; line 1, column 260001: expected ',' or ']', found the end of the text |
-| simdjson | 7.86 µs (rejected) | 27.6 µs (rejected) | 107 µs (rejected) |  | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
-| yyjson | 45.3 µs (rejected) | 152 µs (rejected) | 619 µs (rejected) | 1.01 | unexpected end of data |
+| simdjson | 7.86 µs (rejected) ! | 27.6 µs (rejected) | 107 µs (rejected) |  | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
+| yyjson | 45.3 µs (rejected) ! | 152 µs (rejected) | 619 µs (rejected) | 1.01 | unexpected end of data |
 | python-exact | 709 µs (rejected) | 3.69 ms (rejected) | 15.3 ms (rejected) | 1.03 | JSONDecodeError: Expecting ',' delimiter: line 1 column 65001 (char 65000); JSONDecodeError: Expecting ',' delimiter: line 1 column 260001 (char 260000) |
 | lean-core | 815 µs (rejected) | 3.23 ms (rejected) | 12.7 ms (rejected) | 0.99 | offset 65000: unexpected end of input; offset 260000: unexpected end of input |
 
@@ -544,49 +544,49 @@ Times for one document. `growth` is the exponent k of time = c · N^k between th
 
 | N = | 5,000 | 20,000 | 80,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: |
-| ours:baseline | 169 µs (rejected) | 684 µs (rejected) | 2.91 ms (rejected) | 1.05 | offset 25001: unexpected character in array; offset 100001: unexpected character in array |
-| ours:new-tree | 488 µs (rejected) | 1.90 ms (rejected) | 7.75 ms (rejected) | 1.01 | line 1, column 25001: expected ',' or ']', found 'x'; line 1, column 100001: expected ',' or ']', found 'x' |
-| ours:new-document | 476 µs (rejected) | 2.00 ms (rejected) | 8.12 ms (rejected) | 1.01 | line 1, column 25001: expected ',' or ']', found 'x'; line 1, column 100001: expected ',' or ']', found 'x' |
-| simdjson | 5.62 µs (rejected) | 24.4 µs (rejected) | 70.9 µs (rejected) |  | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
-| yyjson | 8.13 µs (rejected) | 81.2 µs (rejected) | 123 µs (rejected) |  | unexpected character, expected ',' or ']' |
-| python-exact | 41.0 µs (rejected) | 171 µs (rejected) | 631 µs (rejected) | 0.94 | JSONDecodeError: Expecting ',' delimiter: line 1 column 25001 (char 25000); JSONDecodeError: Expecting ',' delimiter: line 1 column 100001 (char 100000) |
-| lean-core | 164 µs (rejected) | 705 µs (rejected) | 2.83 ms (rejected) | 1.00 | offset 25001: unexpected character in array; offset 100001: unexpected character in array |
+| ours:baseline | 169 µs (rejected) | 684 µs (rejected) ! | 2.91 ms (rejected) ! | 1.05 | offset 25001: unexpected character in array; offset 100001: unexpected character in array |
+| ours:new-tree | 488 µs (rejected) | 1.90 ms (rejected) | 7.75 ms (rejected) ! | 1.01 | line 1, column 25001: expected ',' or ']', found 'x'; line 1, column 100001: expected ',' or ']', found 'x' |
+| ours:new-document | 476 µs (rejected) | 2.00 ms (rejected) ! | 8.12 ms (rejected) ! | 1.01 | line 1, column 25001: expected ',' or ']', found 'x'; line 1, column 100001: expected ',' or ']', found 'x' |
+| simdjson | 5.62 µs (rejected) | 24.4 µs (rejected) ! | 70.9 µs (rejected) ! |  | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
+| yyjson | 8.13 µs (rejected) | 81.2 µs (rejected) | 123 µs (rejected) ! |  | unexpected character, expected ',' or ']' |
+| python-exact | 41.0 µs (rejected) | 171 µs (rejected) ! | 631 µs (rejected) ! | 0.94 | JSONDecodeError: Expecting ',' delimiter: line 1 column 25001 (char 25000); JSONDecodeError: Expecting ',' delimiter: line 1 column 100001 (char 100000) |
+| lean-core | 164 µs (rejected) | 705 µs (rejected) ! | 2.83 ms (rejected) ! | 1.00 | offset 25001: unexpected character in array; offset 100001: unexpected character in array |
 
 ### `cut_small_arrays`, `read`: N arrays side by side, without the last byte
 
 | N = | 5,000 | 20,000 | 80,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: |
-| ours:baseline | 636 µs (rejected) | 3.65 ms (rejected) | 18.0 ms (rejected) | 1.15 | offset 45000: unexpected end of input; offset 180000: unexpected end of input |
-| ours:new-tree | 1.19 ms (rejected) | 7.61 ms (rejected) | 27.9 ms (rejected) | 0.94 | line 1, column 45001: expected ',' or ']', found the end of the text; line 1, column 180001: expected ',' or ']', found the end of the text |
-| ours:new-document | 1.20 ms (rejected) | 11.4 ms (rejected) | 41.4 ms (rejected) | 0.93 | line 1, column 45001: expected ',' or ']', found the end of the text; line 1, column 180001: expected ',' or ']', found the end of the text |
-| simdjson | 73.3 µs (rejected) | 303 µs (rejected) | 1.90 ms (rejected) | **1.32** | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
-| yyjson | 54.8 µs (rejected) | 238 µs (rejected) | 1.74 ms (rejected) | **1.43** | unexpected end of data |
-| python-exact | 1.14 ms (rejected) | 5.14 ms (rejected) | 28.1 ms (rejected) | **1.22** | JSONDecodeError: Expecting ',' delimiter: line 1 column 45001 (char 45000); JSONDecodeError: Expecting ',' delimiter: line 1 column 180001 (char 180000) |
-| lean-core | 696 µs (rejected) | 3.63 ms (rejected) | 18.6 ms (rejected) | 1.18 | offset 45000: unexpected end of input; offset 180000: unexpected end of input |
+| ours:baseline | 636 µs (rejected) ! | 3.65 ms (rejected) ! | 18.0 ms (rejected) ! | 1.15 | offset 45000: unexpected end of input; offset 180000: unexpected end of input |
+| ours:new-tree | 1.19 ms (rejected) ! | 7.61 ms (rejected) ! | 27.9 ms (rejected) ! | 0.94 | line 1, column 45001: expected ',' or ']', found the end of the text; line 1, column 180001: expected ',' or ']', found the end of the text |
+| ours:new-document | 1.20 ms (rejected) ! | 11.4 ms (rejected) ! | 41.4 ms (rejected) ! | 0.93 | line 1, column 45001: expected ',' or ']', found the end of the text; line 1, column 180001: expected ',' or ']', found the end of the text |
+| simdjson | 73.3 µs (rejected) ! | 303 µs (rejected) ! | 1.90 ms (rejected) ! | **1.32** | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
+| yyjson | 54.8 µs (rejected) ! | 238 µs (rejected) ! | 1.74 ms (rejected) ! | **1.43** | unexpected end of data |
+| python-exact | 1.14 ms (rejected) ! | 5.14 ms (rejected) ! | 28.1 ms (rejected) ! | **1.22** | JSONDecodeError: Expecting ',' delimiter: line 1 column 45001 (char 45000); JSONDecodeError: Expecting ',' delimiter: line 1 column 180001 (char 180000) |
+| lean-core | 696 µs (rejected) ! | 3.63 ms (rejected) ! | 18.6 ms (rejected) ! | 1.18 | offset 45000: unexpected end of input; offset 180000: unexpected end of input |
 
 ### `wrong_small_arrays`, `read`: N arrays side by side, the last byte wrong
 
 | N = | 5,000 | 20,000 | 80,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: |
-| ours:baseline | 894 µs (rejected) | 6.07 ms (rejected) | 14.5 ms (rejected) | 0.63 | offset 45001: unexpected character in array; offset 180001: unexpected character in array |
-| ours:new-tree | 2.55 ms (rejected) | 10.5 ms (rejected) | 23.2 ms (rejected) | 0.58 | line 1, column 45001: expected ',' or ']', found 'x'; line 1, column 180001: expected ',' or ']', found 'x' |
-| ours:new-document | 1.69 ms (rejected) | 6.77 ms (rejected) | 25.0 ms (rejected) | 0.94 | line 1, column 45001: expected ',' or ']', found 'x'; line 1, column 180001: expected ',' or ']', found 'x' |
-| simdjson | 54.5 µs (rejected) | 198 µs (rejected) | 809 µs (rejected) | 1.01 | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
-| yyjson | 134 µs (rejected) | 297 µs (rejected) | 1.38 ms (rejected) | 1.11 | unexpected character, expected ',' or ']' |
-| python-exact | 846 µs (rejected) | 8.26 ms (rejected) | 30.1 ms (rejected) | 0.93 | JSONDecodeError: Expecting ',' delimiter: line 1 column 45001 (char 45000); JSONDecodeError: Expecting ',' delimiter: line 1 column 180001 (char 180000) |
-| lean-core | 1.17 ms (rejected) | 4.72 ms (rejected) | 14.3 ms (rejected) | 0.80 | offset 45001: unexpected character in array; offset 180001: unexpected character in array |
+| ours:baseline | 894 µs (rejected) ! | 6.07 ms (rejected) ! | 14.5 ms (rejected) ! | 0.63 | offset 45001: unexpected character in array; offset 180001: unexpected character in array |
+| ours:new-tree | 2.55 ms (rejected) ! | 10.5 ms (rejected) ! | 23.2 ms (rejected) ! | 0.58 | line 1, column 45001: expected ',' or ']', found 'x'; line 1, column 180001: expected ',' or ']', found 'x' |
+| ours:new-document | 1.69 ms (rejected) ! | 6.77 ms (rejected) ! | 25.0 ms (rejected) ! | 0.94 | line 1, column 45001: expected ',' or ']', found 'x'; line 1, column 180001: expected ',' or ']', found 'x' |
+| simdjson | 54.5 µs (rejected) ! | 198 µs (rejected) ! | 809 µs (rejected) ! | 1.01 | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
+| yyjson | 134 µs (rejected) ! | 297 µs (rejected) ! | 1.38 ms (rejected) ! | 1.11 | unexpected character, expected ',' or ']' |
+| python-exact | 846 µs (rejected) ! | 8.26 ms (rejected) ! | 30.1 ms (rejected) ! | 0.93 | JSONDecodeError: Expecting ',' delimiter: line 1 column 45001 (char 45000); JSONDecodeError: Expecting ',' delimiter: line 1 column 180001 (char 180000) |
+| lean-core | 1.17 ms (rejected) ! | 4.72 ms (rejected) ! | 14.3 ms (rejected) ! | 0.80 | offset 45001: unexpected character in array; offset 180001: unexpected character in array |
 
 ### `cut_small_objects`, `read`: N objects side by side, without the last byte
 
 | N = | 5,000 | 20,000 | 80,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: |
-| ours:baseline | 1.05 ms (rejected) | 7.03 ms (rejected) | 25.4 ms (rejected) | 0.93 | offset 75000: unexpected end of input; offset 300000: unexpected end of input |
-| ours:new-tree | 1.58 ms (rejected) | 6.42 ms (rejected) | 25.0 ms (rejected) | 0.98 | line 1, column 75001: expected ',' or ']', found the end of the text; line 1, column 300001: expected ',' or ']', found the end of the text |
-| ours:new-document | 1.63 ms (rejected) | 8.58 ms (rejected) | 29.2 ms (rejected) | 0.88 | line 1, column 75001: expected ',' or ']', found the end of the text; line 1, column 300001: expected ',' or ']', found the end of the text |
-| simdjson | 32.5 µs (rejected) | 126 µs (rejected) | 505 µs (rejected) | 1.00 | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
-| yyjson | 128 µs (rejected) | 255 µs (rejected) | 977 µs (rejected) | 0.97 | unexpected end of data |
-| python-exact | 688 µs (rejected) | 4.28 ms (rejected) | 17.4 ms (rejected) | 1.01 | JSONDecodeError: Expecting ',' delimiter: line 1 column 75001 (char 75000); JSONDecodeError: Expecting ',' delimiter: line 1 column 300001 (char 300000) |
-| lean-core | 1.49 ms (rejected) | 4.43 ms (rejected) | 17.4 ms (rejected) | 0.99 | offset 75000: unexpected end of input; offset 300000: unexpected end of input |
+| ours:baseline | 1.05 ms (rejected) ! | 7.03 ms (rejected) ! | 25.4 ms (rejected) ! | 0.93 | offset 75000: unexpected end of input; offset 300000: unexpected end of input |
+| ours:new-tree | 1.58 ms (rejected) ! | 6.42 ms (rejected) ! | 25.0 ms (rejected) | 0.98 | line 1, column 75001: expected ',' or ']', found the end of the text; line 1, column 300001: expected ',' or ']', found the end of the text |
+| ours:new-document | 1.63 ms (rejected) ! | 8.58 ms (rejected) ! | 29.2 ms (rejected) ! | 0.88 | line 1, column 75001: expected ',' or ']', found the end of the text; line 1, column 300001: expected ',' or ']', found the end of the text |
+| simdjson | 32.5 µs (rejected) ! | 126 µs (rejected) ! | 505 µs (rejected) ! | 1.00 | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
+| yyjson | 128 µs (rejected) ! | 255 µs (rejected) ! | 977 µs (rejected) ! | 0.97 | unexpected end of data |
+| python-exact | 688 µs (rejected) ! | 4.28 ms (rejected) ! | 17.4 ms (rejected) | 1.01 | JSONDecodeError: Expecting ',' delimiter: line 1 column 75001 (char 75000); JSONDecodeError: Expecting ',' delimiter: line 1 column 300001 (char 300000) |
+| lean-core | 1.49 ms (rejected) ! | 4.43 ms (rejected) ! | 17.4 ms (rejected) ! | 0.99 | offset 75000: unexpected end of input; offset 300000: unexpected end of input |
 
 ### `wrong_small_objects`, `read`: N objects side by side, the last byte wrong
 
@@ -653,7 +653,7 @@ Times for one document. `growth` is the exponent k of time = c · N^k between th
 | N = | 5,000 | 20,000 | 80,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: |
 | ours:baseline | 344 µs (rejected) | 1.40 ms (rejected) | crash | 1.01 | offset 30000: unexpected end of input; offset 120000: unexpected end of input |
-| ours:new-tree | 611 µs (rejected) | 2.65 ms (rejected) | 9.95 ms (rejected) | 0.96 | line 1, column 30001: expected ',' or '}', found the end of the text; line 1, column 120001: expected ',' or '}', found the end of the text |
+| ours:new-tree | 611 µs (rejected) | 2.65 ms (rejected) | 9.95 ms (rejected) ! | 0.96 | line 1, column 30001: expected ',' or '}', found the end of the text; line 1, column 120001: expected ',' or '}', found the end of the text |
 | ours:new-document | 619 µs (rejected) | 2.46 ms (rejected) | 10.2 ms (rejected) | 1.03 | line 1, column 30001: expected ',' or '}', found the end of the text; line 1, column 120001: expected ',' or '}', found the end of the text |
 | simdjson | 13.1 µs (rejected) | 41.5 µs (rejected) | 165 µs (rejected) |  | DEPTH_ERROR: The JSON document was too deep (too many nested objects and arrays) |
 | yyjson | 33.0 µs (rejected) | 93.9 µs (rejected) | 410 µs (rejected) |  | unexpected end of data |
@@ -676,13 +676,13 @@ Times for one document. `growth` is the exponent k of time = c · N^k between th
 
 | N = | 5,000 | 20,000 | 80,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: |
-| ours:baseline | 5.53 ms (rejected) | 23.8 ms (rejected) | 95.8 ms (rejected) | 1.00 | offset 510913: unexpected end of input; offset 2057488: unexpected end of input |
+| ours:baseline | 5.53 ms (rejected) | 23.8 ms (rejected) | 95.8 ms (rejected) ! | 1.00 | offset 510913: unexpected end of input; offset 2057488: unexpected end of input |
 | ours:new-tree | 11.5 ms (rejected) | 45.6 ms (rejected) | 180 ms (rejected) | 0.99 | line 1, column 510914: expected ',' or ']', found the end of the text; line 1, column 2057489: expected ',' or ']', found the end of the text |
-| ours:new-document | 11.2 ms (rejected) | 44.4 ms (rejected) | 181 ms (rejected) | 1.02 | line 1, column 510914: expected ',' or ']', found the end of the text; line 1, column 2057489: expected ',' or ']', found the end of the text |
-| simdjson | 75.0 µs (rejected) | 337 µs (rejected) | 1.46 ms (rejected) | 1.05 | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
-| yyjson | 393 µs (rejected) | 1.65 ms (rejected) | 6.89 ms (rejected) | 1.03 | unexpected end of data |
-| python-exact | 3.89 ms (rejected) | 19.0 ms (rejected) | 83.5 ms (rejected) | 1.07 | JSONDecodeError: Expecting ',' delimiter: line 1 column 510914 (char 510913); JSONDecodeError: Expecting ',' delimiter: line 1 column 2057489 (char 2057488) |
-| lean-core | 5.66 ms (rejected) | 24.0 ms (rejected) | 99.2 ms (rejected) | 1.02 | offset 510913: unexpected end of input; offset 2057488: unexpected end of input |
+| ours:new-document | 11.2 ms (rejected) | 44.4 ms (rejected) | 181 ms (rejected) ! | 1.02 | line 1, column 510914: expected ',' or ']', found the end of the text; line 1, column 2057489: expected ',' or ']', found the end of the text |
+| simdjson | 75.0 µs (rejected) | 337 µs (rejected) | 1.46 ms (rejected) ! | 1.05 | TAPE_ERROR: The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.  This is a fatal and unrecoverable  |
+| yyjson | 393 µs (rejected) | 1.65 ms (rejected) | 6.89 ms (rejected) ! | 1.03 | unexpected end of data |
+| python-exact | 3.89 ms (rejected) | 19.0 ms (rejected) | 83.5 ms (rejected) ! | 1.07 | JSONDecodeError: Expecting ',' delimiter: line 1 column 510914 (char 510913); JSONDecodeError: Expecting ',' delimiter: line 1 column 2057489 (char 2057488) |
+| lean-core | 5.66 ms (rejected) | 24.0 ms (rejected) | 99.2 ms (rejected) ! | 1.02 | offset 510913: unexpected end of input; offset 2057488: unexpected end of input |
 
 ### `wrong_records`, `read`: N records, the last byte wrong
 
@@ -806,18 +806,18 @@ Times for one document. `growth` is the exponent k of time = c · N^k between th
 | --- | --: | --: | --: | --: | --: |
 | ours:baseline | 1.42 ms | 7.07 ms | 32.2 ms | 1.09 |  |
 | ours:new-tree | 22.7 ms | 344 ms | timeout | **≥ 2.43** | stopped after 10 s |
-| ours:new-document | 121 µs | 511 µs | 1.94 ms | 0.96 |  |
-| simdjson | 30.0 µs | 129 µs | 500 µs | 0.98 |  |
-| yyjson | 45.3 µs | 119 µs | 520 µs | 1.07 |  |
-| python-exact | 450 µs | 2.24 ms | 12.2 ms | **1.22** |  |
-| lean-core | 1.88 ms (rejected) | 8.77 ms (rejected) | 40.6 ms (rejected) | 1.11 | offset 63898: duplicate object key  name0 ; offset 268898: duplicate object key  name0  |
+| ours:new-document | 121 µs | 511 µs | 1.94 ms ! | 0.96 |  |
+| simdjson | 30.0 µs | 129 µs ! | 500 µs | 0.98 |  |
+| yyjson | 45.3 µs | 119 µs ! | 520 µs | 1.07 |  |
+| python-exact | 450 µs | 2.24 ms ! | 12.2 ms | **1.22** |  |
+| lean-core | 1.88 ms (rejected) | 8.77 ms (rejected) ! | 40.6 ms (rejected) | 1.11 | offset 63898: duplicate object key  name0 ; offset 268898: duplicate object key  name0  |
 
 ### `repeated_name`, `read-with`: N different names, then the first again
 
 | N = | 5,000 | 20,000 | 80,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: |
-| ours:new-tree | 1.78 ms (rejected) | 8.88 ms (rejected) | 38.8 ms (rejected) | 1.06 | line 1, column 63892: repeated name  name0 ; line 1, column 268892: repeated name  name0  |
-| ours:new-document | 1.77 ms (rejected) | 8.68 ms (rejected) | 38.8 ms (rejected) | 1.08 | line 1, column 63892: repeated name  name0 ; line 1, column 268892: repeated name  name0  |
+| ours:new-tree | 1.78 ms (rejected) | 8.88 ms (rejected) ! | 38.8 ms (rejected) | 1.06 | line 1, column 63892: repeated name  name0 ; line 1, column 268892: repeated name  name0  |
+| ours:new-document | 1.77 ms (rejected) | 8.68 ms (rejected) ! | 38.8 ms (rejected) | 1.08 | line 1, column 63892: repeated name  name0 ; line 1, column 268892: repeated name  name0  |
 
 ### `repeated_colliding_name`, `read`: N names with the same hash in Lean, then the first again
 
@@ -898,15 +898,15 @@ Times for one document. `growth` is the exponent k of time = c · N^k between th
 
 | N = | 62,500 | 250,000 | 1,000,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: |
-| ours:new-tree | 178 µs (rejected) | 702 µs (rejected) | 2.85 ms (rejected) | 1.01 | line 1, column 62500: more than 62499 digits in a number; line 1, column 250000: more than 249999 digits in a number |
-| ours:new-document | 175 µs (rejected) | 711 µs (rejected) | 2.79 ms (rejected) | 0.99 | line 1, column 62500: more than 62499 digits in a number; line 1, column 250000: more than 249999 digits in a number |
+| ours:new-tree | 178 µs (rejected) ! | 702 µs (rejected) ! | 2.85 ms (rejected) ! | 1.01 | line 1, column 62500: more than 62499 digits in a number; line 1, column 250000: more than 249999 digits in a number |
+| ours:new-document | 175 µs (rejected) ! | 711 µs (rejected) ! | 2.79 ms (rejected) ! | 0.99 | line 1, column 62500: more than 62499 digits in a number; line 1, column 250000: more than 249999 digits in a number |
 
 ### `limit_length_last`, `read-with`: N strings with escapes, the last too long
 
 | N = | 5,000 | 20,000 | 80,000 | growth | notes |
 | --- | --: | --: | --: | --: | --: |
-| ours:new-tree | 810 µs (rejected) | 3.23 ms (rejected) | 12.9 ms (rejected) | 1.00 | line 1, column 55002: more than 3 UTF-16 code units in a string; line 1, column 220002: more than 3 UTF-16 code units in a string |
-| ours:new-document | 857 µs (rejected) | 3.16 ms (rejected) | 13.0 ms (rejected) | 1.02 | line 1, column 55002: more than 3 UTF-16 code units in a string; line 1, column 220002: more than 3 UTF-16 code units in a string |
+| ours:new-tree | 810 µs (rejected) ! | 3.23 ms (rejected) ! | 12.9 ms (rejected) | 1.00 | line 1, column 55002: more than 3 UTF-16 code units in a string; line 1, column 220002: more than 3 UTF-16 code units in a string |
+| ours:new-document | 857 µs (rejected) ! | 3.16 ms (rejected) | 13.0 ms (rejected) | 1.02 | line 1, column 55002: more than 3 UTF-16 code units in a string; line 1, column 220002: more than 3 UTF-16 code units in a string |
 
 ### `limit_length_long`, `read-with`: a string of N characters that are not ASCII, one too many
 
