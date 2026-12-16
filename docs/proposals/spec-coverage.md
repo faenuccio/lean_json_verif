@@ -645,7 +645,7 @@ newlines between the pieces), own printer low–medium.
 | Memory | — | **benchmarks** |
 | `Float` behaviour | lossy `fromFloat?`, `toFloat` via core | theorems over `Float.Model` where core provides them (§3.6), else **differential tests** |
 | I/O (`Stream`) | — | **tests** on in-memory streams; definitional theorems only |
-| Encoding: UTF-8, BOM, invalid bytes | outside the model (`List Char`) | grammar byte layer and `ByteArray` entry point (TODO §3 "Encoding"); fuzz invalid UTF-8 at the stream layer |
+| Encoding: UTF-8, BOM, invalid bytes | `JsonSpec.Bytes`: UTF-8 and the mark are modelled | grammar byte layer and `ByteArray` entry point (TODO §3 "Encoding"); fuzz invalid UTF-8 at the stream layer |
 
 ## 5. Plan
 

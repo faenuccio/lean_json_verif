@@ -98,7 +98,7 @@ abbrev StrictBytes : Limits → List UInt8 → Value → Prop := HasValueBytes .
 
 /-- The byte order mark, U+FEFF, in UTF-8: the bytes `EF BB BF` (`byteOrderMark_eq`, in
 `JsonSpec.BytesProperties`). -/
-def byteOrderMark : List UInt8 := utf8 '﻿'
+def byteOrderMark : List UInt8 := utf8 '\uFEFF'
 
 /-- `MarkedJsonBytes L bs c`: the bytes `bs` are one byte order mark followed by a JSON text that says
 `c`. Such bytes are not themselves a JSON text, and software "MUST NOT" write them; a parser

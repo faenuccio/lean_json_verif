@@ -147,6 +147,6 @@ example : ¬ ∃ c, JsonBytesIgnoringMark .none [0xEF, 0xBB, 0x7B, 0x7D] c := by
 example : ¬ ∃ c, JsonBytesIgnoringMark .none [0xFE, 0xFF, 0x7B, 0x7D] c := by decide
 example : ¬ ∃ c, JsonBytesIgnoringMark .none [0xFF, 0xFE, 0x7B, 0x7D] c := by decide
 -- Inside a string U+FEFF is a character like any other.
-example : [0x22, 0xEF, 0xBB, 0xBF, 0x22] ⟹ str ['﻿'] := denotes rfl
+example : [0x22, 0xEF, 0xBB, 0xBF, 0x22] ⟹ str ['\uFEFF'] := denotes rfl
 
 end JsonSpec.Tests.ByteValues

@@ -139,9 +139,9 @@ theorem IsJsonBytes.isValidUTF8 {L : Limits} {b : ByteArray} (h : IsJsonBytes L 
 theorem byteOrderMark_eq : byteOrderMark = [0xEF, 0xBB, 0xBF] := by decide
 
 /-- No text of the grammar begins with U+FEFF. -/
-theorem not_isJsonText_cons_mark {L : Limits} {cs : List Char} : ¬ IsJsonText L ('﻿' :: cs) := by
+theorem not_isJsonText_cons_mark {L : Limits} {cs : List Char} : ¬ IsJsonText L ('\uFEFF' :: cs) := by
   rintro ⟨c, h⟩
-  have e : check L ('﻿' :: cs) = none := rfl
+  have e : check L ('\uFEFF' :: cs) = none := rfl
   exact nomatch e.symm.trans (check_complete h)
 
 /-- **No JSON text begins with a byte order mark.** Software that writes JSON texts in the sense of
