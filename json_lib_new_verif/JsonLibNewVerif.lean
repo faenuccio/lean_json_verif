@@ -12,6 +12,7 @@ public import JsonLibNewVerif.Strings
 public import JsonLibNewVerif.Number
 public import JsonLibNewVerif.Rounding
 public import JsonLibNewVerif.Float
+public import JsonLibNewVerif.Read
 public import JsonLibNewVerif.Digits
 public import JsonLibNewVerif.Numbers
 public import JsonLibNewVerif.Tree
