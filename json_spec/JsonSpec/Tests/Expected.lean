@@ -43,8 +43,8 @@ texts are well-formed numbers inside an array, so they are JSON texts, with a va
 **Unpaired surrogate escapes** (`i_object_key_lone_2nd_surrogate`, `i_string_*surrogate*`).
 RFC 8259 §8.2: the grammar "allows member names and string values to contain bit sequences that
 cannot encode Unicode characters; for example, `"\uDEAD"` (a single unpaired UTF-16 surrogate)".
-In `JsonSpec` such an escape is a `char` like any other and denotes the code unit it states, and the strict reading rejects the text. So: valid `true`, strict `false`. Each
-case:
+In `JsonSpec` such an escape is a `char` like any other and denotes the code unit it states,
+and the strict reading rejects the text. So: valid `true`, strict `false`. Each case:
 * `i_object_key_lone_2nd_surrogate` `{"\uDFAA":0}`: a lone low surrogate in a member name.
 * `i_string_1st_surrogate_but_2nd_missing` `["\uDADA"]`: a lone high surrogate.
 * `i_string_1st_valid_surrogate_2nd_invalid` `["\uD888\u1234"]`: a high surrogate followed by an

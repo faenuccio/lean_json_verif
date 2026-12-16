@@ -34,14 +34,13 @@ theorem getObjVal?_eq_ok_iff {kvs : Std.TreeMap.Raw String JsonLib.Json} (h : kv
 /-! ## The parser -/
 
 theorem implDeclaration_says {s : String} {cs : List Char} {c : Content} :
-    (implDeclaration .string).Says s cs c ↔ cs = s.toList ∧ JsonText Limits.none cs c := by
+    (implDeclaration .string).Says s cs c ↔ cs = s.toList ∧ JsonText cs c := by
   simp [ParserDeclaration.Says, implDeclaration, encode_string_iff]
 
-/-- A text is within the declared limits exactly if it is a JSON text within `implLimits`, the form in which the
-proofs about the parser speak of them. -/
-theorem jsonText_implLimits_iff {cs : List Char} {c : Content} :
-    JsonText implLimits cs c ↔ JsonText Limits.none cs c ∧ (implDeclaration Encoding.string).limits.Admits cs c :=
-  jsonText_limits_iff
+/-- The limits of the relations, in terms of which the proofs about the parser proceed, are those declared. -/
+theorem jsonTextWithin_implNumberLimits_iff {cs : List Char} {c : Content} :
+    JsonTextWithin implNumberLimits cs c ↔ JsonText cs c ∧ implLimits.Admits cs c :=
+  toLimits_implNumberLimits ▸ jsonTextWithin_iff
 
 theorem outcome_eq_accepted {r : Except String JsonLib.Json} {j : JsonLib.Json} :
     outcome r = .accepted j ↔ r = .ok j := by
@@ -53,28 +52,28 @@ theorem outcome_ne_notJson {r : Except String JsonLib.Json} : outcome r ≠ .not
 theorem parse_conforms' : Parser.Conforms (implDeclaration .string) view (fun s => outcome (parse s)) where
   accepts := fun {s cs c c'} hi hL _ => by
     obtain ⟨rfl, hc⟩ := implDeclaration_says.mp hi
-    obtain ⟨j, hj⟩ := parse_ok_of_isJsonText' s.toList ⟨c, jsonText_implLimits_iff.mpr ⟨hc, hL⟩⟩
+    obtain ⟨j, hj⟩ := parse_ok_of_isJsonText' s.toList ⟨c, jsonTextWithin_implNumberLimits_iff.mpr ⟨hc, hL⟩⟩
     rw [String.ofList_toList] at hj
     exact ⟨j, outcome_eq_accepted.mpr hj⟩
   returns := fun {s cs c j} hi hj => by
     obtain ⟨rfl, hc⟩ := implDeclaration_says.mp hi
     obtain ⟨⟨v, ⟨c', hc', hv⟩, he⟩, hwf⟩ := parse_sound' s j (outcome_eq_accepted.mp hj)
-    cases hc.unique hc'
+    cases hc.unique hc'.jsonText
     refine ⟨v.content, _, ?_, rfl, (Value.content_matches_iff (Content.value?_namesDistinct hv)
       (namesDistinct_toValue _ j (Nat.le_refl _) hwf)).mpr he.symm⟩
     have := c.treat?_ofPolicy implPolicy
     rwa [hv] at this
   extends_ := fun {s j} hn hj => by
     obtain ⟨⟨_, ⟨c, hc, _⟩, _⟩, _⟩ := parse_sound' s j (outcome_eq_accepted.mp hj)
-    exact (hn ⟨_, c, implDeclaration_says.mpr ⟨rfl, hc.of_limits⟩⟩).elim
+    exact (hn ⟨_, c, implDeclaration_says.mpr ⟨rfl, hc.jsonText⟩⟩).elim
   truthful := fun h => (outcome_ne_notJson h).elim
 
 theorem parse_enforces' : Parser.Enforces (implDeclaration .string) (fun s => outcome (parse s)) := by
   intro s cs c j hi hj
   obtain ⟨rfl, hc⟩ := implDeclaration_says.mp (hi.resolve_right (·.2.1))
   obtain ⟨⟨_, ⟨c', hc', _⟩, _⟩, _⟩ := parse_sound' s j (outcome_eq_accepted.mp hj)
-  cases hc.unique hc'.of_limits
-  exact (jsonText_implLimits_iff.mp hc').2
+  cases hc.unique hc'.jsonText
+  exact (jsonTextWithin_implNumberLimits_iff.mp hc').2
 
 theorem parseBytes_toByteArray (s : String) : parseBytes s.toByteArray = outcome (parse s) := by
   simp only [parseBytes, fromUTF8?_eq_some_iff.mpr rfl]
@@ -103,12 +102,13 @@ theorem treat?_content_value (v : Value) : v.content.treat? ⟨some .reject, non
   | object ms ih =>
     simp only [Value.content, Content.treat?, Value.treatMembers?_memberContents ih, Option.bind_some]
     rfl
+
 /-- For all data, also those that are not well-formed. -/
 theorem compress_conforms_all' :
     Generator.Conforms .string view (fun j => some (compress j)) ⟨some .reject, none⟩ where
   writes := fun {j o} h => by
     cases h
-    exact ⟨_, _, _, encode_toList _, (compress_jsonText' j).of_limits, rfl, treat?_content_value _,
+    exact ⟨_, _, _, encode_toList _, (compress_jsonText' j).jsonText, rfl, treat?_content_value _,
       .refl (fun _ => rfl) _⟩
   total := fun _ _ => ⟨_, rfl⟩
 
@@ -116,7 +116,7 @@ theorem compress_conforms' : Generator.Conforms .string (fun j : { j : JsonLib.J
     (fun j => some (compress j.1)) where
   writes := fun {j o} h => by
     cases h
-    exact ⟨_, _, _, encode_toList _, (compress_jsonText' j.1).of_limits, rfl,
+    exact ⟨_, _, _, encode_toList _, (compress_jsonText' j.1).jsonText, rfl,
       (namesDistinct_toValue _ j.1 (Nat.le_refl _) j.2).treat?_content _, .refl (fun _ => rfl) _⟩
   total := fun _ _ => ⟨_, rfl⟩
 
@@ -126,10 +126,10 @@ theorem compress_conforms' : Generator.Conforms .string (fun j : { j : JsonLib.J
 fraction cannot have more digits than the text has characters, so the numbers are within the limits. -/
 theorem parse_compress' (j : JsonLib.Json) (hj : j.WF) (hlen : (compress j).length ≤ USize.size) :
     ∃ j', parse (compress j) = .ok j' ∧ Value.Equiv j'.toValue j.toValue := by
-  have hweaker : Limits.Weaker ⟨some 0, some (compress j).length⟩ implLimits := by
+  have hweaker : NumberLimits.Weaker ⟨some 0, some (compress j).length⟩ implNumberLimits := by
     refine ⟨fun n hn => ?_, fun n hn => ?_⟩ <;>
       exact Limits.within_some.mpr (by have := Limits.within_some.mp hn; omega)
-  have hL := (jsonText_implLimits_iff.mp ((compress_jsonText' j).weaken hweaker)).2
+  have hL := (jsonTextWithin_implNumberLimits_iff.mp ((compress_jsonText' j).weaken hweaker)).2
   obtain ⟨j', v', hp, hv, hm⟩ := roundTrip (P := implDeclaration .string) compress_conforms' parse_conforms'
     (d := ⟨j, hj⟩) rfl rfl (fun _ h => nomatch h) (fun _ _ => trivial) fun cs he => by
       cases encode_string_iff.mp he

@@ -85,8 +85,9 @@ the decimal `d` is the number that the text denotes, ±(I + F / 10^|F|) · 10^X 
 `cs` is not a well-formed number text, then `NumberText L cs d` is false for every `d`. If it is
 well-formed and within the limits, then it holds for exactly one `d` (`NumberText.ofParts` in
 `JsonSpec.Proofs.Number` and `NumberText.unique` in `JsonSpec.Proofs.Complete`), since a number has one
-representation as a `Decimal`: `1.0`, `1` and `10e-1` denote the same decimal. The relation is therefore the graph of a partial
-function from texts to decimals, and `checkNumber` of `JsonSpec.Checker.Decide` computes that function.
+representation as a `Decimal`: `1.0`, `1` and `10e-1` denote the same decimal. The relation is
+therefore the graph of a partial function from texts to decimals, and `checkNumber` of
+`JsonSpec.Checker.Decide` computes that function.
 
 The relation is defined as an inductive predicate with a single introduction rule rather than as
 an existential statement, so that `cases h` on a hypothesis `h : NumberText L cs d` yields the

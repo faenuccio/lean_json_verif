@@ -7,7 +7,7 @@ IETF, the Internet Engineering Task Force, in which the JSON standard is publish
 JavaScript Object Notation). The main results are
 
 * `num_exact`: whenever `num` succeeds, the text it consumed is a `number` production within the
-  implementation limits `implLimits`, and the `JsonLib.JsonNumber` returned is *exactly* the one that
+  implementation limits `implNumberLimits`, and the `JsonLib.JsonNumber` returned is *exactly* the one that
   `numberOfParts` forms from the sign, the digits and the exponent of that text;
 * `num_exact_complete`: on a `number` production within the limits, followed by a text that begins
   with a delimiter (`JsonSpec.Delimited`: nothing, whitespace, `,`, `]` or `}`), `num` succeeds,
@@ -28,7 +28,7 @@ precisely the arms of `numberOfParts` (`numberOfParts_applyExp`, `applyExp_shift
 `applyExp_shiftl`); the truncated subtractions of `shiftl` match the case split
 `exp.toNat ≤ |frac|`. The two limit checks of the code (`d > USize.size` in
 `numWithDecimals`, `n > maxExponent` in the non-negative branch of `exponent`) are exactly the
-hypotheses `hfracLimit` and `hexpLimit` of `NumberParts.mk`.
+hypotheses `hfracLimit` and `hexpLimit` of `NumberPartsWithin.mk`.
 
 The side condition `Delimited` is needed because the parser is greedy: `1` followed by `e5`
 parses as `1e5`, and `12` followed by `3` as `123`.
@@ -52,6 +52,7 @@ module
 
 public import JsonLibVerif.Proofs.Parsec.Rest
 public import JsonLibVerif.Proofs.Definitions
+public import JsonLibVerif.Proofs.Limits
 -- for the `#guard` checks, which run code at elaboration time
 meta import Batteries
 meta import JsonSpec
@@ -339,8 +340,34 @@ theorem natMaybeZero_complete {ds rest₀ : List Char} (hne : ds ≠ [])
 
 /-! ### The number returned, in terms of the parts of the text -/
 
-theorem numberText_iff {L : Limits} {ns : List Char} {d : Decimal} :
-    NumberText L ns d ↔ ∃ neg int frac exp, NumberParts L ns neg int frac exp ∧
+/-- The text `ns` is a `number` production within the limits `L`, with the minus sign `neg`, the
+integer digits `int`, the fraction digits `frac` (`[]` if there is no fraction) and the signed
+exponent `exp` (`0` if there is none). It is the part of `JsonSpec.NumberText` that concerns the
+text (`numberText_iff`), and the same as `JsonSpec.NumberParts` together with the limits
+(`numberPartsWithin_iff`). -/
+inductive NumberPartsWithin (L : NumberLimits) : List Char → Bool → List Char → List Char → Int → Prop
+  | mk (neg : Bool) (int fracPart frac expPart : List Char) (exp : Int)
+      (hint : IntText int)
+      (hfrac : (fracPart = [] ∧ frac = []) ∨ FracText fracPart frac)
+      (hexp : (expPart = [] ∧ exp = 0) ∨ ExpText expPart exp)
+      (hfracLimit : Limits.within L.maxFrac frac.length)
+      (hexpLimit : 0 ≤ exp → Limits.within L.maxExp exp.toNat) :
+      NumberPartsWithin L ((if neg then ['-'] else []) ++ int ++ fracPart ++ expPart) neg int frac exp
+
+theorem numberPartsWithin_iff {L : NumberLimits} {n : List Char} {neg : Bool} {int frac : List Char} {exp : Int} :
+    NumberPartsWithin L n neg int frac exp ↔ NumberParts n neg int frac exp ∧
+      Limits.within L.maxFrac frac.length ∧ (0 ≤ exp → Limits.within L.maxExp exp.toNat) := by
+  simp only [NumberParts, Rfc8259.matches_int_iff, Rfc8259.matches_frac_iff, Rfc8259.matches_exp_iff]
+  constructor
+  · rintro ⟨_, _, fracPart, _, expPart, _, hint, hfrac, hexp, h₁, h₂⟩
+    exact ⟨⟨fracPart, expPart, rfl, ⟨_, hint, rfl⟩, hfrac.imp id fun h => ⟨h.1, _, _, h, rfl⟩, hexp⟩, h₁, h₂⟩
+  · rintro ⟨⟨fracPart, expPart, rfl, ⟨_, hint, _⟩, hfrac, hexp⟩, h₁, h₂⟩
+    refine ⟨neg, int, fracPart, frac, expPart, exp, hint, hfrac.imp id fun ⟨e, _, ds, h, _⟩ => ?_, hexp, h₁, h₂⟩
+    obtain rfl := (List.cons.inj (h.1.symm.trans e)).2
+    exact h
+
+theorem numberText_iff {L : NumberLimits} {ns : List Char} {d : Decimal} :
+    NumberText L ns d ↔ ∃ neg int frac exp, NumberPartsWithin L ns neg int frac exp ∧
       d = Decimal.ofParts neg int frac exp := by
   constructor
   · rintro ⟨neg, int, fracPart, frac, expPart, exp, d, h₁, h₂, h₃, h₄, h₅, hvalue⟩
@@ -631,7 +658,7 @@ theorem num_exact (cs : List Char) :
     ⦃fun it => rest it = cs⦄ num
       ⦃fun n it' => ∃ (ns : List Char) (neg : Bool) (int frac : List Char) (exp : Int),
         cs = ns ++ rest it' ∧
-        NumberParts Verif.implLimits ns neg int frac exp ∧ n = numberOfParts neg int frac exp;
+        NumberPartsWithin Verif.implNumberLimits ns neg int frac exp ∧ n = numberOfParts neg int frac exp;
         fun _ _ => True⦄ := by
   unfold num
   vcgen [numWithDecimals_sound, exponent_sound]
@@ -651,7 +678,7 @@ theorem num_exact (cs : List Char) :
 limits, denoting the number returned. -/
 theorem num_sound (cs : List Char) :
     ⦃fun it => rest it = cs⦄ num
-      ⦃fun n it' => ∃ ns, cs = ns ++ rest it' ∧ NumberText Verif.implLimits ns n.toDecimal;
+      ⦃fun n it' => ∃ ns, cs = ns ++ rest it' ∧ NumberText Verif.implNumberLimits ns n.toDecimal;
         fun _ _ => True⦄ := by
   vcgen [num_exact]
   all_goals (intros)
@@ -686,7 +713,7 @@ theorem expPart_append_head {expPart rest₀ : List Char} {exp : Int}
 by a delimited text, `num` succeeds, consumes exactly the production and returns exactly the number
 that `numberOfParts` forms from its parts. -/
 theorem num_exact_complete {ns rest₀ : List Char} {neg : Bool} {int frac : List Char} {exp : Int}
-    (h : NumberParts Verif.implLimits ns neg int frac exp) (hd : Delimited rest₀) :
+    (h : NumberPartsWithin Verif.implNumberLimits ns neg int frac exp) (hd : Delimited rest₀) :
     ⦃fun it => rest it = ns ++ rest₀⦄ num
       ⦃fun n it' => rest it' = rest₀ ∧ n = numberOfParts neg int frac exp⦄ := by
   cases h with
@@ -710,7 +737,7 @@ theorem num_exact_complete {ns rest₀ : List Char} {neg : Bool} {int frac : Lis
 
 /-- Completeness of `num` in terms of the number denoted. -/
 theorem num_complete {ns rest₀ : List Char} {d : Decimal}
-    (h : NumberText Verif.implLimits ns d) (hd : Delimited rest₀) :
+    (h : NumberText Verif.implNumberLimits ns d) (hd : Delimited rest₀) :
     ⦃fun it => rest it = ns ++ rest₀⦄ num
       ⦃fun n it' => rest it' = rest₀ ∧ n.toDecimal = d⦄ := by
   obtain ⟨neg, int, frac, exp, hparts, rfl⟩ := numberText_iff.mp h

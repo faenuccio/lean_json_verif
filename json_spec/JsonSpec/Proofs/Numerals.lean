@@ -280,14 +280,14 @@ theorem DenoteWithin.denote {L : NumberLimits} {ns : List (List Char)} {ds : Lis
   | nil => exact .nil
   | cons h _ ih => exact .cons (Rfc8259.matches_number_iff.mpr h.of_limits) ih
 
-theorem DenoteWithin.append {L : NumberLimits} {ns ns' : List (List Char)} {ds ds' : List Decimal} (h : DenoteWithin L ns ds)
-    (h' : DenoteWithin L ns' ds') : DenoteWithin L (ns ++ ns') (ds ++ ds') := by
+theorem DenoteWithin.append {L : NumberLimits} {ns ns' : List (List Char)} {ds ds' : List Decimal}
+    (h : DenoteWithin L ns ds) (h' : DenoteWithin L ns' ds') : DenoteWithin L (ns ++ ns') (ds ++ ds') := by
   induction h with
   | nil => exact h'
   | cons h _ ih => exact .cons h ih
 
-theorem DenoteWithin.exists_of_mem {L : NumberLimits} {ns : List (List Char)} {ds : List Decimal} (h : DenoteWithin L ns ds) :
-    ∀ n ∈ ns, ∃ d, NumberText L n d := by
+theorem DenoteWithin.exists_of_mem {L : NumberLimits} {ns : List (List Char)} {ds : List Decimal}
+    (h : DenoteWithin L ns ds) : ∀ n ∈ ns, ∃ d, NumberText L n d := by
   induction h with
   | nil => intro n hn; cases hn
   | cons h _ ih =>

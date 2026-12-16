@@ -9,15 +9,15 @@ contains no theorem; the tactics after
 `decreasing_by` only show Lean that a definition terminates.
 
 * `parse`, `compress`: the functions of `JsonLib` that are verified.
-* `implLimits`: the limits that the parser places on numbers.
+* `implLimits`: the limits of the parser, which concern numbers only.
 * `implPolicy`: the policy by which it treats lone surrogates and repeated names.
 * `Json.toValue`: the value of a datum, with `JsonNumber.toDecimal` for its numbers.
 * `Json.WF`: well-formedness of the tree maps that represent objects.
 * `implDeclaration`, `view`, `outcome`, `parseBytes`: the declaration with which the library conforms to RFC 8259
   (Request for Comments 8259), what its data mean, and its answers in the form in which
   `JsonSpec.Parser.Conforms` speaks of them.
-* `NumberParts`, `numberOfParts`: the parts of a number text, and the `JsonNumber` that the parser makes of
-  them, for the theorem `parse_number` only.
+* `numberOfParts`: the `JsonNumber` that the parser makes of the parts of a number text
+  (`JsonSpec.NumberParts`), for the theorem `parse_number` only.
 
 `toDecimal` is written with `JsonSpec.Decimal.normalize`, from the checker of the specification. That
 function need not be read: `toRat_toDecimal` (`JsonLibVerif.Proofs.Definitions`) says which number
@@ -42,10 +42,12 @@ abbrev parse := JsonLib.Json.parse
 /-- The printer under verification. -/
 abbrev compress := JsonLib.Json.compress
 
-/-- The limits (RFC 8259 §6) that the implementation places on numbers: the parser rejects a
-fraction part of more than `USize.size` digits (`numWithDecimals`, "too many decimals") and a
-non-negative exponent above `JsonLib.JsonNumber.maxExponent` (`exponent`, "exp too large"). -/
-def implLimits : Limits := ⟨some JsonLib.JsonNumber.maxExponent, some USize.size⟩
+/-- The limits (RFC 8259 §9) of the implementation. They concern numbers only, and only the way in which they are
+written: the parser rejects a fraction part of more than `USize.size` digits (`numWithDecimals`, "too many
+decimals") and an exponent above `JsonLib.JsonNumber.maxExponent` (`exponent`, "exp too large"). -/
+def implLimits : Limits where
+  number := fun n _ => ∃ neg int frac exp, NumberParts n neg int frac exp ∧
+    frac.length ≤ USize.size ∧ exp ≤ JsonLib.JsonNumber.maxExponent
 
 /-- What the parser does where RFC 8259 observes that software differs: each lone surrogate is
 replaced by U+FFFD (§8.2), and of the members of an object with the same name the last is kept (§4).
@@ -132,7 +134,7 @@ open JsonSpec
   extensions. -/
 def implDeclaration {I : Type} (e : Encoding I) : ParserDeclaration I where
   encoding := e
-  limits := { number := fun n d => NumberText implLimits n d }
+  limits := implLimits
   treatment := ⟨some .replace, some .keepLast⟩
 
 /-- **What a datum of the library means**: its value `j.toValue`, as a content, that is, with its strings in UTF-16.
@@ -162,19 +164,6 @@ def parseBytes (b : ByteArray) : Outcome JsonLib.Json :=
   | none => .notJson
 
 /-! ## The exact number -/
-
-/-- The text `ns` is a `number` production within the limits `L`, with the minus sign `neg`, the
-integer digits `int`, the fraction digits `frac` (`[]` if there is no fraction) and the signed
-exponent `exp` (`0` if there is none). It is the part of `JsonSpec.NumberText` that concerns the
-text (`numberText_iff`). -/
-inductive NumberParts (L : Limits) : List Char → Bool → List Char → List Char → Int → Prop
-  | mk (neg : Bool) (int fracPart frac expPart : List Char) (exp : Int)
-      (hint : IntText int)
-      (hfrac : (fracPart = [] ∧ frac = []) ∨ FracText fracPart frac)
-      (hexp : (expPart = [] ∧ exp = 0) ∨ ExpText expPart exp)
-      (hfracLimit : Limits.within L.maxFrac frac.length)
-      (hexpLimit : 0 ≤ exp → Limits.within L.maxExp exp.toNat) :
-      NumberParts L ((if neg then ['-'] else []) ++ int ++ fracPart ++ expPart) neg int frac exp
 
 /-- The `JsonLib.JsonNumber` that the parser returns for a number text with these parts. The
 mantissa is `±(digits of int followed by those of frac)` and the exponent `|frac|`, shifted by the

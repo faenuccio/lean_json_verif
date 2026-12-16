@@ -75,15 +75,16 @@ def utf8String (cs : List Char) : List UInt8 := cs.flatMap utf8
 
 /-! ## JSON texts in bytes -/
 
-/-- `JsonBytes bs c`: the bytes `bs` are the UTF-8 encoding of a JSON text which says `c`. Every sequence of bytes says at most one thing (`JsonBytes.unique`, in
-`JsonSpec.Proofs.Bytes`). -/
+/-- `JsonBytes bs c`: the bytes `bs` are the UTF-8 encoding of a JSON text which says `c`. Every
+sequence of bytes says at most one thing (`JsonBytes.unique`, in `JsonSpec.Proofs.Bytes`). -/
 def JsonBytes (bs : List UInt8) (c : Content) : Prop :=
   ∃ cs, utf8String cs = bs ∧ JsonText cs c
 
 /-- The bytes `bs` are a JSON text encoded in UTF-8. -/
 def IsJsonBytes (bs : List UInt8) : Prop := ∃ c, JsonBytes bs c
 
-/-- `HasValueBytes p bs v`: the bytes `bs` are a JSON text encoded in UTF-8, and the policy `p` gives the value `v` to what it says. -/
+/-- `HasValueBytes p bs v`: the bytes `bs` are a JSON text encoded in UTF-8, and the policy `p` gives
+the value `v` to what it says. -/
 def HasValueBytes (p : Policy) (bs : List UInt8) (v : Value) : Prop :=
   ∃ c, JsonBytes bs c ∧ c.value? p = some v
 

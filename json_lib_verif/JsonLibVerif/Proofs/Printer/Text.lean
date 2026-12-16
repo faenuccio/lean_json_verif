@@ -16,7 +16,7 @@ comment.
   within `⟨some 0, some N⟩` for any `N` bounding its length. The induction therefore carries the
   bound `N` as a parameter and the hypothesis that the printed text is no longer than `N`; each
   sub-text is a part of the whole, hence no longer, so the same `N` serves throughout and no
-  weakening is needed inside the induction (`Limits.Weaker` is used only once, to raise the
+  weakening is needed inside the induction (`NumberLimits.Weaker` is used only once, to raise the
   limits of a single number to `N`).
 * *Whitespace.* The printer emits none, so each structural character is written alone
   (`JsonSpec.Structural.of_char`).
@@ -65,7 +65,7 @@ whole induction; a number text is a production within its own length, which is r
 
 /-- Raising the bound on the number of fraction digits weakens the limits. -/
 theorem weaker_of_le {k N : Nat} (h : k ≤ N) :
-    Limits.Weaker ⟨some 0, some k⟩ ⟨some 0, some N⟩ :=
+    NumberLimits.Weaker ⟨some 0, some k⟩ ⟨some 0, some N⟩ :=
   ⟨fun _ hx => hx,
     fun _ hx => Limits.within_some.2 (Nat.le_trans (Limits.within_some.1 hx) h)⟩
 
@@ -111,7 +111,7 @@ theorem toList_toText_obj (kvs : Std.TreeMap.Raw String JsonLib.Json) :
     toList_comma, toList_lbrace, toList_rbrace, membersChars]
 
 /-- The text of one member is a `string`, a colon and the text of the value. -/
-theorem memberText_of_valueText {L : Limits} {p : String × JsonLib.Json} {c : Content}
+theorem memberText_of_valueText {L : NumberLimits} {p : String × JsonLib.Json} {c : Content}
     (h : ValueText L p.2.toText.toList c) :
     MemberText L (renderString p.1 ++ ":" ++ p.2.toText).toList (utf16String p.1.toList, c) := by
   obtain ⟨ks, hks, hst⟩ := renderString_stringText p.1 ""
@@ -123,7 +123,7 @@ theorem memberText_of_valueText {L : Limits} {p : String × JsonLib.Json} {c : C
 
 /-- From a derivation for each element of a nonempty list of data, a derivation of the
 comma-separated join. -/
-theorem elementsText_of_forall {L : Limits} : ∀ (l : List JsonLib.Json), l ≠ [] →
+theorem elementsText_of_forall {L : NumberLimits} : ∀ (l : List JsonLib.Json), l ≠ [] →
     (∀ e ∈ l, ValueText L e.toText.toList e.toValue.content) →
     ElementsText L (elemsChars l) (Value.contents (l.map JsonLib.Json.toValue))
   | [], h, _ => absurd rfl h
@@ -138,7 +138,7 @@ theorem elementsText_of_forall {L : Limits} : ∀ (l : List JsonLib.Json), l ≠
 
 /-- From a derivation for the value of each member of a nonempty list, a derivation of the
 comma-separated join. -/
-theorem membersText_of_forall {L : Limits} : ∀ (l : List (String × JsonLib.Json)), l ≠ [] →
+theorem membersText_of_forall {L : NumberLimits} : ∀ (l : List (String × JsonLib.Json)), l ≠ [] →
     (∀ p ∈ l, ValueText L p.2.toText.toList p.2.toValue.content) →
     MembersText L (membersChars l)
       (Value.memberContents (l.map fun p => (p.1.toList, p.2.toValue)))
@@ -280,7 +280,7 @@ theorem toText_valueText_of_sizeOf_le (N : Nat) : ∀ (n : Nat) (j : JsonLib.Jso
 well-formed. The limits record that the text contains no exponent part without minus sign and,
 trivially, no more fraction digits than characters. -/
 theorem compress_jsonText' (j : JsonLib.Json) :
-    JsonText ⟨some 0, some (compress j).length⟩ (compress j).toList j.toValue.content := by
+    JsonTextWithin ⟨some 0, some (compress j).length⟩ (compress j).toList j.toValue.content := by
   rw [show compress j = j.toText from compress_eq_toText j]
   exact ⟨[], j.toText.toList, [], Ws.nil, Ws.nil, by simp,
     toText_valueText_of_sizeOf_le _ (sizeOf j) j (Nat.le_refl _) (Nat.le_refl _)⟩
@@ -288,8 +288,20 @@ theorem compress_jsonText' (j : JsonLib.Json) :
 /-- **T4**, validity of the printer: the text that `compress` writes for a well-formed datum has, in the
 strict reading, the value of the datum. -/
 theorem compress_strictText' (j : JsonLib.Json) (hj : j.WF) :
-    StrictText ⟨some 0, some (compress j).length⟩ (compress j).toList j.toValue :=
-  strictText_iff.mpr ⟨compress_jsonText' j, namesDistinct_toValue _ j (Nat.le_refl _) hj⟩
+    StrictText (compress j).toList j.toValue :=
+  strictText_iff.mpr ⟨(compress_jsonText' j).jsonText, namesDistinct_toValue _ j (Nat.le_refl _) hj⟩
+
+/-- How the printer writes numbers: without a positive exponent, and, trivially, with no more fraction digits
+than the text has characters. -/
+theorem compress_numerals' (j : JsonLib.Json) : ∀ n ∈ numerals (compress j).toList, ∃ neg int frac exp,
+    NumberParts n neg int frac exp ∧ exp ≤ 0 ∧ frac.length ≤ (compress j).length := by
+  intro n hn
+  obtain ⟨hc, hL⟩ := jsonTextWithin_iff.mp (compress_jsonText' j)
+  obtain ⟨d, -, hd⟩ := (numerals_denote hc).exists_mem.1 n hn
+  obtain ⟨neg, int, frac, exp, h, hfrac, hexp⟩ := hL.number n hn d hd
+  refine ⟨neg, int, frac, exp, h, ?_, Limits.within_some.mp hfrac⟩
+  have := fun h => Limits.within_some.mp (hexp h)
+  omega
 
 /-! ## Spot checks
 

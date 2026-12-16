@@ -138,8 +138,9 @@ says. For each policy there is at most one such value
 (`HasValue.unique`, in `JsonSpec.Proofs.Texts`).
 
 **Stating that a parser is right.** This is done by `Parser.Conforms` (`JsonSpec.Spec.Conformance`). Whoever
-states it directly in terms of `HasValue` has to observe the following. Fix the policy `p` first, and then quantify over the texts: if the policy may depend on the text, the parser may choose one for each text anew. *Soundness*:
-whatever the parser accepts has a value under `p`, and the parser returns it, up to `Value.Equiv`.
+states it directly in terms of `HasValue` has to observe the following. Fix the policy `p` first, and
+then quantify over the texts: if the policy may depend on the text, the parser may choose one for each text
+anew. *Soundness*: whatever the parser accepts has a value under `p`, and the parser returns it, up to `Value.Equiv`.
 *Completeness*: the parser accepts every `cs` with `∃ v, HasValue p cs v`. For a policy that refuses
 some contents, completeness must not be stated as `IsJsonText cs → …`: a parser that is sound for
 `Policy.strict` has to refuse the JSON text `"\uD800"`. For a policy that rejects nothing the two

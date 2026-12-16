@@ -39,45 +39,49 @@ open JsonSpec JsonLib
 within the limits, and the datum has the value that `implPolicy` gives to them. -/
 theorem parse_sound_bytes {b : ByteArray} {s : String} {j : JsonLib.Json}
     (hs : String.fromUTF8? b = some s) (h : parse s = .ok j) :
-    (∃ v, HasValueBytes implPolicy implLimits b.data.toList v ∧ Value.Equiv j.toValue v) ∧ j.WF := by
-  obtain ⟨⟨v, hv, he⟩, hj⟩ := parse_sound s j h
+    (∃ c v, JsonBytes b.data.toList c ∧ implLimits.Admits s.toList c ∧ c.value? implPolicy = some v ∧
+      Value.Equiv j.toValue v) ∧ j.WF := by
+  obtain ⟨⟨c, v, hc, hL, hv, he⟩, hj⟩ := parse_sound s j h
   rw [← fromUTF8?_eq_some_iff.mp hs]
-  exact ⟨⟨v, hasValueBytes_toByteArray.mpr hv, he⟩, hj⟩
+  exact ⟨⟨c, v, jsonBytes_toByteArray.mpr hc, hL, hv, he⟩, hj⟩
 
-/-- **T2** for bytes: every JSON text within the limits decodes to a string that the parser accepts. -/
-theorem parse_ok_of_isJsonBytes {b : ByteArray} (h : IsJsonBytes implLimits b.data.toList) :
+/-- **T2** for bytes: the bytes of every JSON text `cs` within the limits decode to a string that the parser
+accepts. -/
+theorem parse_ok_of_isJsonBytes {b : ByteArray}
+    (h : ∃ cs c, utf8String cs = b.data.toList ∧ JsonText cs c ∧ implLimits.Admits cs c) :
     ∃ s j, String.fromUTF8? b = some s ∧ parse s = .ok j := by
-  obtain ⟨c, h⟩ := h
-  obtain ⟨s, hs, h⟩ := jsonBytes_iff_fromUTF8?.mp h
-  obtain ⟨j, hj⟩ := parse_ok_of_isJsonText s.toList ⟨c, h⟩
+  obtain ⟨cs, c, e, hc, hL⟩ := h
+  obtain ⟨s, hs, -⟩ := jsonBytes_iff_fromUTF8?.mp ⟨cs, e, hc⟩
+  obtain rfl : cs = s.toList := utf8String_inj.mp (by
+    rw [e, ← fromUTF8?_eq_some_iff.mp hs, utf8String_toList])
+  obtain ⟨j, hj⟩ := parse_ok_of_isJsonText s.toList ⟨c, hc, hL⟩
   rw [String.ofList_toList] at hj
   exact ⟨s, j, hs, hj⟩
 
-/-- **T3** for bytes: the parsed datum has *the* value that `implPolicy` gives to the bytes. The limits
-`L` need not be those of the implementation. -/
-theorem parse_equiv_of_hasValueBytes {L : Limits} {b : ByteArray} {v : Value} {s : String}
-    {j : JsonLib.Json} (h : HasValueBytes implPolicy L b.data.toList v)
+/-- **T3** for bytes: the parsed datum has *the* value that `implPolicy` gives to the bytes. -/
+theorem parse_equiv_of_hasValueBytes {b : ByteArray} {v : Value} {s : String}
+    {j : JsonLib.Json} (h : HasValueBytes implPolicy b.data.toList v)
     (hs : String.fromUTF8? b = some s) (hp : parse s = .ok j) : Value.Equiv j.toValue v := by
-  obtain ⟨⟨_, hv, he⟩, -⟩ := parse_sound_bytes hs hp
-  exact hv.unique h ▸ he
+  obtain ⟨⟨_, _, hc, -, hv, he⟩, -⟩ := parse_sound_bytes hs hp
+  exact HasValueBytes.unique ⟨_, hc, hv⟩ h ▸ he
 
 /-- A byte order mark at the beginning is treated as an error. -/
 theorem not_parse_byteOrderMark {b : ByteArray} {bs : List UInt8} {s : String} {j : JsonLib.Json}
     (hb : b.data.toList = byteOrderMark ++ bs) (hs : String.fromUTF8? b = some s) :
     parse s ≠ .ok j := fun h =>
-  let ⟨⟨_, hv, _⟩, _⟩ := parse_sound_bytes hs h
-  not_isJsonBytes_byteOrderMark_append (hb ▸ hv.isJsonBytes)
+  let ⟨⟨c, _, hc, _⟩, _⟩ := parse_sound_bytes hs h
+  not_isJsonBytes_byteOrderMark_append ⟨c, hb ▸ hc⟩
 
 /-- **T4** for bytes: the bytes of the printed text are a JSON text, which has in the strict reading
-exactly the value of the datum. The limits are explained at `compress_strictText`. -/
+exactly the value of the datum. How numbers are written in it is said by `compress_numerals`. -/
 theorem compress_strictBytes (j : JsonLib.Json) (hj : j.WF) :
-    StrictBytes ⟨some 0, some (compress j).length⟩ (compress j).toByteArray.data.toList j.toValue :=
+    StrictBytes (compress j).toByteArray.data.toList j.toValue :=
   hasValueBytes_toByteArray.mpr (compress_strictText j hj)
 
 /-- The bytes of the printed text are a JSON text of RFC 8259, also when the datum is not
 well-formed. -/
 theorem compress_isJsonBytes (j : JsonLib.Json) :
-    IsJsonBytes Limits.none (compress j).toByteArray.data.toList :=
+    IsJsonBytes (compress j).toByteArray.data.toList :=
   isJsonBytes_toByteArray.mpr (compress_isJsonText j)
 
 /-- The printer does not "add a byte order mark (U+FEFF) to the beginning" of what it writes, whether or
