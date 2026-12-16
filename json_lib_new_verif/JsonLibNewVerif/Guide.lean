@@ -126,18 +126,18 @@ def pieces : List ByteArray := ["[1, 2".toUTF8, "0, ".toUTF8, "3]".toUTF8]
 
 /-- Add up the lines of a stream, each an array of numbers. -/
 def sumLines (h : IO.FS.Stream) : IO Nat :=
-  Doc.foldLines h (init := 0) fun sum line r => do
+  Doc.foldLines h (init := 0) fun sum _ r => do
     match r with
-    | .error e => throw (.userError s!"line {line}: {e}")
+    | .error e => throw (.userError (toString e))
     | .ok d => match d.decode? (Array Nat) with
       | .ok xs => return sum + xs.sum
-      | .error e => throw (.userError s!"line {line}: {e}")
+      | .error e => throw (.userError (toString e))
 
 def streamOf (s : String) : BaseIO IO.FS.Stream := return .ofBuffer (← IO.mkRef { data := s.toUTF8 })
 
 /-- info: 10 -/
 #guard_msgs in #eval show IO Nat from do sumLines (← streamOf "[1,2]\n\n[3]\n[4]")
-/-- error: line 2: line 1, column 2, at [0]: expected number, found string -/
+/-- error: line 2, column 2, at [0]: expected number, found string -/
 #guard_msgs in #eval show IO Nat from do sumLines (← streamOf "[1,2]\n[\"3\"]\n[4]")
 
 /-! ## Readers and writers by hand -/

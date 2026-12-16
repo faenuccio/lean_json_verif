@@ -72,7 +72,7 @@ theorem parseFrom_run {a : ByteArray} {o : ReadOptions} {offset : Nat} (h : Fits
     | .error (i, k) => .error ⟨position a offset i, convertKind a i k⟩
     | .ok t => match objection? a o t with
       | some (i, k) => .error ⟨position a offset i, k⟩
-      | none => .ok ⟨a, t, o, offset, h.1, .inr hr⟩ := by
+      | none => .ok ⟨a, t, o, offset, 0, h.1, .inr hr⟩ := by
   have go : Doc.parseFrom a o offset = Doc.parseFrom.go a o offset := by
     have := h.2
     unfold Reading.tooLong? at this

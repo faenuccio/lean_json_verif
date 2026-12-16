@@ -3,6 +3,7 @@
 
 `LineReader.read_eq`: wherever a text is cut into pieces, `LineReader` gives for each of its lines what `Doc.parse` gives for
 this line alone, and leaves out the lines that are only whitespace.
+`read_line`: the positions, those of decoding included, have the number of the line in the text as their line.
 -/
 module
 
@@ -203,7 +204,7 @@ theorem result?_kept {o : ReadOptions} {k : Nat} {l : List UInt8} : result? o k 
 
 theorem mem_results {o : ReadOptions} {ls : List (List UInt8)} {k m : Nat} {r : Except ParseError Doc} :
     (m, r) ∈ results o k ls ↔ ∃ i l, m = k + i ∧ ls[i]? = some l ∧ skipped (options o m) ⟨l.toArray⟩ = false ∧
-      Doc.parse ⟨l.toArray⟩ (options o m) = r := by
+      place m (Doc.parse ⟨l.toArray⟩ (options o m)) = r := by
   induction ls generalizing k with
   | nil => simp [results]
   | cons l ls ih =>
@@ -301,12 +302,61 @@ theorem read_eq (ps : List ByteArray) (o : ReadOptions) :
   simp
 
 /-- The same for one result: `r` is given for the line `k`, counted from 1, exactly if this line is not left out and `r` is
-what `Doc.parse` gives for it. -/
+what `Doc.parse` gives for it, with `k` as the line of its positions (`read_line`). -/
 theorem mem_read {ps : List ByteArray} {o : ReadOptions} {k : Nat} {r : Except ParseError Doc} :
     (k, r) ∈ read ps o ↔ ∃ i l, k = i + 1 ∧ (splitLines (join ps).data.toList)[i]? = some l ∧
-      Line.skipped (Line.options o k) ⟨l.toArray⟩ = false ∧ Doc.parse ⟨l.toArray⟩ (Line.options o k) = r := by
+      Line.skipped (Line.options o k) ⟨l.toArray⟩ = false ∧
+      Line.place k (Doc.parse ⟨l.toArray⟩ (Line.options o k)) = r := by
   rw [← Array.mem_toList_iff, read_eq, Line.mem_results]
   simp only [Nat.add_comm 1]
+
+/-- In a text without 0x0A every place is in line 1. -/
+theorem position_line {a : ByteArray} (h : 0x0A ∉ a.data.toList) (offset i : Nat) : (position a offset i).line = 1 := by
+  rw [position_bytes]
+  simp only [List.count_eq_zero.2 fun h' => h (List.mem_of_mem_take h')]
+
+theorem parse_line {a : ByteArray} {o : ReadOptions} (h : 0x0A ∉ a.data.toList) :
+    (∀ e, Doc.parse a o = .error e → e.pos.line = 1) ∧ ∀ d, Doc.parse a o = .ok d → 0x0A ∉ d.bytes.data.toList := by
+  have key : ∀ {a : ByteArray} {offset}, 0x0A ∉ a.data.toList → (∀ e, Doc.parseFrom a o offset = .error e → e.pos.line = 1) ∧
+      ∀ d, Doc.parseFrom a o offset = .ok d → 0x0A ∉ d.bytes.data.toList := by
+    intro a offset h
+    have go : (∀ e, Doc.parseFrom.go a o offset = .error e → e.pos.line = 1) ∧
+        ∀ d, Doc.parseFrom.go a o offset = .ok d → 0x0A ∉ d.bytes.data.toList := by
+      unfold Doc.parseFrom.go parseError
+      repeat' split
+      all_goals refine ⟨fun e h' => ?_, fun d h' => ?_⟩ <;> cases h' <;> first | rfl | exact position_line h _ _ | exact h
+    unfold Doc.parseFrom
+    split
+    · split
+      · exact ⟨fun e h' => by cases h'; exact position_line h _ _, fun d h' => by cases h'⟩
+      · exact go
+    · exact go
+  unfold Doc.parse
+  split
+  · refine key fun h' => h ?_
+    rw [extract_toList] at h'
+    exact List.mem_of_mem_drop (List.mem_of_mem_take h')
+  · exact key h
+
+/-- **Every position is in the line of the file**: that of an error, and those of the nodes of a document, and so those of the
+errors of decoding. -/
+theorem read_line {ps : List ByteArray} {o : ReadOptions} {k : Nat} {r : Except ParseError Doc} (h : (k, r) ∈ read ps o) :
+    (∀ e, r = .error e → e.pos.line = k) ∧ ∀ d, r = .ok d → ∀ n : d.Node, n.position.line = k := by
+  obtain ⟨i, l, rfl, hl, _, rfl⟩ := mem_read.1 h
+  have hl : 0x0A ∉ (⟨l.toArray⟩ : ByteArray).data.toList := by
+    simpa using (splitLines_spec _).1 l (List.mem_of_getElem? hl)
+  obtain ⟨h1, h2⟩ := parse_line (o := Line.options o (i + 1)) hl
+  cases hp : Doc.parse ⟨l.toArray⟩ (Line.options o (i + 1)) with
+  | error e =>
+    refine ⟨fun e' h' => ?_, fun d h' => by cases h'⟩
+    cases h'
+    show i + 1 - 1 + e.pos.line = i + 1
+    rw [h1 e hp]; omega
+  | ok d =>
+    refine ⟨fun e' h' => (by cases h'), fun d' h' n => ?_⟩
+    cases h'
+    show i + 1 - 1 + (position d.bytes d.offset _).line = i + 1
+    rw [position_line (h2 d hp)]; omega
 
 end LineReader
 

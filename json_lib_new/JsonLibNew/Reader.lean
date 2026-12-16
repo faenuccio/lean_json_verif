@@ -111,7 +111,7 @@ def finish : Reading → Except ParseError Doc
       | .ok t =>
         match objection? bytes o t with
         | some (i, k) => .error ⟨position bytes offset i, k⟩
-        | none => .ok ⟨bytes, t, o, offset, small, .inr (by rw [h.finish, hs])⟩
+        | none => .ok ⟨bytes, t, o, offset, 0, small, .inr (by rw [h.finish, hs])⟩
     else .error ⟨⟨0, 1, 1⟩, .overLimit .bytes (USize.size - 1)⟩
 
 end Reading

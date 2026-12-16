@@ -71,10 +71,10 @@ where render (rs : Array (Nat × Except ParseError Doc)) : List String := rs.toL
 #guard lines "1\n2\n".toUTF8 = ["1: 1", "2: 2"]
 #guard lines "".toUTF8 = [] && lines "\n\n".toUTF8 = []
 #guard lines "[1,\n2]\n3".toUTF8 =
-  ["1: line 1, column 4: expected a value, found the end of the text", "2: line 1, column 2: expected the end of the text, found ']'",
+  ["1: line 1, column 4: expected a value, found the end of the text", "2: line 2, column 2: expected the end of the text, found ']'",
    "3: 3"]
 #guard lines "[1,2,3]\n[1]\n          \n  \n".toUTF8 { limits := { maxBytes := some 4 } } =
-  ["1: line 1, column 5: more than 4 bytes", "2: [1]", "3: line 1, column 5: more than 4 bytes"]
+  ["1: line 1, column 5: more than 4 bytes", "2: [1]", "3: line 3, column 5: more than 4 bytes"]
 -- A byte order mark may stand before the first line only.
 #guard lines (bom ++ "1\n2".toUTF8) { skipBom := true } = ["1: 1", "2: 2"]
 #guard (lines ("1\n".toUTF8 ++ bom ++ "2".toUTF8) { skipBom := true }).length = 2
@@ -91,7 +91,7 @@ def sampleLines : ByteArray := bom ++ "{\"a\": 1}\n\n[1, 2, 3, 4]\r\n           
 #guard agreesLines sampleLines && agreesLines sampleLines { skipBom := true }
 #guard (List.range 14).all fun n => agreesLines sampleLines { skipBom := true, limits := { maxBytes := some n } }
 
-/-- info: "1: 10, 2: line 1, column 2, at [0]: not a value of type Nat, 4: 32, 5: line 1, column 2: expected a value or ']', found the end of the text, " -/
+/-- info: "1: 10, 2: line 2, column 2, at [0]: not a value of type Nat, 4: 32, 5: line 5, column 2: expected a value or ']', found the end of the text, " -/
 #guard_msgs in #eval show IO String from do
   let buffer ← IO.mkRef { data := "[1,2,3,4]\n[-1]\n\n[32]\n[".toUTF8 : IO.FS.Stream.Buffer }
   Doc.foldLines (.ofBuffer buffer) (init := "") fun s n r => return s ++ s!"{n}: " ++ (match r with

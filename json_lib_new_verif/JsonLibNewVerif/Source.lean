@@ -434,7 +434,7 @@ structure Stands (n : d.Node) (A x B : List Char) : Prop where
   source : n.source.data.toList = utf8String x
   /-- `position` is the place of the first character of `x`: the offset in the input, the number of line ends before it
   plus one, and the number of characters after the last of them plus one. -/
-  position : n.position = ⟨d.offset + (utf8String A).length, A.count '\n' + 1, (lastLine '\n' A).length + 1⟩
+  position : n.position = ⟨d.offset + (utf8String A).length, d.above + (A.count '\n' + 1), (lastLine '\n' A).length + 1⟩
 
 theorem stands_of {A x B : List Char} (hT : d.HasText (A ++ x ++ B)) (h1 : n.start = pos A) (h2 : n.stop = pos (A ++ x)) :
     n.Stands A x B where
@@ -448,7 +448,9 @@ theorem stands_of {A x B : List Char} (hT : d.HasText (A ++ x ++ B)) (h1 : n.sta
     rw [List.drop_left, utf8String_append, List.take_left]
   position := by
     rw [Node.position, h1]
-    exact position_text (R := utf8String (x ++ B)) (by rw [← utf8String_append, ← List.append_assoc]; exact hT.symm) _
+    simp only
+    rw [position_text (R := utf8String (x ++ B)) (by rw [← utf8String_append, ← List.append_assoc]; exact hT.symm)]
+    rfl
 
 private theorem stands_string {A x B : List Char} {us : List UInt16} (hT : d.HasText (A ++ x ++ B))
     (h1 : numAt d.index n.entry = 8 * pos A + kString)

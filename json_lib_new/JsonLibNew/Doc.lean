@@ -32,6 +32,8 @@ structure Doc where
   options : ReadOptions
   /-- The number of bytes before `bytes` in the input: 3 if a byte order mark was skipped, or 0. -/
   offset : Nat
+  /-- The number of lines before `bytes` in the input, if it is one of many lines (`LineReader`), or 0. -/
+  above : Nat
   /-- A longer text has no document. -/
   small : bytes.size < USize.size
   /-- The index is that of the text: from the fast indexer, or from the machine if the text arrived in pieces (`Reader`).
@@ -254,7 +256,7 @@ where
       | some t =>
         match objection? a o t with
         | some (i, k) => .error ⟨position a offset i, k⟩
-        | none => .ok ⟨a, t, o, offset, small, .inl valid⟩
+        | none => .ok ⟨a, t, o, offset, 0, small, .inl valid⟩
     else .error ⟨⟨0, 1, 1⟩, .overLimit .bytes (USize.size - 1)⟩
 
 /-- Check a JSON text and index it. By default every JSON text is accepted. A text that is not JSON is always reported
@@ -456,7 +458,9 @@ where
 def source (n : d.Node) : ByteArray := d.bytes.extract n.start n.stop
 
 /-- Where the value starts. The time is proportional to the text before it. -/
-def position (n : d.Node) : Position := Internal.position d.bytes d.offset n.start
+def position (n : d.Node) : Position :=
+  let p := Internal.position d.bytes d.offset n.start
+  { p with line := d.above + p.line }
 
 end Node
 

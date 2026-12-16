@@ -2,8 +2,8 @@
 # JSON Lines
 
 A text with one JSON text in each line. It is read in pieces, cut anywhere, and only the line that is not complete yet is
-kept. That the result does not depend on where the text is cut, and is that of `Doc.parse` for each line, is
-`LineReader.read_eq` in `JsonLibNewVerif`.
+kept. That the result does not depend on where the text is cut, and is that of `Doc.parse` for each line, with the number of the
+line in its positions, is `LineReader.read_eq` in `JsonLibNewVerif`.
 
 A line ends at the byte 0x0A, which occurs neither inside another character nor, in JSON, inside a string. (Between
 two tokens JSON allows it; here it ends the line also there.) A byte 0x0D before it is whitespace. The last line needs no
@@ -46,10 +46,15 @@ def skipped (o : ReadOptions) (line : ByteArray) : Bool :=
   let i := if o.skipBom && line.extract 0 3 == bom then 3 else 0
   (Reading.tooLong? o (line.size - i)).isNone && blankFrom line i
 
+/-- What `Doc.parse` gives for the line `number`, with this number in the positions. -/
+def place (number : Nat) : Except ParseError Doc → Except ParseError Doc
+  | .ok d => .ok { d with above := number - 1 }
+  | .error e => .error { e with pos.line := number - 1 + e.pos.line }
+
 /-- What a line gives. -/
 def result? (o : ReadOptions) (number : Nat) (line : ByteArray) : Option (Nat × Except ParseError Doc) :=
   let o := options o number
-  if skipped o line then none else some (number, Doc.parse line o)
+  if skipped o line then none else some (number, place number (Doc.parse line o))
 
 def put (out : Array (Nat × Except ParseError Doc)) : Option (Nat × Except ParseError Doc) → Array (Nat × Except ParseError Doc)
   | some r => out.push r
@@ -96,7 +101,8 @@ def feedFrom (o : ReadOptions) (piece : ByteArray) (i number : Nat) (line : Byte
 termination_by piece.size - i
 
 /-- Read the next piece. This gives the lines that end in it, each with its number, from 1, and its document or its error. An
-error ends only its line. Positions are relative to the line.
+error ends only its line. The positions, also those of errors of decoding, have this number as their line; `offset` is counted from
+the beginning of the line.
 
 A line that is longer than `maxBytes` is reported at its end, but no more than `maxBytes + 4` bytes of it are kept. Do not
 use a reader again after it has been fed: the bytes of the line would be copied. -/

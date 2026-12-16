@@ -196,7 +196,8 @@ each piece, `finish`. It gives the same as `Doc.parse` for the whole text, and r
 piece with it arrives; only the memory is not less. It is slower than `Doc.parse`, since it takes one byte at a time.
 
 JSON Lines, one text in each line, can be larger than memory. `Doc.foldLines` goes through the lines of a stream, and
-`LineReader` takes them in pieces. Empty lines are skipped, and an error ends only its line. Positions are relative to the line.
+`LineReader` takes them in pieces. Empty lines are skipped, and an error ends only its line. The line and the column of
+a position are those in the stream; `offset` is counted from the beginning of the line.
 
 ```lean
 def pieces : List ByteArray := ["[1, 2".toUTF8, "0, ".toUTF8, "3]".toUTF8]
@@ -205,12 +206,12 @@ def pieces : List ByteArray := ["[1, 2".toUTF8, "0, ".toUTF8, "3]".toUTF8]
 
 /-- Add up the lines of a stream, each an array of numbers. -/
 def sumLines (h : IO.FS.Stream) : IO Nat :=
-  Doc.foldLines h (init := 0) fun sum line r => do
+  Doc.foldLines h (init := 0) fun sum _ r => do
     match r with
-    | .error e => throw (.userError s!"line {line}: {e}")
+    | .error e => throw (.userError (toString e))
     | .ok d => match d.decode? (Array Nat) with
       | .ok xs => return sum + xs.sum
-      | .error e => throw (.userError s!"line {line}: {e}")
+      | .error e => throw (.userError (toString e))
 ```
 
 ### Readers and writers by hand
@@ -320,7 +321,7 @@ In the proof package: `JsonMeans` (`Means`), `FromJsonSpec`, `FromJsonErrors`, `
 theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, LawfulJson` gives instances of all six. The instances
 `EquivBEq Json` and `LawfulHashable Json` are there too.
 
-**Internal, though outside `Internal`.** `Doc`: `index`, `offset`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `entry`,
+**Internal, though outside `Internal`.** `Doc`: `index`, `offset`, `above`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `entry`,
 `code`, `second`, `start`, `stop`, `choose`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `readArray`, `floatNamed?`,
 `intOfBits?`, and what derived readers consist of: `place`, `display`, `entries`, `nameError`, `variant`, `items`, `rest`,
 `Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`; `Reader`: its constructors. `Json`: `beq`, `child?`,
@@ -423,6 +424,7 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `USize.size`. (For a longer text `Doc.parse` reports only its length; a reader may have found another error before.)
 * JSON Lines: `LineReader.read_eq`, `mem_read`: wherever the text is cut, each line (`splitLines`, with `splitLines_spec` and
   `splitLines_unique`) gives what `Doc.parse` gives for it alone, in order; only lines of white space are left out (`skipped_iff`).
+  Every position, those of decoding errors included, has the number of the line as its line (`read_line`).
 * The order of members in the tree of a text (`Json.parse_ordered`, `Says.toJson_ordered`): in every object that in which the names
   first occur, whichever of the members with a name is kept.
 * Changing a tree, for every tree: `mkObj` gives the value of the members with the last of repeated names

@@ -1211,7 +1211,7 @@ def Doc.foldLines (h : IO.FS.Stream) (f : β → Nat → Except ParseError Doc �
   document that spans several lines is a rule of this format. A byte 0x0D before the line end is
   whitespace. Lines of whitespace only are skipped, and the last line needs no line end.
 * Each line comes with its number in the file and its own result, so the caller decides whether to go on after an error.
-  Positions are relative to the line.
+  Line and column of a position are those in the file.
 * The limits are for each line. Of a line over `maxBytes` at most `maxBytes + 4` bytes are kept, which suffice for the error; it is
   reported at the end of the line, so that the next line can be read. A byte order mark is skipped, with `skipBom`, before the
   first line only.
@@ -1271,8 +1271,8 @@ State of the prototype, 2026-12-16. Names in §9.1 that stand for several theore
   nevertheless, since the index gives 0 outside its range; for a node that somebody makes with a number of his own they
   return something arbitrary. The theorems are about nodes of the document.
 * *`Reader` has two theorems* instead of `feed_eq`, since equality of the errors fails for a text over `maxBytes` (§13.1).
-* *JSON Lines:* a line over `maxBytes` is reported at its end, not while it is collected. The number of the line stands beside
-  the error and not in its position, which is relative to the line. The module is imported with the library, not on request.
+* *JSON Lines:* a line over `maxBytes` is reported at its end, not while it is collected. Line and column of a position
+  are those in the stream, but `offset` is relative to the line. The module is imported with the library, not on request.
 * *`Expected.literal`* does not say what is left of the word (§7.3).
 * *`EquivBEq Json` and `LawfulHashable Json`* are in the proof package (§7.1).
 * *Maps* have their round trip as a theorem of their own, up to equal members; data that contain maps or a `Json` have none.
