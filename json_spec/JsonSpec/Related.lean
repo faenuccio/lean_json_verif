@@ -9,8 +9,8 @@ know what the specification says, none of them.
 Second views of what the specification says, each proved to agree with it:
 
 * `JsonSpec.Related.Abnf`: the grammar of RFC 8259 (Request for Comments 8259) transcribed line by line in
-  its own notation, without meanings. It was made separately from the grammar of `JsonSpec.Spec.Rfc8259`, and is
-  a check on it: both admit the same texts (`isJsonText_iff_abnf`). It need not be read.
+  its own notation, without meanings. It is a check on the grammar of `JsonSpec.Spec.Rfc8259`: both admit the same
+  texts, so the meanings do not change which texts are valid (`isJsonText_iff_abnf`). It need not be read.
 * `JsonSpec.Related.StrictReading`: the strict reading without reference to a policy (`strictText_iff`).
 * `JsonSpec.Related.Strings`: what the prose of the RFC says about escaping (§7) and about the comparison of
   strings (§8.3).

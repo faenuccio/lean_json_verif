@@ -29,8 +29,8 @@ namespace JsonSpec
 /-! ## The texts are those of the RFC -/
 
 /-- `isJsonText_iff_abnf`. The JSON texts are exactly the texts of the grammar of RFC 8259 as it is transcribed
-without meanings in `JsonSpec.Related.Abnf`. The two transcriptions were made separately, so that each is a check
-on the other. -/
+without meanings in `JsonSpec.Related.Abnf`. So the meanings beside the rules, and the two forms that are added to
+the notation for them, do not change which texts are admitted. -/
 example {cs : List Char} :
     IsJsonText cs ↔ Abnf.Matches (.rule .«JSON-text») cs :=
   isJsonText_iff_abnf

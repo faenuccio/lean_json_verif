@@ -47,7 +47,7 @@ JSON with the guarantees stated here, call `compress`.
 | `JsonLibVerif.Theorems` | The main statements about the parser and the compact printer, listed below. | `Verif` |
 | `JsonLibVerif.Theorems.Bytes` | The same for a text given or written as bytes. | `Verif` |
 | `JsonLibVerif.Definitions` | The definitions in which these are stated: the bridge from the library's `Json` to the specification's values (`toValue`), well-formedness, the implementation's limits (`implLimits`) and its policy (`implPolicy`), the declaration with which it conforms (`implDeclaration`) and what its data mean (`view`), the exact number read (`numberOfParts`). | `Verif`, `JsonLib` |
-| `JsonLibVerif.Proofs.Definitions` | First facts about these definitions. | `JsonLib` |
+| `JsonLibVerif.Proofs.Definitions`, `.Limits` | First facts about these definitions; the limits in the form that the proofs and the checker use. | `JsonLib`, `Verif` |
 | `JsonLibVerif.Proofs.Parsec.WP`, `.Rest` | A weakest-precondition calculus for `Std.Internal.Parsec` (lawful monad and `WP` instances, usable on their own) and the abstraction of the parser state as the list of remaining characters. | `Std.Internal.Parsec`, `Verif` |
 | `JsonLibVerif.Proofs.Parser.Number`, `.String`, `.Value` | The parser against the productions for numbers, strings and values; for a number also the exact `JsonNumber` returned. | `Verif` |
 | `JsonLibVerif.Proofs.Printer.Escape`, `.Number`, `.Compress`, `.Text` | The compact printer: escaping, numbers, the equality of `compress` with a structural reference printer, and the validity of its output. | `Verif` |
@@ -73,17 +73,18 @@ definitions use, `Decimal.normalize`, belongs to the checker of the specificatio
 Beside the theorems on conformance, `JsonLibVerif/Theorems.lean` states the following results about
 `JsonLib.Json.parse` and `JsonLib.Json.compress`; their names are in the namespace `Verif`. Conformance is derived
 from T1, T2 and T4, and T5 from conformance. T1 says in addition that the returned datum is well-formed, T4 that
-members are written in the order of the datum, and `parse_number` which of the pairs that represent a number the
-parser returns.
+members are written in the order of the datum, `compress_numerals` how numbers are written, and `parse_number` which
+of the pairs that represent a number the parser returns.
 
 | | Statement | Status |
 |---|---|---|
-| **T1** `parse_sound` | whatever the parser accepts is a JSON text, and the datum returned has the value that the policy `implPolicy` gives to it | **proved** |
+| **T1** `parse_sound` | whatever the parser accepts is a JSON text within its limits, and the datum returned has the value that the policy `implPolicy` gives to it | **proved** |
 | **T1'** `parse_error_of_not_isJsonText` | the parser rejects every text that is not a JSON text | **proved** |
 | **T2** `parse_ok_of_isJsonText` | the parser accepts every JSON text within its limits | **proved** |
 | **T3** `parse_equiv_of_hasValue` | the parsed datum has *the* value of the text under `implPolicy` | **proved** |
 | **T3'** `parse_equiv_of_strict` | on a text without lone surrogates and repeated names it has the value that every policy gives to the text | **proved** |
 | **T4** `compress_strictText` | the text that the printer writes has, in the strict reading, exactly the value of the datum | **proved** |
+| **T4'** `compress_numerals` | no number is written with a positive exponent | **proved** |
 | **T5** `parse_compress` | printing and parsing back yields an equivalent datum | **proved** |
 
 **The policy of the library.** RFC 8259 observes that software differs in what it does with a lone

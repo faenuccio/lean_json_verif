@@ -117,7 +117,7 @@ generator to conform, are defined too (item 6).
 | 4 (done) | **Layout.** Definitions to be trusted, checker, and proofs in separate places, as the challenge files of PR 8 need them | Files have moved, nothing else has changed |
 | 5 (done) | **Bytes** (§8.1). UTF-8 and the byte order mark | The 25 corpus files that were skipped are tested |
 | 6 (done) | **Limits and conformance** (§9, §10). What a conforming parser and generator are, and what they guarantee together | The known bad parsers do not conform, or only by declaring what they do |
-| 6b | **One text to audit.** The meaning of each rule written beside the transcribed rule of the RFC (see below); the relations remain as a tool, proved equivalent | An auditor compares one file with the RFC, for validity and meaning |
+| 6b (done) | **One text to audit.** The meaning of each rule written beside the transcribed rule of the RFC (see below); the relations remain as a tool, proved equivalent | An auditor compares one file with the RFC, for validity and meaning |
 | 7 (done) | **The library.** A proof that `JsonLib`, as it is, conforms; nothing is added to it, since stage B replaces it | The definition of conformance has been tried on a real library |
 | 8 | **Refinement of the repository.** What has been proved, stated in one place and checked independently (see below); documents brought into line | A reader finds every claim in one short file, and CI compares it with the proofs |
 | 9 | **Final audit** against the RFC, with the corrections it leads to | No critical finding is left |
@@ -140,40 +140,18 @@ generator to conform, are defined too (item 6).
   surrogate, no depth limit). Improving the implementation is a later stage.
 * *Licence:* Apache 2.0, as Lean and Mathlib.
 
-**A single specification of validity and meaning** (item 6b). The RFC is written down twice: a literal
-transcription of its grammar (`Abnf.lean`), which says which texts are valid, and the relation `JsonText`,
-which also says what each text means, with a theorem that they admit the same texts. The RFC itself does
-both at once, although it mostly implies the meaning rather than writing it down. The aim is one formal
-text that does the same: rules that an auditor can compare with the RFC one by one, each with its meaning
-beside it. What was found while doing item 3:
-
-* *The relation could take the place of the transcription.* It now has one relation for each of the
-  principal rules, what a text says is never a choice, and no hypothesis negates a relation or looks at
-  neighbouring text. What still differs
-  from the text of the RFC: sequences written with `*` are relations of their own; `[ … ]` is written as two
-  constructors, or in `number` as a disjunction; the eight short escapes share one constructor; characters are given by predicates (`IsUnescaped` excludes
-  two characters, where the RFC lists three ranges); the small rules `e`, `minus`, `zero`, `escape` and so
-  on are written out where they are used; and the limits `L` run through the relations.
-* *Meanings can instead be attached to the transcribed rules.* A prototype gives every element of the
-  notation the type of what it means and adds one element, "the meaning of `a`, transformed by `f`". Each
-  line of `Abnf.definition` is kept as it is and followed by its meaning, for instance
-  `| .member => string ⬝ «name-separator» ⬝ value ⟹ fun (k, _, c) => (k, c)`. It is about a hundred lines,
-  including the meaning of the notation, and Lean accepts it. Proved for it: without the meanings it is
-  `Abnf.definition`, rule for rule, by `rfl`, and so it admits the same texts. Not yet proved: that it gives
-  each text the same content as `JsonText`.
-* *Recommendation: the second.* The annotated grammar would be the one text to audit, closest to the RFC,
-  and would replace both `Abnf.lean` and the relations as what has to be believed. The relations are far
-  more convenient in proofs, and would remain as a tool, proved equivalent and not audited. The limits,
-  which are not part of the grammar, would have to be stated apart from it; item 6 redesigns them, so the
-  change is best made with that item or directly after it, and before the final audit.
+**A single specification of validity and meaning** (item 6b, done). `Spec/Rfc8259.lean` has the rules as the RFC
+writes them, each with its meaning beside it, and `JsonText` is defined by it. The relations, which were the
+specification before, are in `Relations/` as a tool for proofs, and are proved to say the same (`jsonText_iff`).
+`Related/Abnf.lean`, the transcription without meanings, remains as a check. Limits are no part of the grammar: those
+of the specification are `Limits` (before: `DeclaredLimits`), and the relations carry `NumberLimits`, which are a case of
+them (`jsonTextWithin_iff`).
 
 **Policies and conformance** (item 6, done). A `Treatment` applies the two choices, on lone surrogates and on
 repeated names, to the content itself and compares names as code units. So one definition of a conforming
 parser covers trees, documents that keep everything, and software such as `JSON.parse` of JavaScript (if it
 refuses numbers that it would turn into an infinity). A parser that declares nothing returns all that the text
-says; a generator that declares nothing writes neither lone surrogates nor repeated names. Left to item 6b: when
-the limits leave the grammar, `DeclaredLimits` takes the name `Limits`; the theorem `jsonText_limits_iff` says that
-nothing is lost.
+says; a generator that declares nothing writes neither lone surrogates nor repeated names.
 
 **The library conforms** (item 7, done). `Verif.parse_conforms` and `Verif.compress_conforms`, with the declaration
 `Verif.implDeclaration`; `JsonLib` was not changed. What the trial showed about the definition, which did not have
@@ -186,9 +164,8 @@ to be changed either:
   of repeated names (`Verif.compress_conforms_all`). That the parser returns well-formed data has to be stated
   beside conformance (`Verif.parse_sound`). `JsonSpec.Parser.Conforms.value` asks for distinct names only in the
   datum returned, so it applies to this library, given that the datum is well-formed.
-* *The limit on exponents* concerns how a number is written. Neither the text nor the decimal shows it directly, and
-  it is stated by the old `Limits`. If item 6b removes these, it needs a relation that gives the parts of a
-  number text, such as `Verif.NumberParts`.
+* *The limit on exponents* concerns how a number is written. Neither the text nor the decimal shows it directly. It
+  is stated with `JsonSpec.NumberParts`, which gives the parts of a number text.
 * *Bytes.* A parser for strings is used behind a decoder. That it then conforms for bytes is true of every library, and
   is proved in `json_spec` (`JsonSpec.Parser.Conforms.onBytes`, `JsonSpec.Generator.Conforms.onBytes`), for bytes
   in a `ByteArray` only.

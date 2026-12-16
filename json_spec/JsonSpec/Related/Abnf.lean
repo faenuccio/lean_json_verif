@@ -13,9 +13,9 @@ data, so that it can be compared with the RFC line by line:
 * `Matches` says which texts an element matches, as RFC 5234 prescribes.
 
 **No definition of the specification uses this file, and it need not be read.** The grammar of the specification is
-in `JsonSpec.Spec.Rfc8259`, with the meaning of each rule. The transcription below has no meanings, and was made
-separately. That both admit the same texts is the theorem `JsonSpec.isJsonText_iff_abnf`
-(`JsonSpec.Proofs.Rfc8259`): a mistake in one of them would have to be made in the other too.
+in `JsonSpec.Spec.Rfc8259`, with the meaning of each rule. The transcription below has only the rules
+and the notation of the RFC. That both admit the same texts is the theorem `JsonSpec.isJsonText_iff_abnf`
+(`JsonSpec.Proofs.Rfc8259`): the meanings do not change which texts are valid.
 
 Two remarks on the comparison.
 

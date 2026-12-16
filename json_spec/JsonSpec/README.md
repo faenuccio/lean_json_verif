@@ -51,40 +51,37 @@ distinct names. Names that differ in the text may become equal when surrogates a
 the policy for repeated names decides; the head of `Spec/Policy.lean` explains the danger. *The strict
 reading*, `StrictText`, rejects both.
 
-(§6) "This specification allows implementations to set limits on the range and precision of numbers
-accepted." The relations carry `Limits` (`Spec/Limits.lean`): an optional bound `maxExp` on the value of an
-exponent part without minus sign, and an optional bound `maxFrac` on the number of digits of a
-fraction part. `Limits.none` imposes no limit and yields the grammar of the RFC itself.
+**Limits** (`Spec/Limits.lean`). (§6) "This specification allows implementations to set limits on the range and
+precision of numbers accepted." The grammar contains no limits. Those of an implementation are stated apart from
+it: `Limits` has one field for each of the four kinds named in §9, and `Limits.Admits L cs c` says that the text
+`cs`, which says `c`, is within them.
 
-## Correspondence with the ABNF of RFC 8259
+## The grammar (`Spec/Rfc8259.lean`)
 
-| RFC 8259 production | Definition | What it says | File |
-|---|---|---|---|
-| `ws = *( %x20 / %x09 / %x0A / %x0D )` | `IsWs`, `Ws` | nothing | `Spec/Grammar.lean` |
-| `begin-array = ws %x5B ws`, and the five other structural characters | `Structural`: `BeginArray`, `BeginObject`, `EndArray`, `EndObject`, `NameSeparator`, `ValueSeparator` | nothing | `Spec/Grammar.lean` |
-| `DIGIT`, `digit1-9`, `HEXDIG` | `IsDigit`, `IsDigit19`, `IsHexDig` | `digitVal`, `hexVal` | `Spec/Chars.lean` |
-| `unescaped = %x20-21 / %x23-5B / %x5D-10FFFF` | `IsUnescaped` | the character | `Spec/Chars.lean` |
-| `char = unescaped / escape ( … )` | `CharText`, one constructor for `unescaped`, one for the two-character escapes (`SimpleEscape`), one for `%x75 4HEXDIG` (`UEscape`, `hex4`) | code units: those of the character (`utf16`), or the one that the digits state | `Spec/Chars.lean` |
-| `string = quotation-mark *char quotation-mark` | `CharsText`, `StringText` | the code units, in order | `Spec/Chars.lean` |
-| `int = zero / ( digit1-9 *DIGIT )` | `IntText` | its digits | `Spec/Number.lean` |
-| `frac = decimal-point 1*DIGIT` | `FracText` | its digits | `Spec/Number.lean` |
-| `exp = e [ minus / plus ] 1*DIGIT` | `ExpText` | an integer | `Spec/Number.lean` |
-| `number = [ minus ] int [ frac ] [ exp ]` | `NumberText` | the number `numeralValue` | `Spec/Number.lean` |
-| `value = false / null / true / object / array / number / string`, and `false`, `null`, `true` | `ValueText`, one constructor for each alternative | a `Content` | `Spec/Grammar.lean` |
-| `object = begin-object [ member *( value-separator member ) ] end-object` | `ObjectText`, `MembersText` | the members, in order | `Spec/Grammar.lean` |
-| `member = string name-separator value` | `MemberText` | the name and the content | `Spec/Grammar.lean` |
-| `array = begin-array [ value *( value-separator value ) ] end-array` | `ArrayText`, `ElementsText` | the contents of the elements, in order | `Spec/Grammar.lean` |
-| `JSON-text = ws value ws` | `JsonText`; `IsJsonText` | the content of the value | `Spec/Grammar.lean` |
+The grammar is written as data, in the notation of the RFC. `Rfc8259.Element α` contains the names of the rules and
+the forms of Augmented Backus–Naur Form (ABNF, RFC 5234) that the RFC uses; `α` is the type of what the texts of
+the element mean. `Rfc8259.definition` gives for each rule its right-hand side, below the quotation from the
+RFC, and after an arrow its meaning. `Rfc8259.Matches a cs m` says that the text `cs` matches `a` and means `m`. A
+text says `c`, `JsonText cs c`, if it matches the rule `JSON-text` with the meaning `c`.
 
-The docstring of each definition and constructor quotes the production it formalises, so that the two can be
-compared by inspection. Of the relations, `CharsText`, `MembersText` and `ElementsText` have no name in
-the RFC: they are the repetitions that its rules write with `*`.
+| Rule | What its texts mean |
+|---|---|
+| `ws`, `begin-array` and the five other structural characters, `decimal-point`, `e`, `quotation-mark`, `escape` | nothing |
+| `DIGIT`, `digit1-9`, `HEXDIG`, `zero` | the value of the digit |
+| `int` | a natural number |
+| `frac` | a rational number, F / 10^|F| |
+| `exp`, `minus`, `plus` | an integer; the two signs mean −1 and 1 |
+| `number` | the number below, as a `Decimal` |
+| `unescaped` | the character |
+| `char`, `string` | UTF-16 code units, in order |
+| `false`, `null`, `true`, `value`, `JSON-text` | a `Content` |
+| `member` | the name and the content |
+| `object` | the members, in order |
+| `array` | the contents of the elements, in order |
 
 The number text `[-] I [. F] [e X]` denotes the rational number ±(I + F / 10^|F|) · 10^X, where |F| is
-the number of digits of `F` (`numeralValue`). The relation `NumberText L cs d` holds exactly when `cs`
-is a number text within the limits `L` and the decimal `d` is that number. For a given text there is
-at most one such `d` (`NumberText.unique`, in `JsonSpec.Proofs.Complete`), so the relation is the graph of a
-partial function from texts to decimals; the spellings `1`, `1.0` and `10e-1` denote one decimal. The
+the number of digits of `F`. The decimal is the one that is equal to this number; there is at most one
+(`Rfc8259.matches_number_unique`), and the spellings `1`, `1.0` and `10e-1` denote one decimal. The
 sign of a zero has no effect: `-0` denotes the number 0, as `0` does (`numberText_negZero`).
 
 Nothing computes a power of ten whose exponent is taken from the text: `1e10000000000` denotes the
@@ -92,18 +89,30 @@ decimal with coefficient 1 and exponent 10000000000. For this reason values cont
 not a `Rat`. The function that computes the decimal, `Decimal.ofParts`, is proved to give the number
 that the text denotes (`Decimal.toRat_ofParts`).
 
-## The grammar of the RFC, transcribed (`Related/Abnf.lean`)
+**A check** (`Related/Abnf.lean`). The grammar of the RFC is transcribed a second time, without meanings. The theorem
+`isJsonText_iff_abnf` (`Proofs/Rfc8259.lean`) says that `IsJsonText cs` holds exactly when the rule `JSON-text` of that
+transcription generates `cs`.
 
-The table above compares relations that also assign meanings. `Related/Abnf.lean` transcribes the grammar of
-the RFC alone, as data: the names of the rules as the RFC spells them, the right-hand side of each in
-its order with the line of the RFC beside it (`Abnf.definition`), and the meaning of the notation
-according to RFC 5234 (`Abnf.Matches`). The theorem `isJsonText_iff_abnf` (`Proofs/AbnfEquiv.lean`) says that
-`IsJsonText Limits.none cs` holds exactly when the rule `JSON-text` generates `cs`. The rows of the
-table have their own theorems: `Abnf.matches_ws`, `Abnf.matches_int`, `Abnf.matches_frac`,
-`Abnf.matches_exp`, `Abnf.matches_number`, `Abnf.matches_char`, `Abnf.matches_string`,
-`Abnf.matches_structural`, `Abnf.matches_value_iff`.
+## The grammar as relations (`Relations/`)
 
-## Escaping (`Proofs/Chars.lean`)
+This directory is a tool for proofs and need not be read. It contains the grammar as inductive relations:
+
+| RFC 8259 production | Relation | File |
+|---|---|---|
+| `ws` and the structural characters | `Ws`, `Structural` | `Relations/Grammar.lean` |
+| `char`, `*char`, `string` | `CharText`, `CharsText`, `StringText` | `Relations/Chars.lean` |
+| `int`, `frac`, `exp`, `number` | `IntText`, `FracText`, `ExpText`, `NumberText` | `Relations/Number.lean` |
+| `value`, `object`, `member`, `array`, and the sequences inside `object` and `array` | `ValueText`, `ObjectText`, `MemberText`, `ArrayText`, `MembersText`, `ElementsText` | `Relations/Grammar.lean` |
+| `JSON-text` | `JsonTextWithin`; `IsJsonTextWithin`, `HasValueWithin` | `Relations/Grammar.lean` |
+
+They carry `NumberLimits` (`Relations/Limits.lean`): an optional bound `maxExp` on the value of an exponent part without
+minus sign, and an optional bound `maxFrac` on the number of digits of a fraction part, as many parsers have them. The
+relations say the same as the specification: without limits by `jsonText_iff` (`Proofs/Rfc8259.lean`), and with limits by
+`jsonTextWithin_iff` (`Proofs/Numerals.lean`), where `L.toLimits` are the same limits in the form of the specification:
+
+  `JsonTextWithin L cs c ↔ JsonText cs c ∧ L.toLimits.Admits cs c`
+
+## Escaping (`Proofs/Texts.lean`, `Proofs/Chars.lean`)
 
 In §7 the RFC says: "All Unicode characters may be placed within the quotation marks, except for the
 characters that MUST be escaped: quotation mark, reverse solidus, and the control characters (U+0000
@@ -112,13 +121,13 @@ through U+001F)", and "Any character may be escaped." Both are theorems. `MustBe
 
 * `unescaped_iff`: a character may stand for itself in a string exactly when it is not one that must
   be escaped. `isUnescaped_iff`: these are the characters of the rule `unescaped`.
-* `unicodeEscape_exists`, `UnicodeEscape.charsText_iff`: every character has an escape by its code, of
+* `unicodeEscape_exists`, `UnicodeEscape.matches_string_iff`: every character has an escape by its code, of
   six characters or, outside the Basic Multilingual Plane, of twelve, and the escape stands for it and
   for nothing else.
 * `CharsText.not_control`: a control character occurs nowhere inside a string.
 
 In particular the solidus `/` may be escaped and need not be (`solidus`). Erratum 5318 to the RFC
-would forbid it unescaped; the comment at the head of `Spec/Chars.lean` gives the
+would forbid it unescaped; the comment at the head of `Related/Strings.lean` gives the
 reasons for not following it.
 
 ## Bytes (`Spec/Bytes.lean`)
@@ -133,7 +142,7 @@ UTF-8 [RFC3629]." UTF-8, the 8-bit Unicode Transformation Format, is defined as 
 | `0000 0800-0000 FFFF`: `1110xxxx 10xxxxxx 10xxxxxx` | `0b11100000 + n / 2^12`, `0b10000000 + n / 2^6 % 2^6`, `0b10000000 + n % 2^6` |
 | `0001 0000-0010 FFFF`: `11110xxx 10xxxxxx 10xxxxxx 10xxxxxx` | `0b11110000 + n / 2^18`, `0b10000000 + n / 2^12 % 2^6`, `0b10000000 + n / 2^6 % 2^6`, `0b10000000 + n % 2^6` |
 
-`JsonBytes L bs c` states that `bs` is the encoding of a text that says `c`. There is no definition of
+`JsonBytes bs c` states that `bs` is the encoding of a text that says `c`. There is no definition of
 decoding: what is not the encoding of some characters, such as an overlong form or an encoded surrogate, is
 not valid.
 
@@ -163,7 +172,7 @@ core proves about strings applies.
 
 ## Theorems
 
-* *One meaning* (`Proofs/Complete.lean`). A text says one thing (`JsonText.unique`), as an equality and for every
+* *One meaning* (`Proofs/Texts.lean`). A text says one thing (`JsonText.unique`), as an equality and for every
   text. It may have several derivations, for the grammar of the RFC is ambiguous in the usual sense: the
   space of the text ` []` belongs to the `ws` of `JSON-text` or to that of `begin-array`. All of them give
   the same content. Hence under each policy a text has at most one value (`HasValue.unique`). Conversely
@@ -182,15 +191,13 @@ core proves about strings applies.
   numerically, code unit by code unit, after the escapes have been resolved. For strings without lone
   surrogates this agrees with the comparison of their characters (`sameUnits_utf16String`,
   `LoneSurrogates.sameUnits_iff_of_reject`).
-* *Limits* (`Proofs/Weakening.lean`). A JSON text within any limits is a JSON text of RFC 8259 without
-  limits, and says the same (`JsonText.of_limits`, `IsJsonText.of_limits`).
 * *Equivalence* (`Proofs/Value.lean`, `Proofs/Properties.lean`). `Value.Equiv` is an equivalence
   relation (`Value.Equiv.refl`, `.symm`, `.trans`). The order of the members of an object with distinct
   names is immaterial (`Value.equiv_of_perm`).
 * *Numbers* (`Proofs/Decimal.lean`, `Proofs/Number.lean`, `Proofs/Properties.lean`). Decimals that denote the same number
   are equal (`Decimal.toRat_inj`), and every decimal is denoted by a number text (`exists_numberText`).
 * *Parsers and generators* (`Proofs/Conformance.lean`; the definitions are in `Spec/Treatment.lean`,
-  `Spec/DeclaredLimits.lean` and `Spec/Conformance.lean`). Two conforming parsers with the same declaration agree
+  `Spec/Limits.lean` and `Spec/Conformance.lean`). Two conforming parsers with the same declaration agree
   on every JSON text that both accept (`Parser.Conforms.agree`); without limits and extensions the texts that are
   accepted are determined (`Parser.Conforms.accepted_iff`); a parser may declare narrower limits than it has
   (`Parser.Conforms.narrow`). If a parser that refuses lone surrogates and repeated names accepts a JSON text, every
@@ -208,7 +215,7 @@ core proves about strings applies.
   `RoundsToBinary64.unique`), and a number of the format to itself (`roundsToBinary64_self_iff`).
 * *The numbers of a text* (`Proofs/Numerals.lean`). The function `numerals`, by which limits on numbers are stated,
   returns exactly the numbers of a JSON text, as written and in order (`numerals_denote`). The limits that the
-  grammar carries are a case of declared limits (`jsonText_limits_iff`).
+  relations carry are a case of these (`jsonTextWithin_iff`).
 * *Interoperability* (`Proofs/Interoperability.lean`). The RFC's advice on numbers, which is not part of the
   grammar: the integers in [-(2^53)+1, 2^53-1] (`Decimal.IsInteroperableInteger`) are rounded to
   themselves by software that uses IEEE 754 binary64, the double-precision format of the standard for
@@ -218,9 +225,10 @@ core proves about strings applies.
   does not change what it says (`JsonText.ws_append`). The function `Char.ofNat` is never applied to a
   number that is not a scalar value (`toNat_ofNat_codeUnit`, `toNat_ofNat_surrogateVal`), nor `UInt16.ofNat`
   to one that is too large (`UEscape.toNat_ofNat`).
-* *Decidability* (`Checker/Decide.lean`, `Proofs/Sound.lean`, `Proofs/Complete.lean`). The computable checker `check L cs`
-  returns what the text says, and `evaluate p L cs` its value under the policy `p`; both are proved sound
-  and complete (`check_iff`, `evaluate_iff`). Hence the instances `Decidable (IsJsonText L cs)`
-  (`decidableIsJsonText`) and `Decidable (∃ v, HasValue p L cs v)` (`decidableExistsHasValue`), with which
+* *Decidability* (`Checker/Decide.lean`, `Proofs/Texts.lean`). The computable checker `check NumberLimits.none cs`
+  returns what the text says, and `evaluate p NumberLimits.none cs` its value under the policy `p`; both are proved
+  sound and complete (`check_iff`, `evaluate_iff`; with limits, `check_within_iff`, `evaluate_within_iff`). Hence the
+  instances `Decidable (IsJsonText cs)` (`decidableIsJsonText`) and `Decidable (∃ v, HasValue p cs v)`
+  (`decidableExistsHasValue`), with which
   `by decide` settles a concrete text. The module `JsonSpec.Tests` uses them to certify the specification
   against a standard test suite.

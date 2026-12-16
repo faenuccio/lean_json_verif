@@ -161,7 +161,7 @@ example : Reads r#""a\u005Cb""# (.string [0x61, 0x5C, 0x62]) (str ['a', '\\', 'b
 /-! ### Unescaped characters -/
 
 example : Reads r#""a/b""# (.string [0x61, 0x2F, 0x62]) (str ['a', '/', 'b']) :=
-  reads rfl rfl -- see erratum 5318 in `JsonSpec.Relations.Chars`
+  reads rfl rfl -- see erratum 5318 in `JsonSpec.Related.Strings`
 example : Reads "\" \"" (.string [0x20]) (str [Char.ofNat 0x20]) :=
   reads rfl rfl
 example : Reads "\"\x7f\"" (.string [0x7F]) (str [Char.ofNat 0x7F]) :=
