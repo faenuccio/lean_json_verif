@@ -73,13 +73,14 @@ inductive PathSegment where
 says of the value is true (`Doc.Error.IsTrue`). It is not proved, for the kinds where this is said below, that the value would be
 accepted if that were changed. -/
 inductive DecodeError.Kind where
-  /-- A value of the kind `found`, which is not `expected`. The message names what is usual, not all that is accepted: a `Float`
+  /-- A value of the kind `found`, which is none of those in `expected`. The message names what is usual, not all that is accepted: a `Float`
   can also be one of three strings, and an `Option` can be `null`. -/
   | wrongType (expected : String) (found : JsonKind)
   /-- An object without a member of this name. That the type needs one is known from the reader, and not part of what is proved of
   the error. -/
   | missingField (name : String)
-  /-- a member that `@[json_strict]` does not allow -/
+  /-- A member that `@[json_strict]` does not allow. That the type has no field of this name is known from the reader, and not part
+  of what is proved of the error. -/
   | unknownField (name : String)
   /-- 1.5 as `Nat`, 300 as `UInt8` -/
   | outOfRange (type : String)
@@ -92,7 +93,7 @@ inductive DecodeError.Kind where
   /-- a constructor with arguments is an object with one name, that of the constructor -/
   | notOneName
   /-- The constructor exists, but `needed` says whether it has arguments, and it was given in the other form. Proved of the error is
-  only that this name stands there; the rest is known from the reader. -/
+  that this name stands there in that form; that there is such a constructor is known from the reader. -/
   | constructorForm (name : String) (needed : Bool)
   /-- only after parsing with `keepAll` -/
   | repeatedName (name : String)

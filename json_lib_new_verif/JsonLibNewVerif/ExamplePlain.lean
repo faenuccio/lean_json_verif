@@ -200,6 +200,40 @@ structure ByTerm' extends BaseByTactic where
 
 #guard (fromString? ByTerm "{}").toOption.map (·.a) = some 4 && (fromString? ByTerm' "{}").toOption.map (·.a) = some 5
 
+/-! A second `json_names` would replace the first, so it is refused, wherever it stands. One on a structure that inherits adds to
+those of its parents. A second `json_strict` changes nothing. -/
+
+/--
+error: `json_names` stands twice on `JsonLib.ExamplePlain.NamesTwice`. One has to give all names: `json_names a => "x" b => "y"`
+-/
+#guard_msgs in
+@[json_names a => "x", json_names b => "y"] structure NamesTwice where
+  a : Nat
+  b : Nat
+
+@[json_names a => "x"] inductive NamesTwice' where
+  | a | b
+
+/--
+error: `json_names` stands twice on `JsonLib.ExamplePlain.NamesTwice'`. One has to give all names: `json_names a => "x" b => "y"`
+-/
+#guard_msgs in
+attribute [json_names b => "y"] NamesTwice'
+
+deriving instance ToJson for NamesTwice'
+
+#guard toJsonString #[NamesTwice'.a, .b] = "[\"x\",\"b\"]"
+
+@[json_names a => "x"] structure NamesOnce where
+  a : Nat
+
+@[json_strict, json_strict, json_names b => "y"] structure NamesMore extends NamesOnce where
+  b : Nat
+  deriving FromJson, ToJson
+
+#guard toJsonString ({ a := 1, b := 2 } : NamesMore) = "{\"x\":1,\"y\":2}"
+#guard (fromString? NamesMore "{\"x\":1,\"y\":2}").isOk && !(fromString? NamesMore "{\"x\":1,\"y\":2,\"a\":1}").isOk
+
 /-! An attribute that comes after a reader or writer is refused. -/
 
 structure Late where

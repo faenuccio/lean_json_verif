@@ -13,7 +13,8 @@
 `@[json_names kind => "type" size => "n"]` on the type gives the fields `kind` and `size` other names in JSON, and
 likewise constructors (`c => "…"`) and their named arguments (`c.x => "…"`); Lean allows no attributes on fields. Fields
 keep the name when they are inherited. `@[json_strict]` on the type makes a member with an unknown name an error,
-also in structures that inherit from it. Both attributes have to stand before the type is derived for.
+also in structures that inherit from it. Both attributes have to stand before the type is derived for, and `json_names` only
+once for each type, with all names; a structure that inherits can have its own for its new fields.
 
 Not derived, with an error that says so: types defined by mutual recursion, families of types, types with proofs or with a part
 whose type depends on another part, types outside `Type`, and types with a default that a tactic finds, `a : Nat := by …`.
@@ -57,11 +58,17 @@ def checkFirst (attr : Name) (T : Name) : MetaM Unit := do
 
 /-- The names of fields, constructors and their arguments in JSON. -/
 syntax (name := json_names) "json_names" (ppSpace ident " => " str)+ : attr
-initialize jsonNamesAttr : ParametricAttribute (Array (Name × String)) ← registerParametricAttribute {
+initialize jsonNamesExt : PersistentEnvExtension (Name × Array (Name × String)) (Name × Array (Name × String))
+    (List Name × NameMap (Array (Name × String))) ← registerParametricAttributeExt `JsonLib.Deriving.jsonNamesAttr
+
+/-- A second `json_names` for a type would replace the first, so it is refused. -/
+initialize jsonNamesAttr : ParametricAttribute (Array (Name × String)) ← registerParametricAttributeForExt (ext := jsonNamesExt) {
   name := `json_names
   descr := "names of fields, constructors and their arguments in JSON"
   getParam := fun T stx => match stx with
     | `(attr| json_names $[$xs => $ss]*) => do
+      if (ParametricAttribute.getParamFromExt? jsonNamesExt false (← getEnv) T).isSome then
+        throwError "`json_names` stands twice on `{T}`. One has to give all names: `json_names a => \"x\" b => \"y\"`"
       (checkFirst `json_names T).run'
       return (xs.map (·.getId)).zip (ss.map (·.getString))
     | _ => throwError "expected `name => \"name in JSON\"`" }
