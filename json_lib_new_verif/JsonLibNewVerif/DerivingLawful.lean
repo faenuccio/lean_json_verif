@@ -7,7 +7,7 @@ also proves `NeverNull T`, so that `Option T` has these instances.
 
 The `simp` lemmas `T.ok_c`, for each constructor `c`, spell out what `Ok` says; for a structure it is `T.ok`, or `T.ok_mk` if the type
 is recursive. With them `simp` proves `Ok none x` for types whose data all come back, for example if there is no `Float` inside;
-for a recursive type this needs an induction.
+for a recursive type this needs an induction. An inductive type of this kind also has the lemma `T.ok_all : Ok none x`.
 
 Refused, with a message: a part whose type has no such instance. These are `Option α` where a datum of `α` is written as
 `null`, as in `Option (Option Nat)`; maps, which come back with the same members but maybe as another tree; and `Json`.
@@ -222,6 +222,28 @@ where
         $start:tactic
         all_goals repeat' (first $[| $steps:tacticSeq]*))]
 
+/-- For an inductive type without parameters and recursion of which all data come back, the `simp` lemma `T.ok_all` that says so: with the
+lemmas for the constructors alone `simp` would have to distinguish cases. It is stated for every limit if it is true, or else without
+a limit, or not at all. -/
+def mkAll (info : Info) (w : Written) : TermElabM (Array Command) := do
+  if info.isStructure || info.recursive || !(← typeParams info).isEmpty then return #[]
+  let T := info.header.targetType
+  let prf ← `(by intros; rename_i x; cases x <;> simp)
+  let holds (stmt : Term) : TermElabM Bool := do
+    let r ← observing? <| withoutErrToSorry do
+      let e ← elabTermEnsuringType prf (← elabType stmt)
+      synthesizeSyntheticMVarsNoPostponing
+      if (← instantiateMVars e).hasSorry then throwError "not proved"
+    return r.isSome
+  let name := mkIdent (w.okDecl.getId.getPrefix ++ `ok_all)
+  let theorem_ (stmt : Term) : TermElabM (Array Command) := do
+    if hasPrivatePart (← getEnv) info.indVal then return #[← `(@[simp] private theorem $name:ident : $stmt := $prf)]
+    else return #[← `(@[simp] theorem $name:ident : $stmt := $prf)]
+  let always ← `(∀ (z : Option Nat) (x : $T), Ok z x)
+  if ← holds always then return ← theorem_ always
+  let free ← `(∀ x : $T, Ok none x)
+  if ← holds free then theorem_ free else return #[]
+
 /-! ## The proofs -/
 
 def mkNever (info : Info) (w : Written) : TermElabM Command := do
@@ -333,7 +355,7 @@ def lawfulHandler (names : Array Name) : CommandElabM Bool := do
     for T in names do
       let info ← liftTermElabM (withoutExporting (getInfo T))
       let w ← liftTermElabM (withoutExporting (getWritten info))
-      for c in [mkOk info w, return #[← mkNever info w], return #[← mkLawful info w]] do
+      for c in [mkOk info w, mkAll info w, return #[← mkNever info w], return #[← mkLawful info w]] do
         for cmd in ← liftTermElabM (withoutExporting c) do
           -- what follows an error would only repeat it
           unless (← get).messages.unreported.any (·.severity matches .error) do elabCommand cmd
