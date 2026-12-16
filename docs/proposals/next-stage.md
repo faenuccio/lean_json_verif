@@ -14,7 +14,7 @@ and beyond that with verified assembly.
 | B | A new representation and implementation without built-in limits | specification PRs 3 and 6; A for measurements |
 | C | Performance in pure Lean, as a series of small pull requests | A, B |
 | D | Verified assembly for the hot loops, as an option of the same library | C |
-| E | Streaming: texts larger than memory | B |
+| E | Streaming: texts larger than memory. What is easy comes earlier, with B | B; the precise benchmarks |
 
 At the end, the results of every step are shown beside those of the reference libraries. The report on
 the project (what verification caught and what it missed, the cost of the proofs, the gain of
@@ -264,7 +264,11 @@ data sets. They need only the ordinary parser, one line at a time, and can come 
   array one at a time, which is the common case in practice.
 
 So it is of moderate difficulty, but it is a second way of using the library, with its own design,
-proofs and measurements. **Recommendation:** a stage of its own after D, with B prepared for it.
+proofs and measurements. **Decided:** the precise benchmarks come first, but what is relatively easy
+is done earlier. [`library-design.md`](library-design.md) §13 assesses the parts and recommends:
+
+* *with stage B:* a text that arrives in pieces and becomes the usual document, and JSON Lines;
+* *after the precise benchmarks:* data larger than memory.
 
 ## Working in parallel
 
