@@ -1012,7 +1012,9 @@ strings, escapes, 17-digit decimals, deep nesting.
 | **3. Direct typed** | Readers without an index for small records, `Array Nat`, `Array Float` and `Array (Array Float)` | For each shape separately, whether it gets a direct reader | The way through the index takes more than 1.5 times as long |
 
 **Result of prototype 1** (rough, 2 rounds, with other jobs running; MB/s, against today's library,
-commit d037843). It is not slower on any of the 19 points measured.
+commit d037843). It was not slower on any of the 19 points measured. *To be confirmed:* these figures
+predate a change of the function that writes a decoded escape (`pushChar`, now with arithmetic instead of bit
+operations, for the proof), and `strings_escapes` had no margin.
 
 | `read-use` | today | prototype | | `read-use` | today | prototype |
 |---|---|---|---|---|---|---|
@@ -1024,7 +1026,8 @@ commit d037843). It is not slower on any of the 19 points measured.
 
 Typed reading: `records` 78 → 138, `documents_100k` 72 → 118, `canada` 15 → 61. Where hardly more than
 small objects are made, the gain is small or none. Memory is higher on five points, by up to twice
-(`twitter` 3.4 → 6.7 bytes for each byte of text), probably because the index reserves its space at once.
+(`twitter` 3.4 → 6.7 bytes for each byte of text), probably because the index reserves its space at once
+(not tested).
 
 * *If prototype 2 goes against the index*, one number per entry is tried first; if that does not
   suffice, the direct tree is added, proved equal to the one through the index.
