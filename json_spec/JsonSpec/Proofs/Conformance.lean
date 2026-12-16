@@ -16,6 +16,7 @@ module
 public import JsonSpec.Checker.Conformance
 public import JsonSpec.Proofs.Complete
 public import JsonSpec.Proofs.Properties
+public import JsonSpec.Proofs.Bytes
 
 @[expose] public section
 
@@ -681,6 +682,57 @@ theorem referenceParse_conforms (L : DeclaredLimits) [L.Decides] (t : Treatment)
     split at hd
     · split at hd <;> cases hd
     · cases hd
+
+/-- The declaration of a parser for bytes that has limits and a treatment, may ignore a byte order mark, and is
+otherwise strict. -/
+abbrev referenceDeclarationBytes (L : DeclaredLimits) (t : Treatment) (mark : Bool) :
+    ParserDeclaration (List UInt8) :=
+  { encoding := asUtf8, ignoresMark := mark, limits := L, treatment := t }
+
+theorem referenceDeclarationBytes_says {L : DeclaredLimits} {t : Treatment} {mark : Bool} {bs : List UInt8}
+    {cs : List Char} {c : Content} : (referenceDeclarationBytes L t mark).Says bs cs c ↔
+      decodeUtf8 (if mark then dropMark bs else bs) = some cs ∧ JsonText Limits.none cs c := by
+  simp only [ParserDeclaration.Says, asUtf8, decodeUtf8_iff]
+  refine and_congr_left fun hc => ?_
+  cases mark with
+  | false => simp
+  | true =>
+    simp only [true_and, ite_true]
+    constructor
+    · rintro (rfl | rfl)
+      · rcases dropMark_cases (utf8String cs) with e | e
+        · exact (not_isJsonBytes_byteOrderMark_append ⟨c, cs, e, hc⟩).elim
+        · exact e.symm
+      · exact (dropMark_append (utf8String cs)).symm
+    · intro e
+      rcases dropMark_cases bs with e' | e'
+      · exact .inr (by rw [e', ← e]; rfl)
+      · exact .inl (e.trans e')
+
+/-- **The reference parser for bytes conforms**, with or without ignoring a byte order mark. -/
+theorem referenceParseBytes_conforms (L : DeclaredLimits) [L.Decides] (t : Treatment) (mark : Bool) :
+    Parser.Conforms (referenceDeclarationBytes L t mark) some (referenceParseBytes L t mark) := by
+  have h := referenceParse_conforms L t
+  have run : ∀ {bs cs}, decodeUtf8 (if mark then dropMark bs else bs) = some cs →
+      referenceParseBytes L t mark bs = referenceParse L t cs := fun e => by
+    simp only [referenceParseBytes, e]
+  have says : ∀ {cs c}, JsonText Limits.none cs c → (referenceDeclaration L t).Says cs cs c :=
+    fun hc => referenceDeclaration_says.mpr ⟨rfl, hc⟩
+  refine ⟨fun hi hL ht => ?_, fun hi hd => ?_, fun {bs d} hn hd => ?_, fun {bs} hd => ?_⟩
+  · obtain ⟨e, hc⟩ := referenceDeclarationBytes_says.mp hi
+    rw [run e]; exact h.accepts (says hc) hL ht
+  · obtain ⟨e, hc⟩ := referenceDeclarationBytes_says.mp hi
+    rw [run e] at hd; exact h.returns (says hc) hd
+  · cases e : decodeUtf8 (if mark then dropMark bs else bs) with
+    | none => simp only [referenceParseBytes, e] at hd; cases hd
+    | some cs =>
+      rw [run e] at hd
+      refine h.extends_ (i := cs) (fun ⟨cs', c, hc⟩ => hn ?_) hd
+      obtain ⟨rfl, hc⟩ := referenceDeclaration_says.mp hc
+      exact ⟨cs, c, referenceDeclarationBytes_says.mpr ⟨e, hc⟩⟩
+  · rintro ⟨cs, c, hi⟩
+    obtain ⟨e, hc⟩ := referenceDeclarationBytes_says.mp hi
+    rw [run e] at hd; exact h.truthful hd ⟨cs, c, says hc⟩
 
 /-- A generator can conform: there is one for contents, which refuses nothing. -/
 theorem exists_generator_conforms :

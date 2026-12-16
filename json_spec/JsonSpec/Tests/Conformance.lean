@@ -184,6 +184,189 @@ example {d : D} (h : parse "\uFEFF1".toList = .accepted d) : ¬ Parser.Conforms 
 
 end Parsers
 
+/-! ## Parsers that conform by declaring what they do -/
+
+/-- A byte order mark before `1`: accepted and refused, by parsers that declare the one and the other. -/
+example : referenceParseBytes {} .strict true [0xEF, 0xBB, 0xBF, 0x31] = .accepted (int 1) := rfl
+example : referenceParseBytes {} .strict false [0xEF, 0xBB, 0xBF, 0x31] = .notJson := rfl
+/-- Bytes that are not UTF-8 are not a JSON text. -/
+example : referenceParseBytes {} ⟨none, none⟩ true [0x22, 0xFF, 0x22] = .notJson := rfl
+example : Parser.Conforms { encoding := asUtf8, ignoresMark := true } some
+    (referenceParseBytes {} .strict true) := referenceParseBytes_conforms {} .strict true
+
+/-! ### An extension -/
+
+/-- The parser `parse`, which in addition reads what `ext` reads and what `parse` says is not JSON. -/
+def withExtension {I D : Type} (ext : I → Option D) (parse : I → Outcome D) (i : I) : Outcome D :=
+  match parse i with
+  | .notJson => match ext i with
+    | some d => .accepted d
+    | none => .notJson
+  | o => o
+
+theorem withExtension_conforms {I D : Type} {P : ParserDeclaration I} {view : D → Option Content}
+    {parse : I → Outcome D} (h : Parser.Conforms P view parse) (ext : I → Option D) :
+    Parser.Conforms
+      { P with extension := fun i v => P.extension i v ∨ ∃ d, ext i = some d ∧ view d = v } view
+      (withExtension ext parse) where
+  accepts := fun hi hL ht => by
+    obtain ⟨d, hd⟩ := h.accepts hi hL ht
+    exact ⟨d, by simp only [withExtension, hd]⟩
+  returns := fun {i cs c d} hi hd => by
+    unfold withExtension at hd
+    split at hd
+    · exact (h.truthful ‹_› ⟨_, _, hi⟩).elim
+    · exact h.returns hi hd
+  extends_ := fun {i d} hn hd => by
+    unfold withExtension at hd
+    split at hd
+    · split at hd
+      · cases hd; exact .inr ⟨_, ‹_›, rfl⟩
+      · cases hd
+    · exact .inl (h.extends_ hn hd)
+  truthful := fun {i} hd => by
+    unfold withExtension at hd
+    split at hd
+    · exact h.truthful ‹_›
+    · exact h.truthful hd
+
+/-- A comma before the last bracket is left out, and the rest is read. -/
+def trailingComma (cs : List Char) : Option Content :=
+  match cs.reverse with
+  | ']' :: ',' :: rest => check Limits.none (rest.reverse ++ [']'])
+  | _ => none
+
+example : withExtension trailingComma (referenceParse {} .strict) "[1,]".toList =
+    .accepted (.array [int 1]) := rfl
+example : Parser.Conforms
+    { undeclared with extension := fun i v => False ∨ ∃ d, trailingComma i = some d ∧ some d = v } some
+    (withExtension trailingComma (referenceParse {} .strict)) :=
+  withExtension_conforms (referenceParse_conforms {} .strict) trailingComma
+
+/-! ### Rounding -/
+
+mutual
+
+/-- Every number `d` becomes `f d`. -/
+def round (f : Decimal → Decimal) : Content → Content
+  | .number d => .number (f d)
+  | .array es => .array (roundElements f es)
+  | .object ms => .object (roundMembers f ms)
+  | .null => .null
+  | .bool b => .bool b
+  | .string us => .string us
+
+def roundElements (f : Decimal → Decimal) : List Content → List Content
+  | [] => []
+  | c :: es => round f c :: roundElements f es
+
+def roundMembers (f : Decimal → Decimal) : List (List UInt16 × Content) → List (List UInt16 × Content)
+  | [] => []
+  | (k, c) :: ms => (k, round f c) :: roundMembers f ms
+
+end
+
+theorem roundElements_eq (f : Decimal → Decimal) (es : List Content) :
+    roundElements f es = es.map (round f) := by
+  induction es with
+  | nil => rfl
+  | cons c es ih => rw [roundElements, ih]; rfl
+
+theorem named_roundMembers (f : Decimal → Decimal) (k : List UInt16) (ms : List (List UInt16 × Content)) :
+    Content.named k (roundMembers f ms) = (Content.named k ms).map (round f) := by
+  induction ms with
+  | nil => rfl
+  | cons m ms ih =>
+    rw [roundMembers, Content.named_cons, Content.named_cons, ih]
+    split <;> rfl
+
+theorem matches_round (f : Decimal → Decimal) :
+    ∀ c : Content, c.Matches (fun d d' => f d = d') (round f c) := by
+  intro c
+  induction c using Content.inductionOn with
+  | null => exact .null
+  | bool b => exact .bool b
+  | number d => exact .number rfl
+  | string us => exact .string us
+  | array es ih =>
+    rw [round, roundElements_eq]
+    exact .array (by simp) fun i hi hi' => by
+      simp only [List.getElem_map]; exact ih _ (List.getElem_mem hi)
+  | object ms ih =>
+    refine .object (fun k => by rw [named_roundMembers, List.length_map]) fun k i hi hi' => ?_
+    simp only [named_roundMembers, List.getElem_map]
+    exact ih _ (Content.mem_of_mem_named (List.getElem_mem hi))
+
+/-- The data of a parser with every number rounded by `f`. -/
+def rounded (f : Decimal → Decimal) {I : Type} (parse : I → Outcome Content) (i : I) : Outcome Content :=
+  match parse i with
+  | .accepted c => .accepted (round f c)
+  | .notJson => .notJson
+  | .refused => .refused
+
+/-- A parser that rounds by any function conforms if it declares that function. -/
+theorem rounded_conforms (f : Decimal → Decimal) (L : DeclaredLimits) [L.Decides] (t : Treatment) :
+    Parser.Conforms { referenceDeclaration L t with rounding := fun d d' => f d = d' } some
+      (rounded f (referenceParse L t)) := by
+  have h := referenceParse_conforms L t
+  refine ⟨fun hi hL ht => ?_, fun hi hd => ?_, fun hn hd => ?_, fun hd => ?_⟩
+  · obtain ⟨d, hd⟩ := h.accepts hi hL ht
+    exact ⟨round f d, by simp only [rounded, hd]⟩
+  · unfold rounded at hd
+    split at hd <;> cases hd
+    obtain ⟨c', v, ht, hv, hm⟩ := h.returns hi ‹_›
+    cases hv
+    exact ⟨c', _, ht, rfl, (hm.trans (matches_round f _)).mono fun _ _ ⟨_, e, e'⟩ => e ▸ e'⟩
+  · unfold rounded at hd
+    split at hd <;> cases hd
+    exact (h.extends_ hn ‹_›).elim
+  · unfold rounded at hd
+    split at hd <;> cases hd
+    exact h.truthful ‹_›
+
+/-! ### A tree, whose data are values -/
+
+/-- A parser that returns the value that the policy `p` gives. -/
+def treeParse (p : Policy) (cs : List Char) : Outcome Value :=
+  match check Limits.none cs with
+  | none => .notJson
+  | some c =>
+    match c.value? p with
+    | some v => .accepted v
+    | none => .refused
+
+/-- It conforms to the treatment of that policy, its data being read as the values that they are. -/
+theorem treeParse_conforms (p : Policy) :
+    Parser.Conforms { undeclared with treatment := p.treatment } (fun v => some v.content) (treeParse p) := by
+  have says : ∀ {i cs c}, ParserDeclaration.Says { undeclared with treatment := p.treatment } i cs c →
+      check Limits.none i = some c := fun h => by
+    obtain ⟨rfl, hc⟩ := (referenceDeclaration_says (L := {}) (t := p.treatment)).mp h
+    exact check_iff.mpr hc
+  refine ⟨fun hi _ ht => ?_, fun hi hd => ?_, fun {i d} hn hd => ?_, fun hd hj => ?_⟩
+  · rw [Content.treat?_ofPolicy] at ht
+    obtain ⟨v, hv, -⟩ := Option.map_eq_some_iff.mp ht
+    exact ⟨v, by simp only [treeParse, says hi, hv]⟩
+  · simp only [treeParse, says hi] at hd
+    split at hd <;> cases hd
+    exact ⟨_, _, by rw [Content.treat?_ofPolicy]; exact congrArg (Option.map Value.content) ‹_›, rfl,
+      .refl (fun _ => rfl) _⟩
+  · unfold treeParse at hd
+    split at hd
+    · cases hd
+    · rename_i c hc
+      exact (hn ⟨i, c, (referenceDeclaration_says (L := {})).mpr ⟨rfl, check_iff.mp hc⟩⟩).elim
+  · obtain ⟨_, _, hi⟩ := hj
+    simp only [treeParse, says hi] at hd
+    split at hd <;> cases hd
+
+/-- The policy of the library `JsonLib` as it is: the last of repeated names, and U+FFFD for a lone surrogate.
+The two names of the second text become equal by the replacement, and a member is lost. -/
+def ofJsonLib : Policy := ⟨.replace, .keepLast⟩
+example : Parser.Conforms { undeclared with treatment := ⟨some .replace, some .keepLast⟩ }
+    (fun v => some v.content) (treeParse ofJsonLib) := treeParse_conforms ofJsonLib
+example : treeParse ofJsonLib twice.toList = .accepted (.object [(['\uFFFD'], .number ⟨2, 0, by decide⟩)]) := rfl
+example : treeParse ofJsonLib once.toList = .accepted (.object [(['\uFFFD'], .number ⟨2, 0, by decide⟩)]) := rfl
+
 /-! ## Generators that are excluded -/
 
 /-- What a generator writes for a datum is a text that says what the datum means. -/

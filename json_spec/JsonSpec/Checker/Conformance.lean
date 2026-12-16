@@ -1,14 +1,15 @@
 /-
 # A reference parser
 
-`referenceParse` is a parser in the sense of `JsonSpec.Spec.Conformance`, for any limits and any treatment,
-made from the checker. It shows that the definition of a conforming parser can be satisfied
-(`referenceParse_conforms`, in `JsonSpec.Proofs.Conformance`), and it computes what a conforming parser
-returns. It need not be read in order to trust the specification.
+`referenceParse` and, for bytes, `referenceParseBytes` are parsers in the sense of
+`JsonSpec.Spec.Conformance`, for any limits and any treatment, made from the checker. They show that the definition of a conforming parser can be satisfied
+(`referenceParse_conforms`, `referenceParseBytes_conforms`, in `JsonSpec.Proofs.Conformance`), and compute what a conforming parser
+returns. They need not be read in order to trust the specification.
 -/
 module
 
 public import JsonSpec.Checker.Decide
+public import JsonSpec.Checker.Bytes
 public import JsonSpec.Spec.Conformance
 
 @[expose] public section
@@ -45,5 +46,12 @@ def referenceParse (L : DeclaredLimits) [L.Decides] (t : Treatment) (cs : List C
       | some c' => .accepted c'
       | none => .refused
     else .refused
+
+/-- The reference parser for bytes in UTF-8; `mark` says whether a byte order mark is ignored. -/
+def referenceParseBytes (L : DeclaredLimits) [L.Decides] (t : Treatment) (mark : Bool) (bs : List UInt8) :
+    Outcome Content :=
+  match decodeUtf8 (if mark then dropMark bs else bs) with
+  | none => .notJson
+  | some cs => referenceParse L t cs
 
 end JsonSpec
