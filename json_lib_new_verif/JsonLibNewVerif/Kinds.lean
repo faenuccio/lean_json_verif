@@ -8,7 +8,12 @@ the path and the position of `JsonLibNewVerif.Locate`.
 
 The kind `custom` is for readers written by others, and nothing is claimed for it. The kind `impossible` is never true: the
 derived reader of a recursive type contains it for a node that is not inside the one being read (`Doc.Decode.inside`), and
-the instance of `FromJsonErrors` proves that this does not occur.
+the instance of `FromJsonErrors` proves that this does not occur. So a reader written by hand that can cause it, since it
+leaves the node that it was given, has no such instance.
+
+For some kinds the claim is less than the message suggests. `wrongType`: not that all values of the kind `expected`, or only
+these, are accepted. `missingField`: not that the type needs the field. `constructorForm`: not that there is a
+constructor of this name, or which form it has.
 -/
 module
 

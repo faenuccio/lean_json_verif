@@ -5,7 +5,8 @@
 
 * a structure is an object, a field is the member with its name. A question mark at the end of the name of a field is
   left out, as in Lean core: the field `shape?` is the member `"shape"`, and a member `"shape?"` is an unknown one. Two
-  fields `a` and `a?` are refused, unless `json_names` gives one of them another name. An absent field takes the default of the structure, or else `FromJson.onMissing`;
+  fields `a` and `a?` are refused, unless `json_names` gives one of them another name. An absent field takes the default of the structure, or else `FromJson.onMissing`.
+  A member with the value `null` is not absent: for `port : Nat := 80` it is an error, as `null` is no number;
 * a constructor `c` without arguments is the string `"c"`, one with arguments the object `{"c": …}`: with an object of the
   arguments if all have names, with the argument itself if it is the only one, with an array otherwise.
 

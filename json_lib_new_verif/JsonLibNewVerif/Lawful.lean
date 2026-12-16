@@ -136,7 +136,8 @@ instance : JsonOk JsonNumber := {}
 instance {b : Nat} : LawfulJsonBelow b JsonNumber where
   read_toJson h _ := fun ⟨_, hv, he⟩ _ => h.num?_ok.2 (content_number hv he)
 
-/-- An integer needs as many zeros as its shortest number has at its end: `1000` is written `1e3`. -/
+/-- An integer needs as many zeros as it has at its end, `1000` three. (They count although they stand in the text: it is
+written `1000`. Only with more than 20 zeros at the end it is written with an exponent.) -/
 instance : JsonOk Int := ⟨fun z i => JsonNumber.Allows z (JsonNumber.ofInt i).exp.toNat⟩
 instance {b : Nat} : LawfulJsonBelow b Int where
   read_toJson h _ := fun ⟨_, hv, he⟩ hz => h.int?_ok.2 ⟨_, content_number hv he, JsonNumber.ofInt_toRat _, hz⟩

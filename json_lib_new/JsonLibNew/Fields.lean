@@ -91,7 +91,7 @@ variable {α β : Type}
   | .error e => .error e
 
 /-- The reader for the parts of `n` of the type that is being read: `go` for the nodes inside `n`. No reader of the library
-asks it for others. -/
+asks it for others; one written by hand that does gets the error `impossible`. -/
 @[inline, instance_reducible] def inside (n : d.Node) (go : {d' : Doc} → (m : d'.Node) → m.rest < n.rest → d'.Decode α) :
     FromJson α where
   read m := if h : m.rest < n.rest then go m h else m.fail .impossible

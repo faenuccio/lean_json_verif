@@ -149,6 +149,8 @@ def servers (s : String) (o : ReadOptions := {}) : String :=
 #guard servers "[{\"host\":\"a\"},{\"port\":\"x\",\"host\":\"b\"}]" =
   "line 1, column 23, at [1].port: expected number, found string"
 #guard servers "[{\"port\":1}]" = "line 1, column 2, at [0]: missing field \"host\""
+-- `null` is not absence: the default is not taken
+#guard servers "[{\"host\":\"a\",\"port\":null}]" = "line 1, column 21, at [0].port: expected number, found null"
 #guard servers "[{\"host\":\"a\",\"port\":1.5}]" = "line 1, column 21, at [0].port: not a value of type Nat"
 #guard servers "[{\"host\":\"a\",\"port\":1e5000}]" = s!"a:{10 ^ 5000}#[]none"
 #guard servers "[{\"host\":\"a\",\"port\":1e5}]" { maxZeros := some 4 } =
@@ -188,6 +190,29 @@ def floats (s : String) : String :=
 #guard floats "[\"Infinity\",\"-\\u0049nfinity\",\"NaN\",0,-0.0,-1e-400,1e400]" =
   toString ([Float.inf, -Float.inf, Float.nan, 0.0, 0.0, -0.0, Float.inf].map Float.toBits)
 #guard floats "[1,\"infinity\"]" = "line 1, column 4, at [1]: expected number, found string"
+
+-- what the comment on `JsonOk Int` says
+#guard toJsonString (1000 : Nat) = "1000" && (fromString? Nat "1000" { maxZeros := some 2 }).toOption = none &&
+  (fromString? Nat "1000" { maxZeros := some 3 }).isOk
+#guard toJsonString (10 ^ 20) = "100000000000000000000" && toJsonString (10 ^ 21) = "1e+21"
+
+/-! ## A reader that leaves its node
+
+`impossible` is the error if a reader written by hand, inside a recursive type, asks for a value outside. -/
+
+structure OfRoot (α : Type) where
+  x : α
+
+instance {α : Type} [FromJson α] : FromJson (OfRoot α) where
+  read {d} _ := (FromJson.read d.root).map .mk
+
+inductive Loop where
+  | stop
+  | more : OfRoot Loop → Loop
+  deriving FromJson
+
+#guard (fromString? Loop "\"stop\"").isOk
+#guard (fromString? Loop "{\"more\":1}") matches .error (.decode { kind := .impossible, .. })
 
 /-! ## Nodes -/
 

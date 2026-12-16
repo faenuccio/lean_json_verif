@@ -69,11 +69,15 @@ inductive PathSegment where
   | index (i : Nat)
   deriving DecidableEq, Repr
 
-/-- Why a value is not what was asked for. -/
+/-- Why a value is not what was asked for. For the readers of the library and those that are derived it is proved that what the kind
+says of the value is true (`Doc.Error.IsTrue`). It is not proved, for the kinds where this is said below, that the value would be
+accepted if that were changed. -/
 inductive DecodeError.Kind where
-  /-- a value of another kind -/
+  /-- A value of the kind `found`, which is not `expected`. The message names what is usual, not all that is accepted: a `Float`
+  can also be one of three strings, and an `Option` can be `null`. -/
   | wrongType (expected : String) (found : JsonKind)
-  /-- an object without a member that is required -/
+  /-- An object without a member of this name. That the type needs one is known from the reader, and not part of what is proved of
+  the error. -/
   | missingField (name : String)
   /-- a member that `@[json_strict]` does not allow -/
   | unknownField (name : String)
@@ -87,7 +91,8 @@ inductive DecodeError.Kind where
   | wrongLength (expected found : Nat)
   /-- a constructor with arguments is an object with one name, that of the constructor -/
   | notOneName
-  /-- the constructor exists, but `needed` says whether it has arguments, and it was given in the other form -/
+  /-- The constructor exists, but `needed` says whether it has arguments, and it was given in the other form. Proved of the error is
+  only that this name stands there; the rest is known from the reader. -/
   | constructorForm (name : String) (needed : Bool)
   /-- only after parsing with `keepAll` -/
   | repeatedName (name : String)
@@ -95,7 +100,9 @@ inductive DecodeError.Kind where
   | loneSurrogate
   /-- only from `writeCanonical` -/
   | notCanonical
-  /-- No error has this kind. It stands in the derived readers of recursive types for a case that does not occur. -/
+  /-- The derived reader of a recursive type was asked for a value that is not inside the one it reads. The readers of the library
+  and those that are derived never do this; one written by hand can, if it stands inside a recursive type and reads
+  `d.root`, for example. -/
   | impossible
   /-- a message of a reader written by hand -/
   | custom (message : String)
