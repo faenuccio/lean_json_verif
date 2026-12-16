@@ -190,8 +190,8 @@ jobs:
         working-directory: json_lib_fuzz
         run: env -u CI -u GITHUB_ACTIONS uv run --locked pytest -rs --examples 1000 --hypothesis-seed=0
 
-  # What is proved: `lake comparator` checks that the packages prove exactly the statements of `ChallengeSpec.lean`
-  # and `ChallengeLib.lean`, with the permitted axioms only, and has all the kernels that come with Lean check the
+  # What is proved: `lake comparator` checks that the packages prove exactly the statements of `ChallengeSpec.lean`,
+  # `ChallengeLib.lean` and `ChallengeNew.lean`, with the permitted axioms only, and has all the kernels that come with Lean check the
   # proofs (`--paranoid`). It builds everything again in a sandbox (bubblewrap), from sources alone, so nothing is
   # taken from a cache here. The action only installs Lean.
   challenge:
@@ -211,3 +211,5 @@ jobs:
         run: lake comparator --paranoid
       - name: The library
         run: bash json_lib_verif/scripts/check_library.sh --paranoid
+      - name: The new library
+        run: bash json_lib_new_verif/scripts/check_library.sh --paranoid

@@ -310,6 +310,17 @@ theorem expr_ok : ∀ x : Expr, Ok none x
 theorem expr_back (x : Expr) (hs : (toJsonString x).utf8ByteSize < USize.size) :
     fromString? Expr (toJsonString x) = .ok x := fromString?_toJsonString_default x (expr_ok x) hs
 
+/-- All persons come back, however the bosses and teams are nested. -/
+theorem person_all_ok : ∀ x : Person, Ok none x
+  | ⟨_, boss, team⟩ => by
+    simp only [Person.ok_mk, ok_string, ok_option, ok_list, ok_prod, true_and]
+    refine ⟨fun y hy => ?_, fun m hm => ?_⟩
+    · subst hy
+      exact person_all_ok y
+    · have := List.sizeOf_lt_of_mem hm
+      have : sizeOf m.2 < sizeOf m := by cases m; simp only [Prod.mk.sizeOf_spec]; omega
+      exact person_all_ok m.2
+
 /-- What the private type `Hidden` is written as. -/
 def hiddenText (a : Nat) (b : Option Nat) : String := toJsonString (Hidden.mk a b)
 
