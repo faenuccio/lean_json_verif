@@ -27,6 +27,8 @@ Electronics Engineers; its format binary64 is the type `double` of most programm
 * `Decimal.InBinary64Range`: the number is not too large for binary64 (`1E400` is).
 * `IsBinary64`, `IsNearestBinary64`: the finite binary64 numbers, and the one (or, half-way between
   two, the ones) to which a number is rounded.
+* `RoundsToBinary64`: rounding to the nearest binary64 number as IEEE 754 does it by default. A parser or a
+  generator may name it in its declaration (`JsonSpec.Spec.Conformance`), and then it has to be read.
 
 The theorem `Decimal.IsInteroperableInteger.nearest_iff` (`JsonSpec.Proofs.Interoperability`) is the
 statement of the last paragraph: rounding such an integer to the nearest binary64 number gives the integer
@@ -65,5 +67,18 @@ nearest; which of them an implementation takes is left open. For `q` beyond the 
 this is the largest finite number (or the smallest), where IEEE 754 prescribes an infinity. -/
 def IsNearestBinary64 (x q : Rat) : Prop :=
   IsBinary64 x ∧ ∀ y, IsBinary64 y → (q - x).abs ≤ (q - y).abs
+
+/-- `x` is a binary64 number whose last binary digit is 0: it has the form `m · 2^e` of `IsBinary64` with an even
+`m`. Of two neighbouring binary64 numbers exactly one is even. -/
+def IsEvenBinary64 (x : Rat) : Prop :=
+  ∃ k e : Int, x = (2 * k : Int) * (2 : Rat) ^ e ∧ (2 * k).natAbs < 2 ^ 53 ∧ -1074 ≤ e ∧ e ≤ 971
+
+/-- The decimal `d` is rounded to `d'`, as IEEE 754 prescribes unless another direction is chosen: `d'` is the
+nearest binary64 number, and the even one if two are equally near. A number beyond the range of binary64, which
+would be rounded to an infinity, is related to nothing. Every other number is related to exactly one
+(`RoundsToBinary64.unique`, `exists_roundsToBinary64`, in `JsonSpec.Proofs.Binary64`). -/
+def RoundsToBinary64 (d d' : Decimal) : Prop :=
+  d.InBinary64Range ∧ IsNearestBinary64 d'.toRat d.toRat ∧
+    ∀ y, IsNearestBinary64 y d.toRat → y = d'.toRat ∨ IsEvenBinary64 d'.toRat
 
 end JsonSpec

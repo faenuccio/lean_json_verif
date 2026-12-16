@@ -134,16 +134,18 @@ theorem lookup_selectFirst (ms : List (List Char × Value)) (k : List Char) :
     · rename_i h
       rw [lookup_filter_ne h, ih]
 
-theorem mem_of_mem_selectFirst {ms : List (List Char × Value)} {p : List Char × Value}
-    (h : p ∈ selectFirst ms) : p ∈ ms := by
-  induction ms with
-  | nil => cases h
-  | cons q ms ih =>
-    rcases List.mem_cons.mp h with rfl | h
-    · exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ih (List.mem_filter.mp h).1)
+/- The next theorems are about members of any type, since they are used for contents as well. -/
 
-theorem nodup_names_selectFirst (ms : List (List Char × Value)) :
+theorem selectFirst_sublist {α β : Type} [DecidableEq α] (ms : List (α × β)) : (selectFirst ms).Sublist ms := by
+  induction ms with
+  | nil => exact .slnil
+  | cons q ms ih => exact .cons_cons _ (List.filter_sublist.trans ih)
+
+theorem mem_of_mem_selectFirst {α β : Type} [DecidableEq α] {ms : List (α × β)} {p : α × β}
+    (h : p ∈ selectFirst ms) : p ∈ ms :=
+  (selectFirst_sublist ms).mem h
+
+theorem nodup_names_selectFirst {α β : Type} [DecidableEq α] (ms : List (α × β)) :
     (names (selectFirst ms)).Nodup := by
   induction ms with
   | nil => exact List.nodup_nil
@@ -153,7 +155,7 @@ theorem nodup_names_selectFirst (ms : List (List Char × Value)) :
     obtain ⟨q, hq, e⟩ := List.mem_map.mp h
     exact (of_decide_eq_true (List.mem_filter.mp hq).2) e
 
-theorem selectFirst_eq_self {ms : List (List Char × Value)} (h : (names ms).Nodup) :
+theorem selectFirst_eq_self {α β : Type} [DecidableEq α] {ms : List (α × β)} (h : (names ms).Nodup) :
     selectFirst ms = ms := by
   induction ms with
   | nil => rfl
@@ -162,19 +164,20 @@ theorem selectFirst_eq_self {ms : List (List Char × Value)} (h : (names ms).Nod
     rw [selectFirst, ih h.2, List.filter_eq_self.mpr]
     exact fun q hq => decide_eq_true fun e => h.1 (e ▸ List.mem_map_of_mem (f := (·.1)) hq)
 
-theorem mem_of_mem_selectLast {ms : List (List Char × Value)} {p : List Char × Value}
-    (h : p ∈ selectLast ms) : p ∈ ms := by
+theorem selectLast_sublist {α β : Type} [DecidableEq α] (ms : List (α × β)) : (selectLast ms).Sublist ms := by
   induction ms with
-  | nil => cases h
+  | nil => exact .slnil
   | cons q ms ih =>
-    unfold selectLast at h
-    split at h
-    · exact List.mem_cons_of_mem _ (ih h)
-    · rcases List.mem_cons.mp h with rfl | h
-      · exact List.mem_cons_self
-      · exact List.mem_cons_of_mem _ (ih h)
+    unfold selectLast
+    split
+    · exact .cons _ ih
+    · exact .cons_cons _ ih
 
-theorem nodup_names_selectLast (ms : List (List Char × Value)) :
+theorem mem_of_mem_selectLast {α β : Type} [DecidableEq α] {ms : List (α × β)} {p : α × β}
+    (h : p ∈ selectLast ms) : p ∈ ms :=
+  (selectLast_sublist ms).mem h
+
+theorem nodup_names_selectLast {α β : Type} [DecidableEq α] (ms : List (α × β)) :
     (names (selectLast ms)).Nodup := by
   induction ms with
   | nil => exact List.nodup_nil
@@ -188,7 +191,7 @@ theorem nodup_names_selectLast (ms : List (List Char × Value)) :
       obtain ⟨q, hq, hq1⟩ := List.mem_map.mp hmem
       exact List.mem_map.mpr ⟨q, mem_of_mem_selectLast hq, hq1⟩
 
-theorem selectLast_eq_self {ms : List (List Char × Value)} (h : (names ms).Nodup) :
+theorem selectLast_eq_self {α β : Type} [DecidableEq α] {ms : List (α × β)} (h : (names ms).Nodup) :
     selectLast ms = ms := by
   induction ms with
   | nil => rfl
@@ -275,14 +278,14 @@ theorem LoneSurrogates.sameUnits_iff_of_reject {us vs : List UInt16} {s t : List
     sameUnits us vs = true ↔ s = t := by
   rw [reject_apply_iff.mp hs, reject_apply_iff.mp ht, sameUnits_utf16String]
 
-theorem RepeatedNames.apply_of_nodup (r : RepeatedNames) {ms : List (List Char × Value)}
+theorem RepeatedNames.apply_of_nodup {α β : Type} [DecidableEq α] (r : RepeatedNames) {ms : List (α × β)}
     (h : (names ms).Nodup) : r.apply ms = some ms := by
   cases r with
   | reject => exact ite_eq_left h
   | keepFirst => exact congrArg some (Value.selectFirst_eq_self h)
   | keepLast => exact congrArg some (Value.selectLast_eq_self h)
 
-theorem RepeatedNames.reject_apply_iff {ms ms' : List (List Char × Value)} :
+theorem RepeatedNames.reject_apply_iff {α β : Type} [DecidableEq α] {ms ms' : List (α × β)} :
     reject.apply ms = some ms' ↔ ms = ms' ∧ (names ms').Nodup := by
   rw [apply]
   split
@@ -291,8 +294,8 @@ theorem RepeatedNames.reject_apply_iff {ms ms' : List (List Char × Value)} :
   · rename_i h
     exact ⟨fun e => (nomatch e), fun ⟨e, h'⟩ => absurd (e ▸ h') h⟩
 
-theorem RepeatedNames.apply_nodup {r : RepeatedNames} {ms ms' : List (List Char × Value)}
-    (h : r.apply ms = some ms') : (names ms').Nodup ∧ ∀ p ∈ ms', p ∈ ms := by
+theorem RepeatedNames.apply_nodup {α β : Type} [DecidableEq α] {r : RepeatedNames}
+    {ms ms' : List (α × β)} (h : r.apply ms = some ms') : (names ms').Nodup ∧ ∀ p ∈ ms', p ∈ ms := by
   cases r with
   | reject =>
     obtain ⟨rfl, h⟩ := reject_apply_iff.mp h
@@ -303,6 +306,13 @@ theorem RepeatedNames.apply_nodup {r : RepeatedNames} {ms ms' : List (List Char 
   | keepLast =>
     cases h
     exact ⟨Value.nodup_names_selectLast _, fun _ => Value.mem_of_mem_selectLast⟩
+
+theorem RepeatedNames.apply_sublist {α β : Type} [DecidableEq α] {r : RepeatedNames} {ms ms' : List (α × β)}
+    (h : r.apply ms = some ms') : ms'.Sublist ms := by
+  cases r with
+  | reject => exact (reject_apply_iff.mp h).1 ▸ List.Sublist.refl _
+  | keepFirst => cases h; exact Value.selectFirst_sublist _
+  | keepLast => cases h; exact Value.selectLast_sublist _
 
 namespace Content
 

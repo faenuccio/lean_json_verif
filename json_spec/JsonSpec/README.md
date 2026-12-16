@@ -189,6 +189,24 @@ core proves about strings applies.
   names is immaterial (`Value.equiv_of_perm`).
 * *Numbers* (`Proofs/Decimal.lean`, `Proofs/Number.lean`, `Proofs/Properties.lean`). Decimals that denote the same number
   are equal (`Decimal.toRat_inj`), and every decimal is denoted by a number text (`exists_numberText`).
+* *Parsers and generators* (`Proofs/Conformance.lean`; the definitions are in `Spec/Treatment.lean`,
+  `Spec/DeclaredLimits.lean` and `Spec/Conformance.lean`). Two conforming parsers with the same declaration agree
+  on every JSON text that both accept (`Parser.Conforms.agree`); without limits and extensions the texts that are
+  accepted are determined (`Parser.Conforms.accepted_iff`); a parser may declare narrower limits than it has
+  (`Parser.Conforms.narrow`). If a parser that refuses lone surrogates and repeated names accepts a JSON text, every
+  other that accepts it reads it in the same way, up to rounding (`Parser.Conforms.agree_of_strict`). What a conforming generator
+  writes is read back as the same datum (`roundTrip`, `roundTrip_rounded`, `roundTrip_binary64`), and what is
+  read and then written says the same (`rewrite`). If the data are read as values, what is returned is the value
+  that the policy gives (`Parser.Conforms.value`). Every declaration can be satisfied, if each number within its
+  limits can be rounded (`exists_parser_conforms`, `exists_generator_conforms`), and for exact numbers by parsers
+  that can be run (`referenceParse_conforms`, `referenceParseBytes_conforms`). Programs that do not conform are
+  in `Tests/Conformance.lean`.
+* *Rounding to binary64* (`Proofs/Binary64.lean`; the definition is in `Related/Interoperability.lean`). A number
+  within the range of binary64 is rounded to exactly one number (`exists_roundsToBinary64`,
+  `RoundsToBinary64.unique`), and a number of the format to itself (`roundsToBinary64_self_iff`).
+* *The numbers of a text* (`Proofs/Numerals.lean`). The function `numerals`, by which limits on numbers are stated,
+  returns exactly the numbers of a JSON text, as written and in order (`numerals_denote`). The limits that the
+  grammar carries are a case of declared limits (`jsonText_limits_iff`).
 * *Interoperability* (`Proofs/Interoperability.lean`). The RFC's advice on numbers, which is not part of the
   grammar: the integers in [-(2^53)+1, 2^53-1] (`Decimal.IsInteroperableInteger`) are rounded to
   themselves by software that uses IEEE 754 binary64, the double-precision format of the standard for

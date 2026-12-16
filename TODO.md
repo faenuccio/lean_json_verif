@@ -104,8 +104,8 @@ conform. The specification is a package of its own, without dependencies (PR #4)
 
 **State** (reviewed clause by clause in December 2026). The definitions are right: no text was
 found that is wrongly accepted, wrongly rejected or given a wrong number. Every text has exactly one
-meaning, and the choices that software makes are named policies. The definitions are not yet complete:
-most limits, and what it means for a parser or generator to conform, are missing.
+meaning, and the choices that software makes are named policies. Limits, and what it means for a parser or
+generator to conform, are defined too (item 6).
 
 **Roadmap**, one pull request each, in this order:
 
@@ -116,7 +116,7 @@ most limits, and what it means for a parser or generator to conform, are missing
 | 3 (done) | **One meaning per text.** Strings as UTF-16 code units, objects with all their members; rejecting, keeping the last member, and so on are named policies applied afterwards | Every text has exactly one meaning; the strict reading is one of the policies, and the parser that misread a lone surrogate no longer satisfies T1 |
 | 4 (done) | **Layout.** Definitions to be trusted, checker, and proofs in separate places, as the challenge files of PR 8 need them | Files have moved, nothing else has changed |
 | 5 (done) | **Bytes** (§8.1). UTF-8 and the byte order mark | The 25 corpus files that were skipped are tested |
-| 6 | **Limits and conformance** (§9, §10). What a conforming parser and generator are, and what they guarantee together | The known bad parsers do not conform, or only by declaring what they do |
+| 6 (done) | **Limits and conformance** (§9, §10). What a conforming parser and generator are, and what they guarantee together | The known bad parsers do not conform, or only by declaring what they do |
 | 6b | **One text to audit.** The meaning of each rule written beside the transcribed rule of the RFC (see below); the relations remain as a tool, proved equivalent | An auditor compares one file with the RFC, for validity and meaning |
 | 7 | **The library.** A proof that `JsonLib`, as it is, conforms; nothing is added to it, since stage B replaces it | The definition of conformance has been tried on a real library |
 | 8 | **Refinement of the repository.** What has been proved, stated in one place and checked independently (see below); documents brought into line | A reader finds every claim in one short file, and CI compares it with the proofs |
@@ -167,13 +167,12 @@ beside it. What was found while doing item 3:
   which are not part of the grammar, would have to be stated apart from it; item 6 redesigns them, so the
   change is best made with that item or directly after it, and before the final audit.
 
-**Policies, for item 6.** `JSON.parse` of JavaScript and the module `json` of Python keep lone surrogates and
-keep only the last of repeated names. Neither a `Policy` nor the `Content` itself describes them. Apply
-the rule for repeated names to the content, as a function `Content → Option Content` that compares names
-as code units, before lone surrogates are treated. This describes such software without a second type of
-values, and no member is then lost because two names became equal by replacement. Item 6 also defines what
-conformance to a policy is; the docstring of `HasValue` says what to observe (the policy is fixed before
-the texts are quantified over, and completeness is stated for the texts that have a value under it).
+**Policies and conformance** (item 6, done). A `Treatment` applies the two choices, on lone surrogates and on
+repeated names, to the content itself and compares names as code units. So one definition of a conforming
+parser covers trees, documents that keep everything, and software such as `JSON.parse` of JavaScript (if it
+refuses numbers that it would turn into an infinity). A parser that declares nothing returns all that the text
+says; a generator that declares nothing writes neither lone surrogates nor repeated names. Left to item 6b: when the limits leave the grammar, `DeclaredLimits` takes the name `Limits`; the theorem
+`jsonText_limits_iff` says that nothing is lost.
 
 **What exactly has been proved: `Challenge.lean`** (PR 8). A file states the main theorems, each with
 `sorry` for its proof, importing only the definitions that have to be trusted. `lake comparator`,

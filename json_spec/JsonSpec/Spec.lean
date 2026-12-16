@@ -27,6 +27,13 @@ What a sequence of bytes says:
 10. `JsonSpec.Spec.Bytes`: the encoding in UTF-8, the 8-bit Unicode Transformation Format, and the byte order
     mark (§8.1); `JsonBytes`, `HasValueBytes`.
 
+What parsers and generators are:
+
+11. `JsonSpec.Spec.Treatment`: what software returns for a text, as a content;
+12. `JsonSpec.Spec.DeclaredLimits`: the limits that an implementation may set (§9);
+13. `JsonSpec.Spec.Conformance`: conforming parsers (§9) and generators (§10); `Parser.Conforms`,
+    `Generator.Conforms`.
+
 Every file uses only files that precede it. A few of the docstrings name theorems, which are proved in
 `JsonSpec/Proofs/`; the main ones are collected in `JsonSpec.Theorems`.
 
@@ -46,5 +53,8 @@ public import JsonSpec.Spec.Grammar
 public import JsonSpec.Spec.Value
 public import JsonSpec.Spec.Policy
 public import JsonSpec.Spec.Bytes
+public import JsonSpec.Spec.Treatment
+public import JsonSpec.Spec.DeclaredLimits
+public import JsonSpec.Spec.Conformance
 
 @[expose] public section

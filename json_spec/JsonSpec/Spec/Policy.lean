@@ -21,7 +21,8 @@ the same value under every policy (`Content.value?_of_strict`, in `JsonSpec.Proo
 returns the content itself. Other software does something in between. `JSON.parse` of JavaScript and
 the module `json` of Python keep lone surrogates in strings and names, but of the members with the
 same name only the last: this is neither a `Policy`, whose values have strings of characters, nor the
-content. Such software can be described by another function of the `Content`.
+content. Such software is described by a `Treatment` (`JsonSpec.Spec.Treatment`), which makes the same choices
+on the content itself.
 
 **The order of the two steps, and a danger.** The strings are interpreted first, names included, and
 the names are compared afterwards; this is why the names of a value are always distinct. When lone
@@ -83,20 +84,20 @@ def LoneSurrogates.apply : LoneSurrogates → List UInt16 → Option (List Char)
   | .replace, us => some ((characters us).map (·.getD '\uFFFD'))
 
 /-- The members that are the first with their name. -/
-def selectFirst : List (List Char × Value) → List (List Char × Value)
+def selectFirst {α β : Type} [DecidableEq α] : List (α × β) → List (α × β)
   | [] => []
   | p :: ms => p :: (selectFirst ms).filter (·.1 ≠ p.1)
 
 /-- The members that are the last with their name, each in its own place. JavaScript puts the last value in
 the place of the first member with the name instead; the order is immaterial, and values are to be
 compared up to `Value.Equiv`, which disregards it. -/
-def selectLast : List (List Char × Value) → List (List Char × Value)
+def selectLast {α β : Type} [DecidableEq α] : List (α × β) → List (α × β)
   | [] => []
   | p :: ms => if p.1 ∈ names ms then selectLast ms else p :: selectLast ms
 
 /-- The members of an object, given those of the text. -/
-def RepeatedNames.apply : RepeatedNames → List (List Char × Value) →
-    Option (List (List Char × Value))
+def RepeatedNames.apply {α β : Type} [DecidableEq α] : RepeatedNames → List (α × β) →
+    Option (List (α × β))
   | .reject, ms => if (names ms).Nodup then some ms else none
   | .keepFirst, ms => some (selectFirst ms)
   | .keepLast, ms => some (selectLast ms)
@@ -136,7 +137,8 @@ end
 the value `v` to what it says. For each policy there is at most one such value
 (`HasValue.unique`, in `JsonSpec.Proofs.Complete`).
 
-**Stating that a parser is right.** Fix the policy `p` and the limits `L` first, and then quantify over the
+**Stating that a parser is right.** This is done by `Parser.Conforms` (`JsonSpec.Spec.Conformance`). Whoever
+states it directly in terms of `HasValue` has to observe the following. Fix the policy `p` and the limits `L` first, and then quantify over the
 texts: if the policy may depend on the text, the parser may choose one for each text anew. *Soundness*:
 whatever the parser accepts has a value under `p`, and the parser returns it, up to `Value.Equiv`.
 *Completeness*: the parser accepts every `cs` with `∃ v, HasValue p L cs v`. For a policy that refuses
