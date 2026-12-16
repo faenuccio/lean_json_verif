@@ -6,21 +6,29 @@ the relation `JsonSpec.NumberText` of RFC 8259 §6 (RFC: Request for Comments, t
 IETF, the Internet Engineering Task Force, in which the JSON standard is published; JSON:
 JavaScript Object Notation). The main results are
 
-* `num_sound`: whenever `num` succeeds, the text it consumed is a `number` production within the
-  implementation limits `implLimits`, and the decimal it denotes is *exactly*
-  `⟨mantissa, exponent⟩` of the returned `JsonLib.JsonNumber` (equality, not `Decimal.Equiv`);
-* `num_complete`: on a `number` production within the limits, followed by a text that begins with
-  a delimiter (`JsonSpec.Delimited`: nothing, whitespace, `,`, `]` or `}`), `num` succeeds,
-  consumes exactly the production and returns exactly the denoted decimal.
+* `num_exact`: whenever `num` succeeds, the text it consumed is a `number` production within the
+  implementation limits `implLimits`, and the `JsonLib.JsonNumber` returned is *exactly* the one that
+  `numberOfParts` forms from the sign, the digits and the exponent of that text;
+* `num_exact_complete`: on a `number` production within the limits, followed by a text that begins
+  with a delimiter (`JsonSpec.Delimited`: nothing, whitespace, `,`, `]` or `}`), `num` succeeds,
+  consumes exactly the production and returns exactly that number;
+* `num_sound` and `num_complete`: the same in terms of `JsonSpec.NumberText`, that is, for the
+  number denoted.
 
-The parser is exact because `numWithDecimals` computes `±(digits of int ++ frac)` with scale
-`|frac|`, that is `Decimal.ofParts neg int frac 0`, and `exponent` applies
+The first two say more than the last two. A `JsonLib.JsonNumber` is a pair of a mantissa and an
+exponent, and several pairs denote one number: for `1.0` the parser returns `⟨10, 1⟩`, not `⟨1, 0⟩`.
+The specification is not concerned with this difference, since `1.0` and `1` denote the same
+`JsonSpec.Decimal`. `numberOfParts` records which pair is returned, and `toDecimal_numberOfParts`
+proves that it denotes the number that the text denotes.
+
+The parser returns this pair because `numWithDecimals` computes `±(digits of int ++ frac)` with
+exponent `|frac|`, that is `numberOfParts neg int frac 0`, and `exponent` applies
 `JsonLib.JsonNumber.shiftr` (for `e-X`) or `JsonLib.JsonNumber.shiftl` (for `e+X`/`eX`), which are
-precisely the two arms of `Decimal.ofParts` (`ofParts_applyExp`, `applyExp_shiftr`,
+precisely the arms of `numberOfParts` (`numberOfParts_applyExp`, `applyExp_shiftr`,
 `applyExp_shiftl`); the truncated subtractions of `shiftl` match the case split
-`exp.toNat ≤ |frac|` of `ofParts`. The two limit checks of the code (`d > USize.size` in
+`exp.toNat ≤ |frac|`. The two limit checks of the code (`d > USize.size` in
 `numWithDecimals`, `n > maxExponent` in the non-negative branch of `exponent`) are exactly the
-hypotheses `hfracLimit` and `hexpLimit` of `NumberText.mk`.
+hypotheses `hfracLimit` and `hexpLimit` of `NumberParts.mk`.
 
 The side condition `Delimited` is needed because the parser is greedy: `1` followed by `e5`
 parses as `1e5`, and `12` followed by `3` as `123`.
@@ -50,7 +58,6 @@ meta import JsonSpec
 meta import JsonLib
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
-import all Init.Data.Nat.ToString
 import all Init.Data.Repr
 
 @[expose] public section
@@ -195,9 +202,7 @@ theorem numSign_greedy (cs : List Char) :
 theorem IsDigit19.isDigit {c : Char} (h : IsDigit19 c) : IsDigit c :=
   ⟨Char.le_trans (by decide) h.1, h.2⟩
 
-theorem digitsVal_eq (ds : List Char) : digitsVal ds = Nat.ofDigitChars 10 ds 0 := rfl
-
-@[simp] theorem digitsVal_zero : digitsVal ['0'] = 0 := by rw [digitsVal_eq]; rfl
+@[simp] theorem digitsVal_zero : digitsVal ['0'] = 0 := rfl
 
 theorem eq_cons_tail_of_head? {α : Type} {l : List α} {a : α} (h : l.head? = some a) :
     l = a :: l.tail := by
@@ -225,7 +230,8 @@ theorem nat_sound (cs : List Char) :
   · have h : cs = '0' :: cs.tail := eq_cons_tail_of_head? (a := '0') (by simp_all)
     exact ⟨['0'], by simpa using h, IntText.zero, rfl⟩
   · exact ⟨cs.takeWhile isDigitB, List.takeWhile_append_dropWhile.symm,
-      intText_takeWhile (c := ‹Char›) (by simp_all) (by simp_all [IsDigit19]), rfl⟩
+      intText_takeWhile (c := ‹Char›) (by simp_all) (by simp_all [IsDigit19]),
+      (digitsVal_eq_ofDigitChars _).symm⟩
 
 /-- Completeness of `nat`: on an `int` production followed by a text that does not begin with a
 digit, `nat` succeeds, consumes exactly the production and returns its value. -/
@@ -254,7 +260,7 @@ theorem nat_complete {int rest₀ : List Char} (h : IntText int)
     all_goals
       (intros
        try simp only [Bool.and_eq_true, decide_eq_true_eq, isDigit19_fold] at *
-       simp_all [digitsVal])
+       simp_all [digitsVal_eq_ofDigitChars])
 
 /-! ### Digit runs with a leading digit: the fraction and the exponent digits -/
 
@@ -283,7 +289,7 @@ theorem natNumDigits_sound (cs : List Char) :
   vcgen
   all_goals (intros; simp_all)
   exact ⟨cs.takeWhile isDigitB, List.takeWhile_append_dropWhile.symm,
-    takeWhile_isDigit_ne_nil' (by simp_all), all_isDigit_takeWhile cs, by simp [digitsVal]⟩
+    takeWhile_isDigit_ne_nil' (by simp_all), all_isDigit_takeWhile cs, by simp [digitsVal_eq_ofDigitChars]⟩
 
 /-- Completeness of `natNumDigits`. -/
 theorem natNumDigits_complete {ds rest₀ : List Char} (hne : ds ≠ [])
@@ -300,7 +306,7 @@ theorem natNumDigits_complete {ds rest₀ : List Char} (hne : ds ≠ [])
   vcgen
   all_goals
     (intros
-     simp_all [digitsVal, IsDigit])
+     simp_all [digitsVal_eq_ofDigitChars, IsDigit])
 
 /-- Soundness of `natMaybeZero`: it reads a nonempty run of digits. -/
 theorem natMaybeZero_sound (cs : List Char) :
@@ -311,7 +317,7 @@ theorem natMaybeZero_sound (cs : List Char) :
   vcgen
   all_goals (intros; simp_all)
   exact ⟨cs.takeWhile isDigitB, List.takeWhile_append_dropWhile.symm,
-    takeWhile_isDigit_ne_nil' (by simp_all), all_isDigit_takeWhile cs, by simp [digitsVal]⟩
+    takeWhile_isDigit_ne_nil' (by simp_all), all_isDigit_takeWhile cs, by simp [digitsVal_eq_ofDigitChars]⟩
 
 /-- Completeness of `natMaybeZero`. -/
 theorem natMaybeZero_complete {ds rest₀ : List Char} (hne : ds ≠ [])
@@ -328,29 +334,83 @@ theorem natMaybeZero_complete {ds rest₀ : List Char} (hne : ds ≠ [])
   vcgen
   all_goals
     (intros
-     simp_all [digitsVal, IsDigit])
+     simp_all [digitsVal_eq_ofDigitChars, IsDigit])
 
-/-! ### The decimal denoted by the parts -/
+/-! ### The number returned, in terms of the parts of the text -/
 
-theorem ofParts_zero (neg : Bool) (int frac : List Char) :
-    Decimal.ofParts neg int frac 0 =
+/-- The text `ns` is a `number` production within the limits `L`, with the minus sign `neg`, the
+integer digits `int`, the fraction digits `frac` (`[]` if there is no fraction) and the signed
+exponent `exp` (`0` if there is none). It is the part of `JsonSpec.NumberText` that concerns the
+text (`numberText_iff`). -/
+inductive NumberParts (L : Limits) : List Char → Bool → List Char → List Char → Int → Prop
+  | mk (neg : Bool) (int fracPart frac expPart : List Char) (exp : Int)
+      (hint : IntText int)
+      (hfrac : (fracPart = [] ∧ frac = []) ∨ FracText fracPart frac)
+      (hexp : (expPart = [] ∧ exp = 0) ∨ ExpText expPart exp)
+      (hfracLimit : Limits.within L.maxFrac frac.length)
+      (hexpLimit : 0 ≤ exp → Limits.within L.maxExp exp.toNat) :
+      NumberParts L ((if neg then ['-'] else []) ++ int ++ fracPart ++ expPart) neg int frac exp
+
+theorem numberText_iff {L : Limits} {ns : List Char} {d : Decimal} :
+    NumberText L ns d ↔ ∃ neg int frac exp, NumberParts L ns neg int frac exp ∧
+      d = Decimal.ofParts neg int frac exp := by
+  constructor
+  · rintro ⟨neg, int, fracPart, frac, expPart, exp, d, h₁, h₂, h₃, h₄, h₅, hvalue⟩
+    exact ⟨neg, int, frac, exp, ⟨neg, int, fracPart, frac, expPart, exp, h₁, h₂, h₃, h₄, h₅⟩,
+      Decimal.eq_ofParts_iff.mpr hvalue⟩
+  · rintro ⟨_, _, _, _, ⟨neg, int, fracPart, frac, expPart, exp, h₁, h₂, h₃, h₄, h₅⟩, rfl⟩
+    exact .ofParts _ _ _ _ _ _ h₁ h₂ h₃ h₄ h₅
+
+/-- The `JsonLib.JsonNumber` that the parser returns for a number text with these parts. The
+mantissa is `±(digits of int followed by those of frac)` and the exponent `|frac|`, shifted by the
+exponent of the text: `e-X` increases the exponent by `X`; `e+X` with `X ≤ |frac|` decreases it by
+`X`; `e+X` with `X > |frac|` multiplies the mantissa by `10^(X − |frac|)` and makes the exponent `0`.
+So the digits are kept as they are written: `1.0` gives `⟨10, 1⟩`, and `1e3` gives `⟨1000, 0⟩`. -/
+def numberOfParts (neg : Bool) (int frac : List Char) (exp : Int) : JsonLib.JsonNumber :=
+  let n : Int := digitsVal (int ++ frac)
+  let m : Int := if neg then -n else n
+  let f := frac.length
+  if exp ≤ 0 then ⟨m, f + (-exp).toNat⟩
+  else if exp.toNat ≤ f then ⟨m, f - exp.toNat⟩
+  else ⟨m * (10 : Int) ^ (exp.toNat - f), 0⟩
+
+/-- The number returned denotes what the text denotes. -/
+theorem toDecimal_numberOfParts (neg : Bool) (int frac : List Char) (exp : Int) :
+    (numberOfParts neg int frac exp).toDecimal = Decimal.ofParts neg int frac exp := by
+  unfold numberOfParts Decimal.ofParts JsonLib.JsonNumber.toDecimal
+  simp only
+  split
+  · congr 1
+    simp only
+    omega
+  · split
+    · congr 1
+      simp only
+      omega
+    · rw [Decimal.normalize_mul_ten_pow]
+      congr 1
+      simp only
+      omega
+
+theorem numberOfParts_zero (neg : Bool) (int frac : List Char) :
+    numberOfParts neg int frac 0 =
       ⟨if neg then -(digitsVal (int ++ frac) : Int) else (digitsVal (int ++ frac) : Int),
         frac.length⟩ := by
-  unfold Decimal.ofParts
+  unfold numberOfParts
   simp
 
-theorem ofParts_neg (neg : Bool) (int frac : List Char) (k : Nat) :
-    Decimal.ofParts neg int frac (-(k : Int)) =
-      ⟨(Decimal.ofParts neg int frac 0).mantissa,
-        (Decimal.ofParts neg int frac 0).scale + k⟩ := by
-  unfold Decimal.ofParts
+theorem numberOfParts_neg (neg : Bool) (int frac : List Char) (k : Nat) :
+    numberOfParts neg int frac (-(k : Int)) =
+      ⟨(numberOfParts neg int frac 0).mantissa,
+        (numberOfParts neg int frac 0).exponent + k⟩ := by
+  unfold numberOfParts
   simp
 
-theorem ofParts_pos (neg : Bool) (int frac : List Char) (k : Nat) :
-    Decimal.ofParts neg int frac (k : Int) =
-      ⟨(Decimal.ofParts neg int frac 0).mantissa * ((10 ^ (k - frac.length) : Nat) : Int),
+theorem numberOfParts_pos (neg : Bool) (int frac : List Char) (k : Nat) :
+    numberOfParts neg int frac (k : Int) =
+      ⟨(numberOfParts neg int frac 0).mantissa * ((10 ^ (k - frac.length) : Nat) : Int),
         frac.length - k⟩ := by
-  unfold Decimal.ofParts
+  unfold numberOfParts
   by_cases h : (k : Int) ≤ 0
   · have hk : k = 0 := by omega
     subst hk
@@ -360,11 +420,6 @@ theorem ofParts_pos (neg : Bool) (int frac : List Char) (k : Nat) :
     · simp [h', Nat.sub_eq_zero_of_le h']
     · simp [h', Nat.sub_eq_zero_of_le (Nat.le_of_lt (Nat.lt_of_not_le h'))]
 
-theorem digitsVal_append (a b : List Char) :
-    digitsVal (a ++ b) = 10 ^ b.length * digitsVal a + digitsVal b := by
-  unfold digitsVal
-  rw [Nat.ofDigitChars_append, Nat.ofDigitChars_eq_ofDigitChars_zero]
-
 /-! ### `[ minus ] int [ frac ]` -/
 
 theorem numWithDecimals_sound (cs : List Char) :
@@ -373,7 +428,7 @@ theorem numWithDecimals_sound (cs : List Char) :
           cs = (if neg then ['-'] else []) ++ int ++ fracPart ++ rest it' ∧
           IntText int ∧ ((fracPart = [] ∧ frac = []) ∨ FracText fracPart frac) ∧
           frac.length ≤ USize.size ∧
-          (⟨r.mantissa, r.exponent⟩ : Decimal) = Decimal.ofParts neg int frac 0;
+          r = numberOfParts neg int frac 0;
             fun _ _ => True⦄ := by
   unfold numWithDecimals
   vcgen [nat_sound, natNumDigits_sound]
@@ -381,9 +436,9 @@ theorem numWithDecimals_sound (cs : List Char) :
   · obtain ⟨hIT, -⟩ := ‹IntText _ ∧ _›
     rcases ‹(cs.head? = some '-' ∧ _) ∨ _› with ⟨hm, rfl, hr⟩ | ⟨hm, rfl, hr⟩
     · exact Or.inr ⟨_, [], by rw [hr]; simpa using eq_cons_tail_of_head? hm, hIT, [],
-        Or.inl ⟨rfl, rfl⟩, by simp, by simp [ofParts_zero, JsonLib.JsonNumber.fromInt]⟩
+        Or.inl ⟨rfl, rfl⟩, by simp, by simp [numberOfParts_zero, JsonLib.JsonNumber.fromInt]⟩
     · exact Or.inl ⟨_, [], by simp [hr], hIT, [], Or.inl ⟨rfl, rfl⟩, by simp,
-        by simp [ofParts_zero, JsonLib.JsonNumber.fromInt]⟩
+        by simp [numberOfParts_zero, JsonLib.JsonNumber.fromInt]⟩
   · obtain ⟨int, hi, hIT, rfl⟩ := ‹∃ int, _ = int ++ _ ∧ IntText int ∧ _›
     obtain ⟨ds, hd, hne, hdig, rfl, rfl⟩ := ‹∃ ds, _ = ds ++ _ ∧ ¬ds = [] ∧ _›
     have h4 := eq_cons_tail_of_head? ‹_ ∧ (_ : List Char).head? = some '.'›.2
@@ -395,19 +450,19 @@ theorem numWithDecimals_sound (cs : List Char) :
       · have hc : cs = '-' :: cs.tail := eq_cons_tail_of_head? hm
         rw [← hr, hi] at hc
         simpa using hc
-      · simp [mantissa', ofParts_zero, digitsVal_append, Int.mul_comm]
+      · simp [mantissa', numberOfParts_zero, digitsVal_append]
     · refine Or.inl ⟨int, '.' :: ds, ?_, hIT, ds, Or.inr ⟨rfl, hne, hdig⟩, hlim', ?_⟩
       · rw [← hr, hi]
         simp
-      · simp [mantissa', ofParts_zero, digitsVal_append, Int.mul_comm]
+      · simp [mantissa', numberOfParts_zero, digitsVal_append]
   · obtain ⟨int, hi, hIT, rfl⟩ := ‹∃ int, _ = int ++ _ ∧ IntText int ∧ _›
     rcases ‹(cs.head? = some '-' ∧ _) ∨ _› with ⟨hm, rfl, hr⟩ | ⟨hm, rfl, hr⟩
     · refine Or.inr ⟨int, [], ?_, hIT, [], Or.inl ⟨rfl, rfl⟩, by simp,
-        by simp [ofParts_zero, JsonLib.JsonNumber.fromInt]⟩
+        by simp [numberOfParts_zero, JsonLib.JsonNumber.fromInt]⟩
       rw [List.nil_append, ← hi, hr]
       simpa using eq_cons_tail_of_head? hm
     · refine Or.inl ⟨int, [], ?_, hIT, [], Or.inl ⟨rfl, rfl⟩, by simp,
-        by simp [ofParts_zero, JsonLib.JsonNumber.fromInt]⟩
+        by simp [numberOfParts_zero, JsonLib.JsonNumber.fromInt]⟩
       rw [List.nil_append, ← hi, hr]
 
 theorem IntText.head_isDigit {int : List Char} (h : IntText int) :
@@ -425,7 +480,7 @@ theorem numWithDecimals_complete {neg : Bool} {int fracPart frac after : List Ch
     ⦃fun it => rest it = (if neg then ['-'] else []) ++ int ++ fracPart ++ after⦄
       numWithDecimals
       ⦃fun r it' => rest it' = after ∧
-          (⟨r.mantissa, r.exponent⟩ : Decimal) = Decimal.ofParts neg int frac 0⦄ := by
+          r = numberOfParts neg int frac 0⦄ := by
   obtain ⟨c0, hc0, hc0d⟩ := IntText.head_isDigit hint
   have hc0' : c0 ≠ '-' := by intro h; rw [h] at hc0d; exact absurd hc0d (by decide)
   have hintne : int ≠ [] := by intro h; rw [h] at hc0; simp at hc0
@@ -435,7 +490,7 @@ theorem numWithDecimals_complete {neg : Bool} {int fracPart frac after : List Ch
     cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append, List.append_nil] <;>
       vcgen (errorOnMissingSpec := false) [hn] <;>
       (all_goals (intros; simp_all))
-    all_goals simp [ofParts_zero, JsonLib.JsonNumber.fromInt]
+    all_goals simp [numberOfParts_zero, JsonLib.JsonNumber.fromInt]
   · have hdotrest : ∀ c, ('.' :: (frac ++ after)).head? = some c → ¬ IsDigit c := by
       intro c hc
       simp only [List.head?_cons, Option.some.injEq] at hc
@@ -451,42 +506,42 @@ theorem numWithDecimals_complete {neg : Bool} {int fracPart frac after : List Ch
         | omega
         -- the fraction begins with `.`, so the other branch of the test `c = '.'` is impossible
         | exact absurd ‹_ ∧ '.' = c›.2.symm ‹¬c = '.'›
-        | simp [ofParts_zero, digitsVal_append, Int.mul_comm]
+        | simp [numberOfParts_zero, digitsVal_append]
 
 /-! ### The exponent part -/
 
-/-- The effect of an exponent part of value `exp` on the decimal read so far. This is exactly
+/-- The effect of an exponent part of value `exp` on the number read so far. This is exactly
 what `JsonLib.JsonNumber.shiftr` (for `exp ≤ 0`) and `JsonLib.JsonNumber.shiftl` (for `exp > 0`) do. -/
-def applyExp (d : Decimal) (exp : Int) : Decimal :=
-  if exp ≤ 0 then ⟨d.mantissa, d.scale + (-exp).toNat⟩
-  else ⟨d.mantissa * ((10 ^ (exp.toNat - d.scale) : Nat) : Int), d.scale - exp.toNat⟩
+def applyExp (d : JsonLib.JsonNumber) (exp : Int) : JsonLib.JsonNumber :=
+  if exp ≤ 0 then ⟨d.mantissa, d.exponent + (-exp).toNat⟩
+  else ⟨d.mantissa * ((10 ^ (exp.toNat - d.exponent) : Nat) : Int), d.exponent - exp.toNat⟩
 
-theorem ofParts_applyExp (neg : Bool) (int frac : List Char) (exp : Int) :
-    Decimal.ofParts neg int frac exp = applyExp (Decimal.ofParts neg int frac 0) exp := by
-  have hscale : (Decimal.ofParts neg int frac 0).scale = frac.length := by rw [ofParts_zero]
+theorem numberOfParts_applyExp (neg : Bool) (int frac : List Char) (exp : Int) :
+    numberOfParts neg int frac exp = applyExp (numberOfParts neg int frac 0) exp := by
+  have hexponent : (numberOfParts neg int frac 0).exponent = frac.length := by rw [numberOfParts_zero]
   unfold applyExp
   rcases (by omega : exp ≤ 0 ∨ 0 < exp) with h | h
   · obtain ⟨k, rfl⟩ : ∃ k : Nat, exp = -(k : Int) := ⟨(-exp).toNat, by omega⟩
-    rw [ofParts_neg, hscale]
+    rw [numberOfParts_neg, hexponent]
     have hc : -(k : Int) ≤ 0 := by omega
     simp [hc]
   · obtain ⟨k, rfl⟩ : ∃ k : Nat, exp = (k : Int) := ⟨exp.toNat, by omega⟩
-    rw [ofParts_pos, hscale]
+    rw [numberOfParts_pos, hexponent]
     have hc : ¬ ((k : Int) ≤ 0) := by omega
     have hk : k ≠ 0 := by omega
     simp [hk]
 
 theorem applyExp_shiftr (v : JsonLib.JsonNumber) (n : Nat) :
-    (⟨(v.shiftr n).mantissa, (v.shiftr n).exponent⟩ : Decimal) =
-      applyExp ⟨v.mantissa, v.exponent⟩ (-(n : Int)) := by
+    v.shiftr n =
+      applyExp v (-(n : Int)) := by
   obtain ⟨m, e⟩ := v
   unfold applyExp JsonLib.JsonNumber.shiftr
   have hc : -(n : Int) ≤ 0 := by omega
   simp [hc]
 
 theorem applyExp_shiftl (v : JsonLib.JsonNumber) (n : Nat) :
-    (⟨(v.shiftl n).mantissa, (v.shiftl n).exponent⟩ : Decimal) =
-      applyExp ⟨v.mantissa, v.exponent⟩ (n : Int) := by
+    v.shiftl n =
+      applyExp v (n : Int) := by
   obtain ⟨m, e⟩ := v
   unfold applyExp JsonLib.JsonNumber.shiftl
   by_cases h : n = 0
@@ -494,7 +549,7 @@ theorem applyExp_shiftl (v : JsonLib.JsonNumber) (n : Nat) :
   · have hc : ¬ ((n : Int) ≤ 0) := by omega
     simp [h]
 
-theorem applyExp_zero (d : Decimal) : applyExp d 0 = d := by
+theorem applyExp_zero (d : JsonLib.JsonNumber) : applyExp d 0 = d := by
   unfold applyExp
   simp
 
@@ -515,7 +570,7 @@ theorem exponent_sound (value : JsonLib.JsonNumber) (cs : List Char) :
           cs = expPart ++ rest it' ∧
           ((expPart = [] ∧ exp = 0) ∨ ExpText expPart exp) ∧
           (0 ≤ exp → exp.toNat ≤ JsonLib.JsonNumber.maxExponent) ∧
-          (⟨r.mantissa, r.exponent⟩ : Decimal) = applyExp ⟨value.mantissa, value.exponent⟩ exp;
+          r = applyExp value exp;
             fun _ _ => True⦄ := by
   unfold exponent
   vcgen [natMaybeZero_sound]
@@ -559,8 +614,8 @@ theorem exponent_complete (value : JsonLib.JsonNumber) {expPart after : List Cha
     (hafter : ∀ c, after.head? = some c → ¬ IsDigit c ∧ c ≠ 'e' ∧ c ≠ 'E') :
     ⦃fun it => rest it = expPart ++ after⦄ exponent value
       ⦃fun r it' => rest it' = after ∧
-          (⟨r.mantissa, r.exponent⟩ : Decimal) =
-            applyExp ⟨value.mantissa, value.exponent⟩ exp⦄ := by
+          r =
+            applyExp value exp⦄ := by
   have hafter' : ∀ c, after.head? = some c → ¬ IsDigit c := fun c hc => (hafter c hc).1
   unfold exponent
   rcases hexp with ⟨rfl, rfl⟩ | hE
@@ -594,12 +649,15 @@ theorem exponent_complete (value : JsonLib.JsonNumber) {expPart after : List Cha
 
 /-! ### `number = [ minus ] int [ frac ] [ exp ]` -/
 
-/-- Soundness of `num`: what it consumes is a `number` production within the implementation
-limits, denoting exactly the decimal `⟨mantissa, exponent⟩` returned. -/
-theorem num_sound (cs : List Char) :
+/-- **The number returned by the parser**, exactly: what `num` consumes is a `number` production
+within the implementation limits, and the mantissa and exponent returned are those that
+`numberOfParts` forms from its parts. -/
+theorem num_exact (cs : List Char) :
     ⦃fun it => rest it = cs⦄ num
-      ⦃fun n it' => ∃ ns, cs = ns ++ rest it' ∧
-        NumberText Verif.implLimits ns ⟨n.mantissa, n.exponent⟩; fun _ _ => True⦄ := by
+      ⦃fun n it' => ∃ (ns : List Char) (neg : Bool) (int frac : List Char) (exp : Int),
+        cs = ns ++ rest it' ∧
+        NumberParts Verif.implLimits ns neg int frac exp ∧ n = numberOfParts neg int frac exp;
+        fun _ _ => True⦄ := by
   unfold num
   vcgen [numWithDecimals_sound, exponent_sound]
   all_goals (intros)
@@ -607,12 +665,25 @@ theorem num_sound (cs : List Char) :
   obtain ⟨neg, int, fracPart, frac, hcs, hint, hfrac, hlim, hval⟩ :=
     ‹∃ (neg : Bool) (int fracPart frac : List Char), _›
   obtain ⟨expPart, exp, hcs', hexp, hlimE, hval'⟩ := ‹∃ (expPart : List Char) (exp : Int), _›
-  refine ⟨(if neg then ['-'] else []) ++ int ++ fracPart ++ expPart, ?_, ?_⟩
+  refine ⟨(if neg then ['-'] else []) ++ int ++ fracPart ++ expPart, neg, int, frac, exp, ?_,
+    ⟨neg, int, fracPart, frac, expPart, exp, hint, hfrac, hexp, Limits.within_some.2 hlim,
+      fun h => Limits.within_some.2 (hlimE h)⟩, ?_⟩
   · rw [← h0, hcs, hcs']
     simp only [List.append_assoc]
-  · have hnt := NumberText.mk (L := Verif.implLimits) neg int fracPart frac expPart exp
-      hint hfrac hexp (Limits.within_some.2 hlim) (fun h => Limits.within_some.2 (hlimE h))
-    rwa [hval', hval, ← ofParts_applyExp]
+  · rw [hval', hval, ← numberOfParts_applyExp]
+
+/-- Soundness of `num`: what it consumes is a `number` production within the implementation
+limits, denoting the number returned. -/
+theorem num_sound (cs : List Char) :
+    ⦃fun it => rest it = cs⦄ num
+      ⦃fun n it' => ∃ ns, cs = ns ++ rest it' ∧ NumberText Verif.implLimits ns n.toDecimal;
+        fun _ _ => True⦄ := by
+  vcgen [num_exact]
+  all_goals (intros)
+  · obtain ⟨ns, neg, int, frac, exp, hcs, hparts, rfl⟩ :=
+      ‹∃ (ns : List Char) (neg : Bool) (int frac : List Char) (exp : Int), _›
+    rw [‹rest _ = cs›] at hcs
+    exact ⟨ns, hcs, numberText_iff.mpr ⟨_, _, _, _, hparts, toDecimal_numberOfParts ..⟩⟩
 
 /-- A delimiter (`JsonSpec.Delimited`) is not a digit, `.`, `e` or `E`. -/
 theorem Delimited.head_not {rest₀ : List Char} (hd : Delimited rest₀) {c : Char}
@@ -637,12 +708,12 @@ theorem expPart_append_head {expPart rest₀ : List Char} {exp : Int}
       rcases he with rfl | rfl <;> exact ⟨by decide, by decide⟩
 
 /-- Completeness of `num`: on a `number` production within the implementation limits followed
-by a delimited text, `num` succeeds, consumes exactly the production and returns exactly the
-denoted decimal. -/
-theorem num_complete {ns rest₀ : List Char} {d : Decimal}
-    (h : NumberText Verif.implLimits ns d) (hd : Delimited rest₀) :
+by a delimited text, `num` succeeds, consumes exactly the production and returns exactly the number
+that `numberOfParts` forms from its parts. -/
+theorem num_exact_complete {ns rest₀ : List Char} {neg : Bool} {int frac : List Char} {exp : Int}
+    (h : NumberParts Verif.implLimits ns neg int frac exp) (hd : Delimited rest₀) :
     ⦃fun it => rest it = ns ++ rest₀⦄ num
-      ⦃fun n it' => rest it' = rest₀ ∧ n.mantissa = d.mantissa ∧ n.exponent = d.scale⦄ := by
+      ⦃fun n it' => rest it' = rest₀ ∧ n = numberOfParts neg int frac exp⦄ := by
   cases h with
   | mk neg int fracPart frac expPart exp hint hfrac hexp hfracLimit hexpLimit =>
     have hafterN : ∀ c, (expPart ++ rest₀).head? = some c → ¬ IsDigit c :=
@@ -660,18 +731,21 @@ theorem num_complete {ns rest₀ : List Char} {d : Decimal}
     all_goals (intros)
     · have h := ‹rest _ = _›
       simpa only [List.append_assoc] using h
-    · exact ‹rest _ = expPart ++ rest₀ ∧ _›.1
-    · exact ‹rest _ = rest₀ ∧ _›.1
-    all_goals
-      have h1 := ‹rest _ = expPart ++ rest₀ ∧ _›
-      have h3 := ‹rest _ = rest₀ ∧ _›
-      rw [h1.2, ← ofParts_applyExp] at h3
-    · exact congrArg Decimal.mantissa h3.2
-    · exact congrArg Decimal.scale h3.2
+    · exact (numberOfParts_applyExp ..).symm
+
+/-- Completeness of `num` in terms of the number denoted. -/
+theorem num_complete {ns rest₀ : List Char} {d : Decimal}
+    (h : NumberText Verif.implLimits ns d) (hd : Delimited rest₀) :
+    ⦃fun it => rest it = ns ++ rest₀⦄ num
+      ⦃fun n it' => rest it' = rest₀ ∧ n.toDecimal = d⦄ := by
+  obtain ⟨neg, int, frac, exp, hparts, rfl⟩ := numberText_iff.mp h
+  have hnum := num_exact_complete hparts hd
+  vcgen [hnum]
+  all_goals (intros; simp_all [toDecimal_numberOfParts])
 
 /-! ### Sanity checks
 
-The parser and `Decimal.ofParts` agree on the samples, by evaluation. -/
+The parser and `numberOfParts` agree on the samples, by evaluation. -/
 
 /-- The mantissa and exponent computed by `num` on a string, if it succeeds. -/
 private def evalNum (s : String) : Option (Int × Nat) :=
@@ -679,22 +753,22 @@ private def evalNum (s : String) : Option (Int × Nat) :=
   | .ok n => some (n.mantissa, n.exponent)
   | .error _ => none
 
-private def ofDecimal (d : Decimal) : Option (Int × Nat) := some (d.mantissa, d.scale)
+private def ofNumber (n : JsonLib.JsonNumber) : Option (Int × Nat) := some (n.mantissa, n.exponent)
 
 #guard evalNum "-0" == some (0, 0)
-#guard evalNum "-0" == ofDecimal (Decimal.ofParts true ['0'] [] 0)
+#guard evalNum "-0" == ofNumber (numberOfParts true ['0'] [] 0)
 #guard evalNum "1.500" == some (1500, 3)
-#guard evalNum "1.500" == ofDecimal (Decimal.ofParts false ['1'] ['5', '0', '0'] 0)
+#guard evalNum "1.500" == ofNumber (numberOfParts false ['1'] ['5', '0', '0'] 0)
 #guard evalNum "1.5e1" == some (15, 0)
-#guard evalNum "1.5e1" == ofDecimal (Decimal.ofParts false ['1'] ['5'] 1)
+#guard evalNum "1.5e1" == ofNumber (numberOfParts false ['1'] ['5'] 1)
 #guard evalNum "1.5e-1" == some (15, 2)
-#guard evalNum "1.5e-1" == ofDecimal (Decimal.ofParts false ['1'] ['5'] (-1))
+#guard evalNum "1.5e-1" == ofNumber (numberOfParts false ['1'] ['5'] (-1))
 #guard evalNum "0.00123" == some (123, 5)
-#guard evalNum "0.00123" == ofDecimal (Decimal.ofParts false ['0'] ['0', '0', '1', '2', '3'] 0)
+#guard evalNum "0.00123" == ofNumber (numberOfParts false ['0'] ['0', '0', '1', '2', '3'] 0)
 #guard evalNum "1e+00003" == some (1000, 0)
-#guard evalNum "1e+00003" == ofDecimal (Decimal.ofParts false ['1'] [] 3)
+#guard evalNum "1e+00003" == ofNumber (numberOfParts false ['1'] [] 3)
 #guard evalNum "1.25e5" == some (125000, 0)
-#guard evalNum "1.25e5" == ofDecimal (Decimal.ofParts false ['1'] ['2', '5'] 5)
+#guard evalNum "1.25e5" == ofNumber (numberOfParts false ['1'] ['2', '5'] 5)
 #guard evalNum "01" == some (0, 0)
 #guard evalNum "-" == none
 #guard evalNum "1." == none

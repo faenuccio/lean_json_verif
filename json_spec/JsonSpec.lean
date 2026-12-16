@@ -7,7 +7,8 @@ is decidable, further lemmas about the grammar (`JsonSpec.Lemmas`), and a few ex
 (`JsonSpec.Derivations`). It also contains the grammar of the RFC transcribed as it stands
 (`JsonSpec.Abnf`) with the proof that the derivation relations admit the same texts
 (`JsonSpec.AbnfEquiv`), and theorems that test the definitions against expectation
-(`JsonSpec.Properties`, `JsonSpec.Determinacy`). In the package directory `json_spec`, see
+(`JsonSpec.Properties`, `JsonSpec.Determinacy`), and the advice of the RFC on the numbers that
+implementations agree on (`JsonSpec.Interoperability`), which no other module uses. In the package directory `json_spec`, see
 `JsonSpec/README.md` for the correspondence between the definitions and the productions of the RFC,
 and `RFC8259-COVERAGE.md` for what is formalised of each statement of the RFC and what is not.
 
@@ -18,6 +19,7 @@ imports `JsonSpec` does not build them.
 module
 
 public import JsonSpec.Basic
+public import JsonSpec.Decimal
 public import JsonSpec.Value
 public import JsonSpec.Chars
 public import JsonSpec.Number
@@ -32,5 +34,6 @@ public import JsonSpec.Abnf
 public import JsonSpec.AbnfEquiv
 public import JsonSpec.Properties
 public import JsonSpec.Determinacy
+public import JsonSpec.Interoperability
 
 @[expose] public section

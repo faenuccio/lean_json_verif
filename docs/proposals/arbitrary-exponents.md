@@ -1,5 +1,9 @@
 # Proposal: arbitrary exponents for `JsonNumber`
 
+Done since, in PR #11: the `Decimal` of the specification is now coefficient · 10^exponent, with a
+signed exponent and in lowest terms. `⟨mantissa, scale⟩` and `Decimal.Equiv` below are the former
+definitions.
+
 Status: proposal, 2026-12-01. Scope: TODO.md §5 "Arbitrary exponents" and the open questions
 on numbers. Source read: `origin/master` (ccc5a5b). The grammar is called `JsonSpec` (package
 `json_spec`, PR #4). Its current definitions are in `JsonLib/Grammar/{Value,Number,Basic,Decide}.lean`.

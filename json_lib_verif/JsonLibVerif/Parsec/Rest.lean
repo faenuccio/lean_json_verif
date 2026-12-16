@@ -37,7 +37,6 @@ public import JsonLibVerif.Parsec.WP
 public import JsonSpec.Grammar
 import all Std.Internal.Parsec.String
 import all Std.Internal.Parsec.Basic
-import all Init.Data.Nat.ToString
 import all Init.Data.Repr
 
 @[expose] public section

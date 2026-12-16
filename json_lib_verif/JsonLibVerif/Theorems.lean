@@ -8,8 +8,8 @@ here.
 Reading guide.
 
 * **T1** `parse_sound`: whatever the parser accepts is a JSON text, within the implementation's
-  limits, denoting the value of the returned datum (in the liberal reading of the RFC, since the
-  parser admits unpaired surrogate escapes and repeated names). Its contrapositive **T1'**
+  limits, denoting exactly the value of the returned datum (in the liberal reading of the RFC, since
+  the parser admits unpaired surrogate escapes and repeated names). Its contrapositive **T1'**
   `parse_error_of_not_isJsonText` is the statement that the parser rejects every invalid text.
 * **T2** `parse_ok_of_isJsonText`: the parser accepts every JSON text within the limits.
 * **T3** `parse_equiv_of_strict`: on a text of the strict grammar, the parsed datum denotes the
@@ -19,6 +19,13 @@ Reading guide.
   which is how the limits in the statement are to be read.
 * **T5** `parse_compress`: printing and parsing back yields an equivalent datum, for every datum
   whose printed text fits the implementation's limits.
+* **The exact number**, `parse_number`: which mantissa and exponent the parser returns for a number.
+
+The value `j.toValue` of a datum contains its numbers as `JsonSpec.Decimal`, which has one element
+for each number, whereas `JsonLib.JsonNumber` has several: `1.0` is read as `⟨10, 1⟩` and `1` as
+`⟨1, 0⟩`. T1 to T5 speak of the number, and `parse_number` of the pair. The pair matters to users
+of the library, because `==` on `JsonLib.JsonNumber`, and so on `JsonLib.Json`, compares pairs: the
+results of parsing `1.0` and `1` are unequal there, although they denote one number.
 -/
 module
 
@@ -28,7 +35,6 @@ public import JsonLibVerif.Printer.Text
 public import JsonLibVerif.Parser.Value
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
-import all Init.Data.Nat.ToString
 import all Init.Data.Repr
 
 @[expose] public section
@@ -103,5 +109,16 @@ theorem parse_compress (j : JsonLib.Json) (hj : j.WF)
   have heqv := (parse_equiv_of_strict hv hj').trans heq
   rw [String.ofList_toList] at hj'
   exact ⟨j', hj', heqv⟩
+
+/-- **The exact number** that the parser returns. If `ns` is a number text within the limits, with
+the minus sign `neg`, the integer digits `int`, the fraction digits `frac` and the signed exponent
+`exp` (`NumberParts`), then parsing it, with whitespace around it or not, returns the pair of
+mantissa and exponent `numberOfParts neg int frac exp`; by `toDecimal_numberOfParts` this pair denotes
+the number that the text denotes. The numbers inside arrays and objects are read by the same
+function, `JsonLib.Json.Parser.num`, of which `num_exact` and `num_exact_complete` say the same. -/
+theorem parse_number {w₁ ns w₂ : List Char} {neg : Bool} {int frac : List Char} {exp : Int}
+    (hw₁ : Ws w₁) (hw₂ : Ws w₂) (h : NumberParts implLimits ns neg int frac exp) :
+    parse (String.ofList (w₁ ++ ns ++ w₂)) = .ok (.num (numberOfParts neg int frac exp)) :=
+  parse_number' hw₁ hw₂ h
 
 end Verif

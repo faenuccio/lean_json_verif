@@ -22,9 +22,8 @@ model of `JsonSpec.Value.inductionOn`. Three points deserve comment.
 * *Whitespace.* The productions `array` and `object` carry four whitespace slots each
   (`begin-array`, the separators and `end-array`); the printer emits none, so all four are
   instantiated with the empty list and `JsonSpec.Ws.nil`.
-* *Equivalence.* The printed value differs from `JsonLib.Json.toValue` only in the representation
-  of numbers (`1500 · 10^-3` is printed `1.5`), so the two are related by `Value.Equiv`, which
-  on arrays and objects is stated through indices and name lookup. The bridge from the pointwise
+* *Equivalence.* The theorem relates the printed value to `JsonLib.Json.toValue` by `Value.Equiv`,
+  which on arrays and objects is stated through indices and name lookup. The bridge from the pointwise
   relation produced by the induction (`List.Forall₂`) to `Value.Equiv` is proved first.
 -/
 module
@@ -39,7 +38,6 @@ meta import JsonLib
 meta import JsonLibVerif.Printer.Compress
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
-import all Init.Data.Nat.ToString
 import all Init.Data.Repr
 
 @[expose] public section
@@ -300,11 +298,10 @@ theorem toText_valueText_of_sizeOf_le (N : Nat) : ∀ (n : Nat) (j : JsonLib.Jso
         exact Value.Equiv.bool b
     | .num m =>
       rw [JsonLib.Json.toText_num] at hlen ⊢
-      obtain ⟨d, hd, heq⟩ :=
-        JsonNumber.toString_numberText m
-      refine ⟨.number d, .number (hd.weaken (weaker_of_le hlen)), ?_⟩
+      refine ⟨.number m.toDecimal,
+        .number ((JsonNumber.toString_numberText m).weaken (weaker_of_le hlen)), ?_⟩
       simp only [JsonLib.Json.toValue_num]
-      exact Value.Equiv.number heq
+      exact Value.Equiv.number _
     | .str s =>
       rw [JsonLib.Json.toText_str]
       obtain ⟨cs, hcs, hst⟩ := renderString_stringText s ""

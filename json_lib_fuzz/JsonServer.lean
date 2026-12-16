@@ -48,16 +48,6 @@ def encodeHex (s : String) : String :=
 
 /-! ## Canonical values -/
 
-/-- `m · 10^(−s)` with trailing zeros moved out of the mantissa, so that two decimals denote the
-same rational exactly when their reductions are equal. Zero is handled first: every step would
-succeed on it, so `0e-10000000000` would otherwise take 10^10 steps. -/
-def reduce (m : Int) (s : Nat) : Int × Nat :=
-  if m = 0 then (0, 0) else go m s
-where
-  go : Int → Nat → Int × Nat
-    | m, s + 1 => if m % 10 = 0 then go (m / 10) s else (m, s + 1)
-    | m, 0 => (m, 0)
-
 /-- Hex digits of `n`, 64 bits at a time, in time linear in the length of `n`. Canonical numbers
 are hex because decimal (`Nat.repr`) is quadratic: seconds for a number of 100,000 digits. -/
 partial def natHex (n : Nat) : String :=
@@ -67,9 +57,9 @@ partial def natHex (n : Nat) : String :=
     let low := digits (n % 2 ^ 64)
     natHex (n >>> 64) ++ String.ofList (List.replicate (16 - low.length) '0') ++ low
 
+/-- A `Decimal` is in lowest terms, so equal numbers have equal coefficients and exponents. -/
 def canonicalNumber (d : Decimal) : String :=
-  let (m, s) := reduce d.mantissa d.scale
-  s!"{if m < 0 then "-" else ""}0x{natHex m.natAbs}e-{s}"
+  s!"{if d.coefficient < 0 then "-" else ""}0x{natHex d.coefficient.natAbs}e{d.exponent}"
 
 def canonicalString (cs : List Char) : String :=
   let char (c : Char) : String :=

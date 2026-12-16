@@ -14,7 +14,6 @@ public import JsonLib
 public import JsonLib.TreeMapWf
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
-import all Init.Data.Nat.ToString
 import all Init.Data.Repr
 
 @[expose] public section
@@ -30,18 +29,34 @@ def implLimits : Limits := ⟨some JsonLib.JsonNumber.maxExponent, some USize.si
 
 end Verif
 
+namespace JsonLib.JsonNumber
+
+open JsonSpec
+
+/-- The number that a `JsonLib.JsonNumber` denotes. The number `⟨m, e⟩` stands for `m · 10^(−e)`
+(`toRat_toDecimal`); several pairs stand for one number, `⟨10, 1⟩` and `⟨1, 0⟩` for instance, and are
+taken to the same decimal. -/
+def toDecimal (n : JsonNumber) : Decimal := .normalize n.mantissa (-n.exponent)
+
+/-- The decimal `n.toDecimal` is the number `mantissa · 10^(−exponent)`. -/
+theorem toRat_toDecimal (n : JsonNumber) :
+    n.toDecimal.toRat = n.mantissa * (10 : Rat) ^ (-(n.exponent : Int)) :=
+  Decimal.toRat_normalize ..
+
+end JsonLib.JsonNumber
+
 namespace JsonLib.Json
 
 open JsonSpec
 
 /-- The value denoted by a datum of the implementation. A number `⟨m, e⟩` of `JsonLib.JsonNumber`
-denotes `m · 10^(−e)`, exactly the decimal `⟨m, e⟩`; a string is taken to its list of scalar
+denotes `m · 10^(−e)` (`JsonLib.JsonNumber.toDecimal`); a string is taken to its list of scalar
 values; the members of an object are those of its tree map, in the order of `toList`, that is,
 in increasing order of the keys. -/
 def toValue : JsonLib.Json → Value
   | .null => .null
   | .bool b => .bool b
-  | .num n => .number ⟨n.mantissa, n.exponent⟩
+  | .num n => .number n.toDecimal
   | .str s => .string s.toList
   | .arr elems => .array (elems.map toValue).toList
   | .obj kvs => .object (kvs.toList.map fun p => (p.1.toList, toValue p.2))
@@ -74,7 +89,7 @@ decreasing_by
 @[simp] theorem toValue_null : toValue .null = .null := by simp [toValue]
 @[simp] theorem toValue_bool (b : Bool) : toValue (.bool b) = .bool b := by simp [toValue]
 @[simp] theorem toValue_num (n : JsonNumber) :
-    toValue (.num n) = .number ⟨n.mantissa, n.exponent⟩ := by simp [toValue]
+    toValue (.num n) = .number n.toDecimal := by simp [toValue]
 @[simp] theorem toValue_str (s : String) : toValue (.str s) = .string s.toList := by
   simp [toValue]
 theorem toValue_arr (elems : Array JsonLib.Json) :

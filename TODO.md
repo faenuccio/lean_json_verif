@@ -61,16 +61,17 @@ of `setObjVal!` (PR #6).
 
 ## Proposals
 
-In [`docs/proposals/`](docs/proposals/index.md), written 2026-12-01. None has been adopted; the
-decisions they need are under "Open questions".
+In [`docs/proposals/`](docs/proposals/index.md), written 2026-12-01. None has been adopted as a
+whole; the decisions they need are under "Open questions". One part is done, in PR #11: the
+`Decimal` of the specification has a signed exponent and is in lowest terms.
 
 * `public-api.md`: inventory of the public surface; internals into `JsonLib.Internal` (public,
   not exposed), proofs via `import all`; structured `ParseError`/`DecodeError`; docs and an API
   dump checked in CI. Feasibility tested on v4.37.0-rc1. About 1.5–3 weeks.
-* `arbitrary-exponents.md`: normalised `JsonNumber` with `exponent : Int`, never computing
-  `10^n` from the exponent; signed scale in the grammar's `Decimal`; bounded, fallible conversions
-  (`toInt?`, `toLean?`). About 2–3 weeks; best bundled with linear digit conversion and the
-  canonical printer.
+* `arbitrary-exponents.md`: normalised `JsonNumber` with `exponent : Int`, never computing `10^n`
+  from the exponent; signed scale in the grammar's `Decimal` (done, PR #11); bounded, fallible
+  conversions (`toInt?`, `toLean?`). About 2–3 weeks; best bundled with linear digit conversion and
+  the canonical printer.
 * `spec-coverage.md`: coverage map; top theorems `parse_exact` (against `check .liberal`),
   `compress_exact`/`compress_eq_iff`, `JsonNumber.lt_iff`, `LawfulJson` round trips,
   `Json.beq_iff`; error-position theorems; phased plan (fixes and phase 1 need no grammar change).
@@ -94,7 +95,7 @@ decisions they need are under "Open questions".
   `experimental.vcgen = true` in `json_lib_verif/lakefile.toml`. It may change in later releases;
   remove the option once it is stable.
 * Points of friction: the proofs `import all` core and `Std` modules and unfold core
-  definitions (`Std.Internal.Parsec`, `Nat.ofDigitChars`, `String.Pos`); `JsonLib/Deriving.lean`
+  definitions (`Std.Internal.Parsec`, `String.Pos`); `JsonLib/Deriving.lean`
   is an adapted copy of core's handler and must be re-synchronised.
 * Upgrade early and regularly: the cost grows with the amount of proof.
 
@@ -106,7 +107,7 @@ conform. The specification is a package of its own, without dependencies (PR #4)
 
 **State** (reviewed clause by clause in December 2026). The definitions are right: no text was
 found that is wrongly accepted, wrongly rejected or given a wrong number. They are not yet
-complete. The value of a number is stated only in a comment; a lone surrogate may denote any
+complete. A lone surrogate may denote any
 character, so that a dangerous parser satisfies T1 to T3; bytes, most limits, and what it means
 for a parser or generator to conform are missing.
 
@@ -114,8 +115,8 @@ for a parser or generator to conform are missing.
 
 | | Content | Done when |
 |---|---|---|
-| 1 | **Statements.** The grammar proved equal to the RFC's; which characters may and which must be escaped; tests of the values of texts; a table of every clause of the RFC; corrected quotations | No existing definition has changed |
-| 2 | **Numbers.** The value as ±(I + F / 10^\|F\|) · 10^X, a signed exponent, equality of values decidable | A reader has to trust only that formula |
+| 1 (done) | **Statements.** The grammar proved equal to the RFC's; which characters may and which must be escaped; tests of the values of texts; a table of every clause of the RFC; corrected quotations | No existing definition has changed |
+| 2 (done) | **Numbers.** The value as ±(I + F / 10^\|F\|) · 10^X, a signed exponent, equality of values decidable | A reader has to trust only that formula |
 | 3 | **One meaning per text.** Strings as UTF-16 code units, objects with all their members; rejecting, keeping the last member, and so on are named policies applied afterwards | Every text has exactly one meaning; the strict and liberal modes follow from it |
 | 4 | **Layout.** Definitions to be trusted, checker, and proofs in separate places | Files have moved, nothing else has changed |
 | 5 | **Bytes** (§8.1). UTF-8 and the byte order mark | The 25 corpus files skipped today are tested |
@@ -153,6 +154,12 @@ Goal: theorems that determine the behaviour of the library completely.
 * **`parse` exactly, not up to equivalence.** State and prove the exact datum returned, including
   the liberal-mode choices above (last duplicate wins, U+FFFD) and the exact number
   representation.
+* **The mantissa and exponent of every number in a document.** Since PR #11 a value contains the
+  number and not its spelling, so T1 no longer fixes the pairs inside arrays and objects;
+  `parse_number` fixes the pair for a text that is a single number, and `num_exact` for the parser
+  function that reads every number. Once each text has one meaning (roadmap item 3), state it for
+  whole documents: a syntax tree that keeps the sign, digits and exponent of each number, and the
+  theorem that `parse` returns the conversion of that tree.
 * **`compress` exactly.** Its output is valid and round-trips, but the exact text (member order,
   escaping, number format) is not stated. Promote the existing result "`compress` equals a
   structural reference printer" to a main theorem, or target a canonical form such as RFC 8785
@@ -183,12 +190,11 @@ Goal: theorems that determine the behaviour of the library completely.
   scientific form costs time linear in the text; comparison and equality look at signs, digit
   counts and exponents before any multiplication; `toFloat` saturates to 0 or infinity. What
   remains to bound is only the number of digits in the exponent itself (its `Nat` value is
-  computed digit by digit). Questions: which operations would still need `10^n` (the `Decimal`
-  of `toValue`, `BEq` and `Hash` normalisation, `Interop` with core's `JsonNumber`, which has a
-  `Nat` exponent), and whether the grammar's `Decimal` should also get a signed scale, so that
-  `Decimal.ofParts` no longer multiplies the mantissa by `10^(exp − |F|)`. This changes the type,
-  so `toValue` and the number theorems change; it subsumes "decide on positive exponents and on a
-  signed exponent in `JsonNumber`".
+  computed digit by digit). Questions: which operations would still need `10^n` (`BEq`
+  and `Hash` normalisation, `Interop` with core's `JsonNumber`, which has a `Nat` exponent)? The
+  `Decimal` of the specification already has a signed exponent, and computing it takes no power of
+  ten. This changes the type, so `toValue` and the number theorems change; it subsumes "decide on
+  positive exponents and on a signed exponent in `JsonNumber`".
 * Fix the member order of `pretty`.
 
 ### 6. Performance

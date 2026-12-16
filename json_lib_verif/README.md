@@ -14,7 +14,7 @@ are in `JsonSpec`; see [`../json_spec/README.md`](../json_spec/README.md).
 | `JsonLibVerif.Theorems` | The main statements about the parser and the compact printer, listed below. | `Verif` |
 | `JsonLibVerif.Json.Value` | The bridge from the library's `Json` to the grammar's values: `toValue`, well-formedness, the implementation's limits. | `Verif` |
 | `JsonLibVerif.Parsec.WP`, `JsonLibVerif.Parsec.Rest` | A weakest-precondition calculus for `Std.Internal.Parsec` (lawful monad and `WP` instances, usable on their own) and the abstraction of the parser state as the list of remaining characters. | `Verif` |
-| `JsonLibVerif.Parser.Number`, `.String`, `.Value` | The parser against the productions for numbers, strings and values. | `Verif` |
+| `JsonLibVerif.Parser.Number`, `.String`, `.Value` | The parser against the productions for numbers, strings and values; for a number also the exact `JsonNumber` returned. | `Verif` |
 | `JsonLibVerif.Printer.Escape`, `.Number`, `.Compress`, `.Text` | The compact printer: escaping, numbers, the equality of `compress` with a structural reference printer, and the validity of its output. | `Verif` |
 | `JsonLibVerif.Examples` | Usage examples of the library, every claim checked with `#guard` when the module is built; see [`JsonLibVerif/Examples/README.md`](JsonLibVerif/Examples/README.md). | `Examples` |
 

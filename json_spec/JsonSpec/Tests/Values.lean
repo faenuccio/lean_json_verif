@@ -4,15 +4,14 @@
 The theorems of the corpus (`JsonSpec.Tests.Part1` to `Part16`) say of each text whether it is a
 JSON text, not which value it denotes. The examples below give the values of texts chosen to
 exercise every clause of the definitions that assigns a value: the escapes, the boundaries of the
-surrogate pairs, unpaired surrogates, every case of the computation of a number
-(`Decimal.ofParts`), nesting, and objects with repeated names. The examples of section 13 of the RFC
-come last.
+surrogate pairs, unpaired surrogates, the parts of a number and its spellings, nesting, and objects
+with repeated names. The examples of section 13 of the RFC come last.
 
 Most lines are read `text ⟹ value`, that is `Denotes text value`: in strict mode and without limits,
 the text denotes that value and no other. The texts are written as raw string literals `r#"…"#`, in
 which nothing is escaped by Lean: what stands between the delimiters is the JSON text itself.
-Values use the abbreviations `num m s` for the decimal m · 10^(−s), `str` for a string, `arr` for
-an array and `obj` for an object.
+Values use the abbreviations `num c e` for the decimal c · 10^e, `int n` for the integer n, `str`
+for a string, `arr` for an array and `obj` for an object.
 
 Each such line is proved by evaluating the reference checker in the kernel (`rfl`, or for the two
 longest texts `decide +kernel`), and is thereby a statement about the grammar, since the checker is
@@ -21,9 +20,8 @@ sound and complete (`JsonSpec.Sound`, `JsonSpec.Complete`).
 module
 
 public import JsonSpec.Determinacy
--- `Nat.ofDigitChars`, the value of a string of digits, is not exposed by its module; the proofs
--- below evaluate numbers and have to unfold it.
-import all Init.Data.Nat.ToString
+public import JsonSpec.Interoperability
+public import JsonSpec.Properties
 
 @[expose] public section
 
@@ -52,8 +50,10 @@ theorem Denotes.liberal {text : String} {v v' : Value} (h : text ⟹ v)
     (h' : JsonText .liberal Limits.none text.toList v') : Value.Equiv v' v :=
   ((h v).mpr rfl).liberal_equiv_of_strict h'
 
-/-- The number `mantissa · 10^(−scale)`. -/
-abbrev num (mantissa : Int) (scale : Nat) : Value := .number ⟨mantissa, scale⟩
+/-- The number `c · 10^e`, in lowest terms: `c` does not end in the digit 0. -/
+abbrev num (c e : Int) (h : c % 10 ≠ 0 ∨ c = 0 ∧ e = 0 := by decide) : Value := .number ⟨c, e, h⟩
+/-- The integer `n`. -/
+abbrev int (n : Int) : Value := .number (.normalize n 0)
 /-- A string, given by its characters. -/
 abbrev str (s : List Char) : Value := .string s
 /-- An array. -/
@@ -175,56 +175,115 @@ example : JsonText .liberal Limits.none r#""\uD800A""#.toList (str [Char.ofNat 0
 
 /-! ## Numbers
 
-In the text `[-] I [. F] [e ±X]` let `f` be the number of digits of `F`. -/
+The text `[-] I [. F] [e X]` denotes ±(I + F / 10^|F|) · 10^X (`numeralValue`). -/
 
-/-! ### Without exponent: the scale is `f` -/
+example : numeralValue false "12".toList "50".toList 0 = 25 / 2 := by decide +kernel -- `12.50`
+example : numeralValue true "1".toList "05".toList 2 = -105 := by decide +kernel -- `-1.05e2`
+example : numeralValue false "7".toList [] (-3) = 7 / 1000 := by decide +kernel -- `7e-3`
+example : (Decimal.mk 125 (-1)).toRat = 25 / 2 := by decide +kernel
+example : (Decimal.mk (-105) 0).toRat = -105 := by decide +kernel
+
+/-! ### Integers -/
 
 example : "0" ⟹ num 0 0 := denotes rfl
 example : "7" ⟹ num 7 0 := denotes rfl
 example : "-7" ⟹ num (-7) 0 := denotes rfl
-example : "1234567890" ⟹ num 1234567890 0 := denotes rfl
-example : "1.5" ⟹ num 15 1 := denotes rfl
-example : "-1.5" ⟹ num (-15) 1 := denotes rfl
-example : "0.05" ⟹ num 5 2 := denotes rfl
-example : "1.0" ⟹ num 10 1 := denotes rfl -- the trailing zero is kept
+example : "1234567890" ⟹ num 123456789 1 := denotes rfl -- the final zero is in the exponent
+example : "1234567890" ⟹ int 1234567890 := denotes rfl -- which is the same number
 example : "9007199254740993" ⟹ num 9007199254740993 0 := denotes rfl -- 2^53 + 1, exactly
-example : "3.141592653589793238462643383279" ⟹ num 3141592653589793238462643383279 30 :=
+
+/-! ### Fractions -/
+
+example : "1.5" ⟹ num 15 (-1) := denotes rfl
+example : "-1.5" ⟹ num (-15) (-1) := denotes rfl
+example : "0.05" ⟹ num 5 (-2) := denotes rfl
+example : "10.01" ⟹ num 1001 (-2) := denotes rfl
+example : "3.141592653589793238462643383279" ⟹ num 3141592653589793238462643383279 (-30) :=
   denotes rfl -- the example of §6
 
-/-! ### Exponent zero or negative: the scale is `f + X` -/
+/-! ### Exponents -/
 
+example : "12e-3" ⟹ num 12 (-3) := denotes rfl
+example : "-1.50E-3" ⟹ num (-15) (-4) := denotes rfl
+example : "1e-0003" ⟹ num 1 (-3) := denotes rfl -- an exponent may have leading zeros
+example : "1.25e1" ⟹ num 125 (-1) := denotes rfl
+example : "-1.25e+1" ⟹ num (-125) (-1) := denotes rfl
+example : "1.25E2" ⟹ num 125 0 := denotes rfl
+example : "1.25e3" ⟹ num 125 1 := denotes rfl
+example : "-1.25e+4" ⟹ num (-125) 2 := denotes rfl
+example : "1E400" ⟹ num 1 400 := denotes rfl -- the example of §6
+
+/-! ### One number in different spellings
+
+Texts that denote the same number denote equal values. -/
+
+example : "1" ⟹ num 1 0 := denotes rfl
+example : "1.0" ⟹ num 1 0 := denotes rfl
+example : "1.000" ⟹ num 1 0 := denotes rfl
+example : "10e-1" ⟹ num 1 0 := denotes rfl
+example : "0.1e1" ⟹ num 1 0 := denotes rfl
+example : "0.01E+2" ⟹ num 1 0 := denotes rfl
+example : "1e3" ⟹ num 1 3 := denotes rfl
+example : "1E+3" ⟹ num 1 3 := denotes rfl
+example : "1000" ⟹ num 1 3 := denotes rfl
+example : "1000.0" ⟹ num 1 3 := denotes rfl
+example : "100000e-2" ⟹ num 1 3 := denotes rfl
 example : "12e0" ⟹ num 12 0 := denotes rfl
 example : "12e-0" ⟹ num 12 0 := denotes rfl
 example : "12e+0" ⟹ num 12 0 := denotes rfl
-example : "12e-3" ⟹ num 12 3 := denotes rfl
-example : "-1.50E-3" ⟹ num (-150) 5 := denotes rfl
-example : "1e-0003" ⟹ num 1 3 := denotes rfl -- an exponent may have leading zeros
+-- Different numbers are different values, and are not equivalent.
+example : Decimal.mk 1 0 ≠ Decimal.mk 1 1 := by decide
+example : ¬ Value.Equiv (num 1 0) (num 1 1) := nofun
 
-/-! ### Exponent positive and at most `f`: the scale is `f − X` -/
-
-example : "1.25e1" ⟹ num 125 1 := denotes rfl
-example : "-1.25e+1" ⟹ num (-125) 1 := denotes rfl
-example : "1.25E2" ⟹ num 125 0 := denotes rfl
-
-/-! ### Exponent greater than `f`: the mantissa is multiplied by `10^(X − f)`, the scale is `0` -/
-
-example : "1e3" ⟹ num 1000 0 := denotes rfl
-example : "1E+3" ⟹ num 1000 0 := denotes rfl
-example : "1.25e3" ⟹ num 1250 0 := denotes rfl
-example : "-1.25e+4" ⟹ num (-12500) 0 := denotes rfl
-
-/-! ### Zero: the minus sign has no effect -/
+/-! ### Zero: neither the minus sign nor the exponent has an effect -/
 
 example : "-0" ⟹ num 0 0 := denotes rfl
-example : "-0.0" ⟹ num 0 1 := denotes rfl
+example : "0.0" ⟹ num 0 0 := denotes rfl
+example : "-0.0" ⟹ num 0 0 := denotes rfl
 example : "-0e5" ⟹ num 0 0 := denotes rfl
-example : "0e-5" ⟹ num 0 5 := denotes rfl
+example : "0e-5" ⟹ num 0 0 := denotes rfl
+example : "0e99999999999999999999" ⟹ num 0 0 := denotes rfl
 
-/-! ### Different representatives of one number are equivalent -/
+/-! ### Huge exponents: no power of ten is computed -/
 
-example : Value.Equiv (num 10 1) (num 1 0) := .number rfl -- `1.0` and `1`
-example : Value.Equiv (num 1000 0) (num 10000 1) := .number rfl -- `1e3` and `1000.0`
-example : Value.Equiv (num 0 5) (num 0 0) := .number rfl -- `0e-5` and `-0`
+example : "1e10000000000" ⟹ num 1 10000000000 := denotes rfl
+example : "1e-99999999999999999999" ⟹ num 1 (-99999999999999999999) := denotes rfl
+example : "-120.0e99999999999999999999" ⟹ num (-12) 100000000000000000000 := denotes rfl
+example : "1e99999999999999999999" ⟹ num 1 99999999999999999999 := denotes rfl
+example : Decimal.mk 1 99999999999999999999 ≠ Decimal.mk 1 99999999999999999998 := by decide
+
+/-! ### The numbers on which implementations agree (§6)
+
+These predicates are advice on interoperability. Every text above and below is a JSON text, and
+denotes its exact value. -/
+
+example : Decimal.IsInteroperableInteger (.mk 9007199254740991 0) := by decide -- 2^53 - 1
+example : ¬ Decimal.IsInteroperableInteger (.mk 9007199254740992 0) := by decide -- 2^53
+example : Decimal.IsInteroperableInteger (.mk (-9007199254740991) 0) := by decide
+example : ¬ Decimal.IsInteroperableInteger (.mk (-9007199254740992) 0) := by decide
+example : Decimal.IsInteroperableInteger (.mk 0 0) := by decide
+example : Decimal.IsInteroperableInteger (.mk 9 15) := by decide
+example : ¬ Decimal.IsInteroperableInteger (.mk 1 16) := by decide
+example : ¬ Decimal.IsInteroperableInteger (.mk 15 (-1)) := by decide -- not an integer
+example : ¬ Decimal.IsInteroperableInteger (.mk 1 99999999999999999999) := by decide
+
+-- `1E400`, the first example of the RFC, is beyond the range of binary64.
+example : ¬ Decimal.InBinary64Range (.mk 1 400) := by decide +kernel
+example : Decimal.InBinary64Range (.mk 1 308) := by decide +kernel
+example : Decimal.InBinary64Range (.mk 17976931348623157 292) := by decide +kernel -- the largest
+example : ¬ Decimal.InBinary64Range (.mk 17976931348623159 292) := by decide +kernel
+example : ¬ Decimal.InBinary64Range (.mk (-2) 308) := by decide +kernel
+example : Decimal.InBinary64Range (.mk 0 0) := by decide +kernel
+example : Decimal.InBinary64Range (.mk 12345 (-3)) := by decide +kernel
+example : ¬ Decimal.InBinary64Range (.mk 1 99999999999999999999) := by decide +kernel
+example : Decimal.InBinary64Range (.mk 1 (-99999999999999999999)) := by decide +kernel
+
+-- `3.141592653589793238462643383279`, the second example, is not a binary64 number, so an
+-- implementation that uses them has to round it; neither is `0.1`. But `0.5` is one.
+example : ¬ IsBinary64 (Decimal.mk 3141592653589793238462643383279 (-30)).toRat := fun h =>
+  absurd h.den_mul (by decide +kernel)
+example : ¬ IsBinary64 (Decimal.mk 1 (-1)).toRat := fun h => absurd h.den_mul (by decide +kernel)
+example : IsBinary64 (Decimal.mk 5 (-1)).toRat := ⟨1, -1, by decide +kernel, by decide⟩
 
 /-! ### Not numbers -/
 
@@ -270,8 +329,8 @@ theorem membersText_repeated : MembersText .liberal Limits.none r#""a":1,"a":2"#
     [(['a'], num 1 0), (['a'], num 2 0)] := by
   have name : StringText .liberal r#""a""#.toList ['a'] := ⟨['a'], rfl, .unescaped (by decide) .nil⟩
   have digit (c : Char) (hc : IsDigit19 c) :
-      ValueText .liberal Limits.none [c] (num (digitsVal [c]) 0) :=
-    .number (.mk false [c] [] [] [] 0 (.nonzero hc (by simp)) (.inl ⟨rfl, rfl⟩) (.inl ⟨rfl, rfl⟩)
+      ValueText .liberal Limits.none [c] (int (digitsVal [c])) :=
+    .number (.ofParts false [c] [] [] [] 0 (.nonzero hc (by simp)) (.inl ⟨rfl, rfl⟩) (.inl ⟨rfl, rfl⟩)
       (Limits.within_none _) (fun _ => Limits.within_none _))
   exact .cons (w₁ := []) (w₂ := []) (w₃ := []) (w₄ := []) name Ws.nil Ws.nil
     (digit '1' (by decide)) Ws.nil Ws.nil
@@ -398,15 +457,15 @@ example : r#"{
     }
 }"# ⟹
     obj [("Image".toList, obj [
-      ("Width".toList, num 800 0),
-      ("Height".toList, num 600 0),
+      ("Width".toList, int 800),
+      ("Height".toList, int 600),
       ("Title".toList, str "View from 15th Floor".toList),
       ("Thumbnail".toList, obj [
         ("Url".toList, str "http://www.example.com/image/481989943".toList),
-        ("Height".toList, num 125 0),
-        ("Width".toList, num 100 0)]),
+        ("Height".toList, int 125),
+        ("Width".toList, int 100)]),
       ("Animated".toList, .bool false),
-      ("IDs".toList, arr [num 116 0, num 943 0, num 234 0, num 38793 0])])] :=
+      ("IDs".toList, arr [int 116, int 943, int 234, int 38793])])] :=
   denotes_of_same (by decide +kernel)
 
 /-- "This is a JSON array containing two objects". -/
@@ -435,8 +494,8 @@ example : r#"[
     arr [
       obj [
         ("precision".toList, str "zip".toList),
-        ("Latitude".toList, num 377668 4),
-        ("Longitude".toList, num (-1223959) 4),
+        ("Latitude".toList, num 377668 (-4)),
+        ("Longitude".toList, num (-1223959) (-4)),
         ("Address".toList, str []),
         ("City".toList, str "SAN FRANCISCO".toList),
         ("State".toList, str "CA".toList),
@@ -444,8 +503,8 @@ example : r#"[
         ("Country".toList, str "US".toList)],
       obj [
         ("precision".toList, str "zip".toList),
-        ("Latitude".toList, num 37371991 6),
-        ("Longitude".toList, num (-122026020) 6),
+        ("Latitude".toList, num 37371991 (-6)),
+        ("Longitude".toList, num (-12202602) (-5)),
         ("Address".toList, str []),
         ("City".toList, str "SUNNYVALE".toList),
         ("State".toList, str "CA".toList),
@@ -455,7 +514,7 @@ example : r#"[
 /-! "Here are three small JSON texts containing only values" -/
 
 example : r#""Hello world!""# ⟹ str "Hello world!".toList := denotes rfl
-example : "42" ⟹ num 42 0 := denotes rfl
+example : "42" ⟹ int 42 := denotes rfl
 example : "true" ⟹ .bool true := denotes rfl
 
 end JsonSpec.Tests.Values

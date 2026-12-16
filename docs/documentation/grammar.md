@@ -65,7 +65,7 @@ relations of their own, without a name in the RFC; and the structural characters
 
 The three relations for `value`, `elements` and `members` refer to one another and are therefore
 declared together in a single `mutual` block. The rules for numbers and strings are rendered in
-the same way by [`NumberText`](../../json_spec/JsonSpec/Number.lean#L101) and
+the same way by [`NumberText`](../../json_spec/JsonSpec/Number.lean#L100) and
 [`StringText`](../../json_spec/JsonSpec/Chars.lean#L136), to which the constructors of `ValueText` refer.
 Whitespace is placed exactly where the ABNF places it.
 
@@ -85,7 +85,9 @@ carry in addition a last argument, the value `v` (an element of the type `Value`
 [`JsonSpec/Value.lean`](../../json_spec/JsonSpec/Value.lean)) denoted by the text, and each constructor
 states how the value of a text is formed from the values of its constituents; for instance the
 constructor `ValueText.array` assigns to a text whose elements denote v_1, …, v_n the value
-`Value.array [v_1, …, v_n]`. A definition that assigns meanings to texts production by
+`Value.array [v_1, …, v_n]`. The number text
+`[-] I [. F] [e X]` denotes the rational number ±(I + F / 10^|F|) · 10^X, where |F| is the number of
+digits of `F`. A definition that assigns meanings to texts production by
 production in this manner is called a *syntax-directed definition*. It formalises the meaning of
 JSON texts, which RFC 8259 describes in prose and not in its grammar.
 

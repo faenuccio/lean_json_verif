@@ -1,5 +1,9 @@
 # Proposal: closing the gaps in the specification of `JsonLib`
 
+Done since, in PR #11: the `Decimal` of the specification is now coefficient · 10^exponent, with a
+signed exponent and in lowest terms. `⟨mantissa, scale⟩` and `Decimal.Equiv` below are the former
+definitions.
+
 Status: proposal, 2026-12-01. Basis: the working tree at `ccc5a5b` (one commit behind
 `origin/master`, which changes only proofs and the toolchain). The grammar is referred to by the
 names it will have after PR #4 (package `json_spec`, namespace `JsonSpec`, corpus theorems in

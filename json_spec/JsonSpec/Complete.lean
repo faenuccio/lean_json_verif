@@ -360,7 +360,7 @@ read exactly, and denotes exactly the decimal of the grammar. -/
 theorem checkNumber_complete {L : Limits} {ns : List Char} {d : Decimal} (h : NumberText L ns d)
     {rest : List Char} (hrest : Delimited rest) : checkNumber L (ns ++ rest) = some (d, rest) := by
   cases h with
-  | mk neg int fracPart frac expPart exp hint hfrac hexp hfracLimit hexpLimit =>
+  | mk neg int fracPart frac expPart exp d hint hfrac hexp hfracLimit hexpLimit hvalue =>
     -- The text after the exponent part.
     have hrest' := hrest.noDigitHead
     have hrestE : ∀ c, rest.head? = some c → c ≠ 'e' ∧ c ≠ 'E' := fun c hc =>
@@ -404,7 +404,7 @@ theorem checkNumber_complete {L : Limits} {ns : List Char} {d : Decimal} (h : Nu
     simp only [checkNumber, List.append_assoc] at hminusEq hintEq hfracEq hexpEq ⊢
     rw [hminusEq]
     simp only [hintEq, hfracEq, hexpEq]
-    exact ite_eq_left ⟨hfracLimit, hexpLimit⟩
+    rw [ite_eq_left ⟨hfracLimit, hexpLimit⟩, Decimal.eq_ofParts_iff.mpr hvalue]
 
 /-! ## Values: whitespace invariance of the checkers -/
 
@@ -453,7 +453,7 @@ theorem IsDigit.not_ws {c : Char} (h : IsDigit c) : ¬ IsWs c := by
 theorem NumberText.head {L : Limits} {ns : List Char} {d : Decimal} (h : NumberText L ns d) :
     ∃ c cs, ns = c :: cs ∧ (c = '-' ∨ IsDigit c) := by
   cases h with
-  | mk neg int fracPart frac expPart exp hint _ _ _ _ =>
+  | mk neg int fracPart frac expPart exp _ hint _ _ _ _ _ =>
     cases neg with
     | true => exact ⟨'-', _, rfl, Or.inl rfl⟩
     | false =>

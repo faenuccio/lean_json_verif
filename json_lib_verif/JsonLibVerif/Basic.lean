@@ -9,7 +9,6 @@ public import JsonSpec
 public import JsonLib
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
-import all Init.Data.Nat.ToString
 import all Init.Data.Repr
 
 @[expose] public section
