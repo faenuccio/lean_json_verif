@@ -4,7 +4,7 @@ import JsonLibNew
 /-! # The new library: `Doc.parse`, the tree from the index, and typed reading without a tree
 
 The library does not write yet. The tasks that write are therefore not to be run: choose
-`--tasks validate read read-typed lookup`.
+`--tasks validate read read-use read-typed lookup`.
 -/
 
 namespace Bench
@@ -104,6 +104,17 @@ partial def digest (tree : Json) (d : Digest) : Digest :=
   | .arr elements => elements.foldl (fun d element => digest element d) d.array
   | .obj names values => (names.keys.zip values).foldl (fun d (name, value) => digest value (d.name name)) d.object
 
+/-- `read` has already decoded all strings and converted all numbers to `JsonNumber`. -/
+partial def use (tree : Json) (u : Use) : Use :=
+  match tree with
+  | .null => u.value
+  | .bool value => u.bool value
+  | .num value => u.decimal value.coeff value.exp
+  | .str text => u.string text
+  | .arr elements => elements.foldl (fun u element => use element u) u.value
+  | .obj names values =>
+    values.foldl (fun u value => use value u) (names.keys.foldl (fun u name => u.name name) u.value)
+
 /-- The string at a place, from the index: nothing else is decoded. -/
 def lookup (bytes : ByteArray) (path : List String) : Except String String := do
   let d ← (Doc.parse bytes).mapError toString
@@ -124,6 +135,7 @@ def library : Library Json where
   lookup
   update _ _ _ := .error "writing is not implemented"
   digest
+  use
   records := typed (Array Record)
   record := typed Record
   canada := typed Canada
