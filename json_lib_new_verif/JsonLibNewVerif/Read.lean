@@ -1,10 +1,11 @@
 /-
 # Typed reading
 
-`FromJsonSpec α` states for a type `α` which data may be read from which content (`Means`), and contains the proof that
-its reader does this (`reads`): what it returns is right, and it returns something wherever there is something right to
-return. There is an instance for each type of the library; that of a compound type such as `Array (Nat × String)` is
-composed from those of its parts. `fromBytes?_ok`, `fromBytes?_exists` and `fromString?_ok` bring this to texts.
+`JsonMeans α` states for a type `α` which data may be read from which content (`Means`), and `FromJsonSpec α` that its reader
+does this: what it returns is right, and it returns something wherever there is something right to return. There is an
+instance for each type of the library; that of a compound type such as `Array (Nat × String)` is composed from those of its
+parts. The statement is made for each bound on the size of a node (`FromJsonSpecBelow`), so that for
+a recursive type it can be proved by induction. `fromBytes?_ok`, `fromBytes?_exists` and `fromString?_ok` bring this to texts.
 -/
 module
 
@@ -12,7 +13,8 @@ public import JsonLibNewVerif.Conforms
 public import JsonLibNewVerif.Float
 public import JsonLibNewVerif.Strings
 public import JsonLibNewVerif.Numbers
-public import JsonLibNew.FromJson
+public import JsonLibNewVerif.Walk
+public import JsonLibNew.Fields
 
 public section
 
@@ -20,23 +22,46 @@ namespace JsonLib
 
 open JsonSpec Internal
 
-/-- What the reader of `α` does, in terms of the content. -/
-class FromJsonSpec (α : Type) [FromJson α] where
+/-- Which data of the type `α` are right for which content. -/
+class JsonMeans (α : Type) where
   /-- With the options `o` and the limit `z` on zeros, `x` is right for a node that says `c`. -/
   Means (o : ReadOptions) (z : Option Nat) (c : Content) (x : α) : Prop
-  reads_ok {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Option Nat} {x : α} :
-    FromJson.read n z = .ok x → Means d.options z c x
-  reads_exists {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Option Nat} :
-    (∃ x, Means d.options z c x) → ∃ x : α, FromJson.read n z = .ok x
+  /-- What is right for a field of this type that is absent; `none`: nothing, the field is required. -/
+  absent : Option α := none
 
-export FromJsonSpec (Means)
+export JsonMeans (Means absent)
+
+/-- What the reader of `α` does, for nodes with fewer than `b` entries from them on (`Doc.Node.rest`). -/
+class FromJsonSpecBelow (b : Nat) (α : Type) [FromJson α] [JsonMeans α] : Prop where
+  reads_ok {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hb : n.rest < b) {z : Option Nat} {x : α} :
+    FromJson.read n z = .ok x → Means d.options z c x
+  reads_exists {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hb : n.rest < b) {z : Option Nat} :
+    (∃ x : α, Means d.options z c x) → ∃ x : α, FromJson.read n z = .ok x
+  /-- The reader and `JsonMeans` agree on absent fields. -/
+  onMissing_eq : (FromJson.onMissing : Option α) = absent := by rfl
+
+/-- What the reader of `α` does, in terms of the content: for every node (`FromJsonSpec.reads_ok`, `FromJsonSpec.reads_exists`). -/
+abbrev FromJsonSpec (α : Type) [FromJson α] [JsonMeans α] : Prop := ∀ b, FromJsonSpecBelow b α
+
+theorem FromJsonSpecBelow.mono {α : Type} [FromJson α] [JsonMeans α] {b b' : Nat} (h : FromJsonSpecBelow b α) (hb : b' ≤ b) :
+    FromJsonSpecBelow b' α :=
+  ⟨fun h' hb' => h.reads_ok h' (by omega), fun h' hb' => h.reads_exists h' (by omega), h.onMissing_eq⟩
 
 namespace FromJsonSpec
 
 variable {d : Doc} {n : d.Node} {c : Content} {z : Option Nat}
 
+/-- What is returned is right. -/
+theorem reads_ok {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] (h : n.Says c) {x : α} :
+    FromJson.read n z = .ok x → Means d.options z c x := FromJsonSpecBelow.reads_ok h (Nat.lt_succ_self _)
+
+/-- Something is returned wherever something is right. -/
+theorem reads_exists {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] (h : n.Says c) :
+    (∃ x : α, Means d.options z c x) → ∃ x : α, FromJson.read n z = .ok x :=
+  FromJsonSpecBelow.reads_exists h (Nat.lt_succ_self _)
+
 /-- Where at most one datum is right, this is an equivalence. -/
-theorem reads_iff {α : Type} [FromJson α] [FromJsonSpec α] (h : n.Says c)
+theorem reads_iff {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] (h : n.Says c)
     (hu : ∀ {x y : α}, Means d.options z c x → Means d.options z c y → x = y) {x : α} :
     FromJson.read n z = .ok x ↔ Means d.options z c x := by
   refine ⟨reads_ok h, fun hx => ?_⟩
@@ -44,7 +69,7 @@ theorem reads_iff {α : Type} [FromJson α] [FromJsonSpec α] (h : n.Says c)
   rw [hy, hu hx (reads_ok h hy)]
 
 /-- An error is reported only where nothing is right. -/
-theorem reads_error {α : Type} [FromJson α] [FromJsonSpec α] (h : n.Says c) {e : d.Error}
+theorem reads_error {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] (h : n.Says c) {e : d.Error}
     (he : FromJson.read (α := α) n z = .error e) : ¬ ∃ x : α, Means d.options z c x := fun hx => by
   obtain ⟨y, hy⟩ := reads_exists h hx
   rw [he] at hy; cases hy
@@ -53,36 +78,46 @@ end FromJsonSpec
 
 /-! ## Scalars -/
 
-instance : FromJsonSpec Bool where
+instance : JsonMeans Bool where
   Means _ _ c x := c = .bool x
-  reads_ok h := h.bool?.1
-  reads_exists h := fun ⟨x, hx⟩ => ⟨x, h.bool?.2 hx⟩
+
+instance {b : Nat} : FromJsonSpecBelow b Bool where
+  reads_ok h _ := h.bool?.1
+  reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, h.bool?.2 hx⟩
 
 /-- The string for the code units `us`; lone surrogates are replaced if the option says so, otherwise there is none. -/
 @[expose] def ReadOptions.text (o : ReadOptions) (us : List UInt16) : Option String :=
   if o.loneSurrogates = .replace then some (String.ofList ((characters us).map (·.getD '�')))
   else ((characters us).mapM id).map String.ofList
 
-instance : FromJsonSpec String where
+instance : JsonMeans String where
   Means o _ c x := ∃ us, c = .string us ∧ o.text us = some x
-  reads_ok h := h.str?_ok.1
-  reads_exists h := fun ⟨x, hx⟩ => ⟨x, h.str?_ok.2 hx⟩
 
-instance : FromJsonSpec JsonNumber where
+instance {b : Nat} : FromJsonSpecBelow b String where
+  reads_ok h _ := h.str?_ok.1
+  reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, h.str?_ok.2 hx⟩
+
+instance : JsonMeans JsonNumber where
   Means _ _ c x := c = .number x.decimal
-  reads_ok h := h.num?_ok.1
-  reads_exists h := fun ⟨x, hx⟩ => ⟨x, h.num?_ok.2 hx⟩
+
+instance {b : Nat} : FromJsonSpecBelow b JsonNumber where
+  reads_ok h _ := h.num?_ok.1
+  reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, h.num?_ok.2 hx⟩
 
 /-- Every number that is an integer, of any size; with a limit only if it needs no more zeros. -/
-instance : FromJsonSpec Int where
+instance : JsonMeans Int where
   Means _ z c i := ∃ x, c = .number x ∧ x.toRat = i ∧ JsonNumber.Allows z x.exponent.toNat
-  reads_ok h := h.int?_ok.1
-  reads_exists h := fun ⟨x, hx⟩ => ⟨x, h.int?_ok.2 hx⟩
 
-instance : FromJsonSpec Nat where
+instance {b : Nat} : FromJsonSpecBelow b Int where
+  reads_ok h _ := h.int?_ok.1
+  reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, h.int?_ok.2 hx⟩
+
+instance : JsonMeans Nat where
   Means _ z c i := ∃ x, c = .number x ∧ x.toRat = i ∧ JsonNumber.Allows z x.exponent.toNat
-  reads_ok h := h.nat?_ok.1
-  reads_exists h := fun ⟨x, hx⟩ => ⟨x, h.nat?_ok.2 hx⟩
+
+instance {b : Nat} : FromJsonSpecBelow b Nat where
+  reads_ok h _ := h.nat?_ok.1
+  reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, h.nat?_ok.2 hx⟩
 
 theorem read_uint64 {d : Doc} {n : d.Node} {z : Option Nat} : FromJson.read (α := UInt64) n z =
     match n.num? with
@@ -132,15 +167,19 @@ theorem read_int64_ok {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : O
     obtain ⟨y, hy, rfl⟩ := h.number
     rw [hy]; simp only; rw [JsonNumber.toInt64?_eq.2 hx]
 
-instance : FromJsonSpec UInt64 where
+instance : JsonMeans UInt64 where
   Means _ _ c u := ∃ x, c = .number x ∧ x.toRat = u.toNat
-  reads_ok h := (read_uint64_ok h).1
-  reads_exists h := fun ⟨x, hx⟩ => ⟨x, (read_uint64_ok h).2 hx⟩
 
-instance : FromJsonSpec Int64 where
+instance {b : Nat} : FromJsonSpecBelow b UInt64 where
+  reads_ok h _ := (read_uint64_ok h).1
+  reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, (read_uint64_ok h).2 hx⟩
+
+instance : JsonMeans Int64 where
   Means _ _ c u := ∃ x, c = .number x ∧ x.toRat = u.toInt
-  reads_ok h := (read_int64_ok h).1
-  reads_exists h := fun ⟨x, hx⟩ => ⟨x, (read_int64_ok h).2 hx⟩
+
+instance {b : Nat} : FromJsonSpecBelow b Int64 where
+  reads_ok h _ := (read_int64_ok h).1
+  reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, (read_int64_ok h).2 hx⟩
 
 /-- `f` is the float for the number `x`: `x` rounded as the specification says, or an infinity beyond the range. -/
 @[expose] def IsFloatOf (x : Decimal) (f : Float) : Prop :=
@@ -159,15 +198,17 @@ theorem JsonNumber.isFloatOf (y : JsonNumber) : IsFloatOf y.decimal y.toFloat :=
     | true => simp only [hn, Bool.true_eq_false, false_and, or_false] at this; simp only [ite_true, iff_true]; omega
   simp only [e]
 
-instance : FromJsonSpec Float where
+instance : JsonMeans Float where
   Means _ _ c f := ∃ x, c = .number x ∧ IsFloatOf x f
-  reads_ok {d n c} h {z f} hf := by
+
+instance {b : Nat} : FromJsonSpecBelow b Float where
+  reads_ok {d n c} h _ {z f} hf := by
     have hf : n.float? = .ok f := hf
     unfold Doc.Node.float? at hf
     split at hf
     · next y hy => cases hf; exact ⟨_, h.num?_ok.1 hy, y.isFloatOf⟩
     · cases hf
-  reads_exists {d n c} h {z} := by
+  reads_exists {d n c} h _ {z} := by
     rintro ⟨_, x, rfl, _⟩
     obtain ⟨y, hy, _⟩ := h.number
     refine ⟨y.toFloat, ?_⟩
@@ -175,10 +216,12 @@ instance : FromJsonSpec Float where
     rw [Doc.Node.float?, hy]
 
 /-- The tree is the value that the options give to the content, up to the order of members. -/
-instance : FromJsonSpec Json where
+instance : JsonMeans Json where
   Means o _ c j := ∃ v, c.value? o.policy = some v ∧ Value.Equiv v j.value
-  reads_ok h := h.toJson_ok
-  reads_exists {d n c} h {z} := by
+
+instance {b : Nat} : FromJsonSpecBelow b Json where
+  reads_ok h _ := h.toJson_ok
+  reads_exists {d n c} h _ {z} := by
     rintro ⟨_, v, hv, _⟩
     rcases h.toJson with ⟨_, j, _, hj, _⟩ | ⟨hn, _⟩
     · exact ⟨j, hj⟩
@@ -263,10 +306,20 @@ theorem readArray_wrongType (h : n.Says c) (hc : ∀ cs, c ≠ .array cs) (z : O
 
 end Doc.Node
 
-instance {α : Type} [FromJson α] [FromJsonSpec α] : FromJsonSpec (Array α) where
+/-- As many data as elements, each right for its element. -/
+instance {α : Type} [JsonMeans α] : JsonMeans (Array α) where
   Means o z c xs := ∃ cs, c = .array cs ∧ xs.size = cs.length ∧
     ∀ i (h : i < cs.length) (h' : i < xs.size), Means o z cs[i] xs[i]
-  reads_ok {d n c} h {z xs} hx := by
+
+theorem Doc.Node.Says.elems_inside {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {ns : List d.Node}
+    (hf : ∀ {β : Type} (f : β → d.Node → Except d.Error β) (x : β), n.foldElems f x = ns.foldlM f x) {m : d.Node}
+    (hm : m ∈ ns) : m.rest < n.rest := by
+  have hns : n.elems? = .ok ns.toArray := by
+    rw [Node.elems?, hf, foldlM_push]; simp
+  exact h.rest_lt (elems?_inside hns (by simpa using hm))
+
+instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b α] : FromJsonSpecBelow b (Array α) where
+  reads_ok {d n c} h hb {z xs} hx := by
     have hx : n.readArray α z = .ok xs := hx
     by_cases hc : ∃ cs, c = .array cs
     · obtain ⟨cs, rfl⟩ := hc
@@ -274,20 +327,22 @@ instance {α : Type} [FromJson α] [FromJsonSpec α] : FromJsonSpec (Array α) w
       rw [Doc.Node.readArray_eq, h3] at hx
       obtain ⟨ys, rfl, h4, h5⟩ := pushRead_ok _ hx
       refine ⟨cs, rfl, by simp [h4, h1], fun i hi hi' => ?_⟩
-      have := FromJsonSpec.reads_ok (h2 i (by omega) hi) (h5 i (by omega) (by omega))
+      have hb' := h.elems_inside h3 (List.getElem_mem (show i < ns.length by omega))
+      have := FromJsonSpecBelow.reads_ok (h2 i (by omega) hi) (by omega : _ < b) (h5 i (by omega) (by omega))
       simpa using this
     · rw [Doc.Node.readArray_wrongType h (fun cs e => hc ⟨cs, e⟩)] at hx; cases hx
-  reads_exists {d n c} h {z} := by
+  reads_exists {d n c} h hb {z} := by
     rintro ⟨xs, cs, rfl, hl, hm⟩
     obtain ⟨ns, h1, h2, h3⟩ := h.foldElems
     show ∃ xs, n.readArray α z = .ok xs
     rw [Doc.Node.readArray_eq, h3]
     refine pushRead_exists _ fun m hm' => ?_
     obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hm'
-    exact FromJsonSpec.reads_exists (h2 i hi (by omega)) ⟨_, hm i (by omega) (by omega)⟩
+    have hb' := h.elems_inside h3 hm'
+    exact FromJsonSpecBelow.reads_exists (h2 i hi (by omega)) (by omega : _ < b) ⟨_, hm i (by omega) (by omega)⟩
 
 /-- **The error of an array** is that of its first element that cannot be read: those before it have something right. -/
-theorem Doc.Node.Says.readArray_error {d : Doc} {n : d.Node} {α : Type} [FromJson α] [FromJsonSpec α] {cs : List Content}
+theorem Doc.Node.Says.readArray_error {d : Doc} {n : d.Node} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {cs : List Content}
     (h : n.Says (.array cs)) {z : Option Nat} {e : d.Error} (he : n.readArray α z = .error e) :
     ∃ i, ∃ hi : i < cs.length, (∃ m : d.Node, m.Says cs[i] ∧ FromJson.read (α := α) m z = .error e) ∧
       (¬ ∃ x : α, Means d.options z cs[i] x) ∧ ∀ j (hj : j < i), ∃ x : α, Means d.options z cs[j] x := by
@@ -299,40 +354,54 @@ theorem Doc.Node.Says.readArray_error {d : Doc} {n : d.Node} {α : Type} [FromJs
   obtain ⟨x, hx⟩ := h5 j hj
   exact ⟨x, FromJsonSpec.reads_ok (h2 j (by omega) (by omega)) hx⟩
 
-instance {α : Type} [FromJson α] [FromJsonSpec α] : FromJsonSpec (List α) where
+instance {α : Type} [JsonMeans α] : JsonMeans (List α) where
   Means o z c xs := Means o z c xs.toArray
-  reads_ok {d n c} h {z xs} hx := by
+
+instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b α] : FromJsonSpecBelow b (List α) where
+  reads_ok {d n c} h hb {z xs} hx := by
     simp only [FromJson.read] at hx
     split at hx
-    · next ys hy => cases hx; exact FromJsonSpec.reads_ok h hy
+    · next ys hy => cases hx; exact FromJsonSpecBelow.reads_ok (α := Array α) h hb hy
     · cases hx
-  reads_exists {d n c} h {z} := by
+  reads_exists {d n c} h hb {z} := by
     rintro ⟨xs, hx⟩
-    obtain ⟨ys, hy⟩ := FromJsonSpec.reads_exists h ⟨_, hx⟩
+    obtain ⟨ys, hy⟩ := FromJsonSpecBelow.reads_exists (α := Array α) h hb ⟨_, hx⟩
     refine ⟨ys.toList, ?_⟩
     have hy : n.readArray α z = .ok ys := hy
     simp only [FromJson.read, hy]
 
 /-- `null` is `none`, and everything else has to be right for the type inside. -/
-instance {α : Type} [FromJson α] [FromJsonSpec α] : FromJsonSpec (Option α) where
+instance {α : Type} [JsonMeans α] : JsonMeans (Option α) where
   Means o z c x := (c = .null ∧ x = none) ∨ (c ≠ .null ∧ ∃ y, x = some y ∧ Means o z c y)
-  reads_ok {d n c} h {z x} hx := by
+  absent := some none
+
+/-- An absent field of an `Option` type is `none`. -/
+@[simp] theorem absent_option {α : Type} [JsonMeans α] : (absent : Option (Option α)) = some none := rfl
+
+instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b α] : FromJsonSpecBelow b (Option α) where
+  reads_ok {d n c} h hb {z x} hx := by
     have hx : (if n.isNull then .ok none else match FromJson.read (α := α) n z with
       | .ok x => .ok (some x) | .error e => .error e) = Except.ok x := hx
     split at hx
     · next hn => cases hx; exact .inl ⟨h.isNull.1 hn, rfl⟩
     · next hn =>
       split at hx
-      · next y hy => cases hx; exact .inr ⟨mt h.isNull.2 hn, y, rfl, FromJsonSpec.reads_ok h hy⟩
+      · next y hy => cases hx; exact .inr ⟨mt h.isNull.2 hn, y, rfl, FromJsonSpecBelow.reads_ok h hb hy⟩
       · cases hx
-  reads_exists {d n c} h {z} := by
+  reads_exists {d n c} h hb {z} := by
     intro hx
     show ∃ x, (if n.isNull then .ok none else match FromJson.read (α := α) n z with
       | .ok x => .ok (some x) | .error e => .error e) = Except.ok x
     rcases hx with ⟨_, ⟨hc, _⟩ | ⟨hc, y, _, hy⟩⟩
     · exact ⟨none, by rw [ite_eq_left (h.isNull.2 hc)]⟩
-    · obtain ⟨y', hy'⟩ := FromJsonSpec.reads_exists h ⟨y, hy⟩
+    · obtain ⟨y', hy'⟩ := FromJsonSpecBelow.reads_exists h hb ⟨y, hy⟩
       exact ⟨some y', by rw [ite_eq_right (mt h.isNull.1 hc), hy']⟩
+
+/-- The entry after that of `n` and all that is in it. -/
+theorem Doc.Node.Says.next {d : Doc} {p : Nat} {c : Content} (h : Node.Says (d := d) ⟨p⟩ c) :
+    after d.index p = p + 2 * (nodesOf 0 c).length := by
+  obtain ⟨_, _, es, hl, h⟩ := h
+  rw [after_eq h hl, (walk_lists h hl 0).1]
 
 /-- The condition by which the reader of pairs recognizes an array of two, and the nodes of the two elements. -/
 theorem Doc.Node.Says.pair {d : Doc} {n : d.Node} {cs : List Content} (h : n.Says (.array cs)) :
@@ -368,9 +437,12 @@ theorem Doc.Node.Says.pair {d : Doc} {n : d.Node} {cs : List Content} (h : n.Say
     exact ⟨⟨T, hT, e₁, hl₁, he₁⟩, ⟨T, hT, e₂, hl₂, he₂⟩⟩
 
 /-- An array of two. -/
-instance {α β : Type} [FromJson α] [FromJson β] [FromJsonSpec α] [FromJsonSpec β] : FromJsonSpec (α × β) where
+instance {α β : Type} [JsonMeans α] [JsonMeans β] : JsonMeans (α × β) where
   Means o z c x := ∃ c₁ c₂, c = .array [c₁, c₂] ∧ Means o z c₁ x.1 ∧ Means o z c₂ x.2
-  reads_ok {d n c} h {z x} hx := by
+
+instance {b : Nat} {α β : Type} [FromJson α] [FromJson β] [JsonMeans α] [JsonMeans β] [FromJsonSpecBelow b α]
+    [FromJsonSpecBelow b β] : FromJsonSpecBelow b (α × β) where
+  reads_ok {d n c} h hb {z x} hx := by
     simp only [FromJson.read] at hx
     split at hx
     · next hc =>
@@ -387,22 +459,29 @@ instance {α β : Type} [FromJson α] [FromJson β] [FromJsonSpec α] [FromJsonS
         match cs, h1.1 h3 with
         | [c₁, c₂], _ =>
           obtain ⟨h4, h5⟩ := h2 _ _ rfl
+          have h6 := h.rest_lt (m := ⟨n.entry + 2⟩) (show n.entry < n.entry + 2 by omega)
+          have h7 := h.rest_lt (m := ⟨after d.index (n.entry + 2)⟩) (show n.entry < after d.index (n.entry + 2) by
+            rw [h4.next]; omega)
           split at hx
           · next x₁ e₁ =>
             split at hx
             · next x₂ e₂ =>
               cases hx
-              exact ⟨c₁, c₂, rfl, FromJsonSpec.reads_ok h4 e₁, FromJsonSpec.reads_ok h5 e₂⟩
+              exact ⟨c₁, c₂, rfl, FromJsonSpecBelow.reads_ok h4 (by omega : _ < b) e₁,
+                FromJsonSpecBelow.reads_ok h5 (by omega : _ < b) e₂⟩
             · cases hx
           · cases hx
       · split at hx <;> cases hx
     · cases hx
-  reads_exists {d n c} h {z} := by
+  reads_exists {d n c} h hb {z} := by
     rintro ⟨x, c₁, c₂, rfl, hx, hy⟩
     obtain ⟨h1, h2⟩ := h.pair
     obtain ⟨h4, h5⟩ := h2 _ _ rfl
-    obtain ⟨x', hx⟩ := FromJsonSpec.reads_exists h4 ⟨_, hx⟩
-    obtain ⟨y', hy⟩ := FromJsonSpec.reads_exists h5 ⟨_, hy⟩
+    have h6 := h.rest_lt (m := ⟨n.entry + 2⟩) (show n.entry < n.entry + 2 by omega)
+    have h7 := h.rest_lt (m := ⟨after d.index (n.entry + 2)⟩) (show n.entry < after d.index (n.entry + 2) by
+      rw [h4.next]; omega)
+    obtain ⟨x', hx⟩ := FromJsonSpecBelow.reads_exists h4 (by omega : _ < b) ⟨_, hx⟩
+    obtain ⟨y', hy⟩ := FromJsonSpecBelow.reads_exists h5 (by omega : _ < b) ⟨_, hy⟩
     refine ⟨(x', y'), ?_⟩
     simp only [FromJson.read]
     rw [ite_eq_left (show n.code = kArray from h.code), ite_eq_left (h1.2 rfl), hx]
@@ -438,27 +517,6 @@ theorem Doc.Node.get?_entry {d : Doc} {n m : d.Node} {name : String} (h : n.get?
     · cases h
     · next h0 => cases h; exact h0
 
-section
-variable {d : Doc} {n m : d.Node} {α : Type} [FromJson α] {name : String} {z : Option Nat}
-
-theorem Doc.Node.field_some (h : n.get? name = .ok (some m)) : n.field α name z = FromJson.read m z := by
-  unfold Doc.Node.field
-  rw [h]
-  show n.fieldAt α name m.entry FromJson.onMissing z = _
-  unfold Doc.Node.fieldAt
-  exact ite_eq_right (Doc.Node.get?_entry h)
-
-theorem Doc.Node.field_none (h : n.get? name = .ok none) : n.field α name z =
-    match (FromJson.onMissing : Option α) with | some x => .ok x | none => n.fail (.missingField name) := by
-  unfold Doc.Node.field
-  rw [h]
-  show n.fieldAt α name 0 FromJson.onMissing z = _
-  unfold Doc.Node.fieldAt
-  rw [ite_eq_left rfl]
-  cases (FromJson.onMissing : Option α) <;> rfl
-
-end
-
 /-! ## From a text -/
 
 section
@@ -470,7 +528,7 @@ theorem fromBytes?_parse {e : ParseError} : fromBytes? α a o z = .error (.parse
   · next h => simp [h]
   · next h => split <;> simp [h]
 
-variable [FromJsonSpec α]
+variable [JsonMeans α] [FromJsonSpec α]
 
 /-- **What `fromBytes?` returns** is right for the content of the text, which is JSON and within the limits. -/
 theorem fromBytes?_ok {x : α} (h : fromBytes? α a o z = .ok x) : ∃ T c, (Doc.declaration o).Says a T c ∧
