@@ -1,340 +1,264 @@
 # TODO: `JsonLib`, a standalone verified JSON library
 
-This file tracks the restructuring of the repository into a JSON library meant to be used as a
-component of other software, with its behaviour verified against RFC 8259 (Request for Comments
-8259, "The JavaScript Object Notation (JSON) Data Interchange Format"). It records what has been
-decided, what is done, and what remains, in enough detail for someone else to continue the work.
+This file tracks the work on a JSON library meant to be used as a component of other software,
+with its behaviour verified against RFC 8259 (Request for Comments 8259, "The JavaScript Object
+Notation (JSON) Data Interchange Format"). It records what is open and the plan for it.
 
-Last updated: 2026-10-08. Work happens on branch `jsonlib` (off `master`). Toolchain
-`leanprover/lean4:v4.37.0-rc1`.
+Last updated: 2026-12-16. Done and on `master`: the library `JsonLib`, the specification
+`JsonSpec`, theorems T1 to T5 (`JsonLibVerif`), the JSONTestSuite corpus, the examples, the
+fuzzer and continuous integration (CI). The history is in git and in the pull requests.
 
 ## Working rules
 
-* **Do not commit.** The repository owner commits. Never push.
-* The project's permission rules deny `git switch`, `git checkout`, `git reset`, `git rebase`,
-  `git merge`, `git branch -d/-D`, `git push` and `rm -rf`. Files from another branch are
-  retrieved with `git show <branch>:<path> > <path>`, one file at a time, and listings with
-  `git ls-tree -r <branch> --name-only`. Files are removed with `git rm`.
-* Use single-line shell commands: no `cd`, no heredocs and no `2>&1` in commands that need
-  approval. Prefer the file tools for writing files, since shell quoting of Lean strings is error-prone.
-* Do not run several `lake build`s at once. The machine has 86 GB of RAM (measured 2026-10-08;
-  an earlier note said 31 GB), of which about 75 GB is usually available.
-* `autoImplicit = false` throughout: declare `universe` variables and binders explicitly.
-* Since 2026-10-08 the repository holds two Lake packages (see S1.9) and no lakefile at the root:
-  `lake` is run inside a package directory, as `cd json_lib && lake build` or
-  `cd json_lib_verif && lake build` (one line; elan reads `lean-toolchain` from the current
-  directory). Lake 4.34 has no option limiting the number of parallel jobs.
+* Single-line shell commands; no heredocs and no `2>&1`. Run one `lake build` at a time.
+* `lake` is run inside a package directory (`json_spec/`, `json_lib/`, `json_lib_verif/`,
+  `json_lib_fuzz/`), as `cd <dir> && lake build`. There is no lakefile and no `lean-toolchain` at
+  the root, so `lake -d <dir> build` from there uses elan's default toolchain, not the package's.
+* `JsonSpec.Tests.Deep` needs 16.5 GB and is built only on demand.
+* Never run `pretty` on deeply nested objects without a memory limit: its output is quadratic in
+  the depth and can exhaust the machine.
+* `autoImplicit = false` throughout.
 
-## Background
+## Known issues
 
-The earlier work (branch `core`) verified the JSON parser and printer of Lean core
-(`Lean.Data.Json`). It proved five main theorems, T1 to T5, by patching the toolchain so that those
-functions have defining equations. It found a bug in core: `0.00000000000` prints as the invalid
-`0.e-1` (see `docs/findings/`).
+The times and limits below were measured on 2026-12-01 in compiled code (Lean v4.37.0-rc1,
+i7-12700) with the draft benchmark of PR #5 (see section 6).
 
-The aim now is a JSON library that gives **the best possible experience to someone using it as a
-component of their own software**, with verified behaviour as its distinguishing feature.
-Everything is judged against that aim.
-
-## Decisions
-
-* **Reproduce everything rather than reuse core's types.** If the library kept `Lean.Json`, the
-  obvious calls (`j.compress`, `toString j`, `#eval j`) would silently run core's unverified and
-  buggy printer. Owning the type also allows fixing the number representation later, and giving
-  decode errors a location. The library therefore has its own `Json`, `JsonNumber`, `ToJson`,
-  `FromJson`, parser, printers, `json%` syntax, deriving handlers and stream helpers.
-* **Same names as core, distinguished by namespace:** `JsonLib.Json`, `JsonLib.ToJson`,
-  `JsonLib.toJson`, `JsonLib.fromJson?`, and so on. Anyone who knows core already knows the API.
-  Users who open both namespaces write
-  `open Lean hiding Json ToJson toJson FromJson fromJson?`. (`toJSON` was rejected: a
-  difference only in case reads as a typo.)
-* **Keep the `json%` keyword.** It now has higher parser priority than core's (see "Changes not
-  in the original plan" below).
-* **Interoperability with core is a feature, and opt-in.** `JsonLib.Interop` converts to and
-  from `Lean.Json`. It is not imported by the root module `JsonLib`.
-* **The verified definitions live in the library itself.** The recursive functions use
-  `partial_fixpoint` (the parser functions and `compress.go`) or well-founded recursion (`render`
-  and `countDigits`). This needs no patched toolchain. The compiled code is identical to that of a
-  `partial def` (the intermediate representation, IR, was checked).
-* **Stage 1 preserves behaviour.** No bugs are fixed in Stage 1, so that the verification ports
-  by renaming alone. The ported proofs are the regression test showing that the refactored code
-  is exactly the code that was verified. There is **no** differential test against core's
-  `Lean.Json`: the owner has no interest in comparing the two libraries.
-* **The module system is used everywhere.** Every `.lean` file is a `module`. Declarations are in
-  a `public section` (`@[expose] public section` where proofs or `decide` need to unfold the
-  bodies), and re-exported imports are `public import`. Elaboration-time code uses `meta`.
-* The renames `JsonSpec → Grammar` and `LeanJsonVerif → Verif` happen in Stage 1.
-* **Library names without the `Json` prefix** (owner's decision, 2026-10-08): `Grammar`,
-  `SpecTests`, `Examples`, `Verif`, with namespaces to match. The product keeps the name `JsonLib`
-  (it is what users import, and module names are global across packages). The package is named
-  `JsonLib` in `lakefile.toml`. Note that `Grammar`, `Examples` and `Verif` are generic module
-  names: a downstream project with a module of the same name would clash, which is acceptable
-  because only `JsonLib` is meant to be imported by users.
-* `SpecTests` is taken from `core`, whose split into 16 parts keeps memory per part low
-  enough to build.
-* The deriving handler is in the root module, because `deriving ToJson` should work on day one.
-* **Two packages** (owner's decision, 2026-10-08). A Lake package's dependencies are transitive
-  and cannot be made optional, so the proofs' dependencies (Batteries now, perhaps Mathlib later)
-  must not be in the package users require. The base package `JsonLib` (directory `json_lib/`,
-  no dependencies) holds the library and the grammar's definitions, the latter as the opt-in
-  module `JsonLib.Grammar`; the verification package `JsonLibVerif` (directory `json_lib_verif/`,
-  requires `JsonLib` by `path = "../json_lib"` and `batteries`) holds the grammar's soundness and
-  completeness proofs, the theorems, `SpecTests` and `Examples`. Module names are prefixed by the
-  package's library root (`JsonLib.*`, `JsonLibVerif.*`), which supersedes the note above about
-  generic module names; the Lean namespaces `Grammar`, `Verif`, `SpecTests`, `Examples` are
-  unchanged. The package directories bear names different from the library roots so that no
-  name is repeated in a path. Both packages are self-contained (own `lakefile.toml`,
-  `lean-toolchain`, `lake-manifest.json`), so that a later move to Reservoir or to two
-  repositories changes only the verification's `[[require]]` of `JsonLib`.
-
-## Target layout
-
-Since S1.9 (2026-10-08), two packages:
-
-| Package (directory) | Modules | Namespace | Contents | State |
-|---|---|---|---|---|
-| `JsonLib` (`json_lib/`) | `JsonLib`, `JsonLib.*` | `JsonLib` | **the product**: types, parser, printers, classes, syntax, deriving, streams; `JsonLib.Interop` opt-in | done |
-| `JsonLib` (`json_lib/`) | `JsonLib.Grammar`, `JsonLib.Grammar.*` (opt-in) | `Grammar` | RFC 8259 grammar, values, the checker `Grammar.check` (was the library `Grammar`, earlier `JsonSpec`) | done |
-| `JsonLibVerif` (`json_lib_verif/`) | `JsonLibVerif.Grammar.{Sound,Complete,Examples}` | `Grammar` | soundness and completeness of the checker, example derivations | done |
-| `JsonLibVerif` (`json_lib_verif/`) | `JsonLibVerif.Theorems` and the modules beneath | `Verif` | theorems about `JsonLib.Json.parse` and `JsonLib.Json.compress` (was `Verif`, earlier `LeanJsonVerif`) | done |
-| `JsonLibVerif` (`json_lib_verif/`) | `JsonLibVerif.SpecTests.*` | `SpecTests` | JSONTestSuite corpus, one generated theorem per file; corpus in `JsonLibVerif/SpecTests/corpus/` | done |
-| `JsonLibVerif` (`json_lib_verif/`) | `JsonLibVerif.Examples.*` | `Examples` | usage examples, one topic per file, checked with `#guard` | done |
-
-The file table below predates S1.9; paths are now relative to `json_lib/`.
-
-`JsonLib` files:
-
-| File | Namespace | Notes |
-|---|---|---|
-| `JsonLib/Basic.lean` | `JsonLib.JsonNumber`, `JsonLib.Json` | `@[expose] public section`; `countDigits` public and well-founded |
-| `JsonLib/Parsec/Order.lean` | `Std.Internal.Parsec` | flat order, CCPO (chain-complete partial order) and `MonoBind` instances for `Parsec`; `Inhabited (Sigma String.Pos)` |
-| `JsonLib/TreeMapWf.lean` | `Std.TreeMap.Raw`, `Std.DTreeMap.Internal.Impl` | `sizeOf` lemmas for well-founded recursion through objects |
-| `JsonLib/Parser.lean` | `JsonLib.Json.Parser`, `JsonLib.Json` | `@[expose]`; six `partial_fixpoint` functions |
-| `JsonLib/Printer.lean` | `JsonLib.Json` | `@[expose]`; `render` well-founded, `compress.go` `partial_fixpoint`; helpers public |
-| `JsonLib/FromToJson*.lean` | `JsonLib`, `JsonLib.Json` | classes and instances, as in core |
-| `JsonLib/Elab.lean` | `JsonLib.Json` | `json%`, syntax category `jsonLib`, `priority := high` |
-| `JsonLib/Deriving.lean` | `JsonLib.Elab.Deriving.FromToJson` | adapted copy of core's handler; `public meta section` |
-| `JsonLib/Stream.lean` | `JsonLib.IO.FS.Stream` | `readJson`, `writeJson` |
-| `JsonLib/Interop.lean` | `JsonLib.Json`, `JsonLib.JsonNumber` | `toLean`, `ofLean`, low-priority bridge instances; **not** in the root module |
-| `JsonLib.lean` | root | imports Stream, Printer, Parser, FromToJson, Elab, Deriving |
-
-## Stage 1: status
-
-### Done
-
-**S1.0 Branch.** `jsonlib` created by the owner.
-
-**S1.1 Equations for `JsonLib`'s definitions.**
-* `JsonImpl/ParsecOrder.lean` was moved to `JsonLib/Parsec/Order.lean`, which is now
-  `@[expose] public section`. The `Inhabited (Sigma String.Pos)` instance had sat after the
-  section's `end` and was therefore private; it was moved inside.
-* `JsonImpl/TreeMapWf.lean` was moved to `JsonLib/TreeMapWf.lean` and made a public module.
-* Parser: `strCore`, `natCore`, `natCoreNumDigits`, `arrayCore`, `objectCore` and `anyCore` are
-  `def … partial_fixpoint` with bodies unchanged.
-* Printer: `render` is well-founded on `sizeOf`. Its `renderKV` binding is inlined, because the
-  preprocessing of well-founded definitions does not unfold `let`. `compress.go` is
-  `partial_fixpoint`. `escapeTable`, `escapeAux`, `needEscape`, `CompressWorkItemKind` and
-  `CompressWorkItemQueue` (with its operations) are public. `prelude` was dropped.
-* Basic: `countDigits` (with `loop`) is public, with `termination_by n` and `decreasing_by omega`.
-  `fromPositiveFloat!` was made public, because the exposed `fromFloat?` calls it.
-* Checked from an importing file: `Json.Parser.hexChar.eq_1`, `natCore.eq_1`, `anyCore.eq_1`,
-  `strCore.fixpoint_induct`, `compress.go.eq_1`, `render.eq_def`, `JsonNumber.toString.eq_2`,
-  `JsonNumber.countDigits.loop.induct`, `escapeAux.eq_1` and `needEscape.go.eq_1` all exist.
-  (`decide` does not evaluate the well-founded `countDigits`; this is expected and harmless.)
-* `private partial def beq'`/`hash'` were left alone (Stage 2).
-
-**S1.2 Deriving handler.** `JsonLib/Deriving.lean`, adapted from
-`~/.elan/toolchains/leanprover--lean4---v4.34.0-rc1/src/lean/Lean/Elab/Deriving/FromToJson.lean`:
-* The class names are `` ``JsonLib.ToJson `` and `` ``JsonLib.FromJson ``, and every name inside
-  quotations is fully qualified.
-* It uses `initialize` and the trace classes `Elab.Deriving.jsonLibToJson`/`jsonLibFromJson`.
-* It has `public meta import` of `Lean.Elab.Deriving.Basic`/`Util` and a `public meta section`,
-  which is required for importers to see the handler.
-* `(ctx : Deriving.Context)` is qualified to avoid an ambiguity.
-* Error messages use `privateToUserName`, so that structures declared in a module (and hence
-  private) are not shown with mangled names.
-* Checked: it coexists with core's handler (`deriving JsonLib.ToJson, Lean.ToJson` on the same type).
-
-**S1.3 Interop.** `JsonLib/Interop.lean`:
-* `JsonNumber.toLean/ofLean`.
-* `Json.toLean/ofLean`, by well-founded recursion on `sizeOf`. Objects are converted through
-  `toList` and rebuilt with `ofList`.
-* `instance (priority := low) [Lean.ToJson α] : JsonLib.ToJson α` and the same for `FromJson`.
-* The lakefile lists it in `globs` so that it is built although the root does not import it.
-* Round-trip lemmas are Stage 2.
-
-**S1.4 Lakefile and removal of `JsonImpl`.**
-* `JsonImpl/`, `JsonImpl.lean`, `scripts/check_copy.py` and `scripts/diff_copy.sh` were removed
-  with `git rm`.
-* `lakefile.toml` lists `Grammar`, `SpecTests`, `JsonLib` (globs `JsonLib`,
-  `JsonLib.Interop`), `Examples` and `Verif`, all in `defaultTargets`. There is no
-  executable.
-* `tests/corpus/` (87 files) is kept for now; it has no consumer any more (owner's call: keep, or
-  use it in an example, or delete).
-
-**S1.5 Renames and modules for the grammar and the tests.**
-* `git mv JsonSpec Grammar` and `JsonSpec.lean → Grammar.lean`. `JsonSpec` was replaced
-  by `Grammar` everywhere except in `SpecTests`, using `perl -pi -e
-  's/JsonSpec(?!Tests)/Grammar/g'`, over the grammar, the tests, `docs/` and `README.md`.
-* `SpecTests.lean`, `Command.lean`, `Deep.lean`, `Expected.lean`, `README.md` and
-  `Part1..16.lean` were taken from `core`. The corpus (`SpecTests/corpus/`, 320 files) was
-  already on master.
-* Every grammar and test file is a module, converted by a script that inserts `module` after the
-  header comment, makes the imports `public` and adds `@[expose] public section`.
-* `SpecTests/Command.lean` has `public meta import Lean`,
-  `public meta import SpecTests.Expected` and `public meta section`.
-* Core's `Nat.ofDigitChars` (used by `Grammar.digitsVal`) is not exposed. Every module that
-  evaluates the checker therefore has `import all Init.Data.Nat.ToString`: `Grammar/Decide.lean`,
-  `Grammar/Examples.lean`, every `Part*.lean` and `Deep.lean`. Do not redefine `digitsVal`:
-  the parser proofs rely on `digitsVal_eq : digitsVal ds = Nat.ofDigitChars 10 ds 0 := rfl`.
-* Checked: all 16 parts build (each in about 1 to 5 seconds); `corpus.length = 290`,
-  `strictCorpus.length = 21`, 311 theorems in all; `all_cases_1` depends only on `propext`,
-  `Classical.choice` and `Quot.sound`. `Deep` (the 500-nested-arrays file, 16.5 GB) is not
-  imported by the root and has not been built.
-
-**S1.6 `Examples`.** `Examples.lean` and the topic files `Basics`, `Numbers`, `Instances`,
-`Deriving`, `Syntax`, `Files`, `Errors` and `Interop`, plus `README.md`. All build and every
-`#guard` passes. Each file has `import JsonLib` and `meta import JsonLib`, because `#guard`/`#eval`
-compile their term as `meta` code.
-
-**S1.7 Verification port to `Verif`.** Done on 2026-10-08.
-* The files were taken from `core` (`git show core:LeanJsonVerif/<f>.lean`), except
-  `TreeMapWf.lean`, which `JsonLib.TreeMapWf` replaces. Master's broken `LeanJsonVerif/` was
-  removed with `git rm`.
-* Mechanical renaming: `Lean.Json(.Parser)`, `Lean.JsonNumber` → `JsonLib.…`; `Lean.Data.Json.*`
-  imports → `JsonLib.*`; `LeanJsonVerif` → `Verif`; `JsonSpec` → `Grammar`. `open … Lean`
-  became `open … JsonLib` in `Theorems`, `Printer/Text` and `Parser/Value` (otherwise `Json`
-  would resolve to core's, which the deriving handler loads).
-* `open private` is gone. The JsonLib helpers are public; `countDigits` is opened as
-  `open JsonLib.JsonNumber (countDigits countDigits.loop)`; for `skipWs`, `Parsec/Rest.lean` has
-  `import all Std.Internal.Parsec.String`, and `rest_skipWs` is a `private theorem`, because a
-  public statement cannot mention a private definition.
-* Every file is a module (`@[expose] public section`).
-* `import all` of the core and `Std` modules whose bodies the proofs unfold: every proof module has
-  `Std.Internal.Parsec.Basic`, `Std.Internal.Parsec.String`, `Init.Data.Nat.ToString` and
-  `Init.Data.Repr`; `Printer/Number.lean` also has `Init.Data.String.Substring` and
-  `Init.Data.Int.Repr`.
-* `public import Batteries` is kept in `Basic.lean` and `Json/Value.lean`, as on `core`. It provides
-  `List.Forall₂` and the `DecidableEq (Except …)` used by the `#guard`s.
-* The `#guard` checks in `Printer/Compress`, `Printer/Text`, `Parser/Number` and `Parser/Value`
-  need `meta import`s of what they evaluate (`Batteries`, `Grammar`, `JsonLib` and, where
-  used, `Verif.Basic`, `Verif.Json.Value`, `Verif.Printer.Compress`).
-* `universe u` was added to `Printer/Compress.lean` and `Printer/Text.lean`; `core` had
-  `autoImplicit` on.
-* `digitsVal_zero` is proved `by rw [digitsVal_eq]; rfl` rather than `:= rfl`: a term-mode `rfl`
-  theorem exported from a module may unfold exposed definitions only, and `Nat.ofDigitChars` is
-  not exposed.
-* Prose that called the verified code "the toolchain's" now refers to `JsonLib`.
-* Checked: `lake build` (all default targets) succeeds. `#print axioms` for `parse_sound`,
-  `parse_error_of_not_isJsonText`, `parse_ok_of_isJsonText`, `parse_equiv_of_strict`,
-  `compress_jsonText`, `compress_isJsonText` and `parse_compress` gives only `propext`,
-  `Classical.choice` and `Quot.sound`. No `sorry`. No proof needed changing beyond the points above,
-  which confirms that `JsonLib` is the code that was verified.
-
-### Changes not in the original plan
-
-* **`json%` has `priority := high`** (`JsonLib/Elab.lean`). `JsonLib.Deriving` imports
-  `Lean.Elab.Deriving.*`, which loads core's `Lean.Data.Json` and its `json%`. Without the
-  priority, every untyped `json% …` in a file importing `JsonLib` would be ambiguous. With it,
-  `json%` in such a file always builds a `JsonLib.Json`; core's `json%` cannot be used there, and
-  `(json% …).toLean` (with `JsonLib.Interop`) gives a core value. A nicer solution (choosing
-  according to the expected type) is possible later.
-* **`meta import` in modules.** Users whose files are modules need only `import JsonLib` for
-  definitions, instances and `deriving`. `#eval`/`#guard` additionally need `meta import JsonLib`.
-* Others are listed under S1.1 to S1.5 above (`fromPositiveFloat!` public, `import all
-  Init.Data.Nat.ToString`, `privateToUserName` in deriving errors).
-
-### Remaining
-
-**S1.8 CI and documentation.** Done on 2026-10-08, in the two-package layout of S1.9.
-* CI: `.github/workflows/lean_action_ci.yml` has two jobs, `base` (`lean-action` with
-  `lake-package-directory: json_lib`, after checking that the two `lean-toolchain` files agree)
-  and `verif` (`lake-package-directory: json_lib_verif`, which builds the base as a dependency,
-  Batteries, the proofs, the sixteen `SpecTests` parts and the `Examples`, then a per-part summary
-  of the generated theorems). `SpecTests.Deep` is not built in CI (16.5 GB). The workflow has not
-  yet run on GitHub (it runs on the next push).
-* `README.md` (root): the two packages, how to require each (`subDir`), building; every detail
-  of the theorems is in `json_lib_verif/README.md` (theorem table, S1 and S5, axioms, corpus).
-  `json_lib/README.md`: the map of the API and what is verified. The three moved READMEs
-  (`Grammar`, `SpecTests`, `Examples`) and `docs/` were updated to the new paths and names.
-
-**S1.9 Two packages.** Done on 2026-10-08 (see "Decisions"). Files were moved with `mv` (Git
-detects the renames at commit): `JsonLib/`, `JsonLib.lean` and the grammar's definitions to
-`json_lib/JsonLib/`; `Verif/`, `Verif.lean`, `Grammar/Decide/{Sound,Complete}.lean`,
-`Grammar/Examples.lean`, `SpecTests/`, `SpecTests.lean`, `Examples/`, `Examples.lean` to
-`json_lib_verif/JsonLibVerif/`; `scripts/` to `json_lib_verif/scripts/`. Import lines were
-rewritten by exact `sed` rules (`Grammar.X` → `JsonLib.Grammar.X`, `Grammar.Decide.Sound` →
-`JsonLibVerif.Grammar.Sound`, `Verif.X` → `JsonLibVerif.X`, `SpecTests.X` →
-`JsonLibVerif.SpecTests.X`, `Examples.X` → `JsonLibVerif.Examples.X`). New aggregators
-`JsonLib.Grammar` (definitions only) and `JsonLibVerif.Grammar` (proofs and examples); the
-verification root imports everything except `SpecTests.Deep`. `json_spec_tests` now receives
-`"corpus"` and `resolveDir` tries the directory of the source file first, so the corpus is found
-whatever the current directory. The old manifest was moved to `json_lib_verif/` and both
-manifests regenerated by `lake update`; `.gitignore` is `.lake/`. `tests/corpus/` is untouched.
-
-**Final verification of Stage 1.**
-1. `cd json_lib && lake build` and `cd json_lib_verif && lake build` succeed.
-2. `JsonLibVerif.SpecTests` builds (311 theorems).
-3. No `sorry`; standard axioms only for T1 to T5.
-4. `Examples` builds with every `#guard` passing.
-5. A scratch file importing both `Lean.Data.Json` and `JsonLib` compiles, with
-   `deriving JsonLib.ToJson` and `json%` working.
-6. The CI workflow is checked by reading it (the owner pushes).
-
-## Issues found so far (for later stages)
-
-* **`0.e-N`:** `JsonNumber.toString` prints a zero mantissa with scale above ten as `0.e-N`,
-  which is invalid JSON (inherited from core; `docs/findings/`). The printer theorems assume
-  `PrintableNumbers` because of this.
+* **Numbers with many digits take quadratic time, to parse and to print** (`natCore` accumulates
+  `n * 10 + d`; printing uses `Nat.repr`, and `countDigits` for fractions). An integer of 10^6
+  digits takes 39 s to parse, one of 256 000 digits 14 s to print. A denial-of-service vector.
+  Core behaves the same.
+* **Large exponents are cheap to parse but costly to print.** `1e4300` prints in about 4 ms, so
+  an array of 10 000 of them (70 kB) takes 42 s to `compress`.
+* **No nesting-depth limit.** The parser overflows the stack at 7 456 506 nested arrays with the
+  Lean runtime's default stack of 1 GiB, and at 59 130 with a stack of 8 MiB
+  (`LEAN_STACK_SIZE_KB=8192`). Core rejects more than 10 000 levels. The proofs cannot see this.
+* **`pretty` of nested objects is quadratic in the depth**, and ran out of memory from depth
+  41 175 under a 6 GB cap. Core behaves the same.
+* **`fromFloat?` keeps only six decimals** (via `toString x`):
+  `fromFloat? 0.1234567890123 = ⟨123457, 6⟩`, `5e-324 ↦ ⟨0, 6⟩`, so `Float` does not round-trip
+  through `toJson`/`fromJson?` (confirmed). Same in core.
+* `OfScientific JsonNumber` computes `10^e` for a positive exponent, so `json% 1e100000000`
+  blows up at elaboration time.
+* Minor: every bad escape is reported as "illegal \u escape".
 * **`pretty` lists object members in reverse key order** (`render` folds with `::`), while
   `compress` lists them in ascending order. Inherited from core.
 * **Missing fields:** decoding an object with a missing field reports the type error of `null`
   (for example "Config.port: Natural number expected") rather than that the field is missing.
 * **`Except` has no `BEq` instance** in core, so `#guard r == .ok x` does not work; the examples
-  use `.toOption == some x` and `matches .error _`. Consider providing a `BEq`/`DecidableEq`
-  helper or documenting the idiom.
+  use `.toOption == some x` and `matches .error _`.
 * **Streams:** `readJson`/`writeJson` live in `JsonLib.IO.FS.Stream`, so `h.writeJson` dot
-  notation does not reach them (core owns `IO.FS.Stream.writeJson`). Find a better API.
-* **`json%` and core:** see "Changes not in the original plan" above; type-directed selection
-  would be nicer.
+  notation does not reach them (core owns `IO.FS.Stream.writeJson`).
+* **`json%` and core:** `json%` has `priority := high`, so core's `json%` cannot be used in a
+  file importing `JsonLib`; type-directed selection would be nicer.
+* **`Std.Internal.Parsec`:** the parser is built on an internal, unstable core API.
+* **The exponent cap is a stopgap:** positive exponents above `JsonNumber.maxExponent = 4300` are
+  rejected. See "Arbitrary exponents" in section 5.
 
-## Later stages (outline)
+Fixed since November 2026: zeros printed as `0.e-N` and the panic on huge exponents (PR #2);
+`JsonNumber.lt` and `compare` with zero, the slow printing of non-ASCII strings, and the message
+of `setObjVal!` (PR #6).
 
-**Stage 2: correctness fixes, with the proofs updated.**
-* Fix `0.e-N` (zero mantissa) in `JsonNumber.toString`.
+## Proposals
+
+In [`docs/proposals/`](docs/proposals/index.md), written 2026-12-01. None has been adopted; the
+decisions they need are under "Open questions".
+
+* `public-api.md`: inventory of the public surface; internals into `JsonLib.Internal` (public,
+  not exposed), proofs via `import all`; structured `ParseError`/`DecodeError`; docs and an API
+  dump checked in CI. Feasibility tested on v4.37.0-rc1. About 1.5–3 weeks.
+* `arbitrary-exponents.md`: normalised `JsonNumber` with `exponent : Int`, never computing
+  `10^n` from the exponent; signed scale in the grammar's `Decimal`; bounded, fallible conversions
+  (`toInt?`, `toLean?`). About 2–3 weeks; best bundled with linear digit conversion and the
+  canonical printer.
+* `spec-coverage.md`: coverage map; top theorems `parse_exact` (against `check .liberal`),
+  `compress_exact`/`compress_eq_iff`, `JsonNumber.lt_iff`, `LawfulJson` round trips,
+  `Json.beq_iff`; error-position theorems; phased plan (fixes and phase 1 need no grammar change).
+
+## Plan, in order
+
+### 1. Housekeeping
+
+* **CI does not build `json_lib_fuzz`** (found in the review of PR #3): nothing checks that it
+  compiles. Add a job with `leanprover/lean-action@v1`, `lake-package-directory: json_lib_fuzz`
+  and `build-args: "--wfail"`. CI does not run the fuzzer's Python tests either.
+* `tests/corpus/` (87 files) has no consumer: keep, use in an example or benchmark, or delete.
+* `.claude/settings.json` has stale entries (`bash scripts/*`, `python3 scripts/check_copy.py`);
+  the script is now `json_spec/scripts/fetch_json_test_suite.sh`.
+
+### 2. Toolchain
+
+* Current: `v4.37.0-rc1`, with the matching Batteries tag (PR #3). CI fails on warnings, and
+  checks that the `lean-toolchain` files and the Batteries `rev` agree.
+* **`vcgen` is experimental in this release.** The proofs use it through `Std.WP`, acknowledged by
+  `experimental.vcgen = true` in `json_lib_verif/lakefile.toml`. It may change in later releases;
+  remove the option once it is stable.
+* Points of friction: the proofs `import all` core and `Std` modules and unfold core
+  definitions (`Std.Internal.Parsec`, `Nat.ofDigitChars`, `String.Pos`); `JsonLib/Deriving.lean`
+  is an adapted copy of core's handler and must be re-synchronised.
+* Upgrade early and regularly: the cost grows with the amount of proof.
+
+### 3. The specification (`JsonSpec`): current priority
+
+**Goal.** `json_spec` is essentially RFC 8259, formalised: complete in the sense that a parser or
+serialiser proved to respect it can be used in critical code. Our library is then proved to
+conform. The specification is a package of its own, without dependencies (PR #4).
+
+**State** (reviewed clause by clause in December 2026). The definitions are right: no text was
+found that is wrongly accepted, wrongly rejected or given a wrong number. They are not yet
+complete. The value of a number is stated only in a comment; a lone surrogate may denote any
+character, so that a dangerous parser satisfies T1 to T3; bytes, most limits, and what it means
+for a parser or generator to conform are missing.
+
+**Roadmap**, one pull request each, in this order:
+
+| | Content | Done when |
+|---|---|---|
+| 1 | **Statements.** The grammar proved equal to the RFC's; which characters may and which must be escaped; tests of the values of texts; a table of every clause of the RFC; corrected quotations | No existing definition has changed |
+| 2 | **Numbers.** The value as ±(I + F / 10^\|F\|) · 10^X, a signed exponent, equality of values decidable | A reader has to trust only that formula |
+| 3 | **One meaning per text.** Strings as UTF-16 code units, objects with all their members; rejecting, keeping the last member, and so on are named policies applied afterwards | Every text has exactly one meaning; the strict and liberal modes follow from it |
+| 4 | **Layout.** Definitions to be trusted, checker, and proofs in separate places | Files have moved, nothing else has changed |
+| 5 | **Bytes** (§8.1). UTF-8 and the byte order mark | The 25 corpus files skipped today are tested |
+| 6 | **Limits and conformance** (§9, §10). What a conforming parser and generator are, and what they guarantee together | The known bad parsers do not conform, or only by declaring what they do |
+| 7 | **The library.** An optional strict parser, and a proof that `JsonLib` conforms | T1 to T5 still hold |
+| 8 | **Final audit** against the RFC, with the corrections it leads to | No critical finding is left |
+
+**Decisions** (December 2026):
+
+* *Escaping.* As in §7, any character may be escaped and some characters must be. An unescaped `/`
+  stays legal, against erratum 5318, which contradicts the text of §7 and the example in §13.
+* *Limits.* The RFC fixes no minimum, so the specification fixes none. An implementation either
+  states its limits or is held to the default, which is no limit.
+* *Rounding of numbers and extensions* are permitted by the RFC; an implementation must declare
+  them.
+* *The library* keeps its present defaults (the last of repeated names, U+FFFD for a lone
+  surrogate, no depth limit). Improving the implementation is a later stage.
+* *Licence:* Apache 2.0, as Lean and Mathlib.
+
+After this stage: the benchmark (its roadmap is to be discussed first), faster conversion of long
+numbers, arbitrary exponents in the library, and the public API.
+
+### 4. Specification coverage
+
+Goal: theorems that determine the behaviour of the library completely.
+
+* **`parse` exactly, not up to equivalence.** State and prove the exact datum returned, including
+  the liberal-mode choices above (last duplicate wins, U+FFFD) and the exact number
+  representation.
+* **`compress` exactly.** Its output is valid and round-trips, but the exact text (member order,
+  escaping, number format) is not stated. Promote the existing result "`compress` equals a
+  structural reference printer" to a main theorem, or target a canonical form such as RFC 8785
+  (the JSON Canonicalization Scheme, JCS), adapted to decimal numbers.
+* **Errors.** Currently only `∃ msg`. Specify at least the position reported (for example the
+  first character at which the text can no longer be valid).
+* **Limits.** Restate T1/T2 with the new limits (digits, depth), so that acceptance is exactly
+  characterised.
+* **Not yet verified:**
+  * `pretty` (needs a theory of `Std.Format`, or a simpler pretty-printer of our own);
+  * `ToJson`/`FromJson`: `fromJson? (toJson x) = .ok x` for the built-in and derived instances;
+  * `BEq`/`Hash` lawful (replace `partial beq'`/`hash'` with structural definitions);
+  * `Interop` round trip (`ofLean (toLean j) = j` up to object well-formedness);
+  * number conversions (`toFloat`, `fromFloat?`);
+  * streams (`readJson`, `writeJson`);
+  * the bound on printed length, restated over `JsonLib`.
+
+### 5. Correctness fixes (with the proofs updated)
+
+* Linear-time digit conversion: read digits in blocks of 19 into a `UInt64`, or split the digit
+  string in half recursively (with GMP, the arbitrary-precision arithmetic library behind `Nat`,
+  close to linear). Prove it equal to the current conversion so that the proofs carry over.
+* A digit limit and a depth limit, reported as parse errors, matching the new grammar limits.
 * Print numbers in canonical scientific form (`1.5e-288` rather than `0.00000000015e-289`).
-* Decide on positive exponents and on a signed exponent in `JsonNumber`. This changes the type,
-  so `toValue` and the number theorems change.
-* Then remove `PrintableNumbers` from T4/T5 and re-prove them.
-* Replace `partial beq'`/`hash'` with structural definitions and prove `BEq` lawful.
-* Restate the bound on printed length over `JsonLib`.
-* Prove the round-trip lemmas of `Interop` (`ofLean (toLean j) = j` up to object well-formedness).
+* **Arbitrary exponents.** Investigate whether the 4300 cap on positive exponents can be dropped
+  altogether. Idea: give `JsonNumber` a signed exponent (`mantissa · 10^exponent` with
+  `exponent : Int`) and never materialise `10^n`: parsing stores the exponent; printing in
+  scientific form costs time linear in the text; comparison and equality look at signs, digit
+  counts and exponents before any multiplication; `toFloat` saturates to 0 or infinity. What
+  remains to bound is only the number of digits in the exponent itself (its `Nat` value is
+  computed digit by digit). Questions: which operations would still need `10^n` (the `Decimal`
+  of `toValue`, `BEq` and `Hash` normalisation, `Interop` with core's `JsonNumber`, which has a
+  `Nat` exponent), and whether the grammar's `Decimal` should also get a signed scale, so that
+  `Decimal.ofParts` no longer multiplies the mantissa by `10^(exp − |F|)`. This changes the type,
+  so `toValue` and the number theorems change; it subsumes "decide on positive exponents and on a
+  signed exponent in `JsonNumber`".
 * Fix the member order of `pretty`.
 
-**Stage 3: user experience.**
-* `FromJson` errors with the path to the failing field, and "missing field" messages.
-* `Repr Json` and `DecidableEq Json`.
-* Verify `pretty` (needs a theory of `Std.Format`, or a simpler pretty-printer of our own).
-* JSON Pointer (RFC 6901) and convenient chains of `getObjVal?`.
-* Streaming or incremental parsing, if wanted.
-* Packaging for Reservoir (the Lean package registry): versioning and a documentation site.
-  Publishing requires changing the verification's `[[require]]` of `JsonLib` from
-  `path = "../json_lib"` to `git` with `subDir = "json_lib"` and a tag (or a Reservoir scope);
-  Lake's Reservoir lookup supports a subdirectory, so the two packages may stay in one repository.
-* A better stream API, and type-directed `json%`.
+### 6. Performance
 
-**Upstream.**
-* Report the `0.e-N` bug to lean4, with the reproduction from `docs/findings/`.
+* **Benchmark first.** It should be general-purpose and compare `JsonLib` with industry-standard
+  parsers, not only with core's `Lean.Json`. PR #5 (branch `bench`, open) is a draft to be
+  ignored: it compares with core only.
+  * Inputs: the standard files of nativejson-benchmark (`canada.json`, numbers; `twitter.json`,
+    strings and Unicode; `citm_catalog.json`, objects), synthetic cases, and the adversarial
+    inputs above. Parse and print, compiled, time and memory.
+  * To decide: which parsers to compare with, and whether to reuse an existing benchmark suite.
+  * From the draft: on the standard files `JsonLib` and core are within about 10 % of each other
+    (parsing at 45, 186 and about 300 MB/s). Run every case in a child process with a memory cap.
+* **Then optimise**, after the grammar has stopped changing: parse bytes directly rather than
+  through `Parsec` and `String.Iterator`; a fast path for strings without escapes; cheaper
+  number parsing; check the object representation (`TreeMap`) and the printer's buffer handling.
+* **Keep the verification:** each optimised function is proved equal to the verified one
+  (refinement), so T1 to T5 transfer unchanged.
+* **Specify performance** to some extent: at least linear-time bounds on adversarial inputs, or a
+  cost model.
+
+### 7. Public API and user experience
+
+* **A limited, deliberate public API.** Today almost everything in `JsonLib` is
+  `@[expose] public section`, because the proofs unfold the bodies: parser internals (`strCore`,
+  `natCore`, …), printer internals (`escapeAux`, `CompressWorkItemQueue`, …), `countDigits`, the
+  `Parsec` order instances. Decide what users get (the `Json` and `JsonNumber` types and their
+  accessors, `parse`, `compress`, `pretty`, `ToJson`/`FromJson` and deriving, `json%`, streams,
+  the opt-in `Interop`) and make everything else private or internal (for example
+  in an `Internal` namespace, not `public`). The proofs then reach the internals with
+  `import all`, as they already do for core.
+* **Clearly documented.** A docstring on every public declaration, including what is
+  guaranteed and which theorem guarantees it; a single page (README or doc-gen4 entry page)
+  listing the public API; nothing undocumented public. Consider a lint or CI check that every
+  public declaration has a docstring and that the public surface does not change unnoticed.
+* **Good error messages.**
+  * Parse errors: give the position as line and column as well as offset, say what was
+    expected and what was found, and use distinct messages for each kind of failure (including
+    the limits: too many digits, nesting too deep, exponent too large). Consider a structured
+    error type (position and kind) with a `toString`, instead of a bare `String`.
+  * Decode (`FromJson`) errors: the path to the failing field (for example `config.servers[2].port`),
+    "missing field" distinct from "wrong type", and the name of the expected type.
+* **Theorems about the public API.** State the guarantees in terms of public declarations only,
+  so that a user can read and rely on them without knowing the internals (and so that internals
+  can change, for example for performance, without changing the statements). This includes
+  theorems about errors: `parse` fails exactly on texts that are not JSON within the limits,
+  and the reported position is where the text stops being a prefix of a JSON text; decoding
+  reports the path of a field that is actually wrong. Collect them in one module (the present
+  `JsonLibVerif.Theorems`) that doubles as the specification of the public API.
+* `Repr Json` and `DecidableEq Json`; a `BEq`/`DecidableEq` helper for `Except`, or document the
+  idiom.
+* JSON Pointer (RFC 6901) and convenient chains of `getObjVal?`.
+* A better stream API, and type-directed `json%`.
+* Streaming or incremental parsing, if wanted.
+
+### 8. Release
+
+* API documentation with doc-gen4. As of 2026-12-01 doc-gen4 accepts Verso docstrings but
+  renders them by conversion to Markdown (native rendering is a TODO in
+  `DocGen4/Output/DocString.lean`), so Verso docstrings may be adopted now without loss.
+* Versioning and packaging for Reservoir (the Lean package registry). Publishing requires
+  changing the verification's `[[require]]`s of `JsonLib` and `JsonSpec` from `path` to `git` with
+  `subDir` and a tag (or a Reservoir scope).
+
+### Upstream
+
+* Core v4.37.0-rc1 has fixed both defects recorded in `docs/findings/`, so no report is needed.
+  The issue on the large-exponent panic, leanprover/lean4#13987, was still open on 2026-12-01: a
+  comment there would help.
+* Core's `setObjVal!` still prints `{j}` literally in its panic message: a small report or fix.
 * Consider contributing the `partial_fixpoint` versions of core's parser and printer.
 
-## Risks
+## Open questions
 
-* Exposure: a proof may need a body that is not exposed. Remedy: `import all <Module>` in that
-  proof module; for `decide`, `import all` the module that defines the stuck function.
-* A deriving handler registered with `initialize` cannot be used in the module that defines it.
-  The examples import `JsonLib`, which is fine.
-* Each `SpecTests` part needs some memory; build them one at a time if memory is short. Keep
-  `Deep` out of the root module and of the `globs`; it is built with
-  `lake build JsonLibVerif.SpecTests.Deep`.
-* `.claude/settings.json` still allows `bash scripts/*` (the script is now
-  `json_lib_verif/scripts/fetch_json_test_suite.sh`) and the stale `python3 scripts/check_copy.py`.
+* Benchmark: which industry-standard parsers to compare with?
+* Exact output of `compress`: RFC 8785 (JCS), or a canonical form of our own?
+* The values of the new limits (digits, depth): fixed defaults, or parameters of `parse`?
+* The public API: exactly which declarations, and a structured error type or strings?
+* The internals of `JsonLib`: public in a namespace `JsonLib.Internal`, or private?
+* Arbitrary exponents in the library: worth the change of `JsonNumber`'s type? If so,
+  normalised, so that `=` is numeric equality, or keeping the spelling of the input?
