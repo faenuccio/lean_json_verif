@@ -6,6 +6,39 @@ specification `JsonSpec` and the library `JsonLib`, by the relative paths `../js
 `../json_lib`, and Batteries. The grammar, the proofs about its checker and the corpus theorems
 are in `JsonSpec`; see [`../json_spec/README.md`](../json_spec/README.md).
 
+## `JsonLib` conforms to RFC 8259
+
+`JsonLib.Json.parse` is a JSON parser in the sense of §9 of the RFC (Request for Comments), and
+`JsonLib.Json.compress` a JSON generator in the sense of §10. This is proved, with the following declaration of the
+choices that the RFC leaves to software (`implDeclaration`, in
+[`JsonLibVerif/Definitions.lean`](JsonLibVerif/Definitions.lean)):
+
+| | `JsonLib` |
+|---|---|
+| limits on numbers | at most `USize.size` digits in a fraction (2^64 on a 64-bit machine); an exponent without minus sign is at most 4300, so `1e4301` is refused, and also `0e4301` |
+| limits on size, depth, strings | none; but the compiled parser needs stack for each level of nesting, and fails at a great depth |
+| lone surrogates (§8.2) | each is replaced by U+FFFD |
+| repeated names (§4) | the last member is kept; names are compared after the replacement |
+| numbers | exact, not rounded |
+| byte order mark | not ignored: such a text is refused |
+| extensions | none |
+| what the printer writes | every well-formed datum, with exact numbers, never a repeated name or a lone surrogate |
+| not kept, when a text is read and written again | the order of the members, the sign of `-0`, and the form of a number (`1.0` is written as `1`) |
+
+The parser accepts every text within these limits, refuses everything else, and returns what the text says. It does
+not tell whether a text that it refuses is not JSON or is beyond a limit: the message names the first problem that the
+parser met, and is "exp too large" for `1e4301`, but also for `1e4301x` and `[1e4301`, which are not JSON.
+What the printer writes is read in the same way by every conforming parser that takes a `String`, if the text is within
+its limits, and up to the rounding of numbers that it declares; the same holds of the bytes of the text and parsers
+that take a `ByteArray`. The theorems are
+`parse_conforms`, `parse_enforces`, `compress_conforms`, and for bytes `parseBytes_conforms`,
+`parseBytes_enforces` and `compressBytes_conforms`, in
+[`JsonLibVerif/Theorems.lean`](JsonLibVerif/Theorems.lean); what it means to conform is defined in
+[`json_spec/JsonSpec/Spec/Conformance.lean`](../json_spec/JsonSpec/Spec/Conformance.lean). The theorems are about
+the functions as they are defined in Lean, not about time, memory or compiled code, and not about the other printer,
+`pretty`. Take care: `toString` and string interpolation (`s!"{j}"`) use `pretty`, so they are not verified; to write
+JSON with the guarantees stated here, call `compress`.
+
 ## Modules
 
 | Module | Contents | Lean namespace |
@@ -13,12 +46,13 @@ are in `JsonSpec`; see [`../json_spec/README.md`](../json_spec/README.md).
 | `JsonLibVerif` | The root: imports everything below. | |
 | `JsonLibVerif.Theorems` | The main statements about the parser and the compact printer, listed below. | `Verif` |
 | `JsonLibVerif.Theorems.Bytes` | The same for a text given or written as bytes. | `Verif` |
-| `JsonLibVerif.Definitions` | The definitions in which these are stated: the bridge from the library's `Json` to the specification's values (`toValue`), well-formedness, the implementation's limits (`implLimits`) and its policy (`implPolicy`), the exact number read (`numberOfParts`). | `Verif`, `JsonLib` |
+| `JsonLibVerif.Definitions` | The definitions in which these are stated: the bridge from the library's `Json` to the specification's values (`toValue`), well-formedness, the implementation's limits (`implLimits`) and its policy (`implPolicy`), the declaration with which it conforms (`implDeclaration`) and what its data mean (`view`), the exact number read (`numberOfParts`). | `Verif`, `JsonLib` |
 | `JsonLibVerif.Proofs.Definitions` | First facts about these definitions. | `JsonLib` |
-| `JsonLibVerif.Proofs.Parsec.WP`, `.Rest` | A weakest-precondition calculus for `Std.Internal.Parsec` (lawful monad and `WP` instances, usable on their own) and the abstraction of the parser state as the list of remaining characters. | `Verif` |
+| `JsonLibVerif.Proofs.Parsec.WP`, `.Rest` | A weakest-precondition calculus for `Std.Internal.Parsec` (lawful monad and `WP` instances, usable on their own) and the abstraction of the parser state as the list of remaining characters. | `Std.Internal.Parsec`, `Verif` |
 | `JsonLibVerif.Proofs.Parser.Number`, `.String`, `.Value` | The parser against the productions for numbers, strings and values; for a number also the exact `JsonNumber` returned. | `Verif` |
 | `JsonLibVerif.Proofs.Printer.Escape`, `.Number`, `.Compress`, `.Text` | The compact printer: escaping, numbers, the equality of `compress` with a structural reference printer, and the validity of its output. | `Verif` |
-| `JsonLibVerif.Tests` | The properties stated by T1 and T2 for any parser: two parsers that have them agree; one that misreads a name with a lone surrogate does not have the first. | `Verif.Tests` |
+| `JsonLibVerif.Proofs.Conformance` | The library conforms, derived from the theorems about parser and printer. | `Verif` |
+| `JsonLibVerif.Tests` | How far the declaration of the library is determined: conformance forces the treatment, and that the limits do not admit `1e4301` or `0e4301`; together with the enforcement of the limits it forces them on every JSON text. The properties stated by T1 and T2 for any parser: two parsers that have them agree; one that misreads a name with a lone surrogate does not have the first. | `Verif.Tests` |
 | `JsonLibVerif.Examples` | Usage examples of the library, every claim checked with `#guard` when the module is built; see [`JsonLibVerif/Examples/README.md`](JsonLibVerif/Examples/README.md). | `Examples` |
 
 ## What a reader must trust
@@ -34,10 +68,13 @@ definitions use, `Decimal.normalize`, belongs to the checker of the specificatio
 `JsonNumber.toRat_toDecimal` says what it does for the numbers of the library, so it need not be read either.
 `JsonLibVerif.Definitions` can be imported without any of the proofs of this package.
 
-## The main theorems
+## The theorems about values
 
-`JsonLibVerif/Theorems.lean` states the following results about `JsonLib.Json.parse` and
-`JsonLib.Json.compress`; their names are in the namespace `Verif`.
+Beside the theorems on conformance, `JsonLibVerif/Theorems.lean` states the following results about
+`JsonLib.Json.parse` and `JsonLib.Json.compress`; their names are in the namespace `Verif`. Conformance is derived
+from T1, T2 and T4, and T5 from conformance. T1 says in addition that the returned datum is well-formed, T4 that
+members are written in the order of the datum, and `parse_number` which of the pairs that represent a number the
+parser returns.
 
 | | Statement | Status |
 |---|---|---|

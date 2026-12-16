@@ -2,10 +2,39 @@
 # The main theorems
 
 The statements below relate the parser `parse` and the printer `compress` of `JsonLib` to RFC 8259
-(Request for Comments 8259) as formalised in `JsonSpec`. Their proofs are developed in
+(Request for Comments 8259) as formalised in `JsonSpec`. **`JsonLib` conforms to the RFC**: `parse` is a JSON
+parser in the sense of §9 and `compress` a JSON generator in the sense of §10, with the choices that
+`implDeclaration` states. These theorems come first; a reader who wants to know whether to rely on the library
+needs `implDeclaration`, `view` and them. What was proved before follows. Their proofs are developed in
 `JsonLibVerif.Proofs.*` and assembled here. To know what the statements say, read `JsonSpec.Spec`, the
 definitions of the specification, and `JsonLibVerif.Definitions`, whose head names the three definitions
 of `JsonLib` that are needed as well.
+
+**The library conforms.**
+
+* `parse_conforms`: the parser accepts every JSON text within its declared limits and nothing that is not a JSON
+  text, and returns what the text says, with each lone surrogate replaced by U+FFFD and the last of repeated
+  names kept. `parse_enforces`: it refuses what is beyond the limits.
+* `parseBytes_conforms`, `parseBytes_enforces`: the same for bytes in UTF-8 (the 8-bit Unicode Transformation
+  Format) that are decoded by `String.fromUTF8?` first.
+* `compress_conforms`, `compressBytes_conforms`: the printer writes every well-formed datum, as a JSON text that
+  says what the datum means, without repeated names or lone surrogates. For data that are not well-formed
+  there is `compress_conforms_all`: also then no lone surrogate is written, but a name may be repeated.
+
+The general theorems about conforming programs apply (`JsonSpec.Theorems`): any other parser that conforms with the
+same declaration returns the same for every text that both accept. What `compress` writes is read in the same way
+not only by `parse`, but by *every* conforming parser that takes a `String`, if the text is within its limits, and
+up to the rounding of numbers that it declares (`JsonSpec.roundTrip`). By `compressBytes_conforms` the same holds of
+the bytes and of every conforming parser that takes a `ByteArray`.
+
+**The other theorems**, about the values of the specification. Which of them are still needed:
+
+* T1 and T2 are what the conformance of the parser is derived from. T1 also says that the returned datum is
+  well-formed, which conformance does not.
+* T4 is what the conformance of the printer is derived from. It is more precise in one point: the members are
+  written in the order of the datum, which conformance disregards.
+* T1', T1'', T3 and T3' are consequences of T1. T5 is a consequence of conformance, and is proved by `roundTrip`.
+* `parse_number` says more than conformance, which speaks of the number and not of its representation.
 
 The specification speaks in two steps. A JSON text *says* one thing, a `Content`, in which lone
 surrogates and repeated names are retained. A *policy* makes an ordinary value of it. The policy of this
@@ -42,6 +71,7 @@ module
 public import JsonLibVerif.Definitions
 public import JsonLibVerif.Proofs.Printer.Text
 public import JsonLibVerif.Proofs.Parser.Value
+public import JsonLibVerif.Proofs.Conformance
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
 import all Init.Data.Repr
@@ -51,6 +81,49 @@ import all Init.Data.Repr
 namespace Verif
 
 open JsonSpec JsonLib
+
+/-! ## The library conforms -/
+
+/-- **The parser conforms** to RFC 8259 §9, with the choices `implDeclaration`. -/
+theorem parse_conforms : Parser.Conforms (implDeclaration .string) view (fun s => outcome (parse s)) :=
+  parse_conforms'
+
+/-- It refuses every text that is beyond its limits. -/
+theorem parse_enforces : Parser.Enforces (implDeclaration .string) (fun s => outcome (parse s)) :=
+  parse_enforces'
+
+/-- **The parser conforms for bytes**, if they are decoded first. -/
+theorem parseBytes_conforms : Parser.Conforms (implDeclaration .utf8Array) view parseBytes :=
+  parseBytes_conforms'
+
+/-- There it enforces its limits too. -/
+theorem parseBytes_enforces : Parser.Enforces (implDeclaration .utf8Array) parseBytes :=
+  parseBytes_enforces'
+
+/-- **The printer conforms** to RFC 8259 §10, on well-formed data. It has nothing to declare: it writes neither lone
+surrogates nor repeated names, writes numbers exactly, and refuses no datum.
+
+The type of data is the subtype of those that are well-formed, since the definition speaks of all data of a type. The
+other way, a view that gives no meaning to a datum that is not well-formed, would not do: a conforming
+generator must refuse a datum without meaning, and `compress` writes a text for every datum. -/
+theorem compress_conforms : Generator.Conforms .string (fun j : { j : JsonLib.Json // j.WF } => view j.1)
+    (fun j => some (compress j.1)) :=
+  compress_conforms'
+
+/-- The same for the bytes of the text. -/
+theorem compressBytes_conforms :
+    Generator.Conforms .utf8Array (fun j : { j : JsonLib.Json // j.WF } => view j.1)
+      (fun j => some (compress j.1).toByteArray) :=
+  compress_conforms'.onBytes
+
+/-- **On all data**, also those that are not well-formed, the printer conforms if it declares that it may repeat a
+name: a datum that is not well-formed may list a name twice, and then so does the text. Lone surrogates it never
+writes, since a `String` contains none. -/
+theorem compress_conforms_all :
+    Generator.Conforms .string view (fun j => some (compress j)) ⟨some .reject, none⟩ :=
+  compress_conforms_all'
+
+/-! ## The theorems about values -/
 
 /-- **T1**, soundness of the parser: the returned datum has the value that the policy `implPolicy` gives
 to the text, up to the order of the members of objects. -/
@@ -110,19 +183,11 @@ theorem compress_isJsonText (j : JsonLib.Json) : IsJsonText Limits.none (compres
 /-- **T5**, the round trip: parsing the printed text of a well-formed datum succeeds and yields
 an equivalent datum, provided the printed text fits the limits of the parser (a text of at most
 `USize.size` characters cannot have more fraction digits than that, and the printer never writes
-a positive exponent). -/
+a positive exponent). It is `JsonSpec.roundTrip` for this library. -/
 theorem parse_compress (j : JsonLib.Json) (hj : j.WF)
     (hlen : (compress j).length ≤ USize.size) :
-    ∃ j', parse (compress j) = .ok j' ∧ Value.Equiv j'.toValue j.toValue := by
-  have hv := compress_strictText j hj
-  have hweaker : Limits.Weaker ⟨some 0, some (compress j).length⟩ implLimits := by
-    refine ⟨fun n hn => ?_, fun n hn => ?_⟩
-    · exact Limits.within_some.mpr (by have := Limits.within_some.mp hn; omega)
-    · exact Limits.within_some.mpr (by have := Limits.within_some.mp hn; omega)
-  obtain ⟨j', hj'⟩ := parse_ok_of_isJsonText (compress j).toList (hv.weaken hweaker).isJsonText
-  have he := parse_equiv_of_strict hv hj'
-  rw [String.ofList_toList] at hj'
-  exact ⟨j', hj', he⟩
+    ∃ j', parse (compress j) = .ok j' ∧ Value.Equiv j'.toValue j.toValue :=
+  parse_compress' j hj hlen
 
 /-- **The exact number** that the parser returns. If `ns` is a number text within the limits, with
 the minus sign `neg`, the integer digits `int`, the fraction digits `frac` and the signed exponent

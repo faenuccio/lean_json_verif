@@ -196,8 +196,10 @@ core proves about strings applies.
   (`Parser.Conforms.narrow`). If a parser that refuses lone surrogates and repeated names accepts a JSON text, every
   other that accepts it reads it in the same way, up to rounding (`Parser.Conforms.agree_of_strict`). What a conforming generator
   writes is read back as the same datum (`roundTrip`, `roundTrip_rounded`, `roundTrip_binary64`), and what is
-  read and then written says the same (`rewrite`). If the data are read as values, what is returned is the value
-  that the policy gives (`Parser.Conforms.value`). Every declaration can be satisfied, if each number within its
+  read and then written says the same (`rewrite`). If the data are read as values, and the datum returned has
+  distinct names, it is the value that the policy gives (`Parser.Conforms.value`). A parser for strings that conforms
+  does so for bytes, if they are decoded first, and a generator of strings if the bytes of the string are
+  written (`Parser.Conforms.onBytes`, `Generator.Conforms.onBytes`); this covers bytes in a `ByteArray` only. Every declaration can be satisfied, if each number within its
   limits can be rounded (`exists_parser_conforms`, `exists_generator_conforms`), and for exact numbers by parsers
   that can be run (`referenceParse_conforms`, `referenceParseBytes_conforms`). Programs that do not conform are
   in `Tests/Conformance.lean`.
