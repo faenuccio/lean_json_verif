@@ -138,6 +138,24 @@ def pieces : List Case := texts.flatMap fun (t, text) =>
    read "100 bytes at a time, skipBom and maxBytes" 100 { skipBom := true, limits := { maxBytes := some (10 ^ 9) } }] ++
   faults.map fun (f, spoil) => read s!"10 bytes at a time, {f}" 10 {} spoil
 
+/-- JSON Lines, in pieces of `size` bytes. -/
+def lineCases : List Case :=
+  let lines (name : String) (size : Nat) (o : ReadOptions) (text : Nat → String) : Case :=
+    case s!"LineReader: {name}" (fun n => cut size (text n).toUTF8) fun ps => (LineReader.read ps o).foldl (init := 0)
+      fun k (n, r) => k + n + match r with | .ok d => d.index.size | .error e => parseErrorSize e
+  let long (n : Nat) (stop : String) : String := "[1]\n[" ++ list n toString ++ stop
+  let many (n : Nat) : String := String.join ((List.range n).map fun i => s!"[{i}]\n")
+  let bound (n : Nat) : ReadOptions := { skipBom := true, limits := { maxBytes := some n } }
+  [lines "many lines, 10 bytes at a time" 10 {} many,
+   lines "many lines, in one piece" (10 ^ 9) {} many,
+   lines "many lines, all over the limit" 100 (bound 2) many,
+   lines "many lines, all wrong" 100 {} fun n => "".pushn '\n' n ++ String.join (List.replicate n "[1,\n"),
+   lines "a long line, one byte at a time" 1 {} (long · "]"),
+   lines "a long line, 100 bytes at a time, with a limit" 100 (bound (10 ^ 9)) (long · "]"),
+   lines "a long line, one byte at a time, over the limit" 1 (bound 1000) (long · "]"),
+   lines "a long line with an error at its end" 10 {} (long · "x"),
+   lines "a long line of white space" 10 {} fun n => "".pushn ' ' (10 * n)]
+
 /-- Functions with inputs of their own. -/
 def others : List Case :=
   let typed (name : String) (α : Type) [FromJson α] (f : α → Nat) (text : Nat → String) : Case :=
@@ -173,7 +191,7 @@ def others : List Case :=
      fun | (.num x, .num y) => if x < y then 1 else 2 | _ => 0,
    case "long number" (fun n => "0." ++ "".pushn '7' n ++ "e5") fun s => (treeOf s).write.utf8ByteSize]
 
-def cases : List Case := parsing ++ trees ++ documents ++ pieces ++ others
+def cases : List Case := parsing ++ trees ++ documents ++ pieces ++ lineCases ++ others
 
 /-! ## Measuring -/
 

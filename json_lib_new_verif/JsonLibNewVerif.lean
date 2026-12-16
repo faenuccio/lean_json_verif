@@ -51,6 +51,7 @@ public import JsonLibNewVerif.Canonical
 public import JsonLibNewVerif.Edit
 public import JsonLibNewVerif.Compare
 public import JsonLibNewVerif.Reader
+public import JsonLibNewVerif.Lines
 public import JsonLibNewVerif.CanonicalError
 public import JsonLibNewVerif.Examples
 public import JsonLibNewVerif.ExampleTree

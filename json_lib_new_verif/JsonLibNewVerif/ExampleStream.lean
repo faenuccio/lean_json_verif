@@ -5,6 +5,8 @@ module
 
 public import JsonLibNew
 public meta import JsonLibNew
+public import JsonLibNewVerif.Lines
+public meta import JsonLibNewVerif.Lines
 
 public meta section
 
@@ -56,5 +58,44 @@ def streamed (a : ByteArray) (o : ReadOptions := {}) : IO String := do
 #guard_msgs in #eval do
   let long := ("[" ++ ",".intercalate ((List.range 30000).map toString) ++ "]").toUTF8
   return (← (long :: samples).allM fun a => return (← streamed a) = outcome (Doc.parse a))
+
+/-! ## JSON Lines -/
+
+def lines (a : ByteArray) (o : ReadOptions := {}) : List String := render (LineReader.read [a] o)
+where render (rs : Array (Nat × Except ParseError Doc)) : List String := rs.toList.map fun (n, r) => s!"{n}: " ++ match r with
+  | .ok d => String.fromUTF8! d.root.source
+  | .error e => toString e
+
+-- Blank lines are skipped and counted; the last line needs no end; an error ends only its line.
+#guard lines "1\n\n[2]\r\n \t\r\n{\"a\":3}".toUTF8 = ["1: 1", "3: [2]", "5: {\"a\":3}"]
+#guard lines "1\n2\n".toUTF8 = ["1: 1", "2: 2"]
+#guard lines "".toUTF8 = [] && lines "\n\n".toUTF8 = []
+#guard lines "[1,\n2]\n3".toUTF8 =
+  ["1: line 1, column 4: expected a value, found the end of the text", "2: line 1, column 2: expected the end of the text, found ']'",
+   "3: 3"]
+#guard lines "[1,2,3]\n[1]\n          \n  \n".toUTF8 { limits := { maxBytes := some 4 } } =
+  ["1: line 1, column 5: more than 4 bytes", "2: [1]", "3: line 1, column 5: more than 4 bytes"]
+-- A byte order mark may stand before the first line only.
+#guard lines (bom ++ "1\n2".toUTF8) { skipBom := true } = ["1: 1", "2: 2"]
+#guard (lines ("1\n".toUTF8 ++ bom ++ "2".toUTF8) { skipBom := true }).length = 2
+#guard lines (bom ++ " \n2".toUTF8) { skipBom := true } = ["2: 2"]
+
+#guard splitLines [49, 10, 10, 50] = [[49], [], [50]] && splitLines [10] = [[], []] && splitLines [] = [[]]
+
+def agreesLines (a : ByteArray) (o : ReadOptions := {}) : Bool :=
+  (List.range (a.size + 1)).all fun i =>
+    lines.render (LineReader.read (pieces (i + 1) a) o) = lines a o &&
+    lines.render (LineReader.read [a.extract 0 i, .empty, a.extract i a.size] o) = lines a o
+
+def sampleLines : ByteArray := bom ++ "{\"a\": 1}\n\n[1, 2, 3, 4]\r\n             \n\"é😀\"\nx\n 5 ".toUTF8
+#guard agreesLines sampleLines && agreesLines sampleLines { skipBom := true }
+#guard (List.range 14).all fun n => agreesLines sampleLines { skipBom := true, limits := { maxBytes := some n } }
+
+/-- info: "1: 10, 2: line 1, column 2, at [0]: not a value of type Nat, 4: 32, 5: line 1, column 2: expected a value or ']', found the end of the text, " -/
+#guard_msgs in #eval show IO String from do
+  let buffer ← IO.mkRef { data := "[1,2,3,4]\n[-1]\n\n[32]\n[".toUTF8 : IO.FS.Stream.Buffer }
+  Doc.foldLines (.ofBuffer buffer) (init := "") fun s n r => return s ++ s!"{n}: " ++ (match r with
+    | .ok d => match d.decode? (Array Nat) with | .ok x => toString (x.foldl (· + ·) 0) | .error e => toString e
+    | .error e => toString e) ++ ", "
 
 end JsonLib.ExampleStream
