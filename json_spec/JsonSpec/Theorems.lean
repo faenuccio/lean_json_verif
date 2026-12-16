@@ -197,16 +197,17 @@ example {I D₁ D₂ : Type} {P : ParserDeclaration I} {view₁ : D₁ → Optio
   h₁.agree h₂ hr hi e₁ e₂
 
 /-- `Parser.Conforms.agree_of_strict`. If a strict parser accepts a JSON text, every other conforming parser that
-accepts it reads it in the same way, whatever it declares: the two results differ at most in how numbers are rounded. This
-is why a strict parser is the safe choice in front of other software. -/
-example {I D₁ D₂ : Type} {P₁ P₂ : ParserDeclaration I} {view₁ : D₁ → Option Content}
-    {view₂ : D₂ → Option Content} {parse₁ : I → Outcome D₁} {parse₂ : I → Outcome D₂}
-    (h₁ : Parser.Conforms P₁ view₁ parse₁) (h₂ : Parser.Conforms P₂ view₂ parse₂)
-    (hs : P₁.treatment = .strict) (he : P₁.encoding = P₂.encoding) {i : I} (i₁ : P₁.IsJson i) (i₂ : P₂.IsJson i)
-    {d₁ : D₁} {d₂ : D₂} (e₁ : parse₁ i = .accepted d₁) (e₂ : parse₂ i = .accepted d₂) :
+accepts it reads it in the same way, whatever it declares: the two results differ at most in how numbers are
+rounded. This is why a strict parser is the safe choice in front of other software. The two may take the text in
+different forms, the one as bytes and the other as a `String`. -/
+example {I J D₁ D₂ : Type} {P₁ : ParserDeclaration I} {P₂ : ParserDeclaration J}
+    {view₁ : D₁ → Option Content} {view₂ : D₂ → Option Content} {parse₁ : I → Outcome D₁}
+    {parse₂ : J → Outcome D₂} (h₁ : Parser.Conforms P₁ view₁ parse₁) (h₂ : Parser.Conforms P₂ view₂ parse₂)
+    (hs : P₁.treatment = .strict) {i : I} {j : J} {cs cs' : List Char} {c : Content} (hi : P₁.Says i cs c)
+    (hj : P₂.Says j cs' c) {d₁ : D₁} {d₂ : D₂} (e₁ : parse₁ i = .accepted d₁) (e₂ : parse₂ j = .accepted d₂) :
     ∃ v₁ v₂, view₁ d₁ = some v₁ ∧ view₂ d₂ = some v₂ ∧
       v₁.Matches (fun a b => ∃ d, P₁.rounding d a ∧ P₂.rounding d b) v₂ :=
-  h₁.agree_of_strict h₂ hs he i₁ i₂ e₁ e₂
+  h₁.agree_of_strict h₂ hs hi hj e₁ e₂
 
 /-- `roundTrip`. What a conforming generator writes for a datum, a conforming parser reads as the same datum, up to
 its rounding, if the datum and the text are within its limits. -/

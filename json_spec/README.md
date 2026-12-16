@@ -62,7 +62,8 @@ A parser that declares nothing accepts every JSON text and nothing else, and ret
 with exact numbers. A limit is a promise to accept what is within it; a parser may go beyond, but what it returns
 has to be right there too. (That it refuses what is beyond is a separate statement, `Parser.Enforces`.) `view`
 says what the data that it returns mean, and a reader has to judge whether this is what users can read from
-them.
+them. An extension is usually declared by the JSON text as which an input is read (`readsAs`); then all other
+choices apply to that text. Any other extension is declared freely, and has to be read with care.
 
 A generator writes neither lone surrogates nor repeated names unless it declares another `Treatment`, and may
 declare a rounding if its data are themselves rounded. Rounding to the format binary64, the type `double` of most

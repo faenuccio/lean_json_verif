@@ -634,19 +634,18 @@ theorem Parser.Conforms.agree {I D₁ D₂ : Type} {P : ParserDeclaration I} {vi
 
 /-- **What a strict parser accepts, every parser reads in the same way.** If a parser with the strict treatment
 accepts a JSON text, then any other parser that accepts it, whatever its treatment, limits and extensions,
-returns the same: both results are the content of the text, each rounded as its parser declares. -/
-theorem Parser.Conforms.agree_of_strict {I D₁ D₂ : Type} {P₁ P₂ : ParserDeclaration I}
+returns the same: both results are the content of the text, each rounded as its parser declares. The two
+may take the text in different forms, for instance a checker its bytes and the parser behind it a `String`; it is
+enough that the two inputs say the same content. -/
+theorem Parser.Conforms.agree_of_strict {I J D₁ D₂ : Type} {P₁ : ParserDeclaration I} {P₂ : ParserDeclaration J}
     {view₁ : D₁ → Option Content} {view₂ : D₂ → Option Content} {parse₁ : I → Outcome D₁}
-    {parse₂ : I → Outcome D₂} (h₁ : Parser.Conforms P₁ view₁ parse₁) (h₂ : Parser.Conforms P₂ view₂ parse₂)
-    (hs : P₁.treatment = .strict) (he : P₁.encoding = P₂.encoding) {i : I} (i₁ : P₁.IsJson i) (i₂ : P₂.IsJson i)
-    {d₁ : D₁} {d₂ : D₂} (e₁ : parse₁ i = .accepted d₁) (e₂ : parse₂ i = .accepted d₂) :
+    {parse₂ : J → Outcome D₂} (h₁ : Parser.Conforms P₁ view₁ parse₁) (h₂ : Parser.Conforms P₂ view₂ parse₂)
+    (hs : P₁.treatment = .strict) {i : I} {j : J} {cs cs' : List Char} {c : Content} (hi : P₁.Says i cs c)
+    (hj : P₂.Says j cs' c) {d₁ : D₁} {d₂ : D₂} (e₁ : parse₁ i = .accepted d₁) (e₂ : parse₂ j = .accepted d₂) :
     ∃ v₁ v₂, view₁ d₁ = some v₁ ∧ view₂ d₂ = some v₂ ∧
       v₁.Matches (fun a b => ∃ d, P₁.rounding d a ∧ P₂.rounding d b) v₂ := by
-  obtain ⟨cs, c, i₁⟩ := i₁
-  obtain ⟨cs', c', i₂⟩ := i₂
-  obtain ⟨rfl, rfl⟩ := i₁.unique he i₂
-  obtain ⟨c₁, v₁, t₁, w₁, m₁⟩ := h₁.returns i₁ e₁
-  obtain ⟨c₂, v₂, t₂, w₂, m₂⟩ := h₂.returns i₂ e₂
+  obtain ⟨c₁, v₁, t₁, w₁, m₁⟩ := h₁.returns hi e₁
+  obtain ⟨c₂, v₂, t₂, w₂, m₂⟩ := h₂.returns hj e₂
   have hn : c.treat? .strict ≠ none := by rw [← hs, t₁]; exact nofun
   cases t₁.symm.trans (c.treat?_of_strict hn P₁.treatment)
   cases t₂.symm.trans (c.treat?_of_strict hn P₂.treatment)
@@ -751,7 +750,7 @@ theorem Parser.Conforms.value {D I : Type} {P : ParserDeclaration I} {toValue : 
 refuse. -/
 theorem Parser.Conforms.accepted_iff {I D : Type} {P : ParserDeclaration I} {view : D → Option Content}
     {parse : I → Outcome D} (h : Parser.Conforms P view parse) (hl : P.limits = {})
-    (hx : P.extension = fun _ _ => False) {i : I} :
+    (hr : P.readsAs = fun _ _ => False) (hx : P.extension = fun _ _ => False) {i : I} :
     (∃ d, parse i = .accepted d) ↔ ∃ cs c c', P.Says i cs c ∧ c.treat? P.treatment = some c' := by
   constructor
   · rintro ⟨d, hd⟩
@@ -760,8 +759,8 @@ theorem Parser.Conforms.accepted_iff {I D : Type} {P : ParserDeclaration I} {vie
       obtain ⟨c', _, ht, -⟩ := h.returns hi hd
       exact ⟨cs, c, c', hi, ht⟩
     · have := h.extends_ hi hd
-      rw [hx] at this
-      exact this.elim
+      rw [hr, hx] at this
+      exact this.elim (fun ⟨_, _, h, _⟩ => h.elim) False.elim
   · rintro ⟨cs, c, c', hi, ht⟩
     refine h.accepts hi ?_ ht
     rw [hl]
@@ -921,7 +920,7 @@ theorem referenceParseBytes_conforms (L : DeclaredLimits) [L.Decides] (t : Treat
 theorem referenceParse_enforces (L : DeclaredLimits) [L.Decides] (t : Treatment) :
     Parser.Enforces (referenceDeclaration L t) (referenceParse L t) := by
   intro i cs c d h hd
-  obtain ⟨rfl, h⟩ := referenceDeclaration_says.mp h
+  obtain ⟨rfl, h⟩ := referenceDeclaration_says.mp (h.resolve_right (·.2.1))
   simp only [referenceParse, check_iff.mpr h] at hd
   split at hd
   · exact DeclaredLimits.admits_iff.mp ‹_›
@@ -1036,7 +1035,7 @@ theorem exists_parser_conforms {I : Type} (P : ParserDeclaration I)
     · cases hd
     · cases hd
   · obtain ⟨cs, c, c', hi', hL, -⟩ := right hd
-    obtain ⟨rfl, rfl⟩ := hi.unique rfl hi'
+    obtain ⟨rfl, rfl⟩ := (hi.resolve_right fun h => h.1 ⟨_, _, hi'⟩).unique rfl hi'
     exact hL
 
 /-- **For data of every kind there is a generator that conforms**, in every encoding and with every treatment. If

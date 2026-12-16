@@ -89,23 +89,28 @@ structure ParserDeclaration (I : Type) where
   /-- The limits (§9). -/
   limits : DeclaredLimits := {}
   /-- What is done with lone surrogates (§8.2) and repeated names (§4). Unless it is declared, they are returned
-  as they stand in the text. To refuse them is not among the limits that §9 permits. -/
+  as they stand in the text. To refuse strings with lone surrogates is within the letter of §9, which permits
+  "limits on the length and character contents of strings"; to refuse repeated names is not. -/
   treatment : Treatment := .keepAll
   /-- How numbers are rounded (§6): `rounding d d'` means that `d'` may be returned for the number `d`. A number
-  that is related to nothing must be refused, and the limits have to say so. For rounding to the format binary64
-  there is `RoundsToBinary64` (`JsonSpec.Related.Interoperability`).
+  that is related to nothing must be refused, and the limits have to say so: if such a number is within them, no
+  parser conforms. For rounding to the format binary64 there is `RoundsToBinary64`
+  (`JsonSpec.Related.Interoperability`), with the limit `Decimal.InBinary64Range`.
 
   A relation that allows several results for one number gives weaker theorems: two parsers may then differ, and
   a number that is written and read again may change. And rounding sees the number, not how it is written.
   Software that reads `9007199254740993` exactly and rounds `9007199254740993.0`, as Python does, can only
   declare that a number is returned either exactly or rounded. -/
   rounding : Decimal → Decimal → Prop := fun d d' => d = d'
-  /-- The "non-JSON forms or extensions" (§9): `extension i v` means that for the input `i`, which is *not* a
-  JSON text, data with the view `v` may be returned. It need not be accepted.
+  /-- The usual kind of "non-JSON forms or extensions" (§9): `readsAs i cs` means that the input `i`, if it is
+  *not* a JSON text, may be read as if it were the JSON text `cs`, for instance as `i` without its comments. The
+  treatment and the rounding apply to `cs`. The input need not be accepted. -/
+  readsAs : I → List Char → Prop := fun _ _ => False
+  /-- Any other extension: `extension i v` means that for the input `i`, which is *not* a JSON text, data with the
+  view `v` may be returned. It need not be accepted.
 
-  *A warning:* neither the limits nor the treatment nor the rounding apply to what is written here. For the usual
-  extension, in which an input is read as if it were a certain JSON text, use
-  `ParserDeclaration.reading`, where they do. -/
+  *A warning:* neither the limits nor the treatment nor the rounding apply to what is written here. Use `readsAs`
+  where it suffices. -/
   extension : I → Option Content → Prop := fun _ _ => False
 
 /-- The input `i` is the JSON text `cs`, which says `c`; or it is that text after one byte order mark, if the
@@ -118,39 +123,41 @@ def ParserDeclaration.Says {I : Type} (P : ParserDeclaration I) (i : I) (cs : Li
 /-- The input `i` is a JSON text, or one after a mark that is ignored. -/
 def ParserDeclaration.IsJson {I : Type} (P : ParserDeclaration I) (i : I) : Prop := ∃ cs c, P.Says i cs c
 
-/-- The declaration `P` with this extension: an input `i` with `r i cs`, if it is not a JSON text, is read as the
-JSON text `cs`, for instance as `i` without its comments. The limits, the treatment and the rounding of `P`
-apply to `cs`. -/
-def ParserDeclaration.reading {I : Type} (P : ParserDeclaration I) (r : I → List Char → Prop) :
-    ParserDeclaration I :=
-  { P with extension := fun i v => ∃ cs c c' w, r i cs ∧ JsonText Limits.none cs c ∧ P.limits.Admits cs c ∧
-      c.treat? P.treatment = some c' ∧ c'.Matches P.rounding w ∧ v = some w }
+/-- Data with the view `v` are right for a text that says `c`: they mean what the treatment of `P` makes of `c`,
+with its numbers rounded as `P` declares. -/
+def ParserDeclaration.Right {I : Type} (P : ParserDeclaration I) (c : Content) (v : Option Content) : Prop :=
+  ∃ c' w, c.treat? P.treatment = some c' ∧ v = some w ∧ c'.Matches P.rounding w
 
 /-- The function `parse` is a JSON parser (§9) that makes the choices `P`; its data mean what `view` says. -/
 structure Parser.Conforms {I D : Type} (P : ParserDeclaration I) (view : D → Option Content)
     (parse : I → Outcome D) : Prop where
   /-- It accepts every JSON text that is within its limits and that the treatment does not refuse.
   *The RFC:* "A JSON parser MUST accept all texts that conform to the JSON grammar", and it may set limits.
-  *Our reading:* a parser may also refuse repeated names or lone surrogates, if it declares this. By its letter §9
-  does not permit it. But §4 describes such software ("Other implementations report an error or fail to parse the
-  object"), as §8.2 does for lone surrogates, and to refuse is the safest choice. -/
+  *Our reading:* a parser may also refuse lone surrogates or repeated names, if it declares this. The former is a
+  limit on the "character contents of strings". The latter is not permitted by the letter of §9. But §4
+  describes such software ("Other implementations report an error or fail to parse the object"), and to refuse
+  is the safest choice. -/
   accepts : ∀ {i cs c c'}, P.Says i cs c → P.limits.Admits cs c → c.treat? P.treatment = some c' →
     ∃ d, parse i = .accepted d
   /-- What it returns for a JSON text, within the limits or beyond them, is what the text says, after the
   treatment and up to rounding. *The RFC* says only that a parser "transforms a JSON text into another
   representation". *Our reading:* a representation of this text. -/
-  returns : ∀ {i cs c d}, P.Says i cs c → parse i = .accepted d →
-    ∃ c' v, c.treat? P.treatment = some c' ∧ view d = some v ∧ c'.Matches P.rounding v
-  /-- What it accepts beyond the JSON texts are extensions that it declares, with the result declared. *The RFC:*
-  it "MAY accept non-JSON forms or extensions". *A rule of this project:* it has to declare them. -/
-  extends_ : ∀ {i d}, ¬ P.IsJson i → parse i = .accepted d → P.extension i (view d)
+  returns : ∀ {i cs c d}, P.Says i cs c → parse i = .accepted d → P.Right c (view d)
+  /-- What it accepts beyond the JSON texts are extensions that it declares: an input that is read as a JSON text,
+  and then what is returned is right for that text; or another, with the result declared. *The RFC:* it "MAY
+  accept non-JSON forms or extensions". *A rule of this project:* it has to declare them. -/
+  extends_ : ∀ {i d}, ¬ P.IsJson i → parse i = .accepted d →
+    (∃ cs c, P.readsAs i cs ∧ JsonText Limits.none cs c ∧ P.Right c (view d)) ∨ P.extension i (view d)
   /-- It does not say of a JSON text that it is none. *A rule of this project:* the RFC says nothing about the
   reasons that a parser gives. -/
   truthful : ∀ {i}, parse i = .notJson → ¬ P.IsJson i
 
-/-- The parser refuses every JSON text that is beyond its limits. Conformance does not demand this. -/
+/-- The parser refuses every JSON text that is beyond its limits, and every other input that may be read as a
+JSON text beyond them (`readsAs`). Conformance does not demand this. Nothing is said about inputs that are
+accepted by the field `extension`: whoever relies on limits has to see that it is not used. -/
 def Parser.Enforces {I D : Type} (P : ParserDeclaration I) (parse : I → Outcome D) : Prop :=
-  ∀ {i cs c d}, P.Says i cs c → parse i = .accepted d → P.limits.Admits cs c
+  ∀ {i cs c d}, P.Says i cs c ∨ ¬ P.IsJson i ∧ P.readsAs i cs ∧ JsonText Limits.none cs c →
+    parse i = .accepted d → P.limits.Admits cs c
 
 /-! ## Generators -/
 
