@@ -189,6 +189,8 @@ marked and repeated in the same way, may be shown beside the first.
 * [`results/rough-2026-12-16-new`](results/rough-2026-12-16-new/report.md): a **rough** run of the prototype of the new library (commit 2047261), as
   tree and as document, against `baseline`, Lean core, yyjson, simdjson and python-exact. Every result has an undisturbed round. Differences below
   about 7 % mean nothing.
+* [`results/rough-2026-12-16-new-2`](results/rough-2026-12-16-new-2/report.md): the same for commit 8d61af6, only `write`, `write-typed` and the
+  adversarial inputs, now with late errors and refusals by options. 270 of 1953 processes stayed disturbed (marked `!`).
 * [`results/features.md`](results/features.md): what each library does not do.
 
 What the run shows, for the step `baseline` and `read-use`:
