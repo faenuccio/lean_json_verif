@@ -59,6 +59,8 @@ inductive DecodeError.Kind where
   | tooManyZeros (bound : Nat)
   | unknownConstructor (found : String) (expected : Array String)
   | wrongLength (expected found : Nat)
+  /-- a constructor with arguments is an object with one name, that of the constructor -/
+  | notOneName
   /-- only after parsing with `keepAll` -/
   | repeatedName (name : String)
   /-- only after parsing with `onAccess` -/
@@ -128,6 +130,7 @@ def DecodeError.Kind.describe : DecodeError.Kind → String
   | .tooManyZeros b => s!"more than {b} zeros to write out"
   | .unknownConstructor f e => s!"unknown constructor {f.quote}, expected one of {", ".intercalate e.toList}"
   | .wrongLength e f => s!"expected {e} elements, found {f}"
+  | .notOneName => "expected an object with one name"
   | .repeatedName k => s!"repeated name {k.quote}"
   | .loneSurrogate => "lone surrogate"
   | .custom m => m
