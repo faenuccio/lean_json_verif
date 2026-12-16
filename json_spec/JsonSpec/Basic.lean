@@ -12,8 +12,9 @@ This file introduces the two parameters of the specification.
   of an unpaired surrogate escape (§8.2) and the value of an object whose member names are not
   unique (§4). In `strict` mode such texts are excluded; in `liberal` mode they are admitted and
   their value is undetermined (any admissible value may be chosen).
-* The *limits* record the bounds that an implementation may place on numbers (§6: "An
-  implementation may set limits on the range and precision of numbers accepted").
+* The *limits* record the bounds that an implementation may place on numbers: "This specification
+  allows implementations to set limits on the range and precision of numbers accepted." (§6; §9
+  repeats it: "An implementation may set limits on the range and precision of numbers.")
 -/
 module
 
@@ -34,6 +35,8 @@ def Mode.Le : Mode → Mode → Prop
   | .liberal, .strict => False
 
 theorem Mode.Le.refl (m : Mode) : Mode.Le m m := by cases m <;> trivial
+
+theorem Mode.le_liberal (m : Mode) : Mode.Le m .liberal := by cases m <;> trivial
 
 theorem Mode.eq_liberal_of_le {m m' : Mode} (h : Mode.Le m m') (hm : m = .liberal) :
     m' = .liberal := by

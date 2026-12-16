@@ -4,8 +4,12 @@ independent of any implementation: values, the grammar as derivation relations w
 the equivalence of values, and the reference checker `JsonSpec.check`, together with the proofs
 that the checker is sound and complete (`JsonSpec.Sound`, `JsonSpec.Complete`), whence validity
 is decidable, further lemmas about the grammar (`JsonSpec.Lemmas`), and a few example derivations
-(`JsonSpec.Derivations`). See `JsonSpec/README.md` (in the package directory `json_spec`) for
-the correspondence between the definitions and the productions of the RFC.
+(`JsonSpec.Derivations`). It also contains the grammar of the RFC transcribed as it stands
+(`JsonSpec.Abnf`) with the proof that the derivation relations admit the same texts
+(`JsonSpec.AbnfEquiv`), and theorems that test the definitions against expectation
+(`JsonSpec.Properties`, `JsonSpec.Determinacy`). In the package directory `json_spec`, see
+`JsonSpec/README.md` for the correspondence between the definitions and the productions of the RFC,
+and `RFC8259-COVERAGE.md` for what is formalised of each statement of the RFC and what is not.
 
 The Lean namespace is `JsonSpec`. The theorems about the JSONTestSuite corpus
 (`JsonSpec.Tests`) are not imported here: they are built with the package, but a project that
@@ -24,5 +28,9 @@ public import JsonSpec.Sound
 public import JsonSpec.Complete
 public import JsonSpec.Lemmas
 public import JsonSpec.Derivations
+public import JsonSpec.Abnf
+public import JsonSpec.AbnfEquiv
+public import JsonSpec.Properties
+public import JsonSpec.Determinacy
 
 @[expose] public section

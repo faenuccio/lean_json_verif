@@ -38,9 +38,9 @@ structure IExpected where
 /-- The implementation-defined files, with their expected outcome; `none` marks a file that is
 skipped because its bytes are not valid UTF-8. Every `i_` file of the corpus must appear here.
 
-**Numbers** (`i_number_*`). RFC 8259 §6: "An implementation may set limits on the range and
-precision of numbers accepted." Under `JsonSpec.Limits.none` no limit is imposed, so every
-syntactically correct number is accepted, however large its exponent or mantissa. All these
+**Numbers** (`i_number_*`). RFC 8259 §6: "This specification allows implementations to set limits on
+the range and precision of numbers accepted." Under `JsonSpec.Limits.none` no limit is imposed, so
+every syntactically correct number is accepted, however large its exponent or mantissa. All these
 texts are well-formed numbers inside an array, so they are JSON texts in both modes.
 
 **Unpaired surrogate escapes** (`i_object_key_lone_2nd_surrogate`, `i_string_*surrogate*`).
@@ -50,8 +50,8 @@ In `JsonSpec` such an escape is admitted in liberal mode (constructors `CharsTex
 `CharsText.loneLow`) and excluded in strict mode. So: liberal `true`, strict `false`. Each case:
 * `i_object_key_lone_2nd_surrogate` `{"\uDFAA":0}`: a lone low surrogate in a member name.
 * `i_string_1st_surrogate_but_2nd_missing` `["\uDADA"]`: a lone high surrogate.
-* `i_string_1st_valid_surrogate_2nd_invalid` `["\uD888ሴ"]`: a high surrogate followed by an
-  escape that is not a low surrogate (`loneHigh`, then `unicode` for `ሴ`).
+* `i_string_1st_valid_surrogate_2nd_invalid` `["\uD888\u1234"]`: a high surrogate followed by an
+  escape that is not a low surrogate (`loneHigh`, then `unicode` for `\u1234`).
 * `i_string_incomplete_surrogate_and_escape_valid` `["\uD800\n"]`: a lone high surrogate followed
   by a simple escape.
 * `i_string_incomplete_surrogate_pair` `["\uDd1ea"]`: `\uDd1e` is a lone low surrogate (the

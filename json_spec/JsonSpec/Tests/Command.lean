@@ -5,8 +5,11 @@
 directory and elaborates for each one a theorem stating that the text is, or is not, a JSON text
 according to `JsonSpec`, the formalisation of RFC 8259 (Request for Comments 8259, "The
 JavaScript Object Notation (JSON) Data Interchange Format"). The expected outcome comes from
-`JsonSpec.Tests.Expected`. Nothing is written by hand: the corpus is the single source of truth,
-and the command is re-run at every build.
+`JsonSpec.Tests.Expected`. Nothing is written by hand: the corpus is the single source of truth.
+The command runs when the module that contains it is compiled. Lake does not know that the module
+depends on the files of the corpus, so a change to them alone does not cause a new compilation:
+after refetching the corpus, remove `.lake/build` (a fresh checkout, as in continuous integration,
+always compiles everything).
 
 For a file `<name>.json` with text `t`, the theorem `JsonSpec.Tests.<name>` states
 
@@ -27,7 +30,7 @@ Two summary declarations are generated as well: `JsonSpec.Tests.corpus` (and `st
 (and `all_cases_strict`) state that the expectation holds for every entry of the list, each
 proved by a single `decide` through the decidability instances of `JsonSpec.Complete`.
 
-The proof term is a parameter of the command; `Tests.lean` supplies `by decide`, which
+The proof term is a parameter of the command; the part modules supply `by decide`, which
 evaluates the checker `JsonSpec.check` in the kernel, sound and complete by
 `JsonSpec.Sound` and `JsonSpec.Complete`.
 -/

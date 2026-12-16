@@ -7,6 +7,8 @@ They do not depend on any implementation of a parser or a printer; in particular
 import `Lean.Data.Json`. The Lean namespace is `JsonSpec`. The proofs
 that the checker of `Decide.lean` is sound and complete are in the same package (modules
 `JsonSpec.Sound` and `JsonSpec.Complete`), as are the example derivations (`JsonSpec.Derivations`).
+Which statements of the RFC are formalised, and which are not, is listed in
+[`../RFC8259-COVERAGE.md`](../RFC8259-COVERAGE.md).
 
 ## Setting
 
@@ -20,7 +22,9 @@ pairs). Numbers are represented exactly by decimals `⟨mantissa, scale⟩` deno
 `mantissa · 10^(−scale)`; two decimals are equivalent (`Decimal.Equiv`) when they denote the same
 rational number. Two values are equivalent (`Value.Equiv`) when they agree up to `Decimal.Equiv`
 on numbers, element by element on arrays, and as finite maps from names to values on objects
-(RFC 8259 §4: "An object is an unordered collection of zero or more name/value pairs").
+(RFC 8259 §1: "An object is an unordered collection of zero or more name/value pairs"). It is
+meant for values in which the names within every object are distinct, as they are in every value
+that a text denotes; of members that share a name it sees only the first.
 
 ## The two parameters of the specification (`Basic.lean`)
 
@@ -37,10 +41,10 @@ receives such an object is unpredictable." Every relation of the grammar therefo
   arbitrary scalar value, and an object with repeated names denotes any selection of one member
   per name (`Select`).
 
-(§6) "An implementation may set limits on the range and precision of numbers accepted." Every
-relation also carries `Limits`: an optional bound `maxExp` on the value of an exponent part
-without minus sign, and an optional bound `maxFrac` on the number of digits of a fraction part.
-`Limits.none` imposes no limit and yields the grammar of the RFC itself.
+(§6) "This specification allows implementations to set limits on the range and precision of numbers
+accepted." Every relation also carries `Limits`: an optional bound `maxExp` on the value of an
+exponent part without minus sign, and an optional bound `maxFrac` on the number of digits of a
+fraction part. `Limits.none` imposes no limit and yields the grammar of the RFC itself.
 
 ## Correspondence with the ABNF of RFC 8259
 
@@ -70,31 +74,67 @@ inspection. The docstring of each constructor quotes the production it formalise
 The denotation of a number text `[-] I [. F] [e ±X]` is the decimal with mantissa
 `±(digits of I followed by those of F)` and scale `|F|`, shifted by the exponent (`e−X`
 increases the scale by `X`; `e+X` with `X ≤ |F|` decreases it by `X`; `e+X` with `X > |F|`
-multiplies the mantissa by `10^(X − |F|)` and makes the scale `0`). Any other representative
-differs from this one by `Decimal.Equiv` only. The relation `NumberText L cs d` thus holds exactly when
+multiplies the mantissa by `10^(X − |F|)` and makes the scale `0`). The sign of a zero is lost: `-0`
+denotes the same decimal as `0`. Any other representative differs from this one by `Decimal.Equiv`
+only. The relation `NumberText L cs d` thus holds exactly when
 `cs` is a number text within the limits `L` and `d` is that representative; for a given text
 there is at most one such `d` (`NumberText.unique`, in `JsonSpec.Complete`), so the relation is
 the graph of a partial function from texts to decimals.
 
-## Theorems (`Value.lean`, `Weakening.lean`, `Sound.lean` and `Complete.lean`)
+## The grammar of the RFC, transcribed (`Abnf.lean`)
 
-* **S0** (`JsonText.liberal_of_strict`). Every strict derivation is a liberal derivation.
-* **S1** (`JsonText.strict_unique`, `JsonText.strict_unique_eq`, in `JsonSpec.Complete`). The
-  strict grammar is unambiguous: two strict derivations of the same text denote the same value,
-  up to `Value.Equiv`, and in fact equal values.
-* **S2** (`Value.Equiv.refl`, `.symm`, `.trans`; `Decimal.Equiv.refl`, `.symm`, `.trans`).
-  `Value.Equiv` and `Decimal.Equiv` are equivalence relations.
-* **S4** (`JsonText.of_limits`, `IsJsonText.of_limits`). A JSON text within any limits is a JSON
-  text of RFC 8259 without limits; more generally `JsonText.weaken` weakens both the mode and
+The table above compares relations that also assign values. `Abnf.lean` transcribes the grammar of
+the RFC alone, as data: the names of the rules as the RFC spells them, the right-hand side of each in
+its order with the line of the RFC beside it (`Abnf.definition`), and the meaning of the notation
+according to RFC 5234 (`Abnf.Matches`). The theorem `isJsonText_iff_abnf` (`AbnfEquiv.lean`) says that
+`IsJsonText Limits.none cs` holds exactly when the rule `JSON-text` generates `cs`. The rows of the
+table have their own theorems: `Abnf.matches_ws`, `Abnf.matches_int`, `Abnf.matches_frac`,
+`Abnf.matches_exp`, `Abnf.matches_number`, `Abnf.matches_char`, `Abnf.matches_string`,
+`Abnf.matches_value_iff`.
+
+## Escaping (`Chars.lean`)
+
+In §7 the RFC says: "All Unicode characters may be placed within the quotation marks, except for the
+characters that MUST be escaped: quotation mark, reverse solidus, and the control characters (U+0000
+through U+001F)", and "Any character may be escaped." Both are theorems. `MustBeEscaped c` says that
+`c` is one of the characters named.
+
+* `unescaped_iff`: a character may stand for itself in a string exactly when it is not one that must
+  be escaped. `isUnescaped_iff`: these are the characters of the rule `unescaped`.
+* `unicodeEscape_exists`, `unicodeEscape_denotes`: every character has an escape by its code, of six
+  characters or, outside the Basic Multilingual Plane, of twelve, and the escape denotes it and
+  nothing else (`UnicodeEscape.eq_of_charsText`, in `Determinacy.lean`).
+* `CharsText.not_control`: a control character occurs nowhere inside a string.
+
+In particular the solidus `/` may be escaped and need not be (`solidus`). Erratum 5318 to the RFC
+would forbid it unescaped; the comment at the head of the last section of `Chars.lean` gives the
+reasons for not following it.
+
+## Theorems
+
+* *Modes* (`Weakening.lean`, `Determinacy.lean`). Every strict derivation is a liberal derivation
+  (`JsonText.liberal_of_strict`). On a text that has a value in strict mode, every value in liberal
+  mode is equivalent to it (`JsonText.liberal_equiv_of_strict`).
+* *Limits* (`Weakening.lean`). A JSON text within any limits is a JSON text of RFC 8259 without
+  limits (`JsonText.of_limits`, `IsJsonText.of_limits`); `JsonText.weaken` weakens both the mode and
   the limits.
-* **S5** (`check`, `check_sound`, `check_complete`, `decidableIsJsonText`,
-  `decidableExistsJsonText`; the checker in `Decide.lean`, the rest in `JsonSpec.Sound`
-  and `JsonSpec.Complete`).
-  Validity is decidable. The computable checker `check m L cs` returns a value exactly when the
-  text has a derivation, and is proved both sound and complete against the grammar; hence the
-  instances `Decidable (IsJsonText L cs)` and `Decidable (∃ v, JsonText m L cs v)`, with which
-  `by decide` settles a concrete text. The module `JsonSpec.Tests` uses them to certify the
-  specification against a standard test suite. S1 is a corollary of completeness.
-
-Not yet proved: **S3** (every value with pairwise distinct object names is denoted by some text).
-It is not needed for the theorems about the implementation.
+* *Uniqueness* (`Complete.lean`). In strict mode a text denotes at most one value
+  (`JsonText.strict_unique_eq`; up to equivalence, `JsonText.strict_unique`). It may have several
+  derivations, for the grammar of the RFC is ambiguous in the usual sense: the space of the text ` []`
+  belongs to the `ws` of `JSON-text` or to that of `begin-array`. All of them give the same value.
+* *Equivalence* (`Value.lean`, `Properties.lean`). `Value.Equiv` and `Decimal.Equiv` are equivalence
+  relations (`Value.Equiv.refl`, `.symm`, `.trans`; `Decimal.Equiv.refl`, `.symm`, `.trans`). The
+  order of the members of an object with distinct names is immaterial (`Value.equiv_of_perm`).
+* *The values that texts denote* (`Properties.lean`). A value is denoted by some text exactly when
+  the names within each of its objects, at every depth, are pairwise distinct
+  (`Value.NamesDistinct`, `exists_jsonText_iff`); this holds in either mode and within any limits.
+* *Whitespace and escapes* (`Properties.lean`). Whitespace around a text does not change its value
+  (`JsonText.ws_append`). The function `Char.ofNat`, which the constructors of `CharsText` use, is
+  never applied to a number that is not a scalar value (`UEscape.toNat_ofNat`,
+  `toNat_ofNat_surrogateVal`).
+* *Decidability* (`Decide.lean`, `Sound.lean`, `Complete.lean`). The computable checker `check m L cs`
+  returns a value exactly when the text has a derivation, and is proved both sound (`check_sound`) and
+  complete (`check_complete`) against the grammar; hence the instances
+  `Decidable (IsJsonText L cs)` (`decidableIsJsonText`) and `Decidable (∃ v, JsonText m L cs v)`
+  (`decidableExistsJsonText`), with which `by decide` settles a concrete text. The module
+  `JsonSpec.Tests` uses them to certify the specification against a standard test suite.

@@ -28,7 +28,7 @@ conforming senders would disagree about what they had sent, and every receiver w
 perform the evaluation that the parser declined to perform before it could compare, sort or
 compute. The printer's freedom is the mirror image of this: no canonical spelling is prescribed
 (RFC 8785 later supplies one for signing purposes), so a round trip is expected to return the
-same number, not the same text. Our theorem T6 states exactly that contract.
+same number, not the same text. Our theorem `parse_compress` (T5) states exactly that contract.
 
 ## What is really at issue: loss of information
 

@@ -19,8 +19,9 @@ The Lake packages of the repository are described in their READMEs:
 [`json_lib/README.md`](../json_lib/README.md) (the library `JsonLib`),
 [`json_spec/README.md`](../json_spec/README.md) (the specification `JsonSpec`), with
 [`json_spec/JsonSpec/README.md`](../json_spec/JsonSpec/README.md) for the correspondence with
-the RFC and [`json_spec/JsonSpec/Tests/README.md`](../json_spec/JsonSpec/Tests/README.md) for
-the test corpus, and [`json_lib_verif/README.md`](../json_lib_verif/README.md) (the verification,
+the RFC, [`json_spec/RFC8259-COVERAGE.md`](../json_spec/RFC8259-COVERAGE.md) for what is and is not
+formalised of each statement of the RFC, and
+[`json_spec/JsonSpec/Tests/README.md`](../json_spec/JsonSpec/Tests/README.md) for the tests, and [`json_lib_verif/README.md`](../json_lib_verif/README.md) (the verification,
 with its main theorems). The root [`README.md`](../README.md) explains how to require each
 package.
 
