@@ -1203,7 +1203,7 @@ structure LineReader         -- the number of the line and its bytes so far
 def LineReader.start (o : ReadOptions := {}) : LineReader
 def LineReader.feed (r : LineReader) (piece : ByteArray) : Array (Nat × Except ParseError Doc) × LineReader
 def LineReader.finish (r : LineReader) : Option (Nat × Except ParseError Doc)
-def Doc.foldLines (h : IO.FS.Stream) (f : β → Nat → Except ParseError Doc → IO β) (init : β) (o : ReadOptions := {}) : IO β
+def Doc.foldLines (h : IO.FS.Stream) (f : β → Nat → Except ParseError Doc → IO β) (init : β) (o : ReadOptions := {}) (blocks := false) : IO β
 ```
 
 * The file is cut at the byte 0x0A, which is never part of a longer UTF-8 sequence and is an error inside a

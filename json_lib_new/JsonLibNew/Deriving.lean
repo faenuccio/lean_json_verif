@@ -4,24 +4,28 @@
 `deriving FromJson` for structures and inductive types:
 
 * a structure is an object, a field is the member with its name. A question mark at the end of the name of a field is
-  left out, as in Lean core: the field `shape?` is the member `"shape"`, and a member `"shape?"` is an unknown one. Two
-  fields `a` and `a?` are refused, unless `json_names` gives one of them another name. An absent field takes the default of the structure, or else `FromJson.onMissing`;
+  left out, as in Lean core: the field `shape?` is the member `"shape"`, and a member `"shape?"` is an unknown one. The same holds for the
+  arguments of a constructor, where Lean core keeps the question mark. Two fields `a` and `a?` are refused, unless `json_names` gives one of them another name. An absent field takes the default of the structure, or else `FromJson.onMissing`.
+  A member with the value `null` is not absent: for `port : Nat := 80` it is an error, as `null` is no number;
 * a constructor `c` without arguments is the string `"c"`, one with arguments the object `{"c": …}`: with an object of the
   arguments if all have names, with the argument itself if it is the only one, with an array otherwise.
 
 `@[json_names kind => "type" size => "n"]` on the type gives the fields `kind` and `size` other names in JSON, and
 likewise constructors (`c => "…"`) and their named arguments (`c.x => "…"`); Lean allows no attributes on fields. Fields
-keep the name when they are inherited. `@[json_strict]` on the type makes a member with an unknown name an error.
+keep the name when they are inherited. `@[json_strict]` on the type makes a member with an unknown name an error,
+also in structures that inherit from it. Both attributes have to stand before the type is derived for.
 
 Not derived, with an error that says so: types defined by mutual recursion, families of types, types with proofs or with a part
-whose type depends on another part, and types outside `Type`.
+whose type depends on another part, types outside `Type`, and types with a default that a tactic finds, `a : Nat := by …`.
 
 The generated definition contains the term `jsonReader% n`, which is elaborated here; its parts are in `Fields.lean`.
 -/
 module
 
 public import JsonLibNew.Fields
+public import JsonLibNew.ToJson
 public meta import JsonLibNew.Fields
+public meta import JsonLibNew.ToJson
 public meta import Lean.Elab.Deriving.Basic
 public meta import Lean.Elab.Deriving.Util
 public meta import Lean.Elab.Term
@@ -35,18 +39,41 @@ namespace JsonLib.Deriving
 
 open Lean Meta Elab Term Command Elab.Deriving
 
+/-- The type, with the structures that it inherits from. -/
+def withParents (T : Name) : MetaM (Array Name) := do
+  return #[T] ++ (← if isStructure (← getEnv) T then getAllParentStructures T else pure #[])
+
+/-- The attribute `attr` is refused for the type `T` if there is an instance of `FromJson` or `ToJson` already, for `T` or for a
+structure that inherits from it: that instance would not know of the attribute, and one that is derived later would, so that what
+is written would not be read back. -/
+def checkFirst (attr : Name) (T : Name) : MetaM Unit := do
+  for cls in [``FromJson, ``ToJson] do
+    for inst in ← SynthInstance.getInstances (← mkAppM cls #[← mkFreshExprMVar (mkSort 1)]) do
+      let of? ← forallTelescope (← inferType inst.val) fun _ t => return t.getAppArgs.back?.bind (·.getAppFn.constName?)
+      let some S := of? | continue
+      if (← withParents S).contains T then
+        throwError "`{attr}` on `{T}` comes too late: there is an instance of `{cls}` for `{S}` already, which does not know \
+          of it. The attribute has to stand before `deriving`"
+
 /-- The names of fields, constructors and their arguments in JSON. -/
 syntax (name := json_names) "json_names" (ppSpace ident " => " str)+ : attr
 initialize jsonNamesAttr : ParametricAttribute (Array (Name × String)) ← registerParametricAttribute {
   name := `json_names
   descr := "names of fields, constructors and their arguments in JSON"
-  getParam := fun _ stx => match stx with
-    | `(attr| json_names $[$xs => $ss]*) => return (xs.map (·.getId)).zip (ss.map (·.getString))
+  getParam := fun T stx => match stx with
+    | `(attr| json_names $[$xs => $ss]*) => do
+      (checkFirst `json_names T).run'
+      return (xs.map (·.getId)).zip (ss.map (·.getString))
     | _ => throwError "expected `name => \"name in JSON\"`" }
 
 /-- Members with unknown names are errors. -/
 initialize jsonStrictAttr : TagAttribute ←
   registerTagAttribute `json_strict "members with unknown names are errors when this type is read from JSON"
+    (validate := fun T => (checkFirst `json_strict T).run')
+
+/-- Whether the type has `json_strict`, or inherits it from a structure. -/
+def isStrict (T : Name) : MetaM Bool := do
+  return (← withParents T).any (jsonStrictAttr.hasTag (← getEnv))
 
 /-! ## What is read -/
 
@@ -73,6 +100,9 @@ structure Ctor where
 def given? (env : Environment) (T n : Name) : Option String :=
   ((jsonNamesAttr.getParam? env T).getD #[]).findSome? fun (m, s) => if m == n then some s else none
 
+/-- The name in JSON of a field or an argument without `json_names`: without question marks at its end. -/
+def plainName (n : Name) : String := (n.eraseMacroScopes.getString!.dropEndWhile (· == '?')).copy
+
 /-- Every name in `json_names` is one of those that exist. -/
 def checkGiven (T : Name) (existing : Array Name) : MetaM Unit := do
   let mut seen : Array Name := #[]
@@ -87,10 +117,12 @@ def checkNames (type : Name) (names : Array String) : MetaM Unit := do
     if seen.contains n then throwError "cannot derive for `{type}`: two of its parts have the name {repr n} in JSON"
     seen := seen.insert n
 
-/-- The type `type` of a part, without the notes for `by` and for defaults. -/
-def checkType (what : MessageData) (others : Array Expr) (type : Expr) : MetaM Expr := do
+/-- The type `type` of a part, without the notes for `by` and for defaults. `tactic`: its default is given as `:= by …`, which is not
+a term, but a tactic that Lean runs wherever the part is left out. -/
+def checkType (what : MessageData) (others : Array Expr) (type : Expr) (tactic := type.isAutoParam) : MetaM Expr := do
   let type ← instantiateMVars type.cleanupAnnotations
   if ← isProp type then throwError "cannot derive: {what} is a proof"
+  if tactic then throwError "cannot derive: the default of {what} is found by a tactic, `:= by …`; in parentheses, `:= (by …)`, it is a term"
   if type.hasAnyFVar fun f => others.any (·.fvarId! == f) then
     throwError "cannot derive: the type of {what} depends on another part{indentExpr type}"
   unless ← isDefEq (← inferType type) (mkSort 1) do
@@ -108,9 +140,12 @@ partial def structureFields (type : Expr) : MetaM (Array (Field × Expr)) := do
     let mut open_ : Array (Field × Expr × Array Name) := #[]
     let types := #[S] ++ (← getAllParentStructures S)
     for T in types do checkGiven T (getStructureFieldsFlattened env T (includeSubobjectFields := false))
+    let flat ← getConstInfo (mkFlatCtorOfStructCtorName (getStructureCtor env S).name)
+    let tactics ← forallTelescope flat.type fun xs _ => do
+      (← xs.filterM fun x => return (← inferType x).isAutoParam).mapM (·.fvarId!.getUserName)
     for f in names do
-      let json := (types.findSome? (given? env · f)).getD (f.eraseMacroScopes.getString!.dropEndWhile (· == '?')).copy
-      let t ← checkType m!"the field `{f}`" #[x] (← inferType (← mkProjection x f))
+      let json := (types.findSome? (given? env · f)).getD (plainName f)
+      let t ← checkType m!"the field `{f}`" #[x] (← inferType (← mkProjection x f)) (tactics.contains f)
       let deps ← match getEffectiveDefaultFnForField? env S f with
         | some fn => dependencies (← instantiateValueLevelParams (← getConstInfo fn) us) params.size
         | none => pure #[]
@@ -166,7 +201,7 @@ def constructors (type : Expr) : MetaM (Array Ctor) := do
       let fields ← if names.any (·.hasMacroScopes) then pure none else
         some <$> (xs.zip names).mapIdxM fun i (x, n) => do
           let d := (← inferType x).getOptParamDefault?
-          return ⟨n, (given? env T (short ++ n)).getD n.getString!, ← d.mapM fun d => mkLambdaFVars (xs.take i) d⟩
+          return ⟨n, (given? env T (short ++ n)).getD (plainName n), ← d.mapM fun d => mkLambdaFVars (xs.take i) d⟩
       if let some fs := fields then checkNames c (fs.map (·.json))
       return ⟨c, (given? env T short).getD c.eraseMacroScopes.getString!, types, fields⟩
   let short (c : Ctor) := c.name.replacePrefix T .anonymous
@@ -242,7 +277,7 @@ partial def readCtor (d m result : Expr) (strict : Bool) (c : Ctor) : MetaM Expr
 /-- The body of a reader, of the type `d.Decode T`, for the node `n`. -/
 def mkReader (d n result : Expr) : MetaM Expr := do
   let .const T _ := result.getAppFn | throwError "not an inductive type{indentExpr result}"
-  let strict := jsonStrictAttr.hasTag (← getEnv) T
+  let strict ← isStrict T
   if isStructure (← getEnv) T then
     let fields ← structureFields result
     let look (xs : Array Expr) (n : Name) := (fields.findIdx? (·.1.name == n)).bind (xs[·]?)

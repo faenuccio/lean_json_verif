@@ -52,7 +52,7 @@ def meansStructure (type o c x : Expr) : MetaM Expr := do
   let fields ← structureFields type
   let vals ← fields.mapM fun (f, _) => mkProjection x f.name
   let look (n : Name) := (fields.findIdx? (·.1.name == n)).bind (vals[·]?)
-  return mkConj (← meansFields o c (jsonStrictAttr.hasTag (← getEnv) type.getAppFn.constName!) fields vals
+  return mkConj (← meansFields o c (← isStrict type.getAppFn.constName!) fields vals
     fun f => default? type f.name look)
 
 /-- What is right for the constructor `i` of `type` with the arguments `xs`. -/
@@ -62,7 +62,7 @@ def meansCtor (type : Expr) (i : Nat) (o c : Expr) (xs : Array Expr) : MetaM Exp
   withLocalDeclD `c' (Lean.mkConst ``JsonSpec.Content) fun c' => do
     let ps ← match ct.fields? with
       | some fs =>
-        let strict := jsonStrictAttr.hasTag (← getEnv) type.getAppFn.constName!
+        let strict ← isStrict type.getAppFn.constName!
         meansFields o c' strict (fs.zip ct.types) xs fun f =>
           return f.default?.map (·.beta (xs.take (fs.findIdx (·.name == f.name))))
       | none =>
@@ -122,7 +122,7 @@ def getInfo (T : Name) : TermElabM Info := do
       `deriving FromJson`"
   let (isStruct, ctors) ← forallTelescope indVal.type fun ps _ => do
     let type := mkAppN (Lean.mkConst T (indVal.levelParams.map mkLevelParam)) ps
-    let strict := jsonStrictAttr.hasTag (← getEnv) T
+    let strict ← isStrict T
     let env ← getEnv
     if isStructure env T then
       let fs ← structureFields type

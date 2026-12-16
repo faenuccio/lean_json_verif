@@ -64,8 +64,8 @@ structure Written where
   okDecl : Ident
   /-- For each type parameter whether `NeverNull` is needed. -/
   never : Array Bool
-  /-- for a structure: the names in JSON, and whether the field is left out for `none` -/
-  fields : Array (String × Bool)
+  /-- for each constructor with names, or the structure: the names in JSON, and whether the part is left out for `none` -/
+  fields : Array (Array (String × Bool))
 
 /-- The name of a theorem that may be private. -/
 def visible (n : Name) : TermElabM Ident := do
@@ -150,10 +150,12 @@ def getWritten (info : Info) : TermElabM Written := do
   for i in [0:params.size] do
     let fewer := never.set! i false
     unless ← missing fewer false do never := fewer
-  let fields ← if !info.isStructure then pure #[] else
-    forallTelescope info.indVal.type fun ps _ => do
-      let type := mkAppN (Lean.mkConst info.indVal.name (info.indVal.levelParams.map mkLevelParam)) ps
-      (← writtenFields type).mapM fun (f, t) => return (f.json, (← Walk.leftOut? type f t).isSome)
+  let fields ← forallTelescope info.indVal.type fun ps _ => do
+    let type := mkAppN (Lean.mkConst info.indVal.name (info.indVal.levelParams.map mkLevelParam)) ps
+    if info.isStructure then
+      return #[← (← writtenFields type).mapM fun (f, t) => return (f.json, (← Walk.leftOut? type f t).isSome)]
+    (← constructors type).mapM fun c => ((c.fields?.getD #[]).zip c.types).mapM fun (f, t) =>
+      return (f.json, (← Walk.leftOutArg? f t).isSome)
   let ok := privateToUserName info.indVal.name ++ `Ok
   return { inst, never, fields, ok := mkIdent ok, okDecl := mkIdent (`_root_ ++ ok) }
 
@@ -325,7 +327,7 @@ def mkLawful (info : Info) (w : Written) : TermElabM Command := do
     -- for a recursive structure `⟨x.a, x.b⟩` is not `x` by definition
     if info.recursive then ts := ts.push (← `(tactic| cases x))
     ts := ts ++ (← start c) ++ #[← `(tactic| have hs := h)] ++
-      (← eqParts w.fields info.ctors[0]!.2.2)
+      (← eqParts w.fields[0]! info.ctors[0]!.2.2)
   else
     let alts ← order.mapIdxM fun j ((c, _, shape), i) => do
       let skip ← (Array.range j).mapM fun _ => `(tactic| refine Doc.Decode.skip_eq (by rw [hv']; decide) ?_)
@@ -339,9 +341,8 @@ def mkLawful (info : Info) (w : Written) : TermElabM Command := do
               (tagged := #[$tagged',*]) (by decide) (i := $(quote (j - plain.size))) (by decide) ht),
             ← `(tactic| have : ∀ {β : Type} [ToJson β] {_ : FromJson β} [JsonOk β] [LawfulJsonBelow n.rest β],
                 LawfulJsonBelow (Prod.snd v).rest β := fun {_ _ _ _ i} => i.mono (Nat.le_of_lt hm))]
-      let written := match shape with | .fields names _ => names.map fun (s, _) => (s, false) | _ => #[]
       let body ← seq ((← start c) ++ find ++ #[← `(tactic| refine Doc.Decode.andThen_eq hv ?_)] ++ skip ++ take ++
-        (← eqParts written shape))
+        (← eqParts w.fields[i]! shape))
       return (i, ← `(tactic| · $body:tacticSeq))
     ts := ts.push (← `(tactic| cases x)) ++ (alts.qsort (·.1 < ·.1)).map (·.2)
   `(instance $(info.inst "LawfulJson"):ident {$b:ident : Nat} $bs:bracketedBinder* : LawfulJsonBelow $b $T := by

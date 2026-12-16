@@ -25,6 +25,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from .limits import SERVER, limit_memory
+
 HERE = Path(__file__).resolve().parent.parent
 DEFAULT_EXE = HERE / ".lake" / "build" / "bin" / "json_server"
 
@@ -133,7 +135,7 @@ class LeanJson:
             env = {**os.environ, "LEAN_ABORT_ON_PANIC": "1"}
             self.proc = subprocess.Popen(
                 [str(self.exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=self.stderr, env=env, bufsize=0,
+                stderr=self.stderr, env=env, bufsize=0, preexec_fn=lambda: limit_memory(SERVER),
             )
             self.buffer = b""
         return self.proc
@@ -158,6 +160,8 @@ class LeanJson:
         self.stderr.seek(0)
         tail = self.stderr.read()[-500:].decode(errors="replace").strip()
         self.proc = None
+        if "out of memory" in tail:
+            tail += f" (it may use {SERVER / 2**30:g} GiB, see jsonfuzz/limits.py)"
         return ServerDied("crash", command, data, f"exit {code}: {tail}")
 
 

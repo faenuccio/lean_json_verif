@@ -51,6 +51,18 @@ structure Defaults where
   b : Nat := 0
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
+/-- `json_strict` is inherited. -/
+structure KnownMore extends Known where
+  c : Nat := 0
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+structure KnownMost extends KnownMore where
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+/-- What is right for such a type says so too: the object has no other names. -/
+theorem KnownMost.only {o : ReadOptions} {c : JsonSpec.Content} {x : KnownMost} (h : KnownMost.Right o c x) :
+    o.Only c #["a", "\uFFFD", "c"] := h.1
+
 structure Pair (α β : Type) where
   fst : α
   snd : Option β
@@ -172,6 +184,14 @@ structure Optional where
   d : Option Nat
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson, DecidableEq
 
+/-- The same for the arguments of constructors: `c?` and `e?` are always written, since they have a default that is not `none`, or depends on
+another argument. -/
+@[json_strict, json_names given.x? => "y?"] inductive OptionalArgs where
+  | one (o? : Option Nat)
+  | more (a : Nat) (b? : Option (Array Nat) := none) (c? : Option Nat := some 7) (d : Option Nat) (e? : Option Nat := some a) (f? : Nat)
+  | given (x? : Option Nat)
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson, DecidableEq, Repr
+
 /-- `Ok` excludes the numbers that are `-0.0`. -/
 structure Measured (α : Type) where
   value : Float
@@ -264,6 +284,13 @@ With the derived instances the theorems on `fromString?` hold for these types. -
 theorem person_ok {s : String} {x : Person} (h : fromString? Person s = .ok x) :
     ∃ c, JsonSpec.JsonText s.toList c ∧ Person.Right {} c x := fromString?_ok h
 
+/-- The same for all options, here with one that skips a byte order mark: the text is what follows it. -/
+theorem person_ok_mark {s : String} {o : ReadOptions} {x : Person}
+    (h : fromString? Person ("\uFEFF" ++ s) { o with skipBom := true } = .ok x) :
+    ∃ c, JsonSpec.JsonText s.toList c ∧ Person.Right { o with skipBom := true } c x := by
+  obtain ⟨c, h1, h2⟩ := fromString?_ok h
+  exact ⟨c, by simpa [ReadOptions.textIn] using h1, h2⟩
+
 /-! ## What is written comes back
 
 `simp` shows that all data of a type without `Float` come back; for a recursive type by an induction. -/
@@ -271,6 +298,10 @@ theorem person_ok {s : String} {x : Person} (h : fromString? Person s = .ok x) :
 /-- Every `Optional` that is written is read back, if its text fits into the memory. -/
 theorem optional_back (x : Optional) (hs : (toJsonString x).utf8ByteSize < USize.size) :
     fromString? Optional (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs
+
+/-- Every `OptionalArgs` that is written is read back, if its text fits into the memory. -/
+theorem optionalArgs_back (x : OptionalArgs) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+    fromString? OptionalArgs (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs
 
 theorem wide_back (x : Wide50) (hs : (toJsonString x).utf8ByteSize < USize.size) :
     fromString? Wide50 (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs
@@ -290,6 +321,17 @@ theorem expr_ok : ∀ x : Expr, Ok none x
 /-- The same for expressions, of any depth. -/
 theorem expr_back (x : Expr) (hs : (toJsonString x).utf8ByteSize < USize.size) :
     fromString? Expr (toJsonString x) = .ok x := fromString?_toJsonString_default x (expr_ok x) hs
+
+/-- All persons come back, however the bosses and teams are nested. -/
+theorem person_all_ok : ∀ x : Person, Ok none x
+  | ⟨_, boss, team⟩ => by
+    simp only [Person.ok_mk, ok_string, ok_option, ok_list, ok_prod, true_and]
+    refine ⟨fun y hy => ?_, fun m hm => ?_⟩
+    · subst hy
+      exact person_all_ok y
+    · have := List.sizeOf_lt_of_mem hm
+      have : sizeOf m.2 < sizeOf m := by cases m; simp only [Prod.mk.sizeOf_spec]; omega
+      exact person_all_ok m.2
 
 /-- What the private type `Hidden` is written as. -/
 def hiddenText (a : Nat) (b : Option Nat) : String := toJsonString (Hidden.mk a b)

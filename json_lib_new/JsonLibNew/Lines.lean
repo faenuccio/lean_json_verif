@@ -129,15 +129,29 @@ def Doc.decode? (d : Doc) (α : Type) [FromJson α] : Except DecodeError α :=
   | .ok x => .ok x
   | .error e => .error e.locate
 
+/-- The next piece of a stream: up to the end of the line, or 64 KB. `read` with a larger number would wait until as many bytes have
+arrived; `getLine` would replace bytes that are not UTF-8. -/
+partial def Internal.readLinePiece (h : IO.FS.Stream) (piece : ByteArray := .empty) : IO ByteArray := do
+  let b ← h.read 1
+  if b.isEmpty then return piece
+  let piece := piece.push b[0]!
+  if b[0]! = 0x0A || 65536 ≤ piece.size then return piece
+  readLinePiece h piece
+
 /-- Read JSON Lines from a stream to its end, and go through them with `f`, which gets the number of each line, from 1, and its
-document or its error. Only the lines that end in one piece of 64 KB are in memory at the same time. -/
+document or its error. Each line is given to `f` as soon as its end has arrived, so that a program at the other end of the stream
+can wait for an answer before it goes on. Only one line is in memory, and of a line over the limit `maxBytes` no more than this limit and
+64 KB.
+
+`blocks := true` reads 64 KB at a time. This is faster, for a file; but from a stream that stays open a line may then come only when
+64 KB have arrived. Only the lines that end in one such piece are in memory at the same time. -/
 partial def Doc.foldLines {β : Type} (h : IO.FS.Stream) (f : β → Nat → Except ParseError Doc → IO β) (init : β)
-    (o : ReadOptions := {}) : IO β :=
+    (o : ReadOptions := {}) (blocks : Bool := false) : IO β :=
   go (.start o) init
 where
   /-- The rest of the stream. -/
   go (r : LineReader) (acc : β) : IO β := do
-    let piece ← h.read 65536
+    let piece ← if blocks then h.read 65536 else readLinePiece h
     if piece.isEmpty then
       match r.finish with
       | some (n, l) => f acc n l

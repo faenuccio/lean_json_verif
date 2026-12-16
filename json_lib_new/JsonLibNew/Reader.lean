@@ -158,8 +158,12 @@ def read (pieces : List ByteArray) (o : ReadOptions := {}) : Except ParseError D
 
 end Reader
 
-/-- Read a text from a stream to its end. If there is an error of syntax, the stream is not read further than the piece in which
-it stands. -/
+/-- Read a text from a stream to its end. If there is an error of syntax, the stream is not read further than the piece of 64 KB in
+which it stands.
+
+This waits for the end of the stream, also after a value that is complete, since more could follow; and an error is found only when
+64 KB have arrived, or the stream ends. Where the other side keeps the stream open and waits for an answer, use one line for each text, and
+`Doc.foldLines`. -/
 partial def Doc.parseStream (h : IO.FS.Stream) (o : ReadOptions := {}) : IO (Except ParseError Doc) :=
   go (.start o)
 where

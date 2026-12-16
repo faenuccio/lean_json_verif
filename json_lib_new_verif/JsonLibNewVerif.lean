@@ -65,3 +65,4 @@ public import JsonLibNewVerif.Examples
 public import JsonLibNewVerif.ExampleTree
 public import JsonLibNewVerif.ExampleStream
 public import JsonLibNewVerif.ExampleInterop
+public import JsonLibNewVerif.Guarantees

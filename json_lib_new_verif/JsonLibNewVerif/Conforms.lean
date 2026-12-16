@@ -646,4 +646,101 @@ theorem parse_error {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : pars
 
 end Json
 
+/-! ## Strings
+
+The theorems above are for bytes. Here they are stated in terms of the characters of a string, in one line each. -/
+
+/-- The text that stands in `s`: all its characters, but without a byte order mark at the start if the options skip it. -/
+@[expose] def ReadOptions.textIn (o : ReadOptions) (s : String) : List Char :=
+  match o.skipBom with
+  | false => s.toList
+  | true => match s.toList with
+    | '\uFEFF' :: T => T
+    | T => T
+
+theorem toUTF8_eq (s : String) : s.toUTF8.data.toList = utf8String s.toList := (utf8String_toList s).symm
+
+/-- The input `s.toUTF8` is the text that stands in `s`, and no other. -/
+theorem Doc.declaration_says_string {o : ReadOptions} {s : String} {T : List Char} {c : Content} :
+    (declaration o).Says s.toUTF8 T c ↔ T = o.textIn s ∧ JsonText T c := by
+  have hm : ∀ T' : List Char, ¬ JsonText ('\uFEFF' :: T') c := fun T' h =>
+    not_isJsonBytes_byteOrderMark_append (bs := utf8String T') ⟨c, '\uFEFF' :: T', by simp [utf8String, byteOrderMark], h⟩
+  unfold ParserDeclaration.Says declaration ReadOptions.textIn
+  simp only [utf8Array_eq, toUTF8_eq, utf8String_inj]
+  refine and_congr_left fun hj => ?_
+  cases o.skipBom with
+  | false => simp
+  | true =>
+    simp only [true_and]
+    split
+    · next T' e =>
+      rw [e]
+      constructor
+      · rintro (rfl | h)
+        · exact absurd hj (hm _)
+        · exact (List.cons.inj h).2
+      · rintro rfl; exact .inr rfl
+    · next h =>
+      constructor
+      · rintro (h' | h')
+        · exact h'
+        · exact absurd h'.symm (h _)
+      · exact .inl
+
+/-- Without limits every text is admitted that is smaller than the memory that a machine can address. -/
+theorem ReadOptions.admits_of_no_limits {o : ReadOptions} (ho : o.limits = {}) {T : List Char} {c : Content}
+    (h : (utf8String T).length < USize.size) : o.limit.Admits T c := by
+  unfold ReadOptions.limit
+  rw [ho]
+  refine ⟨?_, fun _ h => (nomatch h), fun _ _ _ _ _ h => (nomatch h), fun _ _ _ h => (nomatch h)⟩
+  intro m hm
+  have hm : some (USize.size - 1) = some m := hm
+  cases hm
+  omega
+
+theorem ReadOptions.textIn_length (o : ReadOptions) (s : String) :
+    (utf8String (o.textIn s)).length ≤ s.utf8ByteSize := by
+  have e : (utf8String s.toList).length = s.utf8ByteSize := by rw [utf8String_toList]; simp
+  rw [← e]
+  unfold ReadOptions.textIn
+  split
+  · exact Nat.le_refl _
+  · split
+    · next h => rw [h]; simp [utf8String]
+    · exact Nat.le_refl _
+
+/-- **What `Doc.parseString` accepts** is JSON, within the limits and not refused by the options; the document says what the
+text says. -/
+theorem Doc.parseString_ok {s : String} {o : ReadOptions} {d : Doc} (h : parseString s o = .ok d) :
+    ∃ c, JsonText (o.textIn s) c ∧ o.limit.Admits (o.textIn s) c ∧ (c.treat? o.treatment).isSome ∧ d.root.Says c := by
+  obtain ⟨T, c, hT⟩ := parse_isJson h
+  obtain ⟨rfl, hj⟩ := declaration_says_string.1 hT
+  obtain ⟨h1, h2⟩ := (accepted_iff hT).1 ⟨d, h⟩
+  exact ⟨c, hj, h1, h2, (parse_says h).2.2.2 hT⟩
+
+/-- **`Doc.parseString` accepts** every JSON text within the limits that the options do not refuse. -/
+theorem Doc.parseString_exists {s : String} {o : ReadOptions} {c : Content} (h : JsonText (o.textIn s) c)
+    (hl : o.limit.Admits (o.textIn s) c) (ht : (c.treat? o.treatment).isSome) : ∃ d, parseString s o = .ok d :=
+  (accepted_iff (declaration_says_string.2 ⟨rfl, h⟩)).2 ⟨hl, ht⟩
+
+/-- **What `Json.parse` accepts** is JSON and within the limits; the tree has the value of the text under the policy of the
+options (`ReadOptions.policy`). -/
+theorem Json.parse_ok {s : String} {o : ReadOptions} {j : Json} (h : parse s o = .ok j) :
+    ∃ c v, JsonText (o.textIn s) c ∧ o.limit.Admits (o.textIn s) c ∧ c.value? o.policy = some v ∧ v.Equiv j.value := by
+  rcases parseBytes_cases s.toUTF8 o with ⟨_, _, h1⟩ | ⟨d, j', h1, h2, h3⟩ | ⟨_, _, _, _, _, _, _, h1, _⟩
+  · cases h.symm.trans h1
+  · cases h.symm.trans h3
+    obtain ⟨c, hj, hl, _, hs⟩ := Doc.parseString_ok h1
+    obtain ⟨v, hv, he⟩ := hs.toJson_ok h2
+    exact ⟨c, v, hj, hl, (Doc.parse_says h1).1 ▸ hv, he⟩
+  · cases h.symm.trans h1
+
+/-- **`Json.parse` accepts** every JSON text within the limits that has a value under the policy of the options. -/
+theorem Json.parse_exists {s : String} {o : ReadOptions} {c : Content} (h : JsonText (o.textIn s) c)
+    (hl : o.limit.Admits (o.textIn s) c) (hv : (c.value? o.policy).isSome) : ∃ j, parse s o = .ok j := by
+  have ht : (c.treat? o.policy.treatment).isSome := by rw [value?_isSome]; exact hv
+  obtain ⟨c', hc⟩ := Option.isSome_iff_exists.1 ht
+  obtain ⟨j, hj⟩ := (parse_conforms o).accepts (Doc.declaration_says_string.2 ⟨rfl, h⟩) hl hc
+  exact ⟨j, outcome_accepted hj⟩
+
 end JsonLib
