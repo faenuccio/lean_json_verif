@@ -19,8 +19,6 @@ namespace `JsonSpec`.
 
 ## What is missing, in summary
 
-* **Bytes** (§8.1). A text is a list of characters. The encoding in UTF-8 (the 8-bit Unicode
-  Transformation Format) and the byte order mark are not treated.
 * **Conformance** (§9, §10). There is no definition of a conforming parser or generator. Theorems
   about a particular one, such as those of `JsonLibVerif`, state the properties one by one.
 * **Limits** (§9). Only two limits on numbers can be expressed, and none on the size of a text, the
@@ -121,9 +119,9 @@ The unescaped solidus `/` is legal, against erratum 5318: see the errata below.
 
 | RFC 8259 | Status | Where, or why not |
 |---|---|---|
-| "JSON text exchanged between systems that are not part of a closed ecosystem MUST be encoded using UTF-8" (§8.1) | not yet | A text is a `List Char`. A Lean `String` is stored in UTF-8, but nothing is stated about bytes, nor that invalid bytes are rejected. |
-| "Implementations MUST NOT add a byte order mark (U+FEFF) to the beginning of a networked-transmitted JSON text." (§8.1) | not yet | A text that begins with U+FEFF is not a JSON text (`Tests.«i_structure_UTF-8_BOM_empty_object»` shows it for one), but there is no statement about generators. |
-| "implementations that parse JSON texts MAY ignore the presence of a byte order mark rather than treating it as an error" (§8.1) | not yet | There is no definition of a parser, hence none of this permission. |
+| "JSON text exchanged between systems that are not part of a closed ecosystem MUST be encoded using UTF-8" (§8.1) | yes | `JsonBytes`: the bytes are the UTF-8 (8-bit Unicode Transformation Format) encoding, by the table of RFC 3629 §3 (`utf8`), of a text that says the content; they say nothing else (`JsonBytes.unique`). Bytes that are not valid UTF-8 are not a JSON text (`IsJsonBytes.utf8Octets`, `Rfc3629.utf8Octets_iff`); examples are in `Tests/ByteValues.lean`. Inside a closed ecosystem the RFC prescribes no encoding; there the notions about characters apply, such as `JsonText`. |
+| "Implementations MUST NOT add a byte order mark (U+FEFF) to the beginning of a networked-transmitted JSON text." (§8.1) | yes | No JSON text in bytes begins with the mark (`not_isJsonBytes_byteOrderMark_append`), so whatever writes JSON texts does not add one. There is no definition of a generator yet (§10). |
+| "implementations that parse JSON texts MAY ignore the presence of a byte order mark rather than treating it as an error" (§8.1) | yes | `JsonBytesIgnoringMark` is what a parser reads that makes use of the permission: a JSON text, or one mark followed by a JSON text (`MarkedJsonBytes`). The cases exclude each other (`MarkedJsonBytes.not_isJsonBytes`). A parser that treats the mark as an error reads `JsonBytes`. There is no definition of a parser yet (§9), in which the choice would be declared. |
 | "When all the strings represented in a JSON text are composed entirely of Unicode characters [UNICODE] (however escaped), then that JSON text is interoperable in the sense that all software implementations that parse it will agree on the contents of names and of string values in objects and arrays." (§8.2) | yes | For each string: `LoneSurrogates.apply_utf16String`, the treatment of lone surrogates does not matter to a string that encodes characters, however escaped. For a whole text: `Content.value?_of_agree` (if a policy that rejects lone surrogates gives the text a value, then so does the same policy with `replace`, and it is the same value), and `StrictText.hasValue`. |
 | "the ABNF in this specification allows member names and string values to contain bit sequences that cannot encode Unicode characters; for example, "\uDEAD" (a single unpaired UTF-16 surrogate)" (§8.2) | yes | `CharText.unicode`: the escape of a surrogate stands for that code unit, paired or not. The policy `LoneSurrogates.reject` refuses lone surrogates. |
 | "The behavior of software that receives JSON texts containing such values is unpredictable" (§8.2) | yes | The text says which surrogate stands there (`"\uDEAD"` says the code unit `DEAD`); what becomes of it is named by a policy (`LoneSurrogates`): the text is refused, or the surrogate is replaced by U+FFFD. Software that does something else, such as dropping it, is not described by a policy, but can be described as a function of the `Content`. |
@@ -175,7 +173,7 @@ bear on the sections above.
 | 7603 (§1): "code points" for "characters" | Verified, technical | In agreement with `Content.string`, whose code units may include lone surrogates. See §8.2 above. |
 | 7650 (§7): rename the rule `char`, since RFC 5234 has a rule `CHAR` | Held for document update, technical | The name of the RFC is kept; `CHAR` is not used. |
 | 5218 (§12): JSON is only "nearly" a subset of JavaScript, because of U+2028 and U+2029 | Rejected | No effect: both characters are legal unescaped. |
-| 6208 (§8.1): let a byte order mark indicate another encoding | Rejected | |
+| 6208 (§8.1): let a byte order mark indicate another encoding | Rejected | In agreement: only the mark U+FEFF in UTF-8 may be ignored, and other encodings are not JSON texts. |
 | 7307 (§3): `null` for numbers and `"null"` for strings | Rejected | |
 | 7617 (§6): negative zero, and numbers read as rational numbers | Rejected | The RFC does not say what `-0` means; here a number is a rational number and `-0` is 0. |
 | 7673 (§7): require U+007F and U+0080 to U+009F to be escaped | Rejected | They need not be: `unescaped_iff`. |
