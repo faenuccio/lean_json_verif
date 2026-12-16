@@ -224,8 +224,8 @@ def twoWays (s : String) (r : RepeatedNames := .keepLast) : String × Bool :=
 
 open ExampleTypes
 
-deriving instance Repr for NoField, NoFieldStrict, Single, Inner, Defaults, Named, Known, Pair, Labelled, Color,
-  Outcome, OnlyArguments, Person, Expr, Around, Rose, Wide20, Wide50
+deriving instance Repr for NoField, NoFieldStrict, Single, Inner, Defaults, Named, Known, KnownMore, KnownMost,
+  Pair, Labelled, Color, Outcome, OnlyArguments, Person, Expr, Around, Rose, Wide20, Wide50
 
 /-- The data read from `s`, in short form, or the error. -/
 def read (α : Type) [FromJson α] [Repr α] (s : String) (o : ReadOptions := {}) : String :=
@@ -263,6 +263,9 @@ def read (α : Type) [FromJson α] [Repr α] (s : String) (o : ReadOptions := {}
 #guard read Known "{\"a\":1,\"c\":{}}" = "line 1, column 8: unknown field \"c\""
 #guard read Known "{\"a\":1,\"\\ud800\":2}" = "line 1, column 8: unknown field \"�\""
 #guard read Known "{\"a\":1,\"\\ud800\":2}" { loneSurrogates := .replace } = "{ a := 1, b := 2 }"
+#guard read KnownMore "{\"a\":1,\"d\":2}" = "line 1, column 8: unknown field \"d\""
+#guard read KnownMost "{\"a\":1,\"d\":2}" = "line 1, column 8: unknown field \"d\""
+#guard (fromString? KnownMost "{\"a\":1,\"c\":2}").toOption.map (fun x => (x.a, x.b, x.c)) = some (1, 0, 2)
 #guard read Single "{\"a\":1,\"\\ud800\":2}" = "{ a := 1 }"
 
 -- parameters

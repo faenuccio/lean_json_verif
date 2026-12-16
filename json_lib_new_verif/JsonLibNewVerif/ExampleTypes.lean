@@ -51,6 +51,18 @@ structure Defaults where
   b : Nat := 0
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
+/-- `json_strict` is inherited. -/
+structure KnownMore extends Known where
+  c : Nat := 0
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+structure KnownMost extends KnownMore where
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+/-- What is right for such a type says so too: the object has no other names. -/
+theorem KnownMost.only {o : ReadOptions} {c : JsonSpec.Content} {x : KnownMost} (h : KnownMost.Right o c x) :
+    o.Only c #["a", "\uFFFD", "c"] := h.1
+
 structure Pair (α β : Type) where
   fst : α
   snd : Option β

@@ -153,6 +153,90 @@ error: cannot derive: `JsonLib.ExamplePlain.Nothing` has no constructors
 inductive Nothing where
   deriving FromJson
 
+/-! A default that a tactic finds is refused; one that is a term is not, though it may contain a tactic. -/
+
+/--
+error: cannot derive: the default of the field `a` is found by a tactic, `:= by …`; in parentheses, `:= (by …)`, it is a term
+-/
+#guard_msgs in
+structure ByTactic where
+  a : Nat := by exact 4
+  deriving FromJson
+
+structure BaseByTactic where
+  a : Nat := by exact 4
+
+/--
+error: cannot derive: the default of the field `a` is found by a tactic, `:= by …`; in parentheses, `:= (by …)`, it is a term
+-/
+#guard_msgs in
+structure ByTactic' extends BaseByTactic where
+  b : Nat
+  deriving ToJson
+
+/--
+error: cannot derive: the default of an argument of `JsonLib.ExamplePlain.ByTactic''.a` is found by a tactic, `:= by …`; in parentheses, `:= (by …)`, it is a term
+-/
+#guard_msgs in
+inductive ByTactic'' where
+  | a (x : Nat := by exact 4)
+  deriving FromJson
+
+structure ByTerm where
+  a : Nat := (by exact 4)
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+structure ByTerm' extends BaseByTactic where
+  a := 5
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+#guard (fromString? ByTerm "{}").toOption.map (·.a) = some 4 && (fromString? ByTerm' "{}").toOption.map (·.a) = some 5
+
+/-! An attribute that comes after a reader or writer is refused. -/
+
+structure Late where
+  a : Nat
+
+structure Later extends Late where
+  b : Nat
+  deriving ToJson
+
+/--
+error: `json_names` on `JsonLib.ExamplePlain.Later` comes too late: there is an instance of `JsonLib.ToJson` for `JsonLib.ExamplePlain.Later` already, which does not know of it. The attribute has to stand before `deriving`
+-/
+#guard_msgs in
+attribute [json_names b => "c"] Later
+
+/--
+error: `json_strict` on `JsonLib.ExamplePlain.Late` comes too late: there is an instance of `JsonLib.ToJson` for `JsonLib.ExamplePlain.Later` already, which does not know of it. The attribute has to stand before `deriving`
+-/
+#guard_msgs in
+attribute [json_strict] Late
+
+/--
+error: `json_names` on `JsonLib.ExamplePlain.Late` comes too late: there is an instance of `JsonLib.ToJson` for `JsonLib.ExamplePlain.Later` already, which does not know of it. The attribute has to stand before `deriving`
+-/
+#guard_msgs in
+attribute [json_names a => "c"] Late
+
+inductive LateFor (α : Type) where
+  | a (x : α)
+
+instance {α : Type} [FromJson α] : FromJson (LateFor α) := ⟨fun n => (FromJson.read n).map .a, none⟩
+
+/--
+error: `json_strict` on `JsonLib.ExamplePlain.LateFor` comes too late: there is an instance of `JsonLib.FromJson` for `JsonLib.ExamplePlain.LateFor` already, which does not know of it. The attribute has to stand before `deriving`
+-/
+#guard_msgs in
+attribute [json_strict] LateFor
+
+structure InTime where
+  a : Nat
+attribute [json_strict, json_names a => "c"] InTime
+deriving instance FromJson, ToJson for InTime
+
+#guard toJsonString (InTime.mk 1) = "{\"c\":1}" && (fromString? InTime "{\"c\":1}").isOk && !(fromString? InTime "{\"c\":1,\"a\":1}").isOk
+
 structure Base where
   a : Nat := 0
   b : Nat := a
