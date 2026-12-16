@@ -16,13 +16,13 @@ Second views of what the specification says, each proved to agree with it:
   strings (§8.3).
 * `JsonSpec.Related.Utf8`: the grammar of RFC 3629 for the bytes that are valid in UTF-8, the 8-bit Unicode
   Transformation Format (`Rfc3629.utf8Octets_iff`).
-
 * `JsonSpec.Related.Numerals`: the numbers that a content contains, by which the function that finds the numbers
   of a text is checked (`numerals_denote`).
 
 Advice of the RFC, which is not part of the grammar:
 
-* `JsonSpec.Related.Interoperability`: the numbers on which implementations agree (§6).
+* `JsonSpec.Related.Interoperability`: the numbers on which implementations agree (§6), and rounding to the
+  format binary64, which a parser or a generator may name in its declaration (`RoundsToBinary64`).
 -/
 module
 
