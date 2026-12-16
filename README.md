@@ -10,8 +10,9 @@ A JSON library for Lean 4, `JsonLib`, together with its formal verification agai
   RFC leaves to software stated in a declaration:
   [`json_lib_verif/ChallengeLib.lean`](json_lib_verif/ChallengeLib.lean) states the theorems, and
   [`json_lib_verif/README.md`](json_lib_verif/README.md) explains them.
-* *About the specification.* Every JSON text says exactly one thing, the checker is right, conforming parsers agree, and
-  more: [`json_spec/ChallengeSpec.lean`](json_spec/ChallengeSpec.lean) states the main theorems in one short file.
+* *About the specification.* Every JSON text says exactly one thing, the checker is right, conforming parsers with the
+  same declaration agree on the texts that both accept, if the rounding of numbers that they declare leaves no choice,
+  and more: [`json_spec/ChallengeSpec.lean`](json_spec/ChallengeSpec.lean) states the main theorems in one short file.
 
 ## What has to be trusted
 
@@ -32,8 +33,8 @@ bash json_lib_verif/scripts/check_library.sh
 The first command checks the theorems about the specification, the second those about the library: that exactly the
 statements in the two files above are proved, with no axioms but the three standard ones of Lean. Both need Linux with
 `bubblewrap`, the second also Python and the network. CI (continuous integration) runs them on every change. Without
-`bubblewrap`, `lake build` in `json_spec` or `json_lib_verif` has Lean check all proofs, but does not compare them
-with these files. Run `lake` inside a package directory: there is no Lake configuration at the root.
+`bubblewrap`, `lake build` in `json_spec` or `json_lib_verif` has Lean check all proofs, except two in `json_spec` that
+need much memory (see [its README](json_spec/README.md#how-to-check-it)), but does not compare them with these files. Run `lake` inside a package directory: there is no Lake configuration at the root.
 
 ## Four packages
 

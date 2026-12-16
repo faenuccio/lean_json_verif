@@ -33,7 +33,11 @@ What parsers and generators are:
     `Generator.Conforms`.
 
 Every file uses only files that precede it. A few of the docstrings name theorems, which are proved in
-`JsonSpec/Proofs/`; the main ones are collected in `JsonSpec.Theorems`.
+`JsonSpec/Proofs/`; the main ones are collected in `JsonSpec.Theorems`. Those named `Warnings.…` are in
+`JsonSpec/Tests/Warnings.lean`: they show what the definitions do not exclude.
+
+To understand a theorem about a particular program, a reader also has to read what it supplies: its declaration and its
+`view`, and what they name (`RoundsToBinary64`, for instance, is in `JsonSpec.Related.Interoperability`).
 
 `JsonSpec.Related` contains definitions on which nothing here depends: a second transcription of the grammar,
 without meanings, as a check on the first, and advice of the RFC. `JsonSpec.Relations` contains the grammar once

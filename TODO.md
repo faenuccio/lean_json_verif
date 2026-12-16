@@ -120,7 +120,7 @@ generator to conform, are defined too (item 6).
 | 6b (done) | **One text to audit.** The meaning of each rule written beside the transcribed rule of the RFC (see below); the relations remain as a tool, proved equivalent | An auditor compares one file with the RFC, for validity and meaning |
 | 7 (done) | **The library.** A proof that `JsonLib`, as it is, conforms; nothing is added to it, since stage B replaces it | The definition of conformance has been tried on a real library |
 | 8 (done) | **Refinement of the repository.** What has been proved, stated in one place and checked independently (see below); documents brought into line | A reader finds every claim in one short file, and CI compares it with the proofs |
-| 9 | **Final audit** against the RFC, with the corrections it leads to | No critical finding is left |
+| 9 (done) | **Final audit** against the RFC, with the corrections it led to | No critical finding is left |
 
 **Decisions** (December 2026):
 

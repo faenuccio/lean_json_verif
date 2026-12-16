@@ -1,12 +1,13 @@
 # Coverage of RFC 8259
 
-This table lists every statement of sections 1 to 10 and of sections 12 and 13 of
+This table lists every statement of sections 1 to 13 of
 [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.txt) (Request for Comments 8259, "The JavaScript
 Object Notation (JSON) Data Interchange Format") that prescribes something or gives a meaning to
 something, and says where the package `JsonSpec` formalises it, or that it does not. It is meant for
 a reader who wishes to know what a theorem stated in terms of `JsonSpec` does, and does not, entail.
 
-The quotations are verbatim, with the line breaks of the RFC removed; `[…]` marks an omission. The
+The quotations are verbatim, with the line breaks of the RFC removed; `[…]` marks an
+omission in the middle; a quotation may begin or end within a sentence. The
 rules of the grammar are in Augmented Backus–Naur Form (ABNF, RFC 5234). Lean names are in the
 namespace `JsonSpec`. "The rule" followed by a name means that rule in `Rfc8259.definition` (`Spec/Rfc8259.lean`),
 where the grammar stands with the meaning of each rule beside it.
@@ -20,6 +21,8 @@ where the grammar stands with the meaning of each rule beside it.
 
 ## What is missing, in summary
 
+* **Surrogates without an escape** (§7). The range of the rule `unescaped` includes their numbers; here they are not part
+  of a text.
 * **Advice on interoperability** (§2, §4, §8) is not formalised as such, except that on numbers (§6).
 
 ## Section 1: Introduction
@@ -33,6 +36,7 @@ where the grammar stands with the meaning of each rule beside it.
 | "The key words "MUST", "MUST NOT", […] are to be interpreted as described in BCP 14" (§1.1) | outside | A convention on the wording of the RFC. |
 | "The grammatical rules in this document are to be interpreted as described in [RFC5234]." (§1.1) | yes | `Rfc8259.Element` and `Rfc8259.Matches`, for the part of the notation that the RFC uses. |
 | "there are no inconsistencies in the definition of the term "JSON text" in any of its specifications" (§1.2) | outside | A statement about another document, ECMA-404, which is not formalised. |
+| "Note, however, that ECMA-404 allows several practices that this specification recommends avoiding in the interests of maximal interoperability." (§1.2) | outside | The same. The recommendations themselves are in the sections below. |
 
 ## Section 2: JSON Grammar
 
@@ -40,6 +44,7 @@ where the grammar stands with the meaning of each rule beside it.
 |---|---|---|
 | "A JSON text is a sequence of tokens. The set of tokens includes six structural characters, strings, numbers, and three literal names." | yes | There is no separate layer of tokens: as in the ABNF, the rules are over characters. |
 | "A JSON text is a serialized value." | yes | `JsonText` relates a text to what it says, a `Content` of any kind; it says one thing (`JsonText.unique`), and every content has a text (`Content.exists_jsonText`). |
+| "Note that certain previous specifications of JSON constrained a JSON text to be an object or an array." | outside | A statement about earlier documents. Here a text may be any value. |
 | "Implementations that generate only objects or arrays where a JSON text is called for will be interoperable" | not yet | Advice on interoperability. |
 | `JSON-text = ws value ws` | yes | The rule `JSON-text`; `JsonText`. A second transcription, without meanings, admits the same texts (`isJsonText_iff_abnf`). |
 | The six structural characters, `begin-array = ws %x5B ws` and so on | yes | The six rules with these names. |
@@ -108,7 +113,7 @@ where the grammar stands with the meaning of each rule beside it.
 | "a string containing only a single reverse solidus character may be represented more compactly as "\\"" | yes | An example in `Tests/Values.lean`. |
 | "To escape an extended character that is not in the Basic Multilingual Plane, the character is represented as a 12-character sequence, encoding the UTF-16 surrogate pair." | yes | `UnicodeEscape` and `UnicodeEscape.matches_string_iff`: the two escapes stand for the two code units of the character (`utf16`, `surrogateVal`, `utf16_ofNat_surrogateVal`). |
 | "a string containing only the G clef character (U+1D11E) may be represented as "\uD834\uDD1E"" | yes | An example in `Tests/Values.lean`. |
-| `string = quotation-mark *char quotation-mark` and the rules `char`, `escape`, `quotation-mark`, `unescaped` | yes | The rules with these names. Surrogate code points, nominally in the range `%x5D-10FFFF`, are not of type `Char`. |
+| `string = quotation-mark *char quotation-mark` and the rules `char`, `escape`, `quotation-mark`, `unescaped` | partly | The rules with these names. Missing: surrogate code points without an escape, whose numbers are in the range `%x5D-10FFFF`. A text is here a sequence of Unicode scalar values (`Char`). This is a choice. Against it: the notes to erratum 7603 say that the grammar and the warning in §8.2 allow the unescaped form, and the erratum changes "characters" to "code points" in §1. For it: the unescaped form has no encoding in UTF-8 and so cannot occur outside a closed ecosystem, and the prose of this section, which the erratum does not change, speaks of Unicode characters. For input in UTF-16 (`Encoding.utf16`) a parser that accepts it has to declare an extension (`Warnings.rawSurrogate_declared`, in `Tests/Warnings.lean`). |
 
 The unescaped solidus `/` is legal, against erratum 5318: see the errata below.
 
@@ -122,6 +127,8 @@ The unescaped solidus `/` is legal, against erratum 5318: see the errata below.
 | "When all the strings represented in a JSON text are composed entirely of Unicode characters [UNICODE] (however escaped), then that JSON text is interoperable in the sense that all software implementations that parse it will agree on the contents of names and of string values in objects and arrays." (§8.2) | yes | For each string: `LoneSurrogates.apply_utf16String`, the treatment of lone surrogates does not matter to a string that encodes characters, however escaped. For a whole text: `Content.value?_of_agree` (if a policy that rejects lone surrogates gives the text a value, then so does the same policy with `replace`, and it is the same value), and `StrictText.hasValue`. For parsers: `Parser.Conforms.agree_of_strict`. |
 | "the ABNF in this specification allows member names and string values to contain bit sequences that cannot encode Unicode characters; for example, "\uDEAD" (a single unpaired UTF-16 surrogate)" (§8.2) | yes | The rule `char`: the escape of a surrogate stands for that code unit, paired or not. The policy `LoneSurrogates.reject` refuses lone surrogates. |
 | "The behavior of software that receives JSON texts containing such values is unpredictable" (§8.2) | yes | The text says which surrogate stands there (`"\uDEAD"` says the code unit `DEAD`); what becomes of it is named by a policy (`LoneSurrogates`): the text is refused, or the surrogate is replaced by U+FFFD. A `Treatment` can also keep it. Software that does something else, such as dropping it, does not conform (`Parser.Conforms`). |
+| "implementations might return different values for the length of a string value or even suffer fatal runtime exceptions" (§8.2) | outside | Examples of the behaviour of software. A parser that fails on such a text has to declare that it refuses it. |
+| "Software implementations are typically required to test names of object members for equality." (§8.3) | outside | An observation about software. Where names are compared here, it is code unit by code unit (`Treatment.members`). |
 | "Implementations that transform the textual representation into sequences of Unicode code units and then perform the comparison numerically, code unit by code unit, are interoperable in the sense that implementations will agree in all cases on equality or inequality of two strings." (§8.3) | yes | `sameUnits`, on the code units that the rule `string` means; it is equality (`sameUnits_iff`), and for strings without lone surrogates equality of the characters (`sameUnits_utf16String`, `LoneSurrogates.sameUnits_iff_of_reject`). A policy compares names after lone surrogates have been replaced, if it replaces them; two names that §8.3 distinguishes may then be equal, as explained in `Spec/Policy.lean`. |
 | "implementations that compare strings with escaped characters unconverted may incorrectly find that "a\\b" and "a\u005Cb" are not equal" (§8.3) | yes | The two strings are equal by `sameUnits`: `Tests/Values.lean`. |
 
@@ -141,12 +148,15 @@ The unescaped solidus `/` is legal, against erratum 5318: see the errata below.
 
 | RFC 8259 | Status | Where, or why not |
 |---|---|---|
-| "A JSON generator produces JSON text. The resulting text MUST strictly conform to the JSON grammar." | yes | `Generator.Conforms`, the clause `writes`: what is written is a JSON text without any limits or extensions, and says what the datum means. It writes neither lone surrogates nor repeated names unless it declares this; that, and the clause `total`, by which other data are not refused, are rules of this project. What a conforming generator writes, a conforming parser reads back (`roundTrip`). For the compact printer of `JsonLib` see the theorem `Verif.compress_isJsonText` of the package `JsonLibVerif`. |
+| "A JSON generator produces JSON text. The resulting text MUST strictly conform to the JSON grammar." | yes | `Generator.Conforms`, the clause `writes`: what is written is a JSON text without any limits or extensions, and says what the datum means. It writes neither lone surrogates nor repeated names unless it declares this; that, and the clause `total`, by which other data are not refused, are rules of this project. A generator that refuses data for their depth or size is described on the subtype of those that it writes (`Warnings.limited_conforms`, in `Tests/Warnings.lean`). What a generator writes that conforms without declaring anything, a conforming parser reads back, up to its rounding, if it is within its limits (`roundTrip`). For the compact printer of `JsonLib` see the theorem `Verif.compress_isJsonText` of the package `JsonLibVerif`. |
 
-## Sections 12 and 13: Security Considerations, Examples
+## Sections 11 to 13: IANA Considerations, Security Considerations, Examples
+
+IANA is the Internet Assigned Numbers Authority.
 
 | RFC 8259 | Status | Where, or why not |
 |---|---|---|
+| "No "charset" parameter is defined for this registration. Adding one really has no effect on compliant recipients." (§11) | outside | About the media type, which accompanies a text and is not part of it. |
 | "certain characters such as U+2028 LINE SEPARATOR and U+2029 PARAGRAPH SEPARATOR are legal in JSON but not JavaScript" (§12) | yes | They need not be escaped (`unescaped_iff`); examples in `Tests/Values.lean`. JavaScript is not treated. |
 | "JSON is a subset of JavaScript but excludes assignment and invocation." (§12) | outside | A statement about another language. |
 | "This is a JSON object" (§13) | yes | The text and its value are in `Tests/Values.lean`. |
@@ -154,20 +164,21 @@ The unescaped solidus `/` is legal, against erratum 5318: see the errata below.
 | "This is a JSON array containing two objects" (§13) | yes | The text and its value are in `Tests/Values.lean`. |
 | "Here are three small JSON texts containing only values" (§13) | yes | The same, for each of the three. |
 
-The rest of section 12 is advice against the use of `eval()`. Section 11 registers the media type and
-section 14 lists references; they state nothing about texts and values.
+The rest of section 12 is advice against the use of `eval()`. The rest of section 11
+registers the media type, section 14 lists references, and appendix A lists changes; they state nothing about texts and
+values.
 
 ## Errata
 
 The [errata of RFC 8259](https://www.rfc-editor.org/errata/rfc8259), as of 16 December 2026, that
-bear on the sections above.
+bear on the sections above. (5210 and 8438 correct the title page and a link.)
 
 | Erratum | Status given by the RFC Editor | Here |
 |---|---|---|
 | 5318 (§7): remove `/` from the rule `unescaped` | Verified, editorial | **Not followed**: an unescaped `/` is legal. §7 names the characters that must be escaped and `/` is not among them; the example in §13 contains an unescaped URL; the change would alter which texts are valid, although it is classed as editorial; and the JSONTestSuite requires `y_string_comments.json` to be accepted (`Tests.y_string_comments`). See the head of `JsonSpec/Related/Strings.lean`. |
 | 7383 (§3): capital hexadecimal digits in `false` and `null` | Verified, technical | No effect on the texts. |
 | 7600 (§6): leading zeros are excluded only "in the integer component beyond the units digit" | Verified, technical | In agreement with the rule `int`. |
-| 7603 (§1): "code points" for "characters" | Verified, technical | In agreement with `Content.string`, whose code units may include lone surrogates. See §8.2 above. |
+| 7603 (§1): "code points" for "characters" | Verified, technical | In agreement with `Content.string`, whose code units may include lone surrogates. Its notes say that a surrogate outside of a pair is allowed "both in escaped and unescaped forms according to the ABNF grammar". The unescaped form is **not followed**: see the rule `unescaped` in §7 above. |
 | 7650 (§7): rename the rule `char`, since RFC 5234 has a rule `CHAR` | Held for document update, technical | The name of the RFC is kept; `CHAR` is not used. |
 | 5218 (§12): JSON is only "nearly" a subset of JavaScript, because of U+2028 and U+2029 | Rejected | No effect: both characters are legal unescaped. |
 | 6208 (§8.1): let a byte order mark indicate another encoding | Rejected | In agreement: only the mark U+FEFF in UTF-8 may be ignored, and other encodings are not JSON texts. |
@@ -176,3 +187,5 @@ bear on the sections above.
 | 7673 (§7): require U+007F and U+0080 to U+009F to be escaped | Rejected | They need not be: `unescaped_iff`. |
 | 8622 (§4): the recommendation of unique names against ECMA-404 | Rejected | |
 | 8874 (§6): specify serialisation and rounding | Rejected | |
+| 5853 (§11): replace the sentence on compliant recipients | Rejected | |
+| 9095 (§11): remove the note on `charset` | Held for document update, technical | No effect on the texts. |
