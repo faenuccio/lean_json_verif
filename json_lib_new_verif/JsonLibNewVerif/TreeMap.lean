@@ -232,23 +232,23 @@ theorem notes_error : ∀ {ns : List (d.Node × d.Node)} {at_ : Std.TreeMap Stri
             exact h
 
 /-- The loop that decodes the values. -/
-theorem decode_fold {α : Type} [FromJson α] {z : Option Nat} :
+theorem decode_fold {α : Type} [FromJson α] :
     ∀ {l : List (String × Nat)} {m : Std.TreeMap String α}, (l.map (·.1)).Nodup →
-    (∀ {m'}, l.foldlM (fun m p => decodeMember d z m p.1 p.2) m = Except.ok m' →
-      (∀ p ∈ l, ∃ x, FromJson.read (d := d) ⟨p.2⟩ z = .ok x ∧ m'[p.1]? = some x) ∧ ∀ k, k ∉ l.map (·.1) → m'[k]? = m[k]?) ∧
-    ((∀ p ∈ l, ∃ x : α, FromJson.read (d := d) ⟨p.2⟩ z = .ok x) →
-      ∃ m', l.foldlM (fun m p => decodeMember d z m p.1 p.2) m = Except.ok m')
+    (∀ {m'}, l.foldlM (fun m p => decodeMember d m p.1 p.2) m = Except.ok m' →
+      (∀ p ∈ l, ∃ x, FromJson.read (d := d) ⟨p.2⟩ = .ok x ∧ m'[p.1]? = some x) ∧ ∀ k, k ∉ l.map (·.1) → m'[k]? = m[k]?) ∧
+    ((∀ p ∈ l, ∃ x : α, FromJson.read (d := d) ⟨p.2⟩ = .ok x) →
+      ∃ m', l.foldlM (fun m p => decodeMember d m p.1 p.2) m = Except.ok m')
   | [], m, _ => ⟨fun h => by cases h; exact ⟨fun _ h => (nomatch h), fun _ _ => rfl⟩, fun _ => ⟨m, rfl⟩⟩
   | p :: l, m, hd => by
     rw [List.map_cons, List.nodup_cons] at hd
     rw [List.foldlM_cons]
-    cases hg : FromJson.read (α := α) (d := d) ⟨p.2⟩ z with
+    cases hg : FromJson.read (α := α) (d := d) ⟨p.2⟩ with
     | error e =>
       simp only [decodeMember, hg]
       exact ⟨fun h => (by cases h), fun h => by obtain ⟨x, hx⟩ := h p (by simp); rw [hg] at hx; cases hx⟩
     | ok x =>
-      obtain ⟨h1, h2⟩ := decode_fold (z := z) (l := l) (m := m.insert p.1 x) hd.2
-      have e : decodeMember d z m p.1 p.2 = .ok (m.insert p.1 x) := by simp only [decodeMember, hg]
+      obtain ⟨h1, h2⟩ := decode_fold (l := l) (m := m.insert p.1 x) hd.2
+      have e : decodeMember d m p.1 p.2 = .ok (m.insert p.1 x) := by simp only [decodeMember, hg]
       rw [e]
       refine ⟨fun {m'} h => ?_, fun h => h2 fun p hp => h p (by simp [hp])⟩
       obtain ⟨h3, h4⟩ := h1 h
@@ -259,16 +259,16 @@ theorem decode_fold {α : Type} [FromJson α] {z : Option Nat} :
       · rw [List.map_cons, List.mem_cons, not_or] at hk
         rw [h4 k hk.2, Std.TreeMap.getElem?_insert, ite_eq_right (by simpa using Ne.symm hk.1)]
 
-theorem decode_error {α : Type} [FromJson α] {z : Option Nat} {e : d.Error} : ∀ {l : List (String × Nat)}
-    {m : Std.TreeMap String α}, l.foldlM (fun m p => decodeMember d z m p.1 p.2) m = .error e →
-    ∃ p ∈ l, FromJson.read (α := α) (d := d) ⟨p.2⟩ z = .error e
+theorem decode_error {α : Type} [FromJson α] {e : d.Error} : ∀ {l : List (String × Nat)}
+    {m : Std.TreeMap String α}, l.foldlM (fun m p => decodeMember d m p.1 p.2) m = .error e →
+    ∃ p ∈ l, FromJson.read (α := α) (d := d) ⟨p.2⟩ = .error e
   | [], m, h => by cases h
   | p :: l, m, h => by
     rw [List.foldlM_cons] at h
-    cases hg : FromJson.read (α := α) (d := d) ⟨p.2⟩ z with
+    cases hg : FromJson.read (α := α) (d := d) ⟨p.2⟩ with
     | error e' => simp only [decodeMember, hg] at h; cases h; exact ⟨p, by simp, hg⟩
     | ok x =>
-      have e : decodeMember d z m p.1 p.2 = .ok (m.insert p.1 x) := by simp only [decodeMember, hg]
+      have e : decodeMember d m p.1 p.2 = .ok (m.insert p.1 x) := by simp only [decodeMember, hg]
       rw [e] at h
       obtain ⟨q, hq, h⟩ := decode_error (m := m.insert p.1 x) h
       exact ⟨q, by simp [hq], h⟩
@@ -372,15 +372,15 @@ end Doc.Node
 /-- Every name is a string, and for each string the map has what is right for the member with this name, which the option for
 repeated names chooses, or nothing if there is none. -/
 instance {α : Type} [JsonMeans α] : JsonMeans (Std.TreeMap String α) where
-  Means o z c m := ∃ ms, c = .object ms ∧ (∀ m ∈ ms, (o.text m.1).isSome) ∧ ∀ k : String,
+  Means o c m := ∃ ms, c = .object ms ∧ (∀ m ∈ ms, (o.text m.1).isSome) ∧ ∀ k : String,
     match o.member c k with
-    | some (some c') => ∃ x, m[k]? = some x ∧ Means o z c' x
+    | some (some c') => ∃ x, m[k]? = some x ∧ Means o c' x
     | some none => m[k]? = none
     | none => False
 
 instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b α] :
     FromJsonSpecBelow b (Std.TreeMap String α) where
-  reads_ok {d n c} h hb {z m} hm := by
+  reads_ok {d n c} h hb {m} hm := by
     simp only [FromJson.read] at hm
     split at hm
     · cases hm
@@ -390,7 +390,7 @@ instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b
       rw [Std.TreeMap.foldlM_eq_foldlM_toList] at hm
       have hd : (at_.toList.map (·.1)).Nodup := by
         rw [Std.TreeMap.map_fst_toList_eq_keys]; exact Std.TreeMap.nodup_keys
-      obtain ⟨h4, h5⟩ := (decode_fold (z := z) (m := ({} : Std.TreeMap String α)) hd).1 hm
+      obtain ⟨h4, h5⟩ := (decode_fold (m := ({} : Std.TreeMap String α)) hd).1 hm
       have hg := h.get? k
       rw [h3 k, Doc.step_name] at hg
       cases hp : at_[k]? with
@@ -410,7 +410,7 @@ instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b
         have hi := h.get?_inside (m := ⟨p⟩) (by
           rw [h3 k, Std.TreeMap.getD_eq_getD_getElem?, hp, Option.getD_some, Doc.Node.ofEntry, ite_eq_right (h2 k p hp)])
         exact ⟨x, hx', FromJsonSpecBelow.reads_ok hs (by omega : _ < b) hx⟩
-  reads_exists {d n c} h hb {z} := by
+  reads_exists {d n c} h hb := by
     rintro ⟨m, ms, hc, h1, hm⟩
     obtain ⟨at_, ha⟩ := h.notes.2 ms hc h1 fun k e => by have := hm k; rw [e] at this; exact this
     obtain ⟨_, _, _, h2, h3⟩ := h.notes.1 ha
@@ -418,7 +418,7 @@ instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b
     rw [Std.TreeMap.foldlM_eq_foldlM_toList]
     have hd : (at_.toList.map (·.1)).Nodup := by
       rw [Std.TreeMap.map_fst_toList_eq_keys]; exact Std.TreeMap.nodup_keys
-    refine (decode_fold (z := z) (m := ({} : Std.TreeMap String α)) hd).2 fun ⟨k, p⟩ hp => ?_
+    refine (decode_fold (m := ({} : Std.TreeMap String α)) hd).2 fun ⟨k, p⟩ hp => ?_
     have hp := Std.TreeMap.mem_toList_iff_getElem?_eq_some.1 hp
     have hg := h.get? k
     rw [h3 k, Doc.step_name, Std.TreeMap.getD_eq_getD_getElem?, hp, Option.getD_some, Doc.Node.ofEntry,
@@ -429,10 +429,10 @@ instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b
     obtain ⟨x, _, hx⟩ := this
     have hi := h.get?_inside (m := ⟨p⟩) (by
       rw [h3 k, Std.TreeMap.getD_eq_getD_getElem?, hp, Option.getD_some, Doc.Node.ofEntry, ite_eq_right (h2 k p hp)])
-    exact FromJsonSpecBelow.reads_exists hs (by omega : _ < b) ⟨x, hx⟩
+    exact FromJsonSpecBelow.reads_exists (n := (⟨p⟩ : d.Node)) hs (by omega : _ < b) ⟨x, hx⟩
 
 instance {b : Nat} {α : Type} [FromJson α] [FromJsonErrorsBelow b α] : FromJsonErrorsBelow b (Std.TreeMap String α) where
-  read_error {d n c} h hb hn {z e} he := by
+  read_error {d n c} h hb hn {e} he := by
     simp only [FromJson.read] at he
     split at he
     · next h' => cases he; exact h.notes_holds hn h'
@@ -442,14 +442,14 @@ instance {b : Nat} {α : Type} [FromJson α] [FromJsonErrorsBelow b α] : FromJs
       obtain ⟨⟨k, p⟩, hp, he⟩ := decode_error he
       have hp := Std.TreeMap.mem_toList_iff_getElem?_eq_some.1 hp
       have i : FromJsonErrorsBelow n.rest α := FromJsonErrorsBelow.mono ‹_› (Nat.le_of_lt hb)
-      refine h.fieldAt_holds (α := α) (name := k) (p := p) (default? := none) (z := z) hn ?_ ?_
+      refine h.fieldAt_holds (α := α) (name := k) (p := p) (default? := none) hn ?_ ?_
       · rw [h3 k, Std.TreeMap.getD_eq_getD_getElem?, hp, Option.getD_some]
       · rw [Doc.Node.fieldAt, ite_eq_right (h2 k p hp)]; exact he
 
 /-- Two maps that are right for the same content have the same members, if this holds for their values. -/
-theorem treeMap_means_unique {α : Type} [JsonMeans α] {o : ReadOptions} {z : Option Nat} {c : Content}
-    (hu : ∀ {c'} {x y : α}, Means o z c' x → Means o z c' y → x = y) {m m' : Std.TreeMap String α}
-    (h : Means o z c m) (h' : Means o z c m') : m.Equiv m' := by
+theorem treeMap_means_unique {α : Type} [JsonMeans α] {o : ReadOptions} {c : Content}
+    (hu : ∀ {c'} {x y : α}, Means o c' x → Means o c' y → x = y) {m m' : Std.TreeMap String α}
+    (h : Means o c m) (h' : Means o c m') : m.Equiv m' := by
   change ∃ _, _ at h h'
   obtain ⟨_, _, _, h⟩ := h
   obtain ⟨_, _, _, h'⟩ := h'
@@ -492,13 +492,13 @@ theorem toJson_treeMap {α : Type} [ToJson α] (m : Std.TreeMap String α) : ∃
       rw [hk] at this; cases this
 
 section
-variable {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] {m : Std.TreeMap String α} {z : Option Nat}
+variable {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] {m : Std.TreeMap String α}
 
 /-- What `LawfulJson` demands, up to equal members. -/
 theorem read_toJson_treeMap {d : Doc} {n : d.Node} {c : Content} {v : Value} (h : n.Says c)
     (hv : c.value? d.options.policy = some v) (he : Value.Equiv v (toJson m).value)
-    (ha : ∀ (k : String) (a : α), m[k]? = some a → Ok z a) :
-    ∃ m' : Std.TreeMap String α, FromJson.read n z = .ok m' ∧ m'.Equiv m := by
+    (ha : ∀ (k : String) (a : α), m[k]? = some a → Ok d.options.maxZeros a) :
+    ∃ m' : Std.TreeMap String α, FromJson.read n = .ok m' ∧ m'.Equiv m := by
   obtain ⟨ws, hw, hl⟩ := toJson_treeMap m
   rw [hw] at he
   obtain ⟨vs, rfl⟩ : ∃ vs, v = .object vs := by cases he with | object => exact ⟨_, rfl⟩
@@ -536,7 +536,7 @@ theorem read_toJson_treeMap {d : Doc} {n : d.Node} {c : Content} {v : Value} (h 
   have hd : (at_.toList.map (·.1)).Nodup := by
     rw [Std.TreeMap.map_fst_toList_eq_keys]; exact Std.TreeMap.nodup_keys
   have hg : ∀ k : String, (at_[k]? = none ∧ m[k]? = none) ∨
-      ∃ p a, at_[k]? = some p ∧ m[k]? = some a ∧ FromJson.read (d := d) ⟨p⟩ z = .ok a := by
+      ∃ p a, at_[k]? = some p ∧ m[k]? = some a ∧ FromJson.read (d := d) ⟨p⟩ = .ok a := by
     intro k
     have hg := h.get? k
     have hk := key k
@@ -551,7 +551,7 @@ theorem read_toJson_treeMap {d : Doc} {n : d.Node} {c : Content} {v : Value} (h 
       exact .inr ⟨p, a, rfl, h4, LawfulJson.read_toJson hs ⟨v', h5, h6⟩ (ha k a h4)⟩
   simp only [FromJson.read, hat]
   rw [Std.TreeMap.foldlM_eq_foldlM_toList]
-  obtain ⟨h4, h5⟩ := decode_fold (z := z) (m := ({} : Std.TreeMap String α)) hd
+  obtain ⟨h4, h5⟩ := decode_fold (m := ({} : Std.TreeMap String α)) hd
   obtain ⟨m', hm'⟩ := h5 fun ⟨k, p⟩ hp => by
     have hp := Std.TreeMap.mem_toList_iff_getElem?_eq_some.1 hp
     rcases hg k with ⟨e, _⟩ | ⟨p', a, e, _, hr⟩
@@ -566,25 +566,24 @@ theorem read_toJson_treeMap {d : Doc} {n : d.Node} {c : Content} {v : Value} (h 
       rw [Std.TreeMap.mem_iff_isSome_getElem?, e] at hk; cases hk)]
     simp
   · obtain ⟨x, hx, hx'⟩ := h6 (k, p) (Std.TreeMap.mem_toList_iff_getElem?_eq_some.2 e)
-    have hx : FromJson.read (d := d) ⟨p⟩ z = .ok x := hx
+    have hx : FromJson.read (d := d) ⟨p⟩ = .ok x := hx
     rw [hr] at hx; cases hx
     rw [e']; exact hx'
 
-variable (ha : ∀ (k : String) (a : α), m[k]? = some a → Ok z a)
-include ha
-
 /-- **A map that is written is read back with the same members**, under all options without limits. -/
 theorem fromString?_toJsonString_treeMap (hs : (toJsonString m).utf8ByteSize < USize.size) {r : ReadOptions}
-    (hr : r.limits = {}) : ∃ m' : Std.TreeMap String α, fromString? _ (toJsonString m) r z = .ok m' ∧ m'.Equiv m := by
+    (ha : ∀ (k : String) (a : α), m[k]? = some a → Ok r.maxZeros a) (hr : r.limits = {}) :
+    ∃ m' : Std.TreeMap String α, fromString? _ (toJsonString m) r = .ok m' ∧ m'.Equiv m := by
   rw [toJsonString_eq] at hs ⊢
-  obtain ⟨d, hd, _, h⟩ := (toJson m).parse_written hs hr
-  obtain ⟨m', h1, h2⟩ := read_toJson_treeMap (z := z) h ((Json.value_namesDistinct _).value?_content _) (.refl _) ha
+  obtain ⟨d, hd, ho, h⟩ := (toJson m).parse_written hs hr
+  obtain ⟨m', h1, h2⟩ := read_toJson_treeMap h ((Json.value_namesDistinct _).value?_content _) (.refl _) (ho ▸ ha)
   exact ⟨m', by unfold fromString? fromBytes?; rw [hd]; simp only; rw [h1], h2⟩
 
-theorem fromJson?_toJson_treeMap (hs : (toJson m).write.utf8ByteSize < USize.size) :
+theorem fromJson?_toJson_treeMap (hs : (toJson m).write.utf8ByteSize < USize.size) {z : Option Nat}
+    (ha : ∀ (k : String) (a : α), m[k]? = some a → Ok z a) :
     ∃ m' : Std.TreeMap String α, fromJson? (toJson m) z = .ok m' ∧ m'.Equiv m := by
-  obtain ⟨d, _, h, e⟩ := fromJson?_eq (α := Std.TreeMap String α) (z := z) hs
-  obtain ⟨m', h1, h2⟩ := read_toJson_treeMap (z := z) h ((Json.value_namesDistinct _).value?_content _) (.refl _) ha
+  obtain ⟨d, ho, h, e⟩ := fromJson?_eq (α := Std.TreeMap String α) (z := z) hs
+  obtain ⟨m', h1, h2⟩ := read_toJson_treeMap h ((Json.value_namesDistinct _).value?_content _) (.refl _) (ho ▸ ha)
   exact ⟨m', by rw [e, h1], h2⟩
 
 end

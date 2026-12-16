@@ -156,7 +156,7 @@ theorem ReadOptions.Gives.tagged {name : String} {hn : [name].Nodup} {j : Json} 
   exact ⟨c', ⟨h3, h1⟩, h2⟩
 
 /-- A constructor without arguments. -/
-theorem ReadOptions.Gives.str {s : String} (h : o.Gives c (.str s)) (z : Option Nat) : Means o z c s := by
+theorem ReadOptions.Gives.str {s : String} (h : o.Gives c (.str s)) : Means o c s := by
   obtain ⟨_, hv, he⟩ := h
   exact content_string hv he
 
@@ -191,22 +191,19 @@ theorem object_ne_null {names : List String} {hn : names.Nodup} {values : List (
 
 namespace Doc
 
-variable {d : Doc} {n : d.Node} {z : Option Nat}
+variable {d : Doc} {n : d.Node}
 
 section
 variable {α β : Type} {r : d.Decode α} {f : α → d.Decode β}
 
-theorem Decode.andThen_eq {x : α} {y : β} (h : r z = .ok x) (h' : f x z = .ok y) : r.andThen f z = .ok y :=
+theorem Decode.andThen_eq {x : α} {y : β} (h : r = .ok x) (h' : f x = .ok y) : r.andThen f = .ok y :=
   andThen_ok.2 ⟨x, h, h'⟩
 
-theorem Decode.after_eq {r : Except d.Error α} {x : α} {y : β} (h : r = .ok x) (h' : f x z = .ok y) :
-    Decode.after r f z = .ok y := after_ok.2 ⟨x, h, h'⟩
+theorem Decode.take_eq {p : Prop} [Decidable p] {r r' : d.Decode α} {y : α} (hp : p) (h : r = .ok y) :
+    (if p then r else r') = .ok y := by rwa [ite_eq_left hp]
 
-theorem Decode.take_eq {p : Prop} [Decidable p] {r r' : d.Decode α} {y : α} (hp : p) (h : r z = .ok y) :
-    (if p then r else r') z = .ok y := by rwa [ite_eq_left hp]
-
-theorem Decode.skip_eq {p : Prop} [Decidable p] {r r' : d.Decode α} {y : α} (hp : ¬ p) (h : r' z = .ok y) :
-    (if p then r else r') z = .ok y := by rwa [ite_eq_right hp]
+theorem Decode.skip_eq {p : Prop} [Decidable p] {r r' : d.Decode α} {y : α} (hp : ¬ p) (h : r' = .ok y) :
+    (if p then r else r') = .ok y := by rwa [ite_eq_right hp]
 end
 
 namespace Node
@@ -230,7 +227,8 @@ variable {α : Type} {_ : FromJson α} [ToJson α] [JsonOk α] {name : String} {
 
 /-- The value of a field that is written comes back. -/
 theorem Says.fieldAt_eq [LawfulJsonBelow n.rest α] (h : n.Says c) (hp : n.get? name = .ok (ofEntry d p)) {x : α}
-    (hg : GivesField d.options c name (some (ToJson.toJson x))) (hx : Ok z x) : n.fieldAt α name p default? z = .ok x := by
+    (hg : GivesField d.options c name (some (ToJson.toJson x))) (hx : Ok d.options.maxZeros x) :
+    n.fieldAt α name p default? = .ok x := by
   obtain ⟨c', h1, h2⟩ := hg
   have ha := h.get? name
   rw [step_name, h1] at ha
@@ -247,8 +245,9 @@ theorem Says.fieldAt_eq [LawfulJsonBelow n.rest α] (h : n.Says c) (hp : n.get? 
 /-- So does that of a field that is left out for `none`, if `none` is also what an absent field gives. -/
 theorem Says.fieldAt_option {default? : Option (Option α)} [LawfulJsonBelow n.rest α] [NeverNull α] (h : n.Says c)
     (hp : n.get? name = .ok (ofEntry d p)) {x : Option α}
-    (hg : GivesField d.options c name (optionMap x fun y _ => ToJson.toJson y)) (hx : Ok z x) (hd : default? = some none) :
-    n.fieldAt (Option α) name p default? z = .ok x := by
+    (hg : GivesField d.options c name (optionMap x fun y _ => ToJson.toJson y)) (hx : Ok d.options.maxZeros x)
+    (hd : default? = some none) :
+    n.fieldAt (Option α) name p default? = .ok x := by
   cases x with
   | some a => exact h.fieldAt_eq (x := some a) hp hg hx
   | none =>
@@ -263,10 +262,12 @@ theorem Says.fieldAt_option {default? : Option (Option α)} [LawfulJsonBelow n.r
     simp only [ite_eq_left h0, hd]
 
 theorem Says.read_eq {m : d.Node} {c' : Content} [LawfulJsonBelow n.rest α] (h : m.Says c') (hm : m.rest < n.rest) {x : α}
-    (hg : d.options.Gives c' (ToJson.toJson x)) (hx : Ok z x) : FromJson.read m z = .ok x := LawfulJsonBelow.read_toJson h hm hg hx
+    (hg : d.options.Gives c' (ToJson.toJson x)) (hx : Ok d.options.maxZeros x) : FromJson.read m = .ok x :=
+  LawfulJsonBelow.read_toJson h hm hg hx
 
 theorem Items.read_eq [LawfulJsonBelow n.rest α] {k i : Nat} {ms : Array d.Node} {m₀ : d.Node} (h : Items n c k ms) (hi : i < k)
-    {x : α} (hg : GivesItem d.options c k i (ToJson.toJson x)) (hx : Ok z x) : FromJson.read (ms.getD i m₀) z = .ok x := by
+    {x : α} (hg : GivesItem d.options c k i (ToJson.toJson x)) (hx : Ok d.options.maxZeros x) :
+    FromJson.read (ms.getD i m₀) = .ok x := by
   obtain ⟨_, c', e, h2, h3⟩ := h.says i hi m₀
   obtain ⟨cs, rfl, _, c'', h4, h5⟩ := hg
   cases e
@@ -281,8 +282,8 @@ end Doc
 
 /-- To prove an instance for a node, it may be used for the nodes inside. -/
 theorem LawfulJsonBelow.intro {b : Nat} {α : Type} [ToJson α] [FromJson α] [JsonOk α] (h : ∀ {a : α} {d : Doc} {n : d.Node}
-    {c : Content} {z : Option Nat}, n.Says c → n.rest < b → LawfulJsonBelow n.rest α → d.options.Gives c (toJson a) → Ok z a →
-      FromJson.read n z = .ok a) : LawfulJsonBelow b α := by
+    {c : Content}, n.Says c → n.rest < b → LawfulJsonBelow n.rest α → d.options.Gives c (toJson a) → Ok d.options.maxZeros a →
+      FromJson.read n = .ok a) : LawfulJsonBelow b α := by
   have key : ∀ k, k ≤ b → LawfulJsonBelow k α := by
     intro k
     induction k using Nat.strongRecOn with
@@ -296,8 +297,8 @@ theorem LawfulJsonBelow.inside {α : Type} [ToJson α] [FromJson α] [JsonOk α]
     {go : {d' : Doc} → (m : d'.Node) → m.rest < n.rest → d'.Decode α} (h : LawfulJsonBelow n.rest α)
     (hgo : ∀ {d' : Doc} (m : d'.Node) (hm : m.rest < n.rest), go m hm = FromJson.read m) :
     @LawfulJsonBelow n.rest α _ (Doc.Decode.inside n go) _ :=
-  @LawfulJsonBelow.mk _ _ _ (Doc.Decode.inside n go) _ (fun {a d' m c z} h' hb hg hx => by
-    show (if h : m.rest < n.rest then go m h z else _) = _
+  @LawfulJsonBelow.mk _ _ _ (Doc.Decode.inside n go) _ (fun {a d' m c} h' hb hg hx => by
+    show (if h : m.rest < n.rest then go m h else _) = _
     rw [dite_eq_left hb, hgo]
     exact h.read_toJson h' hb hg hx)
 

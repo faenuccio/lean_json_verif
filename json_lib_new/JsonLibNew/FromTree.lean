@@ -17,11 +17,11 @@ namespace JsonLib
 
 A tree whose text has `USize.size` bytes or more cannot be read; it does not fit into the memory either.
 
-**Untrusted input**: as for `fromString?`, `maxZeros` limits the size of an `Int` or `Nat`. -/
+**Untrusted input**: without `maxZeros`, a short number can become a very large `Int` or `Nat`, see `ReadOptions.maxZeros`. -/
 def fromJson? {α : Type} [FromJson α] (j : Json) (maxZeros : Option Nat := none) : Except DecodeError α :=
-  match Doc.parse j.writeBytes with
+  match Doc.parse j.writeBytes { maxZeros } with
   | .ok d =>
-    match FromJson.read d.root maxZeros with
+    match FromJson.read d.root with
     | .ok x => .ok x
     | .error e => .error ⟨d.pathTo e.node.entry 0 #[] d.index.size, none, e.kind⟩
   | .error _ => .error { kind := .custom "the tree is too large to be read" }

@@ -1,7 +1,7 @@
 /-
 # Readers for structures and inductive types
 
-`MeansField o z c name default? x`: `x` is right for the field `name` of the object `c`. What is right for a structure is
+`MeansField o c name default? x`: `x` is right for the field `name` of the object `c`. What is right for a structure is
 the conjunction of this over its fields; for a constructor with arguments it is the same for the object of its arguments
 (`ReadOptions.Tagged`), or `MeansItem` for an array of them. Members with other names play no role, unless the type is strict:
 then `ReadOptions.Only` is one more condition.
@@ -47,10 +47,10 @@ theorem Doc.step_name {d : Doc} {c : Content} {name : String} : d.step c (.name 
 
 /-- `x` is right for the field `name` of the object `c`: it is right for what the member with this name says, or there is no
 such member and `x` is the default. With `default? = none` the field is required. -/
-@[expose] def MeansField {α : Type} [JsonMeans α] (o : ReadOptions) (z : Option Nat) (c : Content)
+@[expose] def MeansField {α : Type} [JsonMeans α] (o : ReadOptions) (c : Content)
     (name : String) (default? : Option α) (x : α) : Prop :=
   match o.member c name with
-  | some (some c') => Means o z c' x
+  | some (some c') => Means o c' x
   | some none => default? = some x
   | none => False
 
@@ -67,12 +67,12 @@ the option keeps. -/
   o.Only c #[name] ∧ o.member c name = some (some c')
 
 /-- `x` is right for the element `i` of `c`, an array of `k`. -/
-@[expose] def MeansItem {α : Type} [JsonMeans α] (o : ReadOptions) (z : Option Nat) (c : Content) (k i : Nat) (x : α) : Prop :=
-  ∃ cs, c = .array cs ∧ cs.length = k ∧ ∃ c', cs[i]? = some c' ∧ Means o z c' x
+@[expose] def MeansItem {α : Type} [JsonMeans α] (o : ReadOptions) (c : Content) (k i : Nat) (x : α) : Prop :=
+  ∃ cs, c = .array cs ∧ cs.length = k ∧ ∃ c', cs[i]? = some c' ∧ Means o c' x
 
 /-- What has something right for a field is an object. -/
-theorem MeansField.isObject {α : Type} [JsonMeans α] {o : ReadOptions} {z : Option Nat} {c : Content}
-    {name : String} {default? : Option α} {x : α} (h : MeansField o z c name default? x) : IsObject c := by
+theorem MeansField.isObject {α : Type} [JsonMeans α] {o : ReadOptions} {c : Content}
+    {name : String} {default? : Option α} {x : α} (h : MeansField o c name default? x) : IsObject c := by
   cases c with
   | object ms => exact ⟨ms, rfl⟩
   | _ => exact h.elim
@@ -84,75 +84,58 @@ variable {d : Doc}
 /-! ## The steps of `do` -/
 
 section
-variable {α β : Type} {r : d.Decode α} {f : α → d.Decode β} {z : Option Nat}
+variable {α β : Type} {r : d.Decode α} {f : α → d.Decode β}
 
-theorem Decode.bind_ok {y : β} : (r >>= f) z = .ok y ↔ ∃ x, r z = .ok x ∧ f x z = .ok y := by
-  show (match r z with | .ok a => f a z | .error e => .error e) = _ ↔ _
-  cases r z <;> simp
+theorem Decode.bind_ok {y : β} : (r >>= f) = .ok y ↔ ∃ x, r = .ok x ∧ f x = .ok y := by
+  cases r <;> simp [bind, Except.bind]
 
-theorem Decode.bind_error {e : d.Error} : (r >>= f) z = .error e ↔ r z = .error e ∨ ∃ x, r z = .ok x ∧ f x z = .error e := by
-  show (match r z with | .ok a => f a z | .error e => .error e) = _ ↔ _
-  cases r z <;> simp
+theorem Decode.bind_error {e : d.Error} : (r >>= f) = .error e ↔ r = .error e ∨ ∃ x, r = .ok x ∧ f x = .error e := by
+  cases r <;> simp [bind, Except.bind]
 
-theorem Decode.pure_ok {x y : α} : (pure x : d.Decode α) z = .ok y ↔ x = y := by
+theorem Decode.pure_ok {x y : α} : (pure x : d.Decode α) = .ok y ↔ x = y := by
   show Except.ok x = .ok y ↔ _
   simp
 
-theorem Decode.pure_error {x : α} {e : d.Error} : (pure x : d.Decode α) z = .error e ↔ False := by
+theorem Decode.pure_error {x : α} {e : d.Error} : (pure x : d.Decode α) = .error e ↔ False := by
   show Except.ok x = .error e ↔ _
   simp
 
-theorem Decode.andThen_ok {y : β} : r.andThen f z = .ok y ↔ ∃ x, r z = .ok x ∧ f x z = .ok y := by
+theorem Decode.andThen_ok {y : β} : r.andThen f = .ok y ↔ ∃ x, r = .ok x ∧ f x = .ok y := by
   unfold andThen
-  cases r z <;> simp
+  cases r <;> simp
 
-theorem Decode.andThen_exists (h : ∃ x, r z = .ok x) (h' : ∀ x, r z = .ok x → ∃ y, f x z = .ok y) :
-    ∃ y, r.andThen f z = .ok y := by
+theorem Decode.andThen_exists (h : ∃ x, r = .ok x) (h' : ∀ x, r = .ok x → ∃ y, f x = .ok y) :
+    ∃ y, r.andThen f = .ok y := by
   obtain ⟨x, hx⟩ := h
   obtain ⟨y, hy⟩ := h' x hx
   exact ⟨y, andThen_ok.2 ⟨x, hx, hy⟩⟩
 
-theorem Decode.andThen_error {e : d.Error} (h : r.andThen f z = .error e) :
-    r z = .error e ∨ ∃ x, r z = .ok x ∧ f x z = .error e := by
+theorem Decode.andThen_error {e : d.Error} (h : r.andThen f = .error e) :
+    r = .error e ∨ ∃ x, r = .ok x ∧ f x = .error e := by
   unfold andThen at h
-  cases hr : r z <;> simp_all
+  cases hr : r <;> simp_all
 
-theorem Decode.after_ok {r : Except d.Error α} {y : β} : Decode.after r f z = .ok y ↔ ∃ x, r = .ok x ∧ f x z = .ok y := by
-  unfold after
-  cases r <;> simp
+theorem Decode.done_ok {x y : α} (h : (Decode.done x : d.Decode α) = .ok y) : x = y := Except.ok.inj h
 
-theorem Decode.after_exists {r : Except d.Error α} (h : ∃ x, r = .ok x) (h' : ∀ x, r = .ok x → ∃ y, f x z = .ok y) :
-    ∃ y, Decode.after r f z = .ok y := by
-  obtain ⟨x, hx⟩ := h
-  obtain ⟨y, hy⟩ := h' x hx
-  exact ⟨y, after_ok.2 ⟨x, hx, hy⟩⟩
+theorem Decode.done_error {x : α} {e : d.Error} (h : (Decode.done x : d.Decode α) = .error e) : False := by cases h
 
-theorem Decode.after_error {r : Except d.Error α} {e : d.Error} (h : Decode.after r f z = .error e) :
-    r = .error e ∨ ∃ x, r = .ok x ∧ f x z = .error e := by
-  unfold after at h
-  cases r <;> simp_all
-
-theorem Decode.done_ok {x y : α} (h : (Decode.done x : d.Decode α) z = .ok y) : x = y := Except.ok.inj h
-
-theorem Decode.done_error {x : α} {e : d.Error} (h : (Decode.done x : d.Decode α) z = .error e) : False := by cases h
-
-theorem Decode.ite_eq {p : Prop} [Decidable p] {r r' : d.Decode α} {y : Except d.Error α} (h : (if p then r else r') z = y) :
-    (p ∧ r z = y) ∨ (¬ p ∧ r' z = y) := by
+theorem Decode.ite_eq {p : Prop} [Decidable p] {r r' : d.Decode α} {y : Except d.Error α} (h : (if p then r else r') = y) :
+    (p ∧ r = y) ∨ (¬ p ∧ r' = y) := by
   split at h
   · exact .inl ⟨‹_›, h⟩
   · exact .inr ⟨‹_›, h⟩
 
-theorem Decode.ite_take {p : Prop} [Decidable p] {r r' : d.Decode α} (hp : p) (h : ∃ y, r z = .ok y) :
-    ∃ y, (if p then r else r') z = .ok y := by rwa [ite_eq_left hp]
+theorem Decode.ite_take {p : Prop} [Decidable p] {r r' : d.Decode α} (hp : p) (h : ∃ y, r = .ok y) :
+    ∃ y, (if p then r else r') = .ok y := by rwa [ite_eq_left hp]
 
-theorem Decode.ite_skip {p : Prop} [Decidable p] {r r' : d.Decode α} (hp : ¬ p) (h : ∃ y, r' z = .ok y) :
-    ∃ y, (if p then r else r') z = .ok y := by rwa [ite_eq_right hp]
+theorem Decode.ite_skip {p : Prop} [Decidable p] {r r' : d.Decode α} (hp : ¬ p) (h : ∃ y, r' = .ok y) :
+    ∃ y, (if p then r else r') = .ok y := by rwa [ite_eq_right hp]
 
 end
 
 namespace Node
 
-variable {n : d.Node} {c : Content} {α : Type} [FromJson α] {name : String} {z : Option Nat} {p : Nat}
+variable {n : d.Node} {c : Content} {α : Type} [FromJson α] {name : String} {p : Nat}
   {default? : Option α}
 
 theorem Says.get?_inside (h : n.Says c) {m : d.Node} (hm : n.get? name = .ok (some m)) : m.rest < n.rest := by
@@ -174,7 +157,7 @@ variable [JsonMeans α]
 /-- What `fieldAt` returns is right for the field, if `p` is the entry of the member that `get?` gives. -/
 theorem Says.fieldAt_ok {α : Type} {_ : FromJson α} [JsonMeans α] {default? : Option α} [FromJsonSpecBelow n.rest α]
     (h : n.Says c) (hp : n.get? name = .ok (ofEntry d p)) {x : α}
-    (hx : n.fieldAt α name p default? z = .ok x) : MeansField d.options z c name default? x := by
+    (hx : n.fieldAt α name p default? = .ok x) : MeansField d.options c name default? x := by
   have ha := h.get? name
   rw [hp, step_name] at ha
   unfold Node.fieldAt at hx
@@ -193,14 +176,14 @@ theorem Says.fieldAt_ok {α : Type} {_ : FromJson α} [JsonMeans α] {default? :
 
 /-- As `fieldAt_ok`, for a field without a default. -/
 theorem Says.fieldAt_ok_absent {α : Type} {_ : FromJson α} [JsonMeans α] [i : FromJsonSpecBelow n.rest α] (h : n.Says c)
-    (hp : n.get? name = .ok (ofEntry d p)) {x : α} (hx : n.fieldAt α name p FromJson.onMissing z = .ok x) :
-    MeansField d.options z c name absent x := i.onMissing_eq ▸ h.fieldAt_ok hp hx
+    (hp : n.get? name = .ok (ofEntry d p)) {x : α} (hx : n.fieldAt α name p FromJson.onMissing = .ok x) :
+    MeansField d.options c name absent x := i.onMissing_eq ▸ h.fieldAt_ok hp hx
 
 /-- It returns something if something is right. The default may be another one, as it may depend on fields read before. -/
 theorem Says.fieldAt_exists {α : Type} {_ : FromJson α} [JsonMeans α] {default? : Option α} [FromJsonSpecBelow n.rest α]
     (h : n.Says c) (hp : n.get? name = .ok (ofEntry d p)) {x : α}
-    {default' : Option α} (hx : MeansField d.options z c name default' x) (hd : default?.isSome = default'.isSome) :
-    ∃ x, n.fieldAt α name p default? z = .ok x := by
+    {default' : Option α} (hx : MeansField d.options c name default' x) (hd : default?.isSome = default'.isSome) :
+    ∃ x, n.fieldAt α name p default? = .ok x := by
   have ha := h.get? name
   rw [hp, step_name] at ha
   unfold MeansField at hx
@@ -219,12 +202,12 @@ theorem Says.fieldAt_exists {α : Type} {_ : FromJson α} [JsonMeans α] {defaul
 
 /-- As `fieldAt_exists`, for a field without a default. -/
 theorem Says.fieldAt_exists_absent {α : Type} {_ : FromJson α} [JsonMeans α] [i : FromJsonSpecBelow n.rest α] (h : n.Says c)
-    (hp : n.get? name = .ok (ofEntry d p)) {x : α} (hx : MeansField d.options z c name absent x) :
-    ∃ x, n.fieldAt α name p FromJson.onMissing z = .ok x := h.fieldAt_exists hp hx (congrArg _ i.onMissing_eq)
+    (hp : n.get? name = .ok (ofEntry d p)) {x : α} (hx : MeansField d.options c name absent x) :
+    ∃ x, n.fieldAt α name p FromJson.onMissing = .ok x := h.fieldAt_exists hp hx (congrArg _ i.onMissing_eq)
 
 omit [FromJson α] in
 /-- If something is right for a field, then `get?` gives its member, or says that there is none. -/
-theorem Says.get?_of_means (h : n.Says c) {x : α} (hx : MeansField d.options z c name default? x) :
+theorem Says.get?_of_means (h : n.Says c) {x : α} (hx : MeansField d.options c name default? x) :
     ∃ m, n.get? name = .ok m := by
   have ha := h.get? name
   rw [step_name] at ha
@@ -242,7 +225,7 @@ end
 /-- The errors of `fieldAt` are true. -/
 theorem Says.fieldAt_holds {α : Type} {_ : FromJson α} {default? : Option α} [FromJsonErrorsBelow n.rest α]
     (h : n.Says c) (hn : ∃ k, d.Contains k n)
-    (hp : n.get? name = .ok (ofEntry d p)) {e : d.Error} (he : n.fieldAt α name p default? z = .error e) : e.Holds := by
+    (hp : n.get? name = .ok (ofEntry d p)) {e : d.Error} (he : n.fieldAt α name p default? = .error e) : e.Holds := by
   have hk : n.code = kObject := by
     apply Classical.byContradiction; intro hk
     rw [Node.get?, Node.foldMembers, ite_eq_right hk] at hp; cases hp
@@ -266,9 +249,9 @@ theorem Says.fieldAt_holds {α : Type} {_ : FromJson α} {default? : Option α} 
 
 /-! ## A field by its name -/
 
-theorem field_get? {x : Except d.Error α} (hx : n.field α name default? z = x) :
+theorem field_get? {x : Except d.Error α} (hx : n.field α name default? = x) :
     (∃ e, n.get? name = .error e ∧ x = .error e) ∨
-    ∃ p, n.get? name = .ok (ofEntry d p) ∧ n.fieldAt α name p (default?.or FromJson.onMissing) z = x := by
+    ∃ p, n.get? name = .ok (ofEntry d p) ∧ n.fieldAt α name p (default?.or FromJson.onMissing) = x := by
   unfold Node.field at hx
   cases hm : n.get? name with
   | error e => rw [hm] at hx; exact .inl ⟨e, rfl, hx.symm⟩
@@ -283,17 +266,17 @@ section
 variable [JsonMeans α] [i : FromJsonSpecBelow n.rest α]
 
 /-- What `field` returns is right for the field. -/
-theorem Says.field_ok (h : n.Says c) {x : α} (hx : n.field α name default? z = .ok x) :
-    MeansField d.options z c name (default?.or absent) x := by
+theorem Says.field_ok (h : n.Says c) {x : α} (hx : n.field α name default? = .ok x) :
+    MeansField d.options c name (default?.or absent) x := by
   rcases field_get? hx with ⟨_, _, e⟩ | ⟨p, hp, hx⟩
   · cases e
   · exact i.onMissing_eq ▸ h.fieldAt_ok hp hx
 
 /-- `field` returns something if there is something right for the field. -/
-theorem Says.field_exists (h : n.Says c) {x : α} (hx : MeansField d.options z c name (default?.or absent) x) :
-    ∃ x, n.field α name default? z = .ok x := by
+theorem Says.field_exists (h : n.Says c) {x : α} (hx : MeansField d.options c name (default?.or absent) x) :
+    ∃ x, n.field α name default? = .ok x := by
   obtain ⟨m, hm⟩ := h.get?_of_means hx
-  rcases field_get? (rfl : n.field α name default? z = _) with ⟨_, e, _⟩ | ⟨p, hp, e⟩
+  rcases field_get? (rfl : n.field α name default? = _) with ⟨_, e, _⟩ | ⟨p, hp, e⟩
   · rw [hm] at e; cases e
   · rw [← e]; exact h.fieldAt_exists hp hx (by rw [i.onMissing_eq])
 
@@ -301,7 +284,7 @@ end
 
 /-- The errors of `field` are true: a missing field, those of `get?`, and those of the reader of the value. -/
 theorem Says.field_holds [FromJsonErrorsBelow n.rest α] (h : n.Says c) (hn : ∃ k, d.Contains k n) {e : d.Error}
-    (he : n.field α name default? z = .error e) : e.Holds := by
+    (he : n.field α name default? = .error e) : e.Holds := by
   rcases field_get? he with ⟨_, h1, e⟩ | ⟨p, hp, hx⟩
   · cases e; exact h.get?_holds hn h1
   · exact h.fieldAt_holds hn hp hx

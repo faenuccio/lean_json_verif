@@ -23,8 +23,8 @@ structure Server where
   deriving DecidableEq
 
 /-- What is right for a `Server`: the conjunction over its fields. -/
-@[expose] def Server.Right (o : ReadOptions) (z : Option Nat) (c : Content) (s : Server) : Prop :=
-  MeansField o z c "host" absent s.host ∧ MeansField o z c "port" (some 80) s.port ∧ MeansField o z c "note" absent s.note
+@[expose] def Server.Right (o : ReadOptions) (c : Content) (s : Server) : Prop :=
+  MeansField o c "host" absent s.host ∧ MeansField o c "port" (some 80) s.port ∧ MeansField o c "note" absent s.note
 
 /-! ## Each field by itself -/
 
@@ -38,13 +38,13 @@ instance : FromJson Server where
 instance : JsonMeans Server := ⟨Server.Right, none⟩
 
 instance {b : Nat} : FromJsonSpecBelow b Server where
-  reads_ok {_ _ _} h _ {_ _} hx := by
+  reads_ok {_ _ _} h _ {_} hx := by
     obtain ⟨_, h1, hx⟩ := bind_ok.1 hx
     obtain ⟨_, h2, hx⟩ := bind_ok.1 hx
     obtain ⟨_, h3, hx⟩ := bind_ok.1 hx
     cases pure_ok.1 hx
     exact ⟨h.field_ok h1, h.field_ok h2, h.field_ok h3⟩
-  reads_exists {_ _ _} h _ {_} := by
+  reads_exists {_ _ _} h _ := by
     rintro ⟨s, h1, h2, h3⟩
     obtain ⟨_, h1⟩ := h.field_exists (default? := none) h1
     obtain ⟨_, h2⟩ := h.field_exists (default? := some 80) h2
@@ -52,7 +52,7 @@ instance {b : Nat} : FromJsonSpecBelow b Server where
     exact ⟨_, bind_ok.2 ⟨_, h1, bind_ok.2 ⟨_, h2, bind_ok.2 ⟨_, h3, pure_ok.2 rfl⟩⟩⟩⟩
 
 instance {b : Nat} : FromJsonErrorsBelow b Server where
-  read_error {_ _ _} h _ hn {_ _} he := by
+  read_error {_ _ _} h _ hn {_} he := by
     rcases bind_error.1 he with he | ⟨_, _, he⟩
     · exact h.field_holds hn he
     rcases bind_error.1 he with he | ⟨_, _, he⟩
@@ -72,14 +72,14 @@ structure FastServer extends Server
   deriving FromJson, FromJsonSpec, FromJsonErrors
 
 /-- The definition that `FromJsonSpec` generates for a structure. -/
-theorem fastServer_right {o : ReadOptions} {z : Option Nat} {c : Content} {s : FastServer} :
-    FastServer.Right o z c s =
-      (MeansField o z c "host" absent s.host ∧ MeansField o z c "port" (some 80) s.port ∧
-        MeansField o z c "note" absent s.note) := rfl
+theorem fastServer_right {o : ReadOptions} {c : Content} {s : FastServer} :
+    FastServer.Right o c s =
+      (MeansField o c "host" absent s.host ∧ MeansField o c "port" (some 80) s.port ∧
+        MeansField o c "note" absent s.note) := rfl
 
 /-- The same data are right for the two readers. -/
-theorem fastServer_iff {o : ReadOptions} {z : Option Nat} {c : Content} {s : FastServer} :
-    Means o z c s ↔ Means o z c s.toServer := Iff.rfl
+theorem fastServer_iff {o : ReadOptions} {c : Content} {s : FastServer} :
+    Means o c s ↔ Means o c s.toServer := Iff.rfl
 
 inductive Shape where
   | empty
@@ -90,12 +90,12 @@ inductive Shape where
 
 /-- The definition that `FromJsonSpec` generates for an inductive type: `"empty"`, `{"circle": {"radius": 1, "label": "a"}}`,
 `{"square": 1}`, `{"box": [1, 2]}`. -/
-theorem shape_right {o : ReadOptions} {z : Option Nat} {c : Content} {s : Shape} :
-    Shape.Right o z c s = match s with
-      | .empty => Means o z c "empty"
-      | .circle r l => ∃ c', o.Tagged c "circle" c' ∧ MeansField o z c' "radius" absent r ∧ MeansField o z c' "label" absent l
-      | .square a => ∃ c', o.Tagged c "square" c' ∧ Means o z c' a
-      | .box a b => ∃ c', o.Tagged c "box" c' ∧ MeansItem o z c' 2 0 a ∧ MeansItem o z c' 2 1 b := rfl
+theorem shape_right {o : ReadOptions} {c : Content} {s : Shape} :
+    Shape.Right o c s = match s with
+      | .empty => Means o c "empty"
+      | .circle r l => ∃ c', o.Tagged c "circle" c' ∧ MeansField o c' "radius" absent r ∧ MeansField o c' "label" absent l
+      | .square a => ∃ c', o.Tagged c "square" c' ∧ Means o c' a
+      | .box a b => ∃ c', o.Tagged c "box" c' ∧ MeansItem o c' 2 0 a ∧ MeansItem o c' 2 1 b := rfl
 
 inductive Tree where
   | leaf
@@ -103,11 +103,11 @@ inductive Tree where
   deriving FromJson, FromJsonSpec, FromJsonErrors
 
 /-- What is right for a recursive type satisfies this equation; it is defined as the least relation that does. -/
-theorem tree_right {o : ReadOptions} {z : Option Nat} {c : Content} {t : Tree} :
-    Tree.Right o z c t = match t with
-      | .leaf => Means o z c "leaf"
-      | .node v ts => ∃ c', o.Tagged c "node" c' ∧ MeansField o z c' "value" absent v ∧
-          MeansField o z c' "children" absent ts := by
+theorem tree_right {o : ReadOptions} {c : Content} {t : Tree} :
+    Tree.Right o c t = match t with
+      | .leaf => Means o c "leaf"
+      | .node v ts => ∃ c', o.Tagged c "node" c' ∧ MeansField o c' "value" absent v ∧
+          MeansField o c' "children" absent ts := by
   rw [Tree.Right.eq_def]
 
 end
@@ -143,25 +143,25 @@ theorem named_mem (o : ReadOptions) (name s : String) (c : Content) (ms : List (
   by_cases h : s = name <;> simp [h]
 
 /-- For the content of a string only this string is right, for that of a number only this number. -/
-theorem means_str {o : ReadOptions} {z : Option Nat} {s x : String} : Means o z (str s) x ↔ x = s := by
+theorem means_str {o : ReadOptions} {s x : String} : Means o (str s) x ↔ x = s := by
   show (∃ us, str s = .string us ∧ o.text us = some x) ↔ _
   simp [str, text_utf16, eq_comm]
 
-theorem means_num {o : ReadOptions} {z : Option Nat} {k x : Nat} {h} : Means o z (num k h) x ↔ x = k := by
-  show (∃ y, num k h = .number y ∧ y.toRat = x ∧ JsonNumber.Allows z y.exponent.toNat) ↔ _
+theorem means_num {o : ReadOptions} {k x : Nat} {h} : Means o (num k h) x ↔ x = k := by
+  show (∃ y, num k h = .number y ∧ y.toRat = x ∧ JsonNumber.Allows o.maxZeros y.exponent.toNat) ↔ _
   simp only [num, Content.number.injEq, exists_eq_left']
   simp [Decimal.toRat, JsonNumber.Allows, eq_comm]
   norm_cast
 
 /-- `{"host": "a", "x": null}`: the port has its default, the note is `none`, and the member `x` plays no role. -/
-theorem port_absent (o : ReadOptions) (z : Option Nat) (s : Server) :
-    Server.Right o z (.object [mem "host" (str "a"), mem "x" .null]) s ↔ s = ⟨"a", 80, none⟩ := by
+theorem port_absent (o : ReadOptions) (s : Server) :
+    Server.Right o (.object [mem "host" (str "a"), mem "x" .null]) s ↔ s = ⟨"a", 80, none⟩ := by
   obtain ⟨r, l, _, _⟩ := o
   cases s; cases r <;>
     simp [Server.Right, MeansField, ReadOptions.member, named_mem, named_nil, means_str, eq_comm]
 
 /-- `{"port": 81}`: nothing is right, as the host is required. -/
-theorem missing (o : ReadOptions) (z : Option Nat) (s : Server) : ¬ Server.Right o z (.object [mem "port" (num 81)]) s := by
+theorem missing (o : ReadOptions) (s : Server) : ¬ Server.Right o (.object [mem "port" (num 81)]) s := by
   obtain ⟨r, l, _, _⟩ := o
   cases r <;> simp [Server.Right, MeansField, ReadOptions.member, named_mem, named_nil]
 
@@ -169,20 +169,20 @@ theorem missing (o : ReadOptions) (z : Option Nat) (s : Server) : ¬ Server.Righ
 @[expose] def twice : Content := .object [mem "port" (num 81), mem "host" (str "a"), mem "port" (num 82)]
 
 /-- With `keepLast` the last port counts, -/
-theorem twice_last (z : Option Nat) (s : Server) : Server.Right {} z twice s ↔ s = ⟨"a", 82, none⟩ := by
+theorem twice_last (s : Server) : Server.Right {} twice s ↔ s = ⟨"a", 82, none⟩ := by
   cases s
   simp [twice, Server.Right, MeansField, ReadOptions.member, named_mem, named_nil, means_str, means_num,
     eq_comm (a := none)]
 
 /-- with `keepFirst` the first, -/
-theorem twice_first (z : Option Nat) (s : Server) :
-    Server.Right { repeatedNames := .keepFirst } z twice s ↔ s = ⟨"a", 81, none⟩ := by
+theorem twice_first (s : Server) :
+    Server.Right { repeatedNames := .keepFirst } twice s ↔ s = ⟨"a", 81, none⟩ := by
   cases s
   simp [twice, Server.Right, MeansField, ReadOptions.member, named_mem, named_nil, means_str, means_num,
     eq_comm (a := none)]
 
 /-- and with `keepAll` nothing is right. -/
-theorem twice_all (z : Option Nat) (s : Server) : ¬ Server.Right { repeatedNames := .keepAll } z twice s := by
+theorem twice_all (s : Server) : ¬ Server.Right { repeatedNames := .keepAll } twice s := by
   simp [twice, Server.Right, MeansField, ReadOptions.member, named_mem, named_nil]
 
 end JsonLib.ExampleReader

@@ -53,6 +53,11 @@ structure ReadOptions where
   limits : Limits := {}
   /-- Skip a byte order mark at the start (RFC 8259 §8.1 allows it). -/
   skipBom : Bool := false
+  /-- How many zeros may follow the coefficient of a number that is turned into an `Int` or `Nat`; `none`: no limit. It has an
+  effect only on these conversions, never on what is parsed: `1e1000000000` is read whatever is set here, but as an integer
+  it needs about 400 MB. Zeros that stand in the text count as well: `80` is 8 with one zero, and is refused with the
+  limit 0. The integers of fixed size and `Float` need no limit. -/
+  maxZeros : Option Nat := none
   deriving DecidableEq, Repr
 
 /-- Where whitespace stands. -/

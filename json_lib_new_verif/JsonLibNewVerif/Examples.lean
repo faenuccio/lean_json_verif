@@ -112,7 +112,7 @@ def untilZero (s : String) : Option (List Int) := do
       if x = 0 then break
       xs := x :: xs
     return xs.reverse
-  before.run.toOption
+  before.toOption
 
 #guard untilZero "[3,5,1,0,[]]" = some [3, 1] && untilZero "[3,[],0]" = none && untilZero "[]" = some [] && untilZero "{}" = none
 
@@ -138,8 +138,8 @@ structure Server where
   note : Option String
   deriving FromJson
 
-def servers (s : String) (z : Option Nat := none) : String :=
-  match fromString? (Array Server) s {} z with
+def servers (s : String) (o : ReadOptions := {}) : String :=
+  match fromString? (Array Server) s o with
   | .ok xs => ", ".intercalate (xs.toList.map fun x => s!"{x.host}:{x.port}{x.tags}{x.note}")
   | .error e => toString e
 
@@ -151,7 +151,33 @@ def servers (s : String) (z : Option Nat := none) : String :=
 #guard servers "[{\"port\":1}]" = "line 1, column 2, at [0]: missing field \"host\""
 #guard servers "[{\"host\":\"a\",\"port\":1.5}]" = "line 1, column 21, at [0].port: not a value of type Nat"
 #guard servers "[{\"host\":\"a\",\"port\":1e5000}]" = s!"a:{10 ^ 5000}#[]none"
-#guard servers "[{\"host\":\"a\",\"port\":1e5}]" (some 4) = "line 1, column 21, at [0].port: more than 4 zeros to write out"
+#guard servers "[{\"host\":\"a\",\"port\":1e5}]" { maxZeros := some 4 } =
+  "line 1, column 21, at [0].port: more than 4 zeros to write out"
+
+/-- What the functions without an argument for the limit return for the number in `s`. -/
+def zeros (s : String) (o : ReadOptions) : String × String × String × String × String :=
+  let text {ε α : Type} [ToString ε] [ToString α] : Except ε α → String
+    | .ok x => toString x
+    | .error e => toString e
+  match Doc.parseString s o with
+  | .ok d => (text (d.root.int?.mapError Doc.Error.locate), text (d.root.nat?.mapError Doc.Error.locate),
+      text (d.decode? Nat), text (fromString? Nat s o), text ((Json.parse s o).map (·.write)))
+  | .error e => (toString e, "", "", "", "")
+
+-- The option limits every conversion from a text or a document, and nothing else: parsing, and numbers without conversion.
+#guard zeros "1e9" { maxZeros := some 8 } =
+  let e := "line 1, column 1: more than 8 zeros to write out"
+  (e, e, e, e, "1000000000")
+#guard zeros "1e9" { maxZeros := some 9 } =
+  ("1000000000", "1000000000", "1000000000", "1000000000", "1000000000")
+#guard zeros "1e9" {} = ("1000000000", "1000000000", "1000000000", "1000000000", "1000000000")
+#guard (fromString? (Array JsonNumber) "[1e1000000000]" { maxZeros := some 0 }).isOk
+-- For a tree, which has no options, it is an argument.
+#guard (fromJson? (α := Nat) (json% 1e9) (maxZeros := some 8)).toOption = none && (fromJson? (α := Nat) (json% 1e9)).isOk
+-- Zeros that stand in the text count too: `80` is 8 with one zero.
+#guard (zeros "80" { maxZeros := some 0 }).1 = "line 1, column 1: more than 0 zeros to write out"
+#guard (zeros "80" { maxZeros := some 1 }).1 = "80" && (zeros "808" { maxZeros := some 0 }).1 = "808"
+
 #guard servers "[{\"host\":\"a\"" = "line 1, column 13: expected ',' or '}', found the end of the text"
 
 def floats (s : String) : String :=

@@ -82,25 +82,19 @@ namespace Decode
 variable {α β : Type}
 
 /-- The result `x`. -/
-@[inline] def done (x : α) : d.Decode α := fun _ => .ok x
+@[inline] def done (x : α) : d.Decode α := .ok x
 
 /-- Go on with the result of a reader. -/
-@[inline] def andThen (r : d.Decode α) (f : α → d.Decode β) : d.Decode β := fun z =>
-  match r z with
-  | .ok x => f x z
-  | .error e => .error e
-
-/-- Go on with the result of an accessor, which needs no limit. -/
-@[inline] def after (r : Except d.Error α) (f : α → d.Decode β) : d.Decode β := fun z =>
+@[inline] def andThen (r : d.Decode α) (f : α → d.Decode β) : d.Decode β :=
   match r with
-  | .ok x => f x z
+  | .ok x => f x
   | .error e => .error e
 
 /-- The reader for the parts of `n` of the type that is being read: `go` for the nodes inside `n`. No reader of the library
 asks it for others. -/
 @[inline, instance_reducible] def inside (n : d.Node) (go : {d' : Doc} → (m : d'.Node) → m.rest < n.rest → d'.Decode α) :
     FromJson α where
-  read m z := if h : m.rest < n.rest then go m h z else m.fail .impossible
+  read m := if h : m.rest < n.rest then go m h else m.fail .impossible
 
 end Decode
 

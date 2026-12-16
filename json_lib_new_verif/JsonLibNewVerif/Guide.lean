@@ -55,7 +55,7 @@ structure Item where
 def thirdPort (d : Doc) : Except String Nat := do
   let some n ← (d.root.find? #[.name "servers", .index 2, .name "port"]).mapError (toString ·.locate)
     | throw "no such server"
-  n.nat?.run.mapError (toString ·.locate)
+  n.nat?.mapError (toString ·.locate)
 
 /-- `f` for the document in a text. -/
 def onDoc {α : Type} (s : String) (f : Doc → Except String α) (o : ReadOptions := {}) : Except String α := do
@@ -66,7 +66,7 @@ def onDoc {α : Type} (s : String) (f : Doc → Except String α) (o : ReadOptio
   "line 1, column 29, at servers[2].port: expected number, found Boolean"
 #guard message (onDoc "{\"servers\": []}" thirdPort) = "no such server"
 
-def total (d : Doc) : Except String Int := sum.run.mapError (toString ·.locate)
+def total (d : Doc) : Except String Int := sum.mapError (toString ·.locate)
 where
   sum : d.Decode Int := do
     let mut s := 0
@@ -112,11 +112,12 @@ def careful : ReadOptions where
   repeatedNames := .reject
   loneSurrogates := .reject
   limits := { maxBytes := some 1_000_000, maxDepth := some 64 }
+  maxZeros := some 100
 
 #guard message (Json.parse "{\"a\": 1, \"a\": 2}" careful) = "line 1, column 10: repeated name \"a\""
 #guard message (Json.parse ("".pushn '[' 100) careful) = "line 1, column 101: expected a value or ']', found the end of the text"
 #guard message (Json.parse ("".pushn '[' 100 ++ "".pushn ']' 100) careful) = "line 1, column 65: more than 64 levels of nesting"
-#guard message (fromString? Nat "1e1000000000" careful (maxZeros := some 100)) = "line 1, column 1: more than 100 zeros to write out"
+#guard message (fromString? Nat "1e1000000000" careful) = "line 1, column 1: more than 100 zeros to write out"
 
 /-! ## Streams -/
 
@@ -163,7 +164,7 @@ deriving instance FromJsonSpec, FromJsonErrors, LawfulJson for Server
 
 /-- What was read is right for the text. -/
 theorem server_read {s : String} {x : Server} (h : fromString? Server s = .ok x) :
-    ∃ c, JsonSpec.JsonText s.toList c ∧ Means {} none c x := fromString?_ok h
+    ∃ c, JsonSpec.JsonText s.toList c ∧ Means {} c x := fromString?_ok h
 
 /-- What was written is read back. -/
 theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size) :

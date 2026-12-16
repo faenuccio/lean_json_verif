@@ -275,32 +275,4 @@ theorem Doc.Node.forIn_eq {d : Doc} {β : Type} (n : d.Node) (x : β) (f : d.Nod
     rw [List.forIn_toArray, ← resultOf_foldlM, List.foldlM_map]
   · rfl
 
-theorem Doc.Decode.bind_apply {d : Doc} {α β : Type} (x : d.Decode α) (g : α → d.Decode β) (z : Option Nat) :
-    (x >>= g) z = (x z >>= fun a => g a z) := by
-  show (match x z with | .ok a => g a z | .error e => .error e) = _
-  cases x z <;> rfl
-
-/-- The same in a typed reader. -/
-theorem Doc.Node.forIn_eq_decode {d : Doc} {β : Type} (n : d.Node) (x : β) (f : d.Node → β → d.Decode (ForInStep β)) :
-    forIn n x f = (do let ns ← n.elems?; forIn ns x f) := by
-  funext z
-  show forIn (m := Except d.Error) n x (fun y x => f y x z) = _
-  rw [forIn_eq]
-  cases h : n.elems? with
-  | error e => rfl
-  | ok ns =>
-    show forIn ns x _ = (forIn ns x f : d.Decode β) z
-    rw [← Array.forIn_toList, ← Array.forIn_toList]
-    generalize ns.toList = l
-    induction l generalizing x with
-    | nil => rfl
-    | cons a l ih =>
-      rw [List.forIn_cons, List.forIn_cons]
-      rw [Doc.Decode.bind_apply]
-      cases f a x z with
-      | error e => rfl
-      | ok r => cases r with
-        | done y => rfl
-        | yield y => exact ih y
-
 end JsonLib
