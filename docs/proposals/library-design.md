@@ -1003,7 +1003,8 @@ The specification provides what this design needs (`JsonSpec/Spec/Conformance.le
 Done: the machine, the indexer, all accessors, the conversions of numbers, the tree and its accessors, typed
 reading for the types of the library, and for `Doc.parse` and `Json.parse` with all options: conformance, limits, the
 kind of an error, the position where a text is not JSON, the first violation of a limit or option; `write`,
-`writeBytes`, `writeTo`, `==` and `hash`; `ToJson`, with the shortest form of a `Float`; `writeCanonical`.
+`writeBytes`, `writeTo`, `==` and `hash`; `ToJson`, with the shortest form of a `Float`; `writeCanonical`; changing a
+tree.
 
 To do: readers for structures, with deriving; path and position of their errors.
 

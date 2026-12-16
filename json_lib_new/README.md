@@ -21,6 +21,8 @@ open JsonLib
 | `Internal.Text`, `Internal.Digits` | strings and numbers from the text |
 | `Number` | `JsonNumber` and its conversions |
 | `Json` | the tree and `Json.parse` |
+| `Edit` | building and changing a tree: `mkObj`, `find?`, `set`, `erase`, `modify` |
+| `Literals` | number literals, coercions to `Json`, and `json%` |
 | `Write`, `Internal.Write` | `Json.write`, `appendTo`, `writeBytes`, `writeTo` |
 | `Equal` | `==` and `hash` of trees |
 | `FromJson` | typed reading, without a tree |
@@ -75,6 +77,11 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * The names of an object in a tree are distinct, by the type `Names`, and there are as many values
   (`Json.parseBytes_balanced`, `toJson_balanced`). `Json.get?`, `Json.at?` and `Json.members` return what stands in the
   value of the tree.
+* Changing a tree, for every tree: `mkObj` gives the value of the members with the last of repeated names
+  (`mkObj_value`), in the order in which the names first occur (`mkObj_names`). `set_members`, `set_value`,
+  `erase_members`, `erase_value`: the members afterwards, in order. `find?_value`: what stands at the end of the path in
+  the value. `find?_modify`: `modify` changes what is at the end of the path, and nothing to the side of it; it is `none`
+  exactly if the path does not exist (`modify_eq_none`). All of them keep the numbers of names and values equal.
 * Writing, for every tree and all options: `Json.write_strict`, `writeBytes_strict`: the text is JSON, and its value in
   the strict reading is that of the tree. `write_conforms`, `writeBytes_conforms`: a conforming JSON generator that
   declares nothing. `writeTo_eq`: `writeTo` puts the same text in pieces, in order. `write_ascii`: with `asciiOnly`
@@ -106,7 +113,7 @@ The functions without a theorem are tried on small inputs in `JsonLibNewVerif/Ex
 
 ## Not there yet
 
-`members?`, `fromJson?`, the instances for `Std.TreeMap`, deriving, changing a tree, input in pieces.
+`members?`, `fromJson?`, the instances for `Std.TreeMap`, deriving, input in pieces.
 
 That no data overflow a stack of 8 MiB when they are written
 (also by `writeCanonical`), compared or hashed was tried on 400 000 nested arrays and objects and on an array of 1 000 000 elements. Indentation
