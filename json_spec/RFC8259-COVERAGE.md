@@ -1,0 +1,173 @@
+# Coverage of RFC 8259
+
+This table lists every statement of sections 1 to 10 of
+[RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.txt) (Request for Comments 8259, "The JavaScript
+Object Notation (JSON) Data Interchange Format") that prescribes something or gives a meaning to
+something, and says where the package `JsonSpec` formalises it, or that it does not. It is meant for
+a reader who wishes to know what a theorem stated in terms of `JsonSpec` does, and does not, entail.
+
+The quotations are verbatim, with the line breaks of the RFC removed; `[…]` marks an omission. The
+rules of the grammar are in Augmented Backus–Naur Form (ABNF, RFC 5234). Lean names are in the
+namespace `JsonSpec`.
+
+| Status | Meaning |
+|---|---|
+| **yes** | Formalised, by the definitions or theorems named. |
+| **partly** | Formalised in part; the entry says what is missing. |
+| **not yet** | It could and should be formalised, and is not. |
+| **outside** | Not a property of texts and values, or an observation about existing software; the reason is given. |
+
+## What is missing, in summary
+
+* **Bytes** (§8.1). A text is a list of characters. The encoding in UTF-8 (the 8-bit Unicode
+  Transformation Format) and the byte order mark are not treated.
+* **Conformance** (§9, §10). There is no definition of a conforming parser or generator. Theorems
+  about a particular one, such as those of `JsonLibVerif`, state the properties one by one.
+* **Limits** (§9). Only two limits on numbers can be expressed, and none on the size of a text, the
+  depth of nesting or strings.
+* **The number that a text denotes** (§6). It is given as a pair of integers by a computation; that
+  this is the number which the decimal notation expresses is said in a comment and not proved.
+* **Unpaired surrogates and repeated names** (§4, §8.2). Liberal mode admits the texts but does not
+  retain what they contain: an unpaired surrogate denotes an arbitrary character, possibly another
+  one at each occurrence, and the members that share a name are reduced to one.
+* **Advice on interoperability** (§2, §4, §6, §8) is not formalised as such.
+
+## Section 1: Introduction
+
+| RFC 8259 | Status | Where, or why not |
+|---|---|---|
+| "JSON can represent four primitive types (strings, numbers, booleans, and null) and two structured types (objects and arrays)." | yes | The constructors of `Value`. |
+| "A string is a sequence of zero or more Unicode characters" | yes | `Value.string`, a list of `Char`, the Unicode scalar values. Erratum 7603 reads "code points" for "characters"; a string with an unpaired surrogate is not represented (see §8.2). |
+| "An object is an unordered collection of zero or more name/value pairs, where a name is a string and a value is a string, number, boolean, null, object, or array." | yes | `Value.object`; the order is immaterial by `Value.Equiv` and `Value.equiv_of_perm`. |
+| "An array is an ordered sequence of zero or more values." | yes | `Value.array`; `Value.Equiv` compares arrays position by position. |
+| "The key words "MUST", "MUST NOT", […] are to be interpreted as described in BCP 14" (§1.1) | outside | A convention on the wording of the RFC. |
+| "The grammatical rules in this document are to be interpreted as described in [RFC5234]." (§1.1) | yes | `Abnf.Element` and `Abnf.Matches`, for the part of the notation that the RFC uses. |
+| "there are no inconsistencies in the definition of the term "JSON text" in any of its specifications" (§1.2) | outside | A statement about another document, ECMA-404, which is not formalised. |
+
+## Section 2: JSON Grammar
+
+| RFC 8259 | Status | Where, or why not |
+|---|---|---|
+| "A JSON text is a sequence of tokens. The set of tokens includes six structural characters, strings, numbers, and three literal names." | yes | There is no separate layer of tokens: as in the ABNF, the rules are over characters. `isJsonText_iff_abnf`. |
+| "A JSON text is a serialized value." | yes | `JsonText` relates a text to its value, of any kind. Every value with distinct names has a text: `exists_jsonText_iff`. |
+| "Implementations that generate only objects or arrays where a JSON text is called for will be interoperable" | not yet | Advice on interoperability. |
+| `JSON-text = ws value ws` | yes | `JsonText`; transcribed in `Abnf.definition`. |
+| The six structural characters, `begin-array = ws %x5B ws` and so on | yes | The constructors of `ValueText`, `ElementsText` and `MembersText`; `Abnf.matches_structural`. |
+| "Insignificant whitespace is allowed before or after any of the six structural characters." | yes | The same. It is insignificant because the values in these constructors do not mention it; around the whole text, `JsonText.ws_append`. |
+| `ws = *( %x20 / %x09 / %x0A / %x0D )` | yes | `Ws`; `Abnf.matches_ws`. |
+
+## Section 3: Values
+
+| RFC 8259 | Status | Where, or why not |
+|---|---|---|
+| "A JSON value MUST be an object, array, number, or string, or one of the following three literal names" | yes | The constructors of `ValueText`. |
+| "The literal names MUST be lowercase. No other literal names are allowed." | yes | `ValueText.false_`, `ValueText.null_`, `ValueText.true_`; `Tests.n_structure_capitalized_True`. |
+| `value = false / null / true / object / array / number / string`, and the rules for the three names | yes | `ValueText`; `Abnf.matches_value_iff`. |
+
+## Section 4: Objects
+
+| RFC 8259 | Status | Where, or why not |
+|---|---|---|
+| "An object structure is represented as a pair of curly brackets surrounding zero or more name/value pairs (or members)." | yes | `ValueText.objectEmpty`, `ValueText.object`. |
+| "A name is a string. A single colon comes after each name, separating the name from the value. A single comma separates a value from a following name." | yes | `MembersText`. |
+| `object = begin-object [ member *( value-separator member ) ] end-object`, `member = string name-separator value` | yes | The same; `Abnf.matches_bracketed`, `Abnf.matches_member`. |
+| "The names within an object SHOULD be unique." | yes | A recommendation, so both modes exist: strict mode requires it (`Select`), liberal mode does not. |
+| "An object whose names are all unique is interoperable in the sense that all software implementations receiving that object will agree on the name-value mappings." | yes | `JsonText.strict_unique_eq`, `JsonText.liberal_equiv_of_strict`. (Strict mode also excludes unpaired surrogates.) |
+| "When the names within an object are not unique, the behavior of software that receives such an object is unpredictable." | partly | In liberal mode the object denotes every selection of one member for each name (`Select`). |
+| "Many implementations report the last name/value pair only." | partly | One of the admissible selections, and the one that `check` makes (`selectLast`); it is not distinguished from the others in the relations. |
+| "Other implementations report an error or fail to parse the object" | yes | Strict mode. |
+| "some implementations report all of the name/value pairs, including duplicates" | not yet | No mode gives such a value: the names in a denoted value are distinct (`JsonText.namesDistinct`). |
+| "JSON parsing libraries have been observed to differ as to whether or not they make the ordering of object members visible to calling software." | outside | An observation about software. `Value` keeps the order and `Value.Equiv` disregards it. |
+| "Implementations whose behavior does not depend on member ordering will be interoperable" | not yet | Advice on interoperability; `Value.equiv_of_perm` is the statement about values that it rests upon. |
+
+## Section 5: Arrays
+
+| RFC 8259 | Status | Where, or why not |
+|---|---|---|
+| "An array structure is represented as square brackets surrounding zero or more values (or elements). Elements are separated by commas." | yes | `ValueText.arrayEmpty`, `ValueText.array`, `ElementsText`. |
+| `array = begin-array [ value *( value-separator value ) ] end-array` | yes | The same; `Abnf.matches_bracketed`. |
+| "There is no requirement that the values in an array be of the same type." | yes | `Value.array` takes any list of values; an example is in `Tests/Values.lean`. |
+
+## Section 6: Numbers
+
+| RFC 8259 | Status | Where, or why not |
+|---|---|---|
+| "A number is represented in base 10 using decimal digits." | partly | `digitsVal`, `Decimal.ofParts`: the text denotes a mantissa and a scale, exactly and without rounding. That the pair ⟨m, s⟩ stands for m · 10^(−s), and that this is the number written, is said in comments and not stated as a theorem about rational numbers. |
+| "It contains an integer component that may be prefixed with an optional minus sign, which may be followed by a fraction part and/or an exponent part." | yes | `NumberText`. The minus sign of a zero has no effect: `-0` denotes the number 0. |
+| "Leading zeros are not allowed." | yes | `IntText`. This concerns the integer component beyond its units digit, as erratum 7600 makes explicit: `0.1` and `1E01` are numbers. |
+| "A fraction part is a decimal point followed by one or more digits." | yes | `FracText`. |
+| "An exponent part begins with the letter E in uppercase or lowercase, which may be followed by a plus or minus sign. The E and optional sign are followed by one or more digits." | yes | `ExpText`. |
+| "Numeric values that cannot be represented in the grammar below (such as Infinity and NaN) are not permitted." | yes | No constructor of `ValueText` admits them; `Tests.n_number_NaN`, `Tests.n_number_infinity`. |
+| `number = [ minus ] int [ frac ] [ exp ]` and the rules it uses | yes | `NumberText`; `Abnf.matches_number`. |
+| "This specification allows implementations to set limits on the range and precision of numbers accepted." | partly | `Limits`: a bound on a nonnegative exponent and one on the number of fraction digits. Negative exponents and the number of digits of the integer component cannot be bounded. |
+| "good interoperability can be achieved by implementations that expect no more precision or range than these provide, in the sense that implementations will approximate JSON numbers within the expected precision" | not yet | Rounding to binary64 (the double precision of IEEE 754, the standard for floating-point numbers) is not treated. |
+| "A JSON number such as 1E400 or 3.141592653589793238462643383279 may indicate potential interoperability problems" | not yet | Advice on interoperability. Both texts denote their exact value. |
+| "numbers that are integers and are in the range [-(2**53)+1, (2**53)-1] are interoperable in the sense that implementations will agree exactly on their numeric values" | not yet | Requires binary64. |
+
+## Section 7: Strings
+
+| RFC 8259 | Status | Where, or why not |
+|---|---|---|
+| "A string begins and ends with quotation marks." | yes | `StringText`. |
+| "All Unicode characters may be placed within the quotation marks, except for the characters that MUST be escaped: quotation mark, reverse solidus, and the control characters (U+0000 through U+001F)." | yes | `MustBeEscaped`, `unescaped_iff`, `charsText_cons_iff`; equivalent to the rule `unescaped` by `isUnescaped_iff`. |
+| "Any character may be escaped." | yes | `unicodeEscape_exists` with `unicodeEscape_denotes`. |
+| "If the character is in the Basic Multilingual Plane (U+0000 through U+FFFF), then it may be represented as a six-character sequence: a reverse solidus, followed by the lowercase letter u, followed by four hexadecimal digits that encode the character's code point." | yes | `UEscape`, `UnicodeEscape`, `CharsText.unicode`; the code is the one stated by `UEscape.toNat_ofNat`. |
+| "The hexadecimal letters A through F can be uppercase or lowercase." | yes | `IsHexDig`, `hexVal`; `Abnf.matches_HEXDIG`. |
+| "Alternatively, there are two-character sequence escape representations of some popular characters." | yes | `SimpleEscape`, `CharsText.escape`. |
+| "To escape an extended character that is not in the Basic Multilingual Plane, the character is represented as a 12-character sequence, encoding the UTF-16 surrogate pair." | yes | `surrogateVal`, `CharsText.pair`, `UnicodeEscape`; `toNat_ofNat_surrogateVal`. |
+| `string = quotation-mark *char quotation-mark` and the rules `char`, `escape`, `quotation-mark`, `unescaped` | yes | `StringText`, `CharsText`; `Abnf.matches_string`, `Abnf.matches_char`. Surrogate code points, nominally in the range `%x5D-10FFFF`, are not of type `Char`. |
+
+The unescaped solidus `/` is legal, against erratum 5318: see the errata below.
+
+## Section 8: String and Character Issues
+
+| RFC 8259 | Status | Where, or why not |
+|---|---|---|
+| "JSON text exchanged between systems that are not part of a closed ecosystem MUST be encoded using UTF-8" (§8.1) | not yet | A text is a `List Char`. A Lean `String` is stored in UTF-8, but nothing is stated about bytes, nor that invalid bytes are rejected. |
+| "Implementations MUST NOT add a byte order mark (U+FEFF) to the beginning of a networked-transmitted JSON text." (§8.1) | not yet | A text that begins with U+FEFF is not a JSON text (`Tests.«i_structure_UTF-8_BOM_empty_object»` shows it for one), but there is no statement about generators. |
+| "implementations that parse JSON texts MAY ignore the presence of a byte order mark rather than treating it as an error" (§8.1) | not yet | There is no definition of a parser, hence none of this permission. |
+| "When all the strings represented in a JSON text are composed entirely of Unicode characters [UNICODE] (however escaped), then that JSON text is interoperable in the sense that all software implementations that parse it will agree on the contents of names and of string values in objects and arrays." (§8.2) | partly | `StringText.eq_of_strict` for each string. For a whole text, `JsonText.liberal_equiv_of_strict`, which also supposes that names are distinct. |
+| "the ABNF in this specification allows member names and string values to contain bit sequences that cannot encode Unicode characters; for example, "\uDEAD" (a single unpaired UTF-16 surrogate)" (§8.2) | yes | Admitted in liberal mode (`CharsText.loneHigh`, `CharsText.loneLow`), excluded in strict mode. |
+| "The behavior of software that receives JSON texts containing such values is unpredictable" (§8.2) | partly | In liberal mode the escape denotes an arbitrary character. This is weaker than it should be: the value does not record that a surrogate stood there, the same escape may denote different characters in two places, and a name that contains one may coincide with another name. |
+| "Implementations that transform the textual representation into sequences of Unicode code units and then perform the comparison numerically, code unit by code unit, are interoperable in the sense that implementations will agree in all cases on equality or inequality of two strings." (§8.3) | partly | Names are compared after the escapes have been resolved, as sequences of scalar values (`names`, `Value.lookup`). That this agrees with the comparison of code units is not stated. |
+| "implementations that compare strings with escaped characters unconverted may incorrectly find that "a\\b" and "a\u005Cb" are not equal" (§8.3) | yes | Both denote one string: `Tests/Values.lean`. |
+
+## Section 9: Parsers
+
+| RFC 8259 | Status | Where, or why not |
+|---|---|---|
+| "A JSON parser transforms a JSON text into another representation." | not yet | There is no definition of a parser. |
+| "A JSON parser MUST accept all texts that conform to the JSON grammar." | not yet | The texts are determined by `IsJsonText Limits.none`; the requirement on a parser is not a definition. For the parser of `JsonLib`, within its limits, it is the theorem `Verif.parse_ok_of_isJsonText` of the package `JsonLibVerif`. |
+| "A JSON parser MAY accept non-JSON forms or extensions." | not yet | The same. |
+| "An implementation may set limits on the size of texts that it accepts." | not yet | |
+| "An implementation may set limits on the maximum depth of nesting." | not yet | |
+| "An implementation may set limits on the range and precision of numbers." | partly | `Limits`; see §6. |
+| "An implementation may set limits on the length and character contents of strings." | not yet | |
+
+## Section 10: Generators
+
+| RFC 8259 | Status | Where, or why not |
+|---|---|---|
+| "A JSON generator produces JSON text. The resulting text MUST strictly conform to the JSON grammar." | not yet | There is no definition of a generator. For the compact printer of `JsonLib` the statement is the theorem `Verif.compress_isJsonText` of the package `JsonLibVerif`. |
+
+Sections 11 to 14 (registration of the media type, security, examples, references) state nothing
+about texts and values.
+
+## Errata
+
+The [errata of RFC 8259](https://www.rfc-editor.org/errata/rfc8259), as of 16 December 2026, that
+bear on sections 1 to 10.
+
+| Erratum | Status given by the RFC Editor | Here |
+|---|---|---|
+| 5318 (§7): remove `/` from the rule `unescaped` | Verified, editorial | **Not followed**: an unescaped `/` is legal. §7 names the characters that must be escaped and `/` is not among them; the example in §13 contains an unescaped URL; the change would alter which texts are valid, although it is classed as editorial; and the JSONTestSuite requires `y_string_comments.json` to be accepted (`Tests.y_string_comments`). See the last section of `JsonSpec/Chars.lean`. |
+| 7383 (§3): capital hexadecimal digits in `false` and `null` | Verified, technical | No effect on the texts. |
+| 7600 (§6): leading zeros are excluded only "in the integer component beyond the units digit" | Verified, technical | In agreement with `IntText`. |
+| 7603 (§1): "code points" for "characters" | Verified, technical | Not represented: a Lean `Char` is a scalar value. See §8.2 above. |
+| 7650 (§7): rename the rule `char`, since RFC 5234 has a rule `CHAR` | Held for document update, technical | The name of the RFC is kept; `CHAR` is not used. |
+| 6208 (§8.1): let a byte order mark indicate another encoding | Rejected | |
+| 7307 (§3): `null` for numbers and `"null"` for strings | Rejected | |
+| 7617 (§6): negative zero, and numbers read as rational numbers | Rejected | |
+| 7673 (§7): require U+007F and U+0080 to U+009F to be escaped | Rejected | They need not be: `unescaped_iff`. |
+| 8622 (§4): the recommendation of unique names against ECMA-404 | Rejected | |
+| 8874 (§6): specify serialisation and rounding | Rejected | |
