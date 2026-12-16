@@ -64,9 +64,9 @@ jobs:
           build-args: "--wfail"
 
   # The fuzzer: `lake build` in json_lib_fuzz/ builds the Lean server (with the base, the
-  # specification and the one module of the verification package that it imports), then pytest
-  # compares the library with the reference checker. It needs no theorem, so it does not wait for
-  # the job verif. The actions are pinned to commits.
+  # specification, the one module of the verification package that it imports, and Batteries), then
+  # pytest compares the library with the reference checker. It needs no theorem, so it does not wait
+  # for the job verif. The actions are pinned to commits.
   fuzz:
     needs: base
     runs-on: ubuntu-latest
