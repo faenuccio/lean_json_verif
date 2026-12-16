@@ -328,8 +328,8 @@ lists, can change without notice. Lean does not hide it, since the proofs need i
 | | |
 |---|---|
 | Typed data | `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `fromJson?`, `toJsonString`; `deriving FromJson, ToJson`, `@[json_names]`, `@[json_strict]` |
-| Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseString`, `Doc.parseStream`, `Doc.root`, `Doc.decode?` |
-| Nodes, `Doc.Node` | `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `is`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
+| Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseString`, `Doc.parseStream`, `Doc.root`, `Doc.node?`, `Doc.decode?` |
+| Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `is`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
 | Results | `Doc.Decode`, `Doc.Decode.run`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
 | Streams | `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`), `Doc.foldLines` |
 | Trees, `Json` | `null`, `bool`, `num`, `str`, `arr`, `obj`; `parse`, `parseBytes`, `mkObj`, `members`, `get?`, `at?`, `find?`, `set`, `erase`, `modify`, `write`, `writeBytes`, `writeTo`, `appendTo`, `writeCanonical`; `==`, `hash`, coercions and literals, `json%`; `Names` (`keys`, `distinct`), `Names.ofKeys?` |
@@ -342,8 +342,7 @@ In the proof package: `JsonMeans` (`Means`), `FromJsonSpec`, `FromJsonErrors`, `
 theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, LawfulJson` gives instances of all six. The instances
 `EquivBEq Json` and `LawfulHashable Json` are there too.
 
-**Internal, though outside `Internal`.** `Doc`: `index`, `offset`, `above`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `entry`,
-`code`, `second`, `start`, `stop`, `choose`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `readArray`, `floatNamed?`,
+**Internal, though outside `Internal`.** `Doc`: `index`, `offset`, `above`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `code`, `second`, `start`, `stop`, `choose`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `readArray`, `floatNamed?`,
 `intOfBits?`, and what derived readers consist of: `place`, `display`, `entries`, `nameError`, `variant`, `items`, `rest`,
 `Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`; `Reader`: its constructors. `Json`: `beq`, `child?`,
 `canonical?`, `treeOptions`, `parts`, `leanOf`, `leanParts`, `ofParts`. `Names`: `empty`, `absent`, `distinctPairs`, `distinctFrom`, `distinctKeys`, `hashOf`, `ofKeysLike?`.
@@ -400,6 +399,9 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   continued to a JSON text, and with the next byte they cannot; or the text ends there too early.
 * `toJson` (`Says.toJson`): the tree of a node is the value that the policy gives to what the node says, and an error
   exactly if it gives none.
+* Nodes: the constructor of `Doc.Node` is private, so that nobody makes a node of a number that is none. `Doc.node?` checks it: it
+  gives exactly the nodes of the document (`node?_eq_some`), which are the even numbers below the size of the index
+  (`exists_contains_iff`).
 * `Doc.Node.Says` relates a node to what it says. For such a node: `kind`, `isNull`, `bool?`, `elems?`, `at?`,
   `foldElems`, `allMembers?`, `foldMembers`. `for x in n` is the loop over `elems?` (`forIn_eq`). `members?` gives the names
   that occur, each once, in the order in which they first occur, each with the node that `get?` gives for it

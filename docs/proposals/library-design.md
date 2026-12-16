@@ -1260,11 +1260,12 @@ State of the prototype, 2026-12-16. Names in §9.1 that stand for several theore
 
 **Different**
 
-* *Nothing is hidden* (§7.8). All definitions are public and exposed, those of `JsonLib.Internal` and the constructors of `Doc`
-  and `Doc.Node` included. The README lists which names are the interface.
+* *Little is hidden* (§7.8). Only the constructor of `Doc.Node` is private. All definitions are public and exposed, those of
+  `JsonLib.Internal` and the constructor of `Doc` included. The README lists which names are the interface.
 * *A node has no proof that it is one of its document* (§2.3, §7.4). `Doc.Node` is a number only. The accessors are total
-  nevertheless, since the index gives 0 outside its range; for a node that somebody makes with a number of his own they
-  return something arbitrary. The theorems are about nodes of the document.
+  nevertheless, since the index gives 0 outside its range. Nodes come from the accessors and from `Doc.node?`, which checks the
+  number; only `Internal.node` makes one of any number, and for that the accessors return something arbitrary. The theorems are
+  about nodes of the document.
 * *`Reader` has two theorems* instead of `feed_eq`, since equality of the errors fails for a text over `maxBytes` (§13.1).
 * *JSON Lines:* a line over `maxBytes` is reported at its end, not while it is collected. Line and column of a position
   are those in the stream, but `offset` is relative to the line. The module is imported with the library, not on request.
@@ -1275,5 +1276,5 @@ State of the prototype, 2026-12-16. Names in §9.1 that stand for several theore
 * *The order of members* is proved for trees made of a text or a node and for `mkObj`; for `set` and `erase` the members
   themselves are given.
 
-**Added:** `Doc.decode?`, typed data from a document; `Doc.Node.foldElems`, `foldMembers`, `is`; `Reader.read`, `Doc.parseStream`,
+**Added:** `Doc.decode?`, typed data from a document; `Doc.node?`, a node by its number; `Doc.Node.foldElems`, `foldMembers`, `is`; `Reader.read`, `Doc.parseStream`,
 `LineReader`, `Doc.foldLines`; `JsonNumber.isShortest`; `Names.ofKeys?`; `ToJson.ofLean`, `FromJson.ofLean` in `Interop`.

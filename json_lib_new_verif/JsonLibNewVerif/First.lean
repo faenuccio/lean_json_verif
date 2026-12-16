@@ -9,6 +9,7 @@ the node `m`, and `Internal.position` the line and column there: `Contains.stand
 -/
 module
 
+import all JsonLibNew.Doc
 public import JsonLibNewVerif.Walk
 public import JsonLibNewVerif.Read
 
@@ -63,6 +64,30 @@ theorem Contains.lt {k : Nat} {m : d.Node} (h : d.Contains k m) : ∃ i, m.entry
   obtain ⟨c, hc⟩ := d.exists_root_says
   obtain ⟨i, h1, h2, _⟩ := h.index hc
   exact ⟨i, h2, by have := (contains_entry hc).1; omega⟩
+
+/-- **Every even number below the size of the index** is the entry of a node of the document, a value or a name; no other is. -/
+theorem exists_contains_iff {p : Nat} : (∃ k, d.Contains k (Internal.node d p)) ↔ p % 2 = 0 ∧ p < d.index.size := by
+  constructor
+  · rintro ⟨k, h⟩
+    obtain ⟨i, h1, h2⟩ := h.lt
+    rw [node_entry] at h1; omega
+  · rintro ⟨hp, hs⟩
+    obtain ⟨c, hc⟩ := d.exists_root_says
+    obtain ⟨h1, h2⟩ := contains_entry hc
+    have := h2 (p / 2) (by omega)
+    rw [show 2 * (p / 2) = p by omega] at this
+    exact ⟨_, this⟩
+
+/-- `node?` gives exactly the nodes of the document, each for its own entry. -/
+theorem node?_eq_some {p : Nat} {n : d.Node} : d.node? p = some n ↔ n.entry = p ∧ ∃ k, d.Contains k n := by
+  unfold node?
+  constructor
+  · intro h
+    split at h
+    · next hp => cases h; exact ⟨node_entry d p, exists_contains_iff.2 hp⟩
+    · cases h
+  · rintro ⟨rfl, h⟩
+    rw [ite_eq_left (exists_contains_iff.1 (by rwa [node_eta])), node_eta]
 
 /-- Nodes stand in the order of their entries. -/
 theorem Contains.start_le {k k' : Nat} {m m' : d.Node} (h : d.Contains k m) (h' : d.Contains k' m')
@@ -139,7 +164,7 @@ is that of the first digit too many. -/
   (∃ n, k = .overLimit .stringLength n ∧ l.maxStringLength = some n ∧ ∃ m, d.TooLong n m ∧ i = m.start)
 
 theorem deep?_first {n : Nat} : match deep? d.index n 0 [] 0 with
-    | some p => d.TooDeep n ⟨p⟩ ∧ ∀ m, d.TooDeep n m → p ≤ m.entry
+    | some p => d.TooDeep n (Internal.node d p) ∧ ∀ m, d.TooDeep n m → p ≤ m.entry
     | none => ∀ m, ¬ d.TooDeep n m := by
   obtain ⟨c, hc⟩ := d.exists_root_says
   obtain ⟨T, c', hT, hj, he⟩ := index_describes d.small d.indexed
@@ -152,9 +177,9 @@ theorem deep?_first {n : Nat} : match deep? d.index n 0 [] 0 with
   rw [e] at hd
   have hd : deep? d.index n 0 [] 0 = _ := hd
   rw [hd]
-  have key : ∀ i (h : i < (nodesOf 0 c).length), tooDeep n (nodesOf 0 c)[i] = true ↔ d.TooDeep n ⟨2 * i⟩ := by
+  have key : ∀ i (h : i < (nodesOf 0 c).length), tooDeep n (nodesOf 0 c)[i] = true ↔ d.TooDeep n (Internal.node d (2 * i)) := by
     intro i h
-    have hk := item_kind (d := d) (m := ⟨2 * i⟩) (by have := hls i h; rwa [Nat.zero_add] at this)
+    have hk := item_kind (d := d) (m := Internal.node d (2 * i)) (by have := hls i h; rwa [Nat.zero_add] at this)
     unfold tooDeep
     rw [Bool.and_eq_true, decide_eq_true_eq, hk]
     constructor
@@ -175,7 +200,7 @@ theorem deep?_first {n : Nat} : match deep? d.index n 0 [] 0 with
       obtain ⟨k, _, h4, _⟩ := id hm
       obtain ⟨i', h5, h6, _⟩ := h4.index hc
       refine Nat.not_lt.1 fun hlt => h3 i' (by omega) ((key i' h5).2 ?_)
-      have : m = ⟨2 * i'⟩ := by cases m; cases h6; rfl
+      have : m = Internal.node d (2 * i') := by cases m; cases h6; rfl
       exact this ▸ hm
     · cases hp
   · next hp =>
@@ -185,7 +210,7 @@ theorem deep?_first {n : Nat} : match deep? d.index n 0 [] 0 with
       intro m hm
       obtain ⟨k, _, h4, _⟩ := id hm
       obtain ⟨i', h5, h6, _⟩ := h4.index hc
-      have : m = ⟨2 * i'⟩ := by cases m; cases h6; rfl
+      have : m = Internal.node d (2 * i') := by cases m; cases h6; rfl
       have h7 := (key i' h5).2 (this ▸ hm)
       rw [List.findIdx?_eq_none_iff.1 hi _ (List.getElem_mem h5)] at h7
       cases h7
@@ -211,31 +236,33 @@ theorem longString?_some {a : ByteArray} {t : Array Nat} {n : Nat} : ∀ (l : Na
     · rw [longString?, ite_eq_right hp] at h; cases h
 
 theorem longString?_first {n : Nat} : match longString? d.bytes d.index n 0 with
-    | some p => d.TooLong n ⟨p⟩ ∧ ∀ m, d.TooLong n m → p ≤ m.entry
+    | some p => d.TooLong n (Internal.node d p) ∧ ∀ m, d.TooLong n m → p ≤ m.entry
     | none => ∀ m, ¬ d.TooLong n m := by
   obtain ⟨c, hc⟩ := d.exists_root_says
   obtain ⟨T, c', hT, hj, he⟩ := index_describes d.small d.indexed
   cases hc.unique (d.root_says.2 ⟨T, hT, hj⟩)
   obtain ⟨hlen, hcon⟩ := contains_entry hc
   have hls := (walk_lists (t := d.index) he (by simp) 0).2
-  have key : ∀ i, 2 * i < d.index.size → (isLong d.bytes d.index n (2 * i) = true ↔ d.TooLong n ⟨2 * i⟩) := by
+  have key : ∀ i, 2 * i < d.index.size → (isLong d.bytes d.index n (2 * i) = true ↔ d.TooLong n (Internal.node d (2 * i))) := by
     intro i h
     have hi : i < (nodesOf 0 c).length := by omega
     have hat := hls i hi
     rw [Nat.zero_add] at hat
     constructor
     · intro hl
-      have hk : Node.code (d := d) ⟨2 * i⟩ = kString := by
+      have hk : Node.code (d := d) (Internal.node d (2 * i)) = kString := by
         unfold isLong at hl
         simp only [Bool.and_eq_true] at hl
         exact eq_of_beq hl.1.1
-      obtain ⟨us, hu⟩ : ∃ us, Node.units? (d := d) ⟨2 * i⟩ = .ok us :=
+      obtain ⟨us, hu⟩ : ∃ us, Node.units? (d := d) (Internal.node d (2 * i)) = .ok us :=
         ⟨_, by unfold Node.units?; rw [ite_eq_left hk]⟩
-      have hs := (units?_ok (m := ⟨2 * i⟩) hT hat (us := us.toList)).1 (by simpa using hu)
+      have hs := (units?_ok (m := Internal.node d (2 * i)) hT hat (us := us.toList)).1 (by simpa using hu)
+      rw [node_entry] at hs
       refine ⟨_, us, hcon i hi, hu, Nat.not_le.1 fun hle => ?_⟩
       rw [(isLong_eq d.small hT hs).2 (by simpa using hle)] at hl; cases hl
     · rintro ⟨_, us, _, hu, hlt⟩
-      have hs := (units?_ok (m := ⟨2 * i⟩) hT hat (us := us.toList)).1 (by simpa using hu)
+      have hs := (units?_ok (m := Internal.node d (2 * i)) hT hat (us := us.toList)).1 (by simpa using hu)
+      rw [node_entry] at hs
       refine Bool.not_eq_false _ |>.mp fun hf => ?_
       have := (isLong_eq d.small hT hs).1 hf
       simp at this; omega
@@ -247,14 +274,14 @@ theorem longString?_first {n : Nat} : match longString? d.bytes d.index n 0 with
     obtain ⟨k, _, h4, _⟩ := id hm
     obtain ⟨i', h6, h5⟩ := h4.lt
     refine Nat.not_lt.1 fun hlt => ?_
-    have : m = ⟨2 * i'⟩ := by cases m; cases h6; rfl
+    have : m = Internal.node d (2 * i') := by cases m; cases h6; rfl
     have h7 := (key i' h5).2 (this ▸ hm)
     rw [h3 i' (by omega)] at h7; cases h7
   · next hp =>
     intro m hm
     obtain ⟨k, _, h4, _⟩ := id hm
     obtain ⟨i', h6, h5⟩ := h4.lt
-    have : m = ⟨2 * i'⟩ := by cases m; cases h6; rfl
+    have : m = Internal.node d (2 * i') := by cases m; cases h6; rfl
     have h7 := (key i' h5).2 (this ▸ hm)
     have := (longString?_iff _ (Nat.le_refl _)).1 hp i' (by omega)
     rw [Nat.zero_add] at this
@@ -424,7 +451,7 @@ theorem overLimit?_first {l : Limits} : IsFirst (d.OverLimitAt l) (overLimit? d.
       | some p =>
         rw [h] at this
         obtain ⟨h1, h2⟩ := this
-        refine ⟨⟨n, rfl, rfl, ⟨p⟩, h1, rfl⟩, ?_⟩
+        refine ⟨⟨n, rfl, rfl, Internal.node d p, h1, rfl⟩, ?_⟩
         rintro _ _ ⟨_, _, h, m, hm, rfl⟩
         cases h
         obtain ⟨_, _, h3, _⟩ := h1
@@ -452,7 +479,7 @@ theorem overLimit?_first {l : Limits} : IsFirst (d.OverLimitAt l) (overLimit? d.
       | some p =>
         rw [h] at this
         obtain ⟨h1, h2⟩ := this
-        refine ⟨⟨n, rfl, rfl, ⟨p⟩, h1, rfl⟩, ?_⟩
+        refine ⟨⟨n, rfl, rfl, Internal.node d p, h1, rfl⟩, ?_⟩
         rintro _ _ ⟨_, _, h, m, hm, rfl⟩
         cases h
         obtain ⟨_, _, h3, _⟩ := h1
@@ -869,7 +896,7 @@ theorem refusedAt_first {o : ReadOptions} {h : Nat} {n : d.Node} (hn : d.Contain
       have hsorted := (memberStarts_increase (t := d.index) (stop := n.second) _ (p := n.entry + 2) (Nat.le_refl _)).2
       -- the member `j`
       have entry : ∀ {j q : Nat}, (memberStarts d.index (n.entry + 2) n.second)[j]? = some q →
-          ∃ hj : j < ns.size, ns[j].1 = (⟨q⟩ : d.Node) := by
+          ∃ hj : j < ns.size, ns[j].1 = (Internal.node d q) := by
         intro j q hq
         obtain ⟨hj, e⟩ := List.getElem?_eq_some_iff.1 hq
         exact ⟨by rw [h5]; simpa using hj, by simp only [h5]; simp [e]⟩
@@ -916,7 +943,7 @@ theorem refusedAt_first {o : ReadOptions} {h : Nat} {n : d.Node} (hn : d.Contain
         have hj : (memberStarts d.index (n.entry + 2) n.second)[j]? = some q := by rw [← hj]; exact congrArg (fun s => (memberStarts d.index (n.entry + 2) s)[j]?) hsec
         obtain ⟨hjn, e⟩ := entry hj
         obtain ⟨_, i, hi, us, us', hu, hu', hsame⟩ := old.1 h6
-        have hcj : d.Contains (h + 1) ⟨q⟩ := e ▸ .name hn h1 (Array.getElem_mem hjn)
+        have hcj : d.Contains (h + 1) (Internal.node d q) := e ▸ .name hn h1 (Array.getElem_mem hjn)
         have hq : StringIn T d.index q us := by
           obtain ⟨c, hc⟩ := d.exists_root_says
           have hs := (h3 j hjn (by omega)).1
@@ -928,14 +955,14 @@ theorem refusedAt_first {o : ReadOptions} {h : Nat} {n : d.Node} (hn : d.Contain
             some (String.ofList ((characters us).map (·.getD '\uFFFD'))) := by
           rw [string?_eq hq d.small hT]; rfl
         simp only [Option.map_some, hshow, Option.getD_some]
-        refine ⟨.inr ⟨⟨q⟩, us, rfl, ho, ⟨ns, h1, i, j, hi, hjn, e.symm, e ▸ hu, us', hu', hsame⟩, rfl⟩, ?_⟩
+        refine ⟨.inr ⟨Internal.node d q, us, rfl, ho, ⟨ns, h1, i, j, hi, hjn, e.symm, e ▸ hu, us', hu', hsame⟩, rfl⟩, ?_⟩
         rintro i' k' (⟨u, _, _, h⟩ | ⟨m, vs, _, _, ⟨ms', h8, i₁, j₁, hj₁, hj₁', rfl, hv, vs', hv', hsame'⟩, rfl⟩)
         · exact absurd h (nl _ _)
         · rw [h1] at h8; cases h8
           have hle : j ≤ j₁ := Nat.not_lt.1 fun hlt => h7 j₁ hlt (old.2 ⟨hj₁', i₁, hj₁, vs, vs', hv, hv', hsame'⟩)
           refine Contains.start_le hcj (.name hn h1 (Array.getElem_mem hj₁')) ?_
           have hlen : ns.size = (memberStarts d.index (n.entry + 2) n.second).length := by rw [h5]; simp
-          have e₁ : ns[j₁].1 = (⟨(memberStarts d.index (n.entry + 2) n.second)[j₁]'(by omega)⟩ : d.Node) := by
+          have e₁ : ns[j₁].1 = Internal.node d ((memberStarts d.index (n.entry + 2) n.second)[j₁]'(by omega)) := by
             simp only [h5]; simp
           rw [e₁]
           obtain ⟨hj2, e2⟩ := List.getElem?_eq_some_iff.1 hj
@@ -960,13 +987,13 @@ theorem refused?_first {o : ReadOptions} : IsFirst (d.RefusedAt o) (refused? d.b
   cases hc.unique (d.root_says.2 ⟨T, hT, hj⟩)
   obtain ⟨hlen, hcon⟩ := contains_entry hc
   have hls := (walk_lists (t := d.index) he (by simp) 0).2
-  refine (Internal.refused?_first (P := fun p => d.RefusedIn o ⟨p⟩) (Q := fun _ _ => False) (x := none) _ (Nat.le_refl _)
+  refine (Internal.refused?_first (P := fun p => d.RefusedIn o (Internal.node d p)) (Q := fun _ _ => False) (x := none) _ (Nat.le_refl _)
     (fun m hm => ?_) (fun _ _ h => h)).congr fun i k => ⟨?_, ?_⟩
   · rw [Nat.zero_add] at hm ⊢
     have hi : m < (nodesOf 0 c).length := by omega
     have := hls m hi
     rw [Nat.zero_add] at this
-    exact refusedAt_first (n := ⟨2 * m⟩) (hcon m hi) hT this
+    exact refusedAt_first (n := Internal.node d (2 * m)) (hcon m hi) hT this
   · rintro (h | ⟨m, hm, h⟩)
     · exact h.elim
     · rw [Nat.zero_add] at hm h

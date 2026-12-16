@@ -6,6 +6,7 @@ What `str?`, `units?`, `get?` and `find?` return for a node, in terms of what th
 -/
 module
 
+import all JsonLibNew.Doc
 public import JsonLibNewVerif.Doc
 public import JsonLibNewVerif.Text
 
@@ -165,7 +166,7 @@ namespace Node
 variable {d : Doc} {n : d.Node}
 
 /-- The result of the fold of `get?`: 0 stands for "none". -/
-@[expose] def ofEntry (d : Doc) (p : Nat) : Option d.Node := if p = 0 then none else some ⟨p⟩
+@[expose] def ofEntry (d : Doc) (p : Nat) : Option d.Node := if p = 0 then none else some (Internal.node d p)
 
 /-- The step of `get?`. -/
 @[expose] def pick (name : String) (old : Nat) (m : d.Node × d.Node) : Except d.Error Nat :=

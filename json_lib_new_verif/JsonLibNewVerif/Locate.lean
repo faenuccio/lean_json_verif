@@ -15,6 +15,7 @@ in a path as errors show it, each lone surrogate as U+FFFD (`shown`).
 -/
 module
 
+import all JsonLibNew.Doc
 public import JsonLibNewVerif.Source
 
 public section
@@ -186,7 +187,7 @@ theorem Leads.pathTo {path : Array PathSegment} {m : d.Node} (h : d.Leads path m
     have hi' : i < (starts d.index (n.entry + 2) n.second).length := by simpa using hi
     obtain ⟨h1, h2, h3, x, hx⟩ := element_range hc hk (List.getElem_mem hi')
     have hp := (hc.after 0).2
-    simp only [List.getElem_toArray, List.getElem_map]
+    simp only [List.getElem_toArray, List.getElem_map, node_entry]
     refine ⟨⟨x, T, hT, hx⟩, fun e h4 h5 => ?_⟩
     obtain ⟨fuel, h6, h7⟩ := ih e (by omega) (by omega)
     obtain ⟨fuel, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
@@ -194,7 +195,7 @@ theorem Leads.pathTo {path : Array PathSegment} {m : d.Node} (h : d.Leads path m
     have hch := child_starts (e := e) i (i := 0) (fuel := d.index.size) hi' (by omega) h4 h5
     rw [h7, Doc.pathTo]
     simp only
-    rw [ite_eq_right (by omega), ite_eq_left (show Node.code (d := d) ⟨n.entry⟩ = kArray from hk)]
+    rw [ite_eq_right (by omega), ite_eq_left (show Node.code (d := d) (Internal.node d n.entry) = kArray from hk)]
     show (match Doc.pathTo.child e (Internal.after d.index) (n.entry + 2) 0 d.index.size with | (i, q) => _) = _
     rw [hch, Nat.zero_add]
   | @member path n ms _ hn m hm us hs ih =>
@@ -211,7 +212,7 @@ theorem Leads.pathTo {path : Array PathSegment} {m : d.Node} (h : d.Leads path m
     refine ⟨fuel, by show _ ≤ fuel + (q + 2); omega, ?_⟩
     obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.1 hq
     have hch := child_memberStarts (e := e) j (i := 0) (fuel := d.index.size) hj (by omega) (by omega) h5
-    have hk' : Node.code (d := d) ⟨n.entry⟩ = kObject := hk
+    have hk' : Node.code (d := d) (Internal.node d n.entry) = kObject := hk
     rw [h7, Doc.pathTo]
     simp only
     rw [ite_eq_right (by omega), ite_eq_right (by rw [hk']; decide), ite_eq_left hk']
@@ -219,6 +220,7 @@ theorem Leads.pathTo {path : Array PathSegment} {m : d.Node} (h : d.Leads path m
     rw [hch]
     simp only
     rw [ite_eq_right (by omega), ← Node.name_shown hs]
+    rfl
 
 /-- **The path of an error at a value** leads from the root to this value. -/
 theorem Leads.locate_value {path : Array PathSegment} {m : d.Node} (h : d.Leads path m) (k : DecodeError.Kind) :
@@ -248,7 +250,7 @@ theorem Leads.locate_name {path : Array PathSegment} {n : d.Node} (h : d.Leads p
   obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.1 hq
   have hch := child_memberStarts (e := (memberStarts d.index (n.entry + 2) n.second)[j]) j (i := 0)
     (fuel := d.index.size) hj (by omega) (Nat.le_refl _) (Nat.lt_trans (by omega) h2)
-  have hk' : Node.code (d := d) ⟨n.entry⟩ = kObject := hk
+  have hk' : Node.code (d := d) (Internal.node d n.entry) = kObject := hk
   rw [h7, Doc.pathTo]
   simp only
   rw [ite_eq_right (by omega), ite_eq_right (by rw [hk']; decide), ite_eq_left hk']
@@ -304,7 +306,7 @@ namespace Node
 variable {n m : d.Node}
 
 theorem find_starts : ∀ (i : Nat) {p : Nat} (hi : i < (starts d.index p n.second).length),
-    at?.find n p i = some ⟨(starts d.index p n.second)[i]⟩ := by
+    at?.find n p i = some (Internal.node d (starts d.index p n.second)[i]) := by
   intro i
   induction i with
   | zero =>
@@ -396,7 +398,7 @@ theorem get?_member {ms : Array (d.Node × d.Node)} (h : n.allMembers? = .ok ms)
       cases hk
       rcases key hp with h1 | ⟨v, hv, h1, h2⟩
       · exact absurd h1 h0
-      · exact ⟨v, by simpa using hv, by rw [← h1], h2⟩
+      · exact ⟨v, by simpa using hv, by rw [← h1, node_eta], h2⟩
 
 theorem shown_of_string {us : List UInt16} {k : String} (h : d.stringOf us = some k) : shown us = k := by
   have key : ∀ {l : List (Option Char)} {cs : List Char}, l.mapM id = some cs → l.map (·.getD '\uFFFD') = cs := by

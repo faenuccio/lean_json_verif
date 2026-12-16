@@ -260,7 +260,7 @@ theorem field_get? {x : Except d.Error α} (hx : n.field α name default? = x) :
     refine .inr ⟨m.elim 0 (·.entry), ?_, hx⟩
     cases m with
     | none => rfl
-    | some m => rw [ofEntry, Option.elim_some, ite_eq_right (get?_entry hm)]
+    | some m => rw [ofEntry, Option.elim_some, ite_eq_right (get?_entry hm), node_eta]
 
 section
 variable [JsonMeans α] [i : FromJsonSpecBelow n.rest α]

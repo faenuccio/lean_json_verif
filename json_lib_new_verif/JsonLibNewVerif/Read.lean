@@ -10,6 +10,7 @@ a recursive type it can be proved by induction. `fromBytes?_ok` and `fromBytes?_
 -/
 module
 
+import all JsonLibNew.Doc
 public import JsonLibNewVerif.Conforms
 public import JsonLibNewVerif.Float
 public import JsonLibNewVerif.Strings
@@ -453,17 +454,17 @@ instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b
       exact ⟨some y', by rw [ite_eq_right (mt h.isNull.1 hc), hy']⟩
 
 /-- The entry after that of `n` and all that is in it. -/
-theorem Doc.Node.Says.next {d : Doc} {p : Nat} {c : Content} (h : Node.Says (d := d) ⟨p⟩ c) :
+theorem Doc.Node.Says.next {d : Doc} {p : Nat} {c : Content} (h : Node.Says (d := d) (Internal.node d p) c) :
     after d.index p = p + 2 * (nodesOf 0 c).length := by
   obtain ⟨_, _, es, hl, h⟩ := h
-  rw [after_eq h hl, (walk_lists h hl 0).1]
+  exact (after_eq h hl).trans (by rw [(walk_lists h hl 0).1]; rfl)
 
 /-- The condition by which the reader of pairs recognizes an array of two, and the nodes of the two elements. -/
 theorem Doc.Node.Says.pair {d : Doc} {n : d.Node} {cs : List Content} (h : n.Says (.array cs)) :
     (n.entry + 2 < n.second ∧ after d.index (n.entry + 2) < n.second ∧
       after d.index (after d.index (n.entry + 2)) = n.second ↔ cs.length = 2) ∧
-    ∀ c₁ c₂, cs = [c₁, c₂] → Node.Says (d := d) ⟨n.entry + 2⟩ c₁ ∧
-      Node.Says (d := d) ⟨after d.index (n.entry + 2)⟩ c₂ := by
+    ∀ c₁ c₂, cs = [c₁, c₂] → Node.Says (d := d) (Internal.node d (n.entry + 2)) c₁ ∧
+      Node.Says (d := d) (Internal.node d (after d.index (n.entry + 2))) c₂ := by
   obtain ⟨T, hT, es, hl, h⟩ := h
   obtain ⟨k, r, rfl, hr⟩ := h.array_inv
   have h1 := (numAt_prefix hl (i := 1) (by simp)).2
@@ -514,8 +515,8 @@ instance {b : Nat} {α β : Type} [FromJson α] [FromJson β] [JsonMeans α] [Js
         match cs, h1.1 h3 with
         | [c₁, c₂], _ =>
           obtain ⟨h4, h5⟩ := h2 _ _ rfl
-          have h6 := h.rest_lt (m := ⟨n.entry + 2⟩) (show n.entry < n.entry + 2 by omega)
-          have h7 := h.rest_lt (m := ⟨after d.index (n.entry + 2)⟩) (show n.entry < after d.index (n.entry + 2) by
+          have h6 := h.rest_lt (m := Internal.node d (n.entry + 2)) (show n.entry < n.entry + 2 by omega)
+          have h7 := h.rest_lt (m := Internal.node d (after d.index (n.entry + 2))) (show n.entry < after d.index (n.entry + 2) by
             rw [h4.next]; omega)
           split at hx
           · next x₁ e₁ =>
@@ -532,8 +533,8 @@ instance {b : Nat} {α β : Type} [FromJson α] [FromJson β] [JsonMeans α] [Js
     rintro ⟨x, c₁, c₂, rfl, hx, hy⟩
     obtain ⟨h1, h2⟩ := h.pair
     obtain ⟨h4, h5⟩ := h2 _ _ rfl
-    have h6 := h.rest_lt (m := ⟨n.entry + 2⟩) (show n.entry < n.entry + 2 by omega)
-    have h7 := h.rest_lt (m := ⟨after d.index (n.entry + 2)⟩) (show n.entry < after d.index (n.entry + 2) by
+    have h6 := h.rest_lt (m := Internal.node d (n.entry + 2)) (show n.entry < n.entry + 2 by omega)
+    have h7 := h.rest_lt (m := Internal.node d (after d.index (n.entry + 2))) (show n.entry < after d.index (n.entry + 2) by
       rw [h4.next]; omega)
     obtain ⟨x', hx⟩ := FromJsonSpecBelow.reads_exists h4 (by omega : _ < b) ⟨_, hx⟩
     obtain ⟨y', hy⟩ := FromJsonSpecBelow.reads_exists h5 (by omega : _ < b) ⟨_, hy⟩

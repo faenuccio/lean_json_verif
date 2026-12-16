@@ -42,8 +42,25 @@ structure Doc where
 
 /-- A value or a name inside `d`: the position of its entry in the index. At run time a number. -/
 structure Doc.Node (d : Doc) where
+  private mk ::
   /-- the position of its entry in the index -/
   entry : Nat
+
+namespace Internal
+
+/-- The node with its entry at `p`. The constructor is private, since with a number where no entry begins the accessors return
+something arbitrary; `Doc.node?` checks it. -/
+@[inline, no_expose] def node (d : Doc) (p : Nat) : d.Node := ⟨p⟩
+
+@[simp] theorem node_entry (d : Doc) (p : Nat) : (node d p).entry = p := by rw [node]
+
+/-- A node is given by its entry. -/
+@[simp] theorem node_eta {d : Doc} (n : d.Node) : node d n.entry = n := by rw [node]
+
+@[simp] theorem node_inj {d : Doc} {p q : Nat} : node d p = node d q ↔ p = q :=
+  ⟨fun h => by simpa using congrArg Doc.Node.entry h, congrArg _⟩
+
+end Internal
 
 /-- An error at a node. Making one costs nothing; `locate` looks up path and position. -/
 structure Doc.Error (d : Doc) where
@@ -258,7 +275,12 @@ def parse (input : ByteArray) (o : ReadOptions := {}) : Except ParseError Doc :=
 def parseString (input : String) (o : ReadOptions := {}) : Except ParseError Doc := parse input.toUTF8 o
 
 /-- The whole value. -/
-@[inline] def root (d : Doc) : d.Node := ⟨0⟩
+@[inline] def root (d : Doc) : d.Node := Internal.node d 0
+
+/-- The value or name with this `entry`. For programs that keep `n.entry`, a number, instead of the node `n`: the entries are the
+even numbers below `2 * k`, where `k` is the number of all values and names. `none` if there is no such node. -/
+def node? (d : Doc) (entry : Nat) : Option d.Node :=
+  if entry % 2 = 0 ∧ entry < d.index.size then some (Internal.node d entry) else none
 
 /-- Whether a lone surrogate is replaced. -/
 @[inline] def replaces (d : Doc) : Bool := d.options.loneSurrogates == .replace
@@ -351,7 +373,7 @@ termination_by t.size - p
 
 /-- Go through the elements of an array. -/
 @[inline] def foldElems {β : Type} (n : d.Node) (f : β → d.Node → Except d.Error β) (x : β) : Except d.Error β :=
-  if n.code = kArray then foldFrom d.index (fun x p => f x ⟨p⟩) (n.entry + 2) n.second x
+  if n.code = kArray then foldFrom d.index (fun x p => f x (Internal.node d p)) (n.entry + 2) n.second x
   else n.wrongType "array"
 
 /-- The elements of an array. `foldElems` goes through them without making an array of them. -/
@@ -365,7 +387,7 @@ where
   find (p i : Nat) : Option d.Node :=
     if p < n.second then
       match i with
-      | 0 => some ⟨p⟩
+      | 0 => some (Internal.node d p)
       | i + 1 => find (after d.index p) i
     else none
 
@@ -388,7 +410,7 @@ termination_by t.size - p
 is given the nodes of the name and of the value. -/
 @[inline] def foldMembers {β : Type} (n : d.Node) (f : β → d.Node → d.Node → Except d.Error β) (x : β) :
     Except d.Error β :=
-  if n.code = kObject then foldMembersFrom d.index (fun x p => f x ⟨p⟩ ⟨p + 2⟩) (n.entry + 2) n.second x
+  if n.code = kObject then foldMembersFrom d.index (fun x p => f x (Internal.node d p) (Internal.node d (p + 2))) (n.entry + 2) n.second x
   else n.wrongType "object"
 
 /-- Whether this node, a string or a name, is `s`. -/
@@ -411,7 +433,7 @@ names demands. An entry 0 stands for "none": it is the root, which is no member.
 /-- The member with this name; `none` if there is none. -/
 def get? (n : d.Node) (name : String) : Except d.Error (Option d.Node) := do
   let p ← n.foldMembers (fun old k v => if k.is name then choose old k v else .ok old) 0
-  return if p = 0 then none else some ⟨p⟩
+  return if p = 0 then none else some (Internal.node d p)
 
 /-- What is at the end of the path; `none` if a name or index on the way does not exist. It is an error if a name is looked
 up in something that is no object, or an index in something that is no array. -/
@@ -461,7 +483,7 @@ object. -/
 def pathTo (d : Doc) (e : Nat) (p : Nat) (path : Array PathSegment) : Nat → Array PathSegment
   | 0 => path
   | fuel + 1 =>
-    let n : d.Node := ⟨p⟩
+    let n : d.Node := Internal.node d p
     if e ≤ p then path
     else if n.code = kArray then
       let (i, q) := child (after d.index) (p + 2) 0 d.index.size
@@ -470,7 +492,7 @@ def pathTo (d : Doc) (e : Nat) (p : Nat) (path : Array PathSegment) : Nat → Ar
       let (_, q) := child (fun q => after d.index (q + 2)) (p + 2) 0 d.index.size
       if e < q + 2 then path
       else
-        let k : d.Node := ⟨q⟩
+        let k : d.Node := Internal.node d q
         let name := (string? d.bytes true (k.start + 1).toUSize k.second).getD ""
         d.pathTo e (q + 2) (path.push (.name name)) fuel
     else path

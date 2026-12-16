@@ -991,6 +991,189 @@ theorem good_ofScientific {m : Nat} (h0 : 0 < m) (x : Int) :
           simp only [Int.neg_neg, Int.toNat_natCast]
           exact this
 
+/-! ## Coefficients of any size -/
+
+/-- As `rounds_nat`, for a mantissa whose last bit stands for what follows, with an exponent. -/
+theorem rounds_rest {Q : Nat} {e : Int} {q : Rat} (hQ : 2 ^ 62 ≤ Q) (h1 : (Q : Rat) < q) (h2 : q < Q + 1) :
+    Rounds (pack (roundWithAccuracy Format.binary64 .positive (Q ||| 1) e .exact)) .positive (q * 2 ^ e) := by
+  have hQ0 : Q ≠ 0 := by omega
+  have hl : 62 ≤ Q.log2 := (Nat.le_log2 hQ0).2 hQ
+  have hN : (Q ||| 1).log2 = Q.log2 := by
+    have e := or_one Q
+    have h3 := Nat.log2_self_le hQ0
+    have h4 := Nat.lt_log2_self (n := Q)
+    rw [Nat.pow_succ] at h4
+    rw [Nat.log2_eq_iff (by omega), Nat.pow_succ]
+    omega
+  have ht : target (Q ||| 1) e = target Q e := by unfold target; rw [hN]
+  have ht2 : e + 10 ≤ target Q e := by unfold target; omega
+  obtain ⟨n, hn⟩ : ∃ n : Nat, target Q e = e + ((n + 2 : Nat) : Int) := ⟨(target Q e - e - 2).toNat, by omega⟩
+  obtain ⟨b1, b2⟩ := target_bounds hn (.inl hQ0) (Rat.le_of_lt h1) h2
+  rw [← ht] at b2
+  have e2 : (target (Q ||| 1) e - e).toNat = n + 2 := by omega
+  obtain ⟨M, h3, h4⟩ := roundWithAccuracy_spec (s := .positive) (m := Q ||| 1) (e := e) (acc := .exact)
+    (y := q / 2 ^ (n + 2)) (by omega) (by rw [e2]; exact ext_rest h1 h2 n) b1 b2
+  have e3 : q / 2 ^ (n + 2) * 2 ^ target (Q ||| 1) e = q * 2 ^ e := by
+    have := two_pow_pos (n + 2)
+    rw [ht, hn, two_zpow_add_nat]; grind
+  rw [e3] at h3
+  exact ⟨M, _, h3, h4⟩
+
+/-- `cutFloat` rounds once. -/
+theorem rounds_cutFloat {q : Nat} {rest : Bool} {k : Int} {A : Rat} (hq : 2 ^ 62 ≤ q ∨ 0 < q ∧ k = 0)
+    (h : rest = false ∧ A = q ∨ rest = true ∧ 2 ^ 62 ≤ q ∧ (q : Rat) < A ∧ A < q + 1) :
+    Rounds (JsonNumber.cutFloat q rest k).toModel .positive (A * 2 ^ (-k)) := by
+  have hq0 : q ≠ 0 := by omega
+  unfold JsonNumber.cutFloat
+  simp only
+  generalize hs : q.log2 - 63 = s
+  have hs0 := Nat.two_pow_pos s
+  have hS : (0 : Rat) < 2 ^ s := two_pow_pos s
+  rw [Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
+  have q1 := Nat.log2_self_le hq0
+  have q2 := Nat.lt_log2_self (n := q)
+  -- the 64 bits that are kept
+  obtain ⟨r, hr⟩ : ∃ r, r = q / 2 ^ s := ⟨_, rfl⟩
+  rw [← hr]
+  have hi : r < 2 ^ 64 := by
+    rw [hr, Nat.div_lt_iff_lt_mul hs0, ← Nat.pow_add]
+    exact Nat.lt_of_lt_of_le q2 (Nat.pow_le_pow_right (by decide) (by omega))
+  have lo : 2 ^ 62 ≤ q → 2 ^ 62 ≤ r := by
+    intro h62
+    rw [hr, Nat.le_div_iff_mul_le hs0, ← Nat.pow_add]
+    have : 62 ≤ q.log2 := (Nat.le_log2 hq0).2 h62
+    exact Nat.le_trans (Nat.pow_le_pow_right (by decide) (by omega)) q1
+  have small : ¬ 2 ^ 62 ≤ q → s = 0 := by
+    intro h62
+    have := (Nat.log2_lt hq0).2 (Nat.not_le.1 h62)
+    omega
+  have hr0 : 0 < r := by
+    by_cases h62 : 2 ^ 62 ≤ q
+    · have := lo h62; omega
+    · rw [small h62, Nat.pow_zero, Nat.div_one] at hr; omega
+  have hdm : r * 2 ^ s + q % 2 ^ s = q := by rw [hr, Nat.mul_comm]; exact Nat.div_add_mod ..
+  have hml := Nat.mod_lt q hs0
+  have hdm' : (r : Rat) * 2 ^ s + (q % 2 ^ s : Nat) = q := by
+    rw [← natCast_two_pow, ← Rat.natCast_mul, ← Rat.natCast_add, hdm]
+  have hml' : ((q % 2 ^ s : Nat) : Rat) + 1 ≤ 2 ^ s := by
+    have := natCast_le.2 (show q % 2 ^ s + 1 ≤ 2 ^ s from hml)
+    rwa [Rat.natCast_add, natCast_two_pow] at this
+  have hm0 : (0 : Rat) ≤ (q % 2 ^ s : Nat) := natCast_le.2 (Nat.zero_le _)
+  obtain ⟨B, hB⟩ : ∃ B : Rat, A = B * 2 ^ s := ⟨A / 2 ^ s, by grind⟩
+  have key : (rest || r * 2 ^ s != q) = false ∧ B = r ∨
+      (rest || r * 2 ^ s != q) = true ∧ 2 ^ 62 ≤ r ∧ (r : Rat) < B ∧ B < r + 1 := by
+    have up : B * 2 ^ s < (r + 1) * 2 ^ s → B < r + 1 := (Rat.mul_lt_mul_right hS).1
+    have dn : (r : Rat) * 2 ^ s < B * 2 ^ s → (r : Rat) < B := (Rat.mul_lt_mul_right hS).1
+    by_cases hz : q % 2 ^ s = 0
+    · have e1 : (r * 2 ^ s != q) = false := by rw [bne_eq_false_iff_eq]; omega
+      have e0 : ((0 : Nat) : Rat) = 0 := rfl
+      rw [hz, e0] at hdm' hml'
+      rcases h with ⟨rfl, hA⟩ | ⟨rfl, h1, h2, h3⟩
+      · refine .inl ⟨by rw [e1]; rfl, ?_⟩
+        have : B * 2 ^ s = r * 2 ^ s := by grind
+        grind
+      · exact .inr ⟨rfl, lo h1, dn (by grind), up (by grind)⟩
+    · have e1 : (r * 2 ^ s != q) = true := by rw [bne_iff_ne]; omega
+      have h62 : 2 ^ 62 ≤ q := by
+        refine Classical.byContradiction fun h62 => hz ?_
+        rw [small h62, Nat.pow_zero, Nat.mod_one]
+      have hm1 : (1 : Rat) ≤ (q % 2 ^ s : Nat) := natCast_le (a := 1).2 (Nat.pos_of_ne_zero hz)
+      refine .inr ⟨by rw [e1, Bool.or_true], lo h62, dn ?_, up ?_⟩
+      · rcases h with ⟨_, hA⟩ | ⟨_, _, h2, h3⟩ <;> grind
+      · rcases h with ⟨_, hA⟩ | ⟨_, _, h2, h3⟩ <;> grind
+  have hval : A * 2 ^ (-k) = B * 2 ^ (-(k - (s : Int))) := by
+    rw [hB, show -(k - (s : Int)) = -k + (s : Nat) by omega, two_zpow_add_nat]; grind
+  rw [hval]
+  generalize (rest || r * 2 ^ s != q) = rest' at key
+  split
+  · next hk => exact rounds_scaled hr0 hi hk.1 hk.2 key
+  · next hk =>
+    have h62 : 2 ^ 62 ≤ q := by
+      refine Classical.byContradiction fun h62 => hk ?_
+      have := small h62
+      have := (hq.resolve_left h62).2
+      omega
+    show Rounds (pack (roundWithAccuracy Format.binary64 .positive (if rest' then r ||| 1 else r) (-(k - (s : Int))) .exact)) _ _
+    rcases key with ⟨rfl, rfl⟩ | ⟨rfl, h1, h2, h3⟩
+    · have := lo h62
+      have hl : 62 ≤ r.log2 := (Nat.le_log2 (by omega)).2 this
+      exact Rounds.exact (m := r) (by unfold target; omega) (by omega)
+    · exact rounds_rest h1 h2 h3
+
+/-- **Any coefficient**: the same rounding as that of the exact number. -/
+theorem good_anyFloat {c : Nat} (hc : 0 < c) (x : Int) :
+    Good (JsonNumber.anyFloat c x).toModel .positive (c * (10 : Rat) ^ x) := by
+  have hc0 : c ≠ 0 := by omega
+  unfold JsonNumber.anyFloat
+  split
+  · next hx =>
+    refine .inl ⟨?_, rfl⟩
+    obtain ⟨n, rfl⟩ : ∃ n : Nat, x = (n : Int) := ⟨x.natAbs, by omega⟩
+    rw [Rat.zpow_natCast, ← natCast_ten_pow, ← Rat.natCast_mul, natCast_le]
+    calc binary64Overflow ≤ 10 ^ 309 := by decide +kernel
+      _ ≤ 10 ^ n := Nat.pow_le_pow_right (by decide) (by omega)
+      _ ≤ c * 10 ^ n := Nat.le_mul_of_pos_left _ hc
+  split
+  · next hx =>
+    obtain ⟨n, rfl⟩ : ∃ n : Nat, x = (n : Int) := ⟨x.natAbs, by omega⟩
+    rw [Rat.zpow_natCast, ← natCast_ten_pow, ← Rat.natCast_mul, Int.toNat_natCast]
+    have := rounds_cutFloat (q := c * 10 ^ n) (rest := false) (k := 0)
+      (.inr ⟨Nat.mul_pos hc (Nat.pow_pos (by decide)), rfl⟩) (.inl ⟨rfl, rfl⟩)
+    rw [show -(0 : Int) = 0 from rfl, Rat.zpow_zero, Rat.mul_one] at this
+    exact this.good
+  · next hx =>
+    split
+    · have := good_ofScientific hc x
+      rwa [decide_eq_true (by omega : x < 0)] at this
+    · apply Rounds.good
+      generalize hn : x.natAbs = n
+      obtain rfl : x = -(n : Int) := by omega
+      rw [ten_zpow_neg]
+      have hP := ten_pow_pos n
+      have eP := natCast_ten_pow n
+      have hp0 : 0 < 10 ^ n := Nat.pow_pos (by decide)
+      have c1 := Nat.log2_self_le hc0
+      have p2 := Nat.lt_log2_self (n := 10 ^ n)
+      generalize 10 ^ n = p at *
+      generalize (10 : Rat) ^ n = P at *
+      subst eP
+      simp only
+      generalize hk : 63 + p.log2 - c.log2 = k
+      rw [Nat.shiftLeft_eq]
+      have lo : 2 ^ 62 ≤ c * 2 ^ k / p := by
+        rw [Nat.le_div_iff_mul_le hp0]
+        calc 2 ^ 62 * p ≤ 2 ^ 62 * 2 ^ (p.log2 + 1) := Nat.mul_le_mul_left _ (Nat.le_of_lt p2)
+          _ = 2 ^ (62 + (p.log2 + 1)) := (Nat.pow_add ..).symm
+          _ ≤ 2 ^ (c.log2 + k) := Nat.pow_le_pow_right (by decide) (by omega)
+          _ = 2 ^ c.log2 * 2 ^ k := Nat.pow_add ..
+          _ ≤ c * 2 ^ k := Nat.mul_le_mul_right _ c1
+      have key := rounds_cutFloat (q := c * 2 ^ k / p) (rest := c * 2 ^ k / p * p != c * 2 ^ k) (k := (k : Int))
+        (A := ((c * 2 ^ k : Nat) : Rat) / p) (.inl lo) (by
+          have hdm := Nat.div_add_mod (c * 2 ^ k) p
+          rw [Nat.mul_comm] at hdm
+          have hml := Nat.mod_lt (c * 2 ^ k) hp0
+          have e := congrArg (Nat.cast (R := Rat)) hdm
+          rw [Rat.natCast_add, Rat.natCast_mul] at e
+          have hf : ((c * 2 ^ k : Nat) : Rat) / p * p = (c * 2 ^ k : Nat) := by grind
+          by_cases h0 : c * 2 ^ k % p = 0
+          · left
+            have e0 : ((0 : Nat) : Rat) = 0 := rfl
+            refine ⟨by simp only [bne_eq_false_iff_eq]; omega, ?_⟩
+            rw [h0, e0] at e
+            grind
+          · right
+            refine ⟨by simp only [bne_iff_ne]; omega, lo, ?_, ?_⟩
+            · have h3 := natCast_lt.2 (Nat.pos_of_ne_zero h0)
+              have e0 : ((0 : Nat) : Rat) = 0 := rfl
+              rw [← Rat.mul_lt_mul_right hP, hf]; grind
+            · have h3 := natCast_lt.2 hml
+              rw [← Rat.mul_lt_mul_right hP, hf]; grind)
+      have e : ((c * 2 ^ k : Nat) : Rat) / p * 2 ^ (-(k : Int)) = c * (1 / p) := by
+        have h3 := two_pow_pos k
+        rw [Rat.natCast_mul, natCast_two_pow, Rat.zpow_neg, Rat.zpow_natCast]
+        grind
+      rwa [e] at key
+
 end JsonLib.Internal
 
 namespace JsonLib
@@ -1009,14 +1192,16 @@ namespace JsonNumber
 
 theorem good_toFloat (n : JsonNumber) (h : n.coeff ≠ 0) :
     Good n.toFloat.toModel (if n.neg then .negative else .positive) (n.coeff * (10 : Rat) ^ n.exp) := by
-  have key : Good (if (n.coeff < 9007199254740992 && n.exp.natAbs ≤ 22) || n.coeff ≥ 18446744073709551616 ||
-      n.exp.natAbs > 250 then Float.ofScientific n.coeff (decide (n.exp < 0)) n.exp.natAbs
-      else nearestFloat n.coeff n.exp).toModel .positive (n.coeff * (10 : Rat) ^ n.exp) := by
+  have key : Good (if n.coeff < 9007199254740992 && n.exp.natAbs ≤ 22 then Float.ofScientific n.coeff (decide (n.exp < 0)) n.exp.natAbs
+      else if n.coeff < 18446744073709551616 && n.exp.natAbs ≤ 250 then nearestFloat n.coeff n.exp
+      else anyFloat n.coeff n.exp).toModel .positive (n.coeff * (10 : Rat) ^ n.exp) := by
     split
     · exact good_ofScientific (by omega) _
+    split
     · next hc =>
-      simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, not_or] at hc
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
       exact (rounds_nearestFloat (by omega) (by omega) (by omega)).good
+    · exact good_anyFloat (by omega) _
   unfold toFloat
   simp only
   cases n.neg with

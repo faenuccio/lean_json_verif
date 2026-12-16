@@ -99,6 +99,9 @@ def stream (j : Json) (o : WriteOptions) : Nat :=
     return (← buffer.get).data.size) with
   | .ok n => n | .error _ => 0
 
+def canonicalSize (j : Json) : Nat := match j.writeCanonical with
+  | .ok s => s.utf8ByteSize | .error e => errorSize e
+
 /-- For each text: what can be done with its tree. -/
 def trees : List Case := texts.flatMap fun (t, text) =>
   let tree (name : String) (f : Json → Nat) : Case := case s!"{name}: {t}" (fun n => treeOf (text n)) f
@@ -106,7 +109,7 @@ def trees : List Case := texts.flatMap fun (t, text) =>
    tree "write, indented" fun j => (j.write { layout := .indent 0, asciiOnly := true }).utf8ByteSize,
    tree "writeBytes" fun j => j.writeBytes.size,
    tree "writeTo" fun j => stream j {},
-   tree "writeCanonical" fun j => match j.writeCanonical with | .ok s => s.utf8ByteSize | .error e => errorSize e,
+   tree "writeCanonical" canonicalSize,
    tree "hash" fun j => (hash j).toNat,
    tree "toLean" fun j => match j.toLean with | .arr es => es.size | .obj m => m.size | _ => 0,
    tree "ofLean after toLean" fun j => (Json.ofLean j.toLean).members.size,
@@ -131,7 +134,7 @@ def documents : List Case := texts.flatMap fun (t, text) =>
    node "units?" fun d => size Array.size d.root.units?,
    node "source" fun d => d.root.source.size,
    node "locate the last entry" fun d =>
-     errorSize (Doc.Error.locate (d := d) ⟨⟨d.index.size - 2⟩, .loneSurrogate⟩)]
+     errorSize (Doc.Error.locate (d := d) ⟨Internal.node d (d.index.size - 2), .loneSurrogate⟩)]
 
 /-! ## Derived readers and writers -/
 
@@ -235,6 +238,10 @@ def others : List Case :=
   let rest : String := "\"name\":\"n\",\"price\":1}"
   let shallow (c : Case) : Case := { c with size := 100 }
   let object (n : Nat) : Json := treeOf ("{" ++ list n (fun i => s!"\"{i}\":{i}") ++ "}")
+  let toFloat (name : String) (text : Nat → String) : Case :=
+    case s!"toFloat: {name}" (fun n => treeOf (text n)) fun | .num x => x.toFloat.toBits.toNat | _ => 0
+  let canonical (name : String) (text : Nat → String) : Case :=
+    case s!"writeCanonical: {name}" (fun n => treeOf (text n)) canonicalSize
   [typed "Array Nat" (Array Nat) Array.size fun n => array n toString,
    typed "Array Nat, last one wrong" (Array Nat) Array.size fun n => array n fun i => if i + 1 = n then "-1" else "1",
    typed "List Float" (List Float) List.length fun n => array n fun i => s!"{i}.5",
@@ -274,6 +281,15 @@ def others : List Case :=
      fun (j, path) => (j.modify path fun _ => .null).elim 0 fun j => (j.find? path).isSome.toNat,
    case "compare, long numbers" (fun n => (treeOf ("".pushn '7' n), treeOf ("".pushn '7' n ++ "1e-1")))
      fun | (.num x, .num y) => if x < y then 1 else 2 | _ => 0,
+   toFloat "an integer of many digits" fun n => "".pushn '7' n,
+   toFloat "many digits, number near 1" fun n => "".pushn '7' n ++ s!"e-{n}",
+   toFloat "many digits, number near 0" fun n => "".pushn '7' n ++ s!"e-{n + 320}",
+   toFloat "many digits after the point" fun n => "0." ++ "".pushn '0' n ++ "".pushn '7' n,
+   toFloat "a large negative exponent" fun n => s!"7e-{n}",
+   typed "Array Float, 50 digits each" (Array Float) Array.size fun n => array n fun i => "".pushn '7' 45 ++ s!"{i}",
+   canonical "an integer of many digits" fun n => "".pushn '7' n,
+   canonical "many digits, number near 1" fun n => "".pushn '7' n ++ s!"e-{n}",
+   canonical "numbers of 50 digits" fun n => array n fun _ => "9007199254740992" ++ "".pushn '0' 34,
    case "long number" (fun n => "0." ++ "".pushn '7' n ++ "e5") fun s => (treeOf s).write.utf8ByteSize]
 
 def cases : List Case := parsing ++ trees ++ documents ++ pieces ++ lineCases ++ others

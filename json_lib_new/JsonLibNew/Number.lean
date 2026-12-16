@@ -95,13 +95,39 @@ def nearestFloat (c : Nat) (x : Int) : Float :=
       let q := a >>> k
       scaled q (q <<< k != a) (-(k : Int))
 
-/-- The nearest floating-point number. -/
+/-- The float nearest to `q · 2^(-k)`, or to a number slightly above it if `rest` is true. Here `q` can be of any size from
+2^62 on, or smaller if `k` is 0 and `rest` false: it is cut to 64 bits at once. -/
+def cutFloat (q : Nat) (rest : Bool) (k : Int) : Float :=
+  let s := q.log2 - 63
+  let r := q >>> s
+  let rest := rest || r <<< s != q
+  let k := k - s
+  if -900 ≤ k ∧ k ≤ 900 then scaled r rest k
+  else
+    -- near the ends of the range, where `scaled` would round twice
+    open Float.Model in
+    .ofModel (.pack (.roundWithAccuracy .binary64 .positive (if rest then r ||| 1 else r) (-k) .exact))
+
+/-- The float nearest to `c · 10^x`, for `c ≠ 0` of any size. The same as `Float.ofScientific`, which needs time that grows with
+the square of the number of digits. -/
+def anyFloat (c : Nat) (x : Int) : Float :=
+  if 308 < x then Float.inf
+  else if 0 ≤ x then cutFloat (c * 10 ^ x.toNat) false 0
+  else if x < -(2048 + c.log2 : Int) then Float.ofScientific c true x.natAbs     -- 0, at once
+  else
+    let p := 10 ^ x.natAbs
+    let k := 63 + p.log2 - c.log2
+    let a := c <<< k
+    let q := a / p
+    cutFloat q (q * p != a) k
+
+/-- The nearest floating-point number. The time grows little faster than the number of digits, whatever the exponent. -/
 def toFloat (n : JsonNumber) : Float :=
   let e := n.exp.natAbs
   let x :=
-    if (n.coeff < 9007199254740992 && e ≤ 22) || n.coeff ≥ 18446744073709551616 || e > 250 then
-      Float.ofScientific n.coeff (decide (n.exp < 0)) e
-    else nearestFloat n.coeff n.exp
+    if n.coeff < 9007199254740992 && e ≤ 22 then Float.ofScientific n.coeff (decide (n.exp < 0)) e
+    else if n.coeff < 18446744073709551616 && e ≤ 250 then nearestFloat n.coeff n.exp
+    else anyFloat n.coeff n.exp
   if n.neg then -x else x
 
 /-- The coefficient with its sign. -/

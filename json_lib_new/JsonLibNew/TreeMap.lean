@@ -28,7 +28,7 @@ repeated names decides between this value and an earlier one. -/
 /-- Decode the value with the entry `p`, for the key `k`. -/
 @[inline] def decodeMember {α : Type} [FromJson α] (d : Doc) (m : Std.TreeMap String α) (k : String) (p : Nat) :
     Except d.Error (Std.TreeMap String α) :=
-  match FromJson.read (d := d) ⟨p⟩ with
+  match FromJson.read (d := d) (Internal.node d p) with
   | .ok x => .ok (m.insert k x)
   | .error e => .error e
 
