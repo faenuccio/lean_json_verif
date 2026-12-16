@@ -1,5 +1,5 @@
 /-
-# Completeness of the decision procedure, decidability, and unambiguity of the strict grammar
+# Completeness of the decision procedure, decidability, and uniqueness of strict values
 
 Every JSON text according to the grammar of RFC 8259 (Request for Comments 8259, whose grammar
 is written in Augmented Backus–Naur Form, ABNF) as formalised in `JsonSpec.Grammar` is accepted
@@ -7,8 +7,8 @@ by the checker of `JsonSpec.Decide`: `JsonText m L cs v → ∃ v', check m L cs
 (`check_complete`); in `strict` mode the checker returns exactly the denoted value, `v' = v`.
 Together with the soundness theorems of `JsonSpec.Sound` this makes `check` a decision
 procedure for `IsJsonText` and for `∃ v, JsonText m L cs v`, whence the `Decidable` instances at
-the end of the file, and it proves theorem **S1**: the strict grammar is unambiguous
-(`JsonText.strict_unique`).
+the end of the file, and it proves that a text denotes at most one value in strict mode
+(`JsonText.strict_unique_eq`).
 
 The proofs are by induction on the derivation. The checker reads literals and digit runs
 greedily, so each completeness lemma assumes that the text after the production is `Delimited`
@@ -809,7 +809,7 @@ theorem check_eq_of_strict {L : Limits} {cs : List Char} {v : Value}
   obtain ⟨v', hv', hs⟩ := check_complete h
   rw [hv', hs rfl]
 
-/-- **S5** (decidability). `check` in `liberal` mode decides whether a text is a JSON text of
+/-- Decidability: `check` in `liberal` mode decides whether a text is a JSON text of
 RFC 8259 within the limits `L`. -/
 theorem isSome_check_iff {L : Limits} {cs : List Char} :
     (check .liberal L cs).isSome ↔ IsJsonText L cs := by
@@ -819,7 +819,7 @@ theorem isSome_check_iff {L : Limits} {cs : List Char} :
     obtain ⟨v', hv', -⟩ := check_complete hv
     rw [hv']; rfl
 
-/-- **S5** (decidability). `check` in mode `m` decides whether a text is a JSON text in mode `m`
+/-- Decidability: `check` in mode `m` decides whether a text is a JSON text in mode `m`
 within the limits `L`. -/
 theorem isSome_check_iff_exists {m : Mode} {L : Limits} {cs : List Char} :
     (check m L cs).isSome ↔ ∃ v, JsonText m L cs v := by
@@ -842,9 +842,14 @@ instance decidableExistsJsonText (m : Mode) (L : Limits) (cs : List Char) :
     Decidable (∃ v, JsonText m L cs v) :=
   decidable_of_iff _ isSome_check_iff_exists
 
-/-! ## S1: the strict grammar is unambiguous -/
+/-! ## A text denotes at most one value in strict mode
 
-/-- **S1** (exact form). A strict derivation determines the value: two strict derivations of the
+This is uniqueness of the value and not of the derivation: the grammar of the RFC is ambiguous in
+the usual sense, since the space of the text ` []` belongs either to the first `ws` of `JSON-text`
+or to that of `begin-array`, and both derivations are strict. All derivations of a text give the
+same value. -/
+
+/-- A strict derivation determines the value: two strict derivations of the
 same text denote the same value (both are the value computed by the checker). -/
 theorem JsonText.strict_unique_eq {L : Limits} {cs : List Char} {v₁ v₂ : Value}
     (h₁ : JsonText .strict L cs v₁) (h₂ : JsonText .strict L cs v₂) : v₁ = v₂ := by
@@ -853,8 +858,7 @@ theorem JsonText.strict_unique_eq {L : Limits} {cs : List Char} {v₁ v₂ : Val
   rw [e₁] at e₂
   exact Option.some.inj e₂
 
-/-- **S1.** The strict grammar is unambiguous: a strict derivation determines the value up to
-`Value.Equiv`. -/
+/-- The weaker form of `JsonText.strict_unique_eq` with `Value.Equiv` in place of equality. -/
 theorem JsonText.strict_unique {L : Limits} {cs : List Char} {v₁ v₂ : Value}
     (h₁ : JsonText .strict L cs v₁) (h₂ : JsonText .strict L cs v₂) : Value.Equiv v₁ v₂ :=
   (JsonText.strict_unique_eq h₁ h₂) ▸ Value.Equiv.refl v₁

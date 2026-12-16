@@ -14,14 +14,17 @@ plus = %x2B                ; +
 zero = %x30                ; 0
 ```
 
-"An implementation may set limits on the range and precision of numbers accepted." (§6) The
-relation `NumberText L cs d` takes the limits `L` as a parameter (see `JsonSpec.Basic`).
+"This specification allows implementations to set limits on the range and precision of numbers
+accepted." (§6) The relation `NumberText L cs d` takes the limits `L` as a parameter (see
+`JsonSpec.Basic`).
 
 The decimal denoted by the text `[-] I [. F] [e ±X]` has mantissa `±(digits of I followed by
 those of F)` and scale `|F|`, shifted by the exponent: `e−X` increases the scale by `X`; `e+X`
 with `X ≤ |F|` decreases it by `X`; `e+X` with `X > |F|` multiplies the mantissa by
 `10^(X − |F|)` and makes the scale `0`. Every other representative differs from this one by
-`Decimal.Equiv` only.
+`Decimal.Equiv` only. The minus sign of a zero has no effect: `-0` denotes the decimal `⟨0, 0⟩`, as
+`0` does, since the mantissa is an integer and `-0 = 0`. (The RFC does not mention `-0` apart from
+admitting it; software that keeps a negative zero distinguishes what is here one number.)
 -/
 module
 
@@ -71,10 +74,13 @@ the following are true: the character list `cs` is a `number` production of RFC 
 fraction and exponent respect the limits `L`, and the decimal `d` is the value denoted by that
 text, computed by `Decimal.ofParts` from its sign, integer digits, fraction digits and exponent
 as described in the header of this file. If `cs` is not a well-formed number text, then
-`NumberText L cs d` is false for every `d`. If it is well-formed, then it holds for exactly one
-`d`, namely the representative whose mantissa is the digit string of the text; it does not hold
-for the other decimals equivalent to it under `Decimal.Equiv` (thus `NumberText L "1.0" ⟨10, 1⟩`
-holds whereas `NumberText L "1.0" ⟨1, 0⟩` does not). The relation is therefore the graph of a
+`NumberText L cs d` is false for every `d`. If it is well-formed and within the limits, then it
+holds for exactly one `d`, the representative that `Decimal.ofParts` computes. The mantissa of that
+decimal is the digit string of the text, with its sign, unless the exponent is positive and exceeds
+the number of fraction digits; it then has the zeros that the exponent calls for as well (`1e3`
+denotes `⟨1000, 0⟩`). The relation does not hold for the other decimals equivalent to this one
+under `Decimal.Equiv`: without limits `1.0` denotes `⟨10, 1⟩` and not `⟨1, 0⟩`. (Under limits with
+`maxFrac = some 0` the text `1.0` denotes nothing.) The relation is therefore the graph of a
 partial function from texts to decimals; uniqueness of `d` is the theorem `NumberText.unique`
 in `JsonSpec.Complete`, and the decision procedure `checkNumber` of `JsonSpec.Decide`
 computes that function.
@@ -102,7 +108,7 @@ inductive NumberText (L : Limits) : List Char → Decimal → Prop
       NumberText L ((if neg then ['-'] else []) ++ int ++ fracPart ++ expPart)
         (Decimal.ofParts neg int frac exp)
 
-/-- Weakening of the limits (S4 at the level of numbers). -/
+/-- A number text within the limits `L` is one, with the same value, within any weaker limits. -/
 theorem NumberText.weaken {L L' : Limits} (hL : Limits.Weaker L L') {cs : List Char}
     {d : Decimal} (h : NumberText L cs d) : NumberText L' cs d := by
   cases h with

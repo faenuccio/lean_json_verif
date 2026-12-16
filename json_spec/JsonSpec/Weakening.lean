@@ -1,8 +1,9 @@
 /-
 # Weakening of the mode and of the limits
 
-Theorem S0: every strict derivation is a liberal derivation. Theorem S4: every derivation within
-the limits `L` is a derivation within any weaker limits, in particular within no limits at all.
+Every strict derivation is a liberal derivation (`JsonText.liberal_of_strict`), and every derivation
+within the limits `L` is a derivation within any weaker limits, in particular within no limits at
+all (`JsonText.of_limits`).
 Both are instances of `ValueText.weaken`.
 -/
 module
@@ -50,12 +51,12 @@ theorem JsonText.weaken {m m' : Mode} {L L' : Limits} (hm : Mode.Le m m')
   obtain ⟨w₁, body, w₂, hw₁, hw₂, hcs, hb⟩ := h
   exact ⟨w₁, body, w₂, hw₁, hw₂, hcs, hb.weaken hm hL⟩
 
-/-- **S0.** Every strict derivation is a liberal derivation. -/
+/-- Every strict derivation is a liberal derivation. -/
 theorem JsonText.liberal_of_strict {L : Limits} {cs : List Char} {v : Value}
     (h : JsonText .strict L cs v) : JsonText .liberal L cs v :=
   h.weaken (by simp [Mode.Le]) (Limits.Weaker.refl L)
 
-/-- **S4.** A JSON text within the limits `L` is a JSON text of RFC 8259 (without limits). -/
+/-- A JSON text within the limits `L` is a JSON text of RFC 8259 (without limits). -/
 theorem JsonText.of_limits {m : Mode} {L : Limits} {cs : List Char} {v : Value}
     (h : JsonText m L cs v) : JsonText m Limits.none cs v :=
   h.weaken (Mode.Le.refl m) (Limits.weaker_none L)

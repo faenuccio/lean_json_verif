@@ -44,7 +44,7 @@ to verify a different JSON library without change.
 Since the specification is the part that must be believed rather than proved, the only means of
 gaining confidence in it is to confront it with an external authority. The modules
 `JsonSpec.Tests.*` do this. Their corpus is the `test_parsing` directory of the
-JSONTestSuite, three hundred and twenty files whose names begin with `y_` for texts that every
+JSONTestSuite, three hundred and eighteen files whose names begin with `y_` for texts that every
 conforming parser must accept, `n_` for texts it must reject, and `i_` for texts whose treatment
 the RFC leaves to the implementation. A command in `Command.lean` reads the directory at
 elaboration time and generates one theorem per file, stating that the text is, or is not, a JSON

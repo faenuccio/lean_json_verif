@@ -38,10 +38,10 @@ derives, writes some zeros as `0.e-N`, which is not JSON; JsonLib prints them as
 of the repository.
 
 On the side of the specification alone, [`JsonSpec/README.md`](../json_spec/JsonSpec/README.md)
-in the package `JsonSpec` records the results S0 to S5, among them S1, the unambiguity of the
-strict grammar, and S5, the decidability of validity, which rests on the soundness and
-completeness of the checker; both are proved in that package, which also holds the theorems
-about the JSONTestSuite corpus.
+in the package `JsonSpec` records the theorems about the grammar, among them that it admits the same
+texts as the grammar of the RFC, that a text denotes at most one value in strict mode, and that
+validity is decidable, which rests on the soundness and completeness of the checker. They are proved
+in that package, which also holds the theorems about the JSONTestSuite corpus.
 
 All these theorems depend only on the standard axioms `propext`, `Classical.choice` and
 `Quot.sound`; there is no `sorry` anywhere in the packages and no use of `native_decide`.
