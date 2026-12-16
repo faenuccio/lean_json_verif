@@ -43,6 +43,15 @@ def field (n : d.Node) (α : Type) [FromJson α] (name : String) : d.Decode α :
 @[inline] def readArray (n : d.Node) (α : Type) [FromJson α] : d.Decode (Array α) := fun z =>
   n.foldElems (fun xs m => match FromJson.read m z with | .ok x => .ok (xs.push x) | .error e => .error e) #[]
 
+/-- JSON has no numbers for the infinities and NaN ("not a number"); strings stand for them. -/
+def floatNamed? (n : d.Node) : Option Float :=
+  if n.code = Internal.kString then
+    if n.is "Infinity" then some Float.inf
+    else if n.is "-Infinity" then some (-Float.inf)
+    else if n.is "NaN" then some Float.nan
+    else none
+  else none
+
 end Doc.Node
 
 /-! ## Instances -/
@@ -51,7 +60,11 @@ end Doc.Node
 @[always_inline] instance : FromJson String := ⟨fun n _ => n.str?, none⟩
 @[always_inline] instance : FromJson Nat := ⟨fun n => n.nat?, none⟩
 @[always_inline] instance : FromJson Int := ⟨fun n => n.int?, none⟩
-@[always_inline] instance : FromJson Float := ⟨fun n _ => n.float?, none⟩
+/-- A number, or one of the strings `"Infinity"`, `"-Infinity"` and `"NaN"`. The accessor `float?` takes only numbers. -/
+@[always_inline] instance : FromJson Float where
+  read n _ := match n.float? with
+    | .ok x => .ok x
+    | .error e => match n.floatNamed? with | some x => .ok x | none => .error e
 @[always_inline] instance : FromJson JsonNumber := ⟨fun n _ => n.num?, none⟩
 @[always_inline] instance : FromJson Json := ⟨fun n _ => n.toJson, none⟩
 

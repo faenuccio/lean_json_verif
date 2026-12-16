@@ -142,7 +142,10 @@ instance : FromJsonSpec Int64 where
   reads_ok h := (read_int64_ok h).1
   reads_exists h := fun ⟨x, hx⟩ => ⟨x, (read_int64_ok h).2 hx⟩
 
-/-- `f` is the float for the number `x`: `x` rounded as the specification says, or an infinity beyond the range. -/
+/-- `f` is the float for the number `x`: `x` rounded as the specification says, or an infinity beyond the range.
+
+This does not say which of the two zeros `f` is, since `floatValue` is 0 for both. A number that is 0 gives `0.0`, also
+if it is written `-0.0` (`JsonNumber.toFloat_zero`); a negative number that is rounded to zero gives `-0.0`. -/
 @[expose] def IsFloatOf (x : Decimal) (f : Float) : Prop :=
   (x.InBinary64Range → ∃ x', RoundsToBinary64 x x' ∧ floatValue f = some x'.toRat) ∧
     (¬ x.InBinary64Range → f = if x.coefficient < 0 then -Float.inf else Float.inf)
@@ -159,20 +162,71 @@ theorem JsonNumber.isFloatOf (y : JsonNumber) : IsFloatOf y.decimal y.toFloat :=
     | true => simp only [hn, Bool.true_eq_false, false_and, or_false] at this; simp only [ite_true, iff_true]; omega
   simp only [e]
 
-instance : FromJsonSpec Float where
-  Means _ _ c f := ∃ x, c = .number x ∧ IsFloatOf x f
-  reads_ok {d n c} h {z f} hf := by
-    have hf : n.float? = .ok f := hf
-    unfold Doc.Node.float? at hf
+/-- `JsonNumber` has one zero, and its float is the positive one. -/
+theorem JsonNumber.toFloat_zero : JsonNumber.zero.toFloat = Float.ofBits 0 := by
+  have h : ∀ a b : Float, a.toBits = b.toBits → a = b := fun ⟨⟨_, _⟩⟩ ⟨⟨_, _⟩⟩ h => by cases h; rfl
+  exact h _ _ (by decide +kernel)
+
+/-- `f` is the infinity, or NaN ("not a number"), for which the string `s` stands. -/
+@[expose] def IsFloatNamed (s : String) (f : Float) : Prop :=
+  s = "Infinity" ∧ f = Float.inf ∨ s = "-Infinity" ∧ f = -Float.inf ∨ s = "NaN" ∧ f = Float.nan
+
+theorem Doc.Node.Says.floatNamed? {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {f : Float} :
+    n.floatNamed? = some f ↔ ∃ us s, c = .string us ∧ d.options.text us = some s ∧ IsFloatNamed s f := by
+  unfold Doc.Node.floatNamed?
+  cases c with
+  | string us =>
+    have hs := h.saysString
+    rw [ite_eq_left hs.code]
+    have e : ∀ s, n.is s = true ↔ d.options.text us = some s := fun s => hs.is
+    simp only [e, IsFloatNamed, Content.string.injEq]
+    constructor
+    · intro h'
+      split at h'
+      · next h1 => cases h'; exact ⟨us, _, rfl, h1, .inl ⟨rfl, rfl⟩⟩
+      split at h'
+      · next h1 => cases h'; exact ⟨us, _, rfl, h1, .inr (.inl ⟨rfl, rfl⟩)⟩
+      split at h'
+      · next h1 => cases h'; exact ⟨us, _, rfl, h1, .inr (.inr ⟨rfl, rfl⟩)⟩
+      · cases h'
+    · rintro ⟨_, s, rfl, h1, ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩⟩ <;> rw [h1] <;> simp
+  | bool b => cases b <;> simp [h.code, codeOf, kTrue, kFalse, kString]
+  | _ => simp [h.code, codeOf, kNumber, kString, kArray, kObject, kNull]
+
+theorem Doc.Node.Says.float?_ok {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {f : Float} :
+    n.float? = .ok f ↔ ∃ y : JsonNumber, c = .number y.decimal ∧ f = y.toFloat := by
+  unfold Doc.Node.float?
+  constructor
+  · intro hf
     split at hf
-    · next y hy => cases hf; exact ⟨_, h.num?_ok.1 hy, y.isFloatOf⟩
+    · next y hy => cases hf; exact ⟨y, h.num?_ok.1 hy, rfl⟩
     · cases hf
+  · rintro ⟨y, hy, rfl⟩
+    rw [h.num?_ok.2 hy]
+
+/-- A number gives its float; three strings give the infinities and NaN. -/
+instance : FromJsonSpec Float where
+  Means o _ c f := (∃ x, c = .number x ∧ IsFloatOf x f) ∨
+    ∃ us s, c = .string us ∧ o.text us = some s ∧ IsFloatNamed s f
+  reads_ok {d n c} h {z f} hf := by
+    simp only [FromJson.read] at hf
+    split at hf
+    · next y hy =>
+      cases hf
+      obtain ⟨y, hc, rfl⟩ := h.float?_ok.1 hy
+      exact .inl ⟨_, hc, y.isFloatOf⟩
+    · split at hf
+      · next y hy => cases hf; exact .inr (h.floatNamed?.1 hy)
+      · cases hf
   reads_exists {d n c} h {z} := by
-    rintro ⟨_, x, rfl, _⟩
-    obtain ⟨y, hy, _⟩ := h.number
-    refine ⟨y.toFloat, ?_⟩
-    show n.float? = _
-    rw [Doc.Node.float?, hy]
+    simp only [FromJson.read]
+    rintro ⟨f, ⟨x, rfl, _⟩ | hf⟩
+    · obtain ⟨y, hy, rfl⟩ := h.number
+      exact ⟨y.toFloat, by rw [h.float?_ok.2 ⟨y, rfl, rfl⟩]⟩
+    · have hf := h.floatNamed?.2 hf
+      cases n.float? with
+      | ok x => exact ⟨x, rfl⟩
+      | error e => exact ⟨f, by rw [hf]⟩
 
 /-- The tree is the value that the options give to the content, up to the order of members. -/
 instance : FromJsonSpec Json where

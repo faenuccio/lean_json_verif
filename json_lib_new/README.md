@@ -63,7 +63,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * Conversions of a `JsonNumber`: `toInt?`, `toNat?`, `toRat`, the forms with a limit, `toUInt64?`, `toInt64?`.
 * `toFloat` and `float?`: the result is the number rounded to the nearest float, with two nearest the even one, and an
   infinity beyond the range (`toFloat_rounds`, `toFloat_overflow`). The theorem is about the model of `Float` in Lean's
-  core library; that compiled code agrees with it is trusted.
+  core library; that compiled code agrees with it is trusted. The reader of `Float` also takes the strings `"Infinity"`,
+  `"-Infinity"` and `"NaN"`.
 * Typed reading: `FromJsonSpec α` says for each type of the library which data are right for which content, and contains
   the proof that the reader returns only these, and returns one wherever there is one. `fromBytes?_ok`,
   `fromBytes?_exists`, and the same for `fromString?`, say it for a text; `Says.field_ok`, `Says.field_exists` for `field`.

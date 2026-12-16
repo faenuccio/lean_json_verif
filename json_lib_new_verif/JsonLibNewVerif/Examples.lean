@@ -133,6 +133,15 @@ def servers (s : String) (z : Option Nat := none) : String :=
 #guard servers "[{\"host\":\"a\",\"port\":1e5}]" (some 4) = "[0].port: more than 4 zeros to write out"
 #guard servers "[{\"host\":\"a\"" = "line 1, column 13: expected ',' or '}', found the end of the text"
 
+def floats (s : String) : String :=
+  match fromString? (List Float) s with
+  | .ok xs => toString (xs.map Float.toBits)
+  | .error e => toString e
+
+#guard floats "[\"Infinity\",\"-\\u0049nfinity\",\"NaN\",0,-0.0,-1e-400,1e400]" =
+  toString ([Float.inf, -Float.inf, Float.nan, 0.0, 0.0, -0.0, Float.inf].map Float.toBits)
+#guard floats "[1,\"infinity\"]" = "[1]: expected number, found string"
+
 /-! ## Nodes -/
 
 def at? (s : String) (path : Array PathSegment) : Option String := do
