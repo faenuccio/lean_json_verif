@@ -12,4 +12,6 @@ public import JsonLibNewVerif.Strings
 public import JsonLibNewVerif.Number
 public import JsonLibNewVerif.Digits
 public import JsonLibNewVerif.Numbers
+public import JsonLibNewVerif.Tree
+public import JsonLibNewVerif.Build
 public import JsonLibNewVerif.Examples
