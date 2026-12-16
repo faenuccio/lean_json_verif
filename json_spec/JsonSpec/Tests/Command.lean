@@ -63,7 +63,7 @@ def declNameOf (fileName : String) : Name :=
   `JsonSpec.Tests ++ Name.mkSimple ((System.FilePath.mk fileName).fileStem.getD fileName)
 
 /-- Resolve the directory named in the command: first relative to the directory of the source
-file being elaborated (so that `"corpus"` names the directory next to the part modules whatever
+file being elaborated (so that `"corpus"` names the directory next to `Corpus.lean` whatever
 the current directory is: under `lake build` of this package, under the build of a package that
 depends on it, or in the editor), then relative to the current directory. -/
 def resolveDir (dir : String) : CommandElabM System.FilePath := do

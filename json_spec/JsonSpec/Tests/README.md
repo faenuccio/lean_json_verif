@@ -48,8 +48,9 @@ The script shallow-clones the repository into a temporary directory, replaces th
 of `corpus/`, copies `LICENSE`, writes `SOURCE.txt` and removes the clone. After a refetch, remove
 `.lake/build`, since Lake does not see that the modules depend on the files of the corpus, build
 again with `lake build --wfail`. The command warns of an `i_` file without an entry in `Expected.lean`, of
-an entry without a file, of a new file that is too large, and of any file other than `LICENSE` and
-`SOURCE.txt` whose name does not end in `.json`. If the number of theorems has changed, correct it in
+an entry without a file, and of any file other than `LICENSE` and
+`SOURCE.txt` whose name does not end in `.json`. It stops at a new file that is too long to be written out, and if one
+of the two long files has changed. If the number of theorems has changed, correct it in
 `.github/workflows/lean_action_ci.yml` and here.
 
 ## The implementation-defined files (`Expected.lean`)
@@ -106,11 +107,12 @@ The command
 
 ```lean
 json_spec_tests "corpus" <proof>
+  | "<file>" = <bytes> := <proof>
 ```
 
-runs at elaboration time. It lists the `.json` files of the
+runs at elaboration time, in `Corpus.lean`. It lists the `.json` files of the
 directory (sorted by name; the path is resolved relative to the directory of the source file, so
-that `"corpus"` names the directory next to the part modules whatever the current directory is,
+that `"corpus"` names the directory next to the module whatever the current directory is,
 or else relative to the current directory), reads each
 file as bytes, looks up the expectation, and elaborates
 
@@ -122,86 +124,50 @@ where `<stem>` is the file name without `.json`, taken verbatim as one name comp
 of letters, digits and `_` give ordinary names (`JsonSpec.Tests.y_array_empty`); the others are
 written with guillemets (`JsonSpec.Tests.«n_number_1.0e-»`). The bytes are embedded as a list
 of numerals: the theorem for the file `y_array_empty.json` is about `[0x5B, 0x5D]`. Its docstring shows the
-text, `[]`, so that one sees it in an editor.
+text, `[]`, so that one sees it in an editor. The lines beginning with `|` are for files with a proof of their own
+(see below).
 
 Two summary declarations are generated as well:
 
 * `JsonSpec.Tests.corpus : List (String × List UInt8 × Bool)`, the `(file name, bytes, expected)` triples
-  of every tested file (and `JsonSpec.Tests.strictCorpus` for the cases of the strict reading);
+  of every file (and `JsonSpec.Tests.strictCorpus` for the cases of the strict reading);
 * `theorem JsonSpec.Tests.all_cases : ∀ p ∈ JsonSpec.Tests.corpus,
   (JsonSpec.IsJsonBytes p.2.1 ↔ p.2.2 = true)` (and
-  `all_cases_strict`), which certify the whole table at once.
+  `all_cases_strict`), which certify the whole table at once. They are put together from the theorems of the files.
 
-The command logs one line per skipped file and one summary line (number of files, of theorems,
-of skipped files, of files without expectation); a file with an unknown expectation produces a
-warning and no theorem.
+The command logs one summary line (number of files, of theorems, of files without expectation); a file with an unknown
+expectation produces a warning and no theorem.
 
-The corpus is divided over sixteen modules, so that they can be built at the same time,
-`Part1.lean` to `Part16.lean`, each invoking
+The current corpus (commit in `corpus/SOURCE.txt`) has 318 files: 318 theorems on validity and
+22 on the strict reading, none without expectation.
 
-```lean
-json_spec_tests part k of 16 "corpus" <proof>
-```
+## The proofs
 
-which generates the theorems of the tested files whose index in the sorted list is congruent to
-`k − 1` modulo 16, together with summary declarations named `corpus_k`, `strictCorpus_k`,
-`all_cases_k` and `all_cases_strict_k`; the parts together cover the corpus exactly once, the
-files set apart as heavy excepted (see below). The root module `Tests.lean` then defines
-`corpus` and `strictCorpus` as the concatenation of the parts' lists and proves `all_cases` and
-`all_cases_strict` from the parts' theorems by list reasoning alone, so that the statements
-above are unchanged. The theorem of a given file lives in the part its index falls in, under its
-name `JsonSpec.Tests.<stem>` regardless of the part. With the corpus so divided, the library
-builds in seconds on a few cores. A part needs about 0.1 GB of memory of its own; the whole
-corpus in one module would need 0.4 GB.
+The general proof is `by decide +kernel`: the kernel evaluates `JsonSpec.checkBytes` or `JsonSpec.evaluateBytes`.
+That this decides the statements is the content of `JsonSpec.Proofs.Sound`, `JsonSpec.Proofs.Complete` and
+`JsonSpec.Proofs.Bytes` (see `JsonSpec/README.md` in the package directory `json_spec`). Plain `decide` would have the
+elaborator evaluate them as well. The limit `maxRecDepth` is raised, since the evaluation recurses once per byte of the
+file. The whole corpus takes about three seconds and 0.2 GB of memory beyond the imported files.
 
-The current corpus (commit in `corpus/SOURCE.txt`) has 318 files: 316 theorems on validity,
-22 on the strict reading, two files skipped as too large (see below), none without expectation. Two of
-the 338 theorems, those of the one file set apart as heavy, are
-in `Deep.lean` rather than in the parts.
+Three files consist of many brackets. Their theorems are proved in [`Brackets.lean`](Brackets.lean) by induction, for
+every number of repetitions:
 
-## The file set apart as heavy (`Deep.lean`)
+| File | Content | Theorem |
+|---|---|---|
+| `i_structure_500_nested_arrays.json` | 500 × `[`, 500 × `]` | `isJsonBytes_nested`, `strictBytes_nested` |
+| `n_structure_100000_opening_arrays.json` | 100 000 × `[` | `not_isJsonBytes_openArrays` |
+| `n_structure_open_array_object.json` | 50 000 × `[{"":`, and a line end | `not_isJsonBytes_openArrayObjects` |
 
-`i_structure_500_nested_arrays.json` — five hundred nested arrays, a thousand characters — makes
-`decide` evaluate the checker to depth five hundred in the kernel, which takes 16.5 GB of memory
-and four and a half minutes on sixteen cores, whereas the other 336 theorems together need 0.4 GB;
-it exceeds the memory of the runners of GitHub Actions. Its two theorems
-(`JsonSpec.Tests.i_structure_500_nested_arrays` and `…_strict`, both affirmative) are therefore
-generated in `Deep.lean` by
+The bytes of the first are written out like those of every other file, and the kernel checks that they are 500 times
+`0x5B` and 500 times `0x5D`. The other two are too long for this (`JsonSpec.Tests.maxLiteralBytes`). Their theorems are
+about the expressions `List.replicate 100000 0x5B` and
+`(List.replicate 50000 [0x5B, 0x7B, 0x22, 0x22, 0x3A]).flatten ++ [0x0A]`, also in the list `corpus`.
 
-```lean
-json_spec_tests heavy "corpus" <proof>
-```
-
-which takes the files of the list `JsonSpec.Tests.heavyFiles` in `Command.lean` alone, with the
-summary declarations `corpus_heavy`, `strictCorpus_heavy`, `all_cases_heavy` and
-`all_cases_strict_heavy`. That module is not imported by `Tests.lean` and is not built by
-`lake build`; it is checked on demand, on a machine with enough memory, with
-`lake build JsonSpec.Tests.Deep`. The lists `corpus` and `strictCorpus` and the theorems
-`all_cases` and `all_cases_strict` of the root module cover every tested file except this one.
-
-## Files skipped as too large
-
-Each theorem is proved by `decide`, which evaluates the decision procedure in the kernel at a
-cost that grows with the length of the text. Two files of the corpus are far beyond what the
-kernel can reduce, and no theorem is generated for them:
-
-* `n_structure_100000_opening_arrays.json`, a hundred thousand opening brackets;
-* `n_structure_open_array_object.json`, a quarter of a million bytes of `[{"":` repeated.
-
-The bound is `JsonSpec.Tests.maxDecidableBytes` in `Command.lean`, and the two files are listed there in
-`JsonSpec.Tests.tooLargeFiles`. A file beyond the bound that is not in the list produces a warning, and so
-does a listed file that is absent or within the bound. Every other file of the corpus
-is at most a thousand bytes and is well within the bound. Both skipped files are `n_` cases.
+**What the kernel does not check.** That the bytes in a theorem are those of the file is the work of the
+command, for every file: it reads the file and writes the numerals. For the two long files it computes the value of
+the expression, with compiled code, and stops with an error unless this is the content of the file.
 
 ## Status
 
-Complete. Every generated theorem is proved by `decide`, which evaluates `JsonSpec.checkBytes`
-or `JsonSpec.evaluateBytes`; that this decides the statements is the content of `JsonSpec.Proofs.Sound`,
-`JsonSpec.Proofs.Complete` and `JsonSpec.Proofs.Bytes` (see `JsonSpec/README.md` in the package directory `json_spec`). The summary
-theorems `all_cases_k` and `all_cases_strict_k` of each part are stated as `∀ p ∈ list, (_ ↔ _)`
-and are certified by a single `decide` each, and `all_cases` and `all_cases_strict` of the whole
-corpus follow from them by list reasoning. No test theorem uses `sorry` or `native_decide`:
+Complete. Every file of the corpus has its theorem. No test theorem uses `sorry` or `native_decide`:
 `#print axioms` on any of them reports only `propext`, `Classical.choice` and `Quot.sound`.
-
-The part modules and `Deep.lean` raise `maxRecDepth` and remove the heartbeat limit, since the
-evaluation recurses once per byte of the file.

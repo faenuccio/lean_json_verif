@@ -54,10 +54,8 @@ jobs:
           leanchecker: "true"
 
   # The specification package: `lake build` in json_spec/ builds the grammar, the checker and
-  # its proofs, and the sixteen corpus parts, with less than 2 GB in all (the runner of a private repository has 8 GB
-  # and 2 cores).
-  # It has no dependencies. `JsonSpec.Tests.Deep` (16.5 GB) is imported by nothing and is not
-  # built here.
+  # its proofs, and the corpus theorems. It has no dependencies. The runner of a private repository has 8 GB
+  # and 2 cores; the lakefile of this package and that of json_lib_verif let no module use more than 2 GB.
   spec:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -83,18 +81,17 @@ jobs:
           axiom-audit-root: JsonSpec.Tests
       - name: The challenge must state only what comparator.json lists and Theorems.lean explains
         run: bash json_spec/scripts/check_challenge.sh
-      # A file in the corpus directory that is not tested, except the two that are listed as too
-      # large, gives a warning, which fails the step above. A file that is removed gives none if it
-      # is in no table, but it changes the number of theorems, which each part logs. So the total is
-      # checked.
-      - name: The corpus must yield 336 theorems
+      # A file in the corpus directory that is not tested gives a warning or an error, which fails the step above. A
+      # file that is removed gives none if it is in no table, but it changes the number of theorems, which is
+      # logged. So the number is checked.
+      - name: The corpus must yield 340 theorems
         working-directory: json_spec
         run: |
           log=$(lake build JsonSpec.Tests --log-level=info 2>&1)
           echo "$log" | grep "theorems generated"
           total=$(echo "$log" | grep -o "[0-9]* theorems generated" | awk '{ s += $1 } END { print s + 0 }')
-          echo "Total: $total theorems generated (expected 336)"
-          test "$total" -eq 336
+          echo "Total: $total theorems generated (expected 340)"
+          test "$total" -eq 340
 
   # The verification package: `lake build` in json_lib_verif/ builds the base and the
   # specification (path dependencies, the latter without its corpus theorems), Batteries, the

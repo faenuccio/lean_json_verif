@@ -33,8 +33,8 @@ bash json_lib_verif/scripts/check_library.sh
 The first command checks the theorems about the specification, the second those about the library: that exactly the
 statements in the two files above are proved, with no axioms but the three standard ones of Lean. Both need Linux with
 `bubblewrap`, the second also Python and the network. CI (continuous integration) runs them on every change. Without
-`bubblewrap`, `lake build` in `json_spec` or `json_lib_verif` has Lean check all proofs, except two in `json_spec` that
-need much memory (see [its README](json_spec/README.md#how-to-check-it)), but does not compare them with these files. Run `lake` inside a package directory: there is no Lake configuration at the root.
+`bubblewrap`, `lake build` in `json_spec` or `json_lib_verif` has Lean check all proofs, but does not compare them
+with these files. Run `lake` inside a package directory: there is no Lake configuration at the root.
 
 ## Four packages
 

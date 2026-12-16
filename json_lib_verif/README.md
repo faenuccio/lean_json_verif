@@ -67,9 +67,9 @@ needs Linux with `bubblewrap`, Python, and the network to fetch Batteries, and w
 lake build
 ```
 
-in this directory builds `JsonSpec` and `JsonLib`, Batteries and every module of this package, and so has Lean check
-all proofs. No module that is built contains `sorry`, and `native_decide` is not used. (The corpus theorems of
-`JsonSpec` are built in `json_spec`.)
+in this directory builds `JsonSpec` and `JsonLib`, the module of Batteries that is used, and every module of this
+package, and so has Lean check all proofs. No module that is built contains `sorry`, and `native_decide` is not used.
+(The corpus theorems of `JsonSpec` are built in `json_spec`.)
 
 ## The theorems about values
 

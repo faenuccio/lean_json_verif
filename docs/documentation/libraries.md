@@ -62,10 +62,9 @@ they import nothing else, but the root module `JsonSpec` does not import them, f
   authority is the test suite's expectations, and they import the grammar and its proofs alone; a
   reader auditing the specification should not have to read them, and a failure in them indicates
   a defect in the specification or in the corpus, not in the implementation.
-- Their cost is of a different order. Deciding validity of three hundred texts inside the kernel
-  needs the heartbeat limit removed and the recursion depth raised a hundredfold, and the proofs
-  are divided over sixteen modules so that each fits in memory; a project that imports the
-  specification would be slowed unacceptably were the tests built with it. They are default
+- They cost time and are of no use to others. The validity of three hundred texts is decided inside the
+  kernel, with a raised recursion depth, and the generating command imports Lean's elaborator; a project
+  that imports the specification should not have to build this. They are default
   targets of the package, so that `lake build` in `json_spec` checks them, but a project requiring
   `JsonSpec` builds only what it imports.
 - They contain a metaprogram and vendored data. The generating command is elaborator code, and

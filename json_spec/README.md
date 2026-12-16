@@ -83,25 +83,23 @@ are right.
 lake build
 ```
 
-in this directory has Lean check all proofs but two, which need much memory, and the specification against a standard
-test suite (below). It needs less than 2 GB of memory in all, also with twenty processes. To check the compiled
-proofs once more with `lake env leanchecker` is another matter: it needs 1.5 GB with two threads, but over 12 GB with
-eight. The variable `LEAN_NUM_THREADS` limits them.
+in this directory has Lean check all proofs, and the specification against a standard
+test suite (below). Every module is compiled in less than 0.7 GB of memory, most of it the files that it imports; the
+configuration stops `lean` at 2 GB. `lake env leanchecker` checks the compiled proofs once more. It needs 0.7 GB with
+two threads, and more with each further thread, since it loads the imports again for every module that it checks at
+the same time. The variable `LEAN_NUM_THREADS` limits them.
 
 ## The corpus
 
 The directory `JsonSpec/Tests/corpus/` is the `test_parsing` directory of the JSONTestSuite,
-fetched by `scripts/fetch_json_test_suite.sh`. For every tested file a theorem states that its
-bytes are, or are not, a JSON text encoded in UTF-8, and is proved by `decide`, which
-evaluates the checker in the kernel. The theorems are divided over sixteen modules, three hundred
-and thirty-six in all, assembled into the summary theorems `JsonSpec.Tests.all_cases` and
-`JsonSpec.Tests.all_cases_strict`. One file, five hundred nested arrays, needs 16.5 GB of memory;
-its two theorems are in `JsonSpec.Tests.Deep`, which nothing imports and which is built on
-demand with
-
-```
-lake build JsonSpec.Tests.Deep
-```
+fetched by `scripts/fetch_json_test_suite.sh`. For every file a theorem states that its
+bytes are, or are not, a JSON text encoded in UTF-8, and 22 more are about the strict reading: 340 theorems in all, in
+the module `JsonSpec.Tests.Corpus`, with the summary theorems `JsonSpec.Tests.all_cases` and
+`JsonSpec.Tests.all_cases_strict`. They are proved by `decide +kernel`, which
+evaluates the checker in the kernel, except for three files of many brackets. For these the theorem is proved for every
+number of brackets, by induction ([`Brackets.lean`](JsonSpec/Tests/Brackets.lean)). Two of the three are too long to be
+written out in a theorem, which is then about an expression such as `List.replicate 100000 0x5B`; that its value is
+the content of the file is checked when the theorems are generated, and not by the kernel.
 
 ## What the specification says, in short
 
