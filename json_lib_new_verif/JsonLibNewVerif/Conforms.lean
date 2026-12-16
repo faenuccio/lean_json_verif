@@ -44,8 +44,54 @@ theorem outcome_accepted {D : Type} {r : Except ParseError D} {d : D} (h : outco
   unfold outcome at h; split at h <;> cases h; rfl
 
 /-- What a document returned by `Doc.parse` says: all that stands in the text, with lone surrogates replaced if the
-options say so. The accessors use the same options. -/
+options say so. The replacement is made here, not in the document, which keeps the text as it is. That the accessors
+return what this view says, is shown by `Doc.stringOf_treatment` and `Doc.Node.Says.str?_treat` for strings; names are
+compared by `get?` after the same `Doc.stringOf` (`Doc.Node.SaysString.is`, `Doc.Node.Says.get?`). On all else a
+treatment has no influence, except that it may refuse. -/
 noncomputable def Doc.view (d : Doc) : Option Content := d.content?.bind (·.treat? d.options.treatment)
+
+/-- The treatment of strings that `Doc.stringOf` follows: that of the options, but with `onAccess` a lone surrogate is
+refused, since it has no place in a `String`. -/
+@[expose] def ReadOptions.stringTreatment (o : ReadOptions) : Treatment :=
+  if o.loneSurrogates = .onAccess then { loneSurrogates := some .reject, repeatedNames := none } else o.treatment
+
+/-- The string of an accessor is the one that the specification's treatment gives. -/
+theorem Doc.stringOf_treatment {d : Doc} {us : List UInt16} {s : String} :
+    d.stringOf us = some s ↔ d.options.stringTreatment.string us = some (utf16String s.toList) := by
+  have key : ∀ x : Option (List Char), x.map String.ofList = some s ↔ x.map utf16String = some (utf16String s.toList) := by
+    intro x
+    cases x with
+    | none => simp
+    | some cs =>
+      simp only [Option.map_some, Option.some.injEq, utf16String_inj]
+      exact ⟨fun h => by rw [← h, String.toList_ofList], fun h => by rw [h, String.ofList_toList]⟩
+  unfold Doc.stringOf ReadOptions.stringTreatment ReadOptions.treatment Treatment.string
+  cases h : d.options.loneSurrogates with
+  | onAccess => exact key _
+  | reject => exact key _
+  | replace => exact key (some _)
+
+/-- **Strings are returned as the view says**: if what the node says becomes `c'` by the treatment of the options, which
+replaces or refuses lone surrogates, then `str?` returns the string of `c'`. -/
+theorem Doc.Node.Says.str?_treat {d : Doc} {n : d.Node} {c c' : Content} (h : n.Says c)
+    (ho : d.options.loneSurrogates ≠ .onAccess) (hc : c.treat? d.options.treatment = some c') {s : String} :
+    n.str? = .ok s ↔ c' = .string (utf16String s.toList) := by
+  rw [h.str?_ok]
+  simp only [Doc.stringOf_treatment, ReadOptions.stringTreatment, ite_eq_right ho]
+  cases c with
+  | string us =>
+    simp only [Content.treat?, Option.map_eq_some_iff] at hc
+    obtain ⟨us', h1, rfl⟩ := hc
+    simp [h1]
+  | array cs =>
+    simp only [Content.treat?, Option.map_eq_some_iff] at hc
+    obtain ⟨_, _, rfl⟩ := hc
+    simp
+  | object ms =>
+    simp only [Content.treat?, Option.map_eq_some_iff, Option.bind_eq_some_iff] at hc
+    obtain ⟨_, _, _, _, rfl⟩ := hc
+    simp
+  | _ => simp only [Content.treat?, Option.some.injEq] at hc; subst hc; simp
 
 /-! ## The byte order mark -/
 
