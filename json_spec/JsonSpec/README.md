@@ -15,8 +15,8 @@ Which statements of the RFC are formalised, and which are not, is listed in
 ## Setting
 
 A JSON text is a finite sequence of Unicode scalar values, modelled as `List Char`. (RFC 8259
-§8.1 prescribes the UTF-8 encoding for interchange; the encoding is outside the grammar. A Lean
-`String` is by construction a valid UTF-8 encoding of the sequence `s.toList`.)
+§8.1 prescribes the UTF-8 encoding for interchange; the encoding is not part of the grammar, and is
+treated separately, see [Bytes](#bytes-byteslean) below.)
 
 **What a text says** is an element of the inductive type `Content` (`Spec/Content.lean`): `null`, a Boolean, a
 number, a string, an array (a list of contents), or an object (the list of all its members, names and
@@ -120,6 +120,46 @@ through U+001F)", and "Any character may be escaped." Both are theorems. `MustBe
 In particular the solidus `/` may be escaped and need not be (`solidus`). Erratum 5318 to the RFC
 would forbid it unescaped; the comment at the head of `Spec/Chars.lean` gives the
 reasons for not following it.
+
+## Bytes (`Bytes.lean`)
+
+§8.1: "JSON text exchanged between systems that are not part of a closed ecosystem MUST be encoded using
+UTF-8 [RFC3629]." UTF-8, the 8-bit Unicode Transformation Format, is defined as in RFC 3629 §3:
+
+| RFC 3629 §3 | `utf8 c`, where `n` is the number of `c` |
+|---|---|
+| `0000 0000-0000 007F`: `0xxxxxxx` | `n` |
+| `0000 0080-0000 07FF`: `110xxxxx 10xxxxxx` | `0b11000000 + n / 2^6`, `0b10000000 + n % 2^6` |
+| `0000 0800-0000 FFFF`: `1110xxxx 10xxxxxx 10xxxxxx` | `0b11100000 + n / 2^12`, `0b10000000 + n / 2^6 % 2^6`, `0b10000000 + n % 2^6` |
+| `0001 0000-0010 FFFF`: `11110xxx 10xxxxxx 10xxxxxx 10xxxxxx` | `0b11110000 + n / 2^18`, `0b10000000 + n / 2^12 % 2^6`, `0b10000000 + n / 2^6 % 2^6`, `0b10000000 + n % 2^6` |
+
+`JsonBytes L bs c` states that `bs` is the encoding of a text that says `c`. There is no definition of
+decoding: what is not the encoding of some characters, such as an overlong form or an encoded surrogate, is
+not valid.
+
+Why the encoding is defined here although Lean core has one (`String.utf8EncodeChar`, in
+`Init/Prelude.lean`): core's definition is equivalent but hard to compare with the RFC. It takes some thirty
+lines, without infix operators and with constants such as 262144, because it stands at a point where
+Lean has no notation yet. It is proved equal to the one here (`utf8_eq_utf8EncodeChar`), so that everything
+core proves about strings applies.
+
+* *One meaning* (`BytesProperties.lean`): `JsonBytes.unique`, `HasValueBytes.unique`.
+* *The two levels agree*: `jsonBytes_utf8String`; for the bytes of a Lean string, `jsonBytes_toByteArray`;
+  for a byte array that is decoded by `String.fromUTF8?`, `jsonBytes_iff_fromUTF8?`. Every content is said
+  by some bytes (`Content.exists_jsonBytes`).
+* *Which bytes are valid* (`Utf8Properties.lean`): exactly those of the grammar in RFC 3629 §4
+  (`Rfc3629.utf8Octets_iff`), and exactly those that Lean core calls valid (`isValidUTF8_iff`). Every JSON
+  text is among them (`IsJsonBytes.utf8Octets`, `IsJsonBytes.isValidUTF8`).
+* *The byte order mark*: "Implementations MUST NOT add a byte order mark (U+FEFF) to the beginning of a
+  networked-transmitted JSON text", and no JSON text begins with one
+  (`not_isJsonBytes_byteOrderMark_append`). Implementations that parse "MAY ignore the presence of a byte
+  order mark rather than treating it as an error": what such a parser reads is `JsonBytesIgnoringMark`, a
+  JSON text or a single mark followed by one (`MarkedJsonBytes`). The two cases exclude each other
+  (`MarkedJsonBytes.not_isJsonBytes`), so that here too the bytes say at most one thing
+  (`JsonBytesIgnoringMark.unique`).
+* *Decidability* (`BytesDecide.lean`): `checkBytes`, `evaluateBytes` and `checkBytesIgnoringMark` are sound
+  and complete (`checkBytes_iff`, `evaluateBytes_iff`, `checkBytesIgnoringMark_iff`), and the kernel
+  evaluates them in time proportional to the length of a flat text.
 
 ## Theorems
 

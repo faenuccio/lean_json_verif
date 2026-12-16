@@ -12,7 +12,8 @@ are in `JsonSpec`; see [`../json_spec/README.md`](../json_spec/README.md).
 |---|---|---|
 | `JsonLibVerif` | The root: imports everything below. | |
 | `JsonLibVerif.Theorems` | The main statements about the parser and the compact printer, listed below. | `Verif` |
-| `JsonLibVerif.Definitions` | The definitions in which these are stated: the bridge from the library's `Json` to the specification's values (`toValue`), well-formedness, the implementation's limits (`implLimits`) and its policy (`implPolicy`), the exact number read (`numberOfParts`). | `Verif`, `JsonLib` |
+| `JsonLibVerif.Bytes` | The main statements again, for a text given or written as bytes. | `Verif` |
+| `JsonLibVerif.Definitions` | The definitions in which both are stated: the bridge from the library's `Json` to the specification's values (`toValue`), well-formedness, the implementation's limits (`implLimits`) and its policy (`implPolicy`), the exact number read (`numberOfParts`). | `Verif`, `JsonLib` |
 | `JsonLibVerif.Proofs.Definitions` | First facts about these definitions. | `JsonLib` |
 | `JsonLibVerif.Proofs.Parsec.WP`, `.Rest` | A weakest-precondition calculus for `Std.Internal.Parsec` (lawful monad and `WP` instances, usable on their own) and the abstraction of the parser state as the list of remaining characters. | `Verif` |
 | `JsonLibVerif.Proofs.Parser.Number`, `.String`, `.Value` | The parser against the productions for numbers, strings and values; for a number also the exact `JsonNumber` returned. | `Verif` |
@@ -53,6 +54,15 @@ object with the same name the last is kept. Names are compared after the replace
 `{"\uD800": 1, "\uDC00": 2}` is read as an object with one member. T1 therefore determines the value that
 the parser returns for every text, up to the order in which the members of an object are listed and the
 representation of numbers (`1.0` and `1` are one number and two `JsonNumber`s).
+
+**Bytes.** The parser and the printer work on a `String`. `JsonLibVerif/Bytes.lean` states what the
+theorems give for bytes in UTF-8 (the 8-bit Unicode Transformation Format), the encoding that §8.1 of the
+RFC prescribes. Decoding with `String.fromUTF8?` and then parsing succeeds exactly on the JSON texts within
+the limits, and gives the value of the bytes (`parse_sound_bytes`, `parse_ok_of_isJsonBytes`,
+`parse_equiv_of_hasValueBytes`). A byte order mark is treated as an error (`not_parse_byteOrderMark`). The
+bytes that the printer writes are a JSON text with the value of the datum, without a byte order mark
+(`compress_strictBytes`, `compress_not_byteOrderMark`), and reading them gives an equivalent datum,
+if the text has at most `USize.size` characters (`parse_compress_bytes`).
 
 The printer theorems hold for every well-formed datum. Lean core's printer, from which JsonLib's
 derives, writes some zeros as `0.e-N`, which is not JSON; JsonLib prints them as `0`. See

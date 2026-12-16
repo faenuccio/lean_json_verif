@@ -106,6 +106,15 @@ the language of a context-free grammar restricted by these two conditions. It ha
 whether that set is itself the language of some context-free grammar; no result of the project depends
 upon the question.
 
+## What is not in the relations either: bytes
+
+The terminal symbols of the grammar are characters, whereas a file or a message consists of bytes. §8.1 of
+the RFC prescribes the encoding UTF-8 (the 8-bit Unicode Transformation Format) for texts that are exchanged.
+This is a second step as well, on the other side of the grammar:
+[`JsonSpec/Bytes.lean`](../../json_spec/JsonSpec/Bytes.lean) defines the encoding, and `JsonBytes L bs c`
+states that the bytes `bs` encode some `cs` with `JsonText L cs c`. Encoding is injective, so bytes too have
+at most one meaning (`JsonBytes.unique`).
+
 ## The theorem that the texts are the same
 
 Without limits, that is with `L = Limits.none`, no side condition excludes any text. The set of

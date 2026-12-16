@@ -1,6 +1,6 @@
 /-
 `JsonSpec.Tests`: standard JSON test corpora together with generated theorems stating that each
-text is, or is not, a JSON text according to `JsonSpec`, the formalisation of RFC 8259 (Request
+file is, or is not, a JSON text, byte for byte, according to `JsonSpec`, the formalisation of RFC 8259 (Request
 for Comments 8259, "The JavaScript Object Notation (JSON) Data Interchange Format"). See
 `Tests/README.md`.
 
@@ -16,8 +16,9 @@ This module assembles the lists `corpus` and `strictCorpus` and the summary theo
 reasoning alone.
 
 What texts say, and the values that they have, are tested separately, by the examples of
-`JsonSpec.Tests.Values`. A few small texts show the checker at work (`JsonSpec.Tests.Checker`) and what a
-derivation is (`JsonSpec.Tests.Derivations`).
+`JsonSpec.Tests.Values`, and for texts written as bytes by those of `JsonSpec.Tests.ByteValues`. A few
+small texts show the checker at work (`JsonSpec.Tests.Checker`) and what a derivation is
+(`JsonSpec.Tests.Derivations`).
 
 One file, `i_structure_500_nested_arrays.json`, is set apart (`JsonSpec.Tests.heavyFiles`): its
 two theorems alone need 16.5 GB, and they live in `JsonSpec.Tests.Deep`, which is not imported
@@ -43,6 +44,7 @@ public import JsonSpec.Tests.Part14
 public import JsonSpec.Tests.Part15
 public import JsonSpec.Tests.Part16
 public import JsonSpec.Tests.Values
+public import JsonSpec.Tests.ByteValues
 public import JsonSpec.Tests.Checker
 public import JsonSpec.Tests.Derivations
 
@@ -51,16 +53,16 @@ public import JsonSpec.Tests.Derivations
 namespace JsonSpec.Tests
 
 /-- Every tested file of the corpus except the one set apart as heavy, as
-`(file name, text, whether it is a JSON text)`: the concatenation of the lists of the
+`(file name, bytes, whether they are a JSON text)`: the concatenation of the lists of the
 sixteen parts. -/
-def corpus : List (String × String × Bool) :=
+def corpus : List (String × List UInt8 × Bool) :=
   corpus_1 ++ (corpus_2 ++ (corpus_3 ++ (corpus_4 ++ (corpus_5 ++ (corpus_6 ++ (corpus_7 ++
     (corpus_8 ++ (corpus_9 ++ (corpus_10 ++ (corpus_11 ++ (corpus_12 ++ (corpus_13 ++
     (corpus_14 ++ (corpus_15 ++ corpus_16))))))))))))))
 
-/-- The files with an expectation for the strict reading, as `(file name, text, expected outcome)`: the
+/-- The files with an expectation for the strict reading, as `(file name, bytes, expected outcome)`: the
 concatenation of the lists of the sixteen parts. -/
-def strictCorpus : List (String × String × Bool) :=
+def strictCorpus : List (String × List UInt8 × Bool) :=
   strictCorpus_1 ++ (strictCorpus_2 ++ (strictCorpus_3 ++ (strictCorpus_4 ++ (strictCorpus_5 ++
     (strictCorpus_6 ++ (strictCorpus_7 ++ (strictCorpus_8 ++ (strictCorpus_9 ++ (strictCorpus_10 ++
     (strictCorpus_11 ++ (strictCorpus_12 ++ (strictCorpus_13 ++ (strictCorpus_14 ++
@@ -68,7 +70,7 @@ def strictCorpus : List (String × String × Bool) :=
 
 /-- The expectation holds for every entry of `JsonSpec.Tests.corpus`. -/
 theorem all_cases : ∀ p ∈ corpus,
-    (JsonSpec.IsJsonText JsonSpec.Limits.none p.2.1.toList ↔ p.2.2 = true) := by
+    (JsonSpec.IsJsonBytes JsonSpec.Limits.none p.2.1 ↔ p.2.2 = true) := by
   intro p hp
   simp only [corpus, List.mem_append] at hp
   rcases hp with hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp
@@ -91,7 +93,7 @@ theorem all_cases : ∀ p ∈ corpus,
 
 /-- The expectation holds for every entry of `JsonSpec.Tests.strictCorpus`. -/
 theorem all_cases_strict : ∀ p ∈ strictCorpus,
-    ((∃ v, JsonSpec.StrictText JsonSpec.Limits.none p.2.1.toList v) ↔ p.2.2 = true) := by
+    ((∃ v, JsonSpec.StrictBytes JsonSpec.Limits.none p.2.1 v) ↔ p.2.2 = true) := by
   intro p hp
   simp only [strictCorpus, List.mem_append] at hp
   rcases hp with hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp
