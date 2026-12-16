@@ -85,22 +85,22 @@ partial def canonical : Value → String
 
 /-! ## Commands -/
 
-inductive Outcome (α : Type) where
+inductive Result (α : Type) where
   | ok (a : α)
   | badUtf8
   | rejected (msg : String)
 
-def decode {α : Type} (bytes : ByteArray) (k : String → Outcome α) : Outcome α :=
+def decode {α : Type} (bytes : ByteArray) (k : String → Result α) : Result α :=
   match String.fromUTF8? bytes with
   | none => .badUtf8
   | some s => k s
 
-def parse (bytes : ByteArray) : Outcome Json :=
+def parse (bytes : ByteArray) : Result Json :=
   decode bytes fun s => match Json.parse s with
     | .ok j => .ok j
     | .error e => .rejected e
 
-def check (bytes : ByteArray) : Outcome Value :=
+def check (bytes : ByteArray) : Result Value :=
   decode bytes fun s => match evaluate Verif.implPolicy Verif.implLimits s.toList with
     | some v => .ok v
     | none => .rejected "not a JSON text"
@@ -108,7 +108,7 @@ def check (bytes : ByteArray) : Outcome Value :=
 def oneLine (s : String) : String :=
   String.ofList (s.toList.map fun c => if c == '\n' || c == '\r' then ' ' else c)
 
-def reply {α : Type} (rejection : String) : Outcome α → (α → String) → String
+def reply {α : Type} (rejection : String) : Result α → (α → String) → String
   | .ok a, render => s!"ok {render a}"
   | .badUtf8, _ => "err utf8 input is not UTF-8"
   | .rejected e, _ => s!"err {rejection} {oneLine e}"

@@ -12,10 +12,14 @@ Numbers are represented exactly, as decimals `coefficient · 10^exponent` in low
 (`JsonSpec.Decimal`), so that equal numbers are equal values. The order of the members of an object is
 immaterial (§1: "An object is an unordered collection of zero or more name/value pairs"), which is
 expressed by the equivalence `Value.Equiv`.
+
+Conversely, every value can be stated as a content, `Value.content`. It serves to say what the data of a
+library mean whose strings consist of characters (`JsonSpec.Spec.Conformance`).
 -/
 module
 
-public import JsonSpec.Spec.Decimal
+public import JsonSpec.Spec.Content
+public import JsonSpec.Spec.Utf16
 
 @[expose] public section
 
@@ -32,8 +36,9 @@ inductive Value where
   | object (members : List (List Char × Value))
   deriving Inhabited
 
-/-- The names of a member list. -/
-def names (ms : List (List Char × Value)) : List (List Char) := ms.map (·.1)
+/-- The names of a member list. The names and what they name may be of any type, since contents have members
+too. -/
+def names {α β : Type} (ms : List (α × β)) : List α := ms.map (·.1)
 
 namespace Value
 
@@ -64,5 +69,28 @@ inductive Equiv : Value → Value → Prop
       Equiv (.object ms) (.object ms')
 
 end Value
+
+mutual
+
+/-- The content that states the value `v`: the same, with every string and name in UTF-16. -/
+def Value.content : Value → Content
+  | .null => .null
+  | .bool b => .bool b
+  | .number d => .number d
+  | .string s => .string (utf16String s)
+  | .array vs => .array (Value.contents vs)
+  | .object ms => .object (Value.memberContents ms)
+
+/-- The contents of the elements of an array. -/
+def Value.contents : List Value → List Content
+  | [] => []
+  | v :: vs => v.content :: Value.contents vs
+
+/-- The contents of the members of an object. -/
+def Value.memberContents : List (List Char × Value) → List (List UInt16 × Content)
+  | [] => []
+  | (k, v) :: ms => (utf16String k, v.content) :: Value.memberContents ms
+
+end
 
 end JsonSpec

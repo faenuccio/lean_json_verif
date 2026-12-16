@@ -37,27 +37,4 @@ inductive NamesDistinct : Value → Prop
 
 end Value
 
-mutual
-
-/-- The content that states the value `v`: the same, with every string and name in UTF-16. -/
-def Value.content : Value → Content
-  | .null => .null
-  | .bool b => .bool b
-  | .number d => .number d
-  | .string s => .string (utf16String s)
-  | .array vs => .array (Value.contents vs)
-  | .object ms => .object (Value.memberContents ms)
-
-/-- The contents of the elements of an array. -/
-def Value.contents : List Value → List Content
-  | [] => []
-  | v :: vs => v.content :: Value.contents vs
-
-/-- The contents of the members of an object. -/
-def Value.memberContents : List (List Char × Value) → List (List UInt16 × Content)
-  | [] => []
-  | (k, v) :: ms => (utf16String k, v.content) :: Value.memberContents ms
-
-end
-
 end JsonSpec
