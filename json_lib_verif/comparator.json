@@ -11,6 +11,7 @@
     "JsonLib.JsonNumber.toRat_toDecimal",
     "Verif.compress_conforms",
     "Verif.compressBytes_conforms",
+    "Verif.compress_conforms_all",
     "Verif.parse_compress"
   ],
   "permitted_axioms": [

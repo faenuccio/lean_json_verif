@@ -13,6 +13,7 @@
     "JsonSpec.exists_hasValue_iff",
     "JsonSpec.isJsonText_iff_exists_hasValue",
     "JsonSpec.StrictText.hasValue",
+    "JsonSpec.strictText_iff",
     "JsonSpec.Rfc3629.utf8Octets_iff",
     "JsonSpec.JsonBytes.unique",
     "JsonSpec.jsonBytes_utf8String",
@@ -25,6 +26,7 @@
     "JsonSpec.Parser.Conforms.agree",
     "JsonSpec.Parser.Conforms.agree_of_strict",
     "JsonSpec.roundTrip",
+    "JsonSpec.rewrite",
     "JsonSpec.exists_parser_conforms",
     "JsonSpec.exists_generator_conforms",
     "JsonSpec.numerals_denote"

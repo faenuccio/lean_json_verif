@@ -81,6 +81,11 @@ theorem JsonSpec.isJsonText_iff_exists_hasValue {p : Policy} (hs : p.loneSurroga
 theorem JsonSpec.StrictText.hasValue {cs : List Char} {v : Value} (h : StrictText cs v) (p : Policy) :
     HasValue p cs v := sorry
 
+/-- That policy can be described without policies: the text says the value itself, and no object in it has two members
+with the same name. -/
+theorem JsonSpec.strictText_iff {cs : List Char} {v : Value} :
+    StrictText cs v ↔ JsonText cs v.content ∧ v.NamesDistinct := sorry
+
 /-! ## Bytes (§8.1) -/
 
 /-- The bytes that encode some characters are those of the grammar that RFC 3629 gives for UTF-8 (the 8-bit Unicode
@@ -110,9 +115,9 @@ theorem JsonSpec.JsonBytesIgnoringMark.unique {bs : List UInt8} {c c' : Content}
 
 /-! ## The checker
 
-Three functions that can be run. Their definitions are left out too, and need not be read, since the three theorems
-say exactly what they compute. The checker for characters is not listed: the bytes of a text say what the text says
-(`jsonBytes_utf8String`). -/
+Three functions. Their definitions are left out too, and need not be read, since the three theorems say exactly what
+they compute. (In the package they are programs that can be run. This is a remark, and is not checked here.) The
+checker for characters is not listed: the bytes of a text say what the text says (`jsonBytes_utf8String`). -/
 
 /-- What the bytes say, if they are a JSON text. -/
 def JsonSpec.checkBytes (bs : List UInt8) : Option Content := sorry
@@ -135,7 +140,12 @@ theorem JsonSpec.evaluateBytes_iff {p : Policy} {bs : List UInt8} {v : Value} :
 theorem JsonSpec.checkBytesIgnoringMark_iff {bs : List UInt8} {c : Content} :
     checkBytesIgnoringMark bs = some c ↔ JsonBytesIgnoringMark bs c := sorry
 
-/-! ## Parsers and generators (§9, §10) -/
+/-! ## Parsers and generators (§9, §10)
+
+What they are is defined in `Spec/Conformance.lean`. They are functions, not programs: "there is a parser" means that
+a function exists. Each has data of a type of its own, and a function `view` that says what a datum means, as a
+`Content`. The theorems speak of data only through `view`. So two data are "the same" here if their views are, up to
+the order of members with different names (`Content.Matches`, in `Spec/Treatment.lean`). -/
 
 /-- Two parsers with the same declaration return the same for every JSON text that both accept, if the rounding that
 they declare leaves no choice. -/
@@ -147,7 +157,7 @@ theorem JsonSpec.Parser.Conforms.agree {I D₁ D₂ : Type} {P : ParserDeclarati
     ∃ v₁ v₂, view₁ d₁ = some v₁ ∧ view₂ d₂ = some v₂ ∧ v₁.Matches (fun a b => a = b) v₂ := sorry
 
 /-- If a parser that refuses lone surrogates and repeated names accepts a JSON text, every other conforming parser
-that accepts it reads it in the same way, up to rounding, whatever it declares. -/
+that accepts it, or another text that says the same, returns the same up to rounding, whatever it declares. -/
 theorem JsonSpec.Parser.Conforms.agree_of_strict {I J D₁ D₂ : Type} {P₁ : ParserDeclaration I}
     {P₂ : ParserDeclaration J} {view₁ : D₁ → Option Content} {view₂ : D₂ → Option Content}
     {parse₁ : I → Outcome D₁} {parse₂ : J → Outcome D₂} (h₁ : Parser.Conforms P₁ view₁ parse₁)
@@ -157,8 +167,9 @@ theorem JsonSpec.Parser.Conforms.agree_of_strict {I J D₁ D₂ : Type} {P₁ : 
     ∃ v₁ v₂, view₁ d₁ = some v₁ ∧ view₂ d₂ = some v₂ ∧
       v₁.Matches (fun a b => ∃ d, P₁.rounding d a ∧ P₂.rounding d b) v₂ := sorry
 
-/-- What a conforming generator writes for a datum, a conforming parser reads as the same datum, up to its rounding,
-if the datum and the text are within its limits. -/
+/-- What a generator writes that conforms without declaring anything (it writes numbers exactly, and neither lone
+surrogates nor repeated names), a conforming parser for the same form of text reads as the same datum, up to the order
+of members and its rounding, if the datum and the text are within its limits. -/
 theorem JsonSpec.roundTrip {D₁ D₂ I : Type} {P : ParserDeclaration I} {view₁ : D₁ → Option Content}
     {view₂ : D₂ → Option Content} {write : D₁ → Option I} {parse : I → Outcome D₂}
     (hw : Generator.Conforms P.encoding view₁ write) (hp : Parser.Conforms P view₂ parse)
@@ -167,6 +178,15 @@ theorem JsonSpec.roundTrip {D₁ D₂ I : Type} {P : ParserDeclaration I} {view�
     (htext : ∀ cs, P.encoding.encode cs = o → Limits.within P.limits.size (utf8String cs).length ∧
       ∀ n ∈ numerals cs, ∀ x, Rfc8259.Matches .number n x → P.limits.number n x) :
     ∃ d' v', parse o = .accepted d' ∧ view₂ d' = some v' ∧ v.Matches P.rounding v' := sorry
+
+/-- A text that is read and written again says the same, up to the order of members, after the treatment and the
+rounding of the parser. The generator writes numbers exactly, and may declare any treatment. -/
+theorem JsonSpec.rewrite {D I O : Type} {P : ParserDeclaration I} {view : D → Option Content} {e : Encoding O}
+    {parse : I → Outcome D} {write : D → Option O} {t : Treatment} (hp : Parser.Conforms P view parse)
+    (hw : Generator.Conforms e view write t) {i : I} {cs : List Char} {c : Content} (hi : P.Says i cs c)
+    {d : D} {o : O} (hd : parse i = .accepted d) (ho : write d = some o) :
+    ∃ c' cs₂ c₂, c.treat? P.treatment = some c' ∧ e.encode cs₂ = o ∧ JsonText cs₂ c₂ ∧
+      c'.Matches P.rounding c₂ := sorry
 
 /-- For every declaration there is a parser that conforms to it and enforces its limits, if each number within the
 limits can be rounded. -/

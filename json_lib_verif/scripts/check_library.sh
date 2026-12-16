@@ -14,13 +14,8 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 
 # The comparator passes over a theorem that its configuration does not list.
-declared=$(sed -n 's/^theorem \([^ ]*\).*/\1/p' "$root/json_lib_verif/ChallengeLib.lean" | sort)
-listed=$(grep -oE '"(Verif|JsonLib)\.[^"]*"' "$root/json_lib_verif/comparator.json" | tr -d '"' | sort)
-if [ "$declared" != "$listed" ]; then
-  echo "comparator.json and ChallengeLib.lean differ:"
-  diff <(echo "$listed") <(echo "$declared") || true
-  exit 1
-fi
+python3 "$root/json_spec/scripts/check_listed.py" \
+  "$root/json_lib_verif" ChallengeLib JsonLibVerif JsonLibVerif.Definitions
 
 copy=$(mktemp -d)
 trap 'rm -rf "$copy"' EXIT
