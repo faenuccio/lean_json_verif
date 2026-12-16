@@ -18,9 +18,8 @@ meta import JsonSpec.Tests.Command
 namespace JsonSpec.Tests
 
 -- The theorems are small, and checking them at the same time takes more memory and more time in all than one after
--- the other. The limit on the recursion is raised because the evaluation recurses once per byte of the file.
+-- the other.
 set_option Elab.async false in
-set_option maxRecDepth 10000 in
 json_spec_tests "corpus" by decide +kernel
   | "i_structure_500_nested_arrays.json" :=
     isJsonBytes_of_eq_nested 499 (by decide +kernel), exists_strictBytes_of_eq_nested 499 (by decide +kernel)

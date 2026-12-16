@@ -146,8 +146,8 @@ The current corpus (commit in `corpus/SOURCE.txt`) has 318 files: 318 theorems o
 The general proof is `by decide +kernel`: the kernel evaluates `JsonSpec.checkBytes` or `JsonSpec.evaluateBytes`.
 That this decides the statements is the content of `JsonSpec.Proofs.Sound`, `JsonSpec.Proofs.Complete` and
 `JsonSpec.Proofs.Bytes` (see `JsonSpec/README.md` in the package directory `json_spec`). Plain `decide` would have the
-elaborator evaluate them as well. The limit `maxRecDepth` is raised, since the evaluation recurses once per byte of the
-file. The whole corpus takes about three seconds and 0.2 GB of memory beyond the imported files.
+elaborator evaluate them as well. The whole corpus takes about three seconds and 0.2 GB of memory beyond the imported
+files.
 
 Three files consist of many brackets. Their theorems are proved in [`Brackets.lean`](Brackets.lean) by induction, for
 every number of repetitions:

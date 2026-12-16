@@ -63,7 +63,7 @@ they import nothing else, but the root module `JsonSpec` does not import them, f
   reader auditing the specification should not have to read them, and a failure in them indicates
   a defect in the specification or in the corpus, not in the implementation.
 - They cost time and are of no use to others. The validity of three hundred texts is decided inside the
-  kernel, with a raised recursion depth, and the generating command imports Lean's elaborator; a project
+  kernel, and the generating command imports Lean's elaborator; a project
   that imports the specification should not have to build this. They are default
   targets of the package, so that `lake build` in `json_spec` checks them, but a project requiring
   `JsonSpec` builds only what it imports.

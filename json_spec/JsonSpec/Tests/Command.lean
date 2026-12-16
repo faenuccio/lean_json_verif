@@ -122,7 +122,8 @@ syntax fileProof := "| " str (" = " term)? " := " term (", " term)?
 theorem that its bytes are or are not a JSON text according to `JsonSpec`, with `<proof>` (typically
 `by decide +kernel`) as proof term, and the summary declarations `corpus`, `strictCorpus`, `all_cases` and
 `all_cases_strict`. Lines `| "<file>" = <bytes> := <proof>, <proof for the strict reading>` may follow, for files with a
-proof of their own; `= <bytes>` and the second proof are optional. See the file header. -/
+proof of their own, one line for each; `= <bytes>` and the second proof are optional, and the second is refused if the
+file has no expectation for the strict reading. See the file header. -/
 syntax (name := jsonSpecTests) "json_spec_tests " str term fileProof* : command
 
 /-- One test file to be turned into a theorem. -/
@@ -167,6 +168,12 @@ def elabJsonSpecTests : CommandElab
         | throwUnsupportedSyntax
       unless fileNames.contains file.getString do
         throwErrorAt file "json_spec_tests: '{file.getString}' is not in '{dirPath}'"
+      if own.contains file.getString then
+        throwErrorAt file "json_spec_tests: there is already a line for '{file.getString}'"
+      if let some s := strict? then
+        unless expected file.getString matches .test _ (some _) do
+          throwErrorAt s "json_spec_tests: '{file.getString}' has no expectation for the strict reading, so \
+            this proof would not be used"
       own := own.insert file.getString (bytes?, p, strict?.getD proof)
     let mut cases : Array Case := #[]
     let mut notUtf8 := 0
