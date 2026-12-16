@@ -61,16 +61,17 @@ of `setObjVal!` (PR #6).
 
 ## Proposals
 
-In [`docs/proposals/`](docs/proposals/index.md), written 2026-12-01. None has been adopted; the
-decisions they need are under "Open questions".
+In [`docs/proposals/`](docs/proposals/index.md), written 2026-12-01. None has been adopted as a
+whole; the decisions they need are under "Open questions". One part is done, in PR #11: the
+`Decimal` of the specification has a signed exponent and is in lowest terms.
 
 * `public-api.md`: inventory of the public surface; internals into `JsonLib.Internal` (public,
   not exposed), proofs via `import all`; structured `ParseError`/`DecodeError`; docs and an API
   dump checked in CI. Feasibility tested on v4.37.0-rc1. About 1.5–3 weeks.
-* `arbitrary-exponents.md`: normalised `JsonNumber` with `exponent : Int`, never computing
-  `10^n` from the exponent; signed scale in the grammar's `Decimal`; bounded, fallible conversions
-  (`toInt?`, `toLean?`). About 2–3 weeks; best bundled with linear digit conversion and the
-  canonical printer.
+* `arbitrary-exponents.md`: normalised `JsonNumber` with `exponent : Int`, never computing `10^n`
+  from the exponent; signed scale in the grammar's `Decimal` (done, PR #11); bounded, fallible
+  conversions (`toInt?`, `toLean?`). About 2–3 weeks; best bundled with linear digit conversion and
+  the canonical printer.
 * `spec-coverage.md`: coverage map; top theorems `parse_exact` (against `check .liberal`),
   `compress_exact`/`compress_eq_iff`, `JsonNumber.lt_iff`, `LawfulJson` round trips,
   `Json.beq_iff`; error-position theorems; phased plan (fixes and phase 1 need no grammar change).
@@ -153,6 +154,12 @@ Goal: theorems that determine the behaviour of the library completely.
 * **`parse` exactly, not up to equivalence.** State and prove the exact datum returned, including
   the liberal-mode choices above (last duplicate wins, U+FFFD) and the exact number
   representation.
+* **The mantissa and exponent of every number in a document.** Since PR #11 a value contains the
+  number and not its spelling, so T1 no longer fixes the pairs inside arrays and objects;
+  `parse_number` fixes the pair for a text that is a single number, and `num_exact` for the parser
+  function that reads every number. Once each text has one meaning (roadmap item 3), state it for
+  whole documents: a syntax tree that keeps the sign, digits and exponent of each number, and the
+  theorem that `parse` returns the conversion of that tree.
 * **`compress` exactly.** Its output is valid and round-trips, but the exact text (member order,
   escaping, number format) is not stated. Promote the existing result "`compress` equals a
   structural reference printer" to a main theorem, or target a canonical form such as RFC 8785
@@ -186,9 +193,8 @@ Goal: theorems that determine the behaviour of the library completely.
   computed digit by digit). Questions: which operations would still need `10^n` (`BEq`
   and `Hash` normalisation, `Interop` with core's `JsonNumber`, which has a `Nat` exponent)? The
   `Decimal` of the specification already has a signed exponent, and computing it takes no power of
-  ten. This changes the type,
-  so `toValue` and the number theorems change; it subsumes "decide on positive exponents and on a
-  signed exponent in `JsonNumber`".
+  ten. This changes the type, so `toValue` and the number theorems change; it subsumes "decide on
+  positive exponents and on a signed exponent in `JsonNumber`".
 * Fix the member order of `pretty`.
 
 ### 6. Performance

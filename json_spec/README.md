@@ -14,14 +14,16 @@ statement by statement and says which are formalised and which are not yet.
 ## What a reader must trust
 
 The definitions in six modules: `JsonSpec.Basic`, `JsonSpec.Decimal`, `JsonSpec.Value`,
-`JsonSpec.Chars`, `JsonSpec.Number` and `JsonSpec.Grammar` (the theorems in them may be skipped). No proof can show that
-they say what the RFC says; a reader has to compare the two. For the question which texts are
-admitted the comparison may be made with `JsonSpec.Abnf` instead, a literal transcription of the
-grammar of the RFC, since `isJsonText_iff_abnf` proves that it admits the same texts as liberal mode
-without limits. Which value a text denotes is determined by the six modules alone.
+`JsonSpec.Chars`, `JsonSpec.Number` and `JsonSpec.Grammar` (the theorems in them may be skipped).
+No proof can show that they say what the RFC says; a reader has to compare the two. For the
+question which texts are admitted the comparison may be made with `JsonSpec.Abnf` instead, a
+literal transcription of the grammar of the RFC, since `isJsonText_iff_abnf` proves that it admits
+the same texts as liberal mode without limits. Which value a text denotes is determined by the six
+modules alone.
 
-For numbers this comes to the grammar (`IntText`, `FracText`, `ExpText`, `NumberText`), the number
-that a numeral expresses, ±(I + F / 10^|F|) · 10^X (`digitsVal`, `numeralValue`), and the number that
+For numbers this comes to the grammar (`IsDigit`, `IsDigit19`, `IntText`, `FracText`,
+`ExpText`, `NumberText`) with its limits (`Limits.within`), the number that a numeral expresses,
+±(I + F / 10^|F|) · 10^X (`digitVal`, `digitsVal`, `numeralValue`), and the number that
 a `Decimal` stands for, coefficient · 10^exponent (`Decimal.toRat`). How a decimal is computed from a
 text (`Decimal.normalize`, `Decimal.ofParts`) is proved right and need not be read.
 

@@ -23,15 +23,16 @@ signed exponent `X`, denotes the rational number
 
 where |F| is the number of digits of `F`, a missing fraction counts as 0 and a missing exponent as 0
 (`numeralValue`). The minus sign of a zero has no effect: `-0` denotes the number 0, as `0` does
-(`numberText_negZero`, in `JsonSpec.Properties`). The RFC does not mention `-0` apart from admitting it; software that keeps a
-negative zero distinguishes what is here one number.
+(`numberText_negZero`, in `JsonSpec.Properties`). The RFC does not mention `-0` apart from admitting
+it; software that keeps a negative zero distinguishes what is here one number.
 
 "This specification allows implementations to set limits on the range and precision of numbers
 accepted." (§6) The relation `NumberText L cs d` takes the limits `L` as a parameter (see
 `JsonSpec.Basic`).
 
 **What has to be read.** The definitions up to and including `NumberText`, with `Decimal` and
-`Decimal.toRat` of `JsonSpec.Decimal`. The last section shows how the decimal is computed
+`Decimal.toRat` of `JsonSpec.Decimal`, `IsDigit`, `IsDigit19` and `digitVal` of `JsonSpec.Chars`,
+and `Limits.within` of `JsonSpec.Basic`. The last section shows how the decimal is computed
 (`Decimal.ofParts`) and proves that it is the one that `NumberText` describes.
 -/
 module

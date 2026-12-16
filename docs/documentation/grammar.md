@@ -65,7 +65,7 @@ relations of their own, without a name in the RFC; and the structural characters
 
 The three relations for `value`, `elements` and `members` refer to one another and are therefore
 declared together in a single `mutual` block. The rules for numbers and strings are rendered in
-the same way by [`NumberText`](../../json_spec/JsonSpec/Number.lean#L99) and
+the same way by [`NumberText`](../../json_spec/JsonSpec/Number.lean#L100) and
 [`StringText`](../../json_spec/JsonSpec/Chars.lean#L136), to which the constructors of `ValueText` refer.
 Whitespace is placed exactly where the ABNF places it.
 

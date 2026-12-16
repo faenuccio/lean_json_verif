@@ -1,7 +1,8 @@
 # Proposals
 
 Designs for work not yet done, each with its alternatives, a recommendation, an estimate of the
-effort and the decisions left open. None of them has been adopted. The plan they belong to is
+effort and the decisions left open. None of them has been adopted as a whole
+(PR #11 gave the `Decimal` of the specification a signed exponent). The plan they belong to is
 [`TODO.md`](../../TODO.md). Each proposal states the commit it was written against; its line
 numbers refer to that commit.
 

@@ -8,8 +8,8 @@ here.
 Reading guide.
 
 * **T1** `parse_sound`: whatever the parser accepts is a JSON text, within the implementation's
-  limits, denoting exactly the value of the returned datum (in the liberal reading of the RFC, since the
-  parser admits unpaired surrogate escapes and repeated names). Its contrapositive **T1'**
+  limits, denoting exactly the value of the returned datum (in the liberal reading of the RFC, since
+  the parser admits unpaired surrogate escapes and repeated names). Its contrapositive **T1'**
   `parse_error_of_not_isJsonText` is the statement that the parser rejects every invalid text.
 * **T2** `parse_ok_of_isJsonText`: the parser accepts every JSON text within the limits.
 * **T3** `parse_equiv_of_strict`: on a text of the strict grammar, the parsed datum denotes the
@@ -23,7 +23,9 @@ Reading guide.
 
 The value `j.toValue` of a datum contains its numbers as `JsonSpec.Decimal`, which has one element
 for each number, whereas `JsonLib.JsonNumber` has several: `1.0` is read as `⟨10, 1⟩` and `1` as
-`⟨1, 0⟩`. T1 to T5 speak of the number, and `parse_number` of the pair.
+`⟨1, 0⟩`. T1 to T5 speak of the number, and `parse_number` of the pair. The pair matters to users
+of the library, because `==` on `JsonLib.JsonNumber`, and so on `JsonLib.Json`, compares pairs: the
+results of parsing `1.0` and `1` are unequal there, although they denote one number.
 -/
 module
 

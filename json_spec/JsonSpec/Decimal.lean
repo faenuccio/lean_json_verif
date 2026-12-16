@@ -96,7 +96,9 @@ theorem toRat_inj {a b : Decimal} : a.toRat = b.toRat ↔ a = b := by
 
 /-- The loop of `normalize`: moves the final zeros of the nonzero coefficient `c` to the exponent,
 one at a time. The fuel bounds the number of steps; it makes the recursion structural, so that the
-kernel can evaluate it. -/
+kernel can evaluate it.
+The cost is one division for each final zero, hence quadratic in the length of a very long number
+that ends in zeros; this concerns only the checker, not what a text denotes. -/
 def normalizeLoop : (fuel : Nat) → (c e : Int) → c ≠ 0 → c.natAbs ≤ fuel → Decimal
   | 0, _, _, h0, hf => absurd (Int.natAbs_eq_zero.mp (Nat.le_zero.mp hf)) h0
   | fuel + 1, c, e, h0, hf =>

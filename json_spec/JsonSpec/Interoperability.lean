@@ -68,6 +68,17 @@ this is the largest finite number (or the smallest), where IEEE 754 prescribes a
 def IsNearestBinary64 (x q : Rat) : Prop :=
   IsBinary64 x ∧ ∀ y, IsBinary64 y → (q - x).abs ≤ (q - y).abs
 
+/-! ## The bound is that of the format -/
+
+/-- The largest finite binary64 number is (2^53 - 1) · 2^971. -/
+theorem isBinary64_largest : IsBinary64 (((2 ^ 53 - 1) * 2 ^ 971 : Nat) : Rat) :=
+  ⟨2 ^ 53 - 1, 971, by decide +kernel, by decide, by decide, by decide⟩
+
+/-- `binary64Overflow` is half-way between the largest finite number and 2^1024, which is the next
+number that 53 binary digits can express and is too large for the format. -/
+theorem two_mul_binary64Overflow :
+    2 * binary64Overflow = (2 ^ 53 - 1) * 2 ^ 971 + 2 ^ 1024 := by decide +kernel
+
 /-! ## Agreement on integers -/
 
 /-- A number that is itself a binary64 number is rounded to itself only. -/

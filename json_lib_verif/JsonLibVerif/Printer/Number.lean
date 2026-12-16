@@ -1,16 +1,17 @@
 /-
 # The number printer writes valid number texts
 
-`JsonLib.JsonNumber.toString` prints a `JsonLib.JsonNumber` `⟨m, e⟩`, which denotes `m · 10^(−e)`, as a decimal text: the integer part `m / 10^e`, a fraction part made of the remaining digits with the trailing zeros stripped, and,
-when `e` exceeds the number of digits of `m` by more than nine, a negative exponent part that
-keeps the text short; a zero prints as `0`. This file proves that the text is a `number`
-production of RFC 8259 (`JsonSpec.NumberText`) denoting exactly the number printed
-(`JsonLib.JsonNumber.toDecimal`), for every number (`JsonNumber.toString_numberText`). Lean core's
-printer, from which this one derives, lacks the zero case and prints `⟨0, e⟩` with `e > 10` as
-`0.e-…`, which is not JSON; see `docs/findings/compress-zero-numbers.md`. The corollaries
-`JsonNumber.toString_head` (the text starts with `-` or a digit) and `JsonNumber.mem_toString`
-(the text contains neither whitespace nor `,`, `]`, `}`) are what the printer of values needs to
-place a number in context.
+`JsonLib.JsonNumber.toString` prints a `JsonLib.JsonNumber` `⟨m, e⟩`, which denotes `m · 10^(−e)`,
+as a decimal text: the integer part `m / 10^e`, a fraction part made of the remaining digits with
+the trailing zeros stripped, and, when `e` exceeds the number of digits of `m` by more than nine, a
+negative exponent part that keeps the text short; a zero prints as `0`. This file proves that the
+text is a `number` production of RFC 8259 (`JsonSpec.NumberText`) denoting exactly the number
+printed (`JsonLib.JsonNumber.toDecimal`), for every number (`JsonNumber.toString_numberText`). Lean
+core's printer, from which this one derives, lacks the zero case and prints `⟨0, e⟩` with `e > 10`
+as `0.e-…`, which is not JSON; see `docs/findings/compress-zero-numbers.md`. The corollaries
+`JsonNumber.toString_head` (the text starts with `-` or a digit) and `JsonNumber.mem_toString` (the
+text contains neither whitespace nor `,`, `]`, `}`) are what the printer of values needs to place a
+number in context.
 
 The proof has three layers.
 
@@ -472,7 +473,8 @@ theorem numberText_frac (m : Int) (e k : Nat) (X : Int) (hX : X ≤ 0) (hk : k +
 
 /-! ### The main theorem -/
 
-/-- The number printer writes a `number` production denoting the number printed; the text has no exponent part without minus sign, and no more fraction digits than characters. -/
+/-- The number printer writes a `number` production denoting the number printed; the text has no
+exponent part without minus sign, and no more fraction digits than characters. -/
 theorem JsonNumber.toString_numberText (n : JsonLib.JsonNumber) :
     NumberText ⟨some 0, some (JsonLib.JsonNumber.toString n).length⟩
       (JsonLib.JsonNumber.toString n).toList n.toDecimal := by
