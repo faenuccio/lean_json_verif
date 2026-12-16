@@ -12,11 +12,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: The four packages must declare the same toolchain
+      - name: The packages must declare the same toolchain
         run: |
           cmp json_lib/lean-toolchain json_spec/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_verif/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_fuzz/lean-toolchain
+          cmp json_lib/lean-toolchain json_lib_new/lean-toolchain
+          cmp json_lib/lean-toolchain json_lib_new_verif/lean-toolchain
       - name: The Batteries rev must be the toolchain tag
         run: |
           rev=$(sed -n 's/^rev = "\(.*\)"$/\1/p' json_lib_verif/lakefile.toml)
@@ -63,6 +65,23 @@ jobs:
       - uses: leanprover/lean-action@v1
         with:
           lake-package-directory: json_lib_verif
+          build-args: "--wfail"
+
+  # The prototype of the new library and its proofs: `lake build` in json_lib_new/ builds the library, and in
+  # json_lib_new_verif/ the specification (without its corpus theorems), the theorems and the
+  # examples with their `#guard`s. Neither has a dependency outside this repository.
+  new:
+    needs: base
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: json_lib_new
+          build-args: "--wfail"
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: json_lib_new_verif
           build-args: "--wfail"
 
   # The fuzzer: `lake build` in json_lib_fuzz/ builds the Lean server (with the base, the
