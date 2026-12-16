@@ -190,7 +190,7 @@ are to be found by extensive reviews and by the tests.
 
 After this stage: [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md), in order a
 benchmark suite, an implementation without built-in limits, performance, verified assembly as an
-option, and streaming.
+option, the precise benchmarks, and streaming, of which the easy part comes earlier.
 
 ### 4. Specification coverage
 

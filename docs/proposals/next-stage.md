@@ -14,7 +14,7 @@ and beyond that with verified assembly.
 | B | A new representation and implementation without built-in limits | specification PRs 3 and 6; A for measurements |
 | C | Performance in pure Lean, as a series of small pull requests | A, B |
 | D | Verified assembly for the hot loops, as an option of the same library | C |
-| E | Streaming: texts larger than memory | B |
+| E | Streaming: texts larger than memory. What is easy comes earlier, with B | B; the precise benchmarks |
 
 At the end, the results of every step are shown beside those of the reference libraries. The report on
 the project (what verification caught and what it missed, the cost of the proofs, the gain of
@@ -237,17 +237,21 @@ options = { asm = "true" }
 and the package's configuration, then written in Lean instead of TOML, chooses between two modules
 that define the same functions: pure Lean, or the same definitions carrying the proved assembly.
 Everything else, and every theorem, is the same. Without the flag nothing of the assembly is
-built or trusted. A small experiment with Lean v4.37.0 confirmed the mechanism: a library chose one of
-two modules of the same name by such an option. Still to be tried: whether the package `asm_extern`
-can be required only when the flag is set, and that compiled code really calls the assembly when the
-function is used inside the library.
+built or trusted. An experiment with Lean v4.37.0 and one string-scanning loop confirmed this: the
+package `asm_extern` is required only when the flag is set, the compiled library then calls the
+assembly, and the same equality theorem holds for both versions. Costs found with the flag on: a small
+program grows from 7 MB to 140 MB, the build needs LLVM 15, and `#guard` on such a function fails.
 
 **Conditions:** pure Lean stays the default and the definition. With the flag, more has to be
 trusted: the processor model, the assembler, the linker, and Lean's C interface. A user in a critical setting has to be told this plainly.
 
+**When. Decided:** as soon as the improvements in pure Lean are finished. On the string-scanning loop
+assembly was about 1.4 times as fast as the best pure Lean for long strings, and slower for very short
+ones ([`library-design.md`](library-design.md) §3.3). The other loops are measured first, to begin where
+it gains most.
+
 **Risk:** young, one author, and tied to one Lean version, which conflicts with the rule of always
-using the latest Lean. A small experiment during stage C (one string-scanning loop) would show early
-whether it is worth it.
+using the latest Lean. Since it is an option, an upgrade of the library need not wait for it.
 
 ## Stage E: streaming
 
@@ -259,12 +263,16 @@ data sets. They need only the ordinary parser, one line at a time, and can come 
 * With the machine of stage B, feeding pieces is natural, and the theorem is clear: feeding the pieces
   one after the other gives the same as parsing the whole text, wherever it is cut, even within an
   escape or a character.
-* It is not useful with a tree or an indexed document, which need the memory anyway. It needs another
-  interface: a sequence of events ("object begins", "name", "number"), or the elements of one large
-  array one at a time, which is the common case in practice.
+* For data larger than memory a tree or an indexed document does not help, since they need the memory
+  anyway. That needs another interface: a sequence of events ("object begins", "name", "number"),
+  or the elements of one large array one at a time, which is the common case in practice.
 
 So it is of moderate difficulty, but it is a second way of using the library, with its own design,
-proofs and measurements. **Recommendation:** a stage of its own after D, with B prepared for it.
+proofs and measurements. **Decided:** the precise benchmarks come first, but what is relatively easy
+is done earlier. [`library-design.md`](library-design.md) §13 assesses the parts and recommends:
+
+* *with stage B:* a text that arrives in pieces and becomes the usual document, and JSON Lines;
+* *after the precise benchmarks:* data larger than memory.
 
 ## Working in parallel
 
