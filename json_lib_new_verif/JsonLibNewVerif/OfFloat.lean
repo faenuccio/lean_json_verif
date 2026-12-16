@@ -552,6 +552,105 @@ theorem roundsTo_close {m : Nat} {e : Int} (h : Canonical m e) {y : Rat} (hy : 2
     all_goals try rw [e53']
     all_goals grind
 
+/-! ## No float halfway between 9 and 10 -/
+
+/-- A number below the float and rounded to it is at most half a place away. -/
+theorem RoundsTo.close_below {m : Nat} {e : Int} (h : Canonical m e) {q : Rat} (hq : RoundsTo q (m * 2 ^ e)) (hl : q < m * 2 ^ e) :
+    2 * (m * 2 ^ e - q) ≤ 2 ^ e := by
+  obtain ⟨h0, h1, _, h3, h4⟩ := h
+  have hn := hq.2.1.2 (((m : Int) - 1 : Int) * 2 ^ e) ⟨(m : Int) - 1, e, rfl, by omega, h3, h4⟩
+  have e1 : (((m : Int) - 1 : Int) : Rat) * 2 ^ e = m * 2 ^ e - 2 ^ e := by push_cast; grind
+  rw [e1] at hn
+  have := two_zpow_pos e
+  simp only [Rat.abs] at hn
+  grind
+
+/-- A negative power of 2 has a denominator without the factor 5. -/
+theorem dvd_of_powers {N M t u : Nat} (h : (N : Rat) * 10 ^ (-((t + 3 : Nat) : Int)) = (M : Rat) * 2 ^ (-(u : Int))) : 125 ∣ N := by
+  have a1 : (10 : Rat) ^ (-((t + 3 : Nat) : Int)) * 10 ^ (t + 3) = 1 := by
+    rw [← Rat.zpow_natCast, ← Rat.zpow_add (by decide), Int.add_left_neg, Rat.zpow_zero]
+  have a2 : (2 : Rat) ^ (-(u : Int)) * 2 ^ u = 1 := by
+    rw [← Rat.zpow_natCast, ← Rat.zpow_add (by decide), Int.add_left_neg, Rat.zpow_zero]
+  have hn : N * 2 ^ u = M * 10 ^ (t + 3) := by
+    refine Rat.natCast_inj.1 ?_
+    rw [Rat.natCast_mul, Rat.natCast_mul, natCast_ten_pow, natCast_two_pow]
+    generalize (10 : Rat) ^ (-((t + 3 : Nat) : Int)) = x at *
+    generalize (10 : Rat) ^ (t + 3) = x' at *
+    generalize (2 : Rat) ^ (-(u : Int)) = y at *
+    generalize (2 : Rat) ^ u = y' at *
+    grind
+  have hd : 125 ∣ N * 2 ^ u := by
+    rw [hn, Nat.pow_add]
+    exact Nat.dvd_mul_left_of_dvd (Nat.dvd_mul_left_of_dvd (by decide) _) _
+  exact (Nat.Coprime.pow_right u (by decide : Nat.Coprime 125 2)).dvd_of_dvd_mul_right hd
+
+/-- A float is not halfway between a number of one digit and a power of ten that are both rounded to it. -/
+theorem no_tie {m : Nat} {e : Int} (h : Canonical m e) {a : Nat} {i p : Int} (ha0 : 0 < a) (ha : a < 10)
+    (hne : (a : Rat) * 10 ^ i ≠ 10 ^ p) (h1 : RoundsTo (a * 10 ^ i) (m * 2 ^ e)) (h2 : RoundsTo (10 ^ p) (m * 2 ^ e))
+    (ht : (a : Rat) * 10 ^ i + 10 ^ p = 2 * (m * 2 ^ e)) : False := by
+  have hU := two_zpow_pos e
+  have hm : (2 : Rat) ^ e ≤ m * 2 ^ e := by
+    have : (1 : Rat) ≤ m := natCast_le (a := 1).2 h.1
+    have := Rat.mul_le_mul_of_nonneg_right this (Rat.le_of_lt hU); grind
+  have key : (a : Rat) * 10 ^ i ≤ 3 * 10 ^ p ∧ (10 : Rat) ^ p ≤ 3 * (a * 10 ^ i) ∧
+      (a : Rat) * 10 ^ i - 10 ^ p ≤ 2 ^ e ∧ (10 : Rat) ^ p - a * 10 ^ i ≤ 2 ^ e := by
+    rcases Classical.em ((a : Rat) * 10 ^ i < m * 2 ^ e) with hl | hl
+    · have := h1.close_below h hl; grind
+    · have := h2.close_below h (by rw [Rat.not_lt] at hl; grind); grind
+  obtain ⟨k1, k2, k3, k4⟩ := key
+  -- both as multiples of the smaller power of ten
+  obtain ⟨A, B, k, hA, hB, hAB⟩ : ∃ A B : Nat, ∃ k : Int, (a : Rat) * 10 ^ i = A * 10 ^ k ∧ (10 : Rat) ^ p = B * 10 ^ k ∧
+      (A = a ∨ B = 1) := by
+    rcases Int.le_total i p with hip | hip
+    · obtain ⟨d, rfl⟩ : ∃ d : Nat, p = i + d := ⟨(p - i).toNat, by omega⟩
+      exact ⟨a, 10 ^ d, i, rfl, by rw [ten_zpow_add, natCast_ten_pow], .inl rfl⟩
+    · obtain ⟨d, rfl⟩ : ∃ d : Nat, i = p + d := ⟨(i - p).toNat, by omega⟩
+      refine ⟨a * 10 ^ d, 1, p, by rw [ten_zpow_add, Rat.natCast_mul, natCast_ten_pow]; grind, ?_, .inr rfl⟩
+      show _ = (1 : Rat) * _; rw [Rat.one_mul]
+  rw [hA, hB] at ht k1 k2 k3 k4 hne
+  have hk := ten_zpow_pos k
+  have c1 : A ≤ 3 * B := by
+    refine natCast_le.1 ((mul_le_mul_iff hk).1 ?_)
+    rw [Rat.natCast_mul]; show _ ≤ (3 : Rat) * B * 10 ^ k; grind
+  have c2 : B ≤ 3 * A := by
+    refine natCast_le.1 ((mul_le_mul_iff hk).1 ?_)
+    rw [Rat.natCast_mul]; show _ ≤ (3 : Rat) * A * 10 ^ k; grind
+  have c3 : A + B ≤ 40 := by omega
+  have hd : (10 : Rat) ^ k ≤ 2 ^ e := by
+    rcases Nat.lt_trichotomy A B with hlt | rfl | hlt
+    · have := natCast_le.2 (show A + 1 ≤ B from hlt)
+      rw [Rat.natCast_add] at this
+      have := Rat.mul_le_mul_of_nonneg_right this (Rat.le_of_lt hk)
+      have e1 : ((1 : Nat) : Rat) = 1 := rfl
+      grind
+    · exact absurd rfl hne
+    · have := natCast_le.2 (show B + 1 ≤ A from hlt)
+      rw [Rat.natCast_add] at this
+      have := Rat.mul_le_mul_of_nonneg_right this (Rat.le_of_lt hk)
+      have e1 : ((1 : Nat) : Rat) = 1 := rfl
+      grind
+  have ht' : ((A + B : Nat) : Rat) * 10 ^ k = ((2 * m : Nat) : Rat) * 2 ^ e := by
+    rw [Rat.natCast_add, Rat.natCast_mul]; show _ = (2 : Rat) * m * 2 ^ e; grind
+  -- the float is one of the smallest
+  have hm40 : 2 * m ≤ A + B := by
+    refine natCast_le.1 ((mul_le_mul_iff hU).1 ?_)
+    rw [← ht']
+    exact Rat.mul_le_mul_of_nonneg_left hd (natCast_le.2 (Nat.zero_le _))
+  have he : e = -1074 := h.2.2.1.resolve_left (by omega)
+  subst he
+  have hk3 : k < -2 := by
+    refine Int.not_le.1 fun hle => ?_
+    obtain ⟨d, rfl⟩ : ∃ d : Nat, k = -2 + d := ⟨(k + 2).toNat, by omega⟩
+    rw [ten_zpow_add] at hd
+    have o : (1 : Rat) ≤ 10 ^ d := by rw [← natCast_ten_pow]; exact natCast_le (a := 1).2 (Nat.pow_pos (by decide))
+    have := Rat.mul_le_mul_of_nonneg_right o (Rat.le_of_lt (ten_zpow_pos (-2)))
+    have o2 : ¬ (1 * (10 : Rat) ^ (-2 : Int) ≤ 2 ^ (-1074 : Int)) := by decide +kernel
+    exact o2 (Rat.le_trans this hd)
+  obtain ⟨t, rfl⟩ : ∃ t : Nat, k = -((t + 3 : Nat) : Int) := ⟨(-k - 3).toNat, by omega⟩
+  have : 125 ∣ A + B := dvd_of_powers (u := 1074) ht'
+  have := Nat.le_of_dvd (by have := h.1; omega) this
+  omega
+
 /-- Where a number stands between its neighbours of `n` digits. -/
 structure Between (l : Leading) (n : Nat) (v : Rat) (c : Nat) (j : Int) (g : Rat) : Prop where
   low : 10 ^ (n - 1) ≤ c
@@ -972,12 +1071,11 @@ theorem ofFloat?_digits (h : ofFloat? x = some y) : y.coeff < 10 ^ 17 := by
   | notANumber => unfold ofFloat? at h; rw [hu] at h; cases h
 
 /-- **The nearest of the shortest**: no number that gives the same float and is no longer is nearer to the value of the
-float. If another one is as near, then `y` is the one whose last digit is even. (The last case would be 10 beside 9; it
-does not occur, but this is not proved.) -/
+float. If another one is as near, then `y` is the one whose last digit is even. -/
 theorem ofFloat?_nearest (h : ofFloat? x = some y) {v : Rat} (hv : floatValue x = some v) {y' : JsonNumber}
     (h' : y'.toFloat = x) (hd : ∀ n, y.coeff < 10 ^ n → y'.coeff < 10 ^ n) :
     (y.decimal.toRat - v).abs ≤ (y'.decimal.toRat - v).abs ∧
-      ((y'.decimal.toRat - v).abs = (y.decimal.toRat - v).abs → y' = y ∨ y.coeff % 2 = 0 ∨ y.coeff = 1) := by
+      ((y'.decimal.toRat - v).abs = (y.decimal.toRat - v).abs → y' = y ∨ y.coeff % 2 = 0) := by
   cases hu : unpackFloat x with
   | finite s m e _ =>
     obtain ⟨y₀, k, h1, hk, h2, h3⟩ := ofFloat?_best hu
@@ -996,24 +1094,47 @@ theorem ofFloat?_nearest (h : ofFloat? x = some y) {v : Rat} (hv : floatValue x 
     rw [r y n1, r y' n2]
     obtain ⟨h4, h5⟩ := h2.nearest y' h' (hd _ h2.digits)
     refine ⟨h4, fun he => ?_⟩
+    have htie := he
+    have hd' := hd
     rcases h5 he with h6 | ⟨c, j, c0, c1, c2, hy⟩
     · exact .inl h6
-    · right
+    · by_cases hne : y' = y
+      · exact .inl hne
+      right
       have hk' := h3 y h2.reads
       have hr := y.reduced
       obtain ⟨d, hd⟩ := make_coeff (neg := neg) (j := j) c0
       rw [← hy] at hd
       cases d with
-      | zero => left; rw [Nat.pow_zero, Nat.mul_one] at hd; omega
+      | zero => rw [Nat.pow_zero, Nat.mul_one] at hd; omega
       | succ d =>
         -- a final zero: `y` would have fewer digits
-        right
         have : y.coeff * 1 ≤ y.coeff * 10 ^ d := Nat.mul_le_mul_left _ (Nat.pow_pos (by decide))
         rw [Nat.pow_succ, ← Nat.mul_assoc] at hd
         rw [Nat.pow_succ] at c1
         have he : y.coeff = 10 ^ k := by omega
         cases k with
-        | zero => exact he
+        | zero =>
+          -- 10 beside 9, or 1 beside another digit
+          exfalso
+          have hy1 : mag y = 10 ^ y.exp := by unfold mag; rw [he]; show (1 : Rat) * _ = _; rw [Rat.one_mul]
+          have hd' : y'.coeff < 10 := by simpa using hd' 1 (by omega)
+          have hp' := ((toFloat_eq_iff hv hc.pos).1 h').2
+          have hp := ((toFloat_eq_iff hv hc.pos).1 h2.reads).2
+          have h0 : 0 < y'.coeff := by
+            refine Nat.pos_of_ne_zero fun h0 => ?_
+            have := hp'.pos hc.pos
+            unfold mag at this; rw [h0] at this
+            have e0 : ((0 : Nat) : Rat) = 0 := rfl
+            rw [e0, Rat.zero_mul] at this; exact absurd this (by decide)
+          by_cases hm : mag y' = mag y
+          · exact hne (eq_of_mag (n2.trans n1.symm) hm)
+          · rw [hy1] at hp hm
+            unfold mag at hp' hm
+            refine no_tie hc h0 hd' hm hp' hp ?_
+            rw [hy1] at htie
+            unfold mag at htie
+            simp only [Rat.abs] at htie; grind
         | succ k => rw [Nat.pow_succ] at he; omega
   | zero s =>
     have hy : y = zero ∧ v = 0 := by
