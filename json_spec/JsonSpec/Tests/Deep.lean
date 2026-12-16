@@ -2,7 +2,7 @@
 The theorems of the files set apart as heavy (`JsonSpec.Tests.heavyFiles`): at present
 `i_structure_500_nested_arrays.json` alone, whose two theorems (validity and the strict reading) make
 `decide` evaluate the checker to depth five hundred in the kernel — 16.5 GB of memory and four
-and a half minutes on sixteen cores, whereas the other 311 theorems of the corpus together need
+and a half minutes on sixteen cores, whereas the other 336 theorems of the corpus together need
 under 2 GB per part.
 
 This module is not imported by `Tests.lean` and is therefore not built by `lake build`;
@@ -20,8 +20,8 @@ public import JsonSpec.Tests.Command
 
 @[expose] public section
 
--- Each theorem is proved by `decide`, which evaluates the decision procedure `JsonSpec.check`
--- in the kernel; the limits are raised because the evaluation recurses once per character.
+-- Each theorem is proved by `decide`, which evaluates the decision procedure
+-- `JsonSpec.checkBytes` in the kernel; the limits are raised because the evaluation recurses once per byte.
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 json_spec_tests heavy "corpus" by decide
