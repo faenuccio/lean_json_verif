@@ -18,10 +18,10 @@ def Internal.lineAt (n : Nat) : String := pushMany ' ' n "\n"
 
 /-- The whitespace of a layout. -/
 def Layout.space : Layout → Internal.Space
-  | .compact => ⟨fun _ => "", fun _ => "", fun _ => "", ""⟩
+  | .compact => ⟨fun _ => "", fun _ => "", fun _ => "", "", false⟩
   | .indent w =>
     let line (depth : Nat) : String := Internal.lineAt (depth * w)
-    ⟨line, line, line, " "⟩
+    ⟨line, line, line, " ", false⟩
 
 namespace Json
 
