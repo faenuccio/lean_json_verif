@@ -14,4 +14,7 @@ public import JsonLibNewVerif.Digits
 public import JsonLibNewVerif.Numbers
 public import JsonLibNewVerif.Tree
 public import JsonLibNewVerif.Build
+public import JsonLibNewVerif.Limit
+public import JsonLibNewVerif.Refuse
+public import JsonLibNewVerif.Conforms
 public import JsonLibNewVerif.Examples

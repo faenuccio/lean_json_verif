@@ -50,6 +50,22 @@ def tree (s : String) (o : ReadOptions := {}) : String :=
 #guard (JsonNumber.make true 120000 (-3)).coeff = 12 ∧ (JsonNumber.make true 120000 (-3)).exp = 1
 #guard (JsonNumber.ofInt (-(10 ^ 5000) * 7)).exp = 5000
 
+/-! ## Limits -/
+
+#guard tree "[[1]]" { limits := { maxDepth := some 2 } } = "[[1e0]]"
+#guard tree "[0,[[1]]]" { limits := { maxDepth := some 2 } } = "line 1, column 5: more than 2 levels of nesting"
+#guard tree "[-12.5e3,\"1234567\"]" { limits := { maxDigits := some 4 } } = "[-125e2,\"1234567\"]"
+#guard tree "[1,12345]" { limits := { maxDigits := some 4 } } = "line 1, column 8: more than 4 digits in a number"
+#guard tree "{\"abc\":\"\\u0061bcd\"}" { limits := { maxStringLength := some 3 } } =
+  "line 1, column 8: more than 3 UTF-16 code units in a string"
+#guard tree "[\"\\u0061bc\"]" { limits := { maxStringLength := some 3 } } = "[\"abc\"]"
+#guard tree "[1,2]" { limits := { maxBytes := some 4 } } = "line 1, column 5: more than 4 bytes"
+#guard tree "\uFEFF[1]" { limits := { maxBytes := some 3 }, skipBom := true } = "[1e0]"
+-- a text that is not JSON is reported as such; of several violations of limits the first is reported
+#guard tree "[[[1" { limits := { maxDepth := some 2 } } = "line 1, column 5: expected ',' or ']', found the end of the text"
+#guard tree "[123,[[1]]]" { limits := { maxDepth := some 2, maxDigits := some 2 } } =
+  "line 1, column 4: more than 2 digits in a number"
+
 /-! ## Repeated names and lone surrogates -/
 
 #guard tree "{\"a\":1,\"b\":2,\"a\":3}" = "{\"a\":3e0,\"b\":2e0}"

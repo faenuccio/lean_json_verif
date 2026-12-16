@@ -6,7 +6,7 @@ belongs to the options (`ReadOptions.treatment`) refuses nothing of what the tex
 -/
 module
 
-public import JsonLibNewVerif.Build
+public import JsonLibNewVerif.Limit
 public import JsonSpec.Proofs.Conformance
 
 public section
@@ -337,19 +337,6 @@ theorem refused?_end {p : Nat} (h : ¬ p < t.size) (found : Option (Nat × Parse
     refused? a o t p found = found := by
   rw [refused?.eq_def, ite_eq_right h]
 
-theorem earlier_eq_none {x y : Option (Nat × ParseError.Kind)} : earlier x y = none ↔ x = none ∧ y = none := by
-  cases x <;> cases y <;> simp [earlier] ; split <;> simp
-
-theorem earlier_eq_some {x y : Option (Nat × ParseError.Kind)} {z} (h : earlier x y = some z) :
-    x = some z ∨ y = some z := by
-  cases x <;> cases y <;> simp only [earlier] at h
-  · cases h
-  · exact .inr h
-  · exact .inl h
-  · split at h
-    · exact .inr h
-    · exact .inl h
-
 /-- The entries of `l` numbers from `p` on contain nothing that is refused. -/
 @[expose] def Clean (a : ByteArray) (o : ReadOptions) (t : Array Nat) (p l : Nat) : Prop :=
   ∀ m, 2 * m < l → refusedAt a o t (p + 2 * m) = none
@@ -375,7 +362,8 @@ theorem refused?_eq_none_iff : ∀ (n : Nat) {p : Nat} {found : Option (Nat × P
       exact ⟨fun h => ⟨h, fun m hm => by omega⟩, fun h => h.1⟩
 
 theorem refused?_eq_some : ∀ (n : Nat) {p : Nat} {found : Option (Nat × ParseError.Kind)} {z}, t.size - p ≤ n →
-    refused? a o t p found = some z → found = some z ∨ ∃ q, refusedAt a o t q = some z := by
+    refused? a o t p found = some z → found = some z ∨
+      ∃ m, 2 * m < t.size - p ∧ refusedAt a o t (p + 2 * m) = some z := by
   intro n
   induction n with
   | zero => intro p found z hn h; rw [refused?_end (by omega)] at h; exact .inl h
@@ -386,15 +374,16 @@ theorem refused?_eq_some : ∀ (n : Nat) {p : Nat} {found : Option (Nat × Parse
       rcases ih (by omega) h with h | h
       · rcases earlier_eq_some h with h | h
         · exact .inl h
-        · exact .inr ⟨_, h⟩
-      · exact .inr h
+        · exact .inr ⟨0, by omega, h⟩
+      · obtain ⟨m, hm, h⟩ := h
+        exact .inr ⟨m + 1, by omega, by rwa [show p + 2 * (m + 1) = p + 2 + 2 * m by omega]⟩
     · rw [refused?_end hp] at h; exact .inl h
 
 /-- A refusal is for a lone surrogate or a repeated name, and only if the option says `reject`. -/
 theorem refused?_kind {p i : Nat} {k : ParseError.Kind} (h : refused? a o t p none = some (i, k)) :
     (∃ u, k = .loneSurrogate u ∧ o.loneSurrogates = .reject) ∨
       ∃ s, k = .repeatedName s ∧ o.repeatedNames = .reject := by
-  rcases refused?_eq_some _ (Nat.le_refl _) h with h | ⟨q, h⟩
+  rcases refused?_eq_some _ (Nat.le_refl _) h with h | ⟨q, _, h⟩
   · cases h
   unfold refusedAt at h
   simp only at h
@@ -429,23 +418,6 @@ theorem Clean.append {p l l' : Nat} (hl : l % 2 = 0) :
 
 theorem Clean.two {p : Nat} : Clean a o t p 2 ↔ refusedAt a o t p = none :=
   ⟨fun h => h 0 (by omega), fun h m hm => by cases (show m = 0 by omega); exact h⟩
-
-mutual
-theorem Entry.even {T : List Char} {b : Nat} {es : List Nat} {c : Content} : Entry T b es c → es.length % 2 = 0
-  | .null .. | .true_ .. | .false_ .. | .number .. | .string .. => by simp
-  | .array h => by have := h.even; simp only [List.length_cons]; omega
-  | .object h => by have := h.even; simp only [List.length_cons]; omega
-theorem Elements.even {T : List Char} {b : Nat} {es : List Nat} {cs : List Content} :
-    Elements T b es cs → es.length % 2 = 0
-  | .nil .. => rfl
-  | .snoc h h' => by have := h.even; have := h'.even; simp only [List.length_append]; omega
-theorem Members.even {T : List Char} {b : Nat} {es : List Nat} {ms : List (List UInt16 × Content)} :
-    Members T b es ms → es.length % 2 = 0
-  | .nil .. => rfl
-  | .snoc h _ h' => by
-    have := h.even; have := h'.even
-    simp only [List.length_append, List.length_cons]; omega
-end
 
 /-- The entry of a string is refused exactly if the treatment refuses the string. -/
 theorem refusedAt_string {T : List Char} (hs : a.size < USize.size) (hT : utf8String T = a.data.toList) {p : Nat}
@@ -599,6 +571,94 @@ theorem refused?_eq_none {T : List Char} (hs : a.size < USize.size) (hT : utf8St
     {c : Content} (h : Entry T 0 t.toList c) : refused? a o t 0 none = none ↔ (c.treat? o.treatment).isSome := by
   rw [refused?_eq_none_iff _ (Nat.le_refl _), ← cleanBelow (t := t) hs hT _ (Nat.le_refl _) h (by simp)]
   simp
+
+/-! ## Why something is refused -/
+
+/-- Names that are equal for the search are equal under the treatment. -/
+theorem nameKey_eq {o : ReadOptions} {k k' : List UInt16}
+    (h : nameKey (o.loneSurrogates == .replace) k = nameKey (o.loneSurrogates == .replace) k') :
+    o.treatment.string k = o.treatment.string k' := by
+  by_cases hr : o.loneSurrogates = .replace
+  · have e : ∀ us, o.treatment.string us = some (utf16String ((characters us).map (·.getD '\uFFFD'))) := by
+      intro us; unfold Treatment.string ReadOptions.treatment; simp only [hr]; rfl
+    have e' : ∀ us, charsOf true us = some ((characters us).map (·.getD '\uFFFD')) := fun _ => rfl
+    unfold nameKey at h
+    simp only [hr, beq_self_eq_true, e', Sum.inl.injEq] at h
+    rw [e, e, h]
+  · have hf : (o.loneSurrogates == .replace) = false := beq_eq_false_iff_ne.2 hr
+    rw [hf] at h
+    suffices k = k' by rw [this]
+    unfold nameKey at h
+    cases e : charsOf false k with
+    | some cs =>
+      cases e' : charsOf false k' with
+      | some cs' =>
+        simp only [e, e', Sum.inl.injEq] at h
+        rw [charsOf_false_some e, charsOf_false_some e', h]
+      | none => simp only [e, e', reduceCtorEq] at h
+    | none =>
+      cases e' : charsOf false k' with
+      | some cs' => simp only [e, e', reduceCtorEq] at h
+      | none =>
+        simp only [e, e', Sum.inr.injEq] at h
+        exact (List.map_inj_right fun _ _ => UInt16.toNat_inj.1).1 h
+
+/-- **The reason is true.** If a lone surrogate is reported, it is the first one of a string or name of the text. If a
+repeated name is reported, the text has an object in which two names are equal after the treatment of lone
+surrogates. -/
+theorem refused?_reason {T : List Char} (hs : a.size < USize.size) (hT : utf8String T = a.data.toList)
+    {c : Content} (h : Entry T 0 t.toList c) {i : Nat} {k : ParseError.Kind}
+    (hr : refused? a o t 0 none = some (i, k)) :
+    (∃ u, k = .loneSurrogate u ∧ o.loneSurrogates = .reject ∧ ∃ us ∈ c.strings, FirstLone us u) ∨
+    ∃ s, k = .repeatedName s ∧ o.repeatedNames = .reject ∧
+      ∃ ms, Within c (.object ms) ∧ ¬ (ms.map fun m => o.treatment.string m.1).Nodup := by
+  rcases refused?_eq_some _ (Nat.le_refl _) hr with hr | ⟨m, hm, hr⟩
+  · cases hr
+  rcases (index_covers h).at_ m (by omega) with ⟨us, h1, h2⟩ | ⟨x, h1, h2, h3⟩
+  · refine .inl ?_
+    unfold refusedAt at hr
+    simp only [h2.kind, ite_true] at hr
+    split at hr
+    · next hl =>
+      rw [Bool.and_eq_true] at hl
+      rcases loneFrom_entry h2 hs hT with ⟨h4, _⟩ | ⟨_, j, u, h4, h5⟩
+      · rcases h4 with h4 | h4
+        · rw [hl.2] at h4; cases h4
+        · rw [h4] at hr; cases hr
+      · rw [h4] at hr; cases hr
+        exact ⟨u, rfl, eq_of_beq hl.1, us, h1, h5⟩
+    · cases hr
+  · refine .inr ?_
+    have hk := h2.code
+    unfold refusedAt at hr
+    simp only [hk, h3, ite_false] at hr
+    split at hr
+    · next hc =>
+      split at hr
+      · next hl =>
+        obtain ⟨q, h4, h5⟩ := Option.map_eq_some_iff.1 hr
+        cases h5
+        refine ⟨_, rfl, eq_of_beq hl, ?_⟩
+        cases x with
+        | object ms =>
+          refine ⟨ms, h1, fun hn => ?_⟩
+          obtain ⟨es, hl', he⟩ := h2
+          have h1' := (numAt_prefix hl' (i := 1) (by have := he.two_le; omega)).2
+          obtain ⟨k, r, rfl, h6⟩ := he.object_inv
+          simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1'
+          have := (repeatedName?_eq_none hs hT (r := o.loneSurrogates == .replace) (t := t) (seen := {}) h6
+            (prefix_tail (l := [k, _]) hl') rfl).2 ⟨?_, fun m _ => ?_⟩
+          · rw [h1', this] at h4; cases h4
+          · rw [List.nodup_iff_pairwise_ne, List.pairwise_map] at hn ⊢
+            exact hn.imp fun h e => h (nameKey_eq e)
+          · cases nameKey (o.loneSurrogates == .replace) m.1 <;> simp [Seen]
+        | null => simp [codeOf, kObject, kNull] at hc
+        | bool b => cases b <;> simp [codeOf, kObject, kTrue, kFalse] at hc
+        | number => simp [codeOf, kObject, kNumber] at hc
+        | string => simp [codeOf, kObject, kString] at hc
+        | array => simp [codeOf, kObject, kArray] at hc
+      · cases hr
+    · cases hr
 
 end Internal
 

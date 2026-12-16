@@ -1,11 +1,8 @@
 /-
 # Documents and the specification
 
-* `parse_conforms`: `Doc.parse` with the default options is a conforming JSON parser in the sense of the
-  specification, and returns all that the text says.
-* `parse_error`: where it reports an error.
-* `Doc.Node.Says`: what a node says, read from the index. The theorems after it are about the accessors
-  that need only the index: `kind`, `isNull`, `bool?`, the elements of arrays and the members of objects.
+`Doc.Node.Says`: what a node says, read from the index. The theorems after it are about the accessors that need only
+the index: `kind`, `isNull`, `bool?`, the elements of arrays and the members of objects.
 -/
 module
 
@@ -564,20 +561,6 @@ theorem Says.allMembers? {ms : List (List UInt16 × Content)} (h : n.Says (.obje
 
 end Node
 
-/-! ## `Doc.parse` -/
-
-/-- The declaration of `Doc.parse` with the default options. Nothing is refused but a text that does not fit into
-the memory: its size is limited by the machine. -/
-@[expose] def declaration : ParserDeclaration ByteArray where
-  encoding := .utf8Array
-  limits := { size := some (USize.size - 1) }
-
-/-- The answer in the form of the specification. -/
-@[expose] def outcome : Except ParseError Doc → Outcome Doc
-  | .ok d => .accepted d
-  | .error ⟨_, .overLimit ..⟩ => .refused
-  | .error _ => .notJson
-
 open Classical in
 /-- What a document says: what its root says. -/
 noncomputable def content? (d : Doc) : Option Content :=
@@ -587,112 +570,6 @@ theorem content?_eq (d : Doc) {c : Content} : d.content? = some c ↔ d.root.Say
   have h := d.exists_root_says
   rw [content?, dite_eq_left h, Option.some.injEq]
   exact ⟨fun e => e ▸ h.choose_spec, fun h' => h.choose_spec.unique h'⟩
-
-theorem parse_default (a : ByteArray) : parse a = parseFrom a {} 0 := rfl
-
-theorem parseFrom_ok {a : ByteArray} {d : Doc} (h : parseFrom a {} 0 = .ok d) : d.bytes = a := by
-  unfold parseFrom at h
-  split at h
-  · split at h
-    · cases h
-    · rw [ite_eq_right (by decide)] at h; cases h; rfl
-  · cases h
-
-theorem parseFrom_of_json {a : ByteArray} (hs : a.size < USize.size) (h : IsJsonBytes a.data.toList) :
-    ∃ d, parseFrom a {} 0 = .ok d := by
-  have h := (index_isSome hs).2 h
-  unfold parseFrom
-  rw [dite_eq_left hs]
-  split
-  · rename_i e; rw [e] at h; cases h
-  · rw [ite_eq_right (by decide)]; exact ⟨_, rfl⟩
-
-/-- The error is the one that the machine finds. -/
-theorem parseFrom_error {a : ByteArray} (hs : a.size < USize.size) {e : ParseError}
-    (h : parseFrom a {} 0 = .error e) :
-    ∃ i k, run a 0 .init = .error (i, k) ∧ e = ⟨Internal.position a 0 i, convertKind a i k⟩ := by
-  unfold parseFrom at h
-  rw [dite_eq_left hs] at h
-  split at h
-  · rename_i hi
-    rw [index_eq hs] at hi
-    cases h
-    unfold parseError
-    cases hr : run a 0 .init with
-    | ok t => rw [hr] at hi; cases hi
-    | error x => exact ⟨x.1, x.2, rfl, rfl⟩
-  · rw [ite_eq_right (by decide)] at h; cases h
-
-theorem utf8Array_eq {T : List Char} {a : ByteArray} :
-    Encoding.utf8Array.encode T = a ↔ utf8String T = a.data.toList := by
-  constructor
-  · rintro rfl; simp [Encoding.encode]
-  · intro h; rw [Encoding.encode, h]
-
-theorem declaration_says {a : ByteArray} {T : List Char} {c : Content} :
-    declaration.Says a T c ↔ utf8String T = a.data.toList ∧ JsonText T c := by
-  simp [ParserDeclaration.Says, declaration, utf8Array_eq]
-
-/-- **`Doc.parse` is a conforming JSON parser**: with the default options it accepts exactly the JSON texts
-that are smaller than `USize.size`, and the document says what the text says, repeated names and lone
-surrogates included. -/
-theorem parse_conforms : Parser.Conforms declaration content? (fun a => outcome (parse a)) where
-  accepts {a T c c'} h hl _ := by
-    obtain ⟨hT, h⟩ := declaration_says.1 h
-    have hs : a.size < USize.size := by
-      have h1 : (utf8String T).length ≤ USize.size - 1 := hl.size _ rfl
-      rw [hT, Array.length_toList] at h1
-      have := USize.size_pos
-      exact Nat.lt_of_le_of_lt h1 (by omega)
-    obtain ⟨d, hd⟩ := parseFrom_of_json hs ⟨c, T, hT, h⟩
-    exact ⟨d, by rw [parse_default, hd]; rfl⟩
-  returns {a T c d} h hd := by
-    obtain ⟨hT, h⟩ := declaration_says.1 h
-    have hd : parseFrom a {} 0 = .ok d := by
-      simp only [parse_default] at hd; unfold outcome at hd; split at hd <;> first | (cases hd; assumption) | cases hd
-    have hb := parseFrom_ok hd
-    refine ⟨c, c, c.treat?_keepAll, d.content?_eq.2 (d.root_says.2 ⟨T, by rw [hT, hb], h⟩), ?_⟩
-    exact .refl (fun _ => rfl) c
-  extends_ {a d} h hd := by
-    have hd : parseFrom a {} 0 = .ok d := by
-      simp only [parse_default] at hd; unfold outcome at hd; split at hd <;> first | (cases hd; assumption) | cases hd
-    obtain ⟨c, hc⟩ := d.exists_root_says
-    obtain ⟨T, hT, hc⟩ := d.root_says.1 hc
-    exact absurd ⟨T, c, declaration_says.2 ⟨by rw [hT, parseFrom_ok hd], hc⟩⟩ h
-  truthful {a} h hj := by
-    obtain ⟨T, c, hj⟩ := hj
-    obtain ⟨hT, hj⟩ := declaration_says.1 hj
-    by_cases hs : a.size < USize.size
-    · obtain ⟨d, hd⟩ := parseFrom_of_json hs ⟨c, T, hT, hj⟩
-      rw [parse_default, hd] at h; cases h
-    · rw [parse_default, parseFrom, dite_eq_right hs] at h; cases h
-
-/-- It refuses what is over its limit. -/
-theorem parse_enforces : Parser.Enforces declaration (fun a => outcome (parse a)) := by
-  rintro a T c d (h | ⟨_, h, _⟩) hd
-  · obtain ⟨hT, h⟩ := declaration_says.1 h
-    have hd : parseFrom a {} 0 = .ok d := by
-      simp only [parse_default] at hd; unfold outcome at hd; split at hd <;> first | (cases hd; assumption) | cases hd
-    refine ⟨fun n hn => ?_, fun _ h => (nomatch h), fun _ _ _ _ => trivial, fun _ _ => trivial⟩
-    cases hn
-    have := d.small
-    rw [parseFrom_ok hd] at this
-    rw [hT, Array.length_toList]
-    exact Nat.le_sub_one_of_lt this
-  · exact h.elim
-
-/-- **Where an error is reported**, for a text smaller than `USize.size`: the bytes before the position can be
-continued to a JSON text, and with the next byte they cannot; or the position is the end of the text, which is
-not JSON. -/
-theorem parse_error {a : ByteArray} (hs : a.size < USize.size) {e : ParseError} (h : parse a = .error e) :
-    e.pos.offset ≤ a.size ∧ (∃ R, IsJsonBytes (a.data.toList.take e.pos.offset ++ R)) ∧
-      (e.pos.offset < a.size → ∀ R, ¬ IsJsonBytes (a.data.toList.take (e.pos.offset + 1) ++ R)) ∧
-      (e.pos.offset = a.size → ¬ IsJsonBytes a.data.toList) := by
-  rw [parse_default] at h
-  obtain ⟨i, k, hr, rfl⟩ := parseFrom_error hs h
-  have e' : (Internal.position a 0 i).offset = i := Nat.zero_add i
-  simp only [e']
-  exact run_error hr
 
 end Doc
 

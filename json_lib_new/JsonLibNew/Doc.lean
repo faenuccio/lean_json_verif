@@ -145,6 +145,73 @@ def refused? (a : @& ByteArray) (o : ReadOptions) (t : @& Array Nat) (p : Nat)
   else found
 termination_by t.size - p
 
+/-! ## Limits
+
+The size is checked before a text is read, so that a limit on it also bounds the memory for the index. The other
+limits are checked afterwards, in the index, or for the digits in the text, and only if they are set: without them
+the indexer has no counters. -/
+
+/-- Leave the arrays and objects that end at `p` or before: `stops` are the ends of those that are open, the innermost
+first, and `depth` is their number. -/
+def leave (p : Nat) : List Nat → Nat → List Nat × Nat
+  | s :: r, depth => if s ≤ p then leave p r (depth - 1) else (s :: r, depth)
+  | [], depth => ([], depth)
+
+/-- The first entry from `p` on of an array or object that stands inside `n` others. -/
+def deep? (t : @& Array Nat) (n p : Nat) (stops : List Nat) (depth : Nat) : Option Nat :=
+  if p < t.size then
+    let (stops, depth) := leave p stops depth
+    let k := numAt t p % 8
+    if k = kArray ∨ k = kObject then
+      if n ≤ depth then some p else deep? t n (p + 2) (numAt t (p + 1) :: stops) (depth + 1)
+    else deep? t n (p + 2) stops depth
+  else none
+termination_by t.size - p
+
+/-- The digit from `i` on that is one more than `n` in a number, where `count` digits of the number have been read. -/
+def longNumber? (a : @& ByteArray) (n i count : Nat) (inString : Bool) : Option Nat :=
+  if h : i < a.size then
+    let b := a[i]
+    if inString then
+      if b = 0x5C then longNumber? a n (i + 2) 0 true else longNumber? a n (i + 1) 0 (b != 0x22)
+    else if isDigit b then if n ≤ count then some i else longNumber? a n (i + 1) (count + 1) false
+    else if b = 0x2E ∨ b = 0x2D ∨ b = 0x2B ∨ b = 0x65 ∨ b = 0x45 then longNumber? a n (i + 1) count false
+    else longNumber? a n (i + 1) 0 (b == 0x22)
+  else none
+termination_by a.size - i
+
+/-- The first entry from `p` on of a string or name with more than `n` code units. These are not more than the
+bytes between the quotation marks, so most strings need not be read. -/
+def longString? (a : @& ByteArray) (t : @& Array Nat) (n p : Nat) : Option Nat :=
+  if p < t.size then
+    let i := numAt t p / 8 + 1
+    let e := numAt t (p + 1) / 2 - 1
+    if numAt t p % 8 == kString && decide (n < e - i) && decide (n < (unitsFrom a i.toUSize e.toUSize #[]).size) then
+      some p
+    else longString? a t n (p + 2)
+  else none
+termination_by t.size - p
+
+/-- The earliest of the places, one for each limit, where the limit is exceeded. -/
+def overLimit? (a : @& ByteArray) (l : Limits) (t : @& Array Nat) : Option (Nat × ParseError.Kind) :=
+  earlier
+    (match l.maxDepth with
+      | none => none
+      | some n => (deep? t n 0 [] 0).map fun p => (numAt t p / 8, .overLimit .depth n))
+    (earlier
+      (match l.maxDigits with
+        | none => none
+        | some n => (longNumber? a n 0 0 false).map fun i => (i, .overLimit .digits n))
+      (match l.maxStringLength with
+        | none => none
+        | some n => (longString? a t n 0).map fun p => (numAt t p / 8, .overLimit .stringLength n)))
+
+/-- What the options have against the JSON text `a` with the index `t`. -/
+def objection? (a : @& ByteArray) (o : ReadOptions) (t : @& Array Nat) : Option (Nat × ParseError.Kind) :=
+  match overLimit? a o.limits t with
+  | some x => some x
+  | none => if o.loneSurrogates == .reject || o.repeatedNames == .reject then refused? a o t 0 none else none
+
 /-! ## Errors of the machine -/
 
 def convertKind (a : ByteArray) (i : Nat) : Internal.Kind → ParseError.Kind
@@ -166,18 +233,22 @@ namespace Doc
 
 /-- Read a text without a byte order mark. -/
 def parseFrom (a : ByteArray) (o : ReadOptions) (offset : Nat) : Except ParseError Doc :=
-  if small : a.size < USize.size then
-    match valid : Internal.index a with
-    | none => .error (parseError a offset)
-    | some t =>
-      if o.loneSurrogates == .reject || o.repeatedNames == .reject then
-        match refused? a o t 0 none with
+  match o.limits.maxBytes with
+  | some n => if n < a.size then .error ⟨position a offset n, .overLimit .bytes n⟩ else go
+  | none => go
+where
+  go : Except ParseError Doc :=
+    if small : a.size < USize.size then
+      match valid : Internal.index a with
+      | none => .error (parseError a offset)
+      | some t =>
+        match objection? a o t with
         | some (i, k) => .error ⟨position a offset i, k⟩
         | none => .ok ⟨a, t, o, offset, small, valid⟩
-      else .ok ⟨a, t, o, offset, small, valid⟩
-  else .error ⟨⟨0, 1, 1⟩, .overLimit .bytes (USize.size - 1)⟩
+    else .error ⟨⟨0, 1, 1⟩, .overLimit .bytes (USize.size - 1)⟩
 
-/-- Check a JSON text and index it. By default every JSON text is accepted. -/
+/-- Check a JSON text and index it. By default every JSON text is accepted. A text that is not JSON is always reported
+as such, unless it is longer than `maxBytes`. -/
 def parse (input : ByteArray) (o : ReadOptions := {}) : Except ParseError Doc :=
   if o.skipBom && input.extract 0 3 == bom then parseFrom (input.extract 3 input.size) o 3
   else parseFrom input o 0

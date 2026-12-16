@@ -240,6 +240,7 @@ namespace Json
 def treeOptions (o : ReadOptions) : ReadOptions where
   repeatedNames := if o.repeatedNames = .keepAll then .reject else o.repeatedNames
   loneSurrogates := if o.loneSurrogates = .onAccess then .reject else o.loneSurrogates
+  limits := o.limits
   skipBom := o.skipBom
 
 /-- Read a tree. -/
