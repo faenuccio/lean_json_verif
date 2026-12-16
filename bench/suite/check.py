@@ -101,6 +101,8 @@ def check_series(series, task, file, result, output):
     status = result["status"]
     if task == "read-with" and result["note"].startswith("input:"):
         raise SystemExit(f"{series.name}: {result['note']}")
+    if task == "read-with" and not (status == "rejected" and series.reason in result["note"]):
+        return f"{WRONG}: {result['note'] or 'accepted'}"
     if not series.valid or task == "read-with":
         return EQUAL if status == "rejected" else f"{WRONG}: accepted"
     if status == "rejected" or not output.exists() or output.stat().st_size > 100_000_000:

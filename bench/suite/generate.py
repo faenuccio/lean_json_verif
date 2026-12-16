@@ -261,7 +261,7 @@ def repeated_at_end(names):
 def colliding_repeated(count):
     """The same for names with the same hash."""
     text = colliding_names(count)
-    return text[:-1] + b"," + text[1 : text.index(b":")] + b":2}"
+    return text[:-1] + b"," + text[1 : text.index(b'":1') + 1] + b":2}"
 
 
 def elements(element):

@@ -163,6 +163,7 @@ class Series:
     tasks: tuple = ("read", "write")
     valid: bool = True  # whether it is JSON, and of the type asked for
     options: Callable | None = None  # for the task `read-with`: the options for a size; they must lead to a rejection
+    reason: str = ""  # what the message of that rejection must contain
     schema: str | None = None
 
     def prepare(self, size):
@@ -209,7 +210,8 @@ def refusals():
     """Correct texts that an option refuses, because of something at the very end."""
 
     def refused(name, what, make, sizes, options, tasks=("read-with",)):
-        return Series(name, what, make, sizes, tasks, options=options if callable(options) else lambda n: options)
+        reason = {"repeated": "repeated name", "lone": "lone surrogate", "limit": "more than"}[name.split("_")[0]]
+        return Series(name, what, make, sizes, tasks, options=options if callable(options) else lambda n: options, reason=reason)
 
     both = ("read", "read-with")
     plain, unusual = generate.plain_names, generate.unusual_names
