@@ -18,6 +18,7 @@ public import JsonLibNewVerif.Walk
 public import JsonLibNewVerif.First
 public import JsonLibNewVerif.Position
 public import JsonLibNewVerif.Source
+public import JsonLibNewVerif.Locate
 public import JsonLibNewVerif.Shape
 public import JsonLibNewVerif.Access
 public import JsonLibNewVerif.Digits
