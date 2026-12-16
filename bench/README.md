@@ -126,7 +126,7 @@ compiled with full optimisation for this processor; Lean as `lake build` does it
 simdjson reads typed data and looks up members with its On-Demand interface, which does not check the parts it passes
 over, and keeps its memory between calls, as it recommends. For `lookup`, the others build their tree.
 
-**One quiet core.** The process is pinned to one thread of a performance core (the i7-12700 has eight of them, the
+**One quiet core.** All speeds are those of one core, unless a table says otherwise. The process is pinned to one thread of a performance core (the i7-12700 has eight of them, the
 logical processors 0 to 15, and four efficiency cores, 16 to 19). The suite picks a core that is
 idle and that was throttled little since the machine was started, never that of processor 0. It keeps itself
 on the efficiency cores, and records whether the other thread of the core was busy, which it cannot prevent.
@@ -153,6 +153,24 @@ A process of less than about 50 ms, as for small adversarial inputs, is too shor
 60 °C. The report leaves disturbed rounds out where there are others, and marks a result with `!` where there are none. A final run in
 which a process stayed disturbed, that was interrupted, or during which the settings of the machine changed is **not complete**, and its
 report begins with that. A process takes a fraction of a second, so it, and not the single sample, is what is discarded.
+
+**Memory.** `bench.py memory --name NAME` does every operation of every library once, each in a process of its own, and gives its peak and
+what the result keeps, as multiples of the size of the text. The operating system counts the resident memory, after the same operation on a small text,
+so that the program itself is there already; what is kept is read after all free memory was given back. Pages of 2 MB are turned off for the process, since with
+them small results seem to need up to twice as much. Beside it stand the bytes of all blocks in use, from the allocators themselves
+(mimalloc in Lean, the C library elsewhere). An array of 600,000 small numbers, which takes exactly 4.80 MB, shows as 4.97 MB: the resident figures are precise
+to about 4 % for texts of some megabytes. The peak includes memory that was freed but not yet given back. It needs no quiet machine.
+
+**Several cores.** `bench.py cores --name NAME` runs 1, 2, 4 and 8 threads in one process, each on a performance core of its own: each with its own texts
+and trees, all on the same one, and one large file with a document on each line shared out among them. It gives the wall time, the processor time and the
+frequency, which falls as more cores work. "Unlimited cores" is the best of these counts, not an extrapolation.
+
+None of the libraries reads a single document with several cores by itself, going by their documentation (checked 2026-12-16): yyjson says only that
+documents that are not changed may be shared by threads; those of serde_json and of Python's `json` do not mention threads. simdjson uses a second thread, at most, for
+a stream of documents (`parse_many`): it prepares the next batch while the first thread builds the trees. The suite does not measure `parse_many`; with `lines`
+every library parses each document by itself.
+
+**A run in blocks.** To leave the machine to others in between, measure different points under different names, and join them with `bench.py merge`.
 
 **Cycles and instructions** vary far less than time. They need access to the processor's counters, which
 Debian refuses by default (`perf_event_paranoid` is 3; 2 is enough). Where it is allowed, the suite compares a process

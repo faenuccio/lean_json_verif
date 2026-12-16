@@ -13,7 +13,7 @@ driver LIBRARY TASK FILE DOCUMENTS SCHEMA POINTER SAMPLES MICROSECONDS DIGEST OU
 | `TASK` | `validate`, `read`, `read-with` (only in Lean), `read-use`, `read-typed`, `lookup`, `write`, `write-indented`, `write-typed`, `update` |
 | `FILE` | the input |
 | `DOCUMENTS` | `one`, or `lines` when each line of the file is a document |
-| `SCHEMA` | `records`, `record`, `canada` or `-`: the type for the typed tasks |
+| `SCHEMA` | `records`, `record`, `canada`, `naturals`, `floats`, `strings`, `map` or `-`: the type for the typed tasks |
 | `POINTER` | the place of a string, as a JSON Pointer (RFC 6901, without escapes), or `-`. For `read-with` the options, such as `/names=reject/depth=10` |
 | `SAMPLES`, `MICROSECONDS` | how many samples to take, and the least duration of each. `xN` in place of the microseconds makes every sample a batch of exactly N calls, whatever it takes, so that instructions can be counted from outside |
 | `DIGEST` | 1 to compute the digest of the result |
@@ -30,6 +30,14 @@ call) and `digest`.
 Every document in memory is followed by a zero byte, for the libraries that want one. Reading the file, making the tree or typed value that a writing task writes, and the digest are
 outside the timed part. If the first call takes more than 2 seconds there are at most 3 samples; more
 than 10 seconds, none, and the first call stands for them.
+
+**Memory.** If `SAMPLES` is `memory`, the driver does the task once on the small text named by `OUTPUT`, then once on `FILE`, and keeps the result. It prints `before_kb`,
+`peak_kb` and `after_kb` (resident memory) and `live_before` and `live_after` (bytes of the blocks in use). The drivers in Lean know more tasks here, see `suite/memory.py`;
+for one that a driver does not know, the answer is `unsupported`.
+
+**Threads.** If `SAMPLES` is `threads:N:own` or `threads:N:shared`, N threads do the task for at least `MICROSECONDS`: `read`, `read-use`, `write`, or `use`, which goes
+through a tree read before. With `own` each has its own copy of the texts and trees. With `lines` the documents are shared out among them. The driver prints `calls` (of each
+thread), `wall_ns` and `cpu_ns`.
 
 **The digest** is four hexadecimal numbers, sums (modulo 2^64) over all values of the result, so that
 the order of members does not matter:

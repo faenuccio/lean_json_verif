@@ -174,7 +174,7 @@ def report(directory):
     yield f"# Memory: {directory.name}\n"
     yield "Bytes for each byte of the text: **peak / kept / allocated**, at the largest of the sizes " + ", ".join(f"{s // 10**6}" for s in SIZES) + " MB, beyond what was there before the operation.\n"
     yield __doc__.split("\n\n", 1)[1]
-    yield "The text itself is not counted when it is read, and the tree or data not when they are written. A document keeps the text alive, so add 1 to what it keeps. "
+    yield "The text itself is not counted when it is read, and the tree or data not when they are written; a result below 0 means that the operation freed what it was given. `read-use` of `nested` includes the stack of the driver, which visits values recursively. A document keeps the text alive, so add 1 to what it keeps. "
     yield "The text written is part of what is kept. `~`: the peak or what is kept differs by more than 15 % and 0.1 between the two larger sizes.\n"
     yield "| library | commit or version |\n| --- | --- |"
     for name, note in libraries.items():
