@@ -32,13 +32,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - name: The six packages must declare the same toolchain
+      - name: The seven packages must declare the same toolchain
         run: |
           cmp json_lib/lean-toolchain json_spec/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_verif/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_fuzz/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_new/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_new_verif/lean-toolchain
+          cmp json_lib/lean-toolchain json_lib_new_fuzz/lean-toolchain
       - name: The Batteries rev must be the toolchain tag
         run: |
           rev=$(sed -n 's/^rev = "\(.*\)"$/\1/p' json_lib_verif/lakefile.toml)
@@ -189,6 +190,29 @@ jobs:
       - name: Property tests, the seeds and the corpus
         working-directory: json_lib_fuzz
         run: env -u CI -u GITHUB_ACTIONS uv run --locked pytest -rs --examples 1000 --hypothesis-seed=0
+
+  # The fuzzer of the new library: `lake build` in json_lib_new_fuzz/ builds the Lean server (with the prototype and the
+  # specification), then pytest compares the library with an implementation in Python and with the reference checker. The
+  # random texts and the Python environment are those of json_lib_fuzz/.
+  new-fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: json_lib_new_fuzz
+          build-args: "--wfail"
+          use-github-cache: "false"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.0"
+          python-version: "3.13"
+          working-directory: json_lib_fuzz
+      # The seed is fixed, as in the job fuzz.
+      - name: Random texts, the fixed ones and the corpus
+        working-directory: json_lib_new_fuzz
+        run: env -u CI -u GITHUB_ACTIONS uv run --locked --project ../json_lib_fuzz pytest --examples 500 --hypothesis-seed=0
 
   # What is proved: `lake comparator` checks that the packages prove exactly the statements of `ChallengeSpec.lean`,
   # `ChallengeLib.lean` and `ChallengeNew.lean`, with the permitted axioms only, and has all the kernels that come with Lean check the
