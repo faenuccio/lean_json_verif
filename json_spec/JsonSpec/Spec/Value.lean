@@ -32,8 +32,9 @@ inductive Value where
   | object (members : List (List Char × Value))
   deriving Inhabited
 
-/-- The names of a member list. -/
-def names (ms : List (List Char × Value)) : List (List Char) := ms.map (·.1)
+/-- The names of a member list. The names and what they name may be of any type, since contents have members
+too. -/
+def names {α β : Type} (ms : List (α × β)) : List α := ms.map (·.1)
 
 namespace Value
 

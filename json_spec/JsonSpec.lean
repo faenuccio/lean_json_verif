@@ -28,5 +28,7 @@ public import JsonSpec.Theorems
 public import JsonSpec.Checker.Decide
 public import JsonSpec.Checker.Bytes
 public import JsonSpec.Proofs.Lemmas
+public import JsonSpec.Checker.Conformance
+public import JsonSpec.Proofs.Conformance
 
 @[expose] public section

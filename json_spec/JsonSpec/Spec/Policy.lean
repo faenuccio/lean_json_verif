@@ -83,20 +83,20 @@ def LoneSurrogates.apply : LoneSurrogates → List UInt16 → Option (List Char)
   | .replace, us => some ((characters us).map (·.getD '\uFFFD'))
 
 /-- The members that are the first with their name. -/
-def selectFirst : List (List Char × Value) → List (List Char × Value)
+def selectFirst {α β : Type} [DecidableEq α] : List (α × β) → List (α × β)
   | [] => []
   | p :: ms => p :: (selectFirst ms).filter (·.1 ≠ p.1)
 
 /-- The members that are the last with their name, each in its own place. JavaScript puts the last value in
 the place of the first member with the name instead; the order is immaterial, and values are to be
 compared up to `Value.Equiv`, which disregards it. -/
-def selectLast : List (List Char × Value) → List (List Char × Value)
+def selectLast {α β : Type} [DecidableEq α] : List (α × β) → List (α × β)
   | [] => []
   | p :: ms => if p.1 ∈ names ms then selectLast ms else p :: selectLast ms
 
 /-- The members of an object, given those of the text. -/
-def RepeatedNames.apply : RepeatedNames → List (List Char × Value) →
-    Option (List (List Char × Value))
+def RepeatedNames.apply {α β : Type} [DecidableEq α] : RepeatedNames → List (α × β) →
+    Option (List (α × β))
   | .reject, ms => if (names ms).Nodup then some ms else none
   | .keepFirst, ms => some (selectFirst ms)
   | .keepLast, ms => some (selectLast ms)
