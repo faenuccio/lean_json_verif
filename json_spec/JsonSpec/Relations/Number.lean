@@ -1,5 +1,7 @@
 /-
-# Numbers (RFC 8259 §6)
+# Numbers as relations (RFC 8259 §6)
+
+A tool for proofs, not a part of the specification; see the head of `JsonSpec.Relations.Grammar`.
 
 ```
 number = [ minus ] int [ frac ] [ exp ]
@@ -28,16 +30,16 @@ it; software that keeps a negative zero distinguishes what is here one number.
 
 "This specification allows implementations to set limits on the range and precision of numbers
 accepted." (§6) The relation `NumberText L cs d` takes the limits `L` as a parameter (see
-`JsonSpec.Spec.Limits`).
+`JsonSpec.Relations.Limits`).
 
 The decimal is described here by the number that it denotes. How it is computed is in
 `JsonSpec.Checker.Decimal`, and that the two agree is proved in `JsonSpec.Proofs.Number`.
 -/
 module
 
-public import JsonSpec.Spec.Limits
+public import JsonSpec.Relations.Limits
 public import JsonSpec.Spec.Decimal
-public import JsonSpec.Spec.Chars
+public import JsonSpec.Relations.Chars
 
 @[expose] public section
 
@@ -83,8 +85,9 @@ the decimal `d` is the number that the text denotes, ±(I + F / 10^|F|) · 10^X 
 `cs` is not a well-formed number text, then `NumberText L cs d` is false for every `d`. If it is
 well-formed and within the limits, then it holds for exactly one `d` (`NumberText.ofParts` in
 `JsonSpec.Proofs.Number` and `NumberText.unique` in `JsonSpec.Proofs.Complete`), since a number has one
-representation as a `Decimal`: `1.0`, `1` and `10e-1` denote the same decimal. The relation is therefore the graph of a partial
-function from texts to decimals, and `checkNumber` of `JsonSpec.Checker.Decide` computes that function.
+representation as a `Decimal`: `1.0`, `1` and `10e-1` denote the same decimal. The relation is
+therefore the graph of a partial function from texts to decimals, and `checkNumber` of
+`JsonSpec.Checker.Decide` computes that function.
 
 The relation is defined as an inductive predicate with a single introduction rule rather than as
 an existential statement, so that `cases h` on a hypothesis `h : NumberText L cs d` yields the
@@ -96,7 +99,7 @@ with its signed value, each of which may be absent.
 tie `fracPart` and `expPart`, which occur in the text, to `frac` and `exp`, which occur in the
 value; `hfracLimit` and `hexpLimit` enforce the bounds `L.maxFrac` and `L.maxExp`; `hvalue` says
 which number the text denotes. -/
-inductive NumberText (L : Limits) : List Char → Decimal → Prop
+inductive NumberText (L : NumberLimits) : List Char → Decimal → Prop
   | mk (neg : Bool) (int fracPart frac expPart : List Char) (exp : Int) (d : Decimal)
       (hint : IntText int)
       (hfrac : (fracPart = [] ∧ frac = []) ∨ FracText fracPart frac)

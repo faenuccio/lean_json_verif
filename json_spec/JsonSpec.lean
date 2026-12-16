@@ -3,12 +3,15 @@
 implementation.
 
 * `JsonSpec.Spec`: **the definitions of the specification, all that has to be believed.** The module lists
-  the files of the directory `JsonSpec/Spec/` in the order in which they are to be read.
+  the files of the directory `JsonSpec/Spec/` in the order in which they are to be read. The one to compare with the
+  RFC is `JsonSpec.Spec.Rfc8259`: the grammar, and beside each rule what it means.
 * `JsonSpec.Related`: definitions on which the specification does not depend: second views of it, among
-  them the grammar of the RFC transcribed as it stands, and the advice of the RFC on numbers.
+  them a transcription of the grammar without meanings, and the advice of the RFC on numbers.
 * `JsonSpec.Theorems`: the main theorems about the specification, stated and explained.
 * `JsonSpec.Checker.*`: functions that compute what a text, or a sequence of bytes, says, and so decide
   whether it is a JSON text. They are proved right and need not be read.
+* `JsonSpec.Relations.*`: the grammar as inductive relations, with limits on numbers. They are a tool for proofs
+  about parsers and printers, and are proved to say the same as the specification.
 * `JsonSpec.Proofs.*`: the proofs.
 * `JsonSpec.Tests`: the theorems about the JSONTestSuite corpus, and examples.
 
@@ -27,6 +30,8 @@ public import JsonSpec.Related
 public import JsonSpec.Theorems
 public import JsonSpec.Checker.Decide
 public import JsonSpec.Checker.Bytes
+public import JsonSpec.Proofs.Rfc8259
+public import JsonSpec.Proofs.Texts
 public import JsonSpec.Proofs.Lemmas
 public import JsonSpec.Checker.Conformance
 public import JsonSpec.Proofs.Conformance

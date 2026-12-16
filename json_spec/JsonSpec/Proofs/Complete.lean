@@ -2,16 +2,18 @@
 # Completeness of the checker, decidability, and the one meaning of a text
 
 Every JSON text according to the grammar of RFC 8259 (Request for Comments 8259, whose grammar
-is written in Augmented Backus–Naur Form, ABNF) as formalised in `JsonSpec.Spec.Grammar` is accepted
-by the checker of `JsonSpec.Checker.Decide`, which returns what the text says: `JsonText L cs c → check L cs =
+is written in Augmented Backus–Naur Form, ABNF) as formalised in `JsonSpec.Relations.Grammar` is accepted
+by the checker of `JsonSpec.Checker.Decide`, which returns what the text says: `JsonTextWithin L cs c → check L cs =
 some c` (`check_complete`). Together with the soundness theorems of `JsonSpec.Proofs.Sound` this has two
 consequences.
 
-* **A text says one thing** (`JsonText.unique`): two derivations of a text have the same content, since
+* **A text says one thing** (`JsonTextWithin.unique`): two derivations of a text have the same content, since
   both have that which the checker returns. Under each policy it has at most one value
-  (`HasValue.unique`).
-* `check` is a decision procedure for `IsJsonText`, and `evaluate` one for `∃ v, HasValue p L cs v`,
+  (`HasValueWithin.unique`).
+* `check` is a decision procedure for `IsJsonTextWithin`, and `evaluate` one for `∃ v, HasValueWithin p L cs v`,
   whence the `Decidable` instances at the end of the file.
+
+All this is about the relations. `JsonSpec.Proofs.Texts` carries it over to the definitions of the specification.
 
 The proofs are by induction on the derivation. The checker reads literals and digit runs
 greedily, so each completeness lemma assumes that the text after the production is `Delimited`
@@ -250,7 +252,7 @@ theorem checkExp_complete {expPart : List Char} {exp : Int} (h : ExpText expPart
 
 /-- **Completeness of `checkNumber`.** A `number` production followed by a delimited text is
 read exactly, and denotes exactly the decimal of the grammar. -/
-theorem checkNumber_complete {L : Limits} {ns : List Char} {d : Decimal} (h : NumberText L ns d)
+theorem checkNumber_complete {L : NumberLimits} {ns : List Char} {d : Decimal} (h : NumberText L ns d)
     {rest : List Char} (hrest : Delimited rest) : checkNumber L (ns ++ rest) = some (d, rest) := by
   cases h with
   | mk neg int fracPart frac expPart exp d hint hfrac hexp hfracLimit hexpLimit hvalue =>
@@ -301,24 +303,24 @@ theorem checkNumber_complete {L : Limits} {ns : List Char} {d : Decimal} (h : Nu
 
 /-! ## Values: whitespace invariance of the checkers -/
 
-theorem checkValue_skipWs (L : Limits) (fuel : Nat) (cs : List Char) :
+theorem checkValue_skipWs (L : NumberLimits) (fuel : Nat) (cs : List Char) :
     checkValue L fuel (skipWs cs) = checkValue L fuel cs := by
   cases fuel with
   | zero => rfl
   | succ n => simp only [checkValue, skipWs_skipWs]
 
-theorem checkValue_ws_append (L : Limits) (fuel : Nat) {w : List Char} (hw : Ws w)
+theorem checkValue_ws_append (L : NumberLimits) (fuel : Nat) {w : List Char} (hw : Ws w)
     (cs : List Char) : checkValue L fuel (w ++ cs) = checkValue L fuel cs := by
   rw [← checkValue_skipWs, skipWs_append_of_ws hw, checkValue_skipWs]
 
-theorem checkElements_ws_append (L : Limits) (fuel n : Nat) {w : List Char} (hw : Ws w)
+theorem checkElements_ws_append (L : NumberLimits) (fuel n : Nat) {w : List Char} (hw : Ws w)
     (cs : List Char) :
     checkElements (checkValue L fuel) n (w ++ cs) = checkElements (checkValue L fuel) n cs := by
   cases n with
   | zero => rfl
   | succ n => simp only [checkElements, checkValue_ws_append L fuel hw]
 
-theorem checkMembers_ws_append (L : Limits) (fuel n : Nat) {w : List Char} (hw : Ws w)
+theorem checkMembers_ws_append (L : NumberLimits) (fuel n : Nat) {w : List Char} (hw : Ws w)
     (cs : List Char) :
     checkMembers (checkValue L fuel) n (w ++ cs) =
       checkMembers (checkValue L fuel) n cs := by
@@ -326,12 +328,12 @@ theorem checkMembers_ws_append (L : Limits) (fuel n : Nat) {w : List Char} (hw :
   | zero => rfl
   | succ n => simp only [checkMembers, skipWs_append_of_ws hw]
 
-theorem checkElements_skipWs (L : Limits) (fuel n : Nat) (cs : List Char) :
+theorem checkElements_skipWs (L : NumberLimits) (fuel n : Nat) (cs : List Char) :
     checkElements (checkValue L fuel) n (skipWs cs) = checkElements (checkValue L fuel) n cs := by
   have h := checkElements_ws_append L fuel n (ws_takeWs cs) (skipWs cs)
   rw [takeWs_append_skipWs] at h; exact h.symm
 
-theorem checkMembers_skipWs (L : Limits) (fuel n : Nat) (cs : List Char) :
+theorem checkMembers_skipWs (L : NumberLimits) (fuel n : Nat) (cs : List Char) :
     checkMembers (checkValue L fuel) n (skipWs cs) =
       checkMembers (checkValue L fuel) n cs := by
   have h := checkMembers_ws_append L fuel n (ws_takeWs cs) (skipWs cs)
@@ -342,7 +344,7 @@ theorem checkMembers_skipWs (L : Limits) (fuel n : Nat) (cs : List Char) :
 theorem IsDigit.not_ws {c : Char} (h : IsDigit c) : ¬ IsWs c := by
   rintro (rfl | rfl | rfl | rfl) <;> exact absurd h (by decide)
 
-theorem NumberText.head {L : Limits} {ns : List Char} {d : Decimal} (h : NumberText L ns d) :
+theorem NumberText.head {L : NumberLimits} {ns : List Char} {d : Decimal} (h : NumberText L ns d) :
     ∃ c cs, ns = c :: cs ∧ (c = '-' ∨ IsDigit c) := by
   cases h with
   | mk neg int fracPart frac expPart exp _ hint _ _ _ _ _ =>
@@ -354,7 +356,7 @@ theorem NumberText.head {L : Limits} {ns : List Char} {d : Decimal} (h : NumberT
 
 /-- A `value` production is whitespace followed by a character that is not whitespace and not a
 closing bracket. -/
-theorem ValueText.head {L : Limits} {body : List Char} {c : Content} (h : ValueText L body c) :
+theorem ValueText.head {L : NumberLimits} {body : List Char} {c : Content} (h : ValueText L body c) :
     ∃ w d body', Ws w ∧ body = w ++ d :: body' ∧ ¬ IsWs d ∧ d ≠ ']' ∧ d ≠ '}' := by
   have bracket {o : Char} {b x : List Char} (hb : Structural o b) (ho : ¬ IsWs o ∧ o ≠ ']' ∧ o ≠ '}') :
       ∃ w d body', Ws w ∧ b ++ x = w ++ d :: body' ∧ ¬ IsWs d ∧ d ≠ ']' ∧ d ≠ '}' := by
@@ -390,7 +392,7 @@ theorem ValueText.head {L : Limits} {body : List Char} {c : Content} (h : ValueT
 
 /-- The text of the elements of an array, followed by anything, does not begin (after
 whitespace) with `]`. -/
-theorem ElementsText.skipWs_ne_close {L : Limits} {inner : List Char} {es : List Content}
+theorem ElementsText.skipWs_ne_close {L : NumberLimits} {inner : List Char} {es : List Content}
     (h : ElementsText L inner es) (X rest' : List Char) : skipWs (inner ++ X) ≠ ']' :: rest' := by
   have key : ∀ {body : List Char} {c : Content}, ValueText L body c → ∀ Y,
       skipWs (body ++ Y) ≠ ']' :: rest' := by
@@ -407,7 +409,7 @@ theorem ElementsText.skipWs_ne_close {L : Limits} {inner : List Char} {es : List
     exact key hv _
 
 /-- The text of the members of an object, followed by anything, begins with a quotation mark. -/
-theorem MembersText.skipWs_append {L : Limits} {inner : List Char}
+theorem MembersText.skipWs_append {L : NumberLimits} {inner : List Char}
     {ms : List (List UInt16 × Content)} (h : MembersText L inner ms) (X : List Char) :
     skipWs (inner ++ X) = inner ++ X ∧ ∃ inner', inner ++ X = '"' :: inner' := by
   have key {cs : List Char} {m : List UInt16 × Content} (h : MemberText L cs m) (Y : List Char) :
@@ -425,13 +427,13 @@ theorem MembersText.skipWs_append {L : Limits} {inner : List Char}
 
 /-! ## Values: the dispatch of `checkValue` on the first character -/
 
-theorem checkValue_succ_string (L : Limits) (n : Nat) (rest : List Char) :
+theorem checkValue_succ_string (L : NumberLimits) (n : Nat) (rest : List Char) :
     checkValue L (n + 1) ('"' :: rest) =
       match checkString rest with
       | some (t, rest') => some (.string t, skipWs rest')
       | none => none := rfl
 
-theorem checkValue_succ_array (L : Limits) (n : Nat) (rest : List Char) :
+theorem checkValue_succ_array (L : NumberLimits) (n : Nat) (rest : List Char) :
     checkValue L (n + 1) ('[' :: rest) =
       match skipWs rest with
       | ']' :: rest' => some (.array [], skipWs rest')
@@ -440,7 +442,7 @@ theorem checkValue_succ_array (L : Limits) (n : Nat) (rest : List Char) :
         | some (vs, ']' :: rest') => some (.array vs, skipWs rest')
         | _ => none := rfl
 
-theorem checkValue_succ_object (L : Limits) (n : Nat) (rest : List Char) :
+theorem checkValue_succ_object (L : NumberLimits) (n : Nat) (rest : List Char) :
     checkValue L (n + 1) ('{' :: rest) =
       match skipWs rest with
       | '}' :: rest' => some (.object [], skipWs rest')
@@ -450,7 +452,7 @@ theorem checkValue_succ_object (L : Limits) (n : Nat) (rest : List Char) :
         | _ => none := rfl
 
 /-- A text beginning with `-` or a digit is read as a number. -/
-theorem checkValue_succ_number (L : Limits) (n : Nat) {c : Char} (cs : List Char)
+theorem checkValue_succ_number (L : NumberLimits) (n : Nat) {c : Char} (cs : List Char)
     (hc : c = '-' ∨ IsDigit c) :
     checkValue L (n + 1) (c :: cs) =
       match checkNumber L (c :: cs) with
@@ -478,7 +480,7 @@ mutual
 /-- **Completeness of `checkValue`**, by induction on the derivation. A `value` production
 followed by a delimited text is accepted, with fuel exceeding the length of the text; what is returned
 is what the production says, and the delimited text without its leading whitespace. -/
-theorem ValueText.complete {L : Limits} : ∀ {body : List Char} {c : Content},
+theorem ValueText.complete {L : NumberLimits} : ∀ {body : List Char} {c : Content},
     ValueText L body c → ∀ (rest : List Char) (fuel : Nat), Delimited rest →
     (body ++ rest).length < fuel → checkValue L fuel (body ++ rest) = some (c, skipWs rest)
   | _, _, _, _, 0, _, hf => absurd hf (Nat.not_lt_zero _)
@@ -535,7 +537,7 @@ theorem ValueText.complete {L : Limits} : ∀ {body : List Char} {c : Content},
 /-- Completeness of the loop over the elements of an array: the elements followed by whitespace
 and `]` are accepted, with fuel exceeding the length of the text, and the remainder returned
 begins with the `]`. -/
-theorem ElementsText.complete {L : Limits} : ∀ {inner : List Char} {es : List Content},
+theorem ElementsText.complete {L : NumberLimits} : ∀ {inner : List Char} {es : List Content},
     ElementsText L inner es → ∀ (w rest : List Char) (fuel n : Nat), Ws w →
     (inner ++ (w ++ ']' :: rest)).length < fuel → (inner ++ (w ++ ']' :: rest)).length < n →
     checkElements (checkValue L fuel) n (inner ++ (w ++ ']' :: rest)) = some (es, ']' :: rest)
@@ -559,7 +561,7 @@ theorem ElementsText.complete {L : Limits} : ∀ {inner : List Char} {es : List 
 /-- Completeness of the loop over the members of an object: the members followed by whitespace
 and `}` are accepted, with fuel exceeding the length of the text, and the remainder returned
 begins with the `}`. -/
-theorem MembersText.complete {L : Limits} : ∀ {inner : List Char}
+theorem MembersText.complete {L : NumberLimits} : ∀ {inner : List Char}
     {ms : List (List UInt16 × Content)},
     MembersText L inner ms → ∀ (w rest : List Char) (fuel n : Nat), Ws w →
     (inner ++ (w ++ '}' :: rest)).length < fuel → (inner ++ (w ++ '}' :: rest)).length < n →
@@ -609,7 +611,7 @@ theorem skipWs_of_ws {w : List Char} (hw : Ws w) : skipWs w = [] := by
 
 /-- **Completeness of `check`.** A JSON text is accepted by the checker, which returns what the text
 says. -/
-theorem check_complete {L : Limits} {cs : List Char} {c : Content} (h : JsonText L cs c) :
+theorem check_complete {L : NumberLimits} {cs : List Char} {c : Content} (h : JsonTextWithin L cs c) :
     check L cs = some c := by
   obtain ⟨w₁, body, w₂, hw₁, hw₂, rfl, hb⟩ := h
   have hf : (body ++ w₂).length < (w₁ ++ body ++ w₂).length + 1 := by
@@ -619,32 +621,32 @@ theorem check_complete {L : Limits} {cs : List Char} {c : Content} (h : JsonText
   rw [List.append_assoc] at hc ⊢
   rw [checkValue_ws_append L _ hw₁, hc, skipWs_of_ws hw₂]
 
-/-- The checker computes the relation `JsonText`. -/
-theorem check_iff {L : Limits} {cs : List Char} {c : Content} :
-    check L cs = some c ↔ JsonText L cs c :=
+/-- The checker computes the relation `JsonTextWithin`. -/
+theorem check_within_iff {L : NumberLimits} {cs : List Char} {c : Content} :
+    check L cs = some c ↔ JsonTextWithin L cs c :=
   ⟨check_sound, check_complete⟩
 
-/-- The function `evaluate` computes the relation `HasValue`. -/
-theorem evaluate_iff {p : Policy} {L : Limits} {cs : List Char} {v : Value} :
-    evaluate p L cs = some v ↔ HasValue p L cs v :=
+/-- The function `evaluate` computes the relation `HasValueWithin`. -/
+theorem evaluate_within_iff {p : Policy} {L : NumberLimits} {cs : List Char} {v : Value} :
+    evaluate p L cs = some v ↔ HasValueWithin p L cs v :=
   ⟨evaluate_sound, fun ⟨_, hc, hv⟩ => Option.bind_eq_some_iff.mpr ⟨_, check_complete hc, hv⟩⟩
 
-theorem isSome_check_iff {L : Limits} {cs : List Char} :
-    (check L cs).isSome ↔ IsJsonText L cs := by
-  simp only [Option.isSome_iff_exists, check_iff, IsJsonText]
+theorem isSome_check_within_iff {L : NumberLimits} {cs : List Char} :
+    (check L cs).isSome ↔ IsJsonTextWithin L cs := by
+  simp only [Option.isSome_iff_exists, check_within_iff, IsJsonTextWithin]
 
-theorem isSome_evaluate_iff {p : Policy} {L : Limits} {cs : List Char} :
-    (evaluate p L cs).isSome ↔ ∃ v, HasValue p L cs v := by
-  simp only [Option.isSome_iff_exists, evaluate_iff]
+theorem isSome_evaluate_within_iff {p : Policy} {L : NumberLimits} {cs : List Char} :
+    (evaluate p L cs).isSome ↔ ∃ v, HasValueWithin p L cs v := by
+  simp only [Option.isSome_iff_exists, evaluate_within_iff]
 
 /-- `check` decides whether a text is a JSON text within the limits `L`. -/
-instance decidableIsJsonText (L : Limits) (cs : List Char) : Decidable (IsJsonText L cs) :=
-  decidable_of_iff _ isSome_check_iff
+instance decidableIsJsonTextWithin (L : NumberLimits) (cs : List Char) : Decidable (IsJsonTextWithin L cs) :=
+  decidable_of_iff _ isSome_check_within_iff
 
 /-- `evaluate` decides whether a text has a value under the policy `p`. -/
-instance decidableExistsHasValue (p : Policy) (L : Limits) (cs : List Char) :
-    Decidable (∃ v, HasValue p L cs v) :=
-  decidable_of_iff _ isSome_evaluate_iff
+instance decidableExistsHasValueWithin (p : Policy) (L : NumberLimits) (cs : List Char) :
+    Decidable (∃ v, HasValueWithin p L cs v) :=
+  decidable_of_iff _ isSome_evaluate_within_iff
 
 /-! ## A text says one thing
 
@@ -654,13 +656,13 @@ or to that of `begin-array`. All derivations of a text have the same content. -/
 
 /-- **A JSON text says one thing.** This holds of every JSON text whatever, and the limits of the two
 derivations are unrelated. -/
-theorem JsonText.unique {L L' : Limits} {cs : List Char} {c c' : Content} (h : JsonText L cs c)
-    (h' : JsonText L' cs c') : c = c' :=
+theorem JsonTextWithin.unique {L L' : NumberLimits} {cs : List Char} {c c' : Content} (h : JsonTextWithin L cs c)
+    (h' : JsonTextWithin L' cs c') : c = c' :=
   Option.some.inj ((check_complete h.of_limits).symm.trans (check_complete h'.of_limits))
 
 /-- **Under each policy a text has at most one value.** -/
-theorem HasValue.unique {p : Policy} {L L' : Limits} {cs : List Char} {v v' : Value}
-    (h : HasValue p L cs v) (h' : HasValue p L' cs v') : v = v' := by
+theorem HasValueWithin.unique {p : Policy} {L L' : NumberLimits} {cs : List Char} {v v' : Value}
+    (h : HasValueWithin p L cs v) (h' : HasValueWithin p L' cs v') : v = v' := by
   obtain ⟨c, hc, hv⟩ := h
   obtain ⟨c', hc', hv'⟩ := h'
   rw [hc.unique hc', hv'] at hv
@@ -744,7 +746,7 @@ theorem checkMembers_mono {val val' : List Char → Option (Content × List Char
     · simp at h
 
 /-- **Fuel monotonicity of `checkValue`.** -/
-theorem checkValue_mono (L : Limits) :
+theorem checkValue_mono (L : NumberLimits) :
     ∀ (n : Nat) (cs : List Char) (r : Content × List Char),
     checkValue L n cs = some r → checkValue L (n + 1) cs = some r := by
   intro n
@@ -777,7 +779,7 @@ theorem checkValue_mono (L : Limits) :
         · simp at h
     · exact h
 
-theorem checkValue_mono_le (L : Limits) {n n' : Nat} (hn : n ≤ n') {cs : List Char}
+theorem checkValue_mono_le (L : NumberLimits) {n n' : Nat} (hn : n ≤ n') {cs : List Char}
     {r : Content × List Char} (h : checkValue L n cs = some r) : checkValue L n' cs = some r := by
   induction hn with
   | refl => exact h
@@ -786,7 +788,7 @@ theorem checkValue_mono_le (L : Limits) {n n' : Nat} (hn : n ≤ n') {cs : List 
 /-- A number text denotes exactly one decimal: the relation `NumberText L ns d` is the graph of a
 partial function from texts to decimals (see the docstring of `NumberText`). The proof applies the
 completeness of `checkNumber` with an empty remainder to both derivations. -/
-theorem NumberText.unique {L : Limits} {ns : List Char} {d₁ d₂ : Decimal}
+theorem NumberText.unique {L : NumberLimits} {ns : List Char} {d₁ d₂ : Decimal}
     (h₁ : NumberText L ns d₁) (h₂ : NumberText L ns d₂) : d₁ = d₂ := by
   have hdel : Delimited ([] : List Char) := fun _ h => nomatch h
   have h := (checkNumber_complete h₁ hdel).symm.trans (checkNumber_complete h₂ hdel)

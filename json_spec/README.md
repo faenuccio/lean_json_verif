@@ -6,7 +6,9 @@ independent of any implementation. The package has no dependencies: it imports o
 
 The theorems about the library `JsonLib` (in the sibling package `JsonLibVerif`) are stated in
 terms of the definitions here, so they mean what is intended exactly when these definitions render
-the RFC faithfully. The definitions are compared with the productions of the RFC in
+the RFC faithfully. **The file to compare with the RFC is
+[`JsonSpec/Spec/Rfc8259.lean`](JsonSpec/Spec/Rfc8259.lean)**: it contains the grammar of the RFC, rule by rule, and
+beside each rule what it means. The definitions are explained in
 [`JsonSpec/README.md`](JsonSpec/README.md), and tested against the JSONTestSuite corpus and by
 examples of contents and values, below. [`RFC8259-COVERAGE.md`](RFC8259-COVERAGE.md) goes through the RFC
 statement by statement and says which are formalised and which are not yet.
@@ -17,8 +19,7 @@ statement by statement and says which are formalised and which are not yet.
 Boolean, a number, a string as the sequence of its UTF-16 code units, an array, or an object with all
 its members in the order of the text. (UTF-16 is the 16-bit Unicode Transformation Format; the RFC
 refers to its code units in §7, §8.2 and §8.3.) A lone surrogate such as `"\uDEAD"` and a repeated name
-are part of the content. `JsonText L cs c` states that the text `cs` says `c`, within the limits `L` on
-numbers, and `JsonText.unique` that it says nothing else.
+are part of the content. `JsonText cs c` states that the text `cs` says `c`, and `JsonText.unique` that it says nothing else.
 
 **What software makes of it.** The RFC observes that software differs in what it does with a lone
 surrogate (§8.2) and with a repeated name (§4). A `Policy` names the choice, and turns a content into an
@@ -29,7 +30,7 @@ ordinary `Value`, with strings of characters and distinct names, or refuses it:
 | lone surrogates | `reject`, or `replace` each by U+FFFD |
 | repeated names | `reject`, `keepFirst` or `keepLast` |
 
-`HasValue p L cs v` states that the text `cs` has the value `v` under the policy `p`. The *strict reading*
+`HasValue p cs v` states that the text `cs` has the value `v` under the policy `p`. The *strict reading*
 `StrictText` is the policy that rejects both; on a text that has a value there all policies agree
 (`StrictText.hasValue`). This is a statement about policies: software may still differ on the numbers of
 such a text (`JsonSpec.Related.Interoperability`), or refuse it for its size or depth.
@@ -47,7 +48,7 @@ member is lost although no name is repeated in the text. See the head of `JsonSp
 
 **What bytes say.** A text is a sequence of characters; what is stored or transmitted is a sequence of
 bytes, which "MUST be encoded using UTF-8" (§8.1; UTF-8 is the 8-bit Unicode Transformation Format).
-`JsonBytes L bs c` states that the bytes `bs` are the encoding of a text that says `c`, and `HasValueBytes`
+`JsonBytes bs c` states that the bytes `bs` are the encoding of a text that says `c`, and `HasValueBytes`
 and `StrictBytes` are the corresponding notions for values. Every sequence of bytes says at most one thing
 (`JsonBytes.unique`), and bytes that are not valid UTF-8 say nothing. For a Lean `String` it makes no
 difference whether one speaks of its characters or of its bytes (`jsonBytes_toByteArray`). No JSON text
@@ -56,7 +57,7 @@ begins with a byte order mark; what a parser reads that ignores one, as the RFC 
 
 **What a parser and a generator are.** `Parser.Conforms P view parse` states that the function `parse` is a
 parser in the sense of §9, and `Generator.Conforms` that a function is a generator in the sense of §10. `P`
-is the declaration of the parser: its limits (`DeclaredLimits`), what it does with lone surrogates and
+is the declaration of the parser: its limits (`Limits`), what it does with lone surrogates and
 repeated names (`Treatment`), how it rounds numbers, whether it ignores a byte order mark, and its extensions.
 A parser that declares nothing accepts every JSON text and nothing else, and returns all that the text says,
 with exact numbers. A limit is a promise to accept what is within it; a parser may go beyond, but what it returns
@@ -76,43 +77,41 @@ up to rounding (`Parser.Conforms.agree_of_strict`). What a generator writes is r
 ## What a reader must trust
 
 **The directory [`JsonSpec/Spec/`](JsonSpec/Spec), and nothing else.** It holds the definitions of the
-specification with their explanations, about 1420 lines, of which some 490 are Lean and the rest
-comments, and no theorems. Read its thirteen files in this order, which
-[`JsonSpec/Spec.lean`](JsonSpec/Spec.lean) also gives; each uses only files that precede it. Some theorems about the
+specification with their explanations, about 1300 lines, of which some 500 are Lean and the rest
+comments, and no theorems. Read its ten files in this order, which
+[`JsonSpec/Spec.lean`](JsonSpec/Spec.lean) also gives; each uses only files that precede it. The file to compare
+with the RFC is the fourth, `Rfc8259.lean`. Some theorems about the
 specification compare it with definitions of [`JsonSpec/Related/`](JsonSpec/Related), and say so.
 
 | | File | Contents |
 |---|---|---|
 | *What a text says* | | |
-| 1 | [`Limits.lean`](JsonSpec/Spec/Limits.lean) | What a text is; the limits that software may place on numbers. |
-| 2 | [`Decimal.lean`](JsonSpec/Spec/Decimal.lean) | Decimal numbers in lowest terms. |
-| 3 | [`Utf16.lean`](JsonSpec/Spec/Utf16.lean) | UTF-16 code units: those of a character, and the characters that a sequence of them encodes, with the lone surrogates marked. |
-| 4 | [`Content.lean`](JsonSpec/Spec/Content.lean) | The type of what a text says. |
-| 5 | [`Chars.lean`](JsonSpec/Spec/Chars.lean) | The grammar of characters, escapes and strings. |
-| 6 | [`Number.lean`](JsonSpec/Spec/Number.lean) | The grammar of numbers, and the number that a text denotes. |
-| 7 | [`Grammar.lean`](JsonSpec/Spec/Grammar.lean) | The grammar of values, arrays, objects and texts: `JsonText`, `IsJsonText`. |
+| 1 | [`Decimal.lean`](JsonSpec/Spec/Decimal.lean) | Decimal numbers in lowest terms. |
+| 2 | [`Utf16.lean`](JsonSpec/Spec/Utf16.lean) | UTF-16 code units: those of a character, and the characters that a sequence of them encodes, with the lone surrogates marked. |
+| 3 | [`Content.lean`](JsonSpec/Spec/Content.lean) | The type of what a text says. |
+| 4 | [`Rfc8259.lean`](JsonSpec/Spec/Rfc8259.lean) | **The grammar of the RFC, line by line, and beside each rule what it means**: `JsonText`, `IsJsonText`. |
 | *What software makes of it* | | |
-| 8 | [`Value.lean`](JsonSpec/Spec/Value.lean) | Ordinary JSON values, and their equivalence `Value.Equiv`. |
-| 9 | [`Policy.lean`](JsonSpec/Spec/Policy.lean) | The policies on lone surrogates and repeated names; `HasValue`, `StrictText`. |
+| 5 | [`Value.lean`](JsonSpec/Spec/Value.lean) | Ordinary JSON values, and their equivalence `Value.Equiv`. |
+| 6 | [`Policy.lean`](JsonSpec/Spec/Policy.lean) | The policies on lone surrogates and repeated names; `HasValue`, `StrictText`. |
 | *What bytes say* | | |
-| 10 | [`Bytes.lean`](JsonSpec/Spec/Bytes.lean) | The encoding in UTF-8, by the table of RFC 3629, and the byte order mark: `JsonBytes`, `HasValueBytes`. Lean's own definition of UTF-8 is proved equal to it and need not be read. |
+| 7 | [`Bytes.lean`](JsonSpec/Spec/Bytes.lean) | The encoding in UTF-8, by the table of RFC 3629, and the byte order mark: `JsonBytes`, `HasValueBytes`. Lean's own definition of UTF-8 is proved equal to it and need not be read. |
 | *What parsers and generators are* | | |
-| 11 | [`Treatment.lean`](JsonSpec/Spec/Treatment.lean) | What software returns for a text, as a content: `Treatment`, `Content.Matches`. |
-| 12 | [`DeclaredLimits.lean`](JsonSpec/Spec/DeclaredLimits.lean) | The limits that an implementation may set. |
-| 13 | [`Conformance.lean`](JsonSpec/Spec/Conformance.lean) | `Parser.Conforms`, `Parser.Enforces` and `Generator.Conforms`. |
+| 8 | [`Treatment.lean`](JsonSpec/Spec/Treatment.lean) | What software returns for a text, as a content: `Treatment`, `Content.Matches`. |
+| 9 | [`Limits.lean`](JsonSpec/Spec/Limits.lean) | The limits that an implementation may set, and the parts of a number (`NumberParts`), by which they can be stated. |
+| 10 | [`Conformance.lean`](JsonSpec/Spec/Conformance.lean) | `Parser.Conforms`, `Parser.Enforces` and `Generator.Conforms`. |
 
-No proof can show that the definitions say what the RFC says; a reader has to compare the two. The
-relations follow the rules of the RFC one by one, with the meaning of each alternative beside it. The proofs
-and the reference checker need not be read: they are checked by Lean, whose kernel, with the three axioms
+No proof can show that the definitions say what the RFC says; a reader has to compare the two. In
+`Rfc8259.lean` each rule is quoted from the RFC, with the same rule in the notation of the file below it, and after
+an arrow its meaning. The proofs and the reference checker need not be read: they are checked by Lean, whose kernel, with the three axioms
 named below, is trusted throughout.
 
 **Other ways to check it.** The directory [`JsonSpec/Related/`](JsonSpec/Related) holds further definitions,
 also without theorems, which no definition of the specification uses
 ([`JsonSpec/Related.lean`](JsonSpec/Related.lean) describes them):
 
-* `Abnf.lean` is a literal transcription of the grammar of the RFC, which is in Augmented Backus–Naur Form
-  (ABNF, RFC 5234). For the question which texts are admitted a reader may compare it with the RFC instead
-  of the relations, since `isJsonText_iff_abnf` proves that both admit the same texts.
+* `Abnf.lean` is a second transcription of the grammar of the RFC, which is in Augmented Backus–Naur Form
+  (ABNF, RFC 5234). It has no meanings. It is a check on the first and need not be read:
+  `isJsonText_iff_abnf` proves that both admit the same texts, so that the meanings do not change which are valid.
 * `StrictReading.lean` describes the strict reading without policies. A reader who needs no other may read it
   in place of `Policy.lean`, since `strictText_iff` proves that the two agree.
 * `Strings.lean` states what the prose of the RFC says about escaping and about comparing strings.
@@ -131,6 +130,7 @@ also without theorems, which no definition of the specification uses
 | `JsonSpec` | The root: imports every module below except the tests. |
 | `JsonSpec.Spec`, `JsonSpec.Spec.*` | The definitions of the specification, listed above. |
 | `JsonSpec.Related`, `JsonSpec.Related.*` | Definitions beside it: second views, and advice. |
+| `JsonSpec.Relations.*` | The grammar once more, as inductive relations that carry limits on numbers (`JsonTextWithin`): a tool for proofs about parsers and printers, proved to say the same as the specification. |
 | `JsonSpec.Theorems` | **The main theorems**, stated and explained. |
 | `JsonSpec.Checker.Decide` | The reference checker: `JsonSpec.check` computes the content of a text and `JsonSpec.evaluate` its value under a policy, by structurally recursive functions that the kernel can evaluate. |
 | `JsonSpec.Checker.Bytes` | The reference checker for bytes: `JsonSpec.checkBytes` and `JsonSpec.evaluateBytes`. |
@@ -138,13 +138,15 @@ also without theorems, which no definition of the specification uses
 | `JsonSpec.Checker.Decimal`, `.Instances` | The decimal of a number text, computed; the conditions of the grammar, decided. |
 | `JsonSpec.Proofs.Decimal`, `.Number`, `.Utf16`, `.Chars`, `.Value` | Proofs about the definitions of the files with these names. |
 | `JsonSpec.Proofs.Weakening` | Every derivation within limits holds within weaker limits. |
-| `JsonSpec.Proofs.Sound`, `.Complete` | The checker is sound and complete; whence the `Decidable` instances, and the theorems that a text says one thing and has at most one value under each policy. |
+| `JsonSpec.Proofs.Sound`, `.Complete` | The checker is sound and complete for the relations, within any limits on numbers; a text says one thing. |
+| `JsonSpec.Proofs.Rfc8259` | The relations say the same as the grammar of the specification; that grammar, without its meanings, is the one of `Abnf.lean`, rule for rule. |
+| `JsonSpec.Proofs.Texts` | The same theorems for the specification: a text says one thing and has at most one value under each policy, which characters may be escaped, the checker is right; whence the `Decidable` instances. |
 | `JsonSpec.Proofs.Bytes` | The checker for bytes is sound and complete; a sequence of bytes says at most one thing; bytes compared with characters; the byte order mark. |
-| `JsonSpec.Proofs.Numerals` | The numbers found in a text are those that it contains; the limits of the grammar are declared limits. |
+| `JsonSpec.Proofs.Numerals` | The numbers found in a text are those that it contains; the limits that the relations carry are limits of the specification. |
 | `JsonSpec.Proofs.Conformance` | Parsers with the same declaration agree, and all agree with a strict one; writing and then reading gives the datum back, and reading and then writing a text that says the same; data read as values; a parser or a generator for strings, used with a decoder or an encoder, conforms for bytes in a `ByteArray`; every declaration can be satisfied, and the reference parsers conform. |
 | `JsonSpec.Proofs.Binary64` | Rounding to binary64 gives exactly one number within the range. |
 | `JsonSpec.Proofs.Utf8` | The definition of UTF-8 agrees with that of Lean core and with the grammar of RFC 3629 §4. |
-| `JsonSpec.Proofs.AbnfEquiv` | The relations admit exactly the texts of the grammar of the RFC. |
+| `JsonSpec.Proofs.AbnfEquiv` | The relations admit exactly the texts of the grammar as `Abnf.lean` transcribes it. |
 | `JsonSpec.Proofs.Properties` | Theorems that test the definitions against expectation: every content is said by a text, which values texts have, the strict reading, the agreement of the policies, the order of members, whitespace. |
 | `JsonSpec.Proofs.Interoperability` | Interoperable integers are rounded to themselves; the predicates on numbers are decidable. |
 | `JsonSpec.Proofs.Lemmas` | Further lemmas about whitespace, used by the proofs about a parser. |

@@ -9,10 +9,10 @@ object. `any` is `ws; anyCore; eof`, and `parse` runs `any` on a string.
 
 This file verifies the mutual block `arrayCore`/`objectCore`/`anyCore` against the mutual
 relations `JsonSpec.ElementsText`/`JsonSpec.MembersText`/`JsonSpec.ValueText` of
-`JsonSpec.Spec.Grammar` and the policy `implPolicy`, and derives the main theorems about `parse`:
+`JsonSpec.Relations.Grammar` and the policy `implPolicy`, and derives the main theorems about `parse`:
 
 * soundness (`anyCore_sound`, `any_sound`, `parse_sound'`, theorem **T1**): whatever the parser
-  accepts is a JSON text within the limits `implLimits`, the returned datum has the value that
+  accepts is a JSON text within the limits `implNumberLimits`, the returned datum has the value that
   `implPolicy` gives to what the text says, and it is well-formed (`JsonLib.Json.WF`);
 * completeness (`anyCore_complete`, `any_complete`, `parse_ok_of_isJsonText'`, theorem **T2**):
   every JSON text within the limits is accepted.
@@ -269,16 +269,16 @@ remaining input. -/
 
 /-- The `value` production `body` says something to which `implPolicy` gives the value of `j`. -/
 def ValueReads (body : List Char) (j : JsonLib.Json) : Prop :=
-  ∃ c v, ValueText implLimits body c ∧ c.value? implPolicy = some v ∧ Value.Equiv j.toValue v
+  ∃ c v, ValueText implNumberLimits body c ∧ c.value? implPolicy = some v ∧ Value.Equiv j.toValue v
 
 /-- The elements `inner` of an array have the values of `js`. -/
 def ElementsRead (inner : List Char) (js : List JsonLib.Json) : Prop :=
-  ∃ es vs, ElementsText implLimits inner es ∧ Content.values? implPolicy es = some vs ∧
+  ∃ es vs, ElementsText implNumberLimits inner es ∧ Content.values? implPolicy es = some vs ∧
     ElemsEquiv (js.map JsonLib.Json.toValue) vs
 
 /-- The members `inner` of an object have names and values which, added to `kvs`, give `kvs'`. -/
 def MembersRead (inner : List Char) (kvs kvs' : Std.TreeMap.Raw String JsonLib.Json) : Prop :=
-  ∃ ms ms', MembersText implLimits inner ms ∧ Content.members? implPolicy ms = some ms' ∧
+  ∃ ms ms', MembersText implNumberLimits inner ms ∧ Content.members? implPolicy ms = some ms' ∧
     LastWins kvs ms' kvs'
 
 /-- Soundness postcondition of `anyCore` on the input `cs`: the consumed text is a `value`
@@ -399,7 +399,7 @@ theorem anyPost_string {cs₁ body rest' : List Char} {us : List UInt16} {s : St
   exact Value.Equiv.refl _
 
 theorem anyPost_literal {lit tl : List Char} {j : JsonLib.Json} {c : Content}
-    (hc : ValueText implLimits lit c) (hj : c.value? implPolicy = some j.toValue) (hwf : j.WF) (n : Nat)
+    (hc : ValueText implNumberLimits lit c) (hj : c.value? implPolicy = some j.toValue) (hwf : j.WF) (n : Nat)
     (hn : n = lit.length) : AnyPost (lit ++ tl) j (skipWs (List.drop n (lit ++ tl))) := by
   subst hn
   rw [List.drop_left]
@@ -408,7 +408,7 @@ theorem anyPost_literal {lit tl : List Char} {j : JsonLib.Json} {c : Content}
   exact ⟨lit, w, by simp, hw, ⟨c, _, hc, hj, Value.Equiv.refl _⟩, hwf⟩
 
 theorem anyPost_number {cs ns rest' : List Char} {r : JsonNumber} (h : cs = ns ++ rest')
-    (hn : NumberText implLimits ns r.toDecimal) :
+    (hn : NumberText implNumberLimits ns r.toDecimal) :
     AnyPost cs (.num r) (skipWs rest') := by
   subst h
   obtain ⟨w, rest'', hw, rfl, hs⟩ := skipWs_split rest'
@@ -709,7 +709,7 @@ theorem anyCore_sound (cs : List Char) :
 consumed, and the datum returned has the value that `implPolicy` gives to the text. -/
 theorem any_sound (cs : List Char) :
     ⦃fun it => rest it = cs⦄ JsonLib.Json.Parser.any
-      ⦃fun j it' => (∃ v, HasValue implPolicy implLimits cs v ∧ Value.Equiv j.toValue v) ∧ j.WF ∧
+      ⦃fun j it' => (∃ v, HasValueWithin implPolicy implNumberLimits cs v ∧ Value.Equiv j.toValue v) ∧ j.WF ∧
         rest it' = []; fun _ _ => True⦄ := by
   have hany := anyCore_sound
   unfold JsonLib.Json.Parser.any
@@ -724,9 +724,9 @@ theorem any_sound (cs : List Char) :
 
 /-- **T1**, soundness of the parser. -/
 theorem parse_sound' (s : String) (j : JsonLib.Json) (h : parse s = .ok j) :
-    (∃ v, HasValue implPolicy implLimits s.toList v ∧ Value.Equiv j.toValue v) ∧ j.WF := by
+    (∃ v, HasValueWithin implPolicy implNumberLimits s.toList v ∧ Value.Equiv j.toValue v) ∧ j.WF := by
   obtain ⟨cs', h1, h2, -⟩ := run_ok_sound (p := JsonLib.Json.Parser.any) h
-    (Q := fun j cs' => (∃ v, HasValue implPolicy implLimits s.toList v ∧ Value.Equiv j.toValue v) ∧
+    (Q := fun j cs' => (∃ v, HasValueWithin implPolicy implNumberLimits s.toList v ∧ Value.Equiv j.toValue v) ∧
       j.WF ∧ cs' = [])
     (any_sound s.toList)
   exact ⟨h1, h2⟩
@@ -752,7 +752,7 @@ macro "vc_discharge" : tactic =>
                  done))
 
 /-- The first character of the elements of an array, after whitespace, is not `]`. -/
-theorem ElementsText.skipWs_head {L : Limits} {inner : List Char} {es : List Content}
+theorem ElementsText.skipWs_head {L : NumberLimits} {inner : List Char} {es : List Content}
     (h : ElementsText L inner es) : ∃ c inner', skipWs inner = c :: inner' ∧ c ≠ ']' := by
   cases h with
   | single hc =>
@@ -775,7 +775,7 @@ mutual
 text, the parser succeeds and consumes the production and the whitespace after it. The proof is by
 recursion on the derivation. -/
 theorem anyCore_complete : ∀ {body : List Char} {c : Content},
-    ValueText implLimits body c → ∀ (rest₀ : List Char), Delimited rest₀ →
+    ValueText implNumberLimits body c → ∀ (rest₀ : List Char), Delimited rest₀ →
     ⦃fun it => rest it = skipWs body ++ rest₀⦄ anyCore ⦃fun _ it' => rest it' = skipWs rest₀⦄
   | _, _, .false_ => fun rest₀ _ => by
     have hsk : skipWs ['f', 'a', 'l', 's', 'e'] = ['f', 'a', 'l', 's', 'e'] := by decide
@@ -863,7 +863,7 @@ theorem anyCore_complete : ∀ {body : List Char} {c : Content},
 
 /-- Completeness of `arrayCore acc` on the elements of an array followed by `ws ]`. -/
 theorem arrayCore_complete : ∀ {inner : List Char} {es : List Content},
-    ElementsText implLimits inner es → ∀ (acc : Array JsonLib.Json) (w rest₀ : List Char), Ws w →
+    ElementsText implNumberLimits inner es → ∀ (acc : Array JsonLib.Json) (w rest₀ : List Char), Ws w →
     ⦃fun it => rest it = skipWs inner ++ w ++ ']' :: rest₀⦄ arrayCore acc
       ⦃fun _ it' => rest it' = skipWs rest₀⦄
   | _, _, .single hc => fun acc w rest₀ hw => by
@@ -893,7 +893,7 @@ theorem arrayCore_complete : ∀ {inner : List Char} {es : List Content},
 
 /-- Completeness of `objectCore kvs` on the members of an object followed by `ws }`. -/
 theorem objectCore_complete : ∀ {inner : List Char} {ms : List (List UInt16 × Content)},
-    MembersText implLimits inner ms → ∀ (kvs : Std.TreeMap.Raw String JsonLib.Json)
+    MembersText implNumberLimits inner ms → ∀ (kvs : Std.TreeMap.Raw String JsonLib.Json)
     (w rest₀ : List Char), Ws w →
     ⦃fun it => rest it = inner ++ w ++ '}' :: rest₀⦄ objectCore kvs
       ⦃fun _ it' => rest it' = skipWs rest₀⦄
@@ -937,7 +937,7 @@ theorem objectCore_complete : ∀ {inner : List Char} {ms : List (List UInt16 ×
 end
 
 /-- Completeness of `any`: on a JSON text within the limits the parser succeeds. -/
-theorem any_complete {cs : List Char} {c : Content} (h : JsonText implLimits cs c) :
+theorem any_complete {cs : List Char} {c : Content} (h : JsonTextWithin implNumberLimits cs c) :
     ⦃fun it => rest it = cs⦄ JsonLib.Json.Parser.any ⦃fun _ _ => True⦄ := by
   obtain ⟨w₁, body, w₂, hw₁, hw₂, rfl, hb⟩ := h
   have hany := anyCore_complete hb w₂ (Delimited.of_ws hw₂)
@@ -949,7 +949,7 @@ theorem any_complete {cs : List Char} {c : Content} (h : JsonText implLimits cs 
   all_goals (simp_all)
 
 /-- **T2**, completeness of the parser. -/
-theorem parse_ok_of_isJsonText' (cs : List Char) (h : IsJsonText implLimits cs) :
+theorem parse_ok_of_isJsonText' (cs : List Char) (h : IsJsonTextWithin implNumberLimits cs) :
     ∃ j, parse (String.ofList cs) = .ok j := by
   obtain ⟨c, hc⟩ := h
   have hspec : ⦃fun it => rest it = (String.ofList cs).toList⦄ JsonLib.Json.Parser.any
@@ -985,7 +985,7 @@ theorem parse_ok_of_isJsonText' (cs : List Char) (h : IsJsonText implLimits cs) 
 /-- `anyCore` on a number text: the pair of mantissa and exponent returned is the one that
 `numberOfParts` forms from the parts of the text. -/
 theorem anyCore_number {ns rest₀ : List Char} {neg : Bool} {int frac : List Char} {exp : Int}
-    (h : NumberParts implLimits ns neg int frac exp) (hd : Delimited rest₀) :
+    (h : NumberPartsWithin implNumberLimits ns neg int frac exp) (hd : Delimited rest₀) :
     ⦃fun it => rest it = ns ++ rest₀⦄ anyCore
       ⦃fun j it' => rest it' = skipWs rest₀ ∧ j = .num (numberOfParts neg int frac exp)⦄ := by
   obtain ⟨c, ns', rfl, hc⟩ := (numberText_iff.mpr ⟨_, _, _, _, h, rfl⟩).head
@@ -997,9 +997,9 @@ theorem anyCore_number {ns rest₀ : List Char} {neg : Bool} {int frac : List Ch
 
 /-- `parse` on a number, with whitespace around it or not: the exact `JsonLib.JsonNumber`. -/
 theorem parse_number' {w₁ ns w₂ : List Char} {neg : Bool} {int frac : List Char} {exp : Int}
-    (hw₁ : Ws w₁) (hw₂ : Ws w₂) (h : NumberParts implLimits ns neg int frac exp) :
+    (hw₁ : Ws w₁) (hw₂ : Ws w₂) (h : NumberPartsWithin implNumberLimits ns neg int frac exp) :
     parse (String.ofList (w₁ ++ ns ++ w₂)) = .ok (.num (numberOfParts neg int frac exp)) := by
-  have hv : ValueText implLimits ns (.number (Decimal.ofParts neg int frac exp)) :=
+  have hv : ValueText implNumberLimits ns (.number (Decimal.ofParts neg int frac exp)) :=
     .number (numberText_iff.mpr ⟨_, _, _, _, h, rfl⟩)
   have hany := anyCore_number h (Delimited.of_ws hw₂)
   obtain ⟨c, ns', hns, hc⟩ := (numberText_iff.mpr ⟨_, _, _, _, h, rfl⟩).head

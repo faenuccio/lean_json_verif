@@ -3,7 +3,7 @@
 
 Every content returned by the checker of `JsonSpec.Checker.Decide` is what the text says according to the
 grammar of RFC 8259 (Request for Comments 8259, whose grammar is written in Augmented
-Backus–Naur Form, ABNF) as formalised in `JsonSpec.Spec.Grammar`: `check L cs = some c → JsonText L cs c`
+Backus–Naur Form, ABNF) as formalised in `JsonSpec.Relations.Grammar`: `check L cs = some c → JsonTextWithin L cs c`
 (`check_sound`). Each checking function has a soundness lemma of the same shape,
 stating that the text it consumed is a production of the grammar with the returned content and
 that the remainder it returns is exactly what follows that production. The proofs are by
@@ -246,7 +246,7 @@ theorem checkExp_sound {cs : List Char} {exp : Int} {rest : List Char}
 
 /-- **Soundness of `checkNumber`.** The text consumed is a `number` production within the limits
 `L` denoting the returned decimal. -/
-theorem checkNumber_sound {L : Limits} {cs : List Char} {d : Decimal} {rest : List Char}
+theorem checkNumber_sound {L : NumberLimits} {cs : List Char} {d : Decimal} {rest : List Char}
     (h : checkNumber L cs = some (d, rest)) : ∃ ns, cs = ns ++ rest ∧ NumberText L ns d := by
   unfold checkNumber at h
   split at h
@@ -278,13 +278,13 @@ theorem checkNumber_sound {L : Limits} {cs : List Char} {d : Decimal} {rest : Li
 /-- The shape of the soundness statement for a checker `val` of one value surrounded by
 whitespace: the text consumed is whitespace, a `value` production which says the returned content,
 and whitespace. -/
-def ValueSound (L : Limits) (val : List Char → Option (Content × List Char)) : Prop :=
+def ValueSound (L : NumberLimits) (val : List Char → Option (Content × List Char)) : Prop :=
   ∀ {cs : List Char} {v : Content} {rest : List Char}, val cs = some (v, rest) →
     ∃ w₁ body w₂, cs = w₁ ++ body ++ w₂ ++ rest ∧ Ws w₁ ∧ Ws w₂ ∧ ValueText L body v
 
 /-- Soundness of the loop over the elements of an array, given a sound checker for the
 elements. -/
-theorem checkElements_sound {L : Limits} {val : List Char → Option (Content × List Char)}
+theorem checkElements_sound {L : NumberLimits} {val : List Char → Option (Content × List Char)}
     (hval : ValueSound L val) : ∀ (n : Nat) {cs : List Char} {vs : List Content} {rest : List Char},
     checkElements val n cs = some (vs, rest) →
     ∃ w₁ inner w₂, cs = w₁ ++ inner ++ w₂ ++ rest ∧ Ws w₁ ∧ Ws w₂ ∧ ElementsText L inner vs := by
@@ -316,7 +316,7 @@ theorem checkElements_sound {L : Limits} {val : List Char → Option (Content ×
 
 /-- Soundness of the loop over the members of an object, given a sound checker for the
 values. -/
-theorem checkMembers_sound {L : Limits} {val : List Char → Option (Content × List Char)}
+theorem checkMembers_sound {L : NumberLimits} {val : List Char → Option (Content × List Char)}
     (hval : ValueSound L val) :
     ∀ (n : Nat) {cs : List Char} {ms : List (List UInt16 × Content)} {rest : List Char},
     checkMembers val n cs = some (ms, rest) →
@@ -368,7 +368,7 @@ theorem checkMembers_sound {L : Limits} {val : List Char → Option (Content × 
 
 /-- **Soundness of `checkValue`.** The text consumed is whitespace, a `value` production which says
 the returned content, and whitespace; the returned remainder is what follows. -/
-theorem checkValue_sound (L : Limits) :
+theorem checkValue_sound (L : NumberLimits) :
     ∀ (fuel : Nat) {cs : List Char} {v : Content} {rest : List Char},
     checkValue L fuel cs = some (v, rest) →
     ∃ w₁ body w₂, cs = w₁ ++ body ++ w₂ ++ rest ∧ Ws w₁ ∧ Ws w₂ ∧ ValueText L body v := by
@@ -468,8 +468,8 @@ theorem checkValue_sound (L : Limits) :
 
 /-- **Soundness of `check`.** A text accepted by the checker is a JSON text and says the returned
 content. -/
-theorem check_sound {L : Limits} {cs : List Char} {c : Content} (h : check L cs = some c) :
-    JsonText L cs c := by
+theorem check_sound {L : NumberLimits} {cs : List Char} {c : Content} (h : check L cs = some c) :
+    JsonTextWithin L cs c := by
   unfold check at h
   split at h
   · rename_i c' hc
@@ -480,8 +480,8 @@ theorem check_sound {L : Limits} {cs : List Char} {c : Content} (h : check L cs 
   · simp at h
 
 /-- **Soundness of `evaluate`.** The value returned is the one that the policy gives to the text. -/
-theorem evaluate_sound {p : Policy} {L : Limits} {cs : List Char} {v : Value}
-    (h : evaluate p L cs = some v) : HasValue p L cs v := by
+theorem evaluate_sound {p : Policy} {L : NumberLimits} {cs : List Char} {v : Value}
+    (h : evaluate p L cs = some v) : HasValueWithin p L cs v := by
   obtain ⟨c, hc, hv⟩ := Option.bind_eq_some_iff.mp h
   exact ⟨c, check_sound hc, hv⟩
 

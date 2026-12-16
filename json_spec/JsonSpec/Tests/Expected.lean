@@ -10,8 +10,8 @@ The name of each file begins with a prefix stating the expected outcome:
 * `n_`: the text must be rejected;
 * `i_`: the outcome is implementation-defined. For these files the table `iExpected` below gives
   the outcome decided from RFC 8259 as formalised in `JsonSpec`: whether the bytes of the file are a JSON
-  text (`JsonSpec.IsJsonBytes JsonSpec.Limits.none`) and, when meaningful, whether they have a value in
-  the strict reading (`∃ v, JsonSpec.StrictBytes JsonSpec.Limits.none _ v`), that is, under the policy
+  text (`JsonSpec.IsJsonBytes`) and, when meaningful, whether they have a value in
+  the strict reading (`∃ v, JsonSpec.StrictBytes _ v`), that is, under the policy
   that rejects lone surrogates and repeated names.
 -/
 module
@@ -21,7 +21,7 @@ module
 namespace JsonSpec.Tests
 
 /-- The expected outcome of an implementation-defined (`i_`) test file: whether its bytes are a JSON
-text of RFC 8259 (`JsonSpec.IsJsonBytes JsonSpec.Limits.none`), and, when the strict reading is also
+text of RFC 8259 (`JsonSpec.IsJsonBytes`), and, when the strict reading is also
 tested, whether they have a value there. -/
 structure IExpected where
   /-- Are the bytes a JSON text, according to RFC 8259? -/
@@ -36,16 +36,15 @@ JSON texts (§9: limits) and to accept some things that are not JSON texts (§9:
 non-JSON forms or extensions."). Which of the two a file is, the table says.
 
 **Numbers** (`i_number_*`). RFC 8259 §6: "This specification allows implementations to set limits on
-the range and precision of numbers accepted." Under `JsonSpec.Limits.none` no limit is imposed, so
+the range and precision of numbers accepted." The grammar contains no limit, so
 every syntactically correct number is accepted, however large its exponent or mantissa. All these
 texts are well-formed numbers inside an array, so they are JSON texts, with a value in the strict reading.
 
 **Unpaired surrogate escapes** (`i_object_key_lone_2nd_surrogate`, `i_string_*surrogate*`).
 RFC 8259 §8.2: the grammar "allows member names and string values to contain bit sequences that
 cannot encode Unicode characters; for example, `"\uDEAD"` (a single unpaired UTF-16 surrogate)".
-In `JsonSpec` such an escape is a `char` like any other and denotes the code unit it states
-(`CharText.unicode`), and the strict reading rejects the text. So: valid `true`, strict `false`. Each
-case:
+In `JsonSpec` such an escape is a `char` like any other and denotes the code unit it states,
+and the strict reading rejects the text. So: valid `true`, strict `false`. Each case:
 * `i_object_key_lone_2nd_surrogate` `{"\uDFAA":0}`: a lone low surrogate in a member name.
 * `i_string_1st_surrogate_but_2nd_missing` `["\uDADA"]`: a lone high surrogate.
 * `i_string_1st_valid_surrogate_2nd_invalid` `["\uD888\u1234"]`: a high surrogate followed by an

@@ -1,5 +1,10 @@
 # Proposal: the public API of `JsonLib`
 
+Former names: since PR #23 `JsonText`, `IsJsonText` and `NumberText` as used below, with limits as an argument, are
+`JsonTextWithin`, `IsJsonTextWithin` and `NumberText` in `json_spec/JsonSpec/Relations/`, and their `Limits` and
+`Limits.none` are `NumberLimits` and `NumberLimits.none`. In the specification `JsonText` and `IsJsonText` have no
+limits, and `JsonSpec.Limits` is the declaration of an implementation (`Limits.Admits`).
+
 Status: proposal, 2026-12-01. Scope: TODO.md §7 ("Public API and user experience"). Source read:
 `origin/master` (ccc5a5b). The grammar is referred to as `JsonSpec` (package `json_spec`, open
 PR #4); nothing below depends on its current path `JsonLib/Grammar`.

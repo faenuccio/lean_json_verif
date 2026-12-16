@@ -1,7 +1,7 @@
 /-
 # Parsers and generators: proofs
 
-About the definitions of `JsonSpec.Spec.Treatment`, `JsonSpec.Spec.DeclaredLimits` and
+About the definitions of `JsonSpec.Spec.Treatment`, `JsonSpec.Spec.Limits` and
 `JsonSpec.Spec.Conformance`:
 
 * a treatment made from a policy returns the value that the policy gives (`Content.treat?_ofPolicy`), and every
@@ -19,7 +19,6 @@ About the definitions of `JsonSpec.Spec.Treatment`, `JsonSpec.Spec.DeclaredLimit
 module
 
 public import JsonSpec.Checker.Conformance
-public import JsonSpec.Proofs.Complete
 public import JsonSpec.Proofs.Properties
 public import JsonSpec.Proofs.Bytes
 public import JsonSpec.Proofs.Numerals
@@ -671,7 +670,7 @@ theorem Generator.Conforms.read {D₁ D₂ I : Type} {P : ParserDeclaration I} {
     (hv : view₁ d = some v) (ht : v.treat? P.treatment = some v)
     (hdepth : Limits.within P.limits.depth v.depth) (hstring : ∀ us ∈ v.strings, P.limits.string us)
     (htext : ∀ cs, P.encoding.encode cs = o → Limits.within P.limits.size (utf8String cs).length ∧
-      ∀ n ∈ numerals cs, ∀ x, NumberText Limits.none n x → P.limits.number n x) :
+      ∀ n ∈ numerals cs, ∀ x, Rfc8259.Matches .number n x → P.limits.number n x) :
     ∃ (c : Content) (d' : D₂) (v' : Content), parse o = .accepted d' ∧ view₂ d' = some v' ∧
       c.Matches R v ∧ c.Matches P.rounding v' := by
   obtain ⟨cs, c, v₀, he, hc, hv₀, -, hm⟩ := hw.writes hd
@@ -705,7 +704,7 @@ theorem roundTrip {D₁ D₂ I : Type} {P : ParserDeclaration I} {view₁ : D₁
     {d : D₁} {o : I} {v : Content} (hd : write d = some o) (hv : view₁ d = some v)
     (hdepth : Limits.within P.limits.depth v.depth) (hstring : ∀ us ∈ v.strings, P.limits.string us)
     (htext : ∀ cs, P.encoding.encode cs = o → Limits.within P.limits.size (utf8String cs).length ∧
-      ∀ n ∈ numerals cs, ∀ x, NumberText Limits.none n x → P.limits.number n x) :
+      ∀ n ∈ numerals cs, ∀ x, Rfc8259.Matches .number n x → P.limits.number n x) :
     ∃ d' v', parse o = .accepted d' ∧ view₂ d' = some v' ∧ v.Matches P.rounding v' := by
   obtain ⟨c, d', v', hd', hv', hm, hm'⟩ :=
     hw.read hp hd hv (hw.treat?_eq_self hd hv _) hdepth hstring htext
@@ -720,7 +719,7 @@ theorem roundTrip_rounded {D₁ D₂ I : Type} {P : ParserDeclaration I} {view�
     {d : D₁} {o : I} {v : Content} (hd : write d = some o) (hv : view₁ d = some v)
     (hdepth : Limits.within P.limits.depth v.depth) (hstring : ∀ us ∈ v.strings, P.limits.string us)
     (htext : ∀ cs, P.encoding.encode cs = o → Limits.within P.limits.size (utf8String cs).length ∧
-      ∀ n ∈ numerals cs, ∀ x, NumberText Limits.none n x → P.limits.number n x) :
+      ∀ n ∈ numerals cs, ∀ x, Rfc8259.Matches .number n x → P.limits.number n x) :
     ∃ d' v', parse o = .accepted d' ∧ view₂ d' = some v' ∧ v.Matches (fun a b => a = b) v' := by
   obtain ⟨c, d', v', hd', hv', hm, hm'⟩ :=
     hw.read hp hd hv (hw.treat?_eq_self hd hv _) hdepth hstring htext
@@ -732,7 +731,7 @@ theorem rewrite {D I O : Type} {P : ParserDeclaration I} {view : D → Option Co
     {parse : I → Outcome D} {write : D → Option O} {t : Treatment} (hp : Parser.Conforms P view parse)
     (hw : Generator.Conforms e view write t) {i : I} {cs : List Char} {c : Content} (hi : P.Says i cs c)
     {d : D} {o : O} (hd : parse i = .accepted d) (ho : write d = some o) :
-    ∃ c' cs₂ c₂, c.treat? P.treatment = some c' ∧ e.encode cs₂ = o ∧ JsonText Limits.none cs₂ c₂ ∧
+    ∃ c' cs₂ c₂, c.treat? P.treatment = some c' ∧ e.encode cs₂ = o ∧ JsonText cs₂ c₂ ∧
       c'.Matches P.rounding c₂ := by
   obtain ⟨c', v, ht, hv, m⟩ := hp.returns hi hd
   obtain ⟨cs₂, c₂, v', he, hj, hv', -, m'⟩ := hw.writes ho
@@ -747,7 +746,7 @@ theorem Parser.Conforms.value {D I : Type} {P : ParserDeclaration I} {toValue : 
     (hp : P.treatment = p.treatment) (hr : P.rounding = fun a b => a = b)
     {i : I} {cs : List Char} {c : Content} {d : D} (hn : (toValue d).NamesDistinct)
     (hi : P.Says i cs c) (hd : parse i = .accepted d) :
-    ∃ v, HasValue p Limits.none cs v ∧ Value.Equiv v (toValue d) := by
+    ∃ v, HasValue p cs v ∧ Value.Equiv v (toValue d) := by
   obtain ⟨c', w, ht, hw, hm⟩ := h.returns hi hd
   cases hw
   rw [hp, Content.treat?_ofPolicy] at ht
@@ -778,7 +777,7 @@ theorem Parser.Conforms.accepted_iff {I D : Type} {P : ParserDeclaration I} {vie
 /-- A parser may declare narrower limits than it has. So whoever needs a parser can ask for conformance to
 the limits that are needed. -/
 theorem Parser.Conforms.narrow {I D : Type} {P : ParserDeclaration I} {view : D → Option Content}
-    {parse : I → Outcome D} (h : Parser.Conforms P view parse) {L : DeclaredLimits}
+    {parse : I → Outcome D} (h : Parser.Conforms P view parse) {L : Limits}
     (hL : ∀ cs c, L.Admits cs c → P.limits.Admits cs c) :
     Parser.Conforms { P with limits := L } view parse where
   accepts := fun hi ha ht => h.accepts hi (hL _ _ ha) ht
@@ -789,7 +788,7 @@ theorem Parser.Conforms.narrow {I D : Type} {P : ParserDeclaration I} {view : D 
 /-- For bytes, with the byte order mark ignored, the texts are those of `JsonBytesIgnoringMark`. -/
 theorem exists_says_iff_ignoringMark {P : ParserDeclaration (List UInt8)} (he : P.encoding = .utf8)
     (hm : P.ignoresMark = true) {bs : List UInt8} {c : Content} :
-    (∃ cs, P.Says bs cs c) ↔ JsonBytesIgnoringMark Limits.none bs c := by
+    (∃ cs, P.Says bs cs c) ↔ JsonBytesIgnoringMark bs c := by
   simp only [ParserDeclaration.Says, he, hm, Encoding.encode, true_and, JsonBytesIgnoringMark, JsonBytes,
     MarkedJsonBytes]
   constructor
@@ -803,18 +802,18 @@ theorem exists_says_iff_ignoringMark {P : ParserDeclaration (List UInt8)} (he : 
 /-- For bytes, without that, they are those of `JsonBytes`. -/
 theorem exists_says_iff {P : ParserDeclaration (List UInt8)} (he : P.encoding = .utf8)
     (hm : P.ignoresMark = false) {bs : List UInt8} {c : Content} :
-    (∃ cs, P.Says bs cs c) ↔ JsonBytes Limits.none bs c := by
+    (∃ cs, P.Says bs cs c) ↔ JsonBytes bs c := by
   simp [ParserDeclaration.Says, he, hm, Encoding.encode, JsonBytes]
 
 /-! ## The reference parser conforms -/
 
-theorem DeclaredLimits.admitsNumber_iff {L : DeclaredLimits} [h : L.Decides] {n : List Char} :
-    L.admitsNumber n = true ↔ ∀ d, NumberText Limits.none n d → L.number n d := by
+theorem Limits.admitsNumber_iff {L : Limits} [h : L.Decides] {n : List Char} :
+    L.admitsNumber n = true ↔ ∀ d, Rfc8259.Matches .number n d → L.number n d := by
   have hdel : Delimited ([] : List Char) := fun _ h => nomatch h
   unfold admitsNumber
   constructor
   · intro e d hd
-    have := checkNumber_complete hd hdel
+    have := checkNumber_complete (Rfc8259.matches_number_iff.mp hd) hdel
     rw [List.append_nil] at this
     rw [this] at e
     exact @of_decide_eq_true _ (h.number n d) e
@@ -822,32 +821,32 @@ theorem DeclaredLimits.admitsNumber_iff {L : DeclaredLimits} [h : L.Decides] {n 
     split
     · rename_i d hd
       obtain ⟨ns, rfl, hns⟩ := checkNumber_sound hd
-      exact @decide_eq_true _ (h.number _ d) (e d ((List.append_nil ns).symm ▸ hns))
+      exact @decide_eq_true _ (h.number _ d) (e d (Rfc8259.matches_number_iff.mpr ((List.append_nil ns).symm ▸ hns)))
     · rfl
 
-theorem DeclaredLimits.admits_iff {L : DeclaredLimits} [L.Decides] {cs : List Char} {c : Content} :
+theorem Limits.admits_iff {L : Limits} [L.Decides] {cs : List Char} {c : Content} :
     L.admits cs c = true ↔ L.Admits cs c := by
   simp only [admits, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, admitsNumber_iff]
   exact ⟨fun ⟨⟨⟨h₁, h₂⟩, h₃⟩, h₄⟩ => ⟨h₁, h₂, h₃, h₄⟩, fun ⟨h₁, h₂, h₃, h₄⟩ => ⟨⟨⟨h₁, h₂⟩, h₃⟩, h₄⟩⟩
 
 /-- The declaration of a parser for characters that has limits and a treatment and is otherwise strict. -/
-abbrev referenceDeclaration (L : DeclaredLimits) (t : Treatment) : ParserDeclaration (List Char) :=
+abbrev referenceDeclaration (L : Limits) (t : Treatment) : ParserDeclaration (List Char) :=
   { encoding := .characters, limits := L, treatment := t }
 
-theorem referenceDeclaration_says {L : DeclaredLimits} {t : Treatment} {i cs : List Char} {c : Content} :
-    (referenceDeclaration L t).Says i cs c ↔ i = cs ∧ JsonText Limits.none cs c := by
+theorem referenceDeclaration_says {L : Limits} {t : Treatment} {i cs : List Char} {c : Content} :
+    (referenceDeclaration L t).Says i cs c ↔ i = cs ∧ JsonText cs c := by
   simp [ParserDeclaration.Says, Encoding.encode, eq_comm]
 
 /-- **The definition can be satisfied**, for any limits that can be decided and any treatment: by
 the reference parser, whose data are contents and mean themselves. -/
-theorem referenceParse_conforms (L : DeclaredLimits) [L.Decides] (t : Treatment) :
+theorem referenceParse_conforms (L : Limits) [L.Decides] (t : Treatment) :
     Parser.Conforms (referenceDeclaration L t) some (referenceParse L t) where
   accepts := by
     intro i cs c c' h hL ht
     obtain ⟨rfl, h⟩ := referenceDeclaration_says.mp h
     refine ⟨c', ?_⟩
     simp only [referenceParse, check_iff.mpr h]
-    rw [ite_eq_left (DeclaredLimits.admits_iff.mpr hL), ht]
+    rw [ite_eq_left (Limits.admits_iff.mpr hL), ht]
   returns := by
     intro i cs c d h hd
     obtain ⟨rfl, h⟩ := referenceDeclaration_says.mp h
@@ -876,13 +875,13 @@ theorem referenceParse_conforms (L : DeclaredLimits) [L.Decides] (t : Treatment)
 
 /-- The declaration of a parser for bytes that has limits and a treatment, may ignore a byte order mark, and is
 otherwise strict. -/
-abbrev referenceDeclarationBytes (L : DeclaredLimits) (t : Treatment) (mark : Bool) :
+abbrev referenceDeclarationBytes (L : Limits) (t : Treatment) (mark : Bool) :
     ParserDeclaration (List UInt8) :=
   { encoding := .utf8, ignoresMark := mark, limits := L, treatment := t }
 
-theorem referenceDeclarationBytes_says {L : DeclaredLimits} {t : Treatment} {mark : Bool} {bs : List UInt8}
+theorem referenceDeclarationBytes_says {L : Limits} {t : Treatment} {mark : Bool} {bs : List UInt8}
     {cs : List Char} {c : Content} : (referenceDeclarationBytes L t mark).Says bs cs c ↔
-      decodeUtf8 (if mark then dropMark bs else bs) = some cs ∧ JsonText Limits.none cs c := by
+      decodeUtf8 (if mark then dropMark bs else bs) = some cs ∧ JsonText cs c := by
   simp only [ParserDeclaration.Says, Encoding.encode, decodeUtf8_iff]
   refine and_congr_left fun hc => ?_
   cases mark with
@@ -901,13 +900,13 @@ theorem referenceDeclarationBytes_says {L : DeclaredLimits} {t : Treatment} {mar
       · exact .inl (e.trans e')
 
 /-- **The reference parser for bytes conforms**, with or without ignoring a byte order mark. -/
-theorem referenceParseBytes_conforms (L : DeclaredLimits) [L.Decides] (t : Treatment) (mark : Bool) :
+theorem referenceParseBytes_conforms (L : Limits) [L.Decides] (t : Treatment) (mark : Bool) :
     Parser.Conforms (referenceDeclarationBytes L t mark) some (referenceParseBytes L t mark) := by
   have h := referenceParse_conforms L t
   have run : ∀ {bs cs}, decodeUtf8 (if mark then dropMark bs else bs) = some cs →
       referenceParseBytes L t mark bs = referenceParse L t cs := fun e => by
     simp only [referenceParseBytes, e]
-  have says : ∀ {cs c}, JsonText Limits.none cs c → (referenceDeclaration L t).Says cs cs c :=
+  have says : ∀ {cs c}, JsonText cs c → (referenceDeclaration L t).Says cs cs c :=
     fun hc => referenceDeclaration_says.mpr ⟨rfl, hc⟩
   refine ⟨fun hi hL ht => ?_, fun hi hd => ?_, fun {bs d} hn hd => ?_, fun {bs} hd => ?_⟩
   · obtain ⟨e, hc⟩ := referenceDeclarationBytes_says.mp hi
@@ -926,13 +925,13 @@ theorem referenceParseBytes_conforms (L : DeclaredLimits) [L.Decides] (t : Treat
     rw [run e] at hd; exact h.truthful hd ⟨cs, c, says hc⟩
 
 /-- The reference parser enforces its limits. -/
-theorem referenceParse_enforces (L : DeclaredLimits) [L.Decides] (t : Treatment) :
+theorem referenceParse_enforces (L : Limits) [L.Decides] (t : Treatment) :
     Parser.Enforces (referenceDeclaration L t) (referenceParse L t) := by
   intro i cs c d h hd
   obtain ⟨rfl, h⟩ := referenceDeclaration_says.mp (h.resolve_right (·.2.1))
   simp only [referenceParse, check_iff.mpr h] at hd
   split at hd
-  · exact DeclaredLimits.admits_iff.mp ‹_›
+  · exact Limits.admits_iff.mp ‹_›
   · cases hd
 
 /-! ## Every declaration can be satisfied -/
@@ -1054,7 +1053,7 @@ theorem exists_generator_conforms {D O : Type} (e : Encoding O) (view : D → Op
     {R : Decimal → Decimal → Prop} (hR : ∀ d v, view d = some v → ∀ x ∈ v.numbers, R x x) :
     ∃ write : D → Option O, Generator.Conforms e view write t R := by
   classical
-  let Right (d : D) (o : O) : Prop := ∃ cs v, e.encode cs = o ∧ JsonText Limits.none cs v ∧ view d = some v ∧
+  let Right (d : D) (o : O) : Prop := ∃ cs v, e.encode cs = o ∧ JsonText cs v ∧ view d = some v ∧
     v.treat? t = some v
   refine ⟨fun d => if h : ∃ o, Right d o then some h.choose else none, ⟨fun {d o} h => ?_, fun {d v} hv ht => ?_⟩⟩
   · split at h <;> cases h
@@ -1062,7 +1061,7 @@ theorem exists_generator_conforms {D O : Type} (e : Encoding O) (view : D → Op
     obtain ⟨cs, v, he, hc, hv, ht⟩ := h.choose_spec
     exact ⟨cs, v, v, he, hc, hv, ht, (Content.Matches.refl (R := fun a b => a = b) (fun _ => rfl) v).mono_of_mem
       fun x hx _ h => h ▸ hR d v hv x hx⟩
-  · obtain ⟨cs, hc⟩ := v.exists_jsonText Limits.none
+  · obtain ⟨cs, hc⟩ := v.exists_jsonText
     exact ⟨_, dite_eq_left (show ∃ o, Right d o from ⟨_, cs, v, rfl, hc, hv, ht⟩)⟩
 
 /-! ## Rounding to binary64 -/

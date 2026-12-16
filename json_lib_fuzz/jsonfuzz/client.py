@@ -44,7 +44,7 @@ class Parsed:
 
 @dataclass(frozen=True)
 class Checked:
-    """Response from reference checker `JsonSpec.evaluate implPolicy implLimits`."""
+    """Response from reference checker `JsonSpec.evaluate implPolicy implNumberLimits`."""
     kind: Literal["ok", "utf8", "reject"]
     value: str | None = None
 

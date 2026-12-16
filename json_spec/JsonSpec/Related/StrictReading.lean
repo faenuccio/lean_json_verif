@@ -7,7 +7,7 @@ described without policies: it is `v` exactly when the text says `v.content`, wh
 in UTF-16, and the names of `v` are distinct. This is the theorem `strictText_iff`
 (`JsonSpec.Proofs.Properties`):
 
-  `StrictText L cs v ↔ JsonText L cs v.content ∧ v.NamesDistinct`
+  `StrictText cs v ↔ JsonText cs v.content ∧ v.NamesDistinct`
 
 A reader who needs the strict reading only may take that statement as its definition, and read this file in
 place of `JsonSpec.Spec.Policy`. The definitions serve other theorems too: the values that texts have under
