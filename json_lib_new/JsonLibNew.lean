@@ -16,3 +16,5 @@ public import JsonLibNew.Equal
 public import JsonLibNew.Internal.Write
 public import JsonLibNew.Write
 public import JsonLibNew.FromJson
+public import JsonLibNew.Internal.Append
+public import JsonLibNew.ToJson
