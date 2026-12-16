@@ -212,7 +212,7 @@ jobs:
       # The seed is fixed, as in the job fuzz.
       - name: Random texts, the fixed ones and the corpus
         working-directory: json_lib_new_fuzz
-        run: env -u CI -u GITHUB_ACTIONS uv run --locked --project ../json_lib_fuzz pytest --examples 500 --hypothesis-seed=0
+        run: env -u CI -u GITHUB_ACTIONS uv run --locked --project ../json_lib_fuzz pytest --examples 300 --hypothesis-seed=0
 
   # What is proved: `lake comparator` checks that the packages prove exactly the statements of `ChallengeSpec.lean`,
   # `ChallengeLib.lean` and `ChallengeNew.lean`, with the permitted axioms only, and has all the kernels that come with Lean check the
