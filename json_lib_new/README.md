@@ -111,6 +111,9 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 
 The functions without a theorem are tried on small inputs in `JsonLibNewVerif/Examples.lean`.
 
+No theorem says anything about time. `lake test` measures each function for an input and for one four times as long, also
+for texts that are refused at their end, and fails if the second takes more than ten times as long (`Growth.lean`).
+
 ## Not there yet
 
 `members?`, `fromJson?`, the instances for `Std.TreeMap`, deriving, input in pieces.
