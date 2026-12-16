@@ -170,17 +170,17 @@ to be changed either:
   is proved in `json_spec` (`JsonSpec.Parser.Conforms.onBytes`, `JsonSpec.Generator.Conforms.onBytes`), for bytes
   in a `ByteArray` only.
 
-**What exactly has been proved: `Challenge.lean`** (PR 8). A file states the main theorems, each with
-`sorry` for its proof, importing only the definitions that have to be trusted. `lake comparator`,
-part of Lean since v4.35.0, then checks in CI that our proofs establish exactly these statements, use
-only the permitted axioms (`propext`, `Classical.choice`, `Quot.sound`), and are accepted by the
-kernel. One file for the specification (the grammar is the RFC's, every text has one meaning, the
-checker is right) and one for the library (T1 to T5, conformance). A reader then reads the
-challenge file and what it imports, and nothing else. Everything that file imports is trusted, so PR 4
-has to separate definitions from proofs accordingly, in `json_lib_verif` too (`Json.toValue`,
-`Json.WF`). Points to check: the tool asks for a clean build and for `bubblewrap`; whether the
-other kernels (`--paranoid`) are affordable. The file for the library is kept small, since the library
-is to be replaced; its final form comes with stage B.
+**What exactly has been proved** (item 8, begun). `json_spec/ChallengeSpec.lean` states the main theorems about the
+specification, each with `sorry` for its proof, and imports only the definitions that have to be trusted. It is not part
+of any build. `JsonSpec/Theorems.lean` states the same theorems and more, each as an `example` that the theorem
+proves, so Lean checks those statements; `json_spec/scripts/check_challenge.sh` checks in CI that every theorem of the
+challenge is named there and that the challenge imports nothing else. Still to be done:
+
+* to have CI check that the statements of the challenge are those of the theorems proved. `lake comparator`, part of
+  Lean since v4.35.0, does this: it also checks the axioms and has the kernel check the proofs again. It needs
+  `bubblewrap` and a clean build. Whether the other kernels (`--paranoid`) are affordable is open;
+* the same for the library, kept small, since the library is to be replaced: conformance, `parse_number`, the round
+  trip. Its path dependencies are a difficulty, since the sandbox hides what is outside the package.
 
 People also read the definitions against the RFC, in parallel. The work does not rely on it: problems
 are to be found by extensive reviews and by the tests.

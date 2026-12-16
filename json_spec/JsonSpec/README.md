@@ -8,7 +8,7 @@ They do not depend on any implementation of a parser or a printer; in particular
 they do not import `Lean.Data.Json`. The Lean namespace is `JsonSpec`. The other directories hold
 definitions beside the specification ([`Related/`](Related)), a checker ([`Checker/`](Checker)), the proofs
 ([`Proofs/`](Proofs)) and the tests ([`Tests/`](Tests)); [`Theorems.lean`](Theorems.lean) states the main
-theorems.
+theorems with their proofs, and [`../ChallengeSpec.lean`](../ChallengeSpec.lean) the most important of them without.
 Which statements of the RFC are formalised, and which are not, is listed in
 [`../RFC8259-COVERAGE.md`](../RFC8259-COVERAGE.md).
 
