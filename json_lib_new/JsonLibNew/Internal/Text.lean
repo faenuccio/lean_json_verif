@@ -72,11 +72,11 @@ escape. -/
 /-- Append the UTF-8 encoding of a character. -/
 @[inline] def pushChar (acc : ByteArray) (c : Char) : ByteArray :=
   let n := c.val
-  let tail (k : UInt32) : UInt8 := ((n >>> k) &&& 0x3F ||| 0x80).toUInt8
+  let tail (m : UInt32) : UInt8 := (0x80 + m % 64).toUInt8
   if n < 0x80 then acc.push n.toUInt8
-  else if n < 0x800 then (acc.push (n >>> 6 ||| 0xC0).toUInt8).push (tail 0)
-  else if n < 0x10000 then ((acc.push (n >>> 12 ||| 0xE0).toUInt8).push (tail 6)).push (tail 0)
-  else (((acc.push (n >>> 18 ||| 0xF0).toUInt8).push (tail 12)).push (tail 6)).push (tail 0)
+  else if n < 0x800 then (acc.push (0xC0 + n / 0x40).toUInt8).push (tail n)
+  else if n < 0x10000 then ((acc.push (0xE0 + n / 0x1000).toUInt8).push (tail (n / 0x40))).push (tail n)
+  else (((acc.push (0xF0 + n / 0x40000).toUInt8).push (tail (n / 0x1000))).push (tail (n / 0x40))).push (tail n)
 
 /-- Decode from `i` to `e`, after `acc`, byte by byte. A lone surrogate is replaced by U+FFFD or gives
 `none`. -/

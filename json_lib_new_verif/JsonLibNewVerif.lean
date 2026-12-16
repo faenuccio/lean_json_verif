@@ -7,5 +7,7 @@ public import JsonLibNewVerif.Sound
 public import JsonLibNewVerif.Complete
 public import JsonLibNewVerif.Parse
 public import JsonLibNewVerif.Doc
+public import JsonLibNewVerif.Text
+public import JsonLibNewVerif.Strings
 public import JsonLibNewVerif.Number
 public import JsonLibNewVerif.Examples

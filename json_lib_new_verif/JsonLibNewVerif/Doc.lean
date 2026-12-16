@@ -483,10 +483,11 @@ theorem Says.foldElems {cs : List Content} (h : n.Says (.array cs)) :
   · rw [List.getElem_map]; exact ⟨T, hT, h3 i _ _⟩
   · rw [Node.foldElems, hc, ite_eq_left (show codeOf (.array cs) = kArray from rfl), second, h1, h4, List.foldlM_map]
 
-/-- The members of an object, in the order of the text, those with repeated names included. -/
+/-- The members of an object, in the order of the text, those with repeated names included. (No value has the
+entry 0, which is that of the root; `get?` uses it for "none".) -/
 theorem Says.foldMembers {ms : List (List UInt16 × Content)} (h : n.Says (.object ms)) :
     ∃ ns : List (d.Node × d.Node), ns.length = ms.length ∧
-      (∀ i (h : i < ns.length) (h' : i < ms.length), ns[i].1.SaysString ms[i].1 ∧ ns[i].2.Says ms[i].2) ∧
+      (∀ i (h : i < ns.length) (h' : i < ms.length), ns[i].1.SaysString ms[i].1 ∧ ns[i].2.Says ms[i].2 ∧ ns[i].2.entry ≠ 0) ∧
       ∀ {β : Type} (f : β → d.Node → d.Node → Except d.Error β) (x : β),
         n.foldMembers f x = ns.foldlM (fun x m => f x m.1 m.2) x := by
   have hc := h.code
@@ -498,7 +499,7 @@ theorem Says.foldMembers {ms : List (List UInt16 × Content)} (h : n.Says (.obje
   refine ⟨ps.map fun p => (⟨p⟩, ⟨p + 2⟩), by simp [h2], fun i hi hi' => ?_, fun f x => ?_⟩
   · rw [List.getElem_map]
     have hi : i < ps.length := by simpa using hi
-    exact ⟨⟨T, hT, (h3 i hi hi').1⟩, ⟨T, hT, (h3 i hi hi').2⟩⟩
+    exact ⟨⟨T, hT, (h3 i hi hi').1⟩, ⟨T, hT, (h3 i hi hi').2⟩, Nat.succ_ne_zero _⟩
   · rw [Node.foldMembers, hc, ite_eq_left (show codeOf (.object ms) = kObject from rfl), second, h1, h4, List.foldlM_map]
 
 theorem foldlM_push {α ε : Type} (l : List α) (a : Array α) :
@@ -558,7 +559,8 @@ theorem Says.allMembers? {ms : List (List UInt16 × Content)} (h : n.Says (.obje
     ∃ ns, n.allMembers? = .ok ns ∧ ns.size = ms.length ∧
       ∀ i (h : i < ns.size) (h' : i < ms.length), ns[i].1.SaysString ms[i].1 ∧ ns[i].2.Says ms[i].2 := by
   obtain ⟨ns, h1, h2, h3⟩ := h.foldMembers
-  exact ⟨ns.toArray, by rw [Node.allMembers?, h3, foldlM_push]; simp, by simpa using h1, by simpa using h2⟩
+  exact ⟨ns.toArray, by rw [Node.allMembers?, h3, foldlM_push]; simp, by simpa using h1,
+    fun i h h' => by have := h2 i (by simpa using h) h'; simpa using ⟨this.1, this.2.1⟩⟩
 
 end Node
 
@@ -631,20 +633,6 @@ theorem declaration_says {a : ByteArray} {T : List Char} {c : Content} :
     declaration.Says a T c ↔ utf8String T = a.data.toList ∧ JsonText .none T c := by
   simp [ParserDeclaration.Says, declaration, utf8Array_eq]
 
-mutual
-theorem treat?_keepAll : ∀ c : Content, c.treat? .keepAll = some c
-  | .null | .bool _ | .number _ | .string _ => rfl
-  | .array es => by simp [Content.treat?, treatElements?_keepAll es]
-  | .object ms => by rw [Content.treat?, treatMembers?_keepAll ms]; rfl
-theorem treatElements?_keepAll : ∀ es : List Content, Content.treatElements? .keepAll es = some es
-  | [] => rfl
-  | c :: es => by simp [Content.treatElements?, treat?_keepAll c, treatElements?_keepAll es]
-theorem treatMembers?_keepAll : ∀ ms : List (List UInt16 × Content), Content.treatMembers? .keepAll ms = some ms
-  | [] => rfl
-  | (k, c) :: ms => by
-    rw [Content.treatMembers?, treat?_keepAll c, treatMembers?_keepAll ms]; rfl
-end
-
 /-- **`Doc.parse` is a conforming JSON parser**: with the default options it accepts exactly the JSON texts
 that are smaller than `USize.size`, and the document says what the text says, repeated names and lone
 surrogates included. -/
@@ -663,7 +651,7 @@ theorem parse_conforms : Parser.Conforms declaration content? (fun a => outcome 
     have hd : parseFrom a {} 0 = .ok d := by
       simp only [parse_default] at hd; unfold outcome at hd; split at hd <;> first | (cases hd; assumption) | cases hd
     have hb := parseFrom_ok hd
-    refine ⟨c, c, treat?_keepAll c, d.content?_eq.2 (d.root_says.2 ⟨T, by rw [hT, hb], h⟩), ?_⟩
+    refine ⟨c, c, c.treat?_keepAll, d.content?_eq.2 (d.root_says.2 ⟨T, by rw [hT, hb], h⟩), ?_⟩
     exact .refl (fun _ => rfl) c
   extends_ {a d} h hd := by
     have hd : parseFrom a {} 0 = .ok d := by
