@@ -9,6 +9,9 @@ Format). The specification says what bytes mean in `JsonSpec.Spec.Bytes`. This f
 it calls `parse`, and that writes the bytes of the string returned by `compress`. The bytes of a byte
 array `b` are `b.data.toList`, those of a string `s` are `s.toByteArray.data.toList`.
 
+That the library conforms to the RFC for bytes is stated in `JsonLibVerif.Theorems` (`parseBytes_conforms`,
+`compressBytes_conforms`). The theorems here speak of the values of the specification, and of strings on the way.
+
 * T1 `parse_sound_bytes`, T2 `parse_ok_of_isJsonBytes`, T3 `parse_equiv_of_hasValueBytes`: decoding and
   then parsing succeeds exactly on the JSON texts within the limits of the library, and returns the value
   that its policy gives to the bytes. In particular such a program does not ignore a byte order mark,

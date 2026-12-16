@@ -13,6 +13,9 @@ contains no theorem; the tactics after
 * `implPolicy`: the policy by which it treats lone surrogates and repeated names.
 * `Json.toValue`: the value of a datum, with `JsonNumber.toDecimal` for its numbers.
 * `Json.WF`: well-formedness of the tree maps that represent objects.
+* `implDeclaration`, `view`, `outcome`, `parseBytes`: the declaration with which the library conforms to RFC 8259
+  (Request for Comments 8259), what its data mean, and its answers in the form in which
+  `JsonSpec.Parser.Conforms` speaks of them.
 * `NumberParts`, `numberOfParts`: the parts of a number text, and the `JsonNumber` that the parser makes of
   them, for the theorem `parse_number` only.
 
@@ -109,6 +112,50 @@ end JsonLib.Json
 namespace Verif
 
 open JsonSpec
+
+/-! ## The declaration of the library
+
+`JsonSpec.Parser.Conforms` and `JsonSpec.Generator.Conforms` say what a parser and a generator are (RFC 8259 §9,
+§10). They need from each library the choices that it makes, and what its data mean. -/
+
+/-- **The choices of the parser of `JsonLib`**, for input in the form `e`.
+
+* *Limits.* Only numbers are limited, and only by the way in which they are written (`implLimits`): a fraction has
+  at most `USize.size` digits (2^64 on a 64-bit machine), and an exponent without minus sign is at most 4300. So
+  `1e4301` is refused, and also `0e4301`, although it denotes 0; the same number as `1e4301`, written with all
+  its zeros, is accepted, as is `1e-4301`. No limit on the size, the depth or the strings of a text is declared,
+  for the parser as a function has none. The compiled program needs stack for each level of nesting, and at
+  a great depth it fails; of this the theorems say nothing.
+* *Treatment.* Each lone surrogate is replaced by U+FFFD, and of the members with the same name the last is kept. It
+  is the treatment of `implPolicy`.
+* *The rest* is not declared: numbers are exact, a byte order mark is not ignored, and there are no
+  extensions. -/
+def implDeclaration {I : Type} (e : Encoding I) : ParserDeclaration I where
+  encoding := e
+  limits := { number := fun n d => NumberText implLimits n d }
+  treatment := ⟨some .replace, some .keepLast⟩
+
+/-- **What a datum of the library means**: its value `j.toValue`, as a content, that is, with its strings in UTF-16.
+
+For a well-formed datum this is what the operations show. Two things are not visible in it. The pairs
+`⟨10, 1⟩` and `⟨1, 0⟩` both mean the number 1, although `==` distinguishes them (`parse_number` says which pair
+the parser returns), and `getNat?` succeeds for the second only. And the parser returns well-formed data only
+(`parse_sound`). Every datum means something, also one that is not well-formed: the list of its members. -/
+def view (j : JsonLib.Json) : Option Content := some j.toValue.content
+
+/-- The answer of `parse` as an `Outcome`. An error of the library is a message for people, and only its wording tells
+whether the text is not JSON or is beyond a limit. So nothing is claimed about the reason: every error is
+`refused`. -/
+def outcome : Except String JsonLib.Json → Outcome JsonLib.Json
+  | .ok j => .accepted j
+  | .error _ => .refused
+
+/-- Reading bytes: they are decoded by Lean's `String.fromUTF8?`, and then parsed. The library has no such
+function; this is how a program uses it. Bytes that cannot be decoded are not a JSON text. -/
+def parseBytes (b : ByteArray) : Outcome JsonLib.Json :=
+  match String.fromUTF8? b with
+  | some s => outcome (parse s)
+  | none => .notJson
 
 /-! ## The exact number -/
 

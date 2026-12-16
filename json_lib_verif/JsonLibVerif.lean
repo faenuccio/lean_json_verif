@@ -26,6 +26,7 @@ public import JsonLibVerif.Proofs.Printer.Escape
 public import JsonLibVerif.Proofs.Printer.Compress
 public import JsonLibVerif.Proofs.Printer.Number
 public import JsonLibVerif.Proofs.Printer.Text
+public import JsonLibVerif.Proofs.Conformance
 public import JsonLibVerif.Theorems
 public import JsonLibVerif.Theorems.Bytes
 public import JsonLibVerif.Tests
