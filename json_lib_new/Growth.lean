@@ -306,7 +306,7 @@ def tooSlow (t t' : Nat) : Bool := 2000 < t' && 10 * t < t'
 end Growth
 
 open Growth in
-def main (args : List String) : IO UInt32 := do
+def measureAll (args : List String) : IO UInt32 := do
   let sum ← IO.mkRef 0
   let mut failed := 0
   for c in cases do
@@ -318,4 +318,14 @@ def main (args : List String) : IO UInt32 := do
         failed := failed + 1
         IO.eprintln s!"not linear: {c.name}: {t} µs for {n}, {t'} µs for {4 * n}"
   IO.println s!"{cases.length} measurements, {failed} not linear ({(← sum.get) % 10})"
-  return if failed = 0 then 0 else 1
+  return if failed = 0 then 0 else 3
+
+/-- The measurements run in a process of their own that may use 5 GiB of memory, so that a mistake does not take all of the machine's:
+3 GiB are reserved for stacks at the start, and 0.3 GB are needed. -/
+def main (args : List String) : IO UInt32 := do
+  if (← IO.getEnv "GROWTH_LIMITED").isSome then return ← measureAll args
+  let code ← (← IO.Process.spawn {
+    cmd := "sh", args := #["-c", "ulimit -d 5242880 && exec \"$0\" \"$@\"", (← IO.appPath).toString] ++ args
+    env := #[("GROWTH_LIMITED", some "1")] }).wait
+  if code ≠ 0 && code ≠ 3 then IO.eprintln s!"the measurements ended with exit code {code}; they may use at most 5 GiB of memory"
+  return min code 1
