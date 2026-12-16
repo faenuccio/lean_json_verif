@@ -95,7 +95,8 @@ section
 open Rule Element
 
 /-- The grammar of RFC 8259: the right-hand side of every rule. The comment above each line quotes
-the rule as the RFC prints it. Concatenation binds more tightly than alternatives, as in ABNF. -/
+the rule as the RFC prints it, up to line breaks and spacing. Concatenation binds more tightly than
+alternatives, as in ABNF. -/
 def definition : Rule → Element
   /- §2, JSON Grammar -/
   -- JSON-text = ws value ws

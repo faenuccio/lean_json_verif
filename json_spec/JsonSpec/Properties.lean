@@ -20,6 +20,8 @@ module
 
 public import JsonSpec.Complete
 public import JsonSpec.Weakening
+-- `Nat.ofDigitChars` and `Nat.digitChar` are not exposed by their module; the proofs about the
+-- digits of a number have to unfold them.
 import all Init.Data.Nat.ToString
 
 @[expose] public section
