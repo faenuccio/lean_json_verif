@@ -10,14 +10,14 @@ scans the UTF-8 (Unicode Transformation Format, 8-bit) bytes of `s` and looks ea
 escapes, writes the other control characters (below U+0020) as `\uXXXX` escapes, and copies every
 other character.
 
-This file proves that the text written by `renderString` is a `string` production of the strict
-grammar of RFC 8259 (`StringText .strict`, see `JsonSpec.Chars`) denoting `s.toList`
+This file proves that the text written by `renderString` is a `string` production of the grammar of
+RFC 8259 (`StringText`, see `JsonSpec.Chars`) denoting the code units of `s`
 (`renderString_stringText`), and gives the exact text (`toList_renderString`).
 
 The proof has two halves.
 
 * The slow path. `escapeChar c` is the text that `escapeAux` appends for one character `c`
-  (`toList_escapeAux`); it is one `char` production denoting `c` (`escapeChar_charsText`).
+  (`toList_escapeAux`); it is one `char` production standing for `c` (`escapeChar_charText`).
   Folding over the characters concatenates these texts (`toList_foldl_escapeAux`,
   `escapeList_charsText`).
 * The fast path. When `needEscape s = false`, every character of `s` is `unescaped`
@@ -120,31 +120,21 @@ theorem escapeChar_eq_singleton {c : Char} (h : IsUnescaped c) : escapeChar c = 
   have hr : c ≠ '\x0d' := by rintro rfl; simp at hge
   simp [escapeChar, hq, hbs, hn, hr, hge]
 
-/-- The text of one character is one `char` production (strict mode) denoting it. -/
-theorem escapeChar_charsText (c : Char) {cs t : List Char} (h : CharsText .strict cs t) :
-    CharsText .strict (escapeChar c ++ cs) (c :: t) := by
+/-- The text of one character is one `char` production, which stands for the character. -/
+theorem escapeChar_charText (c : Char) : CharText (escapeChar c) (utf16 c) := by
   by_cases hq : c = '"'
-  · subst hq; exact .escape (e := '"') (by decide) h
+  · subst hq; exact .escape (e := '"') (by decide)
   by_cases hbs : c = '\\'
-  · subst hbs; exact .escape (e := '\\') (by decide) h
+  · subst hbs; exact .escape (e := '\\') (by decide)
   by_cases hn : c = '\n'
-  · subst hn; exact .escape (e := 'n') (by decide) h
+  · subst hn; exact .escape (e := 'n') (by decide)
   by_cases hr : c = '\x0d'
-  · subst hr; exact .escape (e := 'r') (by decide) h
+  · subst hr; exact .escape (e := 'r') (by decide)
   by_cases hge : 0x20 ≤ c.toNat
   · rw [escapeChar_eq_singleton ⟨hge, hq, hbs⟩]
-    exact .unescaped ⟨hge, hq, hbs⟩ h
-  · have hu := uEscape_escapeChar c (by omega) hn hr
-    have hs : ¬ IsSurrogate c.toNat := by simp [IsSurrogate]; omega
-    have := CharsText.unicode (m := .strict) hu hs h
-    rwa [Char.ofNat_toNat] at this
-
-/-- `escapeAux` appends a text `u` that extends any sequence of `char` productions by one
-denoting `c`. -/
-theorem escapeAux_charsText (acc : String) (c : Char) :
-    ∃ u, (escapeAux acc c).toList = acc.toList ++ u ∧
-      ∀ cs t, CharsText .strict cs t → CharsText .strict (u ++ cs) (c :: t) :=
-  ⟨escapeChar c, toList_escapeAux acc c, fun _ _ h => escapeChar_charsText c h⟩
+    exact .unescaped ⟨hge, hq, hbs⟩
+  · rw [utf16_of_lt (by omega)]
+    exact .unicode (uEscape_escapeChar c (by omega) hn hr)
 
 /-- The escaped text of a list of characters. -/
 def escapeList (l : List Char) : List Char := l.flatMap escapeChar
@@ -160,19 +150,11 @@ theorem toList_foldl_escapeAux (l : List Char) (acc : String) :
   | nil => simp
   | cons c l ih => simp [List.foldl_cons, ih, toList_escapeAux]
 
-/-- The escaped text of `l` is a sequence of `char` productions (strict mode) denoting `l`. -/
-theorem escapeList_charsText (l : List Char) : CharsText .strict (escapeList l) l := by
+/-- The escaped text of `l` is a sequence of `char` productions, which stands for `l`. -/
+theorem escapeList_charsText (l : List Char) : CharsText (escapeList l) (utf16String l) := by
   induction l with
   | nil => exact .nil
-  | cons c l ih => exact escapeChar_charsText c ih
-
-/-- The fold with `escapeAux` writes, after the accumulator, a sequence of `char` productions
-denoting `s`. -/
-theorem foldl_escapeAux_charsText (s acc : String) :
-    ∃ body, (s.foldl escapeAux acc).toList = acc.toList ++ body ∧
-      CharsText .strict body s.toList :=
-  ⟨escapeList s.toList, by rw [String.foldl_eq_foldl_toList, toList_foldl_escapeAux],
-    escapeList_charsText s.toList⟩
+  | cons c l ih => exact .cons (escapeChar_charText c) ih
 
 /-- When every character is `unescaped`, escaping changes nothing. -/
 theorem escapeList_eq_self {l : List Char} (h : ∀ c ∈ l, IsUnescaped c) : escapeList l = l := by
@@ -311,10 +293,10 @@ theorem toList_renderString (s acc : String) :
     toList_foldl_escapeAux, String.toList_append]
   simp
 
-/-- `renderString` writes, after the accumulator, a `string` production of the strict grammar
-denoting `s.toList`. -/
+/-- `renderString` writes, after the accumulator, a `string` production denoting the code units of
+`s`. -/
 theorem renderString_stringText (s acc : String) :
-    ∃ cs, (renderString s acc).toList = acc.toList ++ cs ∧ StringText .strict cs s.toList :=
+    ∃ cs, (renderString s acc).toList = acc.toList ++ cs ∧ StringText cs (utf16String s.toList) :=
   ⟨'"' :: escapeList s.toList ++ ['"'], toList_renderString s acc,
     escapeList s.toList, rfl, escapeList_charsText s.toList⟩
 
