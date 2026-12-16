@@ -130,7 +130,7 @@ def sections (d : Doc) : Except String (Array String) := do
 
 `n.source` is the text of a node, `n.position` its line and column, and `allMembers?` gives all members, repeated names
 included. `get?` and `at?` go through the members or elements one after the other; whoever looks up many names in a large
-object reads it as a map. `d.decode? α` reads typed data from a document.
+object reads it as a map, or takes `members?`. `d.decode? α` reads typed data from a document.
 
 An error of an accessor (`d.Error`) is only a node and a reason; `locate` computes the path and the position. `int?` and `nat?`
 take a limit (see below); `n.int?.run` is without one.
@@ -213,6 +213,26 @@ def sumLines (h : IO.FS.Stream) : IO Nat :=
       | .ok xs => return sum + xs.sum
       | .error e => throw (.userError (toString e))
 ```
+
+### Changing over from `Lean.Json`
+
+`import JsonLibNew.Interop` gives `Json.toLean` and `Json.ofLean`, and instances for types that have those of Lean's core library:
+
+```lean
+structure Old where
+  x : Nat
+  deriving Lean.ToJson, Lean.FromJson
+
+instance : ToJson Old := .ofLean
+instance : FromJson Old := .ofLean
+
+#guard toJsonString ({ x := 1 } : Old) = "{\"x\":1}"
+#guard (Json.ofLean (json% {"b": 1.0, "a": 2}).toLean).write = "{\"a\":2,\"b\":1}"
+```
+
+The value stays the same. Lost are the order of the members, since an object of `Lean.Json` is a map, and the form of the
+numbers: the zeros of `1e1000000000` are written out (`toLeanUpTo?` sets a limit), and 1.0 is 1. Errors of an instance made by
+`.ofLean` are the messages of Lean's reader, at the position of the whole datum. Neither tree holds repeated names.
 
 ### Readers and writers by hand
 
@@ -309,11 +329,12 @@ lists, can change without notice. Lean does not hide it, since the proofs need i
 |---|---|
 | Typed data | `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `fromJson?`, `toJsonString`; `deriving FromJson, ToJson`, `@[json_names]`, `@[json_strict]` |
 | Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseString`, `Doc.parseStream`, `Doc.root`, `Doc.decode?` |
-| Nodes, `Doc.Node` | `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `at?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `is`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
+| Nodes, `Doc.Node` | `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `is`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
 | Results | `Doc.Decode`, `Doc.Decode.run`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
 | Streams | `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`), `Doc.foldLines` |
 | Trees, `Json` | `null`, `bool`, `num`, `str`, `arr`, `obj`; `parse`, `parseBytes`, `mkObj`, `members`, `get?`, `at?`, `find?`, `set`, `erase`, `modify`, `write`, `writeBytes`, `writeTo`, `appendTo`, `writeCanonical`; `==`, `hash`, coercions and literals, `json%`; `Names` (`keys`, `distinct`), `Names.ofKeys?` |
-| Numbers, `JsonNumber` | `neg`, `coeff`, `exp`, `reduced`; `make`, `ofInt`, `ofFloat?`, `zero`, `toInt?`, `toNat?`, `toRat`, `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`, `toUInt64?`, `toInt64?`, `toFloat`, `isShortest`; `compare`, `<`, `≤`; `ConvertError` |
+| Numbers, `JsonNumber` | `neg`, `coeff`, `exp`, `reduced`; `make`, `ofInt`, `ofFloat?`, `zero`, `toInt?`, `toNat?`, `toRat`, `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`, `toUInt8?`, `toUInt16?`, `toUInt32?`, `toUInt64?`, `toUSize?`, `toInt8?`, `toInt16?`, `toInt32?`, `toInt64?`, `toISize?`, `toFloat`, `isShortest`; `compare`, `<`, `≤`; `ConvertError` |
+| `JsonLibNew.Interop` | `Json.toLean`, `Json.toLeanUpTo?`, `Json.ofLean`, the same three for `JsonNumber`, `ToJson.ofLean`, `FromJson.ofLean` |
 | Options | `ReadOptions`, `RepeatedNames`, `LoneSurrogates`, `Limits`, `WriteOptions`, `Layout` |
 | Errors | `ParseError`, `DecodeError`, `ReadError`, their `Kind`, `Position`, `PathSegment`, `LimitKind`, `Expected`, `JsonKind`; `ToString` for all errors |
 
@@ -325,9 +346,9 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 `code`, `second`, `start`, `stop`, `choose`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `readArray`, `floatNamed?`,
 `intOfBits?`, and what derived readers consist of: `place`, `display`, `entries`, `nameError`, `variant`, `items`, `rest`,
 `Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`; `Reader`: its constructors. `Json`: `beq`, `child?`,
-`canonical?`, `treeOptions`. `Names`: `empty`, `absent`, `distinctPairs`, `distinctFrom`, `distinctKeys`, `hashOf`, `ofKeysLike?`.
+`canonical?`, `treeOptions`, `parts`, `leanOf`, `leanParts`, `ofParts`. `Names`: `empty`, `absent`, `distinctPairs`, `distinctFrom`, `distinctKeys`, `hashOf`, `ofKeysLike?`.
 `JsonNumber`: `compareAbs`, `compareScaled`, `limited`, `makeSlow`, `nearestFloat`, `powersOfTen`, `scaled`, `signed`, `stripOne`, `stripPowers`,
-`toIntOfBits?`, `Leading`, `leading`, `ofBinary`, `ofDigits?`. `Layout.space`, and the functions `describe…`, whose texts may change.
+`toIntOfBits?`, `toNatOfBits?`, `Leading`, `leading`, `ofBinary`, `ofDigits?`. `Layout.space`, and the functions `describe…`, whose texts may change.
 
 ## Modules
 
@@ -336,6 +357,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 | `Internal.Machine` | the parser as a machine that takes one byte at a time, writes the index, and says where and why a text is refused |
 | `Internal.Scan`, `Internal.Index` | the fast indexer |
 | `Doc` | `Doc.parse` and the accessors: values are read from text and index when they are asked for |
+| `Members` | `members?` and `for x in n` |
 | `Internal.Text`, `Internal.Digits` | strings and numbers from the text |
 | `Number` | `JsonNumber` and its conversions |
 | `Compare` | the order of `JsonNumber` |
@@ -355,6 +377,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 | `Lines` | `LineReader`, `Doc.foldLines`: JSON Lines |
 | `TreeMap` | reading and writing of `Std.TreeMap String α` |
 | `Canonical` | `Json.writeCanonical`, after RFC 8785 (JCS, JSON Canonicalization Scheme) |
+| `Interop` | conversion to and from `Lean.Json`; only with `import JsonLibNew.Interop` |
 | `Types`, `Options`, `Errors` | |
 
 ## Proved
@@ -378,7 +401,10 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * `toJson` (`Says.toJson`): the tree of a node is the value that the policy gives to what the node says, and an error
   exactly if it gives none.
 * `Doc.Node.Says` relates a node to what it says. For such a node: `kind`, `isNull`, `bool?`, `elems?`, `at?`,
-  `foldElems`, `allMembers?`, `foldMembers`.
+  `foldElems`, `allMembers?`, `foldMembers`. `for x in n` is the loop over `elems?` (`forIn_eq`). `members?` gives the names
+  that occur, each once, in the order in which they first occur, each with the node that `get?` gives for it
+  (`Says.members?_ok`); it is an error only for a node that is no object, a name with a lone surrogate, or a repeated name under
+  `keepAll` (`members?_exists`, `members?_holds`).
 * Strings: `str?` returns the string that the text denotes, escapes decoded. Where a surrogate stands alone, it is
   replaced by U+FFFD if the option `loneSurrogates` is `replace`; otherwise `str?` is an error, and this is the only
   error on a string (`SaysString.str?_error`). `units?` returns the code units, always. `get?` and `find?` compare
@@ -386,7 +412,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * Numbers: `num?` returns exactly the number in the text, however long. `int?` and `nat?` return it if it is an
   integer, or a natural number, and needs no more zeros than the limit, if there is one; otherwise the error says
   which of the two failed. `make` and `ofInt` give the number meant.
-* Conversions of a `JsonNumber`: `toInt?`, `toNat?`, `toRat`, the forms with a limit, `toUInt64?`, `toInt64?`.
+* Conversions of a `JsonNumber`: `toInt?`, `toNat?`, `toRat`, the forms with a limit, and `toUInt8?` … `toISize?`, which give the
+  integer exactly if the number is one in the range of the type.
 * The order of `JsonNumber` is that of the numbers (`compare_lt`, `compare_eq`, `compare_gt`, `lt_iff`, `le_iff`), so it is
   total, and only equal numbers compare as equal (`Std.TransOrd`, `Std.LawfulEqOrd`).
 * `toFloat` and `float?`: the result is the number rounded to the nearest float, with two nearest the even one, and an
@@ -415,7 +442,7 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   hand and claims nothing. The kind `impossible`, in derived readers of recursive types, never occurs.
 * The path of an error (`Leads.locate_value`, `Leads.locate_name`, `locate_position`): it consists of the names and
   indices on the way from the root to the node, for a name those of its object; the position is that of the node. For a
-  node reached by `elems?`, `at?`, `get?` or `find?`, `find?` with this path gives the node (`Reached.find?_locate`).
+  node reached by `elems?`, `at?`, `get?`, `members?` or `find?`, `find?` with this path gives the node (`Reached.find?_locate`).
 * The names of an object in a tree are distinct, by the type `Names`, and there are as many values
   (`Json.parseBytes_balanced`, `toJson_balanced`). `Json.get?`, `Json.at?` and `Json.members` return what stands in the
   value of the tree.
@@ -462,6 +489,11 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   form of a float (`writeCanonical_exists`); otherwise the path of the error leads to a number that is not
   (`writeCanonical_error`).
 
+* `Lean.Json` (`JsonLibNew.Interop`): `toLean` and `ofLean` keep the value (`Json.toLean_same`, `ofLean_same`; `SameJson` says what
+  the same value is: equal numbers, the same elements, the same names with the same values). A tree comes back as an equal
+  one (`Json.ofLean_toLean`). `toLeanUpTo?` is an error only for a number with more zeros than the limit (`toLeanUpTo?_error`).
+  For `ofLean` the maps in the tree must be search trees (`Proper`), as all are that its functions make.
+
 ## Not proved
 
 * For a recursive type inside another recursive type with parameters, the reader is derived, but not its proofs; the writer
@@ -481,11 +513,13 @@ for texts that are refused at their end, and fails if the second takes more than
 
 ## Not there yet
 
-`members?`, which would give the members that the option for repeated names keeps (`allMembers?` gives all, a map those that are
-kept); `for x in n` over an array (`foldElems` does the same); conversions of a `JsonNumber` to the smaller integers, except by
-`fromString?`; conversion from and to `Lean.Json`. A list of what differs from the design is in §15 of the design.
+A round trip for data that contain maps or a `Json`: `LawfulJson` demands the same datum, and these come back only as an
+equal one, maybe in another shape or order. It needs a law up to an equality for each type. What differs from the design is
+listed in its §15.
 
-That no data overflow a stack of 8 MiB when they are written (also by `writeCanonical`), compared or hashed was tried on
+### The stack
+
+That no data overflow a stack of 8 MiB when they are written (also by `writeCanonical`), compared, hashed, or converted to `Lean.Json` and back was tried on
 400 000 nested arrays and objects and on an array of 1 000 000 elements; also that `Reader` and `LineReader` do not, on
 1 000 000 nested arrays, 400 000 nested objects and 1 000 000 lines, in pieces of one byte and more. Indentation makes a text grow with the square of
 the depth: the nested data were written with `indent 0`.

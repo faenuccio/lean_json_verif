@@ -5,6 +5,7 @@ The code in the guide in `json_lib_new/README.md` is taken from here, where it i
 Like `ExamplePlain.lean` this file is not a module, as most programs that use the library.
 -/
 import JsonLibNewVerif
+import JsonLibNew.Interop
 
 open JsonLib
 
@@ -140,6 +141,18 @@ def streamOf (s : String) : BaseIO IO.FS.Stream := return .ofBuffer (← IO.mkRe
 #guard_msgs in #eval show IO Nat from do sumLines (← streamOf "[1,2]\n\n[3]\n[4]")
 /-- error: line 2, column 2, at [0]: expected number, found string -/
 #guard_msgs in #eval show IO Nat from do sumLines (← streamOf "[1,2]\n[\"3\"]\n[4]")
+
+/-! ## Changing over from `Lean.Json` -/
+
+structure Old where
+  x : Nat
+  deriving Lean.ToJson, Lean.FromJson
+
+instance : ToJson Old := .ofLean
+instance : FromJson Old := .ofLean
+
+#guard toJsonString ({ x := 1 } : Old) = "{\"x\":1}"
+#guard (Json.ofLean (json% {"b": 1.0, "a": 2}).toLean).write = "{\"a\":2,\"b\":1}"
 
 /-! ## Readers and writers by hand -/
 

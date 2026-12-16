@@ -1023,7 +1023,7 @@ theorem parse_objection {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : 
     obtain ⟨d, hd, h4, h5, h6⟩ := parse_accepting h1.1 h2
     exact ⟨d, i, hd, by rw [h4, h6], by rw [h4, h5]; exact h3⟩
 
-/-- **Over a limit, the reported place is the first** (the limit on the bytes apart, which is checked before reading). It is
+/-- **Over a limit, the reported place is the first** (the limit on the bytes apart, which is checked before reading: `parse_limit_bytes`). It is
 that of the first array or object too deep, the first digit too many, or the first string or name too long, whichever
 comes first in the text; line and column belong to the same byte. The places are those in the document `d` that the
 text gives without limits. -/
@@ -1040,6 +1040,42 @@ theorem parse_limit_first {a : ByteArray} {o : ReadOptions} {p : Position} {l : 
   · split at h3
     · rcases refused?_kind h3 with ⟨_, h, _⟩ | ⟨_, h, _⟩ <;> cases h
     · cases h3
+
+/-- **Over the limit on the bytes, the reported place is the first byte too many.** Only a text as long as `USize.size`, if
+`maxBytes` does not refuse it, is reported at the beginning. -/
+theorem parse_limit_bytes {a : ByteArray} {o : ReadOptions} {p : Position} {n : Nat}
+    (h : parse a o = .error ⟨p, .overLimit .bytes n⟩) : n < (body a o).size ∧
+      (o.limits.maxBytes = some n ∧ p = Internal.position (body a o) (bodyStart a o) n ∨
+        n = USize.size - 1 ∧ p = ⟨0, 1, 1⟩) := by
+  refine ⟨(parse_reason h).1, ?_⟩
+  rw [parse_eq] at h
+  generalize body a o = a, bodyStart a o = s at h
+  have go (h : parseFrom.go a o s = .error ⟨p, .overLimit .bytes n⟩) : n = USize.size - 1 ∧ p = ⟨0, 1, 1⟩ := by
+    unfold parseFrom.go at h
+    split at h
+    · next hs =>
+      split at h
+      · unfold parseError at h
+        split at h
+        · next i k _ => cases k <;> cases h
+        · cases h
+      · next hi =>
+        split at h
+        · next h3 =>
+          cases h
+          obtain ⟨T, c, hT, hj, he⟩ := index_describes hs hi
+          rcases objection?_eq_some h3 with h4 | h4
+          · rcases overLimit?_eq_some hs hT he h4 with ⟨_, h, _⟩ | ⟨_, h, _⟩ | ⟨_, h, _⟩ <;> cases h
+          · rcases refused?_kind h4 with ⟨_, h, _⟩ | ⟨_, h, _⟩ <;> cases h
+        · cases h
+    · cases h; exact ⟨rfl, rfl⟩
+  unfold parseFrom at h
+  split at h
+  · next m hm =>
+    split at h
+    · cases h; exact .inl ⟨hm, rfl⟩
+    · exact .inr (go h)
+  · exact .inr (go h)
 
 /-- **Refused by an option, the reported place is the first**: that of the first lone surrogate, or of the first name that
 repeats an earlier one of its object, whichever comes first in the text, and the name shown is that name. A text that

@@ -95,8 +95,8 @@ shows that the C compiler does not execute these as eight separate loads. §3.3 
   was a hundred times slower on `twitter.json`, because `t.push x |>.push (t.size + 2)` still needs
   the old `t` after the first `push`, which therefore copies the array. No theorem notices this.
   Lean v4.37.0 can: `Array.markLinear` with the environment variable `LEAN_ABORT_ON_NONLINEAR` stops
-  at such a copy (tried on this very expression). CI (continuous integration) runs the tests in that
-  way.
+  at such a copy (tried on this very expression). It was tried on the prototype and is not used in CI
+  (continuous integration), see §9.5.
 * *Freeing a deep tree is safe, recursion over it is not.* With a stack of 8 MiB, freeing a tree 5
   million levels deep works; a plain recursive function on a tree overflowed between 2 · 10^5 and
   4 · 10^5 levels. So `==`, `hash`, writing and conversion of a `Json` use explicit stacks.
@@ -1043,7 +1043,7 @@ Lines. What differs from this design is listed in §15.
 |---|---|
 | Limits cost time | Not by default: they are separate passes, run only if set (§3.1). Their cost has not been measured |
 | The grammar or conformance changes | Only `Describes`, `Sound`, `Complete` refer to the grammar, and only `parse_conforms` to conformance |
-| An array is copied unnoticed, code becomes quadratic | `LEAN_ABORT_ON_NONLINEAR` in CI; growth tests in the benchmark |
+| An array is copied unnoticed, code becomes quadratic | `lake test` measures how the time grows. `LEAN_ABORT_ON_NONLINEAR` does nothing unless the arrays are marked in the library (`Array.markLinear`); the marks stay on the results, so a caller who keeps a tree and changes it would be stopped too. With marks in a copy of the prototype, 557 measurements found no copy in parsing, decoding, trees, pieces and lines |
 | A new Lean release changes the compiler or `Array Nat` | The benchmark runs before and after each upgrade |
 
 ## 10. Prototypes
@@ -1254,14 +1254,9 @@ State of the prototype, 2026-12-16. Names in §9.1 that stand for several theore
 
 | Promise | Instead |
 |---|---|
-| `Doc.Node.members?` (§5, §7.4), and theorem 13 for it | `allMembers?` gives all members; a `Std.TreeMap String α` the kept ones |
-| `for x in n` over the elements (§7.4) | `foldElems`, `foldMembers` |
 | `ParseError.Kind.failure`, the type `Failure` (§7.3) | the constructors of `ParseError.Kind` |
-| `JsonNumber.toUInt8?` and so on for each fixed-size type (§7.6) | `toUInt64?`, `toInt64?`; the others only through `fromString?` or `fromJson?` |
-| `Interop`, conversion to and from `Lean.Json` (§7.8, §12) | – |
 | `Challenge.lean`, checked by `comparator` (§9.1) | – |
 | The fuzzer also runs on the new library (§12) | `#guard` examples, and `Growth.lean` |
-| `LEAN_ABORT_ON_NONLINEAR` in CI (§9.5) | `lake test` measures the growth of the time |
 
 **Different**
 
@@ -1281,4 +1276,4 @@ State of the prototype, 2026-12-16. Names in §9.1 that stand for several theore
   themselves are given.
 
 **Added:** `Doc.decode?`, typed data from a document; `Doc.Node.foldElems`, `foldMembers`, `is`; `Reader.read`, `Doc.parseStream`,
-`LineReader`, `Doc.foldLines`; `JsonNumber.isShortest`; `Names.ofKeys?`.
+`LineReader`, `Doc.foldLines`; `JsonNumber.isShortest`; `Names.ofKeys?`; `ToJson.ofLean`, `FromJson.ofLean` in `Interop`.
