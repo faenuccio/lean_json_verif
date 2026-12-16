@@ -8,6 +8,7 @@ numbers refer to that commit.
 
 | File | Subject |
 |---|---|
+| [`next-stage.md`](next-stage.md) | The stages after the specification: benchmark suite, implementation without built-in limits, performance, verified assembly, streaming |
 | [`public-api.md`](public-api.md) | Which declarations of `JsonLib` are public and which internal, structured parse and decode errors, documentation of the public declarations and its enforcement |
 | [`arbitrary-exponents.md`](arbitrary-exponents.md) | A signed, normalised exponent for `JsonNumber`, so that no power of ten is computed from the exponent of the input |
 | [`spec-coverage.md`](spec-coverage.md) | What is proved, tested or neither for each public function, and the theorems that would determine the behaviour of the library completely |
