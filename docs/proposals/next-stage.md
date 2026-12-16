@@ -237,17 +237,21 @@ options = { asm = "true" }
 and the package's configuration, then written in Lean instead of TOML, chooses between two modules
 that define the same functions: pure Lean, or the same definitions carrying the proved assembly.
 Everything else, and every theorem, is the same. Without the flag nothing of the assembly is
-built or trusted. A small experiment with Lean v4.37.0 confirmed the mechanism: a library chose one of
-two modules of the same name by such an option. Still to be tried: whether the package `asm_extern`
-can be required only when the flag is set, and that compiled code really calls the assembly when the
-function is used inside the library.
+built or trusted. An experiment with Lean v4.37.0 and one string-scanning loop confirmed this: the
+package `asm_extern` is required only when the flag is set, the compiled library then calls the
+assembly, and the same equality theorem holds for both versions. Costs found with the flag on: a small
+program grows from 7 MB to 140 MB, the build needs LLVM 15, and `#guard` on such a function fails.
 
 **Conditions:** pure Lean stays the default and the definition. With the flag, more has to be
 trusted: the processor model, the assembler, the linker, and Lean's C interface. A user in a critical setting has to be told this plainly.
 
+**When. Decided:** as soon as the improvements in pure Lean are finished. On the string-scanning loop
+assembly was about 1.4 times as fast as the best pure Lean for long strings, and slower for very short
+ones ([`library-design.md`](library-design.md) §3.3). The other loops are measured first, to begin where
+it gains most.
+
 **Risk:** young, one author, and tied to one Lean version, which conflicts with the rule of always
-using the latest Lean. A small experiment during stage C (one string-scanning loop) would show early
-whether it is worth it.
+using the latest Lean. Since it is an option, an upgrade of the library need not wait for it.
 
 ## Stage E: streaming
 
