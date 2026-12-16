@@ -8,6 +8,7 @@
 module
 
 public import JsonLibNewVerif.Equal
+public import JsonLibNewVerif.NameOrder
 public import JsonLibNewVerif.WriteValid
 public import JsonLibNewVerif.OfFloat
 public import JsonLibNew.Canonical
@@ -24,13 +25,6 @@ namespace Internal
 
 /-! ## The order of names -/
 
-theorem utf16Units_eq (s : String) : utf16Units s = utf16String s.toList := by
-  unfold utf16Units utf16String utf16
-  rfl
-
-theorem utf16Units_inj {s t : String} : utf16Units s = utf16Units t ↔ s = t := by
-  rw [utf16Units_eq, utf16Units_eq, utf16String_inj, toList_inj]
-
 /-- The names stand in the order of their UTF-16 code units, and none is repeated. -/
 @[expose] def Ascending {α : Type} (ms : List (String × α)) : Prop :=
   ms.Pairwise fun a b => utf16String a.1.toList < utf16String b.1.toList
@@ -46,23 +40,11 @@ theorem zip_nodup (h : ks.Nodup) : ((ks.zip vs).map (·.1)).Nodup := by
     | nil => simp
     | cons v vs => exact (ih (vs := vs)).cons_cons k
 
-theorem sortMembers_le : (sortMembers ks vs).Pairwise fun a b => utf16Units a.1 ≤ utf16Units b.1 := by
-  unfold sortMembers
-  rw [List.pairwise_map]
-  have h := List.pairwise_mergeSort (le := fun a b : (List UInt16 × String) × Json => decide (a.1.1 ≤ b.1.1))
-    (fun a b c h1 h2 => by simp only [decide_eq_true_eq] at *; exact List.le_trans h1 h2)
-    (fun a b => by simp only [Bool.or_eq_true, decide_eq_true_eq]; exact List.le_total _ _)
-    ((ks.map fun k => (utf16Units k, k)).zip vs)
-  refine h.imp_of_mem fun {a b} ha hb hab => ?_
-  have key : ∀ m ∈ ((ks.map fun k => (utf16Units k, k)).zip vs).mergeSort fun a b => decide (a.1.1 ≤ b.1.1),
-      m.1.1 = utf16Units m.1.2 := by
-    intro m hm
-    have hm := (List.mergeSort_perm _ _).mem_iff.1 hm
-    rw [zip_map_fst] at hm
-    obtain ⟨x, _, rfl⟩ := List.mem_map.1 hm
-    rfl
-  rw [← key a ha, ← key b hb]
-  exact of_decide_eq_true hab
+theorem sortMembers_le : (sortMembers ks vs).Pairwise fun a b => utf16String a.1.toList ≤ utf16String b.1.toList := by
+  refine (List.pairwise_mergeSort (le := fun a b : String × Json => notAfter a.1 b.1 0) (fun a b c h1 h2 => ?_)
+    (fun a b => ?_) _).imp notAfter_iff.1
+  · exact notAfter_iff.2 (List.le_trans (notAfter_iff.1 h1) (notAfter_iff.1 h2))
+  · rw [Bool.or_eq_true, notAfter_iff, notAfter_iff]; exact List.le_total _ _
 
 theorem eq_of_name {ms : List (String × Json)} (h : (ms.map (·.1)).Nodup) {a b : String × Json} (ha : a ∈ ms)
     (hb : b ∈ ms) (he : a.1 = b.1) : a = b := by
@@ -77,8 +59,7 @@ theorem sortMembers_ascending (h : ks.Nodup) : Ascending (sortMembers ks vs) := 
   have hn' : (sortMembers ks vs).Pairwise fun a b => a.1 ≠ b.1 := by
     rw [List.Nodup, List.pairwise_map] at hn; exact hn
   refine (sortMembers_le.and hn').imp fun {a b} ⟨h1, h2⟩ => ?_
-  rw [← utf16Units_eq, ← utf16Units_eq]
-  refine Std.lt_of_le_of_ne h1 fun h => h2 (utf16Units_inj.1 h)
+  exact Std.lt_of_le_of_ne h1 fun h => h2 (toList_inj.1 (utf16String_inj.1 h))
 
 /-- The order does not depend on the order before. -/
 theorem sortMembers_congr (h : ks.Nodup) (h' : ks'.Nodup) (he : ∀ m, m ∈ ks.zip ws ↔ m ∈ ks'.zip ws') :
@@ -89,9 +70,9 @@ theorem sortMembers_congr (h : ks.Nodup) (h' : ks'.Nodup) (he : ∀ m, m ∈ ks.
   have hp : (sortMembers ks ws).Perm (sortMembers ks' ws') :=
     (sortMembers_perm ks ws).trans (((List.perm_ext_iff_of_nodup (nd (zip_nodup h)) (nd (zip_nodup h'))).2 he).trans
       (sortMembers_perm ks' ws').symm)
-  refine List.Perm.eq_of_pairwise (le := fun a b => utf16Units a.1 ≤ utf16Units b.1) ?_ sortMembers_le sortMembers_le hp
+  refine List.Perm.eq_of_pairwise (le := fun a b => utf16String a.1.toList ≤ utf16String b.1.toList) ?_ sortMembers_le sortMembers_le hp
   intro a b ha hb h1 h2
-  exact eq_of_name (sortMembers_nodup h) ha (hp.mem_iff.2 hb) (utf16Units_inj.1 (Std.le_antisymm h1 h2))
+  exact eq_of_name (sortMembers_nodup h) ha (hp.mem_iff.2 hb) (toList_inj.1 (utf16String_inj.1 (Std.le_antisymm h1 h2)))
 
 theorem sortedObject_congr {ns ns' : Names} {ws ws' : Array Json}
     (he : sortMembers ns.keys.toList ws.toList = sortMembers ns'.keys.toList ws'.toList) :

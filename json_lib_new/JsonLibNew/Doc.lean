@@ -111,7 +111,7 @@ def position (a : @& ByteArray) (offset i : Nat) : Position :=
 names are compared among themselves, by their code units. -/
 structure NameSet where
   strings : Std.TreeSet String := {}
-  others : Std.TreeSet (List Nat) := {}
+  others : Std.TreeSet (Array UInt16) := {}
 
 /-- The first entry from `p` to `stop` of a name that stands before it in the same object, whose names so
 far are `seen`. -/
@@ -126,7 +126,7 @@ def repeatedName? (a : @& ByteArray) (replace : Bool) (t : @& Array Nat) (p stop
     match string? a replace i v with
     | some s => if s ∈ seen.strings then some p else step { seen with strings := seen.strings.insert s }
     | none =>
-      let us := (unitsFrom a i (v / 2 - 1).toUSize #[]).toList.map UInt16.toNat
+      let us := units a i (v / 2 - 1).toUSize
       if us ∈ seen.others then some p else step { seen with others := seen.others.insert us }
   else none
 termination_by t.size - p
@@ -203,7 +203,7 @@ def longString? (a : @& ByteArray) (t : @& Array Nat) (n p : Nat) : Option Nat :
   if p < t.size then
     let i := numAt t p / 8 + 1
     let e := numAt t (p + 1) / 2 - 1
-    if numAt t p % 8 == kString && decide (n < e - i) && decide (n < (unitsFrom a i.toUSize e.toUSize #[]).size) then
+    if numAt t p % 8 == kString && decide (n < e - i) && decide (n < countUnits a i.toUSize e.toUSize n 0) then
       some p
     else longString? a t n (p + 2)
   else none
@@ -325,7 +325,7 @@ variable {d : Doc}
 
 /-- The UTF-16 code units, whatever the option for lone surrogates. -/
 def units? (n : d.Node) : Except d.Error (Array UInt16) :=
-  if n.code = kString then .ok (unitsFrom d.bytes (n.start + 1).toUSize (n.second / 2 - 1).toUSize #[])
+  if n.code = kString then .ok (units d.bytes (n.start + 1).toUSize (n.second / 2 - 1).toUSize)
   else n.wrongType "string"
 
 /-- The number, exactly, however long it is. -/

@@ -642,7 +642,7 @@ theorem charsText_length_le {B : List Char} {us : List UInt16} (h : CharsText B 
 @[expose] def isLong (a : ByteArray) (t : Array Nat) (n p : Nat) : Bool :=
   let i := numAt t p / 8 + 1
   let e := numAt t (p + 1) / 2 - 1
-  numAt t p % 8 == kString && decide (n < e - i) && decide (n < (unitsFrom a i.toUSize e.toUSize #[]).size)
+  numAt t p % 8 == kString && decide (n < e - i) && decide (n < countUnits a i.toUSize e.toUSize n 0)
 
 theorem longString?_step {t : Array Nat} {p : Nat} (h : p < t.size) :
     longString? a t n p = if isLong a t n p then some p else longString? a t n (p + 2) := by
@@ -682,8 +682,8 @@ theorem StringIn.kind {T : List Char} {t : Array Nat} {p : Nat} {us : List UInt1
 theorem isLong_eq {T : List Char} (hs : a.size < USize.size) (hT : utf8String T = a.data.toList) {t : Array Nat}
     {p : Nat} {us : List UInt16} (h : StringIn T t p us) : isLong a t n p = false ↔ us.length ≤ n := by
   unfold isLong
-  simp only [h.kind, unitsFrom_entry h hs hT, beq_self_eq_true, Bool.true_and, Bool.and_eq_false_iff,
-    decide_eq_false_iff_not, Nat.not_lt, List.size_toArray]
+  simp only [h.kind, countUnits_entry h hs hT, beq_self_eq_true, Bool.true_and, Bool.and_eq_false_iff,
+    decide_eq_false_iff_not, Nat.not_lt]
   refine ⟨fun h' => h'.elim (fun h' => ?_) id, .inr⟩
   obtain ⟨B, R, hB, h1, _, _, h4⟩ := h.place hs hT
   have := charsText_length_le hB

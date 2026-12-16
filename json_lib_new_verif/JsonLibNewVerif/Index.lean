@@ -851,7 +851,13 @@ theorem go_eq {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USize) 
   · rw [result_ge (size_le ha h)]
     cases m <;> cases st <;> (try simp only [h, dite_false]) <;> rfl
 
-theorem index_eq {a : ByteArray} (ha : a.size < USize.size) : index a = (run a 0 .init).toOption :=
-  go_eq ha .value 0 #[] .nil
+theorem index_eq {a : ByteArray} (ha : a.size < USize.size) : index a = (run a 0 .init).toOption := by
+  have h : index a = go a .value 0 #[] .nil := by
+    unfold index
+    simp only [tight_eq]
+    change (match go a .value 0 #[] .nil with | some t => some t | none => none) = _
+    split <;> simp_all
+  rw [h]
+  exact go_eq ha .value 0 #[] .nil
 
 end JsonLib.Internal
