@@ -16,3 +16,8 @@ adapter = "v1"
 commit = "d037843"
 name = "baseline"
 adapter = "v1"
+
+[[step]]
+commit = "."
+name = "prototype-1"
+adapter = "new"
