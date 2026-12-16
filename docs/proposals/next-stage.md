@@ -263,9 +263,9 @@ data sets. They need only the ordinary parser, one line at a time, and can come 
 * With the machine of stage B, feeding pieces is natural, and the theorem is clear: feeding the pieces
   one after the other gives the same as parsing the whole text, wherever it is cut, even within an
   escape or a character.
-* It is not useful with a tree or an indexed document, which need the memory anyway. It needs another
-  interface: a sequence of events ("object begins", "name", "number"), or the elements of one large
-  array one at a time, which is the common case in practice.
+* For data larger than memory a tree or an indexed document does not help, since they need the memory
+  anyway. That needs another interface: a sequence of events ("object begins", "name", "number"),
+  or the elements of one large array one at a time, which is the common case in practice.
 
 So it is of moderate difficulty, but it is a second way of using the library, with its own design,
 proofs and measurements. **Decided:** the precise benchmarks come first, but what is relatively easy
