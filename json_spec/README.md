@@ -84,10 +84,15 @@ lake build
 ```
 
 in this directory has Lean check all proofs, and the specification against a standard
-test suite (below). Every module is compiled in less than 0.7 GB of memory, most of it the files that it imports; the
-configuration stops `lean` at 2 GB. `lake env leanchecker` checks the compiled proofs once more. It needs 0.7 GB with
-two threads, and more with each further thread, since it loads the imports again for every module that it checks at
-the same time. The variable `LEAN_NUM_THREADS` limits them.
+test suite (below). Every module is compiled in less than 0.7 GB of memory, most of it the files that it imports.
+Under `lake build`, a proof whose evaluation in the kernel needs more than 2 GB stops with an error. This is no general
+protection: compiled code (`#eval`, `#guard`, a command) may exceed the limit before `lean` aborts, and the limit does
+not hold in the editor or for `lake lean`.
+
+`lake env leanchecker` checks the compiled proofs once more. It needs 0.7 GB with two threads, and more with each
+further thread, since it loads the imports again for every module that it checks at the same time. The variable
+`LEAN_NUM_THREADS` limits them. It checks every `.olean` file that it finds, also those of modules that no longer exist:
+after an update of the sources, remove `.lake/build` and build again first.
 
 ## The corpus
 

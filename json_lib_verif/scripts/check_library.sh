@@ -27,6 +27,8 @@ cp "$root"/json_lib_verif/{ChallengeLib.lean,comparator.json,lean-toolchain} "$c
 
 cat > "$copy/lakefile.toml" <<END
 name = "CheckLibrary"
+# As in the lakefiles of json_spec and json_lib_verif.
+weakLeanArgs = ["-M2048"]
 leanOptions = { autoImplicit = false, experimental.vcgen = true }
 
 [[require]]

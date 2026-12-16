@@ -2,8 +2,10 @@ name = "JsonLibVerif"
 version = "0.1.0"
 license = "Apache-2.0"
 licenseFiles = ["../LICENSE"]
-# No module may need more than 2 GB of memory, the mapped files of its imports included (the largest needs a third of
-# it): beyond that `lean` stops. A proof by evaluation can exhaust a machine otherwise.
+# Lake passes to `lean` a limit of 2 GB for each module, the mapped files of its imports included (the largest module
+# needs a third of it). A proof by evaluation in the kernel then stops with a clear message, instead of exhausting the
+# machine. Compiled code (`#eval`, `#guard`, a command) may exceed the limit before `lean` aborts. The limit holds for
+# `lake build`, not in the editor or for `lake lean`.
 weakLeanArgs = ["-M2048"]
 defaultTargets = ["JsonLibVerif"]
 

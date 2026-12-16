@@ -55,7 +55,7 @@ jobs:
 
   # The specification package: `lake build` in json_spec/ builds the grammar, the checker and
   # its proofs, and the corpus theorems. It has no dependencies. The runner of a private repository has 8 GB
-  # and 2 cores; the lakefile of this package and that of json_lib_verif let no module use more than 2 GB.
+  # and 2 cores; the lakefiles of this package and of json_lib_verif give `lean` a limit of 2 GB for each module.
   spec:
     runs-on: ubuntu-latest
     timeout-minutes: 20
