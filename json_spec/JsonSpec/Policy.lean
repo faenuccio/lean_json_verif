@@ -72,7 +72,7 @@ def Policy.strict : Policy := ⟨.reject, .reject⟩
 /-- The characters of a string, given by its code units. -/
 def LoneSurrogates.apply : LoneSurrogates → List UInt16 → Option (List Char)
   | .reject, us => (characters us).mapM id
-  | .replace, us => some ((characters us).map (·.getD '�'))
+  | .replace, us => some ((characters us).map (·.getD '\uFFFD'))
 
 /-- The members that are the first with their name. -/
 def selectFirst : List (List Char × Value) → List (List Char × Value)

@@ -556,7 +556,7 @@ theorem Spec.attempt_finishSurrogatePair (v : UInt16) (hv : IsHighSurrogate v.to
     (cs : List Char) :
     ⦃fun it => rest it = cs⦄
       (Std.Internal.Parsec.attempt (JsonLib.Json.Parser.finishSurrogatePair v) <|>
-        pure '�')
+        pure '\uFFFD')
       ⦃fun c it' => (∃ u₂ lo, cs = u₂ ++ rest it' ∧ UEscape u₂ lo ∧ IsLowSurrogate lo ∧
           c = Char.ofNat (surrogateVal v.toNat lo)) ∨
           (rest it' = cs ∧ ¬ StartsWithLowSurrogateEscape cs)⦄ := by
