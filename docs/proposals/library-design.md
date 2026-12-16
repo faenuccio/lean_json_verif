@@ -933,7 +933,8 @@ statement can be read without knowing the index. Statements are abbreviated.
 | 15 | `get?_iff`, `members_iff`, `members_order`, `set_value`, … | the accessors, against content and value; the kept members stand in the order of the first occurrences of their names |
 | 16 | `run_append`, `feed_eq` | reading in pieces (§13) |
 
-They go into a `Challenge.lean` checked by `comparator`, as planned in `TODO.md`.
+They go into `json_lib_verif/ChallengeLib.lean`, in place of those about the present library, and are checked by
+`lake comparator`.
 
 **Outside the theorems:** time, memory and the stack. That nothing is quadratic, that nesting does not
 overflow the stack and that arrays are not copied is measured and tested, not proved. The compiler,

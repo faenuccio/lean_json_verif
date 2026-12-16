@@ -100,8 +100,7 @@ that a project reusing it meets no clash of names.
 In sum, the import relation is a small directed graph. `JsonLib` points to nothing in the
 repository. Within `JsonSpec`, the definitions (`JsonSpec.Spec`) point to nothing else; the checker
 (`JsonSpec.Checker.*`), the definitions beside the specification (`JsonSpec.Related.*`) and the relations used in
-proofs (`JsonSpec.Relations.*`) point to them, and the checker and one file of `JsonSpec.Related` also to the
-relations; the proofs (`JsonSpec.Proofs.*`) point to all four, `JsonSpec.Theorems` to the proofs, and
+proofs (`JsonSpec.Relations.*`) point to them, and the checker also to the relations; the proofs (`JsonSpec.Proofs.*`) point to all four, `JsonSpec.Theorems` to the proofs, and
 `JsonSpec.Tests` to the definitions and the proofs; nothing in the package
 points to `JsonSpec.Tests`. Within `JsonLibVerif`, `JsonLibVerif.Definitions` points to the library, to the
 definitions of the specification and to one function of its checker; `JsonLibVerif.Theorems` and the proofs

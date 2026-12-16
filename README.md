@@ -4,26 +4,47 @@ A JSON library for Lean 4, `JsonLib`, together with its formal verification agai
 [RFC 8259](https://datatracker.ietf.org/doc/html/rfc8259), for the toolchain
 `leanprover/lean4:v4.37.0`.
 
-**What is proved.** The parser and the compact printer of `JsonLib` conform to the RFC, with the choices that the RFC
-leaves to software stated in a declaration; see
-[`json_lib_verif/README.md`](json_lib_verif/README.md#jsonlib-conforms-to-rfc-8259).
+## What is proved
+
+* *About the library.* The parser and the compact printer of `JsonLib` conform to the RFC, with the choices that the
+  RFC leaves to software stated in a declaration:
+  [`json_lib_verif/ChallengeLib.lean`](json_lib_verif/ChallengeLib.lean) states the theorems, and
+  [`json_lib_verif/README.md`](json_lib_verif/README.md) explains them.
+* *About the specification.* Every JSON text says exactly one thing, the checker is right, conforming parsers agree, and
+  more: [`json_spec/ChallengeSpec.lean`](json_spec/ChallengeSpec.lean) states the main theorems in one short file.
+
+## What has to be trusted
+
+That the definitions of the specification, in [`json_spec/JsonSpec/Spec/`](json_spec/JsonSpec/Spec), say what the RFC
+says. The grammar and what it means are in one file, [`Rfc8259.lean`](json_spec/JsonSpec/Spec/Rfc8259.lean); what a
+parser and a generator are (§9, §10) is in [`Conformance.lean`](json_spec/JsonSpec/Spec/Conformance.lean). For the
+library there are in addition [the definitions in which its theorems are
+stated](json_lib_verif/README.md#what-has-to-be-trusted). The proofs need not be read: Lean's kernel checks them, and
+it is trusted, with its three standard axioms.
+
+## How to check it
+
+```
+(cd json_spec && lake comparator)
+bash json_lib_verif/scripts/check_library.sh
+```
+
+The first command checks the theorems about the specification, the second those about the library: that exactly the
+statements in the two files above are proved, with no axioms but the three standard ones of Lean. Both need Linux with
+`bubblewrap`, the second also Python and the network. CI (continuous integration) runs them on every change. Without
+`bubblewrap`, `lake build` in `json_spec` or `json_lib_verif` has Lean check all proofs, but does not compare them
+with these files. Run `lake` inside a package directory: there is no Lake configuration at the root.
 
 ## Four packages
-
-The repository holds four Lake packages, each in a directory of its own.
 
 | Package | Directory | Contents | Dependencies |
 |---|---|---|---|
 | `JsonLib` | `json_lib/` | The library: the types `Json` and `JsonNumber`, the parser, the printers, the classes `ToJson` and `FromJson` with their instances and deriving handlers, the `json%` notation, and streams. One opt-in module, not imported by the root: `JsonLib.Interop` (conversions to and from core's `Lean.Json`). | none |
-| `JsonSpec` | `json_spec/` | The specification: the grammar of RFC 8259, rule by rule, with what each rule means beside it; the policies by which software makes a value of it; the reference checker `JsonSpec.check` with the proofs that it is sound and complete, and the theorems generated from the JSONTestSuite corpus. This is the part a reader must trust. | none |
+| `JsonSpec` | `json_spec/` | The specification: the grammar of RFC 8259, rule by rule, with what each rule means beside it; the policies by which software makes a value of it; the reference checker `JsonSpec.check` with the proofs that it is sound and complete, and the theorems generated from the JSONTestSuite corpus. The definitions a reader must trust are in `json_spec/JsonSpec/Spec/`. | none |
 | `JsonLibVerif` | `json_lib_verif/` | The verification: the theorems relating the parser and the compact printer of `JsonLib` to the grammar of `JsonSpec`, and the usage examples, checked with `#guard`. | `JsonSpec` and `JsonLib` (by path) and Batteries |
 | `JsonFuzz` | `json_lib_fuzz/` | A property-based fuzzer (in Python) comparing `JsonLib` with the reference checker, through a small Lean server. | `JsonLibVerif` (by path) |
 
-Only `JsonLib` is needed to use the library, and only `JsonSpec` to reuse the specification;
-`JsonLibVerif` is what one builds to check the claims. The theorems proved and the axioms used
-are described in [`json_lib_verif/README.md`](json_lib_verif/README.md); the specification and
-its corpus in [`json_spec/README.md`](json_spec/README.md); the modules of the library in
-[`json_lib/README.md`](json_lib/README.md).
+Only `JsonLib` is needed to use the library, and only `JsonSpec` to reuse the specification.
 
 ## Using the library
 
@@ -67,26 +88,8 @@ need no hypothesis on numbers.
 
 ## Documentation
 
-Explanations of the notions and design of the project, and the findings about `Lean.Data.Json`,
-are collected in [`docs/`](docs/README.md); its README explains how the documents are arranged.
-
-## Building
-
-```
-cd json_lib && lake build
-cd json_spec && lake build
-cd json_lib_verif && lake build
-```
-
-`lake` must be invoked inside a package directory, since elan reads the package's
-`lean-toolchain` from the current directory; there is no Lake configuration at the root. The
-second command builds the specification, the proofs about its checker and the corpus theorems,
-except `JsonSpec.Tests.Deep`, whose two theorems need 16.5 GB of memory and are built on demand
-with `lake build JsonSpec.Tests.Deep`. Each of the sixteen corpus modules needs under 2 GB; Lake
-builds as many modules in parallel as the machine has cores, so on a machine with many cores and
-little memory the parts may be built one at a time by name, as `lake build JsonSpec.Tests.Part1`.
-The third command builds the base and the specification as dependencies (without the corpus
-theorems), Batteries, and everything in the verification package.
+Explanations of the design, findings about `Lean.Data.Json`, and proposals are in [`docs/`](docs/README.md). What is open is
+in [`TODO.md`](TODO.md).
 
 ## Licence
 

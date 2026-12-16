@@ -8,6 +8,9 @@ declares nothing and Lean checks that what is written here is what has been prov
 `JsonSpec.Checker.Conformance`) and `jsonTextWithin_iff`, which compares the specification with the relations used
 in proofs, also use `JsonSpec.Relations`: the limits `NumberLimits`, and the relation `JsonTextWithin`.
 
+The main ones are stated in `ChallengeSpec.lean`, beside the directory `JsonSpec/`, without proofs, for a reader who
+wants to know only what is proved. A script (`scripts/check_challenge.sh`) checks that each of them is named here.
+
 None of these theorems has to be read in order to know what the specification says. They are evidence that
 it says what was intended.
 -/

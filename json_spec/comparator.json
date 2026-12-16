@@ -1,0 +1,44 @@
+{
+  "challenge_module": "ChallengeSpec",
+  "solution_module": "JsonSpec",
+  "theorem_names": [
+    "JsonSpec.isJsonText_iff_abnf",
+    "JsonSpec.JsonText.unique",
+    "JsonSpec.Content.exists_jsonText",
+    "JsonSpec.Decimal.toRat_inj",
+    "JsonSpec.unescaped_iff",
+    "JsonSpec.unicodeEscape_exists",
+    "JsonSpec.UnicodeEscape.matches_string_iff",
+    "JsonSpec.HasValue.unique",
+    "JsonSpec.exists_hasValue_iff",
+    "JsonSpec.isJsonText_iff_exists_hasValue",
+    "JsonSpec.StrictText.hasValue",
+    "JsonSpec.strictText_iff",
+    "JsonSpec.Rfc3629.utf8Octets_iff",
+    "JsonSpec.JsonBytes.unique",
+    "JsonSpec.jsonBytes_utf8String",
+    "JsonSpec.jsonBytes_iff_fromUTF8?",
+    "JsonSpec.not_isJsonBytes_byteOrderMark_append",
+    "JsonSpec.JsonBytesIgnoringMark.unique",
+    "JsonSpec.checkBytes_iff",
+    "JsonSpec.evaluateBytes_iff",
+    "JsonSpec.checkBytesIgnoringMark_iff",
+    "JsonSpec.Parser.Conforms.agree",
+    "JsonSpec.Parser.Conforms.agree_of_strict",
+    "JsonSpec.roundTrip",
+    "JsonSpec.rewrite",
+    "JsonSpec.exists_parser_conforms",
+    "JsonSpec.exists_generator_conforms",
+    "JsonSpec.numerals_denote"
+  ],
+  "definition_names": [
+    "JsonSpec.checkBytes",
+    "JsonSpec.evaluateBytes",
+    "JsonSpec.checkBytesIgnoringMark"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ]
+}
