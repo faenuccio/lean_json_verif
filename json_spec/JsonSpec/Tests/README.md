@@ -197,8 +197,8 @@ is at most a thousand bytes and is well within the bound. Both skipped files are
 ## Status
 
 Complete. Every generated theorem is proved by `decide`, which evaluates `JsonSpec.checkBytes`
-or `JsonSpec.evaluateBytes`; that this decides the statements is the content of `JsonSpec.Sound`,
-`JsonSpec.Complete` and `JsonSpec.BytesProperties` (see `JsonSpec/README.md` in the package directory `json_spec`). The summary
+or `JsonSpec.evaluateBytes`; that this decides the statements is the content of `JsonSpec.Proofs.Sound`,
+`JsonSpec.Proofs.Complete` and `JsonSpec.Proofs.Bytes` (see `JsonSpec/README.md` in the package directory `json_spec`). The summary
 theorems `all_cases_k` and `all_cases_strict_k` of each part are stated as `∀ p ∈ list, (_ ↔ _)`
 and are certified by a single `decide` each, and `all_cases` and `all_cases_strict` of the whole
 corpus follow from them by list reasoning. No test theorem uses `sorry` or `native_decide`:

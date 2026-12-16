@@ -16,7 +16,9 @@ This module assembles the lists `corpus` and `strictCorpus` and the summary theo
 reasoning alone.
 
 What texts say, and the values that they have, are tested separately, by the examples of
-`JsonSpec.Tests.Values`, and for texts written as bytes by those of `JsonSpec.Tests.ByteValues`.
+`JsonSpec.Tests.Values`, and for texts written as bytes by those of `JsonSpec.Tests.ByteValues`. A few
+small texts show the checker at work (`JsonSpec.Tests.Checker`) and what a derivation is
+(`JsonSpec.Tests.Derivations`).
 
 One file, `i_structure_500_nested_arrays.json`, is set apart (`JsonSpec.Tests.heavyFiles`): its
 two theorems alone need 16.5 GB, and they live in `JsonSpec.Tests.Deep`, which is not imported
@@ -43,6 +45,8 @@ public import JsonSpec.Tests.Part15
 public import JsonSpec.Tests.Part16
 public import JsonSpec.Tests.Values
 public import JsonSpec.Tests.ByteValues
+public import JsonSpec.Tests.Checker
+public import JsonSpec.Tests.Derivations
 
 @[expose] public section
 

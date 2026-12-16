@@ -114,7 +114,7 @@ most limits, and what it means for a parser or generator to conform, are missing
 | 1 (done) | **Statements.** The grammar proved equal to the RFC's; which characters may and which must be escaped; tests of the values of texts; a table of every clause of the RFC; corrected quotations | No existing definition has changed |
 | 2 (done) | **Numbers.** The value as ±(I + F / 10^\|F\|) · 10^X, a signed exponent, equality of values decidable | A reader has to trust only that formula |
 | 3 (done) | **One meaning per text.** Strings as UTF-16 code units, objects with all their members; rejecting, keeping the last member, and so on are named policies applied afterwards | Every text has exactly one meaning; the strict reading is one of the policies, and the parser that misread a lone surrogate no longer satisfies T1 |
-| 4 | **Layout.** Definitions to be trusted, checker, and proofs in separate places, as the challenge files of PR 8 need them | Files have moved, nothing else has changed |
+| 4 (done) | **Layout.** Definitions to be trusted, checker, and proofs in separate places, as the challenge files of PR 8 need them | Files have moved, nothing else has changed |
 | 5 (done) | **Bytes** (§8.1). UTF-8 and the byte order mark | The 25 corpus files that were skipped are tested |
 | 6 | **Limits and conformance** (§9, §10). What a conforming parser and generator are, and what they guarantee together | The known bad parsers do not conform, or only by declaring what they do |
 | 6b | **One text to audit.** The meaning of each rule written beside the transcribed rule of the RFC (see below); the relations remain as a tool, proved equivalent | An auditor compares one file with the RFC, for validity and meaning |

@@ -22,12 +22,12 @@ c · 10^e, `int n` for the integer n, `str` for a string, `arr` for an array and
 
 Each such line is proved by evaluating the reference checker in the kernel (`rfl`, or for the two
 longest texts `decide +kernel`), and is thereby a statement about the grammar, since the checker is
-sound and complete (`JsonSpec.Sound`, `JsonSpec.Complete`).
+sound and complete (`JsonSpec.Proofs.Sound`, `JsonSpec.Proofs.Complete`).
 -/
 module
 
-public import JsonSpec.Interoperability
-public import JsonSpec.Properties
+public import JsonSpec.Proofs.Interoperability
+public import JsonSpec.Proofs.Properties
 
 @[expose] public section
 
@@ -161,7 +161,7 @@ example : Reads r#""a\u005Cb""# (.string [0x61, 0x5C, 0x62]) (str ['a', '\\', 'b
 /-! ### Unescaped characters -/
 
 example : Reads r#""a/b""# (.string [0x61, 0x2F, 0x62]) (str ['a', '/', 'b']) :=
-  reads rfl rfl -- see erratum 5318 in `JsonSpec.Chars`
+  reads rfl rfl -- see erratum 5318 in `JsonSpec.Spec.Chars`
 example : Reads "\" \"" (.string [0x20]) (str [Char.ofNat 0x20]) :=
   reads rfl rfl
 example : Reads "\"\x7f\"" (.string [0x7F]) (str [Char.ofNat 0x7F]) :=

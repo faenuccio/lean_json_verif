@@ -16,11 +16,11 @@ ones. The lines have one of these forms, all without limits on numbers:
   else.
 
 Each is proved by evaluating the checker in the kernel, which is sound and complete
-(`JsonSpec.BytesProperties`).
+(`JsonSpec.Proofs.Bytes`).
 -/
 module
 
-public import JsonSpec.BytesProperties
+public import JsonSpec.Proofs.Bytes
 public import JsonSpec.Tests.Values
 
 @[expose] public section

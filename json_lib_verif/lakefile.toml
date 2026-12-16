@@ -24,8 +24,9 @@ name = "batteries"
 git = "https://github.com/leanprover-community/batteries"
 rev = "v4.37.0"
 
-# The verification of `JsonLib` against `JsonSpec`: the theorems relating parser and printer to the
-# grammar (`JsonLibVerif.Theorems` and the modules beneath it) and the usage examples checked with
+# The verification of `JsonLib` against `JsonSpec`: the definitions in which the theorems are stated
+# (`JsonLibVerif.Definitions`), the theorems relating parser and printer to the grammar
+# (`JsonLibVerif.Theorems`), their proofs (`JsonLibVerif.Proofs.*`), and the usage examples checked with
 # `#guard` (`JsonLibVerif.Examples`). The root imports everything. The proofs about the grammar's
 # checker and the corpus theorems are in the package `JsonSpec`.
 [[lean_lib]]

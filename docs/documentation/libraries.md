@@ -98,10 +98,14 @@ that a project reusing it meets no clash of names.
 ## The import relation
 
 In sum, the import relation is a small directed graph. `JsonLib` points to nothing in the
-repository. Within `JsonSpec`, the proofs about the checker point to the grammar modules, and
-`JsonSpec.Tests` points to the grammar and the completeness proofs; nothing in the package
-points to `JsonSpec.Tests`. Within `JsonLibVerif`, `JsonLibVerif.Theorems` and the modules beneath
-it point to the library, to the grammar and to its proofs, and `JsonLibVerif.Examples` points to
-the library alone. The trusted part is the grammar, that is, the definitions of the package
-`JsonSpec`; `JsonSpec.Tests` is the evidence for it; and the theorems, those of `JsonSpec` about
-its checker included, are the part that needs no trust at all.
+repository. Within `JsonSpec`, the definitions (`JsonSpec.Spec`) point to nothing else; the checker
+(`JsonSpec.Checker.*`) and the definitions beside the specification (`JsonSpec.Related.*`) point to them,
+the proofs (`JsonSpec.Proofs.*`) to all three, `JsonSpec.Theorems` to the proofs, and `JsonSpec.Tests` to
+the definitions and the proofs; nothing in the package
+points to `JsonSpec.Tests`. Within `JsonLibVerif`, `JsonLibVerif.Definitions` points to the library, to the
+definitions of the specification and to one function of its checker; `JsonLibVerif.Theorems` and the proofs
+beneath it (`JsonLibVerif.Proofs.*`) point to these and to the proofs of the specification; and
+`JsonLibVerif.Examples` points to the library alone. The trusted part is the directory
+`JsonSpec/Spec/`, that is, the definitions of the specification; `JsonSpec.Tests` is the evidence for
+it; and the theorems, those of `JsonSpec` about its checker included, are the part that needs no trust at
+all.

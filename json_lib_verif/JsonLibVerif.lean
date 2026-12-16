@@ -4,27 +4,30 @@ specification `JsonSpec`. The proofs were first developed for Lean core's `Lean.
 (on a patched toolchain, branch `core`); `JsonLib` declares the same functions with the same
 bodies, using `partial_fixpoint` and well-founded recursion so that they have defining equations.
 
-Everything in this package is imported here. The specification itself, with the proofs about its
-checker and the corpus theorems, is the separate package `JsonSpec` (directory `json_spec`).
+The theorems are in `JsonLibVerif.Theorems`, and for texts in bytes in `JsonLibVerif.Theorems.Bytes`; the
+definitions in which they are stated in `JsonLibVerif.Definitions`, and the proofs in
+`JsonLibVerif.Proofs.*`. Everything in this package is imported here. The specification itself, with the
+proofs about its checker and the corpus theorems, is the separate package `JsonSpec` (directory
+`json_spec`).
 The Lean namespaces are `Verif` (the theorems about the library) and `Examples`; a few lemmas
 about the grammar that the parser proofs need are added to the namespace `JsonSpec`.
 -/
 module
 
-public import JsonLibVerif.Basic
 public import JsonLib.TreeMapWf
-public import JsonLibVerif.Json.Value
-public import JsonLibVerif.Parsec.WP
-public import JsonLibVerif.Parsec.Rest
-public import JsonLibVerif.Parser.Number
-public import JsonLibVerif.Parser.String
-public import JsonLibVerif.Parser.Value
-public import JsonLibVerif.Printer.Escape
-public import JsonLibVerif.Printer.Compress
-public import JsonLibVerif.Printer.Number
-public import JsonLibVerif.Printer.Text
+public import JsonLibVerif.Definitions
+public import JsonLibVerif.Proofs.Definitions
+public import JsonLibVerif.Proofs.Parsec.WP
+public import JsonLibVerif.Proofs.Parsec.Rest
+public import JsonLibVerif.Proofs.Parser.Number
+public import JsonLibVerif.Proofs.Parser.String
+public import JsonLibVerif.Proofs.Parser.Value
+public import JsonLibVerif.Proofs.Printer.Escape
+public import JsonLibVerif.Proofs.Printer.Compress
+public import JsonLibVerif.Proofs.Printer.Number
+public import JsonLibVerif.Proofs.Printer.Text
 public import JsonLibVerif.Theorems
-public import JsonLibVerif.Bytes
+public import JsonLibVerif.Theorems.Bytes
 public import JsonLibVerif.Tests
 public import JsonLibVerif.Examples
 
