@@ -5,10 +5,8 @@ That `JsonLib.Json.parse` is a parser and `JsonLib.Json.compress` a generator in
 `JsonSpec.Spec.Conformance`, with the declaration `implDeclaration`. The statements are collected in
 `JsonLibVerif.Theorems`. They follow from what was proved of the two functions before: soundness
 (`parse_sound'`) and completeness (`parse_ok_of_isJsonText'`) of the parser, and what the printed text says
-(`compress_jsonText'`).
-
-The second section is about any library whose parser takes a `String`, as this one does: such a parser conforms for
-bytes, if they are decoded first. It does not mention `JsonLib`.
+(`compress_jsonText'`). For bytes they follow from the general theorems `JsonSpec.Parser.Conforms.onBytes` and
+`JsonSpec.Generator.Conforms.onBytes`.
 -/
 module
 
@@ -17,94 +15,6 @@ public import JsonLibVerif.Proofs.Printer.Text
 
 @[expose] public section
 
-/-! ## From strings to bytes -/
-
-namespace JsonSpec
-
-/-- The treatment that returns all that a text says changes nothing. -/
-theorem Content.treat?_keepAll (c : Content) : c.treat? .keepAll = some c := by
-  induction c using Content.inductionOn with
-  | null | bool | number | string => rfl
-  | array es ih => exact treat?_array_eq_self.mpr ih
-  | object ms ih => exact treat?_object_eq_self.mpr ⟨fun m hm => ⟨rfl, ih m hm⟩, .inl rfl⟩
-
-theorem encode_string_iff {cs : List Char} {s : String} : Encoding.string.encode cs = s ↔ cs = s.toList :=
-  ⟨fun h => h ▸ String.toList_ofList.symm, fun h => h ▸ String.ofList_toList⟩
-
-theorem encode_utf8Array (cs : List Char) : Encoding.utf8Array.encode cs = (String.ofList cs).toByteArray := by
-  refine ByteArray.ext (Array.toList_inj.mp ?_)
-  have := utf8String_toList (String.ofList cs)
-  rwa [String.toList_ofList] at this
-
-/-- The declaration of a parser for strings, for bytes that are decoded before they are parsed. -/
-def ParserDeclaration.onBytes (P : ParserDeclaration String) : ParserDeclaration ByteArray where
-  encoding := .utf8Array
-  ignoresMark := P.ignoresMark
-  limits := P.limits
-  treatment := P.treatment
-  rounding := P.rounding
-  readsAs b cs := ∃ s : String, s.toByteArray = b ∧ P.readsAs s cs
-  extension b v := ∃ s : String, s.toByteArray = b ∧ P.extension s v
-
-theorem ParserDeclaration.onBytes_says {P : ParserDeclaration String} (he : P.encoding = .string) {b : ByteArray}
-    {cs : List Char} {c : Content} :
-    P.onBytes.Says b cs c ↔ ∃ s : String, s.toByteArray = b ∧ P.Says s cs c := by
-  simp only [ParserDeclaration.Says, onBytes, he, encode_utf8Array]
-  constructor
-  · rintro ⟨h | ⟨hm, h⟩, hc⟩
-    · exact ⟨_, h, .inl rfl, hc⟩
-    · exact ⟨_, h, .inr ⟨hm, rfl⟩, hc⟩
-  · rintro ⟨s, rfl, rfl | ⟨hm, rfl⟩, hc⟩
-    · exact ⟨.inl rfl, hc⟩
-    · exact ⟨.inr ⟨hm, rfl⟩, hc⟩
-
-/-- **A parser for strings conforms for bytes**, if they are decoded by `String.fromUTF8?` first. Bytes that cannot be
-decoded are not a JSON text, and may be reported as such. -/
-theorem Parser.Conforms.onBytes {D : Type} {P : ParserDeclaration String} (he : P.encoding = .string)
-    {view : D → Option Content} {parse : String → Outcome D} (h : Parser.Conforms P view parse)
-    {read : ByteArray → Outcome D} (hs : ∀ s : String, read s.toByteArray = parse s)
-    (hn : ∀ b, String.fromUTF8? b = none → read b = .notJson) : Parser.Conforms P.onBytes view read := by
-  have isJson : ∀ {s : String}, P.IsJson s → P.onBytes.IsJson s.toByteArray := fun ⟨cs, c, hi⟩ =>
-    ⟨cs, c, (ParserDeclaration.onBytes_says he).mpr ⟨_, rfl, hi⟩⟩
-  refine ⟨fun hi hL ht => ?_, fun hi hd => ?_, fun {b d} hj hd => ?_, fun {b} hd hj => ?_⟩
-  · obtain ⟨s, rfl, hi'⟩ := (ParserDeclaration.onBytes_says he).mp hi
-    rw [hs]; exact h.accepts hi' hL ht
-  · obtain ⟨s, rfl, hi'⟩ := (ParserDeclaration.onBytes_says he).mp hi
-    rw [hs] at hd; exact h.returns hi' hd
-  · cases hb : String.fromUTF8? b with
-    | none => rw [hn b hb] at hd; cases hd
-    | some s =>
-      obtain rfl := fromUTF8?_eq_some_iff.mp hb
-      rw [hs] at hd
-      exact (h.extends_ (fun hi => hj (isJson hi)) hd).imp
-        (fun ⟨cs, c, hr, hc⟩ => ⟨cs, c, ⟨s, rfl, hr⟩, hc⟩) fun hx => ⟨s, rfl, hx⟩
-  · obtain ⟨cs, c, hi⟩ := hj
-    obtain ⟨s, rfl, hi'⟩ := (ParserDeclaration.onBytes_says he).mp hi
-    rw [hs] at hd; exact h.truthful hd ⟨cs, c, hi'⟩
-
-/-- The limits that a parser enforces for strings it enforces for bytes. -/
-theorem Parser.Enforces.onBytes {D : Type} {P : ParserDeclaration String} (he : P.encoding = .string)
-    {parse : String → Outcome D} (h : Parser.Enforces P parse) {read : ByteArray → Outcome D}
-    (hs : ∀ s : String, read s.toByteArray = parse s) : Parser.Enforces P.onBytes read := by
-  intro b cs c d hi hd
-  rcases hi with hi | ⟨hj, ⟨s, rfl, hr⟩, hc⟩
-  · obtain ⟨s, rfl, hi'⟩ := (ParserDeclaration.onBytes_says he).mp hi
-    rw [hs] at hd; exact h (.inl hi') hd
-  · rw [hs] at hd
-    exact h (.inr ⟨fun ⟨cs, c, hi⟩ => hj ⟨cs, c, (ParserDeclaration.onBytes_says he).mpr ⟨s, rfl, hi⟩⟩, hr, hc⟩) hd
-
-/-- **A generator of strings conforms for bytes**, if it writes the bytes of the string. -/
-theorem Generator.Conforms.onBytes {D : Type} {view : D → Option Content} {write : D → Option String}
-    {t : Treatment} {R : Decimal → Decimal → Prop} (h : Generator.Conforms .string view write t R) :
-    Generator.Conforms .utf8Array view (fun d => (write d).map String.toByteArray) t R where
-  writes := fun hd => by
-    obtain ⟨s, hs, rfl⟩ := Option.map_eq_some_iff.mp hd
-    obtain ⟨cs, c, v, rfl, h⟩ := h.writes hs
-    exact ⟨cs, c, v, encode_utf8Array cs, h⟩
-  total := fun hv ht => (h.total hv ht).imp' String.toByteArray fun _ h => by rw [h]; rfl
-
-end JsonSpec
-
 namespace Verif
 
 open JsonSpec JsonLib
@@ -112,8 +22,8 @@ open JsonSpec JsonLib
 /-! ## The view
 
 That `view` says what the operations show is for a reader to judge. For the members of an object, which the library
-keeps in a tree map, it can be stated: `getObjVal?` finds a name exactly if the value of the datum has a
-member with that name, and returns that member. -/
+keeps in a tree map, one step can be stated: `getObjVal?` returns `j` for the name `k` exactly if the pair of the
+two is in the list of the tree map. `Json.toValue` makes the members of the value from this list. -/
 
 theorem getObjVal?_eq_ok_iff {kvs : Std.TreeMap.Raw String JsonLib.Json} (h : kvs.WF) {k : String}
     {j : JsonLib.Json} : (JsonLib.Json.obj kvs).getObjVal? k = .ok j ↔ (k, j) ∈ kvs.toList := by
@@ -174,7 +84,7 @@ theorem onBytes_implDeclaration : (implDeclaration .string).onBytes = implDeclar
 
 theorem parseBytes_conforms' : Parser.Conforms (implDeclaration .utf8Array) view parseBytes :=
   onBytes_implDeclaration ▸ parse_conforms'.onBytes rfl parseBytes_toByteArray
-    fun b hb => by simp only [parseBytes, hb]
+    fun b hb d => by simp only [parseBytes, hb]; exact nofun
 
 theorem parseBytes_enforces' : Parser.Enforces (implDeclaration .utf8Array) parseBytes :=
   onBytes_implDeclaration ▸ Parser.Enforces.onBytes rfl parse_enforces' parseBytes_toByteArray
@@ -183,13 +93,23 @@ theorem parseBytes_enforces' : Parser.Enforces (implDeclaration .utf8Array) pars
 
 theorem encode_toList (s : String) : Encoding.string.encode s.toList = s := encode_string_iff.mpr rfl
 
+/-- A value contains no lone surrogates, so a treatment that refuses only these changes nothing. -/
+theorem treat?_content_value (v : Value) : v.content.treat? ⟨some .reject, none⟩ = some v.content := by
+  induction v using Value.inductionOn with
+  | null | bool | number => rfl
+  | string s => simp [Value.content, Content.treat?, Treatment.string_utf16String]
+  | array vs ih =>
+    simp only [Value.content, Content.treat?, Value.treatElements?_contents ih, Option.map_some]
+  | object ms ih =>
+    simp only [Value.content, Content.treat?, Value.treatMembers?_memberContents ih, Option.bind_some]
+    rfl
 /-- For all data, also those that are not well-formed. -/
-theorem compress_conforms_keepAll' :
-    Generator.Conforms .string view (fun j => some (compress j)) .keepAll where
+theorem compress_conforms_all' :
+    Generator.Conforms .string view (fun j => some (compress j)) ⟨some .reject, none⟩ where
   writes := fun {j o} h => by
     cases h
-    have ht : j.toValue.content.treat? .keepAll = some j.toValue.content := Content.treat?_keepAll _
-    exact ⟨_, _, _, encode_toList _, (compress_jsonText' j).of_limits, rfl, ht, .refl (fun _ => rfl) _⟩
+    exact ⟨_, _, _, encode_toList _, (compress_jsonText' j).of_limits, rfl, treat?_content_value _,
+      .refl (fun _ => rfl) _⟩
   total := fun _ _ => ⟨_, rfl⟩
 
 theorem compress_conforms' : Generator.Conforms .string (fun j : { j : JsonLib.Json // j.WF } => view j.1)

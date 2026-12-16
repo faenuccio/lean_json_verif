@@ -9,8 +9,9 @@ definitions in which they are stated in `JsonLibVerif.Definitions`, and the proo
 `JsonLibVerif.Proofs.*`. Everything in this package is imported here. The specification itself, with the
 proofs about its checker and the corpus theorems, is the separate package `JsonSpec` (directory
 `json_spec`).
-The Lean namespaces are `Verif` (the theorems about the library) and `Examples`; a few lemmas
-about the grammar that the parser proofs need are added to the namespace `JsonSpec`.
+The Lean namespaces are `Verif` (the theorems about the library) and `Examples`. Definitions and facts about the types
+of the library are added to its namespace `JsonLib`, and the calculus for parsers to `Std.Internal.Parsec`. Nothing is
+added to the namespace `JsonSpec`: what is true of every library is proved in that package.
 -/
 module
 

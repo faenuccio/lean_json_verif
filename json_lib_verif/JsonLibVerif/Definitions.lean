@@ -137,21 +137,25 @@ def implDeclaration {I : Type} (e : Encoding I) : ParserDeclaration I where
 
 /-- **What a datum of the library means**: its value `j.toValue`, as a content, that is, with its strings in UTF-16.
 
-For a well-formed datum this is what the operations show. Two things are not visible in it. The pairs
-`⟨10, 1⟩` and `⟨1, 0⟩` both mean the number 1, although `==` distinguishes them (`parse_number` says which pair
-the parser returns), and `getNat?` succeeds for the second only. And the parser returns well-formed data only
-(`parse_sound`). Every datum means something, also one that is not well-formed: the list of its members. -/
+For a well-formed datum this is what the operations show. Two things are not visible in it.
+
+* *How a number is represented.* The pairs `⟨10, 1⟩` and `⟨1, 0⟩` both mean the number 1, although `==` distinguishes
+  them, and `getNat?` succeeds for the second only. `parse_number` says which pair the parser returns.
+* *Whether a datum is well-formed.* One that is not means something too: the list of its members. That the parser
+  returns well-formed data only is said by `parse_sound`, and not by conformance. -/
 def view (j : JsonLib.Json) : Option Content := some j.toValue.content
 
-/-- The answer of `parse` as an `Outcome`. An error of the library is a message for people, and only its wording tells
-whether the text is not JSON or is beyond a limit. So nothing is claimed about the reason: every error is
+/-- The answer of `parse` as an `Outcome`. An error of the library is a message for people. It names the first problem
+that the parser met, which does not tell whether the text is JSON: for `1e4301`, a JSON text beyond a limit, and for
+`1e4301x` and `[1e4301`, which are none, it is "exp too large". So nothing is claimed about the reason: every error is
 `refused`. -/
 def outcome : Except String JsonLib.Json → Outcome JsonLib.Json
   | .ok j => .accepted j
   | .error _ => .refused
 
-/-- Reading bytes: they are decoded by Lean's `String.fromUTF8?`, and then parsed. The library has no such
-function; this is how a program uses it. Bytes that cannot be decoded are not a JSON text. -/
+/-- Reading bytes: they are decoded by Lean's `String.fromUTF8?`, and then parsed. The library has no pure function
+that does this. `IO.FS.Stream.readJson` (module `JsonLib.Stream`) does the same two steps on the bytes that it reads
+from a stream, and is not treated. Bytes that cannot be decoded are not a JSON text. -/
 def parseBytes (b : ByteArray) : Outcome JsonLib.Json :=
   match String.fromUTF8? b with
   | some s => outcome (parse s)

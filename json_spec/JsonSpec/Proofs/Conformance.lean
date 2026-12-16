@@ -11,6 +11,8 @@ About the definitions of `JsonSpec.Spec.Treatment`, `JsonSpec.Spec.DeclaredLimit
 * what a strict parser accepts, every other parser reads in the same way (`Parser.Conforms.agree_of_strict`);
 * what is written is read again as the same datum (`roundTrip`, `roundTrip_rounded`), and what is read and written
   again says the same (`rewrite`);
+* a parser or a generator for strings, used with a decoder or an encoder, conforms for bytes
+  (`Parser.Conforms.onBytes`, `Generator.Conforms.onBytes`);
 * the definitions can be satisfied (`referenceParse_conforms`, `exists_generator_conforms`). Programs that do
   not satisfy them are in `JsonSpec.Tests.Conformance`.
 -/
@@ -512,6 +514,13 @@ theorem Content.treat?_object_eq_self {t : Treatment} {ms : List (List UInt16 ×
     · rename_i e
       rw [RepeatedNames.apply_of_nodup _ (h'.resolve_left (by rw [e]; exact nofun))]; rfl
 
+/-- The treatment that returns all that a text says changes nothing. -/
+theorem Content.treat?_keepAll (c : Content) : c.treat? .keepAll = some c := by
+  induction c using Content.inductionOn with
+  | null | bool | number | string => rfl
+  | array es ih => exact treat?_array_eq_self.mpr ih
+  | object ms ih => exact treat?_object_eq_self.mpr ⟨fun m hm => ⟨rfl, ih m hm⟩, .inl rfl⟩
+
 /-- **Reordering and rounding do not matter to a treatment**: if it leaves the one content as it is, then also
 the other. -/
 theorem Content.Matches.treat?_eq_self {R : Decimal → Decimal → Prop} {c v : Content} (h : c.Matches R v)
@@ -730,13 +739,13 @@ theorem rewrite {D I O : Type} {P : ParserDeclaration I} {view : D → Option Co
   cases hv.symm.trans hv'
   exact ⟨c', cs₂, c₂, ht, he, hj, (m.trans m'.symm).mono fun _ _ ⟨_, h, h'⟩ => h' ▸ h⟩
 
-/-- **Data that are read as values.** If the data of a conforming parser mean values with distinct names, and
-its treatment is that of the policy `p`, then what it returns for a JSON text is the value that `p` gives to
-the text. -/
+/-- **Data that are read as values.** If the treatment of a conforming parser is that of the policy `p`, and the
+datum that it returns for a JSON text means a value with distinct names, then this is the value that `p` gives to the
+text. Nothing is asked of the data that it does not return. -/
 theorem Parser.Conforms.value {D I : Type} {P : ParserDeclaration I} {toValue : D → Value}
     {parse : I → Outcome D} (h : Parser.Conforms P (fun d => some (toValue d).content) parse) {p : Policy}
     (hp : P.treatment = p.treatment) (hr : P.rounding = fun a b => a = b)
-    (hn : ∀ d, (toValue d).NamesDistinct) {i : I} {cs : List Char} {c : Content} {d : D}
+    {i : I} {cs : List Char} {c : Content} {d : D} (hn : (toValue d).NamesDistinct)
     (hi : P.Says i cs c) (hd : parse i = .accepted d) :
     ∃ v, HasValue p Limits.none cs v ∧ Value.Equiv v (toValue d) := by
   obtain ⟨c', w, ht, hw, hm⟩ := h.returns hi hd
@@ -744,7 +753,7 @@ theorem Parser.Conforms.value {D I : Type} {P : ParserDeclaration I} {toValue : 
   rw [hp, Content.treat?_ofPolicy] at ht
   obtain ⟨v, hv, rfl⟩ := Option.map_eq_some_iff.mp ht
   rw [hr] at hm
-  exact ⟨v, ⟨c, hi.2, hv⟩, (Value.content_matches_iff (Content.value?_namesDistinct hv) (hn d)).mp hm⟩
+  exact ⟨v, ⟨c, hi.2, hv⟩, (Value.content_matches_iff (Content.value?_namesDistinct hv) hn).mp hm⟩
 
 /-- Without limits and extensions, what is accepted is determined: the JSON texts that the treatment does not
 refuse. -/
@@ -1084,5 +1093,87 @@ theorem roundTrip_binary64 {D₁ D₂ I : Type} {P : ParserDeclaration I} {view�
   cases Encoding.encode_inj (he.trans he'.symm)
   rw [hn]
   exact (forall_numerals_iff hc).mpr fun x hx => (hm.exists_of_mem_numbers hx).elim fun _ h => h.1
+
+/-! ## From strings to bytes
+
+A parser that takes a `String` is often used behind a decoder, and a generator that returns one in front of an
+encoder. If they conform for strings, the two together conform for bytes. This is proved for bytes in a `ByteArray`
+only (`Encoding.utf8Array`), the type of `String.fromUTF8?` and `String.toByteArray`, and not for lists of bytes
+(`Encoding.utf8`). -/
+
+theorem encode_string_iff {cs : List Char} {s : String} : Encoding.string.encode cs = s ↔ cs = s.toList :=
+  ⟨fun h => h ▸ String.toList_ofList.symm, fun h => h ▸ String.ofList_toList⟩
+
+theorem encode_utf8Array (cs : List Char) : Encoding.utf8Array.encode cs = (String.ofList cs).toByteArray := by
+  refine ByteArray.ext (Array.toList_inj.mp ?_)
+  have := utf8String_toList (String.ofList cs)
+  rwa [String.toList_ofList] at this
+
+/-- The declaration of a parser for strings, for bytes that are decoded before they are parsed. -/
+def ParserDeclaration.onBytes (P : ParserDeclaration String) : ParserDeclaration ByteArray where
+  encoding := .utf8Array
+  ignoresMark := P.ignoresMark
+  limits := P.limits
+  treatment := P.treatment
+  rounding := P.rounding
+  readsAs b cs := ∃ s : String, s.toByteArray = b ∧ P.readsAs s cs
+  extension b v := ∃ s : String, s.toByteArray = b ∧ P.extension s v
+
+theorem ParserDeclaration.onBytes_says {P : ParserDeclaration String} (he : P.encoding = .string) {b : ByteArray}
+    {cs : List Char} {c : Content} :
+    P.onBytes.Says b cs c ↔ ∃ s : String, s.toByteArray = b ∧ P.Says s cs c := by
+  simp only [ParserDeclaration.Says, onBytes, he, encode_utf8Array]
+  constructor
+  · rintro ⟨h | ⟨hm, h⟩, hc⟩
+    · exact ⟨_, h, .inl rfl, hc⟩
+    · exact ⟨_, h, .inr ⟨hm, rfl⟩, hc⟩
+  · rintro ⟨s, rfl, rfl | ⟨hm, rfl⟩, hc⟩
+    · exact ⟨.inl rfl, hc⟩
+    · exact ⟨.inr ⟨hm, rfl⟩, hc⟩
+
+/-- **A parser for strings conforms for bytes**, if they are decoded by `String.fromUTF8?` first. Bytes that cannot be
+decoded are not a JSON text; they must not be accepted, and may be reported as not JSON. -/
+theorem Parser.Conforms.onBytes {D : Type} {P : ParserDeclaration String} (he : P.encoding = .string)
+    {view : D → Option Content} {parse : String → Outcome D} (h : Parser.Conforms P view parse)
+    {read : ByteArray → Outcome D} (hs : ∀ s : String, read s.toByteArray = parse s)
+    (hn : ∀ b, String.fromUTF8? b = none → ∀ d, read b ≠ .accepted d) : Parser.Conforms P.onBytes view read := by
+  have isJson : ∀ {s : String}, P.IsJson s → P.onBytes.IsJson s.toByteArray := fun ⟨cs, c, hi⟩ =>
+    ⟨cs, c, (ParserDeclaration.onBytes_says he).mpr ⟨_, rfl, hi⟩⟩
+  refine ⟨fun hi hL ht => ?_, fun hi hd => ?_, fun {b d} hj hd => ?_, fun {b} hd hj => ?_⟩
+  · obtain ⟨s, rfl, hi'⟩ := (ParserDeclaration.onBytes_says he).mp hi
+    rw [hs]; exact h.accepts hi' hL ht
+  · obtain ⟨s, rfl, hi'⟩ := (ParserDeclaration.onBytes_says he).mp hi
+    rw [hs] at hd; exact h.returns hi' hd
+  · cases hb : String.fromUTF8? b with
+    | none => exact (hn b hb d hd).elim
+    | some s =>
+      obtain rfl := fromUTF8?_eq_some_iff.mp hb
+      rw [hs] at hd
+      exact (h.extends_ (fun hi => hj (isJson hi)) hd).imp
+        (fun ⟨cs, c, hr, hc⟩ => ⟨cs, c, ⟨s, rfl, hr⟩, hc⟩) fun hx => ⟨s, rfl, hx⟩
+  · obtain ⟨cs, c, hi⟩ := hj
+    obtain ⟨s, rfl, hi'⟩ := (ParserDeclaration.onBytes_says he).mp hi
+    rw [hs] at hd; exact h.truthful hd ⟨cs, c, hi'⟩
+
+/-- The limits that a parser enforces for strings it enforces for bytes. -/
+theorem Parser.Enforces.onBytes {D : Type} {P : ParserDeclaration String} (he : P.encoding = .string)
+    {parse : String → Outcome D} (h : Parser.Enforces P parse) {read : ByteArray → Outcome D}
+    (hs : ∀ s : String, read s.toByteArray = parse s) : Parser.Enforces P.onBytes read := by
+  intro b cs c d hi hd
+  rcases hi with hi | ⟨hj, ⟨s, rfl, hr⟩, hc⟩
+  · obtain ⟨s, rfl, hi'⟩ := (ParserDeclaration.onBytes_says he).mp hi
+    rw [hs] at hd; exact h (.inl hi') hd
+  · rw [hs] at hd
+    exact h (.inr ⟨fun ⟨cs, c, hi⟩ => hj ⟨cs, c, (ParserDeclaration.onBytes_says he).mpr ⟨s, rfl, hi⟩⟩, hr, hc⟩) hd
+
+/-- **A generator of strings conforms for bytes**, if it writes the bytes of the string. -/
+theorem Generator.Conforms.onBytes {D : Type} {view : D → Option Content} {write : D → Option String}
+    {t : Treatment} {R : Decimal → Decimal → Prop} (h : Generator.Conforms .string view write t R) :
+    Generator.Conforms .utf8Array view (fun d => (write d).map String.toByteArray) t R where
+  writes := fun hd => by
+    obtain ⟨s, hs, rfl⟩ := Option.map_eq_some_iff.mp hd
+    obtain ⟨cs, c, v, rfl, h⟩ := h.writes hs
+    exact ⟨cs, c, v, encode_utf8Array cs, h⟩
+  total := fun hv ht => (h.total hv ht).imp' String.toByteArray fun _ h => by rw [h]; rfl
 
 end JsonSpec

@@ -171,8 +171,9 @@ beside it. What was found while doing item 3:
 repeated names, to the content itself and compares names as code units. So one definition of a conforming
 parser covers trees, documents that keep everything, and software such as `JSON.parse` of JavaScript (if it
 refuses numbers that it would turn into an infinity). A parser that declares nothing returns all that the text
-says; a generator that declares nothing writes neither lone surrogates nor repeated names. Left to item 6b: when the limits leave the grammar, `DeclaredLimits` takes the name `Limits`; the theorem
-`jsonText_limits_iff` says that nothing is lost.
+says; a generator that declares nothing writes neither lone surrogates nor repeated names. Left to item 6b: when
+the limits leave the grammar, `DeclaredLimits` takes the name `Limits`; the theorem `jsonText_limits_iff` says that
+nothing is lost.
 
 **The library conforms** (item 7, done). `Verif.parse_conforms` and `Verif.compress_conforms`, with the declaration
 `Verif.implDeclaration`; `JsonLib` was not changed. What the trial showed about the definition, which did not have
@@ -181,15 +182,16 @@ to be changed either:
 * *Errors.* The errors of the library are strings, so all are declared as `refused`, and the clause `truthful` says
   nothing about it. A library whose errors have a type can claim more.
 * *Data that are not well-formed.* The type `Json` contains some (`Json.WF`). The printer conforms on the
-  subtype of well-formed data; on all data only with the treatment `keepAll`. That the parser returns
-  well-formed data has to be stated beside conformance. `Parser.Conforms.value` cannot be used, since it asks
-  for distinct names in all data of the type; it would suffice to ask it of the datum returned.
+  subtype of well-formed data; on all data with a treatment that still refuses lone surrogates, but says nothing
+  of repeated names (`Verif.compress_conforms_all`). That the parser returns well-formed data has to be stated
+  beside conformance (`Verif.parse_sound`). `JsonSpec.Parser.Conforms.value` asks for distinct names only in the
+  datum returned, so it applies to this library, given that the datum is well-formed.
 * *The limit on exponents* concerns how a number is written. Neither the text nor the decimal shows it directly, and
   it is stated by the old `Limits`. If item 6b removes these, it needs a relation that gives the parts of a
   number text, such as `Verif.NumberParts`.
-* *Bytes.* A parser for strings is used behind a decoder. The theorems that it then conforms for bytes
-  (`JsonSpec.Parser.Conforms.onBytes`, `JsonSpec.Generator.Conforms.onBytes`) are general, and should move to
-  `json_spec`.
+* *Bytes.* A parser for strings is used behind a decoder. That it then conforms for bytes is true of every library, and
+  is proved in `json_spec` (`JsonSpec.Parser.Conforms.onBytes`, `JsonSpec.Generator.Conforms.onBytes`), for bytes
+  in a `ByteArray` only.
 
 **What exactly has been proved: `Challenge.lean`** (PR 8). A file states the main theorems, each with
 `sorry` for its proof, importing only the definitions that have to be trusted. `lake comparator`,

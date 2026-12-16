@@ -19,11 +19,13 @@ of `JsonLib` that are needed as well.
   Format) that are decoded by `String.fromUTF8?` first.
 * `compress_conforms`, `compressBytes_conforms`: the printer writes every well-formed datum, as a JSON text that
   says what the datum means, without repeated names or lone surrogates. For data that are not well-formed
-  there is `compress_conforms_keepAll`.
+  there is `compress_conforms_all`: also then no lone surrogate is written, but a name may be repeated.
 
 The general theorems about conforming programs apply (`JsonSpec.Theorems`): any other parser that conforms with the
-same declaration returns the same for every text that both accept, and what `compress` writes is read in the same way by
-*every* conforming parser within its limits, not only by `parse` (`JsonSpec.roundTrip`).
+same declaration returns the same for every text that both accept. What `compress` writes is read in the same way
+not only by `parse`, but by *every* conforming parser that takes a `String`, if the text is within its limits, and
+up to the rounding of numbers that it declares (`JsonSpec.roundTrip`). By `compressBytes_conforms` the same holds of
+the bytes and of every conforming parser that takes a `ByteArray`.
 
 **The other theorems**, about the values of the specification. Which of them are still needed:
 
@@ -114,10 +116,12 @@ theorem compressBytes_conforms :
       (fun j => some (compress j.1).toByteArray) :=
   compress_conforms'.onBytes
 
-/-- On all data the printer conforms if it declares that it writes everything. A datum that is not well-formed may
-list a name twice, and then so does the text. -/
-theorem compress_conforms_keepAll : Generator.Conforms .string view (fun j => some (compress j)) .keepAll :=
-  compress_conforms_keepAll'
+/-- **On all data**, also those that are not well-formed, the printer conforms if it declares that it may repeat a
+name: a datum that is not well-formed may list a name twice, and then so does the text. Lone surrogates it never
+writes, since a `String` contains none. -/
+theorem compress_conforms_all :
+    Generator.Conforms .string view (fun j => some (compress j)) ⟨some .reject, none⟩ :=
+  compress_conforms_all'
 
 /-! ## The theorems about values -/
 
