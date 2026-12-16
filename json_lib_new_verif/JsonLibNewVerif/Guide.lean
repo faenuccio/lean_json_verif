@@ -66,10 +66,22 @@ def onDoc {α : Type} (s : String) (f : Doc → Except String α) (o : ReadOptio
   "line 1, column 29, at servers[2].port: expected number, found Boolean"
 #guard message (onDoc "{\"servers\": []}" thirdPort) = "no such server"
 
-def total (d : Doc) : Except String Int :=
-  (d.root.foldElems (fun s n => return s + (← n.int?.run)) 0).mapError (toString ·.locate)
+def total (d : Doc) : Except String Int := sum.run.mapError (toString ·.locate)
+where
+  sum : d.Decode Int := do
+    let mut s := 0
+    for n in d.root do s := s + (← n.int?)
+    return s
 
 #guard onDoc "[1, 2, -5]" total matches .ok (-2)
+#guard message (onDoc "[1, 2.5]" total) = "line 1, column 5, at [1]: not a value of type Int"
+
+/-- The names of the members whose value is an object. -/
+def sections (d : Doc) : Except String (Array String) := do
+  let ms ← d.root.members?.mapError (toString ·.locate)
+  return ms.filterMap fun (name, n) => if n.kind == .object then some name else none
+
+#guard onDoc "{\"b\": {}, \"a\": 1, \"c\": {}, \"b\": {}}" sections matches .ok #["b", "c"]
 
 #guard onDoc "{\"a\": {\"b\": [ 1.50 ]}, \"c\": 2}" (fun d => do
   let some n ← (d.root.get? "a").mapError (toString ·.locate) | throw "no member"

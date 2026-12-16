@@ -48,6 +48,7 @@ public import JsonLibNewVerif.Fixed
 public import JsonLibNewVerif.Lawful
 public import JsonLibNewVerif.FromTree
 public import JsonLibNewVerif.TreeMap
+public import JsonLibNewVerif.Members
 public import JsonLibNewVerif.Canonical
 public import JsonLibNewVerif.Edit
 public import JsonLibNewVerif.Compare

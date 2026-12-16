@@ -116,6 +116,11 @@ def documents : List Case := texts.flatMap fun (t, text) =>
   let size {d : Doc} {α : Type} (f : α → Nat) : Except d.Error α → Nat | .ok x => f x | .error e => errorSize e.locate
   [node "toJson" fun d => size (·.members.size) d.root.toJson,
    node "elems?" fun d => size (·.foldl (fun k m => k + m.start) 0) d.root.elems?,
+   node "for" fun d => size id (show Except d.Error Nat from do
+     let mut k := 0
+     for m in d.root do k := k + m.start
+     return k),
+   node "members?" fun d => size (·.size) d.root.members?,
    node "allMembers?" fun d => size (·.size) d.root.allMembers?,
    node "get?" fun d => size (fun m => m.elim 0 (·.start)) (d.root.get? "0"),
    node "at?" fun d => size (fun m => m.elim 0 (·.start)) (d.root.at? (d.index.size / 4)),

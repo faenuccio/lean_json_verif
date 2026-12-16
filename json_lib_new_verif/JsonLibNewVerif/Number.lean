@@ -327,32 +327,73 @@ theorem toIntOfBits?_eq {n : JsonNumber} {bits : Nat} {i : Int} :
     simp only [h, true_and]
     split <;> simp <;> grind
 
-theorem toUInt64?_eq {n : JsonNumber} {u : UInt64} : n.toUInt64? = some u ↔ n.decimal.toRat = u.toNat := by
-  have hu := u.toNat_lt
-  have key := toIntOfBits?_eq (n := n) (bits := 64) (i := u.toNat)
+theorem toNatOfBits?_eq {n : JsonNumber} {bits k : Nat} :
+    n.toNatOfBits? bits = some k ↔ n.decimal.toRat = k ∧ k < 2 ^ bits := by
+  have hp : (0 : Int) < 2 ^ bits := Int.pow_pos (by decide)
+  have key := toIntOfBits?_eq (n := n) (bits := bits) (i := k)
   rw [Rat.intCast_natCast] at key
-  rw [toUInt64?]
+  rw [toNatOfBits?]
   constructor
   · intro h
     split at h
-    · next k hk =>
-      cases h
-      have := (toIntOfBits?_eq.1 hk).2.2
-      have hk' : (UInt64.ofNat k).toNat = k := UInt64.toNat_ofNat_of_lt' (by simp at this; simp only [UInt64.size]; omega)
-      rw [hk', ← Rat.intCast_natCast]
-      exact (toIntOfBits?_eq.1 hk).1
+    · next k' hk => cases h; have := key.1 hk; exact ⟨this.1, by exact_mod_cast this.2.2⟩
     · cases h
-  · intro h
-    rw [key.2 ⟨h, by omega, by omega⟩]
-    exact congrArg some UInt64.ofNat_toNat
+  · rintro ⟨h1, h2⟩
+    have h2 : (k : Int) < 2 ^ bits := by exact_mod_cast h2
+    rw [key.2 ⟨h1, by omega, h2⟩]
 
-theorem toInt64?_eq {n : JsonNumber} {u : Int64} : n.toInt64? = some u ↔ n.decimal.toRat = u.toInt := by
-  rw [toInt64?, Option.map_eq_some_iff]
+/-- With `f` and `g` inverse to each other in the range. -/
+theorem toNatOfBits?_map {α : Type} {f : Nat → α} {g : α → Nat} {bits : Nat} (hr : ∀ x, g x < 2 ^ bits)
+    (hg : ∀ x, f (g x) = x) (hf : ∀ k, k < 2 ^ bits → g (f k) = k) {n : JsonNumber} {x : α} :
+    (n.toNatOfBits? bits).map f = some x ↔ n.decimal.toRat = g x := by
+  rw [Option.map_eq_some_iff]
+  constructor
+  · rintro ⟨k, hk, rfl⟩
+    obtain ⟨h1, h2⟩ := toNatOfBits?_eq.1 hk
+    rw [hf k h2]; exact h1
+  · intro h; exact ⟨_, toNatOfBits?_eq.2 ⟨h, hr x⟩, hg x⟩
+
+theorem toIntOfBits?_map {α : Type} {f : Int → α} {g : α → Int} {bits : Nat} (hr : ∀ x, -2 ^ bits ≤ g x ∧ g x < 2 ^ bits)
+    (hg : ∀ x, f (g x) = x) (hf : ∀ i, -2 ^ bits ≤ i → i < 2 ^ bits → g (f i) = i) {n : JsonNumber} {x : α} :
+    (n.toIntOfBits? bits).map f = some x ↔ n.decimal.toRat = g x := by
+  rw [Option.map_eq_some_iff]
   constructor
   · rintro ⟨i, hi, rfl⟩
-    obtain ⟨h, h1, h2⟩ := toIntOfBits?_eq.1 hi
-    rw [Int64.toInt_ofInt_of_le h1 h2]; exact h
-  · intro h
-    exact ⟨_, toIntOfBits?_eq.2 ⟨h, u.le_toInt, u.toInt_lt⟩, Int64.ofInt_toInt u⟩
+    obtain ⟨h1, h2, h3⟩ := toIntOfBits?_eq.1 hi
+    rw [hf i h2 h3]; exact h1
+  · intro h; exact ⟨_, toIntOfBits?_eq.2 ⟨h, hr x⟩, hg x⟩
+
+/-! Each conversion gives exactly the number, and fails exactly if the number is none of the type. -/
+
+theorem toUInt8?_eq {n : JsonNumber} {u : UInt8} : n.toUInt8? = some u ↔ n.decimal.toRat = u.toNat :=
+  toNatOfBits?_map UInt8.toNat_lt (fun _ => UInt8.ofNat_toNat) fun _ h => UInt8.toNat_ofNat_of_lt' h
+
+theorem toUInt16?_eq {n : JsonNumber} {u : UInt16} : n.toUInt16? = some u ↔ n.decimal.toRat = u.toNat :=
+  toNatOfBits?_map UInt16.toNat_lt (fun _ => UInt16.ofNat_toNat) fun _ h => UInt16.toNat_ofNat_of_lt' h
+
+theorem toUInt32?_eq {n : JsonNumber} {u : UInt32} : n.toUInt32? = some u ↔ n.decimal.toRat = u.toNat :=
+  toNatOfBits?_map UInt32.toNat_lt (fun _ => UInt32.ofNat_toNat) fun _ h => UInt32.toNat_ofNat_of_lt' h
+
+theorem toUInt64?_eq {n : JsonNumber} {u : UInt64} : n.toUInt64? = some u ↔ n.decimal.toRat = u.toNat :=
+  toNatOfBits?_map UInt64.toNat_lt (fun _ => UInt64.ofNat_toNat) fun _ h => UInt64.toNat_ofNat_of_lt' h
+
+theorem toUSize?_eq {n : JsonNumber} {u : USize} : n.toUSize? = some u ↔ n.decimal.toRat = u.toNat :=
+  toNatOfBits?_map USize.toNat_lt_two_pow_numBits (fun _ => USize.ofNat_toNat) fun _ h => USize.toNat_ofNat_of_lt' h
+
+theorem toInt8?_eq {n : JsonNumber} {u : Int8} : n.toInt8? = some u ↔ n.decimal.toRat = u.toInt :=
+  toIntOfBits?_map (fun u => ⟨u.le_toInt, u.toInt_lt⟩) Int8.ofInt_toInt fun _ h h' => Int8.toInt_ofInt_of_le h h'
+
+theorem toInt16?_eq {n : JsonNumber} {u : Int16} : n.toInt16? = some u ↔ n.decimal.toRat = u.toInt :=
+  toIntOfBits?_map (fun u => ⟨u.le_toInt, u.toInt_lt⟩) Int16.ofInt_toInt fun _ h h' => Int16.toInt_ofInt_of_le h h'
+
+theorem toInt32?_eq {n : JsonNumber} {u : Int32} : n.toInt32? = some u ↔ n.decimal.toRat = u.toInt :=
+  toIntOfBits?_map (fun u => ⟨u.le_toInt, u.toInt_lt⟩) Int32.ofInt_toInt fun _ h h' => Int32.toInt_ofInt_of_le h h'
+
+theorem toInt64?_eq {n : JsonNumber} {u : Int64} : n.toInt64? = some u ↔ n.decimal.toRat = u.toInt :=
+  toIntOfBits?_map (fun u => ⟨u.le_toInt, u.toInt_lt⟩) Int64.ofInt_toInt fun _ h h' => Int64.toInt_ofInt_of_le h h'
+
+theorem toISize?_eq {n : JsonNumber} {u : ISize} : n.toISize? = some u ↔ n.decimal.toRat = u.toInt :=
+  toIntOfBits?_map (fun u => ⟨u.two_pow_numBits_le_toInt, u.toInt_lt_two_pow_numBits⟩) ISize.ofInt_toInt
+    fun _ h h' => ISize.toInt_ofInt_of_two_pow_numBits_le h h'
 
 end JsonLib.JsonNumber

@@ -157,14 +157,44 @@ def toIntOfBits? (n : JsonNumber) (bits : Nat) : Option Int :=
     let i := n.signed * 10 ^ n.exp.toNat
     if -2 ^ bits ≤ i ∧ i < 2 ^ bits then some i else none
 
-/-- The number as a `UInt64`, if it is an integer from 0 to 2^64 - 1. No large power is computed, so no limit is needed. -/
-def toUInt64? (n : JsonNumber) : Option UInt64 :=
-  match n.toIntOfBits? 64 with
-  | some (.ofNat k) => some (.ofNat k)
+/-- The number as a natural number under `2^bits`. No large power is computed. -/
+def toNatOfBits? (n : JsonNumber) (bits : Nat) : Option Nat :=
+  match n.toIntOfBits? bits with
+  | some (.ofNat k) => some k
   | _ => none
+
+/-! The fixed-size integers: the number, if it is an integer in the range of the type. No large power is computed, so no
+limit is needed. -/
+
+/-- The number as a `UInt8`, if it is an integer from 0 to 2^8 - 1. -/
+def toUInt8? (n : JsonNumber) : Option UInt8 := (n.toNatOfBits? 8).map .ofNat
+
+/-- The number as a `UInt16`, if it is an integer from 0 to 2^16 - 1. -/
+def toUInt16? (n : JsonNumber) : Option UInt16 := (n.toNatOfBits? 16).map .ofNat
+
+/-- The number as a `UInt32`, if it is an integer from 0 to 2^32 - 1. -/
+def toUInt32? (n : JsonNumber) : Option UInt32 := (n.toNatOfBits? 32).map .ofNat
+
+/-- The number as a `UInt64`, if it is an integer from 0 to 2^64 - 1. -/
+def toUInt64? (n : JsonNumber) : Option UInt64 := (n.toNatOfBits? 64).map .ofNat
+
+/-- The number as a `USize`, if it is an integer in its range, which depends on the machine. -/
+def toUSize? (n : JsonNumber) : Option USize := (n.toNatOfBits? System.Platform.numBits).map .ofNat
+
+/-- The number as an `Int8`, if it is an integer from -2^7 to 2^7 - 1. -/
+def toInt8? (n : JsonNumber) : Option Int8 := (n.toIntOfBits? 7).map .ofInt
+
+/-- The number as an `Int16`, if it is an integer from -2^15 to 2^15 - 1. -/
+def toInt16? (n : JsonNumber) : Option Int16 := (n.toIntOfBits? 15).map .ofInt
+
+/-- The number as an `Int32`, if it is an integer from -2^31 to 2^31 - 1. -/
+def toInt32? (n : JsonNumber) : Option Int32 := (n.toIntOfBits? 31).map .ofInt
 
 /-- The number as an `Int64`, if it is an integer from -2^63 to 2^63 - 1. -/
 def toInt64? (n : JsonNumber) : Option Int64 := (n.toIntOfBits? 63).map .ofInt
+
+/-- The number as an `ISize`, if it is an integer in its range, which depends on the machine. -/
+def toISize? (n : JsonNumber) : Option ISize := (n.toIntOfBits? (System.Platform.numBits - 1)).map .ofInt
 
 end JsonNumber
 

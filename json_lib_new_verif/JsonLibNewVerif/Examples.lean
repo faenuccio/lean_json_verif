@@ -84,6 +84,42 @@ def tree (s : String) (o : ReadOptions := {}) : String :=
 #guard !(Doc.parseString "{\"\\ud800\":1,\"\\udc00\":2}"
   { repeatedNames := .reject, loneSurrogates := .replace }).isOk
 
+/-! ## Members, and `for` -/
+
+/-- The names and the texts of the values, as `members?` gives them. -/
+def members (s : String) (o : ReadOptions := {}) : String :=
+  match Doc.parseString s o with
+  | .ok d => match d.root.members? with
+    | .ok ms => " ".intercalate (ms.toList.map fun (k, v) => k ++ "=" ++ String.fromUTF8! v.source)
+    | .error e => toString e
+  | .error e => toString e
+
+#guard members "{\"b\":1,\"a\":[2],\"\\u0062\":3,\"c\":4}" = "b=3 a=[2] c=4"
+#guard members "{\"b\":1,\"a\":[2],\"\\u0062\":3}" { repeatedNames := .keepFirst } = "b=1 a=[2]"
+#guard members "{\"b\":1,\"a\":2,\"b\":3}" { repeatedNames := .keepAll } = "line 1, column 14: repeated name \"b\""
+#guard members "{\"b\":1,\"\\ud800\":2}" = "line 1, column 8: lone surrogate"
+#guard members "{\"\\ud800\":1,\"\\udc00\":2}" { loneSurrogates := .replace } = "\uFFFD=2"
+#guard members "{}" = "" && members "[]" = "line 1, column 1: expected object, found array"
+
+/-- The numbers before the first 0. -/
+def untilZero (s : String) : Option (List Int) := do
+  let d ← (Doc.parseString s).toOption
+  let before : d.Decode (List Int) := do
+    let mut xs := []
+    for n in d.root do
+      let x ← n.int?
+      if x = 5 then continue
+      if x = 0 then break
+      xs := x :: xs
+    return xs.reverse
+  before.run.toOption
+
+#guard untilZero "[3,5,1,0,[]]" = some [3, 1] && untilZero "[3,[],0]" = none && untilZero "[]" = some [] && untilZero "{}" = none
+
+#guard (JsonNumber.ofInt 255).toUInt8? = some 255 && (JsonNumber.ofInt 256).toUInt8? = none && (JsonNumber.ofInt (-1)).toUInt8? = none
+#guard (JsonNumber.ofInt (-128)).toInt8? = some (-128) && (JsonNumber.ofInt 128).toInt8? = none
+#guard (JsonNumber.make false 1 1000000000000).toUSize? = none && (JsonNumber.make false 5 (-1)).toInt16? = none
+
 /-! ## Errors of syntax -/
 
 #guard tree "[1,\n 2 3]" = "line 2, column 4: expected ',' or ']', found '3'"
