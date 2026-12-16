@@ -493,6 +493,7 @@ theorem numWithDecimals_complete {neg : Bool} {int fracPart frac after : List Ch
   unfold numWithDecimals
   rcases hfrac with ⟨rfl, rfl⟩ | ⟨rfl, hne, hdig⟩
   · have hn := nat_complete hint hafter
+    clear hafter
     cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append, List.append_nil] <;>
       vcgen (errorOnMissingSpec := false) [hn] <;>
       (all_goals (intros; simp_all))
@@ -504,6 +505,7 @@ theorem numWithDecimals_complete {neg : Bool} {int fracPart frac after : List Ch
       decide
     have hn := nat_complete hint hdotrest
     have hf := natNumDigits_complete hne hdig hafter
+    clear hafter hdotrest hdig
     cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append] <;>
       vcgen [hn, hf] <;>
       (all_goals (intros; simp_all))
@@ -623,6 +625,7 @@ theorem exponent_complete (value : JsonLib.JsonNumber) {expPart after : List Cha
           r =
             applyExp value exp⦄ := by
   have hafter' : ∀ c, after.head? = some c → ¬ IsDigit c := fun c hc => (hafter c hc).1
+  -- In each case `clear` removes what has been used: `simp_all` would try these hypotheses in every goal again.
   unfold exponent
   rcases hexp with ⟨rfl, rfl⟩ | hE
   · vcgen (errorOnMissingSpec := false)
@@ -638,19 +641,22 @@ theorem exponent_complete (value : JsonLib.JsonNumber) {expPart after : List Cha
       have hlim' : digitsVal (d :: ds') ≤ JsonLib.JsonNumber.maxExponent := by simpa using hlim (by omega)
       have hdm := IsDigit.ne_minus hd
       have hdp := IsDigit.ne_plus hd
-      rcases he with rfl | rfl <;> vcgen [hn] <;>
-        (all_goals (intros; simp_all [applyExp_shiftl]))
+      clear hafter hafter' hlim hds
+      vcgen [hn]
+      all_goals (intros; simp_all [applyExp_shiftl])
       all_goals first | omega | (exfalso; simp_all [eq_comm])
     | @plus e ds he hne hds =>
       have hn := natMaybeZero_complete hne hds hafter'
       have hlim' : digitsVal ds ≤ JsonLib.JsonNumber.maxExponent := by simpa using hlim (by omega)
-      rcases he with rfl | rfl <;> vcgen [hn] <;>
-        (all_goals (intros; simp_all [applyExp_shiftl]))
+      clear hafter hafter' hlim hds
+      vcgen [hn]
+      all_goals (intros; simp_all [applyExp_shiftl])
       all_goals first | omega | (exfalso; simp_all [eq_comm])
     | @minus e ds he hne hds =>
       have hn := natMaybeZero_complete hne hds hafter'
-      rcases he with rfl | rfl <;> vcgen [hn] <;>
-        (all_goals (intros; simp_all [applyExp_shiftr]))
+      clear hafter hafter' hlim hds
+      vcgen [hn]
+      all_goals (intros; simp_all [applyExp_shiftr])
       all_goals first | omega | (exfalso; simp_all [eq_comm])
 
 /-! ### `number = [ minus ] int [ frac ] [ exp ]` -/
