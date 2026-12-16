@@ -9,6 +9,7 @@ module
 
 public import JsonLibNewVerif.Describes
 public import JsonSpec.Proofs.Number
+public import JsonSpec.Proofs.Rfc8259
 
 public section
 
@@ -604,7 +605,7 @@ theorem stepString_inv {T B E : List Char} {p : List UInt8} {t₀ : List Nat} {t
         rw [pos, ← hq]; simp
       have hE : StringEntry (T ++ ('"' :: B ++ ['"'])) (8 * pos T + kString)
           (2 * ((utf8String (T ++ '"' :: B)).length + 1) + (decide ('\\' ∈ B)).toNat) us :=
-        ⟨T, _, [], by simp, hK, rfl, by rw [hm, hp]⟩
+        ⟨T, _, [], by simp, Rfc8259.matches_string_iff.2 hK, rfl, by rw [hm, hp]⟩
       rw [hq]
       cases nm with
       | true =>
@@ -765,7 +766,7 @@ theorem number_after {T x : List Char} {t₀ : List Nat} {t : Array Nat} {st : S
     (h : ValueAt T t₀ st) (hx : NumberAt s x) (hc : s.complete = true)
     (e : t.toList = t₀ ++ [8 * pos T + kNumber]) : AfterValue (T ++ x) (t.push (pos (T ++ x))).toList st := by
   obtain ⟨d, hd⟩ := hx.number hc
-  have := AfterValue.mk h (.number hd) ws_nil (by simpa using Entry.number (T₁ := T) (T₂ := []) t₀.length hd)
+  have := AfterValue.mk h (.number hd) ws_nil (by simpa using Entry.number (T₁ := T) (T₂ := []) t₀.length (Rfc8259.matches_number_iff.2 hd))
   simpa [e] using this
 
 theorem Inv.step {w : List UInt8} {s s' : State} (h : Inv w s) {b : UInt8}
@@ -925,19 +926,19 @@ theorem Inv.init : Inv [] .init := Inv.value (T := []) (t := #[]) (.top ws_nil)
 
 /-- **What the machine accepts is a JSON text, and the index describes it.** -/
 theorem run_sound {a : ByteArray} {t : Array Nat} (h : run a 0 .init = .ok t) :
-    ∃ T c, utf8String T = a.data.toList ∧ JsonText .none T c ∧ Entry T 0 t.toList c := by
+    ∃ T c, utf8String T = a.data.toList ∧ JsonText T c ∧ Entry T 0 t.toList c := by
   replace h : result a 0 .init = some t := by rw [result, h]; rfl
   rw [result_eq_feed a 0 _ (Nat.zero_le _), Option.bind_eq_some_iff] at h
   obtain ⟨s, hs, hf⟩ := h
   have hI := Inv.init.feed (by simpa using hs)
   simp only [List.nil_append] at hI
-  have key : ∀ {T : List Char} {t : List Nat}, AfterValue T t .nil → ∃ c, JsonText .none T c ∧ Entry T 0 t c := by
+  have key : ∀ {T : List Char} {t : List Nat}, AfterValue T t .nil → ∃ c, JsonText T c ∧ Entry T 0 t c := by
     intro T t h
     generalize hn : Stack.nil = st at h
     cases h with
     | @mk T V w t es _ c h hV hw he =>
       cases h with
-      | top h => exact ⟨c, ⟨T, V, w, h, hw, rfl, hV⟩, by simpa using he.append w⟩
+      | top h => exact ⟨c, jsonText_iff.2 ⟨T, V, w, h, hw, rfl, hV⟩, by simpa using he.append w⟩
       | element => cases hn
       | member h => cases h; cases hn
   have hlen : a.size = a.data.toList.length := Array.length_toList.symm

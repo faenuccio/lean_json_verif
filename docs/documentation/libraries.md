@@ -17,7 +17,7 @@ A verification has a subject, a standard, and a proof that the subject meets the
 library `JsonLib` is the subject: the types, the parser, the printers, the classes and the
 notation, written so that every recursive function has defining equations (`partial_fixpoint` and
 well-founded recursion in place of `partial`). The package `JsonSpec` is the standard: the
-grammar of RFC 8259 as relations between texts and what they say, the values and the policies
+grammar of RFC 8259 with the meaning of each rule beside it, the values and the policies
 that make them of it, the equivalences, and the reference checker with the proofs that it is
 sound and complete. The package `JsonLibVerif` is the proof: the theorems relating the two. The
 packages make the separation enforceable rather than merely conventional. `JsonSpec` requires
@@ -99,9 +99,10 @@ that a project reusing it meets no clash of names.
 
 In sum, the import relation is a small directed graph. `JsonLib` points to nothing in the
 repository. Within `JsonSpec`, the definitions (`JsonSpec.Spec`) point to nothing else; the checker
-(`JsonSpec.Checker.*`) and the definitions beside the specification (`JsonSpec.Related.*`) point to them,
-the proofs (`JsonSpec.Proofs.*`) to all three, `JsonSpec.Theorems` to the proofs, and `JsonSpec.Tests` to
-the definitions and the proofs; nothing in the package
+(`JsonSpec.Checker.*`), the definitions beside the specification (`JsonSpec.Related.*`) and the relations used in
+proofs (`JsonSpec.Relations.*`) point to them, and the checker and one file of `JsonSpec.Related` also to the
+relations; the proofs (`JsonSpec.Proofs.*`) point to all four, `JsonSpec.Theorems` to the proofs, and
+`JsonSpec.Tests` to the definitions and the proofs; nothing in the package
 points to `JsonSpec.Tests`. Within `JsonLibVerif`, `JsonLibVerif.Definitions` points to the library, to the
 definitions of the specification and to one function of its checker; `JsonLibVerif.Theorems` and the proofs
 beneath it (`JsonLibVerif.Proofs.*`) point to these and to the proofs of the specification; and

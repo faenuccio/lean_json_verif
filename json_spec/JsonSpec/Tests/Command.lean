@@ -13,11 +13,11 @@ always compiles everything).
 
 For a file `<name>.json` with bytes `bs`, the theorem `JsonSpec.Tests.<name>` states
 
-* `JsonSpec.IsJsonBytes JsonSpec.Limits.none bs`, or its negation, according to the expectation: the
+* `JsonSpec.IsJsonBytes bs`, or its negation, according to the expectation: the
   bytes are the encoding in UTF-8 (the 8-bit Unicode Transformation Format) of a text of the grammar of
   the RFC, without limits on numbers;
 * and, for the implementation-defined files with an expectation for the strict reading, the theorem
-  `JsonSpec.Tests.<name>_strict` states `∃ v, JsonSpec.StrictBytes JsonSpec.Limits.none bs v`
+  `JsonSpec.Tests.<name>_strict` states `∃ v, JsonSpec.StrictBytes bs v`
   (the bytes have a value under the policy that rejects lone surrogates and repeated names) or its
   negation.
 
@@ -83,13 +83,13 @@ def resolveDir (dir : String) : CommandElabM System.FilePath := do
 
 /-- The statement that the bytes are (or are not) a JSON text. -/
 def validStatement (lit : TSyntax `term) (expected : Bool) : CommandElabM (TSyntax `term) :=
-  if expected then `(JsonSpec.IsJsonBytes JsonSpec.Limits.none $lit)
-  else `(¬ JsonSpec.IsJsonBytes JsonSpec.Limits.none $lit)
+  if expected then `(JsonSpec.IsJsonBytes $lit)
+  else `(¬ JsonSpec.IsJsonBytes $lit)
 
 /-- The statement that the bytes have (or have not) a value in the strict reading. -/
 def strictStatement (lit : TSyntax `term) (expected : Bool) : CommandElabM (TSyntax `term) :=
-  if expected then `(∃ v, JsonSpec.StrictBytes JsonSpec.Limits.none $lit v)
-  else `(¬ ∃ v, JsonSpec.StrictBytes JsonSpec.Limits.none $lit v)
+  if expected then `(∃ v, JsonSpec.StrictBytes $lit v)
+  else `(¬ ∃ v, JsonSpec.StrictBytes $lit v)
 
 /-- The largest file for which a theorem is generated. The statements are proved by `decide`,
 which evaluates `JsonSpec.checkBytes` in the kernel; the cost grows with the length of the file, and
@@ -257,11 +257,11 @@ def elabJsonSpecTests : CommandElab
     elabCommand (← `(
       /-- The expectation holds for every entry of the corpus list. -/
       theorem $allCasesId : ∀ p ∈ $corpusId,
-          (JsonSpec.IsJsonBytes JsonSpec.Limits.none p.2.1 ↔ p.2.2 = true) := $proof))
+          (JsonSpec.IsJsonBytes p.2.1 ↔ p.2.2 = true) := $proof))
     elabCommand (← `(
       /-- The expectation holds for every entry of the strict corpus list. -/
       theorem $allCasesStrictId : ∀ p ∈ $strictCorpusId,
-          ((∃ v, JsonSpec.StrictBytes JsonSpec.Limits.none p.2.1 v) ↔ p.2.2 = true) :=
+          ((∃ v, JsonSpec.StrictBytes p.2.1 v) ↔ p.2.2 = true) :=
         $proof))
     let partMsg :=
       if heavy then m!" (files set apart as heavy: {cases.size})"

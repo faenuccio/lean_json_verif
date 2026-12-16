@@ -182,7 +182,7 @@ def judged(data: bytes) -> Case:
         expect = "accept" if lean.check(data).accepted else "reject"
     except ServerDied:
         expect = "implementation-defined"  # the checker itself gave up
-    return Case(data, features(data), expect, "JsonSpec.evaluate implPolicy implLimits", "random")
+    return Case(data, features(data), expect, "JsonSpec.evaluate implPolicy implNumberLimits", "random")
 
 
 SOURCES = ["seeds", "corpus", "random"]

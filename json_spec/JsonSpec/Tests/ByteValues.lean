@@ -32,31 +32,31 @@ open Values (int str arr obj)
 /-! ## Notation -/
 
 /-- The bytes say `c`, and nothing else. -/
-def SaysBytes (bs : List UInt8) (c : Content) : Prop := ∀ c', JsonBytes Limits.none bs c' ↔ c' = c
+def SaysBytes (bs : List UInt8) (c : Content) : Prop := ∀ c', JsonBytes bs c' ↔ c' = c
 
 /-- The bytes have the value `v` under every policy, and no other. -/
-def Denotes (bs : List UInt8) (v : Value) : Prop := ∀ p v', HasValueBytes p Limits.none bs v' ↔ v' = v
+def Denotes (bs : List UInt8) (v : Value) : Prop := ∀ p v', HasValueBytes p bs v' ↔ v' = v
 
 @[inherit_doc] scoped infix:50 " ⟹ " => Denotes
 
 /-- The bytes are not a JSON text. -/
-abbrev NotJsonBytes (bs : List UInt8) : Prop := ¬ IsJsonBytes Limits.none bs
+abbrev NotJsonBytes (bs : List UInt8) : Prop := ¬ IsJsonBytes bs
 
 /-- A parser that ignores a byte order mark reads `c`, and nothing else. -/
 def IgnoringMark (bs : List UInt8) (c : Content) : Prop :=
-  ∀ c', JsonBytesIgnoringMark Limits.none bs c' ↔ c' = c
+  ∀ c', JsonBytesIgnoringMark bs c' ↔ c' = c
 
-theorem says {bs : List UInt8} {c : Content} (h : checkBytes Limits.none bs = some c) :
+theorem says {bs : List UInt8} {c : Content} (h : checkBytes bs = some c) :
     SaysBytes bs c := fun _ =>
   ⟨fun h' => h'.unique (checkBytes_iff.mp h), fun e => e ▸ checkBytes_iff.mp h⟩
 
-theorem denotes {bs : List UInt8} {v : Value} (h : evaluateBytes .strict Limits.none bs = some v) :
+theorem denotes {bs : List UInt8} {v : Value} (h : evaluateBytes .strict bs = some v) :
     bs ⟹ v := fun p _ =>
   have hv := StrictBytes.hasValueBytes (evaluateBytes_iff.mp h) p
   ⟨fun h' => h'.unique hv, fun e => e ▸ hv⟩
 
 theorem ignoringMark {bs : List UInt8} {c : Content}
-    (h : checkBytesIgnoringMark Limits.none bs = some c) : IgnoringMark bs c := fun _ =>
+    (h : checkBytesIgnoringMark bs = some c) : IgnoringMark bs c := fun _ =>
   ⟨fun h' => h'.unique (checkBytesIgnoringMark_iff.mp h), fun e => e ▸ checkBytesIgnoringMark_iff.mp h⟩
 
 /-- A string of one character, given by its number. -/
@@ -140,15 +140,15 @@ example : NotJsonBytes [0xEF, 0xBB, 0xBF, 0x7B, 0x7D] := by decide
 example : IgnoringMark [0xEF, 0xBB, 0xBF, 0x7B, 0x7D] (.object []) := ignoringMark rfl
 example : IgnoringMark [0x7B, 0x7D] (.object []) := ignoringMark rfl
 -- Two marks, a mark after whitespace, at the end, alone, or incomplete, are not ignored.
-example : ¬ ∃ c, JsonBytesIgnoringMark .none [0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF, 0x7B, 0x7D] c := by
+example : ¬ ∃ c, JsonBytesIgnoringMark [0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF, 0x7B, 0x7D] c := by
   decide
-example : ¬ ∃ c, JsonBytesIgnoringMark .none [0x20, 0xEF, 0xBB, 0xBF, 0x7B, 0x7D] c := by decide
-example : ¬ ∃ c, JsonBytesIgnoringMark .none [0x7B, 0x7D, 0xEF, 0xBB, 0xBF] c := by decide
-example : ¬ ∃ c, JsonBytesIgnoringMark .none [0xEF, 0xBB, 0xBF] c := by decide
-example : ¬ ∃ c, JsonBytesIgnoringMark .none [0xEF, 0xBB, 0x7B, 0x7D] c := by decide
+example : ¬ ∃ c, JsonBytesIgnoringMark [0x20, 0xEF, 0xBB, 0xBF, 0x7B, 0x7D] c := by decide
+example : ¬ ∃ c, JsonBytesIgnoringMark [0x7B, 0x7D, 0xEF, 0xBB, 0xBF] c := by decide
+example : ¬ ∃ c, JsonBytesIgnoringMark [0xEF, 0xBB, 0xBF] c := by decide
+example : ¬ ∃ c, JsonBytesIgnoringMark [0xEF, 0xBB, 0x7B, 0x7D] c := by decide
 -- The mark of UTF-16, in either byte order, is not ignored either.
-example : ¬ ∃ c, JsonBytesIgnoringMark .none [0xFE, 0xFF, 0x7B, 0x7D] c := by decide
-example : ¬ ∃ c, JsonBytesIgnoringMark .none [0xFF, 0xFE, 0x7B, 0x7D] c := by decide
+example : ¬ ∃ c, JsonBytesIgnoringMark [0xFE, 0xFF, 0x7B, 0x7D] c := by decide
+example : ¬ ∃ c, JsonBytesIgnoringMark [0xFF, 0xFE, 0x7B, 0x7D] c := by decide
 -- Inside a string U+FEFF is a character like any other.
 example : [0x22, 0xEF, 0xBB, 0xBF, 0x22] ⟹ str ['\uFEFF'] := denotes rfl
 

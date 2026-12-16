@@ -31,12 +31,12 @@ def decodeUtf8 (bs : List UInt8) : Option (List Char) :=
   let cs := String.Internal.utf8DecodeList bs
   if utf8String cs = bs then some cs else none
 
-/-- What a sequence of bytes says, or `none` if it is not a JSON text in UTF-8 within the limits. -/
-def checkBytes (L : Limits) (bs : List UInt8) : Option Content := (decodeUtf8 bs).bind (check L)
+/-- What a sequence of bytes says, or `none` if it is not a JSON text in UTF-8. -/
+def checkBytes (bs : List UInt8) : Option Content := (decodeUtf8 bs).bind (check NumberLimits.none)
 
 /-- The value of a sequence of bytes under a policy, or `none` if it has none. -/
-def evaluateBytes (p : Policy) (L : Limits) (bs : List UInt8) : Option Value :=
-  (checkBytes L bs).bind (·.value? p)
+def evaluateBytes (p : Policy) (bs : List UInt8) : Option Value :=
+  (checkBytes bs).bind (·.value? p)
 
 /-- The bytes after a byte order mark, if there is one at the beginning, and otherwise all of them. -/
 def dropMark : List UInt8 → List UInt8
@@ -44,6 +44,6 @@ def dropMark : List UInt8 → List UInt8
   | bs => bs
 
 /-- What a sequence of bytes says to a parser that ignores a byte order mark. -/
-def checkBytesIgnoringMark (L : Limits) (bs : List UInt8) : Option Content := checkBytes L (dropMark bs)
+def checkBytesIgnoringMark (bs : List UInt8) : Option Content := checkBytes (dropMark bs)
 
 end JsonSpec

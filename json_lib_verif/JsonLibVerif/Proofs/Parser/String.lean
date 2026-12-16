@@ -7,7 +7,7 @@ consumes, and returns the accumulated text. A character is copied verbatim when 
 U+0020, and a reverse solidus starts an escape, read by the parser's `escapedChar` (which in
 turn uses `hexChar` and `finishSurrogatePair`). Raw control characters below U+0020 are rejected.
 
-This file verifies `strCore` against `JsonSpec.CharsText` (RFC 8259 §7, see `JsonSpec.Spec.Chars`), in the
+This file verifies `strCore` against `JsonSpec.CharsText` (RFC 8259 §7, see `JsonSpec.Relations.Chars`), in the
 two directions:
 
 * soundness (`strCore_sound`, `str_sound`): whatever `str` accepts is the inside of a `string`

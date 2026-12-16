@@ -72,7 +72,7 @@ def strictCorpus : List (String × List UInt8 × Bool) :=
 
 /-- The expectation holds for every entry of `JsonSpec.Tests.corpus`. -/
 theorem all_cases : ∀ p ∈ corpus,
-    (JsonSpec.IsJsonBytes JsonSpec.Limits.none p.2.1 ↔ p.2.2 = true) := by
+    (JsonSpec.IsJsonBytes p.2.1 ↔ p.2.2 = true) := by
   intro p hp
   simp only [corpus, List.mem_append] at hp
   rcases hp with hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp
@@ -95,7 +95,7 @@ theorem all_cases : ∀ p ∈ corpus,
 
 /-- The expectation holds for every entry of `JsonSpec.Tests.strictCorpus`. -/
 theorem all_cases_strict : ∀ p ∈ strictCorpus,
-    ((∃ v, JsonSpec.StrictBytes JsonSpec.Limits.none p.2.1 v) ↔ p.2.2 = true) := by
+    ((∃ v, JsonSpec.StrictBytes p.2.1 v) ↔ p.2.2 = true) := by
   intro p hp
   simp only [strictCorpus, List.mem_append] at hp
   rcases hp with hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp

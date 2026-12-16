@@ -11,7 +11,7 @@ escapes, writes the other control characters (below U+0020) as `\uXXXX` escapes,
 other character.
 
 This file proves that the text written by `renderString` is a `string` production of the grammar of
-RFC 8259 (`StringText`, see `JsonSpec.Spec.Chars`) denoting the code units of `s`
+RFC 8259 (`StringText`, see `JsonSpec.Relations.Chars`) denoting the code units of `s`
 (`renderString_stringText`), and gives the exact text (`toList_renderString`).
 
 The proof has two halves.

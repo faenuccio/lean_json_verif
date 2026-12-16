@@ -4,14 +4,17 @@
 Each theorem is stated again below, as an `example` whose proof is the theorem itself, so that this file
 declares nothing and Lean checks that what is written here is what has been proved. The proofs are in
 `JsonSpec/Proofs/`. The statements use the definitions of `JsonSpec.Spec`, and where it is said those of
-`JsonSpec.Related` and of the checker, `JsonSpec.Checker.Decide` and `JsonSpec.Checker.Bytes`.
+`JsonSpec.Related`. Those about the checker (`JsonSpec.Checker.Decide`, `JsonSpec.Checker.Bytes` and
+`JsonSpec.Checker.Conformance`) and `jsonTextWithin_iff`, which compares the specification with the relations used
+in proofs, also use `JsonSpec.Relations`: the limits `NumberLimits`, and the relation `JsonTextWithin`.
 
 None of these theorems has to be read in order to know what the specification says. They are evidence that
 it says what was intended.
 -/
 module
 
-public import JsonSpec.Proofs.AbnfEquiv
+public import JsonSpec.Proofs.Rfc8259
+public import JsonSpec.Proofs.Texts
 public import JsonSpec.Proofs.Properties
 public import JsonSpec.Proofs.Bytes
 public import JsonSpec.Proofs.Interoperability
@@ -27,28 +30,23 @@ namespace JsonSpec
 
 /-! ## The texts are those of the RFC -/
 
-/-- `isJsonText_iff_abnf`. The JSON texts without limits are exactly the texts of the grammar of RFC 8259,
-transcribed in `JsonSpec.Related.Abnf`. -/
+/-- `isJsonText_iff_abnf`. The JSON texts are exactly the texts of the grammar of RFC 8259 as it is transcribed
+without meanings in `JsonSpec.Related.Abnf`. So the meanings beside the rules, and the two forms that are added to
+the notation for them, do not change which texts are admitted. -/
 example {cs : List Char} :
-    IsJsonText Limits.none cs ↔ Abnf.Matches (.rule .«JSON-text») cs :=
+    IsJsonText cs ↔ Abnf.Matches (.rule .«JSON-text») cs :=
   isJsonText_iff_abnf
-
-/-- `JsonText.of_limits`. Limits only exclude texts: a JSON text within any limits is a JSON text without
-limits, and says the same. -/
-example {L : Limits} {cs : List Char} {c : Content} (h : JsonText L cs c) :
-    JsonText Limits.none cs c :=
-  h.of_limits
 
 /-! ## Every text has one meaning -/
 
-/-- `JsonText.unique`. A text says one thing, whatever the limits. -/
-example {L L' : Limits} {cs : List Char} {c c' : Content} (h : JsonText L cs c)
-    (h' : JsonText L' cs c') : c = c' :=
+/-- `JsonText.unique`. A text says one thing. -/
+example {cs : List Char} {c c' : Content} (h : JsonText cs c) (h' : JsonText cs c') : c = c' :=
   h.unique h'
 
-/-- `Content.exists_jsonText`. Every content is said by some text. -/
-example (L : Limits) (c : Content) : ∃ cs, JsonText L cs c :=
-  c.exists_jsonText L
+/-- `Content.exists_jsonText`. Every content is said by some text, also if the way in which numbers may be
+written is limited (`Content.exists_jsonText_within`). -/
+example (c : Content) : ∃ cs, JsonText cs c :=
+  c.exists_jsonText
 
 /-- `Decimal.toRat_inj`. Decimals that denote the same number are equal, so that `1.0` and `1` say the same
 content. -/
@@ -58,29 +56,27 @@ example {a b : Decimal} : a.toRat = b.toRat ↔ a = b :=
 /-! ## Values under a policy -/
 
 /-- `HasValue.unique`. Under each policy a text has at most one value. -/
-example {p : Policy} {L L' : Limits} {cs : List Char} {v v' : Value}
-    (h : HasValue p L cs v) (h' : HasValue p L' cs v') : v = v' :=
+example {p : Policy} {cs : List Char} {v v' : Value} (h : HasValue p cs v) (h' : HasValue p cs v') : v = v' :=
   h.unique h'
 
 /-- `exists_hasValue_iff`. Under any policy the values that texts have are those in which the names within
 each object are distinct. -/
-example (p : Policy) (L : Limits) (v : Value) : (∃ cs, HasValue p L cs v) ↔ v.NamesDistinct :=
-  exists_hasValue_iff p L v
+example (p : Policy) (v : Value) : (∃ cs, HasValue p cs v) ↔ v.NamesDistinct :=
+  exists_hasValue_iff p v
 
 /-- `isJsonText_iff_exists_hasValue`. A policy that rejects nothing gives a value to every JSON text. -/
-example {p : Policy} (hs : p.loneSurrogates ≠ .reject) (hn : p.repeatedNames ≠ .reject) {L : Limits}
-    {cs : List Char} : IsJsonText L cs ↔ ∃ v, HasValue p L cs v :=
+example {p : Policy} (hs : p.loneSurrogates ≠ .reject) (hn : p.repeatedNames ≠ .reject)
+    {cs : List Char} : IsJsonText cs ↔ ∃ v, HasValue p cs v :=
   isJsonText_iff_exists_hasValue hs hn
 
 /-- `StrictText.hasValue`. On a text that has a value in the strict reading all policies agree. -/
-example {L : Limits} {cs : List Char} {v : Value} (h : StrictText L cs v) (p : Policy) :
-    HasValue p L cs v :=
+example {cs : List Char} {v : Value} (h : StrictText cs v) (p : Policy) : HasValue p cs v :=
   h.hasValue p
 
 /-- `strictText_iff`. The strict reading without reference to a policy; `Value.NamesDistinct` is
 defined in `JsonSpec.Related.StrictReading`. -/
-example {L : Limits} {cs : List Char} {v : Value} :
-    StrictText L cs v ↔ JsonText L cs v.content ∧ v.NamesDistinct :=
+example {cs : List Char} {v : Value} :
+    StrictText cs v ↔ JsonText cs v.content ∧ v.NamesDistinct :=
   strictText_iff
 
 /-- `Value.equiv_of_perm`. The order of the members of an object is immaterial. -/
@@ -94,53 +90,63 @@ example {ms ms' : List (List Char × Value)} (h : (names ms).Nodup) (hp : ms.Per
 
 /-- `unescaped_iff`. A character may stand for itself in a string exactly when the RFC does not say that it
 must be escaped. -/
-example (c : Char) (us : List UInt16) : CharsText [c] us ↔ ¬ MustBeEscaped c ∧ us = utf16 c :=
+example (c : Char) (us : List UInt16) :
+    Rfc8259.Matches .string ['"', c, '"'] us ↔ ¬ MustBeEscaped c ∧ us = utf16 c :=
   unescaped_iff c us
 
-/-- `unicodeEscape_exists`, `UnicodeEscape.charsText_iff`. "Any character may be escaped": every character
+/-- `unicodeEscape_exists`, `UnicodeEscape.matches_string_iff`. "Any character may be escaped": every character
 has an escape by its code, which stands for it and for nothing else. -/
 example (c : Char) :
     (∃ cs, UnicodeEscape cs c) ∧
-      ∀ {cs : List Char}, UnicodeEscape cs c → ∀ {us : List UInt16}, CharsText cs us ↔ us = utf16 c :=
-  ⟨unicodeEscape_exists c, fun h => h.charsText_iff⟩
+      ∀ {cs : List Char}, UnicodeEscape cs c →
+        ∀ {us : List UInt16}, Rfc8259.Matches .string ('"' :: cs ++ ['"']) us ↔ us = utf16 c :=
+  ⟨unicodeEscape_exists c, fun h => h.matches_string_iff⟩
 
 /-! ## The checker is right
 
-The functions `check` and `evaluate` are defined in `JsonSpec.Checker.Decide`. By these two theorems their
-definitions need not be read. Validity is therefore decidable (`decidableIsJsonText`,
+The functions `check` and `evaluate` are defined in `JsonSpec.Checker.Decide`. By these theorems their
+definitions need not be read. They can also be given limits on the way in which numbers are written
+(`NumberLimits`); `NumberLimits.none` are no limits. Validity is therefore decidable (`decidableIsJsonText`,
 `decidableExistsHasValue`), and `by decide` settles a concrete text. -/
 
 /-- `check_iff`. The checker computes what a text says. -/
-example {L : Limits} {cs : List Char} {c : Content} : check L cs = some c ↔ JsonText L cs c :=
+example {cs : List Char} {c : Content} : check NumberLimits.none cs = some c ↔ JsonText cs c :=
   check_iff
 
 /-- `evaluate_iff`. With a policy it computes the value of the text. -/
-example {p : Policy} {L : Limits} {cs : List Char} {v : Value} :
-    evaluate p L cs = some v ↔ HasValue p L cs v :=
+example {p : Policy} {cs : List Char} {v : Value} :
+    evaluate p NumberLimits.none cs = some v ↔ HasValue p cs v :=
   evaluate_iff
+
+/-- `check_within_iff`, `evaluate_within_iff`, with `jsonTextWithin_iff`, `hasValueWithin_iff`. With limits on
+numbers the two functions compute the same for the texts within them, and give nothing for the others. -/
+example {L : NumberLimits} {cs : List Char} :
+    (∀ {c : Content}, check L cs = some c ↔ JsonText cs c ∧ L.toLimits.Admits cs c) ∧
+      ∀ {p : Policy} {v : Value}, evaluate p L cs = some v ↔
+        ∃ c, JsonText cs c ∧ L.toLimits.Admits cs c ∧ c.value? p = some v :=
+  ⟨check_within_iff.trans jsonTextWithin_iff, evaluate_within_iff.trans hasValueWithin_iff⟩
 
 /-! ## Bytes (§8.1)
 
 The encoding in UTF-8, the 8-bit Unicode Transformation Format. -/
 
 /-- `JsonBytes.unique`. A sequence of bytes says at most one thing. -/
-example {L L' : Limits} {bs : List UInt8} {c c' : Content} (h : JsonBytes L bs c)
-    (h' : JsonBytes L' bs c') : c = c' :=
+example {bs : List UInt8} {c c' : Content} (h : JsonBytes bs c) (h' : JsonBytes bs c') : c = c' :=
   h.unique h'
 
 /-- `HasValueBytes.unique`. Under each policy it has at most one value. -/
-example {p : Policy} {L L' : Limits} {bs : List UInt8} {v v' : Value} (h : HasValueBytes p L bs v)
-    (h' : HasValueBytes p L' bs v') : v = v' :=
+example {p : Policy} {bs : List UInt8} {v v' : Value} (h : HasValueBytes p bs v)
+    (h' : HasValueBytes p bs v') : v = v' :=
   h.unique h'
 
 /-- `jsonBytes_utf8String`. The encoding of a text says what the text says. -/
-example {L : Limits} {cs : List Char} {c : Content} : JsonBytes L (utf8String cs) c ↔ JsonText L cs c :=
+example {cs : List Char} {c : Content} : JsonBytes (utf8String cs) c ↔ JsonText cs c :=
   jsonBytes_utf8String
 
 /-- `jsonBytes_iff_fromUTF8?`. A byte array says what the string says that Lean's `String.fromUTF8?` makes of
 it, and nothing if there is no such string. -/
-example {L : Limits} {b : ByteArray} {c : Content} :
-    JsonBytes L b.data.toList c ↔ ∃ s, String.fromUTF8? b = some s ∧ JsonText L s.toList c :=
+example {b : ByteArray} {c : Content} :
+    JsonBytes b.data.toList c ↔ ∃ s, String.fromUTF8? b = some s ∧ JsonText s.toList c :=
   jsonBytes_iff_fromUTF8?
 
 /-- `Rfc3629.utf8Octets_iff`. The bytes that encode some characters are those of the grammar of RFC 3629 §4,
@@ -149,20 +155,20 @@ example {bs : List UInt8} : Rfc3629.Utf8Octets bs ↔ ∃ cs, utf8String cs = bs
   Rfc3629.utf8Octets_iff
 
 /-- `not_isJsonBytes_byteOrderMark_append`. No JSON text begins with a byte order mark. -/
-example {L : Limits} {bs : List UInt8} : ¬ IsJsonBytes L (byteOrderMark ++ bs) :=
+example {bs : List UInt8} : ¬ IsJsonBytes (byteOrderMark ++ bs) :=
   not_isJsonBytes_byteOrderMark_append
 
 /-- `JsonBytesIgnoringMark.unique`. To a parser that ignores the mark, bytes say at most one thing as well. -/
-example {L L' : Limits} {bs : List UInt8} {c c' : Content} (h : JsonBytesIgnoringMark L bs c)
-    (h' : JsonBytesIgnoringMark L' bs c') : c = c' :=
+example {bs : List UInt8} {c c' : Content} (h : JsonBytesIgnoringMark bs c)
+    (h' : JsonBytesIgnoringMark bs c') : c = c' :=
   h.unique h'
 
 /-- `checkBytes_iff`, `evaluateBytes_iff`, `checkBytesIgnoringMark_iff`. The checker for bytes, defined in
 `JsonSpec.Checker.Bytes`, is right. -/
-example {p : Policy} {L : Limits} {bs : List UInt8} :
-    (∀ {c : Content}, checkBytes L bs = some c ↔ JsonBytes L bs c) ∧
-      (∀ {v : Value}, evaluateBytes p L bs = some v ↔ HasValueBytes p L bs v) ∧
-        ∀ {c : Content}, checkBytesIgnoringMark L bs = some c ↔ JsonBytesIgnoringMark L bs c :=
+example {p : Policy} {bs : List UInt8} :
+    (∀ {c : Content}, checkBytes bs = some c ↔ JsonBytes bs c) ∧
+      (∀ {v : Value}, evaluateBytes p bs = some v ↔ HasValueBytes p bs v) ∧
+        ∀ {c : Content}, checkBytesIgnoringMark bs = some c ↔ JsonBytesIgnoringMark bs c :=
   ⟨checkBytes_iff, evaluateBytes_iff, checkBytesIgnoringMark_iff⟩
 
 /-! ## Parsers and generators (§9, §10) -/
@@ -170,15 +176,14 @@ example {p : Policy} {L : Limits} {bs : List UInt8} :
 /-- `numerals_denote`. The numbers on which limits are placed are those of the text: `numerals` finds exactly the
 numbers that the text contains, as they are written and in order. `Content.numbers` and `Denote` are defined in
 `JsonSpec.Related.Numerals`. -/
-example {L : Limits} {cs : List Char} {c : Content} (h : JsonText L cs c) :
-    Denote L (numerals cs) c.numbers :=
+example {cs : List Char} {c : Content} (h : JsonText cs c) : Denote (numerals cs) c.numbers :=
   numerals_denote h
 
-/-- `jsonText_limits_iff`. The limits that the grammar carries are a case of declared limits. -/
-example {L : Limits} {cs : List Char} {c : Content} :
-    JsonText L cs c ↔ JsonText Limits.none cs c ∧
-      DeclaredLimits.Admits { number := fun n d => NumberText L n d } cs c :=
-  jsonText_limits_iff
+/-- `jsonTextWithin_iff`. The relations by which proofs about parsers proceed (`JsonSpec.Relations`) carry limits
+on numbers. They say the same as the grammar of the specification together with these limits. -/
+example {L : NumberLimits} {cs : List Char} {c : Content} :
+    JsonTextWithin L cs c ↔ JsonText cs c ∧ L.toLimits.Admits cs c :=
+  jsonTextWithin_iff
 
 /-- `ParserDeclaration.Says.unique`. An input is at most one text and says at most one thing, whatever the form
 of the input, and whether or not a byte order mark is ignored. -/
@@ -217,7 +222,7 @@ example {D₁ D₂ I : Type} {P : ParserDeclaration I} {view₁ : D₁ → Optio
     {d : D₁} {o : I} {v : Content} (hd : write d = some o) (hv : view₁ d = some v)
     (hdepth : Limits.within P.limits.depth v.depth) (hstring : ∀ us ∈ v.strings, P.limits.string us)
     (htext : ∀ cs, P.encoding.encode cs = o → Limits.within P.limits.size (utf8String cs).length ∧
-      ∀ n ∈ numerals cs, ∀ x, NumberText Limits.none n x → P.limits.number n x) :
+      ∀ n ∈ numerals cs, ∀ x, Rfc8259.Matches .number n x → P.limits.number n x) :
     ∃ d' v', parse o = .accepted d' ∧ view₂ d' = some v' ∧ v.Matches P.rounding v' :=
   roundTrip hw hp hd hv hdepth hstring htext
 
@@ -239,7 +244,7 @@ example {D I O : Type} {P : ParserDeclaration I} {view : D → Option Content} {
     {parse : I → Outcome D} {write : D → Option O} {t : Treatment} (hp : Parser.Conforms P view parse)
     (hw : Generator.Conforms e view write t) {i : I} {cs : List Char} {c : Content} (hi : P.Says i cs c)
     {d : D} {o : O} (hd : parse i = .accepted d) (ho : write d = some o) :
-    ∃ c' cs₂ c₂, c.treat? P.treatment = some c' ∧ e.encode cs₂ = o ∧ JsonText Limits.none cs₂ c₂ ∧
+    ∃ c' cs₂ c₂, c.treat? P.treatment = some c' ∧ e.encode cs₂ = o ∧ JsonText cs₂ c₂ ∧
       c'.Matches P.rounding c₂ :=
   rewrite hp hw hi hd ho
 
@@ -250,7 +255,7 @@ example {D I : Type} {P : ParserDeclaration I} {toValue : D → Value} {parse : 
     (hp : P.treatment = p.treatment) (hr : P.rounding = fun a b => a = b)
     {i : I} {cs : List Char} {c : Content} {d : D} (hn : (toValue d).NamesDistinct)
     (hi : P.Says i cs c) (hd : parse i = .accepted d) :
-    ∃ v, HasValue p Limits.none cs v ∧ Value.Equiv v (toValue d) :=
+    ∃ v, HasValue p cs v ∧ Value.Equiv v (toValue d) :=
   h.value hp hr hn hi hd
 
 /-- `Parser.Conforms.onBytes`, `Parser.Enforces.onBytes`. A parser for strings conforms for bytes in a `ByteArray`,
@@ -282,7 +287,7 @@ example {I D O : Type} (P : ParserDeclaration I) (hP : ∀ n d, P.limits.number 
 
 /-- `referenceParseBytes_conforms`. For limits that can be decided and exact numbers, the parser made from the
 checker (`JsonSpec.Checker.Conformance`) is one that can be run. -/
-example (L : DeclaredLimits) [L.Decides] (t : Treatment) (mark : Bool) :
+example (L : Limits) [L.Decides] (t : Treatment) (mark : Bool) :
     Parser.Conforms { encoding := .utf8, ignoresMark := mark, limits := L, treatment := t } some
       (referenceParseBytes L t mark) :=
   referenceParseBytes_conforms L t mark

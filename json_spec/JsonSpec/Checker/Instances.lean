@@ -1,14 +1,14 @@
 /-
 # Deciding the conditions of the grammar
 
-The grammar (`JsonSpec.Spec`) states conditions on single characters, on whitespace and on limits as
+The relations of `JsonSpec.Relations` state conditions on single characters, on whitespace and on limits as
 propositions. The instances below decide them, for the checker and for proofs by `decide`. An instance
 `Decidable P` does not affect what `P` means, so nothing here has to be read in order to trust the
 specification.
 -/
 module
 
-public import JsonSpec.Spec.Grammar
+public import JsonSpec.Relations.Grammar
 
 @[expose] public section
 

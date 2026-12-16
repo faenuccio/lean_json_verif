@@ -1,5 +1,7 @@
 /-
-# Characters, escapes and strings (RFC 8259 §7)
+# Characters, escapes and strings as relations (RFC 8259 §7)
+
+A tool for proofs, not a part of the specification; see the head of `JsonSpec.Relations.Grammar`.
 
 ```
 string = quotation-mark *char quotation-mark
@@ -31,34 +33,13 @@ rule is needed for an escaped surrogate pair. "To escape an extended character t
 Basic Multilingual Plane, the character is represented as a 12-character sequence, encoding the
 UTF-16 surrogate pair" (§7): such a sequence is two `char`s in the grammar, each stands for one code
 unit, and the two code units are those of the character (`UnicodeEscape.charsText_iff`, in
-`JsonSpec.Proofs.Chars`). Nor is an exception needed for a lone surrogate: "the ABNF in this
+`JsonSpec.Proofs.Texts`). Nor is an exception needed for a lone surrogate: "the ABNF in this
 specification allows member names and string values to contain bit sequences that cannot encode Unicode
 characters; for example, "\uDEAD" (a single unpaired UTF-16 surrogate)" (§8.2), and the string is then
 the one code unit `DEAD`.
 
-**Which characters may, and which must, be escaped.** The RFC states the matter in two sentences.
-
-* "All Unicode characters may be placed within the quotation marks, except for the characters that
-  MUST be escaped: quotation mark, reverse solidus, and the control characters (U+0000 through
-  U+001F)."
-* "Any character may be escaped."
-
-Neither is an assumption here: both are theorems about the definitions below (`unescaped_iff`, and
-`unicodeEscape_exists` with `UnicodeEscape.charsText_iff`, in `JsonSpec.Proofs.Chars`).
-
-**The solidus.** The character `/` need not be escaped, although it may be: `"/"` and `"\/"` are
-two spellings of one string (`solidus`, in `JsonSpec.Proofs.Chars`). Erratum 5318 to RFC 8259, reported
-in 2018 and marked Verified (as editorial) on 28 May 2026, would remove `/` from the rule `unescaped`, writing
-`%x20-21 / %x23-2E / %x30-5B / %x5D-10FFFF`, on the ground that it is listed among the two-character
-escapes. This specification does not follow the erratum:
-
-* the first sentence above names the characters that must be escaped, and `/` is not among them; a
-  two-character escape is something that a character may have, as the second sentence says;
-* the RFC's own example in §13 contains an unescaped URL,
-  `"Url":    "http://www.example.com/image/481989943"`, which the erratum would make invalid;
-* the erratum changes which texts are valid, although it is classed as editorial;
-* the file `y_string_comments.json` of the JSONTestSuite, which every parser must accept, contains
-  unescaped solidi (`JsonSpec.Tests.y_string_comments`).
+What the RFC says in prose about escaping, and the reasons for not following erratum 5318, are in
+`JsonSpec.Related.Strings`.
 -/
 module
 

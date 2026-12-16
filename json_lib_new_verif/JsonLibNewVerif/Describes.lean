@@ -20,7 +20,7 @@ open JsonSpec
 
 /-- `k₁`, `k₂` are the entry of a string of `T` with the code units `us`. -/
 @[expose] def StringEntry (T : List Char) (k₁ k₂ : Nat) (us : List UInt16) : Prop :=
-  ∃ T₁ x T₂, T = T₁ ++ x ++ T₂ ∧ StringText x us ∧ k₁ = 8 * pos T₁ + kString ∧
+  ∃ T₁ x T₂, T = T₁ ++ x ++ T₂ ∧ Rfc8259.Matches .string x us ∧ k₁ = 8 * pos T₁ + kString ∧
     k₂ = 2 * pos (T₁ ++ x) + (decide ('\\' ∈ x)).toNat
 
 mutual
@@ -33,7 +33,7 @@ inductive Entry : List Char → Nat → List Nat → Content → Prop
   | false_ (T₁ T₂ : List Char) (b : Nat) :
       Entry (T₁ ++ ['f', 'a', 'l', 's', 'e'] ++ T₂) b
         [8 * pos T₁ + kFalse, pos (T₁ ++ ['f', 'a', 'l', 's', 'e'])] (.bool false)
-  | number {T₁ x T₂ : List Char} {d : Decimal} (b : Nat) (h : NumberText .none x d) :
+  | number {T₁ x T₂ : List Char} {d : Decimal} (b : Nat) (h : Rfc8259.Matches .number x d) :
       Entry (T₁ ++ x ++ T₂) b [8 * pos T₁ + kNumber, pos (T₁ ++ x)] (.number d)
   | string {T : List Char} {k₁ k₂ : Nat} {us : List UInt16} (b : Nat) (h : StringEntry T k₁ k₂ us) :
       Entry T b [k₁, k₂] (.string us)

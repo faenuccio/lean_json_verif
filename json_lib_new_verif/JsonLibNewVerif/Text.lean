@@ -578,7 +578,8 @@ theorem StringEntry.place {T : List Char} {k₁ k₂ : Nat} {us : List UInt16} (
     ∃ B R, CharsText B us ∧ Rest a (k₁ / 8 + 1).toUSize (utf8String B ++ 0x22 :: R) ∧
       Rest a (k₂ / 2 - 1).toUSize (0x22 :: R) ∧ k₂ % 2 = (decide ('\\' ∈ B)).toNat ∧
       k₂ / 2 - 1 - (k₁ / 8 + 1).toUSize.toNat = (utf8String B).length := by
-  obtain ⟨A, x, C, rfl, ⟨B, rfl, hB⟩, rfl, rfl⟩ := h
+  obtain ⟨A, x, C, rfl, hx, rfl, rfl⟩ := h
+  obtain ⟨B, rfl, hB⟩ := JsonSpec.Rfc8259.matches_string_iff.1 hx
   have e1 : utf8String ('"' :: B ++ ['"']) = 0x22 :: (utf8String B ++ [0x22]) := by
     simp [utf8String]; rfl
   have hl : a.size = (utf8String A).length + (2 + (utf8String B).length + (utf8String C).length) := by

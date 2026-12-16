@@ -1,11 +1,11 @@
 /-
 # Strings: one meaning, escaping, comparison
 
-Proofs about the definitions of `JsonSpec.Spec.Chars` and `JsonSpec.Related.Strings`.
+Proofs about the definitions of `JsonSpec.Relations.Chars` and `JsonSpec.Related.Strings`.
 
 * A text stands for one sequence of code units only (`CharsText.unique`, `StringText.unique`).
-* Which characters may be escaped and which must be, in the words of §7 (`unescaped_iff`,
-  `unicodeEscape_exists`, `UnicodeEscape.charsText_iff`).
+* Which characters must be escaped, in the words of §7 (`charsText_single_iff`). That every character may be
+  escaped is proved in `JsonSpec.Proofs.Texts`.
 * The comparison of strings code unit by code unit (§8.3) is equality (`sameUnits_iff`).
 -/
 module
@@ -152,14 +152,12 @@ theorem StringText.unique {cs : List Char} {us us' : List UInt16} (h : StringTex
   obtain rfl : body = body' := List.append_cancel_right (List.cons.inj e).2
   exact hb.unique hb'
 
-/-! ## Which characters may, and which must, be escaped (§7)
+/-! ## Which characters must be escaped (§7)
 
-The two sentences of the RFC, quoted at the head of `JsonSpec.Spec.Chars`, are theorems. The first
-is `unescaped_iff`: a character may stand for itself in a string exactly when it is not one of those that
+Of the two sentences of the RFC quoted at the head of `JsonSpec.Related.Strings` the first is
+`charsText_single_iff`: a character may stand for itself in a string exactly when it is not one of those that
 must be escaped (`MustBeEscaped`). The set is the complement of the rule `unescaped` of the grammar, which
-is `isUnescaped_iff`. The second is `unicodeEscape_exists` with `UnicodeEscape.charsText_iff`: every
-character whatever has an escape by its code (`UnicodeEscape`), and that escape stands for the character and
-for nothing else. -/
+is `isUnescaped_iff`. The second sentence is proved in `JsonSpec.Proofs.Texts`. -/
 
 instance : DecidablePred MustBeEscaped := fun _ => inferInstanceAs (Decidable (_ ∨ _ ∨ _))
 
@@ -191,7 +189,7 @@ theorem not_charsText_reverseSolidus {us : List UInt16} : ¬ CharsText ['\\'] us
 /-- **Some characters must be escaped.** A single character `c`, written as it is between the
 quotation marks, is the inside of a string exactly when it need not be escaped; the string then
 consists of `c`. -/
-theorem unescaped_iff (c : Char) (us : List UInt16) :
+theorem charsText_single_iff (c : Char) (us : List UInt16) :
     CharsText [c] us ↔ ¬ MustBeEscaped c ∧ us = utf16 c := by
   by_cases hc : c = '\\'
   · subst hc
@@ -239,42 +237,9 @@ theorem exists_uEscape (n : Nat) (h : n ≤ 0xFFFF) : ∃ cs, UEscape cs n := by
   rw [hex4, va, vb, vc, vd]
   omega
 
-/-- **Any character may be escaped**: every character has an escape by its code, which stands
-for it by `UnicodeEscape.charsText_iff`. -/
-theorem unicodeEscape_exists (c : Char) : ∃ cs, UnicodeEscape cs c := by
-  have hr := (toNat_range c).2
-  by_cases h : c.toNat ≤ 0xFFFF
-  · obtain ⟨cs, hcs⟩ := exists_uEscape _ h
-    exact ⟨cs, .inl ⟨h, hcs⟩⟩
-  · obtain ⟨u₁, h₁⟩ := exists_uEscape (0xD800 + (c.toNat - 0x10000) / 0x400) (by omega)
-    obtain ⟨u₂, h₂⟩ := exists_uEscape (0xDC00 + (c.toNat - 0x10000) % 0x400) (by omega)
-    refine ⟨u₁ ++ u₂, .inr ⟨by omega, u₁, u₂, _, _, rfl, h₁, h₂, ?_, ?_, ?_⟩⟩
-    · unfold IsHighSurrogate; omega
-    · unfold IsLowSurrogate; omega
-    · unfold surrogateVal; omega
-
-/-- The escape of a character by its code may stand before the rest of any string, and stands for the
-character there. -/
-theorem UnicodeEscape.cons {u : List Char} {c : Char} (h : UnicodeEscape u c) {cs : List Char}
-    {us : List UInt16} (ih : CharsText cs us) : CharsText (u ++ cs) (utf16 c ++ us) := by
-  rcases h with ⟨hc, h⟩ | ⟨-, u₁, u₂, hi, lo, rfl, h₁, h₂, hhi, hlo, hv⟩
-  · rw [utf16_of_lt (by omega)]
-    exact .unicode h ih
-  · have e := utf16_ofNat_surrogateVal hhi hlo
-    rw [hv, Char.ofNat_toNat] at e
-    rw [e, List.append_assoc]
-    exact .unicode h₁ (.unicode h₂ ih)
-
-/-- **Any character may be escaped**: the escape of a character by its code stands for the
-character, and for nothing else. -/
-theorem UnicodeEscape.charsText_iff {cs : List Char} {c : Char} (h : UnicodeEscape cs c)
-    {us : List UInt16} : CharsText cs us ↔ us = utf16 c := by
-  have hc : CharsText cs (utf16 c) := by simpa using h.cons .nil
-  exact ⟨fun h' => h'.unique hc, fun e => e ▸ hc⟩
-
 /-- The solidus may be written as it is or escaped: `"/"` and `"\/"` denote the same string. See the
-remark on erratum 5318 at the head of `JsonSpec.Spec.Chars`. -/
-theorem solidus : CharsText ['/'] (utf16 '/') ∧ CharsText ['\\', '/'] (utf16 '/') :=
+remark on erratum 5318 at the head of `JsonSpec.Related.Strings`. -/
+theorem charsText_solidus : CharsText ['/'] (utf16 '/') ∧ CharsText ['\\', '/'] (utf16 '/') :=
   ⟨by simpa using CharsText.unescaped (c := '/') (by decide) .nil,
     by simpa using CharsText.escape (e := '/') (c := '/') (by decide) .nil⟩
 

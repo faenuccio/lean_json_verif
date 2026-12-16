@@ -339,7 +339,7 @@ theorem ok_fraction {s : NumberState} (hs : s = .zero ∨ s = .int) {st : Stack}
     (s := s) (b := 0x2E) (by rcases hs with rfl | rfl <;> rfl)
   simpa [utf8String, show utf8 '.' = [0x2E] from byte '.'] using this
 
-theorem ok_number {L : Limits} {V : List Char} {d : Decimal} (hV : NumberText L V d) {st : Stack} {R : List UInt8}
+theorem ok_number {L : NumberLimits} {V : List Char} {d : Decimal} (hV : NumberText L V d) {st : Stack} {R : List UInt8}
     (h : Ok .after st R) : Ok .value st (utf8String V ++ R) := by
   cases hV with
   | mk neg int f ds x n _ hint hf hx =>
@@ -396,7 +396,7 @@ theorem ok_open {open_ : Nat → Stack → Stack} {c' : Control} {st : Stack} {R
 
 mutual
 
-theorem ok_value {L : Limits} {V : List Char} {c : Content} {st : Stack} {R : List UInt8} (h : Ok .after st R) :
+theorem ok_value {L : NumberLimits} {V : List Char} {c : Content} {st : Stack} {R : List UInt8} (h : Ok .after st R) :
     ValueText L V c → Ok .value st (utf8String V ++ R)
   | .false_ => (ok_literal h (r := [0x61, 0x6C, 0x73, 0x65]) (by simp)).byte (b := 0x66) fun _ _ => ⟨_, rfl⟩
   | .null_ => (ok_literal h (r := [0x75, 0x6C, 0x6C]) (by simp)).byte (b := 0x6E) fun _ _ => ⟨_, rfl⟩
@@ -406,7 +406,7 @@ theorem ok_value {L : Limits} {V : List Char} {c : Content} {st : Stack} {R : Li
   | .array hV => ok_array h hV
   | .object hV => ok_object h hV
 
-theorem ok_array {L : Limits} {V : List Char} {cs : List Content} {st : Stack} {R : List UInt8}
+theorem ok_array {L : NumberLimits} {V : List Char} {cs : List Content} {st : Stack} {R : List UInt8}
     (h : Ok .after st R) : ArrayText L V cs → Ok .value st (utf8String V ++ R)
   | .empty hb he => by
     have := ok_open hb (byte '[') skips_valueOrClose (R := _ ++ R) (fun o => Ok.structural (b := 0x5D) he (byte ']')
@@ -418,7 +418,7 @@ theorem ok_array {L : Limits} {V : List Char} {cs : List Content} {st : Stack} {
         fun _ _ => ⟨_, rfl⟩) hV i t)) fun _ _ => ⟨_, _, rfl⟩
     simpa [utf8String_append] using this
 
-theorem ok_object {L : Limits} {V : List Char} {ms : List (List UInt16 × Content)} {st : Stack} {R : List UInt8}
+theorem ok_object {L : NumberLimits} {V : List Char} {ms : List (List UInt16 × Content)} {st : Stack} {R : List UInt8}
     (h : Ok .after st R) : ObjectText L V ms → Ok .value st (utf8String V ++ R)
   | .empty hb he => by
     have := ok_open hb (byte '{') skips_nameOrClose (R := _ ++ R) (fun o => Ok.structural (b := 0x7D) he (byte '}')
@@ -430,7 +430,7 @@ theorem ok_object {L : Limits} {V : List Char} {ms : List (List UInt16 × Conten
         fun _ _ => ⟨_, rfl⟩) hV i t)) fun _ _ => ⟨_, _, rfl⟩
     simpa [utf8String_append] using this
 
-theorem ok_elements {L : Limits} {V : List Char} {cs : List Content} {o : Nat} {st : Stack} {R : List UInt8}
+theorem ok_elements {L : NumberLimits} {V : List Char} {cs : List Content} {o : Nat} {st : Stack} {R : List UInt8}
     (h : Ok .after (.array o st) R) : ElementsText L V cs → Ok .value (.array o st) (utf8String V ++ R)
   | .single hV => ok_value h hV
   | .cons hV hs hVs => by
@@ -438,7 +438,7 @@ theorem ok_elements {L : Limits} {V : List Char} {cs : List Content} {o : Nat} {
       fun _ t => ⟨t, rfl⟩) hV
     simpa [utf8String_append] using this
 
-theorem ok_members {L : Limits} {V : List Char} {ms : List (List UInt16 × Content)} {o : Nat} {st : Stack}
+theorem ok_members {L : NumberLimits} {V : List Char} {ms : List (List UInt16 × Content)} {o : Nat} {st : Stack}
     {R : List UInt8} (h : Ok .after (.object o st) R) :
     MembersText L V ms → Ok .name (.object o st) (utf8String V ++ R)
   | .single hV => ok_member h hV
@@ -447,7 +447,7 @@ theorem ok_members {L : Limits} {V : List Char} {ms : List (List UInt16 × Conte
       fun _ t => ⟨t, rfl⟩) hV
     simpa [utf8String_append] using this
 
-theorem ok_member {L : Limits} {V : List Char} {m : List UInt16 × Content} {st : Stack} {R : List UInt8}
+theorem ok_member {L : NumberLimits} {V : List Char} {m : List UInt16 × Content} {st : Stack} {R : List UInt8}
     (h : Ok .after st R) : MemberText L V m → Ok .name st (utf8String V ++ R)
   | .mk hk hs hV => by
     have := ok_string (c := .name) true hk (Ok.structural (b := 0x3A) hs (byte ':') skips_colon skips_value
@@ -456,16 +456,16 @@ theorem ok_member {L : Limits} {V : List Char} {m : List UInt16 × Content} {st 
 
 end
 
-theorem acc_text {L : Limits} {T : List Char} {c : Content} (h : JsonText L T c) :
+theorem acc_text {T : List Char} {c : Content} (h : JsonText T c) :
     Acc 0 .init (utf8String T) := by
-  obtain ⟨w, V, w', hw, hw', rfl, hV⟩ := h
+  obtain ⟨w, V, w', hw, hw', rfl, hV⟩ := jsonText_iff.1 h
   have h0 : Ok .after .nil [] := fun _ t => ⟨t, rfl⟩
   have := (ok_value (h0.ws skips_after hw') hV).ws skips_value hw
   simpa [utf8String_append, State.init] using this 0 #[]
 
 /-- **The machine accepts every JSON text.** -/
-theorem run_complete {a : ByteArray} {L : Limits} {T : List Char} {c : Content} (hT : utf8String T = a.data.toList)
-    (h : JsonText L T c) : ∃ t, run a 0 .init = .ok t := by
+theorem run_complete {a : ByteArray} {T : List Char} {c : Content} (hT : utf8String T = a.data.toList)
+    (h : JsonText T c) : ∃ t, run a 0 .init = .ok t := by
   have := acc_text h
   rw [hT] at this
   obtain ⟨t, ht⟩ := this.result (a := a) (by rw [Array.length_toList]; exact Nat.zero_add _)

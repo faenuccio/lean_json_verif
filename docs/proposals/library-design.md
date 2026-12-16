@@ -970,7 +970,7 @@ The specification provides what this design needs (`JsonSpec/Spec/Conformance.le
   `replace` act in the accessors only.
 * `Json.parse` conforms with the treatment that its options name, `keepAll` and `onAccess` read as
   `reject`.
-* The limits are `DeclaredLimits`: bytes, depth, strings by their UTF-16 code units, and digits as a
+* The limits are `Limits`: bytes, depth, strings by their UTF-16 code units, and digits as a
   limit on numbers as written. The library also promises to refuse what is over them
   (`Parser.Enforces`).
 * The specification has no statement about the reason or the position of an error beyond "not JSON

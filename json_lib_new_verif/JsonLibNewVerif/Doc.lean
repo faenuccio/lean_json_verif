@@ -89,11 +89,11 @@ theorem StringEntry.unique {T : List Char} {k₁ k₂ : Nat} {us us' : List UInt
   have : ∀ b : Bool, b.toNat < 2 := by decide
   have h₁ := this (decide ('\\' ∈ x)); have h₂ := this (decide ('\\' ∈ x'))
   cases piece_unique e (by omega) (by omega)
-  exact hx.unique hx'
+  exact (Rfc8259.matches_string_iff.1 hx).unique (Rfc8259.matches_string_iff.1 hx')
 
 theorem Entry.number_inv {T : List Char} {b : Nat} {es : List Nat} {d : Decimal} (h : Entry T b es (.number d)) :
     ∃ A x B, T = A ++ x ++ B ∧ NumberText .none x d ∧ es = [8 * pos A + kNumber, pos (A ++ x)] := by
-  cases h with | number _ h => exact ⟨_, _, _, rfl, h, rfl⟩
+  cases h with | number _ h => exact ⟨_, _, _, rfl, Rfc8259.matches_number_iff.1 h, rfl⟩
 
 theorem Entry.string_inv {T : List Char} {b : Nat} {es : List Nat} {us : List UInt16} (h : Entry T b es (.string us)) :
     ∃ k₁ k₂, es = [k₁, k₂] ∧ StringEntry T k₁ k₂ us := by
@@ -427,8 +427,8 @@ theorem Says.code {n : d.Node} {c : Content} (h : n.Says c) : n.code = codeOf c 
 end Node
 
 /-- The root says what the text says. -/
-theorem root_says (d : Doc) {c : Content} : d.root.Says c ↔ JsonBytes .none d.bytes.data.toList c := by
-  have key : ∀ {c}, JsonBytes .none d.bytes.data.toList c → d.root.Says c := by
+theorem root_says (d : Doc) {c : Content} : d.root.Says c ↔ JsonBytes d.bytes.data.toList c := by
+  have key : ∀ {c}, JsonBytes d.bytes.data.toList c → d.root.Says c := by
     rintro c ⟨T, hT, hc⟩
     exact ⟨T, hT, _, List.prefix_refl _, index_entry d.small d.valid hT hc⟩
   refine ⟨fun h => ?_, key⟩
@@ -598,7 +598,7 @@ theorem parseFrom_ok {a : ByteArray} {d : Doc} (h : parseFrom a {} 0 = .ok d) : 
     · rw [ite_eq_right (by decide)] at h; cases h; rfl
   · cases h
 
-theorem parseFrom_of_json {a : ByteArray} (hs : a.size < USize.size) (h : IsJsonBytes .none a.data.toList) :
+theorem parseFrom_of_json {a : ByteArray} (hs : a.size < USize.size) (h : IsJsonBytes a.data.toList) :
     ∃ d, parseFrom a {} 0 = .ok d := by
   have h := (index_isSome hs).2 h
   unfold parseFrom
@@ -630,7 +630,7 @@ theorem utf8Array_eq {T : List Char} {a : ByteArray} :
   · intro h; rw [Encoding.encode, h]
 
 theorem declaration_says {a : ByteArray} {T : List Char} {c : Content} :
-    declaration.Says a T c ↔ utf8String T = a.data.toList ∧ JsonText .none T c := by
+    declaration.Says a T c ↔ utf8String T = a.data.toList ∧ JsonText T c := by
   simp [ParserDeclaration.Says, declaration, utf8Array_eq]
 
 /-- **`Doc.parse` is a conforming JSON parser**: with the default options it accepts exactly the JSON texts
@@ -685,9 +685,9 @@ theorem parse_enforces : Parser.Enforces declaration (fun a => outcome (parse a)
 continued to a JSON text, and with the next byte they cannot; or the position is the end of the text, which is
 not JSON. -/
 theorem parse_error {a : ByteArray} (hs : a.size < USize.size) {e : ParseError} (h : parse a = .error e) :
-    e.pos.offset ≤ a.size ∧ (∃ R, IsJsonBytes .none (a.data.toList.take e.pos.offset ++ R)) ∧
-      (e.pos.offset < a.size → ∀ R, ¬ IsJsonBytes .none (a.data.toList.take (e.pos.offset + 1) ++ R)) ∧
-      (e.pos.offset = a.size → ¬ IsJsonBytes .none a.data.toList) := by
+    e.pos.offset ≤ a.size ∧ (∃ R, IsJsonBytes (a.data.toList.take e.pos.offset ++ R)) ∧
+      (e.pos.offset < a.size → ∀ R, ¬ IsJsonBytes (a.data.toList.take (e.pos.offset + 1) ++ R)) ∧
+      (e.pos.offset = a.size → ¬ IsJsonBytes a.data.toList) := by
   rw [parse_default] at h
   obtain ⟨i, k, hr, rfl⟩ := parseFrom_error hs h
   have e' : (Internal.position a 0 i).offset = i := Nat.zero_add i

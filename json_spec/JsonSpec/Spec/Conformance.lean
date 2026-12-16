@@ -3,7 +3,7 @@
 
 "A JSON parser transforms a JSON text into another representation. A JSON parser MUST accept all texts that
 conform to the JSON grammar. A JSON parser MAY accept non-JSON forms or extensions." (RFC 8259, Request for
-Comments 8259, §9; the limits that §9 goes on to permit are in `JsonSpec.Spec.DeclaredLimits`)
+Comments 8259, §9; the limits that §9 goes on to permit are in `JsonSpec.Spec.Limits`)
 
 "A JSON generator produces JSON text. The resulting text MUST strictly conform to the JSON grammar." (§10)
 
@@ -38,7 +38,7 @@ the one case in which the reason would be a statement about the RFC (`Outcome.no
 module
 
 public import JsonSpec.Spec.Treatment
-public import JsonSpec.Spec.DeclaredLimits
+public import JsonSpec.Spec.Limits
 
 @[expose] public section
 
@@ -87,7 +87,7 @@ structure ParserDeclaration (I : Type) where
   the presence of a byte order mark rather than treating it as an error" (§8.1). -/
   ignoresMark : Bool := false
   /-- The limits (§9). -/
-  limits : DeclaredLimits := {}
+  limits : Limits := {}
   /-- What is done with lone surrogates (§8.2) and repeated names (§4). Unless it is declared, they are returned
   as they stand in the text. To refuse strings with lone surrogates is within the letter of §9, which permits
   "limits on the length and character contents of strings"; to refuse repeated names is not. -/
@@ -118,7 +118,7 @@ parser ignores the mark. No limits are applied. -/
 def ParserDeclaration.Says {I : Type} (P : ParserDeclaration I) (i : I) (cs : List Char)
     (c : Content) : Prop :=
   (P.encoding.encode cs = i ∨ P.ignoresMark = true ∧ P.encoding.encode ('\uFEFF' :: cs) = i) ∧
-    JsonText Limits.none cs c
+    JsonText cs c
 
 /-- The input `i` is a JSON text, or one after a mark that is ignored. -/
 def ParserDeclaration.IsJson {I : Type} (P : ParserDeclaration I) (i : I) : Prop := ∃ cs c, P.Says i cs c
@@ -147,7 +147,7 @@ structure Parser.Conforms {I D : Type} (P : ParserDeclaration I) (view : D → O
   and then what is returned is right for that text; or another, with the result declared. *The RFC:* it "MAY
   accept non-JSON forms or extensions". *A rule of this project:* it has to declare them. -/
   extends_ : ∀ {i d}, ¬ P.IsJson i → parse i = .accepted d →
-    (∃ cs c, P.readsAs i cs ∧ JsonText Limits.none cs c ∧ P.Right c (view d)) ∨ P.extension i (view d)
+    (∃ cs c, P.readsAs i cs ∧ JsonText cs c ∧ P.Right c (view d)) ∨ P.extension i (view d)
   /-- It does not say of a JSON text that it is none. *A rule of this project:* the RFC says nothing about the
   reasons that a parser gives. -/
   truthful : ∀ {i}, parse i = .notJson → ¬ P.IsJson i
@@ -156,7 +156,7 @@ structure Parser.Conforms {I D : Type} (P : ParserDeclaration I) (view : D → O
 JSON text beyond them (`readsAs`). Conformance does not demand this. Nothing is said about inputs that are
 accepted by the field `extension`: whoever relies on limits has to see that it is not used. -/
 def Parser.Enforces {I D : Type} (P : ParserDeclaration I) (parse : I → Outcome D) : Prop :=
-  ∀ {i cs c d}, P.Says i cs c ∨ ¬ P.IsJson i ∧ P.readsAs i cs ∧ JsonText Limits.none cs c →
+  ∀ {i cs c d}, P.Says i cs c ∨ ¬ P.IsJson i ∧ P.readsAs i cs ∧ JsonText cs c →
     parse i = .accepted d → P.limits.Admits cs c
 
 /-! ## Generators -/
@@ -181,7 +181,7 @@ structure Generator.Conforms {D O : Type} (encoding : Encoding O) (view : D → 
   *Our reading:* it is a text of this datum, and not of another. *A rule of this project:* lone surrogates and
   repeated names are not written unless this is declared. The RFC only recommends it for names ("The names within
   an object SHOULD be unique." §4). -/
-  writes : ∀ {d o}, write d = some o → ∃ cs c v, encoding.encode cs = o ∧ JsonText Limits.none cs c ∧
+  writes : ∀ {d o}, write d = some o → ∃ cs c v, encoding.encode cs = o ∧ JsonText cs c ∧
     view d = some v ∧ v.treat? treatment = some v ∧ c.Matches rounding v
   /-- It writes all these data. *A rule of this project:* the RFC only constrains what is written, and so would be
   satisfied by a generator that writes nothing. -/

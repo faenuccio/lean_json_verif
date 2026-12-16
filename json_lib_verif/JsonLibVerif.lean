@@ -18,6 +18,7 @@ module
 public import JsonLib.TreeMapWf
 public import JsonLibVerif.Definitions
 public import JsonLibVerif.Proofs.Definitions
+public import JsonLibVerif.Proofs.Limits
 public import JsonLibVerif.Proofs.Parsec.WP
 public import JsonLibVerif.Proofs.Parsec.Rest
 public import JsonLibVerif.Proofs.Parser.Number

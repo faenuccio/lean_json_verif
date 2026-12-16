@@ -20,7 +20,7 @@ open JsonSpec
 /-! ## Acceptance and content -/
 
 theorem index_isSome {a : ByteArray} (ha : a.size < USize.size) :
-    (index a).isSome = true ↔ IsJsonBytes .none a.data.toList := by
+    (index a).isSome = true ↔ IsJsonBytes a.data.toList := by
   rw [index_eq ha]
   constructor
   · intro h
@@ -32,7 +32,7 @@ theorem index_isSome {a : ByteArray} (ha : a.size < USize.size) :
     rw [e]; rfl
 
 theorem index_describes {a : ByteArray} (ha : a.size < USize.size) {t : Array Nat} (h : index a = some t) :
-    ∃ T c, utf8String T = a.data.toList ∧ JsonText .none T c ∧ Entry T 0 t.toList c := by
+    ∃ T c, utf8String T = a.data.toList ∧ JsonText T c ∧ Entry T 0 t.toList c := by
   rw [index_eq ha] at h
   cases e : run a 0 .init with
   | ok t' => rw [e] at h; cases h; exact run_sound e
@@ -40,7 +40,7 @@ theorem index_describes {a : ByteArray} (ha : a.size < USize.size) {t : Array Na
 
 /-- The index describes the content that the specification gives to the text. -/
 theorem index_entry {a : ByteArray} (ha : a.size < USize.size) {t : Array Nat} (h : index a = some t)
-    {T : List Char} {c : Content} (hT : utf8String T = a.data.toList) (hc : JsonText .none T c) :
+    {T : List Char} {c : Content} (hT : utf8String T = a.data.toList) (hc : JsonText T c) :
     Entry T 0 t.toList c := by
   obtain ⟨T', c', hT', hc', he⟩ := index_describes ha h
   cases utf8String_inj.1 (hT.trans hT'.symm)
@@ -115,7 +115,7 @@ theorem Inv.viable {w : List UInt8} {s : State} (h : Inv w s) (i : Nat) : ∃ R,
     exact ⟨R, h _ _ _⟩
 
 /-- What the machine accepts as a list. -/
-theorem acc_iff {bs : List UInt8} : Acc 0 .init bs ↔ IsJsonBytes .none bs := by
+theorem acc_iff {bs : List UInt8} : Acc 0 .init bs ↔ IsJsonBytes bs := by
   constructor
   · intro h
     obtain ⟨t, e⟩ := h.result (a := ⟨bs.toArray⟩) (by simp [ByteArray.size])
@@ -171,9 +171,9 @@ theorem feed_of_run {a : ByteArray} {k : Kind} {j : Nat} : ∀ {n i : Nat} {s : 
 /-- **Where an error is reported.** The bytes before the position can be continued to a JSON text. With
 the byte at the position they cannot; or the position is the end, and the text itself is not one. -/
 theorem run_error {a : ByteArray} {i : Nat} {k : Kind} (h : run a 0 .init = .error (i, k)) :
-    i ≤ a.size ∧ (∃ R, IsJsonBytes .none (a.data.toList.take i ++ R)) ∧
-      (i < a.size → ∀ R, ¬ IsJsonBytes .none (a.data.toList.take (i + 1) ++ R)) ∧
-      (i = a.size → ¬ IsJsonBytes .none a.data.toList) := by
+    i ≤ a.size ∧ (∃ R, IsJsonBytes (a.data.toList.take i ++ R)) ∧
+      (i < a.size → ∀ R, ¬ IsJsonBytes (a.data.toList.take (i + 1) ++ R)) ∧
+      (i = a.size → ¬ IsJsonBytes a.data.toList) := by
   obtain ⟨_, hi, s, hf, he⟩ := feed_of_run rfl (Nat.zero_le _) h
   simp only [List.drop_zero, Nat.sub_zero] at hf
   have hlen : a.data.toList.length = a.size := Array.length_toList

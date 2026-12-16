@@ -16,7 +16,7 @@ object is an unordered collection" (§1): the RFC notes that some software makes
 which member is the first or the last with its name depends on it. It is disregarded where values are
 compared (`Value.Equiv`).
 
-The grammar (`JsonSpec.Spec.Grammar`) assigns to every JSON text exactly one content. What software makes
+The grammar (`JsonSpec.Spec.Rfc8259`) assigns to every JSON text exactly one content. What software makes
 of a content in which a surrogate stands alone or a name is repeated is another matter, on which the
 RFC observes that software differs. It is the subject of `JsonSpec.Spec.Policy`.
 -/
