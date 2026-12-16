@@ -83,7 +83,7 @@ def Rebuilt.path (isObject : Bool) (names : Names) (i : Nat) (rest : Rebuilt) (p
 
 /-- A number that is not the shortest form of a float. -/
 def notCanonical (path : List PathSegment) : DecodeError :=
-  { path := path.toArray, kind := .custom "the number is not the shortest form of a floating-point number" }
+  { path := path.toArray, kind := .notCanonical }
 
 /-- Rebuild the elements from `i` on, then what is around. -/
 def canonicalFrom (isObject : Bool) (names : Names) (values : Array Json) (i : Nat) (done : Array Json)

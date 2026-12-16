@@ -268,8 +268,7 @@ theorem close_array {T : List Char} {t₀ es : List Nat} {st : Stack} {w V w' : 
   have hs : t.size = t₀.length + 2 + es.length := by rw [← Array.length_toList, e]; simp; omega
   have hE : Entry (T ++ '[' :: (w ++ V ++ w' ++ [']'])) t₀.length
       ((8 * pos T + kArray) :: (t₀.length + 2 + es.length) :: es) (.array cs) := by
-    refine .array ?_
-    have := he.append (w' ++ [']'])
+    have := Entry.array (T₂ := []) hV (by simpa using he.append (w' ++ [']']))
     simpa using this
   have := AfterValue.mk h hV ws_nil hE
   have e' : (t.set! (t₀.length + 1) t.size).toList =
@@ -286,8 +285,7 @@ theorem close_object {T : List Char} {t₀ es : List Nat} {st : Stack} {w V w' :
   have hs : t.size = t₀.length + 2 + es.length := by rw [← Array.length_toList, e]; simp; omega
   have hE : Entry (T ++ '{' :: (w ++ V ++ w' ++ ['}'])) t₀.length
       ((8 * pos T + kObject) :: (t₀.length + 2 + es.length) :: es) (.object ms) := by
-    refine .object ?_
-    have := he.append (w' ++ ['}'])
+    have := Entry.object (T₂ := []) hV (by simpa using he.append (w' ++ ['}']))
     simpa using this
   have := AfterValue.mk h hV ws_nil hE
   have e' : (t.set! (t₀.length + 1) t.size).toList =

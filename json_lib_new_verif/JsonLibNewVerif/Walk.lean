@@ -10,6 +10,7 @@ module
 public import JsonLibNewVerif.Strings
 public import JsonLibNewVerif.Limit
 public import JsonLibNewVerif.Order
+public import JsonLibNew.Fields
 
 public section
 
@@ -629,6 +630,74 @@ theorem contains_entry {c : Content} (hc : d.root.Says c) :
         have := h6 (i - (nodesOf k c).length) (by omega)
         rwa [show p + 2 + l + 2 * (i - (nodesOf k c).length) = p + 2 * (i + 1) by omega] at this
 
+theorem Node.elems?_code {n : d.Node} {ns : Array d.Node} (h : n.elems? = .ok ns) : n.code = kArray ∧
+    ns = ((starts d.index (n.entry + 2) n.second).map (⟨·⟩ : Nat → d.Node)).toArray := by
+  rw [elems?_starts] at h
+  split at h
+  · next hc => cases h; exact ⟨hc, rfl⟩
+  · cases h
+
+theorem Node.allMembers?_code {n : d.Node} {ms : Array (d.Node × d.Node)} (h : n.allMembers? = .ok ms) :
+    n.code = kObject ∧
+    ms = ((memberStarts d.index (n.entry + 2) n.second).map fun p => ((⟨p⟩, ⟨p + 2⟩) : d.Node × d.Node)).toArray := by
+  rw [allMembers?_starts] at h
+  split at h
+  · next hc => cases h; exact ⟨hc, rfl⟩
+  · cases h
+
 end Doc
+
+/-! ## What is inside a node -/
+
+namespace Internal
+variable {t : Array Nat}
+
+theorem le_starts {stop : Nat} {p : Nat} : ∀ q ∈ starts t p stop, p ≤ q := by
+  fun_induction starts t p stop with
+  | case1 p h h' ih =>
+    intro q hq
+    rcases List.mem_cons.1 hq with rfl | hq
+    · exact Nat.le_refl _
+    · have := ih q hq; omega
+  | _ => intro q hq; cases hq
+
+theorem le_memberStarts {stop : Nat} {p : Nat} : ∀ q ∈ memberStarts t p stop, p ≤ q := by
+  fun_induction memberStarts t p stop with
+  | case1 p h h' ih =>
+    intro q hq
+    rcases List.mem_cons.1 hq with rfl | hq
+    · exact Nat.le_refl _
+    · have := ih q hq; omega
+  | _ => intro q hq; cases hq
+
+end Internal
+
+namespace Doc.Node
+
+variable {d : Doc} {n m : d.Node} {c : Content}
+
+theorem Says.lt_size (h : n.Says c) : n.entry < d.index.size := by
+  obtain ⟨_, _, es, hl, h⟩ := h
+  exact (numAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
+
+/-- A node after `n` has fewer entries from it on. -/
+theorem Says.rest_lt (h : n.Says c) (hm : n.entry < m.entry) : m.rest < n.rest := by
+  have := h.lt_size
+  unfold rest; omega
+
+theorem elems?_inside {ns : Array d.Node} (hn : n.elems? = .ok ns) (hm : m ∈ ns) : n.entry < m.entry := by
+  obtain ⟨_, rfl⟩ := elems?_code hn
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.1 (List.mem_toArray.1 hm)
+  have := le_starts q hq
+  show n.entry < q; omega
+
+theorem allMembers?_inside {ms : Array (d.Node × d.Node)} (hn : n.allMembers? = .ok ms) {m : d.Node × d.Node} (hm : m ∈ ms) :
+    n.entry < m.2.entry := by
+  obtain ⟨_, rfl⟩ := allMembers?_code hn
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.1 (List.mem_toArray.1 hm)
+  have := le_memberStarts q hq
+  show n.entry < q + 2; omega
+
+end Doc.Node
 
 end JsonLib

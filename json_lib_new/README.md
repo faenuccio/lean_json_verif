@@ -10,7 +10,15 @@ import JsonLibNew
 open JsonLib
 
 #eval fromString? (Array (String × Nat)) "[[\"a\", 1], [\"b\", \"x\"]]"
--- error: [1][1]: expected number, found string
+-- error: line 1, column 18, at [1][1]: expected number, found string
+
+structure Server where
+  host : String
+  port : Nat := 80
+  deriving FromJson
+
+#eval (fromString? Server "{\"host\": \"a\"}").map (·.port)
+-- Except.ok 80
 ```
 
 | Module | Contents |
@@ -28,6 +36,7 @@ open JsonLib
 | `Equal` | `==` and `hash` of trees |
 | `FromJson` | typed reading, without a tree |
 | `FromTree` | `fromJson?`: typed data from a tree |
+| `Deriving`, `Fields` | `deriving FromJson` for structures and inductive types, and what the derived readers consist of |
 | `OfFloat` | `JsonNumber.ofFloat?`: the shortest number for a float |
 | `ToJson`, `Internal.Append` | typed writing, without a tree |
 | `Fixed` | reading and writing of the smaller integers and `Unit` |
@@ -76,11 +85,29 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   infinity beyond the range (`toFloat_rounds`, `toFloat_overflow`). The theorem is about the model of `Float` in Lean's
   core library; that compiled code agrees with it is trusted. The reader of `Float` also takes the strings `"Infinity"`,
   `"-Infinity"` and `"NaN"`.
-* Typed reading: `FromJsonSpec α` says for each type of the library which data are right for which content, and contains
-  the proof that the reader returns only these, and returns one wherever there is one. `fromBytes?_ok`,
-  `fromBytes?_exists`, and the same for `fromString?`, say it for a text; `Says.field_ok`, `Says.field_exists` for `field`.
+* Typed reading: `JsonMeans α` says for each type of the library which data are right for which content, and
+  `FromJsonSpec α` that the reader returns only these, and returns one wherever there is one. `fromBytes?_ok`,
+  `fromBytes?_exists`, and the same for `fromString?`, say it for a text.
 * `fromJson?_ok`, `fromJson?_exists`: the same for a tree, by its value. `fromJson?_toJson`: what `toJson` gives is read
   back, for the types with `LawfulJson`. Its errors have no position (`fromJson?_pos`).
+* Derived readers: a field `shape?` is the member `"shape"`, as in Lean's core library; a member `"shape?"` is ignored, or
+  refused with `@[json_strict]`. Two fields `a` and `a?` are refused. `deriving FromJsonSpec` defines what is right for the type, `T.Right`, and proves that the derived
+  reader does it; `deriving FromJsonErrors` proves that its errors are true. What is right for a structure is the
+  conjunction of `MeansField` over its fields, and with `@[json_strict]` also that there are no other members
+  (`ReadOptions.Only`); for an inductive type there is one case for each constructor. The proofs are made anew for each
+  type, so deriving can fail, but it cannot prove something false. `JsonLibNewVerif/ExampleReader.lean` shows what is
+  generated, and the same for a reader written by hand with `field`; `ExampleTypes.lean` has types of all kinds.
+* Line and column (`position_text`): one plus the number of line feeds before the offset, and one plus the number of
+  characters after the last of them. A carriage return alone ends no line. `position_bytes` says what is counted in any
+  bytes, `position_inside` what happens inside a character.
+* The text of a node (`Says.stands`): it starts at `start`, `source` is this text without white space around it, and
+  `position` is its line and column.
+* Errors of typed reading (`FromJsonErrors α`, for each type of the library): the node is one of the document and the
+  kind is true of it (`Doc.Error.Holds`). The kind `custom` is for readers written by
+  hand and claims nothing. The kind `impossible`, in derived readers of recursive types, never occurs.
+* The path of an error (`Leads.locate_value`, `Leads.locate_name`, `locate_position`): it consists of the names and
+  indices on the way from the root to the node, for a name those of its object; the position is that of the node. For a
+  node reached by `elems?`, `at?`, `get?` or `find?`, `find?` with this path gives the node (`Reached.find?_locate`).
 * The names of an object in a tree are distinct, by the type `Names`, and there are as many values
   (`Json.parseBytes_balanced`, `toJson_balanced`). `Json.get?`, `Json.at?` and `Json.members` return what stands in the
   value of the tree.
@@ -105,20 +132,23 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   datum, if the text is shorter than `USize.size` bytes. There are instances for all types that have both `ToJson` and
   `FromJson`, except `Json` (for which there is `Json.parse_write`) and `Option (Option α)`.
 * `Std.TreeMap String α`: the map has for each string what is right for the member with this name, which the option for
-  repeated names chooses (its `FromJsonSpec`). A map that is written is read back with the same members
+  repeated names chooses (its `JsonMeans`). A map that is written is read back with the same members
   (`fromString?_toJsonString_treeMap`, `fromJson?_toJson_treeMap`). It is no `LawfulJson`, since the trees of two maps with
   the same members can differ in shape; so there is no theorem yet for data that contain such maps.
 * `Json.writeCanonical`: where two trees have canonical texts, these are equal exactly if the trees are
   (`writeCanonical_inj`). The text is JSON with the value of the tree (`writeCanonical_strict`) and follows the rules of
   RFC 8785, which `CanonicalText` states (`writeCanonical_canonical`). There is one exactly if each number is the shortest
-  form of a float (`writeCanonical_exists`); otherwise the result is an error.
+  form of a float (`writeCanonical_exists`); otherwise the path of the error leads to a number that is not
+  (`writeCanonical_error`).
 
 ## Not proved
 
-* Readers for structures that go through the members once (`Doc.Node.choose`, `fieldAt`), the shape for deriving.
-* The path in an error of `writeCanonical`.
-* Errors: the kind of a `DecodeError` in general, line and column, the path and position of a `DecodeError`;
-  `source`, `position`.
+* For a recursive type inside another recursive type with parameters, the reader is derived, but not its proofs.
+* That the derived reader keeps to the stack: a recursive type is read by a recursive function. Give `maxDepth` for texts
+  from others.
+* Errors: which of several errors a reader returns. For a node in a member that the option for repeated names drops,
+  `find?` with the path of the error may lead to another node or to nothing.
+* That the text of a part lies inside the text of the array or object.
 
 The functions without a theorem are tried on small inputs in `JsonLibNewVerif/Examples.lean`.
 
@@ -127,8 +157,8 @@ for texts that are refused at their end, and fails if the second takes more than
 
 ## Not there yet
 
-`members?`, deriving, input in pieces.
+`members?`, `FromJsonErrors` for `Std.TreeMap`, `deriving ToJson` and `LawfulJson`, input in pieces.
 
-That no data overflow a stack of 8 MiB when they are written
-(also by `writeCanonical`), compared or hashed was tried on 400 000 nested arrays and objects and on an array of 1 000 000 elements. Indentation
-makes a text grow with the square of the depth: the nested data were written with `indent 0`.
+That no data overflow a stack of 8 MiB when they are written (also by `writeCanonical`), compared or hashed was tried on
+400 000 nested arrays and objects and on an array of 1 000 000 elements. Indentation makes a text grow with the square of
+the depth: the nested data were written with `indent 0`.

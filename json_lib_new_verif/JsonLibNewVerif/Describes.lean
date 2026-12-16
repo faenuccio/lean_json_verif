@@ -37,12 +37,14 @@ inductive Entry : List Char → Nat → List Nat → Content → Prop
       Entry (T₁ ++ x ++ T₂) b [8 * pos T₁ + kNumber, pos (T₁ ++ x)] (.number d)
   | string {T : List Char} {k₁ k₂ : Nat} {us : List UInt16} (b : Nat) (h : StringEntry T k₁ k₂ us) :
       Entry T b [k₁, k₂] (.string us)
-  | array {T₁ T₂ : List Char} {b : Nat} {es : List Nat} {cs : List Content}
-      (h : Elements (T₁ ++ '[' :: T₂) (b + 2) es cs) :
-      Entry (T₁ ++ '[' :: T₂) b ((8 * pos T₁ + kArray) :: (b + 2 + es.length) :: es) (.array cs)
-  | object {T₁ T₂ : List Char} {b : Nat} {es : List Nat} {ms : List (List UInt16 × Content)}
-      (h : Members (T₁ ++ '{' :: T₂) (b + 2) es ms) :
-      Entry (T₁ ++ '{' :: T₂) b ((8 * pos T₁ + kObject) :: (b + 2 + es.length) :: es) (.object ms)
+  | array {T₁ x T₂ : List Char} {b : Nat} {es : List Nat} {cs : List Content}
+      (hx : ValueText .none ('[' :: (x ++ [']'])) (.array cs))
+      (h : Elements (T₁ ++ '[' :: (x ++ [']']) ++ T₂) (b + 2) es cs) :
+      Entry (T₁ ++ '[' :: (x ++ [']']) ++ T₂) b ((8 * pos T₁ + kArray) :: (b + 2 + es.length) :: es) (.array cs)
+  | object {T₁ x T₂ : List Char} {b : Nat} {es : List Nat} {ms : List (List UInt16 × Content)}
+      (hx : ValueText .none ('{' :: (x ++ ['}'])) (.object ms))
+      (h : Members (T₁ ++ '{' :: (x ++ ['}']) ++ T₂) (b + 2) es ms) :
+      Entry (T₁ ++ '{' :: (x ++ ['}']) ++ T₂) b ((8 * pos T₁ + kObject) :: (b + 2 + es.length) :: es) (.object ms)
 /-- The entries of the elements of an array, one after the other. -/
 inductive Elements : List Char → Nat → List Nat → List Content → Prop
   | nil (T : List Char) (b : Nat) : Elements T b [] []
@@ -71,12 +73,12 @@ theorem Entry.append {T : List Char} {b : Nat} {es : List Nat} {c : Content} (U 
   | .false_ T₁ T₂ b => by rw [List.append_assoc]; exact .false_ ..
   | .number b h => by rw [List.append_assoc]; exact .number b h
   | .string b h => .string b (h.append U)
-  | .array h => by
+  | .array hx h => by
     have := h.append U
-    rw [List.append_assoc, List.cons_append] at this ⊢; exact .array this
-  | .object h => by
+    rw [List.append_assoc] at this ⊢; exact .array hx this
+  | .object hx h => by
     have := h.append U
-    rw [List.append_assoc, List.cons_append] at this ⊢; exact .object this
+    rw [List.append_assoc] at this ⊢; exact .object hx this
 theorem Elements.append {T : List Char} {b : Nat} {es : List Nat} {cs : List Content} (U : List Char) :
     Elements T b es cs → Elements (T ++ U) b es cs
   | .nil .. => .nil ..
@@ -85,6 +87,25 @@ theorem Members.append {T : List Char} {b : Nat} {es : List Nat} {ms : List (Lis
     (U : List Char) : Members T b es ms → Members (T ++ U) b es ms
   | .nil .. => .nil ..
   | .snoc h hk h' => .snoc (h.append U) (hk.append U) (h'.append U)
+end
+
+/-! An index has two numbers for each entry. -/
+
+mutual
+theorem Entry.even {T : List Char} {b : Nat} {es : List Nat} {c : Content} : Entry T b es c → es.length % 2 = 0
+  | .null .. | .true_ .. | .false_ .. | .number .. | .string .. => by simp
+  | .array _ h => by have := h.even; simp only [List.length_cons]; omega
+  | .object _ h => by have := h.even; simp only [List.length_cons]; omega
+theorem Elements.even {T : List Char} {b : Nat} {es : List Nat} {cs : List Content} :
+    Elements T b es cs → es.length % 2 = 0
+  | .nil .. => rfl
+  | .snoc h h' => by have := h.even; have := h'.even; simp only [List.length_append]; omega
+theorem Members.even {T : List Char} {b : Nat} {es : List Nat} {ms : List (List UInt16 × Content)} :
+    Members T b es ms → es.length % 2 = 0
+  | .nil .. => rfl
+  | .snoc h _ h' => by
+    have := h.even; have := h'.even
+    simp only [List.length_append, List.length_cons]; omega
 end
 
 end JsonLib.Internal

@@ -37,7 +37,7 @@ theorem fromJson?_pos {e : DecodeError} (h : fromJson? (α := α) j z = .error e
   · cases h; rfl
 
 section
-variable [FromJsonSpec α]
+variable [JsonMeans α] [FromJsonSpec α]
 
 /-- **What `fromJson?` returns** is right for the value of the tree. -/
 theorem fromJson?_ok {x : α} (h : fromJson? j z = .ok x) : Means {} z j.value.content x := by

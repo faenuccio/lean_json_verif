@@ -6,7 +6,7 @@ object, as in Lean's core library.
 -/
 module
 
-public import JsonLibNew.FromJson
+public import JsonLibNew.Fields
 public import JsonLibNew.ToJson
 
 @[expose] public section
@@ -42,7 +42,7 @@ instance : ToJson ISize := ⟨fun n => toJson n.toInt, fun n => ToJson.append n.
 
 instance : FromJson Unit where
   read n _ := match n.allMembers? with
-    | .ok ms => if h : 0 < ms.size then n.fail (.unknownField (ms[0].1.str?.toOption.getD "")) else .ok ()
+    | .ok ms => if h : 0 < ms.size then ms[0].1.fail (.unknownField ms[0].1.display) else .ok ()
     | .error e => .error e
 
 instance : ToJson Unit := { toJson := fun _ => .obj ⟨#[], by simp⟩ #[] }

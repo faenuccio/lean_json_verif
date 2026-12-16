@@ -652,9 +652,12 @@ inductive DecodeError.Kind where
   | tooManyZeros (bound : Nat)          -- an integer, but over the limit set by the caller (§4)
   | unknownConstructor (found : String) (expected : Array String)
   | wrongLength (expected found : Nat)
+  | notOneName                          -- a constructor with arguments is an object with one name
+  | constructorForm (name : String) (needed : Bool)  -- with arguments where it has none, or without
   | repeatedName (name : String)        -- only after parsing with `keepAll`
   | loneSurrogate                       -- only after parsing with `onAccess`
   | notCanonical                        -- only from `writeCanonical`: not the form of a float
+  | impossible                          -- no error has this kind (§9.1, theorem 13)
   | custom (message : String)
 
 structure DecodeError where
@@ -666,7 +669,7 @@ inductive ReadError where | parse (e : ParseError) | decode (e : DecodeError)
 ```
 
 These and `Doc.Error` (§7.4) have `ToString`: `line 3, column 7: expected ',' or ']', found '2'` and
-`servers[2].port: expected Nat, found string`. Line and column are computed only when an error is
+`line 3, column 7, at servers[2].port: expected number, found string`. Line and column are computed only when an error is
 reported. A line ends with the byte 0x0A.
 
 ### 7.4 Documents
@@ -737,9 +740,9 @@ elements without it.
 node and the reason. `locate` finds the path by going down from the root to the container whose
 entries enclose the node, and the position by counting lines. `fromString?` and `fromBytes?` call it
 once, at the end, so a reader that tries several alternatives does not pay for errors that it
-discards. For a name, which only `allMembers?` gives, the path is that of its object. For a member
-that the policy drops, the path has the name but `find?` leads to the member that is kept. The
-position is right for every node.
+discards. For a name, which only `allMembers?` gives, the path is that of its object. For a node in a
+member that the policy drops, the path has the name of this member, so `find?` follows it into the
+member that is kept, and leads to another node or to nothing. The position is right for every node.
 
 ### 7.5 The tree
 
@@ -767,7 +770,8 @@ def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions :=
 def fromJson? {α : Type} [FromJson α] (j : Json) (maxZeros : Option Nat := none) :
     Except DecodeError α
 def toJsonString {α : Type} [ToJson α] (a : α) : String
-def Doc.Node.field {d : Doc} (n : d.Node) (α : Type) [FromJson α] (name : String) : d.Decode α
+def Doc.Node.field {d : Doc} (n : d.Node) (α : Type) [FromJson α] (name : String)
+    (default? : Option α := none) : d.Decode α   -- then `FromJson.onMissing`
 ```
 
 `mkObj` keeps the last of repeated names; `set`, `modify` return `none` where there is no object or
@@ -835,7 +839,7 @@ structure Server where
 
 -- typed data, no tree
 #eval fromString? (Array Server) "[{\"host\": \"a\"}, {\"host\": \"b\", \"port\": \"x\"}]"
--- error: [1].port: expected Nat, found string
+-- error: line 1, column 39, at [1].port: expected number, found string
 
 -- one value out of a large file; only this value is decoded
 def portOf (file : System.FilePath) : IO Nat := do
@@ -878,21 +882,34 @@ Deriving generates both. A hand-written instance gives only `toJson`.
 
 **Deriving**
 
-* Structures become objects, constructors as in Lean core: `"c"` without arguments, `{"c": {…}}`
-  with. So data written by core's derived instances can be read.
+* Structures become objects, constructors as in Lean core: `"c"` without arguments; with arguments
+  `{"c": {…}}` if all have names, `{"c": …}` if there is one without a name, and `{"c": […]}`
+  otherwise. So data written by core's derived instances can be read.
 * *Reading a structure:* one pass over the members stores for each field the node of its value, the
   policy for repeated names deciding which (§5); then the fields are decoded. Decoding at once would
   be wrong: in `{"port": "x", "port": 1}` the first value does not count.
 * *A missing field* takes the default value of the structure if it has one, then
   `FromJson.onMissing` (for an `Option` this is the value `none`), and is otherwise the error
   `missingField`. Today it
-  is read as `null` and reported as a wrong type (`FromToJson/Basic.lean:288`).
+  is read as `null` and reported as a wrong type (`FromToJson/Basic.lean:288`). A default may depend on
+  other fields, `port2 : Nat := port + 1`; the fields are decoded in an order in which this is possible,
+  and defaults that depend on each other are refused.
 * *An unknown field* is ignored, as by default in [serde](https://serde.rs/container-attrs.html);
-  the attribute `@[json_strict]` on the structure makes it an error. `@[json_name "type"]` on a
-  field gives its name in JSON.
+  the attribute `@[json_strict]` on the type makes it an error. A name with a lone surrogate is equal to
+  no string, so it is unknown.
+* *Names in JSON:* `@[json_names kind => "type"]` on the type gives the field `kind` the name `"type"`,
+  and likewise constructors (`c => "…"`) and their arguments (`c.x => "…"`). Lean 4.37 allows no attributes
+  on fields, so `@[json_name "type"]` on the field itself is not possible.
 * *Recursive types:* the generated functions terminate, because an inner node has fewer entries
   below it. Today they are `partial` (`Deriving.lean:187`, `:209`), and nothing can be proved about
   them.
+* *Question marks:* as in Lean core, one at the end of the name of a field is left out: the field `shape?` is
+  the member `"shape"`, and a member `"shape?"` is an unknown one.
+* *Refused, with a message:* two parts with the same name in JSON, also `a` and `a?`, and also if inherited;
+  names in `json_names` that do not exist; types defined by mutual recursion, families of types, proofs and parts whose
+  type depends on another part. Their readers are written by hand.
+* *Proofs:* `deriving FromJsonSpec, FromJsonErrors` in the proof package (§9.1) defines what is right for the
+  type and proves that the derived reader does it.
 * *A limit that remains:* a recursive user type is read by recursive functions, so its depth is
   bounded by the stack. Data from an untrusted source need `maxDepth`. The library's own types have
   no such bound.
@@ -1002,11 +1019,12 @@ The specification provides what this design needs (`JsonSpec/Spec/Conformance.le
 
 Done: the machine, the indexer, all accessors, the conversions of numbers, the tree and its accessors, typed
 reading for the types of the library, and for `Doc.parse` and `Json.parse` with all options: conformance, limits, the
-kind of an error, the position where a text is not JSON, the first violation of a limit or option; `write`,
+kind of an error, the position where a text is not JSON, the first violation of a limit or option; line and column, the
+text of a node, kind, path and position of a `DecodeError`, `deriving FromJson` with its proofs; `write`,
 `writeBytes`, `writeTo`, `==` and `hash`; `ToJson`, with the shortest form of a `Float`; `writeCanonical`; changing a
 tree; `fromJson?`; maps with strings as keys; the order of numbers.
 
-To do: readers for structures, with deriving; path and position of their errors.
+To do: `deriving ToJson` and `LawfulJson`.
 
 ### 9.5 Risks
 

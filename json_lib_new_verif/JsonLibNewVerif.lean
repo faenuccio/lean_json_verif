@@ -17,6 +17,16 @@ public import JsonLibNewVerif.Read
 public import JsonLibNewVerif.Order
 public import JsonLibNewVerif.Walk
 public import JsonLibNewVerif.First
+public import JsonLibNewVerif.Position
+public import JsonLibNewVerif.Source
+public import JsonLibNewVerif.Locate
+public import JsonLibNewVerif.Kinds
+public import JsonLibNewVerif.Fields
+public import JsonLibNewVerif.Variants
+public import JsonLibNewVerif.Monotone
+public import JsonLibNewVerif.Deriving
+public import JsonLibNewVerif.ExampleReader
+public import JsonLibNewVerif.ExampleTypes
 public import JsonLibNewVerif.Shape
 public import JsonLibNewVerif.Access
 public import JsonLibNewVerif.Digits
@@ -40,5 +50,6 @@ public import JsonLibNewVerif.TreeMap
 public import JsonLibNewVerif.Canonical
 public import JsonLibNewVerif.Edit
 public import JsonLibNewVerif.Compare
+public import JsonLibNewVerif.CanonicalError
 public import JsonLibNewVerif.Examples
 public import JsonLibNewVerif.ExampleTree

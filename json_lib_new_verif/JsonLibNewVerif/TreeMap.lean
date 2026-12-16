@@ -7,6 +7,7 @@ has the same members (`Std.TreeMap.Equiv`: the trees may differ in shape, which 
 module
 
 public import JsonLibNewVerif.FromTree
+public import JsonLibNewVerif.Fields
 public import JsonLibNew.TreeMap
 
 public section
@@ -16,25 +17,6 @@ namespace JsonLib
 open JsonSpec Internal
 
 /-! ## The member with a name -/
-
-/-- What the members of `ms` with the name `name` say, in the order of the text. Names are compared as strings; with a lone
-surrogate that is not to be replaced a name is equal to no string. -/
-@[expose] def ReadOptions.named (o : ReadOptions) (name : String) (ms : List (List UInt16 × Content)) : List Content :=
-  (ms.filter fun m => o.text m.1 = some name).map (·.2)
-
-/-- What the member `name` of `c` says: of several the one that the option for repeated names keeps. `some none`: there is
-no such member. `none`: `c` is no object, or there are several and the option is `keepAll`. -/
-@[expose] def ReadOptions.member (o : ReadOptions) (c : Content) (name : String) : Option (Option Content) :=
-  match c with
-  | .object ms =>
-    match o.repeatedNames with
-    | .keepFirst => some (o.named name ms).head?
-    | .keepAll => if (o.named name ms).length ≤ 1 then some (o.named name ms).head? else none
-    | .keepLast | .reject => some (o.named name ms).getLast?
-  | _ => none
-
-theorem Doc.step_name {d : Doc} {c : Content} {name : String} : d.step c (.name name) = d.options.member c name := by
-  cases c <;> rfl
 
 theorem ReadOptions.apply_eq (o : ReadOptions) (us : List UInt16) :
     o.policy.loneSurrogates.apply us = (o.text us).map String.toList := by
@@ -349,13 +331,16 @@ end Doc.Node
 
 /-- Every name is a string, and for each string the map has what is right for the member with this name, which the option for
 repeated names chooses, or nothing if there is none. -/
-instance {α : Type} [FromJson α] [FromJsonSpec α] : FromJsonSpec (Std.TreeMap String α) where
+instance {α : Type} [JsonMeans α] : JsonMeans (Std.TreeMap String α) where
   Means o z c m := ∃ ms, c = .object ms ∧ (∀ m ∈ ms, (o.text m.1).isSome) ∧ ∀ k : String,
     match o.member c k with
     | some (some c') => ∃ x, m[k]? = some x ∧ Means o z c' x
     | some none => m[k]? = none
     | none => False
-  reads_ok {d n c} h {z m} hm := by
+
+instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b α] :
+    FromJsonSpecBelow b (Std.TreeMap String α) where
+  reads_ok {d n c} h hb {z m} hm := by
     simp only [FromJson.read] at hm
     split at hm
     · cases hm
@@ -382,8 +367,10 @@ instance {α : Type} [FromJson α] [FromJsonSpec α] : FromJsonSpec (Std.TreeMap
         obtain ⟨c', e, hs⟩ := Doc.Answers.some hg
         obtain ⟨x, hx, hx'⟩ := h4 (k, p) (Std.TreeMap.mem_toList_iff_getElem?_eq_some.2 hp)
         rw [e]
-        exact ⟨x, hx', FromJsonSpec.reads_ok hs hx⟩
-  reads_exists {d n c} h {z} := by
+        have hi := h.get?_inside (m := ⟨p⟩) (by
+          rw [h3 k, Std.TreeMap.getD_eq_getD_getElem?, hp, Option.getD_some, Doc.Node.ofEntry, ite_eq_right (h2 k p hp)])
+        exact ⟨x, hx', FromJsonSpecBelow.reads_ok hs (by omega : _ < b) hx⟩
+  reads_exists {d n c} h hb {z} := by
     rintro ⟨m, ms, hc, h1, hm⟩
     obtain ⟨at_, ha⟩ := h.notes.2 ms hc h1 fun k e => by have := hm k; rw [e] at this; exact this
     obtain ⟨_, _, _, h2, h3⟩ := h.notes.1 ha
@@ -400,10 +387,12 @@ instance {α : Type} [FromJson α] [FromJsonSpec α] : FromJsonSpec (Std.TreeMap
     have := hm k
     rw [e] at this
     obtain ⟨x, _, hx⟩ := this
-    exact FromJsonSpec.reads_exists hs ⟨x, hx⟩
+    have hi := h.get?_inside (m := ⟨p⟩) (by
+      rw [h3 k, Std.TreeMap.getD_eq_getD_getElem?, hp, Option.getD_some, Doc.Node.ofEntry, ite_eq_right (h2 k p hp)])
+    exact FromJsonSpecBelow.reads_exists hs (by omega : _ < b) ⟨x, hx⟩
 
 /-- Two maps that are right for the same content have the same members, if this holds for their values. -/
-theorem treeMap_means_unique {α : Type} [FromJson α] [FromJsonSpec α] {o : ReadOptions} {z : Option Nat} {c : Content}
+theorem treeMap_means_unique {α : Type} [JsonMeans α] {o : ReadOptions} {z : Option Nat} {c : Content}
     (hu : ∀ {c'} {x y : α}, Means o z c' x → Means o z c' y → x = y) {m m' : Std.TreeMap String α}
     (h : Means o z c m) (h' : Means o z c m') : m.Equiv m' := by
   change ∃ _, _ at h h'

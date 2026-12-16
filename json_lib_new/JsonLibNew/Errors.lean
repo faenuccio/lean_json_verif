@@ -59,10 +59,18 @@ inductive DecodeError.Kind where
   | tooManyZeros (bound : Nat)
   | unknownConstructor (found : String) (expected : Array String)
   | wrongLength (expected found : Nat)
+  /-- a constructor with arguments is an object with one name, that of the constructor -/
+  | notOneName
+  /-- the constructor exists, but `needed` says whether it has arguments, and it was given in the other form -/
+  | constructorForm (name : String) (needed : Bool)
   /-- only after parsing with `keepAll` -/
   | repeatedName (name : String)
   /-- only after parsing with `onAccess` -/
   | loneSurrogate
+  /-- only from `writeCanonical` -/
+  | notCanonical
+  /-- No error has this kind. It stands in the derived readers of recursive types for a case that does not occur. -/
+  | impossible
   | custom (message : String)
   deriving DecidableEq, Repr
 
@@ -126,10 +134,15 @@ def DecodeError.Kind.describe : DecodeError.Kind → String
   | .unknownField k => s!"unknown field {k.quote}"
   | .outOfRange t => s!"not a value of type {t}"
   | .tooManyZeros b => s!"more than {b} zeros to write out"
-  | .unknownConstructor f e => s!"unknown constructor {f.quote}, expected one of {", ".intercalate e.toList}"
+  | .unknownConstructor f e => s!"unknown constructor {f.quote}, expected one of {", ".intercalate (e.toList.map String.quote)}"
   | .wrongLength e f => s!"expected {e} elements, found {f}"
+  | .notOneName => "expected an object with one name"
+  | .constructorForm k true => s!"constructor {k.quote} needs arguments"
+  | .constructorForm k false => s!"constructor {k.quote} has no arguments"
   | .repeatedName k => s!"repeated name {k.quote}"
   | .loneSurrogate => "lone surrogate"
+  | .notCanonical => "the number is not the shortest form of a floating-point number"
+  | .impossible => "a part that is not inside the whole"
   | .custom m => m
 
 /-- `servers[2].port` -/
@@ -138,8 +151,15 @@ def describePath (path : Array PathSegment) : String :=
     | .name k => if s.isEmpty then k else s ++ "." ++ k
     | .index i => s ++ "[" ++ toString i ++ "]"
 
+/-- `line 2, column 24, at shape.circle.r: not a value of type Nat`; what is not known, or empty, is left out. -/
 instance : ToString DecodeError where
-  toString e := if e.path.isEmpty then e.kind.describe else describePath e.path ++ ": " ++ e.kind.describe
+  toString e :=
+    let pos := e.pos.map fun p => s!"line {p.line}, column {p.column}"
+    let path := if e.path.isEmpty then none else some (describePath e.path)
+    match pos, path with
+    | some p, some q => s!"{p}, at {q}: {e.kind.describe}"
+    | some p, none | none, some p => s!"{p}: {e.kind.describe}"
+    | none, none => e.kind.describe
 
 instance : ToString ReadError where
   toString | .parse e => toString e | .decode e => toString e

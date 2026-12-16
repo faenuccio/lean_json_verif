@@ -505,23 +505,6 @@ theorem Covers.value {T : List Char} {t : Array Nat} {p : Nat} {c : Content} (h 
 theorem Covers.nil {T : List Char} {t : Array Nat} {p : Nat} (C : Content → Prop) : Covers T t p 0 [] C :=
   ⟨fun m hm => by omega, fun _ h => nomatch h⟩
 
-mutual
-theorem Entry.even {T : List Char} {b : Nat} {es : List Nat} {c : Content} : Entry T b es c → es.length % 2 = 0
-  | .null .. | .true_ .. | .false_ .. | .number .. | .string .. => by simp
-  | .array h => by have := h.even; simp only [List.length_cons]; omega
-  | .object h => by have := h.even; simp only [List.length_cons]; omega
-theorem Elements.even {T : List Char} {b : Nat} {es : List Nat} {cs : List Content} :
-    Elements T b es cs → es.length % 2 = 0
-  | .nil .. => rfl
-  | .snoc h h' => by have := h.even; have := h'.even; simp only [List.length_append]; omega
-theorem Members.even {T : List Char} {b : Nat} {es : List Nat} {ms : List (List UInt16 × Content)} :
-    Members T b es ms → es.length % 2 = 0
-  | .nil .. => rfl
-  | .snoc h _ h' => by
-    have := h.even; have := h'.even
-    simp only [List.length_append, List.length_cons]; omega
-end
-
 private def CoversBelow (t : Array Nat) (T : List Char) (l : Nat) : Prop :=
   ∀ {p : Nat} {es : List Nat} {c : Content}, es.length ≤ l → Entry T p es c → es <+: t.toList.drop p →
     Covers T t p es.length c.strings (Within c)
