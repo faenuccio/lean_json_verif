@@ -82,3 +82,11 @@ builds as many modules in parallel as the machine has cores, so on a machine wit
 little memory the parts may be built one at a time by name, as `lake build JsonSpec.Tests.Part1`.
 The third command builds the base and the specification as dependencies (without the corpus
 theorems), Batteries, and everything in the verification package.
+
+## Licence
+
+This repository is released under the Apache License 2.0; see [`LICENSE`](LICENSE). Parts of
+`json_lib/` derive from the Lean core library, under the same licence, and keep the copyright
+notices of their authors. The test corpus in `json_spec/JsonSpec/Tests/corpus/` is third-party
+material under the MIT (Massachusetts Institute of Technology) licence; see
+[its own licence file](json_spec/JsonSpec/Tests/corpus/LICENSE).
