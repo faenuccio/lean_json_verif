@@ -117,11 +117,13 @@ bytes, most limits, and what it means for a parser or generator to conform are m
 | 1 (done) | **Statements.** The grammar proved equal to the RFC's; which characters may and which must be escaped; tests of the values of texts; a table of every clause of the RFC; corrected quotations | No existing definition has changed |
 | 2 (done) | **Numbers.** The value as ±(I + F / 10^\|F\|) · 10^X, a signed exponent, equality of values decidable | A reader has to trust only that formula |
 | 3 (done) | **One meaning per text.** Strings as UTF-16 code units, objects with all their members; rejecting, keeping the last member, and so on are named policies applied afterwards | Every text has exactly one meaning; the strict reading is one of the policies, and the parser that misread a lone surrogate no longer satisfies T1 |
-| 4 | **Layout.** Definitions to be trusted, checker, and proofs in separate places | Files have moved, nothing else has changed |
+| 4 | **Layout.** Definitions to be trusted, checker, and proofs in separate places, as the challenge files of PR 8 need them | Files have moved, nothing else has changed |
 | 5 | **Bytes** (§8.1). UTF-8 and the byte order mark | The 25 corpus files skipped today are tested |
 | 6 | **Limits and conformance** (§9, §10). What a conforming parser and generator are, and what they guarantee together | The known bad parsers do not conform, or only by declaring what they do |
-| 7 | **The library.** An optional strict parser, and a proof that `JsonLib` conforms | T1 to T5 still hold |
-| 8 | **Final audit** against the RFC, with the corrections it leads to | No critical finding is left |
+| 6b | **One text to audit.** The meaning of each rule written beside the transcribed rule of the RFC (see below); the relations remain as a tool, proved equivalent | An auditor compares one file with the RFC, for validity and meaning |
+| 7 | **The library.** A proof that `JsonLib`, as it is, conforms; nothing is added to it, since stage B replaces it | The definition of conformance has been tried on a real library |
+| 8 | **Refinement of the repository.** What has been proved, stated in one place and checked independently (see below); CI for the fuzzer; documents brought into line | A reader finds every claim in one short file, and CI compares it with the proofs |
+| 9 | **Final audit** against the RFC, with the corrections it leads to | No critical finding is left |
 
 **Decisions** (December 2026):
 
@@ -135,7 +137,7 @@ bytes, most limits, and what it means for a parser or generator to conform are m
   surrogate, no depth limit). Improving the implementation is a later stage.
 * *Licence:* Apache 2.0, as Lean and Mathlib.
 
-**To decide: a single specification of validity and meaning.** The RFC is written down twice: a literal
+**A single specification of validity and meaning** (item 6b). The RFC is written down twice: a literal
 transcription of its grammar (`Abnf.lean`), which says which texts are valid, and the relation `JsonText`,
 which also says what each text means, with a theorem that they admit the same texts. The RFC itself does
 both at once, although it mostly implies the meaning rather than writing it down. The aim is one formal
@@ -161,8 +163,24 @@ beside it. What was found while doing item 3:
   which are not part of the grammar, would have to be stated apart from it; item 6 redesigns them, so the
   change is best made with that item or directly after it, and before the final audit.
 
-After this stage: the benchmark (its roadmap is to be discussed first), faster conversion of long
-numbers, arbitrary exponents in the library, and the public API.
+**What exactly has been proved: `Challenge.lean`** (PR 8). A file states the main theorems, each with
+`sorry` for its proof, importing only the definitions that have to be trusted. `lake comparator`,
+part of Lean since v4.35.0, then checks in CI that our proofs establish exactly these statements, use
+only the permitted axioms (`propext`, `Classical.choice`, `Quot.sound`), and are accepted by the
+kernel. One file for the specification (the grammar is the RFC's, every text has one meaning, the
+checker is right) and one for the library (T1 to T5, conformance). A reader then reads the
+challenge file and what it imports, and nothing else. Everything that file imports is trusted, so PR 4
+has to separate definitions from proofs accordingly, in `json_lib_verif` too (`Json.toValue`,
+`Json.WF`). Points to check: the tool asks for a clean build and for `bubblewrap`; whether the
+other kernels (`--paranoid`) are affordable. The file for the library is kept small, since the library
+is to be replaced; its final form comes with stage B.
+
+People also read the definitions against the RFC, in parallel. The work does not rely on it: problems
+are to be found by extensive reviews and by the tests.
+
+After this stage: [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md), in order a
+benchmark suite, an implementation without built-in limits, performance, verified assembly as an
+option, and streaming.
 
 ### 4. Specification coverage
 
@@ -215,13 +233,10 @@ Goal: theorems that determine the behaviour of the library completely.
 
 ### 6. Performance
 
-* **Benchmark first.** It should be general-purpose and compare `JsonLib` with industry-standard
-  parsers, not only with core's `Lean.Json`. PR #5 (branch `bench`, open) is a draft to be
-  ignored: it compares with core only.
-  * Inputs: the standard files of nativejson-benchmark (`canada.json`, numbers; `twitter.json`,
-    strings and Unicode; `citm_catalog.json`, objects), synthetic cases, and the adversarial
-    inputs above. Parse and print, compiled, time and memory.
-  * To decide: which parsers to compare with, and whether to reuse an existing benchmark suite.
+* **Benchmark first:** our own general-purpose suite, with one point for each strength a library can
+  have, against core's `Lean.Json` and industry-standard libraries (decided 2026-12-16; see
+  [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md), stage A). PR #5 stays open for
+  reference only.
   * From the draft: on the standard files `JsonLib` and core are within about 10 % of each other
     (parsing at 45, 186 and about 300 MB/s). Run every case in a child process with a memory cap.
 * **Then optimise**, after the grammar has stopped changing: parse bytes directly rather than
@@ -285,9 +300,6 @@ Goal: theorems that determine the behaviour of the library completely.
 
 ## Open questions
 
-* A single specification of validity and meaning: attach the meanings to the transcribed rules, as
-  recommended in section 3?
-* Benchmark: which industry-standard parsers to compare with?
 * Exact output of `compress`: RFC 8785 (JCS), or a canonical form of our own?
 * The values of the new limits (digits, depth): fixed defaults, or parameters of `parse`?
 * The public API: exactly which declarations, and a structured error type or strings?
