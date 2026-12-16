@@ -192,7 +192,7 @@ theorem low_follows {i : USize} {B : List Char} {us : List UInt16} (hB : CharsTe
     (h : Rest a i (utf8String B ++ 0x22 :: R)) :
     (byteAt a i = 0x5C ∧ byteAt a (i + off 1) = 0x75 ∧ isLow (hex4 a (i + off 2)) = true ∧
       ∃ B' us', us = hex4 a (i + off 2) :: us' ∧ CharsText B' us' ∧ (utf8String B').length < (utf8String B).length ∧
-        Rest a (i + off 6) (utf8String B' ++ 0x22 :: R)) ∨
+        Rest a (i + off 6) (utf8String B' ++ 0x22 :: R) ∧ ∃ X, B = X ++ B' ∧ CharsText X [hex4 a (i + off 2)]) ∨
     (¬ (byteAt a i = 0x5C ∧ byteAt a (i + off 1) = 0x75 ∧ isLow (hex4 a (i + off 2)) = true) ∧
       ∀ v, us.head? = some v → ¬ IsLowSurrogate v.toNat) := by
   cases hB with
@@ -220,6 +220,7 @@ theorem low_follows {i : USize} {B : List Char} {us : List UInt16} (hB : CharsTe
       exact h2 h'
     | @unicode _ n hn =>
       have hl := hn.toNat_ofNat
+      have hX := CharsText.cons (.unicode hn) .nil
       obtain ⟨p, q, r, s, rfl, hp, hq, hr, hs, e⟩ := hn
       rw [JsonSpec.utf8String_append, utf8String_unicode] at h
       have h1 := h.byteAt_zero
@@ -230,7 +231,8 @@ theorem low_follows {i : USize} {B : List Char} {us : List UInt16} (hB : CharsTe
       have h4 := hex4_eq hp hq hr hs h3
       have e4 : UInt16.ofNat n = hex4 a (i + off 2) := UInt16.toNat_inj.1 (by rw [hl, h4, e])
       by_cases hv : isLow (hex4 a (i + off 2)) = true
-      · refine .inl ⟨h1, h2, hv, B', us', by rw [e4]; rfl, hB', by rw [JsonSpec.utf8String_append, utf8String_unicode]; simp; omega, ?_⟩
+      · refine .inl ⟨h1, h2, hv, B', us', by rw [e4]; rfl, hB', by rw [JsonSpec.utf8String_append, utf8String_unicode]; simp; omega, ?_,
+          ['\\', 'u', p, q, r, s], rfl, by simpa [e4] using hX⟩
         have := h3.skip 4 (length_unicode hp hq hr hs)
         rwa [add_off 2 4 6] at this
       · refine .inr ⟨fun h => hv h.2.2, fun v h => ?_⟩
@@ -242,13 +244,15 @@ theorem escapeAt_eq {i : USize} {B : List Char} {us : List UInt16} (hB : CharsTe
     (h : Rest a i (utf8String ('\\' :: B) ++ 0x22 :: R)) :
     ∃ B' us', CharsText B' us' ∧ (utf8String B').length < (utf8String ('\\' :: B)).length ∧
       Rest a (escapeAt a i).2 (utf8String B' ++ 0x22 :: R) ∧
-      i < (escapeAt a i).2 ∧ match (escapeAt a i).1 with
+      i < (escapeAt a i).2 ∧ (match (escapeAt a i).1 with
         | .char c => us = utf16 c ++ us'
-        | .lone u => us = u :: us' ∧ characters us = none :: characters us' := by
+        | .lone u => us = u :: us' ∧ characters us = none :: characters us') ∧
+      ∀ c, (escapeAt a i).1 = .char c → ∃ X, '\\' :: B = X ++ B' ∧ CharsText X (utf16 c) := by
   suffices h : ∃ B' us', CharsText B' us' ∧ (utf8String B').length < (utf8String ('\\' :: B)).length ∧
-      Rest a (escapeAt a i).2 (utf8String B' ++ 0x22 :: R) ∧ match (escapeAt a i).1 with
+      Rest a (escapeAt a i).2 (utf8String B' ++ 0x22 :: R) ∧ (match (escapeAt a i).1 with
         | .char c => us = utf16 c ++ us'
-        | .lone u => us = u :: us' ∧ characters us = none :: characters us' by
+        | .lone u => us = u :: us' ∧ characters us = none :: characters us') ∧
+      ∀ c, (escapeAt a i).1 = .char c → ∃ X, '\\' :: B = X ++ B' ∧ CharsText X (utf16 c) by
     obtain ⟨B', us', h1, h2, h3, h4⟩ := h
     exact ⟨B', us', h1, h2, h3, Rest.lt_of_length ‹_› h3 (by simpa using h2), h4⟩
   generalize hb : '\\' :: B = body at hB h ⊢
@@ -258,6 +262,7 @@ theorem escapeAt_eq {i : USize} {B : List Char} {us : List UInt16} (hB : CharsTe
     cases hx with
     | unescaped hc => exact absurd (List.cons.inj hb).1.symm hc.2.2
     | @escape e c he =>
+      have hX := CharsText.cons (.escape he) .nil
       obtain ⟨h1, h2, h3⟩ := simpleEscape_eq he
       have e' : utf8String (['\\', e] ++ B') = 0x5C :: UInt8.ofNat e.toNat :: utf8String B' := by
         simp only [utf8String, List.cons_append, List.nil_append, List.flatMap_cons, h1]; rfl
@@ -271,9 +276,10 @@ theorem escapeAt_eq {i : USize} {B : List Char} {us : List UInt16} (hB : CharsTe
         have h4' : byteAt a (i + 1) = UInt8.ofNat e.toNat := h4
         simp only [h4', h2, ite_false, h3]; rfl
       rw [e5]
-      exact ⟨B', us', hB', by simp; omega, h5, rfl⟩
+      exact ⟨B', us', hB', by simp; omega, h5, rfl, fun c' h => by cases h; exact ⟨['\\', e], rfl, by simpa using hX⟩⟩
     | @unicode _ n hn =>
       have hl := hn.toNat_ofNat
+      have hX := CharsText.cons (.unicode hn) .nil
       obtain ⟨p, q, r, s, rfl, hp, hq, hr, hs, e⟩ := hn
       have hlen : (utf8String B').length < (utf8String (['\\', 'u', p, q, r, s] ++ B')).length := by
         rw [JsonSpec.utf8String_append, utf8String_unicode]; simp; omega
@@ -288,34 +294,39 @@ theorem escapeAt_eq {i : USize} {B : List Char} {us : List UInt16} (hB : CharsTe
       have h6 : Rest a (i + off 6) (utf8String B' ++ 0x22 :: R) := by
         have := h3.skip 4 (length_unicode hp hq hr hs)
         rwa [add_off 2 4 6] at this
-      rw [e4]
+      rw [e4] at hX ⊢
       unfold escapeAt
       simp only [h2, ite_true]
-      generalize hex4 a (i + 2) = u
+      generalize hex4 a (i + 2) = u at hX e4 ⊢
       by_cases hh : isHigh u = true
       · rw [ite_eq_left hh]
         have hh' := isHigh_iff.1 hh
-        rcases low_follows hB' h6 with ⟨q1, q2, q3, B'', us'', rfl, hB'', hl'', h''⟩ | ⟨q, hv⟩
+        rcases low_follows hB' h6 with ⟨q1, q2, q3, B'', us'', rfl, hB'', hl'', h'', X, rfl, hX'⟩ | ⟨q, hv⟩
         · rw [add_off 6 1 7] at q2
-          rw [add_off 6 2 8] at q3 ⊢
+          rw [add_off 6 2 8] at q3 hX' ⊢
           rw [add_off 6 6 12] at h''
           rw [ite_eq_left ⟨q1, q2, q3⟩]
-          refine ⟨B'', us'', hB'', by omega, h'', ?_⟩
-          · have := JsonSpec.utf16_ofNat_surrogateVal hh' (isLow_iff.1 q3)
-            simp only [UInt16.ofNat_toNat] at this
-            exact (congrArg (· ++ us'') this).symm
+          have := JsonSpec.utf16_ofNat_surrogateVal hh' (isLow_iff.1 q3)
+          simp only [UInt16.ofNat_toNat] at this
+          refine ⟨B'', us'', hB'', by omega, h'', (congrArg (· ++ us'') this).symm, fun c' h => ?_⟩
+          have this : utf16 c' = [u, hex4 a (i + off 8)] := by rw [← Escaped.char.inj h]; exact this
+          refine ⟨['\\', 'u', p, q, r, s] ++ X, by simp, ?_⟩
+          have hX := CharsText.cons (.unicode ⟨p, q, r, s, rfl, hp, hq, hr, hs, e⟩) hX'
+          rw [e4] at hX
+          rw [this]; exact hX
         · rw [add_off 6 1 7, add_off 6 2 8] at q
           have q : ¬ (byteAt a (i + 6) = 0x5C ∧ byteAt a (i + 7) = 0x75 ∧ isLow (hex4 a (i + 8)) = true) := q
           rw [ite_eq_right q]
-          exact ⟨B', us', hB', hlen, h6, rfl, JsonSpec.characters_loneHigh hh' hv⟩
+          exact ⟨B', us', hB', hlen, h6, ⟨rfl, JsonSpec.characters_loneHigh hh' hv⟩, fun c' h => by cases h⟩
       · rw [ite_eq_right hh]
         by_cases hh2 : isLow u = true
         · rw [ite_eq_left hh2]
-          exact ⟨B', us', hB', hlen, h6, rfl, JsonSpec.characters_loneLow (isLow_iff.1 hh2) _⟩
+          exact ⟨B', us', hB', hlen, h6, ⟨rfl, JsonSpec.characters_loneLow (isLow_iff.1 hh2) _⟩, fun c' h => by cases h⟩
         · rw [ite_eq_right hh2]
-          refine ⟨B', us', hB', hlen, h6, ?_⟩
           have := JsonSpec.utf16_ofNat (u := u) (JsonSpec.not_isSurrogate (fun h => hh (isHigh_iff.2 h)) (fun h => hh2 (isLow_iff.2 h)))
-          exact (congrArg (· ++ us') this).symm
+          refine ⟨B', us', hB', hlen, h6, (congrArg (· ++ us') this).symm, fun c' h => ?_⟩
+          cases h
+          exact ⟨['\\', 'u', p, q, r, s], rfl, by rw [this]; simpa using hX⟩
 
 /-! ## Decoding -/
 
@@ -425,7 +436,7 @@ theorem decodeFrom_eq {r : Bool} {e : USize} {R : List UInt8} (he : Rest a e (0x
       | omega
       | by_cases hc : c = '\\'
         · subst hc
-          obtain ⟨B', us', h1, h2, h3, h4, h5⟩ := escapeAt_eq hB h
+          obtain ⟨B', us', h1, h2, h3, h4, h5, _⟩ := escapeAt_eq hB h
           have hie : i < e := Rest.lt_of_length h he (by simp at *; omega)
           have hb : byteAt a i = 0x5C := Rest.byteAt_zero (bs := utf8String B ++ 0x22 :: R) h
           rw [decodeFrom, dite_eq_left ⟨h.lt (by simp; omega), hie⟩]
@@ -469,6 +480,16 @@ theorem split_escape {B : List Char} {us : List UInt16} (h : CharsText B us) :
     · obtain ⟨_, us', rfl, h'⟩ := (JsonSpec.charsText_cons_iff_isUnescaped hc).1 h
       obtain ⟨P, B', us'', rfl, rfl, h1, h2, h3⟩ := ih h'
       exact ⟨c :: P, B', us'', rfl, by simp [utf16String], h1, by simp [h2, Ne.symm hc], h3⟩
+
+/-- Text without `\` stands for itself. -/
+theorem charsText_plain {P B : List Char} {us : List UInt16} (h : CharsText (P ++ B) us) (hP : '\\' ∉ P) :
+    CharsText P (utf16String P) := by
+  induction P generalizing us with
+  | nil => exact .nil
+  | cons c P ih =>
+    rw [List.mem_cons, not_or] at hP
+    obtain ⟨hc, _, _, h⟩ := (JsonSpec.charsText_cons_iff_isUnescaped (Ne.symm hP.1)).1 h
+    exact .unescaped hc (ih h hP.2)
 
 theorem no_reverse_solidus_string {P : List Char} (h : '\\' ∉ P) : ∀ b ∈ utf8String P, b ≠ 0x5C := by
   intro b hb
@@ -553,7 +574,7 @@ theorem unitsFrom_eq {e : USize} {R : List UInt8} (he : Rest a e (0x22 :: R)) : 
         simp [utf8String]; rfl
       first
       | omega
-      | obtain ⟨B3, us3, h1, h2, h3, h4, h5⟩ := escapeAt_eq hB' hj
+      | obtain ⟨B3, us3, h1, h2, h3, h4, h5, _⟩ := escapeAt_eq hB' hj
         have hje : j < e := Rest.lt_of_length hj he (by simp; omega)
         rw [ite_eq_left hje]
         have hij : i.toNat ≤ j.toNat := by have := h.size; have := hj.size; simp at *; omega

@@ -46,10 +46,31 @@ theorem FirstLone.append {us : List UInt16} {u : UInt16} (h : FirstLone us u) (S
   refine ⟨S ++ S', us', by simp [utf16String], ?_⟩
   rw [characters_append_utf16String, h]; simp
 
+theorem CharsText.append {B C : List Char} {us vs : List UInt16} (h : CharsText B us) (h' : CharsText C vs) :
+    CharsText (B ++ C) (us ++ vs) := by
+  induction h with
+  | nil => exact h'
+  | cons hx _ ih => rw [List.append_assoc, List.append_assoc]; exact .cons hx ih
+
+/-- The string `us`, written as `B`, has its first lone surrogate `u` after `l` bytes: what stands before says `us₁`. -/
+@[expose] def LonePlace (B : List Char) (us : List UInt16) (u : UInt16) (l : Nat) : Prop :=
+  ∃ B₁ B₂ us₁ us₂, B = B₁ ++ B₂ ∧ us = us₁ ++ u :: us₂ ∧ characters us = characters us₁ ++ none :: characters us₂ ∧
+    none ∉ characters us₁ ∧ CharsText B₁ us₁ ∧ l = (utf8String B₁).length
+
+theorem LonePlace.append {B : List Char} {us : List UInt16} {u : UInt16} {l : Nat} (h : LonePlace B us u l)
+    {P : List Char} (S : List Char) (hP : CharsText P (utf16String S)) :
+    LonePlace (P ++ B) (utf16String S ++ us) u ((utf8String P).length + l) := by
+  obtain ⟨B₁, B₂, us₁, us₂, rfl, rfl, h1, h2, h3, rfl⟩ := h
+  refine ⟨P ++ B₁, B₂, utf16String S ++ us₁, us₂, by simp, by simp, ?_, ?_, CharsText.append hP h3, by
+    rw [JsonSpec.utf8String_append, List.length_append]⟩
+  · rw [characters_append_utf16String, h1, characters_append_utf16String, List.append_assoc]
+  · rw [characters_append_utf16String]; simpa using h2
+
 theorem loneFrom_eq {a : ByteArray} {e : USize} {R : List UInt8} (he : Rest a e (0x22 :: R)) : ∀ (n : Nat)
     {B : List Char} {us : List UInt16} {i : USize}, (utf8String B).length ≤ n → CharsText B us →
     Rest a i (utf8String B ++ 0x22 :: R) →
-    (loneFrom a i e = none ∧ none ∉ characters us) ∨ ∃ j u, loneFrom a i e = some (j, u) ∧ FirstLone us u := by
+    (loneFrom a i e = none ∧ none ∉ characters us) ∨ ∃ j u, loneFrom a i e = some (j, u) ∧ FirstLone us u ∧
+      ∃ l, j.toNat = i.toNat + l ∧ LonePlace B us u l := by
   intro n
   induction n with
   | zero | succ n ih => ?_
@@ -58,6 +79,7 @@ theorem loneFrom_eq {a : ByteArray} {e : USize} {R : List UInt8} (he : Rest a e 
     obtain ⟨P, B', us', rfl, rfl, hB', hP, hB2⟩ := split_escape hB
     rw [JsonSpec.utf8String_append, List.append_assoc] at h
     rw [JsonSpec.utf8String_append, List.length_append] at hn
+    have hPP := charsText_plain hB hP
     have hj := escapeStart_eq he (no_reverse_solidus_string hP) h (by
       rcases hB2 with rfl | ⟨B'', rfl⟩
       · exact .inl rfl
@@ -78,9 +100,10 @@ theorem loneFrom_eq {a : ByteArray} {e : USize} {R : List UInt8} (he : Rest a e 
         simp [utf8String]; rfl
       first
       | omega
-      | obtain ⟨B3, us3, h1, h2, h3, h4, h5⟩ := escapeAt_eq hB' hj
+      | obtain ⟨B3, us3, h1, h2, h3, h4, h5, h5'⟩ := escapeAt_eq hB' hj
         have hje : j < e := Rest.lt_of_length hj he (by simp; omega)
-        have hij : i.toNat ≤ j.toNat := by have := h.size; have := hj.size; simp at *; omega
+        have hij' : j.toNat = i.toNat + (utf8String P).length := by have := h.size; have := hj.size; simp at *; omega
+        have hij : i.toNat ≤ j.toNat := by omega
         have hik : i < (escapeAt a j).2 := by rw [USize.lt_iff_toNat_lt] at h4 ⊢; omega
         have hia : i < a.usize := h.lt (by simp; omega)
         simp only [hje, ite_true, hik, hia, and_self, dite_true]
@@ -88,28 +111,53 @@ theorem loneFrom_eq {a : ByteArray} {e : USize} {R : List UInt8} (he : Rest a e 
         obtain ⟨x, k⟩ := x
         cases x with
         | char c =>
-          simp only at h5 ⊢
+          simp only at h5 h3 h4 ⊢
+          obtain ⟨X, e2, h5'⟩ := h5' c rfl
+          have hX : CharsText X (utf16String [c]) := by simpa [utf16String] using h5'
+          have e3 : k.toNat = j.toNat + (utf8String X).length := by
+            have s1 := hj.size; have s2 := h3.size
+            rw [e2, JsonSpec.utf8String_append] at s1
+            simp only [List.length_append] at s1 s2; omega
           have e1 : us' = utf16String [c] ++ us3 := by rw [h5]; simp [utf16String]
-          rcases ih (by omega) h1 h3 with ⟨h6, h7⟩ | ⟨j', u, h6, h7⟩
+          rcases ih (by omega) h1 h3 with ⟨h6, h7⟩ | ⟨j', u, h6, h7, l, h8, h9⟩
           · refine .inl ⟨h6, ?_⟩
             rw [e1, characters_append_utf16String, characters_append_utf16String]
             simpa using h7
-          · exact .inr ⟨j', u, h6, (e1 ▸ h7.append [c] : FirstLone us' u).append P⟩
+          · refine .inr ⟨j', u, h6, (e1 ▸ h7.append [c] : FirstLone us' u).append P,
+              (utf8String P).length + ((utf8String X).length + l), by omega, ?_⟩
+            rw [e2, e1]
+            exact (h9.append [c] hX).append P hPP
         | lone u =>
           simp only at h5 ⊢
-          refine .inr ⟨j, u, rfl, FirstLone.append ⟨[], us3, h5.1, h5.2⟩ P⟩
+          refine .inr ⟨j, u, rfl, FirstLone.append ⟨[], us3, h5.1, h5.2⟩ P, (utf8String P).length + 0, hij', ?_⟩
+          exact LonePlace.append ⟨[], _, [], us3, rfl, h5.1, h5.2, by simp [characters], .nil, rfl⟩ P hPP
 
 theorem loneFrom_entry {a : ByteArray} {T : List Char} {k₁ k₂ : Nat} {us : List UInt16} (h : StringEntry T k₁ k₂ us)
     (hs : a.size < USize.size) (hT : utf8String T = a.data.toList) :
     ((k₂ % 2 == 1) = false ∨ loneFrom a (k₁ / 8 + 1).toUSize (k₂ / 2 - 1).toUSize = none) ∧ none ∉ characters us ∨
     (k₂ % 2 == 1) = true ∧ ∃ j u, loneFrom a (k₁ / 8 + 1).toUSize (k₂ / 2 - 1).toUSize = some (j, u) ∧
-      FirstLone us u := by
+      FirstLone us u ∧ ∃ B R l, CharsText B us ∧ a.data.toList.drop (k₁ / 8 + 1) = utf8String B ++ 0x22 :: R ∧
+        j.toNat = k₁ / 8 + 1 + l ∧ LonePlace B us u l := by
+  have hk : (k₁ / 8 + 1).toUSize.toNat = k₁ / 8 + 1 := by
+    obtain ⟨A, x, C, rfl, hx, rfl, _⟩ := h
+    obtain ⟨B, rfl, _⟩ := JsonSpec.Rfc8259.matches_string_iff.1 hx
+    have e : a.size = a.data.toList.length := Array.length_toList.symm
+    rw [← hT] at e
+    simp only [JsonSpec.utf8String_append, List.length_append] at e
+    have e' : 2 ≤ (utf8String ('"' :: B ++ ['"'])).length := by
+      have e1 : utf8String ('"' :: B ++ ['"']) = 0x22 :: (utf8String B ++ [0x22]) := by simp [utf8String]; rfl
+      rw [e1]; simp
+    have hlt : (8 * pos A + kString) / 8 + 1 < USize.size := by
+      simp only [JsonSpec.utf8String_append, List.length_append] at e'
+      simp only [pos, kString]; omega
+    simp only [Nat.toUSize, USize.toNat_ofNat']
+    exact Nat.mod_eq_of_lt hlt
   obtain ⟨B, R, hB, h1, h2, h3, _⟩ := h.place hs hT
   by_cases hm : '\\' ∈ B
   · have e : (k₂ % 2 == 1) = true := by rw [h3]; simp [hm]
-    rcases loneFrom_eq h2 _ (Nat.le_refl _) hB h1 with ⟨h4, h5⟩ | h4
+    rcases loneFrom_eq h2 _ (Nat.le_refl _) hB h1 with ⟨h4, h5⟩ | ⟨j, u, h4, h5, l, h6, h7⟩
     · exact .inl ⟨.inr h4, h5⟩
-    · exact .inr ⟨e, h4⟩
+    · exact .inr ⟨e, j, u, h4, h5, B, R, l, hB, by rw [← hk]; exact h1.drop, by rw [h6, hk], h7⟩
   · have e : (k₂ % 2 == 1) = false := by rw [h3]; simp [hm]
     refine .inl ⟨.inl e, ?_⟩
     rw [units_of_no_escape hB hm, characters_utf16String]; simp
@@ -433,7 +481,7 @@ theorem refusedAt_string {T : List Char} (hs : a.size < USize.size) (hT : utf8St
   | reject =>
     have hr := string_reject (us := us)
     simp only [show (LoneSurrogates.reject == LoneSurrogates.reject) = true from rfl, Bool.true_and, Option.isSome_map]
-    rcases hl with ⟨h1, h2⟩ | ⟨h1, j, u, h2, h3⟩
+    rcases hl with ⟨h1, h2⟩ | ⟨h1, j, u, h2, h3, _⟩
     · have h3 : (JsonSpec.LoneSurrogates.reject.apply us).isSome := by
         rw [Option.isSome_iff_ne_none]; exact fun h => h2 (hr.1 h)
       simp only [h3, iff_true]
@@ -621,7 +669,7 @@ theorem refused?_reason {T : List Char} (hs : a.size < USize.size) (hT : utf8Str
     split at hr
     · next hl =>
       rw [Bool.and_eq_true] at hl
-      rcases loneFrom_entry h2 hs hT with ⟨h4, _⟩ | ⟨_, j, u, h4, h5⟩
+      rcases loneFrom_entry h2 hs hT with ⟨h4, _⟩ | ⟨_, j, u, h4, h5, _⟩
       · rcases h4 with h4 | h4
         · rw [hl.2] at h4; cases h4
         · rw [h4] at hr; cases hr
