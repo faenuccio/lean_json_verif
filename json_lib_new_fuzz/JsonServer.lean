@@ -8,7 +8,7 @@ any bytes pass through. The commands, with the options `O` (see `options`) and p
                         separated by `|`
   write O <hex> L A     the tree of the text as it is written with the layout `L` (`-` or a width) and `A` (1: ASCII only), as it is
                         written canonically, and 1 if the tests of `writeAll` hold
-  lines O <hex> C       JSON Lines: the results of `LineReader.read`, and those of `Doc.foldLines`
+  lines O <hex> C       JSON Lines: the results of `LineReader.read`, and those of `Doc.foldLines` line by line and in blocks
   equal O <hex> <hex>   1 or 0: whether two trees are equal, and whether their hashes are
   float <bits>          the number that is made of a float, and the bits of the float that this number gives
   check <hex> P         the value of the text under a policy, by `JsonSpec.evaluateBytes`, or `-`
@@ -152,7 +152,12 @@ def streamOf (pieces : List ByteArray) : IO (IO.FS.Stream × IO.Ref String) := d
   let written ← IO.mkRef ""
   return ({ flush := return, getLine := return "", write := fun _ => return, isTty := return false,
             putStr := fun s => written.modify (· ++ s),
-            read := fun _ => do match ← left.get with | [] => return .empty | p :: ps => left.set ps; return p }, written)
+            read := fun n => do match ← left.get with
+              | [] => return .empty
+              | p :: ps =>
+                let n := min n.toNat p.size
+                left.set (if n = p.size then ps else p.extract n p.size :: ps)
+                return p.extract 0 n }, written)
 
 /-! ## Requests -/
 
@@ -200,10 +205,11 @@ def respond (line : String) : IO (Option String) := do
     let some o := options o | return none
     let some a := unhex a.toUTF8 | return none
     let pieces := cut a c
-    let (stream, _) ← streamOf pieces
     let one (out : String) (k : Nat) (r : Except ParseError Doc) : String := out ++ s!"/{k}{showDoc true r}"
-    let folded ← Doc.foldLines stream (fun out k r => return one out k r) "" o
-    return some s!"{(LineReader.read pieces o).foldl (fun out (k, r) => one out k r) ""}|{folded}"
+    let folded (blocks : Bool) : IO String := do
+      let (stream, _) ← streamOf pieces
+      Doc.foldLines stream (fun out k r => return one out k r) "" o blocks
+    return some s!"{(LineReader.read pieces o).foldl (fun out (k, r) => one out k r) ""}|{← folded false}|{← folded true}"
   | ["equal", o, a, b] =>
     let some o := options o | return none
     let some a := unhex a.toUTF8 | return none
@@ -230,4 +236,11 @@ partial def serve (stdin stdout : IO.FS.Stream) : IO Unit := do
   stdout.flush
   serve stdin stdout
 
-def main : IO Unit := do serve (← IO.getStdin) (← IO.getStdout)
+/-- With the argument `lines` the standard input is JSON Lines, not requests: one reply for each line, at once. -/
+def main (args : List String) : IO Unit := do
+  let stdout ← IO.getStdout
+  if args = ["lines"] then
+    Doc.foldLines (← IO.getStdin) (init := ()) fun _ n r => do
+      stdout.putStrLn s!"{n}{showDoc true r}"
+      stdout.flush
+  else serve (← IO.getStdin) stdout

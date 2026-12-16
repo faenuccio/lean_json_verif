@@ -10,7 +10,9 @@ with the JSON Test Suite. The options, and the places where a text is cut into p
 answers: verdict, kind and place of an error, all values, positions, order of members, and the bytes that are written.
 """
 
+import select
 import struct
+import subprocess
 from dataclasses import replace
 from pathlib import Path
 from random import Random
@@ -23,6 +25,7 @@ import model
 from jsonfuzz.cases import FIXED
 from jsonfuzz.client import LeanJson, ServerDied
 from jsonfuzz.generate import Style, any_input, docs, json_texts, near_json, render, styles
+from jsonfuzz.limits import SERVER, limit_memory
 from jsonfuzz.tuning import Chance, Layout, Strings, Structure, Tuning
 from model import KEEP_ALL, KEEP_FIRST, KEEP_LAST, LONE_REJECT, ON_ACCESS, REJECT, REPLACE, Options
 
@@ -193,10 +196,31 @@ def test_canonical_floats(xs):
        few(options()), cuts)
 def test_lines(texts, o, where):
     a = b"\n".join(texts)
-    one, folded = ask("lines", o, a.hex(), places(a, where)).split("|")
+    one, folded, blocks = ask("lines", o, a.hex(), places(a, where)).split("|")
     expected = model.lines(a, o)
     same(one, expected, "LineReader")
     same(folded, expected, "Doc.foldLines")
+    same(blocks, expected, "Doc.foldLines, in blocks")
+
+
+def test_open_pipe():
+    """Each line is answered as soon as it is complete, though the pipe stays open."""
+    with subprocess.Popen([server.exe, "lines"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
+                          preexec_fn=lambda: limit_memory(SERVER)) as p:
+        def answer(line: bytes, number: int, before: bytes = b"") -> None:
+            p.stdin.write(line)
+            assert select.select([p.stdout], [], [], 10)[0], "no answer while the pipe is open"
+            same(p.stdout.readline().decode(), model.lines(b"\n" * (number - 1) + before + line, Options())[1:] + "\n", "a line")
+        try:
+            answer(b"1\n", 1)
+            answer(b"[1, 2]\r\n", 2)
+            before = b'{"a": '
+            p.stdin.write(before)
+            assert not select.select([p.stdout], [], [], 0.2)[0], "an answer before the line is complete"
+            answer(b"\xff}\n", 3, before)
+            answer(b"[" + b"1," * 50000 + b"1]\n", 4)
+        finally:
+            p.kill()
 
 
 SHUFFLED = replace(SMALL, layout=Layout(whitespace=Chance(0.5), reorder=Chance(0.9)))

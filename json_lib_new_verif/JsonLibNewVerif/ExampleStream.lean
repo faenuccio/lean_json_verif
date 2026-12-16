@@ -91,6 +91,35 @@ def sampleLines : ByteArray := bom ++ "{\"a\": 1}\n\n[1, 2, 3, 4]\r\n           
 #guard agreesLines sampleLines && agreesLines sampleLines { skipBom := true }
 #guard (List.range 14).all fun n => agreesLines sampleLines { skipBom := true, limits := { maxBytes := some n } }
 
+/-- What `Doc.foldLines` gives for a stream with these bytes, line by line and in blocks. -/
+def folded (a : ByteArray) (o : ReadOptions := {}) (blocks : Bool) : IO (List String) := do
+  let buffer ← IO.mkRef { data := a : IO.FS.Stream.Buffer }
+  return lines.render (← Doc.foldLines (.ofBuffer buffer) (fun rs n r => return rs.push (n, r)) #[] o blocks)
+
+/-- info: true -/
+#guard_msgs in #eval show IO Bool from do
+  let long := ("[1]\n[" ++ ",".intercalate ((List.range 30000).map toString) ++ "]\n\n2").toUTF8
+  (samples ++ [sampleLines, long]).allM fun a => [{}, { skipBom := true, limits := { maxBytes := some 9 } }].allM fun o => do
+    return (← folded a o false) = lines a o && (← folded a o true) = lines a o
+
+/-- A stream that gives what `read` asks for, and fails if that is more than has arrived: one that stays open would wait. -/
+def openStream (a : ByteArray) : IO IO.FS.Stream := do
+  let buffer ← IO.mkRef { data := a : IO.FS.Stream.Buffer }
+  return { IO.FS.Stream.ofBuffer buffer with
+    read := fun n => do
+      let b ← buffer.get
+      if b.data.size < b.pos + n.toNat then throw <| .userError "waiting"
+      (IO.FS.Stream.ofBuffer buffer).read n }
+
+/-- The lines that have arrived are given before anything more is asked for. -/
+def given (a : ByteArray) : IO (List String) := do
+  let out ← IO.mkRef #[]
+  try Doc.foldLines (← openStream a) (fun _ n r => out.modify (·.push (n, r))) () catch _ => pure ()
+  return lines.render (← out.get)
+
+/-- info: ["1: 1", "3: [2]"] -/
+#guard_msgs in #eval given "1\n\n[2]\n[3]".toUTF8
+
 /-- info: "1: 10, 2: line 2, column 2, at [0]: not a value of type Nat, 4: 32, 5: line 5, column 2: expected a value or ']', found the end of the text, " -/
 #guard_msgs in #eval show IO String from do
   let buffer ← IO.mkRef { data := "[1,2,3,4]\n[-1]\n\n[32]\n[".toUTF8 : IO.FS.Stream.Buffer }
