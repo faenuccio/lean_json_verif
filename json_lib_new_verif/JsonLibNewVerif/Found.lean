@@ -32,7 +32,7 @@ def Control.Whole : Control → Prop
   | _ => True
 
 /-- The bytes `r` go on as the state demands: with the rest of a character that has begun, then with characters. -/
-def Aligned (r : List UInt8) (c : Control) : Prop :=
+def GoesOn (r : List UInt8) (c : Control) : Prop :=
   (c.Whole ∧ ∃ T, r = utf8String T) ∨
   ∃ nm e n lo hi q T, c = .string nm e (.utf8 n lo hi) ∧ r = q ++ utf8String T ∧ Completes n lo hi q
 
@@ -148,8 +148,8 @@ theorem step_high {i : Nat} {b : UInt8} {s s' : State} (hs : s.control.Whole) (h
     | cons y r => simp [step, n (hs y List.mem_cons_self)] at h
   | value | valueOrClose | nameOrClose | name | colon | after => simp [step, w, n, v, a] at h
 
-theorem step_aligned {i : Nat} {b : UInt8} {r : List UInt8} {s : State} (h : Aligned (b :: r) s.control) :
-    (∀ s', step i b s = .ok s' → Aligned r s'.control) ∧ step i b s ≠ .error .invalidUtf8 := by
+theorem step_aligned {i : Nat} {b : UInt8} {r : List UInt8} {s : State} (h : GoesOn (b :: r) s.control) :
+    (∀ s', step i b s = .ok s' → GoesOn r s'.control) ∧ step i b s ≠ .error .invalidUtf8 := by
   rcases h with ⟨hw, T, hT⟩ | ⟨nm, e, n, lo, hi, q, T, hc, hr, hq⟩
   · obtain ⟨c, T', rfl⟩ : ∃ c T', T = c :: T' := by
       cases T with
@@ -198,8 +198,8 @@ theorem step_aligned {i : Nat} {b : UInt8} {r : List UInt8} {s : State} (h : Ali
       simp only [step, stepString, h1, h2, and_self, ite_true]
       exact ⟨fun s' h => by cases h; exact .inr ⟨_, _, _, _, _, _, T, rfl, rfl, h3⟩, by intro h; cases h⟩
 
-theorem feed_aligned : ∀ {w r : List UInt8} {i : Nat} {s s' : State}, Aligned (w ++ r) s.control → feed i s w = some s' →
-    Aligned r s'.control
+theorem feed_aligned : ∀ {w r : List UInt8} {i : Nat} {s s' : State}, GoesOn (w ++ r) s.control → feed i s w = some s' →
+    GoesOn r s'.control
   | [], _, _, _, _, h, hf => by cases hf; exact h
   | b :: w, r, i, s, s', h, hf => by
     rw [feed] at hf

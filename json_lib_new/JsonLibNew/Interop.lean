@@ -205,9 +205,9 @@ changed: `instance : ToJson T := .ofLean` and `instance : FromJson T := .ofLean`
 /-- The instance that reads with the one of Lean's core library. Its errors are those of that library, as `custom`, at the
 node of the whole value; a number with too many zeros is one too. -/
 @[reducible] def FromJson.ofLean {α : Type} [Lean.FromJson α] : FromJson α where
-  read n z := match n.toJson with
+  read {d} n := match n.toJson with
     | .error e => .error e
-    | .ok j => match j.toLeanUpTo? z with
+    | .ok j => match j.toLeanUpTo? d.options.maxZeros with
       | .error e => n.convertError "Lean.Json" e
       | .ok l => match Lean.fromJson? l with
         | .ok a => .ok a
