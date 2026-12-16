@@ -183,6 +183,9 @@ marked and repeated in the same way, may be shown beside the first.
   programs were running. Every fifth process stayed disturbed although it was measured twice; 91 of 2208 results have no undisturbed round and
   are marked `!`, most of them in `records` (`read-use`) and `strings_unicode_escapes` (`read`). It ran in a group with a limit of 6 GB.
   Against an earlier, unfinished run of the same programs outside of such a group, the median difference is 0.1 %, so the group does not disturb.
+* [`results/rough-2026-12-16-new`](results/rough-2026-12-16-new/report.md): a **rough** run of the prototype of the new library (commit 2047261), as
+  tree and as document, against `baseline`, Lean core, yyjson, simdjson and python-exact. Every result has an undisturbed round. Differences below
+  about 7 % mean nothing.
 * [`results/features.md`](results/features.md): what each library does not do.
 
 What the run shows, for the step `baseline` and `read-use`:
