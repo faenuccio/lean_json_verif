@@ -177,6 +177,8 @@ example : Reads "\"é𝄞\"" (.string [0xE9, 0xD834, 0xDD1E]) (str [Char.ofNat 0
 example : NotJson "\"\x00\"" := notJson rfl -- the control characters must be escaped
 example : NotJson "\"\x1f\"" := notJson rfl
 example : NotJson "\"\n\"" := notJson rfl
+example : NotJson r#""\u12G4""# := notJson rfl -- four hexadecimal digits are required
+example : NotJson r#""\x""# := notJson rfl -- no such escape
 
 /-! ### Surrogate pairs: the bounds of the two ranges, and of their neighbours -/
 
@@ -233,6 +235,18 @@ example : Under ⟨.replace, .reject⟩ r#""\uD800\uD834\uDD1E""#
     (some (str ['\uFFFD', Char.ofNat 0x1D11E])) :=
   have h : LoneSurrogates.replace.apply [0xD800, 0xD834, 0xDD1E] =
       some ['\uFFFD', Char.ofNat 0x1D11E] := by decide
+  under_of_says (says rfl) (Content.value?_string_iff.mpr ⟨_, h, rfl⟩)
+
+-- Nor does a high surrogate form a pair with an escape or a character that is not a low surrogate, not
+-- even with a supplementary character, whose own code units are a pair.
+example : Says r#""\uD888\u1234""# (.string [0xD888, 0x1234]) := says rfl
+example : Says r#""\uD888ሴ""# (.string [0xD888, 0x1234]) := says rfl
+example : Under .strict r#""\uD888ሴ""# none := under rfl
+example : Under ⟨.replace, .reject⟩ r#""\uD888ሴ""# (some (str ['\uFFFD', 'ሴ'])) := under rfl
+example : Says r#""\uD834𝄞""# (.string [0xD834, 0xD834, 0xDD1E]) := says rfl
+example : Under .strict r#""\uD834𝄞""# none := under rfl
+example : Under ⟨.replace, .reject⟩ r#""\uD834𝄞""# (some (str ['\uFFFD', '𝄞'])) :=
+  have h : LoneSurrogates.replace.apply [0xD834, 0xD834, 0xDD1E] = some ['\uFFFD', '𝄞'] := by decide
   under_of_says (says rfl) (Content.value?_string_iff.mpr ⟨_, h, rfl⟩)
 
 -- What follows a lone surrogate is read as usual.
@@ -398,6 +412,7 @@ example : NotJson "-Infinity" := notJson rfl
 example : "[1,2,3]" ⟹ arr [num 1 0, num 2 0, num 3 0] := denotes rfl
 example : r#"[null,false,0,"",[],{}]"# ⟹
     arr [.null, .bool false, num 0 0, str [], arr [], obj []] := denotes rfl
+example : NotJson "[1,]" := notJson rfl
 example : "[[[]],[]]" ⟹ arr [arr [arr []], arr []] := denotes rfl
 example : "[ 1 , [ 2 ] ]" ⟹ arr [num 1 0, arr [num 2 0]] := denotes rfl
 example : r#"{"a":1}"# ⟹ obj [(['a'], num 1 0)] := denotes rfl
@@ -431,12 +446,20 @@ example : Under ⟨.reject, .keepLast⟩ r#"{"a":1,"b":2,"a":3,"c":4,"a":5}"#
 
 example : Under .strict r#"{"a":1,"a":1}"# none := under rfl -- refused even with equal values
 example : Under .strict r#"{"a":1,"\u0061":2}"# none := under rfl -- and however the names are spelt
+-- A supplementary character may be spelt as it is or by the escapes of its pair: it is one name.
+example : Says r#"{"𝄞":1,"\uD834\uDD1E":2}"#
+    (.object [([0xD834, 0xDD1E], .number (.mk 1 0)), ([0xD834, 0xDD1E], .number (.mk 2 0))]) := says rfl
+example : Under .strict r#"{"𝄞":1,"\uD834\uDD1E":2}"# none := under rfl
+example : Under ⟨.reject, .keepLast⟩ r#"{"𝄞":1,"\uD834\uDD1E":2}"#
+    (some (obj [(['𝄞'], num 2 0)])) := under rfl
 example : Under .strict r#"[{"b":{"a":1,"a":2}}]"# none := under rfl -- at any depth
 example : Under ⟨.reject, .keepLast⟩ r#"[{"b":{"a":1,"a":2}}]"#
     (some (arr [obj [(['b'], obj [(['a'], num 2 0)])]])) := under rfl
 
 -- A content is refused when any part of it is, also when that part would not have been kept.
 example : Under ⟨.reject, .keepLast⟩ r#"{"a":"\uD800","a":1}"# none := under rfl
+example : Under ⟨.reject, .keepFirst⟩ r#"{"a":1,"a":"\uD800"}"# none := under rfl
+example : Under .strict r#"{"a":{"b":1,"b":2},"a":1}"# none := under rfl
 example : Under ⟨.replace, .keepLast⟩ r#"{"a":"\uD800","a":1}"# (some (obj [(['a'], num 1 0)])) :=
   under rfl
 

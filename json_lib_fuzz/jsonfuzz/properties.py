@@ -50,7 +50,7 @@ def reprinting_a_printed_text_changes_nothing(s: bytes) -> None:
 
 
 @prop(json_texts(TUNING))
-def parser_returns_the_value_the_grammar_denotes(s: bytes) -> None:
+def parser_returns_the_value_under_its_policy(s: bytes) -> None:
     """The parser's value is equivalent to the value `JsonSpec.evaluate` gives the text."""
     expect(parsed(s).value == lean.check(s).value, "parse and JsonSpec.evaluate give different values", s)
 
@@ -77,7 +77,7 @@ PROPERTIES = [
     compact_printer_writes_valid_json,
     compact_printing_then_parsing_keeps_the_value,
     reprinting_a_printed_text_changes_nothing,
-    parser_returns_the_value_the_grammar_denotes,
+    parser_returns_the_value_under_its_policy,
     whitespace_and_member_order_do_not_change_the_value,
     pretty_printer_writes_json_with_the_same_value,
 ]

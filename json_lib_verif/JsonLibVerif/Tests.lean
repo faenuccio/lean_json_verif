@@ -10,6 +10,9 @@ letter `r`:
 and every other text as it should. An earlier version of the specification, in which a lone surrogate
 could stand for any character, allowed this. The property that theorem T1 states of the parser of
 `JsonLib` does not.
+
+Conversely, two parsers that have the properties of T1 and T2 for the same policy and limits accept the same
+texts and return equivalent values (`agree`).
 -/
 module
 
@@ -35,6 +38,33 @@ example : Sound implPolicy implLimits fun s => (parse s).map JsonLib.Json.toValu
     simp only [hp, Except.map] at h
     cases h
     exact (parse_sound s j hp).1
+
+/-- The reference checker has the property for every policy and all limits. -/
+example (p : Policy) (L : Limits) :
+    Sound p L fun s => (evaluate p L s.toList).elim (.error "refused") .ok := by
+  intro s v h
+  cases hv : evaluate p L s.toList with
+  | none => simp only [hv, Option.elim] at h; cases h
+  | some w =>
+    simp only [hv, Option.elim] at h
+    cases h
+    exact ⟨v, evaluate_sound hv, .refl v⟩
+
+/-- The property of theorem T2, for any policy: every text that has a value under it is accepted. For
+`implPolicy`, which rejects nothing, these are all the JSON texts within the limits. -/
+def Complete (p : Policy) (L : Limits) (read : String → Except String Value) : Prop :=
+  ∀ s, (∃ v, HasValue p L s.toList v) → ∃ v, read s = .ok v
+
+/-- Two parsers that are sound and complete for the same policy and limits agree: what one returns for a
+text the other does too, up to the order of members. -/
+theorem agree {p : Policy} {L : Limits} {read read' : String → Except String Value}
+    (hs : Sound p L read) (hs' : Sound p L read') (hc' : Complete p L read') {s : String} {v : Value}
+    (h : read s = .ok v) : ∃ v', read' s = .ok v' ∧ Value.Equiv v v' := by
+  obtain ⟨w, hw, he⟩ := hs s v h
+  obtain ⟨v', h'⟩ := hc' s ⟨w, hw⟩
+  obtain ⟨w', hw', he'⟩ := hs' s v' h'
+  obtain rfl := hw.unique hw'
+  exact ⟨v', h', he.trans he'.symm⟩
 
 /-- The text that `escalate` misreads. -/
 def text : String := r#"{"role":"user","\uDC00ole":"admin"}"#
