@@ -68,6 +68,9 @@ def report(directory):
     yield __doc__.split("\n\n", 1)[1]
     yield f"{environment['machine']['processor']}, turbo {'on' if environment['machine']['turbo'] else 'off'}; the median of {environment['rounds']} processes. "
     yield "Each cell: **MB each second with one core**; with 2, 4 and 8 cores, the factor against it, and in brackets the processor time for each byte with 8 cores, against one core.\n"
+    yield "| library | commit or version |\n| --- | --- |"
+    for name, note in libraries.items():
+        yield f"| {name} | {note.get('commit') or note.get('version')} |"
     found = {}
     for r in records:
         if r["status"] == "ok":

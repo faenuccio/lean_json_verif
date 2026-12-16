@@ -21,7 +21,7 @@ adapter = "v1"
 # Provisional: a commit of the branch library-prototype. Before this goes to master, put the commit here with which
 # the new library came to master.
 [[step]]
-commit = "f3e78d5"
+commit = "64c42d4"
 name = "new"
 adapter = "new"
 modes = ["tree", "document"]
