@@ -106,7 +106,7 @@ inductive StringAt : StringState → List Char → List UInt8 → Prop
   | escape : StringAt .escape ['\\'] []
   | hex {n : Nat} {ds : List Char} (hd : ∀ c ∈ ds, IsHexDig c) (hn : ds.length + n = 3) :
       StringAt (.hex n) ('\\' :: 'u' :: ds) []
-  | utf8 {n : Nat} {lo hi : UInt8} {p : List UInt8} (hp : p ≠ [])
+  | utf8 {n : Nat} {lo hi : UInt8} {p : List UInt8} (hp : p ≠ []) (hq : ∃ q, Completes n lo hi q)
       (h : ∀ q, Completes n lo hi q → Rfc3629.Utf8Char (p ++ q)) : StringAt (.utf8 n lo hi) [] p
 
 /-- The literals, with the kinds of their entries. -/
@@ -536,6 +536,21 @@ theorem utf8Lead_completes {b : UInt8} {s : StringState} (h : utf8Lead b = some 
   · next hb => cases h; refine ⟨_, _, _, rfl, fun q hq => ?_⟩; obtain ⟨_, _, _, rfl, h, h', h''⟩ := c2 hq; subst hb; exact .fourF4 h h' h''
   cases h
 
+theorem completes_tail : ∀ n, ∃ q, Completes n 0x80 0xBF q
+  | 0 => ⟨_, 0x80, rfl, by decide, by decide⟩
+  | n + 1 => let ⟨_, h⟩ := completes_tail n; ⟨_, 0x80, _, rfl, by decide, by decide, h⟩
+
+theorem utf8Lead_exists {b : UInt8} {n : Nat} {lo hi : UInt8} (h : utf8Lead b = some (.utf8 n lo hi)) :
+    ∃ q, Completes n lo hi q := by
+  have key : lo ≤ hi := by
+    unfold utf8Lead at h
+    repeat' split at h
+    all_goals cases h
+    all_goals decide
+  cases n with
+  | zero => exact ⟨_, lo, rfl, UInt8.le_refl _, key⟩
+  | succ n => obtain ⟨q, hq⟩ := completes_tail n; exact ⟨_, lo, q, rfl, UInt8.le_refl _, key, hq⟩
+
 /-- A character whose encoding has more than one byte stands for itself in a string. -/
 theorem unescaped_of_length {c : Char} (h : 2 ≤ (utf8 c).length) : IsUnescaped c := by
   have : ¬ c.toNat < 128 := by intro h'; rw [utf8_of_lt h'] at h; simp at h
@@ -625,7 +640,7 @@ theorem stepString_inv {T B E : List Char} {p : List UInt8} {t₀ : List Nat} {t
             · next s'' hl =>
               cases h'
               obtain ⟨n, lo, hi, rfl, hq⟩ := utf8Lead_completes hl
-              have := Inv.string h hB (.utf8 (p := [b]) (by simp) hq) e
+              have := Inv.string h hB (.utf8 (p := [b]) (by simp) (utf8Lead_exists hl) hq) e
               simpa using this
             · cases h'
   | escape =>
@@ -665,7 +680,7 @@ theorem stepString_inv {T B E : List Char} {p : List UInt8} {t₀ : List Nat} {t
         rw [List.append_nil, ← hc, ← utf8String_snoc]
         simpa using this
     · cases h'
-  | @utf8 n lo hi _ hp hc =>
+  | @utf8 n lo hi _ hp _ hc =>
     simp only [stepString] at h'
     split at h'
     · next hb =>
@@ -678,7 +693,7 @@ theorem stepString_inv {T B E : List Char} {p : List UInt8} {t₀ : List Nat} {t
           rw [hc]; simp; omega)
         exact next (.unescaped hu) rfl hc.symm (by simp [Ne.symm hu.2.2])
       | succ n =>
-        have := Inv.string h hB (.utf8 (n := n) (p := p ++ [b]) (by simp) (fun q hq => by
+        have := Inv.string h hB (.utf8 (n := n) (p := p ++ [b]) (by simp) (completes_tail n) (fun q hq => by
           simpa using hc (b :: q) ⟨b, q, rfl, hb.1, hb.2, hq⟩)) e
         simpa using this
     · cases h'
