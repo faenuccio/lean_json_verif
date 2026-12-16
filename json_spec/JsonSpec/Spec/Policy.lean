@@ -17,6 +17,10 @@ into an ordinary value (`JsonSpec.Value`), in which strings consist of character
 within an object are distinct, or refuses it (`none`). A content without lone surrogates and repeated names has
 the same value under every policy (`Content.value?_of_strict`, in `JsonSpec.Proofs.Properties`).
 
+**What is the RFC's.** It names three behaviours for repeated names: to report the last, to refuse, and to report all
+(the content itself). To keep the first is an addition of this project. To refuse lone surrogates is within the limits
+on the "character contents of strings" that §9 permits; to replace them by U+FFFD is an addition of this project.
+
 **What is not a policy here.** Software that reports all members, and lone surrogates as they are,
 returns the content itself. Other software does something in between. `JSON.parse` of JavaScript and
 the module `json` of Python keep lone surrogates in strings and names, but of the members with the
@@ -55,7 +59,7 @@ namespace JsonSpec
 inductive LoneSurrogates where
   /-- The content is refused. -/
   | reject
-  /-- Each lone surrogate is replaced by U+FFFD, the replacement character. -/
+  /-- Each lone surrogate is replaced by U+FFFD, the replacement character. The RFC does not mention this. -/
   | replace
   deriving DecidableEq, Repr
 
@@ -63,7 +67,7 @@ inductive LoneSurrogates where
 inductive RepeatedNames where
   /-- The content is refused. -/
   | reject
-  /-- Of the members with the same name the first is kept. -/
+  /-- Of the members with the same name the first is kept. The RFC does not mention this. -/
   | keepFirst
   /-- Of the members with the same name the last is kept. -/
   | keepLast

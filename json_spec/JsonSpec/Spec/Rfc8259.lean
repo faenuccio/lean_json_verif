@@ -42,10 +42,18 @@ What software makes of that is not part of the grammar.
 
 **Two remarks on the comparison.** The range `%x5D-10FFFF` includes the numbers D800 to DFFF of the surrogates. A
 text is here a sequence of `Char`, the Unicode scalar values, which excludes them, as does UTF-8, the encoding
-that §8.1 prescribes. Two errata that propose changes to rules are not applied: 5318 would forbid an unescaped `/`,
-against the prose of §7 and the example in §13 (the reasons are given in `JsonSpec.Related.Strings`); 7650 would
-only rename `char`. Erratum 7383, which is verified, changes only the case of hexadecimal digits in the rules `false`
-and `null` (`%x66.61.6C.73.65` for `%x66.61.6c.73.65`), and so nothing in what they say.
+that §8.1 prescribes for exchange outside a closed ecosystem. This is a choice. The notes to erratum 7603, which is
+verified, say that a surrogate outside of a pair "is allowed in JSON strings both in escaped and unescaped forms
+according to the ABNF grammar in section 7 […], despite an UTF-8 incompatibility for the unescaped form". The escaped
+form is a JSON text here too. The unescaped form is not. It has no encoding in UTF-8, so it can occur only inside a
+closed ecosystem, for instance in the strings of a program; and the prose of §7 says only that "All Unicode characters
+may be placed within the quotation marks", which a surrogate is not. A parser that accepts it has to declare this
+(`Encoding.utf16`, in `JsonSpec.Spec.Conformance`).
+
+Two errata that propose changes to rules are not applied: 5318 would forbid an unescaped `/`, against the prose of §7
+and the example in §13 (the reasons are given in `JsonSpec.Related.Strings`); 7650 would only rename `char`. Erratum
+7383, which is verified, changes only the case of hexadecimal digits in the rules `false` and `null`
+(`%x66.61.6C.73.65` for `%x66.61.6c.73.65`), and so nothing in what they say.
 -/
 module
 

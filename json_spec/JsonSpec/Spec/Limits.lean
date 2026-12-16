@@ -19,6 +19,10 @@ So a limit cannot single out a particular text, except by its size, its depth, o
 declaration such as "no string at all" is possible, and whoever reads the declaration sees it. A declaration
 must not mention the parser that it is about: "the numbers that this parser accepts" says nothing.
 
+Some limits that software has are none of the four sentences: on the number of members or elements, on names apart from
+other strings, on the size in characters or with the byte order mark. A parser with such a limit declares narrower ones,
+and what it promises is then true; but it cannot be said that it refuses all the rest.
+
 **As written, or as meant.** Software often limits the digits of a number as they are written, so that `1` is
 accepted and `1.000…0` is not, although both are the same number. A limit on numbers therefore sees
 the number as it is written, and also the decimal that it denotes. Examples:
