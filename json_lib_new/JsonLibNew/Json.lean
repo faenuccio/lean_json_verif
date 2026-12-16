@@ -24,17 +24,23 @@ def distinctPairs (ks : @& Array String) : (i : Nat) → i ≤ ks.size → Bool
   | 0, _ => true
   | i + 1, h => absent ks ks[i] i (by omega) && distinctPairs ks i (by omega)
 
-/-- The names from `i` on are distinct and not in `seen`. -/
-def distinctFrom (ks : @& Array String) (i : Nat) (seen : Std.TreeSet String) : Bool :=
+/-- The names from `i` on have distinct values of `f`, none of them in `seen`. -/
+@[specialize] def distinctFrom {α : Type} [Ord α] (f : String → α) (ks : @& Array String) (i : Nat)
+    (seen : Std.TreeSet α) : Bool :=
   if h : i < ks.size then
-    let (found, seen) := seen.containsThenInsert ks[i]
-    !found && distinctFrom ks (i + 1) seen
+    let (found, seen) := seen.containsThenInsert (f ks[i])
+    !found && distinctFrom f ks (i + 1) seen
   else true
 termination_by ks.size - i
 
-/-- All pairs for few names, a search tree for many: no choice of names makes this quadratic. -/
+/-- A hash value that is a small number at run time. -/
+@[inline] def hashOf (k : String) : Nat := (hash k >>> 1).toNat
+
+/-- All pairs for few names. For many, a search tree of hash values, and if two of these are equal one of the
+names themselves. No choice of names makes this quadratic. -/
 def distinctKeys (ks : @& Array String) : Bool :=
-  if ks.size ≤ 16 then distinctPairs ks ks.size (Nat.le_refl _) else distinctFrom ks 0 {}
+  if ks.size ≤ 16 then distinctPairs ks ks.size (Nat.le_refl _)
+  else distinctFrom hashOf ks 0 {} || distinctFrom id ks 0 {}
 
 theorem absent_spec {ks : Array String} {k : String} : ∀ {j : Nat} {h : j ≤ ks.size}, absent ks k j h = true →
     ∀ i (hi : i < j), ks[i] ≠ k
@@ -54,19 +60,19 @@ theorem distinctPairs_spec {ks : Array String} : ∀ {n : Nat} {h : n ≤ ks.siz
     · exact distinctPairs_spec e.2 i j hij hj
     · exact absent_spec e.1 i hij
 
-theorem distinctFrom_spec {ks : Array String} {i : Nat} {seen : Std.TreeSet String}
-    (e : distinctFrom ks i seen = true) :
-    (∀ j (_ : i ≤ j) (hj : j < ks.size), ks[j] ∉ seen) ∧
-      ∀ j k (_ : i ≤ j) (hjk : j < k) (hk : k < ks.size), ks[j] ≠ ks[k] := by
-  fun_induction distinctFrom ks i seen with
+theorem distinctFrom_spec {α : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOrd α] {f : String → α}
+    {ks : Array String} {i : Nat} {seen : Std.TreeSet α} (e : distinctFrom f ks i seen = true) :
+    (∀ j (_ : i ≤ j) (hj : j < ks.size), f ks[j] ∉ seen) ∧
+      ∀ j k (_ : i ≤ j) (hjk : j < k) (hk : k < ks.size), f ks[j] ≠ f ks[k] := by
+  fun_induction distinctFrom f ks i seen with
   | case1 i seen h found seen' heq ih =>
-    obtain rfl : found = seen.contains ks[i] := by
-      rw [← Std.TreeSet.containsThenInsert_fst (k := ks[i]), heq]
-    obtain rfl : seen' = seen.insert ks[i] := by
-      rw [← Std.TreeSet.containsThenInsert_snd (k := ks[i]), heq]
+    obtain rfl : found = seen.contains (f ks[i]) := by
+      rw [← Std.TreeSet.containsThenInsert_fst (k := f ks[i]), heq]
+    obtain rfl : seen' = seen.insert (f ks[i]) := by
+      rw [← Std.TreeSet.containsThenInsert_snd (k := f ks[i]), heq]
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at e
     obtain ⟨h1, h2⟩ := ih e.2
-    have h1' : ∀ j (_ : i + 1 ≤ j) (hj : j < ks.size), ks[i] ≠ ks[j] ∧ ks[j] ∉ seen := by
+    have h1' : ∀ j (_ : i + 1 ≤ j) (hj : j < ks.size), f ks[i] ≠ f ks[j] ∧ f ks[j] ∉ seen := by
       intro j hi hj
       have := h1 j hi hj
       rw [Std.TreeSet.mem_insert] at this
@@ -89,7 +95,10 @@ theorem distinctKeys_spec {ks : Array String} (e : distinctKeys ks = true) : ks.
   unfold distinctKeys at e
   split at e
   · exact distinctPairs_spec e i j hij hj
-  · exact (distinctFrom_spec e).2 i j (Nat.zero_le _) hij hj
+  · rw [Bool.or_eq_true] at e
+    rcases e with e | e
+    · exact fun h => (distinctFrom_spec e).2 i j (Nat.zero_le _) hij hj (congrArg hashOf h)
+    · exact (distinctFrom_spec e).2 i j (Nat.zero_le _) hij hj
 
 /-- The names as `Names`, if they are distinct. -/
 @[inline] def ofKeys? (ks : Array String) : Option Names :=
