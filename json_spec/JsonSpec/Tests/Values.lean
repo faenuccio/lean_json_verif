@@ -4,22 +4,25 @@
 The theorems of the corpus (`JsonSpec.Tests.Part1` to `Part16`) say of each text whether it is a
 JSON text, not which value it denotes. The examples below give the values of texts chosen to
 exercise every clause of the definitions that assigns a value: the escapes, the boundaries of the
-surrogate pairs, every case of the computation of a number (`Decimal.ofParts`), nesting, and
-objects with repeated names.
+surrogate pairs, unpaired surrogates, every case of the computation of a number
+(`Decimal.ofParts`), nesting, and objects with repeated names. The examples of section 13 of the RFC
+come last.
 
-Each line is read `text ⟹ value`, that is `Denotes text value`: in strict mode and without limits,
+Most lines are read `text ⟹ value`, that is `Denotes text value`: in strict mode and without limits,
 the text denotes that value and no other. The texts are written as raw string literals `r#"…"#`, in
 which nothing is escaped by Lean: what stands between the delimiters is the JSON text itself.
 Values use the abbreviations `num m s` for the decimal m · 10^(−s), `str` for a string, `arr` for
 an array and `obj` for an object.
 
-Each example is proved by evaluating the reference checker in the kernel (`rfl`), and is thereby a
-statement about the grammar, since the checker is sound and complete (`JsonSpec.Sound`,
-`JsonSpec.Complete`).
+Each such line is proved by evaluating the reference checker in the kernel (`rfl`, or for the two
+longest texts `decide +kernel`), and is thereby a statement about the grammar, since the checker is
+sound and complete (`JsonSpec.Sound`, `JsonSpec.Complete`).
 -/
 module
 
 public import JsonSpec.Determinacy
+-- `Nat.ofDigitChars`, the value of a string of digits, is not exposed by its module; the proofs
+-- below evaluate numbers and have to unfold it.
 import all Init.Data.Nat.ToString
 
 @[expose] public section
@@ -135,6 +138,40 @@ example : NoValue r#""\uDC00""# := noValue rfl
 example : NoValue r#""\uDFFF""# := noValue rfl
 example : NoValue r#""\uDC00\uD800""# := noValue rfl -- in the wrong order
 example : NoValue r#""\uD800\uD800\uDC00""# := noValue rfl -- the first is unpaired
+
+/-! ### Unpaired surrogates in liberal mode
+
+Strict mode excludes these texts. In liberal mode an unpaired surrogate escape denotes every
+character whatever, which is too permissive: the value does not record that a surrogate stood
+there. The examples show the behaviour of the present definitions; it is to be replaced by one in
+which each text has a single meaning. -/
+
+/-- The escape of a high surrogate, followed by nothing, denotes any character `c`. -/
+theorem jsonText_loneHigh (c : Char) :
+    JsonText .liberal Limits.none r#""\uD800""#.toList (str [c]) :=
+  ⟨[], _, [], Ws.nil, Ws.nil, (List.append_nil _).symm, .string ⟨r#"\uD800"#.toList, rfl,
+    .loneHigh (u := r#"\uD800"#.toList) (cs := []) (hi := 0xD800) rfl
+      ⟨'D', '8', '0', '0', rfl, by decide, by decide, by decide, by decide, by decide⟩
+      (by decide) (fun ⟨_, _, h⟩ => nomatch h.length_eq) .nil⟩⟩
+
+/-- The escape of a low surrogate denotes any character `c`. -/
+theorem jsonText_loneLow (c : Char) :
+    JsonText .liberal Limits.none r#""\uDC00""#.toList (str [c]) :=
+  ⟨[], _, [], Ws.nil, Ws.nil, (List.append_nil _).symm, .string ⟨r#"\uDC00"#.toList, rfl,
+    .loneLow (u := r#"\uDC00"#.toList) (cs := []) (lo := 0xDC00) rfl
+      ⟨'D', 'C', '0', '0', rfl, by decide, by decide, by decide, by decide, by decide⟩
+      (by decide) .nil⟩⟩
+
+example : JsonText .liberal Limits.none r#""\uD800""#.toList (str ['x']) := jsonText_loneHigh 'x'
+example : JsonText .liberal Limits.none r#""\uD800""#.toList (str ['y']) := jsonText_loneHigh 'y'
+example : JsonText .liberal Limits.none r#""\uDC00""#.toList (str ['x']) := jsonText_loneLow 'x'
+example : JsonText .liberal Limits.none r#""\uDC00""#.toList (str ['y']) := jsonText_loneLow 'y'
+-- The reference checker chooses U+FFFD, and what follows the escape is read as usual.
+example : check .liberal Limits.none r#""\uD800""#.toList = some (str [Char.ofNat 0xFFFD]) := rfl
+example : check .liberal Limits.none r#""\uDC00""#.toList = some (str [Char.ofNat 0xFFFD]) := rfl
+example : NoValue r#""\uD800A""# := noValue rfl
+example : JsonText .liberal Limits.none r#""\uD800A""#.toList (str [Char.ofNat 0xFFFD, 'A']) :=
+  check_sound rfl
 
 /-! ## Numbers
 
@@ -271,5 +308,154 @@ example : Value.Equiv (obj [(['a'], num 1 0), (['a'], num 2 0)]) (obj [(['a'], n
 -- The choice of the reference checker.
 example : check .liberal Limits.none r#"{"a":1,"b":3,"a":2}"#.toList =
     some (obj [(['b'], num 3 0), (['a'], num 2 0)]) := rfl
+
+/-! ## The examples of section 13 of the RFC
+
+The texts are those of the RFC, less the indentation of its pages. -/
+
+/-! The two long texts are beyond what `rfl` can compare within the default recursion depth of the
+elaborator. For them equality of values is computed by `same`, and evaluated by the kernel alone. -/
+
+mutual
+
+/-- Equality of values, as a Boolean function. -/
+def same : Value → Value → Bool
+  | .null, .null => true
+  | .bool a, .bool b => decide (a = b)
+  | .number a, .number b => decide (a = b)
+  | .string a, .string b => decide (a = b)
+  | .array a, .array b => sameElements a b
+  | .object a, .object b => sameMembers a b
+  | _, _ => false
+
+/-- Equality of lists of values. -/
+def sameElements : List Value → List Value → Bool
+  | [], [] => true
+  | v :: vs, w :: ws => same v w && sameElements vs ws
+  | _, _ => false
+
+/-- Equality of lists of members. -/
+def sameMembers : List (List Char × Value) → List (List Char × Value) → Bool
+  | [], [] => true
+  | (k, v) :: ms, (l, w) :: ns => decide (k = l) && same v w && sameMembers ms ns
+  | _, _ => false
+
+end
+
+mutual
+
+theorem eq_of_same : ∀ {v w : Value}, same v w = true → v = w
+  | .null, w, h => by cases w <;> simp_all [same]
+  | .bool _, w, h => by cases w <;> simp_all [same]
+  | .number _, w, h => by cases w <;> simp_all [same]
+  | .string _, w, h => by cases w <;> simp_all [same]
+  | .array vs, w, h => by
+    cases w with
+    | array ws => rw [same] at h; rw [eq_of_sameElements h]
+    | _ => simp [same] at h
+  | .object ms, w, h => by
+    cases w with
+    | object ns => rw [same] at h; rw [eq_of_sameMembers h]
+    | _ => simp [same] at h
+
+theorem eq_of_sameElements : ∀ {vs ws : List Value}, sameElements vs ws = true → vs = ws
+  | [], [], _ => rfl
+  | [], _ :: _, h => by simp [sameElements] at h
+  | _ :: _, [], h => by simp [sameElements] at h
+  | _ :: _, _ :: _, h => by
+    rw [sameElements, Bool.and_eq_true] at h
+    rw [eq_of_same h.1, eq_of_sameElements h.2]
+
+theorem eq_of_sameMembers : ∀ {ms ns : List (List Char × Value)},
+    sameMembers ms ns = true → ms = ns
+  | [], [], _ => rfl
+  | [], _ :: _, h => by simp [sameMembers] at h
+  | _ :: _, [], h => by simp [sameMembers] at h
+  | (_, _) :: _, (_, _) :: _, h => by
+    rw [sameMembers, Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    rw [h.1.1, eq_of_same h.1.2, eq_of_sameMembers h.2]
+
+end
+
+theorem denotes_of_same {text : String} {v : Value}
+    (h : (check .strict Limits.none text.toList).any (same · v) = true) : text ⟹ v := by
+  obtain ⟨w, hw, e⟩ := Option.any_eq_true .. |>.mp h
+  exact denotes (eq_of_same e ▸ hw)
+
+/-- "This is a JSON object". -/
+example : r#"{
+  "Image": {
+      "Width":  800,
+      "Height": 600,
+      "Title":  "View from 15th Floor",
+      "Thumbnail": {
+          "Url":    "http://www.example.com/image/481989943",
+          "Height": 125,
+          "Width":  100
+      },
+      "Animated" : false,
+      "IDs": [116, 943, 234, 38793]
+    }
+}"# ⟹
+    obj [("Image".toList, obj [
+      ("Width".toList, num 800 0),
+      ("Height".toList, num 600 0),
+      ("Title".toList, str "View from 15th Floor".toList),
+      ("Thumbnail".toList, obj [
+        ("Url".toList, str "http://www.example.com/image/481989943".toList),
+        ("Height".toList, num 125 0),
+        ("Width".toList, num 100 0)]),
+      ("Animated".toList, .bool false),
+      ("IDs".toList, arr [num 116 0, num 943 0, num 234 0, num 38793 0])])] :=
+  denotes_of_same (by decide +kernel)
+
+/-- "This is a JSON array containing two objects". -/
+example : r#"[
+  {
+     "precision": "zip",
+     "Latitude":  37.7668,
+     "Longitude": -122.3959,
+     "Address":   "",
+     "City":      "SAN FRANCISCO",
+     "State":     "CA",
+     "Zip":       "94107",
+     "Country":   "US"
+  },
+  {
+     "precision": "zip",
+     "Latitude":  37.371991,
+     "Longitude": -122.026020,
+     "Address":   "",
+     "City":      "SUNNYVALE",
+     "State":     "CA",
+     "Zip":       "94085",
+     "Country":   "US"
+  }
+]"# ⟹
+    arr [
+      obj [
+        ("precision".toList, str "zip".toList),
+        ("Latitude".toList, num 377668 4),
+        ("Longitude".toList, num (-1223959) 4),
+        ("Address".toList, str []),
+        ("City".toList, str "SAN FRANCISCO".toList),
+        ("State".toList, str "CA".toList),
+        ("Zip".toList, str "94107".toList),
+        ("Country".toList, str "US".toList)],
+      obj [
+        ("precision".toList, str "zip".toList),
+        ("Latitude".toList, num 37371991 6),
+        ("Longitude".toList, num (-122026020) 6),
+        ("Address".toList, str []),
+        ("City".toList, str "SUNNYVALE".toList),
+        ("State".toList, str "CA".toList),
+        ("Zip".toList, str "94085".toList),
+        ("Country".toList, str "US".toList)]] := denotes_of_same (by decide +kernel)
+
+/-! "Here are three small JSON texts containing only values" -/
+
+example : r#""Hello world!""# ⟹ str "Hello world!".toList := denotes rfl
+example : "42" ⟹ num 42 0 := denotes rfl
+example : "true" ⟹ .bool true := denotes rfl
 
 end JsonSpec.Tests.Values
