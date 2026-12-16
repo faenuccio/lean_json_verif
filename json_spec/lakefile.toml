@@ -18,3 +18,8 @@ autoImplicit = false
 [[lean_lib]]
 name = "JsonSpec"
 globs = ["JsonSpec", "JsonSpec.Tests"]
+
+# What is proved, without the proofs (`sorry`, on purpose). `lake comparator` compares it with the theorems of
+# `JsonSpec`, as `comparator.json` says. It is not a default target, and no other module imports it.
+[[lean_lib]]
+name = "ChallengeSpec"

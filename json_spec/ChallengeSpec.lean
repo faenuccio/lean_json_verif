@@ -3,7 +3,13 @@
 
 **The proofs are left out of this file on purpose, and `sorry` stands in their place.** The file says *what* is
 proved, so that it can be read without looking at a proof. The theorems are proved in this package, under the same
-names. The file is not part of the package: `lake build` does not build it, and nothing imports it.
+names. To check that, run
+
+  lake comparator
+
+in this directory, `json_spec` (on Linux, with `bubblewrap` installed, and best before anything has been built there).
+It checks that the package proves exactly these statements, with no axioms but the three standard ones of Lean, and
+has the kernel check the proofs again. `lake build` does not build this file, and nothing imports it.
 
 **What has to be read.** The statements below, and the definitions that they use. These are the definitions of the
 specification, in `JsonSpec/Spec/`, and where the comment above a theorem says so those of `JsonSpec/Related/`.
