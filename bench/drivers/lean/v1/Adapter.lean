@@ -42,6 +42,15 @@ partial def digest (tree : Json) (d : Digest) : Digest :=
   | .arr elements => elements.foldl (fun d element => digest element d) d.array
   | .obj members => members.foldl (fun d name member => digest member (d.name name)) d.object
 
+partial def use (tree : Json) (u : Use) : Use :=
+  match tree with
+  | .null => u.value
+  | .bool value => u.bool value
+  | .num value => u.decimal value.mantissa value.exponent
+  | .str text => u.string text
+  | .arr elements => elements.foldl (fun u element => use element u) u.value
+  | .obj members => members.foldl (fun u name member => use member (u.name name)) u.value
+
 def typed (α : Type) [ToJson α] [FromJson α] : Typed α where
   read bytes := do fromJson? (← parse bytes)
   write value := (toJson value).compress
@@ -53,6 +62,7 @@ def library : Library Json where
   lookup bytes path := do (← path.foldlM member (← parse bytes)).getStr?
   update bytes path value := return (set (← parse bytes) path (.str value)).compress
   digest
+  use
   records := typed (Array Record)
   record := typed Record
   canada := typed Canada

@@ -140,8 +140,8 @@ struct Driver {
     return text;
   }
 
-  void digest(const Tree& tree, Digest& sum) { digest(tree.root, sum); }
-  void digest(dom::element value, Digest& sum) {
+  template <class Visitor> void visit(const Tree& tree, Visitor& sum) { visit(tree.root, sum); }
+  template <class Visitor> void visit(dom::element value, Visitor& sum) {
     switch (value.type()) {
       case dom::element_type::NULL_VALUE: sum.null(); break;
       case dom::element_type::BOOL: sum.boolean(value.get_bool()); break;
@@ -149,11 +149,11 @@ struct Driver {
       case dom::element_type::BIGINT: sum.number(std::strtod(std::string(std::string_view(value.get_bigint())).c_str(), nullptr)); break;
       case dom::element_type::ARRAY:
         sum.array();
-        for (auto element : value.get_array()) digest(element, sum);
+        for (auto element : value.get_array()) visit(element, sum);
         break;
       case dom::element_type::OBJECT:
         sum.object();
-        for (auto [name, member] : value.get_object()) { sum.name(name); digest(member, sum); }
+        for (auto [name, member] : value.get_object()) { sum.name(name); visit(member, sum); }
         break;
       default: sum.number(value.get_double());
     }

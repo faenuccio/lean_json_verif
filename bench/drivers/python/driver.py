@@ -13,6 +13,8 @@ import time
 from dataclasses import dataclass
 
 PRIME = 4294967291
+# How a text or a number is refused; the decimal module raises an ArithmeticError.
+REFUSALS = (ValueError, RecursionError, ArithmeticError)
 
 
 @dataclass(slots=True)
@@ -73,6 +75,49 @@ class Digest:
         return ":".join(f"{number % (1 << 64):x}" for number in sums)
 
 
+def use(tree):
+    """What `read-use` does with every value: as little as possible, but enough that it must be there."""
+    values = names = strings = numbers = 0
+    waiting = [tree]
+    while waiting:
+        value = waiting.pop()
+        values += 1
+        if isinstance(value, str):
+            strings += len(value)
+        elif isinstance(value, dict):
+            for name in value:
+                names += len(name)
+            waiting.extend(value.values())
+        elif isinstance(value, list):
+            waiting.extend(value)
+        elif value is not None:
+            numbers += value != 0
+    return values, names, strings, numbers
+
+
+def use_digest(tree):
+    """The sums that the compiled drivers report for `read-use`; they count bytes, which Python would
+    have to encode for, so this is not what is timed."""
+
+    def touch(text):
+        data = text.encode()
+        return len(data) + data[-1] if data else 0
+
+    values = names = strings = 0
+    waiting = [tree]
+    while waiting:
+        value = waiting.pop()
+        values += 1
+        if isinstance(value, str):
+            strings += touch(value)
+        elif isinstance(value, dict):
+            names += sum(map(touch, value))
+            waiting.extend(value.values())
+        elif isinstance(value, list):
+            waiting.extend(value)
+    return values, names, strings
+
+
 class Library:
     def __init__(self, name):
         self.exact = name == "python-exact"
@@ -120,6 +165,8 @@ def make_task(library, task, documents, schema, pointer):
         return None  # the encoder of the standard library cannot write `Decimal`
     if task == "read":
         return library.read, documents, False
+    if task == "read-use":
+        return lambda text: use(library.read(text)), documents, False
     if task == "lookup":
         return lambda text: library.lookup(text, pointer), documents, False
     if task == "update":
@@ -142,7 +189,7 @@ def memory(field):
         return next((int(line.split()[1]) for line in status if line.startswith(field)), 0)
 
 
-def measure(function, items, writes, samples, least, want_digest, target):
+def measure(library, task, function, items, writes, samples, least, want_digest, target):
     failure = None
     written = 0
 
@@ -161,7 +208,7 @@ def measure(function, items, writes, samples, least, want_digest, target):
         try:
             for _ in range(calls):
                 call()
-        except (ValueError, RecursionError, OverflowError):
+        except REFUSALS:
             # Only the first call of the batch was made.
             return (time.perf_counter_ns() - start) * calls
         return time.perf_counter_ns() - start
@@ -172,7 +219,7 @@ def measure(function, items, writes, samples, least, want_digest, target):
     start = time.perf_counter_ns()
     try:
         call()
-    except (ValueError, RecursionError, OverflowError) as error:
+    except REFUSALS as error:
         failure = f"{type(error).__name__}: {error}"
     first = time.perf_counter_ns() - start
     peak = memory("VmHWM:")
@@ -190,10 +237,14 @@ def measure(function, items, writes, samples, least, want_digest, target):
     times = [round(timed(batch) / batch, 1) for _ in range(samples)]
     digest = ""
     if failure is None and want_digest and not writes:
-        total = Digest()
-        for item in items:
-            total.add(function(item))
-        digest = str(total)
+        if task == "read-use":
+            sums = [use_digest(library.read(item)) for item in items]
+            digest = ":".join(f"{sum(column):x}" for column in zip(*sums, strict=True)) + ":0"
+        else:
+            total = Digest()
+            for item in items:
+                total.add(function(item))
+            digest = str(total)
     if failure is None and target != "-" and writes:
         with open(target, "wb") as file:
             for item in items:
@@ -219,14 +270,14 @@ def main():
     documents = content.splitlines() if lines == "lines" else [content]
     try:
         made = make_task(library, task, documents, schema, pointer)
-    except (ValueError, RecursionError) as error:
+    except REFUSALS as error:
         print(json.dumps({"status": "rejected", "note": f"input: {error}"[:150]}))
         return
     if made is None:
         print(json.dumps({"status": "unsupported"}))
         return
     gc.freeze()  # what exists already is not searched again for garbage
-    print(json.dumps(measure(*made, int(samples), int(microseconds) * 1000, digest == "1", target)))
+    print(json.dumps(measure(library, task, *made, int(samples), int(microseconds) * 1000, digest == "1", target)))
 
 
 if __name__ == "__main__":

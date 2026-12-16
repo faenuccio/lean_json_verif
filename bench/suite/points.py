@@ -11,6 +11,7 @@ from .common import DATA
 TASKS = {
     "validate": "check that the text is JSON, building nothing",
     "read": "read into a generic tree, and free it",
+    "read-use": "read into a generic tree, use every value (strings decoded, numbers converted), and free it",
     "read-typed": "read into a given type, and free it",
     "lookup": "from the text, get one string at a known place",
     "write": "write a tree compactly",
@@ -36,7 +37,7 @@ class Point:
 
     @property
     def tasks(self):
-        tasks = ["validate", "read", "write", "write-indented"]
+        tasks = ["validate", "read", "read-use", "write", "write-indented"]
         tasks += ["read-typed", "write-typed"] if self.schema else []
         tasks += ["lookup", "update"] if self.pointer else []
         return [task for task in TASKS if task in tasks]
@@ -176,6 +177,13 @@ SERIES = [
     Series("fraction_digits", "0. and N digits", generate.fraction_digits, POWERS),
     Series("exponent", "1eN", lambda n: b"1e%d" % n, (300, 4_000, 100_000, 10_000_000, 10**18)),
     Series("exponent_negative", "1e-N", lambda n: b"1e-%d" % n, (300, 4_000, 100_000, 10_000_000, 10**18)),
+    Series(
+        "flat_array",
+        "one array of N numbers, side by side",
+        lambda n: b"[" + b",".join([b"1"] * n) + b"]",
+        POWERS,
+        ("read", "write", "write-indented"),
+    ),
     Series(
         "nested_arrays",
         "N arrays in each other",

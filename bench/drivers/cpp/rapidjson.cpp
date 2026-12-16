@@ -1,4 +1,8 @@
 // RapidJSON, in its default mode and in a strict one (correct rounding, UTF-8 validated).
+//
+// Its text may be given as zero-terminated or with a length. The source recommends the former ("should
+// be faster"), and only for it are strings scanned 16 bytes at a time, so that is the default here; it is slower
+// for some inputs, so the other is measured too, as `rapidjson-length`.
 #include <rapidjson/document.h>
 #include <rapidjson/error/en.h>
 #include <rapidjson/pointer.h>
@@ -103,7 +107,7 @@ static void put(Writer& writer, const Canada& canada) {
   writer.EndObject();
 }
 
-template <unsigned flags> struct Driver {
+template <unsigned flags, bool with_length = false> struct Driver {
   using Tree = std::unique_ptr<Document>;
 
   // A tree has a memory pool of its own, of at least 64 KB. Trees that are kept share one, since there
@@ -117,15 +121,20 @@ template <unsigned flags> struct Driver {
   }
   Tree read(std::string_view text) {
     auto tree = std::make_unique<Document>(shared.get());
-    tree->Parse<flags>(text.data(), text.size());
+    if constexpr (with_length) tree->Parse<flags>(text.data(), text.size()); else tree->Parse<flags>(text.data());
     check(*tree);
     return tree;
   }
   bool validate(std::string_view text) {
-    rapidjson::MemoryStream memory(text.data(), text.size());
-    rapidjson::EncodedInputStream<rapidjson::UTF8<>, rapidjson::MemoryStream> stream(memory);
     rapidjson::BaseReaderHandler<> handler;
-    return bool(rapidjson::Reader().Parse<flags>(stream, handler));
+    if constexpr (with_length) {
+      rapidjson::MemoryStream memory(text.data(), text.size());
+      rapidjson::EncodedInputStream<rapidjson::UTF8<>, rapidjson::MemoryStream> stream(memory);
+      return bool(rapidjson::Reader().Parse<flags>(stream, handler));
+    } else {
+      rapidjson::StringStream stream(text.data());
+      return bool(rapidjson::Reader().Parse<flags>(stream, handler));
+    }
   }
   Text write(const Tree& tree, bool indented) {
     Text text;
@@ -164,8 +173,8 @@ template <unsigned flags> struct Driver {
     return text;
   }
 
-  void digest(const Tree& tree, Digest& sum) { digest(static_cast<const Value&>(*tree), sum); }
-  void digest(const Value& value, Digest& sum) {
+  template <class Visitor> void visit(const Tree& tree, Visitor& sum) { visit(static_cast<const Value&>(*tree), sum); }
+  template <class Visitor> void visit(const Value& value, Visitor& sum) {
     switch (value.GetType()) {
       case rapidjson::kNullType: sum.null(); break;
       case rapidjson::kFalseType: sum.boolean(false); break;
@@ -174,11 +183,11 @@ template <unsigned flags> struct Driver {
       case rapidjson::kNumberType: sum.number(value.GetDouble()); break;
       case rapidjson::kArrayType:
         sum.array();
-        for (auto& element : value.GetArray()) digest(element, sum);
+        for (auto& element : value.GetArray()) visit(element, sum);
         break;
       case rapidjson::kObjectType:
         sum.object();
-        for (auto& member : value.GetObject()) { sum.name(string(member.name)); digest(member.value, sum); }
+        for (auto& member : value.GetObject()) { sum.name(string(member.name)); visit(member.value, sum); }
         break;
     }
   }
@@ -188,5 +197,6 @@ int main(int argc, char** argv) {
   using namespace rapidjson;
   if (argc > 1 && argv[1] == std::string("rapidjson-strict"))
     return run<Driver<kParseFullPrecisionFlag | kParseValidateEncodingFlag>>(argc, argv);
+  if (argc > 1 && argv[1] == std::string("rapidjson-length")) return run<Driver<kParseDefaultFlags, true>>(argc, argv);
   return run<Driver<kParseDefaultFlags>>(argc, argv);
 }

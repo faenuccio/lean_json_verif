@@ -36,7 +36,7 @@ def flags(library):
         return "prebuilt"
     driver = library.split("-")[0]
     macros = [part for part in EXTRA[driver] if str(part).startswith("-D")]
-    return " ".join([CXX, *FLAGS, *macros])
+    return " ".join([CC if driver == "yyjson" else CXX, *FLAGS, *macros])
 
 
 def newer(target, *sources):
@@ -58,7 +58,8 @@ def build_cpp(name):
 
 def build_rust(name):
     environment = os.environ | {"RUSTFLAGS": RUSTFLAGS}
-    features = ["--features", "exact"] if name == "serde-exact" else []
+    feature = name.removeprefix("serde").removeprefix("-")
+    features = ["--features", feature] if feature else []
     directory = BUILD / "rust" / name
     manifest = DRIVERS / "rust/Cargo.toml"
     run(
@@ -130,7 +131,7 @@ def build(only_steps=None):
     if not only_steps:
         for name in INCLUDES:
             build_cpp(name)
-        for name in ("serde", "serde-exact"):
+        for name in ("serde", "serde-roundtrip", "serde-exact"):
             build_rust(name)
         print("building lean-core", flush=True)
         build_lean("core", BUILD / "lean-core", REPOSITORY / "json_lib/lean-toolchain")
