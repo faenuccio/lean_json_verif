@@ -15,7 +15,7 @@ This module assembles the lists `corpus` and `strictCorpus` and the summary theo
 `all_cases` and `all_cases_strict` of the whole corpus from those of the parts, by list
 reasoning alone.
 
-The values that texts denote are tested separately, by the examples of `JsonSpec.Tests.Values`.
+What texts say, and the values that they have, are tested separately, by the examples of `JsonSpec.Tests.Values`.
 
 One file, `i_structure_500_nested_arrays.json`, is set apart (`JsonSpec.Tests.heavyFiles`): its
 two theorems alone need 16.5 GB, and they live in `JsonSpec.Tests.Deep`, which is not imported
@@ -47,14 +47,14 @@ public import JsonSpec.Tests.Values
 namespace JsonSpec.Tests
 
 /-- Every tested file of the corpus except the one set apart as heavy, as
-`(file name, text, expected outcome in liberal mode)`: the concatenation of the lists of the
+`(file name, text, whether it is a JSON text)`: the concatenation of the lists of the
 sixteen parts. -/
 def corpus : List (String × String × Bool) :=
   corpus_1 ++ (corpus_2 ++ (corpus_3 ++ (corpus_4 ++ (corpus_5 ++ (corpus_6 ++ (corpus_7 ++
     (corpus_8 ++ (corpus_9 ++ (corpus_10 ++ (corpus_11 ++ (corpus_12 ++ (corpus_13 ++
     (corpus_14 ++ (corpus_15 ++ corpus_16))))))))))))))
 
-/-- The files with a strict-mode expectation, as `(file name, text, expected outcome)`: the
+/-- The files with an expectation for the strict reading, as `(file name, text, expected outcome)`: the
 concatenation of the lists of the sixteen parts. -/
 def strictCorpus : List (String × String × Bool) :=
   strictCorpus_1 ++ (strictCorpus_2 ++ (strictCorpus_3 ++ (strictCorpus_4 ++ (strictCorpus_5 ++
@@ -87,7 +87,7 @@ theorem all_cases : ∀ p ∈ corpus,
 
 /-- The expectation holds for every entry of `JsonSpec.Tests.strictCorpus`. -/
 theorem all_cases_strict : ∀ p ∈ strictCorpus,
-    ((∃ v, JsonSpec.JsonText .strict JsonSpec.Limits.none p.2.1.toList v) ↔ p.2.2 = true) := by
+    ((∃ v, JsonSpec.StrictText JsonSpec.Limits.none p.2.1.toList v) ↔ p.2.2 = true) := by
   intro p hp
   simp only [strictCorpus, List.mem_append] at hp
   rcases hp with hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp | hp

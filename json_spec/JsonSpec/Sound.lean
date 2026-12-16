@@ -1,14 +1,14 @@
 /-
 # Soundness of the decision procedure
 
-Every value returned by the checker of `JsonSpec.Decide` is denoted by the text according to the
+Every content returned by the checker of `JsonSpec.Decide` is what the text says according to the
 grammar of RFC 8259 (Request for Comments 8259, whose grammar is written in Augmented
-Backus–Naur Form, ABNF) as formalised in `JsonSpec.Grammar`: `check m L cs = some v → JsonText
-m L cs v` (`check_sound`). Each checking function has a soundness lemma of the same shape,
-stating that the text it consumed is a production of the grammar denoting the returned value and
+Backus–Naur Form, ABNF) as formalised in `JsonSpec.Grammar`: `check L cs = some c → JsonText L cs c`
+(`check_sound`). Each checking function has a soundness lemma of the same shape,
+stating that the text it consumed is a production of the grammar with the returned content and
 that the remainder it returns is exactly what follows that production. The proofs are by
-induction on the fuel (`checkStringFuel`, `checkElements`, `checkMembers`, `checkValue`) or by
-case analysis on the text (the number checkers).
+induction on the fuel (`checkElements`, `checkMembers`, `checkValue`), by induction along the
+recursion of the function (`checkString`) or by case analysis on the text (the number checkers).
 
 The file begins with the facts about whitespace splitting (`takeWs`, `skipWs`) that the
 soundness proof needs and that the completeness proof (`JsonSpec.Complete`) will reuse.
@@ -65,6 +65,9 @@ theorem ws_append {w₁ w₂ : List Char} (h₁ : Ws w₁) (h₂ : Ws w₂) : Ws
   · exact h₁ c h
   · exact h₂ c h
 
+/-- A structural character needs no whitespace around it. -/
+theorem Structural.of_char (c : Char) : Structural c [c] := ⟨[], [], rfl, Ws.nil, Ws.nil⟩
+
 theorem Ws.tail {c : Char} {w : List Char} (h : Ws (c :: w)) : Ws w :=
   fun x hx => h x (List.mem_cons_of_mem _ hx)
 
@@ -89,23 +92,17 @@ theorem skipWs_split (cs : List Char) : ∃ w cs', Ws w ∧ cs = w ++ cs' ∧ sk
 
 /-! ## Strings -/
 
-theorem consChar_eq_some {c : Char} {r : Option (List Char × List Char)} {t rest : List Char} :
-    consChar c r = some (t, rest) ↔ ∃ t', r = some (t', rest) ∧ t = c :: t' := by
-  rcases r with _ | ⟨t', rest'⟩
-  · simp [consChar]
-  · simp only [consChar, Option.some.injEq, Prod.mk.injEq]
+theorem consUnits_eq_some {us : List UInt16} {r : Option (List UInt16 × List Char)}
+    {us' : List UInt16} {rest : List Char} :
+    consUnits us r = some (us', rest) ↔ ∃ us'', r = some (us'', rest) ∧ us' = us ++ us'' := by
+  rcases r with _ | ⟨us'', rest'⟩
+  · simp [consUnits]
+  · simp only [consUnits, Option.some.injEq, Prod.mk.injEq]
     constructor
     · rintro ⟨rfl, rfl⟩
-      exact ⟨t', ⟨rfl, rfl⟩, rfl⟩
-    · rintro ⟨t'', ⟨rfl, rfl⟩, rfl⟩
+      exact ⟨us'', ⟨rfl, rfl⟩, rfl⟩
+    · rintro ⟨_, ⟨rfl, rfl⟩, rfl⟩
       exact ⟨rfl, rfl⟩
-
-theorem loneSurrogate_eq_some {m : Mode} {r : Option (List Char × List Char)}
-    {t rest : List Char} (h : loneSurrogate m r = some (t, rest)) :
-    m = .liberal ∧ ∃ t', r = some (t', rest) ∧ t = '�' :: t' := by
-  cases m with
-  | strict => simp [loneSurrogate] at h
-  | liberal => exact ⟨rfl, consChar_eq_some.mp h⟩
 
 theorem simpleEscape?_sound {e c : Char} (h : simpleEscape? e = some c) : SimpleEscape e c := by
   unfold simpleEscape? at h
@@ -116,110 +113,29 @@ theorem uEscape_of_hex {a b c d : Char}
     UEscape ['\\', 'u', a, b, c, d] (hex4 a b c d) :=
   ⟨a, b, c, d, rfl, h.1, h.2.1, h.2.2.1, h.2.2.2, rfl⟩
 
-theorem not_isSurrogate {n : Nat} (hhi : ¬ IsHighSurrogate n) (hlo : ¬ IsLowSurrogate n) :
-    ¬ IsSurrogate n := by
-  unfold IsHighSurrogate IsLowSurrogate IsSurrogate at *
-  omega
-
-/-- The six characters at the head of a text that begins with a low surrogate escape. -/
-theorem startsWithLow_elim {cs : List Char} (h : StartsWithLowSurrogateEscape cs) :
-    ∃ a b c d r, cs = '\\' :: 'u' :: a :: b :: c :: d :: r ∧
-      IsHexDig a ∧ IsHexDig b ∧ IsHexDig c ∧ IsHexDig d ∧ IsLowSurrogate (hex4 a b c d) := by
-  obtain ⟨n, hn, a, b, c, d, htake, ha, hb, hc, hd, rfl⟩ := h
-  refine ⟨a, b, c, d, cs.drop 6, ?_, ha, hb, hc, hd, hn⟩
-  have := List.take_append_drop 6 cs
-  rw [htake] at this
-  exact this.symm
-
-/-- Soundness of `checkStringFuel`, by induction on the fuel. -/
-theorem checkStringFuel_sound (m : Mode) : ∀ (n : Nat) {cs t rest : List Char},
-    checkStringFuel m n cs = some (t, rest) →
-    ∃ body, cs = body ++ '"' :: rest ∧ CharsText m body t := by
-  intro n
-  induction n with
-  | zero => intro cs t rest h; simp [checkStringFuel] at h
-  | succ n ih =>
-    intro cs t rest h
-    unfold checkStringFuel at h
-    split at h
-    · -- `[]`
-      simp at h
-    · -- `'"' :: rest`
-      simp at h
-      obtain ⟨rfl, rfl⟩ := h
-      exact ⟨[], rfl, .nil⟩
-    · -- `\uXXXX`
-      rename_i a b c d rest₀
-      split at h
-      · rename_i hhex
-        split at h
-        · rename_i hhi
-          split at h
-          · -- followed by six characters `\uXXXX`
-            rename_i a' b' c' d' rest'
-            split at h
-            · rename_i hcond
-              obtain ⟨t', h', rfl⟩ := consChar_eq_some.mp h
-              obtain ⟨body, rfl, hb⟩ := ih h'
-              refine ⟨_, ?_, .pair (uEscape_of_hex hhex)
-                (uEscape_of_hex ⟨hcond.1, hcond.2.1, hcond.2.2.1, hcond.2.2.2.1⟩) hhi
-                hcond.2.2.2.2 hb⟩
-              simp
-            · rename_i hcond
-              obtain ⟨rfl, t', h', rfl⟩ := loneSurrogate_eq_some h
-              obtain ⟨body, hbody, hb⟩ := ih h'
-              refine ⟨_, ?_, .loneHigh rfl (uEscape_of_hex hhex) hhi ?_ hb⟩
-              · rw [List.append_assoc, ← hbody]
-                rfl
-              · intro hs
-                obtain ⟨a'', b'', c'', d'', r, rfl, ha, hb', hc, hd, hlo⟩ := startsWithLow_elim hs
-                simp at hbody
-                obtain ⟨rfl, rfl, rfl, rfl, -⟩ := hbody
-                exact hcond ⟨ha, hb', hc, hd, hlo⟩
-          · -- not followed by six characters `\uXXXX`
-            rename_i hne
-            obtain ⟨rfl, t', h', rfl⟩ := loneSurrogate_eq_some h
-            obtain ⟨body, rfl, hb⟩ := ih h'
-            refine ⟨_, ?_, .loneHigh rfl (uEscape_of_hex hhex) hhi ?_ hb⟩
-            · simp
-            · intro hs
-              obtain ⟨a', b', c', d', r, rfl, -⟩ := startsWithLow_elim hs
-              exact hne a' b' c' d' (r ++ '"' :: rest) (by simp)
-        · split at h
-          · rename_i hhi hlo
-            obtain ⟨rfl, t', h', rfl⟩ := loneSurrogate_eq_some h
-            obtain ⟨body, rfl, hb⟩ := ih h'
-            refine ⟨_, ?_, .loneLow rfl (uEscape_of_hex hhex) hlo hb⟩
-            simp
-          · rename_i hhi hlo
-            obtain ⟨t', h', rfl⟩ := consChar_eq_some.mp h
-            obtain ⟨body, rfl, hb⟩ := ih h'
-            refine ⟨_, ?_, .unicode (uEscape_of_hex hhex) (not_isSurrogate hhi hlo) hb⟩
-            simp
-      · simp at h
-    · -- `\e`
-      rename_i e rest₀ hne
-      split at h
-      · rename_i c hc
-        obtain ⟨t', h', rfl⟩ := consChar_eq_some.mp h
-        obtain ⟨body, rfl, hb⟩ := ih h'
-        exact ⟨_, rfl, .escape (simpleEscape?_sound hc) hb⟩
-      · simp at h
-    · -- `unescaped`
-      rename_i c rest₀ hne₁ hne₂ hne₃
-      split at h
-      · rename_i hu
-        obtain ⟨t', h', rfl⟩ := consChar_eq_some.mp h
-        obtain ⟨body, rfl, hb⟩ := ih h'
-        exact ⟨_, rfl, .unescaped hu hb⟩
-      · simp at h
-
 /-- **Soundness of `checkString`.** The text consumed is a `*char` body followed by the closing
-quotation mark, and it denotes the returned scalar values. -/
-theorem checkString_sound {m : Mode} {cs t rest : List Char}
-    (h : checkString m cs = some (t, rest)) :
-    ∃ body, cs = body ++ '"' :: rest ∧ CharsText m body t :=
-  checkStringFuel_sound m _ h
+quotation mark, and it stands for the returned code units. -/
+theorem checkString_sound {cs : List Char} {us : List UInt16} {rest : List Char}
+    (h : checkString cs = some (us, rest)) :
+    ∃ body, cs = body ++ '"' :: rest ∧ CharsText body us := by
+  fun_induction checkString cs generalizing us rest with
+  | case1 => cases h
+  | case2 => cases h; exact ⟨[], rfl, .nil⟩
+  | case3 a b c d cs hhex ih =>
+    obtain ⟨us', h', rfl⟩ := consUnits_eq_some.mp h
+    obtain ⟨body, rfl, hb⟩ := ih h'
+    exact ⟨_, rfl, .unicode (uEscape_of_hex hhex) hb⟩
+  | case4 => cases h
+  | case5 e cs _ c hc ih =>
+    obtain ⟨us', h', rfl⟩ := consUnits_eq_some.mp h
+    obtain ⟨body, rfl, hb⟩ := ih h'
+    exact ⟨_, rfl, .escape (simpleEscape?_sound hc) hb⟩
+  | case6 => cases h
+  | case7 c cs _ _ _ hu ih =>
+    obtain ⟨us', h', rfl⟩ := consUnits_eq_some.mp h
+    obtain ⟨body, rfl, hb⟩ := ih h'
+    exact ⟨_, rfl, .unescaped hu hb⟩
+  | case8 => cases h
 
 /-! ## Numbers -/
 
@@ -353,86 +269,21 @@ theorem checkNumber_sound {L : Limits} {cs : List Char} {d : Decimal} {rest : Li
           simp only [List.append_assoc]
         · simp at h
 
-/-! ## Objects: the selection of members -/
-
-theorem mem_of_mem_selectLast {ms : List (List Char × Value)} {p : List Char × Value}
-    (h : p ∈ selectLast ms) : p ∈ ms := by
-  induction ms with
-  | nil => simp [selectLast] at h
-  | cons q ms ih =>
-    unfold selectLast at h
-    split at h
-    · exact List.mem_cons_of_mem _ (ih h)
-    · rcases List.mem_cons.mp h with rfl | h
-      · exact List.mem_cons_self ..
-      · exact List.mem_cons_of_mem _ (ih h)
-
-theorem nodup_names_selectLast (ms : List (List Char × Value)) :
-    (names (selectLast ms)).Nodup := by
-  induction ms with
-  | nil => exact List.nodup_nil
-  | cons p ms ih =>
-    unfold selectLast
-    split
-    · exact ih
-    · rename_i hnot
-      rw [names, List.map_cons, List.nodup_cons]
-      refine ⟨fun hmem => hnot ?_, ih⟩
-      obtain ⟨q, hq, hq1⟩ := List.mem_map.mp hmem
-      exact List.mem_map.mpr ⟨q, mem_of_mem_selectLast hq, hq1⟩
-
-theorem exists_mem_selectLast (ms : List (List Char × Value)) :
-    ∀ p ∈ ms, ∃ q ∈ selectLast ms, q.1 = p.1 := by
-  induction ms with
-  | nil => intro p hp; simp at hp
-  | cons r ms ih =>
-    intro p hp
-    unfold selectLast
-    split
-    · rename_i hmem
-      rcases List.mem_cons.mp hp with rfl | hp
-      · obtain ⟨q, hq, hq1⟩ := List.mem_map.mp hmem
-        obtain ⟨q', hq', hq1'⟩ := ih q hq
-        exact ⟨q', hq', hq1'.trans hq1⟩
-      · exact ih p hp
-    · rcases List.mem_cons.mp hp with rfl | hp
-      · exact ⟨p, List.mem_cons_self .., rfl⟩
-      · obtain ⟨q, hq, hq1⟩ := ih p hp
-        exact ⟨q, List.mem_cons_of_mem _ hq, hq1⟩
-
-/-- The canonical selection of `liberal` mode is admissible (§4). -/
-theorem select_selectLast (ms : List (List Char × Value)) : Select .liberal ms (selectLast ms) :=
-  ⟨nodup_names_selectLast ms, fun _ hp => mem_of_mem_selectLast hp,
-    fun _ hp => exists_mem_selectLast ms _ hp⟩
-
-theorem selectMembers_sound {m : Mode} {ms ms' : List (List Char × Value)}
-    (h : selectMembers m ms = some ms') : Select m ms ms' := by
-  cases m with
-  | strict =>
-    simp [selectMembers] at h
-    obtain ⟨hnd, h⟩ := h
-    subst h
-    exact ⟨rfl, hnd⟩
-  | liberal =>
-    simp [selectMembers] at h
-    subst h
-    exact select_selectLast ms
-
 /-! ## Values -/
 
 /-- The shape of the soundness statement for a checker `val` of one value surrounded by
-whitespace: the text consumed is whitespace, a `value` production denoting the returned value,
+whitespace: the text consumed is whitespace, a `value` production which says the returned content,
 and whitespace. -/
-def ValueSound (m : Mode) (L : Limits) (val : List Char → Option (Value × List Char)) : Prop :=
-  ∀ {cs : List Char} {v : Value} {rest : List Char}, val cs = some (v, rest) →
-    ∃ w₁ body w₂, cs = w₁ ++ body ++ w₂ ++ rest ∧ Ws w₁ ∧ Ws w₂ ∧ ValueText m L body v
+def ValueSound (L : Limits) (val : List Char → Option (Content × List Char)) : Prop :=
+  ∀ {cs : List Char} {v : Content} {rest : List Char}, val cs = some (v, rest) →
+    ∃ w₁ body w₂, cs = w₁ ++ body ++ w₂ ++ rest ∧ Ws w₁ ∧ Ws w₂ ∧ ValueText L body v
 
 /-- Soundness of the loop over the elements of an array, given a sound checker for the
 elements. -/
-theorem checkElements_sound {m : Mode} {L : Limits} {val : List Char → Option (Value × List Char)}
-    (hval : ValueSound m L val) : ∀ (n : Nat) {cs : List Char} {vs : List Value} {rest : List Char},
+theorem checkElements_sound {L : Limits} {val : List Char → Option (Content × List Char)}
+    (hval : ValueSound L val) : ∀ (n : Nat) {cs : List Char} {vs : List Content} {rest : List Char},
     checkElements val n cs = some (vs, rest) →
-    ∃ w₁ inner w₂, cs = w₁ ++ inner ++ w₂ ++ rest ∧ Ws w₁ ∧ Ws w₂ ∧ ElementsText m L inner vs := by
+    ∃ w₁ inner w₂, cs = w₁ ++ inner ++ w₂ ++ rest ∧ Ws w₁ ∧ Ws w₂ ∧ ElementsText L inner vs := by
   intro n
   induction n with
   | zero => intro cs vs rest h; simp [checkElements] at h
@@ -448,7 +299,7 @@ theorem checkElements_sound {m : Mode} {L : Limits} {val : List Char → Option 
         obtain ⟨rfl, rfl⟩ := h
         obtain ⟨w₁, body, w₂, rfl, hw₁, hw₂, hb⟩ := hval hv
         obtain ⟨w₁', inner', w₂', rfl, hw₁', hw₂', hin⟩ := ih hrec
-        refine ⟨w₁, _, w₂', ?_, hw₁, hw₂', .cons hb hw₂ hw₁' hin⟩
+        refine ⟨w₁, _, w₂', ?_, hw₁, hw₂', .cons hb ⟨_, _, rfl, hw₂, hw₁'⟩ hin⟩
         simp
       · simp at h
     · -- the last value
@@ -461,11 +312,11 @@ theorem checkElements_sound {m : Mode} {L : Limits} {val : List Char → Option 
 
 /-- Soundness of the loop over the members of an object, given a sound checker for the
 values. -/
-theorem checkMembers_sound {m : Mode} {L : Limits} {val : List Char → Option (Value × List Char)}
-    (hval : ValueSound m L val) :
-    ∀ (n : Nat) {cs : List Char} {ms : List (List Char × Value)} {rest : List Char},
-    checkMembers m val n cs = some (ms, rest) →
-    ∃ w₁ inner w₂, cs = w₁ ++ inner ++ w₂ ++ rest ∧ Ws w₁ ∧ Ws w₂ ∧ MembersText m L inner ms := by
+theorem checkMembers_sound {L : Limits} {val : List Char → Option (Content × List Char)}
+    (hval : ValueSound L val) :
+    ∀ (n : Nat) {cs : List Char} {ms : List (List UInt16 × Content)} {rest : List Char},
+    checkMembers val n cs = some (ms, rest) →
+    ∃ w₁ inner w₂, cs = w₁ ++ inner ++ w₂ ++ rest ∧ Ws w₁ ∧ Ws w₂ ∧ MembersText L inner ms := by
   intro n
   induction n with
   | zero => intro cs ms rest h; simp [checkMembers] at h
@@ -495,7 +346,7 @@ theorem checkMembers_sound {m : Mode} {L : Limits} {val : List Char → Option (
               obtain ⟨w₂, body, w₃, rfl, hw₂, hw₃, hb⟩ := hval hv
               obtain ⟨w₄, inner', w₅, rfl, hw₄, hw₅, hin⟩ := ih hrec
               refine ⟨w₀, _, w₅, ?_, hw₀, hw₅,
-                .cons (ks := '"' :: kbody ++ ['"']) ⟨kbody, rfl, hkb⟩ hw₁ hw₂ hb hw₃ hw₄ hin⟩
+                .cons (.mk ⟨kbody, rfl, hkb⟩ ⟨_, _, rfl, hw₁, hw₂⟩ hb) ⟨_, _, rfl, hw₃, hw₄⟩ hin⟩
               simp
             · simp at h
           · -- the last member
@@ -504,25 +355,25 @@ theorem checkMembers_sound {m : Mode} {L : Limits} {val : List Char → Option (
             obtain ⟨rfl, rfl⟩ := h
             obtain ⟨w₂, body, w₃, rfl, hw₂, hw₃, hb⟩ := hval hv
             refine ⟨w₀, _, w₃, ?_, hw₀, hw₃,
-              .single (ks := '"' :: kbody ++ ['"']) ⟨kbody, rfl, hkb⟩ hw₁ hw₂ hb⟩
+              .single (.mk ⟨kbody, rfl, hkb⟩ ⟨_, _, rfl, hw₁, hw₂⟩ hb)⟩
             simp
           · simp at h
         · simp at h
       · simp at h
     · simp at h
 
-/-- **Soundness of `checkValue`.** The text consumed is whitespace, a `value` production denoting
-the returned value, and whitespace; the returned remainder is what follows. -/
-theorem checkValue_sound (m : Mode) (L : Limits) :
-    ∀ (fuel : Nat) {cs : List Char} {v : Value} {rest : List Char},
-    checkValue m L fuel cs = some (v, rest) →
-    ∃ w₁ body w₂, cs = w₁ ++ body ++ w₂ ++ rest ∧ Ws w₁ ∧ Ws w₂ ∧ ValueText m L body v := by
+/-- **Soundness of `checkValue`.** The text consumed is whitespace, a `value` production which says
+the returned content, and whitespace; the returned remainder is what follows. -/
+theorem checkValue_sound (L : Limits) :
+    ∀ (fuel : Nat) {cs : List Char} {v : Content} {rest : List Char},
+    checkValue L fuel cs = some (v, rest) →
+    ∃ w₁ body w₂, cs = w₁ ++ body ++ w₂ ++ rest ∧ Ws w₁ ∧ Ws w₂ ∧ ValueText L body v := by
   intro fuel
   induction fuel with
   | zero => intro cs v rest h; simp [checkValue] at h
   | succ fuel ih =>
     intro cs v rest h
-    have hval : ValueSound m L (checkValue m L fuel) := fun h => ih h
+    have hval : ValueSound L (checkValue L fuel) := fun h => ih h
     obtain ⟨w₀, cs₀, hw₀, rfl, hskip⟩ := skipWs_split cs
     unfold checkValue at h
     rw [hskip] at h
@@ -566,7 +417,7 @@ theorem checkValue_sound (m : Mode) (L : Limits) :
         simp at h
         obtain ⟨rfl, rfl⟩ := h
         refine ⟨w₀, _, takeWs rest₁, ?_, hw₀, ws_takeWs _,
-          .arrayEmpty (w₁ := []) (w₃ := []) (w₄ := []) Ws.nil hw₁ Ws.nil Ws.nil⟩
+          .array (.empty ⟨[], _, rfl, Ws.nil, hw₁⟩ ⟨[], [], rfl, Ws.nil, Ws.nil⟩)⟩
         simp [takeWs_append_skipWs]
       · rename_i hne
         split at h
@@ -575,7 +426,7 @@ theorem checkValue_sound (m : Mode) (L : Limits) :
           obtain ⟨rfl, rfl⟩ := h
           obtain ⟨w₂, inner, w₃, rfl, hw₂, hw₃, hin⟩ := checkElements_sound hval fuel helems
           refine ⟨w₀, _, takeWs rest₁, ?_, hw₀, ws_takeWs _,
-            .array (w₁ := []) (w₄ := []) Ws.nil (ws_append hw₁ hw₂) hw₃ Ws.nil hin⟩
+            .array (.elements ⟨[], _, rfl, Ws.nil, ws_append hw₁ hw₂⟩ hin ⟨_, [], rfl, hw₃, Ws.nil⟩)⟩
           simp [takeWs_append_skipWs]
         · simp at h
     · -- `object`
@@ -588,21 +439,18 @@ theorem checkValue_sound (m : Mode) (L : Limits) :
         simp at h
         obtain ⟨rfl, rfl⟩ := h
         refine ⟨w₀, _, takeWs rest₁, ?_, hw₀, ws_takeWs _,
-          .objectEmpty (w₁ := []) (w₃ := []) (w₄ := []) Ws.nil hw₁ Ws.nil Ws.nil⟩
+          .object (.empty ⟨[], _, rfl, Ws.nil, hw₁⟩ ⟨[], [], rfl, Ws.nil, Ws.nil⟩)⟩
         simp [takeWs_append_skipWs]
       · rename_i hne
         split at h
         · rename_i ms rest₁ hmems
-          split at h
-          · rename_i ms' hsel
-            simp at h
-            obtain ⟨rfl, rfl⟩ := h
-            obtain ⟨w₂, inner, w₃, rfl, hw₂, hw₃, hin⟩ := checkMembers_sound hval fuel hmems
-            refine ⟨w₀, _, takeWs rest₁, ?_, hw₀, ws_takeWs _,
-              .object (w₁ := []) (w₄ := []) Ws.nil (ws_append hw₁ hw₂) hw₃ Ws.nil hin
-                (selectMembers_sound hsel)⟩
-            simp [takeWs_append_skipWs]
-          · simp at h
+          simp at h
+          obtain ⟨rfl, rfl⟩ := h
+          obtain ⟨w₂, inner, w₃, rfl, hw₂, hw₃, hin⟩ := checkMembers_sound hval fuel hmems
+          refine ⟨w₀, _, takeWs rest₁, ?_, hw₀, ws_takeWs _,
+            .object (.members ⟨[], _, rfl, Ws.nil, ws_append hw₁ hw₂⟩ hin
+              ⟨_, [], rfl, hw₃, Ws.nil⟩)⟩
+          simp [takeWs_append_skipWs]
         · simp at h
     · -- `number`
       split at h
@@ -614,24 +462,23 @@ theorem checkValue_sound (m : Mode) (L : Limits) :
         simp [takeWs_append_skipWs]
       · simp at h
 
-/-- **Soundness of `check`.** A text accepted by the checker is a JSON text denoting the returned
-value. -/
-theorem check_sound {m : Mode} {L : Limits} {cs : List Char} {v : Value}
-    (h : check m L cs = some v) : JsonText m L cs v := by
+/-- **Soundness of `check`.** A text accepted by the checker is a JSON text and says the returned
+content. -/
+theorem check_sound {L : Limits} {cs : List Char} {c : Content} (h : check L cs = some c) :
+    JsonText L cs c := by
   unfold check at h
   split at h
-  · rename_i v' hv
+  · rename_i c' hc
     simp at h
     subst h
-    obtain ⟨w₁, body, w₂, hcs, hw₁, hw₂, hb⟩ := checkValue_sound m L _ hv
+    obtain ⟨w₁, body, w₂, hcs, hw₁, hw₂, hb⟩ := checkValue_sound L _ hc
     exact ⟨w₁, body, w₂, hw₁, hw₂, by simpa using hcs, hb⟩
   · simp at h
 
-/-- A text accepted by the checker in `liberal` mode is a JSON text of RFC 8259 within the
-limits `L`. -/
-theorem isJsonText_of_check {L : Limits} {cs : List Char} (h : (check .liberal L cs).isSome) :
-    IsJsonText L cs := by
-  obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
-  exact ⟨v, check_sound hv⟩
+/-- **Soundness of `evaluate`.** The value returned is the one that the policy gives to the text. -/
+theorem evaluate_sound {p : Policy} {L : Limits} {cs : List Char} {v : Value}
+    (h : evaluate p L cs = some v) : HasValue p L cs v := by
+  obtain ⟨c, hc, hv⟩ := Option.bind_eq_some_iff.mp h
+  exact ⟨c, check_sound hc, hv⟩
 
 end JsonSpec

@@ -19,25 +19,28 @@ quotation-mark = %x22      ; "
 unescaped = %x20-21 / %x23-5B / %x5D-10FFFF
 ```
 
-"To escape an extended character that is not in the Basic Multilingual Plane, the character is
-represented as a 12-character sequence, encoding the UTF-16 surrogate pair." (§7)
+The rules are written in Augmented Backus–Naur Form (ABNF). There is one relation for each of `char`,
+`*char` and `string`, and one constructor for each alternative.
 
-In the words of the RFC, whose grammar is written in Augmented Backus–Naur Form (ABNF), "the ABNF
-in this specification allows member names and string values to contain bit sequences that cannot
-encode Unicode characters; for example, "\uDEAD" (a single unpaired UTF-16 surrogate). […] The
-behavior of software that receives JSON texts containing such values is unpredictable". (§8.2)
+**The meaning.** A `char` stands for UTF-16 code units (`JsonSpec.Utf16`): an unescaped character and
+a two-character escape for those of the character, and `\uXXXX` for the code unit `XXXX`. No other
+rule is needed for an escaped surrogate pair. "To escape an extended character that is not in the
+Basic Multilingual Plane, the character is represented as a 12-character sequence, encoding the
+UTF-16 surrogate pair" (§7): such a sequence is two `char`s in the grammar, each stands for one code
+unit, and the two code units are those of the character (`UnicodeEscape.charsText_iff`). Nor is an
+exception needed for a lone surrogate: "the ABNF in this specification allows member names and string
+values to contain bit sequences that cannot encode Unicode characters; for example, "\uDEAD" (a
+single unpaired UTF-16 surrogate)" (§8.2), and the string is then the one code unit `DEAD`.
 
-The relation `CharsText m body t` states that `body` is a sequence of `char` productions
-denoting the sequence `t` of scalar values. A surrogate pair, though two `char`s in the ABNF,
-denotes one scalar value and is handled by one constructor. In `liberal` mode an unpaired
-surrogate escape denotes an arbitrary scalar value; in `strict` mode it is excluded.
-
-Which characters may be escaped and which must be, in the words of §7, is the subject of the last
-section of this file, where the status of the unescaped solidus `/` (erratum 5318) is explained.
+**What has to be read.** The definitions up to and including `StringText`, with `utf16` of
+`JsonSpec.Utf16`. The sections after them contain theorems by which the definitions can be tested:
+that a text stands for one sequence of code units only (`CharsText.unique`), and which characters may
+be escaped and which must be, in the words of §7. The status of the unescaped solidus `/` (erratum
+5318) is explained there.
 -/
 module
 
-public import JsonSpec.Basic
+public import JsonSpec.Utf16
 
 @[expose] public section
 
@@ -88,70 +91,163 @@ instance : DecidablePred IsUnescaped := fun _ => inferInstanceAs (Decidable (_ �
 instance (e c : Char) : Decidable (SimpleEscape e c) :=
   inferInstanceAs (Decidable (_ ∨ _ ∨ _ ∨ _ ∨ _ ∨ _ ∨ _ ∨ _))
 
-def IsHighSurrogate (n : Nat) : Prop := 0xD800 ≤ n ∧ n ≤ 0xDBFF
-def IsLowSurrogate (n : Nat) : Prop := 0xDC00 ≤ n ∧ n ≤ 0xDFFF
-def IsSurrogate (n : Nat) : Prop := 0xD800 ≤ n ∧ n ≤ 0xDFFF
+/-- `char = unescaped / escape ( … )`; `CharText cs us` states that `cs` is a `char` production which
+stands for the code units `us`. -/
+inductive CharText : List Char → List UInt16 → Prop
+  /-- `unescaped`: the character itself. -/
+  | unescaped {c : Char} (h : IsUnescaped c) : CharText [c] (utf16 c)
+  /-- `escape ( %x22 / %x5C / %x2F / %x62 / %x66 / %x6E / %x72 / %x74 )`: the character named in the
+  comment of the RFC (`SimpleEscape`). -/
+  | escape {e c : Char} (h : SimpleEscape e c) : CharText ['\\', e] (utf16 c)
+  /-- `escape %x75 4HEXDIG`: the code unit with the value of the four digits, be it a surrogate or
+  not. -/
+  | unicode {cs : List Char} {n : Nat} (h : UEscape cs n) : CharText cs [.ofNat n]
 
-instance : DecidablePred IsHighSurrogate := fun _ => inferInstanceAs (Decidable (_ ∧ _))
-instance : DecidablePred IsLowSurrogate := fun _ => inferInstanceAs (Decidable (_ ∧ _))
-instance : DecidablePred IsSurrogate := fun _ => inferInstanceAs (Decidable (_ ∧ _))
+/-- `*char`; `CharsText cs us` states that `cs` is a sequence of `char` productions, and that `us`
+consists of what they stand for, in order. -/
+inductive CharsText : List Char → List UInt16 → Prop
+  | nil : CharsText [] []
+  | cons {cs cs' : List Char} {us us' : List UInt16} (h : CharText cs us) (ih : CharsText cs' us') :
+      CharsText (cs ++ cs') (us ++ us')
 
-/-- The scalar value encoded by a UTF-16 surrogate pair. -/
-def surrogateVal (hi lo : Nat) : Nat := 0x10000 + (hi - 0xD800) * 0x400 + (lo - 0xDC00)
+/-- `string = quotation-mark *char quotation-mark`; `StringText cs us` states that `cs` is a `string`
+production that denotes the code units `us`. -/
+def StringText (cs : List Char) (us : List UInt16) : Prop :=
+  ∃ body, cs = '"' :: body ++ ['"'] ∧ CharsText body us
 
-/-- The text begins with a low surrogate escape. -/
-def StartsWithLowSurrogateEscape (cs : List Char) : Prop :=
-  ∃ n, IsLowSurrogate n ∧ UEscape (cs.take 6) n
+/-! ## A text stands for one sequence of code units
 
-/-- `CharsText m body t`: `body` is a sequence of `char` productions denoting the scalar values
-`t`. See the file header for the treatment of surrogates. -/
-inductive CharsText (m : Mode) : List Char → List Char → Prop
-  /-- The empty sequence. -/
-  | nil : CharsText m [] []
-  /-- `unescaped`. -/
-  | unescaped {c : Char} {cs t : List Char} (h : IsUnescaped c) (ih : CharsText m cs t) :
-      CharsText m (c :: cs) (c :: t)
-  /-- `escape ( %x22 / %x5C / %x2F / %x62 / %x66 / %x6E / %x72 / %x74 )`. -/
-  | escape {e c : Char} {cs t : List Char} (h : SimpleEscape e c) (ih : CharsText m cs t) :
-      CharsText m ('\\' :: e :: cs) (c :: t)
-  /-- `escape %x75 4HEXDIG` with a value that is not a surrogate, denoting that scalar value. -/
-  | unicode {u cs t : List Char} {n : Nat} (h : UEscape u n) (hn : ¬ IsSurrogate n)
-      (ih : CharsText m cs t) : CharsText m (u ++ cs) (Char.ofNat n :: t)
-  /-- A high surrogate escape immediately followed by a low surrogate escape, denoting the
-  scalar value of the pair (§7). -/
-  | pair {u₁ u₂ cs t : List Char} {hi lo : Nat} (h₁ : UEscape u₁ hi) (h₂ : UEscape u₂ lo)
-      (hhi : IsHighSurrogate hi) (hlo : IsLowSurrogate lo) (ih : CharsText m cs t) :
-      CharsText m (u₁ ++ u₂ ++ cs) (Char.ofNat (surrogateVal hi lo) :: t)
-  /-- Liberal mode only: a high surrogate escape not followed by a low surrogate escape,
-  denoting an arbitrary scalar value (§8.2). -/
-  | loneHigh {u cs t : List Char} {hi : Nat} {c : Char} (hm : m = .liberal) (h : UEscape u hi)
-      (hhi : IsHighSurrogate hi) (hnot : ¬ StartsWithLowSurrogateEscape cs)
-      (ih : CharsText m cs t) : CharsText m (u ++ cs) (c :: t)
-  /-- Liberal mode only: a low surrogate escape, denoting an arbitrary scalar value (§8.2). -/
-  | loneLow {u cs t : List Char} {lo : Nat} {c : Char} (hm : m = .liberal) (h : UEscape u lo)
-      (hlo : IsLowSurrogate lo) (ih : CharsText m cs t) : CharsText m (u ++ cs) (c :: t)
+The sequence is determined by the text from the left: a character other than the reverse solidus
+stands for itself, and the reverse solidus begins one escape. -/
 
-/-- `string = quotation-mark *char quotation-mark`; `StringText m cs t` states that `cs` is a
-`string` production denoting the scalar values `t`. -/
-def StringText (m : Mode) (cs t : List Char) : Prop :=
-  ∃ body, cs = '"' :: body ++ ['"'] ∧ CharsText m body t
+theorem CharsText.unescaped {c : Char} {cs : List Char} {us : List UInt16} (h : IsUnescaped c)
+    (ih : CharsText cs us) : CharsText (c :: cs) (utf16 c ++ us) := .cons (.unescaped h) ih
 
-/-- A string text in one mode is a string text, with the same value, in every weaker mode. -/
-theorem CharsText.weaken {m m' : Mode} (hm : Mode.Le m m') {cs t : List Char}
-    (h : CharsText m cs t) : CharsText m' cs t := by
-  induction h with
-  | nil => exact .nil
-  | unescaped h _ ih => exact .unescaped h ih
-  | escape h _ ih => exact .escape h ih
-  | unicode h hn _ ih => exact .unicode h hn ih
-  | pair h₁ h₂ hhi hlo _ ih => exact .pair h₁ h₂ hhi hlo ih
-  | loneHigh hm' h hhi hnot _ ih => exact .loneHigh (Mode.eq_liberal_of_le hm hm') h hhi hnot ih
-  | loneLow hm' h hlo _ ih => exact .loneLow (Mode.eq_liberal_of_le hm hm') h hlo ih
+theorem CharsText.escape {e c : Char} {cs : List Char} {us : List UInt16} (h : SimpleEscape e c)
+    (ih : CharsText cs us) : CharsText ('\\' :: e :: cs) (utf16 c ++ us) := .cons (.escape h) ih
 
-theorem StringText.weaken {m m' : Mode} (hm : Mode.Le m m') {cs t : List Char}
-    (h : StringText m cs t) : StringText m' cs t := by
-  obtain ⟨body, hcs, hb⟩ := h
-  exact ⟨body, hcs, hb.weaken hm⟩
+theorem CharsText.unicode {u cs : List Char} {n : Nat} {us : List UInt16} (h : UEscape u n)
+    (ih : CharsText cs us) : CharsText (u ++ cs) (.ofNat n :: us) := .cons (.unicode h) ih
+
+theorem UEscape.length_eq {u : List Char} {n : Nat} (h : UEscape u n) : u.length = 6 := by
+  obtain ⟨_, _, _, _, rfl, -⟩ := h
+  rfl
+
+theorem hexVal_lt {c : Char} (h : IsHexDig c) : hexVal c < 16 := by
+  have le (a b : Char) : a ≤ b ↔ a.toNat ≤ b.toNat := Iff.rfl
+  simp only [IsHexDig, IsDigit, le, Char.reduceToNat] at h
+  simp only [hexVal, le, Char.reduceToNat]
+  split
+  · omega
+  · split <;> omega
+
+/-- The value of an escape `\uXXXX` is less than 2^16, so that `UInt16.ofNat` in `CharText.unicode`
+does not change it (`UEscape.toNat_ofNat`). -/
+theorem UEscape.lt {u : List Char} {n : Nat} (h : UEscape u n) : n < 0x10000 := by
+  obtain ⟨a, b, c, d, -, ha, hb, hc, hd, rfl⟩ := h
+  have := hexVal_lt ha
+  have := hexVal_lt hb
+  have := hexVal_lt hc
+  have := hexVal_lt hd
+  unfold hex4
+  omega
+
+/-- The code unit of an escape `\uXXXX` is the number that its digits state. -/
+theorem UEscape.toNat_ofNat {u : List Char} {n : Nat} (h : UEscape u n) :
+    (UInt16.ofNat n).toNat = n := UInt16.toNat_ofNat_of_lt' h.lt
+
+theorem SimpleEscape.ne_u {e c : Char} (h : SimpleEscape e c) : e ≠ 'u' := by
+  rcases h with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
+    ⟨rfl, -⟩ <;> decide
+
+theorem SimpleEscape.unique {e c c' : Char} (h : SimpleEscape e c) (h' : SimpleEscape e c') :
+    c = c' := by
+  rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
+    ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simpa [SimpleEscape, eq_comm] using h'
+
+theorem charsText_nil_iff {us : List UInt16} : CharsText [] us ↔ us = [] := by
+  refine ⟨fun h => ?_, fun h => h ▸ .nil⟩
+  generalize e : ([] : List Char) = body at h
+  cases h with
+  | nil => rfl
+  | cons h ih =>
+    obtain ⟨rfl, -⟩ := List.append_eq_nil_iff.mp e.symm
+    cases h with
+    | unicode h => cases h.length_eq
+
+/-- A character other than the reverse solidus, which begins an escape, can stand at the head of
+the inside of a string exactly when it is `unescaped`, and it then stands for itself. -/
+theorem charsText_cons_iff_isUnescaped {c : Char} (hc : c ≠ '\\') {cs : List Char}
+    {us : List UInt16} :
+    CharsText (c :: cs) us ↔ IsUnescaped c ∧ ∃ us', us = utf16 c ++ us' ∧ CharsText cs us' := by
+  refine ⟨fun h => ?_, fun ⟨h, _, e, ih⟩ => e ▸ .unescaped h ih⟩
+  generalize e : c :: cs = body at h
+  cases h with
+  | nil => cases e
+  | cons h ih =>
+    cases h with
+    | unescaped h => cases e; exact ⟨h, _, rfl, ih⟩
+    | escape h => exact absurd (List.cons.inj e).1 hc
+    | unicode h =>
+      obtain ⟨_, _, _, _, rfl, -⟩ := h
+      exact absurd (List.cons.inj e).1 hc
+
+theorem charsText_escape_iff {e : Char} (he : e ≠ 'u') {cs : List Char} {us : List UInt16} :
+    CharsText ('\\' :: e :: cs) us ↔
+      ∃ c us', SimpleEscape e c ∧ us = utf16 c ++ us' ∧ CharsText cs us' := by
+  refine ⟨fun h => ?_, fun ⟨_, _, h, e, ih⟩ => e ▸ .escape h ih⟩
+  generalize hb : '\\' :: e :: cs = body at h
+  cases h with
+  | nil => cases hb
+  | cons h ih =>
+    cases h with
+    | unescaped h => exact absurd (List.cons.inj hb).1.symm h.2.2
+    | escape h => cases hb; exact ⟨_, _, h, rfl, ih⟩
+    | unicode h =>
+      obtain ⟨_, _, _, _, rfl, -⟩ := h
+      exact absurd (List.cons.inj (List.cons.inj hb).2).1 he
+
+theorem charsText_unicode_iff {u cs : List Char} {n : Nat} (hu : UEscape u n) {us : List UInt16} :
+    CharsText (u ++ cs) us ↔ ∃ us', us = .ofNat n :: us' ∧ CharsText cs us' := by
+  refine ⟨fun h => ?_, fun ⟨_, e, ih⟩ => e ▸ .unicode hu ih⟩
+  obtain ⟨_, _, _, _, rfl, _, _, _, _, rfl⟩ := hu
+  generalize hb : _ ++ cs = body at h
+  cases h with
+  | nil => cases hb
+  | cons h ih =>
+    cases h with
+    | unescaped h => exact absurd (List.cons.inj hb).1.symm h.2.2
+    | escape h => exact absurd (List.cons.inj (List.cons.inj hb).2).1.symm h.ne_u
+    | unicode h =>
+      obtain ⟨_, _, _, _, rfl, _, _, _, _, rfl⟩ := h
+      cases hb
+      exact ⟨_, rfl, ih⟩
+
+/-- **The inside of a string stands for one sequence of code units.** -/
+theorem CharsText.unique {cs : List Char} {us us' : List UInt16} (h : CharsText cs us)
+    (h' : CharsText cs us') : us = us' := by
+  induction h generalizing us' with
+  | nil => exact (charsText_nil_iff.mp h').symm
+  | cons h _ ih =>
+    cases h with
+    | unescaped h =>
+      obtain ⟨-, _, rfl, h''⟩ := (charsText_cons_iff_isUnescaped h.2.2).mp h'
+      rw [ih h'']
+    | escape h =>
+      obtain ⟨_, _, hc, rfl, h''⟩ := (charsText_escape_iff h.ne_u).mp h'
+      rw [h.unique hc, ih h'']
+    | unicode h =>
+      obtain ⟨_, rfl, h''⟩ := (charsText_unicode_iff h).mp h'
+      rw [ih h'']
+      rfl
+
+/-- **A string text denotes one sequence of code units.** -/
+theorem StringText.unique {cs : List Char} {us us' : List UInt16} (h : StringText cs us)
+    (h' : StringText cs us') : us = us' := by
+  obtain ⟨body, rfl, hb⟩ := h
+  obtain ⟨body', e, hb'⟩ := h'
+  obtain rfl : body = body' := List.append_cancel_right (List.cons.inj e).2
+  exact hb.unique hb'
 
 /-! ## Which characters may, and which must, be escaped (§7)
 
@@ -165,8 +261,8 @@ The RFC states the matter in two sentences.
 The first is `unescaped_iff`: a character may stand for itself in a string exactly when it is not
 one of those that must be escaped (`MustBeEscaped`). The set is the complement of the rule
 `unescaped` of the grammar, which is `isUnescaped_iff`. The second is `unicodeEscape_exists` with
-`unicodeEscape_denotes`: every character whatever has an escape by its code (`UnicodeEscape`), and
-that escape denotes the character.
+`UnicodeEscape.charsText_iff`: every character whatever has an escape by its code (`UnicodeEscape`),
+and that escape stands for the character and for nothing else.
 
 **The solidus.** The character `/` need not be escaped, although it may be: `"/"` and `"\/"` are
 two spellings of one string (`solidus`). Erratum 5318 to RFC 8259, reported in 2018 and marked
@@ -194,107 +290,59 @@ theorem isUnescaped_iff (c : Char) : IsUnescaped c ↔ ¬ MustBeEscaped c := by
   simp only [IsUnescaped, MustBeEscaped, not_or, Nat.not_le]
   exact ⟨fun ⟨h₁, h₂, h₃⟩ => ⟨h₂, h₃, h₁⟩, fun ⟨h₂, h₃, h₁⟩ => ⟨h₁, h₂, h₃⟩⟩
 
-theorem UEscape.length_eq {u : List Char} {n : Nat} (h : UEscape u n) : u.length = 6 := by
-  obtain ⟨_, _, _, _, rfl, -⟩ := h
-  rfl
-
-/-- A text that begins with a `\uXXXX` escape begins with a reverse solidus. -/
-theorem UEscape.head_eq {u cs ds : List Char} {n : Nat} {c : Char} (h : UEscape u n)
-    (e : c :: cs = u ++ ds) : c = '\\' := by
-  obtain ⟨_, _, _, _, rfl, -⟩ := h
-  exact (List.cons.inj e).1
-
 /-- A character other than the reverse solidus, which begins an escape, can stand at the head of
-the inside of a string exactly when it need not be escaped, and it then denotes itself. -/
-theorem charsText_cons_iff {m : Mode} {c : Char} (hc : c ≠ '\\') {cs t : List Char} :
-    CharsText m (c :: cs) t ↔ ¬ MustBeEscaped c ∧ ∃ t', t = c :: t' ∧ CharsText m cs t' := by
+the inside of a string exactly when it need not be escaped, and it then stands for itself. -/
+theorem charsText_cons_iff {c : Char} (hc : c ≠ '\\') {cs : List Char} {us : List UInt16} :
+    CharsText (c :: cs) us ↔ ¬ MustBeEscaped c ∧ ∃ us', us = utf16 c ++ us' ∧ CharsText cs us' := by
   rw [← isUnescaped_iff]
-  constructor
-  · intro h
-    generalize e : c :: cs = body at h
-    cases h with
-    | nil => cases e
-    | unescaped h ih => cases e; exact ⟨h, _, rfl, ih⟩
-    | escape h ih => exact absurd (List.cons.inj e).1 hc
-    | unicode h hn ih => exact absurd (h.head_eq e) hc
-    | pair h₁ h₂ hhi hlo ih => exact absurd (h₁.head_eq (e.trans (List.append_assoc ..))) hc
-    | loneHigh hm h hhi hnot ih => exact absurd (h.head_eq e) hc
-    | loneLow hm h hlo ih => exact absurd (h.head_eq e) hc
-  · rintro ⟨h, t', rfl, ih⟩
-    exact .unescaped h ih
-
-theorem charsText_nil_iff {m : Mode} {t : List Char} : CharsText m [] t ↔ t = [] := by
-  constructor
-  · intro h
-    generalize e : ([] : List Char) = body at h
-    have no {u ds : List Char} {n : Nat} (h : UEscape u n) (e : [] = u ++ ds) : False := by
-      have := h.length_eq
-      rw [(List.append_eq_nil_iff.mp e.symm).1] at this
-      cases this
-    cases h with
-    | nil => rfl
-    | unescaped h ih => cases e
-    | escape h ih => cases e
-    | unicode h hn ih => exact (no h e).elim
-    | pair h₁ h₂ hhi hlo ih => exact (no h₁ (e.trans (List.append_assoc ..))).elim
-    | loneHigh hm h hhi hnot ih => exact (no h e).elim
-    | loneLow hm h hlo ih => exact (no h e).elim
-  · rintro rfl
-    exact .nil
+  exact charsText_cons_iff_isUnescaped hc
 
 /-- A reverse solidus alone is not the inside of a string. -/
-theorem not_charsText_reverseSolidus {m : Mode} {t : List Char} : ¬ CharsText m ['\\'] t := by
+theorem not_charsText_reverseSolidus {us : List UInt16} : ¬ CharsText ['\\'] us := by
   intro h
   generalize e : ['\\'] = body at h
-  have no {u ds : List Char} {n : Nat} (h : UEscape u n) (e : ['\\'] = u ++ ds) : False := by
-    have h₁ := h.length_eq
-    have h₂ := congrArg List.length e
-    simp only [List.length_append, List.length_cons, List.length_nil] at h₂
-    omega
   cases h with
   | nil => cases e
-  | unescaped h ih => cases e; exact h.2.2 rfl
-  | escape h ih => cases e
-  | unicode h hn ih => exact no h e
-  | pair h₁ h₂ hhi hlo ih => exact no h₁ (e.trans (List.append_assoc ..))
-  | loneHigh hm h hhi hnot ih => exact no h e
-  | loneLow hm h hlo ih => exact no h e
+  | cons h ih =>
+    cases h with
+    | unescaped h => exact absurd (List.cons.inj e).1.symm h.2.2
+    | escape h => cases e
+    | unicode h => obtain ⟨_, _, _, _, rfl, -⟩ := h; cases e
 
 /-- **Some characters must be escaped.** A single character `c`, written as it is between the
 quotation marks, is the inside of a string exactly when it need not be escaped; the string then
 consists of `c`. -/
-theorem unescaped_iff (m : Mode) (c : Char) (t : List Char) :
-    CharsText m [c] t ↔ ¬ MustBeEscaped c ∧ t = [c] := by
+theorem unescaped_iff (c : Char) (us : List UInt16) :
+    CharsText [c] us ↔ ¬ MustBeEscaped c ∧ us = utf16 c := by
   by_cases hc : c = '\\'
   · subst hc
     exact ⟨fun h => absurd h not_charsText_reverseSolidus, fun h => absurd (.inr (.inl rfl)) h.1⟩
   · rw [charsText_cons_iff hc]
     simp only [charsText_nil_iff]
-    exact and_congr_right fun _ => ⟨fun ⟨_, e, e'⟩ => e' ▸ e, fun e => ⟨[], e, rfl⟩⟩
+    exact and_congr_right fun _ =>
+      ⟨fun ⟨_, e, e'⟩ => by rw [e, e', List.append_nil], fun e => ⟨[], by rw [e, List.append_nil], rfl⟩⟩
 
 /-- A control character occurs nowhere inside a string, not even within an escape. -/
-theorem CharsText.not_control {m : Mode} {cs t : List Char} (h : CharsText m cs t) :
+theorem CharsText.not_control {cs : List Char} {us : List UInt16} (h : CharsText cs us) :
     ∀ c ∈ cs, 0x1F < c.toNat := by
   have hex {a : Char} (h : IsHexDig a) : 0x1F < a.toNat := by
     have le (a b : Char) : a ≤ b ↔ a.toNat ≤ b.toNat := Iff.rfl
     simp only [IsHexDig, IsDigit, le, Char.reduceToNat] at h
     omega
-  have esc {u cs : List Char} {n : Nat} (h : UEscape u n) (ih : ∀ c ∈ cs, 0x1F < c.toNat) :
-      ∀ c ∈ u ++ cs, 0x1F < c.toNat := by
-    obtain ⟨a, b, c, d, rfl, ha, hb, hc, hd, -⟩ := h
-    simp only [List.cons_append, List.nil_append, List.forall_mem_cons]
-    exact ⟨by decide, by decide, hex ha, hex hb, hex hc, hex hd, ih⟩
   induction h with
   | nil => exact fun _ hc => nomatch hc
-  | unescaped h _ ih => exact List.forall_mem_cons.mpr ⟨h.1, ih⟩
-  | @escape e _ _ _ h _ ih =>
-    have he : 0x1F < e.toNat := by
-      rcases h with h | h | h | h | h | h | h | h <;> rw [h.1] <;> decide
-    exact List.forall_mem_cons.mpr ⟨by decide, List.forall_mem_cons.mpr ⟨he, ih⟩⟩
-  | unicode h _ _ ih => exact esc h ih
-  | pair h₁ h₂ _ _ _ ih => exact List.append_assoc .. ▸ esc h₁ (esc h₂ ih)
-  | loneHigh _ h _ _ _ ih => exact esc h ih
-  | loneLow _ h _ _ ih => exact esc h ih
+  | cons h _ ih =>
+    refine List.forall_mem_append.mpr ⟨?_, ih⟩
+    cases h with
+    | unescaped h => exact List.forall_mem_singleton.mpr h.1
+    | @escape e _ h =>
+      have he : 0x1F < e.toNat := by
+        rcases h with h | h | h | h | h | h | h | h <;> rw [h.1] <;> decide
+      exact List.forall_mem_cons.mpr ⟨by decide, List.forall_mem_singleton.mpr he⟩
+    | unicode h =>
+      obtain ⟨a, b, c, d, rfl, ha, hb, hc, hd, -⟩ := h
+      simp only [List.forall_mem_cons]
+      exact ⟨by decide, by decide, hex ha, hex hb, hex hc, hex hd, fun _ h => nomatch h⟩
 
 /-- The escape of a character by its code. "If the character is in the Basic Multilingual Plane
 (U+0000 through U+FFFF), then it may be represented as a six-character sequence: a reverse solidus,
@@ -305,12 +353,6 @@ def UnicodeEscape (cs : List Char) (c : Char) : Prop :=
   (c.toNat ≤ 0xFFFF ∧ UEscape cs c.toNat) ∨
   (0xFFFF < c.toNat ∧ ∃ u₁ u₂ hi lo, cs = u₁ ++ u₂ ∧ UEscape u₁ hi ∧ UEscape u₂ lo ∧
     IsHighSurrogate hi ∧ IsLowSurrogate lo ∧ surrogateVal hi lo = c.toNat)
-
-/-- The code of a character is not a surrogate and is at most `10FFFF`. -/
-theorem toNat_range (c : Char) : ¬ IsSurrogate c.toNat ∧ c.toNat ≤ 0x10FFFF := by
-  have h : c.toNat < 0xD800 ∨ (0xDFFF < c.toNat ∧ c.toNat < 0x110000) := c.valid
-  unfold IsSurrogate
-  omega
 
 theorem exists_hexDig (k : Nat) (h : k < 16) : ∃ c, IsHexDig c ∧ hexVal c = k := by
   have all : ∀ k : Fin 16, ∃ c ∈ "0123456789ABCDEF".toList, IsHexDig c ∧ hexVal c = k.val := by
@@ -328,8 +370,8 @@ theorem exists_uEscape (n : Nat) (h : n ≤ 0xFFFF) : ∃ cs, UEscape cs n := by
   rw [hex4, va, vb, vc, vd]
   omega
 
-/-- **Any character may be escaped**: every character has an escape by its code, which denotes it
-by `unicodeEscape_denotes`. -/
+/-- **Any character may be escaped**: every character has an escape by its code, which stands
+for it by `UnicodeEscape.charsText_iff`. -/
 theorem unicodeEscape_exists (c : Char) : ∃ cs, UnicodeEscape cs c := by
   have hr := (toNat_range c).2
   by_cases h : c.toNat ≤ 0xFFFF
@@ -342,25 +384,58 @@ theorem unicodeEscape_exists (c : Char) : ∃ cs, UnicodeEscape cs c := by
     · unfold IsLowSurrogate; omega
     · unfold surrogateVal; omega
 
-/-- The escape of a character by its code may stand before the rest of any string, in both modes,
-and denotes the character there. -/
-theorem UnicodeEscape.cons {m : Mode} {u : List Char} {c : Char} (h : UnicodeEscape u c)
-    {cs t : List Char} (ih : CharsText m cs t) : CharsText m (u ++ cs) (c :: t) := by
-  rcases h with ⟨-, h⟩ | ⟨-, u₁, u₂, hi, lo, rfl, h₁, h₂, hhi, hlo, hv⟩
-  · have := CharsText.unicode h (toNat_range c).1 ih
-    rwa [Char.ofNat_toNat] at this
-  · have := CharsText.pair h₁ h₂ hhi hlo ih
-    rwa [hv, Char.ofNat_toNat] at this
+/-- The escape of a character by its code may stand before the rest of any string, and stands for the
+character there. -/
+theorem UnicodeEscape.cons {u : List Char} {c : Char} (h : UnicodeEscape u c) {cs : List Char}
+    {us : List UInt16} (ih : CharsText cs us) : CharsText (u ++ cs) (utf16 c ++ us) := by
+  rcases h with ⟨hc, h⟩ | ⟨-, u₁, u₂, hi, lo, rfl, h₁, h₂, hhi, hlo, hv⟩
+  · rw [utf16_of_lt (by omega)]
+    exact .unicode h ih
+  · have e := utf16_ofNat_surrogateVal hhi hlo
+    rw [hv, Char.ofNat_toNat] at e
+    rw [e, List.append_assoc]
+    exact .unicode h₁ (.unicode h₂ ih)
 
-/-- **Any character may be escaped**: the escape of a character by its code denotes the character,
-in both modes. -/
-theorem unicodeEscape_denotes {m : Mode} {cs : List Char} {c : Char} (h : UnicodeEscape cs c) :
-    CharsText m cs [c] :=
-  List.append_nil cs ▸ h.cons .nil
+/-- **Any character may be escaped**: the escape of a character by its code stands for the
+character, and for nothing else. -/
+theorem UnicodeEscape.charsText_iff {cs : List Char} {c : Char} (h : UnicodeEscape cs c)
+    {us : List UInt16} : CharsText cs us ↔ us = utf16 c := by
+  have hc : CharsText cs (utf16 c) := by simpa using h.cons .nil
+  exact ⟨fun h' => h'.unique hc, fun e => e ▸ hc⟩
 
 /-- The solidus may be written as it is or escaped: `"/"` and `"\/"` denote the same string. See the
 remark on erratum 5318 at the head of this section. -/
-theorem solidus {m : Mode} : CharsText m ['/'] ['/'] ∧ CharsText m ['\\', '/'] ['/'] :=
-  ⟨.unescaped (by decide) .nil, .escape (by decide) .nil⟩
+theorem solidus : CharsText ['/'] (utf16 '/') ∧ CharsText ['\\', '/'] (utf16 '/') :=
+  ⟨by simpa using CharsText.unescaped (c := '/') (by decide) .nil,
+    by simpa using CharsText.escape (e := '/') (c := '/') (by decide) .nil⟩
+
+/-! ## The comparison of strings (§8.3)
+
+"Software implementations are typically required to test names of object members for equality.
+Implementations that transform the textual representation into sequences of Unicode code units and then
+perform the comparison numerically, code unit by code unit, are interoperable in the sense that
+implementations will agree in all cases on equality or inequality of two strings." The sequences of
+code units are those that `StringText` assigns, after the escapes have been resolved, and the
+comparison is `sameUnits`. It is equality of the sequences (`sameUnits_iff`), and for strings that
+encode characters it is equality of the characters (`sameUnits_utf16String`). -/
+
+/-- The comparison of two sequences of code units, numerically, code unit by code unit. -/
+def sameUnits : List UInt16 → List UInt16 → Bool
+  | [], [] => true
+  | u :: us, v :: vs => u.toNat == v.toNat && sameUnits us vs
+  | _, _ => false
+
+theorem sameUnits_iff : ∀ {us vs : List UInt16}, sameUnits us vs = true ↔ us = vs
+  | [], [] => by simp [sameUnits]
+  | [], _ :: _ => by simp [sameUnits]
+  | _ :: _, [] => by simp [sameUnits]
+  | u :: us, v :: vs => by
+    rw [sameUnits, Bool.and_eq_true, beq_iff_eq, sameUnits_iff, List.cons.injEq, UInt16.toNat_inj]
+
+/-- For strings without lone surrogates the comparison of code units agrees with the comparison of
+characters. -/
+theorem sameUnits_utf16String {s t : List Char} :
+    sameUnits (utf16String s) (utf16String t) = true ↔ s = t :=
+  sameUnits_iff.trans utf16String_inj
 
 end JsonSpec

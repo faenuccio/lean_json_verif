@@ -1,85 +1,43 @@
 /-
 # Properties that the specification ought to have
 
-Theorems by which a reader may test the definitions of `JsonSpec.Value`, `JsonSpec.Chars`,
-`JsonSpec.Number` and `JsonSpec.Grammar` against expectation.
+Theorems by which a reader may test the definitions of `JsonSpec.Grammar` and `JsonSpec.Policy`
+against expectation. That a text says one thing, and has at most one value under each policy, is in
+`JsonSpec.Complete`.
 
-* A `\uXXXX` escape, or a surrogate pair, denotes the character with the code it states; the
-  function `Char.ofNat`, which returns U+0000 for a number that is no scalar value, is never
-  applied to such a number (`UEscape.toNat_ofNat`, `toNat_ofNat_surrogateVal`).
+* Whitespace around a text does not change what it says (`JsonText.ws_append`).
+* Every content is said by some text (`Content.exists_jsonText`): nothing in the type `Content` is
+  superfluous.
+* Under every policy the names within every object of a value are pairwise distinct
+  (`Value.NamesDistinct`, `Content.value?_namesDistinct`), and the values that texts have are exactly
+  those (`exists_hasValue_iff`).
+* The strict reading adds nothing to the text and leaves nothing out: the value `v` is the strict value
+  of a text exactly when the text says `v.content`, which is `v` with its strings in UTF-16, and the
+  names of `v` are distinct (`strictText_iff`).
+* A text that has a value in the strict reading has the same value under every policy
+  (`StrictText.hasValue`): on such texts all software agrees. More generally, the treatment of lone
+  surrogates matters only to texts that contain one, and that of repeated names only to texts that
+  repeat one (`Content.value?_of_agree`).
+* A policy that rejects nothing gives a value to every JSON text (`isJsonText_iff_exists_hasValue`).
+* `keepFirst` and `keepLast` keep the first and the last member of each name (`Value.lookup_selectFirst`,
+  `Value.lookup_selectLast`).
+* The order of the members of an object is immaterial (`Value.equiv_of_perm`).
 * Negative zero is zero (`numberText_negZero`), and every decimal is denoted by some number text
   (`exists_numberText`).
-* Whitespace around a text does not change its value (`JsonText.ws_append`).
-* The order of the members of an object is immaterial (`Value.equiv_of_perm`).
-* The values denoted by JSON texts are exactly those in which the names within every object are
-  pairwise distinct (`Value.NamesDistinct`): every denoted value is such (`JsonText.namesDistinct`)
-  and every such value is denoted by some text (`exists_jsonText_iff`).
-
-That liberal mode agrees with strict mode on the texts that strict mode admits is proved in
-`JsonSpec.Determinacy`.
 -/
 module
 
 public import JsonSpec.Complete
-public import JsonSpec.Weakening
 
 @[expose] public section
 
 namespace JsonSpec
 
-/-! ## Escapes denote the characters they state -/
-
-theorem hexVal_lt {c : Char} (h : IsHexDig c) : hexVal c < 16 := by
-  have le (a b : Char) : a ≤ b ↔ a.toNat ≤ b.toNat := Iff.rfl
-  simp only [IsHexDig, IsDigit, le, Char.reduceToNat] at h
-  simp only [hexVal, le, Char.reduceToNat]
-  split
-  · omega
-  · split <;> omega
-
-theorem UEscape.lt {u : List Char} {n : Nat} (h : UEscape u n) : n < 0x10000 := by
-  obtain ⟨a, b, c, d, -, ha, hb, hc, hd, rfl⟩ := h
-  have := hexVal_lt ha
-  have := hexVal_lt hb
-  have := hexVal_lt hc
-  have := hexVal_lt hd
-  unfold hex4
-  omega
-
-theorem toNat_ofNat_of_isValidChar {n : Nat} (h : n.isValidChar) : (Char.ofNat n).toNat = n := by
-  rw [Char.ofNat, dite_eq_left h]
-  rfl
-
-/-- In the constructor `CharsText.unicode` the number `n` is a scalar value, so `Char.ofNat n` is
-the character with the code `n`. -/
-theorem UEscape.toNat_ofNat {u : List Char} {n : Nat} (h : UEscape u n) (hn : ¬ IsSurrogate n) :
-    (Char.ofNat n).toNat = n := by
-  apply toNat_ofNat_of_isValidChar
-  have := h.lt
-  unfold IsSurrogate at hn
-  unfold Nat.isValidChar
-  omega
-
-/-- In the constructor `CharsText.pair` the number `surrogateVal hi lo` is a scalar value outside
-the Basic Multilingual Plane, so `Char.ofNat` yields the character with that code. -/
-theorem toNat_ofNat_surrogateVal {hi lo : Nat} (hhi : IsHighSurrogate hi)
-    (hlo : IsLowSurrogate lo) :
-    (Char.ofNat (surrogateVal hi lo)).toNat = surrogateVal hi lo ∧
-      0x10000 ≤ surrogateVal hi lo ∧ surrogateVal hi lo ≤ 0x10FFFF := by
-  have h : 0x10000 ≤ surrogateVal hi lo ∧ surrogateVal hi lo ≤ 0x10FFFF := by
-    unfold IsHighSurrogate at hhi
-    unfold IsLowSurrogate at hlo
-    unfold surrogateVal
-    omega
-  refine ⟨toNat_ofNat_of_isValidChar ?_, h⟩
-  unfold Nat.isValidChar
-  omega
-
 /-! ## Whitespace around a text -/
 
-/-- Whitespace before and after a JSON text does not change the value it denotes. -/
-theorem JsonText.ws_append {m : Mode} {L : Limits} {cs w w' : List Char} {v : Value} (hw : Ws w)
-    (hw' : Ws w') (h : JsonText m L cs v) : JsonText m L (w ++ cs ++ w') v := by
+/-- Whitespace before and after a JSON text does not change what it says. -/
+theorem JsonText.ws_append {L : Limits} {cs w w' : List Char} {c : Content} (hw : Ws w)
+    (hw' : Ws w') (h : JsonText L cs c) : JsonText L (w ++ cs ++ w') c := by
   obtain ⟨w₁, body, w₂, h₁, h₂, rfl, hb⟩ := h
   exact ⟨w ++ w₁, body, w₂ ++ w', JsonSpec.ws_append hw h₁, JsonSpec.ws_append h₂ hw',
     by simp only [List.append_assoc], hb⟩
@@ -131,6 +89,141 @@ theorem equiv_of_perm {ms ms' : List (List Char × Value)} (h : (names ms).Nodup
     (hp : ms.Perm ms') : Equiv (.object ms) (.object ms') :=
   equiv_of_mem_iff h ((hp.map _).nodup_iff.mp h) fun _ => hp.mem_iff
 
+/-! ### The members kept by `keepFirst` and `keepLast` -/
+
+theorem lookup_cons (p : List Char × Value) (ms : List (List Char × Value)) (k : List Char) :
+    lookup (p :: ms) k = if p.1 = k then some p.2 else lookup ms k := by
+  unfold lookup
+  by_cases h : p.1 = k <;> simp [h]
+
+theorem lookup_append (ms ms' : List (List Char × Value)) (k : List Char) :
+    lookup (ms ++ ms') k = (lookup ms k).or (lookup ms' k) := by
+  induction ms with
+  | nil => rfl
+  | cons p ms ih =>
+    rw [List.cons_append, lookup_cons, lookup_cons, ih]
+    split <;> rfl
+
+theorem lookup_eq_none_iff {ms : List (List Char × Value)} {k : List Char} :
+    lookup ms k = none ↔ k ∉ names ms := by
+  rw [← Option.not_isSome_iff_eq_none, lookup_isSome, names, List.mem_map]
+  exact not_congr ⟨fun ⟨v, h⟩ => ⟨_, h, rfl⟩, fun ⟨⟨_, v⟩, h, e⟩ => ⟨v, e ▸ h⟩⟩
+
+theorem lookup_filter_ne {ms : List (List Char × Value)} {k k' : List Char} (h : k' ≠ k) :
+    lookup (ms.filter (·.1 ≠ k')) k = lookup ms k := by
+  induction ms with
+  | nil => rfl
+  | cons p ms ih =>
+    by_cases hp : p.1 = k'
+    · rw [List.filter_cons_of_neg (by simpa using hp), ih, lookup_cons,
+        ite_eq_right fun e => h (hp.symm.trans e)]
+    · rw [List.filter_cons_of_pos (by simpa using hp), lookup_cons, lookup_cons, ih]
+
+/-- `selectFirst` keeps, for each name, the value of the first member with that name. -/
+theorem lookup_selectFirst (ms : List (List Char × Value)) (k : List Char) :
+    lookup (selectFirst ms) k = lookup ms k := by
+  induction ms with
+  | nil => rfl
+  | cons p ms ih =>
+    rw [selectFirst, lookup_cons, lookup_cons]
+    split
+    · rfl
+    · rename_i h
+      rw [lookup_filter_ne h, ih]
+
+theorem mem_of_mem_selectFirst {ms : List (List Char × Value)} {p : List Char × Value}
+    (h : p ∈ selectFirst ms) : p ∈ ms := by
+  induction ms with
+  | nil => cases h
+  | cons q ms ih =>
+    rcases List.mem_cons.mp h with rfl | h
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ih (List.mem_filter.mp h).1)
+
+theorem nodup_names_selectFirst (ms : List (List Char × Value)) :
+    (names (selectFirst ms)).Nodup := by
+  induction ms with
+  | nil => exact List.nodup_nil
+  | cons p ms ih =>
+    rw [selectFirst, names, List.map_cons, List.nodup_cons]
+    refine ⟨fun h => ?_, (List.filter_sublist.map _).nodup ih⟩
+    obtain ⟨q, hq, e⟩ := List.mem_map.mp h
+    exact (of_decide_eq_true (List.mem_filter.mp hq).2) e
+
+theorem selectFirst_eq_self {ms : List (List Char × Value)} (h : (names ms).Nodup) :
+    selectFirst ms = ms := by
+  induction ms with
+  | nil => rfl
+  | cons p ms ih =>
+    rw [names, List.map_cons, List.nodup_cons] at h
+    rw [selectFirst, ih h.2, List.filter_eq_self.mpr]
+    exact fun q hq => decide_eq_true fun e => h.1 (e ▸ List.mem_map_of_mem (f := (·.1)) hq)
+
+theorem mem_of_mem_selectLast {ms : List (List Char × Value)} {p : List Char × Value}
+    (h : p ∈ selectLast ms) : p ∈ ms := by
+  induction ms with
+  | nil => cases h
+  | cons q ms ih =>
+    unfold selectLast at h
+    split at h
+    · exact List.mem_cons_of_mem _ (ih h)
+    · rcases List.mem_cons.mp h with rfl | h
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (ih h)
+
+theorem nodup_names_selectLast (ms : List (List Char × Value)) :
+    (names (selectLast ms)).Nodup := by
+  induction ms with
+  | nil => exact List.nodup_nil
+  | cons p ms ih =>
+    unfold selectLast
+    split
+    · exact ih
+    · rename_i hnot
+      rw [names, List.map_cons, List.nodup_cons]
+      refine ⟨fun hmem => hnot ?_, ih⟩
+      obtain ⟨q, hq, hq1⟩ := List.mem_map.mp hmem
+      exact List.mem_map.mpr ⟨q, mem_of_mem_selectLast hq, hq1⟩
+
+theorem selectLast_eq_self {ms : List (List Char × Value)} (h : (names ms).Nodup) :
+    selectLast ms = ms := by
+  induction ms with
+  | nil => rfl
+  | cons p ms ih =>
+    rw [names, List.map_cons, List.nodup_cons] at h
+    rw [selectLast, ih h.2]
+    exact ite_eq_right h.1
+
+/-- `selectLast` keeps, for each name, the value of the last member with that name, which is the first
+when the members are read in reverse. -/
+theorem lookup_selectLast (ms : List (List Char × Value)) (k : List Char) :
+    lookup (selectLast ms) k = lookup ms.reverse k := by
+  induction ms with
+  | nil => rfl
+  | cons p ms ih =>
+    rw [List.reverse_cons, lookup_append, ← ih, selectLast]
+    split
+    · rename_i h
+      cases hk : lookup (selectLast ms) k with
+      | some v => rfl
+      | none =>
+        rw [ih, lookup_eq_none_iff, names, List.map_reverse, List.mem_reverse] at hk
+        have hne : p.1 ≠ k := fun e => hk (e ▸ h)
+        rw [lookup_cons, ite_eq_right hne]
+        rfl
+    · rename_i h
+      rw [lookup_cons]
+      split
+      · rename_i e
+        have hk : lookup (selectLast ms) k = none := by
+          rw [ih, lookup_eq_none_iff, names, List.map_reverse, List.mem_reverse]
+          exact e ▸ h
+        rw [hk, lookup_cons, ite_eq_left e]
+        rfl
+      · rename_i e
+        rw [lookup_cons, ite_eq_right e]
+        exact Option.or_none.symm
+
 /-- The names within every object of the value, at every depth, are pairwise distinct. -/
 inductive NamesDistinct : Value → Prop
   | null : NamesDistinct .null
@@ -143,68 +236,409 @@ inductive NamesDistinct : Value → Prop
 
 end Value
 
-/-! ### Every denoted value has distinct names -/
+/-! ## The value under a policy
 
-theorem Select.nodup {m : Mode} {ms ms' : List (List Char × Value)} (h : Select m ms ms') :
-    (names ms').Nodup := by
-  cases m with
-  | strict => exact h.1 ▸ h.2
-  | liberal => exact h.1
+What `Content.value?` gives for each kind of content, as equivalences. -/
 
-theorem Select.subset {m : Mode} {ms ms' : List (List Char × Value)} (h : Select m ms ms') :
-    ∀ p ∈ ms', p ∈ ms := by
-  cases m with
-  | strict => exact fun _ hp => h.1 ▸ hp
-  | liberal => exact h.2.1
+theorem mapM_id_eq_some_iff {l : List (Option Char)} {s : List Char} :
+    l.mapM id = some s ↔ l = s.map some := by
+  induction l generalizing s with
+  | nil => cases s <;> simp
+  | cons a l ih =>
+    rw [List.mapM_cons]
+    cases a with
+    | none => cases s <;> simp
+    | some c =>
+      cases h : l.mapM id with
+      | none =>
+        have hne (t : List Char) : l ≠ t.map some := fun e => by rw [ih.mpr e] at h; cases h
+        cases s <;> simp [hne]
+      | some t =>
+        obtain rfl := ih.mp h
+        have hinj (t' : List Char) : t.map some = t'.map some ↔ t = t' :=
+          List.map_inj_right fun _ _ => Option.some.inj
+        cases s <;> simp [hinj]
+
+/-- A string is accepted by `reject` exactly when it is the encoding of a sequence of characters, which
+is then its value. -/
+theorem LoneSurrogates.reject_apply_iff {us : List UInt16} {s : List Char} :
+    reject.apply us = some s ↔ us = utf16String s :=
+  mapM_id_eq_some_iff.trans characters_eq_map_some_iff
+
+/-- A string without lone surrogates is read as the characters that it encodes, under every
+policy. -/
+theorem LoneSurrogates.apply_utf16String (r : LoneSurrogates) (s : List Char) :
+    r.apply (utf16String s) = some s := by
+  cases r with
+  | reject => exact reject_apply_iff.mpr rfl
+  | replace =>
+    rw [apply, characters_utf16String, List.map_map]
+    exact congrArg some (List.map_id s)
+
+/-- The comparison of code units (§8.3), for two strings that `reject` accepts, is the comparison of
+their characters. -/
+theorem LoneSurrogates.sameUnits_iff_of_reject {us vs : List UInt16} {s t : List Char}
+    (hs : reject.apply us = some s) (ht : reject.apply vs = some t) :
+    sameUnits us vs = true ↔ s = t := by
+  rw [reject_apply_iff.mp hs, reject_apply_iff.mp ht, sameUnits_utf16String]
+
+theorem RepeatedNames.apply_of_nodup (r : RepeatedNames) {ms : List (List Char × Value)}
+    (h : (names ms).Nodup) : r.apply ms = some ms := by
+  cases r with
+  | reject => exact ite_eq_left h
+  | keepFirst => exact congrArg some (Value.selectFirst_eq_self h)
+  | keepLast => exact congrArg some (Value.selectLast_eq_self h)
+
+theorem RepeatedNames.reject_apply_iff {ms ms' : List (List Char × Value)} :
+    reject.apply ms = some ms' ↔ ms = ms' ∧ (names ms').Nodup := by
+  rw [apply]
+  split
+  · rename_i h
+    exact ⟨fun e => by cases e; exact ⟨rfl, h⟩, fun ⟨e, _⟩ => congrArg some e⟩
+  · rename_i h
+    exact ⟨fun e => (nomatch e), fun ⟨e, h'⟩ => absurd (e ▸ h') h⟩
+
+theorem RepeatedNames.apply_nodup {r : RepeatedNames} {ms ms' : List (List Char × Value)}
+    (h : r.apply ms = some ms') : (names ms').Nodup ∧ ∀ p ∈ ms', p ∈ ms := by
+  cases r with
+  | reject =>
+    obtain ⟨rfl, h⟩ := reject_apply_iff.mp h
+    exact ⟨h, fun _ hp => hp⟩
+  | keepFirst =>
+    cases h
+    exact ⟨Value.nodup_names_selectFirst _, fun _ => Value.mem_of_mem_selectFirst⟩
+  | keepLast =>
+    cases h
+    exact ⟨Value.nodup_names_selectLast _, fun _ => Value.mem_of_mem_selectLast⟩
+
+namespace Content
+
+theorem loneSurrogates_of_agree {r r' : LoneSurrogates} (h : r = .reject ∨ r = r')
+    {us : List UInt16} {s : List Char} (hs : r.apply us = some s) : r'.apply us = some s := by
+  rcases h with rfl | rfl
+  · rw [LoneSurrogates.reject_apply_iff.mp hs]
+    exact r'.apply_utf16String s
+  · exact hs
+
+theorem loneSurrogates_total {r : LoneSurrogates} (h : r ≠ .reject) (us : List UInt16) :
+    ∃ s, r.apply us = some s := by
+  cases r with
+  | reject => exact absurd rfl h
+  | replace => exact ⟨_, rfl⟩
+
+theorem repeatedNames_total {r : RepeatedNames} (h : r ≠ .reject)
+    (ms : List (List Char × Value)) : ∃ ms', r.apply ms = some ms' := by
+  cases r with
+  | reject => exact absurd rfl h
+  | keepFirst | keepLast => exact ⟨_, rfl⟩
+
+theorem value?_string_iff {p : Policy} {us : List UInt16} {v : Value} :
+    (string us).value? p = some v ↔ ∃ s, p.loneSurrogates.apply us = some s ∧ v = .string s := by
+  simp only [value?, Option.map_eq_some_iff, eq_comm (a := v)]
+
+theorem value?_array_iff {p : Policy} {es : List Content} {v : Value} :
+    (array es).value? p = some v ↔ ∃ vs, values? p es = some vs ∧ v = .array vs := by
+  simp only [value?, Option.map_eq_some_iff, eq_comm (a := v)]
+
+theorem value?_object_iff {p : Policy} {ms : List (List UInt16 × Content)} {v : Value} :
+    (object ms).value? p = some v ↔ ∃ ms₁ ms₂, members? p ms = some ms₁ ∧
+      p.repeatedNames.apply ms₁ = some ms₂ ∧ v = .object ms₂ := by
+  simp only [value?, Option.map_eq_some_iff, Option.bind_eq_some_iff, eq_comm (a := v)]
+  exact ⟨fun ⟨b, ⟨a, h₁, h₂⟩, h₃⟩ => ⟨a, b, h₁, h₂, h₃⟩,
+    fun ⟨a, b, h₁, h₂, h₃⟩ => ⟨b, ⟨a, h₁, h₂⟩, h₃⟩⟩
+
+theorem values?_nil_iff {p : Policy} {vs : List Value} : values? p [] = some vs ↔ vs = [] := by
+  simp only [values?, Option.some.injEq, eq_comm]
+
+theorem values?_cons_iff {p : Policy} {c : Content} {es : List Content} {vs : List Value} :
+    values? p (c :: es) = some vs ↔
+      ∃ v vs', c.value? p = some v ∧ values? p es = some vs' ∧ vs = v :: vs' := by
+  rw [values?]
+  cases c.value? p <;> cases values? p es <;> simp [eq_comm]
+
+theorem members?_nil_iff {p : Policy} {ms : List (List Char × Value)} :
+    members? p [] = some ms ↔ ms = [] := by
+  simp only [members?, Option.some.injEq, eq_comm]
+
+theorem members?_cons_iff {p : Policy} {k : List UInt16} {c : Content}
+    {ms : List (List UInt16 × Content)} {ms' : List (List Char × Value)} :
+    members? p ((k, c) :: ms) = some ms' ↔ ∃ s v ms'', p.loneSurrogates.apply k = some s ∧
+      c.value? p = some v ∧ members? p ms = some ms'' ∧ ms' = (s, v) :: ms'' := by
+  rw [members?]
+  cases p.loneSurrogates.apply k <;> cases c.value? p <;> cases members? p ms <;> simp [eq_comm]
+
+/-! ### The choice of policy matters only where there is something to decide -/
 
 mutual
 
-theorem ValueText.namesDistinct {m : Mode} {L : Limits} : ∀ {cs : List Char} {v : Value},
-    ValueText m L cs v → v.NamesDistinct
-  | _, _, .false_ => .bool _
-  | _, _, .null_ => .null
-  | _, _, .true_ => .bool _
-  | _, _, .number _ => .number _
-  | _, _, .string _ => .string _
-  | _, _, .arrayEmpty .. => .array fun _ hv => nomatch hv
-  | _, _, .array _ _ _ _ h => .array (ElementsText.namesDistinct h)
-  | _, _, .objectEmpty .. => .object List.nodup_nil fun _ hp => nomatch hp
-  | _, _, .object _ _ _ _ h hsel =>
-    .object hsel.nodup fun p hp => MembersText.namesDistinct h p (hsel.subset p hp)
+/-- If a policy that rejects lone surrogates, or repeated names, or both, gives a value to a content,
+then a policy with any other choice in its place gives the same value. -/
+theorem value?_of_agree {p q : Policy}
+    (hs : p.loneSurrogates = .reject ∨ p.loneSurrogates = q.loneSurrogates)
+    (hn : p.repeatedNames = .reject ∨ p.repeatedNames = q.repeatedNames) :
+    ∀ {c : Content} {v : Value}, c.value? p = some v → c.value? q = some v
+  | .null, _, h => h
+  | .bool _, _, h => h
+  | .number _, _, h => h
+  | .string _, _, h => by
+    obtain ⟨s, h', rfl⟩ := value?_string_iff.mp h
+    exact value?_string_iff.mpr ⟨s, loneSurrogates_of_agree hs h', rfl⟩
+  | .array _, _, h => by
+    obtain ⟨vs, h', rfl⟩ := value?_array_iff.mp h
+    exact value?_array_iff.mpr ⟨vs, values?_of_agree hs hn h', rfl⟩
+  | .object _, _, h => by
+    obtain ⟨ms₁, ms₂, h₁, h₂, rfl⟩ := value?_object_iff.mp h
+    refine value?_object_iff.mpr ⟨ms₁, ms₂, members?_of_agree hs hn h₁, ?_, rfl⟩
+    rcases hn with hn | hn
+    · rw [hn] at h₂
+      obtain ⟨rfl, hnd⟩ := RepeatedNames.reject_apply_iff.mp h₂
+      exact RepeatedNames.apply_of_nodup _ hnd
+    · rwa [← hn]
 
-theorem ElementsText.namesDistinct {m : Mode} {L : Limits} : ∀ {cs : List Char}
-    {vs : List Value}, ElementsText m L cs vs → ∀ v ∈ vs, v.NamesDistinct
-  | _, _, .single h => List.forall_mem_singleton.mpr (ValueText.namesDistinct h)
-  | _, _, .cons h _ _ ih =>
-    List.forall_mem_cons.mpr ⟨ValueText.namesDistinct h, ElementsText.namesDistinct ih⟩
+theorem values?_of_agree {p q : Policy}
+    (hs : p.loneSurrogates = .reject ∨ p.loneSurrogates = q.loneSurrogates)
+    (hn : p.repeatedNames = .reject ∨ p.repeatedNames = q.repeatedNames) :
+    ∀ {es : List Content} {vs : List Value}, values? p es = some vs → values? q es = some vs
+  | [], _, h => h
+  | _ :: _, _, h => by
+    obtain ⟨v, vs, h₁, h₂, rfl⟩ := values?_cons_iff.mp h
+    exact values?_cons_iff.mpr ⟨v, vs, value?_of_agree hs hn h₁, values?_of_agree hs hn h₂, rfl⟩
 
-theorem MembersText.namesDistinct {m : Mode} {L : Limits} : ∀ {cs : List Char}
-    {ms : List (List Char × Value)}, MembersText m L cs ms → ∀ p ∈ ms, p.2.NamesDistinct
-  | _, _, .single _ _ _ h => List.forall_mem_singleton.mpr (ValueText.namesDistinct h)
-  | _, _, .cons _ _ _ h _ _ ih =>
-    List.forall_mem_cons.mpr ⟨ValueText.namesDistinct h, MembersText.namesDistinct ih⟩
+theorem members?_of_agree {p q : Policy}
+    (hs : p.loneSurrogates = .reject ∨ p.loneSurrogates = q.loneSurrogates)
+    (hn : p.repeatedNames = .reject ∨ p.repeatedNames = q.repeatedNames) :
+    ∀ {ms : List (List UInt16 × Content)} {ms' : List (List Char × Value)},
+      members? p ms = some ms' → members? q ms = some ms'
+  | [], _, h => h
+  | (_, _) :: _, _, h => by
+    obtain ⟨s, v, ms', h₀, h₁, h₂, rfl⟩ := members?_cons_iff.mp h
+    exact members?_cons_iff.mpr ⟨s, v, ms', loneSurrogates_of_agree hs h₀,
+      value?_of_agree hs hn h₁, members?_of_agree hs hn h₂, rfl⟩
 
 end
 
-/-- Every value denoted by a JSON text, in either mode, has distinct names. -/
-theorem JsonText.namesDistinct {m : Mode} {L : Limits} {cs : List Char} {v : Value}
-    (h : JsonText m L cs v) : v.NamesDistinct := by
-  obtain ⟨_, _, _, _, _, _, hb⟩ := h
-  exact hb.namesDistinct
+/-- **A content to which the strict policy gives a value has that value under every policy.** -/
+theorem value?_of_strict (p : Policy) {c : Content} {v : Value} (h : c.value? .strict = some v) :
+    c.value? p = some v :=
+  value?_of_agree (.inl rfl) (.inl rfl) h
 
-/-! ### Every value with distinct names is denoted by a text -/
+/-! ### A policy that rejects nothing -/
 
-/-- Every sequence of characters is denoted by some string text, in both modes. -/
-theorem exists_stringText (m : Mode) (t : List Char) : ∃ cs, StringText m cs t := by
-  suffices h : ∃ body, CharsText m body t from
+mutual
+
+theorem exists_value? {p : Policy} (hs : p.loneSurrogates ≠ .reject)
+    (hn : p.repeatedNames ≠ .reject) : ∀ c : Content, ∃ v, c.value? p = some v
+  | .null => ⟨_, rfl⟩
+  | .bool _ => ⟨_, rfl⟩
+  | .number _ => ⟨_, rfl⟩
+  | .string us =>
+    let ⟨s, h⟩ := loneSurrogates_total hs us
+    ⟨_, value?_string_iff.mpr ⟨s, h, rfl⟩⟩
+  | .array es =>
+    let ⟨vs, h⟩ := exists_values? hs hn es
+    ⟨_, value?_array_iff.mpr ⟨vs, h, rfl⟩⟩
+  | .object ms =>
+    let ⟨ms₁, h₁⟩ := exists_members? hs hn ms
+    let ⟨ms₂, h₂⟩ := repeatedNames_total hn ms₁
+    ⟨_, value?_object_iff.mpr ⟨ms₁, ms₂, h₁, h₂, rfl⟩⟩
+
+theorem exists_values? {p : Policy} (hs : p.loneSurrogates ≠ .reject)
+    (hn : p.repeatedNames ≠ .reject) : ∀ es : List Content, ∃ vs, values? p es = some vs
+  | [] => ⟨_, rfl⟩
+  | c :: es =>
+    let ⟨v, h₁⟩ := exists_value? hs hn c
+    let ⟨vs, h₂⟩ := exists_values? hs hn es
+    ⟨_, values?_cons_iff.mpr ⟨v, vs, h₁, h₂, rfl⟩⟩
+
+theorem exists_members? {p : Policy} (hs : p.loneSurrogates ≠ .reject)
+    (hn : p.repeatedNames ≠ .reject) :
+    ∀ ms : List (List UInt16 × Content), ∃ ms', members? p ms = some ms'
+  | [] => ⟨_, rfl⟩
+  | (k, c) :: ms =>
+    let ⟨s, h₀⟩ := loneSurrogates_total hs k
+    let ⟨v, h₁⟩ := exists_value? hs hn c
+    let ⟨ms', h₂⟩ := exists_members? hs hn ms
+    ⟨_, members?_cons_iff.mpr ⟨s, v, ms', h₀, h₁, h₂, rfl⟩⟩
+
+end
+
+/-! ### The names of a value are distinct -/
+
+mutual
+
+/-- Under every policy the names within every object of a value are pairwise distinct. -/
+theorem value?_namesDistinct {p : Policy} : ∀ {c : Content} {v : Value},
+    c.value? p = some v → v.NamesDistinct
+  | .null, _, h => by cases h; exact .null
+  | .bool _, _, h => by cases h; exact .bool _
+  | .number _, _, h => by cases h; exact .number _
+  | .string _, _, h => by
+    obtain ⟨_, -, rfl⟩ := value?_string_iff.mp h
+    exact .string _
+  | .array _, _, h => by
+    obtain ⟨_, h', rfl⟩ := value?_array_iff.mp h
+    exact .array (values?_namesDistinct h')
+  | .object _, _, h => by
+    obtain ⟨_, _, h₁, h₂, rfl⟩ := value?_object_iff.mp h
+    obtain ⟨hnd, hsub⟩ := RepeatedNames.apply_nodup h₂
+    exact .object hnd fun m hm => members?_namesDistinct h₁ m (hsub m hm)
+
+theorem values?_namesDistinct {p : Policy} : ∀ {es : List Content} {vs : List Value},
+    values? p es = some vs → ∀ v ∈ vs, v.NamesDistinct
+  | [], _, h => by cases h; exact fun _ hv => nomatch hv
+  | _ :: _, _, h => by
+    obtain ⟨_, _, h₁, h₂, rfl⟩ := values?_cons_iff.mp h
+    exact List.forall_mem_cons.mpr ⟨value?_namesDistinct h₁, values?_namesDistinct h₂⟩
+
+theorem members?_namesDistinct {p : Policy} : ∀ {ms : List (List UInt16 × Content)}
+    {ms' : List (List Char × Value)}, members? p ms = some ms' → ∀ m ∈ ms', m.2.NamesDistinct
+  | [], _, h => by cases h; exact fun _ hm => nomatch hm
+  | (_, _) :: _, _, h => by
+    obtain ⟨_, _, _, -, h₁, h₂, rfl⟩ := members?_cons_iff.mp h
+    exact List.forall_mem_cons.mpr ⟨value?_namesDistinct h₁, members?_namesDistinct h₂⟩
+
+end
+
+end Content
+
+/-- Every value that a JSON text has, under whatever policy, has distinct names. -/
+theorem HasValue.namesDistinct {p : Policy} {L : Limits} {cs : List Char} {v : Value}
+    (h : HasValue p L cs v) : v.NamesDistinct :=
+  let ⟨_, _, hv⟩ := h
+  Content.value?_namesDistinct hv
+
+/-- **On a text that has a value in the strict reading all policies agree.** If all strings "are
+composed entirely of Unicode characters [UNICODE] (however escaped)" (§8.2) and the names within each
+object "are all unique" (§4), then the choice of policy has no effect. -/
+theorem StrictText.hasValue {L : Limits} {cs : List Char} {v : Value} (h : StrictText L cs v)
+    (p : Policy) : HasValue p L cs v :=
+  h.imp fun _ => .imp_right (Content.value?_of_strict p)
+
+/-- A policy that rejects nothing gives a value to every JSON text. -/
+theorem isJsonText_iff_exists_hasValue {p : Policy} (hs : p.loneSurrogates ≠ .reject)
+    (hn : p.repeatedNames ≠ .reject) {L : Limits} {cs : List Char} :
+    IsJsonText L cs ↔ ∃ v, HasValue p L cs v :=
+  ⟨fun ⟨c, h⟩ => (c.exists_value? hs hn).imp fun _ hv => ⟨c, h, hv⟩, fun ⟨_, h⟩ => h.isJsonText⟩
+
+/-! ## The strict reading -/
+
+mutual
+
+/-- The content that states the value `v`: the same, with every string and name in UTF-16. -/
+def Value.content : Value → Content
+  | .null => .null
+  | .bool b => .bool b
+  | .number d => .number d
+  | .string s => .string (utf16String s)
+  | .array vs => .array (Value.contents vs)
+  | .object ms => .object (Value.memberContents ms)
+
+/-- The contents of the elements of an array. -/
+def Value.contents : List Value → List Content
+  | [] => []
+  | v :: vs => v.content :: Value.contents vs
+
+/-- The contents of the members of an object. -/
+def Value.memberContents : List (List Char × Value) → List (List UInt16 × Content)
+  | [] => []
+  | (k, v) :: ms => (utf16String k, v.content) :: Value.memberContents ms
+
+end
+
+mutual
+
+theorem Content.eq_content_of_value? : ∀ {c : Content} {v : Value},
+    c.value? .strict = some v → c = v.content
+  | .null, _, h => by cases h; rfl
+  | .bool _, _, h => by cases h; rfl
+  | .number _, _, h => by cases h; rfl
+  | .string _, _, h => by
+    obtain ⟨_, h', rfl⟩ := value?_string_iff.mp h
+    rw [LoneSurrogates.reject_apply_iff.mp h', Value.content]
+  | .array _, _, h => by
+    obtain ⟨_, h', rfl⟩ := value?_array_iff.mp h
+    rw [Content.eq_contents_of_values? h', Value.content]
+  | .object _, _, h => by
+    obtain ⟨_, _, h₁, h₂, rfl⟩ := value?_object_iff.mp h
+    rw [Content.eq_memberContents_of_members? h₁, (RepeatedNames.reject_apply_iff.mp h₂).1,
+      Value.content]
+
+theorem Content.eq_contents_of_values? : ∀ {es : List Content} {vs : List Value},
+    values? .strict es = some vs → es = Value.contents vs
+  | [], _, h => by cases h; rfl
+  | _ :: _, _, h => by
+    obtain ⟨_, _, h₁, h₂, rfl⟩ := values?_cons_iff.mp h
+    rw [Content.eq_content_of_value? h₁, Content.eq_contents_of_values? h₂, Value.contents]
+
+theorem Content.eq_memberContents_of_members? : ∀ {ms : List (List UInt16 × Content)}
+    {ms' : List (List Char × Value)}, members? .strict ms = some ms' → ms = Value.memberContents ms'
+  | [], _, h => by cases h; rfl
+  | (_, _) :: _, _, h => by
+    obtain ⟨_, _, _, h₀, h₁, h₂, rfl⟩ := members?_cons_iff.mp h
+    rw [LoneSurrogates.reject_apply_iff.mp h₀, Content.eq_content_of_value? h₁,
+      Content.eq_memberContents_of_members? h₂, Value.memberContents]
+
+end
+
+theorem Value.values?_contents {p : Policy} {vs : List Value}
+    (h : ∀ v ∈ vs, v.content.value? p = some v) : Content.values? p (contents vs) = some vs := by
+  induction vs with
+  | nil => rfl
+  | cons v vs ih =>
+    obtain ⟨hv, hvs⟩ := List.forall_mem_cons.mp h
+    exact Content.values?_cons_iff.mpr ⟨v, vs, hv, ih hvs, rfl⟩
+
+theorem Value.members?_memberContents {p : Policy} {ms : List (List Char × Value)}
+    (h : ∀ m ∈ ms, m.2.content.value? p = some m.2) :
+    Content.members? p (memberContents ms) = some ms := by
+  induction ms with
+  | nil => rfl
+  | cons m ms ih =>
+    obtain ⟨hm, hms⟩ := List.forall_mem_cons.mp h
+    exact Content.members?_cons_iff.mpr
+      ⟨m.1, m.2, ms, LoneSurrogates.apply_utf16String _ _, hm, ih hms, rfl⟩
+
+/-- The content of a value with distinct names has that value under every policy. -/
+theorem Value.NamesDistinct.value?_content {v : Value} (h : v.NamesDistinct) (p : Policy) :
+    v.content.value? p = some v := by
+  induction h with
+  | null | bool | number => rfl
+  | string s => exact Content.value?_string_iff.mpr ⟨s, LoneSurrogates.apply_utf16String _ _, rfl⟩
+  | array _ ih => exact Content.value?_array_iff.mpr ⟨_, Value.values?_contents ih, rfl⟩
+  | object hnd _ ih =>
+    exact Content.value?_object_iff.mpr
+      ⟨_, _, Value.members?_memberContents ih, RepeatedNames.apply_of_nodup _ hnd, rfl⟩
+
+/-- The strict policy is the inverse of `Value.content`: it accepts the contents of the values with
+distinct names, and no others. -/
+theorem Content.value?_strict_iff {c : Content} {v : Value} :
+    c.value? .strict = some v ↔ c = v.content ∧ v.NamesDistinct :=
+  ⟨fun h => ⟨eq_content_of_value? h, value?_namesDistinct h⟩, fun ⟨e, h⟩ => e ▸ h.value?_content _⟩
+
+/-- **The strict reading, without reference to a policy.** The strict value of a text is `v` exactly
+when the text says `v` itself, with every string in UTF-16 and every member of every object, and the
+names of `v` are distinct. -/
+theorem strictText_iff {L : Limits} {cs : List Char} {v : Value} :
+    StrictText L cs v ↔ JsonText L cs v.content ∧ v.NamesDistinct :=
+  ⟨fun ⟨_, h, hv⟩ => by
+    obtain ⟨rfl, hnd⟩ := Content.value?_strict_iff.mp hv
+    exact ⟨h, hnd⟩, fun ⟨h, hnd⟩ => ⟨_, h, hnd.value?_content _⟩⟩
+
+/-! ## Every content is said by a text, and every value with distinct names is the value of one -/
+
+/-- Every sequence of code units is denoted by some string text: each may be escaped. -/
+theorem exists_stringText (us : List UInt16) : ∃ cs, StringText cs us := by
+  suffices h : ∃ body, CharsText body us from
     let ⟨body, hb⟩ := h
     ⟨_, body, rfl, hb⟩
-  induction t with
+  induction us with
   | nil => exact ⟨[], .nil⟩
-  | cons c t ih =>
+  | cons u us ih =>
     obtain ⟨body, hb⟩ := ih
-    obtain ⟨u, hu⟩ := unicodeEscape_exists c
-    exact ⟨u ++ body, hu.cons hb⟩
+    obtain ⟨cs, hcs⟩ := exists_uEscape u.toNat (Nat.le_of_lt_succ u.toNat_lt)
+    have := hb.unicode hcs
+    rw [UInt16.ofNat_toNat] at this
+    exact ⟨cs ++ body, this⟩
 
 theorem isDigit_of_mem_toDigits {n : Nat} {c : Char} (h : c ∈ Nat.toDigits 10 n) : IsDigit c := by
   have := Nat.isDigit_of_mem_toDigits (by decide) (by decide) h
@@ -274,68 +708,69 @@ theorem numberText_negZero {L : Limits} {d : Decimal} :
       (fun _ _ => Nat.zero_le _) (fun _ _ _ => Nat.zero_le _)
   exact ⟨fun h' => h'.unique h, fun e => e ▸ h⟩
 
-theorem exists_elementsText {m : Mode} {L : Limits} : ∀ {vs : List Value}, vs ≠ [] →
-    (∀ v ∈ vs, ∃ cs, ValueText m L cs v) → ∃ cs, ElementsText m L cs vs
+theorem exists_elementsText {L : Limits} : ∀ {es : List Content}, es ≠ [] →
+    (∀ c ∈ es, ∃ cs, ValueText L cs c) → ∃ cs, ElementsText L cs es
   | [], hne, _ => absurd rfl hne
-  | [v], _, h =>
-    let ⟨cs, hv⟩ := h v List.mem_cons_self
-    ⟨cs, .single hv⟩
-  | v :: _ :: _, _, h =>
-    let ⟨_, hv⟩ := h v List.mem_cons_self
-    let ⟨_, hvs⟩ := exists_elementsText (List.cons_ne_nil _ _)
+  | [c], _, h =>
+    let ⟨cs, hc⟩ := h c List.mem_cons_self
+    ⟨cs, .single hc⟩
+  | c :: _ :: _, _, h =>
+    let ⟨_, hc⟩ := h c List.mem_cons_self
+    let ⟨_, hes⟩ := exists_elementsText (List.cons_ne_nil _ _)
       fun x hx => h x (List.mem_cons_of_mem _ hx)
-    ⟨_, .cons hv Ws.nil Ws.nil hvs⟩
+    ⟨_, .cons hc (.of_char _) hes⟩
 
-theorem exists_membersText {m : Mode} {L : Limits} : ∀ {ms : List (List Char × Value)},
-    ms ≠ [] → (∀ p ∈ ms, ∃ cs, ValueText m L cs p.2) → ∃ cs, MembersText m L cs ms
+theorem exists_memberText {L : Limits} {m : List UInt16 × Content}
+    (h : ∃ cs, ValueText L cs m.2) : ∃ cs, MemberText L cs m :=
+  let ⟨_, hc⟩ := h
+  let ⟨_, hk⟩ := exists_stringText m.1
+  ⟨_, .mk hk (.of_char _) hc⟩
+
+theorem exists_membersText {L : Limits} : ∀ {ms : List (List UInt16 × Content)},
+    ms ≠ [] → (∀ m ∈ ms, ∃ cs, ValueText L cs m.2) → ∃ cs, MembersText L cs ms
   | [], hne, _ => absurd rfl hne
-  | [(k, v)], _, h =>
-    let ⟨_, hv⟩ := h (k, v) List.mem_cons_self
-    let ⟨_, hk⟩ := exists_stringText m k
-    ⟨_, .single hk Ws.nil Ws.nil hv⟩
-  | (k, v) :: _ :: _, _, h =>
-    let ⟨_, hv⟩ := h (k, v) List.mem_cons_self
-    let ⟨_, hk⟩ := exists_stringText m k
+  | [m], _, h =>
+    let ⟨_, hm⟩ := exists_memberText (h m List.mem_cons_self)
+    ⟨_, .single hm⟩
+  | m :: _ :: _, _, h =>
+    let ⟨_, hm⟩ := exists_memberText (h m List.mem_cons_self)
     let ⟨_, hms⟩ := exists_membersText (List.cons_ne_nil _ _)
       fun x hx => h x (List.mem_cons_of_mem _ hx)
-    ⟨_, .cons hk Ws.nil Ws.nil hv Ws.nil Ws.nil hms⟩
+    ⟨_, .cons hm (.of_char _) hms⟩
 
-/-- Every value with distinct names is denoted by some strict text, within any limits. -/
-theorem Value.NamesDistinct.exists_valueText (L : Limits) {v : Value} (h : v.NamesDistinct) :
-    ∃ cs, ValueText .strict L cs v := by
-  induction h with
+theorem Content.exists_valueText (L : Limits) (c : Content) : ∃ cs, ValueText L cs c := by
+  induction c using Content.inductionOn with
   | null => exact ⟨_, .null_⟩
   | bool b =>
     cases b with
     | false => exact ⟨_, .false_⟩
     | true => exact ⟨_, .true_⟩
   | number d => exact (exists_numberText L d).imp fun _ => .number
-  | string s => exact (exists_stringText .strict s).imp fun _ => .string
-  | @array vs _ ih =>
-    by_cases hne : vs = []
+  | string us => exact (exists_stringText us).imp fun _ => .string
+  | array es ih =>
+    by_cases hne : es = []
     · subst hne
-      exact ⟨_, .arrayEmpty Ws.nil Ws.nil Ws.nil Ws.nil⟩
-    · obtain ⟨_, hvs⟩ := exists_elementsText hne ih
-      exact ⟨_, .array Ws.nil Ws.nil Ws.nil Ws.nil hvs⟩
-  | @object ms hnd _ ih =>
+      exact ⟨_, .array (.empty (.of_char _) (.of_char _))⟩
+    · obtain ⟨_, hes⟩ := exists_elementsText hne ih
+      exact ⟨_, .array (.elements (.of_char _) hes (.of_char _))⟩
+  | object ms ih =>
     by_cases hne : ms = []
     · subst hne
-      exact ⟨_, .objectEmpty Ws.nil Ws.nil Ws.nil Ws.nil⟩
+      exact ⟨_, .object (.empty (.of_char _) (.of_char _))⟩
     · obtain ⟨_, hms⟩ := exists_membersText hne ih
-      exact ⟨_, .object Ws.nil Ws.nil Ws.nil Ws.nil hms ⟨rfl, hnd⟩⟩
+      exact ⟨_, .object (.members (.of_char _) hms (.of_char _))⟩
 
-/-- **The values that JSON texts denote.** A value is denoted by some JSON text exactly when the
-names within each of its objects are pairwise distinct. This holds in either mode and whatever the
-limits; in particular a value has a strict text exactly when its names are distinct. -/
-theorem exists_jsonText_iff (m : Mode) (L : Limits) (v : Value) :
-    (∃ cs, JsonText m L cs v) ↔ v.NamesDistinct := by
-  constructor
-  · rintro ⟨_, h⟩
-    exact h.namesDistinct
-  · intro h
-    obtain ⟨cs, hcs⟩ := h.exists_valueText L
-    have hs : JsonText .strict L cs v :=
-      ⟨[], cs, [], Ws.nil, Ws.nil, (List.append_nil cs).symm, hcs⟩
-    exact ⟨cs, hs.weaken (by simp [Mode.Le]) (Limits.Weaker.refl L)⟩
+/-- **Every content is said by some JSON text**, within any limits. With `JsonText.unique` this makes
+`JsonText` a function from the JSON texts onto the type `Content`. -/
+theorem Content.exists_jsonText (L : Limits) (c : Content) : ∃ cs, JsonText L cs c :=
+  let ⟨cs, h⟩ := c.exists_valueText L
+  ⟨cs, [], cs, [], Ws.nil, Ws.nil, (List.append_nil cs).symm, h⟩
+
+/-- **The values that JSON texts have.** Under any policy and within any limits, a value is that of some
+JSON text exactly when the names within each of its objects are pairwise distinct. -/
+theorem exists_hasValue_iff (p : Policy) (L : Limits) (v : Value) :
+    (∃ cs, HasValue p L cs v) ↔ v.NamesDistinct :=
+  ⟨fun ⟨_, h⟩ => h.namesDistinct,
+    fun h => (v.content.exists_jsonText L).imp fun _ hc => ⟨_, hc, h.value?_content p⟩⟩
 
 end JsonSpec

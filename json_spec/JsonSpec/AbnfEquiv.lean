@@ -3,7 +3,7 @@
 
 `JsonSpec.Abnf` transcribes the grammar of RFC 8259 (Request for Comments 8259), written there in
 Augmented Backus–Naur Form (ABNF, RFC 5234), as data. This file proves that the texts it generates
-are those that the specification admits in liberal mode without limits:
+are those that the specification admits without limits:
 
   `isJsonText_iff_abnf : IsJsonText Limits.none cs ↔ Abnf.Matches (.rule .«JSON-text») cs`
 
@@ -114,8 +114,7 @@ theorem matches_ws {cs : List Char} : Matches (.rule .ws) cs ↔ Ws cs := by
 /-- The form `ws %xNN ws` of the six structural characters. -/
 theorem matches_structural {r : Rule} {n : Nat} (c : Char)
     (hr : definition r = (Element.rule .ws ⬝ .chars [n] ⬝ Element.rule .ws)) (hc : c.toNat = n)
-    {cs : List Char} :
-    Matches (.rule r) cs ↔ ∃ w w', cs = w ++ c :: w' ∧ Ws w ∧ Ws w' := by
+    {cs : List Char} : Matches (.rule r) cs ↔ Structural c cs := by
   have ht : [c].map Char.toNat = [n] := congrArg (fun k => [k]) hc
   simp only [matches_rule (r := r), hr, matches_concat, matches_ws, matches_text [n] [c] ht]
   constructor
@@ -124,28 +123,22 @@ theorem matches_structural {r : Rule} {n : Nat} (c : Char)
   · rintro ⟨w, w', rfl, hw, hw'⟩
     exact ⟨w, _, rfl, hw, [c], w', rfl, rfl, hw'⟩
 
-theorem matches_beginArray {cs : List Char} :
-    Matches (.rule .«begin-array») cs ↔ ∃ w w', cs = w ++ '[' :: w' ∧ Ws w ∧ Ws w' :=
+theorem matches_beginArray {cs : List Char} : Matches (.rule .«begin-array») cs ↔ BeginArray cs :=
   matches_structural '[' rfl rfl
 
-theorem matches_beginObject {cs : List Char} :
-    Matches (.rule .«begin-object») cs ↔ ∃ w w', cs = w ++ '{' :: w' ∧ Ws w ∧ Ws w' :=
+theorem matches_beginObject {cs : List Char} : Matches (.rule .«begin-object») cs ↔ BeginObject cs :=
   matches_structural '{' rfl rfl
 
-theorem matches_endArray {cs : List Char} :
-    Matches (.rule .«end-array») cs ↔ ∃ w w', cs = w ++ ']' :: w' ∧ Ws w ∧ Ws w' :=
+theorem matches_endArray {cs : List Char} : Matches (.rule .«end-array») cs ↔ EndArray cs :=
   matches_structural ']' rfl rfl
 
-theorem matches_endObject {cs : List Char} :
-    Matches (.rule .«end-object») cs ↔ ∃ w w', cs = w ++ '}' :: w' ∧ Ws w ∧ Ws w' :=
+theorem matches_endObject {cs : List Char} : Matches (.rule .«end-object») cs ↔ EndObject cs :=
   matches_structural '}' rfl rfl
 
-theorem matches_nameSeparator {cs : List Char} :
-    Matches (.rule .«name-separator») cs ↔ ∃ w w', cs = w ++ ':' :: w' ∧ Ws w ∧ Ws w' :=
+theorem matches_nameSeparator {cs : List Char} : Matches (.rule .«name-separator») cs ↔ NameSeparator cs :=
   matches_structural ':' rfl rfl
 
-theorem matches_valueSeparator {cs : List Char} :
-    Matches (.rule .«value-separator») cs ↔ ∃ w w', cs = w ++ ',' :: w' ∧ Ws w ∧ Ws w' :=
+theorem matches_valueSeparator {cs : List Char} : Matches (.rule .«value-separator») cs ↔ ValueSeparator cs :=
   matches_structural ',' rfl rfl
 
 /-! ## §3: the literal names -/
@@ -321,10 +314,21 @@ theorem matches_unescaped {cs : List Char} :
   rw [IsUnescaped, h₁, h₂]
   omega
 
-/-- The rule `char` generates an unescaped character, a two-character escape, or `\uXXXX`. -/
-theorem matches_char {cs : List Char} :
-    Matches (.rule .char) cs ↔ (∃ c, cs = [c] ∧ IsUnescaped c) ∨
+/-- The rule `char` generates the texts to which `CharText` assigns code units. -/
+theorem matches_char {cs : List Char} : Matches (.rule .char) cs ↔ ∃ us, CharText cs us := by
+  have alternatives : (∃ us, CharText cs us) ↔ (∃ c, cs = [c] ∧ IsUnescaped c) ∨
       (∃ e c, cs = ['\\', e] ∧ SimpleEscape e c) ∨ ∃ n, UEscape cs n := by
+    constructor
+    · rintro ⟨_, h⟩
+      cases h with
+      | unescaped h => exact .inl ⟨_, rfl, h⟩
+      | escape h => exact .inr (.inl ⟨_, _, rfl, h⟩)
+      | unicode h => exact .inr (.inr ⟨_, h⟩)
+    · rintro (⟨_, rfl, h⟩ | ⟨_, _, rfl, h⟩ | ⟨_, h⟩)
+      · exact ⟨_, .unescaped h⟩
+      · exact ⟨_, .escape h⟩
+      · exact ⟨_, .unicode h⟩
+  rw [alternatives]
   simp only [matches_rule (r := .char), definition, four, matches_alt, matches_concat,
     matches_unescaped, matches_escape, matches_HEXDIG, matches_text [0x22] ['"'] rfl,
     matches_text [0x5C] ['\\'] rfl, matches_text [0x2F] ['/'] rfl, matches_text [0x62] ['b'] rfl,
@@ -345,82 +349,28 @@ theorem matches_char {cs : List Char} :
       exact ⟨['u'], _, rfl, rfl, [a], _, rfl, ⟨a, rfl, ha⟩, [b], _, rfl, ⟨b, rfl, hb⟩,
         [c], [d], rfl, ⟨c, rfl, hc⟩, d, rfl, hd⟩
 
-/-- A sequence of `char`s that begins with a `\uXXXX` escape remains one without it. -/
-theorem matches_many_char_drop {cs : List Char} {n : Nat}
-    (h : Matches (.many (.rule .char)) cs) (hu : UEscape (cs.take 6) n) :
-    Matches (.many (.rule .char)) (cs.drop 6) := by
-  obtain ⟨a, b, c, d, hcs, -⟩ := hu
-  cases h with
-  | manyNil => cases hcs
-  | manyCons hx hy =>
-    rcases matches_char.mp hx with ⟨c', rfl, hc'⟩ | ⟨e, c', rfl, he⟩ | ⟨m, _, _, _, _, rfl, -⟩
-    · exact absurd (List.cons.inj hcs).1 hc'.2.2
-    · exact absurd (List.cons.inj (List.cons.inj hcs).2).1 he.ne_u
-    · exact hy
-
-/-- A sequence of `char`s denotes, in liberal mode, some sequence of scalar values. The induction
-is on the length, since two escapes may form one surrogate pair. -/
-theorem exists_charsText_of_matches : ∀ (n : Nat) {cs : List Char}, cs.length ≤ n →
-    Matches (.many (.rule .char)) cs → ∃ t, CharsText .liberal cs t := by
-  intro n
-  induction n with
-  | zero =>
-    intro cs hn _
-    obtain rfl := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp hn)
-    exact ⟨[], .nil⟩
-  | succ n ih =>
-    intro cs hn h
-    cases h with
-    | manyNil => exact ⟨[], .nil⟩
-    | @manyCons _ x y hx hy =>
-      rw [List.length_append] at hn
-      rcases matches_char.mp hx with ⟨c, rfl, hc⟩ | ⟨e, c, rfl, he⟩ | ⟨m, hu⟩
-      · obtain ⟨t, ht⟩ := ih (by simp only [List.length_singleton] at hn; omega) hy
-        exact ⟨c :: t, .unescaped hc ht⟩
-      · obtain ⟨t, ht⟩ := ih (by simp only [List.length_cons] at hn; omega) hy
-        exact ⟨c :: t, .escape he ht⟩
-      · have hx6 : x.length = 6 := by obtain ⟨_, _, _, _, rfl, -⟩ := hu; rfl
-        obtain ⟨t, ht⟩ := ih (by omega) hy
-        by_cases hhi : IsHighSurrogate m
-        · by_cases hlow : StartsWithLowSurrogateEscape y
-          · obtain ⟨lo, hlo, hu'⟩ := hlow
-            obtain ⟨t', ht'⟩ := ih (by rw [List.length_drop]; omega)
-              (matches_many_char_drop hy hu')
-            have := CharsText.pair hu hu' hhi hlo ht'
-            rw [List.append_assoc, List.take_append_drop] at this
-            exact ⟨_, this⟩
-          · exact ⟨'\uFFFD' :: t, .loneHigh rfl hu hhi hlow ht⟩
-        · by_cases hlo : IsLowSurrogate m
-          · exact ⟨'\uFFFD' :: t, .loneLow rfl hu hlo ht⟩
-          · exact ⟨_, .unicode hu (not_isSurrogate hhi hlo) ht⟩
-
-theorem matches_of_charsText {m : Mode} {cs t : List Char} (h : CharsText m cs t) :
-    Matches (.many (.rule .char)) cs := by
-  have uni {u : List Char} {n : Nat} (hu : UEscape u n) : Matches (.rule .char) u :=
-    matches_char.mpr (.inr (.inr ⟨n, hu⟩))
-  induction h with
-  | nil => exact .manyNil
-  | unescaped h _ ih => exact .manyCons (cs := [_]) (matches_char.mpr (.inl ⟨_, rfl, h⟩)) ih
-  | escape h _ ih =>
-    exact .manyCons (cs := ['\\', _]) (matches_char.mpr (.inr (.inl ⟨_, _, rfl, h⟩))) ih
-  | unicode h _ _ ih => exact .manyCons (uni h) ih
-  | pair h₁ h₂ _ _ _ ih =>
-    rw [List.append_assoc]
-    exact .manyCons (uni h₁) (.manyCons (uni h₂) ih)
-  | loneHigh _ h _ _ _ ih => exact .manyCons (uni h) ih
-  | loneLow _ h _ _ ih => exact .manyCons (uni h) ih
-
-/-- The rule `string` generates the texts to which `StringText` assigns, in liberal mode, some
-sequence of scalar values. -/
-theorem matches_string {cs : List Char} :
-    Matches (.rule .string) cs ↔ ∃ t, StringText .liberal cs t := by
-  simp only [matches_rule (r := .string), definition, matches_concat, matches_quotationMark]
+theorem matches_many_char {cs : List Char} :
+    Matches (.many (.rule .char)) cs ↔ ∃ us, CharsText cs us := by
   constructor
-  · rintro ⟨_, _, rfl, rfl, body, _, rfl, hb, rfl⟩
-    obtain ⟨t, ht⟩ := exists_charsText_of_matches _ (Nat.le_refl _) hb
-    exact ⟨t, body, rfl, ht⟩
-  · rintro ⟨t, body, rfl, ht⟩
-    exact ⟨['"'], _, rfl, rfl, body, ['"'], rfl, matches_of_charsText ht, rfl⟩
+  · refine many_induction (P := fun cs => ∃ us, CharsText cs us) ⟨[], .nil⟩ fun hx _ ih => ?_
+    obtain ⟨us', ih⟩ := ih
+    obtain ⟨us, h⟩ := matches_char.mp hx
+    exact ⟨us ++ us', .cons h ih⟩
+  · rintro ⟨us, h⟩
+    induction h with
+    | nil => exact .manyNil
+    | cons h _ ih => exact .manyCons (matches_char.mpr ⟨_, h⟩) ih
+
+/-- The rule `string` generates the texts to which `StringText` assigns code units. -/
+theorem matches_string {cs : List Char} :
+    Matches (.rule .string) cs ↔ ∃ us, StringText cs us := by
+  simp only [matches_rule (r := .string), definition, matches_concat, matches_quotationMark,
+    matches_many_char]
+  constructor
+  · rintro ⟨_, _, rfl, rfl, body, _, rfl, ⟨us, h⟩, rfl⟩
+    exact ⟨us, body, rfl, h⟩
+  · rintro ⟨us, body, rfl, h⟩
+    exact ⟨['"'], _, rfl, rfl, body, ['"'], rfl, ⟨us, h⟩, rfl⟩
 
 /-! ## §3 to §5: values, objects and arrays -/
 
@@ -431,82 +381,80 @@ theorem matches_value {cs : List Char} : Matches (.rule .value) cs ↔
   simp only [matches_rule (r := .value), definition, matches_alt]
 
 theorem matches_member {cs : List Char} : Matches (.rule .member) cs ↔
-    ∃ ks k w₁ w₂ body, cs = ks ++ w₁ ++ ':' :: w₂ ++ body ∧ StringText .liberal ks k ∧ Ws w₁ ∧
-      Ws w₂ ∧ Matches (.rule .value) body := by
+    ∃ ks k s body, cs = ks ++ s ++ body ∧ StringText ks k ∧ NameSeparator s ∧
+      Matches (.rule .value) body := by
   simp only [matches_rule (r := .member), definition, matches_concat, matches_string,
     matches_nameSeparator]
   constructor
-  · rintro ⟨ks, _, rfl, ⟨k, hk⟩, _, body, rfl, ⟨w₁, w₂, rfl, h₁, h₂⟩, hb⟩
-    exact ⟨ks, k, w₁, w₂, body, by simp, hk, h₁, h₂, hb⟩
-  · rintro ⟨ks, k, w₁, w₂, body, rfl, hk, h₁, h₂, hb⟩
-    exact ⟨ks, _, by simp, ⟨k, hk⟩, w₁ ++ ':' :: w₂, body, rfl, ⟨w₁, w₂, rfl, h₁, h₂⟩, hb⟩
+  · rintro ⟨ks, _, rfl, ⟨k, hk⟩, s, body, rfl, hs, hb⟩
+    exact ⟨ks, k, s, body, (List.append_assoc ..).symm, hk, hs, hb⟩
+  · rintro ⟨ks, k, s, body, rfl, hk, hs, hb⟩
+    exact ⟨ks, _, List.append_assoc .., ⟨k, hk⟩, s, body, rfl, hs, hb⟩
 
 /-- An array or an object, `open [ first *( value-separator next ) ] close`. -/
-theorem matches_bracketed {r left right item : Rule} {a b : Char}
+theorem matches_bracketed {r left right item : Rule}
     (hr : definition r = (Element.rule left ⬝ .opt (Element.rule item ⬝
       .many (Element.rule .«value-separator» ⬝ Element.rule item)) ⬝ Element.rule right))
-    (hleft : ∀ {cs}, Matches (.rule left) cs ↔ ∃ w w', cs = w ++ a :: w' ∧ Ws w ∧ Ws w')
-    (hright : ∀ {cs}, Matches (.rule right) cs ↔ ∃ w w', cs = w ++ b :: w' ∧ Ws w ∧ Ws w')
     {cs : List Char} :
-    Matches (.rule r) cs ↔ ∃ w₁ w₂ inner w₃ w₄, cs = w₁ ++ a :: w₂ ++ inner ++ w₃ ++ b :: w₄ ∧
-      Ws w₁ ∧ Ws w₂ ∧ Ws w₃ ∧ Ws w₄ ∧ (inner = [] ∨ ∃ x y, inner = x ++ y ∧
-        Matches (.rule item) x ∧
+    Matches (.rule r) cs ↔ ∃ b inner e, cs = b ++ inner ++ e ∧ Matches (.rule left) b ∧
+      Matches (.rule right) e ∧ (inner = [] ∨ ∃ x y, inner = x ++ y ∧ Matches (.rule item) x ∧
         Matches (.many (Element.rule .«value-separator» ⬝ Element.rule item)) y) := by
-  simp only [matches_rule (r := r), hr, matches_concat, matches_opt, hleft, hright]
+  simp only [matches_rule (r := r), hr, matches_concat, matches_opt]
   constructor
-  · rintro ⟨_, _, rfl, ⟨w₁, w₂, rfl, h₁, h₂⟩, inner, _, rfl, hi, w₃, w₄, rfl, h₃, h₄⟩
-    exact ⟨w₁, w₂, inner, w₃, w₄, by simp, h₁, h₂, h₃, h₄, hi⟩
-  · rintro ⟨w₁, w₂, inner, w₃, w₄, rfl, h₁, h₂, h₃, h₄, hi⟩
-    exact ⟨w₁ ++ a :: w₂, _, by simp, ⟨w₁, w₂, rfl, h₁, h₂⟩, inner, w₃ ++ b :: w₄, rfl, hi,
-      w₃, w₄, rfl, h₃, h₄⟩
+  · rintro ⟨b, _, rfl, hb, inner, e, rfl, hi, he⟩
+    exact ⟨b, inner, e, (List.append_assoc ..).symm, hb, he, hi⟩
+  · rintro ⟨b, inner, e, rfl, hb, he, hi⟩
+    exact ⟨b, _, List.append_assoc .., hb, inner, e, rfl, hi, he⟩
 
 /-! ### From the ABNF to the relations -/
 
 /-- The induction hypothesis of `exists_valueText_of_matches`: the texts of length less than `n`
 generated by `value` are admitted by `ValueText`. -/
 def ValueBelow (n : Nat) : Prop := ∀ cs : List Char, cs.length < n →
-  Matches (.rule .value) cs → ∃ v, ValueText .liberal Limits.none cs v
+  Matches (.rule .value) cs → ∃ c, ValueText Limits.none cs c
 
 theorem ValueBelow.elements {n : Nat} (ih : ValueBelow n) {x y : List Char}
     (hy : Matches (.many (Element.rule .«value-separator» ⬝ Element.rule .value)) y)
     (hx : Matches (.rule .value) x) (hn : (x ++ y).length < n) :
-    ∃ vs, ElementsText .liberal Limits.none (x ++ y) vs := by
+    ∃ es, ElementsText Limits.none (x ++ y) es := by
   revert x
   refine many_induction (P := fun y => ∀ {x}, Matches (.rule .value) x → (x ++ y).length < n →
-    ∃ vs, ElementsText .liberal Limits.none (x ++ y) vs) ?_ ?_ hy
+    ∃ es, ElementsText Limits.none (x ++ y) es) ?_ ?_ hy
   · intro x hx hn
     rw [List.append_nil] at hn ⊢
-    obtain ⟨v, hv⟩ := ih x hn hx
-    exact ⟨[v], .single hv⟩
-  · intro s y' hs _ ihy x hx hn
-    obtain ⟨_, x', rfl, hsep, hx'⟩ := matches_concat.mp hs
-    obtain ⟨w₁, w₂, rfl, h₁, h₂⟩ := matches_valueSeparator.mp hsep
-    simp only [List.length_append, List.length_cons] at hn
-    obtain ⟨v, hv⟩ := ih x (by omega) hx
-    obtain ⟨vs, hvs⟩ := ihy hx' (by rw [List.length_append]; omega)
-    exact ⟨v :: vs, by simpa using ElementsText.cons hv h₁ h₂ hvs⟩
+    obtain ⟨c, hc⟩ := ih x hn hx
+    exact ⟨[c], .single hc⟩
+  · intro t y' ht _ ihy x hx hn
+    obtain ⟨s, x', rfl, hs, hx'⟩ := matches_concat.mp ht
+    simp only [List.length_append] at hn
+    obtain ⟨c, hc⟩ := ih x (by omega) hx
+    obtain ⟨es, hes⟩ := ihy hx' (by rw [List.length_append]; omega)
+    exact ⟨c :: es, by simpa using ElementsText.cons hc (matches_valueSeparator.mp hs) hes⟩
+
+theorem ValueBelow.member {n : Nat} (ih : ValueBelow n) {x : List Char}
+    (hx : Matches (.rule .member) x) (hn : x.length < n) : ∃ m, MemberText Limits.none x m := by
+  obtain ⟨ks, k, s, body, rfl, hk, hs, hb⟩ := matches_member.mp hx
+  simp only [List.length_append] at hn
+  obtain ⟨c, hc⟩ := ih body (by omega) hb
+  exact ⟨(k, c), .mk hk hs hc⟩
 
 theorem ValueBelow.members {n : Nat} (ih : ValueBelow n) {x y : List Char}
     (hy : Matches (.many (Element.rule .«value-separator» ⬝ Element.rule .member)) y)
     (hx : Matches (.rule .member) x) (hn : (x ++ y).length < n) :
-    ∃ ms, MembersText .liberal Limits.none (x ++ y) ms := by
+    ∃ ms, MembersText Limits.none (x ++ y) ms := by
   revert x
   refine many_induction (P := fun y => ∀ {x}, Matches (.rule .member) x → (x ++ y).length < n →
-    ∃ ms, MembersText .liberal Limits.none (x ++ y) ms) ?_ ?_ hy
+    ∃ ms, MembersText Limits.none (x ++ y) ms) ?_ ?_ hy
   · intro x hx hn
     rw [List.append_nil] at hn ⊢
-    obtain ⟨ks, k, w₁, w₂, body, rfl, hk, h₁, h₂, hb⟩ := matches_member.mp hx
-    simp only [List.length_append, List.length_cons] at hn
-    obtain ⟨v, hv⟩ := ih body (by omega) hb
-    exact ⟨[(k, v)], .single hk h₁ h₂ hv⟩
-  · intro s y' hs _ ihy x hx hn
-    obtain ⟨_, x', rfl, hsep, hx'⟩ := matches_concat.mp hs
-    obtain ⟨w₃, w₄, rfl, h₃, h₄⟩ := matches_valueSeparator.mp hsep
-    obtain ⟨ks, k, w₁, w₂, body, rfl, hk, h₁, h₂, hb⟩ := matches_member.mp hx
-    simp only [List.length_append, List.length_cons] at hn
-    obtain ⟨v, hv⟩ := ih body (by omega) hb
+    obtain ⟨m, hm⟩ := ih.member hx hn
+    exact ⟨[m], .single hm⟩
+  · intro t y' ht _ ihy x hx hn
+    obtain ⟨s, x', rfl, hs, hx'⟩ := matches_concat.mp ht
+    simp only [List.length_append] at hn
+    obtain ⟨m, hm⟩ := ih.member hx (by omega)
     obtain ⟨ms, hms⟩ := ihy hx' (by rw [List.length_append]; omega)
-    exact ⟨(k, v) :: ms, by simpa using MembersText.cons hk h₁ h₂ hv h₃ h₄ hms⟩
+    exact ⟨m :: ms, by simpa using MembersText.cons hm (matches_valueSeparator.mp hs) hms⟩
 
 theorem exists_valueText_of_matches : ∀ (n : Nat), ValueBelow n := by
   intro n
@@ -518,81 +466,93 @@ theorem exists_valueText_of_matches : ∀ (n : Nat), ValueBelow n := by
     · exact ⟨_, (matches_false.mp h).symm ▸ ValueText.false_⟩
     · exact ⟨_, (matches_null.mp h).symm ▸ ValueText.null_⟩
     · exact ⟨_, (matches_true.mp h).symm ▸ ValueText.true_⟩
-    · obtain ⟨w₁, w₂, inner, w₃, w₄, rfl, h₁, h₂, h₃, h₄, hi⟩ :=
-        (matches_bracketed rfl matches_beginObject matches_endObject).mp h
+    · obtain ⟨b, inner, e, rfl, hb, he, hi⟩ := (matches_bracketed rfl).mp h
+      have hb := matches_beginObject.mp hb
+      have he := matches_endObject.mp he
       rcases hi with rfl | ⟨x, y, rfl, hx, hy⟩
-      · exact ⟨.object [], by simpa using ValueText.objectEmpty h₁ h₂ h₃ h₄⟩
-      · obtain ⟨ms, hms⟩ := ih.members hy hx
-          (by simp only [List.length_append, List.length_cons] at hn ⊢; omega)
-        exact ⟨_, .object h₁ h₂ h₃ h₄ hms (select_selectLast ms)⟩
-    · obtain ⟨w₁, w₂, inner, w₃, w₄, rfl, h₁, h₂, h₃, h₄, hi⟩ :=
-        (matches_bracketed rfl matches_beginArray matches_endArray).mp h
+      · exact ⟨.object [], by simpa using ValueText.object (.empty hb he)⟩
+      · obtain ⟨ms, hms⟩ := ih.members hy hx (by
+          obtain ⟨_, _, rfl, -⟩ := hb
+          simp only [List.length_append, List.length_cons] at hn ⊢; omega)
+        exact ⟨_, .object (.members hb hms he)⟩
+    · obtain ⟨b, inner, e, rfl, hb, he, hi⟩ := (matches_bracketed rfl).mp h
+      have hb := matches_beginArray.mp hb
+      have he := matches_endArray.mp he
       rcases hi with rfl | ⟨x, y, rfl, hx, hy⟩
-      · exact ⟨.array [], by simpa using ValueText.arrayEmpty h₁ h₂ h₃ h₄⟩
-      · obtain ⟨vs, hvs⟩ := ih.elements hy hx
-          (by simp only [List.length_append, List.length_cons] at hn ⊢; omega)
-        exact ⟨_, .array h₁ h₂ h₃ h₄ hvs⟩
+      · exact ⟨.array [], by simpa using ValueText.array (.empty hb he)⟩
+      · obtain ⟨es, hes⟩ := ih.elements hy hx (by
+          obtain ⟨_, _, rfl, -⟩ := hb
+          simp only [List.length_append, List.length_cons] at hn ⊢; omega)
+        exact ⟨_, .array (.elements hb hes he)⟩
     · obtain ⟨d, hd⟩ := matches_number.mp h
       exact ⟨_, .number hd⟩
-    · obtain ⟨t, ht⟩ := matches_string.mp h
-      exact ⟨_, .string ht⟩
+    · obtain ⟨us, hus⟩ := matches_string.mp h
+      exact ⟨_, .string hus⟩
 
 /-! ### From the relations to the ABNF -/
 
 mutual
 
-theorem matches_of_valueText {m : Mode} {L : Limits} : ∀ {cs : List Char} {v : Value},
-    ValueText m L cs v → Matches (.rule .value) cs
+theorem matches_of_valueText {L : Limits} : ∀ {cs : List Char} {c : Content},
+    ValueText L cs c → Matches (.rule .value) cs
   | _, _, .false_ => matches_value.mpr (.inl (matches_false.mpr rfl))
   | _, _, .null_ => matches_value.mpr (.inr (.inl (matches_null.mpr rfl)))
   | _, _, .true_ => matches_value.mpr (.inr (.inr (.inl (matches_true.mpr rfl))))
+  | _, _, .object h => matches_value.mpr (.inr (.inr (.inr (.inl (matches_of_objectText h)))))
+  | _, _, .array h => matches_value.mpr (.inr (.inr (.inr (.inr (.inl (matches_of_arrayText h))))))
   | _, _, .number h => matches_value.mpr (.inr (.inr (.inr (.inr (.inr (.inl
       (matches_number.mpr ⟨_, h.weaken (Limits.weaker_none L)⟩)))))))
   | _, _, .string h => matches_value.mpr (.inr (.inr (.inr (.inr (.inr (.inr
-      (matches_string.mpr ⟨_, h.weaken (Mode.le_liberal m)⟩)))))))
-  | _, _, .arrayEmpty h₁ h₂ h₃ h₄ => matches_value.mpr (.inr (.inr (.inr (.inr (.inl
-      ((matches_bracketed rfl matches_beginArray matches_endArray).mpr
-        ⟨_, _, [], _, _, by simp, h₁, h₂, h₃, h₄, .inl rfl⟩))))))
-  | _, _, .array h₁ h₂ h₃ h₄ h => matches_value.mpr (.inr (.inr (.inr (.inr (.inl
-      ((matches_bracketed rfl matches_beginArray matches_endArray).mpr
-        ⟨_, _, _, _, _, rfl, h₁, h₂, h₃, h₄, .inr (matches_of_elementsText h)⟩))))))
-  | _, _, .objectEmpty h₁ h₂ h₃ h₄ => matches_value.mpr (.inr (.inr (.inr (.inl
-      ((matches_bracketed rfl matches_beginObject matches_endObject).mpr
-        ⟨_, _, [], _, _, by simp, h₁, h₂, h₃, h₄, .inl rfl⟩)))))
-  | _, _, .object h₁ h₂ h₃ h₄ h _ => matches_value.mpr (.inr (.inr (.inr (.inl
-      ((matches_bracketed rfl matches_beginObject matches_endObject).mpr
-        ⟨_, _, _, _, _, rfl, h₁, h₂, h₃, h₄, .inr (matches_of_membersText h)⟩)))))
+      (matches_string.mpr ⟨_, h⟩)))))))
 
-theorem matches_of_elementsText {m : Mode} {L : Limits} : ∀ {cs : List Char} {vs : List Value},
-    ElementsText m L cs vs → ∃ x y, cs = x ++ y ∧ Matches (.rule .value) x ∧
-      Matches (.many (Element.rule .«value-separator» ⬝ Element.rule .value)) y
-  | cs, _, .single h => ⟨cs, [], (List.append_nil cs).symm, matches_of_valueText h, .manyNil⟩
-  | _, _, .cons h h₁ h₂ ih =>
-    let ⟨x, y, e, hx, hy⟩ := matches_of_elementsText ih
-    ⟨_, _, by rw [e]; simp only [List.append_assoc, List.cons_append],
-      matches_of_valueText h,
-      .manyCons (.concat (matches_valueSeparator.mpr ⟨_, _, rfl, h₁, h₂⟩) hx) hy⟩
+theorem matches_of_objectText {L : Limits} : ∀ {cs : List Char}
+    {ms : List (List UInt16 × Content)}, ObjectText L cs ms → Matches (.rule .object) cs
+  | _, _, .empty hb he => (matches_bracketed rfl).mpr
+      ⟨_, [], _, by rw [List.append_nil], matches_beginObject.mpr hb, matches_endObject.mpr he,
+        .inl rfl⟩
+  | _, _, .members hb h he => (matches_bracketed rfl).mpr
+      ⟨_, _, _, rfl, matches_beginObject.mpr hb, matches_endObject.mpr he,
+        .inr (matches_of_membersText h)⟩
 
-theorem matches_of_membersText {m : Mode} {L : Limits} : ∀ {cs : List Char}
-    {ms : List (List Char × Value)}, MembersText m L cs ms →
+theorem matches_of_membersText {L : Limits} : ∀ {cs : List Char}
+    {ms : List (List UInt16 × Content)}, MembersText L cs ms →
     ∃ x y, cs = x ++ y ∧ Matches (.rule .member) x ∧
       Matches (.many (Element.rule .«value-separator» ⬝ Element.rule .member)) y
-  | _, _, .single hk h₁ h₂ h => ⟨_, [], (List.append_nil _).symm,
-      matches_member.mpr ⟨_, _, _, _, _, rfl, hk.weaken (Mode.le_liberal m), h₁, h₂,
-        matches_of_valueText h⟩, .manyNil⟩
-  | _, _, .cons hk h₁ h₂ h h₃ h₄ ih =>
-    let ⟨x, y, e, hx, hy⟩ := matches_of_membersText ih
-    ⟨_, _, by rw [e]; simp only [List.append_assoc, List.cons_append],
-      matches_member.mpr ⟨_, _, _, _, _, rfl, hk.weaken (Mode.le_liberal m), h₁, h₂,
-        matches_of_valueText h⟩,
-      .manyCons (.concat (matches_valueSeparator.mpr ⟨_, _, rfl, h₃, h₄⟩) hx) hy⟩
+  | _, _, .single h => ⟨_, [], (List.append_nil _).symm, matches_of_memberText h, .manyNil⟩
+  | _, _, .cons h hs ih =>
+    let ⟨_, _, e, hx, hy⟩ := matches_of_membersText ih
+    ⟨_, _, by rw [e]; simp only [List.append_assoc], matches_of_memberText h,
+      .manyCons (.concat (matches_valueSeparator.mpr hs) hx) hy⟩
+
+theorem matches_of_memberText {L : Limits} : ∀ {cs : List Char} {m : List UInt16 × Content},
+    MemberText L cs m → Matches (.rule .member) cs
+  | _, _, .mk hk hs h =>
+    matches_member.mpr ⟨_, _, _, _, rfl, hk, hs, matches_of_valueText h⟩
+
+theorem matches_of_arrayText {L : Limits} : ∀ {cs : List Char} {es : List Content},
+    ArrayText L cs es → Matches (.rule .array) cs
+  | _, _, .empty hb he => (matches_bracketed rfl).mpr
+      ⟨_, [], _, by rw [List.append_nil], matches_beginArray.mpr hb, matches_endArray.mpr he,
+        .inl rfl⟩
+  | _, _, .elements hb h he => (matches_bracketed rfl).mpr
+      ⟨_, _, _, rfl, matches_beginArray.mpr hb, matches_endArray.mpr he,
+        .inr (matches_of_elementsText h)⟩
+
+theorem matches_of_elementsText {L : Limits} : ∀ {cs : List Char} {es : List Content},
+    ElementsText L cs es → ∃ x y, cs = x ++ y ∧ Matches (.rule .value) x ∧
+      Matches (.many (Element.rule .«value-separator» ⬝ Element.rule .value)) y
+  | _, _, .single h => ⟨_, [], (List.append_nil _).symm, matches_of_valueText h, .manyNil⟩
+  | _, _, .cons h hs ih =>
+    let ⟨_, _, e, hx, hy⟩ := matches_of_elementsText ih
+    ⟨_, _, by rw [e]; simp only [List.append_assoc], matches_of_valueText h,
+      .manyCons (.concat (matches_valueSeparator.mpr hs) hx) hy⟩
 
 end
 
-/-- The rule `value` generates the texts to which `ValueText` assigns, in liberal mode and without
-limits, some value. -/
+/-- The rule `value` generates the texts to which `ValueText` assigns, without limits, a
+content. -/
 theorem matches_value_iff {cs : List Char} :
-    Matches (.rule .value) cs ↔ ∃ v, ValueText .liberal Limits.none cs v :=
+    Matches (.rule .value) cs ↔ ∃ c, ValueText Limits.none cs c :=
   ⟨exists_valueText_of_matches _ cs (Nat.lt_succ_self _), fun ⟨_, h⟩ => matches_of_valueText h⟩
 
 end JsonSpec.Abnf
