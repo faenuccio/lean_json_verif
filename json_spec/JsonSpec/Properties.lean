@@ -20,7 +20,6 @@ module
 
 public import JsonSpec.Complete
 public import JsonSpec.Weakening
-import all Init.Data.Nat.ToString
 
 @[expose] public section
 
@@ -210,18 +209,25 @@ theorem isDigit_of_mem_toDigits {n : Nat} {c : Char} (h : c ∈ Nat.toDigits 10 
   simp only [Char.isDigit, Bool.and_eq_true, decide_eq_true_eq] at this
   exact this
 
+theorem IsDigit.isDigit19 {c : Char} (h : IsDigit c) (h0 : c ≠ '0') : IsDigit19 c := by
+  have le (a b : Char) : a ≤ b ↔ a.toNat ≤ b.toNat := Iff.rfl
+  simp only [IsDigit, IsDigit19, le, ne_eq, ← Char.toNat_inj, Char.reduceToNat] at *
+  omega
+
 /-- The decimal digits of a natural number form an `int` production. -/
 theorem intText_toDigits (n : Nat) : IntText (Nat.toDigits 10 n) := by
   induction n using Nat.base_induction 10 (by decide) with
   | single k hk =>
-    have all : ∀ k < 10, k = 0 ∨ IsDigit19 k.digitChar := by decide
+    have hd : IsDigit k.digitChar :=
+      isDigit_of_mem_toDigits (n := k) (by simp [Nat.toDigits_of_lt_base hk])
     rw [Nat.toDigits_of_lt_base hk]
-    rcases all k hk with rfl | h
-    · exact .zero
-    · exact .nonzero h fun _ hc => nomatch hc
+    by_cases h0 : k.digitChar = '0'
+    · rw [h0]
+      exact .zero
+    · exact .nonzero (hd.isDigit19 h0) fun _ hc => nomatch hc
   | digit k d hd hk ih =>
     rw [← Nat.toDigits_append_toDigits (by decide) hk hd]
-    have hval : Nat.ofDigitChars 10 (Nat.toDigits 10 k) 0 = k := Nat.ofDigitChars_ten_toDigits
+    have hval := digitsVal_toDigits k
     generalize Nat.toDigits 10 k = ds at ih hval
     cases ih with
     | zero => exact absurd hval.symm (Nat.ne_of_gt hk)
@@ -229,26 +235,42 @@ theorem intText_toDigits (n : Nat) : IntText (Nat.toDigits 10 n) := by
       exact .nonzero h₁ fun c hc =>
         (List.mem_append.mp hc).elim (h₂ c) isDigit_of_mem_toDigits
 
-/-- Every decimal `⟨m, s⟩` is denoted by a number text, namely `me-s`, which has no fraction and no
-positive exponent and so respects any limits. -/
+/-- Every decimal `c · 10^e` is denoted by a number text, namely by `ce-X` if `e = -X` is negative
+and otherwise by the digits of `c · 10^e` followed by `e-0`. The text has no fraction and no exponent
+without minus sign, and so respects any limits. -/
 theorem exists_numberText (L : Limits) (d : Decimal) : ∃ cs, NumberText L cs d := by
-  obtain ⟨m, s⟩ := d
-  have hs : digitsVal (Nat.toDigits 10 s) = s := Nat.ofDigitChars_ten_toDigits
-  have hm : digitsVal (Nat.toDigits 10 m.natAbs ++ []) = m.natAbs :=
-    (congrArg digitsVal (List.append_nil _)).trans Nat.ofDigitChars_ten_toDigits
-  have key := NumberText.mk (L := L) (decide (m < 0)) (Nat.toDigits 10 m.natAbs) [] []
-    ('e' :: '-' :: Nat.toDigits 10 s) (-(digitsVal (Nat.toDigits 10 s) : Int))
+  refine ⟨_, .mk (decide (d.coefficient < 0))
+    (Nat.toDigits 10 (d.coefficient.natAbs * 10 ^ d.exponent.toNat)) [] []
+    ('e' :: '-' :: Nat.toDigits 10 (-d.exponent).toNat)
+    (-(digitsVal (Nat.toDigits 10 (-d.exponent).toNat) : Int)) d
     (intText_toDigits _) (.inl ⟨rfl, rfl⟩)
     (.inr (.minus (.inl rfl) Nat.toDigits_ne_nil fun _ hc => isDigit_of_mem_toDigits hc))
-    (fun _ _ => Nat.zero_le _) (fun h _ _ => by omega)
-  have e : Decimal.ofParts (decide (m < 0)) (Nat.toDigits 10 m.natAbs) []
-      (-(digitsVal (Nat.toDigits 10 s) : Int)) = ⟨m, s⟩ := by
-    simp only [Decimal.ofParts, hs, hm, List.length_nil, decide_eq_true_eq]
-    rw [ite_eq_left (by omega), Decimal.mk.injEq]
-    constructor
-    · split <;> omega
-    · omega
-  exact ⟨_, e ▸ key⟩
+    (fun _ _ => Nat.zero_le _) (fun h _ _ => by omega) ?_⟩
+  have hc : (if decide (d.coefficient < 0) then -1 else 1) * ((d.coefficient.natAbs : Nat) : Rat) =
+      d.coefficient := by
+    rw [← Rat.intCast_natCast]
+    split <;> rename_i h <;> simp only [decide_eq_true_eq] at h
+    · rw [Int.ofNat_natAbs_of_nonpos (by omega), Rat.intCast_neg]
+      grind
+    · rw [Int.natAbs_of_nonneg (by omega), Rat.one_mul]
+  have he : (10 : Rat) ^ d.exponent =
+      (10 : Rat) ^ d.exponent.toNat * (10 : Rat) ^ (-((-d.exponent).toNat : Int)) := by
+    rw [← Rat.zpow_natCast, ← Decimal.ten_zpow_add]
+    congr 1
+    omega
+  simp only [numeralValue, digitsVal_toDigits, Decimal.toRat]
+  rw [← hc, he]
+  push_cast
+  simp only [digitsVal_nil, List.length_nil]
+  grind
+
+/-- Negative zero: the text `-0` denotes the number 0, which is also what `0` denotes. -/
+theorem numberText_negZero {L : Limits} {d : Decimal} :
+    NumberText L ['-', '0'] d ↔ d = { coefficient := 0, exponent := 0 } := by
+  have h : NumberText L ['-', '0'] { coefficient := 0, exponent := 0 } :=
+    .ofParts true ['0'] [] [] [] 0 .zero (.inl ⟨rfl, rfl⟩) (.inl ⟨rfl, rfl⟩)
+      (fun _ _ => Nat.zero_le _) (fun _ _ _ => Nat.zero_le _)
+  exact ⟨fun h' => h'.unique h, fun e => e ▸ h⟩
 
 theorem exists_elementsText {m : Mode} {L : Limits} : ∀ {vs : List Value}, vs ≠ [] →
     (∀ v ∈ vs, ∃ cs, ValueText m L cs v) → ∃ cs, ElementsText m L cs vs

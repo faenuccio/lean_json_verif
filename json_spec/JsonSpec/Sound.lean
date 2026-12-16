@@ -348,7 +348,7 @@ theorem checkNumber_sound {L : Limits} {cs : List Char} {d : Decimal} {rest : Li
           obtain ⟨h₂, hintT⟩ := checkInt_sound hint
           obtain ⟨fracPart, h₃, hfracT⟩ := checkFrac_sound hfrac
           obtain ⟨expPart, h₄, hexpT⟩ := checkExp_sound hexp
-          refine ⟨_, ?_, .mk neg int fracPart frac expPart exp hintT hfracT hexpT hlim.1 hlim.2⟩
+          refine ⟨_, ?_, .ofParts neg int fracPart frac expPart exp hintT hfracT hexpT hlim.1 hlim.2⟩
           rw [h₁, h₂, h₃, h₄]
           simp only [List.append_assoc]
         · simp at h

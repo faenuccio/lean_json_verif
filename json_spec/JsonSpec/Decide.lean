@@ -25,8 +25,8 @@ Design.
   character `'�'`, and an object with repeated names denotes the members that are the *last*
   occurrence of their name, in textual order (`selectLast`).
 * Numbers: digit runs are read greedily, so `01` is read as the `int` production `0` followed by
-  the unread `1`, which the caller rejects; the denoted decimal is `Decimal.ofParts`, exactly as
-  in `NumberText`.
+  the unread `1`, which the caller rejects; the denoted decimal is computed by `Decimal.ofParts`, without
+  any power of ten, so that `1e10000000000` costs no more than `1e1`.
 * Literals and numbers are read without looking at what follows them, so `truex` is read as
   `true` followed by `x`, which the caller rejects. The proof of completeness therefore needs
   the side condition `Delimited` on what follows a value (nothing, whitespace, `,`, `]` or `}`).
@@ -34,7 +34,6 @@ Design.
 module
 
 public import JsonSpec.Grammar
-import all Init.Data.Nat.ToString
 
 @[expose] public section
 
@@ -195,7 +194,7 @@ instance Limits.decidableWithin (b : Option Nat) (n : Nat) : Decidable (Limits.w
   | some m => decidable_of_iff (n ≤ m) Limits.within_some.symm
 
 /-- `number = [ minus ] int [ frac ] [ exp ]` within the limits `L`: the denoted decimal
-(`Decimal.ofParts`, as in `NumberText`), and the rest of the text. -/
+(computed by `Decimal.ofParts`), and the rest of the text. -/
 def checkNumber (L : Limits) (cs : List Char) : Option (Decimal × List Char) :=
   match checkMinus cs with
   | (neg, cs₁) =>
@@ -325,13 +324,13 @@ section Tests
 open Value
 
 example : check .liberal Limits.none "[1, 2]".toList =
-    some (.array [.number ⟨1, 0⟩, .number ⟨2, 0⟩]) := by rfl
+    some (.array [.number (.mk 1 0), .number (.mk 2 0)]) := by rfl
 example : check .strict Limits.none " true ".toList = some (.bool true) := by rfl
 example : check .strict Limits.none "null".toList = some .null := by rfl
-example : check .strict Limits.none "-1.50e-3".toList = some (.number ⟨-150, 5⟩) := by rfl
-example : check .strict Limits.none "1.5e1".toList = some (.number ⟨15, 0⟩) := by rfl
-example : check .strict Limits.none "1E+3".toList = some (.number ⟨1000, 0⟩) := by rfl
-example : check .strict Limits.none "-0".toList = some (.number ⟨0, 0⟩) := by rfl
+example : check .strict Limits.none "-1.50e-3".toList = some (.number (.mk (-15) (-4))) := by rfl
+example : check .strict Limits.none "1.5e1".toList = some (.number (.mk 15 0)) := by rfl
+example : check .strict Limits.none "1E+3".toList = some (.number (.mk 1 3)) := by rfl
+example : check .strict Limits.none "-0".toList = some (.number (.mk 0 0)) := by rfl
 example : check .strict Limits.none "\"a\\\"b\\n\\u0041\"".toList =
     some (.string ['a', '"', 'b', '\n', 'A']) := by rfl
 example : check .liberal Limits.none "\"\\uD834\\uDD1E\"".toList = some (.string ['𝄞']) := by rfl
@@ -343,13 +342,13 @@ example : check .strict Limits.none "\"\\uD800A\"".toList = none := by rfl
 example : check .strict Limits.none "\"\\uDEAD\"".toList = none := by rfl
 example : check .strict Limits.none "{\"a\":1,\"a\":2}".toList = none := by rfl
 example : check .liberal Limits.none "{\"a\":1,\"a\":2}".toList =
-    some (.object [(['a'], .number ⟨2, 0⟩)]) := by rfl
+    some (.object [(['a'], .number (.mk 2 0))]) := by rfl
 example : check .strict Limits.none " { \"a\" : [ ] , \"b\" : { } } ".toList =
     some (.object [(['a'], .array []), (['b'], .object [])]) := by rfl
-example : check .strict ⟨some 2, some 1⟩ "1.5e2".toList = some (.number ⟨150, 0⟩) := by rfl
+example : check .strict ⟨some 2, some 1⟩ "1.5e2".toList = some (.number (.mk 15 1)) := by rfl
 example : check .strict ⟨some 2, some 1⟩ "1.5e3".toList = none := by rfl
 example : check .strict ⟨some 2, some 1⟩ "1.55".toList = none := by rfl
-example : check .strict ⟨some 2, some 1⟩ "1e-99".toList = some (.number ⟨1, 99⟩) := by rfl
+example : check .strict ⟨some 2, some 1⟩ "1e-99".toList = some (.number (.mk 1 (-99))) := by rfl
 
 -- Rejected texts.
 example : check .liberal Limits.none "".toList = none := by rfl

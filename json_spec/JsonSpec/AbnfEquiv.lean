@@ -265,11 +265,11 @@ theorem matches_number {cs : List Char} :
       hexp.elim (fun h => ⟨0, .inl ⟨h, rfl⟩⟩) (fun ⟨x, h⟩ => ⟨x, .inr h⟩)
     refine ⟨Decimal.ofParts neg int frac x, ?_⟩
     simp only [← List.append_assoc]
-    exact .mk neg int fracPart frac expPart x hint hfrac hexp (Limits.within_none _)
+    exact .ofParts neg int fracPart frac expPart x hint hfrac hexp (Limits.within_none _)
       (fun _ => Limits.within_none _)
   · rintro ⟨d, h⟩
     cases h with
-    | mk neg int fracPart frac expPart x hint hfrac hexp _ _ =>
+    | mk neg int fracPart frac expPart x _ hint hfrac hexp _ _ _ =>
       refine ⟨if neg then ['-'] else [], int ++ (fracPart ++ expPart),
         by simp only [List.append_assoc], by cases neg <;> simp, int, _, rfl, hint, fracPart,
         expPart, rfl, ?_, ?_⟩

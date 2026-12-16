@@ -17,7 +17,6 @@ module
 
 public import JsonSpec.Tests.Expected
 public import JsonSpec.Tests.Command
-import all Init.Data.Nat.ToString
 
 @[expose] public section
 

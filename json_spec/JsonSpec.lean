@@ -32,5 +32,6 @@ public import JsonSpec.Abnf
 public import JsonSpec.AbnfEquiv
 public import JsonSpec.Properties
 public import JsonSpec.Determinacy
+public import JsonSpec.Interoperability
 
 @[expose] public section
