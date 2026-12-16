@@ -508,8 +508,8 @@ theorem Covers.nil {T : List Char} {t : Array Nat} {p : Nat} (C : Content → Pr
 mutual
 theorem Entry.even {T : List Char} {b : Nat} {es : List Nat} {c : Content} : Entry T b es c → es.length % 2 = 0
   | .null .. | .true_ .. | .false_ .. | .number .. | .string .. => by simp
-  | .array h => by have := h.even; simp only [List.length_cons]; omega
-  | .object h => by have := h.even; simp only [List.length_cons]; omega
+  | .array _ h => by have := h.even; simp only [List.length_cons]; omega
+  | .object _ h => by have := h.even; simp only [List.length_cons]; omega
 theorem Elements.even {T : List Char} {b : Nat} {es : List Nat} {cs : List Content} :
     Elements T b es cs → es.length % 2 = 0
   | .nil .. => rfl

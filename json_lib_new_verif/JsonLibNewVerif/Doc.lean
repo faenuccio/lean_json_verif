@@ -98,12 +98,12 @@ theorem Entry.string_inv {T : List Char} {b : Nat} {es : List Nat} {us : List UI
 
 theorem Entry.array_inv {T : List Char} {b : Nat} {es : List Nat} {cs : List Content} (h : Entry T b es (.array cs)) :
     ∃ k es', es = k :: (b + 2 + es'.length) :: es' ∧ Elements T (b + 2) es' cs := by
-  cases h with | array h => exact ⟨_, _, rfl, h⟩
+  cases h with | array _ h => exact ⟨_, _, rfl, h⟩
 
 theorem Entry.object_inv {T : List Char} {b : Nat} {es : List Nat} {ms : List (List UInt16 × Content)}
     (h : Entry T b es (.object ms)) :
     ∃ k es', es = k :: (b + 2 + es'.length) :: es' ∧ Members T (b + 2) es' ms := by
-  cases h with | object h => exact ⟨_, _, rfl, h⟩
+  cases h with | object _ h => exact ⟨_, _, rfl, h⟩
 
 theorem Entry.leaf {T : List Char} {b : Nat} {es : List Nat} {c : Content} (h : Entry T b es c)
     (ha : codeOf c ≠ kArray) (ho : codeOf c ≠ kObject) : es.length = 2 := by
