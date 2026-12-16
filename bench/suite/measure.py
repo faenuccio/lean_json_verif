@@ -18,7 +18,7 @@ from .check import check_digests, check_output, check_series, number_kinds
 from .common import CACHE, REFERENCES, REPOSITORY, RESULTS, driver_command, output, steps
 from .points import DIGEST_LIMIT, POINTS, SERIES, TASKS
 from .process import LEAN_STACK, STACK, measure
-from .report import typical
+from .report import read_run, typical
 
 
 @dataclass
@@ -218,12 +218,35 @@ class Run:
         self.environment["finished"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
         self.environment["disturbed"] = sum(bool(record["disturbed"]) for record in self.records)
         self.environment["suite_memory_mb"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
-        self.directory.mkdir(parents=True, exist_ok=True)
-        part = self.directory / "results.part"
-        with gzip.open(part, "wt") as file:
-            for line in [self.environment, *self.records]:
-                file.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n")
-        part.rename(self.directory / "results.jsonl.gz")
+        write(self.directory, self.environment, self.records)
+
+
+def write(directory, environment, records):
+    directory.mkdir(parents=True, exist_ok=True)
+    part = directory / "results.part"
+    with gzip.open(part, "wt") as file:
+        for line in [environment, *records]:
+            file.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n")
+    part.rename(directory / "results.jsonl.gz")
+
+
+def merge(name, parts):
+    """One run from several of the same programs, so that the machine can be left to others in between."""
+    runs = [read_run(RESULTS / part) for part in parts]
+    environment, records = dict(runs[0][0]), []
+    environment |= {"run": name, "parts": parts, "numbers": {}, "missing": [], "disturbed": 0}
+    for part, (other, found) in zip(parts, runs):
+        for library, source in other["libraries"].items():
+            if environment["libraries"].setdefault(library, source) != source:
+                raise SystemExit(f"{part} measured another version of {library}")
+        environment["numbers"] |= other["numbers"]
+        environment["missing"] += [f"{part}: {reason}" for reason in other["missing"]]
+        environment["disturbed"] += other["disturbed"]
+        environment["finished"] = other["finished"]
+        records += found
+    environment["complete"] = not environment["missing"]
+    write(RESULTS / name, environment, records)
+    return RESULTS / name
 
 
 def run(arguments):

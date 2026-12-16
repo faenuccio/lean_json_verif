@@ -42,6 +42,9 @@ def main():
     cores.add_argument("--add", action="store_true", help="keep the other ways and libraries of an earlier run of this name")
     cores.add_argument("--rounds", type=int, default=3, help="processes for each measurement")
     cores.add_argument("--milliseconds", type=int, default=150, help="least duration")
+    merge = commands.add_parser("merge", help="join runs of different points into results/NAME, and write the report")
+    merge.add_argument("--name", required=True, help="directory of the results")
+    merge.add_argument("parts", nargs="+", help="names of the runs; they are kept")
     report = commands.add_parser("report", help="write the report and the charts of a run again")
     report.add_argument("run", type=Path, help="the directory of the results")
     arguments = parser.parse_args()
@@ -74,6 +77,11 @@ def main():
         from suite.cores import cores
 
         cores(arguments)
+    elif arguments.command == "merge":
+        from suite.measure import merge
+        from suite.report import report
+
+        report(merge(arguments.name, arguments.parts))
     elif arguments.command == "run":
         from suite.measure import run
         from suite.report import report
