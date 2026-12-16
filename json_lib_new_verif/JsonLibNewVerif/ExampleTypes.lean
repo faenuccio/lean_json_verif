@@ -1,12 +1,12 @@
 /-
-# Examples: types with derived readers and proofs
+# Examples: types with derived readers, writers and proofs
 
-For each type here deriving defines what is right, and proves that the reader returns it and that its errors are true. The readers
-are run in `Examples.lean`. `ExamplePlain.lean` is a file without `module`, with what deriving refuses.
+For each type here deriving defines what is right, and proves that the reader returns it, that its errors are true, and that what is
+written is read back. The readers and writers are run in `Examples.lean`. `ExamplePlain.lean` is a file without `module`, with what deriving refuses.
 -/
 module
 
-public import JsonLibNewVerif.Deriving
+public import JsonLibNewVerif.DerivingLawful
 
 @[expose] public section
 
@@ -15,27 +15,27 @@ namespace JsonLib.ExampleTypes
 /-! ## Structures -/
 
 structure NoField where
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 @[json_strict] structure NoFieldStrict where
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 structure Single where
   a : Nat
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 structure Inner where
   one : Single
   ones : Array (String × Single) := #[]
   no : Option NoField
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 /-- A default may depend on other fields, also on later ones. -/
 structure Defaults where
   c : Nat := b + 1
   a : Nat := 1
   b : Nat := a + 1
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 /-- A question mark at the end of a name is left out. -/
 @[json_names kind => "type" quoted => "a\"b\\é\n" empty => ""] structure Named where
@@ -43,24 +43,24 @@ structure Defaults where
   quoted : Nat := 0
   empty : Nat := 0
   large? : Bool := false
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 /-- Names that are not in `names` are errors; the second is U+FFFD. -/
 @[json_strict, json_names b => "\uFFFD"] structure Known where
   a : Nat
   b : Nat := 0
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 structure Pair (α β : Type) where
   fst : α
   snd : Option β
   size : Nat := 2
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 structure Labelled (n : Nat) (α : Type) where
   label : Nat := n
   value : α
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 /-! ## Inherited fields -/
 
@@ -78,25 +78,25 @@ structure Right' extends Base where
 /-- `Base` is inherited twice, its fields are there once, with the last defaults. -/
 structure Both extends Left, Right' where
   y := w
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 /-! ## Inductive types -/
 
 inductive Color where
   | red | green | blue
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 @[json_names ok => "Ok" ok.value => "the value" none => "\n"] inductive Outcome (α : Type) where
   | none
   | ok (value : α) (weight : Nat := 1)
   | error : String → Nat → Outcome α
   | later : Option Nat → Outcome α
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 @[json_strict] inductive OnlyArguments where
   | a (n : Nat)
   | b : Nat → OnlyArguments
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 /-! ## Recursive types -/
 
@@ -104,7 +104,7 @@ structure Person where
   name : String
   boss : Option Person
   team : List (String × Person) := []
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 inductive Expr where
   | zero
@@ -112,18 +112,18 @@ inductive Expr where
   | neg : Expr → Expr
   | add : Expr → Expr → Expr
   | call (f : String) (args : Array Expr)
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 /-- The type occurs in types that are themselves derived. -/
 inductive Around where
   | stop
   | pair (p : Pair Around Nat)
   | result : Outcome Around → Around
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 inductive Rose (α : Type) where
   | rose (value : α) (children : List (Rose α))
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 /-! ## Private parts -/
 
@@ -138,22 +138,22 @@ namespace JsonLib.ExampleTypes
 private structure Hidden where
   a : Nat
   b : Option Nat
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 structure HiddenMaker where
   private mk ::
   a : Nat
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 structure HiddenField where
   private a : Nat := 3
   b : Nat
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 inductive HiddenConstructor where
   | leaf
   | private node (c : List HiddenConstructor) (v : Hidden)
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 /-- What the private type `Hidden` is read for. -/
 def hidden (s : String) : Except ReadError (Nat × Option Nat) := (fromString? Hidden s).map fun h => (h.a, h.b)
@@ -161,6 +161,22 @@ def hidden (s : String) : Except ReadError (Nat × Option Nat) := (fromString? H
 def HiddenMaker.value (h : HiddenMaker) : Nat := h.a
 
 def HiddenField.sum (h : HiddenField) : Nat := h.a + h.b
+
+/-! ## Fields that are left out -/
+
+/-- `a?` and `b?` are left out for `none`. `c?` is written as `null`, since the reader takes the default if it is absent. -/
+structure Optional where
+  a? : Option Nat
+  b? : Option (Array Nat) := none
+  c? : Option Nat := some 7
+  d : Option Nat
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson, DecidableEq
+
+/-- `Ok` excludes the numbers that are `-0.0`. -/
+structure Measured (α : Type) where
+  value : Float
+  rest? : Option α
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 /-! ## Many fields -/
 
@@ -185,7 +201,7 @@ structure Wide20 where
   f17 : Option String
   f18 : Bool
   f19 : Array Nat := #[]
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 structure Wide50 where
   f0 : Nat
@@ -238,7 +254,7 @@ structure Wide50 where
   f47 : Option String
   f48 : Bool
   f49 : Array Nat := #[]
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 /-! ## The theorems on a text
 
@@ -247,5 +263,35 @@ With the derived instances the theorems on `fromString?` hold for these types. -
 /-- If a person was read, the text is JSON and the person is right for its content. -/
 theorem person_ok {s : String} {x : Person} (h : fromString? Person s = .ok x) :
     ∃ c, JsonSpec.JsonText s.toList c ∧ Person.Right {} none c x := fromString?_ok h
+
+/-! ## What is written comes back
+
+`simp` shows that all data of a type without `Float` come back; for a recursive type by an induction. -/
+
+/-- Every `Optional` that is written is read back, if its text fits into the memory. -/
+theorem optional_back (x : Optional) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+    fromString? Optional (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs
+
+theorem wide_back (x : Wide50) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+    fromString? Wide50 (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs
+
+/-- A measured value comes back exactly under the condition on its number. -/
+theorem measured_ok (x : Measured Nat) : Ok none x ↔ x.value ≠ -0.0 := by simp
+
+theorem expr_ok : ∀ x : Expr, Ok none x
+  | .zero => by simp
+  | .lit _ => by simp
+  | .neg x => by simp [expr_ok x]
+  | .add x y => by simp [expr_ok x, expr_ok y]
+  | .call _ xs => by
+    simp only [Expr.ok_call, ok_string, ok_array, true_and]
+    exact fun x _ => expr_ok x
+
+/-- The same for expressions, of any depth. -/
+theorem expr_back (x : Expr) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+    fromString? Expr (toJsonString x) = .ok x := fromString?_toJsonString_default x (expr_ok x) hs
+
+/-- What the private type `Hidden` is written as. -/
+def hiddenText (a : Nat) (b : Option Nat) : String := toJsonString (Hidden.mk a b)
 
 end JsonLib.ExampleTypes

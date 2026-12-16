@@ -313,6 +313,35 @@ def rewrite (s : String) (o : WriteOptions := {}) : String :=
     toString e' = "line 1, column 2: unknown field \"a\""
   | _, _, _, _ => false
 
+/-! ## Derived writers -/
+
+section
+open ExampleTypes
+
+#guard toJsonString ({} : NoField) = "{}"
+#guard toJsonString (⟨⟨1⟩, #[("a", ⟨2⟩)], none⟩ : Inner) = "{\"one\":{\"a\":1},\"ones\":[[\"a\",{\"a\":2}]],\"no\":null}"
+-- in the order of the declaration, whatever the defaults depend on
+#guard toJsonString ({} : Defaults) = "{\"c\":3,\"a\":1,\"b\":2}"
+#guard toJsonString ({ kind := "x" } : Named) = "{\"type\":\"x\",\"a\\\"b\\\\é\\n\":0,\"\":0,\"large\":false}"
+#guard toJsonString ({ a? := none, c? := none, d := none } : Optional) = "{\"c\":null,\"d\":null}"
+#guard toJsonString ({ a? := none, b? := some #[], d := some 1 } : Optional) = "{\"b\":[],\"c\":7,\"d\":1}"
+#guard toJsonString ({ z := 1 } : Both) = "{\"X\":2,\"y\":3,\"z\":1,\"w\":3}"
+#guard toJsonString #[Color.red, .blue] = "[\"red\",\"blue\"]"
+#guard toJsonString #[Outcome.none, .ok true, .error "e" 3, .later none] =
+  "[\"\\n\",{\"Ok\":{\"the value\":true,\"weight\":1}},{\"error\":[\"e\",3]},{\"later\":null}]"
+#guard toJsonString ({ name := "a", boss := some { name := "b", boss := none } } : Person) =
+  "{\"name\":\"a\",\"boss\":{\"name\":\"b\",\"boss\":null,\"team\":[]},\"team\":[]}"
+#guard toJsonString (Expr.add (.lit 1) (.call "f" #[.zero, .neg .zero])) =
+  "{\"add\":[{\"lit\":1},{\"call\":{\"f\":\"f\",\"args\":[\"zero\",{\"neg\":\"zero\"}]}}]}"
+#guard toJsonString (Around.result (.ok (.pair { fst := .stop, snd := some 1 }))) =
+  "{\"result\":{\"Ok\":{\"the value\":{\"pair\":{\"p\":{\"fst\":\"stop\",\"snd\":1,\"size\":2}}},\"weight\":1}}}"
+#guard hiddenText 1 none = "{\"a\":1,\"b\":null}"
+-- the text without a tree is that of the tree
+#guard (toJson (Rose.rose 1 [.rose 2 [], .rose 3 []])).write = toJsonString (Rose.rose 1 [.rose 2 [], .rose 3 []])
+#guard (fromString? Optional (toJsonString ({ a? := none, c? := none, d := none } : Optional))).toOption =
+  some { a? := none, c? := none, d := none }
+end
+
 /-! ## Equality -/
 
 def same (s s' : String) : Bool :=

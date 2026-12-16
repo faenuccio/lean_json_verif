@@ -4,26 +4,34 @@
 A module cannot import this file, so it is a root of the library of its own in `lakefile.toml`.
 -/
 import JsonLibNewVerif
+import Lean.Data.Json
 
 namespace JsonLib.ExamplePlain
 
 structure Point where
   x : Int
   y : Int := x
-  deriving FromJson, FromJsonSpec, FromJsonErrors, DecidableEq
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson, DecidableEq
 
 inductive Path (α : Type) where
   | stop
   | go (to : α) (next : Path α)
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 private structure Hidden where
   a : Nat
-  deriving FromJson, FromJsonSpec, FromJsonErrors
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 #guard (fromString? Point "{\"x\":-1}").toOption = some ⟨-1, -1⟩
 #guard (fromString? (Path Point) "{\"go\":{\"to\":{\"x\":1},\"next\":\"stop\"}}").isOk
 #guard (fromString? Hidden "{\"a\":1}").isOk
+#guard toJsonString (Path.go (⟨1, 2⟩ : Point) .stop) = "{\"go\":{\"to\":{\"x\":1,\"y\":2},\"next\":\"stop\"}}"
+#guard toJsonString (Hidden.mk 1) = "{\"a\":1}"
+
+/-- info: 'JsonLib.ExamplePlain.instToJsonPath' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms instToJsonPath
+/-- info: 'JsonLib.ExamplePlain.instLawfulJsonPath' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms instLawfulJsonPath
 
 /-- info: 'JsonLib.ExamplePlain.instFromJsonSpecPath' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms instFromJsonSpecPath
@@ -198,6 +206,14 @@ inductive Around where
   | path (p : Path Around)
   deriving FromJson
 
+/--
+error: cannot derive: `JsonLib.ExamplePlain.Around` occurs inside
+  Path Around
+which is recursive itself
+-/
+#guard_msgs in
+deriving instance ToJson for Around
+
 #guard (fromString? Around "{\"path\":{\"p\":{\"go\":{\"to\":\"stop\",\"next\":\"stop\"}}}}").isOk
 
 /--
@@ -207,5 +223,83 @@ error: Could not prove 'JsonLib.ExamplePlain.Around.Right' to be monotone in its
 -/
 #guard_msgs in
 deriving instance FromJsonSpec for Around
+
+/-! ## What may not come back -/
+
+structure Twofold where
+  x : Option (Option Nat)
+  deriving ToJson, FromJson
+
+/--
+error: cannot derive: the data of the field `x` may not come back if they are written and read; its type is
+  Option (Option Nat)
+`none` and a datum of the type inside may both be written as `null`, since there is no instance of `NeverNull` for
+  Option Nat
+-/
+#guard_msgs in
+deriving instance LawfulJson for Twofold
+
+structure Table (α : Type) where
+  rows : Array (Std.TreeMap String α)
+  deriving ToJson, FromJson
+
+/--
+error: cannot derive: the data of the field `rows` may not come back if they are written and read; its type is
+  Array (Std.TreeMap String α compare)
+A map comes back with the same members, but maybe as another tree.
+-/
+#guard_msgs in
+deriving instance LawfulJson for Table
+
+inductive Message where
+  | text (s : String)
+  | raw : Json → Message
+  deriving ToJson, FromJson
+
+/--
+error: cannot derive: the data of an argument of `JsonLib.ExamplePlain.Message.raw` may not come back if they are written and read; its type is
+  Json
+A tree comes back with the same value, but maybe with another order of the members.
+-/
+#guard_msgs in
+deriving instance LawfulJson for Message
+
+structure OnlyRead where
+  a : Nat
+  deriving FromJson
+
+/--
+error: the writer of `JsonLib.ExamplePlain.OnlyRead` is not derived: `deriving LawfulJson` is for types with `deriving ToJson, FromJson`
+-/
+#guard_msgs in
+deriving instance LawfulJson for OnlyRead
+
+/-! ## The form of Lean's core library
+
+Except for the order of members, which there is that of the names, and for numbers, what is written has the same form as with
+`Lean.ToJson`, where no names are given and `none` is not the exception described in `DerivingToJson.lean`. -/
+
+structure Node (α : Type) where
+  zero : α
+  a? : Option Nat
+  b : Option Nat
+  c? : Option Nat := none
+  deriving ToJson, Lean.ToJson
+
+inductive Shape where
+  | empty
+  | circle (radius : Nat) (label : Option String)
+  | square : Nat → Shape
+  | box : Nat → Shape → Shape
+  | group (parts : Array Shape)
+  deriving ToJson, Lean.ToJson
+
+/-- Core's tree of `x` has the value of `toJson x`. -/
+def asCore {α : Type} [ToJson α] [Lean.ToJson α] (x : α) : Bool :=
+  (Json.parse (Lean.toJson x).compress).toOption == some (toJson x)
+
+#guard asCore #[Shape.empty, .circle 1 none, .circle 2 (some "x"), .square 3, .box 1 (.square 2),
+  .group #[.empty, .group #[]]]
+#guard asCore #[({ zero := 1, a? := none, b := none } : Node Nat), { zero := 1, a? := some 2, b := some 3, c? := some 4 }]
 
 end JsonLib.ExamplePlain

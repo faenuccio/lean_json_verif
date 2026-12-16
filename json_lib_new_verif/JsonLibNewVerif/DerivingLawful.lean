@@ -185,11 +185,15 @@ def mkOk (info : Info) (w : Written) : TermElabM (Array Command) := do
     let stmt ← `(Ok z ($e : $T) ↔ jsonOk% z ($e : $T))
     let stmt ← if xs.isEmpty then pure stmt else `(∀ $xs*, $stmt)
     let intro_ ← if xs.isEmpty then `(tactic| skip) else `(tactic| intro $xs*)
-    `(@[simp] theorem $(okName info w c (decl := true)):ident $bs:bracketedBinder* {z : Option Nat} : $stmt := by
+    let prf ← `(by
         $intro_:tactic
         show $(w.ok) z $e ↔ _
         rewrite [$(w.ok):ident]
         exact Iff.rfl)
+    let name := okName info w c (decl := true)
+    if hasPrivatePart env info.indVal then
+      `(@[simp] private theorem $name:ident $bs:bracketedBinder* {z : Option Nat} : $stmt := $prf)
+    else `(@[simp] theorem $name:ident $bs:bracketedBinder* {z : Option Nat} : $stmt := $prf)
   let lemmas ← if info.isStructure && !info.recursive then
       let x := mkIdent `x
       pure #[← lemma_ info.indVal.name #[x] x]
