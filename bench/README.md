@@ -59,9 +59,9 @@ The generated inputs are about 2 MB each, made with a fixed seed. The files of t
 [yyjson_benchmark](https://github.com/ibireme/yyjson_benchmark). A rough run leaves some points out;
 `size_1GB` is generated when it is needed and deleted afterwards.
 
-On each point, the tasks that make sense: `validate`, `read` (into a generic tree), `read-typed`,
-`lookup` (one string, from the text), `write`, `write-indented`, `write-typed`, and `update` (read,
-replace one string, write). A library without a function for a task has an empty place in the tables.
+On each point, the tasks that make sense: `validate`, `read` (into a generic tree), `read-use` (read,
+then use every value), `read-typed`, `lookup` (one string, from the text), `write`, `write-indented`,
+`write-typed`, and `update` (read, replace one string, write). A library without a function for a task has an empty place in the tables.
 
 *Adversarial inputs* are a separate part: numbers with up to a million digits, enormous exponents, deep
 nesting, repeated names, names that collide in Lean's hash function, and texts that stop early.
@@ -77,17 +77,41 @@ computation harms nothing and is recorded as a result. The stack is 8 MiB, as us
 has 1 GiB by default, and has it here too, except for the adversarial inputs and the table of features, where
 all have 8 MiB.
 
-**The same work.** Every library gets the same bytes and starts from them: where a library wants a
+**Compare designs by `read-use`.** `read` does not touch what it read, so a library that puts work off, such as
+decoding strings or converting numbers, looks fast in it. `read-use` visits every value of the tree, has every name and
+string decoded and every number converted to the type in which the library lets one compute, and adds up the length and
+the last byte of each string and the bits of each number, so that nothing can be left out. The type is a 64-bit integer or
+floating-point number for most libraries, which also holds for those that keep numbers as text; `Int` and `Decimal` for
+`python-exact`; and the exact `JsonNumber` for ours and Lean core. Both tasks are measured, as their difference shows what was put off.
+
+**The same input.** Every library gets the same bytes and starts from them: where a library wants a
 decoded string, as ours and Lean core do today, decoding is inside the measured time. Reading includes freeing what was
 read. Written text is UTF-8 in memory. The throughput is always the size of the *input* divided by the time, also
-for writing, since the libraries write texts of different lengths.
+for writing, since the libraries write texts of different lengths; the report has a table of these.
+
+**Not the same work.** Most libraries round decimals to 64 bits, some keep numbers as text without converting them, and ours
+keeps them exactly. The report marks each result accordingly, and compares ours separately with the fastest library of each
+of the three kinds. The kind depends on the input: `twitter` has a single decimal and no integer beyond 64 bits, so there nearly all libraries do the same work.
 
 **Checked results.** In the first round each driver computes a digest of what it read, which is compared
-with Python's, and each written text is read by Python and compared with the input. Differences are
+with Python's, and each written text is read by Python and compared with the input, with exact numbers. The digest
+contains the numbers rounded to 64 bits, so it does not show that a library read them exactly; the text it writes does. Differences are
 in the report. This is done up to 20 MB.
 
 **Each library as its users have it.** Default modes; the modes that do more, or keep numbers exactly,
-are measured under names of their own (`rapidjson-strict`, `yyjson-raw`, ...). C, C++ and Rust are
+are measured under names of their own:
+
+| | |
+|---|---|
+| `simdjson-bigint` | keeps integers beyond 64 bits, as text; simdjson rejects them by default |
+| `yyjson-raw` | keeps every number as text |
+| `rapidjson-length` | gets the text with its length. The others get it with a zero at the end, for which RapidJSON scans strings 16 bytes at a time; its source says that this should be faster, but it is slower for some inputs, and a zero byte inside the text then counts as its end |
+| `rapidjson-strict` | rounds numbers to the nearest, and checks UTF-8; by default RapidJSON does neither |
+| `serde-roundtrip` | feature `float_roundtrip`: rounds to the nearest, which serde_json does not always do by default |
+| `serde-exact` | feature `arbitrary_precision`: keeps every number as text |
+| `python-exact` | reads decimals as `decimal.Decimal`; has no function to write them |
+
+ C, C++ and Rust are
 compiled with full optimisation for this processor; Lean as `lake build` does it, which is for any x86-64 processor.
 simdjson reads typed data and looks up members with its On-Demand interface, which does not check the parts it passes
 over, and keeps its memory between calls, as it recommends. For `lookup`, the others build their tree.

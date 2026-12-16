@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass
 
 from . import counters, machine
 from .build import CC, CXX, flags
-from .check import check_digests, check_output
+from .check import check_digests, check_output, number_kinds
 from .common import BUILD, CACHE, REFERENCES, REPOSITORY, RESULTS, driver_command, load, output, steps
 from .points import DIGEST_LIMIT, POINTS, SERIES, TASKS
 from .process import LEAN_STACK, STACK, measure
@@ -82,6 +82,7 @@ class Run:
                 "Rust": output("rustc", "--version"),
             },
             "counters": self.counting,
+            "numbers": {},  # the kinds of numbers in each point
         }
 
     def once(
@@ -147,6 +148,7 @@ class Run:
             file = point.prepare()
             size = file.stat().st_size
             pointer = point.resolve_pointer()
+            self.environment["numbers"][point.name] = number_kinds(file)
             checked = size <= DIGEST_LIMIT
             print(f"{point.name} ({size:,} bytes)", flush=True)
             finished = set()  # unsupported or failed: not measured again

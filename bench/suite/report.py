@@ -6,7 +6,8 @@ import math
 import statistics
 from collections import Counter
 
-from .common import BENCH, REFERENCES, run, steps
+from .check import EQUAL, NEAREST, ROUNDED, UNSEEN, WRONG
+from .common import BENCH, REFERENCES, holds, run, steps
 from .points import POINTS, SERIES, TASKS
 
 
@@ -40,10 +41,19 @@ def duration(nanoseconds):
     return f"{three(nanoseconds)} ns"
 
 
+# The tasks with a tree, where it matters how numbers are held.
+TREES = ("read", "read-use", "write", "write-indented", "update")
+
+
 class Summary:
     """The results of a run, put together over its rounds."""
 
-    def __init__(self, records):
+    def __init__(self, records, numbers):
+        # A kind that is less than one in a thousand of the numbers makes no difference to the work.
+        self.numbers = {
+            point: [kind for kind, count in kinds.items() if count * 1000 >= sum(kinds.values())]
+            for point, kinds in numbers.items()
+        }
         self.groups = {}
         for record in records:
             if "round" in record:
@@ -61,17 +71,61 @@ class Summary:
         return statistics.median(times) if times else None
 
     def spread(self, *key):
-        """The difference between the slowest and the fastest round, relative to the median."""
+        """The standard deviation between the rounds, relative to the mean."""
         times = self.times(key)
-        return (max(times) - min(times)) / statistics.median(times) if len(times) > 1 else None
+        return statistics.stdev(times) / statistics.mean(times) if len(times) > 1 else None
 
     def failure(self, *key):
         status = next((record["status"] for record in self.groups.get(key, []) if record["status"] != "ok"), None)
         return "" if status in (None, "unsupported") else status
 
+    def way(self, point, task, library):
+        """How the library holds the numbers of the point: "exact", "rounded" or "text"."""
+        return holds(library, self.numbers[point], task)
 
-def mark(spread):
-    return " ~" if spread and spread > 0.1 else ""
+    def imprecise(self, point, library):
+        """Whether the library rounded a number of the point to another than the nearest."""
+        return any(
+            record.get("check") == ROUNDED
+            for (place, task, name), group in self.groups.items()
+            if (place, name) == (point, library) and task in TREES
+            for record in group
+        )
+
+
+def cell(summary, size, point, task, library):
+    """Throughput, with the marks that the report explains."""
+    time, failure = summary.time(point, task, library), summary.failure(point, task, library)
+    if not time:
+        return failure
+    marks = [three(size / time * 1000)]
+    if task in TREES:
+        way = summary.way(point, task, library)
+        if way == "rounded":
+            marks.append("R" if summary.imprecise(point, library) else "r")
+        elif way == "text":
+            marks.append("t")
+    if (summary.spread(point, task, library) or 0) > 0.05:
+        marks.append("~")
+    if failure:
+        marks.append(f"(once {failure})")
+    return " ".join(marks)
+
+
+def fastest(summary, point, task, libraries, way=None):
+    """How many times faster than ours (the first library) the fastest of the others is, and its name."""
+    ours, *others = libraries
+    times = {
+        name: time
+        for name in others
+        if not name.startswith("ours") and (time := summary.time(point, task, name))
+        if way is None or summary.way(point, task, name) == way
+    }
+    mine = summary.time(point, task, ours)
+    if not times or not mine:
+        return ""
+    best = min(times, key=times.get)
+    return f"{three(mine / times[best])} {best}"
 
 
 def speed_tables(summary, records):
@@ -92,26 +146,44 @@ def speed_tables(summary, records):
         if not libraries:
             continue
         yield f"### `{task}`: {meaning}\n"
+        rows = [[point, *(cell(summary, size[point], point, task, name) for name in libraries)] for point in points]
+        yield table(["MB/s", *libraries], rows) + "\n"
+        if ours not in libraries:
+            continue
+        ways = {"exact": "exact", "rounded": "rounding", "text": "text"} if task in TREES else {None: "fastest"}
         rows = []
         for point in points:
-            row, times = [point], {}
-            for name in libraries:
-                times[name] = time = summary.time(point, task, name)
-                row.append(
-                    three(size[point] / time * 1000) + mark(summary.spread(point, task, name))
-                    if time
-                    else summary.failure(point, task, name)
-                )
-            others = [time for name, time in times.items() if time and not name.startswith("ours")]
-            mine, core = times.get(ours), times.get("lean-core")
-            if ours in libraries:
-                row.append(three(core / mine) if mine and core else "")
-                row.append(three(mine / min(others)) if mine and others else "")
-            rows.append(row)
-        header = ["MB/s", *libraries]
-        if ours in libraries:
-            header += ["ours : core", "best : ours"]
-        yield table(header, rows) + "\n"
+            mine, core = summary.time(point, task, ours), summary.time(point, task, "lean-core")
+            rows.append([point, three(core / mine) if mine and core else ""])
+            rows[-1] += [fastest(summary, point, task, [ours, *libraries], way) for way in ways]
+        yield table([f"`{task}`", "ours : core", *(f"{name} : ours" for name in ways.values())], rows) + "\n"
+
+
+def number_table(numbers):
+    kinds = {
+        "short": "integers of 64 bits, and decimals equal to a 64-bit number",
+        "long integers": "longer integers",
+        "decimals": "other decimals",
+    }
+    yield "### Numbers in each input (in its first 20 MB)\n"
+    rows = [[point, *(f"{found.get(kind, 0):,}" for kind in kinds)] for point, found in numbers.items() if found]
+    yield table(["", *kinds.values()], rows) + "\n"
+
+
+def size_tables(summary):
+    """The length of what each library writes, as the speed is in terms of the input."""
+    for task in ("write", "write-indented"):
+        rows = []
+        for point in POINTS:
+            row = [point.name]
+            for name in summary.libraries:
+                good = [r for r in summary.groups.get((point.name, task, name), []) if r["status"] == "ok"]
+                row.append(f"{good[0]['out_bytes'] / good[0]['bytes']:.2f}" if good else "")
+            if any(row[1:]):
+                rows.append(row)
+        if rows:
+            yield f"### Length of the output of `{task}`, for each byte of input\n"
+            yield table(["", *summary.libraries], rows) + "\n"
 
 
 def memory_table(summary):
@@ -211,20 +283,25 @@ def series_tables(records, libraries):
 def problems(summary, records):
     """What a reader must know before using the numbers."""
     checks = Counter()
-    wrong = {}
+    noted = {}
     for record in records:
-        if record.get("check"):
-            checks[record["check"].split(":")[0]] += 1
-            if record["check"] != "ok":
-                wrong.setdefault((record["library"], record["check"]), []).append(
-                    f"{record['point']} ({record['task']})"
-                )
-    yield f"* Results compared with Python's reading of the input: {checks['ok']} equal, {checks['numbers rounded']} with rounded numbers, {checks['WRONG']} wrong."
-    for (library, check), places in wrong.items():
+        if check := record.get("check"):
+            checks[check.split(":")[0]] += 1
+            place = f"{record['point']} ({record['task']})"
+            if check == ROUNDED or check.startswith(WRONG):
+                noted.setdefault((record["library"], check), []).append(place)
+            elif (
+                check == NEAREST
+                and record["task"] in ("write", "write-indented", "update")
+                and summary.way(record["point"], record["task"], record["library"]) != "rounded"
+            ):
+                noted.setdefault((record["library"], "DIGITS LOST, though it should keep them"), []).append(place)
+    yield f"* Texts written, compared with the input by exact numbers, and trees read, compared by numbers rounded to 64 bits: {checks[EQUAL]} texts equal; {checks[NEAREST]} texts and trees equal after rounding to the nearest; {checks[ROUNDED]} with numbers rounded otherwise; {checks[UNSEEN]} results of `read-use` equal, where numbers are not compared; {checks[WRONG]} wrong."
+    for (library, check), places in noted.items():
         yield f"  * {library}, {check}: {', '.join(dict.fromkeys(places))}"
     spreads = [spread for key in summary.groups if (spread := summary.spread(*key)) is not None]
     if spreads:
-        yield f"* Difference between rounds, relative to the median: {statistics.median(spreads):.1%} typically; more than 10 % for {sum(s > 0.1 for s in spreads)} of {len(spreads)} results."
+        yield f"* Standard deviation between rounds, relative to the mean: {statistics.median(spreads):.1%} typically; more than 5 % for {sum(s > 0.05 for s in spreads)} of {len(spreads)} results."
     throttled = sum(bool(record["machine"]["throttled"]) for record in records)
     sibling = sum("sibling busy" in record["disturbed"] for record in records)
     yield f"* Processes measured: {len(records)}; during {throttled} of them the processor was throttled, during {sibling} the sibling thread was busy."
@@ -236,9 +313,31 @@ def problems(summary, records):
         yield f"* Frequency while measuring: {min(speeds):.0f} to {max(speeds):.0f} MHz, median {statistics.median(speeds):.0f}. Temperature: {min(warm, default=0):.0f} to {max(warm, default=0):.0f} °C."
 
 
+SPEED = """In MB (10^6 bytes) of *input text* per second, for writing too. More is better. The libraries do not
+all do the same work, so the marks and the second table of each task keep them apart by what they do with numbers:
+
+* no mark: the numbers of this input are held exactly;
+* `r`: some are rounded, each to the nearest 64-bit floating-point number; `R`: rounded, and in this run not always to the nearest;
+* `t`: some are kept as text and not converted, work which is left to the user. In `read-use` they are converted, to 64 bits.
+
+`read` does not touch the result, so a library that leaves work for later looks fast in it; **compare designs
+by `read-use`**. Writing to a longer text is more work: see the lengths of the outputs below.
+
+In the second table, `ours : core` above 1 means that our library (the last step) is faster than Lean's.
+`exact : ours`, `rounding : ours` and `text : ours` say how many times faster than ours the fastest reference of that
+group is, and which it is. Where no number matters (`validate`, `lookup`) or the type decides (`read-typed`, `write-typed`)
+there is one column, `fastest : ours`.
+
+Kinds of numbers that are less than 1 in 1000 of those of the input are neglected for this: `twitter` contains a single decimal.
+
+`~`: the standard deviation between the rounds is over 5 %. An empty place: the library has no such function.
+Disturbed rounds are left out where there are others.
+"""
+
+
 def write_report(directory):
     environment, records = read_run(directory)
-    summary = Summary(records)
+    summary = Summary(records, environment["numbers"])
     plan, machine = environment["plan"], environment["machine"]
     title = "rough run, for orientation only" if plan["kind"] == "rough" else f"{plan['kind']} run"
     yield f"# Benchmark results: {environment['run']} ({title})\n"
@@ -246,6 +345,7 @@ def write_report(directory):
     yield f"* {machine['processor']}, {machine['memory_gb']} GB, {machine['system']}, Linux {machine['kernel']}; processor {machine['cpu']}."
     yield f"* Governor {machine['governor']}; turbo {'on' if machine['turbo'] else 'off'}; base frequency {machine['base_mhz']} MHz, highest {machine['max_mhz']} MHz."
     yield f"* {plan['rounds']} processes for each result, {plan['samples']} samples in each, of at least {plan['microseconds'] / 1000:g} ms; limits {plan['memory_gb']} GB and {plan['seconds']} s."
+    yield "* Stack: 8 MiB, but 1 GiB for the Lean programs, which is their default. For the adversarial inputs 8 MiB for all."
     yield f"* Cycles and instructions: {'counted' if environment['counters'] else 'not available (perf_event_paranoid is ' + str(machine['perf_event_paranoid']) + ')'}."
     yield "* " + "; ".join(environment["compilers"].values()) + "."
     yield from problems(summary, records)
@@ -263,8 +363,10 @@ def write_report(directory):
     )
     if summary.groups:
         yield "## Speed\n"
-        yield "In MB (10^6 bytes) of *input text* per second, for writing tasks too, so that all libraries are compared on the same work. More is better. `ours : core` above 1 means that our library (the last step) is faster than Lean's; `best : ours` is how many times faster the fastest reference is. An empty place: the library has no such function. `~`: the rounds differ by more than 10 %. Disturbed rounds are left out where there are others.\n"
+        yield SPEED
         yield from speed_tables(summary, [record for record in records if "round" in record])
+        yield from number_table(environment["numbers"])
+        yield from size_tables(summary)
         yield from memory_table(summary)
         yield from counter_tables(summary)
     if any("size" in record for record in records):

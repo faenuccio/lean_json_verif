@@ -1,5 +1,6 @@
-//! serde_json: `Value` for the generic tasks, derived types for the typed ones. Built twice: the
-//! second time with the feature `arbitrary_precision`, which keeps every number as text.
+//! serde_json: `Value` for the generic tasks, derived types for the typed ones. Built three
+//! times: as it is, with the feature `float_roundtrip`, which rounds decimals to the nearest number, and with
+//! `arbitrary_precision`, which keeps every number as text.
 //! See ../README.md for the protocol.
 
 use serde::de::{DeserializeOwned, IgnoredAny};
@@ -70,6 +71,9 @@ impl Digest {
         self.shape += 7;
         self.strings = self.strings.wrapping_add(hash(text));
     }
+    fn text(&self) -> String {
+        format!("{:x}:{:x}:{:x}:{:x}", self.shape, self.names, self.strings, self.numbers)
+    }
     fn tree(&mut self, value: &Value) {
         match value {
             Value::Null => self.shape += 1,
@@ -89,6 +93,56 @@ impl Digest {
             }
         }
     }
+}
+
+/// What `read-use` does with every value: as little as possible, but enough that it must be there.
+#[derive(Default)]
+struct Use {
+    values: u64,
+    names: u64,
+    strings: u64,
+    numbers: u64,
+}
+
+fn touch(text: &str) -> u64 {
+    text.as_bytes().last().map_or(0, |last| text.len() as u64 + u64::from(*last))
+}
+
+impl Use {
+    fn tree(&mut self, value: &Value) {
+        self.values += 1;
+        match value {
+            Value::Null => (),
+            Value::Bool(value) => self.numbers = self.numbers.wrapping_add(u64::from(*value)),
+            Value::Number(value) => {
+                let bits = (value.as_u64())
+                    .or_else(|| value.as_i64().map(|integer| integer as u64))
+                    .unwrap_or_else(|| value.as_f64().unwrap_or(f64::NAN).to_bits());
+                self.numbers = self.numbers.wrapping_add(bits);
+            }
+            Value::String(text) => self.strings += touch(text),
+            Value::Array(elements) => elements.iter().for_each(|element| self.tree(element)),
+            Value::Object(members) => {
+                for (name, member) in members {
+                    self.names += touch(name);
+                    self.tree(member);
+                }
+            }
+        }
+    }
+    /// Without the sum of the numbers, whose meaning depends on the type of number of the library.
+    fn text(&self) -> String {
+        format!("{:x}:{:x}:{:x}:0", self.values, self.names, self.strings)
+    }
+}
+
+/// Read every document and use every value.
+fn use_all(documents: &[&[u8]]) -> Result<Use, Failure> {
+    let mut sum = Use::default();
+    for document in documents {
+        sum.tree(&parse(document)?);
+    }
+    Ok(sum)
 }
 
 trait Typed: Serialize + DeserializeOwned {
@@ -135,7 +189,7 @@ type Call<'a> = Box<dyn FnMut() -> Result<usize, Failure> + 'a>;
 
 struct Task<'a> {
     call: Call<'a>,
-    digest: Option<Box<dyn Fn(&mut Digest) -> Result<(), Failure> + 'a>>,
+    digest: Option<Box<dyn Fn() -> Result<String, Failure> + 'a>>,
     output: Option<Box<dyn Fn(usize) -> Result<Vec<u8>, Failure> + 'a>>,
 }
 
@@ -169,11 +223,12 @@ fn reading<'a, T>(
             }
             Ok(0)
         }),
-        digest: Some(Box::new(move |sum| {
+        digest: Some(Box::new(move || {
+            let mut sum = Digest::default();
             for document in documents {
-                digest(&again(document)?, sum);
+                digest(&again(document)?, &mut sum);
             }
-            Ok(())
+            Ok(sum.text())
         })),
         output: None,
     }
@@ -217,6 +272,14 @@ fn make_task<'a>(
             ..reading(documents, |document| Ok(serde_json::from_slice::<IgnoredAny>(document)?), |_, _| ())
         },
         ("read", _) => reading(documents, parse, |tree, sum| sum.tree(tree)),
+        ("read-use", _) => Task {
+            call: Box::new(move || {
+                black_box(use_all(documents)?);
+                Ok(0)
+            }),
+            digest: Some(Box::new(move || Ok(use_all(documents)?.text()))),
+            output: None,
+        },
         ("lookup", _) => reading(documents, move |document| find(document, pointer), |text, sum| sum.string(text)),
         ("update", _) => writing(count, move |i| change(documents[i], pointer)),
         ("write" | "write-indented", _) => {
@@ -300,9 +363,7 @@ fn measure(mut task: Task, mut samples: u64, least: f64, want_digest: bool, targ
         report.times.push(time(&mut task.call, report.batch) / report.batch as f64);
     }
     if report.status == "ok" && want_digest && let Some(digest) = task.digest {
-        let mut sum = Digest::default();
-        digest(&mut sum)?;
-        report.digest = format!("{:x}:{:x}:{:x}:{:x}", sum.shape, sum.names, sum.strings, sum.numbers);
+        report.digest = digest()?;
     }
     if report.status == "ok" && target != "-" && let Some(output) = task.output {
         let mut text = Vec::new();

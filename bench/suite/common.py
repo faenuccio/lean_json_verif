@@ -38,14 +38,47 @@ REFERENCES = {
     "yyjson": "yyjson",
     "yyjson-raw": "yyjson",  # keeps every number as text
     "rapidjson": "rapidjson",
+    "rapidjson-length": "rapidjson",  # the text given with its length instead of a zero at its end
     "rapidjson-strict": "rapidjson",  # correct rounding and UTF-8 validation
     "nlohmann": "nlohmann",
     "serde": "serde",
-    "serde-exact": "serde-exact",  # the feature `arbitrary_precision`
+    "serde-roundtrip": "serde-roundtrip",  # the feature `float_roundtrip`: correct rounding
+    "serde-exact": "serde-exact",  # the feature `arbitrary_precision`: keeps every number as text
     "python": "python",
     "python-exact": "python",  # reads decimals as `decimal.Decimal`
     "lean-core": "lean-core",
 }
+
+# What the tree of a library holds for each kind of number: short ones (integers of 64 bits, and decimals
+# like 0.5 that a 64-bit floating-point number is equal to), longer integers, and all other decimals.
+# Libraries that are not here hold all numbers exactly.
+ROUNDING = {"short": "exact", "long integers": "rounded", "decimals": "rounded"}
+TEXT = {"short": "text", "long integers": "text", "decimals": "text"}
+NUMBERS = {
+    "simdjson": ROUNDING,
+    "simdjson-bigint": ROUNDING | {"long integers": "text"},
+    "yyjson": ROUNDING,
+    "yyjson-raw": TEXT,
+    "rapidjson": ROUNDING,
+    "rapidjson-length": ROUNDING,
+    "rapidjson-strict": ROUNDING,
+    "nlohmann": ROUNDING,
+    "serde": ROUNDING,
+    "serde-roundtrip": ROUNDING,
+    "serde-exact": TEXT,
+    "python": ROUNDING | {"long integers": "exact"},
+}
+
+
+def holds(library, kinds, task):
+    """How a library holds numbers of these kinds in the tree of a task: "exact", "rounded" or "text"
+    (kept as it stands, not converted)."""
+    if library not in NUMBERS:
+        return "exact"
+    found = {NUMBERS[library][kind] for kind in kinds}
+    if task == "read-use" and "text" in found:  # now converted: to 64 bits
+        return "exact" if set(kinds) == {"short"} else "rounded"
+    return next((way for way in ("rounded", "text") if way in found), "exact")
 
 
 @dataclass(frozen=True)

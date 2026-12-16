@@ -6,6 +6,7 @@ publish = false
 
 [features]
 exact = ["serde_json/arbitrary_precision"]
+roundtrip = ["serde_json/float_roundtrip"]
 
 [dependencies]
 serde = { version = "=1.0.230", features = ["derive"] }

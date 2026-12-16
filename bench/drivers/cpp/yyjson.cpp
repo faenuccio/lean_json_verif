@@ -155,8 +155,8 @@ struct Driver {
     return {text, size};
   }
 
-  void digest(const Tree& tree, Digest& sum) { digest(yyjson_doc_get_root(tree.get()), sum); }
-  void digest(yyjson_val* value, Digest& sum) {
+  template <class Visitor> void visit(const Tree& tree, Visitor& sum) { visit(yyjson_doc_get_root(tree.get()), sum); }
+  template <class Visitor> void visit(yyjson_val* value, Visitor& sum) {
     size_t i, count;
     yyjson_val *name, *item;
     switch (yyjson_get_type(value)) {
@@ -165,11 +165,11 @@ struct Driver {
       case YYJSON_TYPE_STR: sum.string(string(value)); break;
       case YYJSON_TYPE_ARR:
         sum.array();
-        yyjson_arr_foreach(value, i, count, item) digest(item, sum);
+        yyjson_arr_foreach(value, i, count, item) visit(item, sum);
         break;
       case YYJSON_TYPE_OBJ:
         sum.object();
-        yyjson_obj_foreach(value, i, count, name, item) { sum.name(string(name)); digest(item, sum); }
+        yyjson_obj_foreach(value, i, count, name, item) { sum.name(string(name)); visit(item, sum); }
         break;
       default: sum.number(number(value));
     }
@@ -185,7 +185,7 @@ struct RawDriver {
   Text write(const Tree& tree, bool indented) { return driver.write(tree, indented); }
   std::string lookup(std::string_view text, const std::string& pointer) { return driver.lookup(text, pointer); }
   Text update(std::string_view text, const std::string& pointer, std::string_view value) { return driver.update(text, pointer, value); }
-  void digest(const Tree& tree, Digest& sum) { driver.digest(tree, sum); }
+  template <class Visitor> void visit(const Tree& tree, Visitor& sum) { driver.visit(tree, sum); }
 };
 
 int main(int argc, char** argv) {

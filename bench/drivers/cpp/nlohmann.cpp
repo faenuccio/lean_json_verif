@@ -37,18 +37,18 @@ struct Driver {
   template <class T> T read_typed(std::string_view text) { return json::parse(text).get<T>(); }
   template <class T> std::string write_typed(const T& value) { return json(value).dump(); }
 
-  void digest(const Tree& tree, Digest& sum) {
+  template <class Visitor> void visit(const Tree& tree, Visitor& sum) {
     switch (tree.type()) {
       case json::value_t::null: sum.null(); break;
       case json::value_t::boolean: sum.boolean(tree.get<bool>()); break;
       case json::value_t::string: sum.string(tree.get_ref<const std::string&>()); break;
       case json::value_t::array:
         sum.array();
-        for (auto& element : tree) digest(element, sum);
+        for (auto& element : tree) visit(element, sum);
         break;
       case json::value_t::object:
         sum.object();
-        for (auto& [name, value] : tree.items()) { sum.name(name); digest(value, sum); }
+        for (auto& [name, value] : tree.items()) { sum.name(name); visit(value, sum); }
         break;
       default: sum.number(tree.get<double>());
     }

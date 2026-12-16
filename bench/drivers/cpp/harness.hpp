@@ -4,7 +4,7 @@
 //
 //   Tree read(std::string_view)                  throws if the text is rejected
 //   void keep_trees()                            called before reading trees that are to be kept
-//   void digest(Tree&, Digest&)
+//   void visit(Tree&, Visitor&)                  a template: tell the visitor (Digest or Use) every value
 //   bool validate(std::string_view)
 //   Text write(Tree&, bool indented)             Text has data() and size()
 //   std::string lookup(std::string_view, const std::string& pointer)
@@ -31,6 +31,13 @@
 
 #include "schema.hpp"
 
+inline std::string hexadecimal(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
+  char buffer[80];
+  std::snprintf(buffer, sizeof buffer, "%llx:%llx:%llx:%llx", (unsigned long long)a, (unsigned long long)b,
+                (unsigned long long)c, (unsigned long long)d);
+  return buffer;
+}
+
 struct Digest {
   static constexpr uint64_t prime = 4294967291;
   uint64_t shape = 0, names = 0, strings = 0, numbers = 0;
@@ -51,12 +58,23 @@ struct Digest {
   void array() { shape += 11; }
   void object() { shape += 13; }
   void name(std::string_view text) { names += hash(text); }
-  std::string text() const {
-    char buffer[80];
-    std::snprintf(buffer, sizeof buffer, "%llx:%llx:%llx:%llx", (unsigned long long)shape,
-                  (unsigned long long)names, (unsigned long long)strings, (unsigned long long)numbers);
-    return buffer;
-  }
+  std::string text() const { return hexadecimal(shape, names, strings, numbers); }
+};
+
+// What `read-use` does with every value: as little as possible, but enough that it must be there.
+struct Use {
+  uint64_t values = 0, names = 0, strings = 0, numbers = 0;
+
+  static uint64_t touch(std::string_view text) { return text.empty() ? 0 : text.size() + (unsigned char)text.back(); }
+  void null() { values++; }
+  void boolean(bool value) { values++; numbers += value; }
+  void number(double value) { values++; numbers += std::bit_cast<uint64_t>(value); }
+  void string(std::string_view text) { values++; strings += touch(text); }
+  void array() { values++; }
+  void object() { values++; }
+  void name(std::string_view text) { names += touch(text); }
+  // The sum of the numbers is left out: its meaning depends on the type of number of the library.
+  std::string text() const { return hexadecimal(values, names, strings, 0); }
 };
 
 inline void digest_typed(const Record& record, Digest& digest) {
@@ -95,6 +113,7 @@ struct Task {
   std::function<size_t()> call;                // one call on every document; the size of the output
   std::function<void(Digest&)> digest;         // the digest of the result, if it is a value
   std::function<std::string(size_t)> output;   // the text written for one document, if it is a text
+  std::function<std::string()> sums = {};      // the sums of `read-use`, which stand for its digest
 };
 
 template <class Driver, class T>
@@ -130,9 +149,17 @@ Task make_task(Driver& driver, const std::string& task, const std::vector<std::s
               return size_t(0);
             },
             [&](Digest& digest) {
-              for (auto document : documents) { auto tree = driver.read(document); driver.digest(tree, digest); }
+              for (auto document : documents) { auto tree = driver.read(document); driver.visit(tree, digest); }
             },
             {}};
+  }
+  if (task == "read-use") {
+    auto use = [&] {
+      Use sum;
+      for (auto document : documents) { auto tree = driver.read(document); driver.visit(tree, sum); }
+      return sum;
+    };
+    return {[use] { Use sum = use(); keep(sum); return size_t(0); }, {}, {}, [use] { return use().text(); }};
   }
   if (task == "validate") {
     if constexpr (requires { driver.validate(std::string_view()); })
@@ -190,7 +217,7 @@ Task make_task(Driver& driver, const std::string& task, const std::vector<std::s
   return {};
 }
 
-// `padding` is the number of readable bytes that the library wants after the text.
+// Every document is followed by a zero byte, as some libraries want. `padding` is the number of readable bytes that the library wants after the text.
 template <class Driver> int run(int argc, char** argv, size_t padding = 0) {
   if (argc != 11) { std::fprintf(stderr, "expected 10 arguments, see drivers/README.md\n"); return 2; }
   const std::string library = argv[1], name = argv[2], file = argv[3], schema = argv[5], pointer = argv[6], target = argv[10];
@@ -211,6 +238,7 @@ template <class Driver> int run(int argc, char** argv, size_t padding = 0) {
     std::string_view rest(content);
     while (!rest.empty()) {
       size_t end = rest.find('\n');
+      if (end != rest.npos) content[rest.data() - content.data() + end] = '\0';
       documents.push_back(rest.substr(0, end));
       rest.remove_prefix(end + 1);
     }
@@ -266,6 +294,7 @@ template <class Driver> int run(int argc, char** argv, size_t padding = 0) {
       }
       for (long i = 0; i < samples; i++) times.push_back(time(task, batch) / batch);
       if (status == "ok" && want_digest && task.digest) { Digest sum; task.digest(sum); digest = sum.text(); }
+      if (status == "ok" && want_digest && task.sums) digest = task.sums();
       if (status == "ok" && target != "-" && task.output) {
         std::ofstream output(target, std::ios::binary);
         for (size_t i = 0; i < documents.size(); i++) output << task.output(i) << '\n';

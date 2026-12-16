@@ -74,6 +74,37 @@ def render (d : Digest) : String :=
 
 end Digest
 
+/-- What the task `read-use` does with every value: as little as possible, but enough that it must be
+there. A number must be in the type that a user of the library computes with. -/
+structure Use where
+  values : UInt64 := 0
+  names : UInt64 := 0
+  strings : UInt64 := 0
+  numbers : UInt64 := 0
+
+namespace Use
+
+@[inline] def touch (text : String) : UInt64 :=
+  if h : 0 < text.utf8ByteSize then
+    text.utf8ByteSize.toUInt64 + (text.getUTF8Byte ⟨text.utf8ByteSize - 1⟩ (Nat.sub_one_lt_of_lt h)).toUInt64
+  else 0
+
+/-- A value without content: null, an array or an object. -/
+@[inline] def value (u : Use) : Use := { u with values := u.values + 1 }
+@[inline] def bool (u : Use) (value : Bool) : Use :=
+  { u with values := u.values + 1, numbers := u.numbers + value.toUInt64 }
+@[inline] def name (u : Use) (text : String) : Use := { u with names := u.names + touch text }
+@[inline] def string (u : Use) (text : String) : Use :=
+  { u with values := u.values + 1, strings := u.strings + touch text }
+/-- An exact number `m * 10 ^ e`. -/
+@[inline] def decimal (u : Use) (m e : Int) : Use :=
+  { u with values := u.values + 1, numbers := u.numbers + m.natAbs.toUInt64 + e.natAbs.toUInt64 }
+
+/-- Without the sum of the numbers, whose meaning depends on the type of number of the library. -/
+def render (u : Use) : String := ({ shape := u.values, names := u.names, strings := u.strings } : Digest).render
+
+end Use
+
 /-! ## What an adapter provides -/
 
 /-- Reading and writing of a type. -/
@@ -93,6 +124,8 @@ structure Library (J : Type) where
   /-- Read, replace the string at a place, write. -/
   update : ByteArray → List String → (value : String) → Except String String
   digest : J → Digest → Digest
+  /-- Visit every value, with every string decoded and every number converted. -/
+  use : J → Use → Use
   records : Typed (Array Record)
   record : Typed Record
   canada : Typed Canada
@@ -103,7 +136,7 @@ structure Task where
   /-- One call on every document gives the size of the output. The argument is not used: it only keeps
   the compiler from seeing that all the calls are the same. -/
   call : Nat → Except String Nat
-  digest : Option (Unit → Except String Digest) := none
+  digest : Option (Unit → Except String String) := none
   /-- The text written for document `i`. -/
   output : Option (Nat → Except String String) := none
 
@@ -114,13 +147,22 @@ structure Task where
     for document in documents do
       if let .error message := read document then return .error message
     return .ok 0
-  digest := some fun _ => documents.foldlM (fun d document => return digest (← read document) d) {}
+  digest := some fun _ => return (← documents.foldlM (fun d document => return digest (← read document) d) {}).render
 
 /-- A task that writes a text for each item. -/
 @[specialize] def writing {α} [Inhabited α] (items : Array α) (write : α → Except String String) :
     Task where
   call _ := items.foldlM (fun size item => return size + (← write item).utf8ByteSize) 0
   output := some fun i => write items[i]!
+
+/-- Read every document and use every value. -/
+@[specialize] def useAll {J} (library : Library J) (documents : Array ByteArray) : Except String Use := Id.run do
+  let mut u : Use := {}
+  for document in documents do
+    match library.read document with
+    | .ok tree => u := library.use tree u
+    | .error message => return .error message
+  return .ok u
 
 def Digest.record (r : Record) (d : Digest) : Digest :=
   let d := (d.object.number r.id.toFloat).string r.name
@@ -153,6 +195,10 @@ def makeTask {J} [Inhabited J] (library : Library J) (task : String) (documents 
     return library.validate.map fun validate =>
       { call := fun _ => if documents.all validate then .ok 0 else .error "not valid" }
   | "read" => return some (reading documents library.read library.digest)
+  | "read-use" =>
+    return some {
+      call := fun _ => (useAll library documents).map (·.numbers.toNat)
+      digest := some fun _ => (useAll library documents).map Use.render }
   | "write" => return some (writing (← documents.mapM library.read) fun tree => .ok (library.write tree))
   | "write-indented" =>
     return some (writing (← documents.mapM library.read) fun tree => .ok (library.writeIndented tree))
@@ -223,7 +269,7 @@ def measure (task : Task) (samples least : Nat) (wantDigest : Bool) (target : St
   if status == "ok" then
     if wantDigest then
       if let some compute := task.digest then
-        digest := (← IO.ofExcept (compute ())).render
+        digest ← IO.ofExcept (compute ())
     if target != "-" then
       if let some output := task.output then
         IO.FS.withFile target .write fun file => do

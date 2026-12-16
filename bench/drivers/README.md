@@ -10,7 +10,7 @@ driver LIBRARY TASK FILE DOCUMENTS SCHEMA POINTER SAMPLES MICROSECONDS DIGEST OU
 | Argument | Meaning |
 |---|---|
 | `LIBRARY` | the library and its mode, as `yyjson-raw` |
-| `TASK` | `validate`, `read`, `read-typed`, `lookup`, `write`, `write-indented`, `write-typed`, `update` |
+| `TASK` | `validate`, `read`, `read-use`, `read-typed`, `lookup`, `write`, `write-indented`, `write-typed`, `update` |
 | `FILE` | the input |
 | `DOCUMENTS` | `one`, or `lines` when each line of the file is a document |
 | `SCHEMA` | `records`, `record`, `canada` or `-`: the type for the typed tasks |
@@ -24,7 +24,7 @@ sample), `first_ns` (the first call), `samples_ns` (nanoseconds per call in each
 `rss_before_kb` and `rss_peak_kb` (resident memory before the first call, and its peak during that
 call) and `digest`.
 
-Reading the file, making the tree or typed value that a writing task writes, and the digest are
+Every document in memory is followed by a zero byte, for the libraries that want one. Reading the file, making the tree or typed value that a writing task writes, and the digest are
 outside the timed part. If the first call takes more than 2 seconds there are at most 3 samples; more
 than 10 seconds, none, and the first call stands for them.
 
@@ -35,5 +35,8 @@ the order of members does not matter:
 2. over the names, and 3. over the strings: `hash + length`, where `hash` is the text read as a number in base
    256, modulo the prime 4294967291;
 4. over the numbers: the square of (the bits of the nearest 64-bit floating-point number, modulo the same prime).
+
+For `read-use` the digest is what the task itself computes: the number of values, the sums over names and over strings of
+the length in bytes plus the last byte, and 0 in place of the numbers, as these have another type in each library.
 
 For `lookup` only the string found counts; for `read-typed`, the fields of the typed value.

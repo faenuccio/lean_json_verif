@@ -2,7 +2,33 @@
 
 import json
 import math
+import re
 from collections import Counter
+from decimal import Decimal
+
+EQUAL = "equal"
+NEAREST = "equal after rounding to 64 bits"  # every number is the same once it is rounded to the nearest double
+ROUNDED = "rounded otherwise"  # some number is not even the nearest double
+UNSEEN = "equal, numbers not compared"
+WRONG = "WRONG"
+WORDS = (WRONG, ROUNDED, NEAREST, EQUAL)
+STRING = re.compile(rb'"(?:[^"\\]|\\.)*(?:"|$)', re.DOTALL)
+NUMBER = re.compile(rb"-?\d+(\.\d+)?([eE][+-]?\d+)?")
+
+
+def number_kinds(file):
+    """How many numbers of each kind the first 20 MB of a file contain; the kinds are those of `common.NUMBERS`."""
+    with open(file, "rb") as source:
+        text = STRING.sub(b"", source.read(20_000_000))
+    kinds = Counter()
+    for number in NUMBER.finditer(text):
+        if number[1] or number[2]:
+            value = number[0].decode()
+            kinds["short" if Decimal(as_float(value)) == Decimal(value) else "decimals"] += 1
+        else:
+            fits = len(number[0]) <= 20 and -(2**63) <= int(number[0]) < 2**64
+            kinds["short" if fits else "long integers"] += 1
+    return kinds
 
 
 def as_float(number):
@@ -13,34 +39,31 @@ def as_float(number):
 
 
 def same(expected, found):
-    """2 if the values are equal, 1 if only numbers differ, by rounding, 0 otherwise."""
-    if type(expected) in (int, float) and type(found) in (int, float):
-        # An exact library may write 1e300 as an integer, which Python does not round.
-        if expected == found or (isinstance(expected, float) and as_float(found) == expected):
-            return 2
-        return int(math.isclose(expected, found, rel_tol=1e-14))
+    """How equal two values are, as an index of WORDS. Numbers are read exactly, as `int` or `Decimal`."""
+    if type(expected) in (int, Decimal) and type(found) in (int, Decimal):
+        if expected == found:
+            return 3
+        expected, found = as_float(expected), as_float(found)
+        return 2 if expected == found else int(math.isclose(expected, found, rel_tol=1e-14))
     if type(expected) is not type(found):
         return 0
     if isinstance(expected, list):
         if len(expected) != len(found):
             return 0
-        return min(map(same, expected, found), default=2)
+        return min(map(same, expected, found), default=3)
     if isinstance(expected, dict):
         if expected.keys() != found.keys():
             return 0
-        return min((same(value, found[name]) for name, value in expected.items()), default=2)
-    return 2 if expected == found else 0
-
-
-WORDS = {2: "ok", 1: "numbers rounded", 0: "WRONG"}
+        return min((same(value, found[name]) for name, value in expected.items()), default=3)
+    return 3 if expected == found else 0
 
 
 def load(file, lines):
     """The document in a file, or with `lines` the list of the documents, which may themselves be indented."""
     text = file.read_text()
     if not lines:
-        return json.loads(text)
-    decoder, documents, place = json.JSONDecoder(), [], 0
+        return json.loads(text, parse_float=Decimal)
+    decoder, documents, place = json.JSONDecoder(parse_float=Decimal), [], 0
     while place < len(text):
         document, place = decoder.raw_decode(text, place)
         documents.append(document)
@@ -60,19 +83,20 @@ def changed(tree, pointer):
 
 
 def check_output(file, point, task, pointer):
-    """Compare a written text with the input, both read by Python."""
+    """Compare a written text with the input, both read by Python with exact numbers."""
     expected = load(point.file, point.lines)
     if task == "update":
         expected = [changed(tree, pointer) for tree in expected] if point.lines else changed(expected, pointer)
     try:
         found = load(file, point.lines)
     except ValueError as error:
-        return f"WRONG: {error}"[:150]
-    return "ok" if expected == found else WORDS[same(expected, found)]
+        return f"{WRONG}: {error}"[:150]
+    return EQUAL if expected == found else WORDS[same(expected, found)]
 
 
 def check_digests(records):
-    """Compare the digests of each point and task with Python's, or with the most frequent one."""
+    """Compare the digests of each point and task with Python's, or with the most frequent one. They
+    contain the numbers rounded to 64 bits, or for `read-use` not at all."""
     groups = {}
     for record in records:
         if record.get("digest"):
@@ -82,7 +106,7 @@ def check_digests(records):
         reference = reference or Counter(r["digest"] for r in group).most_common(1)[0][0]
         for record in group:
             if record["digest"] == reference:
-                record["check"] = "ok"
+                record["check"] = UNSEEN if record["task"] == "read-use" else NEAREST
             else:
                 rest = record["digest"].split(":")[:3] == reference.split(":")[:3]
-                record["check"] = "numbers rounded" if rest else "WRONG"
+                record["check"] = ROUNDED if rest else WRONG
