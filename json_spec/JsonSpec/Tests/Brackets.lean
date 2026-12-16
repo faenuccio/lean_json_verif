@@ -78,9 +78,8 @@ theorem not_isJsonText_of_checkValue {cs : List Char} (h : ∀ fuel, checkValue 
   rw [← isSome_check_iff, check, h]
   exact Bool.false_ne_true
 
-/-- After `[`, the checker refuses what it refuses as a value, unless `]` follows. (`simp` finds the unnamed
-hypothesis where it has to exclude `]`.) -/
-theorem checkValue_openArray {cs : List Char} (_ : ∀ cs', skipWs cs ≠ ']' :: cs')
+/-- After `[`, the checker refuses what it refuses as a value, unless `]` follows. (`simp` finds `hclose` by itself.) -/
+theorem checkValue_openArray {cs : List Char} (hclose : ∀ cs', skipWs cs ≠ ']' :: cs')
     (h : ∀ fuel, checkValue .none fuel cs = none) : ∀ fuel, checkValue .none fuel ('[' :: cs) = none
   | 0 => rfl
   | 1 => by simp [checkValue_succ_array, checkElements]
@@ -94,10 +93,9 @@ theorem checkValue_openMember {cs : List Char} (h : ∀ fuel, checkValue .none f
   | fuel + 2 => by simp [checkValue_succ_object, checkMembers, checkString, skipWs, IsWs, h]
 
 theorem checkValue_openArrays : ∀ n fuel, checkValue .none fuel (List.replicate n '[') = none
-  | _, 0 => rfl
+  | 0, 0 => rfl
   | 0, _ + 1 => rfl
-  | 1, fuel => checkValue_openArray (fun _ h => by cases h) (checkValue_openArrays 0) fuel
-  | n + 2, fuel => checkValue_openArray (fun _ h => by cases h) (checkValue_openArrays (n + 1)) fuel
+  | n + 1, fuel => checkValue_openArray (fun _ h => by cases n <;> cases h) (checkValue_openArrays n) fuel
 
 /-- Opening brackets alone are not a JSON text, however many there are. -/
 theorem not_isJsonBytes_openArrays (n : Nat) : ¬ IsJsonBytes (List.replicate n 0x5B) := by

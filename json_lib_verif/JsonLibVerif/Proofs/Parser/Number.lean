@@ -493,6 +493,7 @@ theorem numWithDecimals_complete {neg : Bool} {int fracPart frac after : List Ch
   unfold numWithDecimals
   rcases hfrac with ⟨rfl, rfl⟩ | ⟨rfl, hne, hdig⟩
   · have hn := nat_complete hint hafter
+    -- Here and below, `clear` removes what has been used: `simp_all` would try these hypotheses in every goal again.
     clear hafter
     cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append, List.append_nil] <;>
       vcgen (errorOnMissingSpec := false) [hn] <;>
@@ -625,7 +626,6 @@ theorem exponent_complete (value : JsonLib.JsonNumber) {expPart after : List Cha
           r =
             applyExp value exp⦄ := by
   have hafter' : ∀ c, after.head? = some c → ¬ IsDigit c := fun c hc => (hafter c hc).1
-  -- In each case `clear` removes what has been used: `simp_all` would try these hypotheses in every goal again.
   unfold exponent
   rcases hexp with ⟨rfl, rfl⟩ | hE
   · vcgen (errorOnMissingSpec := false)
