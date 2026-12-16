@@ -18,7 +18,9 @@ public import JsonLibNew.Write
 public import JsonLibNew.FromJson
 public import JsonLibNew.Fields
 public import JsonLibNew.Deriving
+public import JsonLibNew.DerivingToJson
 public import JsonLibNew.Internal.Append
 public import JsonLibNew.ToJson
+public import JsonLibNew.Internal.Object
 public import JsonLibNew.Fixed
 public import JsonLibNew.Canonical

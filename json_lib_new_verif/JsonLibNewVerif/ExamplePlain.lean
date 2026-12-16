@@ -33,7 +33,7 @@ private structure Hidden where
 /-! ## What deriving refuses -/
 
 /--
-error: cannot derive a reader: the field `pos` is a proof
+error: cannot derive: the field `pos` is a proof
 -/
 #guard_msgs in
 structure Proof where
@@ -42,7 +42,7 @@ structure Proof where
   deriving FromJson
 
 /--
-error: cannot derive a reader: the type of the field `v` depends on another part
+error: cannot derive: the type of the field `v` depends on another part
   Fin x.n
 -/
 #guard_msgs in
@@ -52,7 +52,7 @@ structure Dependent where
   deriving FromJson
 
 /--
-error: cannot derive a reader: the type of the field `α` is not in `Type`
+error: cannot derive: the type of the field `α` is not in `Type`
   Type
 -/
 #guard_msgs in
@@ -72,7 +72,7 @@ structure NoReader where
   deriving FromJson
 
 /--
-error: cannot derive a reader for `JsonLib.ExamplePlain.Twice`: two of its parts have the name "b" in JSON
+error: cannot derive for `JsonLib.ExamplePlain.Twice`: two of its parts have the name "b" in JSON
 -/
 #guard_msgs in
 @[json_names a => "b"] structure Twice where
@@ -110,7 +110,7 @@ error: `json_names` on `JsonLib.ExamplePlain.NamedTwice` names `a` twice
 /-! The question mark at the end of a name is left out, also when the fields come from different structures. -/
 
 /--
-error: cannot derive a reader for `JsonLib.ExamplePlain.Question`: two of its parts have the name "a" in JSON
+error: cannot derive for `JsonLib.ExamplePlain.Question`: two of its parts have the name "a" in JSON
 -/
 #guard_msgs in
 structure Question where
@@ -122,7 +122,7 @@ structure Asked where
   a? : Option Nat
 
 /--
-error: cannot derive a reader for `JsonLib.ExamplePlain.Question'`: two of its parts have the name "a" in JSON
+error: cannot derive for `JsonLib.ExamplePlain.Question'`: two of its parts have the name "a" in JSON
 -/
 #guard_msgs in
 structure Question' extends Asked where
@@ -130,7 +130,7 @@ structure Question' extends Asked where
   deriving FromJson
 
 /--
-error: cannot derive a reader for `JsonLib.ExamplePlain.Clash`: two of its parts have the name "b" in JSON
+error: cannot derive for `JsonLib.ExamplePlain.Clash`: two of its parts have the name "b" in JSON
 -/
 #guard_msgs in
 @[json_names a => "b"] inductive Clash where
@@ -139,7 +139,7 @@ error: cannot derive a reader for `JsonLib.ExamplePlain.Clash`: two of its parts
   deriving FromJson
 
 /--
-error: cannot derive a reader: `JsonLib.ExamplePlain.Nothing` has no constructors
+error: cannot derive: `JsonLib.ExamplePlain.Nothing` has no constructors
 -/
 #guard_msgs in
 inductive Nothing where
@@ -150,7 +150,7 @@ structure Base where
   b : Nat := a
 
 /--
-error: cannot derive a reader: the defaults of these fields depend on each other: [a, b]
+error: cannot derive: the defaults of these fields depend on each other: [a, b]
 -/
 #guard_msgs in
 structure Circle extends Base where
@@ -158,7 +158,7 @@ structure Circle extends Base where
   deriving FromJson
 
 /--
-error: cannot derive a reader for `JsonLib.ExamplePlain.Vector'`: it is a family of types
+error: cannot derive for `JsonLib.ExamplePlain.Vector'`: it is a family of types
 -/
 #guard_msgs in
 inductive Vector' : Nat → Type where
@@ -172,7 +172,7 @@ inductive Odd' where
   | succ (n : Even')
 end
 /--
-error: cannot derive a reader for `JsonLib.ExamplePlain.Even'`: it is defined by mutual recursion
+error: cannot derive for `JsonLib.ExamplePlain.Even'`: it is defined by mutual recursion
 -/
 #guard_msgs in
 deriving instance FromJson for Even'
