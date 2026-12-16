@@ -1,12 +1,11 @@
 # Proposal: the design of the new JSON library
 
-Status: second version, 2026-12-16, after an independent review; written against a8bb4ec (Lean
-v4.37.0). It is step 1 of stage B of [`next-stage.md`](next-stage.md) and takes the decisions
-recorded there as given. No library code exists. Where an earlier proposal differs
-([`public-api.md`](public-api.md), [`arbitrary-exponents.md`](arbitrary-exponents.md),
-[`spec-coverage.md`](spec-coverage.md)), this one replaces it. "The specification" is `json_spec/`.
-It has no definition of conformance yet; "the draft" is the one from its review of 16 December
-(`Parser.Conforms`, `Failure.Explains`), and §9.3 lists what this design needs from it.
+Status: third version, 2026-12-16 (Lean v4.37.0), after prototype 1 (§10) has been built in
+`json_lib_new/` and `json_lib_new_verif/`. It is step 1 of stage B of
+[`next-stage.md`](next-stage.md) and takes the decisions recorded there as given. Where an earlier
+proposal differs ([`public-api.md`](public-api.md),
+[`arbitrary-exponents.md`](arbitrary-exponents.md), [`spec-coverage.md`](spec-coverage.md)), this
+one replaces it. "The specification" is `json_spec/`.
 
 Abbreviations: RFC (Request for Comments); UTF (Unicode Transformation Format); GMP (the GNU
 multiple-precision library, which Lean's runtime uses for large numbers); SIMD (single instruction,
@@ -27,8 +26,9 @@ JCS (JSON Canonicalization Scheme, RFC 8785).
 3. **A simple machine defines the parser and computes the errors.** It takes one byte at a time. The
    fast indexer is proved equal to it; when it fails, the simple machine runs again and says where
    and why. No proof about error positions concerns fast code.
-4. **The two hard steps of the proof have each been done for a small language**: the machine against
-   the grammar (160 lines), and the fast indexer against the machine (298 lines), §3.4.
+4. **The foundation is proved**: `Doc.parse` with the default options is a conforming parser in the
+   sense of the specification, its index describes what the text says, and errors are reported at
+   the right byte (§3.4).
 5. **Fast loops: pure Lean first, then verified assembly** as an option of the same library. Pure
    Lean scans a string at 12 to 22 GB/s, against 0.45 GB/s for today's way with characters. One
    lemma about these loops still lacks a proof in the kernel; without it the speed is 2.3 GB/s
@@ -37,8 +37,6 @@ JCS (JSON Canonicalization Scheme, RFC 8785).
    in lowest terms. The writer is total and always strict, without a hypothesis.
 7. **Input in pieces comes with the library; data larger than memory is a project of its own**
    (§13).
-
-One decision is still asked of the owner (§11).
 
 ## 1. What Lean makes cheap and what it makes expensive
 
@@ -194,18 +192,18 @@ taken out are copies and do not keep it alive.
   text is kept; distinctness is part of the type of the names (`Names`, §7). Today well-formedness
   is a hypothesis of the theorems (`j.WF`, `Theorems.lean:81`), because `Json.obj` holds a raw tree
   map (`Basic.lean:193`). "As many values as names" cannot be put into the type: the kernel rejects
-  `Vector Json names.keys.size` in a nested inductive type (tried). So the members are defined as the
-  pairs at equal positions, and a surplus on either side is ignored silently. Every function of the
-  library makes equal lengths; only a direct use of the constructor `.obj` can fail to.
+  `Vector Json names.keys.size` in a nested inductive type (tried). So the members are defined as
+  the pairs at equal positions, and a surplus on either side is ignored silently. Every function of
+  the library makes equal lengths; only a direct use of the constructor `.obj` can fail to.
 * *Records with the same names can share one `Names`*, so a thousand records hold their names once.
   This belongs to stage C; the form permits it.
 
 **Alternatives rejected.** *A tree alone*: every reader then pays for all strings and numbers, twice
 the time for the records of E6. *Straight into the user's type, with a parser generated for each
 type*: nothing gained for records, and each generated parser would have to be proved to accept
-exactly the JSON texts, also in fields that it ignores. This does not exclude a few direct readers in
-the library for arrays of numbers, each proved equal to the one through the index (§10). *Slices in
-the tree*: see §1.
+exactly the JSON texts, also in fields that it ignores. This does not exclude a few direct readers
+in the library for arrays of numbers, each proved equal to the one through the index (§10). *Slices
+in the tree*: see §1.
 
 ## 3. The machine
 
@@ -214,19 +212,21 @@ the tree*: see §1.
 ```lean
 inductive Control where
   | value | valueOrClose | nameOrClose | name | colon | after      -- between tokens
-  | string (isName : Bool) (s : StringState)
+  | string (isName escaped : Bool) (s : StringState)
   | number (s : NumberState)
-  | literal (rest : List UInt8) (which : Literal)
+  | literal (rest : List UInt8)
 
-structure Machine.State where
+structure State where
   control : Control
-  stack : List Container        -- `array` or `object`, the innermost first
-  …                             -- the counters that the limits need
+  index : Array Nat            -- what has been written so far
+  stack : Stack                -- `array` or `object` with the position of its entry, the innermost first
 
-def step (l : Limits) : State → UInt8 → Except ParseError.Kind State
-def finish : State → Except ParseError.Kind Unit           -- the text ends here
-def run (l) (s : State) (bs : List UInt8) : Except (Nat × ParseError.Kind) State
+def step (i : Nat) (b : UInt8) (s : State) : Except Kind State          -- `b` is the byte at `i`
+def finish (i : Nat) (s : State) : Except Kind (Array Nat)              -- the text ends here
+def run (a : ByteArray) (i : Nat) (s : State) : Except (Nat × Kind) (Array Nat)
 ```
+
+The counters that the limits need are still to be added.
 
 * `StringState`: plain; after `\`; after `\u` with 0 to 3 digits read; inside a UTF-8 sequence, with
   the range allowed for the next byte (the table of [RFC 3629
@@ -240,7 +240,7 @@ def run (l) (s : State) (bs : List UInt8) : Except (Nat × ParseError.Kind) Stat
   nesting is limited by memory only.
 
 **Suspending.** A state is a finite piece of data, and `run` on two pieces is `run` on the first and
-then on the second, by definition of a fold. Reading can stop after any byte, also within an escape
+then on the second. Reading can stop after any byte, also within an escape
 or a character (§13).
 
 **Errors.** `step` knows the byte and what it expected, so every syntax error (§7.3) arises in one
@@ -248,24 +248,19 @@ place. A limit is checked where its counter grows, so reading stops as soon as i
 
 **Policies are no part of the machine.** Lone surrogates and repeated names are looked for in the
 finished index, and only with the option `reject` (§5). So a text that is not JSON is always
-reported as such, and "refused by a policy" is said of JSON texts only, as the draft demands
-(`Failure.Explains`). The position is that of the escape, or of the second of two equal names; if
-both policies are violated, the earlier position is reported.
-
-*A change needed in that draft:* it also demands that a text reported as over a limit be JSON to its
-end. To know that, the parser would have to read on after the limit, which defeats its purpose.
-`limit` should say only that the text exceeds the limit that was set.
+reported as such, and "refused by a policy" is said of JSON texts only. The position is that of the
+escape, or of the second of two equal names; if both policies are violated, the earlier position is
+reported.
 
 ### 3.2 The fast indexer
 
 ```lean
-def index (l : Limits) (a : ByteArray) : Option (Array Nat)
+def index (a : ByteArray) : Option (Array Nat)
 ```
 
 It goes from token to token with a loop for each kind (§3.3), a stack of open entries (`Array Nat`),
 and tail calls only. It returns `none` for every kind of failure. `Doc.parse` then calls `run` from
-the beginning to obtain the error. A text that fails is read twice, which is still linear. (Compiled,
-`run` goes through the byte array by position; the list is for the statements.)
+the beginning to obtain the error. A text that fails is read twice, which is still linear.
 
 The loops terminate because the position grows. Where that would need a lemma about another
 function, the loop tests `i < j`, which costs one comparison and makes the recursion well-founded.
@@ -284,9 +279,10 @@ which is what `asm_extern` can replace:
 | `digitsEnd` | the first byte that is not a digit |
 | `utf8End` | the first position where UTF-8 is violated, or the end |
 
-The first three have the model `find p a i` on `Nat`, the first position from `i` whose byte satisfies
-`p`, and `utf8End` has one of its own; a theorem for each says that model and loop agree. The writer
-needs `plainEnd` on the bytes of a `String`, which is the same loop with another way of reading a byte.
+The first three have the model `find p a i` on `Nat`, the first position from `i` whose byte
+satisfies `p`, and `utf8End` has one of its own; a theorem for each says that model and loop agree.
+The writer needs `plainEnd` on the bytes of a `String`, which is the same loop with another way of
+reading a byte.
 
 **Each loop has a small module of its own**, with the model, the fast version and the theorem that
 they are equal. Nothing else knows how the loop is written.
@@ -318,76 +314,41 @@ word rests on `bv_decide`, which adds an axiom that trusts compiled code
 lemma needs a proof in the kernel; until it exists the loop takes one byte at a time (2.3 GB/s). The
 readers of E4 and E6 use the word loop, so their speeds presuppose this proof.
 
-### 3.4 Why the proof is manageable
+### 3.4 The proof
 
-The proof has two steps: machine = grammar, and fast indexer = machine.
+There is one machine, which writes the index, and one relation between an index and the grammar:
 
-**Step 1: the machine against the grammar.** For the proof a state also carries the contents read so
-far. `Ok s` is an invariant of these states: the contents fit the stack of containers, a number in
-progress has its digits, and so on. Define, by recursion on the stack and with the relations of the
-grammar,
+> `Entry T b es c`: the numbers `es`, which stand in the index from position `b`, describe a value of
+> the text `T` that says `c`.
 
-> `Rest s r c`: the remaining text `r` completes the state `s` to a JSON text that says `c`.
+It has one rule for each kind of value, with the grammar relations of the specification for strings
+and numbers as premises (`Describes.lean`). It is all that the accessors have to know.
 
-The machine here is the one without limits:
+| | Statement | Proof | Lines |
+|---|---|---|---|
+| `index_eq` | the fast indexer computes what the machine computes, for texts below `USize.size` | each loop ends where the machine leaves the token; then induction on the bytes left | 857 |
+| `run_sound` | what the machine accepts is a JSON text that says some `c`, and the index describes `c` | an invariant `Inv w s`: the bytes `w` read so far and the state `s` fit the grammar, and the index describes what is complete; one case for each transition | 963 |
+| `run_complete` | it accepts every JSON text | induction on the grammar: from every state in which a value may stand, the machine gets through it | 479 |
+| `run_error` | the bytes before the reported position can be continued to a JSON text, with the next byte they cannot | `Inv.viable`: each state that fits the grammar can be completed | 198, with the theorems about the index |
+| `parse_conforms` | `Doc.parse` is a conforming parser (`Parser.Conforms`, treatment `keepAll`) whose only limit is that the text is shorter than `USize.size`, and `Parser.Enforces` | from the above; an index describes one content only | 711, with the first accessors |
 
-```lean
-theorem rest_init : Rest init w c ↔ JsonBytes .none w c
-theorem step_ok   : Ok s → step s b = .ok s' → Ok s'
-theorem rest_step : Ok s → (Rest s (b :: r) c ↔ ∃ s', step s b = .ok s' ∧ Rest s' r c)
-theorem rest_nil  : Ok s → (Rest s [] c ↔ finish s = .ok c)
-theorem rest_run  : Ok s → (Rest s (w ++ r) c ↔ ∃ s', run s w = .ok s' ∧ Rest s' r c)
-theorem viable    : Ok s → ∃ r c, Rest s r c
-```
+Axioms: `propext`, `Classical.choice`, `Quot.sound`. No `vcgen` and no monadic reasoning. The small
+changes made to the indexer for speed after the proof needed no change of the proof.
 
-* *Conformance*: `rest_init`, `rest_run` with `r = []`, `rest_nil`. Both directions come at once,
-  since every lemma is an equivalence.
-* *Error position*: if `run` stops at `b` after `w`, then `w` can be completed (`step_ok`, `viable`) and
-  `w ++ [b]` cannot (`rest_step`). If `run` succeeds and `finish` fails, the whole text can be
-  completed but is not a JSON text: it ends too early.
-* *Streaming*: `run s (w ++ w') = run s w >>= (run · w')`.
+*What remains for the parser:* limits (counters in the state; the machine with limits accepts what
+the machine without them accepts and no counter exceeds its limit on the way), the policies
+`reject`, the kind of an error (`error_kind`), and reading in pieces (§13).
 
-Two lemmas connect this with the machine that runs:
-
-* *Erasure:* forgetting the contents turns a run of the machine of the proof into a run of the real
-  one, and the real one stops exactly when the other does.
-* *Limits:* `run l s w = .ok s'` if and only if `run s w = .ok s'` without limits and no counter
-  exceeds its bound on the way. `rest_step` itself is false at a limit, since the machine stops at a
-  text that can be completed.
-
-**E7** did step 1 in full for the language `V = "0" / "[" "]" / "[" V *("," V) "]"`, stated with
-inductive relations as in `JsonSpec.Grammar`: the lemmas above with `Ok`, the position of the error
-and the theorem about pieces. 160 lines, checked in 1.4 s, no `sorry`, only the three usual axioms,
-neither `vcgen` nor monadic reasoning.
-
-**Step 2: the fast indexer against the machine.** It is divided once more:
-
-1. *The fast indexer equals a byte machine that writes the index.* For each kind of token: the loop
-   ends where the machine leaves the token. Then induction on the number of bytes left.
-2. *That machine runs in lockstep with the machine of step 1.* A relation between their states says
-   that the index written so far describes the contents read so far, with the entries of open
-   containers still lacking their skip pointers. One case for each transition.
-
-**E9** did this for numbers of digits, whitespace and nested arrays with skip pointers: 298 lines, no
-`sorry`, the three usual axioms. Both the equality (`index_eq`) and its consequences are there: a
-text that is accepted gets an index that describes its content, and a text without content is
-refused.
-
-**Not yet tried**, in either step: objects and names, strings with escapes and UTF-8, the full
-grammar of numbers, limits, and the erasure lemma. In step 2 also the link to the grammar relations
-(E9 compares two machines), and `USize` inside the whole indexer instead of in one loop. I expect
-more cases but no new idea, except perhaps for `USize`.
-
-**Comparison.** The proofs about today's parser have 4 098 lines (`JsonLibVerif/Parser/`,
-`Parsec/`) and say nothing about the positions of errors. I expect the new proof to be shorter, but
-two small languages do not say by how much.
+**Comparison.** The proofs about today's parser have 4 098 lines (`JsonLibVerif/Parser/`, `Parsec/`)
+and say nothing about the positions of errors. The table adds up to about 3 400 with them, `feed`
+and `Describes` included.
 
 ## 4. Numbers
 
 **Representation.** In a document a number is its text. In the tree it is `JsonNumber`: sign,
 coefficient (`Nat`), exponent (`Int`), in lowest terms. Equal numbers are equal terms, so `==`,
-`hash` and `=` agree and `1.0 == 1`. It corresponds one to one to `JsonSpec.Decimal`. `-0` is 0, as in
-the specification.
+`hash` and `=` agree and `1.0 == 1`. It corresponds one to one to `JsonSpec.Decimal`. `-0` is 0, as
+in the specification.
 
 *Lowest terms.* Reading drops the final zeros from the *digits* before they are converted, so no
 division is needed. `make` and `ofInt` start from a `Nat`; dividing by 10 again and again would be
@@ -413,42 +374,38 @@ slow conversion up to 100 000 digits, and printing gave back the input for every
 **Comparison** of two numbers: sign, then magnitude (digits plus exponent), then the coefficients
 aligned by a power bounded by their digits.
 
-**Where a power of ten comes from an exponent.** In two places only: the conversion to an integer, as
-`1e1000000000` has a thousand million digits, and `toRat?`, where a negative exponent does the same
-to the denominator. Parsing computes no such power, so it has no option, limit or error for it. The
-bound is an argument of these conversions, `maxZeros`, with the default `defaultMaxZeros = 4300`
-(open, §11); `none` means no bound. It is compared with the *normalised* exponent, that is with the
-zeros that the conversion appends.
+**Where a power of ten comes from an exponent.** In two places only: the conversion to an integer,
+as `1e1000000000` has a thousand million digits, and to `Rat`, where a negative exponent does the
+same to the denominator. Parsing computes no such power, so it has no option, limit or error for it.
+The conversions come in two forms:
 
-* *Who takes it:* `toInt?`, `toNat?`, `toRat?`, and the typed readers. The call that reads data
-  (`fromString?`, `fromBytes?`, `fromJson?`) takes it as an argument next to the options for parsing.
-  The result of a reader is a function of the bound (`Doc.Decode`), and `do` passes it to every nested
-  field; derived instances and those made of `n.field`, `int?` and `nat?` do not mention it. Only a
-  reader that calls `JsonNumber.toInt?` itself has to pass the bound on.
-* *Who does not need it:* `JsonNumber` keeps the exponent. The fixed-size integers (`UInt8` …
-  `Int64`) are out of range as soon as the number is not 0 and the normalised exponent exceeds the
-  number of bits, so no larger power is computed. `toFloat` uses core's definition, which returned
-  infinity or zero for the exponents ±10^12 at once.
-* *Its theorems* stand on their own and are usable by other software. `n.decimal` is the number in the
-  sense of the specification; `Allows maxZeros k` says that `k` is within the bound:
+* *Without a limit:* `toInt?`, `toNat?`, `toRat`. This is the default everywhere, and no theorem
+  about it has a hypothesis about size. The docstring of each warns: 12 characters of input can take
+  400 MB, a few more all memory, so **whoever reads untrusted input sets a limit**.
+* *With a limit set by the caller:* `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`. They may append at
+  most `maxZeros` zeros. The only additional outcome is the error `tooManyZeros`, and a theorem says
+  exactly when it occurs.
+* *Typed reading* passes the limit on. `fromString?`, `fromBytes?` and `fromJson?` take it as an
+  optional argument next to the options for parsing. The result of a reader is a function of it
+  (`Doc.Decode`), and `do` hands it to every nested field, so derived instances do not mention it.
+  Only a reader that converts a `JsonNumber` itself has to pass it on.
+* *No limit is needed* for `JsonNumber`, which keeps the exponent; for the fixed-size integers
+  (`UInt8` … `Int64`), which are out of range as soon as the number is not 0 and the normalised
+  exponent exceeds the number of bits; and for `toFloat`.
 
 ```lean
-theorem toInt?_ok : n.toInt? b = .ok i ↔ n.decimal.toRat = i ∧ Allows b n.exp.toNat
-theorem toInt?_notInteger : n.toInt? b = .error .notInteger ↔ ¬ ∃ i : Int, n.decimal.toRat = i
-theorem toInt?_tooManyZeros : n.toInt? b = .error (.tooManyZeros z) ↔
+theorem toInt?_ok : n.toInt? = .ok i ↔ n.decimal.toRat = i
+theorem toIntUpTo?_ok : n.toIntUpTo? b = .ok i ↔ n.decimal.toRat = i ∧ Allows b n.exp.toNat
+theorem toIntUpTo?_tooManyZeros : n.toIntUpTo? b = .error (.tooManyZeros z) ↔
     (∃ i : Int, n.decimal.toRat = i) ∧ b = some z ∧ z < n.exp.toNat
-theorem toInt?_size : n.toInt? (some z) = .ok i → n.coeff < 10 ^ k → i.natAbs < 10 ^ (k + z)
+theorem toIntUpTo?_size : n.toIntUpTo? (some z) = .ok i → n.coeff < 10 ^ k → i.natAbs < 10 ^ (k + z)
 ```
 
-  The first gives success, exactness and, for `b = none`, success for every integer. The same holds for
-  `toNat?`, which has the error `negative` in addition, and for `toRat?`, which can only fail because of
-  the bound. They are proved in the prototype (`JsonLibNewVerif/Number.lean`), with the statement for
-  fixed-size integers.
-* *An integer with more final zeros than the bound is refused*, even one written out in full: `10^5000`
-  and `1e5000` are one number, and the answer must depend only on the number.
-* *Growth that remains:* `1e4300` has 6 bytes and becomes a number of 1.8 KB, so an array of these
-  grows by a factor of about 250. Whoever reads integers from an untrusted source sets `maxZeros`
-  lower or uses a fixed-size type.
+`n.decimal` is the number in the sense of the specification, and `Allows b k` says that `k` is
+within the limit `b`. These, the same for `Nat` and `Rat`, and the statement for fixed-size integers
+are proved in the prototype (`JsonLibNewVerif/Number.lean`). The limit is compared with the exponent
+in lowest terms: `10^5000` and `1e5000` are one number, and the answer must depend only on the
+number. So an integer written out in full may also be over it.
 
 **`Float`.** Core's `Float.ofScientific` is defined in Lean as the rounding of the exact product or
 quotient, with a fast path for coefficients below 2^53 and exponents up to 22 in absolute value
@@ -462,22 +419,22 @@ on the fast path and about 950 ns otherwise (`65.613616999999977`). So:
    with a proof that it equals the first.
 
 *Writing a float.* For `n` = 1, 2, … 17 take the two decimals of `n` significant digits next to the
-exact value, one on each side, and keep those that read back as the same float; stop at the first `n`
-with one, and if both do, take the nearer, with equal distance the one with an even last digit. If
-none does, write the exact expansion, which every float has, so that "reads back as the same" holds
-by construction. If any decimal of `n` digits reads back, one of the two does, because the numbers
-that round to a float form an interval; so the result is also the shortest. Rounding to the nearest
-`n` digits alone is not enough: at a power of two the interval is not symmetric, and 46 powers of two
-come out longer than necessary (2^-44 as `5.6843418860808015e-14` instead of
+exact value, one on each side, and keep those that read back as the same float; stop at the first
+`n` with one, and if both do, take the nearer, with equal distance the one with an even last digit.
+If none does, write the exact expansion, which every float has, so that "reads back as the same"
+holds by construction. If any decimal of `n` digits reads back, one of the two does, because the
+numbers that round to a float form an interval; so the result is also the shortest. Rounding to the
+nearest `n` digits alone is not enough: at a power of two the interval is not symmetric, and 46
+powers of two come out longer than necessary (2^-44 as `5.6843418860808015e-14` instead of
 `5.684341886080802e-14`). The rule above agreed with Python's `repr` on all 2 098 powers of two and
 on 20 000 random floats; two of these needed the rule about the even digit. Since a float that reads
-back from `n` digits does so from `n + 1`, the search can be binary. Today only six decimals survive
-(`Basic.lean:165`).
+back from `n` digits does so from `n + 1`, the search can be binary. **Required of stage B:**
+`toJson` of a `Float` loses no digit. Today only six decimals survive (`Basic.lean:165`).
 
 ## 5. Strings and names
 
-**Decoding.** A string without escapes is copied as a whole. With escapes, the pieces between them
-are copied and each escape is decoded. The flag in the index says which case it is.
+**Decoding.** A string without escapes is copied as a whole. With escapes, the bytes go one
+by one into a buffer, each escape decoded. The flag in the index says which case it is.
 
 **Names** are compared after decoding, as sequences of UTF-16 code units; with the option `replace`,
 after the replacement. So under `onAccess` the names in `{"\uD800":1,"\uD800":2}` are equal and
@@ -499,13 +456,14 @@ structure (MurmurHash64A) I built 8 192 different names with *one* hash value, a
 The `HashMap` is quadratic on the colliding names. The weakness is known for this family of hash
 functions ([Aumasson, Bernstein and
 Boßlet](https://www.aumasson.jp/siphash/siphashdos_appsec12_slides.pdf)). So: *all pairs up to 16
-names, a `TreeMap` above.* The cost is at most `n log n` comparisons for every input.
+names; above, a search tree of the hash values, and if two of these are equal, one of the names.*
+The cost is at most `n log n` comparisons for every input.
 
-**Parsing and getting a value out are two steps.** `Doc.parse` checks the text and, by
-default, accepts every JSON text, also one with a lone surrogate. The error comes in the second step, and only if that very
-string is asked for: `str?` gives it, while its neighbours are read as usual. A call that does both
-steps, `fromString?` or `Json.parse`, reports the error itself: `fromString?` if the type needs that
-string, `Json.parse` always, as a tree cannot hold it.
+**Parsing and getting a value out are two steps.** `Doc.parse` checks the text and, by default,
+accepts every JSON text, also one with a lone surrogate. The error comes in the second step, and
+only if that very string is asked for: `str?` gives it, while its neighbours are read as usual. A
+call that does both steps, `fromString?` or `Json.parse`, reports the error itself: `fromString?` if
+the type needs that string, `Json.parse` always, as a tree cannot hold it.
 
 **What the accessors do under each policy.** The document keeps all members and all escapes.
 `allMembers?`, `units?` (the UTF-16 code units) and `source` never depend on a policy.
@@ -520,8 +478,9 @@ string, `Json.parse` always, as a tree cannot hold it.
 | `replace` | U+FFFD, also in names, before they are compared | the same |
 | `reject` | does not occur: `Doc.parse` refused the text | |
 
-* `get?` distinguishes three answers: the member, `none` (there is none), and an error (ambiguous, or
-  not an object). A name with a lone surrogate equals no `String`, so it is never the one asked for.
+* `get?` distinguishes three answers: the member, `none` (there is none), and an error (ambiguous,
+  or not an object). A name with a lone surrogate equals no `String`, so it is never the one asked
+  for.
 * Derived readers follow the same table. They ignore unknown members, so a repeated unknown name or
   a lone surrogate in an unknown member is no error for them.
 * A tree can hold neither two equal names nor a lone surrogate, so for `Json.parse` and `toJson`
@@ -532,9 +491,9 @@ string, `Json.parse` always, as a tree cannot hold it.
 
 **Cost of looking up.** `get?` and `at?` go through the members or elements of one container,
 skipping their values by the index: linear in their number. `position` is linear in the text before
-the node. Derived readers go through the members once, whatever the number of fields. `set` on a tree
-copies the names when a new one is added, so an object is built with `mkObj`, not by repeated `set`.
-Whoever looks up many names in a large object reads it as a `Std.TreeMap String α`.
+the node. Derived readers go through the members once, whatever the number of fields. `set` on a
+tree copies the names when a new one is added, so an object is built with `mkObj`, not by repeated
+`set`. Whoever looks up many names in a large object reads it as a `Std.TreeMap String α`.
 
 ## 6. Writing
 
@@ -548,13 +507,16 @@ Whoever looks up many names in a large object reads it as a `Std.TreeMap String 
   digits, unless that would append more than 20 zeros or the number is not 0 and below 10^-6 in
   absolute value; then `d.ddde±x`. So 2^200 is written with its 61 digits, and `1e300` does not
   become 301 digits. No power of ten is computed.
+* **Deep and long data**: the writer is a loop with a stack of its own. **Required of stage B:** no
+  data overflow a stack of 8 MiB, neither deep nor long; today indented writing does on a flat array
+  of 100 000 elements.
 * **Layouts**: compact and indented are one function, which takes the whitespace to insert as a
   parameter. One theorem covers both: whatever whitespace is inserted, the text has the value of the
   datum in the strict reading.
-* **JCS ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785))**: `writeCanonical` sorts names by UTF-16
-  code units and writes numbers exactly as ECMAScript does, which uses the exponent from 10^21. It
-  *refuses* a number that differs from the shortest form of its nearest float, because JCS covers
-  only those; rounding silently would change data.
+* **JCS ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785))**: `writeCanonical` sorts names by
+  UTF-16 code units and writes numbers exactly as ECMAScript does, which uses the exponent from
+  10^21. It *refuses* a number that differs from the shortest form of its nearest float, because JCS
+  covers only those; rounding silently would change data.
 * **A document has no writer.** Its text may contain repeated names and lone surrogates, which the
   library never writes. `Node.source` gives the raw text; `toJson` followed by `write` gives strict
   JSON in a new layout, or the error that says why it is impossible. Reformatting without a tree
@@ -615,7 +577,7 @@ structure Limits where
   maxBytes : Option Nat := none
   maxDepth : Option Nat := none
   maxDigits : Option Nat := none        -- of one number, its exponent included
-  maxStringBytes : Option Nat := none   -- of one string or name, as written
+  maxStringLength : Option Nat := none  -- of one string or name, in UTF-16 code units
 
 structure ReadOptions where
   repeatedNames : RepeatedNames := .keepLast
@@ -642,7 +604,7 @@ inductive Expected where
   | value | valueOrBracket | nameOrBrace | name | colon | commaOrBracket | commaOrBrace
   | digit | hexDigit | escape | literal (rest : String) | stringEnd | endOfInput
 
-inductive LimitKind where | bytes | depth | digits | stringBytes
+inductive LimitKind where | bytes | depth | digits | stringLength
 
 inductive ParseError.Kind where
   | unexpected (expected : Expected) (found : Option UInt8)  -- `none`: the text ends here
@@ -668,7 +630,7 @@ inductive DecodeError.Kind where
   | missingField (name : String)
   | unknownField (name : String)
   | outOfRange (type : String)          -- 1.5 as `Nat`, 300 as `UInt8`
-  | tooManyZeros (bound : Nat)          -- an integer, but over the bound `maxZeros` (§4)
+  | tooManyZeros (bound : Nat)          -- an integer, but over the limit set by the caller (§4)
   | unknownConstructor (found : String) (expected : Array String)
   | wrongLength (expected found : Nat)
   | repeatedName (name : String)        -- only after parsing with `keepAll`
@@ -711,13 +673,13 @@ structure Doc.Error (d : Doc) where
   kind : DecodeError.Kind
 def Doc.Error.locate {d : Doc} (e : d.Error) : DecodeError
 
-/-- The result of a typed reader: a function of the bound `maxZeros` (§4), which `do` passes on. -/
+/-- The result of a typed reader: a function of the limit `maxZeros` (§4), which `do` passes on. -/
 def Doc.Decode (d : Doc) (α : Type u) : Type u := (maxZeros : Option Nat) → Except d.Error α
 instance {d : Doc} : Monad d.Decode where
   pure a _ := .ok a
   bind x f z := x z >>= (f · z)
 instance {d : Doc} : MonadLift (Except d.Error) d.Decode := ⟨fun x _ => x⟩
-def Doc.Decode.run {d : Doc} {α : Type u} (x : d.Decode α) (maxZeros : Option Nat := some defaultMaxZeros) :
+def Doc.Decode.run {d : Doc} {α : Type u} (x : d.Decode α) (maxZeros : Option Nat := none) :
     Except d.Error α := x maxZeros
 
 def Doc.parse (input : ByteArray) (o : ReadOptions := {}) : Except ParseError Doc
@@ -780,10 +742,10 @@ def writeTo (h : IO.FS.Stream) (j : Json) (o : WriteOptions := {}) : IO Unit
 end Json
 
 def fromString? (α : Type) [FromJson α] (input : String) (o : ReadOptions := {})
-    (maxZeros : Option Nat := some defaultMaxZeros) : Except ReadError α
+    (maxZeros : Option Nat := none) : Except ReadError α
 def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions := {})
-    (maxZeros : Option Nat := some defaultMaxZeros) : Except ReadError α
-def fromJson? {α : Type} [FromJson α] (j : Json) (maxZeros : Option Nat := some defaultMaxZeros) :
+    (maxZeros : Option Nat := none) : Except ReadError α
+def fromJson? {α : Type} [FromJson α] (j : Json) (maxZeros : Option Nat := none) :
     Except DecodeError α
 def toJsonString {α : Type} [ToJson α] (a : α) : String
 def Doc.Node.field {d : Doc} (n : d.Node) (α : Type) [FromJson α] (name : String) : d.Decode α
@@ -796,9 +758,6 @@ has a path but no position, since the user has never seen a text.
 ### 7.6 Numbers
 
 ```lean
-/-- The default bound on the zeros that a conversion appends on account of an exponent (§4). -/
-def defaultMaxZeros : Nat := 4300
-
 inductive ConvertError where
   | notInteger
   | negative                            -- an integer, asked for as `Nat`
@@ -808,9 +767,15 @@ namespace JsonNumber
 def make (neg : Bool) (coeff : Nat) (exp : Int) : JsonNumber
 def ofInt (i : Int) : JsonNumber
 def ofFloat? (x : Float) : Option JsonNumber
-def toInt? (n : JsonNumber) (maxZeros : Option Nat := some defaultMaxZeros) : Except ConvertError Int
-def toNat? (n : JsonNumber) (maxZeros : Option Nat := some defaultMaxZeros) : Except ConvertError Nat
-def toRat? (n : JsonNumber) (maxZeros : Option Nat := some defaultMaxZeros) : Except ConvertError Rat
+/-- **Untrusted input:** `1e1000000000` is 12 characters and becomes an integer of about 400 MB; larger
+exponents exhaust the memory. Then use `toIntUpTo?`. The theorems do not cover this. -/
+def toInt? (n : JsonNumber) : Except ConvertError Int
+def toNat? (n : JsonNumber) : Except ConvertError Nat      -- with the same warning
+def toRat (n : JsonNumber) : Rat                            -- with the same warning
+/-- With at most `maxZeros` zeros written out; `none`: no limit. -/
+def toIntUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Int
+def toNatUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Nat
+def toRatUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Rat
 def toUInt64? (n : JsonNumber) : Option UInt64   -- and so on, for each fixed-size type
 def toFloat (n : JsonNumber) : Float
 end JsonNumber
@@ -835,8 +800,8 @@ class ToJson (α : Type u) where
 ```
 
 A hand-written reader uses `n.field` or the accessors; both fit into the same `do` block. `int?` and
-`nat?` are themselves of type `Doc.Decode`, so that inside a reader they take the bound of the caller
-and not the default.
+`nat?` are themselves of type `Doc.Decode`, so that inside a reader they take the limit of the
+caller.
 
 Instances of both: the types of §8, and `Std.TreeMap String α` for objects whose names are data.
 
@@ -920,7 +885,7 @@ Deriving generates both. A hand-written instance gives only `toJson`.
 class LawfulJson (α : Type u) [ToJson α] [FromJson α] where
   /-- The data for which this holds; for `Float`, all but `-0.0`. -/
   Ok : α → Prop := fun _ => True
-  /-- The zeros that reading `a` back appends; 0 for every type that needs no bound (§4). -/
+  /-- The zeros that reading `a` back writes out; 0 for every type that needs no limit (§4). -/
   zeros : α → Nat := fun _ => 0
   read_toJson : ∀ (a : α) {d : Doc} (n : d.Node) (j : Json) (maxZeros : Option Nat), Ok a →
     (∀ z, maxZeros = some z → zeros a ≤ z) →
@@ -928,24 +893,22 @@ class LawfulJson (α : Type u) [ToJson α] [FromJson α] where
 
 /-- The main consequence, under the default options. -/
 theorem fromString?_toJsonString {α : Type} [ToJson α] [FromJson α] [LawfulJson α] (a : α)
-    (h : LawfulJson.Ok a) (hz : LawfulJson.zeros a ≤ defaultMaxZeros) :
-    fromString? α (toJsonString a) = .ok a
+    (h : LawfulJson.Ok a) : fromString? α (toJsonString a) = .ok a
 ```
 
-* *`zeros`* names the bound of §4 only for the types concerned. For `Nat` and `Int` it is the number of
-  final zeros, for a structure or array the maximum over its parts. For strings, booleans, `Float`,
-  `JsonNumber` and the fixed-size integers it is 0, and the condition disappears, as it does for every
-  type with `maxZeros := none`.
+* *`zeros`* matters only when a limit is set; the main consequence, without one, does not mention
+  it. For `Nat` and `Int` it is the number of final zeros, for a structure or array the maximum over
+  its parts, and for the types that need no limit 0.
 * *`Ok`* makes the law usable for types with exceptions. For `Float` it excludes `-0.0`, which comes
-  back as `0.0`; for a structure or array it says that all parts are `Ok`. The infinities and NaN (not
-  a number) are written as the strings `"Infinity"`, `"-Infinity"` and `"NaN"`, as in Lean core, and
-  come back; Lean has only one NaN. Each instance, also a derived one, comes with a `simp` lemma that
-  spells out its `Ok`.
-* *Instances:* `Bool`, `Nat`, `Int`, `Float`, `String`, `Unit`, `JsonNumber`, the fixed-size integers;
-  `Array`, `List`, `Prod` of lawful types; `Option α` if `α` is lawful and never written as `null`
-  (`Option (Option α)` loses a distinction). `deriving LawfulJson` for structures and inductive
-  types. For `Json` (up to `==`) and `TreeMap` (up to equal members) there are theorems of the same
-  form.
+  back as `0.0`; for a structure or array it says that all parts are `Ok`. The infinities and NaN
+  (not a number) are written as the strings `"Infinity"`, `"-Infinity"` and `"NaN"`, as in Lean
+  core, and come back; Lean has only one NaN. Each instance, also a derived one, comes with a `simp`
+  lemma that spells out its `Ok`.
+* *Instances:* `Bool`, `Nat`, `Int`, `Float`, `String`, `Unit`, `JsonNumber`, the fixed-size
+  integers; `Array`, `List`, `Prod` of lawful types; `Option α` if `α` is lawful and never written
+  as `null` (`Option (Option α)` loses a distinction). `deriving LawfulJson` for structures and
+  inductive types. For `Json` (up to `==`) and `TreeMap` (up to equal members) there are theorems of
+  the same form.
 * *The law does not say that a reader refuses what it should*: a reader giving 44 for `300 : UInt8`
   satisfies it. That is theorem 12 in §9.1.
 
@@ -953,9 +916,9 @@ theorem fromString?_toJsonString {α : Type} [ToJson α] [FromJson α] [LawfulJs
 
 ### 9.1 What the user sees
 
-`d.root.content : Content` and `j.value : Value` are defined in the proof package *through the public
-accessors* (`kind`, `num?`, `units?`, `elems?`, `allMembers?`; `Json`'s constructors), so that a
-statement can be read without knowing the index. Statements are abbreviated.
+`d.root.content : Content` and `j.value : Value` are defined in the proof package *through the
+public accessors* (`kind`, `num?`, `units?`, `elems?`, `allMembers?`; `Json`'s constructors), so
+that a statement can be read without knowing the index. Statements are abbreviated.
 
 | | Theorem | Content |
 |---|---|---|
@@ -969,7 +932,7 @@ statement can be read without knowing the index. Statements are abbreviated.
 | 8 | `parse_write` | `Json.parse (j.write o) = .ok j'` with `j' == j`, for every `j`, under the default options |
 | 9 | `beq_iff` | `a == b ↔ Value.Equiv a.value b.value`; `hash` respects it |
 | 10 | `writeCanonical_inj` | for data that are not refused: equal canonical texts ↔ equal data; the text satisfies the rules of RFC 8785 |
-| 11 | `toInt?_ok`, `toInt?_notInteger`, `toInt?_tooManyZeros`, `toInt?_size`, the same for `toNat?` and `toRat?`; `toFloat_nearest`, `compare_iff` | conversions and order, against `Decimal.toRat`; the bound on appended zeros (§4). No theorem about parsing mentions it |
+| 11 | `toInt?_ok`, `toInt?_error`, `toIntUpTo?_ok`, `toIntUpTo?_tooManyZeros`, the same for `Nat` and `Rat`; `toFloat_nearest`, `compare_iff` | conversions and order, against `Decimal.toRat`; a limit on appended zeros appears only where the caller sets one (§4) |
 | 12 | `read_iff`, for each type of the library | a typed reader accepts exactly what it should: `UInt8` gives `k` if and only if the node is a number equal to `k`. For arrays and maps in terms of their parts; deriving generates it for structures: each field is read from the member with its name, or has its default; for inductive types: the constructor is the one named, and its arguments are read |
 | 13 | `read_error`, `locate_path` | the kind of a decoding error is true of its node; the node's text starts at the position; for a node reached by `get?`, `at?`, `find?`, `elems?` or `members?`, `find?` with the path leads from the root to the node |
 | 14 | `LawfulJson` instances | round trip of typed data |
@@ -978,68 +941,74 @@ statement can be read without knowing the index. Statements are abbreviated.
 
 They go into a `Challenge.lean` checked by `comparator`, as planned in `TODO.md`.
 
-**Outside the theorems:** time, memory and the stack. That nothing is quadratic, that nesting does not
-overflow the stack and that arrays are not copied is measured and tested, not proved. The compiler,
-the runtime and GMP are trusted, as for every Lean program.
+**Outside the theorems:** time, memory and the stack. That nothing is quadratic, that nesting does
+not overflow the stack and that arrays are not copied is measured and tested, not proved. The
+compiler, the runtime and GMP are trusted, as for every Lean program.
 
 ### 9.2 Model and fast version
 
 | Component | Model, used in the proofs | Fast version | Link |
 |---|---|---|---|
-| Parser | `Machine.run`, byte by byte | `index` | `index_eq`, then lockstep (§3.4) |
+| Parser | `run`, byte by byte | `index` | `index_eq` (§3.4) |
 | Inner loops | `find p a i` on `Nat` | `USize`, then words of 8 bytes, then assembly | one equality each |
 | Digits to number | `digitsVal` (specification) | by halves | equality |
 | Number to digits | `Nat.toDigits 10` | by halves | equality |
-| Decoding strings | `characters` of the units (specification) | copying pieces | equality |
-| Repeated names | `selectLast` (specification) | all pairs or `TreeMap` | equal up to the order of members |
+| Decoding strings | `characters` of the units (specification) | bytes into a buffer | equality |
+| Repeated names | `selectLast` (specification) | all pairs or search tree | equal up to the order of members |
 | Writer | recursive function to `List Char` | loop with a stack and a buffer | equality |
 | `toFloat` | core's model | fast path (stage C) | equality |
 
 The fast versions are ordinary definitions with a theorem, or use `@[csimp]`, which demands the
 theorem. No `implemented_by`, and no `extern` of our own without the option for assembly.
 
-### 9.3 What the specification still has to provide
+### 9.3 Conformance
 
-1. *Limits* on bytes, depth, digits and the length of strings. `JsonSpec.Limits` has bounds on the
-   exponent and the fraction only.
-2. *Conformance for documents.* `JsonSpec.Policy` has no counterpart of `keepAll` and `onAccess`, and
-   needs none: a policy turns a content into a value, and under these options no value is made. But
-   the draft speaks only of parsers that return a value. It needs a second form, for parsers that
-   return the `Content`: accepted are the texts whose content the options do not refuse. For
-   `reject` it has to say when two names are equal: as code units, or after the replacement (§5).
-   Trees conform to a `Policy` as in the draft, with `keepAll` and `onAccess` read as `reject`.
-3. *Failure at a limit* without the demand that the text be JSON to its end (§3.1).
+The specification provides what this design needs (`JsonSpec/Spec/Conformance.lean`):
+
+* `Doc.parse` conforms with the treatment `keepAll`: a document keeps repeated names and lone
+  surrogates. With an option `reject` the treatment refuses them. `keepFirst`, `keepLast` and
+  `replace` act in the accessors only.
+* `Json.parse` conforms with the treatment that its options name, `keepAll` and `onAccess` read as
+  `reject`.
+* The limits are `DeclaredLimits`: bytes, depth, strings by their UTF-16 code units, and digits as a
+  limit on numbers as written. The library also promises to refuse what is over them
+  (`Parser.Enforces`).
+* The specification has no statement about the reason or the position of an error beyond "not JSON
+  is said only of texts that are not JSON". Theorems 3 to 6 go further and are stated here.
 
 ### 9.4 Order
 
-1. Step 1 of §3.4 on bytes: `rest_step` against `JsonBytes`. `Content` and bytes are in the
-   specification.
-2. `error_kind` and the positions; limits, after §9.3.
-3. Step 2 of §3.4, then the accessors of `Doc`. It does not need step 1 and can proceed beside it.
-4. The tree from the document; numbers; strings.
-5. Writer. It depends on none of 1 to 4 and can start first.
-6. Typed data, after the accessors.
+Done: the machine, the indexer, the position of errors, `parse_conforms` with default options, the
+accessors that need only the index, the conversions of numbers except `toFloat`. Then:
+
+1. `error_kind`, limits, the policies `reject`.
+2. Strings: decoding and comparison of names against `characters` and code units; then `str?`,
+   `units?`, `get?`. Numbers from text; then `num?`.
+3. The tree from the document (`Json.parse`), by the theorems about elements and members.
+4. Writer. It depends on none of these and can start at once.
+5. Typed data, after 2.
 
 ### 9.5 Risks
 
 | Risk | Answer |
 |---|---|
-| Step 2 of §3.4 becomes hard with objects, strings or `USize` | Prototype 1 includes a proof with objects and `USize`. Otherwise the byte machine writes the index itself, slower |
-| `rest_step` has many cases | Strings and numbers get their own small `Rest` relations, proved separately, and one lemma puts them in |
-| The specification changes (limits, conformance) | Only the machine's lemmas refer to the grammar; the rest refers to the machine |
+| Counters for the limits slow the indexer down | The indexer without limits is kept for the default, and the one with limits proved against the same machine |
+| The grammar or conformance changes | Only `Describes`, `Sound`, `Complete` refer to the grammar, and only `parse_conforms` to conformance |
 | An array is copied unnoticed, code becomes quadratic | `LEAN_ABORT_ON_NONLINEAR` in CI; growth tests in the benchmark |
 | A new Lean release changes the compiler or `Array Nat` | The benchmark runs before and after each upgrade |
 
 ## 10. Prototypes
 
 Without proofs unless stated, in the `bench/` suite, with all options of the default profile and
-escapes decoded. Inputs: the three *whole files*; *small values*, that is documents of about 100
-bytes, `[0,1,2,…]`, `["ab",…]`, `[[1,2],…]`; and long strings, escapes, 17-digit decimals, deep
-nesting.
+escapes decoded. **They are compared by reading a text and using every value** (the task `read-use`:
+all strings decoded, all numbers converted), by typed reading, and by building the tree. The time
+for the index alone does not count: it only puts the work off. Inputs: the three *whole files*;
+*small values*, that is documents of about 100 bytes, `[0,1,2,…]`, `["ab",…]`, `[[1,2],…]`; and long
+strings, escapes, 17-digit decimals, deep nesting.
 
 | | Build | Decides | Measurement that decides |
 |---|---|---|---|
-| **1. Index** | `Doc.parse` with the index of §2.3, accessors, the tree from the index, typed reading for two record types. Also E9 extended by objects with names, and by `USize` | Whether the foundation holds | Not slower than today's library on any point; the proof is done without a change to the shape of the code |
+| **1. Index** | `Doc.parse` with the index of §2.3, accessors, the tree from the index, typed reading for two record types. With the proof that indexer and grammar agree | Whether the foundation holds | Not slower than today's library on any point; the proof is done without a change to the shape of the code |
 | **2. Direct tree** | The same machine building `Json` at once, with the same inner loops | Whether the tree needs a reader of its own | The index alone suffices unless the direct tree saves so much that the way through the index takes more than 1.25 times as long on two of the three whole files, or more than 1.5 times on two of the four small values |
 | **3. Direct typed** | Readers without an index for small records, `Array Nat`, `Array Float` and `Array (Array Float)` | For each shape separately, whether it gets a direct reader | The way through the index takes more than 1.5 times as long |
 
@@ -1073,13 +1042,9 @@ Settled within prototype 1, each by one comparison:
 * The precise benchmarks come before streaming, except for what is easy (§13).
 * Lone surrogates: a document is accepted as it is; the error comes when that string is asked for; a
   tree refuses; nothing is replaced unless asked (§5). Today's library replaces.
-
-**Open, for the owner**
-
-* **The default value of the bound on appended zeros** (§4). That it belongs to the conversions and not
-  to parsing is settled. Proposed: `defaultMaxZeros = 4300`. The price is the condition in the round
-  trip of `Nat` and `Int`. With `none` as the default, 12 bytes of input can exhaust the memory of a
-  program that reads a `Nat`.
+* Conversions of numbers have no limit unless the caller sets one (§4).
+* The writer loses no digit of a `Float` and does not overflow the stack on long or deep data (§4,
+  §6).
 
 ## 12. Packages, modules, and who can work in parallel
 
@@ -1150,11 +1115,10 @@ def Reader.finish (r : Reader) : Except ParseError Doc
   result can collect the pieces and call `Doc.parse`. It finds a syntax error or an exceeded limit
   at once instead of after the last byte, and works while waiting. The policies `reject` are checked
   on the finished index, so `finish` reports them.
-* *Code:* the byte machine that writes the index, which step 2 of §3.4 defines anyway and which must
-  now also run well; `feed` and `finish`; two states for a byte order mark that is cut between
-  pieces (if `skipBom`); and a function that reads an `IO.FS.Stream`. About 100 lines. It takes one
-  byte at a time, so it is slower than `Doc.parse`, which is acceptable where the source is a
-  network.
+* *Code:* the machine of §3.1, which must now also run well; `feed` and `finish`; two states for a
+  byte order mark that is cut between pieces (if `skipBom`); and a function that reads an
+  `IO.FS.Stream`. About 100 lines. It takes one byte at a time, so it is slower than `Doc.parse`,
+  which is acceptable where the source is a network.
 * *Theorem:* `feed_eq`, feeding pieces and finishing equals `Doc.parse` of their concatenation, the
   error included, wherever the text is cut. It follows from `run_append` (a fact about folds) and
   `index_eq`. About as much again in proofs.
@@ -1169,8 +1133,8 @@ Together a few percent of the library.
 
 ### 13.2 Data larger than memory
 
-Neither text nor index can be kept, so results must be given out before the end. `Doc` and everything
-built on it, accessors and typed readers, do not apply directly.
+Neither text nor index can be kept, so results must be given out before the end. `Doc` and
+everything built on it, accessors and typed readers, do not apply directly.
 
 | | Elements of one large array, each as a `Doc` | A sequence of events ("object begins", "name", …) |
 |---|---|---|
@@ -1189,9 +1153,9 @@ Both have weaker guarantees, which no implementation can avoid:
 ### 13.3 Conclusion
 
 **Do 13.1 with the library itself**, after `index_eq`: the machine has to exist for the proofs and
-the errors, and the theorem is nearly free. If it turns out to need more, it is dropped without loss.
-**Leave 13.2 until after the precise benchmarks.** Then begin with the elements of a large array, the
-common case, and add events only if somebody needs them.
+the errors, and the theorem is nearly free. If it turns out to need more, it is dropped without
+loss. **Leave 13.2 until after the precise benchmarks.** Then begin with the elements of a large
+array, the common case, and add events only if somebody needs them.
 
 ## 14. Not included
 
