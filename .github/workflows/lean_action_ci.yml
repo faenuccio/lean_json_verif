@@ -149,3 +149,25 @@ jobs:
       - name: Property tests, the seeds and the corpus
         working-directory: json_lib_fuzz
         run: env -u CI -u GITHUB_ACTIONS uv run --locked pytest -rs --examples 1000 --hypothesis-seed=0
+
+  # What is proved: `lake comparator` checks that the packages prove exactly the statements of `ChallengeSpec.lean`
+  # and `ChallengeLib.lean`, with the permitted axioms only, and has all the kernels that come with Lean check the
+  # proofs (`--paranoid`). It builds everything again in a sandbox (bubblewrap), from sources alone, so nothing is
+  # taken from a cache here. The action only installs Lean.
+  challenge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install bubblewrap
+        run: sudo apt-get update && sudo apt-get install --yes bubblewrap
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: json_spec
+          auto-config: false
+          use-github-cache: false
+      - name: The specification
+        working-directory: json_spec
+        run: lake comparator --paranoid
+      - name: The library
+        run: bash json_lib_verif/scripts/check_library.sh --paranoid
