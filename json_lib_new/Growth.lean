@@ -1,4 +1,5 @@
 import JsonLibNew
+import JsonLibNew.Interop
 
 /-!
 # Does the time grow linearly?
@@ -107,6 +108,8 @@ def trees : List Case := texts.flatMap fun (t, text) =>
    tree "writeTo" fun j => stream j {},
    tree "writeCanonical" fun j => match j.writeCanonical with | .ok s => s.utf8ByteSize | .error e => errorSize e,
    tree "hash" fun j => (hash j).toNat,
+   tree "toLean" fun j => match j.toLean with | .arr es => es.size | .obj m => m.size | _ => 0,
+   tree "ofLean after toLean" fun j => (Json.ofLean j.toLean).members.size,
    case s!"==: {t}" (fun n => (treeOf (text n), treeOf (text n))) fun (j, j') => (j == j').toNat]
 
 /-- For each text: what can be done with the nodes of its document. -/

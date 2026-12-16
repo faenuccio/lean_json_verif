@@ -49,6 +49,7 @@ public import JsonLibNewVerif.Lawful
 public import JsonLibNewVerif.FromTree
 public import JsonLibNewVerif.TreeMap
 public import JsonLibNewVerif.Members
+public import JsonLibNewVerif.Interop
 public import JsonLibNewVerif.Canonical
 public import JsonLibNewVerif.Edit
 public import JsonLibNewVerif.Compare
@@ -60,3 +61,4 @@ public import JsonLibNewVerif.DerivingLawful
 public import JsonLibNewVerif.Examples
 public import JsonLibNewVerif.ExampleTree
 public import JsonLibNewVerif.ExampleStream
+public import JsonLibNewVerif.ExampleInterop

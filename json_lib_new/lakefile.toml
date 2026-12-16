@@ -10,8 +10,10 @@ autoImplicit = false
 
 # Prototype of the new JSON library, after `docs/proposals/library-design.md`. The namespace is `JsonLib`,
 # as it will be when the package replaces `json_lib/`. This package has no dependencies.
+# `JsonLibNew.Interop` is compiled too, but `JsonLibNew` does not import it.
 [[lean_lib]]
 name = "JsonLibNew"
+roots = ["JsonLibNew", "JsonLibNew.Interop"]
 
 # `lake test`: whether the time grows linearly with the input.
 [[lean_exe]]
