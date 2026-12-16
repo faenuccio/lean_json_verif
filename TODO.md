@@ -123,8 +123,7 @@ for a parser or generator to conform are missing.
 | 6 | **Limits and conformance** (§9, §10). What a conforming parser and generator are, and what they guarantee together | The known bad parsers do not conform, or only by declaring what they do |
 | 7 | **The library.** A proof that `JsonLib`, as it is, conforms; nothing is added to it, since stage B replaces it | The definition of conformance has been tried on a real library |
 | 8 | **Refinement of the repository.** What has been proved, stated in one place and checked independently (see below); CI for the fuzzer; documents brought into line | A reader finds every claim in one short file, and CI compares it with the proofs |
-| | **Reading by people.** The definitions to be trusted are read against the RFC by someone who has not worked on them | Their questions are answered in the text |
-| 9 | **Final audit** against the RFC, with the corrections it leads to; then the first release of `JsonSpec` | No critical finding is left; others can require a tagged version |
+| 9 | **Final audit** against the RFC, with the corrections it leads to | No critical finding is left |
 
 **Decisions** (December 2026):
 
@@ -157,6 +156,9 @@ has to separate definitions from proofs accordingly, in `json_lib_verif` too (`J
 `Json.WF`). Points to check: the tool asks for a clean build and for `bubblewrap`; whether the
 other kernels (`--paranoid`) are affordable. The file for the library is kept small, since the library
 is to be replaced; its final form comes with stage B.
+
+People also read the definitions against the RFC, in parallel. The work does not rely on it: problems
+are to be found by extensive reviews and by the tests.
 
 After this stage: [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md), in order a
 benchmark suite, an implementation without built-in limits, performance, verified assembly as an

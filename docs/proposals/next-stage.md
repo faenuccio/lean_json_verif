@@ -13,7 +13,6 @@ and beyond that with verified assembly.
 | A | A benchmark suite against Lean core and industry-standard libraries | nothing; can be built beside the specification |
 | B | A new representation and implementation without built-in limits | specification PRs 3 and 6; A for measurements |
 | C | Performance in pure Lean, as a series of small pull requests | A, B |
-| R | Release of the library | B, C |
 | D | Verified assembly for the hot loops, as an option of the same library | C |
 | E | Streaming: texts larger than memory | B |
 
@@ -33,9 +32,9 @@ other work continues. (v4.37.0, of 2026-12-14, is in use since PR #12.)
 **Decided:** in this repository for now, in a directory of its own with its own build, so that no Lean
 package depends on it and no user of the library fetches C++ or Rust code.
 
-The first full run measures today's library, before stage B changes anything. It is also the first
-check that the suite is fair: results for the reference libraries are compared with those their
-authors publish.
+The first run measures today's library, before stage B changes anything. It is also the first check
+that the suite is fair: results for the reference libraries are compared with those their authors
+publish.
 
 **What exists** (checked 2026-12-16):
 
@@ -91,20 +90,26 @@ numbers, deep nesting, many equal names, names that collide in a hash table, unt
 * A table says for every library what it does *not* do: rounds numbers, skips UTF-8 validation,
   limits the depth, keeps no duplicates. Where a library has an exact mode, both modes are measured.
 * Same input bytes, versions and compiler flags pinned, output checked for correctness.
-* **Decided:** all runs on one machine (Intel i7-12700) with nothing else running. The process is
-  pinned to one performance core, since this processor has two kinds of core; the clock frequency is
-  fixed if possible; the script refuses to start when the machine is busy.
+* **Decided:** all runs on one machine (Intel i7-12700), in two ways:
+  * *rough*, while we work: other work pauses for a moment and the points concerned are run. Less
+    precise, and enough to decide what to do next;
+  * *final*, when the improvements are finished: on a perfectly quiet machine, every point is measured
+    again for the reference libraries and for our library at each recorded step, which gives data fit
+    for publication. So the suite must be able to build and measure the library as it was at any
+    earlier commit.
+* The process is pinned to one performance core, since this processor has two kinds of core; the clock
+  frequency is fixed if possible. The load of the machine is recorded with every result; a final run
+  refuses to start when the machine is busy.
 * Each point: several processes, several runs in each, median and spread; also memory, and
   instructions executed, which vary far less than time and make small gains visible.
 * Every case has a memory cap (the draft of PR #5 has this part).
 
 ### Recording progress
 
-Every run writes its raw data with the commit, the versions and the machine. Each performance pull
-request adds one run of our library; the reference libraries are measured again when their version
-or the machine changes. At the end this gives one chart per point: our steps from left to right, and
-the references as horizontal lines. A small subset in CI detects large regressions only, since CI
-machines are noisy.
+Every run writes its raw data with the commit, the versions, the machine, its load, and whether it is
+rough or final. Each performance pull request names its step and adds a rough run. At the end the final
+runs give one chart per point: our steps from left to right, and the references as horizontal lines.
+A small subset in CI detects large regressions only, since CI machines are noisy.
 
 ## Stage B: a library without built-in limits
 
@@ -200,17 +205,9 @@ that the fast function equals the simple one, so that no theorem has to be prove
 3. whitespace and literals; 4. digits in blocks, long numbers by halves; 5. fewer allocations, unique
 ownership; 6. writing into one buffer; 7. parallel reading of large arrays, if it pays.
 
-**Targets** are set after the first full run of stage A, for each point, as a multiple of the best
-reference library. Without them there is no telling when to stop.
-
-The stage ends when the targets are met or several pull requests in a row gain little. What remains is then in a few loops.
-
-## Release
-
-When B is done and C has brought the main gains: names and interface settled, documentation for
-users (how to read, write, set limits, what is proved and what is not), version numbers, and
-publication in Reservoir, the registry of Lean packages. `JsonSpec` is released earlier, after the final
-audit of the specification, since others can use it without our library.
+**When it ends.** Not at a target: we go on as long as there are ideas for improving it. But an
+improvement that makes the code very intricate for little gain is not taken; the pull request then
+records what was tried and what it would have gained.
 
 ## Stage D: verified assembly
 
@@ -269,12 +266,26 @@ data sets. They need only the ordinary parser, one line at a time, and can come 
 So it is of moderate difficulty, but it is a second way of using the library, with its own design,
 proofs and measurements. **Recommendation:** a stage of its own after D, with B prepared for it.
 
+## Working in parallel
+
+Four tracks, each in directories of its own, so that they do not get in each other's way:
+
+| Track | Directory | First | Then |
+|---|---|---|---|
+| Specification | `json_spec/`, `json_lib_verif/` | roadmap steps 3 and 4 | bytes beside limits and conformance; challenge file; audit |
+| Benchmark | `bench/` | the suite and its drivers; first rough run | runs for every step |
+| New library | a directory of its own | design, then prototypes without proofs | reading, numbers, writing and typed data side by side |
+| Groundwork | CI, experiments | fuzzer in CI; one loop in verified assembly | documentation |
+
+Proofs about the new library wait for the specification (steps 3 and 6). Heavy Lean builds take turns
+on the machine, and everything pauses for a measurement. Pull requests are merged one at a time.
+
 ## Risks
 
 | Risk | What we do about it |
 |---|---|
 | The proofs of stage B cost far more than the code | Design for proof: one small machine, specified first; prototypes before proofs; reading, numbers and writing in separate steps |
-| The specification still has a gap, and everything is proved against it | Reading by people, the final audit, and attempts to satisfy it maliciously, before stage B starts |
+| The specification still has a gap, and everything is proved against it | Extensive reviews, attempts to satisfy it maliciously, and the tests, before proofs of stage B start; people read it in parallel |
 | The fast code differs from the proved code (`implemented_by`, `extern`, assembly) | Only where proved or listed openly; the fuzzer compares the compiled library with the specification's checker |
 | A new Lean release breaks proofs or makes code slower | Upgrade at once; run the benchmark before and after |
 | Pure Lean stays far behind the C++ libraries | Known early from stage A; the guarantees, not the speed, are then the reason to use it |
