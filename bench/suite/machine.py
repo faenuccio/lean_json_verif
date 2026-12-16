@@ -1,0 +1,201 @@
+"""The state of the machine: which core to use, its frequency, temperature and throttling, and its load.
+
+Everything here is read without root access, from /sys and /proc.
+"""
+
+import os
+import platform
+import statistics
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+CPUS = Path("/sys/devices/system/cpu")
+
+
+def read(path, default=None):
+    try:
+        return Path(path).read_text().strip()
+    except OSError:
+        return default
+
+
+def number(path):
+    text = read(path)
+    return int(text) if text and text.lstrip("-").isdigit() else None
+
+
+def cpu_list(text):
+    """The processors in a list such as `0-3,8`."""
+    cpus = []
+    for part in text.split(","):
+        first, _, last = part.partition("-")
+        cpus += range(int(first), int(last or first) + 1)
+    return cpus
+
+
+def performance_cpus():
+    """The logical processors of the fast cores; all of them where there is one kind of core."""
+    return cpu_list(read("/sys/devices/cpu_core/cpus") or read(CPUS / "online"))
+
+
+def siblings(cpu):
+    """The logical processors that share the core of `cpu`, itself included."""
+    return cpu_list(read(CPUS / f"cpu{cpu}/topology/thread_siblings_list", str(cpu)))
+
+
+def busy_times():
+    """For each processor, the time it was busy and the total time, since the start of the machine."""
+    times = {}
+    for line in read("/proc/stat").splitlines():
+        name, *fields = line.split()
+        if name.startswith("cpu") and name != "cpu":
+            values = [int(field) for field in fields[:8]]
+            times[int(name[3:])] = (sum(values) - values[3] - values[4], sum(values))
+    return times
+
+
+def busy_since(before):
+    """For each processor, the fraction of the time since `before` that it was busy."""
+    now = busy_times()
+    return {
+        cpu: (now[cpu][0] - busy) / max(now[cpu][1] - total, 1) for cpu, (busy, total) in before.items() if cpu in now
+    }
+
+
+def choose_cpu(seconds=1.0):
+    """A fast core that is idle now and has been throttled little since the start of the machine.
+
+    The core of processor 0 is left out, since the kernel gives it much of its own work.
+    """
+    before = busy_times()
+    time.sleep(seconds)
+    busy = busy_since(before)
+    cores = {tuple(siblings(cpu)) for cpu in performance_cpus() if 0 not in siblings(cpu)}
+
+    def cost(core):
+        throttled = number(CPUS / f"cpu{core[0]}/thermal_throttle/core_throttle_total_time_ms") or 0
+        return round(sum(busy[cpu] for cpu in core), 1), throttled
+
+    return min(cores, key=cost)[0]
+
+
+def package_sensor():
+    for sensor in Path("/sys/class/hwmon").glob("hwmon*"):
+        if read(sensor / "name") == "coretemp":
+            return sensor / "temp1_input"
+    return None
+
+
+PACKAGE_SENSOR = package_sensor()
+
+
+def temperature():
+    """The temperature of the processor in degrees Celsius, if it can be read."""
+    value = PACKAGE_SENSOR and number(PACKAGE_SENSOR)
+    return value / 1000 if value else None
+
+
+def frequency(cpu):
+    """The present frequency in MHz."""
+    value = number(CPUS / f"cpu{cpu}/cpufreq/scaling_cur_freq")
+    return value // 1000 if value else None
+
+
+def throttling(cpu):
+    """The throttle counters of the core and of the whole processor."""
+    directory = CPUS / f"cpu{cpu}/thermal_throttle"
+    return {name: number(directory / f"{name}_throttle_count") for name in ("core", "package")}
+
+
+@dataclass
+class Watch:
+    """What happens to the machine while one process is measured on `cpu`."""
+
+    cpu: int
+
+    def __post_init__(self):
+        self.load = os.getloadavg()[0]
+        self.temperature = temperature()
+        self.throttling = throttling(self.cpu)
+        self.times = busy_times()
+        self.frequency = frequency(self.cpu)
+        self.frequencies = []
+
+    def look(self):
+        """Called now and then while the process runs."""
+        self.frequencies.append(frequency(self.cpu))
+
+    def record(self):
+        busy = busy_since(self.times)
+        after = throttling(self.cpu)
+        others = [cpu for cpu in siblings(self.cpu) if cpu != self.cpu]
+        throttled = [name for name, count in after.items() if count != self.throttling[name]]
+        during = [value for value in self.frequencies if value]
+        return {
+            "load": round(self.load, 2),
+            "busy_elsewhere": round(sum(value for cpu, value in busy.items() if cpu != self.cpu), 2),
+            "busy_sibling": round(max((busy[cpu] for cpu in others), default=0), 2),
+            "throttled": throttled,
+            "throttle_counts": [self.throttling, after],
+            "temperature": [self.temperature, temperature()],
+            "mhz": [self.frequency, statistics.median(during) if during else None, frequency(self.cpu)],
+        }
+
+
+def settings(cpu):
+    turbo_off = number(CPUS / "intel_pstate/no_turbo")
+    return {
+        "governor": read(CPUS / f"cpu{cpu}/cpufreq/scaling_governor"),
+        "turbo": None if turbo_off is None else turbo_off == 0,
+        "base_mhz": (number(CPUS / f"cpu{cpu}/cpufreq/base_frequency") or 0) // 1000 or None,
+        "max_mhz": (number(CPUS / f"cpu{cpu}/cpufreq/cpuinfo_max_freq") or 0) // 1000 or None,
+        "perf_event_paranoid": number("/proc/sys/kernel/perf_event_paranoid"),
+    }
+
+
+def describe(cpu):
+    model = next(
+        (line.split(":")[1].strip() for line in read("/proc/cpuinfo").splitlines() if line.startswith("model name")),
+        "unknown",
+    )
+    memory = next(int(line.split()[1]) for line in read("/proc/meminfo").splitlines() if line.startswith("MemTotal"))
+    return {
+        "processor": model,
+        "microcode": next(
+            (line.split(":")[1].strip() for line in read("/proc/cpuinfo").splitlines() if line.startswith("microcode")),
+            None,
+        ),
+        "memory_gb": round(memory / 1e6, 1),
+        "kernel": platform.release(),
+        "system": platform.freedesktop_os_release().get("PRETTY_NAME"),
+        "cpu": cpu,
+        "cpu_siblings": siblings(cpu),
+        "performance_cpus": performance_cpus(),
+        **settings(cpu),
+    }
+
+
+def obstacles(cpu, seconds=5.0):
+    """Why a final run should not start now."""
+    found = []
+    state = settings(cpu)
+    if state["turbo"] is not False:
+        found.append("turbo is on (or its state is unknown), so the frequency is not fixed")
+    if state["governor"] != "performance":
+        found.append(f"the frequency governor is {state['governor']}, not performance")
+    before = busy_times()
+    time.sleep(seconds)
+    busy = sum(busy_since(before).values())
+    if busy > 0.2:
+        found.append(f"other programs keep {busy:.1f} processors busy")
+    return found
+
+
+def cool_down(limit=60.0, longest=120):
+    """Wait until the processor is no warmer than `limit` degrees, but not for ever."""
+    for _ in range(longest):
+        now = temperature()
+        if now is None or now <= limit:
+            return
+        time.sleep(1)
