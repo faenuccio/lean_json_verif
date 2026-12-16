@@ -6,8 +6,9 @@ error of the reader of `α`, and that the node of the error belongs to the docum
 the library; that of a compound type is composed from those of its parts. `fromBytes?_error` brings this to texts, with
 the path and the position of `JsonLibNewVerif.Locate`.
 
-The kinds `unknownField`, `unknownConstructor` and `custom` are for readers written by others; no function of the library
-returns them, and nothing is claimed for them.
+The kind `custom` is for readers written by others, and nothing is claimed for it. In the library only the derived reader of
+a recursive type has it, for a node that is not inside the one being read (`Doc.Decode.inside`); no instance asks for such a
+node, but there is no theorem that says so.
 -/
 module
 
@@ -48,7 +49,15 @@ variable {d : Doc}
         ms[i].1.str? = .ok name ∧ ms[j].1.str? = .ok name
   -- the node is a string or name with a lone surrogate, and the options do not say to replace it
   | .loneSurrogate => d.options.loneSurrogates ≠ .replace ∧ ∃ us, e.node.SaysString us ∧ none ∈ characters us
-  | .unknownField _ | .unknownConstructor .. | .custom _ => True
+  -- the node is the name of a member of an object, shown as `name`; which names are known is said by the reader (`Says.entries_error`)
+  | .unknownField name => (∃ us, e.node.SaysString us ∧ name = shown us) ∧
+      ∃ (n : d.Node) (ms : Array (d.Node × d.Node)), n.allMembers? = .ok ms ∧ ∃ m ∈ ms, e.node = m.1
+  -- the node is a string or name, shown as `found`, and not one of those expected
+  | .unknownConstructor found expected => ∃ us, e.node.SaysString us ∧ found = shown us ∧
+      ∀ s ∈ expected, d.options.text us ≠ some s
+  -- the node is an object, and there is no name that all its members have, or it has no members
+  | .notOneName => ∃ ms, e.node.Says (.object ms) ∧ (ms = [] ∨ ¬ ∃ name, ∀ m ∈ ms, d.options.text m.1 = some name)
+  | .custom _ => True
 
 /-- The error is true, and its node belongs to the document. -/
 structure Error.Holds (e : d.Error) : Prop where
@@ -57,10 +66,20 @@ structure Error.Holds (e : d.Error) : Prop where
 
 end Doc
 
-/-- The errors of the reader of `α` are true. -/
-class FromJsonErrors (α : Type) [FromJson α] : Prop where
-  read_error {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hn : ∃ k, d.Contains k n) {z : Option Nat}
+/-- The errors of the reader of `α` are true, for nodes with fewer than `b` entries from them on. -/
+class FromJsonErrorsBelow (b : Nat) (α : Type) [FromJson α] : Prop where
+  read_error {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hb : n.rest < b) (hn : ∃ k, d.Contains k n) {z : Option Nat}
     {e : d.Error} : FromJson.read (α := α) n z = .error e → e.Holds
+
+/-- The errors of the reader of `α` are true. -/
+abbrev FromJsonErrors (α : Type) [FromJson α] : Prop := ∀ b, FromJsonErrorsBelow b α
+
+theorem FromJsonErrorsBelow.mono {α : Type} [FromJson α] {b b' : Nat} (h : FromJsonErrorsBelow b α) (hb : b' ≤ b) :
+    FromJsonErrorsBelow b' α := ⟨fun h' hb' => h.read_error h' (by omega)⟩
+
+theorem FromJsonErrors.read_error {α : Type} [FromJson α] [FromJsonErrors α] {d : Doc} {n : d.Node} {c : Content} (h : n.Says c)
+    (hn : ∃ k, d.Contains k n) {z : Option Nat} {e : d.Error} : FromJson.read (α := α) n z = .error e → e.Holds :=
+  FromJsonErrorsBelow.read_error h (Nat.lt_succ_self _) hn
 
 namespace Doc.Node
 
@@ -160,7 +179,8 @@ theorem Says.nat?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {z : Option 
 /-! ## Arrays -/
 
 theorem Says.foldElems_holds {β : Type} (h : n.Says c) (hn : ∃ k, d.Contains k n) {f : β → d.Node → Except d.Error β}
-    (hf : ∀ {x : β} {m : d.Node} {c : Content} {e : d.Error}, m.Says c → (∃ k, d.Contains k m) → f x m = .error e → e.Holds) {x : β}
+    (hf : ∀ {x : β} {m : d.Node} {c : Content} {e : d.Error}, m.Says c → m.rest < n.rest → (∃ k, d.Contains k m) →
+      f x m = .error e → e.Holds) {x : β}
     (he : n.foldElems f x = .error e) : e.Holds := by
   by_cases hk : n.code = kArray
   · obtain ⟨cs, rfl⟩ : ∃ cs, c = .array cs := by
@@ -186,7 +206,7 @@ theorem Says.foldElems_holds {β : Type} (h : n.Says c) (hn : ∃ k, d.Contains 
           have hmem := hl m (by simp)
           obtain ⟨i, hi, e1⟩ := List.mem_iff_getElem.1 hmem
           obtain ⟨k, hn⟩ := hn
-          exact hf (e1 ▸ h2 i hi (by omega)) ⟨_, hn.element hns (by simpa using hmem)⟩ hm
+          exact hf (e1 ▸ h2 i hi (by omega)) (h.elems_inside h3 hmem) ⟨_, hn.element hns (by simpa using hmem)⟩ hm
         | ok y => rw [hm] at h; exact ih (fun m hm => hl m (by simp [hm])) h
     exact key (fun _ h => h) he
   · rw [Node.foldElems, ite_eq_right hk] at he
@@ -399,23 +419,23 @@ end Doc.Node
 
 /-! ## The types of the library -/
 
-instance : FromJsonErrors Bool where read_error {_ _ _} h hn {_ _} he := h.bool?_holds hn he
-instance : FromJsonErrors String where read_error {_ _ _} h hn {_ _} he := h.str?_holds hn he
-instance : FromJsonErrors JsonNumber where read_error {_ _ _} h hn {_ _} he := h.num?_holds hn he
-instance : FromJsonErrors Int where read_error {_ _ _} h hn {_ _} he := h.int?_holds hn he
-instance : FromJsonErrors Nat where read_error {_ _ _} h hn {_ _} he := h.nat?_holds hn he
-instance : FromJsonErrors Json where read_error {_ _ _} h hn {_ _} he := h.toJson_holds hn he
+instance {b : Nat} : FromJsonErrorsBelow b Bool where read_error {_ _ _} h _ hn {_ _} he := h.bool?_holds hn he
+instance {b : Nat} : FromJsonErrorsBelow b String where read_error {_ _ _} h _ hn {_ _} he := h.str?_holds hn he
+instance {b : Nat} : FromJsonErrorsBelow b JsonNumber where read_error {_ _ _} h _ hn {_ _} he := h.num?_holds hn he
+instance {b : Nat} : FromJsonErrorsBelow b Int where read_error {_ _ _} h _ hn {_ _} he := h.int?_holds hn he
+instance {b : Nat} : FromJsonErrorsBelow b Nat where read_error {_ _ _} h _ hn {_ _} he := h.nat?_holds hn he
+instance {b : Nat} : FromJsonErrorsBelow b Json where read_error {_ _ _} h _ hn {_ _} he := h.toJson_holds hn he
 
-instance : FromJsonErrors Float where
-  read_error {d n c} h hn {z e} he := by
+instance {b : Nat} : FromJsonErrorsBelow b Float where
+  read_error {d n c} h _ hn {z e} he := by
     have he : n.float? = .error e := he
     unfold Doc.Node.float? at he
     split at he
     · cases he
     · next hx => cases he; exact h.num?_holds hn hx
 
-instance : FromJsonErrors UInt64 where
-  read_error {d n c} h hn {z e} he := by
+instance {b : Nat} : FromJsonErrorsBelow b UInt64 where
+  read_error {d n c} h _ hn {z e} he := by
     rw [read_uint64] at he
     split at he
     · next y hy =>
@@ -431,8 +451,8 @@ instance : FromJsonErrors UInt64 where
         rw [JsonNumber.toUInt64?_eq.2 hu] at hx; cases hx
     · next hx => cases he; exact h.num?_holds hn hx
 
-instance : FromJsonErrors Int64 where
-  read_error {d n c} h hn {z e} he := by
+instance {b : Nat} : FromJsonErrorsBelow b Int64 where
+  read_error {d n c} h _ hn {z e} he := by
     rw [read_int64] at he
     split at he
     · next y hy =>
@@ -448,34 +468,35 @@ instance : FromJsonErrors Int64 where
         rw [JsonNumber.toInt64?_eq.2 hu] at hx; cases hx
     · next hx => cases he; exact h.num?_holds hn hx
 
-instance {α : Type} [FromJson α] [FromJsonErrors α] : FromJsonErrors (Array α) where
-  read_error {d n c} h hn {z e} he := by
+instance {b : Nat} {α : Type} [FromJson α] [FromJsonErrorsBelow b α] : FromJsonErrorsBelow b (Array α) where
+  read_error {d n c} h hb hn {z e} he := by
     have he : n.readArray α z = .error e := he
     rw [Doc.Node.readArray_eq] at he
-    refine h.foldElems_holds hn (fun hm hm' he => ?_) he
+    refine h.foldElems_holds hn (fun hm hi hm' he => ?_) he
     unfold pushRead at he
     split at he
     · cases he
-    · next hr => cases he; exact FromJsonErrors.read_error hm hm' hr
+    · next hr => cases he; exact FromJsonErrorsBelow.read_error hm (by omega : _ < b) hm' hr
 
-instance {α : Type} [FromJson α] [FromJsonErrors α] : FromJsonErrors (List α) where
-  read_error {d n c} h hn {z e} he := by
+instance {b : Nat} {α : Type} [FromJson α] [FromJsonErrorsBelow b α] : FromJsonErrorsBelow b (List α) where
+  read_error {d n c} h hb hn {z e} he := by
     simp only [FromJson.read] at he
     split at he
     · cases he
-    · next hr => cases he; exact FromJsonErrors.read_error (α := Array α) h hn hr
+    · next hr => cases he; exact FromJsonErrorsBelow.read_error (α := Array α) h hb hn hr
 
-instance {α : Type} [FromJson α] [FromJsonErrors α] : FromJsonErrors (Option α) where
-  read_error {d n c} h hn {z e} he := by
+instance {b : Nat} {α : Type} [FromJson α] [FromJsonErrorsBelow b α] : FromJsonErrorsBelow b (Option α) where
+  read_error {d n c} h hb hn {z e} he := by
     simp only [FromJson.read] at he
     split at he
     · cases he
     · split at he
       · cases he
-      · next hr => cases he; exact FromJsonErrors.read_error h hn hr
+      · next hr => cases he; exact FromJsonErrorsBelow.read_error h hb hn hr
 
-instance {α β : Type} [FromJson α] [FromJson β] [FromJsonErrors α] [FromJsonErrors β] : FromJsonErrors (α × β) where
-  read_error {d n c} h hn {z e} he := by
+instance {b : Nat} {α β : Type} [FromJson α] [FromJson β] [FromJsonErrorsBelow b α] [FromJsonErrorsBelow b β] :
+    FromJsonErrorsBelow b (α × β) where
+  read_error {d n c} h hb hn {z e} he := by
     simp only [FromJson.read] at he
     split at he
     · next hk =>
@@ -492,6 +513,9 @@ instance {α β : Type} [FromJson α] [FromJson β] [FromJsonErrors α] [FromJso
         match cs, h1.1 h3 with
         | [c₁, c₂], _ =>
           obtain ⟨h4, h5⟩ := h2 _ _ rfl
+          have h6 := h.rest_lt (m := ⟨n.entry + 2⟩) (show n.entry < n.entry + 2 by omega)
+          have h7 := h.rest_lt (m := ⟨after d.index (n.entry + 2)⟩) (show n.entry < after d.index (n.entry + 2) by
+            rw [h4.next]; omega)
           obtain ⟨k, hn⟩ := hn
           have mem : ∀ {p}, p ∈ starts d.index (n.entry + 2) n.second → d.Contains (k + 1) ⟨p⟩ := by
             intro p hp
@@ -513,8 +537,10 @@ instance {α β : Type} [FromJson α] [FromJson β] [FromJsonErrors α] [FromJso
           split at he
           · split at he
             · cases he
-            · next hr => cases he; exact FromJsonErrors.read_error h5 ⟨_, mem (by rw [e1]; exact List.mem_cons_of_mem _ e2)⟩ hr
-          · next hr => cases he; exact FromJsonErrors.read_error h4 ⟨_, mem (by rw [e1]; simp)⟩ hr
+            · next hr =>
+              cases he
+              exact FromJsonErrorsBelow.read_error h5 (by omega : _ < b) ⟨_, mem (by rw [e1]; exact List.mem_cons_of_mem _ e2)⟩ hr
+          · next hr => cases he; exact FromJsonErrorsBelow.read_error h4 (by omega : _ < b) ⟨_, mem (by rw [e1]; simp)⟩ hr
       · next h3 =>
         rw [hns] at he
         cases he

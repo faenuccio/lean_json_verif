@@ -41,24 +41,6 @@ theorem after_container {p : Nat} (h : numAt t p % 8 = kArray ∨ numAt t p % 8 
     Internal.after t p = numAt t (p + 1) := by
   rw [Internal.after]; simp only [h, ite_true]
 
-theorem le_starts {stop : Nat} {p : Nat} : ∀ q ∈ starts t p stop, p ≤ q := by
-  fun_induction starts t p stop with
-  | case1 p h h' ih =>
-    intro q hq
-    rcases List.mem_cons.1 hq with rfl | hq
-    · exact Nat.le_refl _
-    · have := ih q hq; omega
-  | _ => intro q hq; cases hq
-
-theorem le_memberStarts {stop : Nat} {p : Nat} : ∀ q ∈ memberStarts t p stop, p ≤ q := by
-  fun_induction memberStarts t p stop with
-  | case1 p h h' ih =>
-    intro q hq
-    rcases List.mem_cons.1 hq with rfl | hq
-    · exact Nat.le_refl _
-    · have := ih q hq; omega
-  | _ => intro q hq; cases hq
-
 /-- The search among the elements of an array for the one that contains the entry `e`. -/
 theorem child_starts {e stop : Nat} : ∀ (j : Nat) {p i fuel : Nat} (hj : j < (starts t p stop).length), t.size - p ≤ fuel →
     (starts t p stop)[j] ≤ e → e < Internal.after t (starts t p stop)[j] →
@@ -183,21 +165,6 @@ inductive Doc.Leads (d : Doc) : Array PathSegment → d.Node → Prop
 namespace Doc
 
 variable {d : Doc}
-
-theorem Node.elems?_code {n : d.Node} {ns : Array d.Node} (h : n.elems? = .ok ns) : n.code = kArray ∧
-    ns = ((starts d.index (n.entry + 2) n.second).map (⟨·⟩ : Nat → d.Node)).toArray := by
-  rw [elems?_starts] at h
-  split at h
-  · next hc => cases h; exact ⟨hc, rfl⟩
-  · cases h
-
-theorem Node.allMembers?_code {n : d.Node} {ms : Array (d.Node × d.Node)} (h : n.allMembers? = .ok ms) :
-    n.code = kObject ∧
-    ms = ((memberStarts d.index (n.entry + 2) n.second).map fun p => ((⟨p⟩, ⟨p + 2⟩) : d.Node × d.Node)).toArray := by
-  rw [allMembers?_starts] at h
-  split at h
-  · next hc => cases h; exact ⟨hc, rfl⟩
-  · cases h
 
 theorem Node.name_shown {m : d.Node} {us : List UInt16} (h : m.SaysString us) :
     (Internal.string? d.bytes true (m.start + 1).toUSize m.second).getD "" = shown us := by
