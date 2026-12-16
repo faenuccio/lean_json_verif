@@ -54,7 +54,8 @@ jobs:
           leanchecker: "true"
 
   # The specification package: `lake build` in json_spec/ builds the grammar, the checker and
-  # its proofs, and the sixteen corpus parts (each under 2 GB; the runner of a private repository has 8 GB and 2 cores).
+  # its proofs, and the sixteen corpus parts, with less than 2 GB in all (the runner of a private repository has 8 GB
+  # and 2 cores).
   # It has no dependencies. `JsonSpec.Tests.Deep` (16.5 GB) is imported by nothing and is not
   # built here.
   spec:
@@ -80,7 +81,7 @@ jobs:
           use-github-cache: "false"
           axiom-audit: "true"
           axiom-audit-root: JsonSpec.Tests
-      - name: The challenge must name only theorems that are explained in Theorems.lean
+      - name: The challenge must state only what comparator.json lists and Theorems.lean explains
         run: bash json_spec/scripts/check_challenge.sh
       # A file in the corpus directory that is not tested, except the two that are listed as too
       # large, gives a warning, which fails the step above. A file that is removed gives none if it

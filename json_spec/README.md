@@ -70,16 +70,18 @@ lake comparator
 
 in this directory checks that the package proves exactly the statements of `ChallengeSpec.lean`, with only the three
 axioms named above, and has the kernel check the proofs again. It takes less than a minute on a machine with twenty
-threads, and needs Linux with `bubblewrap` installed, since it builds the package in a sandbox. Its author asks for a
-fresh copy, in which nothing has been built. What it cannot check is whether the definitions are right.
+threads, and needs Linux with `bubblewrap` installed, since it builds the package in a sandbox. The documentation of
+the comparator asks for a fresh copy, in which nothing has been built. What it cannot check is whether the definitions
+are right.
 
 ```
 lake build
 ```
 
 in this directory has Lean check all proofs but two, which need much memory, and the specification against a standard
-test suite (below). Each of the sixteen modules of tests needs under 2 GB of memory. On a machine with many cores and
-little memory they may be built one at a time, as `lake build JsonSpec.Tests.Part1`.
+test suite (below). It needs less than 2 GB of memory in all, also with twenty processes. To check the compiled
+proofs once more with `lake env leanchecker` is another matter: it needs 1.5 GB with two threads, but over 12 GB with
+eight. The variable `LEAN_NUM_THREADS` limits them.
 
 ## The corpus
 
