@@ -107,10 +107,10 @@ also without theorems, which no definition of the specification uses
 | `JsonSpec.Proofs.Decimal`, `.Number`, `.Utf16`, `.Chars`, `.Value` | Proofs about the definitions of the files with these names. |
 | `JsonSpec.Proofs.Weakening` | Every derivation within limits holds within weaker limits. |
 | `JsonSpec.Proofs.Sound`, `.Complete` | The checker is sound and complete; whence the `Decidable` instances, and the theorems that a text says one thing and has at most one value under each policy. |
-| `JsonSpec.Bytes` | JSON texts as sequences of bytes: UTF-8, `JsonBytes`, and the byte order mark. |
-| `JsonSpec.BytesDecide` | The reference checker for bytes: `JsonSpec.checkBytes` and `JsonSpec.evaluateBytes`. |
-| `JsonSpec.BytesProperties` | It is sound and complete; a sequence of bytes says at most one thing; bytes compared with characters; the byte order mark. |
-| `JsonSpec.Utf8Properties` | The definition of UTF-8 agrees with that of Lean core and with the grammar of RFC 3629 §4. |
+| `JsonSpec.Spec.Bytes` | JSON texts as sequences of bytes: UTF-8, `JsonBytes`, and the byte order mark. |
+| `JsonSpec.Checker.Bytes` | The reference checker for bytes: `JsonSpec.checkBytes` and `JsonSpec.evaluateBytes`. |
+| `JsonSpec.Proofs.Bytes` | It is sound and complete; a sequence of bytes says at most one thing; bytes compared with characters; the byte order mark. |
+| `JsonSpec.Proofs.Utf8` | The definition of UTF-8 agrees with that of Lean core and with the grammar of RFC 3629 §4. |
 | `JsonSpec.Proofs.AbnfEquiv` | The relations admit exactly the texts of the grammar of the RFC. |
 | `JsonSpec.Proofs.Properties` | Theorems that test the definitions against expectation: every content is said by a text, which values texts have, the strict reading, the agreement of the policies, the order of members, whitespace. |
 | `JsonSpec.Proofs.Interoperability` | Interoperable integers are rounded to themselves; the predicates on numbers are decidable. |

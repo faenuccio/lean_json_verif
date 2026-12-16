@@ -16,7 +16,7 @@ Which statements of the RFC are formalised, and which are not, is listed in
 
 A JSON text is a finite sequence of Unicode scalar values, modelled as `List Char`. (RFC 8259
 §8.1 prescribes the UTF-8 encoding for interchange; the encoding is not part of the grammar, and is
-treated separately, see [Bytes](#bytes-byteslean) below.)
+treated separately, see [Bytes](#bytes-specbyteslean) below.)
 
 **What a text says** is an element of the inductive type `Content` (`Spec/Content.lean`): `null`, a Boolean, a
 number, a string, an array (a list of contents), or an object (the list of all its members, names and
@@ -121,7 +121,7 @@ In particular the solidus `/` may be escaped and need not be (`solidus`). Erratu
 would forbid it unescaped; the comment at the head of `Spec/Chars.lean` gives the
 reasons for not following it.
 
-## Bytes (`Bytes.lean`)
+## Bytes (`Spec/Bytes.lean`)
 
 §8.1: "JSON text exchanged between systems that are not part of a closed ecosystem MUST be encoded using
 UTF-8 [RFC3629]." UTF-8, the 8-bit Unicode Transformation Format, is defined as in RFC 3629 §3:
@@ -143,11 +143,11 @@ lines, without infix operators and with constants such as 262144, because it sta
 Lean has no notation yet. It is proved equal to the one here (`utf8_eq_utf8EncodeChar`), so that everything
 core proves about strings applies.
 
-* *One meaning* (`BytesProperties.lean`): `JsonBytes.unique`, `HasValueBytes.unique`.
+* *One meaning* (`Proofs/Bytes.lean`): `JsonBytes.unique`, `HasValueBytes.unique`.
 * *The two levels agree*: `jsonBytes_utf8String`; for the bytes of a Lean string, `jsonBytes_toByteArray`;
   for a byte array that is decoded by `String.fromUTF8?`, `jsonBytes_iff_fromUTF8?`. Every content is said
   by some bytes (`Content.exists_jsonBytes`).
-* *Which bytes are valid* (`Utf8Properties.lean`): exactly those of the grammar in RFC 3629 §4
+* *Which bytes are valid* (`Proofs/Utf8.lean`): exactly those of the grammar in RFC 3629 §4
   (`Rfc3629.utf8Octets_iff`), and exactly those that Lean core calls valid (`isValidUTF8_iff`). Every JSON
   text is among them (`IsJsonBytes.utf8Octets`, `IsJsonBytes.isValidUTF8`).
 * *The byte order mark*: "Implementations MUST NOT add a byte order mark (U+FEFF) to the beginning of a
@@ -157,7 +157,7 @@ core proves about strings applies.
   JSON text or a single mark followed by one (`MarkedJsonBytes`). The two cases exclude each other
   (`MarkedJsonBytes.not_isJsonBytes`), so that here too the bytes say at most one thing
   (`JsonBytesIgnoringMark.unique`).
-* *Decidability* (`BytesDecide.lean`): `checkBytes`, `evaluateBytes` and `checkBytesIgnoringMark` are sound
+* *Decidability* (`Checker/Bytes.lean`): `checkBytes`, `evaluateBytes` and `checkBytesIgnoringMark` are sound
   and complete (`checkBytes_iff`, `evaluateBytes_iff`, `checkBytesIgnoringMark_iff`), and the kernel
   evaluates them in time proportional to the length of a flat text.
 

@@ -1,7 +1,7 @@
 /-
 # The definition of UTF-8, compared with two others
 
-`JsonSpec.Bytes` defines UTF-8 (the 8-bit Unicode Transformation Format) by the table of RFC 3629 §3
+`JsonSpec.Spec.Bytes` defines UTF-8 (the 8-bit Unicode Transformation Format) by the table of RFC 3629 §3
 (Request for Comments 3629). Here it is proved that
 
 * it is the encoding of Lean core, on which the type `String` rests (`utf8_eq_utf8EncodeChar`,
@@ -19,7 +19,7 @@
 -/
 module
 
-public import JsonSpec.Bytes
+public import JsonSpec.Spec.Bytes
 public import JsonSpec.Proofs.Utf16
 
 @[expose] public section

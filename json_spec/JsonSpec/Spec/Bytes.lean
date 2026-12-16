@@ -38,13 +38,13 @@ texts MAY ignore the presence of a byte order mark rather than treating it as an
 
 These are two statements, about two kinds of software, and there are two notions here. `JsonBytes` is
 what may be written: no JSON text begins with the mark (`not_isJsonBytes_byteOrderMark_append`, in
-`JsonSpec.BytesProperties`). `JsonBytesIgnoringMark` is what a parser reads that makes use of the
+`JsonSpec.Proofs.Bytes`). `JsonBytesIgnoringMark` is what a parser reads that makes use of the
 permission. That such a parser should declare it is a rule of this project, not of the RFC. One mark is
 ignored, and only at the beginning.
 
 **What has to be read.** This file to its end. Lean's own definition of UTF-8, on which its type
 `String` rests, is proved equal to the one given here (`utf8_eq_utf8EncodeChar`, in
-`JsonSpec.Utf8Properties`) and need not be read.
+`JsonSpec.Proofs.Utf8`) and need not be read.
 -/
 module
 
@@ -78,7 +78,7 @@ def utf8String (cs : List Char) : List UInt8 := cs.flatMap utf8
 
 /-- `JsonBytes L bs c`: the bytes `bs` are the UTF-8 encoding of a JSON text, within the limits `L`,
 which says `c`. Every sequence of bytes says at most one thing (`JsonBytes.unique`, in
-`JsonSpec.BytesProperties`). -/
+`JsonSpec.Proofs.Bytes`). -/
 def JsonBytes (L : Limits) (bs : List UInt8) (c : Content) : Prop :=
   ∃ cs, utf8String cs = bs ∧ JsonText L cs c
 
@@ -97,7 +97,7 @@ abbrev StrictBytes : Limits → List UInt8 → Value → Prop := HasValueBytes .
 /-! ## The byte order mark -/
 
 /-- The byte order mark, U+FEFF, in UTF-8: the bytes `EF BB BF` (`byteOrderMark_eq`, in
-`JsonSpec.BytesProperties`). -/
+`JsonSpec.Proofs.Bytes`). -/
 def byteOrderMark : List UInt8 := utf8 '\uFEFF'
 
 /-- `MarkedJsonBytes L bs c`: the bytes `bs` are one byte order mark followed by a JSON text that says
@@ -109,7 +109,7 @@ def MarkedJsonBytes (L : Limits) (bs : List UInt8) (c : Content) : Prop :=
 
 /-- What a parser reads that ignores a byte order mark, "rather than treating it as an error": a JSON
 text as it is, or one after a single mark. The two cases exclude each other
-(`MarkedJsonBytes.not_isJsonBytes`, in `JsonSpec.BytesProperties`). -/
+(`MarkedJsonBytes.not_isJsonBytes`, in `JsonSpec.Proofs.Bytes`). -/
 def JsonBytesIgnoringMark (L : Limits) (bs : List UInt8) (c : Content) : Prop :=
   JsonBytes L bs c ∨ MarkedJsonBytes L bs c
 

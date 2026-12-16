@@ -24,10 +24,10 @@ module
 
 public import JsonSpec.Spec
 public import JsonSpec.Related
-public import JsonSpec.Bytes
+public import JsonSpec.Spec.Bytes
 public import JsonSpec.Theorems
 public import JsonSpec.Checker.Decide
 public import JsonSpec.Proofs.Lemmas
-public import JsonSpec.BytesProperties
+public import JsonSpec.Proofs.Bytes
 
 @[expose] public section

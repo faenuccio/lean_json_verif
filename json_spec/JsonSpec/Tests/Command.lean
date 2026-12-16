@@ -28,7 +28,7 @@ one.
 Two summary declarations are generated as well: `JsonSpec.Tests.corpus` (and `strictCorpus`) list
 `(file name, bytes, expected)` for every tested file, and the theorems `JsonSpec.Tests.all_cases`
 (and `all_cases_strict`) state that the expectation holds for every entry of the list, each
-proved by a single `decide` through the decidability instances of `JsonSpec.BytesProperties`.
+proved by a single `decide` through the decidability instances of `JsonSpec.Proofs.Bytes`.
 
 The proof term is a parameter of the command; the part modules supply `by decide`, which
 evaluates the checker `JsonSpec.checkBytes`, or `JsonSpec.evaluateBytes`, in the kernel; they are sound
@@ -37,7 +37,7 @@ and complete by `JsonSpec.checkBytes_iff` and `JsonSpec.evaluateBytes_iff`.
 module
 
 public meta import Lean
-public import JsonSpec.BytesProperties
+public import JsonSpec.Proofs.Bytes
 public meta import JsonSpec.Tests.Expected
 
 public meta section

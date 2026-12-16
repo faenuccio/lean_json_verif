@@ -6,8 +6,8 @@ The checker of `JsonSpec.Checker.Decide` works on characters. Here it is precede
 `decide`.
 
 Nothing here has to be read in order to trust the specification: `checkBytes_iff`,
-`evaluateBytes_iff` and `checkBytesIgnoringMark_iff` (`JsonSpec.BytesProperties`) say that these
-functions compute the relations of `JsonSpec.Bytes`.
+`evaluateBytes_iff` and `checkBytesIgnoringMark_iff` (`JsonSpec.Proofs.Bytes`) say that these
+functions compute the relations of `JsonSpec.Spec.Bytes`.
 
 **The decoder.** Lean core has two decoders that a program would use, `ByteArray.utf8Decode?` and
 `String.fromUTF8?`. Both go through an array by well-founded recursion, which the kernel evaluates badly
@@ -19,7 +19,7 @@ right a short one, and the cost is proportional to the number of bytes.
 -/
 module
 
-public import JsonSpec.Bytes
+public import JsonSpec.Spec.Bytes
 public import JsonSpec.Checker.Decide
 
 @[expose] public section

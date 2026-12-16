@@ -4,7 +4,7 @@
 The parser `parse` and the printer `compress` of `JsonLib` work on a `String`, whereas a JSON text that
 is read from a file or sent over a network is a sequence of bytes, which "MUST be encoded using UTF-8"
 (RFC 8259 §8.1; RFC stands for Request for Comments, UTF-8 for the 8-bit Unicode Transformation
-Format). The specification says what bytes mean in `JsonSpec.Bytes`. This file restates theorems of
+Format). The specification says what bytes mean in `JsonSpec.Spec.Bytes`. This file restates theorems of
 `JsonLibVerif.Theorems` for a program that decodes the bytes with Lean's `String.fromUTF8?` before
 it calls `parse`, and that writes the bytes of the string returned by `compress`. The bytes of a byte
 array `b` are `b.data.toList`, those of a string `s` are `s.toByteArray.data.toList`.

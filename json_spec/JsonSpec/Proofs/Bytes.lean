@@ -1,8 +1,8 @@
 /-
 # Theorems about JSON texts in bytes
 
-The definitions are in `JsonSpec.Bytes`. Here it is proved that they have the properties that one
-expects, and that the checker of `JsonSpec.BytesDecide` computes them.
+The definitions are in `JsonSpec.Spec.Bytes`. Here it is proved that they have the properties that one
+expects, and that the checker of `JsonSpec.Checker.Bytes` computes them.
 
 * *One meaning.* A sequence of bytes says at most one thing (`JsonBytes.unique`), and has at most one
   value under each policy (`HasValueBytes.unique`); this also holds for a parser that ignores a byte
@@ -24,8 +24,8 @@ expects, and that the checker of `JsonSpec.BytesDecide` computes them.
 -/
 module
 
-public import JsonSpec.BytesDecide
-public import JsonSpec.Utf8Properties
+public import JsonSpec.Checker.Bytes
+public import JsonSpec.Proofs.Utf8
 public import JsonSpec.Proofs.Properties
 
 @[expose] public section

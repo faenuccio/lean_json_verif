@@ -12,7 +12,7 @@ are in `JsonSpec`; see [`../json_spec/README.md`](../json_spec/README.md).
 |---|---|---|
 | `JsonLibVerif` | The root: imports everything below. | |
 | `JsonLibVerif.Theorems` | The main statements about the parser and the compact printer, listed below. | `Verif` |
-| `JsonLibVerif.Bytes` | The main statements again, for a text given or written as bytes. | `Verif` |
+| `JsonLibVerif.Theorems.Bytes` | The main statements again, for a text given or written as bytes. | `Verif` |
 | `JsonLibVerif.Definitions` | The definitions in which both are stated: the bridge from the library's `Json` to the specification's values (`toValue`), well-formedness, the implementation's limits (`implLimits`) and its policy (`implPolicy`), the exact number read (`numberOfParts`). | `Verif`, `JsonLib` |
 | `JsonLibVerif.Proofs.Definitions` | First facts about these definitions. | `JsonLib` |
 | `JsonLibVerif.Proofs.Parsec.WP`, `.Rest` | A weakest-precondition calculus for `Std.Internal.Parsec` (lawful monad and `WP` instances, usable on their own) and the abstraction of the parser state as the list of remaining characters. | `Verif` |
@@ -55,7 +55,7 @@ object with the same name the last is kept. Names are compared after the replace
 the parser returns for every text, up to the order in which the members of an object are listed and the
 representation of numbers (`1.0` and `1` are one number and two `JsonNumber`s).
 
-**Bytes.** The parser and the printer work on a `String`. `JsonLibVerif/Bytes.lean` states what the
+**Bytes.** The parser and the printer work on a `String`. `JsonLibVerif/Theorems/Bytes.lean` states what the
 theorems give for bytes in UTF-8 (the 8-bit Unicode Transformation Format), the encoding that §8.1 of the
 RFC prescribes. Decoding with `String.fromUTF8?` and then parsing succeeds exactly on the JSON texts within
 the limits, and gives the value of the bytes (`parse_sound_bytes`, `parse_ok_of_isJsonBytes`,
