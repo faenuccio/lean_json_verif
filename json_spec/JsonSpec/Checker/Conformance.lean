@@ -2,9 +2,10 @@
 # A reference parser
 
 `referenceParse` and, for bytes, `referenceParseBytes` are parsers in the sense of
-`JsonSpec.Spec.Conformance`, for any limits and any treatment, made from the checker. They show that the definition of a conforming parser can be satisfied
-(`referenceParse_conforms`, `referenceParseBytes_conforms`, in `JsonSpec.Proofs.Conformance`), and compute what a conforming parser
-returns. They need not be read in order to trust the specification.
+`JsonSpec.Spec.Conformance`, for any limits and any treatment, made from the checker. They show that the
+definition of a conforming parser can be satisfied (`referenceParse_conforms`, `referenceParseBytes_conforms`,
+in `JsonSpec.Proofs.Conformance`), and compute what a conforming parser returns. They need not be read in order
+to trust the specification.
 -/
 module
 

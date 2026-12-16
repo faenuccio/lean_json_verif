@@ -15,6 +15,7 @@ public import JsonSpec.Proofs.AbnfEquiv
 public import JsonSpec.Proofs.Properties
 public import JsonSpec.Proofs.Bytes
 public import JsonSpec.Proofs.Interoperability
+public import JsonSpec.Proofs.Binary64
 public import JsonSpec.Proofs.Numerals
 public import JsonSpec.Proofs.Conformance
 public import JsonSpec.Related
@@ -179,8 +180,14 @@ example {L : Limits} {cs : List Char} {c : Content} :
       DeclaredLimits.Admits { number := fun n d => NumberText L n d } cs c :=
   jsonText_limits_iff
 
+/-- `ParserDeclaration.Says.unique`. An input is at most one text and says at most one thing, whatever the form
+of the input, and whether or not a byte order mark is ignored. -/
+example {I : Type} {P Q : ParserDeclaration I} (he : P.encoding = Q.encoding) {i : I} {cs cs' : List Char}
+    {c c' : Content} (h : P.Says i cs c) (h' : Q.Says i cs' c') : cs = cs' ∧ c = c' :=
+  h.unique he h'
+
 /-- `Parser.Conforms.agree`. Parsers with the same declaration agree on every JSON text that both accept, if
-rounding is determined by the number. -/
+rounding is determined by the number. `Parser.Conforms.agree_binary64` is the case of rounding to binary64. -/
 example {I D₁ D₂ : Type} {P : ParserDeclaration I} {view₁ : D₁ → Option Content}
     {view₂ : D₂ → Option Content} {parse₁ : I → Outcome D₁} {parse₂ : I → Outcome D₂}
     (h₁ : Parser.Conforms P view₁ parse₁) (h₂ : Parser.Conforms P view₂ parse₂)
@@ -189,16 +196,51 @@ example {I D₁ D₂ : Type} {P : ParserDeclaration I} {view₁ : D₁ → Optio
     ∃ v₁ v₂, view₁ d₁ = some v₁ ∧ view₂ d₂ = some v₂ ∧ v₁.Matches (fun a b => a = b) v₂ :=
   h₁.agree h₂ hr hi e₁ e₂
 
-/-- `roundTrip`. What a conforming generator writes for a datum without lone surrogates and repeated names, a
-conforming parser reads as the same datum, up to its rounding, if the text is within its limits. -/
+/-- `Parser.Conforms.agree_of_strict`. If a strict parser accepts a JSON text, every other conforming parser that
+accepts it reads it in the same way, whatever it declares: the two results differ at most in how numbers are rounded. This
+is why a strict parser is the safe choice in front of other software. -/
+example {I D₁ D₂ : Type} {P₁ P₂ : ParserDeclaration I} {view₁ : D₁ → Option Content}
+    {view₂ : D₂ → Option Content} {parse₁ : I → Outcome D₁} {parse₂ : I → Outcome D₂}
+    (h₁ : Parser.Conforms P₁ view₁ parse₁) (h₂ : Parser.Conforms P₂ view₂ parse₂)
+    (hs : P₁.treatment = .strict) (he : P₁.encoding = P₂.encoding) {i : I} (i₁ : P₁.IsJson i) (i₂ : P₂.IsJson i)
+    {d₁ : D₁} {d₂ : D₂} (e₁ : parse₁ i = .accepted d₁) (e₂ : parse₂ i = .accepted d₂) :
+    ∃ v₁ v₂, view₁ d₁ = some v₁ ∧ view₂ d₂ = some v₂ ∧
+      v₁.Matches (fun a b => ∃ d, P₁.rounding d a ∧ P₂.rounding d b) v₂ :=
+  h₁.agree_of_strict h₂ hs he i₁ i₂ e₁ e₂
+
+/-- `roundTrip`. What a conforming generator writes for a datum, a conforming parser reads as the same datum, up to
+its rounding, if the datum and the text are within its limits. -/
 example {D₁ D₂ I : Type} {P : ParserDeclaration I} {view₁ : D₁ → Option Content}
     {view₂ : D₂ → Option Content} {write : D₁ → Option I} {parse : I → Outcome D₂}
     (hw : Generator.Conforms P.encoding view₁ write) (hp : Parser.Conforms P view₂ parse)
     {d : D₁} {o : I} {v : Content} (hd : write d = some o) (hv : view₁ d = some v)
-    (hs : v.treat? .strict ≠ none)
-    (hL : ∀ cs c, P.encoding o cs → JsonText Limits.none cs c → P.limits.Admits cs c) :
+    (hdepth : Limits.within P.limits.depth v.depth) (hstring : ∀ us ∈ v.strings, P.limits.string us)
+    (htext : ∀ cs, P.encoding.encode cs = o → Limits.within P.limits.size (utf8String cs).length ∧
+      ∀ n ∈ numerals cs, ∀ x, NumberText Limits.none n x → P.limits.number n x) :
     ∃ d' v', parse o = .accepted d' ∧ view₂ d' = some v' ∧ v.Matches P.rounding v' :=
-  roundTrip hw hp hd hv hs hL
+  roundTrip hw hp hd hv hdepth hstring htext
+
+/-- `roundTrip_binary64`. Data with binary64 numbers are read again exactly, although the generator may write `0.1`
+for the number nearest to 0.1. -/
+example {D₁ D₂ I : Type} {P : ParserDeclaration I} {view₁ : D₁ → Option Content}
+    {view₂ : D₂ → Option Content} {write : D₁ → Option I} {parse : I → Outcome D₂}
+    (hw : Generator.Conforms P.encoding view₁ write .strict RoundsToBinary64) (hp : Parser.Conforms P view₂ parse)
+    (hr : P.rounding = RoundsToBinary64) (hn : P.limits.number = fun _ d => d.InBinary64Range)
+    {d : D₁} {o : I} {v : Content} (hd : write d = some o) (hv : view₁ d = some v)
+    (hdepth : Limits.within P.limits.depth v.depth) (hstring : ∀ us ∈ v.strings, P.limits.string us)
+    (hsize : ∀ cs, P.encoding.encode cs = o → Limits.within P.limits.size (utf8String cs).length) :
+    ∃ d' v', parse o = .accepted d' ∧ view₂ d' = some v' ∧ v.Matches (fun a b => a = b) v' :=
+  roundTrip_binary64 hw hp hr hn hd hv hdepth hstring hsize
+
+/-- `rewrite`. A text that is read and then written again says the same, after the treatment and the rounding of
+the parser. -/
+example {D I O : Type} {P : ParserDeclaration I} {view : D → Option Content} {e : Encoding O}
+    {parse : I → Outcome D} {write : D → Option O} {t : Treatment} (hp : Parser.Conforms P view parse)
+    (hw : Generator.Conforms e view write t) {i : I} {cs : List Char} {c : Content} (hi : P.Says i cs c)
+    {d : D} {o : O} (hd : parse i = .accepted d) (ho : write d = some o) :
+    ∃ c' cs₂ c₂, c.treat? P.treatment = some c' ∧ e.encode cs₂ = o ∧ JsonText Limits.none cs₂ c₂ ∧
+      c'.Matches P.rounding c₂ :=
+  rewrite hp hw hi hd ho
 
 /-- `Parser.Conforms.value`. If the data are read as values, what is returned is the value that the policy
 gives to the text. -/
@@ -210,14 +252,35 @@ example {D I : Type} {P : ParserDeclaration I} {toValue : D → Value} {parse : 
     ∃ v, HasValue p Limits.none cs v ∧ Value.Equiv v (toValue d) :=
   h.value hp hr hn hi hd
 
-/-- `referenceParseBytes_conforms`. The definition of a conforming parser can be satisfied, for all limits that
-can be decided and every treatment: by the parser made from the checker (`JsonSpec.Checker.Conformance`). -/
+/-- `exists_parser_conforms`, `exists_generator_conforms`. The definitions can be satisfied, whatever is declared, if
+each number within the limits can be rounded, and if the numbers of the data are rounded to themselves. -/
+example {I D O : Type} (P : ParserDeclaration I) (hP : ∀ n d, P.limits.number n d → ∃ d', P.rounding d d')
+    (e : Encoding O) (view : D → Option Content) (t : Treatment) {R : Decimal → Decimal → Prop}
+    (hR : ∀ d v, view d = some v → ∀ x ∈ v.numbers, R x x) :
+    (∃ parse : I → Outcome Content, Parser.Conforms P some parse ∧ Parser.Enforces P parse) ∧
+      ∃ write : D → Option O, Generator.Conforms e view write t R :=
+  ⟨exists_parser_conforms P hP, exists_generator_conforms e view t hR⟩
+
+/-- `referenceParseBytes_conforms`. For limits that can be decided and exact numbers, the parser made from the
+checker (`JsonSpec.Checker.Conformance`) is one that can be run. -/
 example (L : DeclaredLimits) [L.Decides] (t : Treatment) (mark : Bool) :
-    Parser.Conforms { encoding := asUtf8, ignoresMark := mark, limits := L, treatment := t } some
+    Parser.Conforms { encoding := .utf8, ignoresMark := mark, limits := L, treatment := t } some
       (referenceParseBytes L t mark) :=
   referenceParseBytes_conforms L t mark
 
-/-! ## Interoperable integers (§6) -/
+/-! ## Rounding to binary64 (§6) -/
+
+/-- `exists_roundsToBinary64`, `RoundsToBinary64.unique`. A number within the range of binary64 is rounded to exactly
+one number; one beyond the range to none, by the definition of `RoundsToBinary64`
+(`JsonSpec.Related.Interoperability`). -/
+example {d : Decimal} (h : d.InBinary64Range) :
+    ∃ d', RoundsToBinary64 d d' ∧ ∀ d'', RoundsToBinary64 d d'' → d'' = d' :=
+  (exists_roundsToBinary64 h).imp fun _ h => ⟨h, fun _ h' => h'.unique h⟩
+
+/-- `RoundsToBinary64.of_unique`. Where only one binary64 number is nearest, it is the result. -/
+example {d d' : Decimal} (hd : d.InBinary64Range) (h : IsNearestBinary64 d'.toRat d.toRat)
+    (hu : ∀ y, IsNearestBinary64 y d.toRat → y = d'.toRat) : RoundsToBinary64 d d' :=
+  .of_unique hd h hu
 
 /-- `Decimal.IsInteroperableInteger.nearest_iff`. An integer in the range named by the RFC is rounded to
 itself by software that uses binary64 numbers; see `JsonSpec.Related.Interoperability`. -/

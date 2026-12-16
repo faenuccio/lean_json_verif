@@ -12,9 +12,13 @@ file describes what software returns by a `Content` in every case, so that one d
 
 | | lone surrogates | repeated names |
 |---|---|---|
-| refuses both (the default) | `some .reject` | `some .reject` |
-| returns all that the text says | `none` | `none` |
+| refuses both (`Treatment.strict`) | `some .reject` | `some .reject` |
+| returns all that the text says (`Treatment.keepAll`) | `none` | `none` |
 | JavaScript's `JSON.parse`, Python's `json` | `none` | `some .keepLast` |
+
+The last line describes these two programs in this respect only. As they are, they do not conform, since they return
+an infinity for `1E400`, which is not a number. With a function around them that refuses such numbers, they can
+(see the field `rounding` of `ParserDeclaration`).
 
 A document may also keep lone surrogates and refuse repeated names. Where both choices are those of a
 `Policy`, the treatment (`Policy.treatment`) returns the value that the policy gives, with its
@@ -34,15 +38,18 @@ public import JsonSpec.Spec.Policy
 namespace JsonSpec
 
 /-- What software does with lone surrogates and with repeated names; `none` means that it returns them as they
-stand in the text. Unless something else is said, both are refused. -/
+stand in the text. -/
 structure Treatment where
-  loneSurrogates : Option LoneSurrogates := some .reject
-  repeatedNames : Option RepeatedNames := some .reject
+  loneSurrogates : Option LoneSurrogates
+  repeatedNames : Option RepeatedNames
   deriving DecidableEq, Repr
 
-/-- The treatment that refuses both. A content that it does not refuse has neither lone surrogates nor repeated
-names, and every treatment returns it as it is. -/
-def Treatment.strict : Treatment := {}
+/-- The treatment that returns all that the text says. A parser has it unless it declares another. -/
+def Treatment.keepAll : Treatment := ⟨none, none⟩
+
+/-- The treatment that refuses both. A generator has it unless it declares another. A content that it does not
+refuse has neither lone surrogates nor repeated names, and every treatment returns it as it is. -/
+def Treatment.strict : Treatment := ⟨some .reject, some .reject⟩
 
 /-- The treatment that makes the choices of the policy `p`. -/
 def Policy.treatment (p : Policy) : Treatment := ⟨some p.loneSurrogates, some p.repeatedNames⟩

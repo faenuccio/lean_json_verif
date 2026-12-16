@@ -431,4 +431,25 @@ theorem jsonText_limits_iff {L : Limits} {cs : List Char} {c : Content} :
     obtain ⟨d, hd⟩ := (numerals_denote h).exists_of_mem n hn
     exact ⟨d, hL.number n hn d hd⟩
 
+theorem Denote.exists_mem {L : Limits} {ns : List (List Char)} {ds : List Decimal} (h : Denote L ns ds) :
+    (∀ n ∈ ns, ∃ d ∈ ds, NumberText L n d) ∧ ∀ d ∈ ds, ∃ n ∈ ns, NumberText L n d := by
+  induction h with
+  | nil => exact ⟨nofun, nofun⟩
+  | cons h _ ih =>
+    exact ⟨List.forall_mem_cons.mpr ⟨⟨_, by simp, h⟩, fun n hn => (ih.1 n hn).imp fun _ => .imp_left (by simp [·])⟩,
+      List.forall_mem_cons.mpr ⟨⟨_, by simp, h⟩, fun d hd => (ih.2 d hd).imp fun _ => .imp_left (by simp [·])⟩⟩
+
+/-- A limit that depends only on the numbers denoted, and not on how they are written, is one on the numbers of
+the content. -/
+theorem forall_numerals_iff {cs : List Char} {c : Content} (h : JsonText Limits.none cs c) {Q : Decimal → Prop} :
+    (∀ n ∈ numerals cs, ∀ d, NumberText Limits.none n d → Q d) ↔ ∀ d ∈ c.numbers, Q d := by
+  obtain ⟨h₁, h₂⟩ := (numerals_denote h).exists_mem
+  constructor
+  · intro hQ d hd
+    obtain ⟨n, hn, h⟩ := h₂ d hd
+    exact hQ n hn d h
+  · intro hQ n hn d h
+    obtain ⟨d', hd', h'⟩ := h₁ n hn
+    exact h.unique' h' ▸ hQ d' hd'
+
 end JsonSpec

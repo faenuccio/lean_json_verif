@@ -9,10 +9,15 @@ for Comments 8259, §9)
 `DeclaredLimits` has one field for each of these four sentences. The RFC names no least limit that
 every implementation has to reach, and none is given here: what is not declared is not limited.
 
+**A limit is a promise to accept.** Whoever declares the depth 64 promises to accept texts up to that depth. It is
+not a promise to refuse deeper ones: a parser without any limit satisfies it too. Whoever relies on refusal, for
+instance to protect what comes after the parser, needs `Parser.Enforces` (`JsonSpec.Spec.Conformance`).
+
 **What can be said, and what cannot.** A limit on numbers speaks of one number, and a limit on strings of one
 string. Neither can depend on where in the text the number or the string stands, or on anything else in it.
 So a limit cannot single out a particular text, except by its size, its depth, or a number or string in it. A
-declaration such as "no string at all" is possible, and whoever reads the declaration sees it.
+declaration such as "no string at all" is possible, and whoever reads the declaration sees it. A declaration
+must not mention the parser that it is about: "the numbers that this parser accepts" says nothing.
 
 **As written, or as meant.** Software often limits the digits of a number as they are written, so that `1` is
 accepted and `1.000…0` is not, although both are the same number. A limit on numbers therefore sees
@@ -25,7 +30,7 @@ the number as it is written, and also the decimal that it denotes. Examples:
   (`JsonSpec.Spec.Limits`).
 
 A limit on strings sees the code units for which the string stands, not the escapes with which it is written. The
-names of members are strings too.
+names of members are strings too, and a limit does not tell them from other strings.
 -/
 module
 
@@ -129,8 +134,8 @@ end
 
 /-- The limits that an implementation declares. A field that is left out sets no limit. -/
 structure DeclaredLimits where
-  /-- "limits on the size of texts": the greatest number of bytes that the text has in UTF-8. A byte order
-  mark before the text is not counted. -/
+  /-- "limits on the size of texts": the greatest number of bytes that the text has in UTF-8, also when the
+  input is given by characters. A byte order mark before the text is not counted. -/
   size : Option Nat := none
   /-- "limits on the maximum depth of nesting": the greatest depth (`Content.depth`). -/
   depth : Option Nat := none
