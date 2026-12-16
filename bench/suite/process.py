@@ -11,6 +11,7 @@ from . import counters
 from .common import CACHE, environment
 from .machine import Watch
 
+UNKNOWN = 64  # exit code of a driver that does not know what it is asked for
 STACK = 8 << 20  # bytes; the usual limit of a Linux system
 LEAN_STACK = 1 << 30  # Lean runs its main program on a thread with a stack of its own, 1 GiB by default
 
@@ -40,11 +41,13 @@ def why(status, errors):
         return "crash", "stack overflow"
     if os.WIFSIGNALED(status):
         name = signal.Signals(os.WTERMSIG(status)).name
+        if name == "SIGKILL":  # not by the suite, which does it only at the time limit
+            return "memory", "killed from outside, most likely for lack of memory"
         return "crash", f"{name} (stack overflow, most likely)" if name == "SIGSEGV" else f"{name}: {last}"
     return "crash", last or f"exit code {os.waitstatus_to_exitcode(status)}"
 
 
-def measure(command, cpu, memory_gb=6, seconds=60, count=False, lean_stack=STACK):
+def measure(command, cpu, memory_gb=4, seconds=60, count=False, lean_stack=STACK):
     """Run a driver; its result, with the state of the machine meanwhile. With `count`, the cycles and
     instructions of the whole process too. Every language gets a stack of 8 MiB, unless `lean_stack` says
     otherwise for Lean."""
@@ -65,12 +68,13 @@ def measure(command, cpu, memory_gb=6, seconds=60, count=False, lean_stack=STACK
         ended = select.poll()
         descriptor = os.pidfd_open(pid)
         ended.register(descriptor, select.POLLIN)
-        while not ended.poll(50):
+        while not ended.poll(10):
             watch.look()
             if not late and time.monotonic() - begin > seconds:
                 late = True
                 os.kill(pid, signal.SIGKILL)
         _, status, usage = os.wait4(pid, 0)
+        elapsed = time.monotonic() - begin
         os.close(descriptor)
         machine = watch.record()
         out.seek(0)
@@ -78,13 +82,23 @@ def measure(command, cpu, memory_gb=6, seconds=60, count=False, lean_stack=STACK
         text, errors = out.read().decode(errors="replace"), err.read().decode(errors="replace")
     if late:
         result = {"status": "timeout", "note": f"stopped after {seconds} s"}
+    elif os.WIFEXITED(status) and os.WEXITSTATUS(status) == UNKNOWN:
+        raise SystemExit(f"{' '.join(command[:3])}: {errors.strip()}")
     elif status != 0:
         result = dict(zip(("status", "note"), why(status, errors)))
     else:
         result = json.loads(text)
+        if result.get("task") != command[-9]:
+            raise SystemExit(f"{command[0]} was asked for {command[-9]} and measured {result.get('task')}")
         if result["status"] == "rejected" and any(word in result["note"] for word in ("bad_alloc", "MEMALLOC")):
             result["status"] = "memory"
     result["max_rss_kb"] = usage.ru_maxrss
+    if result["status"] in ("crash", "rejected") and usage.ru_maxrss * 1024 > memory_gb * 1e9 / 2:
+        # Buffers grow by doubling, and not every library checks whether it got the memory.
+        result |= {"status": "memory", "note": f"the limit of {memory_gb:g} GB, most likely"}
+    machine["preempted"] = usage.ru_nivcsw
+    machine["seconds"] = round(elapsed, 3)
+    machine["waited"] = round(max(elapsed - usage.ru_utime - usage.ru_stime, 0), 3)  # seconds without the processor
     result["machine"] = machine
     if opened:
         result["counters"] = counters.read_counters(opened)

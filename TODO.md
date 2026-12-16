@@ -119,8 +119,8 @@ generator to conform, are defined too (item 6).
 | 6 (done) | **Limits and conformance** (§9, §10). What a conforming parser and generator are, and what they guarantee together | The known bad parsers do not conform, or only by declaring what they do |
 | 6b (done) | **One text to audit.** The meaning of each rule written beside the transcribed rule of the RFC (see below); the relations remain as a tool, proved equivalent | An auditor compares one file with the RFC, for validity and meaning |
 | 7 (done) | **The library.** A proof that `JsonLib`, as it is, conforms; nothing is added to it, since stage B replaces it | The definition of conformance has been tried on a real library |
-| 8 | **Refinement of the repository.** What has been proved, stated in one place and checked independently (see below); documents brought into line | A reader finds every claim in one short file, and CI compares it with the proofs |
-| 9 | **Final audit** against the RFC, with the corrections it leads to | No critical finding is left |
+| 8 (done) | **Refinement of the repository.** What has been proved, stated in one place and checked independently (see below); documents brought into line | A reader finds every claim in one short file, and CI compares it with the proofs |
+| 9 (done) | **Final audit** against the RFC, with the corrections it led to | No critical finding is left |
 
 **Decisions** (December 2026):
 
@@ -170,17 +170,21 @@ to be changed either:
   is proved in `json_spec` (`JsonSpec.Parser.Conforms.onBytes`, `JsonSpec.Generator.Conforms.onBytes`), for bytes
   in a `ByteArray` only.
 
-**What exactly has been proved: `Challenge.lean`** (PR 8). A file states the main theorems, each with
-`sorry` for its proof, importing only the definitions that have to be trusted. `lake comparator`,
-part of Lean since v4.35.0, then checks in CI that our proofs establish exactly these statements, use
-only the permitted axioms (`propext`, `Classical.choice`, `Quot.sound`), and are accepted by the
-kernel. One file for the specification (the grammar is the RFC's, every text has one meaning, the
-checker is right) and one for the library (T1 to T5, conformance). A reader then reads the
-challenge file and what it imports, and nothing else. Everything that file imports is trusted, so PR 4
-has to separate definitions from proofs accordingly, in `json_lib_verif` too (`Json.toValue`,
-`Json.WF`). Points to check: the tool asks for a clean build and for `bubblewrap`; whether the
-other kernels (`--paranoid`) are affordable. The file for the library is kept small, since the library
-is to be replaced; its final form comes with stage B.
+**What exactly has been proved** (item 8, done). `json_spec/ChallengeSpec.lean` and `json_lib_verif/ChallengeLib.lean`
+state the main theorems, each with `sorry` for its proof. The first imports only the definitions of the specification,
+the second the definitions of the verification, and with them the whole library. `lake build` builds neither.
+`lake comparator` checks in CI that the packages prove exactly these statements, with no axioms but `propext`,
+`Classical.choice` and `Quot.sound`, and has all the kernels that come with Lean check the proofs (`--paranoid`).
+
+* *No drift.* `JsonSpec/Theorems.lean` states the theorems too, each as an `example` that the theorem proves. So Lean
+  compares these statements with the theorems, and the comparator those of the challenge with the same theorems.
+  `json_spec/scripts/check_challenge.sh` checks that no theorem of the challenge is missing there, and
+  `check_listed.py` that the two challenge files state nothing that `comparator.json` does not list.
+* *What it does not show.* The challenge uses the definitions of the specification as they stand. If one of them is
+  changed and the proofs still go through, the comparator accepts. Changes in `JsonSpec/Spec/` have to be read.
+* *The library.* The sandbox can write to the `.lake` of one package only. So `check_library.sh` compares in a temporary
+  copy, in which the three source trees are libraries of one package. Its challenge is small, since the library
+  is to be replaced; the final one comes with stage B.
 
 People also read the definitions against the RFC, in parallel. The work does not rely on it: problems
 are to be found by extensive reviews and by the tests.
@@ -188,6 +192,9 @@ are to be found by extensive reviews and by the tests.
 After this stage: [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md), in order a
 benchmark suite, an implementation without built-in limits, performance, verified assembly as an
 option, the precise benchmarks, and streaming, of which the easy part comes earlier.
+
+At the end, after the precise benchmarks: write a short report that summarises what was achieved in this project, from
+notes that are made along the way.
 
 ### 4. Specification coverage
 

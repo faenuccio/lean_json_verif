@@ -161,6 +161,7 @@ class Series:
     make: Callable
     sizes: tuple
     tasks: tuple = ("read", "write")
+    valid: bool = True  # whether it is JSON
 
     def prepare(self, size):
         file = DATA / "adversarial" / f"{self.name}-{size}.json"
@@ -200,7 +201,7 @@ SERIES = [
         (1_024, 8_192, 65_536),
         ("read",),
     ),
-    Series("unclosed_string", "a string of N characters without its end", lambda n: b'"' + b"a" * n, POWERS, ("read",)),
-    Series("unclosed_arrays", "N times [", lambda n: b"[" * n, POWERS, ("read",)),
-    Series("unclosed_list", "an array of N numbers without its end", lambda n: b"[" + b"1," * n, POWERS, ("read",)),
+    Series("unclosed_string", "a string of N characters without its end", lambda n: b'"' + b"a" * n, POWERS, ("read",), False),
+    Series("unclosed_arrays", "N times [", lambda n: b"[" * n, POWERS, ("read",), False),
+    Series("unclosed_list", "an array of N numbers without its end", lambda n: b"[" + b"1," * n, POWERS, ("read",), False),
 ]

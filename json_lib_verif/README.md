@@ -1,12 +1,13 @@
 # `JsonLibVerif`
 
-The verification of the JSON library `JsonLib` of this repository against the grammar of
-[RFC 8259](https://datatracker.ietf.org/doc/html/rfc8259). The package requires the
-specification `JsonSpec` and the library `JsonLib`, by the relative paths `../json_spec` and
-`../json_lib`, and Batteries. The grammar, the proofs about its checker and the corpus theorems
-are in `JsonSpec`; see [`../json_spec/README.md`](../json_spec/README.md).
+The verification of the JSON library `JsonLib` of this repository ([`../json_lib`](../json_lib/README.md)) against the
+specification `JsonSpec` ([`../json_spec`](../json_spec/README.md)), which formalises
+[RFC 8259](https://datatracker.ietf.org/doc/html/rfc8259). It requires both by their relative paths, and Batteries.
 
-## `JsonLib` conforms to RFC 8259
+## What is proved: `JsonLib` conforms to RFC 8259
+
+[`ChallengeLib.lean`](ChallengeLib.lean) states the main theorems in one short file, without their proofs (`sorry`
+stands there on purpose).
 
 `JsonLib.Json.parse` is a JSON parser in the sense of §9 of the RFC (Request for Comments), and
 `JsonLib.Json.compress` a JSON generator in the sense of §10. This is proved, with the following declaration of the
@@ -39,23 +40,7 @@ the functions as they are defined in Lean, not about time, memory or compiled co
 `pretty`. Take care: `toString` and string interpolation (`s!"{j}"`) use `pretty`, so they are not verified; to write
 JSON with the guarantees stated here, call `compress`.
 
-## Modules
-
-| Module | Contents | Lean namespace |
-|---|---|---|
-| `JsonLibVerif` | The root: imports everything below. | |
-| `JsonLibVerif.Theorems` | The main statements about the parser and the compact printer, listed below. | `Verif` |
-| `JsonLibVerif.Theorems.Bytes` | The same for a text given or written as bytes. | `Verif` |
-| `JsonLibVerif.Definitions` | The definitions in which these are stated: the bridge from the library's `Json` to the specification's values (`toValue`), well-formedness, the implementation's limits (`implLimits`) and its policy (`implPolicy`), the declaration with which it conforms (`implDeclaration`) and what its data mean (`view`), the exact number read (`numberOfParts`). | `Verif`, `JsonLib` |
-| `JsonLibVerif.Proofs.Definitions`, `.Limits` | First facts about these definitions; the limits in the form that the proofs and the checker use. | `JsonLib`, `Verif` |
-| `JsonLibVerif.Proofs.Parsec.WP`, `.Rest` | A weakest-precondition calculus for `Std.Internal.Parsec` (lawful monad and `WP` instances, usable on their own) and the abstraction of the parser state as the list of remaining characters. | `Std.Internal.Parsec`, `Verif` |
-| `JsonLibVerif.Proofs.Parser.Number`, `.String`, `.Value` | The parser against the productions for numbers, strings and values; for a number also the exact `JsonNumber` returned. | `Verif` |
-| `JsonLibVerif.Proofs.Printer.Escape`, `.Number`, `.Compress`, `.Text` | The compact printer: escaping, numbers, the equality of `compress` with a structural reference printer, and the validity of its output. | `Verif` |
-| `JsonLibVerif.Proofs.Conformance` | The library conforms, derived from the theorems about parser and printer. | `Verif` |
-| `JsonLibVerif.Tests` | How far the declaration of the library is determined: conformance forces the treatment, and that the limits do not admit `1e4301` or `0e4301`; together with the enforcement of the limits it forces them on every JSON text. The properties stated by T1 and T2 for any parser: two parsers that have them agree; one that misreads a name with a lone surrogate does not have the first. | `Verif.Tests` |
-| `JsonLibVerif.Examples` | Usage examples of the library, every claim checked with `#guard` when the module is built; see [`JsonLibVerif/Examples/README.md`](JsonLibVerif/Examples/README.md). | `Examples` |
-
-## What a reader must trust
+## What has to be trusted
 
 To know what the main theorems say, read [`JsonLibVerif/Definitions.lean`](JsonLibVerif/Definitions.lean)
 (a single file, without theorems) and the definitions of the specification, the directory
@@ -68,6 +53,24 @@ definitions use, `Decimal.normalize`, belongs to the checker of the specificatio
 `JsonNumber.toRat_toDecimal` says what it does for the numbers of the library, so it need not be read either.
 `JsonLibVerif.Definitions` can be imported without any of the proofs of this package.
 
+## How to check it
+
+```
+bash scripts/check_library.sh
+```
+
+in this directory checks with `lake comparator` that the package proves exactly the statements of `ChallengeLib.lean`,
+with only the axioms `propext`, `Classical.choice` and `Quot.sound`, and has the kernel check the proofs again. It
+needs Linux with `bubblewrap`, Python, and the network to fetch Batteries, and works on a temporary copy.
+
+```
+lake build
+```
+
+in this directory builds `JsonSpec` and `JsonLib`, Batteries and every module of this package, and so has Lean check
+all proofs. No module that is built contains `sorry`, and `native_decide` is not used. (The corpus theorems of
+`JsonSpec` are built in `json_spec`.)
+
 ## The theorems about values
 
 Beside the theorems on conformance, `JsonLibVerif/Theorems.lean` states the following results about
@@ -76,16 +79,16 @@ from T1, T2 and T4, and T5 from conformance. T1 says in addition that the return
 members are written in the order of the datum, `compress_numerals` how numbers are written, and `parse_number` which
 of the pairs that represent a number the parser returns.
 
-| | Statement | Status |
-|---|---|---|
-| **T1** `parse_sound` | whatever the parser accepts is a JSON text within its limits, and the datum returned has the value that the policy `implPolicy` gives to it | **proved** |
-| **T1'** `parse_error_of_not_isJsonText` | the parser rejects every text that is not a JSON text | **proved** |
-| **T2** `parse_ok_of_isJsonText` | the parser accepts every JSON text within its limits | **proved** |
-| **T3** `parse_equiv_of_hasValue` | the parsed datum has *the* value of the text under `implPolicy` | **proved** |
-| **T3'** `parse_equiv_of_strict` | on a text without lone surrogates and repeated names it has the value that every policy gives to the text | **proved** |
-| **T4** `compress_strictText` | the text that the printer writes has, in the strict reading, exactly the value of the datum | **proved** |
-| **T4'** `compress_numerals` | no number is written with a positive exponent | **proved** |
-| **T5** `parse_compress` | printing and parsing back yields an equivalent datum | **proved** |
+| | Statement |
+|---|---|
+| **T1** `parse_sound` | whatever the parser accepts is a JSON text within its limits, and the datum returned has the value that the policy `implPolicy` gives to it |
+| **T1'** `parse_error_of_not_isJsonText` | the parser rejects every text that is not a JSON text |
+| **T2** `parse_ok_of_isJsonText` | the parser accepts every JSON text within its limits |
+| **T3** `parse_equiv_of_hasValue` | the parsed datum has *the* value of the text under `implPolicy` |
+| **T3'** `parse_equiv_of_strict` | on a text without lone surrogates and repeated names it has the value that every policy gives to the text |
+| **T4** `compress_strictText` | the text that the printer writes has, in the strict reading, exactly the value of the datum |
+| **T4'** `compress_numerals` | no number is written with a positive exponent |
+| **T5** `parse_compress` | printing and parsing back yields an equivalent datum |
 
 **The policy of the library.** RFC 8259 observes that software differs in what it does with a lone
 surrogate (§8.2) and with a repeated name (§4). The specification first says what the text contains, which
@@ -110,26 +113,18 @@ derives, writes some zeros as `0.e-N`, which is not JSON; JsonLib prints them as
 [`docs/findings/compress-zero-numbers.md`](../docs/findings/compress-zero-numbers.md) at the root
 of the repository.
 
-On the side of the specification alone, [`JsonSpec/README.md`](../json_spec/JsonSpec/README.md)
-in the package `JsonSpec` records the theorems about the grammar, among them that it admits the same
-texts as the grammar of the RFC, that every text says one thing and has at most one value under each policy,
-and that validity is decidable, which rests on the soundness and completeness of the checker. They are proved
-in that package, which also holds the theorems about the JSONTestSuite corpus.
+## Modules
 
-All these theorems depend only on the standard axioms `propext`, `Classical.choice` and
-`Quot.sound`; there is no `sorry` anywhere in the packages and no use of `native_decide`.
-The two `#print axioms` at the end of `JsonLibVerif/Proofs/Parser/Value.lean` record this for the
-parser theorems.
+| Module | Contents |
+|---|---|
+| `JsonLibVerif` | The root: imports everything below. |
+| `JsonLibVerif.Theorems`, `.Theorems.Bytes` | The main theorems about the parser and the compact printer, for strings and for bytes. |
+| `JsonLibVerif.Definitions` | The definitions in which they are stated: the value of a datum (`toValue`), well-formedness (`WF`), the limits and the policy of the library, its declaration and what its data mean (`implDeclaration`, `view`), and the exact number read (`numberOfParts`). |
+| `JsonLibVerif.Proofs.*` | The proofs: a calculus of weakest preconditions for `Std.Internal.Parsec` (`.Parsec.*`, usable on its own), the parser (`.Parser.*`), the printer (`.Printer.*`), and conformance derived from them (`.Conformance`). |
+| `JsonLibVerif.Tests` | How far the declaration of the library is determined, and that a parser which misreads a name with a lone surrogate does not satisfy T1. |
+| `JsonLibVerif.Examples` | Usage examples of the library, checked with `#guard`; see [`JsonLibVerif/Examples/README.md`](JsonLibVerif/Examples/README.md). |
 
-## Building
-
-```
-lake build
-```
-
-inside this directory builds `JsonSpec` and `JsonLib` as dependencies, Batteries, and every
-module of this package. The corpus theorems of `JsonSpec` are not imported here and are not
-built; they are built in the directory `json_spec`.
+The theorems are in the namespace `Verif`.
 
 ## Requiring the package
 

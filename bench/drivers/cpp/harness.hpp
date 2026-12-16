@@ -218,12 +218,28 @@ Task make_task(Driver& driver, const std::string& task, const std::vector<std::s
 }
 
 // Every document is followed by a zero byte, as some libraries want. `padding` is the number of readable bytes that the library wants after the text.
+// Whether the drivers know what they are asked for. A driver that does not must not answer.
+inline bool known(const std::string& task, const std::string& documents, const std::string& schema) {
+  auto among = [](const std::string& word, std::initializer_list<const char*> words) {
+    return std::find(words.begin(), words.end(), word) != words.end();
+  };
+  bool typed = among(task, {"read-typed", "write-typed"});
+  return (typed || among(task, {"validate", "read", "read-use", "lookup", "write", "write-indented", "update"})) &&
+         among(documents, {"one", "lines"}) && (among(schema, {"records", "record", "canada"}) || (schema == "-" && !typed));
+}
+
 template <class Driver> int run(int argc, char** argv, size_t padding = 0) {
   if (argc != 11) { std::fprintf(stderr, "expected 10 arguments, see drivers/README.md\n"); return 2; }
   const std::string library = argv[1], name = argv[2], file = argv[3], schema = argv[5], pointer = argv[6], target = argv[10];
+  if (!known(name, argv[4], schema)) {
+    std::fprintf(stderr, "unknown: task %s, documents %s, schema %s\n", argv[2], argv[4], argv[5]);
+    return 64;
+  }
   const bool lines = argv[4] == std::string("lines"), want_digest = argv[9] == std::string("1");
   long samples = std::atol(argv[7]);
-  const double least = std::atof(argv[8]) * 1000;
+  // `xN`: every sample is a batch of N calls.
+  const size_t fixed = argv[8][0] == 'x' ? std::strtoull(argv[8] + 1, nullptr, 10) : 0;
+  const double least = fixed ? 0 : std::atof(argv[8]) * 1000;
 
   std::ifstream input(file, std::ios::binary | std::ios::ate);
   if (!input) { std::fprintf(stderr, "cannot read %s\n", file.c_str()); return 2; }
@@ -281,7 +297,8 @@ template <class Driver> int run(int argc, char** argv, size_t padding = 0) {
         task.call = [call = task.call] { try { return call(); } catch (const std::exception&) { return size_t(0); } };
       }
       peak = memory("VmHWM:");
-      if (first > 10e9) samples = 0; else if (first > 2e9) samples = std::min(samples, 3l);
+      if (fixed) batch = fixed;
+      else if (first > 10e9) samples = 0; else if (first > 2e9) samples = std::min(samples, 3l);
       if (samples > 0 && least > 0 && first < least) {
         // The first call is slow, so the size of a batch is set from later ones.
         double each = first;
@@ -307,7 +324,7 @@ template <class Driver> int run(int argc, char** argv, size_t padding = 0) {
   }
   for (char& c : note) if (c == '"' || c == '\\' || (unsigned char)c < 32 || (unsigned char)c > 126) c = ' ';
   if (note.size() > 150) note.resize(150);
-  std::printf("{\"status\":\"%s\",\"note\":\"%s\",\"batch\":%zu,\"first_ns\":%.0f,\"samples_ns\":[", status.c_str(), note.c_str(), batch, first);
+  std::printf("{\"task\":\"%s\",\"status\":\"%s\",\"note\":\"%s\",\"batch\":%zu,\"first_ns\":%.0f,\"samples_ns\":[", name.c_str(), status.c_str(), note.c_str(), batch, first);
   for (size_t i = 0; i < times.size(); i++) std::printf("%s%.1f", i ? "," : "", times[i]);
   std::printf("],\"out_bytes\":%zu,\"rss_before_kb\":%ld,\"rss_peak_kb\":%ld,\"digest\":\"%s\"}\n", written, before, peak, digest.c_str());
   return 0;

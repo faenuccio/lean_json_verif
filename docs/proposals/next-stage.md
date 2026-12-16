@@ -12,13 +12,13 @@ and beyond that with verified assembly.
 |---|---|---|
 | A | A benchmark suite against Lean core and industry-standard libraries | nothing; can be built beside the specification |
 | B | A new representation and implementation without built-in limits | specification PRs 3 and 6; A for measurements |
-| C | Performance in pure Lean, as a series of small pull requests | A, B |
+| C | Performance in pure Lean, as a series of small pull requests | A; B complete and proved |
 | D | Verified assembly for the hot loops, as an option of the same library | C |
 | E | Streaming: texts larger than memory. What is easy comes earlier, with B | B; the precise benchmarks |
 
-At the end, the results of every step are shown beside those of the reference libraries. The report on
-the project (what verification caught and what it missed, the cost of the proofs, the gain of
-each step) is written along the way, not from memory afterwards.
+At the end, the results of every step are shown beside those of the reference libraries, and a short report on
+the project is written: what verification caught and what it missed, the cost of the proofs, the gain of
+each step. Notes for it are made along the way, so that it is not written from memory.
 
 **What guides every decision.** The parser may be flexible, and says how; what is written is always
 strictly valid. Nothing is claimed that is not either proved or measured, and the documentation says
@@ -199,12 +199,30 @@ today's library on any benchmark point, unless the reason is written down.
 
 ## Stage C: performance in pure Lean
 
-A series of small pull requests. Each has one idea, a measurement before and after, and a proof
-that the fast function equals the simple one, so that no theorem has to be proved again. Likely order:
+**When it starts.** Only when the library of stage B is functionally complete and proved.
 
-1. bytes instead of `Char` and `String.Iterator`; 2. strings without escapes copied whole;
-3. whitespace and literals; 4. digits in blocks, long numbers by halves; 5. fewer allocations, unique
-ownership; 6. writing into one buffer; 7. parallel reading of large arrays, if it pays.
+**First, what to do and in which order.**
+
+1. *Profile* the library on all inputs of the benchmark suite.
+2. *Collect ideas*: from the profile, from other libraries, from papers, and from how Lean compiles.
+3. *Have the list reviewed independently*, for each idea: the gain to be expected, the difficulty of the proof, and how
+   intricate the code becomes. This gives the order.
+
+**Then, for each idea:**
+
+1. quick versions without proofs, compared with each other and with the current code on all inputs;
+2. the best one is kept, or none;
+3. it is proved equal to the simple code, so that no theorem has to be proved again;
+4. a small pull request with this one idea, and the measurements before and after.
+
+An idea that fails is recorded, with what it would have gained. After every few improvements the library is profiled
+again, since the costs have moved.
+
+**Likely ideas**, as a starting point:
+
+1. bytes instead of `Char` and `String.Iterator`, which the library of stage B already does; 2. strings without
+escapes copied whole; 3. whitespace and literals; 4. digits in blocks, long numbers by halves; 5. fewer allocations,
+unique ownership; 6. writing into one buffer; 7. parallel reading of large arrays, if it pays.
 
 **When it ends.** Not at a target: we go on as long as there are ideas for improving it. But an
 improvement that makes the code very intricate for little gain is not taken; the pull request then

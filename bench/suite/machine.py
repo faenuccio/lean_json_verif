@@ -108,9 +108,14 @@ def throttling(cpu):
     return {name: number(directory / f"{name}_throttle_count") for name in ("core", "package")}
 
 
+WINDOW = 0.3  # seconds: the load is counted in steps of 10 ms, so over a shorter time it says nothing
+earlier = []  # (time, busy times, processor time of the suite) at the start of the last processes
+
+
 @dataclass
 class Watch:
-    """What happens to the machine while one process is measured on `cpu`."""
+    """What happens to the machine while one process is measured on `cpu`. The load is that during the process, or
+    during the last 0.3 seconds if it is shorter."""
 
     cpu: int
 
@@ -118,7 +123,8 @@ class Watch:
         self.load = os.getloadavg()[0]
         self.temperature = temperature()
         self.throttling = throttling(self.cpu)
-        self.times = busy_times()
+        earlier.append((time.monotonic(), busy_times(), time.process_time()))
+        del earlier[:-50]
         self.frequency = frequency(self.cpu)
         self.frequencies = []
 
@@ -127,18 +133,25 @@ class Watch:
         self.frequencies.append(frequency(self.cpu))
 
     def record(self):
-        busy = busy_since(self.times)
+        now = time.monotonic()
+        begin, times, own = next((state for state in reversed(earlier) if now - state[0] >= WINDOW), earlier[0])
+        busy = busy_since(times)
+        suite = (time.process_time() - own) / (now - begin)
+        elsewhere = sum(value for cpu, value in busy.items() if cpu != self.cpu) - suite
         after = throttling(self.cpu)
         others = [cpu for cpu in siblings(self.cpu) if cpu != self.cpu]
         throttled = [name for name, count in after.items() if count != self.throttling[name]]
-        during = [value for value in self.frequencies if value]
+        # The first value may still be that of the idle processor.
+        during = [value for value in self.frequencies[1:] if value]
         return {
             "load": round(self.load, 2),
-            "busy_elsewhere": round(sum(value for cpu, value in busy.items() if cpu != self.cpu), 2),
+            "busy_elsewhere": round(max(elsewhere, 0), 2),
             "busy_sibling": round(max((busy[cpu] for cpu in others), default=0), 2),
             "throttled": throttled,
             "throttle_counts": [self.throttling, after],
             "temperature": [self.temperature, temperature()],
+            "looks": len(during),
+            "lowest_mhz": min(during, default=None),
             "mhz": [self.frequency, statistics.median(during) if during else None, frequency(self.cpu)],
         }
 

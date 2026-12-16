@@ -9,11 +9,12 @@ libraries most used elsewhere: simdjson, yyjson, RapidJSON and nlohmann/json (C 
 ```sh
 bench/bench.py fetch       # download the pinned libraries and data files
 bench/bench.py build       # build all drivers, and our library at each step of steps.toml
-bench/bench.py run         # a rough run of the main points, about 25 minutes
+bench/bench.py run         # a rough run of the main points, about 35 minutes
 bench/bench.py report bench/results/NAME    # write the report again, and draw the charts
 ```
 
-`run` writes `results/NAME/results.jsonl.gz` (the raw data, one line of JSON for each process) and `results/NAME/report.md`. To measure only
+`run` writes `results/NAME/results.jsonl.gz` (the raw data, one line of JSON for each process) and `results/NAME/report.md`. An earlier run of the same
+name is kept unless `--replace` is given; only one command at a time can use the suite. To measure only
 what a change is about:
 
 ```sh
@@ -24,7 +25,7 @@ bench/bench.py run --name long-strings --points strings_plain twitter --tasks re
 `bench.py list` lists the points, tasks, libraries and steps, and `bench.py features` tests what each
 library does not do ([`results/features.md`](results/features.md)).
 
-Needed: Linux, Python 3.11 or later, g++ with C++20, cargo, [uv](https://docs.astral.sh/uv/), elan, git
+Needed: Linux, Python 3.11 or later, gcc and g++ with C++20, cargo 1.88 or later, [uv](https://docs.astral.sh/uv/), elan, git
 and rsync. Everything downloaded, built or generated is in `cache/`, which git ignores and which may be
 deleted; it takes about 1 GB.
 
@@ -65,15 +66,20 @@ then use every value), `read-typed`, `lookup` (one string, from the text), `writ
 
 *Adversarial inputs* are a separate part: numbers with up to a million digits, enormous exponents, deep
 nesting, repeated names, names that collide in Lean's hash function, and texts that stop early.
-There the growth of the time matters, and how a library fails.
+There the growth of the time matters, and how a library fails. A rough run has one process for each, a final run five. Invalid
+texts must be rejected, and what is written is compared with the input; trees that are only read are not checked here.
 
 ## Method
 
 **One process for each measurement.** A driver ([`drivers/README.md`](drivers/README.md)) reads the file,
 prepares, makes one call, and then takes several samples, each a batch of calls that lasts at least
 5 ms (final runs: 50 ms). The result is the median over the samples and then over several
-processes. A process may use 6 GB of memory (address space) and a limited time, so a crash or an endless
-computation harms nothing and is recorded as a result. The stack is 8 MiB, as usual on Linux; a Lean program
+processes. A process may use 4 GB of memory (address space; `--memory-gb` changes it) and a limited time, so a crash or an endless
+computation harms nothing and is recorded as a result. The results are written
+after every point. A few libraries reach the limit of memory on purpose: 100 000 arrays in each other, written with indentation, are
+many gigabytes of spaces. `size_1GB` needs a higher limit for most libraries. To keep the rest of the machine safe, the suite may
+run in a group with a limit of its own, as with `systemd-run --user --scope -p MemoryMax=6G bench/bench.py run`.
+The stack is 8 MiB, as usual on Linux; a Lean program
 has 1 GiB by default, and has it here too, except for the adversarial inputs and the table of features, where
 all have 8 MiB.
 
@@ -105,7 +111,7 @@ are measured under names of their own:
 |---|---|
 | `simdjson-bigint` | keeps integers beyond 64 bits, as text; simdjson rejects them by default |
 | `yyjson-raw` | keeps every number as text |
-| `rapidjson-length` | gets the text with its length. The others get it with a zero at the end, for which RapidJSON scans strings 16 bytes at a time; its source says that this should be faster, but it is slower for some inputs, and a zero byte inside the text then counts as its end |
+| `rapidjson-length` | gets the text with its length. The others get it with a zero at the end, for which RapidJSON scans strings 16 bytes at a time; its source says that this should be faster, but it is slower for some inputs. In both modes a zero byte inside the text counts as its end |
 | `rapidjson-strict` | rounds numbers to the nearest, and checks UTF-8; by default RapidJSON does neither |
 | `serde-roundtrip` | feature `float_roundtrip`: rounds to the nearest, which serde_json does not always do by default |
 | `serde-exact` | feature `arbitrary_precision`: keeps every number as text |
@@ -121,20 +127,32 @@ logical processors 0 to 15, and four efficiency cores, 16 to 19). The suite pick
 idle and that was throttled little since the machine was started, never that of processor 0. It keeps itself
 on the efficiency cores, and records whether the other thread of the core was busy, which it cannot prevent.
 
-**Libraries take turns**, A, B, C, A, B, C, and not all samples of one after the other, so that
-a slow change of temperature or frequency touches all alike.
+**Libraries take turns**, in another order each time, and not all samples of one after the other, so that
+a slow change of temperature or frequency touches all alike. The orders are the same in every run.
 
-**Throttling.** When the processor is too hot or takes too much power, it slows down. Before and after every
-process the suite reads the throttle counters of the core and of the whole processor, the temperature
-and the frequency (the latter also meanwhile), and stores them with the result. A process during which a counter
-rose, or the other thread of the core was busy, is marked, and the report leaves it out where there are others. A rough
-run measures it once more. A final run measures it again, up to five times,
-waiting first until the processor is below 60 °C; if it never succeeds, the run says that it is
-not complete. A process takes a fraction of a second, so it, and not the single sample, is what is discarded.
+**Build notes.** Beside each driver, `build` writes a file with the version, commit, compiler and flags, the state of the suite and
+checksums of the driver and its sources. A run takes these from there, and refuses a driver that does not match its note. When the
+compiler, the flags or a source changed, `build` builds the driver again.
+
+**Disturbances.** While a process runs, the suite looks every 10 ms at the frequency of its core; before and after, it reads
+the temperature, the throttle counters and the load of every processor. A process is marked as disturbed when
+
+| | |
+|---|---|
+| throttled | a throttle counter of the core or of the whole processor rose. These count only overheating: a processor that slows down because it takes too much power does not count it |
+| slow clock | the frequency (the median while it ran) was more than 5 % below the fixed one, or with turbo below the highest that this run has seen. This shows the power limit too |
+| sibling busy | the other thread of the core was busy for more than 10 % of the time |
+| others busy | other programs kept more than 2 processors busy (final runs: 0.5); they share the last-level cache, the memory and the power |
+| waited | the process was without the processor for more than 5 % of its time (and 5 ms), most likely because another one had it |
+
+A process of less than about 50 ms, as for small adversarial inputs, is too short for the frequency to be judged; the load is taken over at least 0.3 s. A rough run measures a disturbed process once more. A final run does so up to five times, waiting first until the processor is below
+60 °C. The report leaves disturbed rounds out where there are others, and marks a result with `!` where there are none. A final run in
+which a process stayed disturbed, that was interrupted, or during which the settings of the machine changed is **not complete**, and its
+report begins with that. A process takes a fraction of a second, so it, and not the single sample, is what is discarded.
 
 **Cycles and instructions** vary far less than time. They need access to the processor's counters, which
-Debian refuses by default (`perf_event_paranoid` is 3; 2 is enough). Where it is allowed, the suite counts a process
-that makes one call and one that makes many, and divides the difference, so no driver needs code for it. Otherwise these
+Debian refuses by default (`perf_event_paranoid` is 3; 2 is enough). Where it is allowed, the suite compares a process
+that makes 2N calls in one sample with one that makes N, and divides the difference by N. Otherwise these
 tables are left out.
 
 ### A final run
@@ -160,12 +178,20 @@ marked and repeated in the same way, may be shown beside the first.
 
 ## Results so far
 
-* [`results/rough-2026-12-16`](results/rough-2026-12-16/report.md): a **rough** run of the main points. The time limit of 10 s
-  was too short for Lean's writing of `exponents`; this point was measured again in
-  [`results/rough-2026-12-16-exponents`](results/rough-2026-12-16-exponents/report.md).
-  The suite commit that both name, `6bfe5e6`, was rewritten before it was published; the drivers are those of the first
-  commit that contains them.
+* [`results/rough-2026-12-16-full`](results/rough-2026-12-16-full/report.md): a **rough** run of the main points, for orientation only. Other
+  programs were running. Every fifth process stayed disturbed although it was measured twice; 91 of 2208 results have no undisturbed round and
+  are marked `!`, most of them in `records` (`read-use`) and `strings_unicode_escapes` (`read`). It ran in a group with a limit of 6 GB.
+  Against an earlier, unfinished run of the same programs outside of such a group, the median difference is 0.1 %, so the group does not disturb.
 * [`results/features.md`](results/features.md): what each library does not do.
+
+What the run shows, for the step `baseline` and `read-use`:
+
+* Our library is as fast as Lean core: between 0.97 and 1.08 times, and 1.20 times on `object_flat`.
+* Where the input has decimals that a 64-bit number does not hold, the fastest library that keeps them exactly is at most 1.5 times as fast as ours; the fastest that
+  rounds them is 12 to 34 times as fast. Long numbers are an exception: there exact libraries are 10 times (`integers_20_to_40`) and 54 times (`decimals_1000`) as fast,
+  and the fastest that round them 60 and 840 times.
+* On the other inputs, where no digit can be lost, the fastest library is 5 to 64 times as fast.
+* Keeping numbers as text is cheap only until they are used: on `canada`, `yyjson-raw` falls from 1695 MB/s in `read` to 235 in `read-use`.
 
 The charts are not in git; `bench.py report` draws them.
 
@@ -173,14 +199,18 @@ The charts are not in git; `bench.py report` draws them.
 
 | | published | here | |
 |---|--:|--:|---|
-| simdjson, `twitter`, read | 5110 (typed, part of the file) | 5178 (tree) | [its README](https://github.com/simdjson/simdjson) |
-| yyjson, `twitter`, read | 1720 | 1769 | [its README](https://github.com/ibireme/yyjson), AMD EPYC 7R32, 2020 |
-| yyjson, `twitter`, write | 1420 | 7774 | the same. Today's version notes while reading which strings need no escape, and copies them |
-| serde_json, `canada`, `citm_catalog`, `twitter`, read | 320, 420, 300 | 331, 680, 335 | [json-benchmark](https://github.com/serde-rs/json-benchmark), i7-6600U (2015), with the allocator jemalloc; here that of the C library, which probably explains why a newer processor gains so little |
-| RapidJSON, the same files, read | 390, 890, 440 | 791, 1804, 868 | the same, gcc 10 |
+| simdjson, `twitter`, read | 5110 (typed, part of the file) | 5218 (tree) | [its README](https://github.com/simdjson/simdjson): Intel Xeon Gold 6548N (Emerald Rapids), gcc 16.2 |
+| yyjson, `twitter`, read | 1720 | 1774 | [its README](https://github.com/ibireme/yyjson), AMD EPYC 7R32, 2020 |
+| yyjson, `twitter`, write | 1420 | 7742 | the same. Today's version notes while reading which strings need no escape, and copies them |
+| serde_json, `canada`, `citm_catalog`, `twitter`, read | 320, 420, 300 | 326, 657, 339 | [json-benchmark](https://github.com/serde-rs/json-benchmark), i7-6600U (2015), with the allocator jemalloc; here that of the C library. That may explain a part, but only a part, of why a much newer processor gains so little; we have not looked for the rest |
+| RapidJSON, the same files, read | 390, 890, 440 | 872, 1643, 734; with a length 797, 1761, 863 | the same, gcc 10 |
 
 ## Limits
 
+* The same source code can differ in speed between two programs, by where the compiler puts it. `serde` and `serde-roundtrip` write `twitter` by the same
+  code, at 2808 and 2232 MB/s in this run, and the other way round in an earlier one.
+* `size_1KB` and other small inputs are read again and again, so the branch predictor learns them by heart. A program that reads
+  many different small documents is slower; `documents_100k` shows that.
 * One machine, one compiler for each language, one allocator (the default of each).
 * Rough runs are made while other programs are running. Differences below 10 % mean nothing in them.
 * The last-level cache, the memory and the power limit are shared with all other programs, whatever the core.

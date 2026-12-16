@@ -8,6 +8,9 @@ declares nothing and Lean checks that what is written here is what has been prov
 `JsonSpec.Checker.Conformance`) and `jsonTextWithin_iff`, which compares the specification with the relations used
 in proofs, also use `JsonSpec.Relations`: the limits `NumberLimits`, and the relation `JsonTextWithin`.
 
+The main ones are stated in `ChallengeSpec.lean`, beside the directory `JsonSpec/`, without proofs, for a reader who
+wants to know only what is proved. A script (`scripts/check_challenge.sh`) checks that each of them is named here.
+
 None of these theorems has to be read in order to know what the specification says. They are evidence that
 it says what was intended.
 -/
@@ -214,8 +217,8 @@ example {I J D₁ D₂ : Type} {P₁ : ParserDeclaration I} {P₂ : ParserDeclar
       v₁.Matches (fun a b => ∃ d, P₁.rounding d a ∧ P₂.rounding d b) v₂ :=
   h₁.agree_of_strict h₂ hs hi hj e₁ e₂
 
-/-- `roundTrip`. What a conforming generator writes for a datum, a conforming parser reads as the same datum, up to
-its rounding, if the datum and the text are within its limits. -/
+/-- `roundTrip`. What a generator writes for a datum that conforms without declaring anything, a conforming parser for
+the same form of text reads as the same datum, up to its rounding, if the datum and the text are within its limits. -/
 example {D₁ D₂ I : Type} {P : ParserDeclaration I} {view₁ : D₁ → Option Content}
     {view₂ : D₂ → Option Content} {write : D₁ → Option I} {parse : I → Outcome D₂}
     (hw : Generator.Conforms P.encoding view₁ write) (hp : Parser.Conforms P view₂ parse)

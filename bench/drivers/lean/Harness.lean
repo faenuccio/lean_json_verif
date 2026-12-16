@@ -204,12 +204,13 @@ def makeTask {J} [Inhabited J] (library : Library J) (task : String) (documents 
     return some (writing (← documents.mapM library.read) fun tree => .ok (library.writeIndented tree))
   | "lookup" => return some (reading documents (library.lookup · pointer) fun text d => d.string text)
   | "update" => return some (writing documents (library.update · pointer "changed"))
-  | _ =>
+  | "read-typed" | "write-typed" =>
     match schema with
     | "records" => typedTask library.records (fun rs d => rs.foldl (fun d r => Digest.record r d) d.array) task documents
     | "record" => typedTask library.record Digest.record task documents
     | "canada" => typedTask library.canada Digest.canada task documents
     | _ => return none
+  | _ => return none
 
 /-! ## Measurement -/
 
@@ -241,7 +242,7 @@ def quote (text : String) : String :=
   let plain := text.toList.map fun c => if c == '"' || c == '\\' || c.toNat < 32 || c.toNat > 126 then ' ' else c
   "\"" ++ String.ofList (plain.take 150) ++ "\""
 
-def measure (task : Task) (samples least : Nat) (wantDigest : Bool) (target : String) (count : Nat) :
+def measure (task : Task) (samples least fixed : Nat) (wantDigest : Bool) (target : String) (count : Nat) :
     IO String := do
   -- Start the peak afresh.
   IO.FS.writeFile "/proc/self/clear_refs" "5"
@@ -251,8 +252,8 @@ def measure (task : Task) (samples least : Nat) (wantDigest : Bool) (target : St
   let (status, note, written) := match result with
     | .ok size => ("ok", "", size)
     | .error message => ("rejected", message, 0)
-  let samples := if first > 10_000_000_000 then 0 else if first > 2_000_000_000 then min samples 3 else samples
-  let mut batch := 1
+  let samples := if fixed > 0 then samples else if first > 10_000_000_000 then 0 else if first > 2_000_000_000 then min samples 3 else samples
+  let mut batch := max fixed 1
   if samples > 0 && least > 0 && first < least then
     -- The first call is slow, so the size of a batch is set from later ones.
     let mut each := first
@@ -276,7 +277,7 @@ def measure (task : Task) (samples least : Nat) (wantDigest : Bool) (target : St
           for i in [0:count] do
             file.putStr (← IO.ofExcept (output i))
             file.putStr "\n"
-  return s!"\{\"status\":{quote status},\"note\":{quote note},\"batch\":{batch},\"first_ns\":{first},\
+  return s!"\"status\":{quote status},\"note\":{quote note},\"batch\":{batch},\"first_ns\":{first},\
     \"samples_ns\":[{",".intercalate times.toList}],\"out_bytes\":{written},\
     \"rss_before_kb\":{before},\"rss_peak_kb\":{peak},\"digest\":{quote digest}}"
 
@@ -290,17 +291,31 @@ def splitLines (content : ByteArray) : Array ByteArray := Id.run do
       start := i + 1
   return if start < content.size then lines.push (content.extract start content.size) else lines
 
+/-- Whether the drivers know what they are asked for. A driver that does not must not answer. -/
+def known (task documents schema : String) : Bool :=
+  let typed := task ∈ ["read-typed", "write-typed"]
+  (typed || task ∈ ["validate", "read", "read-use", "lookup", "write", "write-indented", "update"])
+    && documents ∈ ["one", "lines"]
+    && (schema ∈ ["records", "record", "canada"] || (schema == "-" && !typed))
+
 def run {J} [Inhabited J] (library : Library J) (arguments : List String) : IO UInt32 := do
   let [_, name, file, lines, schema, pointer, samples, microseconds, digest, target] := arguments
     | IO.eprintln "expected 10 arguments, see drivers/README.md"; return 2
+  unless known name lines schema do
+    IO.eprintln s!"unknown: task {name}, documents {lines}, schema {schema}"
+    return 64
+  let answer (rest : String) : IO Unit := IO.println s!"\{\"task\":{quote name},{rest}"
   let content ← IO.FS.readBinFile file
   let documents := if lines == "lines" then splitLines content else #[content]
   match makeTask library name documents schema (pointer.splitOn "/").tail with
-  | .error message => IO.println s!"\{\"status\":\"rejected\",\"note\":{quote ("input: " ++ message)}}"
-  | .ok none => IO.println "{\"status\":\"unsupported\"}"
+  | .error message => answer s!"\"status\":\"rejected\",\"note\":{quote ("input: " ++ message)}}"
+  | .ok none => answer "\"status\":\"unsupported\"}"
   | .ok (some task) =>
-    let least := microseconds.toNat! * 1000
-    IO.println (← measure task samples.toNat! least (digest == "1") target documents.size)
+    -- `xN`: every sample is a batch of N calls.
+    let (least, fixed) := match microseconds.dropPrefix? "x" with
+      | some calls => (0, calls.toNat!)
+      | none => (microseconds.toNat! * 1000, 0)
+    answer (← measure task samples.toNat! least fixed (digest == "1") target documents.size)
   return 0
 
 end Bench

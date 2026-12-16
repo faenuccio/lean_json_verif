@@ -48,7 +48,7 @@ TREES = ("read", "read-use", "write", "write-indented", "update")
 class Summary:
     """The results of a run, put together over its rounds."""
 
-    def __init__(self, records, numbers):
+    def __init__(self, records, numbers, libraries):
         # A kind that is less than one in a thousand of the numbers makes no difference to the work.
         self.numbers = {
             point: [kind for kind, count in kinds.items() if count * 1000 >= sum(kinds.values())]
@@ -56,14 +56,19 @@ class Summary:
         }
         self.groups = {}
         for record in records:
-            if "round" in record:
+            if "size" not in record:
                 self.groups.setdefault((record["point"], record["task"], record["library"]), []).append(record)
-        self.libraries = list(dict.fromkeys(record["library"] for record in records))
+        self.libraries = list(libraries)  # in this order in all tables
 
     def times(self, key):
         """The time of each round; of the undisturbed ones only, if there are any."""
         good = [record for record in self.groups.get(key, []) if record["status"] == "ok"]
         return [typical(record) for record in [r for r in good if not r["disturbed"]] or good]
+
+    def disturbed(self, *key):
+        """Whether every successful round was disturbed."""
+        good = [record for record in self.groups.get(key, []) if record["status"] == "ok"]
+        return bool(good) and all(record["disturbed"] for record in good)
 
     def time(self, *key):
         """The median over the rounds; `None` without a result."""
@@ -81,7 +86,7 @@ class Summary:
 
     def way(self, point, task, library):
         """How the library holds the numbers of the point: "exact", "rounded" or "text"."""
-        return holds(library, self.numbers[point], task)
+        return holds(library, self.numbers.get(point, ["long integers", "decimals"]), task)
 
     def imprecise(self, point, library):
         """Whether the library rounded a number of the point to another than the nearest."""
@@ -107,6 +112,8 @@ def cell(summary, size, point, task, library):
             marks.append("t")
     if (summary.spread(point, task, library) or 0) > 0.05:
         marks.append("~")
+    if summary.disturbed(point, task, library):
+        marks.append("!")
     if failure:
         marks.append(f"(once {failure})")
     return " ".join(marks)
@@ -157,6 +164,21 @@ def speed_tables(summary, records):
             rows.append([point, three(core / mine) if mine and core else ""])
             rows[-1] += [fastest(summary, point, task, [ours, *libraries], way) for way in ways]
         yield table([f"`{task}`", "ours : core", *(f"{name} : ours" for name in ways.values())], rows) + "\n"
+
+
+def first_call_table(summary):
+    """How much slower the first call of a process is: what a program pays that reads one document."""
+    rows = []
+    for point in POINTS:
+        row = [point.name]
+        for name in summary.libraries:
+            good = [r for r in summary.groups.get((point.name, "read", name), []) if r.get("samples_ns")]
+            row.append(three(statistics.median(r["first_ns"] / typical(r) for r in good)) if good else "")
+        if any(row[1:]):
+            rows.append(row)
+    if rows:
+        yield "### The first call of `read` in a process, in times of a later one\n"
+        yield table(["", *summary.libraries], rows) + "\n"
 
 
 def number_table(numbers):
@@ -233,15 +255,26 @@ def growth(times):
     return f"{math.log(time2 / time) / math.log(size2 / size):.1f}"
 
 
+def middle(rounds):
+    """The record with the median time."""
+    return sorted(rounds, key=lambda r: typical(r) if r and r.get("first_ns") else 0)[(len(rounds) - 1) // 2]
+
+
 def series_tables(records, libraries):
     for series in SERIES:
         for task in series.tasks:
-            found = {(r["library"], r["size"]): r for r in records if r["point"] == series.name and r["task"] == task}
+            found = {}
+            for r in records:
+                if (r["point"], r["task"]) == (series.name, task):
+                    found.setdefault((r["library"], r["size"]), []).append(r)
             rows = []
             for library in libraries:
                 row, times, notes, status = [library], [], [], None
                 for size in series.sizes:
-                    record = found.get((library, size))
+                    rounds = found.get((library, size), [None])
+                    # A failure in any round counts; otherwise the round with the median time.
+                    record = next((r for r in rounds if r and r["status"] not in ("ok", "rejected")), None)
+                    record = record or middle(rounds)
                     if record is None or record["status"] == "unsupported":
                         row.append("")
                     elif record.get("note", "").startswith("input:"):
@@ -302,9 +335,11 @@ def problems(summary, records):
     spreads = [spread for key in summary.groups if (spread := summary.spread(*key)) is not None]
     if spreads:
         yield f"* Standard deviation between rounds, relative to the mean: {statistics.median(spreads):.1%} typically; more than 5 % for {sum(s > 0.05 for s in spreads)} of {len(spreads)} results."
-    throttled = sum(bool(record["machine"]["throttled"]) for record in records)
-    sibling = sum("sibling busy" in record["disturbed"] for record in records)
-    yield f"* Processes measured: {len(records)}; during {throttled} of them the processor was throttled, during {sibling} the sibling thread was busy."
+    causes = Counter(cause for record in records for cause in record["disturbed"])
+    alone = [" ".join(key) for key in summary.groups if summary.disturbed(*key)]
+    if alone:
+        yield f"* Results without any undisturbed round (marked `!`): {len(alone)} of {len(summary.groups)}."
+    yield f"* Processes measured: {len(records)}; {sum(bool(r['disturbed']) for r in records)} disturbed, also when repeated ({', '.join(f'{name}: {count}' for name, count in causes.most_common()) or 'no causes'})."
     busy = [record["machine"]["busy_elsewhere"] for record in records]
     speeds = [record["machine"]["mhz"][1] for record in records if record["machine"]["mhz"][1]]
     warm = [record["machine"]["temperature"][1] for record in records if record["machine"]["temperature"][1]]
@@ -330,44 +365,41 @@ there is one column, `fastest : ours`.
 
 Kinds of numbers that are less than 1 in 1000 of those of the input are neglected for this: `twitter` contains a single decimal.
 
-`~`: the standard deviation between the rounds is over 5 %. An empty place: the library has no such function.
+`~`: the standard deviation between the rounds is over 5 %. `!`: every round was disturbed. An empty place: the library has no such function.
 Disturbed rounds are left out where there are others.
 """
 
 
 def write_report(directory):
     environment, records = read_run(directory)
-    summary = Summary(records, environment["numbers"])
+    summary = Summary(records, environment["numbers"], environment["libraries"])
     plan, machine = environment["plan"], environment["machine"]
     title = "rough run, for orientation only" if plan["kind"] == "rough" else f"{plan['kind']} run"
     yield f"# Benchmark results: {environment['run']} ({title})\n"
     yield f"Started {environment['started']}, finished {environment['finished']}. Suite at commit `{environment['suite_commit'][:16]}`.\n"
+    if environment["missing"]:
+        yield "**This run is not complete**: " + "; ".join(environment["missing"]) + ".\n"
     yield f"* {machine['processor']}, {machine['memory_gb']} GB, {machine['system']}, Linux {machine['kernel']}; processor {machine['cpu']}."
     yield f"* Governor {machine['governor']}; turbo {'on' if machine['turbo'] else 'off'}; base frequency {machine['base_mhz']} MHz, highest {machine['max_mhz']} MHz."
-    yield f"* {plan['rounds']} processes for each result, {plan['samples']} samples in each, of at least {plan['microseconds'] / 1000:g} ms; limits {plan['memory_gb']} GB and {plan['seconds']} s."
+    yield f"* {plan['rounds']} processes for each result, {plan['samples']} samples in each, of at least {plan['microseconds'] / 1000:g} ms; limits {plan['memory_gb']} GB and {plan['seconds']} s. The suite itself used at most {environment.get('suite_memory_mb', 0)} MB."
     yield "* Stack: 8 MiB, but 1 GiB for the Lean programs, which is their default. For the adversarial inputs 8 MiB for all."
     yield f"* Cycles and instructions: {'counted' if environment['counters'] else 'not available (perf_event_paranoid is ' + str(machine['perf_event_paranoid']) + ')'}."
-    yield "* " + "; ".join(environment["compilers"].values()) + "."
     yield from problems(summary, records)
     yield "\n## Libraries\n"
-    versions = {record["library"]: record for record in records}
-    yield (
-        table(
-            ["library", "version", "commit", "built with"],
-            [
-                [name, r["version"], f"`{r.get('commit', '')[:10]}`" if r.get("commit") else "", r["flags"]]
-                for name, r in versions.items()
-            ],
-        )
-        + "\n"
-    )
+    built = environment["libraries"]
+    rows = [
+        [name, b["version"], f"`{b['commit'][:10]}`" if b.get("commit") else "", b["compiler"], b["flags"]]
+        for name, b in built.items()
+    ]
+    yield table(["library", "version", "commit", "compiler", "built with"], rows) + "\n"
     if summary.groups:
         yield "## Speed\n"
         yield SPEED
-        yield from speed_tables(summary, [record for record in records if "round" in record])
+        yield from speed_tables(summary, [record for record in records if "size" not in record])
         yield from number_table(environment["numbers"])
         yield from size_tables(summary)
         yield from memory_table(summary)
+        yield from first_call_table(summary)
         yield from counter_tables(summary)
     if any("size" in record for record in records):
         yield "## Adversarial inputs\n"

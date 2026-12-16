@@ -94,6 +94,26 @@ def check_output(file, point, task, pointer):
     return EQUAL if expected == found else WORDS[same(expected, found)]
 
 
+def check_series(series, file, status, output):
+    """Check the result for an adversarial input: invalid ones must be rejected, and what is written must be the
+    input. A library may have limits, so it may reject a valid one. Deep nesting and enormous exponents are too much
+    for Python too, so there only the texts are compared, without the white space."""
+    if not series.valid:
+        return EQUAL if status == "rejected" else f"{WRONG}: accepted"
+    if status == "rejected" or not output.exists() or output.stat().st_size > 100_000_000:
+        return None
+    text, written = file.read_bytes(), output.read_bytes()
+    if b"".join(text.split()) == b"".join(written.split()):
+        return EQUAL
+    try:
+        decode = json.JSONDecoder(parse_float=Decimal, parse_int=Decimal).decode
+        return WORDS[same(decode(text.decode()), decode(written.decode()))]
+    except (ArithmeticError, RecursionError):
+        return None
+    except ValueError as error:
+        return f"{WRONG}: {error}"[:150]
+
+
 def check_digests(records):
     """Compare the digests of each point and task with Python's, or with the most frequent one. They
     contain the numbers rounded to 64 bits, or for `read-use` not at all."""

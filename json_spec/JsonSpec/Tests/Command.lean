@@ -110,7 +110,7 @@ def otherFiles : List String := ["LICENSE", "SOURCE.txt"]
 /-- Files whose theorems need exceptional resources. `i_structure_500_nested_arrays.json`, five
 hundred nested arrays, makes `decide` evaluate the checker to depth five hundred in the kernel,
 which takes 16.5 GB of memory and four and a half minutes on sixteen cores — beyond the memory of
-the runners of GitHub Actions (16 GB), whereas every other file of the corpus is cheap. The parts
+the runners of GitHub Actions, whereas every other file of the corpus is cheap. The parts
 (`json_spec_tests part k of n …`) skip these files; `json_spec_tests heavy …` generates their
 theorems alone, in `Deep.lean`, which is built on demand. -/
 def heavyFiles : List String := ["i_structure_500_nested_arrays.json"]

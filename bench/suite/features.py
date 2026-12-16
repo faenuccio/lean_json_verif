@@ -8,8 +8,8 @@ import os
 import random
 import struct
 
+from .build import built
 from .common import CACHE, REFERENCES, RESULTS, driver_command, steps
-from .measure import version
 from .process import measure
 from .report import table
 
@@ -164,7 +164,7 @@ def lenient(probe):
     cases = {
         "trailing comma": "[1,]", "comment": "[1/**/]", "NaN": "[NaN]", "leading zero": "[01]", "1.": "[1.]", "+1": "[+1]",
         "control character": '["\x01"]', "byte order mark": b"\xef\xbb\xbf[1]", "text after the end": "[1] x", "empty": "",
-        "form feed as space": "[\x0c1]",
+        "form feed as space": "[\x0c1]", "text after a zero byte": "[1]\0x",
     }  # fmt: skip
     return ", ".join(name for name, text in cases.items() if probe.accepts(text)) or "nothing"
 
@@ -214,12 +214,12 @@ def features():
         probe = Probe(library)
         rows.append([test(probe) for test in TESTS.values()])
     columns = [[name, *(row[i] for row in rows)] for i, name in enumerate(TESTS)]
-    versions = ", ".join(f"{library} {version(library)['version']}" for library in REFERENCES)
+    versions = ", ".join(f"{library} {built(library)['version']}" for library in REFERENCES)
     text = [
         "# What each library does and does not do\n",
         "Written by `./bench.py features`, which tests every library on small inputs; nothing here is from",
         "memory. The libraries are used as their drivers use them, in their default modes unless the name says",
-        "otherwise, with a stack of 8 MiB and 6 GB of memory.\n",
+        "otherwise, with a stack of 8 MiB and 4 GB of memory.\n",
         table(["", *libraries], columns) + "\n",
         "* *Decimals to 64-bit floats*: 4000 numerals of 17 digits, half of them over the whole range of",
         "  exponents; the share that does not come back as the nearest number.",

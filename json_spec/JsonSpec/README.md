@@ -8,7 +8,7 @@ They do not depend on any implementation of a parser or a printer; in particular
 they do not import `Lean.Data.Json`. The Lean namespace is `JsonSpec`. The other directories hold
 definitions beside the specification ([`Related/`](Related)), a checker ([`Checker/`](Checker)), the proofs
 ([`Proofs/`](Proofs)) and the tests ([`Tests/`](Tests)); [`Theorems.lean`](Theorems.lean) states the main
-theorems.
+theorems with their proofs, and [`../ChallengeSpec.lean`](../ChallengeSpec.lean) the most important of them without.
 Which statements of the RFC are formalised, and which are not, is listed in
 [`../RFC8259-COVERAGE.md`](../RFC8259-COVERAGE.md).
 
@@ -198,18 +198,19 @@ core proves about strings applies.
   are equal (`Decimal.toRat_inj`), and every decimal is denoted by a number text (`exists_numberText`).
 * *Parsers and generators* (`Proofs/Conformance.lean`; the definitions are in `Spec/Treatment.lean`,
   `Spec/Limits.lean` and `Spec/Conformance.lean`). Two conforming parsers with the same declaration agree
-  on every JSON text that both accept (`Parser.Conforms.agree`); without limits and extensions the texts that are
+  on every JSON text that both accept, if the rounding that they declare leaves no choice (`Parser.Conforms.agree`); without limits and extensions the texts that are
   accepted are determined (`Parser.Conforms.accepted_iff`); a parser may declare narrower limits than it has
   (`Parser.Conforms.narrow`). If a parser that refuses lone surrogates and repeated names accepts a JSON text, every
-  other that accepts it reads it in the same way, up to rounding (`Parser.Conforms.agree_of_strict`). What a conforming generator
-  writes is read back as the same datum (`roundTrip`, `roundTrip_rounded`, `roundTrip_binary64`), and what is
+  other that accepts it reads it in the same way, up to rounding (`Parser.Conforms.agree_of_strict`). What a generator writes
+  that conforms without declaring anything is read back as the same datum, up to rounding, by a conforming parser within
+  whose limits it is (`roundTrip`; with rounded numbers `roundTrip_rounded`, `roundTrip_binary64`), and what is
   read and then written says the same (`rewrite`). If the data are read as values, and the datum returned has
   distinct names, it is the value that the policy gives (`Parser.Conforms.value`). A parser for strings that conforms
   does so for bytes, if they are decoded first, and a generator of strings if the bytes of the string are
   written (`Parser.Conforms.onBytes`, `Generator.Conforms.onBytes`); this covers bytes in a `ByteArray` only. Every declaration can be satisfied, if each number within its
   limits can be rounded (`exists_parser_conforms`, `exists_generator_conforms`), and for exact numbers by parsers
   that can be run (`referenceParse_conforms`, `referenceParseBytes_conforms`). Programs that do not conform are
-  in `Tests/Conformance.lean`.
+  in `Tests/Conformance.lean`, and what conformance does not exclude is in `Tests/Warnings.lean`.
 * *Rounding to binary64* (`Proofs/Binary64.lean`; the definition is in `Related/Interoperability.lean`). A number
   within the range of binary64 is rounded to exactly one number (`exists_roundsToBinary64`,
   `RoundsToBinary64.unique`), and a number of the format to itself (`roundsToBinary64_self_iff`).

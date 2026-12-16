@@ -136,9 +136,7 @@ The command logs one line per skipped file and one summary line (number of files
 of skipped files, of files without expectation); a file with an unknown expectation produces a
 warning and no theorem.
 
-The proofs of a module are all held in memory until the module is written, and those of the
-whole corpus together take more than 18 GB (measured: 18.4 GB and five minutes on sixteen
-cores), beyond the memory of an ordinary machine and of the runners of GitHub Actions. The corpus is therefore divided over sixteen modules,
+The corpus is divided over sixteen modules, so that they can be built at the same time,
 `Part1.lean` to `Part16.lean`, each invoking
 
 ```lean
@@ -153,7 +151,8 @@ files set apart as heavy excepted (see below). The root module `Tests.lean` then
 `all_cases_strict` from the parts' theorems by list reasoning alone, so that the statements
 above are unchanged. The theorem of a given file lives in the part its index falls in, under its
 name `JsonSpec.Tests.<stem>` regardless of the part. With the corpus so divided, the library
-builds in seconds on a few cores, each part needing under 2 GB.
+builds in seconds on a few cores. A part needs about 0.1 GB of memory of its own; the whole
+corpus in one module would need 0.4 GB.
 
 The current corpus (commit in `corpus/SOURCE.txt`) has 318 files: 316 theorems on validity,
 22 on the strict reading, two files skipped as too large (see below), none without expectation. Two of
@@ -164,8 +163,8 @@ in `Deep.lean` rather than in the parts.
 
 `i_structure_500_nested_arrays.json` — five hundred nested arrays, a thousand characters — makes
 `decide` evaluate the checker to depth five hundred in the kernel, which takes 16.5 GB of memory
-and four and a half minutes on sixteen cores, whereas the other 336 theorems together need under
-2 GB per part; it exceeds the memory of the runners of GitHub Actions (16 GB). Its two theorems
+and four and a half minutes on sixteen cores, whereas the other 336 theorems together need 0.4 GB;
+it exceeds the memory of the runners of GitHub Actions. Its two theorems
 (`JsonSpec.Tests.i_structure_500_nested_arrays` and `…_strict`, both affirmative) are therefore
 generated in `Deep.lean` by
 
