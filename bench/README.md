@@ -139,6 +139,8 @@ marked and repeated in the same way, may be shown beside the first.
 * [`results/rough-2026-12-16`](results/rough-2026-12-16/report.md): a **rough** run of the main points. The time limit of 10 s
   was too short for Lean's writing of `exponents`; this point was measured again in
   [`results/rough-2026-12-16-exponents`](results/rough-2026-12-16-exponents/report.md).
+  The suite commit that both name, `6bfe5e6`, was rewritten before it was published; the drivers are those of the first
+  commit that contains them.
 * [`results/features.md`](results/features.md): what each library does not do.
 
 The charts are not in git; `bench.py report` draws them.
