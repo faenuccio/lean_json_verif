@@ -584,6 +584,17 @@ theorem parse_conforms (o : ReadOptions) :
     · rw [h1] at h; cases h
     · rw [h1, h2] at h; cases h
 
+/-- **The order of members** in the tree of a text: in each object that of the first occurrences of the names. (The value of the
+tree, `parse_conforms`, is the same for every order.) -/
+theorem parse_ordered {a : ByteArray} {o : ReadOptions} {j : Json} {T : List Char} {c : Content} (h : parseBytes a o = .ok j)
+    (hT : (declaration o).Says a T c) : Ordered o.policy c j := by
+  rcases parseBytes_cases a o with ⟨_, _, h1⟩ | ⟨d, j', h1, h2, h3⟩ | ⟨_, _, _, _, _, _, _, h1, _⟩
+  · rw [h] at h1; cases h1
+  · rw [h] at h3; cases h3
+    obtain ⟨ho, _, _, hr⟩ := Doc.parse_says h1
+    exact ho ▸ (hr hT).toJson_ordered h2
+  · rw [h] at h1; cases h1
+
 /-- What is over a limit is refused. -/
 theorem parse_enforces (o : ReadOptions) : Parser.Enforces (declaration o) (fun a => outcome (parseBytes a o)) := by
   rintro a T c j (h | ⟨_, h, _⟩) hj

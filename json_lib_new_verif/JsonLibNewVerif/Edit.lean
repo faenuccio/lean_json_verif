@@ -150,68 +150,7 @@ theorem set_set {es : Array Json} {i : Nat} {h : i < es.size} {v w : Json} :
   apply Array.toList_inj.1
   simp
 
-/-! ## The names of `selectMembers` -/
-
-theorem mem_names_selectFirst {α β : Type} [DecidableEq α] {ms : List (α × β)} {k : α} :
-    k ∈ names (selectFirst ms) ↔ k ∈ names ms := by
-  induction ms with
-  | nil => exact Iff.rfl
-  | cons m ms ih =>
-    simp only [names, selectFirst, List.map_cons, List.mem_cons] at ih ⊢
-    by_cases e : k = m.1
-    · simp [e]
-    · simp only [e, false_or]
-      rw [← ih]
-      simp only [List.mem_map, List.mem_filter]
-      exact ⟨fun ⟨a, ha, h⟩ => ⟨a, ha.1, h⟩, fun ⟨a, ha, h⟩ => ⟨a, ⟨ha, by subst h; simpa using e⟩, h⟩⟩
-
-theorem names_filter {α β : Type} [DecidableEq α] (ms : List (α × β)) (k : α) :
-    names (ms.filter (·.1 ≠ k)) = (names ms).filter (· ≠ k) := by
-  unfold names; rw [List.filter_map]; rfl
-
-theorem names_selectFirst_concat {α β : Type} [DecidableEq α] (ms : List (α × β)) (m : α × β) :
-    names (selectFirst (ms ++ [m])) = names (selectFirst ms) ++ if m.1 ∈ names ms then [] else [m.1] := by
-  induction ms with
-  | nil => simp [selectFirst, names]
-  | cons p ms ih =>
-    have e : ∀ l : List (α × β), names (selectFirst (p :: l)) = p.1 :: (names (selectFirst l)).filter (· ≠ p.1) := by
-      intro l; rw [selectFirst, ← names_filter]; rfl
-    rw [List.cons_append, e, e, ih, List.filter_append]
-    simp only [names, List.map_cons, List.mem_cons, List.cons_append]
-    by_cases h1 : m.1 ∈ List.map (·.1) ms
-    · simp [h1]
-    · simp only [h1, or_false, ite_false]
-      by_cases h2 : m.1 = p.1 <;> simp [h2]
-
-theorem selectMembers_names (last : Bool) (ks : Array String) (vs : Array Json) :
-    (selectMembers last ks vs).1.toList = names (selectFirst (ks.toList.zip vs.toList)) := by
-  rw [selectMembers_eq]
-  suffices h : ∀ (l l' : List (String × Json)) s, Selected last l' s → s.1.toList = names (selectFirst l') →
-      (l.foldl (selectStep last) s).1.toList = names (selectFirst (l' ++ l)) by
-    exact h _ [] _ ⟨rfl, by simp, by simp, fun k _ => by cases last <;> rfl⟩ rfl
-  intro l
-  induction l with
-  | nil => intro l' s _ h; simpa using h
-  | cons m l ih =>
-    intro l' s hs h
-    have := ih (l' ++ [m]) (selectStep last s m) (hs.step m) ?_
-    · simpa using this
-    rw [names_selectFirst_concat, ← h]
-    have hm : m.1 ∈ names l' ↔ m.1 ∈ s.1.toList := by rw [h, mem_names_selectFirst]
-    obtain ⟨ks, vs, at_⟩ := s
-    unfold selectStep
-    cases hk : at_[m.1]? with
-    | none =>
-      rw [ite_eq_right]
-      · simp [hk]
-      · rw [hm]
-        intro h
-        obtain ⟨i, hi⟩ := List.getElem?_of_mem h
-        have := (hs.place m.1 i).2 (by simpa using hi)
-        rw [hk] at this; cases this
-    | some i =>
-      rw [ite_eq_left (hm.2 (List.mem_of_getElem? (i := i) (by simpa using (hs.place m.1 i).1 hk)))]
-      simp [hk]
+/-! ## The values of `selectMembers` -/
 
 theorem selectMembers_values (last : Bool) (ks : Array String) (vs : Array Json) :
     (selectMembers last ks vs).1.size = (selectMembers last ks vs).2.size ∧ ∀ w ∈ (selectMembers last ks vs).2, w ∈ vs := by

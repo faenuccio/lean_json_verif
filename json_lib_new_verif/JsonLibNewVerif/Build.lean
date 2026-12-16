@@ -7,7 +7,7 @@ the index entry by entry, as `buildFrom` does.
 -/
 module
 
-public import JsonLibNewVerif.Tree
+public import JsonLibNewVerif.Ordered
 
 public section
 
@@ -111,7 +111,7 @@ inductive TreeError (d : Doc) (b : Nat) : d.Error → Prop
 theorem mkObject_spec (entry stop : Nat) (guess : Names) {ks : Array String} {vs : Array Json}
     (hl : ks.size = vs.size) {ms : List (List Char × Value)} (h : MembersEquiv ms ((ks.toList.zip vs.toList).map member)) :
     (∃ ms' j, d.options.policy.repeatedNames.apply ms = some ms' ∧ mkObject d entry stop guess ks vs = .ok j ∧
-      Value.Equiv (.object ms') j.value) ∨
+      Value.Equiv (.object ms') j.value ∧ ∀ cs, MadeOf d.options.policy cs (ks.toList.zip vs.toList) → Ordered d.options.policy (.object cs) j) ∨
     (d.options.policy.repeatedNames.apply ms = none ∧ mkObject d entry stop guess ks vs = .error (repeatedError d entry stop) ∧
       (d.options.repeatedNames ≠ .keepFirst ∧ d.options.repeatedNames ≠ .keepLast) ∧ ¬ (names ms).Nodup) := by
   have hn : names ms = ks.toList.map String.toList := by
@@ -127,7 +127,7 @@ theorem mkObject_spec (entry stop : Nat) (guess : Names) {ks : Array String} {vs
   unfold mkObject
   rcases Names.ofKeysLike?_eq guess ks with ⟨n, e, hk, hd⟩ | ⟨e, hd⟩
   · rw [e]
-    refine .inl ⟨ms, _, kept _ (hnd.2 hd), rfl, ?_⟩
+    refine .inl ⟨ms, _, kept _ (hnd.2 hd), rfl, ?_, fun cs h => h.object hl (.inl ⟨hk, rfl⟩)⟩
     rw [Json.value_obj, hk, zip_member]
     exact object_equiv h.lookup
   · rw [e]
@@ -135,12 +135,14 @@ theorem mkObject_spec (entry stop : Nat) (guess : Names) {ks : Array String} {vs
         (∀ k, Value.lookup ms' k = Value.lookup (if last then ms.reverse else ms) k) →
         ∃ j : Json, (match Names.ofKeys? (selectMembers last ks vs).1 with
           | some names => Except.ok (Json.obj names (selectMembers last ks vs).2)
-          | none => Except.ok (ε := d.Error) Json.null) = .ok j ∧ Value.Equiv (.object ms') j.value := by
+          | none => Except.ok (ε := d.Error) Json.null) = .ok j ∧ Value.Equiv (.object ms') j.value ∧
+          (last = decide (d.options.policy.repeatedNames = .keepLast) →
+            ∀ cs, MadeOf d.options.policy cs (ks.toList.zip vs.toList) → Ordered d.options.policy (.object cs) j) := by
       intro last ms' hm
       obtain ⟨h1, h2⟩ := selectMembers_spec last (ks := ks) (vs := vs)
       rcases Names.ofKeys?_eq (selectMembers last ks vs).1 with ⟨n, e, hk, _⟩ | ⟨_, e⟩
       · rw [e]
-        refine ⟨_, rfl, ?_⟩
+        refine ⟨_, rfl, ?_, fun e cs h => h.object hl (.inr ⟨e ▸ hk, e ▸ rfl⟩)⟩
         rw [Json.value_obj, hk]
         refine object_equiv fun k => ?_
         rw [hm, h2]
@@ -150,11 +152,11 @@ theorem mkObject_spec (entry stop : Nat) (guess : Names) {ks : Array String} {vs
       · exact absurd h1 e
     cases ho : d.options.repeatedNames with
     | keepLast =>
-      obtain ⟨j, hj, hv⟩ := select true (selectLast ms) (Value.lookup_selectLast ms)
-      exact .inl ⟨selectLast ms, j, by simp [ReadOptions.policy, ho, JsonSpec.RepeatedNames.apply], hj, hv⟩
+      obtain ⟨j, hj, hv, hc⟩ := select true (selectLast ms) (Value.lookup_selectLast ms)
+      exact .inl ⟨selectLast ms, j, by simp [ReadOptions.policy, ho, JsonSpec.RepeatedNames.apply], hj, hv, hc (by simp [ReadOptions.policy, ho])⟩
     | keepFirst =>
-      obtain ⟨j, hj, hv⟩ := select false (selectFirst ms) (Value.lookup_selectFirst ms)
-      exact .inl ⟨selectFirst ms, j, by simp [ReadOptions.policy, ho, JsonSpec.RepeatedNames.apply], hj, hv⟩
+      obtain ⟨j, hj, hv, hc⟩ := select false (selectFirst ms) (Value.lookup_selectFirst ms)
+      exact .inl ⟨selectFirst ms, j, by simp [ReadOptions.policy, ho, JsonSpec.RepeatedNames.apply], hj, hv, hc (by simp [ReadOptions.policy, ho])⟩
     | reject | keepAll =>
       refine .inr ⟨?_, rfl, by simp, fun h => hd (hnd.1 h)⟩
       simp only [ReadOptions.policy, ho, JsonSpec.RepeatedNames.apply]
@@ -226,19 +228,20 @@ theorem buildFrom_member {T : List Char} (hT : d.HasText T) {us : List UInt16} (
 
 /-! ## The whole value -/
 
-/-- The result `r` of reading something that says `x`, a value of the specification or none: either the tree `j`
+/-- The result `r` of reading something that says `c`: either a tree `j` for its value under the policy,
 with the rest of the work `next`, or an error. -/
-@[expose] def Reads (d : Doc) (b : Nat) (x : Option Value) (r : Except d.Error Json)
+@[expose] def Reads (d : Doc) (b : Nat) (c : Content) (r : Except d.Error Json)
     (next : Json → Array String → Array Names → Except d.Error Json) : Prop :=
-  (∃ v j strings shared, x = some v ∧ Value.Equiv v j.value ∧ r = next j strings shared) ∨
-    (x = none ∧ ∃ e, r = .error e ∧ TreeError d b e)
+  (∃ v j strings shared, c.value? d.options.policy = some v ∧ (Value.Equiv v j.value ∧ Ordered d.options.policy c j) ∧
+      r = next j strings shared) ∨
+    (c.value? d.options.policy = none ∧ ∃ e, r = .error e ∧ TreeError d b e)
 
 /-- The entries of at most `n` numbers are read as they should be. -/
 private def ReadsBelow (d : Doc) (b : Nat) (T : List Char) (n : Nat) : Prop :=
   ∀ {q : Nat} {es : List Nat} {c : Content}, es.length ≤ n → q % 2 = b → Entry T q es c → es <+: d.index.toList.drop q →
     ∀ (isObject : Bool) (entry stop : Nat) (names : Array String) (values : Array Json) (rest : Frames)
       (strings : Array String) (shared : Array Names),
-      Reads d b (c.value? d.options.policy) (valueStep d q isObject entry stop names values rest strings shared)
+      Reads d b c (valueStep d q isObject entry stop names values rest strings shared)
         fun j strings' shared' =>
           buildFrom d (q + es.length) isObject entry stop names (values.push j) rest strings' shared'
 
@@ -248,6 +251,7 @@ private theorem reads_elements {T : List Char} {n : Nat} (H : ReadsBelow d b T n
     ∀ (entry stop : Nat) (names : Array String) (values : Array Json) (rest : Frames) (strings : Array String)
       (shared : Array Names), stop = p + es.length →
       (∃ (ws : List Value) (js : List Json) (strings' : Array String) (shared' : Array Names), Content.values? d.options.policy cs = some ws ∧ AllEquiv ws (js.map Json.value) ∧
+        (cs.length = js.length ∧ ∀ i (h : i < cs.length) (h' : i < js.length), Ordered d.options.policy cs[i] js[i]) ∧
         buildFrom d p false entry stop names values rest strings shared =
           buildFrom d stop false entry stop names (values ++ js.toArray) rest strings' shared') ∨
       (Content.values? d.options.policy cs = none ∧
@@ -258,7 +262,7 @@ private theorem reads_elements {T : List Char} {n : Nat} (H : ReadsBelow d b T n
     intro p es _ _ h _ entry stop names values rest strings shared hs
     rcases h.uncons with ⟨rfl, _⟩ | ⟨_, _, _, _, _, e, _⟩
     · cases hs
-      exact .inl ⟨[], [], strings, shared, rfl, .nil, by simp⟩
+      exact .inl ⟨[], [], strings, shared, rfl, .nil, ⟨rfl, fun i h => (nomatch h)⟩, by simp⟩
     · cases e
   | cons c cs ih =>
     intro p es hn hp2 h hl entry stop names values rest strings shared hs
@@ -275,9 +279,12 @@ private theorem reads_elements {T : List Char} {n : Nat} (H : ReadsBelow d b T n
       ⟨v, j, s1, n1, h3, h4, h5⟩ | ⟨h3, h4⟩
     · rw [h3, h5]
       rcases ih (by omega) (by omega) h2 (prefix_tail hl) entry stop names (values.push j) rest s1 n1 (by omega) with
-        ⟨ws, js, s2, n2, h6, h7, h8⟩ | ⟨h6, h7⟩
+        ⟨ws, js, s2, n2, h6, h7, ⟨hlen, h9⟩, h8⟩ | ⟨h6, h7⟩
       · rw [h6]
-        exact .inl ⟨v :: ws, j :: js, s2, n2, rfl, .cons h4 h7, h8.trans (by simp)⟩
+        refine .inl ⟨v :: ws, j :: js, s2, n2, rfl, .cons h4.1 h7, ⟨by simp [hlen], fun i hi hi' => ?_⟩, h8.trans (by simp)⟩
+        cases i with
+        | zero => exact h4.2
+        | succ i => exact h9 i (by simpa using hi) (by simpa using hi')
       · rw [h6]; exact .inr ⟨rfl, h7⟩
     · rw [h3]; exact .inr ⟨rfl, h4⟩
 
@@ -288,7 +295,7 @@ private theorem reads_members {T : List Char} (hT : d.HasText T) {n : Nat} (H : 
       (shared : Array Names), stop = p + es.length →
       (∃ (ws : List (List Char × Value)) (ks : List String) (js : List Json) (strings' : Array String)
           (shared' : Array Names), Content.members? d.options.policy cs = some ws ∧ ks.length = js.length ∧
-        MembersEquiv ws ((ks.zip js).map member) ∧
+        MembersEquiv ws ((ks.zip js).map member) ∧ MadeOf d.options.policy cs (ks.zip js) ∧
         buildFrom d p true entry stop names values rest strings shared =
           buildFrom d stop true entry stop (names ++ ks.toArray) (values ++ js.toArray) rest strings' shared') ∨
       (Content.members? d.options.policy cs = none ∧
@@ -299,7 +306,7 @@ private theorem reads_members {T : List Char} (hT : d.HasText T) {n : Nat} (H : 
     intro p es _ _ h _ entry stop names values rest strings shared hs
     rcases h.uncons with ⟨rfl, _⟩ | ⟨_, _, _, _, _, _, _, _, e, _⟩
     · cases hs
-      exact .inl ⟨[], [], [], strings, shared, rfl, rfl, .nil, by simp⟩
+      exact .inl ⟨[], [], [], strings, shared, rfl, rfl, .nil, .nil, by simp⟩
     · cases e
   | cons c cs ih =>
     intro p es hn hp2 h hl entry stop names values rest strings shared hs
@@ -316,15 +323,16 @@ private theorem reads_members {T : List Char} (hT : d.HasText T) {n : Nat} (H : 
     rw [Content.members?]
     rcases buildFrom_member (entry := entry) (stop := stop) (names := names) (values := values) (rest := rest)
       (strings := strings) (shared := shared) hT hk hp2 (by omega) hp.1 with ⟨s, s0, h3, h4⟩ | ⟨h3, h4⟩
-    · rw [h3, h4]
+    · have h0 := h3
+      rw [h3, h4]
       have he := h1.even
       rcases H (by omega) (by omega) h1 hl2 true entry stop (names.push s) values rest s0 shared with
         ⟨v, j, s1, n1, h3, h4, h5⟩ | ⟨h3, h4⟩
       · rw [h3, h5]
         rcases ih (by omega) (by omega) h2 (prefix_tail hl1) entry stop (names.push s) (values.push j) rest s1 n1 (by omega) with
-          ⟨ws, ks, js, s2, n2, h6, hlen, h7, h8⟩ | ⟨h6, h7⟩
+          ⟨ws, ks, js, s2, n2, h6, hlen, h7, h9, h8⟩ | ⟨h6, h7⟩
         · rw [h6]
-          exact .inl ⟨(s.toList, v) :: ws, s :: ks, j :: js, s2, n2, rfl, by simp [hlen], .cons h4 h7, h8.trans (by simp)⟩
+          exact .inl ⟨(s.toList, v) :: ws, s :: ks, j :: js, s2, n2, rfl, by simp [hlen], .cons h4.1 h7, .cons h0 h4.2 h9, h8.trans (by simp)⟩
         · rw [h6]; exact .inr ⟨rfl, h7⟩
       · rw [h3]; exact .inr ⟨rfl, h4⟩
     · rw [h3]; exact .inr ⟨rfl, h4⟩
@@ -345,7 +353,7 @@ private theorem members_names : ∀ {ms : List (List UInt16 × Content)} {ws : L
 private theorem reads_container {T : List Char} (hT : d.HasText T) {n : Nat} (H : ReadsBelow d b T n) {q : Nat}
     {es : List Nat} {c : Content} (hn : es.length ≤ n + 1) (hq : q % 2 = b) (h : Entry T q es c) (hl : es <+: d.index.toList.drop q)
     (hc : codeOf c = kArray ∨ codeOf c = kObject) (rest : Frames) (strings : Array String) (shared : Array Names) :
-    Reads d b (c.value? d.options.policy) (buildFrom d (q + 2) (codeOf c == kObject) q (numAt d.index (q + 1)) #[] #[]
+    Reads d b c (buildFrom d (q + 2) (codeOf c == kObject) q (numAt d.index (q + 1)) #[] #[]
       rest strings shared) fun j strings' shared' => putBack d (q + es.length) j rest strings' shared' := by
   have h1 := (numAt_prefix hl (i := 1) (by have := h.two_le; omega)).2
   cases c with
@@ -354,10 +362,12 @@ private theorem reads_container {T : List Char} (hT : d.HasText T) {n : Nat} (H 
     simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
     simp only [List.length_cons] at hn
     have e : q + (k :: (q + 2 + r.length) :: r).length = q + 2 + r.length := by simp only [List.length_cons]; omega
-    rw [h1, e, Content.value?]
+    rw [h1, e]
+    unfold Reads
+    rw [Content.value?]
     rcases reads_elements H (by omega) (by omega) h2 (prefix_tail (l := [k, _]) hl) q (q + 2 + r.length) #[] #[] rest strings
-      shared rfl with ⟨ws, js, s, n, h3, h4, h5⟩ | ⟨h3, h4⟩
-    · refine .inl ⟨.array ws, .arr js.toArray, s, n, by rw [h3]; rfl, ?_, ?_⟩
+      shared rfl with ⟨ws, js, s, n, h3, h4, ⟨hlen, h6⟩, h5⟩ | ⟨h3, h4⟩
+    · refine .inl ⟨.array ws, .arr js.toArray, s, n, by rw [h3]; rfl, ⟨?_, .array (by simpa using hlen) fun i h h' => h6 i h (by simpa using h')⟩, ?_⟩
       · rw [Json.value_arr]; exact h4.array
       · rw [show (codeOf (.array cs) == kObject) = false from rfl, h5, buildFrom_array_end]; simp
     · exact .inr ⟨by rw [h3]; rfl, h4⟩
@@ -367,16 +377,18 @@ private theorem reads_container {T : List Char} (hT : d.HasText T) {n : Nat} (H 
     simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
     simp only [List.length_cons] at hn
     have e : q + (k :: (q + 2 + r.length) :: r).length = q + 2 + r.length := by simp only [List.length_cons]; omega
-    rw [h1, e, Content.value?]
+    rw [h1, e]
+    unfold Reads
+    rw [Content.value?]
     rcases reads_members hT H (by omega) (by omega) h2 (prefix_tail (l := [k, _]) hl) q (q + 2 + r.length) #[] #[] rest strings
-      shared rfl with ⟨ws, ks, js, s, n, h3, hlen, h4, h5⟩ | ⟨h3, h4⟩
+      shared rfl with ⟨ws, ks, js, s, n, h3, hlen, h4, h11, h5⟩ | ⟨h3, h4⟩
     · rw [h3, show (codeOf (.object cs) == kObject) = true from rfl, h5]
       obtain ⟨guess, n', h6⟩ := buildFrom_object_end (d := d) (stop := q + 2 + r.length) (entry := q)
         (names := #[] ++ ks.toArray) (values := #[] ++ js.toArray) (rest := rest) (strings := s) (shared := n)
       rw [h6]
       rcases mkObject_spec (d := d) q (q + 2 + r.length) guess (ks := #[] ++ ks.toArray) (vs := #[] ++ js.toArray)
-        (by simp [hlen]) (by simpa using h4) with ⟨ms', j, h7, h8, h9⟩ | ⟨h7, h8, h9, h10⟩
-      · rw [h8]; exact .inl ⟨.object ms', j, s, n' j, by simp [h7], h9, rfl⟩
+        (by simp [hlen]) (by simpa using h4) with ⟨ms', j, h7, h8, h9, h10⟩ | ⟨h7, h8, h9, h10⟩
+      · rw [h8]; exact .inl ⟨.object ms', j, s, n' j, by simp [h7], ⟨h9, h10 cs (by simpa using h11)⟩, rfl⟩
       · rw [h8]
         refine .inr ⟨by simp [h7], _, rfl, ?_⟩
         rw [← h1]
@@ -428,7 +440,9 @@ private theorem readsBelow {T : List Char} (hT : d.HasText T) : ∀ n, ReadsBelo
     · next hc =>
       rw [h.leaf (fun h => hc (.inl h)) (fun h => hc (.inr h))]
       rcases scalar_spec hT hq h hl hc with ⟨v, j, h1, h2, h3⟩ | ⟨h1, e, h2, h3⟩
-      · rw [h2]; exact .inl ⟨v, j, strings, shared, h1, h3, rfl⟩
+      · rw [h2]; refine .inl ⟨v, j, strings, shared, h1, ⟨h3, .scalar ?_ ?_⟩, rfl⟩
+        · rintro cs rfl; exact hc (.inl rfl)
+        · rintro ms rfl; exact hc (.inr rfl)
       · rw [h2]; exact .inr ⟨h1, e, rfl, h3⟩
 
 end Internal
@@ -441,7 +455,7 @@ variable {d : Doc} {n : d.Node} {c : Content}
 
 /-- The tree, or the error that is returned (`TreeError`). -/
 theorem Says.toJson_cases (h : n.Says c) :
-    (∃ v j, c.value? d.options.policy = some v ∧ n.toJson = .ok j ∧ Value.Equiv v j.value) ∨
+    (∃ v j, c.value? d.options.policy = some v ∧ n.toJson = .ok j ∧ Value.Equiv v j.value ∧ Ordered d.options.policy c j) ∨
     (c.value? d.options.policy = none ∧ ∃ e, n.toJson = .error e ∧ TreeError d (n.entry % 2) e) := by
   have hc := h.code
   obtain ⟨T, hT, es, hl, h⟩ := h
@@ -451,22 +465,45 @@ theorem Says.toJson_cases (h : n.Says c) :
   · next hk =>
     rcases reads_container hT (readsBelow hT es.length) (Nat.le_succ _) rfl h hl hk .nil (Cache.new d).strings
       (Cache.new d).names with ⟨v, j, _, _, h1, h2, h3⟩ | ⟨h1, h2⟩
-    · exact .inl ⟨v, j, h1, h3, h2⟩
+    · exact .inl ⟨v, j, h1, h3, h2.1, h2.2⟩
     · exact .inr ⟨h1, h2⟩
-  · next hk => exact scalar_spec hT rfl h hl hk
+  · next hk =>
+    refine (scalar_spec hT rfl h hl hk).imp (fun ⟨v, j, h1, h2, h3⟩ => ⟨v, j, h1, h2, h3, .scalar ?_ ?_⟩) id
+    · rintro cs rfl; exact hk (.inl rfl)
+    · rintro ms rfl; exact hk (.inr rfl)
 
 /-- **The tree of a node** is the value that the policy gives to what the node says; if it gives none, `toJson` is
 an error. -/
 theorem Says.toJson (h : n.Says c) :
     (∃ v j, c.value? d.options.policy = some v ∧ n.toJson = .ok j ∧ Value.Equiv v j.value) ∨
     (c.value? d.options.policy = none ∧ ∃ e, n.toJson = .error e) :=
-  h.toJson_cases.imp id fun ⟨h1, e, h2, _⟩ => ⟨h1, e, h2⟩
+  h.toJson_cases.imp (fun ⟨v, j, h1, h2, h3, _⟩ => ⟨v, j, h1, h2, h3⟩) fun ⟨h1, e, h2, _⟩ => ⟨h1, e, h2⟩
 
 theorem Says.toJson_ok (h : n.Says c) {j : Json} (hj : n.toJson = .ok j) :
     ∃ v, c.value? d.options.policy = some v ∧ Value.Equiv v j.value := by
   rcases h.toJson with ⟨v, j', h1, h2, h3⟩ | ⟨_, e, h2⟩
   · rw [hj] at h2; cases h2; exact ⟨v, h1, h3⟩
   · rw [hj] at h2; cases h2
+
+/-- **The members of the tree stand in the order in which their names occur first**, in every object, whichever member with a
+name is kept. -/
+theorem Says.toJson_ordered (h : n.Says c) {j : Json} (hj : n.toJson = .ok j) : Ordered d.options.policy c j := by
+  rcases h.toJson_cases with ⟨v, j', h1, h2, _, h3⟩ | ⟨_, e, h2, _⟩
+  · rw [hj] at h2; cases h2; exact h3
+  · rw [hj] at h2; cases h2
+
+/-- The same for the members of one object. -/
+theorem Says.toJson_names {ms : List (List UInt16 × Content)} (h : n.Says (.object ms)) {j : Json} (hj : n.toJson = .ok j) :
+    ∃ ns vs, j = .obj ns vs ∧ ns.keys.toList = (ms.filterMap fun m => d.stringOf m.1).eraseDups := by
+  cases h.toJson_ordered hj with
+  | scalar _ h => exact absurd rfl (h ms)
+  | @object _ ks ns vs hk hn _ =>
+    refine ⟨ns, vs, rfl, hn.trans (congrArg _ ?_)⟩
+    have : (ms.map fun m => d.options.policy.loneSurrogates.apply m.1).filterMap (·.map String.ofList) = ks := by
+      rw [hk, List.filterMap_map]
+      simp [Function.comp_def]
+    rw [← this, List.filterMap_map]
+    exact congrArg (List.filterMap · ms) (funext fun m => (Doc.stringOf_eq d m.1).symm)
 
 /-- **When `toJson` is an error**: exactly if the policy gives no value, that is, if a surrogate stands alone and is
 not to be replaced, or a name is repeated and neither the first nor the last member with it is to be kept. -/

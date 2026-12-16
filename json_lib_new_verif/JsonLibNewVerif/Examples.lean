@@ -356,6 +356,10 @@ def object (ks : List Nat) : String := "{" ++ ",".intercalate (ks.map fun k => s
 #guard same (object (List.range 40)) (object (List.range 40).reverse)
 #guard !same (object (List.range 40)) (object ((List.range 39).reverse ++ [40]))
 
+-- The order of members is that of the first occurrences of their names, whichever is kept.
+#guard (tree "{\"b\":1,\"a\":{\"y\":1,\"x\":2,\"y\":3},\"b\":2}") = tree "{\"b\":2,\"a\":{\"y\":3,\"x\":2}}"
+#guard (tree "{\"b\":1,\"a\":0,\"b\":2}" { repeatedNames := .keepFirst }) = tree "{\"b\":1,\"a\":0}"
+
 /-! ## Canonical text -/
 
 def canonical (s : String) : String :=

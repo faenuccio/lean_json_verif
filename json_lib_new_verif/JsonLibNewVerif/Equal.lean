@@ -202,25 +202,6 @@ theorem positions_spec {ks : Array String} (hn : ks.toList.Nodup) (i : Nat) (fou
     have := (Array.getElem?_eq_some_iff.1 h).1
     omega
 
-theorem idxOf?_spec {ks : Array String} (hn : ks.toList.Nodup) (k : String) (j : Nat) :
-    ks.idxOf? k = some j ↔ ks[j]? = some k := by
-  have hidx : ks.idxOf? k = ks.toList.findIdx? (· == k) := by
-    obtain ⟨l⟩ := ks
-    simp [List.idxOf?]
-  rw [hidx, List.findIdx?_eq_some_iff_getElem]
-  constructor
-  · rintro ⟨h1, h2, _⟩
-    simp at h1 h2
-    simp [h1, h2]
-  · intro h
-    obtain ⟨h1, h2⟩ := Array.getElem?_eq_some_iff.1 h
-    refine ⟨by simpa using h1, by simpa using h2, fun m hm hm' => ?_⟩
-    have : ks.toList[m]? = ks.toList[j]? := by
-      have : ks[m]'(by omega) = k := by simpa using hm'
-      simp [h, show m < ks.size by omega, this]
-    have := (List.Nodup.getElem?_inj (by simp; omega) hn).1 this
-    omega
-
 theorem collect_spec {find : String → Option Nat} {ks ks' : Array String} {vs' : Array Json}
     (hf : ∀ (k : String) (j : Nat), find k = some j ↔ ks'[j]? = some k) {i n : Nat} {acc : Array Json} (hn : n ≤ ks.size) (hi : i ≤ n)
     (ha : acc.size = i) (hacc : Aligned ks.toList ks'.toList vs'.toList acc.toList) :
