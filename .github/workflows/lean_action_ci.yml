@@ -38,8 +38,10 @@ jobs:
         with:
           lake-package-directory: json_spec
           build-args: "--wfail"
-      # Each part logs how many theorems it generated; a file that silently stops being tested
-      # (moved, renamed, newly skipped) changes the total, so the total is checked.
+      # A file in the corpus directory that is not tested, except the two that are listed as too
+      # large, gives a warning, which fails the step above. A file that is removed gives none if it
+      # is in no table, but it changes the number of theorems, which each part logs. So the total is
+      # checked.
       - name: The corpus must yield 336 theorems
         working-directory: json_spec
         run: |

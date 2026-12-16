@@ -93,11 +93,19 @@ def strictStatement (lit : TSyntax `term) (expected : Bool) : CommandElabM (TSyn
 
 /-- The largest file for which a theorem is generated. The statements are proved by `decide`,
 which evaluates `JsonSpec.checkBytes` in the kernel; the cost grows with the length of the file, and
-two files of the corpus (a hundred thousand and a quarter of a million bytes of unbalanced
-brackets) are far beyond what the kernel can reduce in reasonable time and memory. They are
-skipped and named in `README.md` (next to this file). Every other file of the corpus is well under this
-bound. -/
+the two files of `tooLargeFiles` are far beyond what the kernel can reduce in reasonable time and
+memory. Every other file of the corpus is well under this bound. -/
 def maxDecidableBytes : Nat := 10000
+
+/-- The files that are skipped because they are larger than `maxDecidableBytes`: a hundred thousand and a
+quarter of a million bytes of unbalanced brackets. Any other file beyond the bound produces a warning, and
+so does an entry of this list that is absent from the corpus or not beyond the bound. -/
+def tooLargeFiles : List String :=
+  ["n_structure_100000_opening_arrays.json", "n_structure_open_array_object.json"]
+
+/-- The files of the corpus directory that are not tests. Anything else whose name does not end in
+`.json` produces a warning, so that no test file is overlooked because of its name. -/
+def otherFiles : List String := ["LICENSE", "SOURCE.txt"]
 
 /-- Files whose theorems need exceptional resources. `i_structure_500_nested_arrays.json`, five
 hundred nested arrays, makes `decide` evaluate the checker to depth five hundred in the kernel,
@@ -160,11 +168,18 @@ def elabJsonSpecTests : CommandElab
     let dirPath ← resolveDir dir.getString
     let entries ← (dirPath.readDir : IO _)
     let fileNames := (entries.map (·.fileName)).filter (·.endsWith ".json") |>.qsort (· < ·)
-    -- Stale entries in the expectation table.
-    for name in iExpected.map (·.1) do
-      unless fileNames.contains name do
-        logWarning m!"json_spec_tests: '{name}' is listed in JsonSpec.Tests.Expected but is not \
-          in '{dirPath}'"
+    -- Every entry of the directory is a test or known not to be one.
+    for entry in entries do
+      unless fileNames.contains entry.fileName || otherFiles.contains entry.fileName do
+        logWarning m!"json_spec_tests: unexpected file '{entry.fileName}' in '{dirPath}': it is not \
+          tested, since its name does not end in '.json'"
+    -- Stale entries in the tables.
+    for (table, names) in [("iExpected", iExpected.map (·.1)), ("heavyFiles", heavyFiles),
+        ("tooLargeFiles", tooLargeFiles)] do
+      for name in names do
+        unless fileNames.contains name do
+          logWarning m!"json_spec_tests: '{name}' is listed in JsonSpec.Tests.{table} but is not \
+            in '{dirPath}'"
     let mut cases : Array Case := #[]
     let mut tooLarge : Array String := #[]
     let mut unknown : Array String := #[]
@@ -173,9 +188,14 @@ def elabJsonSpecTests : CommandElab
       let bytes ← IO.FS.readBinFile (dirPath / name)
       if bytes.size > maxDecidableBytes then
         tooLarge := tooLarge.push name
-        logInfo m!"json_spec_tests: skipped '{name}': {bytes.size} bytes, beyond the size at \
+        let msg := m!"json_spec_tests: skipped '{name}': {bytes.size} bytes, beyond the size at \
           which the decision procedure can be evaluated by the kernel"
+        if tooLargeFiles.contains name then logInfo msg
+        else logWarning m!"{msg}; it is not listed in JsonSpec.Tests.tooLargeFiles"
       else
+        if tooLargeFiles.contains name then
+          logWarning m!"json_spec_tests: '{name}' is listed in JsonSpec.Tests.tooLargeFiles but has \
+            only {bytes.size} bytes; it is tested like any other file"
         match expected name with
         | .unknown =>
           logWarning m!"json_spec_tests: no expectation for '{name}'; no theorem generated"

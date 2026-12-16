@@ -47,14 +47,16 @@ bash scripts/fetch_json_test_suite.sh <commit>   # a specific commit
 The script shallow-clones the repository into a temporary directory, replaces the `.json` files
 of `corpus/`, copies `LICENSE`, writes `SOURCE.txt` and removes the clone. After a refetch, remove
 `.lake/build`, since Lake does not see that the modules depend on the files of the corpus, build
-again, and check that every `i_` file still has an entry in `Expected.lean` (the command warns
-otherwise).
+again with `lake build --wfail`. The command warns of an `i_` file without an entry in `Expected.lean`, of
+an entry without a file, of a new file that is too large, and of any file other than `LICENSE` and
+`SOURCE.txt` whose name does not end in `.json`. If the number of theorems has changed, correct it in
+`.github/workflows/lean_action_ci.yml` and here.
 
 ## The implementation-defined files (`Expected.lean`)
 
 For every `i_` file the table `JsonSpec.Tests.iExpected` gives the outcome decided from the
 specification: whether the file is a JSON text, and whether it has a value in the *strict
-reading*, under the policy that rejects lone surrogates and repeated names (`StrictText`); each
+reading*, under the policy that rejects lone surrogates and repeated names (`StrictBytes`); each
 decision is documented in the docstring of the table. In summary:
 
 * `i_number_*` (huge exponents, huge mantissas, underflow): RFC 8259 §6 lets an implementation
@@ -187,7 +189,9 @@ kernel can reduce, and no theorem is generated for them:
 * `n_structure_100000_opening_arrays.json`, a hundred thousand opening brackets;
 * `n_structure_open_array_object.json`, a quarter of a million bytes of `[{"":` repeated.
 
-The bound is `JsonSpec.Tests.maxDecidableBytes` in `Command.lean`. Every other file of the corpus
+The bound is `JsonSpec.Tests.maxDecidableBytes` in `Command.lean`, and the two files are listed there in
+`JsonSpec.Tests.tooLargeFiles`. A file beyond the bound that is not in the list produces a warning, and so
+does a listed file that is absent or within the bound. Every other file of the corpus
 is at most a thousand bytes and is well within the bound. Both skipped files are `n_` cases.
 
 ## Status
