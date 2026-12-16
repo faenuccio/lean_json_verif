@@ -7,6 +7,8 @@ Theorems by which a reader may test the definitions of `JsonSpec.Value`, `JsonSp
 * A `\uXXXX` escape, or a surrogate pair, denotes the character with the code it states; the
   function `Char.ofNat`, which returns U+0000 for a number that is no scalar value, is never
   applied to such a number (`UEscape.toNat_ofNat`, `toNat_ofNat_surrogateVal`).
+* Negative zero is zero (`numberText_negZero`), and every decimal is denoted by some number text
+  (`exists_numberText`).
 * Whitespace around a text does not change its value (`JsonText.ws_append`).
 * The order of the members of an object is immaterial (`Value.equiv_of_perm`).
 * The values denoted by JSON texts are exactly those in which the names within every object are

@@ -83,8 +83,11 @@ design, and it is the reason the differential test compares printed forms after 
 
 The specification `JsonSpec` holds both views in their proper places. The derivation
 `NumberText L cs d` is the expression: it records the sign, the integer digits, the fraction and
-the exponent of the text. The decimal `d`, obtained by `Decimal.ofParts`, is its evaluation, and
-the theorems about the parser are stated up to `Decimal.Equiv`, the relation of denoting the
-same rational number. Under an expression model the round trip would be textual identity in one
+the exponent of the text. The decimal `d` is its evaluation: the rational number
+±(I + F / 10^|F|) · 10^X, represented by a coefficient and an exponent in lowest terms, so that `10`
+and `1E1` denote the same decimal, as do `1.0` and `1`. The theorems about the parser of `JsonLib`,
+whose `JsonNumber` is a copy of Lean's, take the pair it returns to this decimal. Which pair it
+returns for each spelling, `⟨10, 1⟩` for `1.0` and `⟨1, 0⟩` for `1`, is stated separately, by
+`Verif.parse_number`. Under an expression model the round trip would be textual identity in one
 direction, but the statement that the parser saves the datum denoted by the text would become
 empty, since the parser would denote nothing.

@@ -10,8 +10,8 @@ they test the specification itself.
 The corpus decides only whether a text is accepted. Which value a text denotes is tested by the
 examples of [`Values.lean`](Values.lean), written by hand: each line shows a text and its value side
 by side. They cover every escape, the bounds of the surrogate pairs, unpaired surrogates and repeated
-names in both modes, every case of the computation of a number, nesting, and the examples of
-section 13 of the RFC.
+names in both modes, the parts of a number and its different spellings, huge exponents, negative
+zero, nesting, and the examples of section 13 of the RFC.
 
 ## The corpus (`corpus/`)
 

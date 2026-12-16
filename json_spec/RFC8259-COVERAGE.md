@@ -25,12 +25,10 @@ namespace `JsonSpec`.
   about a particular one, such as those of `JsonLibVerif`, state the properties one by one.
 * **Limits** (§9). Only two limits on numbers can be expressed, and none on the size of a text, the
   depth of nesting or strings.
-* **The number that a text denotes** (§6). It is given as a pair of integers by a computation; that
-  this is the number which the decimal notation expresses is said in a comment and not proved.
 * **Unpaired surrogates and repeated names** (§4, §8.2). Liberal mode admits the texts but does not
   retain what they contain: an unpaired surrogate denotes an arbitrary character, possibly another
   one at each occurrence, and the members that share a name are reduced to one.
-* **Advice on interoperability** (§2, §4, §6, §8) is not formalised as such.
+* **Advice on interoperability** (§2, §4, §8) is not formalised as such, except that on numbers (§6).
 
 ## Section 1: Introduction
 
@@ -92,17 +90,17 @@ namespace `JsonSpec`.
 
 | RFC 8259 | Status | Where, or why not |
 |---|---|---|
-| "A number is represented in base 10 using decimal digits." | partly | `digitsVal`, `Decimal.ofParts`: the text denotes a mantissa and a scale, exactly and without rounding. That the pair ⟨m, s⟩ stands for m · 10^(−s), and that this is the number written, is said in comments and not stated as a theorem about rational numbers. |
-| "It contains an integer component that may be prefixed with an optional minus sign, which may be followed by a fraction part and/or an exponent part." | yes | `NumberText`. The minus sign of a zero has no effect: `-0` denotes the number 0. |
+| "A number is represented in base 10 using decimal digits." | yes | `digitsVal`, `numeralValue`: the text `[-] I [. F] [e X]` denotes the rational number ±(I + F / 10^\|F\|) · 10^X, exactly and without rounding. `NumberText` relates the text to the one `Decimal` that is this number (`Decimal.toRat`, `Decimal.toRat_inj`). |
+| "It contains an integer component that may be prefixed with an optional minus sign, which may be followed by a fraction part and/or an exponent part." | yes | `NumberText`. The minus sign of a zero has no effect: `-0` denotes the number 0 (`numberText_negZero`). |
 | "Leading zeros are not allowed." | yes | `IntText`. This concerns the integer component beyond its units digit, as erratum 7600 makes explicit: `0.1` and `1E01` are numbers. |
 | "A fraction part is a decimal point followed by one or more digits." | yes | `FracText`. |
 | "An exponent part begins with the letter E in uppercase or lowercase, which may be followed by a plus or minus sign. The E and optional sign are followed by one or more digits." | yes | `ExpText`. |
 | "Numeric values that cannot be represented in the grammar below (such as Infinity and NaN) are not permitted." | yes | No constructor of `ValueText` admits them; `Tests.n_number_NaN`, `Tests.n_number_infinity`. |
 | `number = [ minus ] int [ frac ] [ exp ]` and the rules it uses | yes | `NumberText`; `Abnf.matches_number`. |
 | "This specification allows implementations to set limits on the range and precision of numbers accepted." | partly | `Limits`: a bound on a nonnegative exponent and one on the number of fraction digits. Negative exponents and the number of digits of the integer component cannot be bounded. |
-| "good interoperability can be achieved by implementations that expect no more precision or range than these provide, in the sense that implementations will approximate JSON numbers within the expected precision" | not yet | Rounding to binary64 (the double precision of IEEE 754, the standard for floating-point numbers) is not treated. |
-| "A JSON number such as 1E400 or 3.141592653589793238462643383279 may indicate potential interoperability problems" | not yet | Advice on interoperability. Both texts denote their exact value. |
-| "numbers that are integers and are in the range [-(2**53)+1, (2**53)-1] are interoperable in the sense that implementations will agree exactly on their numeric values" | not yet | Requires binary64. |
+| "good interoperability can be achieved by implementations that expect no more precision or range than these provide, in the sense that implementations will approximate JSON numbers within the expected precision" | partly | As predicates on numbers, not as a requirement: `Decimal.InBinary64Range`, `IsBinary64` and `IsNearestBinary64`, for the format binary64 (double precision) of IEEE 754, the standard for floating-point numbers. What it means for an implementation to approximate numbers is not defined. |
+| "A JSON number such as 1E400 or 3.141592653589793238462643383279 may indicate potential interoperability problems" | yes | Both texts denote their exact value. The first is not in the range of binary64, and the second is not a binary64 number: `Tests/Values.lean`. |
+| "numbers that are integers and are in the range [-(2**53)+1, (2**53)-1] are interoperable in the sense that implementations will agree exactly on their numeric values" | yes | `Decimal.IsInteroperableInteger`; rounding such a number to the nearest binary64 number gives the number itself and no other (`Decimal.IsInteroperableInteger.nearest_iff`). |
 
 ## Section 7: Strings
 
@@ -182,7 +180,7 @@ bear on the sections above.
 | 5218 (§12): JSON is only "nearly" a subset of JavaScript, because of U+2028 and U+2029 | Rejected | No effect: both characters are legal unescaped. |
 | 6208 (§8.1): let a byte order mark indicate another encoding | Rejected | |
 | 7307 (§3): `null` for numbers and `"null"` for strings | Rejected | |
-| 7617 (§6): negative zero, and numbers read as rational numbers | Rejected | |
+| 7617 (§6): negative zero, and numbers read as rational numbers | Rejected | The RFC does not say what `-0` means; here a number is a rational number and `-0` is 0. |
 | 7673 (§7): require U+007F and U+0080 to U+009F to be escaped | Rejected | They need not be: `unescaped_iff`. |
 | 8622 (§4): the recommendation of unique names against ECMA-404 | Rejected | |
 | 8874 (§6): specify serialisation and rounding | Rejected | |

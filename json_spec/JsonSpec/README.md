@@ -18,10 +18,12 @@ A JSON text is a finite sequence of Unicode scalar values, modelled as `List Cha
 
 A JSON value is an element of the inductive type `Value` (file `Value.lean`): `null`, a
 Boolean, a number, a string, an array (a list of values), or an object (a list of name/value
-pairs). Numbers are represented exactly by decimals `⟨mantissa, scale⟩` denoting
-`mantissa · 10^(−scale)`; two decimals are equivalent (`Decimal.Equiv`) when they denote the same
-rational number. Two values are equivalent (`Value.Equiv`) when they agree up to `Decimal.Equiv`
-on numbers, element by element on arrays, and as finite maps from names to values on objects
+pairs). Numbers are represented exactly by decimals (`Decimal.lean`), pairs of integers
+`coefficient` and `exponent` denoting the rational number `coefficient · 10^exponent`
+(`Decimal.toRat`). They are in lowest terms: the coefficient does not end in the digit 0, and zero is
+`0 · 10^0`. Two decimals are therefore equal exactly when they denote the same number
+(`Decimal.toRat_inj`). Two values are equivalent (`Value.Equiv`) when they are equal on numbers, and
+agree element by element on arrays, and as finite maps from names to values on objects
 (RFC 8259 §1: "An object is an unordered collection of zero or more name/value pairs"). It is
 meant for values in which the names within every object are distinct, as they are in every value
 that a text denotes; of members that share a name it sees only the first.
@@ -60,7 +62,7 @@ fraction part. `Limits.none` imposes no limit and yields the grammar of the RFC 
 | `int = zero / ( digit1-9 *DIGIT )` | `IntText` | `Number.lean` |
 | `frac = decimal-point 1*DIGIT` | `FracText` | `Number.lean` |
 | `exp = e [ minus / plus ] 1*DIGIT` | `ExpText` | `Number.lean` |
-| `number = [ minus ] int [ frac ] [ exp ]` | `NumberText`, value `Decimal.ofParts` | `Number.lean` |
+| `number = [ minus ] int [ frac ] [ exp ]` | `NumberText`, value `numeralValue` | `Number.lean` |
 | `false`, `null`, `true` | constructors `false_`, `null_`, `true_` of `ValueText` | `Grammar.lean` |
 | `value = false / null / true / object / array / number / string` | `ValueText` | `Grammar.lean` |
 | `array = begin-array [ value *( value-separator value ) ] end-array` | constructors `arrayEmpty`, `array`; `ElementsText` | `Grammar.lean` |
@@ -71,15 +73,17 @@ The whitespace of `begin-array = ws %x5B ws` and of the other bracketing product
 exactly as in the ABNF, so that each constructor can be compared with its production by
 inspection. The docstring of each constructor quotes the production it formalises.
 
-The denotation of a number text `[-] I [. F] [e ±X]` is the decimal with mantissa
-`±(digits of I followed by those of F)` and scale `|F|`, shifted by the exponent (`e−X`
-increases the scale by `X`; `e+X` with `X ≤ |F|` decreases it by `X`; `e+X` with `X > |F|`
-multiplies the mantissa by `10^(X − |F|)` and makes the scale `0`). The sign of a zero is lost: `-0`
-denotes the same decimal as `0`. Any other representative differs from this one by `Decimal.Equiv`
-only. The relation `NumberText L cs d` thus holds exactly when
-`cs` is a number text within the limits `L` and `d` is that representative; for a given text
-there is at most one such `d` (`NumberText.unique`, in `JsonSpec.Complete`), so the relation is
-the graph of a partial function from texts to decimals.
+The number text `[-] I [. F] [e X]` denotes the rational number ±(I + F / 10^|F|) · 10^X, where |F| is
+the number of digits of `F` (`numeralValue`). The relation `NumberText L cs d` holds exactly when `cs`
+is a number text within the limits `L` and the decimal `d` is that number. For a given text there is
+at most one such `d` (`NumberText.unique`, in `JsonSpec.Complete`), so the relation is the graph of a
+partial function from texts to decimals; the spellings `1`, `1.0` and `10e-1` denote one decimal. The
+sign of a zero has no effect: `-0` denotes the number 0, as `0` does (`numberText_negZero`).
+
+Nothing computes a power of ten whose exponent is taken from the text: `1e10000000000` denotes the
+decimal with coefficient 1 and exponent 10000000000. For this reason values contain a `Decimal` and
+not a `Rat`. The function that computes the decimal, `Decimal.ofParts`, is proved to give the number
+that the text denotes (`Decimal.toRat_ofParts`).
 
 ## The grammar of the RFC, transcribed (`Abnf.lean`)
 
@@ -122,9 +126,15 @@ reasons for not following it.
   (`JsonText.strict_unique_eq`; up to equivalence, `JsonText.strict_unique`). It may have several
   derivations, for the grammar of the RFC is ambiguous in the usual sense: the space of the text ` []`
   belongs to the `ws` of `JSON-text` or to that of `begin-array`. All of them give the same value.
-* *Equivalence* (`Value.lean`, `Properties.lean`). `Value.Equiv` and `Decimal.Equiv` are equivalence
-  relations (`Value.Equiv.refl`, `.symm`, `.trans`; `Decimal.Equiv.refl`, `.symm`, `.trans`). The
-  order of the members of an object with distinct names is immaterial (`Value.equiv_of_perm`).
+* *Equivalence* (`Value.lean`, `Properties.lean`). `Value.Equiv` is an equivalence
+  relation (`Value.Equiv.refl`, `.symm`, `.trans`). The order of the members of an object with distinct names is immaterial (`Value.equiv_of_perm`).
+* *Numbers* (`Decimal.lean`, `Number.lean`, `Properties.lean`). Decimals that denote the same number
+  are equal (`Decimal.toRat_inj`), and every decimal is denoted by a number text (`exists_numberText`).
+* *Interoperability* (`Interoperability.lean`). The RFC's advice on numbers, which is not part of the
+  grammar: the integers in [-(2^53)+1, 2^53-1] (`Decimal.IsInteroperableInteger`) are rounded to
+  themselves by software that uses IEEE 754 binary64, the double-precision format of the standard for
+  floating-point numbers (`Decimal.IsInteroperableInteger.nearest_iff`); `Decimal.InBinary64Range`
+  says that a number is not too large for that format.
 * *The values that texts denote* (`Properties.lean`). A value is denoted by some text exactly when
   the names within each of its objects, at every depth, are pairwise distinct
   (`Value.NamesDistinct`, `exists_jsonText_iff`); this holds in either mode and within any limits.

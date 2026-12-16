@@ -25,8 +25,8 @@ Design.
   character `'�'`, and an object with repeated names denotes the members that are the *last*
   occurrence of their name, in textual order (`selectLast`).
 * Numbers: digit runs are read greedily, so `01` is read as the `int` production `0` followed by
-  the unread `1`, which the caller rejects; the denoted decimal is computed by `Decimal.ofParts`, without
-  any power of ten, so that `1e10000000000` costs no more than `1e1`.
+  the unread `1`, which the caller rejects; the denoted decimal is computed by
+  `Decimal.ofParts`, without any power of ten, so that `1e10000000000` costs no more than `1e1`.
 * Literals and numbers are read without looking at what follows them, so `truex` is read as
   `true` followed by `x`, which the caller rejects. The proof of completeness therefore needs
   the side condition `Delimited` on what follows a value (nothing, whitespace, `,`, `]` or `}`).
