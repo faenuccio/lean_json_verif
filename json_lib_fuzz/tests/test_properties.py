@@ -3,7 +3,7 @@
 Run from `json_lib_fuzz/` (after `lake build`, which builds the Lean server):
 
     uv run pytest                              # 100 random examples per property, about 20 s
-    uv run pytest --examples 1000              # 1,000 per property, about 2-3 min
+    uv run pytest --examples 1000              # 1,000 per property, about 25 s
     uv run pytest --examples 20000             # a long run
     uv run pytest -k compact_printer           # only the properties whose name matches
     uv run pytest -k "not fixed"               # only the random tests, not the seeds and corpus

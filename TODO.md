@@ -80,9 +80,6 @@ whole; the decisions they need are under "Open questions". One part is done, in 
 
 ### 1. Housekeeping
 
-* **CI does not build `json_lib_fuzz`** (found in the review of PR #3): nothing checks that it
-  compiles. Add a job with `leanprover/lean-action@v1`, `lake-package-directory: json_lib_fuzz`
-  and `build-args: "--wfail"`. CI does not run the fuzzer's Python tests either.
 * `tests/corpus/` (87 files) has no consumer: keep, use in an example or benchmark, or delete.
 * `.claude/settings.json` has stale entries (`bash scripts/*`, `python3 scripts/check_copy.py`);
   the script is now `json_spec/scripts/fetch_json_test_suite.sh`.
@@ -122,7 +119,7 @@ most limits, and what it means for a parser or generator to conform, are missing
 | 6 | **Limits and conformance** (§9, §10). What a conforming parser and generator are, and what they guarantee together | The known bad parsers do not conform, or only by declaring what they do |
 | 6b | **One text to audit.** The meaning of each rule written beside the transcribed rule of the RFC (see below); the relations remain as a tool, proved equivalent | An auditor compares one file with the RFC, for validity and meaning |
 | 7 | **The library.** A proof that `JsonLib`, as it is, conforms; nothing is added to it, since stage B replaces it | The definition of conformance has been tried on a real library |
-| 8 | **Refinement of the repository.** What has been proved, stated in one place and checked independently (see below); CI for the fuzzer; documents brought into line | A reader finds every claim in one short file, and CI compares it with the proofs |
+| 8 | **Refinement of the repository.** What has been proved, stated in one place and checked independently (see below); documents brought into line | A reader finds every claim in one short file, and CI compares it with the proofs |
 | 9 | **Final audit** against the RFC, with the corrections it leads to | No critical finding is left |
 
 **Decisions** (December 2026):
