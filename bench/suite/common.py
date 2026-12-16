@@ -1,5 +1,6 @@
 """Paths, pinned sources, libraries and steps."""
 
+import fcntl
 import os
 import subprocess
 import tomllib
@@ -14,6 +15,17 @@ BUILD = CACHE / "build"
 DATA = CACHE / "data"
 DRIVERS = BENCH / "drivers"
 RESULTS = BENCH / "results"
+
+
+def lock():
+    """Only one command at a time may use `cache/`. The lock ends with the process that keeps the file open."""
+    CACHE.mkdir(exist_ok=True)
+    file = open(CACHE / "lock", "w")
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit("another bench.py is running; both would use the same files in cache/") from None
+    return file
 
 
 def load(name):
@@ -108,17 +120,20 @@ def python_executable():
     return next((CACHE / "python").glob(f"cpython-{version}-*/bin/python3"), None)
 
 
+def executable(library):
+    """The driver of a library that is compiled."""
+    if library.startswith("ours:"):
+        return next(step for step in steps() if step.library == library).directory / ".lake/build/bin/driver"
+    if library == "lean-core":
+        return BUILD / "lean-core/.lake/build/bin/driver"
+    return BUILD / REFERENCES[library]
+
+
 def driver_command(library):
     """The command that starts the driver of a library, without its arguments."""
-    if library.startswith("ours:"):
-        step = next(step for step in steps() if step.library == library)
-        return [str(step.directory / ".lake/build/bin/driver"), library]
-    driver = REFERENCES[library]
-    if driver == "python":
+    if REFERENCES.get(library) == "python":
         return [str(python_executable()), "-I", str(DRIVERS / "python/driver.py"), library]
-    if driver == "lean-core":
-        return [str(BUILD / "lean-core/.lake/build/bin/driver"), library]
-    return [str(BUILD / driver), library]
+    return [str(executable(library)), library]
 
 
 def environment():

@@ -15,11 +15,14 @@ driver LIBRARY TASK FILE DOCUMENTS SCHEMA POINTER SAMPLES MICROSECONDS DIGEST OU
 | `DOCUMENTS` | `one`, or `lines` when each line of the file is a document |
 | `SCHEMA` | `records`, `record`, `canada` or `-`: the type for the typed tasks |
 | `POINTER` | the place of a string, as a JSON Pointer (RFC 6901, without escapes), or `-` |
-| `SAMPLES`, `MICROSECONDS` | how many samples to take, and the least duration of each. With 0 microseconds a sample is exactly one call, which makes instructions countable from outside |
+| `SAMPLES`, `MICROSECONDS` | how many samples to take, and the least duration of each. `xN` in place of the microseconds makes every sample a batch of exactly N calls, whatever it takes, so that instructions can be counted from outside |
 | `DIGEST` | 1 to compute the digest of the result |
 | `OUTPUT` | a file for the text written by the task, or `-` |
 
-It prints one line of JSON: `status` (`ok`, `rejected`, `unsupported`), `note`, `batch` (calls per
+A driver that does not know the task, the kind of documents or the schema says so on standard error and exits with 64,
+which stops the suite. It never answers with something else.
+
+It prints one line of JSON: `task` (the one it measured, which the suite compares with the one it asked for), `status` (`ok`, `rejected`, `unsupported`), `note`, `batch` (calls per
 sample), `first_ns` (the first call), `samples_ns` (nanoseconds per call in each sample), `out_bytes`,
 `rss_before_kb` and `rss_peak_kb` (resident memory before the first call, and its peak during that
 call) and `digest`.

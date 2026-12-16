@@ -189,7 +189,7 @@ def memory(field):
         return next((int(line.split()[1]) for line in status if line.startswith(field)), 0)
 
 
-def measure(library, task, function, items, writes, samples, least, want_digest, target):
+def measure(library, task, function, items, writes, samples, least, fixed, want_digest, target):
     failure = None
     written = 0
 
@@ -223,8 +223,9 @@ def measure(library, task, function, items, writes, samples, least, want_digest,
         failure = f"{type(error).__name__}: {error}"
     first = time.perf_counter_ns() - start
     peak = memory("VmHWM:")
-    samples = 0 if first > 10e9 else min(samples, 3) if first > 2e9 else samples
-    batch = 1
+    if not fixed:
+        samples = 0 if first > 10e9 else min(samples, 3) if first > 2e9 else samples
+    batch = fixed or 1
     if samples and least and first < least:
         # The first call is slow, so the size of a batch is set from later ones.
         each = first
@@ -250,6 +251,7 @@ def measure(library, task, function, items, writes, samples, least, want_digest,
             for item in items:
                 file.write(function(item) + b"\n")
     return {
+        "task": task,
         "status": "rejected" if failure else "ok",
         "note": (failure or "")[:150],
         "batch": batch,
@@ -262,8 +264,19 @@ def measure(library, task, function, items, writes, samples, least, want_digest,
     }
 
 
+def known(task, documents, schema):
+    """Whether the drivers know what they are asked for. A driver that does not must not answer."""
+    typed = task in ("read-typed", "write-typed")
+    tasks = ("validate", "read", "read-use", "lookup", "write", "write-indented", "update")
+    shape = schema in ("records", "record", "canada") or (schema == "-" and not typed)
+    return (typed or task in tasks) and documents in ("one", "lines") and shape
+
+
 def main():
     name, task, file, lines, schema, pointer, samples, microseconds, digest, target = sys.argv[1:]
+    if not known(task, lines, schema):
+        print(f"unknown: task {task}, documents {lines}, schema {schema}", file=sys.stderr)
+        sys.exit(64)
     library = Library(name)
     with open(file, "rb") as source:
         content = source.read()
@@ -271,13 +284,16 @@ def main():
     try:
         made = make_task(library, task, documents, schema, pointer)
     except REFUSALS as error:
-        print(json.dumps({"status": "rejected", "note": f"input: {error}"[:150]}))
+        print(json.dumps({"task": task, "status": "rejected", "note": f"input: {error}"[:150]}))
         return
     if made is None:
-        print(json.dumps({"status": "unsupported"}))
+        print(json.dumps({"task": task, "status": "unsupported"}))
         return
     gc.freeze()  # what exists already is not searched again for garbage
-    print(json.dumps(measure(library, task, *made, int(samples), int(microseconds) * 1000, digest == "1", target)))
+    # `xN`: every sample is a batch of N calls.
+    fixed = int(microseconds[1:]) if microseconds.startswith("x") else 0
+    least = 0 if fixed else int(microseconds) * 1000
+    print(json.dumps(measure(library, task, *made, int(samples), least, fixed, digest == "1", target)))
 
 
 if __name__ == "__main__":

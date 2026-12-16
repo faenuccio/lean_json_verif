@@ -1,11 +1,16 @@
-"""Build the drivers: those of the reference libraries, and ours at each recorded step."""
+"""Build the drivers: those of the reference libraries, and ours at each recorded step.
 
+Beside each driver is a file NAME.json that says what it was built from and how. It is written at build time
+and is what a run records. A driver is built again when anything in it changes.
+"""
+
+import hashlib
+import json
 import os
 import shutil
 import tarfile
-import tomllib
 
-from .common import BUILD, DRIVERS, REPOSITORY, SOURCES, output, run, steps
+from .common import BUILD, DRIVERS, REFERENCES, REPOSITORY, SOURCES, executable, load, output, run, steps
 
 CXX = os.environ.get("CXX", "g++")
 CC = os.environ.get("CC", "gcc")
@@ -26,56 +31,128 @@ EXTRA = {
 RUSTFLAGS = "-C target-cpu=native"
 
 
-def flags(library):
-    """The flags with which the driver of a library is built, recorded with each result."""
-    if library.startswith(("ours", "lean")):
-        return "lake build (release: -O3, no -march)"
+def digest(*files):
+    """A checksum of the content of files."""
+    total = hashlib.sha256()
+    for file in sorted(files):
+        total.update(hashlib.sha256(file.read_bytes()).digest())
+    return total.hexdigest()[:16]
+
+
+def driver_sources(library):
+    """The files of the suite that the driver of a library is made of."""
+    if library in INCLUDES:
+        return [DRIVERS / "cpp" / name for name in (f"{library}.cpp", "harness.hpp", "schema.hpp")]
     if library.startswith("serde"):
-        return f"cargo build --release (opt-level 3, lto, codegen-units 1) {RUSTFLAGS}"
-    if library.startswith("python"):
-        return "prebuilt"
-    driver = library.split("-")[0]
-    macros = [part for part in EXTRA[driver] if str(part).startswith("-D")]
-    return " ".join([CC if driver == "yyjson" else CXX, *FLAGS, *macros])
+        return [DRIVERS / "rust" / name for name in ("src/main.rs", "Cargo.toml", "Cargo.lock")]
+    adapter = next((step.adapter for step in steps() if step.library == library), "core")
+    own = [DRIVERS / "lean" / adapter / name for name in ("Adapter.lean", "lakefile.toml")]
+    return [DRIVERS / "lean/Harness.lean", DRIVERS / "lean/Main.lean", *own]
 
 
-def newer(target, *sources):
-    """Whether `target` is newer than all `sources`."""
-    return target.exists() and all(target.stat().st_mtime > source.stat().st_mtime for source in sources)
+def note_file(binary):
+    return binary.with_name(binary.name + ".json")
+
+
+def up_to_date(binary, note):
+    """Whether the driver was built exactly so. If not, the old note is removed, in case the build fails."""
+    file = note_file(binary)
+    if binary.exists() and file.exists():
+        old = json.loads(file.read_text())
+        if all(old.get(name) == value for name, value in note.items()) and old["binary"] == digest(binary):
+            return True
+    file.unlink(missing_ok=True)
+    return False
+
+
+def write_note(binary, note):
+    """`note`, with the state of the suite and a checksum of the driver."""
+    suite = output("git", "-C", REPOSITORY, "describe", "--always", "--dirty", "--abbrev=40")
+    note_file(binary).write_text(json.dumps(note | {"suite": suite, "binary": digest(binary)}, indent=1) + "\n")
+
+
+def built(library):
+    """What the driver of a library was built from, checked against the driver itself and the present sources."""
+    if REFERENCES.get(library) == "python":
+        return {"version": load("sources.toml")["python"], "compiler": "", "flags": "prebuilt"}
+    binary = executable(library)
+    if not note_file(binary).exists():
+        raise SystemExit(f"{library} is not built: run `bench.py build`")
+    note = json.loads(note_file(binary).read_text())
+    if note["binary"] != digest(binary):
+        raise SystemExit(f"{binary} is not what its note describes: run `bench.py build`")
+    driver = REFERENCES.get(library, library)
+    if driver in INCLUDES:
+        now = cpp_note(driver)
+    elif driver.startswith("serde"):
+        now = rust_note(driver)
+    else:
+        now = {"driver": digest(*driver_sources(library))}
+    if changed := [name for name, value in now.items() if note.get(name) != value]:
+        raise SystemExit(f"since the driver of {library} was built, changed: {', '.join(changed)}; run `bench.py build`")
+    step = next((step for step in steps() if step.library == library), None)
+    if step and step.commit != "." and note["commit"] != commit_of(step):
+        raise SystemExit(f"{library} was built from another commit than steps.toml names: run `bench.py build`")
+    if step and step.commit == "." and note["sources"] != library_digest(REPOSITORY / package_of(step)):
+        raise SystemExit(f"the library changed since {library} was built: run `bench.py build`")
+    return note
+
+
+def cpp_note(name):
+    """What the driver must be built from now."""
+    library = load("sources.toml")["libraries"][name]
+    macros = [part for part in EXTRA[name] if str(part).startswith("-D")]
+    compiler = output(CXX, "--version").splitlines()[0]
+    if name == "yyjson":
+        compiler = f"{output(CC, '--version').splitlines()[0]} (the library); {compiler} (the driver)"
+    return {
+        "version": library["version"],
+        "commit": (SOURCES / name / "FETCHED").read_text(),
+        "compiler": compiler,
+        "flags": " ".join([*FLAGS, *macros]),
+        "driver": digest(*driver_sources(name)),
+    }
 
 
 def build_cpp(name):
     source, target = DRIVERS / f"cpp/{name}.cpp", BUILD / name
-    shared = [DRIVERS / "cpp/harness.hpp", DRIVERS / "cpp/schema.hpp", SOURCES / name / "FETCHED"]
-    if newer(target, source, *shared):
+    note = cpp_note(name)
+    if up_to_date(target, note):
         return
     print(f"building {name}", flush=True)
     include = SOURCES / name / INCLUDES[name]
     if name == "yyjson":
         run(CC, *FLAGS, "-c", include / "yyjson.c", "-o", BUILD / "yyjson.o")
     run(CXX, "-std=c++20", "-Wall", "-Wextra", *FLAGS, "-isystem", include, source, *EXTRA[name], "-o", target)
+    write_note(target, note)
+
+
+def rust_features(name):
+    feature = name.removeprefix("serde").removeprefix("-")
+    return ["--features", feature] if feature else []
+
+
+def rust_note(name):
+    serde = next(p for p in load("drivers/rust/Cargo.lock")["package"] if p["name"] == "serde_json")
+    return {
+        "version": serde["version"],
+        "checksum": serde["checksum"],
+        "compiler": output("rustc", "--version"),
+        "flags": " ".join(["--release (opt-level 3, lto, codegen-units 1)", RUSTFLAGS, *rust_features(name)]),
+        "driver": digest(*driver_sources(name)),
+    }
 
 
 def build_rust(name):
-    environment = os.environ | {"RUSTFLAGS": RUSTFLAGS}
-    feature = name.removeprefix("serde").removeprefix("-")
-    features = ["--features", feature] if feature else []
+    note = rust_note(name)
+    if up_to_date(BUILD / name, note):
+        return
+    print(f"building {name}", flush=True)
     directory = BUILD / "rust" / name
-    manifest = DRIVERS / "rust/Cargo.toml"
-    run(
-        "cargo",
-        "build",
-        "--quiet",
-        "--release",
-        "--locked",
-        "--manifest-path",
-        manifest,
-        "--target-dir",
-        directory,
-        *features,
-        env=environment,
-    )
+    command = ["cargo", "build", "--quiet", "--release", "--locked", "--manifest-path", DRIVERS / "rust/Cargo.toml"]
+    run(*command, "--target-dir", directory, *rust_features(name), env=os.environ | {"RUSTFLAGS": RUSTFLAGS})
     shutil.copy2(directory / "release/serde-driver", BUILD / name)
+    write_note(BUILD / name, note)
 
 
 def update(source, target):
@@ -84,14 +161,39 @@ def update(source, target):
         shutil.copyfile(source, target)
 
 
-def build_lean(adapter, directory, toolchain):
+def build_lean(library, adapter, directory, toolchain, **source):
+    """Build a driver in Lean. Lake finds out itself what must be built again."""
     directory.mkdir(parents=True, exist_ok=True)
     update(DRIVERS / "lean/Harness.lean", directory / "Harness.lean")
     update(DRIVERS / "lean/Main.lean", directory / "Main.lean")
     for name in ("Adapter.lean", "lakefile.toml"):
         update(DRIVERS / "lean" / adapter / name, directory / name)
     update(toolchain, directory / "lean-toolchain")
+    binary = directory / ".lake/build/bin/driver"
+    note_file(binary).unlink(missing_ok=True)
     run("lake", "build", "--wfail", "--quiet", cwd=directory)
+    note = {
+        "version": toolchain.read_text().strip(),
+        **source,
+        "compiler": output("lean", "--version", cwd=directory),
+        "flags": "lake build (release: -O3, no -march)",
+        "driver": digest(*driver_sources(library)),
+    }
+    write_note(binary, note)
+
+
+def commit_of(step):
+    return output("git", "-C", REPOSITORY, "rev-parse", "--verify", f"{step.commit}^{{commit}}")
+
+
+def package_of(step):
+    """Where in the repository the library is."""
+    return load(f"drivers/lean/{step.adapter}/adapter.toml")["library"]
+
+
+def library_digest(directory):
+    files = (file for file in directory.rglob("*") if file.suffix in (".lean", ".toml"))
+    return digest(*(file for file in files if ".lake" not in file.parts))
 
 
 def export_library(step, package):
@@ -102,7 +204,7 @@ def export_library(step, package):
         library.mkdir(parents=True, exist_ok=True)
         run("rsync", "--archive", "--delete", "--exclude=.lake", f"{REPOSITORY / package}/", f"{library}/")
         return library
-    commit = output("git", "-C", REPOSITORY, "rev-parse", "--verify", f"{step.commit}^{{commit}}")
+    commit = commit_of(step)
     if marker.exists() and marker.read_text() == commit:
         return library
     shutil.rmtree(step.directory, ignore_errors=True)
@@ -119,10 +221,13 @@ def export_library(step, package):
 
 def build_step(step):
     print(f"building our library, step {step.name} ({step.commit})", flush=True)
-    with open(DRIVERS / "lean" / step.adapter / "adapter.toml", "rb") as file:
-        package = tomllib.load(file)["library"]
-    library = export_library(step, package)
-    build_lean(step.adapter, step.directory, library / "lean-toolchain")
+    library = export_library(step, package_of(step))
+    if step.commit == ".":
+        head = output("git", "-C", REPOSITORY, "rev-parse", "HEAD")
+        source = {"commit": f"{head} and the files as they were", "sources": library_digest(library)}
+    else:
+        source = {"commit": (step.directory / "COMMIT").read_text()}
+    build_lean(step.library, step.adapter, step.directory, library / "lean-toolchain", **source)
 
 
 def build(only_steps=None):
@@ -134,7 +239,7 @@ def build(only_steps=None):
         for name in ("serde", "serde-roundtrip", "serde-exact"):
             build_rust(name)
         print("building lean-core", flush=True)
-        build_lean("core", BUILD / "lean-core", REPOSITORY / "json_lib/lean-toolchain")
+        build_lean("lean-core", "core", BUILD / "lean-core", REPOSITORY / "json_lib/lean-toolchain")
     for step in steps():
         if not only_steps or step.name in only_steps:
             build_step(step)

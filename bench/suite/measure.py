@@ -6,13 +6,16 @@ import gzip
 import json
 import math
 import os
+import random
+import resource
+import signal
 import time
 from dataclasses import asdict, dataclass
 
 from . import counters, machine
-from .build import CC, CXX, flags
-from .check import check_digests, check_output, number_kinds
-from .common import BUILD, CACHE, REFERENCES, REPOSITORY, RESULTS, driver_command, load, output, steps
+from .build import built
+from .check import check_digests, check_output, check_series, number_kinds
+from .common import CACHE, REFERENCES, REPOSITORY, RESULTS, driver_command, output, steps
 from .points import DIGEST_LIMIT, POINTS, SERIES, TASKS
 from .process import LEAN_STACK, STACK, measure
 from .report import typical
@@ -27,32 +30,14 @@ class Plan:
     samples: int  # samples in each process
     microseconds: int  # least duration of a sample
     seconds: int  # time limit of a process
-    memory_gb: float
+    memory_gb: float  # address space of a process; the suite itself needs about 0.3 GB more
     repeats: int  # how often a disturbed process is measured again
+    series_rounds: int  # processes for each adversarial input
+    busy: float  # how many other processors may be busy, on average, before a process counts as disturbed
 
 
-ROUGH = Plan("rough", rounds=3, samples=5, microseconds=5_000, seconds=30, memory_gb=6, repeats=1)
-FINAL = Plan("final", rounds=10, samples=10, microseconds=50_000, seconds=600, memory_gb=6, repeats=5)
-
-
-def version(library):
-    if library.startswith("ours:"):
-        step = next(step for step in steps() if step.library == library)
-        if step.commit == ".":
-            commit = output("git", "-C", REPOSITORY, "describe", "--always", "--dirty", "--abbrev=40")
-        else:
-            commit = (step.directory / "COMMIT").read_text()
-        return {"version": (step.directory / "lean-toolchain").read_text().strip(), "commit": commit}
-    if library == "lean-core":
-        return {"version": (BUILD / "lean-core/lean-toolchain").read_text().strip()}
-    if library.startswith("python"):
-        return {"version": load("sources.toml")["python"]}
-    if library.startswith("serde"):
-        packages = load("drivers/rust/Cargo.lock")["package"]
-        package = next(package for package in packages if package["name"] == "serde_json")
-        return {"version": package["version"], "checksum": package["checksum"]}
-    source = load("sources.toml")["libraries"][library.split("-")[0]]
-    return {"version": source["version"], "commit": source["commit"]}
+ROUGH = Plan("rough", rounds=3, samples=5, microseconds=5_000, seconds=30, memory_gb=4, repeats=1, series_rounds=1, busy=2)
+FINAL = Plan("final", rounds=10, samples=10, microseconds=50_000, seconds=600, memory_gb=4, repeats=5, series_rounds=5, busy=0.5)
 
 
 def chosen(names, patterns):
@@ -69,6 +54,7 @@ class Run:
         self.directory = RESULTS / name
         self.counting = counters.available()
         self.records = []
+        self.highest = 0  # the highest frequency (median of a process) seen so far, in MHz
         self.output = CACHE / "tmp/output.json"
         self.environment = {
             "run": name,
@@ -76,12 +62,9 @@ class Run:
             "plan": asdict(plan),
             "suite_commit": output("git", "-C", REPOSITORY, "describe", "--always", "--dirty", "--abbrev=40"),
             "machine": machine.describe(self.cpu),
-            "compilers": {
-                "C++": output(CXX, "--version").splitlines()[0],
-                "C": output(CC, "--version").splitlines()[0],
-                "Rust": output("rustc", "--version"),
-            },
             "counters": self.counting,
+            "complete": False,  # set at the end
+            "missing": ["it was interrupted"],  # why a run is not complete; until the end, this
             "numbers": {},  # the kinds of numbers in each point
         }
 
@@ -115,32 +98,50 @@ class Run:
                 time.sleep(0.2)
                 machine.cool_down()
             result = measure(command, self.cpu, self.plan.memory_gb, seconds or self.plan.seconds, count, lean_stack)
-            state = result["machine"]
-            disturbed = list(state["throttled"])
-            if state["busy_sibling"] > 0.1:
-                disturbed.append("sibling busy")
-            result["disturbed"] = disturbed
+            result["disturbed"] = self.disturbances(result["machine"])
             result["attempt"] = attempt
-            if not disturbed:
+            if not result["disturbed"]:
                 break
         return result
 
+    def disturbances(self, state):
+        """What may have made a process slower than it is. The limits are explained in README.md."""
+        found = [f"throttled ({name})" for name in state["throttled"]]
+        if state["busy_sibling"] > 0.1:
+            found.append("sibling busy")
+        if state["busy_elsewhere"] > self.plan.busy:
+            found.append("others busy")
+        # A few milliseconds pass while a program is loaded.
+        if state["waited"] > 0.005 + 0.05 * state["seconds"]:
+            found.append("waited")
+        fixed = self.environment["machine"]["base_mhz"] if self.environment["machine"]["turbo"] is False else 0
+        now = state["mhz"][1]
+        if now and state["looks"] >= 4:
+            self.highest = max(self.highest, now)
+            if now < 0.95 * (fixed or self.highest):
+                found.append("slow clock")
+        return found
+
     def count(self, library, task, file, nanoseconds, **options):
-        """Cycles and instructions per call: the difference between a process that makes one call and one
-        that makes some more, divided by the number of these."""
+        """Cycles and instructions per call: a process whose only sample is a batch of 2N calls against one
+        with N, so that everything but N calls is the same in both."""
         calls = min(max(math.ceil(50e6 / max(nanoseconds, 1)), 1), 100_000)
-        # A sample of 0 microseconds is exactly one call.
+        if 4 * calls * nanoseconds > self.plan.seconds * 1e9:
+            return {}
         few, many = (
-            self.once(library, task, file, samples=n, microseconds=0, count=True, **options).get("counters")
-            for n in (0, calls)
+            self.once(library, task, file, samples=1, microseconds=f"x{n}", count=True, **options).get("counters")
+            for n in (calls, 2 * calls)
         )
         return {name: (many[name] - few[name]) / calls for name in many} if few and many else {}
 
     def record(self, library, name, task, result, **more):
         self.records.append(
-            {"library": library, "kind": self.plan.kind, **self.versions[library], "flags": flags(library),
-             "point": name, "task": task, **more, **result}
+            {"library": library, "kind": self.plan.kind, "point": name, "task": task, **more, **result}
         )  # fmt: skip
+
+    def shuffled(self, libraries, *place):
+        """Another order each time, so that no library always comes after the same one; but the same in each run."""
+        return random.Random(repr(place)).sample(libraries, len(libraries))
 
     def points(self, names, tasks, libraries):
         """The libraries take turns, so that a slow change of the machine touches all alike."""
@@ -154,7 +155,7 @@ class Run:
             finished = set()  # unsupported or failed: not measured again
             for number in range(self.plan.rounds):
                 for task in [task for task in point.tasks if task in tasks]:
-                    for library in libraries:
+                    for library in self.shuffled(libraries, point.name, task, number):
                         if (library, task) in finished:
                             continue
                         options = {"lines": point.lines, "schema": point.schema, "pointer": pointer}
@@ -170,34 +171,55 @@ class Run:
                         self.record(library, point.name, task, result, round=number, bytes=size)
             if point.temporary:
                 file.unlink()
+            self.save()
 
     def series(self, names, libraries):
         for series in [series for series in SERIES if series.name in names]:
             print(f"{series.name}: {series.attacks}", flush=True)
             failed = set()  # a larger input would fail too
+            # One input more or less is enough to see the growth.
+            options = {"lean_stack": STACK, "seconds": min(self.plan.seconds, 10)}
             for size in series.sizes:
                 file = series.prepare(size)
                 for task in series.tasks:
-                    for library in libraries:
-                        if (library, task) in failed:
-                            continue
-                        # One input more or less is enough to see the growth.
-                        limit = min(self.plan.seconds, 10)
-                        result = self.once(library, task, file, samples=3, lean_stack=STACK, seconds=limit)
-                        if result["status"] in ("crash", "memory", "timeout"):
-                            failed.add((library, task))
-                        self.record(library, series.name, task, result, size=size, bytes=file.stat().st_size)
+                    for number in range(self.plan.series_rounds):
+                        for library in self.shuffled(libraries, series.name, size, task, number):
+                            if (library, task) in failed:
+                                continue
+                            result = self.once(library, task, file, samples=3, **options)
+                            if result["status"] in ("crash", "memory", "timeout"):
+                                failed.add((library, task))
+                            elif number == 0 and result["status"] != "unsupported":
+                                self.output.unlink(missing_ok=True)
+                                if task != "read" and result["status"] == "ok":
+                                    # By a process of its own, as writing the file takes more time and memory.
+                                    self.once(library, task, file, samples=0, write=True, **options)
+                                result["check"] = check_series(series, file, result["status"], self.output)
+                            self.record(library, series.name, task, result, round=number, size=size, bytes=file.stat().st_size)
+            self.save()
+
+    def finish(self):
+        """After the last measurement."""
+        missing = self.environment["missing"] = []
+        if self.plan.kind != "rough":
+            if disturbed := sum(bool(record["disturbed"]) for record in self.records):
+                missing.append(f"{disturbed} processes were disturbed, even when repeated")
+            before, after = self.environment["machine"], machine.settings(self.cpu)
+            missing += [f"{name} changed from {before[name]} to {new}" for name, new in after.items() if new != before[name]]
+        self.environment["complete"] = not missing
 
     def save(self):
-        check_digests(self.records)
+        """Write everything so far; called after each point, so that a run that is killed loses little."""
+        check_digests([record for record in self.records if "size" not in record])
         self.environment["finished"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
-        disturbed = sum(bool(record["disturbed"]) for record in self.records)
-        self.environment["disturbed"] = disturbed
+        self.environment["disturbed"] = sum(bool(record["disturbed"]) for record in self.records)
+        self.environment["suite_memory_mb"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
         self.directory.mkdir(parents=True, exist_ok=True)
-        with gzip.open(self.directory / "results.jsonl.gz", "wt") as file:
+        part = self.directory / "results.part"
+        with gzip.open(part, "wt") as file:
             for line in [self.environment, *self.records]:
                 file.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n")
-        return disturbed
+        part.rename(self.directory / "results.jsonl.gz")
 
 
 def run(arguments):
@@ -218,7 +240,12 @@ def run(arguments):
         raise SystemExit("no such point")
     tasks = chosen(TASKS, arguments.tasks)
     date = datetime.date.today().isoformat()
-    this = Run(plan, arguments.name or f"{plan.kind}-{date}", arguments.cpu)
+    name = arguments.name or f"{plan.kind}-{date}"
+    if (RESULTS / name).exists() and not arguments.replace:
+        raise SystemExit(f"results/{name} exists: give another --name, or --replace it")
+    built_from = {library: built(library) for library in libraries}
+    this = Run(plan, name, arguments.cpu)
+    this.environment["libraries"] = built_from
     if arguments.final:
         obstacles = machine.obstacles(this.cpu)
         if arguments.turbo:
@@ -226,22 +253,19 @@ def run(arguments):
             this.plan.kind = this.environment["plan"]["kind"] = "final with turbo"
         if obstacles:
             raise SystemExit("not a final run now: " + "; ".join(obstacles) + " (see README.md, A final run)")
-    this.versions = {library: version(library) for library in libraries}
     print(
         f"{plan.kind} run on processor {this.cpu}, cycles and instructions {'counted' if this.counting else 'not available'}"
     )
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # as Ctrl-C: keep what was measured
     try:
         this.points(names, tasks, libraries)
         this.series(series, libraries)
+        this.finish()
+    except KeyboardInterrupt:
+        pass  # the results say that they are not complete
     finally:
-        disturbed = this.save()
-    if disturbed:
-        meaning = (
-            "marked in the data"
-            if plan.kind == "rough"
-            else "THE RUN IS NOT COMPLETE: repeat it when the machine is quiet and cool"
-        )
-        print(
-            f"{disturbed} of {len(this.records)} processes were disturbed (throttling or a busy sibling thread): {meaning}"
-        )
+        this.save()
+    print(f"{this.environment['disturbed']} of {len(this.records)} processes were disturbed: marked in the data")
+    if this.environment["missing"]:
+        print("THE RUN IS NOT COMPLETE: " + "; ".join(this.environment["missing"]))
     return this.directory

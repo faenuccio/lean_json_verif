@@ -327,7 +327,7 @@ struct Report {
     digest: String,
 }
 
-fn measure(mut task: Task, mut samples: u64, least: f64, want_digest: bool, target: &str, count: usize) -> Result<Report, Failure> {
+fn measure(mut task: Task, mut samples: u64, least: f64, fixed: u64, want_digest: bool, target: &str, count: usize) -> Result<Report, Failure> {
     let mut report = Report { status: "ok", batch: 1, ..Report::default() };
     let _ = std::fs::write("/proc/self/clear_refs", "5"); // start the peak afresh
     report.before = memory("VmRSS:");
@@ -342,7 +342,9 @@ fn measure(mut task: Task, mut samples: u64, least: f64, want_digest: bool, targ
             report.note = error.to_string();
         }
     }
-    if report.first > 10e9 {
+    if fixed > 0 {
+        report.batch = fixed;
+    } else if report.first > 10e9 {
         samples = 0;
     } else if report.first > 2e9 {
         samples = samples.min(3);
@@ -376,11 +378,23 @@ fn measure(mut task: Task, mut samples: u64, least: f64, want_digest: bool, targ
     Ok(report)
 }
 
+/// Whether the drivers know what they are asked for. A driver that does not must not answer.
+fn known(task: &str, documents: &str, schema: &str) -> bool {
+    let typed = matches!(task, "read-typed" | "write-typed");
+    (typed || matches!(task, "validate" | "read" | "read-use" | "lookup" | "write" | "write-indented" | "update"))
+        && matches!(documents, "one" | "lines")
+        && (matches!(schema, "records" | "record" | "canada") || (schema == "-" && !typed))
+}
+
 fn main() -> Result<(), Failure> {
     let arguments: Vec<String> = std::env::args().collect();
     let [_, _, name, file, lines, schema, pointer, samples, microseconds, digest, target] = &arguments[..] else {
         return Err("expected 10 arguments, see drivers/README.md".into());
     };
+    if !known(name, lines, schema) {
+        eprintln!("unknown: task {name}, documents {lines}, schema {schema}");
+        std::process::exit(64);
+    }
     let content = std::fs::read(file)?;
     let documents: Vec<&[u8]> = if lines == "lines" {
         content.split(|byte| *byte == b'\n').filter(|line| !line.is_empty()).collect()
@@ -392,8 +406,12 @@ fn main() -> Result<(), Failure> {
         // A writing task whose input the library does not read.
         Err(error) => Report { status: "rejected", note: format!("input: {error}"), ..Report::default() },
         Ok(Some(task)) => {
-            let least = microseconds.parse::<f64>()? * 1000.0;
-            measure(task, samples.parse()?, least, digest == "1", target, documents.len())?
+            // `xN`: every sample is a batch of N calls.
+            let (least, fixed) = match microseconds.strip_prefix('x') {
+                Some(calls) => (0.0, calls.parse()?),
+                None => (microseconds.parse::<f64>()? * 1000.0, 0),
+            };
+            measure(task, samples.parse()?, least, fixed, digest == "1", target, documents.len())?
         }
     };
     let mut times = String::new();
@@ -401,7 +419,7 @@ fn main() -> Result<(), Failure> {
         write!(times, "{}{time:.1}", if times.is_empty() { "" } else { "," })?;
     }
     println!(
-        "{{\"status\":\"{}\",\"note\":{},\"batch\":{},\"first_ns\":{:.0},\"samples_ns\":[{times}],\"out_bytes\":{},\"rss_before_kb\":{},\"rss_peak_kb\":{},\"digest\":\"{}\"}}",
+        "{{\"task\":\"{name}\",\"status\":\"{}\",\"note\":{},\"batch\":{},\"first_ns\":{:.0},\"samples_ns\":[{times}],\"out_bytes\":{},\"rss_before_kb\":{},\"rss_peak_kb\":{},\"digest\":\"{}\"}}",
         report.status,
         serde_json::to_string(&report.note)?,
         report.batch,

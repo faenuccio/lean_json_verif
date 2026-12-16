@@ -20,17 +20,22 @@ def main():
     run.add_argument("--final", action="store_true", help="for publication: needs a quiet machine, see README.md")
     run.add_argument("--turbo", action="store_true", help="with --final: allow turbo, and say so in the results")
     run.add_argument("--name", help="directory of the results (default: the kind of run and the date)")
+    run.add_argument("--replace", action="store_true", help="write over the results of an earlier run of this name")
     run.add_argument("--points", nargs="+", metavar="P", help="points, groups or series; patterns such as 'size_*'")
     run.add_argument("--tasks", nargs="+", metavar="T", help="tasks (patterns)")
     run.add_argument("--libraries", nargs="+", metavar="L", help="libraries (patterns); ours are 'ours:STEP'")
     run.add_argument("--rounds", type=int, help="processes for each measurement")
     run.add_argument("--samples", type=int, help="samples in each process")
     run.add_argument("--seconds", type=int, help="time limit of a process")
-    run.add_argument("--memory-gb", type=float, help="memory limit of a process (default 6)")
+    run.add_argument("--memory-gb", type=float, help="memory limit of a process (default 4)")
     run.add_argument("--cpu", type=int, help="the processor to measure on (default: an idle fast core)")
     report = commands.add_parser("report", help="write the report and the charts of a run again")
     report.add_argument("run", type=Path, help="the directory of the results")
     arguments = parser.parse_args()
+    if arguments.command not in ("list", "report"):
+        from suite.common import lock
+
+        locked = lock()  # noqa: F841 (held until the end)
 
     if arguments.command == "fetch":
         from suite.fetch import fetch
