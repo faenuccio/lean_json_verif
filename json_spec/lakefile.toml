@@ -2,6 +2,9 @@ name = "JsonSpec"
 version = "0.1.0"
 license = "Apache-2.0"
 licenseFiles = ["../LICENSE"]
+# No module may need more than 2 GB of memory, the mapped files of its imports included (the largest needs a third of
+# it): beyond that `lean` stops. A proof by evaluation can exhaust a machine otherwise.
+weakLeanArgs = ["-M2048"]
 defaultTargets = ["JsonSpec"]
 
 [leanOptions]
@@ -11,10 +14,9 @@ autoImplicit = false
 # definitions, which are all that has to be believed: the grammar of the RFC with the meaning of each rule beside
 # it, and the policies that make values of it. The root module `JsonSpec` imports in addition the main
 # theorems (`JsonSpec.Theorems`), the reference checker `JsonSpec.check` and the proofs. The theorems
-# about the JSONTestSuite corpus (`JsonSpec.Tests`, sixteen parts) are compiled with the package
+# about the JSONTestSuite corpus (`JsonSpec.Tests`) are compiled with the package
 # through `globs` but are not imported by the root, so that a project requiring this package does
-# not build them. `JsonSpec.Tests.Deep` (16.5 GB) is imported by neither and is built on demand
-# with `lake build JsonSpec.Tests.Deep`. This package has no dependencies.
+# not build them. This package has no dependencies.
 [[lean_lib]]
 name = "JsonSpec"
 globs = ["JsonSpec", "JsonSpec.Tests"]
