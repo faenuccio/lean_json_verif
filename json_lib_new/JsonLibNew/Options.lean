@@ -7,16 +7,28 @@ module
 
 namespace JsonLib
 
-/-- Which member counts if a name is repeated. `keepAll`: a repeated name is an error when it is looked
-up. -/
+/-- Which member counts if a name is repeated in an object. -/
 inductive RepeatedNames where
-  | reject | keepFirst | keepLast | keepAll
+  /-- none: the text is refused -/
+  | reject
+  /-- the first -/
+  | keepFirst
+  /-- the last, as in most software -/
+  | keepLast
+  /-- The text is accepted, and a repeated name is an error when it is looked up. `allMembers?` gives all its members. For a tree
+  this is `reject`. -/
+  | keepAll
   deriving DecidableEq, Repr
 
-/-- What is done with a surrogate that stands alone. `onAccess`: an error when that string is asked for;
-`replace`: each by U+FFFD. -/
+/-- What is done with a surrogate that stands alone, such as `"\ud800"`. -/
 inductive LoneSurrogates where
-  | onAccess | reject | replace
+  /-- The text is accepted, and it is an error when that string is asked for. `units?` gives its code units. For a tree this is
+  `reject`. -/
+  | onAccess
+  /-- The text is refused. -/
+  | reject
+  /-- Each is read as U+FFFD, the replacement character. -/
+  | replace
   deriving DecidableEq, Repr
 
 /-- Limits on a text; `none`: no limit. A text beyond one of them is refused. -/
@@ -43,10 +55,12 @@ structure ReadOptions where
   skipBom : Bool := false
   deriving DecidableEq, Repr
 
-/-- Where whitespace stands. `compact`: nowhere. `indent`: each element and member on a line of its own, `width`
-spaces further to the right than what it belongs to. The size of indented text can grow with the square of the depth. -/
+/-- Where whitespace stands. -/
 inductive Layout where
+  /-- nowhere -/
   | compact
+  /-- Each element and member stands on a line of its own, `width` spaces further to the right than what it belongs to. The size
+  of the text can grow with the square of the depth. -/
   | indent (width : Nat := 2)
   deriving DecidableEq, Repr
 

@@ -45,8 +45,32 @@ UTF-8 sequence. -/
 
 /-- What was expected where something else was found. -/
 inductive Expected where
-  | value | valueOrBracket | nameOrBrace | name | colon | commaOrBracket | commaOrBrace
-  | digit | hexDigit | escape | literal | stringEnd | endOfInput
+  /-- a value -/
+  | value
+  /-- a value or `]`, after `[` -/
+  | valueOrBracket
+  /-- a name or `}`, after `{` -/
+  | nameOrBrace
+  /-- a name, after a comma in an object -/
+  | name
+  /-- `:` -/
+  | colon
+  /-- `,` or `]` -/
+  | commaOrBracket
+  /-- `,` or `}` -/
+  | commaOrBrace
+  /-- a digit in a number -/
+  | digit
+  /-- one of the four hexadecimal digits after `\u` -/
+  | hexDigit
+  /-- what may follow `\` in a string -/
+  | escape
+  /-- the rest of `null`, `true` or `false` -/
+  | literal
+  /-- the rest of a string: the text ends inside it -/
+  | stringEnd
+  /-- nothing: the value is complete -/
+  | endOfInput
   deriving DecidableEq, Repr
 
 /-- Why a text is not JSON. -/

@@ -124,6 +124,7 @@ open Internal
 inductive Reader where
   /-- Fewer than three bytes, so that it is not known whether there is a byte order mark to skip. -/
   | waiting (options : ReadOptions) (held : ByteArray)
+  /-- The machine has begun. -/
   | reading (r : Reading)
 
 namespace Reader

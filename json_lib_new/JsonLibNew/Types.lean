@@ -23,7 +23,9 @@ structure Names where
 /-- A JSON value as a tree, for building and changing data. Every tree can be written. `==` compares values and ignores the order
 of members. -/
 inductive Json where
+  /-- `null` -/
   | null
+  /-- `true` or `false` -/
   | bool (b : Bool)
   /-- a number, exactly -/
   | num (n : JsonNumber)
@@ -38,7 +40,18 @@ inductive Json where
 
 /-- The kinds of JSON values. -/
 inductive JsonKind where
-  | null | bool | number | string | array | object
+  /-- `null` -/
+  | null
+  /-- `true` or `false` -/
+  | bool
+  /-- a number -/
+  | number
+  /-- a string -/
+  | string
+  /-- an array -/
+  | array
+  /-- an object -/
+  | object
   deriving DecidableEq, Repr
 
 end JsonLib

@@ -27,18 +27,29 @@ export Internal (Expected)
 
 /-- Which of the limits (`Limits`). -/
 inductive LimitKind where
-  | bytes | depth | digits | stringLength
+  /-- `maxBytes`, or the greatest size that the library can read at all, `USize.size - 1` -/
+  | bytes
+  /-- `maxDepth` -/
+  | depth
+  /-- `maxDigits` -/
+  | digits
+  /-- `maxStringLength` -/
+  | stringLength
   deriving DecidableEq, Repr
 
 /-- Why a text was refused. -/
 inductive ParseError.Kind where
-  /-- `found` is the byte at the position, `none` at the end of the text -/
+  /-- Something else should stand at the position; `found` is the byte there, `none` at the end of the text. -/
   | unexpected (expected : Expected) (found : Option UInt8)
+  /-- a byte under 0x20 in a string, where it needs an escape, such as `\n` -/
   | controlCharacter (found : UInt8)
+  /-- in a string, bytes that are no character in UTF-8 -/
   | invalidUtf8
+  /-- more than the limit `bound` allows -/
   | overLimit (which : LimitKind) (bound : Nat)
-  /-- A lone surrogate in the name is shown as U+FFFD. -/
+  /-- The options refuse repeated names, and an object has this name twice; the position is that of the later one. A lone surrogate in the name is shown as U+FFFD. -/
   | repeatedName (name : String)
+  /-- The options refuse surrogates that stand alone, and an escape such as `\ud800` denotes one, with this code unit. -/
   | loneSurrogate (unit : UInt16)
   deriving DecidableEq, Repr
 
@@ -52,7 +63,9 @@ structure ParseError where
 
 /-- A step from an object to a member, or from an array to an element. -/
 inductive PathSegment where
+  /-- to the member with this name -/
   | name (k : String)
+  /-- to the element with this number, from 0 -/
   | index (i : Nat)
   deriving DecidableEq, Repr
 
@@ -100,7 +113,9 @@ structure DecodeError where
 
 /-- An error of reading typed data from a text: in the text, or in what it says. -/
 inductive ReadError where
+  /-- The text was refused. -/
   | parse (e : ParseError)
+  /-- The text was read, but a value is not what was asked for. -/
   | decode (e : DecodeError)
   deriving DecidableEq, Repr
 
