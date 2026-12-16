@@ -10,18 +10,32 @@ and beyond that with verified assembly.
 
 | Stage | Content | Depends on |
 |---|---|---|
-| A | A benchmark suite against Lean core and industry-standard libraries | nothing |
+| A | A benchmark suite against Lean core and industry-standard libraries | nothing; can be built beside the specification |
 | B | A new representation and implementation without built-in limits | specification PRs 3 and 6; A for measurements |
 | C | Performance in pure Lean, as a series of small pull requests | A, B |
+| R | Release of the library | B, C |
 | D | Verified assembly for the hot loops, as an option of the same library | C |
 | E | Streaming: texts larger than memory | B |
 
-At the end, the results of every step are shown beside those of the reference libraries.
+At the end, the results of every step are shown beside those of the reference libraries. The report on
+the project (what verification caught and what it missed, the cost of the proofs, the gain of
+each step) is written along the way, not from memory afterwards.
+
+**What guides every decision.** The parser may be flexible, and says how; what is written is always
+strictly valid. Nothing is claimed that is not either proved or measured, and the documentation says
+which.
 
 **Standing rule: the latest Lean.** Every new release is adopted in its own pull request before
 other work continues. (v4.37.0, of 2026-12-14, is in use since PR #12.)
 
 ## Stage A: the benchmark suite
+
+**Decided:** in this repository for now, in a directory of its own with its own build, so that no Lean
+package depends on it and no user of the library fetches C++ or Rust code.
+
+The first full run measures today's library, before stage B changes anything. It is also the first
+check that the suite is fair: results for the reference libraries are compared with those their
+authors publish.
 
 **What exists** (checked 2026-12-16):
 
@@ -109,6 +123,19 @@ machines are noisy.
 By default there is no limit, and every limit is an option the user can set for safety (size, depth,
 digits, length of strings). This is the rule of the specification.
 
+**Order of work.** B is the largest stage, and the proofs about the present parser and printer are
+replaced with the code. To keep the risk small:
+
+1. *Design*, on paper: the form of the data, the public interface, errors, options. Reviewed before
+   any code.
+2. *Prototypes* of the candidates below, without proofs, measured with stage A. One is chosen.
+3. *Reading*, with proofs: the new parser conforms to the specification. The simple parser of
+   today stays in the repository until this is done.
+4. *Numbers*: conversions.
+5. *Writing*, with proofs.
+6. *Typed data*: `ToJson`, `FromJson` and deriving.
+7. The old library is removed.
+
 **"Doing it better": the form of the data.** A tree of `Json` nodes with a map for each object is
 convenient, but builds everything whether it is used or not. Candidates:
 
@@ -116,8 +143,8 @@ convenient, but builds everything whether it is used or not. Candidates:
    allocation for every node.
 2. **An indexed document.** The text itself, plus a compact array saying where each value starts and
    ends. Strings and numbers are decoded when they are asked for. Little allocation; numbers of any
-   size cost nothing until used; a document that is read and written back can be reproduced exactly.
-   This is the idea behind simdjson and Dafny's verified `Std.JSON`.
+   size cost nothing until used. But the text stays in memory as long as any part of it is used, and
+   changing a document is harder. This is the idea behind simdjson and Dafny's verified `Std.JSON`.
 3. **Straight into the user's type.** `deriving FromJson` generates a reader that never builds a tree.
    This is what serde does, and the fastest way for typed data.
 
@@ -142,10 +169,27 @@ choice of layout, and an option for the canonical form of RFC 8785.
 position) that can stop at the end of a piece of input and continue with the next. Unlimited nesting
 needs the explicit stack anyway, so this costs little now and makes stage E possible.
 
-**Compatibility.** Either `JsonLib.Json` keeps its interface and gets a new inside, or a new type
-stands beside it with conversions. The design of the public API
-([`public-api.md`](public-api.md)) belongs here, since it would be done twice otherwise;
-[`arbitrary-exponents.md`](arbitrary-exponents.md) is superseded by this stage.
+**Equality.** `==` means equal as JSON: `1.0 == 1`, and objects without regard to order. Today it
+compares how numbers are stored.
+
+**Errors.** A failed parse says where (byte, line, column), what was expected, and of which kind it is:
+not JSON, over a limit that was set, or refused by a policy. A failed conversion gives the path to the
+field (`servers[2].port`) and tells a missing field from one of the wrong type. Theorems: the kind is
+true, and the position is the first at which the text can no longer be completed.
+
+**Typed data.** For the built-in and the derived instances, reading back what was written gives the
+same datum. Most users meet the library here, and nothing about it is proved today.
+
+**Compatibility. Decided:** `JsonLib.Json` need not be kept, so the best form is chosen freely.
+Conversions to and from Lean core's `Json` are offered. The design of the public API
+([`public-api.md`](public-api.md)) belongs to this stage;
+[`arbitrary-exponents.md`](arbitrary-exponents.md) is superseded by it. Reproducing the layout of a
+document that was read is not a goal: it is no part of the RFC.
+
+**Done when:** the new library conforms with no limit set; every adversarial input of stage A grows
+in proportion to its length, or nearly; deep nesting works with a stack of 8 MiB; no operation of the
+public interface can panic; and it is no slower than today's library on any benchmark point, unless
+the reason is written down.
 
 ## Stage C: performance in pure Lean
 
@@ -156,7 +200,17 @@ that the fast function equals the simple one, so that no theorem has to be prove
 3. whitespace and literals; 4. digits in blocks, long numbers by halves; 5. fewer allocations, unique
 ownership; 6. writing into one buffer; 7. parallel reading of large arrays, if it pays.
 
-The stage ends when several pull requests in a row gain little. What remains is then in a few loops.
+**Targets** are set after the first full run of stage A, for each point, as a multiple of the best
+reference library. Without them there is no telling when to stop.
+
+The stage ends when the targets are met or several pull requests in a row gain little. What remains is then in a few loops.
+
+## Release
+
+When B is done and C has brought the main gains: names and interface settled, documentation for
+users (how to read, write, set limits, what is proved and what is not), version numbers, and
+publication in Reservoir, the registry of Lean packages. `JsonSpec` is released earlier, after the final
+audit of the specification, since others can use it without our library.
 
 ## Stage D: verified assembly
 
@@ -200,6 +254,9 @@ whether it is worth it.
 
 ## Stage E: streaming
 
+Related and simpler: files with one JSON document per line (JSON Lines), common for logs and large
+data sets. They need only the ordinary parser, one line at a time, and can come with stage B.
+
 **How hard is it in Lean?** Reading a file piece by piece is easy; the parser is the matter.
 
 * With the machine of stage B, feeding pieces is natural, and the theorem is clear: feeding the pieces
@@ -212,9 +269,12 @@ whether it is worth it.
 So it is of moderate difficulty, but it is a second way of using the library, with its own design,
 proofs and measurements. **Recommendation:** a stage of its own after D, with B prepared for it.
 
-## Questions to settle
+## Risks
 
-1. Compatibility: must code using `JsonLib.Json` today keep working?
-2. Is exact reproduction of a document that was read (layout, spelling of numbers) a goal?
-3. Where does the benchmark live: in this repository or its own? Recommendation: its own, since it
-   contains C++, Rust and Python code and may serve other Lean projects.
+| Risk | What we do about it |
+|---|---|
+| The proofs of stage B cost far more than the code | Design for proof: one small machine, specified first; prototypes before proofs; reading, numbers and writing in separate steps |
+| The specification still has a gap, and everything is proved against it | Reading by people, the final audit, and attempts to satisfy it maliciously, before stage B starts |
+| The fast code differs from the proved code (`implemented_by`, `extern`, assembly) | Only where proved or listed openly; the fuzzer compares the compiled library with the specification's checker |
+| A new Lean release breaks proofs or makes code slower | Upgrade at once; run the benchmark before and after |
+| Pure Lean stays far behind the C++ libraries | Known early from stage A; the guarantees, not the speed, are then the reason to use it |
