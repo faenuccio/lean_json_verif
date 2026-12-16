@@ -2,7 +2,7 @@
 
 Written by `./bench.py features`, which tests every library on small inputs; nothing here is from
 memory. The libraries are used as their drivers use them, in their default modes unless the name says
-otherwise, with a stack of 8 MiB and 6 GB of memory.
+otherwise, with a stack of 8 MiB and 4 GB of memory.
 
 |  | ours:before-utf8-fix | ours:baseline | simdjson | simdjson-bigint | yyjson | yyjson-raw | rapidjson | rapidjson-length | rapidjson-strict | nlohmann | serde | serde-roundtrip | serde-exact | python | python-exact | lean-core |
 | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
@@ -14,7 +14,7 @@ otherwise, with a stack of 8 MiB and 6 GB of memory.
 | large exponents | to 4,300 | to 4,300 | to 308 | to 308 | to 308 | any | to 308 | to 308 | to 308 | to 308 | to 308 | to 308 | any | 1e400 becomes Infinity | to 1,000,000 | to 100,000 |
 | small exponents | any | any | 1e-400 becomes 0.0 | 1e-400 becomes 0.0 | 1e-400 becomes 0.0 | any | 1e-400 becomes 0.0 | 1e-400 becomes 0.0 | 1e-400 becomes 0.0 | 1e-400 becomes 0.0 | 1e-400 becomes 0.0 | 1e-400 becomes 0.0 | any | 1e-400 becomes 0.0 | any | any |
 | `-0.0` | 0 | 0 | -0.0 | -0.0 | -0.0 | -0.0 | -0.0 | -0.0 | -0.0 | -0.0 | -0.0 | -0.0 | -0.0 | -0.0 | cannot write | 0 |
-| depth of arrays | 59,127, then crash | 59,127, then crash | 1,024, then rejects | 1,024, then rejects | over 10,000,000 | over 10,000,000 | 174,642, then crash | 104,768, then crash | 174,530, then crash | over 10,000,000 | 127, then rejects | 127, then rejects | 127, then rejects | 65,196, then rejects | 65,214, then rejects | 10,000, then rejects |
+| depth of arrays | 59,127, then crash | 59,127, then crash | 1,024, then rejects | 1,024, then rejects | over 10,000,000 | over 10,000,000 | 174,635, then crash | 104,761, then crash | 174,625, then crash | over 10,000,000 | 127, then rejects | 127, then rejects | 127, then rejects | 65,238, then rejects | 65,232, then rejects | 10,000, then rejects |
 | UTF-8, `read` | checked | checked | checked | checked | checked | checked | NOT checked | NOT checked | checked | checked | checked | checked | checked | misses surrogate | misses surrogate | checked |
 | UTF-8, `validate` | no such function | no such function | no such function | no such function | no such function | no such function | NOT checked | NOT checked | checked | checked | NOT checked | NOT checked | NOT checked | no such function | no such function | no such function |
 | lone surrogate `\ud800` | becomes U+FFFD | becomes U+FFFD | rejected | rejected | rejected | rejected | rejected | rejected | rejected | rejected | rejected | rejected | rejected | read; cannot be written | read; cannot be written | becomes U+FFFD |
