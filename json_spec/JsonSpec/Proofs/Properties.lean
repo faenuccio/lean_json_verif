@@ -1,7 +1,7 @@
 /-
 # Properties that the specification ought to have
 
-Theorems by which a reader may test the definitions of `JsonSpec.Spec.Grammar` and `JsonSpec.Policy`
+Theorems by which a reader may test the definitions of `JsonSpec.Spec.Grammar` and `JsonSpec.Spec.Policy`
 against expectation. That a text says one thing, and has at most one value under each policy, is in
 `JsonSpec.Proofs.Complete`.
 
@@ -25,15 +25,12 @@ against expectation. That a text says one thing, and has at most one value under
 * The order of the members of an object is immaterial (`Value.equiv_of_perm`).
 * Negative zero is zero (`numberText_negZero`), and every decimal is denoted by some number text
   (`exists_numberText`).
-
-**What has to be read.** For the specification, nothing. A reader who takes `strictText_iff` as the
-definition of the strict reading, in place of the policies, reads that statement and the definitions in
-it: `Value.content` with `Value.contents` and `Value.memberContents`, and `Value.NamesDistinct`, all in
-this file, with `Value` and `names` of `JsonSpec.Value` and `utf16String` of `JsonSpec.Spec.Utf16`.
 -/
 module
 
 public import JsonSpec.Proofs.Complete
+public import JsonSpec.Proofs.Value
+public import JsonSpec.Related.StrictReading
 
 @[expose] public section
 
@@ -229,16 +226,6 @@ theorem lookup_selectLast (ms : List (List Char × Value)) (k : List Char) :
       · rename_i e
         rw [lookup_cons, ite_eq_right e]
         exact Option.or_none.symm
-
-/-- The names within every object of the value, at every depth, are pairwise distinct. -/
-inductive NamesDistinct : Value → Prop
-  | null : NamesDistinct .null
-  | bool (b : Bool) : NamesDistinct (.bool b)
-  | number (d : Decimal) : NamesDistinct (.number d)
-  | string (s : List Char) : NamesDistinct (.string s)
-  | array {vs : List Value} (h : ∀ v ∈ vs, NamesDistinct v) : NamesDistinct (.array vs)
-  | object {ms : List (List Char × Value)} (hnd : (names ms).Nodup)
-      (h : ∀ p ∈ ms, NamesDistinct p.2) : NamesDistinct (.object ms)
 
 end Value
 
@@ -527,29 +514,6 @@ theorem isJsonText_iff_exists_hasValue {p : Policy} (hs : p.loneSurrogates ≠ .
   ⟨fun ⟨c, h⟩ => (c.exists_value? hs hn).imp fun _ hv => ⟨c, h, hv⟩, fun ⟨_, h⟩ => h.isJsonText⟩
 
 /-! ## The strict reading -/
-
-mutual
-
-/-- The content that states the value `v`: the same, with every string and name in UTF-16. -/
-def Value.content : Value → Content
-  | .null => .null
-  | .bool b => .bool b
-  | .number d => .number d
-  | .string s => .string (utf16String s)
-  | .array vs => .array (Value.contents vs)
-  | .object ms => .object (Value.memberContents ms)
-
-/-- The contents of the elements of an array. -/
-def Value.contents : List Value → List Content
-  | [] => []
-  | v :: vs => v.content :: Value.contents vs
-
-/-- The contents of the members of an object. -/
-def Value.memberContents : List (List Char × Value) → List (List UInt16 × Content)
-  | [] => []
-  | (k, v) :: ms => (utf16String k, v.content) :: Value.memberContents ms
-
-end
 
 mutual
 

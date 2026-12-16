@@ -326,7 +326,6 @@ theorem checkMembers_ws_append (L : Limits) (fuel n : Nat) {w : List Char} (hw :
   | zero => rfl
   | succ n => simp only [checkMembers, skipWs_append_of_ws hw]
 
-
 theorem checkElements_skipWs (L : Limits) (fuel n : Nat) (cs : List Char) :
     checkElements (checkValue L fuel) n (skipWs cs) = checkElements (checkValue L fuel) n cs := by
   have h := checkElements_ws_append L fuel n (ws_takeWs cs) (skipWs cs)
@@ -783,29 +782,6 @@ theorem checkValue_mono_le (L : Limits) {n n' : Nat} (hn : n ≤ n') {cs : List 
   induction hn with
   | refl => exact h
   | step _ ih => exact checkValue_mono L _ _ _ ih
-
-/-! ## Tests
-
-The decision procedure at work: texts certified or refuted by `decide`. -/
-
-section Tests
-
-example : IsJsonText Limits.none "[1, 2]".toList := by decide
-example : IsJsonText Limits.none " {\"a\" : [true, null, -1.5e3], \"b\" : \"x\\ny\"} ".toList := by
-  decide
-example : ¬ IsJsonText Limits.none "[1,]".toList := by decide
-example : ¬ IsJsonText Limits.none "".toList := by decide
-example : ¬ IsJsonText Limits.none "truex".toList := by decide
-example : ¬ IsJsonText Limits.none "01".toList := by decide
-example : IsJsonText Limits.none "{\"a\":1,\"a\":2}".toList := by decide
-example : ¬ ∃ v, StrictText Limits.none "{\"a\":1,\"a\":2}".toList v := by decide
-example : ∃ v, StrictText Limits.none "{\"a\":1,\"b\":2}".toList v := by decide
-example : IsJsonText Limits.none "\"\\uDEAD\"".toList := by decide
-example : ¬ ∃ v, StrictText Limits.none "\"\\uDEAD\"".toList v := by decide
-example : ¬ IsJsonText ⟨some 2, some 1⟩ "1.55".toList := by decide
-example : IsJsonText ⟨some 2, some 1⟩ "1.5".toList := by decide
-
-end Tests
 
 /-- A number text denotes exactly one decimal: the relation `NumberText L ns d` is the graph of a
 partial function from texts to decimals (see the docstring of `NumberText`). The proof applies the

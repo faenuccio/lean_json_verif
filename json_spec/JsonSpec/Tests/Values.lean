@@ -26,7 +26,7 @@ sound and complete (`JsonSpec.Proofs.Sound`, `JsonSpec.Proofs.Complete`).
 -/
 module
 
-public import JsonSpec.Related.Interoperability
+public import JsonSpec.Proofs.Interoperability
 public import JsonSpec.Proofs.Properties
 
 @[expose] public section

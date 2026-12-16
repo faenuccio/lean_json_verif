@@ -2,8 +2,9 @@
 # The main theorems
 
 The statements below relate the parser `parse` and the printer `compress` of `JsonLib` to RFC 8259
-(Request for Comments 8259) as formalised in `JsonSpec`. Their proofs are developed in the other files
-of this library and assembled here.
+(Request for Comments 8259) as formalised in `JsonSpec`. Their proofs are developed in
+`JsonLibVerif.Proofs.*` and assembled here. To know what the statements say, read `JsonSpec.Spec`, the
+definitions of the specification, and `JsonLibVerif.Definitions`.
 
 The specification speaks in two steps. A JSON text *says* one thing, a `Content`, in which lone
 surrogates and repeated names are retained. A *policy* makes an ordinary value of it. The policy of this
@@ -37,7 +38,6 @@ results of parsing `1.0` and `1` are unequal there, although they denote one num
 -/
 module
 
-public import JsonLibVerif.Basic
 public import JsonLibVerif.Definitions
 public import JsonLibVerif.Proofs.Printer.Text
 public import JsonLibVerif.Proofs.Parser.Value

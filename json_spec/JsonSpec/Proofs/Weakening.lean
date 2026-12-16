@@ -3,14 +3,37 @@
 
 Every derivation within the limits `L` is a derivation of the same content within any weaker limits, in
 particular within no limits at all (`JsonText.of_limits`). All are instances of `ValueText.weaken`.
+`Limits.Weaker` compares limits with one another.
 -/
 module
 
+public import JsonSpec.Checker.Instances
 public import JsonSpec.Spec.Policy
 
 @[expose] public section
 
 namespace JsonSpec
+
+namespace Limits
+
+/-- `Weaker L L'` holds when every number respecting `L` respects `L'`. -/
+def Weaker (L L' : Limits) : Prop :=
+  (∀ n, within L.maxExp n → within L'.maxExp n) ∧ (∀ n, within L.maxFrac n → within L'.maxFrac n)
+
+theorem Weaker.refl (L : Limits) : Weaker L L := ⟨fun _ h => h, fun _ h => h⟩
+
+theorem weaker_none (L : Limits) : Weaker L none :=
+  ⟨fun n _ => within_none n, fun n _ => within_none n⟩
+
+end Limits
+
+/-- A number text within the limits `L` is one, with the same value, within any weaker limits. -/
+theorem NumberText.weaken {L L' : Limits} (hL : Limits.Weaker L L') {cs : List Char}
+    {d : Decimal} (h : NumberText L cs d) : NumberText L' cs d := by
+  cases h with
+  | mk neg int fracPart frac expPart exp d hint hfrac hexp hfracLimit hexpLimit hvalue =>
+    exact .mk neg int fracPart frac expPart exp d hint hfrac hexp (hL.2 _ hfracLimit)
+      (fun hpos => hL.1 _ (hexpLimit hpos)) hvalue
 
 mutual
 

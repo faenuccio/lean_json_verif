@@ -31,6 +31,8 @@ Design.
 -/
 module
 
+public import JsonSpec.Checker.Decimal
+public import JsonSpec.Checker.Instances
 public import JsonSpec.Spec.Policy
 
 @[expose] public section
@@ -150,11 +152,6 @@ def checkExp : List Char → Option (Int × List Char)
     else some (0, e :: rest)
   | [] => some (0, [])
 
-instance Limits.decidableWithin (b : Option Nat) (n : Nat) : Decidable (Limits.within b n) :=
-  match b with
-  | Option.none => isTrue (Limits.within_none n)
-  | some m => decidable_of_iff (n ≤ m) Limits.within_some.symm
-
 /-- `number = [ minus ] int [ frac ] [ exp ]` within the limits `L`: the denoted decimal
 (computed by `Decimal.ofParts`), and the rest of the text. -/
 def checkNumber (L : Limits) (cs : List Char) : Option (Decimal × List Char) :=
@@ -263,64 +260,5 @@ def check (L : Limits) (cs : List Char) : Option Content :=
 `p` does not refuse. -/
 def evaluate (p : Policy) (L : Limits) (cs : List Char) : Option Value :=
   (check L cs).bind (·.value? p)
-
-/-! ## Tests
-
-A few texts checked at compile time by kernel reduction (`rfl`, `decide`), which also confirms
-that the checker reduces without well-founded recursion. -/
-
-section Tests
-
-example : check Limits.none "[1, 2]".toList =
-    some (.array [.number (.mk 1 0), .number (.mk 2 0)]) := by rfl
-example : check Limits.none " true ".toList = some (.bool true) := by rfl
-example : check Limits.none "null".toList = some .null := by rfl
-example : check Limits.none "-1.50e-3".toList = some (.number (.mk (-15) (-4))) := by rfl
-example : check Limits.none "1.5e1".toList = some (.number (.mk 15 0)) := by rfl
-example : check Limits.none "1E+3".toList = some (.number (.mk 1 3)) := by rfl
-example : check Limits.none "-0".toList = some (.number (.mk 0 0)) := by rfl
-example : check Limits.none "\"a\\\"b\\n\\u0041\"".toList =
-    some (.string (utf16String ['a', '"', 'b', '\n', 'A'])) := by rfl
-example : check Limits.none "\"\\uD834\\uDD1E\"".toList = some (.string (utf16 '𝄞')) := by rfl
-example : check Limits.none "\"\\uD800A\"".toList = some (.string [0xD800, 0x41]) := by rfl
-example : check Limits.none "\"\\uDEAD\"".toList = some (.string [0xDEAD]) := by rfl
-example : check Limits.none "{\"a\":1,\"a\":2}".toList =
-    some (.object [([0x61], .number (.mk 1 0)), ([0x61], .number (.mk 2 0))]) := by rfl
-example : check Limits.none " { \"a\" : [ ] , \"b\" : { } } ".toList =
-    some (.object [([0x61], .array []), ([0x62], .object [])]) := by rfl
-example : evaluate ⟨.replace, .keepLast⟩ Limits.none "{\"a\":\"\\uDEAD\",\"a\":2}".toList =
-    some (.object [(['a'], .number (.mk 2 0))]) := by rfl
-example : evaluate .strict Limits.none "{\"a\":1,\"a\":2}".toList = none := by rfl
-example : check ⟨some 2, some 1⟩ "1.5e2".toList = some (.number (.mk 15 1)) := by rfl
-example : check ⟨some 2, some 1⟩ "1.5e3".toList = none := by rfl
-example : check ⟨some 2, some 1⟩ "1.55".toList = none := by rfl
-example : check ⟨some 2, some 1⟩ "1e-99".toList = some (.number (.mk 1 (-99))) := by rfl
-
--- Rejected texts.
-example : check Limits.none "".toList = none := by rfl
-example : check Limits.none "01".toList = none := by rfl
-example : check Limits.none "-".toList = none := by rfl
-example : check Limits.none "1.".toList = none := by rfl
-example : check Limits.none "1e".toList = none := by rfl
-example : check Limits.none ".5".toList = none := by rfl
-example : check Limits.none "+1".toList = none := by rfl
-example : check Limits.none "[1,]".toList = none := by rfl
-example : check Limits.none "[,1]".toList = none := by rfl
-example : check Limits.none "[1 2]".toList = none := by rfl
-example : check Limits.none "{\"a\" 1}".toList = none := by rfl
-example : check Limits.none "{\"a\":}".toList = none := by rfl
-example : check Limits.none "{a:1}".toList = none := by rfl
-example : check Limits.none "truex".toList = none := by rfl
-example : check Limits.none "\"\\u12\"".toList = none := by rfl
-example : check Limits.none "\"\\x\"".toList = none := by rfl
-example : check Limits.none "\"a".toList = none := by rfl
-example : check Limits.none "\"\t\"".toList = none := by rfl
-example : check Limits.none "[".toList = none := by rfl
-example : check Limits.none "1 1".toList = none := by rfl
-
-example : (check Limits.none "[[[[[[[[[[1]]]]]]]]]]".toList).isSome = true := by decide
-example : (check Limits.none "[[[[[[[[[[1]]]]]]]]]".toList).isSome = false := by decide
-
-end Tests
 
 end JsonSpec

@@ -34,7 +34,7 @@ the grammar, not the absence of `"`, delimits the string.
 module
 
 public import JsonLib.Printer
-public import JsonSpec.Spec.Chars
+public import JsonSpec.Proofs.Chars
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
 import all Init.Data.Repr

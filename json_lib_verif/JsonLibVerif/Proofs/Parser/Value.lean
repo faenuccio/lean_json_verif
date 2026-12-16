@@ -44,16 +44,14 @@ none with that name, what the map contained before, up to `Value.Equiv`.
 -/
 module
 
-public import JsonLibVerif.Basic
 public import JsonLibVerif.Proofs.Parser.String
 public import JsonLibVerif.Proofs.Parser.Number
-public import JsonLibVerif.Definitions
+public import JsonLibVerif.Proofs.Definitions
 public import JsonSpec.Proofs.Lemmas
 -- for the `#guard` checks, which run code at elaboration time
 meta import Batteries
 meta import JsonSpec
 meta import JsonLib
-meta import JsonLibVerif.Basic
 meta import JsonLibVerif.Definitions
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String

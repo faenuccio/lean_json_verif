@@ -49,6 +49,7 @@ module
 
 public import JsonLibVerif.Proofs.Parsec.Rest
 public import JsonLib.Parser
+public import JsonSpec.Proofs.Chars
 public import JsonSpec.Spec.Policy
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String

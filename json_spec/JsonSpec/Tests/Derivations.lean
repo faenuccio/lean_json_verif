@@ -48,7 +48,7 @@ example : ValueText Limits.none ['[', ' ', '1', ' ', ',', ' ', '2', ' ', ']']
     ⟨[' '], [], rfl, by decide, Ws.nil⟩)
 
 /-- The text `{"a":1,"a":2}` denotes the object with the two members `a ↦ 1` and `a ↦ 2`, in this
-order. What a reader makes of the repeated name is decided by a policy (`JsonSpec.Policy`). -/
+order. What a reader makes of the repeated name is decided by a policy (`JsonSpec.Spec.Policy`). -/
 example : ValueText Limits.none
     ['{', '"', 'a', '"', ':', '1', ',', '"', 'a', '"', ':', '2', '}']
     (.object [([0x61], .number (.mk 1 0)), ([0x61], .number (.mk 2 0))]) :=

@@ -7,9 +7,10 @@ defaultTargets = ["JsonSpec"]
 [leanOptions]
 autoImplicit = false
 
-# The specification of JSON according to RFC 8259 (Request for Comments 8259): the grammar as
-# relations between texts and what they say, the policies that make values of it, the reference checker `JsonSpec.check` and the proofs
-# that it is sound and complete. The root module `JsonSpec` imports all of these. The theorems
+# The specification of JSON according to RFC 8259 (Request for Comments 8259). `JsonSpec.Spec` imports the
+# definitions, which are all that has to be believed: the grammar as relations between texts and what they
+# say, and the policies that make values of it. The root module `JsonSpec` imports in addition the main
+# theorems (`JsonSpec.Theorems`), the reference checker `JsonSpec.check` and the proofs. The theorems
 # about the JSONTestSuite corpus (`JsonSpec.Tests`, sixteen parts) are compiled with the package
 # through `globs` but are not imported by the root, so that a project requiring this package does
 # not build them. `JsonSpec.Tests.Deep` (16.5 GB) is imported by neither and is built on demand

@@ -1,0 +1,29 @@
+/-
+# Definitions beside the specification
+
+The specification is in `JsonSpec.Spec`, and no definition of it uses the files of the directory
+`JsonSpec/Related/`. These contain definitions, without proofs, that occur in theorems about the
+specification. To understand such a theorem one has to read the definitions that its statement names; to
+know what the specification says, none of them.
+
+Second views of what the specification says, each proved to agree with it:
+
+* `JsonSpec.Related.Abnf`: the grammar of RFC 8259 (Request for Comments 8259) transcribed line by line in
+  its own notation. It says which texts are JSON texts, not what they mean. A reader may compare this file
+  with the RFC in place of the relations, for that question (`isJsonText_iff_abnf`).
+* `JsonSpec.Related.StrictReading`: the strict reading without reference to a policy (`strictText_iff`).
+* `JsonSpec.Related.Strings`: what the prose of the RFC says about escaping (§7) and about the comparison of
+  strings (§8.3).
+
+Advice of the RFC, which is not part of the grammar:
+
+* `JsonSpec.Related.Interoperability`: the numbers on which implementations agree (§6).
+-/
+module
+
+public import JsonSpec.Related.Abnf
+public import JsonSpec.Related.StrictReading
+public import JsonSpec.Related.Strings
+public import JsonSpec.Related.Interoperability
+
+@[expose] public section

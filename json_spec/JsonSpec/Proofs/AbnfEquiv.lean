@@ -1,7 +1,7 @@
 /-
 # The relations of `JsonSpec.Spec.Grammar` admit exactly the texts of the grammar of RFC 8259
 
-`JsonSpec.Abnf` transcribes the grammar of RFC 8259 (Request for Comments 8259), written there in
+`JsonSpec.Related.Abnf` transcribes the grammar of RFC 8259 (Request for Comments 8259), written there in
 Augmented Backus–Naur Form (ABNF, RFC 5234), as data. This file proves that the texts it generates
 are those that the specification admits without limits:
 
@@ -561,7 +561,7 @@ namespace JsonSpec
 
 /-- **The texts admitted by the specification are those of the grammar of RFC 8259.** A text is a
 JSON text in the sense of `IsJsonText` without limits exactly when it is derived from the rule
-`JSON-text` of the grammar of the RFC, as transcribed in `JsonSpec.Abnf`. -/
+`JSON-text` of the grammar of the RFC, as transcribed in `JsonSpec.Related.Abnf`. -/
 theorem isJsonText_iff_abnf {cs : List Char} :
     IsJsonText Limits.none cs ↔ Abnf.Matches (.rule .«JSON-text») cs := by
   simp only [Abnf.matches_rule (r := .«JSON-text»), Abnf.definition, Abnf.matches_concat,

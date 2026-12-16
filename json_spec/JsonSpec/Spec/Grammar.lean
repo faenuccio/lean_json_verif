@@ -31,15 +31,12 @@ before or after the production. A text says one thing (`JsonText.unique`, in `Js
 
 The RFC recommends that names be unique ("The names within an object SHOULD be unique." §4) and
 describes what software does when they are not. That is not a property of the text; see
-`JsonSpec.Policy`.
+`JsonSpec.Spec.Policy`.
 
 The relations carry the limits `L` of `JsonSpec.Spec.Limits`, which concern numbers only; `Limits.none` gives
 the grammar of the RFC. This grammar is also transcribed on its own, without meanings, in
-`JsonSpec.Abnf`, and the theorem `isJsonText_iff_abnf` of `JsonSpec.Proofs.AbnfEquiv` says that the two admit
-the same texts.
-
-**What has to be read.** This file to its end, with `Content`, `StringText` (`JsonSpec.Spec.Chars`),
-`NumberText` (`JsonSpec.Spec.Number`) and `Limits` (`JsonSpec.Spec.Limits`), and what the heads of those files name.
+`JsonSpec.Related.Abnf`, and the theorem `isJsonText_iff_abnf` of `JsonSpec.Proofs.AbnfEquiv` says that
+the two admit the same texts.
 
 The sense in which these relations are a grammar, and the respects in which they go beyond one,
 are explained in `docs/documentation/grammar.md`.
@@ -59,11 +56,6 @@ def IsWs (c : Char) : Prop := c = ' ' ∨ c = '\t' ∨ c = '\n' ∨ c = '\x0d'
 
 /-- `ws = *( %x20 / %x09 / %x0A / %x0D )`. -/
 def Ws (cs : List Char) : Prop := ∀ c ∈ cs, IsWs c
-
-instance : DecidablePred IsWs := fun _ => inferInstanceAs (Decidable (_ ∨ _ ∨ _ ∨ _))
-instance : DecidablePred Ws := fun cs => inferInstanceAs (Decidable (∀ c ∈ cs, IsWs c))
-
-theorem Ws.nil : Ws [] := fun _ h => nomatch h
 
 /-- The form `ws %xNN ws` of the six structural characters: the character `c` with whitespace on either
 side. -/

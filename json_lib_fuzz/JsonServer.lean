@@ -27,6 +27,7 @@ A *canonical value* is a string `canonical v` such that `canonical v = canonical
 failure by hand.
 -/
 import JsonLibVerif.Definitions
+import JsonSpec.Checker.Decide
 
 open JsonLib JsonSpec
 

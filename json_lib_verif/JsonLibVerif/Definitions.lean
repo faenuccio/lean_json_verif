@@ -1,27 +1,41 @@
 /-
-# The bridge between `JsonLib.Json` and the specification
+# The definitions in which the main theorems are stated
 
 The theorems of this library compare the data of the implementation, `JsonLib.Json`, with the
-values of the specification, `JsonSpec.Value`. This file provides the translation `toValue`, the
-well-formedness predicate `WF` on the tree maps that represent objects, the numeric limits
-`implLimits` that the implementation imposes, and the policy `implPolicy` by which it treats lone
-surrogates and repeated names.
+values of the specification, `JsonSpec.Value`. To know what they say (`JsonLibVerif.Theorems`) one has to
+read this file, and the specification, `JsonSpec.Spec`. It contains no theorem; the tactics after
+`decreasing_by` only show Lean that a definition terminates.
+
+* `parse`, `compress`: the functions of `JsonLib` that are verified.
+* `implLimits`: the limits that the parser places on numbers.
+* `implPolicy`: the policy by which it treats lone surrogates and repeated names.
+* `Json.toValue`: the value of a datum, with `JsonNumber.toDecimal` for its numbers.
+* `Json.WF`: well-formedness of the tree maps that represent objects.
+* `NumberParts`, `numberOfParts`: the parts of a number text, and the `JsonNumber` that the parser makes of
+  them, for the theorem `parse_number` only.
+
+`toDecimal` is written with `JsonSpec.Decimal.normalize`, from the checker of the specification. That
+function need not be read: `toRat_toDecimal` (`JsonLibVerif.Proofs.Definitions`) says which number
+`toDecimal` gives, and no other decimal denotes that number (`JsonSpec.Decimal.toRat_inj`).
 -/
 module
 
-public import Batteries
-public import JsonSpec
 public import JsonLib
 public import JsonLib.TreeMapWf
-import all Std.Internal.Parsec.Basic
-import all Std.Internal.Parsec.String
-import all Init.Data.Repr
+public import JsonSpec.Checker.Decimal
+public import JsonSpec.Spec
 
 @[expose] public section
 
 namespace Verif
 
 open JsonSpec
+
+/-- The parser under verification. -/
+abbrev parse := JsonLib.Json.parse
+
+/-- The printer under verification. -/
+abbrev compress := JsonLib.Json.compress
 
 /-- The limits (RFC 8259 §6) that the implementation places on numbers: the parser rejects a
 fraction part of more than `USize.size` digits (`numWithDecimals`, "too many decimals") and a
@@ -30,8 +44,8 @@ def implLimits : Limits := ⟨some JsonLib.JsonNumber.maxExponent, some USize.si
 
 /-- What the parser does where RFC 8259 observes that software differs: each lone surrogate is
 replaced by U+FFFD (§8.2), and of the members of an object with the same name the last is kept (§4).
-The names are compared after the replacement. See `JsonSpec.Policy` for the consequences; in
-particular `{"\uD800": 1, "\uDC00": 2}` is read as an object with one member. -/
+The names are compared after the replacement. See `JsonSpec.Spec.Policy` for the consequences;
+in particular `{"\uD800": 1, "\uDC00": 2}` is read as an object with one member. -/
 def implPolicy : Policy := ⟨.replace, .keepLast⟩
 
 end Verif
@@ -44,11 +58,6 @@ open JsonSpec
 (`toRat_toDecimal`); several pairs stand for one number, `⟨10, 1⟩` and `⟨1, 0⟩` for instance, and are
 taken to the same decimal. -/
 def toDecimal (n : JsonNumber) : Decimal := .normalize n.mantissa (-n.exponent)
-
-/-- The decimal `n.toDecimal` is the number `mantissa · 10^(−exponent)`. -/
-theorem toRat_toDecimal (n : JsonNumber) :
-    n.toDecimal.toRat = n.mantissa * (10 : Rat) ^ (-(n.exponent : Int)) :=
-  Decimal.toRat_normalize ..
 
 end JsonLib.JsonNumber
 
@@ -93,28 +102,38 @@ decreasing_by
        have := Std.TreeMap.Raw.sizeOf_lt_of_mem_toList ‹_›
        omega)
 
-@[simp] theorem toValue_null : toValue .null = .null := by simp [toValue]
-@[simp] theorem toValue_bool (b : Bool) : toValue (.bool b) = .bool b := by simp [toValue]
-@[simp] theorem toValue_num (n : JsonNumber) :
-    toValue (.num n) = .number n.toDecimal := by simp [toValue]
-@[simp] theorem toValue_str (s : String) : toValue (.str s) = .string s.toList := by
-  simp [toValue]
-theorem toValue_arr (elems : Array JsonLib.Json) :
-    toValue (.arr elems) = .array (elems.map toValue).toList := by
-  rw [toValue]
-theorem toValue_obj (kvs : Std.TreeMap.Raw String JsonLib.Json) :
-    toValue (.obj kvs) = .object (kvs.toList.map fun p => (p.1.toList, toValue p.2)) := by
-  rw [toValue]
-
-@[simp] theorem WF_null : WF .null := by simp [WF]
-@[simp] theorem WF_bool (b : Bool) : WF (.bool b) := by simp [WF]
-@[simp] theorem WF_num (n : JsonNumber) : WF (.num n) := by simp [WF]
-@[simp] theorem WF_str (s : String) : WF (.str s) := by simp [WF]
-theorem WF_arr (elems : Array JsonLib.Json) : WF (.arr elems) ↔ ∀ e ∈ elems, WF e := by
-  rw [WF]
-theorem WF_obj (kvs : Std.TreeMap.Raw String JsonLib.Json) :
-    WF (.obj kvs) ↔ kvs.WF ∧ ∀ p ∈ kvs.toList, WF p.2 := by
-  rw [WF]
-
-
 end JsonLib.Json
+
+namespace Verif
+
+open JsonSpec
+
+/-! ## The exact number -/
+
+/-- The text `ns` is a `number` production within the limits `L`, with the minus sign `neg`, the
+integer digits `int`, the fraction digits `frac` (`[]` if there is no fraction) and the signed
+exponent `exp` (`0` if there is none). It is the part of `JsonSpec.NumberText` that concerns the
+text (`numberText_iff`). -/
+inductive NumberParts (L : Limits) : List Char → Bool → List Char → List Char → Int → Prop
+  | mk (neg : Bool) (int fracPart frac expPart : List Char) (exp : Int)
+      (hint : IntText int)
+      (hfrac : (fracPart = [] ∧ frac = []) ∨ FracText fracPart frac)
+      (hexp : (expPart = [] ∧ exp = 0) ∨ ExpText expPart exp)
+      (hfracLimit : Limits.within L.maxFrac frac.length)
+      (hexpLimit : 0 ≤ exp → Limits.within L.maxExp exp.toNat) :
+      NumberParts L ((if neg then ['-'] else []) ++ int ++ fracPart ++ expPart) neg int frac exp
+
+/-- The `JsonLib.JsonNumber` that the parser returns for a number text with these parts. The
+mantissa is `±(digits of int followed by those of frac)` and the exponent `|frac|`, shifted by the
+exponent of the text: `e-X` increases the exponent by `X`; `e+X` with `X ≤ |frac|` decreases it by
+`X`; `e+X` with `X > |frac|` multiplies the mantissa by `10^(X − |frac|)` and makes the exponent `0`.
+So the digits are kept as they are written: `1.0` gives `⟨10, 1⟩`, and `1e3` gives `⟨1000, 0⟩`. -/
+def numberOfParts (neg : Bool) (int frac : List Char) (exp : Int) : JsonLib.JsonNumber :=
+  let n : Int := digitsVal (int ++ frac)
+  let m : Int := if neg then -n else n
+  let f := frac.length
+  if exp ≤ 0 then ⟨m, f + (-exp).toNat⟩
+  else if exp.toNat ≤ f then ⟨m, f - exp.toNat⟩
+  else ⟨m * (10 : Int) ^ (exp.toNat - f), 0⟩
+
+end Verif

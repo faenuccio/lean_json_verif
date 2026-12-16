@@ -27,7 +27,7 @@ there agrees with the denotation as well.
 -/
 module
 
-public import JsonLibVerif.Definitions
+public import JsonLibVerif.Proofs.Definitions
 public import JsonLib.TreeMapWf
 public import JsonLib
 -- for the `#guard` checks at the end, which run code at elaboration time
@@ -453,8 +453,8 @@ theorem compress_go_queueOf (n : Nat) : ∀ (items : List WorkItem), measure ite
     simp [renderItems, String.append_assoc]
 
 /-- The compressed printer computes the reference printer. -/
-theorem compress_eq_toText (j : JsonLib.Json) : compress j = j.toText := by
-  have h : compress j = compress.go "" (queueOf [.json j]) := rfl
+theorem compress_eq_toText (j : JsonLib.Json) : JsonLib.Json.compress j = j.toText := by
+  have h : JsonLib.Json.compress j = compress.go "" (queueOf [.json j]) := rfl
   rw [h, compress_go_queueOf _ _ rfl]
   simp [renderItems]
 
@@ -466,7 +466,7 @@ evaluated whenever this file is elaborated. -/
 /-- Whether `compress` and `toText` agree on the datum denoted by the text. -/
 def compressAgreesWithToText (text : String) : Bool :=
   match JsonLib.Json.parse text with
-  | .ok j => compress j == j.toText
+  | .ok j => JsonLib.Json.compress j == j.toText
   | .error _ => false
 
 #guard compressAgreesWithToText "null"
@@ -477,7 +477,8 @@ def compressAgreesWithToText (text : String) : Bool :=
 #guard compressAgreesWithToText "{\"z\":[1,2,3],\"a\":\"q\\\"\\\\\\n\\r\\t\"}"
 #guard compressAgreesWithToText "{\"m\":[true,false,null,-0.0,1e5,12345678901234567890]}"
 #guard compressAgreesWithToText "[\"\\u0001\\u001f\", \"\\ud83d\\ude00\", \"é\"]"
-#guard ((JsonLib.Json.parse "[1.500, {\"b\":1,\"a\":{\"x\":\"\\b\"}}]").map compress).toOption ==
+#guard ((JsonLib.Json.parse "[1.500, {\"b\":1,\"a\":{\"x\":\"\\b\"}}]").map
+    JsonLib.Json.compress).toOption ==
   some "[1.5,{\"a\":{\"x\":\"\\u0008\"},\"b\":1}]"
 
 end Verif

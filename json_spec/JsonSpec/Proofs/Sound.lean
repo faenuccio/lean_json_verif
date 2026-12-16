@@ -16,12 +16,16 @@ soundness proof needs and that the completeness proof (`JsonSpec.Proofs.Complete
 module
 
 public import JsonSpec.Checker.Decide
+public import JsonSpec.Proofs.Chars
+public import JsonSpec.Proofs.Number
 
 @[expose] public section
 
 namespace JsonSpec
 
 /-! ## Whitespace -/
+
+theorem Ws.nil : Ws [] := fun _ h => nomatch h
 
 theorem takeWs_append_skipWs (cs : List Char) : takeWs cs ++ skipWs cs = cs :=
   List.takeWhile_append_dropWhile

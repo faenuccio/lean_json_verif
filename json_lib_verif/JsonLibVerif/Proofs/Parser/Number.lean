@@ -51,11 +51,12 @@ contradictory hypotheses close.
 module
 
 public import JsonLibVerif.Proofs.Parsec.Rest
-public import JsonLibVerif.Definitions
+public import JsonLibVerif.Proofs.Definitions
 -- for the `#guard` checks, which run code at elaboration time
 meta import Batteries
 meta import JsonSpec
 meta import JsonLib
+meta import JsonLibVerif.Definitions
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
 import all Init.Data.Repr
@@ -338,19 +339,6 @@ theorem natMaybeZero_complete {ds rest₀ : List Char} (hne : ds ≠ [])
 
 /-! ### The number returned, in terms of the parts of the text -/
 
-/-- The text `ns` is a `number` production within the limits `L`, with the minus sign `neg`, the
-integer digits `int`, the fraction digits `frac` (`[]` if there is no fraction) and the signed
-exponent `exp` (`0` if there is none). It is the part of `JsonSpec.NumberText` that concerns the
-text (`numberText_iff`). -/
-inductive NumberParts (L : Limits) : List Char → Bool → List Char → List Char → Int → Prop
-  | mk (neg : Bool) (int fracPart frac expPart : List Char) (exp : Int)
-      (hint : IntText int)
-      (hfrac : (fracPart = [] ∧ frac = []) ∨ FracText fracPart frac)
-      (hexp : (expPart = [] ∧ exp = 0) ∨ ExpText expPart exp)
-      (hfracLimit : Limits.within L.maxFrac frac.length)
-      (hexpLimit : 0 ≤ exp → Limits.within L.maxExp exp.toNat) :
-      NumberParts L ((if neg then ['-'] else []) ++ int ++ fracPart ++ expPart) neg int frac exp
-
 theorem numberText_iff {L : Limits} {ns : List Char} {d : Decimal} :
     NumberText L ns d ↔ ∃ neg int frac exp, NumberParts L ns neg int frac exp ∧
       d = Decimal.ofParts neg int frac exp := by
@@ -360,19 +348,6 @@ theorem numberText_iff {L : Limits} {ns : List Char} {d : Decimal} :
       Decimal.eq_ofParts_iff.mpr hvalue⟩
   · rintro ⟨_, _, _, _, ⟨neg, int, fracPart, frac, expPart, exp, h₁, h₂, h₃, h₄, h₅⟩, rfl⟩
     exact .ofParts _ _ _ _ _ _ h₁ h₂ h₃ h₄ h₅
-
-/-- The `JsonLib.JsonNumber` that the parser returns for a number text with these parts. The
-mantissa is `±(digits of int followed by those of frac)` and the exponent `|frac|`, shifted by the
-exponent of the text: `e-X` increases the exponent by `X`; `e+X` with `X ≤ |frac|` decreases it by
-`X`; `e+X` with `X > |frac|` multiplies the mantissa by `10^(X − |frac|)` and makes the exponent `0`.
-So the digits are kept as they are written: `1.0` gives `⟨10, 1⟩`, and `1e3` gives `⟨1000, 0⟩`. -/
-def numberOfParts (neg : Bool) (int frac : List Char) (exp : Int) : JsonLib.JsonNumber :=
-  let n : Int := digitsVal (int ++ frac)
-  let m : Int := if neg then -n else n
-  let f := frac.length
-  if exp ≤ 0 then ⟨m, f + (-exp).toNat⟩
-  else if exp.toNat ≤ f then ⟨m, f - exp.toNat⟩
-  else ⟨m * (10 : Int) ^ (exp.toNat - f), 0⟩
 
 /-- The number returned denotes what the text denotes. -/
 theorem toDecimal_numberOfParts (neg : Bool) (int frac : List Char) (exp : Int) :

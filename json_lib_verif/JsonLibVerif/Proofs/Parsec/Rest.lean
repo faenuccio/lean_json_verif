@@ -34,7 +34,7 @@ shape, for use in manual proofs; they are not registered.
 module
 
 public import JsonLibVerif.Proofs.Parsec.WP
-public import JsonSpec.Spec.Grammar
+public import JsonSpec.Checker.Instances
 import all Std.Internal.Parsec.String
 import all Std.Internal.Parsec.Basic
 import all Init.Data.Repr

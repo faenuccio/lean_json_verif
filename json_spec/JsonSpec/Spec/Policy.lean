@@ -39,10 +39,6 @@ distinguishes the third from 0. The numbers on which the RFC expects agreement a
 
 A content is refused when any part of it is, also when that part belongs to a member that would not be
 kept.
-
-**What has to be read.** This file to its end, with `characters` of `JsonSpec.Spec.Utf16`, and `Value` and
-`names` of `JsonSpec.Value`; and, for what a text says, `JsonText` of `JsonSpec.Spec.Grammar` with what is
-named there.
 -/
 module
 

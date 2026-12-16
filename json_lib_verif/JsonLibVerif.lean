@@ -4,16 +4,18 @@ specification `JsonSpec`. The proofs were first developed for Lean core's `Lean.
 (on a patched toolchain, branch `core`); `JsonLib` declares the same functions with the same
 bodies, using `partial_fixpoint` and well-founded recursion so that they have defining equations.
 
-Everything in this package is imported here. The specification itself, with the proofs about its
+The theorems are in `JsonLibVerif.Theorems`, the definitions in which they are stated in
+`JsonLibVerif.Definitions`, and the proofs in `JsonLibVerif.Proofs.*`. Everything in this package is
+imported here. The specification itself, with the proofs about its
 checker and the corpus theorems, is the separate package `JsonSpec` (directory `json_spec`).
 The Lean namespaces are `Verif` (the theorems about the library) and `Examples`; a few lemmas
 about the grammar that the parser proofs need are added to the namespace `JsonSpec`.
 -/
 module
 
-public import JsonLibVerif.Basic
 public import JsonLib.TreeMapWf
 public import JsonLibVerif.Definitions
+public import JsonLibVerif.Proofs.Definitions
 public import JsonLibVerif.Proofs.Parsec.WP
 public import JsonLibVerif.Proofs.Parsec.Rest
 public import JsonLibVerif.Proofs.Parser.Number
