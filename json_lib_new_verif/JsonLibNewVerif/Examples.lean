@@ -1,7 +1,8 @@
 /-
 # Examples
 
-Small inputs, for the functions that have no theorem yet, and for the readers of `ExampleReader.lean`.
+Small inputs, for the functions that have no theorem yet, and for the readers of `ExampleReader.lean` and
+`ExampleTypes.lean`.
 -/
 module
 
@@ -9,6 +10,8 @@ public import JsonLibNew
 public meta import JsonLibNew
 public import JsonLibNewVerif.ExampleReader
 public meta import JsonLibNewVerif.ExampleReader
+public import JsonLibNewVerif.ExampleTypes
+public meta import JsonLibNewVerif.ExampleTypes
 
 public meta section
 
@@ -97,28 +100,7 @@ structure Server where
   port : Nat := 80
   tags : Array String := #[]
   note : Option String
-  deriving DecidableEq
-
-/-- The entries of the values of the fields, 0 for those not found: what deriving is to generate. -/
-structure Server.Slots where
-  host : Nat := 0
-  port : Nat := 0
-  tags : Nat := 0
-  note : Nat := 0
-
-instance : FromJson Server where
-  read n := do
-    let s ← n.foldMembers (fun (s : Server.Slots) k v => do
-      if k.is "host" then return { s with host := ← k.choose s.host v }
-      else if k.is "port" then return { s with port := ← k.choose s.port v }
-      else if k.is "tags" then return { s with tags := ← k.choose s.tags v }
-      else if k.is "note" then return { s with note := ← k.choose s.note v }
-      else return s) {}
-    return {
-      host := ← n.fieldAt String "host" s.host
-      port := ← n.fieldAt Nat "port" s.port (some 80)
-      tags := ← n.fieldAt (Array String) "tags" s.tags (some #[])
-      note := ← n.fieldAt (Option String) "note" s.note }
+  deriving FromJson
 
 def servers (s : String) (z : Option Nat := none) : String :=
   match fromString? (Array Server) s {} z with
@@ -165,6 +147,113 @@ def twoWays (s : String) (r : RepeatedNames := .keepLast) : String × Bool :=
 #guard twoWays "{\"port\":81,\"host\":\"a\",\"port\":82}" .reject = ("line 1, column 23: repeated name \"port\"", true)
 #guard twoWays "{\"port\":\"b\",\"host\":1}" = ("host: expected string, found number", true)
 #guard twoWays "[]" = ("expected object, found array", true)
+
+/-! ## Derived readers: the types of `ExampleTypes.lean` -/
+
+open ExampleTypes
+
+deriving instance Repr for NoField, NoFieldStrict, Single, Inner, Defaults, Named, Known, Pair, Labelled, Color,
+  Outcome, OnlyArguments, Person, Expr, Around, Rose, Wide20, Wide50
+
+/-- The data read from `s`, in short form, or the error. -/
+def read (α : Type) [FromJson α] [Repr α] (s : String) (o : ReadOptions := {}) : String :=
+  match fromString? α s o with
+  | .ok x => ((((reprPrec x 0).pretty 100000).replace "JsonLib.ExampleTypes." "").replace "\n" " ").replace "  " " "
+  | .error e => toString e
+
+#guard read NoField "{\"a\":1}" = "{ }"
+#guard read NoField "[]" = "expected object, found array"
+#guard read NoFieldStrict "{}" = "{ }"
+#guard read NoFieldStrict "{\"a\":1}" = "unknown field \"a\""
+#guard read Single "{\"b\":[],\"a\":1}" = "{ a := 1 }"
+#guard read Single "{\"b\":1}" = "missing field \"a\""
+#guard read Inner "{\"one\":{\"a\":1},\"ones\":[[\"x\",{\"a\":2}]],\"no\":{}}" =
+  "{ one := { a := 1 }, ones := #[(\"x\", { a := 2 })], no := some { } }"
+#guard read Inner "{\"one\":{\"a\":1},\"ones\":[[\"x\",{\"a\":2}],[\"y\",{\"a\":\"z\"}]]}" =
+  "ones[1][1].a: expected number, found string"
+
+-- defaults that depend on other fields, and inherited fields
+#guard read Defaults "{}" = "{ c := 3, a := 1, b := 2 }"
+#guard read Defaults "{\"a\":5}" = "{ c := 7, a := 5, b := 6 }"
+#guard read Defaults "{\"b\":5}" = "{ c := 6, a := 1, b := 5 }"
+#guard (fromString? Both "{\"z\":1}").toOption.map (fun b => (b.x, b.y, b.z, b.w)) = some (2, 3, 1, 3)
+#guard (fromString? Both "{\"z\":1,\"X\":7,\"w\":4,\"x\":0}").toOption.map (fun b => (b.x, b.y, b.z, b.w)) = some (7, 4, 1, 4)
+
+-- other names in JSON, escaped or not in the text
+#guard read Named "{\"type\":\"t\",\"a\\\"b\\\\\\u00e9\\n\":1,\"\":2,\"large\":true,\"kind\":0}" =
+  "{ kind := \"t\", quoted := 1, empty := 2, large? := true }"
+#guard read Named "{\"t\\u0079pe\":\"t\"}" = "{ kind := \"t\", quoted := 0, empty := 0, large? := false }"
+#guard read Named "{\"kind\":\"t\"}" = "missing field \"type\""
+
+-- `@[json_strict]`; a lone surrogate is equal to no string, unless it is replaced
+#guard read Known "{\"a\":1,\"\uFFFD\":2}" = "{ a := 1, b := 2 }"
+#guard read Known "{\"a\":1,\"c\":{}}" = "unknown field \"c\""
+#guard read Known "{\"a\":1,\"\\ud800\":2}" = "unknown field \"\uFFFD\""
+#guard read Known "{\"a\":1,\"\\ud800\":2}" { loneSurrogates := .replace } = "{ a := 1, b := 2 }"
+#guard read Single "{\"a\":1,\"\\ud800\":2}" = "{ a := 1 }"
+
+-- parameters
+#guard read (Pair Nat (Pair Bool String)) "{\"fst\":1,\"snd\":{\"fst\":true}}" =
+  "{ fst := 1, snd := some { fst := true, snd := none, size := 2 }, size := 2 }"
+#guard read (Labelled 7 String) "{\"value\":\"a\"}" = "{ label := 7, value := \"a\" }"
+
+-- repeated names
+def twice := "{\"a\":1,\"a\":2}"
+#guard read Single twice = "{ a := 2 }"
+#guard read Single twice { repeatedNames := .keepFirst } = "{ a := 1 }"
+#guard read Single twice { repeatedNames := .keepAll } = "repeated name \"a\""
+#guard read Single twice { repeatedNames := .reject } = "line 1, column 8: repeated name \"a\""
+#guard read Single "{\"a\":\"x\",\"a\":2}" = "{ a := 2 }"
+#guard read Single "{\"b\":1,\"b\":2,\"a\":3}" { repeatedNames := .keepAll } = "{ a := 3 }"
+#guard read (Outcome Nat) "{\"later\":1,\"later\":2}" = "Outcome.later (some 2)"
+#guard read (Outcome Nat) "{\"later\":1,\"later\":2}" { repeatedNames := .keepAll } = "repeated name \"later\""
+
+-- constructors
+#guard read Color "\"gr\\u0065en\"" = "Color.green"
+#guard read Color "\"grey\"" = "unknown constructor \"grey\", expected one of red, green, blue"
+#guard read Color "{\"red\":[]}" = "expected string, found object"
+#guard read (Outcome Nat) "\"\\n\"" = "Outcome.none"
+#guard read (Outcome Nat) "{\"Ok\":{\"the value\":3}}" = "Outcome.ok 3 1"
+#guard read (Outcome Nat) "{\"error\":[\"a\",2]}" = "Outcome.error \"a\" 2"
+#guard read (Outcome Nat) "{\"error\":[\"a\"]}" = "error: expected 2 elements, found 1"
+#guard read (Outcome Nat) "{\"error\":[\"a\",\"b\"]}" = "error[1]: expected number, found string"
+#guard read (Outcome Nat) "{\"later\":null}" = "Outcome.later none"
+#guard read (Outcome Nat) "{\"Ok\":{\"the value\":3},\"later\":null}" = "expected an object with one name"
+#guard read (Outcome Nat) "{}" = "expected an object with one name"
+#guard read (Outcome Nat) "{\"ok\":1}" = "unknown constructor \"ok\", expected one of Ok, error, later"
+#guard read (Outcome Nat) "1" = "expected string or object, found number"
+#guard read OnlyArguments "{\"a\":{\"n\":1,\"m\":2}}" = "a: unknown field \"m\""
+#guard read OnlyArguments "{\"b\":1}" = "OnlyArguments.b 1"
+#guard read OnlyArguments "\"a\"" = "expected object, found string"
+
+-- recursive types
+#guard read Person "{\"name\":\"a\",\"boss\":{\"name\":\"b\",\"boss\":null},\"team\":[[\"x\",{\"name\":\"c\"}]]}" =
+  "{ name := \"a\", boss := some { name := \"b\", boss := none, team := [] }, \
+  team := [(\"x\", { name := \"c\", boss := none, team := [] })] }"
+#guard read Person "{\"name\":\"a\",\"team\":[[\"x\",{\"name\":\"c\",\"boss\":{}}]]}" = "team[0][1].boss: missing field \"name\""
+#guard read Expr "{\"add\":[{\"neg\":{\"lit\":1}},{\"call\":{\"f\":\"g\",\"args\":[\"zero\"]}}]}" =
+  "Expr.add (Expr.neg (Expr.lit 1)) (Expr.call \"g\" #[Expr.zero])"
+#guard read Expr "{\"add\":[\"zero\",{\"neg\":{\"lit\":-1}}]}" = "add[1].neg.lit: not a value of type Nat"
+#guard read Around "{\"result\":{\"Ok\":{\"the value\":{\"pair\":{\"p\":{\"fst\":\"stop\"}}}}}}" =
+  "Around.result (Outcome.ok (Around.pair { fst := Around.stop, snd := none, size := 2 }) 1)"
+#guard read (Rose Nat) "{\"rose\":{\"value\":1,\"children\":[{\"rose\":{\"value\":2,\"children\":[]}}]}}" =
+  "Rose.rose 1 [Rose.rose 2 []]"
+#guard (fromString? Expr (String.join (List.replicate 1000 "{\"neg\":") ++ "\"zero\"" ++ "".pushn '}' 1000)).isOk
+
+-- private parts
+#guard (hidden "{\"a\":1}").toOption = some (1, none)
+#guard (fromString? HiddenMaker "{\"a\":4}").toOption.map (·.value) = some 4
+#guard (fromString? HiddenField "{\"b\":4}").toOption.map (·.sum) = some 7
+#guard (fromString? HiddenConstructor "{\"node\":{\"c\":[\"leaf\"],\"v\":{\"a\":1}}}").isOk
+
+-- many fields
+/-- An object for `Wide20` or `Wide50`, the fields in reverse order. -/
+def wide (n : Nat) : String :=
+  "{" ++ ",".intercalate ((List.range n).reverse.map fun i => s!"\"f{i}\":{#[toString i, "0", "\"s\"", "true", "[1]"][i % 5]!}") ++ "}"
+#guard (fromString? Wide20 (wide 20)).toOption.map (fun w => (w.f0, w.f15, w.f16, w.f19)) = some (0, 15, 0, #[1])
+#guard (fromString? Wide50 (wide 50)).toOption.map (fun w => (w.f0, w.f45, w.f47, w.f49)) = some (0, 45, some "s", #[1])
+#guard read Wide50 (wide 49) = read Wide50 ((wide 49).replace "\"f1\":0," "\"f1\":0,\"f49\":[],")
+#guard read Wide50 (wide 45) = "missing field \"f45\""
 
 /-! ## Writing -/
 

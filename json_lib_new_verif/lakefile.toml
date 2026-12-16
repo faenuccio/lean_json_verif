@@ -16,5 +16,7 @@ name = "JsonLibNew"
 path = "../json_lib_new"
 
 # The proofs about `JsonLibNew` against the specification `JsonSpec`.
+# `ExamplePlain` is not a module, so that no module can import it.
 [[lean_lib]]
 name = "JsonLibNewVerif"
+roots = ["JsonLibNewVerif", "JsonLibNewVerif.ExamplePlain"]

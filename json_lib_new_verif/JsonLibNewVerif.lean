@@ -21,7 +21,11 @@ public import JsonLibNewVerif.Source
 public import JsonLibNewVerif.Locate
 public import JsonLibNewVerif.Kinds
 public import JsonLibNewVerif.Fields
+public import JsonLibNewVerif.Variants
+public import JsonLibNewVerif.Monotone
+public import JsonLibNewVerif.Deriving
 public import JsonLibNewVerif.ExampleReader
+public import JsonLibNewVerif.ExampleTypes
 public import JsonLibNewVerif.Shape
 public import JsonLibNewVerif.Access
 public import JsonLibNewVerif.Digits

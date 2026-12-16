@@ -1,14 +1,14 @@
 /-
-# Example: readers for a structure, with proofs
+# Example: readers written by hand and derived, with proofs
 
-`Server` has a required field, a field with a default, and an `Option`. Its reader asks for each field by itself; that of
-`FastServer`, the same data, goes through the members once, as deriving is to do. Both have the same `Means`, and for
-each the proofs are one step per field. At the end: what is right for some objects, with a name missing or repeated. The
-readers are run on such texts in `Examples.lean`.
+`Server` has a required field, a field with a default, and an `Option`. Its reader is written by hand and asks for each
+field by itself; the proofs are one step per field. `FastServer`, the same data, has a derived reader, which goes through the
+members once, and derived proofs. The same data are right for both. Then: what deriving generates for inductive types. At the
+end: what is right for some objects, with a name missing or repeated. The readers are run on such texts in `Examples.lean`.
 -/
 module
 
-public import JsonLibNewVerif.Fields
+public import JsonLibNewVerif.Deriving
 
 public section
 
@@ -24,7 +24,7 @@ structure Server where
 
 /-- What is right for a `Server`: the conjunction over its fields. -/
 @[expose] def Server.Right (o : ReadOptions) (z : Option Nat) (c : Content) (s : Server) : Prop :=
-  MeansField o z c "host" none s.host ∧ MeansField o z c "port" (some 80) s.port ∧ MeansField o z c "note" (some none) s.note
+  MeansField o z c "host" absent s.host ∧ MeansField o z c "port" (some 80) s.port ∧ MeansField o z c "note" absent s.note
 
 /-! ## Each field by itself -/
 
@@ -32,117 +32,85 @@ instance : FromJson Server where
   read n := do
     return {
       host := ← n.field String "host"
-      port := ← n.fieldOr Nat "port" (some 80)
+      port := ← n.field Nat "port" (some 80)
       note := ← n.field (Option String) "note" }
 
-instance : FromJsonSpec Server where
-  Means := Server.Right
-  reads_ok {_ _ _} h {_ _} hx := by
+instance : JsonMeans Server := ⟨Server.Right, none⟩
+
+instance {b : Nat} : FromJsonSpecBelow b Server where
+  reads_ok {_ _ _} h _ {_ _} hx := by
     obtain ⟨_, h1, hx⟩ := bind_ok.1 hx
     obtain ⟨_, h2, hx⟩ := bind_ok.1 hx
     obtain ⟨_, h3, hx⟩ := bind_ok.1 hx
     cases pure_ok.1 hx
-    exact ⟨h.field_ok h1, h.fieldOr_ok h2, h.field_ok h3⟩
-  reads_exists {_ _ _} h {_} := by
+    exact ⟨h.field_ok h1, h.field_ok h2, h.field_ok h3⟩
+  reads_exists {_ _ _} h _ {_} := by
     rintro ⟨s, h1, h2, h3⟩
-    obtain ⟨_, h1⟩ := h.field_exists h1
-    obtain ⟨_, h2⟩ := h.fieldOr_exists h2
-    obtain ⟨_, h3⟩ := h.field_exists h3
+    obtain ⟨_, h1⟩ := h.field_exists (default? := none) h1
+    obtain ⟨_, h2⟩ := h.field_exists (default? := some 80) h2
+    obtain ⟨_, h3⟩ := h.field_exists (default? := none) h3
     exact ⟨_, bind_ok.2 ⟨_, h1, bind_ok.2 ⟨_, h2, bind_ok.2 ⟨_, h3, pure_ok.2 rfl⟩⟩⟩⟩
 
-instance : FromJsonErrors Server where
-  read_error {_ _ _} h hn {_ _} he := by
+instance {b : Nat} : FromJsonErrorsBelow b Server where
+  read_error {_ _ _} h _ hn {_ _} he := by
     rcases bind_error.1 he with he | ⟨_, _, he⟩
     · exact h.field_holds hn he
     rcases bind_error.1 he with he | ⟨_, _, he⟩
-    · exact h.fieldOr_holds hn he
+    · exact h.field_holds hn he
     rcases bind_error.1 he with he | ⟨_, _, he⟩
     · exact h.field_holds hn he
     exact (pure_error.1 he).elim
 
-/-! ## One pass -/
+/-! ## Derived
 
-/-- The same data, for the second reader. -/
+In a section with `@[expose]` other modules, too, can unfold what is generated. -/
+
+@[expose] section
+
+/-- The same data, for the derived reader. -/
 structure FastServer extends Server
+  deriving FromJson, FromJsonSpec, FromJsonErrors
 
-/-- The entries of the values of the fields, 0 for those not found. -/
-structure Found where
-  host : Nat := 0
-  port : Nat := 0
-  note : Nat := 0
+/-- The definition that `FromJsonSpec` generates for a structure. -/
+theorem fastServer_right {o : ReadOptions} {z : Option Nat} {c : Content} {s : FastServer} :
+    FastServer.Right o z c s =
+      (MeansField o z c "host" absent s.host ∧ MeansField o z c "port" (some 80) s.port ∧
+        MeansField o z c "note" absent s.note) := rfl
 
-/-- What the pass does with one member. -/
-@[expose] def step {d : Doc} (s : Found) (k v : d.Node) : Except d.Error Found := do
-  if k.is "host" then return { s with host := ← k.choose s.host v }
-  else if k.is "port" then return { s with port := ← k.choose s.port v }
-  else if k.is "note" then return { s with note := ← k.choose s.note v }
-  else return s
+/-- The same data are right for the two readers. -/
+theorem fastServer_iff {o : ReadOptions} {z : Option Nat} {c : Content} {s : FastServer} :
+    Means o z c s ↔ Means o z c s.toServer := Iff.rfl
 
-/-- The names of the fields, each with its place in `Found`. -/
-@[expose] def fields : List (String × (Found → Nat)) := [("host", (·.host)), ("port", (·.port)), ("note", (·.note))]
+inductive Shape where
+  | empty
+  | circle (radius : Nat) (label : Option String)
+  | square : Nat → Shape
+  | box : Nat → Nat → Shape
+  deriving FromJson, FromJsonSpec, FromJsonErrors
 
-instance : FromJson FastServer where
-  read n := do
-    let s ← n.foldMembers step {}
-    return {
-      host := ← n.fieldAt String "host" s.host
-      port := ← n.fieldAt Nat "port" s.port (some 80)
-      note := ← n.fieldAt (Option String) "note" s.note }
+/-- The definition that `FromJsonSpec` generates for an inductive type: `"empty"`, `{"circle": {"radius": 1, "label": "a"}}`,
+`{"square": 1}`, `{"box": [1, 2]}`. -/
+theorem shape_right {o : ReadOptions} {z : Option Nat} {c : Content} {s : Shape} :
+    Shape.Right o z c s = match s with
+      | .empty => Means o z c "empty"
+      | .circle r l => ∃ c', o.Tagged c "circle" c' ∧ MeansField o z c' "radius" absent r ∧ MeansField o z c' "label" absent l
+      | .square a => ∃ c', o.Tagged c "square" c' ∧ Means o z c' a
+      | .box a b => ∃ c', o.Tagged c "box" c' ∧ MeansItem o z c' 2 0 a ∧ MeansItem o z c' 2 1 b := rfl
 
-/-- For a member with the name of a field, `step` changes the entry of this field as `choose` says, and no other. -/
-theorem slots {d : Doc} : Slots fields (step (d := d)) where
-  ok {s s' k v} one h p hp := by
-    have h1 := one "host" "port"; have h2 := one "host" "note"; have h3 := one "port" "note"
-    simp only [fields, List.mem_cons, List.not_mem_nil, or_false] at hp
-    simp only [step, bind, Except.bind, pure, Except.pure] at h
-    rcases hp with rfl | rfl | rfl <;> simp only [pick] <;> grind
-  error {s k v e} h := by
-    simp only [fields, List.mem_cons, List.not_mem_nil, or_false, exists_eq_or_imp, exists_eq_left, pick]
-    simp only [step, bind, Except.bind, pure, Except.pure] at h
-    grind
+inductive Tree where
+  | leaf
+  | node (value : Nat) (children : List Tree)
+  deriving FromJson, FromJsonSpec, FromJsonErrors
 
-/-- At the start no field is found. -/
-theorem start : ∀ p ∈ fields, p.2 {} = 0 := by simp [fields]
+/-- What is right for a recursive type satisfies this equation; it is defined as the least relation that does. -/
+theorem tree_right {o : ReadOptions} {z : Option Nat} {c : Content} {t : Tree} :
+    Tree.Right o z c t = match t with
+      | .leaf => Means o z c "leaf"
+      | .node v ts => ∃ c', o.Tagged c "node" c' ∧ MeansField o z c' "value" absent v ∧
+          MeansField o z c' "children" absent ts := by
+  rw [Tree.Right.eq_def]
 
-/-- After the pass, the entries are those of the members that `get?` gives. -/
-theorem found {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {s : Found} (hs : n.foldMembers step {} = .ok s) :
-    n.get? "host" = .ok (ofEntry d s.host) ∧ n.get? "port" = .ok (ofEntry d s.port) ∧
-      n.get? "note" = .ok (ofEntry d s.note) := by
-  simpa [fields] using slots.get? h start hs
-
-instance : FromJsonSpec FastServer where
-  Means o z c s := s.toServer.Right o z c
-  reads_ok {_ _ _} h {_ _} hx := by
-    obtain ⟨_, h0, hx⟩ := bind_ok.1 hx
-    obtain ⟨g1, g2, g3⟩ := found h h0
-    obtain ⟨_, h1, hx⟩ := bind_ok.1 hx
-    obtain ⟨_, h2, hx⟩ := bind_ok.1 hx
-    obtain ⟨_, h3, hx⟩ := bind_ok.1 hx
-    cases pure_ok.1 hx
-    exact ⟨h.fieldAt_ok g1 h1, h.fieldAt_ok g2 h2, h.fieldAt_ok g3 h3⟩
-  reads_exists {_ _ _} h {_} := by
-    rintro ⟨s, h1, h2, h3⟩
-    obtain ⟨_, rfl⟩ := h1.isObject
-    obtain ⟨_, h0⟩ := slots.exists_ok h start
-      (by simpa [fields] using ⟨h.get?_of_means h1, h.get?_of_means h2, h.get?_of_means h3⟩)
-    obtain ⟨g1, g2, g3⟩ := found h h0
-    obtain ⟨_, h1⟩ := h.fieldAt_exists g1 h1
-    obtain ⟨_, h2⟩ := h.fieldAt_exists g2 h2
-    obtain ⟨_, h3⟩ := h.fieldAt_exists g3 h3
-    exact ⟨_, bind_ok.2 ⟨_, h0, bind_ok.2 ⟨_, h1, bind_ok.2 ⟨_, h2, bind_ok.2 ⟨_, h3, pure_ok.2 rfl⟩⟩⟩⟩⟩
-
-instance : FromJsonErrors FastServer where
-  read_error {_ _ _} h hn {_ _} he := by
-    rcases bind_error.1 he with he | ⟨_, h0, he⟩
-    · exact slots.holds h hn start he
-    obtain ⟨g1, g2, g3⟩ := found h h0
-    rcases bind_error.1 he with he | ⟨_, _, he⟩
-    · exact h.fieldAt_holds hn g1 he
-    rcases bind_error.1 he with he | ⟨_, _, he⟩
-    · exact h.fieldAt_holds hn g2 he
-    rcases bind_error.1 he with he | ⟨_, _, he⟩
-    · exact h.fieldAt_holds hn g3 he
-    exact (pure_error.1 he).elim
+end
 
 /-! ## What is right, on examples -/
 
@@ -186,7 +154,7 @@ theorem means_num {o : ReadOptions} {z : Option Nat} {k x : Nat} {h} : Means o z
   norm_cast
 
 /-- `{"host": "a", "x": null}`: the port has its default, the note is `none`, and the member `x` plays no role. -/
-theorem absent (o : ReadOptions) (z : Option Nat) (s : Server) :
+theorem port_absent (o : ReadOptions) (z : Option Nat) (s : Server) :
     Server.Right o z (.object [mem "host" (str "a"), mem "x" .null]) s ↔ s = ⟨"a", 80, none⟩ := by
   obtain ⟨r, l, _, _⟩ := o
   cases s; cases r <;>
