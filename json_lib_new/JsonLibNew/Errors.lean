@@ -1,0 +1,147 @@
+/-
+# Errors
+
+`ParseError`: the text is not JSON, is over a limit, or is refused by an option. `DecodeError`: a value is
+not what was asked for.
+-/
+module
+
+public import JsonLibNew.Internal.Machine
+public import JsonLibNew.Types
+
+@[expose] public section
+
+namespace JsonLib
+
+structure Position where
+  /-- in bytes, from 0 -/
+  offset : Nat
+  /-- from 1 -/
+  line : Nat
+  /-- in characters, from 1 -/
+  column : Nat
+  deriving DecidableEq, Repr
+
+export Internal (Expected)
+
+inductive LimitKind where
+  | bytes | depth | digits | stringLength
+  deriving DecidableEq, Repr
+
+inductive ParseError.Kind where
+  /-- `found` is the byte at the position, `none` at the end of the text -/
+  | unexpected (expected : Expected) (found : Option UInt8)
+  | controlCharacter (found : UInt8)
+  | invalidUtf8
+  | overLimit (which : LimitKind) (bound : Nat)
+  /-- A lone surrogate in the name is shown as U+FFFD. -/
+  | repeatedName (name : String)
+  | loneSurrogate (unit : UInt16)
+  deriving DecidableEq, Repr
+
+structure ParseError where
+  pos : Position
+  kind : ParseError.Kind
+  deriving DecidableEq, Repr
+
+inductive PathSegment where
+  | name (k : String)
+  | index (i : Nat)
+  deriving DecidableEq, Repr
+
+inductive DecodeError.Kind where
+  | wrongType (expected : String) (found : JsonKind)
+  | missingField (name : String)
+  | unknownField (name : String)
+  /-- 1.5 as `Nat`, 300 as `UInt8` -/
+  | outOfRange (type : String)
+  /-- an integer, but over the bound `maxZeros` -/
+  | tooManyZeros (bound : Nat)
+  | unknownConstructor (found : String) (expected : Array String)
+  | wrongLength (expected found : Nat)
+  /-- only after parsing with `keepAll` -/
+  | repeatedName (name : String)
+  /-- only after parsing with `onAccess` -/
+  | loneSurrogate
+  | custom (message : String)
+  deriving DecidableEq, Repr
+
+structure DecodeError where
+  /-- from the root -/
+  path : Array PathSegment := #[]
+  /-- of the value at fault -/
+  pos : Option Position := none
+  kind : DecodeError.Kind
+  deriving DecidableEq, Repr
+
+inductive ReadError where
+  | parse (e : ParseError)
+  | decode (e : DecodeError)
+  deriving DecidableEq, Repr
+
+/-! ## As text -/
+
+def JsonKind.describe : JsonKind → String
+  | .null => "null" | .bool => "Boolean" | .number => "number" | .string => "string"
+  | .array => "array" | .object => "object"
+
+def describeExpected : Expected → String
+  | .value => "a value"
+  | .valueOrBracket => "a value or ']'"
+  | .nameOrBrace => "a name or '}'"
+  | .name => "a name"
+  | .colon => "':'"
+  | .commaOrBracket => "',' or ']'"
+  | .commaOrBrace => "',' or '}'"
+  | .digit => "a digit"
+  | .hexDigit => "a hexadecimal digit"
+  | .escape => "an escape"
+  | .literal => "'null', 'true' or 'false'"
+  | .stringEnd => "the rest of a string"
+  | .endOfInput => "the end of the text"
+
+def LimitKind.describe : LimitKind → String
+  | .bytes => "bytes" | .depth => "levels of nesting" | .digits => "digits in a number"
+  | .stringLength => "UTF-16 code units in a string"
+
+/-- A byte for a reader: printable ASCII as it is, others by number. -/
+def describeByte (b : UInt8) : String :=
+  if 0x20 ≤ b ∧ b < 0x7F then s!"'{Char.ofUInt8 b}'" else s!"byte {b.toNat}"
+
+def ParseError.Kind.describe : ParseError.Kind → String
+  | .unexpected e (some b) => s!"expected {describeExpected e}, found {describeByte b}"
+  | .unexpected e none => s!"expected {describeExpected e}, found the end of the text"
+  | .controlCharacter b => s!"control character in a string ({describeByte b})"
+  | .invalidUtf8 => "invalid UTF-8"
+  | .overLimit k n => s!"more than {n} {k.describe}"
+  | .repeatedName k => s!"repeated name {k.quote}"
+  | .loneSurrogate u => s!"lone surrogate (code unit {u.toNat})"
+
+instance : ToString ParseError where
+  toString e := s!"line {e.pos.line}, column {e.pos.column}: {e.kind.describe}"
+
+def DecodeError.Kind.describe : DecodeError.Kind → String
+  | .wrongType e f => s!"expected {e}, found {f.describe}"
+  | .missingField k => s!"missing field {k.quote}"
+  | .unknownField k => s!"unknown field {k.quote}"
+  | .outOfRange t => s!"not a value of type {t}"
+  | .tooManyZeros b => s!"more than {b} zeros to write out"
+  | .unknownConstructor f e => s!"unknown constructor {f.quote}, expected one of {", ".intercalate e.toList}"
+  | .wrongLength e f => s!"expected {e} elements, found {f}"
+  | .repeatedName k => s!"repeated name {k.quote}"
+  | .loneSurrogate => "lone surrogate"
+  | .custom m => m
+
+/-- `servers[2].port` -/
+def describePath (path : Array PathSegment) : String :=
+  path.foldl (init := "") fun s p => match p with
+    | .name k => if s.isEmpty then k else s ++ "." ++ k
+    | .index i => s ++ "[" ++ toString i ++ "]"
+
+instance : ToString DecodeError where
+  toString e := if e.path.isEmpty then e.kind.describe else describePath e.path ++ ": " ++ e.kind.describe
+
+instance : ToString ReadError where
+  toString | .parse e => toString e | .decode e => toString e
+
+end JsonLib

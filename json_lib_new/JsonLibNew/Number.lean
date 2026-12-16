@@ -33,6 +33,39 @@ inductive ConvertError where
 
 namespace JsonNumber
 
+def zero : JsonNumber := ⟨false, 0, 0, .inr ⟨rfl, rfl, rfl⟩⟩
+instance : Inhabited JsonNumber := ⟨zero⟩
+
+/-- Drop the final zeros one by one. -/
+def stripOne (neg : Bool) (c : Nat) (x : Int) (h : c ≠ 0) : JsonNumber :=
+  if h' : c % 10 ≠ 0 then ⟨neg, c, x, .inl h'⟩ else stripOne neg (c / 10) (x + 1) (by omega)
+termination_by c
+
+/-- Drop `2^k` zeros, then `2^(k-1)`, …, then 1, each if there are as many. -/
+def stripPowers (c : Nat) (x : Int) : Nat → Nat × Int
+  | 0 => if c % 10 = 0 then (c / 10, x + 1) else (c, x)
+  | k + 1 =>
+    let p := 10 ^ 2 ^ (k + 1)
+    if c % p = 0 then stripPowers (c / p) (x + (2 ^ (k + 1) : Nat)) k else stripPowers c x k
+
+/-- `make` for a coefficient that ends in the digit 0. -/
+def makeSlow (neg : Bool) (c : Nat) (x : Int) : JsonNumber :=
+  if c = 0 then zero
+  else
+    let (c, x) := stripPowers c x c.log2.log2
+    if h : c ≠ 0 then stripOne neg c x h else zero
+
+/-- The number `±c · 10^x`. -/
+@[inline] def make (neg : Bool) (c : Nat) (x : Int) : JsonNumber :=
+  if h : c % 10 ≠ 0 then ⟨neg, c, x, .inl h⟩ else makeSlow neg c x
+
+def ofInt (i : Int) : JsonNumber := make (decide (i < 0)) i.natAbs 0
+
+/-- The nearest floating-point number. -/
+def toFloat (n : JsonNumber) : Float :=
+  let x := Float.ofScientific n.coeff (decide (n.exp < 0)) n.exp.natAbs
+  if n.neg then -x else x
+
 /-- The coefficient with its sign. -/
 def signed (n : JsonNumber) : Int := if n.neg then -n.coeff else n.coeff
 

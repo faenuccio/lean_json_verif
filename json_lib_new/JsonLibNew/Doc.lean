@@ -1,0 +1,397 @@
+/-
+# Documents
+
+`Doc.parse` checks a text and writes its index; the values are computed from text and index when they are
+asked for. Entries of the index are described in `JsonLibNew.Internal.Machine`; that they describe what
+the text says is `index_entry` in `JsonLibNewVerif`.
+-/
+module
+
+public import JsonLibNew.Internal.Index
+public import JsonLibNew.Internal.Digits
+public import JsonLibNew.Errors
+public import JsonLibNew.Options
+public import Std.Data.TreeSet
+
+@[expose] public section
+
+namespace JsonLib
+
+universe u
+
+open Internal
+
+/-- A text that has been read: its bytes, without a byte order mark that was skipped, and the index of its
+values. -/
+structure Doc where
+  bytes : ByteArray
+  index : Array Nat
+  options : ReadOptions
+  /-- The number of bytes before `bytes` in the input: 3 if a byte order mark was skipped, or 0. -/
+  offset : Nat
+  small : bytes.size < USize.size
+  valid : Internal.index bytes = some index
+
+/-- A value or a name inside `d`: the position of its entry in the index. At run time a number. -/
+structure Doc.Node (d : Doc) where
+  entry : Nat
+
+/-- An error at a node. Making one costs nothing; `locate` looks up path and position. -/
+structure Doc.Error (d : Doc) where
+  node : d.Node
+  kind : DecodeError.Kind
+
+/-- The result of a typed reader: a function of the bound `maxZeros`, which `do` passes on. -/
+def Doc.Decode (d : Doc) (α : Type u) : Type u := (maxZeros : Option Nat) → Except d.Error α
+
+@[always_inline] instance {d : Doc} : Monad d.Decode where
+  pure a _ := .ok a
+  bind x f z := match x z with | .ok a => f a z | .error e => .error e
+
+@[always_inline] instance {d : Doc} : MonadLift (Except d.Error) d.Decode := ⟨fun x _ => x⟩
+
+@[inline] def Doc.Decode.run {d : Doc} {α : Type u} (x : d.Decode α)
+    (maxZeros : Option Nat := some defaultMaxZeros) : Except d.Error α := x maxZeros
+
+namespace Internal
+
+/-! ## The index -/
+
+/-- The number at `p` in the index, 0 after the end. -/
+@[inline] def numAt (t : @& Array Nat) (p : Nat) : Nat := if h : p < t.size then t[p] else 0
+
+/-- The entry that follows the value at `p` and all that is in it. -/
+@[inline] def after (t : @& Array Nat) (p : Nat) : Nat :=
+  let k := numAt t p % 8
+  if k = kArray ∨ k = kObject then numAt t (p + 1) else p + 2
+
+@[inline] def kindOf (k : Nat) : JsonKind :=
+  if k = kNumber then .number else if k = kString then .string else if k = kArray then .array
+  else if k = kObject then .object else if k = kNull then .null else .bool
+
+/-! ## Positions in the text -/
+
+/-- Line and column of the byte `i`, reading from `j`. -/
+def positionFrom (a : @& ByteArray) (i j line column : Nat) : Nat × Nat :=
+  if h : j < a.size then
+    if j < i then
+      let b := a[j]
+      if b = 0x0A then positionFrom a i (j + 1) (line + 1) 1
+      else positionFrom a i (j + 1) line (if b &&& 0xC0 = 0x80 then column else column + 1)
+    else (line, column)
+  else (line, column)
+termination_by a.size - j
+
+def position (a : @& ByteArray) (offset i : Nat) : Position :=
+  let (line, column) := positionFrom a i 0 1 1
+  ⟨offset + i, line, column⟩
+
+/-! ## What the options refuse -/
+
+/-- A name as a key for comparison by code units: a name with a lone surrogate equals no `String`, so such
+names are compared among themselves, by their code units. -/
+structure NameSet where
+  strings : Std.TreeSet String := {}
+  others : Std.TreeSet (List Nat) := {}
+
+/-- The first entry from `p` to `stop` of a name that stands before it in the same object, whose names so
+far are `seen`. -/
+def repeatedName? (a : @& ByteArray) (replace : Bool) (t : @& Array Nat) (p stop : Nat) (seen : NameSet) :
+    Option Nat :=
+  if _ : p < stop ∧ p < t.size then
+    let i := (numAt t p / 8 + 1).toUSize
+    let v := numAt t (p + 1)
+    let q := after t (p + 2)
+    let step (seen : NameSet) : Option Nat :=
+      if _ : p < q then repeatedName? a replace t q stop seen else none
+    match string? a replace i v with
+    | some s => if s ∈ seen.strings then some p else step { seen with strings := seen.strings.insert s }
+    | none =>
+      let us := (unitsFrom a i (v / 2 - 1).toUSize #[]).toList.map UInt16.toNat
+      if us ∈ seen.others then some p else step { seen with others := seen.others.insert us }
+  else none
+termination_by t.size - p
+
+/-- The earlier of two violations, by position in the text. -/
+def earlier : Option (Nat × ParseError.Kind) → Option (Nat × ParseError.Kind) → Option (Nat × ParseError.Kind)
+  | some x, some y => if y.1 < x.1 then some y else some x
+  | some x, none => some x
+  | none, y => y
+
+/-- The first place, in the entries from `p`, that the options refuse: a lone surrogate, or a repeated
+name, with its position in the text. -/
+def refused? (a : @& ByteArray) (o : ReadOptions) (t : @& Array Nat) (p : Nat)
+    (found : Option (Nat × ParseError.Kind)) : Option (Nat × ParseError.Kind) :=
+  if p < t.size then
+    let i := numAt t p / 8
+    let v := numAt t (p + 1)
+    let k := numAt t p % 8
+    let replace := o.loneSurrogates == .replace
+    let new :=
+      if k = kString then
+        if o.loneSurrogates == .reject && v % 2 == 1 then
+          (loneFrom a (i + 1).toUSize (v / 2 - 1).toUSize).map fun (j, u) => (j.toNat, .loneSurrogate u)
+        else none
+      else if k = kObject then
+        if o.repeatedNames == .reject then
+          (repeatedName? a replace t (p + 2) v {}).map fun q =>
+            let name := string? a true (numAt t q / 8 + 1).toUSize (numAt t (q + 1))
+            (numAt t q / 8, .repeatedName (name.getD ""))
+        else none
+      else none
+    refused? a o t (p + 2) (earlier found new)
+  else found
+termination_by t.size - p
+
+/-! ## Errors of the machine -/
+
+def convertKind (a : ByteArray) (i : Nat) : Internal.Kind → ParseError.Kind
+  | .unexpected e => .unexpected e a[i]?
+  | .controlCharacter => .controlCharacter (a[i]?.getD 0)
+  | .invalidUtf8 => .invalidUtf8
+
+/-- The error of a text that the indexer has refused. -/
+def parseError (a : ByteArray) (offset : Nat) : ParseError :=
+  match run a 0 .init with
+  | .error (i, k) => ⟨position a offset i, convertKind a i k⟩
+  | .ok _ => ⟨position a offset 0, .unexpected .value none⟩     -- does not occur
+
+def bom : ByteArray := ⟨#[0xEF, 0xBB, 0xBF]⟩
+
+end Internal
+
+namespace Doc
+
+/-- Read a text without a byte order mark. -/
+def parseFrom (a : ByteArray) (o : ReadOptions) (offset : Nat) : Except ParseError Doc :=
+  if small : a.size < USize.size then
+    match valid : Internal.index a with
+    | none => .error (parseError a offset)
+    | some t =>
+      if o.loneSurrogates == .reject || o.repeatedNames == .reject then
+        match refused? a o t 0 none with
+        | some (i, k) => .error ⟨position a offset i, k⟩
+        | none => .ok ⟨a, t, o, offset, small, valid⟩
+      else .ok ⟨a, t, o, offset, small, valid⟩
+  else .error ⟨⟨0, 1, 1⟩, .overLimit .bytes (USize.size - 1)⟩
+
+/-- Check a JSON text and index it. By default every JSON text is accepted. -/
+def parse (input : ByteArray) (o : ReadOptions := {}) : Except ParseError Doc :=
+  if o.skipBom && input.extract 0 3 == bom then parseFrom (input.extract 3 input.size) o 3
+  else parseFrom input o 0
+
+def parseString (input : String) (o : ReadOptions := {}) : Except ParseError Doc := parse input.toUTF8 o
+
+@[inline] def root (d : Doc) : d.Node := ⟨0⟩
+
+/-- Whether a lone surrogate is replaced. -/
+@[inline] def replaces (d : Doc) : Bool := d.options.loneSurrogates == .replace
+
+namespace Node
+
+variable {d : Doc}
+
+/-- For readers written by hand: an error at this node. -/
+@[inline] def fail {α : Type u} (n : d.Node) (kind : DecodeError.Kind) : Except d.Error α := .error ⟨n, kind⟩
+
+/-- The position of the first byte. -/
+@[inline] def start (n : d.Node) : Nat := numAt d.index n.entry / 8
+@[inline] def code (n : d.Node) : Nat := numAt d.index n.entry % 8
+/-- The second number of the entry. -/
+@[inline] def second (n : d.Node) : Nat := numAt d.index (n.entry + 1)
+
+@[inline] def kind (n : d.Node) : JsonKind := kindOf n.code
+@[inline] def isNull (n : d.Node) : Bool := n.code == kNull
+
+@[inline] def wrongType {α : Type u} (n : d.Node) (expected : String) : Except d.Error α :=
+  n.fail (.wrongType expected n.kind)
+
+/-! ## Scalars -/
+
+@[inline] def bool? (n : d.Node) : Except d.Error Bool :=
+  let k := n.code
+  if k = kTrue then .ok true else if k = kFalse then .ok false else n.wrongType "Boolean"
+
+@[inline] def str? (n : d.Node) : Except d.Error String :=
+  if n.code = kString then
+    match string? d.bytes d.replaces (n.start + 1).toUSize n.second with
+    | some s => .ok s
+    | none => n.fail .loneSurrogate
+  else n.wrongType "string"
+
+/-- The UTF-16 code units, whatever the option for lone surrogates. -/
+def units? (n : d.Node) : Except d.Error (Array UInt16) :=
+  if n.code = kString then .ok (unitsFrom d.bytes (n.start + 1).toUSize (n.second / 2 - 1).toUSize #[])
+  else n.wrongType "string"
+
+@[inline] def num? (n : d.Node) : Except d.Error JsonNumber :=
+  if n.code = kNumber then .ok (number d.bytes n.start.toUSize n.second.toUSize) else n.wrongType "number"
+
+/-- An error of a conversion at this node. -/
+def convertError {α : Type u} (n : d.Node) (type : String) : ConvertError → Except d.Error α
+  | .tooManyZeros z => n.fail (.tooManyZeros z)
+  | _ => n.fail (.outOfRange type)
+
+@[inline] def int? (n : d.Node) : d.Decode Int := fun z =>
+  match n.num? with
+  | .ok x => match x.toInt? z with | .ok i => .ok i | .error e => n.convertError "Int" e
+  | .error e => .error e
+
+@[inline] def nat? (n : d.Node) : d.Decode Nat := fun z =>
+  match n.num? with
+  | .ok x => match x.toNat? z with | .ok i => .ok i | .error e => n.convertError "Nat" e
+  | .error e => .error e
+
+@[inline] def float? (n : d.Node) : Except d.Error Float :=
+  match n.num? with
+  | .ok x => .ok x.toFloat
+  | .error e => .error e
+
+/-! ## Arrays -/
+
+/-- Go through the values from entry `p` to `stop`. -/
+@[specialize] def foldFrom {β ε : Type} (t : @& Array Nat) (f : β → Nat → Except ε β) (p stop : Nat) (x : β) :
+    Except ε β :=
+  if p < stop then
+    let q := after t p
+    if _ : p < q ∧ p < t.size then
+      match f x p with
+      | .ok x => foldFrom t f q stop x
+      | .error e => .error e
+    else .ok x
+  else .ok x
+termination_by t.size - p
+
+/-- Go through the elements of an array. -/
+@[inline] def foldElems {β : Type} (n : d.Node) (f : β → d.Node → Except d.Error β) (x : β) : Except d.Error β :=
+  if n.code = kArray then foldFrom d.index (fun x p => f x ⟨p⟩) (n.entry + 2) n.second x
+  else n.wrongType "array"
+
+def elems? (n : d.Node) : Except d.Error (Array d.Node) := n.foldElems (fun ns m => .ok (ns.push m)) #[]
+
+/-- The element `i`, counted from 0; `none` if there are fewer. -/
+def at? (n : d.Node) (i : Nat) : Except d.Error (Option d.Node) :=
+  if n.code = kArray then .ok (find (n.entry + 2) i) else n.wrongType "array"
+where
+  find (p i : Nat) : Option d.Node :=
+    if p < n.second then
+      match i with
+      | 0 => some ⟨p⟩
+      | i + 1 => find (after d.index p) i
+    else none
+
+/-! ## Objects -/
+
+/-- Go through the members from entry `p` to `stop`. -/
+@[specialize] def foldMembersFrom {β ε : Type} (t : @& Array Nat) (f : β → Nat → Except ε β) (p stop : Nat)
+    (x : β) : Except ε β :=
+  if p < stop then
+    let q := after t (p + 2)
+    if _ : p < q ∧ p < t.size then
+      match f x p with
+      | .ok x => foldMembersFrom t f q stop x
+      | .error e => .error e
+    else .ok x
+  else .ok x
+termination_by t.size - p
+
+/-- Go through all members of an object in the order of the text, whatever the option for repeated names. `f`
+is given the nodes of the name and of the value. -/
+@[inline] def foldMembers {β : Type} (n : d.Node) (f : β → d.Node → d.Node → Except d.Error β) (x : β) :
+    Except d.Error β :=
+  if n.code = kObject then foldMembersFrom d.index (fun x p => f x ⟨p⟩ ⟨p + 2⟩) (n.entry + 2) n.second x
+  else n.wrongType "object"
+
+/-- Whether this node, a string or a name, is `s`. -/
+@[inline] def is (n : d.Node) (s : @& String) : Bool :=
+  stringIs d.bytes d.replaces (n.start + 1).toUSize n.second s
+
+/-- All members, the nodes of name and value, also those with repeated names. -/
+def allMembers? (n : d.Node) : Except d.Error (Array (d.Node × d.Node)) :=
+  n.foldMembers (fun ms k v => .ok (ms.push (k, v))) #[]
+
+/-- Take the value `v` of a member with the name `k` after `old` for the same name, as the option for repeated
+names demands. An entry 0 stands for "none": it is the root, which is no member. -/
+@[inline] def choose (old : Nat) (k v : d.Node) : Except d.Error Nat :=
+  if old = 0 then .ok v.entry
+  else match d.options.repeatedNames with
+    | .keepFirst => .ok old
+    | .keepAll => k.fail (.repeatedName (k.str?.toOption.getD ""))
+    | _ => .ok v.entry
+
+/-- The member with this name; `none` if there is none. -/
+def get? (n : d.Node) (name : String) : Except d.Error (Option d.Node) := do
+  let p ← n.foldMembers (fun old k v => if k.is name then choose old k v else .ok old) 0
+  return if p = 0 then none else some ⟨p⟩
+
+def find? (n : d.Node) (path : Array PathSegment) : Except d.Error (Option d.Node) :=
+  path.foldlM (init := some n) fun
+    | none, _ => .ok none
+    | some n, .name k => n.get? k
+    | some n, .index i => n.at? i
+
+/-! ## The text of a node -/
+
+/-- The position after the last byte. A container ends with the first closing bracket after its last
+entry. -/
+def stop (n : d.Node) : Nat :=
+  let k := n.code
+  if k = kString then n.second / 2
+  else if k = kArray ∨ k = kObject then
+    -- behind the last entry that is not a container, as many brackets as containers end there
+    close n.start 0 d.bytes.size
+  else n.second
+where
+  /-- Count brackets outside strings from `i` on. -/
+  close (i depth fuel : Nat) : Nat :=
+    match fuel with
+    | 0 => i
+    | fuel + 1 =>
+      let b := d.bytes[i]?.getD 0
+      if b = 0x22 then close (stringEnd d.bytes (i + 1).toUSize false / 2) depth fuel
+      else if b = 0x5B ∨ b = 0x7B then close (i + 1) (depth + 1) fuel
+      else if b = 0x5D ∨ b = 0x7D then if depth ≤ 1 then i + 1 else close (i + 1) (depth - 1) fuel
+      else close (i + 1) depth fuel
+
+/-- The bytes of the value as they are written. -/
+def source (n : d.Node) : ByteArray := d.bytes.extract n.start n.stop
+
+def position (n : d.Node) : Position := Internal.position d.bytes d.offset n.start
+
+end Node
+
+/-! ## Where an error is -/
+
+/-- The way down to the entry `e` from the value at `p`, after `path`. For a name it is that of its
+object. -/
+def pathTo (d : Doc) (e : Nat) (p : Nat) (path : Array PathSegment) : Nat → Array PathSegment
+  | 0 => path
+  | fuel + 1 =>
+    let n : d.Node := ⟨p⟩
+    if e ≤ p then path
+    else if n.code = kArray then
+      let (i, q) := child (after d.index) (p + 2) 0 d.index.size
+      d.pathTo e q (path.push (.index i)) fuel
+    else if n.code = kObject then
+      let (_, q) := child (fun q => after d.index (q + 2)) (p + 2) 0 d.index.size
+      if e < q + 2 then path
+      else
+        let k : d.Node := ⟨q⟩
+        let name := (string? d.bytes true (k.start + 1).toUSize k.second).getD ""
+        d.pathTo e (q + 2) (path.push (.name name)) fuel
+    else path
+where
+  /-- The number and the entry of the child that contains `e`. -/
+  child (next : Nat → Nat) (q i : Nat) : Nat → Nat × Nat
+    | 0 => (i, q)
+    | fuel + 1 => let q' := next q; if e < q' then (i, q) else child next q' (i + 1) fuel
+
+/-- Path and position of an error. -/
+def Error.locate {d : Doc} (e : d.Error) : DecodeError :=
+  ⟨d.pathTo e.node.entry 0 #[] d.index.size, some e.node.position, e.kind⟩
+
+instance {d : Doc} : ToString d.Error := ⟨fun e => toString e.locate⟩
+
+end Doc
+
+end JsonLib
