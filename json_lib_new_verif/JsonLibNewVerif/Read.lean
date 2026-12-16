@@ -411,13 +411,6 @@ instance {α β : Type} [FromJson α] [FromJson β] [FromJsonSpec α] [FromJsonS
 
 /-! ## Fields -/
 
-/-- What is right for the field `name`: what is right for its value, which the option for repeated names chooses
-(`Doc.step`), or if the name is absent what the type has for this case. -/
-@[expose] def MeansField {α : Type} [FromJson α] [FromJsonSpec α] (d : Doc) (z : Option Nat) (c : Content) (name : String)
-    (x : α) : Prop :=
-  (∃ c', d.step c (.name name) = some (some c') ∧ Means d.options z c' x) ∨
-    (d.step c (.name name) = some none ∧ FromJson.onMissing = some x)
-
 namespace Doc.Answers
 
 variable {d : Doc} {x : Except d.Error (Option d.Node)} {y : Option (Option Content)}
@@ -464,35 +457,6 @@ theorem Doc.Node.field_none (h : n.get? name = .ok none) : n.field α name z =
   rw [ite_eq_left rfl]
   cases (FromJson.onMissing : Option α) <;> rfl
 
-variable [FromJsonSpec α] {c : Content}
-
-theorem Doc.Node.Says.field_ok (h : n.Says c) {x : α} (hx : n.field α name z = .ok x) : MeansField d z c name x := by
-  have ha : Doc.Answers _ _ := h.get? name
-  cases hm : n.get? name with
-  | error e => unfold Doc.Node.field at hx; rw [hm] at hx; cases hx
-  | ok m =>
-    rw [hm] at ha
-    cases m with
-    | none =>
-      refine .inr ⟨Doc.Answers.none ha, ?_⟩
-      rw [Doc.Node.field_none hm] at hx
-      split at hx
-      · next e => cases hx; exact e
-      · cases hx
-    | some m =>
-      obtain ⟨c', h1, h2⟩ := Doc.Answers.some ha
-      exact .inl ⟨c', h1, FromJsonSpec.reads_ok h2 (by rw [← Doc.Node.field_some (α := α) hm]; exact hx)⟩
-
-theorem Doc.Node.Says.field_exists (h : n.Says c) (hx : ∃ x : α, MeansField d z c name x) :
-    ∃ x, n.field α name z = .ok x := by
-  have ha : Doc.Answers _ _ := h.get? name
-  obtain ⟨x, ⟨c', h1, h2⟩ | ⟨h1, h2⟩⟩ := hx
-  · rw [h1] at ha
-    obtain ⟨m, hm, h3⟩ := Doc.Answers.of_some ha
-    obtain ⟨x', hx'⟩ := FromJsonSpec.reads_exists h3 ⟨x, h2⟩
-    exact ⟨x', by rw [Doc.Node.field_some hm, hx']⟩
-  · rw [h1] at ha
-    exact ⟨x, by rw [Doc.Node.field_none (Doc.Answers.of_none ha), h2]⟩
 end
 
 /-! ## From a text -/
