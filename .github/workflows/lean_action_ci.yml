@@ -1,17 +1,37 @@
 name: Lean Action CI
 
+# A pull request is tested as it would be after the merge; a push is tested on master only, since otherwise every
+# push to a pull request would run everything twice.
 on:
   push:
+    branches: [master]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops the run for the previous one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# All jobs run at the same time. The actions are pinned to commits. Our own code is always built from scratch, in
+# about a minute; the cache contains only Batteries. A cache of our own .lake directories would keep the compiled
+# files of modules that have been deleted, and leanchecker checks every compiled file that it finds.
+
+# leanchecker holds in memory all modules that it checks at the same time, and needs much more with more threads.
+env:
+  LEAN_NUM_THREADS: 2
 
 jobs:
   # The base package: `lake build` in json_lib/ compiles JsonLib and JsonLib.Interop. It has no
   # dependencies. All builds run with `--wfail`, so that a warning fails the job.
   base:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: The four packages must declare the same toolchain
         run: |
           cmp json_lib/lean-toolchain json_spec/lean-toolchain
@@ -21,23 +41,45 @@ jobs:
         run: |
           rev=$(sed -n 's/^rev = "\(.*\)"$/\1/p' json_lib_verif/lakefile.toml)
           test "$rev" = "$(cut -d: -f2 json_lib/lean-toolchain)"
-      - uses: leanprover/lean-action@v1
+          # The manifest decides which commit is used, and Lake only warns if it is out of date.
+          grep -q "\"inputRev\": \"$rev\"" json_lib_verif/lake-manifest.json
+          grep -q "\"inputRev\": \"$rev\"" json_lib_fuzz/lake-manifest.json
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           lake-package-directory: json_lib
           build-args: "--wfail"
+          use-github-cache: "false"
+          # For this package alone: in the other jobs these two look only at the modules of the package built there.
+          axiom-audit: "true"
+          leanchecker: "true"
 
   # The specification package: `lake build` in json_spec/ builds the grammar, the checker and
-  # its proofs, and the sixteen corpus parts (each under 2 GB; the runner has 16 GB and 4 cores).
+  # its proofs, and the sixteen corpus parts (each under 2 GB; the runner of a private repository has 8 GB and 2 cores).
   # It has no dependencies. `JsonSpec.Tests.Deep` (16.5 GB) is imported by nothing and is not
   # built here.
   spec:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: leanprover/lean-action@v1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           lake-package-directory: json_spec
           build-args: "--wfail"
+          use-github-cache: "false"
+          # No theorem may depend on an axiom but propext, Classical.choice and Quot.sound, and the kernel
+          # checks the compiled proofs once more.
+          axiom-audit: "true"
+          leanchecker: "true"
+      # The audit above sees what the root module imports, which the corpus theorems are not. (leanchecker sees them.)
+      - name: The axioms of the corpus theorems
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: json_spec
+          auto-config: "false"
+          use-github-cache: "false"
+          axiom-audit: "true"
+          axiom-audit-root: JsonSpec.Tests
       # A file in the corpus directory that is not tested, except the two that are listed as too
       # large, gives a warning, which fails the step above. A file that is removed gives none if it
       # is in no table, but it changes the number of theorems, which each part logs. So the total is
@@ -56,29 +98,42 @@ jobs:
   # theorems and the Examples with their `#guard`s. It does not use the corpus theorems, so it
   # does not wait for the job spec.
   verif:
-    needs: base
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: leanprover/lean-action@v1
-        with:
-          lake-package-directory: json_lib_verif
-          build-args: "--wfail"
-
-  # The fuzzer: `lake build` in json_lib_fuzz/ builds the Lean server (with the base, the
-  # specification, the one module of the verification package that it imports, and Batteries), then
-  # pytest compares the library with the reference checker. It needs no theorem, so it does not wait
-  # for the job verif. The actions are pinned to commits.
-  fuzz:
-    needs: base
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: json_lib_verif/.lake/packages
+          key: batteries-json_lib_verif-${{ runner.os }}-${{ hashFiles('json_lib_verif/lean-toolchain', 'json_lib_verif/lake-manifest.json') }}
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: json_lib_verif
+          build-args: "--wfail"
+          use-github-cache: "false"
+          # No theorem may depend on an axiom but propext, Classical.choice and Quot.sound, and the kernel
+          # checks the compiled proofs once more.
+          axiom-audit: "true"
+          leanchecker: "true"
+
+  # The fuzzer: `lake build` in json_lib_fuzz/ builds the Lean server (with the base, the
+  # specification, the one module of the verification package that it imports, and Batteries), then
+  # pytest compares the library with the reference checker. It needs no theorem, so it does not wait
+  # for the job verif.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: json_lib_fuzz/.lake/packages
+          key: batteries-json_lib_fuzz-${{ runner.os }}-${{ hashFiles('json_lib_fuzz/lean-toolchain', 'json_lib_fuzz/lake-manifest.json') }}
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           lake-package-directory: json_lib_fuzz
           build-args: "--wfail"
+          use-github-cache: "false"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.0"
