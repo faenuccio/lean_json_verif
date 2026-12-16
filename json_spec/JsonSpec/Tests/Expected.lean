@@ -74,7 +74,7 @@ MUST NOT add a byte order mark (U+FEFF) to the beginning of a networked-transmit
 the interests of interoperability, implementations that parse JSON texts MAY ignore the presence
 of a byte order mark rather than treating it as an error." U+FEFF is not `ws` and no production
 begins with it, so the file is not a JSON text. A parser that ignores the mark, as it may, reads `{}`
-(`JsonSpec.JsonBytesIgnoringMark`; tested in `JsonSpec.Tests.Values`).
+(`JsonSpec.JsonBytesIgnoringMark`; tested in `JsonSpec.Tests.ByteValues`).
 
 **Not valid UTF-8**. §8.1: "JSON text exchanged between systems that are not part of a closed ecosystem
 MUST be encoded using UTF-8". These files are not the encoding of any characters, so they are not JSON

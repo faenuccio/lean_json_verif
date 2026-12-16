@@ -14,8 +14,10 @@ array `b` are `b.data.toList`, those of a string `s` are `s.toByteArray.data.toL
   that its policy gives to the bytes. In particular such a program does not ignore a byte order mark,
   but treats it as an error (`not_parse_byteOrderMark`), as the RFC permits.
 * T4 `compress_strictBytes`: the bytes written are a JSON text with the value of the datum. They do
-  not begin with a byte order mark (`compress_not_byteOrderMark`), as the RFC demands.
-* T5 `parse_compress_bytes`: reading what was written yields an equivalent datum.
+  not begin with a byte order mark (`compress_not_byteOrderMark`), as the RFC demands of a
+  "networked-transmitted JSON text".
+* T5 `parse_compress_bytes`: reading what was written yields an equivalent datum, provided that the
+  printed text has at most `USize.size` characters (2^64 on a 64-bit machine), a limit of the parser.
 
 The library itself has no function from bytes to data; its module `JsonLib.Stream`, which reads from
 a stream, is not treated here.
@@ -75,13 +77,15 @@ theorem compress_isJsonBytes (j : JsonLib.Json) :
     IsJsonBytes Limits.none (compress j).toByteArray.data.toList :=
   isJsonBytes_toByteArray.mpr (compress_isJsonText j)
 
-/-- The printer does not "add a byte order mark (U+FEFF) to the beginning" (§8.1). -/
+/-- The printer does not "add a byte order mark (U+FEFF) to the beginning" of what it writes, whether or
+not that is then "networked-transmitted" (§8.1). -/
 theorem compress_not_byteOrderMark (j : JsonLib.Json) (bs : List UInt8) :
     (compress j).toByteArray.data.toList ≠ byteOrderMark ++ bs := fun h =>
   not_isJsonBytes_byteOrderMark_append (h ▸ compress_isJsonBytes j)
 
 /-- **T5** for bytes, the round trip: the bytes of the printed text decode to a string that the parser
-accepts, and the result is equivalent to the datum. -/
+accepts, and the result is equivalent to the datum. The condition is that of `parse_compress`: the printed
+text has at most `USize.size` characters, so that its fractions are within the limits of the parser. -/
 theorem parse_compress_bytes (j : JsonLib.Json) (hj : j.WF) (hlen : (compress j).length ≤ USize.size) :
     ∃ s j', String.fromUTF8? (compress j).toByteArray = some s ∧ parse s = .ok j' ∧
       Value.Equiv j'.toValue j.toValue := by

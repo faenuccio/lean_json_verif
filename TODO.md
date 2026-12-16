@@ -132,7 +132,9 @@ most limits, and what it means for a parser or generator to conform, are missing
 * *Limits.* The RFC fixes no minimum, so the specification fixes none. An implementation either
   states its limits or is held to the default, which is no limit.
 * *The byte order mark.* A parser may ignore one mark at the beginning; its declaration says whether it
-  does (item 6). No JSON text begins with a mark, so a generator never writes one.
+  does (item 6). No JSON text begins with a mark, so a generator never writes one. The value that such a
+  parser gives to bytes under a policy, the counterpart of `HasValueBytes` for `JsonBytesIgnoringMark`, is
+  to be defined in item 6.
 * *A text over a limit.* A parser may stop where a limit is exceeded. Item 6 must not require it to
   establish that the rest of the text is JSON.
 * *Rounding of numbers and extensions* are permitted by the RFC; an implementation must declare

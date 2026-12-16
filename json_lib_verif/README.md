@@ -50,8 +50,8 @@ RFC prescribes. Decoding with `String.fromUTF8?` and then parsing succeeds exact
 the limits, and gives the value of the bytes (`parse_sound_bytes`, `parse_ok_of_isJsonBytes`,
 `parse_equiv_of_hasValueBytes`). A byte order mark is treated as an error (`not_parse_byteOrderMark`). The
 bytes that the printer writes are a JSON text with the value of the datum, without a byte order mark
-(`compress_strictBytes`, `compress_not_byteOrderMark`), and reading them gives an equivalent datum
-(`parse_compress_bytes`).
+(`compress_strictBytes`, `compress_not_byteOrderMark`), and reading them gives an equivalent datum,
+if the text has at most `USize.size` characters (`parse_compress_bytes`).
 
 The printer theorems hold for every well-formed datum. Lean core's printer, from which JsonLib's
 derives, writes some zeros as `0.e-N`, which is not JSON; JsonLib prints them as `0`. See

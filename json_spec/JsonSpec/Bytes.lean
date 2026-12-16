@@ -39,8 +39,8 @@ texts MAY ignore the presence of a byte order mark rather than treating it as an
 These are two statements, about two kinds of software, and there are two notions here. `JsonBytes` is
 what may be written: no JSON text begins with the mark (`not_isJsonBytes_byteOrderMark_append`, in
 `JsonSpec.BytesProperties`). `JsonBytesIgnoringMark` is what a parser reads that makes use of the
-permission; a parser that does so has to say that it does. One mark is ignored, and only at the
-beginning.
+permission. That such a parser should declare it is a rule of this project, not of the RFC. One mark is
+ignored, and only at the beginning.
 
 **What has to be read.** This file to its end. Lean's own definition of UTF-8, on which its type
 `String` rests, is proved equal to the one given here (`utf8_eq_utf8EncodeChar`, in
@@ -101,8 +101,9 @@ abbrev StrictBytes : Limits → List UInt8 → Value → Prop := HasValueBytes .
 def byteOrderMark : List UInt8 := utf8 '\uFEFF'
 
 /-- `MarkedJsonBytes L bs c`: the bytes `bs` are one byte order mark followed by a JSON text that says
-`c`. Such bytes are not themselves a JSON text, and software "MUST NOT" write them; a parser
-"MAY ignore the presence of a byte order mark", and then reads `c`. -/
+`c`. Such bytes are not themselves a JSON text, and software "MUST NOT" put the mark at the beginning of a
+"networked-transmitted JSON text"; a parser "MAY ignore the presence of a byte order mark", and then
+reads `c`. -/
 def MarkedJsonBytes (L : Limits) (bs : List UInt8) (c : Content) : Prop :=
   ∃ bs', bs = byteOrderMark ++ bs' ∧ JsonBytes L bs' c
 
