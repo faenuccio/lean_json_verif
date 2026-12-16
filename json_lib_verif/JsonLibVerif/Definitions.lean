@@ -25,7 +25,8 @@ function need not be read: `toRat_toDecimal` (`JsonLibVerif.Proofs.Definitions`)
 -/
 module
 
-public import JsonLib
+public import JsonLib.Parser
+public import JsonLib.Printer
 public import JsonLib.TreeMapWf
 public import JsonSpec.Checker.Decimal
 public import JsonSpec.Spec

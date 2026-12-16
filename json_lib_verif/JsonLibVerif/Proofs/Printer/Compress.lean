@@ -29,9 +29,11 @@ module
 
 public import JsonLibVerif.Proofs.Definitions
 public import JsonLib.TreeMapWf
-public import JsonLib
+public import JsonLib.Parser
+public import JsonLib.Printer
 -- for the `#guard` checks at the end, which run code at elaboration time
-meta import JsonLib
+meta import JsonLib.Parser
+meta import JsonLib.Printer
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
 import all Init.Data.Repr

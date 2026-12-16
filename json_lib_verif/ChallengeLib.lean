@@ -13,9 +13,10 @@ file is not part of the package: `lake build` does not build it, and nothing imp
 Of the library itself three short definitions are needed as well, all in `JsonLib/Basic.lean`: the types `Json` and
 `JsonNumber`, and the bound `JsonNumber.maxExponent`. The functions `parse` and `compress` need not be read.
 
-The file imports the whole library, since `Definitions.lean` does. What is not named here does not enter the meaning
-of the statements, unless the library changed how they are read, by a notation, an instance or a coercion. As it is,
-it does not: its only notation is `json% …`, and its instances and coercions are for types of its own.
+The file imports the parser and the printers of the library, since `Definitions.lean` does. What is not named here does
+not enter the meaning of the statements, unless the library changed how they are read, by a notation, an instance or a
+coercion. As it is, it does not: its only notation, `json% …`, is not imported, and its instances and coercions are for
+types of its own.
 
 **What the theorems are not about.** They are about functions as Lean defines them, and not about compiled code, time,
 memory or the stack, which a deeply nested text may exhaust. And they are about `compress`: `toString` and `s!"{j}"` use
