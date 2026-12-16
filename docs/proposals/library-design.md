@@ -541,8 +541,8 @@ tree copies the names when a new one is added, so an object is built with `mkObj
   JSON in a new layout, or the error that says why it is impossible. Reformatting without a tree
   would save memory; it can be added when someone needs it, with the same refusals.
 
-*Proved* in the prototype: validity, value, round trip, for all options. *To be proved:* that the canonical form is the same for two data exactly
-if they are equal. `pretty` has no theorem today.
+*Proved* in the prototype: validity, value, round trip, for all options. *To be proved:* that the
+canonical form is the same for two data exactly if they are equal. `pretty` has no theorem today.
 
 ## 7. The interface
 
