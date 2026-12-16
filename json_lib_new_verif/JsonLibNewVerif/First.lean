@@ -3,7 +3,9 @@
 
 `Doc.parse_limit_first`, `Doc.parse_refused_first`: if a JSON text is over a limit, or refused by an option, then the
 reported place is the first at which the text violates any of the limits, or any of the options. The places are those of
-nodes of the document that the same text gives without limits and options.
+nodes of the document that the same text gives without limits and options. `m.start` is the first byte of the text of
+the node `m`, and `Internal.position` the line and column there: `Contains.stands` (`JsonLibNewVerif.Source`) and
+`position_text` (`JsonLibNewVerif.Position`).
 -/
 module
 
