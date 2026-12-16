@@ -30,6 +30,7 @@ open JsonLib
 | `OfFloat` | `JsonNumber.ofFloat?`: the shortest number for a float |
 | `ToJson`, `Internal.Append` | typed writing, without a tree |
 | `Fixed` | reading and writing of the smaller integers and `Unit` |
+| `TreeMap` | reading and writing of `Std.TreeMap String α` |
 | `Canonical` | `Json.writeCanonical`, after RFC 8785 (JCS, JSON Canonicalization Scheme) |
 | `Types`, `Options`, `Errors` | |
 
@@ -100,6 +101,10 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `fromString?_toJsonString`: for every type with `LawfulJson`, what `toJsonString` writes is read back as the same
   datum, if the text is shorter than `USize.size` bytes. There are instances for all types that have both `ToJson` and
   `FromJson`, except `Json` (for which there is `Json.parse_write`) and `Option (Option α)`.
+* `Std.TreeMap String α`: the map has for each string what is right for the member with this name, which the option for
+  repeated names chooses (its `FromJsonSpec`). A map that is written is read back with the same members
+  (`fromString?_toJsonString_treeMap`, `fromJson?_toJson_treeMap`). It is no `LawfulJson`, since the trees of two maps with
+  the same members can differ in shape; so there is no theorem yet for data that contain such maps.
 * `Json.writeCanonical`: where two trees have canonical texts, these are equal exactly if the trees are
   (`writeCanonical_inj`). The text is JSON with the value of the tree (`writeCanonical_strict`) and follows the rules of
   RFC 8785, which `CanonicalText` states (`writeCanonical_canonical`). There is one exactly if each number is the shortest
@@ -119,7 +124,7 @@ for texts that are refused at their end, and fails if the second takes more than
 
 ## Not there yet
 
-`members?`, the instances for `Std.TreeMap`, deriving, input in pieces.
+`members?`, deriving, input in pieces.
 
 That no data overflow a stack of 8 MiB when they are written
 (also by `writeCanonical`), compared or hashed was tried on 400 000 nested arrays and objects and on an array of 1 000 000 elements. Indentation

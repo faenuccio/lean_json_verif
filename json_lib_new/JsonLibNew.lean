@@ -21,5 +21,6 @@ public import JsonLibNew.FromTree
 public import JsonLibNew.Internal.Append
 public import JsonLibNew.ToJson
 public import JsonLibNew.Fixed
+public import JsonLibNew.TreeMap
 public import JsonLibNew.Literals
 public import JsonLibNew.Canonical

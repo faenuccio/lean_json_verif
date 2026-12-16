@@ -52,4 +52,21 @@ def read (α : Type) [FromJson α] [ToString α] (j : Json) (z : Option Nat := n
 #guard read (Array (String × Nat)) (json% [["a", 1], ["b", "x"]]) = "[1][1]: expected number, found string"
 #guard read Nat (json% 1e5) (some 4) = "more than 4 zeros to write out"
 
+/-! ## Maps -/
+
+def map (s : String) (o : ReadOptions := {}) : String :=
+  match fromString? (Std.TreeMap String (Array Nat)) s o with
+  | .ok m => toJsonString m
+  | .error (.decode e) => toString { e with pos := none }
+  | .error e => toString e
+
+#guard map "{\"b\":[1],\"\\u0061\":[],\"b\":[2,3]}" = "{\"a\":[],\"b\":[2,3]}"
+#guard map "{\"b\":[1],\"a\":[],\"b\":null}" { repeatedNames := .keepFirst } = "{\"a\":[],\"b\":[1]}"
+#guard map "{\"b\":[1],\"a\":[],\"b\":[2]}" { repeatedNames := .keepAll } = "repeated name \"b\""
+#guard map "{\"b\":[1,\"x\"],\"a\":[2,null]}" = "a[1]: expected number, found null"
+#guard map "{\"\\ud800\":[]}" = "lone surrogate" && map "{\"\\ud800\":[]}" { loneSurrogates := .replace } = "{\"�\":[]}"
+#guard map "[]" = "expected object, found array" && map "{}" = "{}"
+#guard read (Array Nat) (toJson [(1 : Nat), 2]) = "#[1, 2]"
+#guard (fromJson? (α := Std.TreeMap String Nat) (json% {"b": 1, "a": 2})).toOption.map (·.toList) = some [("a", 2), ("b", 1)]
+
 end JsonLib.ExampleTree

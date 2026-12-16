@@ -1004,7 +1004,7 @@ Done: the machine, the indexer, all accessors, the conversions of numbers, the t
 reading for the types of the library, and for `Doc.parse` and `Json.parse` with all options: conformance, limits, the
 kind of an error, the position where a text is not JSON, the first violation of a limit or option; `write`,
 `writeBytes`, `writeTo`, `==` and `hash`; `ToJson`, with the shortest form of a `Float`; `writeCanonical`; changing a
-tree.
+tree; `fromJson?`; maps with strings as keys.
 
 To do: readers for structures, with deriving; path and position of their errors.
 
