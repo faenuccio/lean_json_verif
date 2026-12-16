@@ -260,4 +260,5 @@ Goal: theorems that determine the behaviour of the library completely.
 * The values of the new limits (digits, depth): fixed defaults, or parameters of `parse`?
 * The public API: exactly which declarations, and a structured error type or strings?
 * The internals of `JsonLib`: public in a namespace `JsonLib.Internal`, or private?
-* Arbitrary exponents in the library: worth the change of `JsonNumber`'s type? If so, normalised, so that `=` is numeric equality, or keeping the spelling of the input?
+* Arbitrary exponents in the library: worth the change of `JsonNumber`'s type? If so,
+  normalised, so that `=` is numeric equality, or keeping the spelling of the input?
