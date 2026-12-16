@@ -119,7 +119,9 @@ namespace Internal
 def selectMembers (last : Bool) (ks : Array String) (vs : Array Json) : Array String × Array Json :=
   let (ks, vs, _) := (ks.zip vs).foldl (init := (#[], #[], ({} : Std.TreeMap String Nat)))
     fun (ks, vs, at_) (k, v) => match at_[k]? with
-      | none => (ks.push k, vs.push v, at_.insert k ks.size)
+      | none =>
+        let i := ks.size                                          -- before `push`, so that `ks` is not copied
+        (ks.push k, vs.push v, at_.insert k i)
       | some i => (ks, if last then vs.set! i v else vs, at_)
   (ks, vs)
 
