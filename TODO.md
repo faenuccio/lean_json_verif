@@ -108,7 +108,7 @@ conform. The specification is a package of its own, without dependencies (PR #4)
 **State** (reviewed clause by clause in December 2026). The definitions are right: no text was
 found that is wrongly accepted, wrongly rejected or given a wrong number. Every text has exactly one
 meaning, and the choices that software makes are named policies. The definitions are not yet complete:
-bytes, most limits, and what it means for a parser or generator to conform are missing.
+most limits, and what it means for a parser or generator to conform, are missing.
 
 **Roadmap**, one pull request each, in this order:
 
@@ -118,7 +118,7 @@ bytes, most limits, and what it means for a parser or generator to conform are m
 | 2 (done) | **Numbers.** The value as ±(I + F / 10^\|F\|) · 10^X, a signed exponent, equality of values decidable | A reader has to trust only that formula |
 | 3 (done) | **One meaning per text.** Strings as UTF-16 code units, objects with all their members; rejecting, keeping the last member, and so on are named policies applied afterwards | Every text has exactly one meaning; the strict reading is one of the policies, and the parser that misread a lone surrogate no longer satisfies T1 |
 | 4 | **Layout.** Definitions to be trusted, checker, and proofs in separate places, as the challenge files of PR 8 need them | Files have moved, nothing else has changed |
-| 5 | **Bytes** (§8.1). UTF-8 and the byte order mark | The 25 corpus files skipped today are tested |
+| 5 (done) | **Bytes** (§8.1). UTF-8 and the byte order mark | The 25 corpus files that were skipped are tested |
 | 6 | **Limits and conformance** (§9, §10). What a conforming parser and generator are, and what they guarantee together | The known bad parsers do not conform, or only by declaring what they do |
 | 6b | **One text to audit.** The meaning of each rule written beside the transcribed rule of the RFC (see below); the relations remain as a tool, proved equivalent | An auditor compares one file with the RFC, for validity and meaning |
 | 7 | **The library.** A proof that `JsonLib`, as it is, conforms; nothing is added to it, since stage B replaces it | The definition of conformance has been tried on a real library |
@@ -131,6 +131,12 @@ bytes, most limits, and what it means for a parser or generator to conform are m
   stays legal, against erratum 5318, which contradicts the text of §7 and the example in §13.
 * *Limits.* The RFC fixes no minimum, so the specification fixes none. An implementation either
   states its limits or is held to the default, which is no limit.
+* *The byte order mark.* A parser may ignore one mark at the beginning; its declaration says whether it
+  does (item 6). No JSON text begins with a mark, so a generator never writes one. The value that such a
+  parser gives to bytes under a policy, the counterpart of `HasValueBytes` for `JsonBytesIgnoringMark`, is
+  to be defined in item 6.
+* *A text over a limit.* A parser may stop where a limit is exceeded. Item 6 must not require it to
+  establish that the rest of the text is JSON.
 * *Rounding of numbers and extensions* are permitted by the RFC; an implementation must declare
   them.
 * *The library* keeps its present defaults (the last of repeated names, U+FFFD for a lone

@@ -9,16 +9,10 @@ The name of each file begins with a prefix stating the expected outcome:
   Comments 8259, "The JavaScript Object Notation (JSON) Data Interchange Format");
 * `n_`: the text must be rejected;
 * `i_`: the outcome is implementation-defined. For these files the table `iExpected` below gives
-  the outcome decided from RFC 8259 as formalised in `JsonSpec`: whether the text is a JSON text
-  (`JsonSpec.IsJsonText JsonSpec.Limits.none`) and, when meaningful, whether it has a value in the
-  strict reading (`∃ v, JsonSpec.StrictText JsonSpec.Limits.none _ v`), that is, under the policy that
-  rejects lone surrogates and repeated names.
-
-The grammar of `JsonSpec` is over `List Char`, that is, over sequences of Unicode scalar values
-(RFC 8259 §8.1 prescribes UTF-8 (Unicode Transformation Format, 8-bit) for interchange but places
-the encoding outside the grammar). A file whose bytes are not valid UTF-8 cannot be represented as
-a Lean `String`; it is outside the model and is skipped. The skipped files are listed here so that
-the generating command can check that nothing else is skipped silently.
+  the outcome decided from RFC 8259 as formalised in `JsonSpec`: whether the bytes of the file are a JSON
+  text (`JsonSpec.IsJsonBytes JsonSpec.Limits.none`) and, when meaningful, whether they have a value in
+  the strict reading (`∃ v, JsonSpec.StrictBytes JsonSpec.Limits.none _ v`), that is, under the policy
+  that rejects lone surrogates and repeated names.
 -/
 module
 
@@ -26,18 +20,20 @@ module
 
 namespace JsonSpec.Tests
 
-/-- The expected outcome of an implementation-defined (`i_`) test file: whether the text is a JSON
-text of RFC 8259 (`JsonSpec.IsJsonText JsonSpec.Limits.none`), and, when the strict reading is also
-tested, whether it has a value there. -/
+/-- The expected outcome of an implementation-defined (`i_`) test file: whether its bytes are a JSON
+text of RFC 8259 (`JsonSpec.IsJsonBytes JsonSpec.Limits.none`), and, when the strict reading is also
+tested, whether they have a value there. -/
 structure IExpected where
-  /-- Is the text a JSON text, according to the grammar of RFC 8259? -/
+  /-- Are the bytes a JSON text, according to RFC 8259? -/
   valid : Bool
-  /-- Does the text have a value in the strict reading? `none` when that is not tested. -/
+  /-- Do the bytes have a value in the strict reading? `none` when that is not tested. -/
   strict : Option Bool
   deriving Repr, DecidableEq
 
-/-- The implementation-defined files, with their expected outcome; `none` marks a file that is
-skipped because its bytes are not valid UTF-8. Every `i_` file of the corpus must appear here.
+/-- The implementation-defined files, with their expected outcome. Every `i_` file of the corpus must
+appear here. "Implementation-defined" is the word of the suite: the RFC permits a parser to refuse some
+JSON texts (§9: limits) and to accept some things that are not JSON texts (§9: "A JSON parser MAY accept
+non-JSON forms or extensions."). Which of the two a file is, the table says.
 
 **Numbers** (`i_number_*`). RFC 8259 §6: "This specification allows implementations to set limits on
 the range and precision of numbers accepted." Under `JsonSpec.Limits.none` no limit is imposed, so
@@ -77,84 +73,78 @@ so the text is a JSON text, with a value in the strict reading.
 MUST NOT add a byte order mark (U+FEFF) to the beginning of a networked-transmitted JSON text. In
 the interests of interoperability, implementations that parse JSON texts MAY ignore the presence
 of a byte order mark rather than treating it as an error." U+FEFF is not `ws` and no production
-begins with it, so according to the grammar the text is not a JSON text.
+begins with it, so the file is not a JSON text. A parser that ignores the mark, as it may, reads `{}`
+(`JsonSpec.JsonBytesIgnoringMark`; tested in `JsonSpec.Tests.ByteValues`).
 
-**Not valid UTF-8** (marked `none`, skipped): `i_string_UTF-16LE_with_BOM`,
-`i_string_utf16BE_no_BOM` and `i_string_utf16LE_no_BOM` are UTF-16 encoded;
-`i_string_UTF-8_invalid_sequence`, `i_string_invalid_utf-8`, `i_string_iso_latin_1`,
-`i_string_lone_utf8_continuation_byte`, `i_string_truncated-utf-8` contain bytes that are not
-UTF-8; `i_string_UTF8_surrogate_U+D800` encodes the surrogate U+D800 (not a scalar value);
-`i_string_not_in_unicode_range` encodes a code point above U+10FFFF;
-`i_string_overlong_sequence_2_bytes`, `i_string_overlong_sequence_6_bytes` and
-`i_string_overlong_sequence_6_bytes_null` are overlong encodings. None of these is a sequence of
-Unicode scalar values, so none is in the domain of the grammar. -/
-def iExpected : List (String × Option IExpected) := [
+**Not valid UTF-8**. §8.1: "JSON text exchanged between systems that are not part of a closed ecosystem
+MUST be encoded using UTF-8". These files are not the encoding of any characters, so they are not JSON
+texts. A parser that accepts one of them, by guessing another encoding or by replacing what it cannot
+decode, accepts an extension. The strict reading is not tested separately, since what is not a JSON text
+has no value. Each case, with the bytes that are at fault:
+* `i_string_UTF-16LE_with_BOM`, `i_string_utf16BE_no_BOM`, `i_string_utf16LE_no_BOM`: `["é"]` in
+  UTF-16 (the 16-bit Unicode Transformation Format), in either byte order. Earlier specifications of JSON
+  admitted this encoding; RFC 8259 does not. The first begins with `FF`, which occurs nowhere in UTF-8;
+  in the others `E9` is followed by `00`.
+* `i_string_UTF-8_invalid_sequence`: `E6 97 A5` is a character (日) and so is `D1 88` (ш), but then
+  follows `FA`, which occurs nowhere in UTF-8.
+* `i_string_invalid_utf-8`: `FF`.
+* `i_string_iso_latin_1`: `E9`, which is é in the encoding ISO 8859-1; in UTF-8 it begins a sequence of
+  three bytes.
+* `i_string_lone_utf8_continuation_byte`: `81`, a byte `10xxxxxx` that nothing precedes.
+* `i_string_truncated-utf-8`: `E0 FF`, where `E0` should be followed by two bytes `10xxxxxx`.
+* `i_string_UTF8_surrogate_U+D800`: `ED A0 80`, the surrogate U+D800 written as if it were a character.
+  RFC 3629 §3: "The definition of UTF-8 prohibits encoding character numbers between U+D800 and U+DFFF".
+  The escape `\uD800` is another matter: it is a JSON text (see above).
+* `i_string_not_in_unicode_range`: `F4 BF BF BF`, a number above `10FFFF`.
+* `i_string_overlong_sequence_2_bytes`: `C0 AF`, the character `/` in two bytes instead of one.
+* `i_string_overlong_sequence_6_bytes`, `i_string_overlong_sequence_6_bytes_null`: sequences of six
+  bytes, `FC 83 BF BF BF BF` and `FC 80 80 80 80 80`; UTF-8 has at most four. -/
+def iExpected : List (String × IExpected) := [
   -- numbers: accepted without limits
-  ("i_number_double_huge_neg_exp.json", some ⟨true, some true⟩),
-  ("i_number_huge_exp.json", some ⟨true, some true⟩),
-  ("i_number_neg_int_huge_exp.json", some ⟨true, some true⟩),
-  ("i_number_pos_double_huge_exp.json", some ⟨true, some true⟩),
-  ("i_number_real_neg_overflow.json", some ⟨true, some true⟩),
-  ("i_number_real_pos_overflow.json", some ⟨true, some true⟩),
-  ("i_number_real_underflow.json", some ⟨true, some true⟩),
-  ("i_number_too_big_neg_int.json", some ⟨true, some true⟩),
-  ("i_number_too_big_pos_int.json", some ⟨true, some true⟩),
-  ("i_number_very_big_negative_int.json", some ⟨true, some true⟩),
+  ("i_number_double_huge_neg_exp.json", ⟨true, some true⟩),
+  ("i_number_huge_exp.json", ⟨true, some true⟩),
+  ("i_number_neg_int_huge_exp.json", ⟨true, some true⟩),
+  ("i_number_pos_double_huge_exp.json", ⟨true, some true⟩),
+  ("i_number_real_neg_overflow.json", ⟨true, some true⟩),
+  ("i_number_real_pos_overflow.json", ⟨true, some true⟩),
+  ("i_number_real_underflow.json", ⟨true, some true⟩),
+  ("i_number_too_big_neg_int.json", ⟨true, some true⟩),
+  ("i_number_too_big_pos_int.json", ⟨true, some true⟩),
+  ("i_number_very_big_negative_int.json", ⟨true, some true⟩),
   -- unpaired surrogate escapes: valid, but refused by the strict reading
-  ("i_object_key_lone_2nd_surrogate.json", some ⟨true, some false⟩),
-  ("i_string_1st_surrogate_but_2nd_missing.json", some ⟨true, some false⟩),
-  ("i_string_1st_valid_surrogate_2nd_invalid.json", some ⟨true, some false⟩),
-  ("i_string_incomplete_surrogate_and_escape_valid.json", some ⟨true, some false⟩),
-  ("i_string_incomplete_surrogate_pair.json", some ⟨true, some false⟩),
-  ("i_string_incomplete_surrogates_escape_valid.json", some ⟨true, some false⟩),
-  ("i_string_invalid_lonely_surrogate.json", some ⟨true, some false⟩),
-  ("i_string_invalid_surrogate.json", some ⟨true, some false⟩),
-  ("i_string_inverted_surrogates_U+1D11E.json", some ⟨true, some false⟩),
-  ("i_string_lone_second_surrogate.json", some ⟨true, some false⟩),
-  -- not valid UTF-8: outside the model, skipped
-  ("i_string_UTF-16LE_with_BOM.json", none),
-  ("i_string_UTF-8_invalid_sequence.json", none),
-  ("i_string_UTF8_surrogate_U+D800.json", none),
-  ("i_string_invalid_utf-8.json", none),
-  ("i_string_iso_latin_1.json", none),
-  ("i_string_lone_utf8_continuation_byte.json", none),
-  ("i_string_not_in_unicode_range.json", none),
-  ("i_string_overlong_sequence_2_bytes.json", none),
-  ("i_string_overlong_sequence_6_bytes.json", none),
-  ("i_string_overlong_sequence_6_bytes_null.json", none),
-  ("i_string_truncated-utf-8.json", none),
-  ("i_string_utf16BE_no_BOM.json", none),
-  ("i_string_utf16LE_no_BOM.json", none),
+  ("i_object_key_lone_2nd_surrogate.json", ⟨true, some false⟩),
+  ("i_string_1st_surrogate_but_2nd_missing.json", ⟨true, some false⟩),
+  ("i_string_1st_valid_surrogate_2nd_invalid.json", ⟨true, some false⟩),
+  ("i_string_incomplete_surrogate_and_escape_valid.json", ⟨true, some false⟩),
+  ("i_string_incomplete_surrogate_pair.json", ⟨true, some false⟩),
+  ("i_string_incomplete_surrogates_escape_valid.json", ⟨true, some false⟩),
+  ("i_string_invalid_lonely_surrogate.json", ⟨true, some false⟩),
+  ("i_string_invalid_surrogate.json", ⟨true, some false⟩),
+  ("i_string_inverted_surrogates_U+1D11E.json", ⟨true, some false⟩),
+  ("i_string_lone_second_surrogate.json", ⟨true, some false⟩),
+  -- not valid UTF-8: not JSON texts
+  ("i_string_UTF-16LE_with_BOM.json", ⟨false, none⟩),
+  ("i_string_UTF-8_invalid_sequence.json", ⟨false, none⟩),
+  ("i_string_UTF8_surrogate_U+D800.json", ⟨false, none⟩),
+  ("i_string_invalid_utf-8.json", ⟨false, none⟩),
+  ("i_string_iso_latin_1.json", ⟨false, none⟩),
+  ("i_string_lone_utf8_continuation_byte.json", ⟨false, none⟩),
+  ("i_string_not_in_unicode_range.json", ⟨false, none⟩),
+  ("i_string_overlong_sequence_2_bytes.json", ⟨false, none⟩),
+  ("i_string_overlong_sequence_6_bytes.json", ⟨false, none⟩),
+  ("i_string_overlong_sequence_6_bytes_null.json", ⟨false, none⟩),
+  ("i_string_truncated-utf-8.json", ⟨false, none⟩),
+  ("i_string_utf16BE_no_BOM.json", ⟨false, none⟩),
+  ("i_string_utf16LE_no_BOM.json", ⟨false, none⟩),
   -- structure
-  ("i_structure_500_nested_arrays.json", some ⟨true, some true⟩),
-  ("i_structure_UTF-8_BOM_empty_object.json", some ⟨false, some false⟩)]
-
-/-- The `n_` files whose bytes are not valid UTF-8. They are outside the model (RFC 8259 §8.1
-places the encoding outside the grammar) and are skipped rather than tested: each contains a byte
-sequence (`FF`, `E9`, a lone continuation byte, a truncated byte order mark, …) that is not the
-UTF-8 encoding of a Unicode scalar value. A rejection by a UTF-8 decoder is the expected outcome
-of these tests, but it is not a statement about the grammar. No `y_` file is affected. -/
-def skippedNonUtf8 : List String := [
-  "n_array_a_invalid_utf8.json",
-  "n_array_invalid_utf8.json",
-  "n_number_invalid-utf-8-in-bigger-int.json",
-  "n_number_invalid-utf-8-in-exponent.json",
-  "n_number_invalid-utf-8-in-int.json",
-  "n_number_real_with_invalid_utf8_after_e.json",
-  "n_object_lone_continuation_byte_in_key_and_trailing_comma.json",
-  "n_string_invalid-utf-8-in-escape.json",
-  "n_string_invalid_utf8_after_escape.json",
-  "n_structure_incomplete_UTF8_BOM.json",
-  "n_structure_lone-invalid-utf-8.json",
-  "n_structure_single_eacute.json"]
+  ("i_structure_500_nested_arrays.json", ⟨true, some true⟩),
+  ("i_structure_UTF-8_BOM_empty_object.json", ⟨false, some false⟩)]
 
 /-- What the generating command should do with a test file. -/
 inductive Expected where
-  /-- Generate the theorem(s): the text is (`valid = true`) or is not a JSON text; when
+  /-- Generate the theorem(s): the file is (`valid = true`) or is not a JSON text; when
   `strict = some b`, also the theorem that it has or has not a value in the strict reading. -/
   | test (valid : Bool) (strict : Option Bool)
-  /-- The file is not valid UTF-8; it is outside the model and skipped. -/
-  | skip
   /-- No expectation is recorded for this file name. -/
   | unknown
   deriving Repr, DecidableEq
@@ -162,13 +152,11 @@ inductive Expected where
 /-- The expectation for a test file, from its prefix (`y_`, `n_`) or from the table `iExpected`
 (`i_`). -/
 def expected (fileName : String) : Expected :=
-  if fileName ∈ skippedNonUtf8 then .skip
-  else if fileName.startsWith "y_" then .test true none
+  if fileName.startsWith "y_" then .test true none
   else if fileName.startsWith "n_" then .test false none
   else if fileName.startsWith "i_" then
     match iExpected.lookup fileName with
-    | some (some e) => .test e.valid e.strict
-    | some none => .skip
+    | some e => .test e.valid e.strict
     | none => .unknown
   else .unknown
 

@@ -48,11 +48,11 @@ gaining confidence in it is to confront it with an external authority. The modul
 JSONTestSuite, three hundred and eighteen files whose names begin with `y_` for texts that every
 conforming parser must accept, `n_` for texts it must reject, and `i_` for texts whose treatment
 the RFC leaves to the implementation. A command in `Command.lean` reads the directory at
-elaboration time and generates one theorem per file, stating that the text is, or is not, a JSON
-text according to the grammar; each theorem is proved by `decide`, which runs the decision
-procedure `check` in the kernel, a procedure that `JsonSpec.Sound` and `JsonSpec.Complete` prove
-sound and complete against the grammar. For the `i_` files the table `Expected.lean` records the
-outcome that the specification gives: whether the text is a JSON text and, where meaningful, whether it
+elaboration time and generates one theorem per file, stating that the bytes of the file are, or are
+not, a JSON text encoded in UTF-8 (the 8-bit Unicode Transformation Format); each theorem is proved by
+`decide`, which runs the decision procedure `checkBytes` in the kernel, a procedure that the package
+proves sound and complete against the definitions. For the `i_` files the table `Expected.lean` records the
+outcome that the specification gives: whether the file is a JSON text and, where meaningful, whether it
 has a value in the strict reading, so that both are exercised against real texts.
 
 These modules live in the package `JsonSpec`, since their subject is the specification alone and
