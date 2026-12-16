@@ -20,7 +20,10 @@ unescaped = %x20-21 / %x23-5B / %x5D-10FFFF
 ```
 
 The rules are written in Augmented Backus–Naur Form (ABNF). There is one relation for each of `char`,
-`*char` and `string`, and one constructor for each alternative.
+`*char` and `string`. `CharText` has one constructor for `unescaped`, one for the eight two-character
+escapes together, which `SimpleEscape` lists, and one for `\uXXXX`. The rule `unescaped`, three ranges in
+the RFC, is given by what it leaves out (`IsUnescaped`); that the two are the same is
+`Abnf.matches_unescaped`.
 
 **The meaning.** A `char` stands for UTF-16 code units (`JsonSpec.Utf16`): an unescaped character and
 a two-character escape for those of the character, and `\uXXXX` for the code unit `XXXX`. No other

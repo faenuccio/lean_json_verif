@@ -45,26 +45,26 @@ of `value`; this mutual recursion is what permits arrays and objects to be neste
 
 ## The rendering in Lean
 
-In `JsonSpec/Grammar.lean` the nonterminals become inductive relations between a text,
-modelled as a `List Char`, and what it says, and their productions become constructors, one for each
-alternative. The optional part of `array` and of `object` gives two alternatives; and the repetitions
-written with `*` become relations of their own, without a name in the RFC.
+In `JsonSpec/Grammar.lean` the nonterminals become inductive relations between a text, modelled as a
+`List Char`, and what it says, and their productions become constructors, one for each alternative
+in the rules of §2 to §5. The optional part of `array` and of `object` gives two alternatives; and
+the repetitions written with `*` become relations of their own, without a name in the RFC.
 
-* [`ValueText L cs c`](../../json_spec/JsonSpec/Grammar.lean#L87) for the nonterminal `value`, with one constructor for each of the
+* [`ValueText L cs c`](../../json_spec/JsonSpec/Grammar.lean#L89) for the nonterminal `value`, with one constructor for each of the
   alternatives `false`, `null`, `true`, `object`, `array`, `number` and `string`;
-* [`ObjectText L cs ms`](../../json_spec/JsonSpec/Grammar.lean#L105) for `object`, with one constructor for the empty object and one for
-  the others; [`MemberText L cs m`](../../json_spec/JsonSpec/Grammar.lean#L123) for `member`; and
-  [`MembersText L cs ms`](../../json_spec/JsonSpec/Grammar.lean#L113) for the sequence `member *( value-separator member )`;
-* [`ArrayText L cs es`](../../json_spec/JsonSpec/Grammar.lean#L128) for `array`, and
-  [`ElementsText L cs es`](../../json_spec/JsonSpec/Grammar.lean#L136) for the sequence `value *( value-separator value )`;
-* [`Structural c cs`](../../json_spec/JsonSpec/Grammar.lean#L68) for the six structural characters, `ws %xNN ws`, with the abbreviations
+* [`ObjectText L cs ms`](../../json_spec/JsonSpec/Grammar.lean#L107) for `object`, with one constructor for the empty object and one for
+  the others; [`MemberText L cs m`](../../json_spec/JsonSpec/Grammar.lean#L125) for `member`; and
+  [`MembersText L cs ms`](../../json_spec/JsonSpec/Grammar.lean#L115) for the sequence `member *( value-separator member )`;
+* [`ArrayText L cs es`](../../json_spec/JsonSpec/Grammar.lean#L130) for `array`, and
+  [`ElementsText L cs es`](../../json_spec/JsonSpec/Grammar.lean#L138) for the sequence `value *( value-separator value )`;
+* [`Structural c cs`](../../json_spec/JsonSpec/Grammar.lean#L70) for the six structural characters, `ws %xNN ws`, with the abbreviations
   `BeginArray`, `NameSeparator` and so on for each;
-* [`JsonText L cs c`](../../json_spec/JsonSpec/Grammar.lean#L148) for `JSON-text = ws value ws`.
+* [`JsonText L cs c`](../../json_spec/JsonSpec/Grammar.lean#L150) for `JSON-text = ws value ws`.
 
 The relations for `value`, `object`, `member`, `array` and the two sequences refer to one another and are
 therefore declared together in a single `mutual` block. The rules for numbers and strings are rendered in
 the same way by [`NumberText`](../../json_spec/JsonSpec/Number.lean#L101) and
-[`StringText`](../../json_spec/JsonSpec/Chars.lean#L115), to which the constructors of `ValueText` refer.
+[`StringText`](../../json_spec/JsonSpec/Chars.lean#L118), to which the constructors of `ValueText` refer.
 
 Under this rendering a proof of `ValueText L cs c` is in essence a derivation tree of `cs` from
 the nonterminal `value`: its outermost constructor is the first production applied, and its
@@ -87,7 +87,8 @@ production in this manner is called a *syntax-directed definition*. It formalise
 JSON texts, which RFC 8259 describes in prose and not in its grammar.
 
 Every text has one meaning (`JsonText.unique`), although it may have several derivation trees. No
-constructor offers a choice, and none has a condition on what follows or on what is absent.
+constructor offers a choice of meaning, and none has a hypothesis that negates one of the relations or
+looks at the text before or after the production.
 
 **Limits.** The relations carry a parameter `L`, the *limits* on numbers, defined in
 [`JsonSpec/Basic.lean`](../../json_spec/JsonSpec/Basic.lean). The limits bound the exponent and the number
@@ -108,7 +109,7 @@ upon the question.
 ## The theorem that the texts are the same
 
 Without limits, that is with `L = Limits.none`, no side condition excludes any text. The set of
-lists `cs` for which [`IsJsonText Limits.none cs`](../../json_spec/JsonSpec/Grammar.lean#L154) holds
+lists `cs` for which [`IsJsonText Limits.none cs`](../../json_spec/JsonSpec/Grammar.lean#L156) holds
 is then the language of `JSON-text`, and this is a theorem. The file
 [`JsonSpec/Abnf.lean`](../../json_spec/JsonSpec/Abnf.lean) makes the grammar of the RFC an object of
 Lean: a type `Rule` of the names of the rules, a function `definition` giving the right-hand side of

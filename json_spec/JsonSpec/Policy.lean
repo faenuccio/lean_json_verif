@@ -14,9 +14,14 @@ Comments 8259) observes that software differs in what it makes of two kinds of c
 
 A `Policy` names what is done in either case, and `Content.value?` carries it out: it turns a content
 into an ordinary value (`JsonSpec.Value`), in which strings consist of characters and the names
-within an object are distinct, or refuses it (`none`). Software that reports everything has no policy
-here: what it returns is the content itself. A content without lone surrogates and repeated names has
+within an object are distinct, or refuses it (`none`). A content without lone surrogates and repeated names has
 the same value under every policy (`Content.value?_of_strict`, in `JsonSpec.Properties`).
+
+**What is not a policy here.** Software that reports all members, and lone surrogates as they are,
+returns the content itself. Other software does something in between. `JSON.parse` of JavaScript and
+the module `json` of Python keep lone surrogates in strings and names, but of the members with the
+same name only the last: this is neither a `Policy`, whose values have strings of characters, nor the
+content. Such software can be described by another function of the `Content`.
 
 **The order of the two steps, and a danger.** The strings are interpreted first, names included, and
 the names are compared afterwards; this is why the names of a value are always distinct. When lone
@@ -24,13 +29,20 @@ surrogates are replaced by U+FFFD, different names may become equal: in `{"\uD80
 names differ, code unit by code unit (§8.3), and both become U+FFFD. The policy for repeated names then
 decides: with `reject` the text is refused, with `keepFirst` or `keepLast` a member is lost although
 no name was repeated in the text. Other software, which compares the code units, sees two members.
-Where such a difference matters, for instance when one program checks a text and another acts on it,
-use `Policy.strict`, on whose values all software agrees.
+Such a difference matters, for instance, when one program checks a text and another acts on it. If the
+first refuses what `Policy.strict` refuses, the difference cannot arise: on the remaining texts all
+policies agree (`StrictText.hasValue`), and by §4 and §8.2 software agrees on the strings and on which
+name has which value. It need not agree on numbers: `[9007199254740993,1e400,-0]` has a value under
+`Policy.strict`, and there is software that rounds the first number, overflows on the second, or
+distinguishes the third from 0. The numbers on which the RFC expects agreement are the subject of
+`JsonSpec.Interoperability`. Software may also refuse a text for its size or depth (§9).
 
 A content is refused when any part of it is, also when that part belongs to a member that would not be
 kept.
 
-**What has to be read.** This file to its end.
+**What has to be read.** This file to its end, with `characters` of `JsonSpec.Utf16`, and `Value` and
+`names` of `JsonSpec.Value`; and, for what a text says, `JsonText` of `JsonSpec.Grammar` with what is
+named there.
 -/
 module
 
@@ -79,7 +91,9 @@ def selectFirst : List (List Char × Value) → List (List Char × Value)
   | [] => []
   | p :: ms => p :: (selectFirst ms).filter (·.1 ≠ p.1)
 
-/-- The members that are the last with their name. -/
+/-- The members that are the last with their name, each in its own place. JavaScript puts the last value in
+the place of the first member with the name instead; the order is immaterial, and values are to be
+compared up to `Value.Equiv`, which disregards it. -/
 def selectLast : List (List Char × Value) → List (List Char × Value)
   | [] => []
   | p :: ms => if p.1 ∈ names ms then selectLast ms else p :: selectLast ms
@@ -124,13 +138,22 @@ end
 
 /-- `HasValue p L cs v`: the text `cs` is a JSON text within the limits `L`, and the policy `p` gives
 the value `v` to what it says. For each policy there is at most one such value
-(`HasValue.unique`, in `JsonSpec.Complete`). -/
+(`HasValue.unique`, in `JsonSpec.Complete`).
+
+**Stating that a parser is right.** Fix the policy `p` and the limits `L` first, and then quantify over the
+texts: if the policy may depend on the text, the parser may choose one for each text anew. *Soundness*:
+whatever the parser accepts has a value under `p`, and the parser returns it, up to `Value.Equiv`.
+*Completeness*: the parser accepts every `cs` with `∃ v, HasValue p L cs v`. For a policy that refuses
+some contents, completeness must not be stated as `IsJsonText L cs → …`: a parser that is sound for
+`Policy.strict` has to refuse the JSON text `"\uD800"`. For a policy that rejects nothing the two
+conditions are the same (`isJsonText_iff_exists_hasValue`). -/
 def HasValue (p : Policy) (L : Limits) (cs : List Char) (v : Value) : Prop :=
   ∃ c, JsonText L cs c ∧ c.value? p = some v
 
 /-- The strict reading: `cs` is a JSON text in which no surrogate stands alone and no name is repeated
-within an object, and its value is `v`. A generator does well to write such texts only, for all
-software agrees on them. -/
+within an object, and its value is `v`. All policies agree on such a text (`StrictText.hasValue`). A
+generator does well to write such texts only, since software then agrees on the strings and on which
+name has which value (§4, §8.2); for the numbers see `JsonSpec.Interoperability`. -/
 abbrev StrictText : Limits → List Char → Value → Prop := HasValue .strict
 
 end JsonSpec

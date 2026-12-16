@@ -12,11 +12,11 @@ data, so that it can be compared with the RFC line by line:
   of the RFC beside it;
 * `Matches` says which texts an element matches, as RFC 5234 prescribes.
 
-Nothing here refers to the relations of `JsonSpec.Grammar`, which also assign values to texts. That
+Nothing here refers to the relations of `JsonSpec.Grammar`, which also say what texts mean. That
 those relations admit exactly the texts of the grammar below is the theorem
 `JsonSpec.isJsonText_iff_abnf` of `JsonSpec.AbnfEquiv`. A reader who has compared this file with
 the RFC therefore need not compare the constructors of `ValueText` with it in order to know which
-texts they admit (which values they denote is another matter; see `JsonSpec.Grammar`).
+texts they admit (what the texts say is another matter; see `JsonSpec.Grammar`).
 
 Two remarks on the comparison.
 
