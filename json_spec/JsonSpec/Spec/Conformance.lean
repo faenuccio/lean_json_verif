@@ -24,6 +24,11 @@ floating-point number that is an infinity. A theorem about conformance is only a
 then the view of this datum has to be the number 42. Lean cannot check this, and a reader has to. A type
 that keeps all that a text says, and a tree with a map for each object, both have such a view.
 
+**The word of the RFC, and our reading.** The RFC says in one sentence each what a parser must accept and what
+a generator must write. It does not say that a parser has to return the right data, nor that a generator has
+to write the datum that it is given; without that a conforming program could be useless. The comment on each
+clause below says what is the RFC's and what is added here.
+
 **What is not said.** How long a program takes, how much memory it needs, and whether compiled code does what
 the definition in Lean says. Nor is a parser obliged to give a reason when it refuses an input, apart from
 the one case in which the reason would be a statement about the RFC (`Outcome.notJson`).
@@ -84,7 +89,7 @@ structure ParserDeclaration (I : Type) where
 parser ignores the mark. No limits are applied. -/
 def ParserDeclaration.Says {I : Type} (P : ParserDeclaration I) (i : I) (cs : List Char)
     (c : Content) : Prop :=
-  (P.encoding i cs ∨ P.ignoresMark = true ∧ P.encoding i ('﻿' :: cs)) ∧ JsonText Limits.none cs c
+  (P.encoding i cs ∨ P.ignoresMark = true ∧ P.encoding i ('\uFEFF' :: cs)) ∧ JsonText Limits.none cs c
 
 /-- The input `i` is a JSON text, or one after a mark that is ignored. -/
 def ParserDeclaration.IsJson {I : Type} (P : ParserDeclaration I) (i : I) : Prop := ∃ cs c, P.Says i cs c
@@ -92,17 +97,23 @@ def ParserDeclaration.IsJson {I : Type} (P : ParserDeclaration I) (i : I) : Prop
 /-- The function `parse` is a JSON parser (§9) that makes the choices `P`; its data mean what `view` says. -/
 structure Parser.Conforms {I D : Type} (P : ParserDeclaration I) (view : D → Option Content)
     (parse : I → Outcome D) : Prop where
-  /-- "A JSON parser MUST accept all texts that conform to the JSON grammar": those within the limits that the
-  treatment does not refuse. -/
+  /-- It accepts every JSON text that is within its limits and that the treatment does not refuse.
+  *The RFC:* "A JSON parser MUST accept all texts that conform to the JSON grammar", and it may set limits.
+  *Our reading:* a parser may also refuse repeated names or lone surrogates, if it declares this. The RFC says
+  that there is such software (§4: "Other implementations report an error or fail to parse the object"), not that
+  its parser conforms. -/
   accepts : ∀ {i cs c c'}, P.Says i cs c → P.limits.Admits cs c → c.treat? P.treatment = some c' →
     ∃ d, parse i = .accepted d
-  /-- It "transforms a JSON text into another representation": what is returned for a JSON text, within the
-  limits or beyond them, is what the text says, after the treatment and up to rounding. -/
+  /-- What it returns for a JSON text, within the limits or beyond them, is what the text says, after the
+  treatment and up to rounding. *The RFC* says only that a parser "transforms a JSON text into another
+  representation". *Our reading:* a representation of this text. -/
   returns : ∀ {i cs c d}, P.Says i cs c → parse i = .accepted d →
     ∃ c' v, c.treat? P.treatment = some c' ∧ view d = some v ∧ c'.Matches P.rounding v
-  /-- It "MAY accept non-JSON forms or extensions": those that it declares, with the result declared. -/
+  /-- What it accepts beyond the JSON texts are extensions that it declares, with the result declared. *The RFC:*
+  it "MAY accept non-JSON forms or extensions". *A rule of this project:* it has to declare them. -/
   extends_ : ∀ {i d}, ¬ P.IsJson i → parse i = .accepted d → P.extension i (view d)
-  /-- It does not say of a JSON text that it is none. -/
+  /-- It does not say of a JSON text that it is none. *A rule of this project:* the RFC says nothing about the
+  reasons that a parser gives. -/
   truthful : ∀ {i}, parse i = .notJson → ¬ P.IsJson i
 
 /-! ## Generators -/
@@ -117,12 +128,14 @@ number `d` of the text may be read as the number `d'` of the datum. Unless it is
 written exactly. -/
 structure Generator.Conforms {D O : Type} (encoding : Encoding O) (view : D → Option Content)
     (write : D → Option O) (rounding : Decimal → Decimal → Prop := fun d d' => d = d') : Prop where
-  /-- "The resulting text MUST strictly conform to the JSON grammar", and it says what the datum means. In
-  particular nothing is written for a datum that means nothing in JSON. -/
+  /-- What it writes is a JSON text, and says what the datum means. In particular it writes nothing for a datum
+  that means nothing in JSON. *The RFC:* "The resulting text MUST strictly conform to the JSON grammar."
+  *Our reading:* it is a text of this datum, and not of another. -/
   writes : ∀ {d o}, write d = some o →
     ∃ cs c v, encoding o cs ∧ JsonText Limits.none cs c ∧ view d = some v ∧ c.Matches rounding v
-  /-- A datum is refused only if it means nothing in JSON, or has a lone surrogate or a repeated name, on which
-  software differs (§4, §8.2). -/
+  /-- It refuses a datum only if this means nothing in JSON, or has a lone surrogate or a repeated name, on
+  which software differs (§4, §8.2). *A rule of this project:* the RFC only constrains what is written, and so
+  would be satisfied by a generator that writes nothing. -/
   total : ∀ {d v}, view d = some v → v.treat? .strict ≠ none → ∃ o, write d = some o
 
 end JsonSpec

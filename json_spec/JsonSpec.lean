@@ -30,5 +30,6 @@ public import JsonSpec.Checker.Bytes
 public import JsonSpec.Proofs.Lemmas
 public import JsonSpec.Checker.Conformance
 public import JsonSpec.Proofs.Conformance
+public import JsonSpec.Proofs.Numerals
 
 @[expose] public section

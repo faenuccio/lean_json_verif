@@ -73,7 +73,11 @@ def numberPieces : List Char → List (List Char)
 
 /-- The numbers of a JSON text, as they are written and in their order: outside strings, the longest pieces
 that consist of such characters and contain a digit. (The `e` of `true` and of `false` is a piece without a
-digit.) -/
+digit.)
+
+This function and the three before it do not follow the grammar. That they find what they should is proved:
+for a JSON text these are exactly the numbers that it contains, as they are written and in their order
+(`numerals_denote`, in `JsonSpec.Proofs.Numerals`). A reader who knows that theorem need not read them. -/
 def numerals (cs : List Char) : List (List Char) :=
   (numberPieces (outsideStrings cs)).filter (·.any (fun c => '0' ≤ c ∧ c ≤ '9'))
 

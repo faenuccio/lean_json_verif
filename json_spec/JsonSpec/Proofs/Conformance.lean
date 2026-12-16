@@ -237,6 +237,253 @@ theorem Content.treat?_of_strict {c : Content} (h : c.treat? .strict ≠ none) (
     rw [eq_content_of_value? hv]
     exact (value?_namesDistinct hv).treat?_content t
 
+/-! ## Contents that are values -/
+
+theorem Value.contents_eq_map (vs : List Value) : contents vs = vs.map content := by
+  induction vs with
+  | nil => rfl
+  | cons v vs ih => rw [contents, ih]; rfl
+
+theorem Value.exists_of_mem_contents {vs : List Value} {c : Content} (h : c ∈ contents vs) :
+    ∃ v ∈ vs, v.content = c :=
+  List.mem_map.mp (contents_eq_map vs ▸ h)
+
+theorem Value.exists_of_mem_memberContents {ms : List (List Char × Value)} {k : List UInt16} {c : Content}
+    (h : (k, c) ∈ memberContents ms) : ∃ m ∈ ms, utf16String m.1 = k ∧ m.2.content = c :=
+  let ⟨m, hm, e⟩ := List.mem_map.mp (memberContents_eq_map ms ▸ h)
+  ⟨m, hm, Prod.mk.inj e⟩
+
+theorem Content.named_cons (k : List UInt16) (m : List UInt16 × Content) (ms : List (List UInt16 × Content)) :
+    named k (m :: ms) = if m.1 = k then m.2 :: named k ms else named k ms := by
+  simp only [named, List.filter_cons, decide_eq_true_eq]
+  split <;> rfl
+
+theorem Content.named_eq_nil {k : List UInt16} {ms : List (List UInt16 × Content)} (h : k ∉ names ms) :
+    named k ms = [] :=
+  List.eq_nil_iff_forall_not_mem.mpr fun _ hc => h (List.mem_map.mpr ⟨_, mem_of_mem_named hc, rfl⟩)
+
+/-- If names are distinct, at most one member has a given name: the one that `lookup` finds. -/
+theorem Value.named_memberContents {ms : List (List Char × Value)} (h : (names ms).Nodup) (k : List Char) :
+    Content.named (utf16String k) (memberContents ms) = ((lookup ms k).map content).toList := by
+  induction ms with
+  | nil => rfl
+  | cons m ms ih =>
+    obtain ⟨hm, h⟩ := List.nodup_cons.mp h
+    rw [memberContents, Content.named_cons, lookup_cons, ih h]
+    by_cases e : m.1 = k
+    · subst e
+      rw [ite_eq_left rfl, ite_eq_left rfl, lookup_eq_none_iff.mpr hm]; rfl
+    · rw [ite_eq_right fun h => e (utf16String_inj.mp h), ite_eq_right e]
+
+theorem Value.named_memberContents_other {ms : List (List Char × Value)} {k : List UInt16}
+    (h : ∀ s, k ≠ utf16String s) : Content.named k (memberContents ms) = [] := by
+  refine Content.named_eq_nil fun hk => ?_
+  rw [memberContents_eq_map] at hk
+  obtain ⟨_, hm, rfl⟩ := List.mem_map.mp hk
+  obtain ⟨m, -, rfl⟩ := List.mem_map.mp hm
+  exact h m.1 rfl
+
+/-- **For values, `Content.Matches` is `Value.Equiv`**, if the names within each object are distinct. -/
+theorem Value.content_matches_iff {v w : Value} (hv : v.NamesDistinct) (hw : w.NamesDistinct) :
+    v.content.Matches (fun a b => a = b) w.content ↔ Value.Equiv v w := by
+  induction v using inductionOn generalizing w with
+  | null | bool | number | string =>
+    constructor
+    · intro h
+      generalize hc : w.content = c at h
+      cases h <;> cases w <;> simp only [content, reduceCtorEq, Content.bool.injEq, Content.number.injEq,
+        Content.string.injEq, utf16String_inj] at hc
+      all_goals try subst hc
+      all_goals first
+        | exact .null
+        | exact .bool _
+        | exact .string _
+        | (rename_i h; exact h ▸ .number _)
+    · intro h
+      cases h
+      exact .refl (fun _ => rfl) _
+  | array vs ih =>
+    cases hv with
+    | array hv =>
+    constructor
+    · intro h
+      cases w <;> simp only [content] at h <;> cases h
+      rename_i ws hlen h
+      cases hw with
+      | array hw =>
+      simp only [contents_eq_map, List.length_map] at hlen h
+      refine .array hlen fun i hi hi' => ?_
+      have := h i hi hi'
+      simp only [List.getElem_map] at this
+      exact (ih _ (List.getElem_mem hi) (hv _ (List.getElem_mem hi)) (hw _ (List.getElem_mem hi'))).mp this
+    · intro h
+      cases h with
+      | array hlen h =>
+      cases hw with
+      | array hw =>
+      simp only [content, contents_eq_map]
+      refine .array (by simpa only [List.length_map] using hlen) fun i hi hi' => ?_
+      simp only [List.length_map] at hi hi'
+      simp only [List.getElem_map]
+      exact (ih _ (List.getElem_mem hi) (hv _ (List.getElem_mem hi)) (hw _ (List.getElem_mem hi'))).mpr
+        (h i hi hi')
+  | object ms ih =>
+    cases hv with
+    | object hnd hv =>
+    constructor
+    · intro h
+      cases w <;> simp only [content] at h <;> cases h
+      rename_i ms' hlen h
+      cases hw with
+      | object hnd' hw =>
+      refine .object (fun k => ?_) fun k v v' e e' => ?_
+      · have := hlen (utf16String k)
+        rw [named_memberContents hnd, named_memberContents hnd'] at this
+        cases e : lookup ms k <;> cases e' : lookup ms' k <;> simp [e, e'] at this ⊢
+      · have hn := named_memberContents hnd k
+        have hn' := named_memberContents hnd' k
+        rw [e] at hn
+        rw [e'] at hn'
+        have := h (utf16String k) 0 (by rw [hn]; exact Nat.zero_lt_one) (by rw [hn']; exact Nat.zero_lt_one)
+        simp only [hn, hn', Option.map_some, Option.toList_some, List.getElem_cons_zero] at this
+        have m := mem_of_lookup_eq_some e
+        have m' := mem_of_lookup_eq_some e'
+        exact (ih _ m (hv _ m) (hw _ m')).mp this
+    · intro h
+      cases h with
+      | @object _ ms' hdom h =>
+      cases hw with
+      | object hnd' hw =>
+      simp only [content]
+      have key : ∀ k, (∃ s v v', k = utf16String s ∧ lookup ms s = some v ∧ lookup ms' s = some v' ∧
+          Content.named k (memberContents ms) = [v.content] ∧
+          Content.named k (memberContents ms') = [v'.content]) ∨
+          (Content.named k (memberContents ms) = [] ∧ Content.named k (memberContents ms') = []) := by
+        intro k
+        by_cases hk : ∃ s, k = utf16String s
+        · obtain ⟨s, rfl⟩ := hk
+          rw [named_memberContents hnd, named_memberContents hnd']
+          have hd := hdom s
+          cases e : lookup ms s with
+          | none =>
+            rw [e] at hd
+            have : lookup ms' s = none := by
+              simpa only [Option.isSome_none, Bool.false_eq_true, false_iff, Bool.not_eq_true,
+                Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] using hd
+            exact .inr ⟨rfl, by rw [this]; rfl⟩
+          | some v =>
+            rw [e] at hd
+            obtain ⟨v', e'⟩ := Option.isSome_iff_exists.mp (hd.mp rfl)
+            exact .inl ⟨s, v, v', rfl, e, e', rfl, by rw [e']; rfl⟩
+        · have hk : ∀ s, k ≠ utf16String s := fun s e => hk ⟨s, e⟩
+          exact .inr ⟨named_memberContents_other hk, named_memberContents_other hk⟩
+      refine .object (fun k => ?_) fun k i hi hi' => ?_
+      · rcases key k with ⟨_, _, _, -, -, -, e, e'⟩ | ⟨e, e'⟩ <;> rw [e, e'] <;> rfl
+      · rcases key k with ⟨s, v, v', -, l, l', e, e'⟩ | ⟨e, e'⟩
+        · simp only [e, e', List.getElem_singleton]
+          have m := mem_of_lookup_eq_some l
+          exact (ih _ m (hv _ m) (hw _ (mem_of_lookup_eq_some l'))).mpr (h s v v' l l')
+        · rw [e] at hi; exact (Nat.not_lt_zero _ hi).elim
+
+/-! ## Contents that the strict treatment does not refuse -/
+
+theorem Content.exists_contents {es : List Content}
+    (h : ∀ e ∈ es, ∃ v : Value, e = v.content ∧ v.NamesDistinct) :
+    ∃ vs, es = Value.contents vs ∧ ∀ v ∈ vs, v.NamesDistinct := by
+  induction es with
+  | nil => exact ⟨[], rfl, fun _ h => nomatch h⟩
+  | cons e es ih =>
+    obtain ⟨v, rfl, hv⟩ := h e (by simp)
+    obtain ⟨vs, rfl, hvs⟩ := ih fun e he => h e (by simp [he])
+    exact ⟨v :: vs, rfl, List.forall_mem_cons.mpr ⟨hv, hvs⟩⟩
+
+theorem Content.exists_memberContents {ms : List (List UInt16 × Content)}
+    (h : ∀ m ∈ ms, ∃ (s : List Char) (v : Value), m = (utf16String s, v.content) ∧ v.NamesDistinct) :
+    ∃ ms', ms = Value.memberContents ms' ∧ ∀ m ∈ ms', m.2.NamesDistinct := by
+  induction ms with
+  | nil => exact ⟨[], rfl, fun _ h => nomatch h⟩
+  | cons m ms ih =>
+    obtain ⟨s, v, rfl, hv⟩ := h m (by simp)
+    obtain ⟨ms', rfl, hms⟩ := ih fun m hm => h m (by simp [hm])
+    exact ⟨(s, v) :: ms', rfl, List.forall_mem_cons.mpr ⟨hv, hms⟩⟩
+
+theorem Content.mem_named {k : List UInt16} {c : Content} {ms : List (List UInt16 × Content)}
+    (h : (k, c) ∈ ms) : c ∈ named k ms :=
+  List.mem_map.mpr ⟨(k, c), List.mem_filter.mpr ⟨h, decide_eq_true rfl⟩, rfl⟩
+
+theorem Content.nodup_of_named {ms : List (List UInt16 × Content)}
+    (h : ∀ k, (named k ms).length ≤ 1) : (names ms).Nodup := by
+  induction ms with
+  | nil => exact .nil
+  | cons m ms ih =>
+    refine List.nodup_cons.mpr ⟨fun hm => ?_, ih fun k => Nat.le_trans ?_ (h k)⟩
+    · obtain ⟨⟨k, c⟩, hc, e⟩ := List.mem_map.mp hm
+      obtain rfl : k = m.1 := e
+      have := h m.1
+      rw [named_cons, ite_eq_left rfl, List.length_cons] at this
+      have := List.length_pos_of_mem (mem_named hc)
+      omega
+    · rw [named_cons]; split
+      · exact Nat.le_succ _
+      · exact Nat.le_refl _
+
+/-- Reordering and rounding do not make a lone surrogate or a repeated name, nor remove one. -/
+theorem Content.Matches.exists_value {R : Decimal → Decimal → Prop} {a b : Content} (h : a.Matches R b) :
+    ∀ w : Value, b = w.content → w.NamesDistinct → ∃ v : Value, a = v.content ∧ v.NamesDistinct := by
+  induction h with
+  | null => exact fun _ _ _ => ⟨.null, rfl, .null⟩
+  | bool b => exact fun _ _ _ => ⟨.bool b, rfl, .bool b⟩
+  | number => exact fun _ _ _ => ⟨.number _, rfl, .number _⟩
+  | string us => exact fun w e hw => ⟨w, e, hw⟩
+  | @array es _ hlen _ ih =>
+    intro w e hw
+    cases w <;> simp only [Value.content] at e <;> cases e
+    cases hw with
+    | array hw =>
+    have : ∀ e ∈ es, ∃ v : Value, e = v.content ∧ v.NamesDistinct := fun e he => by
+      obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
+      have hi' := hlen ▸ hi
+      obtain ⟨v, hv, e⟩ := Value.exists_of_mem_contents (List.getElem_mem hi')
+      exact ih i hi hi' v e.symm (hw v hv)
+    obtain ⟨vs, rfl, hvs⟩ := exists_contents this
+    exact ⟨.array vs, rfl, .array hvs⟩
+  | @object ms _ hlen _ ih =>
+    intro w e hw
+    cases w <;> simp only [Value.content] at e <;> cases e
+    rename_i ws _
+    cases hw with
+    | object hnd hw =>
+    have hone : ∀ k, (Content.named k (Value.memberContents ws)).length ≤ 1 := fun k => by
+      by_cases hk : ∃ s, k = utf16String s
+      · obtain ⟨s, rfl⟩ := hk
+        rw [Value.named_memberContents hnd]
+        cases Value.lookup ws s <;> simp
+      · rw [Value.named_memberContents_other fun s e => hk ⟨s, e⟩]; exact Nat.zero_le _
+    have : ∀ m ∈ ms, ∃ (s : List Char) (v : Value), m = (utf16String s, v.content) ∧ v.NamesDistinct := by
+      rintro ⟨k, c⟩ hm
+      obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem (mem_named hm)
+      have hi' := hlen k ▸ hi
+      obtain ⟨m, hm, ek, e⟩ :=
+        Value.exists_of_mem_memberContents (mem_of_mem_named (List.getElem_mem hi'))
+      obtain ⟨v, hv, hd⟩ := ih k i hi hi' m.2 e.symm (hw m hm)
+      exact ⟨m.1, v, by rw [hv, ek], hd⟩
+    obtain ⟨ms', rfl, hms⟩ := exists_memberContents this
+    refine ⟨.object ms', rfl, .object ?_ hms⟩
+    have := nodup_of_named fun k => Nat.le_trans (Nat.le_of_eq (hlen k)) (hone k)
+    rw [Value.memberContents_eq_map] at this
+    exact (nodup_names_map _ (fun _ _ => utf16String_inj.mp) ms').mp this
+
+theorem Content.treat?_strict_iff {c : Content} :
+    c.treat? .strict ≠ none ↔ ∃ v : Value, c = v.content ∧ v.NamesDistinct := by
+  constructor
+  · intro h
+    have e := c.treat?_ofPolicy .strict
+    cases hv : c.value? .strict with
+    | none => rw [hv] at e; exact (h e).elim
+    | some v => exact ⟨v, Content.value?_strict_iff.mp hv⟩
+  · rintro ⟨v, rfl, hv⟩ h
+    exact nomatch (hv.treat?_content .strict).symm.trans h
+
 /-! ## What conformance entails -/
 
 /-- **Parsers with the same declaration agree.** If both accept an input that is a JSON text, their results mean
@@ -253,6 +500,68 @@ theorem Parser.Conforms.agree {I D₁ D₂ : Type} {P : ParserDeclaration I} {vi
   obtain ⟨c₂, v₂, t₂, w₂, m₂⟩ := h₂.returns hi e₂
   cases t₁.symm.trans t₂
   exact ⟨v₁, v₂, w₁, w₂, (m₁.symm.trans m₂).mono fun _ _ ⟨d, h, h'⟩ => hr d _ _ h h'⟩
+
+/-- What both theorems about writing and reading rest upon: the text that is written says a content `c` that
+matches the datum, and this is what the parser returns, rounded. -/
+theorem Generator.Conforms.read {D₁ D₂ I : Type} {P : ParserDeclaration I} {view₁ : D₁ → Option Content}
+    {view₂ : D₂ → Option Content} {write : D₁ → Option I} {parse : I → Outcome D₂}
+    {R : Decimal → Decimal → Prop} (hw : Generator.Conforms P.encoding view₁ write R)
+    (hp : Parser.Conforms P view₂ parse) {d : D₁} {o : I} {v : Content} (hd : write d = some o)
+    (hv : view₁ d = some v) (hs : v.treat? .strict ≠ none)
+    (hL : ∀ cs c, P.encoding o cs → JsonText Limits.none cs c → P.limits.Admits cs c) :
+    ∃ (c : Content) (d' : D₂) (v' : Content), parse o = .accepted d' ∧ view₂ d' = some v' ∧ c.Matches R v ∧ c.Matches P.rounding v' := by
+  obtain ⟨cs, c, v₀, he, hc, hv₀, hm⟩ := hw.writes hd
+  cases hv.symm.trans hv₀
+  obtain ⟨w, rfl, hwd⟩ := Content.treat?_strict_iff.mp hs
+  have ht := Content.treat?_of_strict (Content.treat?_strict_iff.mpr (hm.exists_value w rfl hwd)) P.treatment
+  have says : P.Says o cs c := ⟨.inl he, hc⟩
+  obtain ⟨d', hd'⟩ := hp.accepts says (hL cs c he hc) ht
+  obtain ⟨c', v', ht', hv', hm'⟩ := hp.returns says hd'
+  cases ht.symm.trans ht'
+  exact ⟨c, d', v', hd', hv', hm, hm'⟩
+
+/-- **What is written is read again as the same datum**, up to the rounding of the parser. The conditions: the
+datum has no lone surrogate and no repeated name, and the text that was written is within the limits of
+the parser. The generator writes numbers exactly. Whatever the parser declares, extensions and treatment
+included, does not matter. -/
+theorem roundTrip {D₁ D₂ I : Type} {P : ParserDeclaration I} {view₁ : D₁ → Option Content}
+    {view₂ : D₂ → Option Content} {write : D₁ → Option I} {parse : I → Outcome D₂}
+    (hw : Generator.Conforms P.encoding view₁ write) (hp : Parser.Conforms P view₂ parse)
+    {d : D₁} {o : I} {v : Content} (hd : write d = some o) (hv : view₁ d = some v)
+    (hs : v.treat? .strict ≠ none)
+    (hL : ∀ cs c, P.encoding o cs → JsonText Limits.none cs c → P.limits.Admits cs c) :
+    ∃ d' v', parse o = .accepted d' ∧ view₂ d' = some v' ∧ v.Matches P.rounding v' := by
+  obtain ⟨c, d', v', hd', hv', hm, hm'⟩ := hw.read hp hd hv hs hL
+  exact ⟨d', v', hd', hv', (hm.symm.trans hm').mono fun _ _ ⟨_, e, h⟩ => e ▸ h⟩
+
+/-- The same for data with rounded numbers, if generator and parser round in the same way and the rounding is
+determined by the number: the datum is read again exactly. -/
+theorem roundTrip_rounded {D₁ D₂ I : Type} {P : ParserDeclaration I} {view₁ : D₁ → Option Content}
+    {view₂ : D₂ → Option Content} {write : D₁ → Option I} {parse : I → Outcome D₂}
+    (hw : Generator.Conforms P.encoding view₁ write P.rounding) (hp : Parser.Conforms P view₂ parse)
+    (hr : ∀ d a b, P.rounding d a → P.rounding d b → a = b)
+    {d : D₁} {o : I} {v : Content} (hd : write d = some o) (hv : view₁ d = some v)
+    (hs : v.treat? .strict ≠ none)
+    (hL : ∀ cs c, P.encoding o cs → JsonText Limits.none cs c → P.limits.Admits cs c) :
+    ∃ d' v', parse o = .accepted d' ∧ view₂ d' = some v' ∧ v.Matches (fun a b => a = b) v' := by
+  obtain ⟨c, d', v', hd', hv', hm, hm'⟩ := hw.read hp hd hv hs hL
+  exact ⟨d', v', hd', hv', (hm.symm.trans hm').mono fun _ _ ⟨x, h, h'⟩ => hr x _ _ h h'⟩
+
+/-- **Data that are read as values.** If the data of a conforming parser mean values with distinct names, and
+its treatment is that of the policy `p`, then what it returns for a JSON text is the value that `p` gives to
+the text. -/
+theorem Parser.Conforms.value {D I : Type} {P : ParserDeclaration I} {toValue : D → Value}
+    {parse : I → Outcome D} (h : Parser.Conforms P (fun d => some (toValue d).content) parse) {p : Policy}
+    (hp : P.treatment = p.treatment) (hr : P.rounding = fun a b => a = b)
+    (hn : ∀ d, (toValue d).NamesDistinct) {i : I} {cs : List Char} {c : Content} {d : D}
+    (hi : P.Says i cs c) (hd : parse i = .accepted d) :
+    ∃ v, HasValue p Limits.none cs v ∧ Value.Equiv v (toValue d) := by
+  obtain ⟨c', w, ht, hw, hm⟩ := h.returns hi hd
+  cases hw
+  rw [hp, Content.treat?_ofPolicy] at ht
+  obtain ⟨v, hv, rfl⟩ := Option.map_eq_some_iff.mp ht
+  rw [hr] at hm
+  exact ⟨v, ⟨c, hi.2, hv⟩, (Value.content_matches_iff (Content.value?_namesDistinct hv) (hn d)).mp hm⟩
 
 /-- Without limits and extensions, what is accepted is determined: the JSON texts that the treatment does not
 refuse. -/
