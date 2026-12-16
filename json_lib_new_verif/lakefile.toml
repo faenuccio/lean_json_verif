@@ -2,7 +2,7 @@ name = "JsonLibNewVerif"
 version = "0.1.0"
 license = "Apache-2.0"
 licenseFiles = ["../LICENSE"]
-# No module may need more than 2 GB of memory, the mapped files of its imports included (the largest needs 1.2 GB):
+# No module may need more than 2 GB of memory, the mapped files of its imports included (the largest needs 1.1 GB):
 # beyond that `lean` stops.
 weakLeanArgs = ["-M2048"]
 defaultTargets = ["JsonLibNewVerif"]

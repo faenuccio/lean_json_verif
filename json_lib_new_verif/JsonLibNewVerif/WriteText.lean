@@ -8,6 +8,9 @@ module
 
 public import JsonLibNewVerif.WriteNumber
 public import JsonLibNewVerif.Tree
+-- Not needed to compile. Without it Lean generates some lemmas about `writeValue` here a second time, with other proofs, and
+-- `lake comparator` does not accept two versions.
+public import JsonLibNew.Internal.Append
 
 public section
 

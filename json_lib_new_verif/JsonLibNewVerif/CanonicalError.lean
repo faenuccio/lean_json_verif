@@ -7,6 +7,8 @@ shortest form of a float.
 module
 
 public import JsonLibNewVerif.Canonical
+-- Not needed to compile, but otherwise lemmas about `Json.at?` are generated twice (see `WriteText.lean`).
+public import JsonLibNewVerif.Access
 
 public section
 
