@@ -61,7 +61,7 @@ bash scripts/check_library.sh
 
 in this directory checks with `lake comparator` that the package proves exactly the statements of `ChallengeLib.lean`,
 with only the axioms `propext`, `Classical.choice` and `Quot.sound`, and has the kernel check the proofs again. It
-needs Linux with `bubblewrap`, and works on a temporary copy.
+needs Linux with `bubblewrap`, Python, and the network to fetch Batteries, and works on a temporary copy.
 
 ```
 lake build

@@ -16,9 +16,9 @@ and beyond that with verified assembly.
 | D | Verified assembly for the hot loops, as an option of the same library | C |
 | E | Streaming: texts larger than memory. What is easy comes earlier, with B | B; the precise benchmarks |
 
-At the end, the results of every step are shown beside those of the reference libraries. The report on
-the project (what verification caught and what it missed, the cost of the proofs, the gain of
-each step) is written along the way, not from memory afterwards.
+At the end, the results of every step are shown beside those of the reference libraries, and a short report on
+the project is written: what verification caught and what it missed, the cost of the proofs, the gain of
+each step. Notes for it are made along the way, so that it is not written from memory.
 
 **What guides every decision.** The parser may be flexible, and says how; what is written is always
 strictly valid. Nothing is claimed that is not either proved or measured, and the documentation says
@@ -219,9 +219,9 @@ again, since the costs have moved.
 
 **Likely ideas**, as a starting point:
 
-1. bytes instead of `Char` and `String.Iterator` (already done by the new library); 2. strings without escapes copied
-whole; 3. whitespace and literals; 4. digits in blocks, long numbers by halves; 5. fewer allocations, unique
-ownership; 6. writing into one buffer; 7. parallel reading of large arrays, if it pays.
+1. bytes instead of `Char` and `String.Iterator`, which the library of stage B already does; 2. strings without
+escapes copied whole; 3. whitespace and literals; 4. digits in blocks, long numbers by halves; 5. fewer allocations,
+unique ownership; 6. writing into one buffer; 7. parallel reading of large arrays, if it pays.
 
 **When it ends.** Not at a target: we go on as long as there are ideas for improving it. But an
 improvement that makes the code very intricate for little gain is not taken; the pull request then

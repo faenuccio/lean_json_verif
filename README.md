@@ -16,9 +16,11 @@ A JSON library for Lean 4, `JsonLib`, together with its formal verification agai
 ## What has to be trusted
 
 That the definitions of the specification, in [`json_spec/JsonSpec/Spec/`](json_spec/JsonSpec/Spec), say what the RFC
-says. One file is to be compared with it, [`Rfc8259.lean`](json_spec/JsonSpec/Spec/Rfc8259.lean). For the library
-there are in addition [the definitions in which its theorems are
-stated](json_lib_verif/README.md#what-has-to-be-trusted). The proofs need not be read.
+says. The grammar and what it means are in one file, [`Rfc8259.lean`](json_spec/JsonSpec/Spec/Rfc8259.lean); what a
+parser and a generator are (§9, §10) is in [`Conformance.lean`](json_spec/JsonSpec/Spec/Conformance.lean). For the
+library there are in addition [the definitions in which its theorems are
+stated](json_lib_verif/README.md#what-has-to-be-trusted). The proofs need not be read: Lean's kernel checks them, and
+it is trusted, with its three standard axioms.
 
 ## How to check it
 
@@ -29,9 +31,9 @@ bash json_lib_verif/scripts/check_library.sh
 
 The first command checks the theorems about the specification, the second those about the library: that exactly the
 statements in the two files above are proved, with no axioms but the three standard ones of Lean. Both need Linux with
-`bubblewrap`. CI (continuous integration) runs them on every change. Without `bubblewrap`, `lake build` in `json_spec`
-or `json_lib_verif` has Lean check all proofs, but does not compare them with these files. Run `lake` inside a package
-directory: there is no Lake configuration at the root.
+`bubblewrap`, the second also Python and the network. CI (continuous integration) runs them on every change. Without
+`bubblewrap`, `lake build` in `json_spec` or `json_lib_verif` has Lean check all proofs, but does not compare them
+with these files. Run `lake` inside a package directory: there is no Lake configuration at the root.
 
 ## Four packages
 

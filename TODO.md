@@ -171,14 +171,15 @@ to be changed either:
   in a `ByteArray` only.
 
 **What exactly has been proved** (item 8, done). `json_spec/ChallengeSpec.lean` and `json_lib_verif/ChallengeLib.lean`
-state the main theorems, each with `sorry` for its proof, and import only definitions. They are not part of any build.
+state the main theorems, each with `sorry` for its proof. The first imports only the definitions of the specification,
+the second the definitions of the verification, and with them the whole library. `lake build` builds neither.
 `lake comparator` checks in CI that the packages prove exactly these statements, with no axioms but `propext`,
 `Classical.choice` and `Quot.sound`, and has all the kernels that come with Lean check the proofs (`--paranoid`).
 
 * *No drift.* `JsonSpec/Theorems.lean` states the theorems too, each as an `example` that the theorem proves. So Lean
   compares these statements with the theorems, and the comparator those of the challenge with the same theorems.
-  `json_spec/scripts/check_challenge.sh` checks that no theorem of the challenge is missing there or in
-  `comparator.json`.
+  `json_spec/scripts/check_challenge.sh` checks that no theorem of the challenge is missing there, and
+  `check_listed.py` that the two challenge files state nothing that `comparator.json` does not list.
 * *What it does not show.* The challenge uses the definitions of the specification as they stand. If one of them is
   changed and the proofs still go through, the comparator accepts. Changes in `JsonSpec/Spec/` have to be read.
 * *The library.* The sandbox can write to the `.lake` of one package only. So `check_library.sh` compares in a temporary
@@ -192,7 +193,8 @@ After this stage: [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md)
 benchmark suite, an implementation without built-in limits, performance, verified assembly as an
 option, the precise benchmarks, and streaming, of which the easy part comes earlier.
 
-At the end, after the precise benchmarks: write a short report that summarises what was achieved in this project.
+At the end, after the precise benchmarks: write a short report that summarises what was achieved in this project, from
+notes that are made along the way.
 
 ### 4. Specification coverage
 
