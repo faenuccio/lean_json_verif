@@ -41,24 +41,28 @@ theorem get?_value {j : Json} (h : j.Balanced) (name : String) : (j.get? name).m
   cases j with
   | obj names vs =>
     have hl := (balanced_obj.1 h).1
+    have hidx : names.keys.idxOf? name = names.keys.toList.findIdx? (· == name) := by
+      generalize names.keys = ks
+      obtain ⟨l⟩ := ks
+      simp [List.idxOf?]
     rw [value_obj, get?]
     simp only
     cases hi : names.keys.idxOf? name with
     | some i =>
       obtain ⟨hlt, hk⟩ : ∃ h : i < names.keys.size, names.keys[i] = name := by
-        rw [← Array.idxOf?_toList, List.idxOf?, List.findIdx?_eq_some_iff_getElem] at hi
+        rw [hidx, List.findIdx?_eq_some_iff_getElem] at hi
         obtain ⟨h1, h2, _⟩ := hi
         exact ⟨by simpa using h1, by simpa using h2⟩
       rw [lookup_zip (i := i) (by simpa using hl) names.distinct (by simp [hlt, hk])]
       simp
     | none =>
-      rw [← Array.idxOf?_toList, List.idxOf?_eq_none_iff] at hi
+      rw [Array.idxOf?_eq_none_iff] at hi
       refine Eq.symm (Value.lookup_eq_none_iff.2 fun hm => ?_)
       obtain ⟨m, hm, e⟩ := List.mem_map.1 hm
       have := (List.of_mem_zip (a := m.1) (b := m.2) hm).1
       rw [e] at this
       obtain ⟨k, hk, e⟩ := List.mem_map.1 this
-      exact hi (toList_inj.1 e ▸ hk)
+      exact hi (toList_inj.1 e ▸ Array.mem_toList_iff.1 hk)
   | arr es => rw [value_arr]; rfl
   | _ => rfl
 

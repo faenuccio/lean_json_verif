@@ -350,8 +350,12 @@ and numbers as premises (`Describes.lean`). It is all that the accessors have to
 Axioms: `propext`, `Classical.choice`, `Quot.sound`. No `vcgen` and no monadic reasoning. The small
 changes made to the indexer for speed after the proof needed no change of the proof.
 
-*What remains for the parser:* that a limit or a policy is reported at its *first* violation
-(theorem 5 in §9.1), which name is reported as repeated, line and column, and reading in pieces (§13).
+That a limit or an option is reported at its *first* violation (theorem 5 in §9.1: `Doc.parse_limit_first`,
+`Doc.parse_refused_first`) needed an invariant that `Entry` does not contain: the entries stand in the order of the
+text (`Order.lean`). The places are those of nodes of the document that the same text gives without limits and
+options; `Walk.lean` shows that its nodes are exactly the entries of the index.
+
+*What remains for the parser:* line and column, and reading in pieces (§13).
 
 **Comparison.** The proofs about today's parser have 4 098 lines (`JsonLibVerif/Parser/`, `Parsec/`)
 and say nothing about the positions of errors. Without limits and options
@@ -428,7 +432,8 @@ or next to the midpoint of two adjacent floats, the hardest to round: no differe
 on the fast path and about 950 ns otherwise (`65.613616999999977`). So:
 
 1. `toFloat` is core's function, with the theorem: the result is a float nearest to the number, the
-   even one if there are two, and infinity beyond the range. The theorem is about core's model.
+   even one if there are two, and infinity beyond the range. The theorem is about core's model. (Proved:
+   `toFloat_rounds`, `toFloat_overflow`.)
 2. In stage C a faster path for up to 19 digits after [Lemire](https://arxiv.org/abs/2101.11408),
    with a proof that it equals the first.
 
@@ -993,12 +998,12 @@ The specification provides what this design needs (`JsonSpec/Spec/Conformance.le
 
 ### 9.4 Order
 
-Done: the machine, the indexer, all accessors except `float?` (strings 1 041 lines, numbers from the text
-768), the conversions of numbers except `toFloat`, the tree, and for `Doc.parse` and `Json.parse` with all
-options: conformance, limits, the kind of an error, the position where a text is not JSON. Then:
+Done: the machine, the indexer, all accessors, the conversions of numbers, the tree and its accessors, typed
+reading for the types of the library, and for `Doc.parse` and `Json.parse` with all options: conformance, limits, the
+kind of an error, the position where a text is not JSON, the first violation of a limit or option. Then:
 
-1. Typed data, `toFloat`.
-2. Writer. It does not depend on these.
+1. Writer.
+2. Readers for structures, with deriving; path and position of their errors.
 
 ### 9.5 Risks
 

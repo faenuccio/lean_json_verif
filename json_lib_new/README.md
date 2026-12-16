@@ -42,6 +42,9 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `reject`, `replace`, `skipBom`. `Doc.parse_enforces`, `Json.parse_enforces`: what is over a limit is refused.
 * `Doc.parse_reason`, `Json.parse_reason`: the kind of an error is true. The text is not JSON, or is over the limit
   named, or an option refuses it and it has a lone surrogate or a repeated name.
+* `Doc.parse_limit_first`, `Doc.parse_refused_first`, `Json.parse_refused_first`: such an error is reported at the first
+  place in the text that violates a limit, or an option, and a repeated name is shown as it is there. The places are
+  described by the nodes of the document that the text gives without limits and options (`Doc.Contains`).
 * `Doc.parse_error`, `Json.parse_error`: where a text is not JSON, the bytes before the reported offset can be
   continued to a JSON text, and with the next byte they cannot; or the text ends there too early.
 * `toJson` (`Says.toJson`): the tree of a node is the value that the policy gives to what the node says, and an error
@@ -56,15 +59,19 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   integer, or a natural number, and needs no more zeros than the limit, if there is one; otherwise the error says
   which of the two failed. `make` and `ofInt` give the number meant.
 * Conversions of a `JsonNumber`: `toInt?`, `toNat?`, `toRat`, the forms with a limit, `toUInt64?`, `toInt64?`.
-* The names of an object in a tree are distinct, by the type `Names`.
+* `toFloat` and `float?`: the result is the number rounded to the nearest float, with two nearest the even one, and an
+  infinity beyond the range (`toFloat_rounds`, `toFloat_overflow`). The theorem is about the model of `Float` in Lean's
+  core library; that compiled code agrees with it is trusted.
+* Typed reading: `FromJsonSpec α` says for each type of the library which data are right for which content, and contains
+  the proof that the reader returns only these, and returns one wherever there is one. `fromBytes?_ok`,
+  `fromBytes?_exists`, and the same for `fromString?`, say it for a text; `Says.field_ok`, `Says.field_exists` for `field`.
+* The names of an object in a tree are distinct, by the type `Names`, and there are as many values
+  (`Json.parseBytes_balanced`, `toJson_balanced`). `Json.get?`, `Json.at?` and `Json.members` return what stands in the
+  value of the tree.
 
 ## Not proved
 
-* `float?` and `toFloat`: that the result is the nearest float (compared with Lean's `Float.ofScientific` on
-  400 000 numbers: no difference).
-* `Json.get?`, `Json.at?`, `Json.members` on a tree.
-* Typed reading: `FromJson`, `fromString?`, `fromBytes?`.
-* That a violation of a limit or an option is reported at the first place, and the name in `repeatedName`.
+* Readers for structures that go through the members once (`Doc.Node.choose`, `fieldAt`), the shape for deriving.
 * Errors: the kind of a `DecodeError` in general, line and column, the path and position of a `DecodeError`;
   `source`, `position`.
 
