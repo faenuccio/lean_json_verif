@@ -199,13 +199,13 @@ theorem notes_ok : ∀ {ns : List (d.Node × d.Node)} {at_ at' : Std.TreeMap Str
 
 theorem notes_error : ∀ {ns : List (d.Node × d.Node)} {at_ : Std.TreeMap String Nat} {e : d.Error},
     (∀ m ∈ ns, ∃ us, m.1.SaysString us) → ns.foldlM (fun x m => noteMember x m.1 m.2) at_ = .error e →
-    (∃ m ∈ ns, ∃ e, m.1.str? = .error e) ∨ ∃ name e, ns.foldlM (pick name) (at_.getD name 0) = .error e
+    (∃ m ∈ ns, m.1.str? = .error e) ∨ ∃ name, ns.foldlM (pick name) (at_.getD name 0) = .error e
   | [], at_, e, _, h => by cases h
   | m :: ns, at_, e, hn, h => by
     obtain ⟨us, hus⟩ := hn m (by simp)
     rw [List.foldlM_cons] at h
     cases hs : m.1.str? with
-    | error e => exact .inl ⟨m, by simp, e, hs⟩
+    | error e' => simp only [noteMember, hs] at h; cases h; exact .inl ⟨m, by simp, hs⟩
     | ok s =>
       have ht : d.stringOf us = some s := by
         rw [hus.str?] at hs
@@ -213,13 +213,13 @@ theorem notes_error : ∀ {ns : List (d.Node × d.Node)} {at_ : Std.TreeMap Stri
         | none => rw [h] at hs; cases hs
         | some t => rw [h] at hs; cases hs; rfl
       cases hp : m.1.choose (at_.getD s 0) m.2 with
-      | error e => exact .inr ⟨s, e, by rw [List.foldlM_cons, pick, ite_eq_left (hus.is.2 ht), hp]; rfl⟩
+      | error e' => simp only [noteMember, hs, hp] at h; cases h; exact .inr ⟨s, by rw [List.foldlM_cons, pick, ite_eq_left (hus.is.2 ht), hp]; rfl⟩
       | ok p =>
         simp only [noteMember, hs, hp] at h
         have h : ns.foldlM (fun x m => noteMember x m.1 m.2) (at_.insert s p) = .error e := h
-        rcases notes_error (fun m hm => hn m (by simp [hm])) h with ⟨m', hm', h⟩ | ⟨name, e, h⟩
+        rcases notes_error (fun m hm => hn m (by simp [hm])) h with ⟨m', hm', h⟩ | ⟨name, h⟩
         · exact .inl ⟨m', by simp [hm'], h⟩
-        · refine .inr ⟨name, e, ?_⟩
+        · refine .inr ⟨name, ?_⟩
           rw [Std.TreeMap.getD_insert] at h
           rw [List.foldlM_cons, pick]
           by_cases en : s = name
@@ -258,6 +258,20 @@ theorem decode_fold {α : Type} [FromJson α] {z : Option Nat} :
         · exact h3 p' hp'
       · rw [List.map_cons, List.mem_cons, not_or] at hk
         rw [h4 k hk.2, Std.TreeMap.getElem?_insert, ite_eq_right (by simpa using Ne.symm hk.1)]
+
+theorem decode_error {α : Type} [FromJson α] {z : Option Nat} {e : d.Error} : ∀ {l : List (String × Nat)}
+    {m : Std.TreeMap String α}, l.foldlM (fun m p => decodeMember d z m p.1 p.2) m = .error e →
+    ∃ p ∈ l, FromJson.read (α := α) (d := d) ⟨p.2⟩ z = .error e
+  | [], m, h => by cases h
+  | p :: l, m, h => by
+    rw [List.foldlM_cons] at h
+    cases hg : FromJson.read (α := α) (d := d) ⟨p.2⟩ z with
+    | error e' => simp only [decodeMember, hg] at h; cases h; exact ⟨p, by simp, hg⟩
+    | ok x =>
+      have e : decodeMember d z m p.1 p.2 = .ok (m.insert p.1 x) := by simp only [decodeMember, hg]
+      rw [e] at h
+      obtain ⟨q, hq, h⟩ := decode_error (m := m.insert p.1 x) h
+      exact ⟨q, by simp [hq], h⟩
 
 end Internal
 
@@ -306,7 +320,7 @@ theorem Says.notes (h : n.Says c) :
       cases ha : ns.foldlM (fun x m => noteMember x m.1 m.2) ({} : Std.TreeMap String Nat) with
       | ok at_ => exact ⟨at_, rfl⟩
       | error e =>
-        rcases notes_error (fun m hm => (hn m hm).1) ha with ⟨m, hm', e, he⟩ | ⟨name, e, he⟩
+        rcases notes_error (fun m hm => (hn m hm).1) ha with ⟨m, hm', he⟩ | ⟨name, he⟩
         · obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hm'
           have hs := (h2 i hi (by omega)).1
           obtain ⟨t, hs'⟩ := Option.isSome_iff_exists.1 (ht ms[i] (List.getElem_mem _))
@@ -326,6 +340,32 @@ theorem Says.notes (h : n.Says c) :
       | _ => simp [codeOf, kNumber, kString, kArray, kObject, kNull]
     rw [Node.foldMembers, ite_eq_right hk]
     exact ⟨fun h => (by cases h), fun ms e => absurd ⟨ms, e⟩ hc⟩
+
+/-- The errors of the pass over the members are true: the node is no object, a name is not a string, or a name is repeated. -/
+theorem Says.notes_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {e : d.Error}
+    (he : n.foldMembers noteMember ({} : Std.TreeMap String Nat) = .error e) : e.Holds := by
+  by_cases hk : n.code = kObject
+  · obtain ⟨cs, rfl⟩ := h.isObject hk
+    obtain ⟨ms, hms, _, _⟩ := h.allMembers?
+    rw [foldMembers_all hms] at he
+    have hs := h.names hms
+    rcases notes_error (fun m hm => hs m (by simpa using hm)) he with ⟨m, hm, he⟩ | ⟨name, he⟩
+    · have hm : m ∈ ms := by simpa using hm
+      obtain ⟨us, hu⟩ := hs m hm
+      obtain ⟨k, hn⟩ := hn
+      rw [hu.str?] at he
+      split at he
+      · cases he
+      · next ht =>
+        cases he
+        obtain ⟨h1, h2⟩ := stringOf_eq_none.1 ht
+        exact ⟨⟨h1, us, hu, h2⟩, _, hn.name hms hm⟩
+    · rw [Std.TreeMap.getD_emptyc] at he
+      refine h.get?_holds hn (name := name) ?_
+      rw [Node.get?, foldMembers_all hms]
+      show (ms.toList.foldlM (pick name) 0).bind _ = _
+      rw [he]; rfl
+  · exact h.foldMembers_wrongType hn hk he
 
 end Doc.Node
 
@@ -390,6 +430,21 @@ instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b
     have hi := h.get?_inside (m := ⟨p⟩) (by
       rw [h3 k, Std.TreeMap.getD_eq_getD_getElem?, hp, Option.getD_some, Doc.Node.ofEntry, ite_eq_right (h2 k p hp)])
     exact FromJsonSpecBelow.reads_exists hs (by omega : _ < b) ⟨x, hx⟩
+
+instance {b : Nat} {α : Type} [FromJson α] [FromJsonErrorsBelow b α] : FromJsonErrorsBelow b (Std.TreeMap String α) where
+  read_error {d n c} h hb hn {z e} he := by
+    simp only [FromJson.read] at he
+    split at he
+    · next h' => cases he; exact h.notes_holds hn h'
+    · next at_ ha =>
+      obtain ⟨_, _, _, h2, h3⟩ := h.notes.1 ha
+      rw [Std.TreeMap.foldlM_eq_foldlM_toList] at he
+      obtain ⟨⟨k, p⟩, hp, he⟩ := decode_error he
+      have hp := Std.TreeMap.mem_toList_iff_getElem?_eq_some.1 hp
+      have i : FromJsonErrorsBelow n.rest α := FromJsonErrorsBelow.mono ‹_› (Nat.le_of_lt hb)
+      refine h.fieldAt_holds (α := α) (name := k) (p := p) (default? := none) (z := z) hn ?_ ?_
+      · rw [h3 k, Std.TreeMap.getD_eq_getD_getElem?, hp, Option.getD_some]
+      · rw [Doc.Node.fieldAt, ite_eq_right (h2 k p hp)]; exact he
 
 /-- Two maps that are right for the same content have the same members, if this holds for their values. -/
 theorem treeMap_means_unique {α : Type} [JsonMeans α] {o : ReadOptions} {z : Option Nat} {c : Content}
