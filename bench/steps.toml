@@ -1,0 +1,18 @@
+# The steps of our library, in the order in which the charts show them. Each is built from its commit,
+# with the toolchain that the library had at that commit.
+#
+#   commit    a commit of this repository, or "." for the files of this checkout as they are now
+#   name      a short name, used in the reports and charts
+#   adapter   the directory in `drivers/lean/` that fits the library's interface at that commit
+#
+# An adapter's `adapter.toml` says in which directory of the repository the library is.
+
+[[step]]
+commit = "8e495aa"
+name = "before-utf8-fix"
+adapter = "v1"
+
+[[step]]
+commit = "d037843"
+name = "baseline"
+adapter = "v1"

@@ -14,6 +14,7 @@ The repository holds four Lake packages, each in a directory of its own.
 | `JsonSpec` | `json_spec/` | The specification: what every JSON text says, as relations that follow the grammar of RFC 8259 rule by rule; the policies by which software makes a value of it; the reference checker `JsonSpec.check` with the proofs that it is sound and complete, and the theorems generated from the JSONTestSuite corpus. This is the part a reader must trust. | none |
 | `JsonLibVerif` | `json_lib_verif/` | The verification: the theorems relating the parser and the compact printer of `JsonLib` to the grammar of `JsonSpec`, and the usage examples, checked with `#guard`. | `JsonSpec` and `JsonLib` (by path) and Batteries |
 | `JsonFuzz` | `json_lib_fuzz/` | A property-based fuzzer (in Python) comparing `JsonLib` with the reference checker, through a small Lean server. | `JsonLibVerif` (by path) |
+| (no Lean package) | `bench/` | Benchmarks of `JsonLib`, at any commit, beside Lean core's `Lean.Json` and libraries in C, C++, Rust and Python; see [`bench/README.md`](bench/README.md). | its own build; nothing depends on it |
 
 Only `JsonLib` is needed to use the library, and only `JsonSpec` to reuse the specification;
 `JsonLibVerif` is what one builds to check the claims. The theorems proved and the axioms used
