@@ -40,15 +40,20 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   byte they cannot; or the text ends there too early.
 * `Doc.Node.Says` relates a node to what it says. For such a node: `kind`, `isNull`, `bool?`, `elems?`, `at?`,
   `foldElems`, `allMembers?`, `foldMembers`.
+* Strings: `str?` returns the string that the text denotes, escapes decoded. Where a surrogate stands alone, it is
+  replaced by U+FFFD if the option `loneSurrogates` is `replace`; otherwise `str?` is an error, and this is the only
+  error on a string (`SaysString.str?_error`). `units?` returns the code units, always. `get?` and `find?` compare
+  decoded names.
+* Numbers: `num?` returns exactly the number in the text, however long. `int?` and `nat?` return it if it is an
+  integer, or a natural number, and needs no more zeros than the limit, if there is one; otherwise the error says
+  which of the two failed. `make` and `ofInt` give the number meant.
 * Conversions of a `JsonNumber`: `toInt?`, `toNat?`, `toRat`, the forms with a limit, `toUInt64?`, `toInt64?`.
 * The names of an object in a tree are distinct, by the type `Names`.
 
 ## Not proved
 
-* Strings: `str?`, `units?`, the decoding of escapes, the comparison of names, and so `get?`, `find?`.
-* Numbers: that `num?` gives the number in the text; that `toFloat` gives the nearest float (compared with
-  Lean's `Float.ofScientific` on 400 000 numbers: no difference); that `make` and `ofInt` give the number meant.
-* `int?`, `nat?`, `float?`, which rest on `num?`.
+* `float?` and `toFloat`: that the result is the nearest float (compared with Lean's `Float.ofScientific` on
+  400 000 numbers: no difference).
 * The tree: `toJson`, `Json.parse`, and what the options for repeated names do.
 * Typed reading: `FromJson`, `fromString?`, `fromBytes?`.
 * The options `reject` and `skipBom` of `Doc.parse`.

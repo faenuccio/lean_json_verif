@@ -978,15 +978,14 @@ The specification provides what this design needs (`JsonSpec/Spec/Conformance.le
 
 ### 9.4 Order
 
-Done: the machine, the indexer, the position of errors, `parse_conforms` with default options, the
-accessors that need only the index, the conversions of numbers except `toFloat`. Then:
+Done: the machine, the indexer, the position of errors, `parse_conforms` with default options, all
+accessors except `float?` (strings 1 041 lines, numbers from the text 768), the conversions of numbers
+except `toFloat`. Then:
 
-1. `error_kind`, limits, the policies `reject`.
-2. Strings: decoding and comparison of names against `characters` and code units; then `str?`,
-   `units?`, `get?`. Numbers from text; then `num?`.
-3. The tree from the document (`Json.parse`), by the theorems about elements and members.
+1. The tree from the document (`Json.parse`), by the theorems about elements and members.
+2. `error_kind`, limits, the policies `reject`.
+3. Typed data, `toFloat`.
 4. Writer. It depends on none of these and can start at once.
-5. Typed data, after 2.
 
 ### 9.5 Risks
 

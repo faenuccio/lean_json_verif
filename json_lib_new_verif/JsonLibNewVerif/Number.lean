@@ -1,5 +1,7 @@
 /-
-# Conversion of numbers
+# Numbers: construction and conversion
+
+`make_toRat`, `ofInt_toRat`: `make` and `ofInt` give the number meant.
 
 *Without a limit* (`toInt?_ok`, `toNat?_ok`, `toRat_eq`): the result is exactly the number, for every number that
 is an integer, or a natural number; and the errors say exactly that it is not (`toInt?_error`, `toNat?_error`). There
@@ -30,6 +32,87 @@ open JsonSpec
   reduced := by
     obtain ⟨neg, c, e, h⟩ := n
     cases neg <;> simp only [signed] <;> simp at * <;> omega
+
+/-! ## The number of a coefficient and an exponent -/
+
+theorem mul_ten_zpow {c k : Nat} (h : c % 10 ^ k = 0) (x : Int) :
+    ((c / 10 ^ k : Nat) : Rat) * (10 : Rat) ^ (x + (k : Nat)) = c * (10 : Rat) ^ x := by
+  have e : ((c / 10 ^ k : Nat) : Rat) * (10 : Rat) ^ k = c := by
+    have := Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero h)
+    exact_mod_cast congrArg (Nat.cast (R := Rat)) this
+  rw [Decimal.ten_zpow_add, Rat.zpow_natCast]
+  conv => rhs; rw [← e]
+  grind
+
+theorem stripPowers_eq (k : Nat) (c : Nat) (x : Int) :
+    ((stripPowers c x k).1 : Rat) * (10 : Rat) ^ (stripPowers c x k).2 = c * (10 : Rat) ^ x := by
+  induction k generalizing c x with
+  | zero =>
+    rw [stripPowers]
+    split
+    · next h => exact mul_ten_zpow (k := 1) h x
+    · rfl
+  | succ k ih =>
+    rw [stripPowers]
+    dsimp only
+    split
+    · next h => rw [ih, mul_ten_zpow h]
+    · exact ih c x
+
+/-- The sign as a factor. -/
+@[expose] def sign (neg : Bool) : Rat := if neg then -1 else 1
+
+theorem toRat_sign (n : JsonNumber) : n.decimal.toRat = sign n.neg * (n.coeff * (10 : Rat) ^ n.exp) := by
+  simp only [Decimal.toRat, decimal, sign, signed]
+  cases n.neg <;> simp <;> grind
+
+theorem zero_toRat : zero.decimal.toRat = 0 := by
+  rw [toRat_sign]; simp [zero]
+
+theorem stripOne_toRat (neg : Bool) (c : Nat) (x : Int) (h : c ≠ 0) :
+    (stripOne neg c x h).decimal.toRat = sign neg * (c * (10 : Rat) ^ x) := by
+  induction c using Nat.strongRecOn generalizing x with
+  | ind c ih =>
+    rw [stripOne]
+    split
+    · rw [toRat_sign]
+    · next h' =>
+      rw [ih (c / 10) (by omega), ← mul_ten_zpow (c := c) (k := 1) (by omega) x]
+      rfl
+
+theorem makeSlow_toRat (neg : Bool) (c : Nat) (x : Int) :
+    (makeSlow neg c x).decimal.toRat = sign neg * (c * (10 : Rat) ^ x) := by
+  unfold makeSlow
+  split
+  · next h => subst h; rw [zero_toRat]; simp
+  · have e := stripPowers_eq c.log2.log2 c x
+    generalize stripPowers c x c.log2.log2 = r at e
+    obtain ⟨c', x'⟩ := r
+    dsimp only at e ⊢
+    split
+    · rw [stripOne_toRat, e]
+    · next h =>
+      cases Classical.not_not.1 h
+      rw [zero_toRat, ← e]; simp
+
+/-- **`make neg c x` is the number `±c · 10^x`.** -/
+theorem make_toRat (neg : Bool) (c : Nat) (x : Int) :
+    (make neg c x).decimal.toRat = (if neg then -1 else 1) * (c * (10 : Rat) ^ x) := by
+  rw [make]
+  split
+  · rw [toRat_sign]; rfl
+  · exact makeSlow_toRat neg c x
+
+/-- **`ofInt i` is the number `i`.** -/
+theorem ofInt_toRat (i : Int) : (ofInt i).decimal.toRat = i := by
+  rw [ofInt, make_toRat]
+  have e : (i : Rat) = (if decide (i < 0) then -1 else 1) * ((i.natAbs : Int) : Rat) := by
+    by_cases h : i < 0
+    · simp only [h, decide_true, ite_true, Int.ofNat_natAbs_of_nonpos (Int.le_of_lt h)]; push_cast; grind
+    · simp only [h, decide_false, Bool.false_eq_true, ite_false, Int.natAbs_of_nonneg (Int.not_lt.1 h)]; grind
+  rw [e, Rat.intCast_natCast]; simp
+
+/-! ## Limits -/
 
 /-- The bound allows `k` zeros. -/
 @[expose] def Allows (maxZeros : Option Nat) (k : Nat) : Prop := ∀ z, maxZeros = some z → k ≤ z
