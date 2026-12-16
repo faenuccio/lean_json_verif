@@ -98,33 +98,45 @@ decisions they need are under "Open questions".
   is an adapted copy of core's handler and must be re-synchronised.
 * Upgrade early and regularly: the cost grows with the amount of proof.
 
-### 3. Grammar (`JsonSpec`)
+### 3. The specification (`JsonSpec`): current priority
 
-It must encode, accurately and cleanly, every notion of the RFC, so that it is an absolute
-reference for what JSON is. Grammar changes ripple through every proof, so they come before
-new theorems.
+**Goal.** `json_spec` is essentially RFC 8259, formalised: complete in the sense that a parser or
+serialiser proved to respect it can be used in critical code. Our library is then proved to
+conform. The specification is a package of its own, without dependencies (PR #4).
 
-The specification is a package of its own, `json_spec/`, without dependencies (PR #4), so that it
-can be reused without our implementation and the trusted part is one unit. Once it is stable, or
-wanted by others, it may move to its own repository.
+**State** (reviewed clause by clause in December 2026). The definitions are right: no text was
+found that is wrongly accepted, wrongly rejected or given a wrong number. They are not yet
+complete. The value of a number is stated only in a comment; a lone surrogate may denote any
+character, so that a dangerous parser satisfies T1 to T3; bytes, most limits, and what it means
+for a parser or generator to conform are missing.
 
-* **Meaning of numbers.** Currently a `Decimal` (mantissa, scale) with `Decimal.Equiv` for
-  equality as rationals. Decide whether to denote a rational number (`Rat`) directly, so that
-  equivalence becomes equality. Add predicates for the interoperable range of §6 (finite IEEE
-  754 double precision; integers within ±2^53).
-* **Meaning of strings.** A `List Char` of scalar values; check against §7 and §8.3 (string
-  comparison).
-* **Limits (§9).** `Limits` bounds only positive exponents and fraction digits. Add the bounds
-  §9 permits and the implementation needs: number of digits (integer part and in total),
-  negative exponents, nesting depth, perhaps string and text length. These are the hooks for
-  the fixes of the known issues above.
-* **Encoding (§8.1).** Texts are modelled as `List Char`; UTF-8 and the byte order mark (BOM;
-  parsers may ignore it, senders must not add it) are not covered. Consider a byte-level layer
-  and a `ByteArray` entry point to the parser.
-* **Liberal mode.** The grammar leaves open the value of an unpaired surrogate escape and the
-  choice among repeated names. `JsonLib` makes definite choices (U+FFFD, the replacement
-  character; the last member wins). Consider stating these as a mode or a policy.
-* Review the grammar against the RFC text, section by section, and record the result.
+**Roadmap**, one pull request each, in this order:
+
+| | Content | Done when |
+|---|---|---|
+| 1 | **Statements.** The grammar proved equal to the RFC's; which characters may and which must be escaped; tests of the values of texts; a table of every clause of the RFC; corrected quotations | No existing definition has changed |
+| 2 | **Numbers.** The value as ±(I + F / 10^\|F\|) · 10^X, a signed exponent, equality of values decidable | A reader has to trust only that formula |
+| 3 | **One meaning per text.** Strings as UTF-16 code units, objects with all their members; rejecting, keeping the last member, and so on are named policies applied afterwards | Every text has exactly one meaning; the strict and liberal modes follow from it |
+| 4 | **Layout.** Definitions to be trusted, checker, and proofs in separate places | Files have moved, nothing else has changed |
+| 5 | **Bytes** (§8.1). UTF-8 and the byte order mark | The 25 corpus files skipped today are tested |
+| 6 | **Limits and conformance** (§9, §10). What a conforming parser and generator are, and what they guarantee together | The known bad parsers do not conform, or only by declaring what they do |
+| 7 | **The library.** An optional strict parser, and a proof that `JsonLib` conforms | T1 to T5 still hold |
+| 8 | **Final audit** against the RFC, with the corrections it leads to | No critical finding is left |
+
+**Decisions** (December 2026):
+
+* *Escaping.* As in §7, any character may be escaped and some characters must be. An unescaped `/`
+  stays legal, against erratum 5318, which contradicts the text of §7 and the example in §13.
+* *Limits.* The RFC fixes no minimum, so the specification fixes none. An implementation either
+  states its limits or is held to the default, which is no limit.
+* *Rounding of numbers and extensions* are permitted by the RFC; an implementation must declare
+  them.
+* *The library* keeps its present defaults (the last of repeated names, U+FFFD for a lone
+  surrogate, no depth limit). Improving the implementation is a later stage.
+* *Licence:* Apache 2.0, as Lean and Mathlib.
+
+After this stage: the benchmark (its roadmap is to be discussed first), faster conversion of long
+numbers, arbitrary exponents in the library, and the public API.
 
 ### 4. Specification coverage
 
@@ -243,12 +255,9 @@ Goal: theorems that determine the behaviour of the library completely.
 
 ## Open questions
 
-* Numbers: exact rational, or keep `Decimal` with equivalence? Add the double-precision
-  interoperability predicates?
 * Benchmark: which industry-standard parsers to compare with?
 * Exact output of `compress`: RFC 8785 (JCS), or a canonical form of our own?
 * The values of the new limits (digits, depth): fixed defaults, or parameters of `parse`?
 * The public API: exactly which declarations, and a structured error type or strings?
 * The internals of `JsonLib`: public in a namespace `JsonLib.Internal`, or private?
-* Arbitrary exponents: worth the change of `JsonNumber`'s type (and of the grammar's `Decimal`)?
-  If so, normalised, so that `=` is numeric equality, or keeping the spelling of the input?
+* Arbitrary exponents in the library: worth the change of `JsonNumber`'s type? If so, normalised, so that `=` is numeric equality, or keeping the spelling of the input?
