@@ -135,6 +135,14 @@ for a parser or generator to conform are missing.
   surrogate, no depth limit). Improving the implementation is a later stage.
 * *Licence:* Apache 2.0, as Lean and Mathlib.
 
+**To return to: a single specification of validity and meaning.** After PR 1 the RFC is written down
+twice: a literal transcription of its grammar, which says which texts are valid, and the relation
+`JsonText`, which also says what each text means, with a theorem that they admit the same texts.
+The RFC itself does both at once, although it mostly implies the meaning rather than writing it
+down. The aim is one formal text that does the same: rules that an auditor can compare with the
+RFC one by one, each with its meaning beside it. One meaning per text (PR 3) brings the two much
+closer; look at this again after it, and at the latest in the final audit (PR 8).
+
 After this stage: the benchmark (its roadmap is to be discussed first), faster conversion of long
 numbers, arbitrary exponents in the library, and the public API.
 
