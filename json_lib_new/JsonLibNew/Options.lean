@@ -1,5 +1,5 @@
 /-
-# Options for reading
+# Options for reading and writing
 -/
 module
 
@@ -37,6 +37,19 @@ structure ReadOptions where
   limits : Limits := {}
   /-- Skip a byte order mark at the start (RFC 8259 §8.1 allows it). -/
   skipBom : Bool := false
+  deriving DecidableEq, Repr
+
+/-- Where whitespace stands. `compact`: nowhere. `indent`: each element and member on a line of its own, `width`
+spaces further to the right than what it belongs to. The size of indented text can grow with the square of the depth. -/
+inductive Layout where
+  | compact
+  | indent (width : Nat := 2)
+  deriving DecidableEq, Repr
+
+structure WriteOptions where
+  layout : Layout := .compact
+  /-- Write the characters from U+0080 on as `\u` escapes. -/
+  asciiOnly : Bool := false
   deriving DecidableEq, Repr
 
 end JsonLib
