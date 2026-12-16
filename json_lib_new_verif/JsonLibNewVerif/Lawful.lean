@@ -428,16 +428,14 @@ end
 theorem toJsonString_eq {α : Type} [ToJson α] (a : α) : toJsonString a = (toJson a).write := by
   rw [toJsonString, ToJson.append_eq, Json.appendTo_eq, String.empty_append]
 
-/-- **Theorem 14.** What `toJsonString` writes is read back, under all options without limits. The only other condition
-is that the text fits into the memory that a machine can address. -/
-theorem fromString?_toJsonString {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (a : α) {z : Option Nat}
-    (ha : Ok z a) (hs : (toJsonString a).utf8ByteSize < USize.size) {r : ReadOptions} (hr : r.limits = {}) : fromString? α (toJsonString a) r z = .ok a := by
-  rw [toJsonString_eq] at hs ⊢
-  have hn := Json.value_namesDistinct (toJson a)
-  have hT : (Doc.declaration r).Says ((toJson a).write).toUTF8 ((toJson a).write).toList (toJson a).value.content :=
+/-- The text of a tree is accepted under all options without limits, and its document says the value of the tree. The only
+condition is that the text fits into the memory that a machine can address. -/
+theorem Json.parse_written (j : Json) {o : WriteOptions} (hs : (j.write o).utf8ByteSize < USize.size) {r : ReadOptions}
+    (hr : r.limits = {}) :
+    ∃ d, Doc.parse (j.write o).toUTF8 r = .ok d ∧ d.options = r ∧ d.root.Says j.value.content := by
+  have hT : (Doc.declaration r).Says (j.write o).toUTF8 (j.write o).toList j.value.content :=
     ⟨.inl (Doc.utf8Array_eq.2 (utf8String_toList _)), Json.write_jsonText _ _⟩
-  have hl : (utf8String ((toJson a).write).toList).length = ((toJson a).write).utf8ByteSize := by
-    rw [utf8String_toList]; simp
+  have hl : (utf8String (j.write o).toList).length = (j.write o).utf8ByteSize := by rw [utf8String_toList]; simp
   obtain ⟨d, hd⟩ := (Doc.accepted_iff hT).2 ⟨by
     unfold ReadOptions.limit
     rw [hr]
@@ -445,14 +443,23 @@ theorem fromString?_toJsonString {α : Type} [ToJson α] [FromJson α] [JsonOk �
     intro m hm
     have hm : some (USize.size - 1) = some m := hm
     cases hm
-    omega, by rw [hn.treat?_content]; rfl⟩
-  obtain ⟨_, _, _, h⟩ := Doc.parse_says hd
+    omega, by rw [(Json.value_namesDistinct j).treat?_content]; rfl⟩
+  obtain ⟨ho, _, _, h⟩ := Doc.parse_says hd
+  exact ⟨d, hd, ho, h hT⟩
+
+/-- **Theorem 14.** What `toJsonString` writes is read back, under all options without limits, if `Ok` holds for the datum. The only
+other condition is that the text fits into the memory that a machine can address. -/
+theorem fromString?_toJsonString {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (a : α) {z : Option Nat}
+    (ha : Ok z a) (hs : (toJsonString a).utf8ByteSize < USize.size) {r : ReadOptions} (hr : r.limits = {}) :
+    fromString? α (toJsonString a) r z = .ok a := by
+  rw [toJsonString_eq] at hs ⊢
+  obtain ⟨d, hd, _, h⟩ := (toJson a).parse_written hs hr
   unfold fromString? fromBytes?
   rw [hd]
   simp only
-  rw [LawfulJson.read_toJson (h hT) ⟨_, hn.value?_content _, .refl _⟩ ha]
+  rw [LawfulJson.read_toJson h ⟨_, (Json.value_namesDistinct _).value?_content _, .refl _⟩ ha]
 
-/-- Without a limit on zeros and with the default options. -/
+/-- The same without a limit on zeros and with the default options. -/
 theorem fromString?_toJsonString_default {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (a : α)
     (ha : Ok none a) (hs : (toJsonString a).utf8ByteSize < USize.size) :
     fromString? α (toJsonString a) = .ok a :=

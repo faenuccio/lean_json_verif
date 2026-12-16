@@ -45,6 +45,13 @@ public import JsonLibNewVerif.Hash
 public import JsonLibNewVerif.RoundTrip
 public import JsonLibNewVerif.Fixed
 public import JsonLibNewVerif.Lawful
+public import JsonLibNewVerif.FromTree
+public import JsonLibNewVerif.TreeMap
 public import JsonLibNewVerif.Canonical
+public import JsonLibNewVerif.Edit
+public import JsonLibNewVerif.Compare
 public import JsonLibNewVerif.CanonicalError
+public import JsonLibNewVerif.LawfulFields
+public import JsonLibNewVerif.DerivingLawful
 public import JsonLibNewVerif.Examples
+public import JsonLibNewVerif.ExampleTree

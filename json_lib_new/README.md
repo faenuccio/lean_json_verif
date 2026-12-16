@@ -28,14 +28,19 @@ structure Server where
 | `Doc` | `Doc.parse` and the accessors: values are read from text and index when they are asked for |
 | `Internal.Text`, `Internal.Digits` | strings and numbers from the text |
 | `Number` | `JsonNumber` and its conversions |
+| `Compare` | the order of `JsonNumber` |
 | `Json` | the tree and `Json.parse` |
+| `Edit` | building and changing a tree: `mkObj`, `find?`, `set`, `erase`, `modify` |
+| `Literals` | number literals, coercions to `Json`, and `json%` |
 | `Write`, `Internal.Write` | `Json.write`, `appendTo`, `writeBytes`, `writeTo` |
 | `Equal` | `==` and `hash` of trees |
 | `FromJson` | typed reading, without a tree |
+| `FromTree` | `fromJson?`: typed data from a tree |
 | `Deriving`, `Fields` | `deriving FromJson` for structures and inductive types, and what the derived readers consist of |
 | `OfFloat` | `JsonNumber.ofFloat?`: the shortest number for a float |
 | `ToJson`, `Internal.Append` | typed writing, without a tree |
 | `Fixed` | reading and writing of the smaller integers and `Unit` |
+| `TreeMap` | reading and writing of `Std.TreeMap String α` |
 | `Canonical` | `Json.writeCanonical`, after RFC 8785 (JCS, JSON Canonicalization Scheme) |
 | `Types`, `Options`, `Errors` | |
 
@@ -74,6 +79,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   integer, or a natural number, and needs no more zeros than the limit, if there is one; otherwise the error says
   which of the two failed. `make` and `ofInt` give the number meant.
 * Conversions of a `JsonNumber`: `toInt?`, `toNat?`, `toRat`, the forms with a limit, `toUInt64?`, `toInt64?`.
+* The order of `JsonNumber` is that of the numbers (`compare_lt`, `compare_eq`, `compare_gt`, `lt_iff`, `le_iff`), so it is
+  total, and only equal numbers compare as equal (`Std.TransOrd`, `Std.LawfulEqOrd`).
 * `toFloat` and `float?`: the result is the number rounded to the nearest float, with two nearest the even one, and an
   infinity beyond the range (`toFloat_rounds`, `toFloat_overflow`). The theorem is about the model of `Float` in Lean's
   core library; that compiled code agrees with it is trusted. The reader of `Float` also takes the strings `"Infinity"`,
@@ -81,6 +88,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * Typed reading: `JsonMeans α` says for each type of the library which data are right for which content, and
   `FromJsonSpec α` that the reader returns only these, and returns one wherever there is one. `fromBytes?_ok`,
   `fromBytes?_exists`, and the same for `fromString?`, say it for a text.
+* `fromJson?_ok`, `fromJson?_exists`: the same for a tree, by its value. `fromJson?_toJson`: what `toJson` gives is read
+  back, for the types with `LawfulJson`. Its errors have no position (`fromJson?_pos`).
 * Derived readers: a field `shape?` is the member `"shape"`, as in Lean's core library; a member `"shape?"` is ignored, or
   refused with `@[json_strict]`. Two fields `a` and `a?` are refused. `deriving FromJsonSpec` defines what is right for the type, `T.Right`, and proves that the derived
   reader does it; `deriving FromJsonErrors` proves that its errors are true. What is right for a structure is the
@@ -102,6 +111,11 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * The names of an object in a tree are distinct, by the type `Names`, and there are as many values
   (`Json.parseBytes_balanced`, `toJson_balanced`). `Json.get?`, `Json.at?` and `Json.members` return what stands in the
   value of the tree.
+* Changing a tree, for every tree: `mkObj` gives the value of the members with the last of repeated names
+  (`mkObj_value`), in the order in which the names first occur (`mkObj_names`). `set_members`, `set_value`,
+  `erase_members`, `erase_value`: the members afterwards, in order. `find?_value`: what stands at the end of the path in
+  the value. `find?_modify`: `modify` changes what is at the end of the path, and nothing to the side of it; it is `none`
+  exactly if the path does not exist (`modify_eq_none`). All of them keep the numbers of names and values equal.
 * Writing, for every tree and all options: `Json.write_strict`, `writeBytes_strict`: the text is JSON, and its value in
   the strict reading is that of the tree. `write_conforms`, `writeBytes_conforms`: a conforming JSON generator that
   declares nothing. `writeTo_eq`: `writeTo` puts the same text in pieces, in order. `write_ascii`: with `asciiOnly`
@@ -117,6 +131,10 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `fromString?_toJsonString`: for every type with `LawfulJson`, what `toJsonString` writes is read back as the same
   datum, if the text is shorter than `USize.size` bytes. There are instances for all types that have both `ToJson` and
   `FromJson`, except `Json` (for which there is `Json.parse_write`) and `Option (Option α)`.
+* `Std.TreeMap String α`: the map has for each string what is right for the member with this name, which the option for
+  repeated names chooses (its `JsonMeans`). A map that is written is read back with the same members
+  (`fromString?_toJsonString_treeMap`, `fromJson?_toJson_treeMap`). It is no `LawfulJson`, since the trees of two maps with
+  the same members can differ in shape; so there is no theorem yet for data that contain such maps.
 * `Json.writeCanonical`: where two trees have canonical texts, these are equal exactly if the trees are
   (`writeCanonical_inj`). The text is JSON with the value of the tree (`writeCanonical_strict`) and follows the rules of
   RFC 8785, which `CanonicalText` states (`writeCanonical_canonical`). There is one exactly if each number is the shortest
@@ -134,10 +152,12 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 
 The functions without a theorem are tried on small inputs in `JsonLibNewVerif/Examples.lean`.
 
+No theorem says anything about time. `lake test` measures each function for an input and for one four times as long, also
+for texts that are refused at their end, and fails if the second takes more than ten times as long (`Growth.lean`).
+
 ## Not there yet
 
-`members?`, `fromJson?`, the instances for `Std.TreeMap`, `deriving ToJson` and `LawfulJson`, changing a tree, input in
-pieces.
+`members?`, `FromJsonErrors` for `Std.TreeMap`, `deriving ToJson` and `LawfulJson`, input in pieces.
 
 That no data overflow a stack of 8 MiB when they are written (also by `writeCanonical`), compared or hashed was tried on
 400 000 nested arrays and objects and on an array of 1 000 000 elements. Indentation makes a text grow with the square of

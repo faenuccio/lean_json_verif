@@ -389,8 +389,8 @@ digits in the text. Writing uses the same scheme with division.
 Ten times the digits cost 13 to 19 times as much above 10 000 digits. The results agreed with the
 slow conversion up to 100 000 digits, and printing gave back the input for every length.
 
-**Comparison** of two numbers: sign, then magnitude (digits plus exponent), then the coefficients
-aligned by a power bounded by their digits.
+**Comparison** of two numbers: sign, then magnitude (bits plus three times the difference of the exponents), then the
+coefficients aligned by a power bounded by their digits.
 
 **Where a power of ten comes from an exponent.** In two places only: the conversion to an integer,
 as `1e1000000000` has a thousand million digits, and to `Rat`, where a negative exponent does the
@@ -1021,7 +1021,8 @@ Done: the machine, the indexer, all accessors, the conversions of numbers, the t
 reading for the types of the library, and for `Doc.parse` and `Json.parse` with all options: conformance, limits, the
 kind of an error, the position where a text is not JSON, the first violation of a limit or option; line and column, the
 text of a node, kind, path and position of a `DecodeError`, `deriving FromJson` with its proofs; `write`,
-`writeBytes`, `writeTo`, `==` and `hash`; `ToJson`, with the shortest form of a `Float`; `writeCanonical`.
+`writeBytes`, `writeTo`, `==` and `hash`; `ToJson`, with the shortest form of a `Float`; `writeCanonical`; changing a
+tree; `fromJson?`; maps with strings as keys; the order of numbers.
 
 To do: `deriving ToJson` and `LawfulJson`.
 

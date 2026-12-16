@@ -3,6 +3,7 @@ version = "0.1.0"
 license = "Apache-2.0"
 licenseFiles = ["../LICENSE"]
 defaultTargets = ["JsonLibNew"]
+testDriver = "growth"
 
 [leanOptions]
 autoImplicit = false
@@ -11,3 +12,8 @@ autoImplicit = false
 # as it will be when the package replaces `json_lib/`. This package has no dependencies.
 [[lean_lib]]
 name = "JsonLibNew"
+
+# `lake test`: whether the time grows linearly with the input.
+[[lean_exe]]
+name = "growth"
+root = "Growth"
