@@ -19,8 +19,6 @@ expects, and that the checker of `JsonSpec.Checker.Bytes` computes them.
   (`not_jsonBytesIgnoringMark_two`).
 * *The checker* is sound and complete (`checkBytes_iff`, `evaluateBytes_iff`,
   `checkBytesIgnoringMark_iff`), whence the `Decidable` instances.
-
-**What has to be read.** Nothing.
 -/
 module
 

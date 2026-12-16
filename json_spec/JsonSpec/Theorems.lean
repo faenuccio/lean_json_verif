@@ -4,7 +4,7 @@
 Each theorem is stated again below, as an `example` whose proof is the theorem itself, so that this file
 declares nothing and Lean checks that what is written here is what has been proved. The proofs are in
 `JsonSpec/Proofs/`. The statements use the definitions of `JsonSpec.Spec`, and where it is said those of
-`JsonSpec.Related` and of the checker, `JsonSpec.Checker.Decide`.
+`JsonSpec.Related` and of the checker, `JsonSpec.Checker.Decide` and `JsonSpec.Checker.Bytes`.
 
 None of these theorems has to be read in order to know what the specification says. They are evidence that
 it says what was intended.
@@ -13,6 +13,7 @@ module
 
 public import JsonSpec.Proofs.AbnfEquiv
 public import JsonSpec.Proofs.Properties
+public import JsonSpec.Proofs.Bytes
 public import JsonSpec.Proofs.Interoperability
 public import JsonSpec.Related
 public import JsonSpec.Spec
@@ -114,6 +115,52 @@ example {L : Limits} {cs : List Char} {c : Content} : check L cs = some c ↔ Js
 example {p : Policy} {L : Limits} {cs : List Char} {v : Value} :
     evaluate p L cs = some v ↔ HasValue p L cs v :=
   evaluate_iff
+
+/-! ## Bytes (§8.1)
+
+The encoding in UTF-8, the 8-bit Unicode Transformation Format. -/
+
+/-- `JsonBytes.unique`. A sequence of bytes says at most one thing. -/
+example {L L' : Limits} {bs : List UInt8} {c c' : Content} (h : JsonBytes L bs c)
+    (h' : JsonBytes L' bs c') : c = c' :=
+  h.unique h'
+
+/-- `HasValueBytes.unique`. Under each policy it has at most one value. -/
+example {p : Policy} {L L' : Limits} {bs : List UInt8} {v v' : Value} (h : HasValueBytes p L bs v)
+    (h' : HasValueBytes p L' bs v') : v = v' :=
+  h.unique h'
+
+/-- `jsonBytes_utf8String`. The encoding of a text says what the text says. -/
+example {L : Limits} {cs : List Char} {c : Content} : JsonBytes L (utf8String cs) c ↔ JsonText L cs c :=
+  jsonBytes_utf8String
+
+/-- `jsonBytes_iff_fromUTF8?`. A byte array says what the string says that Lean's `String.fromUTF8?` makes of
+it, and nothing if there is no such string. -/
+example {L : Limits} {b : ByteArray} {c : Content} :
+    JsonBytes L b.data.toList c ↔ ∃ s, String.fromUTF8? b = some s ∧ JsonText L s.toList c :=
+  jsonBytes_iff_fromUTF8?
+
+/-- `Rfc3629.utf8Octets_iff`. The bytes that encode some characters are those of the grammar of RFC 3629 §4,
+transcribed in `JsonSpec.Related.Utf8`; all others are not a JSON text (`IsJsonBytes.utf8Octets`). -/
+example {bs : List UInt8} : Rfc3629.Utf8Octets bs ↔ ∃ cs, utf8String cs = bs :=
+  Rfc3629.utf8Octets_iff
+
+/-- `not_isJsonBytes_byteOrderMark_append`. No JSON text begins with a byte order mark. -/
+example {L : Limits} {bs : List UInt8} : ¬ IsJsonBytes L (byteOrderMark ++ bs) :=
+  not_isJsonBytes_byteOrderMark_append
+
+/-- `JsonBytesIgnoringMark.unique`. To a parser that ignores the mark, bytes say at most one thing as well. -/
+example {L L' : Limits} {bs : List UInt8} {c c' : Content} (h : JsonBytesIgnoringMark L bs c)
+    (h' : JsonBytesIgnoringMark L' bs c') : c = c' :=
+  h.unique h'
+
+/-- `checkBytes_iff`, `evaluateBytes_iff`, `checkBytesIgnoringMark_iff`. The checker for bytes, defined in
+`JsonSpec.Checker.Bytes`, is right. -/
+example {p : Policy} {L : Limits} {bs : List UInt8} :
+    (∀ {c : Content}, checkBytes L bs = some c ↔ JsonBytes L bs c) ∧
+      (∀ {v : Value}, evaluateBytes p L bs = some v ↔ HasValueBytes p L bs v) ∧
+        ∀ {c : Content}, checkBytesIgnoringMark L bs = some c ↔ JsonBytesIgnoringMark L bs c :=
+  ⟨checkBytes_iff, evaluateBytes_iff, checkBytesIgnoringMark_iff⟩
 
 /-! ## Interoperable integers (§6) -/
 

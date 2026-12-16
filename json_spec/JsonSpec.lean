@@ -7,8 +7,8 @@ implementation.
 * `JsonSpec.Related`: definitions on which the specification does not depend: second views of it, among
   them the grammar of the RFC transcribed as it stands, and the advice of the RFC on numbers.
 * `JsonSpec.Theorems`: the main theorems about the specification, stated and explained.
-* `JsonSpec.Checker.*`: a function that computes what a text says, and so decides whether it is a JSON
-  text. It is proved right and need not be read.
+* `JsonSpec.Checker.*`: functions that compute what a text, or a sequence of bytes, says, and so decide
+  whether it is a JSON text. They are proved right and need not be read.
 * `JsonSpec.Proofs.*`: the proofs.
 * `JsonSpec.Tests`: the theorems about the JSONTestSuite corpus, and examples.
 
@@ -24,10 +24,9 @@ module
 
 public import JsonSpec.Spec
 public import JsonSpec.Related
-public import JsonSpec.Spec.Bytes
 public import JsonSpec.Theorems
 public import JsonSpec.Checker.Decide
+public import JsonSpec.Checker.Bytes
 public import JsonSpec.Proofs.Lemmas
-public import JsonSpec.Proofs.Bytes
 
 @[expose] public section

@@ -42,9 +42,8 @@ what may be written: no JSON text begins with the mark (`not_isJsonBytes_byteOrd
 permission. That such a parser should declare it is a rule of this project, not of the RFC. One mark is
 ignored, and only at the beginning.
 
-**What has to be read.** This file to its end. Lean's own definition of UTF-8, on which its type
-`String` rests, is proved equal to the one given here (`utf8_eq_utf8EncodeChar`, in
-`JsonSpec.Proofs.Utf8`) and need not be read.
+Lean's own definition of UTF-8, on which its type `String` rests, is proved equal to the one given here
+(`utf8_eq_utf8EncodeChar`, in `JsonSpec.Proofs.Utf8`) and need not be read.
 -/
 module
 

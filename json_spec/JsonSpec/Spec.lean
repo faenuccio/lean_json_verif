@@ -22,6 +22,11 @@ What software makes of it:
 8. `JsonSpec.Spec.Value`: the type of ordinary values, and when two are equivalent;
 9. `JsonSpec.Spec.Policy`: what is done with lone surrogates and repeated names; `HasValue`.
 
+What a sequence of bytes says:
+
+10. `JsonSpec.Spec.Bytes`: the encoding in UTF-8, the 8-bit Unicode Transformation Format, and the byte order
+    mark (§8.1); `JsonBytes`, `HasValueBytes`.
+
 Every file uses only files that precede it. A few of the docstrings name theorems, which are proved in
 `JsonSpec/Proofs/` and collected in `JsonSpec.Theorems`.
 
@@ -40,5 +45,6 @@ public import JsonSpec.Spec.Number
 public import JsonSpec.Spec.Grammar
 public import JsonSpec.Spec.Value
 public import JsonSpec.Spec.Policy
+public import JsonSpec.Spec.Bytes
 
 @[expose] public section

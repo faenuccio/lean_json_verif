@@ -14,6 +14,8 @@ Second views of what the specification says, each proved to agree with it:
 * `JsonSpec.Related.StrictReading`: the strict reading without reference to a policy (`strictText_iff`).
 * `JsonSpec.Related.Strings`: what the prose of the RFC says about escaping (§7) and about the comparison of
   strings (§8.3).
+* `JsonSpec.Related.Utf8`: the grammar of RFC 3629 for the bytes that are valid in UTF-8, the 8-bit Unicode
+  Transformation Format (`Rfc3629.utf8Octets_iff`).
 
 Advice of the RFC, which is not part of the grammar:
 
@@ -24,6 +26,7 @@ module
 public import JsonSpec.Related.Abnf
 public import JsonSpec.Related.StrictReading
 public import JsonSpec.Related.Strings
+public import JsonSpec.Related.Utf8
 public import JsonSpec.Related.Interoperability
 
 @[expose] public section
