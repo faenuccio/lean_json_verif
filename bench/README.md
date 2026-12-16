@@ -1,0 +1,164 @@
+# JSON benchmarks
+
+Measures our library, at any commit of this repository, beside Lean core's `Lean.Json` and the
+libraries most used elsewhere: simdjson, yyjson, RapidJSON and nlohmann/json (C and C++), serde_json
+(Rust) and Python's `json`. No Lean package of the repository depends on this directory.
+
+## Use
+
+```sh
+bench/bench.py fetch       # download the pinned libraries and data files
+bench/bench.py build       # build all drivers, and our library at each step of steps.toml
+bench/bench.py run         # a rough run of the main points, about 25 minutes
+bench/bench.py report bench/results/NAME    # write the report again, and draw the charts
+```
+
+`run` writes `results/NAME/results.jsonl.gz` (the raw data, one line of JSON for each process) and `results/NAME/report.md`. To measure only
+what a change is about:
+
+```sh
+bench/bench.py run --name long-strings --points strings_plain twitter --tasks read \
+  --libraries 'ours:*' lean-core simdjson
+```
+
+`bench.py list` lists the points, tasks, libraries and steps, and `bench.py features` tests what each
+library does not do ([`results/features.md`](results/features.md)).
+
+Needed: Linux, Python 3.11 or later, g++ with C++20, cargo, [uv](https://docs.astral.sh/uv/), elan, git
+and rsync. Everything downloaded, built or generated is in `cache/`, which git ignores and which may be
+deleted; it takes about 1 GB.
+
+## Steps of our library
+
+[`steps.toml`](steps.toml) lists the states of our library that are measured, each with a commit and a name.
+`build` takes the library out of that commit and compiles it, with the toolchain it had then, beside a
+small adapter from `drivers/lean/`. So at the end every step can be measured again, on one day and
+under the same conditions. To add a step, add an entry; with `commit = "."` the files are taken as
+they are now, for trying out a change before it is committed. A step includes the effect of the Lean
+version that it uses.
+
+When the interface of the library changes, add a directory in `drivers/lean/` with three files:
+`adapter.toml` (where in the repository the library is), `lakefile.toml`, and `Adapter.lean`, which
+defines the `Library` described in `drivers/lean/Harness.lean`. The steps before keep the old adapter.
+
+## What is measured
+
+Libraries differ in what they are good at, so there is a *point* for each possible strength, with an
+input that isolates it.
+
+| Group | Points |
+|---|---|
+| scanning | `strings_plain`, `strings_escapes`, `strings_unicode_escapes`, `strings_non_ascii`, `whitespace` |
+| structure | `small_containers`, `array_flat`, `object_flat` (100 000 names), `records` (the same names again and again), `nested_100` |
+| numbers | `integers`, `decimals_17`, `exponents`, `integers_20_to_40` (digits), `decimals_1000` (digits) |
+| size | `documents_100k`, `documents_1M` (documents of 100 bytes, one call each); `size_1KB` to `size_1GB` of the same data |
+| whole | `twitter`, `citm_catalog`, `canada`, `twitterescaped`, `gsoc-2018`, `poet`, `lottie`, `github_events` |
+
+The generated inputs are about 2 MB each, made with a fixed seed. The files of the last group come from
+[nativejson-benchmark](https://github.com/miloyip/nativejson-benchmark) and
+[yyjson_benchmark](https://github.com/ibireme/yyjson_benchmark). A rough run leaves some points out;
+`size_1GB` is generated when it is needed and deleted afterwards.
+
+On each point, the tasks that make sense: `validate`, `read` (into a generic tree), `read-typed`,
+`lookup` (one string, from the text), `write`, `write-indented`, `write-typed`, and `update` (read,
+replace one string, write). A library without a function for a task has an empty place in the tables.
+
+*Adversarial inputs* are a separate part: numbers with up to a million digits, enormous exponents, deep
+nesting, repeated names, names that collide in Lean's hash function, and texts that stop early.
+There the growth of the time matters, and how a library fails.
+
+## Method
+
+**One process for each measurement.** A driver ([`drivers/README.md`](drivers/README.md)) reads the file,
+prepares, makes one call, and then takes several samples, each a batch of calls that lasts at least
+5 ms (final runs: 50 ms). The result is the median over the samples and then over several
+processes. A process may use 6 GB of memory (address space) and a limited time, so a crash or an endless
+computation harms nothing and is recorded as a result. The stack is 8 MiB, as usual on Linux; a Lean program
+has 1 GiB by default, and has it here too, except for the adversarial inputs and the table of features, where
+all have 8 MiB.
+
+**The same work.** Every library gets the same bytes and starts from them: where a library wants a
+decoded string, as ours and Lean core do today, decoding is inside the measured time. Reading includes freeing what was
+read. Written text is UTF-8 in memory. The throughput is always the size of the *input* divided by the time, also
+for writing, since the libraries write texts of different lengths.
+
+**Checked results.** In the first round each driver computes a digest of what it read, which is compared
+with Python's, and each written text is read by Python and compared with the input. Differences are
+in the report. This is done up to 20 MB.
+
+**Each library as its users have it.** Default modes; the modes that do more, or keep numbers exactly,
+are measured under names of their own (`rapidjson-strict`, `yyjson-raw`, ...). C, C++ and Rust are
+compiled with full optimisation for this processor; Lean as `lake build` does it, which is for any x86-64 processor.
+simdjson reads typed data and looks up members with its On-Demand interface, which does not check the parts it passes
+over, and keeps its memory between calls, as it recommends. For `lookup`, the others build their tree.
+
+**One quiet core.** The process is pinned to one thread of a performance core (the i7-12700 has eight of them, the
+logical processors 0 to 15, and four efficiency cores, 16 to 19). The suite picks a core that is
+idle and that was throttled little since the machine was started, never that of processor 0. It keeps itself
+on the efficiency cores, and records whether the other thread of the core was busy, which it cannot prevent.
+
+**Libraries take turns**, A, B, C, A, B, C, and not all samples of one after the other, so that
+a slow change of temperature or frequency touches all alike.
+
+**Throttling.** When the processor is too hot or takes too much power, it slows down. Before and after every
+process the suite reads the throttle counters of the core and of the whole processor, the temperature
+and the frequency (the latter also meanwhile), and stores them with the result. A process during which a counter
+rose, or the other thread of the core was busy, is marked, and the report leaves it out where there are others. A rough
+run measures it once more. A final run measures it again, up to five times,
+waiting first until the processor is below 60 °C; if it never succeeds, the run says that it is
+not complete. A process takes a fraction of a second, so it, and not the single sample, is what is discarded.
+
+**Cycles and instructions** vary far less than time. They need access to the processor's counters, which
+Debian refuses by default (`perf_event_paranoid` is 3; 2 is enough). Where it is allowed, the suite counts a process
+that makes one call and one that makes many, and divides the difference, so no driver needs code for it. Otherwise these
+tables are left out.
+
+### A final run
+
+For publication. The two scripts change settings of the machine, so they need root access; the suite
+itself never asks for it.
+
+```sh
+sudo bench/scripts/final-on.sh      # turbo off, governor `performance`, counters allowed
+bench/bench.py run --final
+sudo bench/scripts/final-off.sh     # the former settings
+```
+
+With turbo off the performance cores stay at 2.1 GHz, which the processor can hold without
+throttling. The run refuses to start when turbo is on, when the governor is another one, or when other programs
+are busy. It includes all points, with ten processes for each result, and takes many hours; it may
+be divided with `--points` and `--name`.
+
+A low, fixed frequency is not neutral. Memory does not slow down with the processor, so it looks faster
+in comparison, and code limited by memory gains against code limited by computation. Therefore
+every report states the frequency, and a second run with `--final --turbo`, in which throttled processes are
+marked and repeated in the same way, may be shown beside the first.
+
+## Results so far
+
+* [`results/rough-2026-12-16`](results/rough-2026-12-16/report.md): a **rough** run of the main points. The time limit of 10 s
+  was too short for Lean's writing of `exponents`; this point was measured again in
+  [`results/rough-2026-12-16-exponents`](results/rough-2026-12-16-exponents/report.md).
+* [`results/features.md`](results/features.md): what each library does not do.
+
+The charts are not in git; `bench.py report` draws them.
+
+**Beside the numbers of the authors**, in MB/s, on other machines:
+
+| | published | here | |
+|---|--:|--:|---|
+| simdjson, `twitter`, read | 5110 (typed, part of the file) | 5178 (tree) | [its README](https://github.com/simdjson/simdjson) |
+| yyjson, `twitter`, read | 1720 | 1769 | [its README](https://github.com/ibireme/yyjson), AMD EPYC 7R32, 2020 |
+| yyjson, `twitter`, write | 1420 | 7774 | the same. Today's version notes while reading which strings need no escape, and copies them |
+| serde_json, `canada`, `citm_catalog`, `twitter`, read | 320, 420, 300 | 331, 680, 335 | [json-benchmark](https://github.com/serde-rs/json-benchmark), i7-6600U (2015), with the allocator jemalloc; here that of the C library, which probably explains why a newer processor gains so little |
+| RapidJSON, the same files, read | 390, 890, 440 | 791, 1804, 868 | the same, gcc 10 |
+
+## Limits
+
+* One machine, one compiler for each language, one allocator (the default of each).
+* Rough runs are made while other programs are running. Differences below 10 % mean nothing in them.
+* The last-level cache, the memory and the power limit are shared with all other programs, whatever the core.
+* A driver is written as the documentation of its library suggests, not by its authors.
+* Python's times include its interpreter, for the typed tasks especially.
+* The memory of `read` is the growth of the resident memory during the first call. It is coarse for small inputs.
+* The counters of cycles and instructions were not yet tried: until now nobody has run the script as root.
