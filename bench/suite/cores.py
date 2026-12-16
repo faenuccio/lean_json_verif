@@ -101,12 +101,12 @@ def report(directory):
                         line.append(f"{speeds[top]:,.0f} ({top})" if top else "")
                     best.append(line)
                 yield table(["", *libraries], best)
-    yield "\n## The machine\n\nThe frequency falls with the number of cores, which explains a part of every factor below the number of cores.\n"
+    yield "\n## The machine\n\nThe frequency falls with the number of cores, which explains a part of every factor below the number of cores. The figure is that of the slowest core, while all work.\n"
     rows = []
     for n in COUNTS:
-        mhz = [r["machine"]["mhz"][1] for r in records if r["count"] == n and r["machine"]["mhz"][1]]
-        rows.append([str(n), f"{statistics.median(mhz):,.0f}" if mhz else "", f"{min(mhz):,.0f}" if mhz else ""])
-    yield table(["cores", "median MHz", "lowest median of a process"], rows)
+        mhz = [mhz for r in records if r["count"] == n and (mhz := r["machine"].get("together_mhz"))]
+        rows.append([str(n), str(len(mhz)), f"{statistics.median(mhz):,.0f}" if mhz else "", f"{min(mhz):,.0f}" if mhz else ""])
+    yield table(["cores", "processes with a figure", "median MHz", "lowest median of a process"], rows)
     disturbed = [r for r in records if r["disturbed"]]
     yield f"\n{len(disturbed)} of {len(records)} processes were disturbed even in the last of 3 attempts."
     for reason in sorted({reason for r in disturbed for reason in r["disturbed"]}):

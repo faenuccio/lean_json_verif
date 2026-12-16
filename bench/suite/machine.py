@@ -161,6 +161,8 @@ class Watch:
             "temperature": [self.temperature, temperature()],
             "looks": len(during),
             "lowest_mhz": min(during, default=None),
+            # With several cores: only while all of them work, since some are idle during the preparation.
+            "together_mhz": statistics.median(all_busy) if (all_busy := [value for value in during if value > 1500]) else None,
             "mhz": [self.frequency, statistics.median(during) if during else None, self.slowest()],
         }
 
