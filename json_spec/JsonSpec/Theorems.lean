@@ -243,15 +243,33 @@ example {D I O : Type} {P : ParserDeclaration I} {view : D → Option Content} {
       c'.Matches P.rounding c₂ :=
   rewrite hp hw hi hd ho
 
-/-- `Parser.Conforms.value`. If the data are read as values, what is returned is the value that the policy
-gives to the text. -/
+/-- `Parser.Conforms.value`. If the data are read as values, and the datum returned has distinct names, it is the
+value that the policy gives to the text. -/
 example {D I : Type} {P : ParserDeclaration I} {toValue : D → Value} {parse : I → Outcome D}
     (h : Parser.Conforms P (fun d => some (toValue d).content) parse) {p : Policy}
     (hp : P.treatment = p.treatment) (hr : P.rounding = fun a b => a = b)
-    (hn : ∀ d, (toValue d).NamesDistinct) {i : I} {cs : List Char} {c : Content} {d : D}
+    {i : I} {cs : List Char} {c : Content} {d : D} (hn : (toValue d).NamesDistinct)
     (hi : P.Says i cs c) (hd : parse i = .accepted d) :
     ∃ v, HasValue p Limits.none cs v ∧ Value.Equiv v (toValue d) :=
   h.value hp hr hn hi hd
+
+/-- `Parser.Conforms.onBytes`, `Parser.Enforces.onBytes`. A parser for strings conforms for bytes in a `ByteArray`,
+and enforces its limits there, if they are decoded by `String.fromUTF8?` first and bytes that cannot be decoded are
+not accepted. The declaration `P.onBytes` is `P` with the encoding `.utf8Array`. Lists of bytes (`Encoding.utf8`)
+are not covered. -/
+example {D : Type} {P : ParserDeclaration String} (he : P.encoding = .string) {view : D → Option Content}
+    {parse : String → Outcome D} (h : Parser.Conforms P view parse) {read : ByteArray → Outcome D}
+    (hs : ∀ s : String, read s.toByteArray = parse s)
+    (hn : ∀ b, String.fromUTF8? b = none → ∀ d, read b ≠ .accepted d) :
+    Parser.Conforms P.onBytes view read ∧ (Parser.Enforces P parse → Parser.Enforces P.onBytes read) :=
+  ⟨h.onBytes he hs hn, fun h' => h'.onBytes he hs⟩
+
+/-- `Generator.Conforms.onBytes`. A generator of strings conforms for bytes in a `ByteArray`, if it writes the bytes
+of the string. -/
+example {D : Type} {view : D → Option Content} {write : D → Option String} {t : Treatment}
+    {R : Decimal → Decimal → Prop} (h : Generator.Conforms .string view write t R) :
+    Generator.Conforms .utf8Array view (fun d => (write d).map String.toByteArray) t R :=
+  h.onBytes
 
 /-- `exists_parser_conforms`, `exists_generator_conforms`. The definitions can be satisfied, whatever is declared, if
 each number within the limits can be rounded, and if the numbers of the data are rounded to themselves. -/

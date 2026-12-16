@@ -4,6 +4,10 @@ A JSON library for Lean 4, `JsonLib`, together with its formal verification agai
 [RFC 8259](https://datatracker.ietf.org/doc/html/rfc8259), for the toolchain
 `leanprover/lean4:v4.37.0`.
 
+**What is proved.** The parser and the compact printer of `JsonLib` conform to the RFC, with the choices that the RFC
+leaves to software stated in a declaration; see
+[`json_lib_verif/README.md`](json_lib_verif/README.md#jsonlib-conforms-to-rfc-8259).
+
 ## Four packages
 
 The repository holds four Lake packages, each in a directory of its own.

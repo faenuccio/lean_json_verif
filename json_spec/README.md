@@ -141,7 +141,7 @@ also without theorems, which no definition of the specification uses
 | `JsonSpec.Proofs.Sound`, `.Complete` | The checker is sound and complete; whence the `Decidable` instances, and the theorems that a text says one thing and has at most one value under each policy. |
 | `JsonSpec.Proofs.Bytes` | The checker for bytes is sound and complete; a sequence of bytes says at most one thing; bytes compared with characters; the byte order mark. |
 | `JsonSpec.Proofs.Numerals` | The numbers found in a text are those that it contains; the limits of the grammar are declared limits. |
-| `JsonSpec.Proofs.Conformance` | Parsers with the same declaration agree, and all agree with a strict one; writing and then reading gives the datum back, and reading and then writing a text that says the same; data read as values; every declaration can be satisfied, and the reference parsers conform. |
+| `JsonSpec.Proofs.Conformance` | Parsers with the same declaration agree, and all agree with a strict one; writing and then reading gives the datum back, and reading and then writing a text that says the same; data read as values; a parser or a generator for strings, used with a decoder or an encoder, conforms for bytes in a `ByteArray`; every declaration can be satisfied, and the reference parsers conform. |
 | `JsonSpec.Proofs.Binary64` | Rounding to binary64 gives exactly one number within the range. |
 | `JsonSpec.Proofs.Utf8` | The definition of UTF-8 agrees with that of Lean core and with the grammar of RFC 3629 §4. |
 | `JsonSpec.Proofs.AbnfEquiv` | The relations admit exactly the texts of the grammar of the RFC. |
