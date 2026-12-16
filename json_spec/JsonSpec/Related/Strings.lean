@@ -5,7 +5,7 @@
 can be stated about them.
 
 * Escaping (§7): the characters that must be escaped (`MustBeEscaped`), and the escape that every
-  character has (`UnicodeEscape`, which takes `UEscape`, the form `\uXXXX`, from `JsonSpec.Relations.Chars`).
+  character has (`UnicodeEscape`, with `CodeEscape` for the form `\uXXXX`).
 * The comparison of strings (§8.3): `sameUnits`.
 
 **Which characters may, and which must, be escaped.** The RFC states the matter in two sentences.
@@ -16,7 +16,7 @@ can be stated about them.
 * "Any character may be escaped."
 
 Both are theorems about the grammar of `JsonSpec.Spec.Rfc8259` (`unescaped_iff`, and `unicodeEscape_exists`
-with `UnicodeEscape.matches_string_iff`, in `JsonSpec.Proofs.Texts` and `JsonSpec.Proofs.Chars`).
+with `UnicodeEscape.matches_string_iff`, in `JsonSpec.Proofs.Texts`).
 
 **The solidus.** The character `/` need not be escaped, although it may be: `"/"` and `"\/"` are
 two spellings of one string (`solidus`, in `JsonSpec.Proofs.Texts`). Erratum 5318 to RFC 8259, reported
@@ -34,7 +34,7 @@ escapes. This specification does not follow the erratum:
 -/
 module
 
-public import JsonSpec.Relations.Chars
+public import JsonSpec.Spec.Rfc8259
 
 @[expose] public section
 
@@ -46,14 +46,20 @@ namespace JsonSpec
 control characters (U+0000 through U+001F)" (§7). -/
 def MustBeEscaped (c : Char) : Prop := c = '"' ∨ c = '\\' ∨ c.toNat ≤ 0x1F
 
+open Rfc8259 in
+/-- The text `cs` is an escape `\uXXXX` whose four hexadecimal digits, the rule `HEXDIG` of the grammar, state the
+number `n`. -/
+def CodeEscape (cs : List Char) (n : Nat) : Prop :=
+  ∃ digits ds, cs = '\\' :: 'u' :: digits ∧ Matches (Element.four .HEXDIG) digits ds ∧ n = ofDigits 16 ds
+
 /-- The escape of a character by its code. "If the character is in the Basic Multilingual Plane
 (U+0000 through U+FFFF), then it may be represented as a six-character sequence: a reverse solidus,
 followed by the lowercase letter u, followed by four hexadecimal digits that encode the character's
 code point. […] To escape an extended character that is not in the Basic Multilingual Plane, the
 character is represented as a 12-character sequence, encoding the UTF-16 surrogate pair." (§7) -/
 def UnicodeEscape (cs : List Char) (c : Char) : Prop :=
-  (c.toNat ≤ 0xFFFF ∧ UEscape cs c.toNat) ∨
-  (0xFFFF < c.toNat ∧ ∃ u₁ u₂ hi lo, cs = u₁ ++ u₂ ∧ UEscape u₁ hi ∧ UEscape u₂ lo ∧
+  (c.toNat ≤ 0xFFFF ∧ CodeEscape cs c.toNat) ∨
+  (0xFFFF < c.toNat ∧ ∃ u₁ u₂ hi lo, cs = u₁ ++ u₂ ∧ CodeEscape u₁ hi ∧ CodeEscape u₂ lo ∧
     IsHighSurrogate hi ∧ IsLowSurrogate lo ∧ surrogateVal hi lo = c.toNat)
 
 /-! ## The comparison of strings (§8.3)

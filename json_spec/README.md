@@ -6,7 +6,9 @@ independent of any implementation. The package has no dependencies: it imports o
 
 The theorems about the library `JsonLib` (in the sibling package `JsonLibVerif`) are stated in
 terms of the definitions here, so they mean what is intended exactly when these definitions render
-the RFC faithfully. The definitions are compared with the productions of the RFC in
+the RFC faithfully. **The file to compare with the RFC is
+[`JsonSpec/Spec/Rfc8259.lean`](JsonSpec/Spec/Rfc8259.lean)**: it contains the grammar of the RFC, rule by rule, and
+beside each rule what it means. The definitions are explained in
 [`JsonSpec/README.md`](JsonSpec/README.md), and tested against the JSONTestSuite corpus and by
 examples of contents and values, below. [`RFC8259-COVERAGE.md`](RFC8259-COVERAGE.md) goes through the RFC
 statement by statement and says which are formalised and which are not yet.

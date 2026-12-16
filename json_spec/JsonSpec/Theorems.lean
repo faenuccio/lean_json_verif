@@ -4,7 +4,9 @@
 Each theorem is stated again below, as an `example` whose proof is the theorem itself, so that this file
 declares nothing and Lean checks that what is written here is what has been proved. The proofs are in
 `JsonSpec/Proofs/`. The statements use the definitions of `JsonSpec.Spec`, and where it is said those of
-`JsonSpec.Related` and of the checker, `JsonSpec.Checker.Decide` and `JsonSpec.Checker.Bytes`.
+`JsonSpec.Related`. Those about the checker (`JsonSpec.Checker.Decide`, `JsonSpec.Checker.Bytes` and
+`JsonSpec.Checker.Conformance`) and `jsonTextWithin_iff`, which compares the specification with the relations used
+in proofs, also use `JsonSpec.Relations`: the limits `NumberLimits`, and the relation `JsonTextWithin`.
 
 None of these theorems has to be read in order to know what the specification says. They are evidence that
 it says what was intended.

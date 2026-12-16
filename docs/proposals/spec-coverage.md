@@ -1,5 +1,10 @@
 # Proposal: closing the gaps in the specification of `JsonLib`
 
+Former names: since PR #23 `JsonText`, `IsJsonText` and `NumberText` as used below, with limits as an argument, are
+`JsonTextWithin`, `IsJsonTextWithin` and `NumberText` in `json_spec/JsonSpec/Relations/`, and their `Limits` and
+`Limits.none` are `NumberLimits` and `NumberLimits.none`. In the specification `JsonText` and `IsJsonText` have no
+limits, and `JsonSpec.Limits` is the declaration of an implementation (`Limits.Admits`).
+
 Done since, in PR #11: the `Decimal` of the specification is now coefficient · 10^exponent, with a
 signed exponent and in lowest terms. `⟨mantissa, scale⟩` and `Decimal.Equiv` below are the former
 definitions.

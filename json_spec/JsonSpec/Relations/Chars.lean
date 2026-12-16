@@ -33,7 +33,7 @@ rule is needed for an escaped surrogate pair. "To escape an extended character t
 Basic Multilingual Plane, the character is represented as a 12-character sequence, encoding the
 UTF-16 surrogate pair" (§7): such a sequence is two `char`s in the grammar, each stands for one code
 unit, and the two code units are those of the character (`UnicodeEscape.charsText_iff`, in
-`JsonSpec.Proofs.Chars`). Nor is an exception needed for a lone surrogate: "the ABNF in this
+`JsonSpec.Proofs.Texts`). Nor is an exception needed for a lone surrogate: "the ABNF in this
 specification allows member names and string values to contain bit sequences that cannot encode Unicode
 characters; for example, "\uDEAD" (a single unpaired UTF-16 surrogate)" (§8.2), and the string is then
 the one code unit `DEAD`.

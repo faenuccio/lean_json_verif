@@ -8,7 +8,7 @@ and `HasValue`.
 * *One meaning.* A text says at most one thing (`JsonText.unique`), and has at most one value under each policy
   (`HasValue.unique`).
 * *Strings.* Which characters may be escaped and which must be, in the words of §7 (`unescaped_iff`,
-  `UnicodeEscape.matches_string_iff`).
+  `unicodeEscape_exists`, `UnicodeEscape.matches_string_iff`).
 * *The checker.* `check` and `evaluate`, without limits, compute `JsonText` and `HasValue` (`check_iff`,
   `evaluate_iff`), whence the `Decidable` instances.
 -/
@@ -68,6 +68,59 @@ string exactly when the RFC does not say that it must be escaped; the string the
 theorem unescaped_iff (c : Char) (us : List UInt16) :
     Rfc8259.Matches .string ['"', c, '"'] us ↔ ¬ MustBeEscaped c ∧ us = utf16 c :=
   matches_quoted_iff.trans (charsText_single_iff c us)
+
+/-- The escape `\uXXXX` as it is stated with the grammar is the one of `JsonSpec.Relations.Chars`. -/
+theorem codeEscape_iff {cs : List Char} {n : Nat} : CodeEscape cs n ↔ UEscape cs n := by
+  have value (a b c d : Nat) : Rfc8259.ofDigits 16 [a, b, c, d] = ((a * 16 + b) * 16 + c) * 16 + d := by
+    simp only [Rfc8259.ofDigits, List.foldl_cons, List.foldl_nil]
+    omega
+  constructor
+  · rintro ⟨_, _, rfl, h, rfl⟩
+    obtain ⟨⟨_, _, _, _⟩, ⟨_, _, rfl, ⟨a, rfl, ha, rfl⟩, _, _, rfl, ⟨b, rfl, hb, rfl⟩, _, _, rfl,
+      ⟨c, rfl, hc, rfl⟩, d, rfl, hd, rfl⟩, rfl⟩ := h.reading
+    exact ⟨a, b, c, d, rfl, ha, hb, hc, hd, value ..⟩
+  · rintro ⟨a, b, c, d, rfl, ha, hb, hc, hd, rfl⟩
+    have digit {c : Char} (h : IsHexDig c) : Rfc8259.Matches .HEXDIG [c] (hexVal c) :=
+      Rfc8259.Below.HEXDIG _ _ (Nat.lt_succ_self _) ⟨c, rfl, h, rfl⟩
+    exact ⟨_, _, rfl, .means (.concat (digit ha) (.concat (digit hb) (.concat (digit hc) (digit hd)))),
+      (value ..).symm⟩
+
+/-- Every number of at most sixteen bits has an escape `\uXXXX`. -/
+theorem exists_codeEscape (n : Nat) (h : n ≤ 0xFFFF) : ∃ cs, CodeEscape cs n :=
+  (exists_uEscape n h).imp fun _ => codeEscape_iff.mpr
+
+/-- **Any character may be escaped**: every character has an escape by its code, which stands
+for it by `UnicodeEscape.matches_string_iff`. -/
+theorem unicodeEscape_exists (c : Char) : ∃ cs, UnicodeEscape cs c := by
+  have hr := (toNat_range c).2
+  by_cases h : c.toNat ≤ 0xFFFF
+  · obtain ⟨cs, hcs⟩ := exists_codeEscape _ h
+    exact ⟨cs, .inl ⟨h, hcs⟩⟩
+  · obtain ⟨u₁, h₁⟩ := exists_codeEscape (0xD800 + (c.toNat - 0x10000) / 0x400) (by omega)
+    obtain ⟨u₂, h₂⟩ := exists_codeEscape (0xDC00 + (c.toNat - 0x10000) % 0x400) (by omega)
+    refine ⟨u₁ ++ u₂, .inr ⟨by omega, u₁, u₂, _, _, rfl, h₁, h₂, ?_, ?_, ?_⟩⟩
+    · unfold IsHighSurrogate; omega
+    · unfold IsLowSurrogate; omega
+    · unfold surrogateVal; omega
+
+/-- The escape of a character by its code may stand before the rest of any string, and stands for the
+character there. -/
+theorem UnicodeEscape.cons {u : List Char} {c : Char} (h : UnicodeEscape u c) {cs : List Char}
+    {us : List UInt16} (ih : CharsText cs us) : CharsText (u ++ cs) (utf16 c ++ us) := by
+  rcases h with ⟨hc, h⟩ | ⟨-, u₁, u₂, hi, lo, rfl, h₁, h₂, hhi, hlo, hv⟩
+  · rw [utf16_of_lt (by omega)]
+    exact .unicode (codeEscape_iff.mp h) ih
+  · have e := utf16_ofNat_surrogateVal hhi hlo
+    rw [hv, Char.ofNat_toNat] at e
+    rw [e, List.append_assoc]
+    exact .unicode (codeEscape_iff.mp h₁) (.unicode (codeEscape_iff.mp h₂) ih)
+
+/-- **Any character may be escaped**: the escape of a character by its code stands for the
+character, and for nothing else. -/
+theorem UnicodeEscape.charsText_iff {cs : List Char} {c : Char} (h : UnicodeEscape cs c)
+    {us : List UInt16} : CharsText cs us ↔ us = utf16 c := by
+  have hc : CharsText cs (utf16 c) := by simpa using h.cons .nil
+  exact ⟨fun h' => h'.unique hc, fun e => e ▸ hc⟩
 
 /-- **Any character may be escaped**: the escape of a character by its code stands for the character, and for
 nothing else. -/

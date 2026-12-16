@@ -171,7 +171,7 @@ exponent of the text: `e-X` increases the exponent by `X`; `e+X` with `X ≤ |fr
 `X`; `e+X` with `X > |frac|` multiplies the mantissa by `10^(X − |frac|)` and makes the exponent `0`.
 So the digits are kept as they are written: `1.0` gives `⟨10, 1⟩`, and `1e3` gives `⟨1000, 0⟩`. -/
 def numberOfParts (neg : Bool) (int frac : List Char) (exp : Int) : JsonLib.JsonNumber :=
-  let n : Int := digitsVal (int ++ frac)
+  let n : Int := Rfc8259.ofDigits 10 ((int ++ frac).map fun c => c.toNat - 0x30)
   let m : Int := if neg then -n else n
   let f := frac.length
   if exp ≤ 0 then ⟨m, f + (-exp).toNat⟩

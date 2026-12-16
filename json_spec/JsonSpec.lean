@@ -3,7 +3,8 @@
 implementation.
 
 * `JsonSpec.Spec`: **the definitions of the specification, all that has to be believed.** The module lists
-  the files of the directory `JsonSpec/Spec/` in the order in which they are to be read.
+  the files of the directory `JsonSpec/Spec/` in the order in which they are to be read. The one to compare with the
+  RFC is `JsonSpec.Spec.Rfc8259`: the grammar, and beside each rule what it means.
 * `JsonSpec.Related`: definitions on which the specification does not depend: second views of it, among
   them a transcription of the grammar without meanings, and the advice of the RFC on numbers.
 * `JsonSpec.Theorems`: the main theorems about the specification, stated and explained.

@@ -69,7 +69,7 @@ text says `c`, `JsonText cs c`, if it matches the rule `JSON-text` with the mean
 | `ws`, `begin-array` and the five other structural characters, `decimal-point`, `e`, `quotation-mark`, `escape` | nothing |
 | `DIGIT`, `digit1-9`, `HEXDIG`, `zero` | the value of the digit |
 | `int` | a natural number |
-| `frac` | a rational number, F / 10^|F| |
+| `frac` | a rational number, F / 10^\|F\| |
 | `exp`, `minus`, `plus` | an integer; the two signs mean −1 and 1 |
 | `number` | the number below, as a `Decimal` |
 | `unescaped` | the character |

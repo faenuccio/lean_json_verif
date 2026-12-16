@@ -78,7 +78,7 @@ def numberPieces : List Char → List (List Char)
 that consist of such characters and contain a digit. (The `e` of `true` and of `false` is a piece without a
 digit.)
 
-This function and the three before it do not follow the grammar. That they find what they should is proved:
+This function and the four definitions before it do not follow the grammar. That they find what they should is proved:
 for a JSON text these are exactly the numbers that it contains, as they are written and in their order
 (`numerals_denote`, in `JsonSpec.Proofs.Numerals`). A reader who knows that theorem need not read them. -/
 def numerals (cs : List Char) : List (List Char) :=
@@ -132,8 +132,8 @@ end
 
 /-- The text `n` is a number, written `[-] int [. frac] [e exp]`: `neg` says whether there is a minus sign, `int`
 are the digits of the integer part, `frac` those of the fraction (`[]` if there is none), and `exp` is the
-exponent with its sign (0 if there is none). No definition uses this; it is for declarations that limit the way
-in which numbers are written. -/
+exponent with its sign (0 if there is none). No other definition of the specification uses this; it is for
+declarations that limit the way in which numbers are written. -/
 def NumberParts (n : List Char) (neg : Bool) (int frac : List Char) (exp : Int) : Prop :=
   ∃ fracPart expPart, n = (if neg then ['-'] else []) ++ int ++ fracPart ++ expPart ∧
     (∃ i, Rfc8259.Matches .int int i) ∧

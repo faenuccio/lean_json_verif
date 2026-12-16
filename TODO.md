@@ -81,8 +81,8 @@ whole; the decisions they need are under "Open questions". One part is done, in 
 ### 1. Housekeeping
 
 * `tests/corpus/` (87 files) has no consumer: keep, use in an example or benchmark, or delete.
-* `.claude/settings.json` has stale entries (`bash scripts/*`, `python3 scripts/check_copy.py`);
-  the script is now `json_spec/scripts/fetch_json_test_suite.sh`.
+* The settings of the local development tools have stale entries (`bash scripts/*`,
+  `python3 scripts/check_copy.py`); the script is now `json_spec/scripts/fetch_json_test_suite.sh`.
 
 ### 2. Toolchain
 

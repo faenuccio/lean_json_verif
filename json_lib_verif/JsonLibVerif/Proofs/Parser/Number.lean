@@ -376,11 +376,15 @@ theorem numberText_iff {L : NumberLimits} {ns : List Char} {d : Decimal} :
   · rintro ⟨_, _, _, _, ⟨neg, int, fracPart, frac, expPart, exp, h₁, h₂, h₃, h₄, h₅⟩, rfl⟩
     exact .ofParts _ _ _ _ _ _ h₁ h₂ h₃ h₄ h₅
 
+/-- The number that `numberOfParts` makes of the digits is `digitsVal`, by which the proofs speak of it. -/
+theorem ofDigits_eq_digitsVal (ds : List Char) :
+    Rfc8259.ofDigits 10 (ds.map fun c => c.toNat - 0x30) = digitsVal ds := Rfc8259.ofDigits_map ds
+
 /-- The number returned denotes what the text denotes. -/
 theorem toDecimal_numberOfParts (neg : Bool) (int frac : List Char) (exp : Int) :
     (numberOfParts neg int frac exp).toDecimal = Decimal.ofParts neg int frac exp := by
   unfold numberOfParts Decimal.ofParts JsonLib.JsonNumber.toDecimal
-  simp only
+  simp only [ofDigits_eq_digitsVal]
   split
   · congr 1
     simp only
@@ -399,6 +403,7 @@ theorem numberOfParts_zero (neg : Bool) (int frac : List Char) :
       ⟨if neg then -(digitsVal (int ++ frac) : Int) else (digitsVal (int ++ frac) : Int),
         frac.length⟩ := by
   unfold numberOfParts
+  rw [ofDigits_eq_digitsVal]
   simp
 
 theorem numberOfParts_neg (neg : Bool) (int frac : List Char) (k : Nat) :

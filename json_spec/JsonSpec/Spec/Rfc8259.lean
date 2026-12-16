@@ -29,7 +29,8 @@ most one thing (`JsonText.unique`, in `JsonSpec.Proofs.Texts`).
 **Numbers.** The RFC says that a number "contains an integer component that may be prefixed with an optional minus
 sign, which may be followed by a fraction part and/or an exponent part" (§6), in base 10. So `[-] I [. F] [e X]`
 means ±(I + F / 10^|F|) · 10^X, where |F| is the number of digits of `F`. Below, `int` means I, `frac` means
-F / 10^|F|, `exp` means X with its sign, and `number` puts them together.
+F / 10^|F|, `exp` means X with its sign, and `number` puts them together. The sign of a zero has no effect: `-0`
+means 0, as `0` does. This follows from reading the numbers as those of arithmetic; the RFC does not say it.
 
 **Strings.** A `char` means code units of UTF-16: an unescaped character those of the character, and `\uXXXX` the one
 code unit `XXXX`. An escaped pair of surrogates, by which the RFC represents a character beyond U+FFFF (§7),
@@ -43,7 +44,8 @@ What software makes of that is not part of the grammar.
 text is here a sequence of `Char`, the Unicode scalar values, which excludes them, as does UTF-8, the encoding
 that §8.1 prescribes. Two errata that propose changes to rules are not applied: 5318 would forbid an unescaped `/`,
 against the prose of §7 and the example in §13 (the reasons are given in `JsonSpec.Related.Strings`); 7650 would
-only rename `char`.
+only rename `char`. Erratum 7383, which is verified, changes only the case of hexadecimal digits in the rules `false`
+and `null` (`%x66.61.6C.73.65` for `%x66.61.6c.73.65`), and so nothing in what they say.
 -/
 module
 
@@ -100,7 +102,8 @@ inductive Element : Type → Type 1
   | range (first last : Nat) : Element Char
   /-- `"A"`: a quoted letter, which stands for both its cases. -/
   | quoted (c : Char) : Element Unit
-  /-- `a b`: concatenation, written `a ⬝ b` here. It means the pair of what the two mean. -/
+  /-- `a b`: concatenation, written `a ⬝ b` here. It means the pair of what the two mean. Three elements `a ⬝ b ⬝ c`
+  are `a ⬝ (b ⬝ c)` and mean the pair `(x, (y, z))`, which Lean also writes `(x, y, z)`; likewise for more. -/
   | concat {α β : Type} (a : Element α) (b : Element β) : Element (α × β)
   /-- `a / b`: alternatives, written `a // b` here. -/
   | alt {α : Type} (a b : Element α) : Element α
@@ -152,7 +155,8 @@ def items {α : Type} : Unit × Option (α × List (Unit × α)) × Unit → Lis
 open Element in
 /-- The grammar of RFC 8259: the right-hand side of every rule, and what it means. As in ABNF, concatenation binds
 more tightly than alternatives; `⟹` stands between the two, so that in `a // b ⬝ c ⟹ f` the meaning `f` is
-that of `b ⬝ c`. -/
+that of `b ⬝ c`. The rules `false` and `true` are written `Element.false` and `Element.true`, because the short names
+are also those of the two Booleans of Lean. -/
 def definition {α : Type} : Element α → Element α
   /- §2, JSON Grammar -/
   -- JSON-text = ws value ws
@@ -256,7 +260,9 @@ def definition {α : Type} : Element α → Element α
   -- HEXDIG = DIGIT / "A" / "B" / "C" / "D" / "E" / "F"
   | HEXDIG => DIGIT // quoted 'A' ⟹ always 10 // quoted 'B' ⟹ always 11 // quoted 'C' ⟹ always 12 //
       quoted 'D' ⟹ always 13 // quoted 'E' ⟹ always 14 // quoted 'F' ⟹ always 15
-  /- Every other element is not the name of a rule, and stands for itself. -/
+  /- Every other element is not the name of a rule, and stands for itself. A rule that had been forgotten above could
+  not hide here: its name would stand for itself only, so that no text would match it, and the theorem `erase_rule`
+  (`JsonSpec.Proofs.Rfc8259`), which compares every rule with `JsonSpec.Related.Abnf`, would fail. -/
   | a => a
 
 /-! ## What the notation means -/
@@ -271,7 +277,8 @@ inductive Matches : {α : Type} → Element α → List Char → α → Prop
   /-- A range matches one character whose code it contains. -/
   | range {first last : Nat} {c : Char} (h₁ : first ≤ c.toNat) (h₂ : c.toNat ≤ last) :
       Matches (.range first last) [c] c
-  /-- A quoted letter matches either of its cases: "ABNF strings are case insensitive" (RFC 5234 §2.3). -/
+  /-- A quoted letter matches either of its cases: "ABNF strings are case insensitive" (RFC 5234 §2.3).
+  `Char.toLower` changes only the letters `A` to `Z`. -/
   | quoted {c d : Char} (h : d.toLower = c.toLower) : Matches (.quoted c) [d] ()
   /-- Concatenation: a text of the first element followed by one of the second. -/
   | concat {α β : Type} {a : Element α} {b : Element β} {cs ds : List Char} {x : α} {y : β}
