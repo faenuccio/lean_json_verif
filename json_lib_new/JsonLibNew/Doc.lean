@@ -41,7 +41,8 @@ structure Doc.Error (d : Doc) where
   node : d.Node
   kind : DecodeError.Kind
 
-/-- The result of a typed reader: a function of the bound `maxZeros`, which `do` passes on. -/
+/-- The result of a typed reader: a function of the limit `maxZeros` for conversions to `Int` and `Nat`, which
+`do` passes on. -/
 def Doc.Decode (d : Doc) (α : Type u) : Type u := (maxZeros : Option Nat) → Except d.Error α
 
 @[always_inline] instance {d : Doc} : Monad d.Decode where
@@ -50,8 +51,9 @@ def Doc.Decode (d : Doc) (α : Type u) : Type u := (maxZeros : Option Nat) → E
 
 @[always_inline] instance {d : Doc} : MonadLift (Except d.Error) d.Decode := ⟨fun x _ => x⟩
 
+/-- The result, by default without a limit. For the danger in untrusted input see `JsonNumber.toInt?`. -/
 @[inline] def Doc.Decode.run {d : Doc} {α : Type u} (x : d.Decode α)
-    (maxZeros : Option Nat := some defaultMaxZeros) : Except d.Error α := x maxZeros
+    (maxZeros : Option Nat := none) : Except d.Error α := x maxZeros
 
 namespace Internal
 
@@ -232,14 +234,16 @@ def convertError {α : Type u} (n : d.Node) (type : String) : ConvertError → E
   | .tooManyZeros z => n.fail (.tooManyZeros z)
   | _ => n.fail (.outOfRange type)
 
+/-- As `JsonNumber.toInt?`, or `toIntUpTo?` if the caller sets a limit. -/
 @[inline] def int? (n : d.Node) : d.Decode Int := fun z =>
   match n.num? with
-  | .ok x => match x.toInt? z with | .ok i => .ok i | .error e => n.convertError "Int" e
+  | .ok x => match x.toIntUpTo? z with | .ok i => .ok i | .error e => n.convertError "Int" e
   | .error e => .error e
 
+/-- As `JsonNumber.toNat?`, or `toNatUpTo?` if the caller sets a limit. -/
 @[inline] def nat? (n : d.Node) : d.Decode Nat := fun z =>
   match n.num? with
-  | .ok x => match x.toNat? z with | .ok i => .ok i | .error e => n.convertError "Nat" e
+  | .ok x => match x.toNatUpTo? z with | .ok i => .ok i | .error e => n.convertError "Nat" e
   | .error e => .error e
 
 @[inline] def float? (n : d.Node) : Except d.Error Float :=

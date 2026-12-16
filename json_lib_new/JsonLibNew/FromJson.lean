@@ -97,9 +97,12 @@ instance : FromJson Int64 where
 
 /-! ## From a text -/
 
-/-- Read a datum from a JSON text. -/
+/-- Read a datum from a JSON text.
+
+**Untrusted input**: without `maxZeros`, a number such as `1e1000000000` in the place of an `Int` or `Nat` becomes an
+integer of about 400 MB; larger exponents exhaust the memory. The theorems do not cover this. -/
 def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions := {})
-    (maxZeros : Option Nat := some defaultMaxZeros) : Except ReadError α :=
+    (maxZeros : Option Nat := none) : Except ReadError α :=
   match Doc.parse input o with
   | .error e => .error (.parse e)
   | .ok d =>
@@ -108,6 +111,6 @@ def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions :=
     | .error e => .error (.decode e.locate)
 
 def fromString? (α : Type) [FromJson α] (input : String) (o : ReadOptions := {})
-    (maxZeros : Option Nat := some defaultMaxZeros) : Except ReadError α := fromBytes? α input.toUTF8 o maxZeros
+    (maxZeros : Option Nat := none) : Except ReadError α := fromBytes? α input.toUTF8 o maxZeros
 
 end JsonLib

@@ -102,7 +102,7 @@ instance : FromJson Server where
       tags := ← n.fieldAt (Array String) "tags" s.tags (some #[])
       note := ← n.fieldAt (Option String) "note" s.note }
 
-def servers (s : String) (z : Option Nat := some defaultMaxZeros) : String :=
+def servers (s : String) (z : Option Nat := none) : String :=
   match fromString? (Array Server) s {} z with
   | .ok xs => ", ".intercalate (xs.toList.map fun x => s!"{x.host}:{x.port}{x.tags}{x.note}")
   | .error e => toString e
@@ -113,7 +113,7 @@ def servers (s : String) (z : Option Nat := some defaultMaxZeros) : String :=
 #guard servers "[{\"host\":\"a\"},{\"port\":\"x\",\"host\":\"b\"}]" = "[1].port: expected number, found string"
 #guard servers "[{\"port\":1}]" = "[0]: missing field \"host\""
 #guard servers "[{\"host\":\"a\",\"port\":1.5}]" = "[0].port: not a value of type Nat"
-#guard servers "[{\"host\":\"a\",\"port\":1e5000}]" = "[0].port: more than 4300 zeros to write out"
+#guard servers "[{\"host\":\"a\",\"port\":1e5000}]" = s!"a:{10 ^ 5000}#[]none"
 #guard servers "[{\"host\":\"a\",\"port\":1e5}]" (some 4) = "[0].port: more than 4 zeros to write out"
 #guard servers "[{\"host\":\"a\"" = "line 1, column 13: expected ',' or '}', found the end of the text"
 

@@ -2,9 +2,10 @@
 # Numbers
 
 A number is kept as sign, coefficient and exponent, as written, so that `1e1000000000` takes a few bytes.
-Parsing needs no bound for it. A bound is needed only where a conversion writes the zeros out: to `Int`,
-`Nat` and `Rat`. There it is the argument `maxZeros`. The fixed-size integers are decided without
-computing a large power.
+Parsing sets no limit. The conversions to `Int`, `Nat` and `Rat` write the zeros out, and can use much
+memory. The plain forms (`toInt?`, `toNat?`, `toRat`) have no limit; in the forms beside them
+(`toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`) the caller sets one. The fixed-size integers are decided
+without computing a large power.
 -/
 module
 
@@ -20,14 +21,11 @@ structure JsonNumber where
   reduced : coeff % 10 ≠ 0 ∨ neg = false ∧ coeff = 0 ∧ exp = 0
   deriving DecidableEq
 
-/-- The default bound on the zeros that a conversion appends on account of an exponent. -/
-def defaultMaxZeros : Nat := 4300
-
 inductive ConvertError where
   | notInteger
   /-- an integer, asked for as `Nat` -/
   | negative
-  /-- the number is of the type asked for, but needs more zeros than the bound -/
+  /-- The number is of the type asked for, but needs more zeros than the limit that the caller has set. -/
   | tooManyZeros (bound : Nat)
   deriving DecidableEq, Repr
 
@@ -61,46 +59,102 @@ def makeSlow (neg : Bool) (c : Nat) (x : Int) : JsonNumber :=
 
 def ofInt (i : Int) : JsonNumber := make (decide (i < 0)) i.natAbs 0
 
+/-- `10^0`, …, `10^250`. -/
+def powersOfTen : Array Nat := Array.ofFn (n := 251) fun i => 10 ^ i.val
+
+/-- The float nearest to `q · 2^(-k)`, where `q` has 63 or 64 bits, or to a number slightly above it if `rest` is
+true. The conversion of `q` rounds once; a lowest bit that is set stands for the rest. The multiplication is
+exact, for `k` between -900 and 900. -/
+@[inline] def scaled (q : Nat) (rest : Bool) (k : Int) : Float :=
+  let q := q.toUInt64
+  (if rest then q ||| 1 else q).toFloat * Float.ofBits ((1023 - k).toNat.toUInt64 <<< 52)
+
+/-- The float nearest to `c · 10^x`, for `c ≠ 0` below 2^64 and `x` between -250 and 250. The same as
+`Float.ofScientific`, but faster. -/
+def nearestFloat (c : Nat) (x : Int) : Float :=
+  let p := powersOfTen[x.natAbs]?.getD 1
+  if x < 0 then
+    let k := 63 + p.log2 - c.log2
+    let a := c <<< k
+    let q := a / p
+    scaled q (q * p != a) k
+  else
+    let a := c * p
+    let b := a.log2
+    if b ≤ 63 then scaled a false 0
+    else
+      let k := b - 63
+      let q := a >>> k
+      scaled q (q <<< k != a) (-(k : Int))
+
 /-- The nearest floating-point number. -/
 def toFloat (n : JsonNumber) : Float :=
-  let x := Float.ofScientific n.coeff (decide (n.exp < 0)) n.exp.natAbs
+  let e := n.exp.natAbs
+  let x :=
+    if (n.coeff < 9007199254740992 && e ≤ 22) || n.coeff ≥ 18446744073709551616 || e > 250 then
+      Float.ofScientific n.coeff (decide (n.exp < 0)) e
+    else nearestFloat n.coeff n.exp
   if n.neg then -x else x
 
 /-- The coefficient with its sign. -/
 def signed (n : JsonNumber) : Int := if n.neg then -n.coeff else n.coeff
 
-/-- `v`, unless `zeros` is more than the bound. -/
-@[inline] def bounded {α : Type} (maxZeros : Option Nat) (zeros : Nat) (v : Unit → α) : Except ConvertError α :=
+/-- `v`, unless `zeros` is more than the limit. -/
+@[inline] def limited {α : Type} (maxZeros : Option Nat) (zeros : Nat) (v : Unit → α) : Except ConvertError α :=
   match maxZeros with
   | none => .ok (v ())
   | some z => if zeros ≤ z then .ok (v ()) else .error (.tooManyZeros z)
 
-def toInt? (n : JsonNumber) (maxZeros : Option Nat := some defaultMaxZeros) : Except ConvertError Int :=
+/-- The number as an integer, if it is one and needs at most `maxZeros` zeros after its coefficient; `none` is no
+limit. -/
+def toIntUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Int :=
   if n.exp < 0 then .error .notInteger
-  else bounded maxZeros n.exp.toNat fun _ => n.signed * 10 ^ n.exp.toNat
+  else limited maxZeros n.exp.toNat fun _ => n.signed * 10 ^ n.exp.toNat
 
-def toNat? (n : JsonNumber) (maxZeros : Option Nat := some defaultMaxZeros) : Except ConvertError Nat :=
+/-- The number as an integer, whatever its size; the only error is that it is none.
+
+**Untrusted input**: `1e1000000000` has 12 characters and becomes an integer of about 400 MB; larger exponents
+exhaust the memory. The theorems do not cover this. Set a limit with `toIntUpTo?` there. -/
+def toInt? (n : JsonNumber) : Except ConvertError Int := n.toIntUpTo? none
+
+/-- The number as a natural number, if it is one and needs at most `maxZeros` zeros after its coefficient; `none`
+is no limit. -/
+def toNatUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Nat :=
   if n.exp < 0 then .error .notInteger
   else if n.neg then .error .negative
-  else bounded maxZeros n.exp.toNat fun _ => n.coeff * 10 ^ n.exp.toNat
+  else limited maxZeros n.exp.toNat fun _ => n.coeff * 10 ^ n.exp.toNat
 
-def toRat? (n : JsonNumber) (maxZeros : Option Nat := some defaultMaxZeros) : Except ConvertError Rat :=
-  bounded maxZeros n.exp.natAbs fun _ => n.signed * (10 : Rat) ^ n.exp
+/-- The number as a natural number, whatever its size; the only errors are that it is no integer, or
+negative.
+
+**Untrusted input**: `1e1000000000` has 12 characters and becomes an integer of about 400 MB; larger exponents
+exhaust the memory. The theorems do not cover this. Set a limit with `toNatUpTo?` there. -/
+def toNat? (n : JsonNumber) : Except ConvertError Nat := n.toNatUpTo? none
+
+/-- The number as a fraction, if its exponent is at most `maxZeros` in absolute value; `none` is no limit. -/
+def toRatUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Rat :=
+  limited maxZeros n.exp.natAbs fun _ => n.signed * (10 : Rat) ^ n.exp
+
+/-- The number as a fraction, whatever its size.
+
+**Untrusted input**: `1e1000000000` and `1e-1000000000` become fractions of about 400 MB; larger exponents exhaust the
+memory. The theorems do not cover this. Set a limit with `toRatUpTo?` there. -/
+def toRat (n : JsonNumber) : Rat := n.signed * (10 : Rat) ^ n.exp
 
 /-- The number as an integer in the range `-2^bits ≤ i < 2^bits`. A number other than 0 with an exponent
 over `bits` is outside, so no larger power is computed. -/
-def toIntWithin? (n : JsonNumber) (bits : Nat) : Option Int :=
+def toIntOfBits? (n : JsonNumber) (bits : Nat) : Option Int :=
   if n.exp < 0 ∨ (bits : Int) < n.exp then none
   else
     let i := n.signed * 10 ^ n.exp.toNat
     if -2 ^ bits ≤ i ∧ i < 2 ^ bits then some i else none
 
 def toUInt64? (n : JsonNumber) : Option UInt64 :=
-  match n.toIntWithin? 64 with
+  match n.toIntOfBits? 64 with
   | some (.ofNat k) => some (.ofNat k)
   | _ => none
 
-def toInt64? (n : JsonNumber) : Option Int64 := (n.toIntWithin? 63).map .ofInt
+def toInt64? (n : JsonNumber) : Option Int64 := (n.toIntOfBits? 63).map .ofInt
 
 end JsonNumber
 

@@ -55,7 +55,7 @@ inductive DecodeError.Kind where
   | unknownField (name : String)
   /-- 1.5 as `Nat`, 300 as `UInt8` -/
   | outOfRange (type : String)
-  /-- an integer, but over the bound `maxZeros` -/
+  /-- an integer, but with more zeros to write out than the limit `maxZeros` set by the caller -/
   | tooManyZeros (bound : Nat)
   | unknownConstructor (found : String) (expected : Array String)
   | wrongLength (expected found : Nat)
