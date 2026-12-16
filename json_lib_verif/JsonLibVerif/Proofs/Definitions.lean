@@ -7,7 +7,6 @@ it the whole of `JsonSpec`.
 -/
 module
 
-public import Batteries
 public import JsonSpec
 public import JsonLibVerif.Definitions
 
