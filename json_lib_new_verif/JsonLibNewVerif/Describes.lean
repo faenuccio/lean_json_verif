@@ -89,4 +89,23 @@ theorem Members.append {T : List Char} {b : Nat} {es : List Nat} {ms : List (Lis
   | .snoc h hk h' => .snoc (h.append U) (hk.append U) (h'.append U)
 end
 
+/-! An index has two numbers for each entry. -/
+
+mutual
+theorem Entry.even {T : List Char} {b : Nat} {es : List Nat} {c : Content} : Entry T b es c → es.length % 2 = 0
+  | .null .. | .true_ .. | .false_ .. | .number .. | .string .. => by simp
+  | .array _ h => by have := h.even; simp only [List.length_cons]; omega
+  | .object _ h => by have := h.even; simp only [List.length_cons]; omega
+theorem Elements.even {T : List Char} {b : Nat} {es : List Nat} {cs : List Content} :
+    Elements T b es cs → es.length % 2 = 0
+  | .nil .. => rfl
+  | .snoc h h' => by have := h.even; have := h'.even; simp only [List.length_append]; omega
+theorem Members.even {T : List Char} {b : Nat} {es : List Nat} {ms : List (List UInt16 × Content)} :
+    Members T b es ms → es.length % 2 = 0
+  | .nil .. => rfl
+  | .snoc h _ h' => by
+    have := h.even; have := h'.even
+    simp only [List.length_append, List.length_cons]; omega
+end
+
 end JsonLib.Internal
