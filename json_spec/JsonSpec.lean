@@ -33,5 +33,6 @@ public import JsonSpec.Proofs.Conformance
 public import JsonSpec.Proofs.Numerals
 public import JsonSpec.Proofs.Binary64
 public import JsonSpec.Spec.Rfc8259
+public import JsonSpec.Proofs.Rfc8259
 
 @[expose] public section
