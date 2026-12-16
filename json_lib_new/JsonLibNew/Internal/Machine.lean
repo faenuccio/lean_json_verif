@@ -112,7 +112,7 @@ def NumberState.complete : NumberState → Bool
   | _ => false
 
 /-- The state after the first byte of a longer UTF-8 sequence (RFC 3629 §4). -/
-def utf8Lead (b : UInt8) : Option StringState :=
+@[inline] def utf8Lead (b : UInt8) : Option StringState :=
   if 0xC2 ≤ b ∧ b ≤ 0xDF then some (.utf8 0 0x80 0xBF)
   else if b = 0xE0 then some (.utf8 1 0xA0 0xBF)
   else if b = 0xED then some (.utf8 1 0x80 0x9F)

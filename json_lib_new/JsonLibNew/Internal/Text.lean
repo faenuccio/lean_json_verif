@@ -18,10 +18,12 @@ namespace JsonLib.Internal
 @[inline] def byteAt (a : @& ByteArray) (i : USize) : UInt8 :=
   if h : i < a.usize then a.uget i (lt_size h) else 0
 
-/-- The bytes from `i` to `j` as a string; empty if they are not valid UTF-8. -/
-@[inline] def slice (a : @& ByteArray) (i j : USize) : String :=
-  let b := a.extract i.toNat j.toNat
+/-- Bytes as a string; empty if they are not valid UTF-8. -/
+@[inline] def ofBytes (b : ByteArray) : String :=
   if h : b.validateUTF8 then String.fromUTF8 b (by simpa using h) else ""
+
+/-- The bytes from `i` to `j` as a string. -/
+@[inline] def slice (a : @& ByteArray) (i j : USize) : String := ofBytes (a.extract i.toNat j.toNat)
 
 /-- The first `\` from `i`, or `e`. -/
 def escapeStart (a : @& ByteArray) (i e : USize) : USize :=
@@ -67,28 +69,45 @@ escape. -/
     else (.char (Char.ofNat u.toNat), i + 6)
   else (.char (simpleEscape b), i + 2)
 
-/-- Decode from `i` to `e`, after `acc`. A lone surrogate is replaced by U+FFFD or gives `none`. -/
-def decodeFrom (a : @& ByteArray) (replace : Bool) (i e : USize) (acc : String) : Option String :=
-  let j := escapeStart a i e
-  let acc := if i < j then acc ++ slice a i j else acc
-  if j < e then
-    let (x, k) := escapeAt a j
-    if _ : i < k ∧ i < a.usize then
-      match x with
-      | .char c => decodeFrom a replace k e (acc.push c)
-      | .lone _ => if replace then decodeFrom a replace k e (acc.push '�') else none
-    else none
-  else some acc
+/-- Append the UTF-8 encoding of a character. -/
+@[inline] def pushChar (acc : ByteArray) (c : Char) : ByteArray :=
+  let n := c.val
+  let tail (k : UInt32) : UInt8 := ((n >>> k) &&& 0x3F ||| 0x80).toUInt8
+  if n < 0x80 then acc.push n.toUInt8
+  else if n < 0x800 then (acc.push (n >>> 6 ||| 0xC0).toUInt8).push (tail 0)
+  else if n < 0x10000 then ((acc.push (n >>> 12 ||| 0xE0).toUInt8).push (tail 6)).push (tail 0)
+  else (((acc.push (n >>> 18 ||| 0xF0).toUInt8).push (tail 12)).push (tail 6)).push (tail 0)
+
+/-- Decode from `i` to `e`, after `acc`, byte by byte. A lone surrogate is replaced by U+FFFD or gives
+`none`. -/
+def decodeFrom (a : @& ByteArray) (replace : Bool) (i e : USize) (acc : ByteArray) : Option String :=
+  if _ : i < a.usize ∧ i < e then
+    let b := byteAt a i
+    if b = 0x5C then
+      let (x, k) := escapeAt a i
+      if _ : i < k then
+        match x with
+        | .char c => decodeFrom a replace k e (pushChar acc c)
+        | .lone _ => if replace then decodeFrom a replace k e (pushChar acc '\uFFFD') else none
+      else none
+    else decodeFrom a replace (i + 1) e (acc.push b)
+  else some (ofBytes acc)
 termination_by a.size - i.toNat
 decreasing_by
   all_goals
-    have h : i < k ∧ i < a.usize := by assumption
-    exact Nat.sub_lt_sub_left (lt_size h.2) (USize.lt_iff_toNat_lt.1 h.1)
+    have h : i < a.usize ∧ i < e := by assumption
+    first
+      | exact Nat.sub_lt_sub_left (lt_size h.1) (USize.lt_iff_toNat_lt.1 (by assumption : i < k))
+      | (have := lt_size h.1; have := toNat_succ h.1; omega)
+
+/-- A string with escapes. -/
+def decode (a : @& ByteArray) (replace : Bool) (i e : USize) : Option String :=
+  decodeFrom a replace i e (ByteArray.emptyWithCapacity (e - i).toNat)
 
 /-- The string with the second number `v` of its entry, from position `i`. -/
 @[inline] def string? (a : @& ByteArray) (replace : Bool) (i : USize) (v : Nat) : Option String :=
   let e := (v / 2 - 1).toUSize
-  if v % 2 = 0 then some (slice a i e) else decodeFrom a replace i e ""
+  if v % 2 = 0 then some (slice a i e) else decode a replace i e
 
 /-- Append the code units of a character. -/
 @[inline] def pushUnits (acc : Array UInt16) (c : Char) : Array UInt16 :=
@@ -141,6 +160,6 @@ termination_by s.utf8ByteSize - j
 /-- The string at `i` with the second number `v` is `s`. Without escapes it is compared in place. -/
 @[inline] def stringIs (a : @& ByteArray) (replace : Bool) (i : USize) (v : Nat) (s : @& String) : Bool :=
   if v % 2 = 0 then v / 2 - 1 - i.toNat == s.utf8ByteSize && equalFrom a i s 0
-  else decodeFrom a replace i (v / 2 - 1).toUSize "" == some s
+  else decode a replace i (v / 2 - 1).toUSize == some s
 
 end JsonLib.Internal

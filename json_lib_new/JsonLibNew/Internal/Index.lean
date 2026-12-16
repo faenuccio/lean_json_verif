@@ -213,6 +213,6 @@ decreasing_by
 
 /-- The index of `a`, or `none` if `a` is not JSON. -/
 def index (a : @& ByteArray) : Option (Array Nat) :=
-  go a .value 0 (Array.mkEmpty (a.size / 8)) .nil
+  go a .value 0 (Array.mkEmpty (a.size + 2)) .nil
 
 end JsonLib.Internal

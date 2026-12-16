@@ -26,7 +26,10 @@ def distinctPairs (ks : @& Array String) : (i : Nat) → i ≤ ks.size → Bool
 
 /-- The names from `i` on are distinct and not in `seen`. -/
 def distinctFrom (ks : @& Array String) (i : Nat) (seen : Std.TreeSet String) : Bool :=
-  if h : i < ks.size then !seen.contains ks[i] && distinctFrom ks (i + 1) (seen.insert ks[i]) else true
+  if h : i < ks.size then
+    let (found, seen) := seen.containsThenInsert ks[i]
+    !found && distinctFrom ks (i + 1) seen
+  else true
 termination_by ks.size - i
 
 /-- All pairs for few names, a search tree for many: no choice of names makes this quadratic. -/
@@ -56,7 +59,11 @@ theorem distinctFrom_spec {ks : Array String} {i : Nat} {seen : Std.TreeSet Stri
     (∀ j (_ : i ≤ j) (hj : j < ks.size), ks[j] ∉ seen) ∧
       ∀ j k (_ : i ≤ j) (hjk : j < k) (hk : k < ks.size), ks[j] ≠ ks[k] := by
   fun_induction distinctFrom ks i seen with
-  | case1 i seen h ih =>
+  | case1 i seen h found seen' heq ih =>
+    obtain rfl : found = seen.contains ks[i] := by
+      rw [← Std.TreeSet.containsThenInsert_fst (k := ks[i]), heq]
+    obtain rfl : seen' = seen.insert ks[i] := by
+      rw [← Std.TreeSet.containsThenInsert_snd (k := ks[i]), heq]
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at e
     obtain ⟨h1, h2⟩ := ih e.2
     have h1' : ∀ j (_ : i + 1 ≤ j) (hj : j < ks.size), ks[i] ≠ ks[j] ∧ ks[j] ∉ seen := by
@@ -88,6 +95,13 @@ theorem distinctKeys_spec {ks : Array String} (e : distinctKeys ks = true) : ks.
 @[inline] def ofKeys? (ks : Array String) : Option Names :=
   if h : distinctKeys ks = true then some ⟨ks, distinctKeys_spec h⟩ else none
 
+/-- The same, and if `ks` are the names of `guess`, then `guess` itself: to compare two arrays is faster than
+to compare all pairs, and objects with the same names then share them. -/
+@[inline] def ofKeysLike? (guess : Names) (ks : Array String) : Option Names :=
+  if guess.keys == ks then some guess else ofKeys? ks
+
+instance : Inhabited Names := ⟨⟨#[], by simp⟩⟩
+
 end Names
 
 namespace Internal
@@ -100,28 +114,19 @@ def selectMembers (last : Bool) (ks : Array String) (vs : Array Json) : Array St
       | some i => (ks, if last then vs.set! i v else vs, at_)
   (ks, vs)
 
-/-- The open arrays and objects, the innermost first. `stop` is the entry after the last, `acc` what has been
-read. -/
+/-- The arrays and objects around the innermost one. -/
 inductive Frames where
   | nil
-  | array (stop : Nat) (acc : Array Json) (rest : Frames)
-  | object (entry stop : Nat) (names : Array String) (acc : Array Json) (rest : Frames)
+  | cons (isObject : Bool) (entry stop : Nat) (names : Array String) (values : Array Json) (rest : Frames)
 
 def Frames.length : Frames → Nat
   | .nil => 0
-  | .array _ _ r | .object _ _ _ _ r => r.length + 1
-
-/-- The value `v` is the next in the innermost array or object. -/
-@[inline] def Frames.add (v : Json) : Frames → Frames
-  | .nil => .nil
-  | .array s acc r => .array s (acc.push v) r
-  | .object e s ks acc r => .object e s ks (acc.push v) r
-
-theorem Frames.length_add (v : Json) (fs : Frames) : (fs.add v).length = fs.length := by cases fs <;> rfl
+  | .cons _ _ _ _ _ r => r.length + 1
 
 /-- The object with these members. -/
-def mkObject (d : Doc) (entry stop : Nat) (ks : Array String) (vs : Array Json) : Except d.Error Json :=
-  match Names.ofKeys? ks with
+def mkObject (d : Doc) (entry stop : Nat) (guess : Names) (ks : Array String) (vs : Array Json) :
+    Except d.Error Json :=
+  match Names.ofKeysLike? guess ks with
   | some names => .ok (.obj names vs)
   | none =>
     match d.options.repeatedNames with
@@ -146,50 +151,68 @@ def mkObject (d : Doc) (entry stop : Nat) (ks : Array String) (vs : Array Json) 
   else if k = kNull then .ok .null
   else .ok (.bool (k == kTrue))
 
-/-- Build the values from entry `p` on, until all open arrays and objects are closed. -/
-def buildFrom (d : Doc) (p : Nat) (fs : Frames) : Except d.Error Json :=
-  match fs with
-  | .nil => .ok .null                                             -- does not occur
-  | .array stop acc rest =>
-    if _ : p < stop ∧ p < d.index.size then
-      let k := numAt d.index p % 8
-      if k = kArray then buildFrom d (p + 2) (.array (numAt d.index (p + 1)) #[] (.array stop acc rest))
-      else if k = kObject then
-        buildFrom d (p + 2) (.object p (numAt d.index (p + 1)) #[] #[] (.array stop acc rest))
-      else match scalar d p k with
-        | .ok v => buildFrom d (p + 2) (.array stop (acc.push v) rest)
+/-- Names already read, so that objects with the same names share them: `strings` holds single names, each at
+the place given by `slot`, and `names` the names of whole objects, at the place given by their number. Both are
+empty for small texts, where they do not pay. What they hold does not change a result. -/
+structure Cache where
+  strings : Array String
+  names : Array Names
+
+def Cache.new (d : Doc) : Cache :=
+  if d.index.size < 128 then ⟨#[], #[]⟩ else ⟨Array.replicate 256 "", Array.replicate 16 default⟩
+
+/-- A place for the name of `n` bytes at `i`. -/
+@[inline] def Cache.slot (a : @& ByteArray) (i : USize) (n : USize) : Nat :=
+  ((n * 31 + (byteAt a i).toUSize * 7 + (byteAt a (i + n - 1)).toUSize) &&& 255).toNat
+
+/-- Build the values from entry `p` on, until all arrays and objects are closed. The innermost has the entry
+`entry` and ends before `stop`; `names` and `values` are what it contains so far, and `rest` is around it. `strings` and `shared` are the
+two parts of a `Cache`. -/
+def buildFrom (d : Doc) (p : Nat) (isObject : Bool) (entry stop : Nat) (names : Array String)
+    (values : Array Json) (rest : Frames) (strings : Array String) (shared : Array Names) : Except d.Error Json :=
+  if _ : p < stop ∧ p < d.index.size then
+    -- `q` is the entry of the value
+    let value (q : Nat) (_ : p ≤ q) (names : Array String) (strings : Array String) : Except d.Error Json :=
+      let k := numAt d.index q % 8
+      if k = kArray ∨ k = kObject then
+        let stop' := numAt d.index (q + 1)
+        buildFrom d (q + 2) (k == kObject) q stop' #[] #[]
+          (.cons isObject entry stop names values rest) strings shared
+      else match scalar d q k with
+        | .ok v => buildFrom d (q + 2) isObject entry stop names (values.push v) rest strings shared
         | .error e => .error e
-    else
-      match rest with
-      | .nil => .ok (.arr acc)
-      | rest => buildFrom d p (rest.add (.arr acc))
-  | .object entry stop ks acc rest =>
-    if _ : p < stop ∧ p < d.index.size then
-      match string? d.bytes d.replaces (numAt d.index p / 8 + 1).toUSize (numAt d.index (p + 1)) with
-      | none => .error ⟨⟨p⟩, .loneSurrogate⟩
-      | some name =>
-        let q := p + 2
-        let ks := ks.push name
-        let k := numAt d.index q % 8
-        if k = kArray then
-          buildFrom d (p + 4) (.array (numAt d.index (q + 1)) #[] (.object entry stop ks acc rest))
-        else if k = kObject then
-          buildFrom d (p + 4) (.object q (numAt d.index (q + 1)) #[] #[] (.object entry stop ks acc rest))
-        else match scalar d q k with
-          | .ok v => buildFrom d (p + 4) (.object entry stop ks (acc.push v) rest)
-          | .error e => .error e
-    else
-      match mkObject d entry stop ks acc with
+    if isObject then
+      let i := (numAt d.index p / 8 + 1).toUSize
+      let v := numAt d.index (p + 1)
+      let slot := Cache.slot d.bytes i ((v / 2 - 1).toUSize - i)
+      let old := strings.getD slot ""
+      if stringIs d.bytes d.replaces i v old then value (p + 2) (by omega) (names.push old) strings
+      else match string? d.bytes d.replaces i v with
+        | some name => value (p + 2) (by omega) (names.push name) (strings.setIfInBounds slot name)
+        | none => .error ⟨⟨p⟩, .loneSurrogate⟩
+    else value p (Nat.le_refl p) names strings
+  else
+    if isObject then
+      match mkObject d entry stop (shared.getD (names.size % 16) default) names values with
       | .error e => .error e
       | .ok v =>
         match rest with
         | .nil => .ok v
-        | rest => buildFrom d p (rest.add v)
-termination_by (d.index.size - p, fs.length)
+        | .cons o e s ks vs r =>
+          let shared := match v with
+            | .obj names _ => shared.setIfInBounds (names.keys.size % 16) names
+            | _ => shared
+          buildFrom d p o e s ks (vs.push v) r strings shared
+    else
+      match rest with
+      | .nil => .ok (.arr values)
+      | .cons o e s ks vs r => buildFrom d p o e s ks (vs.push (.arr values)) r strings shared
+termination_by (d.index.size - p, rest.length)
 decreasing_by
   all_goals simp_wf
-  all_goals try simp only [Frames.length_add, Frames.length]
-  all_goals first | (apply Prod.Lex.left; omega) | (apply Prod.Lex.right; omega)
+  all_goals first
+    | (apply Prod.Lex.left; omega)
+    | (apply Prod.Lex.right; simp only [Frames.length]; omega)
 
 end Internal
 
@@ -197,8 +220,9 @@ open Internal in
 /-- The tree of a value. -/
 def Doc.Node.toJson {d : Doc} (n : d.Node) : Except d.Error Json :=
   let k := n.code
-  if k = kArray then buildFrom d (n.entry + 2) (.array n.second #[] .nil)
-  else if k = kObject then buildFrom d (n.entry + 2) (.object n.entry n.second #[] #[] .nil)
+  if k = kArray ∨ k = kObject then
+    let c := Cache.new d
+    buildFrom d (n.entry + 2) (k == kObject) n.entry n.second #[] #[] .nil c.strings c.names
   else scalar d n.entry k
 
 namespace Json
