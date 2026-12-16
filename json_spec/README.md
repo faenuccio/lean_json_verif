@@ -58,16 +58,24 @@ begins with a byte order mark; what a parser reads that ignores one, as the RFC 
 parser in the sense of §9, and `Generator.Conforms` that a function is a generator in the sense of §10. `P`
 is the declaration of the parser: its limits (`DeclaredLimits`), what it does with lone surrogates and
 repeated names (`Treatment`), how it rounds numbers, whether it ignores a byte order mark, and its extensions.
-What is not declared has the strict meaning, and no limit. A parser may go beyond its limits, but what it
-returns has to be right there too. `view` says what the data that it returns mean, and a reader has to judge
-whether this is what users can read from them. A generator has nothing to declare except the rounding of data
-that are themselves rounded. Two parsers with the same declaration agree (`Parser.Conforms.agree`), and what a
-generator writes is read back as the same datum (`roundTrip`).
+A parser that declares nothing accepts every JSON text and nothing else, and returns all that the text says,
+with exact numbers. A limit is a promise to accept what is within it; a parser may go beyond, but what it returns
+has to be right there too. (That it refuses what is beyond is a separate statement, `Parser.Enforces`.) `view`
+says what the data that it returns mean, and a reader has to judge whether this is what users can read from
+them.
+
+A generator writes neither lone surrogates nor repeated names unless it declares another `Treatment`, and may
+declare a rounding if its data are themselves rounded. Rounding to the format binary64, the type `double` of most
+languages, is defined as `RoundsToBinary64` (in `JsonSpec/Related/Interoperability.lean`).
+
+Two parsers with the same declaration agree (`Parser.Conforms.agree`). If a parser that refuses lone surrogates
+and repeated names accepts a JSON text, every other conforming parser that accepts it reads it in the same way,
+up to rounding (`Parser.Conforms.agree_of_strict`). What a generator writes is read back as the same datum (`roundTrip`).
 
 ## What a reader must trust
 
 **The directory [`JsonSpec/Spec/`](JsonSpec/Spec), and nothing else.** It holds the definitions of the
-specification with their explanations, about 1360 lines, of which some 470 are Lean and the rest
+specification with their explanations, about 1420 lines, of which some 490 are Lean and the rest
 comments, and no theorems. Read its thirteen files in this order, which
 [`JsonSpec/Spec.lean`](JsonSpec/Spec.lean) also gives; each uses only files that precede it. Some theorems about the
 specification compare it with definitions of [`JsonSpec/Related/`](JsonSpec/Related), and say so.
@@ -90,7 +98,7 @@ specification compare it with definitions of [`JsonSpec/Related/`](JsonSpec/Rela
 | *What parsers and generators are* | | |
 | 11 | [`Treatment.lean`](JsonSpec/Spec/Treatment.lean) | What software returns for a text, as a content: `Treatment`, `Content.Matches`. |
 | 12 | [`DeclaredLimits.lean`](JsonSpec/Spec/DeclaredLimits.lean) | The limits that an implementation may set. |
-| 13 | [`Conformance.lean`](JsonSpec/Spec/Conformance.lean) | `Parser.Conforms` and `Generator.Conforms`. |
+| 13 | [`Conformance.lean`](JsonSpec/Spec/Conformance.lean) | `Parser.Conforms`, `Parser.Enforces` and `Generator.Conforms`. |
 
 No proof can show that the definitions say what the RFC says; a reader has to compare the two. The
 relations follow the rules of the RFC one by one, with the meaning of each alternative beside it. The proofs
@@ -112,7 +120,8 @@ also without theorems, which no definition of the specification uses
   proves that the two agree.
 * `Numerals.lean` lists the numbers that a content contains. The limits on numbers use a function that finds them
   in the text, `numerals`, and `numerals_denote` proves that it finds exactly these.
-* `Interoperability.lean` is advice of the RFC on numbers, not part of the grammar.
+* `Interoperability.lean` is advice of the RFC on numbers, not part of the grammar. It also defines
+  `RoundsToBinary64`, which has to be read if a parser or a generator names it in its declaration.
 
 ## Modules
 
@@ -131,7 +140,8 @@ also without theorems, which no definition of the specification uses
 | `JsonSpec.Proofs.Sound`, `.Complete` | The checker is sound and complete; whence the `Decidable` instances, and the theorems that a text says one thing and has at most one value under each policy. |
 | `JsonSpec.Proofs.Bytes` | The checker for bytes is sound and complete; a sequence of bytes says at most one thing; bytes compared with characters; the byte order mark. |
 | `JsonSpec.Proofs.Numerals` | The numbers found in a text are those that it contains; the limits of the grammar are declared limits. |
-| `JsonSpec.Proofs.Conformance` | The reference parsers conform; parsers with the same declaration agree; writing and then reading gives the datum back; data read as values. |
+| `JsonSpec.Proofs.Conformance` | Parsers with the same declaration agree, and all agree with a strict one; writing and then reading gives the datum back, and reading and then writing a text that says the same; data read as values; every declaration can be satisfied, and the reference parsers conform. |
+| `JsonSpec.Proofs.Binary64` | Rounding to binary64 gives exactly one number within the range. |
 | `JsonSpec.Proofs.Utf8` | The definition of UTF-8 agrees with that of Lean core and with the grammar of RFC 3629 §4. |
 | `JsonSpec.Proofs.AbnfEquiv` | The relations admit exactly the texts of the grammar of the RFC. |
 | `JsonSpec.Proofs.Properties` | Theorems that test the definitions against expectation: every content is said by a text, which values texts have, the strict reading, the agreement of the policies, the order of members, whitespace. |

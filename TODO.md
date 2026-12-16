@@ -169,8 +169,9 @@ beside it. What was found while doing item 3:
 
 **Policies and conformance** (item 6, done). A `Treatment` applies the two choices, on lone surrogates and on
 repeated names, to the content itself and compares names as code units. So one definition of a conforming
-parser covers trees, documents that keep everything, and software such as `JSON.parse` of JavaScript. Left to
-item 6b: when the limits leave the grammar, `DeclaredLimits` takes the name `Limits`; the theorem
+parser covers trees, documents that keep everything, and software such as `JSON.parse` of JavaScript (if it
+refuses numbers that it would turn into an infinity). A parser that declares nothing returns all that the text
+says; a generator that declares nothing writes neither lone surrogates nor repeated names. Left to item 6b: when the limits leave the grammar, `DeclaredLimits` takes the name `Limits`; the theorem
 `jsonText_limits_iff` says that nothing is lost.
 
 **What exactly has been proved: `Challenge.lean`** (PR 8). A file states the main theorems, each with

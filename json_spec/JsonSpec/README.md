@@ -193,11 +193,17 @@ core proves about strings applies.
   `Spec/DeclaredLimits.lean` and `Spec/Conformance.lean`). Two conforming parsers with the same declaration agree
   on every JSON text that both accept (`Parser.Conforms.agree`); without limits and extensions the texts that are
   accepted are determined (`Parser.Conforms.accepted_iff`); a parser may declare narrower limits than it has
-  (`Parser.Conforms.narrow`). What a conforming generator writes is read back as the same datum
-  (`roundTrip`, `roundTrip_rounded`). If the data are read as values, what is returned is the value that the
-  policy gives (`Parser.Conforms.value`). The definitions can be satisfied (`referenceParse_conforms`,
-  `referenceParseBytes_conforms`, `exists_generator_conforms`); programs that do not satisfy them are in
-  `Tests/Conformance.lean`.
+  (`Parser.Conforms.narrow`). If a parser that refuses lone surrogates and repeated names accepts a JSON text, every
+  other that accepts it reads it in the same way, up to rounding (`Parser.Conforms.agree_of_strict`). What a conforming generator
+  writes is read back as the same datum (`roundTrip`, `roundTrip_rounded`, `roundTrip_binary64`), and what is
+  read and then written says the same (`rewrite`). If the data are read as values, what is returned is the value
+  that the policy gives (`Parser.Conforms.value`). Every declaration can be satisfied, if each number within its
+  limits can be rounded (`exists_parser_conforms`, `exists_generator_conforms`), and for exact numbers by parsers
+  that can be run (`referenceParse_conforms`, `referenceParseBytes_conforms`). Programs that do not conform are
+  in `Tests/Conformance.lean`.
+* *Rounding to binary64* (`Proofs/Binary64.lean`; the definition is in `Related/Interoperability.lean`). A number
+  within the range of binary64 is rounded to exactly one number (`exists_roundsToBinary64`,
+  `RoundsToBinary64.unique`), and a number of the format to itself (`roundsToBinary64_self_iff`).
 * *The numbers of a text* (`Proofs/Numerals.lean`). The function `numerals`, by which limits on numbers are stated,
   returns exactly the numbers of a JSON text, as written and in order (`numerals_denote`). The limits that the
   grammar carries are a case of declared limits (`jsonText_limits_iff`).
