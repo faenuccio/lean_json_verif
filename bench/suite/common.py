@@ -1,0 +1,93 @@
+"""Paths, pinned sources, libraries and steps."""
+
+import os
+import subprocess
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+BENCH = Path(__file__).resolve().parent.parent
+REPOSITORY = BENCH.parent
+CACHE = BENCH / "cache"  # everything downloaded, built or generated; ignored by git
+SOURCES = CACHE / "sources"
+BUILD = CACHE / "build"
+DATA = CACHE / "data"
+DRIVERS = BENCH / "drivers"
+RESULTS = BENCH / "results"
+
+
+def load(name):
+    with open(BENCH / name, "rb") as file:
+        return tomllib.load(file)
+
+
+def run(*command, **options):
+    """Run a command, stopping the suite if it fails."""
+    return subprocess.run([str(part) for part in command], check=True, **options)
+
+
+def output(*command, **options):
+    return run(*command, capture_output=True, text=True, **options).stdout.strip()
+
+
+# The libraries compared, with the driver that measures each. A library with several modes appears
+# once per mode: the name after the hyphen is the mode.
+REFERENCES = {
+    "simdjson": "simdjson",
+    "simdjson-bigint": "simdjson",  # keeps integers of any size, as text
+    "yyjson": "yyjson",
+    "yyjson-raw": "yyjson",  # keeps every number as text
+    "rapidjson": "rapidjson",
+    "rapidjson-strict": "rapidjson",  # correct rounding and UTF-8 validation
+    "nlohmann": "nlohmann",
+    "serde": "serde",
+    "serde-exact": "serde-exact",  # the feature `arbitrary_precision`
+    "python": "python",
+    "python-exact": "python",  # reads decimals as `decimal.Decimal`
+    "lean-core": "lean-core",
+}
+
+
+@dataclass(frozen=True)
+class Step:
+    """One recorded state of our library."""
+
+    commit: str
+    name: str
+    adapter: str
+
+    @property
+    def library(self):
+        return f"ours:{self.name}"
+
+    @property
+    def directory(self):
+        return BUILD / "steps" / self.name
+
+
+def steps():
+    return [Step(**step) for step in load("steps.toml")["step"]]
+
+
+def python_executable():
+    """The pinned interpreter whose `json` is measured."""
+    version = load("sources.toml")["python"]
+    return next((CACHE / "python").glob(f"cpython-{version}-*/bin/python3"), None)
+
+
+def driver_command(library):
+    """The command that starts the driver of a library, without its arguments."""
+    if library.startswith("ours:"):
+        step = next(step for step in steps() if step.library == library)
+        return [str(step.directory / ".lake/build/bin/driver"), library]
+    driver = REFERENCES[library]
+    if driver == "python":
+        return [str(python_executable()), "-I", str(DRIVERS / "python/driver.py"), library]
+    if driver == "lean-core":
+        return [str(BUILD / "lean-core/.lake/build/bin/driver"), library]
+    return [str(BUILD / driver), library]
+
+
+def environment():
+    """A fixed environment for the measured processes."""
+    return {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "LC_ALL": "C.UTF-8"}
