@@ -188,7 +188,8 @@ What the run shows, for the step `baseline` and `read-use`:
 
 * Our library is as fast as Lean core: between 0.97 and 1.08 times, and 1.20 times on `object_flat`.
 * Where the input has decimals that a 64-bit number does not hold, the fastest library that keeps them exactly is at most 1.5 times as fast as ours; the fastest that
-  rounds them is 12 to 34 times as fast. Long numbers are an exception: there exact libraries are 10 times (`integers_20_to_40`) and 54 times (`decimals_1000`) as fast.
+  rounds them is 12 to 34 times as fast. Long numbers are an exception: there exact libraries are 10 times (`integers_20_to_40`) and 54 times (`decimals_1000`) as fast,
+  and the fastest that round them 60 and 840 times.
 * On the other inputs, where no digit can be lost, the fastest library is 5 to 64 times as fast.
 * Keeping numbers as text is cheap only until they are used: on `canada`, `yyjson-raw` falls from 1695 MB/s in `read` to 235 in `read-use`.
 
