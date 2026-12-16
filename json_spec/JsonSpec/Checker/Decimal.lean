@@ -1,7 +1,7 @@
 /-
 # Computing the decimal of a number text
 
-A number text denotes a number, and `NumberText` (`JsonSpec.Spec.Number`) relates the text to the decimal
+A number text denotes a number, and `NumberText` (`JsonSpec.Relations.Number`) relates the text to the decimal
 that represents it, without saying how to find that decimal. `Decimal.ofParts` computes it from the parts
 of the text, and `Decimal.normalize` finds the representation in lowest terms of a number c · 10^e. No
 power of ten is computed.
@@ -13,7 +13,7 @@ Nothing here has to be read in order to trust the specification: the two functio
 module
 
 public import JsonSpec.Spec.Decimal
-public import JsonSpec.Spec.Number
+public import JsonSpec.Relations.Number
 
 @[expose] public section
 

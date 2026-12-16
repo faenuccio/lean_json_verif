@@ -1,5 +1,10 @@
 /-
-# The grammar of JSON texts (RFC 8259 §2–§5)
+# The grammar of JSON texts as relations (RFC 8259 §2–§5)
+
+**This is a tool for proofs, not a part of the specification.** The grammar that has to be compared with the RFC
+is `JsonSpec.Spec.Rfc8259`. The relations of this directory say the same (`jsonText_iff`, in
+`JsonSpec.Proofs.Rfc8259`). In a proof about a parser or a printer they are more convenient: there is one
+constructor for each way in which a text can be built, and limits on numbers are carried along.
 
 ```
 JSON-text = ws value ws
@@ -27,25 +32,22 @@ the constructors and of their hypotheses follow the rule. Each constructor state
 production: an array says the list of what its elements say, and an object the list of its members, all
 of them, in the order of the text. What a production says is determined by what its parts say, and is
 never a choice. No hypothesis denies that some text belongs to one of the relations, or looks at the text
-before or after the production. A text says one thing (`JsonText.unique`, in `JsonSpec.Proofs.Complete`).
+before or after the production. A text says one thing (`JsonTextWithin.unique`, in `JsonSpec.Proofs.Complete`).
 
 The RFC recommends that names be unique ("The names within an object SHOULD be unique." §4) and
 describes what software does when they are not. That is not a property of the text; see
 `JsonSpec.Spec.Policy`.
 
-The relations carry the limits `L` of `JsonSpec.Spec.Limits`, which concern numbers only; `Limits.none` gives
-the grammar of the RFC. This grammar is also transcribed on its own, without meanings, in
-`JsonSpec.Related.Abnf`, and the theorem `isJsonText_iff_abnf` of `JsonSpec.Proofs.AbnfEquiv` says that
-the two admit the same texts.
-
-The sense in which these relations are a grammar, and the respects in which they go beyond one,
+The relations carry the limits `L` of `JsonSpec.Relations.Limits`, which concern numbers only; `NumberLimits.none` gives
+the grammar of the RFC. The sense in which these relations are a grammar, and the respects in which they go beyond one,
 are explained in `docs/documentation/grammar.md`.
 -/
 module
 
 public import JsonSpec.Spec.Content
-public import JsonSpec.Spec.Chars
-public import JsonSpec.Spec.Number
+public import JsonSpec.Spec.Policy
+public import JsonSpec.Relations.Chars
+public import JsonSpec.Relations.Number
 
 @[expose] public section
 
@@ -78,7 +80,7 @@ mutual
 
 /-- `value = false / null / true / object / array / number / string`; `ValueText L cs c` states that
 `cs` is a `value` production which says `c`. -/
-inductive ValueText (L : Limits) : List Char → Content → Prop
+inductive ValueText (L : NumberLimits) : List Char → Content → Prop
   /-- `false = %x66.61.6c.73.65`. -/
   | false_ : ValueText L ['f', 'a', 'l', 's', 'e'] (.bool false)
   /-- `null = %x6e.75.6c.6c`. -/
@@ -96,7 +98,7 @@ inductive ValueText (L : Limits) : List Char → Content → Prop
   | string {cs : List Char} {us : List UInt16} (h : StringText cs us) : ValueText L cs (.string us)
 
 /-- `object = begin-object [ member *( value-separator member ) ] end-object`. -/
-inductive ObjectText (L : Limits) : List Char → List (List UInt16 × Content) → Prop
+inductive ObjectText (L : NumberLimits) : List Char → List (List UInt16 × Content) → Prop
   /-- `begin-object end-object`. -/
   | empty {b e : List Char} (hb : BeginObject b) (he : EndObject e) : ObjectText L (b ++ e) []
   /-- `begin-object member *( value-separator member ) end-object`. -/
@@ -104,7 +106,7 @@ inductive ObjectText (L : Limits) : List Char → List (List UInt16 × Content) 
       (h : MembersText L cs ms) (he : EndObject e) : ObjectText L (b ++ cs ++ e) ms
 
 /-- `member *( value-separator member )`. -/
-inductive MembersText (L : Limits) : List Char → List (List UInt16 × Content) → Prop
+inductive MembersText (L : NumberLimits) : List Char → List (List UInt16 × Content) → Prop
   /-- `member`. -/
   | single {cs : List Char} {m : List UInt16 × Content} (h : MemberText L cs m) :
       MembersText L cs [m]
@@ -114,12 +116,12 @@ inductive MembersText (L : Limits) : List Char → List (List UInt16 × Content)
       MembersText L (cs ++ s ++ cs') (m :: ms)
 
 /-- `member = string name-separator value`. -/
-inductive MemberText (L : Limits) : List Char → List UInt16 × Content → Prop
+inductive MemberText (L : NumberLimits) : List Char → List UInt16 × Content → Prop
   | mk {ks s cs : List Char} {k : List UInt16} {c : Content} (hk : StringText ks k)
       (hs : NameSeparator s) (h : ValueText L cs c) : MemberText L (ks ++ s ++ cs) (k, c)
 
 /-- `array = begin-array [ value *( value-separator value ) ] end-array`. -/
-inductive ArrayText (L : Limits) : List Char → List Content → Prop
+inductive ArrayText (L : NumberLimits) : List Char → List Content → Prop
   /-- `begin-array end-array`. -/
   | empty {b e : List Char} (hb : BeginArray b) (he : EndArray e) : ArrayText L (b ++ e) []
   /-- `begin-array value *( value-separator value ) end-array`. -/
@@ -127,7 +129,7 @@ inductive ArrayText (L : Limits) : List Char → List Content → Prop
       (h : ElementsText L cs es) (he : EndArray e) : ArrayText L (b ++ cs ++ e) es
 
 /-- `value *( value-separator value )`. -/
-inductive ElementsText (L : Limits) : List Char → List Content → Prop
+inductive ElementsText (L : NumberLimits) : List Char → List Content → Prop
   /-- `value`. -/
   | single {cs : List Char} {c : Content} (h : ValueText L cs c) : ElementsText L cs [c]
   /-- `value value-separator` and further values. -/
@@ -137,14 +139,17 @@ inductive ElementsText (L : Limits) : List Char → List Content → Prop
 
 end
 
-/-- `JSON-text = ws value ws`; `JsonText L cs c` states that `cs` is a JSON text, within the limits
+/-- `JSON-text = ws value ws`; `JsonTextWithin L cs c` states that `cs` is a JSON text, within the limits
 `L`, which says `c`. -/
-def JsonText (L : Limits) (cs : List Char) (c : Content) : Prop :=
+def JsonTextWithin (L : NumberLimits) (cs : List Char) (c : Content) : Prop :=
   ∃ w₁ body w₂, Ws w₁ ∧ Ws w₂ ∧ cs = w₁ ++ body ++ w₂ ∧ ValueText L body c
 
-/-- `cs` is a JSON text of RFC 8259 within the limits `L`: it says something. For `L = Limits.none`
-these are exactly the texts of the grammar of the RFC (`isJsonText_iff_abnf`, in
-`JsonSpec.Proofs.AbnfEquiv`). -/
-def IsJsonText (L : Limits) (cs : List Char) : Prop := ∃ c, JsonText L cs c
+/-- `cs` is a JSON text within the limits `L`: it says something. -/
+def IsJsonTextWithin (L : NumberLimits) (cs : List Char) : Prop := ∃ c, JsonTextWithin L cs c
+
+/-- The text `cs` is a JSON text within the limits `L`, and the policy `p` gives the value `v` to what it
+says. -/
+def HasValueWithin (p : Policy) (L : NumberLimits) (cs : List Char) (v : Value) : Prop :=
+  ∃ c, JsonTextWithin L cs c ∧ c.value? p = some v
 
 end JsonSpec

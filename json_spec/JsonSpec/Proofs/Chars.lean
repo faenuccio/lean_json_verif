@@ -1,10 +1,10 @@
 /-
 # Strings: one meaning, escaping, comparison
 
-Proofs about the definitions of `JsonSpec.Spec.Chars` and `JsonSpec.Related.Strings`.
+Proofs about the definitions of `JsonSpec.Relations.Chars` and `JsonSpec.Related.Strings`.
 
 * A text stands for one sequence of code units only (`CharsText.unique`, `StringText.unique`).
-* Which characters may be escaped and which must be, in the words of §7 (`unescaped_iff`,
+* Which characters may be escaped and which must be, in the words of §7 (`charsText_single_iff`,
   `unicodeEscape_exists`, `UnicodeEscape.charsText_iff`).
 * The comparison of strings code unit by code unit (§8.3) is equality (`sameUnits_iff`).
 -/
@@ -154,8 +154,8 @@ theorem StringText.unique {cs : List Char} {us us' : List UInt16} (h : StringTex
 
 /-! ## Which characters may, and which must, be escaped (§7)
 
-The two sentences of the RFC, quoted at the head of `JsonSpec.Spec.Chars`, are theorems. The first
-is `unescaped_iff`: a character may stand for itself in a string exactly when it is not one of those that
+The two sentences of the RFC, quoted at the head of `JsonSpec.Related.Strings`, are theorems. The first
+is `charsText_single_iff`: a character may stand for itself in a string exactly when it is not one of those that
 must be escaped (`MustBeEscaped`). The set is the complement of the rule `unescaped` of the grammar, which
 is `isUnescaped_iff`. The second is `unicodeEscape_exists` with `UnicodeEscape.charsText_iff`: every
 character whatever has an escape by its code (`UnicodeEscape`), and that escape stands for the character and
@@ -191,7 +191,7 @@ theorem not_charsText_reverseSolidus {us : List UInt16} : ¬ CharsText ['\\'] us
 /-- **Some characters must be escaped.** A single character `c`, written as it is between the
 quotation marks, is the inside of a string exactly when it need not be escaped; the string then
 consists of `c`. -/
-theorem unescaped_iff (c : Char) (us : List UInt16) :
+theorem charsText_single_iff (c : Char) (us : List UInt16) :
     CharsText [c] us ↔ ¬ MustBeEscaped c ∧ us = utf16 c := by
   by_cases hc : c = '\\'
   · subst hc
@@ -273,8 +273,8 @@ theorem UnicodeEscape.charsText_iff {cs : List Char} {c : Char} (h : UnicodeEsca
   exact ⟨fun h' => h'.unique hc, fun e => e ▸ hc⟩
 
 /-- The solidus may be written as it is or escaped: `"/"` and `"\/"` denote the same string. See the
-remark on erratum 5318 at the head of `JsonSpec.Spec.Chars`. -/
-theorem solidus : CharsText ['/'] (utf16 '/') ∧ CharsText ['\\', '/'] (utf16 '/') :=
+remark on erratum 5318 at the head of `JsonSpec.Related.Strings`. -/
+theorem charsText_solidus : CharsText ['/'] (utf16 '/') ∧ CharsText ['\\', '/'] (utf16 '/') :=
   ⟨by simpa using CharsText.unescaped (c := '/') (by decide) .nil,
     by simpa using CharsText.escape (e := '/') (c := '/') (by decide) .nil⟩
 

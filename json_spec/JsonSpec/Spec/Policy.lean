@@ -45,7 +45,7 @@ module
 
 public import JsonSpec.Spec.Utf16
 public import JsonSpec.Spec.Value
-public import JsonSpec.Spec.Grammar
+public import JsonSpec.Spec.Rfc8259
 
 @[expose] public section
 
@@ -133,25 +133,24 @@ def Content.members? (p : Policy) : List (List UInt16 × Content) →
 
 end
 
-/-- `HasValue p L cs v`: the text `cs` is a JSON text within the limits `L`, and the policy `p` gives
-the value `v` to what it says. For each policy there is at most one such value
-(`HasValue.unique`, in `JsonSpec.Proofs.Complete`).
+/-- `HasValue p cs v`: the text `cs` is a JSON text, and the policy `p` gives the value `v` to what it
+says. For each policy there is at most one such value
+(`HasValue.unique`, in `JsonSpec.Proofs.Texts`).
 
 **Stating that a parser is right.** This is done by `Parser.Conforms` (`JsonSpec.Spec.Conformance`). Whoever
-states it directly in terms of `HasValue` has to observe the following. Fix the policy `p` and the limits `L` first, and then quantify over the
-texts: if the policy may depend on the text, the parser may choose one for each text anew. *Soundness*:
+states it directly in terms of `HasValue` has to observe the following. Fix the policy `p` first, and then quantify over the texts: if the policy may depend on the text, the parser may choose one for each text anew. *Soundness*:
 whatever the parser accepts has a value under `p`, and the parser returns it, up to `Value.Equiv`.
-*Completeness*: the parser accepts every `cs` with `∃ v, HasValue p L cs v`. For a policy that refuses
-some contents, completeness must not be stated as `IsJsonText L cs → …`: a parser that is sound for
+*Completeness*: the parser accepts every `cs` with `∃ v, HasValue p cs v`. For a policy that refuses
+some contents, completeness must not be stated as `IsJsonText cs → …`: a parser that is sound for
 `Policy.strict` has to refuse the JSON text `"\uD800"`. For a policy that rejects nothing the two
 conditions are the same (`isJsonText_iff_exists_hasValue`). -/
-def HasValue (p : Policy) (L : Limits) (cs : List Char) (v : Value) : Prop :=
-  ∃ c, JsonText L cs c ∧ c.value? p = some v
+def HasValue (p : Policy) (cs : List Char) (v : Value) : Prop :=
+  ∃ c, JsonText cs c ∧ c.value? p = some v
 
 /-- The strict reading: `cs` is a JSON text in which no surrogate stands alone and no name is repeated
 within an object, and its value is `v`. All policies agree on such a text (`StrictText.hasValue`). A
 generator does well to write such texts only, since software then agrees on the strings and on which
 name has which value (§4, §8.2); for the numbers see `JsonSpec.Related.Interoperability`. -/
-abbrev StrictText : Limits → List Char → Value → Prop := HasValue .strict
+abbrev StrictText : List Char → Value → Prop := HasValue .strict
 
 end JsonSpec

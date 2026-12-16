@@ -2,8 +2,8 @@
 # The function `numerals` finds the numbers of a text
 
 For a JSON text that says `c`, the pieces that `numerals` returns are the numbers that `c` contains, as they are
-written and in order (`numerals_denote`). It follows that the limits on numbers that the grammar carries are
-limits in the sense of `DeclaredLimits` (`jsonText_limits_iff`).
+written and in order (`numerals_denote`). It follows that the limits on numbers that the relations carry are
+limits in the sense of `Limits` (`jsonTextWithin_iff`).
 
 The proof follows the grammar. A value is *closed*: outside its strings, what stands after it is read as if
 it stood alone. And the numbers of two pieces of text with a structural character or whitespace between them are
@@ -12,8 +12,8 @@ those of the first and then those of the second.
 module
 
 public import JsonSpec.Related.Numerals
-public import JsonSpec.Spec.DeclaredLimits
-public import JsonSpec.Proofs.Complete
+public import JsonSpec.Spec.Limits
+public import JsonSpec.Proofs.Properties
 
 @[expose] public section
 
@@ -221,7 +221,7 @@ theorem ExpText.numberChars {cs : List Char} {x : Int} (h : ExpText cs x) : ∀ 
       · decide
       · exact .inl (hds c hc)
 
-theorem NumberText.numberChars {L : Limits} {cs : List Char} {d : Decimal} (h : NumberText L cs d) :
+theorem NumberText.numberChars {L : NumberLimits} {cs : List Char} {d : Decimal} (h : NumberText L cs d) :
     (∀ c ∈ cs, IsNumberChar c) ∧ ∃ c ∈ cs, IsDigit c := by
   cases h with
   | mk neg int fracPart frac expPart exp d hint hfrac hexp _ _ _ =>
@@ -245,10 +245,10 @@ theorem NumberText.numberChars {L : Limits} {cs : List Char} {d : Decimal} (h : 
     · obtain ⟨c, hc⟩ := List.exists_mem_of_ne_nil _ hne
       exact ⟨c, by simp [hc], hd c hc⟩
 
-theorem NumberText.closed {L : Limits} {cs : List Char} {d : Decimal} (h : NumberText L cs d) : Closed cs :=
+theorem NumberText.closed {L : NumberLimits} {cs : List Char} {d : Decimal} (h : NumberText L cs d) : Closed cs :=
   .of_forall fun c hc => (h.numberChars.1 c hc).ne_quote
 
-theorem NumberText.numerals {L : Limits} {cs : List Char} {d : Decimal} (h : NumberText L cs d) :
+theorem NumberText.numerals {L : NumberLimits} {cs : List Char} {d : Decimal} (h : NumberText L cs d) :
     numerals cs = [cs] := by
   obtain ⟨h₁, c, hc, hd⟩ := h.numberChars
   rw [numerals_eq, outsideStrings_eq_self fun c hc => (h₁ c hc).ne_quote, digitPieces,
@@ -257,24 +257,36 @@ theorem NumberText.numerals {L : Limits} {cs : List Char} {d : Decimal} (h : Num
   simp only [List.filter, this]
 
 /-- A number is within no limits at all. -/
-theorem NumberText.of_limits {L : Limits} {cs : List Char} {d : Decimal} (h : NumberText L cs d) :
-    NumberText Limits.none cs d :=
-  h.weaken (Limits.weaker_none L)
+theorem NumberText.of_limits {L : NumberLimits} {cs : List Char} {d : Decimal} (h : NumberText L cs d) :
+    NumberText NumberLimits.none cs d :=
+  h.weaken (NumberLimits.weaker_none L)
 
 /-- What a number denotes does not depend on the limits. -/
-theorem NumberText.unique' {L L' : Limits} {cs : List Char} {d d' : Decimal} (h : NumberText L cs d)
+theorem NumberText.unique' {L L' : NumberLimits} {cs : List Char} {d d' : Decimal} (h : NumberText L cs d)
     (h' : NumberText L' cs d') : d = d' :=
   h.of_limits.unique h'.of_limits
 
 /-! ## Along the grammar -/
 
-theorem Denote.append {L : Limits} {ns ns' : List (List Char)} {ds ds' : List Decimal} (h : Denote L ns ds)
-    (h' : Denote L ns' ds') : Denote L (ns ++ ns') (ds ++ ds') := by
+/-- The pieces of text `ns` are numbers within the limits `L`, one for each of `ds`, and denote these in order. -/
+inductive DenoteWithin (L : NumberLimits) : List (List Char) → List Decimal → Prop
+  | nil : DenoteWithin L [] []
+  | cons {n : List Char} {d : Decimal} {ns : List (List Char)} {ds : List Decimal} (h : NumberText L n d)
+      (ih : DenoteWithin L ns ds) : DenoteWithin L (n :: ns) (d :: ds)
+
+theorem DenoteWithin.denote {L : NumberLimits} {ns : List (List Char)} {ds : List Decimal}
+    (h : DenoteWithin L ns ds) : Denote ns ds := by
+  induction h with
+  | nil => exact .nil
+  | cons h _ ih => exact .cons (Rfc8259.matches_number_iff.mpr h.of_limits) ih
+
+theorem DenoteWithin.append {L : NumberLimits} {ns ns' : List (List Char)} {ds ds' : List Decimal} (h : DenoteWithin L ns ds)
+    (h' : DenoteWithin L ns' ds') : DenoteWithin L (ns ++ ns') (ds ++ ds') := by
   induction h with
   | nil => exact h'
   | cons h _ ih => exact .cons h ih
 
-theorem Denote.exists_of_mem {L : Limits} {ns : List (List Char)} {ds : List Decimal} (h : Denote L ns ds) :
+theorem DenoteWithin.exists_of_mem {L : NumberLimits} {ns : List (List Char)} {ds : List Decimal} (h : DenoteWithin L ns ds) :
     ∀ n ∈ ns, ∃ d, NumberText L n d := by
   induction h with
   | nil => intro n hn; cases hn
@@ -286,13 +298,13 @@ theorem Denote.exists_of_mem {L : Limits} {ns : List (List Char)} {ds : List Dec
 
 /-- What is shown for each production: it is closed, its numbers are those of what it says, and it is within
 other limits too if all of them are. -/
-structure Numbered (L : Limits) (cs : List Char) (ds : List Decimal) (P : Limits → Prop) : Prop where
+structure Numbered (L : NumberLimits) (cs : List Char) (ds : List Decimal) (P : NumberLimits → Prop) : Prop where
   closed : Closed cs
-  denote : Denote L (numerals cs) ds
+  denote : DenoteWithin L (numerals cs) ds
   relimit : ∀ L', (∀ n ∈ numerals cs, ∃ d, NumberText L' n d) → P L'
 
 /-- Two productions with a separator between them. -/
-theorem Numbered.append {L : Limits} {a s b : List Char} {ds ds' : List Decimal} {P Q R : Limits → Prop}
+theorem Numbered.append {L : NumberLimits} {a s b : List Char} {ds ds' : List Decimal} {P Q R : NumberLimits → Prop}
     (ha : Numbered L a ds P) (hb : Numbered L b ds' Q) {c : Char} (hs : Structural c s)
     (hc : ¬ IsNumberChar c) (hq : c ≠ '"') (hR : ∀ L', P L' → Q L' → R L') :
     Numbered L (a ++ s ++ b) (ds ++ ds') R := by
@@ -303,7 +315,7 @@ theorem Numbered.append {L : Limits} {a s b : List Char} {ds ds' : List Decimal}
   exact hR L' (ha.relimit L' fun n hn => h n (by simp [hn])) (hb.relimit L' fun n hn => h n (by simp [hn]))
 
 /-- A production between two brackets. -/
-theorem Numbered.bracket {L : Limits} {b cs e : List Char} {ds : List Decimal} {P Q : Limits → Prop}
+theorem Numbered.bracket {L : NumberLimits} {b cs e : List Char} {ds : List Decimal} {P Q : NumberLimits → Prop}
     (h : Numbered L cs ds P) {o c : Char} (hb : Structural o b) (he : Structural c e)
     (ho : ¬ IsNumberChar o) (ho' : o ≠ '"') (hc : ¬ IsNumberChar c) (hc' : c ≠ '"')
     (hQ : ∀ L', P L' → Q L') : Numbered L (b ++ cs ++ e) ds Q := by
@@ -315,11 +327,11 @@ theorem Numbered.bracket {L : Limits} {b cs e : List Char} {ds : List Decimal} {
   exact ⟨hcl.append (.of_forall he'), e' ▸ h.denote, fun L' hn => hQ L' (h.relimit L' (e' ▸ hn))⟩
 
 /-- A text without numbers and quotation marks. -/
-theorem Numbered.of_nil {L : Limits} {cs : List Char} {P : Limits → Prop} (hq : ∀ c ∈ cs, c ≠ '"')
+theorem Numbered.of_nil {L : NumberLimits} {cs : List Char} {P : NumberLimits → Prop} (hq : ∀ c ∈ cs, c ≠ '"')
     (hn : numerals cs = []) (hP : ∀ L', P L') : Numbered L cs [] P :=
   ⟨.of_forall hq, hn ▸ .nil, fun L' _ => hP L'⟩
 
-theorem Numbered.of_brackets {L : Limits} {b e : List Char} {P : Limits → Prop} {o c : Char}
+theorem Numbered.of_brackets {L : NumberLimits} {b e : List Char} {P : NumberLimits → Prop} {o c : Char}
     (hb : Structural o b) (he : Structural c e) (ho : ¬ IsNumberChar o) (ho' : o ≠ '"')
     (hc : ¬ IsNumberChar c) (hc' : c ≠ '"') (hP : ∀ L', P L') : Numbered L (b ++ e) [] P := by
   have := Numbered.bracket (L := L) (cs := []) (ds := []) (P := fun _ => True)
@@ -328,7 +340,7 @@ theorem Numbered.of_brackets {L : Limits} {b e : List Char} {P : Limits → Prop
 
 mutual
 
-theorem ValueText.numbered {L : Limits} : ∀ {cs : List Char} {c : Content}, ValueText L cs c →
+theorem ValueText.numbered {L : NumberLimits} : ∀ {cs : List Char} {c : Content}, ValueText L cs c →
     Numbered L cs c.numbers (fun L' => ValueText L' cs c)
   | _, _, .false_ => .of_nil (by decide) (by decide) fun _ => .false_
   | _, _, .null_ => .of_nil (by decide) (by decide) fun _ => .null_
@@ -347,7 +359,7 @@ theorem ValueText.numbered {L : Limits} : ∀ {cs : List Char} {c : Content}, Va
   | _, _, .string h =>
     ⟨h.closed, by rw [numerals_eq, h.outsideStrings_self]; exact .nil, fun _ _ => .string h⟩
 
-theorem ObjectText.numbered {L : Limits} : ∀ {cs : List Char} {ms : List (List UInt16 × Content)},
+theorem ObjectText.numbered {L : NumberLimits} : ∀ {cs : List Char} {ms : List (List UInt16 × Content)},
     ObjectText L cs ms → Numbered L cs (Content.numbersMembers ms) (fun L' => ObjectText L' cs ms)
   | _, _, .empty hb he =>
     .of_brackets hb he (by decide) (by decide) (by decide) (by decide) fun _ => .empty hb he
@@ -355,7 +367,7 @@ theorem ObjectText.numbered {L : Limits} : ∀ {cs : List Char} {ms : List (List
     (MembersText.numbered h).bracket hb he (by decide) (by decide) (by decide) (by decide)
       fun _ h => .members hb h he
 
-theorem MembersText.numbered {L : Limits} : ∀ {cs : List Char} {ms : List (List UInt16 × Content)},
+theorem MembersText.numbered {L : NumberLimits} : ∀ {cs : List Char} {ms : List (List UInt16 × Content)},
     MembersText L cs ms → Numbered L cs (Content.numbersMembers ms) (fun L' => MembersText L' cs ms)
   | _, _, .single (m := (_, c)) h =>
     have ih := MemberText.numbered h
@@ -365,14 +377,14 @@ theorem MembersText.numbered {L : Limits} : ∀ {cs : List Char} {ms : List (Lis
     (MemberText.numbered h).append (MembersText.numbered ih) hs (by decide) (by decide)
       fun _ h ih => .cons h hs ih
 
-theorem MemberText.numbered {L : Limits} : ∀ {cs : List Char} {m : List UInt16 × Content},
+theorem MemberText.numbered {L : NumberLimits} : ∀ {cs : List Char} {m : List UInt16 × Content},
     MemberText L cs m → Numbered L cs m.2.numbers (fun L' => MemberText L' cs m)
   | _, _, .mk hk hs h =>
     have name : Numbered L _ [] (fun _ => True) :=
       ⟨hk.closed, by rw [numerals_eq, hk.outsideStrings_self]; exact .nil, fun _ _ => trivial⟩
     name.append (ValueText.numbered h) hs (by decide) (by decide) fun _ _ h => .mk hk hs h
 
-theorem ArrayText.numbered {L : Limits} : ∀ {cs : List Char} {es : List Content},
+theorem ArrayText.numbered {L : NumberLimits} : ∀ {cs : List Char} {es : List Content},
     ArrayText L cs es → Numbered L cs (Content.numbersElements es) (fun L' => ArrayText L' cs es)
   | _, _, .empty hb he =>
     .of_brackets hb he (by decide) (by decide) (by decide) (by decide) fun _ => .empty hb he
@@ -380,7 +392,7 @@ theorem ArrayText.numbered {L : Limits} : ∀ {cs : List Char} {es : List Conten
     (ElementsText.numbered h).bracket hb he (by decide) (by decide) (by decide) (by decide)
       fun _ h => .elements hb h he
 
-theorem ElementsText.numbered {L : Limits} : ∀ {cs : List Char} {es : List Content},
+theorem ElementsText.numbered {L : NumberLimits} : ∀ {cs : List Char} {es : List Content},
     ElementsText L cs es → Numbered L cs (Content.numbersElements es) (fun L' => ElementsText L' cs es)
   | _, _, .single h =>
     have ih := ValueText.numbered h
@@ -394,9 +406,9 @@ end
 
 /-! ## Texts -/
 
-theorem JsonText.numbered {L : Limits} {cs : List Char} {c : Content} (h : JsonText L cs c) :
-    Denote L (numerals cs) c.numbers ∧
-      ∀ L', (∀ n ∈ numerals cs, ∃ d, NumberText L' n d) → JsonText L' cs c := by
+theorem JsonTextWithin.numbered {L : NumberLimits} {cs : List Char} {c : Content} (h : JsonTextWithin L cs c) :
+    DenoteWithin L (numerals cs) c.numbers ∧
+      ∀ L', (∀ n ∈ numerals cs, ∃ d, NumberText L' n d) → JsonTextWithin L' cs c := by
   obtain ⟨w, body, w', hw, hw', rfl, h⟩ := h
   have ih := h.numbered
   have sep : ∀ {w}, Ws w → (∀ c ∈ w, ¬ IsNumberChar c) ∧ ∀ c ∈ w, c ≠ '"' := fun hw =>
@@ -407,42 +419,82 @@ theorem JsonText.numbered {L : Limits} {cs : List Char} {c : Content} (h : JsonT
   rw [e]
   exact ⟨ih.denote, fun L' hn => ⟨w, body, w', hw, hw', rfl, ih.relimit L' hn⟩⟩
 
-/-- **The function `numerals` finds the numbers of a text**: for a JSON text that says `c` these are exactly the
-numbers that `c` contains, as they are written and in their order. -/
-theorem numerals_denote {L : Limits} {cs : List Char} {c : Content} (h : JsonText L cs c) :
-    Denote L (numerals cs) c.numbers :=
+theorem JsonTextWithin.numerals_denote {L : NumberLimits} {cs : List Char} {c : Content}
+    (h : JsonTextWithin L cs c) : DenoteWithin L (numerals cs) c.numbers :=
   h.numbered.1
 
-/-- **The limits that the grammar carries are declared limits.** A text is a JSON text within the limits `L` of
-`JsonSpec.Spec.Limits` exactly when it is a JSON text of the RFC and is within the limits that admit the
-numbers within `L`. -/
-theorem jsonText_limits_iff {L : Limits} {cs : List Char} {c : Content} :
-    JsonText L cs c ↔ JsonText Limits.none cs c ∧
-      DeclaredLimits.Admits { number := fun n d => NumberText L n d } cs c := by
+/-- **The function `numerals` finds the numbers of a text**: for a JSON text that says `c` these are exactly the
+numbers that `c` contains, as they are written and in their order. -/
+theorem numerals_denote {cs : List Char} {c : Content} (h : JsonText cs c) : Denote (numerals cs) c.numbers :=
+  (jsonText_iff.mp h).numerals_denote.denote
+
+/-! ## The limits that the relations carry -/
+
+/-- A number text within limits is a number text whose parts respect them. -/
+theorem numberText_within_iff {L : NumberLimits} {n : List Char} {d : Decimal} :
+    NumberText L n d ↔ Rfc8259.Matches .number n d ∧ L.Admits n := by
+  rw [Rfc8259.matches_number_iff]
+  simp only [NumberLimits.Admits, NumberParts, Rfc8259.matches_int_iff, Rfc8259.matches_frac_iff,
+    Rfc8259.matches_exp_iff]
   constructor
   · intro h
-    refine ⟨h.of_limits, fun _ h => (nomatch h), fun _ h => (nomatch h), fun n hn d hd => ?_,
-      fun _ _ => trivial⟩
-    obtain ⟨d', hd'⟩ := (numerals_denote h).exists_of_mem n hn
-    cases hd.unique' hd'
-    exact hd'
-  · rintro ⟨h, hL⟩
-    refine h.numbered.2 L fun n hn => ?_
-    obtain ⟨d, hd⟩ := (numerals_denote h).exists_of_mem n hn
-    exact ⟨d, hL.number n hn d hd⟩
+    refine ⟨h.of_limits, ?_⟩
+    cases h with
+    | mk neg int fracPart frac expPart exp _ hint hfrac hexp hfracLimit hexpLimit _ =>
+      exact ⟨neg, int, frac, exp, ⟨fracPart, expPart, rfl, ⟨_, hint, rfl⟩,
+        hfrac.imp id fun h => ⟨h.1, _, _, h, rfl⟩, hexp⟩, hfracLimit, hexpLimit⟩
+  · rintro ⟨h, neg, int, frac, exp, ⟨fracPart, expPart, rfl, ⟨_, hint, _⟩, hfrac, hexp⟩, hfracLimit, hexpLimit⟩
+    have hfrac : (fracPart = [] ∧ frac = []) ∨ FracText fracPart frac :=
+      hfrac.imp id fun ⟨e, _, ds, h, _⟩ => by
+        obtain rfl := (List.cons.inj (h.1.symm.trans e)).2
+        exact h
+    have h' := NumberText.ofParts (L := L) neg int fracPart frac expPart exp hint hfrac hexp hfracLimit hexpLimit
+    exact h.unique' h' ▸ h'
 
-theorem Denote.exists_mem {L : Limits} {ns : List (List Char)} {ds : List Decimal} (h : Denote L ns ds) :
-    (∀ n ∈ ns, ∃ d ∈ ds, NumberText L n d) ∧ ∀ d ∈ ds, ∃ n ∈ ns, NumberText L n d := by
+/-- **The limits that the relations carry are limits of the specification.** A text is a JSON text within the
+limits `L` in the sense of the relations exactly when it is a JSON text and is within the limits `L.toLimits`. -/
+theorem jsonTextWithin_iff {L : NumberLimits} {cs : List Char} {c : Content} :
+    JsonTextWithin L cs c ↔ JsonText cs c ∧ L.toLimits.Admits cs c := by
+  constructor
+  · intro h
+    refine ⟨h.jsonText, fun _ h => (nomatch h), fun _ h => (nomatch h), fun n hn d _ => ?_, fun _ _ => trivial⟩
+    obtain ⟨_, hd⟩ := h.numerals_denote.exists_of_mem n hn
+    exact (numberText_within_iff.mp hd).2
+  · rintro ⟨h, hL⟩
+    have h := jsonText_iff.mp h
+    refine h.numbered.2 L fun n hn => ?_
+    obtain ⟨d, hd⟩ := h.numerals_denote.exists_of_mem n hn
+    have hd := Rfc8259.matches_number_iff.mpr hd
+    exact ⟨d, numberText_within_iff.mpr ⟨hd, hL.number n hn d hd⟩⟩
+
+/-- The same for the value under a policy. -/
+theorem hasValueWithin_iff {p : Policy} {L : NumberLimits} {cs : List Char} {v : Value} :
+    HasValueWithin p L cs v ↔ ∃ c, JsonText cs c ∧ L.toLimits.Admits cs c ∧ c.value? p = some v := by
+  simp only [HasValueWithin, jsonTextWithin_iff, and_assoc]
+
+/-- Every content is said by a text within any limits on the way in which numbers are written: they can be written
+without a fraction and without a positive exponent. -/
+theorem Content.exists_jsonText_within (L : NumberLimits) (c : Content) :
+    ∃ cs, JsonText cs c ∧ L.toLimits.Admits cs c :=
+  (c.exists_jsonTextWithin L).imp fun _ => jsonTextWithin_iff.mp
+
+theorem Denote.exists_mem {ns : List (List Char)} {ds : List Decimal} (h : Denote ns ds) :
+    (∀ n ∈ ns, ∃ d ∈ ds, Rfc8259.Matches .number n d) ∧ ∀ d ∈ ds, ∃ n ∈ ns, Rfc8259.Matches .number n d := by
   induction h with
   | nil => exact ⟨nofun, nofun⟩
   | cons h _ ih =>
     exact ⟨List.forall_mem_cons.mpr ⟨⟨_, by simp, h⟩, fun n hn => (ih.1 n hn).imp fun _ => .imp_left (by simp [·])⟩,
       List.forall_mem_cons.mpr ⟨⟨_, by simp, h⟩, fun d hd => (ih.2 d hd).imp fun _ => .imp_left (by simp [·])⟩⟩
 
+/-- A text denotes at most one number. -/
+theorem Rfc8259.matches_number_unique {n : List Char} {d d' : Decimal} (h : Rfc8259.Matches .number n d)
+    (h' : Rfc8259.Matches .number n d') : d = d' :=
+  (Rfc8259.matches_number_iff.mp h).unique (Rfc8259.matches_number_iff.mp h')
+
 /-- A limit that depends only on the numbers denoted, and not on how they are written, is one on the numbers of
 the content. -/
-theorem forall_numerals_iff {cs : List Char} {c : Content} (h : JsonText Limits.none cs c) {Q : Decimal → Prop} :
-    (∀ n ∈ numerals cs, ∀ d, NumberText Limits.none n d → Q d) ↔ ∀ d ∈ c.numbers, Q d := by
+theorem forall_numerals_iff {cs : List Char} {c : Content} (h : JsonText cs c) {Q : Decimal → Prop} :
+    (∀ n ∈ numerals cs, ∀ d, Rfc8259.Matches .number n d → Q d) ↔ ∀ d ∈ c.numbers, Q d := by
   obtain ⟨h₁, h₂⟩ := (numerals_denote h).exists_mem
   constructor
   · intro hQ d hd
@@ -450,6 +502,6 @@ theorem forall_numerals_iff {cs : List Char} {c : Content} (h : JsonText Limits.
     exact hQ n hn d h
   · intro hQ n hn d h
     obtain ⟨d', hd', h'⟩ := h₁ n hn
-    exact h.unique' h' ▸ hQ d' hd'
+    exact Rfc8259.matches_number_unique h' h ▸ hQ d' hd'
 
 end JsonSpec

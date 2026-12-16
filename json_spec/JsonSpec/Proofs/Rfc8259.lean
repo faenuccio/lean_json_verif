@@ -4,11 +4,11 @@
 `JsonSpec.Spec.Rfc8259` contains the grammar of RFC 8259 (Request for Comments 8259) with the meaning of every
 rule beside it. This file proves:
 
-* `Rfc8259.jsonText_iff`: it gives every text the same content as the relation `JsonText` of
-  `JsonSpec.Spec.Grammar` without limits;
-* `Rfc8259.JsonText.unique`: every text says at most one thing;
+* `jsonText_iff`: it gives every text the same content as the relation `JsonTextWithin` of
+  `JsonSpec.Relations.Grammar` without limits, and the same for numbers and strings (`matches_number_iff`,
+  `matches_string_iff`);
 * `Rfc8259.erase_rule`: without the meanings it is, rule for rule, the plain transcription of the grammar in
-  `JsonSpec.Related.Abnf`, and so the JSON texts are those of that grammar (`Rfc8259.isJsonText_iff_abnf`).
+  `JsonSpec.Related.Abnf`, and so the JSON texts are those of that grammar (`isJsonText_iff_abnf`).
 
 **The proof.** `Reading a cs m` states by means of the relations that the text `cs` matches the element `a` with
 the meaning `m`: for the name of a rule it is the relation for that rule, and for the other elements what
@@ -34,9 +34,9 @@ def Repeated {α : Type} (R : List Char → α → Prop) : List Char → List α
   | cs, [] => cs = []
   | cs, x :: xs => ∃ y z, cs = y ++ z ∧ R y x ∧ Repeated R z xs
 
-/-- What `Matches` says, with the relations of `JsonSpec.Spec` for the names of the rules. -/
+/-- What `Matches` says, with the relations of `JsonSpec.Relations` for the names of the rules. -/
 def Reading {α : Type} : Element α → List Char → α → Prop
-  | .«JSON-text», cs, c => JsonSpec.JsonText Limits.none cs c
+  | .«JSON-text», cs, c => JsonTextWithin NumberLimits.none cs c
   | .«begin-array», cs, _ => BeginArray cs
   | .«begin-object», cs, _ => BeginObject cs
   | .«end-array», cs, _ => EndArray cs
@@ -44,14 +44,14 @@ def Reading {α : Type} : Element α → List Char → α → Prop
   | .«name-separator», cs, _ => NameSeparator cs
   | .«value-separator», cs, _ => ValueSeparator cs
   | .ws, cs, _ => Ws cs
-  | .value, cs, c => ValueText Limits.none cs c
+  | .value, cs, c => ValueText NumberLimits.none cs c
   | .false, cs, c => cs = ['f', 'a', 'l', 's', 'e'] ∧ c = .bool Bool.false
   | .null, cs, c => cs = ['n', 'u', 'l', 'l'] ∧ c = .null
   | .true, cs, c => cs = ['t', 'r', 'u', 'e'] ∧ c = .bool Bool.true
-  | .object, cs, ms => ObjectText Limits.none cs ms
-  | .member, cs, m => MemberText Limits.none cs m
-  | .array, cs, es => ArrayText Limits.none cs es
-  | .number, cs, d => NumberText Limits.none cs d
+  | .object, cs, ms => ObjectText NumberLimits.none cs ms
+  | .member, cs, m => MemberText NumberLimits.none cs m
+  | .array, cs, es => ArrayText NumberLimits.none cs es
+  | .number, cs, d => NumberText NumberLimits.none cs d
   | .«decimal-point», cs, _ => cs = ['.']
   | .«digit1-9», cs, n => ∃ c, cs = [c] ∧ IsDigit19 c ∧ n = digitVal c
   | .e, cs, _ => ∃ c, cs = [c] ∧ (c = 'e' ∨ c = 'E')
@@ -238,7 +238,7 @@ theorem reading_exp {cs : List Char} {x : Int} : Reading (definition .exp) cs x 
         .inr ⟨_, .inl ⟨rfl, rfl⟩, rfl⟩, hne, hds, rfl⟩, by simp [ofDigits_map]⟩
 
 theorem reading_number {cs : List Char} {d : Decimal} :
-    Reading (definition .number) cs d ↔ NumberText Limits.none cs d := by
+    Reading (definition .number) cs d ↔ NumberText NumberLimits.none cs d := by
   simp only [definition, Reading]
   constructor
   · rintro ⟨⟨s, i, f, x⟩, ⟨sign, _, rfl, hsign, int, _, rfl, ⟨hint, rfl⟩, fracPart, expPart, rfl, hfrac, hexp⟩, hd⟩
@@ -419,7 +419,7 @@ theorem reading_string {cs : List Char} {us : List UInt16} :
 /-! ### §2 to §5: texts, values, objects and arrays -/
 
 theorem reading_text {cs : List Char} {c : Content} :
-    Reading (definition .«JSON-text») cs c ↔ JsonSpec.JsonText Limits.none cs c := by
+    Reading (definition .«JSON-text») cs c ↔ JsonTextWithin NumberLimits.none cs c := by
   simp only [definition, Reading]
   constructor
   · rintro ⟨⟨_, _, _⟩, ⟨w₁, _, rfl, h₁, body, w₂, rfl, h, h₂⟩, rfl⟩
@@ -428,7 +428,7 @@ theorem reading_text {cs : List Char} {c : Content} :
     exact ⟨((), c, ()), ⟨w₁, _, List.append_assoc .., h₁, body, w₂, rfl, h, h₂⟩, rfl⟩
 
 theorem reading_value {cs : List Char} {c : Content} :
-    Reading (definition .value) cs c ↔ ValueText Limits.none cs c := by
+    Reading (definition .value) cs c ↔ ValueText NumberLimits.none cs c := by
   simp only [definition, Reading]
   constructor
   · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨_, h, rfl⟩ | ⟨_, h, rfl⟩ | ⟨_, h, rfl⟩ | ⟨_, h, rfl⟩)
@@ -450,7 +450,7 @@ theorem reading_value {cs : List Char} {c : Content} :
     | string h => exact .inr (.inr (.inr (.inr (.inr (.inr ⟨_, h, rfl⟩)))))
 
 theorem reading_member {cs : List Char} {m : List UInt16 × Content} :
-    Reading (definition .member) cs m ↔ MemberText Limits.none cs m := by
+    Reading (definition .member) cs m ↔ MemberText NumberLimits.none cs m := by
   simp only [definition, Reading]
   constructor
   · rintro ⟨⟨_, _, _⟩, ⟨ks, _, rfl, hk, s, body, rfl, hs, h⟩, rfl⟩
@@ -489,7 +489,7 @@ theorem Sequence.induction {α : Type} {a : Element α} {P : List Char → List 
     simpa only [List.append_assoc, List.map_cons] using this
 
 theorem sequence_value {cs : List Char} {es : List Content} :
-    Sequence .value cs es ↔ ElementsText Limits.none cs es := by
+    Sequence .value cs es ↔ ElementsText NumberLimits.none cs es := by
   constructor
   · exact Sequence.induction .single .cons
   · revert cs
@@ -502,7 +502,7 @@ theorem sequence_value {cs : List Char} {es : List Content} :
       | cons h hs h' => exact sequence_cons h hs (ih h')
 
 theorem sequence_member {cs : List Char} {ms : List (List UInt16 × Content)} :
-    Sequence .member cs ms ↔ MembersText Limits.none cs ms := by
+    Sequence .member cs ms ↔ MembersText NumberLimits.none cs ms := by
   constructor
   · exact Sequence.induction .single .cons
   · revert cs
@@ -530,7 +530,7 @@ theorem reading_bracketed {α : Type} {left right : Element Unit} {a : Element �
     · exact ⟨((), some (x, ys), ()), ⟨b, _, List.append_assoc .., hb, inner, e, rfl, .inr ⟨_, h, rfl⟩, he⟩, rfl⟩
 
 theorem reading_array {cs : List Char} {es : List Content} :
-    Reading (definition .array) cs es ↔ ArrayText Limits.none cs es := by
+    Reading (definition .array) cs es ↔ ArrayText NumberLimits.none cs es := by
   rw [definition, reading_bracketed]
   constructor
   · rintro ⟨b, inner, e, rfl, hb, he, ⟨rfl, rfl⟩ | h⟩
@@ -543,7 +543,7 @@ theorem reading_array {cs : List Char} {es : List Content} :
     | elements hb h he => exact ⟨_, _, _, rfl, hb, he, .inr (sequence_value.mpr h)⟩
 
 theorem reading_object {cs : List Char} {ms : List (List UInt16 × Content)} :
-    Reading (definition .object) cs ms ↔ ObjectText Limits.none cs ms := by
+    Reading (definition .object) cs ms ↔ ObjectText NumberLimits.none cs ms := by
   rw [definition, reading_bracketed]
   constructor
   · rintro ⟨b, inner, e, rfl, hb, he, ⟨rfl, rfl⟩ | h⟩
@@ -735,22 +735,24 @@ end Below
 
 /-! ## The theorems -/
 
-/-- **The annotated grammar and the relations say the same**: a text says `c` by the grammar of the RFC with the
-meanings beside its rules exactly when the relation `JsonText`, without limits, assigns `c` to it. -/
-theorem jsonText_iff {cs : List Char} {c : Content} : JsonText cs c ↔ JsonSpec.JsonText Limits.none cs c :=
-  ⟨Matches.reading, Below.text _ _ (Nat.lt_succ_self _)⟩
-
-/-- The same for numbers, on which limits are placed. -/
+/-- The annotated grammar and the relation for numbers say the same. -/
 theorem matches_number_iff {cs : List Char} {d : Decimal} :
-    Matches .number cs d ↔ NumberText Limits.none cs d :=
+    Matches .number cs d ↔ NumberText NumberLimits.none cs d :=
   ⟨Matches.reading, Below.number _ _ (Nat.lt_succ_self _)⟩
 
-theorem isJsonText_iff {cs : List Char} : IsJsonText cs ↔ JsonSpec.IsJsonText Limits.none cs :=
-  exists_congr fun _ => jsonText_iff
+/-- The same for strings. -/
+theorem matches_string_iff {cs : List Char} {us : List UInt16} : Matches .string cs us ↔ StringText cs us :=
+  ⟨Matches.reading, Below.string _ _ (Nat.lt_succ_self _)⟩
 
-/-- **Every text says at most one thing.** -/
-theorem JsonText.unique {cs : List Char} {c c' : Content} (h : JsonText cs c) (h' : JsonText cs c') : c = c' :=
-  (jsonText_iff.mp h).unique (jsonText_iff.mp h')
+theorem matches_int_iff {cs : List Char} {n : Nat} : Matches .int cs n ↔ IntText cs ∧ n = digitsVal cs :=
+  ⟨Matches.reading, Below.int _ _ (Nat.lt_succ_self _)⟩
+
+theorem matches_frac_iff {cs : List Char} {q : Rat} :
+    Matches .frac cs q ↔ ∃ ds, FracText cs ds ∧ q = (digitsVal ds : Rat) / (10 : Rat) ^ ds.length :=
+  ⟨Matches.reading, Below.frac _ _ (Nat.lt_succ_self _)⟩
+
+theorem matches_exp_iff {cs : List Char} {x : Int} : Matches .exp cs x ↔ ExpText cs x :=
+  ⟨Matches.reading, Below.exp _ _ (Nat.lt_succ_self _)⟩
 
 /-! ## Without the meanings -/
 
@@ -837,8 +839,21 @@ theorem erase_rule (r : Abnf.Rule) :
   | DIGIT => exact ⟨_, .DIGIT, rfl, rfl⟩
   | HEXDIG => exact ⟨_, .HEXDIG, rfl, rfl⟩
 
-/-- The JSON texts are those of the grammar without meanings. -/
-theorem isJsonText_iff_abnf {cs : List Char} : IsJsonText cs ↔ Abnf.Matches (.rule .«JSON-text») cs :=
-  isJsonText_iff.trans JsonSpec.isJsonText_iff_abnf
-
 end JsonSpec.Rfc8259
+
+namespace JsonSpec
+
+/-- **The annotated grammar and the relations say the same**: a text says `c` by the grammar of the RFC with the
+meanings beside its rules exactly when the relation `JsonTextWithin`, without limits, assigns `c` to it. -/
+theorem jsonText_iff {cs : List Char} {c : Content} : JsonText cs c ↔ JsonTextWithin NumberLimits.none cs c :=
+  ⟨Rfc8259.Matches.reading, Rfc8259.Below.text _ _ (Nat.lt_succ_self _)⟩
+
+theorem isJsonText_iff {cs : List Char} : IsJsonText cs ↔ IsJsonTextWithin NumberLimits.none cs :=
+  exists_congr fun _ => jsonText_iff
+
+/-- **The JSON texts are those of the grammar of RFC 8259**, transcribed without meanings in
+`JsonSpec.Related.Abnf`. -/
+theorem isJsonText_iff_abnf {cs : List Char} : IsJsonText cs ↔ Abnf.Matches (.rule .«JSON-text») cs :=
+  isJsonText_iff.trans isJsonTextWithin_iff_abnf
+
+end JsonSpec

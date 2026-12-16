@@ -66,7 +66,7 @@ theorem Decimal.eq_ofParts_iff {d : Decimal} {neg : Bool} {int frac : List Char}
 
 /-- Every `number` production within the limits denotes the decimal that `Decimal.ofParts`
 computes. -/
-theorem NumberText.ofParts {L : Limits} (neg : Bool) (int fracPart frac expPart : List Char)
+theorem NumberText.ofParts {L : NumberLimits} (neg : Bool) (int fracPart frac expPart : List Char)
     (exp : Int) (hint : IntText int)
     (hfrac : (fracPart = [] ∧ frac = []) ∨ FracText fracPart frac)
     (hexp : (expPart = [] ∧ exp = 0) ∨ ExpText expPart exp)

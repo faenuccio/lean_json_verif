@@ -11,7 +11,7 @@ text to compare with the RFC: it says which texts are JSON texts, and what each 
 * `Element` is the notation: the names of the rules, each with the type of what it means, and the forms of
   ABNF that the RFC uses. Two forms are added to ABNF, which attach a meaning (`⟹` and `⟹ᵈ`). They do not change
   which texts match. (For `⟹ᵈ`, which is used once, in the rule `number`, this needs that the number is a
-  decimal; it always is, as the theorem `Rfc8259.isJsonText_iff_abnf` shows.)
+  decimal; it always is, as the theorem `isJsonText_iff_abnf` shows.)
 * `definition` is the grammar. The comment above each rule quotes the RFC, up to line breaks and spacing. The
   line below the comment is the same rule in the notation, and after the arrow stands its meaning, a function
   of what the parts of the rule mean.
@@ -23,8 +23,8 @@ Besides these a reader needs the type `Content` of what a text can say, the numb
 Unicode Transformation Format.
 
 **What is proved about it** (`JsonSpec.Proofs.Rfc8259`). Without the meanings it is, rule for rule, the
-plain transcription in `JsonSpec.Related.Abnf`. Every text says at most one thing. It gives each text the same
-content as the relations of `JsonSpec.Spec.Grammar`.
+plain transcription in `JsonSpec.Related.Abnf`, which was made independently of the meanings. Every text says at
+most one thing (`JsonText.unique`, in `JsonSpec.Proofs.Texts`).
 
 **Numbers.** The RFC says that a number "contains an integer component that may be prefixed with an optional minus
 sign, which may be followed by a fraction part and/or an exponent part" (§6), in base 10. So `[-] I [. F] [e X]`
@@ -40,9 +40,10 @@ is two `char`s, and these mean the two code units of that character. A surrogate
 What software makes of that is not part of the grammar.
 
 **Two remarks on the comparison.** The range `%x5D-10FFFF` includes the numbers D800 to DFFF of the surrogates. A
-text is here a sequence of `Char`, which excludes them, as does UTF-8, the encoding that §8.1 prescribes. Two
-errata that propose changes to rules are not applied: 5318 would forbid an unescaped `/`, against the prose of §7
-and the example in §13; 7650 would only rename `char`.
+text is here a sequence of `Char`, the Unicode scalar values, which excludes them, as does UTF-8, the encoding
+that §8.1 prescribes. Two errata that propose changes to rules are not applied: 5318 would forbid an unescaped `/`,
+against the prose of §7 and the example in §13 (the reasons are given in `JsonSpec.Related.Strings`); 7650 would
+only rename `char`.
 -/
 module
 
@@ -297,12 +298,16 @@ inductive Matches : {α : Type} → Element α → List Char → α → Prop
   | meansDecimal {α : Type} {a : Element α} {f : α → Rat} {cs : List Char} {x : α} {d : Decimal}
       (h : Matches a cs x) (hd : d.toRat = f x) : Matches (.meansDecimal a f) cs d
 
+end JsonSpec.Rfc8259
+
 /-! ## JSON texts -/
 
-/-- `JsonText cs c`: the text `cs` is a JSON text, and says `c`. -/
-def JsonText (cs : List Char) (c : Content) : Prop := Matches .«JSON-text» cs c
+namespace JsonSpec
 
-/-- The text `cs` is a JSON text. -/
+/-- `JsonText cs c`: the text `cs` is a JSON text, and says `c`. -/
+def JsonText (cs : List Char) (c : Content) : Prop := Rfc8259.Matches .«JSON-text» cs c
+
+/-- The text `cs` is a JSON text: it says something. -/
 def IsJsonText (cs : List Char) : Prop := ∃ c, JsonText cs c
 
-end JsonSpec.Rfc8259
+end JsonSpec

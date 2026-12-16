@@ -9,8 +9,8 @@ characters:
 UTF-8 [RFC3629]." (§8.1)
 
 UTF-8 is the 8-bit Unicode Transformation Format. This file defines it as RFC 3629 does, and then what
-a sequence of bytes says: `JsonBytes L bs c`. Inside a closed ecosystem a text may be represented in
-any way that is agreed there; the definitions of `JsonSpec.Spec.Grammar` and `JsonSpec.Spec.Policy`, which speak
+a sequence of bytes says: `JsonBytes bs c`. Inside a closed ecosystem a text may be represented in
+any way that is agreed there; the definitions of `JsonSpec.Spec.Rfc8259` and `JsonSpec.Spec.Policy`, which speak
 of characters, then apply to it, and those of this file do not.
 
 **The encoding.** RFC 3629 §3 gives this table, in which the "letter x indicates bits available for
@@ -75,23 +75,21 @@ def utf8String (cs : List Char) : List UInt8 := cs.flatMap utf8
 
 /-! ## JSON texts in bytes -/
 
-/-- `JsonBytes L bs c`: the bytes `bs` are the UTF-8 encoding of a JSON text, within the limits `L`,
-which says `c`. Every sequence of bytes says at most one thing (`JsonBytes.unique`, in
+/-- `JsonBytes bs c`: the bytes `bs` are the UTF-8 encoding of a JSON text which says `c`. Every sequence of bytes says at most one thing (`JsonBytes.unique`, in
 `JsonSpec.Proofs.Bytes`). -/
-def JsonBytes (L : Limits) (bs : List UInt8) (c : Content) : Prop :=
-  ∃ cs, utf8String cs = bs ∧ JsonText L cs c
+def JsonBytes (bs : List UInt8) (c : Content) : Prop :=
+  ∃ cs, utf8String cs = bs ∧ JsonText cs c
 
-/-- The bytes `bs` are a JSON text within the limits `L`, encoded in UTF-8. -/
-def IsJsonBytes (L : Limits) (bs : List UInt8) : Prop := ∃ c, JsonBytes L bs c
+/-- The bytes `bs` are a JSON text encoded in UTF-8. -/
+def IsJsonBytes (bs : List UInt8) : Prop := ∃ c, JsonBytes bs c
 
-/-- `HasValueBytes p L bs v`: the bytes `bs` are a JSON text within the limits `L`, encoded in UTF-8, and
-the policy `p` gives the value `v` to what it says. -/
-def HasValueBytes (p : Policy) (L : Limits) (bs : List UInt8) (v : Value) : Prop :=
-  ∃ c, JsonBytes L bs c ∧ c.value? p = some v
+/-- `HasValueBytes p bs v`: the bytes `bs` are a JSON text encoded in UTF-8, and the policy `p` gives the value `v` to what it says. -/
+def HasValueBytes (p : Policy) (bs : List UInt8) (v : Value) : Prop :=
+  ∃ c, JsonBytes bs c ∧ c.value? p = some v
 
 /-- The strict reading of bytes: they are the encoding of a JSON text in which no surrogate stands
 alone and no name is repeated within an object, and its value is `v`. -/
-abbrev StrictBytes : Limits → List UInt8 → Value → Prop := HasValueBytes .strict
+abbrev StrictBytes : List UInt8 → Value → Prop := HasValueBytes .strict
 
 /-! ## The byte order mark -/
 
@@ -99,17 +97,17 @@ abbrev StrictBytes : Limits → List UInt8 → Value → Prop := HasValueBytes .
 `JsonSpec.Proofs.Bytes`). -/
 def byteOrderMark : List UInt8 := utf8 '\uFEFF'
 
-/-- `MarkedJsonBytes L bs c`: the bytes `bs` are one byte order mark followed by a JSON text that says
+/-- `MarkedJsonBytes bs c`: the bytes `bs` are one byte order mark followed by a JSON text that says
 `c`. Such bytes are not themselves a JSON text, and software "MUST NOT" put the mark at the beginning of a
 "networked-transmitted JSON text"; a parser "MAY ignore the presence of a byte order mark", and then
 reads `c`. -/
-def MarkedJsonBytes (L : Limits) (bs : List UInt8) (c : Content) : Prop :=
-  ∃ bs', bs = byteOrderMark ++ bs' ∧ JsonBytes L bs' c
+def MarkedJsonBytes (bs : List UInt8) (c : Content) : Prop :=
+  ∃ bs', bs = byteOrderMark ++ bs' ∧ JsonBytes bs' c
 
 /-- What a parser reads that ignores a byte order mark, "rather than treating it as an error": a JSON
 text as it is, or one after a single mark. The two cases exclude each other
 (`MarkedJsonBytes.not_isJsonBytes`, in `JsonSpec.Proofs.Bytes`). -/
-def JsonBytesIgnoringMark (L : Limits) (bs : List UInt8) (c : Content) : Prop :=
-  JsonBytes L bs c ∨ MarkedJsonBytes L bs c
+def JsonBytesIgnoringMark (bs : List UInt8) (c : Content) : Prop :=
+  JsonBytes bs c ∨ MarkedJsonBytes bs c
 
 end JsonSpec

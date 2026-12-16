@@ -20,16 +20,16 @@ example : numerals "[1.50e+3, \"2 \\\" 3\", true, {\"4\": -0}, false]".toList =
     ["1.50e+3".toList, "-0".toList] := by decide
 example : numerals "\"\\\\\" ".toList = [] := by decide
 example : numerals " 12 ".toList = ["12".toList] := by decide
-example : (check Limits.none "[[1, \"[[[\"], {\"a\": []}, 2]".toList).map (·.depth) = some 3 := by decide
-example : (check Limits.none "1".toList).map (·.depth) = some 0 := by decide
-example : (check Limits.none "[]".toList).map (·.depth) = some 1 := by decide
-example : (check Limits.none "{\"a\": [\"\\u0000\"]}".toList).map (·.strings) = some [[97], [0]] := by decide
+example : (check NumberLimits.none "[[1, \"[[[\"], {\"a\": []}, 2]".toList).map (·.depth) = some 3 := by decide
+example : (check NumberLimits.none "1".toList).map (·.depth) = some 0 := by decide
+example : (check NumberLimits.none "[]".toList).map (·.depth) = some 1 := by decide
+example : (check NumberLimits.none "{\"a\": [\"\\u0000\"]}".toList).map (·.strings) = some [[97], [0]] := by decide
 
 /-! ## Treatments -/
 
 /-- What a treatment returns for a text. -/
 def returned (t : Treatment) (s : String) : Option Content :=
-  (check Limits.none s.toList).bind (·.treat? t)
+  (check NumberLimits.none s.toList).bind (·.treat? t)
 
 def str (s : String) : Content := .string (utf16String s.toList)
 def int (n : Int) (h : n % 10 ≠ 0 ∨ n = 0 ∧ (0 : Int) = 0 := by decide) : Content := .number ⟨n, 0, h⟩
@@ -68,7 +68,7 @@ variable {D : Type} {view : D → Option Content} {parse : List Char → Outcome
 
 /-- For characters, the text that an input says is the input. -/
 theorem says {P : ParserDeclaration (List Char)} (he : P.encoding = .characters) {s : List Char}
-    {c : Content} (h : check Limits.none s = some c) : P.Says s s c :=
+    {c : Content} (h : check NumberLimits.none s = some c) : P.Says s s c :=
   ⟨.inl (by rw [he]; rfl), check_iff.mp h⟩
 
 /-- `{"role":"user","\uDC00ole":"admin"}`: the second name begins with a lone surrogate. An earlier statement
@@ -102,7 +102,7 @@ theorem not_conforms_of_constant_view {P : ParserDeclaration (List Char)} (he : 
   intro h
   have hs := says he (s := ['1']) (c := int 1) rfl
   have hL : P.limits.Admits ['1'] (int 1) := by
-    rw [hl]; exact DeclaredLimits.admits_iff.mp rfl
+    rw [hl]; exact Limits.admits_iff.mp rfl
   obtain ⟨d, hd⟩ := h.accepts hs hL rfl
   obtain ⟨c', v, ht, hv, hm⟩ := h.returns hs hd
   cases ht; cases hv
@@ -131,13 +131,13 @@ theorem refuses_all {I : Type} {P : ParserDeclaration I} {view : D → Option Co
     ¬ Parser.Conforms P view (fun _ => .refused) := by
   intro h
   obtain ⟨_, h⟩ := h.accepts (cs := ['1']) (c := int 1) ⟨.inl rfl, check_iff.mp rfl⟩
-    (by rw [hl]; exact DeclaredLimits.admits_iff.mp rfl) rfl
+    (by rw [hl]; exact Limits.admits_iff.mp rfl) rfl
   cases h
 
 /-- A limit on depth that is not declared, and the same one declared. -/
 example : ¬ Parser.Conforms undeclared some (referenceParse { depth := some 1 } .keepAll) := by
   intro h
-  obtain ⟨_, h⟩ := h.accepts (says rfl (s := "[[]]".toList) rfl) (DeclaredLimits.admits_iff.mp rfl) rfl
+  obtain ⟨_, h⟩ := h.accepts (says rfl (s := "[[]]".toList) rfl) (Limits.admits_iff.mp rfl) rfl
   cases h
 example : Parser.Conforms { strict with limits := { depth := some 1 } } some
     (referenceParse { depth := some 1 } .strict) := referenceParse_conforms _ _
@@ -146,7 +146,7 @@ example : Parser.Conforms { strict with limits := { depth := some 1 } } some
 example : ¬ Parser.Conforms undeclared some (referenceParse {} .strict) := by
   intro h
   obtain ⟨_, h⟩ := h.accepts (says rfl (s := "{\"a\":1,\"a\":2}".toList) rfl)
-    (DeclaredLimits.admits_iff.mp rfl) rfl
+    (Limits.admits_iff.mp rfl) rfl
   cases h
 example : Parser.Conforms strict some (referenceParse {} .strict) := referenceParse_conforms _ _
 example : ¬ Parser.Conforms undeclared some (referenceParse {} ⟨some .reject, some .keepLast⟩) := by
@@ -190,7 +190,7 @@ theorem isJson_of_accepted {P : ParserDeclaration (List Char)} (hr : P.readsAs =
     rw [hr, hx] at this
     exact this.elim (fun ⟨_, _, h, _⟩ => h) id
 
-theorem isJson_undeclared {i : List Char} (h : undeclared.IsJson i) : (check Limits.none i).isSome := by
+theorem isJson_undeclared {i : List Char} (h : undeclared.IsJson i) : (check NumberLimits.none i).isSome := by
   obtain ⟨cs, c, (h | ⟨h, -⟩), hc⟩ := h
   · cases h; exact Option.isSome_iff_exists.mpr ⟨c, check_iff.mpr hc⟩
   · cases h
@@ -237,7 +237,7 @@ example : Parser.Conforms { encoding := .utf8, ignoresMark := true, treatment :=
 
 /-- A parser with an extension: what the reference parser says is not JSON is read as the text that `f` makes of it,
 if there is one. -/
-def parseReading (L : DeclaredLimits) [L.Decides] (t : Treatment) (f : List Char → Option (List Char))
+def parseReading (L : Limits) [L.Decides] (t : Treatment) (f : List Char → Option (List Char))
     (i : List Char) : Outcome Content :=
   match referenceParse L t i with
   | .notJson => match f i with
@@ -245,7 +245,7 @@ def parseReading (L : DeclaredLimits) [L.Decides] (t : Treatment) (f : List Char
     | none => .notJson
   | o => o
 
-theorem parseReading_conforms (L : DeclaredLimits) [L.Decides] (t : Treatment)
+theorem parseReading_conforms (L : Limits) [L.Decides] (t : Treatment)
     (f : List Char → Option (List Char)) :
     Parser.Conforms { referenceDeclaration L t with readsAs := fun i cs => f i = some cs } some
       (parseReading L t f) := by
@@ -277,7 +277,7 @@ theorem parseReading_conforms (L : DeclaredLimits) [L.Decides] (t : Treatment)
     · exact not_notJson hi hd
 
 /-- It enforces its limits for these inputs as well. -/
-theorem parseReading_enforces (L : DeclaredLimits) [L.Decides] (t : Treatment)
+theorem parseReading_enforces (L : Limits) [L.Decides] (t : Treatment)
     (f : List Char → Option (List Char)) :
     Parser.Enforces { referenceDeclaration L t with readsAs := fun i cs => f i = some cs }
       (parseReading L t f) := by
@@ -315,7 +315,7 @@ theorem twoRoles_refused {D : Type} {view : D → Option Content} {parse : List 
   intro hd
   have hn : ¬ trailingComma.IsJson twoRoles := by
     rintro ⟨cs, c, (e | ⟨e, -⟩), hc⟩
-    · cases e; exact nomatch (check_iff.mpr hc).symm.trans (show check Limits.none twoRoles = none from rfl)
+    · cases e; exact nomatch (check_iff.mpr hc).symm.trans (show check NumberLimits.none twoRoles = none from rfl)
     · cases e
   obtain ⟨cs, c, hr, hc, c', w, ht, -⟩ := (h.extends_ hn hd).resolve_right id
   cases hr
@@ -345,7 +345,7 @@ example : ¬ Parser.Enforces { trailingComma with limits := { depth := some 1 } 
 
 /-- Limits on "the length and character contents of strings" (§9) may exclude strings with lone surrogates. A parser
 that refuses them therefore keeps to the letter of §9, without any treatment. -/
-def noLone : DeclaredLimits := { string := fun us => (LoneSurrogates.reject.apply us).isSome = true }
+def noLone : Limits := { string := fun us => (LoneSurrogates.reject.apply us).isSome = true }
 instance : noLone.Decides := ⟨fun _ _ => isTrue trivial, fun _ => inferInstanceAs (Decidable (_ = true))⟩
 example : Parser.Conforms { undeclared with limits := noLone } some (referenceParse noLone .keepAll) :=
   referenceParse_conforms _ _
@@ -354,7 +354,7 @@ example : referenceParse noLone .keepAll "\"\\uD800\"".toList = .refused := rfl
 /-! ### Rounding -/
 
 /-- A parser that rounds by any function can conform, if it declares that function. -/
-example (f : Decimal → Decimal) (L : DeclaredLimits) (t : Treatment) : ∃ parse : List Char → Outcome Content,
+example (f : Decimal → Decimal) (L : Limits) (t : Treatment) : ∃ parse : List Char → Outcome Content,
     Parser.Conforms { encoding := .characters, limits := L, treatment := t, rounding := fun d d' => f d = d' }
       some parse :=
   (exists_parser_conforms _ fun _ d _ => ⟨f d, rfl⟩).imp fun _ h => h.1
@@ -385,7 +385,7 @@ theorem rounding_needs_limit {D : Type} {view : D → Option Content} {parse : L
     ¬ Parser.Conforms { undeclared with rounding := RoundsToBinary64 } view parse := by
   intro h
   have hs := says (P := undeclared) rfl (s := "1e400".toList) (c := .number e400) rfl
-  obtain ⟨d, hd⟩ := h.accepts hs (DeclaredLimits.admits_iff.mp rfl) rfl
+  obtain ⟨d, hd⟩ := h.accepts hs (Limits.admits_iff.mp rfl) rfl
   obtain ⟨_, _, ht, _, hm⟩ := h.returns hs hd
   cases ht
   cases hm with
@@ -456,7 +456,7 @@ example : ∃ parse, Parser.Conforms exactOrRounded some parse ∧
       fun _ h => h.elim (·.2) fun h => (h.1 rounds_tie).elim⟩
   obtain ⟨parse, h, -⟩ := exists_parser_conforms { encoding := .characters, rounding := R } fun _ d _ => some_ d
   have hs := says (P := undeclared) rfl (s := "9007199254740993".toList) (c := int 9007199254740993) rfl
-  obtain ⟨d, hd⟩ := h.accepts hs (DeclaredLimits.admits_iff.mp rfl) rfl
+  obtain ⟨d, hd⟩ := h.accepts hs (Limits.admits_iff.mp rfl) rfl
   refine ⟨parse, ⟨h.accepts, fun hi hd => ?_,
     fun hn hd => (hn (isJson_of_accepted rfl rfl h hd)).elim, h.truthful⟩, ?_⟩
   · obtain ⟨c', v, ht, hv, hm⟩ := h.returns hi hd
@@ -489,7 +489,7 @@ theorem no_infinity {D : Type} {view : D → Option Content} {parse : List Char 
 
 /-- A parser that returns the value that the policy `p` gives. -/
 def treeParse (p : Policy) (cs : List Char) : Outcome Value :=
-  match check Limits.none cs with
+  match check NumberLimits.none cs with
   | none => .notJson
   | some c =>
     match c.value? p with
@@ -500,7 +500,7 @@ def treeParse (p : Policy) (cs : List Char) : Outcome Value :=
 theorem treeParse_conforms (p : Policy) :
     Parser.Conforms { undeclared with treatment := p.treatment } (fun v => some v.content) (treeParse p) := by
   have says : ∀ {i cs c}, ParserDeclaration.Says { undeclared with treatment := p.treatment } i cs c →
-      check Limits.none i = some c := fun h => by
+      check NumberLimits.none i = some c := fun h => by
     obtain ⟨rfl, hc⟩ := (referenceDeclaration_says (L := {}) (t := p.treatment)).mp h
     exact check_iff.mpr hc
   refine ⟨fun hi _ ht => ?_, fun hi hd => ?_, fun {i d} hn hd => ?_, fun hd hj => ?_⟩
@@ -533,7 +533,7 @@ example : treeParse ofJsonLib once.toList = .accepted (.object [(['\uFFFD'], .nu
 /-- What a generator writes for a datum is a text that says what the datum means. -/
 theorem written {D : Type} {view : D → Option Content} {write : D → Option (List Char)}
     (h : Generator.Conforms .characters view write) {d : D} {o : List Char} (hd : write d = some o) :
-    ∃ c v, check Limits.none o = some c ∧ view d = some v ∧ c.Matches (fun d d' => d = d') v := by
+    ∃ c v, check NumberLimits.none o = some c ∧ view d = some v ∧ c.Matches (fun d d' => d = d') v := by
   obtain ⟨cs, c, v, rfl, hc, hv, -, hm⟩ := h.writes hd
   exact ⟨c, v, check_iff.mpr hc, hv, hm⟩
 

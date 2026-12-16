@@ -1,9 +1,9 @@
 /-
 # Properties that the specification ought to have
 
-Theorems by which a reader may test the definitions of `JsonSpec.Spec.Grammar` and `JsonSpec.Spec.Policy`
+Theorems by which a reader may test the definitions of `JsonSpec.Spec.Rfc8259` and `JsonSpec.Spec.Policy`
 against expectation. That a text says one thing, and has at most one value under each policy, is in
-`JsonSpec.Proofs.Complete`.
+`JsonSpec.Proofs.Texts`.
 
 * Whitespace around a text does not change what it says (`JsonText.ws_append`).
 * Every content is said by some text (`Content.exists_jsonText`): nothing in the type `Content` is
@@ -28,7 +28,7 @@ against expectation. That a text says one thing, and has at most one value under
 -/
 module
 
-public import JsonSpec.Proofs.Complete
+public import JsonSpec.Proofs.Texts
 public import JsonSpec.Proofs.Value
 public import JsonSpec.Related.StrictReading
 
@@ -39,10 +39,12 @@ namespace JsonSpec
 /-! ## Whitespace around a text -/
 
 /-- Whitespace before and after a JSON text does not change what it says. -/
-theorem JsonText.ws_append {L : Limits} {cs w w' : List Char} {c : Content} (hw : Ws w)
-    (hw' : Ws w') (h : JsonText L cs c) : JsonText L (w ++ cs ++ w') c := by
-  obtain ⟨w₁, body, w₂, h₁, h₂, rfl, hb⟩ := h
-  exact ⟨w ++ w₁, body, w₂ ++ w', JsonSpec.ws_append hw h₁, JsonSpec.ws_append h₂ hw',
+theorem JsonText.ws_append {cs w w' : List Char} {c : Content} (hw : Rfc8259.Matches .ws w ())
+    (hw' : Rfc8259.Matches .ws w' ()) (h : JsonText cs c) : JsonText (w ++ cs ++ w') c := by
+  have hw : Ws w := hw.reading
+  have hw' : Ws w' := hw'.reading
+  obtain ⟨w₁, body, w₂, h₁, h₂, rfl, hb⟩ := jsonText_iff.mp h
+  exact jsonText_iff.mpr ⟨w ++ w₁, body, w₂ ++ w', JsonSpec.ws_append hw h₁, JsonSpec.ws_append h₂ hw',
     by simp only [List.append_assoc], hb⟩
 
 /-! ## Objects with distinct names -/
@@ -505,22 +507,22 @@ end
 end Content
 
 /-- Every value that a JSON text has, under whatever policy, has distinct names. -/
-theorem HasValue.namesDistinct {p : Policy} {L : Limits} {cs : List Char} {v : Value}
-    (h : HasValue p L cs v) : v.NamesDistinct :=
+theorem HasValue.namesDistinct {p : Policy} {cs : List Char} {v : Value}
+    (h : HasValue p cs v) : v.NamesDistinct :=
   let ⟨_, _, hv⟩ := h
   Content.value?_namesDistinct hv
 
 /-- **On a text that has a value in the strict reading all policies agree.** If all strings "are
 composed entirely of Unicode characters [UNICODE] (however escaped)" (§8.2) and the names within each
 object "are all unique" (§4), then the choice of policy has no effect. -/
-theorem StrictText.hasValue {L : Limits} {cs : List Char} {v : Value} (h : StrictText L cs v)
-    (p : Policy) : HasValue p L cs v :=
+theorem StrictText.hasValue {cs : List Char} {v : Value} (h : StrictText cs v)
+    (p : Policy) : HasValue p cs v :=
   h.imp fun _ => .imp_right (Content.value?_of_strict p)
 
 /-- A policy that rejects nothing gives a value to every JSON text. -/
 theorem isJsonText_iff_exists_hasValue {p : Policy} (hs : p.loneSurrogates ≠ .reject)
-    (hn : p.repeatedNames ≠ .reject) {L : Limits} {cs : List Char} :
-    IsJsonText L cs ↔ ∃ v, HasValue p L cs v :=
+    (hn : p.repeatedNames ≠ .reject) {cs : List Char} :
+    IsJsonText cs ↔ ∃ v, HasValue p cs v :=
   ⟨fun ⟨c, h⟩ => (c.exists_value? hs hn).imp fun _ hv => ⟨c, h, hv⟩, fun ⟨_, h⟩ => h.isJsonText⟩
 
 /-! ## The strict reading -/
@@ -598,8 +600,8 @@ theorem Content.value?_strict_iff {c : Content} {v : Value} :
 /-- **The strict reading, without reference to a policy.** The strict value of a text is `v` exactly
 when the text says `v` itself, with every string in UTF-16 and every member of every object, and the
 names of `v` are distinct. -/
-theorem strictText_iff {L : Limits} {cs : List Char} {v : Value} :
-    StrictText L cs v ↔ JsonText L cs v.content ∧ v.NamesDistinct :=
+theorem strictText_iff {cs : List Char} {v : Value} :
+    StrictText cs v ↔ JsonText cs v.content ∧ v.NamesDistinct :=
   ⟨fun ⟨_, h, hv⟩ => by
     obtain ⟨rfl, hnd⟩ := Content.value?_strict_iff.mp hv
     exact ⟨h, hnd⟩, fun ⟨h, hnd⟩ => ⟨_, h, hnd.value?_content _⟩⟩
@@ -654,7 +656,7 @@ theorem intText_toDigits (n : Nat) : IntText (Nat.toDigits 10 n) := by
 /-- Every decimal `c · 10^e` is denoted by a number text, namely by `ce-X` if `e = -X` is negative
 and otherwise by the digits of `c · 10^e` followed by `e-0`. The text has no fraction and no exponent
 without minus sign, and so respects any limits. -/
-theorem exists_numberText (L : Limits) (d : Decimal) : ∃ cs, NumberText L cs d := by
+theorem exists_numberText (L : NumberLimits) (d : Decimal) : ∃ cs, NumberText L cs d := by
   refine ⟨_, .mk (decide (d.coefficient < 0))
     (Nat.toDigits 10 (d.coefficient.natAbs * 10 ^ d.exponent.toNat)) [] []
     ('e' :: '-' :: Nat.toDigits 10 (-d.exponent).toNat)
@@ -681,14 +683,14 @@ theorem exists_numberText (L : Limits) (d : Decimal) : ∃ cs, NumberText L cs d
   grind
 
 /-- Negative zero: the text `-0` denotes the number 0, which is also what `0` denotes. -/
-theorem numberText_negZero {L : Limits} {d : Decimal} :
+theorem numberText_negZero {L : NumberLimits} {d : Decimal} :
     NumberText L ['-', '0'] d ↔ d = { coefficient := 0, exponent := 0 } := by
   have h : NumberText L ['-', '0'] { coefficient := 0, exponent := 0 } :=
     .ofParts true ['0'] [] [] [] 0 .zero (.inl ⟨rfl, rfl⟩) (.inl ⟨rfl, rfl⟩)
       (fun _ _ => Nat.zero_le _) (fun _ _ _ => Nat.zero_le _)
   exact ⟨fun h' => h'.unique h, fun e => e ▸ h⟩
 
-theorem exists_elementsText {L : Limits} : ∀ {es : List Content}, es ≠ [] →
+theorem exists_elementsText {L : NumberLimits} : ∀ {es : List Content}, es ≠ [] →
     (∀ c ∈ es, ∃ cs, ValueText L cs c) → ∃ cs, ElementsText L cs es
   | [], hne, _ => absurd rfl hne
   | [c], _, h =>
@@ -700,13 +702,13 @@ theorem exists_elementsText {L : Limits} : ∀ {es : List Content}, es ≠ [] �
       fun x hx => h x (List.mem_cons_of_mem _ hx)
     ⟨_, .cons hc (.of_char _) hes⟩
 
-theorem exists_memberText {L : Limits} {m : List UInt16 × Content}
+theorem exists_memberText {L : NumberLimits} {m : List UInt16 × Content}
     (h : ∃ cs, ValueText L cs m.2) : ∃ cs, MemberText L cs m :=
   let ⟨_, hc⟩ := h
   let ⟨_, hk⟩ := exists_stringText m.1
   ⟨_, .mk hk (.of_char _) hc⟩
 
-theorem exists_membersText {L : Limits} : ∀ {ms : List (List UInt16 × Content)},
+theorem exists_membersText {L : NumberLimits} : ∀ {ms : List (List UInt16 × Content)},
     ms ≠ [] → (∀ m ∈ ms, ∃ cs, ValueText L cs m.2) → ∃ cs, MembersText L cs ms
   | [], hne, _ => absurd rfl hne
   | [m], _, h =>
@@ -718,7 +720,7 @@ theorem exists_membersText {L : Limits} : ∀ {ms : List (List UInt16 × Content
       fun x hx => h x (List.mem_cons_of_mem _ hx)
     ⟨_, .cons hm (.of_char _) hms⟩
 
-theorem Content.exists_valueText (L : Limits) (c : Content) : ∃ cs, ValueText L cs c := by
+theorem Content.exists_valueText (L : NumberLimits) (c : Content) : ∃ cs, ValueText L cs c := by
   induction c using Content.inductionOn with
   | null => exact ⟨_, .null_⟩
   | bool b =>
@@ -740,17 +742,28 @@ theorem Content.exists_valueText (L : Limits) (c : Content) : ∃ cs, ValueText 
     · obtain ⟨_, hms⟩ := exists_membersText hne ih
       exact ⟨_, .object (.members (.of_char _) hms (.of_char _))⟩
 
-/-- **Every content is said by some JSON text**, within any limits. With `JsonText.unique` this makes
-`JsonText` a function from the JSON texts onto the type `Content`. -/
-theorem Content.exists_jsonText (L : Limits) (c : Content) : ∃ cs, JsonText L cs c :=
+/-- Every content is said by some JSON text within any limits on the way in which numbers are written. -/
+theorem Content.exists_jsonTextWithin (L : NumberLimits) (c : Content) : ∃ cs, JsonTextWithin L cs c :=
   let ⟨cs, h⟩ := c.exists_valueText L
   ⟨cs, [], cs, [], Ws.nil, Ws.nil, (List.append_nil cs).symm, h⟩
 
-/-- **The values that JSON texts have.** Under any policy and within any limits, a value is that of some
+/-- **Every content is said by some JSON text.** With `JsonText.unique` this makes `JsonText` a function from the
+JSON texts onto the type `Content`. The numbers can be written without a fraction and without a positive exponent
+(`Content.exists_jsonText_within`, in `JsonSpec.Proofs.Numerals`). -/
+theorem Content.exists_jsonText (c : Content) : ∃ cs, JsonText cs c :=
+  (c.exists_jsonTextWithin .none).imp fun _ => JsonTextWithin.jsonText
+
+/-- **The values that JSON texts have.** Under any policy, a value is that of some
 JSON text exactly when the names within each of its objects are pairwise distinct. -/
-theorem exists_hasValue_iff (p : Policy) (L : Limits) (v : Value) :
-    (∃ cs, HasValue p L cs v) ↔ v.NamesDistinct :=
+theorem exists_hasValue_iff (p : Policy) (v : Value) :
+    (∃ cs, HasValue p cs v) ↔ v.NamesDistinct :=
   ⟨fun ⟨_, h⟩ => h.namesDistinct,
-    fun h => (v.content.exists_jsonText L).imp fun _ hc => ⟨_, hc, h.value?_content p⟩⟩
+    fun h => (v.content.exists_jsonText).imp fun _ hc => ⟨_, hc, h.value?_content p⟩⟩
+
+/-- The same within any limits on the way in which numbers are written. -/
+theorem exists_hasValueWithin_iff (p : Policy) (L : NumberLimits) (v : Value) :
+    (∃ cs, HasValueWithin p L cs v) ↔ v.NamesDistinct :=
+  ⟨fun ⟨_, h⟩ => h.hasValue.namesDistinct,
+    fun h => (v.content.exists_jsonTextWithin L).imp fun _ hc => ⟨_, hc, h.value?_content p⟩⟩
 
 end JsonSpec

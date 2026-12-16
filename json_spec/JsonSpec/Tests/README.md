@@ -26,11 +26,11 @@ the outcome expected by the suite:
 
 | Prefix | Meaning in the suite | Theorem generated |
 |---|---|---|
-| `y_` | must be accepted | `JsonSpec.IsJsonBytes JsonSpec.Limits.none bs` |
-| `n_` | must be rejected | `¬ JsonSpec.IsJsonBytes JsonSpec.Limits.none bs` |
+| `y_` | must be accepted | `JsonSpec.IsJsonBytes bs` |
+| `n_` | must be rejected | `¬ JsonSpec.IsJsonBytes bs` |
 | `i_` | implementation-defined | as recorded in the table `iExpected` of `Expected.lean` (see below) |
 
-Here `bs` is the list of the bytes of the file, and `JsonSpec.IsJsonBytes JsonSpec.Limits.none bs` says
+Here `bs` is the list of the bytes of the file, and `JsonSpec.IsJsonBytes bs` says
 that they are the encoding in UTF-8 (the 8-bit Unicode Transformation Format) of a text of the grammar of
 the RFC, without limits on numbers. What is tested is thus what is in the file, and nothing is decoded
 outside the theorem.
@@ -60,7 +60,7 @@ reading*, under the policy that rejects lone surrogates and repeated names (`Str
 decision is documented in the docstring of the table. In summary:
 
 * `i_number_*` (huge exponents, huge mantissas, underflow): RFC 8259 §6 lets an implementation
-  limit the numbers it accepts, but `JsonSpec.Limits.none` imposes no limit, so all these texts
+  limit the numbers it accepts, but the grammar contains no limit, so all these texts
   are JSON texts, with a value in the strict reading.
 * `i_object_key_lone_2nd_surrogate`, `i_string_*surrogate*`: an unpaired UTF-16 (16-bit Unicode
   Transformation Format) surrogate escape such as `\uDEAD` is admitted by the grammar (§8.2) and
@@ -114,9 +114,9 @@ that `"corpus"` names the directory next to the part modules whatever the curren
 or else relative to the current directory), reads each
 file as bytes, looks up the expectation, and elaborates
 
-* `theorem JsonSpec.Tests.<stem> : (¬) JsonSpec.IsJsonBytes JsonSpec.Limits.none bs := <proof>`, and
+* `theorem JsonSpec.Tests.<stem> : (¬) JsonSpec.IsJsonBytes bs := <proof>`, and
 * for an `i_` file with an expectation for the strict reading,
-  `theorem JsonSpec.Tests.<stem>_strict : (¬) ∃ v, JsonSpec.StrictBytes JsonSpec.Limits.none bs v := <proof>`,
+  `theorem JsonSpec.Tests.<stem>_strict : (¬) ∃ v, JsonSpec.StrictBytes bs v := <proof>`,
 
 where `<stem>` is the file name without `.json`, taken verbatim as one name component. Stems made
 of letters, digits and `_` give ordinary names (`JsonSpec.Tests.y_array_empty`); the others are
@@ -129,7 +129,7 @@ Two summary declarations are generated as well:
 * `JsonSpec.Tests.corpus : List (String × List UInt8 × Bool)`, the `(file name, bytes, expected)` triples
   of every tested file (and `JsonSpec.Tests.strictCorpus` for the cases of the strict reading);
 * `theorem JsonSpec.Tests.all_cases : ∀ p ∈ JsonSpec.Tests.corpus,
-  (JsonSpec.IsJsonBytes JsonSpec.Limits.none p.2.1 ↔ p.2.2 = true)` (and
+  (JsonSpec.IsJsonBytes p.2.1 ↔ p.2.2 = true)` (and
   `all_cases_strict`), which certify the whole table at once.
 
 The command logs one line per skipped file and one summary line (number of files, of theorems,

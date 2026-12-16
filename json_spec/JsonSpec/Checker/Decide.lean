@@ -1,7 +1,7 @@
 /-
 # A decision procedure for the grammar (RFC 8259)
 
-`JsonSpec.Spec.Grammar` defines the JSON texts of RFC 8259 (Request for Comments 8259, whose
+`JsonSpec.Relations.Grammar` defines the JSON texts of RFC 8259 (Request for Comments 8259, whose
 grammar is written in Augmented Backus–Naur Form, ABNF) as inductive relations. This file gives a
 computable *checker*: a recursive-descent function over `List Char` that follows the grammar
 production by production and returns what the text says, a `Content`, or `none`. Its soundness
@@ -11,7 +11,8 @@ certified, or refuted, by `decide`. The function `evaluate` applies a policy (`J
 content, and so computes the value of a text.
 
 Nothing here has to be read in order to trust the specification: `check_iff` and `evaluate_iff`
-(`JsonSpec.Proofs.Complete`) say that `check` and `evaluate` compute the relations `JsonText` and `HasValue`.
+(`JsonSpec.Proofs.Texts`) say that `check` and `evaluate`, without limits, compute `JsonText` and `HasValue`. With
+limits on numbers they compute `JsonTextWithin` and `HasValueWithin` (`JsonSpec.Relations.Grammar`).
 
 Design.
 
@@ -154,7 +155,7 @@ def checkExp : List Char → Option (Int × List Char)
 
 /-- `number = [ minus ] int [ frac ] [ exp ]` within the limits `L`: the denoted decimal
 (computed by `Decimal.ofParts`), and the rest of the text. -/
-def checkNumber (L : Limits) (cs : List Char) : Option (Decimal × List Char) :=
+def checkNumber (L : NumberLimits) (cs : List Char) : Option (Decimal × List Char) :=
   match checkMinus cs with
   | (neg, cs₁) =>
     match checkInt cs₁ with
@@ -219,7 +220,7 @@ fuel bounds the nesting depth and the number of elements or members of every arr
 `value = false / null / true / object / array / number / string`; the first character selects
 the production, and a text beginning with any other character than `f`, `n`, `t`, `{`, `[`, `"`,
 `-` or a digit is rejected by `checkNumber`. -/
-def checkValue (L : Limits) : Nat → List Char → Option (Content × List Char)
+def checkValue (L : NumberLimits) : Nat → List Char → Option (Content × List Char)
   | 0, _ => none
   | fuel + 1, cs =>
     match skipWs cs with
@@ -251,14 +252,14 @@ def checkValue (L : Limits) : Nat → List Char → Option (Content × List Char
 
 /-- `JSON-text = ws value ws`: what the whole text says, if it is a JSON text within the limits
 `L`. -/
-def check (L : Limits) (cs : List Char) : Option Content :=
+def check (L : NumberLimits) (cs : List Char) : Option Content :=
   match checkValue L (cs.length + 1) cs with
   | some (c, []) => some c
   | _ => none
 
 /-- The value that the policy `p` gives to the text, if it is a JSON text within the limits `L` which
 `p` does not refuse. -/
-def evaluate (p : Policy) (L : Limits) (cs : List Char) : Option Value :=
+def evaluate (p : Policy) (L : NumberLimits) (cs : List Char) : Option Value :=
   (check L cs).bind (·.value? p)
 
 end JsonSpec

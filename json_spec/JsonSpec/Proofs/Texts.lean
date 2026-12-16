@@ -1,0 +1,109 @@
+/-
+# What is proved about JSON texts
+
+The relations of `JsonSpec.Relations` are convenient in proofs, and say the same as the specification
+(`jsonText_iff`, in `JsonSpec.Proofs.Rfc8259`). Here what is proved about them is carried over to `JsonText`
+and `HasValue`.
+
+* *One meaning.* A text says at most one thing (`JsonText.unique`), and has at most one value under each policy
+  (`HasValue.unique`).
+* *Strings.* Which characters may be escaped and which must be, in the words of §7 (`unescaped_iff`,
+  `UnicodeEscape.matches_string_iff`).
+* *The checker.* `check` and `evaluate`, without limits, compute `JsonText` and `HasValue` (`check_iff`,
+  `evaluate_iff`), whence the `Decidable` instances.
+-/
+module
+
+public import JsonSpec.Proofs.Rfc8259
+
+@[expose] public section
+
+namespace JsonSpec
+
+theorem hasValue_iff {p : Policy} {cs : List Char} {v : Value} :
+    HasValue p cs v ↔ HasValueWithin p NumberLimits.none cs v :=
+  exists_congr fun _ => and_congr_left fun _ => jsonText_iff
+
+/-! ## Texts within limits on numbers -/
+
+theorem JsonTextWithin.jsonText {L : NumberLimits} {cs : List Char} {c : Content} (h : JsonTextWithin L cs c) :
+    JsonText cs c :=
+  jsonText_iff.mpr h.of_limits
+
+theorem IsJsonTextWithin.isJsonText {L : NumberLimits} {cs : List Char} (h : IsJsonTextWithin L cs) :
+    IsJsonText cs :=
+  h.imp fun _ => JsonTextWithin.jsonText
+
+theorem HasValueWithin.hasValue {p : Policy} {L : NumberLimits} {cs : List Char} {v : Value}
+    (h : HasValueWithin p L cs v) : HasValue p cs v :=
+  hasValue_iff.mpr h.of_limits
+
+/-! ## One meaning -/
+
+/-- **A JSON text says one thing.** -/
+theorem JsonText.unique {cs : List Char} {c c' : Content} (h : JsonText cs c) (h' : JsonText cs c') : c = c' :=
+  (jsonText_iff.mp h).unique (jsonText_iff.mp h')
+
+/-- **Under each policy a text has at most one value.** -/
+theorem HasValue.unique {p : Policy} {cs : List Char} {v v' : Value} (h : HasValue p cs v)
+    (h' : HasValue p cs v') : v = v' :=
+  (hasValue_iff.mp h).unique (hasValue_iff.mp h')
+
+/-- A text that has a value under some policy is a JSON text. -/
+theorem HasValue.isJsonText {p : Policy} {cs : List Char} {v : Value} (h : HasValue p cs v) : IsJsonText cs :=
+  h.imp fun _ => And.left
+
+/-! ## Strings (§7) -/
+
+theorem matches_quoted_iff {cs : List Char} {us : List UInt16} :
+    Rfc8259.Matches .string ('"' :: cs ++ ['"']) us ↔ CharsText cs us := by
+  rw [Rfc8259.matches_string_iff]
+  constructor
+  · rintro ⟨body, e, h⟩
+    exact List.append_cancel_right (List.cons.inj e).2 ▸ h
+  · exact fun h => ⟨cs, rfl, h⟩
+
+/-- **Some characters must be escaped.** A single character, written as it is between the quotation marks, is a
+string exactly when the RFC does not say that it must be escaped; the string then consists of that character. -/
+theorem unescaped_iff (c : Char) (us : List UInt16) :
+    Rfc8259.Matches .string ['"', c, '"'] us ↔ ¬ MustBeEscaped c ∧ us = utf16 c :=
+  matches_quoted_iff.trans (charsText_single_iff c us)
+
+/-- **Any character may be escaped**: the escape of a character by its code stands for the character, and for
+nothing else. -/
+theorem UnicodeEscape.matches_string_iff {cs : List Char} {c : Char} (h : UnicodeEscape cs c)
+    {us : List UInt16} : Rfc8259.Matches .string ('"' :: cs ++ ['"']) us ↔ us = utf16 c :=
+  matches_quoted_iff.trans h.charsText_iff
+
+/-- The solidus may be written as it is or escaped: `"/"` and `"\/"` denote the same string. -/
+theorem solidus : Rfc8259.Matches .string ['"', '/', '"'] (utf16 '/') ∧
+    Rfc8259.Matches .string ['"', '\\', '/', '"'] (utf16 '/') :=
+  ⟨matches_quoted_iff.mpr charsText_solidus.1, matches_quoted_iff.mpr charsText_solidus.2⟩
+
+/-! ## The checker is right -/
+
+/-- **The checker is sound and complete.** -/
+theorem check_iff {cs : List Char} {c : Content} : check NumberLimits.none cs = some c ↔ JsonText cs c :=
+  check_within_iff.trans jsonText_iff.symm
+
+/-- The evaluator is sound and complete. -/
+theorem evaluate_iff {p : Policy} {cs : List Char} {v : Value} :
+    evaluate p NumberLimits.none cs = some v ↔ HasValue p cs v :=
+  evaluate_within_iff.trans hasValue_iff.symm
+
+theorem isSome_check_iff {cs : List Char} : (check NumberLimits.none cs).isSome ↔ IsJsonText cs :=
+  isSome_check_within_iff.trans isJsonText_iff.symm
+
+theorem isSome_evaluate_iff {p : Policy} {cs : List Char} :
+    (evaluate p NumberLimits.none cs).isSome ↔ ∃ v, HasValue p cs v :=
+  isSome_evaluate_within_iff.trans (exists_congr fun _ => hasValue_iff.symm)
+
+/-- Whether a text is a JSON text is decidable, by the checker. -/
+instance decidableIsJsonText (cs : List Char) : Decidable (IsJsonText cs) :=
+  decidable_of_iff _ isSome_check_iff
+
+/-- Whether a text has a value under a policy is decidable, by the evaluator. -/
+instance decidableExistsHasValue (p : Policy) (cs : List Char) : Decidable (∃ v, HasValue p cs v) :=
+  decidable_of_iff _ isSome_evaluate_iff
+
+end JsonSpec

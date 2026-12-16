@@ -37,12 +37,12 @@ namespace JsonSpec.Tests.Values
 
 /-- The text says `c`, and nothing else. -/
 def Says (text : String) (c : Content) : Prop :=
-  ∀ c', JsonText Limits.none text.toList c' ↔ c' = c
+  ∀ c', JsonText text.toList c' ↔ c' = c
 
 /-- Under the policy `p` the text has the value `v`, if `r` is `some v`, and no other; it has none if
 `r` is `none`. -/
 def Under (p : Policy) (text : String) (r : Option Value) : Prop :=
-  ∀ v, HasValue p Limits.none text.toList v ↔ r = some v
+  ∀ v, HasValue p text.toList v ↔ r = some v
 
 /-- The text says `c`, and has the value `v` under every policy. -/
 def Reads (text : String) (c : Content) (v : Value) : Prop :=
@@ -54,14 +54,14 @@ def Denotes (text : String) (v : Value) : Prop := Reads text v.content v
 @[inherit_doc] scoped infix:50 " ⟹ " => Denotes
 
 /-- The text is not a JSON text. -/
-def NotJson (text : String) : Prop := ¬ IsJsonText Limits.none text.toList
+def NotJson (text : String) : Prop := ¬ IsJsonText text.toList
 
-theorem says {text : String} {c : Content} (h : check Limits.none text.toList = some c) :
+theorem says {text : String} {c : Content} (h : check NumberLimits.none text.toList = some c) :
     Says text c := fun _ =>
-  ⟨fun h' => h'.unique (check_sound h), fun e => e ▸ check_sound h⟩
+  ⟨fun h' => h'.unique (check_iff.mp h), fun e => e ▸ check_iff.mp h⟩
 
 theorem under {p : Policy} {text : String} {r : Option Value}
-    (h : evaluate p Limits.none text.toList = r) : Under p text r := fun _ => h ▸ evaluate_iff.symm
+    (h : evaluate p NumberLimits.none text.toList = r) : Under p text r := fun _ => h ▸ evaluate_iff.symm
 
 /-- The same in two steps: first what the text says, then the policy. -/
 theorem under_of_says {p : Policy} {text : String} {c : Content} {r : Option Value}
@@ -69,19 +69,19 @@ theorem under_of_says {p : Policy} {text : String} {c : Content} {r : Option Val
   ⟨fun ⟨_, hc, hv⟩ => h' ▸ (h _).mp hc ▸ hv, fun e => ⟨c, (h c).mpr rfl, h'.trans e⟩⟩
 
 theorem denotes {text : String} {v : Value}
-    (h : evaluate .strict Limits.none text.toList = some v) : text ⟹ v := by
-  have hs : StrictText Limits.none text.toList v := evaluate_sound h
+    (h : evaluate .strict NumberLimits.none text.toList = some v) : text ⟹ v := by
+  have hs : StrictText text.toList v := evaluate_iff.mp h
   exact ⟨fun _ => ⟨fun h' => h'.unique (strictText_iff.mp hs).1, fun e => e ▸ (strictText_iff.mp hs).1⟩,
     fun p _ => ⟨fun h' => congrArg some ((hs.hasValue p).unique h'),
       fun e => Option.some.inj e ▸ hs.hasValue p⟩⟩
 
-theorem reads {text : String} {c : Content} {v : Value} (h : check Limits.none text.toList = some c)
+theorem reads {text : String} {c : Content} {v : Value} (h : check NumberLimits.none text.toList = some c)
     (h' : c.value? .strict = some v) : Reads text c v := by
   obtain ⟨rfl, -⟩ := Content.value?_strict_iff.mp h'
   exact denotes (by rw [evaluate, h]; exact h')
 
-theorem notJson {text : String} (h : check Limits.none text.toList = none) : NotJson text :=
-  fun ⟨_, h'⟩ => nomatch h.symm.trans (check_complete h')
+theorem notJson {text : String} (h : check NumberLimits.none text.toList = none) : NotJson text :=
+  fun ⟨_, h'⟩ => nomatch h.symm.trans (check_iff.mpr h')
 
 /-- The number `c · 10^e`, in lowest terms: `c` does not end in the digit 0. -/
 abbrev num (c e : Int) (h : c % 10 ≠ 0 ∨ c = 0 ∧ e = 0 := by decide) : Value := .number ⟨c, e, h⟩
@@ -161,7 +161,7 @@ example : Reads r#""a\u005Cb""# (.string [0x61, 0x5C, 0x62]) (str ['a', '\\', 'b
 /-! ### Unescaped characters -/
 
 example : Reads r#""a/b""# (.string [0x61, 0x2F, 0x62]) (str ['a', '/', 'b']) :=
-  reads rfl rfl -- see erratum 5318 in `JsonSpec.Spec.Chars`
+  reads rfl rfl -- see erratum 5318 in `JsonSpec.Relations.Chars`
 example : Reads "\" \"" (.string [0x20]) (str [Char.ofNat 0x20]) :=
   reads rfl rfl
 example : Reads "\"\x7f\"" (.string [0x7F]) (str [Char.ofNat 0x7F]) :=
@@ -578,7 +578,7 @@ theorem eq_of_sameMembers : ∀ {ms ns : List (List Char × Value)},
 end
 
 theorem denotes_of_same {text : String} {v : Value}
-    (h : (evaluate .strict Limits.none text.toList).any (same · v) = true) : text ⟹ v := by
+    (h : (evaluate .strict NumberLimits.none text.toList).any (same · v) = true) : text ⟹ v := by
   obtain ⟨w, hw, e⟩ := Option.any_eq_true .. |>.mp h
   exact denotes (eq_of_same e ▸ hw)
 
