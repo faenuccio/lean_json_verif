@@ -302,7 +302,7 @@ theorem Says.variant_holds (h : n.Says c) (hp : tagged.toList.Nodup) (hn : ∃ k
         cases e
         have e := (shown_of_string hu).symm
         split
-        · exact ⟨⟨us, hs, e⟩, hn⟩
+        · exact ⟨⟨us, h, e⟩, hn⟩
         · next ht =>
           refine ⟨⟨us, hs, e, fun t h3 h4 => ?_⟩, hn⟩
           rcases Array.mem_append.1 h3 with h3 | h3
@@ -319,7 +319,7 @@ theorem Says.variant_holds (h : n.Says c) (hp : tagged.toList.Nodup) (hn : ∃ k
         · cases he
         · next h4 =>
           split at he
-          · exact wrongType_holds hn (h.describe_ne hk (by simp)) he
+          · exact wrongType_holds hn (h.not_named hk (by simp)) he
           cases he
           refine ⟨⟨ms, h, ?_⟩, hn⟩
           apply Classical.byContradiction
@@ -351,7 +351,7 @@ theorem Says.variant_holds (h : n.Says c) (hp : tagged.toList.Nodup) (hn : ∃ k
           refine ⟨?_, _, hn.name hns hm⟩
           unfold nameError Error.IsTrue
           by_cases hpl : shown us ∈ plain
-          · simp only [ite_eq_left hpl]; exact ⟨us, hus, rfl⟩
+          · simp only [ite_eq_left hpl]; exact ⟨⟨us, hus, rfl⟩, n, ns, hns, m, hm, rfl⟩
           · simp only [ite_eq_right hpl]
             refine ⟨us, hus, rfl, fun t h3 h4 => ?_⟩
             rcases Array.mem_append.1 h3 with h3 | h3
@@ -361,10 +361,13 @@ theorem Says.variant_holds (h : n.Says c) (hp : tagged.toList.Nodup) (hn : ∃ k
       rw [ite_eq_right hk, ite_eq_right ho] at he
       refine wrongType_holds hn ?_ he
       split
-      · exact h.describe_ne hk (by simp)
+      · exact h.not_named hk (by simp)
       split
-      · exact h.describe_ne ho (by simp)
-      · rw [h.kind]; cases c <;> simp only [kindOfContent, JsonKind.describe] <;> decide
+      · exact h.not_named ho (by simp)
+      · refine ⟨_, rfl, ?_⟩
+        rw [h.code] at hk ho
+        rw [h.kind]
+        cases c <;> first | exact absurd rfl hk | exact absurd rfl ho | (simp only [kindOfContent]; decide)
 
 /-! ## A single argument -/
 
@@ -474,7 +477,7 @@ theorem Says.items_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {k : Nat} {
     cases he
     have hk : n.code ≠ kArray := fun hk => by rw [elems?_starts, ite_eq_left hk] at hns; cases hns
     rw [elems?_starts, ite_eq_right hk] at hns
-    exact wrongType_holds hn (h.describe_ne hk (by simp)) hns
+    exact wrongType_holds hn (h.not_named hk (by simp)) hns
 
 end Doc.Node
 

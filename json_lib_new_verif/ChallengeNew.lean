@@ -43,6 +43,7 @@ This is a choice of the main theorems. The head of each file in `JsonLibNewVerif
 module
 
 public import JsonLibNewVerif.First
+public import JsonLibNewVerif.Members
 public import JsonLibNewVerif.Found
 public import JsonLibNewVerif.WriteAscii
 public import JsonLibNewVerif.CanonicalError
@@ -92,19 +93,62 @@ theorem JsonLib.Guarantee.doc_root
     {a : ByteArray} {o : ReadOptions} {d : Doc} {T : List Char} {c : Content} (h : Doc.parse a o = .ok d)
     (hT : (Doc.declaration o).Says a T c) : d.options = o ∧ d.root.Says c := sorry
 
+/-- `kind`, `isNull` and `bool?` say what the content is. -/
+theorem JsonLib.Guarantee.node_kind {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
+    n.kind = (match c with
+      | .null => .null | .bool _ => .bool | .number _ => .number | .string _ => .string | .array _ => .array
+      | .object _ => .object) ∧
+    (n.isNull = true ↔ c = .null) ∧ ∀ b, n.bool? = .ok b ↔ c = .bool b := sorry
+
 /-- `str?` returns a string exactly for a string, and the right one. (`text` gives `none` if a surrogate stands alone,
 unless the option is to replace it.) -/
 theorem JsonLib.Guarantee.node_string {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {s : String} :
     n.str? = .ok s ↔ ∃ us, c = .string us ∧ d.options.text us = some s := sorry
 
+/-- `units?` returns the code units of a string in UTF-16, always, also where a surrogate stands alone. -/
+theorem JsonLib.Guarantee.node_units {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {us : Array UInt16} :
+    n.units? = .ok us ↔ c = .string us.toList := sorry
+
 /-- `num?` returns a number exactly for a number, and exactly this number. -/
 theorem JsonLib.Guarantee.node_number {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {x : JsonNumber} :
     n.num? = .ok x ↔ c = .number x.decimal := sorry
+
+/-- `int?` returns an integer exactly for a number that is this integer, and `nat?` likewise for a natural number. If the
+option `maxZeros` is set, such a number may have no more zeros at its end than it says. (For an integer these are the
+`exponent` zeros after its other digits.) -/
+theorem JsonLib.Guarantee.node_integer {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
+    (∀ i : Int, n.int? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧
+      ∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z) ∧
+    ∀ i : Nat, n.nat? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧
+      ∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z := sorry
 
 /-- `elems?` returns the elements of an array, all of them and in order. -/
 theorem JsonLib.Guarantee.node_elements {d : Doc} {n : d.Node} {cs : List Content} (h : n.Says (.array cs)) :
     ∃ ns, n.elems? = .ok ns ∧ ns.size = cs.length ∧ ∀ i (h : i < ns.size) (h' : i < cs.length), ns[i].Says cs[i] :=
   sorry
+
+/-- `at?` returns the element with a number, counted from 0, and says if there is none. -/
+theorem JsonLib.Guarantee.node_element {d : Doc} {n : d.Node} {cs : List Content} (h : n.Says (.array cs)) (i : Nat) :
+    match cs[i]? with
+    | some c => ∃ m, n.at? i = .ok (some m) ∧ m.Says c
+    | none => n.at? i = .ok none := sorry
+
+/-- `allMembers?` returns the members of an object, all of them and in order, those with repeated names included. Each is a
+node for the name and one for the value. (`m.SaysString us`: the node `m` stands for a string or name with the code
+units `us`. The next theorem says what this means.) -/
+theorem JsonLib.Guarantee.node_members {d : Doc} {n : d.Node} {cs : List (List UInt16 × Content)}
+    (h : n.Says (.object cs)) : ∃ ms, n.allMembers? = .ok ms ∧ ms.size = cs.length ∧
+      ∀ i (h : i < ms.size) (h' : i < cs.length), ms[i].1.SaysString cs[i].1 ∧ ms[i].2.Says cs[i].2 := sorry
+
+/-- The node of a name is a string for all accessors. It has no elements and no members. -/
+theorem JsonLib.Guarantee.node_name {d : Doc} {n : d.Node} {us : List UInt16} (h : n.SaysString us) :
+    n.kind = .string ∧ n.units? = .ok us.toArray ∧
+    (∀ s, n.str? = .ok s ↔ d.options.text us = some s) ∧ (∀ ns, n.elems? ≠ .ok ns) ∧ ∀ ms, n.allMembers? ≠ .ok ms := sorry
+
+/-- Only arrays have elements, and only objects members. -/
+theorem JsonLib.Guarantee.node_parts {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
+    ((∃ ns, n.elems? = .ok ns) ↔ ∃ cs, c = .array cs) ∧ (∀ i, (∃ r, n.at? i = .ok r) ↔ ∃ cs, c = .array cs) ∧
+    ((∃ ms, n.allMembers? = .ok ms) ↔ ∃ cs, c = .object cs) := sorry
 
 /-- `get?` returns the member with a name, and of several the one that the options choose (`ReadOptions.member`). If
 there is none it says so. It is an error if the node is no object, or if the name is repeated and the option is
@@ -114,6 +158,31 @@ theorem JsonLib.Guarantee.node_member {d : Doc} {n : d.Node} {c : Content} (h : 
     | some (some c') => ∃ m, n.get? name = .ok (some m) ∧ m.Says c'
     | some none => n.get? name = .ok none
     | none => ∃ e, n.get? name = .error e := sorry
+
+/-- `members?` returns each name once, in the order in which the names first occur in the object, with the node that `get?`
+gives for it. It is an error only if a name has no string, or if `get?` is an error for some name. -/
+theorem JsonLib.Guarantee.node_distinct_members {d : Doc} {n : d.Node} {cs : List (List UInt16 × Content)}
+    (h : n.Says (.object cs)) :
+    (∀ ms, n.members? = .ok ms → (∃ ks : List String, cs.map (fun m => d.options.text m.1) = ks.map some ∧
+      ms.toList.map (·.1) = ks.eraseDups) ∧ ∀ k m, (k, m) ∈ ms ↔ n.get? k = .ok (some m)) ∧
+    ((∀ m ∈ cs, (d.options.text m.1).isSome) → (∀ k, d.options.member (.object cs) k ≠ none) →
+      ∃ ms, n.members? = .ok ms) := sorry
+
+/-- `find?` follows a path, step by step, with `get?` for a name and `at?` for a number. It is an error if a step is one. -/
+theorem JsonLib.Guarantee.node_find {d : Doc} {n : d.Node} (path : Array PathSegment) (s : PathSegment) :
+    n.find? #[] = .ok (some n) ∧
+    n.find? (path.push s) = match n.find? path, s with
+      | .ok (some m), .name k => m.get? k
+      | .ok (some m), .index i => m.at? i
+      | .ok none, _ => .ok none
+      | .error e, _ => .error e := sorry
+
+/-- Every node that is reached from the root (`Doc.Contains`) is a value or a name, and it has its place in the text: `start`
+is the number of bytes before it, `source` is its own text, and `position` is the line and column (`Doc.Node.Stands`). Its
+own text is a JSON text that says what the node says, or a string of the grammar, without whitespace around it. -/
+theorem JsonLib.Guarantee.node_place {d : Doc} {k : Nat} {n : d.Node} (h : d.Contains k n) :
+    ∃ A x B, n.Stands A x B ∧ ((∃ c, n.Says c ∧ JsonText x c ∧ (∀ a ∈ x.head?, ¬ IsWs a) ∧ ∀ a ∈ x.getLast?, ¬ IsWs a) ∨
+      ∃ us, n.SaysString us ∧ Rfc8259.Matches .string x us) := sorry
 
 /-! ## Errors of the parsers -/
 
@@ -216,6 +285,13 @@ theorem JsonLib.Guarantee.write_parse (j : Json) (o : WriteOptions) {r : ReadOpt
 one. -/
 theorem JsonLib.Guarantee.float_rounds {n : JsonNumber} (h : n.decimal.InBinary64Range) :
     ∃ x, RoundsToBinary64 n.decimal x ∧ floatValue n.toFloat = some x.toRat := sorry
+
+/-- A number beyond this range becomes an infinity with its sign. -/
+theorem JsonLib.Guarantee.float_overflow {n : JsonNumber} (h : ¬ n.decimal.InBinary64Range) :
+    n.toFloat = if n.neg then -Float.inf else Float.inf := sorry
+
+/-- `ofFloat?` makes a number of every float except the infinities and NaN ("not a number"), which have no value. -/
+theorem JsonLib.Guarantee.float_number {x : Float} : (∃ n, JsonNumber.ofFloat? x = some n) ↔ ∃ v, floatValue x = some v := sorry
 
 /-- The number that is made of a float gives this float again, except that -0.0 becomes 0.0. -/
 theorem JsonLib.Guarantee.float_back

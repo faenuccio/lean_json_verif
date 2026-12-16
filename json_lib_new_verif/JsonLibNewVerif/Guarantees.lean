@@ -7,6 +7,7 @@ is stated here again under a name of its own, and where possible in simpler word
 module
 
 public import JsonLibNewVerif.First
+public import JsonLibNewVerif.Members
 public import JsonLibNewVerif.Found
 public import JsonLibNewVerif.WriteAscii
 public import JsonLibNewVerif.CanonicalError
@@ -60,14 +61,69 @@ theorem doc_root {a : ByteArray} {o : ReadOptions} {d : Doc} {T : List Char} {c 
   have h' := Doc.parse_says h
   ⟨h'.1, h'.2.2.2 hT⟩
 
+theorem node_kind {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
+    n.kind = (match c with
+      | .null => .null | .bool _ => .bool | .number _ => .number | .string _ => .string | .array _ => .array
+      | .object _ => .object) ∧
+    (n.isNull = true ↔ c = .null) ∧ ∀ b, n.bool? = .ok b ↔ c = .bool b := by
+  refine ⟨?_, h.isNull, fun _ => h.bool?⟩
+  rw [h.kind]; cases c <;> rfl
+
 theorem node_string {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {s : String} :
     n.str? = .ok s ↔ ∃ us, c = .string us ∧ d.options.text us = some s := h.str?_ok
+
+theorem node_units {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {us : Array UInt16} :
+    n.units? = .ok us ↔ c = .string us.toList := h.units?_ok
 
 theorem node_number {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {x : JsonNumber} :
     n.num? = .ok x ↔ c = .number x.decimal := h.num?_ok
 
+theorem node_integer {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
+    (∀ i : Int, n.int? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧
+      ∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z) ∧
+    ∀ i : Nat, n.nat? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧
+      ∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z := ⟨fun _ => h.int?_ok, fun _ => h.nat?_ok⟩
+
 theorem node_elements {d : Doc} {n : d.Node} {cs : List Content} (h : n.Says (.array cs)) :
     ∃ ns, n.elems? = .ok ns ∧ ns.size = cs.length ∧ ∀ i (h : i < ns.size) (h' : i < cs.length), ns[i].Says cs[i] := h.elems?
+
+theorem node_element {d : Doc} {n : d.Node} {cs : List Content} (h : n.Says (.array cs)) (i : Nat) :
+    match cs[i]? with
+    | some c => ∃ m, n.at? i = .ok (some m) ∧ m.Says c
+    | none => n.at? i = .ok none := by
+  by_cases hi : i < cs.length
+  · rw [List.getElem?_eq_getElem hi]; exact (h.at? i).2 hi
+  · rw [List.getElem?_eq_none (by omega)]; exact (h.at? i).1 (by omega)
+
+theorem node_members {d : Doc} {n : d.Node} {cs : List (List UInt16 × Content)}
+    (h : n.Says (.object cs)) : ∃ ms, n.allMembers? = .ok ms ∧ ms.size = cs.length ∧
+      ∀ i (h : i < ms.size) (h' : i < cs.length), ms[i].1.SaysString cs[i].1 ∧ ms[i].2.Says cs[i].2 := h.allMembers?
+
+theorem node_name {d : Doc} {n : d.Node} {us : List UInt16} (h : n.SaysString us) :
+    n.kind = .string ∧ n.units? = .ok us.toArray ∧
+    (∀ s, n.str? = .ok s ↔ d.options.text us = some s) ∧ (∀ ns, n.elems? ≠ .ok ns) ∧ ∀ ms, n.allMembers? ≠ .ok ms := by
+  refine ⟨by rw [Doc.Node.kind, h.code]; rfl, h.units?, fun s => ?_, ?_, ?_⟩
+  · rw [h.str?]
+    show _ ↔ d.stringOf us = some s
+    cases d.stringOf us <;> simp [Doc.Node.fail]
+  · rw [Internal.elems?_starts, h.code]; simp [Internal.kString, Internal.kArray, Doc.Node.wrongType, Doc.Node.fail]
+  · rw [Internal.allMembers?_starts, h.code]; simp [Internal.kString, Internal.kObject, Doc.Node.wrongType, Doc.Node.fail]
+
+theorem node_parts {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
+    ((∃ ns, n.elems? = .ok ns) ↔ ∃ cs, c = .array cs) ∧ (∀ i, (∃ r, n.at? i = .ok r) ↔ ∃ cs, c = .array cs) ∧
+    ((∃ ms, n.allMembers? = .ok ms) ↔ ∃ cs, c = .object cs) := by
+  have arr : (∃ cs, c = .array cs) ↔ n.code = Internal.kArray := by
+    rw [h.code]
+    cases c with
+    | bool b => cases b <;> simp [Internal.codeOf, Internal.kTrue, Internal.kFalse, Internal.kArray]
+    | _ => simp [Internal.codeOf, Internal.kNumber, Internal.kString, Internal.kArray, Internal.kObject, Internal.kNull]
+  have obj : (∃ cs, c = .object cs) ↔ n.code = Internal.kObject :=
+    ⟨fun ⟨_, e⟩ => by rw [h.code, e]; rfl, h.isObject⟩
+  rw [arr, obj, Internal.elems?_starts, Internal.allMembers?_starts]
+  refine ⟨?_, fun i => ?_, ?_⟩
+  · split <;> simp [*, Doc.Node.wrongType, Doc.Node.fail]
+  · rw [Doc.Node.at?]; split <;> simp [*, Doc.Node.wrongType, Doc.Node.fail]
+  · split <;> simp [*, Doc.Node.wrongType, Doc.Node.fail]
 
 theorem node_member {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (name : String) :
     match d.options.member c name with
@@ -78,6 +134,33 @@ theorem node_member {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (name : 
   rw [Doc.step_name] at this
   unfold Doc.Answers at this
   split at this <;> simp_all
+
+theorem node_distinct_members {d : Doc} {n : d.Node} {cs : List (List UInt16 × Content)}
+    (h : n.Says (.object cs)) :
+    (∀ ms, n.members? = .ok ms → (∃ ks : List String, cs.map (fun m => d.options.text m.1) = ks.map some ∧
+      ms.toList.map (·.1) = ks.eraseDups) ∧ ∀ k m, (k, m) ∈ ms ↔ n.get? k = .ok (some m)) ∧
+    ((∀ m ∈ cs, (d.options.text m.1).isSome) → (∀ k, d.options.member (.object cs) k ≠ none) →
+      ∃ ms, n.members? = .ok ms) := by
+  refine ⟨fun ms hm => ?_, h.members?_exists⟩
+  obtain ⟨_, ks, hc, h1, h2, h3⟩ := h.members?_ok hm
+  cases h.unique (hc ▸ h)
+  cases hc
+  exact ⟨⟨ks, h1, h2⟩, fun k m => (h3 k m).symm⟩
+
+theorem node_find {d : Doc} {n : d.Node} (path : Array PathSegment) (s : PathSegment) :
+    n.find? #[] = .ok (some n) ∧
+    n.find? (path.push s) = match n.find? path, s with
+      | .ok (some m), .name k => m.get? k
+      | .ok (some m), .index i => m.at? i
+      | .ok none, _ => .ok none
+      | .error e, _ => .error e := by
+  refine ⟨rfl, ?_⟩
+  rw [Doc.Node.find?_push]
+  rcases n.find? path with e | _ | m <;> cases s <;> rfl
+
+theorem node_place {d : Doc} {k : Nat} {n : d.Node} (h : d.Contains k n) :
+    ∃ A x B, n.Stands A x B ∧ ((∃ c, n.Says c ∧ JsonText x c ∧ (∀ a ∈ x.head?, ¬ IsWs a) ∧ ∀ a ∈ x.getLast?, ¬ IsWs a) ∨
+      ∃ us, n.SaysString us ∧ Rfc8259.Matches .string x us) := h.stands
 
 /-! ## Errors of the parsers -/
 
@@ -198,6 +281,13 @@ theorem write_parse (j : Json) (o : WriteOptions) {r : ReadOptions} (hr : r.limi
 
 theorem float_rounds {n : JsonNumber} (h : n.decimal.InBinary64Range) :
     ∃ x, RoundsToBinary64 n.decimal x ∧ floatValue n.toFloat = some x.toRat := JsonNumber.toFloat_rounds h
+
+theorem float_overflow {n : JsonNumber} (h : ¬ n.decimal.InBinary64Range) :
+    n.toFloat = if n.neg then -Float.inf else Float.inf := JsonNumber.toFloat_overflow h
+
+theorem float_number {x : Float} : (∃ n, JsonNumber.ofFloat? x = some n) ↔ ∃ v, floatValue x = some v := by
+  have h := not_congr (JsonNumber.ofFloat?_eq_none (x := x))
+  rwa [← ne_eq, ← ne_eq, Option.ne_none_iff_exists', Option.ne_none_iff_exists'] at h
 
 theorem float_back {x : Float} {n : JsonNumber} (h : JsonNumber.ofFloat? x = some n) (hx : x ≠ -0.0) : n.toFloat = x :=
   JsonNumber.ofFloat?_toFloat h hx

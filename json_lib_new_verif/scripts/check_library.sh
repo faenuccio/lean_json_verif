@@ -13,7 +13,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 
 # The comparator passes over a theorem that its configuration does not list.
 python3 "$root/json_spec/scripts/check_listed.py" "$root/json_lib_new_verif" ChallengeNew JsonLibNewVerif \
-  JsonLibNewVerif.{First,Found,WriteAscii,CanonicalError,Lines,ExampleTypes}
+  JsonLibNewVerif.{First,Members,Found,WriteAscii,CanonicalError,Lines,ExampleTypes}
 
 copy=$(mktemp -d)
 trap 'rm -rf "$copy"' EXIT

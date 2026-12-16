@@ -11,9 +11,13 @@ derived reader of a recursive type contains it for a node that is not inside the
 the instance of `FromJsonErrors` proves that this does not occur. So a reader written by hand that can cause it, since it
 leaves the node that it was given, has no such instance.
 
-For some kinds the claim is less than the message suggests. `wrongType`: not that all values of the kind `expected`, or only
-these, are accepted. `missingField`: not that the type needs the field. `constructorForm`: not that there is a
-constructor of this name, or which form it has.
+For some kinds the claim is less than the message suggests, since it is about the document and not about the type that was
+asked for. `wrongType`: not that all values of the kinds in `expected`, or only these, are accepted. `missingField`: not that the type
+needs the field. `unknownField`: only that a member has this name, not that the type has no field of this name. `constructorForm`:
+which form the name has in the text, but not that there is a constructor of this name.
+
+The texts in `wrongType` and `outOfRange` are those that the library writes (`kindsNamed`, `integerTypes`). With another text the
+claim is false, so a reader written by hand that invents one has no instance of `FromJsonErrors`; it can use `custom`.
 -/
 module
 
@@ -27,6 +31,21 @@ public section
 namespace JsonLib
 
 open JsonSpec Internal
+
+/-- The kinds that `wrongType` names as expected. -/
+@[expose] def kindsNamed (expected : String) : Option (List JsonKind) :=
+  match expected with
+  | "Boolean" => some [.bool]
+  | "number" => some [.number]
+  | "string" => some [.string]
+  | "array" => some [.array]
+  | "object" => some [.object]
+  | "string or object" => some [.string, .object]
+  | _ => none
+
+/-- The types that `outOfRange` names. -/
+@[expose] def integerTypes : List String :=
+  ["Int", "Nat", "UInt8", "UInt16", "UInt32", "UInt64", "USize", "Int8", "Int16", "Int32", "Int64", "ISize"]
 
 /-- The integers of the type that an error names. -/
 @[expose] def InRange (type : String) (i : Int) : Prop :=
@@ -55,12 +74,12 @@ variable {d : Doc}
 /-- What the kind of an error says about the node of the error. -/
 @[expose] def Error.IsTrue (e : d.Error) : Prop :=
   match e.kind with
-  -- the node is of the kind `found`, and that is not the one expected
-  | .wrongType expected found => e.node.kind = found ∧ found.describe ≠ expected
+  -- the node is of the kind `found`, and that is none of those expected
+  | .wrongType expected found => e.node.kind = found ∧ ∃ ks, kindsNamed expected = some ks ∧ found ∉ ks
   -- the node is an object without a member of this name
   | .missingField name => ∃ ms, e.node.Says (.object ms) ∧ d.named name ms = []
   -- the node is a number, and not one of this type
-  | .outOfRange type => ∃ x, e.node.Says (.number x) ∧ ¬ OfType type x
+  | .outOfRange type => type ∈ integerTypes ∧ ∃ x, e.node.Says (.number x) ∧ ¬ OfType type x
   -- the node is an integer that needs more than `z` zeros after its coefficient
   | .tooManyZeros z => ∃ x, e.node.Says (.number x) ∧ (∃ i : Int, x.toRat = i) ∧ z < x.exponent.toNat
   -- the node is an array of `found` elements, and that is not the number expected
@@ -72,7 +91,7 @@ variable {d : Doc}
         ms[i].1.str? = .ok name ∧ ms[j].1.str? = .ok name
   -- the node is a string or name with a lone surrogate, and the options do not say to replace it
   | .loneSurrogate => d.options.loneSurrogates ≠ .replace ∧ ∃ us, e.node.SaysString us ∧ none ∈ characters us
-  -- the node is the name of a member of an object, shown as `name`; which names are known is said by the reader (`Says.entries_error`)
+  -- the node is the name of a member of an object, shown as `name`; which names the type has is not said here, but by `Says.entries_error`
   | .unknownField name => (∃ us, e.node.SaysString us ∧ name = shown us) ∧
       ∃ (n : d.Node) (ms : Array (d.Node × d.Node)), n.allMembers? = .ok ms ∧ ∃ m ∈ ms, e.node = m.1
   -- the node is a string or name, shown as `found`, and not one of those expected
@@ -80,11 +99,15 @@ variable {d : Doc}
       ∀ s ∈ expected, d.options.text us ≠ some s
   -- the node is an object, and there is no name that all its members have, or it has no members
   | .notOneName => ∃ ms, e.node.Says (.object ms) ∧ (ms = [] ∨ ¬ ∃ name, ∀ m ∈ ms, d.options.text m.1 = some name)
-  -- the node is a string or name, shown as `name`; that a constructor has this name is said by the reader
-  | .constructorForm name _ => ∃ us, e.node.SaysString us ∧ name = shown us
+  -- `needed`: `name` was given without arguments, the node is this string
+  | .constructorForm name true => ∃ us, e.node.Says (.string us) ∧ name = shown us
+  -- otherwise it was given with arguments, the node is the name of a member of an object; that a constructor has this name is not
+  -- said in either case
+  | .constructorForm name false => (∃ us, e.node.SaysString us ∧ name = shown us) ∧
+      ∃ (n : d.Node) (ms : Array (d.Node × d.Node)), n.allMembers? = .ok ms ∧ ∃ m ∈ ms, e.node = m.1
   | .impossible => False
   -- the node is a number, and not the shortest form of a float
-  | .notCanonical => ∃ y : JsonNumber, e.node.Says (.number y.decimal) ∧ y.isShortest = false
+  | .notCanonical => ∃ y : JsonNumber, e.node.Says (.number y.decimal) ∧ ¬ ∃ x : Float, JsonNumber.ofFloat? x = some y
   | .custom _ => True
 
 /-- The error is true, and its node belongs to the document. -/
@@ -115,25 +138,26 @@ variable {d : Doc} {n : d.Node} {c : Content} {e : d.Error}
 
 /-! ## Scalars -/
 
-theorem wrongType_holds {β : Type} (hn : ∃ k, d.Contains k n) {expected : String} (hk : n.kind.describe ≠ expected)
+theorem wrongType_holds {β : Type} (hn : ∃ k, d.Contains k n) {expected : String}
+    (hk : ∃ ks, kindsNamed expected = some ks ∧ n.kind ∉ ks)
     (he : (n.wrongType expected : Except d.Error β) = .error e) : e.Holds := by
   cases he; exact ⟨⟨rfl, hk⟩, hn⟩
 
 /-- The node is not of the kind with this entry. -/
-theorem Says.describe_ne (h : n.Says c) {k : Nat} (hk : n.code ≠ k) {s : String}
+theorem Says.not_named (h : n.Says c) {k : Nat} (hk : n.code ≠ k) {s : String}
     (hs : (k, s) ∈ [(kNumber, "number"), (kString, "string"), (kArray, "array"), (kObject, "object")]) :
-    n.kind.describe ≠ s := by
+    ∃ ks, kindsNamed s = some ks ∧ n.kind ∉ ks := by
   rw [h.kind]
   rw [h.code] at hk
   simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hs
-  rcases hs with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases c <;>
-    first | exact absurd rfl hk | (simp only [kindOfContent, JsonKind.describe]; decide)
+  rcases hs with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> refine ⟨_, rfl, ?_⟩ <;> cases c <;>
+    first | exact absurd rfl hk | (simp only [kindOfContent]; decide)
 
 theorem Says.num?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.num? = .error e) : e.Holds := by
   unfold Node.num? at he
   split at he
   · cases he
-  · next hk => exact wrongType_holds hn (h.describe_ne hk (by simp)) he
+  · next hk => exact wrongType_holds hn (h.not_named hk (by simp)) he
 
 theorem Says.str?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.str? = .error e) : e.Holds := by
   by_cases hk : n.code = kString
@@ -152,7 +176,7 @@ theorem Says.str?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.str?
       obtain ⟨h1, h2⟩ := stringOf_eq_none.1 hu
       exact ⟨⟨h1, us, hs, h2⟩, hn⟩
   · rw [Node.str?, ite_eq_right hk] at he
-    exact wrongType_holds hn (h.describe_ne hk (by simp)) he
+    exact wrongType_holds hn (h.not_named hk (by simp)) he
 
 theorem Says.bool?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.bool? = .error e) : e.Holds := by
   have hb : ∀ b, c ≠ .bool b := fun b hb => by rw [h.bool?.2 hb] at he; cases he
@@ -163,10 +187,11 @@ theorem Says.bool?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.boo
     | _ => rfl
   rw [hw] at he
   refine wrongType_holds hn ?_ he
+  refine ⟨_, rfl, ?_⟩
   rw [h.kind]
   cases c with
   | bool b => exact absurd rfl (hb b)
-  | _ => simp only [kindOfContent, JsonKind.describe]; decide
+  | _ => simp only [kindOfContent]; decide
 
 theorem Says.int?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.int? = .error e) : e.Holds := by
   have key := he
@@ -183,7 +208,7 @@ theorem Says.int?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.int?
       | _ =>
         cases he
         obtain ⟨x, rfl, h1⟩ := h.int?_outOfRange.1 key
-        exact ⟨⟨x, h, fun ⟨i, hi, _⟩ => h1 ⟨i, hi⟩⟩, hn⟩
+        exact ⟨⟨by simp [integerTypes], x, h, fun ⟨i, hi, _⟩ => h1 ⟨i, hi⟩⟩, hn⟩
   · next hx => cases he; exact h.num?_holds hn hx
 
 theorem Says.nat?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.nat? = .error e) : e.Holds := by
@@ -201,7 +226,7 @@ theorem Says.nat?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.nat?
       | _ =>
         cases he
         obtain ⟨x, rfl, h1⟩ := h.nat?_outOfRange.1 key
-        refine ⟨⟨x, h, fun ⟨i, hi, h0⟩ => h1 ⟨i.toNat, ?_⟩⟩, hn⟩
+        refine ⟨⟨by simp [integerTypes], x, h, fun ⟨i, hi, h0⟩ => h1 ⟨i.toNat, ?_⟩⟩, hn⟩
         rw [hi, ← Rat.intCast_natCast, Int.toNat_of_nonneg (by simpa [InRange] using h0)]
   · next hx => cases he; exact h.num?_holds hn hx
 
@@ -239,14 +264,14 @@ theorem Says.foldElems_holds {β : Type} (h : n.Says c) (hn : ∃ k, d.Contains 
         | ok y => rw [hm] at h; exact ih (fun m hm => hl m (by simp [hm])) h
     exact key (fun _ h => h) he
   · rw [Node.foldElems, ite_eq_right hk] at he
-    exact wrongType_holds hn (h.describe_ne hk (by simp)) he
+    exact wrongType_holds hn (h.not_named hk (by simp)) he
 
 /-! ## Members -/
 
 theorem Says.foldMembers_wrongType {β : Type} (h : n.Says c) (hn : ∃ k, d.Contains k n) (hk : n.code ≠ kObject)
     {f : β → d.Node → d.Node → Except d.Error β} {x : β} (he : n.foldMembers f x = .error e) : e.Holds := by
   rw [Node.foldMembers, ite_eq_right hk] at he
-  exact wrongType_holds hn (h.describe_ne hk (by simp)) he
+  exact wrongType_holds hn (h.not_named hk (by simp)) he
 
 theorem Says.isObject (h : n.Says c) (hk : n.code = kObject) : ∃ ms, c = .object ms := by
   rw [h.code] at hk
@@ -479,7 +504,7 @@ instance {b : Nat} : FromJsonErrorsBelow b UInt64 where
       · next hx =>
         cases he
         cases h.num?_ok.1 hy
-        refine ⟨⟨_, h, ?_⟩, hn⟩
+        refine ⟨⟨by simp [integerTypes], _, h, ?_⟩, hn⟩
         rintro ⟨i, hi, hr⟩
         have hr : 0 ≤ i ∧ i < 2 ^ 64 := by simpa [InRange] using hr
         have hb := toNat_bits hr.1 hr.2
@@ -497,7 +522,7 @@ instance {b : Nat} : FromJsonErrorsBelow b Int64 where
       · next hx =>
         cases he
         cases h.num?_ok.1 hy
-        refine ⟨⟨_, h, ?_⟩, hn⟩
+        refine ⟨⟨by simp [integerTypes], _, h, ?_⟩, hn⟩
         rintro ⟨i, hi, hr⟩
         have hr : -2 ^ 63 ≤ i ∧ i < 2 ^ 63 := by simpa [InRange] using hr
         rw [JsonNumber.toInt64?_eq (u := .ofInt i) |>.2 (by rw [hi, Int64.toInt_ofInt_of_le hr.1 hr.2])] at hx
@@ -506,7 +531,7 @@ instance {b : Nat} : FromJsonErrorsBelow b Int64 where
 
 /-- An integer that `intOfBits?` refuses is not in the range of the type. -/
 theorem Doc.Node.Says.intOfBits?_holds {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hn : ∃ k, d.Contains k n)
-    {α : Type} {bits : Nat} {signed : Bool} {type : String} {f : Int → α}
+    {α : Type} {bits : Nat} {signed : Bool} {type : String} {f : Int → α} (ht : type ∈ integerTypes)
     (hr : ∀ i, InRange type i → (if signed then -2 ^ bits else 0) ≤ i ∧ i < 2 ^ bits) {e : d.Error}
     (he : (n.intOfBits? bits signed type).map f = .error e) : e.Holds := by
   cases hi : n.intOfBits? bits signed type with
@@ -527,24 +552,24 @@ theorem Doc.Node.Says.intOfBits?_holds {d : Doc} {n : d.Node} {c : Content} (h :
           · exact hi
         · exact hi
       cases hx
-      exact ⟨⟨_, h, fun ⟨i, h1, h2⟩ => nomatch key i ⟨_, rfl, h1, hr i h2⟩⟩, hn⟩
+      exact ⟨⟨ht, _, h, fun ⟨i, h1, h2⟩ => nomatch key i ⟨_, rfl, h1, hr i h2⟩⟩, hn⟩
 
 instance {b : Nat} : FromJsonErrorsBelow b UInt8 where
-  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [InRange]) he
+  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) he
 instance {b : Nat} : FromJsonErrorsBelow b UInt16 where
-  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [InRange]) he
+  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) he
 instance {b : Nat} : FromJsonErrorsBelow b UInt32 where
-  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [InRange]) he
+  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) he
 instance {b : Nat} : FromJsonErrorsBelow b USize where
-  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [InRange]) he
+  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) he
 instance {b : Nat} : FromJsonErrorsBelow b Int8 where
-  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [InRange]) he
+  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) he
 instance {b : Nat} : FromJsonErrorsBelow b Int16 where
-  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [InRange]) he
+  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) he
 instance {b : Nat} : FromJsonErrorsBelow b Int32 where
-  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [InRange]) he
+  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) he
 instance {b : Nat} : FromJsonErrorsBelow b ISize where
-  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [InRange]) he
+  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) he
 
 instance {b : Nat} : FromJsonErrorsBelow b Unit where
   read_error {d n c} h _ hn {e} he := by
@@ -646,7 +671,7 @@ instance {b : Nat} {α β : Type} [FromJson α] [FromJson β] [FromJsonErrorsBel
         rw [hns] at he
         cases he
         refine ⟨⟨cs, h, hsz.symm, fun h => h3 (h1.2 (by omega))⟩, hn⟩
-    · next hk => exact Doc.Node.wrongType_holds hn (h.describe_ne hk (by simp)) he
+    · next hk => exact Doc.Node.wrongType_holds hn (h.not_named hk (by simp)) he
 
 /-! ## From a text -/
 
