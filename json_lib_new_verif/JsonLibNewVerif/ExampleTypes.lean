@@ -264,6 +264,13 @@ With the derived instances the theorems on `fromString?` hold for these types. -
 theorem person_ok {s : String} {x : Person} (h : fromString? Person s = .ok x) :
     ∃ c, JsonSpec.JsonText s.toList c ∧ Person.Right {} c x := fromString?_ok h
 
+/-- The same for all options, here with one that skips a byte order mark: the text is what follows it. -/
+theorem person_ok_mark {s : String} {o : ReadOptions} {x : Person}
+    (h : fromString? Person ("\uFEFF" ++ s) { o with skipBom := true } = .ok x) :
+    ∃ c, JsonSpec.JsonText s.toList c ∧ Person.Right { o with skipBom := true } c x := by
+  obtain ⟨c, h1, h2⟩ := fromString?_ok h
+  exact ⟨c, by simpa [ReadOptions.textIn] using h1, h2⟩
+
 /-! ## What is written comes back
 
 `simp` shows that all data of a type without `Float` come back; for a recursive type by an induction. -/

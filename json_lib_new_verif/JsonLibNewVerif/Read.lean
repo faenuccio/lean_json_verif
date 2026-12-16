@@ -5,7 +5,8 @@
 does this: what it returns is right, and it returns something wherever there is something right to return. There is an
 instance for each type of the library; that of a compound type such as `Array (Nat × String)` is composed from those of its
 parts. The statement is made for each bound on the size of a node (`FromJsonSpecBelow`), so that for
-a recursive type it can be proved by induction. `fromBytes?_ok`, `fromBytes?_exists` and `fromString?_ok` bring this to texts.
+a recursive type it can be proved by induction. `fromBytes?_ok` and `fromBytes?_exists` bring this to texts in bytes,
+`fromString?_ok` and `fromString?_exists` to strings, for all options.
 -/
 module
 
@@ -610,24 +611,36 @@ theorem fromBytes?_exists {T : List Char} {c : Content} (hT : (Doc.declaration o
   obtain ⟨x, hx⟩ := FromJsonSpec.reads_exists (hs hT) (ho ▸ hx)
   exact ⟨x, by unfold fromBytes?; rw [hd]; simp only [hx]⟩
 
-/-- For a string and the default options. -/
-theorem fromString?_ok {s : String} {x : α} (h : fromString? α s {} = .ok x) :
-    ∃ c, JsonText s.toList c ∧ Means {} c x := by
-  obtain ⟨T, c, hT, _, _, hx⟩ := fromBytes?_ok h
-  exact ⟨c, jsonBytes_toByteArray.1 ⟨T, Doc.declaration_says.1 hT⟩, hx⟩
+/-- What `fromString?` returns is what the reader returns for the document of the text. What is true of the latter, such as
+that it is within the limits, is said by `Doc.parseString_ok`. -/
+theorem fromString?_parseString {α : Type} [FromJson α] {s : String} {o : ReadOptions} {x : α} :
+    fromString? α s o = .ok x ↔ ∃ d, Doc.parseString s o = .ok d ∧ FromJson.read d.root = .ok x := by
+  unfold fromString? fromBytes? Doc.parseString
+  cases Doc.parse s.toUTF8 o with
+  | error e => simp
+  | ok d =>
+    simp only [Except.ok.injEq, exists_eq_left']
+    cases FromJson.read (α := α) d.root <;> simp
 
-theorem fromString?_exists {s : String} {c : Content} (hs : s.utf8ByteSize < USize.size) (h : JsonText s.toList c)
-    (hx : ∃ x : α, Means {} c x) : ∃ x, fromString? α s {} = .ok x := by
-  obtain ⟨T, h1, h2⟩ := jsonBytes_toByteArray.2 h
-  refine fromBytes?_exists (T := T) (c := c) (Doc.declaration_says.2 ⟨h1, h2⟩) ?_ ?_ hx
-  · have hl : (utf8String T).length = s.utf8ByteSize := by rw [h1]; simp
-    refine ⟨?_, fun _ h => (nomatch h), fun _ _ _ _ _ h => (nomatch h), fun _ _ _ h => (nomatch h)⟩
-    intro m hm
-    have hm : some (USize.size - 1) = some m := hm
-    cases hm
-    omega
-  · show (c.treat? .keepAll).isSome
-    rw [Content.treat?_keepAll]; rfl
+/-- **What `fromString?` returns** is right for the content of the text, which is JSON. -/
+theorem fromString?_ok {s : String} {x : α} (h : fromString? α s o = .ok x) :
+    ∃ c, JsonText (o.textIn s) c ∧ Means o c x := by
+  obtain ⟨d, hd, hx⟩ := fromString?_parseString.1 h
+  obtain ⟨c, hj, _, _, hs⟩ := Doc.parseString_ok hd
+  exact ⟨c, hj, (Doc.parse_says hd).1 ▸ FromJsonSpec.reads_ok hs hx⟩
+
+/-- **It returns something** for every JSON text within the limits that the options do not refuse, and for whose content
+there is something right to return. -/
+theorem fromString?_exists {s : String} {c : Content} (h : JsonText (o.textIn s) c)
+    (hl : o.limit.Admits (o.textIn s) c) (ht : (c.treat? o.treatment).isSome) (hx : ∃ x : α, Means o c x) :
+    ∃ x, fromString? α s o = .ok x :=
+  fromBytes?_exists (Doc.declaration_says_string.2 ⟨rfl, h⟩) hl ht hx
+
+/-- The same with the default options, which have no limits and refuse nothing. -/
+theorem fromString?_exists_default {s : String} {c : Content} (hs : s.utf8ByteSize < USize.size)
+    (h : JsonText s.toList c) (hx : ∃ x : α, Means {} c x) : ∃ x, fromString? α s = .ok x :=
+  fromString?_exists h (ReadOptions.admits_of_no_limits rfl (Nat.lt_of_le_of_lt (ReadOptions.textIn_length {} s) hs))
+    (by show (c.treat? .keepAll).isSome; rw [Content.treat?_keepAll]; rfl) hx
 end
 
 end JsonLib
