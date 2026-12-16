@@ -226,7 +226,7 @@ def finish (i : Nat) (s : State) : Except Kind (Array Nat)              -- the t
 def run (a : ByteArray) (i : Nat) (s : State) : Except (Nat × Kind) (Array Nat)
 ```
 
-The counters that the limits need are still to be added.
+The machine has no counters for limits; see below.
 
 * `StringState`: plain; after `\`; after `\u` with 0 to 3 digits read; inside a UTF-8 sequence, with
   the range allowed for the next byte (the table of [RFC 3629
@@ -244,7 +244,17 @@ then on the second. Reading can stop after any byte, also within an escape
 or a character (§13).
 
 **Errors.** `step` knows the byte and what it expected, so every syntax error (§7.3) arises in one
-place. A limit is checked where its counter grows, so reading stops as soon as it is exceeded.
+place.
+
+**Limits are no part of the machine either.** This differs from the first version of this design, which had a
+counter in the state for each. `maxBytes` is checked before anything is read, so it also bounds the
+memory for the index, which is proportional to the text. The other three are checked after indexing, and only if
+they are set: depth and lengths of strings in the index, digits in the text. So the default pays
+nothing, the indexer and its proof are unchanged, and a text that is not JSON is always reported as such,
+unless it is longer than `maxBytes`. The price: a text of permitted length that is over another limit is
+indexed completely before it is refused. The position is that of the first bracket that is too deep, of
+the first digit too many, or of the start of the string that is too long; if several limits are exceeded, the
+earliest of these is reported. Limits come before the policies.
 
 **Policies are no part of the machine.** Lone surrogates and repeated names are looked for in the
 finished index, and only with the option `reject` (§5). So a text that is not JSON is always
@@ -330,18 +340,22 @@ and numbers as premises (`Describes.lean`). It is all that the accessors have to
 | `run_sound` | what the machine accepts is a JSON text that says some `c`, and the index describes `c` | an invariant `Inv w s`: the bytes `w` read so far and the state `s` fit the grammar, and the index describes what is complete; one case for each transition | 963 |
 | `run_complete` | it accepts every JSON text | induction on the grammar: from every state in which a value may stand, the machine gets through it | 479 |
 | `run_error` | the bytes before the reported position can be continued to a JSON text, with the next byte they cannot | `Inv.viable`: each state that fits the grammar can be completed | 198, with the theorems about the index |
-| `parse_conforms` | `Doc.parse` is a conforming parser (`Parser.Conforms`, treatment `keepAll`) whose only limit is that the text is shorter than `USize.size`, and `Parser.Enforces` | from the above; an index describes one content only | 711, with the first accessors |
+| `overLimit?_eq_none` | no limit is found exceeded exactly if the text is within them in the sense of the specification | the entries of the index are those of the strings and values, each once; for the digits, induction on the text beside `numerals` | 820 |
+| `refused?_eq_none`, `refused?_reason` | the options refuse exactly what their treatment refuses, for a reason that is true | the same correspondence of entries | 665 |
+| `Doc.parse_conforms`, `Doc.parse_enforces` | for all options `Doc.parse` is a conforming parser (`Parser.Conforms`) with the declared limits, treatment and byte order mark, and refuses what is over a limit (`Parser.Enforces`) | from the above | 592, with the next three |
+| `Doc.parse_reason` | the kind of an error is true: not JSON, over that limit, or refused by that option | from the above | |
+| `Doc.parse_error` | `run_error` for `Doc.parse`, with the offset of a byte order mark | | |
+| `Json.parse_conforms`, `_enforces`, `_reason`, `_error` | the same for the tree, with the policy of its options | `Says.toJson`: the tree of a node is the value that the policy gives | |
 
 Axioms: `propext`, `Classical.choice`, `Quot.sound`. No `vcgen` and no monadic reasoning. The small
 changes made to the indexer for speed after the proof needed no change of the proof.
 
-*What remains for the parser:* limits (counters in the state; the machine with limits accepts what
-the machine without them accepts and no counter exceeds its limit on the way), the policies
-`reject`, the kind of an error (`error_kind`), and reading in pieces (§13).
+*What remains for the parser:* that a limit or a policy is reported at its *first* violation
+(theorem 5 in §9.1), which name is reported as repeated, line and column, and reading in pieces (§13).
 
 **Comparison.** The proofs about today's parser have 4 098 lines (`JsonLibVerif/Parser/`, `Parsec/`)
-and say nothing about the positions of errors. The table adds up to about 3 400 with them, `feed`
-and `Describes` included.
+and say nothing about the positions of errors. Without limits and options
+the table adds up to about 3 400 with them, `feed` and `Describes` included.
 
 ## 4. Numbers
 
@@ -926,7 +940,7 @@ that a statement can be read without knowing the index. Statements are abbreviat
 | 2 | `parse_default` | with the default options `Doc.parse` accepts every JSON text |
 | 3 | `error_kind` | the reason given is true: not JSON, over that limit, or refused by that policy |
 | 4 | `error_position` | not JSON: the text before the position can be completed, with the next byte it cannot; or the text ends there, can be completed and is not complete |
-| 5 | `limit_position`, `policy_position` | over a limit: the first byte at which the count exceeds the bound. Refused: the first lone surrogate, or the first name that repeats an earlier one of its object (equality as in §5), whichever comes first |
+| 5 | `limit_position`, `policy_position` | over a limit: the first bracket too deep, the first digit too many, or the start of the first string too long, whichever comes first (§3.1). Refused: the first lone surrogate, or the first name that repeats an earlier one of its object (equality as in §5), whichever comes first |
 | 6 | `line_column` | line and column are the numbers of line ends and of characters before the offset, plus one |
 | 7 | `write_strict` | for every `j`, layout and option: the output is a JSON text with the value of `j` in the strict reading |
 | 8 | `parse_write` | `Json.parse (j.write o) = .ok j'` with `j' == j`, for every `j`, under the default options |
@@ -965,9 +979,10 @@ theorem. No `implemented_by`, and no `extern` of our own without the option for 
 
 The specification provides what this design needs (`JsonSpec/Spec/Conformance.lean`):
 
-* `Doc.parse` conforms with the treatment `keepAll`: a document keeps repeated names and lone
-  surrogates. With an option `reject` the treatment refuses them. `keepFirst`, `keepLast` and
-  `replace` act in the accessors only.
+* `Doc.parse` conforms, by default with the treatment `keepAll`: a document keeps repeated names and lone
+  surrogates. With an option `reject` the treatment refuses them, and with `replace` it replaces lone
+  surrogates, since `str?` does. `keepFirst` and `keepLast` act in `get?` and `find?` only: the document still
+  lists all members.
 * `Json.parse` conforms with the treatment that its options name, `keepAll` and `onAccess` read as
   `reject`.
 * The limits are `Limits`: bytes, depth, strings by their UTF-16 code units, and digits as a
@@ -978,20 +993,18 @@ The specification provides what this design needs (`JsonSpec/Spec/Conformance.le
 
 ### 9.4 Order
 
-Done: the machine, the indexer, the position of errors, `parse_conforms` with default options, all
-accessors except `float?` (strings 1 041 lines, numbers from the text 768), the conversions of numbers
-except `toFloat`. Then:
+Done: the machine, the indexer, all accessors except `float?` (strings 1 041 lines, numbers from the text
+768), the conversions of numbers except `toFloat`, the tree, and for `Doc.parse` and `Json.parse` with all
+options: conformance, limits, the kind of an error, the position where a text is not JSON. Then:
 
-1. The tree from the document (`Json.parse`), by the theorems about elements and members.
-2. `error_kind`, limits, the policies `reject`.
-3. Typed data, `toFloat`.
-4. Writer. It depends on none of these and can start at once.
+1. Typed data, `toFloat`.
+2. Writer. It does not depend on these.
 
 ### 9.5 Risks
 
 | Risk | Answer |
 |---|---|
-| Counters for the limits slow the indexer down | The indexer without limits is kept for the default, and the one with limits proved against the same machine |
+| Limits cost time | Not by default: they are separate passes, run only if set (§3.1). Their cost has not been measured |
 | The grammar or conformance changes | Only `Describes`, `Sound`, `Complete` refer to the grammar, and only `parse_conforms` to conformance |
 | An array is copied unnoticed, code becomes quadratic | `LEAN_ABORT_ON_NONLINEAR` in CI; growth tests in the benchmark |
 | A new Lean release changes the compiler or `Array Nat` | The benchmark runs before and after each upgrade |
@@ -1130,9 +1143,9 @@ def Reader.finish (r : Reader) : Except ParseError Doc
 ```
 
 * *What it gains.* Not memory: the document needs the whole text anyway, and whoever only wants the
-  result can collect the pieces and call `Doc.parse`. It finds a syntax error or an exceeded limit
-  at once instead of after the last byte, and works while waiting. The policies `reject` are checked
-  on the finished index, so `finish` reports them.
+  result can collect the pieces and call `Doc.parse`. It finds a syntax error or a text longer
+  than `maxBytes` at once instead of after the last byte, and works while waiting. The other limits and the
+  policies `reject` are checked on the finished index, so `finish` reports them.
 * *Code:* the machine of §3.1, which must now also run well; `feed` and `finish`; two states for a
   byte order mark that is cut between pieces (if `skipBom`); and a function that reads an
   `IO.FS.Stream`. About 100 lines. It takes one byte at a time, so it is slower than `Doc.parse`,

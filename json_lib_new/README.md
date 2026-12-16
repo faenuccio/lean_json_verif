@@ -33,11 +33,19 @@ companions.
 
 No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 
-* `Doc.parse_conforms`, `Doc.parse_enforces`: with the default options `Doc.parse` is a conforming JSON parser in
-  the sense of the specification. It accepts exactly the JSON texts shorter than `USize.size` bytes, and the
-  document says what the text says, repeated names and lone surrogates included.
-* `Doc.parse_error`: the bytes before the reported offset can be continued to a JSON text, and with the next
-  byte they cannot; or the text ends there too early.
+* `Doc.parse_conforms`, `Json.parse_conforms`: whatever the options, `Doc.parse` and `Json.parseBytes` are conforming
+  JSON parsers in the sense of the specification. With the default options `Doc.parse` accepts exactly the
+  JSON texts shorter than `USize.size` bytes, and the document says what the text says, repeated names and lone
+  surrogates included. `Json.parseBytes` returns the value of the text under the policy that the options name; by
+  default the last of repeated names wins, and a lone surrogate is an error.
+* The options are declared in the terms of the specification (`Doc.declaration`, `Json.declaration`): limits,
+  `reject`, `replace`, `skipBom`. `Doc.parse_enforces`, `Json.parse_enforces`: what is over a limit is refused.
+* `Doc.parse_reason`, `Json.parse_reason`: the kind of an error is true. The text is not JSON, or is over the limit
+  named, or an option refuses it and it has a lone surrogate or a repeated name.
+* `Doc.parse_error`, `Json.parse_error`: where a text is not JSON, the bytes before the reported offset can be
+  continued to a JSON text, and with the next byte they cannot; or the text ends there too early.
+* `toJson` (`Says.toJson`): the tree of a node is the value that the policy gives to what the node says, and an error
+  exactly if it gives none.
 * `Doc.Node.Says` relates a node to what it says. For such a node: `kind`, `isNull`, `bool?`, `elems?`, `at?`,
   `foldElems`, `allMembers?`, `foldMembers`.
 * Strings: `str?` returns the string that the text denotes, escapes decoded. Where a surrogate stands alone, it is
@@ -54,18 +62,17 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 
 * `float?` and `toFloat`: that the result is the nearest float (compared with Lean's `Float.ofScientific` on
   400 000 numbers: no difference).
-* The tree: `toJson`, `Json.parse`, and what the options for repeated names do.
+* `Json.get?`, `Json.at?`, `Json.members` on a tree.
 * Typed reading: `FromJson`, `fromString?`, `fromBytes?`.
-* The options `reject` and `skipBom` of `Doc.parse`.
-* Errors: that the *kind* of an error is right, line and column, the path and position of a `DecodeError`;
+* That a violation of a limit or an option is reported at the first place, and the name in `repeatedName`.
+* Errors: the kind of a `DecodeError` in general, line and column, the path and position of a `DecodeError`;
   `source`, `position`.
 
 The functions without a theorem are tried on small inputs in `JsonLibNewVerif/Examples.lean`.
 
 ## Not there yet
 
-Limits (`Limits` in the design; only the size that the machine can address is checked), `members?`, writing,
-deriving, instances of `Json` such as `==` and `hash`, changing a tree, input in pieces.
+`members?`, writing, deriving, instances of `Json` such as `==` and `hash`, changing a tree, input in pieces.
 
 To be fulfilled when writing is added: `toJson` of a `Float` loses no digit, and no data, deep or long,
 overflow a stack of 8 MiB.
