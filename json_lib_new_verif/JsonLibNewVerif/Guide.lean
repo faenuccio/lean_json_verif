@@ -183,6 +183,14 @@ theorem server_read {s : String} {x : Server} (h : fromString? Server s = .ok x)
 theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size) :
     fromString? Server (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs
 
+/--
+info: def Guide.Server.Right : ReadOptions → JsonSpec.Content → Server → Prop :=
+fun o c x =>
+  MeansField o c "host" absent x.host ∧ MeansField o c "port" (some 80) x.port ∧ MeansField o c "tags" (some #[]) x.tags
+-/
+#guard_msgs in
+#print Server.Right
+
 inductive Colour where
   | red | green
   deriving FromJson, ToJson, LawfulJson
