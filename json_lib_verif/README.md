@@ -12,8 +12,8 @@ are in `JsonSpec`; see [`../json_spec/README.md`](../json_spec/README.md).
 |---|---|---|
 | `JsonLibVerif` | The root: imports everything below. | |
 | `JsonLibVerif.Theorems` | The main statements about the parser and the compact printer, listed below. | `Verif` |
-| `JsonLibVerif.Theorems.Bytes` | The main statements again, for a text given or written as bytes. | `Verif` |
-| `JsonLibVerif.Definitions` | The definitions in which both are stated: the bridge from the library's `Json` to the specification's values (`toValue`), well-formedness, the implementation's limits (`implLimits`) and its policy (`implPolicy`), the exact number read (`numberOfParts`). | `Verif`, `JsonLib` |
+| `JsonLibVerif.Theorems.Bytes` | The same for a text given or written as bytes. | `Verif` |
+| `JsonLibVerif.Definitions` | The definitions in which these are stated: the bridge from the library's `Json` to the specification's values (`toValue`), well-formedness, the implementation's limits (`implLimits`) and its policy (`implPolicy`), the exact number read (`numberOfParts`). | `Verif`, `JsonLib` |
 | `JsonLibVerif.Proofs.Definitions` | First facts about these definitions. | `JsonLib` |
 | `JsonLibVerif.Proofs.Parsec.WP`, `.Rest` | A weakest-precondition calculus for `Std.Internal.Parsec` (lawful monad and `WP` instances, usable on their own) and the abstraction of the parser state as the list of remaining characters. | `Verif` |
 | `JsonLibVerif.Proofs.Parser.Number`, `.String`, `.Value` | The parser against the productions for numbers, strings and values; for a number also the exact `JsonNumber` returned. | `Verif` |

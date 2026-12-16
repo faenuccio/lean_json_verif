@@ -57,10 +57,9 @@ begins with a byte order mark; what a parser reads that ignores one, as the RFC 
 ## What a reader must trust
 
 **The directory [`JsonSpec/Spec/`](JsonSpec/Spec), and nothing else.** It holds the definitions of the
-specification with their explanations, about 810 lines, of which some 270 are
-Lean and the rest comments, and no theorems. Read its nine
-files in this order, which [`JsonSpec/Spec.lean`](JsonSpec/Spec.lean) also gives; each uses only files that
-precede it.
+specification with their explanations, about 920 lines, of which some 300 are Lean and the rest
+comments, and no theorems. Read its ten files in this order, which
+[`JsonSpec/Spec.lean`](JsonSpec/Spec.lean) also gives; each uses only files that precede it.
 
 | | File | Contents |
 |---|---|---|
@@ -75,6 +74,8 @@ precede it.
 | *What software makes of it* | | |
 | 8 | [`Value.lean`](JsonSpec/Spec/Value.lean) | Ordinary JSON values, and their equivalence `Value.Equiv`. |
 | 9 | [`Policy.lean`](JsonSpec/Spec/Policy.lean) | The policies on lone surrogates and repeated names; `HasValue`, `StrictText`. |
+| *What bytes say* | | |
+| 10 | [`Bytes.lean`](JsonSpec/Spec/Bytes.lean) | The encoding in UTF-8, by the table of RFC 3629, and the byte order mark: `JsonBytes`, `HasValueBytes`. Lean's own definition of UTF-8 is proved equal to it and need not be read. |
 
 No proof can show that the definitions say what the RFC says; a reader has to compare the two. The
 relations follow the rules of the RFC one by one, with the meaning of each alternative beside it. The proofs
@@ -86,12 +87,14 @@ also without theorems, which no definition of the specification uses
 ([`JsonSpec/Related.lean`](JsonSpec/Related.lean) describes them):
 
 * `Abnf.lean` is a literal transcription of the grammar of the RFC, which is in Augmented Backus–Naur Form
-  (ABNF, RFC 5234). For the question which texts are
-  admitted a reader may compare it with the RFC instead of the relations, since `isJsonText_iff_abnf` proves
-  that both admit the same texts.
+  (ABNF, RFC 5234). For the question which texts are admitted a reader may compare it with the RFC instead
+  of the relations, since `isJsonText_iff_abnf` proves that both admit the same texts.
 * `StrictReading.lean` describes the strict reading without policies. A reader who needs no other may read it
   in place of `Policy.lean`, since `strictText_iff` proves that the two agree.
 * `Strings.lean` states what the prose of the RFC says about escaping and about comparing strings.
+* `Utf8.lean` transcribes the grammar that RFC 3629 gives for valid UTF-8. For the question which bytes are
+  valid a reader may compare it with that RFC instead of the function `utf8`, since `Rfc3629.utf8Octets_iff`
+  proves that the two agree.
 * `Interoperability.lean` is advice of the RFC on numbers, not part of the grammar.
 
 ## Modules
@@ -103,13 +106,12 @@ also without theorems, which no definition of the specification uses
 | `JsonSpec.Related`, `JsonSpec.Related.*` | Definitions beside it: second views, and advice. |
 | `JsonSpec.Theorems` | **The main theorems**, stated and explained. |
 | `JsonSpec.Checker.Decide` | The reference checker: `JsonSpec.check` computes the content of a text and `JsonSpec.evaluate` its value under a policy, by structurally recursive functions that the kernel can evaluate. |
+| `JsonSpec.Checker.Bytes` | The reference checker for bytes: `JsonSpec.checkBytes` and `JsonSpec.evaluateBytes`. |
 | `JsonSpec.Checker.Decimal`, `.Instances` | The decimal of a number text, computed; the conditions of the grammar, decided. |
 | `JsonSpec.Proofs.Decimal`, `.Number`, `.Utf16`, `.Chars`, `.Value` | Proofs about the definitions of the files with these names. |
 | `JsonSpec.Proofs.Weakening` | Every derivation within limits holds within weaker limits. |
 | `JsonSpec.Proofs.Sound`, `.Complete` | The checker is sound and complete; whence the `Decidable` instances, and the theorems that a text says one thing and has at most one value under each policy. |
-| `JsonSpec.Spec.Bytes` | JSON texts as sequences of bytes: UTF-8, `JsonBytes`, and the byte order mark. |
-| `JsonSpec.Checker.Bytes` | The reference checker for bytes: `JsonSpec.checkBytes` and `JsonSpec.evaluateBytes`. |
-| `JsonSpec.Proofs.Bytes` | It is sound and complete; a sequence of bytes says at most one thing; bytes compared with characters; the byte order mark. |
+| `JsonSpec.Proofs.Bytes` | The checker for bytes is sound and complete; a sequence of bytes says at most one thing; bytes compared with characters; the byte order mark. |
 | `JsonSpec.Proofs.Utf8` | The definition of UTF-8 agrees with that of Lean core and with the grammar of RFC 3629 §4. |
 | `JsonSpec.Proofs.AbnfEquiv` | The relations admit exactly the texts of the grammar of the RFC. |
 | `JsonSpec.Proofs.Properties` | Theorems that test the definitions against expectation: every content is said by a text, which values texts have, the strict reading, the agreement of the policies, the order of members, whitespace. |

@@ -148,7 +148,7 @@ core proves about strings applies.
   for a byte array that is decoded by `String.fromUTF8?`, `jsonBytes_iff_fromUTF8?`. Every content is said
   by some bytes (`Content.exists_jsonBytes`).
 * *Which bytes are valid* (`Proofs/Utf8.lean`): exactly those of the grammar in RFC 3629 §4
-  (`Rfc3629.utf8Octets_iff`), and exactly those that Lean core calls valid (`isValidUTF8_iff`). Every JSON
+  (`Rfc3629.utf8Octets_iff`; transcribed in `Related/Utf8.lean`), and exactly those that Lean core calls valid (`isValidUTF8_iff`). Every JSON
   text is among them (`IsJsonBytes.utf8Octets`, `IsJsonBytes.isValidUTF8`).
 * *The byte order mark*: "Implementations MUST NOT add a byte order mark (U+FEFF) to the beginning of a
   networked-transmitted JSON text", and no JSON text begins with one
