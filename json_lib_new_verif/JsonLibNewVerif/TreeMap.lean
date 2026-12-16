@@ -492,12 +492,12 @@ theorem toJson_treeMap {α : Type} [ToJson α] (m : Std.TreeMap String α) : ∃
       rw [hk] at this; cases this
 
 section
-variable {α : Type} [ToJson α] [FromJson α] [LawfulJson α] {m : Std.TreeMap String α} {z : Option Nat}
+variable {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] {m : Std.TreeMap String α} {z : Option Nat}
 
 /-- What `LawfulJson` demands, up to equal members. -/
 theorem read_toJson_treeMap {d : Doc} {n : d.Node} {c : Content} {v : Value} (h : n.Says c)
     (hv : c.value? d.options.policy = some v) (he : Value.Equiv v (toJson m).value)
-    (ha : ∀ (k : String) (a : α), m[k]? = some a → LawfulJson.Ok a ∧ JsonNumber.Allows z (LawfulJson.zeros a)) :
+    (ha : ∀ (k : String) (a : α), m[k]? = some a → Ok z a) :
     ∃ m' : Std.TreeMap String α, FromJson.read n z = .ok m' ∧ m'.Equiv m := by
   obtain ⟨ws, hw, hl⟩ := toJson_treeMap m
   rw [hw] at he
@@ -548,7 +548,7 @@ theorem read_toJson_treeMap {d : Doc} {n : d.Node} {c : Content} {v : Value} (h 
       obtain ⟨c', e, hs⟩ := Doc.Answers.some hg
       rw [e] at hk
       obtain ⟨a, v', h4, h5, h6⟩ := hk
-      exact .inr ⟨p, a, rfl, h4, LawfulJson.read_toJson hs h5 h6 (ha k a h4).1 (ha k a h4).2⟩
+      exact .inr ⟨p, a, rfl, h4, LawfulJson.read_toJson hs ⟨v', h5, h6⟩ (ha k a h4)⟩
   simp only [FromJson.read, hat]
   rw [Std.TreeMap.foldlM_eq_foldlM_toList]
   obtain ⟨h4, h5⟩ := decode_fold (z := z) (m := ({} : Std.TreeMap String α)) hd
@@ -570,7 +570,7 @@ theorem read_toJson_treeMap {d : Doc} {n : d.Node} {c : Content} {v : Value} (h 
     rw [hr] at hx; cases hx
     rw [e']; exact hx'
 
-variable (ha : ∀ (k : String) (a : α), m[k]? = some a → LawfulJson.Ok a ∧ JsonNumber.Allows z (LawfulJson.zeros a))
+variable (ha : ∀ (k : String) (a : α), m[k]? = some a → Ok z a)
 include ha
 
 /-- **A map that is written is read back with the same members**, under all options without limits. -/

@@ -64,11 +64,10 @@ theorem fromJson?_exists (hs : j.write.utf8ByteSize < USize.size) (hx : ∃ x : 
 
 end
 
-/-- What `toJson` gives is read back. -/
-theorem fromJson?_toJson [ToJson α] [LawfulJson α] (a : α) (ha : LawfulJson.Ok a)
-    (hs : (toJson a).write.utf8ByteSize < USize.size) (hz : JsonNumber.Allows z (LawfulJson.zeros a)) :
-    fromJson? (toJson a) z = .ok a := by
+/-- What `toJson` gives is read back, if `Ok` holds for the datum and the text of the tree fits into the memory. -/
+theorem fromJson?_toJson [ToJson α] [JsonOk α] [LawfulJson α] (a : α) (ha : Ok z a)
+    (hs : (toJson a).write.utf8ByteSize < USize.size) : fromJson? (toJson a) z = .ok a := by
   obtain ⟨d, _, h, e⟩ := fromJson?_eq (α := α) (z := z) hs
-  rw [e, LawfulJson.read_toJson h ((Json.value_namesDistinct _).value?_content _) (.refl _) ha hz]
+  rw [e, LawfulJson.read_toJson h ⟨_, (Json.value_namesDistinct _).value?_content _, .refl _⟩ ha]
 
 end JsonLib

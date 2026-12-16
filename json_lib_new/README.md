@@ -15,10 +15,12 @@ open JsonLib
 structure Server where
   host : String
   port : Nat := 80
-  deriving FromJson
+  deriving FromJson, ToJson
 
 #eval (fromString? Server "{\"host\": \"a\"}").map (·.port)
 -- Except.ok 80
+#eval toJsonString ({ host := "a" } : Server)
+-- "{\"host\":\"a\",\"port\":80}"
 ```
 
 | Module | Contents |
@@ -39,6 +41,7 @@ structure Server where
 | `Deriving`, `Fields` | `deriving FromJson` for structures and inductive types, and what the derived readers consist of |
 | `OfFloat` | `JsonNumber.ofFloat?`: the shortest number for a float |
 | `ToJson`, `Internal.Append` | typed writing, without a tree |
+| `DerivingToJson`, `Internal.Object` | `deriving ToJson`, and what the derived writers consist of |
 | `Fixed` | reading and writing of the smaller integers and `Unit` |
 | `TreeMap` | reading and writing of `Std.TreeMap String α` |
 | `Canonical` | `Json.writeCanonical`, after RFC 8785 (JCS, JSON Canonicalization Scheme) |
@@ -129,8 +132,13 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   is nearer (`ofFloat?_nearest`, also for the choice between two equally near). The exception is -0.0, which becomes 0.
 * Typed writing: `ToJson` contains the proof that writing without a tree gives the text of the tree.
   `fromString?_toJsonString`: for every type with `LawfulJson`, what `toJsonString` writes is read back as the same
-  datum, if the text is shorter than `USize.size` bytes. There are instances for all types that have both `ToJson` and
+  datum, if the text is shorter than `USize.size` bytes and `Ok` holds for the datum: it has no `-0.0`, and with a limit on
+  zeros no integer with more of them at its end. There are instances for all types that have both `ToJson` and
   `FromJson`, except `Json` (for which there is `Json.parse_write`) and `Option (Option α)`.
+* Derived writers: `deriving ToJson` also proves that the text written without a tree is that of the tree, and what the tree
+  is (`instToJsonT.eq`). A field `a? : Option α` is left out for `none`, unless its default is another value.
+  `deriving LawfulJson` proves `LawfulJson T`, with `simp` lemmas that say what `Ok` is for the type (`T.ok`, `T.ok_c`). It refuses
+  types with a part that may not come back: `Option (Option α)`, maps, `Json`.
 * `Std.TreeMap String α`: the map has for each string what is right for the member with this name, which the option for
   repeated names chooses (its `JsonMeans`). A map that is written is read back with the same members
   (`fromString?_toJsonString_treeMap`, `fromJson?_toJson_treeMap`). It is no `LawfulJson`, since the trees of two maps with
@@ -143,9 +151,10 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 
 ## Not proved
 
-* For a recursive type inside another recursive type with parameters, the reader is derived, but not its proofs.
+* For a recursive type inside another recursive type with parameters, the reader is derived, but not its proofs; the writer
+  is not derived.
 * That the derived reader keeps to the stack: a recursive type is read by a recursive function. Give `maxDepth` for texts
-  from others.
+  from others. The same holds for the derived writer.
 * Errors: which of several errors a reader returns. For a node in a member that the option for repeated names drops,
   `find?` with the path of the error may lead to another node or to nothing.
 * That the text of a part lies inside the text of the array or object.
@@ -157,7 +166,7 @@ for texts that are refused at their end, and fails if the second takes more than
 
 ## Not there yet
 
-`members?`, `FromJsonErrors` for `Std.TreeMap`, `deriving ToJson` and `LawfulJson`, input in pieces.
+`members?`, `FromJsonErrors` for `Std.TreeMap`, input in pieces.
 
 That no data overflow a stack of 8 MiB when they are written (also by `writeCanonical`), compared or hashed was tried on
 400 000 nested arrays and objects and on an array of 1 000 000 elements. Indentation makes a text grow with the square of

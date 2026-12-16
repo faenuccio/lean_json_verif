@@ -84,17 +84,17 @@ def checkGiven (T : Name) (existing : Array Name) : MetaM Unit := do
 def checkNames (type : Name) (names : Array String) : MetaM Unit := do
   let mut seen : Std.HashSet String := {}
   for n in names do
-    if seen.contains n then throwError "cannot derive a reader for `{type}`: two of its parts have the name {repr n} in JSON"
+    if seen.contains n then throwError "cannot derive for `{type}`: two of its parts have the name {repr n} in JSON"
     seen := seen.insert n
 
 /-- The type `type` of a part, without the notes for `by` and for defaults. -/
 def checkType (what : MessageData) (others : Array Expr) (type : Expr) : MetaM Expr := do
   let type ← instantiateMVars type.cleanupAnnotations
-  if ← isProp type then throwError "cannot derive a reader: {what} is a proof"
+  if ← isProp type then throwError "cannot derive: {what} is a proof"
   if type.hasAnyFVar fun f => others.any (·.fvarId! == f) then
-    throwError "cannot derive a reader: the type of {what} depends on another part{indentExpr type}"
+    throwError "cannot derive: the type of {what} depends on another part{indentExpr type}"
   unless ← isDefEq (← inferType type) (mkSort 1) do
-    throwError "cannot derive a reader: the type of {what} is not in `Type`{indentExpr type}"
+    throwError "cannot derive: the type of {what} is not in `Type`{indentExpr type}"
   return type
 
 /-- The fields of a structure with those inherited, each with its type, in an order in which they can be read: a field
@@ -123,7 +123,7 @@ where
   order (open_ : Array (Field × Expr × Array Name)) (done : Array (Field × Expr)) : MetaM (Array (Field × Expr)) := do
     if open_.isEmpty then return done
     let some i := open_.findIdx? fun (_, _, deps) => deps.all fun n => done.any (·.1.name == n)
-      | throwError "cannot derive a reader: the defaults of these fields depend on each other: \
+      | throwError "cannot derive: the defaults of these fields depend on each other: \
           {open_.map (·.1.name)}"
     order (open_.eraseIdxIfInBounds i) (done.push (open_[i]!.1, open_[i]!.2.1))
 
@@ -132,7 +132,7 @@ def default? (type : Expr) (field : Name) (vals : Name → Option Expr) : MetaM 
   let .const S us := type.getAppFn | unreachable!
   let some fn := getEffectiveDefaultFnForField? (← getEnv) S field | return none
   let some (_, v) ← instantiateStructDefaultValueFn? fn (some us) type.getAppArgs (fun n => pure (vals n))
-    | throwError "cannot derive a reader: the default of the field `{field}` cannot be computed"
+    | throwError "cannot derive: the default of the field `{field}` cannot be computed"
   return some v.headBeta
 
 /-- The structure with these fields. -/
@@ -146,7 +146,7 @@ partial def mkStructure (type : Expr) (vals : Name → Option Expr) : MetaM Expr
     let v ← if (isSubobjectField? (← getEnv) S f).isSome then mkStructure (← whnfR dom) vals
       else match vals f with
         | some v => pure v
-        | none => throwError "cannot derive a reader: no value for the field `{f}`"
+        | none => throwError "cannot derive: no value for the field `{f}`"
     e := .app e v
     t := body.instantiate1 v
   return e
@@ -155,7 +155,7 @@ partial def mkStructure (type : Expr) (vals : Name → Option Expr) : MetaM Expr
 def constructors (type : Expr) : MetaM (Array Ctor) := do
   let .const T us := type.getAppFn | unreachable!
   let info ← getConstInfoInduct T
-  if info.ctors.isEmpty then throwError "cannot derive a reader: `{T}` has no constructors"
+  if info.ctors.isEmpty then throwError "cannot derive: `{T}` has no constructors"
   let env ← getEnv
   let cs ← info.ctors.toArray.mapM fun c => do
     let short := c.eraseMacroScopes.replacePrefix T .anonymous
@@ -276,8 +276,8 @@ syntax (name := jsonReader) "jsonReader% " term:max : term
 
 def checkInductive (T : Name) : MetaM InductiveVal := do
   let info ← getConstInfoInduct T
-  if info.all.length > 1 then throwError "cannot derive a reader for `{T}`: it is defined by mutual recursion"
-  if info.numIndices > 0 then throwError "cannot derive a reader for `{T}`: it is a family of types"
+  if info.all.length > 1 then throwError "cannot derive for `{T}`: it is defined by mutual recursion"
+  if info.numIndices > 0 then throwError "cannot derive for `{T}`: it is a family of types"
   return info
 
 def mkFromJson (T : Name) : TermElabM (Array Command) := do

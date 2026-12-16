@@ -53,6 +53,8 @@ public import JsonLibNewVerif.Compare
 public import JsonLibNewVerif.Reader
 public import JsonLibNewVerif.Lines
 public import JsonLibNewVerif.CanonicalError
+public import JsonLibNewVerif.LawfulFields
+public import JsonLibNewVerif.DerivingLawful
 public import JsonLibNewVerif.Examples
 public import JsonLibNewVerif.ExampleTree
 public import JsonLibNewVerif.ExampleStream

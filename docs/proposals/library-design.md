@@ -913,30 +913,41 @@ Deriving generates both. A hand-written instance gives only `toJson`.
 * *A limit that remains:* a recursive user type is read by recursive functions, so its depth is
   bounded by the stack. Data from an untrusted source need `maxDepth`. The library's own types have
   no such bound.
+* *Writing* (`deriving ToJson`): the fields in the order of their declaration, the inherited ones as Lean lists them; Lean
+  core sorts them by name. A field with a question mark and a type `Option` is left out for `none`, as in core, unless it has a default
+  other than `none`: then it is `null`, since the reader would take the default for an absent field. Any other `none` is
+  `null`. A recursive type may occur inside `Array`, `List`, `Option`, pairs and derived types that are not recursive
+  themselves; other places are refused. For each type a theorem says what its tree is (`instToJsonT.eq`, for a constructor `c`
+  `instToJsonT.eq_c`).
 
 **The law**
 
 ```lean
+/-- Which data come back if they are written, and read with the limit `z` on zeros. -/
+class JsonOk (α : Type) where
+  Ok : Option Nat → α → Prop := fun _ _ => True
+
+/-- For nodes with fewer than `b` entries from them on. -/
+class LawfulJsonBelow (b : Nat) (α : Type) [ToJson α] [FromJson α] [JsonOk α] : Prop where
+  /-- `n.Says c`: the node `n` of a document says `c`. `Gives c j`: the value of `c` is that of the tree `j`, up to the
+  order of members. -/
+  read_toJson {a : α} {d : Doc} {n : d.Node} {c : Content} {z : Option Nat} (h : n.Says c) (hb : n.rest < b) :
+    d.options.Gives c (toJson a) → Ok z a → FromJson.read n z = .ok a
+
 /-- Reading back what was written gives the same datum, from whatever text it is read. -/
-class LawfulJson (α : Type) [ToJson α] [FromJson α] where
-  /-- The data for which this holds; for `Float`, all but `-0.0`. -/
-  Ok : α → Prop := fun _ => True
-  /-- The zeros that reading `a` back writes out; 0 for every type that needs no limit (§4). -/
-  zeros : α → Nat := fun _ => 0
-  /-- `n.Says c`: the node `n` of a document says `c`. -/
-  read_toJson {a : α} {d : Doc} {n : d.Node} {c : Content} {v : Value} {maxZeros : Option Nat} :
-    n.Says c → c.value? d.options.policy = some v → Value.Equiv v (toJson a).value → Ok a →
-    (∀ z, maxZeros = some z → zeros a ≤ z) → FromJson.read n maxZeros = .ok a
+abbrev LawfulJson (α : Type) [ToJson α] [FromJson α] [JsonOk α] : Prop := ∀ b, LawfulJsonBelow b α
 
 /-- The main consequence, under the default options. -/
-theorem fromString?_toJsonString_default {α : Type} [ToJson α] [FromJson α] [LawfulJson α] (a : α)
-    (h : LawfulJson.Ok a) (hs : (toJsonString a).utf8ByteSize < USize.size) :
+theorem fromString?_toJsonString_default {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (a : α)
+    (h : Ok none a) (hs : (toJsonString a).utf8ByteSize < USize.size) :
     fromString? α (toJsonString a) = .ok a
 ```
 
-* *`zeros`* matters only when a limit is set; the main consequence, without one, does not mention
-  it. For `Nat` and `Int` it is the number of final zeros, for a structure or array the maximum over
-  its parts, and for the types that need no limit 0.
+* *The limit on zeros* matters only for `Nat` and `Int`: `Ok (some m) n` says that `n` has at most `m` zeros at its end. For
+  `none` it is true. An earlier version had a function `zeros` next to `Ok`; one predicate is simpler to derive, since
+  for a recursive type it is the least relation that holds for a datum if it holds for the parts, like `T.Right`.
+* *The bound `b`* serves the induction over recursive types, as in `FromJsonSpec` (§9.1). It does not appear in what
+  the user states.
 * *`Ok`* makes the law usable for types with exceptions. For `Float` it excludes `-0.0`, which comes
   back as `0.0`; for a structure or array it says that all parts are `Ok`. The infinities and NaN
   (not a number) are written as the strings `"Infinity"`, `"-Infinity"` and `"NaN"`, as in Lean
@@ -945,7 +956,7 @@ theorem fromString?_toJsonString_default {α : Type} [ToJson α] [FromJson α] [
 * *Instances:* `Bool`, `Nat`, `Int`, `Float`, `String`, `Unit`, `JsonNumber`, the fixed-size
   integers; `Array`, `List`, `Prod` of lawful types; `Option α` if `α` is lawful and never written
   as `null` (`Option (Option α)` loses a distinction). `deriving LawfulJson` for structures and
-  inductive types. For `Json` (up to `==`) and `TreeMap` (up to equal members) there are theorems of
+  inductive types; it refuses a type with a part that has no instance, and says why. For `Json` (up to `==`) and `TreeMap` (up to equal members) there are theorems of
   the same form.
 * *The law does not say that a reader refuses what it should*: a reader giving 44 for `300 : UInt8`
   satisfies it. That is theorem 12 in §9.1.
@@ -1022,9 +1033,7 @@ reading for the types of the library, and for `Doc.parse` and `Json.parse` with 
 kind of an error, the position where a text is not JSON, the first violation of a limit or option; line and column, the
 text of a node, kind, path and position of a `DecodeError`, `deriving FromJson` with its proofs; `write`,
 `writeBytes`, `writeTo`, `==` and `hash`; `ToJson`, with the shortest form of a `Float`; `writeCanonical`; changing a
-tree; `fromJson?`; maps with strings as keys; the order of numbers.
-
-To do: `deriving ToJson` and `LawfulJson`.
+tree; `fromJson?`; maps with strings as keys; the order of numbers; `deriving ToJson` and `LawfulJson`.
 
 ### 9.5 Risks
 
