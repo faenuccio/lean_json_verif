@@ -1,12 +1,11 @@
 /-
 # The number printer writes valid number texts
 
-`JsonLib.JsonNumber.toString` prints a `JsonLib.JsonNumber` `⟨m, e⟩`, which denotes `m · 10^(−e)`, as a decimal text: the integer part
-`m / 10^e`, a fraction part made of the remaining digits with the trailing zeros stripped, and,
+`JsonLib.JsonNumber.toString` prints a `JsonLib.JsonNumber` `⟨m, e⟩`, which denotes `m · 10^(−e)`, as a decimal text: the integer part `m / 10^e`, a fraction part made of the remaining digits with the trailing zeros stripped, and,
 when `e` exceeds the number of digits of `m` by more than nine, a negative exponent part that
 keeps the text short; a zero prints as `0`. This file proves that the text is a `number`
-production of RFC 8259 (`JsonSpec.NumberText`) denoting a decimal equivalent to `⟨m, e⟩`
-(`JsonSpec.Decimal.Equiv`), for every number (`JsonNumber.toString_numberText`). Lean core's
+production of RFC 8259 (`JsonSpec.NumberText`) denoting exactly the number printed
+(`JsonLib.JsonNumber.toDecimal`), for every number (`JsonNumber.toString_numberText`). Lean core's
 printer, from which this one derives, lacks the zero case and prints `⟨0, e⟩` with `e > 10` as
 `0.e-…`, which is not JSON; see `docs/findings/compress-zero-numbers.md`. The corollaries
 `JsonNumber.toString_head` (the text starts with `-` or a digit) and `JsonNumber.mem_toString`
@@ -22,18 +21,18 @@ The proof has three layers.
   and the operations are computed on `toList` (`toList_drop_one_dropRightWhile`).
 * Digits. `countDigits` is the length of `Nat.toDigits 10` (`countDigits_eq_length`); the
   padded number `10^k + r` with `r < 10^k` prints as `'1'` followed by exactly `k` digits whose
-  value is `r` (`toDigits_pow_add`, `ofDigitChars_pad`); `Nat.toDigits 10 n` is an `int`
+  value is `r` (`toDigits_pow_add`, `digitsVal_pad`); `Nat.toDigits 10 n` is an `int`
   production (`intText_toDigits`).
 * Arithmetic. Writing `m = q · 10^k + r` and `r = v · 10^t` with `t` the number of trailing
   zeros stripped, the printed digits have value `q · 10^|R| + v`, and
-  `(q · 10^|R| + v) · 10^t = m` (`Decimal.Equiv` follows).
+  `(q · 10^|R| + v) · 10^t = m`, so the decimals are the same (`normalize_eq_toDecimal`).
 -/
 module
 
 public import JsonLibVerif.Basic
+public import JsonLibVerif.Json.Value
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
-import all Init.Data.Nat.ToString
 import all Init.Data.Repr
 import all Init.Data.String.Substring
 import all Init.Data.Int.Repr
@@ -128,9 +127,10 @@ theorem toDigits_pow_add {k r : Nat} (hr : r < 10 ^ k) :
     exact ⟨pad ++ [(r % 10).digitChar], rfl, by simp [hlen]⟩
 
 /-- The `k` digits following the leading `'1'` have value `r`. -/
-theorem ofDigitChars_pad {k r : Nat} {pad : List Char}
+theorem digitsVal_pad {k r : Nat} {pad : List Char}
     (hpad : Nat.toDigits 10 (10 ^ k + r) = '1' :: pad) (hlen : pad.length = k) :
-    Nat.ofDigitChars 10 pad 0 = r := by
+    digitsVal pad = r := by
+  rw [digitsVal_eq_ofDigitChars]
   have h := Nat.ofDigitChars_ten_toDigits (n := 10 ^ k + r)
   have h1 : 10 * 0 + ('1'.toNat - '0'.toNat) = 1 := by decide
   rw [hpad, Nat.ofDigitChars_cons, h1, Nat.ofDigitChars_eq_ofDigitChars_zero, hlen,
@@ -359,29 +359,23 @@ theorem strip_zeros (pad : List Char) :
     simpa using this
   rw [← hT, ← List.reverse_append, List.takeWhile_append_dropWhile, List.reverse_reverse]
 
-/-- The equivalence behind the printer: if `N · 10^t = |m|` then `±N · 10^(−s)` with
+/-- The equality behind the printer: if `N · 10^t = |m|` then `±N · 10^(−s)` with
 `s + t = e` denotes `m · 10^(−e)`. -/
-theorem equiv_of_natAbs (m : Int) (N t s e : Nat) (hN : N * 10 ^ t = m.natAbs)
+theorem normalize_eq_toDecimal (m : Int) (N t s e : Nat) (hN : N * 10 ^ t = m.natAbs)
     (hs : s + t = e) :
-    Decimal.Equiv ⟨if decide (m < 0) then -(N : Int) else N, s⟩ ⟨m, e⟩ := by
-  subst hs
-  have hcast : (N : Int) * 10 ^ t = (m.natAbs : Int) := by
-    rw [← hN]; push_cast; rfl
-  have hpow : (10 : Int) ^ (s + t) = 10 ^ t * 10 ^ s := by
-    have := congrArg (fun n : Nat => (n : Int)) (Nat.pow_add 10 s t)
-    push_cast at this
-    rw [this, Int.mul_comm]
-  unfold Decimal.Equiv
-  simp only []
-  rw [hpow]
-  by_cases h : m < 0
-  · rw [decide_eq_true h]
-    simp only [↓reduceIte]
-    rw [Int.neg_mul, ← Int.mul_assoc, hcast, Int.ofNat_natAbs_of_nonpos (Int.le_of_lt h),
-      Int.neg_mul, Int.neg_neg]
-  · rw [decide_eq_false h]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [← Int.mul_assoc, hcast, Int.natAbs_of_nonneg (Int.not_lt.1 h)]
+    Decimal.normalize (if decide (m < 0) then -(N : Int) else N) (-(s : Int)) =
+      JsonLib.JsonNumber.toDecimal ⟨m, e⟩ := by
+  have hm : m = (if decide (m < 0) then -(N : Int) else N) * 10 ^ t := by
+    have hcast : (N : Int) * 10 ^ t = (m.natAbs : Int) := by
+      rw [← hN]; push_cast; rfl
+    split <;> rename_i h <;> simp only [decide_eq_true_eq] at h
+    · rw [Int.neg_mul, hcast, Int.ofNat_natAbs_of_nonpos (Int.le_of_lt h), Int.neg_neg]
+    · rw [hcast, Int.natAbs_of_nonneg (Int.not_lt.1 h)]
+  rw [JsonLib.JsonNumber.toDecimal]
+  simp only
+  conv => rhs; rw [hm, Decimal.normalize_mul_ten_pow]
+  congr 1
+  omega
 
 /-- The fraction limit of the main theorem: the fraction is part of the text. -/
 theorem within_length {s : String} {pre frac post : List Char} {c : Char}
@@ -393,17 +387,17 @@ theorem within_length {s : String} {pre frac post : List Char} {c : Char}
 /-- A text made of an optional minus sign and an `int`, denoting `±q`. -/
 theorem numberText_int (m : Int) (e q : Nat) (hq : q * 10 ^ e = m.natAbs) (s : String)
     (hs : s.toList = (if decide (m < 0) then ['-'] else []) ++ Nat.toDigits 10 q) :
-    ∃ d, NumberText ⟨some 0, some s.length⟩ s.toList d ∧ Decimal.Equiv d ⟨m, e⟩ := by
-  refine ⟨Decimal.ofParts (decide (m < 0)) (Nat.toDigits 10 q) [] 0, ?_, ?_⟩
-  · have h := NumberText.mk (L := ⟨some 0, some s.length⟩) (decide (m < 0)) (Nat.toDigits 10 q)
-      [] [] [] 0 (intText_toDigits q) (.inl ⟨rfl, rfl⟩) (.inl ⟨rfl, rfl⟩)
-      (Limits.within_some.2 (Nat.zero_le _)) (fun _ => Limits.within_some.2 (Nat.le_refl _))
-    simp only [List.append_nil] at h
-    rwa [hs]
-  · unfold Decimal.ofParts digitsVal
-    simp only [List.append_nil, Nat.ofDigitChars_ten_toDigits, Int.le_refl, ↓reduceIte,
-      List.length_nil, Int.neg_zero, Int.toNat_zero, Nat.add_zero]
-    exact equiv_of_natAbs m q e 0 e hq (Nat.zero_add e)
+    NumberText ⟨some 0, some s.length⟩ s.toList (JsonLib.JsonNumber.toDecimal ⟨m, e⟩) := by
+  have h := NumberText.ofParts (L := ⟨some 0, some s.length⟩) (decide (m < 0)) (Nat.toDigits 10 q)
+    [] [] [] 0 (intText_toDigits q) (.inl ⟨rfl, rfl⟩) (.inl ⟨rfl, rfl⟩)
+    (Limits.within_some.2 (Nat.zero_le _)) (fun _ => Limits.within_some.2 (Nat.le_refl _))
+  have hd : Decimal.ofParts (decide (m < 0)) (Nat.toDigits 10 q) [] 0 =
+      JsonLib.JsonNumber.toDecimal ⟨m, e⟩ := by
+    rw [← normalize_eq_toDecimal m q e 0 e hq (Nat.zero_add e), Decimal.ofParts, List.append_nil,
+      digitsVal_toDigits]
+    rfl
+  simp only [List.append_nil] at h
+  rwa [hs, ← hd]
 
 /-- A text made of an optional minus sign, the `int` `|m| / 10^k`, the fraction made of the
 remaining `k` digits with the trailing zeros stripped, and the optional exponent `X ≤ 0`, with
@@ -415,12 +409,12 @@ theorem numberText_frac (m : Int) (e k : Nat) (X : Int) (hX : X ≤ 0) (hk : k +
       '.' :: (((10 ^ k + m.natAbs % 10 ^ k).repr.toRawSubstring.drop 1).dropRightWhile
         (fun c => decide (c = '0'))).toString.toList ++
       (if X = 0 then [] else 'e' :: '-' :: Nat.toDigits 10 (-X).toNat)) :
-    ∃ d, NumberText ⟨some 0, some s.length⟩ s.toList d ∧ Decimal.Equiv d ⟨m, e⟩ := by
+    NumberText ⟨some 0, some s.length⟩ s.toList (JsonLib.JsonNumber.toDecimal ⟨m, e⟩) := by
   -- the padded remainder and its digits
   have hpos : 0 < 10 ^ k := Nat.pow_pos (by decide)
   have hlt : m.natAbs % 10 ^ k < 10 ^ k := Nat.mod_lt _ hpos
   obtain ⟨pad, hpad, hlen⟩ := toDigits_pow_add hlt
-  have hval : Nat.ofDigitChars 10 pad 0 = m.natAbs % 10 ^ k := ofDigitChars_pad hpad hlen
+  have hval : digitsVal pad = m.natAbs % 10 ^ k := digitsVal_pad hpad hlen
   have hpadDigits : ∀ c ∈ pad, IsDigit c := fun c hc =>
     isDigit_of_mem_toDigits (hpad ▸ List.mem_cons_of_mem _ hc)
   -- the fraction part
@@ -435,26 +429,27 @@ theorem numberText_frac (m : Int) (e k : Nat) (X : Int) (hX : X ≤ 0) (hk : k +
   generalize hR : (pad.reverse.dropWhile (fun c => decide (c = '0'))).reverse = R at hs hsplit
   have hRdigits : ∀ c ∈ R, IsDigit c := fun c hc =>
     hpadDigits c (hsplit ▸ List.mem_append_left _ hc)
-  have hRval : Nat.ofDigitChars 10 pad 0 = 10 ^ t * Nat.ofDigitChars 10 R 0 := by
-    rw [hsplit, Nat.ofDigitChars_append, Nat.ofDigitChars_replicate_zero]
+  have hRval : digitsVal pad = 10 ^ t * digitsVal R := by
+    rw [hsplit, digitsVal_eq_ofDigitChars, Nat.ofDigitChars_append,
+      Nat.ofDigitChars_replicate_zero, digitsVal_eq_ofDigitChars]
   have hRne : R ≠ [] := by
     rintro rfl
-    rw [hsplit, List.nil_append, Nat.ofDigitChars_replicate_zero, Nat.mul_zero] at hval
+    rw [hRval, digitsVal_nil, Nat.mul_zero] at hval
     exact hr hval.symm
   have hRlen : R.length + t = k := by
     rw [← hlen, hsplit]; simp
   -- the value of the digits
-  have hN : (10 ^ R.length * (m.natAbs / 10 ^ k) + Nat.ofDigitChars 10 R 0) * 10 ^ t =
+  have hN : (10 ^ R.length * (m.natAbs / 10 ^ k) + digitsVal R) * 10 ^ t =
       m.natAbs := by
-    calc (10 ^ R.length * (m.natAbs / 10 ^ k) + Nat.ofDigitChars 10 R 0) * 10 ^ t
-        = 10 ^ R.length * 10 ^ t * (m.natAbs / 10 ^ k) + 10 ^ t * Nat.ofDigitChars 10 R 0 := by
+    calc (10 ^ R.length * (m.natAbs / 10 ^ k) + digitsVal R) * 10 ^ t
+        = 10 ^ R.length * 10 ^ t * (m.natAbs / 10 ^ k) + 10 ^ t * digitsVal R := by
           rw [Nat.add_mul]; ac_rfl
       _ = 10 ^ k * (m.natAbs / 10 ^ k) + m.natAbs % 10 ^ k := by
           rw [← Nat.pow_add, hRlen, ← hRval, hval]
       _ = m.natAbs := Nat.div_add_mod _ _
   -- the exponent part
   have hXv : -(digitsVal (Nat.toDigits 10 (-X).toNat) : Int) = X := by
-    unfold digitsVal; rw [Nat.ofDigitChars_ten_toDigits]; omega
+    rw [digitsVal_toDigits]; omega
   have hexp : ((if X = 0 then [] else 'e' :: '-' :: Nat.toDigits 10 (-X).toNat) = [] ∧ X = 0) ∨
       ExpText (if X = 0 then [] else 'e' :: '-' :: Nat.toDigits 10 (-X).toNat) X := by
     by_cases h : X = 0
@@ -464,24 +459,23 @@ theorem numberText_frac (m : Int) (e k : Nat) (X : Int) (hX : X ≤ 0) (hk : k +
         Nat.toDigits_ne_nil (fun c hc => isDigit_of_mem_toDigits hc)
       rw [hXv] at this
       exact .inr this
-  refine ⟨Decimal.ofParts (decide (m < 0)) (Nat.toDigits 10 (m.natAbs / 10 ^ k)) R X, ?_, ?_⟩
-  · rw [hs]
-    exact NumberText.mk (decide (m < 0)) (Nat.toDigits 10 (m.natAbs / 10 ^ k)) ('.' :: R) R _ X
-      (intText_toDigits _) (.inr ⟨rfl, hRne, hRdigits⟩) hexp (within_length hs)
-      (fun _ => Limits.within_some.2 (by omega))
-  · unfold Decimal.ofParts digitsVal
-    rw [Nat.ofDigitChars_append, Nat.ofDigitChars_ten_toDigits,
-      Nat.ofDigitChars_eq_ofDigitChars_zero]
-    simp only [hX, ↓reduceIte]
-    exact equiv_of_natAbs m _ t (R.length + (-X).toNat) e hN (by omega)
+  have hd : Decimal.ofParts (decide (m < 0)) (Nat.toDigits 10 (m.natAbs / 10 ^ k)) R X =
+      JsonLib.JsonNumber.toDecimal ⟨m, e⟩ := by
+    rw [← normalize_eq_toDecimal m _ t (R.length + (-X).toNat) e hN (by omega), Decimal.ofParts,
+      digitsVal_append, digitsVal_toDigits, Nat.mul_comm]
+    congr 1
+    omega
+  rw [← hd, hs]
+  exact NumberText.ofParts (decide (m < 0)) (Nat.toDigits 10 (m.natAbs / 10 ^ k)) ('.' :: R) R _ X
+    (intText_toDigits _) (.inr ⟨rfl, hRne, hRdigits⟩) hexp (within_length hs)
+    (fun _ => Limits.within_some.2 (by omega))
 
 /-! ### The main theorem -/
 
-/-- The number printer writes a `number` production denoting an equivalent decimal; the text has
-no exponent part without minus sign, and no more fraction digits than characters. -/
+/-- The number printer writes a `number` production denoting the number printed; the text has no exponent part without minus sign, and no more fraction digits than characters. -/
 theorem JsonNumber.toString_numberText (n : JsonLib.JsonNumber) :
-    ∃ d, NumberText ⟨some 0, some (JsonLib.JsonNumber.toString n).length⟩
-        (JsonLib.JsonNumber.toString n).toList d ∧ Decimal.Equiv d ⟨n.mantissa, n.exponent⟩ := by
+    NumberText ⟨some 0, some (JsonLib.JsonNumber.toString n).length⟩
+      (JsonLib.JsonNumber.toString n).toList n.toDecimal := by
   obtain ⟨m, e⟩ := n
   by_cases hm : m = 0
   · subst hm
@@ -529,10 +523,10 @@ theorem JsonNumber.toString_numberText (n : JsonLib.JsonNumber) :
 /-- The first character of the output is a minus sign or a digit. -/
 theorem JsonNumber.toString_head (n : JsonLib.JsonNumber) :
     ∃ c cs, (JsonLib.JsonNumber.toString n).toList = c :: cs ∧ (c = '-' ∨ IsDigit c) := by
-  obtain ⟨d, h, -⟩ := JsonNumber.toString_numberText n
+  have h := JsonNumber.toString_numberText n
   generalize hcs : (JsonLib.JsonNumber.toString n).toList = cs at h
   cases h with
-  | mk neg int fracPart frac expPart exp hint _ _ _ _ =>
+  | mk neg int fracPart frac expPart exp _ hint _ _ _ _ _ =>
     cases neg with
     | true => exact ⟨'-', _, rfl, .inl rfl⟩
     | false =>
@@ -545,10 +539,10 @@ whitespace and none of `,`, `]`, `}`. -/
 theorem JsonNumber.mem_toString (n : JsonLib.JsonNumber)
     {c : Char} (hc : c ∈ (JsonLib.JsonNumber.toString n).toList) :
     c = '-' ∨ IsDigit c ∨ c = '.' ∨ c = 'e' ∨ c = 'E' ∨ c = '+' := by
-  obtain ⟨d, h, -⟩ := JsonNumber.toString_numberText n
+  have h := JsonNumber.toString_numberText n
   generalize hcs : (JsonLib.JsonNumber.toString n).toList = cs at h hc
   cases h with
-  | mk neg int fracPart frac expPart exp hint hfrac hexp _ _ =>
+  | mk neg int fracPart frac expPart exp _ hint hfrac hexp _ _ _ =>
     simp only [List.mem_append] at hc
     rcases hc with ((hc | hc) | hc) | hc
     · cases neg <;> simp at hc; exact .inl hc

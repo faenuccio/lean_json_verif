@@ -66,7 +66,6 @@ meta import JsonLibVerif.Basic
 meta import JsonLibVerif.Json.Value
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
-import all Init.Data.Nat.ToString
 import all Init.Data.Repr
 
 @[expose] public section
@@ -450,7 +449,7 @@ theorem anyPost_literal {lit tl : List Char} {j : JsonLib.Json} {v : Value}
   exact ⟨lit, w, by simp, hw, hv, hwf⟩
 
 theorem anyPost_number {cs ns rest' : List Char} {r : JsonNumber} (h : cs = ns ++ rest')
-    (hn : NumberText implLimits ns ⟨r.mantissa, r.exponent⟩) :
+    (hn : NumberText implLimits ns r.toDecimal) :
     AnyPost cs (.num r) (skipWs rest') := by
   subst h
   obtain ⟨w, rest'', hw, rfl, hs⟩ := skipWs_split rest'
@@ -881,12 +880,12 @@ theorem anyComp_string {m : Mode} {L : Limits} {t rest₀ : List Char} {r : Stri
   rw [JsonLib.Json.toValue_str, hr hm]
   exact Value.Equiv.string t
 
-/-- The number branch within the limits: `num_complete` gives the exact decimal. -/
+/-- The number branch within the limits: `num_complete` gives the number denoted. -/
 theorem anyComp_number_exact {m : Mode} {L : Limits} {d : Decimal} {rest₀ : List Char}
-    {n : JsonNumber} (h1 : n.mantissa = d.mantissa) (h2 : n.exponent = d.scale) :
+    {n : JsonNumber} (h : n.toDecimal = d) :
     AnyComp m L (.number d) rest₀ (.num n) (skipWs rest₀) := by
   refine fun _ => ⟨rfl, JsonLib.Json.WF_num n, fun _ => ?_⟩
-  rw [JsonLib.Json.toValue_num, h1, h2]
+  rw [JsonLib.Json.toValue_num, h]
   exact Value.Equiv.refl _
 
 /-- The number branch outside the limits: `num_sound` describes a successful run, and the number
@@ -894,7 +893,7 @@ read is the number of the derivation when what follows is delimited (`NumberText
 theorem anyComp_number_sound {m : Mode} {L : Limits} {ns ns' rest₀ r₁ : List Char} {d : Decimal}
     {n : JsonNumber} (hn : NumberText L ns d) (hd : Delimited rest₀)
     (hlim : ¬ NumberText implLimits ns d) (heq : ns ++ rest₀ = ns' ++ r₁)
-    (hn' : NumberText implLimits ns' ⟨n.mantissa, n.exponent⟩) :
+    (hn' : NumberText implLimits ns' n.toDecimal) :
     AnyComp m L (.number d) rest₀ (.num n) (skipWs r₁) := by
   rintro (hok | hdel)
   · exact absurd (hn.weaken hok) hlim
@@ -1052,8 +1051,7 @@ theorem anyCore_complete_aux {m : Mode} {L : Limits} : ∀ {body : List Char} {v
     · have hnum := num_complete hlim hd
       vcgen (errorOnMissingSpec := false) [hnum]
       vc_discharge
-      have h1 := ‹_ ∧ _ = d.mantissa ∧ _ = d.scale›
-      exact anyComp_number_exact h1.2.1 h1.2.2
+      exact anyComp_number_exact ‹_ ∧ _ = d›.2
     · have hnum := num_sound ((c :: ns') ++ rest₀)
       vcgen (errorOnMissingSpec := false) [hnum]
       vc_discharge
@@ -1388,5 +1386,46 @@ theorem parse_equiv_of_strict' {L : Limits} {cs : List Char} {v : Value} {j : Js
 #print axioms parse_sound'
 #print axioms parse_ok_of_isJsonText'
 #print axioms parse_equiv_of_strict'
+
+/-! ### The exact number returned -/
+
+/-- `anyCore` on a number text: the pair of mantissa and exponent returned is the one that
+`numberOfParts` forms from the parts of the text. -/
+theorem anyCore_number {ns rest₀ : List Char} {neg : Bool} {int frac : List Char} {exp : Int}
+    (h : NumberParts implLimits ns neg int frac exp) (hd : Delimited rest₀) :
+    ⦃fun it => rest it = ns ++ rest₀⦄ anyCore
+      ⦃fun j it' => rest it' = skipWs rest₀ ∧ j = .num (numberOfParts neg int frac exp)⦄ := by
+  obtain ⟨c, ns', rfl, hc⟩ := (numberText_iff.mpr ⟨_, _, _, _, h, rfl⟩).head
+  have hcases := number_head_cases hc
+  have hnum := num_exact_complete h hd
+  rw [anyCore.eq_1]
+  vcgen (errorOnMissingSpec := false) [hnum]
+  all_goals (intros; simp_all)
+
+/-- `parse` on a number, with whitespace around it or not: the exact `JsonLib.JsonNumber`. -/
+theorem parse_number' {w₁ ns w₂ : List Char} {neg : Bool} {int frac : List Char} {exp : Int}
+    (hw₁ : Ws w₁) (hw₂ : Ws w₂) (h : NumberParts implLimits ns neg int frac exp) :
+    parse (String.ofList (w₁ ++ ns ++ w₂)) = .ok (.num (numberOfParts neg int frac exp)) := by
+  have hv : ValueText .liberal implLimits ns (.number (Decimal.ofParts neg int frac exp)) :=
+    .number (numberText_iff.mpr ⟨_, _, _, _, h, rfl⟩)
+  have hany := anyCore_number h (Delimited.of_ws hw₂)
+  obtain ⟨c, ns', hns, hc⟩ := (numberText_iff.mpr ⟨_, _, _, _, h, rfl⟩).head
+  have hsk : skipWs ns = ns := by
+    rw [hns]
+    exact skipWs_cons_of_not_ws (number_head_cases hc).2.2.2.2.2.2.2 _
+  have e1 : skipWs (w₁ ++ ns ++ w₂) = ns ++ w₂ := by
+    rw [List.append_assoc, skipWs_append_of_ws hw₁, hv.skipWs_append, hsk]
+  have e2 : skipWs w₂ = [] := skipWs_of_ws hw₂
+  have hspec : ⦃fun it => rest it = (String.ofList (w₁ ++ ns ++ w₂)).toList⦄ JsonLib.Json.Parser.any
+      ⦃fun j it' => (fun (j : JsonLib.Json) (_ : List Char) =>
+        j = .num (numberOfParts neg int frac exp)) j (rest it')⦄ := by
+    rw [String.toList_ofList]
+    unfold JsonLib.Json.Parser.any
+    vcgen [hany]
+    all_goals (simp_all)
+  obtain ⟨j, _, hj, rfl⟩ := run_ok_of_triple (p := JsonLib.Json.Parser.any)
+    (Q := fun (j : JsonLib.Json) (_ : List Char) =>
+      j = .num (numberOfParts neg int frac exp)) hspec
+  exact hj
 
 end Verif
