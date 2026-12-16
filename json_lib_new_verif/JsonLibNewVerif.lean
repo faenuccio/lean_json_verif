@@ -20,6 +20,8 @@ public import JsonLibNewVerif.Position
 public import JsonLibNewVerif.Source
 public import JsonLibNewVerif.Locate
 public import JsonLibNewVerif.Kinds
+public import JsonLibNewVerif.Fields
+public import JsonLibNewVerif.ExampleReader
 public import JsonLibNewVerif.Shape
 public import JsonLibNewVerif.Access
 public import JsonLibNewVerif.Digits

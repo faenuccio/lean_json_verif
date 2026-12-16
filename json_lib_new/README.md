@@ -64,16 +64,33 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   core library; that compiled code agrees with it is trusted.
 * Typed reading: `FromJsonSpec α` says for each type of the library which data are right for which content, and contains
   the proof that the reader returns only these, and returns one wherever there is one. `fromBytes?_ok`,
-  `fromBytes?_exists`, and the same for `fromString?`, say it for a text; `Says.field_ok`, `Says.field_exists` for `field`.
+  `fromBytes?_exists`, and the same for `fromString?`, say it for a text.
+* Readers for structures: what is right for a structure is the conjunction of `MeansField` over its fields. A reader
+  that asks for each field with `field` gets its instance with `Says.field_ok`, `Says.field_exists`; one that goes
+  through the members once (`foldMembers`, `choose`, `fieldAt`) with `Slots` and `Says.fieldAt_ok`,
+  `Says.fieldAt_exists`. `JsonLibNewVerif/ExampleReader.lean` does both for a structure with a required field, a default
+  and an `Option`.
+* Line and column (`position_text`): one plus the number of line feeds before the offset, and one plus the number of
+  characters after the last of them. A carriage return alone ends no line. `position_bytes` says what is counted in any
+  bytes, `position_inside` what happens inside a character.
+* The text of a node (`Says.stands`): it starts at `start`, `source` is this text without white space around it, and
+  `position` is its line and column.
+* Errors of typed reading (`FromJsonErrors α`, for each type of the library): the node is one of the document and the
+  kind is true of it (`Doc.Error.Holds`). The kinds `unknownField`, `unknownConstructor` and `custom` claim nothing; no
+  reader of the library returns them.
+* The path of an error (`Leads.locate_value`, `Leads.locate_name`, `locate_position`): it consists of the names and
+  indices on the way from the root to the node, for a name those of its object; the position is that of the node. For a
+  node reached by `elems?`, `at?`, `get?` or `find?`, `find?` with this path gives the node (`Reached.find?_locate`).
 * The names of an object in a tree are distinct, by the type `Names`, and there are as many values
   (`Json.parseBytes_balanced`, `toJson_balanced`). `Json.get?`, `Json.at?` and `Json.members` return what stands in the
   value of the tree.
 
 ## Not proved
 
-* Readers for structures that go through the members once (`Doc.Node.choose`, `fieldAt`), the shape for deriving.
-* Errors: the kind of a `DecodeError` in general, line and column, the path and position of a `DecodeError`;
-  `source`, `position`.
+* Deriving does not exist yet, so nothing is proved about it.
+* Errors: which of several errors a reader returns. For a node in a member that the option for repeated names drops,
+  `find?` with the path of the error may lead elsewhere or nowhere.
+* That the text of a part lies inside the text of the array or object.
 
 The functions without a theorem are tried on small inputs in `JsonLibNewVerif/Examples.lean`.
 

@@ -1000,10 +1000,11 @@ The specification provides what this design needs (`JsonSpec/Spec/Conformance.le
 
 Done: the machine, the indexer, all accessors, the conversions of numbers, the tree and its accessors, typed
 reading for the types of the library, and for `Doc.parse` and `Json.parse` with all options: conformance, limits, the
-kind of an error, the position where a text is not JSON, the first violation of a limit or option. Then:
+kind of an error, the position where a text is not JSON, the first violation of a limit or option; line and column, the
+text of a node, kind, path and position of a `DecodeError`, and readers for structures written by hand. Then:
 
 1. Writer.
-2. Readers for structures, with deriving; path and position of their errors.
+2. Deriving.
 
 ### 9.5 Risks
 

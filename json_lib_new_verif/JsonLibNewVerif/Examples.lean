@@ -1,12 +1,14 @@
 /-
 # Examples
 
-The functions that have no theorem yet, on small inputs.
+Small inputs, for the functions that have no theorem yet, and for the readers of `ExampleReader.lean`.
 -/
 module
 
 public import JsonLibNew
 public meta import JsonLibNew
+public import JsonLibNewVerif.ExampleReader
+public meta import JsonLibNewVerif.ExampleReader
 
 public meta section
 
@@ -143,5 +145,25 @@ def at? (s : String) (path : Array PathSegment) : Option String := do
 #guard at? "{\"a\":[1,\n {\"b]\" : [\"]\", 2]}]}" #[.name "a", .index 1] = some "{\"b]\" : [\"]\", 2]} 2:2"
 #guard at? "{\"a\":[1,\n {\"b]\" : [\"]\", 2]}]}" #[.name "a", .index 1, .name "b]", .index 0] = some "\"]\" 2:11"
 #guard at? "{\"a\":1}" #[.name "b"] = none
+
+/-! ## The two readers of `ExampleReader.lean` -/
+
+def server (s : ExampleReader.Server) : String := s!"{s.host} {s.port} {s.note}"
+
+/-- The result of both readers, and whether they agree. -/
+def twoWays (s : String) (r : RepeatedNames := .keepLast) : String × Bool :=
+  let show' (x : Except ReadError String) := match x with | .ok t => t | .error e => toString e
+  let x := show' ((fromString? ExampleReader.Server s { repeatedNames := r }).map server)
+  (x, x = show' ((fromString? ExampleReader.FastServer s { repeatedNames := r }).map (server ·.toServer)))
+
+#guard twoWays "{\"host\":\"a\",\"x\":null}" = ("a 80 none", true)
+#guard twoWays "{\"port\":81}" = ("missing field \"host\"", true)
+#guard twoWays "{\"host\":\"a\",\n \"port\":\"b\"}" = ("port: expected number, found string", true)
+#guard twoWays "{\"port\":81,\"host\":\"a\",\"port\":82}" = ("a 82 none", true)
+#guard twoWays "{\"port\":81,\"host\":\"a\",\"port\":82}" .keepFirst = ("a 81 none", true)
+#guard twoWays "{\"port\":81,\"host\":\"a\",\"port\":82}" .keepAll = ("repeated name \"port\"", true)
+#guard twoWays "{\"port\":81,\"host\":\"a\",\"port\":82}" .reject = ("line 1, column 23: repeated name \"port\"", true)
+#guard twoWays "{\"port\":\"b\",\"host\":1}" = ("host: expected string, found number", true)
+#guard twoWays "[]" = ("expected object, found array", true)
 
 end JsonLib.Examples

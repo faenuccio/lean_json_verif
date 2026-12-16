@@ -278,38 +278,22 @@ theorem Says.get?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {name : Stri
     exact key _ 0 0 rfl (fun h0 => absurd rfl h0) he
   · exact h.foldMembers_wrongType hn hk he
 
-/-- The errors of `field` are true: those of `get?`, a missing field, and those of the reader of the value. -/
-theorem Says.field_holds {α : Type} [FromJson α] [FromJsonErrors α] (h : n.Says c) (hn : ∃ k, d.Contains k n)
-    {name : String} {z : Option Nat} (he : n.field α name z = .error e) : e.Holds := by
+/-- If `get?` finds no member, the error `missingField` is true. -/
+theorem Says.missing_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {name : String} (hg : n.get? name = .ok none) :
+    Error.Holds (d := d) ⟨n, .missingField name⟩ := by
+  have hk : n.code = kObject := by
+    apply Classical.byContradiction; intro hk
+    rw [Node.get?, Node.foldMembers, ite_eq_right hk] at hg; cases hg
+  obtain ⟨cs, rfl⟩ := h.isObject hk
   have ha := h.get? name
-  cases hg : n.get? name with
-  | error e' => unfold Node.field at he; rw [hg] at he; cases he; exact h.get?_holds hn hg
-  | ok m =>
-    rw [hg] at ha
-    have hk : n.code = kObject := by
-      apply Classical.byContradiction; intro hk
-      rw [Node.get?, Node.foldMembers, ite_eq_right hk] at hg; cases hg
-    obtain ⟨cs, rfl⟩ := h.isObject hk
-    obtain ⟨ms, hms, _, _⟩ := h.allMembers?
-    cases m with
-    | none =>
-      rw [field_none hg] at he
-      split at he
-      · cases he
-      · cases he
-        refine ⟨⟨cs, h, ?_⟩, hn⟩
-        have := Doc.Answers.none ha
-        simp only [Doc.step, Doc.select] at this
-        generalize d.named name cs = l at this
-        cases l with
-        | nil => rfl
-        | cons x l => split at this <;> first | simp at this | (split at this <;> simp at this)
-    | some m =>
-      obtain ⟨c', _, hm⟩ := Doc.Answers.some ha
-      rw [field_some hg] at he
-      obtain ⟨v, hv, rfl, _⟩ := get?_member hms hg
-      obtain ⟨k, hn⟩ := hn
-      exact FromJsonErrors.read_error hm ⟨_, hn.value hms hv⟩ he
+  rw [hg] at ha
+  refine ⟨⟨cs, h, ?_⟩, hn⟩
+  have := Doc.Answers.none ha
+  simp only [Doc.step, Doc.select] at this
+  generalize d.named name cs = l at this
+  cases l with
+  | nil => rfl
+  | cons x l => split at this <;> first | simp at this | (split at this <;> simp at this)
 
 /-! ## Trees -/
 
