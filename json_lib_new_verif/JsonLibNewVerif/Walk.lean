@@ -550,7 +550,7 @@ theorem Contains.index {c : Content} (hc : d.root.Says c) {k : Nat} {m : d.Node}
 theorem contains_entry {c : Content} (hc : d.root.Says c) :
     d.index.size = 2 * (nodesOf 0 c).length ∧
     ∀ i (h : i < (nodesOf 0 c).length), d.Contains (nodesOf 0 c)[i].1 ⟨2 * i⟩ := by
-  obtain ⟨T, c', hT, hj, he⟩ := index_describes d.small d.valid
+  obtain ⟨T, c', hT, hj, he⟩ := index_describes d.small d.indexed
   cases hc.unique (d.root_says.2 ⟨T, hT, hj⟩)
   have key := entry_induction (T := T) (t := d.index)
     (P := fun p l c => ∀ k, d.Contains k ⟨p⟩ → l = 2 * (nodesOf k c).length ∧

@@ -535,7 +535,7 @@ end Doc.Node
 /-- Every node of a document says something: it is a value or the name of a member. -/
 theorem Doc.Contains.says {d : Doc} {k : Nat} {m : d.Node} (h : d.Contains k m) :
     (∃ c, m.Says c) ∨ ∃ us, m.SaysString us := by
-  obtain ⟨T, c, hT, hj, he⟩ := index_describes d.small d.valid
+  obtain ⟨T, c, hT, hj, he⟩ := index_describes d.small d.indexed
   obtain ⟨i, hi, e, _⟩ := h.index (d.root_says.2 ⟨T, hT, hj⟩)
   have := (walk_lists he (by rw [List.drop_zero]; exact List.prefix_refl _) 0).2 i hi
   rw [Nat.zero_add, ← e] at this
@@ -563,6 +563,6 @@ theorem Doc.Contains.start_lt {d : Doc} {k k' : Nat} {m m' : d.Node} (h : d.Cont
   obtain ⟨i', h2, h3⟩ := h'.lt
   unfold Node.start
   rw [h1, h2] at hlt ⊢
-  exact index_ordered d.small d.valid h3 (by omega)
+  exact index_ordered d.small d.indexed h3 (by omega)
 
 end JsonLib

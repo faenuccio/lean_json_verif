@@ -423,18 +423,24 @@ theorem Says.code {n : d.Node} {c : Content} (h : n.Says c) : n.code = codeOf c 
 
 end Node
 
+/-- The index is that of the fast indexer, also if the machine has written it. -/
+theorem indexed (d : Doc) : Internal.index d.bytes = some d.index := by
+  rcases d.valid with h | h
+  · exact h
+  · rw [index_eq d.small, h]; rfl
+
 /-- The root says what the text says. -/
 theorem root_says (d : Doc) {c : Content} : d.root.Says c ↔ JsonBytes d.bytes.data.toList c := by
   have key : ∀ {c}, JsonBytes d.bytes.data.toList c → d.root.Says c := by
     rintro c ⟨T, hT, hc⟩
-    exact ⟨T, hT, _, List.prefix_refl _, index_entry d.small d.valid hT hc⟩
+    exact ⟨T, hT, _, List.prefix_refl _, index_entry d.small d.indexed hT hc⟩
   refine ⟨fun h => ?_, key⟩
-  obtain ⟨T, c', hT, hc, _⟩ := index_describes d.small d.valid
+  obtain ⟨T, c', hT, hc, _⟩ := index_describes d.small d.indexed
   cases h.unique (key ⟨T, hT, hc⟩)
   exact ⟨T, hT, hc⟩
 
 theorem exists_root_says (d : Doc) : ∃ c, d.root.Says c :=
-  let ⟨T, c, hT, hc, _⟩ := index_describes d.small d.valid
+  let ⟨T, c, hT, hc, _⟩ := index_describes d.small d.indexed
   ⟨c, d.root_says.2 ⟨T, hT, hc⟩⟩
 
 /-! ## Accessors -/
