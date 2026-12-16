@@ -12,6 +12,7 @@ import datetime
 import fnmatch
 import json
 import os
+import signal
 import statistics
 
 from . import machine
@@ -139,6 +140,7 @@ def cores(arguments):
     environment = {"libraries": {name: built(name) for name in everyone}, "machine": machine.describe(processors()[0]), "rounds": arguments.rounds,
                    "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}  # fmt: skip
     unsupported = set()
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # as Ctrl-C: keep what was measured
     try:
         for number in range(arguments.rounds):
             for way in ways:

@@ -508,7 +508,8 @@ fn measure_memory(name: &str, documents: &[&[u8]], schema: &str, pointer: &str) 
 /// the documents are shared out among them. Wall time and processor time from the moment when all are ready.
 fn together(task: &str, documents: &[&[u8]], common: &[Value], lines: bool, shared: bool, count: usize, threads: usize, calls: u64) -> Result<(f64, f64), Failure> {
     let ready = Barrier::new(threads + 1);
-    let (ready, n) = (&ready, documents.len());
+    let go = Barrier::new(threads + 1);
+    let (ready, go, n) = (&ready, &go, documents.len());
     std::thread::scope(|scope| {
         let running: Vec<_> = (0..threads)
             .map(|i| {
@@ -519,6 +520,7 @@ fn together(task: &str, documents: &[&[u8]], common: &[Value], lines: bool, shar
                     let trees = matches!(task, "use" | "write");
                     let mine = if trees && !shared { texts.iter().map(|text| parse(text)).collect::<Result<Vec<_>, _>>() } else { Ok(vec![]) };
                     ready.wait();
+                    go.wait();
                     let mine = mine.map_err(|error| error.to_string())?;
                     let used = if shared { common } else { &mine[..] };
                     for _ in 0..calls {
@@ -538,7 +540,9 @@ fn together(task: &str, documents: &[&[u8]], common: &[Value], lines: bool, shar
             })
             .collect();
         ready.wait();
+        // Before they go: this thread may have to wait for a processor afterwards.
         let (cpu, start) = (processor_time(), Instant::now());
+        go.wait();
         for thread in running {
             thread.join().map_err(|_| "a thread failed")??;
         }
