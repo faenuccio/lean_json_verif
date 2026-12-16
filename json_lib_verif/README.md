@@ -6,6 +6,9 @@ specification `JsonSpec` ([`../json_spec`](../json_spec/README.md)), which forma
 
 ## What is proved: `JsonLib` conforms to RFC 8259
 
+[`ChallengeLib.lean`](ChallengeLib.lean) states the main theorems in one short file, without their proofs (`sorry`
+stands there on purpose).
+
 `JsonLib.Json.parse` is a JSON parser in the sense of §9 of the RFC (Request for Comments), and
 `JsonLib.Json.compress` a JSON generator in the sense of §10. This is proved, with the following declaration of the
 choices that the RFC leaves to software (`implDeclaration`, in
@@ -53,13 +56,20 @@ definitions use, `Decimal.normalize`, belongs to the checker of the specificatio
 ## How to check it
 
 ```
+bash scripts/check_library.sh
+```
+
+in this directory checks with `lake comparator` that the package proves exactly the statements of `ChallengeLib.lean`,
+with only the axioms `propext`, `Classical.choice` and `Quot.sound`, and has the kernel check the proofs again. It
+needs Linux with `bubblewrap`, and works on a temporary copy.
+
+```
 lake build
 ```
 
-in this directory builds `JsonSpec` and `JsonLib`, Batteries and every module of this package, and so has Lean check all
-proofs. The theorems depend only on the axioms `propext`, `Classical.choice` and `Quot.sound`, which
-`#print axioms Verif.parse_conforms` shows for one of them. No module that is built contains `sorry`, and
-`native_decide` is not used. (The corpus theorems of `JsonSpec` are built in `json_spec`.)
+in this directory builds `JsonSpec` and `JsonLib`, Batteries and every module of this package, and so has Lean check
+all proofs. No module that is built contains `sorry`, and `native_decide` is not used. (The corpus theorems of
+`JsonSpec` are built in `json_spec`.)
 
 ## The theorems about values
 

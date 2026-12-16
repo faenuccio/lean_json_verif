@@ -6,27 +6,32 @@ A JSON library for Lean 4, `JsonLib`, together with its formal verification agai
 
 ## What is proved
 
-* *About the library.* The parser and the compact printer of `JsonLib` conform to the RFC, with the choices that the RFC
-  leaves to software stated in a declaration: [`json_lib_verif/README.md`](json_lib_verif/README.md).
+* *About the library.* The parser and the compact printer of `JsonLib` conform to the RFC, with the choices that the
+  RFC leaves to software stated in a declaration:
+  [`json_lib_verif/ChallengeLib.lean`](json_lib_verif/ChallengeLib.lean) states the theorems, and
+  [`json_lib_verif/README.md`](json_lib_verif/README.md) explains them.
 * *About the specification.* Every JSON text says exactly one thing, the checker is right, conforming parsers agree, and
   more: [`json_spec/ChallengeSpec.lean`](json_spec/ChallengeSpec.lean) states the main theorems in one short file.
 
 ## What has to be trusted
 
 That the definitions of the specification, in [`json_spec/JsonSpec/Spec/`](json_spec/JsonSpec/Spec), say what the RFC
-says. One file is to be compared with it,
-[`Rfc8259.lean`](json_spec/JsonSpec/Spec/Rfc8259.lean). For the library there are in addition
-[the definitions in which its theorems are stated](json_lib_verif/README.md#what-has-to-be-trusted). The proofs need not be read.
+says. One file is to be compared with it, [`Rfc8259.lean`](json_spec/JsonSpec/Spec/Rfc8259.lean). For the library
+there are in addition [the definitions in which its theorems are
+stated](json_lib_verif/README.md#what-has-to-be-trusted). The proofs need not be read.
 
 ## How to check it
 
 ```
-cd json_lib_verif && lake build
+(cd json_spec && lake comparator)
+bash json_lib_verif/scripts/check_library.sh
 ```
 
-has Lean check the proofs about the library and those about the specification on which they rest. `lake build` in
-`json_spec` checks the proofs about the specification, and the specification against a standard test suite. Run `lake`
-inside a package directory: there is no Lake configuration at the root.
+The first command checks the theorems about the specification, the second those about the library: that exactly the
+statements in the two files above are proved, with no axioms but the three standard ones of Lean. Both need Linux with
+`bubblewrap`. CI (continuous integration) runs them on every change. Without `bubblewrap`, `lake build` in `json_spec`
+or `json_lib_verif` has Lean check all proofs, but does not compare them with these files. Run `lake` inside a package
+directory: there is no Lake configuration at the root.
 
 ## Four packages
 

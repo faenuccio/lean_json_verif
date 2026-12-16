@@ -65,6 +65,15 @@ also without theorems, which no definition of the specification uses
 ## How to check it
 
 ```
+lake comparator
+```
+
+in this directory checks that the package proves exactly the statements of `ChallengeSpec.lean`, with only the three
+axioms named above, and has the kernel check the proofs again. It takes less than a minute on a machine with twenty
+threads, and needs Linux with `bubblewrap` installed, since it builds the package in a sandbox. Its author asks for a
+fresh copy, in which nothing has been built. What it cannot check is whether the definitions are right.
+
+```
 lake build
 ```
 
