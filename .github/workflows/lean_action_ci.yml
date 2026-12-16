@@ -64,3 +64,31 @@ jobs:
         with:
           lake-package-directory: json_lib_verif
           build-args: "--wfail"
+
+  # The fuzzer: `lake build` in json_lib_fuzz/ builds the Lean server (with the base, the
+  # specification, the one module of the verification package that it imports, and Batteries), then
+  # pytest compares the library with the reference checker. It needs no theorem, so it does not wait
+  # for the job verif. The actions are pinned to commits.
+  fuzz:
+    needs: base
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: json_lib_fuzz
+          build-args: "--wfail"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.0"
+          python-version: "3.13"
+          working-directory: json_lib_fuzz
+      # The seed is fixed, so a failure is reproduced by the same command, without `env`. Where `CI`
+      # or `GITHUB_ACTIONS` is set, Hypothesis takes its own profile, which ignores the seed.
+      #
+      # About 1,250 tests are reported as skipped. That is intended: they are the properties of
+      # accepted texts, on the seeds and corpus files that the parser rejects.
+      - name: Property tests, the seeds and the corpus
+        working-directory: json_lib_fuzz
+        run: env -u CI -u GITHUB_ACTIONS uv run --locked pytest -rs --examples 1000 --hypothesis-seed=0
