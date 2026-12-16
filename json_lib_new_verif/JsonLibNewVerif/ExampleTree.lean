@@ -24,6 +24,16 @@ def text (j : Option Json) : String := j.elim "none" (·.write)
 #guard ([1, "a", true, 2.5, (-3 : Int)] : List Json).map Json.write = ["1", "\"a\"", "true", "2.5", "-3"]
 #guard [(0 : JsonNumber), -0, 1200, 1.50, -0.001].map toString = ["0", "0", "1200", "1.5", "-0.001"]
 
+/-! ## The order of numbers -/
+
+#guard [(1 : JsonNumber), -2, 1.5, 0, 1e1000000000000, -1e-1000000000000, 1e-1000000000000, -1e1000000000000].mergeSort (· ≤ ·) =
+  [-1e1000000000000, -2, -1e-1000000000000, 0, 1e-1000000000000, 1, 1.5, 1e1000000000000]
+-- The same as the order of the fractions, for numbers that are close to each other.
+#guard
+  let ns : List JsonNumber := [0, 1, 9, 10, 99, 100, 101, 1024, 12345].flatMap fun c => [-3, -1, 0, 2, 3].flatMap fun x =>
+    [.make false c x, .make true c x]
+  ns.all fun m => ns.all fun n => compare m n == if m.toRat < n.toRat then .lt else if m.toRat = n.toRat then .eq else .gt
+
 /-! ## Changing a tree -/
 
 #guard (Json.mkObj [("a", 1), ("b", 2), ("a", 3), ("c", 4), ("b", 5)]).write = "{\"a\":3,\"b\":5,\"c\":4}"

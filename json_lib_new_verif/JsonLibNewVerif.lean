@@ -39,5 +39,6 @@ public import JsonLibNewVerif.FromTree
 public import JsonLibNewVerif.TreeMap
 public import JsonLibNewVerif.Canonical
 public import JsonLibNewVerif.Edit
+public import JsonLibNewVerif.Compare
 public import JsonLibNewVerif.Examples
 public import JsonLibNewVerif.ExampleTree

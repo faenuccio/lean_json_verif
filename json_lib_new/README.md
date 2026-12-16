@@ -20,6 +20,7 @@ open JsonLib
 | `Doc` | `Doc.parse` and the accessors: values are read from text and index when they are asked for |
 | `Internal.Text`, `Internal.Digits` | strings and numbers from the text |
 | `Number` | `JsonNumber` and its conversions |
+| `Compare` | the order of `JsonNumber` |
 | `Json` | the tree and `Json.parse` |
 | `Edit` | building and changing a tree: `mkObj`, `find?`, `set`, `erase`, `modify` |
 | `Literals` | number literals, coercions to `Json`, and `json%` |
@@ -69,6 +70,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   integer, or a natural number, and needs no more zeros than the limit, if there is one; otherwise the error says
   which of the two failed. `make` and `ofInt` give the number meant.
 * Conversions of a `JsonNumber`: `toInt?`, `toNat?`, `toRat`, the forms with a limit, `toUInt64?`, `toInt64?`.
+* The order of `JsonNumber` is that of the numbers (`compare_lt`, `compare_eq`, `compare_gt`, `lt_iff`, `le_iff`), so it is
+  total, and only equal numbers compare as equal (`Std.TransOrd`, `Std.LawfulEqOrd`).
 * `toFloat` and `float?`: the result is the number rounded to the nearest float, with two nearest the even one, and an
   infinity beyond the range (`toFloat_rounds`, `toFloat_overflow`). The theorem is about the model of `Float` in Lean's
   core library; that compiled code agrees with it is trusted. The reader of `Float` also takes the strings `"Infinity"`,

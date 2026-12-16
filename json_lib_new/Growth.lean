@@ -156,6 +156,8 @@ def others : List Case :=
    case "modify and find?, long path"
      (fun n => (treeOf ("".pushn '[' n ++ "0" ++ "".pushn ']' n), Array.replicate n (PathSegment.index 0)))
      fun (j, path) => (j.modify path fun _ => .null).elim 0 fun j => (j.find? path).isSome.toNat,
+   case "compare, long numbers" (fun n => (treeOf ("".pushn '7' n), treeOf ("".pushn '7' n ++ "1e-1")))
+     fun | (.num x, .num y) => if x < y then 1 else 2 | _ => 0,
    case "long number" (fun n => "0." ++ "".pushn '7' n ++ "e5") fun s => (treeOf s).write.utf8ByteSize]
 
 def cases : List Case := parsing ++ trees ++ documents ++ others
