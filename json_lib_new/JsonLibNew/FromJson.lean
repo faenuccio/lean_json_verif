@@ -3,7 +3,7 @@
 
 A reader goes from a node to a datum; there is no tree. For a structure the members are gone through once:
 the entry of the value of each field is kept (`Doc.Node.choose` decides between repeated names), and then
-the fields are decoded with `Doc.Node.fieldAt`. This is the shape that deriving is to generate.
+the fields are decoded with `Doc.Node.fieldAt`. This is what deriving generates (`Deriving.lean`).
 -/
 module
 
@@ -33,10 +33,11 @@ variable {d : Doc}
     | none => n.fail (.missingField name)
   else FromJson.read (d := d) ⟨p⟩ z
 
-/-- Decode a field, for readers written by hand. Each call goes through the members. -/
-def field (n : d.Node) (α : Type) [FromJson α] (name : String) : d.Decode α := fun z =>
+/-- Decode a field, for readers written by hand. If it is absent, `default?` is taken, or else `FromJson.onMissing`. Each
+call goes through the members. -/
+def field (n : d.Node) (α : Type) [FromJson α] (name : String) (default? : Option α := none) : d.Decode α := fun z =>
   match n.get? name with
-  | .ok m => n.fieldAt α name (m.elim 0 (·.entry)) (maxZeros := z)
+  | .ok m => n.fieldAt α name (m.elim 0 (·.entry)) (default?.or FromJson.onMissing) z
   | .error e => .error e
 
 /-- Decode the elements of an array. -/
