@@ -12,6 +12,7 @@ public import JsonLibNew.Types
 public import JsonLibNew.Options
 public import JsonLibNew.Errors
 public import JsonLibNew.Doc
+public import JsonLibNew.Reader
 public import JsonLibNew.Json
 public import JsonLibNew.Edit
 public import JsonLibNew.Equal

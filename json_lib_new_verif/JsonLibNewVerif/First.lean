@@ -72,7 +72,7 @@ theorem Contains.start_le {k k' : Nat} {m m' : d.Node} (h : d.Contains k m) (h' 
   unfold Node.start
   rw [h1, h2] at hle ⊢
   rcases Nat.lt_or_eq_of_le (show i ≤ i' by omega) with hlt | rfl
-  · exact Nat.le_of_lt (index_ordered d.small d.valid h3 hlt)
+  · exact Nat.le_of_lt (index_ordered d.small d.indexed h3 hlt)
   · exact Nat.le_refl _
 
 theorem item_kind {T : List Char} {m : d.Node} {x : Item} (h : ItemAt T d.index m.entry x) :
@@ -142,7 +142,7 @@ theorem deep?_first {n : Nat} : match deep? d.index n 0 [] 0 with
     | some p => d.TooDeep n ⟨p⟩ ∧ ∀ m, d.TooDeep n m → p ≤ m.entry
     | none => ∀ m, ¬ d.TooDeep n m := by
   obtain ⟨c, hc⟩ := d.exists_root_says
-  obtain ⟨T, c', hT, hj, he⟩ := index_describes d.small d.valid
+  obtain ⟨T, c', hT, hj, he⟩ := index_describes d.small d.indexed
   cases hc.unique (d.root_says.2 ⟨T, hT, hj⟩)
   obtain ⟨hlen, hcon⟩ := contains_entry hc
   have hd := (deep?_walk (t := d.index) (n := n) he (by simp) [] (by simp)).2
@@ -214,7 +214,7 @@ theorem longString?_first {n : Nat} : match longString? d.bytes d.index n 0 with
     | some p => d.TooLong n ⟨p⟩ ∧ ∀ m, d.TooLong n m → p ≤ m.entry
     | none => ∀ m, ¬ d.TooLong n m := by
   obtain ⟨c, hc⟩ := d.exists_root_says
-  obtain ⟨T, c', hT, hj, he⟩ := index_describes d.small d.valid
+  obtain ⟨T, c', hT, hj, he⟩ := index_describes d.small d.indexed
   cases hc.unique (d.root_says.2 ⟨T, hT, hj⟩)
   obtain ⟨hlen, hcon⟩ := contains_entry hc
   have hls := (walk_lists (t := d.index) he (by simp) 0).2
@@ -392,7 +392,7 @@ theorem longNumber?_first {n : Nat} : match longNumber? d.bytes n 0 0 false with
   · next i hi =>
     obtain ⟨hlt, hd⟩ := longNumber?_digit _ (Nat.le_refl _) hi
     constructor
-    · obtain ⟨T, c', hT, _, _⟩ := index_describes d.small d.valid
+    · obtain ⟨T, c', hT, _, _⟩ := index_describes d.small d.indexed
       have hlt' : i < (utf8String T).length := by rw [hT, Array.length_toList]; exact hlt
       obtain ⟨A, x, B, rfl, h1, h2⟩ := char_at hlt'
       exact ⟨A, x, B, hT, digit_start hT hlt hd h1 h2, (key hT).2 ⟨i, hi, h2⟩⟩
@@ -956,7 +956,7 @@ theorem refusedAt_first {o : ReadOptions} {h : Nat} {n : d.Node} (hn : d.Contain
 /-- The search for what the options refuse finds the first place. -/
 theorem refused?_first {o : ReadOptions} : IsFirst (d.RefusedAt o) (refused? d.bytes o d.index 0 none) := by
   obtain ⟨c, hc⟩ := d.exists_root_says
-  obtain ⟨T, c', hT, hj, he⟩ := index_describes d.small d.valid
+  obtain ⟨T, c', hT, hj, he⟩ := index_describes d.small d.indexed
   cases hc.unique (d.root_says.2 ⟨T, hT, hj⟩)
   obtain ⟨hlen, hcon⟩ := contains_entry hc
   have hls := (walk_lists (t := d.index) he (by simp) 0).2
@@ -1005,7 +1005,7 @@ theorem parse_accepting {a : ByteArray} {o : ReadOptions} {t : Array Nat} (hs : 
     fun _ _ _ _ _ h => (nomatch h), fun _ _ _ h => (nomatch h)⟩, ht⟩
   obtain ⟨_, h1, h2, _⟩ := parse_says hd
   refine ⟨d, hd, h1, ?_, h2⟩
-  have := d.valid
+  have := d.indexed
   rw [h1, hb, h] at this
   exact (Option.some.inj this).symm
 
@@ -1078,7 +1078,7 @@ theorem parse_refused_first {a : ByteArray} {o : ReadOptions} {e : ParseError} (
   · exact absurd h1 (hd e')
   · rw [h] at h1; cases h1
   · obtain ⟨_, hb, hp, _⟩ := Doc.parse_says h1
-    obtain ⟨d', h6, h7, h8, h9⟩ := Doc.parse_accepting (a := a) (o := o) (hb ▸ d.small) (hb ▸ d.valid)
+    obtain ⟨d', h6, h7, h8, h9⟩ := Doc.parse_accepting (a := a) (o := o) (hb ▸ d.small) (hb ▸ d.indexed)
     obtain ⟨e', he'⟩ := (h2.toJson_error).2 (by rw [(Doc.parse_says h1).1]; exact h3)
     have he : e = ⟨p, k⟩ := by rw [h] at h4; exact Except.error.inj h4
     unfold parseBytes at h

@@ -260,7 +260,7 @@ theorem accepted_iff {o : ReadOptions} {a : ByteArray} {T : List Char} {c : Cont
     rw [(key h1.1 h2).2 ⟨⟨h.depth, h.number, h.string⟩, h'⟩] at h3; cases h3
   | @ok d h1 h2 hb ho hp =>
     refine ⟨fun _ => ?_, fun _ => ⟨d, rfl⟩⟩
-    obtain ⟨⟨h3, h4, h5⟩, h6⟩ := (key h1.1 (hb ▸ d.valid)).1 h2
+    obtain ⟨⟨h3, h4, h5⟩, h6⟩ := (key h1.1 (hb ▸ d.indexed)).1 h2
     exact ⟨⟨hl ▸ sizeOk_iff.1 h1, h3, h4, h5⟩, h6⟩
 
 /-- A document has been read from a JSON text, and says what this text says. -/
@@ -526,7 +526,7 @@ theorem parseBytes_cases (a : ByteArray) (o : ReadOptions) :
       have hv := hc.toJson_error.1 ⟨e, he⟩
       rw [(Doc.parse_says h).1] at hv
       obtain ⟨T, hT, hj⟩ := d.root_says.1 hc
-      have hE := index_entry d.small d.valid hT hj
+      have hE := index_entry d.small d.indexed hT hj
       refine .inr (.inr ?_)
       split
       · next i k hr =>

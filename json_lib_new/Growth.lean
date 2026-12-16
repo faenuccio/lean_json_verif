@@ -125,6 +125,19 @@ def documents : List Case := texts.flatMap fun (t, text) =>
    node "locate the last entry" fun d =>
      errorSize (Doc.Error.locate (d := d) ⟨⟨d.index.size - 2⟩, .loneSurrogate⟩)]
 
+/-- The bytes in pieces of `n` bytes. -/
+def cut (n : Nat) (a : ByteArray) : List ByteArray :=
+  (List.range ((a.size + n - 1) / n)).map fun i => a.extract (n * i) (n * i + n)
+
+/-- For each text: reading it in small pieces, also with an error at the end of the last one. -/
+def pieces : List Case := texts.flatMap fun (t, text) =>
+  let read (name : String) (n : Nat) (o : ReadOptions) (spoil : String → ByteArray := String.toUTF8) : Case :=
+    case s!"Reader, {name}: {t}" (fun k => cut n (spoil (text k))) fun ps =>
+      match Reader.read ps o with | .ok d => d.index.size | .error e => parseErrorSize e
+  [read "one byte at a time" 1 {},
+   read "100 bytes at a time, skipBom and maxBytes" 100 { skipBom := true, limits := { maxBytes := some (10 ^ 9) } }] ++
+  faults.map fun (f, spoil) => read s!"10 bytes at a time, {f}" 10 {} spoil
+
 /-- Functions with inputs of their own. -/
 def others : List Case :=
   let typed (name : String) (α : Type) [FromJson α] (f : α → Nat) (text : Nat → String) : Case :=
@@ -160,7 +173,7 @@ def others : List Case :=
      fun | (.num x, .num y) => if x < y then 1 else 2 | _ => 0,
    case "long number" (fun n => "0." ++ "".pushn '7' n ++ "e5") fun s => (treeOf s).write.utf8ByteSize]
 
-def cases : List Case := parsing ++ trees ++ documents ++ others
+def cases : List Case := parsing ++ trees ++ documents ++ pieces ++ others
 
 /-! ## Measuring -/
 

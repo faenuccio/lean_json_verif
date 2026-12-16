@@ -30,7 +30,9 @@ structure Doc where
   /-- The number of bytes before `bytes` in the input: 3 if a byte order mark was skipped, or 0. -/
   offset : Nat
   small : bytes.size < USize.size
-  valid : Internal.index bytes = some index
+  /-- The index is that of the text: from the fast indexer, or from the machine if the text arrived in pieces (`Reader`).
+  Both compute the same (`index_eq` in `JsonLibNewVerif`). -/
+  valid : Internal.index bytes = some index ∨ Internal.run bytes 0 .init = .ok index
 
 /-- A value or a name inside `d`: the position of its entry in the index. At run time a number. -/
 structure Doc.Node (d : Doc) where
@@ -244,7 +246,7 @@ where
       | some t =>
         match objection? a o t with
         | some (i, k) => .error ⟨position a offset i, k⟩
-        | none => .ok ⟨a, t, o, offset, small, valid⟩
+        | none => .ok ⟨a, t, o, offset, small, .inl valid⟩
     else .error ⟨⟨0, 1, 1⟩, .overLimit .bytes (USize.size - 1)⟩
 
 /-- Check a JSON text and index it. By default every JSON text is accepted. A text that is not JSON is always reported
