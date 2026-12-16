@@ -25,18 +25,26 @@ The bytes are embedded as a list of numerals, such as `[0x5B, 0x5D]`, so the the
 is in the file, whether or not it is valid UTF-8. The docstring of the theorem shows the text, if there is
 one.
 
-Two summary declarations are generated as well: `JsonSpec.Tests.corpus` (and `strictCorpus`) list
-`(file name, bytes, expected)` for every tested file, and the theorems `JsonSpec.Tests.all_cases`
-(and `all_cases_strict`) state that the expectation holds for every entry of the list, each
-proved by a single `decide` through the decidability instances of `JsonSpec.Proofs.Bytes`.
-
-The proof term is a parameter of the command; the part modules supply `by decide`, which
+The proof term is a parameter of the command; `Corpus.lean` supplies `by decide +kernel`, which
 evaluates the checker `JsonSpec.checkBytes`, or `JsonSpec.evaluateBytes`, in the kernel; they are sound
 and complete by `JsonSpec.checkBytes_iff` and `JsonSpec.evaluateBytes_iff`.
+
+**Files with a proof of their own.** After the general proof, lines `| "<file>" := <proof>` give other proofs for single
+files. A file that is too long to be written out as a list of numerals gets a line
+`| "<file>" = <bytes> := <proof>`, where `<bytes>` is a shorter expression for its content, such as
+`List.replicate 100000 0x5B`. The theorem is then about this expression. That its value is the content of the
+file is checked by the command, which computes it with compiled code and compares the two; the kernel does not see the
+file. For the other files, too, it is the command and not the kernel that reads the file and writes the numerals.
+
+Two summary declarations are generated as well: `JsonSpec.Tests.corpus` (and `strictCorpus`) list
+`(file name, bytes, expected)` for every tested file, and the theorems `JsonSpec.Tests.all_cases`
+(and `all_cases_strict`) state that the expectation holds for every entry of the list. They are put together from the
+theorems of the single files, so that nothing is evaluated twice.
 -/
 module
 
-public meta import Lean
+public meta import Lean.Elab.Command
+public meta import Lean.Elab.Eval
 public import JsonSpec.Proofs.Bytes
 public meta import JsonSpec.Tests.Expected
 
@@ -45,19 +53,6 @@ public meta section
 open Lean Elab Command
 
 namespace JsonSpec.Tests
-
-/-- One test file to be turned into a theorem. -/
-structure Case where
-  /-- The file name, with its extension. -/
-  fileName : String
-  /-- The declaration name of the theorem (without the `_strict` suffix). -/
-  declName : Name
-  /-- The content of the file. -/
-  bytes : ByteArray
-  /-- Whether the bytes are expected to be a JSON text. -/
-  valid : Bool
-  /-- Whether the bytes are expected to have a value in the strict reading, when tested. -/
-  strict : Option Bool
 
 /-- The declaration name of the theorem for a test file: `JsonSpec.Tests.<stem>`, where the stem
 (the file name without `.json`) is taken verbatim as one atomic component. Stems made of letters,
@@ -91,29 +86,13 @@ def strictStatement (lit : TSyntax `term) (expected : Bool) : CommandElabM (TSyn
   if expected then `(∃ v, JsonSpec.StrictBytes $lit v)
   else `(¬ ∃ v, JsonSpec.StrictBytes $lit v)
 
-/-- The largest file for which a theorem is generated. The statements are proved by `decide`,
-which evaluates `JsonSpec.checkBytes` in the kernel; the cost grows with the length of the file, and
-the two files of `tooLargeFiles` are far beyond what the kernel can reduce in reasonable time and
-memory. Every other file of the corpus is well under this bound. -/
-def maxDecidableBytes : Nat := 10000
-
-/-- The files that are skipped because they are larger than `maxDecidableBytes`: a hundred thousand and a
-quarter of a million bytes of unbalanced brackets. Any other file beyond the bound produces a warning, and
-so does an entry of this list that is absent from the corpus or not beyond the bound. -/
-def tooLargeFiles : List String :=
-  ["n_structure_100000_opening_arrays.json", "n_structure_open_array_object.json"]
+/-- The longest file whose bytes are written out as a list of numerals. A longer one has to be given by an
+expression (see the file header). -/
+def maxLiteralBytes : Nat := 10000
 
 /-- The files of the corpus directory that are not tests. Anything else whose name does not end in
 `.json` produces a warning, so that no test file is overlooked because of its name. -/
 def otherFiles : List String := ["LICENSE", "SOURCE.txt"]
-
-/-- Files whose theorems need exceptional resources. `i_structure_500_nested_arrays.json`, five
-hundred nested arrays, makes `decide` evaluate the checker to depth five hundred in the kernel,
-which takes 16.5 GB of memory and four and a half minutes on sixteen cores — beyond the memory of
-the runners of GitHub Actions, whereas every other file of the corpus is cheap. The parts
-(`json_spec_tests part k of n …`) skip these files; `json_spec_tests heavy …` generates their
-theorems alone, in `Deep.lean`, which is built on demand. -/
-def heavyFiles : List String := ["i_structure_500_nested_arrays.json"]
 
 /-- A string literal carrying exactly `s`. -/
 def strLit (s : String) : TSyntax `term := ⟨Syntax.mkStrLit s⟩
@@ -128,43 +107,46 @@ def bytesLit (bytes : ByteArray) : CommandElabM (TSyntax `term) :=
   let elems := bytes.data.map byteLit
   `([$elems,*])
 
-/-- The docstring of the theorem of a file: what the file contains, in readable form. -/
-def Case.doc (c : Case) : String :=
-  match String.fromUTF8? c.bytes with
-  | some text => s!"`{c.fileName}`, with the text {text.quote}."
-  | none => s!"`{c.fileName}`, whose bytes are not valid UTF-8."
+/-- The value of an expression for the content of a file, computed by compiled code. -/
+unsafe def evalBytesUnsafe (e : TSyntax `term) : CommandElabM (List UInt8) :=
+  liftTermElabM <| Term.evalTerm (List UInt8) (mkApp (mkConst ``List [0]) (mkConst ``UInt8)) e
+
+@[implemented_by evalBytesUnsafe]
+opaque evalBytes (e : TSyntax `term) : CommandElabM (List UInt8)
+
+/-- A line of the command about a single file: an expression for its bytes, or none, if they are to be
+written out; the proof; and the proof for the strict reading, if that is tested. -/
+syntax fileProof := "| " str (" = " term)? " := " term (", " term)?
 
 /-- `json_spec_tests "<directory>" <proof>`: for every `.json` file of the directory, elaborate the
 theorem that its bytes are or are not a JSON text according to `JsonSpec`, with `<proof>` (typically
-`by decide`) as proof term. See the file header.
+`by decide +kernel`) as proof term, and the summary declarations `corpus`, `strictCorpus`, `all_cases` and
+`all_cases_strict`. Lines `| "<file>" = <bytes> := <proof>, <proof for the strict reading>` may follow, for files with a
+proof of their own; `= <bytes>` and the second proof are optional. See the file header. -/
+syntax (name := jsonSpecTests) "json_spec_tests " str term fileProof* : command
 
-`json_spec_tests part <k> of <n> "<directory>" <proof>`, with `1 ≤ k ≤ n`, does the same for the
-files whose index in the sorted list of tested files (the files of `heavyFiles` set apart) is
-congruent to `k − 1` modulo `n`, and names the summary declarations `corpus_k`, `strictCorpus_k`,
-`all_cases_k` and `all_cases_strict_k`. The proofs of a file are held in memory until the file is
-written, so the corpus is divided over several modules, each elaborating one part; the whole
-`corpus` and `all_cases` are then assembled in `Tests.lean` from the parts.
-
-`json_spec_tests heavy "<directory>" <proof>` generates the theorems of the files of `heavyFiles`
-alone, with the summary declarations `corpus_heavy`, `strictCorpus_heavy`, `all_cases_heavy` and
-`all_cases_strict_heavy`. -/
-syntax (name := jsonSpecTests)
-  "json_spec_tests " (&"part " num &" of " num)? (&"heavy ")? str term : command
+/-- One test file to be turned into a theorem. -/
+structure Case where
+  /-- The file name, with its extension. -/
+  fileName : String
+  /-- The declaration name of the theorem (without the `_strict` suffix). -/
+  declName : Name
+  /-- The bytes of the file, as they stand in the theorem. -/
+  bytes : TSyntax `term
+  /-- Whether the bytes are expected to be a JSON text. -/
+  valid : Bool
+  /-- Whether the bytes are expected to have a value in the strict reading, when tested. -/
+  strict : Option Bool
+  /-- The proof of the theorem. -/
+  proof : TSyntax `term
+  /-- The proof for the strict reading. -/
+  strictProof : TSyntax `term
+  /-- The docstring of the theorem: what the file contains, in readable form. -/
+  doc : String
 
 @[command_elab jsonSpecTests]
 def elabJsonSpecTests : CommandElab
-  | `(json_spec_tests $[part $k?:num of $n?:num]? $[heavy%$heavy?]? $dir:str $proof:term) => do
-    let heavy := heavy?.isSome
-    let part? : Option (Nat × Nat) ← match k?, n? with
-      | some k, some n =>
-        let k := k.getNat
-        let n := n.getNat
-        unless 1 ≤ k ∧ k ≤ n do
-          throwError "json_spec_tests: 'part {k} of {n}' requires 1 ≤ {k} ≤ {n}"
-        if heavy then
-          throwError "json_spec_tests: 'part' and 'heavy' cannot be combined"
-        pure (some (k, n))
-      | _, _ => pure none
+  | `(json_spec_tests $dir:str $proof:term $fileProofs:fileProof*) => do
     let dirPath ← resolveDir dir.getString
     let entries ← (dirPath.readDir : IO _)
     let fileNames := (entries.map (·.fileName)).filter (·.endsWith ".json") |>.qsort (· < ·)
@@ -173,106 +155,94 @@ def elabJsonSpecTests : CommandElab
       unless fileNames.contains entry.fileName || otherFiles.contains entry.fileName do
         logWarning m!"json_spec_tests: unexpected file '{entry.fileName}' in '{dirPath}': it is not \
           tested, since its name does not end in '.json'"
-    -- Stale entries in the tables.
-    for (table, names) in [("iExpected", iExpected.map (·.1)), ("heavyFiles", heavyFiles),
-        ("tooLargeFiles", tooLargeFiles)] do
-      for name in names do
-        unless fileNames.contains name do
-          logWarning m!"json_spec_tests: '{name}' is listed in JsonSpec.Tests.{table} but is not \
-            in '{dirPath}'"
+    -- Stale entries in the table.
+    for (name, _) in iExpected do
+      unless fileNames.contains name do
+        logWarning m!"json_spec_tests: '{name}' is listed in JsonSpec.Tests.iExpected but is not \
+          in '{dirPath}'"
+    -- The files with a proof of their own.
+    let mut own : Std.HashMap String (Option (TSyntax `term) × TSyntax `term × TSyntax `term) := {}
+    for line in fileProofs do
+      let `(fileProof| | $file:str $[= $bytes?:term]? := $p:term $[, $strict?:term]?) := line
+        | throwUnsupportedSyntax
+      unless fileNames.contains file.getString do
+        throwErrorAt file "json_spec_tests: '{file.getString}' is not in '{dirPath}'"
+      own := own.insert file.getString (bytes?, p, strict?.getD proof)
     let mut cases : Array Case := #[]
-    let mut tooLarge : Array String := #[]
-    let mut unknown : Array String := #[]
+    let mut notUtf8 := 0
+    let mut unknown := 0
     let mut seen : Std.HashMap Name String := {}
     for name in fileNames do
-      let bytes ← IO.FS.readBinFile (dirPath / name)
-      if bytes.size > maxDecidableBytes then
-        tooLarge := tooLarge.push name
-        let msg := m!"json_spec_tests: skipped '{name}': {bytes.size} bytes, beyond the size at \
-          which the decision procedure can be evaluated by the kernel"
-        if tooLargeFiles.contains name then logInfo msg
-        else logWarning m!"{msg}; it is not listed in JsonSpec.Tests.tooLargeFiles"
-      else
-        if tooLargeFiles.contains name then
-          logWarning m!"json_spec_tests: '{name}' is listed in JsonSpec.Tests.tooLargeFiles but has \
-            only {bytes.size} bytes; it is tested like any other file"
-        match expected name with
-        | .unknown =>
-          logWarning m!"json_spec_tests: no expectation for '{name}'; no theorem generated"
-          unknown := unknown.push name
-        | .test valid strict =>
-          let declName := declNameOf name
-          if let some other := seen[declName]? then
-            throwError "json_spec_tests: '{name}' and '{other}' both yield the declaration \
-              name '{declName}'"
-          seen := seen.insert declName name
-          cases := cases.push { fileName := name, declName, bytes, valid, strict }
-    -- The files needing exceptional resources are set apart: `heavy` selects them alone, and
-    -- otherwise they are excluded. Then the selection of a part, taken from the sorted list of
-    -- the remaining tested files, so that the parts together cover it exactly once.
-    cases := cases.filter fun c => heavyFiles.contains c.fileName == heavy
-    let total := cases.size
-    if let some (k, n) := part? then
-      let mut selected : Array Case := #[]
-      let mut i := 0
-      for c in cases do
-        if i % n == k - 1 then selected := selected.push c
-        i := i + 1
-      cases := selected
-    let notUtf8 := (cases.filter fun c => (String.fromUTF8? c.bytes).isNone).size
-    -- One theorem per case (two when the strict reading is tested).
-    let mut nStrict := 0
-    for c in cases do
-      let lit ← bytesLit c.bytes
-      let id := mkIdent (`_root_ ++ c.declName)
-      let stmt ← validStatement lit c.valid
-      elabCommand (← `(theorem $id : $stmt := $proof))
-      addDocStringCore c.declName c.doc
-      if let some b := c.strict then
-        nStrict := nStrict + 1
-        let idS := mkIdent (`_root_ ++ c.declName.appendAfter "_strict")
-        let stmtS ← strictStatement lit b
-        elabCommand (← `(theorem $idS : $stmtS := $proof))
-        addDocStringCore (c.declName.appendAfter "_strict") c.doc
-    -- The summary: the corpus as data, and one theorem over the whole list.
-    let entry (c : Case) (b : Bool) : CommandElabM (TSyntax `term) := do
-      `(($(strLit c.fileName), $(← bytesLit c.bytes), $(quote b)))
-    let validEntries ← cases.mapM fun c => entry c c.valid
+      let .test valid strict := expected name
+        | logWarning m!"json_spec_tests: no expectation for '{name}'; no theorem generated"
+          unknown := unknown + 1
+      let content ← IO.FS.readBinFile (dirPath / name)
+      let declName := declNameOf name
+      if let some other := seen[declName]? then
+        throwError "json_spec_tests: '{name}' and '{other}' both yield the declaration name '{declName}'"
+      seen := seen.insert declName name
+      let text? := String.fromUTF8? content
+      if text?.isNone then notUtf8 := notUtf8 + 1
+      let (bytes?, proof, strictProof) := own.getD name (none, proof, proof)
+      let (bytes, doc) ← match bytes? with
+        | some e =>
+          -- The link between the theorem and the file.
+          unless (← evalBytes e) == content.data.toList do
+            throwErrorAt e "json_spec_tests: this is not the content of '{name}'"
+          pure (e, s!"`{name}`, {content.size} bytes.")
+        | none =>
+          if content.size > maxLiteralBytes then
+            throwError "json_spec_tests: '{name}' has {content.size} bytes, too many to be written out; \
+              add a line '| \"{name}\" = <bytes> := <proof>'"
+          pure (← bytesLit content, match text? with
+            | some text => s!"`{name}`, with the text {text.quote}."
+            | none => s!"`{name}`, whose bytes are not valid UTF-8.")
+      cases := cases.push { fileName := name, declName, bytes, valid, strict, proof, strictProof, doc }
     let strictCases := cases.filterMap fun c => c.strict.map (c, ·)
-    let strictEntries ← strictCases.mapM fun (c, b) => entry c b
+    -- One theorem per case (two when the strict reading is tested).
+    for c in cases do
+      elabCommand (← `(theorem $(mkIdent (`_root_ ++ c.declName)) : $(← validStatement c.bytes c.valid) := $c.proof))
+      addDocStringCore c.declName c.doc
+    for (c, b) in strictCases do
+      let name := c.declName.appendAfter "_strict"
+      elabCommand (← `(theorem $(mkIdent (`_root_ ++ name)) : $(← strictStatement c.bytes b) := $c.strictProof))
+      addDocStringCore name c.doc
+    -- The summary: the corpus as data, and one theorem over the whole list.
+    let entry (c : Case) (b : Bool) : CommandElabM (TSyntax `term) :=
+      `(($(strLit c.fileName), $(c.bytes), $(quote b)))
     -- Declaration names are passed as `mkIdent` antiquotations: written literally in a quotation
-    -- they would receive hygiene scopes. For a part they carry the suffix `_k`.
-    let suffix := if heavy then "_heavy" else match part? with | some (k, _) => s!"_{k}" | none => ""
-    let summaryId (s : String) : Ident := mkIdent (`_root_.JsonSpec.Tests ++ Name.mkSimple (s ++ suffix))
-    let corpusId := summaryId "corpus"
-    let strictCorpusId := summaryId "strictCorpus"
-    let allCasesId := summaryId "all_cases"
-    let allCasesStrictId := summaryId "all_cases_strict"
+    -- they would receive hygiene scopes.
+    let summaryId (s : Name) : Ident := mkIdent (`_root_.JsonSpec.Tests ++ s)
+    let corpusId := summaryId `corpus
+    let strictCorpusId := summaryId `strictCorpus
     elabCommand (← `(
-      /-- Every tested file of the corpus, as `(file name, bytes, whether they are a JSON text)`. -/
-      def $corpusId : List (String × List UInt8 × Bool) := [$validEntries,*]))
+      /-- Every file of the corpus, as `(file name, bytes, whether they are a JSON text)`. -/
+      def $corpusId : List (String × List UInt8 × Bool) := [$(← cases.mapM fun c => entry c c.valid),*]))
     elabCommand (← `(
       /-- The files with an expectation for the strict reading, as `(file name, bytes, expected outcome)`. -/
-      def $strictCorpusId : List (String × List UInt8 × Bool) := [$strictEntries,*]))
+      def $strictCorpusId : List (String × List UInt8 × Bool) :=
+        [$(← strictCases.mapM fun (c, b) => entry c b),*]))
+    -- The step for one entry, from the theorem of its file, which says that the bytes are or are not such.
+    let step (name : Name) (b : Bool) : CommandElabM (TSyntax `tactic) :=
+      let h := mkIdent (`_root_ ++ name)
+      if b then `(tactic| refine List.forall_mem_cons.mpr ⟨iff_of_true $h rfl, ?_⟩)
+      else `(tactic| refine List.forall_mem_cons.mpr ⟨iff_of_false $h Bool.false_ne_true, ?_⟩)
+    let allSteps (list : Ident) (steps : Array (TSyntax `tactic)) : CommandElabM (Array (TSyntax `tactic)) :=
+      return #[← `(tactic| unfold $list:ident)] ++ steps ++ #[← `(tactic| exact List.forall_mem_nil _)]
+    let steps ← allSteps corpusId (← cases.mapM fun c => step c.declName c.valid)
+    let strictSteps ← allSteps strictCorpusId
+      (← strictCases.mapM fun (c, b) => step (c.declName.appendAfter "_strict") b)
     elabCommand (← `(
       /-- The expectation holds for every entry of the corpus list. -/
-      theorem $allCasesId : ∀ p ∈ $corpusId,
-          (JsonSpec.IsJsonBytes p.2.1 ↔ p.2.2 = true) := $proof))
+      theorem $(summaryId `all_cases) : ∀ p ∈ $corpusId,
+          (JsonSpec.IsJsonBytes p.2.1 ↔ p.2.2 = true) := by $[$steps]*))
     elabCommand (← `(
       /-- The expectation holds for every entry of the strict corpus list. -/
-      theorem $allCasesStrictId : ∀ p ∈ $strictCorpusId,
-          ((∃ v, JsonSpec.StrictBytes p.2.1 v) ↔ p.2.2 = true) :=
-        $proof))
-    let partMsg :=
-      if heavy then m!" (files set apart as heavy: {cases.size})"
-      else match part? with
-        | some (k, n) => m!" (part {k} of {n}: {cases.size} of the {total} tested files, the \
-            heavy files set apart)"
-        | none => m!" (the heavy files set apart)"
-    logInfo m!"json_spec_tests: {fileNames.size} files in '{dirPath}'{partMsg}: \
-      {cases.size + nStrict} theorems generated ({cases.size} of validity, {nStrict} of \
-      the strict reading; {notUtf8} of the files are not valid UTF-8), {tooLarge.size} files skipped \
-      (too large), {unknown.size} files without expectation"
+      theorem $(summaryId `all_cases_strict) : ∀ p ∈ $strictCorpusId,
+          ((∃ v, JsonSpec.StrictBytes p.2.1 v) ↔ p.2.2 = true) := by $[$strictSteps]*))
+    logInfo m!"json_spec_tests: {fileNames.size} files in '{dirPath}': \
+      {cases.size + strictCases.size} theorems generated ({cases.size} of validity, {strictCases.size} of \
+      the strict reading; {notUtf8} of the files are not valid UTF-8), {unknown} files without expectation"
   | _ => throwUnsupportedSyntax
 
 end JsonSpec.Tests
