@@ -11,4 +11,6 @@ public import JsonLibNew.Options
 public import JsonLibNew.Errors
 public import JsonLibNew.Doc
 public import JsonLibNew.Json
+public import JsonLibNew.Internal.Write
+public import JsonLibNew.Write
 public import JsonLibNew.FromJson
