@@ -6,6 +6,7 @@ public import JsonLibNew.Internal.Index
 public import JsonLibNew.Internal.Text
 public import JsonLibNew.Internal.Digits
 public import JsonLibNew.Number
+public import JsonLibNew.OfFloat
 public import JsonLibNew.Types
 public import JsonLibNew.Options
 public import JsonLibNew.Errors
