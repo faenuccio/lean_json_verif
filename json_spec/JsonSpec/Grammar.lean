@@ -29,6 +29,10 @@ per name (`Select`). The whitespace of `begin-array`, `end-array`, `value-separa
 `begin-object`, `end-object` and `name-separator` is placed exactly as in the grammar of the
 RFC, which is written in Augmented Backus–Naur Form (ABNF).
 
+The grammar of the RFC is also transcribed on its own, without values, in `JsonSpec.Abnf`; the
+theorem `isJsonText_iff_abnf` of `JsonSpec.AbnfEquiv` says that the relations below admit, in
+liberal mode and without limits, exactly the texts of that grammar.
+
 The sense in which these relations are a grammar, and the respects in which they go beyond one,
 are explained in `docs/documentation/grammar.md`.
 -/
@@ -135,7 +139,8 @@ def JsonText (m : Mode) (L : Limits) (cs : List Char) (v : Value) : Prop :=
   ∃ w₁ body w₂, Ws w₁ ∧ Ws w₂ ∧ cs = w₁ ++ body ++ w₂ ∧ ValueText m L body v
 
 /-- `cs` is a JSON text of RFC 8259 within the limits `L` (liberal mode, so that exactly the
-texts admitted by the grammar of the RFC are admitted). -/
+texts admitted by the grammar of the RFC are admitted; for `L = Limits.none` this is the theorem
+`isJsonText_iff_abnf` of `JsonSpec.AbnfEquiv`). -/
 def IsJsonText (L : Limits) (cs : List Char) : Prop := ∃ v, JsonText .liberal L cs v
 
 end JsonSpec
