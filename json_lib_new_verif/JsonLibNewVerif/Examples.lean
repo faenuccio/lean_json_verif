@@ -207,4 +207,25 @@ def object (ks : List Nat) : String := "{" ++ ",".intercalate (ks.map fun k => s
 #guard same (object (List.range 40)) (object (List.range 40).reverse)
 #guard !same (object (List.range 40)) (object ((List.range 39).reverse ++ [40]))
 
+/-! ## Canonical text -/
+
+def canonical (s : String) : String :=
+  match Json.parse s with
+  | .ok j => match j.writeCanonical with
+    | .ok s => s
+    | .error e => toString e
+  | .error e => toString e
+
+-- RFC 8785, §3.2.2 (the number 333333333.33333329 there is not a shortest form) and §3.2.3.
+#guard canonical ("{ \"numbers\": [333333333.3333333, 1E30, 4.50, 2e-3, 0.000000000000000000000000001],\n" ++
+    "\"string\": \"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\", \"literals\": [null, true, false] }") =
+  "{\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27]," ++
+    "\"string\":\"€$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}"
+#guard canonical "{\"\\u20ac\":1,\"\\r\":2,\"\\ufb33\":3,\"1\":4,\"\\ud83d\\ude00\":5,\"\\u0080\":6,\"\\u00f6\":7}" =
+  "{\"\\r\":2,\"1\":4,\"\u0080\":6,\"ö\":7,\"€\":1,\"😀\":5,\"\ufb33\":3}"
+#guard canonical "[1e20,1e21,123456789012345680000,1234567890123456800000,0.000001,0.0000001,-0]" =
+  "[100000000000000000000,1e+21,123456789012345680000,1.2345678901234568e+21,0.000001,1e-7,0]"
+#guard canonical "{\"a\":[1,{\"b\":[65.613616999999977]}]}" =
+  "a[1].b[0]: the number is not the shortest form of a floating-point number"
+
 end JsonLib.Examples

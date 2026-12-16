@@ -27,6 +27,7 @@ open JsonLib
 | `OfFloat` | `JsonNumber.ofFloat?`: the shortest number for a float |
 | `ToJson`, `Internal.Append` | typed writing, without a tree |
 | `Fixed` | reading and writing of the smaller integers and `Unit` |
+| `Canonical` | `Json.writeCanonical`, after RFC 8785 (JCS, JSON Canonicalization Scheme) |
 | `Types`, `Options`, `Errors` | |
 
 **Untrusted input.** Conversions to `Nat`, `Int` and `Rat` have no limit unless the caller sets one:
@@ -82,7 +83,6 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * `Json.parse_write`: what was written is read back as an equal tree, if the text is shorter than `USize.size` bytes.
 * `Json.beq_iff`: `a == b` exactly if `a` and `b` are the same JSON value, whatever the order of members.
   `Json.hash_eq`: then their hashes are equal.
-
 * Floats: `JsonNumber.ofFloat?` gives a number that `toFloat` turns into the same float (`ofFloat?_toFloat`), at most 17
   digits long (`ofFloat?_digits`); no number with fewer digits does this (`ofFloat?_shortest`), and none that is no longer
   is nearer (`ofFloat?_nearest`, also for the choice between two equally near). The exception is -0.0, which becomes 0.
@@ -90,10 +90,15 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `fromString?_toJsonString`: for every type with `LawfulJson`, what `toJsonString` writes is read back as the same
   datum, if the text is shorter than `USize.size` bytes. There are instances for all types that have both `ToJson` and
   `FromJson`, except `Json` (for which there is `Json.parse_write`) and `Option (Option α)`.
+* `Json.writeCanonical`: where two trees have canonical texts, these are equal exactly if the trees are
+  (`writeCanonical_inj`). The text is JSON with the value of the tree (`writeCanonical_strict`) and follows the rules of
+  RFC 8785, which `CanonicalText` states (`writeCanonical_canonical`). There is one exactly if each number is the shortest
+  form of a float (`writeCanonical_exists`); otherwise the result is an error.
 
 ## Not proved
 
 * Readers for structures that go through the members once (`Doc.Node.choose`, `fieldAt`), the shape for deriving.
+* The path in an error of `writeCanonical`.
 * Errors: the kind of a `DecodeError` in general, line and column, the path and position of a `DecodeError`;
   `source`, `position`.
 
@@ -101,8 +106,8 @@ The functions without a theorem are tried on small inputs in `JsonLibNewVerif/Ex
 
 ## Not there yet
 
-`members?`, `writeCanonical`, `fromJson?`, the instances for `Std.TreeMap`, deriving, changing a tree, input in pieces.
+`members?`, `fromJson?`, the instances for `Std.TreeMap`, deriving, changing a tree, input in pieces.
 
-That no data overflow a stack of 8 MiB when they are written,
-compared or hashed was tried on 400 000 nested arrays and objects and on an array of 1 000 000 elements. Indentation
+That no data overflow a stack of 8 MiB when they are written
+(also by `writeCanonical`), compared or hashed was tried on 400 000 nested arrays and objects and on an array of 1 000 000 elements. Indentation
 makes a text grow with the square of the depth: the nested data were written with `indent 0`.

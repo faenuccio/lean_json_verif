@@ -22,7 +22,7 @@ namespace JsonLib
 def JsonNumber.isShortest (n : JsonNumber) : Bool := ofFloat? n.toFloat = some n
 
 /-- No names. -/
-def Names.none : Names := ⟨#[], by simp⟩
+def Names.empty : Names := ⟨#[], by simp⟩
 
 namespace Internal
 
@@ -90,7 +90,7 @@ def canonicalFrom (isObject : Bool) (names : Names) (values : Array Json) (i : N
     (rest : Rebuilt) : Except DecodeError Json :=
   if h : i < values.size ∧ (isObject = false ∨ i < names.keys.size) then
     match _ : values[i] with
-    | .arr es => canonicalFrom false .none es 0 #[] (.cons isObject names values (i + 1) done rest)
+    | .arr es => canonicalFrom false .empty es 0 #[] (.cons isObject names values (i + 1) done rest)
     | .obj ns vs => canonicalFrom true ns vs 0 #[] (.cons isObject names values (i + 1) done rest)
     | .num n =>
       if n.isShortest then canonicalFrom isObject names values (i + 1) (done.push (.num n)) rest
@@ -129,7 +129,7 @@ end Internal
 of a float. -/
 def Json.canonical? (j : Json) : Except DecodeError Json :=
   match j with
-  | .arr es => Internal.canonicalFrom false .none es 0 #[] .nil
+  | .arr es => Internal.canonicalFrom false .empty es 0 #[] .nil
   | .obj ns vs => Internal.canonicalFrom true ns vs 0 #[] .nil
   | .num n => if n.isShortest then .ok (.num n) else .error (Internal.notCanonical [])
   | j => .ok j

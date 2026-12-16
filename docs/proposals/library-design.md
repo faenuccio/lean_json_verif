@@ -541,8 +541,8 @@ tree copies the names when a new one is added, so an object is built with `mkObj
   JSON in a new layout, or the error that says why it is impossible. Reformatting without a tree
   would save memory; it can be added when someone needs it, with the same refusals.
 
-*Proved* in the prototype: validity, value, round trip, for all options. *To be proved:* that the
-canonical form is the same for two data exactly if they are equal. `pretty` has no theorem today.
+*Proved* in the prototype: validity, value, round trip, for all options; the canonical form follows the
+rules of RFC 8785, and is the same for two data exactly if they are equal. `pretty` has no theorem today.
 
 ## 7. The interface
 
@@ -952,7 +952,7 @@ that a statement can be read without knowing the index. Statements are abbreviat
 | 7 | `write_strict` | for every `j`, layout and option: the output is a JSON text with the value of `j` in the strict reading |
 | 8 | `parse_write` | `Json.parse (j.write o) = .ok j'` with `j' == j`, for every `j`, under the default options, if the text is shorter than `USize.size` bytes |
 | 9 | `beq_iff` | `a == b ↔ Value.Equiv a.value b.value`; `hash` respects it |
-| 10 | `writeCanonical_inj` | for data that are not refused: equal canonical texts ↔ equal data; the text satisfies the rules of RFC 8785 |
+| 10 | `writeCanonical_inj` | for data that are not refused: equal canonical texts ↔ equal data; the text satisfies the rules of RFC 8785; there is one exactly if each number is the shortest form of a float |
 | 11 | `toInt?_ok`, `toInt?_error`, `toIntUpTo?_ok`, `toIntUpTo?_tooManyZeros`, the same for `Nat` and `Rat`; `toFloat_nearest`, `compare_iff` | conversions and order, against `Decimal.toRat`; a limit on appended zeros appears only where the caller sets one (§4) |
 | 12 | `read_iff`, for each type of the library | a typed reader accepts exactly what it should: `UInt8` gives `k` if and only if the node is a number equal to `k`. For arrays and maps in terms of their parts; deriving generates it for structures: each field is read from the member with its name, or has its default; for inductive types: the constructor is the one named, and its arguments are read |
 | 13 | `read_error`, `locate_path` | the kind of a decoding error is true of its node; the node's text starts at the position; for a node reached by `get?`, `at?`, `find?`, `elems?` or `members?`, `find?` with the path leads from the root to the node |
@@ -1003,10 +1003,9 @@ The specification provides what this design needs (`JsonSpec/Spec/Conformance.le
 Done: the machine, the indexer, all accessors, the conversions of numbers, the tree and its accessors, typed
 reading for the types of the library, and for `Doc.parse` and `Json.parse` with all options: conformance, limits, the
 kind of an error, the position where a text is not JSON, the first violation of a limit or option; `write`,
-`writeBytes`, `writeTo`, `==` and `hash`. Then:
+`writeBytes`, `writeTo`, `==` and `hash`; `ToJson`, with the shortest form of a `Float`; `writeCanonical`.
 
-1. `ToJson`, with the shortest form of a `Float`; `writeCanonical`.
-2. Readers for structures, with deriving; path and position of their errors.
+To do: readers for structures, with deriving; path and position of their errors.
 
 ### 9.5 Risks
 
