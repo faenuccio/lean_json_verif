@@ -1,0 +1,245 @@
+"""Build the drivers: those of the reference libraries, and ours at each recorded step.
+
+Beside each driver is a file NAME.json that says what it was built from and how. It is written at build time
+and is what a run records. A driver is built again when anything in it changes.
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import tarfile
+
+from .common import BUILD, DRIVERS, REFERENCES, REPOSITORY, SOURCES, executable, load, output, run, steps
+
+CXX = os.environ.get("CXX", "g++")
+CC = os.environ.get("CC", "gcc")
+FLAGS = ["-O3", "-DNDEBUG", "-march=native"]
+INCLUDES = {
+    "simdjson": "singleheader",
+    "yyjson": "src",
+    "rapidjson": "include",
+    "nlohmann": "single_include",
+}
+# What a library has beside its headers, and the macros that it wants for its fast code.
+EXTRA = {
+    "simdjson": ["-DSIMDJSON_EXCEPTIONS=1", SOURCES / "simdjson/singleheader/simdjson.cpp"],
+    "yyjson": [BUILD / "yyjson.o"],
+    "rapidjson": ["-DRAPIDJSON_SSE42"],
+    "nlohmann": [],
+}
+RUSTFLAGS = "-C target-cpu=native"
+
+
+def digest(*files):
+    """A checksum of the content of files."""
+    total = hashlib.sha256()
+    for file in sorted(files):
+        total.update(hashlib.sha256(file.read_bytes()).digest())
+    return total.hexdigest()[:16]
+
+
+def driver_sources(library):
+    """The files of the suite that the driver of a library is made of."""
+    if library in INCLUDES:
+        return [DRIVERS / "cpp" / name for name in (f"{library}.cpp", "harness.hpp", "schema.hpp")]
+    if library.startswith("serde"):
+        return [DRIVERS / "rust" / name for name in ("src/main.rs", "Cargo.toml", "Cargo.lock")]
+    adapter = next((step.adapter for step in steps() if step.library == library), "core")
+    own = [DRIVERS / "lean" / adapter / name for name in ("Adapter.lean", "lakefile.toml")]
+    return [DRIVERS / "lean/Harness.lean", DRIVERS / "lean/Main.lean", *own]
+
+
+def note_file(binary):
+    return binary.with_name(binary.name + ".json")
+
+
+def up_to_date(binary, note):
+    """Whether the driver was built exactly so. If not, the old note is removed, in case the build fails."""
+    file = note_file(binary)
+    if binary.exists() and file.exists():
+        old = json.loads(file.read_text())
+        if all(old.get(name) == value for name, value in note.items()) and old["binary"] == digest(binary):
+            return True
+    file.unlink(missing_ok=True)
+    return False
+
+
+def write_note(binary, note):
+    """`note`, with the state of the suite and a checksum of the driver."""
+    suite = output("git", "-C", REPOSITORY, "describe", "--always", "--dirty", "--abbrev=40")
+    note_file(binary).write_text(json.dumps(note | {"suite": suite, "binary": digest(binary)}, indent=1) + "\n")
+
+
+def built(library):
+    """What the driver of a library was built from, checked against the driver itself and the present sources."""
+    if REFERENCES.get(library) == "python":
+        return {"version": load("sources.toml")["python"], "compiler": "", "flags": "prebuilt"}
+    binary = executable(library)
+    if not note_file(binary).exists():
+        raise SystemExit(f"{library} is not built: run `bench.py build`")
+    note = json.loads(note_file(binary).read_text())
+    if note["binary"] != digest(binary):
+        raise SystemExit(f"{binary} is not what its note describes: run `bench.py build`")
+    driver = REFERENCES.get(library, library)
+    if driver in INCLUDES:
+        now = cpp_note(driver)
+    elif driver.startswith("serde"):
+        now = rust_note(driver)
+    else:
+        now = {"driver": digest(*driver_sources(library))}
+    if changed := [name for name, value in now.items() if note.get(name) != value]:
+        raise SystemExit(f"since the driver of {library} was built, changed: {', '.join(changed)}; run `bench.py build`")
+    step = next((step for step in steps() if step.library == library), None)
+    if step and step.commit != "." and note["commit"] != commit_of(step):
+        raise SystemExit(f"{library} was built from another commit than steps.toml names: run `bench.py build`")
+    if step and step.commit == "." and note["sources"] != library_digest(REPOSITORY / package_of(step)):
+        raise SystemExit(f"the library changed since {library} was built: run `bench.py build`")
+    return note
+
+
+def cpp_note(name):
+    """What the driver must be built from now."""
+    library = load("sources.toml")["libraries"][name]
+    macros = [part for part in EXTRA[name] if str(part).startswith("-D")]
+    compiler = output(CXX, "--version").splitlines()[0]
+    if name == "yyjson":
+        compiler = f"{output(CC, '--version').splitlines()[0]} (the library); {compiler} (the driver)"
+    return {
+        "version": library["version"],
+        "commit": (SOURCES / name / "FETCHED").read_text(),
+        "compiler": compiler,
+        "flags": " ".join([*FLAGS, *macros]),
+        "driver": digest(*driver_sources(name)),
+    }
+
+
+def build_cpp(name):
+    source, target = DRIVERS / f"cpp/{name}.cpp", BUILD / name
+    note = cpp_note(name)
+    if up_to_date(target, note):
+        return
+    print(f"building {name}", flush=True)
+    include = SOURCES / name / INCLUDES[name]
+    if name == "yyjson":
+        run(CC, *FLAGS, "-c", include / "yyjson.c", "-o", BUILD / "yyjson.o")
+    run(CXX, "-std=c++20", "-Wall", "-Wextra", *FLAGS, "-isystem", include, source, *EXTRA[name], "-o", target)
+    write_note(target, note)
+
+
+def rust_features(name):
+    feature = name.removeprefix("serde").removeprefix("-")
+    return ["--features", feature] if feature else []
+
+
+def rust_note(name):
+    serde = next(p for p in load("drivers/rust/Cargo.lock")["package"] if p["name"] == "serde_json")
+    return {
+        "version": serde["version"],
+        "checksum": serde["checksum"],
+        "compiler": output("rustc", "--version"),
+        "flags": " ".join(["--release (opt-level 3, lto, codegen-units 1)", RUSTFLAGS, *rust_features(name)]),
+        "driver": digest(*driver_sources(name)),
+    }
+
+
+def build_rust(name):
+    note = rust_note(name)
+    if up_to_date(BUILD / name, note):
+        return
+    print(f"building {name}", flush=True)
+    directory = BUILD / "rust" / name
+    command = ["cargo", "build", "--quiet", "--release", "--locked", "--manifest-path", DRIVERS / "rust/Cargo.toml"]
+    run(*command, "--target-dir", directory, *rust_features(name), env=os.environ | {"RUSTFLAGS": RUSTFLAGS})
+    shutil.copy2(directory / "release/serde-driver", BUILD / name)
+    write_note(BUILD / name, note)
+
+
+def update(source, target):
+    """Copy a file if its content changed, so that Lake rebuilds only what is needed."""
+    if not target.exists() or source.read_bytes() != target.read_bytes():
+        shutil.copyfile(source, target)
+
+
+def build_lean(library, adapter, directory, toolchain, **source):
+    """Build a driver in Lean. Lake finds out itself what must be built again."""
+    directory.mkdir(parents=True, exist_ok=True)
+    update(DRIVERS / "lean/Harness.lean", directory / "Harness.lean")
+    update(DRIVERS / "lean/Main.lean", directory / "Main.lean")
+    for name in ("Adapter.lean", "lakefile.toml"):
+        update(DRIVERS / "lean" / adapter / name, directory / name)
+    update(toolchain, directory / "lean-toolchain")
+    binary = directory / ".lake/build/bin/driver"
+    note_file(binary).unlink(missing_ok=True)
+    run("lake", "build", "--wfail", "--quiet", cwd=directory)
+    note = {
+        "version": toolchain.read_text().strip(),
+        **source,
+        "compiler": output("lean", "--version", cwd=directory),
+        "flags": "lake build (release: -O3, no -march)",
+        "driver": digest(*driver_sources(library)),
+    }
+    write_note(binary, note)
+
+
+def commit_of(step):
+    return output("git", "-C", REPOSITORY, "rev-parse", "--verify", f"{step.commit}^{{commit}}")
+
+
+def package_of(step):
+    """Where in the repository the library is."""
+    return load(f"drivers/lean/{step.adapter}/adapter.toml")["library"]
+
+
+def library_digest(directory):
+    files = (file for file in directory.rglob("*") if file.suffix in (".lean", ".toml"))
+    return digest(*(file for file in files if ".lake" not in file.parts))
+
+
+def export_library(step, package):
+    """Put the library as it was at the commit of `step` into the directory of the step."""
+    library = step.directory / "library"
+    marker = step.directory / "COMMIT"
+    if step.commit == ".":
+        library.mkdir(parents=True, exist_ok=True)
+        run("rsync", "--archive", "--delete", "--exclude=.lake", f"{REPOSITORY / package}/", f"{library}/")
+        return library
+    commit = commit_of(step)
+    if marker.exists() and marker.read_text() == commit:
+        return library
+    shutil.rmtree(step.directory, ignore_errors=True)
+    step.directory.mkdir(parents=True)
+    archive = step.directory / "library.tar"
+    run("git", "-C", REPOSITORY, "archive", f"--output={archive}", commit, package)
+    with tarfile.open(archive) as tar:
+        tar.extractall(step.directory, filter="data")
+    archive.unlink()
+    (step.directory / package).rename(library)
+    marker.write_text(commit)
+    return library
+
+
+def build_step(step):
+    print(f"building our library, step {step.name} ({step.commit})", flush=True)
+    library = export_library(step, package_of(step))
+    if step.commit == ".":
+        head = output("git", "-C", REPOSITORY, "rev-parse", "HEAD")
+        source = {"commit": f"{head} and the files as they were", "sources": library_digest(library)}
+    else:
+        source = {"commit": (step.directory / "COMMIT").read_text()}
+    build_lean(step.library, step.adapter, step.directory, library / "lean-toolchain", **source)
+
+
+def build(only_steps=None):
+    """Build everything, or only the steps named."""
+    BUILD.mkdir(parents=True, exist_ok=True)
+    if not only_steps:
+        for name in INCLUDES:
+            build_cpp(name)
+        for name in ("serde", "serde-roundtrip", "serde-exact"):
+            build_rust(name)
+        print("building lean-core", flush=True)
+        build_lean("lean-core", "core", BUILD / "lean-core", REPOSITORY / "json_lib/lean-toolchain")
+    for step in steps():
+        if not only_steps or step.name in only_steps:
+            build_step(step)

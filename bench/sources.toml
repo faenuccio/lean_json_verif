@@ -1,0 +1,48 @@
+# Everything the suite downloads, pinned. A git commit names its content, so a commit is also a
+# checksum; the data files have a SHA-256 checksum as well. The Rust libraries are pinned by
+# `drivers/rust/Cargo.lock`.
+
+python = "3.14.8" # the interpreter whose `json` is measured; downloaded and checked by uv
+
+[libraries.simdjson]
+url = "https://github.com/simdjson/simdjson"
+version = "5.4.1"
+commit = "e1aec421bdbb6c0c177ba2c7c8ebb353faa11f5b"
+paths = ["/singleheader/simdjson.h", "/singleheader/simdjson.cpp", "/LICENSE*"]
+
+[libraries.yyjson]
+url = "https://github.com/ibireme/yyjson"
+version = "0.13.0"
+commit = "6447536015f3d600f3d65323b10976103b337ca7"
+paths = ["/src/", "/LICENSE"]
+
+# The last release of RapidJSON is of 2016; its users take the main branch.
+[libraries.rapidjson]
+url = "https://github.com/Tencent/rapidjson"
+version = "master"
+commit = "297637bc0a0f00dc504dbc1a47ebdaa577f8ae19"
+paths = ["/include/", "/license.txt"]
+
+[libraries.nlohmann]
+url = "https://github.com/nlohmann/json"
+version = "3.12.0"
+commit = "55f93686c01528224f448c19128836e7df245f72"
+paths = ["/single_include/", "/LICENSE.MIT"]
+
+# Data files. The repositories are under the MIT licence, but the files come from third parties and
+# carry no licence of their own: they are downloaded and not redistributed here.
+[data.nativejson]
+url = "https://raw.githubusercontent.com/miloyip/nativejson-benchmark/478d5727c2a4048e835a29c65adecc7d795360d5/data/"
+[data.nativejson.sha256]
+"canada.json" = "f83b3b354030d5dd58740c68ac4fecef64cb730a0d12a90362a7f23077f50d78"
+"twitter.json" = "a08b769f32b95f426cbc3abafcec65c1a19d3eb544d4ddf320eae142c99efc5d"
+"citm_catalog.json" = "a73e7a883f6ea8de113dff59702975e60119b4b58d451d518a929f31c92e2059"
+
+[data.yyjson]
+url = "https://raw.githubusercontent.com/ibireme/yyjson_benchmark/aeefe6a44f37fccf1f9d730766abab9ffea43c6b/data/json/"
+[data.yyjson.sha256]
+"gsoc-2018.json" = "72f1ef4898d88049da856c2ab8f4ec3e2c968ce209b2bbfd16cef842eb2e185f"
+"poet.json" = "2c2689a3b5df460f02e4dee2a36ac32cc27c43e2964fba7965eba3469bf617ec"
+"lottie.json" = "7617a0bd9c5fadd1e20a9beccf127e4ab2eec90ae54aa3b251416c3246f8b716"
+"twitterescaped.json" = "2a288b5af4691c55b6f40fa534225b3e08b8d8b7f7ca4ed29bc5c7c81566ed4a"
+"github_events.json" = "c9eebb2cf2d46649059e9d48700919bacb3e8e0fb58452065a1a9de7778fd22e"

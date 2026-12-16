@@ -1,0 +1,240 @@
+"""The generated inputs. Every generator is deterministic: its random numbers have a fixed seed."""
+
+import json
+import math
+import random
+
+MEGABYTE = 1_000_000
+WORDS = (
+    "time person year way day thing man world life hand part child eye woman place work week case "
+    "point government company number group problem fact light water stone river garden"
+).split()
+SCRIPTS = [
+    "Быстрая коричневая лиса прыгает через ленивую собаку ",
+    "Η γρήγορη καφέ αλεπού πηδάει πάνω από το σκυλί ",
+    "素早い茶色の狐がのろまな犬を飛び越える",
+    "敏捷的棕色狐狸跳过了懒狗",
+    "तेज़ भूरी लोमड़ी आलसी कुत्ते के ऊपर कूदती है ",
+    "الثعلب البني السريع يقفز فوق الكلب الكسول ",
+    "😀🎉🚀🌍🎵🐍",
+]
+
+
+def compact(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def array(element, size=2 * MEGABYTE):
+    """A JSON array of the texts `element()`, of about `size` bytes."""
+    parts, total = [], 0
+    while total < size:
+        part = element().encode()
+        parts.append(part)
+        total += len(part) + 1
+    return b"[" + b",".join(parts) + b"]"
+
+
+# Scanning
+
+
+def strings_plain(rng):
+    """Strings of 2000 characters that need no escape."""
+
+    def element():
+        text = ""
+        while len(text) < 2000:
+            text += rng.choice(WORDS) + " "
+        return '"' + text[:2000] + '"'
+
+    return array(element)
+
+
+def strings_escapes(rng):
+    """Strings in which about one character in four is a two-character escape."""
+    escapes = ['\\"', "\\\\", "\\n", "\\t", "\\r", "\\b", "\\f", "\\/"]
+
+    def element():
+        return (
+            '"'
+            + "".join(rng.choice(escapes) if rng.random() < 0.25 else rng.choice("abcdefgh ") for _ in range(400))
+            + '"'
+        )
+
+    return array(element)
+
+
+def strings_unicode_escapes(rng):
+    """Strings written with \\u escapes only; one in four is a surrogate pair."""
+
+    def escape():
+        if rng.random() < 0.25:
+            return f"\\ud83d\\ude{rng.randrange(64):02x}"
+        return f"\\u{rng.randrange(0x400, 0x1000):04x}"
+
+    return array(lambda: '"' + "".join(escape() for _ in range(100)) + '"')
+
+
+def strings_non_ascii(rng):
+    """Strings in several scripts, written without escapes."""
+    return array(lambda: '"' + "".join(rng.choice(SCRIPTS) for _ in range(8)) + '"')
+
+
+def whitespace(rng):
+    """Small values separated by long runs of white space, as in deeply indented text."""
+    return array(lambda: "\n" + " " * rng.randrange(20, 60) + rng.choice(["true", "null", "1"]))
+
+
+# Structure
+
+
+def small_containers(rng):
+    """Arrays and objects with at most two members."""
+    return array(lambda: rng.choice(["[]", "{}", "[1]", "[1,2]", '{"a":1}', '{"a":1,"b":2}', "[[]]"]))
+
+
+def array_flat(rng):
+    """One array of literals: the growth of an array, with the cheapest values."""
+    return array(lambda: rng.choice(["true", "false", "null"]))
+
+
+def object_flat(rng, members=100_000):
+    """One object with many different names, in an order without pattern."""
+    names = rng.sample(range(10**9), members)
+    return compact({f"name{name}": "x" for name in names}).encode()
+
+
+def object_flat_pointer():
+    return "/" + list(json.loads(object_flat(random.Random("object_flat"))))[50_000]
+
+
+def record(rng, number):
+    return {
+        "id": number,
+        "name": f"{rng.choice(WORDS)} {rng.choice(WORDS)}",
+        "email": rng.choice([None, f"{rng.choice(WORDS)}@example.org"]),
+        "active": rng.random() < 0.5,
+        "score": rng.randrange(10_000) / 100,
+        "tags": rng.sample(WORDS, rng.randrange(4)),
+    }
+
+
+def records(rng, size=2 * MEGABYTE):
+    """Records with the same names in each."""
+    number = iter(range(10**12))
+    return array(lambda: compact(record(rng, next(number))), size)
+
+
+def nested(rng, depth=100):
+    """Arrays and objects nested 100 deep, below the default limit of every library."""
+    half = depth // 2 - 1
+    return array(lambda: '[{"a":' * half + str(rng.randrange(10)) + "}]" * half)
+
+
+# Numbers
+
+
+def integers(rng):
+    return array(lambda: str(rng.randrange(-9999, 10_000)))
+
+
+def decimals(rng):
+    """Numbers with 17 significant digits, as printed from the results of computations."""
+    return array(lambda: f"{rng.uniform(-1000, 1000):.17g}")
+
+
+def digits(rng, count):
+    """A numeral of `count` digits."""
+    return str(rng.randrange(1, 10)) + "".join(rng.choices("0123456789", k=count - 1))
+
+
+def integers_long(rng):
+    """Integers of 20 to 40 digits: too large for 64 bits."""
+    return array(lambda: digits(rng, rng.randrange(20, 41)))
+
+
+def decimals_long(rng):
+    """Decimals of 1000 digits."""
+    return array(lambda: "0." + digits(rng, 1000))
+
+
+def exponents(rng):
+    """Numbers over the whole range of 64-bit floating point."""
+    return array(lambda: f"{rng.randrange(1, 10)}.{rng.randrange(1000):03d}e{rng.randrange(-300, 301)}")
+
+
+# Size
+
+
+def documents(rng, count):
+    """Separate documents of about 100 bytes, one per line."""
+    return b"".join(compact(record(rng, number)).encode() + b"\n" for number in range(count))
+
+
+def sized(size):
+    """An array of about `size` bytes, made of as many copies of the same megabyte of records as needed."""
+
+    def write(file):
+        block = records(random.Random("sized"), min(size, MEGABYTE))[1:-1]
+        file.write(b"[" + block)
+        for _ in range(size // MEGABYTE - 1):
+            file.write(b"," + block)
+        file.write(b"]")
+
+    return write
+
+
+# Adversarial inputs, each with a size
+
+
+def same_name(count):
+    return b"{" + b",".join([b'"a":1'] * count) + b"}"
+
+
+def colliding_names(count):
+    """Names with the same value of Lean's `String.hash`, which is MurmurHash64A with the seed 11.
+
+    The hash takes 8 bytes at a time: h := (h xor mix(k)) * m, and `mix` can be inverted. So from any
+    state h, after any first block, a second block can be computed that leads to a state chosen in
+    advance. Two such pairs of blocks at each stage double the number of colliding names.
+    """
+    modulus, m = 1 << 64, 0xC6A4A7935BD1E995
+    inverse = pow(m, -1, modulus)
+
+    def mix(k):
+        k = k * m % modulus
+        return (k ^ (k >> 47)) * m % modulus
+
+    def unmix(k):
+        k = k * inverse % modulus
+        return (k ^ (k >> 47)) * inverse % modulus
+
+    rng = random.Random("colliding_names")
+    plain = bytes(set(range(32, 127)) - set(b'"\\'))  # what a string may contain without an escape
+
+    def piece(state, target):
+        """16 plain characters that take the hash from `state` to `target`."""
+        while True:
+            first = bytes(rng.choices(plain, k=8))
+            middle = (state ^ mix(int.from_bytes(first, "little"))) * m % modulus
+            second = unmix(middle ^ target * inverse % modulus).to_bytes(8, "little")
+            if all(byte in plain for byte in second):
+                return first + second
+
+    stages = math.ceil(math.log2(count))
+    state = 11 ^ (16 * stages * m % modulus)
+    names = [b""]
+    for _ in range(stages):
+        target = rng.getrandbits(64)
+        pieces = {piece(state, target), piece(state, target)}
+        names = [name + piece for name in names for piece in sorted(pieces)]
+        state = target
+    rng.shuffle(names)
+    return b"{" + b",".join(b'"' + name + b'":1' for name in names[:count]) + b"}"
+
+
+def integer_digits(count):
+    return digits(random.Random(count), count).encode()
+
+
+def fraction_digits(count):
+    return b"0." + integer_digits(count)

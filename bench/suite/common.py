@@ -1,0 +1,141 @@
+"""Paths, pinned sources, libraries and steps."""
+
+import fcntl
+import os
+import subprocess
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+BENCH = Path(__file__).resolve().parent.parent
+REPOSITORY = BENCH.parent
+CACHE = BENCH / "cache"  # everything downloaded, built or generated; ignored by git
+SOURCES = CACHE / "sources"
+BUILD = CACHE / "build"
+DATA = CACHE / "data"
+DRIVERS = BENCH / "drivers"
+RESULTS = BENCH / "results"
+
+
+def lock():
+    """Only one command at a time may use `cache/`. The lock ends with the process that keeps the file open."""
+    CACHE.mkdir(exist_ok=True)
+    file = open(CACHE / "lock", "w")
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit("another bench.py is running; both would use the same files in cache/") from None
+    return file
+
+
+def load(name):
+    with open(BENCH / name, "rb") as file:
+        return tomllib.load(file)
+
+
+def run(*command, **options):
+    """Run a command, stopping the suite if it fails."""
+    return subprocess.run([str(part) for part in command], check=True, **options)
+
+
+def output(*command, **options):
+    return run(*command, capture_output=True, text=True, **options).stdout.strip()
+
+
+# The libraries compared, with the driver that measures each. A library with several modes appears
+# once per mode: the name after the hyphen is the mode.
+REFERENCES = {
+    "simdjson": "simdjson",
+    "simdjson-bigint": "simdjson",  # keeps integers of any size, as text
+    "yyjson": "yyjson",
+    "yyjson-raw": "yyjson",  # keeps every number as text
+    "rapidjson": "rapidjson",
+    "rapidjson-length": "rapidjson",  # the text given with its length instead of a zero at its end
+    "rapidjson-strict": "rapidjson",  # correct rounding and UTF-8 validation
+    "nlohmann": "nlohmann",
+    "serde": "serde",
+    "serde-roundtrip": "serde-roundtrip",  # the feature `float_roundtrip`: correct rounding
+    "serde-exact": "serde-exact",  # the feature `arbitrary_precision`: keeps every number as text
+    "python": "python",
+    "python-exact": "python",  # reads decimals as `decimal.Decimal`
+    "lean-core": "lean-core",
+}
+
+# What the tree of a library holds for each kind of number: short ones (integers of 64 bits, and decimals
+# like 0.5 that a 64-bit floating-point number is equal to), longer integers, and all other decimals.
+# Libraries that are not here hold all numbers exactly.
+ROUNDING = {"short": "exact", "long integers": "rounded", "decimals": "rounded"}
+TEXT = {"short": "text", "long integers": "text", "decimals": "text"}
+NUMBERS = {
+    "simdjson": ROUNDING,
+    "simdjson-bigint": ROUNDING | {"long integers": "text"},
+    "yyjson": ROUNDING,
+    "yyjson-raw": TEXT,
+    "rapidjson": ROUNDING,
+    "rapidjson-length": ROUNDING,
+    "rapidjson-strict": ROUNDING,
+    "nlohmann": ROUNDING,
+    "serde": ROUNDING,
+    "serde-roundtrip": ROUNDING,
+    "serde-exact": TEXT,
+    "python": ROUNDING | {"long integers": "exact"},
+}
+
+
+def holds(library, kinds, task):
+    """How a library holds numbers of these kinds in the tree of a task: "exact", "rounded" or "text"
+    (kept as it stands, not converted)."""
+    if library not in NUMBERS:
+        return "exact"
+    found = {NUMBERS[library][kind] for kind in kinds}
+    if task == "read-use" and "text" in found:  # now converted: to 64 bits
+        return "exact" if set(kinds) == {"short"} else "rounded"
+    return next((way for way in ("rounded", "text") if way in found), "exact")
+
+
+@dataclass(frozen=True)
+class Step:
+    """One recorded state of our library."""
+
+    commit: str
+    name: str
+    adapter: str
+
+    @property
+    def library(self):
+        return f"ours:{self.name}"
+
+    @property
+    def directory(self):
+        return BUILD / "steps" / self.name
+
+
+def steps():
+    return [Step(**step) for step in load("steps.toml")["step"]]
+
+
+def python_executable():
+    """The pinned interpreter whose `json` is measured."""
+    version = load("sources.toml")["python"]
+    return next((CACHE / "python").glob(f"cpython-{version}-*/bin/python3"), None)
+
+
+def executable(library):
+    """The driver of a library that is compiled."""
+    if library.startswith("ours:"):
+        return next(step for step in steps() if step.library == library).directory / ".lake/build/bin/driver"
+    if library == "lean-core":
+        return BUILD / "lean-core/.lake/build/bin/driver"
+    return BUILD / REFERENCES[library]
+
+
+def driver_command(library):
+    """The command that starts the driver of a library, without its arguments."""
+    if REFERENCES.get(library) == "python":
+        return [str(python_executable()), "-I", str(DRIVERS / "python/driver.py"), library]
+    return [str(executable(library)), library]
+
+
+def environment():
+    """A fixed environment for the measured processes."""
+    return {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "LC_ALL": "C.UTF-8"}

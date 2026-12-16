@@ -1,0 +1,45 @@
+# The drivers
+
+A driver is a program that measures one library. It is started once per measurement, with ten
+arguments:
+
+```
+driver LIBRARY TASK FILE DOCUMENTS SCHEMA POINTER SAMPLES MICROSECONDS DIGEST OUTPUT
+```
+
+| Argument | Meaning |
+|---|---|
+| `LIBRARY` | the library and its mode, as `yyjson-raw` |
+| `TASK` | `validate`, `read`, `read-use`, `read-typed`, `lookup`, `write`, `write-indented`, `write-typed`, `update` |
+| `FILE` | the input |
+| `DOCUMENTS` | `one`, or `lines` when each line of the file is a document |
+| `SCHEMA` | `records`, `record`, `canada` or `-`: the type for the typed tasks |
+| `POINTER` | the place of a string, as a JSON Pointer (RFC 6901, without escapes), or `-` |
+| `SAMPLES`, `MICROSECONDS` | how many samples to take, and the least duration of each. `xN` in place of the microseconds makes every sample a batch of exactly N calls, whatever it takes, so that instructions can be counted from outside |
+| `DIGEST` | 1 to compute the digest of the result |
+| `OUTPUT` | a file for the text written by the task, or `-` |
+
+A driver that does not know the task, the kind of documents or the schema says so on standard error and exits with 64,
+which stops the suite. It never answers with something else.
+
+It prints one line of JSON: `task` (the one it measured, which the suite compares with the one it asked for), `status` (`ok`, `rejected`, `unsupported`), `note`, `batch` (calls per
+sample), `first_ns` (the first call), `samples_ns` (nanoseconds per call in each sample), `out_bytes`,
+`rss_before_kb` and `rss_peak_kb` (resident memory before the first call, and its peak during that
+call) and `digest`.
+
+Every document in memory is followed by a zero byte, for the libraries that want one. Reading the file, making the tree or typed value that a writing task writes, and the digest are
+outside the timed part. If the first call takes more than 2 seconds there are at most 3 samples; more
+than 10 seconds, none, and the first call stands for them.
+
+**The digest** is four hexadecimal numbers, sums (modulo 2^64) over all values of the result, so that
+the order of members does not matter:
+
+1. a weight for each value: null 1, false 2, true 3, number 5, string 7, array 11, object 13;
+2. over the names, and 3. over the strings: `hash + length`, where `hash` is the text read as a number in base
+   256, modulo the prime 4294967291;
+4. over the numbers: the square of (the bits of the nearest 64-bit floating-point number, modulo the same prime).
+
+For `read-use` the digest is what the task itself computes: the number of values, the sums over names and over strings of
+the length in bytes plus the last byte, and 0 in place of the numbers, as these have another type in each library.
+
+For `lookup` only the string found counts; for `read-typed`, the fields of the typed value.
