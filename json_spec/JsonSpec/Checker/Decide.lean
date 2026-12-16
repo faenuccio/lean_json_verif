@@ -1,17 +1,17 @@
 /-
 # A decision procedure for the grammar (RFC 8259)
 
-`JsonSpec.Grammar` defines the JSON texts of RFC 8259 (Request for Comments 8259, whose
+`JsonSpec.Spec.Grammar` defines the JSON texts of RFC 8259 (Request for Comments 8259, whose
 grammar is written in Augmented Backus–Naur Form, ABNF) as inductive relations. This file gives a
 computable *checker*: a recursive-descent function over `List Char` that follows the grammar
 production by production and returns what the text says, a `Content`, or `none`. Its soundness
-(`JsonSpec.Sound`) and its completeness (`JsonSpec.Complete`), proved in
+(`JsonSpec.Proofs.Sound`) and its completeness (`JsonSpec.Proofs.Complete`), proved in
 this package, make it a decision procedure for `IsJsonText`, so that a text can be
 certified, or refuted, by `decide`. The function `evaluate` applies a policy (`JsonSpec.Policy`) to the
 content, and so computes the value of a text.
 
 Nothing here has to be read in order to trust the specification: `check_iff` and `evaluate_iff`
-(`JsonSpec.Complete`) say that `check` and `evaluate` compute the relations `JsonText` and `HasValue`.
+(`JsonSpec.Proofs.Complete`) say that `check` and `evaluate` compute the relations `JsonText` and `HasValue`.
 
 Design.
 
@@ -31,7 +31,7 @@ Design.
 -/
 module
 
-public import JsonSpec.Policy
+public import JsonSpec.Spec.Policy
 
 @[expose] public section
 

@@ -2,9 +2,9 @@
 # Completeness of the checker, decidability, and the one meaning of a text
 
 Every JSON text according to the grammar of RFC 8259 (Request for Comments 8259, whose grammar
-is written in Augmented Backus–Naur Form, ABNF) as formalised in `JsonSpec.Grammar` is accepted
-by the checker of `JsonSpec.Decide`, which returns what the text says: `JsonText L cs c → check L cs =
-some c` (`check_complete`). Together with the soundness theorems of `JsonSpec.Sound` this has two
+is written in Augmented Backus–Naur Form, ABNF) as formalised in `JsonSpec.Spec.Grammar` is accepted
+by the checker of `JsonSpec.Checker.Decide`, which returns what the text says: `JsonText L cs c → check L cs =
+some c` (`check_complete`). Together with the soundness theorems of `JsonSpec.Proofs.Sound` this has two
 consequences.
 
 * **A text says one thing** (`JsonText.unique`): two derivations of a text have the same content, since
@@ -22,8 +22,8 @@ the text, which `check` guarantees by using `cs.length + 1`.
 -/
 module
 
-public import JsonSpec.Sound
-public import JsonSpec.Weakening
+public import JsonSpec.Proofs.Sound
+public import JsonSpec.Proofs.Weakening
 
 @[expose] public section
 

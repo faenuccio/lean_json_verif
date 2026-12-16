@@ -25,7 +25,7 @@ escapes together, which `SimpleEscape` lists, and one for `\uXXXX`. The rule `un
 the RFC, is given by what it leaves out (`IsUnescaped`); that the two are the same is
 `Abnf.matches_unescaped`.
 
-**The meaning.** A `char` stands for UTF-16 code units (`JsonSpec.Utf16`): an unescaped character and
+**The meaning.** A `char` stands for UTF-16 code units (`JsonSpec.Spec.Utf16`): an unescaped character and
 a two-character escape for those of the character, and `\uXXXX` for the code unit `XXXX`. No other
 rule is needed for an escaped surrogate pair. "To escape an extended character that is not in the
 Basic Multilingual Plane, the character is represented as a 12-character sequence, encoding the
@@ -36,14 +36,14 @@ values to contain bit sequences that cannot encode Unicode characters; for examp
 single unpaired UTF-16 surrogate)" (§8.2), and the string is then the one code unit `DEAD`.
 
 **What has to be read.** The definitions up to and including `StringText`, with `utf16` of
-`JsonSpec.Utf16`. The sections after them contain theorems by which the definitions can be tested:
+`JsonSpec.Spec.Utf16`. The sections after them contain theorems by which the definitions can be tested:
 that a text stands for one sequence of code units only (`CharsText.unique`), and which characters may
 be escaped and which must be, in the words of §7. The status of the unescaped solidus `/` (erratum
 5318) is explained there.
 -/
 module
 
-public import JsonSpec.Utf16
+public import JsonSpec.Spec.Utf16
 
 @[expose] public section
 

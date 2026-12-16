@@ -23,23 +23,23 @@ signed exponent `X`, denotes the rational number
 
 where |F| is the number of digits of `F`, a missing fraction counts as 0 and a missing exponent as 0
 (`numeralValue`). The minus sign of a zero has no effect: `-0` denotes the number 0, as `0` does
-(`numberText_negZero`, in `JsonSpec.Properties`). The RFC does not mention `-0` apart from admitting
+(`numberText_negZero`, in `JsonSpec.Proofs.Properties`). The RFC does not mention `-0` apart from admitting
 it; software that keeps a negative zero distinguishes what is here one number.
 
 "This specification allows implementations to set limits on the range and precision of numbers
 accepted." (§6) The relation `NumberText L cs d` takes the limits `L` as a parameter (see
-`JsonSpec.Basic`).
+`JsonSpec.Spec.Limits`).
 
 **What has to be read.** The definitions up to and including `NumberText`, with `Decimal` and
-`Decimal.toRat` of `JsonSpec.Decimal`, `IsDigit`, `IsDigit19` and `digitVal` of `JsonSpec.Chars`,
-and `Limits.within` of `JsonSpec.Basic`. The last section shows how the decimal is computed
+`Decimal.toRat` of `JsonSpec.Decimal`, `IsDigit`, `IsDigit19` and `digitVal` of `JsonSpec.Spec.Chars`,
+and `Limits.within` of `JsonSpec.Spec.Limits`. The last section shows how the decimal is computed
 (`Decimal.ofParts`) and proves that it is the one that `NumberText` describes.
 -/
 module
 
-public import JsonSpec.Basic
-public import JsonSpec.Decimal
-public import JsonSpec.Chars
+public import JsonSpec.Spec.Limits
+public import JsonSpec.Spec.Decimal
+public import JsonSpec.Spec.Chars
 
 @[expose] public section
 
@@ -84,9 +84,9 @@ def numeralValue (neg : Bool) (int frac : List Char) (exp : Int) : Rat :=
 the decimal `d` is the number that the text denotes, ±(I + F / 10^|F|) · 10^X (`numeralValue`). If
 `cs` is not a well-formed number text, then `NumberText L cs d` is false for every `d`. If it is
 well-formed and within the limits, then it holds for exactly one `d` (`NumberText.ofParts` below and
-`NumberText.unique` in `JsonSpec.Complete`), since a number has one representation as a `Decimal`:
+`NumberText.unique` in `JsonSpec.Proofs.Complete`), since a number has one representation as a `Decimal`:
 `1.0`, `1` and `10e-1` denote the same decimal. The relation is therefore the graph of a partial
-function from texts to decimals, and `checkNumber` of `JsonSpec.Decide` computes that function.
+function from texts to decimals, and `checkNumber` of `JsonSpec.Checker.Decide` computes that function.
 
 The relation is defined as an inductive predicate with a single introduction rule rather than as
 an existential statement, so that `cases h` on a hypothesis `h : NumberText L cs d` yields the

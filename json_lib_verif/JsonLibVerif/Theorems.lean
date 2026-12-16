@@ -38,9 +38,9 @@ results of parsing `1.0` and `1` are unequal there, although they denote one num
 module
 
 public import JsonLibVerif.Basic
-public import JsonLibVerif.Json.Value
-public import JsonLibVerif.Printer.Text
-public import JsonLibVerif.Parser.Value
+public import JsonLibVerif.Definitions
+public import JsonLibVerif.Proofs.Printer.Text
+public import JsonLibVerif.Proofs.Parser.Value
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
 import all Init.Data.Repr

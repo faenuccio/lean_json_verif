@@ -20,11 +20,11 @@ later proof sees the input:
 
 On top of these come the specifications of the primitive parsers specialised to the string input
 and stated in terms of `rest` (`Spec.any_rest`, `Spec.peek!_rest`, …), and corollaries of the
-bridge lemmas of `JsonLibVerif.Parsec.WP` for `Parser.run`.
+bridge lemmas of `JsonLibVerif.Proofs.Parsec.WP` for `Parser.run`.
 
 Two forms of specification are provided for every primitive. The `_rest` form is registered
 with `@[spec]` (at priority `high`, so that it is preferred to the generic lemmas of
-`JsonLibVerif.Parsec.WP`): its precondition is `rest it = cs` for a schematic `cs`, which
+`JsonLibVerif.Proofs.Parsec.WP`): its precondition is `rest it = cs` for a schematic `cs`, which
 `vcgen` instantiates with the current input, and its postconditions are the strongest ones,
 so `vcgen` always continues through it and leaves the case analysis on `cs` to the user; the
 resulting verification conditions are propositions about lists, see the smoke tests at the end.
@@ -33,8 +33,8 @@ shape, for use in manual proofs; they are not registered.
 -/
 module
 
-public import JsonLibVerif.Parsec.WP
-public import JsonSpec.Grammar
+public import JsonLibVerif.Proofs.Parsec.WP
+public import JsonSpec.Spec.Grammar
 import all Std.Internal.Parsec.String
 import all Std.Internal.Parsec.Basic
 import all Init.Data.Repr

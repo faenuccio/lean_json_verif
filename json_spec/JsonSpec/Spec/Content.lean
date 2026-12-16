@@ -5,7 +5,7 @@ A JSON text is "a serialized value" (RFC 8259 §2; RFC stands for Request for Co
 Boolean, a number, a string, an array or an object. The type `Content` represents what the text says:
 
 * a number is the exact number (`JsonSpec.Decimal`);
-* a string is the sequence of its UTF-16 code units (`JsonSpec.Utf16`), a lone surrogate included,
+* a string is the sequence of its UTF-16 code units (`JsonSpec.Spec.Utf16`), a lone surrogate included,
   although it "cannot encode Unicode characters" (§8.2);
 * an object is the list of *all* its members in the order of the text, also when several have the
   same name.
@@ -16,7 +16,7 @@ object is an unordered collection" (§1): the RFC notes that some software makes
 which member is the first or the last with its name depends on it. It is disregarded where values are
 compared (`Value.Equiv`).
 
-The grammar (`JsonSpec.Grammar`) assigns to every JSON text exactly one content. What software makes
+The grammar (`JsonSpec.Spec.Grammar`) assigns to every JSON text exactly one content. What software makes
 of a content in which a surrogate stands alone or a name is repeated is another matter, on which the
 RFC observes that software differs. It is the subject of `JsonSpec.Policy`.
 
@@ -24,7 +24,7 @@ RFC observes that software differs. It is the subject of `JsonSpec.Policy`.
 -/
 module
 
-public import JsonSpec.Decimal
+public import JsonSpec.Spec.Decimal
 
 @[expose] public section
 

@@ -13,16 +13,16 @@ module
 
 public import JsonLibVerif.Basic
 public import JsonLib.TreeMapWf
-public import JsonLibVerif.Json.Value
-public import JsonLibVerif.Parsec.WP
-public import JsonLibVerif.Parsec.Rest
-public import JsonLibVerif.Parser.Number
-public import JsonLibVerif.Parser.String
-public import JsonLibVerif.Parser.Value
-public import JsonLibVerif.Printer.Escape
-public import JsonLibVerif.Printer.Compress
-public import JsonLibVerif.Printer.Number
-public import JsonLibVerif.Printer.Text
+public import JsonLibVerif.Definitions
+public import JsonLibVerif.Proofs.Parsec.WP
+public import JsonLibVerif.Proofs.Parsec.Rest
+public import JsonLibVerif.Proofs.Parser.Number
+public import JsonLibVerif.Proofs.Parser.String
+public import JsonLibVerif.Proofs.Parser.Value
+public import JsonLibVerif.Proofs.Printer.Escape
+public import JsonLibVerif.Proofs.Printer.Compress
+public import JsonLibVerif.Proofs.Printer.Number
+public import JsonLibVerif.Proofs.Printer.Text
 public import JsonLibVerif.Theorems
 public import JsonLibVerif.Tests
 public import JsonLibVerif.Examples

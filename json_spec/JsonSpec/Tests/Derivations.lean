@@ -5,7 +5,7 @@ A few derivations, checked at compile time, showing that the grammar admits the 
 -/
 module
 
-public import JsonSpec.Sound
+public import JsonSpec.Proofs.Sound
 
 @[expose] public section
 

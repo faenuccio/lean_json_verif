@@ -27,7 +27,7 @@ there agrees with the denotation as well.
 -/
 module
 
-public import JsonLibVerif.Json.Value
+public import JsonLibVerif.Definitions
 public import JsonLib.TreeMapWf
 public import JsonLib
 -- for the `#guard` checks at the end, which run code at elaboration time

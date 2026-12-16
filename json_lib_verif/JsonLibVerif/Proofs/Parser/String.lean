@@ -7,7 +7,7 @@ consumes, and returns the accumulated text. A character is copied verbatim when 
 U+0020, and a reverse solidus starts an escape, read by the parser's `escapedChar` (which in
 turn uses `hexChar` and `finishSurrogatePair`). Raw control characters below U+0020 are rejected.
 
-This file verifies `strCore` against `JsonSpec.CharsText` (RFC 8259 §7, see `JsonSpec.Chars`), in the
+This file verifies `strCore` against `JsonSpec.CharsText` (RFC 8259 §7, see `JsonSpec.Spec.Chars`), in the
 two directions:
 
 * soundness (`strCore_sound`, `str_sound`): whatever `str` accepts is the inside of a `string`
@@ -25,9 +25,9 @@ That it says the same as the grammar followed by the policy is `CharsRead.charsT
 surrogate the following escape is re-read from the start (a lone high surrogate escape followed by a
 complete pair yields U+FFFD followed by the character of the pair).
 
-The specifications are Hoare triples for `Std.Internal.Parsec` (see `JsonLibVerif.Parsec.WP`)
+The specifications are Hoare triples for `Std.Internal.Parsec` (see `JsonLibVerif.Proofs.Parsec.WP`)
 whose pre- and postconditions speak about the remaining input `rest it : List Char`
-(`JsonLibVerif.Parsec.Rest`).
+(`JsonLibVerif.Proofs.Parsec.Rest`).
 
 Structure:
 
@@ -47,9 +47,9 @@ with `strCore.eq_1`, inside a strong induction on the length of the remaining in
 -/
 module
 
-public import JsonLibVerif.Parsec.Rest
+public import JsonLibVerif.Proofs.Parsec.Rest
 public import JsonLib.Parser
-public import JsonSpec.Policy
+public import JsonSpec.Spec.Policy
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
 import all Init.Data.Repr

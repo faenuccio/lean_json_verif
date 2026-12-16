@@ -12,8 +12,8 @@ public import JsonSpec.Tests.Command
 @[expose] public section
 
 -- Each theorem is proved by `decide`, which evaluates the decision procedure `JsonSpec.check`
--- in the kernel; it is a decision procedure for validity because `JsonSpec.Sound` and
--- `JsonSpec.Complete` prove it sound and complete. The limits below are raised because
+-- in the kernel; it is a decision procedure for validity because `JsonSpec.Proofs.Sound` and
+-- `JsonSpec.Proofs.Complete` prove it sound and complete. The limits below are raised because
 -- the evaluation recurses once per character of the text.
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in

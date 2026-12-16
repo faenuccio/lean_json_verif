@@ -31,7 +31,7 @@ The proof has three layers.
 module
 
 public import JsonLibVerif.Basic
-public import JsonLibVerif.Json.Value
+public import JsonLibVerif.Definitions
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
 import all Init.Data.Repr

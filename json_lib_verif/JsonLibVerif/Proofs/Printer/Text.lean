@@ -26,14 +26,14 @@ comment.
 -/
 module
 
-public import JsonLibVerif.Printer.Compress
-public import JsonLibVerif.Printer.Escape
-public import JsonLibVerif.Printer.Number
+public import JsonLibVerif.Proofs.Printer.Compress
+public import JsonLibVerif.Proofs.Printer.Escape
+public import JsonLibVerif.Proofs.Printer.Number
 -- for the `#guard` checks, which run code at elaboration time
 meta import Batteries
 meta import JsonSpec
 meta import JsonLib
-meta import JsonLibVerif.Printer.Compress
+meta import JsonLibVerif.Proofs.Printer.Compress
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
 import all Init.Data.Repr

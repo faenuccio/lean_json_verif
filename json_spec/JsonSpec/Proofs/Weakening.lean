@@ -6,7 +6,7 @@ particular within no limits at all (`JsonText.of_limits`). All are instances of 
 -/
 module
 
-public import JsonSpec.Policy
+public import JsonSpec.Spec.Policy
 
 @[expose] public section
 

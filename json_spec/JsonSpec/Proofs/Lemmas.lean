@@ -7,7 +7,7 @@ by anything skips only its own.
 -/
 module
 
-public import JsonSpec.Complete
+public import JsonSpec.Proofs.Complete
 
 @[expose] public section
 

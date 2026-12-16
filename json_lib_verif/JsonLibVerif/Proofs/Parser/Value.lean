@@ -9,7 +9,7 @@ object. `any` is `ws; anyCore; eof`, and `parse` runs `any` on a string.
 
 This file verifies the mutual block `arrayCore`/`objectCore`/`anyCore` against the mutual
 relations `JsonSpec.ElementsText`/`JsonSpec.MembersText`/`JsonSpec.ValueText` of
-`JsonSpec.Grammar` and the policy `implPolicy`, and derives the main theorems about `parse`:
+`JsonSpec.Spec.Grammar` and the policy `implPolicy`, and derives the main theorems about `parse`:
 
 * soundness (`anyCore_sound`, `any_sound`, `parse_sound'`, theorem **T1**): whatever the parser
   accepts is a JSON text within the limits `implLimits`, the returned datum has the value that
@@ -20,9 +20,9 @@ relations `JsonSpec.ElementsText`/`JsonSpec.MembersText`/`JsonSpec.ValueText` of
 Since a text says one thing, no separate proof is needed that the parser returns *the* value of the
 text (theorem **T3**, in `JsonLibVerif.Theorems`).
 
-The specifications are Hoare triples for `Std.Internal.Parsec` (see `JsonLibVerif.Parsec.WP`)
+The specifications are Hoare triples for `Std.Internal.Parsec` (see `JsonLibVerif.Proofs.Parsec.WP`)
 whose pre- and postconditions speak about the remaining input `rest it : List Char`
-(`JsonLibVerif.Parsec.Rest`). Whitespace is written with `JsonSpec.skipWs`, which is by
+(`JsonLibVerif.Proofs.Parsec.Rest`). Whitespace is written with `JsonSpec.skipWs`, which is by
 definition the `List.dropWhile` that the specification of `ws` produces.
 
 Structure of the proofs. The three parsers are `partial_fixpoint` definitions, so the proofs
@@ -35,7 +35,7 @@ specifications.
   `arrayCore` and `objectCore` on strictly shorter inputs, and those call `anyCore` on an input
   of length at most `n` and themselves on strictly shorter inputs.
 * Completeness is proved by structural recursion on the derivation (a `mutual` block, as in
-  `JsonSpec.Complete`). It says only that the parser succeeds and where it stops.
+  `JsonSpec.Proofs.Complete`). It says only that the parser succeeds and where it stops.
 
 The object accumulator. `objectCore` inserts every member into a `Std.TreeMap.Raw`, where a
 repeated name replaces the earlier value. The soundness invariant is `LastWins`: looking up a name in
@@ -45,16 +45,16 @@ none with that name, what the map contained before, up to `Value.Equiv`.
 module
 
 public import JsonLibVerif.Basic
-public import JsonLibVerif.Parser.String
-public import JsonLibVerif.Parser.Number
-public import JsonLibVerif.Json.Value
-public import JsonSpec.Lemmas
+public import JsonLibVerif.Proofs.Parser.String
+public import JsonLibVerif.Proofs.Parser.Number
+public import JsonLibVerif.Definitions
+public import JsonSpec.Proofs.Lemmas
 -- for the `#guard` checks, which run code at elaboration time
 meta import Batteries
 meta import JsonSpec
 meta import JsonLib
 meta import JsonLibVerif.Basic
-meta import JsonLibVerif.Json.Value
+meta import JsonLibVerif.Definitions
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String
 import all Init.Data.Repr

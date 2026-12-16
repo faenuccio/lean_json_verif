@@ -50,8 +50,8 @@ contradictory hypotheses close.
 -/
 module
 
-public import JsonLibVerif.Parsec.Rest
-public import JsonLibVerif.Json.Value
+public import JsonLibVerif.Proofs.Parsec.Rest
+public import JsonLibVerif.Definitions
 -- for the `#guard` checks, which run code at elaboration time
 meta import Batteries
 meta import JsonSpec

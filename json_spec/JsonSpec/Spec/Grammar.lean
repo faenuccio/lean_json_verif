@@ -27,28 +27,28 @@ the constructors and of their hypotheses follow the rule. Each constructor state
 production: an array says the list of what its elements say, and an object the list of its members, all
 of them, in the order of the text. What a production says is determined by what its parts say, and is
 never a choice. No hypothesis denies that some text belongs to one of the relations, or looks at the text
-before or after the production. A text says one thing (`JsonText.unique`, in `JsonSpec.Complete`).
+before or after the production. A text says one thing (`JsonText.unique`, in `JsonSpec.Proofs.Complete`).
 
 The RFC recommends that names be unique ("The names within an object SHOULD be unique." §4) and
 describes what software does when they are not. That is not a property of the text; see
 `JsonSpec.Policy`.
 
-The relations carry the limits `L` of `JsonSpec.Basic`, which concern numbers only; `Limits.none` gives
+The relations carry the limits `L` of `JsonSpec.Spec.Limits`, which concern numbers only; `Limits.none` gives
 the grammar of the RFC. This grammar is also transcribed on its own, without meanings, in
-`JsonSpec.Abnf`, and the theorem `isJsonText_iff_abnf` of `JsonSpec.AbnfEquiv` says that the two admit
+`JsonSpec.Abnf`, and the theorem `isJsonText_iff_abnf` of `JsonSpec.Proofs.AbnfEquiv` says that the two admit
 the same texts.
 
-**What has to be read.** This file to its end, with `Content`, `StringText` (`JsonSpec.Chars`),
-`NumberText` (`JsonSpec.Number`) and `Limits` (`JsonSpec.Basic`), and what the heads of those files name.
+**What has to be read.** This file to its end, with `Content`, `StringText` (`JsonSpec.Spec.Chars`),
+`NumberText` (`JsonSpec.Spec.Number`) and `Limits` (`JsonSpec.Spec.Limits`), and what the heads of those files name.
 
 The sense in which these relations are a grammar, and the respects in which they go beyond one,
 are explained in `docs/documentation/grammar.md`.
 -/
 module
 
-public import JsonSpec.Content
-public import JsonSpec.Chars
-public import JsonSpec.Number
+public import JsonSpec.Spec.Content
+public import JsonSpec.Spec.Chars
+public import JsonSpec.Spec.Number
 
 @[expose] public section
 
@@ -152,7 +152,7 @@ def JsonText (L : Limits) (cs : List Char) (c : Content) : Prop :=
 
 /-- `cs` is a JSON text of RFC 8259 within the limits `L`: it says something. For `L = Limits.none`
 these are exactly the texts of the grammar of the RFC (`isJsonText_iff_abnf`, in
-`JsonSpec.AbnfEquiv`). -/
+`JsonSpec.Proofs.AbnfEquiv`). -/
 def IsJsonText (L : Limits) (cs : List Char) : Prop := ∃ c, JsonText L cs c
 
 end JsonSpec

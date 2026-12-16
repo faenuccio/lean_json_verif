@@ -12,11 +12,11 @@ data, so that it can be compared with the RFC line by line:
   of the RFC beside it;
 * `Matches` says which texts an element matches, as RFC 5234 prescribes.
 
-Nothing here refers to the relations of `JsonSpec.Grammar`, which also say what texts mean. That
+Nothing here refers to the relations of `JsonSpec.Spec.Grammar`, which also say what texts mean. That
 those relations admit exactly the texts of the grammar below is the theorem
-`JsonSpec.isJsonText_iff_abnf` of `JsonSpec.AbnfEquiv`. A reader who has compared this file with
+`JsonSpec.isJsonText_iff_abnf` of `JsonSpec.Proofs.AbnfEquiv`. A reader who has compared this file with
 the RFC therefore need not compare the constructors of `ValueText` with it in order to know which
-texts they admit (what the texts say is another matter; see `JsonSpec.Grammar`).
+texts they admit (what the texts say is another matter; see `JsonSpec.Spec.Grammar`).
 
 Two remarks on the comparison.
 
@@ -25,7 +25,7 @@ Two remarks on the comparison.
   exclude them. A surrogate code point has no encoding in UTF-8 (the 8-bit Unicode Transformation
   Format, RFC 3629), so no text in that encoding contains one.
 * The errata that propose changes to the rules are not applied: 5318 (which would remove `/` from
-  `unescaped`; see `JsonSpec.Chars` for the reasons) and 7650 (which would rename `char`, since
+  `unescaped`; see `JsonSpec.Spec.Chars` for the reasons) and 7650 (which would rename `char`, since
   RFC 5234 already has a rule `CHAR` and rule names are case-insensitive). Erratum 7383 changes only
   the case of hexadecimal digits in the notation.
 -/

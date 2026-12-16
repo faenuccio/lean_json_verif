@@ -15,7 +15,7 @@ Comments 8259) observes that software differs in what it makes of two kinds of c
 A `Policy` names what is done in either case, and `Content.value?` carries it out: it turns a content
 into an ordinary value (`JsonSpec.Value`), in which strings consist of characters and the names
 within an object are distinct, or refuses it (`none`). A content without lone surrogates and repeated names has
-the same value under every policy (`Content.value?_of_strict`, in `JsonSpec.Properties`).
+the same value under every policy (`Content.value?_of_strict`, in `JsonSpec.Proofs.Properties`).
 
 **What is not a policy here.** Software that reports all members, and lone surrogates as they are,
 returns the content itself. Other software does something in between. `JSON.parse` of JavaScript and
@@ -35,20 +35,20 @@ policies agree (`StrictText.hasValue`), and by §4 and §8.2 software agrees on 
 name has which value. It need not agree on numbers: `[9007199254740993,1e400,-0]` has a value under
 `Policy.strict`, and there is software that rounds the first number, overflows on the second, or
 distinguishes the third from 0. The numbers on which the RFC expects agreement are the subject of
-`JsonSpec.Interoperability`. Software may also refuse a text for its size or depth (§9).
+`JsonSpec.Related.Interoperability`. Software may also refuse a text for its size or depth (§9).
 
 A content is refused when any part of it is, also when that part belongs to a member that would not be
 kept.
 
-**What has to be read.** This file to its end, with `characters` of `JsonSpec.Utf16`, and `Value` and
-`names` of `JsonSpec.Value`; and, for what a text says, `JsonText` of `JsonSpec.Grammar` with what is
+**What has to be read.** This file to its end, with `characters` of `JsonSpec.Spec.Utf16`, and `Value` and
+`names` of `JsonSpec.Value`; and, for what a text says, `JsonText` of `JsonSpec.Spec.Grammar` with what is
 named there.
 -/
 module
 
-public import JsonSpec.Utf16
-public import JsonSpec.Value
-public import JsonSpec.Grammar
+public import JsonSpec.Spec.Utf16
+public import JsonSpec.Spec.Value
+public import JsonSpec.Spec.Grammar
 
 @[expose] public section
 
@@ -138,7 +138,7 @@ end
 
 /-- `HasValue p L cs v`: the text `cs` is a JSON text within the limits `L`, and the policy `p` gives
 the value `v` to what it says. For each policy there is at most one such value
-(`HasValue.unique`, in `JsonSpec.Complete`).
+(`HasValue.unique`, in `JsonSpec.Proofs.Complete`).
 
 **Stating that a parser is right.** Fix the policy `p` and the limits `L` first, and then quantify over the
 texts: if the policy may depend on the text, the parser may choose one for each text anew. *Soundness*:
@@ -153,7 +153,7 @@ def HasValue (p : Policy) (L : Limits) (cs : List Char) (v : Value) : Prop :=
 /-- The strict reading: `cs` is a JSON text in which no surrogate stands alone and no name is repeated
 within an object, and its value is `v`. All policies agree on such a text (`StrictText.hasValue`). A
 generator does well to write such texts only, since software then agrees on the strings and on which
-name has which value (§4, §8.2); for the numbers see `JsonSpec.Interoperability`. -/
+name has which value (§4, §8.2); for the numbers see `JsonSpec.Related.Interoperability`. -/
 abbrev StrictText : Limits → List Char → Value → Prop := HasValue .strict
 
 end JsonSpec

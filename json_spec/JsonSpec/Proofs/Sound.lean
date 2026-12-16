@@ -1,9 +1,9 @@
 /-
 # Soundness of the decision procedure
 
-Every content returned by the checker of `JsonSpec.Decide` is what the text says according to the
+Every content returned by the checker of `JsonSpec.Checker.Decide` is what the text says according to the
 grammar of RFC 8259 (Request for Comments 8259, whose grammar is written in Augmented
-Backus–Naur Form, ABNF) as formalised in `JsonSpec.Grammar`: `check L cs = some c → JsonText L cs c`
+Backus–Naur Form, ABNF) as formalised in `JsonSpec.Spec.Grammar`: `check L cs = some c → JsonText L cs c`
 (`check_sound`). Each checking function has a soundness lemma of the same shape,
 stating that the text it consumed is a production of the grammar with the returned content and
 that the remainder it returns is exactly what follows that production. The proofs are by
@@ -11,11 +11,11 @@ induction on the fuel (`checkElements`, `checkMembers`, `checkValue`), by induct
 recursion of the function (`checkString`) or by case analysis on the text (the number checkers).
 
 The file begins with the facts about whitespace splitting (`takeWs`, `skipWs`) that the
-soundness proof needs and that the completeness proof (`JsonSpec.Complete`) will reuse.
+soundness proof needs and that the completeness proof (`JsonSpec.Proofs.Complete`) will reuse.
 -/
 module
 
-public import JsonSpec.Decide
+public import JsonSpec.Checker.Decide
 
 @[expose] public section
 

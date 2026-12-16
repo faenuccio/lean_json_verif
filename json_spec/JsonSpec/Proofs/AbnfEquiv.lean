@@ -1,5 +1,5 @@
 /-
-# The relations of `JsonSpec.Grammar` admit exactly the texts of the grammar of RFC 8259
+# The relations of `JsonSpec.Spec.Grammar` admit exactly the texts of the grammar of RFC 8259
 
 `JsonSpec.Abnf` transcribes the grammar of RFC 8259 (Request for Comments 8259), written there in
 Augmented Backus–Naur Form (ABNF, RFC 5234), as data. This file proves that the texts it generates
@@ -14,8 +14,8 @@ text, every value nested in an array or an object being shorter than it.
 -/
 module
 
-public import JsonSpec.Abnf
-public import JsonSpec.Complete
+public import JsonSpec.Related.Abnf
+public import JsonSpec.Proofs.Complete
 
 @[expose] public section
 

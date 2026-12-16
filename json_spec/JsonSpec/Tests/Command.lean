@@ -29,16 +29,16 @@ the encoding outside the grammar); they are skipped, logged, and must be listed 
 Two summary declarations are generated as well: `JsonSpec.Tests.corpus` (and `strictCorpus`) list
 `(file name, text, expected)` for every tested file, and the theorems `JsonSpec.Tests.all_cases`
 (and `all_cases_strict`) state that the expectation holds for every entry of the list, each
-proved by a single `decide` through the decidability instances of `JsonSpec.Complete`.
+proved by a single `decide` through the decidability instances of `JsonSpec.Proofs.Complete`.
 
 The proof term is a parameter of the command; the part modules supply `by decide`, which
 evaluates the checker `JsonSpec.check`, or `JsonSpec.evaluate`, in the kernel, sound and complete by
-`JsonSpec.Sound` and `JsonSpec.Complete`.
+`JsonSpec.Proofs.Sound` and `JsonSpec.Proofs.Complete`.
 -/
 module
 
 public meta import Lean
-public import JsonSpec.Complete
+public import JsonSpec.Proofs.Complete
 public meta import JsonSpec.Tests.Expected
 
 public meta section

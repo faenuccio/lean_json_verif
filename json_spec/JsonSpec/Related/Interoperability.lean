@@ -34,7 +34,7 @@ exponent is known to be small.
 -/
 module
 
-public import JsonSpec.Decimal
+public import JsonSpec.Spec.Decimal
 
 @[expose] public section
 

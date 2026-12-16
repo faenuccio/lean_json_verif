@@ -6,7 +6,7 @@ an array or an object (RFC 8259 §3). In comparison with the type `Content`, whi
 text says, the strings are sequences of characters (Unicode scalar values) and not of code units, and
 objects are used as maps from names to values. A content becomes a value under a policy
 (`JsonSpec.Policy`), and the names within every object of the value are then distinct
-(`Content.value?_namesDistinct`, in `JsonSpec.Properties`).
+(`Content.value?_namesDistinct`, in `JsonSpec.Proofs.Properties`).
 
 Numbers are represented exactly, as decimals `coefficient · 10^exponent` in lowest terms
 (`JsonSpec.Decimal`), so that equal numbers are equal values. The order of the members of an object is
@@ -17,7 +17,7 @@ expressed by the equivalence `Value.Equiv`.
 -/
 module
 
-public import JsonSpec.Decimal
+public import JsonSpec.Spec.Decimal
 
 @[expose] public section
 
@@ -104,7 +104,7 @@ theorem inductionOn {motive : Value → Prop} (v : Value)
 /-- Equivalence of values: numbers are equivalent when they are equal (which is equality of the
 rational numbers they denote, `Decimal.toRat_inj`), arrays are compared element by element, and
 objects as finite maps from names to values. It is meant for values in which the names within
-every object are distinct (`Value.NamesDistinct`, in `JsonSpec.Properties`), as they are in every
+every object are distinct (`Value.NamesDistinct`, in `JsonSpec.Proofs.Properties`), as they are in every
 value that a JSON text has; for these the order of the members is immaterial
 (`Value.equiv_of_perm`). The type `Value` also contains objects with repeated names. Of such an
 object `Equiv` sees only the first member with each name, the one that `lookup` finds, and ignores
