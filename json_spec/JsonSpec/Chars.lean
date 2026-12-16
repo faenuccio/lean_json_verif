@@ -272,6 +272,30 @@ theorem unescaped_iff (m : Mode) (c : Char) (t : List Char) :
     simp only [charsText_nil_iff]
     exact and_congr_right fun _ => ⟨fun ⟨_, e, e'⟩ => e' ▸ e, fun e => ⟨[], e, rfl⟩⟩
 
+/-- A control character occurs nowhere inside a string, not even within an escape. -/
+theorem CharsText.not_control {m : Mode} {cs t : List Char} (h : CharsText m cs t) :
+    ∀ c ∈ cs, 0x1F < c.toNat := by
+  have hex {a : Char} (h : IsHexDig a) : 0x1F < a.toNat := by
+    have le (a b : Char) : a ≤ b ↔ a.toNat ≤ b.toNat := Iff.rfl
+    simp only [IsHexDig, IsDigit, le, Char.reduceToNat] at h
+    omega
+  have esc {u cs : List Char} {n : Nat} (h : UEscape u n) (ih : ∀ c ∈ cs, 0x1F < c.toNat) :
+      ∀ c ∈ u ++ cs, 0x1F < c.toNat := by
+    obtain ⟨a, b, c, d, rfl, ha, hb, hc, hd, -⟩ := h
+    simp only [List.cons_append, List.nil_append, List.forall_mem_cons]
+    exact ⟨by decide, by decide, hex ha, hex hb, hex hc, hex hd, ih⟩
+  induction h with
+  | nil => exact fun _ hc => nomatch hc
+  | unescaped h _ ih => exact List.forall_mem_cons.mpr ⟨h.1, ih⟩
+  | @escape e _ _ _ h _ ih =>
+    have he : 0x1F < e.toNat := by
+      rcases h with h | h | h | h | h | h | h | h <;> rw [h.1] <;> decide
+    exact List.forall_mem_cons.mpr ⟨by decide, List.forall_mem_cons.mpr ⟨he, ih⟩⟩
+  | unicode h _ _ ih => exact esc h ih
+  | pair h₁ h₂ _ _ _ ih => exact List.append_assoc .. ▸ esc h₁ (esc h₂ ih)
+  | loneHigh _ h _ _ _ ih => exact esc h ih
+  | loneLow _ h _ _ ih => exact esc h ih
+
 /-- The escape of a character by its code. "If the character is in the Basic Multilingual Plane
 (U+0000 through U+FFFF), then it may be represented as a six-character sequence: a reverse solidus,
 followed by the lowercase letter u, followed by four hexadecimal digits that encode the character's

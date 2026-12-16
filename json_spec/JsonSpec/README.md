@@ -102,7 +102,9 @@ through U+001F)", and "Any character may be escaped." Both are theorems. `MustBe
 * `unescaped_iff`: a character may stand for itself in a string exactly when it is not one that must
   be escaped. `isUnescaped_iff`: these are the characters of the rule `unescaped`.
 * `unicodeEscape_exists`, `unicodeEscape_denotes`: every character has an escape by its code, of six
-  characters or, outside the Basic Multilingual Plane, of twelve, and the escape denotes it.
+  characters or, outside the Basic Multilingual Plane, of twelve, and the escape denotes it and
+  nothing else (`UnicodeEscape.eq_of_charsText`, in `Determinacy.lean`).
+* `CharsText.not_control`: a control character occurs nowhere inside a string.
 
 In particular the solidus `/` may be escaped and need not be (`solidus`). Erratum 5318 to the RFC
 would forbid it unescaped; the comment at the head of the last section of `Chars.lean` gives the

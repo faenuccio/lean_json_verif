@@ -1,6 +1,6 @@
 # Coverage of RFC 8259
 
-This table lists every statement of sections 1 to 10 of
+This table lists every statement of sections 1 to 10 and of sections 12 and 13 of
 [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.txt) (Request for Comments 8259, "The JavaScript
 Object Notation (JSON) Data Interchange Format") that prescribes something or gives a meaning to
 something, and says where the package `JsonSpec` formalises it, or that it does not. It is meant for
@@ -72,7 +72,7 @@ namespace `JsonSpec`.
 | "A name is a string. A single colon comes after each name, separating the name from the value. A single comma separates a value from a following name." | yes | `MembersText`. |
 | `object = begin-object [ member *( value-separator member ) ] end-object`, `member = string name-separator value` | yes | The same; `Abnf.matches_bracketed`, `Abnf.matches_member`. |
 | "The names within an object SHOULD be unique." | yes | A recommendation, so both modes exist: strict mode requires it (`Select`), liberal mode does not. |
-| "An object whose names are all unique is interoperable in the sense that all software implementations receiving that object will agree on the name-value mappings." | yes | `JsonText.strict_unique_eq`, `JsonText.liberal_equiv_of_strict`. (Strict mode also excludes unpaired surrogates.) |
+| "An object whose names are all unique is interoperable in the sense that all software implementations receiving that object will agree on the name-value mappings." | partly | `JsonText.strict_unique_eq`, `JsonText.liberal_equiv_of_strict`. They suppose more than the RFC does: the whole text must be strict, so that it contains no unpaired surrogate and no other object with repeated names. |
 | "When the names within an object are not unique, the behavior of software that receives such an object is unpredictable." | partly | In liberal mode the object denotes every selection of one member for each name (`Select`). |
 | "Many implementations report the last name/value pair only." | partly | One of the admissible selections, and the one that `check` makes (`selectLast`); it is not distinguished from the others in the relations. |
 | "Other implementations report an error or fail to parse the object" | yes | Strict mode. |
@@ -109,12 +109,15 @@ namespace `JsonSpec`.
 | RFC 8259 | Status | Where, or why not |
 |---|---|---|
 | "A string begins and ends with quotation marks." | yes | `StringText`. |
-| "All Unicode characters may be placed within the quotation marks, except for the characters that MUST be escaped: quotation mark, reverse solidus, and the control characters (U+0000 through U+001F)." | yes | `MustBeEscaped`, `unescaped_iff`, `charsText_cons_iff`; equivalent to the rule `unescaped` by `isUnescaped_iff`. |
-| "Any character may be escaped." | yes | `unicodeEscape_exists` with `unicodeEscape_denotes`. |
+| "All Unicode characters may be placed within the quotation marks, except for the characters that MUST be escaped: quotation mark, reverse solidus, and the control characters (U+0000 through U+001F)." | yes | `MustBeEscaped`, `unescaped_iff`, `charsText_cons_iff`; no control character occurs anywhere inside a string (`CharsText.not_control`); equivalent to the rule `unescaped` by `isUnescaped_iff`. |
+| "Any character may be escaped." | yes | `unicodeEscape_exists` with `unicodeEscape_denotes`; the escape denotes nothing else (`UnicodeEscape.eq_of_charsText`). |
 | "If the character is in the Basic Multilingual Plane (U+0000 through U+FFFF), then it may be represented as a six-character sequence: a reverse solidus, followed by the lowercase letter u, followed by four hexadecimal digits that encode the character's code point." | yes | `UEscape`, `UnicodeEscape`, `CharsText.unicode`; the code is the one stated by `UEscape.toNat_ofNat`. |
 | "The hexadecimal letters A through F can be uppercase or lowercase." | yes | `IsHexDig`, `hexVal`; `Abnf.matches_HEXDIG`. |
+| "a string containing only a single reverse solidus character may be represented as "\u005C"" | yes | An example in `Tests/Values.lean`. |
 | "Alternatively, there are two-character sequence escape representations of some popular characters." | yes | `SimpleEscape`, `CharsText.escape`. |
+| "a string containing only a single reverse solidus character may be represented more compactly as "\\"" | yes | An example in `Tests/Values.lean`. |
 | "To escape an extended character that is not in the Basic Multilingual Plane, the character is represented as a 12-character sequence, encoding the UTF-16 surrogate pair." | yes | `surrogateVal`, `CharsText.pair`, `UnicodeEscape`; `toNat_ofNat_surrogateVal`. |
+| "a string containing only the G clef character (U+1D11E) may be represented as "\uD834\uDD1E"" | yes | An example in `Tests/Values.lean`. |
 | `string = quotation-mark *char quotation-mark` and the rules `char`, `escape`, `quotation-mark`, `unescaped` | yes | `StringText`, `CharsText`; `Abnf.matches_string`, `Abnf.matches_char`. Surrogate code points, nominally in the range `%x5D-10FFFF`, are not of type `Char`. |
 
 The unescaped solidus `/` is legal, against erratum 5318: see the errata below.
@@ -148,15 +151,26 @@ The unescaped solidus `/` is legal, against erratum 5318: see the errata below.
 
 | RFC 8259 | Status | Where, or why not |
 |---|---|---|
-| "A JSON generator produces JSON text. The resulting text MUST strictly conform to the JSON grammar." | not yet | There is no definition of a generator. For the compact printer of `JsonLib` the statement is the theorem `Verif.compress_isJsonText` of the package `JsonLibVerif`. |
+| "A JSON generator produces JSON text. The resulting text MUST strictly conform to the JSON grammar." | not yet | There is no definition of a generator. For the compact printer of `JsonLib` the statement is the theorem `Verif.compress_isJsonText` of the package `JsonLibVerif`, for a datum that is well formed (`JsonLib.Json.WF`: the search trees that represent its objects satisfy their invariant). |
 
-Sections 11 to 14 (registration of the media type, security, examples, references) state nothing
-about texts and values.
+## Sections 12 and 13: Security Considerations, Examples
+
+| RFC 8259 | Status | Where, or why not |
+|---|---|---|
+| "certain characters such as U+2028 LINE SEPARATOR and U+2029 PARAGRAPH SEPARATOR are legal in JSON but not JavaScript" (§12) | yes | They need not be escaped (`unescaped_iff`); examples in `Tests/Values.lean`. JavaScript is not treated. |
+| "JSON is a subset of JavaScript but excludes assignment and invocation." (§12) | outside | A statement about another language. |
+| "This is a JSON object" (§13) | yes | The text and its value are in `Tests/Values.lean`. |
+| "Its Image member is an object whose Thumbnail member is an object and whose IDs member is an array of numbers." (§13) | yes | The same. |
+| "This is a JSON array containing two objects" (§13) | yes | The text and its value are in `Tests/Values.lean`. |
+| "Here are three small JSON texts containing only values" (§13) | yes | The same, for each of the three. |
+
+The rest of section 12 is advice against the use of `eval()`. Section 11 registers the media type and
+section 14 lists references; they state nothing about texts and values.
 
 ## Errata
 
 The [errata of RFC 8259](https://www.rfc-editor.org/errata/rfc8259), as of 16 December 2026, that
-bear on sections 1 to 10.
+bear on the sections above.
 
 | Erratum | Status given by the RFC Editor | Here |
 |---|---|---|
@@ -165,6 +179,7 @@ bear on sections 1 to 10.
 | 7600 (§6): leading zeros are excluded only "in the integer component beyond the units digit" | Verified, technical | In agreement with `IntText`. |
 | 7603 (§1): "code points" for "characters" | Verified, technical | Not represented: a Lean `Char` is a scalar value. See §8.2 above. |
 | 7650 (§7): rename the rule `char`, since RFC 5234 has a rule `CHAR` | Held for document update, technical | The name of the RFC is kept; `CHAR` is not used. |
+| 5218 (§12): JSON is only "nearly" a subset of JavaScript, because of U+2028 and U+2029 | Rejected | No effect: both characters are legal unescaped. |
 | 6208 (§8.1): let a byte order mark indicate another encoding | Rejected | |
 | 7307 (§3): `null` for numbers and `"null"` for strings | Rejected | |
 | 7617 (§6): negative zero, and numbers read as rational numbers | Rejected | |

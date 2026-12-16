@@ -126,6 +126,13 @@ theorem StringText.eq_of_strict {cs t t' : List Char} (hs : StringText .strict c
   rw [h rfl] at ht₁
   exact (Prod.mk.inj (hb'.eq_of_checkString ht₁)).1.symm
 
+/-- The escape of a character by its code denotes that character and nothing else, in both modes
+(that it does denote it is `unicodeEscape_denotes`). -/
+theorem UnicodeEscape.eq_of_charsText {m : Mode} {cs t : List Char} {c : Char}
+    (h : UnicodeEscape cs c) (ht : CharsText m cs t) : t = [c] :=
+  StringText.eq_of_strict ⟨cs, rfl, unicodeEscape_denotes h⟩
+    ⟨cs, rfl, ht.weaken (Mode.le_liberal m)⟩
+
 /-! ## Lists of equivalent values -/
 
 /-- Two lists of values, equivalent position by position. -/
