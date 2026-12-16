@@ -15,7 +15,8 @@ against expectation. That a text says one thing, and has at most one value under
   of a text exactly when the text says `v.content`, which is `v` with its strings in UTF-16, and the
   names of `v` are distinct (`strictText_iff`).
 * A text that has a value in the strict reading has the same value under every policy
-  (`StrictText.hasValue`): on such texts all software agrees. More generally, the treatment of lone
+  (`StrictText.hasValue`). This concerns the policies, not all software, which may differ on numbers
+  (`JsonSpec.Interoperability`). More generally, the treatment of lone
   surrogates matters only to texts that contain one, and that of repeated names only to texts that
   repeat one (`Content.value?_of_agree`).
 * A policy that rejects nothing gives a value to every JSON text (`isJsonText_iff_exists_hasValue`).
@@ -24,6 +25,11 @@ against expectation. That a text says one thing, and has at most one value under
 * The order of the members of an object is immaterial (`Value.equiv_of_perm`).
 * Negative zero is zero (`numberText_negZero`), and every decimal is denoted by some number text
   (`exists_numberText`).
+
+**What has to be read.** For the specification, nothing. A reader who takes `strictText_iff` as the
+definition of the strict reading, in place of the policies, reads that statement and the definitions in
+it: `Value.content` with `Value.contents` and `Value.memberContents`, and `Value.NamesDistinct`, all in
+this file, with `Value` and `names` of `JsonSpec.Value` and `utf16String` of `JsonSpec.Utf16`.
 -/
 module
 

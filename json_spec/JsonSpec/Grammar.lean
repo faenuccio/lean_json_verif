@@ -19,14 +19,15 @@ member = string name-separator value
 array = begin-array [ value *( value-separator value ) ] end-array
 ```
 
-There is one relation for each rule, between a text and what it says (`JsonSpec.Content`), and one
-constructor for each alternative of the rule; the optional part of `array` and of `object` gives two
+There is one relation for each of these rules, between a text and what it says (`JsonSpec.Content`), and
+one constructor for each alternative of the rule; the optional part of `array` and of `object` gives two
 alternatives, and the sequence `value *( value-separator value )` inside it, which has no name in the
 RFC, a relation of its own (`ElementsText`), as does that of the members (`MembersText`). The names of
 the constructors and of their hypotheses follow the rule. Each constructor states the meaning beside the
 production: an array says the list of what its elements say, and an object the list of its members, all
-of them, in the order of the text. Nothing in the relations is a choice and no hypothesis is negative: a
-text says one thing (`JsonText.unique`, in `JsonSpec.Complete`).
+of them, in the order of the text. What a production says is determined by what its parts say, and is
+never a choice. No hypothesis denies that some text belongs to one of the relations, or looks at the text
+before or after the production. A text says one thing (`JsonText.unique`, in `JsonSpec.Complete`).
 
 The RFC recommends that names be unique ("The names within an object SHOULD be unique." §4) and
 describes what software does when they are not. That is not a property of the text; see
@@ -37,7 +38,8 @@ the grammar of the RFC. This grammar is also transcribed on its own, without mea
 `JsonSpec.Abnf`, and the theorem `isJsonText_iff_abnf` of `JsonSpec.AbnfEquiv` says that the two admit
 the same texts.
 
-**What has to be read.** This file to its end.
+**What has to be read.** This file to its end, with `Content`, `StringText` (`JsonSpec.Chars`),
+`NumberText` (`JsonSpec.Number`) and `Limits` (`JsonSpec.Basic`), and what the heads of those files name.
 
 The sense in which these relations are a grammar, and the respects in which they go beyond one,
 are explained in `docs/documentation/grammar.md`.

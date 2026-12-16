@@ -16,7 +16,7 @@ are in `JsonSpec`; see [`../json_spec/README.md`](../json_spec/README.md).
 | `JsonLibVerif.Parsec.WP`, `JsonLibVerif.Parsec.Rest` | A weakest-precondition calculus for `Std.Internal.Parsec` (lawful monad and `WP` instances, usable on their own) and the abstraction of the parser state as the list of remaining characters. | `Verif` |
 | `JsonLibVerif.Parser.Number`, `.String`, `.Value` | The parser against the productions for numbers, strings and values; for a number also the exact `JsonNumber` returned. | `Verif` |
 | `JsonLibVerif.Printer.Escape`, `.Number`, `.Compress`, `.Text` | The compact printer: escaping, numbers, the equality of `compress` with a structural reference printer, and the validity of its output. | `Verif` |
-| `JsonLibVerif.Tests` | A parser that misreads a name with a lone surrogate, and the proof that it does not have the property stated by T1. | `Verif.Tests` |
+| `JsonLibVerif.Tests` | The properties stated by T1 and T2 for any parser: two parsers that have them agree; one that misreads a name with a lone surrogate does not have the first. | `Verif.Tests` |
 | `JsonLibVerif.Examples` | Usage examples of the library, every claim checked with `#guard` when the module is built; see [`JsonLibVerif/Examples/README.md`](JsonLibVerif/Examples/README.md). | `Examples` |
 
 ## The main theorems
@@ -30,7 +30,7 @@ are in `JsonSpec`; see [`../json_spec/README.md`](../json_spec/README.md).
 | **T1'** `parse_error_of_not_isJsonText` | the parser rejects every text that is not a JSON text | **proved** |
 | **T2** `parse_ok_of_isJsonText` | the parser accepts every JSON text within its limits | **proved** |
 | **T3** `parse_equiv_of_hasValue` | the parsed datum has *the* value of the text under `implPolicy` | **proved** |
-| **T3'** `parse_equiv_of_strict` | on a text without lone surrogates and repeated names it has the value on which all software agrees | **proved** |
+| **T3'** `parse_equiv_of_strict` | on a text without lone surrogates and repeated names it has the value that every policy gives to the text | **proved** |
 | **T4** `compress_strictText` | the text that the printer writes has, in the strict reading, exactly the value of the datum | **proved** |
 | **T5** `parse_compress` | printing and parsing back yields an equivalent datum | **proved** |
 
@@ -40,7 +40,8 @@ leaves no choice, and then what a named policy makes of it. The policy of `JsonL
 `implPolicy = ⟨.replace, .keepLast⟩`: each lone surrogate is replaced by U+FFFD, and of the members of an
 object with the same name the last is kept. Names are compared after the replacement, so that
 `{"\uD800": 1, "\uDC00": 2}` is read as an object with one member. T1 therefore determines the value that
-the parser returns for every text, up to the order in which the members of an object are listed.
+the parser returns for every text, up to the order in which the members of an object are listed and the
+representation of numbers (`1.0` and `1` are one number and two `JsonNumber`s).
 
 The printer theorems hold for every well-formed datum. Lean core's printer, from which JsonLib's
 derives, writes some zeros as `0.e-N`, which is not JSON; JsonLib prints them as `0`. See

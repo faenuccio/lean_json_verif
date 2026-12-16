@@ -31,8 +31,14 @@ ordinary `Value`, with strings of characters and distinct names, or refuses it:
 
 `HasValue p L cs v` states that the text `cs` has the value `v` under the policy `p`. The *strict reading*
 `StrictText` is the policy that rejects both; on a text that has a value there all policies agree
-(`StrictText.hasValue`). Software that reports every member, or lone surrogates as they are, returns the
-content itself.
+(`StrictText.hasValue`). This is a statement about policies: software may still differ on the numbers of
+such a text (`JsonSpec.Interoperability`), or refuse it for its size or depth.
+
+Software that reports every member, and lone surrogates as they are, returns the content itself. Some
+widely used software is neither the one nor the other: `JSON.parse` of JavaScript and the module `json`
+of Python keep lone surrogates, but only the last of the members with the same name. No `Policy`
+describes them, since the strings of a `Value` consist of characters; they can be described as another
+function of the `Content`.
 
 Strings are interpreted before names are compared, so that the names of a value are always distinct. This
 has a consequence to be aware of: the names of `{"\uD800": 1, "\uDC00": 2}` differ, but both become
@@ -47,7 +53,9 @@ member is lost although no name is repeated in the text. See the head of `JsonSp
 * *For the values*: in addition those in `JsonSpec.Value`, `JsonSpec.Policy` and the rest of
   `JsonSpec.Utf16` (`characters`). A reader who needs the strict reading only may read `strictText_iff`
   instead of the policies: the strict value of a text is `v` exactly when the text says `v`, with its
-  strings in UTF-16, and the names in `v` are distinct.
+  strings in UTF-16, and the names in `v` are distinct. This route needs `Value` and `names`
+  (`JsonSpec.Value`), `utf16String`, and from `JsonSpec.Properties` `Value.content` with
+  `Value.contents` and `Value.memberContents`, and `Value.NamesDistinct`.
 
 The head of each file says which of its definitions have to be read; the theorems may be skipped. No proof
 can show that the definitions say what the RFC says; a reader has to compare the two. The relations follow

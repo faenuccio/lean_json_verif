@@ -146,7 +146,7 @@ The unescaped solidus `/` is legal, against erratum 5318: see the errata below.
 
 | RFC 8259 | Status | Where, or why not |
 |---|---|---|
-| "A JSON generator produces JSON text. The resulting text MUST strictly conform to the JSON grammar." | not yet | There is no definition of a generator. For the compact printer of `JsonLib` the statement is the theorem `Verif.compress_isJsonText` of the package `JsonLibVerif`, for a datum that is well formed (`JsonLib.Json.WF`: the search trees that represent its objects satisfy their invariant). |
+| "A JSON generator produces JSON text. The resulting text MUST strictly conform to the JSON grammar." | not yet | There is no definition of a generator. For the compact printer of `JsonLib` the statement is the theorem `Verif.compress_isJsonText` of the package `JsonLibVerif`, for every datum. |
 
 ## Sections 12 and 13: Security Considerations, Examples
 

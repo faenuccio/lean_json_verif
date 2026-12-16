@@ -11,7 +11,7 @@ library is `implPolicy`: each lone surrogate is replaced by U+FFFD, and the last
 the same name is kept. For every text there is at most one `v` with
 `HasValue implPolicy implLimits s.toList v` (`JsonSpec.HasValue.unique`), so the theorems leave the
 parser no freedom but the order in which the members of an object are listed, which `Value.Equiv`
-disregards.
+disregards, and the representation of numbers, which `Json.toValue` disregards (see below).
 
 Reading guide.
 
@@ -21,7 +21,7 @@ Reading guide.
 * **T2** `parse_ok_of_isJsonText`: the parser accepts every JSON text within the limits.
 * **T3** `parse_equiv_of_hasValue`: if the text has the value `v` under `implPolicy`, within any limits,
   then the parsed datum has the value `v`. In particular (**T3'**, `parse_equiv_of_strict`) on a text
-  without lone surrogates and repeated names it has the value on which all software agrees.
+  without lone surrogates and repeated names it has the value that every policy gives to the text.
 * **T4** `compress_strictText`: the text that the printer writes has, in the strict reading, exactly the
   value of the datum; it uses no positive exponent and has no more fraction digits than characters,
   which is how the limits in the statement are to be read.

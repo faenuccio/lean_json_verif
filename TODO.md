@@ -72,7 +72,7 @@ whole; the decisions they need are under "Open questions". One part is done, in 
   from the exponent; signed scale in the grammar's `Decimal` (done, PR #11); bounded, fallible
   conversions (`toInt?`, `toLean?`). About 2–3 weeks; best bundled with linear digit conversion and
   the canonical printer.
-* `spec-coverage.md`: coverage map; top theorems `parse_exact` (against `check .liberal`),
+* `spec-coverage.md`: coverage map; top theorems `parse_exact` (against the value that the checker computes),
   `compress_exact`/`compress_eq_iff`, `JsonNumber.lt_iff`, `LawfulJson` round trips,
   `Json.beq_iff`; error-position theorems; phased plan (fixes and phase 1 need no grammar change).
 
@@ -145,9 +145,10 @@ text that does the same: rules that an auditor can compare with the RFC one by o
 beside it. What was found while doing item 3:
 
 * *The relation could take the place of the transcription.* It now has one relation for each of the
-  principal rules and one constructor for each alternative, without side conditions. What still differs
+  principal rules, what a text says is never a choice, and no hypothesis negates a relation or looks at
+  neighbouring text. What still differs
   from the text of the RFC: sequences written with `*` are relations of their own; `[ … ]` is written as two
-  constructors, or in `number` as a disjunction; characters are given by predicates (`IsUnescaped` excludes
+  constructors, or in `number` as a disjunction; the eight short escapes share one constructor; characters are given by predicates (`IsUnescaped` excludes
   two characters, where the RFC lists three ranges); the small rules `e`, `minus`, `zero`, `escape` and so
   on are written out where they are used; and the limits `L` run through the relations.
 * *Meanings can instead be attached to the transcribed rules.* A prototype gives every element of the
@@ -162,6 +163,14 @@ beside it. What was found while doing item 3:
   more convenient in proofs, and would remain as a tool, proved equivalent and not audited. The limits,
   which are not part of the grammar, would have to be stated apart from it; item 6 redesigns them, so the
   change is best made with that item or directly after it, and before the final audit.
+
+**Policies, for item 6.** `JSON.parse` of JavaScript and the module `json` of Python keep lone surrogates and
+keep only the last of repeated names. Neither a `Policy` nor the `Content` itself describes them. Apply
+the rule for repeated names to the content, as a function `Content → Option Content` that compares names
+as code units, before lone surrogates are treated. This describes such software without a second type of
+values, and no member is then lost because two names became equal by replacement. Item 6 also defines what
+conformance to a policy is; the docstring of `HasValue` says what to observe (the policy is fixed before
+the texts are quantified over, and completeness is stated for the texts that have a value under it).
 
 **What exactly has been proved: `Challenge.lean`** (PR 8). A file states the main theorems, each with
 `sorry` for its proof, importing only the definitions that have to be trusted. `lake comparator`,

@@ -1,8 +1,8 @@
 /-
 # The inherent notion of JSON (RFC 8259): preliminaries
 
-This library formalises the grammar of RFC 8259 and the values denoted by JSON texts,
-independently of any implementation. A JSON text is modelled as a `List Char`, that is, a finite
+This library formalises the grammar of RFC 8259, what JSON texts say and the values that software
+makes of them, independently of any implementation. A JSON text is modelled as a `List Char`, that is, a finite
 sequence of Unicode scalar values (RFC 8259 §8.1 prescribes the UTF-8 encoding for interchange;
 the encoding is outside the scope of the grammar).
 
