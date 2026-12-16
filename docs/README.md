@@ -1,7 +1,7 @@
 # Documentation of `lean_json_verif`
 
 This directory holds the documents that explain the project, as distinct from the Lean sources
-and from the READMEs of the individual libraries. It is divided into two parts, each with its own
+and from the READMEs of the individual libraries. It is divided into three parts, each with its own
 index.
 
 * [`documentation/`](documentation/index.md) contains explanations of the notions, the structure
@@ -12,6 +12,8 @@ index.
   about the implementation of JSON in the Lean core library (`Lean.Data.Json`): defects and other
   behaviour of Lean's own code, reproduced against the toolchain. Its files are listed in
   [`findings/index.md`](findings/index.md).
+* [`proposals/`](proposals/index.md) contains designs for work not yet done, with their alternatives
+  and open decisions. Its files are listed in [`proposals/index.md`](proposals/index.md).
 
 The Lake packages of the repository are described in their READMEs:
 [`json_lib/README.md`](../json_lib/README.md) (the library `JsonLib`),
