@@ -12,6 +12,7 @@ public import JsonLibNewVerif.Strings
 public import JsonLibNewVerif.Number
 public import JsonLibNewVerif.Rounding
 public import JsonLibNewVerif.Float
+public import JsonLibNewVerif.OfFloat
 public import JsonLibNewVerif.Read
 public import JsonLibNewVerif.Order
 public import JsonLibNewVerif.Walk
@@ -42,4 +43,7 @@ public import JsonLibNewVerif.WriteAscii
 public import JsonLibNewVerif.Equal
 public import JsonLibNewVerif.Hash
 public import JsonLibNewVerif.RoundTrip
+public import JsonLibNewVerif.Fixed
+public import JsonLibNewVerif.Lawful
+public import JsonLibNewVerif.Canonical
 public import JsonLibNewVerif.Examples

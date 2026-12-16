@@ -65,6 +65,8 @@ inductive DecodeError.Kind where
   | repeatedName (name : String)
   /-- only after parsing with `onAccess` -/
   | loneSurrogate
+  /-- only from `writeCanonical` -/
+  | notCanonical
   | custom (message : String)
   deriving DecidableEq, Repr
 
@@ -133,6 +135,7 @@ def DecodeError.Kind.describe : DecodeError.Kind → String
   | .notOneName => "expected an object with one name"
   | .repeatedName k => s!"repeated name {k.quote}"
   | .loneSurrogate => "lone surrogate"
+  | .notCanonical => "the number is not the shortest form of a floating-point number"
   | .custom m => m
 
 /-- `servers[2].port` -/

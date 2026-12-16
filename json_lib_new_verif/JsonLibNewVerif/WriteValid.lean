@@ -105,7 +105,7 @@ theorem Json.text_valueText (hs : sp.Ok) (ascii : Bool) (d : Nat) :
   | .null => .null_
   | .bool true => .true_
   | .bool false => .false_
-  | .num n => .number (numberText_numberText n)
+  | .num n => .number (numberText_numberText n sp.js)
   | .str s => .string (stringText_stringText ascii s)
   | .arr ⟨[]⟩ => .array (.empty (.of_char '[') (.of_char ']'))
   | .arr ⟨v :: vs⟩ => by

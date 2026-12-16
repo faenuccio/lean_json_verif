@@ -13,6 +13,8 @@ node, but there is no theorem that says so.
 module
 
 public import JsonLibNewVerif.Locate
+public import JsonLibNewVerif.Fixed
+public import JsonLibNew.Canonical
 
 public section
 
@@ -20,10 +22,25 @@ namespace JsonLib
 
 open JsonSpec Internal
 
+/-- The integers of the type that an error names. -/
+@[expose] def InRange (type : String) (i : Int) : Prop :=
+  match type with
+  | "Int" => True
+  | "Nat" => 0 ≤ i
+  | "UInt8" => 0 ≤ i ∧ i < 2 ^ 8
+  | "UInt16" => 0 ≤ i ∧ i < 2 ^ 16
+  | "UInt32" => 0 ≤ i ∧ i < 2 ^ 32
+  | "UInt64" => 0 ≤ i ∧ i < 2 ^ 64
+  | "USize" => 0 ≤ i ∧ i < 2 ^ System.Platform.numBits
+  | "Int8" => -2 ^ 7 ≤ i ∧ i < 2 ^ 7
+  | "Int16" => -2 ^ 15 ≤ i ∧ i < 2 ^ 15
+  | "Int32" => -2 ^ 31 ≤ i ∧ i < 2 ^ 31
+  | "Int64" => -2 ^ 63 ≤ i ∧ i < 2 ^ 63
+  | "ISize" => -2 ^ (System.Platform.numBits - 1) ≤ i ∧ i < 2 ^ (System.Platform.numBits - 1)
+  | _ => False
+
 /-- The numbers of the type that an error names. -/
-@[expose] def OfType (type : String) (x : Decimal) : Prop :=
-  (type = "Int" ∧ ∃ i : Int, x.toRat = i) ∨ (type = "Nat" ∧ ∃ i : Nat, x.toRat = i) ∨
-    (type = "UInt64" ∧ ∃ u : UInt64, x.toRat = u.toNat) ∨ (type = "Int64" ∧ ∃ i : Int64, x.toRat = i.toInt)
+@[expose] def OfType (type : String) (x : Decimal) : Prop := ∃ i : Int, x.toRat = i ∧ InRange type i
 
 namespace Doc
 
@@ -57,6 +74,8 @@ variable {d : Doc}
       ∀ s ∈ expected, d.options.text us ≠ some s
   -- the node is an object, and there is no name that all its members have, or it has no members
   | .notOneName => ∃ ms, e.node.Says (.object ms) ∧ (ms = [] ∨ ¬ ∃ name, ∀ m ∈ ms, d.options.text m.1 = some name)
+  -- the node is a number, and not the shortest form of a float
+  | .notCanonical => ∃ y : JsonNumber, e.node.Says (.number y.decimal) ∧ y.isShortest = false
   | .custom _ => True
 
 /-- The error is true, and its node belongs to the document. -/
@@ -155,7 +174,7 @@ theorem Says.int?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {z : Option 
       | _ =>
         cases he
         obtain ⟨x, rfl, h1⟩ := h.int?_outOfRange.1 key
-        exact ⟨⟨x, h, by simpa [OfType] using h1⟩, hn⟩
+        exact ⟨⟨x, h, fun ⟨i, hi, _⟩ => h1 ⟨i, hi⟩⟩, hn⟩
   · next hx => cases he; exact h.num?_holds hn hx
 
 theorem Says.nat?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {z : Option Nat} (he : n.nat? z = .error e) : e.Holds := by
@@ -173,7 +192,8 @@ theorem Says.nat?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {z : Option 
       | _ =>
         cases he
         obtain ⟨x, rfl, h1⟩ := h.nat?_outOfRange.1 key
-        exact ⟨⟨x, h, by simpa [OfType] using h1⟩, hn⟩
+        refine ⟨⟨x, h, fun ⟨i, hi, h0⟩ => h1 ⟨i.toNat, ?_⟩⟩, hn⟩
+        rw [hi, ← Rat.intCast_natCast, Int.toNat_of_nonneg (by simpa [InRange] using h0)]
   · next hx => cases he; exact h.num?_holds hn hx
 
 /-! ## Arrays -/
@@ -428,11 +448,17 @@ instance {b : Nat} : FromJsonErrorsBelow b Json where read_error {_ _ _} h _ hn 
 
 instance {b : Nat} : FromJsonErrorsBelow b Float where
   read_error {d n c} h _ hn {z e} he := by
-    have he : n.float? = .error e := he
-    unfold Doc.Node.float? at he
+    simp only [FromJson.read] at he
     split at he
     · cases he
-    · next hx => cases he; exact h.num?_holds hn hx
+    · next e' hx =>
+      split at he
+      · cases he
+      · cases he
+        unfold Doc.Node.float? at hx
+        split at hx
+        · cases hx
+        · next hx' => cases hx; exact h.num?_holds hn hx'
 
 instance {b : Nat} : FromJsonErrorsBelow b UInt64 where
   read_error {d n c} h _ hn {z e} he := by
@@ -445,10 +471,11 @@ instance {b : Nat} : FromJsonErrorsBelow b UInt64 where
         cases he
         cases h.num?_ok.1 hy
         refine ⟨⟨_, h, ?_⟩, hn⟩
-        simp only [OfType, show ("UInt64" = "Int") = False by decide, show ("UInt64" = "Nat") = False by decide,
-          show ("UInt64" = "Int64") = False by decide, false_and, or_false, false_or, true_and]
-        rintro ⟨u, hu⟩
-        rw [JsonNumber.toUInt64?_eq.2 hu] at hx; cases hx
+        rintro ⟨i, hi, hr⟩
+        have hr : 0 ≤ i ∧ i < 2 ^ 64 := by simpa [InRange] using hr
+        have hb := toNat_bits hr.1 hr.2
+        rw [JsonNumber.toUInt64?_eq (u := .ofNat i.toNat) |>.2 (by rw [hi, UInt64.toNat_ofNat_of_lt' hb.1]; exact_mod_cast hb.2.symm)] at hx
+        cases hx
     · next hx => cases he; exact h.num?_holds hn hx
 
 instance {b : Nat} : FromJsonErrorsBelow b Int64 where
@@ -462,11 +489,76 @@ instance {b : Nat} : FromJsonErrorsBelow b Int64 where
         cases he
         cases h.num?_ok.1 hy
         refine ⟨⟨_, h, ?_⟩, hn⟩
-        simp only [OfType, show ("Int64" = "Int") = False by decide, show ("Int64" = "Nat") = False by decide,
-          show ("Int64" = "UInt64") = False by decide, false_and, false_or, true_and]
-        rintro ⟨u, hu⟩
-        rw [JsonNumber.toInt64?_eq.2 hu] at hx; cases hx
+        rintro ⟨i, hi, hr⟩
+        have hr : -2 ^ 63 ≤ i ∧ i < 2 ^ 63 := by simpa [InRange] using hr
+        rw [JsonNumber.toInt64?_eq (u := .ofInt i) |>.2 (by rw [hi, Int64.toInt_ofInt_of_le hr.1 hr.2])] at hx
+        cases hx
     · next hx => cases he; exact h.num?_holds hn hx
+
+/-- An integer that `intOfBits?` refuses is not in the range of the type. -/
+theorem Doc.Node.Says.intOfBits?_holds {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hn : ∃ k, d.Contains k n)
+    {α : Type} {bits : Nat} {signed : Bool} {type : String} {f : Int → α}
+    (hr : ∀ i, InRange type i → (if signed then -2 ^ bits else 0) ≤ i ∧ i < 2 ^ bits) {e : d.Error}
+    (he : (n.intOfBits? bits signed type).map f = .error e) : e.Holds := by
+  cases hi : n.intOfBits? bits signed type with
+  | ok i => rw [hi] at he; cases he
+  | error e' =>
+    rw [hi] at he; cases he
+    have key := fun i => (h.intOfBits? (bits := bits) (signed := signed) (type := type) (i := i)).2
+    rw [hi] at key
+    unfold Doc.Node.intOfBits? at hi
+    split at hi
+    · next hx => cases hi; exact h.num?_holds hn hx
+    · next y hy =>
+      cases h.num?_ok.1 hy
+      have hx : n.fail (α := Int) (.outOfRange type) = .error e := by
+        split at hi
+        · split at hi
+          · cases hi
+          · exact hi
+        · exact hi
+      cases hx
+      exact ⟨⟨_, h, fun ⟨i, h1, h2⟩ => nomatch key i ⟨_, rfl, h1, hr i h2⟩⟩, hn⟩
+
+instance {b : Nat} : FromJsonErrorsBelow b UInt8 where
+  read_error {_ _ _} h _ hn {_ _} he := h.intOfBits?_holds hn (by simp [InRange]) he
+instance {b : Nat} : FromJsonErrorsBelow b UInt16 where
+  read_error {_ _ _} h _ hn {_ _} he := h.intOfBits?_holds hn (by simp [InRange]) he
+instance {b : Nat} : FromJsonErrorsBelow b UInt32 where
+  read_error {_ _ _} h _ hn {_ _} he := h.intOfBits?_holds hn (by simp [InRange]) he
+instance {b : Nat} : FromJsonErrorsBelow b USize where
+  read_error {_ _ _} h _ hn {_ _} he := h.intOfBits?_holds hn (by simp [InRange]) he
+instance {b : Nat} : FromJsonErrorsBelow b Int8 where
+  read_error {_ _ _} h _ hn {_ _} he := h.intOfBits?_holds hn (by simp [InRange]) he
+instance {b : Nat} : FromJsonErrorsBelow b Int16 where
+  read_error {_ _ _} h _ hn {_ _} he := h.intOfBits?_holds hn (by simp [InRange]) he
+instance {b : Nat} : FromJsonErrorsBelow b Int32 where
+  read_error {_ _ _} h _ hn {_ _} he := h.intOfBits?_holds hn (by simp [InRange]) he
+instance {b : Nat} : FromJsonErrorsBelow b ISize where
+  read_error {_ _ _} h _ hn {_ _} he := h.intOfBits?_holds hn (by simp [InRange]) he
+
+instance {b : Nat} : FromJsonErrorsBelow b Unit where
+  read_error {d n c} h _ hn {_ e} he := by
+    simp only [FromJson.read] at he
+    split at he
+    · next ms hms =>
+      split at he
+      · next h0 =>
+        cases he
+        have hm : ms[0] ∈ ms := Array.getElem_mem h0
+        obtain ⟨cs, rfl⟩ := h.isObject (Doc.Node.allMembers?_code hms).1
+        obtain ⟨ns, hns, h1, h2⟩ := h.allMembers?
+        cases hns.symm.trans hms
+        obtain ⟨k, hk⟩ := hn
+        have hs := (h2 0 h0 (by omega)).1
+        exact ⟨⟨⟨_, hs, Doc.Node.name_shown hs⟩, n, ms, hms, _, hm, rfl⟩, _, hk.name hms hm⟩
+      · cases he
+    · next e' hx =>
+      cases he
+      refine h.foldMembers_wrongType hn (fun hk => ?_) hx
+      obtain ⟨cs, rfl⟩ := h.isObject hk
+      obtain ⟨_, hns, _⟩ := h.allMembers?
+      rw [hns] at hx; cases hx
 
 instance {b : Nat} {α : Type} [FromJson α] [FromJsonErrorsBelow b α] : FromJsonErrorsBelow b (Array α) where
   read_error {d n c} h hb hn {z e} he := by

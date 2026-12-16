@@ -92,18 +92,20 @@ def pushScientific (out : String) (c : Nat) (x : Int) : String :=
 def isTiny (c f : Nat) : Bool := 6 < f && (c.log2 < f - 6 || c < 10 ^ (f - 6))
 
 /-- A number, in a form that depends on the number only: with all its digits, unless this takes more than 20
-zeros at the end or it is less than `10^(-6)`. -/
-def pushNumber (out : String) (n : JsonNumber) : String :=
+zeros at the end or it is less than `10^(-6)`. If `js`, then as ECMAScript writes it: with an exponent also if there are
+more than 21 digits before the point. -/
+def pushNumber (out : String) (n : JsonNumber) (js : Bool := false) : String :=
   let out := if n.neg then out.push '-' else out
   if 0 ≤ n.exp then
-    if n.exp ≤ 20 then pushMany '0' n.exp.toNat (out ++ decimalDigits n.coeff)
+    if n.exp ≤ 20 ∧ (js = false ∨ (decimalDigits n.coeff).utf8ByteSize + n.exp.toNat ≤ 21) then
+      pushMany '0' n.exp.toNat (out ++ decimalDigits n.coeff)
     else pushScientific out n.coeff n.exp
   else if isTiny n.coeff n.exp.natAbs then pushScientific out n.coeff n.exp
   else pushFixed out n.coeff n.exp.natAbs
 
 /-! ## Arrays and objects -/
 
-/-- The whitespace that is inserted. The numbers are depths: that of the elements for `first`, `next`, and that of
+/-- The whitespace that is inserted, and the form of numbers. The numbers are depths: that of the elements for `first`, `next`, and that of
 the array or object itself for `last`. An array or object without elements is written as `[]` or `{}`. -/
 structure Space where
   /-- before the first element or member -/
@@ -114,6 +116,8 @@ structure Space where
   last : Nat → String
   /-- after a colon -/
   colon : String
+  /-- Numbers are written as by ECMAScript (`pushNumber`). -/
+  js : Bool := false
 
 /-- The arrays and objects around the innermost one, and how many of their elements are written. -/
 inductive Around where
@@ -126,11 +130,11 @@ noncomputable def Around.remaining : Around → Nat
   | .cons _ _ vs i rest => sizeOf (vs.toList.drop i) + 1 + rest.remaining
 
 /-- A value that is not an array or object. -/
-@[inline] def pushScalar (ascii : Bool) (out : String) : Json → String
+@[inline] def pushScalar (ascii js : Bool) (out : String) : Json → String
   | .null => out ++ "null"
   | .bool true => out ++ "true"
   | .bool false => out ++ "false"
-  | .num n => pushNumber out n
+  | .num n => pushNumber out n js
   | .str s => pushString ascii out s
   | _ => out
 
@@ -152,7 +156,7 @@ the pairs of names and values at equal positions. `flush` may take the text writ
       writeFrom flush sp ascii false #[] es 0 (depth + 1) (.cons isObject names values (i + 1) rest) (out.push '[')
     | .obj ns vs =>
       writeFrom flush sp ascii true ns.keys vs 0 (depth + 1) (.cons isObject names values (i + 1) rest) (out.push '{')
-    | v => writeFrom flush sp ascii isObject names values (i + 1) depth rest (pushScalar ascii out v)
+    | v => writeFrom flush sp ascii isObject names values (i + 1) depth rest (pushScalar ascii sp.js out v)
   else
     let out := if i = 0 then out else out ++ sp.last (depth - 1)
     let out := out.push (if isObject then '}' else ']')
@@ -182,6 +186,6 @@ decreasing_by
   match j with
   | .arr es => writeFrom flush sp ascii false #[] es 0 1 .nil (out.push '[')
   | .obj ns vs => writeFrom flush sp ascii true ns.keys vs 0 1 .nil (out.push '{')
-  | j => pure (pushScalar ascii out j)
+  | j => pure (pushScalar ascii sp.js out j)
 
 end JsonLib.Internal

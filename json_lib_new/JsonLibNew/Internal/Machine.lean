@@ -125,11 +125,18 @@ def NumberState.complete : NumberState → Bool
 /-- The innermost array or object ends. -/
 def close (o : Nat) (t : Array Nat) (st : Stack) : State := ⟨.after, t.set! (o + 1) t.size, st⟩
 
-/-- The byte `b` at position `i`, not whitespace, where a value begins. -/
+/-- The byte `b` at position `i`, not whitespace, where a value begins.
+
+For `[` and `{` the size of `t` is taken before the entries are added. If `t` were used again after `push`, there would be
+two references to it, and `push` would copy the whole index at each bracket: quadratic time. -/
 def stepValue (i : Nat) (b : UInt8) (x : Expected) (t : Array Nat) (st : Stack) : Except Kind State :=
   if b = 0x22 then .ok ⟨.string false false .plain, t.push (8 * i + kString), st⟩
-  else if b = 0x5B then .ok ⟨.valueOrClose, (t.push (8 * i + kArray)).push 0, .array t.size st⟩
-  else if b = 0x7B then .ok ⟨.nameOrClose, (t.push (8 * i + kObject)).push 0, .object t.size st⟩
+  else if b = 0x5B then
+    let o := t.size
+    .ok ⟨.valueOrClose, (t.push (8 * i + kArray)).push 0, .array o st⟩
+  else if b = 0x7B then
+    let o := t.size
+    .ok ⟨.nameOrClose, (t.push (8 * i + kObject)).push 0, .object o st⟩
   else if b = 0x2D then .ok ⟨.number .minus, t.push (8 * i + kNumber), st⟩
   else if b = 0x30 then .ok ⟨.number .zero, t.push (8 * i + kNumber), st⟩
   else if isDigit b then .ok ⟨.number .int, t.push (8 * i + kNumber), st⟩

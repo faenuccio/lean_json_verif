@@ -207,11 +207,13 @@ instance (c f : Nat) : Decidable (Tiny c f) := inferInstanceAs (Decidable (_ ∧
 
 @[expose] def signText (neg : Bool) : List Char := if neg then ['-'] else []
 
-/-- The text of a number. It depends on the number only. -/
-@[expose] def numberText (n : JsonNumber) : List Char :=
+/-- The text of a number. It depends on the number only, and on whether it is written as by ECMAScript. -/
+@[expose] def numberText (n : JsonNumber) (js : Bool := false) : List Char :=
   signText n.neg ++
     if 0 ≤ n.exp then
-      if n.exp ≤ 20 then Nat.toDigits 10 n.coeff ++ List.replicate n.exp.toNat '0' else scientificText n.coeff n.exp
+      if n.exp ≤ 20 ∧ (js = false ∨ (Nat.toDigits 10 n.coeff).length + n.exp.toNat ≤ 21) then
+        Nat.toDigits 10 n.coeff ++ List.replicate n.exp.toNat '0'
+      else scientificText n.coeff n.exp
     else if Tiny n.coeff n.exp.natAbs then scientificText n.coeff n.exp
     else fixedText n.coeff n.exp.natAbs
 
@@ -236,12 +238,12 @@ theorem isTiny_iff {c f : Nat} : isTiny c f = true ↔ Tiny c f := by
   exact Nat.lt_of_lt_of_le h1 (Nat.le_trans (Nat.pow_le_pow_right (by decide) (by omega : c.log2 + 1 ≤ f - 6))
     (Nat.pow_le_pow_left (by decide) _))
 
-theorem pushNumber_toList (out : String) (n : JsonNumber) :
-    (pushNumber out n).toList = out.toList ++ numberText n := by
+theorem pushNumber_toList (out : String) (n : JsonNumber) (js : Bool := false) :
+    (pushNumber out n js).toList = out.toList ++ numberText n js := by
   have e : (if n.neg then out.push '-' else out).toList = out.toList ++ signText n.neg := by
     unfold signText; split <;> simp
   unfold pushNumber numberText
-  simp only [isTiny_iff]
+  simp only [isTiny_iff, decimalDigits_size]
   generalize (if n.neg then out.push '-' else out) = out' at e ⊢
   repeat' split
   all_goals simp [e, pushFixed_toList, pushScientific_toList, pushMany_toList, decimalDigits_toList]
@@ -314,7 +316,7 @@ theorem scientificText_number {neg : Bool} {c : Nat} {x : Int} {d : Decimal}
     exact this
 
 /-- **The text of a number denotes exactly this number.** -/
-theorem numberText_numberText (n : JsonNumber) : NumberText .none (numberText n) n.decimal := by
+theorem numberText_numberText (n : JsonNumber) (js : Bool := false) : NumberText .none (numberText n js) n.decimal := by
   have hd := n.toRat_sign
   unfold numberText
   split

@@ -117,6 +117,15 @@ def servers (s : String) (z : Option Nat := none) : String :=
 #guard servers "[{\"host\":\"a\",\"port\":1e5}]" (some 4) = "[0].port: more than 4 zeros to write out"
 #guard servers "[{\"host\":\"a\"" = "line 1, column 13: expected ',' or '}', found the end of the text"
 
+def floats (s : String) : String :=
+  match fromString? (List Float) s with
+  | .ok xs => toString (xs.map Float.toBits)
+  | .error e => toString e
+
+#guard floats "[\"Infinity\",\"-\\u0049nfinity\",\"NaN\",0,-0.0,-1e-400,1e400]" =
+  toString ([Float.inf, -Float.inf, Float.nan, 0.0, 0.0, -0.0, Float.inf].map Float.toBits)
+#guard floats "[1,\"infinity\"]" = "[1]: expected number, found string"
+
 /-! ## Nodes -/
 
 def at? (s : String) (path : Array PathSegment) : Option String := do
@@ -275,6 +284,26 @@ def rewrite (s : String) (o : WriteOptions := {}) : String :=
 #guard (Json.obj ⟨#["a", "b"], by decide⟩ #[.null]).write = "{\"a\":null}"
 #guard (Json.obj ⟨#["a"], by decide⟩ #[.null, .null]).write { layout := .indent 1 } = "{\n \"a\": null\n}"
 
+/-! ## Typed writing -/
+
+-- The text is that of Python's `repr`, up to the form of the exponent.
+#guard toJsonString [0.1, -2.5, 100.0, 1e21, 1e22, 5e-324, 2.0 ^ (-44), 1.7976931348623157e308, 0.1 + 0.2, 1.0 / 3.0] =
+  "[0.1,-2.5,100,1e+21,1e+22,5e-324,5.684341886080802e-14,1.7976931348623157e+308,0.30000000000000004,0.3333333333333333]"
+#guard toJsonString [9007199254740993.0, 5e-324, -0.0, 0.0, Float.inf, -Float.inf, Float.nan] =
+  "[9007199254740992,5e-324,0,0,\"Infinity\",\"-Infinity\",\"NaN\"]"
+#guard toJsonString #[(some "a\n", [(1 : Nat), 20]), (none, [])] = "[[\"a\\n\",[1,20]],[null,[]]]"
+#guard toJsonString ((), (255 : UInt8), (-128 : Int8), true) = "[{},[255,[-128,true]]]"
+-- Every power of two, up and down from 1.
+#guard (List.range 2098).all fun k =>
+  let x := Float.scaleB 1.0 (k - 1074)
+  match fromString? Float (toJsonString x) with
+  | .ok y => y.toBits == x.toBits
+  | .error _ => false
+#guard match fromString? UInt8 "256", fromString? Int8 "-128", fromString? Unit "{}", fromString? Unit "{\"a\":1}" with
+  | .error e, .ok i, .ok (), .error e' => toString e = "not a value of type UInt8" && i = -128 &&
+    toString e' = "unknown field \"a\""
+  | _, _, _, _ => false
+
 /-! ## Equality -/
 
 def same (s s' : String) : Bool :=
@@ -288,5 +317,26 @@ def object (ks : List Nat) : String := "{" ++ ",".intercalate (ks.map fun k => s
 #guard !same "[1,2]" "[2,1]" && !same "[1]" "[1,1]" && !same "{\"a\":1}" "{\"b\":1}" && !same "{\"a\":1}" "{}"
 #guard same (object (List.range 40)) (object (List.range 40).reverse)
 #guard !same (object (List.range 40)) (object ((List.range 39).reverse ++ [40]))
+
+/-! ## Canonical text -/
+
+def canonical (s : String) : String :=
+  match Json.parse s with
+  | .ok j => match j.writeCanonical with
+    | .ok s => s
+    | .error e => toString e
+  | .error e => toString e
+
+-- RFC 8785, §3.2.2 (the number 333333333.33333329 there is not a shortest form) and §3.2.3.
+#guard canonical ("{ \"numbers\": [333333333.3333333, 1E30, 4.50, 2e-3, 0.000000000000000000000000001],\n" ++
+    "\"string\": \"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\", \"literals\": [null, true, false] }") =
+  "{\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27]," ++
+    "\"string\":\"€$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}"
+#guard canonical "{\"\\u20ac\":1,\"\\r\":2,\"\\ufb33\":3,\"1\":4,\"\\ud83d\\ude00\":5,\"\\u0080\":6,\"\\u00f6\":7}" =
+  "{\"\\r\":2,\"1\":4,\"\u0080\":6,\"ö\":7,\"€\":1,\"😀\":5,\"\ufb33\":3}"
+#guard canonical "[1e20,1e21,123456789012345680000,1234567890123456800000,0.000001,0.0000001,-0]" =
+  "[100000000000000000000,1e+21,123456789012345680000,1.2345678901234568e+21,0.000001,1e-7,0]"
+#guard canonical "{\"a\":[1,{\"b\":[65.613616999999977]}]}" =
+  "a[1].b[0]: the number is not the shortest form of a floating-point number"
 
 end JsonLib.Examples

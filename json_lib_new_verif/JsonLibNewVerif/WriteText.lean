@@ -168,7 +168,7 @@ mutual
   | .null => ['n', 'u', 'l', 'l']
   | .bool true => ['t', 'r', 'u', 'e']
   | .bool false => ['f', 'a', 'l', 's', 'e']
-  | .num n => numberText n
+  | .num n => numberText n sp.js
   | .str s => stringText ascii s
   | .arr ⟨es⟩ => '[' :: Json.elementsText sp ascii (d + 1) true es
   | .obj ns ⟨vs⟩ => '{' :: Json.membersText sp ascii (d + 1) true ns.keys.toList vs
@@ -227,12 +227,12 @@ theorem Yields.bind {a : m String} {f : String → m String} {x y : List Char} (
   · rw [List.flatMap_append, List.append_assoc, h3, List.append_assoc]
 
 theorem pushScalar_toList {out : String} {j : Json} {d : Nat} (ha : ∀ es, j ≠ .arr es) (ho : ∀ ns vs, j ≠ .obj ns vs) :
-    (pushScalar ascii out j).toList = out.toList ++ j.text sp ascii d := by
+    (pushScalar ascii sp.js out j).toList = out.toList ++ j.text sp ascii d := by
   cases j with
   | arr es => exact absurd rfl (ha es)
   | obj ns vs => exact absurd rfl (ho ns vs)
   | bool b => cases b <;> simp [pushScalar, Json.text]
-  | num n => exact pushNumber_toList out n
+  | num n => exact pushNumber_toList out n sp.js
   | str s => exact pushString_toList ascii out s
   | null => simp [pushScalar, Json.text]
 
@@ -296,7 +296,7 @@ theorem writeFrom_yields {flush : String → m String} (hf : ∀ s, Yields put s
         simpa [tailText, Json.text, Around.text] using this
       · next h1 h2 =>
         have := ih (isObject := o) (names := names) (values := values) (i := i + 1) (depth := depth)
-          (rest := rest) (out := pushScalar ascii out' values[i]) (by omega)
+          (rest := rest) (out := pushScalar ascii sp.js out' values[i]) (by omega)
         rwa [pushScalar_toList (sp := sp) (d := depth) h1 h2, List.append_assoc] at this
     · next h =>
       have e : out.toList ++ tailText sp ascii o names values i depth =
