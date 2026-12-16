@@ -19,7 +19,7 @@ bytes in an ordinary 64-bit word); JCS (JSON Canonicalization Scheme, RFC 8785).
    array of small numbers that says where each value starts and ends. Everything else is computed
    from text and index: typed data, the tree `Json`, reformatting.
 2. **The tree and typed data need no parser of their own.** In the experiments, building a tree from
-   the index cost 6 to 10 % more than building it directly, and reading records into a structure
+   the index cost 7 to 13 % more than building it directly, and reading records into a structure
    cost the same either way. So there is one parser to prove.
 3. **A simple machine defines the parser and computes the errors.** It takes one byte at a time. The
    fast indexer is proved to accept the same texts; when it fails, the simple machine runs again and
@@ -86,7 +86,7 @@ shows that the C compiler does not execute these as eight separate loads.
   cheap, and for the proofs it is an ordinary array of natural numbers.
 * *A small `Int` has 32 bits, a small `Nat` 63* (`lean.h:1923`, `:1688`). A coefficient with 17
   digits is a GMP object as an `Int` and costs nothing as a `Nat`. In E4, replacing the `Int` by a
-  sign and a `Nat` reduced the time for `canada.json` from 32 to 10 ms.
+  sign and a `Nat` reduced the time for `canada.json` from 17 to 7 ms.
 * *Copying short strings is cheap.* A slice saves 7 to 13 ns and keeps the whole input alive. So
   strings are copied.
 * *Reference counts punish a second reference to an array.* The first version of the indexer in E4
@@ -122,23 +122,23 @@ shows that the C compiler does not execute these as eight separate loads.
 
 | | `twitter` 0.63 MB | `citm_catalog` 1.73 MB | `canada` 2.25 MB |
 |---|---|---|---|
-| A. index only | 1720 (0.37) | 1630 (1.06) | 1020 (2.2) |
-| B. tree, machine with explicit stack | 640 (0.99) | 710 (2.42) | 216 (10.4) |
-| C. tree, recursive functions | 560 (1.13) | 650 (2.67) | 193 (11.7) |
-| D. index, then tree from the index | 590 (1.07) | 675 (2.56) | 196 (11.4) |
+| A. index only | 1770 (0.36) | 1620 (1.07) | 930 (2.4) |
+| B. tree, machine with explicit stack | 640 (0.98) | 740 (2.34) | 324 (6.9) |
+| C. tree, recursive functions | 590 (1.08) | 660 (2.60) | 287 (7.8) |
+| D. index, then tree from the index | 600 (1.05) | 680 (2.54) | 292 (7.7) |
 | *today's `Json.parse`* (branch `bench`, 1 December) | 186 (3.4) | 296 (5.8) | 45 (50) |
 | size of the index ÷ size of the text | 0.7 | 0.6 | 1.2 |
 
 An explicit stack costs nothing (B against C), also at one million levels with an 8 MiB stack. The
-detour through the index costs 6 to 10 % (D against B).
+detour through the index costs 7 to 13 % (D against B, two rounds).
 
 **E6. 100 000 records `{"id": …, "name": …, "ok": …}` (6 MB) into an `Array` of a structure**
 
 | Way | ms |
 |---|---|
-| straight from the text, with a hand-written reader | 26.9 |
-| through the index (of which the index itself 11.8) | 26.2 |
-| through a tree | 54.7 |
+| straight from the text, with a hand-written reader | 16.3 |
+| through the index (of which the index itself 8.4) | 15.5 |
+| through a tree | 32.9 |
 
 The reader that skips the index gains nothing here: it does the same scanning, and creating the
 records dominates.
@@ -328,13 +328,13 @@ digits in the text. Writing uses the same scheme with division.
 
 | Digits | Reading: digit by digit (today, `Parser.lean:95`) | by halves | Writing: `Nat.repr` | by halves |
 |---|---|---|---|---|
-| 1 000 | 0.47 ms | 0.04 ms | 0.49 ms | 0.04 ms |
-| 10 000 | 7.7 ms | 0.25 ms | 20 ms | 0.29 ms |
-| 100 000 | 500 ms | 3.0 ms | – | 5.1 ms |
-| 1 000 000 | – | 41 ms | – | 83 ms |
-| 10 000 000 | – | 690 ms | – | 1 560 ms |
+| 1 000 | 0.31 ms | 0.02 ms | 0.39 ms | 0.03 ms |
+| 10 000 | 7.9 ms | 0.22 ms | 21 ms | 0.30 ms |
+| 100 000 | 530 ms | 3.2 ms | – | 5.3 ms |
+| 1 000 000 | – | 42 ms | – | 87 ms |
+| 10 000 000 | – | 710 ms | – | 1 620 ms |
 
-Ten times the digits cost 12 to 17 times as much above 10 000 digits. The results agreed with the
+Ten times the digits cost 13 to 19 times as much above 10 000 digits. The results agreed with the
 slow conversion up to 100 000 digits, and printing gave back the input for every length.
 
 **Comparison** of two numbers: sign, then magnitude (digits plus exponent), then the coefficients
@@ -351,8 +351,8 @@ only on the number. See decision 3.
 **`Float`.** Core's `Float.ofScientific` is defined in Lean as the rounding of the exact product or
 quotient, with a fast path for coefficients below 2^53 and exponents up to 22 in absolute value
 (`Init/Data/OfScientific.lean:35`). I compared it with Python on 24 500 numbers, among them 4 500 at
-or next to the midpoint of two adjacent floats, the hardest to round: no difference. It takes 4 ns
-on the fast path and about 900 ns otherwise (`65.613616999999977`). So:
+or next to the midpoint of two adjacent floats, the hardest to round: no difference. It takes 2 ns
+on the fast path and about 950 ns otherwise (`65.613616999999977`). So:
 
 1. `toFloat` is core's function, with the theorem: the result is a float nearest to the number, the
    even one if there are two, and infinity beyond the range. The theorem is about core's model.
@@ -384,9 +384,9 @@ structure (MurmurHash64A) I built 8 192 different names with *one* hash value, a
 
 | | `HashMap` | `TreeMap` | all pairs |
 |---|---|---|---|
-| 8 192 names with equal hashes | 85 ms | 1.5 ms | – |
+| 8 192 names with equal hashes | 83 ms | 1.4 ms | – |
 | 4 / 16 / 64 ordinary names | 0.07 / 0.38 / 1.7 µs | 0.08 / 0.53 / 3.0 µs | 0.04 / 0.45 / 7.7 µs |
-| 1 000 / 100 000 ordinary names | 0.035 / 17 ms | 0.105 / 30 ms | 2.2 ms / – |
+| 1 000 / 100 000 ordinary names | 0.035 / 11 ms | 0.110 / 26 ms | 2.2 ms / – |
 
 The `HashMap` is quadratic on the colliding names. The weakness is known for this family of hash
 functions ([Aumasson, Bernstein and
@@ -406,7 +406,7 @@ large object turns it into a map.
 ## 6. Writing
 
 * **Buffer: a `String`**, with `push` (1.4 ns) and `append`. To append a `String` of 10 bytes to a
-  `String` took 5.6 ns, to a `ByteArray` 24 ns, since the string is first copied to bytes.
+  `String` took 3.5 ns, to a `ByteArray` 13 ns, since the string is first copied to bytes.
   `writeBytes` converts at the end, `writeTo` writes the buffer out whenever it exceeds 64 KB.
 * **Strings**: `plainEnd` finds the next character that needs an escape, and the piece before it is
   copied. Escaped are `"`, `\` and the control characters, with the short forms where they exist.
