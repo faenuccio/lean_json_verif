@@ -5,9 +5,10 @@ A JSON value (RFC 8259 §3) is `null`, `false`, `true`, a number, a string, an a
 object. Numbers are represented exactly, as decimals `mantissa · 10^(−scale)` (§6 permits
 implementations to limit range and precision, but the grammar itself does not); strings are
 sequences of scalar values; arrays are lists of values; objects are lists of name/value pairs.
-The grammar (`JsonSpec.Grammar`) only produces objects whose names are pairwise distinct, and
-the order of the members of an object is immaterial (§4: "An object is an unordered collection
-of zero or more name/value pairs"), which is expressed by the equivalence `Value.Equiv`.
+The grammar (`JsonSpec.Grammar`) only produces objects whose names are pairwise distinct
+(`JsonText.namesDistinct`, in `JsonSpec.Properties`), and the order of the members of an object is
+immaterial (§1: "An object is an unordered collection of zero or more name/value pairs"), which is
+expressed by the equivalence `Value.Equiv`.
 -/
 module
 
@@ -126,7 +127,12 @@ theorem inductionOn {motive : Value → Prop} (v : Value)
       exact ih p.2 (by omega)
 
 /-- Equivalence of values: numbers are compared as rational numbers, arrays element by element,
-and objects as finite maps from names to values. -/
+and objects as finite maps from names to values. It is meant for values in which the names within
+every object are distinct (`Value.NamesDistinct`, in `JsonSpec.Properties`), as they are in every
+value that a JSON text denotes; for these the order of the members is immaterial
+(`Value.equiv_of_perm`). The type `Value` also contains objects with repeated names. Of such an
+object `Equiv` sees only the first member with each name, the one that `lookup` finds, and ignores
+the others: `{"a": 1, "a": 2}`, as an element of `Value`, is equivalent to `{"a": 1}`. -/
 inductive Equiv : Value → Value → Prop
   | null : Equiv .null .null
   | bool (b : Bool) : Equiv (.bool b) (.bool b)

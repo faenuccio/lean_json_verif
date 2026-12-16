@@ -30,5 +30,7 @@ public import JsonSpec.Lemmas
 public import JsonSpec.Derivations
 public import JsonSpec.Abnf
 public import JsonSpec.AbnfEquiv
+public import JsonSpec.Properties
+public import JsonSpec.Determinacy
 
 @[expose] public section
