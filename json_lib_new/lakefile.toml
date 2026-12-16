@@ -14,6 +14,8 @@ autoImplicit = false
 [[lean_lib]]
 name = "JsonLibNew"
 roots = ["JsonLibNew", "JsonLibNew.Interop"]
+# The proofs in `json_lib_new_verif` see the private constructor of `Doc.Node` with `import all`.
+allowImportAll = true
 
 # `lake test`: whether the time grows linearly with the input.
 [[lean_exe]]

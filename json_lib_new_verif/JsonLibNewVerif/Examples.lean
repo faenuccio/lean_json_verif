@@ -443,4 +443,12 @@ def canonical (s : String) : String :=
 #guard canonical "{\"a\":[1,{\"b\":[65.613616999999977]}]}" =
   "a[1].b[0]: the number is not the shortest form of a floating-point number"
 
+/-! ## Nodes cannot be made by hand -/
+
+/-- error: Invalid `⟨...⟩` notation: Constructor for `JsonLib.Doc.Node` is marked as private -/
+#guard_msgs in example (d : Doc) : d.Node := ⟨3⟩
+
+#guard (Doc.parseString "[\"a\", 12]").toOption.map (fun d => (List.range 8).map fun p => (d.node? p).map (·.kind)) =
+  some [some .array, none, some .string, none, some .number, none, none, none]
+
 end JsonLib.Examples

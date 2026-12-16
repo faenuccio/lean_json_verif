@@ -60,7 +60,7 @@ def variant (n : d.Node) (plain tagged : Array String) : Except d.Error (Nat × 
     | .ok s =>
       if s.countP (· != 0) = 1 then
         let i := s.findIdx (· != 0)
-        .ok (plain.size + i, ⟨s.getD i 0⟩)
+        .ok (plain.size + i, Internal.node d (s.getD i 0))
       else if tagged.size = 0 then n.wrongType "string"
       else n.fail .notOneName
     | .error e => .error e

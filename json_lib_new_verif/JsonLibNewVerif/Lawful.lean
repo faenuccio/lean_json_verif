@@ -8,6 +8,7 @@ the induction over recursive types.
 -/
 module
 
+import all JsonLibNew.Doc
 public import JsonLibNewVerif.OfFloat
 public import JsonLibNewVerif.Fixed
 public import JsonLibNewVerif.RoundTrip
@@ -332,8 +333,8 @@ instance {b : Nat} {α β : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJ
       obtain ⟨h4, h5⟩ := h2 _ _ rfl
       obtain ⟨v₁, a1, a2⟩ := hi 0 (by simp) (by simp)
       obtain ⟨v₂, b1, b2⟩ := hi 1 (by simp) (by simp)
-      have h6 := h.rest_lt (m := ⟨n.entry + 2⟩) (show n.entry < n.entry + 2 by omega)
-      have h7 := h.rest_lt (m := ⟨after d.index (n.entry + 2)⟩) (show n.entry < after d.index (n.entry + 2) by
+      have h6 := h.rest_lt (m := Internal.node d (n.entry + 2)) (show n.entry < n.entry + 2 by omega)
+      have h7 := h.rest_lt (m := Internal.node d (after d.index (n.entry + 2))) (show n.entry < after d.index (n.entry + 2) by
         rw [h4.next]; omega)
       have r1 := LawfulJsonBelow.read_toJson h4 (Nat.lt_trans h6 hb) ⟨v₁, a1, a2⟩ hx.1
       have r2 := LawfulJsonBelow.read_toJson h5 (Nat.lt_trans h7 hb) ⟨v₂, b1, b2⟩ hx.2

@@ -12,6 +12,7 @@ the instance of `FromJsonErrors` proves that this does not occur.
 -/
 module
 
+import all JsonLibNew.Doc
 public import JsonLibNewVerif.Locate
 public import JsonLibNewVerif.Fixed
 public import JsonLibNew.Canonical
@@ -356,7 +357,7 @@ theorem Says.toJson_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.to
     · rw [he] at h1; cases h1
     · rw [he] at h1; cases h1; rwa [hp] at h2
   -- every entry at an even place is that of a node of the document
-  have node : ∀ {p}, p % 2 = 0 → p < d.index.size → ∃ k, d.Contains k ⟨p⟩ := by
+  have node : ∀ {p}, p % 2 = 0 → p < d.index.size → ∃ k, d.Contains k (Internal.node d p) := by
     intro p hp hs
     obtain ⟨c, hc⟩ := d.exists_root_says
     obtain ⟨h1, h2⟩ := contains_entry hc
@@ -369,13 +370,13 @@ theorem Says.toJson_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.to
       apply Classical.byContradiction; intro hs
       have := h.kind
       rw [numAt, dite_eq_right hs] at this; cases this
-    have hu : (⟨p⟩ : d.Node).SaysString us := ⟨T, hT, h⟩
+    have hu : (Internal.node d p).SaysString us := ⟨T, hT, h⟩
     obtain ⟨h1, h2⟩ := stringOf_eq_none.1 (by rw [stringOf_eq, hn]; rfl : d.stringOf us = none)
     exact ⟨⟨h1, us, hu, h2⟩, node hp hs⟩
   | @repeated T p ms ks hT hp h ho hk hn =>
     have hs := (h.after 0).2
     obtain ⟨k, hc⟩ := node hp hs
-    have hsays : Node.Says (d := d) ⟨p⟩ (.object ms) := ⟨T, hT, h⟩
+    have hsays : Node.Says (d := d) (Internal.node d p) (.object ms) := ⟨T, hT, h⟩
     obtain ⟨ns, hns, hsz, hns'⟩ := hsays.allMembers?
     have hcode : numAt d.index p % 8 = kObject := h.code
     obtain ⟨es, hl, he⟩ := h
@@ -425,18 +426,18 @@ theorem Says.toJson_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) (he : n.to
             Option.map_some, Option.some.injEq] at this
           rw [this, hs]
         rw [(hns' i (by omega) (by omega)).1.str?, stringOf_eq, e]; rfl
-      have hnode : (⟨q⟩ : d.Node) = (ns[j]'(by omega)).1 := by
+      have hnode : (Internal.node d q) = (ns[j]'(by omega)).1 := by
         obtain ⟨_, rfl⟩ := allMembers?_code hns
         obtain ⟨h5, h6⟩ := List.getElem?_eq_some_iff.1 h2
         simp only [List.getElem_toArray, List.getElem_map]
-        exact congrArg Node.mk h6.symm
+        exact congrArg (Internal.node d) h6.symm
       have err : repeatedError d p (numAt d.index (p + 1)) = ⟨(ns[j]'(by omega)).1, .repeatedName (String.ofList s)⟩ := by
         unfold repeatedError
         rw [hq]
         simp only [Option.getD_some]
         rw [hnode, str hj hs3]; rfl
       rw [err]
-      exact ⟨⟨ho, ⟨p⟩, ns, hns, i, j, hij, by omega, rfl, str hi hs4, str hj hs3⟩, _, hc.name hns (Array.getElem_mem _)⟩
+      exact ⟨⟨ho, Internal.node d p, ns, hns, i, j, hij, by omega, rfl, str hi hs4, str hj hs3⟩, _, hc.name hns (Array.getElem_mem _)⟩
 
 end Doc.Node
 
@@ -608,16 +609,16 @@ instance {b : Nat} {α β : Type} [FromJson α] [FromJson β] [FromJsonErrorsBel
         match cs, h1.1 h3 with
         | [c₁, c₂], _ =>
           obtain ⟨h4, h5⟩ := h2 _ _ rfl
-          have h6 := h.rest_lt (m := ⟨n.entry + 2⟩) (show n.entry < n.entry + 2 by omega)
-          have h7 := h.rest_lt (m := ⟨after d.index (n.entry + 2)⟩) (show n.entry < after d.index (n.entry + 2) by
+          have h6 := h.rest_lt (m := Internal.node d (n.entry + 2)) (show n.entry < n.entry + 2 by omega)
+          have h7 := h.rest_lt (m := Internal.node d (after d.index (n.entry + 2))) (show n.entry < after d.index (n.entry + 2) by
             rw [h4.next]; omega)
           obtain ⟨k, hn⟩ := hn
-          have mem : ∀ {p}, p ∈ starts d.index (n.entry + 2) n.second → d.Contains (k + 1) ⟨p⟩ := by
+          have mem : ∀ {p}, p ∈ starts d.index (n.entry + 2) n.second → d.Contains (k + 1) (Internal.node d p) := by
             intro p hp
             refine hn.element hns ?_
             obtain ⟨_, rfl⟩ := Doc.Node.elems?_code hns
             exact List.mem_toArray.2 (List.mem_map.2 ⟨p, hp, rfl⟩)
-          have size : ∀ {p : Nat} {c : Content}, Doc.Node.Says (d := d) ⟨p⟩ c → p < d.index.size ∧ p < after d.index p := by
+          have size : ∀ {p : Nat} {c : Content}, Doc.Node.Says (d := d) (Internal.node d p) c → p < d.index.size ∧ p < after d.index p := by
             rintro p c ⟨T, _, h⟩
             have := h.after 0
             have h8 : 0 < (nodesOf 0 c).length := by cases c <;> simp [nodesOf]

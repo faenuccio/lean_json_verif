@@ -6,6 +6,7 @@ has the same members (`Std.TreeMap.Equiv`: the trees may differ in shape, which 
 -/
 module
 
+import all JsonLibNew.Doc
 public import JsonLibNewVerif.FromTree
 public import JsonLibNewVerif.Fields
 public import JsonLibNew.TreeMap
@@ -235,14 +236,14 @@ theorem notes_error : ∀ {ns : List (d.Node × d.Node)} {at_ : Std.TreeMap Stri
 theorem decode_fold {α : Type} [FromJson α] :
     ∀ {l : List (String × Nat)} {m : Std.TreeMap String α}, (l.map (·.1)).Nodup →
     (∀ {m'}, l.foldlM (fun m p => decodeMember d m p.1 p.2) m = Except.ok m' →
-      (∀ p ∈ l, ∃ x, FromJson.read (d := d) ⟨p.2⟩ = .ok x ∧ m'[p.1]? = some x) ∧ ∀ k, k ∉ l.map (·.1) → m'[k]? = m[k]?) ∧
-    ((∀ p ∈ l, ∃ x : α, FromJson.read (d := d) ⟨p.2⟩ = .ok x) →
+      (∀ p ∈ l, ∃ x, FromJson.read (d := d) (Internal.node d p.2) = .ok x ∧ m'[p.1]? = some x) ∧ ∀ k, k ∉ l.map (·.1) → m'[k]? = m[k]?) ∧
+    ((∀ p ∈ l, ∃ x : α, FromJson.read (d := d) (Internal.node d p.2) = .ok x) →
       ∃ m', l.foldlM (fun m p => decodeMember d m p.1 p.2) m = Except.ok m')
   | [], m, _ => ⟨fun h => by cases h; exact ⟨fun _ h => (nomatch h), fun _ _ => rfl⟩, fun _ => ⟨m, rfl⟩⟩
   | p :: l, m, hd => by
     rw [List.map_cons, List.nodup_cons] at hd
     rw [List.foldlM_cons]
-    cases hg : FromJson.read (α := α) (d := d) ⟨p.2⟩ with
+    cases hg : FromJson.read (α := α) (d := d) (Internal.node d p.2) with
     | error e =>
       simp only [decodeMember, hg]
       exact ⟨fun h => (by cases h), fun h => by obtain ⟨x, hx⟩ := h p (by simp); rw [hg] at hx; cases hx⟩
@@ -261,11 +262,11 @@ theorem decode_fold {α : Type} [FromJson α] :
 
 theorem decode_error {α : Type} [FromJson α] {e : d.Error} : ∀ {l : List (String × Nat)}
     {m : Std.TreeMap String α}, l.foldlM (fun m p => decodeMember d m p.1 p.2) m = .error e →
-    ∃ p ∈ l, FromJson.read (α := α) (d := d) ⟨p.2⟩ = .error e
+    ∃ p ∈ l, FromJson.read (α := α) (d := d) (Internal.node d p.2) = .error e
   | [], m, h => by cases h
   | p :: l, m, h => by
     rw [List.foldlM_cons] at h
-    cases hg : FromJson.read (α := α) (d := d) ⟨p.2⟩ with
+    cases hg : FromJson.read (α := α) (d := d) (Internal.node d p.2) with
     | error e' => simp only [decodeMember, hg] at h; cases h; exact ⟨p, by simp, hg⟩
     | ok x =>
       have e : decodeMember d m p.1 p.2 = .ok (m.insert p.1 x) := by simp only [decodeMember, hg]
@@ -407,7 +408,7 @@ instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b
         obtain ⟨c', e, hs⟩ := Doc.Answers.some hg
         obtain ⟨x, hx, hx'⟩ := h4 (k, p) (Std.TreeMap.mem_toList_iff_getElem?_eq_some.2 hp)
         rw [e]
-        have hi := h.get?_inside (m := ⟨p⟩) (by
+        have hi := h.get?_inside (m := Internal.node d p) (by
           rw [h3 k, Std.TreeMap.getD_eq_getD_getElem?, hp, Option.getD_some, Doc.Node.ofEntry, ite_eq_right (h2 k p hp)])
         exact ⟨x, hx', FromJsonSpecBelow.reads_ok hs (by omega : _ < b) hx⟩
   reads_exists {d n c} h hb := by
@@ -427,9 +428,9 @@ instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b
     have := hm k
     rw [e] at this
     obtain ⟨x, _, hx⟩ := this
-    have hi := h.get?_inside (m := ⟨p⟩) (by
+    have hi := h.get?_inside (m := Internal.node d p) (by
       rw [h3 k, Std.TreeMap.getD_eq_getD_getElem?, hp, Option.getD_some, Doc.Node.ofEntry, ite_eq_right (h2 k p hp)])
-    exact FromJsonSpecBelow.reads_exists (n := (⟨p⟩ : d.Node)) hs (by omega : _ < b) ⟨x, hx⟩
+    exact FromJsonSpecBelow.reads_exists (n := Internal.node d p) hs (by omega : _ < b) ⟨x, hx⟩
 
 instance {b : Nat} {α : Type} [FromJson α] [FromJsonErrorsBelow b α] : FromJsonErrorsBelow b (Std.TreeMap String α) where
   read_error {d n c} h hb hn {e} he := by
@@ -536,7 +537,7 @@ theorem read_toJson_treeMap {d : Doc} {n : d.Node} {c : Content} {v : Value} (h 
   have hd : (at_.toList.map (·.1)).Nodup := by
     rw [Std.TreeMap.map_fst_toList_eq_keys]; exact Std.TreeMap.nodup_keys
   have hg : ∀ k : String, (at_[k]? = none ∧ m[k]? = none) ∨
-      ∃ p a, at_[k]? = some p ∧ m[k]? = some a ∧ FromJson.read (d := d) ⟨p⟩ = .ok a := by
+      ∃ p a, at_[k]? = some p ∧ m[k]? = some a ∧ FromJson.read (d := d) (Internal.node d p) = .ok a := by
     intro k
     have hg := h.get? k
     have hk := key k
@@ -566,7 +567,7 @@ theorem read_toJson_treeMap {d : Doc} {n : d.Node} {c : Content} {v : Value} (h 
       rw [Std.TreeMap.mem_iff_isSome_getElem?, e] at hk; cases hk)]
     simp
   · obtain ⟨x, hx, hx'⟩ := h6 (k, p) (Std.TreeMap.mem_toList_iff_getElem?_eq_some.2 e)
-    have hx : FromJson.read (d := d) ⟨p⟩ = .ok x := hx
+    have hx : FromJson.read (d := d) (Internal.node d p) = .ok x := hx
     rw [hr] at hx; cases hx
     rw [e']; exact hx'
 

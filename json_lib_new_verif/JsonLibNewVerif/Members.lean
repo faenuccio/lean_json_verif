@@ -9,6 +9,7 @@ first, with the node that `get?` finds for it; and its errors are true.
 -/
 module
 
+import all JsonLibNew.Doc
 public import JsonLibNewVerif.TreeMap
 public import JsonLibNew.Members
 
@@ -56,7 +57,7 @@ theorem Distinct.Agrees.put {ms : Distinct d} {at_ : Std.TreeMap String Nat} {ks
       have ha : at_[s]? = none := by
         cases ha : at_[s]? with
         | none => rfl
-        | some p => exact absurd ⟨_, (h2 s ⟨p⟩).1 ha⟩ hno
+        | some p => exact absurd ⟨_, (h2 s (Internal.node d p)).1 ha⟩ hno
       refine .inr ⟨s, _, at_.insert s v.entry, rfl, by simp only [Distinct.put, hs, hp]; rfl, ?_,
         ⟨fun k' i => ?_, fun k' m => ?_, fun m hm => ?_, ?_⟩⟩
       · simp only [noteMember, hs]
@@ -96,7 +97,7 @@ theorem Distinct.Agrees.put {ms : Distinct d} {at_ : Std.TreeMap String Nat} {ks
       | error e => exact .inl ⟨e, by simp only [Distinct.put, hs, hp, hold, hc], by simp only [noteMember, hs, hc]⟩
       | ok p =>
         have hp0 : p ≠ 0 := choose_ne hv hc
-        have get : ∀ j : Nat, (list.setIfInBounds i (s, ⟨p⟩))[j]? = if j = i then some (s, ⟨p⟩) else list[j]? := by
+        have get : ∀ j : Nat, (list.setIfInBounds i (s, Internal.node d p))[j]? = if j = i then some (s, Internal.node d p) else list[j]? := by
           intro j
           rw [Array.getElem?_setIfInBounds]
           by_cases e : i = j
@@ -212,7 +213,7 @@ theorem Says.members?_ok (h : n.Says c) {ms : Array (String × d.Node)} (hm : n.
   rw [← h4.entries, hg, Std.TreeMap.getD_eq_getD_getElem?]
   cases hp : at_[k]? with
   | none => simp [ofEntry]
-  | some p => cases m; simp [ofEntry, hz k p hp]
+  | some p => cases m; simp [ofEntry, hz k p hp]; exact node_inj
 
 /-- It succeeds for an object whose names are strings, if `get?` does for each name: only with the option `keepAll` can it
 fail. -/
@@ -266,7 +267,7 @@ end Internal
 /-- **`for x in n` is a loop over the elements of `n`.** -/
 theorem Doc.Node.forIn_eq {d : Doc} {β : Type} (n : d.Node) (x : β) (f : d.Node → β → Except d.Error (ForInStep β)) :
     forIn n x f = (n.elems? >>= fun ns => forIn ns x f) := by
-  show (if n.code = kArray then resultOf (foldFrom d.index (fun x p => stepOf (f ⟨p⟩ x)) (n.entry + 2) n.second x)
+  show (if n.code = kArray then resultOf (foldFrom d.index (fun x p => stepOf (f (Internal.node d p) x)) (n.entry + 2) n.second x)
     else n.wrongType "array") = _
   rw [elems?_starts]
   split

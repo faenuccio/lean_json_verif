@@ -148,12 +148,12 @@ def mkObject (d : Doc) (entry stop : Nat) (guess : Names) (ks : Array String) (v
       | none => .ok .null                                         -- does not occur
     | _ =>
       let p := (repeatedName? d.bytes d.replaces d.index (entry + 2) stop {}).getD entry
-      let k : d.Node := ⟨p⟩
+      let k : d.Node := Internal.node d p
       k.fail (.repeatedName (k.str?.toOption.getD ""))
 
 /-- A value that is not an array or object. -/
 @[inline] def scalar (d : Doc) (p k : Nat) : Except d.Error Json :=
-  let n : d.Node := ⟨p⟩
+  let n : d.Node := Internal.node d p
   if k = kString then
     match string? d.bytes d.replaces (n.start + 1).toUSize n.second with
     | some s => .ok (.str s)
@@ -200,7 +200,7 @@ def buildFrom (d : Doc) (p : Nat) (isObject : Bool) (entry stop : Nat) (names : 
       if stringIs d.bytes d.replaces i v old then value (p + 2) (by omega) (names.push old) strings
       else match string? d.bytes d.replaces i v with
         | some name => value (p + 2) (by omega) (names.push name) (strings.setIfInBounds slot name)
-        | none => .error ⟨⟨p⟩, .loneSurrogate⟩
+        | none => .error ⟨Internal.node d p, .loneSurrogate⟩
     else value p (Nat.le_refl p) names strings
   else
     if isObject then

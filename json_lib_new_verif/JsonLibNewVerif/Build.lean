@@ -7,6 +7,7 @@ the index entry by entry, as `buildFrom` does.
 -/
 module
 
+import all JsonLibNew.Doc
 public import JsonLibNewVerif.Ordered
 
 public section
@@ -92,7 +93,7 @@ variable {d : Doc}
 
 /-- The error of `mkObject`, for the object at entry `p`. -/
 @[expose] def repeatedError (d : Doc) (p stop : Nat) : d.Error :=
-  let k : d.Node := ⟨(repeatedName? d.bytes d.replaces d.index (p + 2) stop {}).getD p⟩
+  let k : d.Node := Internal.node d ((repeatedName? d.bytes d.replaces d.index (p + 2) stop {}).getD p)
   ⟨k, .repeatedName (k.str?.toOption.getD "")⟩
 
 /-- The errors of `toJson`: at the entry of a string or name with a lone surrogate that is not to be replaced, or of the
@@ -100,7 +101,7 @@ name that `repeatedName?` finds in an object with names that are not distinct. `
 even entry, as all nodes of a document have. -/
 inductive TreeError (d : Doc) (b : Nat) : d.Error → Prop
   | lone {T : List Char} {p : Nat} {us : List UInt16} (hT : d.HasText T) (hp : p % 2 = b) (h : StringIn T d.index p us)
-      (hn : charsOf d.replaces us = none) : TreeError d b ⟨⟨p⟩, .loneSurrogate⟩
+      (hn : charsOf d.replaces us = none) : TreeError d b ⟨Internal.node d p, .loneSurrogate⟩
   | repeated {T : List Char} {p : Nat} {ms : List (List UInt16 × Content)} {ks : List (List Char)} (hT : d.HasText T)
       (hp : p % 2 = b) (h : EntryAt T d.index p (.object ms))
       (ho : d.options.repeatedNames ≠ .keepFirst ∧ d.options.repeatedNames ≠ .keepLast)
@@ -402,13 +403,13 @@ theorem scalar_spec {T : List Char} (hT : d.HasText T) (hq : q % 2 = b) {es : Li
     (hl : es <+: d.index.toList.drop q) (hc : ¬ (codeOf c = kArray ∨ codeOf c = kObject)) :
     (∃ v j, c.value? d.options.policy = some v ∧ scalar d q (codeOf c) = .ok j ∧ Value.Equiv v j.value) ∨
     (c.value? d.options.policy = none ∧ ∃ e, scalar d q (codeOf c) = .error e ∧ TreeError d b e) := by
-  have hs : (⟨q⟩ : d.Node).Says c := ⟨T, hT, es, hl, h⟩
+  have hs : (Internal.node d q).Says c := ⟨T, hT, es, hl, h⟩
   cases c with
   | null => exact .inl ⟨.null, .null, rfl, rfl, .null⟩
   | bool b => cases b <;> exact .inl ⟨.bool _, .bool _, rfl, rfl, .bool _⟩
   | number x =>
     obtain ⟨y, h1, rfl⟩ := hs.number
-    rw [Doc.Node.num?, ite_eq_left (show (⟨q⟩ : d.Node).code = kNumber from hs.code)] at h1
+    rw [Doc.Node.num?, ite_eq_left (show (Internal.node d q).code = kNumber from hs.code)] at h1
     refine .inl ⟨.number y.decimal, .num y, rfl, ?_, .number _⟩
     cases h1; rfl
   | string us =>

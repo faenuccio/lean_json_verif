@@ -7,6 +7,7 @@ exactly the entries of the index, and `nodesOf` lists what they say, in this ord
 -/
 module
 
+import all JsonLibNew.Doc
 public import JsonLibNewVerif.Strings
 public import JsonLibNewVerif.Limit
 public import JsonLibNewVerif.Order
@@ -383,25 +384,25 @@ theorem foldMembersFrom_starts {β ε : Type} {f : β → Nat → Except ε β} 
     · rfl
 
 theorem elems?_starts {d : Doc} {n : d.Node} : n.elems? =
-    if n.code = kArray then .ok ((starts d.index (n.entry + 2) n.second).map (⟨·⟩ : Nat → d.Node)).toArray
+    if n.code = kArray then .ok ((starts d.index (n.entry + 2) n.second).map (Internal.node d)).toArray
     else n.wrongType "array" := by
   rw [Doc.Node.elems?, Doc.Node.foldElems]
   split
   · rw [foldFrom_starts _ (Nat.le_refl _)]
-    have := Doc.Node.foldlM_push (ε := d.Error) ((starts d.index (n.entry + 2) n.second).map (⟨·⟩ : Nat → d.Node)) #[]
+    have := Doc.Node.foldlM_push (ε := d.Error) ((starts d.index (n.entry + 2) n.second).map (Internal.node d)) #[]
     rw [List.foldlM_map] at this
     rw [this]; simp
   · rfl
 
 theorem allMembers?_starts {d : Doc} {n : d.Node} : n.allMembers? =
     if n.code = kObject then
-      .ok ((memberStarts d.index (n.entry + 2) n.second).map fun p => ((⟨p⟩, ⟨p + 2⟩) : d.Node × d.Node)).toArray
+      .ok ((memberStarts d.index (n.entry + 2) n.second).map fun p => ((Internal.node d p, Internal.node d (p + 2)) : d.Node × d.Node)).toArray
     else n.wrongType "object" := by
   rw [Doc.Node.allMembers?, Doc.Node.foldMembers]
   split
   · rw [foldMembersFrom_starts _ (Nat.le_refl _)]
     have := Doc.Node.foldlM_push (ε := d.Error)
-      ((memberStarts d.index (n.entry + 2) n.second).map fun p => ((⟨p⟩, ⟨p + 2⟩) : d.Node × d.Node)) #[]
+      ((memberStarts d.index (n.entry + 2) n.second).map fun p => ((Internal.node d p, Internal.node d (p + 2)) : d.Node × d.Node)) #[]
     rw [List.foldlM_map] at this
     rw [this]; simp
   · rfl
@@ -549,17 +550,17 @@ theorem Contains.index {c : Content} (hc : d.root.Says c) {k : Nat} {m : d.Node}
 /-- Every entry of the index is a node of the document, at the depth that the list of `nodesOf` gives. -/
 theorem contains_entry {c : Content} (hc : d.root.Says c) :
     d.index.size = 2 * (nodesOf 0 c).length ∧
-    ∀ i (h : i < (nodesOf 0 c).length), d.Contains (nodesOf 0 c)[i].1 ⟨2 * i⟩ := by
+    ∀ i (h : i < (nodesOf 0 c).length), d.Contains (nodesOf 0 c)[i].1 (Internal.node d (2 * i)) := by
   obtain ⟨T, c', hT, hj, he⟩ := index_describes d.small d.indexed
   cases hc.unique (d.root_says.2 ⟨T, hT, hj⟩)
   have key := entry_induction (T := T) (t := d.index)
-    (P := fun p l c => ∀ k, d.Contains k ⟨p⟩ → l = 2 * (nodesOf k c).length ∧
-      ∀ i (h : i < (nodesOf k c).length), d.Contains (nodesOf k c)[i].1 ⟨p + 2 * i⟩)
-    (Q := fun p l cs => ∀ k, (∀ q ∈ starts d.index p (p + l), d.Contains k ⟨q⟩) → l = 2 * (walkElements k cs).length ∧
-      ∀ i (h : i < (walkElements k cs).length), d.Contains (walkElements k cs)[i].1 ⟨p + 2 * i⟩)
-    (R := fun p l ms => ∀ k, (∀ q ∈ memberStarts d.index p (p + l), d.Contains k ⟨q⟩ ∧ d.Contains k ⟨q + 2⟩) →
+    (P := fun p l c => ∀ k, d.Contains k (Internal.node d p) → l = 2 * (nodesOf k c).length ∧
+      ∀ i (h : i < (nodesOf k c).length), d.Contains (nodesOf k c)[i].1 (Internal.node d (p + 2 * i)))
+    (Q := fun p l cs => ∀ k, (∀ q ∈ starts d.index p (p + l), d.Contains k (Internal.node d q)) → l = 2 * (walkElements k cs).length ∧
+      ∀ i (h : i < (walkElements k cs).length), d.Contains (walkElements k cs)[i].1 (Internal.node d (p + 2 * i)))
+    (R := fun p l ms => ∀ k, (∀ q ∈ memberStarts d.index p (p + l), d.Contains k (Internal.node d q) ∧ d.Contains k (Internal.node d (q + 2))) →
       l = 2 * (walkMembers k ms).length ∧
-      ∀ i (h : i < (walkMembers k ms).length), d.Contains (walkMembers k ms)[i].1 ⟨p + 2 * i⟩)
+      ∀ i (h : i < (walkMembers k ms).length), d.Contains (walkMembers k ms)[i].1 (Internal.node d (p + 2 * i)))
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ he (by simp) 0 .root
   · rw [Array.length_toList] at key
     refine ⟨key.1, fun i h => ?_⟩
@@ -572,7 +573,7 @@ theorem contains_entry {c : Content} (hc : d.root.Says c) :
     exact hk
   · intro p l cs he _ h2 h k hk
     obtain ⟨h3, h4⟩ := h (k + 1) fun q hq => by
-      refine .element hk (by rw [elems?_starts, ite_eq_left (show Node.code (d := d) ⟨p⟩ = kArray from he.code)]) ?_
+      refine .element hk (by rw [elems?_starts, ite_eq_left (show Node.code (d := d) (Internal.node d p) = kArray from he.code)]) ?_
       show _ ∈ (List.map _ (starts d.index (p + 2) (numAt d.index (p + 1)))).toArray
       rw [h2]; simpa using hq
     simp only [nodesOf]
@@ -584,10 +585,10 @@ theorem contains_entry {c : Content} (hc : d.root.Says c) :
       rwa [show p + 2 + 2 * i = p + 2 * (i + 1) by omega] at this
   · intro p l cs he _ h2 h k hk
     obtain ⟨h3, h4⟩ := h (k + 1) fun q hq => by
-      have hn := allMembers?_starts (d := d) (n := ⟨p⟩)
-      rw [ite_eq_left (show Node.code (d := d) ⟨p⟩ = kObject from he.code)] at hn
-      have hm : ((⟨q⟩, ⟨q + 2⟩) : d.Node × d.Node) ∈ ((memberStarts d.index (p + 2) (numAt d.index (p + 1))).map
-          fun p => ((⟨p⟩, ⟨p + 2⟩) : d.Node × d.Node)).toArray := by rw [h2]; simpa using hq
+      have hn := allMembers?_starts (d := d) (n := Internal.node d p)
+      rw [ite_eq_left (show Node.code (d := d) (Internal.node d p) = kObject from he.code)] at hn
+      have hm : ((Internal.node d q, Internal.node d (q + 2)) : d.Node × d.Node) ∈ ((memberStarts d.index (p + 2) (numAt d.index (p + 1))).map
+          fun p => ((Internal.node d p, Internal.node d (p + 2)) : d.Node × d.Node)).toArray := by rw [h2]; simpa using hq
       exact ⟨.name hk hn hm, .value hk hn hm⟩
     simp only [nodesOf]
     refine ⟨by rw [List.length_cons]; omega, fun i h => ?_⟩
@@ -631,7 +632,7 @@ theorem contains_entry {c : Content} (hc : d.root.Says c) :
         rwa [show p + 2 + l + 2 * (i - (nodesOf k c).length) = p + 2 * (i + 1) by omega] at this
 
 theorem Node.elems?_code {n : d.Node} {ns : Array d.Node} (h : n.elems? = .ok ns) : n.code = kArray ∧
-    ns = ((starts d.index (n.entry + 2) n.second).map (⟨·⟩ : Nat → d.Node)).toArray := by
+    ns = ((starts d.index (n.entry + 2) n.second).map (Internal.node d)).toArray := by
   rw [elems?_starts] at h
   split at h
   · next hc => cases h; exact ⟨hc, rfl⟩
@@ -639,7 +640,7 @@ theorem Node.elems?_code {n : d.Node} {ns : Array d.Node} (h : n.elems? = .ok ns
 
 theorem Node.allMembers?_code {n : d.Node} {ms : Array (d.Node × d.Node)} (h : n.allMembers? = .ok ms) :
     n.code = kObject ∧
-    ms = ((memberStarts d.index (n.entry + 2) n.second).map fun p => ((⟨p⟩, ⟨p + 2⟩) : d.Node × d.Node)).toArray := by
+    ms = ((memberStarts d.index (n.entry + 2) n.second).map fun p => ((Internal.node d p, Internal.node d (p + 2)) : d.Node × d.Node)).toArray := by
   rw [allMembers?_starts] at h
   split at h
   · next hc => cases h; exact ⟨hc, rfl⟩

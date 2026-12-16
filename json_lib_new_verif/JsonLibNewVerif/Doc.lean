@@ -6,6 +6,7 @@ the index: `kind`, `isNull`, `bool?`, the elements of arrays and the members of 
 -/
 module
 
+import all JsonLibNew.Doc
 public import JsonLibNewVerif.Parse
 public import JsonLibNew.Doc
 public import JsonSpec.Proofs.Conformance
@@ -482,7 +483,7 @@ theorem Says.foldElems {cs : List Content} (h : n.Says (.array cs)) :
   have h1 := (numAt_prefix hl (i := 1) (by simp)).2
   simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
   obtain ⟨ps, h2, h3, h4⟩ := foldFrom_eq hr (prefix_tail (l := [k, _]) hl)
-  refine ⟨ps.map (⟨·⟩), by simp [h2], fun i hi hi' => ?_, fun f x => ?_⟩
+  refine ⟨ps.map (Internal.node d), by simp [h2], fun i hi hi' => ?_, fun f x => ?_⟩
   · rw [List.getElem_map]; exact ⟨T, hT, h3 i _ _⟩
   · rw [Node.foldElems, hc, ite_eq_left (show codeOf (.array cs) = kArray from rfl), second, h1, h4, List.foldlM_map]
 
@@ -499,7 +500,7 @@ theorem Says.foldMembers {ms : List (List UInt16 × Content)} (h : n.Says (.obje
   have h1 := (numAt_prefix hl (i := 1) (by simp)).2
   simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
   obtain ⟨ps, h2, h3, h4⟩ := foldMembersFrom_eq hr (prefix_tail (l := [k, _]) hl)
-  refine ⟨ps.map fun p => (⟨p⟩, ⟨p + 2⟩), by simp [h2], fun i hi hi' => ?_, fun f x => ?_⟩
+  refine ⟨ps.map fun p => (Internal.node d p, Internal.node d (p + 2)), by simp [h2], fun i hi hi' => ?_, fun f x => ?_⟩
   · rw [List.getElem_map]
     have hi : i < ps.length := by simpa using hi
     exact ⟨⟨T, hT, (h3 i hi hi').1⟩, ⟨T, hT, (h3 i hi hi').2⟩, Nat.succ_ne_zero _⟩
@@ -539,7 +540,7 @@ theorem find_eq {T : List Char} : ∀ {cs : List Content} {p : Nat} {es : List N
     rw [List.length_append] at hs
     rw [at?.find.eq_def, ite_eq_left (by omega)]
     cases i with
-    | zero => exact ⟨fun h => by simp at h, fun _ => ⟨⟨p⟩, rfl, e, hl1, h1⟩⟩
+    | zero => exact ⟨fun h => by simp at h, fun _ => ⟨Internal.node d p, rfl, e, hl1, h1⟩⟩
     | succ i =>
       simp only [after_eq h1 hl1, List.length_cons, Nat.add_le_add_iff_right, Nat.add_lt_add_iff_right,
         List.getElem_cons_succ]

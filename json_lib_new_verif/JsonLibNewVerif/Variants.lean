@@ -225,7 +225,7 @@ theorem variant_plain (hk : n.code = kString) : n.variant plain tagged =
 theorem variant_tagged (hk : n.code = kObject) : n.variant plain tagged =
     match n.entries tagged (some (nameError plain tagged)) with
     | .ok s =>
-      if s.countP (· != 0) = 1 then .ok (plain.size + s.findIdx (· != 0), ⟨s.getD (s.findIdx (· != 0)) 0⟩)
+      if s.countP (· != 0) = 1 then .ok (plain.size + s.findIdx (· != 0), Internal.node d (s.getD (s.findIdx (· != 0)) 0))
       else if tagged.size = 0 then n.wrongType "string"
       else n.fail .notOneName
     | .error e => .error e := by

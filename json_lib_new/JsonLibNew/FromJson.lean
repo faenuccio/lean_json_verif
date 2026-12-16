@@ -33,7 +33,7 @@ variable {d : Doc}
     match default? with
     | some a => .ok a
     | none => n.fail (.missingField name)
-  else FromJson.read (d := d) ⟨p⟩
+  else FromJson.read (d := d) (Internal.node d p)
 
 /-- Decode a field, for readers written by hand. If it is absent, `default?` is taken, or else `FromJson.onMissing`. Each
 call goes through the members. -/
@@ -101,8 +101,8 @@ instance : FromJson Int64 where
       let p := n.entry + 2
       let q := Internal.after d.index p
       if p < n.second ∧ q < n.second ∧ Internal.after d.index q = n.second then
-        match FromJson.read (d := d) ⟨p⟩ with
-        | .ok x => match FromJson.read (d := d) ⟨q⟩ with
+        match FromJson.read (d := d) (Internal.node d p) with
+        | .ok x => match FromJson.read (d := d) (Internal.node d q) with
           | .ok y => .ok (x, y)
           | .error e => .error e
         | .error e => .error e

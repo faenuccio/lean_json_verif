@@ -131,7 +131,7 @@ def documents : List Case := texts.flatMap fun (t, text) =>
    node "units?" fun d => size Array.size d.root.units?,
    node "source" fun d => d.root.source.size,
    node "locate the last entry" fun d =>
-     errorSize (Doc.Error.locate (d := d) ⟨⟨d.index.size - 2⟩, .loneSurrogate⟩)]
+     errorSize (Doc.Error.locate (d := d) ⟨Internal.node d (d.index.size - 2), .loneSurrogate⟩)]
 
 /-! ## Derived readers and writers -/
 
