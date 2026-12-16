@@ -285,7 +285,7 @@ def eqParts (written : Array (String × Bool)) : Shape → TermElabM (Array Tac)
     let unknown ← if strict then `(some .unknownField) else `(none)
     ts := ts ++ #[← `(tactic| obtain ⟨_, he⟩ := Doc.Node.Says.entries_of_gets (l := $(quote (names.map (·.1)).toList)) (unknown := $unknown) hs
         (by decide) hobj $gets $only),
-      ← `(tactic| refine Doc.Decode.after_eq he ?_),
+      ← `(tactic| refine Doc.Decode.andThen_eq he ?_),
       ← `(tactic| obtain ⟨_, _, hg, _⟩ := Doc.Node.Says.entries_ok hs (by decide) he)]
     for (s, _) in names, i in [0:k] do
       let j := place s
@@ -296,7 +296,7 @@ def eqParts (written : Array (String × Bool)) : Shape → TermElabM (Array Tac)
     return ts.push (← `(tactic| exact rfl))
   | .items k => do
     let mut ts := #[← `(tactic| obtain ⟨_, he⟩ := Doc.Node.Says.items_of_gives (k := $(quote k)) hs hg rfl),
-      ← `(tactic| refine Doc.Decode.after_eq he ?_),
+      ← `(tactic| refine Doc.Decode.andThen_eq he ?_),
       ← `(tactic| have hi := Doc.Node.Says.items_ok hs he),
       ← `(tactic| obtain $(← anonPat ((Array.range k).map gives ++ #[mkIdent `g])) := (ReadOptions.Gives.items hg).2),
       ← `(tactic| obtain $(← anonPat ((Array.range k).map isOk)) := ha)]
@@ -312,12 +312,12 @@ def mkLawful (info : Info) (w : Written) : TermElabM Command := do
   let (order, plain, tagged) := info.order
   let plain' : Array Term := plain.map quote
   let tagged' : Array Term := tagged.map quote
-  let mut ts := #[← `(tactic| refine LawfulJsonBelow.intro ?_), ← `(tactic| intro x d n c z h hb ih hg ha),
+  let mut ts := #[← `(tactic| refine LawfulJsonBelow.intro ?_), ← `(tactic| intro x d n c h hb ih hg ha),
     ← `(tactic| have : ∀ {β : Type} [ToJson β] [FromJson β] [JsonOk β] [LawfulJsonBelow b β], LawfulJsonBelow n.rest β :=
         fun {_ _ _ _ i} => i.mono (Nat.le_of_lt hb))]
   if info.recursive then
     ts := ts.push (← `(tactic| have := LawfulJsonBelow.inside (go := fun {_} m _ => $(info.read) m) ih (fun _ _ => rfl)))
-  ts := ts ++ #[← `(tactic| show $(info.read) n z = .ok x), ← `(tactic| rw [$(info.read):ident])]
+  ts := ts ++ #[← `(tactic| show $(info.read) n = .ok x), ← `(tactic| rw [$(info.read):ident])]
   let start (c : Name) : TermElabM (Array Tac) := do
     return #[← `(tactic| rewrite [$(← w.eq info c):ident] at hg), ← `(tactic| rewrite [$(okName info w c):ident] at ha)]
   if info.isStructure then
@@ -332,7 +332,7 @@ def mkLawful (info : Info) (w : Written) : TermElabM Command := do
       let take ← if j + 1 < order.size then pure #[← `(tactic| refine Doc.Decode.take_eq hv' ?_)] else pure #[]
       let find ← if j < plain.size then
           pure #[← `(tactic| obtain ⟨v, hv, hv'⟩ := Doc.Node.Says.variant_exists_plain (tagged := #[$tagged',*])
-              h (plain := #[$plain',*]) (by decide) (i := $(quote j)) (by decide) (ReadOptions.Gives.str hg z))]
+              h (plain := #[$plain',*]) (by decide) (i := $(quote j)) (by decide) (ReadOptions.Gives.str hg))]
         else
           pure #[← `(tactic| obtain ⟨c', ht, hg⟩ := ReadOptions.Gives.tagged hg),
             ← `(tactic| obtain ⟨v, hv, hv', hs, hm⟩ := Doc.Node.Says.variant_exists_tagged (plain := #[$plain',*]) h
@@ -340,7 +340,7 @@ def mkLawful (info : Info) (w : Written) : TermElabM Command := do
             ← `(tactic| have : ∀ {β : Type} [ToJson β] {_ : FromJson β} [JsonOk β] [LawfulJsonBelow n.rest β],
                 LawfulJsonBelow (Prod.snd v).rest β := fun {_ _ _ _ i} => i.mono (Nat.le_of_lt hm))]
       let written := match shape with | .fields names _ => names.map fun (s, _) => (s, false) | _ => #[]
-      let body ← seq ((← start c) ++ find ++ #[← `(tactic| refine Doc.Decode.after_eq hv ?_)] ++ skip ++ take ++
+      let body ← seq ((← start c) ++ find ++ #[← `(tactic| refine Doc.Decode.andThen_eq hv ?_)] ++ skip ++ take ++
         (← eqParts written shape))
       return (i, ← `(tactic| · $body:tacticSeq))
     ts := ts.push (← `(tactic| cases x)) ++ (alts.qsort (·.1 < ·.1)).map (·.2)

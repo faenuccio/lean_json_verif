@@ -244,6 +244,7 @@ def treeOptions (o : ReadOptions) : ReadOptions where
   loneSurrogates := if o.loneSurrogates = .onAccess then .reject else o.loneSurrogates
   limits := o.limits
   skipBom := o.skipBom
+  maxZeros := o.maxZeros
 
 /-- Read a tree. -/
 def parseBytes (input : ByteArray) (o : ReadOptions := {}) : Except ParseError Json :=

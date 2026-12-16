@@ -262,7 +262,7 @@ With the derived instances the theorems on `fromString?` hold for these types. -
 
 /-- If a person was read, the text is JSON and the person is right for its content. -/
 theorem person_ok {s : String} {x : Person} (h : fromString? Person s = .ok x) :
-    ∃ c, JsonSpec.JsonText s.toList c ∧ Person.Right {} none c x := fromString?_ok h
+    ∃ c, JsonSpec.JsonText s.toList c ∧ Person.Right {} c x := fromString?_ok h
 
 /-! ## What is written comes back
 

@@ -69,10 +69,6 @@ of an object write `for (name, x) in ← n.members? do`. -/
       Internal.resultOf (foldFrom d.index (fun x p => Internal.stepOf (f ⟨p⟩ x)) (n.entry + 2) n.second x)
     else n.wrongType "array"
 
-/-- The same in a typed reader. -/
-@[always_inline] instance : ForIn d.Decode d.Node d.Node where
-  forIn n x f := fun z => forIn (m := Except d.Error) n x fun y x => f y x z
-
 end Doc.Node
 
 end JsonLib

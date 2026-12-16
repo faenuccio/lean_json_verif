@@ -70,8 +70,8 @@ theorem read_bits {α : Type} {d : Doc} {n : d.Node} {c : Content} (h : n.Says c
   · rintro ⟨y, h1, h2⟩
     rw [key.2 ⟨y, h1, h2, hr x⟩, Except.map, hg]
 
-theorem read_uint8 {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Option Nat} {x : UInt8} :
-    FromJson.read n z = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int) :=
+theorem read_uint8 {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {x : UInt8} :
+    FromJson.read n = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int) :=
   read_bits (g := fun x : UInt8 => (x.toNat : Int)) h
     (fun n => ⟨by simp, by have := n.toNat_lt; exact_mod_cast this⟩)
     (fun n => by simp)
@@ -80,14 +80,14 @@ theorem read_uint8 {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Opti
       rw [UInt8.toNat_ofNat_of_lt' (toNat_bits h1 h2).1]; exact (toNat_bits h1 h2).2)
 
 instance : JsonMeans UInt8 where
-  Means _ _ c x := ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int)
+  Means _ c x := ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int)
 
 instance {b : Nat} : FromJsonSpecBelow b UInt8 where
   reads_ok h _ := (read_uint8 h).1
   reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, (read_uint8 h).2 hx⟩
 
-theorem read_uint16 {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Option Nat} {x : UInt16} :
-    FromJson.read n z = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int) :=
+theorem read_uint16 {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {x : UInt16} :
+    FromJson.read n = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int) :=
   read_bits (g := fun x : UInt16 => (x.toNat : Int)) h
     (fun n => ⟨by simp, by have := n.toNat_lt; exact_mod_cast this⟩)
     (fun n => by simp)
@@ -96,14 +96,14 @@ theorem read_uint16 {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Opt
       rw [UInt16.toNat_ofNat_of_lt' (toNat_bits h1 h2).1]; exact (toNat_bits h1 h2).2)
 
 instance : JsonMeans UInt16 where
-  Means _ _ c x := ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int)
+  Means _ c x := ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int)
 
 instance {b : Nat} : FromJsonSpecBelow b UInt16 where
   reads_ok h _ := (read_uint16 h).1
   reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, (read_uint16 h).2 hx⟩
 
-theorem read_uint32 {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Option Nat} {x : UInt32} :
-    FromJson.read n z = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int) :=
+theorem read_uint32 {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {x : UInt32} :
+    FromJson.read n = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int) :=
   read_bits (g := fun x : UInt32 => (x.toNat : Int)) h
     (fun n => ⟨by simp, by have := n.toNat_lt; exact_mod_cast this⟩)
     (fun n => by simp)
@@ -112,14 +112,14 @@ theorem read_uint32 {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Opt
       rw [UInt32.toNat_ofNat_of_lt' (toNat_bits h1 h2).1]; exact (toNat_bits h1 h2).2)
 
 instance : JsonMeans UInt32 where
-  Means _ _ c x := ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int)
+  Means _ c x := ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int)
 
 instance {b : Nat} : FromJsonSpecBelow b UInt32 where
   reads_ok h _ := (read_uint32 h).1
   reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, (read_uint32 h).2 hx⟩
 
-theorem read_usize {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Option Nat} {x : USize} :
-    FromJson.read n z = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int) :=
+theorem read_usize {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {x : USize} :
+    FromJson.read n = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int) :=
   read_bits (g := fun x : USize => (x.toNat : Int)) h
     (fun n => ⟨by simp, by have := n.toNat_lt_two_pow_numBits; exact_mod_cast this⟩)
     (fun n => by simp)
@@ -128,63 +128,63 @@ theorem read_usize {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Opti
       rw [USize.toNat_ofNat_of_lt' (toNat_bits h1 h2).1]; exact (toNat_bits h1 h2).2)
 
 instance : JsonMeans USize where
-  Means _ _ c x := ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int)
+  Means _ c x := ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int)
 
 instance {b : Nat} : FromJsonSpecBelow b USize where
   reads_ok h _ := (read_usize h).1
   reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, (read_usize h).2 hx⟩
 
-theorem read_int8 {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Option Nat} {x : Int8} :
-    FromJson.read n z = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = x.toInt :=
+theorem read_int8 {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {x : Int8} :
+    FromJson.read n = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = x.toInt :=
   read_bits (g := Int8.toInt) h
     (fun n => ⟨n.le_toInt, n.toInt_lt⟩)
     (fun n => by simp)
     (fun i h1 h2 => Int8.toInt_ofInt_of_le h1 h2)
 
 instance : JsonMeans Int8 where
-  Means _ _ c x := ∃ y, c = .number y ∧ y.toRat = x.toInt
+  Means _ c x := ∃ y, c = .number y ∧ y.toRat = x.toInt
 
 instance {b : Nat} : FromJsonSpecBelow b Int8 where
   reads_ok h _ := (read_int8 h).1
   reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, (read_int8 h).2 hx⟩
 
-theorem read_int16 {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Option Nat} {x : Int16} :
-    FromJson.read n z = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = x.toInt :=
+theorem read_int16 {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {x : Int16} :
+    FromJson.read n = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = x.toInt :=
   read_bits (g := Int16.toInt) h
     (fun n => ⟨n.le_toInt, n.toInt_lt⟩)
     (fun n => by simp)
     (fun i h1 h2 => Int16.toInt_ofInt_of_le h1 h2)
 
 instance : JsonMeans Int16 where
-  Means _ _ c x := ∃ y, c = .number y ∧ y.toRat = x.toInt
+  Means _ c x := ∃ y, c = .number y ∧ y.toRat = x.toInt
 
 instance {b : Nat} : FromJsonSpecBelow b Int16 where
   reads_ok h _ := (read_int16 h).1
   reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, (read_int16 h).2 hx⟩
 
-theorem read_int32 {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Option Nat} {x : Int32} :
-    FromJson.read n z = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = x.toInt :=
+theorem read_int32 {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {x : Int32} :
+    FromJson.read n = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = x.toInt :=
   read_bits (g := Int32.toInt) h
     (fun n => ⟨n.le_toInt, n.toInt_lt⟩)
     (fun n => by simp)
     (fun i h1 h2 => Int32.toInt_ofInt_of_le h1 h2)
 
 instance : JsonMeans Int32 where
-  Means _ _ c x := ∃ y, c = .number y ∧ y.toRat = x.toInt
+  Means _ c x := ∃ y, c = .number y ∧ y.toRat = x.toInt
 
 instance {b : Nat} : FromJsonSpecBelow b Int32 where
   reads_ok h _ := (read_int32 h).1
   reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, (read_int32 h).2 hx⟩
 
-theorem read_isize {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Option Nat} {x : ISize} :
-    FromJson.read n z = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = x.toInt :=
+theorem read_isize {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {x : ISize} :
+    FromJson.read n = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = x.toInt :=
   read_bits (g := ISize.toInt) h
     (fun n => ⟨n.two_pow_numBits_le_toInt, n.toInt_lt_two_pow_numBits⟩)
     (fun n => by simp)
     (fun i h1 h2 => ISize.toInt_ofInt_of_two_pow_numBits_le h1 h2)
 
 instance : JsonMeans ISize where
-  Means _ _ c x := ∃ y, c = .number y ∧ y.toRat = x.toInt
+  Means _ c x := ∃ y, c = .number y ∧ y.toRat = x.toInt
 
 instance {b : Nat} : FromJsonSpecBelow b ISize where
   reads_ok h _ := (read_isize h).1
@@ -192,10 +192,10 @@ instance {b : Nat} : FromJsonSpecBelow b ISize where
 
 /-- `{}`, without members. -/
 instance : JsonMeans Unit where
-  Means _ _ c _ := c = .object []
+  Means _ c _ := c = .object []
 
 instance {b : Nat} : FromJsonSpecBelow b Unit where
-  reads_ok {d n c} h _ {z x} hx := by
+  reads_ok {d n c} h _ {x} hx := by
     simp only [FromJson.read] at hx
     cases c with
     | object ms =>
@@ -211,7 +211,7 @@ instance {b : Nat} : FromJsonSpecBelow b Unit where
     | _ =>
       simp [Doc.Node.allMembers?, Doc.Node.foldMembers, h.code, codeOf, kNumber, kString, kArray, kObject, kNull,
         Doc.Node.wrongType, Doc.Node.fail] at hx
-  reads_exists {d n c} h _ {z} := by
+  reads_exists {d n c} h _ := by
     rintro ⟨_, rfl⟩
     obtain ⟨ns, h1, h2, _⟩ := h.allMembers?
     refine ⟨(), ?_⟩

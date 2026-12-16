@@ -26,9 +26,9 @@ repeated names decides between this value and an earlier one. -/
     | .error e => .error e
 
 /-- Decode the value with the entry `p`, for the key `k`. -/
-@[inline] def decodeMember {α : Type} [FromJson α] (d : Doc) (z : Option Nat) (m : Std.TreeMap String α) (k : String) (p : Nat) :
+@[inline] def decodeMember {α : Type} [FromJson α] (d : Doc) (m : Std.TreeMap String α) (k : String) (p : Nat) :
     Except d.Error (Std.TreeMap String α) :=
-  match FromJson.read (d := d) ⟨p⟩ z with
+  match FromJson.read (d := d) ⟨p⟩ with
   | .ok x => .ok (m.insert k x)
   | .error e => .error e
 
@@ -53,10 +53,10 @@ end Internal
 /-- All members, whatever their names. A name with a lone surrogate that the option `loneSurrogates` does not replace is an
 error. The values are decoded in the order of the keys, so the error is that of the first key whose value is wrong. -/
 instance {α : Type} [FromJson α] : FromJson (Std.TreeMap String α) where
-  read {d} n z :=
+  read {d} n :=
     match n.foldMembers Internal.noteMember ({} : Std.TreeMap String Nat) with
     | .error e => .error e
-    | .ok at_ => at_.foldlM (Internal.decodeMember d z) {}
+    | .ok at_ => at_.foldlM (Internal.decodeMember d) {}
 
 /-- The members are in the order of the keys. -/
 instance {α : Type} [ToJson α] : ToJson (Std.TreeMap String α) where

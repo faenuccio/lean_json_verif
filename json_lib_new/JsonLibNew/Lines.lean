@@ -123,9 +123,9 @@ def read (pieces : List ByteArray) (o : ReadOptions := {}) : Array (Nat × Excep
 
 end LineReader
 
-/-- Typed data from a document that has been read. (`fromBytes?` does both.) The same warning holds for `maxZeros`. -/
-def Doc.decode? (d : Doc) (α : Type) [FromJson α] (maxZeros : Option Nat := none) : Except DecodeError α :=
-  match FromJson.read d.root maxZeros with
+/-- Typed data from a document that has been read. (`fromBytes?` does both.) The same warning holds for untrusted input. -/
+def Doc.decode? (d : Doc) (α : Type) [FromJson α] : Except DecodeError α :=
+  match FromJson.read d.root with
   | .ok x => .ok x
   | .error e => .error e.locate
 

@@ -218,8 +218,8 @@ deriving instance ToJson for Around
 
 /--
 error: Could not prove 'JsonLib.ExamplePlain.Around.Right' to be monotone in its recursive calls:
-  Cannot eliminate recursive call `JsonLib.ExamplePlain.Around.Right o✝ z✝ c✝ x✝` enclosed in
-    Path.Right o✝ z✝ c✝ x✝
+  Cannot eliminate recursive call `JsonLib.ExamplePlain.Around.Right o✝ c✝ x✝` enclosed in
+    Path.Right o✝ c✝ x✝
 -/
 #guard_msgs in
 deriving instance FromJsonSpec for Around

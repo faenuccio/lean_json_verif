@@ -212,7 +212,7 @@ partial def readFields (d n result : Expr) (strict : Bool) (fields : Array (Fiel
           return mkAppN (mkConst ``Doc.Decode.andThen) #[d, t, result, r, ← mkLambdaFVars #[x] (← go (i + 1) (xs.push x))]
       else return mkAppN (mkConst ``Doc.Decode.done) #[d, result, ← k xs]
     mkLambdaFVars #[s] (← go 0 #[])
-  return mkAppN (mkConst ``Doc.Decode.after)
+  return mkAppN (mkConst ``Doc.Decode.andThen)
     #[d, ← mkAppM ``Array #[nat], result, mkAppN (mkConst ``Doc.Node.entries) #[d, n, names, unknown], rest]
 
 /-- Read the arguments of a constructor from the node `m`. -/
@@ -236,7 +236,7 @@ partial def readCtor (d m result : Expr) (strict : Bool) (c : Ctor) : MetaM Expr
   let nodes ← mkAppM ``Array #[node]
   let rest ← withLocalDeclD `ms nodes fun ms => do
     mkLambdaFVars #[ms] (← go 0 (fun i => mkApp4 (mkConst ``Array.getD [0]) node ms (mkNatLit i) m) #[])
-  return mkAppN (mkConst ``Doc.Decode.after)
+  return mkAppN (mkConst ``Doc.Decode.andThen)
     #[d, nodes, result, mkAppN (mkConst ``Doc.Node.items) #[d, m, mkNatLit c.types.size], rest]
 
 /-- The body of a reader, of the type `d.Decode T`, for the node `n`. -/
@@ -259,7 +259,7 @@ def mkReader (d n result : Expr) : MetaM Expr := do
       withLocalDeclD `v (← mkAppM ``Prod #[mkConst ``Nat, node]) fun v => do
         mkLambdaFVars #[v] (body.beta #[← mkAppM ``Prod.fst #[v], ← mkAppM ``Prod.snd #[v]])
     let names (cs : Array Ctor) := strings (cs.map (·.json))
-    return mkAppN (mkConst ``Doc.Decode.after) #[d, ← mkAppM ``Prod #[mkConst ``Nat, node], result,
+    return mkAppN (mkConst ``Doc.Decode.andThen) #[d, ← mkAppM ``Prod #[mkConst ``Nat, node], result,
       mkAppN (mkConst ``Doc.Node.variant) #[d, n, ← names plain, ← names tagged], rest]
 
 /-- The reader for the type that is expected, see `JsonLib.Deriving`. -/

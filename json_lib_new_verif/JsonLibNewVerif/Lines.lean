@@ -361,13 +361,13 @@ theorem read_line {ps : List ByteArray} {o : ReadOptions} {k : Nat} {r : Except 
 end LineReader
 
 /-- Reading typed data is parsing, and then decoding. -/
-theorem fromBytes?_decode {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions} {z : Option Nat} :
-    fromBytes? α a o z = match Doc.parse a o with
+theorem fromBytes?_decode {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions} :
+    fromBytes? α a o = match Doc.parse a o with
       | .error e => .error (.parse e)
-      | .ok d => match Doc.decode? d α z with | .ok x => .ok x | .error e => .error (.decode e) := by
+      | .ok d => match Doc.decode? d α with | .ok x => .ok x | .error e => .error (.decode e) := by
   unfold fromBytes? Doc.decode?
   cases Doc.parse a o with
   | error e => rfl
-  | ok d => simp only; cases FromJson.read (α := α) d.root z <;> rfl
+  | ok d => simp only; cases FromJson.read (α := α) d.root <;> rfl
 
 end JsonLib

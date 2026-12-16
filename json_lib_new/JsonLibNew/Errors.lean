@@ -79,7 +79,7 @@ inductive DecodeError.Kind where
   | unknownField (name : String)
   /-- 1.5 as `Nat`, 300 as `UInt8` -/
   | outOfRange (type : String)
-  /-- an integer, but with more zeros to write out than the limit `maxZeros` set by the caller -/
+  /-- an integer, but with more zeros to write out than the option `maxZeros` allows -/
   | tooManyZeros (bound : Nat)
   /-- no constructor of the inductive type has this name -/
   | unknownConstructor (found : String) (expected : Array String)

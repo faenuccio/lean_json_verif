@@ -33,8 +33,8 @@ export JsonOk (Ok)
 
 /-- What is read is what was written, for nodes with fewer than `b` entries from them on (`Doc.Node.rest`). -/
 class LawfulJsonBelow (b : Nat) (α : Type) [ToJson α] [FromJson α] [JsonOk α] : Prop where
-  read_toJson {a : α} {d : Doc} {n : d.Node} {c : Content} {z : Option Nat} (h : n.Says c) (hb : n.rest < b) :
-    d.options.Gives c (toJson a) → Ok z a → FromJson.read n z = .ok a
+  read_toJson {a : α} {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hb : n.rest < b) :
+    d.options.Gives c (toJson a) → Ok d.options.maxZeros a → FromJson.read n = .ok a
 
 /-- What is read is what was written (`LawfulJson.read_toJson`). -/
 abbrev LawfulJson (α : Type) [ToJson α] [FromJson α] [JsonOk α] : Prop := ∀ b, LawfulJsonBelow b α
@@ -44,13 +44,13 @@ theorem LawfulJsonBelow.mono {α : Type} [ToJson α] [FromJson α] [JsonOk α] {
 
 /-- A node whose value is that of `toJson a`, up to the order of members, is read as `a`. -/
 theorem LawfulJson.read_toJson {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] {a : α} {d : Doc} {n : d.Node}
-    {c : Content} {z : Option Nat} (h : n.Says c) (hg : d.options.Gives c (toJson a)) (ha : Ok z a) :
-    FromJson.read n z = .ok a := LawfulJsonBelow.read_toJson h (Nat.lt_succ_self _) hg ha
+    {c : Content} (h : n.Says c) (hg : d.options.Gives c (toJson a)) (ha : Ok d.options.maxZeros a) :
+    FromJson.read n = .ok a := LawfulJsonBelow.read_toJson h (Nat.lt_succ_self _) hg ha
 
 /-- The same, in terms of the tree of the node. -/
 theorem LawfulJson.read_of_toJson {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] {a : α} {d : Doc} {n : d.Node}
-    {c : Content} (h : n.Says c) {j : Json} (hj : n.toJson = .ok j) (he : (j == toJson a) = true) {z : Option Nat}
-    (ha : Ok z a) : FromJson.read n z = .ok a := by
+    {c : Content} (h : n.Says c) {j : Json} (hj : n.toJson = .ok j) (he : (j == toJson a) = true)
+    (ha : Ok d.options.maxZeros a) : FromJson.read n = .ok a := by
   obtain ⟨v, h1, h2⟩ := h.toJson_ok hj
   exact read_toJson h ⟨v, h1, h2.trans (Json.beq_iff.1 he)⟩ ha
 
@@ -208,7 +208,7 @@ theorem toJson_float (x : Float) : (∃ y, JsonNumber.ofFloat? x = some y ∧ to
 /-- **No digit of a float is lost.** Only `-0.0` is read back as `0.0`. -/
 instance : JsonOk Float := ⟨fun _ x => x ≠ -0.0⟩
 instance {b : Nat} : LawfulJsonBelow b Float where
-  read_toJson {x d n c z} h _ hg hx := by
+  read_toJson {x d n c} h _ hg hx := by
     obtain ⟨v, hv, he⟩ := hg
     simp only [FromJson.read]
     rcases toJson_float x with ⟨y, h1, h2⟩ | ⟨s, h1, h2⟩
@@ -267,35 +267,35 @@ end
 
 instance : JsonOk Unit := {}
 instance {b : Nat} : LawfulJsonBelow b Unit where
-  read_toJson {a d n c z} h _ hg _ := by
+  read_toJson {a d n c} h _ hg _ := by
     obtain ⟨v, hv, he⟩ := hg
     have he : Value.Equiv v (.object []) := he
     have hc : c = .object [] := by
       cases c with
       | object ms => rw [content_empty hv he]
       | _ => cases he; simp [Content.value?] at hv
-    obtain ⟨x, hx⟩ := FromJsonSpec.reads_exists h (z := z) ⟨(), hc⟩
+    obtain ⟨x, hx⟩ := FromJsonSpec.reads_exists h ⟨(), hc⟩
     exact hx
 
 /-! ## Arrays, pairs, options -/
 
 instance {α : Type} [JsonOk α] : JsonOk (Array α) := ⟨fun z xs => ∀ x ∈ xs, Ok z x⟩
 instance {b : Nat} {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJsonBelow b α] : LawfulJsonBelow b (Array α) where
-  read_toJson {xs d n c z} h hb hg hx := by
+  read_toJson {xs d n c} h hb hg hx := by
     obtain ⟨v, hv, he⟩ := hg
     have he : Value.Equiv v (.array ((xs.map toJson).toList.map Json.value)) := by
       rw [← Json.value_arr]; exact he
     obtain ⟨cs, rfl, hl, hi⟩ := content_array hv he
     simp only [List.length_map, Array.length_toList, Array.size_map] at hl
     obtain ⟨ns, h1, h2, h3⟩ := h.foldElems
-    have key : ∀ i (h : i < ns.length) (h' : i < xs.size), FromJson.read ns[i] z = .ok xs[i] := by
+    have key : ∀ i (h : i < ns.length) (h' : i < xs.size), FromJson.read ns[i] = .ok xs[i] := by
       intro i h4 h5
       obtain ⟨w, h6, h7⟩ := hi i (by omega) (by simpa using h5)
       exact LawfulJsonBelow.read_toJson (h2 i h4 (by omega)) (Nat.lt_trans (h.elems_inside h3 (List.getElem_mem h4)) hb)
         ⟨w, h6, by simpa using h7⟩ (hx _ (Array.getElem_mem h5))
-    show n.readArray α z = .ok xs
+    show n.readArray α = .ok xs
     rw [Doc.Node.readArray_eq, h3]
-    obtain ⟨ys, hy⟩ := pushRead_exists (fun m : d.Node => FromJson.read (α := α) m z) (l := ns) (a := #[]) fun m hm => by
+    obtain ⟨ys, hy⟩ := pushRead_exists (fun m : d.Node => FromJson.read (α := α) m) (l := ns) (a := #[]) fun m hm => by
       obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hm
       exact ⟨_, key i hi (by omega)⟩
     rw [hy]
@@ -310,16 +310,16 @@ instance {b : Nat} {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson
 
 instance {α : Type} [JsonOk α] : JsonOk (List α) := ⟨fun z xs => ∀ x ∈ xs, Ok z x⟩
 instance {b : Nat} {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJsonBelow b α] : LawfulJsonBelow b (List α) where
-  read_toJson {xs d n c z} h hb hg hx := by
-    have hr : FromJson.read n z = .ok xs.toArray :=
+  read_toJson {xs d n c} h hb hg hx := by
+    have hr : FromJson.read n = .ok xs.toArray :=
       LawfulJsonBelow.read_toJson (α := Array α) h hb hg fun x hm => hx x (by simpa using hm)
-    have hr : n.readArray α z = .ok xs.toArray := hr
+    have hr : n.readArray α = .ok xs.toArray := hr
     simp only [FromJson.read, hr]
 
 instance {α β : Type} [JsonOk α] [JsonOk β] : JsonOk (α × β) := ⟨fun z x => Ok z x.1 ∧ Ok z x.2⟩
 instance {b : Nat} {α β : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJsonBelow b α] [ToJson β] [FromJson β] [JsonOk β]
     [LawfulJsonBelow b β] : LawfulJsonBelow b (α × β) where
-  read_toJson {x d n c z} h hb hg hx := by
+  read_toJson {x d n c} h hb hg hx := by
     obtain ⟨v, hv, he⟩ := hg
     have he : Value.Equiv v (.array [(toJson x.1).value, (toJson x.2).value]) := by
       have := Json.value_arr #[toJson x.1, toJson x.2]
@@ -373,9 +373,9 @@ instance {α : Type} [JsonOk α] : JsonOk (Option α) := ⟨fun z x => ∀ a, x 
 /-- Not for `Option (Option α)`, where `none` and `some none` are both `null`. -/
 instance {b : Nat} {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJsonBelow b α] [NeverNull α] :
     LawfulJsonBelow b (Option α) where
-  read_toJson {x d n c z} h hb hg hx := by
+  read_toJson {x d n c} h hb hg hx := by
     obtain ⟨v, hv, he⟩ := hg
-    show (if n.isNull then .ok none else match FromJson.read (α := α) n z with
+    show (if n.isNull then .ok none else match FromJson.read (α := α) n with
       | .ok x => .ok (some x) | .error e => .error e) = Except.ok x
     cases x with
     | none => rw [ite_eq_left (h.isNull.2 (content_null hv he))]
@@ -449,20 +449,20 @@ theorem Json.parse_written (j : Json) {o : WriteOptions} (hs : (j.write o).utf8B
 
 /-- **Theorem 14.** What `toJsonString` writes is read back, under all options without limits, if `Ok` holds for the datum. The only
 other condition is that the text fits into the memory that a machine can address. -/
-theorem fromString?_toJsonString {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (a : α) {z : Option Nat}
-    (ha : Ok z a) (hs : (toJsonString a).utf8ByteSize < USize.size) {r : ReadOptions} (hr : r.limits = {}) :
-    fromString? α (toJsonString a) r z = .ok a := by
+theorem fromString?_toJsonString {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (a : α)
+    {r : ReadOptions} (ha : Ok r.maxZeros a) (hs : (toJsonString a).utf8ByteSize < USize.size) (hr : r.limits = {}) :
+    fromString? α (toJsonString a) r = .ok a := by
   rw [toJsonString_eq] at hs ⊢
-  obtain ⟨d, hd, _, h⟩ := (toJson a).parse_written hs hr
+  obtain ⟨d, hd, ho, h⟩ := (toJson a).parse_written hs hr
   unfold fromString? fromBytes?
   rw [hd]
   simp only
-  rw [LawfulJson.read_toJson h ⟨_, (Json.value_namesDistinct _).value?_content _, .refl _⟩ ha]
+  rw [LawfulJson.read_toJson h ⟨_, (Json.value_namesDistinct _).value?_content _, .refl _⟩ (by rw [ho]; exact ha)]
 
 /-- The same without a limit on zeros and with the default options. -/
 theorem fromString?_toJsonString_default {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (a : α)
     (ha : Ok none a) (hs : (toJsonString a).utf8ByteSize < USize.size) :
     fromString? α (toJsonString a) = .ok a :=
-  fromString?_toJsonString a ha hs rfl
+  fromString?_toJsonString a (r := {}) ha hs rfl
 
 end JsonLib

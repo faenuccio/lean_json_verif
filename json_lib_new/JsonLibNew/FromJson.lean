@@ -28,23 +28,23 @@ variable {d : Doc}
 
 /-- Decode the field `name` of the object `n`, whose value has the entry `p`, or is absent if `p = 0`. -/
 @[inline] def fieldAt (n : d.Node) (α : Type) [FromJson α] (name : String) (p : Nat)
-    (default? : Option α := FromJson.onMissing) : d.Decode α := fun z =>
+    (default? : Option α := FromJson.onMissing) : d.Decode α :=
   if p = 0 then
     match default? with
     | some a => .ok a
     | none => n.fail (.missingField name)
-  else FromJson.read (d := d) ⟨p⟩ z
+  else FromJson.read (d := d) ⟨p⟩
 
 /-- Decode a field, for readers written by hand. If it is absent, `default?` is taken, or else `FromJson.onMissing`. Each
 call goes through the members. -/
-def field (n : d.Node) (α : Type) [FromJson α] (name : String) (default? : Option α := none) : d.Decode α := fun z =>
+def field (n : d.Node) (α : Type) [FromJson α] (name : String) (default? : Option α := none) : d.Decode α :=
   match n.get? name with
-  | .ok m => n.fieldAt α name (m.elim 0 (·.entry)) (default?.or FromJson.onMissing) z
+  | .ok m => n.fieldAt α name (m.elim 0 (·.entry)) (default?.or FromJson.onMissing)
   | .error e => .error e
 
 /-- Decode the elements of an array. -/
-@[inline] def readArray (n : d.Node) (α : Type) [FromJson α] : d.Decode (Array α) := fun z =>
-  n.foldElems (fun xs m => match FromJson.read m z with | .ok x => .ok (xs.push x) | .error e => .error e) #[]
+@[inline] def readArray (n : d.Node) (α : Type) [FromJson α] : d.Decode (Array α) :=
+  n.foldElems (fun xs m => match FromJson.read m with | .ok x => .ok (xs.push x) | .error e => .error e) #[]
 
 /-- JSON has no numbers for the infinities and NaN ("not a number"); strings stand for them. -/
 def floatNamed? (n : d.Node) : Option Float :=
@@ -59,26 +59,26 @@ end Doc.Node
 
 /-! ## Instances -/
 
-@[always_inline] instance : FromJson Bool := ⟨fun n _ => n.bool?, none⟩
-@[always_inline] instance : FromJson String := ⟨fun n _ => n.str?, none⟩
+@[always_inline] instance : FromJson Bool := ⟨fun n => n.bool?, none⟩
+@[always_inline] instance : FromJson String := ⟨fun n => n.str?, none⟩
 @[always_inline] instance : FromJson Nat := ⟨fun n => n.nat?, none⟩
 @[always_inline] instance : FromJson Int := ⟨fun n => n.int?, none⟩
 /-- A number, or one of the strings `"Infinity"`, `"-Infinity"` and `"NaN"`. The accessor `float?` takes only numbers. -/
 @[always_inline] instance : FromJson Float where
-  read n _ := match n.float? with
+  read n := match n.float? with
     | .ok x => .ok x
     | .error e => match n.floatNamed? with | some x => .ok x | none => .error e
-@[always_inline] instance : FromJson JsonNumber := ⟨fun n _ => n.num?, none⟩
-@[always_inline] instance : FromJson Json := ⟨fun n _ => n.toJson, none⟩
+@[always_inline] instance : FromJson JsonNumber := ⟨fun n => n.num?, none⟩
+@[always_inline] instance : FromJson Json := ⟨fun n => n.toJson, none⟩
 
 instance : FromJson UInt64 where
-  read n _ := do
+  read n := do
     match (← n.num?).toUInt64? with
     | some x => .ok x
     | none => n.fail (.outOfRange "UInt64")
 
 instance : FromJson Int64 where
-  read n _ := do
+  read n := do
     match (← n.num?).toInt64? with
     | some x => .ok x
     | none => n.fail (.outOfRange "Int64")
@@ -86,23 +86,23 @@ instance : FromJson Int64 where
 @[always_inline] instance {α : Type} [FromJson α] : FromJson (Array α) := ⟨fun n => n.readArray α, none⟩
 
 @[always_inline] instance {α : Type} [FromJson α] : FromJson (List α) where
-  read n z := match n.readArray α z with | .ok xs => .ok xs.toList | .error e => .error e
+  read n := match n.readArray α with | .ok xs => .ok xs.toList | .error e => .error e
 
 /-- `null` is `none`. -/
 @[always_inline] instance {α : Type} [FromJson α] : FromJson (Option α) where
-  read n z := if n.isNull then .ok none else
-    match FromJson.read n z with | .ok x => .ok (some x) | .error e => .error e
+  read n := if n.isNull then .ok none else
+    match FromJson.read n with | .ok x => .ok (some x) | .error e => .error e
   onMissing := some none
 
 /-- An array of two. -/
 @[always_inline] instance {α β : Type} [FromJson α] [FromJson β] : FromJson (α × β) where
-  read {d} n z :=
+  read {d} n :=
     if n.code = Internal.kArray then
       let p := n.entry + 2
       let q := Internal.after d.index p
       if p < n.second ∧ q < n.second ∧ Internal.after d.index q = n.second then
-        match FromJson.read (d := d) ⟨p⟩ z with
-        | .ok x => match FromJson.read (d := d) ⟨q⟩ z with
+        match FromJson.read (d := d) ⟨p⟩ with
+        | .ok x => match FromJson.read (d := d) ⟨q⟩ with
           | .ok y => .ok (x, y)
           | .error e => .error e
         | .error e => .error e
@@ -115,19 +115,19 @@ instance : FromJson Int64 where
 
 /-- Read a datum from a JSON text.
 
-**Untrusted input**: without `maxZeros`, a number such as `1e1000000000` in the place of an `Int` or `Nat` becomes an
+**Untrusted input**: without the option `maxZeros`, a number such as `1e1000000000` in the place of an `Int` or `Nat` becomes an
 integer of about 400 MB; larger exponents exhaust the memory. The theorems do not cover this. -/
-def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions := {})
-    (maxZeros : Option Nat := none) : Except ReadError α :=
+def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions := {}) :
+    Except ReadError α :=
   match Doc.parse input o with
   | .error e => .error (.parse e)
   | .ok d =>
-    match FromJson.read d.root maxZeros with
+    match FromJson.read d.root with
     | .ok x => .ok x
     | .error e => .error (.decode e.locate)
 
 /-- Read a datum from a JSON text: `fromBytes?` for a `String`, with the same warning for untrusted input. -/
-def fromString? (α : Type) [FromJson α] (input : String) (o : ReadOptions := {})
-    (maxZeros : Option Nat := none) : Except ReadError α := fromBytes? α input.toUTF8 o maxZeros
+def fromString? (α : Type) [FromJson α] (input : String) (o : ReadOptions := {}) :
+    Except ReadError α := fromBytes? α input.toUTF8 o
 
 end JsonLib
