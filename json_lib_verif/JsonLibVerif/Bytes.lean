@@ -1,0 +1,91 @@
+/-
+# The main theorems, for bytes
+
+The parser `parse` and the printer `compress` of `JsonLib` work on a `String`, whereas a JSON text that
+is read from a file or sent over a network is a sequence of bytes, which "MUST be encoded using UTF-8"
+(RFC 8259 §8.1; RFC stands for Request for Comments, UTF-8 for the 8-bit Unicode Transformation
+Format). The specification says what bytes mean in `JsonSpec.Bytes`. This file restates theorems of
+`JsonLibVerif.Theorems` for a program that decodes the bytes with Lean's `String.fromUTF8?` before
+it calls `parse`, and that writes the bytes of the string returned by `compress`. The bytes of a byte
+array `b` are `b.data.toList`, those of a string `s` are `s.toByteArray.data.toList`.
+
+* T1 `parse_sound_bytes`, T2 `parse_ok_of_isJsonBytes`, T3 `parse_equiv_of_hasValueBytes`: decoding and
+  then parsing succeeds exactly on the JSON texts within the limits of the library, and returns the value
+  that its policy gives to the bytes. In particular such a program does not ignore a byte order mark,
+  but treats it as an error (`not_parse_byteOrderMark`), as the RFC permits.
+* T4 `compress_strictBytes`: the bytes written are a JSON text with the value of the datum. They do
+  not begin with a byte order mark (`compress_not_byteOrderMark`), as the RFC demands.
+* T5 `parse_compress_bytes`: reading what was written yields an equivalent datum.
+
+The library itself has no function from bytes to data; its module `JsonLib.Stream`, which reads from
+a stream, is not treated here.
+-/
+module
+
+public import JsonLibVerif.Theorems
+
+@[expose] public section
+
+namespace Verif
+
+open JsonSpec JsonLib
+
+/-- **T1** for bytes: if the bytes decode to a string that the parser accepts, then they are a JSON text
+within the limits, and the datum has the value that `implPolicy` gives to them. -/
+theorem parse_sound_bytes {b : ByteArray} {s : String} {j : JsonLib.Json}
+    (hs : String.fromUTF8? b = some s) (h : parse s = .ok j) :
+    (∃ v, HasValueBytes implPolicy implLimits b.data.toList v ∧ Value.Equiv j.toValue v) ∧ j.WF := by
+  obtain ⟨⟨v, hv, he⟩, hj⟩ := parse_sound s j h
+  rw [← fromUTF8?_eq_some_iff.mp hs]
+  exact ⟨⟨v, hasValueBytes_toByteArray.mpr hv, he⟩, hj⟩
+
+/-- **T2** for bytes: every JSON text within the limits decodes to a string that the parser accepts. -/
+theorem parse_ok_of_isJsonBytes {b : ByteArray} (h : IsJsonBytes implLimits b.data.toList) :
+    ∃ s j, String.fromUTF8? b = some s ∧ parse s = .ok j := by
+  obtain ⟨c, h⟩ := h
+  obtain ⟨s, hs, h⟩ := jsonBytes_iff_fromUTF8?.mp h
+  obtain ⟨j, hj⟩ := parse_ok_of_isJsonText s.toList ⟨c, h⟩
+  rw [String.ofList_toList] at hj
+  exact ⟨s, j, hs, hj⟩
+
+/-- **T3** for bytes: the parsed datum has *the* value that `implPolicy` gives to the bytes. The limits
+`L` need not be those of the implementation. -/
+theorem parse_equiv_of_hasValueBytes {L : Limits} {b : ByteArray} {v : Value} {s : String}
+    {j : JsonLib.Json} (h : HasValueBytes implPolicy L b.data.toList v)
+    (hs : String.fromUTF8? b = some s) (hp : parse s = .ok j) : Value.Equiv j.toValue v := by
+  obtain ⟨⟨_, hv, he⟩, -⟩ := parse_sound_bytes hs hp
+  exact hv.unique h ▸ he
+
+/-- A byte order mark at the beginning is treated as an error. -/
+theorem not_parse_byteOrderMark {b : ByteArray} {bs : List UInt8} {s : String} {j : JsonLib.Json}
+    (hb : b.data.toList = byteOrderMark ++ bs) (hs : String.fromUTF8? b = some s) :
+    parse s ≠ .ok j := fun h =>
+  let ⟨⟨_, hv, _⟩, _⟩ := parse_sound_bytes hs h
+  not_isJsonBytes_byteOrderMark_append (hb ▸ hv.isJsonBytes)
+
+/-- **T4** for bytes: the bytes of the printed text are a JSON text, which has in the strict reading
+exactly the value of the datum. The limits are explained at `compress_strictText`. -/
+theorem compress_strictBytes (j : JsonLib.Json) (hj : j.WF) :
+    StrictBytes ⟨some 0, some (compress j).length⟩ (compress j).toByteArray.data.toList j.toValue :=
+  hasValueBytes_toByteArray.mpr (compress_strictText j hj)
+
+/-- The bytes of the printed text are a JSON text of RFC 8259, also when the datum is not
+well-formed. -/
+theorem compress_isJsonBytes (j : JsonLib.Json) :
+    IsJsonBytes Limits.none (compress j).toByteArray.data.toList :=
+  isJsonBytes_toByteArray.mpr (compress_isJsonText j)
+
+/-- The printer does not "add a byte order mark (U+FEFF) to the beginning" (§8.1). -/
+theorem compress_not_byteOrderMark (j : JsonLib.Json) (bs : List UInt8) :
+    (compress j).toByteArray.data.toList ≠ byteOrderMark ++ bs := fun h =>
+  not_isJsonBytes_byteOrderMark_append (h ▸ compress_isJsonBytes j)
+
+/-- **T5** for bytes, the round trip: the bytes of the printed text decode to a string that the parser
+accepts, and the result is equivalent to the datum. -/
+theorem parse_compress_bytes (j : JsonLib.Json) (hj : j.WF) (hlen : (compress j).length ≤ USize.size) :
+    ∃ s j', String.fromUTF8? (compress j).toByteArray = some s ∧ parse s = .ok j' ∧
+      Value.Equiv j'.toValue j.toValue := by
+  obtain ⟨j', h, he⟩ := parse_compress j hj hlen
+  exact ⟨compress j, j', fromUTF8?_eq_some_iff.mpr rfl, h, he⟩
+
+end Verif
