@@ -279,6 +279,14 @@ def others : List Case :=
    case "modify and find?, long path"
      (fun n => (treeOf ("".pushn '[' n ++ "0" ++ "".pushn ']' n), Array.replicate n (PathSegment.index 0)))
      fun (j, path) => (j.modify path fun _ => .null).elim 0 fun j => (j.find? path).isSome.toNat,
+   case "maxStringLength, not exceeded by a long string"
+     (fun n => ("\"" ++ String.join (List.replicate n "\\u00e9\\n") ++ "\"", 2 * n))
+     fun (s, n) => docSize { limits := { maxStringLength := some n } } s.toUTF8,
+   case "writeCanonical: long names"
+     (fun n => treeOf ("{\"" ++ "".pushn 'a' (10 * n) ++ "b\":1,\"" ++ "".pushn 'a' (10 * n) ++ "a\":1}")) canonicalSize,
+   case "repeated long names with a lone surrogate"
+     (fun n => "{\"" ++ "".pushn 'a' (10 * n) ++ "\\ud800\":1,\"" ++ "".pushn 'a' (10 * n) ++ "\\ud800\":1}")
+     fun s => docSize { repeatedNames := .reject, loneSurrogates := .onAccess } s.toUTF8,
    case "compare, long numbers" (fun n => (treeOf ("".pushn '7' n), treeOf ("".pushn '7' n ++ "1e-1")))
      fun | (.num x, .num y) => if x < y then 1 else 2 | _ => 0,
    toFloat "an integer of many digits" fun n => "".pushn '7' n,

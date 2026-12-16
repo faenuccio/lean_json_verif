@@ -26,27 +26,28 @@ def Names.empty : Names := ⟨#[], by simp⟩
 
 namespace Internal
 
-/-- The UTF-16 code units of a string. -/
-def utf16Units (s : String) : List UInt16 :=
-  s.toList.flatMap fun c =>
-    let n := c.toNat
-    if n < 0x10000 then [.ofNat n] else [.ofNat (0xD800 + (n - 0x10000) / 0x400), .ofNat (0xDC00 + (n - 0x10000) % 0x400)]
+/-- Bytes of UTF-8 in the order of the UTF-16 code units: U+E000 to U+FFFF, which begin with 0xEE or 0xEF, come after the
+characters with two code units, which begin with 0xF0 to 0xF4. -/
+@[inline] def rank (b : UInt8) : UInt8 := if b = 0xEE ∨ b = 0xEF then b + 0x10 else b
+
+/-- Whether `s` from byte `i` on is not after `t` from byte `i` on, in the order of the UTF-16 code units. They need not be
+computed: the first byte that differs decides. -/
+def notAfter (s t : @& String) (i : Nat) : Bool :=
+  if h : i < s.utf8ByteSize then
+    if h' : i < t.utf8ByteSize then
+      let b := s.getUTF8Byte ⟨i⟩ h
+      let c := t.getUTF8Byte ⟨i⟩ h'
+      if b = c then notAfter s t (i + 1) else rank b ≤ rank c
+    else false
+  else true
+termination_by s.utf8ByteSize - i
 
 /-- The members in the order of their names. -/
 def sortMembers (ks : List String) (vs : List Json) : List (String × Json) :=
-  (((ks.map fun k => (utf16Units k, k)).zip vs).mergeSort fun a b => a.1.1 ≤ b.1.1).map fun m => (m.1.2, m.2)
+  (ks.zip vs).mergeSort fun a b => notAfter a.1 b.1 0
 
-theorem zip_map_fst {α β γ : Type} (f : α → γ) : ∀ (ks : List α) (vs : List β),
-    (ks.map fun k => (f k, k)).zip vs = (ks.zip vs).map fun m => ((f m.1, m.1), m.2)
-  | [], _ => by simp
-  | _ :: _, [] => by simp
-  | _ :: ks, _ :: vs => by simp [zip_map_fst f ks vs]
-
-theorem sortMembers_perm (ks : List String) (vs : List Json) : (sortMembers ks vs).Perm (ks.zip vs) := by
-  unfold sortMembers
-  refine ((List.mergeSort_perm _ _).map _).trans ?_
-  rw [zip_map_fst, List.map_map]
-  exact .of_eq (List.map_id' _)
+theorem sortMembers_perm (ks : List String) (vs : List Json) : (sortMembers ks vs).Perm (ks.zip vs) :=
+  List.mergeSort_perm _ _
 
 theorem sortMembers_nodup {ks : List String} {vs : List Json} (h : ks.Nodup) :
     ((sortMembers ks vs).map (·.1)).Nodup := by

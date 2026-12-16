@@ -14,7 +14,6 @@ fuzzer and continuous integration (CI). The history is in git and in the pull re
 * `lake` is run inside a package directory (`json_spec/`, `json_lib/`, `json_lib_verif/`,
   `json_lib_fuzz/`), as `cd <dir> && lake build`. There is no lakefile and no `lean-toolchain` at
   the root, so `lake -d <dir> build` from there uses elan's default toolchain, not the package's.
-* `JsonSpec.Tests.Deep` needs 16.5 GB and is built only on demand.
 * Never run `pretty` on deeply nested objects without a memory limit: its output is quadratic in
   the depth and can exhaust the machine.
 * `autoImplicit = false` throughout.
@@ -86,8 +85,8 @@ whole; the decisions they need are under "Open questions". One part is done, in 
 
 ### 2. Toolchain
 
-* Current: `v4.37.0`, with the matching Batteries tag. CI fails on warnings, and
-  checks that the `lean-toolchain` files and the Batteries `rev` agree.
+* Current: `v4.37.0`; no package needs anything beyond the toolchain. CI fails on warnings, and
+  checks that the `lean-toolchain` files agree.
 * **`vcgen` is experimental in this release.** The proofs use it through `Std.WP`, acknowledged by
   `experimental.vcgen = true` in `json_lib_verif/lakefile.toml`. It may change in later releases;
   remove the option once it is stable.

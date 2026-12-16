@@ -211,8 +211,23 @@ decreasing_by
       | exact (by omega : i.toNat < (k + 1).toNat)
       | exact (by omega : i.toNat < (c + 1).toNat)
 
+/-- The same array, copied if it is so small for a text of `n` bytes that most of the space reserved for it is unused. -/
+@[inline] def tight (n : Nat) (t : Array Nat) : Array Nat := if 8 * t.size < n then t.extract else t
+
+@[simp] theorem tight_eq (n : Nat) (t : Array Nat) : tight n t = t := by
+  unfold tight; split
+  · exact Array.extract_size
+  · rfl
+
+/-- For how many numbers space is reserved at first, for a text of `n` bytes. In a short text one number in four bytes, and the
+array grows if there are more; many short documents may be kept. In a long text the most that can be needed: the array never
+grows, and space that is not used costs nothing, since the operating system provides it at the first use. -/
+@[inline] def reserved (n : Nat) : Nat := if n < 1048576 then n / 4 + 2 else n + 2
+
 /-- The index of `a`, or `none` if `a` is not JSON. -/
 def index (a : @& ByteArray) : Option (Array Nat) :=
-  go a .value 0 (Array.mkEmpty (a.size + 2)) .nil
+  match go a .value 0 (Array.mkEmpty (reserved a.size)) .nil with
+  | some t => some (tight a.size t)
+  | none => none
 
 end JsonLib.Internal

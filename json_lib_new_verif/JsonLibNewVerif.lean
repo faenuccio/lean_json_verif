@@ -52,6 +52,7 @@ public import JsonLibNewVerif.TreeMap
 public import JsonLibNewVerif.Members
 public import JsonLibNewVerif.Literals
 public import JsonLibNewVerif.Interop
+public import JsonLibNewVerif.NameOrder
 public import JsonLibNewVerif.Canonical
 public import JsonLibNewVerif.Edit
 public import JsonLibNewVerif.Compare

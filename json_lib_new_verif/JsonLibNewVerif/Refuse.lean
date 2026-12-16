@@ -183,12 +183,12 @@ theorem string_reject {us : List UInt16} :
 /-! ## Repeated names -/
 
 /-- What names are compared by: the string, or the code units if there is none. -/
-@[expose] def nameKey (r : Bool) (us : List UInt16) : List Char ⊕ List Nat :=
+@[expose] def nameKey (r : Bool) (us : List UInt16) : List Char ⊕ Array UInt16 :=
   match charsOf r us with
   | some cs => .inl cs
-  | none => .inr (us.map UInt16.toNat)
+  | none => .inr us.toArray
 
-@[expose] def Seen (seen : NameSet) : List Char ⊕ List Nat → Prop
+@[expose] def Seen (seen : NameSet) : List Char ⊕ Array UInt16 → Prop
   | .inl cs => String.ofList cs ∈ seen.strings
   | .inr l => l ∈ seen.others
 
@@ -221,9 +221,9 @@ theorem repeatedName?_eq_none {a : ByteArray} (hs : a.size < USize.size) {T : Li
     simp only [List.getElem_cons_succ, List.getElem_cons_zero, Nat.add_zero] at hp hp'
     have step := fun seen => ih (seen := seen) h2 (prefix_tail hl1) (by omega)
     rw [repeatedName?, dite_eq_left ⟨by omega, hp.1⟩]
-    simp only [hp.2, hp'.2, after_eq h1 hl2, string?_eq hk hs hT, unitsFrom_entry hk hs hT, List.map_cons,
+    simp only [hp.2, hp'.2, after_eq h1 hl2, string?_eq hk hs hT, units_entry hk hs hT, List.map_cons,
       List.nodup_cons, List.forall_mem_cons, show p < p + 2 + e.length by omega, dite_true]
-    have aux : ∀ {x : List Char ⊕ List Nat} {seen' : NameSet}, (∀ y, Seen seen' y ↔ x = y ∨ Seen seen y) →
+    have aux : ∀ {x : List Char ⊕ Array UInt16} {seen' : NameSet}, (∀ y, Seen seen' y ↔ x = y ∨ Seen seen y) →
         ¬ Seen seen x →
         (((cs.map fun m => nameKey r m.1).Nodup ∧ ∀ m ∈ cs, ¬ Seen seen' (nameKey r m.1)) ↔
           ((x ∉ cs.map fun m => nameKey r m.1) ∧ (cs.map fun m => nameKey r m.1).Nodup) ∧ ¬ Seen seen x ∧
@@ -250,7 +250,7 @@ theorem repeatedName?_eq_none {a : ByteArray} (hs : a.size < USize.size) {T : Li
         | inl y => simp only [Seen, Std.TreeSet.mem_insert, Std.compare_eq_iff_eq, ofList_inj, Sum.inl.injEq]
         | inr y => simp [Seen]
     | none =>
-      have ek : nameKey r k = .inr (k.map UInt16.toNat) := by rw [nameKey, hcs]
+      have ek : nameKey r k = .inr k.toArray := by rw [nameKey, hcs]
       simp only [Option.map_none, ek]
       split
       · next hm =>
@@ -283,8 +283,7 @@ theorem charsOf_false_some {us : List UInt16} {cs : List Char} (h : charsOf fals
 theorem nameKey_inj {o : ReadOptions} {k k' s s' : List UInt16} (h : o.treatment.string k = some s)
     (h' : o.treatment.string k' = some s') :
     nameKey (o.loneSurrogates == .replace) k = nameKey (o.loneSurrogates == .replace) k' ↔ s = s' := by
-  have hn : ∀ {l l' : List UInt16}, l.map UInt16.toNat = l'.map UInt16.toNat → l = l' := fun h =>
-    (List.map_inj_right fun _ _ => UInt16.toNat_inj.1).1 h
+  have hn : ∀ {l l' : List UInt16}, l.toArray = l'.toArray → l = l' := List.toArray_inj
   unfold Treatment.string ReadOptions.treatment at h h'
   unfold nameKey
   cases hl : o.loneSurrogates with
@@ -649,7 +648,7 @@ theorem nameKey_eq {o : ReadOptions} {k k' : List UInt16}
       | some cs' => simp only [e, e', reduceCtorEq] at h
       | none =>
         simp only [e, e', Sum.inr.injEq] at h
-        exact (List.map_inj_right fun _ _ => UInt16.toNat_inj.1).1 h
+        exact List.toArray_inj h
 
 /-- **The reason is true.** If a lone surrogate is reported, it is the first one of a string or name of the text. If a
 repeated name is reported, the text has an object in which two names are equal after the treatment of lone

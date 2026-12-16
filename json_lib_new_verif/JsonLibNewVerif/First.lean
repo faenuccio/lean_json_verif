@@ -670,17 +670,17 @@ theorem nameKey_iff {o : ReadOptions} {k k' : List UInt16} : nameKey (o.loneSurr
         | some cs' => simp only [e, e', reduceCtorEq] at h
         | none =>
           simp only [e, e', Sum.inr.injEq] at h
-          exact (List.map_inj_right fun _ _ => UInt16.toNat_inj.1).1 h
+          exact List.toArray_inj h
     · rintro (rfl | ⟨h, _⟩)
       · rfl
       · exact absurd h hr
 
 /-- The name at `j` repeats one before it, or one that has been seen. -/
-@[expose] def Old (seen : NameSet) (ks : List (List Char ⊕ List Nat)) (j : Nat) : Prop :=
+@[expose] def Old (seen : NameSet) (ks : List (List Char ⊕ Array UInt16)) (j : Nat) : Prop :=
   ∃ x, ks[j]? = some x ∧ (Seen seen x ∨ ∃ i, i < j ∧ ks[i]? = some x)
 
-theorem old_succ {seen seen' : NameSet} {x : List Char ⊕ List Nat} (h : ∀ y, Seen seen' y ↔ x = y ∨ Seen seen y)
-    {ks : List (List Char ⊕ List Nat)} {j : Nat} : Old seen' ks j ↔ Old seen (x :: ks) (j + 1) := by
+theorem old_succ {seen seen' : NameSet} {x : List Char ⊕ Array UInt16} (h : ∀ y, Seen seen' y ↔ x = y ∨ Seen seen y)
+    {ks : List (List Char ⊕ Array UInt16)} {j : Nat} : Old seen' ks j ↔ Old seen (x :: ks) (j + 1) := by
   unfold Old
   simp only [List.getElem?_cons_succ, h]
   refine exists_congr fun y => and_congr_right fun _ => ⟨?_, ?_⟩
@@ -721,10 +721,10 @@ theorem repeatedName?_first {a : ByteArray} (hs : a.size < USize.size) {T : List
     have step := fun seen hq => ih (seen := seen) h2 (prefix_tail hl1) (by omega) hq
     rw [memberStarts, ite_eq_left (by omega), dite_eq_left ⟨by rw [after_eq h1 hl2]; omega, hp.1⟩, after_eq h1 hl2]
     rw [repeatedName?, dite_eq_left ⟨by omega, hp.1⟩] at hq
-    simp only [hp.2, hp'.2, after_eq h1 hl2, string?_eq hk hs hT, unitsFrom_entry hk hs hT,
+    simp only [hp.2, hp'.2, after_eq h1 hl2, string?_eq hk hs hT, units_entry hk hs hT,
       show p < p + 2 + e.length by omega, dite_true] at hq
     rw [List.map_cons]
-    have here : ∀ {x}, Seen seen x → ∀ l : List (List Char ⊕ List Nat), Old seen (x :: l) 0 ∧ ∀ i < 0, ¬ Old seen (x :: l) i :=
+    have here : ∀ {x}, Seen seen x → ∀ l : List (List Char ⊕ Array UInt16), Old seen (x :: l) 0 ∧ ∀ i < 0, ¬ Old seen (x :: l) i :=
       fun h l => ⟨⟨_, rfl, .inl h⟩, fun i hi => by omega⟩
     have later : ∀ {x} {seen' : NameSet}, (∀ y, Seen seen' y ↔ x = y ∨ Seen seen y) → ¬ Seen seen x →
         repeatedName? a r t (p + 2 + e.length) stop seen' = some q →
@@ -752,11 +752,11 @@ theorem repeatedName?_first {a : ByteArray} (hs : a.size < USize.size) {T : List
         | inl y => simp only [Seen, Std.TreeSet.mem_insert, Std.compare_eq_iff_eq, ofList_inj, Sum.inl.injEq]
         | inr y => simp [Seen]
     | none =>
-      have ek : nameKey r k = .inr (k.map UInt16.toNat) := by rw [nameKey, hcs]
+      have ek : nameKey r k = .inr k.toArray := by rw [nameKey, hcs]
       simp only [hcs, Option.map_none] at hq
       simp only [ek]
       split at hq
-      · next hm => cases hq; exact ⟨0, rfl, here (x := .inr (k.map UInt16.toNat)) hm _⟩
+      · next hm => cases hq; exact ⟨0, rfl, here (x := .inr k.toArray) hm _⟩
       · next hm =>
         refine later (fun y => ?_) hm hq
         cases y with
@@ -900,7 +900,7 @@ theorem refusedAt_first {o : ReadOptions} {h : Nat} {n : d.Node} (hn : d.Contain
         intro j q hq
         obtain ⟨hj, e⟩ := List.getElem?_eq_some_iff.1 hq
         exact ⟨by rw [h5]; simpa using hj, by simp only [h5]; simp [e]⟩
-      have key : ∀ {j : Nat} {k : List Char ⊕ List Nat},
+      have key : ∀ {j : Nat} {k : List Char ⊕ Array UInt16},
           (ms.map fun m => nameKey (o.loneSurrogates == .replace) m.1)[j]? = some k →
           ∃ (hj : j < ns.size) (hj' : j < ms.length), nameKey (o.loneSurrogates == .replace) ms[j].1 = k := by
         intro j k hk

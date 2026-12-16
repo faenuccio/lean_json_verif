@@ -1,7 +1,7 @@
 /-
 # What particular texts say, and the values that they have
 
-The theorems of the corpus (`JsonSpec.Tests.Part1` to `Part16`) say of each text whether it is a
+The theorems of the corpus (`JsonSpec.Tests.Corpus`) say of each text whether it is a
 JSON text, not what it says. The examples below give the contents and the values of texts chosen to
 exercise every clause of the definitions that assigns a meaning: the escapes, the boundaries of the
 surrogate pairs, the parts of a number and its spellings, nesting, and then, under each policy, lone

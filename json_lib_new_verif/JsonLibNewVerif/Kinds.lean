@@ -346,7 +346,7 @@ theorem Says.missing_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {name : S
 
 /-! ## Trees -/
 
-private theorem nodup_of_map {l : List (List Char)} (h : (l.map (Sum.inl (β := List Nat))).Nodup) : l.Nodup := by
+private theorem nodup_of_map {l : List (List Char)} (h : (l.map (Sum.inl (β := Array UInt16))).Nodup) : l.Nodup := by
   induction l with
   | nil => exact List.nodup_nil
   | cons x l ih =>

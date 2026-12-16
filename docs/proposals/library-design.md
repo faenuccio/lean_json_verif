@@ -1260,12 +1260,18 @@ State of the prototype, 2026-12-16. Names in §9.1 that stand for several theore
 
 **Different**
 
+* *The index does not reserve 8 times the text* when the text is short (§2.3). Below 1 MiB it starts with 2 bytes for each byte of
+  text and grows; above, the unused part of the reserve is never touched, so it takes no memory. An index that is small for its
+  text is copied into an array of its size.
 * *Little is hidden* (§7.8). Only the constructor of `Doc.Node` is private. All definitions are public and exposed, those of
   `JsonLib.Internal` and the constructor of `Doc` included. The README lists which names are the interface.
 * *A node has no proof that it is one of its document* (§2.3, §7.4). `Doc.Node` is a number only. The accessors are total
   nevertheless, since the index gives 0 outside its range. Nodes come from the accessors and from `Doc.node?`, which checks the
   number; only `Internal.node` makes one of any number, and for that the accessors return something arbitrary. The theorems are
   about nodes of the document.
+* *The limit on zeros is an option* (§4, §7.4). `maxZeros` is a field of `ReadOptions`, and `Doc.Decode d α` is
+  `Except d.Error α`: there is no `run`, and `int?` and `nat?` follow the options of the document. Only functions on a tree take
+  the limit as an argument.
 * *`Reader` has two theorems* instead of `feed_eq`, since equality of the errors fails for a text over `maxBytes` (§13.1).
 * *JSON Lines:* a line over `maxBytes` is reported at its end, not while it is collected. Line and column of a position
   are those in the stream, but `offset` is relative to the line. The module is imported with the library, not on request.

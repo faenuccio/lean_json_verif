@@ -118,7 +118,7 @@ def decode (a : @& ByteArray) (replace : Bool) (i e : USize) : Option String :=
 /-- The code units from `i` to `e`, after `acc`. -/
 def unitsFrom (a : @& ByteArray) (i e : USize) (acc : Array UInt16) : Array UInt16 :=
   let j := escapeStart a i e
-  let acc := (slice a i j).toList.foldl pushUnits acc
+  let acc := (slice a i j).foldl pushUnits acc
   if j < e then
     let (x, k) := escapeAt a j
     if _ : i < k ∧ i < a.usize then
@@ -132,6 +132,27 @@ decreasing_by
   all_goals
     have h : i < k ∧ i < a.usize := by assumption
     exact Nat.sub_lt_sub_left (lt_size h.2) (USize.lt_iff_toNat_lt.1 h.1)
+
+/-- `count` and the number of code units from `i` to `e`, or a number above `stop` as soon as it is certain that there are
+more. Nothing is decoded: in UTF-8 a character has one byte that is not `10xxxxxx`, and it has two code units if that byte is
+0xF0 or more; `\uXXXX` is one code unit, also in a pair. -/
+def countUnits (a : @& ByteArray) (i e : USize) (stop count : Nat) : Nat :=
+  if _ : i < a.usize ∧ i < e then
+    if stop < count then count
+    else
+      let b := byteAt a i
+      let k := if b = 0x5C then if byteAt a (i + 1) = 0x75 then i + 6 else i + 2 else i + 1
+      let count := if b &&& 0xC0 = 0x80 then count else if b < 0xF0 then count + 1 else count + 2
+      if _ : i < k then countUnits a k e stop count else count
+  else count
+termination_by a.size - i.toNat
+decreasing_by
+  have h : i < a.usize ∧ i < e := by assumption
+  exact Nat.sub_lt_sub_left (lt_size h.1) (USize.lt_iff_toNat_lt.1 (by assumption : i < k))
+
+/-- The code units from `i` to `e`, in an array of just this size. -/
+def units (a : @& ByteArray) (i e : USize) : Array UInt16 :=
+  unitsFrom a i e (Array.emptyWithCapacity (countUnits a i e (e - i).toNat 0))
 
 /-- The first lone surrogate from `i` to `e`, with the position of its escape. -/
 def loneFrom (a : @& ByteArray) (i e : USize) : Option (USize × UInt16) :=

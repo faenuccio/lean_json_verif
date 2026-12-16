@@ -91,7 +91,7 @@ theorem SaysString.units? {us : List UInt16} (h : n.SaysString us) : n.units? = 
   have hc := h.code
   obtain ⟨T, hT, h⟩ := h
   rw [Node.units?, ite_eq_left hc]
-  exact congrArg _ (unitsFrom_entry h d.small hT)
+  exact congrArg _ (units_entry h d.small hT)
 
 /-- `str?` succeeds exactly for strings, with the string that they stand for. -/
 theorem Says.str?_ok {c : Content} (h : n.Says c) {s : String} :

@@ -5,7 +5,7 @@ The functions of `JsonLibNew.Internal.Text`, applied to a string of the text wit
 
 * `string?_eq`: the string is that of the characters of `us`; a lone surrogate is replaced, or there is no
   string;
-* `unitsFrom_eq`: the code units are `us`;
+* `units_entry`: the code units are `us`, and `countUnits_entry`: they are counted correctly;
 * `stringIs_iff`: comparing in place is the same as decoding and comparing.
 -/
 module
@@ -563,7 +563,7 @@ theorem unitsFrom_eq {e : USize} {R : List UInt8} (he : Rest a e (0x22 :: R)) : 
         simp; omega)
     rw [unitsFrom]
     generalize escapeStart a i e = j at *
-    simp only [slice_eq h hj, String.toList_ofList, foldl_pushUnits]
+    simp only [slice_eq h hj, String.foldl_eq_foldl_toList, String.toList_ofList, foldl_pushUnits]
     rcases hB2 with rfl | ⟨B'', rfl⟩
     · cases JsonSpec.charsText_nil_iff.1 hB'
       have hi : ¬ j < e := by
@@ -590,6 +590,156 @@ theorem unitsFrom_eq {e : USize} {R : List UInt8} (he : Rest a e (0x22 :: R)) : 
         | lone u =>
           simp only at h5 ⊢
           rw [ih (by omega) h1 h3, h5.1]; simp
+
+/-! ## How many code units -/
+
+/-- What `countUnits` adds for a byte. -/
+@[expose] def unitsAt (b : UInt8) : Nat := if b &&& 0xC0 = 0x80 then 0 else if b < 0xF0 then 1 else 2
+
+/-- A byte that does not begin an escape. -/
+theorem countUnits_byte {e : USize} {R ys : List UInt8} (he : Rest a e (0x22 :: R)) {i : USize} {b : UInt8}
+    (hb : b ≠ 0x5C) (h : Rest a i (b :: ys)) (hy : (0x22 :: R).length ≤ ys.length) {stop count : Nat} :
+    countUnits a i e stop count =
+      if stop < count then count else countUnits a (i + 1) e stop (count + unitsAt b) := by
+  have hie : i < e := Rest.lt_of_length h he (by simp at *; omega)
+  have hi : i < i + 1 := by
+    have := h.size; have := h.succ.size
+    rw [USize.lt_iff_toNat_lt]; simp at *; omega
+  rw [countUnits, dite_eq_left ⟨h.lt (by simp), hie⟩]
+  simp only [h.byteAt_zero, ite_eq_right hb, hi, dite_true, unitsAt]
+  repeat' split
+  all_goals rfl
+
+theorem unitsAt_table : (∀ m < 256, unitsAt (.ofNat m) = if 0x80 ≤ m ∧ m < 0xC0 then 0 else if m < 0xF0 then 1 else 2) := by
+  decide +kernel
+
+theorem lead_one {n : Nat} (h : n < 0xF0) (h' : n < 0x80 ∨ 0xC0 ≤ n) : unitsAt (.ofNat n) = 1 := by
+  rw [unitsAt_table n (by omega), ite_eq_right (by omega), ite_eq_left h]
+
+theorem lead_two {n : Nat} (h : 0xF0 ≤ n) (h' : n < 0x100) : unitsAt (.ofNat n) = 2 := by
+  rw [unitsAt_table n h', ite_eq_right (by omega), ite_eq_right (by omega)]
+
+theorem lead_none {n : Nat} (h : n < 2 ^ 6) : unitsAt (.ofNat (0b10000000 + n)) = 0 := by
+  rw [unitsAt_table _ (by omega), ite_eq_left (by omega)]
+
+/-- An escape is one code unit, up to the byte after it. -/
+theorem countUnits_escape {e : USize} {R ys : List UInt8} (he : Rest a e (0x22 :: R)) {i : USize} {b : UInt8}
+    (h : Rest a i (0x5C :: b :: ys)) (hy : (0x22 :: R).length ≤ ys.length) {k : Nat} (hk : k < 100)
+    (hl : k ≤ (0x5C :: b :: ys).length) (hk' : k = if b = 0x75 then 6 else 2) {stop count : Nat} :
+    countUnits a i e stop count =
+      if stop < count then count else countUnits a (i + off k) e stop (count + 1) := by
+  have hie : i < e := Rest.lt_of_length h he (by simp at *; omega)
+  have hb : byteAt a (i + 1) = b := h.byte 1 (by simp)
+  have hi : i < i + off k := by
+    have hk0 : 0 < k := by rw [hk']; split <;> omega
+    rw [USize.lt_iff_toNat_lt, h.toNat_add (by rw [toNat_off hk]; exact hl), toNat_off hk]; omega
+  have ek : (if byteAt a (i + 1) = 0x75 then i + 6 else i + 2) = i + off k := by
+    rw [hb, hk']; split <;> rfl
+  rw [countUnits, dite_eq_left ⟨h.lt (by simp), hie⟩]
+  simp only [h.byteAt_zero, ite_true, ek, hi, dite_true]
+  split <;> rfl
+
+/-- A character that does not begin an escape. Counted exactly, up to `stop`. -/
+theorem countUnits_char {e : USize} {R ys : List UInt8} (he : Rest a e (0x22 :: R)) {i : USize} {c : Char}
+    (hc : c ≠ '\\') (h : Rest a i (utf8 c ++ ys)) (hy : (0x22 :: R).length ≤ ys.length) {stop count : Nat} :
+    ∃ j, Rest a j ys ∧ ((stop < count + (utf16 c).length ∧ stop < countUnits a i e stop count) ∨
+      countUnits a i e stop count = countUnits a j e stop (count + (utf16 c).length)) := by
+  have hb := no_reverse_solidus (c := c) rfl hc
+  have hr := JsonSpec.toNat_range c
+  have len : (utf16 c).length = if c.toNat < 0x10000 then 1 else 2 := by unfold utf16; split <;> rfl
+  rw [len]
+  unfold utf8 at h hb
+  simp only at h hb
+  generalize c.toNat = n at *
+  split at h
+  · next h1 =>
+    simp only [ite_eq_left h1, List.mem_singleton, forall_eq] at hb
+    refine ⟨i + 1, h.succ, ?_⟩
+    rw [countUnits_byte he hb h hy, lead_one (by omega) (by omega), ite_eq_left (show n < 0x10000 by omega)]
+    split <;> simp_all; omega
+  · next h1 =>
+    simp only [ite_eq_right h1] at hb
+    split at h
+    · next h2 =>
+      simp only [ite_eq_left h2, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hb
+      refine ⟨i + 1 + 1, h.succ.succ, ?_⟩
+      rw [countUnits_byte he hb.1 h (by simp at *; omega), countUnits_byte he hb.2 h.succ hy,
+        lead_one (by omega) (by omega), lead_none (by omega), ite_eq_left (show n < 0x10000 by omega)]
+      split
+      · left; omega
+      · split
+        · left; omega
+        · right; rfl
+    · next h2 =>
+      simp only [ite_eq_right h2] at hb
+      split at h
+      · next h3 =>
+        simp only [ite_eq_left h3, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hb
+        refine ⟨i + 1 + 1 + 1, h.succ.succ.succ, ?_⟩
+        rw [countUnits_byte he hb.1 h (by simp at *; omega), countUnits_byte he hb.2.1 h.succ (by simp at *; omega),
+          countUnits_byte he hb.2.2 h.succ.succ hy,
+          lead_one (by omega) (by omega), lead_none (by omega), lead_none (by omega), ite_eq_left (show n < 0x10000 by omega)]
+        split
+        · left; omega
+        · split
+          · left; omega
+          · right; rfl
+      · next h3 =>
+        simp only [ite_eq_right h3, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hb
+        refine ⟨i + 1 + 1 + 1 + 1, h.succ.succ.succ.succ, ?_⟩
+        rw [countUnits_byte he hb.1 h (by simp at *; omega), countUnits_byte he hb.2.1 h.succ (by simp at *; omega),
+          countUnits_byte he hb.2.2.1 h.succ.succ (by simp at *; omega), countUnits_byte he hb.2.2.2 h.succ.succ.succ hy,
+          lead_two (by omega) (by omega), lead_none (by omega), lead_none (by omega), lead_none (by omega),
+          ite_eq_right (show ¬ n < 0x10000 by omega)]
+        split
+        · left; omega
+        · split
+          · left; omega
+          · right; rfl
+
+/-- `countUnits` counts exactly, up to `stop`. -/
+theorem countUnits_eq {e : USize} {R : List UInt8} (he : Rest a e (0x22 :: R)) {stop : Nat} {B : List Char}
+    {us : List UInt16} (hB : CharsText B us) : ∀ {i : USize} {count : Nat}, Rest a i (utf8String B ++ 0x22 :: R) →
+    min (stop + 1) (countUnits a i e stop count) = min (stop + 1) (count + us.length) := by
+  induction hB with
+  | nil =>
+    intro i count h
+    have hi : ¬ i < e := by
+      have := h.size; have := he.size
+      rw [USize.lt_iff_toNat_lt]; simp at *; omega
+    rw [countUnits, dite_eq_right (fun h => hi h.2)]; rfl
+  | @cons x B' ux us' hx hB' ih =>
+    intro i count h
+    cases hx with
+    | @unescaped c hc =>
+      rw [JsonSpec.utf8String_append, utf8String_singleton, List.append_assoc] at h
+      obtain ⟨j, h1, ⟨h2, h3⟩ | h2⟩ := countUnits_char (stop := stop) (count := count) he hc.2.2 h (by simp)
+      · rw [List.length_append]; omega
+      · rw [h2, ih h1, List.length_append]; congr 1; omega
+    | @escape e' c hc =>
+      obtain ⟨h1, h2, _⟩ := simpleEscape_eq hc
+      have e1 : utf8String ['\\', e'] = [0x5C, UInt8.ofNat e'.toNat] := by
+        simp only [utf8String, List.flatMap_cons, h1]; rfl
+      rw [JsonSpec.utf8String_append, e1, List.append_assoc] at h
+      have h3 := h.skip 2 rfl
+      have h := countUnits_escape (stop := stop) (count := count) he h (by simp) (k := 2) (by decide) (by simp) (by rw [ite_eq_right h2])
+      have hl : (utf16 c).length = 1 := by
+        rcases hc with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> decide
+      rw [h, List.length_append, hl]
+      split
+      · omega
+      · rw [ih h3]; congr 1; omega
+    | @unicode _ n hn =>
+      obtain ⟨p, q, r, s, rfl, hp, hq, hr, hs, _⟩ := hn
+      have hl := length_unicode hp hq hr hs
+      rw [JsonSpec.utf8String_append, utf8String_unicode, List.append_assoc] at h
+      have h3 : Rest a (i + off 6) (utf8String B' ++ 0x22 :: R) :=
+        h.skip 6 (by simp [hl])
+      have h := countUnits_escape (stop := stop) (count := count) he h (by simp; omega) (k := 6) (by decide) (by simp; omega) rfl
+      rw [h, List.length_append]
+      split
+      · omega
+      · rw [ih h3]; congr 1; simp; omega
 
 /-! ## Strings by their entries -/
 
@@ -653,12 +803,22 @@ theorem string?_eq {T : List Char} {k₁ k₂ : Nat} {us : List UInt16} (h : Str
   · simp only [h3, hm, decide_false, Bool.toNat_false, ite_true, slice_eq h1 h2]
     rw [units_of_no_escape hB hm, charsOf_utf16String]; rfl
 
-/-- **The code units of an entry.** -/
-theorem unitsFrom_entry {T : List Char} {k₁ k₂ : Nat} {us : List UInt16} (h : StringEntry T k₁ k₂ us)
-    (hs : a.size < USize.size) (hT : utf8String T = a.data.toList) :
-    unitsFrom a (k₁ / 8 + 1).toUSize (k₂ / 2 - 1).toUSize #[] = us.toArray := by
+/-- **The number of code units of an entry.** -/
+theorem countUnits_entry {T : List Char} {k₁ k₂ : Nat} {us : List UInt16} (h : StringEntry T k₁ k₂ us)
+    (hs : a.size < USize.size) (hT : utf8String T = a.data.toList) {stop : Nat} :
+    stop < countUnits a (k₁ / 8 + 1).toUSize (k₂ / 2 - 1).toUSize stop 0 ↔ stop < us.length := by
   obtain ⟨B, R, hB, h1, h2, _, _⟩ := h.place hs hT
-  rw [unitsFrom_eq h2 _ (Nat.le_refl _) hB h1]; simp
+  have := countUnits_eq h2 (stop := stop) (count := 0) hB h1
+  omega
+
+theorem units_eq (i e : USize) : units a i e = unitsFrom a i e #[] := rfl
+
+/-- **The code units of an entry.** -/
+theorem units_entry {T : List Char} {k₁ k₂ : Nat} {us : List UInt16} (h : StringEntry T k₁ k₂ us)
+    (hs : a.size < USize.size) (hT : utf8String T = a.data.toList) :
+    units a (k₁ / 8 + 1).toUSize (k₂ / 2 - 1).toUSize = us.toArray := by
+  obtain ⟨B, R, hB, h1, h2, _, _⟩ := h.place hs hT
+  rw [units_eq, unitsFrom_eq h2 _ (Nat.le_refl _) hB h1]; simp
 
 theorem equalFrom_iff {s : String} : ∀ (n : Nat) {i : USize} {j : Nat} {xs ys : List UInt8},
     s.utf8ByteSize - j = n → xs.length = n → Rest a i (xs ++ ys) →
