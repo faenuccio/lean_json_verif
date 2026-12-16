@@ -189,6 +189,18 @@ core proves about strings applies.
   names is immaterial (`Value.equiv_of_perm`).
 * *Numbers* (`Proofs/Decimal.lean`, `Proofs/Number.lean`, `Proofs/Properties.lean`). Decimals that denote the same number
   are equal (`Decimal.toRat_inj`), and every decimal is denoted by a number text (`exists_numberText`).
+* *Parsers and generators* (`Proofs/Conformance.lean`; the definitions are in `Spec/Treatment.lean`,
+  `Spec/DeclaredLimits.lean` and `Spec/Conformance.lean`). Two conforming parsers with the same declaration agree
+  on every JSON text that both accept (`Parser.Conforms.agree`); without limits and extensions the texts that are
+  accepted are determined (`Parser.Conforms.accepted_iff`); a parser may declare narrower limits than it has
+  (`Parser.Conforms.narrow`). What a conforming generator writes is read back as the same datum
+  (`roundTrip`, `roundTrip_rounded`). If the data are read as values, what is returned is the value that the
+  policy gives (`Parser.Conforms.value`). The definitions can be satisfied (`referenceParse_conforms`,
+  `referenceParseBytes_conforms`, `exists_generator_conforms`); programs that do not satisfy them are in
+  `Tests/Conformance.lean`.
+* *The numbers of a text* (`Proofs/Numerals.lean`). The function `numerals`, by which limits on numbers are stated,
+  returns exactly the numbers of a JSON text, as written and in order (`numerals_denote`). The limits that the
+  grammar carries are a case of declared limits (`jsonText_limits_iff`).
 * *Interoperability* (`Proofs/Interoperability.lean`). The RFC's advice on numbers, which is not part of the
   grammar: the integers in [-(2^53)+1, 2^53-1] (`Decimal.IsInteroperableInteger`) are rounded to
   themselves by software that uses IEEE 754 binary64, the double-precision format of the standard for

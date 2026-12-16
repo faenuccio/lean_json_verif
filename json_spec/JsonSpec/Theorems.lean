@@ -15,6 +15,8 @@ public import JsonSpec.Proofs.AbnfEquiv
 public import JsonSpec.Proofs.Properties
 public import JsonSpec.Proofs.Bytes
 public import JsonSpec.Proofs.Interoperability
+public import JsonSpec.Proofs.Numerals
+public import JsonSpec.Proofs.Conformance
 public import JsonSpec.Related
 public import JsonSpec.Spec
 
@@ -74,8 +76,8 @@ example {L : Limits} {cs : List Char} {v : Value} (h : StrictText L cs v) (p : P
     HasValue p L cs v :=
   h.hasValue p
 
-/-- `strictText_iff`. The strict reading without reference to a policy; `Value.content` and
-`Value.NamesDistinct` are defined in `JsonSpec.Related.StrictReading`. -/
+/-- `strictText_iff`. The strict reading without reference to a policy; `Value.NamesDistinct` is
+defined in `JsonSpec.Related.StrictReading`. -/
 example {L : Limits} {cs : List Char} {v : Value} :
     StrictText L cs v ↔ JsonText L cs v.content ∧ v.NamesDistinct :=
   strictText_iff
@@ -161,6 +163,59 @@ example {p : Policy} {L : Limits} {bs : List UInt8} :
       (∀ {v : Value}, evaluateBytes p L bs = some v ↔ HasValueBytes p L bs v) ∧
         ∀ {c : Content}, checkBytesIgnoringMark L bs = some c ↔ JsonBytesIgnoringMark L bs c :=
   ⟨checkBytes_iff, evaluateBytes_iff, checkBytesIgnoringMark_iff⟩
+
+/-! ## Parsers and generators (§9, §10) -/
+
+/-- `numerals_denote`. The numbers on which limits are placed are those of the text: `numerals` finds exactly the
+numbers that the text contains, as they are written and in order. `Content.numbers` and `Denote` are defined in
+`JsonSpec.Related.Numerals`. -/
+example {L : Limits} {cs : List Char} {c : Content} (h : JsonText L cs c) :
+    Denote L (numerals cs) c.numbers :=
+  numerals_denote h
+
+/-- `jsonText_limits_iff`. The limits that the grammar carries are a case of declared limits. -/
+example {L : Limits} {cs : List Char} {c : Content} :
+    JsonText L cs c ↔ JsonText Limits.none cs c ∧
+      DeclaredLimits.Admits { number := fun n d => NumberText L n d } cs c :=
+  jsonText_limits_iff
+
+/-- `Parser.Conforms.agree`. Parsers with the same declaration agree on every JSON text that both accept, if
+rounding is determined by the number. -/
+example {I D₁ D₂ : Type} {P : ParserDeclaration I} {view₁ : D₁ → Option Content}
+    {view₂ : D₂ → Option Content} {parse₁ : I → Outcome D₁} {parse₂ : I → Outcome D₂}
+    (h₁ : Parser.Conforms P view₁ parse₁) (h₂ : Parser.Conforms P view₂ parse₂)
+    (hr : ∀ d a b, P.rounding d a → P.rounding d b → a = b) {i : I} (hi : P.IsJson i) {d₁ : D₁} {d₂ : D₂}
+    (e₁ : parse₁ i = .accepted d₁) (e₂ : parse₂ i = .accepted d₂) :
+    ∃ v₁ v₂, view₁ d₁ = some v₁ ∧ view₂ d₂ = some v₂ ∧ v₁.Matches (fun a b => a = b) v₂ :=
+  h₁.agree h₂ hr hi e₁ e₂
+
+/-- `roundTrip`. What a conforming generator writes for a datum without lone surrogates and repeated names, a
+conforming parser reads as the same datum, up to its rounding, if the text is within its limits. -/
+example {D₁ D₂ I : Type} {P : ParserDeclaration I} {view₁ : D₁ → Option Content}
+    {view₂ : D₂ → Option Content} {write : D₁ → Option I} {parse : I → Outcome D₂}
+    (hw : Generator.Conforms P.encoding view₁ write) (hp : Parser.Conforms P view₂ parse)
+    {d : D₁} {o : I} {v : Content} (hd : write d = some o) (hv : view₁ d = some v)
+    (hs : v.treat? .strict ≠ none)
+    (hL : ∀ cs c, P.encoding o cs → JsonText Limits.none cs c → P.limits.Admits cs c) :
+    ∃ d' v', parse o = .accepted d' ∧ view₂ d' = some v' ∧ v.Matches P.rounding v' :=
+  roundTrip hw hp hd hv hs hL
+
+/-- `Parser.Conforms.value`. If the data are read as values, what is returned is the value that the policy
+gives to the text. -/
+example {D I : Type} {P : ParserDeclaration I} {toValue : D → Value} {parse : I → Outcome D}
+    (h : Parser.Conforms P (fun d => some (toValue d).content) parse) {p : Policy}
+    (hp : P.treatment = p.treatment) (hr : P.rounding = fun a b => a = b)
+    (hn : ∀ d, (toValue d).NamesDistinct) {i : I} {cs : List Char} {c : Content} {d : D}
+    (hi : P.Says i cs c) (hd : parse i = .accepted d) :
+    ∃ v, HasValue p Limits.none cs v ∧ Value.Equiv v (toValue d) :=
+  h.value hp hr hn hi hd
+
+/-- `referenceParseBytes_conforms`. The definition of a conforming parser can be satisfied, for all limits that
+can be decided and every treatment: by the parser made from the checker (`JsonSpec.Checker.Conformance`). -/
+example (L : DeclaredLimits) [L.Decides] (t : Treatment) (mark : Bool) :
+    Parser.Conforms { encoding := asUtf8, ignoresMark := mark, limits := L, treatment := t } some
+      (referenceParseBytes L t mark) :=
+  referenceParseBytes_conforms L t mark
 
 /-! ## Interoperable integers (§6) -/
 

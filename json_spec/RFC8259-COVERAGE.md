@@ -19,11 +19,6 @@ namespace `JsonSpec`.
 
 ## What is missing, in summary
 
-* **Conformance** (§9, §10). There is no definition of a conforming parser or generator. Theorems
-  about a particular one, such as those of `JsonLibVerif`, state the properties one by one. For the same
-  reason the two statements on the byte order mark (§8.1) are formalised only as notions about bytes.
-* **Limits** (§9). Only two limits on numbers can be expressed, and none on the size of a text, the
-  depth of nesting or strings.
 * **Advice on interoperability** (§2, §4, §8) is not formalised as such, except that on numbers (§6).
 
 ## Section 1: Introduction
@@ -93,8 +88,8 @@ namespace `JsonSpec`.
 | "An exponent part begins with the letter E in uppercase or lowercase, which may be followed by a plus or minus sign. The E and optional sign are followed by one or more digits." | yes | `ExpText`. |
 | "Numeric values that cannot be represented in the grammar below (such as Infinity and NaN) are not permitted." | yes | No constructor of `ValueText` admits them; `Tests.n_number_NaN`, `Tests.n_number_infinity`. |
 | `number = [ minus ] int [ frac ] [ exp ]` and the rules it uses | yes | `NumberText`; `Abnf.matches_number`. |
-| "This specification allows implementations to set limits on the range and precision of numbers accepted." | partly | `Limits`: a bound on a nonnegative exponent and one on the number of fraction digits. Negative exponents and the number of digits of the integer component cannot be bounded. |
-| "good interoperability can be achieved by implementations that expect no more precision or range than these provide, in the sense that implementations will approximate JSON numbers within the expected precision" | partly | As predicates on numbers, not as a requirement: `Decimal.InBinary64Range`, `IsBinary64` and `IsNearestBinary64`, for the format binary64 (double precision) of IEEE 754, the standard for floating-point numbers. What it means for an implementation to approximate numbers is not defined. |
+| "This specification allows implementations to set limits on the range and precision of numbers accepted." | yes | `DeclaredLimits.number`: a condition on each number of the text, as it is written and as the decimal that it denotes (`numerals`, `numerals_denote`). The older `Limits`, which the grammar carries, are a special case (`jsonText_limits_iff`). |
+| "good interoperability can be achieved by implementations that expect no more precision or range than these provide, in the sense that implementations will approximate JSON numbers within the expected precision" | yes | A parser may approximate numbers if it declares how (`ParserDeclaration.rounding`). For the format binary64 (double precision) of IEEE 754, the standard for floating-point numbers, the predicates `Decimal.InBinary64Range`, `IsBinary64` and `IsNearestBinary64` serve to state it. An infinity is not an approximation of a number: a parser that returns one for `1E400` does not conform, and one that refuses the number and declares the range does. |
 | "A JSON number such as 1E400 or 3.141592653589793238462643383279 may indicate potential interoperability problems" | yes | Both texts denote their exact value. The first is not in the range of binary64, and the second is not a binary64 number: `Tests/Values.lean`. |
 | "numbers that are integers and are in the range [-(2**53)+1, (2**53)-1] are interoperable in the sense that implementations will agree exactly on their numeric values" | yes | `Decimal.IsInteroperableInteger`; rounding such a number to the nearest binary64 number gives the number itself and no other (`Decimal.IsInteroperableInteger.nearest_iff`). |
 
@@ -121,11 +116,11 @@ The unescaped solidus `/` is legal, against erratum 5318: see the errata below.
 | RFC 8259 | Status | Where, or why not |
 |---|---|---|
 | "JSON text exchanged between systems that are not part of a closed ecosystem MUST be encoded using UTF-8" (§8.1) | yes | `JsonBytes`: the bytes are the UTF-8 (8-bit Unicode Transformation Format) encoding, by the table of RFC 3629 §3 (`utf8`), of a text that says the content; they say nothing else (`JsonBytes.unique`). Bytes that are not valid UTF-8 are not a JSON text (`IsJsonBytes.utf8Octets`, `Rfc3629.utf8Octets_iff`); examples are in `Tests/ByteValues.lean`. Inside a closed ecosystem the RFC prescribes no encoding; there the notions about characters apply, such as `JsonText`. |
-| "Implementations MUST NOT add a byte order mark (U+FEFF) to the beginning of a networked-transmitted JSON text." (§8.1) | partly | No JSON text in bytes begins with the mark (`not_isJsonBytes_byteOrderMark_append`), so whatever writes JSON texts does not add one. What is missing is the definition of a generator (§10), of which this is to be required. |
-| "implementations that parse JSON texts MAY ignore the presence of a byte order mark rather than treating it as an error" (§8.1) | partly | `JsonBytesIgnoringMark` is what a parser reads that makes use of the permission: a JSON text, or one mark followed by a JSON text (`MarkedJsonBytes`). The cases exclude each other (`MarkedJsonBytes.not_isJsonBytes`). A parser that treats the mark as an error reads `JsonBytes`. What is missing is the definition of a parser (§9), with a declaration of which of the two it does. |
+| "Implementations MUST NOT add a byte order mark (U+FEFF) to the beginning of a networked-transmitted JSON text." (§8.1) | yes | No JSON text in bytes begins with the mark (`not_isJsonBytes_byteOrderMark_append`), so a generator for bytes that adds one does not conform (`Generator.Conforms`; an example is in `Tests/Conformance.lean`). |
+| "implementations that parse JSON texts MAY ignore the presence of a byte order mark rather than treating it as an error" (§8.1) | yes | A parser that makes use of the permission declares it (`ParserDeclaration.ignoresMark`). What it then reads is `JsonBytesIgnoringMark`, a JSON text or one mark followed by a JSON text (`exists_says_iff_ignoringMark`). That it has to be declared is a rule of this project. |
 | "When all the strings represented in a JSON text are composed entirely of Unicode characters [UNICODE] (however escaped), then that JSON text is interoperable in the sense that all software implementations that parse it will agree on the contents of names and of string values in objects and arrays." (§8.2) | yes | For each string: `LoneSurrogates.apply_utf16String`, the treatment of lone surrogates does not matter to a string that encodes characters, however escaped. For a whole text: `Content.value?_of_agree` (if a policy that rejects lone surrogates gives the text a value, then so does the same policy with `replace`, and it is the same value), and `StrictText.hasValue`. |
 | "the ABNF in this specification allows member names and string values to contain bit sequences that cannot encode Unicode characters; for example, "\uDEAD" (a single unpaired UTF-16 surrogate)" (§8.2) | yes | `CharText.unicode`: the escape of a surrogate stands for that code unit, paired or not. The policy `LoneSurrogates.reject` refuses lone surrogates. |
-| "The behavior of software that receives JSON texts containing such values is unpredictable" (§8.2) | yes | The text says which surrogate stands there (`"\uDEAD"` says the code unit `DEAD`); what becomes of it is named by a policy (`LoneSurrogates`): the text is refused, or the surrogate is replaced by U+FFFD. Software that does something else, such as dropping it, is not described by a policy, but can be described as a function of the `Content`. |
+| "The behavior of software that receives JSON texts containing such values is unpredictable" (§8.2) | yes | The text says which surrogate stands there (`"\uDEAD"` says the code unit `DEAD`); what becomes of it is named by a policy (`LoneSurrogates`): the text is refused, or the surrogate is replaced by U+FFFD. A `Treatment` can also keep it. Software that does something else, such as dropping it, does not conform (`Parser.Conforms`). |
 | "Implementations that transform the textual representation into sequences of Unicode code units and then perform the comparison numerically, code unit by code unit, are interoperable in the sense that implementations will agree in all cases on equality or inequality of two strings." (§8.3) | yes | `sameUnits`, on the code units that `StringText` assigns; it is equality (`sameUnits_iff`), and for strings without lone surrogates equality of the characters (`sameUnits_utf16String`, `LoneSurrogates.sameUnits_iff_of_reject`). A policy compares names after lone surrogates have been replaced, if it replaces them; two names that §8.3 distinguishes may then be equal, as explained in `Spec/Policy.lean`. |
 | "implementations that compare strings with escaped characters unconverted may incorrectly find that "a\\b" and "a\u005Cb" are not equal" (§8.3) | yes | The two strings are equal by `sameUnits`: `Tests/Values.lean`. |
 
@@ -133,19 +128,19 @@ The unescaped solidus `/` is legal, against erratum 5318: see the errata below.
 
 | RFC 8259 | Status | Where, or why not |
 |---|---|---|
-| "A JSON parser transforms a JSON text into another representation." | not yet | There is no definition of a parser. |
-| "A JSON parser MUST accept all texts that conform to the JSON grammar." | not yet | The texts are determined by `IsJsonText Limits.none`; the requirement on a parser is not a definition. For the parser of `JsonLib`, within its limits, it is the theorem `Verif.parse_ok_of_isJsonText` of the package `JsonLibVerif`. |
-| "A JSON parser MAY accept non-JSON forms or extensions." | not yet | The same. |
-| "An implementation may set limits on the size of texts that it accepts." | not yet | |
-| "An implementation may set limits on the maximum depth of nesting." | not yet | |
-| "An implementation may set limits on the range and precision of numbers." | partly | `Limits`; see §6. |
-| "An implementation may set limits on the length and character contents of strings." | not yet | |
+| "A JSON parser transforms a JSON text into another representation." | yes | `Parser.Conforms`, the clause `returns`: what is returned for a JSON text means what the text says. What data mean is stated by a function `view`. That the representation has to be the right one is our reading; the RFC does not say so. |
+| "A JSON parser MUST accept all texts that conform to the JSON grammar." | yes | `Parser.Conforms`, the clause `accepts`, for the texts within the declared limits. A parser that declares that it refuses repeated names or lone surrogates may do so, which the RFC describes (§4) but does not expressly permit here. Without such declarations every JSON text is accepted. |
+| "A JSON parser MAY accept non-JSON forms or extensions." | yes | `ParserDeclaration.extension`, and the clause `extends_`. That extensions have to be declared is a rule of this project. |
+| "An implementation may set limits on the size of texts that it accepts." | yes | `DeclaredLimits.size`, in bytes. |
+| "An implementation may set limits on the maximum depth of nesting." | yes | `DeclaredLimits.depth`, `Content.depth`. |
+| "An implementation may set limits on the range and precision of numbers." | yes | `DeclaredLimits.number`; see §6. |
+| "An implementation may set limits on the length and character contents of strings." | yes | `DeclaredLimits.string`: a condition on the UTF-16 code units of each string and name. |
 
 ## Section 10: Generators
 
 | RFC 8259 | Status | Where, or why not |
 |---|---|---|
-| "A JSON generator produces JSON text. The resulting text MUST strictly conform to the JSON grammar." | not yet | There is no definition of a generator. For the compact printer of `JsonLib` the statement is the theorem `Verif.compress_isJsonText` of the package `JsonLibVerif`, for every datum. |
+| "A JSON generator produces JSON text. The resulting text MUST strictly conform to the JSON grammar." | yes | `Generator.Conforms`, the clause `writes`: what is written is a JSON text without any limits or extensions, and says what the datum means. The clause `total`, that data are not refused without need, is a rule of this project. What a conforming generator writes, a conforming parser reads back (`roundTrip`). For the compact printer of `JsonLib` see the theorem `Verif.compress_isJsonText` of the package `JsonLibVerif`. |
 
 ## Sections 12 and 13: Security Considerations, Examples
 
