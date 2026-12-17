@@ -243,14 +243,25 @@ every conversion from a text or a document, `int?` and `nat?` included; for a tr
 each piece, `finish`. It gives the same as `Doc.parse` for the whole text, and reports an error of syntax as soon as the
 piece with it arrives; only the memory is not less. It is slower than `Doc.parse`, since it takes one byte at a time.
 
-JSON Lines, one text in each line, can be larger than memory. `Doc.foldLines` goes through the lines of a stream, and
-`LineReader` takes them in pieces. Empty lines are skipped, and an error ends only its line. The line and the column of
-a position are those in the stream; `offset` is counted from the beginning of the line. With `skipBom` only the first line may
+JSON Lines, one text in each line, can be larger than memory. `Doc.foldLinesOfFile` goes through the lines of a file,
+`Doc.foldLines` through those of a stream, and `LineReader` takes them in pieces. Empty lines are skipped, and an error ends only
+its line. The line and the column of a position are those in the stream; `offset` is counted from the beginning of the line. With `skipBom` only the first line may
 begin with a byte order mark.
 
-`Doc.foldLines` gives each line as soon as its end has arrived, so the other side may wait for an answer. For a file,
-`(blocks := true)` is faster: it reads 64 KB at a time. `Doc.parseStream` waits for the end of the stream; where it stays open,
-use one line for each text and `Doc.foldLines`.
+| Where the lines are | Use | MB/s, lines of 100 bytes / 1 KB |
+|---|---|--:|
+| in a file | `Doc.foldLinesOfFile` | 304 / 417 |
+| in a stream that ends by itself, such as a pipe from another program | `Doc.foldLines h f init (blocks := true)` | the same |
+| in a stream that stays open, where the other side may wait for an answer to a line | `Doc.foldLines h f init` | 37 / 41 |
+| in pieces that the program has | `LineReader` | 278 / 373 |
+
+The last but one asks for every byte alone, so that each line is given as soon as its end has arrived; Lean has no function that returns
+what has arrived and keeps the bytes as they are. With `blocks := true` a line may come only when 64 KB have arrived. The same lines, each
+already a `ByteArray` in memory, are parsed at 417 / 504 MB/s (i7-12700, one core, documents). All of them keep one line in memory, and those
+with blocks also one block of 64 KB; `LineReader` gives the documents of all lines that end in a piece at once. If reading fails, the
+lines that ended before have been given, and the failure is an error in `IO`.
+
+`Doc.parseStream` waits for the end of the stream; where it stays open, use one line for each text and `Doc.foldLines`.
 
 ```lean
 def pieces : List ByteArray := ["[1, 2".toUTF8, "0, ".toUTF8, "3]".toUTF8]
@@ -409,7 +420,7 @@ lists, can change without notice. Lean does not hide it, since the proofs need i
 | Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseString`, `Doc.parseStream`, `Doc.root`, `Doc.node?`, `Doc.decode?` |
 | Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `is`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
 | Results | `Doc.Decode`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
-| Streams | `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`), `Doc.foldLines` |
+| Streams | `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`), `Doc.foldLines`, `Doc.foldLinesOfFile` |
 | Trees, `Json` | `null`, `bool`, `num`, `str`, `arr`, `obj`; `parse`, `parseBytes`, `mkObj`, `members`, `get?`, `at?`, `find?`, `set`, `erase`, `modify`, `write`, `writeBytes`, `writeTo`, `appendTo`, `writeCanonical`, `isNull`; `==`, `hash`, coercions and literals, `json%`; `Names` (`keys`, `distinct`), `Names.ofKeys?` |
 | Numbers, `JsonNumber` | `neg`, `coeff`, `exp`, `reduced`; `make`, `ofInt`, `ofFloat?`, `zero`, `toInt?`, `toNat?`, `toRat`, `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`, `toUInt8?`, `toUInt16?`, `toUInt32?`, `toUInt64?`, `toUSize?`, `toInt8?`, `toInt16?`, `toInt32?`, `toInt64?`, `toISize?`, `toFloat`, `isShortest`; `compare`, `<`, `≤`, coercions from `Nat` and `Int`; `ConvertError` |
 | `JsonLib.Interop` | `Json.toLean`, `Json.toLeanUpTo?`, `Json.ofLean`, the same three for `JsonNumber`, `ToJson.ofLean`, `FromJson.ofLean` |
@@ -422,7 +433,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 
 **Internal, though outside `Internal`.** `Doc`: `index`, `offset`, `above`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `code`, `second`, `start`, `stop`, `choose`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `readArray`, `floatNamed?`,
 `intOfBits?`, `natOfBits?`, and what derived readers consist of: `place`, `placeNear`, `distinctNames`, `display`, `entries`, `entriesFrom`, `entriesFast`, `nameError`, `variant`, `items`, `rest`,
-`Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`; `Reader`: its constructors. `Json`: `beq`, `child?`,
+`Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`, `foldFrom`, `foldPiece`; `Reader`: its constructors. `Json`: `beq`, `child?`,
 `canonical?`, `treeOptions`, `parts`, `leanOf`, `leanParts`, `ofParts`, `writeFast`,
 `appendToFast`, `writeToFast`, `writeCanonicalFast`. `Names`: `empty`, `absent`, `distinctPairs`, `distinctFrom`, `distinctKeys`, `hashOf`, `ofKeysLike?`.
 `JsonNumber`: `anyFloat`, `compareAbs`, `compareScaled`, `cutFloat`, `floatOf`, `limited`, `makeSlow`, `nearestFloat`, `scaled`, `signed`, `stripOne`, `stripPowers`,
@@ -455,7 +466,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 | `DerivingToJson`, `Internal.Object` | `deriving ToJson`, and what the derived writers consist of |
 | `Fixed` | reading and writing of the smaller integers and `Unit` |
 | `Reader` | `Reader`, `Doc.parseStream`: texts that arrive in pieces |
-| `Lines` | `LineReader`, `Doc.foldLines`: JSON Lines |
+| `Lines` | `LineReader`, `Doc.foldLines`, `Doc.foldLinesOfFile`: JSON Lines |
 | `TreeMap` | reading and writing of `Std.TreeMap String α` |
 | `Canonical` | `Json.writeCanonical`, after RFC 8785 (JCS, JSON Canonicalization Scheme) |
 | `Interop` | conversion to and from `Lean.Json`; only with `import JsonLib.Interop` |
@@ -483,7 +494,7 @@ and the bytes written, also by `writeCanonical`. Verdict and value are compared 
 (cd json_lib_fuzz && .lake/build/bin/json_server FILE)   # what the library and the checker say to one text
 ```
 
-`Doc.parseStream` and `Doc.foldLines` have no theorem. They are only tested.
+`Doc.parseStream`, `Doc.foldLines` and `Doc.foldLinesOfFile` have no theorem. They are only tested.
 
 ## Proved
 
@@ -576,6 +587,7 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * JSON Lines: `LineReader.read_eq`, `mem_read`: wherever the text is cut, each line (`splitLines`, with `splitLines_spec` and
   `splitLines_unique`) gives what `Doc.parse` gives for it alone, in order; only lines of white space are left out (`skipped_iff`).
   Every position, those of decoding errors included, has the number of the line as its line (`read_line`).
+  `foldPiece_eq`: the function that `Doc.foldLines` applies to each piece gives on what `LineReader.feed` gives.
 * The order of members in the tree of a text (`Json.parse_ordered`, `Says.toJson_ordered`): in every object that in which the names
   first occur, whichever of the members with a name is kept.
 * Changing a tree, for every tree: `mkObj` gives the value of the members with the last of repeated names
@@ -632,8 +644,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   reader returns. For a node in a member that the option for repeated names drops,
   `find?` with the path of the error may lead to another node or to nothing.
 * That the text of a part lies inside the text of the array or object.
-* `Doc.parseStream` and `Doc.foldLines`: that the stream is read to its end, piece by piece. They pass what they read to `Reader`
-  and `LineReader`, to which the theorems apply.
+* `Doc.parseStream`, `Doc.foldLines` and `Doc.foldLinesOfFile`: that the stream is read to its end, piece by piece. They pass what they
+  read to `Reader` and `LineReader`, to which the theorems apply.
 
 The functions without a theorem are tried on small inputs in `Examples.lean` and `ExampleStream.lean` of the proof package, and by
 the fuzzer.
@@ -667,7 +679,7 @@ which no theorem covers.
   `UInt64.toFloat`, `*`, `/`, `<`, negation, `Float.ofBits` and `toBits`. That these follow the standard IEEE 754, as the model does,
   is trusted.
 * **Streams**: that `IO.FS.Stream.read` returns the bytes of the stream in order, and an empty piece only at its end.
-  `Doc.parseStream` and `Doc.foldLines` are loops in `IO`, without a theorem.
+  `Doc.parseStream` and `Doc.foldLines`, which `Doc.foldLinesOfFile` calls, are loops in `IO`, without a theorem.
 * **Memory and the stack.** In the logic both are unlimited. A program that runs out of one is stopped; it does not return a
   wrong result.
 

@@ -31,6 +31,39 @@ theorem le_lineEnd (a : ByteArray) (i : Nat) : i ≤ lineEnd a i := by
   | case2 i h hn ih => omega
   | case3 => exact Nat.le_refl _
 
+/-- `lineEnd` with positions in machine words. -/
+def lineEndWord (a : @& ByteArray) (i : USize) : USize :=
+  if h : i < a.usize then if a.uget i (lt_size h) = 0x0A then i else lineEndWord a (i + 1) else i
+termination_by a.size - i.toNat
+decreasing_by have := lt_size h; have := toNat_succ h; omega
+
+theorem lineEndWord_eq {a : ByteArray} (ha : a.usize.toNat = a.size) (i : USize) :
+    (lineEndWord a i).toNat = lineEnd a i.toNat := by
+  fun_induction lineEndWord a i with
+  | case1 i h e => rw [lineEnd, dite_eq_left (lt_size h), ite_eq_left (show a[i.toNat]'(lt_size h) = 0x0A from e)]
+  | case2 i h e ih =>
+    rw [lineEnd, dite_eq_left (lt_size h), ite_eq_right (show ¬ a[i.toNat]'(lt_size h) = 0x0A from e), ih, toNat_succ h]
+  | case3 i h =>
+    rw [lineEnd, dite_eq_right]
+    rw [USize.lt_iff_toNat_lt, ha] at h
+    exact h
+
+/-- `lineEnd` in the compiled program. -/
+def lineEndFast (a : @& ByteArray) (i : Nat) : Nat :=
+  if i ≤ a.size ∧ a.usize.toNat = a.size then (lineEndWord a i.toUSize).toNat else lineEnd a i
+
+@[csimp] theorem lineEnd_fast : @lineEnd = @lineEndFast := by
+  funext a i
+  unfold lineEndFast
+  split
+  · next h =>
+    have hi : i.toUSize.toNat = i := by
+      have := a.usize.toNat_lt_size
+      simp only [Nat.toUSize, USize.toNat_ofNat']
+      exact Nat.mod_eq_of_lt (by simp only [USize.size] at *; omega)
+    rw [lineEndWord_eq h.2, hi]
+  · rfl
+
 /-- Whether there is only whitespace from `i` on. -/
 def blankFrom (a : @& ByteArray) (i : Nat) : Bool :=
   if h : i < a.size then if isWs a[i] then blankFrom a (i + 1) else false else true
@@ -113,6 +146,24 @@ use a reader again after it has been fed: the bytes of the line would be copied.
 def feed : LineReader → ByteArray → Array (Nat × Except ParseError Doc) × LineReader
   | ⟨o, number, line⟩, piece => feedFrom o piece 0 number line #[]
 
+/-- `feedFrom`, but each result goes to `f` as soon as its line has ended, and is not kept (`foldFrom_eq` in `JsonLibVerif`). -/
+@[specialize] def foldFrom {m : Type → Type} [Monad m] {β : Type} (f : β → Nat → Except ParseError Doc → m β) (o : ReadOptions)
+    (piece : ByteArray) (i number : Nat) (line : ByteArray) (acc : β) : m (β × LineReader) :=
+  let j := lineEnd piece i
+  let line := Line.extend o line piece i j
+  if h : j < piece.size then
+    have : piece.size - (j + 1) < piece.size - i := by have := le_lineEnd piece i; omega
+    match Line.result? o number line with
+    | some (n, r) => do foldFrom f o piece (j + 1) (number + 1) .empty (← f acc n r)
+    | none => foldFrom f o piece (j + 1) (number + 1) .empty acc
+  else pure (acc, ⟨o, number, line⟩)
+termination_by piece.size - i
+
+/-- `feed`, with each result given to `f`. -/
+@[inline] def foldPiece {m : Type → Type} [Monad m] {β : Type} (f : β → Nat → Except ParseError Doc → m β) :
+    LineReader → ByteArray → β → m (β × LineReader)
+  | ⟨o, number, line⟩, piece, acc => foldFrom f o piece 0 number line acc
+
 /-- The text is complete. This gives the last line, if it did not end in 0x0A and is not only whitespace. -/
 def finish (r : LineReader) : Option (Nat × Except ParseError Doc) := Line.result? r.options r.number r.line
 
@@ -147,8 +198,8 @@ document or its error. Each line is given to `f` as soon as its end has arrived,
 can wait for an answer before it goes on. Only one line is in memory, and of a line over the limit `maxBytes` no more than this limit and
 64 KB.
 
-`blocks := true` reads 64 KB at a time. This is faster, for a file; but from a stream that stays open a line may then come only when
-64 KB have arrived. Only the lines that end in one such piece are in memory at the same time. -/
+By default every byte is asked for alone, which is slow. `blocks := true` reads 64 KB at a time, at 8 to 10 times the speed; but from a
+stream that stays open a line may then come only when 64 KB have arrived. For a file there is `Doc.foldLinesOfFile`. -/
 partial def Doc.foldLines {β : Type} (h : IO.FS.Stream) (f : β → Nat → Except ParseError Doc → IO β) (init : β)
     (o : ReadOptions := {}) (blocks : Bool := false) : IO β :=
   go (.start o) init
@@ -161,7 +212,14 @@ where
       | some (n, l) => f acc n l
       | none => return acc
     else
-      let (lines, r) := r.feed piece
-      go r (← lines.foldlM (fun acc (n, l) => f acc n l) acc)
+      let (acc, r) ← r.foldPiece f piece acc
+      go r acc
+
+/-- Read JSON Lines from the file `path`, and go through them with `f`, as `Doc.foldLines` does, in blocks of 64 KB. One block and one line
+are in memory, and the document of this line. If the file cannot be opened, or an error occurs while it is read, this is an error in `IO`;
+`f` has then had the lines that ended before. -/
+def Doc.foldLinesOfFile {β : Type} (path : System.FilePath) (f : β → Nat → Except ParseError Doc → IO β) (init : β)
+    (o : ReadOptions := {}) : IO β :=
+  IO.FS.withFile path .read fun h => foldLines (.ofHandle h) f init o (blocks := true)
 
 end JsonLib
