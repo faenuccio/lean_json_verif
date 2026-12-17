@@ -106,7 +106,7 @@ only its name, `"logout"`, and one with a single content that has no name stands
 it is the default of serde ("externally tagged"). In C and C++ there is no usual form, and the program is written by hand for any. Forms with the name in a field beside the
 others, `{"type":"view","page":"/a"}`, need an attribute in serde, and neither `deriving` in Lean has them.
 
-Every library but the two in the last item refuses a required field that is missing and a value of a wrong type, passes over unknown fields, and stores everything in memory of its own. These differences remain:
+Every library but the three in the last item refuses a required field that is missing and a value of a wrong type, passes over unknown fields, and stores everything in memory of its own. These differences remain:
 
 * Lean core refuses an alternative in which an optional field is missing; the others take it as absent. So in `events` it is always there, and may be `null`.
 * simdjson does not look at what it passes over, so it does not notice every error in the text; it also does not decode escapes in names before it compares them.
@@ -114,7 +114,7 @@ Every library but the two in the last item refuses a required field that is miss
 * Integers: those of Lean (`Nat`, `Int`) have any size, and our library and Lean core also take `1e2` for one; the others have 64 bits and take only digits.
 * Lean core writes six decimals of a `Float`, and so did our earlier library. Where the input has more, its text is not equal to it, and the report says `WRONG`.
 * A name that is there twice is an error for serde_json and Lean core, and not for the others. The inputs have none.
-* For `records` and `canada` the driver of RapidJSON checks strings only: it takes another number or boolean that is missing or of a wrong type, and does not check that arrays are arrays. That of nlohmann/json takes `1.5` and `-1` for a natural number, refuses a missing `email`, and takes a point of three numbers.
+* For `records` and `canada` the driver of RapidJSON checks strings only: it takes another number or boolean that is missing or of a wrong type, and does not check that arrays are arrays. That of nlohmann/json takes `1.5` and `-1` for a natural number, refuses a missing `email`, and takes a point of three numbers. The driver of Python, which reads `records` only, checks the names of the fields and no types.
 
 RapidJSON, nlohmann/json and Python are not compared on `orders`, `products`, `events`, nor on typed `texts_short`.
 
