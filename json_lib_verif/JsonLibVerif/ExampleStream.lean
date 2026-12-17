@@ -1,5 +1,5 @@
 /-
-# Examples: texts that arrive in pieces
+# Examples: texts that arrive in pieces, and files
 -/
 module
 
@@ -126,5 +126,23 @@ def given (a : ByteArray) : IO (List String) := do
   Doc.foldLines (.ofBuffer buffer) (init := "") fun s n r => return s ++ s!"{n}: " ++ (match r with
     | .ok d => match d.decode? (Array Nat) with | .ok x => toString (x.foldl (· + ·) 0) | .error e => toString e
     | .error e => toString e) ++ ", "
+
+/-! ## Files -/
+
+/-- A tree is written to a file in one piece and read back, from the bytes of the file and as a stream. -/
+def throughFile (j : Json) (o : WriteOptions) : IO Bool :=
+  IO.FS.withTempFile fun h path => do
+    j.writeTo (.ofHandle h) o
+    h.flush
+    let bytes ← IO.FS.readBinFile path
+    h.rewind
+    let streamed ← Doc.parseStream (.ofHandle h)
+    return (Json.parseBytes bytes).toOption == some j &&
+      (streamed.toOption.bind (·.root.toJson.toOption)) == some j
+
+/-- info: true -/
+#guard_msgs in #eval do
+  let long : Json := .arr ((Array.range 30000).map fun n => json% {"n": (n), "é": [null, 0.5]})
+  return (← throughFile long {}) && (← throughFile long { layout := .indent }) && (← throughFile (json% "😀") {})
 
 end JsonLib.ExampleStream
