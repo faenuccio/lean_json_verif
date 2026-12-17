@@ -9,7 +9,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
 * Numbers, the writer, the memory of small values and the rejection of texts are improved, the index has half the size (I1), texts in
   pieces are read 2 to 19 times as fast (R1), floats with 16 and more digits two to four times (P1), objects with repeated names
   1.2 to 4 times (N1), texts that are mostly long ASCII strings up to 2 times (S2), and integers of 19 to 54 digits 1.3 to 2 times (#49).
-  Long strings are written up to 12 times as fast (W4), those with few escapes 1.6 to 3.8 times (W5).
+  Long strings are written up to 12 times as fast (W4), those of more than 96 bytes with few escapes 1.3 to 3.5 times (W5).
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for data in memory is mostly allocation, not computation. No large idea is left.
@@ -390,29 +390,51 @@ gain for strings with escapes), and eight bytes at a time as one word (0.15). `e
 since the index knows which strings have an escape; only with `loneSurrogates := .reject` gsoc-2018 is indexed 1.2 times as fast, and
 texts with many escapes 1 to 5 % slower.
 
-### W5. The text between two escapes is copied whole
+### W5. The text between two escapes is copied whole, if there are few
 
-A string with an escape was written character by character, although most of it is copied as it is. Now `pushRuns` writes up to 32
-characters after each escape one by one; if none of them needs an escape, it looks for the next one, in blocks of 64 bytes with the loop of
-W4, and copies the text up to there. Strings below 64 bytes are written as before. `pushString_fast`, marked `csimp`, says that the
-output is the same; the proofs are about 130 lines.
+A string with an escape was written character by character, although most of it is copied as it is. Now the bytes that need an escape are
+counted first (`isSparse`), many at a time. If the string has more than 96 bytes and less than one in 64 needs an escape, the text between
+two escapes is copied whole (`pushRuns`); if not, the string is written as before. `pushString_fast`, marked `csimp`, says that the output is
+the same; with the proofs this is about 230 lines, 165 of them proofs.
 
-Medians of 3 rounds with 7 runs each, W4 against this change: gsoc-2018 4.16 → 2.52 ms as a tree and 3.79 → 2.21 typed; all other files
-0.89 to 1.02. The peak of the memory is 4 MB lower for gsoc-2018 and otherwise the same. One string of 1,000 bytes with an escape at its
-end takes 447 ns instead of 1722, one of 100 bytes 116 instead of 198.
+Medians of 3 rounds with 7 runs each, 85580ef against this change: gsoc-2018 4.10 → 2.42 ms as a tree and 3.77 → 2.10 typed. The other files
+take 0.94 to 1.04. The peak of the memory is 4 MB lower for gsoc-2018 and otherwise the same. One string of 1,000 bytes with one escape takes
+0.28 of the time, one of 100 bytes 0.6.
 
-Worse: a copy that is short does not pay. Time for ASCII with one escape in so many characters, where W4 is 1:
+New time through old time for texts, cut into strings of 200 and 2,000 characters and as one string. The first version did not count; it
+copied after 32 characters without an escape:
 
-| one escape in | 8 | 12 | 17 | 20 | 24 | 30 | 40 | 64 | 100 |
+| | 200 | 2,000 | whole | `asciiOnly`: 200 | 2,000 | whole | first version: 2,000 | whole |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| paragraphs, a break every 170 or so | 0.66 | 0.44 | 0.43 | 0.69 | 0.47 | 0.46 | 0.49 | 0.57 |
+| French | 0.64 | 0.44 | 0.42 | 1.00 | 0.99 | 1.01 | 0.47 | 0.52 |
+| Chinese | 0.57 | 0.53 | 0.49 | 0.88 | 0.87 | 0.88 | 0.67 | 0.74 |
+| log lines of 72 | 0.78 | 0.64 | 0.62 | 0.82 | 0.70 | 0.66 | 1.14 | 1.42 |
+| GPL-3 licence, lines of about 70 | 0.97 | 1.02 | 1.03 | 0.97 | 1.03 | 1.04 | 1.14 | 1.30 |
+| prose in lines of 40 | 1.03 | 1.04 | 1.03 | 1.02 | 1.03 | 1.03 | 1.28 | 1.57 |
+| lines of 33 to 50 | 1.02 | 1.03 | 1.03 | 1.02 | 1.02 | 1.03 | 1.26 | 1.53 |
+| prose with quotations | 1.01 | 1.03 | 1.03 | 1.02 | 1.01 | 1.03 | 1.04 | 1.20 |
+| CSV with quotation marks | 1.02 | 1.02 | 1.02 | 1.01 | 1.03 | 1.02 | 1.06 | 1.34 |
+| JSON inside a string | 1.02 | 1.04 | 1.03 | 1.01 | 1.03 | 1.04 | 0.97 | 1.22 |
+| Lean source | 0.99 | 1.03 | 1.03 | 1.01 | 1.01 | 1.01 | 1.00 | 1.25 |
+| Python source | 1.04 | 1.03 | 1.03 | 1.00 | 1.02 | 1.03 | 1.02 | 1.05 |
+| Windows paths | 1.01 | 1.03 | 1.03 | 1.01 | 0.99 | 1.02 | 1.03 | 1.15 |
+
+Worse: to count takes 2 to 4 % of the time, and is in vain in text with more escapes. Of 196 combinations of these texts, of strings of 20 to 150
+characters and of `asciiOnly`, one is above 1.05 (prose in lines of 40, 130 characters, `asciiOnly`: 1.08). Without the limit of 96 bytes, strings of 66 to 90
+bytes with two escapes or more took up to 1.11, but those with one gained.
+
+With escapes at equal distances the gain begins where the count allows it:
+
+| one escape in | 40 | 64 | 72 | 80 | 96 | 110 | 128 | 150 | 200 |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| 64 bytes | 1.01 | 1.04 | 1.05 | 1.08 | 1.26 | 1.11 | 1.16 | 1.04 | 1.00 |
-| 200 bytes | 1.00 | 0.89 | 1.02 | 0.98 | 1.06 | 0.93 | 1.20 | 1.01 | 0.68 |
-| 1,000 bytes | 1.04 | 0.93 | 1.04 | 1.01 | 1.02 | 1.00 | 1.20 | 1.13 | 0.68 |
-| 1,000 bytes, 16 instead of 32 | 1.01 | 1.01 | 1.46 | 1.34 | 1.29 | 1.20 | 1.06 | 1.08 | 0.60 |
+| 200 bytes | 1.03 | 0.99 | 0.60 | 0.54 | 0.63 | 0.62 | 0.59 | 0.60 | 0.37 |
+| 2,000 bytes | 1.03 | 1.02 | 0.51 | 0.50 | 0.63 | 0.69 | 0.68 | 0.48 | 0.37 |
+| 20,000 bytes | 1.03 | 0.96 | 0.48 | 0.47 | 0.60 | 0.63 | 0.68 | 0.45 | 0.36 |
 
-Tried and left: 16 characters instead of 32. gsoc-2018 then takes 2.40 and 2.08 ms, but text with an escape every 17 to 30 characters, as with
-quotation marks, up to 1.46 times as long. To look for the end of each run at once made strings_escapes 1.45 times as slow. Strings of 64
-bytes gain nothing, so a limit somewhat above 64 may be better; that was not tried.
+Tried and left: no count, and a copy after 16 or after 32 characters without an escape. Text in lines of ordinary length took up to 1.57 times as long.
+A count with a limit of one in 80, 96 or 128: the log lines gain nothing then, and with 128 gsoc-2018 takes 0.71. A count without the
+last bytes that do not fill a block of 16 or 32: nothing gained.
 
 ### Integers with more than 18 digits (#49)
 
