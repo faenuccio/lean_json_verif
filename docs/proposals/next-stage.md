@@ -237,8 +237,8 @@ function. The proof is checked by Lean against a model of the processor.
 
 **What it allows today, by its own documentation:** x86-64 Linux only; routines that call nothing;
 arguments that are numbers or borrowed objects such as a `ByteArray`; a number as the result; 16-byte
-(SSE2) comparisons, no AVX2; Lean v4.37.0 exactly. The author calls it
-"very alpha and experimental".
+(SSE2) comparisons, no AVX2 (instructions on 32 bytes); Lean v4.37.0 exactly. It was announced as
+"very alpha and experimental"; the manual now calls it version 1.0.
 
 **What fits us:** not a parser, but its inner loops: find the next quotation mark or backslash, skip
 whitespace, check UTF-8, find the end of a run of digits. Each takes a byte array and a position and
