@@ -171,6 +171,9 @@ set_option maxHeartbeats 200 in
 example : Internal.allCopied false "abé" 0 = true ∧ Internal.allCopied true "abé" 0 = false := by decide +kernel
 set_option maxHeartbeats 200 in
 example : Internal.pushString false "" "abé" = "\"abé\"" := by decide +kernel
+-- one character with an escape; a whole string with one is too much for the kernel (`String.foldl`)
+set_option maxHeartbeats 200 in
+example : Internal.pushEscaped true (Internal.pushEscaped false "é" '"') '\n' = "é\\\"\\n" := by decide +kernel
 
 /-! The float of `c · 10^x`, where the ways to compute it change, and half-way between two floats, against core's
 `Float.ofScientific`. -/
