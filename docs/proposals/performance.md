@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1 and S2; their
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2 and W4; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -9,6 +9,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
 * Numbers, the writer, the memory of small values and the rejection of texts are improved, the index has half the size (I1), texts in
   pieces are read 2 to 19 times as fast (R1), floats with 16 and more digits two to four times (P1), objects with repeated names
   1.2 to 4 times (N1), and texts that are mostly long ASCII strings up to 2 times (S2).
+  Long strings are written up to 12 times as fast (W4).
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain.
 * What is left for data in memory is mostly allocation, not computation. No large idea is left.
 
@@ -359,10 +360,50 @@ Not done: to keep the `String`, if the input is one, and to take its parts with 
 proposed. Alone, a string of 4 bytes takes 12 ns in this way instead of 30, one of 64 bytes 33 instead of 47. It was not tried on whole
 texts. It needs a change of `Doc`, and for bytes as input a second copy of the text.
 
+### W4. Strings without an escape are written many bytes at a time
+
+Before a string is copied into the output, each of its bytes is tested for a character that needs an escape. The loop stopped at the
+first one, so the C compiler could not take several bytes at once: 1.1 ns a byte. Now a flag for each byte is joined by "or" to the end
+of the string (`joinFlags`), 32 bytes at a time: 0.09 ns. `allCopied_fast`, marked `csimp`, says that the answer is the same; the proof
+is about 45 lines.
+
+Medians of 3 rounds with 7 runs each, fafd05a against this change, ms:
+
+| | tree | typed |
+|---|--:|--:|
+| strings_plain | 2.33 → 0.18 | 2.31 → 0.17 |
+| strings_non_ascii | 2.42 → 0.30 | 2.40 → 0.28 |
+| strings_unicode_escapes | 0.96 → 0.11 | 0.95 → 0.10 |
+| twitter | 0.64 → 0.38 | 0.12 → 0.07 |
+| gsoc-2018 | 5.43 → 4.11 | 4.76 → 3.78 |
+| records | 3.66 → 3.39 | 5.36 → 4.95 |
+| citm_catalog | 0.81 → 0.74 | |
+
+One string of 8 / 64 / 1,000 bytes takes 6 / 8 / 86 ns instead of 11 / 72 / 1157. Reading does not change, nor does the peak of the memory.
+Worse: a string with an escape is now read to its end first. strings_escapes is written 4 to 5 % slower, a short string with an escape
+takes up to 8 ns longer. canada has few strings; it took 0.93 to 1.09 of the time in different builds, which is probably placement of code. In
+the interpreter (`#eval`) strings_plain and records take 1.5 and 1.4 times as long.
+
+Tried and slower: the same in blocks of 64 bytes with an exit after each (0.11 instead of 0.08 of the time for strings_plain, and no
+gain for strings with escapes), and eight bytes at a time as one word (0.15). `escapeStart` in the same way changes nothing by default,
+since the index knows which strings have an escape; only with `loneSurrogates := .reject` gsoc-2018 is indexed 1.2 times as fast, and
+texts with many escapes 1 to 5 % slower.
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
 so that no theorem about the library is proved again.
+
+### W5. Strings with few escapes: the text between two escapes copied whole
+
+**Why.** A string with an escape is written character by character, although most of it is copied as it is.
+
+**Tried, without proof**, on top of W4: strings below 64 bytes as now; in longer ones up to 16 characters after each escape one by one,
+and only then the end of the run is looked for and the run copied. Part of the time of W4 alone: gsoc-2018 0.57 as a tree and 0.53 typed,
+all other files 0.9 to 1.1, as between builds. One string of 1,000 bytes with an escape at its end takes 481 ns instead of 1750. To look for
+the end of each run at once made strings_escapes 1.45 times as slow.
+
+**Proof.** The pieces begin and end at characters, and writing the characters of a piece gives the piece. **Depends on:** W4.
 
 ### S1. Escapes: pieces copied whole
 
@@ -447,12 +488,13 @@ By gain for the effort. Each line is one pull request, with measurements before 
 
 | | Idea | Gain | Proof | Code |
 |---|---|---|---|---|
-| **1** | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
-| 2 | N2 `.reject` without a search tree for each object | about 2 times at most, with that option; the first trial did not pay | medium | |
-| 3 | canonical writing, maps | memory at the peak, rare | medium; small | |
-| 4 | O1 names of the object before | 10 to 15 % on records; has the risk seen in M3 | medium | |
-| 5 | T1 typed data from a tree | memory at the peak, rare | medium | |
-| 6 | S1 escapes | 1.2 times for long texts with few escapes, else nothing | medium | tried |
+| **1** | W5 the text between two escapes copied whole when a string is written | gsoc-2018 1.8 times, else nothing | medium | tried |
+| 2 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
+| 3 | N2 `.reject` without a search tree for each object | about 2 times at most, with that option; the first trial did not pay | medium | |
+| 4 | canonical writing, maps | memory at the peak, rare | medium; small | |
+| 5 | O1 names of the object before | 10 to 15 % on records; has the risk seen in M3 | medium | |
+| 6 | T1 typed data from a tree | memory at the peak, rare | medium | |
+| 7 | S1 escapes | 1.2 times for long texts with few escapes, else nothing | medium | tried |
 
 The question now is whether users need more speed at all; everything here is small, rare or expensive.
 
@@ -461,7 +503,7 @@ The question now is whether users need more speed at all; everything here is sma
 A quick version is a file beside the library, without proofs, that imports it, with a program that compares its results with the
 present ones on all test files and random input. Only then is it timed.
 
-Of the ideas that are left only S1 and N2 have had one.
+Of the ideas that are left only W5, S1 and N2 have had one.
 
 ## Verified assembly, later
 
@@ -472,7 +514,7 @@ exactly one definition:
 * `plainEnd` (all strings) and `skipWs` (`Internal/Scan.lean:47`, 35): the first candidates;
 * `digitsEnd`, `digits64` (`Scan.lean:41`, `Digits.lean:17`): 8 digits at once, for numbers with many digits;
 * `escapeStart`, `equalFrom` (`Text.lean:29`, 175): decoding, and finding a member;
-* `allCopied` (`Internal/Write.lean:23`): writing strings; `lineEnd` (`Lines.lean:24`): JSON Lines; `positionFrom`
+* `lineEnd` (`Lines.lean:24`): JSON Lines; `positionFrom`
   (`Doc.lean:94`): errors.
 
 For short strings a call costs more than the loop, as measured before, so each needs a limit by length. The product of two 64-bit
@@ -481,8 +523,6 @@ on any of this; it changes what is around these loops, not the loops.
 
 ## What I would not do
 
-* **Eight bytes at a time in pure Lean** (tests of whole words by bit tricks). Lean has no read of 8 bytes at any position of a
-  `ByteArray` (`toUInt64LE!` is written as eight reads), so eight reads and shifts come first. Assembly does it better.
 * **The method of simdjson**, two passes with bit masks: without vector instructions it is slower than one pass.
 * **Reading one text with several threads.** Splitting needs to know whether a position is inside a string; the gain is only for
   single very large texts. Many texts in parallel already give 6 to 7.5 times with 8 cores.

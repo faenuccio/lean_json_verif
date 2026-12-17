@@ -705,7 +705,7 @@ which no theorem covers.
 * **Replacements in Lean's core library.** The library itself has no `implemented_by` and no `extern`;
   where the compiled program takes another version of a function (`csimp`), a theorem proves the two equal. Core replaces operations
   by C code: those of `Nat` and `Int`, for large numbers with the library GMP (GNU Multiple Precision Arithmetic Library); of
-  `UInt8` to `USize`, and of the signed integers; of `Array`, `ByteArray` and `String`, among them `ByteArray.validateUTF8`,
+  `UInt8` to `USize`, and of the signed integers; `Bool.toUInt8`; of `Array`, `ByteArray` and `String`, among them `ByteArray.validateUTF8`,
   `ByteArray.copySlice`, `String.decEq`, `String.compare` and `String.hash`. Others are replaced by faster Lean code that is marked
   `unsafe`: `Array.foldlM`, `foldrM`, `mapM`, `anyM` and `attachWith`, and `Nat.repr`.
 * **`Float`.** The theorems are about the model `Float.Model` in core. A compiled program calculates with the processor: here
