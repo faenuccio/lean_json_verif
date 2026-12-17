@@ -14,7 +14,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Sixteen bytes are compared at once (S4): the index of ordinary texts takes 0.57 to 0.75 of the time, trees 0.86 to 0.92.
   Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.85 of the time.
   Floats from 2^(-37) to 2^52 are written 3 to 8 times as fast (F2).
-  Typed data is read without an object for each number (T2): arrays of numbers in 0.57 to 0.75 of the time, records in 0.93.
+  Typed data is read without an object for each number (T2): arrays of numbers in 0.50 to 0.68 of the time, records in 0.93.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -724,27 +724,32 @@ Now the compiled program goes from the digits to the value.
 * `wordAt` gives an integer below 2^63 as a word, with one pass if there are at most 18 digits and nothing else. `nat?`, `int?` and the readers
   of `UInt64` and `Int64` ask it first. If it does not know, or there is an error, the function from before decides, so all messages
   stay the same. That function is not inlined, so derived readers have less code.
+* Integers of more than 19 characters, or of 19 that begin with 9, are left to that function at once: their amount is mostly 2^63 or more, and
+  would be computed twice.
 
 Equalities marked `csimp` say that nothing else has changed (`int?_fast`, `nat?_fast`, `float?_fast`, `uint64?_fast`, `int64?_fast`, `wordAt_fast`).
 Code and proofs have about 430 lines, of which about 330 are proofs, most of them on digits that are read in one pass instead of two.
 
-Time for text to value, fdb7e96 against this change, best of two rounds with 15 runs each, in two builds (the second has all loops at multiples
+Time for text to value, c720ff9 against this change, best of two rounds with 15 runs each, in two builds (the second has all loops at multiples
 of 64 bytes). Objects are those allocated for each record:
 
 | | MB/s | times, two builds | objects |
 |---|--:|--:|--:|
-| records | 171 → 181 | 0.95, 0.92 | 15.5 → 12.5 |
-| nested records | 147 → 164 | 0.90, 0.90 | 36.5 → 28.1 |
-| records with optional fields | 131 → 148 | 0.89, 0.87 | 12.3 → 8.7 |
-| 24 fields | 206 → 239 | 0.86, 0.86 | 34 → 16 |
-| records of `UInt64` and `Int64` | 233 → 311 | 0.75, 0.74 | 13 → 4.7 |
-| records with arrays of numbers | 134 → 193 | 0.70, 0.69 | 55 → 23 |
-| arrays of negative integers, as `Int` | 97 → 170 | 0.57, 0.58 | |
-| floats with 17 digits | 252 → 284 | 0.89, 0.90 | |
-| types with alternatives | 63 → 67 | 0.94, 0.94 | 16.5 → 15.3 |
-| integers of 64 to 103 bits | 79 → 76 | 1.04, 0.98 | |
-| times of 19 digits | 354 → 357 | 0.99, 0.99 | |
-| strings; trees (code not changed) | | 1.00 to 1.02 | |
+| records | 170 → 182 | 0.93, 0.92 | 15.5 → 12.5 |
+| nested records | 147 → 170 | 0.87, 0.89 | 36.5 → 28.1 |
+| records with optional fields | 129 → 151 | 0.85, 0.87 | 12.3 → 8.7 |
+| 24 fields | 202 → 239 | 0.85, 0.85 | 34 → 16 |
+| records of `UInt64` and `Int64` | 226 → 315 | 0.72, 0.73 | 13 → 4.7 |
+| records with arrays of numbers | 134 → 203 | 0.66, 0.68 | 55 → 23 |
+| arrays of integers below 1,000 | 114 → 226 | 0.50, 0.52 | |
+| arrays of negative integers, as `Int` | 97 → 174 | 0.56, 0.58 | |
+| floats with 17 digits | 251 → 279 | 0.90, 0.90 | |
+| types with alternatives | 65 → 68 | 0.96, 0.93 | 16.5 → 15.3 |
+| integers of 19 digits below 9·10^18 | | 0.99, 1.07 | |
+| integers of 19 digits from 2^63 on, as `UInt64`, `Int`, `Nat` | | 1.04 to 1.09 | |
+| `UInt64` of 20 digits; `Int64` -2^63 | | 1.04 to 1.07 | |
+| integers of 64 to 103 bits | 78 → 77 | 1.02, 1.00 | |
+| strings; trees (code not changed) | | 0.98 to 1.01 | |
 
 The peak of memory is the same. Types with a derived reader are compiled faster: 1.22 → 0.99 s for 100 fields, 0.38 → 0.34 s for 20.
 

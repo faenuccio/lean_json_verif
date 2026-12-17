@@ -381,10 +381,16 @@ the danger in untrusted input see `JsonNumber.toInt?`. -/
 /-! The compiled program first asks for the number as a word, `Internal.wordAt`. Then it makes no `JsonNumber`, and no object for "no
 error". What is no small integer, and the errors, are left to a function of its own, so that the code for a field stays short. -/
 
-/-- The number as a word, or `noWord`. This is not tried if it has more than 19 characters, since it would mostly fail, and the number would be
-computed twice. -/
+/-- `word` for a number of more than 18 characters. With more than 19, or if the first of 19 is a 9, it would mostly be too large, and be computed
+a second time. So this is not tried. -/
+@[noinline] def longWord (n : d.Node) : UInt64 :=
+  if n.endOf - n.start = 19 ∧ byteAt d.bytes n.start.toUSize < 0x39 then wordAt d.bytes n.start.toUSize n.endOf.toUSize else noWord
+
+/-- The number as a word, or `noWord`. -/
 def word (n : d.Node) : UInt64 :=
-  if n.code = kNumber ∧ n.endOf - n.start ≤ 19 then wordAt d.bytes n.start.toUSize n.endOf.toUSize else noWord
+  if n.code = kNumber then
+    if n.endOf - n.start ≤ 18 then wordAt d.bytes n.start.toUSize n.endOf.toUSize else n.longWord
+  else noWord
 
 @[noinline] def intSlow? (n : d.Node) : Except d.Error Int := n.int?
 @[noinline] def natSlow? (n : d.Node) : Except d.Error Nat := n.nat?
@@ -406,10 +412,19 @@ def word (n : d.Node) : UInt64 :=
 /-- A word is that of the number at the node. -/
 theorem word_eq {n : d.Node} (h : n.word ≠ noWord) :
     ∃ x, n.num? = .ok x ∧ wordOf x.neg x.coeff x.exp = n.word := by
-  unfold word at h ⊢
+  unfold word longWord at h ⊢
   split at h
-  · next hk => exact ⟨_, ite_eq_left hk.1, (ite_eq_left hk).symm⟩
-  · exact absurd rfl h
+  case isFalse => exact absurd rfl h
+  next hk =>
+  refine ⟨_, ite_eq_left hk, ?_⟩
+  rw [ite_eq_left hk]
+  split at h
+  · next h1 => rw [ite_eq_left h1]; rfl
+  · next h1 =>
+    rw [ite_eq_right h1]
+    split at h
+    · next h2 => rw [ite_eq_left h2]; rfl
+    · exact absurd rfl h
 
 @[csimp] theorem int?_fast : @int? = @intFast? := by
   funext d n
