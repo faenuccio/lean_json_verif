@@ -178,18 +178,6 @@ end
 
 /-! ## The functions of the library -/
 
-private theorem est_lawful (ε σ : Type) : LawfulMonad (EST ε σ) := .mk'
-  (id_map := fun x => by
-    funext w; show EST.bind x (fun a => EST.pure (id a)) w = x w
-    unfold EST.bind; cases x w <;> rfl)
-  (pure_bind := fun _ _ => rfl)
-  (bind_assoc := fun x f g => by
-    funext w; show EST.bind (EST.bind x f) g w = EST.bind x (fun a => EST.bind (f a) g) w
-    unfold EST.bind; cases x w <;> rfl)
-
-/-- The laws of a monad hold for `IO`. -/
-theorem io_lawful : LawfulMonad IO := est_lawful IO.Error IO.RealWorld
-
 theorem Layout.space_ok (l : Layout) : l.space.Ok := by
   have nil : Ws "".toList := by intro c h; simp at h
   cases l with
@@ -258,7 +246,7 @@ theorem writeBytes_conforms (o : WriteOptions) :
 /-- **`writeTo` writes the text of `write`**, in pieces, in order, and nothing else. -/
 theorem writeTo_eq (h : IO.FS.Stream) (j : Json) (o : WriteOptions) :
     ∃ ps : List String, ps.flatMap String.toList = (j.write o).toList ∧ j.writeTo h o = ps.forM h.putStr := by
-  have := io_lawful
+  have := Internal.lawfulIO
   obtain ⟨ps, s, _, e, h'⟩ := writeValue_yields (m := IO) (put := h.putStr) (silent := False) (sp := o.layout.space)
     (ascii := o.asciiOnly) (flush := fun out => if 65536 < out.utf8ByteSize then do h.putStr out; return "" else return out)
     (fun s => by

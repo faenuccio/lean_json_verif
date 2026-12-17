@@ -320,8 +320,8 @@ partial def constructor_ (w : Walk) (g : Goal) (c : Ctor) (xs : Array Expr) (h :
     let j := mkApp (mkConst ``Json.str) s
     return ← match g with
     | .tree => pure j
-    | .append => withOut fun out => return mkApp3 (mkConst ``pushString) (toExpr false) out s
-    | .appendEq => withOut fun out => do mkEqRefl (← mkAppM ``Json.appendTo #[j, out])
+    | .append => withOut fun out => return mkApp2 (mkConst ``appendConstant) s out
+    | .appendEq => withOut fun out => return mkApp2 (mkConst ``appendConstant_eq) s out
     | .treeEq => mkEqRefl j
   let inner (g : Goal) : MetaM Expr := match c.fields? with
     | some fs => do
