@@ -1,5 +1,5 @@
 /* Counts how often the functions for large integers (GMP) are called, from wherever it is: the arithmetic,
-   and the conversions that make or take a large integer. Comparisons are not counted: they are cheap, and `Nat.repr` in core makes
+   and the conversions that make a large integer. Comparisons are not counted: they are cheap, and `Nat.repr` in core makes
    one for each number. The linker puts `__wrap_f` in the place of each `f` named in the lakefile;
    `__real_f` is the function itself. This needs a linker for ELF, the format of programs on Linux. No header is needed, since
    the C compiler that comes with Lean has none. */
@@ -38,6 +38,11 @@ BINARY(lean_int_big_emod)
 UNARY(lean_nat_log2)
 UNARY(lean_int_big_neg)
 UNARY(lean_big_int_to_nat)
+
+/* The texts of the names in derived writers (`JsonLib/Internal/Object.lean`): constants, computed at their first use. */
+UNARY(lp_JsonLib_JsonLib_Internal_nameText)
+UNARY(lp_JsonLib_JsonLib_Internal_nextNameText)
+UNARY(lp_JsonLib_JsonLib_Internal_quoted)
 
 FROM_WORD(lean_big_usize_to_nat)
 FROM_WORD(lean_big_uint64_to_nat)

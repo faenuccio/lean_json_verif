@@ -8,7 +8,8 @@ the library for large integers (GMP) compute every power, and `log2` goes throug
 32-bit range is a large integer too. No theorem and no result shows this, and it once cost six times the instructions in the
 writing of a float. So this program counts the calls of these functions, of the operations on large integers and of the
 conversions that make one, in the library and in Lean's core alike (`Arithmetic.c`), and fails if there are more than the number
-given for each case. The count is the same in every run and on every machine.
+given for each case. The names that derived writers write are counted too: each should be computed once. The count is the same in
+every run and on every machine.
 
 `lake exe arithmetic` runs it.
 -/
@@ -36,7 +37,19 @@ def naturals : Array Nat := words count fun s => (s % 1000000).toNat
 /-- Milliseconds since 1970, or large ids. -/
 def times : Array Nat := words count fun s => (1700000000000 + s % 100000000000).toNat
 def times64 : Array Int64 := times.map .ofNat
+def times64Large : Array UInt64 := words count fun s => 9223372036854775808 + s
 def times32 : Array UInt32 := words count fun s => 4000000000 + (s % 100000000).toUInt32
+
+/-- While all fields before may be left out, only the running program knows whether a comma is needed. -/
+structure Sparse where
+  first? : Option Nat
+  second? : Option Nat
+  third? : Option Nat
+  last : Nat
+  deriving ToJson
+def sparse : Array Sparse := words count fun s =>
+  let field (bit : UInt64) := if s &&& bit = 0 then none else some 1
+  ⟨field 1, field 2, field 4, 1⟩
 
 @[noinline] def delay {α : Type} (f : α → Nat) (x : α) : Unit → Nat := fun _ => f x
 
@@ -48,7 +61,7 @@ def check {α : Type} (name : String) (bound : Nat) (x : α) (f : α → Nat) (l
   let after ← IO.lazyPure fun _ => callsUntil (first + second).toUInt64
   let calls := (after - before).toNat
   let ok := least ≤ calls && calls ≤ bound && first == second && first != 0
-  IO.println s!"{if ok then "ok    " else "FAILED"} {name}: {calls} calls for {count} numbers, allowed are {least} to {bound}"
+  IO.println s!"{if ok then "ok    " else "FAILED"} {name}: {calls} calls for {count} values, allowed are {least} to {bound}"
   return ok
 
 def size (s : String) : Nat := s.utf8ByteSize
@@ -63,8 +76,9 @@ def main : IO UInt32 := do
   let long := toJsonString longFloats
   let short := toJsonString prices
   let whole := toJsonString naturals
-  -- a coefficient from 2^53 on is still multiplied as a large integer (`nearestFloat`); for these about half
   let late := toJsonString times
+  -- A coefficient from 2^53 on is still multiplied as a large integer (`nearestFloat`); for these about half. The bound 1800 is close to
+  -- the count. If a new version of Lean changes the count without a loss of time, it may be raised.
   let results := [
     -- that the counting works at all
     ← check "powers, for comparison" (3 * count) naturals (fun a => a.foldl (fun s n => s + 10 ^ (n % 8)) 0) (least := count),
@@ -80,6 +94,8 @@ def main : IO UInt32 := do
     ← check "read integers of 64 bits" 0 whole (readSize Int64),
     ← check "write times as Nat" 0 times fun a => size (toJsonString a),
     ← check "write times as Int64" 0 times64 fun a => size (toJsonString a),
+    ← check "write large UInt64" 0 times64Large fun a => size (toJsonString a),
+    ← check "write names of fields" 0 sparse fun a => size (toJsonString a),
     ← check "write large UInt32" 0 times32 fun a => size (toJsonString a),
     ← check "read times as Nat" 0 late (readSize Nat),
     ← check "read times as UInt64" 0 late (readSize UInt64),

@@ -142,4 +142,18 @@ def Json.writeCanonical (j : Json) : Except DecodeError String :=
   | .ok j => .ok (Id.run (Internal.writeValue pure Internal.canonicalSpace false j ""))
   | .error e => .error e
 
+/-- What the compiled program runs. -/
+def Json.writeCanonicalFast (j : Json) : Except DecodeError String :=
+  match j.canonical? with
+  | .ok j => .ok (Id.run (Internal.writeValueFast pure Internal.canonicalSpace true false j ""))
+  | .error e => .error e
+
+@[csimp] theorem Json.writeCanonical_fast : @Json.writeCanonical = @Json.writeCanonicalFast := by
+  funext j
+  unfold Json.writeCanonical Json.writeCanonicalFast
+  have h : Internal.canonicalSpace.IsPlain := ⟨fun _ => ⟨rfl, rfl, rfl⟩, rfl⟩
+  split
+  · rw [Internal.writeValueFast_eq fun _ => h]
+  · rfl
+
 end JsonLib

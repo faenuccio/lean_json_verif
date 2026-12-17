@@ -33,9 +33,58 @@ def object (names : List String) (h : names.Nodup) (values : List (Option Json))
   let ms := present names values
   .obj ⟨(ms.map (·.1)).toArray, by simpa using h.sublist (present_sublist names values)⟩ (ms.map (·.2)).toArray
 
-/-- Write a member; `first`: nothing stands before it. -/
-@[inline] def appendMember (first : Bool) (name : String) (value : String → String) (out : String) : String :=
-  value ((pushString false (if first then out else out.push ',') name).push ':')
+theorem pushUnit_append (out : String) (n : Nat) : pushUnit out n = out ++ pushUnit "" n := by
+  simp only [pushUnit, String.push_eq_append, String.append_assoc, String.empty_append]
+
+theorem pushEscaped_append (ascii : Bool) (out : String) (c : Char) :
+    pushEscaped ascii out c = out ++ pushEscaped ascii "" c := by
+  simp only [pushEscaped]
+  repeat' split
+  all_goals first
+    | exact pushUnit_append _ _
+    | (rw [pushUnit_append, pushUnit_append out, pushUnit_append (pushUnit "" _)]; simp only [String.append_assoc])
+    | simp only [String.push_eq_append, String.empty_append]
+
+theorem pushString_append (ascii : Bool) (out s : String) : pushString ascii out s = out ++ pushString ascii "" s := by
+  have e : ∀ (cs : List Char) (out : String), cs.foldl (pushEscaped ascii) out = out ++ cs.foldl (pushEscaped ascii) "" := by
+    intro cs
+    induction cs with
+    | nil => simp
+    | cons c cs ih =>
+      intro out
+      rw [List.foldl_cons, List.foldl_cons, ih, ih (pushEscaped ascii "" c), pushEscaped_append, String.append_assoc]
+  simp only [pushString, String.foldl_eq_foldl_toList]
+  split
+  · simp only [String.push_eq_append, String.append_assoc, String.empty_append]
+  · rw [e, e _ ("".push '"')]; simp only [String.push_eq_append, String.append_assoc, String.empty_append]
+
+/-! The names of members and constructors are constants of the program. It computes each of these texts once and then copies it.
+The functions are not inlined, so that `lake exe arithmetic` can count their calls. -/
+
+/-- `s` with its quotation marks. -/
+@[noinline] def quoted (s : String) : String := pushString false "" s
+
+/-- `"name":` -/
+@[noinline] def nameText (name : String) : String := (quoted name).push ':'
+
+/-- `,"name":` -/
+@[noinline] def nextNameText (name : String) : String := "," ++ nameText name
+
+/-- Write a string that is a constant of the program. -/
+@[inline] def appendConstant (s out : String) : String := out ++ quoted s
+
+theorem appendConstant_eq (s out : String) : appendConstant s out = (Json.str s).appendTo out :=
+  (pushString_append false out s).symm
+
+/-- Write a member; `first`: nothing stands before it. The name is given as a function, so that it stands as a constant in both
+branches, also where `first` is known only at run time; otherwise the compiler makes it a parameter and the texts are computed each time. -/
+@[inline] def appendMember (first : Bool) (name : Unit → String) (value : String → String) (out : String) : String :=
+  value (if first then out ++ nameText (name ()) else out ++ nextNameText (name ()))
+
+theorem appendMember_eq (first : Bool) (name : Unit → String) (value : String → String) (out : String) :
+    appendMember first name value out = value ((pushString false (if first then out else out.push ',') (name ())).push ':') := by
+  rw [appendMember, pushString_append]
+  cases first <;> simp [nextNameText, nameText, quoted, String.push_eq_append, String.append_assoc, -String.append_singleton]
 
 /-- The value of a member that is left out for `none`. -/
 @[inline] def optionMap {α : Type} (x : Option α) (f : (a : α) → x = some a → Json) : Option Json :=
@@ -44,7 +93,7 @@ def object (names : List String) (h : names.Nodup) (values : List (Option Json))
   | some a => some (f a rfl)
 
 /-- Write a member that is left out for `none`. -/
-@[inline] def appendMember? {α : Type} (first : Bool) (name : String) (x : Option α)
+@[inline] def appendMember? {α : Type} (first : Bool) (name : Unit → String) (x : Option α)
     (value : (a : α) → x = some a → String → String) (out : String) : String :=
   match x with
   | none => out
@@ -53,7 +102,7 @@ def object (names : List String) (h : names.Nodup) (values : List (Option Json))
 /-- The text of the members and the closing brace. -/
 def membersFrom (first : Bool) : List String → List (Option Json) → String → String
   | _ :: ks, none :: vs, out => membersFrom first ks vs out
-  | k :: ks, some j :: vs, out => membersFrom false ks vs (appendMember first k j.appendTo out)
+  | k :: ks, some j :: vs, out => membersFrom false ks vs (appendMember first (fun _ => k) j.appendTo out)
   | _, _, out => out.push '}'
 
 theorem appendRest_members (names : Array String) (values : Array Json) : ∀ (ks : List String) (vs : List (Option Json))
@@ -94,7 +143,7 @@ theorem appendRest_members (names : Array String) (values : Array Json) : ∀ (k
       have e0 : (pre.length + 1 == 0) = false := by simp
       rw [this, e0, membersFrom]
       congr 1
-      simp only [appendMember, appendHead, beq_iff_eq, ite_true]
+      simp only [appendMember_eq, appendHead, beq_iff_eq, ite_true]
 
 /-- **The text of an object**, member by member. -/
 theorem object_appendTo {names : List String} {h : names.Nodup} {values : List (Option Json)} (out : String) :
@@ -105,7 +154,7 @@ theorem object_appendTo {names : List String} {h : names.Nodup} {values : List (
 theorem member_step {first : Bool} {k : String} {ks : List String} {j : Json} {vs : List (Option Json)}
     {value rest : String → String} (hv : ∀ out, value out = j.appendTo out)
     (hr : ∀ out, rest out = membersFrom false ks vs out) (out : String) :
-    rest (appendMember first k value out) = membersFrom first (k :: ks) (some j :: vs) out := by
+    rest (appendMember first (fun _ => k) value out) = membersFrom first (k :: ks) (some j :: vs) out := by
   rw [hr, membersFrom]
   simp only [appendMember, hv]
 
@@ -113,7 +162,7 @@ theorem member?_step {α : Type} {first : Bool} {k : String} {ks : List String} 
     {vs : List (Option Json)} {value : (a : α) → x = some a → String → String} {rest : String → String}
     (hv : ∀ a h out, value a h out = (g a h).appendTo out)
     (hr : ∀ out, rest out = membersFrom (first && x.isNone) ks vs out) (out : String) :
-    rest (appendMember? first k x value out) = membersFrom first (k :: ks) (optionMap x g :: vs) out := by
+    rest (appendMember? first (fun _ => k) x value out) = membersFrom first (k :: ks) (optionMap x g :: vs) out := by
   rw [hr]
   cases x with
   | none => simp [appendMember?, membersFrom, optionMap]

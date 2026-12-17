@@ -178,17 +178,8 @@ end
 
 /-! ## The functions of the library -/
 
-private theorem est_lawful (ε σ : Type) : LawfulMonad (EST ε σ) := .mk'
-  (id_map := fun x => by
-    funext w; show EST.bind x (fun a => EST.pure (id a)) w = x w
-    unfold EST.bind; cases x w <;> rfl)
-  (pure_bind := fun _ _ => rfl)
-  (bind_assoc := fun x f g => by
-    funext w; show EST.bind (EST.bind x f) g w = EST.bind x (fun a => EST.bind (f a) g) w
-    unfold EST.bind; cases x w <;> rfl)
-
 /-- The laws of a monad hold for `IO`. -/
-theorem io_lawful : LawfulMonad IO := est_lawful IO.Error IO.RealWorld
+theorem io_lawful : LawfulMonad IO := Internal.lawfulIO
 
 theorem Layout.space_ok (l : Layout) : l.space.Ok := by
   have nil : Ws "".toList := by intro c h; simp at h

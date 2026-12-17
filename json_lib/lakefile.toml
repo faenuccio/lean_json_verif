@@ -25,7 +25,8 @@ name = "growth"
 root = "Growth"
 
 # `lake exe arithmetic`: whether numbers are read and written without the library for large integers. The linker counts
-# the calls, see `Arithmetic.c`, which the C compiler of Lean translates while it links. On Linux only.
+# the calls, also those that compute the names of derived writers, see `Arithmetic.c`, which the C compiler of Lean translates while
+# it links. On Linux only.
 [[input_file]]
 name = "counters"
 path = "Arithmetic.c"
@@ -41,4 +42,6 @@ moreLinkArgs = [
   "-Wl,--wrap=lean_nat_overflow_mul,--wrap=lean_int_big_add,--wrap=lean_int_big_sub,--wrap=lean_int_big_mul",
   "-Wl,--wrap=lean_int_big_div,--wrap=lean_int_big_mod,--wrap=lean_int_big_ediv,--wrap=lean_int_big_emod",
   "-Wl,--wrap=lean_nat_log2,--wrap=lean_int_big_neg,--wrap=lean_big_int_to_nat,--wrap=lean_big_usize_to_nat",
-  "-Wl,--wrap=lean_big_uint64_to_nat,--wrap=lean_big_size_t_to_int,--wrap=lean_big_int64_to_int"]
+  "-Wl,--wrap=lean_big_uint64_to_nat,--wrap=lean_big_size_t_to_int,--wrap=lean_big_int64_to_int",
+  "-Wl,--wrap=lp_JsonLib_JsonLib_Internal_nameText,--wrap=lp_JsonLib_JsonLib_Internal_nextNameText",
+  "-Wl,--wrap=lp_JsonLib_JsonLib_Internal_quoted"]

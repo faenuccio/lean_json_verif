@@ -8,6 +8,7 @@ module
 
 public import JsonLib.Internal.Write
 public import JsonLib.Options
+import all Init.System.ST
 
 @[expose] public section
 
@@ -16,12 +17,61 @@ namespace JsonLib
 /-- A new line, `n` spaces further to the right than the first. -/
 def Internal.lineAt (n : Nat) : String := pushMany ' ' n "\n"
 
+namespace Internal
+
+theorem pushMany_append (c : Char) : ∀ (n : Nat) (out : String), pushMany c n out = out ++ pushMany c n ""
+  | 0, out => by simp [pushMany]
+  | n + 1, out => by
+    rw [pushMany, pushMany, pushMany_append c n (out.push c), pushMany_append c n ("".push c)]
+    simp only [String.push_eq_append, String.append_assoc, String.empty_append]
+
+theorem pushMany_add (c : Char) : ∀ (m n : Nat) (out : String), pushMany c (m + n) out = pushMany c n (pushMany c m out)
+  | 0, n, out => by rw [Nat.zero_add]; rfl
+  | m + 1, n, out => by rw [Nat.succ_add]; exact pushMany_add c m n (out.push c)
+
+/-- Append `n` spaces, 32 at a time. -/
+def pushSpaces (n : Nat) (out : String) : String :=
+  if n < 32 then pushMany ' ' n out else pushSpaces (n - 32) (out ++ pushMany ' ' 32 "")
+
+theorem pushSpaces_eq (n : Nat) (out : String) : pushSpaces n out = pushMany ' ' n out := by
+  fun_induction pushSpaces n out with
+  | case1 => rfl
+  | case2 n out h ih => rw [ih, ← pushMany_append, ← pushMany_add]; congr 1; omega
+
+/-- The new lines with less than 65 spaces. -/
+def lines : Array String := Array.ofFn (n := 65) fun i => lineAt i
+
+/-- `lineAt` in the compiled program: with a table. -/
+def lineAtFast (n : Nat) : String :=
+  if h : n < 65 then lines[n]'(by simpa [lines] using h) else pushSpaces n "\n"
+
+@[csimp] theorem lineAt_fast : @lineAt = @lineAtFast := by
+  funext n
+  unfold lineAtFast
+  split
+  · simp [lines]
+  · rw [pushSpaces_eq]; rfl
+
+end Internal
+
 /-- The whitespace of a layout. -/
 def Layout.space : Layout → Internal.Space
   | .compact => ⟨fun _ => "", fun _ => "", fun _ => "", "", false⟩
   | .indent w =>
     let line (depth : Nat) : String := Internal.lineAt (depth * w)
     ⟨line, line, line, " ", false⟩
+
+theorem Internal.plain_space {l : Layout} (h : (l matches .compact) = true) : l.space.IsPlain := by
+  cases l with
+  | compact => exact ⟨fun _ => ⟨rfl, rfl, rfl⟩, rfl⟩
+  | indent w => simp at h
+
+/-- Core has no instance. -/
+theorem Internal.lawfulIO : LawfulMonad IO :=
+  .mk' _ (id_map := fun x => funext fun s => by show EST.bind _ _ s = _; unfold EST.bind; cases x s <;> rfl)
+    (pure_bind := fun _ _ => rfl)
+    (bind_assoc := fun x _ _ => funext fun s => by
+      show EST.bind (EST.bind _ _) _ s = EST.bind _ _ s; simp only [EST.bind]; cases x s <;> rfl)
 
 namespace Json
 
@@ -33,6 +83,18 @@ def write (j : Json) (o : WriteOptions := {}) : String :=
 def appendTo (j : Json) (out : String) : String :=
   Id.run (Internal.writeValue pure Layout.compact.space false j out)
 
+/-! What the compiled program runs: `writeFast`, `appendToFast`, `writeToFast`. -/
+
+def writeFast (j : @& Json) (o : WriteOptions := {}) : String :=
+  Id.run (Internal.writeValueFast pure o.layout.space (o.layout matches .compact) o.asciiOnly j "")
+@[csimp] theorem write_fast : @write = @writeFast := by
+  funext j o; exact (congrArg Id.run (Internal.writeValueFast_eq (fun h => Internal.plain_space h) j "")).symm
+
+def appendToFast (j : @& Json) (out : String) : String :=
+  Id.run (Internal.writeValueFast pure Layout.compact.space true false j out)
+@[csimp] theorem appendTo_fast : @appendTo = @appendToFast := by
+  funext j out; exact (congrArg Id.run (Internal.writeValueFast_eq (fun _ => Internal.plain_space rfl) j out)).symm
+
 /-- The text of a tree in UTF-8. -/
 def writeBytes (j : Json) (o : WriteOptions := {}) : ByteArray := (j.write o).toUTF8
 
@@ -41,6 +103,15 @@ def writeTo (h : IO.FS.Stream) (j : Json) (o : WriteOptions := {}) : IO Unit := 
   let flush (out : String) : IO String :=
     if 65536 < out.utf8ByteSize then do h.putStr out; return "" else return out
   h.putStr (← Internal.writeValue flush o.layout.space o.asciiOnly j "")
+
+def writeToFast (h : IO.FS.Stream) (j : @& Json) (o : WriteOptions := {}) : IO Unit := do
+  let flush (out : String) : IO String :=
+    if 65536 < out.utf8ByteSize then do h.putStr out; return "" else return out
+  h.putStr (← Internal.writeValueFast flush o.layout.space (o.layout matches .compact) o.asciiOnly j "")
+
+@[csimp] theorem writeTo_fast : @writeTo = @writeToFast := by
+  have := Internal.lawfulIO
+  funext h j o; exact (congrArg (· >>= h.putStr) (Internal.writeValueFast_eq (fun h => Internal.plain_space h) j "")).symm
 
 instance : ToString Json := ⟨fun j => j.write⟩
 
