@@ -151,16 +151,50 @@ def mkObject (d : Doc) (entry stop : Nat) (guess : Names) (ks : Array String) (v
       let k : d.Node := Internal.node d p
       k.fail (.repeatedName (k.str?.toOption.getD ""))
 
+/-! ## Values that occur often
+
+There is one of each in memory, however often it occurs in a text. -/
+
+def jsonTrue : Json := .bool true
+def jsonFalse : Json := .bool false
+def jsonEmpty : Json := .str ""
+
+/-- The numbers 0, …, 511. -/
+def smallNumbers : Array Json := Array.ofFn (n := 512) fun i => .num (.ofInt i.val)
+
+/-- The number that the one, two or three digits from `i` to `e` denote, or 1000 if there is something else. -/
+@[inline] def small (a : @& ByteArray) (i e : USize) : USize :=
+  let x := byteAt a i - 0x30
+  if 9 < x then 1000
+  else if e = i + 1 then x.toUSize
+  else
+    let y := byteAt a (i + 1) - 0x30
+    if 9 < y then 1000
+    else if e = i + 2 then 10 * x.toUSize + y.toUSize
+    else
+      let z := byteAt a (i + 2) - 0x30
+      if 9 < z then 1000 else 100 * x.toUSize + 10 * y.toUSize + z.toUSize
+
+/-- The number from `i` to `e`, at most three bytes. -/
+def shortNumber (a : @& ByteArray) (i e : USize) : Json :=
+  let x := (small a i e).toNat
+  if h : x < smallNumbers.size then smallNumbers[x] else .num (number a i e)
+
+/-- The number from `i` to `e`. -/
+@[inline] def numberJson (a : @& ByteArray) (i e : USize) : Json :=
+  if 3 < e - i then .num (number a i e) else shortNumber a i e
+
 /-- A value that is not an array or object. -/
 @[inline] def scalar (d : Doc) (p k : Nat) : Except d.Error Json :=
   let n : d.Node := Internal.node d p
   if k = kString then
-    match string? d.bytes d.replaces (n.start + 1).toUSize n.second with
+    if n.second = 2 * (n.start + 2) then .ok jsonEmpty          -- nothing between the quotation marks
+    else match string? d.bytes d.replaces (n.start + 1).toUSize n.second with
     | some s => .ok (.str s)
     | none => n.fail .loneSurrogate
-  else if k = kNumber then .ok (.num (number d.bytes n.start.toUSize n.second.toUSize))
+  else if k = kNumber then .ok (numberJson d.bytes n.start.toUSize n.second.toUSize)
   else if k = kNull then .ok .null
-  else .ok (.bool (k == kTrue))
+  else .ok (if k = kTrue then jsonTrue else jsonFalse)
 
 /-- Names already read, so that objects with the same names share them: `strings` holds single names, each at
 the place given by `slot`, and `names` the names of whole objects, at the place given by their number. Both are

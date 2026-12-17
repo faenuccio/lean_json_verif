@@ -94,13 +94,34 @@ theorem mkObject_balanced {entry stop : Nat} {guess : Names} {ks : Array String}
     | keepFirst => simp only [ho] at e; exact select false e
     | reject | keepAll => simp only [ho] at e; cases e
 
+theorem numberJson_num (a : ByteArray) (i e : USize) : ∃ n, numberJson a i e = .num n := by
+  unfold numberJson
+  split
+  · exact ⟨_, rfl⟩
+  unfold shortNumber
+  dsimp only
+  split
+  · exact ⟨_, smallNumbers_get _⟩
+  · exact ⟨_, rfl⟩
+
 theorem scalar_balanced {p k : Nat} {j : Json} (e : scalar d p k = .ok j) : j.Balanced := by
   unfold scalar at e
   simp only at e
-  repeat' split at e
-  all_goals first
-    | cases e; done
-    | (cases e; rw [Json.Balanced]; trivial)
+  split at e
+  · split at e
+    · cases e; rw [jsonEmpty, Json.Balanced]; trivial
+    · split at e
+      · cases e; rw [Json.Balanced]; trivial
+      · cases e
+  · split at e
+    · obtain ⟨n, h⟩ := numberJson_num d.bytes (Internal.node d p).start.toUSize (Internal.node d p).second.toUSize
+      rw [h] at e
+      cases e; rw [Json.Balanced]; trivial
+    · split at e
+      · cases e; rw [Json.Balanced]; trivial
+      · cases e; split
+        · rw [jsonTrue, Json.Balanced]; trivial
+        · rw [jsonFalse, Json.Balanced]; trivial
 
 /-- The arrays and objects around the innermost one: in an object the name of the open member has been read, but not its
 value. -/
