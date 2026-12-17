@@ -42,7 +42,7 @@ def main():
     cores.add_argument("--libraries", nargs="+", metavar="L", help="libraries (patterns)")
     cores.add_argument("--ways", nargs="+", choices=["own", "shared", "lines"])
     cores.add_argument("--tasks", nargs="+", choices=["read", "read-use", "use", "write"])
-    cores.add_argument("--add", action="store_true", help="keep the other ways, tasks and libraries of an earlier run of this name")
+    cores.add_argument("--add", action="store_true", help="add to an earlier run of this name; with --replace, also measure again what it has")
     cores.add_argument("--rounds", type=int, default=3, help="processes for each measurement")
     cores.add_argument("--milliseconds", type=int, default=150, help="least duration")
     merge = commands.add_parser("merge", help="join runs of different points into results/NAME, and write the report")

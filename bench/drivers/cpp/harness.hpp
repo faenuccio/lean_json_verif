@@ -364,6 +364,9 @@ inline void pin(size_t i) {
   if (sched_setaffinity(0, sizeof one, &one) != 0) throw std::runtime_error("cannot pin a thread");
 }
 
+// Every thread makes at least so many calls, whatever the number of threads.
+constexpr size_t least_calls = 5;
+
 // `count` threads do a task again and again: each on texts and trees of its own, or all on the same. With `lines`, the
 // documents are shared out among them.
 template <class Driver>
@@ -383,8 +386,11 @@ void measure_threads(const std::string& library, const std::string& task, const 
   std::vector<Tree> common;
   if (shared && trees) common = read_all(common_driver, documents);
   // Wall time and processor time from the moment when all are ready.
+  auto processor = [] { timespec now; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &now); return now.tv_sec * 1e9 + now.tv_nsec; };
   auto together = [&](size_t threads, size_t calls) {
-    std::atomic<size_t> ready = 0;
+    std::atomic<size_t> ready = 0, done = 0;
+    double cpu_end = 0;
+    std::chrono::steady_clock::time_point stopped;
     std::atomic<bool> go = false;
     std::atomic<bool> failed = false;
     std::vector<std::thread> running;
@@ -404,9 +410,7 @@ void measure_threads(const std::string& library, const std::string& task, const 
           texts = documents;
         }
         std::vector<Tree>& used = shared ? common : mine;
-        ready++;
-        while (!go) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        for (size_t call = 0; call < calls; call++) {
+        auto work = [&] {
           Use sum;
           size_t size = 0;
           if (trees) {
@@ -419,18 +423,23 @@ void measure_threads(const std::string& library, const std::string& task, const 
           }
           keep(sum);
           keep(size);
-        }
+        };
+        for (size_t call = 0; call < calls; call++) work();  // the first calls are slow, and are not timed
+        ready++;
+        while (!go && !failed) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        for (size_t call = 0; call < calls; call++) work();
+        // The last one stops the clock. Only then may a thread free its texts and trees: that is not part of the task.
+        if (done.fetch_add(1) + 1 == threads) { stopped = std::chrono::steady_clock::now(); cpu_end = processor(); go = false; }
+        while (go && !failed) std::this_thread::sleep_for(std::chrono::milliseconds(1));
       } catch (const std::exception&) { failed = true; ready++; }
     });
     while (ready < threads) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    auto processor = [] { timespec now; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &now); return now.tv_sec * 1e9 + now.tv_nsec; };
     double cpu = processor();
     auto start = std::chrono::steady_clock::now();
     go = true;
     for (auto& thread : running) thread.join();
-    double wall = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count();
     if (failed) throw std::runtime_error("rejected");
-    return std::pair(wall, processor() - cpu);
+    return std::pair(std::chrono::duration<double, std::nano>(stopped - start).count(), cpu_end - cpu);
   };
   try {
     size_t calls = 1;
@@ -439,6 +448,7 @@ void measure_threads(const std::string& library, const std::string& task, const 
       if (wall >= 0.8 * least) break;
       calls = std::min(calls * 100, size_t(calls * least / wall) + 1);
     }
+    calls = std::max(calls, least_calls);
     auto [wall, cpu] = together(count, calls);
     std::printf("{\"task\":\"%s\",\"status\":\"ok\",\"note\":\"\",\"calls\":%zu,\"wall_ns\":%.0f,\"cpu_ns\":%.0f}\n", task.c_str(), calls, wall, cpu);
   } catch (const std::exception& error) {

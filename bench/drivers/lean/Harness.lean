@@ -329,14 +329,26 @@ def together (count calls : Nat) (work : Nat → IO Job) : IO (Nat × Nat) := do
   let ready ← IO.mkRef 0
   let go ← IO.mkRef false
   let failed ← IO.mkRef none
+  let working ← IO.mkRef count
+  let stopped ← IO.mkRef none
   let threads ← (List.range count).mapM fun i => IO.asTask (prio := .dedicated) do
     if pin i.toUInt64 (← IO.monoNanosNow).toUInt64 != 1 then throw (IO.userError "cannot pin a thread")
     let job ← work i
+    discard <| time job calls  -- the first calls are slow, and are not timed
     ready.modify (· + 1)
     repeat
       if ← go.get then break
       IO.sleep 1
+    let kept ← IO.mkRef job
     let (_, result) ← time job calls
+    -- The last one stops the clock. Only then may a thread free its texts and trees: that is not part of the task.
+    if (← working.modifyGet fun n => (n - 1, n - 1)) == 0 then
+      let stop ← IO.monoNanosNow
+      stopped.set (some (stop, (processorTime stop.toUInt64).toNat))
+    repeat
+      if (← stopped.get).isSome then break
+      IO.sleep 1
+    kept.set fun _ => .ok 0
     if let .error message := result then failed.set (some message)
   repeat
     if (← ready.get) == count then break
@@ -347,9 +359,8 @@ def together (count calls : Nat) (work : Nat → IO Job) : IO (Nat × Nat) := do
   go.set true
   for thread in threads do
     IO.ofExcept (← IO.wait thread)
-  let stop ← IO.monoNanosNow
-  let cpu' := (processorTime stop.toUInt64).toNat
   if let some message ← failed.get then throw (IO.userError message)
+  let some (stop, cpu') ← stopped.get | throw (IO.userError "no thread finished")
   return (stop - start, cpu' - cpu)
 
 /-- The work of thread `i` of `count`. With `lines`, the documents are shared out; otherwise each thread has all of
@@ -379,6 +390,9 @@ def makeWork {J} (library : Library J) (task : String) (documents : Array ByteAr
     let own ← trees mine
     return job mine own
 
+/-- Every thread makes at least so many calls, whatever the number of threads. -/
+def leastCalls : Nat := 5
+
 /-- `count` threads, each for about `least` nanoseconds. -/
 def measureThreads {J} (library : Library J) (task : String) (documents : Array ByteArray) (lines shared : Bool)
     (count least : Nat) : IO String := do
@@ -389,8 +403,8 @@ def measureThreads {J} (library : Library J) (task : String) (documents : Array 
       let (wall, _) ← together 1 calls work
       if wall * 10 ≥ least * 8 then break
       calls := min (calls * 100) (calls * least / max wall 1 + 1)
-    let (wall, cpu) ← together count calls work
-    return s!"\"status\":\"ok\",\"note\":\"\",\"calls\":{calls},\"wall_ns\":{wall},\"cpu_ns\":{cpu}}"
+    let (wall, cpu) ← together count (max calls leastCalls) work
+    return s!"\"status\":\"ok\",\"note\":\"\",\"calls\":{max calls leastCalls},\"wall_ns\":{wall},\"cpu_ns\":{cpu}}"
   catch error =>
     let message := toString error
     if message == "unsupported" then return "\"status\":\"unsupported\"}"

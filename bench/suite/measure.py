@@ -239,8 +239,12 @@ def merge(name, parts, replace=False):
         for library, source in other["libraries"].items():
             if environment["libraries"].setdefault(library, source) != source:
                 raise SystemExit(f"{part} measured another version of {library}")
-        if other.get("allocator") != environment.get("allocator"):
-            raise SystemExit(f"{part} was measured with another setting of the allocator")
+        for key in ("plan", "allocator"):
+            if other.get(key) != environment.get(key):
+                raise SystemExit(f"{part} is a run of another kind than {parts[0]}: {key} {other.get(key)}, not {environment.get(key)}")
+        for key in ("processor", "kernel", "turbo", "governor", "base_mhz", "max_mhz"):
+            if other["machine"][key] != environment["machine"][key]:
+                raise SystemExit(f"{part} was measured with another {key} than {parts[0]}: {other['machine'][key]}, not {environment['machine'][key]}")
         environment["numbers"] |= other["numbers"]
         environment["commands"] += other.get("commands", [])
         environment["missing"] += [f"{part}: {reason}" for reason in other["missing"]]

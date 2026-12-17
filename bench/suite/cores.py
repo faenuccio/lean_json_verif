@@ -149,55 +149,116 @@ def write_report(directory):
     print(f"wrote {directory / 'cores.md'}")
 
 
+def points_of(way):
+    return [LINES] if way == "lines" else INPUTS
+
+
+def cell(record):
+    return record["way"], record["task"], record["library"]
+
+
+def unfinished(environment, records):
+    """Why the run is not complete: what was planned, by this command or an earlier one with `--add`, and is not there."""
+    unsupported = set(map(tuple, environment["unsupported"]))
+    planned = {
+        (way, task, library, point, count, number)
+        for way, task, library in map(tuple, environment["planned"])
+        if (way, task, library) not in unsupported
+        for point in points_of(way)
+        for count in COUNTS
+        for number in range(environment["rounds"])
+    }
+    missing = planned - {(*cell(r), r["point"], r["count"], r["round"]) for r in records}
+    return [f"it was interrupted, and {len(missing)} of {len(planned)} measurements are missing"] if missing else []
+
+
+SAME = ("rounds", "milliseconds", "allocator")  # what must be the same in everything that is in one file
+SETTINGS = ("processor", "kernel", "turbo", "governor")  # and of the machine
+
+
+def check_earlier(name, before, records, environment):
+    """With `--add`, what was measured before must be of the same programs, in the same way, under the same settings."""
+
+    def refuse(what):
+        raise SystemExit(f"{name} was measured with {what}: use another --name, or --replace without --add")
+
+    for library in {r["library"] for r in records}:
+        if before["libraries"][library] != environment["libraries"][library]:
+            refuse(f"another version of {library}")
+    for key in SAME:
+        if before.get(key) != environment[key]:
+            refuse(f"{key} {before.get(key)}")
+    for key in SETTINGS:
+        if before["machine"][key] != environment["machine"][key]:
+            refuse(f"{key} {before['machine'][key]}")
+
+
 def cores(arguments):
+    ours = [step.library for step in steps()]
     libraries = [step.library for step in steps() if step.name in (arguments.steps or ["baseline", "new"])] + LIBRARIES
     libraries = [name for name in libraries if not arguments.libraries or any(fnmatch.fnmatch(name, p) for p in arguments.libraries)]
     ways = arguments.ways or list(TASKS)
+    planned = [(way, task, name) for way in ways for task in TASKS[way] if not arguments.tasks or task in arguments.tasks for name in libraries]
+    if not planned:
+        raise SystemExit("no such library, or no such task in these ways")
     directory = RESULTS / arguments.name if arguments.add else new_results(arguments.name, arguments.replace)
-    directory.mkdir(parents=True, exist_ok=True)
     file = directory / "cores.jsonl.gz"
+    before, earlier = read_lines(file) if file.exists() and arguments.add else ({}, [])
+    if again := sorted({cell(r) for r in earlier} & set(planned)):
+        if not arguments.replace:
+            raise SystemExit(f"{arguments.name} has results of {' '.join(again[0])} already ({len(again)} such cases): add --replace to measure them again")
+    present = {r["library"] for r in earlier} | set(libraries)
+    environment = {
+        "libraries": {name: built(name) for name in [*ours, *LIBRARIES] if name in present},
+        "machine": machine.describe(processors()[0]),
+        "rounds": arguments.rounds,
+        "milliseconds": arguments.milliseconds,
+        "allocator": KEEP_MEMORY,
+        "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "commands": [*before.get("commands", []), this_command()],
+        "planned": list(dict.fromkeys([*map(tuple, before.get("planned", [])), *planned])),
+        "unsupported": before.get("unsupported", []),
+    }
+    if earlier:
+        check_earlier(arguments.name, before, earlier, environment)
+    directory.mkdir(parents=True, exist_ok=True)
     points = {point.name: point for point in POINTS}
     for name in (*INPUTS, LINES):
         points[name].prepare()
     used = {cpu for first in processors() for cpu in machine.siblings(first)}
     os.sched_setaffinity(0, set(os.sched_getaffinity(0)) - used or os.sched_getaffinity(0))
-    # A later call with other ways adds to the file.
-    before, earlier = read_lines(file) if file.exists() and arguments.add else ({}, [])
-    tasks = arguments.tasks or sorted({task for way in ways for task in TASKS[way]})
-    records = [r for r in earlier if r["way"] not in ways or r["library"] not in libraries or r["task"] not in tasks]
-    used_before = {r["library"] for r in records}
-    everyone = [name for name in [step.library for step in steps()] + LIBRARIES if name in used_before or name in libraries]
-    environment = {"libraries": {name: built(name) for name in everyone}, "machine": machine.describe(processors()[0]), "rounds": arguments.rounds,
-                   "allocator": KEEP_MEMORY, "commands": [*before.get("commands", []), this_command()],
-                   "missing": [*before.get("missing", []), "it was interrupted"],
-                   "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}  # fmt: skip
-    if records:  # they stay, so they must be of the same programs and measured in the same way
-        for name in {r["library"] for r in records}:
-            if before["libraries"][name] != environment["libraries"][name]:
-                raise SystemExit(f"{arguments.name} measured another version of {name}: use another --name, or --replace it")
-        for key in ("rounds", "allocator"):
-            if before.get(key) != environment[key]:
-                raise SystemExit(f"{arguments.name} was measured with other {key}: {before.get(key)}")
-    unsupported, highest = set(), {}
+    records, unsupported, highest = [], set(), {}
+
+    def save():
+        """An old record goes only when there is a new one in its place."""
+        new = {(*cell(r), r["point"], r["count"], r["round"]) for r in records}
+        kept = [r for r in earlier if (*cell(r), r["point"], r["count"], r["round"]) not in new]
+        environment["unsupported"] = sorted({*map(tuple, environment["unsupported"]), *unsupported})
+        environment["missing"] = unfinished(environment, kept + records)
+        write_lines(file, [environment, *kept, *records])
+        write_report(directory)
+
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # as Ctrl-C: keep what was measured
     try:
         for number in range(arguments.rounds):
             for way in ways:
-                for name in [LINES] if way == "lines" else INPUTS:
-                    for task in [task for task in TASKS[way] if task in tasks]:
+                for name in points_of(way):
+                    for task in dict.fromkeys(task for other, task, _ in planned if other == way):
                         for count in COUNTS:
                             # Another order each time, but the same in each run.
                             for library in random.Random(repr((number, way, name, task, count))).sample(libraries, len(libraries)):
-                                if (library, way, task) in unsupported:
+                                if (way, task, library) in unsupported:
                                     continue
                                 result = once(library, task, way, points[name], count, arguments.milliseconds, highest)
                                 if result["status"] == "unsupported":
-                                    unsupported.add((library, way, task))
+                                    unsupported.add((way, task, library))
                                     continue
                                 records.append({"library": library, "way": way, "task": task, "point": name, "count": count, "round": number,
                                                 "bytes": points[name].prepare().stat().st_size, **result})  # fmt: skip
                     print(f"round {number + 1}, {way}, {name}: {len(records)} processes", flush=True)
-        environment["missing"].pop()
+    except KeyboardInterrupt:
+        pass  # the results say that they are not complete
     finally:
-        write_lines(file, [environment, *records])
-    write_report(directory)
+        save()
+    if environment["missing"]:
+        print("THE RUN IS NOT COMPLETE: " + "; ".join(environment["missing"]))

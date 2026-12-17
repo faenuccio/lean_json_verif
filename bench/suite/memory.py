@@ -16,6 +16,7 @@ import json
 import os
 import random
 import resource
+import signal
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
@@ -249,8 +250,11 @@ def memory(arguments):
     todo = list(jobs(libraries))
     # Several at a time: this does not change the memory of a process.
     os.sched_setaffinity(0, set(os.sched_getaffinity(0)) - set(machine.siblings(0)))
-    with ThreadPoolExecutor(arguments.parallel) as pool:
-        lines = [{"libraries": {name: built(name) for name in libraries}, "commands": [this_command()], "missing": ["it was interrupted"]}]
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # as Ctrl-C: keep what was measured
+    lines = [{"libraries": {name: built(name) for name in libraries}, "commands": [this_command()], "missing": ["it was interrupted"]}]
+    (directory / "memory.md").unlink(missing_ok=True)  # never an old report beside new data
+    pool = ThreadPoolExecutor(arguments.parallel)
+    try:
         results = pool.map(lambda job: once(job[0], job[4][0], job[4][1], job[4][2], **job[4][3]), todo)
         for i, ((library, task, content, size, (_, file, _, _)), result) in enumerate(zip(todo, results)):
             own = {"texts": file.read_bytes().count(b"\n")} if content == "lines" else {}
@@ -258,6 +262,11 @@ def memory(arguments):
             if i % 200 == 0:
                 print(f"{i} of {len(todo)}", flush=True)
                 write_lines(directory / "memory.jsonl.gz", lines)
-    lines[0]["missing"] = []
-    write_lines(directory / "memory.jsonl.gz", lines)
-    write_report(directory)
+        lines[0]["missing"] = []
+    except KeyboardInterrupt:
+        lines[0]["missing"] = [f"it was interrupted after {len(lines) - 1} of {len(todo)} measurements"]
+        print("THE RUN IS NOT COMPLETE: " + lines[0]["missing"][0])
+    finally:
+        pool.shutdown(cancel_futures=True)
+        write_lines(directory / "memory.jsonl.gz", lines)
+        write_report(directory)

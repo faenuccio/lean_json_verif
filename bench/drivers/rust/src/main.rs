@@ -9,7 +9,8 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::hint::black_box;
-use std::sync::Barrier;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::{Barrier, Mutex};
 use std::time::Instant;
 
 #[derive(Serialize, Deserialize)]
@@ -533,7 +534,8 @@ fn measure_memory(name: &str, documents: &[&[u8]], schema: &str, pointer: &str) 
 fn together(task: &str, documents: &[&[u8]], common: &[Value], lines: bool, shared: bool, count: usize, threads: usize, calls: u64) -> Result<(f64, f64), Failure> {
     let ready = Barrier::new(threads + 1);
     let go = Barrier::new(threads + 1);
-    let (ready, go, n) = (&ready, &go, documents.len());
+    let (working, end) = (AtomicUsize::new(threads), Mutex::new(None));
+    let (ready, go, working, end, n) = (&ready, &go, &working, &end, documents.len());
     std::thread::scope(|scope| {
         let running: Vec<_> = (0..threads)
             .map(|i| {
@@ -544,11 +546,8 @@ fn together(task: &str, documents: &[&[u8]], common: &[Value], lines: bool, shar
                     let texts: Vec<&[u8]> = if shared { documents.to_vec() } else { own.iter().map(|text| &text[..]).collect() };
                     let trees = matches!(task, "use" | "write");
                     let mine = if trees && !shared { texts.iter().map(|text| parse(text)).collect::<Result<Vec<_>, _>>() } else { Ok(vec![]) };
-                    ready.wait();
-                    go.wait();
-                    let mine = mine.map_err(|error| error.to_string())?;
-                    let used = if shared { common } else { &mine[..] };
-                    for _ in 0..calls {
+                    let used = if shared { common } else { mine.as_deref().unwrap_or_default() };
+                    let work = || -> Result<(), String> {
                         match task {
                             "read" => for text in &texts { black_box(parse(text).map_err(|error| error.to_string())?); },
                             "read-use" => { black_box(use_all(&texts).map_err(|error| error.to_string())?); }
@@ -559,8 +558,22 @@ fn together(task: &str, documents: &[&[u8]], common: &[Value], lines: bool, shar
                             }
                             _ => for tree in used { black_box(serde_json::to_vec(tree).map_err(|error| error.to_string())?); },
                         }
+                        Ok(())
+                    };
+                    let first = (0..calls).try_for_each(|_| work()); // the first calls are slow, and are not timed
+                    ready.wait();
+                    go.wait();
+                    let rest = first.and_then(|()| (0..calls).try_for_each(|_| work()));
+                    // The last one stops the clock. Only then may a thread free its texts and trees: that is not part of the task.
+                    if working.fetch_sub(1, SeqCst) == 1 {
+                        *end.lock().unwrap() = Some((processor_time(), Instant::now()));
+                        working.store(usize::MAX, SeqCst);
                     }
-                    Ok(())
+                    while working.load(SeqCst) != usize::MAX {
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                    }
+                    mine.as_ref().map_err(|error| error.to_string())?;
+                    rest
                 })
             })
             .collect();
@@ -571,9 +584,13 @@ fn together(task: &str, documents: &[&[u8]], common: &[Value], lines: bool, shar
         for thread in running {
             thread.join().map_err(|_| "a thread failed")??;
         }
-        Ok((start.elapsed().as_nanos() as f64, processor_time() - cpu))
+        let (cpu_end, end) = end.lock().unwrap().ok_or("no thread finished")?;
+        Ok(((end - start).as_nanos() as f64, cpu_end - cpu))
     })
 }
+
+/// Every thread makes at least so many calls, whatever the number of threads.
+const LEAST_CALLS: u64 = 5;
 
 fn measure_threads(task: &str, documents: &[&[u8]], lines: bool, shared: bool, count: usize, least: f64) -> Result<String, Failure> {
     if !matches!(task, "read" | "read-use" | "use" | "write") {
@@ -588,6 +605,7 @@ fn measure_threads(task: &str, documents: &[&[u8]], lines: bool, shared: bool, c
         }
         calls = (calls * 100).min((calls as f64 * least / wall) as u64 + 1);
     }
+    let calls = calls.max(LEAST_CALLS);
     let (wall, cpu) = together(task, documents, &common, lines, shared, count, count, calls)?;
     Ok(format!("{{\"task\":\"{task}\",\"status\":\"ok\",\"note\":\"\",\"calls\":{calls},\"wall_ns\":{wall:.0},\"cpu_ns\":{cpu:.0}}}"))
 }

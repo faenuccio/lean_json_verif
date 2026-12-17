@@ -38,7 +38,7 @@ for one that a driver does not know, the answer is `unsupported`.
 
 **Threads.** If `SAMPLES` is `threads:N:own` or `threads:N:shared`, N threads do the task for at least `MICROSECONDS`: `read`, `read-use`, `write`, or `use`, which goes
 through a tree read before. With `own` each has its own copy of the texts and trees. With `lines` the documents are shared out among them. Each thread pins itself to another
-of the processors that the process may use; otherwise the system sometimes puts two threads on one. The driver prints `calls` (of each
+of the processors that the process may use; otherwise the system sometimes puts two threads on one. Each thread makes at least 5 calls, and as many before the time is taken, as the first ones may be slow. The clock stops when the last thread has made its calls, before any of them frees its texts and trees. The driver prints `calls` (of each
 thread), `wall_ns` and `cpu_ns`.
 
 **The digest** is four hexadecimal numbers, sums (modulo 2^64) over all values of the result, so that
