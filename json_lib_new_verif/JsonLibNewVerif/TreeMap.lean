@@ -343,7 +343,7 @@ theorem Says.notes (h : n.Says c) :
     exact ⟨fun h => (by cases h), fun ms e => absurd ⟨ms, e⟩ hc⟩
 
 /-- The errors of the pass over the members are true: the node is no object, a name is not a string, or a name is repeated. -/
-theorem Says.notes_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {e : d.Error}
+theorem Says.notes_holds (h : n.Says c) (hn : d.IsValue n) {e : d.Error}
     (he : n.foldMembers noteMember ({} : Std.TreeMap String Nat) = .error e) : e.Holds := by
   by_cases hk : n.code = kObject
   · obtain ⟨cs, rfl⟩ := h.isObject hk
@@ -353,14 +353,13 @@ theorem Says.notes_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {e : d.Erro
     rcases notes_error (fun m hm => hs m (by simpa using hm)) he with ⟨m, hm, he⟩ | ⟨name, he⟩
     · have hm : m ∈ ms := by simpa using hm
       obtain ⟨us, hu⟩ := hs m hm
-      obtain ⟨k, hn⟩ := hn
       rw [hu.str?] at he
       split at he
       · cases he
       · next ht =>
         cases he
         obtain ⟨h1, h2⟩ := stringOf_eq_none.1 ht
-        exact ⟨⟨h1, us, hu, h2⟩, _, hn.name hms hm⟩
+        exact ⟨⟨h1, us, hu, h2⟩, hn.name hms hm⟩
     · rw [Std.TreeMap.getD_emptyc] at he
       refine h.get?_holds hn (name := name) ?_
       rw [Node.get?, foldMembers_all hms]

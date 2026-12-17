@@ -278,7 +278,7 @@ def existsParts : Shape → TermElabM (Array Tac)
       ts := ts.push (← `(tactic| refine Doc.Decode.andThen_exists (Doc.Node.Items.exists_ hi (by decide) $(fact i)) fun _ _ => ?_))
     return ts.push (← `(tactic| exact ⟨_, rfl⟩))
 
-/-- From `he : r = .error e`, with `r` the reader of the parts, and `hn : ∃ k, d.Contains k m`: the error is true. -/
+/-- From `he : r = .error e`, with `r` the reader of the parts, and `hn : d.IsValue m`: the error is true. -/
 def errorParts : Shape → TermElabM (Array Tac)
   | .plain => return #[← `(tactic| exact (Doc.Decode.done_error he).elim)]
   | .single => return #[← `(tactic| rcases Doc.Decode.andThen_error he with he | ⟨_, _, he⟩),

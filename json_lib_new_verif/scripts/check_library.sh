@@ -48,3 +48,6 @@ sed 's/"name": "JsonLibNew"/"name": "CheckLibraryNew"/' "$root/json_lib_new/lake
 
 cd "$copy"
 lake comparator "$@"
+
+# The definitions that the statements rest on have to be named in the head of the file.
+lake env lean json_lib_new_verif/scripts/check_trusted.lean

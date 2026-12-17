@@ -9,9 +9,10 @@ that the package proves exactly these statements, with no axioms but the three s
 check the proofs again. The file is not part of the package: `lake build` does not build it, and nothing imports it.
 
 **What has to be trusted.** A statement says no more than the words in it. Somebody has to read these definitions and
-agree that they mean what their names say. First the specification, `json_spec/JsonSpec/Spec/`: what a JSON text is,
-what it says, and what `Parser.Conforms`, `Parser.Enforces` and `Generator.Conforms` demand; for floats also
-`JsonSpec/Related/Interoperability.lean`. Then, of this package (directory `JsonLibNewVerif/`):
+agree that they mean what their names say. (`scripts/check_trusted.lean` checks that none is missing in this list.)
+First the specification, `json_spec/JsonSpec/Spec/`: what a JSON text is, what it says, and what `Parser.Conforms`,
+`Parser.Enforces` and `Generator.Conforms` demand; for floats also `JsonSpec/Related/Interoperability.lean`. Then, of
+this package (directory `JsonLibNewVerif/`):
 
 * *The declarations* `Doc.declaration` and `Json.declaration` (`Conforms.lean`), with `ReadOptions.limit`
   (`Limit.lean`), `ReadOptions.treatment` (`Refuse.lean`) and `ReadOptions.policy` (`Tree.lean`). They say which choices
@@ -19,24 +20,38 @@ what it says, and what `Parser.Conforms`, `Parser.Enforces` and `Generator.Confo
 * *Numbers*: `JsonNumber.decimal` (`Number.lean`), the number that a `JsonNumber` stands for, with `JsonNumber.signed` of the
   library. Every statement about a number of the library goes through it.
 * *Strings*: `ReadOptions.text` (`Read.lean`), the string for code units, with lone surrogates replaced or refused.
-* *The views* `Json.value` (`Tree.lean`) and `Doc.view` (`Conforms.lean`). They say what returned data mean. What a user
-  gets from a document is said in the section "What a document returns". A tree can be looked at directly.
-* *Nodes.* `Doc.Node.Says n c` (`Doc.lean`) is defined by the index of the document: the entry of the node `n` describes a
-  part of the text, and this part says the content `c`. `Doc.Node.SaysString` is the same for the name of a member. The
-  index need not be understood. `doc_root` and the statements about elements and members give `Says` for the nodes that a
-  user meets, and the others conclude from it what each accessor returns. So it can be neither too strong nor too weak.
-  `Doc.Contains` (`Walk.lean`): which nodes are reached from the root.
+  `Doc.stringOf` (`Strings.lean`) is the same for the options of a document, and `Doc.named` the values of the members
+  with a name.
+* *The views* `Json.value` (`Tree.lean`) and `Doc.view` (`Conforms.lean`), with `Doc.content?` (`Doc.lean`), what the
+  root of a document says. They say what returned data mean. What a user gets from a document is said in the section
+  "What a document returns". A tree can be looked at directly.
+* *Nodes.* `Doc.Node.Says n c` (`Doc.lean`) is defined by the index of the document: the entry of the node `n` describes
+  a part of the text, and this part says the content `c`. `Doc.Node.SaysString us` is the same as `Says (.string us)`
+  (`node_name`), and is used for the names of members. `Doc.HasText`: the characters of the document. The index need not
+  be understood. `doc_root` and the statements about elements and members give `Says` for the nodes that a user meets,
+  and the others conclude from it what each accessor returns. So it can be neither too strong nor too weak.
+  `Doc.Contains` (`Walk.lean`): which nodes are reached from the root `Doc.root`.
 * `outcome` (`Conforms.lean`): which errors say "this is not JSON", and which "this is refused".
-* For errors: `Doc.Reason`, `Doc.body` and `Doc.bodyStart` (`Conforms.lean`), `ParseError.Kind.Found` (`Found.lean`),
-  `Doc.OverLimitAt`, `Doc.RefusedAt` and `ReadOptions.accepting` (`First.lean`), `Doc.Error.IsTrue` (`Kinds.lean`),
-  `Doc.Leads` (`Locate.lean`), `Doc.Node.Stands` (`Source.lean`), `lastLine` (`Position.lean`), and `Json.treeOptions` of
-  the library (`JsonLibNew/Json.lean`): the options that count for a tree. Each with the definitions that stand before it
-  in the same file and that it uses.
-* For the canonical form: `CanonicalText` (`Canonical.lean`), and `floatValue` (`Float.lean`).
+* For errors: `Doc.Reason`, `Doc.body` and `Doc.bodyStart` (`Conforms.lean`), with `Internal.Within` (`Limit.lean`),
+  within the limits, and `Internal.FirstLone` (`Refuse.lean`), the first lone surrogate; `ParseError.Kind.Found`
+  (`Found.lean`), `Doc.OverLimitAt`, `Doc.RefusedAt` and `ReadOptions.accepting` (`First.lean`), `Doc.Error.IsTrue`
+  (`Kinds.lean`), `Doc.Leads` (`Locate.lean`), `Doc.Node.Stands` (`Source.lean`), `lastLine` (`Position.lean`), and
+  `Json.treeOptions` of the library (`JsonLibNew/Json.lean`): the options that count for a tree. Each with the
+  definitions that stand before it in the same file and that it uses.
+* For the canonical form: `CanonicalText` (`Canonical.lean`), and `floatValue` (`Float.lean`). `JsonNumber.ofFloat?` of the
+  library, in `Doc.Error.IsTrue`, is described by the section on floats.
 * *For typed data* `Means` (`Read.lean`, `TreeMap.lean`), with `MeansField` and `ReadOptions.member` (`Fields.lean`):
   which datum is right for which content. And `Ok` (`Lawful.lean`): which data come back when they are written and read.
   Both are defined for each type. Whoever writes an instance by hand can define them too weakly, and then the theorems
   say little.
+* *The classes that the theorems on typed data assume*: `FromJsonSpec` (`Read.lean`), the reader of a type agrees with
+  `Means` and with `absent`, which says what an absent field stands for; `FromJsonErrors` (`Kinds.lean`), its errors are
+  true (`Doc.Error.Holds`) when it reads a value of a document (`Doc.IsValue`, `Locate.lean`); `LawfulJson`
+  (`Lawful.lean`), data with `Ok` are read back from each text that has their value (`ReadOptions.Gives`). Each is
+  stated by a second class with `Below` in its name (`FromJsonSpecBelow`, `FromJsonErrorsBelow`, `LawfulJsonBelow`),
+  which bounds the size `Doc.Node.rest` of the node, for recursive types; `Doc.Decode` is the type of what a reader
+  returns. They are hypotheses: they decide to which types a theorem applies. The library has instances for its types,
+  `deriving` makes them for others, and `derived_instances` shows it for one.
 * For pieces and lines: `join` (`Reader.lean`), `splitLines` and `Internal.Line.results` (`Lines.lean`), which uses
   `Line.result?` of the library (`JsonLibNew/Lines.lean`).
 
@@ -154,15 +169,14 @@ theorem JsonLib.Guarantee.node_members {d : Doc} {n : d.Node} {cs : List (List U
     (h : n.Says (.object cs)) : ∃ ms, n.allMembers? = .ok ms ∧ ms.size = cs.length ∧
       ∀ i (h : i < ms.size) (h' : i < cs.length), ms[i].1.SaysString cs[i].1 ∧ ms[i].2.Says cs[i].2 := sorry
 
-/-- The node of a name is a string for all accessors. It has no elements and no members. -/
-theorem JsonLib.Guarantee.node_name {d : Doc} {n : d.Node} {us : List UInt16} (h : n.SaysString us) :
-    n.kind = .string ∧ n.units? = .ok us.toArray ∧
-    (∀ s, n.str? = .ok s ↔ d.options.text us = some s) ∧ (∀ ns, n.elems? ≠ .ok ns) ∧ ∀ ms, n.allMembers? ≠ .ok ms := sorry
+/-- The node of a name is a string like any other. So all statements about `Says` hold for it. -/
+theorem JsonLib.Guarantee.node_name {d : Doc} {n : d.Node} {us : List UInt16} : n.SaysString us ↔ n.Says (.string us) := sorry
 
-/-- Only arrays have elements, and only objects members. -/
+/-- Only arrays have elements, and only objects members. (For `get?` the next theorem says it.) -/
 theorem JsonLib.Guarantee.node_parts {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
     ((∃ ns, n.elems? = .ok ns) ↔ ∃ cs, c = .array cs) ∧ (∀ i, (∃ r, n.at? i = .ok r) ↔ ∃ cs, c = .array cs) ∧
-    ((∃ ms, n.allMembers? = .ok ms) ↔ ∃ cs, c = .object cs) := sorry
+    ((∃ ms, n.allMembers? = .ok ms) ↔ ∃ cs, c = .object cs) ∧
+    ∀ ms, n.members? = .ok ms → ∃ cs, c = .object cs := sorry
 
 /-- `get?` returns the member with a name, and of several the one that the options choose (`ReadOptions.member`). If
 there is none it says so. It is an error if the node is no object, or if the name is repeated and the option is
@@ -357,11 +371,11 @@ theorem JsonLib.Guarantee.typed_parse_error {α : Type} [FromJson α] {a : ByteA
 
 /-- Any other error is true. There is a node `n` of the document of which the kind of the error holds (`IsTrue`). This
 is a claim about the document, and not about what the type `α` would accept. So `missingField`, `unknownField` and
-`constructorForm` say which names the object at `n` has, or how the name at `n` was written, but not that the type has
-such a field, has none, or has such a constructor; `wrongType` says that the value is of none of the kinds in the
-message, but not that those are all that is accepted. The kind `custom`, the message of a reader written by hand, says
-nothing. The position is where the text of `n` begins. The path leads from the root to `n`, or, if `n` is the name of
-a member, to the object that has it. -/
+`constructorForm` say which names the object at `n` has, or that `n` is this name, as a string that is a value or as the
+name of a member, but not that the type has such a field, has none, or has such a constructor; `wrongType` says that the
+value is of none of the kinds in the message, but not that those are all that is accepted. The kind `custom`, the
+message of a reader written by hand, says nothing. The position is where the text of `n` begins. The path leads from the
+root to `n`, or, if `n` is the name of a member, to the object that has it. -/
 theorem JsonLib.Guarantee.typed_error {α : Type} [FromJson α] [FromJsonErrors α] {a : ByteArray} {o : ReadOptions}
     {e : DecodeError} (h : fromBytes? α a o = .error (.decode e)) :
     ∃ (d : Doc) (n : d.Node), Doc.parse a o = .ok d ∧ Doc.Error.IsTrue ⟨n, e.kind⟩ ∧

@@ -533,13 +533,13 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * The text of a node (`Says.stands`): it starts at `start`, `source` is this text without white space around it, and
   `position` is its line and column.
 * Errors of typed reading (`FromJsonErrors α`, for each type of the library): the node is one of the document and the
-  kind is true of it (`Doc.Error.Holds`). What that means for each kind is said by `Doc.Error.IsTrue`, as a claim about the
-  document, not about the type: `wrongType` says that the value is of none of the kinds in the message, but not that those are
-  all that is accepted; `missingField` that the object has no such member; `unknownField` only that it has this one;
-  `constructorForm` in which form the name stands there, not that there is such a constructor. The texts that
-  `wrongType` and `outOfRange` name have to be those of the library. The kind `custom` is for readers written by
-  hand and claims nothing. The kind `impossible` is not true of any value, so it is excluded here. It can occur only
-  with a hand-written reader inside a recursive type that leaves its node.
+  kind is true of it (`Doc.Error.Holds`). What that means for each kind is said by `Doc.Error.IsTrue`, as a claim about
+  the document, not about the type: `wrongType` says that the value is of none of the kinds in the message, but not that
+  those are all that is accepted; `missingField` that the object has no such member; `unknownField` only that it has
+  this one; `constructorForm` that this name stands there as a string that is a value, or as the name of a member, not
+  that there is such a constructor. The texts that `wrongType` and `outOfRange` name have to be those of the library.
+  The kind `custom` is for readers written by hand and claims nothing. The kind `impossible` is not true of any value,
+  so it is excluded here. It can occur only with a hand-written reader inside a recursive type that leaves its node.
 * The path of an error (`Leads.locate_value`, `Leads.locate_name`, `locate_position`): it consists of the names and
   indices on the way from the root to the node, for a name those of its object; the position is that of the node. For a
   node reached by `elems?`, `at?`, `get?`, `members?` or `find?`, `find?` with this path gives the node (`Reached.find?_locate`).

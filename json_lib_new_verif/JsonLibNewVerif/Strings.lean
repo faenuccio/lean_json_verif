@@ -65,6 +65,25 @@ theorem Says.saysString {us : List UInt16} (h : n.Says (.string us)) : n.SaysStr
   refine ⟨T, hT, ?_⟩
   rw [StringIn, h0, h1]; exact hk
 
+/-- A name is a string like any other: its entry has the same form. -/
+theorem SaysString.says {us : List UInt16} (h : n.SaysString us) : n.Says (.string us) := by
+  obtain ⟨T, hT, h⟩ := h
+  have hs := h
+  obtain ⟨A, x, B, _, hx, h1, h2⟩ := h
+  have inside : ∀ {i}, numAt d.index i ≠ 0 → i < d.index.size := fun h => by
+    apply Classical.byContradiction; intro h'
+    exact h (by unfold numAt; split <;> simp_all)
+  have i0 : n.entry < d.index.size := inside (by rw [h1, kString]; omega)
+  have i1 : n.entry + 1 < d.index.size := inside (by
+    have : pos (A ++ x) ≠ 0 := fun h0 => by
+      obtain ⟨_, e, _⟩ := Rfc8259.matches_string_iff.1 hx
+      have := pos_eq_zero h0
+      simp [e] at this
+    rw [h2]; omega)
+  refine ⟨T, hT, _, ?_, .string _ hs⟩
+  rw [List.drop_eq_getElem_cons (by simpa using i0), List.drop_eq_getElem_cons (by simpa using i1)]
+  simp [numAt, i0, i1]
+
 theorem SaysString.code {us : List UInt16} (h : n.SaysString us) : n.code = kString := by
   obtain ⟨T, _, A, x, B, _, _, h, _⟩ := h
   rw [Node.code, h, kString]; omega

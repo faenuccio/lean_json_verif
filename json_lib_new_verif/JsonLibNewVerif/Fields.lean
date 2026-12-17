@@ -224,7 +224,7 @@ end
 
 /-- The errors of `fieldAt` are true. -/
 theorem Says.fieldAt_holds {α : Type} {_ : FromJson α} {default? : Option α} [FromJsonErrorsBelow n.rest α]
-    (h : n.Says c) (hn : ∃ k, d.Contains k n)
+    (h : n.Says c) (hn : d.IsValue n)
     (hp : n.get? name = .ok (ofEntry d p)) {e : d.Error} (he : n.fieldAt α name p default? = .error e) : e.Holds := by
   have hk : n.code = kObject := by
     apply Classical.byContradiction; intro hk
@@ -244,8 +244,7 @@ theorem Says.fieldAt_holds {α : Type} {_ : FromJson α} {default? : Option α} 
     rw [ofEntry, ite_eq_right h0] at ha hp
     obtain ⟨c', h1, h2⟩ := Doc.Answers.some ha
     obtain ⟨v, hv, e1, _⟩ := get?_member hms hp
-    obtain ⟨k, hn⟩ := hn
-    exact FromJsonErrorsBelow.read_error h2 (h.get?_inside hp) ⟨_, e1 ▸ hn.value hms hv⟩ he
+    exact FromJsonErrorsBelow.read_error h2 (h.get?_inside hp) (e1 ▸ hn.value hms hv) he
 
 /-! ## A field by its name -/
 
@@ -283,7 +282,7 @@ theorem Says.field_exists (h : n.Says c) {x : α} (hx : MeansField d.options c n
 end
 
 /-- The errors of `field` are true: a missing field, those of `get?`, and those of the reader of the value. -/
-theorem Says.field_holds [FromJsonErrorsBelow n.rest α] (h : n.Says c) (hn : ∃ k, d.Contains k n) {e : d.Error}
+theorem Says.field_holds [FromJsonErrorsBelow n.rest α] (h : n.Says c) (hn : d.IsValue n) {e : d.Error}
     (he : n.field α name default? = .error e) : e.Holds := by
   rcases field_get? he with ⟨_, h1, e⟩ | ⟨p, hp, hx⟩
   · cases e; exact h.get?_holds hn h1
@@ -480,7 +479,7 @@ theorem Says.entries_exists (h : n.Says c) (hd : names.toList.Nodup) (hc : IsObj
 
 /-- **An error of the pass** is one of `get?` for one of the names, or the node is no object, or the error is `unknown` at the
 name of a member that is none of the `names`. -/
-theorem Says.entries_error (h : n.Says c) (hd : names.toList.Nodup) (hn : ∃ k, d.Contains k n) {e : d.Error}
+theorem Says.entries_error (h : n.Says c) (hd : names.toList.Nodup) (hn : d.IsValue n) {e : d.Error}
     (hs : n.entries names unknown = .error e) : e.Holds ∨
       ∃ f, unknown = some f ∧ ∃ (ms : Array (d.Node × d.Node)), n.allMembers? = .ok ms ∧ ∃ m ∈ ms, ∃ us, m.1.SaysString us ∧
         e = ⟨m.1, f (shown us)⟩ ∧ ∀ name ∈ names, d.options.text us ≠ some name := by
@@ -497,15 +496,14 @@ theorem Says.entries_error (h : n.Says c) (hd : names.toList.Nodup) (hn : ∃ k,
   · exact .inl (h.foldMembers_wrongType hn hk hs)
 
 /-- The errors of the pass are true, if unknown names are ignored or are the error `unknownField`. -/
-theorem Says.entries_holds (h : n.Says c) (hd : names.toList.Nodup) (hn : ∃ k, d.Contains k n) {e : d.Error}
+theorem Says.entries_holds (h : n.Says c) (hd : names.toList.Nodup) (hn : d.IsValue n) {e : d.Error}
     (hu : unknown = none ∨ unknown = some .unknownField) (hs : n.entries names unknown = .error e) : e.Holds := by
   rcases h.entries_error hd hn hs with h | ⟨f, hf, ms, hms, m, hm, us, hus, rfl, h1⟩
   · exact h
   · rcases hu with rfl | rfl
     · cases hf
     · cases hf
-      obtain ⟨k, hn⟩ := hn
-      exact ⟨⟨⟨us, hus, rfl⟩, n, ms, hms, m, hm, rfl⟩, _, hn.name hms hm⟩
+      exact ⟨⟨⟨us, hus, rfl⟩, n, ms, hms, m, hm, rfl⟩, hn.name hms hm⟩
 end
 
 end Node

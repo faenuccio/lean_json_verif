@@ -99,19 +99,13 @@ theorem node_members {d : Doc} {n : d.Node} {cs : List (List UInt16 × Content)}
     (h : n.Says (.object cs)) : ∃ ms, n.allMembers? = .ok ms ∧ ms.size = cs.length ∧
       ∀ i (h : i < ms.size) (h' : i < cs.length), ms[i].1.SaysString cs[i].1 ∧ ms[i].2.Says cs[i].2 := h.allMembers?
 
-theorem node_name {d : Doc} {n : d.Node} {us : List UInt16} (h : n.SaysString us) :
-    n.kind = .string ∧ n.units? = .ok us.toArray ∧
-    (∀ s, n.str? = .ok s ↔ d.options.text us = some s) ∧ (∀ ns, n.elems? ≠ .ok ns) ∧ ∀ ms, n.allMembers? ≠ .ok ms := by
-  refine ⟨by rw [Doc.Node.kind, h.code]; rfl, h.units?, fun s => ?_, ?_, ?_⟩
-  · rw [h.str?]
-    show _ ↔ d.stringOf us = some s
-    cases d.stringOf us <;> simp [Doc.Node.fail]
-  · rw [Internal.elems?_starts, h.code]; simp [Internal.kString, Internal.kArray, Doc.Node.wrongType, Doc.Node.fail]
-  · rw [Internal.allMembers?_starts, h.code]; simp [Internal.kString, Internal.kObject, Doc.Node.wrongType, Doc.Node.fail]
+theorem node_name {d : Doc} {n : d.Node} {us : List UInt16} : n.SaysString us ↔ n.Says (.string us) :=
+  ⟨Doc.Node.SaysString.says, Doc.Node.Says.saysString⟩
 
 theorem node_parts {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
     ((∃ ns, n.elems? = .ok ns) ↔ ∃ cs, c = .array cs) ∧ (∀ i, (∃ r, n.at? i = .ok r) ↔ ∃ cs, c = .array cs) ∧
-    ((∃ ms, n.allMembers? = .ok ms) ↔ ∃ cs, c = .object cs) := by
+    ((∃ ms, n.allMembers? = .ok ms) ↔ ∃ cs, c = .object cs) ∧
+    ∀ ms, n.members? = .ok ms → ∃ cs, c = .object cs := by
   have arr : (∃ cs, c = .array cs) ↔ n.code = Internal.kArray := by
     rw [h.code]
     cases c with
@@ -120,10 +114,12 @@ theorem node_parts {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
   have obj : (∃ cs, c = .object cs) ↔ n.code = Internal.kObject :=
     ⟨fun ⟨_, e⟩ => by rw [h.code, e]; rfl, h.isObject⟩
   rw [arr, obj, Internal.elems?_starts, Internal.allMembers?_starts]
-  refine ⟨?_, fun i => ?_, ?_⟩
+  refine ⟨?_, fun i => ?_, ?_, fun ms hm => ?_⟩
   · split <;> simp [*, Doc.Node.wrongType, Doc.Node.fail]
   · rw [Doc.Node.at?]; split <;> simp [*, Doc.Node.wrongType, Doc.Node.fail]
   · split <;> simp [*, Doc.Node.wrongType, Doc.Node.fail]
+  · obtain ⟨cs, _, rfl, _⟩ := h.members?_ok hm
+    exact obj.1 ⟨cs, rfl⟩
 
 theorem node_member {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (name : String) :
     match d.options.member c name with

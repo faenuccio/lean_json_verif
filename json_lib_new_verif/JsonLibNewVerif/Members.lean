@@ -225,7 +225,7 @@ theorem Says.members?_exists {cs : List (List UInt16 × Content)} (h : n.Says (.
   · exact ⟨_, h1⟩
 
 /-- Its errors are true. -/
-theorem Says.members?_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {e : d.Error} (he : n.members? = .error e) : e.Holds := by
+theorem Says.members?_holds (h : n.Says c) (hn : d.IsValue n) {e : d.Error} (he : n.members? = .error e) : e.Holds := by
   rcases h.members?_agrees with ⟨e', h1, h2⟩ | ⟨_, _, _, _, _, h1, _⟩
   · rw [h1] at he; cases he; exact h.notes_holds hn h2
   · rw [h1] at he; cases he

@@ -257,47 +257,97 @@ theorem Leads.locate_name {path : Array PathSegment} {n : d.Node} (h : d.Leads p
   rw [hch]
   exact ite_eq_left (by omega)
 
+theorem Leads.name {path : Array PathSegment} {n : d.Node} (hl : d.Leads path n) {ms : Array (d.Node × d.Node)}
+    (hn : n.allMembers? = .ok ms) {m : d.Node × d.Node} (hm : m ∈ ms) : ∃ us, m.1.SaysString us := by
+  obtain ⟨⟨c, T, hT, hc⟩, _⟩ := hl.pathTo
+  obtain ⟨hk, rfl⟩ := Node.allMembers?_code hn
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.1 (List.mem_toArray.1 hm)
+  obtain ⟨_, _, _, ⟨us, hu⟩, _⟩ := member_range hc hk hq
+  exact ⟨us, T, hT, hu⟩
+
 /-- Every node of the document is a value to which a path leads, or the name of a member of such a value. -/
 theorem Contains.leads {k : Nat} {m : d.Node} (h : d.Contains k m) : (∃ path, d.Leads path m) ∨
     ∃ path n ms v, d.Leads path n ∧ n.allMembers? = .ok ms ∧ (m, v) ∈ ms := by
-  -- a name is neither an array nor an object
-  have name : ∀ {n : d.Node} {ms : Array (d.Node × d.Node)} {m v : d.Node} {path : Array PathSegment}, d.Leads path n →
-      n.allMembers? = .ok ms → (m, v) ∈ ms → ∃ us, m.SaysString us := by
-    intro n ms m v path hl hn hm
-    obtain ⟨⟨c, T, hT, hc⟩, _⟩ := hl.pathTo
-    obtain ⟨hk, rfl⟩ := Node.allMembers?_code hn
-    obtain ⟨q, hq, e⟩ := List.mem_map.1 (List.mem_toArray.1 hm)
-    cases e
-    obtain ⟨_, _, _, ⟨us, hu⟩, _⟩ := member_range hc hk hq
-    exact ⟨us, T, hT, hu⟩
   induction h with
   | root => exact .inl ⟨_, .root⟩
   | @element k n m ns _ hn hm ih =>
     rcases ih with ⟨path, hl⟩ | ⟨path, n', ms, v, hl, hn', hm'⟩
     · obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.1 hm
       exact .inl ⟨_, hl.element hn i hi⟩
-    · obtain ⟨us, hu⟩ := name hl hn' hm'
+    · obtain ⟨us, hu⟩ := hl.name hn' hm'
       have := (Node.elems?_code hn).1
       rw [hu.code] at this; cases this
   | @name k n m ms _ hn hm ih =>
     rcases ih with ⟨path, hl⟩ | ⟨path, n', ms', v, hl, hn', hm'⟩
     · exact .inr ⟨path, n, ms, m.2, hl, hn, hm⟩
-    · obtain ⟨us, hu⟩ := name hl hn' hm'
+    · obtain ⟨us, hu⟩ := hl.name hn' hm'
       have := (Node.allMembers?_code hn).1
       rw [hu.code] at this; cases this
   | @value k n m ms _ hn hm ih =>
     rcases ih with ⟨path, hl⟩ | ⟨path, n', ms', v, hl, hn', hm'⟩
-    · obtain ⟨us, hu⟩ := name hl hn (v := m.2) hm
+    · obtain ⟨us, hu⟩ := hl.name hn hm
       exact .inl ⟨_, hl.member hn hm hu⟩
-    · obtain ⟨us, hu⟩ := name hl hn' hm'
+    · obtain ⟨us, hu⟩ := hl.name hn' hm'
       have := (Node.allMembers?_code hn).1
       rw [hu.code] at this; cases this
 
-theorem Leads.contains {path : Array PathSegment} {m : d.Node} (h : d.Leads path m) : ∃ k, d.Contains k m := by
+/-- The path is as long as the value is deep. -/
+theorem Leads.depth {path : Array PathSegment} {m : d.Node} (h : d.Leads path m) : d.Contains path.size m := by
   induction h with
-  | root => exact ⟨0, .root⟩
-  | element _ hn i hi ih => obtain ⟨k, ih⟩ := ih; exact ⟨_, ih.element hn (Array.getElem_mem hi)⟩
-  | member _ hn hm _ ih => obtain ⟨k, ih⟩ := ih; exact ⟨_, ih.value hn hm⟩
+  | root => exact .root
+  | element _ hn i hi ih => rw [Array.size_push]; exact ih.element hn (Array.getElem_mem hi)
+  | member _ hn hm _ ih => rw [Array.size_push]; exact ih.value hn hm
+
+theorem Leads.contains {path : Array PathSegment} {m : d.Node} (h : d.Leads path m) : ∃ k, d.Contains k m := ⟨_, h.depth⟩
+
+theorem Contains.depth_unique {k k' : Nat} {m : d.Node} (h : d.Contains k m) (h' : d.Contains k' m) : k = k' := by
+  obtain ⟨c, hc⟩ := d.exists_root_says
+  obtain ⟨i, _, h1, h2⟩ := h.index hc
+  obtain ⟨j, _, h3, h4⟩ := h'.index hc
+  cases show i = j by omega
+  exact h2.symm.trans h4
+
+/-- The node `m` is a value of the document, and not the name of a member: a path leads to it. -/
+@[expose] def IsValue (d : Doc) (m : d.Node) : Prop := ∃ path, d.Leads path m
+
+namespace IsValue
+
+variable {n : d.Node}
+
+theorem root : d.IsValue d.root := ⟨_, .root⟩
+
+theorem contains : d.IsValue n → ∃ k, d.Contains k n := fun ⟨_, h⟩ => h.contains
+
+theorem element {ns : Array d.Node} {m : d.Node} : d.IsValue n → n.elems? = .ok ns → m ∈ ns → d.IsValue m := by
+  rintro ⟨_, h⟩ hn hm
+  obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.1 hm
+  exact ⟨_, h.element hn i hi⟩
+
+theorem value {ms : Array (d.Node × d.Node)} {m : d.Node × d.Node} :
+    d.IsValue n → n.allMembers? = .ok ms → m ∈ ms → d.IsValue m.2 := by
+  rintro ⟨_, h⟩ hn hm
+  obtain ⟨_, hu⟩ := h.name hn hm
+  exact ⟨_, h.member hn hm hu⟩
+
+theorem name {ms : Array (d.Node × d.Node)} {m : d.Node × d.Node} :
+    d.IsValue n → n.allMembers? = .ok ms → m ∈ ms → ∃ k, d.Contains k m.1 :=
+  fun ⟨_, h⟩ hn hm => ⟨_, h.depth.name hn hm⟩
+
+/-- **A value is not a name**, though a name is a string for every accessor (`Node.SaysString.says`). Both would have the path
+of the object, but the value would be less deep. -/
+theorem ne_name {v : d.Node} (hv : d.IsValue v) {k : Nat} (h : d.Contains k n) {ms : Array (d.Node × d.Node)}
+    (hn : n.allMembers? = .ok ms) {m : d.Node × d.Node} (hm : m ∈ ms) : v ≠ m.1 := by
+  rintro rfl
+  obtain ⟨path, hv⟩ := hv
+  rcases h.leads with ⟨path', hl⟩ | ⟨_, _, _, _, hl, hn', hm'⟩
+  · have e := (hv.locate_value .impossible).symm.trans (hl.locate_name hn hm .impossible)
+    have := hv.depth.depth_unique (hl.depth.name hn hm)
+    rw [e] at this; omega
+  · obtain ⟨_, hu⟩ := hl.name hn' hm'
+    have := (Node.allMembers?_code hn).1
+    rw [hu.code] at this; cases this
+
+end IsValue
 
 /-! ## The path and `find?` -/
 

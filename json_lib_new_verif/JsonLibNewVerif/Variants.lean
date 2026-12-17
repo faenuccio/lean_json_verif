@@ -50,16 +50,15 @@ theorem Says.get?_none {ms : List (List UInt16 × Content)} (h : n.Says (.object
   · intro h; rw [h] at ha; exact Doc.Answers.none ha
   · intro h; rw [h] at ha; exact Doc.Answers.of_none ha
 
-theorem Says.get?_contains (h : n.Says c) {m : d.Node} {name : String} (hm : n.get? name = .ok (some m)) :
-    (∃ k, d.Contains k n) → ∃ k, d.Contains k m := by
-  rintro ⟨k, hn⟩
+theorem Says.get?_isValue (h : n.Says c) {m : d.Node} {name : String} (hm : n.get? name = .ok (some m)) (hn : d.IsValue n) :
+    d.IsValue m := by
   have hk : n.code = kObject := by
     apply Classical.byContradiction; intro hk
     rw [Node.get?, Node.foldMembers, ite_eq_right hk] at hm; cases hm
   obtain ⟨cs, rfl⟩ := h.isObject hk
   obtain ⟨ms, hms, _, _⟩ := h.allMembers?
   obtain ⟨v, hv, rfl, _⟩ := get?_member hms hm
-  exact ⟨_, hn.value hms hv⟩
+  exact hn.value hms hv
 
 /-- `get?` succeeds for each of the names. -/
 @[expose] def Gets (n : d.Node) : List String → Prop
@@ -139,7 +138,7 @@ this one name, whose value is the node returned. -/
 theorem Says.variant_ok (h : n.Says c) (hp : tagged.toList.Nodup) {v : Nat × d.Node}
     (hv : n.variant plain tagged = .ok v) : (∃ hi : v.1 < plain.size, Means d.options c plain[v.1]) ∨
       ∃ i, ∃ hi : i < tagged.size, v.1 = plain.size + i ∧ v.2.rest < n.rest ∧
-        ((∃ k, d.Contains k n) → ∃ k, d.Contains k v.2) ∧ ∃ c', d.options.Tagged c tagged[i] c' ∧ v.2.Says c' := by
+        (d.IsValue n → d.IsValue v.2) ∧ ∃ c', d.options.Tagged c tagged[i] c' ∧ v.2.Says c' := by
   unfold variant at hv
   split at hv
   · next hk =>
@@ -169,7 +168,7 @@ theorem Says.variant_ok (h : n.Says c) (hp : tagged.toList.Nodup) {v : Nat × d.
           have h8 := h.get? tagged[i]
           rw [h7, step_name] at h8
           obtain ⟨c', h9, h10⟩ := Doc.Answers.some h8
-          refine .inr ⟨i, hi, rfl, h.get?_inside h7, h.get?_contains h7, c', ⟨?_, h9⟩, h10⟩
+          refine .inr ⟨i, hi, rfl, h.get?_inside h7, h.get?_isValue h7, c', ⟨?_, h9⟩, h10⟩
           -- a member with another of the names would have an entry
           intro ms' e m hm
           cases e
@@ -191,7 +190,7 @@ variable {v : Nat × d.Node}
 abbrev Found (n : d.Node) (c : Content) (plain tagged : Array String) (v : Nat × d.Node) : Prop :=
   (∃ hi : v.1 < plain.size, Means d.options c plain[v.1]) ∨
     ∃ i, ∃ hi : i < tagged.size, v.1 = plain.size + i ∧ v.2.rest < n.rest ∧
-      ((∃ k, d.Contains k n) → ∃ k, d.Contains k v.2) ∧ ∃ c', d.options.Tagged c tagged[i] c' ∧ v.2.Says c'
+      (d.IsValue n → d.IsValue v.2) ∧ ∃ c', d.options.Tagged c tagged[i] c' ∧ v.2.Says c'
 
 theorem variant_lt (h : Found n c plain tagged v) : v.1 < plain.size + tagged.size := by
   rcases h with ⟨hi, _⟩ | ⟨i, hi, h, _⟩ <;> omega
@@ -204,7 +203,7 @@ theorem variant_plain_at (h : Found n c plain tagged v) {i : Nat} (hv : v.1 = i)
   · omega
 
 theorem variant_tagged_at (h : Found n c plain tagged v) {i : Nat} (hv : v.1 = plain.size + i) (hi : i < tagged.size) :
-    v.2.rest < n.rest ∧ ((∃ k, d.Contains k n) → ∃ k, d.Contains k v.2) ∧
+    v.2.rest < n.rest ∧ (d.IsValue n → d.IsValue v.2) ∧
       ∃ c', d.options.Tagged c tagged[i] c' ∧ v.2.Says c' := by
   rcases h with ⟨h, _⟩ | ⟨j, _, h, h'⟩
   · omega
@@ -286,7 +285,7 @@ theorem Says.variant_exists_tagged (h : n.Says c) (hp : tagged.toList.Nodup) {i 
   exact ⟨_, rfl, rfl, hm', h.get?_inside hm⟩
 
 /-- **The errors of `variant` are true.** -/
-theorem Says.variant_holds (h : n.Says c) (hp : tagged.toList.Nodup) (hn : ∃ k, d.Contains k n) {e : d.Error}
+theorem Says.variant_holds (h : n.Says c) (hp : tagged.toList.Nodup) (hn : d.IsValue n) {e : d.Error}
     (he : n.variant plain tagged = .error e) : e.Holds := by
   by_cases hk : n.code = kString
   · obtain ⟨us, rfl⟩ := h.isString hk
@@ -302,9 +301,9 @@ theorem Says.variant_holds (h : n.Says c) (hp : tagged.toList.Nodup) (hn : ∃ k
         cases e
         have e := (shown_of_string hu).symm
         split
-        · exact ⟨⟨us, h, e⟩, hn⟩
+        · exact ⟨⟨⟨us, h, e⟩, fun _ _ _ h1 h2 _ h3 => hn.ne_name h1 h2 h3⟩, hn.contains⟩
         · next ht =>
-          refine ⟨⟨us, hs, e, fun t h3 h4 => ?_⟩, hn⟩
+          refine ⟨⟨us, hs, e, fun t h3 h4 => ?_⟩, hn.contains⟩
           rcases Array.mem_append.1 h3 with h3 | h3
           · exact h2 t h3 h4
           · cases Option.some.inj (h4.symm.trans hu); exact ht h3
@@ -321,7 +320,7 @@ theorem Says.variant_holds (h : n.Says c) (hp : tagged.toList.Nodup) (hn : ∃ k
           split at he
           · exact wrongType_holds hn (h.not_named hk (by simp)) he
           cases he
-          refine ⟨⟨ms, h, ?_⟩, hn⟩
+          refine ⟨⟨ms, h, ?_⟩, hn.contains⟩
           apply Classical.byContradiction
           intro h5
           obtain ⟨h5, h6⟩ := not_or.1 h5
@@ -347,8 +346,7 @@ theorem Says.variant_holds (h : n.Says c) (hp : tagged.toList.Nodup) (hn : ∃ k
         rcases h.entries_error hp hn hs with h1 | ⟨f, hf, ns, hns, m, hm, us, hus, rfl, h1⟩
         · exact h1
         · cases hf
-          obtain ⟨k, hn⟩ := hn
-          refine ⟨?_, _, hn.name hns hm⟩
+          refine ⟨?_, hn.name hns hm⟩
           unfold nameError Error.IsTrue
           by_cases hpl : shown us ∈ plain
           · simp only [ite_eq_left hpl]; exact ⟨⟨us, hus, rfl⟩, n, ns, hns, m, hm, rfl⟩
@@ -380,7 +378,7 @@ theorem Says.read_ok [JsonMeans α] [FromJsonSpecBelow n.rest α] (h : m.Says c'
 theorem Says.read_exists [JsonMeans α] [FromJsonSpecBelow n.rest α] (h : m.Says c') (hm : m.rest < n.rest) {x : α}
     (hx : Means d.options c' x) : ∃ x : α, FromJson.read m = .ok x := FromJsonSpecBelow.reads_exists h hm ⟨x, hx⟩
 
-theorem Says.read_holds [FromJsonErrorsBelow n.rest α] (h : m.Says c') (hm : m.rest < n.rest) (hn : ∃ k, d.Contains k m)
+theorem Says.read_holds [FromJsonErrorsBelow n.rest α] (h : m.Says c') (hm : m.rest < n.rest) (hn : d.IsValue m)
     {e : d.Error} (he : FromJson.read (α := α) m = .error e) : e.Holds := FromJsonErrorsBelow.read_error h hm hn he
 end
 
@@ -391,7 +389,7 @@ structure Items (n : d.Node) (c : Content) (k : Nat) (ms : Array d.Node) : Prop 
   array : ∃ cs, c = .array cs ∧ cs.length = k
   says : ∀ i, i < k → ∀ m₀ : d.Node, ∃ cs c', c = .array cs ∧ cs[i]? = some c' ∧ (ms.getD i m₀).Says c'
   inside : ∀ i, i < k → ∀ m₀ : d.Node, (ms.getD i m₀).rest < n.rest
-  contains : ∀ i, i < k → ∀ m₀ : d.Node, (∃ j, d.Contains j n) → ∃ j, d.Contains j (ms.getD i m₀)
+  isValue : ∀ i, i < k → ∀ m₀ : d.Node, d.IsValue n → d.IsValue (ms.getD i m₀)
 
 theorem Says.items_ok (h : n.Says c) {k : Nat} {ms : Array d.Node} (hm : n.items k = .ok ms) : Items n c k ms := by
   unfold items at hm
@@ -415,8 +413,8 @@ theorem Says.items_ok (h : n.Says c) {k : Nat} {ms : Array d.Node} (hm : n.items
         fun i hi m₀ => ?_, fun i hi m₀ => ?_⟩
       · rw [e i hi]; exact h2 i (by omega) (by omega)
       · rw [e i hi]; exact h.rest_lt (elems?_inside hns (Array.getElem_mem _))
-      · rintro ⟨j, hn⟩
-        rw [e i hi]; exact ⟨_, hn.element hns (Array.getElem_mem _)⟩
+      · intro hn
+        rw [e i hi]; exact hn.element hns (Array.getElem_mem _)
     · cases hm
   · cases hm
 
@@ -442,10 +440,10 @@ theorem Items.exists_ [JsonMeans α] [FromJsonSpecBelow n.rest α] (h : Items n 
   cases h2.symm.trans h4
   exact FromJsonSpecBelow.reads_exists h3 (h.inside i hi m₀) ⟨x, h5⟩
 
-theorem Items.holds [FromJsonErrorsBelow n.rest α] (h : Items n c k ms) (hi : i < k) (hn : ∃ j, d.Contains j n) {e : d.Error}
+theorem Items.holds [FromJsonErrorsBelow n.rest α] (h : Items n c k ms) (hi : i < k) (hn : d.IsValue n) {e : d.Error}
     (he : FromJson.read (α := α) (ms.getD i m₀) = .error e) : e.Holds := by
   obtain ⟨_, c', _, _, h3⟩ := h.says i hi m₀
-  exact FromJsonErrorsBelow.read_error h3 (h.inside i hi m₀) (h.contains i hi m₀ hn) he
+  exact FromJsonErrorsBelow.read_error h3 (h.inside i hi m₀) (h.isValue i hi m₀ hn) he
 end
 
 /-- If something is right for an element of an array of `k`, the pass over the elements succeeds. -/
@@ -454,7 +452,7 @@ theorem Says.items_of_means {α : Type} [JsonMeans α] (h : n.Says c) {k i : Nat
   obtain ⟨cs, rfl, h1, _⟩ := hx
   exact h.items_exists h1
 
-theorem Says.items_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {k : Nat} {e : d.Error} (he : n.items k = .error e) :
+theorem Says.items_holds (h : n.Says c) (hn : d.IsValue n) {k : Nat} {e : d.Error} (he : n.items k = .error e) :
     e.Holds := by
   unfold items at he
   split at he
@@ -472,7 +470,7 @@ theorem Says.items_holds (h : n.Says c) (hn : ∃ k, d.Contains k n) {k : Nat} {
         | _ => cases hc
       obtain ⟨_, e, h1, _⟩ := h.elems?
       rw [hns] at e; cases e
-      exact ⟨⟨cs, h, h1.symm, hk⟩, hn⟩
+      exact ⟨⟨cs, h, h1.symm, hk⟩, hn.contains⟩
   · next hns =>
     cases he
     have hk : n.code ≠ kArray := fun hk => by rw [elems?_starts, ite_eq_left hk] at hns; cases hns
@@ -503,7 +501,7 @@ theorem FromJsonSpecBelow.intro {b : Nat} {α : Type} [FromJson α] [JsonMeans �
   exact key b (Nat.le_refl _)
 
 theorem FromJsonErrorsBelow.intro {b : Nat} {α : Type} [FromJson α] (h : ∀ {d : Doc} {n : d.Node} {c : Content},
-    n.Says c → n.rest < b → (∃ k, d.Contains k n) → FromJsonErrorsBelow n.rest α → ∀ {e : d.Error},
+    n.Says c → n.rest < b → d.IsValue n → FromJsonErrorsBelow n.rest α → ∀ {e : d.Error},
       FromJson.read (α := α) n = .error e → e.Holds) : FromJsonErrorsBelow b α := by
   have key : ∀ k, k ≤ b → FromJsonErrorsBelow k α := by
     intro k
