@@ -28,6 +28,78 @@ def allCopied (ascii : Bool) (s : @& String) (i : Nat) : Bool :=
   if h : i < s.utf8ByteSize then isCopied ascii (s.getUTF8Byte ⟨i⟩ h) && allCopied ascii s (i + 1) else true
 termination_by s.utf8ByteSize - i
 
+theorem index_lt {s : String} {i : USize} (h : i < s.utf8ByteSize.toUSize) : i.toNat < s.utf8ByteSize :=
+  Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.1 h) (by rw [Nat.toUSize, USize.toNat_ofNat']; exact Nat.mod_le _ _)
+
+theorem index_succ {s : String} {i : USize} (h : i < s.utf8ByteSize.toUSize) : (i + 1).toNat = i.toNat + 1 := by
+  have := USize.lt_iff_toNat_lt.1 h
+  have := s.utf8ByteSize.toUSize.toNat_lt_size
+  rw [USize.toNat_add, USize.toNat_one]
+  exact Nat.mod_eq_of_lt (by simp only [USize.size] at *; omega)
+
+/-- 0 if the byte is copied. `m` is 0x80 if bytes from 0x80 on are not, and otherwise 0. -/
+@[inline] def escapeFlag (m b : UInt8) : UInt8 :=
+  (b &&& m) ||| ((decide (b < 0x20)).toUInt8 ||| ((b == 0x22).toUInt8 ||| (b == 0x5C).toUInt8))
+
+/-- The flags of the bytes from `i` on and `acc`, joined by "or".
+
+The C compiler joins 32 bytes at a time, but only if there is one test in each round. So the end is computed from the size of the string
+here in the loop, where it also proves that the position is inside the string. With a second test for that, each byte is looked at by
+itself, which takes about eight times as long. No theorem shows this; `lake test` compares the time. -/
+def joinFlags (m : UInt8) (s : @& String) (i : USize) (acc : UInt8) : UInt8 :=
+  if h : i < s.utf8ByteSize.toUSize then
+    joinFlags m s (i + 1) (acc ||| escapeFlag m (s.getUTF8Byte ⟨i.toNat⟩ (index_lt h)))
+  else acc
+termination_by s.utf8ByteSize - i.toNat
+decreasing_by have := index_lt h; have := index_succ h; omega
+
+/-- `allCopied`, as it is compiled, for a whole string. It is not left at the first byte that needs an escape: to go on costs less
+than to look. The size is always that of a machine word in a running program. Not `@[inline]`, so that the callers stay small. -/
+def allCopiedFast (ascii : Bool) (s : @& String) (i : Nat) : Bool :=
+  if i == 0 && s.utf8ByteSize.toUSize.toNat == s.utf8ByteSize then joinFlags (if ascii then 0x80 else 0) s 0 0 == 0
+  else allCopied ascii s i
+
+theorem escapeFlag_eq_zero (ascii : Bool) (b : UInt8) :
+    escapeFlag (if ascii then 0x80 else 0) b = 0 ↔ isCopied ascii b = true := by
+  have : ∀ a : Bool, ∀ n < 256, escapeFlag (if a then 0x80 else 0) (.ofNat n) = 0 ↔ isCopied a (.ofNat n) = true := by decide +kernel
+  simpa using this ascii b.toNat b.toNat_lt
+
+theorem joinFlags_eq_zero {ascii : Bool} {s : String} {i : USize} {acc : UInt8} :
+    joinFlags (if ascii then 0x80 else 0) s i acc = 0 ↔ acc = 0 ∧
+      ∀ j, i.toNat ≤ j → j < s.utf8ByteSize.toUSize.toNat → ∀ hj : j < s.utf8ByteSize, isCopied ascii (s.getUTF8Byte ⟨j⟩ hj) = true := by
+  fun_induction joinFlags (if ascii then 0x80 else 0) s i acc with
+  | case1 i acc h ih =>
+    rw [ih, UInt8.or_eq_zero_iff, escapeFlag_eq_zero, index_succ h, and_assoc]
+    refine and_congr_right fun _ => ⟨fun ⟨h1, h2⟩ j hij hj hs => ?_, fun h2 => ⟨?_, fun j hij => h2 j (by omega)⟩⟩
+    · by_cases e : i.toNat = j
+      · subst e; exact h1
+      · exact h2 j (by omega) hj hs
+    · exact h2 _ (Nat.le_refl _) (USize.lt_iff_toNat_lt.1 h) (index_lt h)
+  | case2 i acc h =>
+    exact ⟨fun ha => ⟨ha, fun j hij hj _ => absurd (USize.lt_iff_toNat_lt.2 (Nat.lt_of_le_of_lt hij hj)) h⟩, fun ha => ha.1⟩
+
+theorem allCopied_iff {ascii : Bool} {s : String} {i : Nat} :
+    allCopied ascii s i = true ↔ ∀ j, i ≤ j → ∀ hj : j < s.utf8ByteSize, isCopied ascii (s.getUTF8Byte ⟨j⟩ hj) = true := by
+  fun_induction allCopied ascii s i with
+  | case1 i h ih =>
+    rw [Bool.and_eq_true, ih]
+    refine ⟨fun ⟨h1, h2⟩ j hij hj => ?_, fun h2 => ⟨h2 i (Nat.le_refl _) h, fun j hij => h2 j (by omega)⟩⟩
+    by_cases e : i = j
+    · subst e; exact h1
+    · exact h2 j (by omega) hj
+  | case2 i h => exact ⟨fun _ j hij hj => absurd (Nat.lt_of_le_of_lt hij hj) h, fun _ => rfl⟩
+
+@[csimp] theorem allCopied_fast : @allCopied = @allCopiedFast := by
+  funext ascii s i
+  unfold allCopiedFast
+  split
+  · next h =>
+    rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at h
+    rw [Bool.eq_iff_iff, allCopied_iff, beq_iff_eq, joinFlags_eq_zero, h.1, h.2]
+    simp only [Nat.zero_le, true_implies, USize.toNat_zero, true_and]
+    exact ⟨fun h j _ => h j, fun h j hj => h j hj hj⟩
+  · rfl
+
 /-- The escape `\uXXXX` of a code unit. -/
 def pushUnit (out : String) (n : Nat) : String :=
   ((((out ++ "\\u").push (Nat.digitChar (n / 4096))).push (Nat.digitChar (n / 256 % 16))).push
