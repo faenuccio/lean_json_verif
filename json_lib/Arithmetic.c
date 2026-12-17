@@ -1,5 +1,5 @@
 /* Counts how often the functions for large integers (GMP) are called, from wherever it is: the arithmetic,
-   and the conversions that make or take a large integer. Comparisons are not counted: they are cheap, and `Nat.repr` in core makes
+   and the conversions that make a large integer. Comparisons are not counted: they are cheap, and `Nat.repr` in core makes
    one for each number. The linker puts `__wrap_f` in the place of each `f` named in the lakefile;
    `__real_f` is the function itself. This needs a linker for ELF, the format of programs on Linux. No header is needed, since
    the C compiler that comes with Lean has none. */

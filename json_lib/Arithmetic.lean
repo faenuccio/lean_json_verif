@@ -63,8 +63,9 @@ def main : IO UInt32 := do
   let long := toJsonString longFloats
   let short := toJsonString prices
   let whole := toJsonString naturals
-  -- a coefficient from 2^53 on is still multiplied as a large integer (`nearestFloat`); for these about half
   let late := toJsonString times
+  -- A coefficient from 2^53 on is still multiplied as a large integer (`nearestFloat`); for these about half. The bound 1800 is close to
+  -- the count. If a new version of Lean changes the count without a loss of time, it may be raised.
   let results := [
     -- that the counting works at all
     ← check "powers, for comparison" (3 * count) naturals (fun a => a.foldl (fun s n => s + 10 ^ (n % 8)) 0) (least := count),
