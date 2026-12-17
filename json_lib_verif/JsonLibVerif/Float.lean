@@ -7,7 +7,8 @@ IEEE 754 (`Float.Model`), and the theorems are about this model; that the machin
 for all of Lean.
 
 The steps: what the model's rounding does (`roundWithAccuracy_spec`), then the product, the quotient and the conversion
-of a natural number, then core's `Float.ofScientific` and the faster `nearestFloat`.
+of a natural number, then core's `Float.ofScientific`, the faster `nearestFloat`, and `wordFloat`, which needs only one product of
+words and leaves the numbers too near to a half-way point to `nearestFloat`.
 -/
 module
 
@@ -613,26 +614,17 @@ theorem ofBits_power {k : Int} (h1 : -900 ≤ k) (h2 : k ≤ 900) :
   · intro h; rw [← BitVec.toNat_inj, e1] at h; simp at h; omega
   · intro h; rw [← BitVec.toNat_inj, e1] at h; simp at h; omega
 
-/-- `Q · 2^(-k)`, where with `rest` the number `Q` stands for an `A` between `Q` and `Q + 1`. -/
-theorem rounds_scaled {Q : Nat} {rest : Bool} {k : Int} {A : Rat} (hQ : 0 < Q) (hQ' : Q < 2 ^ 64) (h1 : -900 ≤ k)
-    (h2 : k ≤ 900) (h : rest = false ∧ A = Q ∨ rest = true ∧ 2 ^ 62 ≤ Q ∧ (Q : Rat) < A ∧ A < Q + 1) :
-    Rounds (JsonNumber.scaled Q rest k).toModel .positive (A * 2 ^ (-k)) := by
-  unfold JsonNumber.scaled
-  show Rounds (pack (UnpackedFloat.mul Format.binary64 (Float.toModel _).unpack (Float.toModel _).unpack)) _ _
+/-- The product with a power of two changes nothing: if the conversion of `w` rounds as `A`, the product rounds as `A · 2^(-k)`. -/
+theorem rounds_product {w : UInt64} {k : Int} {A : Rat} (h1 : -900 ≤ k) (h2 : k ≤ 900)
+    (h : ∃ M, Rounded A M (target w.toNat 0) ∧
+      Encodes (pack (UnpackedFloat.ofNat Format.binary64 w.toNat)) .positive (M * 2 ^ target w.toNat 0)) :
+    Rounds (w.toFloat * Float.ofBits ((1023 - k).toNat.toUInt64 <<< 52)).toModel .positive (A * 2 ^ (-k)) := by
+  show Rounds (pack (UnpackedFloat.mul Format.binary64 (pack (UnpackedFloat.ofNat Format.binary64 w.toNat)).unpack
+    (Float.toModel _).unpack)) _ _
   rw [ofBits_power h1 h2, unpack_pack_finite _ (by decide) (.inl (Nat.le_refl _)) (by omega) (by omega)]
-  obtain ⟨N, hN, hN', hNl, hA⟩ : ∃ N : Nat, (if rest then Q.toUInt64 ||| 1 else Q.toUInt64).toNat = N ∧ N ≠ 0 ∧
-      N < 2 ^ 64 ∧ (A = N ∨ ∃ Q : Nat, N = Q ||| 1 ∧ 2 ^ 62 ≤ Q ∧ (Q : Rat) < A ∧ A < Q + 1) := by
-    have e : Q.toUInt64.toNat = Q := UInt64.toNat_ofNat_of_lt' hQ'
-    have e1 := or_one Q
-    rcases h with ⟨rfl, rfl⟩ | ⟨rfl, h⟩
-    · exact ⟨Q, e, by omega, hQ', .inl rfl⟩
-    · refine ⟨Q ||| 1, ?_, by omega, by omega, .inr ⟨Q, rfl, h⟩⟩
-      show (Q.toUInt64 ||| 1).toNat = _
-      rw [UInt64.toNat_or, e]; rfl
-  show Rounds (pack (UnpackedFloat.mul Format.binary64 (pack (UnpackedFloat.ofNat Format.binary64
-    (if rest then Q.toUInt64 ||| 1 else Q.toUInt64).toNat)).unpack _)) _ _
-  rw [hN]
-  obtain ⟨M, h3, h4⟩ := rounds_nat hN' hA
+  obtain ⟨M, h3, h4⟩ := h
+  have hNl := w.toNat_lt
+  generalize w.toNat = N at *
   have hl : N.log2 < 64 := log2_lt hNl (by decide)
   have ht : -52 ≤ target N 0 := by unfold target; omega
   have ht' : target N 0 ≤ 11 := by unfold target; omega
@@ -673,6 +665,70 @@ theorem rounds_scaled {Q : Nat} {rest : Bool} {k : Int} {A : Rat} (hQ : 0 < Q) (
     rw [e1] at h6
     rw [h6.self hb] at h7
     exact ⟨M, _, hR, h7⟩
+
+/-- `Q · 2^(-k)`, where with `rest` the number `Q` stands for an `A` between `Q` and `Q + 1`. -/
+theorem rounds_scaled {Q : Nat} {rest : Bool} {k : Int} {A : Rat} (hQ : 0 < Q) (hQ' : Q < 2 ^ 64) (h1 : -900 ≤ k)
+    (h2 : k ≤ 900) (h : rest = false ∧ A = Q ∨ rest = true ∧ 2 ^ 62 ≤ Q ∧ (Q : Rat) < A ∧ A < Q + 1) :
+    Rounds (JsonNumber.scaled Q rest k).toModel .positive (A * 2 ^ (-k)) := by
+  have e : Q.toUInt64.toNat = Q := UInt64.toNat_ofNat_of_lt' hQ'
+  have e1 := or_one Q
+  have e2 : (Q.toUInt64 ||| 1).toNat = Q ||| 1 := by rw [UInt64.toNat_or, e]; rfl
+  unfold JsonNumber.scaled
+  rcases h with ⟨rfl, h⟩ | ⟨rfl, h⟩
+  · refine rounds_product h1 h2 ?_
+    show ∃ M, Rounded A M (target Q.toUInt64.toNat 0) ∧
+      Encodes (pack (.ofNat _ Q.toUInt64.toNat)) _ (_ * 2 ^ target Q.toUInt64.toNat 0)
+    rw [e]; exact rounds_nat (by omega) (.inl h)
+  · refine rounds_product h1 h2 ?_
+    show ∃ M, Rounded A M (target (Q.toUInt64 ||| 1).toNat 0) ∧
+      Encodes (pack (.ofNat _ (Q.toUInt64 ||| 1).toNat)) _ (_ * 2 ^ target (Q.toUInt64 ||| 1).toNat 0)
+    rw [e2]; exact rounds_nat (by omega) (.inr ⟨Q, rfl, h⟩)
+
+/-- Two numbers between the same neighbouring multiples of 2^9 are rounded to the same float, if they have 63 or 64 binary digits:
+then the numbers at which rounding changes are multiples of 2^9. -/
+theorem Rounded.near {N M j : Nat} {A : Rat} {t : Int} (h : Rounded N M t) (ht : 10 ≤ t) (h1 : 512 * j < N)
+    (h2 : N < 512 * (j + 1)) (h3 : ((512 * j : Nat) : Rat) < A) (h4 : A < (512 * (j + 1) : Nat)) : Rounded A M t := by
+  obtain ⟨n, rfl⟩ : ∃ n : Nat, t = ((n + 10 : Nat) : Int) := ⟨(t - 10).toNat, by omega⟩
+  have hp := two_pow_pos n
+  have e : (2 : Rat) ^ ((n + 10 : Nat) : Int) = 1024 * 2 ^ n := by
+    rw [Rat.zpow_natCast, two_pow_add, Rat.mul_comm, show (2 : Rat) ^ 10 = 1024 by decide +kernel]
+  -- multiples of 2^9 compare with `A` as with `N`
+  have cast : ∀ b : Int, ((512 * (b * (2 ^ n : Nat)) : Int) : Rat) = b * 512 * 2 ^ n := fun b => by
+    rw [Rat.intCast_mul, Rat.intCast_mul, Rat.intCast_natCast, natCast_two_pow, show ((512 : Int) : Rat) = 512 from rfl]; grind
+  have lo : ∀ b : Int, (b * 512 * 2 ^ n : Rat) ≤ N → (b * 512 * 2 ^ n : Rat) < A := fun b hb => by
+    rw [← cast] at hb ⊢
+    rw [← Rat.intCast_natCast, Rat.intCast_le_intCast] at hb
+    refine Std.lt_of_le_of_lt ?_ h3
+    rw [← Rat.intCast_natCast, Rat.intCast_le_intCast]; omega
+  have hi : ∀ b : Int, (N : Rat) ≤ b * 512 * 2 ^ n → A < (b * 512 * 2 ^ n : Rat) := fun b hb => by
+    rw [← cast] at hb ⊢
+    rw [← Rat.intCast_natCast, Rat.intCast_le_intCast] at hb
+    refine Std.lt_of_lt_of_le h4 ?_
+    rw [← Rat.intCast_natCast, Rat.intCast_le_intCast]; omega
+  obtain ⟨y, hy, hy0, hy1, hy2, hE, hn1, hn2, -⟩ := h
+  have hy2 := hy2.resolve_right (by omega)
+  have hc : (0 : Rat) < 1024 * 2 ^ n := by grind
+  have i1 : (1 : Rat) = ((1 : Int) : Rat) := rfl
+  have l1 := lo (2 * M - 1)
+  have l2 := hi (2 * M + 1)
+  have l3 := lo (2 ^ 53)
+  have l4 := hi (2 ^ 54)
+  rw [Rat.intCast_sub, Rat.intCast_mul, Rat.intCast_natCast, show ((2 : Int) : Rat) = 2 from rfl, ← i1] at l1
+  rw [Rat.intCast_add, Rat.intCast_mul, Rat.intCast_natCast, show ((2 : Int) : Rat) = 2 from rfl, ← i1] at l2
+  rw [show (((2 ^ 53 : Int)) : Rat) = 2 * 2 ^ 52 by decide +kernel] at l3
+  rw [show (((2 ^ 54 : Int)) : Rat) = 2 * 2 ^ 53 by decide +kernel] at l4
+  rw [e] at hy
+  have hA : A / (1024 * 2 ^ n) * (1024 * 2 ^ n) = A := by grind
+  generalize A / (1024 * 2 ^ n) = z at hA
+  have p1 := (mul_le_mul_iff hc).2 hn1
+  have p2 := (mul_le_mul_iff hc).2 hn2
+  have p3 := (mul_le_mul_iff hc).2 hy2
+  have p4 := (mul_le_mul_iff hc).2 (Rat.le_of_lt hy1)
+  have q1 : (M : Rat) - 1 / 2 < z := by rw [← Rat.mul_lt_mul_right hc]; grind
+  have q2 : z < M + 1 / 2 := by rw [← Rat.mul_lt_mul_right hc]; grind
+  have q3 : 2 ^ 52 < z := by rw [← Rat.mul_lt_mul_right hc]; grind
+  have q4 : z < 2 ^ 53 := by rw [← Rat.mul_lt_mul_right hc]; grind
+  exact ⟨z, by rw [e, hA], by grind, q4, .inl (Rat.le_of_lt q3), hE, Rat.le_of_lt q1, Rat.le_of_lt q2, by grind⟩
 
 /-! ## Powers of ten -/
 
@@ -1183,20 +1239,168 @@ open JsonSpec Internal Float.Model Float.Model.UnpackedFloat
   | .finite s m e _ => some ((s.apply m : Int) * (2 : Rat) ^ e)
   | .infinity _ | .notANumber => none
 
+/-- The table: the word is `10^(i - 250)`, scaled by a power of two to 64 binary digits and rounded down. -/
+theorem powerWord_spec {i : Nat} (hi : i ≤ 500) :
+    ∃ e : Int, ((JsonNumber.powerExponent i : Nat) : Int) = 961 + e ∧ -833 ≤ e ∧ e ≤ 832 ∧
+    (JsonNumber.powerWord i).toNat < 2 ^ 64 ∧ 2 ^ 63 ≤ (JsonNumber.powerWord i).toNat ∧
+    ((JsonNumber.powerWord i).toNat : Rat) ≤ 10 ^ ((i : Int) - 250) * 2 ^ (63 - e) ∧
+    (10 : Rat) ^ ((i : Int) - 250) * 2 ^ (63 - e) < (JsonNumber.powerWord i).toNat + 1 := by
+  generalize hn : i - 250 + (250 - i) = n
+  have hp := log2_ten_pow (n := n) (by omega)
+  have hp0 : 0 < 10 ^ n := Nat.pow_pos (by decide)
+  have p1 := Nat.log2_self_le (n := 10 ^ n) (by omega)
+  have p2 := Nat.lt_log2_self (n := 10 ^ n)
+  have hP := ten_pow_pos n
+  have eP := natCast_ten_pow n
+  -- what division gives, for the quotient `t` of `a` and `b`
+  have key : ∀ {a b : Nat} {v : Rat}, 0 < b → b * 2 ^ 63 ≤ a → a < b * 2 ^ 64 → v * b = a →
+      (a / b).toUInt64.toNat < 2 ^ 64 ∧ 2 ^ 63 ≤ (a / b).toUInt64.toNat ∧ ((a / b).toUInt64.toNat : Rat) ≤ v ∧
+        v < (a / b).toUInt64.toNat + 1 := fun {a b v} hb h1 h2 h3 => by
+    have h4 : a / b < 2 ^ 64 := by rw [Nat.div_lt_iff_lt_mul hb, Nat.mul_comm]; exact h2
+    rw [UInt64.toNat_ofNat_of_lt' h4]
+    have hB : (0 : Rat) < b := natCast_lt.2 hb
+    refine ⟨h4, (Nat.le_div_iff_mul_le hb).2 (by rwa [Nat.mul_comm]), ?_, ?_⟩
+    · rw [← mul_le_mul_iff hB, h3, ← Rat.natCast_mul]; exact natCast_le.2 (Nat.div_mul_le_self a b)
+    · rw [← Rat.mul_lt_mul_right hB, h3, show ((a / b : Nat) : Rat) + 1 = (a / b + 1 : Nat) from (Rat.natCast_add ..).symm,
+        ← Rat.natCast_mul]
+      exact natCast_lt.2 ((Nat.div_lt_iff_lt_mul hb).1 (Nat.lt_succ_self _))
+  unfold JsonNumber.powerWord JsonNumber.powerExponent
+  simp only [hn]
+  split
+  · next h =>
+    refine ⟨(10 ^ n).log2, by omega, by omega, by omega, ?_⟩
+    rw [show (i : Int) - 250 = (n : Int) by omega, Rat.zpow_natCast, ← eP, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
+    generalize (10 ^ n).log2 = l at *
+    generalize 10 ^ n = p at *
+    refine key (Nat.two_pow_pos l) ?_ ?_ ?_
+    · exact Nat.mul_le_mul_right _ p1
+    · rw [Nat.pow_succ] at p2; omega
+    · have := two_zpow_add_nat (63 - (l : Int)) l
+      rw [show 63 - (l : Int) + (l : Int) = ((63 : Nat) : Int) by omega, Rat.zpow_natCast] at this
+      rw [Rat.natCast_mul, natCast_two_pow, natCast_two_pow]; grind
+  · next h =>
+    have hlt : 2 ^ (10 ^ n).log2 < 10 ^ n := by
+      refine Nat.lt_of_le_of_ne p1 fun h => ?_
+      have h5 : 5 ∣ 2 ^ (10 ^ n).log2 := by
+        rw [h]; exact Nat.dvd_trans (by decide) (Nat.pow_dvd_pow 10 (show 1 ≤ n by omega))
+      have h6 := (Nat.Coprime.pow_right (10 ^ n).log2 (show Nat.Coprime 5 2 by decide)).eq_one_of_dvd h5
+      omega
+    refine ⟨-((10 ^ n).log2 : Int) - 1, by omega, by omega, by omega, ?_⟩
+    rw [show (i : Int) - 250 = -(n : Int) by omega, ten_zpow_neg, ← eP, Nat.shiftLeft_eq, Nat.one_mul]
+    generalize (10 ^ n).log2 = l at *
+    generalize 10 ^ n = p at *
+    have hQ : (0 : Rat) < p := natCast_lt.2 hp0
+    refine key hp0 ?_ ?_ ?_
+    · rw [Nat.pow_add, Nat.pow_succ 2 63]; rw [Nat.pow_succ] at p2; omega
+    · rw [Nat.pow_add, Nat.mul_comm]; exact Nat.mul_lt_mul_of_pos_right hlt (by decide)
+    · rw [show 63 - (-(l : Int) - 1) = ((64 + l : Nat) : Int) by omega, Rat.zpow_natCast, natCast_two_pow]; grind
+
+/-- The exact number lies from `q` to `q + 2`, where `q` is the upper half of the product of `u` and a word `t` of the table. -/
+theorem product_bounds {u t : Nat} {v : Rat} (hu : u < 2 ^ 64) (h1 : (t : Rat) ≤ v) (h2 : v < t + 1) :
+    ((u * t / 2 ^ 64 : Nat) : Rat) ≤ u * v / 2 ^ 64 ∧ (u : Rat) * v / 2 ^ 64 < (u * t / 2 ^ 64 + 2 : Nat) := by
+  have h64 : (0 : Rat) < 2 ^ 64 := two_pow_pos 64
+  have e64 := natCast_two_pow 64
+  have hu0 : (0 : Rat) ≤ u := natCast_le.2 (Nat.zero_le u)
+  have hd : (u : Rat) * v / 2 ^ 64 * 2 ^ 64 = u * v := by grind
+  have a1 := Rat.mul_le_mul_of_nonneg_left h1 hu0
+  have a2 := Rat.mul_le_mul_of_nonneg_left (Rat.le_of_lt h2) hu0
+  have a3 := natCast_le.2 (Nat.div_mul_le_self (u * t) (2 ^ 64))
+  have a4 : u * t + u < (u * t / 2 ^ 64 + 2) * 2 ^ 64 := by omega
+  have a4 := natCast_lt.2 a4
+  rw [Rat.natCast_mul, Rat.natCast_mul, e64] at a3
+  rw [Rat.natCast_add, Rat.natCast_mul, Rat.natCast_mul, e64] at a4
+  constructor
+  · rw [← mul_le_mul_iff h64, hd]; grind
+  · rw [← Rat.mul_lt_mul_right h64, hd]; grind
+
+/-- One product of words rounds as the exact number. -/
+theorem rounds_wordFloat {c : Nat} {x : Int} (hc : 0 < c) (hc' : c < 2 ^ 64) (hx : x.natAbs ≤ 250) :
+    Rounds (JsonNumber.wordFloat c x).toModel .positive (c * (10 : Rat) ^ x) := by
+  have hl : c.log2 < 64 := log2_lt hc' (by decide)
+  have c1 := Nat.log2_self_le (n := c) (by omega)
+  have c2 := Nat.lt_log2_self (n := c)
+  have ec : c.toUInt64.toNat = c := UInt64.toNat_ofNat_of_lt' hc'
+  obtain ⟨i, hi⟩ : ∃ i, (x + 250).toNat = i := ⟨_, rfl⟩
+  obtain rfl : x = (i : Int) - 250 := by omega
+  unfold JsonNumber.wordFloat
+  simp only [hi, logWord_eq, ec]
+  split
+  · next h0 =>
+    -- the conversion of an integer
+    obtain ⟨M, r1, r2⟩ := rounds_nat (N := c) (by omega) (.inl rfl)
+    refine ⟨M, target c 0, ?_, ?_⟩
+    · rw [h0, Rat.zpow_zero, Rat.mul_one]; exact r1
+    · show Encodes (pack (UnpackedFloat.ofNat Format.binary64 c.toUInt64.toNat)) _ _
+      rw [ec]; exact r2
+  split
+  case isFalse => exact rounds_nearestFloat hc hc' hx
+  next hq =>
+  obtain ⟨e, he, e3, e4, t1, t2, t3, t4⟩ := powerWord_spec (i := i) (by omega)
+  generalize JsonNumber.powerWord i = t at *
+  generalize hk : 62 - (c.log2 : Int) - e = k
+  -- the coefficient, shifted
+  have hs : (63 - c.log2).toUInt64.toNat = 63 - c.log2 := UInt64.toNat_ofNat_of_lt' (show _ < 2 ^ 64 by omega)
+  have hu : (c.toUInt64 <<< (63 - c.log2).toUInt64).toNat = c * 2 ^ (63 - c.log2) := by
+    rw [UInt64.toNat_shiftLeft, hs, ec, Nat.mod_eq_of_lt (show 63 - c.log2 < 64 by omega), Nat.shiftLeft_eq,
+      Nat.mod_eq_of_lt]
+    calc c * 2 ^ (63 - c.log2) < 2 ^ (c.log2 + 1) * 2 ^ (63 - c.log2) := Nat.mul_lt_mul_of_pos_right c2 (Nat.two_pow_pos _)
+      _ = 2 ^ 64 := by rw [← Nat.pow_add, show c.log2 + 1 + (63 - c.log2) = 64 by omega]
+  have hu1 := (c.toUInt64 <<< (63 - c.log2).toUInt64).toNat_lt
+  have hu2 : 2 ^ 63 ≤ (c.toUInt64 <<< (63 - c.log2).toUInt64).toNat := by
+    rw [hu]
+    calc 2 ^ 63 = 2 ^ c.log2 * 2 ^ (63 - c.log2) := by rw [← Nat.pow_add, show c.log2 + (63 - c.log2) = 63 by omega]
+      _ ≤ _ := Nat.mul_le_mul_right _ c1
+  generalize c.toUInt64 <<< (63 - c.log2).toUInt64 = u at *
+  have hQ := mulHigh_eq u t
+  obtain ⟨b1, b2⟩ := product_bounds hu1 t3 t4
+  have lo : 2 ^ 62 ≤ u.toNat * t.toNat / 2 ^ 64 := by
+    rw [Nat.le_div_iff_mul_le (by decide)]
+    exact Nat.le_trans (by decide) (Nat.mul_le_mul hu2 t2)
+  rw [← hQ] at b1 b2 lo
+  generalize mulHigh u t = q at *
+  -- `q`, `q ||| 1` and the exact number lie between two neighbouring multiples of 2^9
+  have hq : 2 ≤ (q.toNat + 1) % 512 := by
+    have h := UInt64.le_iff_toNat_le.1 hq
+    rw [UInt64.toNat_and, UInt64.toNat_add] at h
+    have e5 := Nat.and_two_pow_sub_one_eq_mod ((q.toNat + 1) % 2 ^ 64) 9
+    have h : 2 ≤ ((q.toNat + 1) % 2 ^ 64) &&& (2 ^ 9 - 1) := h
+    rw [e5] at h
+    omega
+  have ho : (q ||| 1).toNat = 2 * (q.toNat / 2) + 1 := by rw [← or_one]; exact UInt64.toNat_or q 1
+  have hA : (c : Rat) * 10 ^ ((i : Int) - 250) = u.toNat * (10 ^ ((i : Int) - 250) * 2 ^ (63 - e)) / 2 ^ 64 * 2 ^ (-k) := by
+    have h2 : (2 : Rat) ^ (63 - c.log2 : Nat) * (2 ^ (63 - e) * 2 ^ (-k)) = 2 ^ 64 := by
+      rw [← Rat.zpow_natCast, ← Rat.zpow_natCast, ← Rat.zpow_add (by decide), ← Rat.zpow_add (by decide),
+        show ((63 - c.log2 : Nat) : Int) + (63 - e + -k) = ((64 : Nat) : Int) by omega]
+    have h3 := two_pow_pos 64
+    rw [hu, Rat.natCast_mul, natCast_two_pow]
+    generalize (2 : Rat) ^ (63 - c.log2 : Nat) = X at *
+    generalize (2 : Rat) ^ (63 - e) = Y at *
+    generalize (2 : Rat) ^ (-k) = Z at *
+    generalize (10 : Rat) ^ ((i : Int) - 250) = T at *
+    have h4 : (c : Rat) * X * (T * Y) / 2 ^ 64 * Z = c * T * (X * (Y * Z)) / 2 ^ 64 := by grind
+    rw [h4, h2]; grind
+  rw [hA, show JsonNumber.powerExponent i + c.log2 = (1023 - k).toNat by omega]
+  refine rounds_product (by omega) (by omega) ?_
+  have hN : (q ||| 1).toNat ≠ 0 := by omega
+  obtain ⟨M, r1, r2⟩ := rounds_nat hN (.inl rfl)
+  have hlog : 62 ≤ (q ||| 1).toNat.log2 := (Nat.le_log2 hN).2 (by omega)
+  exact ⟨M, r1.near (j := (q.toNat + 1) / 512) (by unfold target; omega) (by omega) (by omega)
+    (Std.lt_of_lt_of_le (natCast_lt.2 (by omega)) b1) (Std.lt_of_lt_of_le b2 (natCast_le.2 (by omega))), r2⟩
+
 namespace JsonNumber
 
 /-- The float of a coefficient and an exponent, which need not be in lowest terms. -/
 theorem good_floatOf (neg : Bool) {c : Nat} (h : c ≠ 0) (x : Int) :
     Good (floatOf neg c x).toModel (if neg then .negative else .positive) (c * (10 : Rat) ^ x) := by
   have key : Good (if c < 9007199254740992 && x.natAbs ≤ 22 then Float.ofScientific c (decide (x < 0)) x.natAbs
-      else if isWord c && x.natAbs ≤ 250 then nearestFloat c x
+      else if isWord c && x.natAbs ≤ 250 then wordFloat c x
       else anyFloat c x).toModel .positive (c * (10 : Rat) ^ x) := by
     split
     · exact good_ofScientific (by omega) _
     split
     · next hc =>
       simp only [Bool.and_eq_true, decide_eq_true_eq, isWord_iff] at hc
-      exact (rounds_nearestFloat (by omega) (by omega) (by omega)).good
+      exact (rounds_wordFloat (by omega) (by omega) (by omega)).good
     · exact good_anyFloat (by omega) _
   unfold floatOf
   simp only

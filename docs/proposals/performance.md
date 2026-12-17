@@ -1,16 +1,15 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1 and R1 for `Reader`; their results, and
-what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They were
-written against commit d9cacd1, and their line numbers refer to it.
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader` and P1; their results,
+and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
+were written against commit d9cacd1, and their line numbers refer to it.
 
 **In short.**
 
-* Numbers, the writer, the memory of small values and the rejection of texts are improved, the index has half the size
-  (I1), and texts in pieces are read 2 to 19 times as fast (R1). The two changes to the
-  reservation of memory (M1, M3) were tried and lose more than they gain.
-* What is left for data in memory is mostly allocation, not computation. The large idea that is left is to
-  read floats without large integers (P1), with a large proof.
+* Numbers, the writer, the memory of small values and the rejection of texts are improved, the index has half the size (I1), texts in
+  pieces are read 2 to 19 times as fast (R1), and floats with 16 and more digits two to four times as fast (P1).
+  The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain.
+* What is left for data in memory is mostly allocation, not computation. No large idea is left.
 
 ## Basis, and how far the numbers can be trusted
 
@@ -37,7 +36,8 @@ This table has only what is still slow or large.
 
 | What | Now | Baseline | Cause |
 |---|---|---|---|
-| read typed, canada / records | 65 / 156 MB/s | | floats (P1); allocation; the index |
+| read typed, records | 162 MB/s | | allocation; the index |
+| read typed, floats with exponents beyond ±250 | 0.4 to 1.0 µs each | | large integers; see [P1](#p1-floats-with-one-product-of-words-45) |
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
 | strings with escapes to a tree | 134 MB/s | 132 | byte by byte, checked and copied again (S1) |
 | an object with 80,000 different names, each twice | 101-120 ms | 27-50 | four search trees (N1) |
@@ -90,7 +90,7 @@ Five variants that count the elements first: small containers 5 to 11 % slower, 
 
 The machine goes on from where the indexer failed. A string of 1 MB without its end 19.6 → 1.4 ms, 80,000 records without the last byte
 180 → 23 ms; peak for records 6.2 → 2.3 B/B, for deep nesting 29.7 → 20.0.
-The part for `Reader` is [below](#r1-for-reader-each-piece-read-by-the-indexer).
+The part for `Reader` is [below](#r1-for-reader-each-piece-read-by-the-indexer-43).
 
 ### W1, W2, W3. The writer (#34)
 
@@ -213,7 +213,7 @@ Open: for 100 fields the proofs take 3.4 s (`FromJsonSpec`), 0.9 s (`FromJsonErr
 long as for 50. More than half of the first is a single `obtain`, probably the one that takes a conjunction of 100 parts to pieces. The
 pairs of names are still quadratic: 1 s for 300. Constructors whose arguments have no names are not cut.
 
-### R1 for `Reader`: each piece read by the indexer
+### R1 for `Reader`: each piece read by the indexer (#43)
 
 `go` reads each piece, and its index is thrown away. The machine, with jumps, reads only the token that the end of a piece cuts: its
 beginning at the end of one piece, the rest at the beginning of the next. A number at the end is recognized by the last byte, so `go` did
@@ -264,6 +264,35 @@ nested_100 8.9), but the index then grows with the text: peak for records 4.9 in
 with jumps for everything (`runFrom` in `runPiece`), which is 3 times as fast for twitter, 18 times for plain strings, but slower
 than before for array_flat, nested_100 and small_containers (1.4 to 1.7 times the time).
 
+### P1. Floats with one product of words (#45)
+
+A number with a coefficient from 2^53 to 2^64, as most floats with 16 and more digits have, was read with five operations on large
+integers. Now the coefficient is multiplied by the first 64 binary digits of the power of ten, from a table, and only the upper half of
+the product is used (`wordFloat`). The exact number is less than 2 units above it. If a rounding boundary may lie in between, the former
+way decides: for about one in 250 numbers that are spread evenly, and for every number exactly half-way between two floats. An integer
+below 2^64 is converted as it is. The plan was the method of
+Eisel and Lemire with powers of 128 bits; 64 bits are enough, as the former way is there for the rest.
+
+Medians of 4 rounds with 9 runs each, 8753321 against this change:
+
+| | before | after | times |
+|---|--:|--:|--:|
+| read typed: canada, MB/s | 66 | 278 | 4.2 |
+| read typed: decimals_17 | 64 | 282 | 4.4 |
+| read typed: exponents | 26 | 50 | 1.9 |
+| write an array of floats: decimals_17 / exponents, ms | 30.3 / 489 | 19.1 / 289 | 1.6 / 1.7 |
+| an integer from 2^53 to 2^55, the conversion alone, ns | 8.5 | 3.4 | 2.5 |
+| read typed: records, integers, strings_plain, decimals_1000, integers_20_to_40 | | | 0.98 to 1.02 |
+
+The writer gains because it finds the shortest digits by rounding candidates. In canada the former way is still taken for 1.5 % of the
+numbers with a long coefficient, as they were written from floats and so lie near one.
+Worse: a number exactly half-way between two floats costs 270 instead of 250 ns, as both ways are taken; an array of them is read 6 %
+slower. The proof is about 200 lines. The table is not checked entry by entry: one proof holds for all powers. It takes about 20 KB of memory. It does
+not occur in the logic (`powerWord_fast` is marked `csimp`), since otherwise a user's proof by computation about one float would compute all
+501 entries, which took 7 s and 2.9 GB.
+Open: exponents beyond ±250 (32,215 of the 197,370 numbers in exponents; 0.4 to 1.0 µs each) and coefficients from 2^64 on are read as before, with large
+integers. Beyond ±250 the last multiplication would no longer be exact near the ends of the range.
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
@@ -312,24 +341,11 @@ names. **Proof.** Small to medium: an invariant of a fold, as in `Build.lean` fo
 without repetition. **Measure:** `names_twice`, `colliding_names`. **Depends on:** nothing. It is rare in real data, hence not
 among the first.
 
-### P1. Reading floats without large integers
-
-**Why.** Typed canada: 343 ns a number, of which the index takes 29. Most of it is `nearestFloat`, for coefficients above 2^53,
-with five GMP operations.
-
-**Change.** The method of Eisel and Lemire: the coefficient times a power of ten rounded to 128 bits, from a table, with four
-products of `UInt64`; if the result is too near to a boundary, today's way.
-
-**Gain.** About 250 → 30 ns: canada typed 65 → 130 to 180 MB/s. The same table would make F1 several times as fast again, by the
-methods known as Ryū and Schubfach. **Proof.** Large: bounds for the table (some 600 entries, by evaluation), and that the cut
-product decides. **Could get worse:** the table, 10 KB. Intricate, but the gain is large and other libraries live from it.
-**Measure:** `read-typed` canada, decimals_17. **Depends on:** nothing; the lemma about the interval of F1 would help.
-
 ### P2. Each digit read once
 
 `number` (`Internal/Digits.lean:81`) goes over the digits three times: to the point, back over zeros, and for the value. One loop
 could do all for at most 19 digits. Gain: about 45 → 30 ns a number in a tree, 10 to 20 % on canada and integers. Proof: medium.
-Risk: none. Measure: `read` on the number files. Later, with P1.
+Risk: none. Measure: `read` on the number files.
 
 ### O1. Objects with the names of the one before
 
@@ -369,14 +385,13 @@ By gain for the effort; the first is being worked on. Each line is one pull requ
 
 | | Idea | Gain | Proof | Code |
 |---|---|---|---|---|
-| **1** | P1 floats read | typed floats 2 to 3 times | large | a table |
-| 2 | N1 repeated names | 3 times, rare | small to medium | |
-| 3 | S2, then S1 strings | at most 14 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
-| 4 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
-| 5 | canonical writing, maps | memory at the peak, rare | medium; small | |
-| 6 | O1, T1 | 10 %, or rare; O1 has the risk seen in M3 | medium | |
+| **1** | N1 repeated names | 3 times, rare | small to medium | |
+| 2 | S2, then S1 strings | at most 14 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
+| 3 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
+| 4 | canonical writing, maps | memory at the peak, rare | medium; small | |
+| 5 | O1, T1 | 10 %, or rare; O1 has the risk seen in M3 | medium | |
 
-After number 1 the question is whether users need more speed at all; everything below is small, rare or expensive.
+The question now is whether users need more speed at all; everything here is small, rare or expensive.
 
 ## Ready for quick versions
 
@@ -398,8 +413,8 @@ exactly one definition:
   (`Doc.lean:94`): errors.
 
 For short strings a call costs more than the loop, as measured before, so each needs a limit by length. The product of two 64-bit
-numbers with all 128 bits, for P1, is one instruction in assembly and four products in Lean. The plan above does not depend on any
-of this; it changes what is around these loops, not the loops.
+numbers with all 128 bits, used for floats, is one instruction in assembly and four products in Lean. The plan above does not depend
+on any of this; it changes what is around these loops, not the loops.
 
 ## What I would not do
 
@@ -424,5 +439,3 @@ of this; it changes what is around these loops, not the loops.
    the second kind.
 2. *The gain of O2 and S2 on real records* is small since allocation is the largest part. How many objects the typed reader
    allocates for a record, and whether all are needed, has not been studied.
-3. *P1* is the most intricate idea here. It stays only if typed reading of floats matters to users; the gain is limited to data
-   like canada.

@@ -32,6 +32,8 @@ def words {α : Type} (n : Nat) (f : UInt64 → α) : Array α := Id.run do
 def count : Nat := 1000
 /-- With 16 and 17 digits. -/
 def longFloats : Array Float := words count fun s => (s.toFloat / 9007199254740992.0 - 0.5) * 360
+/-- With 16 and 17 digits, and exponents of ten from about -230 to 230. -/
+def wideFloats : Array Float := words count fun s => Float.scaleB (1 + s.toFloat / 9007199254740992.0) ((s % 1500).toNat - 750)
 def prices : Array Float := words count fun s => (s % 100000).toFloat / 100
 def naturals : Array Nat := words count fun s => (s % 1000000).toNat
 /-- Milliseconds since 1970, or large ids. -/
@@ -74,20 +76,22 @@ def tree (s : String) : Json := match Json.parse s with | .ok j => j | .error _ 
 
 def main : IO UInt32 := do
   let long := toJsonString longFloats
+  let wide := toJsonString wideFloats
   let short := toJsonString prices
   let whole := toJsonString naturals
   let late := toJsonString times
-  -- A coefficient from 2^53 on is still multiplied as a large integer (`nearestFloat`); for these about half. The bound 1800 is close to
-  -- the count. If a new version of Lean changes the count without a loss of time, it may be raised.
+  -- The few floats that one product of words does not decide (`wordFloat`) still take large integers (`nearestFloat`). The bounds are close
+  -- to the counts. If a new version of Lean changes the count without a loss of time, it may be raised.
   let results := [
     -- that the counting works at all
     ← check "powers, for comparison" (3 * count) naturals (fun a => a.foldl (fun s n => s + 10 ^ (n % 8)) 0) (least := count),
-    ← check "write floats with 17 digits" 1800 longFloats fun a => size (toJsonString a),
+    ← check "write floats with 17 digits" 10 longFloats fun a => size (toJsonString a),
     ← check "write floats with two decimals" 0 prices fun a => size (toJsonString a),
     ← check "write natural numbers" 0 naturals fun a => size (toJsonString a),
     ← check "write a tree, 17 digits" 0 (tree long) fun j => size j.write,
     ← check "write a tree, two decimals" 0 (tree short) fun j => size j.write,
-    ← check "read floats with 17 digits" 1800 long (readSize Float),
+    ← check "read floats with 17 digits" 10 long (readSize Float),
+    ← check "read floats of all sizes" 100 wide (readSize Float),
     ← check "read floats with two decimals" 0 short (readSize Float),
     ← check "read natural numbers" 0 whole (readSize Nat),
     ← check "read integers" 0 whole (readSize Int),
