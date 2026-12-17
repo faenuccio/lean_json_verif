@@ -23,3 +23,14 @@ allowImportAll = true
 [[lean_exe]]
 name = "growth"
 root = "Growth"
+
+# `lake exe arithmetic`: whether numbers are read and written without the library for large integers. The linker counts
+# the calls, see `Arithmetic.c`; the path is relative to this directory, so run it here.
+[[lean_exe]]
+name = "arithmetic"
+root = "Arithmetic"
+moreLinkArgs = [
+  "Arithmetic.c",
+  "-Wl,--wrap=lean_nat_pow,--wrap=lean_nat_log2,--wrap=lean_nat_big_add,--wrap=lean_nat_big_sub",
+  "-Wl,--wrap=lean_nat_big_mul,--wrap=lean_nat_big_div,--wrap=lean_nat_big_mod",
+  "-Wl,--wrap=lean_nat_big_shiftl,--wrap=lean_nat_big_shiftr"]

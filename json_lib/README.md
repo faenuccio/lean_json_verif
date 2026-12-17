@@ -636,7 +636,8 @@ the fuzzer.
 
 No theorem says anything about time. `lake test` measures the functions whose time depends on the size of the input,
 for an input and for one four times as long, also for texts that are refused at their end, and fails if the second takes more
-than ten times as long (`Growth.lean`).
+than ten times as long (`Growth.lean`). `lake exe arithmetic` counts the calls of the functions for large integers (GMP) when usual numbers
+are read and written, and fails if there are any that can be avoided (`Arithmetic.lean`); the count does not depend on the machine.
 
 ## Not there yet
 
