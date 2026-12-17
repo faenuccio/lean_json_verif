@@ -183,7 +183,8 @@ Rejected: 4-byte numbers in a `ByteArray` (Lean has no read of 4 bytes there, so
 
 ### D1. Deriving for types with many fields (#42)
 
-Seconds for a file with one type and one `deriving`:
+Seconds that `lean` takes for a file with one type and one `deriving`, start included. The fields are `Nat`, `String`, `Bool` and
+`Option Nat` in turn. The C compiler is not included: for `FromJson` it takes 1.7 s for 50 such fields (before 2.7) and about 5 s for 100.
 
 | fields | 10 | 25 | 50 | 100 | 200 | 300 |
 |---|--:|--:|--:|--:|--:|--:|
@@ -200,12 +201,16 @@ There were two causes.
 * `ToJson`: the kernel checked that the names are distinct by comparing strings, 0.4 ms a pair, three times for a type. Now it compares
   numbers made from the names, once, 0.02 ms a pair. The proofs for a type (`FromJsonSpec`, `FromJsonErrors`, `LawfulJson`) use this too.
 
-Reading is as fast as before (records of 8 to 20 fields the same, of 50 fields 4 % faster). The compiled reader is larger: 8 % for
-10 fields, 14 % for 25, 36 % for 50. `Growth.lean` derives for 100 fields with a limit on what Lean may allocate, which fails if either
-growth comes back.
+For many fields `ToJson` reached `maxRecDepth`, as the terms are as deep as the type has fields. Deriving now raises it by the number of
+fields, inherited ones included.
+
+Reading is as fast as before (records of 8 to 20 fields the same, of 50 fields 4 % faster). The compiled reader is larger, by 1 to
+36 % depending on the types of the fields: for the mixture above two measurements gave 1 and 8 % for 10 fields, 27 and 14 % for 25, 36 %
+for 50; for fields that are all `Nat` 8, 28 and 12 %. `Growth.lean` derives for 100 fields with a limit on what Lean may allocate,
+which fails if either growth comes back.
 
 Open: for 100 fields the proofs take 3.4 s (`FromJsonSpec`), 0.9 s (`FromJsonErrors`) and 5.8 s (`LawfulJson`), the first 9 times as
-long as for 50. More than half of that is a single `obtain`, probably the one that takes a conjunction of 100 parts to pieces. The
+long as for 50. More than half of the first is a single `obtain`, probably the one that takes a conjunction of 100 parts to pieces. The
 pairs of names are still quadratic: 1 s for 300. Constructors whose arguments have no names are not cut.
 
 ## The ideas
