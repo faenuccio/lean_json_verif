@@ -466,7 +466,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 `canonical?`, `treeOptions`, `parts`, `leanOf`, `leanParts`, `ofParts`, `writeFast`,
 `appendToFast`, `writeToFast`, `writeCanonicalFast`. `Names`: `empty`, `absent`, `distinctPairs`, `distinctFrom`, `distinctKeys`, `hashOf`, `ofKeysLike?`.
 `JsonNumber`: `anyFloat`, `compareAbs`, `compareScaled`, `cutFloat`, `floatOf`, `limited`, `makeSlow`, `nearestFloat`, `scaled`, `signed`, `stripOne`, `stripPowers`,
-`toIntOfBits?`, `toNatOfBits?`, `Leading`, `leading`, `leadingBig`, `leadingOf`, `ofBinary`, `ofDigits?`, `ofNat`, `ofNatFast`,
+`powerExponent`, `powerExponents`, `powerWord`, `powerWords`, `wordFloat`, `toIntOfBits?`, `toNatOfBits?`, `Leading`, `leading`, `leadingBig`, `leadingOf`, `ofBinary`, `ofDigits?`, `ofNat`, `ofNatFast`,
 `ofInt64`, `ofInt64Fast`, `toInt64Fast?`. `Layout.space`, and the functions `describe…`, whose texts may change.
 
 ## Modules
