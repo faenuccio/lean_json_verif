@@ -47,6 +47,13 @@ structure Walk where
   parts. -/
   fns? : Option (Goal → Expr)
 
+/-- The list of these names, and the proof that they are distinct: one theorem for each list, which the kernel checks once. -/
+def distinctList (names : Array String) : MetaM (Expr × Expr) := do
+  let list ← mkListLit (mkConst ``String) (names.map mkStrLit).toList
+  let chars ← names.mapM fun s => mkListLit (mkConst ``Char) (s.toList.map toExpr)
+  let chars ← mkListLit (mkApp (mkConst ``List [0]) (mkConst ``Char)) chars.toList
+  return (list, ← mkAuxTheorem (← mkAppM ``List.Nodup #[list]) (mkApp2 (mkConst ``nodup_names) chars (← mkEqRefl (toExpr true))))
+
 namespace Walk
 
 /-- A name as `appendMember` takes it. -/
@@ -253,9 +260,8 @@ partial def object_ (w : Walk) (g : Goal) (ms : Array Member) : MetaM Expr := do
       let x ← value w g (← inferType m.val) m.val m.smaller
       if g == .tree then mkAppM ``some #[x]
       else if g == .treeEq then mkAppM ``congrArg #[mkApp (mkConst ``some [0]) json, x] else pure x
-  let names ← mkListLit str (ms.map (mkStrLit ·.json)).toList
+  let (names, nodup) ← distinctList (ms.map (·.json))
   let list (xs : Array Expr) : MetaM Expr := mkListLit optJson xs.toList
-  let nodup ← mkDecideProof (← mkAppM ``List.Nodup #[names])
   -- whether nothing stands before the member `i`
   let mut firsts := #[toExpr true]
   for m in ms do
@@ -334,8 +340,7 @@ partial def constructor_ (w : Walk) (g : Goal) (c : Ctor) (xs : Array Expr) (h :
       if xs.size = 1 then value w g c.types[0]! xs[0]! (h xs[0]!)
       else items w g ((c.types.zip xs).map fun (t, x) => (t, x, h x))
   -- an object with one member, whose value is `inner`
-  let names ← mkListLit str [mkStrLit c.json]
-  let nodup ← mkDecideProof (← mkAppM ``List.Nodup #[names])
+  let (names, nodup) ← distinctList #[c.json]
   let list (t : Expr) : MetaM Expr := do mkListLit optJson [← mkAppM ``some #[t]]
   let nil := mkApp (mkConst ``List.nil [0])
   match g with
@@ -470,13 +475,6 @@ def mkToJson (T inst : Name) : TermElabM (Array Command) := do
   let instCmd ← `(instance $(mkIdent inst):ident $bs:bracketedBinder* : ToJson $type := ⟨$tree, $app, $appEq⟩)
   return #[def1, def2, thm, instCmd]
 
-/-- A theorem about the parts of such a type has to be private too. -/
-def hasPrivatePart (env : Environment) (info : InductiveVal) : Bool :=
-  let T := info.name
-  info.ctors.any isPrivateName || (isStructure env T &&
-    (getStructureFieldsFlattened env T (includeSubobjectFields := false)).any fun f =>
-      (findField? env T f).any fun S => ((getProjFnForField? env S f).any isPrivateName))
-
 /-- What the tree is, with `toJson` for the parts. Private if parts of the type are. -/
 def mkToJsonEq (T inst : Name) : TermElabM (Array Command) := do
   let info ← checkInductive T
@@ -512,12 +510,20 @@ def mkToJsonEq (T inst : Name) : TermElabM (Array Command) := do
 def toJsonHandler (names : Array Name) : CommandElabM Bool := do
   unless ← names.allM isInductive do return false
   withoutExposeFromCtorsAll names do
-    for T in names do
+    for T in names do reporting do
       let inst := (← liftTermElabM (mkContext ``ToJson "toJson" T)).instName
-      for cmds in [mkToJson, mkToJsonEq] do
-        for cmd in ← liftTermElabM (withoutExporting (cmds T inst)) do
-          -- what follows an error would only repeat it
-          unless (← get).messages.unreported.any (·.severity matches .error) do elabCommand cmd
+      let errors ← errorCount
+      -- The terms are as deep as the type has parts, inherited fields included. The usual limit, 512, is reached with about 250.
+      let env ← getEnv
+      let parts ← if isStructure env T then pure (getStructureFieldsFlattened env T (includeSubobjectFields := false)).size
+        else liftTermElabM do
+          (← getConstInfoInduct T).ctors.foldlM (init := 0) fun n c => return n + (← getConstInfoCtor c).numFields
+      let raise (o : Options) := if maxRecDepth.get o = 0 then o else maxRecDepth.set o (maxRecDepth.get o + 6 * parts)
+      withScope (fun s => { s with opts := raise s.opts }) do
+        for cmds in [mkToJson, mkToJsonEq] do
+          for cmd in ← liftTermElabM (withoutExporting (cmds T inst)) do
+            -- what follows an error would only repeat it
+            if (← errorCount) = errors then elabCommand cmd
   return true
 
 initialize registerDerivingHandler ``ToJson toJsonHandler

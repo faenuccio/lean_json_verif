@@ -22,7 +22,7 @@ give the name of a field to which its parents give different names.
 Not derived, with an error that says so: types defined by mutual recursion, families of types, types with proofs or with a part
 whose type depends on another part, types outside `Type`, and types with a default that a tactic finds, `a : Nat := by …`.
 
-The generated definition contains the term `jsonReader% n`, which is elaborated here; its parts are in `Fields.lean`.
+The generated definition contains the term `jsonReader% n in f`, which is elaborated here; its parts are in `Fields.lean`.
 -/
 module
 
@@ -255,16 +255,50 @@ def orMissing (type : Expr) (d : Option Expr) : MetaM Expr :=
 
 /-! ## The reader -/
 
-/-- Read the fields of the object `n` and go on with their values. `dflt i xs`: the default of the field `i`. -/
+/-! A reader of many fields is cut into several functions. Each reads `partSize` fields and calls the next one, with the values so
+far. In a single function the rest of the fields stands inside each field, and the compiler goes through that rest again for each
+of them: the time grows by a factor of 5 to 7 for twice the fields. -/
+
+def partSize : Nat := 8
+
+/-- The function that reads the fields from `i` on of the constructor `c`; `fn` is the whole reader. The constructor is given by its
+number, since its name may be empty. -/
+def partName (fn c : Name) (i : Nat) : MetaM Name :=
+  return fn ++ .mkSimple s!"ctor{(← getConstInfoCtor c).cidx}" ++ .mkSimple s!"from{i}"
+
+/-- The field at which a part of a reader begins, with the entries `s` and the values `xs` of the fields before. -/
+structure Start where
+  i : Nat
+  s : Expr
+  xs : Array Expr
+
+/-- The call of a part of a reader. Parameters and instances are found from the type `result`. -/
+def callPart (part : Name) (d result : Expr) (args : Array Expr) : MetaM Expr := do
+  let f ← mkConstWithFreshMVarLevels part
+  let (ms, kinds, type) ← forallMetaTelescope (← inferType f)
+  let mut args := args.toList
+  for m in ms, kind in kinds do
+    if let (true, a :: rest) := (kind.isExplicit, args) then
+      m.mvarId!.assign a
+      args := rest
+  unless args.isEmpty && (← isDefEq type (mkApp2 (mkConst ``Doc.Decode [0]) d result)) do throwError "`{part}` does not fit"
+  for m in ms, kind in kinds do
+    if kind.isInstImplicit then m.mvarId!.assign (← synthInstance (← instantiateMVars (← inferType m)))
+  instantiateMVars (mkAppN f ms)
+
+/-- Read the fields of the object `n` and go on with their values. `dflt i xs`: the default of the field `i`. `part? i`: the
+function that reads from the field `i` on, if there is one. With `start?` this is itself the body of such a function. -/
 partial def readFields (d n result : Expr) (strict : Bool) (fields : Array (Field × Expr))
-    (dflt : Field → Array Expr → MetaM (Option Expr)) (k : Array Expr → MetaM Expr) : MetaM Expr := do
+    (dflt : Field → Array Expr → MetaM (Option Expr)) (k : Array Expr → MetaM Expr) (part? : Nat → MetaM (Option Name))
+    (start? : Option Start) : MetaM Expr := do
   let names ← strings (fields.map (·.1.json))
   let unknown ← if strict then mkAppM ``some #[mkConst ``DecodeError.Kind.unknownField]
     else mkAppOptM ``none #[← mkArrow (mkConst ``String) (mkConst ``DecodeError.Kind)]
   let nat := Lean.mkConst ``Nat
-  let rest ← withLocalDeclD `s (← mkAppM ``Array #[nat]) fun s => do
+  let rest (first : Nat) (s : Expr) (xs : Array Expr) : MetaM Expr := do
     let rec go (i : Nat) (xs : Array Expr) : MetaM Expr := do
       if h : i < fields.size then
+        if i > first then if let some part ← part? i then return ← callPart part d result (#[n, s] ++ xs)
         let (f, t) := fields[i]
         let p := mkApp4 (mkConst ``Array.getD [0]) nat s (mkNatLit i) (mkNatLit 0)
         let inst ← synthInstance (← mkAppM ``FromJson #[t])
@@ -272,12 +306,15 @@ partial def readFields (d n result : Expr) (strict : Bool) (fields : Array (Fiel
         withLocalDeclD f.name.eraseMacroScopes t fun x => do
           return mkAppN (mkConst ``Doc.Decode.andThen) #[d, t, result, r, ← mkLambdaFVars #[x] (← go (i + 1) (xs.push x))]
       else return mkAppN (mkConst ``Doc.Decode.done) #[d, result, ← k xs]
-    mkLambdaFVars #[s] (← go 0 #[])
+    go first xs
+  if let some b := start? then return ← rest b.i b.s b.xs
+  let rest ← withLocalDeclD `s (← mkAppM ``Array #[nat]) fun s => do mkLambdaFVars #[s] (← rest 0 s #[])
   return mkAppN (mkConst ``Doc.Decode.andThen)
     #[d, ← mkAppM ``Array #[nat], result, mkAppN (mkConst ``Doc.Node.entries) #[d, n, names, unknown], rest]
 
 /-- Read the arguments of a constructor from the node `m`. -/
-partial def readCtor (d m result : Expr) (strict : Bool) (c : Ctor) : MetaM Expr := do
+partial def readCtor (d m result : Expr) (strict : Bool) (c : Ctor) (part? : Name → Nat → MetaM (Option Name))
+    (start? : Option Start := none) : MetaM Expr := do
   let .const _ us := result.getAppFn | unreachable!
   let done (xs : Array Expr) : MetaM Expr := return mkAppN (mkAppN (mkConst c.name us) result.getAppArgs) xs
   let read (t n : Expr) : MetaM Expr := do
@@ -285,6 +322,7 @@ partial def readCtor (d m result : Expr) (strict : Bool) (c : Ctor) : MetaM Expr
   if c.types.isEmpty then return mkAppN (mkConst ``Doc.Decode.done) #[d, result, ← done #[]]
   if let some fs := c.fields? then
     return ← readFields d m result strict (fs.zip c.types) (fun f xs => return f.default?.map (·.beta xs)) done
+      (part? c.name) start?
   let rec go (i : Nat) (nodes : Nat → Expr) (xs : Array Expr) : MetaM Expr := do
     if h : i < c.types.size then
       let t := c.types[i]
@@ -300,22 +338,27 @@ partial def readCtor (d m result : Expr) (strict : Bool) (c : Ctor) : MetaM Expr
   return mkAppN (mkConst ``Doc.Decode.andThen)
     #[d, nodes, result, mkAppN (mkConst ``Doc.Node.items) #[d, m, mkNatLit c.types.size], rest]
 
-/-- The body of a reader, of the type `d.Decode T`, for the node `n`. -/
-def mkReader (d n result : Expr) : MetaM Expr := do
+/-- The body of a reader, of the type `d.Decode T`, for the node `n`; with `start?` of the part that begins there, for the
+constructor given. -/
+def mkReader (d n result : Expr) (part? : Name → Nat → MetaM (Option Name)) (start? : Option (Name × Start)) : MetaM Expr := do
   let .const T _ := result.getAppFn | throwError "not an inductive type{indentExpr result}"
   let strict ← isStrict T
   if isStructure (← getEnv) T then
     let fields ← structureFields result
     let look (xs : Array Expr) (n : Name) := (fields.findIdx? (·.1.name == n)).bind (xs[·]?)
-    readFields d n result strict fields (fun f xs => default? result f.name (look xs)) fun xs => mkStructure result (look xs)
+    readFields d n result strict fields (fun f xs => default? result f.name (look xs)) (fun xs => mkStructure result (look xs))
+      (part? (getStructureCtor (← getEnv) T).name) (start?.map (·.2))
+  else if let some (c, start) := start? then
+    let some c := (← constructors result).find? (·.name == c) | throwError "no constructor `{c}`"
+    readCtor d n result strict c part? start
   else
     let (plain, tagged) := split (← constructors result)
     let all := plain ++ tagged
     let node := mkApp (mkConst ``Doc.Node) d
     let rest ← withLocalDeclD `i (mkConst ``Nat) fun i => withLocalDeclD `m node fun m => do
-      let last ← readCtor d m result strict all.back!
+      let last ← readCtor d m result strict all.back! part?
       let body ← (Array.range (all.size - 1)).foldrM (init := last) fun j e => do
-        mkAppM ``ite #[← mkEq i (mkNatLit j), ← readCtor d m result strict all[j]!, e]
+        mkAppM ``ite #[← mkEq i (mkNatLit j), ← readCtor d m result strict all[j]! part?, e]
       let body ← mkLambdaFVars #[i, m] body
       withLocalDeclD `v (← mkAppM ``Prod #[mkConst ``Nat, node]) fun v => do
         mkLambdaFVars #[v] (body.beta #[← mkAppM ``Prod.fst #[v], ← mkAppM ``Prod.snd #[v]])
@@ -323,15 +366,40 @@ def mkReader (d n result : Expr) : MetaM Expr := do
     return mkAppN (mkConst ``Doc.Decode.andThen) #[d, ← mkAppM ``Prod #[mkConst ``Nat, node], result,
       mkAppN (mkConst ``Doc.Node.variant) #[d, n, ← names plain, ← names tagged], rest]
 
-/-- The reader for the type that is expected, see `JsonLib.Deriving`. -/
-syntax (name := jsonReader) "jsonReader% " term:max : term
+/-- The types of the fields of each constructor whose arguments are read as fields. -/
+def fieldTypes (type : Expr) : MetaM (Array (Name × Array Expr)) := do
+  let env ← getEnv
+  let T := type.getAppFn.constName!
+  if isStructure env T then return #[((getStructureCtor env T).name, (← structureFields type).map (·.2))]
+  return (← constructors type).filterMap fun c => c.fields?.map fun _ => (c.name, c.types)
+
+/-- `jsonRest% (d.Decode T) c i`: the type of a function from the first `i` fields of the constructor `c` to `d.Decode T`. -/
+syntax (name := jsonRest) "jsonRest% " term:max ident num : term
+
+@[term_elab jsonRest] def elabJsonRest : TermElab := fun stx _ => do
+  let type ← instantiateMVars (← elabType stx[1])
+  let_expr Doc.Decode _ α := type | throwError "not the type of a reader{indentExpr type}"
+  let all ← withoutExporting (fieldTypes (← whnfR α))
+  let some (_, types) := all.find? (·.1 == stx[2].getId) | throwError "no constructor `{stx[2]}`"
+  (types.extract 0 stx[3].isNatLit?.get!).foldrM (init := type) fun t e => mkArrow t e
+
+/-- The reader for the type that is expected, see `JsonLib.Deriving`. `in f`: it is the function `f` and calls its parts.
+`from c i s`: the part that reads the fields of the constructor `c` from `i` on, of the type `jsonRest% _ c i`, with the entries `s`. -/
+syntax (name := jsonReader) "jsonReader% " term:max (" in " ident (" from " ident num ident)?)? : term
 
 @[term_elab jsonReader] def elabJsonReader : TermElab := fun stx expected? => do
   let some expected := expected? | throwError "the type must be known"
-  let expected ← instantiateMVars expected
-  let_expr Doc.Decode d α := expected | throwError "not the type of a reader{indentExpr expected}"
-  let n ← elabTermEnsuringType stx[1] (mkApp (mkConst ``Doc.Node) d)
-  mkReader d (← instantiateMVars n) (← whnfR α)
+  -- `from c i s`, or nothing
+  let start := stx[2][2]
+  let first := start[2].isNatLit?.getD 0
+  forallBoundedTelescope (← instantiateMVars expected) first fun xs expected => do
+    let_expr Doc.Decode d α := expected | throwError "not the type of a reader{indentExpr expected}"
+    let n ← elabTermEnsuringType stx[1] (mkApp (mkConst ``Doc.Node) d)
+    let part? (c : Name) (i : Nat) : MetaM (Option Name) := do
+      if stx[2].isNone || i = 0 || i % partSize != 0 then return none
+      some <$> resolveGlobalConstNoOverload (mkIdent (← partName stx[2][1].getId c i))
+    let start? ← if start.isNone then pure none else do pure (some (start[1].getId, ⟨first, ← elabTerm start[3] none, xs⟩))
+    mkLambdaFVars xs (← mkReader d (← instantiateMVars n) (← whnfR α) part? start?)
 
 /-! ## The handler -/
 
@@ -341,29 +409,74 @@ def checkInductive (T : Name) : MetaM InductiveVal := do
   if info.numIndices > 0 then throwError "cannot derive for `{T}`: it is a family of types"
   return info
 
-def mkFromJson (T : Name) : TermElabM (Array Command) := do
+/-- A definition or theorem about the parts of such a type has to be private too. -/
+def hasPrivatePart (env : Environment) (info : InductiveVal) : Bool :=
+  let T := info.name
+  info.ctors.any isPrivateName || (isStructure env T &&
+    (getStructureFieldsFlattened env T (includeSubobjectFields := false)).any fun f =>
+      (findField? env T f).any fun S => ((getProjFnForField? env S f).any isPrivateName))
+
+/-- The definitions and the instance. `cut`: with separate functions for the parts of a reader of many fields. -/
+def mkFromJson (T : Name) (cut : Bool) : TermElabM (Array Command) := do
   let info ← checkInductive T
   let ctx ← mkContext ``FromJson "read" T
   let header ← mkHeader ``FromJson 0 info
   let fn := mkIdent ctx.auxFunNames[0]!
-  let def_ ← if ← isRecursive T then
+  let recursive ← isRecursive T
+  let hidden := hasPrivatePart (← getEnv) info
+  let sizes ← if !cut then pure #[] else forallTelescope info.type fun ps _ =>
+    return (← fieldTypes (mkAppN (Lean.mkConst T (info.levelParams.map mkLevelParam)) ps)).map fun (c, types) => (c, types.size)
+  let self ← if recursive then pure #[← `(bracketedBinder| [FromJson $header.targetType])] else pure #[]
+  let parts ← sizes.flatMapM fun (c, size) =>
+    -- the last part first, as each calls the next one
+    (Array.range ((size - 1) / partSize)).reverse.mapM fun j => do
+      let i := (j + 1) * partSize
+      let name := mkIdent (← partName fn.getId c i)
+      let bs := header.binders ++ self ++ #[← `(bracketedBinder| {d : Doc}), ← `(bracketedBinder| (n : Doc.Node d)),
+        ← `(bracketedBinder| (s : Array Nat))]
+      let type ← `(jsonRest% (Doc.Decode d $header.targetType) $(mkIdent c) $(quote i))
+      let body ← `(jsonReader% n in $fn from $(mkIdent c) $(quote i) s)
+      if hidden then `(private def $name:ident $bs:bracketedBinder* : $type := $body)
+      else `(def $name:ident $bs:bracketedBinder* : $type := $body)
+  let body ← if cut then `(jsonReader% n in $fn) else `(jsonReader% n)
+  let def_ ← if recursive then
     `(def $fn:ident $header.binders:bracketedBinder* {d : Doc} (n : Doc.Node d) : Doc.Decode d $header.targetType :=
         letI : FromJson $header.targetType := Doc.Decode.inside n fun m h => $fn:ident m
-        jsonReader% n
+        $body
       termination_by n.rest
       decreasing_by all_goals exact h)
   else
     `(def $fn:ident $header.binders:bracketedBinder* {d : Doc} (n : Doc.Node d) : Doc.Decode d $header.targetType :=
-        jsonReader% n)
+        $body)
   let inst ← `(instance $(mkIdent ctx.instName):ident $header.binders:bracketedBinder* : FromJson $header.targetType where
     read := $fn:ident)
-  return #[def_, inst]
+  return parts ++ #[def_, inst]
+
+/-- The number of errors in this command so far. -/
+def errorCount : CommandElabM Nat :=
+  return (← get).messages.reportedPlusUnreported.foldl (fun n m => if m.severity matches .error then n + 1 else n) 0
+
+/-- Report an exception, so that the other types and classes of the command are still derived. -/
+def reporting (act : CommandElabM Unit) : CommandElabM Unit := do
+  try act catch e => if e.isInterrupt then throw e else logException e
 
 def fromJsonHandler (names : Array Name) : CommandElabM Bool := do
   unless ← names.allM isInductive do return false
   withoutExposeFromCtorsAll names do
     for T in names do
-      (← liftTermElabM (mkFromJson T)).forM elabCommand
+      let define (cut : Bool) : CommandElabM Unit := do
+        (← liftTermElabM (withoutExporting (mkFromJson T cut))).forM elabCommand
+      let start ← get
+      let errors ← errorCount
+      -- Not `async`, since errors of the compiler would come after they are counted.
+      let done ← try
+          withScope (fun s => { s with opts := Elab.async.set s.opts false }) (define true)
+          pure ((← errorCount) == errors)
+        catch e => if e.isInterrupt then throw e else pure false
+      -- With an error it is done again in one function, which gives the messages of that function only.
+      unless done do
+        set start
+        reporting (define false)
   return true
 
 initialize registerDerivingHandler ``FromJson fromJsonHandler

@@ -16,8 +16,9 @@ What has a derived reader but no derived proofs: a recursive type inside another
 module
 
 public import JsonLibVerif.Monotone
-public import JsonLib.Deriving
+public import JsonLib.DerivingToJson
 public meta import JsonLib.Deriving
+public meta import JsonLib.DerivingToJson
 
 public meta section
 
@@ -213,6 +214,14 @@ where
 
 /-! ## Proofs -/
 
+/-- The proof that these names are distinct, checked as for the writer. `decide` would compare strings, see `nodup_names`. -/
+syntax (name := jsonDistinct) "jsonDistinct% " str* : term
+
+@[term_elab jsonDistinct] def elabJsonDistinct : TermElab := fun stx _ => do
+  return (← distinctList (stx[1].getArgs.map fun s => s.isStrLit?.get!)).2
+
+def distinct (names : Array (String × Bool)) : TermElabM Term := `(jsonDistinct% $(names.map fun s => Syntax.mkStrLit s.1)*)
+
 abbrev Tac := TSyntax `tactic
 
 def fact (i : Nat) : Ident := mkIdent (.mkSimple s!"h{i}")
@@ -237,7 +246,7 @@ def okParts : Shape → TermElabM (Array Tac)
       ← `(tactic| cases Doc.Decode.done_ok hx)]
   | .fields names strict => do
     let mut ts := #[← `(tactic| obtain ⟨_, he, hx⟩ := Doc.Decode.andThen_ok.1 hx),
-      ← `(tactic| obtain ⟨hobj, _, hg, hu⟩ := Doc.Node.Says.entries_ok hs (by decide) he)]
+      ← `(tactic| obtain ⟨hobj, _, hg, hu⟩ := Doc.Node.Says.entries_ok hs $(← distinct names) he)]
     if strict then ts := ts.push (← `(tactic| replace hu := hu rfl))
     for (s, dflt) in names, i in [0:names.size] do
       let lemma_ := mkCIdent (if dflt then ``Doc.Node.Says.fieldAt_ok else ``Doc.Node.Says.fieldAt_ok_absent)
@@ -262,9 +271,9 @@ def existsParts : Shape → TermElabM (Array Tac)
     let gets ← (Array.range names.size).foldrM (init := ← `(trivial)) fun i t =>
       `(⟨Doc.Node.Says.get?_of_means hs $(fact i), $t⟩)
     let only ← if strict then `(fun _ => hu) else `(fun h => nomatch h)
-    let mut ts := #[← `(tactic| refine Doc.Decode.andThen_exists (Doc.Node.Says.entries_of_gets hs (by decide) $obj $gets $only)
+    let mut ts := #[← `(tactic| refine Doc.Decode.andThen_exists (Doc.Node.Says.entries_of_gets hs $(← distinct names) $obj $gets $only)
         fun _ he => ?_),
-      ← `(tactic| obtain ⟨_, _, hg, _⟩ := Doc.Node.Says.entries_ok hs (by decide) he)]
+      ← `(tactic| obtain ⟨_, _, hg, _⟩ := Doc.Node.Says.entries_ok hs $(← distinct names) he)]
     for (s, dflt) in names, i in [0:names.size] do
       let one ← if dflt then
           `(Doc.Node.Says.fieldAt_exists (name := $(quote s)) hs (hg $(quote i) (by decide)) $(fact i) rfl)
@@ -287,8 +296,8 @@ def errorParts : Shape → TermElabM (Array Tac)
   | .fields names strict => do
     let side ← if strict then `(.inr rfl) else `(.inl rfl)
     let mut ts := #[← `(tactic| rcases Doc.Decode.andThen_error he with he | ⟨_, h, he⟩),
-      ← `(tactic| · exact Doc.Node.Says.entries_holds hs (by decide) hn $side he),
-      ← `(tactic| obtain ⟨_, _, hg, _⟩ := Doc.Node.Says.entries_ok hs (by decide) h)]
+      ← `(tactic| · exact Doc.Node.Says.entries_holds hs $(← distinct names) hn $side he),
+      ← `(tactic| obtain ⟨_, _, hg, _⟩ := Doc.Node.Says.entries_ok hs $(← distinct names) h)]
     for (s, _) in names, i in [0:names.size] do
       ts := ts ++ #[← `(tactic| rcases Doc.Decode.andThen_error he with he | ⟨_, _, he⟩),
         ← `(tactic| · exact Doc.Node.Says.fieldAt_holds (name := $(quote s)) hs hn (hg $(quote i) (by decide)) he)]

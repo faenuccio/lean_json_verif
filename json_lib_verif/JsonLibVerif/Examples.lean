@@ -405,6 +405,9 @@ def twice := "{\"a\":1,\"a\":2}"
 def wide (n : Nat) : String :=
   "{" ++ ",".intercalate ((List.range n).reverse.map fun i => s!"\"f{i}\":{#[toString i, "0", "\"s\"", "true", "[1]"][i % 5]!}") ++ "}"
 #guard (fromString? Wide20 (wide 20)).toOption.map (fun w => (w.f0, w.f15, w.f16, w.f19)) = some (0, 15, 0, #[1])
+-- an error in a later part of the reader
+#guard (match fromString? Wide20 ((wide 20).replace "\"f15\":15" "\n \"f15\":true") with | .ok _ => "" | .error e => toString e) =
+  "line 2, column 8, at f15: expected number, found Boolean"
 #guard (fromString? Wide50 (wide 50)).toOption.map (fun w => (w.f0, w.f45, w.f47, w.f49)) = some (0, 45, some "s", #[1])
 #guard read Wide50 (wide 49) = read Wide50 ((wide 49).replace "\"f1\":0," "\"f1\":0,\"f49\":[],")
 #guard read Wide50 (wide 45) = "line 1, column 1: missing field \"f45\""

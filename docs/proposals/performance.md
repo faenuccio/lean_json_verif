@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1 and I1; their results, and what was tried and
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1 and D1; their results, and what was tried and
 rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They were written against
 commit d9cacd1, and their line numbers refer to it.
 
@@ -181,6 +181,38 @@ nested_100 now takes 0.90 of the time to read and 0.99 to read and visit.
 Rejected: 4-byte numbers in a `ByteArray` (Lean has no read of 4 bytes there, so four reads and shifts), and a `FloatArray` as a store of
 8 bytes (conversion by bits each time, and proofs about floats for something that is none).
 
+### D1. Deriving for types with many fields (#42)
+
+Seconds that `lean` takes for a file with one type and one `deriving`, start included. The fields are `Nat`, `String`, `Bool` and
+`Option Nat` in turn. The C compiler is not included: for `FromJson` it takes 1.7 s for 50 such fields (before 2.7) and about 5 s for 100.
+
+| fields | 10 | 25 | 50 | 100 | 200 | 300 |
+|---|--:|--:|--:|--:|--:|--:|
+| `FromJson`, before | 0.28 | 0.56 | 1.85 | fails after 6.1 | | |
+| `FromJson` | 0.31 | 0.38 | 0.54 | 0.88 | 2.4 | 2.8 |
+| `ToJson`, before | 0.27 | 0.47 | 1.49 | 4.9 | | |
+| `ToJson` | 0.25 | 0.26 | 0.31 | 0.63 | 1.4 | 3.4 |
+
+There were two causes.
+
+* `FromJson`: in the reader the rest of the fields stood inside each field, and Lean's compiler went through that rest again for each of
+  them. These passes took 5 to 7 times as long for twice the fields, and gave up at 100. Now a reader of more than 8 fields is cut into functions
+  that read 8 each and call the next one.
+* `ToJson`: the kernel checked that the names are distinct by comparing strings, 0.4 ms a pair, three times for a type. Now it compares
+  numbers made from the names, once, 0.02 ms a pair. The proofs for a type (`FromJsonSpec`, `FromJsonErrors`, `LawfulJson`) use this too.
+
+For many fields `ToJson` reached `maxRecDepth`, as the terms are as deep as the type has fields. Deriving now raises it by the number of
+fields, inherited ones included.
+
+Reading is as fast as before (records of 8 to 20 fields the same, of 50 fields 4 % faster). The compiled reader is larger, by 1 to
+36 % depending on the types of the fields: for the mixture above two measurements gave 1 and 8 % for 10 fields, 27 and 14 % for 25, 36 %
+for 50; for fields that are all `Nat` 8, 28 and 12 %. `Growth.lean` derives for 100 fields with a limit on what Lean may allocate,
+which fails if either growth comes back.
+
+Open: for 100 fields the proofs take 3.4 s (`FromJsonSpec`), 0.9 s (`FromJsonErrors`) and 5.8 s (`LawfulJson`), the first 9 times as
+long as for 50. More than half of the first is a single `obtain`, probably the one that takes a conjunction of 100 parts to pieces. The
+pairs of names are still quadratic: 1 s for 300. Constructors whose arguments have no names are not cut.
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
@@ -275,12 +307,6 @@ first; if all agree, no array is made. Gain: about 15 ns a member, 10 to 15 % on
 Proof: medium, in `Build.lean`. Risk: the count made small containers slower in M3; objects of equal size with different names pay
 for a comparison that mostly fails at the first name.
 
-### D1. Deriving for types with many fields
-
-Found in the review of #34, and older than it: `deriving` takes 1.2 s for 50 fields, 5.3 s for 100, and did not finish for 300. This
-is quadratic or worse, and nobody has looked for the cause yet. Generated types of some size occur, so the cause should be found before
-a release. Proof: none, as only the generation changes. Measure: the time to compile types with 10 to 300 fields.
-
 ### T1. Typed data from a tree
 
 `fromJson?` (`FromTree.lean:21`) writes the tree as a string, copies it into bytes, indexes these and reads. For natural numbers
@@ -311,16 +337,15 @@ By gain for the effort; the first is being worked on. Each line is one pull requ
 
 | | Idea | Gain | Proof | Code |
 |---|---|---|---|---|
-| **1** | D1 deriving for many fields: find the cause | types with more than 100 fields can be compiled | none | not known |
-| 2 | R1 for `Reader` | texts in pieces about 5 times | medium | |
-| 3 | P1 floats read | typed floats 2 to 3 times | large | a table |
-| 4 | N1 repeated names | 3 times, rare | small to medium | |
-| 5 | S2, then S1 strings | at most 14 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
-| 6 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
-| 7 | canonical writing, maps | memory at the peak, rare | medium; small | |
-| 8 | O1, T1 | 10 %, or rare; O1 has the risk seen in M3 | medium | |
+| **1** | R1 for `Reader` | texts in pieces about 5 times | medium | |
+| 2 | P1 floats read | typed floats 2 to 3 times | large | a table |
+| 3 | N1 repeated names | 3 times, rare | small to medium | |
+| 4 | S2, then S1 strings | at most 14 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
+| 5 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
+| 6 | canonical writing, maps | memory at the peak, rare | medium; small | |
+| 7 | O1, T1 | 10 %, or rare; O1 has the risk seen in M3 | medium | |
 
-After number 3 the question is whether users need more speed at all; everything below is small, rare or expensive.
+After number 2 the question is whether users need more speed at all; everything below is small, rare or expensive.
 
 ## Ready for quick versions
 

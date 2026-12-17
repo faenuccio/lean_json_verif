@@ -203,6 +203,43 @@ structure Wide where
   c9 : Nat := 9
   deriving FromJson, ToJson
 
+/-! The time for deriving itself, for a type with 100 fields. Lean counts what it allocates ("heartbeats"), which does not depend
+on the speed of the machine. `FromJson` and `ToJson` need at most 5000 each. With the whole reader in one function it was more than
+160000, and with names that the kernel compares as strings more than 20000. The kernel counts only if it does not run beside the
+rest, so `Elab.async` is off. -/
+
+open Lean Elab Command in
+/-- `fields% T n`: a structure `T` with `n` fields. -/
+elab "fields% " T:ident n:num : command => do
+  let fields ← (Array.range n.getNat).mapM fun i => do
+    let t := #[← `(Nat), ← `(String), ← `(Bool), ← `(Option Nat)][i % 4]!
+    `(Parser.Command.structExplicitBinder| ($(mkIdent (.mkSimple s!"field{i}")) : $t))
+  elabCommand (← `(structure $T where $[$fields:structExplicitBinder]*))
+
+fields% Wide100 100
+
+set_option Elab.async false in
+set_option maxHeartbeats 20000 in
+deriving instance FromJson for Wide100
+
+set_option Elab.async false in
+set_option maxHeartbeats 20000 in
+deriving instance ToJson for Wide100
+
+/-! The depth of the terms for a writer grows with the number of fields, inherited ones included, and deriving raises `maxRecDepth` by
+it. With half the usual limit this takes half the fields. -/
+
+fields% Wide130 130
+
+structure Inherits130 extends Wide130 where
+  last : Nat
+
+set_option maxRecDepth 256 in
+deriving instance ToJson for Wide130
+
+set_option maxRecDepth 256 in
+deriving instance ToJson for Inherits130
+
 inductive Shape where
   | empty
   | circle (radius : Nat) (label : Option String)

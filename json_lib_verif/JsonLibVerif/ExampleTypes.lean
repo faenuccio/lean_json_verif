@@ -167,6 +167,33 @@ inductive HiddenConstructor where
   | private node (c : List HiddenConstructor) (v : Hidden)
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
+structure WideHidden where
+  private f0 : Nat := 3
+  f1 : Nat
+  f2 : Nat
+  f3 : Nat
+  f4 : Nat
+  f5 : Nat
+  f6 : Nat
+  f7 : Nat
+  f8 : Nat
+  private f9 : Hidden
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+structure WideHiddenMaker where
+  private mk ::
+  f0 : Nat
+  f1 : Nat
+  f2 : Nat
+  f3 : Nat
+  f4 : Nat
+  f5 : Nat
+  f6 : Nat
+  f7 : Nat
+  f8 : Nat
+  f9 : Nat
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
 /-- What the private type `Hidden` is read for. -/
 def hidden (s : String) : Except ReadError (Nat × Option Nat) := (fromString? Hidden s).map fun h => (h.a, h.b)
 
@@ -220,6 +247,67 @@ structure Wide20 where
   f17 : Option String
   f18 : Bool
   f19 : Array Nat := #[]
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+/-! Readers of more than 8 fields are cut into parts: for types with parameters, recursive types and constructors, with defaults that
+depend on fields in other parts. -/
+
+/-- `β` occurs only in the last part. -/
+structure WideOf (α β : Type) (k : Nat) where
+  f0 : Nat
+  f1 : Nat
+  f2 : Nat
+  f3 : Nat
+  f4 : Nat
+  f5 : Nat
+  f6 : Nat
+  f7 : α
+  f8 : Nat := f1 + k
+  f9 : Nat := f17
+  f10 : Option α
+  f11 : Option α
+  f12 : Option α
+  f13 : Option α
+  f14 : Option α
+  f15 : Option α
+  f16 : Option α
+  f17 : Nat := f8 + f0
+  f18 : List β
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+@[json_strict, json_names f9 => "nine"] structure WideTree where
+  f0 : Option WideTree
+  f1 : Bool
+  f2 : Bool
+  f3 : Bool
+  f4 : Bool
+  f5 : Nat := f0.elim 0 fun _ => 1
+  f6 : Bool
+  f7 : Bool
+  f8 : Bool
+  f9 : List (String × WideTree)
+  f10 : Array WideTree := f9.toArray.map (·.2)
+  f11 : Nat
+  f12 : Nat
+  f13 : Nat
+  f14 : Nat
+  f15 : Nat
+  f16 : Nat
+  f17 : Option WideTree := f0
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+/-- The parts of a reader do not take their names from the constructor, which may have none. -/
+inductive WideEmpty where
+  | «» (a0 a1 a2 a3 a4 a5 a6 a7 a8 : Nat)
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+/-- 8 fields are still read by one function, 9 by two. -/
+inductive WideCases (α : Type) where
+  | leaf
+  | eight (a0 : Nat) (a1 : Nat) (a2 : Nat) (a3 : Nat) (a4 : Nat) (a5 : Nat) (a6 : Nat) (a7 : Nat)
+  | nine (a0 : Nat) (a1 : Nat) (a2 : Nat) (a3 : Nat) (a4 : Nat) (a5 : Nat) (a6 : Nat) (a7 : Nat) (a8 : Nat := a0)
+  | many (a0 : WideCases α) (a1 : Nat) (a2 : Nat) (a3 : Nat) (a4 : Nat) (a5 : Nat) (a6 : Nat) (a7 : Nat) (a8 : Nat)
+      (a9 : Option α) (a10 : Option α) (a11 : Option α) (a12 : Option α) (a13 : Option α) (a14 : Option α) (a15 : Option α) (a16 : Option α) (a17 : WideCases α := a0)
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 structure Wide50 where

@@ -33,6 +33,42 @@ def object (names : List String) (h : names.Nodup) (values : List (Option Json))
   let ms := present names values
   .obj ⟨(ms.map (·.1)).toArray, by simpa using h.sublist (present_sublist names values)⟩ (ms.map (·.2)).toArray
 
+/-! That the names of a type are distinct is checked by the kernel when a writer is derived. To compare two strings costs it about 0.4 ms,
+which for 100 names would be 2 s; to compare two natural numbers is one step for it. So each name becomes a number. -/
+
+/-- A number for the characters of a name, after those in `n`: in base 2^21, so different names have different numbers. -/
+def nameNumber : List Char → (n : Nat) → Nat
+  | [], n => n
+  | c :: cs, n => nameNumber cs (n * 2097152 + c.toNat)
+
+def keyAbsent (k : Nat) : List Nat → Bool
+  | [] => true
+  | l :: ls => !Nat.beq k l && keyAbsent k ls
+
+def distinctNats : List Nat → Bool
+  | [] => true
+  | k :: ks => keyAbsent k ks && distinctNats ks
+
+theorem keyAbsent_spec {k : Nat} : ∀ {ls}, keyAbsent k ls = true → k ∉ ls
+  | [], _ => List.not_mem_nil
+  | l :: ls, h => by
+    simp only [keyAbsent, Bool.and_eq_true, Bool.not_eq_true'] at h
+    rw [List.mem_cons, not_or]
+    exact ⟨fun e => by subst e; simp at h, keyAbsent_spec h.2⟩
+
+theorem distinctNats_spec : ∀ {ks}, distinctNats ks = true → ks.Nodup
+  | [], _ => List.nodup_nil
+  | k :: ks, h => by
+    simp only [distinctNats, Bool.and_eq_true] at h
+    exact List.nodup_cons.2 ⟨keyAbsent_spec h.1, distinctNats_spec h.2⟩
+
+/-- For the kernel a string that is written out is `String.ofList` of its characters. -/
+theorem nodup_names (names : List (List Char)) (h : distinctNats (names.map (nameNumber · 1)) = true) :
+    (names.map String.ofList).Nodup := by
+  have h := distinctNats_spec h
+  rw [List.Nodup, List.pairwise_map] at h ⊢
+  exact h.imp fun h e => h (by rw [String.ofList_injective e])
+
 theorem pushUnit_append (out : String) (n : Nat) : pushUnit out n = out ++ pushUnit "" n := by
   simp only [pushUnit, String.push_eq_append, String.append_assoc, String.empty_append]
 
