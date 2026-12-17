@@ -1,0 +1,479 @@
+/-
+# Examples: deriving in a file without `module`, and what deriving refuses
+
+A module cannot import this file, so it is a root of the library of its own in `lakefile.toml`.
+-/
+import JsonLibVerif
+import Lean.Data.Json
+
+namespace JsonLib.ExamplePlain
+
+structure Point where
+  x : Int
+  y : Int := x
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson, DecidableEq
+
+inductive Path (α : Type) where
+  | stop
+  | go (to : α) (next : Path α)
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+private structure Hidden where
+  a : Nat
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+#guard (fromString? Point "{\"x\":-1}").toOption = some ⟨-1, -1⟩
+#guard (fromString? (Path Point) "{\"go\":{\"to\":{\"x\":1},\"next\":\"stop\"}}").isOk
+#guard (fromString? Hidden "{\"a\":1}").isOk
+#guard toJsonString (Path.go (⟨1, 2⟩ : Point) .stop) = "{\"go\":{\"to\":{\"x\":1,\"y\":2},\"next\":\"stop\"}}"
+#guard toJsonString (Hidden.mk 1) = "{\"a\":1}"
+
+/-- info: 'JsonLib.ExamplePlain.instToJsonPath' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms instToJsonPath
+/-- info: 'JsonLib.ExamplePlain.instLawfulJsonPath' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms instLawfulJsonPath
+
+/-- info: 'JsonLib.ExamplePlain.instFromJsonSpecPath' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms instFromJsonSpecPath
+/-- info: 'JsonLib.ExamplePlain.instFromJsonErrorsPath' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms instFromJsonErrorsPath
+
+/-! ## What deriving refuses
+
+After an error `deriving` leaves a definition that depends on `sorryAx`. So that the axioms of this file can be checked, these
+commands are run with `forgetting`. -/
+
+open Lean Elab Command in
+/-- Runs a command, keeps its messages and forgets what it declares. -/
+elab "forgetting " c:command : command => do
+  let env ← getEnv
+  try elabCommand c finally setEnv env
+
+/--
+error: cannot derive: the field `pos` is a proof
+-/
+#guard_msgs in
+forgetting structure Proof where
+  n : Nat
+  pos : 0 < n
+  deriving FromJson
+
+/--
+error: cannot derive: the type of the field `v` depends on another part
+  Fin x.n
+-/
+#guard_msgs in
+forgetting structure Dependent where
+  n : Nat
+  v : Fin n
+  deriving FromJson
+
+/--
+error: cannot derive: the type of the field `α` is not in `Type`
+  Type
+-/
+#guard_msgs in
+forgetting structure Large where
+  α : Type
+  deriving FromJson
+
+/--
+error: failed to synthesize
+  FromJson (Nat → Nat)
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command.
+-/
+#guard_msgs in
+forgetting structure NoReader where
+  f : Nat → Nat
+  deriving FromJson
+
+/--
+error: cannot derive for `JsonLib.ExamplePlain.Twice`: two of its parts have the name "b" in JSON
+-/
+#guard_msgs in
+forgetting @[json_names a => "b"] structure Twice where
+  a : Nat
+  b : Nat
+  deriving FromJson
+
+/--
+error: `json_names` on `JsonLib.ExamplePlain.Unknown` names `c`, which does not exist
+-/
+#guard_msgs in
+forgetting @[json_names c => "b"] structure Unknown where
+  a : Nat
+  deriving FromJson
+
+@[json_names b => "x"] structure UnknownInBase where
+  a : Nat
+
+/--
+error: `json_names` on `JsonLib.ExamplePlain.UnknownInBase` names `b`, which does not exist
+-/
+#guard_msgs in
+forgetting structure Unknown' extends UnknownInBase where
+  b : Nat
+  deriving FromJson
+
+/--
+error: `json_names` on `JsonLib.ExamplePlain.NamedTwice` names `a` twice
+-/
+#guard_msgs in
+forgetting @[json_names a => "b" a => "c"] structure NamedTwice where
+  a : Nat
+  deriving FromJson
+
+/-! The question mark at the end of a name is left out, also when the fields come from different structures. -/
+
+/--
+error: cannot derive for `JsonLib.ExamplePlain.Question`: two of its parts have the name "a" in JSON
+-/
+#guard_msgs in
+forgetting structure Question where
+  a : Nat
+  a? : Option Nat
+  deriving FromJson
+
+/--
+error: cannot derive for `JsonLib.ExamplePlain.AskedCtor.c`: two of its parts have the name "a" in JSON
+-/
+#guard_msgs in
+forgetting inductive AskedCtor where
+  | c (a : Nat) (a? : Option Nat)
+  deriving FromJson
+
+structure Asked where
+  a? : Option Nat
+
+/--
+error: cannot derive for `JsonLib.ExamplePlain.Question'`: two of its parts have the name "a" in JSON
+-/
+#guard_msgs in
+forgetting structure Question' extends Asked where
+  a : Nat
+  deriving FromJson
+
+/--
+error: cannot derive for `JsonLib.ExamplePlain.Clash`: two of its parts have the name "b" in JSON
+-/
+#guard_msgs in
+forgetting @[json_names a => "b"] inductive Clash where
+  | a (x y : Nat)
+  | b
+  deriving FromJson
+
+/--
+error: cannot derive: `JsonLib.ExamplePlain.Nothing` has no constructors
+-/
+#guard_msgs in
+forgetting inductive Nothing where
+  deriving FromJson
+
+/-! A default that a tactic finds is refused; one that is a term is not, though it may contain a tactic. -/
+
+/--
+error: cannot derive: the default of the field `a` is found by a tactic, `:= by …`; in parentheses, `:= (by …)`, it is a term
+-/
+#guard_msgs in
+forgetting structure ByTactic where
+  a : Nat := by exact 4
+  deriving FromJson
+
+structure BaseByTactic where
+  a : Nat := by exact 4
+
+/--
+error: cannot derive: the default of the field `a` is found by a tactic, `:= by …`; in parentheses, `:= (by …)`, it is a term
+-/
+#guard_msgs in
+forgetting structure ByTactic' extends BaseByTactic where
+  b : Nat
+  deriving ToJson
+
+/--
+error: cannot derive: the default of an argument of `JsonLib.ExamplePlain.ByTactic''.a` is found by a tactic, `:= by …`; in parentheses, `:= (by …)`, it is a term
+-/
+#guard_msgs in
+forgetting inductive ByTactic'' where
+  | a (x : Nat := by exact 4)
+  deriving FromJson
+
+structure ByTerm where
+  a : Nat := (by exact 4)
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+structure ByTerm' extends BaseByTactic where
+  a := 5
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+#guard (fromString? ByTerm "{}").toOption.map (·.a) = some 4 && (fromString? ByTerm' "{}").toOption.map (·.a) = some 5
+
+/-! A second `json_names` would replace the first, so it is refused, wherever it stands. One on a structure that inherits adds to
+those of its parents. A second `json_strict` changes nothing. -/
+
+/--
+error: `json_names` stands twice on `JsonLib.ExamplePlain.NamesTwice`. One has to give all names: `json_names a => "x" b => "y"`
+-/
+#guard_msgs in
+@[json_names a => "x", json_names b => "y"] structure NamesTwice where
+  a : Nat
+  b : Nat
+
+@[json_names a => "x"] inductive NamesTwice' where
+  | a | b
+
+/--
+error: `json_names` stands twice on `JsonLib.ExamplePlain.NamesTwice'`. One has to give all names: `json_names a => "x" b => "y"`
+-/
+#guard_msgs in
+attribute [json_names b => "y"] NamesTwice'
+
+deriving instance ToJson for NamesTwice'
+
+#guard toJsonString #[NamesTwice'.a, .b] = "[\"x\",\"b\"]"
+
+@[json_names a => "x"] structure NamesOnce where
+  a : Nat
+
+@[json_strict, json_strict, json_names b => "y"] structure NamesMore extends NamesOnce where
+  b : Nat
+  deriving FromJson, ToJson
+
+#guard toJsonString ({ a := 1, b := 2 } : NamesMore) = "{\"x\":1,\"y\":2}"
+#guard (fromString? NamesMore "{\"x\":1,\"y\":2}").isOk && !(fromString? NamesMore "{\"x\":1,\"y\":2,\"a\":1}").isOk
+
+/-! Two parents may give a field the same name, but not different ones, unless the structure itself names the field. -/
+
+@[json_names a => "x"] structure NamedX where
+  a : Nat
+
+@[json_names a => "x"] structure NamedX' where
+  a : Nat
+
+@[json_names a => "z"] structure NamedZ where
+  a : Nat
+
+/--
+error: cannot derive for `JsonLib.ExamplePlain.XAndZ`: its field `a` has the name "x" in JSON from `JsonLib.ExamplePlain.NamedX` and "z" from `JsonLib.ExamplePlain.NamedZ`. A `json_names` on `JsonLib.ExamplePlain.XAndZ` has to say which it is, `json_names a => "x"`
+-/
+#guard_msgs in
+forgetting structure XAndZ extends NamedX, NamedZ where
+  deriving FromJson
+
+/--
+error: cannot derive for `JsonLib.ExamplePlain.ZAndX`: its field `a` has the name "z" in JSON from `JsonLib.ExamplePlain.NamedZ` and "x" from `JsonLib.ExamplePlain.NamedX`. A `json_names` on `JsonLib.ExamplePlain.ZAndX` has to say which it is, `json_names a => "z"`
+-/
+#guard_msgs in
+forgetting structure ZAndX extends NamedZ, NamedX where
+  deriving ToJson
+
+structure Both extends NamedX, NamedX' where
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+@[json_names a => "y"] structure Chosen extends NamedX, NamedZ where
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+/-- The nearest name counts: `Chosen` has settled it. -/
+structure Below extends Chosen where
+  b : Nat
+  deriving FromJson, ToJson
+
+#guard toJsonString ({ a := 1 } : Both) = "{\"x\":1}" && toJsonString ({ a := 1 } : Chosen) = "{\"y\":1}"
+#guard toJsonString ({ a := 1, b := 2 } : Below) = "{\"y\":1,\"b\":2}" && (fromString? Below "{\"y\":1,\"b\":2}").isOk
+
+/-! An attribute that comes after a reader or writer is refused. -/
+
+structure Late where
+  a : Nat
+
+structure Later extends Late where
+  b : Nat
+  deriving ToJson
+
+/--
+error: `json_names` on `JsonLib.ExamplePlain.Later` comes too late: there is an instance of `JsonLib.ToJson` for `JsonLib.ExamplePlain.Later` already, which does not know of it. The attribute has to stand before `deriving`
+-/
+#guard_msgs in
+attribute [json_names b => "c"] Later
+
+/--
+error: `json_strict` on `JsonLib.ExamplePlain.Late` comes too late: there is an instance of `JsonLib.ToJson` for `JsonLib.ExamplePlain.Later` already, which does not know of it. The attribute has to stand before `deriving`
+-/
+#guard_msgs in
+attribute [json_strict] Late
+
+/--
+error: `json_names` on `JsonLib.ExamplePlain.Late` comes too late: there is an instance of `JsonLib.ToJson` for `JsonLib.ExamplePlain.Later` already, which does not know of it. The attribute has to stand before `deriving`
+-/
+#guard_msgs in
+attribute [json_names a => "c"] Late
+
+inductive LateFor (α : Type) where
+  | a (x : α)
+
+instance {α : Type} [FromJson α] : FromJson (LateFor α) := ⟨fun n => (FromJson.read n).map .a, none⟩
+
+/--
+error: `json_strict` on `JsonLib.ExamplePlain.LateFor` comes too late: there is an instance of `JsonLib.FromJson` for `JsonLib.ExamplePlain.LateFor` already, which does not know of it. The attribute has to stand before `deriving`
+-/
+#guard_msgs in
+attribute [json_strict] LateFor
+
+structure InTime where
+  a : Nat
+attribute [json_strict, json_names a => "c"] InTime
+deriving instance FromJson, ToJson for InTime
+
+#guard toJsonString (InTime.mk 1) = "{\"c\":1}" && (fromString? InTime "{\"c\":1}").isOk && !(fromString? InTime "{\"c\":1,\"a\":1}").isOk
+
+structure Base where
+  a : Nat := 0
+  b : Nat := a
+
+/--
+error: cannot derive: the defaults of these fields depend on each other: [a, b]
+-/
+#guard_msgs in
+forgetting structure Circle extends Base where
+  a := b
+  deriving FromJson
+
+/--
+error: cannot derive for `JsonLib.ExamplePlain.Vector'`: it is a family of types
+-/
+#guard_msgs in
+forgetting inductive Vector' : Nat → Type where
+  | nil : Vector' 0
+  deriving FromJson
+
+mutual
+inductive Even' where
+  | zero | succ (n : Odd')
+inductive Odd' where
+  | succ (n : Even')
+end
+/--
+error: cannot derive for `JsonLib.ExamplePlain.Even'`: it is defined by mutual recursion
+-/
+#guard_msgs in
+forgetting deriving instance FromJson for Even'
+
+/-! A reader written by hand needs proofs written by hand. -/
+
+structure ByHand where
+  a : Nat
+
+instance : FromJson ByHand where
+  read n := do return { a := ← n.field Nat "a" }
+
+/--
+error: the reader of `JsonLib.ExamplePlain.ByHand` is not derived: `deriving FromJsonSpec` and `deriving FromJsonErrors` are for types with `deriving FromJson`
+-/
+#guard_msgs in
+forgetting deriving instance FromJsonSpec for ByHand
+
+/-! A recursive type inside another recursive type with parameters has a derived reader, but no derived proofs. -/
+
+inductive Around where
+  | stop
+  | path (p : Path Around)
+  deriving FromJson
+
+/--
+error: cannot derive: `JsonLib.ExamplePlain.Around` occurs inside
+  Path Around
+which is recursive itself
+-/
+#guard_msgs in
+forgetting deriving instance ToJson for Around
+
+#guard (fromString? Around "{\"path\":{\"p\":{\"go\":{\"to\":\"stop\",\"next\":\"stop\"}}}}").isOk
+
+/--
+error: Could not prove 'JsonLib.ExamplePlain.Around.Right' to be monotone in its recursive calls:
+  Cannot eliminate recursive call `JsonLib.ExamplePlain.Around.Right o✝ c✝ x✝` enclosed in
+    Path.Right o✝ c✝ x✝
+-/
+#guard_msgs in
+forgetting deriving instance FromJsonSpec for Around
+
+/-! ## What may not come back -/
+
+structure Twofold where
+  x : Option (Option Nat)
+  deriving ToJson, FromJson
+
+/--
+error: cannot derive: the data of the field `x` may not come back if they are written and read; its type is
+  Option (Option Nat)
+`none` and a datum of the type inside may both be written as `null`, since there is no instance of `NeverNull` for
+  Option Nat
+-/
+#guard_msgs in
+forgetting deriving instance LawfulJson for Twofold
+
+structure Table (α : Type) where
+  rows : Array (Std.TreeMap String α)
+  deriving ToJson, FromJson
+
+/--
+error: cannot derive: the data of the field `rows` may not come back if they are written and read; its type is
+  Array (Std.TreeMap String α compare)
+A map comes back with the same members, but maybe as another tree.
+-/
+#guard_msgs in
+forgetting deriving instance LawfulJson for Table
+
+inductive Message where
+  | text (s : String)
+  | raw : Json → Message
+  deriving ToJson, FromJson
+
+/--
+error: cannot derive: the data of an argument of `JsonLib.ExamplePlain.Message.raw` may not come back if they are written and read; its type is
+  Json
+A tree comes back with the same value, but maybe with another order of the members.
+-/
+#guard_msgs in
+forgetting deriving instance LawfulJson for Message
+
+structure OnlyRead where
+  a : Nat
+  deriving FromJson
+
+/--
+error: the writer of `JsonLib.ExamplePlain.OnlyRead` is not derived: `deriving LawfulJson` is for types with `deriving ToJson, FromJson`
+-/
+#guard_msgs in
+forgetting deriving instance LawfulJson for OnlyRead
+
+/-! ## The form of Lean's core library
+
+Except for the order of members, which there is that of the names, and for numbers, what is written has the same form as with
+`Lean.ToJson`, where no names are given and `none` is not the exception described in `DerivingToJson.lean`. -/
+
+structure Node (α : Type) where
+  zero : α
+  a? : Option Nat
+  b : Option Nat
+  c? : Option Nat := none
+  deriving ToJson, Lean.ToJson
+
+inductive Shape where
+  | empty
+  | circle (radius : Nat) (label : Option String)
+  | square : Nat → Shape
+  | box : Nat → Shape → Shape
+  | group (parts : Array Shape)
+  deriving ToJson, Lean.ToJson
+
+/-- Core's tree of `x` has the value of `toJson x`. -/
+def asCore {α : Type} [ToJson α] [Lean.ToJson α] (x : α) : Bool :=
+  (Json.parse (Lean.toJson x).compress).toOption == some (toJson x)
+
+#guard asCore #[Shape.empty, .circle 1 none, .circle 2 (some "x"), .square 3, .box 1 (.square 2),
+  .group #[.empty, .group #[]]]
+#guard asCore #[({ zero := 1, a? := none, b := none } : Node Nat), { zero := 1, a? := some 2, b := some 3, c? := some 4 }]
+
+end JsonLib.ExamplePlain

@@ -1,0 +1,498 @@
+/-
+# Examples
+
+Small inputs, for the functions that have no theorem yet, and for the readers of `ExampleReader.lean` and
+`ExampleTypes.lean`.
+-/
+module
+
+public import JsonLib
+public meta import JsonLib
+public import JsonLibVerif.ExampleReader
+public meta import JsonLibVerif.ExampleReader
+public import JsonLibVerif.ExampleTypes
+public meta import JsonLibVerif.ExampleTypes
+
+public meta section
+
+namespace JsonLib.Examples
+
+open Json
+
+partial def render : Json → String
+  | .null => "null"
+  | .bool b => toString b
+  | .num n => s!"{n.signed}e{n.exp}"
+  | .str s => s.quote
+  | .arr vs => "[" ++ ",".intercalate (vs.toList.map render) ++ "]"
+  | j => "{" ++ ",".intercalate (j.members.toList.map fun (k, v) => k.quote ++ ":" ++ render v) ++ "}"
+
+def tree (s : String) (o : ReadOptions := {}) : String :=
+  match Json.parse s o with
+  | .ok j => render j
+  | .error e => toString e
+
+/-! ## Values -/
+
+#guard tree " [null, true , false,[],{} ] " = "[null,true,false,[],{}]"
+#guard tree "[[[[1],2],{\"a\":[3]}],4]" = "[[[[1e0],2e0],{\"a\":[3e0]}],4e0]"
+#guard tree "\"plain\"" = "\"plain\""
+#guard tree "\"a\\n\\u00e9\\ud83d\\ude00/\\/z\"" = "a\né😀//z".quote
+#guard tree "\"é😀\"" = "é😀".quote
+
+/-! ## Numbers -/
+
+#guard tree "[0,-0,0.0,0e5,10,1200,1.50,0.001,-12.5e3,1e-2,1E+2,100e-2]" =
+  "[0e0,0e0,0e0,0e0,1e1,12e2,15e-1,1e-3,-125e2,1e-2,1e2,1e0]"
+#guard tree "1234567890123456789" = "1234567890123456789e0"
+#guard tree "12345678901234567890" = "1234567890123456789e1"
+#guard tree "12345678901234567890123456789012345678.90123456789012345678901234567890123456789" =
+  "1234567890123456789012345678901234567890123456789012345678901234567890123456789e-41"
+#guard tree "1e1000000000000000000000" = "1e1000000000000000000000"
+#guard (Json.parse (String.ofList (List.replicate 1000 '7'))).toOption.any fun
+  | .num n => n.coeff == 7 * ((10 ^ 1000 - 1) / 9)
+  | _ => false
+#guard (JsonNumber.make true 120000 (-3)).coeff = 12 ∧ (JsonNumber.make true 120000 (-3)).exp = 1
+#guard (JsonNumber.ofInt (-(10 ^ 5000) * 7)).exp = 5000
+
+/-! ## Limits -/
+
+#guard tree "[[1]]" { limits := { maxDepth := some 2 } } = "[[1e0]]"
+#guard tree "[0,[[1]]]" { limits := { maxDepth := some 2 } } = "line 1, column 5: more than 2 levels of nesting"
+#guard tree "[-12.5e3,\"1234567\"]" { limits := { maxDigits := some 4 } } = "[-125e2,\"1234567\"]"
+#guard tree "[1,12345]" { limits := { maxDigits := some 4 } } = "line 1, column 8: more than 4 digits in a number"
+#guard tree "{\"abc\":\"\\u0061bcd\"}" { limits := { maxStringLength := some 3 } } =
+  "line 1, column 8: more than 3 UTF-16 code units in a string"
+#guard tree "[\"\\u0061bc\"]" { limits := { maxStringLength := some 3 } } = "[\"abc\"]"
+#guard tree "[1,2]" { limits := { maxBytes := some 4 } } = "line 1, column 5: more than 4 bytes"
+#guard tree "\uFEFF[1]" { limits := { maxBytes := some 3 }, skipBom := true } = "[1e0]"
+-- a text that is not JSON is reported as such; of several violations of limits the first is reported
+#guard tree "[[[1" { limits := { maxDepth := some 2 } } = "line 1, column 5: expected ',' or ']', found the end of the text"
+#guard tree "[123,[[1]]]" { limits := { maxDepth := some 2, maxDigits := some 2 } } =
+  "line 1, column 4: more than 2 digits in a number"
+
+/-! ## Repeated names and lone surrogates -/
+
+#guard tree "{\"a\":1,\"b\":2,\"a\":3}" = "{\"a\":3e0,\"b\":2e0}"
+#guard tree "{\"a\":1,\"b\":2,\"a\":3}" { repeatedNames := .keepFirst } = "{\"a\":1e0,\"b\":2e0}"
+#guard tree "{\"a\":1,\"\\u0061\":3}" { repeatedNames := .reject } = "line 1, column 8: repeated name \"a\""
+#guard tree "{\"a\":1,\"a\":3}" { repeatedNames := .keepAll } = "line 1, column 8: repeated name \"a\""
+#guard tree "[1,\"x\\ud800\"]" = "line 1, column 6: lone surrogate (code unit 55296)"
+#guard tree "\"x\\ud800\\ud83d\\ude00\"" { loneSurrogates := .replace } = "\"x\uFFFD😀\""
+#guard (Doc.parseString "{\"\\ud800\":1,\"\\udc00\":2}" { repeatedNames := .reject }).isOk
+#guard !(Doc.parseString "{\"\\ud800\":1,\"\\uD800\":2}" { repeatedNames := .reject }).isOk
+#guard !(Doc.parseString "{\"\\ud800\":1,\"\\udc00\":2}"
+  { repeatedNames := .reject, loneSurrogates := .replace }).isOk
+
+/-! ## Members, and `for` -/
+
+/-- The names and the texts of the values, as `members?` gives them. -/
+def members (s : String) (o : ReadOptions := {}) : String :=
+  match Doc.parseString s o with
+  | .ok d => match d.root.members? with
+    | .ok ms => " ".intercalate (ms.toList.map fun (k, v) => k ++ "=" ++ String.fromUTF8! v.source)
+    | .error e => toString e
+  | .error e => toString e
+
+#guard members "{\"b\":1,\"a\":[2],\"\\u0062\":3,\"c\":4}" = "b=3 a=[2] c=4"
+#guard members "{\"b\":1,\"a\":[2],\"\\u0062\":3}" { repeatedNames := .keepFirst } = "b=1 a=[2]"
+#guard members "{\"b\":1,\"a\":2,\"b\":3}" { repeatedNames := .keepAll } = "line 1, column 14: repeated name \"b\""
+#guard members "{\"b\":1,\"\\ud800\":2}" = "line 1, column 8: lone surrogate"
+#guard members "{\"\\ud800\":1,\"\\udc00\":2}" { loneSurrogates := .replace } = "\uFFFD=2"
+#guard members "{}" = "" && members "[]" = "line 1, column 1: expected object, found array"
+
+/-- The numbers before the first 0. -/
+def untilZero (s : String) : Option (List Int) := do
+  let d ← (Doc.parseString s).toOption
+  let before : d.Decode (List Int) := do
+    let mut xs := []
+    for n in d.root do
+      let x ← n.int?
+      if x = 5 then continue
+      if x = 0 then break
+      xs := x :: xs
+    return xs.reverse
+  before.toOption
+
+#guard untilZero "[3,5,1,0,[]]" = some [3, 1] && untilZero "[3,[],0]" = none && untilZero "[]" = some [] && untilZero "{}" = none
+
+#guard (JsonNumber.ofInt 255).toUInt8? = some 255 && (JsonNumber.ofInt 256).toUInt8? = none && (JsonNumber.ofInt (-1)).toUInt8? = none
+#guard (JsonNumber.ofInt (-128)).toInt8? = some (-128) && (JsonNumber.ofInt 128).toInt8? = none
+#guard (JsonNumber.make false 1 1000000000000).toUSize? = none && (JsonNumber.make false 5 (-1)).toInt16? = none
+
+/-! ## Errors of syntax -/
+
+#guard tree "[1,\n 2 3]" = "line 2, column 4: expected ',' or ']', found '3'"
+#guard tree "{\"é\" 1}" = "line 1, column 6: expected ':', found '1'"
+#guard tree "" = "line 1, column 1: expected a value, found the end of the text"
+#guard tree "[01]" = "line 1, column 3: expected ',' or ']', found '1'"
+#guard tree "\uFEFF1" = "line 1, column 1: expected a value, found byte 239"
+#guard tree "\uFEFF1" { skipBom := true } = "1e0"
+
+/-! ## Typed data -/
+
+structure Server where
+  host : String
+  port : Nat := 80
+  tags : Array String := #[]
+  note : Option String
+  deriving FromJson
+
+def servers (s : String) (o : ReadOptions := {}) : String :=
+  match fromString? (Array Server) s o with
+  | .ok xs => ", ".intercalate (xs.toList.map fun x => s!"{x.host}:{x.port}{x.tags}{x.note}")
+  | .error e => toString e
+
+#guard servers "[{\"host\":\"a\"},{\"x\":[{}],\"port\":1e3,\"host\":\"b\",\"tags\":[\"c\"],\"note\":\"d\"}]" =
+  "a:80#[]none, b:1000#[c](some d)"
+#guard servers "[{\"host\":\"a\",\"port\":\"x\",\"port\":1}]" = "a:1#[]none"
+#guard servers "[{\"host\":\"a\"},{\"port\":\"x\",\"host\":\"b\"}]" =
+  "line 1, column 23, at [1].port: expected number, found string"
+#guard servers "[{\"port\":1}]" = "line 1, column 2, at [0]: missing field \"host\""
+-- `null` is not absence: the default is not taken
+#guard servers "[{\"host\":\"a\",\"port\":null}]" = "line 1, column 21, at [0].port: expected number, found null"
+#guard servers "[{\"host\":\"a\",\"port\":1.5}]" = "line 1, column 21, at [0].port: not a value of type Nat"
+#guard servers "[{\"host\":\"a\",\"port\":1e5000}]" = s!"a:{10 ^ 5000}#[]none"
+#guard servers "[{\"host\":\"a\",\"port\":1e5}]" { maxZeros := some 4 } =
+  "line 1, column 21, at [0].port: more than 4 zeros to write out"
+
+/-- What the functions without an argument for the limit return for the number in `s`. -/
+def zeros (s : String) (o : ReadOptions) : String × String × String × String × String :=
+  let text {ε α : Type} [ToString ε] [ToString α] : Except ε α → String
+    | .ok x => toString x
+    | .error e => toString e
+  match Doc.parseString s o with
+  | .ok d => (text (d.root.int?.mapError Doc.Error.locate), text (d.root.nat?.mapError Doc.Error.locate),
+      text (d.decode? Nat), text (fromString? Nat s o), text ((Json.parse s o).map (·.write)))
+  | .error e => (toString e, "", "", "", "")
+
+-- The option limits every conversion from a text or a document, and nothing else: parsing, and numbers without conversion.
+#guard zeros "1e9" { maxZeros := some 8 } =
+  let e := "line 1, column 1: more than 8 zeros to write out"
+  (e, e, e, e, "1000000000")
+#guard zeros "1e9" { maxZeros := some 9 } =
+  ("1000000000", "1000000000", "1000000000", "1000000000", "1000000000")
+#guard zeros "1e9" {} = ("1000000000", "1000000000", "1000000000", "1000000000", "1000000000")
+#guard (fromString? (Array JsonNumber) "[1e1000000000]" { maxZeros := some 0 }).isOk
+-- For a tree, which has no options, it is an argument.
+#guard (fromJson? (α := Nat) (json% 1e9) (maxZeros := some 8)).toOption = none && (fromJson? (α := Nat) (json% 1e9)).isOk
+-- Zeros that stand in the text count too: `80` is 8 with one zero.
+#guard (zeros "80" { maxZeros := some 0 }).1 = "line 1, column 1: more than 0 zeros to write out"
+#guard (zeros "80" { maxZeros := some 1 }).1 = "80" && (zeros "808" { maxZeros := some 0 }).1 = "808"
+
+#guard servers "[{\"host\":\"a\"" = "line 1, column 13: expected ',' or '}', found the end of the text"
+
+def floats (s : String) : String :=
+  match fromString? (List Float) s with
+  | .ok xs => toString (xs.map Float.toBits)
+  | .error e => toString e
+
+#guard floats "[\"Infinity\",\"-\\u0049nfinity\",\"NaN\",0,-0.0,-1e-400,1e400]" =
+  toString ([Float.inf, -Float.inf, Float.nan, 0.0, 0.0, -0.0, Float.inf].map Float.toBits)
+#guard floats "[1,\"infinity\"]" = "line 1, column 4, at [1]: expected number, found string"
+
+-- what the comment on `JsonOk Int` says
+#guard toJsonString (1000 : Nat) = "1000" && (fromString? Nat "1000" { maxZeros := some 2 }).toOption = none &&
+  (fromString? Nat "1000" { maxZeros := some 3 }).isOk
+#guard toJsonString (10 ^ 20) = "100000000000000000000" && toJsonString (10 ^ 21) = "1e+21"
+
+/-! ## A reader that leaves its node
+
+`impossible` is the error if a reader written by hand, inside a recursive type, asks for a value outside. -/
+
+structure OfRoot (α : Type) where
+  x : α
+
+instance {α : Type} [FromJson α] : FromJson (OfRoot α) where
+  read {d} _ := (FromJson.read d.root).map .mk
+
+inductive Loop where
+  | stop
+  | more : OfRoot Loop → Loop
+  deriving FromJson
+
+#guard (fromString? Loop "\"stop\"").isOk
+#guard (fromString? Loop "{\"more\":1}") matches .error (.decode { kind := .impossible, .. })
+
+/-! ## Nodes -/
+
+def at? (s : String) (path : Array PathSegment) : Option String := do
+  let d ← (Doc.parseString s).toOption
+  let n ← (← (d.root.find? path).toOption)
+  return s!"{String.fromUTF8! n.source} {n.position.line}:{n.position.column}"
+
+#guard at? "{\"a\":[1,\n {\"b]\" : [\"]\", 2]}]}" #[.name "a", .index 1] = some "{\"b]\" : [\"]\", 2]} 2:2"
+#guard at? "{\"a\":[1,\n {\"b]\" : [\"]\", 2]}]}" #[.name "a", .index 1, .name "b]", .index 0] = some "\"]\" 2:11"
+#guard at? "{\"a\":1}" #[.name "b"] = none
+
+/-! ## The two readers of `ExampleReader.lean` -/
+
+def server (s : ExampleReader.Server) : String := s!"{s.host} {s.port} {s.note}"
+
+/-- The result of both readers, and whether they agree. -/
+def twoWays (s : String) (r : RepeatedNames := .keepLast) : String × Bool :=
+  let show' (x : Except ReadError String) := match x with | .ok t => t | .error e => toString e
+  let x := show' ((fromString? ExampleReader.Server s { repeatedNames := r }).map server)
+  (x, x = show' ((fromString? ExampleReader.FastServer s { repeatedNames := r }).map (server ·.toServer)))
+
+#guard twoWays "{\"host\":\"a\",\"x\":null}" = ("a 80 none", true)
+#guard twoWays "{\"port\":81}" = ("line 1, column 1: missing field \"host\"", true)
+#guard twoWays "{\"host\":\"a\",\n \"port\":\"b\"}" = ("line 2, column 9, at port: expected number, found string", true)
+#guard twoWays "{\"port\":81,\"host\":\"a\",\"port\":82}" = ("a 82 none", true)
+#guard twoWays "{\"port\":81,\"host\":\"a\",\"port\":82}" .keepFirst = ("a 81 none", true)
+#guard twoWays "{\"port\":81,\"host\":\"a\",\"port\":82}" .keepAll = ("line 1, column 23: repeated name \"port\"", true)
+#guard twoWays "{\"port\":81,\"host\":\"a\",\"port\":82}" .reject = ("line 1, column 23: repeated name \"port\"", true)
+#guard twoWays "{\"port\":\"b\",\"host\":1}" = ("line 1, column 20, at host: expected string, found number", true)
+#guard twoWays "[]" = ("line 1, column 1: expected object, found array", true)
+
+/-! ## Derived readers: the types of `ExampleTypes.lean` -/
+
+open ExampleTypes
+
+deriving instance Repr for NoField, NoFieldStrict, Single, Inner, Defaults, Named, Known, KnownMore, KnownMost,
+  Pair, Labelled, Color, Outcome, OnlyArguments, Person, Expr, Around, Rose, Wide20, Wide50
+
+/-- The data read from `s`, in short form, or the error. -/
+def read (α : Type) [FromJson α] [Repr α] (s : String) (o : ReadOptions := {}) : String :=
+  match fromString? α s o with
+  | .ok x => ((((reprPrec x 0).pretty 100000).replace "JsonLib.ExampleTypes." "").replace "\n" " ").replace "  " " "
+  | .error e => toString e
+
+#guard read NoField "{\"a\":1}" = "{ }"
+#guard read NoField "[]" = "line 1, column 1: expected object, found array"
+#guard read NoFieldStrict "{}" = "{ }"
+#guard read NoFieldStrict "{\"a\":1}" = "line 1, column 2: unknown field \"a\""
+#guard read Single "{\"b\":[],\"a\":1}" = "{ a := 1 }"
+#guard read Single "{\"b\":1}" = "line 1, column 1: missing field \"a\""
+#guard read Inner "{\"one\":{\"a\":1},\"ones\":[[\"x\",{\"a\":2}]],\"no\":{}}" =
+  "{ one := { a := 1 }, ones := #[(\"x\", { a := 2 })], no := some { } }"
+#guard read Inner "{\"one\":{\"a\":1},\"ones\":[[\"x\",{\"a\":2}],[\"y\",{\"a\":\"z\"}]]}" =
+  "line 1, column 48, at ones[1][1].a: expected number, found string"
+
+-- defaults that depend on other fields, and inherited fields
+#guard read Defaults "{}" = "{ c := 3, a := 1, b := 2 }"
+#guard read Defaults "{\"a\":5}" = "{ c := 7, a := 5, b := 6 }"
+#guard read Defaults "{\"b\":5}" = "{ c := 6, a := 1, b := 5 }"
+#guard (fromString? Both "{\"z\":1}").toOption.map (fun b => (b.x, b.y, b.z, b.w)) = some (2, 3, 1, 3)
+#guard (fromString? Both "{\"z\":1,\"X\":7,\"w\":4,\"x\":0}").toOption.map (fun b => (b.x, b.y, b.z, b.w)) = some (7, 4, 1, 4)
+
+-- other names in JSON, escaped or not in the text
+#guard read Named "{\"type\":\"t\",\"a\\\"b\\\\\\u00e9\\n\":1,\"\":2,\"large\":true,\"kind\":0}" =
+  "{ kind := \"t\", quoted := 1, empty := 2, large? := true }"
+#guard read Named "{\"type\":\"t\",\"large?\":true}" = "{ kind := \"t\", quoted := 0, empty := 0, large? := false }"
+#guard read Named "{\"t\\u0079pe\":\"t\"}" = "{ kind := \"t\", quoted := 0, empty := 0, large? := false }"
+#guard read Named "{\"kind\":\"t\"}" = "line 1, column 1: missing field \"type\""
+
+-- `@[json_strict]`; a lone surrogate is equal to no string, unless it is replaced
+#guard read Known "{\"a\":1,\"\uFFFD\":2}" = "{ a := 1, b := 2 }"
+#guard read Known "{\"a\":1,\"c\":{}}" = "line 1, column 8: unknown field \"c\""
+#guard read Known "{\"a\":1,\"\\ud800\":2}" = "line 1, column 8: unknown field \"�\""
+#guard read Known "{\"a\":1,\"\\ud800\":2}" { loneSurrogates := .replace } = "{ a := 1, b := 2 }"
+#guard read KnownMore "{\"a\":1,\"d\":2}" = "line 1, column 8: unknown field \"d\""
+#guard read KnownMost "{\"a\":1,\"d\":2}" = "line 1, column 8: unknown field \"d\""
+#guard (fromString? KnownMost "{\"a\":1,\"c\":2}").toOption.map (fun x => (x.a, x.b, x.c)) = some (1, 0, 2)
+#guard read Single "{\"a\":1,\"\\ud800\":2}" = "{ a := 1 }"
+
+-- parameters
+#guard read (Pair Nat (Pair Bool String)) "{\"fst\":1,\"snd\":{\"fst\":true}}" =
+  "{ fst := 1, snd := some { fst := true, snd := none, size := 2 }, size := 2 }"
+#guard read (Labelled 7 String) "{\"value\":\"a\"}" = "{ label := 7, value := \"a\" }"
+
+-- repeated names
+def twice := "{\"a\":1,\"a\":2}"
+#guard read Single twice = "{ a := 2 }"
+#guard read Single twice { repeatedNames := .keepFirst } = "{ a := 1 }"
+#guard read Single twice { repeatedNames := .keepAll } = "line 1, column 8: repeated name \"a\""
+#guard read Single twice { repeatedNames := .reject } = "line 1, column 8: repeated name \"a\""
+#guard read Single "{\"a\":\"x\",\"a\":2}" = "{ a := 2 }"
+#guard read Single "{\"b\":1,\"b\":2,\"a\":3}" { repeatedNames := .keepAll } = "{ a := 3 }"
+-- A name in a path stands in quotation marks if it is empty or could be taken for something else.
+#guard read (Std.TreeMap String (Std.TreeMap String Nat)) "{\"\":{\"a\":1.5}}" = "line 1, column 10, at \"\".a: not a value of type Nat"
+#guard read (Std.TreeMap String (Std.TreeMap String Nat)) "{\"a.b\":{\"c\":1.5}}" =
+  "line 1, column 13, at \"a.b\".c: not a value of type Nat"
+#guard describePath #[.index 0, .name "", .index 1, .name "a b", .name "x\"", .name "é-1", .name "[0]", .name "\n"] =
+  "[0].\"\"[1].\"a b\".\"x\\\"\".é-1.\"[0]\".\"\\n\""
+#guard read (Outcome Nat) "{\"later\":1,\"later\":2}" = "Outcome.later (some 2)"
+#guard read (Outcome Nat) "{\"later\":1,\"later\":2}" { repeatedNames := .keepAll } =
+  "line 1, column 12: repeated name \"later\""
+
+-- constructors
+#guard read Color "\"gr\\u0065en\"" = "Color.green"
+#guard read Color "\"grey\"" = "line 1, column 1: unknown constructor \"grey\", expected one of \"red\", \"green\", \"blue\""
+#guard read Color "{\"red\":[]}" = "line 1, column 2: constructor \"red\" has no arguments"
+#guard read (Outcome Nat) "\"\\n\"" = "Outcome.none"
+#guard read (Outcome Nat) "{\"Ok\":{\"the value\":3}}" = "Outcome.ok 3 1"
+#guard read (Outcome Nat) "{\"error\":[\"a\",2]}" = "Outcome.error \"a\" 2"
+#guard read (Outcome Nat) "{\"error\":[\"a\"]}" = "line 1, column 10, at error: expected 2 elements, found 1"
+#guard read (Outcome Nat) "{\"error\":[\"a\",\"b\"]}" = "line 1, column 15, at error[1]: expected number, found string"
+#guard read (Outcome Nat) "{\"later\":null}" = "Outcome.later none"
+#guard read (Outcome Nat) "{\"Ok\":{\"the value\":3},\"later\":null}" = "line 1, column 1: expected an object with one name"
+#guard read (Outcome Nat) "{}" = "line 1, column 1: expected an object with one name"
+#guard read (Outcome Nat) "{\"ok\":1}" = "line 1, column 2: unknown constructor \"ok\", expected one of \"\\n\", \"Ok\", \"error\", \"later\""
+#guard read (Outcome Nat) "1" = "line 1, column 1: expected string or object, found number"
+#guard read OnlyArguments "{\"a\":{\"n\":1,\"m\":2}}" = "line 1, column 13, at a: unknown field \"m\""
+#guard read (Outcome Nat) "\"Ok\"" = "line 1, column 1: constructor \"Ok\" needs arguments"
+#guard read (Outcome Nat) "{\"\\n\":{}}" = "line 1, column 2: constructor \"\\n\" has no arguments"
+#guard read Color "{}" = "line 1, column 1: expected string, found object"
+#guard read Color "[{}]" = "line 1, column 1: expected string, found array"
+#guard read OnlyArguments "{\"b\":1}" = "OnlyArguments.b 1"
+#guard read OnlyArguments "\"a\"" = "line 1, column 1: constructor \"a\" needs arguments"
+
+-- recursive types
+#guard read Person "{\"name\":\"a\",\"boss\":{\"name\":\"b\",\"boss\":null},\"team\":[[\"x\",{\"name\":\"c\"}]]}" =
+  "{ name := \"a\", boss := some { name := \"b\", boss := none, team := [] }, \
+  team := [(\"x\", { name := \"c\", boss := none, team := [] })] }"
+#guard read Person "{\"name\":\"a\",\"team\":[[\"x\",{\"name\":\"c\",\"boss\":{}}]]}" =
+  "line 1, column 45, at team[0][1].boss: missing field \"name\""
+#guard read Expr "{\"add\":[{\"neg\":{\"lit\":1}},{\"call\":{\"f\":\"g\",\"args\":[\"zero\"]}}]}" =
+  "Expr.add (Expr.neg (Expr.lit 1)) (Expr.call \"g\" #[Expr.zero])"
+#guard read Expr "{\"add\":[\"zero\",{\"neg\":{\"lit\":-1}}]}" =
+  "line 1, column 30, at add[1].neg.lit: not a value of type Nat"
+#guard read Around "{\"result\":{\"Ok\":{\"the value\":{\"pair\":{\"p\":{\"fst\":\"stop\"}}}}}}" =
+  "Around.result (Outcome.ok (Around.pair { fst := Around.stop, snd := none, size := 2 }) 1)"
+#guard read (Rose Nat) "{\"rose\":{\"value\":1,\"children\":[{\"rose\":{\"value\":2,\"children\":[]}}]}}" =
+  "Rose.rose 1 [Rose.rose 2 []]"
+#guard (fromString? Expr (String.join (List.replicate 1000 "{\"neg\":") ++ "\"zero\"" ++ "".pushn '}' 1000)).isOk
+
+-- private parts
+#guard (hidden "{\"a\":1}").toOption = some (1, none)
+#guard (fromString? HiddenMaker "{\"a\":4}").toOption.map (·.value) = some 4
+#guard (fromString? HiddenField "{\"b\":4}").toOption.map (·.sum) = some 7
+#guard (fromString? HiddenConstructor "{\"node\":{\"c\":[\"leaf\"],\"v\":{\"a\":1}}}").isOk
+
+-- many fields
+/-- An object for `Wide20` or `Wide50`, the fields in reverse order. -/
+def wide (n : Nat) : String :=
+  "{" ++ ",".intercalate ((List.range n).reverse.map fun i => s!"\"f{i}\":{#[toString i, "0", "\"s\"", "true", "[1]"][i % 5]!}") ++ "}"
+#guard (fromString? Wide20 (wide 20)).toOption.map (fun w => (w.f0, w.f15, w.f16, w.f19)) = some (0, 15, 0, #[1])
+#guard (fromString? Wide50 (wide 50)).toOption.map (fun w => (w.f0, w.f45, w.f47, w.f49)) = some (0, 45, some "s", #[1])
+#guard read Wide50 (wide 49) = read Wide50 ((wide 49).replace "\"f1\":0," "\"f1\":0,\"f49\":[],")
+#guard read Wide50 (wide 45) = "line 1, column 1: missing field \"f45\""
+
+/-! ## Writing -/
+
+def rewrite (s : String) (o : WriteOptions := {}) : String :=
+  match Json.parse s with
+  | .ok j => j.write o
+  | .error e => toString e
+
+#guard rewrite " { \"a\" : [ 1 , 2.50 , { } ] , \"b\" : \"\\u00e9\\/\\u0001\\n\\\"\" } " =
+  "{\"a\":[1,2.5,{}],\"b\":\"é/\\u0001\\n\\\"\"}"
+#guard rewrite "{\"a\":[1,[]],\"b\":{\"é😀\":null}}" { layout := .indent, asciiOnly := true } =
+  "{\n  \"a\": [\n    1,\n    []\n  ],\n  \"b\": {\n    \"\\u00e9\\ud83d\\ude00\": null\n  }\n}"
+#guard rewrite "[1e20,1e21,1.5e30,0.000001,0.0000001,0.000000123,-0,-1.50,65.613616999999977,1e-1000000000]" =
+  "[100000000000000000000,1e+21,1.5e+30,0.000001,1e-7,1.23e-7,0,-1.5,65.613616999999977,1e-1000000000]"
+-- Numbers of more than 18 digits are converted by halves.
+#guard [17, 18, 19, 36, 37, 300, 1000].all fun k => [10 ^ k - 1, 10 ^ k, 10 ^ k + 1, 7 ^ k].all fun n =>
+  (Json.num (.ofInt n)).write == (if n % 10 ^ 21 = 0 then s!"1e+{k}" else n.repr)
+-- More names than values, and more values than names.
+#guard (Json.obj ⟨#["a", "b"], by decide⟩ #[.null]).write = "{\"a\":null}"
+#guard (Json.obj ⟨#["a"], by decide⟩ #[.null, .null]).write { layout := .indent 1 } = "{\n \"a\": null\n}"
+
+/-! ## Typed writing -/
+
+-- The text is that of Python's `repr`, up to the form of the exponent.
+#guard toJsonString [0.1, -2.5, 100.0, 1e21, 1e22, 5e-324, 2.0 ^ (-44), 1.7976931348623157e308, 0.1 + 0.2, 1.0 / 3.0] =
+  "[0.1,-2.5,100,1e+21,1e+22,5e-324,5.684341886080802e-14,1.7976931348623157e+308,0.30000000000000004,0.3333333333333333]"
+#guard toJsonString [9007199254740993.0, 5e-324, -0.0, 0.0, Float.inf, -Float.inf, Float.nan] =
+  "[9007199254740992,5e-324,0,0,\"Infinity\",\"-Infinity\",\"NaN\"]"
+#guard toJsonString #[(some "a\n", [(1 : Nat), 20]), (none, [])] = "[[\"a\\n\",[1,20]],[null,[]]]"
+#guard toJsonString ((), (255 : UInt8), (-128 : Int8), true) = "[{},[255,[-128,true]]]"
+-- Every power of two, up and down from 1.
+#guard (List.range 2098).all fun k =>
+  let x := Float.scaleB 1.0 (k - 1074)
+  match fromString? Float (toJsonString x) with
+  | .ok y => y.toBits == x.toBits
+  | .error _ => false
+#guard match fromString? UInt8 "256", fromString? Int8 "-128", fromString? Unit "{}", fromString? Unit "{\"a\":1}" with
+  | .error e, .ok i, .ok (), .error e' => toString e = "line 1, column 1: not a value of type UInt8" && i = -128 &&
+    toString e' = "line 1, column 2: unknown field \"a\""
+  | _, _, _, _ => false
+
+/-! ## Derived writers -/
+
+section
+open ExampleTypes
+
+#guard toJsonString ({} : NoField) = "{}"
+#guard toJsonString (⟨⟨1⟩, #[("a", ⟨2⟩)], none⟩ : Inner) = "{\"one\":{\"a\":1},\"ones\":[[\"a\",{\"a\":2}]],\"no\":null}"
+-- in the order of the declaration, whatever the defaults depend on
+#guard toJsonString ({} : Defaults) = "{\"c\":3,\"a\":1,\"b\":2}"
+#guard toJsonString ({ kind := "x" } : Named) = "{\"type\":\"x\",\"a\\\"b\\\\é\\n\":0,\"\":0,\"large\":false}"
+#guard toJsonString ({ a? := none, c? := none, d := none } : Optional) = "{\"c\":null,\"d\":null}"
+#guard toJsonString ({ a? := none, b? := some #[], d := some 1 } : Optional) = "{\"b\":[],\"c\":7,\"d\":1}"
+#guard toJsonString #[OptionalArgs.one none, .one (some 1), .more 1 none none none none 2, .more 1 (some #[]) (some 3) (some 4) (some 5) 6, .given none,
+    .given (some 1)] =
+  "[{\"one\":{}},{\"one\":{\"o\":1}},{\"more\":{\"a\":1,\"c\":null,\"d\":null,\"e\":null,\"f\":2}}," ++
+    "{\"more\":{\"a\":1,\"b\":[],\"c\":3,\"d\":4,\"e\":5,\"f\":6}},{\"given\":{}},{\"given\":{\"y?\":1}}]"
+#guard (fromString? OptionalArgs "{\"one\":{\"o\":1}}").toOption = some (.one (some 1))
+#guard (fromString? OptionalArgs "{\"more\":{\"a\":1,\"d\":null,\"f\":2}}").toOption = some (.more 1 none (some 7) none (some 1) 2)
+-- a member with the question mark is an unknown one
+#guard read OptionalArgs "{\"one\":{\"o?\":null}}" = "line 1, column 9, at one: unknown field \"o?\""
+#guard toJsonString ({ z := 1 } : Both) = "{\"X\":2,\"y\":3,\"z\":1,\"w\":3}"
+#guard toJsonString #[Color.red, .blue] = "[\"red\",\"blue\"]"
+#guard toJsonString #[Outcome.none, .ok true, .error "e" 3, .later none] =
+  "[\"\\n\",{\"Ok\":{\"the value\":true,\"weight\":1}},{\"error\":[\"e\",3]},{\"later\":null}]"
+#guard toJsonString ({ name := "a", boss := some { name := "b", boss := none } } : Person) =
+  "{\"name\":\"a\",\"boss\":{\"name\":\"b\",\"boss\":null,\"team\":[]},\"team\":[]}"
+#guard toJsonString (Expr.add (.lit 1) (.call "f" #[.zero, .neg .zero])) =
+  "{\"add\":[{\"lit\":1},{\"call\":{\"f\":\"f\",\"args\":[\"zero\",{\"neg\":\"zero\"}]}}]}"
+#guard toJsonString (Around.result (.ok (.pair { fst := .stop, snd := some 1 }))) =
+  "{\"result\":{\"Ok\":{\"the value\":{\"pair\":{\"p\":{\"fst\":\"stop\",\"snd\":1,\"size\":2}}},\"weight\":1}}}"
+#guard hiddenText 1 none = "{\"a\":1,\"b\":null}"
+-- the text without a tree is that of the tree
+#guard (toJson (Rose.rose 1 [.rose 2 [], .rose 3 []])).write = toJsonString (Rose.rose 1 [.rose 2 [], .rose 3 []])
+#guard (fromString? Optional (toJsonString ({ a? := none, c? := none, d := none } : Optional))).toOption =
+  some { a? := none, c? := none, d := none }
+end
+
+/-! ## Equality -/
+
+def same (s s' : String) : Bool :=
+  match Json.parse s, Json.parse s' with
+  | .ok a, .ok b => a == b && hash a == hash b
+  | _, _ => false
+
+def object (ks : List Nat) : String := "{" ++ ",".intercalate (ks.map fun k => s!"\"{k}\":[{k}]") ++ "}"
+
+#guard same "{\"a\":1,\"b\":[1.0,{\"c\":2,\"d\":3}]}" "{\"b\":[1,{\"d\":3,\"c\":2}],\"a\":1}"
+#guard !same "[1,2]" "[2,1]" && !same "[1]" "[1,1]" && !same "{\"a\":1}" "{\"b\":1}" && !same "{\"a\":1}" "{}"
+-- different hashes, not only different values
+#guard (([Json.null, .bool true, .bool false, .arr #[], Json.mkObj [], .arr #[.null], .num 0, .str ""].map hash).eraseDups).length = 8
+#guard same (object (List.range 40)) (object (List.range 40).reverse)
+#guard !same (object (List.range 40)) (object ((List.range 39).reverse ++ [40]))
+
+-- The order of members is that of the first occurrences of their names, whichever is kept.
+#guard (tree "{\"b\":1,\"a\":{\"y\":1,\"x\":2,\"y\":3},\"b\":2}") = tree "{\"b\":2,\"a\":{\"y\":3,\"x\":2}}"
+#guard (tree "{\"b\":1,\"a\":0,\"b\":2}" { repeatedNames := .keepFirst }) = tree "{\"b\":1,\"a\":0}"
+
+/-! ## Canonical text -/
+
+def canonical (s : String) : String :=
+  match Json.parse s with
+  | .ok j => match j.writeCanonical with
+    | .ok s => s
+    | .error e => toString e
+  | .error e => toString e
+
+-- RFC 8785, §3.2.2 (the number 333333333.33333329 there is not a shortest form) and §3.2.3.
+#guard canonical ("{ \"numbers\": [333333333.3333333, 1E30, 4.50, 2e-3, 0.000000000000000000000000001],\n" ++
+    "\"string\": \"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\", \"literals\": [null, true, false] }") =
+  "{\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27]," ++
+    "\"string\":\"€$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}"
+#guard canonical "{\"\\u20ac\":1,\"\\r\":2,\"\\ufb33\":3,\"1\":4,\"\\ud83d\\ude00\":5,\"\\u0080\":6,\"\\u00f6\":7}" =
+  "{\"\\r\":2,\"1\":4,\"\u0080\":6,\"ö\":7,\"€\":1,\"😀\":5,\"\ufb33\":3}"
+#guard canonical "[1e20,1e21,123456789012345680000,1234567890123456800000,0.000001,0.0000001,-0]" =
+  "[100000000000000000000,1e+21,123456789012345680000,1.2345678901234568e+21,0.000001,1e-7,0]"
+#guard canonical "{\"a\":[1,{\"b\":[65.613616999999977]}]}" =
+  "a[1].b[0]: the number is not the shortest form of a floating-point number"
+
+/-! ## Nodes cannot be made by hand -/
+
+/-- error: Invalid `⟨...⟩` notation: Constructor for `JsonLib.Doc.Node` is marked as private -/
+#guard_msgs in example (d : Doc) : d.Node := ⟨3⟩
+
+#guard (Doc.parseString "[\"a\", 12]").toOption.map (fun d => (List.range 8).map fun p => (d.node? p).map (·.kind)) =
+  some [some .array, none, some .string, none, some .number, none, none, none]
+
+end JsonLib.Examples

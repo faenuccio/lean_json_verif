@@ -1,0 +1,437 @@
+/-
+# What is proved about the new library
+
+**The proofs are left out of this file on purpose, and `sorry` stands in their place.** The file says *what* is proved
+about the library `JsonLib`, so that it can be read without looking at a proof. The theorems are proved in this
+package, under the same names (`JsonLibVerif/Guarantees.lean`). To check that, run `bash scripts/check_library.sh` in
+this directory, `json_lib_verif` (on Linux, with `bubblewrap` installed). It calls `lake comparator`, which checks
+that the package proves exactly these statements, with no axioms but the three standard ones of Lean, and has the kernel
+check the proofs again. The file is not part of the package: `lake build` does not build it, and nothing imports it.
+
+**What has to be trusted.** A statement says no more than the words in it. Somebody has to read these definitions and
+agree that they mean what their names say. (`scripts/check_trusted.lean` checks that none is missing in this list.)
+First the specification, `json_spec/JsonSpec/Spec/`: what a JSON text is, what it says, and what `Parser.Conforms`,
+`Parser.Enforces` and `Generator.Conforms` demand; for floats also `JsonSpec/Related/Interoperability.lean`. Then, of
+this package (directory `JsonLibVerif/`):
+
+* *The declarations* `Doc.declaration` and `Json.declaration` (`Conforms.lean`), with `ReadOptions.limit`
+  (`Limit.lean`), `ReadOptions.treatment` (`Refuse.lean`) and `ReadOptions.policy` (`Tree.lean`). They say which choices
+  a parser makes for which options. A parser conforms only to what it declares.
+* *Numbers*: `JsonNumber.decimal` (`Number.lean`), the number that a `JsonNumber` stands for, with `JsonNumber.signed` of the
+  library. Every statement about a number of the library goes through it.
+* *Strings*: `ReadOptions.text` (`Read.lean`), the string for code units, with lone surrogates replaced or refused.
+  `Doc.stringOf` (`Strings.lean`) is the same for the options of a document, and `Doc.named` the values of the members
+  with a name.
+* *The views* `Json.value` (`Tree.lean`) and `Doc.view` (`Conforms.lean`), with `Doc.content?` (`Doc.lean`), what the
+  root of a document says. They say what returned data mean. What a user gets from a document is said in the section
+  "What a document returns". A tree can be looked at directly.
+* *Nodes.* `Doc.Node.Says n c` (`Doc.lean`) is defined by the index of the document: the entry of the node `n` describes
+  a part of the text, and this part says the content `c`. `Doc.Node.SaysString us` is the same as `Says (.string us)`
+  (`node_name`), and is used for the names of members. `Doc.HasText`: the characters of the document. The index need not
+  be understood. `doc_root` and the statements about elements and members give `Says` for the nodes that a user meets,
+  and the others conclude from it what each accessor returns. So it can be neither too strong nor too weak.
+  `Doc.Contains` (`Walk.lean`): which nodes are reached from the root `Doc.root`.
+* `outcome` (`Conforms.lean`): which errors say "this is not JSON", and which "this is refused".
+* For errors: `Doc.Reason`, `Doc.body` and `Doc.bodyStart` (`Conforms.lean`), with `Internal.Within` (`Limit.lean`),
+  within the limits, and `Internal.FirstLone` (`Refuse.lean`), the first lone surrogate; `ParseError.Kind.Found`
+  (`Found.lean`), `Doc.OverLimitAt`, `Doc.RefusedAt` and `ReadOptions.accepting` (`First.lean`), `Doc.Error.IsTrue`
+  (`Kinds.lean`), `Doc.Leads` (`Locate.lean`), `Doc.Node.Stands` (`Source.lean`), `lastLine` (`Position.lean`), and
+  `Json.treeOptions` of the library (`JsonLib/Json.lean`): the options that count for a tree. Each with the
+  definitions that stand before it in the same file and that it uses.
+* For the canonical form: `CanonicalText` (`Canonical.lean`), and `floatValue` (`Float.lean`). `JsonNumber.ofFloat?` of the
+  library, in `Doc.Error.IsTrue`, is described by the section on floats.
+* *For typed data* `Means` (`Read.lean`, `TreeMap.lean`), with `MeansField` and `ReadOptions.member` (`Fields.lean`):
+  which datum is right for which content. And `Ok` (`Lawful.lean`): which data come back when they are written and read.
+  Both are defined for each type. Whoever writes an instance by hand can define them too weakly, and then the theorems
+  say little.
+* *The classes that the theorems on typed data assume*: `FromJsonSpec` (`Read.lean`), the reader of a type agrees with
+  `Means` and with `absent`, which says what an absent field stands for; `FromJsonErrors` (`Kinds.lean`), its errors are
+  true (`Doc.Error.Holds`) when it reads a value of a document (`Doc.IsValue`, `Locate.lean`); `LawfulJson`
+  (`Lawful.lean`), data with `Ok` are read back from each text that has their value (`ReadOptions.Gives`). Each is
+  stated by a second class with `Below` in its name (`FromJsonSpecBelow`, `FromJsonErrorsBelow`, `LawfulJsonBelow`),
+  which bounds the size `Doc.Node.rest` of the node, for recursive types; `Doc.Decode` is the type of what a reader
+  returns. They are hypotheses: they decide to which types a theorem applies. The library has instances for its types,
+  `deriving` makes them for others, and `derived_instances` shows it for one.
+* For pieces and lines: `join` (`Reader.lean`), `splitLines` and `Internal.Line.results` (`Lines.lean`), which uses
+  `Line.result?` of the library (`JsonLib/Lines.lean`).
+
+Of the library itself the types are needed: the options (`Options.lean`), the errors (`Errors.lean`), the tree
+(`Types.lean`), `JsonNumber` (`Number.lean`), and the byte order mark `Internal.bom` (`Doc.lean`). The functions that
+read and write need not be read, though some of the definitions above use them: `Doc.Contains`, `Doc.Leads`,
+`Doc.OverLimitAt`, `Doc.RefusedAt`, `Doc.Error.IsTrue` and `Doc.Node.Stands` speak of a document by means of the
+accessors of its nodes, `elems?`, `allMembers?`, `units?`, `str?`, `kind`, `start`, `source` and `position`. What these
+return is stated in the section "What a document returns".
+
+**What the theorems are not about.** They are about functions as Lean defines them, and not about compiled code, time,
+memory or the stack. Nothing is proved about `Doc.parseStream` and `Doc.foldLines`, which read from a stream; they use
+the functions of the last section. Where a text has to be shorter than `USize.size`, this is the number of bytes that
+the machine can address (2^64 or 2^32), so no text in memory is excluded.
+
+This is a choice of the main theorems. The head of each file in `JsonLibVerif/` says what else is proved.
+-/
+module
+
+public import JsonLibVerif.First
+public import JsonLibVerif.Members
+public import JsonLibVerif.Found
+public import JsonLibVerif.WriteAscii
+public import JsonLibVerif.CanonicalError
+public import JsonLibVerif.Lines
+public import JsonLibVerif.ExampleTypes
+
+public section
+
+open JsonSpec
+
+/-! ## The parsers -/
+
+/-- `Doc.parse`, which returns a document, is a parser that conforms to RFC 8259 (Request for Comments 8259) §9, for all
+options, with the choices that `Doc.declaration` states for them. -/
+theorem JsonLib.Guarantee.doc_conforms (o : ReadOptions) :
+    Parser.Conforms (Doc.declaration o) Doc.view (fun a => outcome (Doc.parse a o)) := sorry
+
+/-- `Json.parseBytes`, which returns a tree, is one too, with the choices that `Json.declaration` states. -/
+theorem JsonLib.Guarantee.json_conforms (o : ReadOptions) :
+    Parser.Conforms (Json.declaration o) (fun j => some j.value.content) (fun a => outcome (Json.parseBytes a o)) :=
+  sorry
+
+/-- A document is never returned for a JSON text that is beyond a limit of the options. -/
+theorem JsonLib.Guarantee.doc_enforces
+    (o : ReadOptions) : Parser.Enforces (Doc.declaration o) (fun a => outcome (Doc.parse a o)) :=
+  sorry
+
+/-- Nor is a tree. -/
+theorem JsonLib.Guarantee.json_enforces
+    (o : ReadOptions) : Parser.Enforces (Json.declaration o) (fun a => outcome (Json.parseBytes a o)) :=
+  sorry
+
+/-- Without options `Doc.parse` accepts exactly the JSON texts in UTF-8, if they are shorter than `USize.size`. -/
+theorem JsonLib.Guarantee.doc_accepts
+    (a : ByteArray) : (∃ d, Doc.parse a = .ok d) ↔ IsJsonBytes a.data.toList ∧ a.size < USize.size :=
+  sorry
+
+/-- The functions for a `String` do the same as those for its bytes. -/
+theorem JsonLib.Guarantee.strings_as_bytes (s : String) (o : ReadOptions) :
+    Doc.parseString s o = Doc.parse s.toUTF8 o ∧ Json.parse s o = Json.parseBytes s.toUTF8 o := sorry
+
+/-! ## What a document returns -/
+
+/-- The root of a document says what the text says, and the document keeps the options. (`n.Says c`: the node `n` stands
+for the content `c`. The next theorems say what this means for a user.) -/
+theorem JsonLib.Guarantee.doc_root
+    {a : ByteArray} {o : ReadOptions} {d : Doc} {T : List Char} {c : Content} (h : Doc.parse a o = .ok d)
+    (hT : (Doc.declaration o).Says a T c) : d.options = o ∧ d.root.Says c := sorry
+
+/-- `kind`, `isNull` and `bool?` say what the content is. -/
+theorem JsonLib.Guarantee.node_kind {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
+    n.kind = (match c with
+      | .null => .null | .bool _ => .bool | .number _ => .number | .string _ => .string | .array _ => .array
+      | .object _ => .object) ∧
+    (n.isNull = true ↔ c = .null) ∧ ∀ b, n.bool? = .ok b ↔ c = .bool b := sorry
+
+/-- `str?` returns a string exactly for a string, and the right one. (`text` gives `none` if a surrogate stands alone,
+unless the option is to replace it.) -/
+theorem JsonLib.Guarantee.node_string {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {s : String} :
+    n.str? = .ok s ↔ ∃ us, c = .string us ∧ d.options.text us = some s := sorry
+
+/-- `units?` returns the code units of a string in UTF-16, always, also where a surrogate stands alone. -/
+theorem JsonLib.Guarantee.node_units {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {us : Array UInt16} :
+    n.units? = .ok us ↔ c = .string us.toList := sorry
+
+/-- `num?` returns a number exactly for a number, and exactly this number. -/
+theorem JsonLib.Guarantee.node_number {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {x : JsonNumber} :
+    n.num? = .ok x ↔ c = .number x.decimal := sorry
+
+/-- `int?` returns an integer exactly for a number that is this integer, and `nat?` likewise for a natural number. If the
+option `maxZeros` is set, such a number may have no more zeros at its end than it says. (For an integer these are the
+`exponent` zeros after its other digits.) -/
+theorem JsonLib.Guarantee.node_integer {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
+    (∀ i : Int, n.int? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧
+      ∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z) ∧
+    ∀ i : Nat, n.nat? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧
+      ∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z := sorry
+
+/-- `elems?` returns the elements of an array, all of them and in order. -/
+theorem JsonLib.Guarantee.node_elements {d : Doc} {n : d.Node} {cs : List Content} (h : n.Says (.array cs)) :
+    ∃ ns, n.elems? = .ok ns ∧ ns.size = cs.length ∧ ∀ i (h : i < ns.size) (h' : i < cs.length), ns[i].Says cs[i] :=
+  sorry
+
+/-- `at?` returns the element with a number, counted from 0, and says if there is none. -/
+theorem JsonLib.Guarantee.node_element {d : Doc} {n : d.Node} {cs : List Content} (h : n.Says (.array cs)) (i : Nat) :
+    match cs[i]? with
+    | some c => ∃ m, n.at? i = .ok (some m) ∧ m.Says c
+    | none => n.at? i = .ok none := sorry
+
+/-- `allMembers?` returns the members of an object, all of them and in order, those with repeated names included. Each is a
+node for the name and one for the value. (`m.SaysString us`: the node `m` stands for a string or name with the code
+units `us`. The next theorem says what this means.) -/
+theorem JsonLib.Guarantee.node_members {d : Doc} {n : d.Node} {cs : List (List UInt16 × Content)}
+    (h : n.Says (.object cs)) : ∃ ms, n.allMembers? = .ok ms ∧ ms.size = cs.length ∧
+      ∀ i (h : i < ms.size) (h' : i < cs.length), ms[i].1.SaysString cs[i].1 ∧ ms[i].2.Says cs[i].2 := sorry
+
+/-- The node of a name is a string like any other. So all statements about `Says` hold for it. -/
+theorem JsonLib.Guarantee.node_name {d : Doc} {n : d.Node} {us : List UInt16} : n.SaysString us ↔ n.Says (.string us) := sorry
+
+/-- Only arrays have elements, and only objects members. (For `get?` the next theorem says it.) -/
+theorem JsonLib.Guarantee.node_parts {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
+    ((∃ ns, n.elems? = .ok ns) ↔ ∃ cs, c = .array cs) ∧ (∀ i, (∃ r, n.at? i = .ok r) ↔ ∃ cs, c = .array cs) ∧
+    ((∃ ms, n.allMembers? = .ok ms) ↔ ∃ cs, c = .object cs) ∧
+    ∀ ms, n.members? = .ok ms → ∃ cs, c = .object cs := sorry
+
+/-- `get?` returns the member with a name, and of several the one that the options choose (`ReadOptions.member`). If
+there is none it says so. It is an error if the node is no object, or if the name is repeated and the option is
+`keepAll`. -/
+theorem JsonLib.Guarantee.node_member {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (name : String) :
+    match d.options.member c name with
+    | some (some c') => ∃ m, n.get? name = .ok (some m) ∧ m.Says c'
+    | some none => n.get? name = .ok none
+    | none => ∃ e, n.get? name = .error e := sorry
+
+/-- `members?` returns each name once, in the order in which the names first occur in the object, with the node that `get?`
+gives for it. It is an error only if a name has no string, or if `get?` is an error for some name. -/
+theorem JsonLib.Guarantee.node_distinct_members {d : Doc} {n : d.Node} {cs : List (List UInt16 × Content)}
+    (h : n.Says (.object cs)) :
+    (∀ ms, n.members? = .ok ms → (∃ ks : List String, cs.map (fun m => d.options.text m.1) = ks.map some ∧
+      ms.toList.map (·.1) = ks.eraseDups) ∧ ∀ k m, (k, m) ∈ ms ↔ n.get? k = .ok (some m)) ∧
+    ((∀ m ∈ cs, (d.options.text m.1).isSome) → (∀ k, d.options.member (.object cs) k ≠ none) →
+      ∃ ms, n.members? = .ok ms) := sorry
+
+/-- `find?` follows a path, step by step, with `get?` for a name and `at?` for a number. It is an error if a step is one. -/
+theorem JsonLib.Guarantee.node_find {d : Doc} {n : d.Node} (path : Array PathSegment) (s : PathSegment) :
+    n.find? #[] = .ok (some n) ∧
+    n.find? (path.push s) = match n.find? path, s with
+      | .ok (some m), .name k => m.get? k
+      | .ok (some m), .index i => m.at? i
+      | .ok none, _ => .ok none
+      | .error e, _ => .error e := sorry
+
+/-- Every node that is reached from the root (`Doc.Contains`) is a value or a name, and it has its place in the text: `start`
+is the number of bytes before it, `source` is its own text, and `position` is the line and column (`Doc.Node.Stands`). Its
+own text is a JSON text that says what the node says, or a string of the grammar, without whitespace around it. -/
+theorem JsonLib.Guarantee.node_place {d : Doc} {k : Nat} {n : d.Node} (h : d.Contains k n) :
+    ∃ A x B, n.Stands A x B ∧ ((∃ c, n.Says c ∧ JsonText x c ∧ (∀ a ∈ x.head?, ¬ IsWs a) ∧ ∀ a ∈ x.getLast?, ¬ IsWs a) ∨
+      ∃ us, n.SaysString us ∧ Rfc8259.Matches .string x us) := sorry
+
+/-! ## Errors of the parsers -/
+
+/-- The kind of an error is true: what `Doc.Reason` says about it holds. For instance, a text that is called no JSON is
+none, and a text that is called too deep is JSON and deeper than the limit. -/
+theorem JsonLib.Guarantee.error_kind {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parse a o = .error e) :
+    Doc.Reason a o e.kind := sorry
+
+/-- The place where a text stops being JSON. Let `i` be the reported place, counted after a byte order mark that is
+skipped. What stands before `i` can be continued to a JSON text, and with the byte at `i` it no longer can. Or `i` is
+the end, and the text is not JSON as it stands. -/
+theorem JsonLib.Guarantee.error_not_json
+    {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parse a o = .error e)
+    (hn : outcome (Doc.parse a o) = .notJson) : ∃ i, e.pos.offset = Doc.bodyStart a o + i ∧ i ≤ (Doc.body a o).size ∧
+      (∃ R, IsJsonBytes ((Doc.body a o).data.toList.take i ++ R)) ∧
+      (i < (Doc.body a o).size → ∀ R, ¬ IsJsonBytes ((Doc.body a o).data.toList.take (i + 1) ++ R)) ∧
+      (i = (Doc.body a o).size → ¬ IsJsonBytes (Doc.body a o).data.toList) := sorry
+
+/-- What stands at this place is what the error names: the byte found or the end of the text, a control character, or a
+byte with which no text in UTF-8 goes on (`ParseError.Kind.Found`). -/
+theorem JsonLib.Guarantee.error_found {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parse a o = .error e)
+    (hn : outcome (Doc.parse a o) = .notJson) : ∃ i, e.pos.offset = Doc.bodyStart a o + i ∧ i ≤ (Doc.body a o).size ∧
+      e.kind.Found (Doc.body a o) i := sorry
+
+/-- If a text is over a limit other than that on the bytes, the reported place is the first at which it is over one.
+(The places are those in the document `d` that the same text gives without limits.) -/
+theorem JsonLib.Guarantee.error_limit_first {a : ByteArray} {o : ReadOptions} {p : Position} {l : LimitKind} {n : Nat}
+    (h : Doc.parse a o = .error ⟨p, .overLimit l n⟩) (hl : l ≠ .bytes) :
+    ∃ d i, Doc.parse a o.accepting = .ok d ∧ p.offset = Doc.bodyStart a o + i ∧
+      d.OverLimitAt o.limits i (.overLimit l n) ∧ ∀ i' k', d.OverLimitAt o.limits i' k' → i ≤ i' := sorry
+
+/-- If a text is longer than `maxBytes`, the reported place is the first byte too many. (A text of the length
+`USize.size` is reported at its start.) -/
+theorem JsonLib.Guarantee.error_limit_bytes {a : ByteArray} {o : ReadOptions} {p : Position} {n : Nat}
+    (h : Doc.parse a o = .error ⟨p, .overLimit .bytes n⟩) : n < (Doc.body a o).size ∧
+      (o.limits.maxBytes = some n ∧ p.offset = Doc.bodyStart a o + n ∨ n = USize.size - 1 ∧ p.offset = 0) := sorry
+
+/-- If a text is refused for a repeated name or a lone surrogate, the reported place is the first at which the options
+refuse it. -/
+theorem JsonLib.Guarantee.error_option_first
+    {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parse a o = .error e)
+    (hk : (∃ s, e.kind = .repeatedName s) ∨ ∃ u, e.kind = .loneSurrogate u) :
+    ∃ d i, Doc.parse a o.accepting = .ok d ∧ e.pos.offset = Doc.bodyStart a o + i ∧
+      d.RefusedAt o i e.kind ∧ ∀ i' k', d.RefusedAt o i' k' → i ≤ i' := sorry
+
+/-- Line and column belong to the reported place: if the text before it is `A`, the line is the number of line ends in
+`A` plus one, and the column the number of characters after the last of them plus one. (Nothing is said about a place in
+the middle of a character, which can occur for invalid UTF-8 and for the limit on the bytes.) -/
+theorem JsonLib.Guarantee.error_line
+    {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parse a o = .error e) {A : List Char}
+    {R : List UInt8} (hA : (Doc.body a o).data.toList = utf8String A ++ R)
+    (hp : e.pos.offset = Doc.bodyStart a o + (utf8String A).length) :
+    e.pos.line = A.count '\n' + 1 ∧ e.pos.column = (lastLine '\n' A).length + 1 := sorry
+
+/-- A text of which no document can be made gives the same error when it is read as a tree. -/
+theorem JsonLib.Guarantee.json_error {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parse a o = .error e) :
+    Json.parseBytes a o = .error e := sorry
+
+/-- If there is a document but no tree, the text has a repeated name or a lone surrogate that a tree cannot keep. The
+error is true, and its place is the first such place. (`Json.treeOptions`: for a tree `keepAll` and `onAccess` mean
+`reject`.) -/
+theorem JsonLib.Guarantee.json_error_option
+    {a : ByteArray} {o : ReadOptions} {d₀ : Doc} {e : ParseError} (h₀ : Doc.parse a o = .ok d₀)
+    (h : Json.parseBytes a o = .error e) :
+    Doc.Reason a (Json.treeOptions o) e.kind ∧ ∃ d i, Doc.parse a o.accepting = .ok d ∧
+      e.pos.offset = Doc.bodyStart a o + i ∧
+      d.RefusedAt (Json.treeOptions o) i e.kind ∧ ∀ i' k', d.RefusedAt (Json.treeOptions o) i' k' → i ≤ i' := sorry
+
+/-! ## Writing a tree -/
+
+/-- `write` conforms to RFC 8259 §10, for all options and all trees: it writes a JSON text that says what the tree
+means, with its numbers exactly. -/
+theorem JsonLib.Guarantee.write_conforms (o : WriteOptions) :
+    Generator.Conforms .string (fun j : Json => some j.value.content) (fun j => some (j.write o)) := sorry
+
+/-- The same for the bytes in UTF-8. -/
+theorem JsonLib.Guarantee.writeBytes_conforms (o : WriteOptions) :
+    Generator.Conforms .utf8Array (fun j : Json => some j.value.content) (fun j => some (j.writeBytes o)) := sorry
+
+/-- `writeTo` gives the text of `write` to the stream, in pieces and in order, and nothing else. -/
+theorem JsonLib.Guarantee.writeTo_pieces (h : IO.FS.Stream) (j : Json) (o : WriteOptions) :
+    ∃ ps : List String, ps.flatMap String.toList = (j.write o).toList ∧ j.writeTo h o = ps.forM h.putStr := sorry
+
+/-- With the option `asciiOnly` all characters written are below U+0080. -/
+theorem JsonLib.Guarantee.write_ascii
+    (j : Json) {o : WriteOptions} (ho : o.asciiOnly = true) : ∀ c ∈ (j.write o).toList, c.toNat < 0x80 :=
+  sorry
+
+/-- `==` says that two trees mean the same value. The order of members does not count. -/
+theorem JsonLib.Guarantee.equal_iff {a b : Json} : (a == b) = true ↔ Value.Equiv a.value b.value := sorry
+
+/-- What was written is read back as an equal tree, with all options for writing, and with all for reading that set no
+limit. -/
+theorem JsonLib.Guarantee.write_parse (j : Json) (o : WriteOptions) {r : ReadOptions} (hr : r.limits = {})
+    (hs : (j.write o).utf8ByteSize < USize.size) : ∃ j', Json.parse (j.write o) r = .ok j' ∧ (j' == j) = true := sorry
+
+/-! ## Floating-point numbers -/
+
+/-- A number in the range of the format binary64 becomes the nearest float, and of two that are equally near the even
+one. -/
+theorem JsonLib.Guarantee.float_rounds {n : JsonNumber} (h : n.decimal.InBinary64Range) :
+    ∃ x, RoundsToBinary64 n.decimal x ∧ floatValue n.toFloat = some x.toRat := sorry
+
+/-- A number beyond this range becomes an infinity with its sign. -/
+theorem JsonLib.Guarantee.float_overflow {n : JsonNumber} (h : ¬ n.decimal.InBinary64Range) :
+    n.toFloat = if n.neg then -Float.inf else Float.inf := sorry
+
+/-- `ofFloat?` makes a number of every float except the infinities and NaN ("not a number"), which have no value. -/
+theorem JsonLib.Guarantee.float_number {x : Float} : (∃ n, JsonNumber.ofFloat? x = some n) ↔ ∃ v, floatValue x = some v := sorry
+
+/-- The number that is made of a float gives this float again, except that -0.0 becomes 0.0. -/
+theorem JsonLib.Guarantee.float_back
+    {x : Float} {n : JsonNumber} (h : JsonNumber.ofFloat? x = some n) (hx : x ≠ -0.0) : n.toFloat = x :=
+  sorry
+
+/-- It is the shortest: no number that gives the same float has fewer digits in its coefficient. And among those that
+have no more digits none is nearer to the value of the float. -/
+theorem JsonLib.Guarantee.float_shortest
+    {x : Float} {n n' : JsonNumber} (h : JsonNumber.ofFloat? x = some n) (h' : n'.toFloat = x) :
+    (∀ k, n'.coeff < 10 ^ k → n.coeff < 10 ^ k) ∧ ∀ v, floatValue x = some v →
+      (∀ k, n.coeff < 10 ^ k → n'.coeff < 10 ^ k) → (n.decimal.toRat - v).abs ≤ (n'.decimal.toRat - v).abs := sorry
+
+/-! ## The canonical form -/
+
+/-- `writeCanonical` writes a JSON text with the value of the tree, up to the order of members, and it follows the rules
+of RFC 8785 as `CanonicalText` states them. -/
+theorem JsonLib.Guarantee.canonical_json {j : Json} {s : String} (h : j.writeCanonical = .ok s) :
+    ∃ v, Value.Equiv v j.value ∧ StrictText s.toList v ∧ CanonicalText v s.toList := sorry
+
+/-- Of two trees that have a canonical text, the texts are the same exactly if the trees are equal. -/
+theorem JsonLib.Guarantee.canonical_equal
+    {a b : Json} {s t : String} (ha : a.writeCanonical = .ok s) (hb : b.writeCanonical = .ok t) :
+    s = t ↔ (a == b) = true := sorry
+
+/-- A tree has a canonical text exactly if each of its numbers is the shortest form of a float. Otherwise
+`writeCanonical` gives an error, and does not round. -/
+theorem JsonLib.Guarantee.canonical_exists {j : Json} : (∃ s, j.writeCanonical = .ok s) ↔
+    ∀ x ∈ j.value.content.numbers, ∃ f n, JsonNumber.ofFloat? f = some n ∧ n.decimal = x := sorry
+
+/-! ## Typed data -/
+
+/-- Whatever is read is right: the input is a JSON text, and the datum is right for what it says, in the sense of
+`Means`. -/
+theorem JsonLib.Guarantee.typed_right
+    {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {a : ByteArray} {o : ReadOptions}
+    {x : α} (h : fromBytes? α a o = .ok x) :
+    ∃ T c, (Doc.declaration o).Says a T c ∧ Means o c x := sorry
+
+/-- And something is read whenever the text gives a document and there is a datum that is right for it. -/
+theorem JsonLib.Guarantee.typed_exists
+    {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {a : ByteArray} {o : ReadOptions}
+    {T : List Char} {c : Content} (hT : (Doc.declaration o).Says a T c) {d : Doc}
+    (hd : Doc.parse a o = .ok d) (hx : ∃ x : α, Means o c x) : ∃ x, fromBytes? α a o = .ok x := sorry
+
+/-- An error of the text is reported exactly if `Doc.parse` reports it. -/
+theorem JsonLib.Guarantee.typed_parse_error {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions} {e : ParseError} :
+    fromBytes? α a o = .error (.parse e) ↔ Doc.parse a o = .error e := sorry
+
+/-- Any other error is true. There is a node `n` of the document of which the kind of the error holds (`IsTrue`). This
+is a claim about the document, and not about what the type `α` would accept. So `missingField`, `unknownField` and
+`constructorForm` say which names the object at `n` has, or that `n` is this name, as a string that is a value or as the
+name of a member, but not that the type has such a field, has none, or has such a constructor; `wrongType` says that the
+value is of none of the kinds in the message, but not that those are all that is accepted. The kind `custom`, the
+message of a reader written by hand, says nothing. The position is where the text of `n` begins. The path leads from the
+root to `n`, or, if `n` is the name of a member, to the object that has it. -/
+theorem JsonLib.Guarantee.typed_error {α : Type} [FromJson α] [FromJsonErrors α] {a : ByteArray} {o : ReadOptions}
+    {e : DecodeError} (h : fromBytes? α a o = .error (.decode e)) :
+    ∃ (d : Doc) (n : d.Node), Doc.parse a o = .ok d ∧ Doc.Error.IsTrue ⟨n, e.kind⟩ ∧
+      (∃ A x B, n.Stands A x B ∧ e.pos = some n.position) ∧
+      (d.Leads e.path n ∨ ∃ m ms v, d.Leads e.path m ∧ m.allMembers? = .ok ms ∧ (n, v) ∈ ms) := sorry
+
+/-- `toJsonString` writes the text of the tree that `toJson` gives, and this text has the value of the tree. -/
+theorem JsonLib.Guarantee.typed_write {α : Type} [ToJson α] (x : α) :
+    toJsonString x = (toJson x).write ∧ StrictText (toJsonString x).toList (toJson x).value := sorry
+
+/-- What was written is read back as the same datum, if `Ok` holds for it, with all options that set no limit on the
+text. (`Ok` takes the option `maxZeros` into account, which limits the conversion to `Int` and `Nat`.) -/
+theorem JsonLib.Guarantee.typed_back
+    {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (x : α) {r : ReadOptions}
+    (hx : Ok r.maxZeros x) (hr : r.limits = {}) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+    fromString? α (toJsonString x) r = .ok x := sorry
+
+/-! ## Derived instances -/
+
+/-- What `deriving FromJsonSpec` defines, for the example `structure Person where (name : String) (boss : Option Person)
+(team : List (String × Person) := [])`: a person is right for a content if each field is right for the member with its
+name. If there is no such member, the third argument counts: `none` is an error, `some y` is the default `y`. -/
+theorem JsonLib.Guarantee.derived_right {o : ReadOptions} {c : Content} {x : ExampleTypes.Person} :
+    Means o c x ↔ MeansField o c "name" none x.name ∧ MeansField o c "boss" (some none) x.boss ∧
+      MeansField o c "team" (some []) x.team := sorry
+
+/-- What deriving proves for this type: its instances satisfy the three conditions of the section before, so those
+theorems hold for it. -/
+theorem JsonLib.Guarantee.derived_instances : FromJsonSpec ExampleTypes.Person ∧ FromJsonErrors ExampleTypes.Person ∧
+    LawfulJson ExampleTypes.Person := sorry
+
+/-- Every person that is written is read back, however the persons are nested. -/
+theorem JsonLib.Guarantee.derived_back (x : ExampleTypes.Person) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+    fromString? ExampleTypes.Person (toJsonString x) = .ok x := sorry
+
+/-! ## Texts in pieces, and JSON Lines -/
+
+/-- However a text is cut into pieces, the pieces give a document exactly if the whole text does, and the same one. -/
+theorem JsonLib.Guarantee.pieces_document {ps : List ByteArray} {o : ReadOptions} {d : Doc} :
+    Reader.read ps o = .ok d ↔ Doc.parse (join ps) o = .ok d := sorry
+
+/-- They also give the same error, if the text is not longer than `maxBytes`. (If it is longer, both give an error, but
+it may be another one, since the pieces are read before the length is known.) -/
+theorem JsonLib.Guarantee.pieces_error
+    {ps : List ByteArray} {o : ReadOptions} (hs : (Doc.body (join ps) o).size < USize.size)
+    (hm : ∀ m, o.limits.maxBytes = some m → (Doc.body (join ps) o).size ≤ m) :
+    Reader.read ps o = Doc.parse (join ps) o := sorry
+
+/-- `LineReader` gives, for each line of the text and in their order, its number and what `Doc.parse` gives for this
+line alone, but with this number as the line of all positions. It leaves out the lines that are only whitespace, if they
+are not longer than `maxBytes`. The options hold for each line, but a byte order mark is skipped only in the first.
+Where the text is cut does not matter. -/
+theorem JsonLib.Guarantee.lines (ps : List ByteArray) (o : ReadOptions) :
+    (LineReader.read ps o).toList = Internal.Line.results o 1 (splitLines (join ps).data.toList) := sorry
+
+/-- So the positions have the line of the whole text: those of errors, and those of the nodes of a document. -/
+theorem JsonLib.Guarantee.lines_position {ps : List ByteArray} {o : ReadOptions} {k : Nat} {r : Except ParseError Doc}
+    (h : (k, r) ∈ LineReader.read ps o) :
+    (∀ e, r = .error e → e.pos.line = k) ∧ ∀ d, r = .ok d → ∀ n : d.Node, n.position.line = k := sorry

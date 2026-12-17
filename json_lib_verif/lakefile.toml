@@ -1,0 +1,25 @@
+name = "JsonLibVerif"
+version = "0.1.0"
+license = "Apache-2.0"
+licenseFiles = ["../LICENSE"]
+# No module may need more than 2 GB of memory, the mapped files of its imports included (the largest needs 1.1 GB):
+# beyond that `lean` stops.
+weakLeanArgs = ["-M2048"]
+defaultTargets = ["JsonLibVerif"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "JsonSpec"
+path = "../json_spec"
+
+[[require]]
+name = "JsonLib"
+path = "../json_lib"
+
+# The proofs about `JsonLib` against the specification `JsonSpec`.
+# `ExamplePlain` and `Guide` are not modules, so that no module can import them.
+[[lean_lib]]
+name = "JsonLibVerif"
+roots = ["JsonLibVerif", "JsonLibVerif.ExamplePlain", "JsonLibVerif.Guide"]
