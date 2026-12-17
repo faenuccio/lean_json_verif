@@ -27,6 +27,21 @@ static void fill(ondemand::document& document, Record& record) { fill(ondemand::
 static void fill(ondemand::document& document, std::vector<Record>& records) {
   for (auto item : document.get_array()) fill(item.value(), records.emplace_back());
 }
+static void fill(ondemand::document& document, std::vector<uint64_t>& values) {
+  for (auto item : document.get_array()) values.push_back(item.get_uint64());
+}
+static void fill(ondemand::document& document, std::vector<double>& values) {
+  for (auto item : document.get_array()) values.push_back(item.get_double());
+}
+static void fill(ondemand::document& document, std::vector<std::string>& values) {
+  for (auto item : document.get_array()) values.emplace_back(std::string_view(item));
+}
+static void fill(ondemand::document& document, std::map<std::string, uint64_t>& values) {
+  for (auto field : document.get_object()) {
+    std::string name(std::string_view(field.unescaped_key()));
+    values.insert_or_assign(std::move(name), uint64_t(field.value()));
+  }
+}
 static void fill(ondemand::document& document, Canada& canada) {
   canada.type = std::string_view(document["type"]);
   for (auto item : document["features"].get_array()) {
@@ -107,6 +122,7 @@ struct Driver {
     dom::element root;
   };
   bool bigint;
+  static constexpr bool simple_types = true;
   bool keeping = false;
   dom::parser parser;
   ondemand::parser on_demand;
@@ -132,7 +148,7 @@ struct Driver {
     fill(document, value);
     return value;
   }
-  template <class T> std::string write_typed(const T& value) {
+  template <class T> requires requires(Builder out, const T& value) { put(out, value); } std::string write_typed(const T& value) {
     Builder out;
     put(out, value);
     std::string text;

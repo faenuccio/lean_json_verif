@@ -117,29 +117,38 @@ class Watch:
     """What happens to the machine while one process is measured on `cpu`. The load is that during the process, or
     during the last 0.3 seconds if it is shorter."""
 
-    cpu: int
+    cpu: int | list
 
     def __post_init__(self):
+        self.cpus = [self.cpu] if isinstance(self.cpu, int) else list(self.cpu)
         self.load = os.getloadavg()[0]
         self.temperature = temperature()
-        self.throttling = throttling(self.cpu)
+        self.throttling = self.counts()
         earlier.append((time.monotonic(), busy_times(), time.process_time()))
         del earlier[:-50]
-        self.frequency = frequency(self.cpu)
+        self.frequency = self.slowest()
         self.frequencies = []
+
+    def counts(self):
+        """The throttle counters, summed over the cores."""
+        counts = [throttling(cpu) for cpu in self.cpus]
+        return {name: sum(count[name] or 0 for count in counts) for name in counts[0]}
+
+    def slowest(self):
+        return min((value for cpu in self.cpus if (value := frequency(cpu))), default=None)
 
     def look(self):
         """Called now and then while the process runs."""
-        self.frequencies.append(frequency(self.cpu))
+        self.frequencies.append(self.slowest())
 
     def record(self):
         now = time.monotonic()
         begin, times, own = next((state for state in reversed(earlier) if now - state[0] >= WINDOW), earlier[0])
         busy = busy_since(times)
         suite = (time.process_time() - own) / (now - begin)
-        elsewhere = sum(value for cpu, value in busy.items() if cpu != self.cpu) - suite
-        after = throttling(self.cpu)
-        others = [cpu for cpu in siblings(self.cpu) if cpu != self.cpu]
+        elsewhere = sum(value for cpu, value in busy.items() if cpu not in self.cpus) - suite
+        after = self.counts()
+        others = [other for cpu in self.cpus for other in siblings(cpu) if other not in self.cpus]
         throttled = [name for name, count in after.items() if count != self.throttling[name]]
         # The first value may still be that of the idle processor.
         during = [value for value in self.frequencies[1:] if value]
@@ -152,7 +161,9 @@ class Watch:
             "temperature": [self.temperature, temperature()],
             "looks": len(during),
             "lowest_mhz": min(during, default=None),
-            "mhz": [self.frequency, statistics.median(during) if during else None, frequency(self.cpu)],
+            # With several cores: only while all of them work, since some are idle during the preparation.
+            "together_mhz": statistics.median(all_busy) if (all_busy := [value for value in during if value > 1500]) else None,
+            "mhz": [self.frequency, statistics.median(during) if during else None, self.slowest()],
         }
 
 

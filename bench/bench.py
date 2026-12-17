@@ -26,9 +26,29 @@ def main():
     run.add_argument("--libraries", nargs="+", metavar="L", help="libraries (patterns); ours are 'ours:STEP'")
     run.add_argument("--rounds", type=int, help="processes for each measurement")
     run.add_argument("--samples", type=int, help="samples in each process")
+    run.add_argument("--repeats", type=int, help="how often a disturbed process is measured again")
     run.add_argument("--seconds", type=int, help="time limit of a process")
     run.add_argument("--memory-gb", type=float, help="memory limit of a process (default 4)")
     run.add_argument("--cpu", type=int, help="the processor to measure on (default: an idle fast core)")
+    memory = commands.add_parser("memory", help="measure the memory of every task, and write results/NAME/memory.md")
+    memory.add_argument("--name", required=True, help="directory of the results")
+    memory.add_argument("--replace", action="store_true", help="write over an earlier run of this name")
+    memory.add_argument("--steps", nargs="+", help="of our library (default: baseline and new)")
+    memory.add_argument("--parallel", type=int, default=3, help="how many processes at a time")
+    cores = commands.add_parser("cores", help="measure with 1, 2, 4 and 8 cores, and write results/NAME/cores.md")
+    cores.add_argument("--name", required=True, help="directory of the results")
+    cores.add_argument("--replace", action="store_true", help="write over an earlier run of this name")
+    cores.add_argument("--steps", nargs="+", help="of our library (default: baseline and new)")
+    cores.add_argument("--libraries", nargs="+", metavar="L", help="libraries (patterns)")
+    cores.add_argument("--ways", nargs="+", choices=["own", "shared", "lines"])
+    cores.add_argument("--tasks", nargs="+", choices=["read", "read-use", "use", "write"])
+    cores.add_argument("--add", action="store_true", help="add to an earlier run of this name; with --replace, also measure again what it has")
+    cores.add_argument("--rounds", type=int, default=3, help="processes for each measurement")
+    cores.add_argument("--milliseconds", type=int, default=150, help="least duration")
+    merge = commands.add_parser("merge", help="join runs of different points into results/NAME, and write the report")
+    merge.add_argument("--name", required=True, help="directory of the results")
+    merge.add_argument("--replace", action="store_true", help="write over an earlier run of this name")
+    merge.add_argument("parts", nargs="+", help="names of the runs; they are kept")
     report = commands.add_parser("report", help="write the report and the charts of a run again")
     report.add_argument("run", type=Path, help="the directory of the results")
     arguments = parser.parse_args()
@@ -53,6 +73,19 @@ def main():
         from suite.features import features
 
         features()
+    elif arguments.command == "memory":
+        from suite.memory import memory
+
+        memory(arguments)
+    elif arguments.command == "cores":
+        from suite.cores import cores
+
+        cores(arguments)
+    elif arguments.command == "merge":
+        from suite.measure import merge
+        from suite.report import report
+
+        report(merge(arguments.name, arguments.parts, arguments.replace))
     elif arguments.command == "run":
         from suite.measure import run
         from suite.report import report

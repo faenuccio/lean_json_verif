@@ -1,8 +1,12 @@
 """Paths, pinned sources, libraries and steps."""
 
 import fcntl
+import gzip
+import json
 import os
+import shlex
 import subprocess
+import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -85,6 +89,8 @@ NUMBERS = {
 def holds(library, kinds, task):
     """How a library holds numbers of these kinds in the tree of a task: "exact", "rounded" or "text"
     (kept as it stands, not converted)."""
+    if library.endswith("-document"):  # our documents convert a number when it is asked for, and exactly
+        return "text" if kinds and task == "read" else "exact"
     if library not in NUMBERS:
         return "exact"
     found = {NUMBERS[library][kind] for kind in kinds}
@@ -100,10 +106,13 @@ class Step:
     commit: str
     name: str
     adapter: str
+    directory_in_repository: str
+    package: str
+    mode: str | None = None  # for a library with several ways of use; the driver sees it in the name
 
     @property
     def library(self):
-        return f"ours:{self.name}"
+        return f"ours:{self.name}" + (f"-{self.mode}" if self.mode else "")
 
     @property
     def directory(self):
@@ -111,13 +120,34 @@ class Step:
 
 
 def steps():
-    return [Step(**step) for step in load("steps.toml")["step"]]
+    """The steps, each once for each of its modes."""
+    found = []
+    for step in load("steps.toml")["step"]:
+        place = step.pop("directory")
+        found += [Step(**step, directory_in_repository=place, mode=mode) for mode in step.pop("modes", [None])]
+    return found
 
 
 def python_executable():
     """The pinned interpreter whose `json` is measured."""
     version = load("sources.toml")["python"]
     return next((CACHE / "python").glob(f"cpython-{version}-*/bin/python3"), None)
+
+
+def write_lines(file, lines):
+    """Write values as lines of JSON, compressed; the old file stays until the new one is complete."""
+    part = file.with_suffix(".part")
+    with gzip.open(part, "wt") as out:
+        for line in lines:
+            out.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n")
+    part.rename(file)
+
+
+def read_lines(file):
+    """The description of a run, and its records."""
+    with gzip.open(file, "rt") as lines:
+        environment, *records = map(json.loads, lines)
+    return environment, records
 
 
 def executable(library):
@@ -134,6 +164,25 @@ def driver_command(library):
     if REFERENCES.get(library) == "python":
         return [str(python_executable()), "-I", str(DRIVERS / "python/driver.py"), library]
     return [str(executable(library)), library]
+
+
+# The C library gives large blocks back to the system as soon as they are free, and then every call pays for new pages:
+# up to 60 % of its time. With these limits (1 GiB) it keeps them, as a program that reads many texts does after a while, and as
+# Lean's allocator does by itself. For measuring time only: `memory` leaves the default, since that is what a user gets.
+KEEP_MEMORY = {"GLIBC_TUNABLES": "glibc.malloc.trim_threshold=1073741824:glibc.malloc.mmap_threshold=1073741824"}
+
+
+def this_command():
+    """The command that is running, for the report."""
+    return shlex.join(["bench/bench.py", *sys.argv[1:]])
+
+
+def new_results(name, replace):
+    """The directory for the results of a new run; an earlier one of this name is only replaced if this is wanted."""
+    directory = RESULTS / name
+    if directory.exists() and not replace:
+        raise SystemExit(f"results/{name} exists: give another --name, or --replace it")
+    return directory
 
 
 def environment():

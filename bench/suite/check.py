@@ -94,11 +94,16 @@ def check_output(file, point, task, pointer):
     return EQUAL if expected == found else WORDS[same(expected, found)]
 
 
-def check_series(series, file, status, output):
-    """Check the result for an adversarial input: invalid ones must be rejected, and what is written must be the
+def check_series(series, task, file, result, output):
+    """Check the result for an adversarial input: invalid ones, and those that an option refuses, must be rejected, and what is written must be the
     input. A library may have limits, so it may reject a valid one. Deep nesting and enormous exponents are too much
     for Python too, so there only the texts are compared, without the white space."""
-    if not series.valid:
+    status = result["status"]
+    if task == "read-with" and result["note"].startswith("input:"):
+        raise SystemExit(f"{series.name}: {result['note']}")
+    if task == "read-with" and not (status == "rejected" and series.reason in result["note"]):
+        return f"{WRONG}: {result['note'] or 'accepted'}"
+    if not series.valid or task == "read-with":
         return EQUAL if status == "rejected" else f"{WRONG}: accepted"
     if status == "rejected" or not output.exists() or output.stat().st_size > 100_000_000:
         return None

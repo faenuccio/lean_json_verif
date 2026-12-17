@@ -10,11 +10,11 @@ driver LIBRARY TASK FILE DOCUMENTS SCHEMA POINTER SAMPLES MICROSECONDS DIGEST OU
 | Argument | Meaning |
 |---|---|
 | `LIBRARY` | the library and its mode, as `yyjson-raw` |
-| `TASK` | `validate`, `read`, `read-use`, `read-typed`, `lookup`, `write`, `write-indented`, `write-typed`, `update` |
+| `TASK` | `validate`, `read`, `read-with` (only in Lean), `read-use`, `read-typed`, `lookup`, `write`, `write-indented`, `write-typed`, `update`, and for JSON Lines (only in Lean) `line-reader`, `fold-lines`, `fold-lines-blocks` |
 | `FILE` | the input |
 | `DOCUMENTS` | `one`, or `lines` when each line of the file is a document |
-| `SCHEMA` | `records`, `record`, `canada` or `-`: the type for the typed tasks |
-| `POINTER` | the place of a string, as a JSON Pointer (RFC 6901, without escapes), or `-` |
+| `SCHEMA` | `records`, `record`, `canada`, `naturals`, `floats`, `strings`, `map` or `-`: the type for the typed tasks |
+| `POINTER` | the place of a string, as a JSON Pointer (RFC 6901, a standard of the internet, "Request for Comments"; without escapes), or `-`. For `read-with` the options, such as `/names=reject/depth=10` |
 | `SAMPLES`, `MICROSECONDS` | how many samples to take, and the least duration of each. `xN` in place of the microseconds makes every sample a batch of exactly N calls, whatever it takes, so that instructions can be counted from outside |
 | `DIGEST` | 1 to compute the digest of the result |
 | `OUTPUT` | a file for the text written by the task, or `-` |
@@ -23,13 +23,23 @@ A driver that does not know the task, the kind of documents or the schema says s
 which stops the suite. It never answers with something else.
 
 It prints one line of JSON: `task` (the one it measured, which the suite compares with the one it asked for), `status` (`ok`, `rejected`, `unsupported`), `note`, `batch` (calls per
-sample), `first_ns` (the first call), `samples_ns` (nanoseconds per call in each sample), `out_bytes`,
+sample), `first_ns` (the first call), `samples_ns` (nanoseconds per call in each sample), `faults` (page faults per call during
+the samples: how often the process needed a new page of memory from the system; the report warns if they cost much), `out_bytes`,
 `rss_before_kb` and `rss_peak_kb` (resident memory before the first call, and its peak during that
 call) and `digest`.
 
 Every document in memory is followed by a zero byte, for the libraries that want one. Reading the file, making the tree or typed value that a writing task writes, and the digest are
 outside the timed part. If the first call takes more than 2 seconds there are at most 3 samples; more
 than 10 seconds, none, and the first call stands for them.
+
+**Memory.** If `SAMPLES` is `memory`, the driver does the task once on the small text named by `OUTPUT`, then once on `FILE`, and keeps the result. It prints `before_kb`,
+`peak_kb` and `after_kb` (resident memory) and `live_before` and `live_after` (bytes of the blocks in use). The drivers in Lean know more tasks here, see `suite/memory.py`;
+for one that a driver does not know, the answer is `unsupported`.
+
+**Threads.** If `SAMPLES` is `threads:N:own` or `threads:N:shared`, N threads do the task for at least `MICROSECONDS`: `read`, `read-use`, `write`, or `use`, which goes
+through a tree read before. With `own` each has its own copy of the texts and trees. With `lines` the documents are shared out among them. Each thread pins itself to another
+of the processors that the process may use; otherwise the system sometimes puts two threads on one. Each thread makes at least 5 calls, and as many before the time is taken, as the first ones may be slow. The clock stops when the last thread has made its calls, before any of them frees its texts and trees. The driver prints `calls` (of each
+thread), `wall_ns` and `cpu_ns`.
 
 **The digest** is four hexadecimal numbers, sums (modulo 2^64) over all values of the result, so that
 the order of members does not matter:

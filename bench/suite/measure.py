@@ -2,8 +2,6 @@
 
 import datetime
 import fnmatch
-import gzip
-import json
 import math
 import os
 import random
@@ -14,11 +12,11 @@ from dataclasses import asdict, dataclass
 
 from . import counters, machine
 from .build import built
-from .check import check_digests, check_output, check_series, number_kinds
-from .common import CACHE, REFERENCES, REPOSITORY, RESULTS, driver_command, output, steps
-from .points import DIGEST_LIMIT, POINTS, SERIES, TASKS
+from .check import WRONG, check_digests, check_output, check_series, number_kinds
+from .common import CACHE, KEEP_MEMORY, REFERENCES, REPOSITORY, RESULTS, driver_command, new_results, output, steps, this_command, write_lines
+from .points import DIGEST_LIMIT, POINTS, SERIES, STREAMED, TASKS
 from .process import LEAN_STACK, STACK, measure
-from .report import typical
+from .report import read_run, typical
 
 
 @dataclass
@@ -58,6 +56,8 @@ class Run:
         self.output = CACHE / "tmp/output.json"
         self.environment = {
             "run": name,
+            "commands": [this_command()],
+            "allocator": KEEP_MEMORY,
             "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
             "plan": asdict(plan),
             "suite_commit": output("git", "-C", REPOSITORY, "describe", "--always", "--dirty", "--abbrev=40"),
@@ -151,12 +151,13 @@ class Run:
             pointer = point.resolve_pointer()
             self.environment["numbers"][point.name] = number_kinds(file)
             checked = size <= DIGEST_LIMIT
+            documents = sum(1 for line in file.open("rb") if line.strip()) if point.lines else 1
             print(f"{point.name} ({size:,} bytes)", flush=True)
             finished = set()  # unsupported or failed: not measured again
             for number in range(self.plan.rounds):
                 for task in [task for task in point.tasks if task in tasks]:
                     for library in self.shuffled(libraries, point.name, task, number):
-                        if (library, task) in finished:
+                        if (library, task) in finished or (task in STREAMED and not library.startswith("ours:")):
                             continue
                         options = {"lines": point.lines, "schema": point.schema, "pointer": pointer}
                         first = number == 0 and checked
@@ -166,6 +167,8 @@ class Run:
                             finished.add((library, task))
                         elif self.output.exists():
                             result["check"] = check_output(self.output, point, task, pointer)
+                        elif task in STREAMED and result["out_bytes"] != documents:  # these count the documents
+                            result["check"] = f"{WRONG}: {result['out_bytes']} documents of {documents}"
                         if number == 0 and self.counting and result["status"] == "ok":
                             result |= self.count(library, task, file, typical(result), **options)
                         self.record(library, point.name, task, result, round=number, bytes=size)
@@ -182,19 +185,23 @@ class Run:
             for size in series.sizes:
                 file = series.prepare(size)
                 for task in series.tasks:
+                    # Options, and how a typed reader refuses, are questions for the libraries in Lean only.
+                    lean = task in ("read-with", "read-typed")
+                    users = [name for name in libraries if not lean or name.startswith(("ours:", "lean-core"))]
                     for number in range(self.plan.series_rounds):
-                        for library in self.shuffled(libraries, series.name, size, task, number):
+                        for library in self.shuffled(users, series.name, size, task, number):
                             if (library, task) in failed:
                                 continue
-                            result = self.once(library, task, file, samples=3, **options)
+                            pointer = series.options(size) if task == "read-with" else None
+                            result = self.once(library, task, file, samples=3, schema=series.schema, pointer=pointer, **options)
                             if result["status"] in ("crash", "memory", "timeout"):
                                 failed.add((library, task))
                             elif number == 0 and result["status"] != "unsupported":
                                 self.output.unlink(missing_ok=True)
-                                if task != "read" and result["status"] == "ok":
+                                if task.startswith("write") and result["status"] == "ok":
                                     # By a process of its own, as writing the file takes more time and memory.
                                     self.once(library, task, file, samples=0, write=True, **options)
-                                result["check"] = check_series(series, file, result["status"], self.output)
+                                result["check"] = check_series(series, task, file, result, self.output)
                             self.record(library, series.name, task, result, round=number, size=size, bytes=file.stat().st_size)
             self.save()
 
@@ -214,19 +221,46 @@ class Run:
         self.environment["finished"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
         self.environment["disturbed"] = sum(bool(record["disturbed"]) for record in self.records)
         self.environment["suite_memory_mb"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
-        self.directory.mkdir(parents=True, exist_ok=True)
-        part = self.directory / "results.part"
-        with gzip.open(part, "wt") as file:
-            for line in [self.environment, *self.records]:
-                file.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n")
-        part.rename(self.directory / "results.jsonl.gz")
+        write(self.directory, self.environment, self.records)
+
+
+def write(directory, environment, records):
+    directory.mkdir(parents=True, exist_ok=True)
+    write_lines(directory / "results.jsonl.gz", [environment, *records])
+
+
+def merge(name, parts, replace=False):
+    """One run from several of the same programs, so that the machine can be left to others in between."""
+    target = new_results(name, replace)
+    runs = [read_run(RESULTS / part) for part in parts]
+    environment, records = dict(runs[0][0]), []
+    environment |= {"run": name, "parts": parts, "numbers": {}, "missing": [], "disturbed": 0, "commands": []}
+    for part, (other, found) in zip(parts, runs):
+        for library, source in other["libraries"].items():
+            if environment["libraries"].setdefault(library, source) != source:
+                raise SystemExit(f"{part} measured another version of {library}")
+        for key in ("plan", "allocator"):
+            if other.get(key) != environment.get(key):
+                raise SystemExit(f"{part} is a run of another kind than {parts[0]}: {key} {other.get(key)}, not {environment.get(key)}")
+        for key in ("processor", "kernel", "turbo", "governor", "base_mhz", "max_mhz"):
+            if other["machine"][key] != environment["machine"][key]:
+                raise SystemExit(f"{part} was measured with another {key} than {parts[0]}: {other['machine'][key]}, not {environment['machine'][key]}")
+        environment["numbers"] |= other["numbers"]
+        environment["commands"] += other.get("commands", [])
+        environment["missing"] += [f"{part}: {reason}" for reason in other["missing"]]
+        environment["disturbed"] += other["disturbed"]
+        environment["finished"] = other["finished"]
+        records += found
+    environment["complete"] = not environment["missing"]
+    write(target, environment, records)
+    return target
 
 
 def run(arguments):
     plan = FINAL if arguments.final else ROUGH
     plan = Plan(**{
         **asdict(plan),
-        **{name: getattr(arguments, name) for name in ("rounds", "samples", "seconds", "memory_gb") if getattr(arguments, name) is not None},
+        **{name: getattr(arguments, name) for name in ("rounds", "samples", "seconds", "memory_gb", "repeats") if getattr(arguments, name) is not None},
     })  # fmt: skip
     libraries = chosen([step.library for step in steps()] + list(REFERENCES), arguments.libraries)
     default = [point.name for point in POINTS if point.rough or arguments.final]
@@ -239,10 +273,11 @@ def run(arguments):
     if not names and not series:
         raise SystemExit("no such point")
     tasks = chosen(TASKS, arguments.tasks)
+    if not tasks or not libraries:
+        raise SystemExit("no such task or library")
     date = datetime.date.today().isoformat()
     name = arguments.name or f"{plan.kind}-{date}"
-    if (RESULTS / name).exists() and not arguments.replace:
-        raise SystemExit(f"results/{name} exists: give another --name, or --replace it")
+    new_results(name, arguments.replace)
     built_from = {library: built(library) for library in libraries}
     this = Run(plan, name, arguments.cpu)
     this.environment["libraries"] = built_from

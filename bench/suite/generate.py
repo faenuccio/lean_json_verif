@@ -170,6 +170,11 @@ def documents(rng, count):
     return b"".join(compact(record(rng, number)).encode() + b"\n" for number in range(count))
 
 
+def lines(rng, count=4_000, size=1_000):
+    """Separate arrays of records, one per line."""
+    return b"".join(records(rng, size) + b"\n" for _ in range(count))
+
+
 def sized(size):
     """An array of about `size` bytes, made of as many copies of the same megabyte of records as needed."""
 
@@ -238,3 +243,64 @@ def integer_digits(count):
 
 def fraction_digits(count):
     return b"0." + integer_digits(count)
+
+
+def unusual_names(count):
+    """Different names, each with a surrogate that stands alone."""
+    return [b"\\ud800%d" % number for number in range(count)]
+
+
+def plain_names(count):
+    return [b"name%d" % number for number in range(count)]
+
+
+def members(names):
+    return b"{" + b",".join(b'"' + name + b'":1' for name in names) + b"}"
+
+
+def repeated_at_end(names):
+    """One object with these names, and at its end the first once more."""
+    return members([*names, names[0]])
+
+
+def colliding_repeated(count):
+    """The same for names with the same hash."""
+    text = colliding_names(count)
+    return text[:-1] + b"," + text[1 : text.index(b'":1') + 1] + b":2}"
+
+
+def elements(element):
+    """An array of N times the same element."""
+    return lambda count: b"[" + b",".join([element] * count) + b"]"
+
+
+def ending(element, last):
+    """An array of N times the same element, and then another one."""
+    return lambda count: b"[" + (element + b",") * count + last + b"]"
+
+
+def many_records(count, last_id=None):
+    """N records; the id of the last may be replaced by another text."""
+    rng = random.Random("many_records")
+    text = b"[" + b",".join(compact(record(rng, number)).encode() for number in range(count)) + b"]"
+    if last_id is not None:
+        start = text.rindex(b'{"id":') + len(b'{"id":')
+        text = text[:start] + last_id + text[text.index(b",", start) :]
+    return text
+
+
+# Every kind of text, correct. Each is also given without its last byte, and with a wrong one.
+WHOLE = {
+    "strings": ("N strings", elements(b'"sixteen letters."')),
+    "strings_escapes": ("N strings with escapes", elements(b'"a\\nb\\"c\\u00e9\\ud83d\\ude00"')),
+    "strings_non_ascii": ("N strings that are not ASCII", elements("\"être Ω 犬 😀\"".encode())),
+    "numbers": ("N decimals", elements(b"-123.4567e-8")),
+    "literals": ("N times null", elements(b"null")),
+    "small_arrays": ("N arrays side by side", elements(b"[[1],[]]")),
+    "small_objects": ("N objects side by side", elements(b'{"a":{},"b":1}')),
+    "flat_object": ("one object with N names", lambda count: members(plain_names(count))),
+    "nested_arrays": ("N arrays in each other", lambda count: b"[" * count + b"]" * count),
+    "nested_objects": ("N objects in each other", lambda count: b'{"a":' * count + b"1" + b"}" * count),
+    "records": ("N records", many_records),
+    "whitespace": ("N numbers with white space around them", elements(b"\n        1 \t ")),
+}

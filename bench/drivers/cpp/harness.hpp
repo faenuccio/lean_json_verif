@@ -11,11 +11,18 @@
 //   Text update(std::string_view, const std::string& pointer, std::string_view value)
 //   T read_typed<T>(std::string_view)            T is one of the types in schema.hpp
 //   Text write_typed(const T&)
+//   static constexpr bool simple_types           if read_typed has arrays of numbers and strings, and maps, too
 //
 // A task whose member is missing is reported as unsupported.
 #pragma once
 
+#include <malloc.h>
+#include <sched.h>
+#include <sys/resource.h>
+#include <time.h>
+
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <cstdint>
@@ -24,9 +31,12 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <map>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include "schema.hpp"
@@ -98,6 +108,23 @@ inline void digest_typed(const Canada& canada, Digest& digest) {
         for (double coordinate : point) digest.number(coordinate);
 }
 
+inline void digest_typed(const std::vector<uint64_t>& values, Digest& digest) {
+  digest.array();
+  for (auto value : values) digest.number(double(value));
+}
+inline void digest_typed(const std::vector<double>& values, Digest& digest) {
+  digest.array();
+  for (auto value : values) digest.number(value);
+}
+inline void digest_typed(const std::vector<std::string>& values, Digest& digest) {
+  digest.array();
+  for (auto& value : values) digest.string(value);
+}
+inline void digest_typed(const std::map<std::string, uint64_t>& values, Digest& digest) {
+  digest.object();
+  for (auto& [name, value] : values) { digest.name(name); digest.number(double(value)); }
+}
+
 // Make the compiler believe that `value` is used.
 template <class T> inline void keep(T& value) { asm volatile("" : : "g"(&value) : "memory"); }
 
@@ -114,7 +141,14 @@ struct Task {
   std::function<void(Digest&)> digest;         // the digest of the result, if it is a value
   std::function<std::string(size_t)> output;   // the text written for one document, if it is a text
   std::function<std::string()> sums = {};      // the sums of `read-use`, which stand for its digest
+  std::function<std::shared_ptr<void>()> hold = {};  // one call whose result is kept
 };
+
+// A result that is kept, whatever its type.
+template <class T> std::shared_ptr<void> kept(std::vector<T>&& values) {
+  values.shrink_to_fit();  // the list of the results is not theirs
+  return std::make_shared<std::vector<T>>(std::move(values));
+}
 
 template <class Driver, class T>
 Task typed_task(Driver& driver, const std::string& task, const std::vector<std::string_view>& documents) {
@@ -126,8 +160,13 @@ Task typed_task(Driver& driver, const std::string& task, const std::vector<std::
             [&](Digest& digest) {
               for (auto document : documents) digest_typed(driver.template read_typed<T>(document), digest);
             },
-            {}};
+            {}, {}, [&] {
+              std::vector<T> values;
+              for (auto document : documents) values.push_back(driver.template read_typed<T>(document));
+              return kept(std::move(values));
+            }};
   }
+  if constexpr (requires(T value) { driver.write_typed(value); }) {
   auto values = std::make_shared<std::vector<T>>();
   for (auto document : documents) values->push_back(driver.template read_typed<T>(document));
   return {[&driver, values] {
@@ -136,7 +175,15 @@ Task typed_task(Driver& driver, const std::string& task, const std::vector<std::
             return size;
           },
           {},
-          [&driver, values](size_t i) { auto text = driver.write_typed((*values)[i]); return std::string(text.data(), text.size()); }};
+          [&driver, values](size_t i) { auto text = driver.write_typed((*values)[i]); return std::string(text.data(), text.size()); },
+          {},
+          [&driver, values] {
+            std::vector<decltype(driver.write_typed((*values)[0]))> texts;
+            for (auto& value : *values) texts.push_back(driver.write_typed(value));
+            return kept(std::move(texts));
+          }};
+  }
+  return {};
 }
 
 // The task, or an empty one if the library does not have it.
@@ -151,7 +198,11 @@ Task make_task(Driver& driver, const std::string& task, const std::vector<std::s
             [&](Digest& digest) {
               for (auto document : documents) { auto tree = driver.read(document); driver.visit(tree, digest); }
             },
-            {}};
+            {}, {}, [&] {
+              std::vector<typename Driver::Tree> trees;
+              for (auto document : documents) trees.push_back(driver.read(document));
+              return kept(std::move(trees));
+            }};
   }
   if (task == "read-use") {
     auto use = [&] {
@@ -159,7 +210,13 @@ Task make_task(Driver& driver, const std::string& task, const std::vector<std::s
       for (auto document : documents) { auto tree = driver.read(document); driver.visit(tree, sum); }
       return sum;
     };
-    return {[use] { Use sum = use(); keep(sum); return size_t(0); }, {}, {}, [use] { return use().text(); }};
+    return {[use] { Use sum = use(); keep(sum); return size_t(0); }, {}, {}, [use] { return use().text(); }, [&] {
+              Use sum;
+              std::vector<typename Driver::Tree> trees;
+              for (auto document : documents) { trees.push_back(driver.read(document)); driver.visit(trees.back(), sum); }
+              keep(sum);
+              return kept(std::move(trees));
+            }};
   }
   if (task == "validate") {
     if constexpr (requires { driver.validate(std::string_view()); })
@@ -182,7 +239,13 @@ Task make_task(Driver& driver, const std::string& task, const std::vector<std::s
                 return size;
               },
               {},
-              [&driver, trees, indented](size_t i) { auto text = driver.write((*trees)[i], indented); return std::string(text.data(), text.size()); }};
+              [&driver, trees, indented](size_t i) { auto text = driver.write((*trees)[i], indented); return std::string(text.data(), text.size()); },
+              {},
+              [&driver, trees, indented] {
+                std::vector<decltype(driver.write((*trees)[0], indented))> texts;
+                for (auto& tree : *trees) texts.push_back(driver.write(tree, indented));
+                return kept(std::move(texts));
+              }};
     }
   }
   if (task == "lookup") {
@@ -212,6 +275,12 @@ Task make_task(Driver& driver, const std::string& task, const std::vector<std::s
       if (schema == "records") return typed_task<Driver, std::vector<Record>>(driver, task, documents);
       if (schema == "record") return typed_task<Driver, Record>(driver, task, documents);
       if (schema == "canada") return typed_task<Driver, Canada>(driver, task, documents);
+      if constexpr (requires { Driver::simple_types; }) {
+        if (schema == "naturals") return typed_task<Driver, std::vector<uint64_t>>(driver, task, documents);
+        if (schema == "floats") return typed_task<Driver, std::vector<double>>(driver, task, documents);
+        if (schema == "strings") return typed_task<Driver, std::vector<std::string>>(driver, task, documents);
+        if (schema == "map") return typed_task<Driver, std::map<std::string, uint64_t>>(driver, task, documents);
+      }
     }
   }
   return {};
@@ -225,42 +294,223 @@ inline bool known(const std::string& task, const std::string& documents, const s
   };
   bool typed = among(task, {"read-typed", "write-typed"});
   return (typed || among(task, {"validate", "read", "read-use", "lookup", "write", "write-indented", "update"})) &&
-         among(documents, {"one", "lines"}) && (among(schema, {"records", "record", "canada"}) || (schema == "-" && !typed));
+         among(documents, {"one", "lines"}) && (among(schema, {"records", "record", "canada", "naturals", "floats", "strings", "map"}) || (schema == "-" && !typed));
 }
 
-template <class Driver> int run(int argc, char** argv, size_t padding = 0) {
-  if (argc != 11) { std::fprintf(stderr, "expected 10 arguments, see drivers/README.md\n"); return 2; }
-  const std::string library = argv[1], name = argv[2], file = argv[3], schema = argv[5], pointer = argv[6], target = argv[10];
-  if (!known(name, argv[4], schema)) {
-    std::fprintf(stderr, "unknown: task %s, documents %s, schema %s\n", argv[2], argv[4], argv[5]);
-    return 64;
+// Every document in memory of its own, followed by `padding` readable bytes.
+struct Copies {
+  std::vector<std::string> texts;
+  std::vector<std::string_view> views;
+  Copies(const std::vector<std::string_view>& documents, size_t begin, size_t end, size_t padding) {
+    for (size_t i = begin; i < end; i++) {
+      auto& text = texts.emplace_back();
+      text.reserve(documents[i].size() + padding);
+      text = documents[i];
+    }
+    views.assign(texts.begin(), texts.end());
   }
-  const bool lines = argv[4] == std::string("lines"), want_digest = argv[9] == std::string("1");
-  long samples = std::atol(argv[7]);
-  // `xN`: every sample is a batch of N calls.
-  const size_t fixed = argv[8][0] == 'x' ? std::strtoull(argv[8] + 1, nullptr, 10) : 0;
-  const double least = fixed ? 0 : std::atof(argv[8]) * 1000;
+};
 
+// The memory that one operation needs, and that its result keeps. The first time, on a small text, is only for having the
+// program itself in memory.
+template <class Driver>
+void measure_memory(const std::string& library, const std::string& task, const std::vector<std::string_view>& documents, const std::string& schema,
+                    const std::string& pointer, bool last) {
+  Driver driver(library);
+  if constexpr (requires { driver.keep_trees(); }) driver.keep_trees();
+  std::string status = "ok", note;
+  // Give free memory back; the bytes in use, and the memory that the process has.
+  auto settle = [] {
+    malloc_trim(0);
+    struct mallinfo2 now = mallinfo2();
+    return std::pair<size_t, long>(now.uordblks + now.hblkhd, memory("VmRSS:"));
+  };
+  std::pair<size_t, long> before, after;
+  long peak = 0;
+  try {
+    Task prepared = make_task(driver, task, documents, schema, pointer);
+    if (!prepared.hold) {
+      status = "unsupported";
+    } else {
+      before = settle();
+      std::ofstream("/proc/self/clear_refs") << "5";
+      std::shared_ptr<void> result;
+      try { result = prepared.hold(); } catch (const std::exception& error) { status = "rejected"; note = error.what(); }
+      peak = memory("VmHWM:");
+      after = settle();
+      keep(result);
+    }
+  } catch (const std::exception& error) { status = "rejected"; note = std::string("input: ") + error.what(); }
+  for (char& c : note) if (c == '"' || c == '\\' || (unsigned char)c < 32 || (unsigned char)c > 126) c = ' ';
+  if (last)
+    std::printf("{\"task\":\"%s\",\"status\":\"%s\",\"note\":\"%s\",\"before_kb\":%ld,\"peak_kb\":%ld,\"after_kb\":%ld,\"live_before\":%zu,\"live_after\":%zu,\"documents\":%zu}\n",
+                task.c_str(), status.c_str(), note.c_str(), before.second, peak, after.second, before.first, after.first, documents.size());
+}
+
+// How often this process needed a new page of memory from the system.
+inline long page_faults() {
+  rusage usage;
+  getrusage(RUSAGE_SELF, &usage);
+  return usage.ru_minflt;
+}
+
+// Keep this thread on the processor number `i` of those that the process may use, so that no two share one.
+inline void pin(size_t i) {
+  cpu_set_t all, one;
+  sched_getaffinity(0, sizeof all, &all);
+  CPU_ZERO(&one);
+  for (int cpu = 0; cpu < CPU_SETSIZE; cpu++)
+    if (CPU_ISSET(cpu, &all) && i-- == 0) CPU_SET(cpu, &one);
+  if (sched_setaffinity(0, sizeof one, &one) != 0) throw std::runtime_error("cannot pin a thread");
+}
+
+// Every thread makes at least so many calls, whatever the number of threads.
+constexpr size_t least_calls = 5;
+
+// `count` threads do a task again and again: each on texts and trees of its own, or all on the same. With `lines`, the
+// documents are shared out among them.
+template <class Driver>
+void measure_threads(const std::string& library, const std::string& task, const std::vector<std::string_view>& documents, bool lines,
+                     bool shared, size_t count, double least, size_t padding) {
+  using Tree = typename Driver::Tree;
+  bool trees = task == "use" || task == "write", known = trees || task == "read" || task == "read-use";
+  if constexpr (!requires(Driver driver, Tree& tree) { driver.write(tree, false); }) known = known && task != "write";
+  if (!known) { std::printf("{\"task\":\"%s\",\"status\":\"unsupported\"}\n", task.c_str()); return; }
+  auto read_all = [](Driver& driver, const std::vector<std::string_view>& texts) {
+    if constexpr (requires { driver.keep_trees(); }) driver.keep_trees();
+    std::vector<Tree> result;
+    for (auto text : texts) result.push_back(driver.read(text));
+    return result;
+  };
+  Driver common_driver(library);
+  std::vector<Tree> common;
+  if (shared && trees) common = read_all(common_driver, documents);
+  // Wall time and processor time from the moment when all are ready.
+  auto processor = [] { timespec now; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &now); return now.tv_sec * 1e9 + now.tv_nsec; };
+  auto together = [&](size_t threads, size_t calls) {
+    std::atomic<size_t> ready = 0, done = 0;
+    double cpu_end = 0;
+    std::chrono::steady_clock::time_point stopped;
+    std::atomic<bool> go = false;
+    std::atomic<bool> failed = false;
+    std::vector<std::thread> running;
+    for (size_t i = 0; i < threads; i++) running.emplace_back([&, i] {
+      try {
+        pin(i);
+        Driver driver(library);
+        size_t begin = lines ? documents.size() * i / count : 0, end = lines ? documents.size() * (i + 1) / count : documents.size();
+        std::optional<Copies> own;
+        std::vector<Tree> mine;
+        std::vector<std::string_view> texts;
+        if (!shared) {
+          own.emplace(documents, begin, end, padding);
+          texts = own->views;
+          if (trees) mine = read_all(driver, texts);
+        } else {
+          texts = documents;
+        }
+        std::vector<Tree>& used = shared ? common : mine;
+        auto work = [&] {
+          Use sum;
+          size_t size = 0;
+          if (trees) {
+            for (auto& tree : used) {
+              if (task == "use") driver.visit(tree, sum);
+              else if constexpr (requires { driver.write(tree, false); }) { auto text = driver.write(tree, false); size += text.size(); }
+            }
+          } else {
+            for (auto text : texts) { auto tree = driver.read(text); keep(tree); if (task == "read-use") driver.visit(tree, sum); }
+          }
+          keep(sum);
+          keep(size);
+        };
+        for (size_t call = 0; call < calls; call++) work();  // the first calls are slow, and are not timed
+        ready++;
+        while (!go && !failed) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        for (size_t call = 0; call < calls; call++) work();
+        // The last one stops the clock. Only then may a thread free its texts and trees: that is not part of the task.
+        if (done.fetch_add(1) + 1 == threads) { stopped = std::chrono::steady_clock::now(); cpu_end = processor(); go = false; }
+        while (go && !failed) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      } catch (const std::exception&) { failed = true; ready++; }
+    });
+    while (ready < threads) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    double cpu = processor();
+    auto start = std::chrono::steady_clock::now();
+    go = true;
+    for (auto& thread : running) thread.join();
+    if (failed) throw std::runtime_error("rejected");
+    return std::pair(std::chrono::duration<double, std::nano>(stopped - start).count(), cpu_end - cpu);
+  };
+  try {
+    size_t calls = 1;
+    for (int i = 0; i < 8; i++) {
+      double wall = together(1, calls).first;
+      if (wall >= 0.8 * least) break;
+      calls = std::min(calls * 100, size_t(calls * least / wall) + 1);
+    }
+    calls = std::max(calls, least_calls);
+    auto [wall, cpu] = together(count, calls);
+    std::printf("{\"task\":\"%s\",\"status\":\"ok\",\"note\":\"\",\"calls\":%zu,\"wall_ns\":%.0f,\"cpu_ns\":%.0f}\n", task.c_str(), calls, wall, cpu);
+  } catch (const std::exception& error) {
+    std::printf("{\"task\":\"%s\",\"status\":\"rejected\",\"note\":\"%s\"}\n", task.c_str(), error.what());
+  }
+}
+
+// The documents in a file: all of it, or its lines.
+inline std::vector<std::string_view> load(const std::string& file, bool lines, size_t padding, std::string& content) {
   std::ifstream input(file, std::ios::binary | std::ios::ate);
-  if (!input) { std::fprintf(stderr, "cannot read %s\n", file.c_str()); return 2; }
+  if (!input) { std::fprintf(stderr, "cannot read %s\n", file.c_str()); std::exit(2); }
   const size_t size = input.tellg();
-  std::string content;
   content.reserve(size + padding);
   content.resize(size);
   input.seekg(0);
   input.read(content.data(), size);
   std::vector<std::string_view> documents;
-  if (lines) {
-    std::string_view rest(content);
-    while (!rest.empty()) {
-      size_t end = rest.find('\n');
-      if (end != rest.npos) content[rest.data() - content.data() + end] = '\0';
-      documents.push_back(rest.substr(0, end));
-      rest.remove_prefix(end + 1);
-    }
-  } else {
-    documents.push_back(content);
+  if (!lines) return {content};
+  std::string_view rest(content);
+  while (!rest.empty()) {
+    size_t end = rest.find('\n');
+    if (end != rest.npos) content[rest.data() - content.data() + end] = '\0';
+    documents.push_back(rest.substr(0, end));
+    rest.remove_prefix(end == rest.npos ? rest.size() : end + 1);
   }
+  return documents;
+}
+
+template <class Driver> int run(int argc, char** argv, size_t padding = 0) {
+  if (argc != 11) { std::fprintf(stderr, "expected 10 arguments, see drivers/README.md\n"); return 2; }
+  const std::string library = argv[1], name = argv[2], file = argv[3], schema = argv[5], pointer = argv[6], target = argv[10];
+  const std::string mode = argv[7];
+  const bool lines = argv[4] == std::string("lines"), want_digest = argv[9] == std::string("1");
+  if (mode.starts_with("threads:")) {
+    std::string content;
+    auto documents = load(file, lines, padding, content);
+    measure_threads<Driver>(library, name, documents, lines, mode.ends_with(":shared"), std::atol(mode.c_str() + 8), std::atof(argv[8]) * 1000, padding);
+    return 0;
+  }
+  if (mode == "memory" && !known(name, argv[4], schema)) {  // an operation that only some libraries have
+    std::printf("{\"task\":\"%s\",\"status\":\"unsupported\"}\n", name.c_str());
+    return 0;
+  }
+  if (!known(name, argv[4], schema)) {
+    std::fprintf(stderr, "unknown: task %s, documents %s, schema %s\n", argv[2], argv[4], argv[5]);
+    return 64;
+  }
+  if (mode == "memory") {
+    // The last argument names a small text of the same kind.
+    std::string small_content, content;
+    auto small = load(target, lines, padding, small_content), documents = load(file, lines, padding, content);
+    measure_memory<Driver>(library, name, small, schema, pointer, false);
+    measure_memory<Driver>(library, name, documents, schema, pointer, true);
+    return 0;
+  }
+  long samples = std::atol(argv[7]);
+  // `xN`: every sample is a batch of N calls.
+  const size_t fixed = argv[8][0] == 'x' ? std::strtoull(argv[8] + 1, nullptr, 10) : 0;
+  const double least = fixed ? 0 : std::atof(argv[8]) * 1000;
+
+  std::string content;
+  auto documents = load(file, lines, padding, content);
 
   auto time = [](const Task& task, size_t calls) {
     auto start = std::chrono::steady_clock::now();
@@ -273,7 +523,7 @@ template <class Driver> int run(int argc, char** argv, size_t padding = 0) {
   std::string status = "ok", note, digest;
   std::vector<double> times;
   size_t batch = 1, written = 0;
-  double first = 0;
+  double first = 0, faults = 0;
   long before = 0, peak = 0;
   bool prepared = false;
   try {
@@ -309,7 +559,9 @@ template <class Driver> int run(int argc, char** argv, size_t padding = 0) {
           if (total >= least * 0.8) break;
         }
       }
+      const long faults_before = page_faults();
       for (long i = 0; i < samples; i++) times.push_back(time(task, batch) / batch);
+      if (samples > 0) faults = double(page_faults() - faults_before) / double(batch * samples);
       if (status == "ok" && want_digest && task.digest) { Digest sum; task.digest(sum); digest = sum.text(); }
       if (status == "ok" && want_digest && task.sums) digest = task.sums();
       if (status == "ok" && target != "-" && task.output) {
@@ -326,6 +578,6 @@ template <class Driver> int run(int argc, char** argv, size_t padding = 0) {
   if (note.size() > 150) note.resize(150);
   std::printf("{\"task\":\"%s\",\"status\":\"%s\",\"note\":\"%s\",\"batch\":%zu,\"first_ns\":%.0f,\"samples_ns\":[", name.c_str(), status.c_str(), note.c_str(), batch, first);
   for (size_t i = 0; i < times.size(); i++) std::printf("%s%.1f", i ? "," : "", times[i]);
-  std::printf("],\"out_bytes\":%zu,\"rss_before_kb\":%ld,\"rss_peak_kb\":%ld,\"digest\":\"%s\"}\n", written, before, peak, digest.c_str());
+  std::printf("],\"faults\":%.1f,\"out_bytes\":%zu,\"rss_before_kb\":%ld,\"rss_peak_kb\":%ld,\"digest\":\"%s\"}\n", faults, written, before, peak, digest.c_str());
   return 0;
 }

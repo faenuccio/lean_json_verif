@@ -8,7 +8,7 @@ import signal
 import time
 
 from . import counters
-from .common import CACHE, environment
+from .common import CACHE, KEEP_MEMORY, environment
 from .machine import Watch
 
 UNKNOWN = 64  # exit code of a driver that does not know what it is asked for
@@ -19,7 +19,7 @@ LEAN_STACK = 1 << 30  # Lean runs its main program on a thread with a stack of i
 def start(command, cpu, memory_gb, lean_stack, out, err, gate):
     """In the child: take the limits, wait for the parent, become the program."""
     try:
-        os.sched_setaffinity(0, {cpu})
+        os.sched_setaffinity(0, {cpu} if isinstance(cpu, int) else set(cpu))
         limit = int(memory_gb * 1e9)
         resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
         resource.setrlimit(resource.RLIMIT_STACK, (STACK, STACK))
@@ -27,7 +27,7 @@ def start(command, cpu, memory_gb, lean_stack, out, err, gate):
         os.dup2(out, 1)
         os.dup2(err, 2)
         os.read(gate, 1)
-        os.execve(command[0], command, environment() | {"LEAN_STACK_SIZE_KB": str(lean_stack >> 10)})
+        os.execve(command[0], command, environment() | KEEP_MEMORY | {"LEAN_STACK_SIZE_KB": str(lean_stack >> 10)})
     finally:
         os._exit(127)
 
@@ -49,7 +49,7 @@ def why(status, errors):
 
 def measure(command, cpu, memory_gb=4, seconds=60, count=False, lean_stack=STACK):
     """Run a driver; its result, with the state of the machine meanwhile. With `count`, the cycles and
-    instructions of the whole process too. Every language gets a stack of 8 MiB, unless `lean_stack` says
+    instructions of the whole process too. `cpu` may be a list: a process with several threads. Every language gets a stack of 8 MiB, unless `lean_stack` says
     otherwise for Lean."""
     temporary = CACHE / "tmp"
     temporary.mkdir(parents=True, exist_ok=True)

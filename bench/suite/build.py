@@ -9,12 +9,13 @@ import json
 import os
 import shutil
 import tarfile
+from pathlib import Path
 
 from .common import BUILD, DRIVERS, REFERENCES, REPOSITORY, SOURCES, executable, load, output, run, steps
 
 CXX = os.environ.get("CXX", "g++")
 CC = os.environ.get("CC", "gcc")
-FLAGS = ["-O3", "-DNDEBUG", "-march=native"]
+FLAGS = ["-O3", "-DNDEBUG", "-march=native", "-pthread"]
 INCLUDES = {
     "simdjson": "singleheader",
     "yyjson": "src",
@@ -46,8 +47,8 @@ def driver_sources(library):
     if library.startswith("serde"):
         return [DRIVERS / "rust" / name for name in ("src/main.rs", "Cargo.toml", "Cargo.lock")]
     adapter = next((step.adapter for step in steps() if step.library == library), "core")
-    own = [DRIVERS / "lean" / adapter / name for name in ("Adapter.lean", "lakefile.toml")]
-    return [DRIVERS / "lean/Harness.lean", DRIVERS / "lean/Main.lean", *own]
+    shared = ("Harness.lean", "Main.lean", "lakefile.toml", "native.c")
+    return [*(DRIVERS / "lean" / name for name in shared), DRIVERS / "lean" / adapter / "Adapter.lean"]
 
 
 def note_file(binary):
@@ -93,7 +94,7 @@ def built(library):
     step = next((step for step in steps() if step.library == library), None)
     if step and step.commit != "." and note["commit"] != commit_of(step):
         raise SystemExit(f"{library} was built from another commit than steps.toml names: run `bench.py build`")
-    if step and step.commit == "." and note["sources"] != library_digest(REPOSITORY / package_of(step)):
+    if step and step.commit == "." and note["sources"] != library_digest(REPOSITORY / step.directory_in_repository):
         raise SystemExit(f"the library changed since {library} was built: run `bench.py build`")
     return note
 
@@ -161,16 +162,32 @@ def update(source, target):
         shutil.copyfile(source, target)
 
 
-def build_lean(library, adapter, directory, toolchain, **source):
-    """Build a driver in Lean. Lake finds out itself what must be built again."""
+def update_text(file, text):
+    """Write a file only if this changes it, so that Lake does not build again without need."""
+    if not file.exists() or file.read_text() != text:
+        file.write_text(text)
+
+
+def build_lean(library, adapter, directory, toolchain, package=None, **source):
+    """Build a driver in Lean. Lake finds out itself what must be built again. `package` is that of our library, which
+    also has a module of this name; without one, the library is that of Lean core."""
     directory.mkdir(parents=True, exist_ok=True)
     update(DRIVERS / "lean/Harness.lean", directory / "Harness.lean")
     update(DRIVERS / "lean/Main.lean", directory / "Main.lean")
-    for name in ("Adapter.lean", "lakefile.toml"):
-        update(DRIVERS / "lean" / adapter / name, directory / name)
+    update(DRIVERS / "lean" / adapter / "Adapter.lean", directory / "Adapter.lean")
+    # What the adapter imports, so that an adapter fits the library under any name.
+    update_text(directory / "Measured.lean", f"import {package or 'Lean.Data.Json'}\n")
+    require = f'\n[[require]]\nname = "{package}"\npath = "library"\n' if package else ""
+    update_text(directory / "lakefile.toml", (DRIVERS / "lean/lakefile.toml").read_text() + require)
     update(toolchain, directory / "lean-toolchain")
     binary = directory / ".lake/build/bin/driver"
     note_file(binary).unlink(missing_ok=True)
+    native = directory / "native.c"
+    if not native.exists() or native.read_bytes() != (DRIVERS / "lean/native.c").read_bytes() or not native.with_suffix(".o").exists():
+        shutil.copyfile(DRIVERS / "lean/native.c", native)
+        include = Path(output("lean", "--print-prefix", cwd=directory)) / "include"
+        run(CC, "-O2", "-fPIC", "-I", include, "-c", "native.c", "-o", "native.o", cwd=directory)
+        binary.unlink(missing_ok=True)
     run("lake", "build", "--wfail", "--quiet", cwd=directory)
     note = {
         "version": toolchain.read_text().strip(),
@@ -186,23 +203,19 @@ def commit_of(step):
     return output("git", "-C", REPOSITORY, "rev-parse", "--verify", f"{step.commit}^{{commit}}")
 
 
-def package_of(step):
-    """Where in the repository the library is."""
-    return load(f"drivers/lean/{step.adapter}/adapter.toml")["library"]
-
-
 def library_digest(directory):
     files = (file for file in directory.rglob("*") if file.suffix in (".lean", ".toml"))
     return digest(*(file for file in files if ".lake" not in file.parts))
 
 
-def export_library(step, package):
+def export_library(step):
     """Put the library as it was at the commit of `step` into the directory of the step."""
     library = step.directory / "library"
     marker = step.directory / "COMMIT"
+    place = step.directory_in_repository
     if step.commit == ".":
         library.mkdir(parents=True, exist_ok=True)
-        run("rsync", "--archive", "--delete", "--exclude=.lake", f"{REPOSITORY / package}/", f"{library}/")
+        run("rsync", "--archive", "--delete", "--exclude=.lake", f"{REPOSITORY / place}/", f"{library}/")
         return library
     commit = commit_of(step)
     if marker.exists() and marker.read_text() == commit:
@@ -210,24 +223,24 @@ def export_library(step, package):
     shutil.rmtree(step.directory, ignore_errors=True)
     step.directory.mkdir(parents=True)
     archive = step.directory / "library.tar"
-    run("git", "-C", REPOSITORY, "archive", f"--output={archive}", commit, package)
+    run("git", "-C", REPOSITORY, "archive", f"--output={archive}", commit, place)
     with tarfile.open(archive) as tar:
         tar.extractall(step.directory, filter="data")
     archive.unlink()
-    (step.directory / package).rename(library)
+    (step.directory / place).rename(library)
     marker.write_text(commit)
     return library
 
 
 def build_step(step):
     print(f"building our library, step {step.name} ({step.commit})", flush=True)
-    library = export_library(step, package_of(step))
+    library = export_library(step)
     if step.commit == ".":
         head = output("git", "-C", REPOSITORY, "rev-parse", "HEAD")
         source = {"commit": f"{head} and the files as they were", "sources": library_digest(library)}
     else:
         source = {"commit": (step.directory / "COMMIT").read_text()}
-    build_lean(step.library, step.adapter, step.directory, library / "lean-toolchain", **source)
+    build_lean(step.library, step.adapter, step.directory, library / "lean-toolchain", step.package, **source)
 
 
 def build(only_steps=None):
@@ -240,6 +253,6 @@ def build(only_steps=None):
             build_rust(name)
         print("building lean-core", flush=True)
         build_lean("lean-core", "core", BUILD / "lean-core", REPOSITORY / "json_lib/lean-toolchain")
-    for step in steps():
+    for step in {step.name: step for step in steps()}.values():  # all modes of a step are in one driver
         if not only_steps or step.name in only_steps:
             build_step(step)

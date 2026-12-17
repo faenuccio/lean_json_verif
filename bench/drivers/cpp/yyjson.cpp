@@ -48,6 +48,29 @@ static void fill(yyjson_val* value, std::vector<Record>& records) {
   records.reserve(yyjson_arr_size(value));
   yyjson_arr_foreach(value, i, count, record) fill(record, records.emplace_back());
 }
+static void fill(yyjson_val* value, std::vector<uint64_t>& values) {
+  size_t i, count;
+  yyjson_val* item;
+  values.reserve(yyjson_arr_size(value));
+  yyjson_arr_foreach(value, i, count, item) values.push_back(yyjson_get_uint(item));
+}
+static void fill(yyjson_val* value, std::vector<double>& values) {
+  size_t i, count;
+  yyjson_val* item;
+  values.reserve(yyjson_arr_size(value));
+  yyjson_arr_foreach(value, i, count, item) values.push_back(yyjson_get_num(item));
+}
+static void fill(yyjson_val* value, std::vector<std::string>& values) {
+  size_t i, count;
+  yyjson_val* item;
+  values.reserve(yyjson_arr_size(value));
+  yyjson_arr_foreach(value, i, count, item) values.emplace_back(string(item));
+}
+static void fill(yyjson_val* value, std::map<std::string, uint64_t>& values) {
+  size_t i, count;
+  yyjson_val *name, *item;
+  yyjson_obj_foreach(value, i, count, name, item) values.insert_or_assign(std::string(string(name)), yyjson_get_uint(item));
+}
 static void fill(yyjson_val* value, Canada& canada) {
   canada.type = string(yyjson_obj_get(value, "type"));
   size_t i, j, k, features, rings, points;
@@ -113,6 +136,7 @@ static yyjson_mut_val* build(yyjson_mut_doc* doc, const Canada& canada) {
 struct Driver {
   using Tree = Document;
   yyjson_read_flag flags;
+  static constexpr bool simple_types = true;
 
   explicit Driver(const std::string& library)
       : flags(library == "yyjson-raw" ? YYJSON_READ_NUMBER_AS_RAW : YYJSON_READ_NOFLAG) {}
@@ -147,7 +171,7 @@ struct Driver {
     fill(yyjson_doc_get_root(tree.get()), value);
     return value;
   }
-  template <class T> Text write_typed(const T& value) {
+  template <class T> requires requires(yyjson_mut_doc* doc, const T& value) { build(doc, value); } Text write_typed(const T& value) {
     MutableDocument doc(yyjson_mut_doc_new(nullptr));
     yyjson_mut_doc_set_root(doc.get(), build(doc.get(), value));
     size_t size = 0;

@@ -1,13 +1,11 @@
 """The Markdown report of a run."""
 
-import gzip
-import json
 import math
 import statistics
 from collections import Counter
 
 from .check import EQUAL, NEAREST, ROUNDED, UNSEEN, WRONG
-from .common import BENCH, REFERENCES, holds, run, steps
+from .common import BENCH, REFERENCES, holds, read_lines, run, steps
 from .points import POINTS, SERIES, TASKS
 
 
@@ -17,9 +15,7 @@ def typical(record):
 
 
 def read_run(directory):
-    with gzip.open(directory / "results.jsonl.gz", "rt") as file:
-        environment, *records = map(json.loads, file)
-    return environment, records
+    return read_lines(directory / "results.jsonl.gz")
 
 
 def table(header, rows):
@@ -39,6 +35,15 @@ def duration(nanoseconds):
         if nanoseconds >= size:
             return f"{three(nanoseconds / size)} {unit}"
     return f"{three(nanoseconds)} ns"
+
+
+PAGE = 800  # nanoseconds that a new page of 4 KB costs, with filling it; measured on an i7-12700 with yyjson, serde_json and RapidJSON
+
+
+def paging(record):
+    """The part of the time in which the process got new pages from the system, estimated. It should be next to nothing: otherwise the
+    allocator and not the library is measured."""
+    return record.get("faults", 0) * PAGE / typical(record) if record.get("samples_ns") else 0
 
 
 # The tasks with a tree, where it matters how numbers are held.
@@ -80,6 +85,10 @@ class Summary:
         times = self.times(key)
         return statistics.stdev(times) / statistics.mean(times) if len(times) > 1 else None
 
+    def paging(self, *key):
+        """The part of the time that new pages took, the median over the rounds."""
+        return statistics.median([paging(r) for r in self.groups.get(key, []) if r["status"] == "ok"] or [0])
+
     def failure(self, *key):
         status = next((record["status"] for record in self.groups.get(key, []) if record["status"] != "ok"), None)
         return "" if status in (None, "unsupported") else status
@@ -112,6 +121,8 @@ def cell(summary, size, point, task, library):
             marks.append("t")
     if (summary.spread(point, task, library) or 0) > 0.05:
         marks.append("~")
+    if summary.paging(point, task, library) > 0.05:
+        marks.append("p")
     if summary.disturbed(point, task, library):
         marks.append("!")
     if failure:
@@ -138,7 +149,6 @@ def fastest(summary, point, task, libraries, way=None):
 def speed_tables(summary, records):
     """For each task, the throughput of every library on every point."""
     size = {record["point"]: record["bytes"] for record in records}
-    ours = next((name for name in reversed(summary.libraries) if name.startswith("ours")), None)
     for task, meaning in TASKS.items():
         points = [
             point.name
@@ -155,15 +165,32 @@ def speed_tables(summary, records):
         yield f"### `{task}`: {meaning}\n"
         rows = [[point, *(cell(summary, size[point], point, task, name) for name in libraries)] for point in points]
         yield table(["MB/s", *libraries], rows) + "\n"
-        if ours not in libraries:
+        steps = [name for name in libraries if name.startswith("ours")]
+        if not steps:
             continue
+        ours = steps[-1]
+        # Each other step (or mode) of ours against the first one, then the last against the others.
+        first, *later = steps
+
+        def label(name):
+            deferred = task in TREES and any(summary.way(point, task, name) == "text" for point in points)
+            return name.removeprefix("ours:") + (" (t)" if deferred else "")
+
+        last, base_name = label(ours), label(first)
         ways = {"exact": "exact", "rounded": "rounding", "text": "text"} if task in TREES else {None: "fastest"}
         rows = []
         for point in points:
             mine, core = summary.time(point, task, ours), summary.time(point, task, "lean-core")
             rows.append([point, three(core / mine) if mine and core else ""])
             rows[-1] += [fastest(summary, point, task, [ours, *libraries], way) for way in ways]
-        yield table([f"`{task}`", "ours : core", *(f"{name} : ours" for name in ways.values())], rows) + "\n"
+        for row, point in zip(rows, points, strict=True):
+            base = summary.time(point, task, first)
+            faster = [(time := summary.time(point, task, name)) and base and base / time for name in later]
+            row[1:1] = [three(value) if value else "" for value in faster]
+        compared = [f"{label(name)} : {base_name}" for name in later]
+        header = [f"`{task}`", *compared, f"{last} : core", *(f"{name} : {last}" for name in ways.values())]
+        if any(any(row[1:]) for row in rows):
+            yield table(header, rows) + "\n"
 
 
 def first_call_table(summary):
@@ -246,13 +273,19 @@ def counter_tables(summary):
             yield table(["", *summary.libraries], rows) + "\n"
 
 
-def growth(times):
-    """The exponent k in time = c * size^k, between the two largest sizes; only for times over 100 µs."""
-    good = [(size, time) for size, time in times if time >= 1e5]
+STEEP = 1.2  # a growth that is marked; caches and the allocation of memory alone give up to about 1.15
+
+
+def growth(times, stopped=None):
+    """The exponent k in time = c * size^k, between the two largest sizes; only for times over 100 µs. `stopped` is
+    a larger size and the time after which it was stopped: then k is at least what is given."""
+    good = [(size, time) for size, time in [*times, *([stopped] if stopped else [])] if time >= 1e5]
     if len(good) < 2:
         return ""
     (size, time), (size2, time2) = good[-2:]
-    return f"{math.log(time2 / time) / math.log(size2 / size):.1f}"
+    k = math.log(time2 / time) / math.log(size2 / size)
+    text = f"{'≥ ' if stopped else ''}{k:.2f}"
+    return f"**{text}**" if k >= STEEP else text
 
 
 def middle(rounds):
@@ -269,7 +302,7 @@ def series_tables(records, libraries):
                     found.setdefault((r["library"], r["size"]), []).append(r)
             rows = []
             for library in libraries:
-                row, times, notes, status = [library], [], [], None
+                row, times, notes, status, stopped = [library], [], [], None, None
                 for size in series.sizes:
                     rounds = found.get((library, size), [None])
                     # A failure in any round counts; otherwise the round with the median time.
@@ -283,17 +316,21 @@ def series_tables(records, libraries):
                         times = [*(times if record["status"] == status else []), (size, typical(record))]
                         status = record["status"]
                         row.append(
-                            duration(typical(record)) + (" (rejected)" if record["status"] == "rejected" else "")
+                            duration(typical(record))
+                            + (" (rejected)" if record["status"] == "rejected" else "")
+                            + (" !" if record["disturbed"] else "")
                         )
                     else:
                         row.append(record["status"])
+                        if record["status"] == "timeout":
+                            stopped = (size, 1e9 * record["machine"]["seconds"])
                     if record and record.get("note") and record["note"] not in notes:
                         notes.append(record["note"])
                 if any(row[1:]):
                     rows.append(
                         [
                             *row,
-                            growth(times) if series.sizes[-1] <= 10**7 and series.name[:8] != "exponent" else "",
+                            growth(times, stopped) if series.sizes[-1] <= 10**7 and series.name[:8] != "exponent" else "",
                             "; ".join(notes[:2]),
                         ]
                     )
@@ -335,6 +372,10 @@ def problems(summary, records):
     spreads = [spread for key in summary.groups if (spread := summary.spread(*key)) is not None]
     if spreads:
         yield f"* Standard deviation between rounds, relative to the mean: {statistics.median(spreads):.1%} typically; more than 5 % for {sum(s > 0.05 for s in spreads)} of {len(spreads)} results."
+    paged = Counter(key[2] for key in summary.groups if summary.paging(*key) > 0.05)
+    yield f"* Results in which new pages of memory took more than 5 % of the time, so that the allocator is measured too (marked `p`): {sum(paged.values())} of {len(summary.groups)}" + (
+        f" ({', '.join(f'{name}: {count}' for name, count in paged.most_common())})." if paged else "."
+    )
     causes = Counter(cause for record in records for cause in record["disturbed"])
     alone = [" ".join(key) for key in summary.groups if summary.disturbed(*key)]
     if alone:
@@ -358,14 +399,17 @@ all do the same work, so the marks and the second table of each task keep them a
 `read` does not touch the result, so a library that leaves work for later looks fast in it; **compare designs
 by `read-use`**. Writing to a longer text is more work: see the lengths of the outputs below.
 
-In the second table, `ours : core` above 1 means that our library (the last step) is faster than Lean's.
-`exact : ours`, `rounding : ours` and `text : ours` say how many times faster than ours the fastest reference of that
-group is, and which it is. Where no number matters (`validate`, `lookup`) or the type decides (`read-typed`, `write-typed`)
-there is one column, `fastest : ours`.
+In the second table, the first columns say how many times faster each later step (or mode) of our library is than the first.
+The others are about the last one that has the task: `... : core` above 1 means that it is faster than Lean's library;
+`exact : ...`, `rounding : ...` and `text : ...` say how many times faster than it the fastest reference of that
+group is, and which it is. `(t)` after the name of ours: its numbers are not converted in this task, so a comparison with a library
+that converts them flatters ours. Where no number matters (`validate`, `lookup`) or the type decides (`read-typed`, `write-typed`)
+there is one column, `fastest : ...`.
 
 Kinds of numbers that are less than 1 in 1000 of those of the input are neglected for this: `twitter` contains a single decimal.
 
-`~`: the standard deviation between the rounds is over 5 %. `!`: every round was disturbed. An empty place: the library has no such function.
+`~`: the standard deviation between the rounds is over 5 %. `p`: the process got so many new pages of memory from the system that they
+took more than 5 % of the time (about 0.8 µs each). `!`: every round was disturbed. An empty place: the library has no such function.
 Disturbed rounds are left out where there are others.
 """
 
@@ -377,11 +421,17 @@ def write_report(directory):
     title = "rough run, for orientation only" if plan["kind"] == "rough" else f"{plan['kind']} run"
     yield f"# Benchmark results: {environment['run']} ({title})\n"
     yield f"Started {environment['started']}, finished {environment['finished']}. Suite at commit `{environment['suite_commit'][:16]}`.\n"
+    if "remark" in environment:
+        yield f"**Remark.** {environment['remark']}\n"
     if environment["missing"]:
         yield "**This run is not complete**: " + "; ".join(environment["missing"]) + ".\n"
+    if "commands" in environment:
+        yield "Measured by:\n\n```\n" + "\n".join(environment["commands"]) + "\n```\n"
     yield f"* {machine['processor']}, {machine['memory_gb']} GB, {machine['system']}, Linux {machine['kernel']}; processor {machine['cpu']}."
     yield f"* Governor {machine['governor']}; turbo {'on' if machine['turbo'] else 'off'}; base frequency {machine['base_mhz']} MHz, highest {machine['max_mhz']} MHz."
     yield f"* {plan['rounds']} processes for each result, {plan['samples']} samples in each, of at least {plan['microseconds'] / 1000:g} ms; limits {plan['memory_gb']} GB and {plan['seconds']} s. The suite itself used at most {environment.get('suite_memory_mb', 0)} MB."
+    if "allocator" in environment:
+        yield f"* The allocator of the C library keeps free memory (`{environment['allocator']['GLIBC_TUNABLES']}`), see README.md."
     yield "* Stack: 8 MiB, but 1 GiB for the Lean programs, which is their default. For the adversarial inputs 8 MiB for all."
     yield f"* Cycles and instructions: {'counted' if environment['counters'] else 'not available (perf_event_paranoid is ' + str(machine['perf_event_paranoid']) + ')'}."
     yield from problems(summary, records)
@@ -403,7 +453,7 @@ def write_report(directory):
         yield from counter_tables(summary)
     if any("size" in record for record in records):
         yield "## Adversarial inputs\n"
-        yield "Times for one document. `growth` is the exponent k of time = c · N^k between the two largest sizes: 1 is linear, 2 quadratic.\n"
+        yield f"Times for one document. `growth` is the exponent k of time = c · N^k between the two largest sizes: 1 is linear, 2 quadratic. From {STEEP} on it is in bold. `!`: the process was disturbed, also when repeated.\n"
         yield from series_tables([record for record in records if "size" in record], summary.libraries)
 
 

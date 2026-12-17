@@ -18,7 +18,11 @@ TASKS = {
     "write-indented": "write a tree with indentation",
     "write-typed": "write a value of a given type",
     "update": "read, replace one string at a known place, write",
+    "line-reader": "JSON Lines from a file: `LineReader` gets blocks of 64 KB; every document is freed",
+    "fold-lines": "JSON Lines from a file: `Doc.foldLines`, which reads byte by byte to give each line at once",
+    "fold-lines-blocks": "JSON Lines from a file: `Doc.foldLines` with `blocks := true`, which reads blocks of 64 KB",
 }
+STREAMED = ("line-reader", "fold-lines", "fold-lines-blocks")  # only for our library
 DIGEST_LIMIT = 20_000_000  # bytes; larger results are not compared, to keep the checks short
 
 
@@ -40,6 +44,7 @@ class Point:
         tasks = ["validate", "read", "read-use", "write", "write-indented"]
         tasks += ["read-typed", "write-typed"] if self.schema else []
         tasks += ["lookup", "update"] if self.pointer else []
+        tasks += STREAMED if self.lines else []
         return [task for task in TASKS if task in tasks]
 
     @property
@@ -123,6 +128,15 @@ POINTS = [
         lines=True,
     ),
     Point(
+        "lines_1KB",
+        "size",
+        "JSON Lines: 4 000 documents of about 1 KB",
+        generate.lines,
+        schema="records",
+        pointer="/1/name",
+        lines=True,
+    ),
+    Point(
         "documents_1M",
         "size",
         "cost per call: 1 000 000 documents of 100 bytes",
@@ -161,7 +175,10 @@ class Series:
     make: Callable
     sizes: tuple
     tasks: tuple = ("read", "write")
-    valid: bool = True  # whether it is JSON
+    valid: bool = True  # whether it is JSON, and of the type asked for
+    options: Callable | None = None  # for the task `read-with`: the options for a size; they must lead to a rejection
+    reason: str = ""  # what the message of that rejection must contain
+    schema: str | None = None
 
     def prepare(self, size):
         file = DATA / "adversarial" / f"{self.name}-{size}.json"
@@ -172,6 +189,93 @@ class Series:
 
 
 POWERS = (1_000, 10_000, 100_000, 1_000_000)
+FOURFOLD = (5_000, 20_000, 80_000)  # elements; a megabyte or two at most
+LONG = (62_500, 250_000, 1_000_000)  # bytes or characters
+
+
+def late_errors():
+    """Texts with an error at the very end: a library that looks for the reason must not need more than linear time."""
+    for name, (what, make) in generate.WHOLE.items():
+        yield Series(f"cut_{name}", f"{what}, without the last byte", lambda n, make=make: make(n)[:-1], FOURFOLD, ("read",), False)
+        yield Series(f"wrong_{name}", f"{what}, the last byte wrong", lambda n, make=make: make(n)[:-1] + b"x", FOURFOLD, ("read",), False)
+    for name, what, make in [
+        ("wrong_digit", "a number of N digits and a letter", lambda n: b"1" * n + b"x"),
+        ("wrong_escape", "a string of N escapes, the last wrong", lambda n: b'"' + b"\\n" * n + b'\\x"'),
+        ("wrong_utf8", "a string of N letters and an invalid byte", lambda n: b'"' + "é".encode() * n + b'\xff"'),
+        ("wrong_control", "a string of N letters and a control character", lambda n: b'"' + b"a" * n + b'\x01"'),
+        ("unclosed_escapes", "a string of N escapes without its end", lambda n: b'"' + b"\\n" * n),
+    ]:
+        yield Series(name, what, make, LONG, ("read",), False)
+    yield Series(
+        "wrong_utf8_last", "N strings, the last with an invalid byte", generate.ending(b'"sixteen letters."', b'"\xff"'), FOURFOLD, ("read",), False
+    )
+    yield Series(
+        "wrong_type_last",
+        "N records, the last with a wrong type",
+        partial(generate.many_records, last_id=b'"x"'),
+        FOURFOLD,
+        ("read-typed",),
+        False,
+        schema="records",
+    )
+
+
+def refusals():
+    """Correct texts that an option refuses, because of something at the very end."""
+
+    def refused(name, what, make, sizes, options, tasks=("read-with",)):
+        reason = {"repeated": "repeated name", "lone": "lone surrogate", "limit": "more than"}[name.split("_")[0]]
+        return Series(name, what, make, sizes, tasks, options=options if callable(options) else lambda n: options, reason=reason)
+
+    both = ("read", "read-with")
+    plain, unusual = generate.plain_names, generate.unusual_names
+    yield refused(
+        "repeated_name", "N different names, then the first again", lambda n: generate.repeated_at_end(plain(n)), FOURFOLD, "/names=reject", both
+    )
+    yield refused(
+        "repeated_colliding_name",
+        "N names with the same hash in Lean, then the first again",
+        generate.colliding_repeated,
+        (4_096, 16_384, 65_536),
+        "/names=reject",
+        both,
+    )
+    yield refused(
+        "repeated_unusual_name",
+        "N different names with lone surrogates, then the first again",
+        lambda n: generate.repeated_at_end(unusual(n)),
+        FOURFOLD,
+        "/names=reject",
+    )
+    yield refused(
+        "repeated_name_last",
+        "N objects, the last with a repeated name",
+        generate.ending(b'{"a":1,"b":2}', b'{"a":1,"a":2}'),
+        FOURFOLD,
+        "/names=reject",
+    )
+    yield refused(
+        "lone_surrogate_last", "N strings, the last with a lone surrogate", generate.ending(b'"a\\n"', b'"\\ud800"'), FOURFOLD, "/surrogates=reject"
+    )
+    yield refused(
+        "lone_surrogate_long", "a string of N escapes and a lone surrogate", lambda n: b'"' + b"\\n" * n + b'\\ud800"', LONG, "/surrogates=reject"
+    )
+    yield refused("limit_bytes", "a string of N bytes, one too many", lambda n: b'"' + b"a" * (n - 2) + b'"', LONG, lambda n: f"/bytes={n - 1}")
+    yield refused(
+        "limit_depth_last", "N arrays side by side, the last too deep", generate.ending(b"[[1]]", b"[" * 10 + b"]" * 10), FOURFOLD, "/depth=10"
+    )
+    yield refused(
+        "limit_depth_nested", "N arrays in each other, one too many", lambda n: b"[" * n + b"]" * n, FOURFOLD, lambda n: f"/depth={n - 1}"
+    )
+    yield refused("limit_digits_last", "N numbers, the last too long", generate.ending(b"12.5e3", b"1" * 21), FOURFOLD, "/digits=20")
+    yield refused("limit_digits_long", "a number of N digits, one too many", lambda n: b"1" * n, LONG, lambda n: f"/digits={n - 1}")
+    yield refused(
+        "limit_length_last", "N strings with escapes, the last too long", generate.ending(b'"a\\u00e9b"', b'"abcd"'), FOURFOLD, "/length=3"
+    )
+    yield refused(
+        "limit_length_long", "a string of N characters that are not ASCII, one too many", lambda n: ('"' + "é" * n + '"').encode(), LONG, lambda n: f"/length={n - 1}"
+    )
+
 
 SERIES = [
     Series("integer_digits", "an integer of N digits", generate.integer_digits, POWERS),
@@ -204,4 +308,14 @@ SERIES = [
     Series("unclosed_string", "a string of N characters without its end", lambda n: b'"' + b"a" * n, POWERS, ("read",), False),
     Series("unclosed_arrays", "N times [", lambda n: b"[" * n, POWERS, ("read",), False),
     Series("unclosed_list", "an array of N numbers without its end", lambda n: b"[" + b"1," * n, POWERS, ("read",), False),
+    Series("different_names", "one object with N different names", lambda n: generate.members(generate.plain_names(n)), FOURFOLD, ("read",)),
+    Series(
+        "names_twice",
+        "one object with N different names, each twice",
+        lambda n: generate.members(generate.plain_names(n) * 2),
+        FOURFOLD,
+        ("read",),
+    ),
+    *late_errors(),
+    *refusals(),
 ]
