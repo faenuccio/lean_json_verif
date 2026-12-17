@@ -37,7 +37,7 @@ This table has only what is still slow or large.
 
 | What | Now | Baseline | Cause |
 |---|---|---|---|
-| read typed, records | 162 MB/s | | allocation; the index |
+| read typed, records | 173 MB/s | | allocation; the index |
 | read typed, floats with exponents beyond ±250 | 0.4 to 1.0 µs each | | large integers; see [P1](#p1-floats-with-one-product-of-words-45) |
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
 | strings with escapes to a tree | 149 MB/s | 132 | byte by byte, and copied again (S1) |
@@ -330,9 +330,10 @@ proofs by computation cost the same as before. The proof is about 250 lines. `.r
 ### S2. No check of UTF-8 for strings that are ASCII
 
 Each string that is taken from the text was checked for valid UTF-8 (the encoding of the text) once more, 0.6 ns a byte. Now a loop
-first joins all its bytes by "or"; the C compiler joins 16 at a time. If the result is below 0x80, all characters are ASCII and the
+first joins all its bytes by "or"; the C compiler joins 32 at a time, and 4 below that. If the result is below 0x80, all characters are ASCII and the
 string is valid; otherwise it is checked as before. A theorem says that this is the same (`isUTF8_fast`, marked `csimp`, about 45 lines
-with its lemmas). The plain check stays the definition, so proofs by computation cost the same as before.
+with its lemmas). The plain check stays the definition, so proofs by computation about `ofBytes` cost the same as before (parsing a
+text cannot be computed by the kernel, before or after).
 
 Medians of 3 rounds with 9 runs each, 841a57e against this change:
 
@@ -342,15 +343,14 @@ Medians of 3 rounds with 9 runs each, 841a57e against this change:
 | gsoc-2018: tree / typed | 400 / 425 | 477 / 497 | 1.19 / 1.17 |
 | records: tree / typed | 169 / 166 | 181 / 173 | 1.07 / 1.04 |
 | strings_escapes: tree / typed | 138 / 139 | 149 / 149 | 1.07 |
-| github_events, twitter, twitterescaped: tree | | | 1.25, 1.05, 1.05 |
+| github_events, twitter, twitterescaped: tree | | | 1.2, 1.05, 1.05 |
 | twitter, twitterescaped: typed | | | 0.99, 1.00 |
 | citm_catalog, canada, small_containers, strings_unicode_escapes | | | 0.98 to 1.02 |
 | one ASCII string of 8 / 16 / 64 / 1,000 bytes, ns | 35 / 50 / 95 / 890 | 30 / 32 / 50 / 280 | |
 
-With a `String` as input, or with every value of the tree used, the ratios are the same. The peak of the memory did not change in the
-trial.
-Worse: text that is not ASCII goes through one more loop: strings_non_ascii is read 1 to 3 % slower, and a single string of up to 200
-bytes takes mostly 1 to 5 ns longer, in one case (16 bytes) 14. The small typed files (twitter, twitterescaped) gain nothing. In the
+With a `String` as input, or with every value of the tree used, the ratios are the same. The peak of the memory is the same within about 1 %.
+Worse: text that is not ASCII goes through one more loop: whole texts are read 1 to 4 % slower. A single string of up to 200 bytes
+takes up to about 15 ns longer, one of 1,000 bytes 7 to 9 %. The small typed files (twitter, twitterescaped) gain nothing. In the
 interpreter (`#eval`) the new loop runs byte by byte: there strings_plain takes 1.5 times as long, records 6 % longer.
 The first version copied the new check into every caller; then canada and strings_escapes were indexed 8 % slower, although the code of
 the indexer was the same. As a function of its own it does not do that.

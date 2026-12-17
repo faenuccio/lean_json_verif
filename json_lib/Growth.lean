@@ -12,7 +12,7 @@ it counts, so that a busy machine does not cause one.
 Before that it checks that no function gives 0 for all its texts, as it does if the input is not what was meant, and
 one text in which the entries of the index do not fit into 63 bits (`JsonLib.Internal.Packed`), since the other tests
 have no text that is so long; and strings of up to 70 bytes with one character or byte at every place that is not ASCII, as
-the C compiler takes 16 bytes at a time there.
+the C compiler takes many bytes at a time there (32 on x86-64, and 4 for what is left).
 
 `lake test` runs it; `lake exe growth -v` shows all times.
 -/

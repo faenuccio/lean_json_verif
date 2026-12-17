@@ -149,7 +149,8 @@ example : (JsonNumber.make false 9007199254740993 0).toFloat.toBits = (900719925
 set_option maxHeartbeats 1000 in
 example : JsonNumber.ofFloat? 0.30000000000000004 = some (.make false 30000000000000004 (-17)) := by decide +kernel
 
--- bytes as a string, for which the compiled program first looks whether all are ASCII
+-- bytes as a string, for which the compiled program first looks whether all are ASCII. This is about `ofBytes` alone: the kernel
+-- cannot compute the parts of a text (`slice`) or `Json.parse`
 set_option maxHeartbeats 200 in
 example : Internal.ofBytes ⟨#[0x61, 0x62, 0x63]⟩ = "abc" := by decide +kernel
 set_option maxHeartbeats 200 in
