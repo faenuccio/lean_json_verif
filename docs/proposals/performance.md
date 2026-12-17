@@ -8,8 +8,9 @@ were written against commit d9cacd1, and their line numbers refer to it.
 
 * Numbers, the writer, the memory of small values and the rejection of texts are improved, the index has half the size (I1), texts in
   pieces are read 2 to 19 times as fast (R1), floats with 16 and more digits two to four times (P1), objects with repeated names
-  1.2 to 4 times (N1), and texts that are mostly long ASCII strings up to 2 times (S2).
-  The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain.
+  1.2 to 4 times (N1), texts that are mostly long ASCII strings up to 2 times (S2), and integers with more than 18 digits 1.4 times.
+  The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
+  gains too little.
 * What is left for data in memory is mostly allocation, not computation. No large idea is left.
 
 ## Basis, and how far the numbers can be trusted
@@ -359,6 +360,46 @@ Not done: to keep the `String`, if the input is one, and to take its parts with 
 proposed. Alone, a string of 4 bytes takes 12 ns in this way instead of 30, one of 64 bytes 33 instead of 47. It was not tried on whole
 texts. It needs a change of `Doc`, and for bytes as input a second copy of the text.
 
+### Integers with more than 18 digits
+
+Every number is kept in lowest terms, so `make` asks whether the coefficient ends in 0, which for a large integer is a division by GMP
+(55 ns). Now the last 18 digits are read as a word, and only this word is divided (`longNumber`). What is left for a number of 20 to 36 digits
+is one product and one sum of large integers, together 168 ns, and the memory for them. `lake exe arithmetic` counts them.
+
+integers_20_to_40, MB/s, the mean of three builds with the code at different addresses, fafd05a against this change:
+
+| | before | after | times |
+|---|--:|--:|--:|
+| read / read and use | 75 / 64 | 104 / 87 | 1.37 |
+| read typed, as `Int` | 65 | 86 | 1.32 |
+
+Worse: canada and decimals_17 are read about 2 % slower, 1 to 1.5 ns a number, though nothing changed for numbers with a point but the code
+around them. Two other ways to write it gave the same. The other files are within 1 %, and the memory is the same.
+Not covered: numbers with a point and more than 19 digits. The definition is as before (`wholeNumber_fast` is marked `csimp`). The proof is
+about 100 lines and holds for all bytes, also for those that are no digits.
+
+Not worth it: to make the large integer by a shift instead of the product. It would save about 37 of 320 ns and needs a product of
+128 bits.
+
+### P2. Each digit read once: rejected
+
+`number` goes over the digits three times: to the point, back over zeros, and for the value. The plan was one loop for numbers of at most 19
+characters, for an estimated 10 to 20 % on canada and integers.
+
+Samples of the running program for `read`: `number` takes 27 % on integers and 31 % on canada, allocating, freeing and pushing about
+30 %, the index about 25 %. A number in integers takes 36 ns, of which `number` takes 16; the three passes alone take about 6, 2 and 6 ns.
+
+The speed against fafd05a, with one loop (32 lines), and with eight digits at a time as well (67 lines), both without proof:
+
+| | one loop: read | read typed | eight digits: read | read typed |
+|---|--:|--:|--:|--:|
+| integers | 1.02-1.04 | 1.05 | 1.02-1.03 | 1.03-1.04 |
+| canada | 1.03-1.05 | 1.06-1.07 | 1.00-1.02 | 1.06-1.08 |
+| decimals_17 | 1.07 | 1.06-1.07 | 1.07 | 1.06 |
+| exponents | 1.03-1.04 | 1.00-1.01 | 0.99 | 0.99 |
+
+The other files did not change. This is less than two builds of the same code can differ by, for a proof of perhaps 150 lines or more.
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
@@ -403,12 +444,6 @@ repetition took up to 2.4 times as long. Dropped. **Open:** to compare the names
 no escapes.
 **Depends on:** nothing.
 
-### P2. Each digit read once
-
-`number` (`Internal/Digits.lean:81`) goes over the digits three times: to the point, back over zeros, and for the value. One loop
-could do all for at most 19 digits. Gain: about 45 → 30 ns a number in a tree, 10 to 20 % on canada and integers. Proof: medium.
-Risk: none. Measure: `read` on the number files.
-
 ### O1. Objects with the names of the one before
 
 For records `buildFrom` looks up each name in the cache, pushes it into a new array, and compares that array with the last one.
@@ -447,12 +482,11 @@ By gain for the effort. Each line is one pull request, with measurements before 
 
 | | Idea | Gain | Proof | Code |
 |---|---|---|---|---|
-| **1** | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
-| 2 | N2 `.reject` without a search tree for each object | about 2 times at most, with that option; the first trial did not pay | medium | |
-| 3 | canonical writing, maps | memory at the peak, rare | medium; small | |
-| 4 | O1 names of the object before | 10 to 15 % on records; has the risk seen in M3 | medium | |
-| 5 | T1 typed data from a tree | memory at the peak, rare | medium | |
-| 6 | S1 escapes | 1.2 times for long texts with few escapes, else nothing | medium | tried |
+| **1** | N2 `.reject` without a search tree for each object | about 2 times at most, with that option; the first trial did not pay | medium | |
+| 2 | canonical writing, maps | memory at the peak, rare | medium; small | |
+| 3 | O1 names of the object before | 10 to 15 % on records; has the risk seen in M3 | medium | |
+| 4 | T1 typed data from a tree | memory at the peak, rare | medium | |
+| 5 | S1 escapes | 1.2 times for long texts with few escapes, else nothing | medium | tried |
 
 The question now is whether users need more speed at all; everything here is small, rare or expensive.
 
@@ -498,7 +532,7 @@ on any of this; it changes what is around these loops, not the loops.
 ## Doubts
 
 1. *The estimates.* They count allocations and GMP operations at assumed prices. Those that removed large counted costs held (F0, R1,
-   W1 to W3); those that traded one small cost for another did not (M1, M3), or gave less (O2). Of what is left, O1 and P2 are of
-   the second kind.
+   W1 to W3); those that traded one small cost for another did not (M1, M3), or gave less (O2). P2 gave a third too. Of what is left, O1 is
+   of the second kind.
 2. *The gain of O2 and S2 on real records* was small since allocation is the largest part. How many objects the typed reader
    allocates for a record, and whether all are needed, has not been studied.

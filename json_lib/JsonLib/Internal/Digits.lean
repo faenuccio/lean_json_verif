@@ -90,10 +90,14 @@ def joined (neg : Bool) (high low : Nat) (x : Int) : JsonNumber :=
   if h : low % 10 ≠ 0 then ⟨neg, high * 1000000000000000000 + low, x, .inl (by omega)⟩
   else JsonNumber.make neg (high * 1000000000000000000 + low) x
 
-/-- `wholeNumber`, as it is compiled. -/
-@[inline] def wholeNumberFast (neg : Bool) (a : @& ByteArray) (i j : USize) (x : Int) : JsonNumber :=
+/-- `wholeNumber` for more than 18 digits. A function of its own, so that the code for short numbers stays small. -/
+@[noinline] def longNumber (neg : Bool) (a : @& ByteArray) (i j : USize) (x : Int) : JsonNumber :=
   if i < j ∧ 18 < j - i then joined neg (digits a i (j - 18)) (digits64 a (j - 18) j 0).toNat x
   else JsonNumber.make neg (digits a i j) x
+
+/-- `wholeNumber`, as it is compiled. -/
+@[inline] def wholeNumberFast (neg : Bool) (a : @& ByteArray) (i j : USize) (x : Int) : JsonNumber :=
+  if j - i ≤ 18 then JsonNumber.make neg (digits64 a i j 0).toNat x else longNumber neg a i j x
 
 /-- The powers that `halves` uses: the first is `10^w`, the last `10^18`. -/
 inductive Powers : List Nat → Nat → Prop
@@ -177,10 +181,9 @@ theorem digits_pieces {a : ByteArray} {i j : USize} (h : i ≤ j) : digits a i j
     rw [pieces, ite_eq_left hl, e, e]
   · exact longDigits_pieces a _ _
 
-@[csimp] theorem wholeNumber_fast : @wholeNumber = @wholeNumberFast := by
-  funext neg a i j x
+theorem longNumber_eq (neg : Bool) (a : ByteArray) (i j : USize) (x : Int) : longNumber neg a i j x = wholeNumber neg a i j x := by
   have e : ∀ k : USize, k.toNat.toUSize = k := fun k => USize.ofNat_toNat
-  unfold wholeNumber wholeNumberFast
+  unfold wholeNumber longNumber
   split
   · next h =>
     have h1 := USize.le_of_lt h.1
@@ -195,6 +198,13 @@ theorem digits_pieces {a : ByteArray} {i j : USize} (h : i ≤ j) : digits a i j
     · next h5 => rw [JsonNumber.make, dite_eq_left (by omega)]
     · rfl
   · rfl
+
+@[csimp] theorem wholeNumber_fast : @wholeNumber = @wholeNumberFast := by
+  funext neg a i j x
+  unfold wholeNumberFast
+  split
+  · next h => rw [wholeNumber, digits, ite_eq_left h]
+  · exact (longNumber_eq neg a i j x).symm
 
 /-! ## The number -/
 
