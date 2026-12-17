@@ -475,13 +475,6 @@ def mkToJson (T inst : Name) : TermElabM (Array Command) := do
   let instCmd ← `(instance $(mkIdent inst):ident $bs:bracketedBinder* : ToJson $type := ⟨$tree, $app, $appEq⟩)
   return #[def1, def2, thm, instCmd]
 
-/-- A theorem about the parts of such a type has to be private too. -/
-def hasPrivatePart (env : Environment) (info : InductiveVal) : Bool :=
-  let T := info.name
-  info.ctors.any isPrivateName || (isStructure env T &&
-    (getStructureFieldsFlattened env T (includeSubobjectFields := false)).any fun f =>
-      (findField? env T f).any fun S => ((getProjFnForField? env S f).any isPrivateName))
-
 /-- What the tree is, with `toJson` for the parts. Private if parts of the type are. -/
 def mkToJsonEq (T inst : Name) : TermElabM (Array Command) := do
   let info ← checkInductive T
