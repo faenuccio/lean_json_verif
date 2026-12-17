@@ -8,14 +8,19 @@ independent of any implementation. The package has no dependencies: it imports o
 
 [`ChallengeSpec.lean`](ChallengeSpec.lean) states the main theorems, each with a sentence in plain words and without
 its proof (`sorry` stands there on purpose). Among them: a JSON text says exactly one thing; the texts are those of a
-second transcription of the grammar, without meanings; the checker is right; parsers that conform to the RFC agree;
-what a conforming generator writes is read back as the same datum. [`JsonSpec/Theorems.lean`](JsonSpec/Theorems.lean)
+second transcription of the grammar, without meanings; the checker is right; parsers that conform to the RFC with the
+same declaration of their choices agree on the texts that both accept, if the rounding that they declare leaves no
+choice; on the texts that both accept, every conforming parser agrees, up to rounding, with one that refuses lone
+surrogates and repeated names; what a generator writes that conforms without declaring anything is read back as the same
+datum, up to rounding, by every conforming parser for the same form of text within whose limits it is. [`JsonSpec/Theorems.lean`](JsonSpec/Theorems.lean)
 states these and further theorems with their proofs.
 
 ## What has to be trusted
 
-**The directory [`JsonSpec/Spec/`](JsonSpec/Spec), and nothing else in this package.** It holds the definitions, about
-1300 lines, of which some 500 are Lean and the rest comments, and no theorems. No proof can show that they say what the
+**The directory [`JsonSpec/Spec/`](JsonSpec/Spec).** Nothing else in this package enters the meaning of `Spec`. But a
+theorem that a program conforms has to be read with two things that the program supplies: its *declaration*, with what
+it names (such as `RoundsToBinary64`, in `Related/`), and its *view*, which says what its data mean. The directory holds
+the definitions, about 1400 lines, of which some 500 are Lean and the rest comments, and no theorems. No proof can show that they say what the
 RFC says; a reader has to compare the two. **The file to compare with the RFC is
 [`Rfc8259.lean`](JsonSpec/Spec/Rfc8259.lean)**: it quotes each rule of the grammar, with the same rule in Lean below it
 and its meaning beside it. Each file uses only files that precede it in this table:
@@ -78,25 +83,28 @@ are right.
 lake build
 ```
 
-in this directory has Lean check all proofs but two, which need much memory, and the specification against a standard
-test suite (below). It needs less than 2 GB of memory in all, also with twenty processes. To check the compiled
-proofs once more with `lake env leanchecker` is another matter: it needs 1.5 GB with two threads, but over 12 GB with
-eight. The variable `LEAN_NUM_THREADS` limits them.
+in this directory has Lean check all proofs, and the specification against a standard
+test suite (below). Every module is compiled in less than 0.7 GB of memory, most of it the files that it imports.
+Under `lake build`, a proof whose evaluation in the kernel needs more than 2 GB stops with an error. This is no general
+protection: compiled code (`#eval`, `#guard`, a command) may exceed the limit before `lean` aborts, and the limit does
+not hold in the editor or for `lake lean`.
+
+`lake env leanchecker` checks the compiled proofs once more. It needs 0.7 GB with two threads, and more with each
+further thread, since it loads the imports again for every module that it checks at the same time. The variable
+`LEAN_NUM_THREADS` limits them. It checks every `.olean` file that it finds, also those of modules that no longer exist:
+after an update of the sources, remove `.lake/build` and build again first.
 
 ## The corpus
 
 The directory `JsonSpec/Tests/corpus/` is the `test_parsing` directory of the JSONTestSuite,
-fetched by `scripts/fetch_json_test_suite.sh`. For every tested file a theorem states that its
-bytes are, or are not, a JSON text encoded in UTF-8, and is proved by `decide`, which
-evaluates the checker in the kernel. The theorems are divided over sixteen modules, three hundred
-and thirty-six in all, assembled into the summary theorems `JsonSpec.Tests.all_cases` and
-`JsonSpec.Tests.all_cases_strict`. One file, five hundred nested arrays, needs 16.5 GB of memory;
-its two theorems are in `JsonSpec.Tests.Deep`, which nothing imports and which is built on
-demand with
-
-```
-lake build JsonSpec.Tests.Deep
-```
+fetched by `scripts/fetch_json_test_suite.sh`. For every file a theorem states that its
+bytes are, or are not, a JSON text encoded in UTF-8, and 22 more are about the strict reading: 340 theorems in all, in
+the module `JsonSpec.Tests.Corpus`, with the summary theorems `JsonSpec.Tests.all_cases` and
+`JsonSpec.Tests.all_cases_strict`. They are proved by `decide +kernel`, which
+evaluates the checker in the kernel, except for three files of many brackets. For these the theorem is proved for every
+number of brackets, by induction ([`Brackets.lean`](JsonSpec/Tests/Brackets.lean)). Two of the three are too long to be
+written out in a theorem, which is then about an expression such as `List.replicate 100000 0x5B`; that its value is
+the content of the file is checked when the theorems are generated, and not by the kernel.
 
 ## What the specification says, in short
 
@@ -114,9 +122,11 @@ lake build JsonSpec.Tests.Deep
   name limits, a treatment of lone surrogates and repeated names, the rounding of numbers, whether a byte order mark is
   ignored, and extensions. A limit is a promise to accept what is within it; that the parser refuses the rest is a
   separate statement, `Parser.Enforces`. `view` says what the returned data mean, and a reader has to judge whether
-  this is what users can read from them.
+  this is what users can read from them. What conformance does not exclude is shown in
+  [`JsonSpec/Tests/Warnings.lean`](JsonSpec/Tests/Warnings.lean).
 * **A generator** conforms (§10), `Generator.Conforms`, if it writes every datum as a text that says what the datum
-  means. Unless it declares otherwise it writes neither lone surrogates nor repeated names.
+  means. Unless it declares otherwise it writes neither lone surrogates nor repeated names. One that may refuse data,
+  for their depth or size, is described on the subtype of the data that it does write.
 
 `JSON.parse` of JavaScript and the module `json` of Python keep lone surrogates, but only the last of repeated names. No
 `Policy` describes this, since the strings of a `Value` consist of characters; a `Treatment` does, which makes the same

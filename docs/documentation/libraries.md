@@ -62,10 +62,9 @@ they import nothing else, but the root module `JsonSpec` does not import them, f
   authority is the test suite's expectations, and they import the grammar and its proofs alone; a
   reader auditing the specification should not have to read them, and a failure in them indicates
   a defect in the specification or in the corpus, not in the implementation.
-- Their cost is of a different order. Deciding validity of three hundred texts inside the kernel
-  needs the heartbeat limit removed and the recursion depth raised a hundredfold, and the proofs
-  are divided over sixteen modules so that each fits in memory; a project that imports the
-  specification would be slowed unacceptably were the tests built with it. They are default
+- They cost time and are of no use to others. The validity of three hundred texts is decided inside the
+  kernel, and the generating command imports Lean's elaborator; a project
+  that imports the specification should not have to build this. They are default
   targets of the package, so that `lake build` in `json_spec` checks them, but a project requiring
   `JsonSpec` builds only what it imports.
 - They contain a metaprogram and vendored data. The generating command is elaborator code, and
@@ -76,13 +75,13 @@ they import nothing else, but the root module `JsonSpec` does not import them, f
 ## Why separate packages
 
 A Lake package's dependencies are transitive and cannot be made optional: whoever requires a
-package requires, through it, everything that the package requires. The proofs need Batteries
-today and may need Mathlib tomorrow, whereas the library and the specification need nothing
-beyond the toolchain. Were they in one package, every user of the parser, and every project
-reusing the specification, would have Batteries, and later Mathlib, added to their workspace,
+package requires, through it, everything that the package requires. Today none of the packages
+needs anything beyond the toolchain, but the proofs may need Batteries or Mathlib tomorrow. Were
+they in one package with the library and the specification, every user of the parser, and every
+project reusing the specification, would then have these added to their workspace,
 whether or not they imported a single theorem. The library is therefore a package of its own,
 `JsonLib`, requiring nothing; the specification another, `JsonSpec`, requiring nothing; and the
-verification a third, `JsonLibVerif`, requiring both by relative paths and Batteries. All live in
+verification a third, `JsonLibVerif`, requiring both by relative paths. All live in
 this repository, in the directories `json_lib`, `json_spec` and `json_lib_verif`, and each may be
 required from the repository by naming its directory (`subDir`). The usage examples live in the
 verification package, because they are checks (`#guard`) rather than library code, and because

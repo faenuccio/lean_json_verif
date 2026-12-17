@@ -34,6 +34,7 @@ from jsonfuzz.generate import any_input
 from jsonfuzz.properties import PROPERTIES
 from jsonfuzz.property import Failure, NotApplicable, Outcome, Passed, Property
 from jsonfuzz.client import ServerDied, lean
+from jsonfuzz.limits import TESTS, limit_memory
 
 KINDS = ["ok", "parse", "utf8", "crash", "timeout"]
 # How the summary table names each kind of reply, read as "the server ...".
@@ -244,6 +245,7 @@ def property_failures(checks: list[Check]) -> Table:
 
 
 def main() -> None:
+    limit_memory(TESTS)
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     # No list default: argparse before Python 3.14 checks a list default against `choices`.
     parser.add_argument("sources", nargs="*", choices=SOURCES, help="default: all of them")

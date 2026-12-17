@@ -1,0 +1,26 @@
+name = "JsonLibNew"
+version = "0.1.0"
+license = "Apache-2.0"
+licenseFiles = ["../LICENSE"]
+# No module may need more than 2 GB of memory, the mapped files of its imports included (the largest needs 0.8 GB):
+# beyond that `lean` stops.
+weakLeanArgs = ["-M2048"]
+defaultTargets = ["JsonLibNew"]
+testDriver = "growth"
+
+[leanOptions]
+autoImplicit = false
+
+# Prototype of the new JSON library, after `docs/proposals/library-design.md`. The namespace is `JsonLib`,
+# as it will be when the package replaces `json_lib/`. This package has no dependencies.
+# `JsonLibNew.Interop` is compiled too, but `JsonLibNew` does not import it.
+[[lean_lib]]
+name = "JsonLibNew"
+roots = ["JsonLibNew", "JsonLibNew.Interop"]
+# The proofs in `json_lib_new_verif` see the private constructor of `Doc.Node` with `import all`.
+allowImportAll = true
+
+# `lake test`: whether the time grows linearly with the input.
+[[lean_exe]]
+name = "growth"
+root = "Growth"

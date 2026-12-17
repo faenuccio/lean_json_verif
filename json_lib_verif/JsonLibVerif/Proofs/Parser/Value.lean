@@ -49,9 +49,8 @@ public import JsonLibVerif.Proofs.Parser.Number
 public import JsonLibVerif.Proofs.Definitions
 public import JsonSpec.Proofs.Lemmas
 -- for the `#guard` checks, which run code at elaboration time
-meta import Batteries
-meta import JsonSpec
-meta import JsonLib
+meta import JsonSpec.Checker.Decide
+meta import JsonLib.Parser
 meta import JsonLibVerif.Definitions
 import all Std.Internal.Parsec.Basic
 import all Std.Internal.Parsec.String

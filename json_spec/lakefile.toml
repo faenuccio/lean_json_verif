@@ -2,6 +2,11 @@ name = "JsonSpec"
 version = "0.1.0"
 license = "Apache-2.0"
 licenseFiles = ["../LICENSE"]
+# Lake passes to `lean` a limit of 2 GB for each module, the mapped files of its imports included (the largest module
+# needs a third of it). A proof by evaluation in the kernel then stops with a clear message, instead of exhausting the
+# machine. Compiled code (`#eval`, `#guard`, a command) may exceed the limit before `lean` aborts. The limit holds for
+# `lake build`, not in the editor or for `lake lean`.
+weakLeanArgs = ["-M2048"]
 defaultTargets = ["JsonSpec"]
 
 [leanOptions]
@@ -11,10 +16,9 @@ autoImplicit = false
 # definitions, which are all that has to be believed: the grammar of the RFC with the meaning of each rule beside
 # it, and the policies that make values of it. The root module `JsonSpec` imports in addition the main
 # theorems (`JsonSpec.Theorems`), the reference checker `JsonSpec.check` and the proofs. The theorems
-# about the JSONTestSuite corpus (`JsonSpec.Tests`, sixteen parts) are compiled with the package
+# about the JSONTestSuite corpus (`JsonSpec.Tests`) are compiled with the package
 # through `globs` but are not imported by the root, so that a project requiring this package does
-# not build them. `JsonSpec.Tests.Deep` (16.5 GB) is imported by neither and is built on demand
-# with `lake build JsonSpec.Tests.Deep`. This package has no dependencies.
+# not build them. This package has no dependencies.
 [[lean_lib]]
 name = "JsonSpec"
 globs = ["JsonSpec", "JsonSpec.Tests"]

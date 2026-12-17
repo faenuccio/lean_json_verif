@@ -4,17 +4,18 @@ This file tracks the work on a JSON library meant to be used as a component of o
 with its behaviour verified against RFC 8259 (Request for Comments 8259, "The JavaScript Object
 Notation (JSON) Data Interchange Format"). It records what is open and the plan for it.
 
-Last updated: 2026-12-16. Done: the library `JsonLib`, the specification
+Last updated: 2026-12-17. Done: the library `JsonLib`, the specification
 `JsonSpec`, theorems T1 to T5 (`JsonLibVerif`), the JSONTestSuite corpus, the examples, the
-fuzzer and continuous integration (CI). The history is in git and in the pull requests.
+fuzzer and continuous integration (CI). The new library, which is to replace `JsonLib`, exists as a
+prototype with its proofs and its fuzzer (`JsonLibNew`, `JsonLibNewVerif`, `JsonFuzzNew`; see
+`docs/proposals/library-design.md`). The history is in git and in the pull requests.
 
 ## Working rules
 
 * Single-line shell commands; no heredocs and no `2>&1`. Run one `lake build` at a time.
 * `lake` is run inside a package directory (`json_spec/`, `json_lib/`, `json_lib_verif/`,
-  `json_lib_fuzz/`), as `cd <dir> && lake build`. There is no lakefile and no `lean-toolchain` at
+  `json_lib_fuzz/`, `json_lib_new/`, `json_lib_new_verif/`, `json_lib_new_fuzz/`), as `cd <dir> && lake build`. There is no lakefile and no `lean-toolchain` at
   the root, so `lake -d <dir> build` from there uses elan's default toolchain, not the package's.
-* `JsonSpec.Tests.Deep` needs 16.5 GB and is built only on demand.
 * Never run `pretty` on deeply nested objects without a memory limit: its output is quadratic in
   the depth and can exhaust the machine.
 * `autoImplicit = false` throughout.
@@ -86,8 +87,8 @@ whole; the decisions they need are under "Open questions". One part is done, in 
 
 ### 2. Toolchain
 
-* Current: `v4.37.0`, with the matching Batteries tag. CI fails on warnings, and
-  checks that the `lean-toolchain` files and the Batteries `rev` agree.
+* Current: `v4.37.0`; no package needs anything beyond the toolchain. CI fails on warnings, and
+  checks that the `lean-toolchain` files agree.
 * **`vcgen` is experimental in this release.** The proofs use it through `Std.WP`, acknowledged by
   `experimental.vcgen = true` in `json_lib_verif/lakefile.toml`. It may change in later releases;
   remove the option once it is stable.
@@ -120,7 +121,7 @@ generator to conform, are defined too (item 6).
 | 6b (done) | **One text to audit.** The meaning of each rule written beside the transcribed rule of the RFC (see below); the relations remain as a tool, proved equivalent | An auditor compares one file with the RFC, for validity and meaning |
 | 7 (done) | **The library.** A proof that `JsonLib`, as it is, conforms; nothing is added to it, since stage B replaces it | The definition of conformance has been tried on a real library |
 | 8 (done) | **Refinement of the repository.** What has been proved, stated in one place and checked independently (see below); documents brought into line | A reader finds every claim in one short file, and CI compares it with the proofs |
-| 9 | **Final audit** against the RFC, with the corrections it leads to | No critical finding is left |
+| 9 (done) | **Final audit** against the RFC, with the corrections it led to | No critical finding is left |
 
 **Decisions** (December 2026):
 
@@ -173,13 +174,14 @@ to be changed either:
 **What exactly has been proved** (item 8, done). `json_spec/ChallengeSpec.lean` and `json_lib_verif/ChallengeLib.lean`
 state the main theorems, each with `sorry` for its proof. The first imports only the definitions of the specification,
 the second the definitions of the verification, and with them the whole library. `lake build` builds neither.
+`json_lib_new_verif/ChallengeNew.lean` is the same for the new library, with a `check_library.sh` of its own.
 `lake comparator` checks in CI that the packages prove exactly these statements, with no axioms but `propext`,
 `Classical.choice` and `Quot.sound`, and has all the kernels that come with Lean check the proofs (`--paranoid`).
 
 * *No drift.* `JsonSpec/Theorems.lean` states the theorems too, each as an `example` that the theorem proves. So Lean
   compares these statements with the theorems, and the comparator those of the challenge with the same theorems.
   `json_spec/scripts/check_challenge.sh` checks that no theorem of the challenge is missing there, and
-  `check_listed.py` that the two challenge files state nothing that `comparator.json` does not list.
+  `check_listed.py` that the challenge files state nothing that `comparator.json` does not list.
 * *What it does not show.* The challenge uses the definitions of the specification as they stand. If one of them is
   changed and the proofs still go through, the comparator accepts. Changes in `JsonSpec/Spec/` have to be read.
 * *The library.* The sandbox can write to the `.lake` of one package only. So `check_library.sh` compares in a temporary

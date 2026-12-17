@@ -217,8 +217,8 @@ example {I J D₁ D₂ : Type} {P₁ : ParserDeclaration I} {P₂ : ParserDeclar
       v₁.Matches (fun a b => ∃ d, P₁.rounding d a ∧ P₂.rounding d b) v₂ :=
   h₁.agree_of_strict h₂ hs hi hj e₁ e₂
 
-/-- `roundTrip`. What a conforming generator writes for a datum, a conforming parser reads as the same datum, up to
-its rounding, if the datum and the text are within its limits. -/
+/-- `roundTrip`. What a generator writes for a datum that conforms without declaring anything, a conforming parser for
+the same form of text reads as the same datum, up to its rounding, if the datum and the text are within its limits. -/
 example {D₁ D₂ I : Type} {P : ParserDeclaration I} {view₁ : D₁ → Option Content}
     {view₂ : D₂ → Option Content} {write : D₁ → Option I} {parse : I → Outcome D₂}
     (hw : Generator.Conforms P.encoding view₁ write) (hp : Parser.Conforms P view₂ parse)
