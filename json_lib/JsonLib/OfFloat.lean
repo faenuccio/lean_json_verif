@@ -4,6 +4,9 @@
 `JsonNumber.ofFloat?` gives, of the numbers that `toFloat` turns into this float, one with the fewest digits, and of these
 the nearest to the exact value. For `n` digits only the two neighbours of the exact value need to be tried, the one
 below and the one above; and what `n` digits achieve, `n + 1` do, so the least `n` is found by bisection.
+
+For floats from 2^(-37) to 2^53, most that occur, the search is not needed: `shortestWord` computes the interval of the numbers that
+`toFloat` turns into the float, exactly and with one product of words.
 -/
 module
 
@@ -37,9 +40,69 @@ something, it must do so for all greater `n`. -/
   else found
 termination_by hi - lo
 
+/-! ## The usual floats, with words -/
+
+/-- `5^j`, for `j ≤ 27`. -/
+def Internal.powerOfFive (j : UInt64) : UInt64 := (5 ^ j.toNat).toUInt64
+/-- `5^0`, …, `5^27`. -/
+def Internal.powersOfFive : Array UInt64 := Array.ofFn (n := 28) fun i => (5 ^ i.val).toUInt64
+/-- `powerOfFive`, as it is compiled: from a table. -/
+@[inline] def Internal.powerOfFiveFast (j : UInt64) : UInt64 :=
+  if h : j.toNat < powersOfFive.size then powersOfFive[j.toNat] else (5 ^ j.toNat).toUInt64
+@[csimp] theorem Internal.powerOfFive_fast : @powerOfFive = @powerOfFiveFast := by
+  funext j; unfold powerOfFive powerOfFiveFast powersOfFive; split <;> simp
+
+/-- `c` and `f` in one word, for `c < 2^59` and `f < 32`. -/
+@[inline] def Internal.packDecimal (c f : UInt64) : UInt64 := c <<< 5 ||| f
+
+/-- `c · 10^(-f)`, packed, without the zeros at the end of `c`, of which at most `f` and at most 15 are dropped. -/
+def Internal.stripZeros (c f : UInt64) : UInt64 :=
+  if c % 10 ≠ 0 then packDecimal c f else
+  let t := (8 : UInt64) ≤ f && c % 100000000 = 0
+  let c := if t then c / 100000000 else c
+  let f := if t then f - 8 else f
+  let t := (4 : UInt64) ≤ f && c % 10000 = 0
+  let c := if t then c / 10000 else c
+  let f := if t then f - 4 else f
+  let t := (2 : UInt64) ≤ f && c % 100 = 0
+  let c := if t then c / 100 else c
+  let f := if t then f - 2 else f
+  let t := (1 : UInt64) ≤ f && c % 10 = 0
+  packDecimal (if t then c / 10 else c) (if t then f - 1 else f)
+
+/-- The shortest number `c · 10^(-f)` for the absolute value of the float with the bits `b`, packed; 0 if the float is not one from
+2^(-37) to 2^53, and for 2^(-24).
+
+The float is `m · 2^(-w)`, and `j` is the least number with `2^w ≤ 10^j`, so that `10^(-j)` is at most the distance `2^(-w)` of two
+neighbouring floats, and `10^(1-j)` is more. In units of `10^(-j) · 2^(-s)`, with `s = w - j + 1`, everything is an integer: the
+float is `2 * m * 5^j = c * 2^s + r`, and the numbers that `toFloat` turns into it are those less than `5^j` away, or below a power
+of two only half of this. At most one multiple of `10^(1-j)` is among them, and if one is, it is the shortest. If not, the result
+is the nearest multiple of `10^(-j)`; for 2^(-24) this one is not among them. -/
+def Internal.shortestWord (b : UInt64) : UInt64 :=
+  let w := (1075 : UInt64) - ((b >>> 52) &&& 0x7FF)
+  if 88 < w - 1 then 0 else
+  let m := b &&& 0xFFFFFFFFFFFFF
+  let a := (m ||| 0x10000000000000) <<< 1
+  let j := ((w * 78913) >>> 18) + 1        -- 78913 / 2^18 is a little less than the logarithm of 2 to the base 10
+  let above := powerOfFive j
+  let below := if m = 0 then above >>> 1 else above
+  let s := w - j + 1
+  let low := a * above
+  let c := mulHigh a above <<< (64 - s) + low >>> s
+  let r := low &&& ((1 <<< s) - 1)
+  let d := c % 10
+  if r ≤ below && d ≤ (below - r) >>> s then stripZeros (c / 10) (j - 1)
+  else if 10 - d ≤ (above + r) >>> s then stripZeros (c / 10 + 1) (j - 1)
+  else
+    let half := (1 : UInt64) <<< (s - 1)
+    if r < half || (r = half && c % 2 = 0) then if r ≤ below then packDecimal c j else 0
+    else packDecimal (c + 1) j
+
 open Internal
 
 namespace JsonNumber
+
+/-! ## The search -/
 
 /-- The first digits of a positive number: it is `(digits + r) · 10^exp` with `0 ≤ r < 1`, and `rest` says whether
 `r ≠ 0`. -/
@@ -92,8 +155,8 @@ def ofDigits? (x : Float) (neg : Bool) (l : Leading) (n : Nat) : Option JsonNumb
 def ofBinary (neg : Bool) (m : Nat) (e : Int) : JsonNumber :=
   make neg (m * 2 ^ e.toNat * 5 ^ (-e).toNat) (min e 0)
 
-/-- The shortest number that `toFloat` turns into `x`; `none` for the infinities and NaN. Both zeros give 0. -/
-def ofFloat? (x : Float) : Option JsonNumber :=
+/-- `ofFloat?`, for every float. -/
+def searchFloat? (x : Float) : Option JsonNumber :=
   match Internal.unpackFloat x with
   | .finite s m e _ =>
     let neg := s = .negative
@@ -103,6 +166,11 @@ def ofFloat? (x : Float) : Option JsonNumber :=
     | none => some (ofBinary neg m e) -- does not occur: 17 digits are always enough
   | .zero _ => some zero
   | _ => none
+
+/-- The shortest number that `toFloat` turns into `x`; `none` for the infinities and NaN. Both zeros give 0. -/
+def ofFloat? (x : Float) : Option JsonNumber :=
+  let q := shortestWord x.toBits
+  if q = 0 then searchFloat? x else some (make (x.toBits >>> 63 ≠ 0) (q >>> 5).toNat (-((q &&& 31).toNat : Int)))
 
 end JsonNumber
 
