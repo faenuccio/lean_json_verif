@@ -565,18 +565,17 @@ theorem stepValue_ok {i : Nat} {b : UInt8} {x y : Expected} {t : Array Nat} {st 
   all_goals first | exact id | contradiction | exact nofun
 
 /-- Directly after `[` or `{`, where this is not closed at once, the machine goes on as after a comma, if all is right. -/
-theorem errorFrom_open {k : USize} (hk : k < a.usize) {c c' : Control} {t : Array Nat} {st : Stack} {o : Indexed}
+theorem sameRun_open {k : USize} (hk : k < a.usize) {c c' : Control} {t : Array Nat} {st : Stack} {s1 : State}
     (hs : ∀ s, step k.toNat (a.uget k (lt_size hk)) ⟨c, t, st⟩ = .ok s →
       step k.toNat (a.uget k (lt_size hk)) ⟨c', t, st⟩ = .ok s)
-    (h : ErrorFrom a r (run (a ++ r) k.toNat ⟨c, t, st⟩) o) : ErrorFrom a r (run (a ++ r) k.toNat ⟨c', t, st⟩) o := by
-  intro c1 st1 hf
-  have h := h c1 st1 hf
+    (h : SameRun (run (a ++ r) k.toNat ⟨c, t, st⟩) (run (a ++ r) a.size s1)) :
+    SameRun (run (a ++ r) k.toNat ⟨c', t, st⟩) (run (a ++ r) a.size s1) := by
   rw [run_first hb hk] at h ⊢
   cases e : step k.toNat (a.uget k (lt_size hk)) ⟨c, t, st⟩ with
   | ok s => rw [e] at h; rw [hs s e]; exact h
   | error x =>
     rw [e] at h
-    cases hr : run (a ++ r) a.size ⟨c1, #[], st1⟩ with
+    cases hr : run (a ++ r) a.size s1 with
     | ok _ => rw [hr] at h; exact h.elim
     | error y =>
       rw [hr] at h
@@ -585,6 +584,32 @@ theorem errorFrom_open {k : USize} (hk : k < a.usize) {c c' : Control} {t : Arra
       have := run_error_ge hr
       have := lt_size hk
       omega
+
+theorem errorFrom_open {k : USize} (hk : k < a.usize) {c c' : Control} {t : Array Nat} {st : Stack} {o : Indexed}
+    (hs : ∀ s, step k.toNat (a.uget k (lt_size hk)) ⟨c, t, st⟩ = .ok s →
+      step k.toNat (a.uget k (lt_size hk)) ⟨c', t, st⟩ = .ok s)
+    (h : ErrorFrom a r (run (a ++ r) k.toNat ⟨c, t, st⟩) o) : ErrorFrom a r (run (a ++ r) k.toNat ⟨c', t, st⟩) o :=
+  fun c1 st1 hf => sameRun_open hb hk hs (h c1 st1 hf)
+
+/-- `afterOpen` changes no error behind the bytes `a`. -/
+theorem sameRun_afterOpen {i : USize} {c : Control} {st : Stack} {s1 : State}
+    (h : SameRun (run (a ++ r) i.toNat ⟨afterOpen a i c, #[], st⟩) (run (a ++ r) a.size s1)) :
+    SameRun (run (a ++ r) i.toNat ⟨c, #[], st⟩) (run (a ++ r) a.size s1) := by
+  unfold afterOpen at h
+  split at h
+  · dsimp only at h
+    split at h
+    · next hj =>
+      split at h
+      · exact h
+      · next hx =>
+        rw [run_skipWs_first hb _ (by intro i b h; simp [step, h])] at h ⊢
+        refine sameRun_open hb hj (fun s hs => ?_) h
+        have hw := skipWs_end hj
+        simp only [step, hw, Bool.false_eq_true, ite_false, hx] at hs ⊢
+        exact stepValue_ok hs
+    · exact h
+  · exact h
 
 /-- The indexer reads from `i` on, where the machine expects the same. The numbers in the stack of the machine, and its index, are of no
 importance. -/
@@ -823,6 +848,7 @@ theorem pass_spec {n : USize} {c c' : Control} {st st' : Stack} (hn : n.toNat �
   · next i s hs =>
     obtain ⟨e, h1, h2⟩ := advance_spec hb hs hn
     obtain ⟨c1, t1, st1⟩ := s
+    refine sameRun_afterOpen hb ?_
     rw [e]
     split at h
     · next hi =>

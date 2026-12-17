@@ -63,10 +63,18 @@ def follow (a : @& ByteArray) (o : Indexed) : Option (Control × Stack) :=
   | none => none
   | some (_, s) => some (s.control, s.stack)
 
+/-- Directly after `[`, where the array may also end, the machine would read on as long as arrays begin, up to the first other value. If
+the next byte is not `]`, a value is expected, and the indexer can begin at once. After `{` the machine reads only one name. -/
+def afterOpen (a : @& ByteArray) (i : USize) : Control → Control
+  | .valueOrClose =>
+    let j := skipWs a i
+    if h : j < a.usize then if a.uget j (lt_size h) = 0x5D then .valueOrClose else .value else .valueOrClose
+  | c => c
+
 /-- The bytes of `a` from `n` on are new; before them the machine expected `c`, with the arrays and objects in `st` open. The result is
 what it expects after them, or `none` if something is wrong. The numbers in the stacks mean nothing. -/
 def pass (a : @& ByteArray) (n : USize) (c : Control) (st : Stack) : Option (Control × Stack) :=
-  match advance a n ⟨c, #[], st⟩ true with
+  match advance a n ⟨afterOpen a n c, #[], st⟩ true with
   | none => none
   | some (i, s) =>
     if i < a.usize then
