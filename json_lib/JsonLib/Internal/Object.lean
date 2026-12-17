@@ -76,12 +76,13 @@ not inlined, and then copies it. -/
 theorem appendConstant_eq (s out : String) : appendConstant s out = (Json.str s).appendTo out :=
   (pushString_append false out s).symm
 
-/-- Write a member; `first`: nothing stands before it. -/
-@[inline] def appendMember (first : Bool) (name : String) (value : String → String) (out : String) : String :=
-  value (if first then out ++ nameText name else out ++ nextNameText name)
+/-- Write a member; `first`: nothing stands before it. The name is given as a function, so that it stands as a constant in both
+branches, also where `first` is known only at run time; otherwise the compiler makes it a parameter and the texts are computed each time. -/
+@[inline] def appendMember (first : Bool) (name : Unit → String) (value : String → String) (out : String) : String :=
+  value (if first then out ++ nameText (name ()) else out ++ nextNameText (name ()))
 
-theorem appendMember_eq (first : Bool) (name : String) (value : String → String) (out : String) :
-    appendMember first name value out = value ((pushString false (if first then out else out.push ',') name).push ':') := by
+theorem appendMember_eq (first : Bool) (name : Unit → String) (value : String → String) (out : String) :
+    appendMember first name value out = value ((pushString false (if first then out else out.push ',') (name ())).push ':') := by
   rw [appendMember, pushString_append]
   cases first <;> simp [nextNameText, nameText, quoted, String.push_eq_append, String.append_assoc, -String.append_singleton]
 
@@ -92,7 +93,7 @@ theorem appendMember_eq (first : Bool) (name : String) (value : String → Strin
   | some a => some (f a rfl)
 
 /-- Write a member that is left out for `none`. -/
-@[inline] def appendMember? {α : Type} (first : Bool) (name : String) (x : Option α)
+@[inline] def appendMember? {α : Type} (first : Bool) (name : Unit → String) (x : Option α)
     (value : (a : α) → x = some a → String → String) (out : String) : String :=
   match x with
   | none => out
@@ -101,7 +102,7 @@ theorem appendMember_eq (first : Bool) (name : String) (value : String → Strin
 /-- The text of the members and the closing brace. -/
 def membersFrom (first : Bool) : List String → List (Option Json) → String → String
   | _ :: ks, none :: vs, out => membersFrom first ks vs out
-  | k :: ks, some j :: vs, out => membersFrom false ks vs (appendMember first k j.appendTo out)
+  | k :: ks, some j :: vs, out => membersFrom false ks vs (appendMember first (fun _ => k) j.appendTo out)
   | _, _, out => out.push '}'
 
 theorem appendRest_members (names : Array String) (values : Array Json) : ∀ (ks : List String) (vs : List (Option Json))
@@ -153,7 +154,7 @@ theorem object_appendTo {names : List String} {h : names.Nodup} {values : List (
 theorem member_step {first : Bool} {k : String} {ks : List String} {j : Json} {vs : List (Option Json)}
     {value rest : String → String} (hv : ∀ out, value out = j.appendTo out)
     (hr : ∀ out, rest out = membersFrom false ks vs out) (out : String) :
-    rest (appendMember first k value out) = membersFrom first (k :: ks) (some j :: vs) out := by
+    rest (appendMember first (fun _ => k) value out) = membersFrom first (k :: ks) (some j :: vs) out := by
   rw [hr, membersFrom]
   simp only [appendMember, hv]
 
@@ -161,7 +162,7 @@ theorem member?_step {α : Type} {first : Bool} {k : String} {ks : List String} 
     {vs : List (Option Json)} {value : (a : α) → x = some a → String → String} {rest : String → String}
     (hv : ∀ a h out, value a h out = (g a h).appendTo out)
     (hr : ∀ out, rest out = membersFrom (first && x.isNone) ks vs out) (out : String) :
-    rest (appendMember? first k x value out) = membersFrom first (k :: ks) (optionMap x g :: vs) out := by
+    rest (appendMember? first (fun _ => k) x value out) = membersFrom first (k :: ks) (optionMap x g :: vs) out := by
   rw [hr]
   cases x with
   | none => simp [appendMember?, membersFrom, optionMap]

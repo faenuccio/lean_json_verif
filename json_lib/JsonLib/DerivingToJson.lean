@@ -49,6 +49,9 @@ structure Walk where
 
 namespace Walk
 
+/-- A name as `appendMember` takes it. -/
+def constant (name : String) : Expr := .lam `_x (mkConst ``Unit) (mkStrLit name) .default
+
 def isRec (w : Walk) (type : Expr) : Bool := w.fns?.isSome && (type.find? (·.isConstOf w.self)).isSome
 
 /-- A proof of `goal` by a tactic. -/
@@ -288,8 +291,8 @@ where
     if h : i < as.size then
       let m := ms[i]!
       let out := match m.inner? with
-        | none => mkApp4 (mkConst ``appendMember) firsts[i]! (mkStrLit m.json) as[i] out
-        | some α => mkAppN (mkConst ``appendMember?) #[α, firsts[i]!, mkStrLit m.json, m.val, as[i], out]
+        | none => mkApp4 (mkConst ``appendMember) firsts[i]! (constant m.json) as[i] out
+        | some α => mkAppN (mkConst ``appendMember?) #[α, firsts[i]!, constant m.json, m.val, as[i], out]
       rest as firsts (i + 1) out
     else mkAppM ``String.push #[out, toExpr '}']
 
@@ -352,7 +355,7 @@ partial def constructor_ (w : Walk) (g : Goal) (c : Ctor) (xs : Array Expr) (h :
         (← mkEqSymm (mkAppN (mkConst ``object_appendTo) #[names, nodup, ← list t, out]))
 where
   text (a out : Expr) : MetaM Expr := do
-    mkAppM ``String.push #[mkApp4 (mkConst ``appendMember) (toExpr true) (mkStrLit c.json) a
+    mkAppM ``String.push #[mkApp4 (mkConst ``appendMember) (toExpr true) (constant c.json) a
       (← mkAppM ``String.push #[out, toExpr '{']), toExpr '}']
 
 end
