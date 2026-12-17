@@ -59,6 +59,7 @@ public import JsonLibVerif.Compare
 public import JsonLibVerif.Reader
 public import JsonLibVerif.Lines
 public import JsonLibVerif.CanonicalError
+public import JsonLibVerif.Forced
 public import JsonLibVerif.LawfulFields
 public import JsonLibVerif.DerivingLawful
 public import JsonLibVerif.Examples

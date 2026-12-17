@@ -11,6 +11,7 @@ public import JsonLibVerif.Members
 public import JsonLibVerif.Found
 public import JsonLibVerif.WriteAscii
 public import JsonLibVerif.CanonicalError
+public import JsonLibVerif.Forced
 public import JsonLibVerif.Lines
 public import JsonLibVerif.ExampleTypes
 
@@ -34,6 +35,28 @@ theorem doc_enforces (o : ReadOptions) : Parser.Enforces (Doc.declaration o) (fu
 
 theorem json_enforces (o : ReadOptions) : Parser.Enforces (Json.declaration o) (fun a => outcome (Json.parseBytes a o)) :=
   Json.parse_enforces o
+
+theorem doc_choices_forced {o : ReadOptions} (ho : o.AdmitsShort) {m : Bool} {t : Treatment}
+    (h : Parser.Conforms { Doc.declaration o with ignoresMark := m, treatment := t }
+      Doc.view (fun a => outcome (Doc.parse a o))) : m = o.skipBom ∧ t = o.treatment :=
+  Doc.choices_forced ho h
+
+theorem json_choices_forced {o : ReadOptions} (ho : o.AdmitsShort) {m : Bool} {t : Treatment}
+    (h : Parser.Conforms { Json.declaration o with ignoresMark := m, treatment := t }
+      (fun j => some j.value.content) (fun a => outcome (Json.parseBytes a o))) :
+    m = o.skipBom ∧ t = o.policy.treatment := Json.choices_forced ho h
+
+theorem doc_limits_forced {o : ReadOptions} {L : JsonSpec.Limits}
+    (h : Parser.Conforms { Doc.declaration o with limits := L } Doc.view (fun a => outcome (Doc.parse a o)))
+    (h' : Parser.Enforces { Doc.declaration o with limits := L } (fun a => outcome (Doc.parse a o))) {T : List Char}
+    {c : Content} (hT : JsonText T c) (ht : (c.treat? o.treatment).isSome) : L.Admits T c ↔ o.limit.Admits T c :=
+  Doc.limits_forced h h' hT ht
+
+theorem json_limits_forced {o : ReadOptions} {L : JsonSpec.Limits}
+    (h : Parser.Conforms { Json.declaration o with limits := L } (fun j => some j.value.content) (fun a => outcome (Json.parseBytes a o)))
+    (h' : Parser.Enforces { Json.declaration o with limits := L } (fun a => outcome (Json.parseBytes a o))) {T : List Char}
+    {c : Content} (hT : JsonText T c) (ht : (c.treat? o.policy.treatment).isSome) : L.Admits T c ↔ o.limit.Admits T c :=
+  Json.limits_forced h h' hT ht
 
 theorem doc_accepts (a : ByteArray) : (∃ d, Doc.parse a = .ok d) ↔ IsJsonBytes a.data.toList ∧ a.size < USize.size := by
   constructor

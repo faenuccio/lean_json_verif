@@ -16,7 +16,8 @@ this package (directory `JsonLibVerif/`):
 
 * *The declarations* `Doc.declaration` and `Json.declaration` (`Conforms.lean`), with `ReadOptions.limit`
   (`Limit.lean`), `ReadOptions.treatment` (`Refuse.lean`) and `ReadOptions.policy` (`Tree.lean`). They say which choices
-  a parser makes for which options. A parser conforms only to what it declares.
+  a parser makes for which options. A parser conforms only to what it declares. `ReadOptions.AdmitsShort` (`Forced.lean`) is a
+  hypothesis on the limits of the options.
 * *Numbers*: `JsonNumber.decimal` (`Number.lean`), the number that a `JsonNumber` stands for, with `JsonNumber.signed` of the
   library. Every statement about a number of the library goes through it.
 * *Strings*: `ReadOptions.text` (`Read.lean`), the string for code units, with lone surrogates replaced or refused.
@@ -76,6 +77,7 @@ public import JsonLibVerif.Members
 public import JsonLibVerif.Found
 public import JsonLibVerif.WriteAscii
 public import JsonLibVerif.CanonicalError
+public import JsonLibVerif.Forced
 public import JsonLibVerif.Lines
 public import JsonLibVerif.ExampleTypes
 
@@ -104,6 +106,32 @@ theorem JsonLib.Guarantee.doc_enforces
 theorem JsonLib.Guarantee.json_enforces
     (o : ReadOptions) : Parser.Enforces (Json.declaration o) (fun a => outcome (Json.parseBytes a o)) :=
   sorry
+
+/-- The declared choices say all that there is to say: `Doc.parse` does not conform to a declaration with another treatment of lone
+surrogates or repeated names, or with another choice on the byte order mark. (The limits of the options have to admit two
+short texts in which the choices can be seen, `ReadOptions.AdmitsShort`.) -/
+theorem JsonLib.Guarantee.doc_choices_forced {o : ReadOptions} (ho : o.AdmitsShort) {m : Bool} {t : Treatment}
+    (h : Parser.Conforms { Doc.declaration o with ignoresMark := m, treatment := t }
+      Doc.view (fun a => outcome (Doc.parse a o))) : m = o.skipBom ∧ t = o.treatment := sorry
+
+/-- Nor does `Json.parseBytes`. -/
+theorem JsonLib.Guarantee.json_choices_forced {o : ReadOptions} (ho : o.AdmitsShort) {m : Bool} {t : Treatment}
+    (h : Parser.Conforms { Json.declaration o with ignoresMark := m, treatment := t }
+      (fun j => some j.value.content) (fun a => outcome (Json.parseBytes a o))) :
+    m = o.skipBom ∧ t = o.policy.treatment := sorry
+
+/-- The declared limits say all too: any others that `Doc.parse` conforms to and enforces admit the same JSON texts, of those that
+the treatment does not refuse. -/
+theorem JsonLib.Guarantee.doc_limits_forced {o : ReadOptions} {L : JsonSpec.Limits}
+    (h : Parser.Conforms { Doc.declaration o with limits := L } Doc.view (fun a => outcome (Doc.parse a o)))
+    (h' : Parser.Enforces { Doc.declaration o with limits := L } (fun a => outcome (Doc.parse a o))) {T : List Char}
+    {c : Content} (hT : JsonText T c) (ht : (c.treat? o.treatment).isSome) : L.Admits T c ↔ o.limit.Admits T c := sorry
+
+/-- The same for `Json.parseBytes`. -/
+theorem JsonLib.Guarantee.json_limits_forced {o : ReadOptions} {L : JsonSpec.Limits}
+    (h : Parser.Conforms { Json.declaration o with limits := L } (fun j => some j.value.content) (fun a => outcome (Json.parseBytes a o)))
+    (h' : Parser.Enforces { Json.declaration o with limits := L } (fun a => outcome (Json.parseBytes a o))) {T : List Char}
+    {c : Content} (hT : JsonText T c) (ht : (c.treat? o.policy.treatment).isSome) : L.Admits T c ↔ o.limit.Admits T c := sorry
 
 /-- Without options `Doc.parse` accepts exactly the JSON texts in UTF-8, if they are shorter than `USize.size`. -/
 theorem JsonLib.Guarantee.doc_accepts
