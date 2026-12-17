@@ -17,6 +17,8 @@
 #pragma once
 
 #include <malloc.h>
+#include <sched.h>
+#include <sys/resource.h>
 #include <time.h>
 
 #include <algorithm>
@@ -345,6 +347,23 @@ void measure_memory(const std::string& library, const std::string& task, const s
                 task.c_str(), status.c_str(), note.c_str(), before.second, peak, after.second, before.first, after.first, documents.size());
 }
 
+// How often this process needed a new page of memory from the system.
+inline long page_faults() {
+  rusage usage;
+  getrusage(RUSAGE_SELF, &usage);
+  return usage.ru_minflt;
+}
+
+// Keep this thread on the processor number `i` of those that the process may use, so that no two share one.
+inline void pin(size_t i) {
+  cpu_set_t all, one;
+  sched_getaffinity(0, sizeof all, &all);
+  CPU_ZERO(&one);
+  for (int cpu = 0; cpu < CPU_SETSIZE; cpu++)
+    if (CPU_ISSET(cpu, &all) && i-- == 0) CPU_SET(cpu, &one);
+  if (sched_setaffinity(0, sizeof one, &one) != 0) throw std::runtime_error("cannot pin a thread");
+}
+
 // `count` threads do a task again and again: each on texts and trees of its own, or all on the same. With `lines`, the
 // documents are shared out among them.
 template <class Driver>
@@ -371,6 +390,7 @@ void measure_threads(const std::string& library, const std::string& task, const 
     std::vector<std::thread> running;
     for (size_t i = 0; i < threads; i++) running.emplace_back([&, i] {
       try {
+        pin(i);
         Driver driver(library);
         size_t begin = lines ? documents.size() * i / count : 0, end = lines ? documents.size() * (i + 1) / count : documents.size();
         std::optional<Copies> own;
@@ -493,7 +513,7 @@ template <class Driver> int run(int argc, char** argv, size_t padding = 0) {
   std::string status = "ok", note, digest;
   std::vector<double> times;
   size_t batch = 1, written = 0;
-  double first = 0;
+  double first = 0, faults = 0;
   long before = 0, peak = 0;
   bool prepared = false;
   try {
@@ -529,7 +549,9 @@ template <class Driver> int run(int argc, char** argv, size_t padding = 0) {
           if (total >= least * 0.8) break;
         }
       }
+      const long faults_before = page_faults();
       for (long i = 0; i < samples; i++) times.push_back(time(task, batch) / batch);
+      if (samples > 0) faults = double(page_faults() - faults_before) / double(batch * samples);
       if (status == "ok" && want_digest && task.digest) { Digest sum; task.digest(sum); digest = sum.text(); }
       if (status == "ok" && want_digest && task.sums) digest = task.sums();
       if (status == "ok" && target != "-" && task.output) {
@@ -546,6 +568,6 @@ template <class Driver> int run(int argc, char** argv, size_t padding = 0) {
   if (note.size() > 150) note.resize(150);
   std::printf("{\"task\":\"%s\",\"status\":\"%s\",\"note\":\"%s\",\"batch\":%zu,\"first_ns\":%.0f,\"samples_ns\":[", name.c_str(), status.c_str(), note.c_str(), batch, first);
   for (size_t i = 0; i < times.size(); i++) std::printf("%s%.1f", i ? "," : "", times[i]);
-  std::printf("],\"out_bytes\":%zu,\"rss_before_kb\":%ld,\"rss_peak_kb\":%ld,\"digest\":\"%s\"}\n", written, before, peak, digest.c_str());
+  std::printf("],\"faults\":%.1f,\"out_bytes\":%zu,\"rss_before_kb\":%ld,\"rss_peak_kb\":%ld,\"digest\":\"%s\"}\n", faults, written, before, peak, digest.c_str());
   return 0;
 }

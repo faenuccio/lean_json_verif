@@ -4,7 +4,9 @@ import fcntl
 import gzip
 import json
 import os
+import shlex
 import subprocess
+import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -162,6 +164,25 @@ def driver_command(library):
     if REFERENCES.get(library) == "python":
         return [str(python_executable()), "-I", str(DRIVERS / "python/driver.py"), library]
     return [str(executable(library)), library]
+
+
+# The C library gives large blocks back to the system as soon as they are free, and then every call pays for new pages:
+# up to 60 % of its time. With these limits (1 GiB) it keeps them, as a program that reads many texts does after a while, and as
+# Lean's allocator does by itself. For measuring time only: `memory` leaves the default, since that is what a user gets.
+KEEP_MEMORY = {"GLIBC_TUNABLES": "glibc.malloc.trim_threshold=1073741824:glibc.malloc.mmap_threshold=1073741824"}
+
+
+def this_command():
+    """The command that is running, for the report."""
+    return shlex.join(["bench/bench.py", *sys.argv[1:]])
+
+
+def new_results(name, replace):
+    """The directory for the results of a new run; an earlier one of this name is only replaced if this is wanted."""
+    directory = RESULTS / name
+    if directory.exists() and not replace:
+        raise SystemExit(f"results/{name} exists: give another --name, or --replace it")
+    return directory
 
 
 def environment():

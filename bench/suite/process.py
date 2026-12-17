@@ -8,7 +8,7 @@ import signal
 import time
 
 from . import counters
-from .common import CACHE, environment
+from .common import CACHE, KEEP_MEMORY, environment
 from .machine import Watch
 
 UNKNOWN = 64  # exit code of a driver that does not know what it is asked for
@@ -27,7 +27,7 @@ def start(command, cpu, memory_gb, lean_stack, out, err, gate):
         os.dup2(out, 1)
         os.dup2(err, 2)
         os.read(gate, 1)
-        os.execve(command[0], command, environment() | {"LEAN_STACK_SIZE_KB": str(lean_stack >> 10)})
+        os.execve(command[0], command, environment() | KEEP_MEMORY | {"LEAN_STACK_SIZE_KB": str(lean_stack >> 10)})
     finally:
         os._exit(127)
 

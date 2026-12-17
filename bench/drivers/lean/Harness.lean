@@ -286,6 +286,9 @@ def quote (text : String) : String :=
 @[extern "bench_live"] opaque live (unused : UInt64) : UInt64
 @[extern "bench_processor_time"] opaque processorTime (unused : UInt64) : UInt64
 
+@[extern "bench_page_faults"] opaque pageFaults (unused : UInt64) : UInt64
+@[extern "bench_pin"] opaque pin (i unused : UInt64) : UInt64
+
 /-- Give free memory back; the bytes in use, and the memory that the process has (in kB). -/
 def settle : IO (Nat × Nat) := do
   let bytes := (live (← IO.monoNanosNow).toUInt64).toNat
@@ -327,6 +330,7 @@ def together (count calls : Nat) (work : Nat → IO Job) : IO (Nat × Nat) := do
   let go ← IO.mkRef false
   let failed ← IO.mkRef none
   let threads ← (List.range count).mapM fun i => IO.asTask (prio := .dedicated) do
+    if pin i.toUInt64 (← IO.monoNanosNow).toUInt64 != 1 then throw (IO.userError "cannot pin a thread")
     let job ← work i
     ready.modify (· + 1)
     repeat
@@ -413,9 +417,11 @@ def measure (task : Task) (samples least fixed : Nat) (wantDigest : Bool) (targe
       each := total / batch
       if total * 5 ≥ least * 4 then break
   let mut times : Array String := #[]
+  let faultsBefore := (pageFaults (← IO.monoNanosNow).toUInt64).toNat
   for _ in [0:samples] do
     let (total, _) ← time task.call batch
     times := times.push (perCall total batch)
+  let faults := (pageFaults (← IO.monoNanosNow).toUInt64).toNat - faultsBefore
   let mut digest := ""
   if status == "ok" then
     if wantDigest then
@@ -428,7 +434,7 @@ def measure (task : Task) (samples least fixed : Nat) (wantDigest : Bool) (targe
             file.putStr (← IO.ofExcept (output i))
             file.putStr "\n"
   return s!"\"status\":{quote status},\"note\":{quote note},\"batch\":{batch},\"first_ns\":{first},\
-    \"samples_ns\":[{",".intercalate times.toList}],\"out_bytes\":{written},\
+    \"samples_ns\":[{",".intercalate times.toList}],\"faults\":{perCall faults (max 1 (samples * batch))},\"out_bytes\":{written},\
     \"rss_before_kb\":{before},\"rss_peak_kb\":{peak},\"digest\":{quote digest}}"
 
 /-- A task that opens the file and reads it from the beginning in each call. -/

@@ -381,10 +381,18 @@ struct Report {
     batch: u64,
     first: f64,
     times: Vec<f64>,
+    faults: f64,
     written: usize,
     before: u64,
     peak: u64,
     digest: String,
+}
+
+/// How often this process needed a new page of memory from the system: field 10 of /proc/self/stat.
+fn page_faults() -> u64 {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    let rest = stat.rsplit(')').next().unwrap_or_default(); // from field 3 on
+    rest.split_whitespace().nth(7).and_then(|field| field.parse().ok()).unwrap_or(0)
 }
 
 fn measure(mut task: Task, mut samples: u64, least: f64, fixed: u64, want_digest: bool, target: &str, count: usize) -> Result<Report, Failure> {
@@ -421,8 +429,12 @@ fn measure(mut task: Task, mut samples: u64, least: f64, fixed: u64, want_digest
             }
         }
     }
+    let faults = page_faults();
     for _ in 0..samples {
         report.times.push(time(&mut task.call, report.batch) / report.batch as f64);
+    }
+    if samples > 0 {
+        report.faults = (page_faults() - faults) as f64 / (samples * report.batch) as f64;
     }
     if report.status == "ok" && want_digest && let Some(digest) = task.digest {
         report.digest = digest()?;
@@ -454,6 +466,8 @@ unsafe extern "C" {
     fn mallinfo2() -> Mallinfo;
     fn malloc_trim(pad: usize) -> i32;
     fn clock_gettime(clock: i32, now: *mut Timespec) -> i32;
+    fn sched_getaffinity(thread: i32, size: usize, set: *mut [u64; 16]) -> i32;
+    fn sched_setaffinity(thread: i32, size: usize, set: *const [u64; 16]) -> i32;
 }
 
 /// Give free memory back; the bytes in use, and the memory that the process has (in kB).
@@ -464,6 +478,16 @@ fn settle() -> (usize, u64) {
         mallinfo2()
     };
     (now.fields[7] + now.fields[4], memory("VmRSS:"))
+}
+
+/// Keep this thread on the processor number `i` of those that the process may use, so that no two share one.
+fn pin(i: usize) {
+    let (mut all, mut one) = ([0u64; 16], [0u64; 16]);
+    // SAFETY: both functions get a set of the size that is given; 0 is the calling thread.
+    unsafe { sched_getaffinity(0, 128, &mut all) };
+    let cpu = (0..1024).filter(|cpu| all[cpu / 64] >> (cpu % 64) & 1 == 1).nth(i).expect("a processor for each thread");
+    one[cpu / 64] = 1 << (cpu % 64);
+    assert_eq!(unsafe { sched_setaffinity(0, 128, &one) }, 0, "cannot pin a thread");
 }
 
 /// The processor time of all threads, in nanoseconds.
@@ -514,6 +538,7 @@ fn together(task: &str, documents: &[&[u8]], common: &[Value], lines: bool, shar
         let running: Vec<_> = (0..threads)
             .map(|i| {
                 scope.spawn(move || -> Result<(), String> {
+                    pin(i);
                     let part = if lines { n * i / count..n * (i + 1) / count } else { 0..n };
                     let own: Vec<Vec<u8>> = if shared { vec![] } else { documents[part].iter().map(|text| text.to_vec()).collect() };
                     let texts: Vec<&[u8]> = if shared { documents.to_vec() } else { own.iter().map(|text| &text[..]).collect() };
@@ -625,11 +650,12 @@ fn main() -> Result<(), Failure> {
         write!(times, "{}{time:.1}", if times.is_empty() { "" } else { "," })?;
     }
     println!(
-        "{{\"task\":\"{name}\",\"status\":\"{}\",\"note\":{},\"batch\":{},\"first_ns\":{:.0},\"samples_ns\":[{times}],\"out_bytes\":{},\"rss_before_kb\":{},\"rss_peak_kb\":{},\"digest\":\"{}\"}}",
+        "{{\"task\":\"{name}\",\"status\":\"{}\",\"note\":{},\"batch\":{},\"first_ns\":{:.0},\"samples_ns\":[{times}],\"faults\":{:.1},\"out_bytes\":{},\"rss_before_kb\":{},\"rss_peak_kb\":{},\"digest\":\"{}\"}}",
         report.status,
         serde_json::to_string(&report.note)?,
         report.batch,
         report.first,
+        report.faults,
         report.written,
         report.before,
         report.peak,

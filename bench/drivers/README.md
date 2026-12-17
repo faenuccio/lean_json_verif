@@ -23,7 +23,8 @@ A driver that does not know the task, the kind of documents or the schema says s
 which stops the suite. It never answers with something else.
 
 It prints one line of JSON: `task` (the one it measured, which the suite compares with the one it asked for), `status` (`ok`, `rejected`, `unsupported`), `note`, `batch` (calls per
-sample), `first_ns` (the first call), `samples_ns` (nanoseconds per call in each sample), `out_bytes`,
+sample), `first_ns` (the first call), `samples_ns` (nanoseconds per call in each sample), `faults` (page faults per call during
+the samples: how often the process needed a new page of memory from the system; the report warns if they cost much), `out_bytes`,
 `rss_before_kb` and `rss_peak_kb` (resident memory before the first call, and its peak during that
 call) and `digest`.
 
@@ -36,7 +37,8 @@ than 10 seconds, none, and the first call stands for them.
 for one that a driver does not know, the answer is `unsupported`.
 
 **Threads.** If `SAMPLES` is `threads:N:own` or `threads:N:shared`, N threads do the task for at least `MICROSECONDS`: `read`, `read-use`, `write`, or `use`, which goes
-through a tree read before. With `own` each has its own copy of the texts and trees. With `lines` the documents are shared out among them. The driver prints `calls` (of each
+through a tree read before. With `own` each has its own copy of the texts and trees. With `lines` the documents are shared out among them. Each thread pins itself to another
+of the processors that the process may use; otherwise the system sometimes puts two threads on one. The driver prints `calls` (of each
 thread), `wall_ns` and `cpu_ns`.
 
 **The digest** is four hexadecimal numbers, sums (modulo 2^64) over all values of the result, so that

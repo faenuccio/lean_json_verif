@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import generate, machine
 from .build import built
-from .common import DATA, RESULTS, driver_command, environment, read_lines, steps, write_lines
+from .common import DATA, driver_command, environment, new_results, read_lines, steps, this_command, write_lines
 from .process import LEAN_STACK, why
 
 SIZES = (1_000_000, 4_000_000, 16_000_000)
@@ -55,6 +55,12 @@ CONTENTS = {
     "records": ("records with 6 members", lambda size: generate.records(random.Random("memory"), size), "records"),
     "map": ("one object with many names", numbered, "map"),
     "nested": ("arrays in each other", nested, None),
+    # The shortest values that there are, so the most of them in a text: the worst case for what is kept for each value.
+    "ones": ("numbers of 1 digit", repeated(lambda rng: lambda: "1"), "naturals"),
+    "tens": ("numbers of 2 digits", repeated(lambda rng: lambda: "12"), "naturals"),
+    "empty_strings": ("empty strings", repeated(lambda rng: lambda: '""'), "strings"),
+    "empty_arrays": ("empty arrays", repeated(lambda rng: lambda: "[]"), None),
+    "tiny_objects": ("objects with 1 member, whose name is empty", repeated(lambda rng: lambda: '{"":1}'), None),
 }
 READ = ["read", "read-use", "read-typed", "read-pieces", "read-stream"]
 TREE = ["write", "write-indented", "write-bytes", "write-stream", "write-canonical", "edit-own", "edit-shared", "compare", "from-tree"]
@@ -175,6 +181,10 @@ def report(directory):
     found = {(r["task"], r["content"], r["library"], r["size"]): r for r in records}
     libraries = environment["libraries"]
     yield f"# Memory: {directory.name}\n"
+    if environment.get("missing"):
+        yield "**This run is not complete**: " + "; ".join(environment["missing"]) + ".\n"
+    if "commands" in environment:
+        yield "Measured by `" + "`, `".join(environment["commands"]) + "`.\n"
     yield remark
     yield "Bytes for each byte of the text: **peak / kept / allocated**, at the largest of the sizes " + ", ".join(f"{s // 10**6}" for s in SIZES) + " MB, beyond what was there before the operation.\n"
     yield __doc__.split("\n\n", 1)[1]
@@ -234,13 +244,13 @@ def write_report(directory):
 def memory(arguments):
     ours = [step.library for step in steps() if step.name in (arguments.steps or ["baseline", "new"])]
     libraries = ours + LIBRARIES
-    directory = RESULTS / arguments.name
+    directory = new_results(arguments.name, arguments.replace)
     directory.mkdir(parents=True, exist_ok=True)
     todo = list(jobs(libraries))
     # Several at a time: this does not change the memory of a process.
     os.sched_setaffinity(0, set(os.sched_getaffinity(0)) - set(machine.siblings(0)))
     with ThreadPoolExecutor(arguments.parallel) as pool:
-        lines = [{"libraries": {name: built(name) for name in libraries}}]
+        lines = [{"libraries": {name: built(name) for name in libraries}, "commands": [this_command()], "missing": ["it was interrupted"]}]
         results = pool.map(lambda job: once(job[0], job[4][0], job[4][1], job[4][2], **job[4][3]), todo)
         for i, ((library, task, content, size, (_, file, _, _)), result) in enumerate(zip(todo, results)):
             own = {"texts": file.read_bytes().count(b"\n")} if content == "lines" else {}
@@ -248,5 +258,6 @@ def memory(arguments):
             if i % 200 == 0:
                 print(f"{i} of {len(todo)}", flush=True)
                 write_lines(directory / "memory.jsonl.gz", lines)
+    lines[0]["missing"] = []
     write_lines(directory / "memory.jsonl.gz", lines)
     write_report(directory)

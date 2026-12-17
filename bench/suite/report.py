@@ -37,6 +37,15 @@ def duration(nanoseconds):
     return f"{three(nanoseconds)} ns"
 
 
+PAGE = 800  # nanoseconds that a new page of 4 KB costs, with filling it; measured on an i7-12700 with yyjson, serde_json and RapidJSON
+
+
+def paging(record):
+    """The part of the time in which the process got new pages from the system, estimated. It should be next to nothing: otherwise the
+    allocator and not the library is measured."""
+    return record.get("faults", 0) * PAGE / typical(record) if record.get("samples_ns") else 0
+
+
 # The tasks with a tree, where it matters how numbers are held.
 TREES = ("read", "read-use", "write", "write-indented", "update")
 
@@ -76,6 +85,10 @@ class Summary:
         times = self.times(key)
         return statistics.stdev(times) / statistics.mean(times) if len(times) > 1 else None
 
+    def paging(self, *key):
+        """The part of the time that new pages took, the median over the rounds."""
+        return statistics.median([paging(r) for r in self.groups.get(key, []) if r["status"] == "ok"] or [0])
+
     def failure(self, *key):
         status = next((record["status"] for record in self.groups.get(key, []) if record["status"] != "ok"), None)
         return "" if status in (None, "unsupported") else status
@@ -108,6 +121,8 @@ def cell(summary, size, point, task, library):
             marks.append("t")
     if (summary.spread(point, task, library) or 0) > 0.05:
         marks.append("~")
+    if summary.paging(point, task, library) > 0.05:
+        marks.append("p")
     if summary.disturbed(point, task, library):
         marks.append("!")
     if failure:
@@ -156,7 +171,12 @@ def speed_tables(summary, records):
         ours = steps[-1]
         # Each other step (or mode) of ours against the first one, then the last against the others.
         first, *later = steps
-        last, base_name = [name.removeprefix("ours:") for name in (ours, first)]
+
+        def label(name):
+            deferred = task in TREES and any(summary.way(point, task, name) == "text" for point in points)
+            return name.removeprefix("ours:") + (" (t)" if deferred else "")
+
+        last, base_name = label(ours), label(first)
         ways = {"exact": "exact", "rounded": "rounding", "text": "text"} if task in TREES else {None: "fastest"}
         rows = []
         for point in points:
@@ -167,7 +187,7 @@ def speed_tables(summary, records):
             base = summary.time(point, task, first)
             faster = [(time := summary.time(point, task, name)) and base and base / time for name in later]
             row[1:1] = [three(value) if value else "" for value in faster]
-        compared = [f"{name.removeprefix('ours:')} : {base_name}" for name in later]
+        compared = [f"{label(name)} : {base_name}" for name in later]
         header = [f"`{task}`", *compared, f"{last} : core", *(f"{name} : {last}" for name in ways.values())]
         if any(any(row[1:]) for row in rows):
             yield table(header, rows) + "\n"
@@ -352,6 +372,10 @@ def problems(summary, records):
     spreads = [spread for key in summary.groups if (spread := summary.spread(*key)) is not None]
     if spreads:
         yield f"* Standard deviation between rounds, relative to the mean: {statistics.median(spreads):.1%} typically; more than 5 % for {sum(s > 0.05 for s in spreads)} of {len(spreads)} results."
+    paged = Counter(key[2] for key in summary.groups if summary.paging(*key) > 0.05)
+    yield f"* Results in which new pages of memory took more than 5 % of the time, so that the allocator is measured too (marked `p`): {sum(paged.values())} of {len(summary.groups)}" + (
+        f" ({', '.join(f'{name}: {count}' for name, count in paged.most_common())})." if paged else "."
+    )
     causes = Counter(cause for record in records for cause in record["disturbed"])
     alone = [" ".join(key) for key in summary.groups if summary.disturbed(*key)]
     if alone:
@@ -378,12 +402,14 @@ by `read-use`**. Writing to a longer text is more work: see the lengths of the o
 In the second table, the first columns say how many times faster each later step (or mode) of our library is than the first.
 The others are about the last one that has the task: `... : core` above 1 means that it is faster than Lean's library;
 `exact : ...`, `rounding : ...` and `text : ...` say how many times faster than it the fastest reference of that
-group is, and which it is. Where no number matters (`validate`, `lookup`) or the type decides (`read-typed`, `write-typed`)
+group is, and which it is. `(t)` after the name of ours: its numbers are not converted in this task, so a comparison with a library
+that converts them flatters ours. Where no number matters (`validate`, `lookup`) or the type decides (`read-typed`, `write-typed`)
 there is one column, `fastest : ...`.
 
 Kinds of numbers that are less than 1 in 1000 of those of the input are neglected for this: `twitter` contains a single decimal.
 
-`~`: the standard deviation between the rounds is over 5 %. `!`: every round was disturbed. An empty place: the library has no such function.
+`~`: the standard deviation between the rounds is over 5 %. `p`: the process got so many new pages of memory from the system that they
+took more than 5 % of the time (about 0.8 µs each). `!`: every round was disturbed. An empty place: the library has no such function.
 Disturbed rounds are left out where there are others.
 """
 
@@ -399,9 +425,13 @@ def write_report(directory):
         yield f"**Remark.** {environment['remark']}\n"
     if environment["missing"]:
         yield "**This run is not complete**: " + "; ".join(environment["missing"]) + ".\n"
+    if "commands" in environment:
+        yield "Measured by:\n\n```\n" + "\n".join(environment["commands"]) + "\n```\n"
     yield f"* {machine['processor']}, {machine['memory_gb']} GB, {machine['system']}, Linux {machine['kernel']}; processor {machine['cpu']}."
     yield f"* Governor {machine['governor']}; turbo {'on' if machine['turbo'] else 'off'}; base frequency {machine['base_mhz']} MHz, highest {machine['max_mhz']} MHz."
     yield f"* {plan['rounds']} processes for each result, {plan['samples']} samples in each, of at least {plan['microseconds'] / 1000:g} ms; limits {plan['memory_gb']} GB and {plan['seconds']} s. The suite itself used at most {environment.get('suite_memory_mb', 0)} MB."
+    if "allocator" in environment:
+        yield f"* The allocator of the C library keeps free memory (`{environment['allocator']['GLIBC_TUNABLES']}`), see README.md."
     yield "* Stack: 8 MiB, but 1 GiB for the Lean programs, which is their default. For the adversarial inputs 8 MiB for all."
     yield f"* Cycles and instructions: {'counted' if environment['counters'] else 'not available (perf_event_paranoid is ' + str(machine['perf_event_paranoid']) + ')'}."
     yield from problems(summary, records)

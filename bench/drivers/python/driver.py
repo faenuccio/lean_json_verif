@@ -7,6 +7,7 @@ import decimal
 import functools
 import gc
 import json
+import resource
 import struct
 import sys
 import time
@@ -235,7 +236,9 @@ def measure(library, task, function, items, writes, samples, least, fixed, want_
             each = total / batch
             if failure or total >= least * 0.8:
                 break
+    before_samples = resource.getrusage(resource.RUSAGE_SELF).ru_minflt
     times = [round(timed(batch) / batch, 1) for _ in range(samples)]
+    faults = resource.getrusage(resource.RUSAGE_SELF).ru_minflt - before_samples
     digest = ""
     if failure is None and want_digest and not writes:
         if task == "read-use":
@@ -257,6 +260,7 @@ def measure(library, task, function, items, writes, samples, least, fixed, want_
         "batch": batch,
         "first_ns": first,
         "samples_ns": times,
+        "faults": round(faults / max(samples * batch, 1), 1),
         "out_bytes": written,
         "rss_before_kb": before,
         "rss_peak_kb": peak,

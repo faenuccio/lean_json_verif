@@ -12,8 +12,8 @@ from dataclasses import asdict, dataclass
 
 from . import counters, machine
 from .build import built
-from .check import check_digests, check_output, check_series, number_kinds
-from .common import CACHE, REFERENCES, REPOSITORY, RESULTS, driver_command, output, steps, write_lines
+from .check import WRONG, check_digests, check_output, check_series, number_kinds
+from .common import CACHE, KEEP_MEMORY, REFERENCES, REPOSITORY, RESULTS, driver_command, new_results, output, steps, this_command, write_lines
 from .points import DIGEST_LIMIT, POINTS, SERIES, STREAMED, TASKS
 from .process import LEAN_STACK, STACK, measure
 from .report import read_run, typical
@@ -56,6 +56,8 @@ class Run:
         self.output = CACHE / "tmp/output.json"
         self.environment = {
             "run": name,
+            "commands": [this_command()],
+            "allocator": KEEP_MEMORY,
             "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
             "plan": asdict(plan),
             "suite_commit": output("git", "-C", REPOSITORY, "describe", "--always", "--dirty", "--abbrev=40"),
@@ -149,6 +151,7 @@ class Run:
             pointer = point.resolve_pointer()
             self.environment["numbers"][point.name] = number_kinds(file)
             checked = size <= DIGEST_LIMIT
+            documents = sum(1 for line in file.open("rb") if line.strip()) if point.lines else 1
             print(f"{point.name} ({size:,} bytes)", flush=True)
             finished = set()  # unsupported or failed: not measured again
             for number in range(self.plan.rounds):
@@ -164,6 +167,8 @@ class Run:
                             finished.add((library, task))
                         elif self.output.exists():
                             result["check"] = check_output(self.output, point, task, pointer)
+                        elif task in STREAMED and result["out_bytes"] != documents:  # these count the documents
+                            result["check"] = f"{WRONG}: {result['out_bytes']} documents of {documents}"
                         if number == 0 and self.counting and result["status"] == "ok":
                             result |= self.count(library, task, file, typical(result), **options)
                         self.record(library, point.name, task, result, round=number, bytes=size)
@@ -228,12 +233,15 @@ def merge(name, parts):
     """One run from several of the same programs, so that the machine can be left to others in between."""
     runs = [read_run(RESULTS / part) for part in parts]
     environment, records = dict(runs[0][0]), []
-    environment |= {"run": name, "parts": parts, "numbers": {}, "missing": [], "disturbed": 0}
+    environment |= {"run": name, "parts": parts, "numbers": {}, "missing": [], "disturbed": 0, "commands": []}
     for part, (other, found) in zip(parts, runs):
         for library, source in other["libraries"].items():
             if environment["libraries"].setdefault(library, source) != source:
                 raise SystemExit(f"{part} measured another version of {library}")
+        if other.get("allocator") != environment.get("allocator"):
+            raise SystemExit(f"{part} was measured with another setting of the allocator")
         environment["numbers"] |= other["numbers"]
+        environment["commands"] += other.get("commands", [])
         environment["missing"] += [f"{part}: {reason}" for reason in other["missing"]]
         environment["disturbed"] += other["disturbed"]
         environment["finished"] = other["finished"]
@@ -264,8 +272,7 @@ def run(arguments):
         raise SystemExit("no such task or library")
     date = datetime.date.today().isoformat()
     name = arguments.name or f"{plan.kind}-{date}"
-    if (RESULTS / name).exists() and not arguments.replace:
-        raise SystemExit(f"results/{name} exists: give another --name, or --replace it")
+    new_results(name, arguments.replace)
     built_from = {library: built(library) for library in libraries}
     this = Run(plan, name, arguments.cpu)
     this.environment["libraries"] = built_from
