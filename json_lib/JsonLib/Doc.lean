@@ -7,7 +7,7 @@ the text says is `index_entry` in `JsonLibVerif`.
 -/
 module
 
-public import JsonLib.Internal.Index
+public import JsonLib.Internal.Resume
 public import JsonLib.Internal.Digits
 public import JsonLib.Errors
 public import JsonLib.Options
@@ -236,10 +236,25 @@ def convertKind (a : ByteArray) (i : Nat) : Internal.Kind → ParseError.Kind
   | .controlCharacter => .controlCharacter (a[i]?.getD 0)
   | .invalidUtf8 => .invalidUtf8
 
-/-- The error of a text that the indexer has refused. -/
-def parseError (a : ByteArray) (offset : Nat) : ParseError :=
-  match run a 0 .init with
-  | .error (i, k) => ⟨position a offset i, convertKind a i k⟩
+/-- Line and column of the byte `i`, reading from `j`, as `positionFrom` gives them, but in words and counted from 0. Counted from 1,
+the number of a line could be too large for a word. -/
+def placeFrom (a : @& ByteArray) (i j line column : USize) : USize × USize :=
+  if h : j < a.usize then
+    if j < i then
+      let b := a.uget j (lt_size h)
+      if b = 0x0A then placeFrom a i (j + 1) (line + 1) 0
+      else placeFrom a i (j + 1) line (if b &&& 0xC0 = 0x80 then column else column + 1)
+    else (line, column)
+  else (line, column)
+termination_by a.size - j.toNat
+decreasing_by all_goals (have := lt_size h; have := toNat_succ h; omega)
+
+/-- The error of a text that the indexer has refused at the position `i`. -/
+def parseError (a : ByteArray) (offset : Nat) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : ParseError :=
+  match runFrom a i ⟨m.resume t st, t, st⟩ with
+  | .error (i, k) =>
+    let (line, column) := placeFrom a i.toUSize 0 0 0
+    ⟨⟨offset + i, line.toNat + 1, column.toNat + 1⟩, convertKind a i k⟩
   | .ok _ => ⟨position a offset 0, .unexpected .value none⟩     -- does not occur
 
 def bom : ByteArray := ⟨#[0xEF, 0xBB, 0xBF]⟩
@@ -257,12 +272,12 @@ where
   /-- without the limit on the size -/
   go : Except ParseError Doc :=
     if small : a.size < USize.size then
-      match valid : Internal.index a with
-      | none => .error (parseError a offset)
-      | some t =>
+      match h : outcome a with
+      | .stopped m i t st => .error (parseError a offset m i t st)
+      | .complete t =>
         match objection? a o t with
         | some (i, k) => .error ⟨position a offset i, k⟩
-        | none => .ok ⟨a, t, o, offset, 0, small, .inl valid⟩
+        | none => .ok ⟨a, t, o, offset, 0, small, .inl (by rw [Internal.index, h])⟩
     else .error ⟨⟨0, 1, 1⟩, .overLimit .bytes (USize.size - 1)⟩
 
 /-- Check a JSON text and index it. By default every JSON text is accepted. A text that is not JSON is always reported

@@ -89,13 +89,13 @@ theorem parseFrom_run {a : ByteArray} {o : ReadOptions} {offset : Nat} (h : Fits
   have hi := index_eq h.1
   split
   · next hn =>
-    rw [hn] at hi
-    unfold parseError
+    obtain ⟨j, k, hr, hj⟩ := parseError_eq h.1 hn offset
+    rw [hj]
     split
-    · next e => split <;> simp_all
-    · next e => rw [e] at hi; cases hi
+    · next e => rw [hr] at e; cases e; rfl
+    · next e => rw [hr] at e; cases e
   · next t ht =>
-    rw [ht] at hi
+    rw [index_complete ht] at hi
     split
     · next i k e =>
       split

@@ -10,6 +10,7 @@ the node `m`, and `Internal.position` the line and column there: `Contains.stand
 module
 
 import all JsonLib.Doc
+public import JsonLibVerif.Resume
 public import JsonLibVerif.Walk
 public import JsonLibVerif.Read
 
@@ -1082,11 +1083,12 @@ theorem parse_limit_bytes {a : ByteArray} {o : ReadOptions} {p : Position} {n : 
     split at h
     · next hs =>
       split at h
-      · unfold parseError at h
-        split at h
-        · next i k _ => cases k <;> cases h
-        · cases h
       · next hi =>
+        obtain ⟨j, k, _, hj⟩ := parseError_eq hs hi s
+        rw [hj] at h
+        cases k <;> cases h
+      · next hi =>
+        replace hi := index_complete hi
         split at h
         · next h3 =>
           cases h
