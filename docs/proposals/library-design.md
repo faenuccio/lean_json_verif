@@ -315,7 +315,8 @@ form above, is still to be tried.
 | Lean, four words per step | 2.1 | 3.6 | 46 (22.5) | (22.3) |
 | SSE2 assembly, verified (16 bytes at a time) | 4.1 | 3.0 | 33 (30.8) | (30.9) |
 
-So assembly gains about 1.4 times for long strings and loses for very short ones, where the call
+So assembly gains about 1.4 times over four words per step for long strings, 2.5 times over one word per step, which the
+library uses since #51, and loses for very short ones, where the call
 costs more than the scan; the loop should look at the first bytes in Lean before calling. What the
 option costs: x86-64 Linux only, Lean v4.37.0 exactly, and more to trust (`next-stage.md`, stage D).
 
@@ -1107,7 +1108,7 @@ Within prototype 1:
 * The indexed document is the foundation, subject to the criteria of §10.
 * The new package takes the name `JsonLib` when the old one goes (done); until then it was `json_lib_new/`.
 * Objects ignore unknown fields by default; `@[json_strict]` makes them an error.
-* Assembly follows as an option as soon as the improvements in pure Lean are finished.
+* Assembly can follow as an option after the trials in pure Lean (decided on 2026-12-17: left out for now).
 * The precise benchmarks come before streaming, except for what is easy (§13).
 * Lone surrogates: a document is accepted as it is; the error comes when that string is asked for; a
   tree refuses; nothing is replaced unless asked (§5). Today's library replaces.
