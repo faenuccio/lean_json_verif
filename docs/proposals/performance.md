@@ -583,6 +583,30 @@ twitter as a single file 27 instead of 18, though 16 of them need less than befo
 Tried and left out: a sorted copy of each object, without positions (`sortedObject` for one object at a time). Objects in no order then gain only
 0 to 15 % time, and one of 100,000 names needs more memory than before.
 
+### O3. Types with alternatives: one name is looked up, no more
+
+A value of a type with alternatives is an object with one member, `{"view":{…}}`. Its name was looked up as the fields of a structure are, with
+a list of positions for all alternatives and, since O2, the check that their names are distinct. For a structure this check runs once
+in the program, but here it ran for every value, with time for the square of the number of alternatives.
+
+`variantFast` looks up the name directly if the object has one member, and otherwise does as before. `variant_fast`, marked `csimp`, says
+that result and errors are the same; code and proof are about 50 lines. `lake test` has a case where the names of n alternatives are
+given, which fails with the code before.
+
+Medians of 6 rounds, fdb7e96 against this change. `events` is a text of 2 MB whose objects have four other fields and one of five
+alternatives; the rest are arrays of values like `{"kind0":17}`, time for each value:
+
+| | before | after |
+|---|--:|--:|
+| events | 181 MB/s | 224 MB/s |
+| 1 alternative | 172 ns | 83 ns |
+| 2 | 241 ns | 99 ns |
+| 3 | 297 ns | 107 ns |
+| 5 | 437 ns | 117 ns |
+| 10 | 976 ns | 143 ns |
+| 40 | 10,960 ns | 276 ns |
+| 20, and 20 without content (`"word0"`) | 1,430 ns | 143 ns |
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,

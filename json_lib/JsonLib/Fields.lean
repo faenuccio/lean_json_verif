@@ -210,6 +210,54 @@ def variant (n : d.Node) (plain tagged : Array String) : Except d.Error (Nat × 
     | .error e => .error e
   else n.wrongType (if tagged.size = 0 then "string" else if plain.size = 0 then "object" else "string or object")
 
+/-- `variant` in the compiled program. An object with one member, as it should be, needs neither a list of entries nor the check that
+the names `tagged` are distinct, which takes time for the square of their number. -/
+def variantFast (n : d.Node) (plain tagged : Array String) : Except d.Error (Nat × d.Node) :=
+  if n.code = kObject ∧ n.slot + 1 < d.packed.size ∧ 0 < n.entriesInside ∧ n.entriesInside ≤ 1 + sizeAt d.packed (n.slot + 2) then
+    let k := Internal.node d (n.slot + 1)
+    let i := k.place tagged
+    if i < tagged.size then .ok (plain.size + i, Internal.node d (n.slot + 2)) else k.fail (nameError plain tagged k.display)
+  else n.variant plain tagged
+
+@[csimp] theorem variant_fast : @variant = @variantFast := by
+  funext d n plain tagged
+  unfold variantFast
+  split
+  · next h =>
+    obtain ⟨h1, h2, h3, h4⟩ := h
+    replace h4 : n.entriesInside ≤ 1 + sizeAt d.packed (n.slot + 1 + 1) := h4
+    have h5 : ¬ n.code = kString := by rw [h1]; decide
+    have one : n.entries tagged (some (nameError plain tagged)) =
+        if (Internal.node d (n.slot + 1)).place tagged < tagged.size then
+          .ok ((Array.replicate tagged.size 0).setIfInBounds ((Internal.node d (n.slot + 1)).place tagged) (n.slot + 2))
+        else (Internal.node d (n.slot + 1)).fail
+          (nameError plain tagged (Internal.node d (n.slot + 1)).display) := by
+      unfold entries foldMembers
+      rw [ite_eq_left h1, foldMembersFrom, ite_eq_left h3]
+      simp only [dite_eq_left h2, Array.size_replicate, Array.getElem_replicate, choose, ite_true, node_slot]
+      by_cases h : (Internal.node d (n.slot + 1)).place tagged < tagged.size
+      · simp only [dite_eq_left h, ite_eq_left h]
+        rw [foldMembersFrom, ite_eq_right (by omega)]
+        simp [Array.setIfInBounds, h]
+      · simp only [dite_eq_right h, ite_eq_right h]
+        rfl
+    rw [variant, ite_eq_right h5, ite_eq_left h1, one]
+    by_cases h : (Internal.node d (n.slot + 1)).place tagged < tagged.size
+    · simp only [ite_eq_left h]
+      generalize (Internal.node d (n.slot + 1)).place tagged = i at h
+      have e1 : ((Array.replicate tagged.size 0).setIfInBounds i (n.slot + 2)).countP (· != 0) = 1 := by
+        rw [Array.setIfInBounds, dite_eq_left (by simpa using h), Array.countP_set]
+        simp [Array.countP_replicate]
+      have e2 : ((Array.replicate tagged.size 0).setIfInBounds i (n.slot + 2)).findIdx (· != 0) = i := by
+        rw [Array.findIdx_eq (by simpa using h)]
+        refine ⟨by simp, fun j hj => ?_⟩
+        rw [Array.getElem_setIfInBounds (by simp; omega)]
+        simp [show i ≠ j by omega]
+      rw [ite_eq_left e1, e2]
+      simp [h]
+    · simp only [ite_eq_right h]; rfl
+  · rfl
+
 /-- The elements of an array of the length `k`. -/
 def items (n : d.Node) (k : Nat) : Except d.Error (Array d.Node) :=
   match n.elems? with

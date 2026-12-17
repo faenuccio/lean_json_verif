@@ -402,6 +402,11 @@ def others : List Case :=
    typed "structure, unknown members" Item (·.id) fun n => "{\"id\":1," ++ list n (fun i => s!"\"{i}\":{i}") ++ "," ++ rest,
    typed "structure, same name" Item (·.id) fun n => "{" ++ list n (fun i => s!"\"id\":{i}") ++ "," ++ rest,
    typed "constructors" (Array Shape) Array.size fun n => toJsonString ((Array.range n).map shape),
+   -- for one value the names of the alternatives are gone through once, and not compared with each other
+   case "variant: the last of n alternatives" (fun n => (docOf s!"\{\"{n - 1}\":1}", (Array.range n).map toString)) fun (d, names) =>
+     match d with
+     | some d => (d.root.variant #[] names).toOption.elim 0 (·.1)
+     | none => 0,
    typed "recursive type, wide" Shape Shape.count fun n => toJsonString (Shape.group ((Array.range n).map shape)),
    shallow (typed "recursive type, deep" Shape Shape.count fun n => toJsonString (deep n)),
    writes "structures" fun n => (Array.range n).map item,
