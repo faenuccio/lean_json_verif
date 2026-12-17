@@ -70,3 +70,4 @@ public import JsonLibVerif.ExampleTree
 public import JsonLibVerif.ExampleStream
 public import JsonLibVerif.ExampleInterop
 public import JsonLibVerif.Guarantees
+public import JsonLibVerif.FuzzProperties
