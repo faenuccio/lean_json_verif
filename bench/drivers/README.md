@@ -53,4 +53,5 @@ For `read-use` the digest is what the task itself computes: the number of values
 the length in bytes plus the last byte, and 0 in place of the numbers, as these have another type in each library.
 
 For `lookup` only the string found counts; for `read-typed`, the fields of the typed value, without names. For `orders`, `products` and `events`
-it is the digest of the text, with the names, but without members that are `null` and without those that the type does not have.
+it is the digest of the text, with the names, but without members that are `null` and without those that the type does not have. The digest would not notice
+two strings that stand in each other's fields, as it only adds up what is there; `write-typed` does, since its text is compared with the input.

@@ -69,15 +69,27 @@ static void fill(ondemand::document& document, Canada& canada) {
   }
 }
 
-// The types with optional fields and alternatives, read as the documentation shows for types of one's own: `get` finds these
-// functions. `for_each` with names takes the members in any order and passes over others.
-namespace simdjson {
-template <constevalutil::fixed_string... names, class... T> error_code read_fields(auto& value, T&... fields) {
+// The types with optional fields and alternatives. `for_each` with names takes the members in any order and passes over others. Each
+// value is read with the function for its type.
+static error_code take(ondemand::value value, std::string& text) {
+  std::string_view view;
+  SIMDJSON_TRY(value.get_string().get(view));
+  text.assign(view);
+  return SUCCESS;
+}
+static error_code take(ondemand::value value, uint64_t& number) { return value.get_uint64().get(number); }
+static error_code take(ondemand::value value, int64_t& number) { return value.get_int64().get(number); }
+static error_code take(ondemand::value value, double& number) { return value.get_double().get(number); }
+static error_code take(ondemand::value value, bool& truth) { return value.get_bool().get(truth); }
+template <class T> static error_code take(ondemand::value value, std::optional<T>& field);
+template <class T> static error_code take(ondemand::value value, std::vector<T>& values);
+
+template <constevalutil::fixed_string... names, class... T> static error_code read_fields(ondemand::value value, T&... fields) {
   size_t optional = 0;  // how many optional fields are there
   auto into = [&]<class F>(F& field) {
     return [&](ondemand::value member) -> error_code {
       if constexpr (concepts::optional_type<F>) optional++;
-      return member.get(field);
+      return take(member, field);
     };
   };
   ondemand::object object;
@@ -87,36 +99,36 @@ template <constevalutil::fixed_string... names, class... T> error_code read_fiel
   constexpr size_t required = (size_t(!concepts::optional_type<T>) + ...);
   return found.matched_count - optional == required ? SUCCESS : NO_SUCH_FIELD;
 }
-template <class V> error_code tag_invoke(deserialize_tag, V& value, Address& a) {
+static error_code take(ondemand::value value, Address& a) {
   return read_fields<"street", "city", "postcode", "region", "country">(value, a.street, a.city, a.postcode, a.region, a.country);
 }
-template <class V> error_code tag_invoke(deserialize_tag, V& value, Customer& c) {
+static error_code take(ondemand::value value, Customer& c) {
   return read_fields<"id", "name", "email", "phone", "address">(value, c.id, c.name, c.email, c.phone, c.address);
 }
-template <class V> error_code tag_invoke(deserialize_tag, V& value, Item& i) {
+static error_code take(ondemand::value value, Item& i) {
   return read_fields<"sku", "title", "quantity", "unitPrice", "discount", "note">(value, i.sku, i.title, i.quantity, i.unitPrice, i.discount, i.note);
 }
-template <class V> error_code tag_invoke(deserialize_tag, V& value, Order& o) {
+static error_code take(ondemand::value value, Order& o) {
   return read_fields<"id", "createdAt", "status", "customer", "shippingAddress", "items", "total", "coupon", "gift">(
       value, o.id, o.createdAt, o.status, o.customer, o.shippingAddress, o.items, o.total, o.coupon, o.gift);
 }
-template <class V> error_code tag_invoke(deserialize_tag, V& value, Product& p) {
+static error_code take(ondemand::value value, Product& p) {
   return read_fields<"id", "sku", "title", "subtitle", "description", "brand", "category", "barcode", "color", "price", "cost", "taxRate",
       "weight", "width", "height", "rating", "reviewCount", "stock", "reserved", "supplierId", "active", "featured", "tags",
       "createdAt", "updatedAt">(
       value, p.id, p.sku, p.title, p.subtitle, p.description, p.brand, p.category, p.barcode, p.color, p.price, p.cost, p.taxRate, p.weight, p.width,
       p.height, p.rating, p.reviewCount, p.stock, p.reserved, p.supplierId, p.active, p.featured, p.tags, p.createdAt, p.updatedAt);
 }
-template <class V> error_code tag_invoke(deserialize_tag, V& value, View& v) {
+static error_code take(ondemand::value value, View& v) {
   return read_fields<"page", "referrer", "seconds", "offset">(value, v.page, v.referrer, v.seconds, v.offset);
 }
-template <class V> error_code tag_invoke(deserialize_tag, V& value, Login& l) {
+static error_code take(ondemand::value value, Login& l) {
   return read_fields<"method", "remember">(value, l.method, l.remember);
 }
-template <class V> error_code tag_invoke(deserialize_tag, V& value, Purchase& p) {
+static error_code take(ondemand::value value, Purchase& p) {
   return read_fields<"orderId", "amount", "skus">(value, p.orderId, p.amount, p.skus);
 }
-template <class V> error_code tag_invoke(deserialize_tag, V& value, Action& action) {
+static error_code take(ondemand::value value, Action& action) {
   ondemand::json_type type;
   SIMDJSON_TRY(value.type().get(type));
   if (type == ondemand::json_type::string) {
@@ -135,21 +147,40 @@ template <class V> error_code tag_invoke(deserialize_tag, V& value, Action& acti
     SIMDJSON_TRY(member.value().get(content));
     if (count++ > 0) return INCORRECT_TYPE;
     error_code error;
-    if (kind == "view") error = content.get(action.emplace<View>());
-    else if (kind == "login") error = content.get(action.emplace<Login>());
-    else if (kind == "purchase") error = content.get(action.emplace<Purchase>());
-    else if (kind == "comment") error = content.get(action.emplace<Comment>().text);
+    if (kind == "view") error = take(content, action.emplace<View>());
+    else if (kind == "login") error = take(content, action.emplace<Login>());
+    else if (kind == "purchase") error = take(content, action.emplace<Purchase>());
+    else if (kind == "comment") error = take(content, action.emplace<Comment>().text);
     else return INCORRECT_TYPE;
     if (error) return error;
   }
   return count == 1 ? SUCCESS : INCORRECT_TYPE;
 }
-template <class V> error_code tag_invoke(deserialize_tag, V& value, Event& e) {
+static error_code take(ondemand::value value, Event& e) {
   return read_fields<"id", "time", "user", "session", "action">(value, e.id, e.time, e.user, e.session, e.action);
 }
-}  // namespace simdjson
+template <class T> static error_code take(ondemand::value value, std::optional<T>& field) {
+  bool null;
+  SIMDJSON_TRY(value.is_null().get(null));
+  if (!null) return take(value, field.emplace());
+  field.reset();
+  return SUCCESS;
+}
+template <class Array, class T> static error_code take_all(Array array, std::vector<T>& values) {
+  for (auto item : array) {
+    ondemand::value value;
+    SIMDJSON_TRY(item.get(value));
+    SIMDJSON_TRY(take(value, values.emplace_back()));
+  }
+  return SUCCESS;
+}
+template <class T> static error_code take(ondemand::value value, std::vector<T>& values) {
+  ondemand::array array;
+  SIMDJSON_TRY(value.get_array().get(array));
+  return take_all(array, values);
+}
 template <class T> static void fill(ondemand::document& document, std::vector<T>& values) {
-  if (auto error = document.get(values)) throw simdjson_error(error);
+  if (auto error = take_all(document.get_array().value(), values)) throw simdjson_error(error);
 }
 
 using Builder = builder::string_builder;
@@ -163,13 +194,14 @@ template <class Items, class Put> static void list(Builder& out, const Items& it
   }
   out.end_array();
 }
+// `append_key_value` takes its argument by value, so a string is given as a view.
 static void put(Builder& out, const Record& record) {
   out.start_object();
   out.append_key_value<"id">(record.id);
   out.append_comma();
-  out.append_key_value<"name">(record.name);
+  out.append_key_value<"name">(std::string_view(record.name));
   out.append_comma();
-  if (record.email) out.append_key_value<"email">(*record.email); else out.append_raw("\"email\":null");
+  if (record.email) out.append_key_value<"email">(std::string_view(*record.email)); else out.append_raw("\"email\":null");
   out.append_comma();
   out.append_key_value<"active">(record.active);
   out.append_comma();
@@ -183,15 +215,15 @@ static void put(Builder& out, const std::vector<Record>& records) {
 }
 static void put(Builder& out, const Canada& canada) {
   out.start_object();
-  out.append_key_value<"type">(canada.type);
+  out.append_key_value<"type">(std::string_view(canada.type));
   out.append_raw(",\"features\":");
   list(out, canada.features, [&](const Feature& feature) {
     out.start_object();
-    out.append_key_value<"type">(feature.type);
+    out.append_key_value<"type">(std::string_view(feature.type));
     out.append_raw(",\"properties\":{");
-    out.append_key_value<"name">(feature.properties.name);
+    out.append_key_value<"name">(std::string_view(feature.properties.name));
     out.append_raw("},\"geometry\":{");
-    out.append_key_value<"type">(feature.geometry.type);
+    out.append_key_value<"type">(std::string_view(feature.geometry.type));
     out.append_raw(",\"coordinates\":");
     list(out, feature.geometry.coordinates, [&](const Ring& ring) {
       list(out, ring, [&](const std::array<double, 2>& point) {

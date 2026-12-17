@@ -260,7 +260,8 @@ def unusual(rng, members):
 
 
 def phrase(rng, low, high):
-    """Words of `low` to `high` characters together; a few have an accent, and one phrase in ten has escapes."""
+    """Words, the last added when at least 9 characters are missing to a length drawn from `low` to `high`, so the phrase may be a little shorter
+    or longer. A few words have an accent, and one phrase in ten ends with a piece that has escapes, which is not counted."""
     text, size = rng.choice(WORDS).capitalize(), rng.randint(low, high)
     while len(text) + 8 < size:
         text += " " + rng.choice(FRENCH if rng.random() < 0.1 else WORDS)
@@ -390,7 +391,7 @@ def action(rng):
 def events(rng):
     """Events of five kinds."""
     return array(lambda: compact(unusual(rng, {
-        "id": rng.randrange(10**17, 10**19),
+        "id": rng.randrange(10**15, 2**53),
         "time": moment(rng),
         "user": f"{rng.choice(FIRST)} {rng.choice(LAST)}",
         "session": f"{rng.getrandbits(128):032x}",

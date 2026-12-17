@@ -51,18 +51,18 @@ static void fill(yyjson_val* value, int64_t& number) {
 template <class T> static void fill(yyjson_val* value, std::vector<T>& values);
 
 // The fields of an object. The iterator is what yyjson recommends for names whose order is known: it begins to search after
-// the one found last, and finds them in any order.
+// the one found last, and finds them in any order. The length of a name is known from its type, so nothing counts it again.
 struct Object {
   yyjson_obj_iter members;
   explicit Object(yyjson_val* value) {
     if (!yyjson_obj_iter_init(value, &members)) throw std::runtime_error("an object expected");
   }
-  template <class T> Object& operator()(const char* name, T& field) {
-    fill(yyjson_obj_iter_get(&members, name), field);
+  template <size_t N, class T> Object& operator()(const char (&name)[N], T& field) {
+    fill(yyjson_obj_iter_getn(&members, name, N - 1), field);
     return *this;
   }
-  template <class T> Object& operator()(const char* name, std::optional<T>& field) {
-    yyjson_val* value = yyjson_obj_iter_get(&members, name);
+  template <size_t N, class T> Object& operator()(const char (&name)[N], std::optional<T>& field) {
+    yyjson_val* value = yyjson_obj_iter_getn(&members, name, N - 1);
     if (value && !yyjson_is_null(value)) fill(value, field.emplace());
     return *this;
   }
@@ -159,37 +159,41 @@ static yyjson_mut_val* build(yyjson_mut_doc* doc, const Canada& canada) {
     yyjson_mut_val* rings = yyjson_mut_obj_add_arr(doc, geometry, "coordinates");
     for (auto& ring : feature.geometry.coordinates) {
       yyjson_mut_val* line = yyjson_mut_arr_add_arr(doc, rings);
-      for (auto& point : ring) {
-        yyjson_mut_val* pair = yyjson_mut_arr_add_arr(doc, line);
-        yyjson_mut_arr_add_real(doc, pair, point[0]);
-        yyjson_mut_arr_add_real(doc, pair, point[1]);
-      }
+      for (auto& point : ring) yyjson_mut_arr_append(line, yyjson_mut_arr_with_real(doc, point.data(), 2));
     }
   }
   return object;
 }
 
 static yyjson_mut_val* build(yyjson_mut_doc* doc, const std::string& text) { return string(doc, text); }
-static yyjson_mut_val* build(yyjson_mut_doc* doc, bool value) { return yyjson_mut_bool(doc, value); }
 static yyjson_mut_val* build(yyjson_mut_doc* doc, double value) { return yyjson_mut_real(doc, value); }
 static yyjson_mut_val* build(yyjson_mut_doc* doc, uint64_t value) { return yyjson_mut_uint(doc, value); }
-static yyjson_mut_val* build(yyjson_mut_doc* doc, int64_t value) { return yyjson_mut_sint(doc, value); }
 template <class T> static yyjson_mut_val* build(yyjson_mut_doc* doc, const std::vector<T>& values);
 
+// The fields of a new object, each added with the function of yyjson for its type, which makes name and value at once. They are
+// inlined, so that the compiler computes the length of the name and that it needs no escape.
 struct NewObject {
   yyjson_mut_doc* doc;
   yyjson_mut_val* object;
   explicit NewObject(yyjson_mut_doc* doc) : doc(doc), object(yyjson_mut_obj(doc)) {}
-  template <class T> NewObject& operator()(const char* name, const T& field) {
-    yyjson_mut_obj_add_val(doc, object, name, build(doc, field));
+  template <class T> [[gnu::always_inline]] NewObject& operator()(const char* name, const T& field) {
+    if constexpr (std::is_same_v<T, std::string>) yyjson_mut_obj_add_strn(doc, object, name, field.data(), field.size());
+    else if constexpr (std::is_same_v<T, bool>) yyjson_mut_obj_add_bool(doc, object, name, field);
+    else if constexpr (std::is_same_v<T, double>) yyjson_mut_obj_add_real(doc, object, name, field);
+    else if constexpr (std::is_same_v<T, uint64_t>) yyjson_mut_obj_add_uint(doc, object, name, field);
+    else if constexpr (std::is_same_v<T, int64_t>) yyjson_mut_obj_add_sint(doc, object, name, field);
+    else yyjson_mut_obj_add_val(doc, object, name, build(doc, field));
     return *this;
   }
-  template <class T> NewObject& operator()(const char* name, const std::optional<T>& field) {
-    yyjson_mut_obj_add_val(doc, object, name, field ? build(doc, *field) : yyjson_mut_null(doc));
+  template <class T> [[gnu::always_inline]] NewObject& operator()(const char* name, const std::optional<T>& field) {
+    if (field) return (*this)(name, *field);
+    yyjson_mut_obj_add_null(doc, object, name);
     return *this;
   }
   // A field that is left out when it is absent.
-  template <class T> NewObject& present(const char* name, const std::optional<T>& field) { return field ? (*this)(name, *field) : *this; }
+  template <class T> [[gnu::always_inline]] NewObject& present(const char* name, const std::optional<T>& field) {
+    return field ? (*this)(name, *field) : *this;
+  }
 };
 static yyjson_mut_val* build(yyjson_mut_doc* doc, const Address& a) {
   return NewObject(doc)("street", a.street)("city", a.city)("postcode", a.postcode).present("region", a.region)("country", a.country).object;
