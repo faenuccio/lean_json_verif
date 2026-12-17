@@ -60,55 +60,6 @@ and the text is refused. -/
 
 namespace Names
 
-theorem absent_complete {ks : Array String} {k : String} : ∀ {j : Nat} {h : j ≤ ks.size},
-    (∀ i (hi : i < j), ks[i] ≠ k) → absent ks k j h = true
-  | 0, _, _ => rfl
-  | j + 1, h, e => by
-    simp only [absent, Bool.and_eq_true, bne_iff_ne]
-    exact ⟨e j (Nat.lt_succ_self j), absent_complete fun i hi => e i (Nat.lt_succ_of_lt hi)⟩
-
-theorem distinctPairs_complete {ks : Array String} : ∀ {n : Nat} {h : n ≤ ks.size},
-    (∀ i j (hij : i < j) (hj : j < n), ks[i] ≠ ks[j]) → distinctPairs ks n h = true
-  | 0, _, _ => rfl
-  | n + 1, h, e => by
-    simp only [distinctPairs, Bool.and_eq_true]
-    exact ⟨absent_complete fun i hi => e i n hi (Nat.lt_succ_self n),
-      distinctPairs_complete fun i j hij hj => e i j hij (Nat.lt_succ_of_lt hj)⟩
-
-theorem distinctFrom_complete {ks : Array String} {i : Nat} {seen : Std.TreeSet String}
-    (h1 : ∀ j (_ : i ≤ j) (hj : j < ks.size), ks[j] ∉ seen)
-    (h2 : ∀ j k (_ : i ≤ j) (hjk : j < k) (hk : k < ks.size), ks[j] ≠ ks[k]) :
-    distinctFrom id ks i seen = true := by
-  fun_induction distinctFrom id ks i seen with
-  | case1 i seen h found seen' heq ih =>
-    obtain rfl : found = seen.contains (id ks[i]) := by
-      rw [← Std.TreeSet.containsThenInsert_fst (k := id ks[i]), heq]
-    obtain rfl : seen' = seen.insert (id ks[i]) := by
-      rw [← Std.TreeSet.containsThenInsert_snd (k := id ks[i]), heq]
-    rw [Bool.and_eq_true, Bool.not_eq_true']
-    constructor
-    · have := h1 i (Nat.le_refl i) h
-      rw [← Std.TreeSet.contains_iff_mem] at this
-      exact Bool.eq_false_iff.2 this
-    · refine ih (fun j hi hj => ?_) fun j k hi hjk hk => h2 j k (by omega) hjk hk
-      rw [Std.TreeSet.mem_insert]
-      have := h1 j (by omega) hj
-      have := h2 i j (Nat.le_refl i) hi hj
-      simp_all
-  | case2 => rfl
-
-theorem distinctKeys_iff {ks : Array String} : distinctKeys ks = true ↔ ks.toList.Nodup := by
-  refine ⟨distinctKeys_spec, fun h => ?_⟩
-  have h : ∀ i j (hij : i < j) (hj : j < ks.size), ks[i] ≠ ks[j] := by
-    rw [List.nodup_iff_pairwise_ne, List.pairwise_iff_getElem] at h
-    intro i j hij hj
-    exact h i j (by simpa using Nat.lt_trans hij hj) (by simpa using hj) hij
-  unfold distinctKeys
-  split
-  · exact distinctPairs_complete h
-  · rw [Bool.or_eq_true]
-    exact .inr (distinctFrom_complete (fun _ _ _ => by simp) fun j k _ => h j k)
-
 theorem ofKeys?_eq (ks : Array String) : (∃ n, ofKeys? ks = some n ∧ n.keys = ks ∧ ks.toList.Nodup) ∨
     (ofKeys? ks = none ∧ ¬ ks.toList.Nodup) := by
   unfold ofKeys?
@@ -145,22 +96,6 @@ theorem nodup_toList {ks : List String} : (ks.map String.toList).Nodup ↔ ks.No
   induction ks with
   | nil => simp
   | cons k ks ih => simp [ih, toList_inj]
-
-/-- One step of `selectMembers`. -/
-@[expose] def selectStep (last : Bool) :
-    Array String × Array Json × Std.TreeMap String Nat → String × Json →
-      Array String × Array Json × Std.TreeMap String Nat :=
-  fun (ks, vs, at_) (k, v) => match at_[k]? with
-    | none => (ks.push k, vs.push v, at_.insert k ks.size)
-    | some i => (ks, if last then vs.set! i v else vs, at_)
-
-theorem selectMembers_eq (last : Bool) (ks : Array String) (vs : Array Json) :
-    selectMembers last ks vs =
-      (((ks.toList.zip vs.toList).foldl (selectStep last) (#[], #[], {})).1,
-        ((ks.toList.zip vs.toList).foldl (selectStep last) (#[], #[], {})).2.1) := by
-  unfold selectMembers
-  rw [← Array.foldl_toList, Array.toList_zip]
-  rfl
 
 /-- The members read so far, in the order in which a search finds the one to be kept first. -/
 @[expose] def order (last : Bool) (l : List (String × Json)) : List (List Char × Value) :=

@@ -1,13 +1,14 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader` and P1; their results,
-and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1 and N1; their
+results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
 **In short.**
 
 * Numbers, the writer, the memory of small values and the rejection of texts are improved, the index has half the size (I1), texts in
-  pieces are read 2 to 19 times as fast (R1), and floats with 16 and more digits two to four times as fast (P1).
+  pieces are read 2 to 19 times as fast (R1), floats with 16 and more digits two to four times (P1), and objects with repeated names
+  1.2 to 4 times (N1).
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain.
 * What is left for data in memory is mostly allocation, not computation. No large idea is left.
 
@@ -40,7 +41,8 @@ This table has only what is still slow or large.
 | read typed, floats with exponents beyond ±250 | 0.4 to 1.0 µs each | | large integers; see [P1](#p1-floats-with-one-product-of-words-45) |
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
 | strings with escapes to a tree | 134 MB/s | 132 | byte by byte, checked and copied again (S1) |
-| an object with 80,000 different names, each twice | 101-120 ms | 27-50 | four search trees (N1) |
+| an object with 80,000 different names, each twice | 41 ms | 27-50 | a search tree of hash values |
+| tree of 40,000 records of 5 fields with `.reject` | 26 ms, by default 12 | | a search tree of strings for each object (N2) |
 | texts in pieces (`Reader`) | two to three times the time of `Doc.parse` | | the text is read twice |
 | `foldLines` by default | 37 to 41 MB/s | | one call for each byte; needs a function in Lean (L1) |
 | `fromJson?` from a tree, peak | 6.8 B/B (23 for empty strings) | 1.2 (2.7) | text, bytes and index (T1) |
@@ -293,6 +295,38 @@ not occur in the logic (`powerWord_fast` is marked `csimp`), since otherwise a u
 Open: exponents beyond ±250 (32,215 of the 197,370 numbers in exponents; 0.4 to 1.0 µs each) and coefficients from 2^64 on are read as before, with large
 integers. Beyond ±250 the last multiplication would no longer be exact near the ends of the range.
 
+### N1. Repeated names with one search tree
+
+For an object with a repeated name `mkObject` built a search tree of hash values, one of strings, a map from strings to places, and then
+checked the names of the result from the start. Now `selectMembers` is compiled as one map from hash values to places. At a hit the
+names are compared. If two different names have the same hash value, it is done again with the names themselves as keys, so it is
+never quadratic. The names of the result are distinct by a theorem and are not checked again.
+
+`Json.parse`, ms, the best of three rounds with 7 runs each (the last row 15), 8753321 against this change:
+
+| | before | after |
+|---|--:|--:|
+| 80,000 names, all twice: one after the other / each twice in a row | 121 / 71 | 41 / 39 |
+| 80,000 names, the first again: at the end / directly after it | 106 / 59 | 26 / 31 |
+| 80,000 names drawn from 40,000 | 36 | 21 |
+| 400 objects of 100 names, all twice | 24.4 | 9.6 |
+| records with one name twice, 5 / 15 / 20 / 50 different names | 39 / 42 / 60 / 72 | 31 / 30 / 27 / 26 |
+| names with one hash value: 65,536 and the first again / 32,768, all twice | 134 / 83 | 67 / 53 |
+| 80,000 names, all twice, then two with one hash value | 153 | 81 |
+| 80,000 different names / 65,536 with one hash value | 26.4 / 64.1 | 25.9 / 65.5 |
+| records without repetition, 5 / 15 / 20 / 50 names | 21.2 / 22.3 / 23.7 / 24.4 | 21.4 / 22.4 / 24.0 / 25.0 |
+
+The records are 40,000 / 14,000 / 10,000 / 4,000 objects with names that change from one to the next. The peak for the names twice is 98
+instead of 107 MB, for different names the same.
+Worse: records of different names take up to 2 % longer. Which ones differs between measurements: here those with 20 and 50 names, also in
+a second build with the code at other addresses; in the review those with 3 and 5 names, and none with 20 and 50. Objects of 17 names, two
+of them with one hash value, take 4 to 5 % longer. `Json.mkObj` gains less (40,000 names, all twice: 53 → 46 ms), as it still checks
+the names before and after. The compiled code grows by about 23 KB. With `.reject` the differences are
+below 2 %, no larger than between builds of the old version with the code at other addresses.
+
+The plain `mkObject` and `selectMembers` stay the definitions (`mkObject_fast` and `selectMembers_fast` are marked `csimp`), so
+proofs by computation cost the same as before. The proof is about 250 lines. `.reject` and `.keepAll` do not change.
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
@@ -327,19 +361,17 @@ ends at a character. **Could get worse:** nothing for a `String`. For `parseByte
 more at the peak; there it should stay as it is. **Measure:** `read` strings_plain, records, with a `String` as input, which the
 suite does not do yet. **Depends on:** nothing.
 
-### N1. Repeated names with one search tree
+### N2. `.reject` without a search tree for each object
 
-**Why.** For an object with a repeated name, `mkObject` (`Json.lean:138`) builds a tree of hash values up to the first repetition,
-a tree of strings up to it (`distinctKeys`, line 43), a map from strings to positions (`selectMembers`, line 119), and then checks
-the result from the start.
+**Why.** With `repeatedNames := .reject`, `repeatedName?` (`Doc.lean`) puts the names of every object into a search tree of strings,
+also for objects of five members. 40,000 records of 5 fields take 26 ms as a tree instead of 12, an object with 80,000 names 61 instead
+of 26.
 
-**Change.** One map from hash values to positions. At a hit compare the names: equal means repeated; different means a collision,
-and then today's way. The result is distinct because its hash values are, so it is not checked again.
-
-**Gain.** One pass with comparisons of numbers instead of four, two of them with strings: about 110 → 35 to 40 ms for 80,000
-names. **Proof.** Small to medium: an invariant of a fold, as in `Build.lean` for `selectMembers`. **Could get worse:** nothing
-without repetition. **Measure:** `names_twice`, `colliding_names`. **Depends on:** nothing. It is rare in real data, hence not
-among the first.
+**Tried.** Collect the names of an object, check them as `mkObject` does (pairs up to 16 names, hash values above), and look for the
+place only if there is a repetition. Records gained 8 to 18 %, since the names are still allocated as strings, and texts with a
+repetition took up to 2.4 times as long. Dropped. **Open:** to compare the names in the text, without strings, as far as they have
+no escapes.
+**Depends on:** nothing.
 
 ### P2. Each digit read once
 
@@ -381,13 +413,13 @@ must be decided for good, as it cannot be changed later.
 
 ## Order
 
-By gain for the effort; the first is being worked on. Each line is one pull request, with measurements before and after.
+By gain for the effort. Each line is one pull request, with measurements before and after.
 
 | | Idea | Gain | Proof | Code |
 |---|---|---|---|---|
-| **1** | N1 repeated names | 3 times, rare | small to medium | |
-| 2 | S2, then S1 strings | at most 14 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
-| 3 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
+| **1** | S2, then S1 strings | at most 14 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
+| 2 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
+| 3 | N2 `.reject` | about 2 times at most, with that option; the first trial did not pay | medium | |
 | 4 | canonical writing, maps | memory at the peak, rare | medium; small | |
 | 5 | O1, T1 | 10 %, or rare; O1 has the risk seen in M3 | medium | |
 

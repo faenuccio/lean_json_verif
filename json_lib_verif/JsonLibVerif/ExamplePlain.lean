@@ -1,5 +1,5 @@
 /-
-# Examples: deriving in a file without `module`, and what deriving refuses
+# Examples: deriving and computing in a file without `module`, and what deriving refuses
 
 A module cannot import this file, so it is a root of the library of its own in `lakefile.toml`.
 -/
@@ -37,6 +37,16 @@ private structure Hidden where
 #guard_msgs in #print axioms instFromJsonSpecPath
 /-- info: 'JsonLib.ExamplePlain.instFromJsonErrorsPath' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms instFromJsonErrorsPath
+
+/-! ## Objects in proofs by computation
+
+The kernel compares the names one by one; it does not go through the search tree of the compiled program. In a module the second
+proof, with a repeated name, fails, since not all functions of Lean's core library that it needs are exposed. -/
+
+set_option maxHeartbeats 200 in
+example : (Json.mkObj [("a", .null), ("b", .bool true)]).write = "{\"a\":null,\"b\":true}" := by decide +kernel
+set_option maxHeartbeats 200 in
+example : (Json.mkObj [("a", .null), ("b", .bool true), ("a", .str "x")]).write = "{\"a\":\"x\",\"b\":true}" := by decide +kernel
 
 /-! ## What deriving refuses
 

@@ -484,6 +484,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 | `Internal.Words` | powers, logarithms and products by machine words |
 | `Number` | `JsonNumber` and its conversions |
 | `Compare` | the order of `JsonNumber` |
+| `Names` | whether the names of an object are distinct, and which of the members with equal names are kept |
 | `Json` | the tree and `Json.parse` |
 | `Edit` | building and changing a tree: `mkObj`, `find?`, `set`, `erase`, `modify` |
 | `Literals` | number literals, coercions to `Json`, and `json%` |
