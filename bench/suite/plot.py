@@ -45,11 +45,13 @@ def speeds(directory):
 
 
 def ways_of_use(libraries):
-    """The names of our steps, and {way of use: {step: values}}. A step without a way reads into a tree."""
+    """The names of our steps, and {way of use: {step: values}}. A step without a way
+    reads into a tree; where only documents are measured (typed data), it is on their line."""
     names, ways = [], {}
+    plain = "tree" if any(library.endswith("-tree") for library in libraries) else "document"
     for library, values in libraries.items():
         if library.startswith("ours:"):
-            name, way = library.removeprefix("ours:"), "tree"
+            name, way = library.removeprefix("ours:"), plain
             for known in ("tree", "document"):
                 if name.endswith("-" + known):
                     name, way = name.removesuffix("-" + known), known

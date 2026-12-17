@@ -24,8 +24,8 @@ bench/bench.py run --name long-strings --points strings_plain twitter --tasks re
   --libraries 'ours:*' lean-core simdjson
 ```
 
-The time of a run grows with the number of libraries, and every step of ours counts as one for each of its modes. To compare the first and
-the last step with the other libraries, which takes about an hour:
+The time of a run grows with the number of libraries, and every step of ours counts as one for each of its modes. To compare the library
+before the performance stage and after it with the other libraries, which takes about an hour:
 
 ```sh
 bench/bench.py run --name then-and-now \
