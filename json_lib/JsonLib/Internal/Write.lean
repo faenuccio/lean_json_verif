@@ -3,11 +3,15 @@
 
 Everything is appended to one string. `writeFrom` goes through the tree with a stack of the open arrays and
 objects, so nesting is limited by memory only. The whitespace between the parts is a parameter (`Space`).
+
+Several functions have a faster version, which the compiled program runs (`pushFixedFast`, `pushNatFast`, `writeValueFast`, …). A
+`csimp` theorem proves each equal to the plain one, and all other theorems are about the plain ones.
 -/
 module
 
 public import JsonLib.Internal.Digits
 public import JsonLib.Types
+import all Init.Data.Repr
 
 @[expose] public section
 
@@ -82,6 +86,151 @@ def pushFixed (out : String) (c f : Nat) : String :=
     let s := decimalDigits (c % p)
     pushMany '0' (f - s.utf8ByteSize) ((out ++ decimalDigits (c / p)).push '.') ++ s
 
+/-! The compiled program pushes the digits of a machine word straight into the output: `Nat.repr` makes a string for them, which is
+appended and dropped. -/
+
+@[inline] def digitOf (u : UInt64) : Char := .ofUInt8 (48 + u.toUInt8)
+
+theorem digitOf_eq {u : UInt64} (h : u.toNat < 10) : digitOf u = u.toNat.digitChar := by
+  have : ∀ n < 10, digitOf (.ofNat n) = n.digitChar := by decide +kernel
+  simpa using this _ h
+
+/-- Append the digits of `u`. -/
+def pushWord (out : String) (u : UInt64) : String :=
+  if u < 10 then out.push (digitOf u) else (pushWord out (u / 10)).push (digitOf (u % 10))
+termination_by u.toNat
+decreasing_by
+  rename_i h
+  rw [UInt64.lt_iff_toNat_lt] at h
+  rw [UInt64.toNat_div]
+  exact Nat.div_lt_self (by simp at h; omega) (by decide)
+
+/-- Append `u · 10^(-f)`, with `f` digits after the point. -/
+def pushPoint (out : String) (u : UInt64) : (f : Nat) → String
+  | 0 => (pushWord out u).push '.'
+  | f + 1 => (pushPoint out (u / 10) f).push (digitOf (u % 10))
+
+theorem pushWord_toList (out : String) (u : UInt64) : (pushWord out u).toList = out.toList ++ Nat.toDigits 10 u.toNat := by
+  fun_induction pushWord out u with
+  | case1 u h =>
+    have h : u.toNat < 10 := by simpa [UInt64.lt_iff_toNat_lt] using h
+    rw [String.toList_push, digitOf_eq h, Nat.toDigits_of_lt_base h]
+  | case2 u h ih =>
+    have h : ¬ u.toNat < 10 := by simpa [UInt64.lt_iff_toNat_lt] using h
+    have hm : (u % 10).toNat < 10 := by rw [UInt64.toNat_mod]; exact Nat.mod_lt _ (by decide)
+    rw [String.toList_push, ih, digitOf_eq hm, Nat.toDigits_of_base_le (by decide) (by omega : 10 ≤ u.toNat), List.append_assoc]
+    rfl
+
+/-- `pushWord`, but from 16 digits on by `Nat.repr`, which needs less time for each digit. -/
+def pushInteger (out : String) (u : UInt64) : String :=
+  if u < 1000000000000000 then pushWord out u else out ++ u.toNat.repr
+
+theorem pushInteger_eq (out : String) (u : UInt64) : pushInteger out u = pushWord out u := by
+  unfold pushInteger
+  split
+  · rfl
+  · rw [← String.toList_inj, pushWord_toList, String.toList_append, Nat.toList_repr]
+
+/-- The last `f` digits of `n`. -/
+def lastDigits (n : Nat) : (f : Nat) → List Char
+  | 0 => []
+  | f + 1 => lastDigits (n / 10) f ++ [(n % 10).digitChar]
+
+theorem pushPoint_toList (out : String) : ∀ (f : Nat) (u : UInt64), (pushPoint out u f).toList =
+    out.toList ++ Nat.toDigits 10 (u.toNat / 10 ^ f) ++ '.' :: lastDigits u.toNat f
+  | 0, u => by simp [pushPoint, pushWord_toList, lastDigits]
+  | f + 1, u => by
+    have hm : (u % 10).toNat < 10 := by rw [UInt64.toNat_mod]; exact Nat.mod_lt _ (by decide)
+    have e : (u / 10).toNat = u.toNat / 10 := by rw [UInt64.toNat_div]; rfl
+    rw [pushPoint, String.toList_push, pushPoint_toList out f, digitOf_eq hm, e, Nat.div_div_eq_div_mul, lastDigits,
+      Nat.pow_succ, Nat.mul_comm 10]
+    simp [UInt64.toNat_mod]
+
+theorem lastDigits_zero : ∀ f, lastDigits 0 f = List.replicate f '0'
+  | 0 => rfl
+  | f + 1 => by rw [lastDigits, Nat.zero_div, lastDigits_zero f, List.replicate_succ', Nat.zero_mod,
+    show Nat.digitChar 0 = '0' by decide +kernel]
+
+theorem lastDigits_eq : ∀ {f n : Nat}, 0 < f → n < 10 ^ f →
+    lastDigits n f = List.replicate (f - (Nat.toDigits 10 n).length) '0' ++ Nat.toDigits 10 n
+  | f + 1, n, _, h => by
+    rw [lastDigits]
+    by_cases hn : n < 10
+    · rw [Nat.div_eq_of_lt hn, lastDigits_zero, Nat.toDigits_of_lt_base hn, Nat.mod_eq_of_lt hn]; simp
+    · have hf : 0 < f := Nat.pos_of_ne_zero fun h0 => by subst h0; omega
+      rw [lastDigits_eq hf (Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm, ← Nat.pow_succ])),
+        Nat.toDigits_of_base_le (by decide) (by omega : 10 ≤ n)]
+      simp
+
+theorem lastDigits_mod : ∀ (f n : Nat), lastDigits (n % 10 ^ f) f = lastDigits n f
+  | 0, _ => rfl
+  | f + 1, n => by
+    rw [lastDigits, lastDigits, Nat.pow_succ, Nat.mul_comm, Nat.mod_mul_right_div_self, lastDigits_mod f,
+      Nat.mod_mul_right_mod]
+
+theorem pushMany_list (c : Char) : ∀ (n : Nat) (out : String), (pushMany c n out).toList = out.toList ++ List.replicate n c
+  | 0, out => by simp [pushMany]
+  | n + 1, out => by rw [pushMany, pushMany_list c n]; simp [List.replicate_succ]
+
+theorem repr_size (n : Nat) : n.repr.utf8ByteSize = (Nat.toDigits 10 n).length := by
+  have : ∀ l : List Char, (∀ c ∈ l, c.isDigit) → (String.ofList l).utf8ByteSize = l.length := by
+    intro l
+    induction l with
+    | nil => intro _; rfl
+    | cons c l ih =>
+      intro h
+      have hc : c.utf8Size = 1 := by
+        have := h c (by simp)
+        simp only [Char.isDigit, Bool.and_eq_true, decide_eq_true_eq] at this
+        have h2 : c.val ≤ 0x7f := UInt32.le_trans this.2 (by decide)
+        simp [Char.utf8Size, h2]
+      rw [String.ofList_cons, String.utf8ByteSize_append, String.utf8ByteSize_singleton, hc, ih fun c h' => h c (by simp [h'])]
+      simp; omega
+  rw [Nat.repr_eq_ofList_toDigits]
+  exact this _ fun c h => Nat.isDigit_of_mem_toDigits (by decide) (by decide) h
+
+/-- Append the digits of `n`. -/
+@[inline] def pushDigits (out : String) (n : Nat) : String :=
+  if n ≤ 0x7FFFFFFFFFFFFFFF then pushInteger out n.toUInt64 else out ++ decimalDigits n
+
+theorem toNat_word {n : Nat} (h : n ≤ 0x7FFFFFFFFFFFFFFF) : n.toUInt64.toNat = n := by
+  show (UInt64.ofNat n).toNat = n
+  rw [UInt64.toNat_ofNat']; omega
+
+theorem decimalDigits_word {n : Nat} (h : n ≤ 0x7FFFFFFFFFFFFFFF) : decimalDigits n = n.repr :=
+  ite_eq_left (isWord_iff.2 (by omega))
+
+theorem pushDigits_eq (out : String) (n : Nat) : pushDigits out n = out ++ decimalDigits n := by
+  unfold pushDigits
+  split
+  · next h => rw [pushInteger_eq, ← String.toList_inj, pushWord_toList, toNat_word h, decimalDigits_word h, String.toList_append, Nat.toList_repr]
+  · rfl
+
+/-- `pushFixed` in the compiled program. -/
+def pushFixedFast (out : String) (c f : Nat) : String :=
+  if f = 0 then pushDigits out c
+  else if c ≤ 0x7FFFFFFFFFFFFFFF then pushPoint out c.toUInt64 f
+  else
+    let p := pow10 f
+    let s := decimalDigits (c % p)
+    pushMany '0' (f - s.utf8ByteSize) ((out ++ decimalDigits (c / p)).push '.') ++ s
+
+@[csimp] theorem pushFixed_fast : @pushFixed = @pushFixedFast := by
+  funext out c f
+  unfold pushFixed pushFixedFast
+  split
+  · rw [pushDigits_eq]
+  · next hf =>
+    split
+    · next h =>
+      have h1 : c / 10 ^ f ≤ c := Nat.div_le_self _ _
+      have h2 : c % 10 ^ f ≤ c := Nat.mod_le _ _
+      rw [← String.toList_inj, pushPoint_toList, toNat_word h, ← lastDigits_mod,
+        lastDigits_eq (Nat.pos_of_ne_zero hf) (Nat.mod_lt _ (Nat.pow_pos (by decide)))]
+      simp only [pow10_eq, decimalDigits_word (Nat.le_trans h1 h), decimalDigits_word (Nat.le_trans h2 h), String.toList_append,
+        pushMany_list, String.toList_push, Nat.toList_repr, repr_size, List.append_assoc, List.cons_append, List.nil_append]
+    · rfl
+
 /-- `c · 10^x` with one digit before the point: `d.ddde±y`. -/
 def pushScientific (out : String) (c : Nat) (x : Int) : String :=
   let k := (decimalDigits c).utf8ByteSize - 1
@@ -103,6 +252,112 @@ def pushNumber (out : String) (n : @& JsonNumber) (js : Bool := false) : String 
     else pushScientific out n.coeff n.exp
   else if isTiny n.coeff n.exp.natAbs then pushScientific out n.coeff n.exp
   else pushFixed out n.coeff n.exp.natAbs
+
+/-- `pushNumber` in the compiled program. -/
+def pushNumberFast (out : String) (n : @& JsonNumber) (js : Bool := false) : String :=
+  let out := if n.neg then out.push '-' else out
+  if 0 ≤ n.exp then
+    if n.exp ≤ 20 ∧ (js = false ∨ (decimalDigits n.coeff).utf8ByteSize + n.exp.toNat ≤ 21) then
+      pushMany '0' n.exp.toNat (pushDigits out n.coeff)
+    else pushScientific out n.coeff n.exp
+  else if isTiny n.coeff n.exp.natAbs then pushScientific out n.coeff n.exp
+  else pushFixed out n.coeff n.exp.natAbs
+
+@[csimp] theorem pushNumber_fast : @pushNumber = @pushNumberFast := by
+  funext out n js
+  simp only [pushNumber, pushNumberFast, pushDigits_eq]
+
+/-! An integer is written without its `JsonNumber`, for which zeros at the end would be removed and then written again. -/
+
+theorem toDigits_zeros {c : Nat} (hc : c ≠ 0) : ∀ k, Nat.toDigits 10 (c * 10 ^ k) = Nat.toDigits 10 c ++ List.replicate k '0'
+  | 0 => by simp
+  | k + 1 => by
+    have : 0 < c * 10 ^ k := Nat.mul_pos (Nat.pos_of_ne_zero hc) (Nat.pow_pos (by decide))
+    rw [Nat.pow_succ, ← Nat.mul_assoc, Nat.toDigits_of_base_le (by decide) (by omega), Nat.mul_div_cancel _ (by decide),
+      Nat.mul_mod_left, toDigits_zeros hc k, List.replicate_succ', List.append_assoc, show Nat.digitChar 0 = '0' by decide +kernel]
+
+theorem pushNumber_stripOne (out : String) (neg : Bool) (c : Nat) (x : Int) (h : c ≠ 0) (e : Nat) (hx : x = e)
+    (hw : c * 10 ^ e < 2 ^ 64) : (pushNumber out (JsonNumber.stripOne neg c x h)).toList =
+      (if neg then out.push '-' else out).toList ++ Nat.toDigits 10 (c * 10 ^ e) := by
+  fun_induction JsonNumber.stripOne neg c x h generalizing e with
+  | case1 c x h h' =>
+    subst hx
+    have he : e ≤ 20 := by
+      refine Nat.le_of_not_lt fun h20 => ?_
+      have h1 : 10 ^ 21 ≤ 10 ^ e := Nat.pow_le_pow_right (by decide) h20
+      have h2 : 10 ^ e ≤ c * 10 ^ e := Nat.le_mul_of_pos_left _ (Nat.pos_of_ne_zero h)
+      omega
+    have hc : c ≤ c * 10 ^ e := Nat.le_mul_of_pos_right _ (Nat.pow_pos (by decide))
+    have hc : isWord c = true := isWord_iff.2 (by omega)
+    simp only [pushNumber, toDigits_zeros h, Int.natCast_nonneg, ite_true, Int.toNat_natCast]
+    rw [ite_eq_left ⟨by omega, .inl trivial⟩, pushMany_list, String.toList_append, decimalDigits, ite_eq_left hc, Nat.toList_repr,
+      List.append_assoc]
+  | case2 c x h h' ih =>
+    have hd : c / 10 * 10 = c := by omega
+    have he : c / 10 * 10 ^ (e + 1) = c * 10 ^ e := by rw [Nat.pow_succ, Nat.mul_comm (10 ^ e), ← Nat.mul_assoc, hd]
+    rw [ih (e + 1) (by omega) (by rw [he]; exact hw), he]
+
+theorem pushNumber_make (out : String) (neg : Bool) (u : UInt64) : pushNumber out (.make neg u.toNat 0) =
+    pushWord (if neg && u.toNat ≠ 0 then out.push '-' else out) u := by
+  have hu := u.toNat_lt
+  rw [← String.toList_inj, pushWord_toList]
+  by_cases h0 : u.toNat = 0
+  · rw [h0]; simp [JsonNumber.make, JsonNumber.makeSlow, JsonNumber.zero, pushNumber, decimalDigits, isWord, pushMany]
+  · have e := pushNumber_stripOne out neg u.toNat 0 h0 0 rfl (by omega)
+    rw [Nat.pow_zero, Nat.mul_one] at e
+    have : JsonNumber.make neg u.toNat 0 = JsonNumber.stripOne neg u.toNat 0 h0 := by
+      rw [JsonNumber.make]
+      split
+      · next h => rw [JsonNumber.stripOne, dite_eq_left h]
+      · rw [JsonNumber.makeSlow, dite_eq_right h0, ite_eq_left (isWord_iff.2 (by omega))]
+    rw [this, e]; simp [h0]
+
+def pushNat (out : String) (n : Nat) : String := pushNumber out (.ofNat n)
+/-- `pushNat` in the compiled program. -/
+def pushNatFast (out : String) (n : Nat) : String :=
+  if n ≤ 0x7FFFFFFFFFFFFFFF then pushInteger out n.toUInt64 else pushNumber out (.ofNat n)
+@[csimp] theorem pushNat_fast : @pushNat = @pushNatFast := by
+  funext out n
+  unfold pushNat pushNatFast
+  split
+  · next h =>
+    have e := pushNumber_make out false n.toUInt64
+    rw [toNat_word h] at e
+    rw [JsonNumber.ofNat_fast, JsonNumber.ofNatFast, e, pushInteger_eq]; simp
+  · rfl
+
+def pushInt (out : String) (i : Int) : String := pushNumber out (.ofInt i)
+/-- `pushInt` in the compiled program. -/
+def pushIntFast (out : String) (i : Int) : String :=
+  let n := i.natAbs
+  if n ≤ 0x7FFFFFFFFFFFFFFF then pushInteger (if i < 0 then out.push '-' else out) n.toUInt64 else pushNumber out (.ofInt i)
+@[csimp] theorem pushInt_fast : @pushInt = @pushIntFast := by
+  funext out i
+  simp only [pushInt, pushIntFast]
+  split
+  · next h =>
+    have e := pushNumber_make out (decide (i < 0)) i.natAbs.toUInt64
+    rw [toNat_word h] at e
+    rw [JsonNumber.ofInt, e, pushInteger_eq]
+    congr 1
+    by_cases hi : i < 0
+    · simp [hi, show i ≠ 0 by omega]
+    · simp [hi]
+  · rfl
+
+def pushInt64 (out : String) (n : Int64) : String := pushNumber out (.ofInt64 n)
+/-- `pushInt64` in the compiled program. -/
+def pushInt64Fast (out : String) (n : Int64) : String := pushInteger (if n < 0 then out.push '-' else out) (magnitude n)
+@[csimp] theorem pushInt64_fast : @pushInt64 = @pushInt64Fast := by
+  funext out n
+  simp only [pushInt64, pushInt64Fast]
+  rw [JsonNumber.ofInt64_fast, JsonNumber.ofInt64Fast, pushNumber_make, pushInteger_eq]
+  congr 1
+  by_cases h : n < 0
+  · have : (magnitude n).toNat ≠ 0 := by
+      rw [magnitude_toNat]; rw [Int64.lt_iff_toInt_lt, Int64.toInt_zero] at h; omega
+    simp [h, this]
+  · simp [h]
 
 /-! ## Arrays and objects -/
 
