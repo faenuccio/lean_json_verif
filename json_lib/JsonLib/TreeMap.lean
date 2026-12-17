@@ -32,21 +32,33 @@ repeated names decides between this value and an earlier one. -/
   | .ok x => .ok (m.insert k x)
   | .error e => .error e
 
-/-- Append the members from `i` on and the closing brace. -/
-@[specialize] def appendMembers {α : Type} [ToJson α] (xs : @& Array (String × α)) (i : Nat) (out : String) : String :=
-  if h : i < xs.size then appendMembers xs (i + 1) (ToJson.append xs[i].2 (appendHead true xs[i].1 i out))
-  else out.push '}'
-termination_by xs.size - i
+/-- Append the members and the closing brace. What goes from one member to the next is the text, and whether it has no member
+yet. -/
+@[specialize] def appendMap {α : Type} [ToJson α] (m : @& Std.TreeMap String α) (out : String) : String :=
+  (m.foldl (fun (first, out) k x =>
+    (false, ToJson.append x ((pushString false (if first then out else out.push ',') k).push ':'))) (true, out)).2.push '}'
 
-theorem appendMembers_eq {α : Type} [ToJson α] {xs : Array (String × α)} {i : Nat} {out : String} :
-    appendMembers xs i out = appendRest true (xs.map (·.1)) (xs.map fun x => toJson x.2) i out := by
-  fun_induction appendMembers xs i out with
-  | case1 i out h ih =>
-    refine Eq.trans ih ?_
-    rw [appendRest_step (i := i) (by simpa using h) (.inr (by simpa using h)), ToJson.append_eq, Array.getElem_map]
-    congr 3
-    simp [h]
-  | case2 i out h => rw [appendRest_end (by simpa using h)]; rfl
+theorem appendMap_eq {α : Type} [ToJson α] {m : Std.TreeMap String α} {out : String} :
+    appendMap m out = appendRest true (m.toArray.map (·.1)) (m.toArray.map fun x => toJson x.2) 0 out := by
+  rw [appendMap, Std.TreeMap.foldl_eq_foldl_toArray, ← Array.foldl_toList]
+  generalize m.toArray = xs
+  have go : ∀ (k i : Nat) (out : String), xs.size - i ≤ k →
+      ((xs.toList.drop i).foldl (fun (s : Bool × String) x =>
+        (false, ToJson.append x.2 ((pushString false (if s.1 then s.2 else s.2.push ',') x.1).push ':')))
+        (decide (i = 0), out)).2.push '}' = appendRest true (xs.map (·.1)) (xs.map fun x => toJson x.2) i out := by
+    intro k
+    induction k with
+    | zero =>
+      intro i out h
+      rw [List.drop_eq_nil_of_le (by simp; omega), appendRest_end (by simp; omega)]; rfl
+    | succ k ih =>
+      intro i out h
+      by_cases hi : i < xs.size
+      · rw [appendRest_step (i := i) (by simpa using hi) (.inr (by simpa using hi)), ← ih (i + 1) _ (by omega),
+          List.drop_eq_getElem_cons (by simpa using hi), List.foldl_cons]
+        simp [appendHead, ToJson.append_eq, hi]
+      · rw [List.drop_eq_nil_of_le (by simp; omega), appendRest_end (by simp; omega)]; rfl
+  exact go _ 0 out (Nat.le_refl _)
 
 end Internal
 
@@ -64,7 +76,7 @@ instance {α : Type} [ToJson α] : ToJson (Std.TreeMap String α) where
     .obj ⟨m.toArray.map (·.1), by
       rw [Std.TreeMap.map_fst_toArray_eq_keysArray, ← Std.TreeMap.toArray_keys]; exact Std.TreeMap.nodup_keys⟩
       (m.toArray.map fun x => toJson x.2)
-  append m out := Internal.appendMembers m.toArray 0 (out.push '{')
-  append_eq _ _ := Internal.appendMembers_eq
+  append m out := Internal.appendMap m (out.push '{')
+  append_eq _ _ := Internal.appendMap_eq
 
 end JsonLib

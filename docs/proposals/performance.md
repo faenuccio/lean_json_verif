@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, W4 and W5; their
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, W4, W5 and C1; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -11,6 +11,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   1.2 to 4 times (N1), texts that are mostly long ASCII strings up to 2 times (S2), and integers of 19 to 54 digits 1.3 to 2 times (#49).
   Long strings are written up to 12 times as fast (W4), those of more than 96 bytes with few escapes 1.3 to 3.5 times (W5; very long ones more).
   The end of a string is found up to 5 times as fast (S3), so texts with long strings are read 1.1 to 1.9 times as fast.
+  Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.85 of the time.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for data in memory is mostly allocation, not computation. No large idea is left.
@@ -543,6 +544,45 @@ The speed against fafd05a, with one loop (32 lines), and with eight digits at a 
 
 The other files did not change. This is less than two builds of the same code can differ by, for a proof of perhaps 150 lines or more.
 
+### C1. Canonical texts and maps without a copy
+
+**Canonical writing.** `writeCanonical` made a second tree with sorted members, and then wrote it. The definition still does. The compiled
+program now goes over the tree once: for each object it looks whether the names are in order, and if not, sorts an array of positions. What is
+nested deeper than 100 levels is still written by way of a second tree, so no more stack is needed. If a number is not allowed, it
+gives up and the definition finds the error.
+
+`Json.writeCanonical_fast`, marked `csimp`, says that the text, or the error, is the same. The proof has about 390 lines, much
+more than expected: a text is written only if all numbers are allowed, writing in the order of the names gives the same as sorting first, and names
+that ascend step by step are in order.
+
+**Maps.** `TreeMap` was copied into an array; now a fold goes over it. The proof has 25 lines.
+
+Time in ms and peak in B/B of the output, f383cf1 against this change. The large files are the usual ones several times in one array:
+
+| | time | times | peak |
+|---|--:|--:|--:|
+| records | 22.9 → 16.5 | 0.72 | 7.3 → 4.2 |
+| citm_catalog, 5 times | 30.6 → 16.8 | 0.55 | 8.4 → 4.2 |
+| github_events, 100 times | 18.8 → 12.9 | 0.69 | 4.7 → 3.5 |
+| twitter, 16 times | 36.9 → 26.4 | 0.72 | 3.1 → 2.8 |
+| small_containers | 101.7 → 66.8 | 0.66 | 8.4 → 3.2 |
+| records of 6 / 12 / 30 fields in no order | 36.8 / 34.2 / 33.4 → 29.2 / 27.6 / 27.9 | 0.79 / 0.81 / 0.83 | |
+| objects of one member | 71.8 → 42.7 | 0.60 | 11.8 → 3.9 |
+| arrays, 100 deep | 51.1 → 12.6 | 0.25 | 18.9 → 3.2 |
+| one object, 100,000 names in order | 36.3 → 21.0 | 0.58 | 6.1 → 1.5 |
+| the same in no order | 66.9 → 60.3 | 0.90 | 6.1 → 3.0 |
+| map of 100,000 numbers | 2.46 → 1.81 | 0.74 | 13.3 → 8.3 |
+| map of 100,000 strings | 3.16 → 2.20 | 0.70 | 9.2 → 5.5 |
+| 50,000 maps of 3 numbers | 3.65 → 2.34 | 0.64 | 8.8 → 8.8 |
+
+Texts that are mostly one kind of string or long numbers take the same time. Worse: if there is an error, the work up to it is done twice, so it
+takes up to twice as long. Many small objects deeper than 100 levels take 1.07 times as long. gsoc-2018 has a peak of 4.1 instead of 2.7, and
+twitter as a single file 27 instead of 18, though 16 of them need less than before. A map of 20,000 arrays with
+40 numbers each took 1.05 to 1.3 times as long in most builds, but 0.92 to 1.05 with all loops at addresses that are multiples of 64.
+
+Tried and left out: a sorted copy of each object, without positions (`sortedObject` for one object at a time). Objects in no order then gain only
+0 to 15 % time, and one of 100,000 names needs more memory than before.
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
@@ -603,13 +643,8 @@ faster (W1). Writing the index together with the text would save the indexing, a
 the proof, inside the library, that this is the index of that text. A second reader for trees would double the class `FromJson`
 and its laws. **I would leave it** if typed reading from trees stays rare.
 
-### Small ones, when their turn comes
+### A small one, when its turn comes
 
-* *Maps*: `TreeMap` is copied into an array before it is written (`TreeMap.lean:67`); a fold over the map avoids it. Peak 4.4 →
-  about 3. Small proof.
-* *Canonical writing* makes a second tree with lists (`Canonical.lean:46`, 90). An array of positions sorted for each object,
-  written directly, saves the tree: peak 5.1 → 2 to 3, 16.5 for tiny objects. Medium proof. If the names are sorted already,
-  nothing needs sorting: one pass to see this.
 * *Cache for small documents*: below 64 entries (1 KB) no names are shared. A program that reads many small documents could keep
   one cache for all; that is a change of the interface, so a question for later.
 
@@ -626,10 +661,9 @@ By gain for the effort. Each line is one pull request, with measurements before 
 | | Idea | Gain | Proof | Code |
 |---|---|---|---|---|
 | **1** | N2 `.reject` without a search tree for each object | about 2 times at most, with that option; the first trial did not pay | medium | |
-| 2 | canonical writing, maps | memory at the peak, rare | medium; small | |
-| 3 | O1 names of the object before | 10 to 15 % on records; has the risk seen in M3 | medium | |
-| 4 | T1 typed data from a tree | memory at the peak, rare | medium | |
-| 5 | S1 escapes | 1.2 times for long texts with few escapes, else nothing | medium | tried |
+| 2 | O1 names of the object before | 10 to 15 % on records; has the risk seen in M3 | medium | |
+| 3 | T1 typed data from a tree | memory at the peak, rare | medium | |
+| 4 | S1 escapes | 1.2 times for long texts with few escapes, else nothing | medium | tried |
 
 The question now is whether users need more speed at all; everything here is small, rare or expensive.
 
