@@ -196,25 +196,6 @@ theorem digits64_short (h : Piece a i j cs) (hc : ∀ c ∈ cs, IsDigit c ∨ c 
   have e := digits64_eq cs (acc := 0) h hc (by simp only [UInt64.toNat_zero]; omega)
   simpa using e
 
-/-- The powers that `halves` uses: the first is `10^w`, the last `10^18`. -/
-inductive Powers : List Nat → Nat → Prop
-  | one : Powers [10 ^ 18] 18
-  | double {ps w} : Powers ps w → Powers (10 ^ (2 * w) :: ps) (2 * w)
-
-theorem powers_spec {n : Nat} : ∀ (fuel : Nat) {w p : Nat} {ps : List Nat}, Powers (p :: ps) w → p = 10 ^ w →
-    n ≤ 2 * w * 2 ^ fuel → ∀ {r : List Nat × Nat}, powers n w p ps fuel = r → Powers r.1 r.2 ∧ n ≤ 2 * r.2 := by
-  intro fuel
-  induction fuel with
-  | zero => intro w p ps h _ hn r hr; subst hr; exact ⟨h, by simpa [powers] using hn⟩
-  | succ fuel ih =>
-    intro w p ps h hp hn r hr
-    rw [powers] at hr
-    split at hr
-    · next h' => subst hr; exact ⟨h, h'⟩
-    · have e : p * p = 10 ^ (2 * w) := by rw [hp, ← Nat.pow_add]; congr 1; omega
-      rw [e] at hr
-      exact ih h.double rfl (by rw [Nat.pow_succ] at hn; grind) hr
-
 theorem halves_eq {ps : List Nat} {w : Nat} (hp : Powers ps w) : ∀ {i j : Nat} {ds : List Char},
     Piece a i.toUSize j.toUSize ds → i.toUSize.toNat = i → j.toUSize.toNat = j → (∀ c ∈ ds, IsDigit c) →
     ds.length ≤ 2 * w → halves a i j w ps = digitsVal ds := by
@@ -555,7 +536,7 @@ theorem number_toRat {x : List Char} {d : Decimal} (h : Piece a i j x) (hx : Num
   rw [← List.append_assoc] at h
   obtain ⟨h3, h4⟩ := h.split hm
   rw [exponent_eq h4 hexp]
-  simp only [pow10_eq]
+  simp only [pow10_eq, wholeNumber]
   exact number_core h3 hp hi hfrac
 
 /-- **The number of an entry** is the one that the specification gives to its text. -/
