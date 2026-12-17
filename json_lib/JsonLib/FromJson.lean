@@ -39,7 +39,7 @@ variable {d : Doc}
 call goes through the members. -/
 def field (n : d.Node) (α : Type) [FromJson α] (name : String) (default? : Option α := none) : d.Decode α :=
   match n.get? name with
-  | .ok m => n.fieldAt α name (m.elim 0 (·.entry)) (default?.or FromJson.onMissing)
+  | .ok m => n.fieldAt α name (m.elim 0 (·.slot)) (default?.or FromJson.onMissing)
   | .error e => .error e
 
 /-- Decode the elements of an array. -/
@@ -136,9 +136,9 @@ instance : FromJson Int64 where
 @[always_inline] instance {α β : Type} [FromJson α] [FromJson β] : FromJson (α × β) where
   read {d} n :=
     if n.code = Internal.kArray then
-      let p := n.entry + 2
-      let q := Internal.after d.index p
-      if p < n.second ∧ q < n.second ∧ Internal.after d.index q = n.second then
+      let p := n.slot + 1
+      let q := Internal.after d.packed p
+      if p < n.stopSlot ∧ q < n.stopSlot ∧ Internal.after d.packed q = n.stopSlot then
         match FromJson.read (d := d) (Internal.node d p) with
         | .ok x => match FromJson.read (d := d) (Internal.node d q) with
           | .ok y => .ok (x, y)

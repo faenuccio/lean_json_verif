@@ -63,30 +63,31 @@ termination_by lo + (names.size - hi)
 /-- No name is there twice. The program computes this once for each list of names that is a constant, since it is not inlined. -/
 @[noinline] def distinctNames (names : Array String) : Bool := decide names.toList.Nodup
 
-/-- The loop of `entries`. If `near`, the search for the next name begins at `j`. -/
-def entriesFrom (d : Doc) (names : @& Array String) (unknown : @& Option (String → DecodeError.Kind)) (near : Bool) (p stop j : Nat)
+/-- The loop of `entries`, from the entry `p` on, with `left` entries still to come. If `near`, the search for the
+next name begins at `j`. -/
+def entriesFrom (d : Doc) (names : @& Array String) (unknown : @& Option (String → DecodeError.Kind)) (near : Bool) (p left j : Nat)
     (s : Array Nat) : Except d.Error (Array Nat) :=
-  if p < stop then
-    let q := after d.index (p + 2)
-    if _ : p < q ∧ p < d.index.size then
+  if 0 < left then
+    let size := sizeAt d.packed (p + 1)
+    if _ : p < d.packed.size then
       let k := Internal.node d p
       let i := if near then k.placeNear names j j else k.place names
       if h : i < s.size then
-        match k.choose s[i] (Internal.node d (p + 2)) with
-        | .ok v => entriesFrom d names unknown near q stop (i + 1) (s.set i v h)
+        match k.choose s[i] (Internal.node d (p + 1)) with
+        | .ok v => entriesFrom d names unknown near (p + 1 + size) (left - 1 - size) (i + 1) (s.set i v h)
         | .error e => .error e
       else match unknown with
         | some f => k.fail (f k.display)
-        | none => entriesFrom d names unknown near q stop j s
+        | none => entriesFrom d names unknown near (p + 1 + size) (left - 1 - size) j s
     else .ok s
   else .ok s
-termination_by d.index.size - p
+termination_by d.packed.size - p
 
 /-- `entries` in the compiled program. -/
 @[inline] def entriesFast (n : d.Node) (names : Array String) (unknown : Option (String → DecodeError.Kind)) :
     Except d.Error (Array Nat) :=
   if n.code = kObject then
-    entriesFrom d names unknown (distinctNames names) (n.entry + 2) n.second 0 (Array.replicate names.size 0)
+    entriesFrom d names unknown (distinctNames names) (n.slot + 1) n.entriesInside 0 (Array.replicate names.size 0)
   else n.wrongType "object"
 
 theorem equalFrom_unique {a : ByteArray} {i : USize} {s t : String} {j : Nat} (hs : equalFrom a i s j) (ht : equalFrom a i t j)
@@ -148,18 +149,18 @@ theorem placeNear_eq {k : d.Node} {names : Array String} (hd : names.toList.Nodu
   funext d n names unknown
   unfold entries entriesFast foldMembers
   split
-  · have key : ∀ (f : Array Nat → Nat → Except d.Error (Array Nat)) (near : Bool) (p stop j : Nat) (s : Array Nat),
+  · have key : ∀ (f : Array Nat → Nat → Except d.Error (Array Nat)) (near : Bool) (p left j : Nat) (s : Array Nat),
         j ≤ names.size → s.size = names.size → (near → names.toList.Nodup) →
         (∀ s p, f s p = if h : (Internal.node d p).place names < s.size then
-            match (Internal.node d p).choose s[(Internal.node d p).place names] (Internal.node d (p + 2)) with
+            match (Internal.node d p).choose s[(Internal.node d p).place names] (Internal.node d (p + 1)) with
             | .ok v => .ok (s.set ((Internal.node d p).place names) v h)
             | .error e => .error e
           else match unknown with
             | some f => (Internal.node d p).fail (f (Internal.node d p).display)
             | none => .ok s) →
-        foldMembersFrom d.index f p stop s = entriesFrom d names unknown near p stop j s := by
-      intro f near p stop j s hj hs ha hf
-      induction hn : d.index.size - p using Nat.strongRecOn generalizing p j s with
+        foldMembersFrom d.packed f p left s = entriesFrom d names unknown near p left j s := by
+      intro f near p left j s hj hs ha hf
+      induction hn : d.packed.size - p using Nat.strongRecOn generalizing p left j s with
       | ind n ih =>
         have e : (if near then (Internal.node d p).placeNear names j j else (Internal.node d p).place names) =
             (Internal.node d p).place names := by
@@ -173,12 +174,12 @@ theorem placeNear_eq {k : d.Node} {names : Array String} (hd : names.toList.Nodu
           · next hq =>
             by_cases h : (Internal.node d p).place names < s.size
             · simp only [dite_eq_left h]
-              cases (Internal.node d p).choose s[(Internal.node d p).place names] (Internal.node d (p + 2)) with
-              | ok v => exact ih _ (by omega) _ _ _ (by omega) (by simpa using hs) rfl
+              cases (Internal.node d p).choose s[(Internal.node d p).place names] (Internal.node d (p + 1)) with
+              | ok v => exact ih _ (by omega) _ _ _ _ (by omega) (by simpa using hs) rfl
               | error e => rfl
             · simp only [dite_eq_right h]
               cases unknown with
-              | none => exact ih _ (by omega) _ _ _ hj hs rfl
+              | none => exact ih _ (by omega) _ _ _ _ hj hs rfl
               | some f => rfl
           · rfl
         · rfl
@@ -216,7 +217,7 @@ def items (n : d.Node) (k : Nat) : Except d.Error (Array d.Node) :=
   | .error e => .error e
 
 /-- The number of entries from that of `n` on. It is smaller for every node inside `n`. -/
-@[inline] def rest (n : d.Node) : Nat := d.index.size - n.entry
+@[inline] def rest (n : d.Node) : Nat := d.packed.size - n.slot
 
 end Node
 

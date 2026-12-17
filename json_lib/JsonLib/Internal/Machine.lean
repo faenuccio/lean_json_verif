@@ -9,12 +9,13 @@ It reads a text byte by byte and writes the index. An entry of the index is two 
   the index after its last entry.
 
 Entries stand in the order of the text; a name stands before its value. The fast indexer
-(`JsonLib.Internal.Index`) computes the same index; the machine says in addition where and why a text
-is refused.
+(`JsonLib.Internal.Index`) computes the same index with one number for each entry (`JsonLib.Internal.Packed`), and `unpack` gives the
+two numbers back; the machine says in addition where and why a text is refused.
 
 `run` is the definition, for readers and proofs; the library does not execute it. What is executed besides the fast indexer is
 `step`, in two other loops: `runFrom` (`JsonLib.Internal.Resume`), which finds the error from where the indexer has stopped, and
-`runPiece` (`JsonLib.Reader`), which reads a text that arrives in pieces. Both are proved to give what `run` gives.
+`runPiece` (`JsonLib.Reader`), which looks for an error in a text that arrives in pieces. Both are proved to find the
+error that `run` finds. Neither keeps the index, so the numbers of the entries mean nothing there.
 -/
 module
 
@@ -150,8 +151,8 @@ def NumberState.complete : NumberState → Bool
   else if b = 0xF4 then some (.utf8 2 0x80 0x8F)
   else none
 
-/-- The innermost array or object ends. -/
-def close (o : Nat) (t : Array Nat) (st : Stack) : State := ⟨.after, t.set! (o + 1) t.size, st⟩
+/-- The innermost array or object ends. If the index was thrown away since it began (`Reader`), there is no entry to complete. -/
+def close (o : Nat) (t : Array Nat) (st : Stack) : State := ⟨.after, t.setIfInBounds (o + 1) t.size, st⟩
 
 /-- The byte `b` at position `i`, not whitespace, where a value begins.
 

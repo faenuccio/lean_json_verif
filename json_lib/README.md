@@ -247,6 +247,12 @@ def careful : ReadOptions where
 #guard message (fromString? Nat "1e1000000000" careful) = "line 1, column 1: more than 100 zeros to write out"
 ```
 
+**Memory.** Set `maxBytes` for input from others. It is checked before a text is read, and the index grows with the length of the
+text. The other limits are checked when the index is complete, so `maxDepth` protects the program that uses the document, but does
+not bound the memory for the index. For most texts the finished index takes at most 4 bytes for each byte of text. While `[[[…]]]`
+is read, more is needed: 16 bytes for each byte of text were measured at a depth of 4 million. Beyond that depth it grows further:
+26 at 20 million (a text of 40 MB, 1.2 GB in all) and 30 at 60 million.
+
 **Numbers.** `1e1000000000` has 12 characters and becomes an integer of about 400 MB, and larger exponents exhaust the memory.
 Reading the text is harmless, and so are `JsonNumber`, `Float` and the integers of fixed size: their time grows with the length of
 the text only. For `Int`, `Nat` and `Rat` set a limit on the zeros that are written out: the option `maxZeros`, which counts in
@@ -259,7 +265,8 @@ every conversion from a text or a document, `int?` and `nat?` included; for a tr
 
 `Doc.parseStream` reads one text from a stream. `Reader` takes a text in pieces, for example from a network: `start`, `feed` for
 each piece, `finish`. It gives the same as `Doc.parse` for the whole text, and reports an error of syntax as soon as the
-piece with it arrives; only the memory is not less. It is slower than `Doc.parse`, since it takes one byte at a time.
+piece with it arrives; only the memory is not less. It is slower than `Doc.parse`: it takes one byte at a time to find an error, and
+reads the whole text once more at the end.
 
 JSON Lines, one text in each line, can be larger than memory. `Doc.foldLinesOfFile` goes through the lines of a file,
 `Doc.foldLines` through those of a stream, and `LineReader` takes them in pieces. Empty lines are skipped, and an error ends only
@@ -451,7 +458,8 @@ In the proof package: `JsonMeans` (`Means`), `FromJsonSpec`, `FromJsonErrors`, `
 theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, LawfulJson` gives instances of all six. The instances
 `EquivBEq Json` and `LawfulHashable Json` are there too.
 
-**Internal, though outside `Internal`.** `Doc`: `index`, `offset`, `above`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `code`, `second`, `start`, `stop`, `choose`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `readArray`, `floatNamed?`,
+**Internal, though outside `Internal`.** `Doc`: `packed`, `index`, `offset`, `above`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `slot`, `code`,
+`second`, `start`, `stop`, `endOf`, `stopSlot`, `entriesInside`, `choose`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `readArray`, `floatNamed?`,
 `intOfBits?`, `natOfBits?`, `numeral?`, `natInString?`, `notNat`, `natOrDigits?`, and what derived readers consist of: `place`, `placeNear`, `distinctNames`, `display`, `entries`, `entriesFrom`, `entriesFast`, `nameError`, `variant`, `items`, `rest`,
 `Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`, `foldFrom`, `foldPiece`; `Reader`: its constructors. `Json`: `beq`, `child?`,
 `canonical?`, `treeOptions`, `parts`, `leanOf`, `leanParts`, `ofParts`, `writeFast`,
@@ -465,6 +473,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 | Module | Contents |
 |---|---|
 | `Internal.Machine` | the parser as a machine that takes one byte at a time, writes the index, and says where and why a text is refused |
+| `Internal.Packed` | the index that a document keeps: one number for each value and name |
 | `Internal.Scan`, `Internal.Index` | the fast indexer |
 | `Internal.Resume` | the reason why a text is refused, from where the indexer stopped |
 | `Doc` | `Doc.parse` and the accessors: values are read from text and index when they are asked for |
@@ -547,7 +556,7 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * Nodes: the constructor of `Doc.Node` is private, so that nobody makes a node by accident of a number that is none. This is no
   protection against intent: a tactic, `by constructor; exact k`, gets around it. For such a node the accessors return
   something arbitrary, and no theorem says what. `Doc.node?` checks the number: it gives exactly the nodes of the document
-  (`node?_eq_some`), which are the even numbers below the size of the index (`exists_contains_iff`).
+  (`node?_eq_some`), whose entries are the even numbers below twice the number of its values and names (`exists_contains_iff`).
 * `Doc.Node.Says` relates a node to what it says. For such a node: `kind`, `isNull`, `bool?`, `elems?`, `at?`,
   `foldElems`, `allMembers?`, `foldMembers`. `for x in n` is the loop over `elems?` (`forIn_eq`). `members?` gives the names
   that occur, each once, in the order in which they first occur, each with the node that `get?` gives for it

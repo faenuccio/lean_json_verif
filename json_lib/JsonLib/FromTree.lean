@@ -23,7 +23,7 @@ def fromJson? {α : Type} [FromJson α] (j : Json) (maxZeros : Option Nat := non
   | .ok d =>
     match FromJson.read d.root with
     | .ok x => .ok x
-    | .error e => .error ⟨d.pathTo e.node.entry 0 #[] d.index.size, none, e.kind⟩
+    | .error e => .error ⟨d.pathTo e.node.slot 0 #[] d.packed.size, none, e.kind⟩
   | .error _ => .error { kind := .custom "the tree is too large to be read" }
 
 end JsonLib

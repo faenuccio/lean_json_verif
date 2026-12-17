@@ -1175,7 +1175,7 @@ its sizes are estimates.
 The data fit in memory but arrive in pieces, from a network or a pipe.
 
 ```lean
-inductive Reader             -- waiting for three bytes, if `skipBom`; or the machine's state, the bytes and the index so far
+inductive Reader             -- waiting for three bytes, if `skipBom`; or the machine's state and the bytes so far
 def Reader.start (o : ReadOptions := {}) : Reader
 def Reader.feed (r : Reader) (piece : ByteArray) : Except ParseError Reader
 def Reader.finish (r : Reader) : Except ParseError Doc
@@ -1188,9 +1188,9 @@ def Doc.parseStream (h : IO.FS.Stream) (o : ReadOptions := {}) : IO (Except Pars
   than `maxBytes` with the piece in which it stands, and works while waiting. (With `skipBom` an error in the first two
   bytes is reported when the third has arrived.) The other limits and the
   policies `reject` are checked on the finished index, so `finish` reports them.
-* *Code:* the machine of §3.1. The index that it writes is the one that the document keeps, so no second pass is
-  needed; therefore the field `valid` of `Doc` permits the index of the machine beside that of the indexer. About 170 lines with
-  the proof that the state is that of `run`. It takes one byte at a time, so it is slower than `Doc.parse`.
+* *Code:* the machine of §3.1. It only finds errors early: its index is thrown away after each piece, and `finish` reads the whole
+  text once more with `Doc.parse`, which needs less memory than to keep it. The machine takes one byte at a time, so this is slower
+  than `Doc.parse` alone.
   `feed` appends to the bytes that it has and does not copy them, provided that the old reader is not used again.
 * *Theorems,* 340 lines: `Reader.read_ok`: the pieces give a document exactly if `Doc.parse` gives one for the whole text, and the same one.
   `Reader.read_eq`: the errors are the same too, wherever the text is cut, if it is not longer than `maxBytes` and
@@ -1260,7 +1260,18 @@ State of the library, 2026-12-17. Names in §9.1 that stand for several theorems
 
 **Different**
 
-* *The index does not reserve 8 times the text* when the text is short (§2.3). Below 1 MiB it starts with 2 bytes for each byte of
+* *A document keeps one number for each entry, not two* (§2.3), so the finished index has at most 4 times the size
+  of the text, unless the text is nested millions of levels deep (see below). The number holds the
+  first of the two and the length of the entry, for a container the number of entries in it; `JsonLib.Internal.Packed` describes it.
+  The machine and the proofs keep the two numbers: `Doc.index` gives them, and every accessor is proved to read what stands there.
+  An entry behind the first 256 GB of a text, a string of more than two million bytes, a number of more than four million, or a container
+  with more than four million entries needs a large natural number, which is slower and takes more memory. In `[[[…]]]` that are all
+  arrays but the innermost four million. Reading such a text took 26 bytes for each byte at a depth of 20 million, where two
+  numbers for each entry took 20, and 30 at 60 million. `maxDepth` does not prevent this, as it is checked on the finished index;
+  `maxBytes` does.
+* *A reader that takes a text in pieces reads it twice* (§13.1). The machine finds the errors while the pieces arrive; at the end the fast
+  indexer reads the whole text and writes the index.
+* *The index does not reserve 8 times the text* when the text is short (§2.3). Below 1 MiB it starts with 1 byte for each byte of
   text and grows; above, the unused part of the reserve is never touched, so it takes no memory. An index that is small for its
   text is copied into an array of its size.
 * *Little is hidden* (§7.8). Only the constructor of `Doc.Node` is private. All definitions are public and exposed, those of

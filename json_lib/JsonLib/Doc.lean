@@ -2,7 +2,7 @@
 # Documents
 
 `Doc.parse` checks a text and writes its index; the values are computed from text and index when they are
-asked for. Entries of the index are described in `JsonLib.Internal.Machine`; that they describe what
+asked for. Entries of the index are described in `JsonLib.Internal.Packed`; that they describe what
 the text says is `index_entry` in `JsonLibVerif`.
 -/
 module
@@ -26,8 +26,8 @@ values. -/
 structure Doc where
   /-- the text, without a byte order mark that was skipped -/
   bytes : ByteArray
-  /-- two numbers for each value and name: where it starts and what it is, and where it ends -/
-  index : Array Nat
+  /-- one number for each value and name: where it starts, what it is, and how far it goes -/
+  packed : Array Nat
   /-- the options with which it was read; the accessors follow them -/
   options : ReadOptions
   /-- The number of bytes before `bytes` in the input: 3 if a byte order mark was skipped, or 0. -/
@@ -36,29 +36,31 @@ structure Doc where
   above : Nat
   /-- A longer text has no document. -/
   small : bytes.size < USize.size
-  /-- The index is that of the text: from the fast indexer, or from the machine if the text arrived in pieces (`Reader`).
-  Both compute the same (`index_eq` in `JsonLibVerif`). -/
-  valid : Internal.index bytes = some index ∨ Internal.run bytes 0 .init = .ok index
+  /-- The index is that of the text. -/
+  valid : Internal.index bytes = some packed
 
-/-- A value or a name inside `d`: the position of its entry in the index. At run time a number. -/
+/-- A value or a name inside `d`. At run time a number. -/
 structure Doc.Node (d : Doc) where
   private mk ::
-  /-- the position of its entry in the index -/
-  entry : Nat
+  /-- the number of values and names before it in the text -/
+  slot : Nat
+
+/-- A number that identifies the node in its document: `Doc.node?` gives the node back. -/
+@[inline] def Doc.Node.entry {d : Doc} (n : d.Node) : Nat := 2 * n.slot
 
 namespace Internal
 
-/-- The node with its entry at `p`. The constructor is private, since with a number where no entry begins the accessors return
-something arbitrary; `Doc.node?` checks it. -/
+/-- The node with its entry at the place `p` of the packed index. Every `p` below the size of this index is the place of an entry. For
+another number the accessors return something arbitrary, so the constructor is private, and `Doc.node?` checks the number. -/
 @[inline, no_expose] def node (d : Doc) (p : Nat) : d.Node := ⟨p⟩
 
-@[simp] theorem node_entry (d : Doc) (p : Nat) : (node d p).entry = p := by rw [node]
+@[simp] theorem node_slot (d : Doc) (p : Nat) : (node d p).slot = p := by rw [node]
 
-/-- A node is given by its entry. -/
-@[simp] theorem node_eta {d : Doc} (n : d.Node) : node d n.entry = n := by rw [node]
+/-- A node is given by the place of its entry. -/
+@[simp] theorem node_eta {d : Doc} (n : d.Node) : node d n.slot = n := by rw [node]
 
 @[simp] theorem node_inj {d : Doc} {p q : Nat} : node d p = node d q ↔ p = q :=
-  ⟨fun h => by simpa using congrArg Doc.Node.entry h, congrArg _⟩
+  ⟨fun h => by simpa using congrArg Doc.Node.slot h, congrArg _⟩
 
 end Internal
 
@@ -75,14 +77,6 @@ abbrev Doc.Decode (d : Doc) (α : Type u) : Type u := Except d.Error α
 namespace Internal
 
 /-! ## The index -/
-
-/-- The number at `p` in the index, 0 after the end. -/
-@[inline] def numAt (t : @& Array Nat) (p : Nat) : Nat := if h : p < t.size then t[p] else 0
-
-/-- The entry that follows the value at `p` and all that is in it. -/
-@[inline] def after (t : @& Array Nat) (p : Nat) : Nat :=
-  let k := numAt t p % 8
-  if k = kArray ∨ k = kObject then numAt t (p + 1) else p + 2
 
 @[inline] def kindOf (k : Nat) : JsonKind :=
   if k = kNumber then .number else if k = kString then .string else if k = kArray then .array
@@ -136,9 +130,9 @@ far are `seen`. -/
 def repeatedName? (a : @& ByteArray) (replace : Bool) (t : @& Array Nat) (p stop : Nat) (seen : NameSet) :
     Option Nat :=
   if _ : p < stop ∧ p < t.size then
-    let i := (numAt t p / 8 + 1).toUSize
-    let v := numAt t (p + 1)
-    let q := after t (p + 2)
+    let i := (startAt t p + 1).toUSize
+    let v := stringAt t p
+    let q := after t (p + 1)
     let step (seen : NameSet) : Option Nat :=
       if _ : p < q then repeatedName? a replace t q stop seen else none
     match string? a replace i v with
@@ -160,9 +154,9 @@ name, with its position in the text. -/
 def refused? (a : @& ByteArray) (o : ReadOptions) (t : @& Array Nat) (p : Nat)
     (found : Option (Nat × ParseError.Kind)) : Option (Nat × ParseError.Kind) :=
   if p < t.size then
-    let i := numAt t p / 8
-    let v := numAt t (p + 1)
-    let k := numAt t p % 8
+    let i := startAt t p
+    let v := stringAt t p
+    let k := kindAt t p
     let replace := o.loneSurrogates == .replace
     let new :=
       if k = kString then
@@ -171,12 +165,12 @@ def refused? (a : @& ByteArray) (o : ReadOptions) (t : @& Array Nat) (p : Nat)
         else none
       else if k = kObject then
         if o.repeatedNames == .reject then
-          (repeatedName? a replace t (p + 2) v {}).map fun q =>
-            let name := string? a true (numAt t q / 8 + 1).toUSize (numAt t (q + 1))
-            (numAt t q / 8, .repeatedName (name.getD ""))
+          (repeatedName? a replace t (p + 1) (stopAt t p) {}).map fun q =>
+            let name := string? a true (startAt t q + 1).toUSize (stringAt t q)
+            (startAt t q, .repeatedName (name.getD ""))
         else none
       else none
-    refused? a o t (p + 2) (earlier found new)
+    refused? a o t (p + 1) (earlier found new)
   else found
 termination_by t.size - p
 
@@ -196,10 +190,10 @@ def leave (p : Nat) : List Nat → Nat → List Nat × Nat
 def deep? (t : @& Array Nat) (n p : Nat) (stops : List Nat) (depth : Nat) : Option Nat :=
   if p < t.size then
     let (stops, depth) := leave p stops depth
-    let k := numAt t p % 8
+    let k := kindAt t p
     if k = kArray ∨ k = kObject then
-      if n ≤ depth then some p else deep? t n (p + 2) (numAt t (p + 1) :: stops) (depth + 1)
-    else deep? t n (p + 2) stops depth
+      if n ≤ depth then some p else deep? t n (p + 1) (stopAt t p :: stops) (depth + 1)
+    else deep? t n (p + 1) stops depth
   else none
 termination_by t.size - p
 
@@ -219,11 +213,11 @@ termination_by a.size - i
 bytes between the quotation marks, so most strings need not be read. -/
 def longString? (a : @& ByteArray) (t : @& Array Nat) (n p : Nat) : Option Nat :=
   if p < t.size then
-    let i := numAt t p / 8 + 1
-    let e := numAt t (p + 1) / 2 - 1
-    if numAt t p % 8 == kString && decide (n < e - i) && decide (n < countUnits a i.toUSize e.toUSize n 0) then
+    let i := startAt t p + 1
+    let e := stringAt t p / 2 - 1
+    if kindAt t p == kString && decide (n < e - i) && decide (n < countUnits a i.toUSize e.toUSize n 0) then
       some p
-    else longString? a t n (p + 2)
+    else longString? a t n (p + 1)
   else none
 termination_by t.size - p
 
@@ -232,14 +226,14 @@ def overLimit? (a : @& ByteArray) (l : Limits) (t : @& Array Nat) : Option (Nat 
   earlier
     (match l.maxDepth with
       | none => none
-      | some n => (deep? t n 0 [] 0).map fun p => (numAt t p / 8, .overLimit .depth n))
+      | some n => (deep? t n 0 [] 0).map fun p => (startAt t p, .overLimit .depth n))
     (earlier
       (match l.maxDigits with
         | none => none
         | some n => (longNumber? a n 0 0 false).map fun i => (i, .overLimit .digits n))
       (match l.maxStringLength with
         | none => none
-        | some n => (longString? a t n 0).map fun p => (numAt t p / 8, .overLimit .stringLength n)))
+        | some n => (longString? a t n 0).map fun p => (startAt t p, .overLimit .stringLength n)))
 
 /-- What the options have against the JSON text `a` with the index `t`. -/
 def objection? (a : @& ByteArray) (o : ReadOptions) (t : @& Array Nat) : Option (Nat × ParseError.Kind) :=
@@ -256,7 +250,7 @@ def convertKind (a : ByteArray) (i : Nat) : Internal.Kind → ParseError.Kind
 
 /-- The error of a text that the indexer has refused at the position `i`. -/
 def parseError (a : ByteArray) (offset : Nat) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : ParseError :=
-  match runFrom a i ⟨m.resume t st, t, st⟩ with
+  match runFrom a i ⟨m.resume t st, #[], st⟩ with
   | .error (i, k) => ⟨position a offset i, convertKind a i k⟩
   | .ok _ => ⟨position a offset 0, .unexpected .value none⟩     -- does not occur
 
@@ -265,6 +259,10 @@ def bom : ByteArray := ⟨#[0xEF, 0xBB, 0xBF]⟩
 end Internal
 
 namespace Doc
+
+/-- Two numbers for each value and name, as `JsonLib.Internal.Machine` describes them: the index by which the proofs say what a
+node stands for. The accessors use `packed`. -/
+def index (d : Doc) : Array Nat := unpack d.packed
 
 /-- Read a text without a byte order mark. -/
 def parseFrom (a : ByteArray) (o : ReadOptions) (offset : Nat) : Except ParseError Doc :=
@@ -280,7 +278,7 @@ where
       | .complete t =>
         match objection? a o t with
         | some (i, k) => .error ⟨position a offset i, k⟩
-        | none => .ok ⟨a, t, o, offset, 0, small, .inl (by rw [Internal.index, h])⟩
+        | none => .ok ⟨a, t, o, offset, 0, small, by rw [Internal.index, h]⟩
     else .error ⟨⟨0, 1, 1⟩, .overLimit .bytes (USize.size - 1)⟩
 
 /-- Check a JSON text and index it. By default every JSON text is accepted. A text that is not JSON is always reported
@@ -298,7 +296,7 @@ def parseString (input : String) (o : ReadOptions := {}) : Except ParseError Doc
 /-- The value or name with this `entry`. For programs that keep `n.entry`, a number, instead of the node `n`: the entries are the
 even numbers below `2 * k`, where `k` is the number of all values and names. `none` if there is no such node. -/
 def node? (d : Doc) (entry : Nat) : Option d.Node :=
-  if entry % 2 = 0 ∧ entry < d.index.size then some (Internal.node d entry) else none
+  if entry % 2 = 0 ∧ entry / 2 < d.packed.size then some (Internal.node d (entry / 2)) else none
 
 /-- Whether a lone surrogate is replaced. -/
 @[inline] def replaces (d : Doc) : Bool := d.options.loneSurrogates == .replace
@@ -311,11 +309,17 @@ variable {d : Doc}
 @[inline] def fail {α : Type u} (n : d.Node) (kind : DecodeError.Kind) : Except d.Error α := .error ⟨n, kind⟩
 
 /-- The position of the first byte. -/
-@[inline] def start (n : d.Node) : Nat := numAt d.index n.entry / 8
+@[inline] def start (n : d.Node) : Nat := startAt d.packed n.slot
 /-- The kind as a number. -/
-@[inline] def code (n : d.Node) : Nat := numAt d.index n.entry % 8
-/-- The second number of the entry. -/
-@[inline] def second (n : d.Node) : Nat := numAt d.index (n.entry + 1)
+@[inline] def code (n : d.Node) : Nat := kindAt d.packed n.slot
+/-- For a string or name twice the position after it, plus 1 if it contains an escape. -/
+@[inline] def second (n : d.Node) : Nat := stringAt d.packed n.slot
+/-- The position after a number or literal. -/
+@[inline] def endOf (n : d.Node) : Nat := endAt d.packed n.slot
+/-- The entry after the last one in an array or object. -/
+@[inline] def stopSlot (n : d.Node) : Nat := stopAt d.packed n.slot
+/-- For an array or object the number of entries inside it. -/
+@[inline] def entriesInside (n : d.Node) : Nat := restOf (entryAt d.packed n.slot) - 1
 
 /-- What kind of value it is. -/
 @[inline] def kind (n : d.Node) : JsonKind := kindOf n.code
@@ -348,7 +352,7 @@ def units? (n : d.Node) : Except d.Error (Array UInt16) :=
 
 /-- The number, exactly, however long it is. -/
 @[inline] def num? (n : d.Node) : Except d.Error JsonNumber :=
-  if n.code = kNumber then .ok (number d.bytes n.start.toUSize n.second.toUSize) else n.wrongType "number"
+  if n.code = kNumber then .ok (number d.bytes n.start.toUSize n.endOf.toUSize) else n.wrongType "number"
 
 /-- An error of a conversion at this node. -/
 def convertError {α : Type u} (n : d.Node) (type : String) : ConvertError → Except d.Error α
@@ -376,14 +380,14 @@ the danger in untrusted input see `JsonNumber.toInt?`. -/
 
 /-! ## Arrays -/
 
-/-- Go through the values from entry `p` to `stop`. -/
-@[specialize] def foldFrom {β ε : Type} (t : @& Array Nat) (f : β → Nat → Except ε β) (p stop : Nat) (x : β) :
+/-- Go through the values from entry `p` on, which have `left` entries. -/
+@[specialize] def foldFrom {β ε : Type} (t : @& Array Nat) (f : β → Nat → Except ε β) (p left : Nat) (x : β) :
     Except ε β :=
-  if p < stop then
-    let q := after t p
-    if _ : p < q ∧ p < t.size then
+  if 0 < left then
+    let k := sizeAt t p
+    if _ : 0 < k ∧ p < t.size then
       match f x p with
-      | .ok x => foldFrom t f q stop x
+      | .ok x => foldFrom t f (p + k) (left - k) x
       | .error e => .error e
     else .ok x
   else .ok x
@@ -391,7 +395,7 @@ termination_by t.size - p
 
 /-- Go through the elements of an array. -/
 @[inline] def foldElems {β : Type} (n : d.Node) (f : β → d.Node → Except d.Error β) (x : β) : Except d.Error β :=
-  if n.code = kArray then foldFrom d.index (fun x p => f x (Internal.node d p)) (n.entry + 2) n.second x
+  if n.code = kArray then foldFrom d.packed (fun x p => f x (Internal.node d p)) (n.slot + 1) n.entriesInside x
   else n.wrongType "array"
 
 /-- The elements of an array. `foldElems` goes through them without making an array of them. -/
@@ -399,26 +403,26 @@ def elems? (n : d.Node) : Except d.Error (Array d.Node) := n.foldElems (fun ns m
 
 /-- The element `i`, counted from 0; `none` if there are fewer. -/
 def at? (n : d.Node) (i : Nat) : Except d.Error (Option d.Node) :=
-  if n.code = kArray then .ok (find (n.entry + 2) i) else n.wrongType "array"
+  if n.code = kArray then .ok (find (n.slot + 1) i) else n.wrongType "array"
 where
   /-- The value that stands `i` values after the one at `p`. -/
   find (p i : Nat) : Option d.Node :=
-    if p < n.second then
+    if p < n.stopSlot then
       match i with
       | 0 => some (Internal.node d p)
-      | i + 1 => find (after d.index p) i
+      | i + 1 => find (after d.packed p) i
     else none
 
 /-! ## Objects -/
 
-/-- Go through the members from entry `p` to `stop`. -/
-@[specialize] def foldMembersFrom {β ε : Type} (t : @& Array Nat) (f : β → Nat → Except ε β) (p stop : Nat)
+/-- Go through the members from entry `p` on, which have `left` entries. -/
+@[specialize] def foldMembersFrom {β ε : Type} (t : @& Array Nat) (f : β → Nat → Except ε β) (p left : Nat)
     (x : β) : Except ε β :=
-  if p < stop then
-    let q := after t (p + 2)
-    if _ : p < q ∧ p < t.size then
+  if 0 < left then
+    let k := sizeAt t (p + 1)
+    if _ : p < t.size then
       match f x p with
-      | .ok x => foldMembersFrom t f q stop x
+      | .ok x => foldMembersFrom t f (p + 1 + k) (left - 1 - k) x
       | .error e => .error e
     else .ok x
   else .ok x
@@ -428,7 +432,8 @@ termination_by t.size - p
 is given the nodes of the name and of the value. -/
 @[inline] def foldMembers {β : Type} (n : d.Node) (f : β → d.Node → d.Node → Except d.Error β) (x : β) :
     Except d.Error β :=
-  if n.code = kObject then foldMembersFrom d.index (fun x p => f x (Internal.node d p) (Internal.node d (p + 2))) (n.entry + 2) n.second x
+  if n.code = kObject then foldMembersFrom d.packed (fun x p => f x (Internal.node d p) (Internal.node d (p + 1))) (n.slot + 1)
+      n.entriesInside x
   else n.wrongType "object"
 
 /-- Whether this node, a string or a name, is `s`. -/
@@ -442,11 +447,11 @@ def allMembers? (n : d.Node) : Except d.Error (Array (d.Node × d.Node)) :=
 /-- Take the value `v` of a member with the name `k` after `old` for the same name, as the option for repeated
 names demands. An entry 0 stands for "none": it is the root, which is no member. -/
 @[inline] def choose (old : Nat) (k v : d.Node) : Except d.Error Nat :=
-  if old = 0 then .ok v.entry
+  if old = 0 then .ok v.slot
   else match d.options.repeatedNames with
     | .keepFirst => .ok old
     | .keepAll => k.fail (.repeatedName (k.str?.toOption.getD ""))
-    | _ => .ok v.entry
+    | _ => .ok v.slot
 
 /-- The member with this name; `none` if there is none. -/
 def get? (n : d.Node) (name : String) : Except d.Error (Option d.Node) := do
@@ -471,7 +476,7 @@ def stop (n : d.Node) : Nat :=
   else if k = kArray ∨ k = kObject then
     -- behind the last entry that is not a container, as many brackets as containers end there
     close n.start 0 d.bytes.size
-  else n.second
+  else n.endOf
 where
   /-- Count brackets outside strings from `i` on. -/
   close (i depth fuel : Nat) : Nat :=
@@ -504,15 +509,15 @@ def pathTo (d : Doc) (e : Nat) (p : Nat) (path : Array PathSegment) : Nat → Ar
     let n : d.Node := Internal.node d p
     if e ≤ p then path
     else if n.code = kArray then
-      let (i, q) := child (after d.index) (p + 2) 0 d.index.size
+      let (i, q) := child (after d.packed) (p + 1) 0 d.packed.size
       d.pathTo e q (path.push (.index i)) fuel
     else if n.code = kObject then
-      let (_, q) := child (fun q => after d.index (q + 2)) (p + 2) 0 d.index.size
-      if e < q + 2 then path
+      let (_, q) := child (fun q => after d.packed (q + 1)) (p + 1) 0 d.packed.size
+      if e < q + 1 then path
       else
         let k : d.Node := Internal.node d q
         let name := (string? d.bytes true (k.start + 1).toUSize k.second).getD ""
-        d.pathTo e (q + 2) (path.push (.name name)) fuel
+        d.pathTo e (q + 1) (path.push (.name name)) fuel
     else path
 where
   /-- The number and the entry of the child that contains `e`. -/
@@ -522,7 +527,7 @@ where
 
 /-- Path and position of an error. -/
 def Error.locate {d : Doc} (e : d.Error) : DecodeError :=
-  ⟨d.pathTo e.node.entry 0 #[] d.index.size, some e.node.position, e.kind⟩
+  ⟨d.pathTo e.node.slot 0 #[] d.packed.size, some e.node.position, e.kind⟩
 
 instance {d : Doc} : ToString d.Error := ⟨fun e => toString e.locate⟩
 

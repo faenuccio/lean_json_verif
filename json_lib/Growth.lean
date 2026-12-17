@@ -9,6 +9,10 @@ the second takes more than 10 times as long: about 4 is linear, 16 is quadratic.
 array that is copied at every `push` because there is a second reference to it. Such a failure is measured again before
 it counts, so that a busy machine does not cause one.
 
+Before that it checks that no function gives 0 for all its texts, as it does if the input is not what was meant, and
+one text in which the entries of the index do not fit into 63 bits (`JsonLib.Internal.Packed`), since the other tests
+have no text that is so long.
+
 `lake test` runs it; `lake exe growth -v` shows all times.
 -/
 
@@ -71,7 +75,7 @@ def optionSets : List (String × ReadOptions) := [
 def parseErrorSize (e : ParseError) : Nat := e.pos.offset + e.pos.line
 
 def docSize (o : ReadOptions) (a : ByteArray) : Nat := match Doc.parse a o with
-  | .ok d => d.index.size | .error e => parseErrorSize e
+  | .ok d => d.packed.size | .error e => parseErrorSize e
 def treeSize (o : ReadOptions) (a : ByteArray) : Nat := match Json.parseBytes a o with
   | .ok j => j.members.size | .error e => parseErrorSize e
 
@@ -122,6 +126,9 @@ def trees : List Case := texts.flatMap fun (t, text) =>
    tree "ofLean after toLean" fun j => (Json.ofLean j.toLean).members.size,
    case s!"==: {t}" (fun n => (treeOf (text n), treeOf (text n))) fun (j, j') => (j == j').toNat]
 
+/-- The value or name that stands last in the text. -/
+def lastNode (d : Doc) : Option d.Node := d.node? (2 * (d.packed.size - 1))
+
 /-- For each text: what can be done with the nodes of its document. -/
 def documents : List Case := texts.flatMap fun (t, text) =>
   let node (name : String) (f : (d : Doc) → Nat) : Case :=
@@ -141,17 +148,17 @@ def documents : List Case := texts.flatMap fun (t, text) =>
        k := k + (m.num?.toOption.elim 0 (·.coeff)) + (m.int?.toOption.elim 0 (·.toNat)) + (m.nat?.toOption.getD 0) +
          (m.float?.toOption.elim 0 (·.toBits.toNat))
      return k % 1000),
-   node "position of the last entry" fun d => (Internal.node d (d.index.size - 2)).position.offset,
+   node "position of the last entry" fun d => (lastNode d).elim 0 (·.position.offset),
    node "decode? Json" fun d => (d.decode? Json).toOption.elim 0 (·.members.size),
    node "members?" fun d => size (·.size) d.root.members?,
    node "allMembers?" fun d => size (·.size) d.root.allMembers?,
    node "get?" fun d => size (fun m => m.elim 0 (·.start)) (d.root.get? "0"),
-   node "at?" fun d => size (fun m => m.elim 0 (·.start)) (d.root.at? (d.index.size / 4)),
+   node "at?" fun d => size (fun m => m.elim 0 (·.start)) (d.root.at? (d.packed.size / 2)),
    node "str?" fun d => size String.utf8ByteSize d.root.str?,
    node "units?" fun d => size Array.size d.root.units?,
    node "source" fun d => d.root.source.size,
    node "locate the last entry" fun d =>
-     errorSize (Doc.Error.locate (d := d) ⟨Internal.node d (d.index.size - 2), .loneSurrogate⟩)]
+     (lastNode d).elim 0 fun m => errorSize (Doc.Error.locate (d := d) ⟨m, .loneSurrogate⟩)]
 
 /-! ## Derived readers and writers -/
 
@@ -221,7 +228,7 @@ def cut (n : Nat) (a : ByteArray) : List ByteArray :=
 def pieces : List Case := texts.flatMap fun (t, text) =>
   let read (name : String) (n : Nat) (o : ReadOptions) (spoil : String → ByteArray := String.toUTF8) : Case :=
     case s!"Reader, {name}: {t}" (fun k => cut n (spoil (text k))) fun ps =>
-      match Reader.read ps o with | .ok d => d.index.size | .error e => parseErrorSize e
+      match Reader.read ps o with | .ok d => d.packed.size | .error e => parseErrorSize e
   [read "one byte at a time" 1 {},
    read "100 bytes at a time, skipBom and maxBytes" 100 { skipBom := true, limits := { maxBytes := some (10 ^ 9) } }] ++
   faults.map fun (f, spoil) => read s!"10 bytes at a time, {f}" 10 {} spoil
@@ -229,17 +236,17 @@ def pieces : List Case := texts.flatMap fun (t, text) =>
 /-- For each text: reading it from a stream. -/
 def streams : List Case := texts.map fun (t, text) =>
   case s!"parseStream: {t}" (fun n => (text n).toUTF8) <| reading fun h => do
-    match ← Doc.parseStream h with | .ok d => return d.index.size | .error e => return parseErrorSize e
+    match ← Doc.parseStream h with | .ok d => return d.packed.size | .error e => return parseErrorSize e
 
 /-- JSON Lines, in pieces of `size` bytes, and from a stream, line by line and in blocks. -/
 def lineCases : List Case :=
   let lines (name : String) (size : Nat) (o : ReadOptions) (text : Nat → String) : Case :=
     case s!"LineReader: {name}" (fun n => cut size (text n).toUTF8) fun ps => (LineReader.read ps o).foldl (init := 0)
-      fun k (n, r) => k + n + match r with | .ok d => d.index.size | .error e => parseErrorSize e
+      fun k (n, r) => k + n + match r with | .ok d => d.packed.size | .error e => parseErrorSize e
   let folds (name : String) (o : ReadOptions) (text : Nat → String) : List Case := [false, true].map fun blocks =>
     case s!"foldLines{if blocks then " in blocks" else ""}: {name}" (fun n => (text n).toUTF8) <| reading fun h =>
       Doc.foldLines h (init := 0) (o := o) (blocks := blocks)
-        fun k n r => return k + n + match r with | .ok d => d.index.size | .error e => parseErrorSize e
+        fun k n r => return k + n + match r with | .ok d => d.packed.size | .error e => parseErrorSize e
   let long (n : Nat) (stop : String) : String := "[1]\n[" ++ list n toString ++ stop
   let many (n : Nat) : String := String.join ((List.range n).map fun i => s!"[{i}]\n")
   let bound (n : Nat) : ReadOptions := { skipBom := true, limits := { maxBytes := some n } }
@@ -285,8 +292,8 @@ def others : List Case :=
      ((d.root.find? (Array.replicate (d.bytes.size / 2) (.index 0))).toOption.bind id).elim 0 (·.start),
    number "toInt? and toNat?, many digits" (fun x => x.toInt?.toOption.elim 0 (·.toNat % 10) + x.toNat?.toOption.elim 0 (· % 10)) digits,
    number "toRat, many digits after the point" (fun x => x.toRat.den % 11) fun n => "0." ++ digits n,
-   number "toUInt64? and toInt8?, many digits" (fun x => x.toUInt64?.isSome.toNat + x.toInt8?.isSome.toNat) digits,
-   number "toUInt64?, many zeros" (fun x => x.toUInt64?.isSome.toNat) fun n => "7" ++ "".pushn '0' n,
+   number "toUInt64? and toInt8?, many digits" (fun x => x.toUInt64?.isNone.toNat + x.toInt8?.isNone.toNat) digits,
+   number "toUInt64?, many zeros" (fun x => x.toUInt64?.isNone.toNat) fun n => "7" ++ "".pushn '0' n,
    number "toLean, many digits" (fun x => x.toLean.mantissa.toNat % 10) digits,
    case "make and ofInt, many zeros" (fun n => 7 * 10 ^ n) fun k => (JsonNumber.make false k 0).coeff + (JsonNumber.ofInt k).coeff,
    case "Names.ofKeys?" (fun n => (Array.range n).map toString) fun ks => (Names.ofKeys? ks).elim 0 (·.keys.size),
@@ -379,10 +386,69 @@ partial def measure (c : Case) (n : Nat) (sum : IO.Ref Nat) : IO (Nat × Nat × 
 /-- Less than 2 ms for the larger input says nothing. -/
 def tooSlow (t t' : Nat) : Bool := 2000 < t' && 10 * t < t'
 
+/-! ## Entries that go very far -/
+
+/-- A string and a name of more than 2^21 bytes, an array of 2^22 numbers, and a number of more than 2^22 bytes, each an entry that does
+not fit into 63 bits, with small entries between and after them. -/
+def far : String :=
+  let long := "".pushn 'a' 2097152
+  "[1,\"" ++ long ++ "\\n\",[0" ++ String.join (List.replicate 4194303 ",0") ++ "],{\"" ++ long ++ "\":0." ++ "".pushn '0' 4194304 ++ "},7]"
+
+/-- What the accessors give for `far`, and that its entries are as large as they should be. -/
+def farHolds : Bool :=
+  let a := far.toUTF8
+  match Doc.parse a with
+  | .error _ => false
+  | .ok d =>
+    let ok := do
+      let top ← d.root.elems?
+      let some s := top[1]? | return false
+      let some l := top[2]? | return false
+      let some o := top[3]? | return false
+      let some z := top[4]? | return false
+      let #[(name, x)] ← o.members? | return false
+      let some last ← l.at? 4194303 | return false
+      return top.size = 5 && (← s.str?).utf8ByteSize = 2097153 && (← l.elems?).size = 4194304 && (← last.nat?) = 0 &&
+        name.utf8ByteSize = 2097152 && x.source.size = 4194306 && (← z.nat?) = 7 && z.start + 2 = a.size && o.stop + 2 = z.start + 1
+    let large := (d.packed.filter (2 ^ 63 ≤ ·)).size
+    -- the string, the two arrays, the name and the number
+    (match ok with | .ok b => b | .error _ => false) && d.packed.size = 4194304 + 8 && large = 5
+
+/-! ## Measurements that measure nothing -/
+
+/-- `lastNode` is the node that is meant: here the number 99, and the innermost array. -/
+def lastHolds : Bool :=
+  let place (s : String) : Option (Nat × Nat) := do
+    let d ← docOf s
+    let m ← lastNode d
+    return (m.position.offset, (Doc.Error.locate (d := d) ⟨m, .loneSurrogate⟩).path.size)
+  let numbers := "[" ++ list 100 toString ++ "]"
+  place numbers = some (numbers.utf8ByteSize - 3, 1) && place ("".pushn '[' 100 ++ "".pushn ']' 100) = some (99, 99)
+
+/-- The functions that give 0 for each of their texts. Every result is made to be different from 0 for one text at least, so the
+input of such a function is not what was meant. -/
+def empty : IO (List String) := do
+  let mut seen : Std.TreeMap String Bool := {}
+  for c in cases do
+    let r ← run (← c.prepare 100)
+    let name := (c.name.splitOn ": ").headD ""
+    seen := seen.insert name (seen.getD name false || r != 0)
+  return (seen.toList.filter (!·.2)).map (·.1)
+
 end Growth
 
 open Growth in
 def measureAll (args : List String) : IO UInt32 := do
+  unless farHolds do
+    IO.eprintln "wrong: a text with entries that do not fit into 63 bits"
+    return 3
+  unless lastHolds do
+    IO.eprintln "wrong: the last entry of a document is not the one that is meant"
+    return 3
+  let nothing ← empty
+  unless nothing.isEmpty do
+    IO.eprintln s!"these measure nothing: {nothing}"
+    return 3
   let sum ← IO.mkRef 0
   let mut failed := 0
   for c in cases do

@@ -59,8 +59,8 @@ variable {d : Doc} {n : d.Node}
 theorem Says.saysString {us : List UInt16} (h : n.Says (.string us)) : n.SaysString us := by
   obtain ⟨T, hT, es, hl, h⟩ := h
   obtain ⟨k₁, k₂, rfl, hk⟩ := h.string_inv
-  have h0 := (numAt_prefix hl (i := 0) (by simp)).2
-  have h1 := (numAt_prefix hl (i := 1) (by simp)).2
+  have h0 := (entryAt_prefix hl (i := 0) (by simp)).2
+  have h1 := (entryAt_prefix hl (i := 1) (by simp)).2
   simp only [Nat.add_zero, List.getElem_cons_succ, List.getElem_cons_zero] at h0 h1
   refine ⟨T, hT, ?_⟩
   rw [StringIn, h0, h1]; exact hk
@@ -70,9 +70,9 @@ theorem SaysString.says {us : List UInt16} (h : n.SaysString us) : n.Says (.stri
   obtain ⟨T, hT, h⟩ := h
   have hs := h
   obtain ⟨A, x, B, _, hx, h1, h2⟩ := h
-  have inside : ∀ {i}, numAt d.index i ≠ 0 → i < d.index.size := fun h => by
+  have inside : ∀ {i}, entryAt d.index i ≠ 0 → i < d.index.size := fun h => by
     apply Classical.byContradiction; intro h'
-    exact h (by unfold numAt; split <;> simp_all)
+    exact h (by unfold entryAt; split <;> simp_all)
   have i0 : n.entry < d.index.size := inside (by rw [h1, kString]; omega)
   have i1 : n.entry + 1 < d.index.size := inside (by
     have : pos (A ++ x) ≠ 0 := fun h0 => by
@@ -82,14 +82,19 @@ theorem SaysString.says {us : List UInt16} (h : n.SaysString us) : n.Says (.stri
     rw [h2]; omega)
   refine ⟨T, hT, _, ?_, .string _ hs⟩
   rw [List.drop_eq_getElem_cons (by simpa using i0), List.drop_eq_getElem_cons (by simpa using i1)]
-  simp [numAt, i0, i1]
+  simp [entryAt, i0, i1]
 
 theorem SaysString.code {us : List UInt16} (h : n.SaysString us) : n.code = kString := by
   obtain ⟨T, _, A, x, B, _, _, h, _⟩ := h
-  rw [Node.code, h, kString]; omega
+  rw [n.code_eq, h, kString]; omega
+
+/-- The numbers of a string or name, as the accessors give them. -/
+theorem SaysString.second_eq {us : List UInt16} (h : n.SaysString us) : n.second = entryAt d.index (n.entry + 1) :=
+  Node.second_eq (n.code_eq.symm.trans h.code)
 
 theorem SaysString.string? {us : List UInt16} (h : n.SaysString us) :
     Internal.string? d.bytes d.replaces (n.start + 1).toUSize n.second = d.stringOf us := by
+  rw [n.start_eq, h.second_eq]
   obtain ⟨T, hT, h⟩ := h
   rw [stringOf_eq]; exact string?_eq h d.small hT _
 
@@ -108,8 +113,9 @@ theorem SaysString.str?_error {us : List UInt16} (h : n.SaysString us) :
 
 theorem SaysString.units? {us : List UInt16} (h : n.SaysString us) : n.units? = .ok us.toArray := by
   have hc := h.code
+  have h' := h
   obtain ⟨T, hT, h⟩ := h
-  rw [Node.units?, ite_eq_left hc]
+  rw [Node.units?, ite_eq_left hc, n.start_eq, h'.second_eq]
   exact congrArg _ (units_entry h d.small hT)
 
 /-- `str?` succeeds exactly for strings, with the string that they stand for. -/
@@ -136,6 +142,7 @@ theorem Says.units?_ok {c : Content} (h : n.Says c) {us : Array UInt16} :
 /-- A name is compared as it is decoded. -/
 theorem SaysString.is {us : List UInt16} (h : n.SaysString us) {s : String} :
     n.is s = true ↔ d.stringOf us = some s := by
+  rw [Node.is, n.start_eq, h.second_eq]
   obtain ⟨T, hT, h⟩ := h
   refine (stringIs_iff h d.small hT).trans ?_
   rw [stringOf_eq]
@@ -195,7 +202,7 @@ variable {d : Doc} {n : d.Node}
 theorem get_fold {name : String} : ∀ {ms : List (List UInt16 × Content)} {ns : List (d.Node × d.Node)}
     {before : List (List UInt16 × Content)} {old : Nat}, ns.length = ms.length →
     (∀ i (h : i < ns.length) (h' : i < ms.length),
-      ns[i].1.SaysString ms[i].1 ∧ ns[i].2.Says ms[i].2 ∧ ns[i].2.entry ≠ 0) →
+      ns[i].1.SaysString ms[i].1 ∧ ns[i].2.Says ms[i].2 ∧ ns[i].2.slot ≠ 0) →
     Answers (d := d) (.ok (ofEntry d old)) (d.select (d.named name before)) →
     (old = 0 ↔ d.named name before = []) →
     Answers (d := d) ((ns.foldlM (pick name) old).map
@@ -214,7 +221,7 @@ theorem get_fold {name : String} : ∀ {ms : List (List UInt16 × Content)} {ns 
       obtain ⟨h1, h2, h3⟩ := hns 0 (by simp) (by simp)
       simp only [List.getElem_cons_zero] at h1 h2 h3
       have hns' : ∀ i (h : i < ns.length) (h' : i < ms.length),
-          ns[i].1.SaysString ms[i].1 ∧ ns[i].2.Says ms[i].2 ∧ ns[i].2.entry ≠ 0 :=
+          ns[i].1.SaysString ms[i].1 ∧ ns[i].2.Says ms[i].2 ∧ ns[i].2.slot ≠ 0 :=
         fun i h h' => hns (i + 1) (by simpa using h) (by simpa using h')
       have hl' : ns.length = ms.length := by simpa using hl
       rw [List.foldlM_cons, show before ++ m :: ms = (before ++ [m]) ++ ms by simp]
@@ -223,7 +230,7 @@ theorem get_fold {name : String} : ∀ {ms : List (List UInt16 × Content)} {ns 
       · have hone : d.named name [m] = [m.2] := by simp [named, hm]
         rw [pick, ite_eq_left (h1.is.2 hm)]
         by_cases ho : old = 0
-        · have e : n.1.choose old n.2 = .ok n.2.entry := by rw [choose, ite_eq_left ho]
+        · have e : n.1.choose old n.2 = .ok n.2.slot := by rw [choose, ite_eq_left ho]
           rw [e]
           refine ih hl' hns' ?_ ?_
           · rw [happ, h0.1 ho, hone, List.nil_append]
@@ -236,7 +243,7 @@ theorem get_fold {name : String} : ∀ {ms : List (List UInt16 × Content)} {ns 
               Answers (d := d) ((n.1.choose old n.2 >>= fun old => ns.foldlM (pick name) old).map
                 (ofEntry d)) (d.select (d.named name ((before ++ [m]) ++ ms))) := by
             intro hk
-            have e : n.1.choose old n.2 = .ok n.2.entry := by
+            have e : n.1.choose old n.2 = .ok n.2.slot := by
               rw [choose, ite_eq_right ho]; rcases hk with hk | hk <;> rw [hk]
             rw [e]
             refine ih hl' hns' ?_ ?_

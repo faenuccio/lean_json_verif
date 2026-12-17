@@ -8,6 +8,7 @@ class of bytes is `find`, on natural numbers; that loop and model agree is prove
 module
 
 public import JsonLib.Internal.Machine
+public import JsonLib.Internal.Packed
 
 @[expose] public section
 

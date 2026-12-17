@@ -1,15 +1,15 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2 and L1; their results, and what was tried and
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1 and I1; their results, and what was tried and
 rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They were written against
 commit d9cacd1, and their line numbers refer to it.
 
 **In short.**
 
-* Numbers, the writer, the memory of small values and the rejection of texts are improved. The two changes to the reservation of memory
-  (M1, M3) were tried and lose more than they gain.
-* What is left for data in memory is mostly allocation, not computation. The large ideas are an index of half the size (I1), which
-  a trial has confirmed, and floats read without large integers (P1). Both need large proofs.
+* Numbers, the writer, the memory of small values and the rejection of texts are improved, and the index has half the size (I1).
+  The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain.
+* What is left for data in memory is mostly allocation, not computation. The large idea that is left is to
+  read floats without large integers (P1), with a large proof.
 * A smaller one has much gain for its effort: texts in pieces (R1 for `Reader`, a medium proof).
 
 ## Basis, and how far the numbers can be trusted
@@ -27,7 +27,8 @@ commit d9cacd1, and their line numbers refer to it.
 * Two builds with the same machine code for a loop can differ by up to 9 %, because the loop lies at another address. A gain below
   10 % on a single file shows little.
 
-"B/B" is bytes of memory for each byte of text. "Entry" is what the index holds for one value or name: two numbers, 16 bytes.
+"B/B" is bytes of memory for each byte of text. "Entry" is what the index holds for one value or name: one number,
+8 bytes, since I1; in the figures from before it two numbers, 16 bytes.
 "Baseline" is the earlier library.
 
 ## Where the time and the memory go
@@ -37,11 +38,10 @@ This table has only what is still slow or large.
 | What | Now | Baseline | Cause |
 |---|---|---|---|
 | read typed, canada / records | 65 / 156 MB/s | | floats (P1); allocation; the index |
-| documents, kept | 2.24 B/B for records | | two numbers for each value and name (I1) |
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
 | strings with escapes to a tree | 134 MB/s | 132 | byte by byte, checked and copied again (S1) |
 | an object with 80,000 different names, each twice | 101-120 ms | 27-50 | four search trees (N1) |
-| texts in pieces (`Reader`) | about 50 MB/s | | the machine for everything (R1) |
+| texts in pieces (`Reader`) | 47 to 86 MB/s | | the machine for everything (R1); since I1 the text is read twice |
 | `foldLines` by default | 37 to 41 MB/s | | one call for each byte; needs a function in Lean (L1) |
 | `fromJson?` from a tree, peak | 6.8 B/B (23 for empty strings) | 1.2 (2.7) | text, bytes and index (T1) |
 
@@ -143,6 +143,44 @@ not UTF-8 have been replaced, so a wrong line could be accepted as a right one, 
 `Std.Async` offers only sockets, timers and signals. A task that reads ahead does not help, as it waits in the same call. A request to
 Lean for a function that returns the bytes of a line, or what has arrived, would be about 15 lines of C beside `getLine`.
 
+### I1. An index with half the memory (#39)
+
+A document keeps one number for each value and name instead of two: `first + 2^41 · rest`, where `rest` is the length, or for arrays and
+objects the number of entries inside. `Doc.index` is a function that gives the former two numbers. `Reader` no longer keeps an index;
+it reads the text again at the end.
+
+Memory in bytes for each byte of text, for texts of 8 MB:
+
+| | before | after |
+|---|--:|--:|
+| document, kept: records / `[1,1,…]` | 2.53 / 8.00 | 1.27 / 4.00 |
+| peak for records: as a tree / typed / refused | 7.91 / 5.25 / 2.53 | 6.65 / 3.99 / 1.26 |
+| peak of `Reader`, its copy of the text included: records / `[1,1,…]` | 15.0 / 39.2 | 3.6 / 6.5 |
+| peak for `[[[…]]]`, depth 4 / 20 / 60 million | 20.0 / 20.0 / 20.0 | 16.0 / 26.2 / 30.1 |
+
+Time, 1 = before (67de239 against 3e1e82c, 25 inputs, 5 to 7 processes each; two builds of 3e1e82c differed by at most 2.6 %,
+for short texts with errors by up to 11 %):
+
+| | mean | best | worst |
+|---|--:|--:|--:|
+| `Doc.parse` | 0.91 | 0.81, array_flat | 1.04, strings_non_ascii; 1.03, citm_catalog |
+| `Doc.parse`, then every value | 0.98 | 0.91, twitterescaped | 1.04, citm_catalog |
+| into a tree | 0.97 | 0.89, array_flat | 1.04, strings_plain |
+| into a tree, then every value | 0.97 | 0.90, array_flat | 1.06, strings_plain |
+| into a type (6 inputs) | 0.98 | 0.96, records | 1.00, canada |
+| files with a document in each line | 0.94 | 0.90 | 0.98 |
+| `Reader`, pieces of 64 KB (5 inputs) | 1.10 | 1.05, citm_catalog | 1.18, nested_100 |
+
+Texts with an error take 0.90 of the time (mean), some half; texts with a repeated name at the end up to 1.05.
+
+Worse: an entry that does not fit into 63 bits becomes a large number, which is slower and takes more memory. This is so behind the
+first 256 GB of a text, for strings above 2 MB, and for each array or object with more than four million entries in it, so for nearly
+all of a text that is nested tens of millions of levels deep (last row). Only `maxBytes` bounds that. `Reader` is slower, as
+it reads the text twice; R1 is to repair this. In the trial, nested arrays were 9 % slower; the loops were changed after that, and
+nested_100 now takes 0.90 of the time to read and 0.99 to read and visit.
+Rejected: 4-byte numbers in a `ByteArray` (Lean has no read of 4 bytes there, so four reads and shifts), and a `FloatArray` as a store of
+8 bytes (conversion by bits each time, and proofs about floats for something that is none).
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
@@ -151,21 +189,21 @@ so that no theorem about the library is proved again.
 ### R1. The indexer says where it stopped: for `Reader`
 
 **Why slow.** `Reader` uses the machine `run` for everything (`runPiece`, `Reader.lean:34`). For an ordinary byte of a string it allocates
-three objects, about 19 ns. So texts in pieces are read at about 50 MB/s at best, with a peak of 8 B/B for natural numbers, against 360
+three objects, about 19 ns. So texts in pieces are read at about 50 MB/s at best, against 360
 to 700 MB/s for the whole text.
 
 **Change.** Since #35 the indexer `go` returns where it stopped, and `runFrom` is the machine with jumps over strings, digits and
 whitespace. `Reader` can use `go` for each piece, and the machine only for the token that the end of the piece cuts.
 
-**Gain.** Near the speed of `Doc.parse`, a factor of 5 or more; the peak remains that of an array that grows. To try first, since it is
+**Gain.** Near the speed of `Doc.parse`, a factor of 5 or more; To try first, since it is
 nearly free: `runFrom` alone in `runPiece`.
 
 **Proof.** Medium. A number that ends exactly at the end of the piece may go on in the next one, so `go` must be told that more can
 follow. `feed` has to test that the bytes so far are fewer than `USize.size`, which `go` needs, and the lemmas about tokens must hold for
 a text that goes on.
 
-**Measure:** `read-pieces`, `read-stream`, and `read` on all files, where nothing may change. **Depends on:** the decision on I1,
-which says what the index is.
+**Measure:** `read-pieces`, `read-stream`, and `read` on all files, where nothing may change. **Depends on:**
+nothing. Since I1, `Reader` keeps no index and only has to find the errors; `Doc.parse` writes the index at the end.
 
 ### S1. Escapes: pieces copied whole
 
@@ -210,35 +248,6 @@ names. **Proof.** Small to medium: an invariant of a fold, as in `Build.lean` fo
 without repetition. **Measure:** `names_twice`, `colliding_names`. **Depends on:** nothing. It is rare in real data, hence not
 among the first.
 
-### I1. An index with half the memory
-
-**State: tried without proofs, and worth it; the version with proofs is being made.** Documents of records keep 1.13 B/B instead of 2.25,
-`Doc.parse` takes 0.89 of the time (mean of 16 files), twitter and citm_catalog 0.87 and 0.86. Nested arrays with all values used are
-9 % slower.
-
-**Why.** Two numbers of 8 bytes for each value and name, 2.24 B/B for records, 6 for small containers, when both would fit into
-one.
-
-**Change.** One number for each entry: `first + 2^41 · (second − start)`, where for arrays and objects the number of entries
-inside takes the place of the second part. 41 bits are enough for texts up to 256 GB (2^38 bytes and 3 bits for the kind); 22 bits
-are left for strings up to 2 MB and arrays up to 4 million entries. Where a start or a length does not fit, this one number becomes a
-large one: slower and bigger, but still correct, since these are natural numbers.
-
-**Gain.** Half the index: documents of records 2.24 → 1.12 B/B, and half the peak of everything that has an index, also rejection,
-`Reader` and `fromJson?`. One `push` and one read in place of two: about 4 ns an entry, about 11 % for `Doc.parse`;
-fewer cache misses. **The interface stays:** `Doc.index` becomes a function that gives the present two numbers, and a node's `entry`
-is computed. So this is not tied to a first release.
-
-**Proof.** Large. The format is in the machine, `go`, `Doc.valid` and 24 modules of the proofs. The way to limit this: the machine
-and `valid` keep the present index as a definition only, the document holds the packed one, and the accessors are proved to read
-from it what they would read from the other. Then `Walk`, `First`, `Locate` and the rest stay. The modules `Index`, `Doc`,
-`Build`, `Edit`, `Limit` and `Reader` change.
-
-**Could get worse:** code becomes harder to read in one place; texts with one very long array. **Measure:** everything. **Depends
-on:** nothing; it comes before `Reader`. *Rejected beside it:* 4-byte numbers in a `ByteArray`
-(Lean has no read of 4 bytes there, so four reads and shifts) and a `FloatArray` as a store of 8 bytes (conversion by bits each
-time, and proofs about floats for something that is none).
-
 ### P1. Reading floats without large integers
 
 **Why.** Typed canada: 343 ns a number, of which the index takes 29. Most of it is `nearestFloat`, for coefficients above 2^53,
@@ -275,7 +284,7 @@ a release. Proof: none, as only the generation changes. Measure: the time to com
 ### T1. Typed data from a tree
 
 `fromJson?` (`FromTree.lean:21`) writes the tree as a string, copies it into bytes, indexes these and reads. For natural numbers
-the string (up to 2 B/B), bytes (1) and index (2.3 and reserve) are the peak. I1 would lower it. The writing is already
+the string (up to 2 B/B), bytes (1) and index (2.3 and reserve) were the peak. I1 has halved the index. The writing is already
 faster (W1). Writing the index together with the text would save the indexing, about a third of the time, but the document then needs
 the proof, inside the library, that this is the index of that text. A second reader for trees would double the class `FromJson`
 and its laws. **I would leave it** if typed reading from trees stays rare.
@@ -298,22 +307,20 @@ must be decided for good, as it cannot be changed later.
 
 ## Order
 
-By gain for the effort; the first two are being worked on. Each line is one pull request, with measurements before and after.
+By gain for the effort; the first is being worked on. Each line is one pull request, with measurements before and after.
 
 | | Idea | Gain | Proof | Code |
 |---|---|---|---|---|
 | **1** | D1 deriving for many fields: find the cause | types with more than 100 fields can be compiled | none | not known |
-| **2** | I1 half the index, with proofs | half the memory of documents, 11 % time | large | one format, interface unchanged |
-| 3 | R1 for `Reader` | texts in pieces about 5 times | medium | |
-| 4 | P1 floats read | typed floats 2 to 3 times | large | a table |
-| 5 | N1 repeated names | 3 times, rare | small to medium | |
-| 6 | S2, then S1 strings | at most 14 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
-| 7 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
-| 8 | canonical writing, maps | memory at the peak, rare | medium; small | |
-| 9 | O1, T1 | 10 %, or rare; O1 has the risk seen in M3 | medium | |
+| 2 | R1 for `Reader` | texts in pieces about 5 times | medium | |
+| 3 | P1 floats read | typed floats 2 to 3 times | large | a table |
+| 4 | N1 repeated names | 3 times, rare | small to medium | |
+| 5 | S2, then S1 strings | at most 14 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
+| 6 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
+| 7 | canonical writing, maps | memory at the peak, rare | medium; small | |
+| 8 | O1, T1 | 10 %, or rare; O1 has the risk seen in M3 | medium | |
 
-I1 comes before `Reader`, S1, S2, O1 and T1, since they read the index and would be proved twice. After number 3 the
-question is whether users need more speed at all; everything below is small, rare or expensive.
+After number 3 the question is whether users need more speed at all; everything below is small, rare or expensive.
 
 ## Ready for quick versions
 
@@ -363,7 +370,5 @@ of this; it changes what is around these loops, not the loops.
    the second kind.
 2. *The gain of O2 and S2 on real records* is small since allocation is the largest part. How many objects the typed reader
    allocates for a record, and whether all are needed, has not been studied.
-3. *I1.* It is the only large gain for documents in memory, and the only idea that touches many proofs: 700 to 1,000 lines are
-   expected. Why nested arrays became slower in the trial is not known yet.
-4. *P1* is the most intricate idea here. It stays only if typed reading of floats matters to users; the gain is limited to data
+3. *P1* is the most intricate idea here. It stays only if typed reading of floats matters to users; the gain is limited to data
    like canada.

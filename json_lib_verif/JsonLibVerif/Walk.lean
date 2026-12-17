@@ -60,47 +60,41 @@ end
 
 /-- The entry `p` says this. -/
 @[expose] def ItemAt (T : List Char) (t : Array Nat) (p : Nat) : Item → Prop
-  | .name us => StringIn T t p us
-  | .value c => EntryAt T t p c
+  | .name us => StringIn T (unpack t) (2 * p) us
+  | .value c => EntryAt T (unpack t) (2 * p) c
 
 /-- The entries from `p` on are those of the list `l`. -/
 @[expose] def Lists (T : List Char) (t : Array Nat) (p : Nat) (l : List (Nat × Item)) : Prop :=
-  ∀ i (h : i < l.length), ItemAt T t (p + 2 * i) l[i].2
+  ∀ i (h : i < l.length), ItemAt T t (p + i) l[i].2
 
 theorem Lists.nil {T : List Char} {t : Array Nat} {p : Nat} : Lists T t p [] := fun i h => by simp at h
 
 theorem Lists.append {T : List Char} {t : Array Nat} {p : Nat} {l l' : List (Nat × Item)} (h : Lists T t p l)
-    (h' : Lists T t (p + 2 * l.length) l') : Lists T t p (l ++ l') := by
+    (h' : Lists T t (p + l.length) l') : Lists T t p (l ++ l') := by
   intro i hi
   rw [List.length_append] at hi
   by_cases hl : i < l.length
   · rw [List.getElem_append_left hl]; exact h i hl
   · rw [List.getElem_append_right (by omega)]
     have := h' (i - l.length) (by omega)
-    rwa [show p + 2 * l.length + 2 * (i - l.length) = p + 2 * i by omega] at this
+    rwa [show p + l.length + (i - l.length) = p + i by omega] at this
 
 theorem Lists.cons {T : List Char} {t : Array Nat} {p k : Nat} {x : Item} {l : List (Nat × Item)} (h : ItemAt T t p x)
-    (h' : Lists T t (p + 2) l) : Lists T t p ((k, x) :: l) := by
+    (h' : Lists T t (p + 1) l) : Lists T t p ((k, x) :: l) := by
   rintro (_ | i) hi
   · exact h
   · have := h' i (by simpa using hi)
-    rwa [show p + 2 + 2 * i = p + 2 * (i + 1) by omega] at this
+    rwa [show p + 1 + i = p + (i + 1) by omega] at this
 
 variable {t : Array Nat} {T : List Char}
 
 /-- The entry of a name, from the two numbers at the beginning of a list. -/
 theorem stringIn_of_prefix {p k₁ k₂ : Nat} {r : List Nat} {us : List UInt16} (hl : k₁ :: k₂ :: r <+: t.toList.drop p)
     (hk : StringEntry T k₁ k₂ us) : StringIn T t p us ∧ p < t.size := by
-  have hp := numAt_prefix hl (i := 0) (by simp)
-  have hp' := numAt_prefix hl (i := 1) (by simp)
+  have hp := entryAt_prefix hl (i := 0) (by simp)
+  have hp' := entryAt_prefix hl (i := 1) (by simp)
   simp only [List.getElem_cons_succ, List.getElem_cons_zero, Nat.add_zero] at hp hp'
   exact ⟨by rw [StringIn, hp.2, hp'.2]; exact hk, hp.1⟩
-
-theorem second_of_prefix {p k₁ k₂ : Nat} {r : List Nat} (hl : k₁ :: k₂ :: r <+: t.toList.drop p) :
-    numAt t (p + 1) = k₂ := by
-  have hp' := numAt_prefix hl (i := 1) (by simp)
-  simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hp'
-  exact hp'.2
 
 /-- A leaf has one entry. -/
 theorem walk_leaf {k : Nat} {c : Content} (ha : codeOf c ≠ kArray) (ho : codeOf c ≠ kObject) :
@@ -111,99 +105,116 @@ theorem walk_leaf {k : Nat} {c : Content} (ha : codeOf c ≠ kArray) (ho : codeO
   | _ => exact ⟨by rw [nodesOf], rfl⟩
 
 /-- Induction on an index, for values, elements and members at once: `P p l c` is to hold if the entries of `c` are the
-`l` numbers from `p` on. -/
+`l` from `p` on. -/
 theorem entry_induction {P : Nat → Nat → Content → Prop} {Q : Nat → Nat → List Content → Prop}
     {R : Nat → Nat → List (List UInt16 × Content) → Prop}
-    (leaf : ∀ {p c}, codeOf c ≠ kArray → codeOf c ≠ kObject → EntryAt T t p c → p < t.size → P p 2 c)
-    (array : ∀ {p l cs}, EntryAt T t p (.array cs) → p < t.size → numAt t (p + 1) = p + 2 + l → Q (p + 2) l cs →
-      P p (2 + l) (.array cs))
-    (object : ∀ {p l ms}, EntryAt T t p (.object ms) → p < t.size → numAt t (p + 1) = p + 2 + l → R (p + 2) l ms →
-      P p (2 + l) (.object ms))
-    (nil : ∀ {p}, Q p 0 []) (cons : ∀ {p l l' c cs}, 2 ≤ l → EntryAt T t p c → p < t.size → after t p = p + l →
+    (leaf : ∀ {p c}, codeOf c ≠ kArray → codeOf c ≠ kObject → EntryAt T (unpack t) (2 * p) c → p < t.size → P p 1 c)
+    (array : ∀ {p l cs}, EntryAt T (unpack t) (2 * p) (.array cs) → p < t.size → stopAt t p = p + 1 + l → Q (p + 1) l cs →
+      P p (1 + l) (.array cs))
+    (object : ∀ {p l ms}, EntryAt T (unpack t) (2 * p) (.object ms) → p < t.size → stopAt t p = p + 1 + l → R (p + 1) l ms →
+      P p (1 + l) (.object ms))
+    (nil : ∀ {p}, Q p 0 []) (cons : ∀ {p l l' c cs}, 1 ≤ l → EntryAt T (unpack t) (2 * p) c → p < t.size → after t p = p + l →
       P p l c → Q (p + l) l' cs → Q p (l + l') (c :: cs))
-    (nil' : ∀ {p}, R p 0 []) (cons' : ∀ {p l l' us c ms}, 2 ≤ l → StringIn T t p us → p < t.size → EntryAt T t (p + 2) c →
-      after t (p + 2) = p + 2 + l → P (p + 2) l c → R (p + 2 + l) l' ms → R p (2 + l + l') ((us, c) :: ms)) :
-    ∀ {p es c}, Entry T p es c → es <+: t.toList.drop p → P p es.length c := by
-  have main : ∀ (n : Nat) {p : Nat} {es : List Nat} {c : Content}, es.length ≤ n → Entry T p es c →
-      es <+: t.toList.drop p → P p es.length c := by
+    (nil' : ∀ {p}, R p 0 []) (cons' : ∀ {p l l' us c ms}, 1 ≤ l → StringIn T (unpack t) (2 * p) us → p < t.size →
+      EntryAt T (unpack t) (2 * (p + 1)) c → after t (p + 1) = p + 1 + l → P (p + 1) l c → R (p + 1 + l) l' ms →
+      R p (1 + l + l') ((us, c) :: ms)) :
+    ∀ {p es c}, Entry T (2 * p) es c → es <+: (unpack t).toList.drop (2 * p) → ∀ l, es.length = 2 * l → P p l c := by
+  have main : ∀ (n : Nat) {p : Nat} {es : List Nat} {c : Content}, es.length ≤ n → Entry T (2 * p) es c →
+      es <+: (unpack t).toList.drop (2 * p) → ∀ l, es.length = 2 * l → P p l c := by
     intro n
     induction n with
     | zero => intro p es c hn h; have := h.two_le; omega
     | succ n ih =>
-      have elems : ∀ {cs : List Content} {p : Nat} {es : List Nat}, es.length ≤ n → Elements T p es cs →
-          es <+: t.toList.drop p → Q p es.length cs := by
+      have elems : ∀ {cs : List Content} {p : Nat} {es : List Nat}, es.length ≤ n → Elements T (2 * p) es cs →
+          es <+: (unpack t).toList.drop (2 * p) → ∀ l, es.length = 2 * l → Q p l cs := by
         intro cs
         induction cs with
         | nil =>
-          intro p es _ h _
+          intro p es _ h _ l hs
           rcases h.uncons with ⟨rfl, _⟩ | ⟨_, _, _, _, _, e, _⟩
-          · exact nil
+          · cases (show l = 0 by simp at hs; omega); exact nil
           · cases e
         | cons c cs ih' =>
-          intro p es hn h hl
+          intro p es hn h hl l hs
           rcases h.uncons with ⟨_, e⟩ | ⟨e, r, _, _, rfl, hc, h1, h2⟩
           · cases e
           cases hc
           have hl1 := (List.prefix_append e r).trans hl
           have := h1.two_le
-          rw [List.length_append] at hn ⊢
-          exact cons this ⟨e, hl1, h1⟩ (numAt_prefix hl1 (i := 0) (by omega)).1 (after_eq h1 hl1) (ih (by omega) h1 hl1)
-            (ih' (by omega) h2 (prefix_tail hl))
-      have membs : ∀ {ms : List (List UInt16 × Content)} {p : Nat} {es : List Nat}, es.length ≤ n → Members T p es ms →
-          es <+: t.toList.drop p → R p es.length ms := by
+          have hp := (entryAt_prefix hl1 (i := 0) (by omega)).1
+          have ha := sizeAt_eq h1 hl1
+          have hl2 := prefix_tail hl
+          rw [show 2 * p + e.length = 2 * (p + sizeAt t p) by omega] at h2 hl2
+          rw [List.length_append] at hn hs
+          rw [size_unpack] at hp
+          rw [show l = sizeAt t p + (l - sizeAt t p) by omega]
+          exact cons (by omega) ⟨e, hl1, h1⟩ (by omega) rfl (ih (by omega) h1 hl1 _ ha) (ih' (by omega) h2 hl2 _ (by omega))
+      have membs : ∀ {ms : List (List UInt16 × Content)} {p : Nat} {es : List Nat}, es.length ≤ n → Members T (2 * p) es ms →
+          es <+: (unpack t).toList.drop (2 * p) → ∀ l, es.length = 2 * l → R p l ms := by
         intro ms
         induction ms with
         | nil =>
-          intro p es _ h _
+          intro p es _ h _ l hs
           rcases h.uncons with ⟨rfl, _⟩ | ⟨_, _, _, _, _, _, _, _, e, _⟩
-          · exact nil'
+          · cases (show l = 0 by simp at hs; omega); exact nil'
           · cases e
         | cons c ms ih' =>
-          intro p es hn h hl
+          intro p es hn h hl l hs
           rcases h.uncons with ⟨_, e⟩ | ⟨k₁, k₂, e, r, k, _, _, rfl, hc, hk, h1, h2⟩
           · cases e
           cases hc
-          have hl1 : e ++ r <+: t.toList.drop (p + 2) := prefix_tail (l := [k₁, k₂]) hl
+          have hl1 : e ++ r <+: (unpack t).toList.drop (2 * (p + 1)) := prefix_tail (l := [k₁, k₂]) hl
           have hl2 := (List.prefix_append e r).trans hl1
-          have el : (k₁ :: k₂ :: (e ++ r)).length = 2 + e.length + r.length := by
-            simp only [List.length_cons, List.length_append]; omega
-          rw [el] at hn ⊢
+          have := h1.two_le
+          have ha := sizeAt_eq (p := p + 1) h1 hl2
+          have hl3 := prefix_tail hl1
+          rw [show 2 * (p + 1) + e.length = 2 * (p + 1 + sizeAt t (p + 1)) by omega] at hl3
+          rw [show 2 * p + 2 + e.length = 2 * (p + 1 + sizeAt t (p + 1)) by omega] at h2
+          simp only [List.length_cons, List.length_append] at hn hs
           obtain ⟨h3, h4⟩ := stringIn_of_prefix hl hk
-          exact cons' h1.two_le h3 h4 ⟨e, hl2, h1⟩ (after_eq h1 hl2) (ih (by omega) h1 hl2)
-            (ih' (by omega) h2 (prefix_tail hl1))
-      intro p es c hn h hl
-      have he : EntryAt T t p c := ⟨es, hl, h⟩
-      have hp := (numAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
+          rw [size_unpack] at h4
+          rw [show l = 1 + sizeAt t (p + 1) + (l - 1 - sizeAt t (p + 1)) by omega]
+          exact cons' (by omega) h3 (by omega) ⟨e, hl2, h1⟩ rfl (ih (by omega) h1 hl2 _ ha)
+            (ih' (by omega) h2 hl3 _ (by omega))
+      intro p es c hn h hl l hs
+      have he : EntryAt T (unpack t) (2 * p) c := ⟨es, hl, h⟩
+      have hp := (entryAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
+      have hp : p < t.size := by rw [size_unpack] at hp; omega
       by_cases ha : codeOf c = kArray
       · cases c with
         | array cs =>
           obtain ⟨k, r, rfl, h2⟩ := h.array_inv
-          have el : (k :: (p + 2 + r.length) :: r).length = 2 + r.length := by simp only [List.length_cons]; omega
-          rw [el] at hn ⊢
-          exact array he hp (second_of_prefix hl) (elems (by omega) h2 (prefix_tail (l := [k, _]) hl))
+          have h1 := (container_eq he (.inl rfl) hl).1
+          simp only [List.length_cons] at hn hs
+          rw [show l = 1 + (l - 1) by omega]
+          exact array he hp (by omega) (elems (p := p + 1) (by omega) h2 (prefix_tail (l := [k, _]) hl) _ (by omega))
         | bool b => cases b <;> cases ha
         | _ => cases ha
       by_cases ho : codeOf c = kObject
       · cases c with
         | object ms =>
           obtain ⟨k, r, rfl, h2⟩ := h.object_inv
-          have el : (k :: (p + 2 + r.length) :: r).length = 2 + r.length := by simp only [List.length_cons]; omega
-          rw [el] at hn ⊢
-          exact object he hp (second_of_prefix hl) (membs (by omega) h2 (prefix_tail (l := [k, _]) hl))
+          have h1 := (container_eq he (.inr rfl) hl).1
+          simp only [List.length_cons] at hn hs
+          rw [show l = 1 + (l - 1) by omega]
+          exact object he hp (by omega) (membs (p := p + 1) (by omega) h2 (prefix_tail (l := [k, _]) hl) _ (by omega))
         | bool b => cases b <;> cases ho
         | _ => cases ho
-      rw [h.leaf ha ho]
+      have := h.leaf ha ho
+      cases (show l = 1 by omega)
       exact leaf ha ho he hp
   intro p es c h hl
   exact main _ (Nat.le_refl _) h hl
 
 /-- The entries of a value are those that `nodesOf` lists. -/
-theorem walk_lists {p : Nat} {es : List Nat} {c : Content} (h : Entry T p es c) (hl : es <+: t.toList.drop p) :
+theorem walk_lists {p : Nat} {es : List Nat} {c : Content} (h : Entry T (2 * p) es c) (hl : es <+: (unpack t).toList.drop (2 * p)) :
     ∀ k, es.length = 2 * (nodesOf k c).length ∧ Lists T t p (nodesOf k c) := by
-  refine entry_induction (P := fun p l c => ∀ k, l = 2 * (nodesOf k c).length ∧ Lists T t p (nodesOf k c))
-    (Q := fun p l cs => ∀ k, l = 2 * (walkElements k cs).length ∧ Lists T t p (walkElements k cs))
-    (R := fun p l ms => ∀ k, l = 2 * (walkMembers k ms).length ∧ Lists T t p (walkMembers k ms))
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ h hl
+  have hs := sizeAt_eq h hl
+  suffices ∀ k, sizeAt t p = (nodesOf k c).length ∧ Lists T t p (nodesOf k c) from fun k => ⟨by have := (this k).1; omega, (this k).2⟩
+  refine entry_induction (P := fun p l c => ∀ k, l = (nodesOf k c).length ∧ Lists T t p (nodesOf k c))
+    (Q := fun p l cs => ∀ k, l = (walkElements k cs).length ∧ Lists T t p (walkElements k cs))
+    (R := fun p l ms => ∀ k, l = (walkMembers k ms).length ∧ Lists T t p (walkMembers k ms))
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ h hl _ hs
   · intro p c ha ho he _ k
     rw [(walk_leaf ha ho).1]
     exact ⟨rfl, .cons he .nil⟩
@@ -236,11 +247,11 @@ theorem walk_lists {p : Nat} {es : List Nat} {c : Content} (h : Entry T p es c) 
 /-- The result of a search through the list, whose entries begin at `p`; `r` is that of the search behind it. -/
 @[expose] def found (p : Nat) (r : Option Nat) (l : List (Nat × Item)) (f : Nat × Item → Bool) : Option Nat :=
   match l.findIdx? f with
-  | some i => some (p + 2 * i)
+  | some i => some (p + i)
   | none => r
 
 theorem found_append {p : Nat} {r : Option Nat} {l l' : List (Nat × Item)} {f : Nat × Item → Bool} :
-    found p r (l ++ l') f = found p (found (p + 2 * l.length) r l' f) l f := by
+    found p r (l ++ l') f = found p (found (p + l.length) r l' f) l f := by
   unfold found
   rw [List.findIdx?_append]
   cases l.findIdx? f with
@@ -251,7 +262,7 @@ theorem found_append {p : Nat} {r : Option Nat} {l l' : List (Nat × Item)} {f :
     | some i => simp only [Option.none_or, Option.map_some]; congr 1; omega
 
 theorem found_cons {p : Nat} {r : Option Nat} {x : Nat × Item} {l : List (Nat × Item)} {f : Nat × Item → Bool} :
-    found p r (x :: l) f = if f x then some p else found (p + 2) r l f := by
+    found p r (x :: l) f = if f x then some p else found (p + 1) r l f := by
   unfold found
   rw [List.findIdx?_cons]
   cases f x with
@@ -260,49 +271,50 @@ theorem found_cons {p : Nat} {r : Option Nat} {x : Nat × Item} {l : List (Nat �
     simp only [Bool.false_eq_true, ite_false]
     cases l.findIdx? f with
     | none => rfl
-    | some i => exact congrArg some (show p + 2 * (i + 1) = p + 2 + 2 * i by omega)
+    | some i => exact congrArg some (show p + (i + 1) = p + 1 + i by omega)
 
-theorem deep?_walk {n p : Nat} {es : List Nat} {c : Content} (h : Entry T p es c) (hl : es <+: t.toList.drop p) :
-    ∀ stops : List Nat, (∀ s ∈ stops.head?, p < s) → es.length = 2 * (nodesOf stops.length c).length ∧
+theorem deep?_walk {n p : Nat} {es : List Nat} {c : Content} (h : Entry T (2 * p) es c)
+    (hl : es <+: (unpack t).toList.drop (2 * p)) :
+    ∀ stops : List Nat, (∀ s ∈ stops.head?, p < s) → sizeAt t p = (nodesOf stops.length c).length ∧
       deep? t n p stops stops.length =
-        found p (deep? t n (p + es.length) stops stops.length) (nodesOf stops.length c) (tooDeep n) := by
+        found p (deep? t n (p + sizeAt t p) stops stops.length) (nodesOf stops.length c) (tooDeep n) := by
   refine entry_induction
-    (P := fun p l c => ∀ stops : List Nat, (∀ s ∈ stops.head?, p < s) → l = 2 * (nodesOf stops.length c).length ∧
+    (P := fun p l c => ∀ stops : List Nat, (∀ s ∈ stops.head?, p < s) → l = (nodesOf stops.length c).length ∧
       deep? t n p stops stops.length =
         found p (deep? t n (p + l) stops stops.length) (nodesOf stops.length c) (tooDeep n))
     (Q := fun p l cs => ∀ stops : List Nat, (∀ s ∈ stops.head?, p + l ≤ s) →
-      l = 2 * (walkElements stops.length cs).length ∧ deep? t n p stops stops.length =
+      l = (walkElements stops.length cs).length ∧ deep? t n p stops stops.length =
         found p (deep? t n (p + l) stops stops.length) (walkElements stops.length cs) (tooDeep n))
     (R := fun p l ms => ∀ stops : List Nat, (∀ s ∈ stops.head?, p + l ≤ s) →
-      l = 2 * (walkMembers stops.length ms).length ∧ deep? t n p stops stops.length =
+      l = (walkMembers stops.length ms).length ∧ deep? t n p stops stops.length =
         found p (deep? t n (p + l) stops stops.length) (walkMembers stops.length ms) (tooDeep n))
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ h hl
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ h hl _ (sizeAt_eq h hl)
   · intro p c ha ho he hp stops hs
     rw [(walk_leaf ha ho).1]
     refine ⟨rfl, ?_⟩
     rw [found_cons, ite_eq_right (by simp [tooDeep, (walk_leaf (k := 0) ha ho).2]), deep?, ite_eq_left hp, leave_of_lt hs]
-    simp only [he.code, ha, ho, or_self, ite_false]
+    simp only [(kindAt_eq t _).trans he.code, ha, ho, or_self, ite_false]
     rfl
   · intro p l cs he hp h2 h stops hs
-    obtain ⟨h3, h4⟩ := h ((p + 2 + l) :: stops) (by simp)
+    obtain ⟨h3, h4⟩ := h ((p + 1 + l) :: stops) (by simp)
     rw [List.length_cons] at h3 h4
     rw [nodesOf]
     refine ⟨by rw [List.length_cons]; omega, ?_⟩
     rw [found_cons, deep?, ite_eq_left hp, leave_of_lt hs]
-    simp only [he.code, codeOf, true_or, ite_true, h2, tooDeep, Item.opens, Bool.true_and, decide_eq_true_eq]
+    simp only [(kindAt_eq t _).trans he.code, codeOf, true_or, ite_true, h2, tooDeep, Item.opens, Bool.true_and, decide_eq_true_eq]
     split
     · rfl
-    · rw [h4, deep?_leave, Nat.add_assoc p 2 l]
+    · rw [h4, deep?_leave, Nat.add_assoc p 1 l]
   · intro p l cs he hp h2 h stops hs
-    obtain ⟨h3, h4⟩ := h ((p + 2 + l) :: stops) (by simp)
+    obtain ⟨h3, h4⟩ := h ((p + 1 + l) :: stops) (by simp)
     rw [List.length_cons] at h3 h4
     rw [nodesOf]
     refine ⟨by rw [List.length_cons]; omega, ?_⟩
     rw [found_cons, deep?, ite_eq_left hp, leave_of_lt hs]
-    simp only [he.code, codeOf, or_true, ite_true, h2, tooDeep, Item.opens, Bool.true_and, decide_eq_true_eq]
+    simp only [(kindAt_eq t _).trans he.code, codeOf, or_true, ite_true, h2, tooDeep, Item.opens, Bool.true_and, decide_eq_true_eq]
     split
     · rfl
-    · rw [h4, deep?_leave, Nat.add_assoc p 2 l]
+    · rw [h4, deep?_leave, Nat.add_assoc p 1 l]
   · intro p stops _; rw [walkElements]; exact ⟨rfl, rfl⟩
   · intro p l l' c cs h2 he _ _ h h' stops hs
     obtain ⟨h3, h4⟩ := h stops (fun s hm => by have := hs s hm; omega)
@@ -318,8 +330,9 @@ theorem deep?_walk {n p : Nat} {es : List Nat} {c : Content} (h : Entry T p es c
     refine ⟨by rw [List.length_cons, List.length_append]; omega, ?_⟩
     rw [found_cons, ite_eq_right (by simp [tooDeep, Item.opens]), found_append, ← h3, deep?, ite_eq_left hp,
       leave_of_lt (fun s hm => by have := hs s hm; omega)]
-    simp only [hk.kind, show (kString = kArray ∨ kString = kObject) = False by simp [kString, kArray, kObject], ite_false]
-    rw [h4, h6, show p + (2 + l + l') = p + 2 + l + l' by omega]
+    simp only [(kindAt_eq t _).trans hk.kind, show (kString = kArray ∨ kString = kObject) = False by simp [kString, kArray, kObject],
+        ite_false]
+    rw [h4, h6, show p + (1 + l + l') = p + 1 + l + l' by omega]
 
 /-! ## Nodes and entries -/
 
@@ -333,76 +346,85 @@ termination_by t.size - p
 /-- The entries of the members from `p` to `stop`. -/
 @[expose] def memberStarts (t : Array Nat) (p stop : Nat) : List Nat :=
   if p < stop then
-    if _ : p < after t (p + 2) ∧ p < t.size then p :: memberStarts t (after t (p + 2)) stop else []
+    if _ : p < after t (p + 1) ∧ p < t.size then p :: memberStarts t (after t (p + 1)) stop else []
   else []
 termination_by t.size - p
 
 theorem foldFrom_starts {β ε : Type} {f : β → Nat → Except ε β} {stop : Nat} : ∀ (n : Nat) {p : Nat} {x : β},
-    t.size - p ≤ n → Doc.Node.foldFrom t f p stop x = (starts t p stop).foldlM f x := by
+    t.size - p ≤ n → Doc.Node.foldFrom t f p (stop - p) x = (starts t p stop).foldlM f x := by
   intro n
   induction n with
   | zero =>
     intro p x h
     rw [Doc.Node.foldFrom, starts]
-    split
-    · simp only [show ¬ (p < after t p ∧ p < t.size) by omega, dite_false]; rfl
-    · rfl
+    by_cases h1 : p < stop
+    · rw [ite_eq_left (by omega), ite_eq_left h1, dite_eq_right (by omega), dite_eq_right (by omega)]; rfl
+    · rw [ite_eq_right (by omega), ite_eq_right h1]; rfl
   | succ n ih =>
     intro p x h
     rw [Doc.Node.foldFrom, starts]
-    split
-    · simp only
-      split
-      · rw [List.foldlM_cons]
+    by_cases h1 : p < stop
+    · rw [ite_eq_left (by omega), ite_eq_left h1]
+      by_cases h2 : 0 < sizeAt t p ∧ p < t.size
+      · rw [dite_eq_left h2, dite_eq_left ⟨by rw [after]; omega, h2.2⟩, List.foldlM_cons]
         cases f x p with
         | error => rfl
-        | ok y => exact ih (by omega)
-      · rfl
-    · rfl
+        | ok y =>
+          have := ih (p := p + sizeAt t p) (x := y) (by omega)
+          rwa [show stop - (p + sizeAt t p) = stop - p - sizeAt t p by omega] at this
+      · rw [dite_eq_right h2, dite_eq_right (by rw [after]; omega)]; rfl
+    · rw [ite_eq_right (by omega), ite_eq_right h1]; rfl
 
 theorem foldMembersFrom_starts {β ε : Type} {f : β → Nat → Except ε β} {stop : Nat} : ∀ (n : Nat) {p : Nat} {x : β},
-    t.size - p ≤ n → Doc.Node.foldMembersFrom t f p stop x = (memberStarts t p stop).foldlM f x := by
+    t.size - p ≤ n → Doc.Node.foldMembersFrom t f p (stop - p) x = (memberStarts t p stop).foldlM f x := by
   intro n
   induction n with
   | zero =>
     intro p x h
     rw [Doc.Node.foldMembersFrom, memberStarts]
-    split
-    · simp only [show ¬ (p < after t (p + 2) ∧ p < t.size) by omega, dite_false]; rfl
-    · rfl
+    by_cases h1 : p < stop
+    · rw [ite_eq_left (by omega), ite_eq_left h1, dite_eq_right (by omega), dite_eq_right (by omega)]; rfl
+    · rw [ite_eq_right (by omega), ite_eq_right h1]; rfl
   | succ n ih =>
     intro p x h
     rw [Doc.Node.foldMembersFrom, memberStarts]
-    split
-    · simp only
-      split
-      · rw [List.foldlM_cons]
+    by_cases h1 : p < stop
+    · rw [ite_eq_left (by omega), ite_eq_left h1]
+      by_cases h2 : p < t.size
+      · rw [dite_eq_left h2, dite_eq_left ⟨by rw [after]; omega, h2⟩, List.foldlM_cons]
         cases f x p with
         | error => rfl
-        | ok y => exact ih (by omega)
-      · rfl
-    · rfl
+        | ok y =>
+          have := ih (p := p + 1 + sizeAt t (p + 1)) (x := y) (by omega)
+          rwa [show stop - (p + 1 + sizeAt t (p + 1)) = stop - p - 1 - sizeAt t (p + 1) by omega] at this
+      · rw [dite_eq_right h2, dite_eq_right (by omega)]; rfl
+    · rw [ite_eq_right (by omega), ite_eq_right h1]; rfl
+
+/-- What the accessors count down when they go through an array or object. -/
+theorem entriesInside_eq {d : Doc} (n : d.Node) : n.entriesInside = n.stopSlot - (n.slot + 1) := by
+  rw [Doc.Node.entriesInside, Doc.Node.stopSlot, stopAt]; omega
 
 theorem elems?_starts {d : Doc} {n : d.Node} : n.elems? =
-    if n.code = kArray then .ok ((starts d.index (n.entry + 2) n.second).map (Internal.node d)).toArray
+    if n.code = kArray then .ok ((starts d.packed (n.slot + 1) n.stopSlot).map (Internal.node d)).toArray
     else n.wrongType "array" := by
   rw [Doc.Node.elems?, Doc.Node.foldElems]
   split
-  · rw [foldFrom_starts _ (Nat.le_refl _)]
-    have := Doc.Node.foldlM_push (ε := d.Error) ((starts d.index (n.entry + 2) n.second).map (Internal.node d)) #[]
+  · rw [entriesInside_eq, foldFrom_starts _ (Nat.le_refl _)]
+    have := Doc.Node.foldlM_push (ε := d.Error) ((starts d.packed (n.slot + 1) n.stopSlot).map (Internal.node d)) #[]
     rw [List.foldlM_map] at this
     rw [this]; simp
   · rfl
 
 theorem allMembers?_starts {d : Doc} {n : d.Node} : n.allMembers? =
     if n.code = kObject then
-      .ok ((memberStarts d.index (n.entry + 2) n.second).map fun p => ((Internal.node d p, Internal.node d (p + 2)) : d.Node × d.Node)).toArray
+      .ok ((memberStarts d.packed (n.slot + 1) n.stopSlot).map fun p =>
+          ((Internal.node d p, Internal.node d (p + 1)) : d.Node × d.Node)).toArray
     else n.wrongType "object" := by
   rw [Doc.Node.allMembers?, Doc.Node.foldMembers]
   split
-  · rw [foldMembersFrom_starts _ (Nat.le_refl _)]
+  · rw [entriesInside_eq, foldMembersFrom_starts _ (Nat.le_refl _)]
     have := Doc.Node.foldlM_push (ε := d.Error)
-      ((memberStarts d.index (n.entry + 2) n.second).map fun p => ((Internal.node d p, Internal.node d (p + 2)) : d.Node × d.Node)) #[]
+      ((memberStarts d.packed (n.slot + 1) n.stopSlot).map fun p => ((Internal.node d p, Internal.node d (p + 1)) : d.Node × d.Node)) #[]
     rw [List.foldlM_map] at this
     rw [this]; simp
   · rfl
@@ -411,26 +433,27 @@ theorem starts_end {p : Nat} : starts t p p = [] := by rw [starts, ite_eq_right 
 theorem memberStarts_end {p : Nat} : memberStarts t p p = [] := by rw [memberStarts, ite_eq_right (Nat.lt_irrefl _)]
 
 /-- The elements and members of a value stand in the list of `nodesOf`, each followed by all that is in it. -/
-theorem walk_children {p : Nat} {es : List Nat} {c : Content} (h : Entry T p es c) (hl : es <+: t.toList.drop p) :
-    ∀ k, es.length = 2 * (nodesOf k c).length ∧
-      (codeOf c = kArray → ∀ q ∈ starts t (p + 2) (numAt t (p + 1)), ∃ L₁ L₂ x,
-        nodesOf k c = L₁ ++ nodesOf (k + 1) x ++ L₂ ∧ q = p + 2 * L₁.length ∧ EntryAt T t q x) ∧
-      (codeOf c = kObject → ∀ q ∈ memberStarts t (p + 2) (numAt t (p + 1)), ∃ L₁ L₂ us x,
-        nodesOf k c = L₁ ++ (k + 1, .name us) :: nodesOf (k + 1) x ++ L₂ ∧ q = p + 2 * L₁.length ∧ StringIn T t q us ∧
-          EntryAt T t (q + 2) x) := by
+theorem walk_children {p : Nat} {es : List Nat} {c : Content} (h : Entry T (2 * p) es c)
+    (hl : es <+: (unpack t).toList.drop (2 * p)) :
+    ∀ k, sizeAt t p = (nodesOf k c).length ∧
+      (codeOf c = kArray → ∀ q ∈ starts t (p + 1) (stopAt t p), ∃ L₁ L₂ x,
+        nodesOf k c = L₁ ++ nodesOf (k + 1) x ++ L₂ ∧ q = p + L₁.length ∧ EntryAt T (unpack t) (2 * q) x) ∧
+      (codeOf c = kObject → ∀ q ∈ memberStarts t (p + 1) (stopAt t p), ∃ L₁ L₂ us x,
+        nodesOf k c = L₁ ++ (k + 1, .name us) :: nodesOf (k + 1) x ++ L₂ ∧ q = p + L₁.length ∧ StringIn T (unpack t) (2 * q) us ∧
+          EntryAt T (unpack t) (2 * (q + 1)) x) := by
   refine entry_induction
-    (P := fun p l c => ∀ k, l = 2 * (nodesOf k c).length ∧
-      (codeOf c = kArray → ∀ q ∈ starts t (p + 2) (numAt t (p + 1)), ∃ L₁ L₂ x,
-        nodesOf k c = L₁ ++ nodesOf (k + 1) x ++ L₂ ∧ q = p + 2 * L₁.length ∧ EntryAt T t q x) ∧
-      (codeOf c = kObject → ∀ q ∈ memberStarts t (p + 2) (numAt t (p + 1)), ∃ L₁ L₂ us x,
-        nodesOf k c = L₁ ++ (k + 1, .name us) :: nodesOf (k + 1) x ++ L₂ ∧ q = p + 2 * L₁.length ∧ StringIn T t q us ∧
-          EntryAt T t (q + 2) x))
-    (Q := fun p l cs => ∀ k, l = 2 * (walkElements k cs).length ∧ ∀ q ∈ starts t p (p + l), ∃ L₁ L₂ x,
-        walkElements k cs = L₁ ++ nodesOf k x ++ L₂ ∧ q = p + 2 * L₁.length ∧ EntryAt T t q x)
-    (R := fun p l ms => ∀ k, l = 2 * (walkMembers k ms).length ∧ ∀ q ∈ memberStarts t p (p + l), ∃ L₁ L₂ us x,
-        walkMembers k ms = L₁ ++ (k, .name us) :: nodesOf k x ++ L₂ ∧ q = p + 2 * L₁.length ∧ StringIn T t q us ∧
-          EntryAt T t (q + 2) x)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ h hl
+    (P := fun p l c => ∀ k, l = (nodesOf k c).length ∧
+      (codeOf c = kArray → ∀ q ∈ starts t (p + 1) (stopAt t p), ∃ L₁ L₂ x,
+        nodesOf k c = L₁ ++ nodesOf (k + 1) x ++ L₂ ∧ q = p + L₁.length ∧ EntryAt T (unpack t) (2 * q) x) ∧
+      (codeOf c = kObject → ∀ q ∈ memberStarts t (p + 1) (stopAt t p), ∃ L₁ L₂ us x,
+        nodesOf k c = L₁ ++ (k + 1, .name us) :: nodesOf (k + 1) x ++ L₂ ∧ q = p + L₁.length ∧ StringIn T (unpack t) (2 * q) us ∧
+          EntryAt T (unpack t) (2 * (q + 1)) x))
+    (Q := fun p l cs => ∀ k, l = (walkElements k cs).length ∧ ∀ q ∈ starts t p (p + l), ∃ L₁ L₂ x,
+        walkElements k cs = L₁ ++ nodesOf k x ++ L₂ ∧ q = p + L₁.length ∧ EntryAt T (unpack t) (2 * q) x)
+    (R := fun p l ms => ∀ k, l = (walkMembers k ms).length ∧ ∀ q ∈ memberStarts t p (p + l), ∃ L₁ L₂ us x,
+        walkMembers k ms = L₁ ++ (k, .name us) :: nodesOf k x ++ L₂ ∧ q = p + L₁.length ∧ StringIn T (unpack t) (2 * q) us ∧
+          EntryAt T (unpack t) (2 * (q + 1)) x)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ h hl _ (sizeAt_eq h hl)
   · intro p c ha ho _ _ k
     rw [(walk_leaf ha ho).1]
     exact ⟨rfl, fun h => absurd h ha, fun h => absurd h ho⟩
@@ -468,7 +491,7 @@ theorem walk_children {p : Nat} {es : List Nat} {c : Content} (h : Entry T p es 
     rw [walkMembers]
     refine ⟨by rw [List.length_cons, List.length_append]; omega, fun q hq => ?_⟩
     rw [memberStarts, ite_eq_left (by omega), dite_eq_left ⟨by omega, hp⟩, ha,
-      show p + (2 + l + l') = p + 2 + l + l' by omega] at hq
+      show p + (1 + l + l') = p + 1 + l + l' by omega] at hq
     rcases List.mem_cons.1 hq with rfl | hq
     · exact ⟨[], walkMembers k cs, us, c, rfl, rfl, hk, he⟩
     · obtain ⟨L₁, L₂, us', x, h5, h6, h7⟩ := h5 q hq
@@ -483,10 +506,10 @@ variable {d : Doc}
 
 /-- A node of the document has an entry of the index, and the list of `nodesOf` gives its depth. -/
 theorem Contains.index {c : Content} (hc : d.root.Says c) {k : Nat} {m : d.Node} (h : d.Contains k m) :
-    ∃ i, ∃ h : i < (nodesOf 0 c).length, m.entry = 2 * i ∧ (nodesOf 0 c)[i].1 = k := by
+    ∃ i, ∃ h : i < (nodesOf 0 c).length, m.slot = i ∧ (nodesOf 0 c)[i].1 = k := by
   obtain ⟨T, hT, hc⟩ := hc
   suffices ∃ L₁ L₂ x, nodesOf 0 c = L₁ ++ (match x with | .name us => [(k, .name us)] | .value c => nodesOf k c) ++ L₂ ∧
-      m.entry = 2 * L₁.length ∧ ItemAt T d.index m.entry x by
+      m.slot = L₁.length ∧ ItemAt T d.packed m.slot x by
     obtain ⟨L₁, L₂, x, h1, h2, _⟩ := this
     have : ∃ y r, (match x with | .name us => [(k, .name us)] | .value c => nodesOf k c : List (Nat × Item)) = (k, y) :: r := by
       cases x with
@@ -496,13 +519,13 @@ theorem Contains.index {c : Content} (hc : d.root.Says c) {k : Nat} {m : d.Node}
     rw [e] at h1
     have hl : L₁.length < (nodesOf 0 c).length := by rw [h1]; simp
     exact ⟨L₁.length, hl, h2, by simp only [h1]; simp⟩
-  have code : ∀ {m : d.Node} {x : Item}, ItemAt T d.index m.entry x → (m.code = kArray ∨ m.code = kObject) →
+  have code : ∀ {m : d.Node} {x : Item}, ItemAt T d.packed m.slot x → (m.code = kArray ∨ m.code = kObject) →
       ∃ c, x = .value c := by
     intro m x hx hm
     cases x with
     | value c => exact ⟨c, rfl⟩
     | name us =>
-      have : m.code = kString := hx.kind
+      have : m.code = kString := (kindAt_eq ..).trans hx.kind
       rw [this] at hm; rcases hm with hm | hm <;> cases hm
   induction h with
   | root => exact ⟨[], [], .value c, by simp, rfl, hc⟩
@@ -515,7 +538,8 @@ theorem Contains.index {c : Content} (hc : d.root.Says c) {k : Nat} {m : d.Node}
       obtain ⟨c', rfl⟩ := code h3 (.inl hcode)
       obtain ⟨es, hl, he⟩ := h3
       obtain ⟨q, hq, rfl⟩ := List.mem_map.1 (List.mem_toArray.1 hm)
-      obtain ⟨M₁, M₂, x, h4, h5, h6⟩ := (walk_children he hl k).2.1 ((EntryAt.code ⟨es, hl, he⟩).symm.trans hcode) q hq
+      obtain ⟨M₁, M₂, x, h4, h5, h6⟩ := (walk_children he hl k).2.1 (((kindAt_eq ..).trans (EntryAt.code ⟨es, hl, he⟩)).symm.trans hcode)
+          q hq
       exact ⟨L₁ ++ M₁, M₂ ++ L₂, .value x, by simp only [h1, h4]; simp, by rw [List.length_append]; show q = _; omega, h6⟩
     · cases hn
   | @name k n m ms _ hn hm ih =>
@@ -528,7 +552,7 @@ theorem Contains.index {c : Content} (hc : d.root.Says c) {k : Nat} {m : d.Node}
       obtain ⟨es, hl, he⟩ := h3
       obtain ⟨q, hq, rfl⟩ := List.mem_map.1 (List.mem_toArray.1 hm)
       obtain ⟨M₁, M₂, us, x, h4, h5, h6, _⟩ :=
-        (walk_children he hl k).2.2 ((EntryAt.code ⟨es, hl, he⟩).symm.trans hcode) q hq
+        (walk_children he hl k).2.2 (((kindAt_eq ..).trans (EntryAt.code ⟨es, hl, he⟩)).symm.trans hcode) q hq
       exact ⟨L₁ ++ M₁, nodesOf (k + 1) x ++ M₂ ++ L₂, .name us, by simp only [h1, h4]; simp,
         by rw [List.length_append]; show q = _; omega, h6⟩
     · cases hn
@@ -542,28 +566,28 @@ theorem Contains.index {c : Content} (hc : d.root.Says c) {k : Nat} {m : d.Node}
       obtain ⟨es, hl, he⟩ := h3
       obtain ⟨q, hq, rfl⟩ := List.mem_map.1 (List.mem_toArray.1 hm)
       obtain ⟨M₁, M₂, us, x, h4, h5, _, h6⟩ :=
-        (walk_children he hl k).2.2 ((EntryAt.code ⟨es, hl, he⟩).symm.trans hcode) q hq
+        (walk_children he hl k).2.2 (((kindAt_eq ..).trans (EntryAt.code ⟨es, hl, he⟩)).symm.trans hcode) q hq
       exact ⟨L₁ ++ M₁ ++ [(k + 1, .name us)], M₂ ++ L₂, .value x, by simp only [h1, h4]; simp,
-        by simp only [List.length_append, List.length_cons, List.length_nil]; show q + 2 = _; omega, h6⟩
+        by simp only [List.length_append, List.length_cons, List.length_nil]; show q + 1 = _; omega, h6⟩
     · cases hn
 
 /-- Every entry of the index is a node of the document, at the depth that the list of `nodesOf` gives. -/
 theorem contains_entry {c : Content} (hc : d.root.Says c) :
-    d.index.size = 2 * (nodesOf 0 c).length ∧
-    ∀ i (h : i < (nodesOf 0 c).length), d.Contains (nodesOf 0 c)[i].1 (Internal.node d (2 * i)) := by
-  obtain ⟨T, c', hT, hj, he⟩ := index_describes d.small d.indexed
+    d.packed.size = (nodesOf 0 c).length ∧
+    ∀ i (h : i < (nodesOf 0 c).length), d.Contains (nodesOf 0 c)[i].1 (Internal.node d i) := by
+  obtain ⟨T, c', hT, hj, he⟩ := index_describes d.small d.valid
   cases hc.unique (d.root_says.2 ⟨T, hT, hj⟩)
-  have key := entry_induction (T := T) (t := d.index)
-    (P := fun p l c => ∀ k, d.Contains k (Internal.node d p) → l = 2 * (nodesOf k c).length ∧
-      ∀ i (h : i < (nodesOf k c).length), d.Contains (nodesOf k c)[i].1 (Internal.node d (p + 2 * i)))
-    (Q := fun p l cs => ∀ k, (∀ q ∈ starts d.index p (p + l), d.Contains k (Internal.node d q)) → l = 2 * (walkElements k cs).length ∧
-      ∀ i (h : i < (walkElements k cs).length), d.Contains (walkElements k cs)[i].1 (Internal.node d (p + 2 * i)))
-    (R := fun p l ms => ∀ k, (∀ q ∈ memberStarts d.index p (p + l), d.Contains k (Internal.node d q) ∧ d.Contains k (Internal.node d (q + 2))) →
-      l = 2 * (walkMembers k ms).length ∧
-      ∀ i (h : i < (walkMembers k ms).length), d.Contains (walkMembers k ms)[i].1 (Internal.node d (p + 2 * i)))
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ he (by simp) 0 .root
-  · rw [Array.length_toList] at key
-    refine ⟨key.1, fun i h => ?_⟩
+  have key := entry_induction (T := T) (t := d.packed) (p := 0)
+    (P := fun p l c => ∀ k, d.Contains k (Internal.node d p) → l = (nodesOf k c).length ∧
+      ∀ i (h : i < (nodesOf k c).length), d.Contains (nodesOf k c)[i].1 (Internal.node d (p + i)))
+    (Q := fun p l cs => ∀ k, (∀ q ∈ starts d.packed p (p + l), d.Contains k (Internal.node d q)) → l = (walkElements k cs).length ∧
+      ∀ i (h : i < (walkElements k cs).length), d.Contains (walkElements k cs)[i].1 (Internal.node d (p + i)))
+    (R := fun p l ms => ∀ k, (∀ q ∈ memberStarts d.packed p (p + l), d.Contains k (Internal.node d q) ∧ d.Contains k
+        (Internal.node d (q + 1))) →
+      l = (walkMembers k ms).length ∧
+      ∀ i (h : i < (walkMembers k ms).length), d.Contains (walkMembers k ms)[i].1 (Internal.node d (p + i)))
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ he (by simp) d.packed.size (by simp) 0 .root
+  · refine ⟨key.1, fun i h => ?_⟩
     have := key.2 i h
     rwa [Nat.zero_add] at this
   · intro p c ha ho _ _ k hk
@@ -573,8 +597,9 @@ theorem contains_entry {c : Content} (hc : d.root.Says c) :
     exact hk
   · intro p l cs he _ h2 h k hk
     obtain ⟨h3, h4⟩ := h (k + 1) fun q hq => by
-      refine .element hk (by rw [elems?_starts, ite_eq_left (show Node.code (d := d) (Internal.node d p) = kArray from he.code)]) ?_
-      show _ ∈ (List.map _ (starts d.index (p + 2) (numAt d.index (p + 1)))).toArray
+      refine .element hk (by rw [elems?_starts, ite_eq_left
+          (show Node.code (d := d) (Internal.node d p) = kArray from (kindAt_eq d.packed _).trans he.code)]) ?_
+      show _ ∈ (List.map _ (starts d.packed (p + 1) (stopAt d.packed p))).toArray
       rw [h2]; simpa using hq
     simp only [nodesOf]
     refine ⟨by rw [List.length_cons]; omega, fun i h => ?_⟩
@@ -582,13 +607,13 @@ theorem contains_entry {c : Content} (hc : d.root.Says c) :
     | zero => exact hk
     | succ i =>
       have := h4 i (by simpa using h)
-      rwa [show p + 2 + 2 * i = p + 2 * (i + 1) by omega] at this
+      rwa [show p + 1 + i = p + (i + 1) by omega] at this
   · intro p l cs he _ h2 h k hk
     obtain ⟨h3, h4⟩ := h (k + 1) fun q hq => by
       have hn := allMembers?_starts (d := d) (n := Internal.node d p)
-      rw [ite_eq_left (show Node.code (d := d) (Internal.node d p) = kObject from he.code)] at hn
-      have hm : ((Internal.node d q, Internal.node d (q + 2)) : d.Node × d.Node) ∈ ((memberStarts d.index (p + 2) (numAt d.index (p + 1))).map
-          fun p => ((Internal.node d p, Internal.node d (p + 2)) : d.Node × d.Node)).toArray := by rw [h2]; simpa using hq
+      rw [ite_eq_left (show Node.code (d := d) (Internal.node d p) = kObject from (kindAt_eq d.packed _).trans he.code)] at hn
+      have hm : ((Internal.node d q, Internal.node d (q + 1)) : d.Node × d.Node) ∈ ((memberStarts d.packed (p + 1) (stopAt d.packed p)).map
+          fun p => ((Internal.node d p, Internal.node d (p + 1)) : d.Node × d.Node)).toArray := by rw [h2]; simpa using hq
       exact ⟨.name hk hn hm, .value hk hn hm⟩
     simp only [nodesOf]
     refine ⟨by rw [List.length_cons]; omega, fun i h => ?_⟩
@@ -596,7 +621,7 @@ theorem contains_entry {c : Content} (hc : d.root.Says c) :
     | zero => exact hk
     | succ i =>
       have := h4 i (by simpa using h)
-      rwa [show p + 2 + 2 * i = p + 2 * (i + 1) by omega] at this
+      rwa [show p + 1 + i = p + (i + 1) by omega] at this
   · intro p k _; simp [walkElements]
   · intro p l l' c cs h2 _ hp ha h h' k hk
     rw [starts, ite_eq_left (by omega), dite_eq_left ⟨by omega, hp⟩, ha, ← Nat.add_assoc] at hk
@@ -609,11 +634,11 @@ theorem contains_entry {c : Content} (hc : d.root.Says c) :
     · rw [List.getElem_append_left hlt]; exact h4 i hlt
     · rw [List.getElem_append_right (by omega)]
       have := h6 (i - (nodesOf k c).length) (by omega)
-      rwa [show p + l + 2 * (i - (nodesOf k c).length) = p + 2 * i by omega] at this
+      rwa [show p + l + (i - (nodesOf k c).length) = p + i by omega] at this
   · intro p k _; simp [walkMembers]
   · intro p l l' us c cs h2 _ hp _ ha h h' k hk
     rw [memberStarts, ite_eq_left (by omega), dite_eq_left ⟨by omega, hp⟩, ha,
-      show p + (2 + l + l') = p + 2 + l + l' by omega] at hk
+      show p + (1 + l + l') = p + 1 + l + l' by omega] at hk
     obtain ⟨h3, h4⟩ := h k (hk p (by simp)).2
     obtain ⟨h5, h6⟩ := h' k fun q hq => hk q (by simp [hq])
     simp only [walkMembers]
@@ -626,13 +651,13 @@ theorem contains_entry {c : Content} (hc : d.root.Says c) :
       by_cases hlt : i < (nodesOf k c).length
       · rw [List.getElem_append_left hlt]
         have := h4 i hlt
-        rwa [show p + 2 + 2 * i = p + 2 * (i + 1) by omega] at this
+        rwa [show p + 1 + i = p + (i + 1) by omega] at this
       · rw [List.getElem_append_right (by omega)]
         have := h6 (i - (nodesOf k c).length) (by omega)
-        rwa [show p + 2 + l + 2 * (i - (nodesOf k c).length) = p + 2 * (i + 1) by omega] at this
+        rwa [show p + 1 + l + (i - (nodesOf k c).length) = p + (i + 1) by omega] at this
 
 theorem Node.elems?_code {n : d.Node} {ns : Array d.Node} (h : n.elems? = .ok ns) : n.code = kArray ∧
-    ns = ((starts d.index (n.entry + 2) n.second).map (Internal.node d)).toArray := by
+    ns = ((starts d.packed (n.slot + 1) n.stopSlot).map (Internal.node d)).toArray := by
   rw [elems?_starts] at h
   split at h
   · next hc => cases h; exact ⟨hc, rfl⟩
@@ -640,7 +665,8 @@ theorem Node.elems?_code {n : d.Node} {ns : Array d.Node} (h : n.elems? = .ok ns
 
 theorem Node.allMembers?_code {n : d.Node} {ms : Array (d.Node × d.Node)} (h : n.allMembers? = .ok ms) :
     n.code = kObject ∧
-    ms = ((memberStarts d.index (n.entry + 2) n.second).map fun p => ((Internal.node d p, Internal.node d (p + 2)) : d.Node × d.Node)).toArray := by
+    ms = ((memberStarts d.packed (n.slot + 1) n.stopSlot).map fun p =>
+        ((Internal.node d p, Internal.node d (p + 1)) : d.Node × d.Node)).toArray := by
   rw [allMembers?_starts] at h
   split at h
   · next hc => cases h; exact ⟨hc, rfl⟩
@@ -677,27 +703,28 @@ namespace Doc.Node
 
 variable {d : Doc} {n m : d.Node} {c : Content}
 
-theorem Says.lt_size (h : n.Says c) : n.entry < d.index.size := by
+theorem Says.lt_size (h : n.Says c) : n.slot < d.packed.size := by
   obtain ⟨_, _, es, hl, h⟩ := h
-  exact (numAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
+  have := (entryAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
+  rw [Doc.index, size_unpack, Node.entry] at this; omega
 
 /-- A node after `n` has fewer entries from it on. -/
-theorem Says.rest_lt (h : n.Says c) (hm : n.entry < m.entry) : m.rest < n.rest := by
+theorem Says.rest_lt (h : n.Says c) (hm : n.slot < m.slot) : m.rest < n.rest := by
   have := h.lt_size
   unfold rest; omega
 
-theorem elems?_inside {ns : Array d.Node} (hn : n.elems? = .ok ns) (hm : m ∈ ns) : n.entry < m.entry := by
+theorem elems?_inside {ns : Array d.Node} (hn : n.elems? = .ok ns) (hm : m ∈ ns) : n.slot < m.slot := by
   obtain ⟨_, rfl⟩ := elems?_code hn
   obtain ⟨q, hq, rfl⟩ := List.mem_map.1 (List.mem_toArray.1 hm)
   have := le_starts q hq
-  show n.entry < q; omega
+  show n.slot < q; omega
 
 theorem allMembers?_inside {ms : Array (d.Node × d.Node)} (hn : n.allMembers? = .ok ms) {m : d.Node × d.Node} (hm : m ∈ ms) :
-    n.entry < m.2.entry := by
+    n.slot < m.2.slot := by
   obtain ⟨_, rfl⟩ := allMembers?_code hn
   obtain ⟨q, hq, rfl⟩ := List.mem_map.1 (List.mem_toArray.1 hm)
   have := le_memberStarts q hq
-  show n.entry < q + 2; omega
+  show n.slot < q + 1; omega
 
 end Doc.Node
 

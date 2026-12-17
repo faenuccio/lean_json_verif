@@ -54,72 +54,80 @@ deep, and it finds an entry. -/
     (n < k + stops.length ∧ ∃ r, deep? t n p stops stops.length = some r)
 
 private def DeepBelow (t : Array Nat) (T : List Char) (n l : Nat) : Prop :=
-  ∀ {p : Nat} {es : List Nat} {c : Content}, es.length ≤ l → Entry T p es c → es <+: t.toList.drop p →
-    ∀ stops : List Nat, stops.length ≤ n → (∀ s ∈ stops.head?, p < s) → Passes t n p (p + es.length) stops c.depth
+  ∀ {p q : Nat} {es : List Nat} {c : Content}, es.length ≤ l → Entry T (2 * p) es c → es <+: (unpack t).toList.drop (2 * p) →
+    2 * q = 2 * p + es.length →
+    ∀ stops : List Nat, stops.length ≤ n → (∀ s ∈ stops.head?, p < s) → Passes t n p q stops c.depth
 
 private theorem deep_elements {t : Array Nat} {T : List Char} {n l : Nat} (H : DeepBelow t T n l) :
-    ∀ {cs : List Content} {p : Nat} {es : List Nat}, es.length ≤ l → Elements T p es cs → es <+: t.toList.drop p →
-    ∀ stops : List Nat, stops.length ≤ n → (∀ s ∈ stops.head?, p + es.length ≤ s) →
-      Passes t n p (p + es.length) stops (Content.depthElements cs) := by
+    ∀ {cs : List Content} {p q : Nat} {es : List Nat}, es.length ≤ l → Elements T (2 * p) es cs →
+    es <+: (unpack t).toList.drop (2 * p) → 2 * q = 2 * p + es.length →
+    ∀ stops : List Nat, stops.length ≤ n → (∀ s ∈ stops.head?, q ≤ s) → Passes t n p q stops (Content.depthElements cs) := by
   intro cs
   induction cs with
   | nil =>
-    intro p es _ h _ stops hs _
+    intro p q es _ h _ hq stops hs _
     rcases h.uncons with ⟨rfl, _⟩ | ⟨_, _, _, _, _, e, _⟩
-    · exact .inl ⟨by simpa [Content.depthElements] using hs, rfl⟩
+    · cases (show q = p by simp at hq; omega)
+      exact .inl ⟨by simpa [Content.depthElements] using hs, rfl⟩
     · cases e
   | cons c cs ih =>
-    intro p es hn h hl stops hs hh
+    intro p q es hn h hl hq stops hs hh
     rcases h.uncons with ⟨_, e⟩ | ⟨e, r, _, _, rfl, hc, h1, h2⟩
     · cases e
     cases hc
     have := h1.two_le
-    rw [List.length_append] at hn hh
-    rw [Content.depthElements, List.length_append, ← Nat.add_assoc]
-    rcases H (by omega) h1 ((List.prefix_append e r).trans hl) stops hs (fun s hm => by have := hh s hm; omega) with
+    have hl1 := (List.prefix_append e r).trans hl
+    have ha := after_eq h1 hl1
+    have hl2 := prefix_tail hl
+    rw [← ha] at h2 hl2
+    rw [List.length_append] at hn hq
+    rw [Content.depthElements]
+    rcases H (by omega) h1 hl1 ha stops hs (fun s hm => by have := hh s hm; omega) with
       ⟨h3, h4⟩ | ⟨h3, h4⟩
-    · rcases ih (by omega) h2 (prefix_tail hl) stops hs (fun s hm => by have := hh s hm; omega) with
+    · rcases ih (q := q) (by omega) h2 hl2 (by omega) stops hs (fun s hm => by have := hh s hm; omega) with
         ⟨h5, h6⟩ | ⟨h5, h6⟩
       · exact .inl ⟨by omega, h4.trans h6⟩
       · exact .inr ⟨by omega, by rw [h4]; exact h6⟩
     · exact .inr ⟨by omega, h4⟩
 
 private theorem deep_members {t : Array Nat} {T : List Char} {n l : Nat} (H : DeepBelow t T n l) :
-    ∀ {cs : List (List UInt16 × Content)} {p : Nat} {es : List Nat}, es.length ≤ l → Members T p es cs →
-    es <+: t.toList.drop p →
-    ∀ stops : List Nat, stops.length ≤ n → (∀ s ∈ stops.head?, p + es.length ≤ s) →
-      Passes t n p (p + es.length) stops (Content.depthMembers cs) := by
+    ∀ {cs : List (List UInt16 × Content)} {p q : Nat} {es : List Nat}, es.length ≤ l → Members T (2 * p) es cs →
+    es <+: (unpack t).toList.drop (2 * p) → 2 * q = 2 * p + es.length →
+    ∀ stops : List Nat, stops.length ≤ n → (∀ s ∈ stops.head?, q ≤ s) → Passes t n p q stops (Content.depthMembers cs) := by
   intro cs
   induction cs with
   | nil =>
-    intro p es _ h _ stops hs _
+    intro p q es _ h _ hq stops hs _
     rcases h.uncons with ⟨rfl, _⟩ | ⟨_, _, _, _, _, _, _, _, e, _⟩
-    · exact .inl ⟨by simpa [Content.depthMembers] using hs, rfl⟩
+    · cases (show q = p by simp at hq; omega)
+      exact .inl ⟨by simpa [Content.depthMembers] using hs, rfl⟩
     · cases e
   | cons c cs ih =>
-    intro p es hn h hl stops hs hh
+    intro p q es hn h hl hq stops hs hh
     rcases h.uncons with ⟨_, e⟩ | ⟨k₁, k₂, e, r, k, _, _, rfl, hc, hk, h1, h2⟩
     · cases e
     cases hc
     have := h1.two_le
-    have el : p + (k₁ :: k₂ :: (e ++ r)).length = p + 2 + e.length + r.length := by
-      simp only [List.length_cons, List.length_append]; omega
-    rw [el] at hh ⊢
-    simp only [List.length_cons, List.length_append] at hn
-    have hl1 : e ++ r <+: t.toList.drop (p + 2) := prefix_tail (l := [k₁, k₂]) hl
-    have hp := numAt_prefix hl (i := 0) (by simp)
-    simp only [List.getElem_cons_zero, Nat.add_zero] at hp
-    have hkind : ¬ (numAt t p % 8 = kArray ∨ numAt t p % 8 = kObject) := by
+    simp only [List.length_cons, List.length_append] at hn hq
+    have hl1 : e ++ r <+: (unpack t).toList.drop (2 * (p + 1)) := prefix_tail (l := [k₁, k₂]) hl
+    have hl2 := (List.prefix_append e r).trans hl1
+    have ha := after_eq (p := p + 1) h1 hl2
+    have hl3 := prefix_tail hl1
+    rw [← ha] at hl3
+    rw [show 2 * p + 2 + e.length = 2 * after t (p + 1) from ha.symm] at h2
+    have hp := entryAt_prefix hl (i := 0) (by simp)
+    simp only [List.getElem_cons_zero, Nat.add_zero, size_unpack] at hp
+    have hkind : ¬ (kindAt t p = kArray ∨ kindAt t p = kObject) := by
       obtain ⟨A, x, B, _, _, e, _⟩ := hk
-      rw [hp.2, e]; simp only [kString, kArray, kObject]; omega
-    have step : deep? t n p stops stops.length = deep? t n (p + 2) stops stops.length := by
-      rw [deep?, ite_eq_left hp.1, leave_of_lt (fun s hm => by have := hh s hm; omega)]
+      rw [kindAt_eq, hp.2, e]; simp only [kString, kArray, kObject]; omega
+    have step : deep? t n p stops stops.length = deep? t n (p + 1) stops stops.length := by
+      rw [deep?, ite_eq_left (by omega), leave_of_lt (fun s hm => by have := hh s hm; omega)]
       simp only [hkind, ite_false]
     unfold Passes
     rw [Content.depthMembers, step]
-    rcases H (by omega) h1 ((List.prefix_append e r).trans hl1) stops hs (fun s hm => by have := hh s hm; omega) with
+    rcases H (by omega) h1 hl2 ha stops hs (fun s hm => by have := hh s hm; omega) with
       ⟨h3, h4⟩ | ⟨h3, h4⟩
-    · rcases ih (by omega) h2 (prefix_tail hl1) stops hs (fun s hm => by have := hh s hm; omega) with
+    · rcases ih (q := q) (by omega) h2 hl3 (by omega) stops hs (fun s hm => by have := hh s hm; omega) with
         ⟨h5, h6⟩ | ⟨h5, h6⟩
       · exact .inl ⟨by omega, h4.trans h6⟩
       · exact .inr ⟨by omega, by rw [h4]; exact h6⟩
@@ -128,20 +136,21 @@ private theorem deep_members {t : Array Nat} {T : List Char} {n l : Nat} (H : De
 private theorem deepBelow {t : Array Nat} {T : List Char} {n : Nat} : ∀ l, DeepBelow t T n l := by
   intro l
   induction l with
-  | zero => intro p es c hn h; have := h.two_le; omega
+  | zero => intro p q es c hn h; have := h.two_le; omega
   | succ l ih =>
-    intro p es c hn h hl stops hs hh
-    have hk := EntryAt.code ⟨es, hl, h⟩
-    have h0 := (numAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
-    have h1 := (numAt_prefix hl (i := 1) (by have := h.two_le; omega)).2
-    have h0 : p < t.size := h0
-    have container : ∀ (r : List Nat) (k : Nat), es.length = 2 + r.length → numAt t (p + 1) = p + 2 + r.length →
+    intro p q es c hn h hl hq stops hs hh
+    have he : EntryAt T (unpack t) (2 * p) c := ⟨es, hl, h⟩
+    have hk := (kindAt_eq t p).trans he.code
+    have h0 := (entryAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
+    have h0 : p < t.size := by rw [size_unpack] at h0; omega
+    have container : ∀ (r : List Nat) (k : Nat), es.length = 2 + r.length → 2 * stopAt t p = 2 * p + 2 + r.length →
         (codeOf c = kArray ∨ codeOf c = kObject) → c.depth = k + 1 →
-        (∀ stops' : List Nat, stops'.length ≤ n → (∀ s ∈ stops'.head?, p + 2 + r.length ≤ s) →
-          Passes t n (p + 2) (p + 2 + r.length) stops' k) → Passes t n p (p + es.length) stops c.depth := by
+        (∀ stops' : List Nat, stops'.length ≤ n → (∀ s ∈ stops'.head?, q ≤ s) →
+          Passes t n (p + 1) q stops' k) → Passes t n p q stops c.depth := by
       intro r k hes h1 hc hd H
+      have h1 : stopAt t p = q := by omega
       have step : deep? t n p stops stops.length = if n ≤ stops.length then some p else
-          deep? t n (p + 2) ((p + 2 + r.length) :: stops) (stops.length + 1) := by
+          deep? t n (p + 1) (q :: stops) (stops.length + 1) := by
         rw [deep?, ite_eq_left h0, leave_of_lt hh]
         simp only [hk, hc, ite_true, h1]
       by_cases hle : n ≤ stops.length
@@ -149,40 +158,43 @@ private theorem deepBelow {t : Array Nat} {T : List Char} {n : Nat} : ∀ l, Dee
         exact .inr ⟨by omega, p, step⟩
       · rw [ite_eq_right hle] at step
         unfold Passes
-        rw [step, hd, hes, ← Nat.add_assoc]
-        rcases H ((p + 2 + r.length) :: stops) (by simp only [List.length_cons]; omega) (by simp) with ⟨h3, h4⟩ | ⟨h3, h4⟩
+        rw [step, hd]
+        rcases H (q :: stops) (by simp only [List.length_cons]; omega) (by simp) with ⟨h3, h4⟩ | ⟨h3, h4⟩
         · simp only [List.length_cons] at h3 h4
           exact .inl ⟨by omega, by rw [h4, deep?_leave]⟩
         · simp only [List.length_cons] at h3 h4
           exact .inr ⟨by omega, h4⟩
-    have leaf : codeOf c ≠ kArray → codeOf c ≠ kObject → c.depth = 0 → Passes t n p (p + es.length) stops c.depth := by
+    have leaf : codeOf c ≠ kArray → codeOf c ≠ kObject → c.depth = 0 → Passes t n p q stops c.depth := by
       intro ha ho hd
       refine .inl ⟨by omega, ?_⟩
-      rw [h.leaf ha ho, deep?, ite_eq_left h0, leave_of_lt hh]
+      have := h.leaf ha ho
+      cases (show q = p + 1 by omega)
+      rw [deep?, ite_eq_left h0, leave_of_lt hh]
       simp only [hk, ha, ho, or_self, ite_false]
     cases c with
     | array cs =>
       obtain ⟨k, r, rfl, h2⟩ := h.array_inv
-      simp only [List.length_cons] at hn
-      simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
+      have h1 := (container_eq he (.inl rfl) hl).1
+      simp only [List.length_cons] at hn hq
       exact container r _ (by simp only [List.length_cons]; omega) h1 (.inl rfl) rfl fun stops' =>
-        deep_elements ih (by omega) h2 (prefix_tail (l := [k, _]) hl) stops'
+        deep_elements ih (p := p + 1) (by omega) h2 (prefix_tail (l := [k, _]) hl) (by omega) stops'
     | object ms =>
       obtain ⟨k, r, rfl, h2⟩ := h.object_inv
-      simp only [List.length_cons] at hn
-      simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
+      have h1 := (container_eq he (.inr rfl) hl).1
+      simp only [List.length_cons] at hn hq
       exact container r _ (by simp only [List.length_cons]; omega) h1 (.inr rfl) rfl fun stops' =>
-        deep_members ih (by omega) h2 (prefix_tail (l := [k, _]) hl) stops'
+        deep_members ih (p := p + 1) (by omega) h2 (prefix_tail (l := [k, _]) hl) (by omega) stops'
     | bool b => exact leaf (by cases b <;> decide) (by cases b <;> decide) rfl
     | null => exact leaf (by decide) (by decide) rfl
     | number => exact leaf (by simp [codeOf, kNumber, kArray]) (by simp [codeOf, kNumber, kObject]) rfl
     | string => exact leaf (by simp [codeOf, kString, kArray]) (by simp [codeOf, kString, kObject]) rfl
 
-theorem deep?_eq {t : Array Nat} {T : List Char} {c : Content} (h : Entry T 0 t.toList c) {n : Nat} :
+theorem deep?_eq {t : Array Nat} {T : List Char} {c : Content} (h : Entry T 0 (unpack t).toList c) {n : Nat} :
     deep? t n 0 [] 0 = none ↔ c.depth ≤ n := by
-  have e : deep? t n (0 + t.toList.length) [] 0 = none := by
+  have e : deep? t n t.size [] 0 = none := by
     rw [deep?, ite_eq_right (by simp)]
-  rcases deepBelow (t := t) _ (Nat.le_refl _) h (by simp) [] (Nat.zero_le n) (by simp) with ⟨h1, h2⟩ | ⟨h1, r, h2⟩
+  rcases deepBelow (t := t) (p := 0) (q := t.size) _ (Nat.le_refl _) h (by simp) (by simp) [] (Nat.zero_le n) (by simp) with ⟨h1, h2⟩ |
+      ⟨h1, r, h2⟩
   · exact ⟨fun _ => h1, fun _ => h2.trans e⟩
   · have h2 : deep? t n 0 [] 0 = some r := h2
     rw [h2]
@@ -551,8 +563,8 @@ private theorem covers_members {t : Array Nat} {T : List Char} {l : Nat} (H : Co
       simp only [List.length_cons, List.length_append]; omega
     rw [el] at hn ⊢
     have hl1 : e ++ r <+: t.toList.drop (p + 2) := prefix_tail (l := [k₁, k₂]) hl
-    have hp := numAt_prefix hl (i := 0) (by simp)
-    have hp' := numAt_prefix hl (i := 1) (by simp)
+    have hp := entryAt_prefix hl (i := 0) (by simp)
+    have hp' := entryAt_prefix hl (i := 1) (by simp)
     simp only [List.getElem_cons_succ, List.getElem_cons_zero, Nat.add_zero] at hp hp'
     have hk : StringIn T t p k := by rw [StringIn, hp.2, hp'.2]; exact hk
     refine ((Covers.string hk fun _ => False).append ((H (by omega) h1 ((List.prefix_append e r).trans hl1)).append
@@ -578,8 +590,8 @@ private theorem coversBelow {t : Array Nat} {T : List Char} : ∀ l, CoversBelow
       exact .value he (by simp [codeOf, kNumber, kString])
     | string us =>
       obtain ⟨k₁, k₂, rfl, h2⟩ := h.string_inv
-      have h0 := (numAt_prefix hl (i := 0) (by simp)).2
-      have h1 := (numAt_prefix hl (i := 1) (by simp)).2
+      have h0 := (entryAt_prefix hl (i := 0) (by simp)).2
+      have h1 := (entryAt_prefix hl (i := 1) (by simp)).2
       simp only [Nat.add_zero, List.getElem_cons_succ, List.getElem_cons_zero] at h0 h1
       exact .string (by rw [StringIn, h0, h1]; exact h2) _
     | array cs =>
@@ -640,16 +652,16 @@ theorem charsText_length_le {B : List Char} {us : List UInt16} (h : CharsText B 
 
 /-- The string of the entry `p` is longer than `n`. -/
 @[expose] def isLong (a : ByteArray) (t : Array Nat) (n p : Nat) : Bool :=
-  let i := numAt t p / 8 + 1
-  let e := numAt t (p + 1) / 2 - 1
-  numAt t p % 8 == kString && decide (n < e - i) && decide (n < countUnits a i.toUSize e.toUSize n 0)
+  let i := startAt t p + 1
+  let e := stringAt t p / 2 - 1
+  kindAt t p == kString && decide (n < e - i) && decide (n < countUnits a i.toUSize e.toUSize n 0)
 
 theorem longString?_step {t : Array Nat} {p : Nat} (h : p < t.size) :
-    longString? a t n p = if isLong a t n p then some p else longString? a t n (p + 2) := by
+    longString? a t n p = if isLong a t n p then some p else longString? a t n (p + 1) := by
   rw [longString?, ite_eq_left h]; rfl
 
 theorem longString?_iff {t : Array Nat} : ∀ (l : Nat) {p : Nat}, t.size - p ≤ l →
-    (longString? a t n p = none ↔ ∀ m, 2 * m < t.size - p → isLong a t n (p + 2 * m) = false) := by
+    (longString? a t n p = none ↔ ∀ m, m < t.size - p → isLong a t n (p + m) = false) := by
   intro l
   induction l with
   | zero =>
@@ -664,36 +676,33 @@ theorem longString?_iff {t : Array Nat} : ∀ (l : Nat) {p : Nat}, t.size - p �
       · next h =>
         refine ⟨fun h => (nomatch h), fun h' => ?_⟩
         have := h' 0 (by omega)
-        rw [Nat.mul_zero, Nat.add_zero, h] at this; cases this
+        rw [Nat.add_zero, h] at this; cases this
       · next h =>
         rw [ih (by omega)]
         refine ⟨fun h' m hm => ?_, fun h' m hm => ?_⟩
         · cases m with
           | zero => exact Bool.eq_false_iff.2 h
-          | succ m => have := h' m (by omega); rwa [show p + 2 * (m + 1) = p + 2 + 2 * m by omega]
-        · have := h' (m + 1) (by omega); rwa [show p + 2 * (m + 1) = p + 2 + 2 * m by omega] at this
+          | succ m => have := h' m (by omega); rwa [show p + (m + 1) = p + 1 + m by omega]
+        · have := h' (m + 1) (by omega); rwa [show p + (m + 1) = p + 1 + m by omega] at this
     · rw [longString?, ite_eq_right hp]
       exact ⟨fun _ m hm => by omega, fun _ => rfl⟩
 
-theorem StringIn.kind {T : List Char} {t : Array Nat} {p : Nat} {us : List UInt16} (h : StringIn T t p us) :
-    numAt t p % 8 = kString := by
-  obtain ⟨A, x, B, _, _, e, _⟩ := h; rw [e]; simp only [kString]; omega
-
 theorem isLong_eq {T : List Char} (hs : a.size < USize.size) (hT : utf8String T = a.data.toList) {t : Array Nat}
-    {p : Nat} {us : List UInt16} (h : StringIn T t p us) : isLong a t n p = false ↔ us.length ≤ n := by
+    {p : Nat} {us : List UInt16} (h : StringIn T (unpack t) (2 * p) us) : isLong a t n p = false ↔ us.length ≤ n := by
   unfold isLong
-  simp only [h.kind, countUnits_entry h hs hT, beq_self_eq_true, Bool.true_and, Bool.and_eq_false_iff,
+  simp only [startAt_eq, kindAt_eq, stringAt_eq h.kind, h.kind, countUnits_entry h hs hT, beq_self_eq_true, Bool.true_and,
+      Bool.and_eq_false_iff,
     decide_eq_false_iff_not, Nat.not_lt]
   refine ⟨fun h' => h'.elim (fun h' => ?_) id, .inr⟩
   obtain ⟨B, R, hB, h1, _, _, h4⟩ := h.place hs hT
   have := charsText_length_le hB
-  have e : (numAt t p / 8 + 1).toUSize.toNat ≤ numAt t p / 8 + 1 := by
+  have e : (entryAt (unpack t) (2 * p) / 8 + 1).toUSize.toNat ≤ entryAt (unpack t) (2 * p) / 8 + 1 := by
     rw [USize.toNat_ofNat']; exact Nat.mod_le _ _
   have h5 := h1.size
   -- the position is below `USize.size`
   obtain ⟨A, x, C, rfl, hx, e1, e2⟩ := h
-  have hlt : numAt t p / 8 + 1 < USize.size := by
-    have : (numAt t p / 8) = pos A := by rw [e1]; simp only [kString]; omega
+  have hlt : entryAt (unpack t) (2 * p) / 8 + 1 < USize.size := by
+    have : (entryAt (unpack t) (2 * p) / 8) = pos A := by rw [e1]; simp only [kString]; omega
     have hl : pos A + (utf8String x).length ≤ a.size := by
       rw [show a.size = a.data.toList.length from Array.length_toList.symm, ← hT, JsonSpec.utf8String_append,
         JsonSpec.utf8String_append, List.length_append, List.length_append, pos]; omega
@@ -706,18 +715,23 @@ theorem isLong_eq {T : List Char} (hs : a.size < USize.size) (hT : utf8String T 
   omega
 
 theorem longString?_eq {T : List Char} (hs : a.size < USize.size) (hT : utf8String T = a.data.toList) {t : Array Nat}
-    {c : Content} (h : Entry T 0 t.toList c) : longString? a t n 0 = none ↔ ∀ us ∈ c.strings, us.length ≤ n := by
+    {c : Content} (h : Entry T 0 (unpack t).toList c) : longString? a t n 0 = none ↔ ∀ us ∈ c.strings, us.length ≤ n := by
   have hc := index_covers h
+  rw [size_unpack] at hc
   rw [longString?_iff _ (Nat.le_refl _), Nat.sub_zero]
   constructor
   · intro h us hus
     obtain ⟨m, h1, h2⟩ := hc.strings us hus
-    exact (isLong_eq hs hT h2).1 (h m h1)
+    rw [Nat.zero_add] at h2
+    exact (isLong_eq hs hT h2).1 (Nat.zero_add m ▸ h m (by omega))
   · intro h m hm
-    rcases hc.at_ m hm with ⟨us, h1, h2⟩ | ⟨x, _, h2, h3⟩
-    · exact (isLong_eq hs hT h2).2 (h us h1)
+    rw [Nat.zero_add]
+    rcases hc.at_ m (by omega) with ⟨us, h1, h2⟩ | ⟨x, _, h2, h3⟩
+    · rw [Nat.zero_add] at h2
+      exact (isLong_eq hs hT h2).2 (h us h1)
     · unfold isLong
-      simp only [h2.code, beq_eq_false_iff_ne.2 h3, Bool.false_and]
+      rw [Nat.zero_add] at h2
+      simp only [kindAt_eq, h2.code, beq_eq_false_iff_ne.2 h3, Bool.false_and]
 
 /-! ## All limits -/
 
@@ -736,7 +750,7 @@ theorem earlier_eq_some {x y : Option (Nat × ParseError.Kind)} {z} (h : earlier
 
 /-- **No limit is found exceeded** exactly if the text is within the declared limits, the size apart. -/
 theorem overLimit?_eq_none {T : List Char} (hs : a.size < USize.size) (hT : utf8String T = a.data.toList)
-    {t : Array Nat} {c : Content} (hj : JsonText T c) (h : Entry T 0 t.toList c) {o : ReadOptions} :
+    {t : Array Nat} {c : Content} (hj : JsonText T c) (h : Entry T 0 (unpack t).toList c) {o : ReadOptions} :
     overLimit? a o.limits t = none ↔ JsonSpec.Limits.within o.limit.depth c.depth ∧
       (∀ n ∈ numerals T, ∀ d, Rfc8259.Matches .number n d → o.limit.number n d) ∧
       ∀ us ∈ c.strings, o.limit.string us := by
@@ -760,7 +774,7 @@ theorem overLimit?_eq_none {T : List Char} (hs : a.size < USize.size) (hT : utf8
 
 /-- What is reported names a limit that is set and that the text exceeds. -/
 theorem overLimit?_eq_some {T : List Char} (hs : a.size < USize.size) (hT : utf8String T = a.data.toList)
-    {t : Array Nat} {c : Content} (h : Entry T 0 t.toList c) {l : Limits} {i : Nat} {k : ParseError.Kind}
+    {t : Array Nat} {c : Content} (h : Entry T 0 (unpack t).toList c) {l : Limits} {i : Nat} {k : ParseError.Kind}
     (e : overLimit? a l t = some (i, k)) :
     (∃ n, k = .overLimit .depth n ∧ l.maxDepth = some n ∧ n < c.depth) ∨
     (∃ n, k = .overLimit .digits n ∧ l.maxDigits = some n ∧ ∃ m ∈ numerals T, n < digitCount m) ∨
