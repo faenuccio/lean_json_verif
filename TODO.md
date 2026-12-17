@@ -23,8 +23,8 @@ in git and in the pull requests.
 What is not proved is listed in [`json_lib/README.md`](json_lib/README.md#not-proved), and what differs from the design in §15
 of `docs/proposals/library-design.md`. Beside that:
 
-* **`UInt64` and `USize` are numbers in JSON.** Lean core, and the earlier library, write them as strings, and read only
-  strings. Here they are written as numbers, and a string is refused. So data written by the others are not read.
+* **`UInt64` and `USize` are written as numbers.** They are read from numbers and from strings, but Lean core, and the earlier
+  library, read only strings. So they do not read such data written here.
 * **What the earlier library could do and this one cannot:** see "What is missing" in
   [`README.md`](README.md#if-you-used-the-earlier-library); also read a given number of bytes of a stream that stays open
   (`readJson h n`; the bytes can be read first and given to `Doc.parse`). To be added if somebody needs it.
@@ -183,5 +183,4 @@ Stage C of [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md): small
 
 ## Open questions
 
-* `UInt64` and `USize` in JSON: numbers, as now, or strings, as in Lean core? Or write numbers and read both?
 * Which of the missing features above are wanted?

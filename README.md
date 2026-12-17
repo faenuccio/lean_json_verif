@@ -91,8 +91,8 @@ another interface:
 
 **What changes the meaning of data that are already stored:**
 
-* `UInt64` and `USize` are written as numbers, and only numbers are read. The earlier library wrote them as strings, so
-  **data that it wrote with such fields are not read**; it is an error, not another number.
+* `UInt64` and `USize` are written as numbers; the earlier library wrote them as strings. Both forms are read, so data that it wrote
+  with such fields are read as before. But it reads only strings, so **it does not read such fields from data written now**.
 * **The default of a field counts when the field is absent.** Before, an absent `b : Option Nat := some 3` was `none`, and is now
   `some 3`; an absent `port : Nat := 80` was an error, and is now 80. The earlier library left out a field `e? : Option Nat := some 7`
   that was `none`, so such a datum is now read as `some 7`, without an error. (Now `null` is written for it.)

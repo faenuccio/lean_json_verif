@@ -16,7 +16,9 @@ public import JsonLibVerif.Float
 public import JsonLibVerif.Strings
 public import JsonLibVerif.Numbers
 public import JsonLibVerif.Walk
+public import JsonLibVerif.WriteNumber
 public import JsonLib.Fields
+public import Std.Data.String.ToNat
 
 public section
 
@@ -121,15 +123,6 @@ instance {b : Nat} : FromJsonSpecBelow b Nat where
   reads_ok h _ := h.nat?_ok.1
   reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, h.nat?_ok.2 hx⟩
 
-theorem read_uint64 {d : Doc} {n : d.Node} : FromJson.read (α := UInt64) n =
-    match n.num? with
-    | .ok y => match y.toUInt64? with | some x => .ok x | none => n.fail (.outOfRange "UInt64")
-    | .error e => .error e := by
-  simp only [FromJson.read, bind, Except.bind]
-  cases n.num? with
-  | error e => rfl
-  | ok y => simp only; cases y.toUInt64? <;> rfl
-
 theorem read_int64 {d : Doc} {n : d.Node} : FromJson.read (α := Int64) n =
     match n.num? with
     | .ok y => match y.toInt64? with | some x => .ok x | none => n.fail (.outOfRange "Int64")
@@ -138,21 +131,6 @@ theorem read_int64 {d : Doc} {n : d.Node} : FromJson.read (α := Int64) n =
   cases n.num? with
   | error e => rfl
   | ok y => simp only; cases y.toInt64? <;> rfl
-
-theorem read_uint64_ok {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {u : UInt64} :
-    FromJson.read n = .ok u ↔ ∃ x, c = .number x ∧ x.toRat = u.toNat := by
-  rw [read_uint64]
-  constructor
-  · intro h'
-    split at h'
-    · next y hy =>
-      split at h'
-      · next x hx => cases h'; exact ⟨_, h.num?_ok.1 hy, JsonNumber.toUInt64?_eq.1 hx⟩
-      · cases h'
-    · cases h'
-  · rintro ⟨x, rfl, hx⟩
-    obtain ⟨y, hy, rfl⟩ := h.number
-    rw [hy]; simp only; rw [JsonNumber.toUInt64?_eq.2 hx]
 
 theorem read_int64_ok {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {u : Int64} :
     FromJson.read n = .ok u ↔ ∃ x, c = .number x ∧ x.toRat = u.toInt := by
@@ -169,19 +147,168 @@ theorem read_int64_ok {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {u : I
     obtain ⟨y, hy, rfl⟩ := h.number
     rw [hy]; simp only; rw [JsonNumber.toInt64?_eq.2 hx]
 
-instance : JsonMeans UInt64 where
-  Means _ c u := ∃ x, c = .number x ∧ x.toRat = u.toNat
-
-instance {b : Nat} : FromJsonSpecBelow b UInt64 where
-  reads_ok h _ := (read_uint64_ok h).1
-  reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, (read_uint64_ok h).2 hx⟩
-
 instance : JsonMeans Int64 where
   Means _ c u := ∃ x, c = .number x ∧ x.toRat = u.toInt
 
 instance {b : Nat} : FromJsonSpecBelow b Int64 where
   reads_ok h _ := (read_int64_ok h).1
   reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, (read_int64_ok h).2 hx⟩
+
+/-! ## Natural numbers in strings -/
+
+private theorem digit_digitChar {c : Char} (hc : c.isDigit) : c.toNat - 48 < 10 ∧ Nat.toDigits 10 (c.toNat - 48) = [c] := by
+  have h : 48 ≤ c.toNat ∧ c.toNat ≤ 57 := by simpa [Char.isDigit, UInt32.le_iff_toNat_le] using hc
+  have hc : IsDigit c := h
+  have hl := (Nat.length_toDigits_le_iff (b := 10) (k := 1) (by decide) (by decide)).2 (show c.toNat - 48 < 10 ^ 1 by omega)
+  have := Nat.length_toDigits_pos (b := 10) (n := c.toNat - 48)
+  refine ⟨by omega, digits_ext toDigits_digits (by simpa using hc) (by rw [List.length_singleton]; omega) ?_⟩
+  rw [Internal.digitsVal_toDigits, digitsVal_cons, digit_val]; simp
+
+private theorem toDigits_ofDigitChars : ∀ {l : List Char} {n : Nat}, 0 < n → (∀ c ∈ l, c.isDigit) →
+    Nat.toDigits 10 (Nat.ofDigitChars 10 l n) = Nat.toDigits 10 n ++ l
+  | [], n, _, _ => by simp
+  | c :: l, n, hn, hl => by
+    obtain ⟨h1, h2⟩ := digit_digitChar (hl c (by simp))
+    rw [Nat.ofDigitChars_cons, show '0'.toNat = 48 from rfl,
+      toDigits_ofDigitChars (by omega) fun c hc => hl c (by simp [hc]), ← Nat.toDigits_append_toDigits (by decide) hn h1, h2]
+    simp
+
+private theorem toDigits_numeral {c : Char} {l : List Char} (hl : ∀ x ∈ c :: l, x.isDigit) (h0 : c ≠ '0' ∨ l = []) :
+    Nat.toDigits 10 (Nat.ofDigitChars 10 (c :: l) 0) = c :: l := by
+  obtain ⟨h1, h2⟩ := digit_digitChar (hl c (by simp))
+  rw [Nat.ofDigitChars_cons, Nat.mul_zero, Nat.zero_add, show '0'.toNat = 48 from rfl]
+  rcases h0 with h0 | rfl
+  · have : c.toNat - 48 ≠ 0 := fun h => by rw [h] at h2; exact h0 (by simpa using h2.symm)
+    rw [toDigits_ofDigitChars (by omega) fun x hx => hl x (by simp [hx]), h2]; rfl
+  · simpa using h2
+
+private theorem toDigits_head {n : Nat} : (Nat.toDigits 10 n).head? = some '0' → n = 0 := by
+  induction n using Nat.base_induction 10 (by decide) with
+  | single m hm =>
+    rw [Nat.toDigits_of_lt_base hm]
+    intro h
+    have := Nat.toNat_digitChar_sub_48_of_lt_ten hm
+    rw [show m.digitChar = '0' by simpa using h] at this
+    exact this.symm
+  | digit m k hk hm ih =>
+    rw [← Nat.toDigits_append_toDigits (by decide) hm hk, List.head?_append]
+    intro h
+    cases h' : (Nat.toDigits 10 m).head? with
+    | none => simp at h'
+    | some c => rw [h'] at h ih; have := ih (by simpa using h); omega
+
+/-- `isNumeral` recognizes the strings that `toString` gives for natural numbers. -/
+theorem isNumeral_iff {s : String} : isNumeral s = true ↔ ∃ k : Nat, s = toString k := by
+  have h0 : s.utf8ByteSize = 0 ↔ s.toList = [] := by rw [String.utf8ByteSize_eq_zero_iff, String.toList_eq_nil_iff]
+  simp only [isNumeral, String.front?_eq, String.all_bool_eq, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.or_eq_true, beq_iff_eq,
+    List.all_eq_true, h0]
+  constructor
+  · rintro ⟨⟨h1, h2⟩, h3⟩
+    have hs := utf8ByteSize_ascii (s := s) fun c hc => by
+      have := h3 c hc; simp [Char.isDigit, UInt32.le_iff_toNat_le] at this; omega
+    obtain ⟨c, l, e⟩ := List.exists_cons_of_ne_nil h1
+    rw [hs] at h2
+    rw [e] at h2 h3
+    refine ⟨_, String.toList_inj.1 (e.trans ((toDigits_numeral h3 ?_).symm.trans Nat.toList_repr.symm))⟩
+    simpa using h2
+  · rintro ⟨k, rfl⟩
+    have hl : (toString k).toList = Nat.toDigits 10 k := Nat.toList_repr
+    rw [utf8ByteSize_digits hl, hl]
+    refine ⟨⟨Nat.toDigits_ne_nil, ?_⟩, fun c hc => Nat.isDigit_of_mem_toDigits (by decide) (by decide) hc⟩
+    by_cases h : (Nat.toDigits 10 k).head? = some '0'
+    · rw [toDigits_head h]; exact .inr (by rw [Nat.toDigits_zero]; rfl)
+    · exact .inl h
+
+theorem Doc.Node.Says.numeral? {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {s : String} :
+    n.numeral? = some s ↔ ∃ us, ∃ k : Nat, c = .string us ∧ d.options.text us = some (toString k) ∧ s = toString k := by
+  unfold Doc.Node.numeral?
+  constructor
+  · intro h'
+    split at h'
+    · next hr =>
+      split at h'
+      · next hn =>
+        cases h'
+        obtain ⟨k, rfl⟩ := isNumeral_iff.1 hn
+        obtain ⟨us, h1, h2⟩ := h.str?_ok.1 hr
+        exact ⟨us, k, h1, h2, rfl⟩
+      · cases h'
+    · cases h'
+  · rintro ⟨us, k, rfl, hs, rfl⟩
+    rw [h.str?_ok.2 ⟨us, rfl, hs⟩]
+    exact ite_eq_left (isNumeral_iff.2 ⟨k, rfl⟩)
+
+theorem Doc.Node.Says.natInString? {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {bits : Nat} (hb : 0 < bits) {α : Type}
+    {f : Nat → α} {x : α} : n.natInString? bits f = some x ↔
+      ∃ us, ∃ k : Nat, c = .string us ∧ d.options.text us = some (toString k) ∧ k < 2 ^ bits ∧ f k = x := by
+  have key : ∀ {k : Nat}, n.numeral? = some (toString k) →
+      n.natInString? bits f = if k < 2 ^ bits then some (f k) else none := by
+    intro k hs
+    unfold Doc.Node.natInString?
+    rw [hs]
+    simp only
+    rw [utf8ByteSize_digits (s := toString k) Nat.toList_repr, show (toString k).toNat? = some k from Nat.toNat?_repr k]
+    simp only [belowPow2_iff]
+    split
+    · next hl =>
+      rw [ite_eq_right]
+      intro hk
+      have := (Nat.length_toDigits_le_iff (b := 10) (n := k) (by decide) hb).2
+        (Nat.lt_of_lt_of_le hk (Nat.pow_le_pow_left (by decide) bits))
+      omega
+    · rfl
+  constructor
+  · intro h'
+    cases hr : n.numeral? with
+    | none => unfold Doc.Node.natInString? at h'; rw [hr] at h'; cases h'
+    | some s =>
+      obtain ⟨us, k, h1, h2, rfl⟩ := h.numeral?.1 hr
+      rw [key hr] at h'
+      split at h'
+      · next hk => exact ⟨us, k, h1, h2, hk, Option.some.inj h'⟩
+      · cases h'
+  · rintro ⟨us, k, h1, h2, hk, rfl⟩
+    rw [key (h.numeral?.2 ⟨us, k, h1, h2, rfl⟩), ite_eq_left hk]
+
+/-- The content is a number with the value `k`, or the string of the digits of `k`, as `toString` writes them. This is what is right
+for the types `UInt64` and `USize`. -/
+@[expose] def IsNatOrDigits (o : ReadOptions) (c : Content) (k : Nat) : Prop :=
+  (∃ x, c = .number x ∧ x.toRat = k) ∨ ∃ us, c = .string us ∧ o.text us = some (toString k)
+
+/-- The readers of `UInt64` and `USize`, with `f` and `g` inverse to each other in the range and `conv` the conversion of a number. -/
+theorem Doc.Node.Says.natOrDigits? {α : Type} {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {bits : Nat} (hb : 0 < bits)
+    {type : String} {conv : JsonNumber → Option α} {f : Nat → α} {g : α → Nat} (hc : ∀ {y x}, conv y = some x ↔ y.decimal.toRat = g x)
+    (hr : ∀ x, g x < 2 ^ bits) (hg : ∀ x, f (g x) = x) (hf : ∀ k, k < 2 ^ bits → g (f k) = k) {x : α} :
+    n.natOrDigits? bits type conv f = .ok x ↔ IsNatOrDigits d.options c (g x) := by
+  unfold Doc.Node.natOrDigits?
+  constructor
+  · intro h'
+    split at h'
+    · next hx =>
+      cases h'
+      split at hx
+      · next y hy => exact .inl ⟨_, h.num?_ok.1 hy, hc.1 hx⟩
+      · obtain ⟨us, k, h1, h2, hk, rfl⟩ := (h.natInString? hb).1 hx
+        exact .inr ⟨us, h1, by rw [hf k hk]; exact h2⟩
+    · cases h'
+  · rintro (⟨x, rfl, hx⟩ | ⟨us, rfl, hs⟩)
+    · obtain ⟨y, hy, rfl⟩ := h.number
+      rw [hy]; simp only; rw [hc.2 hx]
+    · cases hy : n.num? with
+      | ok y => cases h.num?_ok.1 hy
+      | error e => simp only; rw [(h.natInString? hb).2 ⟨us, _, rfl, hs, hr x, hg x⟩]
+
+theorem read_uint64_ok {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {u : UInt64} :
+    FromJson.read n = .ok u ↔ IsNatOrDigits d.options c u.toNat :=
+  h.natOrDigits? (by decide) JsonNumber.toUInt64?_eq UInt64.toNat_lt (fun _ => UInt64.ofNat_toNat)
+    fun _ h => UInt64.toNat_ofNat_of_lt' h
+
+instance : JsonMeans UInt64 where
+  Means o c u := IsNatOrDigits o c u.toNat
+
+instance {b : Nat} : FromJsonSpecBelow b UInt64 where
+  reads_ok h _ := (read_uint64_ok h).1
+  reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, (read_uint64_ok h).2 hx⟩
 
 /-- `f` is the float for the number `x`: `x` rounded as the specification says, or an infinity beyond the range.
 

@@ -48,6 +48,9 @@ open JsonSpec Internal
 @[expose] def integerTypes : List String :=
   ["Int", "Nat", "UInt8", "UInt16", "UInt32", "UInt64", "USize", "Int8", "Int16", "Int32", "Int64", "ISize"]
 
+/-- Those of them that can also be written as the string of their digits. -/
+@[expose] def typesInStrings : List String := ["UInt64", "USize"]
+
 /-- The integers of the type that an error names. -/
 @[expose] def InRange (type : String) (i : Int) : Prop :=
   match type with
@@ -79,8 +82,10 @@ variable {d : Doc}
   | .wrongType expected found => e.node.kind = found ∧ ∃ ks, kindsNamed expected = some ks ∧ found ∉ ks
   -- the node is an object without a member of this name
   | .missingField name => ∃ ms, e.node.Says (.object ms) ∧ d.named name ms = []
-  -- the node is a number, and not one of this type
-  | .outOfRange type => type ∈ integerTypes ∧ ∃ x, e.node.Says (.number x) ∧ ¬ OfType type x
+  -- the node is a number, and not one of this type; or, for two of the types, the string of the digits of such a number
+  | .outOfRange type => (type ∈ integerTypes ∧ ∃ x, e.node.Says (.number x) ∧ ¬ OfType type x) ∨
+      type ∈ typesInStrings ∧ ∃ us, ∃ k : Nat, e.node.Says (.string us) ∧ d.options.text us = some (toString k) ∧
+        ¬ InRange type k
   -- the node is an integer that needs more than `z` zeros after its coefficient
   | .tooManyZeros z => ∃ x, e.node.Says (.number x) ∧ (∃ i : Int, x.toRat = i) ∧ z < x.exponent.toNat
   -- the node is an array of `found` elements, and that is not the number expected
@@ -210,7 +215,7 @@ theorem Says.int?_holds (h : n.Says c) (hn : d.IsValue n) (he : n.int? = .error 
       | _ =>
         cases he
         obtain ⟨x, rfl, h1⟩ := h.int?_outOfRange.1 key
-        exact ⟨⟨by simp [integerTypes], x, h, fun ⟨i, hi, _⟩ => h1 ⟨i, hi⟩⟩, hn.contains⟩
+        exact ⟨.inl ⟨by simp [integerTypes], x, h, fun ⟨i, hi, _⟩ => h1 ⟨i, hi⟩⟩, hn.contains⟩
   · next hx => cases he; exact h.num?_holds hn hx
 
 theorem Says.nat?_holds (h : n.Says c) (hn : d.IsValue n) (he : n.nat? = .error e) : e.Holds := by
@@ -228,7 +233,7 @@ theorem Says.nat?_holds (h : n.Says c) (hn : d.IsValue n) (he : n.nat? = .error 
       | _ =>
         cases he
         obtain ⟨x, rfl, h1⟩ := h.nat?_outOfRange.1 key
-        refine ⟨⟨by simp [integerTypes], x, h, fun ⟨i, hi, h0⟩ => h1 ⟨i.toNat, ?_⟩⟩, hn.contains⟩
+        refine ⟨.inl ⟨by simp [integerTypes], x, h, fun ⟨i, hi, h0⟩ => h1 ⟨i.toNat, ?_⟩⟩, hn.contains⟩
         rw [hi, ← Rat.intCast_natCast, Int.toNat_of_nonneg (by simpa [InRange] using h0)]
   · next hx => cases he; exact h.num?_holds hn hx
 
@@ -494,23 +499,47 @@ instance {b : Nat} : FromJsonErrorsBelow b Float where
         · cases hx
         · next hx' => cases hx; exact h.num?_holds hn hx'
 
+/-- The errors of the readers of `UInt64` and `USize`. -/
+theorem Doc.Node.Says.natOrDigits?_holds {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hn : d.IsValue n) {α : Type}
+    {bits : Nat} (hb : 0 < bits) {type : String} (ht : type ∈ integerTypes ∧ type ∈ typesInStrings) {conv : JsonNumber → Option α}
+    {f : Nat → α} {g : α → Nat} (hc : ∀ {y x}, conv y = some x ↔ y.decimal.toRat = g x) (hf : ∀ k, k < 2 ^ bits → g (f k) = k)
+    (hr : ∀ i, InRange type i → 0 ≤ i ∧ i < 2 ^ bits) {e : d.Error}
+    (he : n.natOrDigits? bits type conv f = .error e) : e.Holds := by
+  unfold Doc.Node.natOrDigits? at he
+  split at he
+  · cases he
+  · next hx =>
+    cases he
+    refine ⟨?_, hn.contains⟩
+    by_cases hk : n.code = kNumber
+    · have e : n.notNat type = .outOfRange type := ite_eq_left (.inl hk)
+      rw [e]
+      obtain ⟨y, hy⟩ : ∃ y, n.num? = .ok y := ⟨_, ite_eq_left hk⟩
+      rw [hy] at hx
+      cases h.num?_ok.1 hy
+      refine .inl ⟨ht.1, _, h, ?_⟩
+      rintro ⟨i, hi, h2⟩
+      have hi' := toNat_bits (hr i h2).1 (hr i h2).2
+      have := hc (y := y) (x := f i.toNat) |>.2 (by rw [hi, hf _ hi'.1, ← Rat.intCast_natCast, hi'.2])
+      simp only [this] at hx
+      cases hx
+    · have hw : n.num? = n.wrongType "number" := ite_eq_right hk
+      cases hs : n.numeral? with
+      | some s =>
+        have e : n.notNat type = .outOfRange type := ite_eq_left (.inr (by rw [hs]; rfl))
+        rw [e]
+        obtain ⟨us, k, rfl, h1, rfl⟩ := h.numeral?.1 hs
+        refine .inr ⟨ht.2, us, k, h, h1, fun h2 => ?_⟩
+        rw [hw] at hx
+        cases ((h.natInString? hb).2 ⟨us, k, rfl, h1, by exact_mod_cast (hr _ h2).2, rfl⟩).symm.trans hx
+      | none =>
+        have e : n.notNat type = .wrongType "number" n.kind := ite_eq_right (by rw [hs]; simpa using hk)
+        rw [e]
+        exact (h.num?_holds hn (e := ⟨n, .wrongType "number" n.kind⟩) hw).isTrue
+
 instance {b : Nat} : FromJsonErrorsBelow b UInt64 where
-  read_error {d n c} h _ hn {e} he := by
-    rw [read_uint64] at he
-    split at he
-    · next y hy =>
-      split at he
-      · cases he
-      · next hx =>
-        cases he
-        cases h.num?_ok.1 hy
-        refine ⟨⟨by simp [integerTypes], _, h, ?_⟩, hn.contains⟩
-        rintro ⟨i, hi, hr⟩
-        have hr : 0 ≤ i ∧ i < 2 ^ 64 := by simpa [InRange] using hr
-        have hb := toNat_bits hr.1 hr.2
-        rw [JsonNumber.toUInt64?_eq (u := .ofNat i.toNat) |>.2 (by rw [hi, UInt64.toNat_ofNat_of_lt' hb.1]; exact_mod_cast hb.2.symm)] at hx
-        cases hx
-    · next hx => cases he; exact h.num?_holds hn hx
+  read_error {_ _ _} h _ hn {_} he := h.natOrDigits?_holds hn (by decide) (by simp [integerTypes, typesInStrings])
+    JsonNumber.toUInt64?_eq (fun _ h => UInt64.toNat_ofNat_of_lt' h) (by simp [InRange]) he
 
 instance {b : Nat} : FromJsonErrorsBelow b Int64 where
   read_error {d n c} h _ hn {e} he := by
@@ -522,7 +551,7 @@ instance {b : Nat} : FromJsonErrorsBelow b Int64 where
       · next hx =>
         cases he
         cases h.num?_ok.1 hy
-        refine ⟨⟨by simp [integerTypes], _, h, ?_⟩, hn.contains⟩
+        refine ⟨.inl ⟨by simp [integerTypes], _, h, ?_⟩, hn.contains⟩
         rintro ⟨i, hi, hr⟩
         have hr : -2 ^ 63 ≤ i ∧ i < 2 ^ 63 := by simpa [InRange] using hr
         rw [JsonNumber.toInt64?_eq (u := .ofInt i) |>.2 (by rw [hi, Int64.toInt_ofInt_of_le hr.1 hr.2])] at hx
@@ -552,7 +581,7 @@ theorem Doc.Node.Says.intOfBits?_holds {d : Doc} {n : d.Node} {c : Content} (h :
           · exact hi
         · exact hi
       cases hx
-      exact ⟨⟨ht, _, h, fun ⟨i, h1, h2⟩ => nomatch key i ⟨_, rfl, h1, hr i h2⟩⟩, hn.contains⟩
+      exact ⟨.inl ⟨ht, _, h, fun ⟨i, h1, h2⟩ => nomatch key i ⟨_, rfl, h1, hr i h2⟩⟩, hn.contains⟩
 
 instance {b : Nat} : FromJsonErrorsBelow b UInt8 where
   read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) (natOfBits?_map.symm.trans he)
@@ -561,7 +590,8 @@ instance {b : Nat} : FromJsonErrorsBelow b UInt16 where
 instance {b : Nat} : FromJsonErrorsBelow b UInt32 where
   read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) (natOfBits?_map.symm.trans he)
 instance {b : Nat} : FromJsonErrorsBelow b USize where
-  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) (natOfBits?_map.symm.trans he)
+  read_error {_ _ _} h _ hn {_} he := h.natOrDigits?_holds hn System.Platform.numBits_pos (by simp [integerTypes, typesInStrings])
+    JsonNumber.toUSize?_eq (fun _ h => USize.toNat_ofNat_of_lt' h) (by simp [InRange]) he
 instance {b : Nat} : FromJsonErrorsBelow b Int8 where
   read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) he
 instance {b : Nat} : FromJsonErrorsBelow b Int16 where

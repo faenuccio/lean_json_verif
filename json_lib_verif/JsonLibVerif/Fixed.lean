@@ -1,7 +1,8 @@
 /-
 # The smaller integers, and `Unit`
 
-`FromJsonSpec` for the readers of `JsonLib/Fixed.lean`: an integer is read exactly if it is in the range of the type.
+`FromJsonSpec` for the readers of `JsonLib/Fixed.lean`: an integer is read exactly if it is in the range of the type,
+and for `USize` also the string of its digits.
 -/
 module
 
@@ -143,16 +144,12 @@ instance {b : Nat} : FromJsonSpecBelow b UInt32 where
   reads_exists h _ := fun ⟨x, hx⟩ => ⟨x, (read_uint32 h).2 hx⟩
 
 theorem read_usize {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {x : USize} :
-    FromJson.read n = .ok x ↔ ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int) :=
-  (iff_of_eq (congrArg (· = .ok x) natOfBits?_map)).trans <| read_bits (g := fun x : USize => (x.toNat : Int)) h
-    (fun n => ⟨by simp, by have := n.toNat_lt_two_pow_numBits; exact_mod_cast this⟩)
-    (fun n => by simp)
-    (fun i h1 h2 => by
-      simp only [Bool.false_eq_true, ite_false] at h1
-      rw [USize.toNat_ofNat_of_lt' (toNat_bits h1 h2).1]; exact (toNat_bits h1 h2).2)
+    FromJson.read n = .ok x ↔ IsNatOrDigits d.options c x.toNat :=
+  h.natOrDigits? System.Platform.numBits_pos JsonNumber.toUSize?_eq USize.toNat_lt_two_pow_numBits (fun _ => USize.ofNat_toNat)
+    fun _ h => USize.toNat_ofNat_of_lt' h
 
 instance : JsonMeans USize where
-  Means _ c x := ∃ y, c = .number y ∧ y.toRat = (x.toNat : Int)
+  Means o c x := IsNatOrDigits o c x.toNat
 
 instance {b : Nat} : FromJsonSpecBelow b USize where
   reads_ok h _ := (read_usize h).1

@@ -210,6 +210,27 @@ def floats (s : String) : String :=
   toString ([Float.inf, -Float.inf, Float.nan, 0.0, 0.0, -0.0, Float.inf].map Float.toBits)
 #guard floats "[1,\"infinity\"]" = "line 1, column 4, at [1]: expected number, found string"
 
+-- `UInt64` and `USize` are read from a number or the string of its digits, the other integers only from a number.
+def uint64 (s : String) : String :=
+  match fromString? (List UInt64) s with
+  | .ok xs => toString xs
+  | .error e => toString e
+
+#guard uint64 "[18446744073709551615,\"18446744073709551615\",\"0\",\"\\u0031\\u0030\",1e1]" =
+  "[18446744073709551615, 18446744073709551615, 0, 10, 10]"
+#guard ["", " 1", "1 ", "+1", "-1", "-0", "00", "01", "1.0", "1e1", "1_0", "0x1", "١", "a", "\\ud800", "01" ++ "".pushn '0' 100].all fun s =>
+  uint64 s!"[1,\"{s}\"]" = "line 1, column 4, at [1]: expected number, found string"
+#guard ["18446744073709551616", "99999999999999999999", "1".pushn '0' 63, "1".pushn '0' 64, "1".pushn '0' 100000].all fun s =>
+  uint64 s!"[1,\"{s}\"]" = "line 1, column 4, at [1]: not a value of type UInt64" && uint64 s!"[1,{s}]" = uint64 s!"[1,\"{s}\"]"
+#guard uint64 "[null]" = "line 1, column 2, at [0]: expected number, found null"
+#guard (fromString? UInt64 "\"\\ud800\"" { loneSurrogates := .onAccess }) matches
+  .error (.decode { kind := .wrongType "number" .string, .. })
+#guard (fromString? USize "\"4294967295\"").toOption = some 4294967295 && (fromString? USize "4294967295").toOption = some 4294967295
+#guard (fromString? USize s!"\"{USize.size}\"") matches .error (.decode { kind := .outOfRange "USize", .. })
+#guard (fromJson? (α := UInt64) (json% "123")).toOption = some 123 && (fromJson? (α := UInt64) (json% 123)).toOption = some 123
+#guard !(fromString? Nat "\"1\"").isOk && !(fromString? UInt32 "\"1\"").isOk && !(fromString? Int64 "\"1\"").isOk
+#guard (do (← Doc.parseString "\"1\"" |>.toOption).root.num?.toOption).isNone
+
 -- what the comment on `JsonOk Int` says
 #guard toJsonString (1000 : Nat) = "1000" && (fromString? Nat "1000" { maxZeros := some 2 }).toOption = none &&
   (fromString? Nat "1000" { maxZeros := some 3 }).isOk
