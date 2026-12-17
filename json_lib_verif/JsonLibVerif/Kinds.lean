@@ -555,13 +555,13 @@ theorem Doc.Node.Says.intOfBits?_holds {d : Doc} {n : d.Node} {c : Content} (h :
       exact ⟨⟨ht, _, h, fun ⟨i, h1, h2⟩ => nomatch key i ⟨_, rfl, h1, hr i h2⟩⟩, hn.contains⟩
 
 instance {b : Nat} : FromJsonErrorsBelow b UInt8 where
-  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) he
+  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) (natOfBits?_map.symm.trans he)
 instance {b : Nat} : FromJsonErrorsBelow b UInt16 where
-  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) he
+  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) (natOfBits?_map.symm.trans he)
 instance {b : Nat} : FromJsonErrorsBelow b UInt32 where
-  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) he
+  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) (natOfBits?_map.symm.trans he)
 instance {b : Nat} : FromJsonErrorsBelow b USize where
-  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) he
+  read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) (natOfBits?_map.symm.trans he)
 instance {b : Nat} : FromJsonErrorsBelow b Int8 where
   read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) he
 instance {b : Nat} : FromJsonErrorsBelow b Int16 where

@@ -22,10 +22,18 @@ def Doc.Node.intOfBits? {d : Doc} (n : d.Node) (bits : Nat) (signed : Bool) (typ
     | some i => if signed ∨ 0 ≤ i then .ok i else n.fail (.outOfRange type)
     | none => n.fail (.outOfRange type)
 
-instance : FromJson UInt8 := ⟨fun n => (n.intOfBits? 8 false "UInt8").map (.ofNat ·.toNat), none⟩
-instance : FromJson UInt16 := ⟨fun n => (n.intOfBits? 16 false "UInt16").map (.ofNat ·.toNat), none⟩
-instance : FromJson UInt32 := ⟨fun n => (n.intOfBits? 32 false "UInt32").map (.ofNat ·.toNat), none⟩
-instance : FromJson USize := ⟨fun n => (n.intOfBits? System.Platform.numBits false "USize").map (.ofNat ·.toNat), none⟩
+/-- A natural number below `2^bits`. -/
+def Doc.Node.natOfBits? {d : Doc} (n : d.Node) (bits : Nat) (type : String) : Except d.Error Nat :=
+  match n.num? with
+  | .error e => .error e
+  | .ok x => match x.toNatOfBits? bits with
+    | some k => .ok k
+    | none => n.fail (.outOfRange type)
+
+instance : FromJson UInt8 := ⟨fun n => (n.natOfBits? 8 "UInt8").map .ofNat, none⟩
+instance : FromJson UInt16 := ⟨fun n => (n.natOfBits? 16 "UInt16").map .ofNat, none⟩
+instance : FromJson UInt32 := ⟨fun n => (n.natOfBits? 32 "UInt32").map .ofNat, none⟩
+instance : FromJson USize := ⟨fun n => (n.natOfBits? System.Platform.numBits "USize").map .ofNat, none⟩
 instance : FromJson Int8 := ⟨fun n => (n.intOfBits? 7 true "Int8").map .ofInt, none⟩
 instance : FromJson Int16 := ⟨fun n => (n.intOfBits? 15 true "Int16").map .ofInt, none⟩
 instance : FromJson Int32 := ⟨fun n => (n.intOfBits? 31 true "Int32").map .ofInt, none⟩

@@ -120,6 +120,25 @@ def untilZero (s : String) : Option (List Int) := do
 #guard (JsonNumber.ofInt (-128)).toInt8? = some (-128) && (JsonNumber.ofInt 128).toInt8? = none
 #guard (JsonNumber.make false 1 1000000000000).toUSize? = none && (JsonNumber.make false 5 (-1)).toInt16? = none
 
+/-! ## Proofs by computation
+
+They go through the plain powers and not through the tables of the compiled program: `rfl` would fail with these, and
+the kernel needs most of a second to compute one. The limit is enough for the powers and not for the tables. -/
+
+example : (JsonNumber.make false 12 5).toUInt64? = some 1200000 := by rfl
+example : (JsonNumber.make false 12 5).toNatUpTo? (some 9) = .ok 1200000 := by rfl
+example : (JsonNumber.make false 12 5).toIntUpTo? none = .ok 1200000 := by rfl
+example : (JsonNumber.make true 12 5).toInt64? = some (-1200000) := by rfl
+example : toJson (5000000000 : Nat) = .num (.ofInt 5000000000) := by rfl
+example : toJson (5000000000 : Int64) = .num (.ofInt 5000000000) := by rfl
+
+set_option maxHeartbeats 200 in
+example : (JsonNumber.make false 120 5).toUInt64? = some 12000000 := by decide +kernel
+set_option maxHeartbeats 200 in
+example : (JsonNumber.make false 12 5).toFloat.toBits = (1200000 : Float).toBits := by decide +kernel
+set_option maxHeartbeats 200 in
+example : compare (JsonNumber.make false 12 5) (.make false 13 4) = .gt := by decide +kernel
+
 /-! ## Errors of syntax -/
 
 #guard tree "[1,\n 2 3]" = "line 2, column 4: expected ',' or ']', found '3'"

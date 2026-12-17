@@ -1189,13 +1189,13 @@ namespace JsonNumber
 theorem good_floatOf (neg : Bool) {c : Nat} (h : c ≠ 0) (x : Int) :
     Good (floatOf neg c x).toModel (if neg then .negative else .positive) (c * (10 : Rat) ^ x) := by
   have key : Good (if c < 9007199254740992 && x.natAbs ≤ 22 then Float.ofScientific c (decide (x < 0)) x.natAbs
-      else if c < 18446744073709551616 && x.natAbs ≤ 250 then nearestFloat c x
+      else if isWord c && x.natAbs ≤ 250 then nearestFloat c x
       else anyFloat c x).toModel .positive (c * (10 : Rat) ^ x) := by
     split
     · exact good_ofScientific (by omega) _
     split
     · next hc =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+      simp only [Bool.and_eq_true, decide_eq_true_eq, isWord_iff] at hc
       exact (rounds_nearestFloat (by omega) (by omega) (by omega)).good
     · exact good_anyFloat (by omega) _
   unfold floatOf

@@ -176,7 +176,7 @@ theorem decimalDigits_toList (n : Nat) : (decimalDigits n).toList = Nat.toDigits
   split
   · exact repr_toList n
   · next hn =>
-    have hn0 : n ≠ 0 := by omega
+    have hn0 : n ≠ 0 := by rintro rfl; exact hn (by decide)
     rw [log2_eq]
     obtain ⟨h, hw⟩ := powers_spec (n := n.log2 / 3 + 1) n.log2 (w := 18) .one rfl
       (by have := Nat.lt_two_pow_self (n := n.log2); omega) rfl

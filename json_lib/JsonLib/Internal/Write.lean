@@ -71,7 +71,7 @@ def pushHalves (out : String) (n : Nat) : List Nat → String
 
 /-- The decimal digits of `n`, by halves from 2^64 on. `n` has at most `n.log2 / 3 + 1`. -/
 def decimalDigits (n : Nat) : String :=
-  if n < 18446744073709551616 then n.repr
+  if isWord n then n.repr
   else pushHalves "" n (powers (log2 n / 3 + 1) 18 (10 ^ 18) [] (log2 n)).1
 
 /-- `c · 10^(-f)`, with exactly `f` digits after the point; `c` alone if `f` is 0. -/

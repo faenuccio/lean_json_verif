@@ -16,7 +16,6 @@ The fixed-size integers need no limit: `toIntOfBits?_eq`.
 module
 
 public import JsonLib.Number
-public import JsonLibVerif.Words
 public import JsonSpec.Spec
 public import JsonSpec.Proofs.Decimal
 
@@ -330,7 +329,7 @@ theorem toIntOfBits?_eq {n : JsonNumber} {bits : Nat} {i : Int} :
     have hb : ((2 ^ bits : Nat) : Int) = 2 ^ bits := by simp
     have hc : ((n.coeff * 10 ^ n.exp.toNat : Nat) : Int) = n.coeff * 10 ^ n.exp.toNat := by simp
     have hw := Nat.two_pow_pos bits
-    simp only [h, true_and, pow10_eq, pow2_eq, signed]
+    simp only [h, true_and, pow10_eq, atMostPow2_iff, belowPow2_iff, signed]
     cases n.neg <;> simp only [Bool.false_eq_true, ite_true, ite_false, Int.neg_mul, ← hc, ← hb] <;>
       generalize n.coeff * 10 ^ n.exp.toNat = v <;> generalize 2 ^ bits = w at * <;> split <;>
       simp only [Option.some.injEq, reduceCtorEq, false_iff] <;> omega
@@ -351,7 +350,7 @@ theorem toNatOfBits?_eq {n : JsonNumber} {bits k : Nat} :
     exact absurd h2 (Nat.not_lt.2 (Nat.le_trans (Nat.le_of_lt e1) (Nat.le_trans e2 e3)))
   · next h =>
     simp only [not_or, Bool.not_eq_true] at h
-    simp only [h.1, Int.not_lt.1 h.2.1, true_and, pow10_eq, pow2_eq]
+    simp only [h.1, Int.not_lt.1 h.2.1, true_and, pow10_eq, belowPow2_iff]
     split <;> simp <;> grind
 
 /-- With `f` and `g` inverse to each other in the range. -/
