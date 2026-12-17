@@ -9,7 +9,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
 * Numbers, the writer, the memory of small values and the rejection of texts are improved, the index has half the size (I1), texts in
   pieces are read 2 to 19 times as fast (R1), floats with 16 and more digits two to four times (P1), objects with repeated names
   1.2 to 4 times (N1), texts that are mostly long ASCII strings up to 2 times (S2), and integers of 19 to 54 digits 1.3 to 2 times (#49).
-  Long strings are written up to 12 times as fast (W4), those of more than 96 bytes with few escapes 1.3 to 3.5 times (W5).
+  Long strings are written up to 12 times as fast (W4), those of more than 96 bytes with few escapes 1.3 to 3.5 times (W5; very long ones more).
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for data in memory is mostly allocation, not computation. No large idea is left.
@@ -421,7 +421,8 @@ copied after 32 characters without an escape:
 | Windows paths | 1.01 | 1.03 | 1.03 | 1.01 | 0.99 | 1.02 | 1.03 | 1.15 |
 
 Worse: to count takes 2 to 4 % of the time, and is in vain in text with more escapes. Of 196 combinations of these texts, of strings of 20 to 150
-characters and of `asciiOnly`, one is above 1.05 (prose in lines of 40, 130 characters, `asciiOnly`: 1.08). Without the limit of 96 bytes, strings of 66 to 90
+characters and of `asciiOnly`, one is above 1.05 (prose in lines of 40, 130 characters, `asciiOnly`: 1.08).
+Measured again with another program, strings of 97 to 200 bytes take typically 3 to 6 % longer then, and at most 8 %. Without the limit of 96 bytes, strings of 66 to 90
 bytes with two escapes or more took up to 1.11, but those with one gained.
 
 With escapes at equal distances the gain begins where the count allows it:

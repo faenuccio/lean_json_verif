@@ -513,8 +513,8 @@ def placesHold : Bool :=
 /-! ## Strings that are written -/
 
 /-- `pushString` gives what it gives when every character is written for itself. The strings are all `a` but at one place, for up to 70
-characters; and then at two or three, where the second is up to 170 characters after the first. With 200 more characters at the end there
-are few enough of them that the text between is copied as a whole. So these pieces end at every place in a block of 64 bytes, and next
+characters; and then at two or three, where the second is up to 170 characters after the first. With 200 more characters at the end
+most of these strings have few enough of them that the text between is copied as a whole. So these pieces end at every place in a block of 64 bytes, and next
 to longer characters. -/
 def writtenHold : Bool :=
   let special := ["\x00", "\n", "\x1f", " ", "!", "\"", "#", "[", "\\", "]", "\x7f", "\u0080", "é", "\uffff", "😀"]
