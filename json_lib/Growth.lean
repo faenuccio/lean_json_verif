@@ -1,0 +1,405 @@
+import JsonLib
+import JsonLib.Interop
+
+/-!
+# Does the time grow linearly?
+
+The theorems say nothing about time. This program measures every function whose time depends on the size of its input, for inputs of size `n` and `4 * n` and fails if
+the second takes more than 10 times as long: about 4 is linear, 16 is quadratic. The usual cause of the latter is an
+array that is copied at every `push` because there is a second reference to it. Such a failure is measured again before
+it counts, so that a busy machine does not cause one.
+
+`lake test` runs it; `lake exe growth -v` shows all times.
+-/
+
+open JsonLib
+
+namespace Growth
+
+/-- A measurement: `prepare n` makes an input of size `n`, which is not timed, and returns what is. (It is in `IO`, since
+otherwise the compiler makes one function of both, and the input is made while the time is taken.) -/
+structure Case where
+  name : String
+  prepare : Nat → IO (Unit → Nat)
+  /-- The size to begin with. -/
+  size : Nat := 10000
+
+@[noinline] def delay {α : Type} (f : α → Nat) (x : α) : Unit → Nat := fun _ => f x
+
+/-- `run` for what `input n` gives. -/
+def case {α : Type} (name : String) (input : Nat → α) (run : α → Nat) : Case where
+  name := name
+  prepare n := return delay run (input n)
+
+/-! ## Texts -/
+
+def list (n : Nat) (f : Nat → String) : String := ",".intercalate ((List.range n).map f)
+
+/-- JSON texts whose length is proportional to `n`. -/
+def texts : List (String × (Nat → String)) := [
+  ("numbers", fun n => "[" ++ list n toString ++ "]"),
+  ("decimals", fun n => "[" ++ list n (fun i => s!"{i}.25e-3") ++ "]"),
+  ("strings", fun n => "[" ++ list n (fun i => s!"\"a{i}\\n\\u00e9\"") ++ "]"),
+  ("nested arrays", fun n => "".pushn '[' n ++ "".pushn ']' n),
+  ("nested objects", fun n => String.join (List.replicate n "{\"a\":") ++ "0" ++ "".pushn '}' n),
+  ("many objects", fun n => "[" ++ list n (fun i => s!"\{\"a\":{i},\"b\":[]}") ++ "]"),
+  ("one object", fun n => "{" ++ list n (fun i => s!"\"{i}\":{i}") ++ "}"),
+  ("repeated name", fun n => "{" ++ list n (fun i => s!"\"{i}\":{i}") ++ ",\"0\":1}"),
+  ("same name", fun n => "{" ++ list n (fun i => s!"\"a\":{i}") ++ "}"),
+  ("lone surrogates", fun n => "{" ++ list n (fun i => s!"\"\\ud800{i}\":\"\\udfff\"") ++ "}"),
+  ("long string", fun n => "\"".pushn 'a' (10 * n) ++ "\""),
+  ("long string with escapes", fun n => "\"" ++ String.join (List.replicate n "ab\\n\\ud83d\\ude00") ++ "\""),
+  ("lines", fun n => "[1" ++ String.join (List.replicate n "\n ,\r\n 1") ++ "]")]
+
+/-- How a text is spoiled, always at its end: all of it has been read when the error is found. -/
+def faults : List (String × (String → ByteArray)) := [
+  ("without its last byte", fun s => s.toUTF8.extract 0 (s.utf8ByteSize - 1)),
+  ("followed by x", fun s => (s ++ "x").toUTF8),
+  ("followed by a byte that is not UTF-8", fun s => (s.toUTF8.extract 0 (s.utf8ByteSize - 1)).push 0xFF)]
+
+def optionSets : List (String × ReadOptions) := [
+  ("default", {}),
+  ("first", { repeatedNames := .keepFirst, loneSurrogates := .replace }),
+  ("last", { repeatedNames := .keepLast, loneSurrogates := .replace }),
+  ("reject", { repeatedNames := .reject, loneSurrogates := .reject }),
+  ("all", { repeatedNames := .keepAll, loneSurrogates := .onAccess }),
+  ("limits", { limits := ⟨some (10 ^ 9), some (10 ^ 9), some (10 ^ 9), some (10 ^ 9)⟩ }),
+  ("depth 1", { limits := { maxDepth := some 1 } })]
+
+/-! ## What is done with them -/
+
+def parseErrorSize (e : ParseError) : Nat := e.pos.offset + e.pos.line
+
+def docSize (o : ReadOptions) (a : ByteArray) : Nat := match Doc.parse a o with
+  | .ok d => d.index.size | .error e => parseErrorSize e
+def treeSize (o : ReadOptions) (a : ByteArray) : Nat := match Json.parseBytes a o with
+  | .ok j => j.members.size | .error e => parseErrorSize e
+
+def treeOf (s : String) : Json :=
+  match Json.parse s { repeatedNames := .keepLast, loneSurrogates := .replace } with
+  | .ok j => j | .error _ => .null
+
+def docOf (s : String) : Option Doc := (Doc.parseString s).toOption
+
+def errorSize (e : DecodeError) : Nat := e.path.size
+def resultSize {α : Type} (f : α → Nat) : Except ReadError α → Nat
+  | .ok x => f x | .error (.parse e) => parseErrorSize e | .error (.decode e) => errorSize e
+
+/-- For each text: parsing with all options, and with each fault. -/
+def parsing : List Case := texts.flatMap fun (t, text) =>
+  optionSets.flatMap (fun (o, options) => [
+    case s!"Doc.parse, {o}: {t}" (fun n => (text n).toUTF8) (docSize options),
+    case s!"Json.parse, {o}: {t}" (fun n => (text n).toUTF8) (treeSize options)]) ++
+  faults.map fun (f, spoil) => case s!"Doc.parse: {t}, {f}" (fun n => spoil (text n)) (docSize {})
+
+def runIO (act : IO Nat) : Nat := match unsafe unsafeEIO act with
+  | .ok n => n | .error _ => 0
+
+def stream (j : Json) (o : WriteOptions) : Nat := runIO do
+  let buffer ← IO.mkRef ({} : IO.FS.Stream.Buffer)
+  j.writeTo (IO.FS.Stream.ofBuffer buffer) o
+  return (← buffer.get).data.size
+
+/-- `f` for a stream with these bytes. -/
+def reading (f : IO.FS.Stream → IO Nat) (a : ByteArray) : Nat := runIO do
+  f (IO.FS.Stream.ofBuffer (← IO.mkRef { data := a }))
+
+def canonicalSize (j : Json) : Nat := match j.writeCanonical with
+  | .ok s => s.utf8ByteSize | .error e => errorSize e
+
+/-- For each text: what can be done with its tree. -/
+def trees : List Case := texts.flatMap fun (t, text) =>
+  let tree (name : String) (f : Json → Nat) : Case := case s!"{name}: {t}" (fun n => treeOf (text n)) f
+  [tree "write" fun j => j.write.utf8ByteSize,
+   tree "write, indented" fun j => (j.write { layout := .indent 0, asciiOnly := true }).utf8ByteSize,
+   tree "writeBytes" fun j => j.writeBytes.size,
+   tree "writeTo" fun j => stream j {},
+   tree "appendTo" fun j => (j.appendTo "x").utf8ByteSize,
+   tree "get? and at?" fun j => (j.get? "0").isSome.toNat + (j.at? (j.write.utf8ByteSize / 8)).isSome.toNat,
+   tree "writeCanonical" canonicalSize,
+   tree "hash" fun j => (hash j).toNat,
+   tree "toLean" fun j => match j.toLean with | .arr es => es.size | .obj m => m.size | _ => 0,
+   tree "ofLean after toLean" fun j => (Json.ofLean j.toLean).members.size,
+   case s!"==: {t}" (fun n => (treeOf (text n), treeOf (text n))) fun (j, j') => (j == j').toNat]
+
+/-- For each text: what can be done with the nodes of its document. -/
+def documents : List Case := texts.flatMap fun (t, text) =>
+  let node (name : String) (f : (d : Doc) → Nat) : Case :=
+    case s!"{name}: {t}" (fun n => docOf (text n)) (·.elim 0 f)
+  let size {d : Doc} {α : Type} (f : α → Nat) : Except d.Error α → Nat | .ok x => f x | .error e => errorSize e.locate
+  [node "toJson" fun d => size (·.members.size) d.root.toJson,
+   node "elems?" fun d => size (·.foldl (fun k m => k + m.start) 0) d.root.elems?,
+   node "for" fun d => size id (show Except d.Error Nat from do
+     let mut k := 0
+     for m in d.root do k := k + m.start
+     return k),
+   node "foldElems" fun d => size id (d.root.foldElems (fun k m => .ok (k + m.start)) 0),
+   node "foldMembers" fun d => size id (d.root.foldMembers (fun k m v => .ok (k + m.start + v.start)) 0),
+   node "num?, int?, nat? and float? of the elements" fun d => size id (show Except d.Error Nat from do
+     let mut k := 0
+     for m in d.root do
+       k := k + (m.num?.toOption.elim 0 (·.coeff)) + (m.int?.toOption.elim 0 (·.toNat)) + (m.nat?.toOption.getD 0) +
+         (m.float?.toOption.elim 0 (·.toBits.toNat))
+     return k % 1000),
+   node "position of the last entry" fun d => (Internal.node d (d.index.size - 2)).position.offset,
+   node "decode? Json" fun d => (d.decode? Json).toOption.elim 0 (·.members.size),
+   node "members?" fun d => size (·.size) d.root.members?,
+   node "allMembers?" fun d => size (·.size) d.root.allMembers?,
+   node "get?" fun d => size (fun m => m.elim 0 (·.start)) (d.root.get? "0"),
+   node "at?" fun d => size (fun m => m.elim 0 (·.start)) (d.root.at? (d.index.size / 4)),
+   node "str?" fun d => size String.utf8ByteSize d.root.str?,
+   node "units?" fun d => size Array.size d.root.units?,
+   node "source" fun d => d.root.source.size,
+   node "locate the last entry" fun d =>
+     errorSize (Doc.Error.locate (d := d) ⟨Internal.node d (d.index.size - 2), .loneSurrogate⟩)]
+
+/-! ## Derived readers and writers -/
+
+structure Item where
+  id : Nat
+  name : String
+  tags : Array String := #[]
+  size? : Option Nat
+  price : Option Float
+  deriving FromJson, ToJson
+
+structure Wide where
+  a0 : Nat
+  a1 : Nat
+  a2 : Nat
+  a3 : Nat
+  a4 : Nat
+  a5 : Nat
+  a6 : Nat
+  a7 : Nat
+  a8 : Nat
+  a9 : Nat
+  b0 : Option Nat
+  b1 : Option Nat
+  b2 : Option Nat
+  b3 : Option Nat
+  b4 : Option Nat
+  b5 : Option Nat
+  b6 : Option Nat
+  b7 : Option Nat
+  b8 : Option Nat
+  b9 : Option Nat
+  c0 : Nat := 0
+  c1 : Nat := 1
+  c2 : Nat := 2
+  c3 : Nat := 3
+  c4 : Nat := 4
+  c5 : Nat := 5
+  c6 : Nat := 6
+  c7 : Nat := 7
+  c8 : Nat := 8
+  c9 : Nat := 9
+  deriving FromJson, ToJson
+
+inductive Shape where
+  | empty
+  | circle (radius : Nat) (label : Option String)
+  | square : Nat → Shape
+  | box : Nat → Shape → Shape
+  | group (parts : Array Shape)
+  deriving FromJson, ToJson
+
+def item (i : Nat) : Item := { id := i, name := s!"n{i}", tags := #["a", "b"], size? := some i, price := none }
+def wide (i : Nat) : Wide :=
+  ⟨i, 1, 2, 3, 4, 5, 6, 7, 8, 9, i, none, none, none, none, none, none, none, none, none, 0, 1, 2, 3, 4, 5, 6, 7, 8, i⟩
+def shape (i : Nat) : Shape := if i % 2 = 0 then .box i (.circle i "c") else .empty
+/-- `n` shapes, each inside the one before. -/
+def deep (n : Nat) : Shape := n.fold (fun i _ s => .box i s) .empty
+
+def Shape.count : Shape → Nat | .group ps => ps.size | .box i _ => i | _ => 0
+
+/-- The bytes in pieces of `n` bytes. -/
+def cut (n : Nat) (a : ByteArray) : List ByteArray :=
+  (List.range ((a.size + n - 1) / n)).map fun i => a.extract (n * i) (n * i + n)
+
+/-- For each text: reading it in small pieces, also with an error at the end of the last one. -/
+def pieces : List Case := texts.flatMap fun (t, text) =>
+  let read (name : String) (n : Nat) (o : ReadOptions) (spoil : String → ByteArray := String.toUTF8) : Case :=
+    case s!"Reader, {name}: {t}" (fun k => cut n (spoil (text k))) fun ps =>
+      match Reader.read ps o with | .ok d => d.index.size | .error e => parseErrorSize e
+  [read "one byte at a time" 1 {},
+   read "100 bytes at a time, skipBom and maxBytes" 100 { skipBom := true, limits := { maxBytes := some (10 ^ 9) } }] ++
+  faults.map fun (f, spoil) => read s!"10 bytes at a time, {f}" 10 {} spoil
+
+/-- For each text: reading it from a stream. -/
+def streams : List Case := texts.map fun (t, text) =>
+  case s!"parseStream: {t}" (fun n => (text n).toUTF8) <| reading fun h => do
+    match ← Doc.parseStream h with | .ok d => return d.index.size | .error e => return parseErrorSize e
+
+/-- JSON Lines, in pieces of `size` bytes, and from a stream, line by line and in blocks. -/
+def lineCases : List Case :=
+  let lines (name : String) (size : Nat) (o : ReadOptions) (text : Nat → String) : Case :=
+    case s!"LineReader: {name}" (fun n => cut size (text n).toUTF8) fun ps => (LineReader.read ps o).foldl (init := 0)
+      fun k (n, r) => k + n + match r with | .ok d => d.index.size | .error e => parseErrorSize e
+  let folds (name : String) (o : ReadOptions) (text : Nat → String) : List Case := [false, true].map fun blocks =>
+    case s!"foldLines{if blocks then " in blocks" else ""}: {name}" (fun n => (text n).toUTF8) <| reading fun h =>
+      Doc.foldLines h (init := 0) (o := o) (blocks := blocks)
+        fun k n r => return k + n + match r with | .ok d => d.index.size | .error e => parseErrorSize e
+  let long (n : Nat) (stop : String) : String := "[1]\n[" ++ list n toString ++ stop
+  let many (n : Nat) : String := String.join ((List.range n).map fun i => s!"[{i}]\n")
+  let bound (n : Nat) : ReadOptions := { skipBom := true, limits := { maxBytes := some n } }
+  [lines "many lines, 10 bytes at a time" 10 {} many,
+   lines "many lines, in one piece" (10 ^ 9) {} many,
+   lines "many lines, all over the limit" 100 (bound 2) many,
+   lines "many lines, all wrong" 100 {} fun n => "".pushn '\n' n ++ String.join (List.replicate n "[1,\n"),
+   lines "a long line, one byte at a time" 1 {} (long · "]"),
+   lines "a long line, 100 bytes at a time, with a limit" 100 (bound (10 ^ 9)) (long · "]"),
+   lines "a long line, one byte at a time, over the limit" 1 (bound 1000) (long · "]"),
+   lines "a long line with an error at its end" 10 {} (long · "x"),
+   lines "a long line of white space" 10 {} fun n => "".pushn ' ' (10 * n)] ++
+  folds "many lines" {} many ++ folds "many lines, all over the limit" (bound 2) many ++
+  folds "a long line" {} (long · "]") ++ folds "a long line, over the limit" (bound 1000) (long · "]") ++
+  folds "a long line with an error at its end" {} (long · "x")
+
+/-- Functions with inputs of their own. -/
+def others : List Case :=
+  let typed (name : String) (α : Type) [FromJson α] (f : α → Nat) (text : Nat → String) : Case :=
+    case s!"fromString?: {name}" text fun s => resultSize f (fromString? α s)
+  let array (n : Nat) (f : Nat → String) : String := "[" ++ list n f ++ "]"
+  let writes (name : String) {α : Type} [ToJson α] (x : Nat → α) : Case :=
+    case s!"toJsonString: {name}" x fun x => (toJsonString x).utf8ByteSize
+  let itemText (i : Nat) : String := s!"\{\"id\":{i},\"name\":\"n{i}\",\"tags\":[\"a\"],\"price\":null}"
+  let rest : String := "\"name\":\"n\",\"price\":1}"
+  let shallow (c : Case) : Case := { c with size := 100 }
+  let object (n : Nat) : Json := treeOf ("{" ++ list n (fun i => s!"\"{i}\":{i}") ++ "}")
+  let toFloat (name : String) (text : Nat → String) : Case :=
+    case s!"toFloat: {name}" (fun n => treeOf (text n)) fun | .num x => x.toFloat.toBits.toNat | _ => 0
+  let canonical (name : String) (text : Nat → String) : Case :=
+    case s!"writeCanonical: {name}" (fun n => treeOf (text n)) canonicalSize
+  let number (name : String) (f : JsonNumber → Nat) (text : Nat → String) : Case :=
+    case s!"{name}" (fun n => treeOf (text n)) fun | .num x => f x | _ => 0
+  let digits (n : Nat) : String := "".pushn '7' n
+  let onRoot (name : String) (text : Nat → String) (f : (d : Doc) → Nat) : Case := case name (fun n => docOf (text n)) (·.elim 0 f)
+  [onRoot "num?, many digits" digits fun d => d.root.num?.toOption.elim 0 (·.coeff % 10),
+   onRoot "int?, many digits" digits fun d => d.root.int?.toOption.elim 0 fun i => (i % 10).toNat,
+   onRoot "nat?, many digits" digits fun d => d.root.nat?.toOption.elim 0 (· % 10),
+   onRoot "float?, many digits" digits fun d => d.root.float?.toOption.elim 0 (·.toBits.toNat % 10),
+   onRoot "int? and nat?, many zeros to write out" (fun n => s!"7e{n}") fun d =>
+     (d.root.int?.toOption.elim 0 fun i => (i % 11).toNat) + d.root.nat?.toOption.elim 0 (· % 11),
+   onRoot "find?, long path" (fun n => "".pushn '[' n ++ "0" ++ "".pushn ']' n) fun d =>
+     ((d.root.find? (Array.replicate (d.bytes.size / 2) (.index 0))).toOption.bind id).elim 0 (·.start),
+   number "toInt? and toNat?, many digits" (fun x => x.toInt?.toOption.elim 0 (·.toNat % 10) + x.toNat?.toOption.elim 0 (· % 10)) digits,
+   number "toRat, many digits after the point" (fun x => x.toRat.den % 11) fun n => "0." ++ digits n,
+   number "toUInt64? and toInt8?, many digits" (fun x => x.toUInt64?.isSome.toNat + x.toInt8?.isSome.toNat) digits,
+   number "toUInt64?, many zeros" (fun x => x.toUInt64?.isSome.toNat) fun n => "7" ++ "".pushn '0' n,
+   number "toLean, many digits" (fun x => x.toLean.mantissa.toNat % 10) digits,
+   case "make and ofInt, many zeros" (fun n => 7 * 10 ^ n) fun k => (JsonNumber.make false k 0).coeff + (JsonNumber.ofInt k).coeff,
+   case "Names.ofKeys?" (fun n => (Array.range n).map toString) fun ks => (Names.ofKeys? ks).elim 0 (·.keys.size),
+   typed "Array UInt8" (Array UInt8) Array.size fun n => array n fun i => toString (i % 256),
+   typed "Array Int64" (Array Int64) Array.size fun n => array n fun i => s!"-{i}",
+   typed "Array Nat" (Array Nat) Array.size fun n => array n toString,
+   typed "Array Nat, last one wrong" (Array Nat) Array.size fun n => array n fun i => if i + 1 = n then "-1" else "1",
+   typed "List Float" (List Float) List.length fun n => array n fun i => s!"{i}.5",
+   typed "Array String" (Array String) Array.size fun n => array n fun i => s!"\"\\n{i}\"",
+   typed "Array (Option Int × Bool)" (Array (Option Int × Bool)) Array.size fun n => array n fun _ => "[null,true]",
+   typed "TreeMap" (Std.TreeMap String Nat) Std.TreeMap.size fun n => "{" ++ list n (fun i => s!"\"{i}\":{i}") ++ "}",
+   typed "TreeMap, same name" (Std.TreeMap String Nat) Std.TreeMap.size fun n => "{" ++ list n (fun i => s!"\"a\":{i}") ++ "}",
+   case "fromJson?" (fun n => toJson (Array.range n)) fun j => ((fromJson? (α := Array Nat) j).toOption.elim 0 Array.size),
+   writes "TreeMap" fun n => (List.range n).foldl (fun (m : Std.TreeMap String Nat) i => m.insert (toString i) i) {},
+   writes "Array Nat" fun n => Array.range n,
+   writes "List Float" fun n => (List.range n).map fun i => i.toFloat / 8,
+   writes "Array (String × Option Bool)" fun n => (Array.range n).map fun i => (toString i, some true),
+   typed "structures" (Array Item) Array.size fun n => array n itemText,
+   typed "structures, last one wrong" (Array Item) Array.size fun n => array n fun i => if i + 1 = n then "{}" else itemText i,
+   typed "structures with 30 fields" (Array Wide) Array.size fun n => toJsonString ((Array.range (n / 10)).map wide),
+   typed "structure, unknown members" Item (·.id) fun n => "{\"id\":1," ++ list n (fun i => s!"\"{i}\":{i}") ++ "," ++ rest,
+   typed "structure, same name" Item (·.id) fun n => "{" ++ list n (fun i => s!"\"id\":{i}") ++ "," ++ rest,
+   typed "constructors" (Array Shape) Array.size fun n => toJsonString ((Array.range n).map shape),
+   typed "recursive type, wide" Shape Shape.count fun n => toJsonString (Shape.group ((Array.range n).map shape)),
+   shallow (typed "recursive type, deep" Shape Shape.count fun n => toJsonString (deep n)),
+   writes "structures" fun n => (Array.range n).map item,
+   writes "structures with 30 fields" fun n => (Array.range (n / 10)).map wide,
+   writes "constructors" fun n => (List.range n).map shape,
+   writes "recursive type, wide" fun n => Shape.group ((Array.range n).map shape),
+   shallow (writes "recursive type, deep" deep),
+   case "toJson: structures" (fun n => (Array.range n).map item) fun x => match toJson x with | .arr es => es.size | _ => 0,
+   case "mkObj" (fun n => (List.range n).map fun i => (toString i, (.null : Json))) fun l => (Json.mkObj l).members.size,
+   case "mkObj, names repeated" (fun n => (List.range n).map fun i => (toString (i / 2), (.null : Json)))
+     fun l => (Json.mkObj l).members.size,
+   case "set" object fun j => (j.set "a" .null).elim 0 (·.members.size),
+   case "erase" object fun j => (j.erase "5").members.size,
+   case "modify, all elements one by one" (fun n => .obj ⟨#["a"], by simp⟩ #[.arr (Array.replicate n (.bool true))])
+     fun j => ((List.range ((j.find? #[.name "a"]).elim 0 fun | .arr es => es.size | _ => 0)).foldl
+       (fun (j : Json) i => (j.modify #[.name "a", .index i] fun _ => .null).getD .null) j).members.size,
+   case "modify and find?, long path"
+     (fun n => (treeOf ("".pushn '[' n ++ "0" ++ "".pushn ']' n), Array.replicate n (PathSegment.index 0)))
+     fun (j, path) => (j.modify path fun _ => .null).elim 0 fun j => (j.find? path).isSome.toNat,
+   case "maxStringLength, not exceeded by a long string"
+     (fun n => ("\"" ++ String.join (List.replicate n "\\u00e9\\n") ++ "\"", 2 * n))
+     fun (s, n) => docSize { limits := { maxStringLength := some n } } s.toUTF8,
+   case "writeCanonical: long names"
+     (fun n => treeOf ("{\"" ++ "".pushn 'a' (10 * n) ++ "b\":1,\"" ++ "".pushn 'a' (10 * n) ++ "a\":1}")) canonicalSize,
+   case "repeated long names with a lone surrogate"
+     (fun n => "{\"" ++ "".pushn 'a' (10 * n) ++ "\\ud800\":1,\"" ++ "".pushn 'a' (10 * n) ++ "\\ud800\":1}")
+     fun s => docSize { repeatedNames := .reject, loneSurrogates := .onAccess } s.toUTF8,
+   case "compare, long numbers" (fun n => (treeOf ("".pushn '7' n), treeOf ("".pushn '7' n ++ "1e-1")))
+     fun | (.num x, .num y) => if x < y then 1 else 2 | _ => 0,
+   toFloat "an integer of many digits" fun n => "".pushn '7' n,
+   toFloat "many digits, number near 1" fun n => "".pushn '7' n ++ s!"e-{n}",
+   toFloat "many digits, number near 0" fun n => "".pushn '7' n ++ s!"e-{n + 320}",
+   toFloat "many digits after the point" fun n => "0." ++ "".pushn '0' n ++ "".pushn '7' n,
+   toFloat "a large negative exponent" fun n => s!"7e-{n}",
+   typed "Array Float, 50 digits each" (Array Float) Array.size fun n => array n fun i => "".pushn '7' 45 ++ s!"{i}",
+   canonical "an integer of many digits" fun n => "".pushn '7' n,
+   canonical "many digits, number near 1" fun n => "".pushn '7' n ++ s!"e-{n}",
+   canonical "numbers of 50 digits" fun n => array n fun _ => "9007199254740992" ++ "".pushn '0' 34,
+   case "long number" (fun n => "0." ++ "".pushn '7' n ++ "e5") fun s => (treeOf s).write.utf8ByteSize]
+
+def cases : List Case := parsing ++ trees ++ documents ++ pieces ++ streams ++ lineCases ++ others
+
+/-! ## Measuring -/
+
+@[noinline] def run (f : Unit → Nat) : IO Nat := pure (f ())
+
+/-- The shortest of three runs, in microseconds. -/
+def time (f : Unit → Nat) (sum : IO.Ref Nat) : IO Nat := do
+  let mut best := 0
+  for i in [0:3] do
+    let start ← IO.monoNanosNow
+    let r ← run f
+    let t := ((← IO.monoNanosNow) - start) / 1000
+    sum.modify (· + r)
+    best := if i = 0 then t else min best t
+    if 1000000 < t then break
+  return best
+
+/-- The times for `n` and `4 * n`, where `n` is large enough to measure. -/
+partial def measure (c : Case) (n : Nat) (sum : IO.Ref Nat) : IO (Nat × Nat × Nat) := do
+  let t ← time (← c.prepare n) sum
+  if t < 200 ∧ n < 16 * c.size then measure c (4 * n) sum
+  else return (n, t, ← time (← c.prepare (4 * n)) sum)
+
+/-- Less than 2 ms for the larger input says nothing. -/
+def tooSlow (t t' : Nat) : Bool := 2000 < t' && 10 * t < t'
+
+end Growth
+
+open Growth in
+def measureAll (args : List String) : IO UInt32 := do
+  let sum ← IO.mkRef 0
+  let mut failed := 0
+  for c in cases do
+    let (n, t, t') ← measure c c.size sum
+    if args.contains "-v" then IO.println s!"{c.name}: {n}: {t} µs, {4 * n}: {t'} µs"
+    if tooSlow t t' then
+      let (n, t, t') ← measure c c.size sum
+      if tooSlow t t' then
+        failed := failed + 1
+        IO.eprintln s!"not linear: {c.name}: {t} µs for {n}, {t'} µs for {4 * n}"
+  IO.println s!"{cases.length} measurements, {failed} not linear ({(← sum.get) % 10})"
+  return if failed = 0 then 0 else 3
+
+/-- The measurements run in a process of their own that may use 5 GiB of memory, so that a mistake does not take all of the machine's:
+3 GiB are reserved for stacks at the start, and 0.3 GB are needed. -/
+def main (args : List String) : IO UInt32 := do
+  if (← IO.getEnv "GROWTH_LIMITED").isSome then return ← measureAll args
+  let code ← (← IO.Process.spawn {
+    cmd := "sh", args := #["-c", "ulimit -d 5242880 && exec \"$0\" \"$@\"", (← IO.appPath).toString] ++ args
+    env := #[("GROWTH_LIMITED", some "1")] }).wait
+  if code ≠ 0 && code ≠ 3 then IO.eprintln s!"the measurements ended with exit code {code}; they may use at most 5 GiB of memory"
+  return min code 1

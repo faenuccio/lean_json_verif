@@ -4,7 +4,8 @@
 `Grammar`, `SpecTests` and `LeanJsonVerif`. *(The question was asked of an earlier layout, in
 which the implementation was a copy of Lean core's parser and printers. The answer below is
 restated for the present layout, in which the repository holds the Lake packages `JsonLib`,
-`JsonSpec` and `JsonLibVerif`, together with the fuzzer `JsonFuzz`.)*
+`JsonSpec` and `JsonLibVerif`, together with the fuzzer `JsonFuzz`. Until commit 2bf5f23 `JsonLib` was another library,
+derived from Lean core's; the rationale is the same for both.)*
 
 The rationale is that a verification involves three objects of different standing, that a fourth
 arises from the question of how the standard itself is to be trusted, and that the users of a
@@ -15,8 +16,8 @@ records these distinctions exactly.
 
 A verification has a subject, a standard, and a proof that the subject meets the standard. The
 library `JsonLib` is the subject: the types, the parser, the printers, the classes and the
-notation, written so that every recursive function has defining equations (`partial_fixpoint` and
-well-founded recursion in place of `partial`). The package `JsonSpec` is the standard: the
+notation, written so that every recursive function has defining equations (structural and
+well-founded recursion; only the deriving handlers, which run at compile time, use `partial`). The package `JsonSpec` is the standard: the
 grammar of RFC 8259 with the meaning of each rule beside it, the values and the policies
 that make them of it, the equivalences, and the reference checker with the proofs that it is
 sound and complete. The package `JsonLibVerif` is the proof: the theorems relating the two. The
@@ -89,8 +90,8 @@ the library package should contain nothing that is evaluated at compile time.
 
 The module names follow the packages: `JsonLib.*` in the library, `JsonSpec.*` in the
 specification, `JsonLibVerif.*` in the verification. The Lean namespaces are `JsonLib` for the
-library, `JsonSpec` for the specification and its proofs, `JsonSpec.Tests` for the corpus
-theorems, `Verif` for the theorems about the library and `Examples` for the examples. The
+library and for the theorems about it, of which the main ones are in `JsonLib.Guarantee`, and `JsonSpec` for the specification
+and its proofs, `JsonSpec.Tests` for the corpus theorems. The
 specification has the namespace of its package, rather than a generic one such as `Grammar`, so
 that a project reusing it meets no clash of names.
 
@@ -101,10 +102,9 @@ repository. Within `JsonSpec`, the definitions (`JsonSpec.Spec`) point to nothin
 (`JsonSpec.Checker.*`), the definitions beside the specification (`JsonSpec.Related.*`) and the relations used in
 proofs (`JsonSpec.Relations.*`) point to them, and the checker also to the relations; the proofs (`JsonSpec.Proofs.*`) point to all four, `JsonSpec.Theorems` to the proofs, and
 `JsonSpec.Tests` to the definitions and the proofs; nothing in the package
-points to `JsonSpec.Tests`. Within `JsonLibVerif`, `JsonLibVerif.Definitions` points to the library, to the
-definitions of the specification and to one function of its checker; `JsonLibVerif.Theorems` and the proofs
-beneath it (`JsonLibVerif.Proofs.*`) point to these and to the proofs of the specification; and
-`JsonLibVerif.Examples` points to the library alone. The trusted part is the directory
+points to `JsonSpec.Tests`. The modules of `JsonLibVerif` point to the library and to the specification with its proofs;
+`JsonLibVerif.Guarantees` collects the main theorems, and `JsonLibVerif.Guide` and the modules `JsonLibVerif.Example…` hold the
+examples. Nothing in the library or the specification points to them. The trusted part is the directory
 `JsonSpec/Spec/`, that is, the definitions of the specification; `JsonSpec.Tests` is the evidence for
 it; and the theorems, those of `JsonSpec` about its checker included, are the part that needs no trust at
 all.
