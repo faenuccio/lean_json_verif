@@ -1,5 +1,6 @@
 module
 
+public import JsonLibVerif.Packed
 public import JsonLibVerif.Index
 public import JsonLibVerif.Resume
 public import JsonLibVerif.Feed

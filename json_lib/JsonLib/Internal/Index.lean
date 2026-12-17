@@ -119,6 +119,22 @@ def literalEnd (a : @& ByteArray) (i : USize) : List UInt8 → USize
   | x :: r =>
     if h : i < a.usize then if a.uget i (lt_size h) = x then literalEnd a (i + 1) r else 0 else 0
 
+/-! ## Entries in words -/
+
+/-- The entry of a number or literal from `i` to `e`. -/
+@[inline] def scalarEntry (i e k : USize) : Nat :=
+  if i < 0x4000000000 ∧ e - i < 0x400000 then let r : USize := e - i; let f : USize := 8 * i + k; (f + r <<< 41).toNat
+  else packLarge (8 * i.toNat + k.toNat) (e.toNat - i.toNat)
+
+/-- The entry of a string from `i` to `e`, where `v = 2 * e + esc`. -/
+@[inline] def stringEntry (i e : USize) (v : Nat) : Nat :=
+  if i < 0x4000000000 ∧ e - i < 0x200000 then let r : USize := 2 * (e - i) + (v % 2).toUSize; let f : USize := 8 * i + 1; (f + r <<< 41).toNat
+  else packLarge (8 * i.toNat + kString) (v - 2 * i.toNat)
+
+/-- The entry of an array or object that is still open. -/
+@[inline] def openEntry (i k : USize) : Nat :=
+  if i < 0x4000000000 then (8 * i + k).toNat else packLarge (8 * i.toNat + k.toNat) 0
+
 /-! ## The text -/
 
 /-- What is expected at a position, whitespace aside. -/
