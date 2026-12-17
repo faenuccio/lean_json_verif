@@ -84,7 +84,7 @@ theorem node?_eq_some {p : Nat} {n : d.Node} : d.node? p = some n ↔ n.entry = 
     · next hp =>
       cases h
       refine ⟨?_, exists_contains_iff.2 hp.2⟩
-      unfold Node.entry; simp only [node_entry]; omega
+      unfold Node.entry; simp only [node_slot]; omega
     · cases h
   · rintro ⟨rfl, h⟩
     have e : n.entry / 2 = n.slot := by unfold Node.entry; omega
@@ -256,12 +256,12 @@ theorem longString?_first {n : Nat} : match longString? d.bytes d.packed n 0 wit
       obtain ⟨us, hu⟩ : ∃ us, Node.units? (d := d) (Internal.node d i) = .ok us :=
         ⟨_, by unfold Node.units?; rw [ite_eq_left hk]⟩
       have hs := (units?_ok (m := Internal.node d i) hT hat (us := us.toList)).1 (by simpa using hu)
-      rw [node_entry] at hs
+      rw [node_slot] at hs
       refine ⟨_, us, hcon i hi, hu, Nat.not_le.1 fun hle => ?_⟩
       rw [(isLong_eq d.small hT hs).2 (by simpa using hle)] at hl; cases hl
     · rintro ⟨_, us, _, hu, hlt⟩
       have hs := (units?_ok (m := Internal.node d i) hT hat (us := us.toList)).1 (by simpa using hu)
-      rw [node_entry] at hs
+      rw [node_slot] at hs
       refine Bool.not_eq_false _ |>.mp fun hf => ?_
       have := (isLong_eq d.small hT hs).1 hf
       simp at this; omega
@@ -714,8 +714,8 @@ theorem repeatedName?_first {a : ByteArray} (hs : a.size < USize.size) {T : List
     simp only [List.length_cons, List.length_append] at hs'
     have hl1 : e ++ r' <+: (unpack t).toList.drop (2 * (p + 1)) := prefix_tail (l := [k₁, k₂]) hl
     have hl2 := (List.prefix_append e r').trans hl1
-    have hp := numAt_prefix hl (i := 0) (by simp)
-    have hp' := numAt_prefix hl (i := 1) (by simp)
+    have hp := entryAt_prefix hl (i := 0) (by simp)
+    have hp' := entryAt_prefix hl (i := 1) (by simp)
     simp only [List.getElem_cons_succ, List.getElem_cons_zero, Nat.add_zero, size_unpack] at hp hp'
     have ha := after_eq (p := p + 1) h1 hl2
     have hl3 := prefix_tail hl1
@@ -846,8 +846,9 @@ theorem refusedAt_first {o : ReadOptions} {h : Nat} {n : d.Node} (hn : d.Contain
     · have ho' : (o.loneSurrogates == .reject) = true := by rw [ho]; rfl
       rw [ho', Bool.true_and]
       rcases loneFrom_entry hs d.small hT with ⟨h1, h2⟩ | ⟨h1, j, u, h2, h3, B, R, l, hB, hd, hj, hl⟩
-      · have e : (if (numAt (unpack d.packed) (2 * n.slot + 1) % 2 == 1) = true then
-            (loneFrom d.bytes (numAt (unpack d.packed) (2 * n.slot) / 8 + 1).toUSize (numAt (unpack d.packed) (2 * n.slot + 1) / 2 - 1).toUSize).map
+      · have e : (if (entryAt (unpack d.packed) (2 * n.slot + 1) % 2 == 1) = true then
+            (loneFrom d.bytes (entryAt (unpack d.packed) (2 * n.slot) / 8 + 1).toUSize
+                (entryAt (unpack d.packed) (2 * n.slot + 1) / 2 - 1).toUSize).map
               (fun (j, u) => (j.toNat, ParseError.Kind.loneSurrogate u)) else none) = none := by
           rcases h1 with h1 | h1 <;> rw [h1] <;> simp
         rw [e]
@@ -857,7 +858,7 @@ theorem refusedAt_first {o : ReadOptions} {h : Nat} {n : d.Node} (hn : d.Contain
           rw [h3, h4] at h2; simp at h2
         · exact nm _ _ h3
       · rw [ite_eq_left h1, h2]
-        rw [show numAt (unpack d.packed) (2 * n.slot) / 8 = n.start from n.start_eq.symm] at hd hj
+        rw [show entryAt (unpack d.packed) (2 * n.slot) / 8 = n.start from n.start_eq.symm] at hd hj
         obtain ⟨B₁, B₂, us₁, us₂, e1, e2, e3, e4, e5, e6⟩ := id hl
         refine ⟨.inl ⟨u, rfl, ho, us₁, us₂, B₁, utf8String B₂ ++ 0x22 :: R, e2 ▸ hu, e2 ▸ e3, e4,
           JsonSpec.Rfc8259.matches_string_iff.2 ⟨B₁, rfl, e5⟩, ?_, by rw [← e6]; exact hj⟩, ?_⟩

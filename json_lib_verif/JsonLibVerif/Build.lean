@@ -215,8 +215,8 @@ theorem buildFrom_member {T : List Char} (hT : d.HasText T) {us : List UInt16} (
     (d.options.policy.loneSurrogates.apply us = none ∧
       ∃ e, buildFrom d p true entry stop names values rest strings shared = .error e ∧ TreeError d e) := by
   have hc : d.options.policy.loneSurrogates.apply us = charsOf d.replaces us := rfl
-  have e1 : startAt d.packed p = numAt d.index (2 * p) / 8 := startAt_eq ..
-  have e2 : stringAt d.packed p = numAt d.index (2 * p + 1) := stringAt_eq hn.kind
+  have e1 : startAt d.packed p = entryAt d.index (2 * p) / 8 := startAt_eq ..
+  have e2 : stringAt d.packed p = entryAt d.index (2 * p + 1) := stringAt_eq hn.kind
   rw [buildFrom.eq_def, dite_eq_left ⟨h, h'⟩, hc, e1, e2]
   simp only [ite_true]
   generalize Cache.slot d.bytes _ _ = slot
@@ -275,7 +275,7 @@ private theorem reads_elements {T : List Char} {n : Nat} (H : ReadsBelow d T n) 
     rw [List.length_append] at hn hs
     have hl1 := (List.prefix_append e r).trans hl
     have := h1.two_le
-    have hp := (numAt_prefix hl1 (i := 0) (by omega)).1
+    have hp := (entryAt_prefix hl1 (i := 0) (by omega)).1
     have hp : p < d.packed.size := by rw [Doc.index, size_unpack] at hp; omega
     have ha := after_eq (t := d.packed) h1 hl1
     have hl2 := prefix_tail hl
@@ -322,8 +322,8 @@ private theorem reads_members {T : List Char} (hT : d.HasText T) {n : Nat} (H : 
     simp only [List.length_cons, List.length_append] at hn hs
     have hl1 : e ++ r <+: d.index.toList.drop (2 * (p + 1)) := prefix_tail (l := [k₁, k₂]) hl
     have hl2 := (List.prefix_append e r).trans hl1
-    have hp := numAt_prefix hl (i := 0) (by simp)
-    have hp' := numAt_prefix hl (i := 1) (by simp)
+    have hp := entryAt_prefix hl (i := 0) (by simp)
+    have hp' := entryAt_prefix hl (i := 1) (by simp)
     simp only [List.getElem_cons_succ, List.getElem_cons_zero, Nat.add_zero] at hp hp'
     have hk : StringIn T d.index (2 * p) k := by rw [StringIn, hp.2, hp'.2]; exact hk
     have hp : p < d.packed.size := by have := hp.1; rw [Doc.index, size_unpack] at this; omega
@@ -550,8 +550,8 @@ theorem numberJson_says {n : d.Node} {x : Decimal} (h : n.Says (.number x)) :
   have hc := h.code
   obtain ⟨T, hT, es, hl, h⟩ := h
   obtain ⟨A, t, B, rfl, hx, rfl⟩ := h.number_inv
-  have h0 := (numAt_prefix hl (i := 0) (by simp)).2
-  have h1 := (numAt_prefix hl (i := 1) (by simp)).2
+  have h0 := (entryAt_prefix hl (i := 0) (by simp)).2
+  have h1 := (entryAt_prefix hl (i := 1) (by simp)).2
   simp only [Nat.add_zero, List.getElem_cons_succ, List.getElem_cons_zero] at h0 h1
   have e : n.start = pos A := by rw [n.start_eq, h0]; omega
   have e' : n.endOf = pos (A ++ t) := (Doc.Node.endOf_eq (n.code_eq.symm.trans hc)).trans h1
@@ -646,7 +646,8 @@ theorem Says.toJson_cases (h : n.Says c) :
   simp only [hc]
   split
   · next hk =>
-    rcases reads_container hT (readsBelow hT es.length) (Nat.le_succ _) h hl (after_eq (t := d.packed) (p := n.slot) h hl) hk .nil (Cache.new d).strings
+    rcases reads_container hT (readsBelow hT es.length) (Nat.le_succ _) h hl (after_eq (t := d.packed) (p := n.slot) h hl) hk .nil
+        (Cache.new d).strings
       (Cache.new d).names with ⟨v, j, _, _, h1, h2, h3⟩ | ⟨h1, h2⟩
     · exact .inl ⟨v, j, h1, h3, h2.1, h2.2⟩
     · exact .inr ⟨h1, h2⟩

@@ -1,10 +1,10 @@
 /-
 # The fast indexer computes the index of the machine
 
-`index_eq`: for a text shorter than `USize.size`, `index a` is what the machine computes, with one number for each entry and errors forgotten. `run_stopped`: where the
-indexer stops, the machine can go on, and gives the error that it gives from the beginning. For each kind of token a lemma says
-that the machine, started inside the token, arrives where the function of the indexer says; the theorem is an induction on the number
-of bytes left.
+`index_eq`: for a text shorter than `USize.size`, `index a` is what the machine computes, with one number for
+each entry and errors forgotten. `run_stopped`: where the indexer stops, the machine can go on, and gives the error
+that it gives from the beginning. For each kind of token a lemma says that the machine, started inside the token,
+arrives where the function of the indexer says; the theorem is an induction on the number of bytes left.
 -/
 module
 
@@ -787,7 +787,9 @@ theorem agrees_token {a : ByteArray} {x y : Except (Nat × Kind) (Array Nat)} {i
     (hs : x = run a j.toNat ⟨m.resume t st, unpack t, double st⟩) (ho : i.toNat < e.toNat → j.toNat ≤ e.toNat → Agrees a y o) :
     Agrees a x (if i < e then o else .stopped m j t st) := by
   split
-  · next h => rw [hx.of_ne (ne_zero_of_lt h)]; have h0 := ne_zero_of_lt h; exact ho (USize.lt_iff_toNat_lt.1 h) (Nat.le_of_lt (hl.resolve_left h0).1)
+  · next h =>
+    rw [hx.of_ne (ne_zero_of_lt h)]
+    exact ho (USize.lt_iff_toNat_lt.1 h) (Nat.le_of_lt (hl.resolve_left (ne_zero_of_lt h)).1)
   · next h => exact ⟨hx.of_zero (zero_of_not_lt hj hl h), hs⟩
 
 theorem skipWs_skipWs (a : ByteArray) (i : USize) : skipWs a (skipWs a i) = skipWs a i := by
@@ -861,7 +863,8 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
       generalize hb : a.uget j (lt_size h) = b at *
       by_cases b1 : b = 0x22
       · rw [ite_eq_left b1]
-        have hs : stepValue j.toNat b x (unpack t) (double st) = .ok ⟨.string false false .plain, (unpack t).push (8 * j.toNat + kString), double st⟩ := by
+        have hs : stepValue j.toNat b x (unpack t) (double st) = .ok
+            ⟨.string false false .plain, (unpack t).push (8 * j.toNat + kString), double st⟩ := by
           unfold stepValue; rw [ite_eq_left b1]
         have tk := run_string_token ha false (j + 1) ((unpack t).push (8 * j.toNat + kString)) (double st)
         rw [← ok _ hs] at tk
@@ -878,7 +881,8 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
         have e := ok _ hs
         have size : (t.push (openEntry j 2)).size = t.size + 1 := by simp only [Array.size_push]
         have kind : kindAt (t.push (openEntry j 2)) t.size = kArray :=
-          (kindAt_openEntry t (k := 2) (by rw [show (USize.toNat 2) = _ from toNat_kind (by decide)]; decide)).trans (toNat_kind (by decide))
+          (kindAt_openEntry t (k := 2) (by rw [show (USize.toNat 2) = _ from toNat_kind (by decide)]; decide)).trans
+              (toNat_kind (by decide))
         have nest := hr.fits.push (openEntry j 2)
         generalize t.push (openEntry j 2) = t' at *
         have hm : Mode.resume .value t' (.array t.size st) = .valueOrClose := ite_eq_left (by omega)
@@ -914,7 +918,8 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
         have e := ok _ hs
         have size : (t.push (openEntry j 3)).size = t.size + 1 := by simp only [Array.size_push]
         have kind : kindAt (t.push (openEntry j 3)) t.size = kObject :=
-          (kindAt_openEntry t (k := 3) (by rw [show (USize.toNat 3) = _ from toNat_kind (by decide)]; decide)).trans (toNat_kind (by decide))
+          (kindAt_openEntry t (k := 3) (by rw [show (USize.toNat 3) = _ from toNat_kind (by decide)]; decide)).trans
+              (toNat_kind (by decide))
         have nest := hr.fits.push (openEntry j 3)
         generalize t.push (openEntry j 3) = t' at *
         have hm : Mode.resume .name t' (.object t.size st) = .nameOrClose := ite_eq_left (by omega)
@@ -962,7 +967,8 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
       by_cases b6 : b = 0x6E
       · rw [ite_eq_left b6] at hs; rw [ite_eq_left b6]; exact literal _ _ _ (by decide) (by decide) (by decide) (by decide) hs
       by_cases b7 : b = 0x74
-      · rw [ite_eq_right b6, ite_eq_left b7] at hs; rw [ite_eq_right b6, ite_eq_left b7]; exact literal _ _ _ (by decide) (by decide) (by decide) (by decide) hs
+      · rw [ite_eq_right b6, ite_eq_left b7] at hs; rw [ite_eq_right b6, ite_eq_left b7]; exact literal _ _ _ (by decide) (by decide)
+          (by decide) (by decide) hs
       by_cases b8 : b = 0x66
       · rw [ite_eq_right b6, ite_eq_right b7, ite_eq_left b8] at hs
         rw [ite_eq_right b6, ite_eq_right b7, ite_eq_left b8]; exact literal _ _ _ (by decide) (by decide) (by decide) (by decide) hs
@@ -1038,7 +1044,8 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
           have := rec_ .value (j + 1) t (.array o st') (by omega) (by omega) (.inl ⟨n, hn, hf⟩)
           rwa [resume_later hn hf] at this
         by_cases b2 : b = 0x5D
-        · rw [ite_eq_right b1, ite_eq_left b2, first _ (by simp only [stepAfter, double, hw, b1, ite_eq_left b2, Bool.false_eq_true, ite_false]; rfl),
+        · rw [ite_eq_right b1, ite_eq_left b2, first _ (by simp only
+            [stepAfter, double, hw, b1, ite_eq_left b2, Bool.false_eq_true, ite_false]; rfl),
             close_setRest (by have := hf.1; omega) (.inl hf.2.1)]
           exact closed _ _ _ o (by rw [size_setRest]; have := hf.1; omega) (hf.2.2.congr fun _ _ => kindAt_setRest ..) (by omega) (by omega)
         rw [ite_eq_right b1, ite_eq_right b2]
@@ -1050,7 +1057,8 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
           have := rec_ .name (j + 1) t (.object o st') (by omega) (by omega) (.inl ⟨n, hn, hf⟩)
           rwa [resume_later hn hf] at this
         by_cases b2 : b = 0x7D
-        · rw [ite_eq_right b1, ite_eq_left b2, first _ (by simp only [stepAfter, double, hw, b1, ite_eq_left b2, Bool.false_eq_true, ite_false]; rfl),
+        · rw [ite_eq_right b1, ite_eq_left b2, first _ (by simp only
+            [stepAfter, double, hw, b1, ite_eq_left b2, Bool.false_eq_true, ite_false]; rfl),
             close_setRest (by have := hf.1; omega) (.inr hf.2.1)]
           exact closed _ _ _ o (by rw [size_setRest]; have := hf.1; omega) (hf.2.2.congr fun _ _ => kindAt_setRest ..) (by omega) (by omega)
         rw [ite_eq_right b1, ite_eq_right b2]

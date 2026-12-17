@@ -128,7 +128,10 @@ def literalEnd (a : @& ByteArray) (i : USize) : List UInt8 → USize
 
 /-- The entry of a string from `i` to `e`, where `v = 2 * e + esc`. -/
 @[inline] def stringEntry (i e : USize) (v : Nat) : Nat :=
-  if i < 0x4000000000 ∧ e - i < 0x200000 then let r : USize := 2 * (e - i) + (v % 2).toUSize; let f : USize := 8 * i + 1; (f + r <<< 41).toNat
+  if i < 0x4000000000 ∧ e - i < 0x200000 then
+    let r : USize := 2 * (e - i) + (v % 2).toUSize
+    let f : USize := 8 * i + 1
+    (f + r <<< 41).toNat
   else packLarge (8 * i.toNat + kString) (v - 2 * i.toNat)
 
 /-- The entry of an array or object that is still open. -/

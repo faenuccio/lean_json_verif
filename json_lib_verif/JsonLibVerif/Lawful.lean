@@ -334,9 +334,10 @@ instance {b : Nat} {α β : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJ
       obtain ⟨h4, h5⟩ := h2 _ _ rfl
       obtain ⟨v₁, a1, a2⟩ := hi 0 (by simp) (by simp)
       obtain ⟨v₂, b1, b2⟩ := hi 1 (by simp) (by simp)
-      have h6 := h.rest_lt (m := Internal.node d (n.slot + 1)) (show n.slot < (Internal.node d (n.slot + 1)).slot by rw [node_entry]; omega)
-      have h7 := h.rest_lt (m := Internal.node d (after d.packed (n.slot + 1))) (show n.slot < (Internal.node d (after d.packed (n.slot + 1))).slot by
-        rw [node_entry, h4.next]; omega)
+      have h6 := h.rest_lt (m := Internal.node d (n.slot + 1)) (show n.slot < (Internal.node d (n.slot + 1)).slot by rw [node_slot]; omega)
+      have h7 := h.rest_lt (m := Internal.node d (after d.packed (n.slot + 1)))
+          (show n.slot < (Internal.node d (after d.packed (n.slot + 1))).slot by
+        rw [node_slot, h4.next]; omega)
       have r1 := LawfulJsonBelow.read_toJson h4 (Nat.lt_trans h6 hb) ⟨v₁, a1, a2⟩ hx.1
       have r2 := LawfulJsonBelow.read_toJson h5 (Nat.lt_trans h7 hb) ⟨v₂, b1, b2⟩ hx.2
       simp only [FromJson.read]

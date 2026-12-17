@@ -13,9 +13,6 @@ public section
 
 namespace JsonLib.Internal
 
-/-- The number at `p` in the index, 0 after the end. -/
-@[expose] def numAt (t : Array Nat) (p : Nat) : Nat := if h : p < t.size then t[p] else 0
-
 /-! ## One entry -/
 
 theorem small_pack {f r : Nat} (hf : f < 2 ^ 41) (hr : r < 2 ^ 22) :
@@ -73,8 +70,8 @@ theorem entryAt_ge {t : Array Nat} {p : Nat} (h : ¬ p < t.size) : entryAt t p =
 
 @[simp] theorem size_unpack (t : Array Nat) : (unpack t).size = 2 * t.size := by simp [unpack]
 
-theorem first_eq (t : Array Nat) (p : Nat) : firstOf (entryAt t p) = numAt (unpack t) (2 * p) := by
-  unfold numAt
+theorem first_eq (t : Array Nat) (p : Nat) : firstOf (entryAt t p) = entryAt (unpack t) (2 * p) := by
+  rw [entryAt.eq_def (unpack t)]
   split
   · simp [unpack]
   · next h => rw [entryAt_ge (by simp at h; omega), firstOf_zero]
@@ -82,35 +79,35 @@ theorem first_eq (t : Array Nat) (p : Nat) : firstOf (entryAt t p) = numAt (unpa
 theorem secondAt_ge {t : Array Nat} {p : Nat} (h : ¬ p < t.size) : secondAt t p = 0 := by
   simp [secondAt, kindAt, endAt, entryAt_ge h, firstOf_zero, restOf_zero]
 
-theorem second_eq (t : Array Nat) (p : Nat) : secondAt t p = numAt (unpack t) (2 * p + 1) := by
-  unfold numAt
+theorem second_eq (t : Array Nat) (p : Nat) : secondAt t p = entryAt (unpack t) (2 * p + 1) := by
+  unfold entryAt
   split
   · have h1 : (2 * p + 1) % 2 = 1 := by omega
     have h2 : (2 * p + 1) / 2 = p := by omega
     simp [unpack, h1, h2]
   · next h => exact secondAt_ge (by simp at h; omega)
 
-theorem kindAt_eq (t : Array Nat) (p : Nat) : kindAt t p = numAt (unpack t) (2 * p) % 8 := by
+theorem kindAt_eq (t : Array Nat) (p : Nat) : kindAt t p = entryAt (unpack t) (2 * p) % 8 := by
   rw [← first_eq, kindAt, kind_eq]
 
-theorem startAt_eq (t : Array Nat) (p : Nat) : startAt t p = numAt (unpack t) (2 * p) / 8 := by
+theorem startAt_eq (t : Array Nat) (p : Nat) : startAt t p = entryAt (unpack t) (2 * p) / 8 := by
   rw [← first_eq, startAt, Nat.shiftRight_eq_div_pow]
 
-theorem stringAt_eq {t : Array Nat} {p : Nat} (h : numAt (unpack t) (2 * p) % 8 = kString) :
-    stringAt t p = numAt (unpack t) (2 * p + 1) := by
+theorem stringAt_eq {t : Array Nat} {p : Nat} (h : entryAt (unpack t) (2 * p) % 8 = kString) :
+    stringAt t p = entryAt (unpack t) (2 * p + 1) := by
   rw [← kindAt_eq] at h
   rw [← second_eq, secondAt]; simp [h, kString, kArray, kObject]
 
-theorem endAt_eq {t : Array Nat} {p : Nat} (h : numAt (unpack t) (2 * p) % 8 ≠ kString)
-    (ha : numAt (unpack t) (2 * p) % 8 ≠ kArray) (ho : numAt (unpack t) (2 * p) % 8 ≠ kObject) :
-    endAt t p = numAt (unpack t) (2 * p + 1) := by
+theorem endAt_eq {t : Array Nat} {p : Nat} (h : entryAt (unpack t) (2 * p) % 8 ≠ kString)
+    (ha : entryAt (unpack t) (2 * p) % 8 ≠ kArray) (ho : entryAt (unpack t) (2 * p) % 8 ≠ kObject) :
+    endAt t p = entryAt (unpack t) (2 * p + 1) := by
   rw [← kindAt_eq] at h ha ho
   rw [← second_eq, secondAt]; simp only [h, ha, ho, or_self, ite_false]
 
 /-- For an array or object that is no longer open. -/
 theorem stopAt_eq {t : Array Nat} {p : Nat}
-    (h : numAt (unpack t) (2 * p) % 8 = kArray ∨ numAt (unpack t) (2 * p) % 8 = kObject)
-    (h0 : numAt (unpack t) (2 * p + 1) ≠ 0) : 2 * stopAt t p = numAt (unpack t) (2 * p + 1) := by
+    (h : entryAt (unpack t) (2 * p) % 8 = kArray ∨ entryAt (unpack t) (2 * p) % 8 = kObject)
+    (h0 : entryAt (unpack t) (2 * p + 1) ≠ 0) : 2 * stopAt t p = entryAt (unpack t) (2 * p + 1) := by
   rw [← kindAt_eq] at h
   rw [← second_eq, secondAt] at h0 ⊢
   simp only [h, ite_true] at h0 ⊢
@@ -120,29 +117,26 @@ theorem stopAt_eq {t : Array Nat} {p : Nat}
 
 /-! ## Entries that are made -/
 
-theorem ext_numAt {s t : Array Nat} (h : s.size = t.size) (h' : ∀ p, numAt s p = numAt t p) : s = t := by
+theorem ext_entryAt {s t : Array Nat} (h : s.size = t.size) (h' : ∀ p, entryAt s p = entryAt t p) : s = t := by
   refine Array.ext h fun i hi hi' => ?_
   have := h' i
-  rwa [numAt, numAt, dite_eq_left hi, dite_eq_left hi'] at this
+  rwa [entryAt, entryAt, dite_eq_left hi, dite_eq_left hi'] at this
 
-theorem numAt_push (t : Array Nat) (x p : Nat) : numAt (t.push x) p = if p = t.size then x else numAt t p := by
-  unfold numAt
+theorem entryAt_push (t : Array Nat) (x p : Nat) : entryAt (t.push x) p = if p = t.size then x else entryAt t p := by
+  unfold entryAt
   by_cases h : p = t.size
   · subst h; simp
   · by_cases h' : p < t.size
     · rw [dite_eq_left (by simp; omega), dite_eq_left h', ite_eq_right h, Array.getElem_push_lt]
     · rw [dite_eq_right (by simp; omega), dite_eq_right h', ite_eq_right h]
 
-theorem entryAt_push (t : Array Nat) (x p : Nat) : entryAt (t.push x) p = if p = t.size then x else entryAt t p :=
-  numAt_push t x p
-
 theorem secondAt_congr {s t : Array Nat} {p : Nat} (h : entryAt s p = entryAt t p) : secondAt s p = secondAt t p := by
   unfold secondAt kindAt stopAt stringAt endAt; rw [h]
 
 /-- Two indices are equal if their entries are. -/
 theorem unpack_ext {t : Array Nat} {s : Array Nat} (h : s.size = 2 * t.size)
-    (h' : ∀ p, firstOf (entryAt t p) = numAt s (2 * p) ∧ secondAt t p = numAt s (2 * p + 1)) : unpack t = s := by
-  refine ext_numAt (by simp [h]) fun p => ?_
+    (h' : ∀ p, firstOf (entryAt t p) = entryAt s (2 * p) ∧ secondAt t p = entryAt s (2 * p + 1)) : unpack t = s := by
+  refine ext_entryAt (by simp [h]) fun p => ?_
   rcases Nat.mod_two_eq_zero_or_one p with hp | hp
   · rw [show p = 2 * (p / 2) by omega, ← first_eq]; exact (h' _).1
   · rw [show p = 2 * (p / 2) + 1 by omega, ← second_eq]; exact (h' _).2
@@ -151,13 +145,14 @@ theorem unpack_ext {t : Array Nat} {s : Array Nat} (h : s.size = 2 * t.size)
 theorem unpack_push (t : Array Nat) (x : Nat) :
     unpack (t.push x) = ((unpack t).push (firstOf x)).push (secondAt (t.push x) t.size) := by
   refine unpack_ext (by simp; omega) fun p => ?_
-  simp only [numAt_push, Array.size_push, size_unpack]
+  simp only [entryAt_push, Array.size_push, size_unpack]
   by_cases h : p = t.size
   · subst h
     refine ⟨?_, by simp⟩
-    rw [entryAt_push, ite_eq_left rfl]; simp
+    rw [ite_eq_left rfl]; simp
   · have e : entryAt (t.push x) p = entryAt t p := by rw [entryAt_push, ite_eq_right h]
-    rw [secondAt_congr e, e, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
+    rw [ite_eq_right h]
+    rw [secondAt_congr e, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
     exact ⟨first_eq .., second_eq ..⟩
 
 /-- The decoded parts of a new entry. -/
@@ -305,10 +300,10 @@ theorem kindAt_setRest (t : Array Nat) (p r q : Nat) : kindAt (setRest t p r) q 
 
 theorem unpack_setRest {t : Array Nat} {o n : Nat} (h : o < t.size) (hk : kindAt t o = kArray ∨ kindAt t o = kObject)
     (hn : 0 < n) : unpack (setRest t o n) = (unpack t).setIfInBounds (2 * o + 1) (2 * (o + n)) := by
-  have num : ∀ p, numAt ((unpack t).setIfInBounds (2 * o + 1) (2 * (o + n))) p =
-      if p = 2 * o + 1 then 2 * (o + n) else numAt (unpack t) p := by
+  have num : ∀ p, entryAt ((unpack t).setIfInBounds (2 * o + 1) (2 * (o + n))) p =
+      if p = 2 * o + 1 then 2 * (o + n) else entryAt (unpack t) p := by
     intro p
-    unfold numAt
+    unfold entryAt
     by_cases hp : p < (unpack t).size
     · rw [dite_eq_left (by simpa using hp), dite_eq_left hp]
       rw [Array.getElem_setIfInBounds (by simpa using hp)]

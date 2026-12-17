@@ -91,8 +91,8 @@ variable {t : Array Nat} {T : List Char}
 /-- The entry of a name, from the two numbers at the beginning of a list. -/
 theorem stringIn_of_prefix {p k₁ k₂ : Nat} {r : List Nat} {us : List UInt16} (hl : k₁ :: k₂ :: r <+: t.toList.drop p)
     (hk : StringEntry T k₁ k₂ us) : StringIn T t p us ∧ p < t.size := by
-  have hp := numAt_prefix hl (i := 0) (by simp)
-  have hp' := numAt_prefix hl (i := 1) (by simp)
+  have hp := entryAt_prefix hl (i := 0) (by simp)
+  have hp' := entryAt_prefix hl (i := 1) (by simp)
   simp only [List.getElem_cons_succ, List.getElem_cons_zero, Nat.add_zero] at hp hp'
   exact ⟨by rw [StringIn, hp.2, hp'.2]; exact hk, hp.1⟩
 
@@ -141,7 +141,7 @@ theorem entry_induction {P : Nat → Nat → Content → Prop} {Q : Nat → Nat 
           cases hc
           have hl1 := (List.prefix_append e r).trans hl
           have := h1.two_le
-          have hp := (numAt_prefix hl1 (i := 0) (by omega)).1
+          have hp := (entryAt_prefix hl1 (i := 0) (by omega)).1
           have ha := sizeAt_eq h1 hl1
           have hl2 := prefix_tail hl
           rw [show 2 * p + e.length = 2 * (p + sizeAt t p) by omega] at h2 hl2
@@ -178,7 +178,7 @@ theorem entry_induction {P : Nat → Nat → Content → Prop} {Q : Nat → Nat 
             (ih' (by omega) h2 hl3 _ (by omega))
       intro p es c hn h hl l hs
       have he : EntryAt T (unpack t) (2 * p) c := ⟨es, hl, h⟩
-      have hp := (numAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
+      have hp := (entryAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
       have hp : p < t.size := by rw [size_unpack] at hp; omega
       by_cases ha : codeOf c = kArray
       · cases c with
@@ -330,7 +330,8 @@ theorem deep?_walk {n p : Nat} {es : List Nat} {c : Content} (h : Entry T (2 * p
     refine ⟨by rw [List.length_cons, List.length_append]; omega, ?_⟩
     rw [found_cons, ite_eq_right (by simp [tooDeep, Item.opens]), found_append, ← h3, deep?, ite_eq_left hp,
       leave_of_lt (fun s hm => by have := hs s hm; omega)]
-    simp only [(kindAt_eq t _).trans hk.kind, show (kString = kArray ∨ kString = kObject) = False by simp [kString, kArray, kObject], ite_false]
+    simp only [(kindAt_eq t _).trans hk.kind, show (kString = kArray ∨ kString = kObject) = False by simp [kString, kArray, kObject],
+        ite_false]
     rw [h4, h6, show p + (1 + l + l') = p + 1 + l + l' by omega]
 
 /-! ## Nodes and entries -/
@@ -400,15 +401,15 @@ theorem foldMembersFrom_starts {β ε : Type} {f : β → Nat → Except ε β} 
     · rw [ite_eq_right (by omega), ite_eq_right h1]; rfl
 
 /-- What the accessors count down when they go through an array or object. -/
-theorem inside_eq {d : Doc} (n : d.Node) : n.inside = n.stopSlot - (n.slot + 1) := by
-  rw [Doc.Node.inside, Doc.Node.stopSlot, stopAt]; omega
+theorem entriesInside_eq {d : Doc} (n : d.Node) : n.entriesInside = n.stopSlot - (n.slot + 1) := by
+  rw [Doc.Node.entriesInside, Doc.Node.stopSlot, stopAt]; omega
 
 theorem elems?_starts {d : Doc} {n : d.Node} : n.elems? =
     if n.code = kArray then .ok ((starts d.packed (n.slot + 1) n.stopSlot).map (Internal.node d)).toArray
     else n.wrongType "array" := by
   rw [Doc.Node.elems?, Doc.Node.foldElems]
   split
-  · rw [inside_eq, foldFrom_starts _ (Nat.le_refl _)]
+  · rw [entriesInside_eq, foldFrom_starts _ (Nat.le_refl _)]
     have := Doc.Node.foldlM_push (ε := d.Error) ((starts d.packed (n.slot + 1) n.stopSlot).map (Internal.node d)) #[]
     rw [List.foldlM_map] at this
     rw [this]; simp
@@ -416,11 +417,12 @@ theorem elems?_starts {d : Doc} {n : d.Node} : n.elems? =
 
 theorem allMembers?_starts {d : Doc} {n : d.Node} : n.allMembers? =
     if n.code = kObject then
-      .ok ((memberStarts d.packed (n.slot + 1) n.stopSlot).map fun p => ((Internal.node d p, Internal.node d (p + 1)) : d.Node × d.Node)).toArray
+      .ok ((memberStarts d.packed (n.slot + 1) n.stopSlot).map fun p =>
+          ((Internal.node d p, Internal.node d (p + 1)) : d.Node × d.Node)).toArray
     else n.wrongType "object" := by
   rw [Doc.Node.allMembers?, Doc.Node.foldMembers]
   split
-  · rw [inside_eq, foldMembersFrom_starts _ (Nat.le_refl _)]
+  · rw [entriesInside_eq, foldMembersFrom_starts _ (Nat.le_refl _)]
     have := Doc.Node.foldlM_push (ε := d.Error)
       ((memberStarts d.packed (n.slot + 1) n.stopSlot).map fun p => ((Internal.node d p, Internal.node d (p + 1)) : d.Node × d.Node)) #[]
     rw [List.foldlM_map] at this
@@ -536,7 +538,8 @@ theorem Contains.index {c : Content} (hc : d.root.Says c) {k : Nat} {m : d.Node}
       obtain ⟨c', rfl⟩ := code h3 (.inl hcode)
       obtain ⟨es, hl, he⟩ := h3
       obtain ⟨q, hq, rfl⟩ := List.mem_map.1 (List.mem_toArray.1 hm)
-      obtain ⟨M₁, M₂, x, h4, h5, h6⟩ := (walk_children he hl k).2.1 (((kindAt_eq ..).trans (EntryAt.code ⟨es, hl, he⟩)).symm.trans hcode) q hq
+      obtain ⟨M₁, M₂, x, h4, h5, h6⟩ := (walk_children he hl k).2.1 (((kindAt_eq ..).trans (EntryAt.code ⟨es, hl, he⟩)).symm.trans hcode)
+          q hq
       exact ⟨L₁ ++ M₁, M₂ ++ L₂, .value x, by simp only [h1, h4]; simp, by rw [List.length_append]; show q = _; omega, h6⟩
     · cases hn
   | @name k n m ms _ hn hm ih =>
@@ -579,7 +582,8 @@ theorem contains_entry {c : Content} (hc : d.root.Says c) :
       ∀ i (h : i < (nodesOf k c).length), d.Contains (nodesOf k c)[i].1 (Internal.node d (p + i)))
     (Q := fun p l cs => ∀ k, (∀ q ∈ starts d.packed p (p + l), d.Contains k (Internal.node d q)) → l = (walkElements k cs).length ∧
       ∀ i (h : i < (walkElements k cs).length), d.Contains (walkElements k cs)[i].1 (Internal.node d (p + i)))
-    (R := fun p l ms => ∀ k, (∀ q ∈ memberStarts d.packed p (p + l), d.Contains k (Internal.node d q) ∧ d.Contains k (Internal.node d (q + 1))) →
+    (R := fun p l ms => ∀ k, (∀ q ∈ memberStarts d.packed p (p + l), d.Contains k (Internal.node d q) ∧ d.Contains k
+        (Internal.node d (q + 1))) →
       l = (walkMembers k ms).length ∧
       ∀ i (h : i < (walkMembers k ms).length), d.Contains (walkMembers k ms)[i].1 (Internal.node d (p + i)))
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ he (by simp) d.packed.size (by simp) 0 .root
@@ -593,7 +597,8 @@ theorem contains_entry {c : Content} (hc : d.root.Says c) :
     exact hk
   · intro p l cs he _ h2 h k hk
     obtain ⟨h3, h4⟩ := h (k + 1) fun q hq => by
-      refine .element hk (by rw [elems?_starts, ite_eq_left (show Node.code (d := d) (Internal.node d p) = kArray from (kindAt_eq d.packed _).trans he.code)]) ?_
+      refine .element hk (by rw [elems?_starts, ite_eq_left
+          (show Node.code (d := d) (Internal.node d p) = kArray from (kindAt_eq d.packed _).trans he.code)]) ?_
       show _ ∈ (List.map _ (starts d.packed (p + 1) (stopAt d.packed p))).toArray
       rw [h2]; simpa using hq
     simp only [nodesOf]
@@ -660,7 +665,8 @@ theorem Node.elems?_code {n : d.Node} {ns : Array d.Node} (h : n.elems? = .ok ns
 
 theorem Node.allMembers?_code {n : d.Node} {ms : Array (d.Node × d.Node)} (h : n.allMembers? = .ok ms) :
     n.code = kObject ∧
-    ms = ((memberStarts d.packed (n.slot + 1) n.stopSlot).map fun p => ((Internal.node d p, Internal.node d (p + 1)) : d.Node × d.Node)).toArray := by
+    ms = ((memberStarts d.packed (n.slot + 1) n.stopSlot).map fun p =>
+        ((Internal.node d p, Internal.node d (p + 1)) : d.Node × d.Node)).toArray := by
   rw [allMembers?_starts] at h
   split at h
   · next hc => cases h; exact ⟨hc, rfl⟩
@@ -699,7 +705,7 @@ variable {d : Doc} {n m : d.Node} {c : Content}
 
 theorem Says.lt_size (h : n.Says c) : n.slot < d.packed.size := by
   obtain ⟨_, _, es, hl, h⟩ := h
-  have := (numAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
+  have := (entryAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
   rw [Doc.index, size_unpack, Node.entry] at this; omega
 
 /-- A node after `n` has fewer entries from it on. -/

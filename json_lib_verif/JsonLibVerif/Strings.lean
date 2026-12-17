@@ -59,8 +59,8 @@ variable {d : Doc} {n : d.Node}
 theorem Says.saysString {us : List UInt16} (h : n.Says (.string us)) : n.SaysString us := by
   obtain ⟨T, hT, es, hl, h⟩ := h
   obtain ⟨k₁, k₂, rfl, hk⟩ := h.string_inv
-  have h0 := (numAt_prefix hl (i := 0) (by simp)).2
-  have h1 := (numAt_prefix hl (i := 1) (by simp)).2
+  have h0 := (entryAt_prefix hl (i := 0) (by simp)).2
+  have h1 := (entryAt_prefix hl (i := 1) (by simp)).2
   simp only [Nat.add_zero, List.getElem_cons_succ, List.getElem_cons_zero] at h0 h1
   refine ⟨T, hT, ?_⟩
   rw [StringIn, h0, h1]; exact hk
@@ -70,9 +70,9 @@ theorem SaysString.says {us : List UInt16} (h : n.SaysString us) : n.Says (.stri
   obtain ⟨T, hT, h⟩ := h
   have hs := h
   obtain ⟨A, x, B, _, hx, h1, h2⟩ := h
-  have inside : ∀ {i}, numAt d.index i ≠ 0 → i < d.index.size := fun h => by
+  have inside : ∀ {i}, entryAt d.index i ≠ 0 → i < d.index.size := fun h => by
     apply Classical.byContradiction; intro h'
-    exact h (by unfold numAt; split <;> simp_all)
+    exact h (by unfold entryAt; split <;> simp_all)
   have i0 : n.entry < d.index.size := inside (by rw [h1, kString]; omega)
   have i1 : n.entry + 1 < d.index.size := inside (by
     have : pos (A ++ x) ≠ 0 := fun h0 => by
@@ -82,14 +82,14 @@ theorem SaysString.says {us : List UInt16} (h : n.SaysString us) : n.Says (.stri
     rw [h2]; omega)
   refine ⟨T, hT, _, ?_, .string _ hs⟩
   rw [List.drop_eq_getElem_cons (by simpa using i0), List.drop_eq_getElem_cons (by simpa using i1)]
-  simp [numAt, i0, i1]
+  simp [entryAt, i0, i1]
 
 theorem SaysString.code {us : List UInt16} (h : n.SaysString us) : n.code = kString := by
   obtain ⟨T, _, A, x, B, _, _, h, _⟩ := h
   rw [n.code_eq, h, kString]; omega
 
 /-- The numbers of a string or name, as the accessors give them. -/
-theorem SaysString.second_eq {us : List UInt16} (h : n.SaysString us) : n.second = numAt d.index (n.entry + 1) :=
+theorem SaysString.second_eq {us : List UInt16} (h : n.SaysString us) : n.second = entryAt d.index (n.entry + 1) :=
   Node.second_eq (n.code_eq.symm.trans h.code)
 
 theorem SaysString.string? {us : List UInt16} (h : n.SaysString us) :

@@ -267,11 +267,11 @@ end Internal
 /-- **`for x in n` is a loop over the elements of `n`.** -/
 theorem Doc.Node.forIn_eq {d : Doc} {β : Type} (n : d.Node) (x : β) (f : d.Node → β → Except d.Error (ForInStep β)) :
     forIn n x f = (n.elems? >>= fun ns => forIn ns x f) := by
-  show (if n.code = kArray then resultOf (foldFrom d.packed (fun x p => stepOf (f (Internal.node d p) x)) (n.slot + 1) n.inside x)
+  show (if n.code = kArray then resultOf (foldFrom d.packed (fun x p => stepOf (f (Internal.node d p) x)) (n.slot + 1) n.entriesInside x)
     else n.wrongType "array") = _
   rw [elems?_starts]
   split
-  · rw [inside_eq, foldFrom_starts _ (Nat.le_refl _)]
+  · rw [entriesInside_eq, foldFrom_starts _ (Nat.le_refl _)]
     show _ = forIn (List.toArray _) x f
     rw [List.forIn_toArray, ← resultOf_foldlM, List.foldlM_map]
   · rfl

@@ -8,7 +8,11 @@ to the last one inside it, or 0 while it is still open.
 
 If `first` has at most 41 bits and `rest` at most 22, the number is `first + rest * 2^41`. It is then less than 2^63, so that Lean
 keeps it in the array itself and not in a place of its own. Otherwise, for a value that starts behind the first 256 GB of a text, or
-for one that goes very far, the number is `first + (rest + 1) * 2^128`, which is larger than 2^63 and needs such a place.
+for one that goes very far, the number is `first + (rest + 1) * 2^128`, which is larger than 2^63 and needs such a place. A text of ordinary
+size has many such entries only if it is nested millions of levels deep: every array or object that has 2^22 or more entries, its own
+included, needs one. So `[[[…]]]` takes more memory than two numbers for each entry would, and only the limit `maxBytes` bounds this,
+since the depth is checked when the index is complete. On a platform of 32 bits all entries that the indexer makes have the second form:
+its bound for the start, 2^38, is 0 there as a `USize`.
 
 `unpack` gives the index of the machine.
 -/
@@ -36,7 +40,7 @@ namespace JsonLib.Internal
 
 /-! ## The index -/
 
-/-- The entry `p`, 0 after the end. -/
+/-- The number at `p`, 0 after the end: an entry, or one of the two numbers in an index of the machine. -/
 @[inline] def entryAt (t : @& Array Nat) (p : Nat) : Nat := if h : p < t.size then t[p] else 0
 
 /-- What kind of value the entry `p` is of. The last three bits are the same in both forms. -/

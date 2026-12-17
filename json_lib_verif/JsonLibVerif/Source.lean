@@ -453,8 +453,8 @@ theorem stands_of {A x B : List Char} (hT : d.HasText (A ++ x ++ B)) (h1 : n.sta
     rfl
 
 private theorem stands_string {A x B : List Char} {us : List UInt16} (hT : d.HasText (A ++ x ++ B))
-    (h1 : numAt d.index n.entry = 8 * pos A + kString)
-    (h2 : numAt d.index (n.entry + 1) = 2 * pos (A ++ x) + (decide ('\\' ∈ x)).toNat)
+    (h1 : entryAt d.index n.entry = 8 * pos A + kString)
+    (h2 : entryAt d.index (n.entry + 1) = 2 * pos (A ++ x) + (decide ('\\' ∈ x)).toNat)
     (_ : Rfc8259.Matches .string x us) : n.Stands A x B := by
   have hk : n.code = kString := by rw [n.code_eq, h1]; simp [kString]
   refine stands_of hT (by rw [n.start_eq, h1]; simp only [kString]; omega) ?_
@@ -475,24 +475,25 @@ says what the node says, and it neither begins nor ends with whitespace. -/
 theorem Says.stands {c : Content} (h : n.Says c) : ∃ A x B, n.Stands A x B ∧ JsonText x c ∧ Trimmed x := by
   obtain ⟨T, hT, es, hl, h⟩ := h
   have e1 : n.code = codeOf c := n.code_eq.trans (EntryAt.code ⟨es, hl, h⟩)
-  have h0 := (numAt_prefix hl (i := 0) (by have := h.two_le; omega)).2
-  have h1 := (numAt_prefix hl (i := 1) (by have := h.two_le; omega)).2
+  have h0 := (entryAt_prefix hl (i := 0) (by have := h.two_le; omega)).2
+  have h1 := (entryAt_prefix hl (i := 1) (by have := h.two_le; omega)).2
   simp only [Nat.add_zero] at h0
   have text : ∀ {x c}, ValueText .none x c → JsonText x c := fun hx =>
     jsonText_iff.2 ⟨[], _, [], ws_nil, ws_nil, by simp, hx⟩
   -- a literal or number
   have leaf : ∀ {A x B : List Char} {k : Nat} {c : Content}, T = A ++ x ++ B → k < 8 → k ≠ kString → k ≠ kArray → k ≠ kObject →
-      numAt d.index n.entry = 8 * pos A + k → numAt d.index (n.entry + 1) = pos (A ++ x) → ValueText .none x c →
+      entryAt d.index n.entry = 8 * pos A + k → entryAt d.index (n.entry + 1) = pos (A ++ x) → ValueText .none x c →
       Trimmed x → ∃ A x B, n.Stands A x B ∧ JsonText x c ∧ Trimmed x := by
     rintro A x B k c rfl hk n1 n2 n3 h0 h1 hx ht
     have hc : n.code = k := by rw [n.code_eq, h0]; omega
     refine ⟨A, x, B, stands_of hT (by rw [n.start_eq, h0]; omega) ?_, text hx, ht⟩
     rw [stop]
     simp only [hc, n1, n2, n3, or_self, ite_false]
-    exact (endAt_eq (t := d.packed) (p := n.slot) (by rw [show numAt (unpack d.packed) (2 * n.slot) = _ from h0]; omega) (by rw [show numAt (unpack d.packed) (2 * n.slot) = _ from h0]; omega)
-      (by rw [show numAt (unpack d.packed) (2 * n.slot) = _ from h0]; omega)).trans h1
+    exact (endAt_eq (t := d.packed) (p := n.slot) (by rw [show entryAt (unpack d.packed) (2 * n.slot) = _ from h0]; omega)
+        (by rw [show entryAt (unpack d.packed) (2 * n.slot) = _ from h0]; omega)
+      (by rw [show entryAt (unpack d.packed) (2 * n.slot) = _ from h0]; omega)).trans h1
   have container : ∀ {A x B : List Char} {o e : Char} {k : Nat} {c : Content}, T = A ++ o :: (x ++ [e]) ++ B →
-      (o = '[' ∨ o = '{') → (e = ']' ∨ e = '}') → (k = kArray ∨ k = kObject) → numAt d.index n.entry = 8 * pos A + k →
+      (o = '[' ∨ o = '{') → (e = ']' ∨ e = '}') → (k = kArray ∨ k = kObject) → entryAt d.index n.entry = 8 * pos A + k →
       ValueText .none (o :: (x ++ [e])) c → Bracketed d o e (o :: (x ++ [e])) →
       ∃ A x B, n.Stands A x B ∧ JsonText x c ∧ Trimmed x := by
     rintro A x B o e k c rfl ho he hk h0 hx hb

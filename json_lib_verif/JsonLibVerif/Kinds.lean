@@ -662,15 +662,18 @@ instance {b : Nat} {α β : Type} [FromJson α] [FromJson β] [FromJsonErrorsBel
         match cs, h1.1 h3 with
         | [c₁, c₂], _ =>
           obtain ⟨h4, h5⟩ := h2 _ _ rfl
-          have h6 := h.rest_lt (m := Internal.node d (n.slot + 1)) (show n.slot < (Internal.node d (n.slot + 1)).slot by rw [node_entry]; omega)
-          have h7 := h.rest_lt (m := Internal.node d (after d.packed (n.slot + 1))) (show n.slot < (Internal.node d (after d.packed (n.slot + 1))).slot by
-            rw [node_entry, h4.next]; omega)
+          have h6 := h.rest_lt (m := Internal.node d (n.slot + 1))
+              (show n.slot < (Internal.node d (n.slot + 1)).slot by rw [node_slot]; omega)
+          have h7 := h.rest_lt (m := Internal.node d (after d.packed (n.slot + 1)))
+              (show n.slot < (Internal.node d (after d.packed (n.slot + 1))).slot by
+            rw [node_slot, h4.next]; omega)
           have mem : ∀ {p}, p ∈ starts d.packed (n.slot + 1) n.stopSlot → d.IsValue (Internal.node d p) := by
             intro p hp
             refine hn.element hns ?_
             obtain ⟨_, rfl⟩ := Doc.Node.elems?_code hns
             exact List.mem_toArray.2 (List.mem_map.2 ⟨p, hp, rfl⟩)
-          have size : ∀ {p : Nat} {c : Content}, Doc.Node.Says (d := d) (Internal.node d p) c → p < d.packed.size ∧ p < after d.packed p := by
+          have size : ∀ {p : Nat} {c : Content}, Doc.Node.Says (d := d) (Internal.node d p) c → p < d.packed.size ∧ p < after d.packed
+              p := by
             rintro p c ⟨T, _, h⟩
             have := h.after 0
             have h8 : 0 < (nodesOf 0 c).length := by cases c <;> simp [nodesOf]

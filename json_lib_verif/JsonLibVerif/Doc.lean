@@ -264,13 +264,13 @@ theorem Entry.unique {T : List Char} {b : Nat} {e e' l : List Nat} {c c' : Conte
 
 /-! ## Going through an index -/
 
-theorem numAt_prefix {t : Array Nat} {p : Nat} {l : List Nat} (h : l <+: t.toList.drop p) {i : Nat}
-    (hi : i < l.length) : p + i < t.size ∧ numAt t (p + i) = l[i] := by
+theorem entryAt_prefix {t : Array Nat} {p : Nat} {l : List Nat} (h : l <+: t.toList.drop p) {i : Nat}
+    (hi : i < l.length) : p + i < t.size ∧ entryAt t (p + i) = l[i] := by
   have hl := h.length_le
   simp only [List.length_drop, Array.length_toList] at hl
   have h' : p + i < t.size := by omega
   refine ⟨h', ?_⟩
-  rw [numAt, dite_eq_left h', h.getElem hi, List.getElem_drop, Array.getElem_toList]
+  rw [entryAt, dite_eq_left h', h.getElem hi, List.getElem_drop, Array.getElem_toList]
 
 /-- The value at entry `p` of the index `t` says `c`. -/
 @[expose] def EntryAt (T : List Char) (t : Array Nat) (p : Nat) (c : Content) : Prop :=
@@ -278,7 +278,7 @@ theorem numAt_prefix {t : Array Nat} {p : Nat} {l : List Nat} (h : l <+: t.toLis
 
 /-- The entry `p` of the index `t` is that of the string or name `us`. -/
 @[expose] def StringIn (T : List Char) (t : Array Nat) (p : Nat) (us : List UInt16) : Prop :=
-  StringEntry T (numAt t p) (numAt t (p + 1)) us
+  StringEntry T (entryAt t p) (entryAt t (p + 1)) us
 
 theorem EntryAt.unique {T : List Char} {t : Array Nat} {p : Nat} {c c' : Content} (h : EntryAt T t p c)
     (h' : EntryAt T t p c') : c = c' :=
@@ -287,10 +287,10 @@ theorem EntryAt.unique {T : List Char} {t : Array Nat} {p : Nat} {c c' : Content
   (h.unique h' hl hl').2
 
 theorem EntryAt.code {T : List Char} {t : Array Nat} {p : Nat} {c : Content} (h : EntryAt T t p c) :
-    numAt t p % 8 = codeOf c := by
+    entryAt t p % 8 = codeOf c := by
   obtain ⟨es, hl, h⟩ := h
   obtain ⟨i, k, r, rfl⟩ := h.head
-  have := (numAt_prefix hl (i := 0) (by simp)).2
+  have := (entryAt_prefix hl (i := 0) (by simp)).2
   have := codeOf_lt c
   simp only [Nat.add_zero, List.getElem_cons_zero] at *
   omega
@@ -301,7 +301,7 @@ theorem prefix_tail {l r s : List Nat} {p : Nat} (h : l ++ r <+: s.drop p) : r <
   rw [← List.drop_drop, ← h, List.append_assoc, List.drop_left]
 
 theorem StringIn.kind {T : List Char} {t : Array Nat} {p : Nat} {us : List UInt16} (h : StringIn T t p us) :
-    numAt t p % 8 = kString := by
+    entryAt t p % 8 = kString := by
   obtain ⟨A, x, B, _, _, e, _⟩ := h; rw [e]; simp only [kString]; omega
 
 /-- The two numbers of an array or object, as the accessors give them. -/
@@ -309,7 +309,7 @@ theorem container_eq {t : Array Nat} {p k : Nat} {r : List Nat} {T : List Char} 
     (h : EntryAt T (unpack t) (2 * p) c) (hc : codeOf c = kArray ∨ codeOf c = kObject)
     (hl : k :: (2 * p + 2 + r.length) :: r <+: (unpack t).toList.drop (2 * p)) :
     2 * stopAt t p = 2 * p + 2 + r.length ∧ r.length = 2 * (restOf (entryAt t p) - 1) := by
-  have h1 := (numAt_prefix hl (i := 1) (by simp)).2
+  have h1 := (entryAt_prefix hl (i := 1) (by simp)).2
   simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
   have e := stopAt_eq (t := t) (p := p) (by rw [h.code]; exact hc) (by omega)
   rw [h1] at e
@@ -375,7 +375,7 @@ theorem foldFrom_eq {T : List Char} {t : Array Nat} : ∀ {cs : List Content} {p
       · exact ⟨e, hl1, h1⟩
       · exact h4 i _ _
     · have := h1.two_le
-      have hp := (numAt_prefix hl1 (i := 0) (by omega)).1
+      have hp := (entryAt_prefix hl1 (i := 0) (by omega)).1
       rw [size_unpack] at hp
       rw [List.length_append] at hn
       rw [foldFrom, ite_eq_left (by omega), dite_eq_left ⟨by omega, by omega⟩, List.foldlM_cons]
@@ -410,8 +410,8 @@ theorem foldMembersFrom_eq {T : List Char} {t : Array Nat} : ∀ {ms : List (Lis
     rw [show 2 * (p + 1) + e.length = 2 * (p + 1 + sizeAt t (p + 1)) by omega] at hl3
     rw [show 2 * p + 2 + e.length = 2 * (p + 1 + sizeAt t (p + 1)) by omega] at h2
     obtain ⟨ps, h3, h4, h5⟩ := ih h2 hl3
-    have hp := numAt_prefix hl (i := 0) (by simp)
-    have hp' := numAt_prefix hl (i := 1) (by simp)
+    have hp := entryAt_prefix hl (i := 0) (by simp)
+    have hp' := entryAt_prefix hl (i := 1) (by simp)
     simp only [List.getElem_cons_succ, List.getElem_cons_zero, Nat.add_zero, size_unpack] at hp hp'
     refine ⟨p :: ps, by simp [h3], ?_, fun f n x hn => ?_⟩
     · rintro (_ | i) hi hi'
@@ -452,10 +452,10 @@ theorem Says.unique {n : d.Node} {c c' : Content} (h : n.Says c) (h' : n.Says c'
   exact h.unique h'
 
 /-- The kind, from the index. -/
-theorem code_eq (n : d.Node) : n.code = numAt d.index n.entry % 8 := kindAt_eq ..
-theorem start_eq (n : d.Node) : n.start = numAt d.index n.entry / 8 := startAt_eq ..
-theorem second_eq {n : d.Node} (h : numAt d.index n.entry % 8 = kString) : n.second = numAt d.index (n.entry + 1) := stringAt_eq h
-theorem endOf_eq {n : d.Node} (h : numAt d.index n.entry % 8 = kNumber) : n.endOf = numAt d.index (n.entry + 1) :=
+theorem code_eq (n : d.Node) : n.code = entryAt d.index n.entry % 8 := kindAt_eq ..
+theorem start_eq (n : d.Node) : n.start = entryAt d.index n.entry / 8 := startAt_eq ..
+theorem second_eq {n : d.Node} (h : entryAt d.index n.entry % 8 = kString) : n.second = entryAt d.index (n.entry + 1) := stringAt_eq h
+theorem endOf_eq {n : d.Node} (h : entryAt d.index n.entry % 8 = kNumber) : n.endOf = entryAt d.index (n.entry + 1) :=
   endAt_eq (by rw [← Doc.Node.entry, ← Doc.index, h]; decide) (by rw [← Doc.Node.entry, ← Doc.index, h]; decide)
     (by rw [← Doc.Node.entry, ← Doc.index, h]; decide)
 
@@ -518,7 +518,7 @@ theorem Says.foldElems {cs : List Content} (h : n.Says (.array cs)) :
   obtain ⟨ps, h2, h3, h4⟩ := foldFrom_eq (t := d.packed) (p := n.slot + 1) hr (prefix_tail (l := [k, _]) hl)
   refine ⟨ps.map (Internal.node d), by simp [h2], fun i hi hi' => ?_, fun f x => ?_⟩
   · rw [List.getElem_map]; exact ⟨T, hT, h3 i _ _⟩
-  · rw [Node.foldElems, hc, ite_eq_left (show codeOf (.array cs) = kArray from rfl), inside, h4 _ _ _ h1, List.foldlM_map]
+  · rw [Node.foldElems, hc, ite_eq_left (show codeOf (.array cs) = kArray from rfl), entriesInside, h4 _ _ _ h1, List.foldlM_map]
 
 /-- The members of an object, in the order of the text, those with repeated names included. (No value has the
 entry 0, which is that of the root; `get?` uses it for "none".) -/
@@ -536,7 +536,7 @@ theorem Says.foldMembers {ms : List (List UInt16 × Content)} (h : n.Says (.obje
   · rw [List.getElem_map]
     have hi : i < ps.length := by simpa using hi
     exact ⟨⟨T, hT, (h3 i hi hi').1⟩, ⟨T, hT, (h3 i hi hi').2⟩, Nat.succ_ne_zero _⟩
-  · rw [Node.foldMembers, hc, ite_eq_left (show codeOf (.object ms) = kObject from rfl), inside, h4 _ _ _ h1, List.foldlM_map]
+  · rw [Node.foldMembers, hc, ite_eq_left (show codeOf (.object ms) = kObject from rfl), entriesInside, h4 _ _ _ h1, List.foldlM_map]
 
 theorem foldlM_push {α ε : Type} (l : List α) (a : Array α) :
     l.foldlM (fun a x => (.ok (a.push x) : Except ε (Array α))) a = .ok (a ++ l.toArray) := by

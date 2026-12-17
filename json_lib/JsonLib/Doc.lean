@@ -50,13 +50,13 @@ structure Doc.Node (d : Doc) where
 
 namespace Internal
 
-/-- The node with its entry at the place `p` of the index. The constructor is private, since with a number where no entry begins the accessors return
-something arbitrary; `Doc.node?` checks it. -/
+/-- The node with its entry at the place `p` of the packed index. Every `p` below the size of this index is the place of an entry. For
+another number the accessors return something arbitrary, so the constructor is private, and `Doc.node?` checks the number. -/
 @[inline, no_expose] def node (d : Doc) (p : Nat) : d.Node := ⟨p⟩
 
-@[simp] theorem node_entry (d : Doc) (p : Nat) : (node d p).slot = p := by rw [node]
+@[simp] theorem node_slot (d : Doc) (p : Nat) : (node d p).slot = p := by rw [node]
 
-/-- A node is given by its entry. -/
+/-- A node is given by the place of its entry. -/
 @[simp] theorem node_eta {d : Doc} (n : d.Node) : node d n.slot = n := by rw [node]
 
 @[simp] theorem node_inj {d : Doc} {p q : Nat} : node d p = node d q ↔ p = q :=
@@ -319,7 +319,7 @@ variable {d : Doc}
 /-- The entry after the last one in an array or object. -/
 @[inline] def stopSlot (n : d.Node) : Nat := stopAt d.packed n.slot
 /-- For an array or object the number of entries inside it. -/
-@[inline] def inside (n : d.Node) : Nat := restOf (entryAt d.packed n.slot) - 1
+@[inline] def entriesInside (n : d.Node) : Nat := restOf (entryAt d.packed n.slot) - 1
 
 /-- What kind of value it is. -/
 @[inline] def kind (n : d.Node) : JsonKind := kindOf n.code
@@ -395,7 +395,7 @@ termination_by t.size - p
 
 /-- Go through the elements of an array. -/
 @[inline] def foldElems {β : Type} (n : d.Node) (f : β → d.Node → Except d.Error β) (x : β) : Except d.Error β :=
-  if n.code = kArray then foldFrom d.packed (fun x p => f x (Internal.node d p)) (n.slot + 1) n.inside x
+  if n.code = kArray then foldFrom d.packed (fun x p => f x (Internal.node d p)) (n.slot + 1) n.entriesInside x
   else n.wrongType "array"
 
 /-- The elements of an array. `foldElems` goes through them without making an array of them. -/
@@ -432,7 +432,8 @@ termination_by t.size - p
 is given the nodes of the name and of the value. -/
 @[inline] def foldMembers {β : Type} (n : d.Node) (f : β → d.Node → d.Node → Except d.Error β) (x : β) :
     Except d.Error β :=
-  if n.code = kObject then foldMembersFrom d.packed (fun x p => f x (Internal.node d p) (Internal.node d (p + 1))) (n.slot + 1) n.inside x
+  if n.code = kObject then foldMembersFrom d.packed (fun x p => f x (Internal.node d p) (Internal.node d (p + 1))) (n.slot + 1)
+      n.entriesInside x
   else n.wrongType "object"
 
 /-- Whether this node, a string or a name, is `s`. -/

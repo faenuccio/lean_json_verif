@@ -247,6 +247,12 @@ def careful : ReadOptions where
 #guard message (fromString? Nat "1e1000000000" careful) = "line 1, column 1: more than 100 zeros to write out"
 ```
 
+**Memory.** Set `maxBytes` for input from others. It is checked before a text is read, and the index grows with the length of the
+text. The other limits are checked when the index is complete, so `maxDepth` protects the program that uses the document, but does
+not bound the memory for the index. For most texts the finished index takes at most 4 bytes for each byte of text. While `[[[…]]]`
+is read, more is needed: 16 bytes for each byte of text were measured at a depth of 4 million. Beyond that depth it grows further:
+26 at 20 million (a text of 40 MB, 1.2 GB in all) and 30 at 60 million.
+
 **Numbers.** `1e1000000000` has 12 characters and becomes an integer of about 400 MB, and larger exponents exhaust the memory.
 Reading the text is harmless, and so are `JsonNumber`, `Float` and the integers of fixed size: their time grows with the length of
 the text only. For `Int`, `Nat` and `Rat` set a limit on the zeros that are written out: the option `maxZeros`, which counts in
@@ -452,7 +458,8 @@ In the proof package: `JsonMeans` (`Means`), `FromJsonSpec`, `FromJsonErrors`, `
 theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, LawfulJson` gives instances of all six. The instances
 `EquivBEq Json` and `LawfulHashable Json` are there too.
 
-**Internal, though outside `Internal`.** `Doc`: `packed`, `index`, `offset`, `above`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `slot`, `code`, `second`, `start`, `stop`, `endOf`, `stopSlot`, `choose`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `readArray`, `floatNamed?`,
+**Internal, though outside `Internal`.** `Doc`: `packed`, `index`, `offset`, `above`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `slot`, `code`,
+`second`, `start`, `stop`, `endOf`, `stopSlot`, `entriesInside`, `choose`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `readArray`, `floatNamed?`,
 `intOfBits?`, `natOfBits?`, `numeral?`, `natInString?`, `notNat`, `natOrDigits?`, and what derived readers consist of: `place`, `placeNear`, `distinctNames`, `display`, `entries`, `entriesFrom`, `entriesFast`, `nameError`, `variant`, `items`, `rest`,
 `Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`, `foldFrom`, `foldPiece`; `Reader`: its constructors. `Json`: `beq`, `child?`,
 `canonical?`, `treeOptions`, `parts`, `leanOf`, `leanParts`, `ofParts`, `writeFast`,

@@ -115,7 +115,7 @@ private theorem deep_members {t : Array Nat} {T : List Char} {n l : Nat} (H : De
     have hl3 := prefix_tail hl1
     rw [← ha] at hl3
     rw [show 2 * p + 2 + e.length = 2 * after t (p + 1) from ha.symm] at h2
-    have hp := numAt_prefix hl (i := 0) (by simp)
+    have hp := entryAt_prefix hl (i := 0) (by simp)
     simp only [List.getElem_cons_zero, Nat.add_zero, size_unpack] at hp
     have hkind : ¬ (kindAt t p = kArray ∨ kindAt t p = kObject) := by
       obtain ⟨A, x, B, _, _, e, _⟩ := hk
@@ -141,7 +141,7 @@ private theorem deepBelow {t : Array Nat} {T : List Char} {n : Nat} : ∀ l, Dee
     intro p q es c hn h hl hq stops hs hh
     have he : EntryAt T (unpack t) (2 * p) c := ⟨es, hl, h⟩
     have hk := (kindAt_eq t p).trans he.code
-    have h0 := (numAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
+    have h0 := (entryAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
     have h0 : p < t.size := by rw [size_unpack] at h0; omega
     have container : ∀ (r : List Nat) (k : Nat), es.length = 2 + r.length → 2 * stopAt t p = 2 * p + 2 + r.length →
         (codeOf c = kArray ∨ codeOf c = kObject) → c.depth = k + 1 →
@@ -193,7 +193,8 @@ theorem deep?_eq {t : Array Nat} {T : List Char} {c : Content} (h : Entry T 0 (u
     deep? t n 0 [] 0 = none ↔ c.depth ≤ n := by
   have e : deep? t n t.size [] 0 = none := by
     rw [deep?, ite_eq_right (by simp)]
-  rcases deepBelow (t := t) (p := 0) (q := t.size) _ (Nat.le_refl _) h (by simp) (by simp) [] (Nat.zero_le n) (by simp) with ⟨h1, h2⟩ | ⟨h1, r, h2⟩
+  rcases deepBelow (t := t) (p := 0) (q := t.size) _ (Nat.le_refl _) h (by simp) (by simp) [] (Nat.zero_le n) (by simp) with ⟨h1, h2⟩ |
+      ⟨h1, r, h2⟩
   · exact ⟨fun _ => h1, fun _ => h2.trans e⟩
   · have h2 : deep? t n 0 [] 0 = some r := h2
     rw [h2]
@@ -562,8 +563,8 @@ private theorem covers_members {t : Array Nat} {T : List Char} {l : Nat} (H : Co
       simp only [List.length_cons, List.length_append]; omega
     rw [el] at hn ⊢
     have hl1 : e ++ r <+: t.toList.drop (p + 2) := prefix_tail (l := [k₁, k₂]) hl
-    have hp := numAt_prefix hl (i := 0) (by simp)
-    have hp' := numAt_prefix hl (i := 1) (by simp)
+    have hp := entryAt_prefix hl (i := 0) (by simp)
+    have hp' := entryAt_prefix hl (i := 1) (by simp)
     simp only [List.getElem_cons_succ, List.getElem_cons_zero, Nat.add_zero] at hp hp'
     have hk : StringIn T t p k := by rw [StringIn, hp.2, hp'.2]; exact hk
     refine ((Covers.string hk fun _ => False).append ((H (by omega) h1 ((List.prefix_append e r).trans hl1)).append
@@ -589,8 +590,8 @@ private theorem coversBelow {t : Array Nat} {T : List Char} : ∀ l, CoversBelow
       exact .value he (by simp [codeOf, kNumber, kString])
     | string us =>
       obtain ⟨k₁, k₂, rfl, h2⟩ := h.string_inv
-      have h0 := (numAt_prefix hl (i := 0) (by simp)).2
-      have h1 := (numAt_prefix hl (i := 1) (by simp)).2
+      have h0 := (entryAt_prefix hl (i := 0) (by simp)).2
+      have h1 := (entryAt_prefix hl (i := 1) (by simp)).2
       simp only [Nat.add_zero, List.getElem_cons_succ, List.getElem_cons_zero] at h0 h1
       exact .string (by rw [StringIn, h0, h1]; exact h2) _
     | array cs =>
@@ -689,18 +690,19 @@ theorem longString?_iff {t : Array Nat} : ∀ (l : Nat) {p : Nat}, t.size - p �
 theorem isLong_eq {T : List Char} (hs : a.size < USize.size) (hT : utf8String T = a.data.toList) {t : Array Nat}
     {p : Nat} {us : List UInt16} (h : StringIn T (unpack t) (2 * p) us) : isLong a t n p = false ↔ us.length ≤ n := by
   unfold isLong
-  simp only [startAt_eq, kindAt_eq, stringAt_eq h.kind, h.kind, countUnits_entry h hs hT, beq_self_eq_true, Bool.true_and, Bool.and_eq_false_iff,
+  simp only [startAt_eq, kindAt_eq, stringAt_eq h.kind, h.kind, countUnits_entry h hs hT, beq_self_eq_true, Bool.true_and,
+      Bool.and_eq_false_iff,
     decide_eq_false_iff_not, Nat.not_lt]
   refine ⟨fun h' => h'.elim (fun h' => ?_) id, .inr⟩
   obtain ⟨B, R, hB, h1, _, _, h4⟩ := h.place hs hT
   have := charsText_length_le hB
-  have e : (numAt (unpack t) (2 * p) / 8 + 1).toUSize.toNat ≤ numAt (unpack t) (2 * p) / 8 + 1 := by
+  have e : (entryAt (unpack t) (2 * p) / 8 + 1).toUSize.toNat ≤ entryAt (unpack t) (2 * p) / 8 + 1 := by
     rw [USize.toNat_ofNat']; exact Nat.mod_le _ _
   have h5 := h1.size
   -- the position is below `USize.size`
   obtain ⟨A, x, C, rfl, hx, e1, e2⟩ := h
-  have hlt : numAt (unpack t) (2 * p) / 8 + 1 < USize.size := by
-    have : (numAt (unpack t) (2 * p) / 8) = pos A := by rw [e1]; simp only [kString]; omega
+  have hlt : entryAt (unpack t) (2 * p) / 8 + 1 < USize.size := by
+    have : (entryAt (unpack t) (2 * p) / 8) = pos A := by rw [e1]; simp only [kString]; omega
     have hl : pos A + (utf8String x).length ≤ a.size := by
       rw [show a.size = a.data.toList.length from Array.length_toList.symm, ← hT, JsonSpec.utf8String_append,
         JsonSpec.utf8String_append, List.length_append, List.length_append, pos]; omega

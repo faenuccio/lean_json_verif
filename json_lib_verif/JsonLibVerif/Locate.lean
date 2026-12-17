@@ -37,7 +37,7 @@ theorem EntryAt.after {p : Nat} {c : Content} (h : EntryAt T (unpack t) (2 * p) 
   obtain ⟨es, hl, h⟩ := h
   have h1 := after_eq h hl
   have h2 := (walk_lists h hl k).1
-  have h3 := (numAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
+  have h3 := (entryAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
   rw [size_unpack] at h3
   omega
 
@@ -186,7 +186,7 @@ theorem Leads.pathTo {path : Array PathSegment} {m : d.Node} (h : d.Leads path m
     have hi' : i < (starts d.packed (n.slot + 1) n.stopSlot).length := by simpa using hi
     obtain ⟨h1, h2, h3, x, hx⟩ := element_range hc hk (List.getElem_mem hi')
     have hp := (hc.after 0).2
-    simp only [List.getElem_toArray, List.getElem_map, node_entry]
+    simp only [List.getElem_toArray, List.getElem_map, node_slot]
     refine ⟨⟨x, T, hT, hx⟩, fun e h4 h5 => ?_⟩
     obtain ⟨fuel, h6, h7⟩ := ih e (by omega) (by omega)
     obtain ⟨fuel, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
@@ -398,7 +398,7 @@ theorem foldMembers_all {ms : Array (d.Node × d.Node)} (h : n.allMembers? = .ok
     (f : β → d.Node → d.Node → Except d.Error β) (x : β) :
     n.foldMembers f x = ms.toList.foldlM (fun x m => f x m.1 m.2) x := by
   obtain ⟨hc, rfl⟩ := allMembers?_code h
-  rw [Node.foldMembers, ite_eq_left hc, inside_eq, foldMembersFrom_starts _ (Nat.le_refl _), List.foldlM_map]
+  rw [Node.foldMembers, ite_eq_left hc, entriesInside_eq, foldMembersFrom_starts _ (Nat.le_refl _), List.foldlM_map]
 
 /-- `get?` gives the value of a member with this name. -/
 theorem get?_member {ms : Array (d.Node × d.Node)} (h : n.allMembers? = .ok ms) {k : String}

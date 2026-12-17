@@ -63,7 +63,8 @@ termination_by lo + (names.size - hi)
 /-- No name is there twice. The program computes this once for each list of names that is a constant, since it is not inlined. -/
 @[noinline] def distinctNames (names : Array String) : Bool := decide names.toList.Nodup
 
-/-- The loop of `entries`, from the entry `p` on, with `left` entries still to come. If `near`, the search for the next name begins at `j`. -/
+/-- The loop of `entries`, from the entry `p` on, with `left` entries still to come. If `near`, the search for the
+next name begins at `j`. -/
 def entriesFrom (d : Doc) (names : @& Array String) (unknown : @& Option (String → DecodeError.Kind)) (near : Bool) (p left j : Nat)
     (s : Array Nat) : Except d.Error (Array Nat) :=
   if 0 < left then
@@ -86,7 +87,7 @@ termination_by d.packed.size - p
 @[inline] def entriesFast (n : d.Node) (names : Array String) (unknown : Option (String → DecodeError.Kind)) :
     Except d.Error (Array Nat) :=
   if n.code = kObject then
-    entriesFrom d names unknown (distinctNames names) (n.slot + 1) n.inside 0 (Array.replicate names.size 0)
+    entriesFrom d names unknown (distinctNames names) (n.slot + 1) n.entriesInside 0 (Array.replicate names.size 0)
   else n.wrongType "object"
 
 theorem equalFrom_unique {a : ByteArray} {i : USize} {s t : String} {j : Nat} (hs : equalFrom a i s j) (ht : equalFrom a i t j)

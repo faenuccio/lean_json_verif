@@ -14,8 +14,8 @@ namespace JsonLib.Internal
 
 /-- The entries of `t` name positions before `i`, which increase. -/
 structure Ordered (t : Array Nat) (i : Nat) : Prop where
-  before : ∀ m, 2 * m < t.size → numAt t (2 * m) / 8 < i
-  increases : ∀ m m', m < m' → 2 * m' < t.size → numAt t (2 * m) / 8 < numAt t (2 * m') / 8
+  before : ∀ m, 2 * m < t.size → entryAt t (2 * m) / 8 < i
+  increases : ∀ m m', m < m' → 2 * m' < t.size → entryAt t (2 * m) / 8 < entryAt t (2 * m') / 8
 
 namespace Ordered
 
@@ -28,13 +28,13 @@ theorem first (h : Ordered t i) (he : t.size % 2 = 0) {k : Nat} (hk : k < 8) : O
   constructor
   · intro m hm
     rw [Array.size_push] at hm
-    rw [numAt_push]
+    rw [entryAt_push]
     split
     · omega
     · have := h.before m (by omega); omega
   · intro m m' hlt hm
     rw [Array.size_push] at hm
-    rw [numAt_push, numAt_push, ite_eq_right (by omega)]
+    rw [entryAt_push, entryAt_push, ite_eq_right (by omega)]
     split
     · have := h.before m (by omega); omega
     · exact h.increases m m' hlt (by omega)
@@ -44,16 +44,16 @@ theorem second (h : Ordered t i) (he : t.size % 2 = 1) (v : Nat) : Ordered (t.pu
   constructor
   · intro m hm
     rw [Array.size_push] at hm
-    rw [numAt_push, ite_eq_right (by omega)]; exact h.before m (by omega)
+    rw [entryAt_push, ite_eq_right (by omega)]; exact h.before m (by omega)
   · intro m m' hlt hm
     rw [Array.size_push] at hm
-    rw [numAt_push, numAt_push, ite_eq_right (by omega), ite_eq_right (by omega)]
+    rw [entryAt_push, entryAt_push, ite_eq_right (by omega), ite_eq_right (by omega)]
     exact h.increases m m' hlt (by omega)
 
 theorem set (h : Ordered t i) {o : Nat} (ho : o % 2 = 0) (v : Nat) : Ordered (t.setIfInBounds (o + 1) v) i := by
-  have e : ∀ m, numAt (t.setIfInBounds (o + 1) v) (2 * m) = numAt t (2 * m) := by
+  have e : ∀ m, entryAt (t.setIfInBounds (o + 1) v) (2 * m) = entryAt t (2 * m) := by
     intro m
-    unfold numAt
+    unfold entryAt
     by_cases hm : 2 * m < t.size
     · rw [dite_eq_left (by simpa using hm), dite_eq_left hm]
       rw [Array.getElem_setIfInBounds_ne _ (by omega)]

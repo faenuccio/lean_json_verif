@@ -216,8 +216,8 @@ theorem repeatedName?_eq_none {a : ByteArray} (hs : a.size < USize.size) {T : Li
     simp only [List.length_cons, List.length_append] at hs'
     have hl1 : e ++ r' <+: (unpack t).toList.drop (2 * (p + 1)) := prefix_tail (l := [k₁, k₂]) hl
     have hl2 := (List.prefix_append e r').trans hl1
-    have hp := numAt_prefix hl (i := 0) (by simp)
-    have hp' := numAt_prefix hl (i := 1) (by simp)
+    have hp := entryAt_prefix hl (i := 0) (by simp)
+    have hp' := entryAt_prefix hl (i := 1) (by simp)
     simp only [List.getElem_cons_succ, List.getElem_cons_zero, Nat.add_zero, size_unpack] at hp hp'
     have ha := after_eq (p := p + 1) h1 hl2
     have hl3 := prefix_tail hl1
@@ -538,12 +538,13 @@ private theorem clean_members {T : List Char} (hs : a.size < USize.size) (hT : u
     have hl3 := prefix_tail hl1
     rw [← ha] at hl3
     rw [show 2 * p + 2 + e.length = 2 * after t (p + 1) from ha.symm] at h2
-    have hp := numAt_prefix hl (i := 0) (by simp)
-    have hp' := numAt_prefix hl (i := 1) (by simp)
+    have hp := entryAt_prefix hl (i := 0) (by simp)
+    have hp' := entryAt_prefix hl (i := 1) (by simp)
     simp only [List.getElem_cons_succ, List.getElem_cons_zero, Nat.add_zero] at hp hp'
     have hk : StringIn T (unpack t) (2 * p) k := by rw [StringIn, hp.2, hp'.2]; exact hk
     rw [Clean.append (q := p + 1) (by omega) (by omega), Clean.one, refusedAt_string hs hT hk,
-      Clean.append (q := after t (p + 1)) (by omega) (by omega), H (by omega) h1 hl2 ha, ih (by omega) h2 hl3 (by omega), Content.treatMembers?]
+      Clean.append (q := after t (p + 1)) (by omega) (by omega), H (by omega) h1 hl2 ha, ih (by omega) h2 hl3 (by omega),
+          Content.treatMembers?]
     cases o.treatment.string k <;> cases Content.treat? o.treatment _ <;>
       cases Content.treatMembers? o.treatment cs <;> simp
 
@@ -580,8 +581,8 @@ private theorem cleanBelow {T : List Char} (hs : a.size < USize.size) (hT : utf8
     | string us =>
       rw [leaf (by simp [codeOf, kString, kArray]) (by simp [codeOf, kString, kObject])]
       obtain ⟨k₁, k₂, rfl, h2⟩ := h.string_inv
-      have h0 := (numAt_prefix hl (i := 0) (by simp)).2
-      have h1 := (numAt_prefix hl (i := 1) (by simp)).2
+      have h0 := (entryAt_prefix hl (i := 0) (by simp)).2
+      have h1 := (entryAt_prefix hl (i := 1) (by simp)).2
       simp only [Nat.add_zero, List.getElem_cons_succ, List.getElem_cons_zero] at h0 h1
       have h2 : StringIn T (unpack t) (2 * p) us := by rw [StringIn, h0, h1]; exact h2
       rw [ refusedAt_string hs hT h2]
@@ -589,7 +590,8 @@ private theorem cleanBelow {T : List Char} (hs : a.size < USize.size) (hT : utf8
     | array cs =>
       obtain ⟨k, r, rfl, h2⟩ := h.array_inv
       simp only [List.length_cons] at hn hq
-      rw [Clean.append (q := p + 1) (by omega) (by omega), Clean.one, other (by simp [codeOf, kArray, kString]) (by simp [codeOf, kArray, kObject]),
+      rw [Clean.append (q := p + 1) (by omega) (by omega), Clean.one, other (by simp [codeOf, kArray, kString])
+          (by simp [codeOf, kArray, kObject]),
         clean_elements ih (p := p + 1) (by omega) h2 (prefix_tail (l := [k, _]) hl) (by omega)]
       simp [Content.treat?]
     | object ms =>
@@ -599,7 +601,8 @@ private theorem cleanBelow {T : List Char} (hs : a.size < USize.size) (hT : utf8
       have hl' : _ <+: (unpack t).toList.drop (2 * (p + 1)) := prefix_tail (l := [k, _]) hl
       rw [Clean.append (q := p + 1) (by omega) (by omega), Clean.one,
         clean_members hs hT ih (p := p + 1) (by omega) h2 hl' (by omega), Content.treat?]
-      have hr := repeatedName?_eq_none hs hT (r := o.loneSurrogates == .replace) (t := t) (p := p + 1) (stop := stopAt t p) (seen := {}) h2 hl' (by omega)
+      have hr := repeatedName?_eq_none hs hT (r := o.loneSurrogates == .replace) (t := t) (p := p + 1) (stop := stopAt t p) (seen := {})
+          h2 hl' (by omega)
       have hseen : ∀ x, ¬ Seen {} x := by intro x; cases x <;> simp [Seen]
       have hat : refusedAt a o t p = none ↔ ((o.repeatedNames == .reject) = true →
           (ms.map fun m => nameKey (o.loneSurrogates == .replace) m.1).Nodup) := by
@@ -705,7 +708,8 @@ theorem refused?_reason {T : List Char} (hs : a.size < USize.size) (hT : utf8Str
           obtain ⟨es, hl', he⟩ := h2
           obtain ⟨k, r, rfl, h6⟩ := he.object_inv
           have h1' := (container_eq h2' (.inr rfl) hl').1
-          have := (repeatedName?_eq_none hs hT (r := o.loneSurrogates == .replace) (t := t) (p := m + 1) (stop := stopAt t m) (seen := {}) h6
+          have := (repeatedName?_eq_none hs hT (r := o.loneSurrogates == .replace) (t := t) (p := m + 1) (stop := stopAt t m)
+              (seen := {}) h6
             (prefix_tail (l := [k, _]) hl') (by omega)).2 ⟨?_, fun m _ => ?_⟩
           · rw [this] at h4; cases h4
           · rw [List.nodup_iff_pairwise_ne, List.pairwise_map] at hn ⊢

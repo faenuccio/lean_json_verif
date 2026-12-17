@@ -66,7 +66,7 @@ of an object write `for (name, x) in ← n.members? do`. -/
 @[always_inline] instance : ForIn (Except d.Error) d.Node d.Node where
   forIn n x f :=
     if n.code = Internal.kArray then
-      Internal.resultOf (foldFrom d.packed (fun x p => Internal.stepOf (f (Internal.node d p) x)) (n.slot + 1) n.inside x)
+      Internal.resultOf (foldFrom d.packed (fun x p => Internal.stepOf (f (Internal.node d p) x)) (n.slot + 1) n.entriesInside x)
     else n.wrongType "array"
 
 end Doc.Node

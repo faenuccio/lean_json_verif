@@ -694,7 +694,7 @@ theorem of_some {c : Content} (h : Answers x (.some (.some c))) : ∃ m, x = .ok
 
 end Doc.Answers
 
-theorem Doc.Node.get?_entry {d : Doc} {n m : d.Node} {name : String} (h : n.get? name = .ok (some m)) : m.slot ≠ 0 := by
+theorem Doc.Node.get?_slot {d : Doc} {n m : d.Node} {name : String} (h : n.get? name = .ok (some m)) : m.slot ≠ 0 := by
   unfold Doc.Node.get? at h
   simp only [bind, Except.bind, pure, Except.pure] at h
   split at h
