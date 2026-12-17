@@ -226,6 +226,20 @@ set_option Elab.async false in
 set_option maxHeartbeats 20000 in
 deriving instance ToJson for Wide100
 
+/-! The depth of the terms for a writer grows with the number of fields, inherited ones included, and deriving raises `maxRecDepth` by
+it. With half the usual limit this takes half the fields. -/
+
+fields% Wide130 130
+
+structure Inherits130 extends Wide130 where
+  last : Nat
+
+set_option maxRecDepth 256 in
+deriving instance ToJson for Wide130
+
+set_option maxRecDepth 256 in
+deriving instance ToJson for Inherits130
+
 inductive Shape where
   | empty
   | circle (radius : Nat) (label : Option String)

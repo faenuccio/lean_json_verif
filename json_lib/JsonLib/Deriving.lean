@@ -261,8 +261,10 @@ of them: the time grows by a factor of 5 to 7 for twice the fields. -/
 
 def partSize : Nat := 8
 
-/-- The function that reads the fields from `i` on of the constructor `c`; `fn` is the whole reader. -/
-def partName (fn c : Name) (i : Nat) : Name := fn ++ .mkSimple c.getString! ++ .mkSimple s!"from{i}"
+/-- The function that reads the fields from `i` on of the constructor `c`; `fn` is the whole reader. The constructor is given by its
+number, since its name may be empty. -/
+def partName (fn c : Name) (i : Nat) : MetaM Name :=
+  return fn ++ .mkSimple s!"ctor{(← getConstInfoCtor c).cidx}" ++ .mkSimple s!"from{i}"
 
 /-- The field at which a part of a reader begins, with the entries `s` and the values `xs` of the fields before. -/
 structure Start where
@@ -381,21 +383,21 @@ syntax (name := jsonRest) "jsonRest% " term:max ident num : term
   let some (_, types) := all.find? (·.1 == stx[2].getId) | throwError "no constructor `{stx[2]}`"
   (types.extract 0 stx[3].isNatLit?.get!).foldrM (init := type) fun t e => mkArrow t e
 
-/-- The reader for the type that is expected, see `JsonLib.Deriving`. `in f`: it is the function `f`, and may call its parts.
+/-- The reader for the type that is expected, see `JsonLib.Deriving`. `in f`: it is the function `f` and calls its parts.
 `from c i s`: the part that reads the fields of the constructor `c` from `i` on, of the type `jsonRest% _ c i`, with the entries `s`. -/
-syntax (name := jsonReader) "jsonReader% " term:max " in " ident (" from " ident num ident)? : term
+syntax (name := jsonReader) "jsonReader% " term:max (" in " ident (" from " ident num ident)?)? : term
 
 @[term_elab jsonReader] def elabJsonReader : TermElab := fun stx expected? => do
   let some expected := expected? | throwError "the type must be known"
   -- `from c i s`, or nothing
-  let start := stx[4]
+  let start := stx[2][2]
   let first := start[2].isNatLit?.getD 0
   forallBoundedTelescope (← instantiateMVars expected) first fun xs expected => do
     let_expr Doc.Decode d α := expected | throwError "not the type of a reader{indentExpr expected}"
     let n ← elabTermEnsuringType stx[1] (mkApp (mkConst ``Doc.Node) d)
     let part? (c : Name) (i : Nat) : MetaM (Option Name) := do
-      if i = 0 || i % partSize != 0 then return none
-      some <$> resolveGlobalConstNoOverload (mkIdent (partName stx[3].getId c i))
+      if stx[2].isNone || i = 0 || i % partSize != 0 then return none
+      some <$> resolveGlobalConstNoOverload (mkIdent (← partName stx[2][1].getId c i))
     let start? ← if start.isNone then pure none else do pure (some (start[1].getId, ⟨first, ← elabTerm start[3] none, xs⟩))
     mkLambdaFVars xs (← mkReader d (← instantiateMVars n) (← whnfR α) part? start?)
 
@@ -414,45 +416,64 @@ def hasPrivatePart (env : Environment) (info : InductiveVal) : Bool :=
     (getStructureFieldsFlattened env T (includeSubobjectFields := false)).any fun f =>
       (findField? env T f).any fun S => ((getProjFnForField? env S f).any isPrivateName))
 
-def mkFromJson (T : Name) : TermElabM (Array Command) := do
+/-- The definitions and the instance. `cut`: with separate functions for the parts of a reader of many fields. -/
+def mkFromJson (T : Name) (cut : Bool) : TermElabM (Array Command) := do
   let info ← checkInductive T
   let ctx ← mkContext ``FromJson "read" T
   let header ← mkHeader ``FromJson 0 info
   let fn := mkIdent ctx.auxFunNames[0]!
   let recursive ← isRecursive T
   let hidden := hasPrivatePart (← getEnv) info
-  let sizes ← forallTelescope info.type fun ps _ =>
+  let sizes ← if !cut then pure #[] else forallTelescope info.type fun ps _ =>
     return (← fieldTypes (mkAppN (Lean.mkConst T (info.levelParams.map mkLevelParam)) ps)).map fun (c, types) => (c, types.size)
   let self ← if recursive then pure #[← `(bracketedBinder| [FromJson $header.targetType])] else pure #[]
   let parts ← sizes.flatMapM fun (c, size) =>
     -- the last part first, as each calls the next one
     (Array.range ((size - 1) / partSize)).reverse.mapM fun j => do
       let i := (j + 1) * partSize
-      let name := mkIdent (partName fn.getId c i)
+      let name := mkIdent (← partName fn.getId c i)
       let bs := header.binders ++ self ++ #[← `(bracketedBinder| {d : Doc}), ← `(bracketedBinder| (n : Doc.Node d)),
         ← `(bracketedBinder| (s : Array Nat))]
       let type ← `(jsonRest% (Doc.Decode d $header.targetType) $(mkIdent c) $(quote i))
       let body ← `(jsonReader% n in $fn from $(mkIdent c) $(quote i) s)
       if hidden then `(private def $name:ident $bs:bracketedBinder* : $type := $body)
       else `(def $name:ident $bs:bracketedBinder* : $type := $body)
+  let body ← if cut then `(jsonReader% n in $fn) else `(jsonReader% n)
   let def_ ← if recursive then
     `(def $fn:ident $header.binders:bracketedBinder* {d : Doc} (n : Doc.Node d) : Doc.Decode d $header.targetType :=
         letI : FromJson $header.targetType := Doc.Decode.inside n fun m h => $fn:ident m
-        jsonReader% n in $fn
+        $body
       termination_by n.rest
       decreasing_by all_goals exact h)
   else
     `(def $fn:ident $header.binders:bracketedBinder* {d : Doc} (n : Doc.Node d) : Doc.Decode d $header.targetType :=
-        jsonReader% n in $fn)
+        $body)
   let inst ← `(instance $(mkIdent ctx.instName):ident $header.binders:bracketedBinder* : FromJson $header.targetType where
     read := $fn:ident)
   return parts ++ #[def_, inst]
+
+/-- The number of errors in this command so far. -/
+def errorCount : CommandElabM Nat :=
+  return (← get).messages.reportedPlusUnreported.foldl (fun n m => if m.severity matches .error then n + 1 else n) 0
+
+/-- Report an exception, so that the other types and classes of the command are still derived. -/
+def reporting (act : CommandElabM Unit) : CommandElabM Unit := do
+  try act catch e => if e.isInterrupt then throw e else logException e
 
 def fromJsonHandler (names : Array Name) : CommandElabM Bool := do
   unless ← names.allM isInductive do return false
   withoutExposeFromCtorsAll names do
     for T in names do
-      (← liftTermElabM (withoutExporting (mkFromJson T))).forM elabCommand
+      let define (cut : Bool) : CommandElabM Unit := do
+        (← liftTermElabM (withoutExporting (mkFromJson T cut))).forM elabCommand
+      let start ← get
+      let errors ← errorCount
+      let done ← try define true; pure ((← errorCount) == errors)
+        catch e => if e.isInterrupt then throw e else pure false
+      -- With an error it is done again in one function, which gives one message, for the first field that has an error.
+      unless done do
+        set start
+        reporting (define false)
   return true
 
 initialize registerDerivingHandler ``FromJson fromJsonHandler

@@ -296,6 +296,11 @@ structure WideOf (α β : Type) (k : Nat) where
   f17 : Option WideTree := f0
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
+/-- The parts of a reader do not take their names from the constructor, which may have none. -/
+inductive WideEmpty where
+  | «» (a0 a1 a2 a3 a4 a5 a6 a7 a8 : Nat)
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
 /-- 8 fields are still read by one function, 9 by two. -/
 inductive WideCases (α : Type) where
   | leaf

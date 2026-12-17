@@ -510,17 +510,20 @@ def mkToJsonEq (T inst : Name) : TermElabM (Array Command) := do
 def toJsonHandler (names : Array Name) : CommandElabM Bool := do
   unless ← names.allM isInductive do return false
   withoutExposeFromCtorsAll names do
-    for T in names do
+    for T in names do reporting do
       let inst := (← liftTermElabM (mkContext ``ToJson "toJson" T)).instName
-      -- The terms are as deep as the type has parts. The usual limit, 512, is reached with about 250.
-      let parts ← liftTermElabM do
-        (← getConstInfoInduct T).ctors.foldlM (init := 0) fun n c => return n + (← getConstInfoCtor c).numFields
+      let errors ← errorCount
+      -- The terms are as deep as the type has parts, inherited fields included. The usual limit, 512, is reached with about 250.
+      let env ← getEnv
+      let parts ← if isStructure env T then pure (getStructureFieldsFlattened env T (includeSubobjectFields := false)).size
+        else liftTermElabM do
+          (← getConstInfoInduct T).ctors.foldlM (init := 0) fun n c => return n + (← getConstInfoCtor c).numFields
       let raise (o : Options) := if maxRecDepth.get o = 0 then o else maxRecDepth.set o (maxRecDepth.get o + 6 * parts)
       withScope (fun s => { s with opts := raise s.opts }) do
         for cmds in [mkToJson, mkToJsonEq] do
           for cmd in ← liftTermElabM (withoutExporting (cmds T inst)) do
             -- what follows an error would only repeat it
-            unless (← get).messages.unreported.any (·.severity matches .error) do elabCommand cmd
+            if (← errorCount) = errors then elabCommand cmd
   return true
 
 initialize registerDerivingHandler ``ToJson toJsonHandler

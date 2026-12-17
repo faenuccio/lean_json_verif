@@ -49,6 +49,12 @@ elab "forgetting " c:command : command => do
   let env ← getEnv
   try elabCommand c finally setEnv env
 
+open Lean Elab Command in
+/-- The same for two commands. -/
+elab "forgetting " c:command " then " d:command : command => do
+  let env ← getEnv
+  try elabCommand c; elabCommand d finally setEnv env
+
 /--
 error: cannot derive: the field `pos` is a proof
 -/
@@ -57,6 +63,76 @@ forgetting structure Proof where
   n : Nat
   pos : 0 < n
   deriving FromJson
+
+/-! Such an error does not stop the other classes and types of the command. -/
+
+/--
+error: cannot derive: the field `pos` is a proof
+---
+info: instReprProof
+-/
+#guard_msgs in
+forgetting structure Proof where
+  n : Nat
+  pos : 0 < n
+  deriving FromJson, Repr
+then #synth Repr Proof
+
+/--
+error: cannot derive: the field `pos` is a proof
+---
+info: instReprProof
+-/
+#guard_msgs in
+forgetting structure Proof where
+  n : Nat
+  pos : 0 < n
+  deriving ToJson, Repr
+then #synth Repr Proof
+
+structure WithProof where
+  n : Nat
+  pos : 0 < n
+
+structure Good where
+  n : Nat
+
+/--
+error: cannot derive: the field `pos` is a proof
+---
+info: instFromJsonGood
+-/
+#guard_msgs in
+forgetting deriving instance FromJson for WithProof, Good then #synth FromJson Good
+
+/--
+error: cannot derive: the field `pos` is a proof
+---
+info: instToJsonGood
+-/
+#guard_msgs in
+forgetting deriving instance ToJson for WithProof, Good then #synth ToJson Good
+
+/-! In a reader that is cut into parts too, only the first field that has an error is reported. -/
+
+/--
+error: failed to synthesize
+  FromJson (Nat → Nat)
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command.
+-/
+#guard_msgs in
+forgetting structure NoReaders where
+  (a0 a1 : Nat) (f : Nat → Nat) (a3 a4 a5 a6 a7 a8 : Nat) (g : Nat → Bool)
+  deriving FromJson
+
+/-- The name of a part is taken: the reader is not cut. -/
+structure Taken where
+  (a0 a1 a2 a3 a4 a5 a6 a7 a8 : Nat)
+
+def instFromJsonTaken.read.ctor0.from8 : Nat := 0
+
+deriving instance FromJson, FromJsonSpec for Taken
 
 /--
 error: cannot derive: the type of the field `v` depends on another part
