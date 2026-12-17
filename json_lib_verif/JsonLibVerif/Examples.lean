@@ -171,6 +171,11 @@ set_option maxHeartbeats 200 in
 example : Internal.allCopied false "abé" 0 = true ∧ Internal.allCopied true "abé" 0 = false := by decide +kernel
 set_option maxHeartbeats 200 in
 example : Internal.pushString false "" "abé" = "\"abé\"" := by decide +kernel
+-- the text between escapes is copied as a whole in strings of more than 96 bytes with less than one escape in 64
+#guard [(97, 1), (129, 2), (300, 4), (40000, 600)].all fun (n, k) => Internal.isSparse false ("".pushn '"' k ++ "".pushn 'a' (n - k))
+#guard [(0, 0), (96, 1), (128, 2), (300, 5), (40000, 625), (40000, 40000)].all fun (n, k) =>
+  !Internal.isSparse false ("".pushn 'a' (n - k) ++ "".pushn '"' k)
+#guard Internal.isSparse false ("é" ++ "".pushn 'a' 100 ++ "\n") && !Internal.isSparse true ("é" ++ "".pushn 'a' 100 ++ "\n")
 -- one character with an escape; a whole string with one is too much for the kernel (`String.foldl`)
 set_option maxHeartbeats 200 in
 example : Internal.pushEscaped true (Internal.pushEscaped false "é" '"') '\n' = "é\\\"\\n" := by decide +kernel

@@ -513,8 +513,9 @@ def placesHold : Bool :=
 /-! ## Strings that are written -/
 
 /-- `pushString` gives what it gives when every character is written for itself. The strings are all `a` but at one place, for up to 70
-characters; and then at two or three, where the second is up to 170 characters after the first. So pieces of text that are copied as a
-whole begin and end at every place around the limits of 32 and 64, also in the middle of a block and next to longer characters. -/
+characters; and then at two or three, where the second is up to 170 characters after the first. With 200 more characters at the end there
+are few enough of them that the text between is copied as a whole. So these pieces end at every place in a block of 64 bytes, and next
+to longer characters. -/
 def writtenHold : Bool :=
   let special := ["\x00", "\n", "\x1f", " ", "!", "\"", "#", "[", "\\", "]", "\x7f", "\u0080", "é", "\uffff", "😀"]
   let a := "".pushn 'a'
@@ -524,7 +525,8 @@ def writtenHold : Bool :=
     ((List.range 70).all fun n => check ascii (a n) &&
       (List.range (n + 1)).all fun k => special.all fun c => check ascii (a k ++ c ++ a (n - k))) &&
     (List.range 170).all fun n => special.all fun c => ["\"", "é", "😀"].all fun d =>
-      [0, 1, 31, 32, 33, 47, 48, 49, 63, 64, 65].all fun k => check ascii (d ++ a n ++ c ++ a k) && check ascii (a n ++ d ++ c ++ a k ++ d)
+      [0, 1, 31, 32, 33, 62, 63, 64, 65, 127, 128].all fun k => ["", a 200].all fun t =>
+        check ascii (d ++ a n ++ c ++ a k ++ t) && check ascii (a n ++ d ++ c ++ a k ++ d ++ t)
 
 /-- How many times as long it takes to count the characters of a string of 1 MB as to see that none of them needs an escape: for the
 whole string at once, and to find the end of a run. The shortest of many runs is taken, so that other programs matter little; and
