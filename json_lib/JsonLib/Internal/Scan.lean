@@ -164,25 +164,35 @@ theorem wsBlocks_eq (a : ByteArray) (i : USize) : wsBlocks a i = skipWs a i :=
 theorem digitBlocks_eq (a : ByteArray) (i : USize) : digitBlocks a i = digitsEnd a i :=
   blocks_eq (p := isDigit) (fun a i => by rw [digitsEnd]) (forall_byte (by decide +kernel)) a i
 
-/-- The second byte of a run of plain bytes is tested alone too: between characters that are not ASCII many runs are single spaces. -/
-def plainRest (a : @& ByteArray) (i : USize) : USize :=
+/-! The first four bytes of a run are tested one by one: many runs are that short, and a block of 16 for a run of two or three bytes
+takes longer. This is done for plain bytes and whitespace, not for digits, where it costs more than it gains. -/
+
+def plainFourth (a : @& ByteArray) (i : USize) : USize :=
   if h : i < a.usize then if isPlain (a.uget i (lt_size h)) then plainBlocks a (i + 1) else i else i
-def wsRest (a : @& ByteArray) (i : USize) : USize :=
+def plainThird (a : @& ByteArray) (i : USize) : USize :=
+  if h : i < a.usize then if isPlain (a.uget i (lt_size h)) then plainFourth a (i + 1) else i else i
+def plainSecond (a : @& ByteArray) (i : USize) : USize :=
+  if h : i < a.usize then if isPlain (a.uget i (lt_size h)) then plainThird a (i + 1) else i else i
+def wsFourth (a : @& ByteArray) (i : USize) : USize :=
   if h : i < a.usize then if isWs (a.uget i (lt_size h)) then wsBlocks a (i + 1) else i else i
+def wsThird (a : @& ByteArray) (i : USize) : USize :=
+  if h : i < a.usize then if isWs (a.uget i (lt_size h)) then wsFourth a (i + 1) else i else i
+def wsSecond (a : @& ByteArray) (i : USize) : USize :=
+  if h : i < a.usize then if isWs (a.uget i (lt_size h)) then wsThird a (i + 1) else i else i
 
 /-- `plainEnd`, as it is compiled. The first byte is tested where the function is called, since many runs are empty. -/
 @[inline] def plainEndFast (a : @& ByteArray) (i : USize) : USize :=
-  if h : i < a.usize then if isPlain (a.uget i (lt_size h)) then plainRest a (i + 1) else i else i
+  if h : i < a.usize then if isPlain (a.uget i (lt_size h)) then plainSecond a (i + 1) else i else i
 /-- `skipWs`, as it is compiled. -/
 @[inline] def skipWsFast (a : @& ByteArray) (i : USize) : USize :=
-  if h : i < a.usize then if isWs (a.uget i (lt_size h)) then wsRest a (i + 1) else i else i
+  if h : i < a.usize then if isWs (a.uget i (lt_size h)) then wsSecond a (i + 1) else i else i
 /-- `digitsEnd`, as it is compiled. -/
 @[inline] def digitsEndFast (a : @& ByteArray) (i : USize) : USize := digitBlocks a i
 
 @[csimp] theorem plainEnd_fast : @plainEnd = @plainEndFast := by
-  funext a i; rw [plainEnd, plainEndFast]; simp only [plainRest, plainBlocks_eq, ← plainEnd.eq_1]
+  funext a i; rw [plainEnd, plainEndFast]; simp only [plainSecond, plainThird, plainFourth, plainBlocks_eq, ← plainEnd.eq_1]
 @[csimp] theorem skipWs_fast : @skipWs = @skipWsFast := by
-  funext a i; rw [skipWs, skipWsFast]; simp only [wsRest, wsBlocks_eq, ← skipWs.eq_1]
+  funext a i; rw [skipWs, skipWsFast]; simp only [wsSecond, wsThird, wsFourth, wsBlocks_eq, ← skipWs.eq_1]
 @[csimp] theorem digitsEnd_fast : @digitsEnd = @digitsEndFast := by
   funext a i; exact (digitBlocks_eq a i).symm
 

@@ -1001,7 +1001,7 @@ compiler, the runtime and GMP are trusted, as for every Lean program.
 | Component | Model, used in the proofs | Fast version | Link |
 |---|---|---|---|
 | Parser | `run`, byte by byte | `index` | `index_eq` (§3.4) |
-| Inner loops | `find p a i` on `Nat` | `USize`, then words of 8 bytes, then assembly | one equality each |
+| Inner loops | `find p a i` on `Nat` | `USize`, then words of 8 bytes, now marks for 16 bytes (S4 of `performance.md`); perhaps assembly | one equality each |
 | Digits to number | `digitsVal` (specification) | by halves | equality |
 | Number to digits | `Nat.toDigits 10` | by halves | equality |
 | Decoding strings | `characters` of the units (specification) | bytes into a buffer | equality |

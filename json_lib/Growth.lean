@@ -13,8 +13,11 @@ Before that it checks that no function gives 0 for all its texts, as it does if 
 one text in which the entries of the index do not fit into 63 bits (`JsonLib.Internal.Packed`), since the other tests
 have no text that is so long; and strings of up to 70 bytes with one character or byte at every place that is not ASCII, as
 the C compiler takes many bytes at a time there (32 on x86-64, and 4 for what is left). The same for writing: strings with one
-character at every place that may need an escape. And whether a long string needs an escape must be seen much faster than its
-characters are counted, which is so only as long as the C compiler takes many bytes at a time.
+character at every place that may need an escape. And whether a long string needs an escape, and where plain bytes, whitespace and
+digits end, must be seen much faster than characters are counted, and `lowestBit` must be one instruction: this is so only as long as the C
+compiler takes many bytes at a time and recognises the forms of `JsonLib.Internal.Marks`. So `lake test` fails with a compiler that does
+not, such as that of Lean 4.34 and before, gcc, or a build without optimisation. The ends found 16 bytes at a time are compared with
+the model that goes byte by byte.
 
 `lake test` runs it; `lake exe growth -v` shows all times.
 -/
@@ -536,15 +539,18 @@ def writtenHold : Bool :=
         check ascii (d ++ a n ++ c ++ a k ++ t) && check ascii (a n ++ d ++ c ++ a k ++ d ++ t)
 
 /-- `plainEnd`, `skipWs` and `digitsEnd` give what their model `find` gives, which goes byte by byte: for up to 70 bytes, all of the class but
-at one place, from each of the first 18 positions. So the other byte is at every place of three blocks of 16 bytes and of the rest, which is
-read one by one. At each place it is one of the bytes next to the bounds of the class, and every byte is tried at one place. -/
+at one place, at two places, or from one place on, from each of the first 18 positions. So the other bytes are at every place of three blocks of
+16 bytes and of the rest, which is read one by one. They are bytes next to the bounds of the class, and every byte is tried at a few places. -/
 def endsHold : Bool :=
   open JsonLib.Internal in
   let holds (loop : ByteArray → USize → USize) (p : UInt8 → Bool) (inside : UInt8) (others : List UInt8) : Bool :=
     let check (a : ByteArray) : Bool := (List.range 18).all fun i => (loop a i.toUSize).toNat == find p a i
     let all (n : Nat) : ByteArray := ⟨Array.replicate n inside⟩
-    ((List.range 70).all fun n => check (all n) && (List.range n).all fun k => others.all fun b => check ((all n).set! k b)) &&
-      (List.range 256).all fun b => check ((all 40).set! 20 b.toUInt8)
+    let out := others.headD 0
+    ((List.range 70).all fun n => check (all n) && (List.range n).all fun k =>
+      check ⟨(all k).data ++ Array.replicate (n - k) out⟩ && check (((all n).set! k out).set! (k + 5) out) &&
+      others.all fun b => check ((all n).set! k b)) &&
+      (List.range 256).all fun b => [20, 33, 34, 35].all fun k => check ((all 40).set! k b.toUInt8)
   holds plainEnd isPlain 0x61 [0x1f, 0x22, 0x5c, 0x80] && holds skipWs isWs 0x20 [0x08, 0x0b, 0x21] && holds digitsEnd isDigit 0x30 [0x2f, 0x3a]
 
 /-- `n` steps that each need the result of the one before, with `lowestBit` or without. -/
@@ -553,35 +559,49 @@ def chain (marks : Bool) : Nat → UInt64 → UInt64
   | n + 1, x => chain marks n ((if marks then x + JsonLib.Internal.lowestBit x else x) * 0x5851F42D4C957F2D + 0x14057B7EF767814F)
 
 /-- What is fast only if the C compiler treats many bytes at once, or finds the instruction that is meant: its name; how many times as fast
-as the characters of a string of 1 MB are counted; the least that is accepted; and what to look at if it is slower. The shortest of many runs is taken,
-so that other programs matter little; and nothing is allocated, so that the memory does not matter. -/
+as the characters of a string of 32 KB are counted; the least that is accepted; and what to look at if it is slower. The inputs fit into the
+cache of the processor, so that other programs that use the memory matter little. Each function runs 200 times for one sample, and the
+shortest of 30 samples is taken; nothing is allocated. -/
 def speeds : IO (List (String × Float × Float × String)) := do
-  let s := "".pushn 'a' 1000000
-  let bytes (b : UInt8) : ByteArray := ⟨Array.replicate 1000000 b⟩
+  let n := 32768
+  let s := "".pushn 'a' n
+  let bytes (b : UInt8) : ByteArray := ⟨Array.replicate n b⟩
   let shortest {α : Type} (f : α → Nat) (s : α) (holds : Nat → Bool) : IO Float := do
     let mut best := 0
-    for i in [0:40] do
+    for i in [0:30] do
       let g := delay f s
       let t ← IO.monoNanosNow
-      let r ← run g
+      let mut r := 0
+      for _ in [0:200] do
+        let x ← run g
+        unless holds x do throw (.userError "not the result")
+        r := r + x
       let t' ← IO.monoNanosNow
-      unless holds r do throw (.userError "not the result")
+      if r = 0 then throw (.userError "not the result")
       best := if i = 0 then t' - t else min best (t' - t)
     return best.toFloat
-  let million := (· == 1000000)
-  let count ← shortest (fun s => s.foldl (fun n c => if c = 'b' then n else n + 1) 0) s million
+  let all := (· == n)
+  let count ← shortest (fun s => s.foldl (fun n c => if c = 'b' then n else n + 1) 0) s all
   let copied ← shortest (fun s => if JsonLib.Internal.allCopied false s 0 then 1 else 0) s (· == 1)
-  let run ← shortest (JsonLib.Internal.runEnd false · 0) s million
-  let plain ← shortest (fun a => (JsonLib.Internal.plainEnd a 0).toNat) (bytes 0x61) million
-  let ws ← shortest (fun a => (JsonLib.Internal.skipWs a 0).toNat) (bytes 0x20) million
-  let digits ← shortest (fun a => (JsonLib.Internal.digitsEnd a 0).toNat) (bytes 0x30) million
-  let without ← shortest (fun x => (chain false 100000 x).toNat) 1 (· != 0)
-  let lowest ← shortest (fun x => (chain true 100000 x).toNat) 1 (· != 0)
+  let run ← shortest (JsonLib.Internal.runEnd false · 0) s all
+  let plain ← shortest (fun a => (JsonLib.Internal.plainEnd a 0).toNat) (bytes 0x61) all
+  let ws ← shortest (fun a => (JsonLib.Internal.skipWs a 0).toNat) (bytes 0x20) all
+  let digits ← shortest (fun a => (JsonLib.Internal.digitsEnd a 0).toNat) (bytes 0x30) all
+  let without ← shortest (fun x => (chain false 3000 x).toNat) 1 (· != 0)
+  let lowest ← shortest (fun x => (chain true 3000 x).toNat) 1 (· != 0)
   let marks := "does the C compiler still recognise `marks`?"
-  return [("the search for escapes", count / copied, 4, "does `joinFlags` go byte by byte?"),
-    ("the end of a run", count / run, 4, ""),
-    ("the end of plain bytes", count / plain, 10, marks), ("the end of whitespace", count / ws, 10, marks), ("the end of digits", count / digits, 10, marks),
-    ("a chain without `lowestBit`, against one with it", without / lowest, 0.3, "does the C compiler still make one instruction of `lowestBit`?")]
+  return [("escapes", count / copied, 4, "does `joinFlags` go byte by byte?"),
+    ("runs", count / run, 4, ""),
+    ("plain bytes", count / plain, 10, marks), ("whitespace", count / ws, 10, marks), ("digits", count / digits, 10, marks),
+    ("lowestBit", without / lowest, 0.3, "does the C compiler still make one instruction of `lowestBit`?")]
+
+/-- The ratios that are too small, measured twice, so that a busy machine does not cause a failure. -/
+def slowSpeeds : IO (List (String × Float × Float × String) × List (String × Float × Float × String)) := do
+  let first ← speeds
+  let slow := first.filter fun (_, r, least, _) => r < least
+  if slow.isEmpty then return (first, [])
+  let again ← speeds
+  return (again, again.filter fun (name, r, least, _) => r < least && slow.any (·.1 == name))
 
 /-! ## Measurements that measure nothing -/
 
@@ -620,11 +640,13 @@ def measureAll (args : List String) : IO UInt32 := do
   unless endsHold do
     IO.eprintln "wrong: the end of the plain bytes, of whitespace or of digits"
     return 3
-  for (name, ratio, least, question) in ← speeds do
-    if args.contains "-v" then IO.println s!"{name}: {ratio}"
-    if ratio < least then
+  let (ratios, slow) ← slowSpeeds
+  IO.println s!"times as fast as counting characters: {", ".intercalate (ratios.dropLast.map fun (name, r, _, _) => s!"{name} {r.round.toUInt64}")}; \
+    the chain without `lowestBit` takes {(ratios.getLast!.2.1 * 100).round.toUInt64}% of the time with it"
+  unless slow.isEmpty do
+    for (name, ratio, least, question) in slow do
       IO.eprintln s!"slow: {name}: {ratio} times as fast as the comparison, at least {least} is expected; {question}"
-      return 3
+    return 3
   unless lastHolds do
     IO.eprintln "wrong: the last entry of a document is not the one that is meant"
     return 3

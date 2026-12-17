@@ -11,7 +11,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   1.2 to 4 times (N1), texts that are mostly long ASCII strings up to 2 times (S2), and integers of 19 to 54 digits 1.3 to 2 times (#49).
   Long strings are written up to 12 times as fast (W4), those of more than 96 bytes with few escapes 1.3 to 3.5 times (W5; very long ones more).
   The end of a string is found up to 5 times as fast (S3), so texts with long strings are read 1.1 to 1.9 times as fast.
-  Sixteen bytes are compared at once (S4): the index of ordinary texts takes 0.57 to 0.76 of the time, trees 0.83 to 0.93.
+  Sixteen bytes are compared at once (S4): the index of ordinary texts takes 0.57 to 0.75 of the time, trees 0.86 to 0.92.
   Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.85 of the time.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
@@ -464,8 +464,8 @@ makes vector instructions by itself, if it recognises what is meant. With clang 
   comparisons of 16 bytes (`pcmpeqb`) and one instruction that collects the bits (`pmovmskb`).
 * *`lowestBit`*: the number of ones in `~~~m &&& (m - 1)`, counted in the usual way with three constants. It becomes one instruction (`tzcnt`).
 
-`plainEnd`, `skipWs` and `digitsEnd` use them, and `literalEnd` compares its three or four bytes at once. For strings and whitespace two bytes are
-still tested alone, the first where the function is called: many are that short. The definitions stay; `plainEnd_fast`,
+`plainEnd`, `skipWs` and `digitsEnd` use them, and `literalEnd` compares its three or four bytes at once. For strings and whitespace the first four bytes are
+still tested one by one, the first where the function is called: many runs are that short. The definitions stay; `plainEnd_fast`,
 `skipWs_fast`, `digitsEnd_fast` and `literalEnd_fast`, marked `csimp`, say that the ends are the same.
 Code and proofs are 282 new lines in the library, and 159 of S3 are gone. `json_lib_verif` did not change.
 
@@ -477,43 +477,55 @@ citm_catalog, 70 % for strings of a few words, and 7 % for small containers. Mak
 | | index (`Doc.parse`) | tree |
 |---|--:|--:|
 | canada | 0.57 | 0.86 |
-| citm_catalog | 0.61 | 0.83 |
-| gsoc-2018 | 0.65 | 0.93 |
-| records | 0.68 | 0.89 |
-| github_events | 0.70 | 0.87 |
-| twitter | 0.72 | 0.89 |
-| twitter without spaces | 0.76 | 0.92 |
-| French text | 0.61 | 0.88 |
-| strings of a few words | 0.69 | 0.86 |
-| strings_plain | 0.50 | 0.89 |
-| strings of 1 to 8 bytes | 0.54 | 0.87 |
-| strings of 5 to 60 bytes | 0.56 | 0.86 |
-| decimals_1000 | 0.20 | 0.98 |
-| integers | 0.83 | 0.95 |
-| small_containers | 0.89 | 0.96 |
-| exponents, poet | 0.92, 0.96 | 0.96, 0.99 |
-| strings_non_ascii, strings_unicode_escapes | 1.00 | 1.00 |
+| citm_catalog | 0.69 | 0.88 |
+| gsoc-2018 | 0.64 | 0.92 |
+| records | 0.71 | 0.91 |
+| github_events | 0.74 | 0.89 |
+| twitter | 0.75 | 0.91 |
+| French text | 0.65 | 0.90 |
+| strings of a few words | 0.57 | 0.86 |
+| strings of 5 to 60 bytes | 0.58 | 0.85 |
+| strings of 5 bytes | 0.86 | 0.96 |
+| names of objects | 0.54 | 0.87 |
+| integers | 0.82 | 0.95 |
+| small_containers | 0.88 | 0.97 |
+| poet | 0.96 | 0.99 |
+| strings_non_ascii | 1.00 | 0.99 |
 | a document of 100 bytes | 0.82 | 0.96 |
 
-Typed reading takes 0.86 for canada, 0.89 for records and 0.97 for integers; texts in pieces (`Reader`) 0.61 to 0.82;
-`foldLines` 0.85; texts with an error at the end 0.75 to 0.98, but 1.01 where they are mostly whitespace.
+Before the first four bytes were tested one by one (see below), typed reading took 0.86 for canada, 0.89 for records and 0.97 for integers; texts in
+pieces (`Reader`) 0.61 to 0.82; `foldLines` 0.85; texts with an error at the end 0.75 to 0.98, but 1.01 where they are mostly whitespace.
 
-**Worse or no better.**
-No text tested takes longer than the spread between two builds. Nothing is gained for strings that are mostly `\u` escapes or not ASCII, nor for writing
-(0.99 to 1.02), which does not use these functions. The test of the second byte is a compromise: without it the index of strings_non_ascii takes
-1.04 to 1.06, with it French text gains less (0.61 in place of 0.52), and records, twitter and citm_catalog 1 to 3 % less.
+**Worse.** A run that is found with a block of 16 bytes costs more than one of a few bytes found one by one. So short runs of the same length, one
+after the other, are slower than before, and the first four bytes of plain text and of whitespace are tested one by one. What is left, against
+b6c0e35, index and tree:
+
+| | testing the first two bytes | the first four, as now |
+|---|--:|--:|
+| `"aaé"` repeated in a string | 1.34, 1.37 | 0.57, 0.99 |
+| `"aaaé"` repeated | 1.75, 1.26 | 1.12, 1.05 |
+| `"aaa\n"` repeated | 1.35, 1.09 | 0.97, 0.97 |
+| `[1,\r\n1,\r\n…]`, lines ending in CR LF | 1.91, 1.35 | 1.57, 1.32 |
+| `[1, 2, …]`, numbers of one digit with a space | 1.18, 1.09 | 1.12, 1.07 |
+| two spaces between all tokens | 0.99, 1.00 | 0.86, 0.95 |
+
+A number of one digit still pays for a block. Testing its first digit alone too removes the last two rows, but makes the index of canada, integers and
+records 5 to 15 % slower. Runs of random length are all faster. The four bytes one by one cost the usual texts up to 6 % of the time of the index
+(citm_catalog 0.69 in place of 0.66, French text 0.65 in place of 0.61, names 0.54 in place of 0.50). Nothing is gained for strings that are mostly `\u`
+escapes or not ASCII, nor for writing (0.99 to 1.02), which does not use these functions.
 
 The peak of the memory is the same within 2 %.
 
 **In the interpreter** (`#eval`, `#guard`) there are no vector instructions, and 16 bytes are tested one by one with more steps for each. The index takes 1.7
-times as long for twitter, 1.9 times for strings of 5 to 60 bytes, 2.1 times for documents of 100 bytes and 2.8 times for strings of 1 to 8 bytes; a tree
-1.4, 1.5, 1.6 and 1.9 times. Without the test of the second byte it was up to 3.3 and 2.2 times. Nothing else that is cheap lowered it.
+times as long for twitter, 1.9 times for strings of 5 to 60 bytes, 2.1 times for documents of 100 bytes and 2.3 times for strings of 1 to 8 bytes; a tree
+1.3, 1.5, 1.5 and 1.7 times. With only the first byte tested alone it was up to 3.3 and 2.2 times. Nothing else that is cheap lowered it.
 `precompileModules` would avoid it, but changes how every user builds.
 
 **It depends on the compiler.** The versions of clang in Lean 4.35 to 4.37 recognise the forms; those in Lean 4.34 and before, clang 19 of Debian and gcc 14 do
 not, and then the ends are found more slowly than with S3. For ARM processors clang also makes vector code, which was not run. `lake test` measures both
-forms: plain bytes are passed over 32 times as fast as characters are counted, whitespace 29 and digits 40 times, and 2.4 times if the form is missed;
-below 10 it fails. For `lowestBit` it compares two chains of multiplications, one with it: 0.5 to 0.6, 0.2 if missed, and it fails below 0.3.
+forms on 32 KB, which stay in the cache of the processor, so that other programs that load the memory matter little: plain bytes are passed over 32 times as
+fast as characters are counted, whitespace 29 and digits 39 times (24 to 32 with 20 programs that copy 32 MB each), and 2.4 times if the form is missed;
+below 10 it fails, if a second measurement agrees. It prints one line with these figures. For `lowestBit` it compares two chains of multiplications, one with it: 0.5 to 0.6, 0.2 if missed, and it fails below 0.3.
 
 **Tried, and left as later options.**
 
