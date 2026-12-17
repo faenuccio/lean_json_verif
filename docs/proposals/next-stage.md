@@ -193,8 +193,9 @@ document that was read is not a goal: it is no part of the RFC.
 
 **Done when:** the new library conforms with no limit set; every adversarial input of stage A grows
 in proportion to its length, or nearly; deep nesting works with a stack of 8 MiB; no operation of the
-public interface can panic; and it is no slower than today's library on any benchmark point, unless
-the reason is written down.
+public interface can panic; `toJson` of a `Float` loses no digit; writing, also indented, of a flat
+array of 100,000 elements does not overflow that stack (both fail today); and it is no slower than
+today's library on any benchmark point, unless the reason is written down.
 
 ## Stage C: performance in pure Lean
 

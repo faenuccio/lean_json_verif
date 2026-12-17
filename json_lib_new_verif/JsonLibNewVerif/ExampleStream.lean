@@ -1,0 +1,130 @@
+/-
+# Examples: texts that arrive in pieces
+-/
+module
+
+public import JsonLibNew
+public meta import JsonLibNew
+public import JsonLibNewVerif.Lines
+public meta import JsonLibNewVerif.Lines
+
+public meta section
+
+namespace JsonLib.ExampleStream
+
+/-- The bytes in pieces of `n` bytes, the last one shorter. -/
+def pieces (n : Nat) (a : ByteArray) : List ByteArray :=
+  (List.range (a.size / n + 1)).map fun i => a.extract (n * i) (n * i + n)
+
+def outcome : Except ParseError Doc → String
+  | .ok d => s!"{repr d.index} {repr d.bytes.toList} {d.offset}"
+  | .error e => s!"{e.pos.offset} {e}"
+
+/-- Cut in every way into pieces of equal length, and into two, the text gives what it gives as a whole. -/
+def agrees (a : ByteArray) (o : ReadOptions := {}) : Bool :=
+  let whole := outcome (Doc.parse a o)
+  (List.range (a.size + 1)).all fun i =>
+    outcome (Reader.read (pieces (i + 1) a) o) = whole &&
+    outcome (Reader.read [a.extract 0 i, .empty, a.extract i a.size] o) = whole
+
+def bom : ByteArray := ⟨#[0xEF, 0xBB, 0xBF]⟩
+
+def samples : List ByteArray := [
+  "{\"a\": [1, -2.5e3, \"\\ud83d\\ude00 é€😀\"], \"a\": {\"b\": null}}".toUTF8, " \n[true, false]\r\n".toUTF8, "12".toUTF8,
+  "".toUTF8, "  ".toUTF8, "[1,\n 2,\n x]".toUTF8, "[1, 2".toUTF8, "[1] 2".toUTF8, "\"\\ud800\"".toUTF8, "[[[]]]".toUTF8,
+  "[\"a\x01\"]".toUTF8, "tru".toUTF8, "[1,]".toUTF8, ⟨#[0x22, 0xC3, 0x22]⟩, ⟨#[0x22, 0xE2, 0x82]⟩, ⟨#[0xEF]⟩, ⟨#[0xEF, 0xBB]⟩,
+  bom, bom ++ "[1]".toUTF8, bom ++ "[1".toUTF8, bom ++ bom ++ "1".toUTF8]
+
+#guard samples.all (agrees ·)
+#guard samples.all (agrees · { skipBom := true })
+#guard samples.all (agrees · { repeatedNames := .reject, loneSurrogates := .reject, limits := { maxDepth := some 2 } })
+
+def failure (ps : List String) (o : ReadOptions := {}) : String :=
+  match Reader.read (ps.map String.toUTF8) o with
+  | .ok _ => "no error"
+  | .error e => toString e
+
+#guard failure ["[1,\n", " x", "]"] = failure ["[1,\n x]"]
+-- The text is over the limit and not JSON: in pieces, what comes first is reported; `Doc.parse` looks at the length first.
+#guard failure ["[x", ",1,2,3]"] { limits := { maxBytes := some 5 } } = failure ["[x"]
+#guard failure ["[x,1,2,3]"] { limits := { maxBytes := some 5 } } = failure ["[1,1", ",2,3]"] { limits := { maxBytes := some 5 } }
+
+/-- What `Doc.parseStream` returns for a stream with these bytes. -/
+def streamed (a : ByteArray) (o : ReadOptions := {}) : IO String := do
+  let buffer ← IO.mkRef { data := a : IO.FS.Stream.Buffer }
+  return outcome (← Doc.parseStream (.ofBuffer buffer) o)
+
+/-- info: true -/
+#guard_msgs in #eval do
+  let long := ("[" ++ ",".intercalate ((List.range 30000).map toString) ++ "]").toUTF8
+  return (← (long :: samples).allM fun a => return (← streamed a) = outcome (Doc.parse a))
+
+/-! ## JSON Lines -/
+
+def lines (a : ByteArray) (o : ReadOptions := {}) : List String := render (LineReader.read [a] o)
+where render (rs : Array (Nat × Except ParseError Doc)) : List String := rs.toList.map fun (n, r) => s!"{n}: " ++ match r with
+  | .ok d => String.fromUTF8! d.root.source
+  | .error e => toString e
+
+-- Blank lines are skipped and counted; the last line needs no end; an error ends only its line.
+#guard lines "1\n\n[2]\r\n \t\r\n{\"a\":3}".toUTF8 = ["1: 1", "3: [2]", "5: {\"a\":3}"]
+#guard lines "1\n2\n".toUTF8 = ["1: 1", "2: 2"]
+#guard lines "".toUTF8 = [] && lines "\n\n".toUTF8 = []
+#guard lines "[1,\n2]\n3".toUTF8 =
+  ["1: line 1, column 4: expected a value, found the end of the text", "2: line 2, column 2: expected the end of the text, found ']'",
+   "3: 3"]
+#guard lines "[1,2,3]\n[1]\n          \n  \n".toUTF8 { limits := { maxBytes := some 4 } } =
+  ["1: line 1, column 5: more than 4 bytes", "2: [1]", "3: line 3, column 5: more than 4 bytes"]
+-- A byte order mark may stand before the first line only.
+#guard lines (bom ++ "1\n2".toUTF8) { skipBom := true } = ["1: 1", "2: 2"]
+#guard (lines ("1\n".toUTF8 ++ bom ++ "2".toUTF8) { skipBom := true }).length = 2
+#guard lines (bom ++ " \n2".toUTF8) { skipBom := true } = ["2: 2"]
+
+#guard splitLines [49, 10, 10, 50] = [[49], [], [50]] && splitLines [10] = [[], []] && splitLines [] = [[]]
+
+def agreesLines (a : ByteArray) (o : ReadOptions := {}) : Bool :=
+  (List.range (a.size + 1)).all fun i =>
+    lines.render (LineReader.read (pieces (i + 1) a) o) = lines a o &&
+    lines.render (LineReader.read [a.extract 0 i, .empty, a.extract i a.size] o) = lines a o
+
+def sampleLines : ByteArray := bom ++ "{\"a\": 1}\n\n[1, 2, 3, 4]\r\n             \n\"é😀\"\nx\n 5 ".toUTF8
+#guard agreesLines sampleLines && agreesLines sampleLines { skipBom := true }
+#guard (List.range 14).all fun n => agreesLines sampleLines { skipBom := true, limits := { maxBytes := some n } }
+
+/-- What `Doc.foldLines` gives for a stream with these bytes, line by line and in blocks. -/
+def folded (a : ByteArray) (o : ReadOptions := {}) (blocks : Bool) : IO (List String) := do
+  let buffer ← IO.mkRef { data := a : IO.FS.Stream.Buffer }
+  return lines.render (← Doc.foldLines (.ofBuffer buffer) (fun rs n r => return rs.push (n, r)) #[] o blocks)
+
+/-- info: true -/
+#guard_msgs in #eval show IO Bool from do
+  let long := ("[1]\n[" ++ ",".intercalate ((List.range 30000).map toString) ++ "]\n\n2").toUTF8
+  (samples ++ [sampleLines, long]).allM fun a => [{}, { skipBom := true, limits := { maxBytes := some 9 } }].allM fun o => do
+    return (← folded a o false) = lines a o && (← folded a o true) = lines a o
+
+/-- A stream that gives what `read` asks for, and fails if that is more than has arrived: one that stays open would wait. -/
+def openStream (a : ByteArray) : IO IO.FS.Stream := do
+  let buffer ← IO.mkRef { data := a : IO.FS.Stream.Buffer }
+  return { IO.FS.Stream.ofBuffer buffer with
+    read := fun n => do
+      let b ← buffer.get
+      if b.data.size < b.pos + n.toNat then throw <| .userError "waiting"
+      (IO.FS.Stream.ofBuffer buffer).read n }
+
+/-- The lines that have arrived are given before anything more is asked for. -/
+def given (a : ByteArray) : IO (List String) := do
+  let out ← IO.mkRef #[]
+  try Doc.foldLines (← openStream a) (fun _ n r => out.modify (·.push (n, r))) () catch _ => pure ()
+  return lines.render (← out.get)
+
+/-- info: ["1: 1", "3: [2]"] -/
+#guard_msgs in #eval given "1\n\n[2]\n[3]".toUTF8
+
+/-- info: "1: 10, 2: line 2, column 2, at [0]: not a value of type Nat, 4: 32, 5: line 5, column 2: expected a value or ']', found the end of the text, " -/
+#guard_msgs in #eval show IO String from do
+  let buffer ← IO.mkRef { data := "[1,2,3,4]\n[-1]\n\n[32]\n[".toUTF8 : IO.FS.Stream.Buffer }
+  Doc.foldLines (.ofBuffer buffer) (init := "") fun s n r => return s ++ s!"{n}: " ++ (match r with
+    | .ok d => match d.decode? (Array Nat) with | .ok x => toString (x.foldl (· + ·) 0) | .error e => toString e
+    | .error e => toString e) ++ ", "
+
+end JsonLib.ExampleStream

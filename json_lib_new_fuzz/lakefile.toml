@@ -1,0 +1,24 @@
+name = "JsonFuzzNew"
+version = "0.1.0"
+license = "Apache-2.0"
+licenseFiles = ["../LICENSE"]
+# No module may need more than 2 GB of memory, the mapped files of its imports included (the largest needs 0.7 GB):
+# beyond that `lean` stops.
+weakLeanArgs = ["-M2048"]
+defaultTargets = ["json_new_server"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "JsonSpec"
+path = "../json_spec"
+
+[[require]]
+name = "JsonLibNew"
+path = "../json_lib_new"
+
+# It answers the Python tests in `tests/` with what `JsonLibNew` and the reference checker `JsonSpec.evaluateBytes` do.
+[[lean_exe]]
+name = "json_new_server"
+root = "JsonServer"
