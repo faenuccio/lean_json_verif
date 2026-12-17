@@ -8,7 +8,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
 
 * Numbers, the writer, the memory of small values and the rejection of texts are improved, the index has half the size (I1), texts in
   pieces are read 2 to 19 times as fast (R1), floats with 16 and more digits two to four times (P1), objects with repeated names
-  1.2 to 4 times (N1), texts that are mostly long ASCII strings up to 2 times (S2), and integers with more than 18 digits 1.4 times.
+  1.2 to 4 times (N1), texts that are mostly long ASCII strings up to 2 times (S2), and integers of 19 to 54 digits 1.3 to 2 times (#49).
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for data in memory is mostly allocation, not computation. No large idea is left.
@@ -360,10 +360,11 @@ Not done: to keep the `String`, if the input is one, and to take its parts with 
 proposed. Alone, a string of 4 bytes takes 12 ns in this way instead of 30, one of 64 bytes 33 instead of 47. It was not tried on whole
 texts. It needs a change of `Doc`, and for bytes as input a second copy of the text.
 
-### Integers with more than 18 digits
+### Integers with more than 18 digits (#49)
 
 Every number is kept in lowest terms, so `make` asks whether the coefficient ends in 0, which for a large integer is a division by GMP
-(55 ns). Now the last 18 digits are read as a word, and only this word is divided (`longNumber`). What is left for a number of 20 to 36 digits
+(55 ns). Now the last 18 digits are read as a word, and only this word is divided (`longNumber`). That is about half of the gain. The rest is
+that up to 36 digits no table of powers is built, and that some lengths, such as 37, need fewer products. What is left for a number of 20 to 36 digits
 is one product and one sum of large integers, together 168 ns, and the memory for them. `lake exe arithmetic` counts them.
 
 integers_20_to_40, MB/s, the mean of three builds with the code at different addresses, fafd05a against this change:
@@ -373,12 +374,19 @@ integers_20_to_40, MB/s, the mean of three builds with the code at different add
 | read / read and use | 75 / 64 | 104 / 87 | 1.37 |
 | read typed, as `Int` | 65 | 86 | 1.32 |
 
+One integer in a tree, by its length (one build of each version). From about 55 digits on the gain is mostly small:
+
+| digits | 19 | 20 | 30 | 37 | 40 | 54 | 60 | 73 | 100 | 1000 |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| before, ns | 86 | 330 | 349 | 604 | 629 | 652 | 750 | 980 | 1175 | 10980 |
+| after, ns | 55 | 237 | 254 | 308 | 473 | 497 | 710 | 739 | 1133 | 10560 |
+
 Worse: canada and decimals_17 are read about 2 % slower, 1 to 1.5 ns a number, though nothing changed for numbers with a point but the code
 around them. Two other ways to write it gave the same. The other files are within 1 %, and the memory is the same.
 Not covered: numbers with a point and more than 19 digits. The definition is as before (`wholeNumber_fast` is marked `csimp`). The proof is
 about 100 lines and holds for all bytes, also for those that are no digits.
 
-Not worth it: to make the large integer by a shift instead of the product. It would save about 37 of 320 ns and needs a product of
+Not worth it: to make the large integer by a shift instead of the product. It would save about 37 of the 237 to 270 ns for 20 to 36 digits, and needs a product of
 128 bits.
 
 ### P2. Each digit read once: rejected
@@ -387,7 +395,8 @@ Not worth it: to make the large integer by a shift instead of the product. It wo
 characters, for an estimated 10 to 20 % on canada and integers.
 
 Samples of the running program for `read`: `number` takes 27 % on integers and 31 % on canada, allocating, freeing and pushing about
-30 %, the index about 25 %. A number in integers takes 36 ns, of which `number` takes 16; the three passes alone take about 6, 2 and 6 ns.
+30 %, the index about 25 %. Timed alone, outside of `read`, `number`
+takes 16 ns for a number of integers, and its three passes about 6, 2 and 6; the whole `read` takes 36 ns a number.
 
 The speed against fafd05a, with one loop (32 lines), and with eight digits at a time as well (67 lines), both without proof:
 

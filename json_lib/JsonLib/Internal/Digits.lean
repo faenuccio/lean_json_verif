@@ -2,7 +2,8 @@
 # Numbers of the text
 
 The digits from `i` to `j` as a number, and the number between two positions in lowest terms. Final zeros
-are dropped before the digits are converted, so nothing is divided. Long numbers are converted by halves.
+are dropped before the digits are converted, so none have to be divided away. Whether the last digit is 0 is asked of a word, except
+for numbers with a point and more than 19 digits. Long numbers are converted by halves.
 -/
 module
 
@@ -85,7 +86,8 @@ The theorem `wholeNumber_fast` holds for all bytes, also for those that are no d
 /-- The number `±c · 10^x`, where `c` is given by the digits from `i` to `j`. -/
 def wholeNumber (neg : Bool) (a : @& ByteArray) (i j : USize) (x : Int) : JsonNumber := JsonNumber.make neg (digits a i j) x
 
-/-- The number `±(high · 10^18 + low) · 10^x`. -/
+/-- The number `±(high · 10^18 + low) · 10^x`. The second case does not occur in a text that has been indexed, since zeros at the end are
+dropped before; it is there because the theorem is about all bytes. -/
 def joined (neg : Bool) (high low : Nat) (x : Int) : JsonNumber :=
   if h : low % 10 ≠ 0 then ⟨neg, high * 1000000000000000000 + low, x, .inl (by omega)⟩
   else JsonNumber.make neg (high * 1000000000000000000 + low) x

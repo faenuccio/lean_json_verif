@@ -152,6 +152,8 @@ example : JsonNumber.ofFloat? 0.30000000000000004 = some (.make false 3000000000
 -- an integer of more than 18 digits, where the compiled program looks at the last 18 alone. This is about `joined` and `make`: the kernel
 -- cannot compute with positions in a text (`number`), since the size of `USize` depends on the machine
 set_option maxHeartbeats 200 in
+example : Internal.joined true 12 345678901234567801 0 = .make true 12345678901234567801 0 := by decide +kernel
+set_option maxHeartbeats 200 in
 example : Internal.joined true 12 345678901234567800 0 = .make true 12345678901234567800 0 := by decide +kernel
 set_option maxHeartbeats 200 in
 example : JsonNumber.make false 12345678901234567800 0 = .make false 123456789012345678 2 := by decide +kernel
