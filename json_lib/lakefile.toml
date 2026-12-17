@@ -25,12 +25,20 @@ name = "growth"
 root = "Growth"
 
 # `lake exe arithmetic`: whether numbers are read and written without the library for large integers. The linker counts
-# the calls, see `Arithmetic.c`; the path is relative to this directory, so run it here.
+# the calls, see `Arithmetic.c`, which the C compiler of Lean translates while it links. On Linux only.
+[[input_file]]
+name = "counters"
+path = "Arithmetic.c"
+text = true
+
 [[lean_exe]]
 name = "arithmetic"
 root = "Arithmetic"
+moreLinkObjs = ["counters"]
 moreLinkArgs = [
-  "Arithmetic.c",
-  "-Wl,--wrap=lean_nat_pow,--wrap=lean_nat_log2,--wrap=lean_nat_big_add,--wrap=lean_nat_big_sub",
-  "-Wl,--wrap=lean_nat_big_mul,--wrap=lean_nat_big_div,--wrap=lean_nat_big_mod",
-  "-Wl,--wrap=lean_nat_big_shiftl,--wrap=lean_nat_big_shiftr"]
+  "-Wl,--wrap=lean_nat_pow,--wrap=lean_nat_big_add,--wrap=lean_nat_big_sub,--wrap=lean_nat_big_mul",
+  "-Wl,--wrap=lean_nat_big_div,--wrap=lean_nat_big_mod,--wrap=lean_nat_big_shiftl,--wrap=lean_nat_big_shiftr",
+  "-Wl,--wrap=lean_nat_overflow_mul,--wrap=lean_int_big_add,--wrap=lean_int_big_sub,--wrap=lean_int_big_mul",
+  "-Wl,--wrap=lean_int_big_div,--wrap=lean_int_big_mod,--wrap=lean_int_big_ediv,--wrap=lean_int_big_emod",
+  "-Wl,--wrap=lean_nat_log2,--wrap=lean_int_big_neg,--wrap=lean_big_int_to_nat,--wrap=lean_big_usize_to_nat",
+  "-Wl,--wrap=lean_big_uint64_to_nat,--wrap=lean_big_size_t_to_int,--wrap=lean_big_int64_to_int"]
