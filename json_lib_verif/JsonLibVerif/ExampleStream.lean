@@ -145,4 +145,56 @@ def throughFile (j : Json) (o : WriteOptions) : IO Bool :=
   let long : Json := .arr ((Array.range 30000).map fun n => json% {"n": (n), "é": [null, 0.5]})
   return (← throughFile long {}) && (← throughFile long { layout := .indent }) && (← throughFile (json% "😀") {})
 
+/-- What `Doc.foldLinesOfFile` gives for a file with these bytes. -/
+def foldedFile (a : ByteArray) (o : ReadOptions := {}) : IO (List String) :=
+  IO.FS.withTempFile fun h path => do
+    h.write a
+    h.flush
+    return lines.render (← Doc.foldLinesOfFile path (fun rs n r => return rs.push (n, r)) #[] o)
+
+/-- Texts of which the lines begin, end or are cut where a block of 64 KB ends. -/
+def atBlocks : List ByteArray :=
+  let block := 65536
+  -- two bytes for each character: in one of the two texts the end of the block cuts a character
+  let long (before : String) : String := before ++ "\"" ++ "".pushn 'é' 100000 ++ "\"\n\r\n[2]"
+  let filled (n : Nat) (rest : String) : String := "".pushn ' ' n ++ rest
+  [long "", long " ", filled (block - 1) "\n1\n", filled (block - 2) "1\n2", filled (block - 1) "1\n2\n", filled (block - 2) "1\r\n2\r\n",
+    filled (3 * block) "\n\n\nx", "".pushn '\n' (block + 1) ++ "1"].map String.toUTF8 ++
+  -- a byte that is not UTF-8 in a line between two others
+  ["1\n\"".toUTF8 ++ ⟨#[0xFF]⟩ ++ "\"\n2\n".toUTF8]
+
+/-- info: true -/
+#guard_msgs in #eval show IO Bool from do
+  (samples ++ [sampleLines] ++ atBlocks ++ atBlocks.map (bom ++ ·)).allM fun a =>
+    [{}, { skipBom := true }, { skipBom := true, limits := { maxBytes := some 70000 } }].allM fun o => do
+      let expected := lines a o
+      return (← foldedFile a o) = expected && (← folded a o false) = expected && (← folded a o true) = expected
+
+/-- info: ["1: 1", "2: [2]", "4: [3]"] -/
+#guard_msgs in #eval foldedFile "1\n[2]\r\n\n[3]".toUTF8
+
+/-- A stream that gives `first` and then fails. -/
+def brokenStream (first : ByteArray) : IO IO.FS.Stream := do
+  let buffer ← IO.mkRef { data := first : IO.FS.Stream.Buffer }
+  return { IO.FS.Stream.ofBuffer buffer with
+    read := fun n => do
+      let b ← (IO.FS.Stream.ofBuffer buffer).read n
+      if b.isEmpty then throw <| .userError "broken"
+      return b }
+
+/-- info: (["1: 1"], "broken") -/
+#guard_msgs in #eval show IO (List String × String) from do
+  let out ← IO.mkRef #[]
+  try
+    Doc.foldLines (← brokenStream "1\n[2".toUTF8) (fun _ n r => out.modify (·.push (n, r))) () (blocks := true)
+    return ([], "no error")
+  catch e => return (lines.render (← out.get), toString e)
+
+-- a file that is not there, and a directory
+/-- info: true -/
+#guard_msgs in #eval show IO Bool from do
+  let fails (path : System.FilePath) : IO Bool := do
+    try Doc.foldLinesOfFile path (fun _ _ _ => return) (); return false catch _ => return true
+  IO.FS.withTempDir fun dir => return (← fails (dir / "absent")) && (← fails dir)
+
 end JsonLib.ExampleStream

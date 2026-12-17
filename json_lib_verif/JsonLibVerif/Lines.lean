@@ -374,6 +374,37 @@ theorem read_line {ps : List ByteArray} {o : ReadOptions} {k : Nat} {r : Except 
 
 end LineReader
 
+/-- **`foldFrom` gives `f` what `feed` gives**, in the same order. `Doc.foldLines` calls it, in `IO`, whose laws
+are `io_lawful`. -/
+theorem LineReader.foldFrom_eq {m : Type → Type} [Monad m] [LawfulMonad m] {β : Type} {f : β → Nat → Except ParseError Doc → m β}
+    {o : ReadOptions} {piece : ByteArray} {i number : Nat} {line : ByteArray} {acc : β} :
+    foldFrom f o piece i number line acc = do
+      let rs := feedFrom o piece i number line #[]
+      let acc ← rs.1.foldlM (fun acc r => f acc r.1 r.2) acc
+      return (acc, rs.2) := by
+  have key : ∀ (out : Array (Nat × Except ParseError Doc)) (acc : β),
+      (do let acc ← (feedFrom o piece i number line out).1.foldlM (fun acc r => f acc r.1 r.2) acc
+          return (acc, (feedFrom o piece i number line out).2)) =
+        out.foldlM (fun acc r => f acc r.1 r.2) acc >>= foldFrom f o piece i number line := by
+    intro out acc
+    fun_induction feedFrom o piece i number line out with
+    | case1 i number line out j line' h _ ih =>
+      rw [ih]
+      rw [show foldFrom f o piece i number line = _ from funext fun acc => by rw [foldFrom, dite_eq_left h]]
+      cases e : Line.result? o number line' with
+      | none => rfl
+      | some r => simp [Line.put]; rfl
+    | case2 i number line out j line' h =>
+      rw [show foldFrom f o piece i number line = _ from funext fun acc => by rw [foldFrom, dite_eq_right h]]
+  simpa using (key #[] acc).symm
+
+/-- The same for `foldPiece` and `feed`. -/
+theorem LineReader.foldPiece_eq {m : Type → Type} [Monad m] [LawfulMonad m] {β : Type} {f : β → Nat → Except ParseError Doc → m β}
+    {r : LineReader} {piece : ByteArray} {acc : β} :
+    r.foldPiece f piece acc = do
+      let acc ← (r.feed piece).1.foldlM (fun acc r => f acc r.1 r.2) acc
+      return (acc, (r.feed piece).2) := foldFrom_eq
+
 /-- Reading typed data is parsing, and then decoding. -/
 theorem fromBytes?_decode {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions} :
     fromBytes? α a o = match Doc.parse a o with

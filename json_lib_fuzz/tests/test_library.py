@@ -196,11 +196,12 @@ def test_canonical_floats(xs):
        few(options()), cuts)
 def test_lines(texts, o, where):
     a = b"\n".join(texts)
-    one, folded, blocks = ask("lines", o, a.hex(), places(a, where)).split("|")
+    one, folded, blocks, file = ask("lines", o, a.hex(), places(a, where)).split("|")
     expected = model.lines(a, o)
     same(one, expected, "LineReader")
     same(folded, expected, "Doc.foldLines")
     same(blocks, expected, "Doc.foldLines, in blocks")
+    same(file, expected, "Doc.foldLinesOfFile")
 
 
 def test_open_pipe():

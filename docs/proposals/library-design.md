@@ -1205,6 +1205,7 @@ def LineReader.start (o : ReadOptions := {}) : LineReader
 def LineReader.feed (r : LineReader) (piece : ByteArray) : Array (Nat × Except ParseError Doc) × LineReader
 def LineReader.finish (r : LineReader) : Option (Nat × Except ParseError Doc)
 def Doc.foldLines (h : IO.FS.Stream) (f : β → Nat → Except ParseError Doc → IO β) (init : β) (o : ReadOptions := {}) (blocks := false) : IO β
+def Doc.foldLinesOfFile (path : System.FilePath) (f : β → Nat → Except ParseError Doc → IO β) (init : β) (o : ReadOptions := {}) : IO β
 ```
 
 * The file is cut at the byte 0x0A, which is never part of a longer UTF-8 sequence and is an error inside a
@@ -1284,4 +1285,4 @@ State of the library, 2026-12-17. Names in §9.1 that stand for several theorems
   themselves are given.
 
 **Added:** `Doc.decode?`, typed data from a document; `Doc.node?`, a node by its number; `Doc.Node.foldElems`, `foldMembers`, `is`; `Reader.read`, `Doc.parseStream`,
-`LineReader`, `Doc.foldLines`; `JsonNumber.isShortest`; `Names.ofKeys?`; `ToJson.ofLean`, `FromJson.ofLean` in `Interop`.
+`LineReader`, `Doc.foldLines`, `Doc.foldLinesOfFile`; `JsonNumber.isShortest`; `Names.ofKeys?`; `ToJson.ofLean`, `FromJson.ofLean` in `Interop`.

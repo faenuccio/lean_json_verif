@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), and O2; their results, and what was tried and
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2 and L1; their results, and what was tried and
 rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They were written against
 commit d9cacd1, and their line numbers refer to it.
 
@@ -10,8 +10,7 @@ commit d9cacd1, and their line numbers refer to it.
   (M1, M3) were tried and lose more than they gain.
 * What is left for data in memory is mostly allocation, not computation. The large ideas are an index of half the size (I1), which
   a trial has confirmed, and floats read without large integers (P1). Both need large proofs.
-* Two smaller ones have much gain for their effort: files with one document in each line (L1, no proof), and texts in pieces (R1 for
-  `Reader`, a medium proof).
+* A smaller one has much gain for its effort: texts in pieces (R1 for `Reader`, a medium proof).
 
 ## Basis, and how far the numbers can be trusted
 
@@ -43,7 +42,7 @@ This table has only what is still slow or large.
 | strings with escapes to a tree | 134 MB/s | 132 | byte by byte, checked and copied again (S1) |
 | an object with 80,000 different names, each twice | 101-120 ms | 27-50 | four search trees (N1) |
 | texts in pieces (`Reader`) | about 50 MB/s | | the machine for everything (R1) |
-| `foldLines` by default | 35 MB/s | | one call for each byte (L1) |
+| `foldLines` by default | 37 to 41 MB/s | | one call for each byte; needs a function in Lean (L1) |
 | `fromJson?` from a tree, peak | 6.8 B/B (23 for empty strings) | 1.2 (2.7) | text, bytes and index (T1) |
 
 A profile of typed reading of records (#32, samples of the running program), as it is the most common case: the index about 25 %;
@@ -124,6 +123,25 @@ Expected were 10 to 15 % for records; it is 5 %. Worse: few fields in another or
 made on purpose needs up to three times as many comparisons as before, but never more than one for each field and name.
 Rejected: to go forwards only and around once (20 fields reversed 3800, 50 fields reversed 22,100), and to keep the old search below 8
 fields (records 143 MB/s, as the new loop then only costs).
+
+### L1. Files with one document in each line
+
+`Doc.foldLinesOfFile` opens a path and reads blocks of 64 KB. The end of a line is found with positions in machine words, and each
+document is given on as soon as its line has ended.
+
+| lines of, MB/s | in memory | in blocks, before | `foldLinesOfFile` |
+|---|--:|--:|--:|
+| 100 bytes | 417 | 258 | 304 |
+| 1 KB | 504 | 328 | 417 |
+| 100 KB | 529 | 341 | 443 |
+
+Rejected: other sizes of blocks (no difference, but 7 % for lines of 100 KB), and four bytes in each step of the search (2 to 4 %).
+
+Open: `foldLines` for a stream that stays open asks for every byte alone, at 37 to 41 MB/s. Lean v4.37.0 has no other way: `read n` is
+C's `fread` and returns when `n` bytes are there or the stream ends; `getLine` returns in time, but as a `String`, in which bytes that are
+not UTF-8 have been replaced, so a wrong line could be accepted as a right one, and it reads a line of any length, against `maxBytes`.
+`Std.Async` offers only sockets, timers and signals. A task that reads ahead does not help, as it waits in the same call. A request to
+Lean for a function that returns the bytes of a line, or what has arrived, would be about 15 lines of C beside `getLine`.
 
 ## The ideas
 
@@ -262,18 +280,6 @@ faster (W1). Writing the index together with the text would save the indexing, a
 the proof, inside the library, that this is the index of that text. A second reader for trees would double the class `FromJson`
 and its laws. **I would leave it** if typed reading from trees stays rare.
 
-### L1. `foldLines`: what has arrived, in pieces?
-
-**Not possible in Lean v4.37.0 without code of our own in C.** A stream has `read` and `getLine`. `read n` is C's `fread`: it
-returns when `n` bytes are there or the stream ends. `getLine` returns in time, but as a `String`, in which bytes that are not
-UTF-8 have been replaced, so a wrong line could be accepted as a right one; and it reads a line of any length, against `maxBytes`.
-`Std.Async` offers only sockets, timers and signals. A task that reads ahead does not help, as it waits in the same call.
-
-What can be done: (a) `foldLinesOfFile`, which opens a path itself and reads blocks: 35 → 220 MB/s or more, no proof, and the
-common case; (b) ask for a function in Lean that returns the bytes of a line, or what has arrived: about 15 lines of C beside
-`getLine`, and then the default has the speed of blocks for everyone; (c) until then say clearly in the documentation when to use
-`blocks := true`. I would do (a) and (b).
-
 ### Small ones, when their turn comes
 
 * *Maps*: `TreeMap` is copied into an array before it is written (`TreeMap.lean:67`); a fold over the map avoids it. Peak 4.4 →
@@ -292,22 +298,21 @@ must be decided for good, as it cannot be changed later.
 
 ## Order
 
-By gain for the effort; the first three are being worked on. Each line is one pull request, with measurements before and after.
+By gain for the effort; the first two are being worked on. Each line is one pull request, with measurements before and after.
 
 | | Idea | Gain | Proof | Code |
 |---|---|---|---|---|
-| **1** | L1 (a) files with a document in each line, (b) | 6 times for files | none | 10 lines |
-| **2** | D1 deriving for many fields: find the cause | types with more than 100 fields can be compiled | none | not known |
-| **3** | I1 half the index, with proofs | half the memory of documents, 11 % time | large | one format, interface unchanged |
-| 4 | R1 for `Reader` | texts in pieces about 5 times | medium | |
-| 5 | P1 floats read | typed floats 2 to 3 times | large | a table |
-| 6 | N1 repeated names | 3 times, rare | small to medium | |
-| 7 | S2, then S1 strings | at most 14 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
-| 8 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
-| 9 | canonical writing, maps | memory at the peak, rare | medium; small | |
-| 10 | O1, T1 | 10 %, or rare; O1 has the risk seen in M3 | medium | |
+| **1** | D1 deriving for many fields: find the cause | types with more than 100 fields can be compiled | none | not known |
+| **2** | I1 half the index, with proofs | half the memory of documents, 11 % time | large | one format, interface unchanged |
+| 3 | R1 for `Reader` | texts in pieces about 5 times | medium | |
+| 4 | P1 floats read | typed floats 2 to 3 times | large | a table |
+| 5 | N1 repeated names | 3 times, rare | small to medium | |
+| 6 | S2, then S1 strings | at most 14 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
+| 7 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
+| 8 | canonical writing, maps | memory at the peak, rare | medium; small | |
+| 9 | O1, T1 | 10 %, or rare; O1 has the risk seen in M3 | medium | |
 
-I1 comes before `Reader`, S1, S2, O1 and T1, since they read the index and would be proved twice. After number 4 the
+I1 comes before `Reader`, S1, S2, O1 and T1, since they read the index and would be proved twice. After number 3 the
 question is whether users need more speed at all; everything below is small, rare or expensive.
 
 ## Ready for quick versions
@@ -318,8 +323,6 @@ present ones on all test files and random input. Only then is it timed.
 **R1 for `Reader`.** First only `runFrom` in `runPiece`. Then `go` with a flag `more`: a number that ends at the end of the bytes stops
 it if `more`, and so does a complete value. After the machine has finished the cut token, `go` takes over as soon as the control is
 `value`, `name` or `after`.
-
-**L1 (a).** `IO.FS.Handle.read` in blocks of 64 KB, given to `LineReader`.
 
 ## Verified assembly, later
 
