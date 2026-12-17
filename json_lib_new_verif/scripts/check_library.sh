@@ -4,9 +4,11 @@
 # Usage, from anywhere; further arguments are passed on to `lake comparator`:
 #   bash json_lib_new_verif/scripts/check_library.sh [--paranoid]
 #
-# The sources of this package and of its neighbours `json_spec` and `json_lib_new` are copied to a temporary directory,
-# as three libraries of one package, and compared there; `json_lib_verif/scripts/check_library.sh` says why. Nothing
-# that has been built is copied. It needs `bubblewrap` (Linux only) and Python, and no network.
+# Why a script: the comparator builds in a sandbox in which only the `.lake` of one package can be written, and in which
+# the rest of the home directory is hidden. This package needs its neighbours `json_spec` and `json_lib_new`. So the
+# sources of the three are copied to a temporary directory, as three libraries of one package, and compared there.
+# The copy is made of the files as they are in the working tree, without anything that has been built. It needs
+# `bubblewrap` (Linux only) and Python, and no network.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
