@@ -89,7 +89,8 @@ inductive Shape where
 
 `@[json_strict]` makes an unknown member an error, and `@[json_names]` gives fields and constructors other names in JSON.
 `@[json_strict]` is inherited, like `@[json_names]`. Both must stand before `deriving`; a late one is an error.
-One `json_names` has to give all names of a type: a second one is an error too.
+One `json_names` has to give all names of a type: a second one is an error too. If two parents of a structure give a field
+different names, its own `json_names` has to name the field. A name that only one parent gives counts.
 
 A question mark at the end of the name of a field, or of an argument of a constructor, is left out, and such a part is not
 written when it is `none`, unless it has a default other than `none`. (Lean core keeps the question mark for arguments of

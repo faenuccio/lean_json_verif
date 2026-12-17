@@ -14,7 +14,8 @@
 likewise constructors (`c => "…"`) and their named arguments (`c.x => "…"`); Lean allows no attributes on fields. Fields
 keep the name when they are inherited. `@[json_strict]` on the type makes a member with an unknown name an error,
 also in structures that inherit from it. Both attributes have to stand before the type is derived for, and `json_names` only
-once for each type, with all names; a structure that inherits can have its own for its new fields.
+once for each type, with all names; a structure that inherits can have its own, for its new fields and for inherited ones. It must
+give the name of a field to which its parents give different names.
 
 Not derived, with an error that says so: types defined by mutual recursion, families of types, types with proofs or with a part
 whose type depends on another part, types outside `Type`, and types with a default that a tactic finds, `a : Nat := by …`.
@@ -110,6 +111,23 @@ def given? (env : Environment) (T n : Name) : Option String :=
 /-- The name in JSON of a field or an argument without `json_names`: without question marks at its end. -/
 def plainName (n : Name) : String := (n.eraseMacroScopes.getString!.dropEndWhile (· == '?')).copy
 
+/-- The names in JSON that the structure `S` can take for its field `f`, each with the structure whose `json_names` gives it: its own,
+or else those of its parents. -/
+partial def givenNames (env : Environment) (S f : Name) : Array (Name × String) :=
+  match given? env S f with
+  | some s => #[(S, s)]
+  | none => (getStructureParentInfo env S).flatMap (givenNames env ·.structName f)
+
+/-- The name in JSON of the field `f` of the structure `S`. Parents that give it different names are refused: which of them counted
+would depend on their order. A parent without a name for `f` leaves it to the others. -/
+def fieldName (S f : Name) : MetaM String := do
+  let given := givenNames (← getEnv) S f
+  let some (T, s) := given[0]? | return plainName f
+  if let some (T', s') := given.find? (·.2 != s) then
+    throwError "cannot derive for `{S}`: its field `{f}` has the name {repr s} in JSON from `{T}` and {repr s'} from `{T'}`. \
+      A `json_names` on `{S}` has to say which it is, `json_names {f} => {repr s}`"
+  return s
+
 /-- Every name in `json_names` is one of those that exist. -/
 def checkGiven (T : Name) (existing : Array Name) : MetaM Unit := do
   let mut seen : Array Name := #[]
@@ -145,13 +163,12 @@ partial def structureFields (type : Expr) : MetaM (Array (Field × Expr)) := do
   let names := getStructureFieldsFlattened env S (includeSubobjectFields := false)
   withLocalDeclD `x type fun x => do
     let mut open_ : Array (Field × Expr × Array Name) := #[]
-    let types := #[S] ++ (← getAllParentStructures S)
-    for T in types do checkGiven T (getStructureFieldsFlattened env T (includeSubobjectFields := false))
+    for T in ← withParents S do checkGiven T (getStructureFieldsFlattened env T (includeSubobjectFields := false))
     let flat ← getConstInfo (mkFlatCtorOfStructCtorName (getStructureCtor env S).name)
     let tactics ← forallTelescope flat.type fun xs _ => do
       (← xs.filterM fun x => return (← inferType x).isAutoParam).mapM (·.fvarId!.getUserName)
     for f in names do
-      let json := (types.findSome? (given? env · f)).getD (plainName f)
+      let json ← fieldName S f
       let t ← checkType m!"the field `{f}`" #[x] (← inferType (← mkProjection x f)) (tactics.contains f)
       let deps ← match getEffectiveDefaultFnForField? env S f with
         | some fn => dependencies (← instantiateValueLevelParams (← getConstInfo fn) us) params.size

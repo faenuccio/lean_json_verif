@@ -243,6 +243,45 @@ deriving instance ToJson for NamesTwice'
 #guard toJsonString ({ a := 1, b := 2 } : NamesMore) = "{\"x\":1,\"y\":2}"
 #guard (fromString? NamesMore "{\"x\":1,\"y\":2}").isOk && !(fromString? NamesMore "{\"x\":1,\"y\":2,\"a\":1}").isOk
 
+/-! Two parents may give a field the same name, but not different ones, unless the structure itself names the field. -/
+
+@[json_names a => "x"] structure NamedX where
+  a : Nat
+
+@[json_names a => "x"] structure NamedX' where
+  a : Nat
+
+@[json_names a => "z"] structure NamedZ where
+  a : Nat
+
+/--
+error: cannot derive for `JsonLib.ExamplePlain.XAndZ`: its field `a` has the name "x" in JSON from `JsonLib.ExamplePlain.NamedX` and "z" from `JsonLib.ExamplePlain.NamedZ`. A `json_names` on `JsonLib.ExamplePlain.XAndZ` has to say which it is, `json_names a => "x"`
+-/
+#guard_msgs in
+forgetting structure XAndZ extends NamedX, NamedZ where
+  deriving FromJson
+
+/--
+error: cannot derive for `JsonLib.ExamplePlain.ZAndX`: its field `a` has the name "z" in JSON from `JsonLib.ExamplePlain.NamedZ` and "x" from `JsonLib.ExamplePlain.NamedX`. A `json_names` on `JsonLib.ExamplePlain.ZAndX` has to say which it is, `json_names a => "z"`
+-/
+#guard_msgs in
+forgetting structure ZAndX extends NamedZ, NamedX where
+  deriving ToJson
+
+structure Both extends NamedX, NamedX' where
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+@[json_names a => "y"] structure Chosen extends NamedX, NamedZ where
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+/-- The nearest name counts: `Chosen` has settled it. -/
+structure Below extends Chosen where
+  b : Nat
+  deriving FromJson, ToJson
+
+#guard toJsonString ({ a := 1 } : Both) = "{\"x\":1}" && toJsonString ({ a := 1 } : Chosen) = "{\"y\":1}"
+#guard toJsonString ({ a := 1, b := 2 } : Below) = "{\"y\":1,\"b\":2}" && (fromString? Below "{\"y\":1,\"b\":2}").isOk
+
 /-! An attribute that comes after a reader or writer is refused. -/
 
 structure Late where
