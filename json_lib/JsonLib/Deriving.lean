@@ -377,7 +377,8 @@ syntax (name := jsonRest) "jsonRest% " term:max ident num : term
 @[term_elab jsonRest] def elabJsonRest : TermElab := fun stx _ => do
   let type ← instantiateMVars (← elabType stx[1])
   let_expr Doc.Decode _ α := type | throwError "not the type of a reader{indentExpr type}"
-  let some (_, types) := (← withoutExporting (fieldTypes (← whnfR α))).find? (·.1 == stx[2].getId) | throwError "no constructor `{stx[2]}`"
+  let all ← withoutExporting (fieldTypes (← whnfR α))
+  let some (_, types) := all.find? (·.1 == stx[2].getId) | throwError "no constructor `{stx[2]}`"
   (types.extract 0 stx[3].isNatLit?.get!).foldrM (init := type) fun t e => mkArrow t e
 
 /-- The reader for the type that is expected, see `JsonLib.Deriving`. `in f`: it is the function `f`, and may call its parts.
