@@ -337,7 +337,7 @@ such integers; `decimals_1000`, JSON Lines and some sizes were not measured here
    ```sh
    bench/bench.py build STEP
    bench/bench.py run --name speed-DATE-STEP --libraries 'ours:STEP-*' lean-core serde yyjson simdjson \
-     --points scanning structure whole integers decimals_17 exponents documents_100k size_1KB size_100KB size_10MB \
+     --points scanning structure typed whole integers decimals_17 exponents documents_100k size_1KB size_100KB size_10MB \
      --tasks read write read-typed write-typed
    ```
 
