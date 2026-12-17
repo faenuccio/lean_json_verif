@@ -755,11 +755,11 @@ theorem run_start (a : ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : S
 
 /-- What is known of the result `o` of the indexer, if the machine computes `x` from the same place. If the indexer stops, the
 machine gives an error, and the same error if it goes on from where the indexer has stopped. -/
-@[expose] def Agrees (a : ByteArray) (x : Except (Nat × Kind) (Array Nat)) : Outcome → Prop
+@[expose] def Agrees (a : ByteArray) (x : Except (Nat × Kind) (Array Nat)) : Indexed → Prop
   | .complete t => x = .ok t
   | .stopped m i t st => x.toOption = none ∧ x = run a i.toNat ⟨m.resume t st, t, st⟩
 
-theorem agrees_token {a : ByteArray} {x y : Except (Nat × Kind) (Array Nat)} {i j e : USize} {o : Outcome} {m : Mode}
+theorem agrees_token {a : ByteArray} {x y : Except (Nat × Kind) (Array Nat)} {i j e : USize} {o : Indexed} {m : Mode}
     {t : Array Nat} {st : Stack} (hj : i.toNat ≤ j.toNat) (hl : Later a j e) (hx : Ends x e y)
     (hs : x = run a j.toNat ⟨m.resume t st, t, st⟩) (ho : i.toNat < e.toNat → Agrees a y o) :
     Agrees a x (if i < e then o else .stopped m j t st) := by
@@ -994,7 +994,8 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
           have := rec_ .value (j + 1) t (.array o st') (by omega) (by omega) (.inl ⟨n, hn, hf⟩)
           rwa [resume_later hn hf] at this
         by_cases b2 : b = 0x5D
-        · rw [ite_eq_right b1, ite_eq_left b2, first (close o t st') (by simp only [stepAfter, hw, b1, ite_eq_left b2, Bool.false_eq_true, ite_false])]
+        · rw [ite_eq_right b1, ite_eq_left b2, first (close o t st')
+            (by simp only [stepAfter, hw, b1, ite_eq_left b2, Bool.false_eq_true, ite_false])]
           exact closed _ _ _ o (by simp only [Array.size_set!]; have := hf.1; omega) hf.2 (by omega) (by omega)
         rw [ite_eq_right b1, ite_eq_right b2]
         exact wrong (.unexpected .commaOrBracket) (by simp only [stepAfter, hw, b1, b2, Bool.false_eq_true, ite_false])
@@ -1005,7 +1006,8 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
           have := rec_ .name (j + 1) t (.object o st') (by omega) (by omega) (.inl ⟨n, hn, hf⟩)
           rwa [resume_later hn hf] at this
         by_cases b2 : b = 0x7D
-        · rw [ite_eq_right b1, ite_eq_left b2, first (close o t st') (by simp only [stepAfter, hw, b1, ite_eq_left b2, Bool.false_eq_true, ite_false])]
+        · rw [ite_eq_right b1, ite_eq_left b2, first (close o t st')
+            (by simp only [stepAfter, hw, b1, ite_eq_left b2, Bool.false_eq_true, ite_false])]
           exact closed _ _ _ o (by simp only [Array.size_set!]; have := hf.1; omega) hf.2 (by omega) (by omega)
         rw [ite_eq_right b1, ite_eq_right b2]
         exact wrong (.unexpected .commaOrBrace) (by simp only [stepAfter, hw, b1, b2, Bool.false_eq_true, ite_false])
@@ -1024,28 +1026,28 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
       refine ⟨?_, rfl⟩
       rw [e]; rcases resume_name t st with e | e <;> rw [e] <;> rfl
 
-theorem outcome_agrees {a : ByteArray} (ha : a.size < USize.size) : Agrees a (run a 0 .init) (outcome a) := by
+theorem indexText_agrees {a : ByteArray} (ha : a.size < USize.size) : Agrees a (run a 0 .init) (indexText a) := by
   have h := go_agrees ha .value 0 #[] .nil (.inr ⟨trivial, nofun, fun _ => ⟨nofun, nofun⟩⟩)
-  have e : outcome a = go a .value 0 #[] .nil := by
-    unfold outcome
+  have e : indexText a = go a .value 0 #[] .nil := by
+    unfold indexText
     simp only [tight_eq]
-    change (match go a .value 0 #[] .nil with | .complete t => Outcome.complete t | o => o) = _
+    change (match go a .value 0 #[] .nil with | .complete t => Indexed.complete t | o => o) = _
     cases go a .value 0 #[] .nil <;> rfl
   rw [e]; exact h
 
-theorem index_complete {a : ByteArray} {t : Array Nat} (h : outcome a = .complete t) : index a = some t := by
+theorem index_complete {a : ByteArray} {t : Array Nat} (h : indexText a = .complete t) : index a = some t := by
   rw [index, h]
 
 /-- For a text shorter than `USize.size`, `index a` is what the machine computes, errors forgotten. -/
 theorem index_eq {a : ByteArray} (ha : a.size < USize.size) : index a = (run a 0 .init).toOption := by
-  have h := outcome_agrees ha
+  have h := indexText_agrees ha
   unfold index
   split <;> next e => rw [e] at h; first | exact (congrArg Except.toOption h).symm | exact h.1.symm
 
 /-- If the indexer stops, the machine gives from there the error that it gives from the beginning. -/
 theorem run_stopped {a : ByteArray} (ha : a.size < USize.size) {m : Mode} {i : USize} {t : Array Nat} {st : Stack}
-    (h : outcome a = .stopped m i t st) : run a 0 .init = run a i.toNat ⟨m.resume t st, t, st⟩ := by
-  have := outcome_agrees ha
+    (h : indexText a = .stopped m i t st) : run a 0 .init = run a i.toNat ⟨m.resume t st, t, st⟩ := by
+  have := indexText_agrees ha
   rw [h] at this; exact this.2
 
 end JsonLib.Internal
