@@ -107,9 +107,9 @@ theorem JsonLib.Guarantee.json_enforces
     (o : ReadOptions) : Parser.Enforces (Json.declaration o) (fun a => outcome (Json.parseBytes a o)) :=
   sorry
 
-/-- The declared choices say all that there is to say: `Doc.parse` does not conform to a declaration with another treatment of lone
-surrogates or repeated names, or with another choice on the byte order mark. (The limits of the options have to admit two
-short texts in which the choices can be seen, `ReadOptions.AdmitsShort`.) -/
+/-- `Doc.parse` does not conform to a declaration with another treatment of lone surrogates or repeated
+names, or with another choice on the byte order mark, and the rest as declared. (The limits of the options have to admit two short
+texts in which the choices can be seen, `ReadOptions.AdmitsShort`.) -/
 theorem JsonLib.Guarantee.doc_choices_forced {o : ReadOptions} (ho : o.AdmitsShort) {m : Bool} {t : Treatment}
     (h : Parser.Conforms { Doc.declaration o with ignoresMark := m, treatment := t }
       Doc.view (fun a => outcome (Doc.parse a o))) : m = o.skipBom ∧ t = o.treatment := sorry
@@ -120,7 +120,7 @@ theorem JsonLib.Guarantee.json_choices_forced {o : ReadOptions} (ho : o.AdmitsSh
       (fun j => some j.value.content) (fun a => outcome (Json.parseBytes a o))) :
     m = o.skipBom ∧ t = o.policy.treatment := sorry
 
-/-- The declared limits say all too: any others that `Doc.parse` conforms to and enforces admit the same JSON texts, of those that
+/-- Any other limits that `Doc.parse` conforms to and enforces admit the same JSON texts, of those that
 the treatment does not refuse. -/
 theorem JsonLib.Guarantee.doc_limits_forced {o : ReadOptions} {L : JsonSpec.Limits}
     (h : Parser.Conforms { Doc.declaration o with limits := L } Doc.view (fun a => outcome (Doc.parse a o)))

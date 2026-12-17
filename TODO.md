@@ -29,9 +29,9 @@ of `docs/proposals/library-design.md`. Beside that:
   [`README.md`](README.md#if-you-used-the-earlier-library); also read a given number of bytes of a stream that stays open
   (`readJson h n`; the bytes can be read first and given to `Doc.parse`). To be added if somebody needs it.
 * **`json%` and core:** both libraries have this notation, and core's comes with `import JsonLib`. Ours has `priority := high`. It
-  takes everything that core's accepts, with a `JsonLib.Json` as the result, or refuses it with an error (names such as `«a-b»`);
-  `open JsonLib` is not needed. What only core's accepted would
-  silently be a `Lean.Json`, so a later version of core with more syntax has to be followed. To obtain a `Lean.Json`, write
+  takes everything that core's accepts, with a `JsonLib.Json` as the result, or refuses it with an error (names such as `«a-b»`,
+  and `$x:json`); `open JsonLib` is not needed. What only core's parses is core's: antiquotations with `jsonIdent` and `jsonField`
+  in a macro, which give a `Lean.Json`, and whatever a later version of core adds. To obtain a `Lean.Json`, write
   `(json% …).toLean` (`JsonLib.Interop`).
 
 ## Proposals

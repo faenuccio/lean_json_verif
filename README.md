@@ -99,8 +99,8 @@ another interface:
 * `1.0` and `100e-2` are read as a `Nat` or an `Int`, and `==` on trees compares numbers by value, so `1.0 == 1`. Both were not so.
 * An absent argument of a constructor is treated like an absent field; it was an error. An absent field of type `Json` is an error; it
   was `null`.
-* A constructor `a` without arguments is read only from `"a"`, no longer from `{"a": 1}`. A structure without fields is read
-  only from an object.
+* A constructor `a` without arguments is read only from `"a"`, no longer from `{"a": 1}`. A structure without fields, or
+  with fields of types `Option` only, is read only from an object; it was read from any value.
 * A tree refuses a lone surrogate, which was replaced, unless the option `loneSurrogates := .replace` is given.
 
 **What is written differently, with the same meaning:** the members of an object keep their order and are no longer sorted; a float has

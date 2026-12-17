@@ -284,9 +284,13 @@ instance : FromJson Old := .ofLean
 ```
 
 Lean core writes `UInt64` and `USize` as strings and reads only strings; here they are numbers, so `ofLean` is the way to keep the
-form of such data. Deriving gives the form of Lean core otherwise, and reads what core writes as the same datum, with one exception: a
-field `a? : Option α` with a default other than `none`, which core leaves out for `none`, is read as the default. (Floats lose digits
-when core writes them.)
+form of such data. Deriving gives the form of Lean core otherwise, and reads what core writes as the same datum, with two exceptions:
+
+* Lean core leaves out a field `a? : Option Nat := some 7` that is `none`, and here an absent field takes its default. So `none` is read
+  as `some 7`, without an error.
+* `some none`, for `Option (Option α)`, is written as `null` by both libraries, and both read `none`.
+
+Lean core writes a float with six decimals, so the digits after them are lost there.
 
 The value stays the same. Lost are the order of the members, since an object of `Lean.Json` is a map, and the form of the
 numbers: the zeros of `1e1000000000` are written out (`toLeanUpTo?` sets a limit), and 1.0 is 1. Errors of an instance made by
