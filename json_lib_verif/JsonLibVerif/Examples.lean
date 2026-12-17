@@ -137,14 +137,24 @@ example : (JsonNumber.make false 120 5).toUInt64? = some 12000000 := by decide +
 set_option maxHeartbeats 200 in
 example : (JsonNumber.make false 12 5).toFloat.toBits = (1200000 : Float).toBits := by decide +kernel
 
+set_option maxHeartbeats 200 in
+example : compare (JsonNumber.make false 12 5) (.make false 13 4) = .gt := by decide +kernel
+-- one product of words (`wordFloat`), for which the compiled program has tables with 501 entries; and an integer half-way between two floats
+set_option maxHeartbeats 200 in
+example : (JsonNumber.make false 12345678901234567 (-3)).toFloat.toBits = (12345678901234.567 : Float).toBits := by decide +kernel
+set_option maxHeartbeats 200 in
+example : (JsonNumber.make false 123 30).toFloat.toBits = (123e30 : Float).toBits := by decide +kernel
+set_option maxHeartbeats 200 in
+example : (JsonNumber.make false 9007199254740993 0).toFloat.toBits = (9007199254740992 : Float).toBits := by decide +kernel
+set_option maxHeartbeats 1000 in
+example : JsonNumber.ofFloat? 0.30000000000000004 = some (.make false 30000000000000004 (-17)) := by decide +kernel
+
 /-! The float of `c · 10^x`, where the ways to compute it change, and half-way between two floats, against core's
 `Float.ofScientific`. -/
 #guard [1, 2 ^ 53 - 1, 2 ^ 53, 2 ^ 53 + 1, 2 ^ 54 + 2, 2 ^ 54 + 6, (2 ^ 53 + 1) * 5 ^ 4, (2 ^ 54 + 3) * 2 ^ 9, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 64 - 1,
     2 ^ 64, 10 ^ 19, 17976931348623157, 22250738585072014].all fun c =>
   [-400, -340, -324, -308, -251, -250, -249, -100, -23, -22, -4, -1, 0, 1, 22, 23, 100, 249, 250, 251, 292, 293, 400].all fun x : Int =>
     (JsonNumber.floatOf false c x).toBits == (Float.ofScientific c (decide (x < 0)) x.natAbs).toBits
-set_option maxHeartbeats 200 in
-example : compare (JsonNumber.make false 12 5) (.make false 13 4) = .gt := by decide +kernel
 
 /-! ## Errors of syntax -/
 
