@@ -30,49 +30,7 @@ static double number(yyjson_val* value) {
   return yyjson_is_raw(value) ? std::strtod(yyjson_get_raw(value), nullptr) : yyjson_get_num(value);
 }
 
-static void fill(yyjson_val* value, Record& record) {
-  record.id = yyjson_get_uint(yyjson_obj_get(value, "id"));
-  record.name = string(yyjson_obj_get(value, "name"));
-  yyjson_val* email = yyjson_obj_get(value, "email");
-  if (!yyjson_is_null(email)) record.email = string(email);
-  record.active = yyjson_get_bool(yyjson_obj_get(value, "active"));
-  record.score = yyjson_get_num(yyjson_obj_get(value, "score"));
-  size_t i, count;
-  yyjson_val *tag, *tags = yyjson_obj_get(value, "tags");
-  record.tags.reserve(yyjson_arr_size(tags));
-  yyjson_arr_foreach(tags, i, count, tag) record.tags.emplace_back(string(tag));
-}
-static void fill(yyjson_val* value, std::vector<Record>& records) {
-  size_t i, count;
-  yyjson_val* record;
-  records.reserve(yyjson_arr_size(value));
-  yyjson_arr_foreach(value, i, count, record) fill(record, records.emplace_back());
-}
-static void fill(yyjson_val* value, std::map<std::string, uint64_t>& values) {
-  size_t i, count;
-  yyjson_val *name, *item;
-  yyjson_obj_foreach(value, i, count, name, item) values.insert_or_assign(std::string(string(name)), yyjson_get_uint(item));
-}
-static void fill(yyjson_val* value, Canada& canada) {
-  canada.type = string(yyjson_obj_get(value, "type"));
-  size_t i, j, k, features, rings, points;
-  yyjson_val *item, *line, *pair;
-  yyjson_arr_foreach(yyjson_obj_get(value, "features"), i, features, item) {
-    Feature& feature = canada.features.emplace_back();
-    feature.type = string(yyjson_obj_get(item, "type"));
-    feature.properties.name = string(yyjson_obj_get(yyjson_obj_get(item, "properties"), "name"));
-    yyjson_val* geometry = yyjson_obj_get(item, "geometry");
-    feature.geometry.type = string(yyjson_obj_get(geometry, "type"));
-    yyjson_arr_foreach(yyjson_obj_get(geometry, "coordinates"), j, rings, line) {
-      Ring& ring = feature.geometry.coordinates.emplace_back();
-      ring.reserve(yyjson_arr_size(line));
-      yyjson_arr_foreach(line, k, points, pair)
-        ring.push_back({yyjson_get_num(yyjson_arr_get_first(pair)), yyjson_get_num(yyjson_arr_get_last(pair))});
-    }
-  }
-}
-
-// The other types. Every function refuses a value of another type, also the null pointer of an absent field.
+// Typed reading. Every function refuses a value of another type, also the null pointer of an absent field.
 static void fill(yyjson_val* value, std::string& text) { text = string(value); }
 static void fill(yyjson_val* value, bool& truth) {
   if (!yyjson_is_bool(value)) throw std::runtime_error("a boolean expected");
@@ -109,6 +67,24 @@ struct Object {
     return *this;
   }
 };
+static void fill(yyjson_val* value, Record& r) {
+  Object(value)("id", r.id)("name", r.name)("email", r.email)("active", r.active)("score", r.score)("tags", r.tags);
+}
+static void fill(yyjson_val* value, std::array<double, 2>& point) {
+  if (yyjson_arr_size(value) != 2) throw std::runtime_error("two coordinates expected");
+  fill(yyjson_arr_get_first(value), point[0]);
+  fill(yyjson_arr_get_last(value), point[1]);
+}
+static void fill(yyjson_val* value, Geometry& g) { Object(value)("type", g.type)("coordinates", g.coordinates); }
+static void fill(yyjson_val* value, Properties& p) { Object{value}("name", p.name); }
+static void fill(yyjson_val* value, Feature& f) { Object(value)("type", f.type)("properties", f.properties)("geometry", f.geometry); }
+static void fill(yyjson_val* value, Canada& c) { Object(value)("type", c.type)("features", c.features); }
+static void fill(yyjson_val* value, std::map<std::string, uint64_t>& values) {
+  if (!yyjson_is_obj(value)) throw std::runtime_error("an object expected");
+  size_t i, count;
+  yyjson_val *name, *item;
+  yyjson_obj_foreach(value, i, count, name, item) fill(item, values[std::string(string(name))]);
+}
 static void fill(yyjson_val* value, Address& a) {
   Object(value)("street", a.street)("city", a.city)("postcode", a.postcode)("region", a.region)("country", a.country);
 }

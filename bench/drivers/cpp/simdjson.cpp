@@ -17,8 +17,12 @@ static void fill(ondemand::value item, Record& record) {
   ondemand::object object = item.get_object();
   record.id = object["id"].get_uint64();
   record.name = std::string_view(object["name"]);
-  ondemand::value email = object["email"];
-  if (!email.is_null()) record.email = std::string_view(email);
+  ondemand::value email;
+  if (auto error = object["email"].get(email); !error) {
+    if (!email.is_null()) record.email = std::string_view(email);
+  } else if (error != NO_SUCH_FIELD) {
+    throw simdjson_error(error);
+  }
   record.active = object["active"].get_bool();
   record.score = object["score"].get_double();
   for (auto tag : object["tags"].get_array()) record.tags.emplace_back(std::string_view(tag));
@@ -59,6 +63,7 @@ static void fill(ondemand::document& document, Canada& canada) {
           if (i == 2) throw std::runtime_error("two coordinates expected");
           point[i++] = coordinate.get_double();
         }
+        if (i != 2) throw std::runtime_error("two coordinates expected");
       }
     }
   }
