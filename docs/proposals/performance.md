@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2 and W4; their
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3 and W4; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -9,7 +9,8 @@ were written against commit d9cacd1, and their line numbers refer to it.
 * Numbers, the writer, the memory of small values and the rejection of texts are improved, the index has half the size (I1), texts in
   pieces are read 2 to 19 times as fast (R1), floats with 16 and more digits two to four times (P1), objects with repeated names
   1.2 to 4 times (N1), texts that are mostly long ASCII strings up to 2 times (S2), and integers of 19 to 54 digits 1.3 to 2 times (#49).
-  Long strings are written up to 12 times as fast (W4).
+  Long strings are written up to 12 times as fast (W4), and their end is found up to 5 times as fast (S3), so texts with long strings are read
+  1.1 to 1.9 times as fast.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for data in memory is mostly allocation, not computation. No large idea is left.
@@ -26,8 +27,10 @@ were written against commit d9cacd1, and their line numbers refer to it.
   ns for a call into the runtime such
   as `ByteArray.push`. An estimate can be wrong by a factor of 2. That is what the quick versions without proof are for. Where the
   estimates could be compared: F0, M2 and W1 to W3 gave what was expected or more, R1 more, M1 and M3 less than nothing, O2 a third.
-* Two builds with the same machine code for a loop can differ by up to 9 %, because the loop lies at another address. A gain below
-  10 % on a single file shows little.
+* Two builds with the same machine code for a loop can differ by up to 9 %, because the loop lies at another address, and when only the index is
+  made, by up to 20 %. A gain below 10 % on a single file shows little.
+* The i7-12700 has fast and slow cores. On a slow one the index takes 1.7 times as long, and a run of a few milliseconds can fall on it as a whole.
+  Since S3 the programs are bound to one fast core (`taskset`).
 
 "B/B" is bytes of memory for each byte of text. "Entry" is what the index holds for one value or name: one number,
 8 bytes, since I1; in the figures from before it two numbers, 16 bytes.
@@ -390,6 +393,59 @@ gain for strings with escapes), and eight bytes at a time as one word (0.15). `e
 since the index knows which strings have an escape; only with `loneSurrogates := .reject` gsoc-2018 is indexed 1.2 times as fast, and
 texts with many escapes 1 to 5 % slower.
 
+### S3. The end of a string is found eight bytes at a time
+
+`plainEnd` goes over the bytes of a string up to a quotation mark, a backslash, a control character or a byte from 0x80 on. It looked at them
+one by one. Now the first byte is tested where the function is called, the next 16 one by one, and then eight bytes are read as one
+word and tested at once (`allPlain`). A word that does not pass is read again byte by byte.
+
+`plainEnd_fast`, marked `csimp`, says that the end is the same; code and proof are about 180 lines. As a word that fails decides nothing, only one
+direction is needed: if a byte is not plain, its highest bit is set in the word or in one of three differences. This holds with or without a
+borrow from the bytes below, so each byte is looked at for itself.
+
+The C compiler makes one load of the eight bytes (seen in the machine code of clang 23.1.3, which comes with Lean v4.37.0). `lake test` compares the
+time: plain bytes are passed over 16 times as fast as characters are counted, and 3 times if it goes byte by byte; below 7 the test fails.
+
+Time in ms, the mean of three builds with the code at different addresses, 85580ef against this change:
+
+| | index only (`Doc.parse`) | times | tree | times |
+|---|--:|--:|--:|--:|
+| strings_plain | 0.85 → 0.17 | 5.03 | 1.43 → 0.75 | 1.92 |
+| gsoc-2018 | 1.94 → 1.13 | 1.72 | 6.97 → 6.20 | 1.12 |
+| github_events | 0.057 → 0.045 | 1.26 | 0.180 → 0.171 | 1.05 |
+| poet | 3.74 → 3.26 | 1.15 | 9.28 → 8.83 | 1.05 |
+| twitter | 0.62 → 0.56 | 1.10 | 1.87 → 1.83 | 1.02 |
+| strings_non_ascii | 2.01 → 1.82 | 1.10 | 4.72 → 4.57 | 1.03 |
+
+The other 12 files are within 2 % or faster. The peak of the memory is the same within 2 %. In the interpreter (`#eval`) a tree of strings_plain
+takes 0.72 of the time, and records and twitter take the same.
+
+**Strings of medium length decide.** The first version joined the flags of 32 bytes at a time by "or", as W4 does, after 16 bytes one by one. On the files
+of the benchmark it looked nearly as good, with a shorter proof. But with 16 to 47 plain bytes between two special ones a block is joined
+for nothing, and the files have few such strings. Parts of the time before; made-up strings of random letters, and sample texts each as one string:
+
+| | this change: index | tree | blocks of 32: index | tree |
+|---|--:|--:|--:|--:|
+| strings of 8 bytes | 0.84 | 0.97 | 0.95 | 0.97 |
+| strings of 20 bytes | 0.99 | 1.00 | 1.14 | 1.07 |
+| strings of 40 bytes | 0.68 | 0.93 | 1.10 | 1.09 |
+| strings of 100 bytes | 0.40 | 0.74 | 0.55 | 0.80 |
+| strings of 5 to 30 bytes | 1.03 | 1.02 | 1.12 | 1.04 |
+| strings of 17 to 100 bytes | 0.83 | 0.93 | 1.01 | 1.01 |
+| an escape after every 16 bytes | 0.92 | 0.98 | 1.40 | 1.06 |
+| an escape after 20 to 90 bytes | 0.74 | 0.93 | 1.05 | 1.01 |
+| é after 15 to 30 bytes | 1.03 | 1.01 | 1.19 | 1.07 |
+| lines of 8 words | 0.54 | 0.85 | 1.03 | 1.00 |
+| the text of a licence | 0.42 | 0.82 | 0.73 | 0.92 |
+| lines of a log | 0.42 | 0.83 | 0.70 | 0.90 |
+
+Text that is not ASCII, in strings of usual length: Chinese 0.92 and 0.96, Cyrillic 0.97 and 0.99, German 0.91 and 0.99. **Worse:** French,
+1.05 and 1.02, where words of 1 to 10 bytes stand between the accents.
+
+Tried and left: words from the first byte on, or after one byte. They gain more from 16 bytes on, but the index of strings of 1 to 16 bytes takes 1.2
+times as long, and that of French text 1.27 times. Without the test of the first byte at the call strings_non_ascii took 1.10 of the time.
+Digits eight at a time in the index (`digitsEnd`) were slower: exponents up to 21 %; only decimals_1000 gains.
+
 ### Integers with more than 18 digits (#49)
 
 Every number is kept in lowest terms, so `make` asks whether the coefficient ends in 0, which for a large integer is a division by GMP
@@ -550,15 +606,21 @@ Of the ideas that are left only W5, S1 and N2 have had one.
 
 ## Verified assembly, later
 
-These loops are simple, take most of the time that is left when allocations are gone, and are compiled byte by byte, since the C
-compiler cannot see that bytes further on may be read. Each is a function of a byte array and positions, so the assembly replaces
-exactly one definition:
+Two loops over many bytes no longer need it: `plainEnd` reads eight bytes as a word (S3), and in `allCopied` the C compiler takes 32
+bytes at a time (W4). Both test the size of the array before they read ahead. Assembly could still use wider registers there, which would show only
+in texts with long strings.
 
-* `plainEnd` (all strings) and `skipWs` (`Internal/Scan.lean:47`, 35): the first candidates;
-* `digitsEnd`, `digits64` (`Scan.lean:41`, `Digits.lean:17`): 8 digits at once, for numbers with many digits;
+The other loops stop at the first byte that differs, and are compiled byte by byte, since the C compiler cannot see that bytes further on may be
+read. Each is a function of a byte array and positions, so the assembly replaces exactly one definition:
+
+* `skipWs` (`Internal/Scan.lean:35`): only for texts with long indentation;
+* `digitsEnd`, `digits64` (`Scan.lean:41`, `Digits.lean:17`): only for numbers with very many digits. For usual ones eight digits at a time
+  did not pay in Lean (S3, P2);
 * `escapeStart`, `equalFrom` (`Text.lean:29`, 175): decoding, and finding a member;
 * `lineEnd` (`Lines.lean:24`): JSON Lines; `positionFrom`
   (`Doc.lean:94`): errors.
+
+These can be tried in Lean first, with words as in S3.
 
 For short strings a call costs more than the loop, as measured before, so each needs a limit by length. The product of two 64-bit
 numbers with all 128 bits, used for floats, is one instruction in assembly and four products in Lean. The plan above does not depend
