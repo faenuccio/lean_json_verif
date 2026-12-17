@@ -398,6 +398,169 @@ private theorem reads_container {T : List Char} (hT : d.HasText T) {n : Nat} (H 
   | bool b => cases b <;> rcases hc with h | h <;> cases h
   | null | number | string => rcases hc with h | h <;> cases h
 
+/-! ## Values that occur often -/
+
+/-- A string with nothing between the quotation marks is empty. -/
+theorem string?_empty {a : ByteArray} {r : Bool} {k : Nat} : string? a r (k + 1).toUSize (2 * (k + 2)) = some "" := by
+  have e : 2 * (k + 2) / 2 - 1 = k + 1 := by omega
+  unfold string? slice ofBytes
+  simp only [e, Nat.mul_mod_right, ite_true, ByteArray.extract_same]
+  split <;> rfl
+
+/-- A text of digits only denotes the number that the digits give. -/
+theorem _root_.JsonSpec.NumberText.digits {x : List Char} {d : Decimal} (h : NumberText .none x d)
+    (hx : ∀ c ∈ x, IsDigit c) : d.toRat = (digitsVal x : Nat) := by
+  obtain ⟨neg, int, fracPart, frac, expPart, exp, _, _, hfrac, hexp, _, _, hv⟩ := h
+  have no {c : Char} (h : ¬ IsDigit c) (hc : c ∈ (if neg then ['-'] else []) ++ int ++ fracPart ++ expPart) : False := h (hx c hc)
+  cases neg with
+  | true => exact (no (c := '-') (by unfold IsDigit; decide) (by simp)).elim
+  | false =>
+    rcases hfrac with ⟨rfl, rfl⟩ | ⟨rfl, _⟩
+    · rcases hexp with ⟨rfl, rfl⟩ | h
+      · rw [hv]; simp [numeralValue, Rat.div_def, Rat.add_zero]
+      · cases h with | plain he | plus he | minus he =>
+          rcases he with rfl | rfl
+          · exact (no (c := 'e') (by unfold IsDigit; decide) (by simp)).elim
+          · exact (no (c := 'E') (by unfold IsDigit; decide) (by simp)).elim
+    · exact (no (c := '.') (by unfold IsDigit; decide) (by simp)).elim
+
+theorem digit_of_le {c : Char} (hc : c.toNat < 128) (h : ¬ 9 < code c - 0x30) :
+    IsDigit c ∧ (code c - 0x30).toUSize.toNat = digitVal c := by
+  have e := code_toNat hc
+  rw [UInt8.lt_iff_toNat_lt, UInt8.toNat_sub, e] at h
+  have h1 : (9 : UInt8).toNat = 9 := rfl
+  have h2 : (0x30 : UInt8).toNat = 48 := rfl
+  rw [h1, h2] at h
+  have hd : IsDigit c := ⟨show 48 ≤ c.toNat by omega, show c.toNat ≤ 57 by omega⟩
+  refine ⟨hd, ?_⟩
+  rw [UInt8.toNat_toUSize, UInt8.toNat_sub, e, h2, digit_val]; omega
+
+private theorem add_small {x y : USize} (h : x.toNat + y.toNat < 2 ^ 32) : (x + y).toNat = x.toNat + y.toNat := by
+  rw [USize.toNat_add]; exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le h USize.le_size)
+
+private theorem mul_small {x y : USize} (h : x.toNat * y.toNat < 2 ^ 32) : (x * y).toNat = x.toNat * y.toNat := by
+  rw [USize.toNat_mul]; exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le h USize.le_size)
+
+theorem smallNumbers_size : smallNumbers.size = 512 := Array.size_ofFn
+
+theorem smallNumbers_get {k : Nat} (h : k < smallNumbers.size) : smallNumbers[k] = .num (.ofInt k) := Array.getElem_ofFn ..
+
+/-- **What `small` finds is the number of the text**, which has at most three characters. -/
+theorem small_eq {a : ByteArray} {i j : USize} {x : List Char} {d : Decimal} (h : Piece a i j x) (hx : NumberText .none x d)
+    (h3 : x.length ≤ 3) (hs : (small a i j).toNat < 1000) : d.toRat = ((small a i j).toNat : Nat) := by
+  have ha : ∀ c ∈ x, c.toNat < 128 := fun c hc => by
+    rcases hx.numberChars.1 c hc with h | h | h | h | h | h
+    · exact digit_ascii h
+    all_goals subst h; decide
+  have h1000 : (1000 : USize).toNat = 1000 := toNat_small (by decide)
+  have h2 : (2 : USize).toNat = 2 := toNat_small (by decide)
+  have h10 : (10 : USize).toNat = 10 := toNat_small (by decide)
+  have h100 : (100 : USize).toNat = 100 := toNat_small (by decide)
+  have no (hs : (1000 : USize).toNat < 1000) : False := by omega
+  have e2 : i + 1 + 1 = i + 2 := by
+    have e : (1 : USize) + 1 = 2 := by rw [← USize.toNat_inj, add_small (by rw [toNat_one]; decide), toNat_one, h2]
+    rw [USize.add_assoc, e]
+  have nine {c : Char} (hc : IsDigit c) : digitVal c ≤ 9 := by have := digit_toNat hc; rw [digit_val]; omega
+  unfold small at hs ⊢
+  cases x with
+  | nil => obtain ⟨_, c, hc, _⟩ := hx.numberChars; cases hc
+  | cons c₁ x =>
+  have b1 := h.byteAt
+  have s1 := h.succ
+  have hj := h.stop
+  simp only [b1] at hs ⊢
+  by_cases g1 : 9 < code c₁ - 0x30
+  · rw [ite_eq_left g1] at hs; exact (no hs).elim
+  rw [ite_eq_right g1] at hs ⊢
+  obtain ⟨d1, v1⟩ := digit_of_le (ha c₁ (by simp)) g1
+  have n1 := nine d1
+  cases x with
+  | nil =>
+    rw [ite_eq_left (USize.toNat_inj.1 (by rw [s1, hj]; rfl)), v1, hx.digits (by simpa using d1)]
+    simp [digitsVal_cons]
+  | cons c₂ x =>
+  have t1 := h.tail
+  have b2 := t1.byteAt
+  have s2 := t1.succ
+  rw [e2] at s2
+  have e1 : j ≠ i + 1 := fun e => by rw [← USize.toNat_inj, hj, s1] at e; simp at e
+  rw [ite_eq_right e1] at hs ⊢
+  simp only [b2] at hs ⊢
+  by_cases g2 : 9 < code c₂ - 0x30
+  · rw [ite_eq_left g2] at hs; exact (no hs).elim
+  rw [ite_eq_right g2] at hs ⊢
+  obtain ⟨d2, v2⟩ := digit_of_le (ha c₂ (by simp)) g2
+  have n2 := nine d2
+  cases x with
+  | nil =>
+    rw [ite_eq_left (USize.toNat_inj.1 (by rw [s2, s1, hj]; rfl)), hx.digits (by simpa using ⟨d1, d2⟩)]
+    have m1 : (10 * (code c₁ - 0x30).toUSize).toNat = 10 * digitVal c₁ := by rw [mul_small (by rw [h10, v1]; omega), h10, v1]
+    rw [add_small (by omega), m1, v2]
+    simp [digitsVal_cons, Nat.mul_comm]
+  | cons c₃ x =>
+  have b3 := t1.tail.byteAt
+  rw [e2] at b3
+  have e3 : j ≠ i + 2 := fun e => by rw [← USize.toNat_inj, hj, s2, s1] at e; simp at e; omega
+  rw [ite_eq_right e3] at hs ⊢
+  simp only [b3] at hs ⊢
+  by_cases g3 : 9 < code c₃ - 0x30
+  · rw [ite_eq_left g3] at hs; exact (no hs).elim
+  rw [ite_eq_right g3]
+  obtain ⟨d3, v3⟩ := digit_of_le (ha c₃ (by simp)) g3
+  have n3 := nine d3
+  cases List.eq_nil_of_length_eq_zero (l := x) (by simp only [List.length_cons] at h3; omega)
+  have m1 : (100 * (code c₁ - 0x30).toUSize).toNat = 100 * digitVal c₁ := by rw [mul_small (by rw [h100, v1]; omega), h100, v1]
+  have m2 : (10 * (code c₂ - 0x30).toUSize).toNat = 10 * digitVal c₂ := by rw [mul_small (by rw [h10, v2]; omega), h10, v2]
+  have m3 := add_small (x := 100 * (code c₁ - 0x30).toUSize) (y := 10 * (code c₂ - 0x30).toUSize) (by omega)
+  rw [hx.digits (by simpa using ⟨d1, d2, d3⟩), add_small (by omega), m3, m1, m2, v3]
+  congr 1
+  simp only [digitsVal_cons, digitsVal_nil, List.length_cons, List.length_nil]
+  omega
+
+/-- The number of a piece of text, whether it is one of `smallNumbers` or not. -/
+theorem numberJson_eq {a : ByteArray} {i j : USize} {x : List Char} {d : Decimal} (h : Piece a i j x) (hx : NumberText .none x d) :
+    numberJson a i j = .num (number a i j) := by
+  unfold numberJson
+  split
+  · rfl
+  next h3 =>
+  replace h3 : x.length ≤ 3 := (h.length_le (k := 3) (by decide)).1 (USize.not_lt.1 h3)
+  unfold shortNumber
+  dsimp only
+  split
+  · next hs =>
+    have hs' : (small a i j).toNat < 1000 := Nat.lt_trans (smallNumbers_size ▸ hs) (by decide)
+    have e' : (number a i j).decimal.toRat = (JsonNumber.ofInt (small a i j).toNat).decimal.toRat := by
+      rw [number_toRat h hx, small_eq h hx h3 hs', JsonNumber.ofInt_toRat, Rat.intCast_natCast]
+    rw [smallNumbers_get hs, JsonNumber.decimal_inj.1 (Decimal.toRat_inj.1 e')]
+  · rfl
+
+/-- The number of a node, whether it is one of `smallNumbers` or not. -/
+theorem numberJson_says {n : d.Node} {x : Decimal} (h : n.Says (.number x)) :
+    numberJson d.bytes n.start.toUSize n.second.toUSize = .num (number d.bytes n.start.toUSize n.second.toUSize) := by
+  obtain ⟨T, hT, es, hl, h⟩ := h
+  obtain ⟨A, t, B, rfl, hx, rfl⟩ := h.number_inv
+  have h0 := (numAt_prefix hl (i := 0) (by simp)).2
+  have h1 := (numAt_prefix hl (i := 1) (by simp)).2
+  simp only [Nat.add_zero, List.getElem_cons_succ, List.getElem_cons_zero] at h0 h1
+  have e : n.start = pos A := by rw [Doc.Node.start, h0]; omega
+  have e' : n.second = pos (A ++ t) := h1
+  have hs := d.small
+  have hT : utf8String (A ++ t ++ B) = d.bytes.data.toList := hT
+  have hx' : utf8String t = t.map code := utf8String_ascii fun c hc => by
+    rcases hx.numberChars.1 c hc with h | h | h | h | h | h
+    · exact digit_ascii h
+    all_goals subst h; decide
+  have hz : pos (A ++ t) + (utf8String B).length = d.bytes.size := by
+    rw [show d.bytes.size = d.bytes.data.toList.length from Array.length_toList.symm, ← hT, JsonSpec.utf8String_append,
+      List.length_append, pos]
+  have hp : pos (A ++ t) = pos A + t.length := by rw [pos_append, pos, pos, hx', List.length_map]
+  have e1 : (pos A).toUSize.toNat = pos A := USize.toNat_ofNat_of_lt' (by omega)
+  have e2 : (pos (A ++ t)).toUSize.toNat = pos (A ++ t) := USize.toNat_ofNat_of_lt' (by omega)
+  rw [e, e']
+  refine numberJson_eq ⟨⟨utf8String B, hs, ?_, by omega⟩, by omega⟩ hx
+  rw [e1, ← hT, List.append_assoc, JsonSpec.utf8String_append, JsonSpec.utf8String_append, hx', pos, List.drop_left]
+
 /-- A value that is no array and no object. -/
 theorem scalar_spec {T : List Char} (hT : d.HasText T) (hq : q % 2 = b) {es : List Nat} {c : Content} (h : Entry T q es c)
     (hl : es <+: d.index.toList.drop q) (hc : ¬ (codeOf c = kArray ∨ codeOf c = kObject)) :
@@ -411,14 +574,22 @@ theorem scalar_spec {T : List Char} (hT : d.HasText T) (hq : q % 2 = b) {es : Li
     obtain ⟨y, h1, rfl⟩ := hs.number
     rw [Doc.Node.num?, ite_eq_left (show (Internal.node d q).code = kNumber from hs.code)] at h1
     refine .inl ⟨.number y.decimal, .num y, rfl, ?_, .number _⟩
-    cases h1; rfl
+    cases h1; exact congrArg Except.ok (numberJson_says hs)
   | string us =>
     have h1 := hs.saysString.string?
     have hc : d.options.policy.loneSurrogates.apply us = charsOf d.replaces us := rfl
     rw [Content.value?, hc]
-    unfold scalar
-    simp only [show codeOf (.string us) = kString from rfl, ite_true, h1]
-    rw [Doc.stringOf_eq]
+    have e : scalar d q (codeOf (.string us)) = match d.stringOf us with
+        | some s => .ok (.str s)
+        | none => (Internal.node d q).fail .loneSurrogate := by
+      unfold scalar
+      simp only [show codeOf (.string us) = kString from rfl, ite_true, h1]
+      split
+      · next h2 =>
+        rw [h2, string?_empty, eq_comm] at h1
+        rw [h1]; rfl
+      · rfl
+    rw [e, Doc.stringOf_eq]
     cases hn : charsOf d.replaces us with
     | none =>
       obtain ⟨T', hT', h'⟩ := hs.saysString

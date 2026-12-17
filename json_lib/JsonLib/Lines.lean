@@ -60,14 +60,18 @@ def put (out : Array (Nat × Except ParseError Doc)) : Option (Nat × Except Par
   | some r => out.push r
   | none => out
 
+/-- `a ++ b`. If `a` is empty this is `b` itself, so a line that lies inside one piece takes no more space than it needs. A line from
+several pieces is appended, which reserves more. -/
+@[inline] def join (a b : ByteArray) : ByteArray := if a.size = 0 then b else a ++ b
+
 /-- `line` and the bytes of `piece` from `i` to `j`. Of a line over the limit only the first bytes are kept: as many as decide
 the error, also if there is a byte order mark. -/
 def extend (o : ReadOptions) (line piece : ByteArray) (i j : Nat) : ByteArray :=
   match o.limits.maxBytes with
-  | none => line ++ piece.extract i j
+  | none => join line (piece.extract i j)
   | some n =>
     let room := n + 4 - line.size
-    line ++ piece.extract i (min j (i + room))
+    join line (piece.extract i (min j (i + room)))
 
 end Line
 

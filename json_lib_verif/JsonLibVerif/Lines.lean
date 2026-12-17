@@ -135,15 +135,22 @@ def kept (o : ReadOptions) (l : List UInt8) : ByteArray :=
   | none => ⟨l.toArray⟩
   | some n => ⟨(l.take (n + 4)).toArray⟩
 
+theorem join_eq (a b : ByteArray) : join a b = a ++ b := by
+  unfold join; split
+  · next h =>
+    apply ByteArray.ext
+    rw [ByteArray.data_append, Array.size_eq_zero_iff.1 (show a.data.size = 0 from h), Array.empty_append]
+  · rfl
+
 theorem extend_kept {o : ReadOptions} {l : List UInt8} {a : ByteArray} {i j : Nat} :
     extend o (kept o l) a i j = kept o (l ++ (a.data.toList.drop i).take (j - i)) := by
   cases e : o.limits.maxBytes with
   | none =>
-    simp only [extend, kept, e]
+    simp only [extend, join_eq, kept, e]
     apply ByteArray.ext; apply Array.toList_inj.1
     simp only [ByteArray.data_append, Array.toList_append, extract_toList]
   | some n =>
-    simp only [extend, kept, e]
+    simp only [extend, join_eq, kept, e]
     have : (ByteArray.mk (l.take (n + 4)).toArray).size = min (n + 4) l.length := by
       show (l.take (n + 4)).toArray.size = _
       rw [List.size_toArray, List.length_take]
