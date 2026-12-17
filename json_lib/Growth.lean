@@ -391,6 +391,8 @@ def others : List Case :=
    typed "TreeMap, same name" (Std.TreeMap String Nat) Std.TreeMap.size fun n => "{" ++ list n (fun i => s!"\"a\":{i}") ++ "}",
    case "fromJson?" (fun n => toJson (Array.range n)) fun j => ((fromJson? (α := Array Nat) j).toOption.elim 0 Array.size),
    writes "TreeMap" fun n => (List.range n).foldl (fun (m : Std.TreeMap String Nat) i => m.insert (toString i) i) {},
+   writes "TreeMap of TreeMaps" fun n => (List.range n).foldl
+     (fun (m : Std.TreeMap String (Std.TreeMap String Nat)) i => m.insert (toString i) (.ofList [("b", i), ("a", 1)])) {},
    writes "Array Nat" fun n => Array.range n,
    writes "List Float" fun n => (List.range n).map fun i => i.toFloat / 8,
    writes "Array (String × Option Bool)" fun n => (Array.range n).map fun i => (toString i, some true),
@@ -424,6 +426,11 @@ def others : List Case :=
      fun (s, n) => docSize { limits := { maxStringLength := some n } } s.toUTF8,
    case "writeCanonical: long names"
      (fun n => treeOf ("{\"" ++ "".pushn 'a' (10 * n) ++ "b\":1,\"" ++ "".pushn 'a' (10 * n) ++ "a\":1}")) canonicalSize,
+   canonical "names in reverse order" fun n => "{" ++ list n (fun i => s!"\"{2000000 - i}\":{i}") ++ "}",
+   canonical "names in no order" fun n => "{" ++ list n (fun i => s!"\"{i * 7919 % n}\":{i}") ++ "}",
+   canonical "small objects, names in no order" fun n => array n fun i => s!"\{\"b\":{i},\"c\":[],\"a\":\{}}",
+   canonical "nested objects, names in no order" fun n => String.join (List.replicate n "{\"b\":") ++ "0" ++
+     String.join (List.replicate n ",\"a\":1}"),
    case "repeated long names with a lone surrogate"
      (fun n => "{\"" ++ "".pushn 'a' (10 * n) ++ "\\ud800\":1,\"" ++ "".pushn 'a' (10 * n) ++ "\\ud800\":1}")
      fun s => docSize { repeatedNames := .reject, loneSurrogates := .onAccess } s.toUTF8,

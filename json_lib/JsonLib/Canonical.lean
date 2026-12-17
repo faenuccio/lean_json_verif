@@ -7,10 +7,12 @@ numbers as ECMAScript writes them. A number that is not the shortest form of a f
 
 `canonicalFrom` first rebuilds the tree with sorted members, with a stack of the open arrays and objects, so nesting is
 limited by memory only; then the ordinary writer writes it.
+
+This is the definition. The compiled program writes the same text without the second tree (`Json.writeCanonical_fast`).
 -/
 module
 
-public import JsonLib.Write
+public import JsonLib.Internal.Append
 public import JsonLib.OfFloat
 public import JsonLib.Errors
 
@@ -122,7 +124,7 @@ decreasing_by
   · omega
 
 /-- No whitespace, and numbers as ECMAScript writes them. -/
-def canonicalSpace : Space := { Layout.compact.space with js := true }
+def canonicalSpace : Space := compactSpace true
 
 end Internal
 
@@ -142,18 +144,458 @@ def Json.writeCanonical (j : Json) : Except DecodeError String :=
   | .ok j => .ok (Id.run (Internal.writeValue pure Internal.canonicalSpace false j ""))
   | .error e => .error e
 
-/-- What the compiled program runs. -/
-def Json.writeCanonicalFast (j : Json) : Except DecodeError String :=
-  match j.canonical? with
-  | .ok j => .ok (Id.run (Internal.writeValueFast pure Internal.canonicalSpace true false j ""))
-  | .error e => .error e
+/-! ## The compiled program
+
+It makes no second tree. For each object whose names are not in order it sorts the positions of the members, and writes them in
+that order. If a number is not allowed, it gives up, and the error comes from `canonical?`: the first one in the order of the
+tree, which need not be the first in the order of the names. -/
+
+namespace Internal
+
+/-- Whether the names from `i` on ascend. -/
+def ascends (names : @& Array String) (i : Nat) : Bool :=
+  if h : i + 1 < names.size then !notAfter names[i + 1] names[i] 0 && ascends names (i + 1) else true
+termination_by names.size - i
+
+/-- The positions of the first `n` names in their order; `#[]` if the names are in order already. -/
+def sortedPositions (names : @& Array String) (n : Nat) : Array Nat :=
+  if ascends names 0 then #[]
+  else ((List.range n).mergeSort fun i j => notAfter (names.getD i "") (names.getD j "") 0).toArray
+
+/-- Append the canonical text of `v`, if it has one, by way of the tree with sorted members, and without recursion. -/
+def appendCanonical (v : Json) (out : String) : Option String :=
+  match v.canonical? with
+  | .ok v => some (Id.run (writeValue pure canonicalSpace false v out))
+  | .error _ => none
+
+/-- Append the canonical text of the elements from `i` on and the end, if they have one. Element `i` is at the position
+`order[i]`, or at `i` if `order` is empty. As in `writeNear`, what is more than `room` levels below is done without recursion. -/
+def appendSorted (room : Nat) (isObject : Bool) (names : @& Array String) (values : @& Array Json) (order : @& Array Nat)
+    (i : Nat) (out : String) : Option String :=
+  if i < values.size ∧ (isObject = false ∨ i < names.size) then
+    let k := if order.size = 0 then i else order.getD i 0
+    let out := appendHead isObject (names.getD k "") i out
+    let written :=
+      match values.getD k .null with
+      | .arr es => match _ : room with
+        | 0 => appendCanonical (.arr es) out
+        | room + 1 => appendSorted room false #[] es #[] 0 (out.push '[')
+      | .obj ns vs => match _ : room with
+        | 0 => appendCanonical (.obj ns vs) out
+        | room + 1 =>
+          appendSorted room true ns.keys vs (sortedPositions ns.keys (min ns.keys.size vs.size)) 0 (out.push '{')
+      | .num n => if n.isShortest then some (pushNumber out n true) else none
+      | v => some (pushScalar false true out v)
+    match written with
+    | some out => appendSorted room isObject names values order (i + 1) out
+    | none => none
+  else some (out.push (if isObject then '}' else ']'))
+termination_by (room, values.size - i)
+
+/-- The canonical text, if there is one. -/
+def writeSorted (j : @& Json) : Option String :=
+  match j with
+  | .arr es => appendSorted nearRoom false #[] es #[] 0 "["
+  | .obj ns vs => appendSorted nearRoom true ns.keys vs (sortedPositions ns.keys (min ns.keys.size vs.size)) 0 "{"
+  | j => appendCanonical j ""
+
+end Internal
+
+/-- What the compiled program runs. If there is no canonical text, the definition finds the error. -/
+def Json.writeCanonicalFast (j : @& Json) : Except DecodeError String :=
+  match Internal.writeSorted j with
+  | some s => .ok s
+  | none => j.writeCanonical
+
+/-! ### It gives the same text -/
+
+namespace Internal
+
+/-- The canonical form of `v`, if it has one. -/
+def canonicalOf (v : Json) : Json := match v.canonical? with
+  | .ok w => w
+  | .error _ => v
+
+/-- `v` has a canonical form. -/
+def HasCanonical (v : Json) : Prop := v.canonical? = .ok (canonicalOf v)
+
+theorem hasCanonical_of {v w : Json} (h : v.canonical? = .ok w) : HasCanonical v ∧ canonicalOf v = w := by
+  simp [HasCanonical, canonicalOf, h]
+
+theorem canonical?_scalar {v : Json} (h1 : ∀ es, v ≠ .arr es) (h2 : ∀ ns vs, v ≠ .obj ns vs) (h3 : ∀ n, v ≠ .num n) :
+    v.canonical? = .ok v := by
+  cases v with
+  | arr es => exact absurd rfl (h1 es)
+  | obj ns vs => exact absurd rfl (h2 ns vs)
+  | num n => exact absurd rfl (h3 n)
+  | _ => rfl
+
+/-- What is around the array or object is rebuilt after it. -/
+def RestIsLast (o : Bool) (ns : Names) (vs : Array Json) (i : Nat) (done : Array Json) : Prop :=
+    (∀ {v}, canonicalFrom o ns vs i done .nil = .ok v → ∀ {o' ns' vs' i' done' rest},
+      canonicalFrom o ns vs i done (.cons o' ns' vs' i' done' rest) = canonicalFrom o' ns' vs' i' (done'.push v) rest) ∧
+    (∀ {x}, canonicalFrom o ns vs i done .nil = .error x → ∀ rest, ∃ e, canonicalFrom o ns vs i done rest = .error e)
+
+theorem canonicalFrom_rest : ∀ (k : Nat) {o : Bool} {ns : Names} {vs : Array Json} {i : Nat} {done : Array Json},
+    sizeOf (vs.toList.drop i) ≤ k → RestIsLast o ns vs i done := by
+  intro k
+  induction k with
+  | zero =>
+    intro o ns vs i done h
+    have : 0 < sizeOf (vs.toList.drop i) := by cases vs.toList.drop i <;> simp <;> omega
+    omega
+  | succ k ih =>
+    intro o ns vs i done hk
+    by_cases h : i < vs.size ∧ (o = false ∨ i < ns.keys.size)
+    · have hs := sizeOf_drop h.1
+      have b := fun done => ih (o := o) (ns := ns) (vs := vs) (i := i + 1) (done := done) (by omega)
+      -- an array or object at `i`, with the elements `es`
+      have inner : ∀ {o₁ : Bool} {ns₁ : Names} {es : Array Json}, sizeOf (es.toList.drop 0) ≤ k →
+          (∀ rest, canonicalFrom o ns vs i done rest =
+            canonicalFrom o₁ ns₁ es 0 #[] (.cons o ns vs (i + 1) done rest)) → RestIsLast o ns vs i done := by
+        intro o₁ ns₁ es h1 u
+        have a := ih (o := o₁) (ns := ns₁) (vs := es) (i := 0) (done := #[]) h1
+        unfold RestIsLast
+        rw [u]
+        cases e : canonicalFrom o₁ ns₁ es 0 #[] .nil with
+        | ok w =>
+          rw [a.1 e]
+          refine ⟨fun h => ?_, fun h rest => ?_⟩
+          · intros; rw [u, a.1 e]; exact (b _).1 h
+          · rw [u, a.1 e]; exact (b _).2 h rest
+        | error x =>
+          obtain ⟨y, hy⟩ := a.2 e (.cons o ns vs (i + 1) done .nil)
+          rw [hy]; exact ⟨fun h => (nomatch h), fun _ rest => by rw [u]; exact a.2 e _⟩
+      cases e : vs[i] with
+      | arr es =>
+        rw [e] at hs
+        have he : sizeOf (es.toList.drop 0) + 1 ≤ sizeOf (Json.arr es) := by obtain ⟨es⟩ := es; simp; omega
+        refine inner (o₁ := false) (ns₁ := .empty) (es := es) (by omega) fun rest => ?_
+        rw [canonicalFrom.eq_def, dite_eq_left h]; split <;> simp_all
+      | obj ns' es =>
+        rw [e] at hs
+        have he : sizeOf (es.toList.drop 0) + 1 ≤ sizeOf (Json.obj ns' es) := by obtain ⟨es⟩ := es; simp; omega
+        refine inner (o₁ := true) (ns₁ := ns') (es := es) (by omega) fun rest => ?_
+        rw [canonicalFrom.eq_def, dite_eq_left h]; split <;> simp_all
+      | num n =>
+        by_cases hn : n.isShortest
+        · have u : ∀ rest, canonicalFrom o ns vs i done rest = canonicalFrom o ns vs (i + 1) (done.push (.num n)) rest := by
+            intro rest; rw [canonicalFrom.eq_def, dite_eq_left h]; split <;> simp_all
+          unfold RestIsLast; simp only [u]; exact b _
+        · have u : ∀ rest, ∃ e, canonicalFrom o ns vs i done rest = .error e := by
+            intro rest; rw [canonicalFrom.eq_def, dite_eq_left h]; split <;> simp_all
+          obtain ⟨x, hx⟩ := u .nil
+          exact ⟨fun h => (by rw [hx] at h; cases h), fun _ => u⟩
+      | _ =>
+        have u : ∀ rest, canonicalFrom o ns vs i done rest = canonicalFrom o ns vs (i + 1) (done.push vs[i]) rest := by
+          intro rest; rw [canonicalFrom.eq_def, dite_eq_left h]; split <;> simp_all
+        unfold RestIsLast; simp only [u]; exact b _
+    · have u := fun rest => canonicalFrom.eq_def o ns vs i done rest
+      simp only [dite_eq_right h] at u
+      unfold RestIsLast
+      simp only [u]
+      exact ⟨fun h => (by cases h; intros; rfl), fun h => nomatch h⟩
+
+/-- One element is rebuilt by itself. -/
+theorem canonicalFrom_step {o : Bool} {ns : Names} {vs : Array Json} {i : Nat} {done : Array Json} {rest : Rebuilt}
+    (h : i < vs.size) (hn : o = false ∨ i < ns.keys.size) (hc : HasCanonical vs[i]) :
+    canonicalFrom o ns vs i done rest = canonicalFrom o ns vs (i + 1) (done.push (canonicalOf vs[i])) rest := by
+  rw [canonicalFrom.eq_def, dite_eq_left ⟨h, hn⟩]
+  generalize vs[i] = v at hc ⊢
+  unfold HasCanonical at hc
+  split
+  · next es =>
+    have a := canonicalFrom_rest _ (o := false) (ns := .empty) (vs := es) (i := 0) (done := #[]) (Nat.le_refl _)
+    exact a.1 hc
+  · next ns' es =>
+    have a := canonicalFrom_rest _ (o := true) (ns := ns') (vs := es) (i := 0) (done := #[]) (Nat.le_refl _)
+    exact a.1 hc
+  · next n =>
+    rw [Json.canonical?] at hc
+    split
+    · next hs => rw [ite_eq_left hs] at hc; rw [← Except.ok.inj hc]
+    · next hs => rw [ite_eq_right hs] at hc; cases hc
+  · next h1 h2 h3 =>
+    rw [(hasCanonical_of (canonical?_scalar h1 h2 h3)).2]
+
+/-- The elements that count are the first `n`. -/
+theorem canonicalFrom_all {o : Bool} {ns : Names} {vs : Array Json} {n : Nat}
+    (hb : ∀ i, (i < vs.size ∧ (o = false ∨ i < ns.keys.size)) ↔ i < n)
+    (hc : ∀ i (h : i < vs.size), i < n → HasCanonical vs[i]) : ∀ (k i : Nat), n - i ≤ k → i ≤ n →
+    canonicalFrom o ns vs i ((vs.toList.take i).map canonicalOf).toArray .nil =
+      let ws := ((vs.toList.take n).map canonicalOf).toArray
+      .ok (if o then sortedObject ns ws else .arr ws) := by
+  intro k
+  induction k with
+  | zero =>
+    intro i h hi
+    have : i = n := by omega
+    subst this
+    rw [canonicalFrom, dite_eq_right (by rw [hb]; omega)]
+  | succ k ih =>
+    intro i h hi
+    by_cases hl : i < n
+    · have h' := (hb i).2 hl
+      rw [canonicalFrom_step h'.1 h'.2 (hc i h'.1 hl), ← ih (i + 1) (by omega) (by omega)]
+      congr 1
+      rw [List.take_succ_eq_append_getElem (by simpa using h'.1)]
+      simp
+    · exact ih i (by omega) hi
+
+theorem canonical?_arr {es : Array Json} (h : ∀ i (h : i < es.size), HasCanonical es[i]) :
+    (Json.arr es).canonical? = .ok (.arr (es.map canonicalOf)) := by
+  refine (canonicalFrom_all (o := false) (ns := .empty) (n := es.size) (by simp) (fun i hi _ => h i hi) _ 0
+    (Nat.le_refl _) (Nat.zero_le _)).trans ?_
+  rw [List.take_of_length_le (by simp)]
+  simp [← Array.toList_map]
+
+theorem canonical?_obj {ns : Names} {vs : Array Json} (h : ∀ m ∈ ns.keys.toList.zip vs.toList, HasCanonical m.2) :
+    (Json.obj ns vs).canonical? = .ok (sortedObject ns (vs.map canonicalOf)) := by
+  refine (canonicalFrom_all (o := true) (ns := ns) (n := min ns.keys.size vs.size) (by simp; omega) (fun i hi hn => ?_) _ 0
+    (Nat.le_refl _) (Nat.zero_le _)).trans ?_
+  · refine h (ns.keys[i]'(by omega), vs[i]) (List.mem_iff_getElem.2 ⟨i, by simp; omega, by simp⟩)
+  · have : ns.keys.toList.zip ((vs.toList.take (min ns.keys.size vs.size)).map canonicalOf) =
+        ns.keys.toList.zip (vs.toList.map canonicalOf) := by
+      refine List.ext_getElem (by simp) fun i h1 h2 => by simp
+    simp only [ite_true, sortedObject, sortMembers, this, Array.toList_map]
+
+/-! The order. -/
+
+/-- The order without equality: `s` comes before `t` if not `notAfter t s`. -/
+theorem before_iff {s t : String} {i : Nat} : notAfter t s i = false ↔ ∃ ht : i < t.utf8ByteSize, ∀ hs : i < s.utf8ByteSize,
+    t.getUTF8Byte ⟨i⟩ ht = s.getUTF8Byte ⟨i⟩ hs ∧ notAfter t s (i + 1) = false ∨
+      (rank (s.getUTF8Byte ⟨i⟩ hs)).toNat < (rank (t.getUTF8Byte ⟨i⟩ ht)).toNat := by
+  rw [notAfter]
+  by_cases ht : i < t.utf8ByteSize
+  · by_cases hs : i < s.utf8ByteSize
+    · by_cases e : t.getUTF8Byte ⟨i⟩ ht = s.getUTF8Byte ⟨i⟩ hs
+      · simp [ht, hs, e]
+      · simp [ht, hs, e, UInt8.lt_iff_toNat_lt]
+    · simp [ht, hs]
+  · simp [ht]
+
+theorem before_trans {s t u : String} : ∀ (k : Nat) {i : Nat}, s.utf8ByteSize - i ≤ k → notAfter t s i = false →
+    notAfter u t i = false → notAfter u s i = false := by
+  intro k
+  induction k with
+  | zero =>
+    intro i hk _ h2
+    obtain ⟨hu, _⟩ := before_iff.1 h2
+    exact before_iff.2 ⟨hu, fun hs => by omega⟩
+  | succ k ih =>
+    intro i hk h1 h2
+    obtain ⟨ht, h1⟩ := before_iff.1 h1
+    obtain ⟨hu, h2⟩ := before_iff.1 h2
+    refine before_iff.2 ⟨hu, fun hs => ?_⟩
+    rcases h1 hs with ⟨e1, h1⟩ | h1 <;> rcases h2 ht with ⟨e2, h2⟩ | h2
+    · exact .inl ⟨e2.trans e1, ih (by omega) h1 h2⟩
+    · exact .inr (e1 ▸ h2)
+    · exact .inr (e2 ▸ h1)
+    · exact .inr (Nat.lt_trans h1 h2)
+
+theorem notAfter_of_before {s t : String} {i : Nat} (h : notAfter t s i = false) : notAfter s t i = true := by
+  fun_induction notAfter s t i with
+  | case1 i hs ht b c e ih =>
+    obtain ⟨_, h⟩ := before_iff.1 h
+    rcases h hs with h | h
+    · exact ih h.2
+    · rw [show s.getUTF8Byte ⟨i⟩ hs = _ from e] at h; exact absurd h (Nat.lt_irrefl _)
+  | case2 i hs ht b c e =>
+    obtain ⟨_, h⟩ := before_iff.1 h
+    rcases h hs with h | h
+    · exact absurd h.1.symm e
+    · exact decide_eq_true (UInt8.le_iff_toNat_le.2 (Nat.le_of_lt h))
+  | case3 i hs ht => exact absurd (before_iff.1 h).1 ht
+  | case4 => rfl
+
+theorem ascends_spec {names : Array String} {i : Nat} (h : ascends names i = true) :
+    (names.toList.drop i).Pairwise fun s t => notAfter t s 0 = false := by
+  fun_induction ascends names i with
+  | case1 i hi ih =>
+    rw [Bool.and_eq_true, Bool.not_eq_true'] at h
+    have a := ih h.2
+    rw [List.drop_eq_getElem_cons (by simp; omega)] at a ⊢
+    rw [List.drop_eq_getElem_cons (by simp; omega)]
+    refine List.pairwise_cons.2 ⟨fun t ht => ?_, a⟩
+    rcases List.mem_cons.1 ht with rfl | ht
+    · simpa using h.1
+    · exact before_trans _ (Nat.le_refl _) (by simpa using h.1) ((List.pairwise_cons.1 a).1 t ht)
+  | case2 i hi =>
+    have : (names.toList.drop i).length ≤ 1 := by simp; omega
+    match names.toList.drop i, this with
+    | [], _ => exact .nil
+    | [_], _ => exact List.pairwise_singleton _ _
+
+/-- The members in their order are those at the positions. -/
+theorem sortMembers_eq {names : Array String} {vs : Array Json} {i : Nat}
+    (h : i < (sortMembers names.toList vs.toList).length) :
+    let order := sortedPositions names (min names.size vs.size)
+    let k := if order.size = 0 then i else order.getD i 0
+    (sortMembers names.toList vs.toList)[i] = (names.getD k "", vs.getD k .null) := by
+  have hl : i < min names.size vs.size := by simpa [(sortMembers_perm _ _).length_eq] using h
+  by_cases ha : ascends names 0 = true
+  · have e : sortMembers names.toList vs.toList = names.toList.zip vs.toList := by
+      refine List.mergeSort_of_pairwise ?_
+      have a := ascends_spec ha
+      rw [List.drop_zero] at a
+      have : ((names.toList.zip vs.toList).map (·.1)).Pairwise fun s t => notAfter t s 0 = false := by
+        have : (names.toList.zip vs.toList).map (·.1) = names.toList.take (min names.size vs.size) :=
+          List.ext_getElem (by simp) fun i h1 h2 => by simp
+        rw [this]; exact a.sublist (List.take_sublist _ _)
+      exact (List.pairwise_map.1 this).imp notAfter_of_before
+    simp only [e, sortedPositions, ite_eq_left ha]
+    simp [Array.getD, show i < names.size by omega, show i < vs.size by omega]
+  · have e : sortMembers names.toList vs.toList = (sortedPositions names (min names.size vs.size)).toList.map
+        fun k => (names.getD k "", vs.getD k .null) := by
+      rw [sortedPositions, ite_eq_right ha, List.toList_toArray,
+        List.map_mergeSort (s := fun a b : String × Json => notAfter a.1 b.1 0) fun _ _ _ _ => rfl]
+      refine congrArg (List.mergeSort · _) (List.ext_getElem (by simp) fun i h1 h2 => ?_)
+      have : i < min names.size vs.size := by simpa using h1
+      simp [Array.getD, show i < names.size by omega, show i < vs.size by omega]
+    have hs : i < (sortedPositions names (min names.size vs.size)).size := by simpa [e] using h
+    simp only [e, List.getElem_map]
+    rw [ite_eq_right (by omega)]
+    simp [Array.getD, hs]
+
+/-! The loop. -/
+
+theorem appendCanonical_eq {v : Json} {out s : String} (h : appendCanonical v out = some s) :
+    HasCanonical v ∧ Id.run (writeValue pure canonicalSpace false (canonicalOf v) out) = s := by
+  unfold appendCanonical at h
+  split at h
+  · next w e =>
+    rw [(hasCanonical_of e).2]
+    exact ⟨(hasCanonical_of e).1, Option.some.inj h⟩
+  · cases h
+
+/-- What `appendSorted` does with `room` levels. `us` are the elements in their order, and `ks` their names. -/
+def IsCanonicalLoop (room : Nat) : Prop := ∀ (k : Nat) {o : Bool} {names ks : Array String} {values us : Array Json}
+    {order : Array Nat} {i : Nat} {out s : String}, us.size - i ≤ k →
+    (∀ i, (i < values.size ∧ (o = false ∨ i < names.size)) ↔ i < us.size) → (o = true → ks.size = us.size) →
+    (∀ i (h : i < us.size), let k := if order.size = 0 then i else order.getD i 0
+      (o = true → names.getD k "" = ks.getD i "") ∧ values.getD k .null = us[i]) →
+    appendSorted room o names values order i out = some s →
+    (∀ j (h : j < us.size), i ≤ j → HasCanonical us[j]) ∧ appendRest o ks (us.map canonicalOf) i out true = s
+
+theorem IsCanonicalLoop.arr {room : Nat} (hl : IsCanonicalLoop room) {es : Array Json} {out s : String}
+    (h : appendSorted room false #[] es #[] 0 (out.push '[') = some s) : HasCanonical (.arr es) ∧
+      Id.run (writeValue pure canonicalSpace false (canonicalOf (.arr es)) out) = s := by
+  obtain ⟨h1, h2⟩ := hl _ (ks := #[]) (us := es) (Nat.le_refl _) (by simp) (by simp) (fun i h => by simp [h]) h
+  obtain ⟨h3, h4⟩ := hasCanonical_of (canonical?_arr fun i h => h1 i h (Nat.zero_le _))
+  rw [h4]; exact ⟨h3, h2⟩
+
+theorem IsCanonicalLoop.obj {room : Nat} (hl : IsCanonicalLoop room) {ns : Names} {vs : Array Json} {out s : String}
+    (h : appendSorted room true ns.keys vs (sortedPositions ns.keys (min ns.keys.size vs.size)) 0 (out.push '{') = some s) :
+    HasCanonical (.obj ns vs) ∧ Id.run (writeValue pure canonicalSpace false (canonicalOf (.obj ns vs)) out) = s := by
+  have hm := fun i h => sortMembers_eq (names := ns.keys) (vs := vs) (i := i) h
+  have hp := sortMembers_perm ns.keys.toList vs.toList
+  have hf : sortMembers ns.keys.toList (vs.map canonicalOf).toList =
+      (sortMembers ns.keys.toList vs.toList).map fun m => (m.1, canonicalOf m.2) := by
+    rw [sortMembers, sortMembers, List.map_mergeSort (s := fun a b : String × Json => notAfter a.1 b.1 0) fun _ _ _ _ => rfl,
+      Array.toList_map, List.zip_map_right]
+    rfl
+  generalize sortMembers ns.keys.toList vs.toList = ms at hm hp hf
+  have hn : ms.length = min ns.keys.size vs.size := by simpa using hp.length_eq
+  obtain ⟨h1, h2⟩ := hl _ (ks := (ms.map (·.1)).toArray) (us := (ms.map (·.2)).toArray) (Nat.le_refl _)
+    (by simp; omega) (by simp) (fun i h => by
+      have hi : i < ms.length := by simpa using h
+      have := hm i hi
+      dsimp only at this ⊢
+      simp [hi, this]) h
+  obtain ⟨h3, h4⟩ := hasCanonical_of (canonical?_obj (ns := ns) (vs := vs) fun m h => by
+    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 (hp.mem_iff.2 h)
+    have := h1 i (by simpa using hi) (Nat.zero_le _)
+    simp only [List.getElem_toArray, List.getElem_map] at this
+    exact this)
+  rw [h4]
+  refine ⟨h3, Eq.trans ?_ h2⟩
+  show appendRest true _ _ 0 _ true = _
+  congr 1
+  · simp [-Array.toList_map, hf]
+  · simp [-Array.toList_map, hf]
+
+/-- One more level. -/
+theorem isCanonicalLoop_step {room : Nat} (ihr : ∀ r, room = r + 1 → IsCanonicalLoop r) : IsCanonicalLoop room := by
+  intro k
+  induction k with
+  | zero =>
+    intro o names ks values us order i out s hk hc hs hv h
+    rw [appendSorted, ite_eq_right (by rw [hc]; omega)] at h
+    refine ⟨fun j h h' => by omega, ?_⟩
+    rw [appendRest_end (by simp; omega)]; exact Option.some.inj h
+  | succ k ih =>
+    intro o names ks values us order i out s hk hc hs hv h
+    by_cases hi : i < us.size
+    · rw [appendSorted, ite_eq_left ((hc i).2 hi)] at h
+      obtain ⟨hn, hw⟩ := hv i hi
+      dsimp only at h hn hw
+      rw [hw] at h
+      have hh : appendHead o (names.getD (if order.size = 0 then i else order.getD i 0) "") i out =
+          appendHead o (ks.getD i "") i out := by
+        cases o with
+        | false => rfl
+        | true => rw [hn rfl]
+      rw [hh] at h
+      rw [appendRest_value (by simpa using hi) (by cases o <;> simp [hs, hi])]
+      simp only [Array.getElem_map]
+      generalize appendHead o (ks.getD i "") i out = out' at h ⊢
+      split at h
+      · next out'' hw =>
+        have hb : HasCanonical us[i] ∧ Id.run (writeValue pure canonicalSpace false (canonicalOf us[i]) out') = out'' := by
+          clear h
+          generalize us[i] = v at hw
+          split at hw
+          · split at hw
+            · exact appendCanonical_eq hw
+            · exact (ihr _ rfl).arr hw
+          · split at hw
+            · exact appendCanonical_eq hw
+            · exact (ihr _ rfl).obj hw
+          · next n =>
+            split at hw
+            · next hn =>
+              obtain ⟨h3, h4⟩ := hasCanonical_of (v := .num n) (w := .num n) (by simp [Json.canonical?, hn])
+              rw [h4]; exact ⟨h3, Option.some.inj hw⟩
+            · cases hw
+          · next h1 h2 h3 =>
+            obtain ⟨h4, h5⟩ := hasCanonical_of (canonical?_scalar h1 h2 h3)
+            rw [h5]
+            refine ⟨h4, Eq.trans ?_ (Option.some.inj hw)⟩
+            unfold writeValue
+            split
+            · exact absurd rfl (h1 _)
+            · exact absurd rfl (h2 _ _)
+            · rfl
+        obtain ⟨h1, h2⟩ := ih (i := i + 1) (by omega) hc hs hv h
+        refine ⟨fun j hj h' => ?_, ?_⟩
+        · by_cases e : j = i
+          · subst e; exact hb.1
+          · exact h1 j hj (by omega)
+        · rw [show Id.run (writeValue pure (compactSpace true) false _ _) = _ from hb.2]; exact h2
+      · cases h
+    · exact ih (by omega) hc hs hv h
+
+theorem isCanonicalLoop : ∀ room, IsCanonicalLoop room
+  | 0 => isCanonicalLoop_step fun r h => by cases h
+  | room + 1 => isCanonicalLoop_step fun r h => by cases h; exact isCanonicalLoop room
+
+theorem writeSorted_eq {j : Json} {s : String} (h : writeSorted j = some s) : j.writeCanonical = .ok s := by
+  have : HasCanonical j ∧ Id.run (writeValue pure canonicalSpace false (canonicalOf j) "") = s := by
+    unfold writeSorted at h
+    split at h
+    · exact (isCanonicalLoop _).arr h
+    · exact (isCanonicalLoop _).obj h
+    · exact appendCanonical_eq h
+  unfold Json.writeCanonical
+  rw [show j.canonical? = _ from this.1, ← this.2]
+
+end Internal
 
 @[csimp] theorem Json.writeCanonical_fast : @Json.writeCanonical = @Json.writeCanonicalFast := by
   funext j
-  unfold Json.writeCanonical Json.writeCanonicalFast
-  have h : Internal.canonicalSpace.IsPlain := ⟨fun _ => ⟨rfl, rfl, rfl⟩, rfl⟩
+  unfold Json.writeCanonicalFast
   split
-  · rw [Internal.writeValueFast_eq fun _ => h]
+  · next h => exact Internal.writeSorted_eq h
   · rfl
 
 end JsonLib

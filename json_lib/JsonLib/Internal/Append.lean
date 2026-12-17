@@ -12,9 +12,13 @@ public import JsonLib.Write
 
 namespace JsonLib.Internal
 
+/-- No whitespace. `js`: numbers as ECMAScript writes them. -/
+def compactSpace (js : Bool) : Space := { Layout.compact.space with js }
+
 /-- The compact text of the elements from `i` on and the end, of an array or an object that nothing is around. -/
-def appendRest (isObject : Bool) (names : Array String) (values : Array Json) (i : Nat) (out : String) : String :=
-  Id.run (writeFrom pure Layout.compact.space false isObject names values i 1 .nil out)
+def appendRest (isObject : Bool) (names : Array String) (values : Array Json) (i : Nat) (out : String)
+    (js : Bool := false) : String :=
+  Id.run (writeFrom pure (compactSpace js) false isObject names values i 1 .nil out)
 
 /-- What stands before the element `i`. -/
 @[inline] def appendHead (isObject : Bool) (name : String) (i : Nat) (out : String) : String :=
@@ -22,13 +26,13 @@ def appendRest (isObject : Bool) (names : Array String) (values : Array Json) (i
   if isObject then (pushString false out name).push ':' else out
 
 /-- The compact text does not depend on the depth, and what is around an array or object is written after it. -/
-theorem writeFrom_compact : ∀ (k : Nat) {o : Bool} {ns : Array String} {vs : Array Json} {i d : Nat} {rest : Around}
+theorem writeFrom_compact {js : Bool} : ∀ (k : Nat) {o : Bool} {ns : Array String} {vs : Array Json} {i d : Nat} {rest : Around}
     {out : String}, sizeOf (vs.toList.drop i) + rest.remaining ≤ k →
-    Id.run (writeFrom pure Layout.compact.space false o ns vs i d rest out) =
+    Id.run (writeFrom pure (compactSpace js) false o ns vs i d rest out) =
       match rest with
-      | .nil => appendRest o ns vs i out
+      | .nil => appendRest o ns vs i out js
       | .cons o' ns' vs' i' rest' =>
-        Id.run (writeFrom pure Layout.compact.space false o' ns' vs' i' (d - 1) rest' (appendRest o ns vs i out)) := by
+        Id.run (writeFrom pure (compactSpace js) false o' ns' vs' i' (d - 1) rest' (appendRest o ns vs i out js)) := by
   intro k
   induction k with
   | zero =>
@@ -37,9 +41,9 @@ theorem writeFrom_compact : ∀ (k : Nat) {o : Bool} {ns : Array String} {vs : A
     omega
   | succ k ih =>
     intro o ns vs i d rest out hk
-    have s1 : ∀ d, Layout.compact.space.first d = "" := fun _ => rfl
-    have s2 : ∀ d, Layout.compact.space.next d = "" := fun _ => rfl
-    have s3 : ∀ d, Layout.compact.space.last d = "" := fun _ => rfl
+    have s1 : ∀ d, (compactSpace js).first d = "" := fun _ => rfl
+    have s2 : ∀ d, (compactSpace js).next d = "" := fun _ => rfl
+    have s3 : ∀ d, (compactSpace js).last d = "" := fun _ => rfl
     have hr : rest.remaining ≥ (Around.nil).remaining := by simp [Around.remaining]
     unfold appendRest
     rw [writeFrom, writeFrom]
@@ -67,18 +71,18 @@ theorem writeFrom_compact : ∀ (k : Nat) {o : Bool} {ns : Array String} {vs : A
     · cases rest <;> rfl
 
 /-- One element, or member, is written by itself. -/
-theorem appendRest_step {o : Bool} {ns : Array String} {vs : Array Json} {i : Nat} {out : String} (h : i < vs.size)
-    (hn : o = false ∨ i < ns.size) : appendRest o ns vs i out =
-      appendRest o ns vs (i + 1) (vs[i].appendTo (appendHead o (ns.getD i "") i out)) := by
-  have s1 : ∀ d, Layout.compact.space.first d = "" := fun _ => rfl
-  have s2 : ∀ d, Layout.compact.space.next d = "" := fun _ => rfl
-  have s4 : Layout.compact.space.colon = "" := rfl
+theorem appendRest_value {js o : Bool} {ns : Array String} {vs : Array Json} {i : Nat} {out : String} (h : i < vs.size)
+    (hn : o = false ∨ i < ns.size) : appendRest o ns vs i out js = appendRest o ns vs (i + 1)
+      (Id.run (writeValue pure (compactSpace js) false vs[i] (appendHead o (ns.getD i "") i out))) js := by
+  have s1 : ∀ d, (compactSpace js).first d = "" := fun _ => rfl
+  have s2 : ∀ d, (compactSpace js).next d = "" := fun _ => rfl
+  have s4 : (compactSpace js).colon = "" := rfl
   rw [appendRest, writeFrom]
   simp only [pure_bind, s1, s2, s4, String.append_empty]
   rw [dite_eq_left ⟨h, hn⟩]
-  unfold Json.appendTo writeValue
+  unfold writeValue
   have e : ∀ {o : Bool} {ns : Array String} {vs : Array Json} {i d : Nat} {rest : Around} {out : String},
-      _ := fun {o ns vs i d rest out} => writeFrom_compact _ (o := o) (ns := ns) (vs := vs) (i := i) (d := d)
+      _ := fun {o ns vs i d rest out} => writeFrom_compact (js := js) _ (o := o) (ns := ns) (vs := vs) (i := i) (d := d)
         (rest := rest) (out := out) (Nat.le_refl _)
   show Id.run _ = _
   unfold appendHead
@@ -91,10 +95,14 @@ theorem appendRest_step {o : Bool} {ns : Array String} {vs : Array Json} {i : Na
     simp only
     rfl
 
-theorem appendRest_end {o : Bool} {ns : Array String} {vs : Array Json} {i : Nat} {out : String}
+theorem appendRest_step {o : Bool} {ns : Array String} {vs : Array Json} {i : Nat} {out : String} (h : i < vs.size)
+    (hn : o = false ∨ i < ns.size) : appendRest o ns vs i out =
+      appendRest o ns vs (i + 1) (vs[i].appendTo (appendHead o (ns.getD i "") i out)) := appendRest_value h hn
+
+theorem appendRest_end {js o : Bool} {ns : Array String} {vs : Array Json} {i : Nat} {out : String}
     (h : ¬ (i < vs.size ∧ (o = false ∨ i < ns.size))) :
-    appendRest o ns vs i out = out.push (if o then '}' else ']') := by
-  have s3 : ∀ d, Layout.compact.space.last d = "" := fun _ => rfl
+    appendRest o ns vs i out js = out.push (if o then '}' else ']') := by
+  have s3 : ∀ d, (compactSpace js).last d = "" := fun _ => rfl
   rw [appendRest, writeFrom]
   simp only [pure_bind, s3, String.append_empty, ite_self]
   rw [dite_eq_right h]
