@@ -184,8 +184,7 @@ structure Optional where
   d : Option Nat
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson, DecidableEq
 
-/-- The same for the arguments of constructors: `c?` and `e?` are always written, since they have a default that is not `none`, or depends on
-another argument. -/
+/-- Arguments of constructors keep the question mark in their names, and are always written. -/
 @[json_strict, json_names given.x? => "y?"] inductive OptionalArgs where
   | one (o? : Option Nat)
   | more (a : Nat) (b? : Option (Array Nat) := none) (c? : Option Nat := some 7) (d : Option Nat) (e? : Option Nat := some a) (f? : Nat)

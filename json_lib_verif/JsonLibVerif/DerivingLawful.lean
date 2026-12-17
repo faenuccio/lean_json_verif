@@ -154,8 +154,7 @@ def getWritten (info : Info) : TermElabM Written := do
     let type := mkAppN (Lean.mkConst info.indVal.name (info.indVal.levelParams.map mkLevelParam)) ps
     if info.isStructure then
       return #[← (← writtenFields type).mapM fun (f, t) => return (f.json, (← Walk.leftOut? type f t).isSome)]
-    (← constructors type).mapM fun c => ((c.fields?.getD #[]).zip c.types).mapM fun (f, t) =>
-      return (f.json, (← Walk.leftOutArg? f t).isSome)
+    return (← constructors type).map fun c => (c.fields?.getD #[]).map fun f => (f.json, false)
   let ok := privateToUserName info.indVal.name ++ `Ok
   return { inst, never, fields, ok := mkIdent ok, okDecl := mkIdent (`_root_ ++ ok) }
 

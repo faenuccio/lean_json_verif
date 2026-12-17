@@ -423,12 +423,13 @@ open ExampleTypes
 #guard toJsonString ({ a? := none, b? := some #[], d := some 1 } : Optional) = "{\"b\":[],\"c\":7,\"d\":1}"
 #guard toJsonString #[OptionalArgs.one none, .one (some 1), .more 1 none none none none 2, .more 1 (some #[]) (some 3) (some 4) (some 5) 6, .given none,
     .given (some 1)] =
-  "[{\"one\":{}},{\"one\":{\"o\":1}},{\"more\":{\"a\":1,\"c\":null,\"d\":null,\"e\":null,\"f\":2}}," ++
-    "{\"more\":{\"a\":1,\"b\":[],\"c\":3,\"d\":4,\"e\":5,\"f\":6}},{\"given\":{}},{\"given\":{\"y?\":1}}]"
-#guard (fromString? OptionalArgs "{\"one\":{\"o\":1}}").toOption = some (.one (some 1))
-#guard (fromString? OptionalArgs "{\"more\":{\"a\":1,\"d\":null,\"f\":2}}").toOption = some (.more 1 none (some 7) none (some 1) 2)
--- a member with the question mark is an unknown one
-#guard read OptionalArgs "{\"one\":{\"o?\":null}}" = "line 1, column 9, at one: unknown field \"o?\""
+  "[{\"one\":{\"o?\":null}},{\"one\":{\"o?\":1}},{\"more\":{\"a\":1,\"b?\":null,\"c?\":null,\"d\":null,\"e?\":null,\"f?\":2}}," ++
+    "{\"more\":{\"a\":1,\"b?\":[],\"c?\":3,\"d\":4,\"e?\":5,\"f?\":6}},{\"given\":{\"y?\":null}},{\"given\":{\"y?\":1}}]"
+#guard (fromString? OptionalArgs "{\"one\":{\"o?\":1}}").toOption = some (.one (some 1))
+#guard (fromString? OptionalArgs "{\"one\":{}}").toOption = some (.one none)
+#guard (fromString? OptionalArgs "{\"more\":{\"a\":1,\"d\":null,\"f?\":2}}").toOption = some (.more 1 none (some 7) none (some 1) 2)
+-- for an argument of a constructor the name without the question mark is an unknown one
+#guard read OptionalArgs "{\"one\":{\"o\":null}}" = "line 1, column 9, at one: unknown field \"o\""
 #guard toJsonString ({ z := 1 } : Both) = "{\"X\":2,\"y\":3,\"z\":1,\"w\":3}"
 #guard toJsonString #[Color.red, .blue] = "[\"red\",\"blue\"]"
 #guard toJsonString #[Outcome.none, .ok true, .error "e" 3, .later none] =

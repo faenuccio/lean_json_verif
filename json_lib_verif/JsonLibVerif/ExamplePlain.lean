@@ -124,7 +124,7 @@ forgetting @[json_names a => "b" a => "c"] structure NamedTwice where
   a : Nat
   deriving FromJson
 
-/-! The question mark at the end of a name is left out, also when the fields come from different structures. -/
+/-! The question mark at the end of the name of a field is left out, also when the fields come from different structures. -/
 
 /--
 error: cannot derive for `JsonLib.ExamplePlain.Question`: two of its parts have the name "a" in JSON
@@ -135,13 +135,13 @@ forgetting structure Question where
   a? : Option Nat
   deriving FromJson
 
-/--
-error: cannot derive for `JsonLib.ExamplePlain.AskedCtor.c`: two of its parts have the name "a" in JSON
--/
-#guard_msgs in
-forgetting inductive AskedCtor where
+-- for arguments of constructors it counts
+inductive AskedCtor where
   | c (a : Nat) (a? : Option Nat)
-  deriving FromJson
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+#guard toJsonString (AskedCtor.c 1 (some 2)) = "{\"c\":{\"a\":1,\"a?\":2}}"
+#guard (fromString? AskedCtor "{\"c\":{\"a?\":2,\"a\":1}}") matches .ok (.c 1 (some 2))
 
 structure Asked where
   a? : Option Nat
@@ -450,30 +450,112 @@ forgetting deriving instance LawfulJson for OnlyRead
 
 /-! ## The form of Lean's core library
 
-Except for the order of members, which there is that of the names, and for numbers, what is written has the same form as with
-`Lean.ToJson`, where no names are given and `none` is not the exception described in `DerivingToJson.lean`. -/
+For types with the instances of both libraries: what each writes is the same JSON value, and each reads what the other writes. The
+exceptions are below. No text of core's is read here as another datum without an error, except for the first of them. -/
 
-structure Node (α : Type) where
-  zero : α
+structure Plain where
+  n : Nat
+  i : Int
+  s : String
+  b : Bool
+  o : Option Nat
+  p : Nat × String
+  l : List Nat
+  a : Array (Option Bool)
+  deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
+
+structure WithDefaults where
   a? : Option Nat
-  b : Option Nat
-  c? : Option Nat := none
-  deriving ToJson, Lean.ToJson
+  b : Option Nat := some 3
+  c : Nat := 80
+  d? : Option Nat := none
+  e : Option Nat := none
+  deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
+
+structure Extended extends WithDefaults where
+  z : Plain
+  f?? : Option Nat
+  deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
+
+structure Box (α : Type) where
+  v : α
+  w? : Option α
+  deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
+
+structure Bare where
+  deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
+
+inductive Tree (α : Type) where
+  | leaf
+  | node (left : Tree α) (value : α) (right : Tree α)
+  deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
 
 inductive Shape where
   | empty
+  | empty?
   | circle (radius : Nat) (label : Option String)
+  | asked (x? : Option Nat) (k : Nat)
+  | given (x : Option Nat := some 2) (y? : Option Nat := some 3) (z? : Nat)
+  | one (x? : Option Nat)
   | square : Nat → Shape
+  | option : Option Nat → Shape
+  | array : Array Nat → Shape
+  | pair : Nat × Nat → Shape
   | box : Nat → Shape → Shape
-  | group (parts : Array Shape)
-  deriving ToJson, Lean.ToJson
+  | mixed (x : Nat) : Option Nat → Shape
+  | group (parts : Array Shape) (next : Option Shape)
+  | named (d : WithDefaults)
+  | inner : WithDefaults → Shape
+  deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
 
-/-- Core's tree of `x` has the value of `toJson x`. -/
-def asCore {α : Type} [ToJson α] [Lean.ToJson α] (x : α) : Bool :=
-  (Json.parse (Lean.toJson x).compress).toOption == some (toJson x)
+section
+variable {α : Type} [BEq α] [ToJson α] [FromJson α] [Lean.ToJson α] [Lean.FromJson α]
 
-#guard asCore #[Shape.empty, .circle 1 none, .circle 2 (some "x"), .square 3, .box 1 (.square 2),
-  .group #[.empty, .group #[]]]
-#guard asCore #[({ zero := 1, a? := none, b := none } : Node Nat), { zero := 1, a? := some 2, b := some 3, c? := some 4 }]
+/-- Core's text of `x` has the value of `toJson x`. -/
+def sameValue (x : α) : Bool := (Json.parse (Lean.toJson x).compress).toOption == some (toJson x)
+/-- What is read here from core's text of `x`. -/
+def fromCore (x : α) : Except ReadError α := fromString? α (Lean.toJson x).compress
+def toCore (x : α) : Except String α := Lean.Json.parse (toJsonString x) >>= Lean.fromJson?
+
+def asCore (x : α) : Bool := sameValue x && (fromCore x).toOption == some x && (toCore x).toOption == some x
+end
+
+def plain : Plain := { n := 10 ^ 40, i := -2, s := "x\"é", b := true, o := none, p := (1, "a"), l := [1, 2], a := #[none, some true] }
+def nones : WithDefaults := { a? := none, b := none, c := 1 }
+def somes : WithDefaults := { a? := some 1, b := some 2, c := 1, d? := some 3, e := some 4 }
+
+#guard asCore #[plain, { plain with o := some 1, l := [], a := #[] }]
+#guard asCore #[nones, somes, { a? := none }]
+#guard asCore #[({ nones with z := plain, f?? := none } : Extended), { somes with z := plain, f?? := some 1 }]
+#guard asCore #[({ v := none, w? := none } : Box (Option Nat)), { v := some 1, w? := some (some 2) }]
+#guard asCore ({ v := plain, w? := some plain } : Box Plain)
+#guard asCore ({} : Bare)
+#guard asCore (Tree.node .leaf (some 1) (.node .leaf none .leaf))
+#guard asCore #[Shape.empty, .empty?, .circle 1 none, .circle 2 (some "x"), .asked none 1, .asked (some 1) 2, .given none none 1,
+  .given (some 1) (some 2) 3, .one none, .one (some 1), .square 3, .option none, .option (some 1), .array #[], .array #[1],
+  .array #[1, 2], .pair (1, 2), .box 1 (.square 2), .mixed 1 none, .mixed 1 (some 2), .group #[.empty, .square 1] none,
+  .group #[] (some (.one none)), .named nones, .named somes, .inner nones, .inner somes]
+
+/-! The exceptions. -/
+
+/-- A field `a? : Option α` with a default other than `none`: core leaves it out for `none`, and here an absent field takes the default. -/
+structure Deviating where
+  a? : Option Nat := some 7
+  deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
+
+#guard asCore ({ a? := some 1 } : Deviating)
+#guard (Lean.toJson ({ a? := none } : Deviating)).compress = "{}"
+#guard fromCore ({ a? := none } : Deviating) matches .ok { a? := some 7 }
+#guard toJsonString ({ a? := none } : Deviating) = "{\"a\":null}" && toCore ({ a? := none } : Deviating) matches .ok { a? := none }
+
+-- `UInt64` and `USize` are strings in core, and each library refuses the form of the other
+#guard (fromCore (5 : UInt64) matches .error _) && toCore (5 : UInt64) matches .error _
+#guard (fromCore (5 : USize) matches .error _) && toCore (5 : USize) matches .error _
+
+-- core writes a float with six decimals, so some are lost there
+#guard (Lean.toJson (1 / 3 : Float)).compress = "0.333333" && asCore (2.5 : Float) && (toCore (1 / 3 : Float)).toOption == some (1 / 3)
+
+-- lost in both: `some none` is `null`
+#guard (Lean.toJson (some none : Option (Option Nat))).compress = "null" && toJsonString (some none : Option (Option Nat)) = "null"
 
 end JsonLib.ExamplePlain
