@@ -121,14 +121,14 @@ namespace JsonNumber
 /-- The same number, if it needs at most `maxZeros` zeros after its coefficient; `none` is no limit. -/
 def toLeanUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Lean.JsonNumber :=
   if n.exp ≤ 0 then .ok ⟨n.signed, n.exp.natAbs⟩
-  else limited maxZeros n.exp.toNat fun _ => ⟨n.signed * 10 ^ n.exp.toNat, 0⟩
+  else limited maxZeros n.exp.toNat fun _ => ⟨n.signed * pow10 n.exp.toNat, 0⟩
 
 /-- The same number.
 
 **Untrusted input**: `1e1000000000` has 12 characters and becomes an integer of about 400 MB; larger exponents
 exhaust the memory. Set a limit with `toLeanUpTo?` there. -/
 def toLean (n : JsonNumber) : Lean.JsonNumber :=
-  if n.exp ≤ 0 then ⟨n.signed, n.exp.natAbs⟩ else ⟨n.signed * 10 ^ n.exp.toNat, 0⟩
+  if n.exp ≤ 0 then ⟨n.signed, n.exp.natAbs⟩ else ⟨n.signed * pow10 n.exp.toNat, 0⟩
 
 /-- The same number. -/
 def ofLean (n : Lean.JsonNumber) : JsonNumber := make (n.mantissa < 0) n.mantissa.natAbs (-n.exponent)

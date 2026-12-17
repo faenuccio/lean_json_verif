@@ -176,7 +176,8 @@ theorem decimalDigits_toList (n : Nat) : (decimalDigits n).toList = Nat.toDigits
   split
   · exact repr_toList n
   · next hn =>
-    have hn0 : n ≠ 0 := by omega
+    have hn0 : n ≠ 0 := by rintro rfl; exact hn (by decide)
+    rw [log2_eq]
     obtain ⟨h, hw⟩ := powers_spec (n := n.log2 / 3 + 1) n.log2 (w := 18) .one rfl
       (by have := Nat.lt_two_pow_self (n := n.log2); omega) rfl
     rw [pushHalves_toList h, String.toList_empty, List.nil_append]
@@ -220,6 +221,7 @@ instance (c f : Nat) : Decidable (Tiny c f) := inferInstanceAs (Decidable (_ ∧
 
 theorem pushFixed_toList (out : String) (c f : Nat) : (pushFixed out c f).toList = out.toList ++ fixedText c f := by
   unfold pushFixed fixedText
+  simp only [pow10_eq]
   split
   · rw [String.toList_append, decimalDigits_toList]
   · simp only [String.toList_append, pushMany_toList, String.toList_push, decimalDigits_toList, decimalDigits_size,
@@ -233,8 +235,12 @@ theorem pushScientific_toList (out : String) (c : Nat) (x : Int) :
 
 theorem isTiny_iff {c f : Nat} : isTiny c f = true ↔ Tiny c f := by
   unfold isTiny Tiny
-  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
-  refine and_congr_right fun _ => ⟨fun h => h.elim (fun h => ?_) id, .inr⟩
+  rw [Bool.and_eq_true, decide_eq_true_eq]
+  refine and_congr_right fun _ => ?_
+  split
+  · rw [decide_eq_true_eq, pow10_eq]
+  simp only [Bool.or_eq_true, decide_eq_true_eq, log2_eq]
+  refine ⟨fun h => h.elim (fun h => ?_) id, .inr⟩
   have h1 : c < 2 ^ (c.log2 + 1) := Nat.lt_log2_self
   exact Nat.lt_of_lt_of_le h1 (Nat.le_trans (Nat.pow_le_pow_right (by decide) (by omega : c.log2 + 1 ≤ f - 6))
     (Nat.pow_le_pow_left (by decide) _))

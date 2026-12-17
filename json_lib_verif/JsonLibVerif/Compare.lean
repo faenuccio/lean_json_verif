@@ -42,6 +42,7 @@ theorem compareScaled_spec (a d b : Nat) : IsOrder (compareScaled a d b) ((a : R
   have e : (a : Rat) * (10 : Rat) ^ d = ((a * 10 ^ d : Nat) : Rat) := by push_cast; rfl
   rw [e]
   unfold compareScaled
+  simp only [Internal.log2_eq, Internal.pow10_eq]
   split
   · next h => subst h; rw [Nat.zero_mul]; exact isOrder_compare 0 b
   · next h =>

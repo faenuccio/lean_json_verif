@@ -421,11 +421,12 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 `EquivBEq Json` and `LawfulHashable Json` are there too.
 
 **Internal, though outside `Internal`.** `Doc`: `index`, `offset`, `above`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `code`, `second`, `start`, `stop`, `choose`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `readArray`, `floatNamed?`,
-`intOfBits?`, and what derived readers consist of: `place`, `display`, `entries`, `nameError`, `variant`, `items`, `rest`,
+`intOfBits?`, `natOfBits?`, and what derived readers consist of: `place`, `display`, `entries`, `nameError`, `variant`, `items`, `rest`,
 `Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`; `Reader`: its constructors. `Json`: `beq`, `child?`,
 `canonical?`, `treeOptions`, `parts`, `leanOf`, `leanParts`, `ofParts`. `Names`: `empty`, `absent`, `distinctPairs`, `distinctFrom`, `distinctKeys`, `hashOf`, `ofKeysLike?`.
-`JsonNumber`: `anyFloat`, `compareAbs`, `compareScaled`, `cutFloat`, `limited`, `makeSlow`, `nearestFloat`, `powersOfTen`, `scaled`, `signed`, `stripOne`, `stripPowers`,
-`toIntOfBits?`, `toNatOfBits?`, `Leading`, `leading`, `ofBinary`, `ofDigits?`. `Layout.space`, and the functions `describe…`, whose texts may change.
+`JsonNumber`: `anyFloat`, `compareAbs`, `compareScaled`, `cutFloat`, `floatOf`, `limited`, `makeSlow`, `nearestFloat`, `scaled`, `signed`, `stripOne`, `stripPowers`,
+`toIntOfBits?`, `toNatOfBits?`, `Leading`, `leading`, `leadingBig`, `leadingOf`, `ofBinary`, `ofDigits?`, `ofNat`, `ofNatFast`,
+`ofInt64`, `ofInt64Fast`, `toInt64Fast?`. `Layout.space`, and the functions `describe…`, whose texts may change.
 
 ## Modules
 
@@ -436,6 +437,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 | `Doc` | `Doc.parse` and the accessors: values are read from text and index when they are asked for |
 | `Members` | `members?` and `for x in n` |
 | `Internal.Text`, `Internal.Digits` | strings and numbers from the text |
+| `Internal.Words` | powers, logarithms and products by machine words |
 | `Number` | `JsonNumber` and its conversions |
 | `Compare` | the order of `JsonNumber` |
 | `Json` | the tree and `Json.parse` |
@@ -636,7 +638,9 @@ the fuzzer.
 
 No theorem says anything about time. `lake test` measures the functions whose time depends on the size of the input,
 for an input and for one four times as long, also for texts that are refused at their end, and fails if the second takes more
-than ten times as long (`Growth.lean`).
+than ten times as long (`Growth.lean`). `lake exe arithmetic` counts the calls of the functions for large integers (GMP) when usual numbers
+are read and written, and fails if there are more than the number given for each case (`Arithmetic.lean`). The count does not depend
+on the speed of the machine.
 
 ## Not there yet
 
@@ -651,7 +655,8 @@ which no theorem covers.
 
 * **Lean's kernel**, which checks the proofs, and the **specification** `json_spec`, which says what JSON is.
 * **The compiler and the runtime**: the translation to C, the C compiler, reference counting, and the updates in place.
-* **Replacements in Lean's core library.** The library itself has no `implemented_by` and no `extern`. Core replaces operations
+* **Replacements in Lean's core library.** The library itself has no `implemented_by` and no `extern`;
+  where the compiled program takes another version of a function (`csimp`), a theorem proves the two equal. Core replaces operations
   by C code: those of `Nat` and `Int`, for large numbers with the library GMP (GNU Multiple Precision Arithmetic Library); of
   `UInt8` to `USize`, and of the signed integers; of `Array`, `ByteArray` and `String`, among them `ByteArray.validateUTF8`,
   `ByteArray.copySlice`, `String.decEq`, `String.compare` and `String.hash`. Others are replaced by faster Lean code that is marked

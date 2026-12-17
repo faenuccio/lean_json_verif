@@ -45,10 +45,12 @@ instance : ToJson Int where
   toJson i := .num (.ofInt i)
   append i out := Internal.pushNumber out (.ofInt i)
 instance : ToJson Nat where
-  toJson n := .num (.ofInt n)
-  append n out := Internal.pushNumber out (.ofInt n)
+  toJson n := .num (.ofNat n)
+  append n out := Internal.pushNumber out (.ofNat n)
 instance : ToJson UInt64 := ⟨fun n => toJson n.toNat, fun n => ToJson.append n.toNat, fun _ => ToJson.append_eq _⟩
-instance : ToJson Int64 := ⟨fun n => toJson n.toInt, fun n => ToJson.append n.toInt, fun _ => ToJson.append_eq _⟩
+instance : ToJson Int64 where
+  toJson n := .num (.ofInt64 n)
+  append n out := Internal.pushNumber out (.ofInt64 n)
 
 /-- The shortest number that is read as this float; -0.0 becomes 0. JSON has no numbers for the infinities and NaN ("not
 a number"): they become the strings `"Infinity"`, `"-Infinity"` and `"NaN"`, which the reader of `Float` takes. -/

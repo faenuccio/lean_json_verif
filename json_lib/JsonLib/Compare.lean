@@ -12,11 +12,13 @@ public import JsonLib.Number
 
 namespace JsonLib.JsonNumber
 
+open Internal
+
 /-- Compare `a · 10^d` with `b`. `10^d` is at least `2^(3 d)`. -/
 def compareScaled (a d b : Nat) : Ordering :=
   if a = 0 then compare 0 b
-  else if b.log2 < a.log2 + 3 * d then .gt
-  else compare (a * 10 ^ d) b
+  else if log2 b < log2 a + 3 * d then .gt
+  else compare (a * pow10 d) b
 
 /-- Compare `a · 10^x` with `b · 10^y`. -/
 def compareAbs (a : Nat) (x : Int) (b : Nat) (y : Int) : Ordering :=

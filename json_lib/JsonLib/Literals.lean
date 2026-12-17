@@ -30,12 +30,12 @@ end JsonNumber
 namespace Json
 
 instance : Coe Int JsonNumber := ⟨.ofInt⟩
-instance : Coe Nat JsonNumber := ⟨fun n => .ofInt n⟩
+instance : Coe Nat JsonNumber := ⟨.ofNat⟩
 instance : Coe String Json := ⟨.str⟩
 instance : Coe Bool Json := ⟨.bool⟩
 instance : Coe JsonNumber Json := ⟨.num⟩
 instance : Coe Int Json := ⟨fun i => .num (.ofInt i)⟩
-instance : Coe Nat Json := ⟨fun n => .num (.ofInt n)⟩
+instance : Coe Nat Json := ⟨fun n => .num (.ofNat n)⟩
 instance (n : Nat) : OfNat Json n := ⟨.num (.ofInt n)⟩
 instance : OfScientific Json := ⟨fun c neg x => .num (OfScientific.ofScientific c neg x)⟩
 /-- The compact text. -/

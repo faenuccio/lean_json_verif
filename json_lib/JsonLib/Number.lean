@@ -9,6 +9,8 @@ without computing a large power.
 -/
 module
 
+public import JsonLib.Internal.Words
+
 @[expose] public section
 
 namespace JsonLib
@@ -35,6 +37,8 @@ inductive ConvertError where
   | tooManyZeros (bound : Nat)
   deriving DecidableEq, Repr
 
+open Internal
+
 namespace JsonNumber
 
 /-- 0 -/
@@ -50,14 +54,16 @@ termination_by c
 def stripPowers (c : Nat) (x : Int) : Nat → Nat × Int
   | 0 => if c % 10 = 0 then (c / 10, x + 1) else (c, x)
   | k + 1 =>
-    let p := 10 ^ 2 ^ (k + 1)
-    if c % p = 0 then stripPowers (c / p) (x + (2 ^ (k + 1) : Nat)) k else stripPowers c x k
+    let p := pow10 (pow2 (k + 1))
+    if c % p = 0 then stripPowers (c / p) (x + pow2 (k + 1)) k else stripPowers c x k
 
-/-- `make` for a coefficient that ends in the digit 0. -/
+/-- `make` for a coefficient that ends in the digit 0. In a number below 2^64 the zeros are dropped one by one, as no power is needed
+for this. -/
 def makeSlow (neg : Bool) (c : Nat) (x : Int) : JsonNumber :=
-  if c = 0 then zero
+  if h : c = 0 then zero
+  else if isWord c then stripOne neg c x h
   else
-    let (c, x) := stripPowers c x c.log2.log2
+    let (c, x) := stripPowers c x (log2 (log2 c))
     if h : c ≠ 0 then stripOne neg c x h else zero
 
 /-- The number `±c · 10^x`. -/
@@ -67,8 +73,22 @@ def makeSlow (neg : Bool) (c : Nat) (x : Int) : JsonNumber :=
 /-- An integer. -/
 def ofInt (i : Int) : JsonNumber := make (decide (i < 0)) i.natAbs 0
 
-/-- `10^0`, …, `10^250`. -/
-def powersOfTen : Array Nat := Array.ofFn (n := 251) fun i => 10 ^ i.val
+/-! Lean keeps an `Int` outside the 32-bit range as a large integer, also where a `Nat` or an `Int64` is none. So the
+compiled program goes around `Int` for the other types. -/
+
+/-- A natural number. -/
+def ofNat (n : Nat) : JsonNumber := ofInt n
+/-- `ofNat`, as it is compiled. -/
+def ofNatFast (n : Nat) : JsonNumber := make false n 0
+@[csimp] theorem ofNat_fast : @ofNat = @ofNatFast := by
+  funext n; simp only [ofNat, ofInt, ofNatFast, Int.natAbs_natCast]; congr 1
+
+/-- An integer of 64 bits. -/
+def ofInt64 (n : Int64) : JsonNumber := ofInt n.toInt
+/-- `ofInt64`, as it is compiled. -/
+def ofInt64Fast (n : Int64) : JsonNumber := make (decide (n < 0)) (magnitude n).toNat 0
+@[csimp] theorem ofInt64_fast : @ofInt64 = @ofInt64Fast := by
+  funext n; simp only [ofInt64, ofInt, ofInt64Fast, magnitude_toNat, Int64.lt_iff_toInt_lt, Int64.toInt_zero]
 
 /-- The float nearest to `q · 2^(-k)`, where `q` has 63 or 64 bits, or to a number slightly above it if `rest` is
 true. The conversion of `q` rounds once; a lowest bit that is set stands for the rest. The multiplication is
@@ -80,15 +100,15 @@ exact, for `k` between -900 and 900. -/
 /-- The float nearest to `c · 10^x`, for `c ≠ 0` below 2^64 and `x` between -250 and 250. The same as
 `Float.ofScientific`, but faster. -/
 def nearestFloat (c : Nat) (x : Int) : Float :=
-  let p := powersOfTen[x.natAbs]?.getD 1
+  let p := pow10 x.natAbs
   if x < 0 then
-    let k := 63 + p.log2 - c.log2
+    let k := 63 + log2 p - log2 c
     let a := c <<< k
     let q := a / p
     scaled q (q * p != a) k
   else
     let a := c * p
-    let b := a.log2
+    let b := log2 a
     if b ≤ 63 then scaled a false 0
     else
       let k := b - 63
@@ -98,7 +118,7 @@ def nearestFloat (c : Nat) (x : Int) : Float :=
 /-- The float nearest to `q · 2^(-k)`, or to a number slightly above it if `rest` is true. Here `q` can be of any size from
 2^62 on, or smaller if `k` is 0 and `rest` false: it is cut to 64 bits at once. -/
 def cutFloat (q : Nat) (rest : Bool) (k : Int) : Float :=
-  let s := q.log2 - 63
+  let s := log2 q - 63
   let r := q >>> s
   let rest := rest || r <<< s != q
   let k := k - s
@@ -112,23 +132,26 @@ def cutFloat (q : Nat) (rest : Bool) (k : Int) : Float :=
 the square of the number of digits. -/
 def anyFloat (c : Nat) (x : Int) : Float :=
   if 308 < x then Float.inf
-  else if 0 ≤ x then cutFloat (c * 10 ^ x.toNat) false 0
+  else if 0 ≤ x then cutFloat (c * pow10 x.toNat) false 0
   else if x < -(2048 + c.log2 : Int) then Float.ofScientific c true x.natAbs     -- 0, at once
   else
-    let p := 10 ^ x.natAbs
-    let k := 63 + p.log2 - c.log2
+    let p := pow10 x.natAbs
+    let k := 63 + log2 p - log2 c
     let a := c <<< k
     let q := a / p
     cutFloat q (q * p != a) k
 
+/-- The float nearest to `±c · 10^x`, for `c ≠ 0`. -/
+def floatOf (neg : Bool) (c : Nat) (x : Int) : Float :=
+  let e := x.natAbs
+  let y :=
+    if c < 9007199254740992 && e ≤ 22 then Float.ofScientific c (decide (x < 0)) e
+    else if isWord c && e ≤ 250 then nearestFloat c x
+    else anyFloat c x
+  if neg then -y else y
+
 /-- The nearest floating-point number. The time grows little faster than the number of digits, whatever the exponent. -/
-def toFloat (n : JsonNumber) : Float :=
-  let e := n.exp.natAbs
-  let x :=
-    if n.coeff < 9007199254740992 && e ≤ 22 then Float.ofScientific n.coeff (decide (n.exp < 0)) e
-    else if n.coeff < 18446744073709551616 && e ≤ 250 then nearestFloat n.coeff n.exp
-    else anyFloat n.coeff n.exp
-  if n.neg then -x else x
+def toFloat (n : JsonNumber) : Float := floatOf n.neg n.coeff n.exp
 
 /-- The coefficient with its sign. -/
 def signed (n : JsonNumber) : Int := if n.neg then -n.coeff else n.coeff
@@ -143,7 +166,7 @@ def signed (n : JsonNumber) : Int := if n.neg then -n.coeff else n.coeff
 limit. -/
 def toIntUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Int :=
   if n.exp < 0 then .error .notInteger
-  else limited maxZeros n.exp.toNat fun _ => n.signed * 10 ^ n.exp.toNat
+  else limited maxZeros n.exp.toNat fun _ => n.signed * pow10 n.exp.toNat
 
 /-- The number as an integer, whatever its size; the only error is that it is none.
 
@@ -156,7 +179,7 @@ is no limit. -/
 def toNatUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Nat :=
   if n.exp < 0 then .error .notInteger
   else if n.neg then .error .negative
-  else limited maxZeros n.exp.toNat fun _ => n.coeff * 10 ^ n.exp.toNat
+  else limited maxZeros n.exp.toNat fun _ => n.coeff * pow10 n.exp.toNat
 
 /-- The number as a natural number, whatever its size; the only errors are that it is no integer, or
 negative.
@@ -180,14 +203,16 @@ over `bits` is outside, so no larger power is computed. -/
 def toIntOfBits? (n : JsonNumber) (bits : Nat) : Option Int :=
   if n.exp < 0 ∨ (bits : Int) < n.exp then none
   else
-    let i := n.signed * 10 ^ n.exp.toNat
-    if -2 ^ bits ≤ i ∧ i < 2 ^ bits then some i else none
+    let k := n.coeff * pow10 n.exp.toNat
+    if n.neg then if atMostPow2 k bits then some (-k) else none
+    else if belowPow2 k bits then some k else none
 
 /-- The number as a natural number under `2^bits`. No large power is computed. -/
 def toNatOfBits? (n : JsonNumber) (bits : Nat) : Option Nat :=
-  match n.toIntOfBits? bits with
-  | some (.ofNat k) => some k
-  | _ => none
+  if n.neg ∨ n.exp < 0 ∨ (bits : Int) < n.exp then none
+  else
+    let k := n.coeff * pow10 n.exp.toNat
+    if belowPow2 k bits then some k else none
 
 /-! The fixed-size integers: the number, if it is an integer in the range of the type. No large power is computed, so no
 limit is needed. -/
@@ -218,6 +243,22 @@ def toInt32? (n : JsonNumber) : Option Int32 := (n.toIntOfBits? 31).map .ofInt
 
 /-- The number as an `Int64`, if it is an integer from -2^63 to 2^63 - 1. -/
 def toInt64? (n : JsonNumber) : Option Int64 := (n.toIntOfBits? 63).map .ofInt
+
+/-- `toInt64?`, as it is compiled: without an `Int`, which would be a large integer. -/
+def toInt64Fast? (n : JsonNumber) : Option Int64 :=
+  if n.exp < 0 ∨ ((63 : Nat) : Int) < n.exp then none
+  else
+    let k := n.coeff * pow10 n.exp.toNat
+    if n.neg then if atMostPow2 k 63 then some (-.ofNat k) else none
+    else if belowPow2 k 63 then some (.ofNat k) else none
+@[csimp] theorem toInt64?_fast : @toInt64? = @toInt64Fast? := by
+  funext n
+  simp only [toInt64?, toIntOfBits?, toInt64Fast?]
+  generalize n.coeff * pow10 n.exp.toNat = k
+  split
+  · rfl
+  repeat' split
+  all_goals simp [Int64.ofInt_neg, Int64.ofInt_eq_ofNat]
 
 /-- The number as an `ISize`, if it is an integer in its range, which depends on the machine. -/
 def toISize? (n : JsonNumber) : Option ISize := (n.toIntOfBits? (System.Platform.numBits - 1)).map .ofInt

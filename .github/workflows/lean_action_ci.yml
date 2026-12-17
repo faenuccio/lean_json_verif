@@ -48,6 +48,10 @@ jobs:
           # For this package alone: in the other jobs these two look only at the modules of the package built there.
           axiom-audit: "true"
           leanchecker: "true"
+      # Counts calls, so it does not depend on the speed of the machine (`Arithmetic.lean`).
+      - name: Numbers must be read and written without the library for large integers
+        working-directory: json_lib
+        run: lake exe arithmetic
       # The audit above sees what the root module imports, which this module is not. (leanchecker sees it.)
       - name: The axioms of the conversions to Lean.Json
         uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1

@@ -69,16 +69,16 @@ def pushHalves (out : String) (n : Nat) : List Nat → String
   | [] => out ++ n.repr
   | p :: ps => if n < p then pushHalves out n ps else pushPadded (pushHalves out (n / p) ps) (n % p) ps
 
-/-- The decimal digits of `n`, by halves if there are more than 18. `n` has at most `n.log2 / 3 + 1`. -/
+/-- The decimal digits of `n`, by halves from 2^64 on. `n` has at most `n.log2 / 3 + 1`. -/
 def decimalDigits (n : Nat) : String :=
-  if n < 1000000000000000000 then n.repr
-  else pushHalves "" n (powers (n.log2 / 3 + 1) 18 (10 ^ 18) [] n.log2).1
+  if isWord n then n.repr
+  else pushHalves "" n (powers (log2 n / 3 + 1) 18 (10 ^ 18) [] (log2 n)).1
 
 /-- `c · 10^(-f)`, with exactly `f` digits after the point; `c` alone if `f` is 0. -/
 def pushFixed (out : String) (c f : Nat) : String :=
   if f = 0 then out ++ decimalDigits c
   else
-    let p := 10 ^ f
+    let p := pow10 f
     let s := decimalDigits (c % p)
     pushMany '0' (f - s.utf8ByteSize) ((out ++ decimalDigits (c / p)).push '.') ++ s
 
@@ -89,12 +89,13 @@ def pushScientific (out : String) (c : Nat) (x : Int) : String :=
   ((pushFixed out c k) ++ (if y < 0 then "e-" else "e+")) ++ decimalDigits y.natAbs
 
 /-- The number `c · 10^(-f)` is less than `10^(-6)`. No large power is computed. -/
-def isTiny (c f : Nat) : Bool := 6 < f && (c.log2 < f - 6 || c < 10 ^ (f - 6))
+def isTiny (c f : Nat) : Bool :=
+  6 < f && if f ≤ 256 then c < pow10 (f - 6) else log2 c < f - 6 || c < 10 ^ (f - 6)
 
 /-- A number, in a form that depends on the number only: with all its digits, unless this takes more than 20
 zeros at the end or it is less than `10^(-6)`. If `js`, then as ECMAScript writes it: with an exponent also if there are
 more than 21 digits before the point. -/
-def pushNumber (out : String) (n : JsonNumber) (js : Bool := false) : String :=
+def pushNumber (out : String) (n : @& JsonNumber) (js : Bool := false) : String :=
   let out := if n.neg then out.push '-' else out
   if 0 ≤ n.exp then
     if n.exp ≤ 20 ∧ (js = false ∨ (decimalDigits n.coeff).utf8ByteSize + n.exp.toNat ≤ 21) then
