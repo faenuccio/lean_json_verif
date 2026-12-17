@@ -197,7 +197,8 @@ theorem decimalDigits_word {n : Nat} (h : n ≤ 0x7FFFFFFFFFFFFFFF) : decimalDig
   funext out n
   unfold pushDigitsFast
   split
-  · next h => rw [pushInteger_eq, ← String.toList_inj, pushWord_toList, toNat_word h, pushDigits, decimalDigits_word h, String.toList_append, Nat.toList_repr]
+  · next h => rw [pushInteger_eq, ← String.toList_inj, pushWord_toList, toNat_word h, pushDigits, decimalDigits_word h,
+      String.toList_append, Nat.toList_repr]
   · rfl
 
 /-- `c · 10^(-f)`, with exactly `f` digits after the point; `c` alone if `f` is 0. -/

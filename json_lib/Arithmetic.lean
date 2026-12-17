@@ -8,7 +8,8 @@ the library for large integers (GMP) compute every power, and `log2` goes throug
 32-bit range is a large integer too. No theorem and no result shows this, and it once cost six times the instructions in the
 writing of a float. So this program counts the calls of these functions, of the operations on large integers and of the
 conversions that make one, in the library and in Lean's core alike (`Arithmetic.c`), and fails if there are more than the number
-given for each case. The names that derived writers write are counted too: each should be computed once. The count is the same in every run and on every machine.
+given for each case. The names that derived writers write are counted too: each should be computed once. The count is the same in
+every run and on every machine.
 
 `lake exe arithmetic` runs it.
 -/
@@ -60,7 +61,7 @@ def check {α : Type} (name : String) (bound : Nat) (x : α) (f : α → Nat) (l
   let after ← IO.lazyPure fun _ => callsUntil (first + second).toUInt64
   let calls := (after - before).toNat
   let ok := least ≤ calls && calls ≤ bound && first == second && first != 0
-  IO.println s!"{if ok then "ok    " else "FAILED"} {name}: {calls} calls for {count} numbers, allowed are {least} to {bound}"
+  IO.println s!"{if ok then "ok    " else "FAILED"} {name}: {calls} calls for {count} values, allowed are {least} to {bound}"
   return ok
 
 def size (s : String) : Nat := s.utf8ByteSize

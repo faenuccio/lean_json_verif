@@ -42,6 +42,7 @@ UNARY(lean_big_int_to_nat)
 /* The texts of the names in derived writers (`JsonLib/Internal/Object.lean`): constants, computed at their first use. */
 UNARY(lp_JsonLib_JsonLib_Internal_nameText)
 UNARY(lp_JsonLib_JsonLib_Internal_nextNameText)
+UNARY(lp_JsonLib_JsonLib_Internal_quoted)
 
 FROM_WORD(lean_big_usize_to_nat)
 FROM_WORD(lean_big_uint64_to_nat)

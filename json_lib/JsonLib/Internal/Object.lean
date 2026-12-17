@@ -58,8 +58,8 @@ theorem pushString_append (ascii : Bool) (out s : String) : pushString ascii out
   · simp only [String.push_eq_append, String.append_assoc, String.empty_append]
   · rw [e, e _ ("".push '"')]; simp only [String.push_eq_append, String.append_assoc, String.empty_append]
 
-/-! The names of members and constructors are constants of the program. It computes each of these texts once, since the functions are
-not inlined, and then copies it. -/
+/-! The names of members and constructors are constants of the program. It computes each of these texts once and then copies it.
+The functions are not inlined, so that `lake exe arithmetic` can count their calls. -/
 
 /-- `s` with its quotation marks. -/
 @[noinline] def quoted (s : String) : String := pushString false "" s
