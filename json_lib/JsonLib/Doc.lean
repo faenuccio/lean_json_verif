@@ -113,8 +113,8 @@ def placeFrom (a : @& ByteArray) (i j line column : USize) : USize × USize :=
 termination_by a.size - j.toNat
 decreasing_by all_goals (have := lt_size h; have := toNat_succ h; omega)
 
-/-- The place of the byte `i`. `offset` bytes stand before `a` in the input. Only a text that is too long for a document is not counted
-in words. -/
+/-- The place of the byte `i`. `offset` bytes stand before `a` in the input. It is counted in words, except for a text that is too
+long for a document. -/
 def position (a : @& ByteArray) (offset i : Nat) : Position :=
   let (line, column) :=
     if a.size < USize.size then

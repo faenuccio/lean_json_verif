@@ -9,7 +9,8 @@ width.
   and of characters after the last of them, plus one;
 * `position_inside`: at a later byte of a character they are those of the place behind this character;
 * `position_bytes`: the same for any bytes, also such that are not UTF-8: then every byte is counted that is not of
-  the form 10xxxxxx, with which no character begins.
+  the form 10xxxxxx, with which no character begins;
+* `position_eq`: the library counts in machine words, with the same result as the plain count `positionFrom`.
 -/
 module
 
