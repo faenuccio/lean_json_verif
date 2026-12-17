@@ -314,10 +314,10 @@ form above, is still to be tried.
 | Lean, four words per step | 2.1 | 3.6 | 46 (22.5) | (22.3) |
 | SSE2 assembly, verified (16 bytes at a time) | 4.1 | 3.0 | 33 (30.8) | (30.9) |
 
-So assembly gains about 1.4 times over four words per step for long strings, 2.5 times over one word per step, which the
-library uses since #51, and loses for very short ones, where the call
+So assembly gains about 1.4 times over four words per step for long strings, 2.5 times over one word per step, and loses for very short ones, where the call
 costs more than the scan; the loop should look at the first bytes in Lean before calling. What the
-option costs: x86-64 Linux only, Lean v4.37.0 exactly, and more to trust (`next-stage.md`, stage D).
+option costs: x86-64 Linux only, Lean v4.37.0 exactly, and more to trust (`next-stage.md`, stage D). Since these measurements the
+library has come to compare 16 bytes at a time in pure Lean (`performance.md`, S4).
 
 *One lemma was missing* (proved in the kernel since #51). Both word loops are proved equal to the model, except that the test of one
 word rests on `bv_decide`, which adds an axiom that trusts compiled code

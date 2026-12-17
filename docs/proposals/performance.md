@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, W4, W5 and C1; their
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5 and C1; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -11,11 +11,13 @@ were written against commit d9cacd1, and their line numbers refer to it.
   1.2 to 4 times (N1), texts that are mostly long ASCII strings up to 2 times (S2), and integers of 19 to 54 digits 1.3 to 2 times (#49).
   Long strings are written up to 12 times as fast (W4), those of more than 96 bytes with few escapes 1.3 to 3.5 times (W5; very long ones more).
   The end of a string is found up to 5 times as fast (S3), so texts with long strings are read 1.1 to 1.9 times as fast.
+  Sixteen bytes are compared at once (S4): the index of ordinary texts takes 0.57 to 0.76 of the time, trees 0.83 to 0.93.
   Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.85 of the time.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
-  showed that one reason in this plan was wrong, the price of 128-bit products. Another, against bit masks, had never been measured. Three trials follow; see [Order](#order).
+  showed that one reason in this plan was wrong, the price of 128-bit products. Another, against bit masks, had never been measured, and was wrong too (S4).
+  Three trials follow; see [Order](#order).
 
 ## Basis, and how far the numbers can be trusted
 
@@ -399,6 +401,8 @@ texts with many escapes 1 to 5 % slower.
 
 ### S3. The end of a string is found eight bytes at a time (#51)
 
+S4 has replaced this loop; the measurements of short strings still hold.
+
 `plainEnd` goes over the bytes of a string up to a quotation mark, a backslash, a control character or a byte from 0x80 on. It looked at them
 one by one. Now the first byte is tested where the function is called, the next 16 one by one, and then eight bytes are read as one
 word and tested at once (`allPlain`). A word that does not pass is read again byte by byte.
@@ -450,6 +454,78 @@ Text that is not ASCII, in strings of usual length: Chinese 0.92 and 0.96, Cyril
 Tried and left: words from the first byte on, or after one byte. They gain more from 16 bytes on, but the index of strings of 1 to 16 bytes takes 1.2
 times as long, and that of French text 1.27 times. Without the test of the first byte at the call strings_non_ascii took 1.10 of the time.
 Digits eight at a time in the index (`digitsEnd`) were slower: exponents up to 21 %; only decimals_1000 gains.
+
+### S4. Ends are found 16 bytes at a time
+
+This was trial 3. The plan had rejected bit masks, since without vector instructions they are slower than bytes one by one. But the C compiler
+makes vector instructions by itself, if it recognises what is meant. With clang 23.1.3, which comes with Lean v4.37.0, two forms are enough (`Internal/Marks.lean`):
+
+* *`marks`*: a test that gives 0 or 1 for each of 16 bytes, each result shifted to its place and all joined by "or". It becomes one load, a few
+  comparisons of 16 bytes (`pcmpeqb`) and one instruction that collects the bits (`pmovmskb`).
+* *`lowestBit`*: the number of ones in `~~~m &&& (m - 1)`, counted in the usual way with three constants. It becomes one instruction (`tzcnt`).
+
+`plainEnd`, `skipWs` and `digitsEnd` use them, and `literalEnd` compares its three or four bytes at once. For strings and whitespace two bytes are
+still tested alone, the first where the function is called: many are that short. The definitions stay; `plainEnd_fast`,
+`skipWs_fast`, `digitsEnd_fast` and `literalEnd_fast`, marked `csimp`, say that the ends are the same.
+Code and proofs are 282 new lines in the library, and 159 of S3 are gone. `json_lib_verif` did not change.
+
+**Where the time of the index went** (samples of the running program, before): finding ends takes 25 % for twitter, 40 to 46 % for canada and records, 55 % for
+citm_catalog, 70 % for strings of a few words, and 7 % for small containers. Making the entries and pushing them takes 12 to 28 %.
+
+**Time**, as a part of that before (b6c0e35), the mean of three builds with the code at different addresses:
+
+| | index (`Doc.parse`) | tree |
+|---|--:|--:|
+| canada | 0.57 | 0.86 |
+| citm_catalog | 0.61 | 0.83 |
+| gsoc-2018 | 0.65 | 0.93 |
+| records | 0.68 | 0.89 |
+| github_events | 0.70 | 0.87 |
+| twitter | 0.72 | 0.89 |
+| twitter without spaces | 0.76 | 0.92 |
+| French text | 0.61 | 0.88 |
+| strings of a few words | 0.69 | 0.86 |
+| strings_plain | 0.50 | 0.89 |
+| strings of 1 to 8 bytes | 0.54 | 0.87 |
+| strings of 5 to 60 bytes | 0.56 | 0.86 |
+| decimals_1000 | 0.20 | 0.98 |
+| integers | 0.83 | 0.95 |
+| small_containers | 0.89 | 0.96 |
+| exponents, poet | 0.92, 0.96 | 0.96, 0.99 |
+| strings_non_ascii, strings_unicode_escapes | 1.00 | 1.00 |
+| a document of 100 bytes | 0.82 | 0.96 |
+
+Typed reading takes 0.86 for canada, 0.89 for records and 0.97 for integers; texts in pieces (`Reader`) 0.61 to 0.82;
+`foldLines` 0.85; texts with an error at the end 0.75 to 0.98, but 1.01 where they are mostly whitespace.
+
+**Worse or no better.**
+No text tested takes longer than the spread between two builds. Nothing is gained for strings that are mostly `\u` escapes or not ASCII, nor for writing
+(0.99 to 1.02), which does not use these functions. The test of the second byte is a compromise: without it the index of strings_non_ascii takes
+1.04 to 1.06, with it French text gains less (0.61 in place of 0.52), and records, twitter and citm_catalog 1 to 3 % less.
+
+The peak of the memory is the same within 2 %.
+
+**In the interpreter** (`#eval`, `#guard`) there are no vector instructions, and 16 bytes are tested one by one with more steps for each. The index takes 1.7
+times as long for twitter, 1.9 times for strings of 5 to 60 bytes, 2.1 times for documents of 100 bytes and 2.8 times for strings of 1 to 8 bytes; a tree
+1.4, 1.5, 1.6 and 1.9 times. Without the test of the second byte it was up to 3.3 and 2.2 times. Nothing else that is cheap lowered it.
+`precompileModules` would avoid it, but changes how every user builds.
+
+**It depends on the compiler.** The versions of clang in Lean 4.35 to 4.37 recognise the forms; those in Lean 4.34 and before, clang 19 of Debian and gcc 14 do
+not, and then the ends are found more slowly than with S3. For ARM processors clang also makes vector code, which was not run. `lake test` measures both
+forms: plain bytes are passed over 32 times as fast as characters are counted, whitespace 29 and digits 40 times, and 2.4 times if the form is missed;
+below 10 it fails. For `lowestBit` it compares two chains of multiplications, one with it: 0.5 to 0.6, 0.2 if missed, and it fails below 0.3.
+
+**Tried, and left as later options.**
+
+* *The first 16 bytes of a string tested where the function is called*: documents of 100 bytes take 0.73 in place of 0.82. The main loop gets larger.
+* *An exact reservation of the index*, from the number of commas, colons and opening brackets, plus one: mostly within 15 %,
+  but 1.3 to 1.75 times too large for texts with commas in strings. twitter gains another 5 to 7 %, many small documents lose 5 %.
+* *64 bytes in one mask*, kept in a local word: 0.81 of the time of 16 for strings of a few words, 1.05 for citm_catalog.
+* *Two stages*, as in simdjson: first the places of all brackets, quotation marks and so on, then the entries. Not built. All the finding of
+  ends that is left takes at most about 17 % for twitter, 21 % for records and 30 % for citm_catalog, so this is the most it could gain, and the
+  first stage has a price and needs a much longer proof.
+
+**What assembly would add**, measured with C in its place: see [below](#verified-assembly-later).
 
 ### W5. The text between two escapes is copied whole, if there are few
 
@@ -665,7 +741,7 @@ Trials without proof come first. A version is proved only if it reaches the gain
 |---|---|---|
 | **1** | Floats written with the method of zmij, as serde_json and simdjson do: two products of words in place of a search. Its [authors](https://github.com/vitaut/zmij) publish a proof in Lean, which uses Mathlib, leaves out most powers of two, and was not checked by us. It replaces F1 | typed writing of `canada` is 1.5 times as fast, and ordinary floats gain too |
 | **2** | Typed records with fewer allocations: numbers straight from the digits to the value, no array of positions for each object, number arrays reserved; also the techniques of [con-leche](https://github.com/leanprover/con-leche), which reads its one format in a single pass without an index | 10 % less time on `records`. **Reached** (2026-12-17): `records` in 0.87 of the time, numbers in 0.64; the proof has begun |
-| **3** | The structure of a text found 64 bytes at a time with bit masks, the method of simdjson. This plan had rejected it as slower without vector instructions, without a measurement. In a first test the masks alone are made at 3.5 GB/s in Lean; the whole index is built at 0.5 to 1.2 GB/s for `records`, `twitter` and `citm_catalog` | `Doc.parse` is 1.25 times as fast on ordinary files, and small documents lose at most 3 % |
+| **3** | The structure of a text found with bit masks, the method of simdjson. This plan had rejected it as slower without vector instructions, without a measurement | `Doc.parse` is 1.25 times as fast on ordinary files, and small documents lose at most 3 %. **Done** with 16 bytes at a time: [S4](#s4-ends-are-found-16-bytes-at-a-time) |
 
 The ideas from before, all small, rare or expensive:
 
@@ -676,7 +752,7 @@ The ideas from before, all small, rare or expensive:
 | 6 | T1 typed data from a tree | memory at the peak, rare | medium | |
 | 7 | S1 escapes | 1.2 times for long texts with few escapes, else nothing | medium | tried |
 
-After these trials: [verified assembly](#verified-assembly-later), beginning with one small experiment.
+After these trials: [verified assembly](#verified-assembly-later), as far as it still gains something.
 
 ## Ready for quick versions
 
@@ -687,21 +763,20 @@ Of the older ideas that are left only S1 and N2 have had one.
 
 ## Verified assembly, later
 
-Two loops over many bytes no longer need it: `plainEnd` reads eight bytes as a word (S3), and in `allCopied` the C compiler takes 32
-bytes at a time (W4). Both test the size of the array before they read ahead. Assembly could still use wider registers there, which would show only
+The loops of the index and one of the writer hardly need it any more:
+for `plainEnd`, `skipWs` and `digitsEnd` the C compiler compares 16 bytes at a time (S4), and for `allCopied` 32 (W4). All test the size of the array before they read ahead. Assembly could still use wider registers there, which would show only
 in texts with long strings.
 
 The other loops stop at the first byte that differs, and are compiled byte by byte, since the C compiler cannot see that bytes further on may be
 read. Each is a function of a byte array and positions, so the assembly replaces exactly one definition:
 
-* `skipWs` (`Internal/Scan.lean:35`): only for texts with long indentation;
-* `digitsEnd`, `digits64` (`Scan.lean:41`, `Digits.lean:17`): only for numbers with very many digits. For usual ones eight digits at a time
+* `digits64` (`Digits.lean:17`): only for numbers with very many digits. For usual ones eight digits at a time
   did not pay in Lean (S3, P2);
 * `escapeStart`, `equalFrom` (`Text.lean:29`, 175): decoding, and finding a member;
 * `lineEnd` (`Lines.lean:24`): JSON Lines; `positionFrom`
   (`Doc.lean:94`): errors.
 
-These can be tried in Lean first, with words as in S3.
+These can be tried in Lean first, with `marks` as in S4.
 
 For short strings a call costs more than the loop, as measured before, so each needs a limit by length. The product of two 64-bit
 numbers with all 128 bits, used for floats, gains nothing from assembly: the compiler makes one instruction of the four products in `mulHigh`.
@@ -710,12 +785,12 @@ numbers with all 128 bits, used for floats, gains nothing from assembly: the com
 calls nothing, and of the vector instructions only the basic ones on 16 bytes (SSE2: compare, collect the results as bits, "and", "or", "xor"). There is no AVX2 (instructions on 32 bytes), no
 `pshufb`, which the fast checks of UTF-8 need, and no carry-less product. Results that are objects are announced.
 
-**Candidates.** Only number 3 is measured (table E10 of [`library-design.md`](library-design.md)); the order is a guess.
+**Candidates.** Numbers 1 and 3 are measured (S4, and table E10 of [`library-design.md`](library-design.md)).
 
 | | Idea | Remark |
 |---|---|---|
-| 1 | Marks for 64 bytes: one bit for each quotation mark, backslash, comma, colon and bracket | small; it would replace one definition of which a first version in Lean exists. Only if the trial in Lean shows that the index gains from marks |
-| 2 | Count the values of a text | to reserve the index exactly; a bad estimate was the reason against M1 |
+| 1 | Marks for 64 bytes: one bit for each quotation mark, backslash, comma, colon and bracket | **small gain.** With C in place of assembly, the index takes 3 % less time than with S4 for twitter and records, 9 % for citm_catalog and strings of a few words. Instructions on 32 bytes, which `asm_extern` does not have, would gain only for long strings (82 → 51 µs for strings_plain) |
+| 2 | Count the values of a text | to reserve the index exactly. Can be done in Lean, see S4: 5 to 7 % for twitter, small documents lose |
 | 3 | The end of long strings | only for texts with long strings |
 | 4 | Check a whole text, with "valid" or the first error as the result | large proof |
 | later | Write the index, the digits or the escaped strings directly into an array | needs routines that write memory. Only these would help writing |

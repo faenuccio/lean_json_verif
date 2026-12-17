@@ -535,39 +535,53 @@ def writtenHold : Bool :=
       [0, 1, 31, 32, 33, 62, 63, 64, 65, 127, 128].all fun k => ["", a 200].all fun t =>
         check ascii (d ++ a n ++ c ++ a k ++ t) && check ascii (a n ++ d ++ c ++ a k ++ d ++ t)
 
-/-- `plainEnd` gives what its model `find` gives, which goes byte by byte: for up to 115 bytes, all `a` but at one place and at the end,
-from each of the first 18 positions. So the special byte is at every place of the first 17 bytes and of twelve words. For all
-lengths it is 0x22 or 0x80, and for every 23rd length one of twelve. -/
-def plainHolds : Bool :=
+/-- `plainEnd`, `skipWs` and `digitsEnd` give what their model `find` gives, which goes byte by byte: for up to 70 bytes, all of the class but
+at one place, from each of the first 18 positions. So the other byte is at every place of three blocks of 16 bytes and of the rest, which is
+read one by one. At each place it is one of the bytes next to the bounds of the class, and every byte is tried at one place. -/
+def endsHold : Bool :=
   open JsonLib.Internal in
-  let special : List UInt8 := [0x00, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x5b, 0x5c, 0x5d, 0x7f, 0x80, 0xff]
-  let check (a : ByteArray) : Bool := (List.range 18).all fun i => (plainEnd a i.toUSize).toNat == find isPlain a i
-  let plain (n : Nat) : ByteArray := ⟨Array.replicate n 0x61⟩
-  (List.range 116).all fun n => check (plain n) &&
-    ((List.range n).all fun k => [0x22, 0x80].all fun b => check ((plain n).set! k b)) &&
-    (n % 23 ≠ 0 || (List.range n).all fun k => special.all fun b => check (((plain n).set! (n - 1) 0x22).set! k b))
+  let holds (loop : ByteArray → USize → USize) (p : UInt8 → Bool) (inside : UInt8) (others : List UInt8) : Bool :=
+    let check (a : ByteArray) : Bool := (List.range 18).all fun i => (loop a i.toUSize).toNat == find p a i
+    let all (n : Nat) : ByteArray := ⟨Array.replicate n inside⟩
+    ((List.range 70).all fun n => check (all n) && (List.range n).all fun k => others.all fun b => check ((all n).set! k b)) &&
+      (List.range 256).all fun b => check ((all 40).set! 20 b.toUInt8)
+  holds plainEnd isPlain 0x61 [0x1f, 0x22, 0x5c, 0x80] && holds skipWs isWs 0x20 [0x08, 0x0b, 0x21] && holds digitsEnd isDigit 0x30 [0x2f, 0x3a]
 
-/-- How many times as long it takes to count the characters of a string of 1 MB as each of three things: to see that none of them needs
-an escape, for the whole string at once; to find the end of a run that is copied; and to find the end of its plain bytes. The shortest of
-many runs is taken, so that other programs matter little; and nothing is allocated, so that the memory does not matter. -/
-def scanRatios : IO (Float × Float × Float) := do
+/-- `n` steps that each need the result of the one before, with `lowestBit` or without. -/
+def chain (marks : Bool) : Nat → UInt64 → UInt64
+  | 0, x => x
+  | n + 1, x => chain marks n ((if marks then x + JsonLib.Internal.lowestBit x else x) * 0x5851F42D4C957F2D + 0x14057B7EF767814F)
+
+/-- What is fast only if the C compiler treats many bytes at once, or finds the instruction that is meant: its name; how many times as fast
+as the characters of a string of 1 MB are counted; the least that is accepted; and what to look at if it is slower. The shortest of many runs is taken,
+so that other programs matter little; and nothing is allocated, so that the memory does not matter. -/
+def speeds : IO (List (String × Float × Float × String)) := do
   let s := "".pushn 'a' 1000000
-  let bytes := s.toUTF8
-  let shortest {α : Type} (f : α → Nat) (s : α) (result : Nat) : IO Nat := do
+  let bytes (b : UInt8) : ByteArray := ⟨Array.replicate 1000000 b⟩
+  let shortest {α : Type} (f : α → Nat) (s : α) (holds : Nat → Bool) : IO Float := do
     let mut best := 0
     for i in [0:40] do
       let g := delay f s
       let t ← IO.monoNanosNow
       let r ← run g
       let t' ← IO.monoNanosNow
-      if r ≠ result then throw (.userError "not the result")
+      unless holds r do throw (.userError "not the result")
       best := if i = 0 then t' - t else min best (t' - t)
-    return best
-  let copied ← shortest (fun s => if JsonLib.Internal.allCopied false s 0 then 1 else 0) s 1
-  let run ← shortest (JsonLib.Internal.runEnd false · 0) s 1000000
-  let plain ← shortest (fun a => (JsonLib.Internal.plainEnd a 0).toNat) bytes 1000000
-  let count ← shortest (fun s => s.foldl (fun n c => if c = 'b' then n else n + 1) 0) s 1000000
-  return (count.toFloat / copied.toFloat, count.toFloat / run.toFloat, count.toFloat / plain.toFloat)
+    return best.toFloat
+  let million := (· == 1000000)
+  let count ← shortest (fun s => s.foldl (fun n c => if c = 'b' then n else n + 1) 0) s million
+  let copied ← shortest (fun s => if JsonLib.Internal.allCopied false s 0 then 1 else 0) s (· == 1)
+  let run ← shortest (JsonLib.Internal.runEnd false · 0) s million
+  let plain ← shortest (fun a => (JsonLib.Internal.plainEnd a 0).toNat) (bytes 0x61) million
+  let ws ← shortest (fun a => (JsonLib.Internal.skipWs a 0).toNat) (bytes 0x20) million
+  let digits ← shortest (fun a => (JsonLib.Internal.digitsEnd a 0).toNat) (bytes 0x30) million
+  let without ← shortest (fun x => (chain false 100000 x).toNat) 1 (· != 0)
+  let lowest ← shortest (fun x => (chain true 100000 x).toNat) 1 (· != 0)
+  let marks := "does the C compiler still recognise `marks`?"
+  return [("the search for escapes", count / copied, 4, "does `joinFlags` go byte by byte?"),
+    ("the end of a run", count / run, 4, ""),
+    ("the end of plain bytes", count / plain, 10, marks), ("the end of whitespace", count / ws, 10, marks), ("the end of digits", count / digits, 10, marks),
+    ("a chain without `lowestBit`, against one with it", without / lowest, 0.3, "does the C compiler still make one instruction of `lowestBit`?")]
 
 /-! ## Measurements that measure nothing -/
 
@@ -603,25 +617,14 @@ def measureAll (args : List String) : IO UInt32 := do
   unless writtenHold do
     IO.eprintln "wrong: the text of a string"
     return 3
-  unless plainHolds do
-    IO.eprintln "wrong: the end of the plain bytes"
+  unless endsHold do
+    IO.eprintln "wrong: the end of the plain bytes, of whitespace or of digits"
     return 3
-  let (ratio, runRatio, plain) ← scanRatios
-  if args.contains "-v" then IO.println s!"escapes are looked for {ratio} times as fast as characters are counted"
-  -- 17 to 31 is normal, and 2 if each byte is looked at by itself; a smaller loss than that is not noticed
-  if ratio < 4 then
-    IO.eprintln s!"slow: escapes are looked for only {ratio} times as fast as characters are counted; does `joinFlags` go byte by byte?"
-    return 3
-  if args.contains "-v" then IO.println s!"and the end of a run {runRatio} times"
-  -- about 16 is normal
-  if runRatio < 4 then
-    IO.eprintln s!"slow: the end of a run is looked for only {runRatio} times as fast as characters are counted"
-    return 3
-  if args.contains "-v" then IO.println s!"plain bytes are passed over {plain} times as fast as characters are counted"
-  -- 16 is normal, and 3 if each byte is looked at by itself
-  if plain < 7 then
-    IO.eprintln s!"slow: plain bytes are passed over only {plain} times as fast as characters are counted; are words still loaded at once?"
-    return 3
+  for (name, ratio, least, question) in ← speeds do
+    if args.contains "-v" then IO.println s!"{name}: {ratio}"
+    if ratio < least then
+      IO.eprintln s!"slow: {name}: {ratio} times as fast as the comparison, at least {least} is expected; {question}"
+      return 3
   unless lastHolds do
     IO.eprintln "wrong: the last entry of a document is not the one that is meant"
     return 3

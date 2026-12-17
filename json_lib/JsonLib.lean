@@ -2,6 +2,7 @@ module
 
 public import JsonLib.Internal.Machine
 public import JsonLib.Internal.Packed
+public import JsonLib.Internal.Marks
 public import JsonLib.Internal.Scan
 public import JsonLib.Internal.Index
 public import JsonLib.Internal.Text
