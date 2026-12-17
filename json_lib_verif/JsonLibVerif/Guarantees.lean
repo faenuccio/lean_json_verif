@@ -240,8 +240,10 @@ theorem error_line {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.p
     split at h
     · split at h
       · cases h
-        unfold Internal.parseError at hp ⊢
-        split at hp <;> exact key _ hp
+        next hs _ _ _ _ hi =>
+        obtain ⟨j, k, _, hj⟩ := Internal.parseError_eq hs hi (Doc.bodyStart a o)
+        rw [hj] at hp ⊢
+        exact key _ hp
       · split at h <;> cases h
         exact key _ hp
     · cases h

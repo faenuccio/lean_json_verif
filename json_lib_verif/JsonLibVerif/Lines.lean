@@ -329,9 +329,16 @@ theorem parse_line {a : ByteArray} {o : ReadOptions} (h : 0x0A ∉ a.data.toList
     intro a offset h
     have go : (∀ e, Doc.parseFrom.go a o offset = .error e → e.pos.line = 1) ∧
         ∀ d, Doc.parseFrom.go a o offset = .ok d → 0x0A ∉ d.bytes.data.toList := by
-      unfold Doc.parseFrom.go parseError
-      repeat' split
-      all_goals refine ⟨fun e h' => ?_, fun d h' => ?_⟩ <;> cases h' <;> first | rfl | exact position_line h _ _ | exact h
+      unfold Doc.parseFrom.go
+      split
+      · next hs =>
+        split
+        · next hi =>
+          obtain ⟨j, k, _, hj⟩ := parseError_eq hs hi offset
+          rw [hj]
+          exact ⟨fun e h' => by cases h'; exact position_line h _ _, fun d h' => by cases h'⟩
+        · split <;> refine ⟨fun e h' => ?_, fun d h' => ?_⟩ <;> cases h' <;> first | exact position_line h _ _ | exact h
+      · exact ⟨fun e h' => by cases h'; rfl, fun d h' => by cases h'⟩
     unfold Doc.parseFrom
     split
     · split

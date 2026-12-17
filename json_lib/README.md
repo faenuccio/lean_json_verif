@@ -434,6 +434,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 |---|---|
 | `Internal.Machine` | the parser as a machine that takes one byte at a time, writes the index, and says where and why a text is refused |
 | `Internal.Scan`, `Internal.Index` | the fast indexer |
+| `Internal.Resume` | the reason why a text is refused, from where the indexer stopped |
 | `Doc` | `Doc.parse` and the accessors: values are read from text and index when they are asked for |
 | `Members` | `members?` and `for x in n` |
 | `Internal.Text`, `Internal.Digits` | strings and numbers from the text |

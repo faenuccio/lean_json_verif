@@ -1,6 +1,7 @@
 module
 
 public import JsonLibVerif.Index
+public import JsonLibVerif.Resume
 public import JsonLibVerif.Feed
 public import JsonLibVerif.Describes
 public import JsonLibVerif.Sound

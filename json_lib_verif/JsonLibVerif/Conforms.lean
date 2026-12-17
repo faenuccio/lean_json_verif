@@ -11,6 +11,7 @@ For all options:
 -/
 module
 
+public import JsonLibVerif.Resume
 public import JsonLibVerif.Refuse
 public import JsonSpec.Proofs.Properties
 
@@ -211,12 +212,11 @@ theorem parseFrom_cases (a : ByteArray) (o : ReadOptions) (offset : Nat) :
     · next hs =>
       split
       · next hi =>
-        rw [index_eq hs] at hi
-        unfold parseError
-        cases hr : run a 0 .init with
-        | ok t => rw [hr] at hi; cases hi
-        | error x => exact .notJson ⟨hs, hm⟩ hr
+        obtain ⟨j, k, hr, hj⟩ := parseError_eq hs hi offset
+        rw [hj]
+        exact .notJson ⟨hs, hm⟩ hr
       · next t hi =>
+        replace hi := index_complete hi
         split
         · next h => exact .objection ⟨hs, hm⟩ hi h
         · next h => exact .ok ⟨hs, hm⟩ h rfl rfl rfl

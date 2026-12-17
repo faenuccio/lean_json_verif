@@ -2,8 +2,9 @@
 # The fast indexer
 
 `go` goes from token to token and computes the same index as the machine (`JsonLib.Internal.Machine`),
-which is proved in `JsonLibVerif.Index` for texts shorter than `USize.size`. It says nothing about an
-error; whoever needs the reason runs the machine.
+which is proved in `JsonLibVerif.Index` for texts shorter than `USize.size`. Where a
+text is wrong, it says how far it has come, and the machine goes on from there
+(`JsonLib.Internal.Resume`).
 
 The functions that find the end of a token return 0 if the token is not correct. Positions after a token
 are never 0.
@@ -124,8 +125,18 @@ def literalEnd (a : @& ByteArray) (i : USize) : List UInt8 → USize
 inductive Mode where
   | value | after | name
 
-/-- From token to token. All calls are tail calls; `st` holds the open arrays and objects. -/
-def go (a : @& ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : Option (Array Nat) :=
+/-- What `go` comes to. -/
+inductive Outcome where
+  /-- the text is JSON, with this index -/
+  | complete (index : Array Nat)
+  /-- The text is not JSON. Up to the position `i` all is right; from there the machine has to say what is wrong. `index` and
+  `stack` are its index and stack at `i`, and `mode` what it expects there. -/
+  | stopped (mode : Mode) (i : USize) (index : Array Nat) (stack : Stack)
+
+/-- From token to token. All calls are tail calls; `st` holds the open arrays and objects. Where a token is wrong, the index is
+returned as it was before the token. So nothing is pushed before the token is known to be right: if the old index were still
+needed after `push`, Lean would copy it. -/
+def go (a : @& ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : Outcome :=
   let j := skipWs a i
   if h : j < a.usize then
     let b := a.uget j (lt_size h)
@@ -134,36 +145,36 @@ def go (a : @& ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : 
       if b = 0x22 then
         let v := stringEnd a (j + 1) false
         let e := (v / 2).toUSize
-        if i < e then go a .after e ((t.push (8 * j.toNat + kString)).push v) st else none
+        if i < e then go a .after e ((t.push (8 * j.toNat + kString)).push v) st else .stopped .value j t st
       else if b = 0x5B then
         let k := skipWs a (j + 1)
-        let o := t.size
-        let t := (t.push (8 * j.toNat + kArray)).push 0
         if h' : k < a.usize then
+          let o := t.size
+          let t := (t.push (8 * j.toNat + kArray)).push 0
           if a.uget k (lt_size h') = 0x5D then go a .after (k + 1) (t.set! (o + 1) t.size) st
           else go a .value k t (.array o st)
-        else none
+        else .stopped .value j t st
       else if b = 0x7B then
         let k := skipWs a (j + 1)
-        let o := t.size
-        let t := (t.push (8 * j.toNat + kObject)).push 0
         if h' : k < a.usize then
+          let o := t.size
+          let t := (t.push (8 * j.toNat + kObject)).push 0
           if a.uget k (lt_size h') = 0x7D then go a .after (k + 1) (t.set! (o + 1) t.size) st
           else go a .name k t (.object o st)
-        else none
+        else .stopped .value j t st
       else if b = 0x2D ∨ isDigit b then
         let e := integerEnd a (if b = 0x2D then j + 1 else j)
-        if i < e then go a .after e ((t.push (8 * j.toNat + kNumber)).push e.toNat) st else none
+        if i < e then go a .after e ((t.push (8 * j.toNat + kNumber)).push e.toNat) st else .stopped .value j t st
       else if b = 0x6E then
         let e := literalEnd a (j + 1) [0x75, 0x6C, 0x6C]
-        if i < e then go a .after e ((t.push (8 * j.toNat + kNull)).push e.toNat) st else none
+        if i < e then go a .after e ((t.push (8 * j.toNat + kNull)).push e.toNat) st else .stopped .value j t st
       else if b = 0x74 then
         let e := literalEnd a (j + 1) [0x72, 0x75, 0x65]
-        if i < e then go a .after e ((t.push (8 * j.toNat + kTrue)).push e.toNat) st else none
+        if i < e then go a .after e ((t.push (8 * j.toNat + kTrue)).push e.toNat) st else .stopped .value j t st
       else if b = 0x66 then
         let e := literalEnd a (j + 1) [0x61, 0x6C, 0x73, 0x65]
-        if i < e then go a .after e ((t.push (8 * j.toNat + kFalse)).push e.toNat) st else none
-      else none
+        if i < e then go a .after e ((t.push (8 * j.toNat + kFalse)).push e.toNat) st else .stopped .value j t st
+      else .stopped .value j t st
     | .name =>
       if b = 0x22 then
         let v := stringEnd a (j + 1) false
@@ -173,25 +184,25 @@ def go (a : @& ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : 
           if h' : c < a.usize then
             if a.uget c (lt_size h') = 0x3A then
               go a .value (c + 1) ((t.push (8 * j.toNat + kString)).push v) st
-            else none
-          else none
-        else none
-      else none
+            else .stopped .name j t st
+          else .stopped .name j t st
+        else .stopped .name j t st
+      else .stopped .name j t st
     | .after =>
       match st with
-      | .nil => none
+      | .nil => .stopped .after j t .nil
       | .array o st' =>
         if b = 0x2C then go a .value (j + 1) t (.array o st')
         else if b = 0x5D then go a .after (j + 1) (t.set! (o + 1) t.size) st'
-        else none
+        else .stopped .after j t (.array o st')
       | .object o st' =>
         if b = 0x2C then go a .name (j + 1) t (.object o st')
         else if b = 0x7D then go a .after (j + 1) (t.set! (o + 1) t.size) st'
-        else none
+        else .stopped .after j t (.object o st')
   else
     match m, st with
-    | .after, .nil => some t
-    | _, _ => none
+    | .after, .nil => .complete t
+    | m, st => .stopped m j t st
 termination_by a.size - i.toNat
 decreasing_by
   all_goals
@@ -224,10 +235,16 @@ array grows if there are more; many short documents may be kept. In a long text 
 grows, and space that is not used costs nothing, since the operating system provides it at the first use. -/
 @[inline] def reserved (n : Nat) : Nat := if n < 1048576 then n / 4 + 2 else n + 2
 
+/-- The indexer reads `a`. -/
+def outcome (a : @& ByteArray) : Outcome :=
+  match go a .value 0 (Array.mkEmpty (reserved a.size)) .nil with
+  | .complete t => .complete (tight a.size t)
+  | o => o
+
 /-- The index of `a`, or `none` if `a` is not JSON. -/
 def index (a : @& ByteArray) : Option (Array Nat) :=
-  match go a .value 0 (Array.mkEmpty (reserved a.size)) .nil with
-  | some t => some (tight a.size t)
-  | none => none
+  match outcome a with
+  | .complete t => some t
+  | .stopped .. => none
 
 end JsonLib.Internal
