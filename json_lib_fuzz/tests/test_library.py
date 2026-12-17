@@ -186,6 +186,33 @@ def test_float(x):
         assert reply == f"n{'-' if sign else ''}{digits}e{exp};{model.bits(x if x else 0.0)}"
 
 
+@st.composite
+def hard_numbers(draw):
+    """Numbers half-way between two floats, exactly or cut after some digits, their neighbours, and the limits of the fast ways."""
+    if draw(st.booleans()):
+        # below 2^64, so exactly half-way, or next to it
+        c, x = draw(st.integers(2**52, 2**53 - 1)) * 2 + 1, 0
+        if draw(st.booleans()):
+            c, x = c * 2**draw(st.integers(0, 9)), 0
+        else:
+            j = draw(st.integers(0, 4))
+            c, x = c * 5**j, -j
+    else:
+        c, x = draw(st.integers(2**52, 2**53 - 1)) * 2 + 1, draw(st.integers(-1076, 970))
+        c, x = (c * 2**x, 0) if x >= 0 else (c * 5**-x, x)
+        cut = max(0, len(str(c)) - draw(st.integers(17, 25)))
+        c, x = c // 10**cut, x + cut
+    if draw(st.integers(0, 3)) == 0:
+        c, x = draw(st.sampled_from([1, 2**53 - 1, 2**53, 2**63 - 1, 2**63, 2**64 - 1, 2**64, 10**19])), draw(
+            st.sampled_from([-343, -324, -308, -251, -250, -249, -23, -22, 22, 23, 249, 250, 251, 290, 308]))
+    return f"{draw(st.sampled_from(['', '-']))}{c + draw(st.integers(-1, 1))}e{x}"
+
+
+@given(st.lists(hard_numbers(), min_size=1, max_size=20))
+def test_rounding(numbers):
+    check_read(("[" + ",".join(numbers) + "]").encode(), Options(), [])
+
+
 @given(st.lists(floats.filter(lambda x: x == x and abs(x) != float("inf")), max_size=5))
 def test_canonical_floats(xs):
     """Numbers that have a canonical form; most numbers of the other texts have none."""
