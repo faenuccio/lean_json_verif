@@ -18,8 +18,20 @@ def text (j : Option Json) : String := j.elim "none" (·.write)
 #guard (json% {("x" ++ "y"): ("z"), "n": [(3 : Nat), ([true, false]), {}], "n": [], "e": -1e-9}).write =
   "{\"xy\":\"z\",\"n\":[],\"e\":-1e-9}"
 #guard (json% {"true": true, "n": ((fun (null : Nat) => null + 1) 2)}).write = "{\"true\":true,\"n\":3}"
+-- what `json%` of Lean core accepts is a `JsonLib.Json` here too
+#guard (json% {a : $(1 + 1), b? : [$sample, - 1, - 2.5], null : null, a.b : "x", "c" : {}} : Json).write =
+  "{\"a\":2,\"b?\":[{\"a\":{\"b\":[1,2.5,-3]},\"c\":null},-1,-2.5],\"null\":null,\"a.b\":\"x\",\"c\":{}}"
+/-- info: Json.mkObj [("a", Json.num 3)] : Json -/
+#guard_msgs in #check json% {a : 3}
 /-- error: expected a JSON value; a Lean term is put in parentheses -/
 #guard_msgs in example : Json := json% [nul]
+/-- error: this name has to be put in quotation marks -/
+#guard_msgs in example : Json := json% {«a-b» : 1}
+/-- error: expected a name; a Lean term is put in parentheses -/
+#guard_msgs in example : Json := json% {$(text none) : 1}
+
+#guard Json.null.isNull && !(json% [null]).isNull
+#guard (((3 : Nat) : JsonNumber), ((-3 : Int) : JsonNumber)) == (3, -3)
 
 #guard ([1, "a", true, 2.5, (-3 : Int)] : List Json).map Json.write = ["1", "\"a\"", "true", "2.5", "-3"]
 #guard [(0 : JsonNumber), -0, 1200, 1.50, -0.001].map toString = ["0", "0", "1200", "1.5", "-0.001"]

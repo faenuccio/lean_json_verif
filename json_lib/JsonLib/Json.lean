@@ -261,6 +261,11 @@ def parseBytes (input : ByteArray) (o : ReadOptions := {}) : Except ParseError J
 /-- Read a tree from a text. By default the last of repeated names counts, and a lone surrogate is an error. -/
 def parse (input : String) (o : ReadOptions := {}) : Except ParseError Json := parseBytes input.toUTF8 o
 
+/-- The value `null`. -/
+def isNull : Json → Bool
+  | .null => true
+  | _ => false
+
 /-- The members of an object, none for other values. -/
 def members : Json → Array (String × Json)
   | .obj names values => names.keys.zip values

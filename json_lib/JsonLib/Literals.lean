@@ -8,6 +8,7 @@ module
 
 public import JsonLib.Edit
 public import JsonLib.ToJson
+public meta import Lean.Syntax
 
 @[expose] public section
 
@@ -28,6 +29,8 @@ end JsonNumber
 
 namespace Json
 
+instance : Coe Int JsonNumber := ⟨.ofInt⟩
+instance : Coe Nat JsonNumber := ⟨fun n => .ofInt n⟩
 instance : Coe String Json := ⟨.str⟩
 instance : Coe Bool Json := ⟨.bool⟩
 instance : Coe JsonNumber Json := ⟨.num⟩
@@ -46,20 +49,24 @@ declare_syntax_cat jsonTree
 declare_syntax_cat jsonName
 
 syntax str : jsonName
+/-- `a` is the name `"a"`. -/
+syntax ident : jsonName
 syntax "(" term ")" : jsonName
 
 /-- `null`, `true` or `false`; they do not become keywords. -/
 syntax ident : jsonTree
 syntax str : jsonTree
-syntax ("-" noWs)? num : jsonTree
-syntax ("-" noWs)? scientific : jsonTree
+syntax "-"? num : jsonTree
+syntax "-"? scientific : jsonTree
 syntax "[" jsonTree,* "]" : jsonTree
 syntax "{" (jsonName ": " jsonTree),* "}" : jsonTree
 /-- A term of a type with `ToJson`. -/
 syntax "(" term (" : " term)? ")" : jsonTree
 
 /-- A tree in the notation of JSON. A term in parentheses stands for its `toJson`, or for a name, which is then a `String`:
-`json% {"name": (s), "sizes": [1, 2.5, (n + 1)], (key): null}`. Of repeated names the last counts. -/
+`json% {"name": (s), sizes: [1, 2.5, (n + 1)], (key): null}`. Of repeated names the last counts. As in Lean core, names need no
+quotation marks, and values can also be given as `$x` and `$(e)`: what `json%` of Lean core accepts and this one did not would be read
+by that of Lean core, as a `Lean.Json`. -/
 syntax:max (name := jsonQuote) (priority := high) "json% " jsonTree : term
 
 macro_rules
@@ -80,9 +87,16 @@ macro_rules
     let ms ← (ks.zip vs).mapM fun (k, v) => match k with
       | `(jsonName| $s:str) => `(($s, json% $v))
       | `(jsonName| ($t)) => `(($t, json% $v))
-      | _ => Lean.Macro.throwUnsupported
+      | `(jsonName| $i:ident) => do
+        let n := i.getId.eraseMacroScopes
+        let s := n.toString (escape := false)
+        if s ≠ n.toString then Lean.Macro.throwErrorAt i "this name has to be put in quotation marks"
+        `(($(Lean.quote s), json% $v))
+      | _ => Lean.Macro.throwErrorAt k "expected a name; a Lean term is put in parentheses"
     `(Json.mkObj [$ms,*])
   | `(json% ($t:term)) => `(toJson $t)
   | `(json% ($t:term : $α:term)) => `(toJson ($t : $α))
+  | `(json% $x) =>
+    if x.raw.isAntiquot then `(toJson $(⟨x.raw.getAntiquotTerm⟩)) else Lean.Macro.throwErrorAt x "expected a JSON value"
 
 end JsonLib
