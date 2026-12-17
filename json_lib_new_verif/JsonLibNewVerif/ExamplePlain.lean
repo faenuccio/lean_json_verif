@@ -38,13 +38,22 @@ private structure Hidden where
 /-- info: 'JsonLib.ExamplePlain.instFromJsonErrorsPath' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms instFromJsonErrorsPath
 
-/-! ## What deriving refuses -/
+/-! ## What deriving refuses
+
+After an error `deriving` leaves a definition that depends on `sorryAx`. So that the axioms of this file can be checked, these
+commands are run with `forgetting`. -/
+
+open Lean Elab Command in
+/-- Runs a command, keeps its messages and forgets what it declares. -/
+elab "forgetting " c:command : command => do
+  let env ← getEnv
+  try elabCommand c finally setEnv env
 
 /--
 error: cannot derive: the field `pos` is a proof
 -/
 #guard_msgs in
-structure Proof where
+forgetting structure Proof where
   n : Nat
   pos : 0 < n
   deriving FromJson
@@ -54,7 +63,7 @@ error: cannot derive: the type of the field `v` depends on another part
   Fin x.n
 -/
 #guard_msgs in
-structure Dependent where
+forgetting structure Dependent where
   n : Nat
   v : Fin n
   deriving FromJson
@@ -64,7 +73,7 @@ error: cannot derive: the type of the field `α` is not in `Type`
   Type
 -/
 #guard_msgs in
-structure Large where
+forgetting structure Large where
   α : Type
   deriving FromJson
 
@@ -75,7 +84,7 @@ error: failed to synthesize
 Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command.
 -/
 #guard_msgs in
-structure NoReader where
+forgetting structure NoReader where
   f : Nat → Nat
   deriving FromJson
 
@@ -83,7 +92,7 @@ structure NoReader where
 error: cannot derive for `JsonLib.ExamplePlain.Twice`: two of its parts have the name "b" in JSON
 -/
 #guard_msgs in
-@[json_names a => "b"] structure Twice where
+forgetting @[json_names a => "b"] structure Twice where
   a : Nat
   b : Nat
   deriving FromJson
@@ -92,7 +101,7 @@ error: cannot derive for `JsonLib.ExamplePlain.Twice`: two of its parts have the
 error: `json_names` on `JsonLib.ExamplePlain.Unknown` names `c`, which does not exist
 -/
 #guard_msgs in
-@[json_names c => "b"] structure Unknown where
+forgetting @[json_names c => "b"] structure Unknown where
   a : Nat
   deriving FromJson
 
@@ -103,7 +112,7 @@ error: `json_names` on `JsonLib.ExamplePlain.Unknown` names `c`, which does not 
 error: `json_names` on `JsonLib.ExamplePlain.UnknownInBase` names `b`, which does not exist
 -/
 #guard_msgs in
-structure Unknown' extends UnknownInBase where
+forgetting structure Unknown' extends UnknownInBase where
   b : Nat
   deriving FromJson
 
@@ -111,7 +120,7 @@ structure Unknown' extends UnknownInBase where
 error: `json_names` on `JsonLib.ExamplePlain.NamedTwice` names `a` twice
 -/
 #guard_msgs in
-@[json_names a => "b" a => "c"] structure NamedTwice where
+forgetting @[json_names a => "b" a => "c"] structure NamedTwice where
   a : Nat
   deriving FromJson
 
@@ -121,7 +130,7 @@ error: `json_names` on `JsonLib.ExamplePlain.NamedTwice` names `a` twice
 error: cannot derive for `JsonLib.ExamplePlain.Question`: two of its parts have the name "a" in JSON
 -/
 #guard_msgs in
-structure Question where
+forgetting structure Question where
   a : Nat
   a? : Option Nat
   deriving FromJson
@@ -130,7 +139,7 @@ structure Question where
 error: cannot derive for `JsonLib.ExamplePlain.AskedCtor.c`: two of its parts have the name "a" in JSON
 -/
 #guard_msgs in
-inductive AskedCtor where
+forgetting inductive AskedCtor where
   | c (a : Nat) (a? : Option Nat)
   deriving FromJson
 
@@ -141,7 +150,7 @@ structure Asked where
 error: cannot derive for `JsonLib.ExamplePlain.Question'`: two of its parts have the name "a" in JSON
 -/
 #guard_msgs in
-structure Question' extends Asked where
+forgetting structure Question' extends Asked where
   a : Nat
   deriving FromJson
 
@@ -149,7 +158,7 @@ structure Question' extends Asked where
 error: cannot derive for `JsonLib.ExamplePlain.Clash`: two of its parts have the name "b" in JSON
 -/
 #guard_msgs in
-@[json_names a => "b"] inductive Clash where
+forgetting @[json_names a => "b"] inductive Clash where
   | a (x y : Nat)
   | b
   deriving FromJson
@@ -158,7 +167,7 @@ error: cannot derive for `JsonLib.ExamplePlain.Clash`: two of its parts have the
 error: cannot derive: `JsonLib.ExamplePlain.Nothing` has no constructors
 -/
 #guard_msgs in
-inductive Nothing where
+forgetting inductive Nothing where
   deriving FromJson
 
 /-! A default that a tactic finds is refused; one that is a term is not, though it may contain a tactic. -/
@@ -167,7 +176,7 @@ inductive Nothing where
 error: cannot derive: the default of the field `a` is found by a tactic, `:= by …`; in parentheses, `:= (by …)`, it is a term
 -/
 #guard_msgs in
-structure ByTactic where
+forgetting structure ByTactic where
   a : Nat := by exact 4
   deriving FromJson
 
@@ -178,7 +187,7 @@ structure BaseByTactic where
 error: cannot derive: the default of the field `a` is found by a tactic, `:= by …`; in parentheses, `:= (by …)`, it is a term
 -/
 #guard_msgs in
-structure ByTactic' extends BaseByTactic where
+forgetting structure ByTactic' extends BaseByTactic where
   b : Nat
   deriving ToJson
 
@@ -186,7 +195,7 @@ structure ByTactic' extends BaseByTactic where
 error: cannot derive: the default of an argument of `JsonLib.ExamplePlain.ByTactic''.a` is found by a tactic, `:= by …`; in parentheses, `:= (by …)`, it is a term
 -/
 #guard_msgs in
-inductive ByTactic'' where
+forgetting inductive ByTactic'' where
   | a (x : Nat := by exact 4)
   deriving FromJson
 
@@ -287,7 +296,7 @@ structure Base where
 error: cannot derive: the defaults of these fields depend on each other: [a, b]
 -/
 #guard_msgs in
-structure Circle extends Base where
+forgetting structure Circle extends Base where
   a := b
   deriving FromJson
 
@@ -295,7 +304,7 @@ structure Circle extends Base where
 error: cannot derive for `JsonLib.ExamplePlain.Vector'`: it is a family of types
 -/
 #guard_msgs in
-inductive Vector' : Nat → Type where
+forgetting inductive Vector' : Nat → Type where
   | nil : Vector' 0
   deriving FromJson
 
@@ -309,7 +318,7 @@ end
 error: cannot derive for `JsonLib.ExamplePlain.Even'`: it is defined by mutual recursion
 -/
 #guard_msgs in
-deriving instance FromJson for Even'
+forgetting deriving instance FromJson for Even'
 
 /-! A reader written by hand needs proofs written by hand. -/
 
@@ -323,7 +332,7 @@ instance : FromJson ByHand where
 error: the reader of `JsonLib.ExamplePlain.ByHand` is not derived: `deriving FromJsonSpec` and `deriving FromJsonErrors` are for types with `deriving FromJson`
 -/
 #guard_msgs in
-deriving instance FromJsonSpec for ByHand
+forgetting deriving instance FromJsonSpec for ByHand
 
 /-! A recursive type inside another recursive type with parameters has a derived reader, but no derived proofs. -/
 
@@ -338,7 +347,7 @@ error: cannot derive: `JsonLib.ExamplePlain.Around` occurs inside
 which is recursive itself
 -/
 #guard_msgs in
-deriving instance ToJson for Around
+forgetting deriving instance ToJson for Around
 
 #guard (fromString? Around "{\"path\":{\"p\":{\"go\":{\"to\":\"stop\",\"next\":\"stop\"}}}}").isOk
 
@@ -348,7 +357,7 @@ error: Could not prove 'JsonLib.ExamplePlain.Around.Right' to be monotone in its
     Path.Right o✝ c✝ x✝
 -/
 #guard_msgs in
-deriving instance FromJsonSpec for Around
+forgetting deriving instance FromJsonSpec for Around
 
 /-! ## What may not come back -/
 
@@ -363,7 +372,7 @@ error: cannot derive: the data of the field `x` may not come back if they are wr
   Option Nat
 -/
 #guard_msgs in
-deriving instance LawfulJson for Twofold
+forgetting deriving instance LawfulJson for Twofold
 
 structure Table (α : Type) where
   rows : Array (Std.TreeMap String α)
@@ -375,7 +384,7 @@ error: cannot derive: the data of the field `rows` may not come back if they are
 A map comes back with the same members, but maybe as another tree.
 -/
 #guard_msgs in
-deriving instance LawfulJson for Table
+forgetting deriving instance LawfulJson for Table
 
 inductive Message where
   | text (s : String)
@@ -388,7 +397,7 @@ error: cannot derive: the data of an argument of `JsonLib.ExamplePlain.Message.r
 A tree comes back with the same value, but maybe with another order of the members.
 -/
 #guard_msgs in
-deriving instance LawfulJson for Message
+forgetting deriving instance LawfulJson for Message
 
 structure OnlyRead where
   a : Nat
@@ -398,7 +407,7 @@ structure OnlyRead where
 error: the writer of `JsonLib.ExamplePlain.OnlyRead` is not derived: `deriving LawfulJson` is for types with `deriving ToJson, FromJson`
 -/
 #guard_msgs in
-deriving instance LawfulJson for OnlyRead
+forgetting deriving instance LawfulJson for OnlyRead
 
 /-! ## The form of Lean's core library
 
