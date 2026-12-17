@@ -11,7 +11,7 @@ bench/bench.py fetch       # download the pinned libraries and data files
 bench/bench.py build       # build all drivers, and our library at each step of steps.toml
 bench/bench.py run         # a rough run of the main points on one core, about 45 minutes
 bench/bench.py memory --name my-memory      # the memory of every operation, about 5 minutes
-bench/bench.py cores --name my-cores        # 1, 2, 4 and 8 cores, about 15 minutes
+bench/bench.py cores --name my-cores        # 1, 2, 4 and 8 cores, about 25 minutes
 bench/bench.py report bench/results/NAME    # write the report again, and draw the charts
 ```
 
@@ -114,8 +114,8 @@ floating-point number for most libraries, which also holds for those that keep n
 **Freed memory is kept.** A program that frees a large block can give it back to the system, or keep it for the next time. A new page from the
 system (4 kilobytes) costs about 0.8 µs, as it has to be filled with zeros. By default the C library gives blocks above a certain size back at once, so yyjson would
 get 230 new pages for each reading of `twitter`, and half of its time would go into that. Lean's allocator keeps memory, and so does a program that reads
-many texts in threads other than its first. So for all measured programs the suite sets the limits of the C library (`trim_threshold` and `mmap_threshold` of `GLIBC_TUNABLES`) to 1 GiB, and it keeps
-what it has. This changes nothing for our library and Lean core. With the default, on texts of about 0.5 MB and more, several of the others are slower, by a factor of up to 2.4:
+many texts in threads other than its first. So the suite sets the limits of the C library (`trim_threshold` and `mmap_threshold` of `GLIBC_TUNABLES`) to 1 GiB for all measured programs, and the
+C library keeps what it has. This changes nothing for our library and Lean core. With the default, on texts of about 0.5 MB and more, several of the others are slower, by a factor of up to 2.4:
 
 | | by default | memory kept |
 |---|--:|--:|
@@ -181,7 +181,7 @@ the temperature, the throttle counters and the load of every processor. A proces
 | throttled | a throttle counter of the core or of the whole processor rose. These count only overheating: a processor that slows down because it takes too much power does not count it |
 | slow clock | the frequency (the median while it ran) was more than 5 % below the fixed one, or with turbo below the highest that this run has seen. This shows the power limit too |
 | sibling busy | the other thread of the core was busy for more than 10 % of the time |
-| others busy | other programs kept more than 2 processors busy (final runs: 0.5); they share the last-level cache, the memory and the power |
+| others busy | other programs kept more than 2 processors busy (final runs: 0.5; `cores`: 1); they share the last-level cache, the memory and the power |
 | waited | the process was without the processor for more than 5 % of its time (and 5 ms), most likely because another one had it |
 
 A process of less than about 50 ms, as for small adversarial inputs, is too short for the frequency to be judged; the load is taken over at least 0.3 s. A rough run measures a disturbed process once more. A final run does so up to five times, waiting first until the processor is below
@@ -189,7 +189,8 @@ A process of less than about 50 ms, as for small adversarial inputs, is too shor
 which a process stayed disturbed, that was interrupted, or during which the settings of the machine changed is **not complete**, and its
 report begins with that. A process takes a fraction of a second, so it, and not the single sample, is what is discarded.
 
-**A run in blocks.** To leave the machine to others in between, measure different points under different names, and join them with `bench.py merge`.
+**A run in blocks.** To leave the machine to others in between, measure different points under different names, and join them with `bench.py merge`. It
+refuses runs of another kind, of other versions, or under other settings of the machine.
 
 **Cycles and instructions** vary far less than time. They need access to the processor's counters, which
 Debian refuses by default (`perf_event_paranoid` is 3; 2 is enough). Where it is allowed, the suite compares a process
@@ -252,8 +253,8 @@ The tables of `bench.py run` have a column of memory as well; it is coarser, and
 systemd-run --user --scope -p MemoryMax=6G bench/bench.py cores --name my-cores
 ```
 
-writes `results/my-cores/cores.md`. It takes about 15 minutes, and the machine must have nothing else to do. To divide it, give `--ways own`, then `--add --ways shared lines`; what is added
-must be of the same programs.
+writes `results/my-cores/cores.md`. It takes about 25 minutes, and the machine must have nothing else to do. To divide it, give `--ways own`, then `--add --ways shared lines`; what is added
+must be of the same programs, and measured in the same way under the same settings. `--add --replace` measures again what is there already.
 
 **What is done.** One process runs 1, 2, 4 and 8 threads, each pinned to a fast core of its own, in three ways. Every measurement is repeated in three processes, and the libraries take turns in
 another order each time:
@@ -264,8 +265,12 @@ another order each time:
 | shared | all threads read the same text, or use or write the same tree. Lean counts how often each object is referred to. If several threads can see an object, each change of this count has to be agreed on between the cores, which takes time |
 | lines | one large file with a document on each line, divided among the threads |
 
+**How the time is taken.** Each thread prepares its data, makes as many calls as later in the measurement, and waits for the others. The clock starts when all are ready and stops when the last one has made its calls (at least 5),
+before any of them frees its data.
+
 **What the numbers mean.** The first is the speed with one core, in MB of text each second. Then come the factors with 2, 4 and 8 cores: about 2, 3.9 and 7.5 are to be expected, as the
-processor lowers its frequency when more cores work (the last table shows it). More is possible, up to 9 here: each core has a cache of its own, and with more cores the part of the data that each one handles fits better. In brackets is the processor time for each byte with 8 cores, compared with one: 1.07 is usual, and
+processor lowers its frequency when more cores work (the last table shows it). Our library reaches up to 8.0 when it reads `twitter`, where a core needs
+no more processor time for each byte when 8 work than when it works alone; we have not looked for the reason. In brackets is the processor time for each byte with 8 cores, compared with one: 1.07 is usual, and
 much more means that the threads hinder each other. A process is measured again if the wall time is more than 15 % above the processor time of each thread:
 then threads waited. `!` marks results where that stayed so.
 "Unlimited cores" is the best of the numbers of cores that were measured, not a calculation.
@@ -278,12 +283,14 @@ many documents (`parse_many`), which the suite does not measure. Our library doe
 
 All were measured on 2026-12-17 on a quiet machine, with the new library at commit 2bf5f23 (step `new`) and the earlier one (step `baseline`). The processor was free to raise its
 frequency (turbo), so the runs are called rough. They are the reference for work on performance, until the final run with a fixed frequency.
-The step `renamed`, the library under its present name, gives the same results, and its speed differs by at most 2 % on `records`, `twitter` and `canada`.
+The step `renamed`, the library under its present name, gives the same results; its speed differs by at most 5 % on the three inputs tried, see the small run below.
 
 * [`results/reference-2026-12-17`](results/reference-2026-12-17/report.md): all libraries on one core, measured in blocks. 17 of 10077 processes stayed disturbed.
-* [`results/cores-2026-12-17`](results/cores-2026-12-17/cores.md): 1, 2, 4 and 8 cores. 7 of 1932 processes stayed disturbed; the places are marked.
+* [`results/cores-2026-12-17`](results/cores-2026-12-17/cores.md): 1, 2, 4 and 8 cores. 6 of 1932 processes stayed disturbed, because threads waited: those that write
+  one large file with `baseline` and Lean core on 8 cores, marked with `!`.
 * [`results/memory-2026-12-17`](results/memory-2026-12-17/memory.md): the memory of every operation.
 * [`results/json-lines-2026-12-17`](results/json-lines-2026-12-17/report.md): reading JSON Lines from a file, with the new library.
+* [`results/renamed-2026-12-17`](results/renamed-2026-12-17/report.md): the steps `new` and `renamed` on `records`, `twitter` and `canada`.
 * [`results/features.md`](results/features.md): what each library does not do.
 
 **The new library against the earlier one.** How many times as fast; averages are geometric means over the points. Three points consist of extreme numbers (`exponents`,
@@ -305,6 +312,7 @@ The step `renamed`, the library under its present name, gives the same results, 
   each number, so it did less work. The fastest library is 33 to 207 times as fast as ours in this task.
 * Converting a tree to typed data (`fromJson?`) needs more memory than before for every kind of text: for records its peak is 6.6 bytes for each byte of text
   (was 1.1), for integers 6.8 (was 1.2), for short strings 8.1 (was 0.7), for `[1,1,…]` 18 (was 4.0).
+* **Threads that write one shared tree can be slower than before**: on `size_100KB` from 4 cores on, see [below](#results-with-several-cores).
 
 **Against other libraries.** How many times as fast as our tree they are:
 
@@ -325,13 +333,35 @@ The step `renamed`, the library under its present name, gives the same results, 
 
 **Memory**, in bytes for each byte of text:
 
-* A document keeps 0 to 3.8 beside the text on ordinary texts, 5 on texts of 1 KB, and 8 at most (`[1,1,…]`, and deep nesting).
+* A document keeps 0 to 3.8 beside the text on ordinary texts, 5 on texts of 1 KB, and 8 at most (`[1,1,…]`, and deep nesting). While it is
+  read, deep nesting needs 20.
 * A tree keeps 1 to 8 on ordinary texts, and up to 28 (`[1,1,…]`, and deep nesting) or 21 (`["","",…]`). Against before that is less for records (4.5, was 9.3) and decimals (2.9, was 5.4), and more for short values: integers of 6 digits 8.0, was 6.9;
   empty strings 21, was 8; empty arrays 8, was 2.7.
-* The peak while reading a tree fell for records (6.8, was 10.3) and decimals (3.7, was 6.8), and rose for integers (10.8, was 8.7), short strings (8.5, was 7.7) and an object with many names (12.7, was 10.5).
+* The peak while reading a tree fell for records (6.8, was 10.3) and decimals (3.7, was 6.8), and rose for integers (10.8, was 8.7), short strings (8.5, was 7.7) and an object with many names (12.7, was 10.5). It rose most for the
+  shortest values: `["","",…]` 26.7, was 10.7; `[[],[],…]` 14.4, was 6.8; `[1,1,…]` 36.1, was 26.3.
+* Reading `["","",…]` into an array of strings has a peak of 21.4, was 10.7, and keeps 16.0, was 2.7. For the other texts the peak of typed reading fell.
 
-**Several cores.** With 8 cores and data of their own, our library is 6.0 to 8.1 times as fast as with one in reading and writing; going through the tree of `canada` again and again gives 4.3.
-Threads that write one shared tree gain less: 1.6 times on `size_100KB`, with 4.9 times the processor time for each byte, and 5.5 times on `twitter`.
+### Results with several cores
+
+With 8 cores and data of their own, our library is 6.3 to 8.0 times as fast as with one in reading and writing; going through the tree of `canada` again and again gives 4.8.
+In files with a document on each line it gains 7.1 to 7.5.
+
+**Threads that write one shared tree** gain little on some data. On `size_100KB` the new library is slower than the earlier one from 4 cores on, although it is 2.4 times as fast with one:
+
+| MB/s of all cores together | 1 core | 2 | 4 | 8 |
+|---|--:|--:|--:|--:|
+| write a shared tree, `size_100KB`, new | 249 | 305 | **350** | **380** |
+| the same, earlier | 102 | 199 | 381 | 688 |
+| write a shared tree, `twitter`, new | 686 | 1228 | 2142 | 3728 |
+| the same, earlier | 360 | 706 | 1421 | 2627 |
+| use every value of a shared tree, `size_100KB`, new | 2872 | 5698 | 11175 | 21421 |
+| the same, earlier | 420 | 487 | 386 | 754 |
+
+With 8 cores the new library needs 5.0 times the processor time for each byte of `size_100KB` that it needs with one. Going through a shared tree is the opposite case: there the earlier library gains little, and the new one
+all that can be expected.
+
+With one core the speeds are those of the reference run within 5 %, except: serde_json reads 5 to 10 % slower, and writes `size_100KB` 5 % and `twitter` 30 % faster; our document reads `canada` 11 % slower, our tree 5 %, and the tree writes
+`twitter` 6 % faster. The drivers were built again in between, with changes only in what measures several threads; see [Limits](#limits). Writing a shared tree is up to 25 % slower in Lean than writing one's own, also with one thread.
 
 **JSON Lines.** `Doc.foldLines` reads byte by byte by default, so that each line is handed on at once, at 35 to 38 MB/s. With `blocks := true` it is 6 to 8 times as fast (223 and 287 MB/s), as fast as `LineReader`.
 
@@ -350,7 +380,8 @@ The charts are not in git; `bench.py report` draws them.
 ## Limits
 
 * The same source code can differ in speed between two programs or processes, by where it and its data lie in memory. `rapidjson` and `rapidjson-length` write `size_1KB` by the same
-  code, at 679 and 549 MB/s in this run.
+  code, at 679 and 549 MB/s in this run. serde_json writes `twitter` at 2181 MB/s in the reference run and at 2836 in the run with several cores, and our document reads `canada` at 806 and 716: between them only
+  other parts of the drivers changed. So a difference of 10 %, sometimes more, between two builds says nothing yet about a change in a library.
 * The C library keeps freed memory here, see [Method](#method). By default it does not, which costs a factor of up to 2.4 on texts of about 0.5 MB and more. Python still gives memory back:
   44 of its results are marked `p`.
 * The count of new pages does not tell pages of 2 MB, which Linux uses for large blocks, from those of 4 KB, so for them the cost is estimated too low.
