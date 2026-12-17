@@ -2,10 +2,10 @@
 
 After `lake build` in `json_lib_fuzz/`, which builds the server, run there:
 
-    uv run --project ../json_lib_fuzz pytest                   # 100 random examples for each test
-    uv run --project ../json_lib_fuzz pytest --examples 20000  # a long run
+    uv run pytest                   # 100 random examples for each test
+    uv run pytest --examples 20000  # a long run
 
-The texts are those of the fuzzer of the present library: JSON, JSON after one mutation, arbitrary bytes, and the fixed ones
+The texts are JSON, JSON after one mutation, arbitrary bytes, and the fixed ones
 with the JSON Test Suite. The options, and the places where a text is cut into pieces, are random. Each test compares whole
 answers: verdict, kind and place of an error, all values, positions, order of members, and the bytes that are written.
 """
@@ -23,20 +23,20 @@ from hypothesis import strategies as st
 
 import model
 from jsonfuzz.cases import FIXED
-from jsonfuzz.client import LeanJson, ServerDied
+from jsonfuzz.client import LeanServer, ServerDied
 from jsonfuzz.generate import Style, any_input, docs, json_texts, near_json, render, styles
 from jsonfuzz.limits import SERVER, limit_memory
 from jsonfuzz.tuning import Chance, Layout, Strings, Structure, Tuning
 from model import KEEP_ALL, KEEP_FIRST, KEEP_LAST, LONE_REJECT, ON_ACCESS, REJECT, REPLACE, Options
 
-server = LeanJson(Path(__file__).resolve().parents[1] / ".lake" / "build" / "bin" / "json_server", timeout=20)
+server = LeanServer(Path(__file__).resolve().parents[1] / ".lake" / "build" / "bin" / "json_server", timeout=20)
 
 
 def ask(*words: object) -> str:
-    """The reply to a request. The client sends a command and bytes in hexadecimal; here the words are sent as they are."""
+    """The reply to a request."""
     line = " ".join(str(w) for w in words)
     try:
-        reply = " ".join(server._request(line, b"")).rstrip(" ")
+        reply = server.ask(line)
     except ServerDied as died:
         raise AssertionError(f"{words[0]}: {died.kind}: {died.detail}") from None  # without the request, which can be long
     assert reply != "protocol", line

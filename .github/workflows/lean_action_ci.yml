@@ -156,7 +156,7 @@ jobs:
       # or `GITHUB_ACTIONS` is set, Hypothesis takes its own profile, which ignores the seed.
       - name: Random texts, the fixed ones and the corpus
         working-directory: json_lib_fuzz
-        run: env -u CI -u GITHUB_ACTIONS uv run --locked --project ../json_lib_fuzz pytest --examples 300 --hypothesis-seed=0
+        run: env -u CI -u GITHUB_ACTIONS uv run --locked pytest --examples 1000 --hypothesis-seed=0
 
   # What is proved: `lake comparator` checks that the packages prove exactly the statements of `ChallengeSpec.lean`
   # and `ChallengeLib.lean`, with the permitted axioms only, and has all the kernels that come with Lean check the proofs
