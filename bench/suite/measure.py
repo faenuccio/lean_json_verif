@@ -229,8 +229,9 @@ def write(directory, environment, records):
     write_lines(directory / "results.jsonl.gz", [environment, *records])
 
 
-def merge(name, parts):
+def merge(name, parts, replace=False):
     """One run from several of the same programs, so that the machine can be left to others in between."""
+    target = new_results(name, replace)
     runs = [read_run(RESULTS / part) for part in parts]
     environment, records = dict(runs[0][0]), []
     environment |= {"run": name, "parts": parts, "numbers": {}, "missing": [], "disturbed": 0, "commands": []}
@@ -247,8 +248,8 @@ def merge(name, parts):
         environment["finished"] = other["finished"]
         records += found
     environment["complete"] = not environment["missing"]
-    write(RESULTS / name, environment, records)
-    return RESULTS / name
+    write(target, environment, records)
+    return target
 
 
 def run(arguments):
