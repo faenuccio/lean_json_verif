@@ -228,4 +228,323 @@ def number (a : @& ByteArray) (i e : USize) : JsonNumber :=
       else digits a i p * pow10 f.toNat + digits a (p + 1) q
     JsonNumber.make neg c (x - f.toNat)
 
+/-! ## Straight to a word or a float
+
+A typed reader needs the number only for a moment. So the compiled program makes no `JsonNumber` for it: where `number` stands in
+`inline`, only its three parts are computed. -/
+
+/-- The float nearest to the number from `i` to `e`: `(number a i e).toFloat`. -/
+def floatAt (a : @& ByteArray) (i e : USize) : Float :=
+  match inline (number a i e) with
+  | ⟨neg, c, x, _⟩ => JsonNumber.floatOf neg c x
+
+/-- Stands for "no word", see `wordOf`. -/
+abbrev noWord : UInt64 := 0x8000000000000000
+
+/-- The number `±c · 10^x` if it is an integer and its amount is below 2^63, a negative one as 64 bits with a sign; otherwise
+`noWord`, the 64 bits of -2^63. -/
+@[inline] def wordOf (neg : Bool) (c : Nat) (x : Int) : UInt64 :=
+  if x < 0 ∨ 18 < x then noWord
+  else
+    let k := c * pow10 x.toNat
+    if k ≤ 9223372036854775807 then if neg then -k.toUInt64 else k.toUInt64 else noWord
+
+/-- `wordOf` for the number from `i` to `e`. -/
+def wordAt (a : @& ByteArray) (i e : USize) : UInt64 :=
+  match inline (number a i e) with
+  | ⟨neg, c, x, _⟩ => wordOf neg c x
+
+/-- The digits from `i` to `e`, after `acc`; `noWord` if there is another character. -/
+def plainDigits (a : @& ByteArray) (i e : USize) (acc : UInt64) : UInt64 :=
+  if i < e then
+    if h : i < a.usize then
+      let b := a.uget i (lt_size h)
+      if isDigit b then plainDigits a (i + 1) e (acc * 10 + (b - 0x30).toUInt64) else noWord
+    else noWord
+  else acc
+termination_by a.size - i.toNat
+decreasing_by have := lt_size h; have := toNat_succ h; omega
+
+/-- `wordAt`, as it is compiled: most integers are at most 18 digits and nothing else, and need one pass. -/
+def wordAtFast (a : @& ByteArray) (i e : USize) : UInt64 :=
+  let neg := byteAt a i == 0x2D
+  let j := if neg then i + 1 else i
+  let w := if e - j ≤ 18 then plainDigits a j e 0 else noWord
+  if w = noWord then wordAt a i e else if neg then -w else w
+
+theorem usize_succ {i e : USize} (h : i < e) : (i + 1).toNat = i.toNat + 1 := by
+  have := USize.lt_iff_toNat_lt.1 h
+  have := e.toNat_lt_size
+  rw [USize.toNat_add, USize.toNat_one]
+  exact Nat.mod_eq_of_lt (by simp only [USize.size] at *; omega)
+
+theorem usize_pred {i j : USize} (h : i < j) : (j - 1).toNat = j.toNat - 1 := by
+  have := USize.lt_iff_toNat_lt.1 h
+  rw [USize.toNat_sub_of_le _ _ (USize.le_iff_toNat_le.2 (by rw [USize.toNat_one]; omega)), USize.toNat_one]
+
+/-- From `i` to `e` there are only digits. -/
+def OnlyDigits (a : ByteArray) (i e : USize) : Prop :=
+  ∀ k : USize, i.toNat ≤ k.toNat → k.toNat < e.toNat → k < a.usize ∧ isDigit (byteAt a k) = true
+
+theorem isDigit_le {b : UInt8} (h : isDigit b = true) : 48 ≤ b.toNat ∧ b.toNat ≤ 57 := by
+  simpa [isDigit, UInt8.le_iff_toNat_le] using h
+
+theorem plainDigits_spec {a : ByteArray} {e : USize} : ∀ {i : USize} {acc : UInt64}, plainDigits a i e acc ≠ noWord →
+    OnlyDigits a i e ∧ plainDigits a i e acc = digits64 a i e acc := by
+  intro i
+  induction hn : e.toNat - i.toNat generalizing i with
+  | zero =>
+    intro acc _
+    have h : ¬ i < e := by rw [USize.lt_iff_toNat_lt]; omega
+    refine ⟨fun k _ _ => by omega, ?_⟩
+    rw [plainDigits, digits64, ite_eq_right h]
+    simp [h]
+  | succ n ih =>
+    intro acc h0
+    have h : i < e := by rw [USize.lt_iff_toNat_lt]; omega
+    rw [plainDigits, ite_eq_left h] at h0 ⊢
+    split at h0
+    · next h1 =>
+      rw [dite_eq_left h1]
+      simp only at h0 ⊢
+      split at h0
+      · next h2 =>
+        have hb : byteAt a i = a.uget i (lt_size h1) := by rw [byteAt, dite_eq_left h1]
+        obtain ⟨h3, h4⟩ := ih (by rw [usize_succ h]; omega) h0
+        refine ⟨fun k hk hk' => ?_, ?_⟩
+        · by_cases hki : k = i
+          · subst hki; exact ⟨h1, hb ▸ h2⟩
+          · have : k.toNat ≠ i.toNat := fun h => hki (USize.toNat_inj.1 h)
+            exact h3 k (by rw [usize_succ h]; omega) hk'
+        · rw [ite_eq_left h2, h4, digits64.eq_1 a i, dite_eq_left h1, ite_eq_left h]
+          have : a.uget i (lt_size h1) ≠ 0x2E := by
+            intro e; rw [e] at h2; exact absurd h2 (by decide)
+          simp only [ite_eq_right this]
+      · exact absurd rfl h0
+    · exact absurd rfl h0
+
+theorem pointEnd_digits {a : ByteArray} {e : USize} : ∀ {i : USize}, OnlyDigits a i e → pointEnd a i e = e := by
+  intro i
+  induction hn : e.toNat - i.toNat generalizing i with
+  | zero =>
+    intro _
+    have h : ¬ i < e := by rw [USize.lt_iff_toNat_lt]; omega
+    rw [pointEnd]; simp [h]
+  | succ n ih =>
+    intro hd
+    have h : i < e := by rw [USize.lt_iff_toNat_lt]; omega
+    obtain ⟨h1, h2⟩ := hd i (Nat.le_refl _) (by omega)
+    rw [byteAt, dite_eq_left h1] at h2
+    rw [pointEnd, dite_eq_left h1, ite_eq_left h]
+    have : ¬ (a.uget i (lt_size h1) = 0x2E ∨ a.uget i (lt_size h1) = 0x65 ∨ a.uget i (lt_size h1) = 0x45) := by
+      rintro (e | e | e) <;> rw [e] at h2 <;> exact absurd h2 (by decide)
+    simp only [ite_eq_right this]
+    exact ih (by rw [usize_succ h]; omega) fun k hk => hd k (by rw [usize_succ h] at hk; omega)
+
+/-- One more digit at the end. -/
+theorem digits64_last {a : ByteArray} {j : USize} : ∀ {i : USize} {acc : UInt64}, i < j → OnlyDigits a i j →
+    digits64 a i j acc = digits64 a i (j - 1) acc * 10 + (byteAt a (j - 1) - 0x30).toUInt64 := by
+  intro i
+  induction hn : j.toNat - i.toNat generalizing i with
+  | zero => intro _ h; have := USize.lt_iff_toNat_lt.1 h; omega
+  | succ n ih =>
+    intro acc h hd
+    obtain ⟨h1, h2⟩ := hd i (Nat.le_refl _) (by omega)
+    have hb : byteAt a i = a.uget i (lt_size h1) := by rw [byteAt, dite_eq_left h1]
+    have hp : a.uget i (lt_size h1) ≠ 0x2E := by rw [← hb]; intro e; rw [e] at h2; exact absurd h2 (by decide)
+    have hj := usize_pred h
+    rw [digits64, dite_eq_left h1, ite_eq_left h]
+    simp only [ite_eq_right hp]
+    by_cases hl : i + 1 < j
+    · have hl' := USize.lt_iff_toNat_lt.1 hl
+      rw [usize_succ h] at hl'
+      rw [ih (by rw [usize_succ h]; omega) hl fun k hk => hd k (by rw [usize_succ h] at hk; omega), digits64.eq_1 a i (j - 1),
+        dite_eq_left h1, ite_eq_left (USize.lt_iff_toNat_lt.2 (by omega))]
+      simp only [ite_eq_right hp]
+    · have e : j - 1 = i := by
+        rw [USize.lt_iff_toNat_lt, usize_succ h] at hl
+        rw [← USize.toNat_inj]; omega
+      rw [digits64, digits64.eq_1 a i (j - 1), e, hb]
+      simp [hl]
+
+theorem digits64_lt {a : ByteArray} {i : USize} : ∀ (n : Nat) {j : USize}, j.toNat - i.toNat = n → n ≤ 18 → OnlyDigits a i j →
+    (digits64 a i j 0).toNat < 10 ^ n ∧ (i < j → (digits64 a i j 0).toNat =
+      (digits64 a i (j - 1) 0).toNat * 10 + ((byteAt a (j - 1)).toNat - 48)) := by
+  intro n
+  induction n with
+  | zero =>
+    intro j hn _ _
+    have h : ¬ i < j := by rw [USize.lt_iff_toNat_lt]; omega
+    rw [digits64]; simp [h]
+  | succ n ih =>
+    intro j hn hl hd
+    have h : i < j := by rw [USize.lt_iff_toNat_lt]; omega
+    have hj := usize_pred h
+    obtain ⟨h1, -⟩ := ih (j := j - 1) (by omega) (by omega) fun k hk hk' => hd k hk (by omega)
+    have h2 := isDigit_le (hd (j - 1) (by omega) (by omega)).2
+    have h3 : (byteAt a (j - 1) - 0x30).toNat = (byteAt a (j - 1)).toNat - 48 :=
+      UInt8.toNat_sub_of_le _ _ (UInt8.le_iff_toNat_le.2 h2.1)
+    have h4 : (10 : Nat) ^ (n + 1) ≤ 10 ^ 18 := Nat.pow_le_pow_right (by decide) hl
+    rw [Nat.pow_succ] at h4 ⊢
+    have key : (digits64 a i j 0).toNat = (digits64 a i (j - 1) 0).toNat * 10 + ((byteAt a (j - 1)).toNat - 48) := by
+      rw [digits64_last h hd, UInt64.toNat_add, UInt64.toNat_mul, UInt8.toNat_toUInt64, h3]
+      simp only [UInt64.reduceToNat]
+      omega
+    exact ⟨by omega, fun _ => key⟩
+
+/-- The zeros at the end of digits are a power of ten. -/
+theorem zerosStart_digits {a : ByteArray} {i : USize} : ∀ (n : Nat) {j : USize}, j.toNat - i.toNat = n → n ≤ 18 → OnlyDigits a i j →
+    (digits64 a i j 0).toNat = (digits64 a i (zerosStart a i j) 0).toNat * 10 ^ (j.toNat - (zerosStart a i j).toNat) ∧
+    (zerosStart a i j = i ∨ i < zerosStart a i j ∧ (zerosStart a i j).toNat ≤ j.toNat ∧
+      (digits64 a i (zerosStart a i j) 0).toNat % 10 ≠ 0) := by
+  intro n
+  induction n with
+  | zero =>
+    intro j hn _ _
+    have h : ¬ i < j := by rw [USize.lt_iff_toNat_lt]; omega
+    have e : zerosStart a i j = i := by rw [zerosStart, dite_eq_right h]
+    have h' : ∀ k, ¬ i < k → digits64 a i k 0 = 0 := fun _ h => by rw [digits64]; simp [h]
+    rw [e, h' j h, h' i (USize.lt_irrefl i)]
+    simp
+  | succ n ih =>
+    intro j hn hl hd
+    have h : i < j := by rw [USize.lt_iff_toNat_lt]; omega
+    have hj := usize_pred h
+    have h2 := (hd (j - 1) (by omega) (by omega)).2
+    have h3 := (digits64_lt _ hn hl hd).2 h
+    rw [zerosStart, dite_eq_left h]
+    simp only
+    split
+    · next hz =>
+      have hz : byteAt a (j - 1) = 0x30 := hz.resolve_right fun e => by rw [e] at h2; exact absurd h2 (by decide)
+      obtain ⟨h5, h6⟩ := ih (j := j - 1) (by omega) (by omega) fun k hk hk' => hd k hk (by omega)
+      have h4 : (zerosStart a i (j - 1)).toNat ≤ (j - 1).toNat := by
+        rcases h6 with h6 | h6
+        · rw [h6]; omega
+        · exact h6.2.1
+      refine ⟨?_, h6.imp_right fun h => ⟨h.1, by omega, h.2.2⟩⟩
+      rw [h3, hz, h5, show j.toNat - (zerosStart a i (j - 1)).toNat = (j - 1).toNat - (zerosStart a i (j - 1)).toNat + 1 by omega,
+        Nat.pow_succ, Nat.mul_assoc]
+      rfl
+    · next hz =>
+      refine ⟨by simp, .inr ⟨h, Nat.le_refl _, ?_⟩⟩
+      have h7 : (byteAt a (j - 1)).toNat ≠ 48 := fun e => hz (.inl (UInt8.toNat_inj.1 e))
+      have := isDigit_le h2
+      omega
+
+@[csimp] theorem wordAt_fast : @wordAt = @wordAtFast := by
+  funext a i e
+  unfold wordAtFast
+  generalize hg : (byteAt a i == 0x2D) = neg
+  generalize hj : (if neg then i + 1 else i) = j
+  simp only [hj]
+  by_cases hl : e - j ≤ 18
+  case neg => rw [ite_eq_right hl, ite_eq_left rfl]
+  rw [ite_eq_left hl]
+  split
+  · rfl
+  next hw =>
+  obtain ⟨hd, hv⟩ := plainDigits_spec hw
+  rw [hv]
+  have hn : e.toNat - j.toNat ≤ 18 := by
+    by_cases h : j ≤ e
+    · rwa [USize.le_iff_toNat_le, USize.toNat_sub_of_le _ _ h, toNat_18] at hl
+    · rw [USize.le_iff_toNat_le] at h; omega
+  obtain ⟨h2, h3⟩ := zerosStart_digits _ rfl hn hd
+  have h4 := (digits64_lt _ rfl hn hd).1
+  have h5 : (10 : Nat) ^ (e.toNat - j.toNat) ≤ 10 ^ 18 := Nat.pow_le_pow_right (by decide) hn
+  unfold wordAt number
+  simp only [hg, hj, pointEnd_digits hd, USize.lt_irrefl, and_false, ite_false, inline]
+  generalize zerosStart a j e = q at *
+  rcases h3 with rfl | ⟨h3, h6, h7⟩
+  · have e0 : digits64 a q e 0 = 0 := by
+      rw [← UInt64.toNat_inj, h2, digits64]; simp [USize.lt_irrefl]
+    rw [e0]
+    cases neg <;> simp [wordOf, JsonNumber.zero]
+  · have h3' := USize.lt_iff_toNat_lt.1 h3
+    have hq := USize.le_iff_toNat_le.2 h6
+    have hs : q - j ≤ 18 := by
+      rw [USize.le_iff_toNat_le, USize.toNat_sub_of_le _ _ (USize.le_of_lt h3), toNat_18]; omega
+    rw [ite_eq_right (fun h => by rw [h] at h3; exact USize.lt_irrefl _ h3), ite_eq_left hq, wholeNumber, digits, ite_eq_left hs,
+      JsonNumber.make, dite_eq_left h7, USize.toNat_sub_of_le _ _ hq]
+    simp only [wordOf]
+    rw [ite_eq_right (by omega), pow10_eq, show ((0 : Int) + (e.toNat - q.toNat : Nat)).toNat = e.toNat - q.toNat by omega, ← h2,
+      ite_eq_left (by omega), Nat.toUInt64, UInt64.ofNat_toNat]
+
+/-! What a word says about the number. -/
+
+theorem wordOf_spec {neg : Bool} {c : Nat} {x : Int} (h : wordOf neg c x ≠ noWord) :
+    0 ≤ x ∧ x ≤ 18 ∧ c * 10 ^ x.toNat ≤ 9223372036854775807 ∧
+      wordOf neg c x = if neg then -(c * 10 ^ x.toNat).toUInt64 else (c * 10 ^ x.toNat).toUInt64 := by
+  unfold wordOf at h ⊢
+  split at h
+  · exact absurd rfl h
+  · next hx =>
+    simp only [pow10_eq] at h ⊢
+    split at h
+    · next hk => exact ⟨by omega, by omega, hk, by rw [ite_eq_right hx, ite_eq_left hk]⟩
+    · exact absurd rfl h
+
+theorem toUInt64_small {k : Nat} (h : k ≤ 9223372036854775807) : k.toUInt64.toNat = k :=
+  UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt h (by decide))
+
+variable {n : JsonNumber}
+
+/-- A word below 2^63 is the number itself, which is not negative. -/
+theorem word_natural {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w < 0x8000000000000000) :
+    n.neg = false ∧ 0 ≤ n.exp ∧ n.exp ≤ 18 ∧ n.coeff * 10 ^ n.exp.toNat = w.toNat := by
+  subst hw
+  have h' := UInt64.lt_iff_toNat_lt.1 h
+  obtain ⟨h1, h2, h3, h4⟩ := wordOf_spec (neg := n.neg) (c := n.coeff) (x := n.exp) fun e => by rw [e] at h; exact absurd h (by decide)
+  rw [h4] at h' ⊢
+  cases hn : n.neg with
+  | false => exact ⟨rfl, h1, h2, (toUInt64_small h3).symm⟩
+  | true =>
+    have hc : 0 < n.coeff := by
+      rcases n.reduced with h | h
+      · omega
+      · rw [hn] at h; exact absurd h.1 (by decide)
+    have hk := Nat.mul_pos hc (Nat.pow_pos (n := n.exp.toNat) (by decide : 0 < 10))
+    simp only [hn, ite_true, UInt64.toNat_neg, toUInt64_small h3, UInt64.reduceToNat] at h'
+    rw [show UInt64.size = 18446744073709551616 from rfl] at h'
+    omega
+
+theorem toNat?_word {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w < 0x8000000000000000) :
+    n.toNatUpTo? none = .ok w.toNat := by
+  obtain ⟨h1, h2, _, h4⟩ := word_natural hw h
+  rw [JsonNumber.toNatUpTo?, ite_eq_right (by omega), h1]
+  simp [JsonNumber.limited, h4]
+
+theorem toUInt64?_word {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w < 0x8000000000000000) : n.toUInt64? = some w := by
+  obtain ⟨h1, h2, h3, h4⟩ := word_natural hw h
+  rw [JsonNumber.toUInt64?, JsonNumber.toNatOfBits?, ite_eq_right (by rw [h1]; simp; omega)]
+  simp only [pow10_eq, h4, belowPow2_iff]
+  rw [ite_eq_left (UInt64.toNat_lt _)]
+  simp
+
+/-- The same for all words but `noWord`, with the sign. -/
+theorem word_integer {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w ≠ noWord) :
+    0 ≤ n.exp ∧ n.exp ≤ 18 ∧ n.coeff * 10 ^ n.exp.toNat ≤ 9223372036854775807 ∧
+      w.toInt64 = if n.neg then -.ofNat (n.coeff * 10 ^ n.exp.toNat) else .ofNat (n.coeff * 10 ^ n.exp.toNat) := by
+  subst hw
+  obtain ⟨h1, h2, h3, h4⟩ := wordOf_spec h
+  exact ⟨h1, h2, h3, by rw [h4]; split <;> rfl⟩
+
+theorem toInt64?_word {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w ≠ noWord) : n.toInt64? = some w.toInt64 := by
+  obtain ⟨h1, h2, h3, h4⟩ := word_integer hw h
+  rw [h4, JsonNumber.toInt64?_fast, JsonNumber.toInt64Fast?, ite_eq_right (by omega)]
+  simp only [pow10_eq, belowPow2_iff, atMostPow2_iff]
+  split
+  · rw [ite_eq_left (by omega)]
+  · rw [ite_eq_left (by omega)]
+
+theorem toInt?_word {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w ≠ noWord) :
+    n.toIntUpTo? none = .ok w.toInt64.toInt := by
+  obtain ⟨h1, h2, h3, h4⟩ := word_integer hw h
+  rw [h4, JsonNumber.toIntUpTo?, ite_eq_right (by omega)]
+  simp only [JsonNumber.limited, JsonNumber.signed, pow10_eq]
+  split
+  · rw [Int64.toInt_neg_ofNat_of_le (by omega)]; simp [Int.neg_mul]
+  · rw [Int64.toInt_ofNat_of_lt (by omega)]; simp
+
 end JsonLib.Internal

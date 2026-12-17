@@ -378,6 +378,72 @@ the danger in untrusted input see `JsonNumber.toInt?`. -/
   | .ok x => .ok x.toFloat
   | .error e => .error e
 
+/-! The compiled program first asks for the number as a word, `Internal.wordAt`. Then it makes no `JsonNumber`, and no object for "no
+error". What is no small integer, and the errors, are left to a function of its own, so that the code for a field stays short. -/
+
+/-- The number as a word, or `noWord`. This is not tried if it has more than 19 characters, since it would mostly fail, and the number would be
+computed twice. -/
+def word (n : d.Node) : UInt64 :=
+  if n.code = kNumber ∧ n.endOf - n.start ≤ 19 then wordAt d.bytes n.start.toUSize n.endOf.toUSize else noWord
+
+@[noinline] def intSlow? (n : d.Node) : Except d.Error Int := n.int?
+@[noinline] def natSlow? (n : d.Node) : Except d.Error Nat := n.nat?
+
+/-- `int?`, as it is compiled. -/
+@[inline] def intFast? (n : d.Node) : Except d.Error Int :=
+  let w := if d.options.maxZeros.isNone then n.word else noWord
+  if w = noWord then n.intSlow? else .ok w.toInt64.toInt
+
+/-- `nat?`, as it is compiled. -/
+@[inline] def natFast? (n : d.Node) : Except d.Error Nat :=
+  let w := if d.options.maxZeros.isNone then n.word else noWord
+  if w < 0x8000000000000000 then .ok w.toNat else n.natSlow?
+
+/-- `float?`, as it is compiled. -/
+@[inline] def floatFast? (n : d.Node) : Except d.Error Float :=
+  if n.code = kNumber then .ok (floatAt d.bytes n.start.toUSize n.endOf.toUSize) else n.wrongType "number"
+
+/-- A word is that of the number at the node. -/
+theorem word_eq {n : d.Node} (h : n.word ≠ noWord) :
+    ∃ x, n.num? = .ok x ∧ wordOf x.neg x.coeff x.exp = n.word := by
+  unfold word at h ⊢
+  split at h
+  · next hk => exact ⟨_, ite_eq_left hk.1, (ite_eq_left hk).symm⟩
+  · exact absurd rfl h
+
+@[csimp] theorem int?_fast : @int? = @intFast? := by
+  funext d n
+  unfold intFast? intSlow?
+  cases hz : d.options.maxZeros with
+  | some z => rfl
+  | none =>
+    simp only [Option.isNone_none, ite_true]
+    split
+    · rfl
+    · next h =>
+      obtain ⟨x, h1, h2⟩ := word_eq h
+      simp only [int?, h1, hz, toInt?_word h2 h]
+
+@[csimp] theorem nat?_fast : @nat? = @natFast? := by
+  funext d n
+  unfold natFast? natSlow?
+  cases hz : d.options.maxZeros with
+  | some z => rfl
+  | none =>
+    simp only [Option.isNone_none, ite_true]
+    split
+    · next h =>
+      obtain ⟨x, h1, h2⟩ := word_eq (n := n) fun e => by rw [e] at h; exact absurd h (by decide)
+      simp only [nat?, h1, hz, toNat?_word h2 h]
+    · rfl
+
+@[csimp] theorem float?_fast : @float? = @floatFast? := by
+  funext d n
+  unfold float? floatFast? num?
+  by_cases h : n.code = kNumber
+  · simp only [ite_eq_left h]; rfl
+  · simp only [ite_eq_right h]; rfl
+
 /-! ## Arrays -/
 
 /-- Go through the values from entry `p` on, which have `left` entries. -/

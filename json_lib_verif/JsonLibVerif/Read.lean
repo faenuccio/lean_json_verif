@@ -126,11 +126,7 @@ instance {b : Nat} : FromJsonSpecBelow b Nat where
 theorem read_int64 {d : Doc} {n : d.Node} : FromJson.read (α := Int64) n =
     match n.num? with
     | .ok y => match y.toInt64? with | some x => .ok x | none => n.fail (.outOfRange "Int64")
-    | .error e => .error e := by
-  simp only [FromJson.read, bind, Except.bind]
-  cases n.num? with
-  | error e => rfl
-  | ok y => simp only; cases y.toInt64? <;> rfl
+    | .error e => .error e := rfl
 
 theorem read_int64_ok {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {u : Int64} :
     FromJson.read n = .ok u ↔ ∃ x, c = .number x ∧ x.toRat = u.toInt := by
