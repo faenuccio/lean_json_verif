@@ -47,7 +47,9 @@ instance : ToJson Int where
 instance : ToJson Nat where
   toJson n := .num (.ofNat n)
   append n out := Internal.pushNat out n
-instance : ToJson UInt64 := ⟨fun n => toJson n.toNat, fun n => ToJson.append n.toNat, fun _ => ToJson.append_eq _⟩
+instance : ToJson UInt64 where
+  toJson n := .num (.ofNat n.toNat)
+  append n out := Internal.pushUInt64 out n
 instance : ToJson Int64 where
   toJson n := .num (.ofInt64 n)
   append n out := Internal.pushInt64 out n

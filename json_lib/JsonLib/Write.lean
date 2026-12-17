@@ -66,6 +66,13 @@ theorem Internal.plain_space {l : Layout} (h : (l matches .compact) = true) : l.
   | compact => exact ⟨fun _ => ⟨rfl, rfl, rfl⟩, rfl⟩
   | indent w => simp at h
 
+/-- Core has no instance. -/
+theorem Internal.lawfulIO : LawfulMonad IO :=
+  .mk' _ (id_map := fun x => funext fun s => by show EST.bind _ _ s = _; unfold EST.bind; cases x s <;> rfl)
+    (pure_bind := fun _ _ => rfl)
+    (bind_assoc := fun x _ _ => funext fun s => by
+      show EST.bind (EST.bind _ _) _ s = EST.bind _ _ s; simp only [EST.bind]; cases x s <;> rfl)
+
 namespace Json
 
 /-- The text of a tree. -/
@@ -101,12 +108,6 @@ def writeToFast (h : IO.FS.Stream) (j : @& Json) (o : WriteOptions := {}) : IO U
   let flush (out : String) : IO String :=
     if 65536 < out.utf8ByteSize then do h.putStr out; return "" else return out
   h.putStr (← Internal.writeValueFast flush o.layout.space (o.layout matches .compact) o.asciiOnly j "")
-/-- Core has no instance. -/
-theorem Internal.lawfulIO : LawfulMonad IO :=
-  .mk' _ (id_map := fun x => funext fun s => by show EST.bind _ _ s = _; unfold EST.bind; cases x s <;> rfl)
-    (pure_bind := fun _ _ => rfl)
-    (bind_assoc := fun x _ _ => funext fun s => by
-      show EST.bind (EST.bind _ _) _ s = EST.bind _ _ s; simp only [EST.bind]; cases x s <;> rfl)
 
 @[csimp] theorem writeTo_fast : @writeTo = @writeToFast := by
   have := Internal.lawfulIO

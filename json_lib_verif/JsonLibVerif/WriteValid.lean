@@ -178,6 +178,9 @@ end
 
 /-! ## The functions of the library -/
 
+/-- The laws of a monad hold for `IO`. -/
+theorem io_lawful : LawfulMonad IO := Internal.lawfulIO
+
 theorem Layout.space_ok (l : Layout) : l.space.Ok := by
   have nil : Ws "".toList := by intro c h; simp at h
   cases l with
@@ -246,7 +249,7 @@ theorem writeBytes_conforms (o : WriteOptions) :
 /-- **`writeTo` writes the text of `write`**, in pieces, in order, and nothing else. -/
 theorem writeTo_eq (h : IO.FS.Stream) (j : Json) (o : WriteOptions) :
     ∃ ps : List String, ps.flatMap String.toList = (j.write o).toList ∧ j.writeTo h o = ps.forM h.putStr := by
-  have := Internal.lawfulIO
+  have := io_lawful
   obtain ⟨ps, s, _, e, h'⟩ := writeValue_yields (m := IO) (put := h.putStr) (silent := False) (sp := o.layout.space)
     (ascii := o.asciiOnly) (flush := fun out => if 65536 < out.utf8ByteSize then do h.putStr out; return "" else return out)
     (fun s => by
