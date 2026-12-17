@@ -1,5 +1,7 @@
 # Memory: memory-2026-12-17
 
+**Remark.** The new library was built from commit 64c42d4ef4, a state of the branch of pull request 28. For commit 2bf5f23 of the branch master, the compiler gives the same C code for every part of the library that runs here, and for the driver: only `Deriving.c` differs, which runs while a program is compiled. So this can be repeated with `steps.toml` as it is.
+
 Bytes for each byte of the text: **peak / kept / allocated**, at the largest of the sizes 1, 4, 16 MB, beyond what was there before the operation.
 
 A process of its own does each operation once and keeps the result. Before, it does the same on a small text, so that the

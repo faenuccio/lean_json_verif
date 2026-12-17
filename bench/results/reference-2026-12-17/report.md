@@ -2,6 +2,8 @@
 
 Started 2026-12-17T00:44:12+01:00, finished 2026-12-17T01:22:41+01:00. Suite at commit `72f132dc16aa77fd`.
 
+**Remark.** The new library was built from commit 64c42d4ef4, a state of the branch of pull request 28. For commit 2bf5f23 of the branch master, the compiler gives the same C code for every part of the library that runs here, and for the driver: only `Deriving.c` differs, which runs while a program is compiled. So this can be repeated with `steps.toml` as it is.
+
 * 12th Gen Intel(R) Core(TM) i7-12700, 32.6 GB, Debian GNU/Linux 13 (trixie), Linux 6.12.118+deb13-amd64; processor 2.
 * Governor powersave; turbo on; base frequency 2100 MHz, highest 4800 MHz.
 * 3 processes for each result, 5 samples in each, of at least 5 ms; limits 4 GB and 30 s. The suite itself used at most 515 MB.
