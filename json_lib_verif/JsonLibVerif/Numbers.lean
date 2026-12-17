@@ -37,8 +37,8 @@ theorem Says.number {x : Decimal} (h : n.Says (.number x)) :
   have h1 := (numAt_prefix hl (i := 1) (by simp)).2
   simp only [Nat.add_zero, List.getElem_cons_succ, List.getElem_cons_zero] at h0 h1
   refine ⟨_, (ite_eq_left (show n.code = kNumber from hc) : n.num? = _), ?_⟩
-  have e : n.start = pos A := by rw [Node.start, h0]; omega
-  have e' : n.second = pos (A ++ t) := h1
+  have e : n.start = pos A := by rw [n.start_eq, h0]; omega
+  have e' : n.endOf = pos (A ++ t) := (Node.endOf_eq (n.code_eq.symm.trans hc)).trans h1
   rw [e, e']
   exact number_eq d.small hT hx
 

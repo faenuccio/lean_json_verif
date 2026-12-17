@@ -31,15 +31,15 @@ variable {d : Doc}
 /-- The members so far and the map of `noteMember` after the same names `ks`. -/
 structure Distinct.Agrees (ms : Distinct d) (at_ : Std.TreeMap String Nat) (ks : List String) : Prop where
   places : ∀ (k : String) (i : Nat), ms.places[k]? = some i ↔ ∃ m, ms.list[i]? = some (k, m)
-  entries : ∀ (k : String) (m : d.Node), at_[k]? = some m.entry ↔ (k, m) ∈ ms.list
-  nonzero : ∀ m ∈ ms.list, m.2.entry ≠ 0
+  entries : ∀ (k : String) (m : d.Node), at_[k]? = some m.slot ↔ (k, m) ∈ ms.list
+  nonzero : ∀ m ∈ ms.list, m.2.slot ≠ 0
   names : ms.list.toList.map (·.1) = ks.eraseDups
 
 theorem Distinct.Agrees.empty : Distinct.Agrees ({} : Distinct d) {} [] := ⟨by simp, by simp, by simp, rfl⟩
 
 /-- One member: both fail with the same error, or both take it. -/
 theorem Distinct.Agrees.put {ms : Distinct d} {at_ : Std.TreeMap String Nat} {ks : List String} (h : ms.Agrees at_ ks) (k v : d.Node)
-    (hv : v.entry ≠ 0) : (∃ e, ms.put k v = .error e ∧ noteMember at_ k v = .error e) ∨
+    (hv : v.slot ≠ 0) : (∃ e, ms.put k v = .error e ∧ noteMember at_ k v = .error e) ∨
       ∃ s ms' at', k.str? = .ok s ∧ ms.put k v = .ok ms' ∧ noteMember at_ k v = .ok at' ∧ ms'.Agrees at' (ks ++ [s]) := by
   obtain ⟨places, list⟩ := ms
   obtain ⟨h1, h2, h0, h3⟩ := h
@@ -58,7 +58,7 @@ theorem Distinct.Agrees.put {ms : Distinct d} {at_ : Std.TreeMap String Nat} {ks
         cases ha : at_[s]? with
         | none => rfl
         | some p => exact absurd ⟨_, (h2 s (Internal.node d p)).1 ha⟩ hno
-      refine .inr ⟨s, _, at_.insert s v.entry, rfl, by simp only [Distinct.put, hs, hp]; rfl, ?_,
+      refine .inr ⟨s, _, at_.insert s v.slot, rfl, by simp only [Distinct.put, hs, hp]; rfl, ?_,
         ⟨fun k' i => ?_, fun k' m => ?_, fun m hm => ?_, ?_⟩⟩
       · simp only [noteMember, hs]
         rw [Std.TreeMap.getD_eq_getD_getElem?, ha, Option.getD_none, Doc.Node.choose, ite_eq_left rfl]
@@ -91,7 +91,7 @@ theorem Distinct.Agrees.put {ms : Distinct d} {at_ : Std.TreeMap String Nat} {ks
     | some i =>
       obtain ⟨m, hm⟩ := (h1 s i).1 hp
       obtain ⟨hi, hm'⟩ := Array.getElem?_eq_some_iff.1 hm
-      have hold : (if h : i < list.size then list[i].2.entry else 0) = at_.getD s 0 := by
+      have hold : (if h : i < list.size then list[i].2.slot else 0) = at_.getD s 0 := by
         rw [dite_eq_left hi, hm', Std.TreeMap.getD_eq_getD_getElem?, (h2 s m).2 (Array.mem_of_getElem? hm)]; rfl
       cases hc : k.choose (at_.getD s 0) v with
       | error e => exact .inl ⟨e, by simp only [Distinct.put, hs, hp, hold, hc], by simp only [noteMember, hs, hc]⟩
@@ -147,7 +147,7 @@ theorem Distinct.Agrees.put {ms : Distinct d} {at_ : Std.TreeMap String Nat} {ks
 
 /-- All members: both fail with the same error, or both take them. -/
 theorem Distinct.Agrees.fold : ∀ {ns : List (d.Node × d.Node)} {ms : Distinct d} {at_ : Std.TreeMap String Nat} {ks : List String},
-    ms.Agrees at_ ks → (∀ m ∈ ns, m.2.entry ≠ 0) →
+    ms.Agrees at_ ks → (∀ m ∈ ns, m.2.slot ≠ 0) →
     (∃ e, ns.foldlM (fun x m => Distinct.put x m.1 m.2) ms = .error e ∧ ns.foldlM (fun x m => noteMember x m.1 m.2) at_ = .error e) ∨
       ∃ ms' at' ss, ns.map (fun m => m.1.str?) = ss.map .ok ∧ ns.foldlM (fun x m => Distinct.put x m.1 m.2) ms = .ok ms' ∧
         ns.foldlM (fun x m => noteMember x m.1 m.2) at_ = .ok at' ∧ ms'.Agrees at' (ks ++ ss)
@@ -177,7 +177,7 @@ theorem Says.members?_agrees (h : n.Says c) :
     obtain ⟨ns, h1, h2, h3⟩ := h.foldMembers
     unfold Node.members?
     rw [h3, h3]
-    have hn : ∀ m ∈ ns, m.2.entry ≠ 0 := fun m hm => by
+    have hn : ∀ m ∈ ns, m.2.slot ≠ 0 := fun m hm => by
       obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hm
       exact (h2 i hi (by omega)).2.2
     rcases Distinct.Agrees.empty.fold hn with ⟨e, h4, h5⟩ | ⟨ms, at_, ks, h6, h4, h5, h⟩
@@ -267,11 +267,11 @@ end Internal
 /-- **`for x in n` is a loop over the elements of `n`.** -/
 theorem Doc.Node.forIn_eq {d : Doc} {β : Type} (n : d.Node) (x : β) (f : d.Node → β → Except d.Error (ForInStep β)) :
     forIn n x f = (n.elems? >>= fun ns => forIn ns x f) := by
-  show (if n.code = kArray then resultOf (foldFrom d.index (fun x p => stepOf (f (Internal.node d p) x)) (n.entry + 2) n.second x)
+  show (if n.code = kArray then resultOf (foldFrom d.packed (fun x p => stepOf (f (Internal.node d p) x)) (n.slot + 1) n.inside x)
     else n.wrongType "array") = _
   rw [elems?_starts]
   split
-  · rw [foldFrom_starts _ (Nat.le_refl _)]
+  · rw [inside_eq, foldFrom_starts _ (Nat.le_refl _)]
     show _ = forIn (List.toArray _) x f
     rw [List.forIn_toArray, ← resultOf_foldlM, List.foldlM_map]
   · rfl

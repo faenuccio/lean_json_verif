@@ -114,7 +114,7 @@ theorem scalar_balanced {p k : Nat} {j : Json} (e : scalar d p k = .ok j) : j.Ba
       · cases e; rw [Json.Balanced]; trivial
       · cases e
   · split at e
-    · obtain ⟨n, h⟩ := numberJson_num d.bytes (Internal.node d p).start.toUSize (Internal.node d p).second.toUSize
+    · obtain ⟨n, h⟩ := numberJson_num d.bytes (Internal.node d p).start.toUSize (Internal.node d p).endOf.toUSize
       rw [h] at e
       cases e; rw [Json.Balanced]; trivial
     · split at e
@@ -160,14 +160,14 @@ private theorem valueStep_balanced {p q : Nat} (hle : p ≤ q) (H : ∀ p', p < 
   unfold valueStep at e
   simp only at e
   split at e
-  · exact H (q + 2) (by omega) _ (rest := .cons isObject entry stop names values rest) rfl (fun _ => rfl) (by simp)
+  · exact H (q + 1) (by omega) _ (rest := .cons isObject entry stop names values rest) rfl (fun _ => rfl) (by simp)
       ⟨h1, h2, h3⟩ e
   · split at e
     · next v hv =>
-      exact H (q + 2) (by omega) _ rfl (fun h => by rw [h1 h, Array.size_push]) (push_balanced h2 (scalar_balanced hv)) h3 e
+      exact H (q + 1) (by omega) _ rfl (fun h => by rw [h1 h, Array.size_push]) (push_balanced h2 (scalar_balanced hv)) h3 e
     · cases e
 
-private theorem good : ∀ (n p : Nat), d.index.size - p ≤ n → ∀ m, Good d p m := by
+private theorem good : ∀ (n p : Nat), d.packed.size - p ≤ n → ∀ m, Good d p m := by
   intro n
   induction n with
   | zero | succ n ih => ?_
@@ -177,7 +177,7 @@ private theorem good : ∀ (n p : Nat), d.index.size - p ≤ n → ∀ m, Good d
     | _ m ihm =>
       intro isObject entry stop names values rest strings shared j hm h1 h2 h3 e
       subst hm
-      by_cases hp : p < stop ∧ p < d.index.size
+      by_cases hp : p < stop ∧ p < d.packed.size
       · first
         | omega
         | have H : ∀ p', p < p' → ∀ m, Good d p' m := fun p' h => ih p' (by omega)

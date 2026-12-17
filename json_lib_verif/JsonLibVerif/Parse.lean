@@ -21,7 +21,7 @@ open JsonSpec
 
 theorem index_isSome {a : ByteArray} (ha : a.size < USize.size) :
     (index a).isSome = true ↔ IsJsonBytes a.data.toList := by
-  rw [index_eq ha]
+  rw [← Option.isSome_map (f := unpack), index_eq ha]
   constructor
   · intro h
     cases e : run a 0 .init with
@@ -31,17 +31,24 @@ theorem index_isSome {a : ByteArray} (ha : a.size < USize.size) :
     obtain ⟨t, e⟩ := run_complete hT h
     rw [e]; rfl
 
+/-- Where the machine gives an error, the text is not JSON. -/
+theorem not_isJsonBytes {a : ByteArray} (ha : a.size < USize.size) {e : Nat × Kind} (h : run a 0 .init = .error e) :
+    ¬ IsJsonBytes a.data.toList := by
+  rw [← index_isSome ha, ← Option.isSome_map (f := unpack), index_eq ha, h]
+  simp [Except.toOption]
+
 theorem index_describes {a : ByteArray} (ha : a.size < USize.size) {t : Array Nat} (h : index a = some t) :
-    ∃ T c, utf8String T = a.data.toList ∧ JsonText T c ∧ Entry T 0 t.toList c := by
-  rw [index_eq ha] at h
+    ∃ T c, utf8String T = a.data.toList ∧ JsonText T c ∧ Entry T 0 (unpack t).toList c := by
+  have h' := index_eq ha
+  rw [h] at h'
   cases e : run a 0 .init with
-  | ok t' => rw [e] at h; cases h; exact run_sound e
-  | error => rw [e] at h; cases h
+  | ok t' => rw [e] at h'; cases h'; exact run_sound e
+  | error => rw [e] at h'; cases h'
 
 /-- The index describes the content that the specification gives to the text. -/
 theorem index_entry {a : ByteArray} (ha : a.size < USize.size) {t : Array Nat} (h : index a = some t)
     {T : List Char} {c : Content} (hT : utf8String T = a.data.toList) (hc : JsonText T c) :
-    Entry T 0 t.toList c := by
+    Entry T 0 (unpack t).toList c := by
   obtain ⟨T', c', hT', hc', he⟩ := index_describes ha h
   cases utf8String_inj.1 (hT.trans hT'.symm)
   cases hc.unique hc'

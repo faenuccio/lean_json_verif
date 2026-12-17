@@ -147,7 +147,7 @@ def mkObject (d : Doc) (entry stop : Nat) (guess : Names) (ks : Array String) (v
       | some names => .ok (.obj names vs)
       | none => .ok .null                                         -- does not occur
     | _ =>
-      let p := (repeatedName? d.bytes d.replaces d.index (entry + 2) stop {}).getD entry
+      let p := (repeatedName? d.bytes d.replaces d.packed (entry + 1) stop {}).getD entry
       let k : d.Node := Internal.node d p
       k.fail (.repeatedName (k.str?.toOption.getD ""))
 
@@ -192,7 +192,7 @@ def shortNumber (a : @& ByteArray) (i e : USize) : Json :=
     else match string? d.bytes d.replaces (n.start + 1).toUSize n.second with
     | some s => .ok (.str s)
     | none => n.fail .loneSurrogate
-  else if k = kNumber then .ok (numberJson d.bytes n.start.toUSize n.second.toUSize)
+  else if k = kNumber then .ok (numberJson d.bytes n.start.toUSize n.endOf.toUSize)
   else if k = kNull then .ok .null
   else .ok (if k = kTrue then jsonTrue else jsonFalse)
 
@@ -204,7 +204,7 @@ structure Cache where
   names : Array Names
 
 def Cache.new (d : Doc) : Cache :=
-  if d.index.size < 128 then ⟨#[], #[]⟩ else ⟨Array.replicate 256 "", Array.replicate 16 default⟩
+  if d.packed.size < 64 then ⟨#[], #[]⟩ else ⟨Array.replicate 256 "", Array.replicate 16 default⟩
 
 /-- A place for the name of `n` bytes at `i`. -/
 @[inline] def Cache.slot (a : @& ByteArray) (i : USize) (n : USize) : Nat :=
@@ -215,25 +215,25 @@ def Cache.new (d : Doc) : Cache :=
 two parts of a `Cache`. -/
 def buildFrom (d : Doc) (p : Nat) (isObject : Bool) (entry stop : Nat) (names : Array String)
     (values : Array Json) (rest : Frames) (strings : Array String) (shared : Array Names) : Except d.Error Json :=
-  if _ : p < stop ∧ p < d.index.size then
+  if _ : p < stop ∧ p < d.packed.size then
     -- `q` is the entry of the value
     let value (q : Nat) (_ : p ≤ q) (names : Array String) (strings : Array String) : Except d.Error Json :=
-      let k := numAt d.index q % 8
+      let k := kindAt d.packed q
       if k = kArray ∨ k = kObject then
-        let stop' := numAt d.index (q + 1)
-        buildFrom d (q + 2) (k == kObject) q stop' #[] #[]
+        let stop' := stopAt d.packed q
+        buildFrom d (q + 1) (k == kObject) q stop' #[] #[]
           (.cons isObject entry stop names values rest) strings shared
       else match scalar d q k with
-        | .ok v => buildFrom d (q + 2) isObject entry stop names (values.push v) rest strings shared
+        | .ok v => buildFrom d (q + 1) isObject entry stop names (values.push v) rest strings shared
         | .error e => .error e
     if isObject then
-      let i := (numAt d.index p / 8 + 1).toUSize
-      let v := numAt d.index (p + 1)
+      let i := (startAt d.packed p + 1).toUSize
+      let v := stringAt d.packed p
       let slot := Cache.slot d.bytes i ((v / 2 - 1).toUSize - i)
       let old := strings.getD slot ""
-      if stringIs d.bytes d.replaces i v old then value (p + 2) (by omega) (names.push old) strings
+      if stringIs d.bytes d.replaces i v old then value (p + 1) (by omega) (names.push old) strings
       else match string? d.bytes d.replaces i v with
-        | some name => value (p + 2) (by omega) (names.push name) (strings.setIfInBounds slot name)
+        | some name => value (p + 1) (by omega) (names.push name) (strings.setIfInBounds slot name)
         | none => .error ⟨Internal.node d p, .loneSurrogate⟩
     else value p (Nat.le_refl p) names strings
   else
@@ -252,7 +252,7 @@ def buildFrom (d : Doc) (p : Nat) (isObject : Bool) (entry stop : Nat) (names : 
       match rest with
       | .nil => .ok (.arr values)
       | .cons o e s ks vs r => buildFrom d p o e s ks (vs.push (.arr values)) r strings shared
-termination_by (d.index.size - p, rest.length)
+termination_by (d.packed.size - p, rest.length)
 decreasing_by
   all_goals simp_wf
   all_goals first
@@ -267,8 +267,8 @@ def Doc.Node.toJson {d : Doc} (n : d.Node) : Except d.Error Json :=
   let k := n.code
   if k = kArray ∨ k = kObject then
     let c := Cache.new d
-    buildFrom d (n.entry + 2) (k == kObject) n.entry n.second #[] #[] .nil c.strings c.names
-  else scalar d n.entry k
+    buildFrom d (n.slot + 1) (k == kObject) n.slot n.stopSlot #[] #[] .nil c.strings c.names
+  else scalar d n.slot k
 
 namespace Json
 
@@ -288,7 +288,7 @@ def parseBytes (input : ByteArray) (o : ReadOptions := {}) : Except ParseError J
     match d.root.toJson with
     | .ok j => .ok j
     | .error _ =>
-      match Internal.refused? d.bytes (treeOptions o) d.index 0 none with
+      match Internal.refused? d.bytes (treeOptions o) d.packed 0 none with
       | some (i, k) => .error ⟨Internal.position d.bytes d.offset i, k⟩
       | none => .error ⟨⟨0, 1, 1⟩, .unexpected .value none⟩       -- does not occur
 

@@ -32,7 +32,7 @@ has. -/
       match places[s]? with
       | none => let i := list.size; .ok ⟨places.insert s i, list.push (s, v)⟩
       | some i =>
-        match k.choose (if h : i < list.size then list[i].2.entry else 0) v with
+        match k.choose (if h : i < list.size then list[i].2.slot else 0) v with
         | .ok p => .ok ⟨places, list.setIfInBounds i (s, Internal.node d p)⟩
         | .error e => .error e
 
@@ -66,7 +66,7 @@ of an object write `for (name, x) in ← n.members? do`. -/
 @[always_inline] instance : ForIn (Except d.Error) d.Node d.Node where
   forIn n x f :=
     if n.code = Internal.kArray then
-      Internal.resultOf (foldFrom d.index (fun x p => Internal.stepOf (f (Internal.node d p) x)) (n.entry + 2) n.second x)
+      Internal.resultOf (foldFrom d.packed (fun x p => Internal.stepOf (f (Internal.node d p) x)) (n.slot + 1) n.inside x)
     else n.wrongType "array"
 
 end Doc.Node

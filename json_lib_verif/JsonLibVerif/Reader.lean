@@ -66,13 +66,9 @@ theorem tooLong?_le {o : ReadOptions} {m n : Nat} (h : m ≤ n) (hn : Reading.to
     · exact ite_eq_right (by omega)
   · rfl
 
-/-- `parseFrom` by the machine alone. -/
-theorem parseFrom_run {a : ByteArray} {o : ReadOptions} {offset : Nat} (h : Fits o a) : Doc.parseFrom a o offset =
-    match hr : run a 0 .init with
-    | .error (i, k) => .error ⟨position a offset i, convertKind a i k⟩
-    | .ok t => match objection? a o t with
-      | some (i, k) => .error ⟨position a offset i, k⟩
-      | none => .ok ⟨a, t, o, offset, 0, h.1, .inr hr⟩ := by
+/-- The error that the machine finds is that of `parseFrom`. -/
+theorem parseFrom_error {a : ByteArray} {o : ReadOptions} {offset : Nat} (h : Fits o a) {i : Nat} {k : Kind}
+    (hr : run a 0 .init = .error (i, k)) : Doc.parseFrom a o offset = .error ⟨position a offset i, convertKind a i k⟩ := by
   have go : Doc.parseFrom a o offset = Doc.parseFrom.go a o offset := by
     have := h.2
     unfold Reading.tooLong? at this
@@ -86,25 +82,14 @@ theorem parseFrom_run {a : ByteArray} {o : ReadOptions} {offset : Nat} (h : Fits
       · next h => exact ite_eq_right h
     · rfl
   rw [go, Doc.parseFrom.go, dite_eq_left h.1]
-  have hi := index_eq h.1
   split
   · next hn =>
-    obtain ⟨j, k, hr, hj⟩ := parseError_eq h.1 hn offset
+    obtain ⟨j, k, hr', hj⟩ := parseError_eq h.1 hn offset
     rw [hj]
-    split
-    · next e => rw [hr] at e; cases e; rfl
-    · next e => rw [hr] at e; cases e
+    rw [hr] at hr'; cases hr'; rfl
   · next t ht =>
-    rw [index_complete ht] at hi
-    split
-    · next i k e =>
-      split
-      · next e' => rw [e'] at hi; cases hi
-      · next t' e' => rw [e'] at hi; cases hi; simp only [e]
-    · next e =>
-      split
-      · next e' => rw [e'] at hi; cases hi
-      · next t' e' => rw [e'] at hi; cases hi; simp only [e]
+    have hi := index_eq h.1
+    rw [index_complete ht, hr] at hi; cases hi
 
 theorem parseFrom_fits {a : ByteArray} {o : ReadOptions} {offset : Nat} {d : Doc} (h : Doc.parseFrom a o offset = .ok d) :
     Fits o a := by
@@ -119,44 +104,6 @@ theorem parseFrom_fits {a : ByteArray} {o : ReadOptions} {offset : Nat} {d : Doc
     · rfl
 
 namespace Reading
-
-theorem finish_eq {r : Reading} (h : tooLong? r.options r.bytes.size = none) :
-    r.finish = Doc.parseFrom r.bytes r.options r.offset := by
-  obtain ⟨bytes, s, o, offset, hr⟩ := r
-  by_cases hs : bytes.size < USize.size
-  · rw [parseFrom_run ⟨hs, h⟩]
-    have e := hr.finish
-    simp only [finish]
-    rw [dite_eq_left hs]
-    split
-    · next k hk =>
-      rw [hk] at e
-      split
-      · next e' => rw [e] at e'; cases e'; rfl
-      · next e' => rw [e] at e'; cases e'
-    · next t ht =>
-      rw [ht] at e
-      split
-      · next e' =>
-        split
-        · next hr => rw [e] at hr; cases hr
-        · next hr => rw [e] at hr; cases hr; simp only [e']
-      · next e' =>
-        split
-        · next hr => rw [e] at hr; cases hr
-        · next hr => rw [e] at hr; cases hr; simp only [e']
-  · simp only [finish, Doc.parseFrom]
-    rw [dite_eq_right hs]
-    have hg : Doc.parseFrom.go bytes o offset = .error ⟨⟨0, 1, 1⟩, .overLimit .bytes (USize.size - 1)⟩ := by
-      rw [Doc.parseFrom.go, dite_eq_right hs]
-    unfold tooLong? at h
-    split
-    · next m e =>
-      simp only [e] at h
-      by_cases hn : m < bytes.size
-      · rw [ite_eq_left hn] at h; cases h
-      · rw [ite_eq_right hn, hg]
-    · exact hg.symm
 
 theorem feed_ok {r r' : Reading} {p : ByteArray} (h : r.feed p = .ok r') : r'.bytes = r.bytes ++ p ∧
     r'.options = r.options ∧ r'.offset = r.offset ∧ tooLong? r'.options r'.bytes.size = none := by
@@ -183,10 +130,7 @@ theorem feed_error {r : Reading} {p : ByteArray} {e : ParseError} (h : r.feed p 
     have e := hr.run_append (piece := p) rest
     rw [hk] at e
     have hi : i < (bytes ++ p).size := by rw [ByteArray.size_append]; exact runPiece_error hk
-    rw [parseFrom_run hf]
-    split
-    · next e' => rw [e] at e'; cases e'; rw [position_append (Nat.le_of_lt hi), convertKind_append hi]
-    · next e' => rw [e] at e'; cases e'
+    rw [parseFrom_error hf e, position_append (Nat.le_of_lt hi), convertKind_append hi]
 
 /-- Feed the pieces, then finish. -/
 def read (r : Reading) (ps : List ByteArray) : Except ParseError Doc :=
@@ -203,8 +147,8 @@ theorem read_spec : ∀ {ps : List ByteArray} {r : Reading}, tooLong? r.options 
     ∀ d, r.read ps = .ok d → Fits r.options (r.bytes ++ join ps)
   | [], r, h => by
     rw [join, ByteArray.append_empty]
-    have e : r.read [] = r.finish := rfl
-    rw [e, finish_eq h]
+    have e : r.read [] = Doc.parseFrom r.bytes r.options r.offset := rfl
+    rw [e]
     exact ⟨fun _ => rfl, fun d hd => parseFrom_fits hd⟩
   | p :: ps, r, h => by
     rw [join, ← ByteArray.append_assoc, read_cons]

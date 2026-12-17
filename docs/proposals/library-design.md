@@ -1260,7 +1260,14 @@ State of the library, 2026-12-17. Names in §9.1 that stand for several theorems
 
 **Different**
 
-* *The index does not reserve 8 times the text* when the text is short (§2.3). Below 1 MiB it starts with 2 bytes for each byte of
+* *A document keeps one number for each entry, not two* (§2.3), so an index has at most 4 times the size of the text. The number holds the
+  first of the two and the length of the entry, for a container the number of entries in it; `JsonLib.Internal.Packed` describes it.
+  The machine and the proofs keep the two numbers: `Doc.index` gives them, and every accessor is proved to read what stands there.
+  An entry behind the first 256 GB of a text, a string of more than two million bytes, a number of more than four million, or a container
+  with more than four million entries needs a large natural number, which is slower and takes more memory.
+* *A reader that takes a text in pieces reads it twice* (§13.1). The machine finds the errors while the pieces arrive; at the end the fast
+  indexer reads the whole text and writes the index.
+* *The index does not reserve 8 times the text* when the text is short (§2.3). Below 1 MiB it starts with 1 byte for each byte of
   text and grows; above, the unused part of the reserve is never touched, so it takes no memory. An index that is small for its
   text is copied into an array of its size.
 * *Little is hidden* (§7.8). Only the constructor of `Doc.Node` is private. All definitions are public and exposed, those of

@@ -56,6 +56,9 @@ namespace JsonLib.Internal
   let k := x &&& 7
   if k = kArray ∨ k = kObject then restOf x else 1
 
+/-- The entry that follows the value at `p` and all that is in it. -/
+@[inline] def after (t : @& Array Nat) (p : Nat) : Nat := p + sizeAt t p
+
 /-- The array or object with the entry `p` ends, and has `rest` entries. -/
 @[inline] def setRest (t : Array Nat) (p rest : Nat) : Array Nat :=
   if h : p < t.size then let f := firstOf t[p]; t.set p (pack f rest) else t

@@ -295,44 +295,70 @@ theorem EntryAt.code {T : List Char} {t : Array Nat} {p : Nat} {c : Content} (h 
   simp only [Nat.add_zero, List.getElem_cons_zero] at *
   omega
 
-theorem after_eq {T : List Char} {t : Array Nat} {p : Nat} {es : List Nat} {c : Content} (h : Entry T p es c)
-    (hl : es <+: t.toList.drop p) : after t p = p + es.length := by
-  have hc := EntryAt.code ⟨es, hl, h⟩
-  have h1 := (numAt_prefix hl (i := 1) (by have := h.two_le; omega)).2
-  rw [after, hc]
-  cases c with
-  | array cs =>
-    obtain ⟨k, r, rfl, _⟩ := h.array_inv
-    simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
-    simp only [codeOf, true_or, ite_true, h1, List.length_cons]; omega
-  | object cs =>
-    obtain ⟨k, r, rfl, _⟩ := h.object_inv
-    simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
-    simp only [codeOf, or_true, ite_true, h1, List.length_cons]; omega
-  | bool b => rw [h.leaf (by cases b <;> decide) (by cases b <;> decide)]; cases b <;> rfl
-  | null => rw [h.leaf (by decide) (by decide)]; rfl
-  | number => rw [h.leaf (by simp [codeOf, kNumber, kArray]) (by simp [codeOf, kNumber, kObject])]; rfl
-  | string => rw [h.leaf (by simp [codeOf, kString, kArray]) (by simp [codeOf, kString, kObject])]; rfl
-
 theorem prefix_tail {l r s : List Nat} {p : Nat} (h : l ++ r <+: s.drop p) : r <+: s.drop (p + l.length) := by
   obtain ⟨u, h⟩ := h
   refine ⟨u, ?_⟩
   rw [← List.drop_drop, ← h, List.append_assoc, List.drop_left]
 
+theorem StringIn.kind {T : List Char} {t : Array Nat} {p : Nat} {us : List UInt16} (h : StringIn T t p us) :
+    numAt t p % 8 = kString := by
+  obtain ⟨A, x, B, _, _, e, _⟩ := h; rw [e]; simp only [kString]; omega
+
+/-- The two numbers of an array or object, as the accessors give them. -/
+theorem container_eq {t : Array Nat} {p k : Nat} {r : List Nat} {T : List Char} {c : Content}
+    (h : EntryAt T (unpack t) (2 * p) c) (hc : codeOf c = kArray ∨ codeOf c = kObject)
+    (hl : k :: (2 * p + 2 + r.length) :: r <+: (unpack t).toList.drop (2 * p)) :
+    2 * stopAt t p = 2 * p + 2 + r.length ∧ r.length = 2 * (restOf (entryAt t p) - 1) := by
+  have h1 := (numAt_prefix hl (i := 1) (by simp)).2
+  simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
+  have e := stopAt_eq (t := t) (p := p) (by rw [h.code]; exact hc) (by omega)
+  rw [h1] at e
+  refine ⟨e, ?_⟩
+  rw [stopAt] at e; omega
+
+/-- A value has as many entries as `sizeAt` says, each of two numbers. -/
+theorem sizeAt_eq {T : List Char} {t : Array Nat} {p : Nat} {es : List Nat} {c : Content} (h : Entry T (2 * p) es c)
+    (hl : es <+: (unpack t).toList.drop (2 * p)) : es.length = 2 * sizeAt t p := by
+  have he : EntryAt T (unpack t) (2 * p) c := ⟨es, hl, h⟩
+  have hk : entryAt t p &&& 7 = codeOf c := (kindAt_eq t p).trans he.code
+  simp only [sizeAt, hk]
+  have key : ∀ {k : Nat} {r : List Nat}, es = k :: (2 * p + 2 + r.length) :: r → (codeOf c = kArray ∨ codeOf c = kObject) →
+      es.length = 2 * restOf (entryAt t p) := by
+    rintro k r rfl hc
+    have := (container_eq he hc hl).1
+    rw [stopAt] at this
+    simp only [List.length_cons]; omega
+  by_cases hc : codeOf c = kArray ∨ codeOf c = kObject
+  · simp only [hc, ite_true]
+    cases c with
+    | array cs => obtain ⟨_, _, e, _⟩ := h.array_inv; exact key e hc
+    | object cs => obtain ⟨_, _, e, _⟩ := h.object_inv; exact key e hc
+    | bool b => cases b <;> exact absurd hc (by decide)
+    | null => exact absurd hc (by decide)
+    | number => exact absurd hc (by simp [codeOf])
+    | string => exact absurd hc (by simp [codeOf, kString, kArray, kObject])
+  · simp only [hc, ite_false]
+    obtain ⟨ha, ho⟩ := not_or.1 hc
+    exact h.leaf ha ho
+
+theorem after_eq {T : List Char} {t : Array Nat} {p : Nat} {es : List Nat} {c : Content} (h : Entry T (2 * p) es c)
+    (hl : es <+: (unpack t).toList.drop (2 * p)) : 2 * after t p = 2 * p + es.length := by
+  rw [after, sizeAt_eq h hl]; omega
+
 open Doc.Node (foldFrom foldMembersFrom)
 
 theorem foldFrom_eq {T : List Char} {t : Array Nat} : ∀ {cs : List Content} {p : Nat} {es : List Nat},
-    Elements T p es cs → es <+: t.toList.drop p →
+    Elements T (2 * p) es cs → es <+: (unpack t).toList.drop (2 * p) →
     ∃ ps : List Nat, ps.length = cs.length ∧
-      (∀ i (h : i < ps.length) (h' : i < cs.length), EntryAt T t ps[i] cs[i]) ∧
-      ∀ {β ε : Type} (f : β → Nat → Except ε β) (x : β), foldFrom t f p (p + es.length) x = ps.foldlM f x := by
+      (∀ i (h : i < ps.length) (h' : i < cs.length), EntryAt T (unpack t) (2 * ps[i]) cs[i]) ∧
+      ∀ {β ε : Type} (f : β → Nat → Except ε β) (n : Nat) (x : β), es.length = 2 * n → foldFrom t f p n x = ps.foldlM f x := by
   intro cs
   induction cs with
   | nil =>
     intro p es h _
     rcases h.uncons with ⟨rfl, _⟩ | ⟨_, _, _, _, _, e, _⟩
-    · refine ⟨[], rfl, fun i h => by simp at h, fun f x => ?_⟩
-      rw [foldFrom, ite_eq_right (by simp)]; rfl
+    · refine ⟨[], rfl, fun i h => by simp at h, fun f n x hn => ?_⟩
+      rw [foldFrom, ite_eq_right (by simp at hn; omega)]; rfl
     · cases e
   | cons c cs ih =>
     intro p es h hl
@@ -340,58 +366,63 @@ theorem foldFrom_eq {T : List Char} {t : Array Nat} : ∀ {cs : List Content} {p
     · cases e
     cases hc
     have hl1 := (List.prefix_append e r).trans hl
-    obtain ⟨ps, h3, h4, h5⟩ := ih h2 (prefix_tail hl)
-    refine ⟨p :: ps, by simp [h3], ?_, fun f x => ?_⟩
+    have hk := sizeAt_eq h1 hl1
+    have hl2 := prefix_tail hl
+    rw [show 2 * p + e.length = 2 * (p + sizeAt t p) by omega] at h2 hl2
+    obtain ⟨ps, h3, h4, h5⟩ := ih h2 hl2
+    refine ⟨p :: ps, by simp [h3], ?_, fun f n x hn => ?_⟩
     · rintro (_ | i) hi hi'
       · exact ⟨e, hl1, h1⟩
       · exact h4 i _ _
     · have := h1.two_le
       have hp := (numAt_prefix hl1 (i := 0) (by omega)).1
-      rw [foldFrom, ite_eq_left (by simp only [List.length_append]; omega), after_eq h1 hl1,
-        dite_eq_left ⟨by omega, by omega⟩, List.foldlM_cons]
+      rw [size_unpack] at hp
+      rw [List.length_append] at hn
+      rw [foldFrom, ite_eq_left (by omega), dite_eq_left ⟨by omega, by omega⟩, List.foldlM_cons]
       cases f x p with
       | error => rfl
-      | ok y =>
-        have := h5 f y
-        rw [List.length_append, ← Nat.add_assoc]; exact this
+      | ok y => exact h5 f _ y (by omega)
 
 theorem foldMembersFrom_eq {T : List Char} {t : Array Nat} : ∀ {ms : List (List UInt16 × Content)} {p : Nat}
-    {es : List Nat}, Members T p es ms → es <+: t.toList.drop p →
+    {es : List Nat}, Members T (2 * p) es ms → es <+: (unpack t).toList.drop (2 * p) →
     ∃ ps : List Nat, ps.length = ms.length ∧
-      (∀ i (h : i < ps.length) (h' : i < ms.length), StringIn T t ps[i] ms[i].1 ∧ EntryAt T t (ps[i] + 2) ms[i].2) ∧
-      ∀ {β ε : Type} (f : β → Nat → Except ε β) (x : β),
-        foldMembersFrom t f p (p + es.length) x = ps.foldlM f x := by
+      (∀ i (h : i < ps.length) (h' : i < ms.length), StringIn T (unpack t) (2 * ps[i]) ms[i].1 ∧
+        EntryAt T (unpack t) (2 * (ps[i] + 1)) ms[i].2) ∧
+      ∀ {β ε : Type} (f : β → Nat → Except ε β) (n : Nat) (x : β), es.length = 2 * n →
+        foldMembersFrom t f p n x = ps.foldlM f x := by
   intro ms
   induction ms with
   | nil =>
     intro p es h _
     rcases h.uncons with ⟨rfl, _⟩ | ⟨_, _, _, _, _, _, _, _, e, _⟩
-    · refine ⟨[], rfl, fun i h => by simp at h, fun f x => ?_⟩
-      rw [foldMembersFrom, ite_eq_right (by simp)]; rfl
+    · refine ⟨[], rfl, fun i h => by simp at h, fun f n x hn => ?_⟩
+      rw [foldMembersFrom, ite_eq_right (by simp at hn; omega)]; rfl
     · cases e
   | cons c cs ih =>
     intro p es h hl
     rcases h.uncons with ⟨_, e⟩ | ⟨k₁, k₂, e, r, k, _, _, rfl, hc, hk, h1, h2⟩
     · cases e
     cases hc
-    have hl1 : e ++ r <+: t.toList.drop (p + 2) := prefix_tail (l := [k₁, k₂]) hl
+    have hl1 : e ++ r <+: (unpack t).toList.drop (2 * (p + 1)) := prefix_tail (l := [k₁, k₂]) hl
     have hl2 := (List.prefix_append e r).trans hl1
-    obtain ⟨ps, h3, h4, h5⟩ := ih h2 (prefix_tail hl1)
+    have hs := sizeAt_eq (p := p + 1) h1 hl2
+    have hl3 := prefix_tail hl1
+    rw [show 2 * (p + 1) + e.length = 2 * (p + 1 + sizeAt t (p + 1)) by omega] at hl3
+    rw [show 2 * p + 2 + e.length = 2 * (p + 1 + sizeAt t (p + 1)) by omega] at h2
+    obtain ⟨ps, h3, h4, h5⟩ := ih h2 hl3
     have hp := numAt_prefix hl (i := 0) (by simp)
     have hp' := numAt_prefix hl (i := 1) (by simp)
-    simp only [List.getElem_cons_succ, List.getElem_cons_zero, Nat.add_zero] at hp hp'
-    refine ⟨p :: ps, by simp [h3], ?_, fun f x => ?_⟩
+    simp only [List.getElem_cons_succ, List.getElem_cons_zero, Nat.add_zero, size_unpack] at hp hp'
+    refine ⟨p :: ps, by simp [h3], ?_, fun f n x hn => ?_⟩
     · rintro (_ | i) hi hi'
       · refine ⟨?_, e, hl2, h1⟩
         simp only [StringIn, List.getElem_cons_zero, hp.2, hp'.2]; exact hk
       · exact h4 i _ _
-    · have e' : p + (k₁ :: k₂ :: (e ++ r)).length = p + 2 + e.length + r.length := by
-        simp only [List.length_cons, List.length_append]; omega
-      rw [e', foldMembersFrom, ite_eq_left (by omega), after_eq h1 hl2, dite_eq_left ⟨by omega, hp.1⟩,
-        List.foldlM_cons]
+    · simp only [List.length_cons, List.length_append] at hn
+      rw [foldMembersFrom, ite_eq_left (by omega), dite_eq_left (by omega), List.foldlM_cons]
       cases f x p with
       | error => rfl
-      | ok y => exact h5 f y
+      | ok y => exact h5 f _ y (by omega)
 
 end Internal
 
@@ -420,28 +451,31 @@ theorem Says.unique {n : d.Node} {c c' : Content} (h : n.Says c) (h' : n.Says c'
   cases utf8String_inj.1 (hT.trans hT'.symm)
   exact h.unique h'
 
-theorem Says.code {n : d.Node} {c : Content} (h : n.Says c) : n.code = codeOf c := let ⟨_, _, h⟩ := h; h.code
+/-- The kind, from the index. -/
+theorem code_eq (n : d.Node) : n.code = numAt d.index n.entry % 8 := kindAt_eq ..
+theorem start_eq (n : d.Node) : n.start = numAt d.index n.entry / 8 := startAt_eq ..
+theorem second_eq {n : d.Node} (h : numAt d.index n.entry % 8 = kString) : n.second = numAt d.index (n.entry + 1) := stringAt_eq h
+theorem endOf_eq {n : d.Node} (h : numAt d.index n.entry % 8 = kNumber) : n.endOf = numAt d.index (n.entry + 1) :=
+  endAt_eq (by rw [← Doc.Node.entry, ← Doc.index, h]; decide) (by rw [← Doc.Node.entry, ← Doc.index, h]; decide)
+    (by rw [← Doc.Node.entry, ← Doc.index, h]; decide)
+
+theorem Says.code {n : d.Node} {c : Content} (h : n.Says c) : n.code = codeOf c :=
+  let ⟨_, _, h⟩ := h; n.code_eq.trans h.code
 
 end Node
-
-/-- The index is that of the fast indexer, also if the machine has written it. -/
-theorem indexed (d : Doc) : Internal.index d.bytes = some d.index := by
-  rcases d.valid with h | h
-  · exact h
-  · rw [index_eq d.small, h]; rfl
 
 /-- The root says what the text says. -/
 theorem root_says (d : Doc) {c : Content} : d.root.Says c ↔ JsonBytes d.bytes.data.toList c := by
   have key : ∀ {c}, JsonBytes d.bytes.data.toList c → d.root.Says c := by
     rintro c ⟨T, hT, hc⟩
-    exact ⟨T, hT, _, List.prefix_refl _, index_entry d.small d.indexed hT hc⟩
+    exact ⟨T, hT, _, List.prefix_refl _, index_entry d.small d.valid hT hc⟩
   refine ⟨fun h => ?_, key⟩
-  obtain ⟨T, c', hT, hc, _⟩ := index_describes d.small d.indexed
+  obtain ⟨T, c', hT, hc, _⟩ := index_describes d.small d.valid
   cases h.unique (key ⟨T, hT, hc⟩)
   exact ⟨T, hT, hc⟩
 
 theorem exists_root_says (d : Doc) : ∃ c, d.root.Says c :=
-  let ⟨T, c, hT, hc, _⟩ := index_describes d.small d.indexed
+  let ⟨T, c, hT, hc, _⟩ := index_describes d.small d.valid
   ⟨c, d.root_says.2 ⟨T, hT, hc⟩⟩
 
 /-! ## Accessors -/
@@ -480,31 +514,29 @@ theorem Says.foldElems {cs : List Content} (h : n.Says (.array cs)) :
   have hc := h.code
   obtain ⟨T, hT, es, hl, h⟩ := h
   obtain ⟨k, r, rfl, hr⟩ := h.array_inv
-  have h1 := (numAt_prefix hl (i := 1) (by simp)).2
-  simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
-  obtain ⟨ps, h2, h3, h4⟩ := foldFrom_eq hr (prefix_tail (l := [k, _]) hl)
+  have h1 := (container_eq (t := d.packed) ⟨_, hl, h⟩ (.inl rfl) hl).2
+  obtain ⟨ps, h2, h3, h4⟩ := foldFrom_eq (t := d.packed) (p := n.slot + 1) hr (prefix_tail (l := [k, _]) hl)
   refine ⟨ps.map (Internal.node d), by simp [h2], fun i hi hi' => ?_, fun f x => ?_⟩
   · rw [List.getElem_map]; exact ⟨T, hT, h3 i _ _⟩
-  · rw [Node.foldElems, hc, ite_eq_left (show codeOf (.array cs) = kArray from rfl), second, h1, h4, List.foldlM_map]
+  · rw [Node.foldElems, hc, ite_eq_left (show codeOf (.array cs) = kArray from rfl), inside, h4 _ _ _ h1, List.foldlM_map]
 
 /-- The members of an object, in the order of the text, those with repeated names included. (No value has the
 entry 0, which is that of the root; `get?` uses it for "none".) -/
 theorem Says.foldMembers {ms : List (List UInt16 × Content)} (h : n.Says (.object ms)) :
     ∃ ns : List (d.Node × d.Node), ns.length = ms.length ∧
-      (∀ i (h : i < ns.length) (h' : i < ms.length), ns[i].1.SaysString ms[i].1 ∧ ns[i].2.Says ms[i].2 ∧ ns[i].2.entry ≠ 0) ∧
+      (∀ i (h : i < ns.length) (h' : i < ms.length), ns[i].1.SaysString ms[i].1 ∧ ns[i].2.Says ms[i].2 ∧ ns[i].2.slot ≠ 0) ∧
       ∀ {β : Type} (f : β → d.Node → d.Node → Except d.Error β) (x : β),
         n.foldMembers f x = ns.foldlM (fun x m => f x m.1 m.2) x := by
   have hc := h.code
   obtain ⟨T, hT, es, hl, h⟩ := h
   obtain ⟨k, r, rfl, hr⟩ := h.object_inv
-  have h1 := (numAt_prefix hl (i := 1) (by simp)).2
-  simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
-  obtain ⟨ps, h2, h3, h4⟩ := foldMembersFrom_eq hr (prefix_tail (l := [k, _]) hl)
-  refine ⟨ps.map fun p => (Internal.node d p, Internal.node d (p + 2)), by simp [h2], fun i hi hi' => ?_, fun f x => ?_⟩
+  have h1 := (container_eq (t := d.packed) ⟨_, hl, h⟩ (.inr rfl) hl).2
+  obtain ⟨ps, h2, h3, h4⟩ := foldMembersFrom_eq (t := d.packed) (p := n.slot + 1) hr (prefix_tail (l := [k, _]) hl)
+  refine ⟨ps.map fun p => (Internal.node d p, Internal.node d (p + 1)), by simp [h2], fun i hi hi' => ?_, fun f x => ?_⟩
   · rw [List.getElem_map]
     have hi : i < ps.length := by simpa using hi
     exact ⟨⟨T, hT, (h3 i hi hi').1⟩, ⟨T, hT, (h3 i hi hi').2⟩, Nat.succ_ne_zero _⟩
-  · rw [Node.foldMembers, hc, ite_eq_left (show codeOf (.object ms) = kObject from rfl), second, h1, h4, List.foldlM_map]
+  · rw [Node.foldMembers, hc, ite_eq_left (show codeOf (.object ms) = kObject from rfl), inside, h4 _ _ _ h1, List.foldlM_map]
 
 theorem foldlM_push {α ε : Type} (l : List α) (a : Array α) :
     l.foldlM (fun a x => (.ok (a.push x) : Except ε (Array α))) a = .ok (a ++ l.toArray) := by
@@ -519,7 +551,7 @@ theorem Says.elems? {cs : List Content} (h : n.Says (.array cs)) :
   exact ⟨ns.toArray, by rw [Node.elems?, h3, foldlM_push]; simp, by simpa using h1, by simpa using h2⟩
 
 theorem find_eq {T : List Char} : ∀ {cs : List Content} {p : Nat} {es : List Nat} (i : Nat),
-    Elements T p es cs → es <+: d.index.toList.drop p → n.second = p + es.length →
+    Elements T (2 * p) es cs → es <+: d.index.toList.drop (2 * p) → 2 * n.stopSlot = 2 * p + es.length →
     (cs.length ≤ i → at?.find n p i = none) ∧
       ∀ h : i < cs.length, ∃ m : d.Node, at?.find n p i = some m ∧ EntryAt T d.index m.entry cs[i] := by
   intro cs
@@ -528,7 +560,7 @@ theorem find_eq {T : List Char} : ∀ {cs : List Content} {p : Nat} {es : List N
     intro p es i h _ hs
     rcases h.uncons with ⟨rfl, _⟩ | ⟨_, _, _, _, _, e, _⟩
     · refine ⟨fun _ => ?_, fun h => by simp at h⟩
-      rw [at?.find.eq_def, ite_eq_right (by simp [hs])]
+      rw [at?.find.eq_def, ite_eq_right (by simp at hs; omega)]
     · cases e
   | cons c cs ih =>
     intro p es i h hl hs
@@ -537,14 +569,17 @@ theorem find_eq {T : List Char} : ∀ {cs : List Content} {p : Nat} {es : List N
     cases hc
     have hl1 := (List.prefix_append e r).trans hl
     have := h1.two_le
+    have ha := after_eq (t := d.packed) h1 hl1
+    have hl2 := prefix_tail hl
+    rw [← ha] at h2 hl2
     rw [List.length_append] at hs
     rw [at?.find.eq_def, ite_eq_left (by omega)]
     cases i with
     | zero => exact ⟨fun h => by simp at h, fun _ => ⟨Internal.node d p, rfl, e, hl1, h1⟩⟩
     | succ i =>
-      simp only [after_eq h1 hl1, List.length_cons, Nat.add_le_add_iff_right, Nat.add_lt_add_iff_right,
+      simp only [List.length_cons, Nat.add_le_add_iff_right, Nat.add_lt_add_iff_right,
         List.getElem_cons_succ]
-      exact ih i h2 (prefix_tail hl) (by omega)
+      exact ih i h2 hl2 (by omega)
 
 /-- The element `i` of an array. -/
 theorem Says.at? {cs : List Content} (h : n.Says (.array cs)) (i : Nat) :
@@ -553,9 +588,8 @@ theorem Says.at? {cs : List Content} (h : n.Says (.array cs)) (i : Nat) :
   have hc := h.code
   obtain ⟨T, hT, es, hl, h⟩ := h
   obtain ⟨k, r, rfl, hr⟩ := h.array_inv
-  have h1 := (numAt_prefix hl (i := 1) (by simp)).2
-  simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
-  obtain ⟨h2, h3⟩ := find_eq (n := n) i hr (prefix_tail (l := [k, _]) hl) h1
+  have h1 := (container_eq (t := d.packed) ⟨_, hl, h⟩ (.inl rfl) hl).1
+  obtain ⟨h2, h3⟩ := find_eq (n := n) (p := n.slot + 1) i hr (prefix_tail (l := [k, _]) hl) h1
   rw [Node.at?, hc, ite_eq_left (show codeOf (.array cs) = kArray from rfl)]
   exact ⟨fun h => by rw [h2 h], fun h => let ⟨m, e, hm⟩ := h3 h; ⟨m, by rw [e], T, hT, hm⟩⟩
 

@@ -79,9 +79,9 @@ decreasing_by
 /-- What the machine expects where the indexer has stopped. Directly after `[` and `{` the array or object may also end: its entry
 is then the last of the index. -/
 def Mode.resume : Mode → Array Nat → Stack → Control
-  | .value, t, .array o _ => if o + 2 = t.size then .valueOrClose else .value
+  | .value, t, .array o _ => if o + 1 = t.size then .valueOrClose else .value
   | .value, _, _ => .value
-  | .name, t, .object o _ => if o + 2 = t.size then .nameOrClose else .name
+  | .name, t, .object o _ => if o + 1 = t.size then .nameOrClose else .name
   | .name, _, _ => .name
   | .after, _, _ => .after
 

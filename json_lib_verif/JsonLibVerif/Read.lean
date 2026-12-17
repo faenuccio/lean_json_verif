@@ -582,40 +582,43 @@ instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b
 
 /-- The entry after that of `n` and all that is in it. -/
 theorem Doc.Node.Says.next {d : Doc} {p : Nat} {c : Content} (h : Node.Says (d := d) (Internal.node d p) c) :
-    after d.index p = p + 2 * (nodesOf 0 c).length := by
+    after d.packed p = p + (nodesOf 0 c).length := by
   obtain ⟨_, _, es, hl, h⟩ := h
-  exact (after_eq h hl).trans (by rw [(walk_lists h hl 0).1]; rfl)
+  have h1 := after_eq (t := d.packed) (p := p) h hl
+  have h2 := (walk_lists (t := d.packed) (p := p) h hl 0).1
+  omega
 
 /-- The condition by which the reader of pairs recognizes an array of two, and the nodes of the two elements. -/
 theorem Doc.Node.Says.pair {d : Doc} {n : d.Node} {cs : List Content} (h : n.Says (.array cs)) :
-    (n.entry + 2 < n.second ∧ after d.index (n.entry + 2) < n.second ∧
-      after d.index (after d.index (n.entry + 2)) = n.second ↔ cs.length = 2) ∧
-    ∀ c₁ c₂, cs = [c₁, c₂] → Node.Says (d := d) (Internal.node d (n.entry + 2)) c₁ ∧
-      Node.Says (d := d) (Internal.node d (after d.index (n.entry + 2))) c₂ := by
+    (n.slot + 1 < n.stopSlot ∧ after d.packed (n.slot + 1) < n.stopSlot ∧
+      after d.packed (after d.packed (n.slot + 1)) = n.stopSlot ↔ cs.length = 2) ∧
+    ∀ c₁ c₂, cs = [c₁, c₂] → Node.Says (d := d) (Internal.node d (n.slot + 1)) c₁ ∧
+      Node.Says (d := d) (Internal.node d (after d.packed (n.slot + 1))) c₂ := by
   obtain ⟨T, hT, es, hl, h⟩ := h
   obtain ⟨k, r, rfl, hr⟩ := h.array_inv
-  have h1 := (numAt_prefix hl (i := 1) (by simp)).2
-  simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
-  have hl := prefix_tail (l := [k, _]) hl
-  have h1 : n.second = n.entry + 2 + r.length := h1
-  rw [h1]
-  simp only [List.length_cons, List.length_nil, Nat.zero_add] at hl
+  have h1 : 2 * n.stopSlot = 2 * n.slot + 2 + r.length := (container_eq (t := d.packed) ⟨_, hl, h⟩ (.inl rfl) hl).1
+  have hl : r <+: d.index.toList.drop (2 * (n.slot + 1)) := prefix_tail (l := [k, _]) hl
   rcases hr.uncons with ⟨rfl, rfl⟩ | ⟨e₁, r₁, c₁, cs₁, rfl, rfl, he₁, hr₁⟩
-  · exact ⟨by simp, by simp⟩
+  · exact ⟨by simp at h1 ⊢; omega, by simp⟩
   have hl₁ := (List.prefix_append e₁ r₁).trans hl
   have hl' := prefix_tail hl
   have := he₁.two_le
-  rw [after_eq he₁ hl₁, List.length_append]
+  have a₁ := after_eq (t := d.packed) (p := n.slot + 1) he₁ hl₁
+  rw [← a₁] at hl'
+  have hr₁ : Elements T (2 * after d.packed (n.slot + 1)) r₁ cs₁ := by rw [a₁]; exact hr₁
+  rw [List.length_append] at h1
   rcases hr₁.uncons with ⟨rfl, rfl⟩ | ⟨e₂, r₂, c₂, cs₂, rfl, rfl, he₂, hr₂⟩
-  · exact ⟨by simp, by simp⟩
+  · exact ⟨by simp at h1 ⊢; omega, by simp⟩
   have hl₂ := (List.prefix_append e₂ r₂).trans hl'
   have := he₂.two_le
-  rw [after_eq he₂ hl₂, List.length_append]
+  have a₂ := after_eq (t := d.packed) he₂ hl₂
+  rw [List.length_append] at h1
   refine ⟨?_, ?_⟩
   · rcases hr₂.uncons with ⟨rfl, rfl⟩ | ⟨e₃, r₃, c₃, cs₃, rfl, rfl, he₃, _⟩
-    · simp; omega
+    · simp at h1 ⊢; omega
     · have := he₃.two_le
-      simp only [List.length_append, List.length_cons]; omega
+      simp only [List.length_append] at h1
+      simp only [List.length_cons]; omega
   · rintro _ _ ⟨⟩
     exact ⟨⟨T, hT, e₁, hl₁, he₁⟩, ⟨T, hT, e₂, hl₂, he₂⟩⟩
 
@@ -642,8 +645,8 @@ instance {b : Nat} {α β : Type} [FromJson α] [FromJson β] [JsonMeans α] [Js
         match cs, h1.1 h3 with
         | [c₁, c₂], _ =>
           obtain ⟨h4, h5⟩ := h2 _ _ rfl
-          have h6 := h.rest_lt (m := Internal.node d (n.entry + 2)) (show n.entry < n.entry + 2 by omega)
-          have h7 := h.rest_lt (m := Internal.node d (after d.index (n.entry + 2))) (show n.entry < after d.index (n.entry + 2) by
+          have h6 := h.rest_lt (m := Internal.node d (n.slot + 1)) (show n.slot < n.slot + 1 by omega)
+          have h7 := h.rest_lt (m := Internal.node d (after d.packed (n.slot + 1))) (show n.slot < after d.packed (n.slot + 1) by
             rw [h4.next]; omega)
           split at hx
           · next x₁ e₁ =>
@@ -660,8 +663,8 @@ instance {b : Nat} {α β : Type} [FromJson α] [FromJson β] [JsonMeans α] [Js
     rintro ⟨x, c₁, c₂, rfl, hx, hy⟩
     obtain ⟨h1, h2⟩ := h.pair
     obtain ⟨h4, h5⟩ := h2 _ _ rfl
-    have h6 := h.rest_lt (m := Internal.node d (n.entry + 2)) (show n.entry < n.entry + 2 by omega)
-    have h7 := h.rest_lt (m := Internal.node d (after d.index (n.entry + 2))) (show n.entry < after d.index (n.entry + 2) by
+    have h6 := h.rest_lt (m := Internal.node d (n.slot + 1)) (show n.slot < n.slot + 1 by omega)
+    have h7 := h.rest_lt (m := Internal.node d (after d.packed (n.slot + 1))) (show n.slot < after d.packed (n.slot + 1) by
       rw [h4.next]; omega)
     obtain ⟨x', hx⟩ := FromJsonSpecBelow.reads_exists h4 (by omega : _ < b) ⟨_, hx⟩
     obtain ⟨y', hy⟩ := FromJsonSpecBelow.reads_exists h5 (by omega : _ < b) ⟨_, hy⟩
@@ -691,7 +694,7 @@ theorem of_some {c : Content} (h : Answers x (.some (.some c))) : ∃ m, x = .ok
 
 end Doc.Answers
 
-theorem Doc.Node.get?_entry {d : Doc} {n m : d.Node} {name : String} (h : n.get? name = .ok (some m)) : m.entry ≠ 0 := by
+theorem Doc.Node.get?_entry {d : Doc} {n m : d.Node} {name : String} (h : n.get? name = .ok (some m)) : m.slot ≠ 0 := by
   unfold Doc.Node.get? at h
   simp only [bind, Except.bind, pure, Except.pure] at h
   split at h

@@ -32,15 +32,14 @@ namespace Internal
 section
 variable {t : Array Nat} {T : List Char}
 
-theorem EntryAt.after {p : Nat} {c : Content} (h : EntryAt T t p c) (k : Nat) :
-    Internal.after t p = p + 2 * (nodesOf k c).length ∧ p < t.size := by
+theorem EntryAt.after {p : Nat} {c : Content} (h : EntryAt T (unpack t) (2 * p) c) (k : Nat) :
+    Internal.after t p = p + (nodesOf k c).length ∧ p < t.size := by
   obtain ⟨es, hl, h⟩ := h
-  rw [after_eq h hl, (walk_lists h hl k).1]
-  exact ⟨rfl, (numAt_prefix hl (i := 0) (by have := h.two_le; omega)).1⟩
-
-theorem after_container {p : Nat} (h : numAt t p % 8 = kArray ∨ numAt t p % 8 = kObject) :
-    Internal.after t p = numAt t (p + 1) := by
-  rw [Internal.after]; simp only [h, ite_true]
+  have h1 := after_eq h hl
+  have h2 := (walk_lists h hl k).1
+  have h3 := (numAt_prefix hl (i := 0) (by have := h.two_le; omega)).1
+  rw [size_unpack] at h3
+  omega
 
 /-- The search among the elements of an array for the one that contains the entry `e`. -/
 theorem child_starts {e stop : Nat} : ∀ (j : Nat) {p i fuel : Nat} (hj : j < (starts t p stop).length), t.size - p ≤ fuel →
@@ -81,8 +80,8 @@ theorem child_starts {e stop : Nat} : ∀ (j : Nat) {p i fuel : Nat} (hj : j < (
 
 /-- The same among the members of an object; the entry is that of the name, or is in the value. -/
 theorem child_memberStarts {e stop : Nat} : ∀ (j : Nat) {p i fuel : Nat} (hj : j < (memberStarts t p stop).length),
-    t.size - p ≤ fuel → (memberStarts t p stop)[j] ≤ e → e < Internal.after t ((memberStarts t p stop)[j] + 2) →
-    Doc.pathTo.child e (fun q => Internal.after t (q + 2)) p i fuel = (i + j, (memberStarts t p stop)[j]) := by
+    t.size - p ≤ fuel → (memberStarts t p stop)[j] ≤ e → e < Internal.after t ((memberStarts t p stop)[j] + 1) →
+    Doc.pathTo.child e (fun q => Internal.after t (q + 1)) p i fuel = (i + j, (memberStarts t p stop)[j]) := by
   intro j
   induction j with
   | zero =>
@@ -100,8 +99,8 @@ theorem child_memberStarts {e stop : Nat} : ∀ (j : Nat) {p i fuel : Nat} (hj :
     simp only [Doc.pathTo.child, h2, ite_true, Nat.add_zero]
   | succ j ih =>
     intro p i fuel hj hf h1 h2
-    have e0 : memberStarts t p stop = p :: memberStarts t (Internal.after t (p + 2)) stop ∧
-        p < Internal.after t (p + 2) ∧ p < t.size := by
+    have e0 : memberStarts t p stop = p :: memberStarts t (Internal.after t (p + 1)) stop ∧
+        p < Internal.after t (p + 1) ∧ p < t.size := by
       rw [memberStarts] at hj
       split at hj
       · split at hj
@@ -118,12 +117,12 @@ theorem child_memberStarts {e stop : Nat} : ∀ (j : Nat) {p i fuel : Nat} (hj :
     congr 1; omega
 
 /-- An element of an array has its entries among those of the array. -/
-theorem element_range {p : Nat} {c : Content} (h : EntryAt T t p c) (hc : numAt t p % 8 = kArray) {q : Nat}
-    (hq : q ∈ starts t (p + 2) (numAt t (p + 1))) :
-    p + 2 ≤ q ∧ q < Internal.after t q ∧ Internal.after t q ≤ Internal.after t p ∧ ∃ x, EntryAt T t q x := by
+theorem element_range {p : Nat} {c : Content} (h : EntryAt T (unpack t) (2 * p) c) (hc : kindAt t p = kArray) {q : Nat}
+    (hq : q ∈ starts t (p + 1) (stopAt t p)) :
+    p + 1 ≤ q ∧ q < Internal.after t q ∧ Internal.after t q ≤ Internal.after t p ∧ ∃ x, EntryAt T (unpack t) (2 * q) x := by
   obtain ⟨es, hl, he⟩ := id h
   obtain ⟨_, h1, _⟩ := walk_children he hl 0
-  obtain ⟨L₁, L₂, x, h2, h3, h4⟩ := h1 (h.code.symm.trans hc) q hq
+  obtain ⟨L₁, L₂, x, h2, h3, h4⟩ := h1 (h.code.symm.trans ((kindAt_eq t p).symm.trans hc)) q hq
   have h5 := (h.after 0).1
   have h6 := (h4.after 1).1
   have h7 := congrArg List.length h2
@@ -133,13 +132,13 @@ theorem element_range {p : Nat} {c : Content} (h : EntryAt T t p c) (hc : numAt 
   exact ⟨le_starts q hq, by omega, by omega, x, h4⟩
 
 /-- The same for a member of an object. -/
-theorem member_range {p : Nat} {c : Content} (h : EntryAt T t p c) (hc : numAt t p % 8 = kObject) {q : Nat}
-    (hq : q ∈ memberStarts t (p + 2) (numAt t (p + 1))) :
-    p + 2 ≤ q ∧ q + 2 < Internal.after t (q + 2) ∧ Internal.after t (q + 2) ≤ Internal.after t p ∧
-      (∃ us, StringIn T t q us) ∧ ∃ x, EntryAt T t (q + 2) x := by
+theorem member_range {p : Nat} {c : Content} (h : EntryAt T (unpack t) (2 * p) c) (hc : kindAt t p = kObject) {q : Nat}
+    (hq : q ∈ memberStarts t (p + 1) (stopAt t p)) :
+    p + 1 ≤ q ∧ q + 1 < Internal.after t (q + 1) ∧ Internal.after t (q + 1) ≤ Internal.after t p ∧
+      (∃ us, StringIn T (unpack t) (2 * q) us) ∧ ∃ x, EntryAt T (unpack t) (2 * (q + 1)) x := by
   obtain ⟨es, hl, he⟩ := id h
   obtain ⟨_, _, h1⟩ := walk_children he hl 0
-  obtain ⟨L₁, L₂, us, x, h2, h3, h3', h4⟩ := h1 (h.code.symm.trans hc) q hq
+  obtain ⟨L₁, L₂, us, x, h2, h3, h3', h4⟩ := h1 (h.code.symm.trans ((kindAt_eq t p).symm.trans hc)) q hq
   have h5 := (h.after 0).1
   have h6 := (h4.after 1).1
   have h7 := congrArg List.length h2
@@ -172,19 +171,19 @@ theorem Node.name_shown {m : d.Node} {us : List UInt16} (h : m.SaysString us) :
   obtain ⟨T, hT, h⟩ := h
   have := string?_eq h d.small hT true
   rw [charsOf_true] at this
-  show (Internal.string? d.bytes true (numAt d.index m.entry / 8 + 1).toUSize _).getD "" = _
+  rw [m.start_eq, Node.second_eq h.kind]
   exact (congrArg (·.getD "") this).trans rfl
 
 /-- The search for the entry `e` goes down to the value that contains it. -/
 theorem Leads.pathTo {path : Array PathSegment} {m : d.Node} (h : d.Leads path m) :
-    (∃ c, m.Says c) ∧ ∀ e, m.entry ≤ e → e < Internal.after d.index m.entry → ∃ fuel, d.index.size ≤ fuel + m.entry ∧
-      d.pathTo e 0 #[] d.index.size = d.pathTo e m.entry path fuel := by
+    (∃ c, m.Says c) ∧ ∀ e, m.slot ≤ e → e < Internal.after d.packed m.slot → ∃ fuel, d.packed.size ≤ fuel + m.slot ∧
+      d.pathTo e 0 #[] d.packed.size = d.pathTo e m.slot path fuel := by
   induction h with
-  | root => exact ⟨d.exists_root_says, fun e _ _ => ⟨d.index.size, Nat.le_refl _, rfl⟩⟩
+  | root => exact ⟨d.exists_root_says, fun e _ _ => ⟨d.packed.size, Nat.le_refl _, rfl⟩⟩
   | @element path n ns _ hn i hi ih =>
     obtain ⟨⟨c, T, hT, hc⟩, ih⟩ := ih
     obtain ⟨hk, rfl⟩ := Node.elems?_code hn
-    have hi' : i < (starts d.index (n.entry + 2) n.second).length := by simpa using hi
+    have hi' : i < (starts d.packed (n.slot + 1) n.stopSlot).length := by simpa using hi
     obtain ⟨h1, h2, h3, x, hx⟩ := element_range hc hk (List.getElem_mem hi')
     have hp := (hc.after 0).2
     simp only [List.getElem_toArray, List.getElem_map, node_entry]
@@ -192,11 +191,11 @@ theorem Leads.pathTo {path : Array PathSegment} {m : d.Node} (h : d.Leads path m
     obtain ⟨fuel, h6, h7⟩ := ih e (by omega) (by omega)
     obtain ⟨fuel, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
     refine ⟨fuel, by omega, ?_⟩
-    have hch := child_starts (e := e) i (i := 0) (fuel := d.index.size) hi' (by omega) h4 h5
+    have hch := child_starts (e := e) i (i := 0) (fuel := d.packed.size) hi' (by omega) h4 h5
     rw [h7, Doc.pathTo]
     simp only
-    rw [ite_eq_right (by omega), ite_eq_left (show Node.code (d := d) (Internal.node d n.entry) = kArray from hk)]
-    show (match Doc.pathTo.child e (Internal.after d.index) (n.entry + 2) 0 d.index.size with | (i, q) => _) = _
+    rw [ite_eq_right (by omega), ite_eq_left (show Node.code (d := d) (Internal.node d n.slot) = kArray from hk)]
+    show (match Doc.pathTo.child e (Internal.after d.packed) (n.slot + 1) 0 d.packed.size with | (i, q) => _) = _
     rw [hch, Nat.zero_add]
   | @member path n ms _ hn m hm us hs ih =>
     obtain ⟨⟨c, T, hT, hc⟩, ih⟩ := ih
@@ -205,18 +204,18 @@ theorem Leads.pathTo {path : Array PathSegment} {m : d.Node} (h : d.Leads path m
     obtain ⟨h1, h2, h3, _, x, hx⟩ := member_range hc hk hq
     have hp := (hc.after 0).2
     refine ⟨⟨x, T, hT, hx⟩, fun e h4 h5 => ?_⟩
-    have h4 : q + 2 ≤ e := h4
-    have h5 : e < Internal.after d.index (q + 2) := h5
+    have h4 : q + 1 ≤ e := h4
+    have h5 : e < Internal.after d.packed (q + 1) := h5
     obtain ⟨fuel, h6, h7⟩ := ih e (by omega) (by omega)
     obtain ⟨fuel, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
-    refine ⟨fuel, by show _ ≤ fuel + (q + 2); omega, ?_⟩
+    refine ⟨fuel, by show _ ≤ fuel + (q + 1); omega, ?_⟩
     obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.1 hq
-    have hch := child_memberStarts (e := e) j (i := 0) (fuel := d.index.size) hj (by omega) (by omega) h5
-    have hk' : Node.code (d := d) (Internal.node d n.entry) = kObject := hk
+    have hch := child_memberStarts (e := e) j (i := 0) (fuel := d.packed.size) hj (by omega) (by omega) h5
+    have hk' : Node.code (d := d) (Internal.node d n.slot) = kObject := hk
     rw [h7, Doc.pathTo]
     simp only
     rw [ite_eq_right (by omega), ite_eq_right (by rw [hk']; decide), ite_eq_left hk']
-    show (match Doc.pathTo.child e (fun q => Internal.after d.index (q + 2)) (n.entry + 2) 0 d.index.size with | (_, q) => _) = _
+    show (match Doc.pathTo.child e (fun q => Internal.after d.packed (q + 1)) (n.slot + 1) 0 d.packed.size with | (_, q) => _) = _
     rw [hch]
     simp only
     rw [ite_eq_right (by omega), ← Node.name_shown hs]
@@ -228,8 +227,8 @@ theorem Leads.locate_value {path : Array PathSegment} {m : d.Node} (h : d.Leads 
   obtain ⟨⟨c, T, hT, hc⟩, h⟩ := h.pathTo
   have h1 := hc.after 0
   have h2 : 0 < (nodesOf 0 c).length := by cases c <;> simp [nodesOf]
-  obtain ⟨fuel, _, h3⟩ := h m.entry (Nat.le_refl _) (by omega)
-  show d.pathTo m.entry 0 #[] d.index.size = path
+  obtain ⟨fuel, _, h3⟩ := h m.slot (Nat.le_refl _) (by omega)
+  show d.pathTo m.slot 0 #[] d.packed.size = path
   rw [h3]
   cases fuel with
   | zero => rfl
@@ -246,11 +245,11 @@ theorem Leads.locate_name {path : Array PathSegment} {n : d.Node} (h : d.Leads p
   have hp := (hc.after 0).2
   obtain ⟨fuel, h6, h7⟩ := h q (by omega) (by omega)
   obtain ⟨fuel, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
-  show d.pathTo q 0 #[] d.index.size = path
+  show d.pathTo q 0 #[] d.packed.size = path
   obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.1 hq
-  have hch := child_memberStarts (e := (memberStarts d.index (n.entry + 2) n.second)[j]) j (i := 0)
-    (fuel := d.index.size) hj (by omega) (Nat.le_refl _) (Nat.lt_trans (by omega) h2)
-  have hk' : Node.code (d := d) (Internal.node d n.entry) = kObject := hk
+  have hch := child_memberStarts (e := (memberStarts d.packed (n.slot + 1) n.stopSlot)[j]) j (i := 0)
+    (fuel := d.packed.size) hj (by omega) (Nat.le_refl _) (Nat.lt_trans (by omega) h2)
+  have hk' : Node.code (d := d) (Internal.node d n.slot) = kObject := hk
   rw [h7, Doc.pathTo]
   simp only
   rw [ite_eq_right (by omega), ite_eq_right (by rw [hk']; decide), ite_eq_left hk']
@@ -355,8 +354,8 @@ namespace Node
 
 variable {n m : d.Node}
 
-theorem find_starts : ∀ (i : Nat) {p : Nat} (hi : i < (starts d.index p n.second).length),
-    at?.find n p i = some (Internal.node d (starts d.index p n.second)[i]) := by
+theorem find_starts : ∀ (i : Nat) {p : Nat} (hi : i < (starts d.packed p n.stopSlot).length),
+    at?.find n p i = some (Internal.node d (starts d.packed p n.stopSlot)[i]) := by
   intro i
   induction i with
   | zero =>
@@ -366,7 +365,7 @@ theorem find_starts : ∀ (i : Nat) {p : Nat} (hi : i < (starts d.index p n.seco
     · next h =>
       split at hi
       · next h' =>
-        have e : starts d.index p n.second = p :: starts d.index (Internal.after d.index p) n.second := by
+        have e : starts d.packed p n.stopSlot = p :: starts d.packed (Internal.after d.packed p) n.stopSlot := by
           rw [starts, ite_eq_left h, dite_eq_left h']
         simp only [e, List.getElem_cons_zero]
         rw [at?.find.eq_def, ite_eq_left h]
@@ -379,7 +378,7 @@ theorem find_starts : ∀ (i : Nat) {p : Nat} (hi : i < (starts d.index p n.seco
     · next h =>
       split at hi
       · next h' =>
-        have e : starts d.index p n.second = p :: starts d.index (Internal.after d.index p) n.second := by
+        have e : starts d.packed p n.stopSlot = p :: starts d.packed (Internal.after d.packed p) n.stopSlot := by
           rw [starts, ite_eq_left h, dite_eq_left h']
         simp only [e, List.getElem_cons_succ]
         rw [at?.find.eq_def, ite_eq_left h]
@@ -399,20 +398,20 @@ theorem foldMembers_all {ms : Array (d.Node × d.Node)} (h : n.allMembers? = .ok
     (f : β → d.Node → d.Node → Except d.Error β) (x : β) :
     n.foldMembers f x = ms.toList.foldlM (fun x m => f x m.1 m.2) x := by
   obtain ⟨hc, rfl⟩ := allMembers?_code h
-  rw [Node.foldMembers, ite_eq_left hc, foldMembersFrom_starts _ (Nat.le_refl _), List.foldlM_map]
+  rw [Node.foldMembers, ite_eq_left hc, inside_eq, foldMembersFrom_starts _ (Nat.le_refl _), List.foldlM_map]
 
 /-- `get?` gives the value of a member with this name. -/
 theorem get?_member {ms : Array (d.Node × d.Node)} (h : n.allMembers? = .ok ms) {k : String}
     (hk : n.get? k = .ok (some m)) : ∃ v ∈ ms, v.2 = m ∧ v.1.is k = true := by
   have key : ∀ {l : List (d.Node × d.Node)} {old p : Nat}, l.foldlM (pick k) old = .ok p →
-      p = old ∨ ∃ v ∈ l, v.2.entry = p ∧ v.1.is k = true := by
+      p = old ∨ ∃ v ∈ l, v.2.slot = p ∧ v.1.is k = true := by
     intro l
     induction l with
     | nil => intro old p h; cases h; exact .inl rfl
     | cons v l ih =>
       intro old p h
       rw [List.foldlM_cons] at h
-      have step : ∀ {p'}, pick k old v = .ok p' → p' = old ∨ p' = v.2.entry ∧ v.1.is k = true := by
+      have step : ∀ {p'}, pick k old v = .ok p' → p' = old ∨ p' = v.2.slot ∧ v.1.is k = true := by
         intro p' h
         unfold pick at h
         split at h

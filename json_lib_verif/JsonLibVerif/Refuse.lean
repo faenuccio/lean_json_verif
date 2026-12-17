@@ -197,8 +197,8 @@ theorem ofList_inj {a b : List Char} : String.ofList a = String.ofList b ↔ a =
 
 theorem repeatedName?_eq_none {a : ByteArray} (hs : a.size < USize.size) {T : List Char}
     (hT : utf8String T = a.data.toList) {r : Bool} {t : Array Nat} {stop : Nat} :
-    ∀ {ms : List (List UInt16 × Content)} {p : Nat} {es : List Nat} {seen : NameSet}, Members T p es ms →
-      es <+: t.toList.drop p → stop = p + es.length →
+    ∀ {ms : List (List UInt16 × Content)} {p : Nat} {es : List Nat} {seen : NameSet}, Members T (2 * p) es ms →
+      es <+: (unpack t).toList.drop (2 * p) → 2 * stop = 2 * p + es.length →
       (repeatedName? a r t p stop seen = none ↔
         (ms.map fun m => nameKey r m.1).Nodup ∧ ∀ m ∈ ms, ¬ Seen seen (nameKey r m.1)) := by
   intro ms
@@ -206,7 +206,7 @@ theorem repeatedName?_eq_none {a : ByteArray} (hs : a.size < USize.size) {T : Li
   | nil =>
     intro p es seen h _ hs
     rcases h.uncons with ⟨rfl, _⟩ | ⟨_, _, _, _, _, _, _, _, e, _⟩
-    · rw [repeatedName?, dite_eq_right (by simp [hs])]; simp
+    · rw [repeatedName?, dite_eq_right (by simp at hs; omega)]; simp
     · cases e
   | cons c cs ih =>
     intro p es seen h hl hs'
@@ -214,15 +214,20 @@ theorem repeatedName?_eq_none {a : ByteArray} (hs : a.size < USize.size) {T : Li
     · cases e
     cases hc
     simp only [List.length_cons, List.length_append] at hs'
-    have hl1 : e ++ r' <+: t.toList.drop (p + 2) := prefix_tail (l := [k₁, k₂]) hl
+    have hl1 : e ++ r' <+: (unpack t).toList.drop (2 * (p + 1)) := prefix_tail (l := [k₁, k₂]) hl
     have hl2 := (List.prefix_append e r').trans hl1
     have hp := numAt_prefix hl (i := 0) (by simp)
     have hp' := numAt_prefix hl (i := 1) (by simp)
-    simp only [List.getElem_cons_succ, List.getElem_cons_zero, Nat.add_zero] at hp hp'
-    have step := fun seen => ih (seen := seen) h2 (prefix_tail hl1) (by omega)
-    rw [repeatedName?, dite_eq_left ⟨by omega, hp.1⟩]
-    simp only [hp.2, hp'.2, after_eq h1 hl2, string?_eq hk hs hT, units_entry hk hs hT, List.map_cons,
-      List.nodup_cons, List.forall_mem_cons, show p < p + 2 + e.length by omega, dite_true]
+    simp only [List.getElem_cons_succ, List.getElem_cons_zero, Nat.add_zero, size_unpack] at hp hp'
+    have ha := after_eq (p := p + 1) h1 hl2
+    have hl3 := prefix_tail hl1
+    rw [← ha] at hl3
+    rw [show 2 * p + 2 + e.length = 2 * after t (p + 1) from ha.symm] at h2
+    have hin : StringIn T (unpack t) (2 * p) k := by rw [StringIn, hp.2, hp'.2]; exact hk
+    have step := fun seen => ih (seen := seen) h2 hl3 (by omega)
+    rw [repeatedName?, dite_eq_left ⟨by omega, by omega⟩]
+    simp only [startAt_eq, stringAt_eq hin.kind, hp.2, hp'.2, string?_eq hk hs hT, units_entry hk hs hT, List.map_cons,
+      List.nodup_cons, List.forall_mem_cons, show p < after t (p + 1) by omega, dite_true]
     have aux : ∀ {x : List Char ⊕ Array UInt16} {seen' : NameSet}, (∀ y, Seen seen' y ↔ x = y ∨ Seen seen y) →
         ¬ Seen seen x →
         (((cs.map fun m => nameKey r m.1).Nodup ∧ ∀ m ∈ cs, ¬ Seen seen' (nameKey r m.1)) ↔
@@ -358,9 +363,9 @@ theorem nodup_nameKey {o : ReadOptions} : ∀ {ms ms' : List (List UInt16 × Con
 
 /-- What is refused at the entry `p`. -/
 @[expose] def refusedAt (a : ByteArray) (o : ReadOptions) (t : Array Nat) (p : Nat) : Option (Nat × ParseError.Kind) :=
-  let i := numAt t p / 8
-  let v := numAt t (p + 1)
-  let k := numAt t p % 8
+  let i := startAt t p
+  let v := stringAt t p
+  let k := kindAt t p
   let replace := o.loneSurrogates == .replace
   if k = kString then
     if o.loneSurrogates == .reject && v % 2 == 1 then
@@ -368,49 +373,49 @@ theorem nodup_nameKey {o : ReadOptions} : ∀ {ms ms' : List (List UInt16 × Con
     else none
   else if k = kObject then
     if o.repeatedNames == .reject then
-      (repeatedName? a replace t (p + 2) v {}).map fun q =>
-        let name := string? a true (numAt t q / 8 + 1).toUSize (numAt t (q + 1))
-        (numAt t q / 8, .repeatedName (name.getD ""))
+      (repeatedName? a replace t (p + 1) (stopAt t p) {}).map fun q =>
+        let name := string? a true (startAt t q + 1).toUSize (stringAt t q)
+        (startAt t q, .repeatedName (name.getD ""))
     else none
   else none
 
 variable {a : ByteArray} {o : ReadOptions} {t : Array Nat}
 
 theorem refused?_step {p : Nat} (h : p < t.size) (found : Option (Nat × ParseError.Kind)) :
-    refused? a o t p found = refused? a o t (p + 2) (earlier found (refusedAt a o t p)) := by
+    refused? a o t p found = refused? a o t (p + 1) (earlier found (refusedAt a o t p)) := by
   rw [refused?.eq_def, ite_eq_left h]; rfl
 
 theorem refused?_end {p : Nat} (h : ¬ p < t.size) (found : Option (Nat × ParseError.Kind)) :
     refused? a o t p found = found := by
   rw [refused?.eq_def, ite_eq_right h]
 
-/-- The entries of `l` numbers from `p` on contain nothing that is refused. -/
-@[expose] def Clean (a : ByteArray) (o : ReadOptions) (t : Array Nat) (p l : Nat) : Prop :=
-  ∀ m, 2 * m < l → refusedAt a o t (p + 2 * m) = none
+/-- The entries from `p` to `q` contain nothing that is refused. -/
+@[expose] def Clean (a : ByteArray) (o : ReadOptions) (t : Array Nat) (p q : Nat) : Prop :=
+  ∀ m, p ≤ m → m < q → refusedAt a o t m = none
 
 theorem refused?_eq_none_iff : ∀ (n : Nat) {p : Nat} {found : Option (Nat × ParseError.Kind)}, t.size - p ≤ n →
-    (refused? a o t p found = none ↔ found = none ∧ Clean a o t p (t.size - p)) := by
+    (refused? a o t p found = none ↔ found = none ∧ Clean a o t p t.size) := by
   intro n
   induction n with
   | zero =>
     intro p found hn
     rw [refused?_end (by omega)]
-    exact ⟨fun h => ⟨h, fun m hm => by omega⟩, fun h => h.1⟩
+    exact ⟨fun h => ⟨h, fun m hm hm' => by omega⟩, fun h => h.1⟩
   | succ n ih =>
     intro p found hn
     by_cases hp : p < t.size
     · rw [refused?_step hp, ih (by omega), earlier_eq_none, and_assoc]
-      refine and_congr_right fun _ => ⟨fun ⟨h1, h2⟩ m hm => ?_, fun h => ⟨h 0 (by omega), fun m hm => ?_⟩⟩
-      · cases m with
-        | zero => exact h1
-        | succ m => have := h2 m (by omega); rwa [show p + 2 * (m + 1) = p + 2 + 2 * m by omega]
-      · have := h (m + 1) (by omega); rwa [show p + 2 * (m + 1) = p + 2 + 2 * m by omega] at this
+      refine and_congr_right fun _ => ⟨fun ⟨h1, h2⟩ m hm hm' => ?_, fun h => ⟨h p (Nat.le_refl _) hp, fun m hm hm' =>
+        h m (by omega) hm'⟩⟩
+      by_cases e : m = p
+      · exact e ▸ h1
+      · exact h2 m (by omega) hm'
     · rw [refused?_end hp]
-      exact ⟨fun h => ⟨h, fun m hm => by omega⟩, fun h => h.1⟩
+      exact ⟨fun h => ⟨h, fun m hm hm' => by omega⟩, fun h => h.1⟩
 
 theorem refused?_eq_some : ∀ (n : Nat) {p : Nat} {found : Option (Nat × ParseError.Kind)} {z}, t.size - p ≤ n →
     refused? a o t p found = some z → found = some z ∨
-      ∃ m, 2 * m < t.size - p ∧ refusedAt a o t (p + 2 * m) = some z := by
+      ∃ m, p ≤ m ∧ m < t.size ∧ refusedAt a o t m = some z := by
   intro n
   induction n with
   | zero => intro p found z hn h; rw [refused?_end (by omega)] at h; exact .inl h
@@ -421,16 +426,16 @@ theorem refused?_eq_some : ∀ (n : Nat) {p : Nat} {found : Option (Nat × Parse
       rcases ih (by omega) h with h | h
       · rcases earlier_eq_some h with h | h
         · exact .inl h
-        · exact .inr ⟨0, by omega, h⟩
-      · obtain ⟨m, hm, h⟩ := h
-        exact .inr ⟨m + 1, by omega, by rwa [show p + 2 * (m + 1) = p + 2 + 2 * m by omega]⟩
+        · exact .inr ⟨p, Nat.le_refl _, hp, h⟩
+      · obtain ⟨m, hm, hm', h⟩ := h
+        exact .inr ⟨m, by omega, hm', h⟩
     · rw [refused?_end hp] at h; exact .inl h
 
 /-- A refusal is for a lone surrogate or a repeated name, and only if the option says `reject`. -/
 theorem refused?_kind {p i : Nat} {k : ParseError.Kind} (h : refused? a o t p none = some (i, k)) :
     (∃ u, k = .loneSurrogate u ∧ o.loneSurrogates = .reject) ∨
       ∃ s, k = .repeatedName s ∧ o.repeatedNames = .reject := by
-  rcases refused?_eq_some _ (Nat.le_refl _) h with h | ⟨q, _, h⟩
+  rcases refused?_eq_some _ (Nat.le_refl _) h with h | ⟨q, _, _, h⟩
   · cases h
   unfold refusedAt at h
   simp only at h
@@ -451,29 +456,21 @@ theorem refused?_kind {p i : Nat} {k : ParseError.Kind} (h : refused? a o t p no
       · cases h
     · cases h
 
-theorem Clean.append {p l l' : Nat} (hl : l % 2 = 0) :
-    Clean a o t p (l + l') ↔ Clean a o t p l ∧ Clean a o t (p + l) l' := by
-  constructor
-  · refine fun h => ⟨fun m hm => h m (by omega), fun m hm => ?_⟩
-    have := h (l / 2 + m) (by omega)
-    rwa [show p + 2 * (l / 2 + m) = p + l + 2 * m by omega] at this
-  · rintro ⟨h1, h2⟩ m hm
-    by_cases h : 2 * m < l
-    · exact h1 m h
-    · have := h2 (m - l / 2) (by omega)
-      rwa [show p + l + 2 * (m - l / 2) = p + 2 * m by omega] at this
+theorem Clean.append {p q q' : Nat} (h : p ≤ q) (h' : q ≤ q') :
+    Clean a o t p q' ↔ Clean a o t p q ∧ Clean a o t q q' :=
+  ⟨fun H => ⟨fun m h1 h2 => H m h1 (by omega), fun m h1 h2 => H m (by omega) h2⟩,
+    fun ⟨H1, H2⟩ m h1 h2 => if hm : m < q then H1 m h1 hm else H2 m (by omega) h2⟩
 
-theorem Clean.two {p : Nat} : Clean a o t p 2 ↔ refusedAt a o t p = none :=
-  ⟨fun h => h 0 (by omega), fun h m hm => by cases (show m = 0 by omega); exact h⟩
+theorem Clean.one {p : Nat} : Clean a o t p (p + 1) ↔ refusedAt a o t p = none :=
+  ⟨fun h => h p (Nat.le_refl _) (by omega), fun h m h1 h2 => by cases (show m = p by omega); exact h⟩
 
 /-- The entry of a string is refused exactly if the treatment refuses the string. -/
 theorem refusedAt_string {T : List Char} (hs : a.size < USize.size) (hT : utf8String T = a.data.toList) {p : Nat}
-    {us : List UInt16} (h : StringIn T t p us) : refusedAt a o t p = none ↔ (o.treatment.string us).isSome := by
-  have hk : numAt t p % 8 = kString := by
-    obtain ⟨A, x, B, _, _, e, _⟩ := h; rw [e]; simp only [kString]; omega
+    {us : List UInt16} (h : StringIn T (unpack t) (2 * p) us) : refusedAt a o t p = none ↔ (o.treatment.string us).isSome := by
+  have hk := h.kind
   have hl := loneFrom_entry h hs hT
   unfold refusedAt Treatment.string ReadOptions.treatment
-  simp only [hk, ite_true]
+  simp only [kindAt_eq, startAt_eq, stringAt_eq hk, hk, ite_true]
   cases ho : o.loneSurrogates with
   | onAccess => simp [show (LoneSurrogates.onAccess == LoneSurrogates.reject) = false from rfl]
   | replace => simp [show (LoneSurrogates.replace == LoneSurrogates.reject) = false from rfl, JsonSpec.LoneSurrogates.apply]
@@ -489,56 +486,64 @@ theorem refusedAt_string {T : List Char} (hs : a.size < USize.size) (hT : utf8St
       rw [h1, h2, h4]; simp
 
 private def CleanBelow (a : ByteArray) (o : ReadOptions) (t : Array Nat) (T : List Char) (n : Nat) : Prop :=
-  ∀ {p : Nat} {es : List Nat} {c : Content}, es.length ≤ n → Entry T p es c → es <+: t.toList.drop p →
-    (Clean a o t p es.length ↔ (c.treat? o.treatment).isSome)
+  ∀ {p q : Nat} {es : List Nat} {c : Content}, es.length ≤ n → Entry T (2 * p) es c → es <+: (unpack t).toList.drop (2 * p) →
+    2 * q = 2 * p + es.length → (Clean a o t p q ↔ (c.treat? o.treatment).isSome)
 
 private theorem clean_elements {T : List Char} {n : Nat} (H : CleanBelow a o t T n) :
-    ∀ {cs : List Content} {p : Nat} {es : List Nat}, es.length ≤ n → Elements T p es cs → es <+: t.toList.drop p →
-    (Clean a o t p es.length ↔ (Content.treatElements? o.treatment cs).isSome) := by
+    ∀ {cs : List Content} {p q : Nat} {es : List Nat}, es.length ≤ n → Elements T (2 * p) es cs →
+    es <+: (unpack t).toList.drop (2 * p) → 2 * q = 2 * p + es.length →
+    (Clean a o t p q ↔ (Content.treatElements? o.treatment cs).isSome) := by
   intro cs
   induction cs with
   | nil =>
-    intro p es _ h _
+    intro p q es _ h _ hq
     rcases h.uncons with ⟨rfl, _⟩ | ⟨_, _, _, _, _, e, _⟩
-    · exact ⟨fun _ => rfl, fun _ m hm => by simp at hm⟩
+    · exact ⟨fun _ => rfl, fun _ m h1 h2 => by simp at hq; omega⟩
     · cases e
   | cons c cs ih =>
-    intro p es hn h hl
+    intro p q es hn h hl hq
     rcases h.uncons with ⟨_, e⟩ | ⟨e, r, _, _, rfl, hc, h1, h2⟩
     · cases e
     cases hc
-    rw [List.length_append] at hn ⊢
-    rw [Clean.append h1.even, H (by omega) h1 ((List.prefix_append e r).trans hl), ih (by omega) h2 (prefix_tail hl),
+    rw [List.length_append] at hn hq
+    have hl1 := (List.prefix_append e r).trans hl
+    have ha := after_eq h1 hl1
+    have hl2 := prefix_tail hl
+    rw [← ha] at h2 hl2
+    rw [Clean.append (q := after t p) (by omega) (by omega), H (by omega) h1 hl1 ha, ih (by omega) h2 hl2 (by omega),
       Content.treatElements?]
     cases c.treat? o.treatment <;> cases Content.treatElements? o.treatment cs <;> simp
 
 private theorem clean_members {T : List Char} (hs : a.size < USize.size) (hT : utf8String T = a.data.toList) {n : Nat}
     (H : CleanBelow a o t T n) :
-    ∀ {cs : List (List UInt16 × Content)} {p : Nat} {es : List Nat}, es.length ≤ n → Members T p es cs →
-    es <+: t.toList.drop p →
-    (Clean a o t p es.length ↔ (Content.treatMembers? o.treatment cs).isSome) := by
+    ∀ {cs : List (List UInt16 × Content)} {p q : Nat} {es : List Nat}, es.length ≤ n → Members T (2 * p) es cs →
+    es <+: (unpack t).toList.drop (2 * p) → 2 * q = 2 * p + es.length →
+    (Clean a o t p q ↔ (Content.treatMembers? o.treatment cs).isSome) := by
   intro cs
   induction cs with
   | nil =>
-    intro p es _ h _
+    intro p q es _ h _ hq
     rcases h.uncons with ⟨rfl, _⟩ | ⟨_, _, _, _, _, _, _, _, e, _⟩
-    · exact ⟨fun _ => rfl, fun _ m hm => by simp at hm⟩
+    · exact ⟨fun _ => rfl, fun _ m h1 h2 => by simp at hq; omega⟩
     · cases e
   | cons c cs ih =>
-    intro p es hn h hl
+    intro p q es hn h hl hq
     rcases h.uncons with ⟨_, e⟩ | ⟨k₁, k₂, e, r, k, _, _, rfl, hc, hk, h1, h2⟩
     · cases e
     cases hc
-    have el : (k₁ :: k₂ :: (e ++ r)).length = 2 + (e.length + r.length) := by
-      simp only [List.length_cons, List.length_append]; omega
-    rw [el] at hn ⊢
-    have hl1 : e ++ r <+: t.toList.drop (p + 2) := prefix_tail (l := [k₁, k₂]) hl
+    simp only [List.length_cons, List.length_append] at hn hq
+    have hl1 : e ++ r <+: (unpack t).toList.drop (2 * (p + 1)) := prefix_tail (l := [k₁, k₂]) hl
+    have hl2 := (List.prefix_append e r).trans hl1
+    have ha := after_eq (p := p + 1) h1 hl2
+    have hl3 := prefix_tail hl1
+    rw [← ha] at hl3
+    rw [show 2 * p + 2 + e.length = 2 * after t (p + 1) from ha.symm] at h2
     have hp := numAt_prefix hl (i := 0) (by simp)
     have hp' := numAt_prefix hl (i := 1) (by simp)
     simp only [List.getElem_cons_succ, List.getElem_cons_zero, Nat.add_zero] at hp hp'
-    have hk : StringIn T t p k := by rw [StringIn, hp.2, hp'.2]; exact hk
-    rw [Clean.append rfl, Clean.two, refusedAt_string hs hT hk, Clean.append h1.even,
-      H (by omega) h1 ((List.prefix_append e r).trans hl1), ih (by omega) h2 (prefix_tail hl1), Content.treatMembers?]
+    have hk : StringIn T (unpack t) (2 * p) k := by rw [StringIn, hp.2, hp'.2]; exact hk
+    rw [Clean.append (q := p + 1) (by omega) (by omega), Clean.one, refusedAt_string hs hT hk,
+      Clean.append (q := after t (p + 1)) (by omega) (by omega), H (by omega) h1 hl2 ha, ih (by omega) h2 hl3 (by omega), Content.treatMembers?]
     cases o.treatment.string k <;> cases Content.treat? o.treatment _ <;>
       cases Content.treatMembers? o.treatment cs <;> simp
 
@@ -546,55 +551,60 @@ private theorem cleanBelow {T : List Char} (hs : a.size < USize.size) (hT : utf8
     ∀ n, CleanBelow a o t T n := by
   intro n
   induction n with
-  | zero => intro p es c hn h; have := h.two_le; omega
+  | zero => intro p q es c hn h; have := h.two_le; omega
   | succ n ih =>
-    intro p es c hn h hl
-    have hk := EntryAt.code ⟨es, hl, h⟩
-    have h1 := (numAt_prefix hl (i := 1) (by have := h.two_le; omega)).2
+    intro p q es c hn h hl hq
+    have he : EntryAt T (unpack t) (2 * p) c := ⟨es, hl, h⟩
+    have hk := (kindAt_eq t p).trans he.code
+    have leaf : codeOf c ≠ kArray → codeOf c ≠ kObject → (Clean a o t p q ↔ refusedAt a o t p = none) := by
+      intro ha ho
+      have := h.leaf ha ho
+      cases (show q = p + 1 by omega)
+      exact Clean.one
     have other : codeOf c ≠ kString → codeOf c ≠ kObject → refusedAt a o t p = none := by
       intro h1 h2
       unfold refusedAt
       simp only [hk, h1, h2, ite_false]
     cases c with
     | null =>
-      rw [h.leaf (by decide) (by decide), Clean.two, other (by decide) (by decide)]
+      rw [leaf (by decide) (by decide), other (by decide) (by decide)]
       simp [Content.treat?]
     | bool b =>
-      rw [h.leaf (by cases b <;> decide) (by cases b <;> decide), Clean.two,
+      rw [leaf (by cases b <;> decide) (by cases b <;> decide),
         other (by cases b <;> decide) (by cases b <;> decide)]
       simp [Content.treat?]
     | number d =>
-      rw [h.leaf (by simp [codeOf, kNumber, kArray]) (by simp [codeOf, kNumber, kObject]), Clean.two,
+      rw [leaf (by simp [codeOf, kNumber, kArray]) (by simp [codeOf, kNumber, kObject]),
         other (by simp [codeOf, kNumber, kString]) (by simp [codeOf, kNumber, kObject])]
       simp [Content.treat?]
     | string us =>
+      rw [leaf (by simp [codeOf, kString, kArray]) (by simp [codeOf, kString, kObject])]
       obtain ⟨k₁, k₂, rfl, h2⟩ := h.string_inv
       have h0 := (numAt_prefix hl (i := 0) (by simp)).2
+      have h1 := (numAt_prefix hl (i := 1) (by simp)).2
       simp only [Nat.add_zero, List.getElem_cons_succ, List.getElem_cons_zero] at h0 h1
-      have h2 : StringIn T t p us := by rw [StringIn, h0, h1]; exact h2
-      show Clean a o t p 2 ↔ _
-      rw [Clean.two, refusedAt_string hs hT h2]
+      have h2 : StringIn T (unpack t) (2 * p) us := by rw [StringIn, h0, h1]; exact h2
+      rw [ refusedAt_string hs hT h2]
       simp [Content.treat?]
     | array cs =>
       obtain ⟨k, r, rfl, h2⟩ := h.array_inv
-      simp only [List.length_cons] at hn
-      have el : (k :: (p + 2 + r.length) :: r).length = 2 + r.length := by simp only [List.length_cons]; omega
-      rw [el, Clean.append rfl, Clean.two, other (by simp [codeOf, kArray, kString]) (by simp [codeOf, kArray, kObject]),
-        clean_elements ih (by omega) h2 (prefix_tail (l := [k, _]) hl)]
+      simp only [List.length_cons] at hn hq
+      rw [Clean.append (q := p + 1) (by omega) (by omega), Clean.one, other (by simp [codeOf, kArray, kString]) (by simp [codeOf, kArray, kObject]),
+        clean_elements ih (p := p + 1) (by omega) h2 (prefix_tail (l := [k, _]) hl) (by omega)]
       simp [Content.treat?]
     | object ms =>
       obtain ⟨k, r, rfl, h2⟩ := h.object_inv
-      simp only [List.length_cons] at hn
-      simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
-      have el : (k :: (p + 2 + r.length) :: r).length = 2 + r.length := by simp only [List.length_cons]; omega
-      have hl' := prefix_tail (l := [k, _]) hl
-      rw [el, Clean.append rfl, Clean.two, clean_members hs hT ih (by omega) h2 hl', Content.treat?]
-      have hr := repeatedName?_eq_none hs hT (r := o.loneSurrogates == .replace) (t := t) (seen := {}) h2 hl' rfl
+      have h1 := (container_eq he (.inr rfl) hl).1
+      simp only [List.length_cons] at hn hq
+      have hl' : _ <+: (unpack t).toList.drop (2 * (p + 1)) := prefix_tail (l := [k, _]) hl
+      rw [Clean.append (q := p + 1) (by omega) (by omega), Clean.one,
+        clean_members hs hT ih (p := p + 1) (by omega) h2 hl' (by omega), Content.treat?]
+      have hr := repeatedName?_eq_none hs hT (r := o.loneSurrogates == .replace) (t := t) (p := p + 1) (stop := stopAt t p) (seen := {}) h2 hl' (by omega)
       have hseen : ∀ x, ¬ Seen {} x := by intro x; cases x <;> simp [Seen]
       have hat : refusedAt a o t p = none ↔ ((o.repeatedNames == .reject) = true →
           (ms.map fun m => nameKey (o.loneSurrogates == .replace) m.1).Nodup) := by
         unfold refusedAt
-        simp only [hk, h1, show codeOf (.object ms) = kObject from rfl,
+        simp only [hk, show codeOf (.object ms) = kObject from rfl,
           show (kObject = kString) = False by simp [kObject, kString], ite_false, ite_true]
         split
         · next hh => rw [Option.map_eq_none_iff, hr]; exact ⟨fun h _ => h.1, fun h => ⟨h hh, fun _ _ => hseen _⟩⟩
@@ -615,8 +625,8 @@ private theorem cleanBelow {T : List Char} (hs : a.size < USize.size) (hT : utf8
 
 /-- **The options refuse a text** exactly if the treatment that belongs to them refuses what it says. -/
 theorem refused?_eq_none {T : List Char} (hs : a.size < USize.size) (hT : utf8String T = a.data.toList)
-    {c : Content} (h : Entry T 0 t.toList c) : refused? a o t 0 none = none ↔ (c.treat? o.treatment).isSome := by
-  rw [refused?_eq_none_iff _ (Nat.le_refl _), ← cleanBelow (t := t) hs hT _ (Nat.le_refl _) h (by simp)]
+    {c : Content} (h : Entry T 0 (unpack t).toList c) : refused? a o t 0 none = none ↔ (c.treat? o.treatment).isSome := by
+  rw [refused?_eq_none_iff _ (Nat.le_refl _), ← cleanBelow (t := t) (p := 0) (q := t.size) hs hT _ (Nat.le_refl _) h (by simp) (by simp)]
   simp
 
 /-! ## Why something is refused -/
@@ -654,17 +664,18 @@ theorem nameKey_eq {o : ReadOptions} {k k' : List UInt16}
 repeated name is reported, the text has an object in which two names are equal after the treatment of lone
 surrogates. -/
 theorem refused?_reason {T : List Char} (hs : a.size < USize.size) (hT : utf8String T = a.data.toList)
-    {c : Content} (h : Entry T 0 t.toList c) {i : Nat} {k : ParseError.Kind}
+    {c : Content} (h : Entry T 0 (unpack t).toList c) {i : Nat} {k : ParseError.Kind}
     (hr : refused? a o t 0 none = some (i, k)) :
     (∃ u, k = .loneSurrogate u ∧ o.loneSurrogates = .reject ∧ ∃ us ∈ c.strings, FirstLone us u) ∨
     ∃ s, k = .repeatedName s ∧ o.repeatedNames = .reject ∧
       ∃ ms, Within c (.object ms) ∧ ¬ (ms.map fun m => o.treatment.string m.1).Nodup := by
-  rcases refused?_eq_some _ (Nat.le_refl _) hr with hr | ⟨m, hm, hr⟩
+  rcases refused?_eq_some _ (Nat.le_refl _) hr with hr | ⟨m, _, hm, hr⟩
   · cases hr
-  rcases (index_covers h).at_ m (by omega) with ⟨us, h1, h2⟩ | ⟨x, h1, h2, h3⟩
+  rcases (index_covers h).at_ m (by rw [size_unpack]; omega) with ⟨us, h1, h2⟩ | ⟨x, h1, h2, h3⟩
   · refine .inl ?_
+    rw [Nat.zero_add] at h2
     unfold refusedAt at hr
-    simp only [h2.kind, ite_true] at hr
+    simp only [kindAt_eq, startAt_eq, stringAt_eq h2.kind, h2.kind, ite_true] at hr
     split at hr
     · next hl =>
       rw [Bool.and_eq_true] at hl
@@ -676,9 +687,10 @@ theorem refused?_reason {T : List Char} (hs : a.size < USize.size) (hT : utf8Str
         exact ⟨u, rfl, eq_of_beq hl.1, us, h1, h5⟩
     · cases hr
   · refine .inr ?_
+    rw [Nat.zero_add] at h2
     have hk := h2.code
     unfold refusedAt at hr
-    simp only [hk, h3, ite_false] at hr
+    simp only [kindAt_eq, hk, h3, ite_false] at hr
     split at hr
     · next hc =>
       split at hr
@@ -689,13 +701,13 @@ theorem refused?_reason {T : List Char} (hs : a.size < USize.size) (hT : utf8Str
         cases x with
         | object ms =>
           refine ⟨ms, h1, fun hn => ?_⟩
+          have h2' := h2
           obtain ⟨es, hl', he⟩ := h2
-          have h1' := (numAt_prefix hl' (i := 1) (by have := he.two_le; omega)).2
           obtain ⟨k, r, rfl, h6⟩ := he.object_inv
-          simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1'
-          have := (repeatedName?_eq_none hs hT (r := o.loneSurrogates == .replace) (t := t) (seen := {}) h6
-            (prefix_tail (l := [k, _]) hl') rfl).2 ⟨?_, fun m _ => ?_⟩
-          · rw [h1', this] at h4; cases h4
+          have h1' := (container_eq h2' (.inr rfl) hl').1
+          have := (repeatedName?_eq_none hs hT (r := o.loneSurrogates == .replace) (t := t) (p := m + 1) (stop := stopAt t m) (seen := {}) h6
+            (prefix_tail (l := [k, _]) hl') (by omega)).2 ⟨?_, fun m _ => ?_⟩
+          · rw [this] at h4; cases h4
           · rw [List.nodup_iff_pairwise_ne, List.pairwise_map] at hn ⊢
             exact hn.imp fun h e => h (nameKey_eq e)
           · cases nameKey (o.loneSurrogates == .replace) m.1 <;> simp [Seen]

@@ -17,14 +17,6 @@ structure Ordered (t : Array Nat) (i : Nat) : Prop where
   before : ∀ m, 2 * m < t.size → numAt t (2 * m) / 8 < i
   increases : ∀ m m', m < m' → 2 * m' < t.size → numAt t (2 * m) / 8 < numAt t (2 * m') / 8
 
-theorem numAt_push {t : Array Nat} {v p : Nat} : numAt (t.push v) p = if p = t.size then v else numAt t p := by
-  unfold numAt
-  by_cases h : p < t.size
-  · rw [dite_eq_left (by simp; omega), dite_eq_left h, ite_eq_right (by omega), Array.getElem_push_lt h]
-  · by_cases h' : p = t.size
-    · subst h'; simp
-    · rw [dite_eq_right (by simp; omega), dite_eq_right h, ite_eq_right h']
-
 namespace Ordered
 
 variable {t : Array Nat} {i : Nat}
@@ -225,15 +217,17 @@ theorem run_order {a : ByteArray} : ∀ (n i : Nat) {s : State} {t : Array Nat},
 
 /-- **The entries stand in the order of the text.** -/
 theorem index_ordered {a : ByteArray} {t : Array Nat} (hs : a.size < USize.size) (h : index a = some t) {m m' : Nat}
-    (hm : 2 * m' < t.size) (hlt : m < m') : numAt t (2 * m) / 8 < numAt t (2 * m') / 8 := by
-  rw [index_eq hs] at h
+    (hm : m' < t.size) (hlt : m < m') : startAt t m < startAt t m' := by
+  have h' := index_eq hs
+  rw [h] at h'
+  rw [startAt_eq, startAt_eq]
   cases hr : run a 0 .init with
-  | error e => rw [hr] at h; cases h
+  | error e => rw [hr] at h'; cases h'
   | ok t' =>
-    rw [hr] at h; cases h
+    rw [hr] at h'; cases h'
     have h0 : OrderInv 0 .init := ⟨⟨fun m hm => by simp [State.init] at hm, fun m m' _ hm => by simp [State.init] at hm⟩,
       rfl, trivial⟩
-    obtain ⟨⟨j, h⟩, _⟩ := run_order _ 0 (Nat.le_refl _) h0 hr
-    exact h.increases m m' hlt hm
+    obtain ⟨⟨j, ho⟩, _⟩ := run_order _ 0 (Nat.le_refl _) h0 hr
+    exact ho.increases m m' hlt (by rw [size_unpack]; omega)
 
 end JsonLib.Internal

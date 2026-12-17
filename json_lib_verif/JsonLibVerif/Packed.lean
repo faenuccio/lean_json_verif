@@ -13,6 +13,9 @@ public section
 
 namespace JsonLib.Internal
 
+/-- The number at `p` in the index, 0 after the end. -/
+@[expose] def numAt (t : Array Nat) (p : Nat) : Nat := if h : p < t.size then t[p] else 0
+
 /-! ## One entry -/
 
 theorem small_pack {f r : Nat} (hf : f < 2 ^ 41) (hr : r < 2 ^ 22) :

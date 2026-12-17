@@ -1,7 +1,7 @@
 /-
 # The fast indexer computes the index of the machine
 
-`index_eq`: for a text shorter than `USize.size`, `index a` is what the machine computes, errors forgotten. `run_stopped`: where the
+`index_eq`: for a text shorter than `USize.size`, `index a` is what the machine computes, with one number for each entry and errors forgotten. `run_stopped`: where the
 indexer stops, the machine can go on, and gives the error that it gives from the beginning. For each kind of token a lemma says
 that the machine, started inside the token, arrives where the function of the indexer says; the theorem is an induction on the number
 of bytes left.
@@ -9,6 +9,7 @@ of bytes left.
 module
 
 public import JsonLib.Internal.Resume
+public import JsonLibVerif.Packed
 
 public section
 
@@ -652,6 +653,12 @@ theorem run_stringEnd (nm : Bool) (i : USize) (esc : Bool) (t : Array Nat) (st :
 
 /-! ## Tokens as the indexer reads them -/
 
+/-- The position that the indexer takes from the second number of a string. -/
+theorem toNat_stringEnd (j : USize) : (stringEnd a j false / 2).toUSize.toNat = stringEnd a j false / 2 := by
+  have h := stringEnd_le (a := a) j false
+  have h' : stringEnd a j false / 2 < USize.size := by rcases h with e | h <;> omega
+  simp only [Nat.toUSize, USize.toNat_ofNat']; exact Nat.mod_eq_of_lt h'
+
 theorem run_string_token (nm : Bool) (j : USize) (t : Array Nat) (st : Stack) :
     Later a j (stringEnd a j false / 2).toUSize ∧
     Ends (run a j.toNat ⟨.string nm false .plain, t, st⟩) (stringEnd a j false / 2).toUSize
@@ -701,32 +708,48 @@ end
 
 /-! ## The text -/
 
-/-- The open arrays and objects have their entries among the first `n` numbers of the index, each after the one around it. -/
-@[expose] def Nested : Stack → Nat → Prop
-  | .nil, _ => True
-  | .array o st, n => o + 2 ≤ n ∧ Nested st o
-  | .object o st, n => o + 2 ≤ n ∧ Nested st o
+/-- The stack of the machine: there the position of an entry counts numbers, of which an entry has two. -/
+@[expose] def double : Stack → Stack
+  | .nil => .nil
+  | .array o st => .array (2 * o) (double st)
+  | .object o st => .object (2 * o) (double st)
 
-theorem Nested.mono : ∀ {st : Stack} {n m : Nat}, Nested st n → n ≤ m → Nested st m
+/-- The open arrays and objects have their entries among the first `n` of the index, each after the one around it. -/
+@[expose] def Nested (t : Array Nat) : Stack → Nat → Prop
+  | .nil, _ => True
+  | .array o st, n => o + 1 ≤ n ∧ kindAt t o = kArray ∧ Nested t st o
+  | .object o st, n => o + 1 ≤ n ∧ kindAt t o = kObject ∧ Nested t st o
+
+theorem Nested.mono {t : Array Nat} : ∀ {st : Stack} {n m : Nat}, Nested t st n → n ≤ m → Nested t st m
   | .nil, _, _, _, _ => trivial
   | .array .., _, _, h, hm => ⟨Nat.le_trans h.1 hm, h.2⟩
   | .object .., _, _, h, hm => ⟨Nat.le_trans h.1 hm, h.2⟩
 
+/-- Only the kinds of the first `n` entries matter. -/
+theorem Nested.congr {t t' : Array Nat} : ∀ {st : Stack} {n : Nat}, Nested t st n → (∀ o < n, kindAt t' o = kindAt t o) →
+    Nested t' st n
+  | .nil, _, _, _ => trivial
+  | .array o _, _, h, e => ⟨h.1, (e o h.1).trans h.2.1, h.2.2.congr fun p hp => e p (Nat.lt_trans hp h.1)⟩
+  | .object o _, _, h, e => ⟨h.1, (e o h.1).trans h.2.1, h.2.2.congr fun p hp => e p (Nat.lt_trans hp h.1)⟩
+
+theorem Nested.push {t : Array Nat} {st : Stack} (h : Nested t st t.size) (x : Nat) : Nested (t.push x) st t.size :=
+  h.congr fun o ho => by rw [kindAt, kindAt, entryAt_push, ite_eq_right (Nat.ne_of_lt ho)]
+
 /-- What holds whenever the indexer is called. Where a value or a name may come directly after `[` or `{`, the array or object does
 not end there. Otherwise the index has grown since the innermost array or object began. -/
 @[expose] def Ready (a : ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : Prop :=
-  (∃ n, n < t.size ∧ Nested st n) ∨
-  Nested st t.size ∧ m ≠ .after ∧ ∀ h : skipWs a i < a.usize,
+  (∃ n, n < t.size ∧ Nested t st n) ∨
+  Nested t st t.size ∧ m ≠ .after ∧ ∀ h : skipWs a i < a.usize,
     (m.resume t st = .valueOrClose → a.uget (skipWs a i) (lt_size h) ≠ 0x5D) ∧
     (m.resume t st = .nameOrClose → a.uget (skipWs a i) (lt_size h) ≠ 0x7D)
 
 theorem Ready.fits {a : ByteArray} {m : Mode} {i : USize} {t : Array Nat} {st : Stack} (h : Ready a m i t st) :
-    Nested st t.size := by
+    Nested t st t.size := by
   rcases h with ⟨n, hn, h⟩ | h
   · exact h.mono (Nat.le_of_lt hn)
   · exact h.1
 
-theorem resume_later {t : Array Nat} {st : Stack} {n : Nat} (hn : n < t.size) (h : Nested st n) (m : Mode) :
+theorem resume_later {t : Array Nat} {st : Stack} {n : Nat} (hn : n < t.size) (h : Nested t st n) (m : Mode) :
     m.resume t st = match m with | .value => .value | .name => .name | .after => .after := by
   cases m <;> cases st <;> simp only [Mode.resume] <;> (rw [ite_eq_right (by have := h.1; omega)])
 
@@ -746,8 +769,8 @@ theorem Ready.not_close {a : ByteArray} {m : Mode} {i : USize} {t : Array Nat} {
   · rw [resume_later hn h]; cases m <;> exact ⟨nofun, nofun⟩
   · exact h.2.2 hj
 
-theorem run_start (a : ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) :
-    run a i.toNat ⟨m.resume t st, t, st⟩ = run a (skipWs a i).toNat ⟨m.resume t st, t, st⟩ := by
+theorem run_start (a : ByteArray) (m : Mode) (i : USize) (t T : Array Nat) (st S : Stack) :
+    run a i.toNat ⟨m.resume t st, T, S⟩ = run a (skipWs a i).toNat ⟨m.resume t st, T, S⟩ := by
   apply run_skipWs
   intro i b h
   unfold Mode.resume
@@ -756,15 +779,15 @@ theorem run_start (a : ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : S
 /-- What is known of the result `o` of the indexer, if the machine computes `x` from the same place. If the indexer stops, the
 machine gives an error, and the same error if it goes on from where the indexer has stopped. -/
 @[expose] def Agrees (a : ByteArray) (x : Except (Nat × Kind) (Array Nat)) : Indexed → Prop
-  | .complete t => x = .ok t
-  | .stopped m i t st => x.toOption = none ∧ x = run a i.toNat ⟨m.resume t st, t, st⟩
+  | .complete t => x = .ok (unpack t)
+  | .stopped m i t st => x.toOption = none ∧ x = run a i.toNat ⟨m.resume t st, unpack t, double st⟩
 
 theorem agrees_token {a : ByteArray} {x y : Except (Nat × Kind) (Array Nat)} {i j e : USize} {o : Indexed} {m : Mode}
     {t : Array Nat} {st : Stack} (hj : i.toNat ≤ j.toNat) (hl : Later a j e) (hx : Ends x e y)
-    (hs : x = run a j.toNat ⟨m.resume t st, t, st⟩) (ho : i.toNat < e.toNat → Agrees a y o) :
+    (hs : x = run a j.toNat ⟨m.resume t st, unpack t, double st⟩) (ho : i.toNat < e.toNat → j.toNat ≤ e.toNat → Agrees a y o) :
     Agrees a x (if i < e then o else .stopped m j t st) := by
   split
-  · next h => rw [hx.of_ne (ne_zero_of_lt h)]; exact ho (USize.lt_iff_toNat_lt.1 h)
+  · next h => rw [hx.of_ne (ne_zero_of_lt h)]; have h0 := ne_zero_of_lt h; exact ho (USize.lt_iff_toNat_lt.1 h) (Nat.le_of_lt (hl.resolve_left h0).1)
   · next h => exact ⟨hx.of_zero (zero_of_not_lt hj hl h), hs⟩
 
 theorem skipWs_skipWs (a : ByteArray) (i : USize) : skipWs a (skipWs a i) = skipWs a i := by
@@ -775,23 +798,23 @@ theorem skipWs_skipWs (a : ByteArray) (i : USize) : skipWs a (skipWs a i) = skip
 
 /-- The indexer agrees with the machine, from each place to which it comes. -/
 theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USize) (t : Array Nat) (st : Stack)
-    (hr : Ready a m i t st) : Agrees a (run a i.toNat ⟨m.resume t st, t, st⟩) (go a m i t st) := by
+    (hr : Ready a m i t st) : Agrees a (run a i.toNat ⟨m.resume t st, unpack t, double st⟩) (go a m i t st) := by
   induction hn : a.size - i.toNat using Nat.strongRecOn generalizing m i t st with
   | _ n ih =>
   subst hn
   have rec_ : ∀ (m : Mode) (k : USize) t st, i.toNat < k.toNat → i.toNat < a.size → Ready a m k t st →
-      Agrees a (run a k.toNat ⟨m.resume t st, t, st⟩) (go a m k t st) :=
+      Agrees a (run a k.toNat ⟨m.resume t st, unpack t, double st⟩) (go a m k t st) :=
     fun m k t st hk hi hr => ih (a.size - k.toNat) (by omega) m k t st hr rfl
-  have grown : ∀ (m : Mode) (k : USize) (c v : Nat), Ready a m k ((t.push c).push v) st :=
-    fun m k c v => .inl ⟨t.size, by simp only [Array.size_push]; omega, hr.fits⟩
-  have rest : ∀ (m : Mode) (k : USize) (c v : Nat), i.toNat < k.toNat → i.toNat < a.size →
-      Agrees a (run a k.toNat ⟨match m with | .value => .value | .name => .name | .after => .after, (t.push c).push v, st⟩)
-        (go a m k ((t.push c).push v) st) := by
-    intro m k c v hk hi
-    rw [← resume_later (show t.size < ((t.push c).push v).size by simp only [Array.size_push]; omega) hr.fits m]
-    exact rec_ m k _ st hk hi (grown m k c v)
-  have closed : ∀ (k : USize) (t' : Array Nat) (st' : Stack) (n : Nat), n < t'.size → Nested st' n → i.toNat < k.toNat →
-      i.toNat < a.size → Agrees a (run a k.toNat ⟨.after, t', st'⟩) (go a .after k t' st') :=
+  have rest : ∀ (m : Mode) (k : USize) (x c v : Nat), unpack (t.push x) = ((unpack t).push c).push v → i.toNat < k.toNat →
+      i.toNat < a.size → Agrees a (run a k.toNat
+        ⟨match m with | .value => .value | .name => .name | .after => .after, ((unpack t).push c).push v, double st⟩)
+        (go a m k (t.push x) st) := by
+    intro m k x c v hx hk hi
+    have h1 : t.size < (t.push x).size := by simp only [Array.size_push]; omega
+    rw [← hx, ← resume_later h1 (hr.fits.push x) m]
+    exact rec_ m k _ st hk hi (.inl ⟨t.size, h1, hr.fits.push x⟩)
+  have closed : ∀ (k : USize) (t' : Array Nat) (st' : Stack) (n : Nat), n < t'.size → Nested t' st' n → i.toNat < k.toNat →
+      i.toNat < a.size → Agrees a (run a k.toNat ⟨.after, unpack t', double st'⟩) (go a .after k t' st') :=
     fun k t' st' n h1 h2 hk hi => rec_ .after k t' st' hk hi (.inl ⟨n, h1, h2⟩)
   rw [run_start, go.eq_def]
   have h0 := le_skipWs a i
@@ -807,8 +830,8 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
     cases m with
     | value =>
       -- the first byte of a value, which the machine reads as `stepValue` does
-      have first : ∃ x, run a j.toNat ⟨Mode.resume .value t st, t, st⟩ =
-          match stepValue j.toNat (a.uget j (lt_size h)) x t st with
+      have first : ∃ x, run a j.toNat ⟨Mode.resume .value t st, unpack t, double st⟩ =
+          match stepValue j.toNat (a.uget j (lt_size h)) x (unpack t) (double st) with
           | .ok s' => run a (j + 1).toNat s'
           | .error k => .error (j.toNat, k) := by
         rw [run_uget h]
@@ -819,36 +842,45 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
           have := hc.1 e
           rw [e]; simp only [step, hw, this, Bool.false_eq_true, ite_false]
       obtain ⟨x, first⟩ := first
-      have ok : ∀ s, stepValue j.toNat (a.uget j (lt_size h)) x t st = .ok s →
-          run a j.toNat ⟨Mode.resume .value t st, t, st⟩ = run a (j + 1).toNat s := by
+      have ok : ∀ s, stepValue j.toNat (a.uget j (lt_size h)) x (unpack t) (double st) = .ok s →
+          run a j.toNat ⟨Mode.resume .value t st, unpack t, double st⟩ = run a (j + 1).toNat s := by
         intro s hs; rw [first, hs]
-      generalize hR : run a j.toNat ⟨Mode.resume .value t st, t, st⟩ = R at *
-      have literal : ∀ (y : UInt8) (r : List UInt8) (c : Nat),
-          stepValue j.toNat (a.uget j (lt_size h)) x t st = .ok ⟨.literal (y :: r), t.push (8 * j.toNat + c), st⟩ →
+      generalize hR : run a j.toNat ⟨Mode.resume .value t st, unpack t, double st⟩ = R at *
+      have literal : ∀ (y : UInt8) (r : List UInt8) (c : Nat) (hc : c < 8) (_ : c ≠ kString) (_ : c ≠ kArray) (_ : c ≠ kObject),
+          stepValue j.toNat (a.uget j (lt_size h)) x (unpack t) (double st) =
+            .ok ⟨.literal (y :: r), (unpack t).push (8 * j.toNat + c), double st⟩ →
           Agrees a R (if i < literalEnd a (j + 1) (y :: r) then
-              go a .after (literalEnd a (j + 1) (y :: r))
-                ((t.push (8 * j.toNat + c)).push (literalEnd a (j + 1) (y :: r)).toNat) st
+              go a .after (literalEnd a (j + 1) (y :: r)) (t.push (scalarEntry j (literalEnd a (j + 1) (y :: r)) (USize.ofNat c))) st
             else .stopped .value j t st) := by
-        intro y r c hs
-        refine agrees_token h0 (.next h (later_literalEnd _ _ _)) ?_ hR.symm (fun hlt => rest .after _ _ _ hlt (by omega))
-        rw [ok _ hs]; exact run_literal ha _ _ _ _ _
+        intro y r c hc c1 c2 c3 hs
+        have ec := toNat_kind hc
+        refine agrees_token h0 (.next h (later_literalEnd _ _ _)) ?_ hR.symm (fun hlt hje =>
+          rest .after _ _ _ _ (unpack_scalarEntry t (by omega) (by omega) (by omega) (by omega) hje) hlt (by omega))
+        rw [ok _ hs, ec]; exact run_literal ha _ _ _ _ _
       dsimp only
       generalize hb : a.uget j (lt_size h) = b at *
       by_cases b1 : b = 0x22
       · rw [ite_eq_left b1]
-        have hs : stepValue j.toNat b x t st = .ok ⟨.string false false .plain, t.push (8 * j.toNat + kString), st⟩ := by
+        have hs : stepValue j.toNat b x (unpack t) (double st) = .ok ⟨.string false false .plain, (unpack t).push (8 * j.toNat + kString), double st⟩ := by
           unfold stepValue; rw [ite_eq_left b1]
-        have tk := run_string_token ha false (j + 1) (t.push (8 * j.toNat + kString)) st
+        have tk := run_string_token ha false (j + 1) ((unpack t).push (8 * j.toNat + kString)) (double st)
         rw [← ok _ hs] at tk
-        exact agrees_token h0 (.next h tk.1) tk.2 hR.symm (fun hlt => rest .after _ _ _ hlt (by omega))
+        exact agrees_token h0 (.next h tk.1) tk.2 hR.symm (fun hlt hje =>
+          rest .after _ _ _ _ (unpack_stringEntry t (toNat_stringEnd ha _) hje) hlt (by omega))
       by_cases b2 : b = 0x5B
       · rw [ite_eq_right b1, ite_eq_left b2]
-        have hs : stepValue j.toNat b x t st =
-            .ok ⟨.valueOrClose, (t.push (8 * j.toNat + kArray)).push 0, .array t.size st⟩ := by
+        have hs : stepValue j.toNat b x (unpack t) (double st) =
+            .ok ⟨.valueOrClose, unpack (t.push (openEntry j 2)), double (.array t.size st)⟩ := by
+          have ek : (USize.ofNat 2).toNat = kArray := toNat_kind (by decide)
+          have e := unpack_openEntry t (i := j) (k := 2) (.inl ek)
+          rw [e, show (USize.toNat 2) = kArray from ek, double, ← size_unpack]
           unfold stepValue; rw [ite_eq_right b1, ite_eq_left b2]
         have e := ok _ hs
-        have size : ((t.push (8 * j.toNat + kArray)).push 0).size = t.size + 2 := by simp only [Array.size_push]
-        generalize (t.push (8 * j.toNat + kArray)).push 0 = t' at *
+        have size : (t.push (openEntry j 2)).size = t.size + 1 := by simp only [Array.size_push]
+        have kind : kindAt (t.push (openEntry j 2)) t.size = kArray :=
+          (kindAt_openEntry t (k := 2) (by rw [show (USize.toNat 2) = _ from toNat_kind (by decide)]; decide)).trans (toNat_kind (by decide))
+        have nest := hr.fits.push (openEntry j 2)
+        generalize t.push (openEntry j 2) = t' at *
         have hm : Mode.resume .value t' (.array t.size st) = .valueOrClose := ite_eq_left (by omega)
         rw [run_skipWs _ (by intro i b h; simp [step, h])] at e
         split
@@ -856,14 +888,14 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
           have h3 := toNat_succ h'
           split
           · next hq =>
-            have : run a (skipWs a (j + 1)).toNat ⟨.valueOrClose, t', .array t.size st⟩ =
-                run a (skipWs a (j + 1) + 1).toNat ⟨.after, t'.set! (t.size + 1) t'.size, st⟩ := by
-              rw [run_uget h']; simp only [step, hq, stepAfter, close]; rfl
+            have : run a (skipWs a (j + 1)).toNat ⟨.valueOrClose, unpack t', double (.array t.size st)⟩ =
+                run a (skipWs a (j + 1) + 1).toNat ⟨.after, unpack (setRest t' t.size (t'.size - t.size)), double st⟩ := by
+              rw [run_uget h', ← close_setRest (by omega) (.inl kind)]; simp only [step, hq, stepAfter, double]; rfl
             rw [e, this]
-            exact closed _ _ _ t.size (by simp only [Array.size_set!]; omega) hr.fits (by omega) (by omega)
+            exact closed _ _ _ t.size (by rw [size_setRest]; omega) (nest.congr fun _ _ => kindAt_setRest ..) (by omega) (by omega)
           · next hq =>
             rw [e, ← hm]
-            refine rec_ .value _ _ _ (by omega) (by omega) (.inr ⟨⟨by omega, hr.fits⟩, nofun, fun h'' => ⟨fun _ => ?_, ?_⟩⟩)
+            refine rec_ .value _ _ _ (by omega) (by omega) (.inr ⟨⟨by omega, kind, nest⟩, nofun, fun h'' => ⟨fun _ => ?_, ?_⟩⟩)
             · have key : ∀ (k : USize) (hk : k < a.usize), k = skipWs a (j + 1) → a.uget k (lt_size hk) ≠ 0x5D := by
                 rintro _ _ rfl; exact hq
               exact key _ h'' (skipWs_skipWs ..)
@@ -873,12 +905,18 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
           rw [e, run_ge (size_le ha h')]; rfl
       by_cases b3 : b = 0x7B
       · rw [ite_eq_right b1, ite_eq_right b2, ite_eq_left b3]
-        have hs : stepValue j.toNat b x t st =
-            .ok ⟨.nameOrClose, (t.push (8 * j.toNat + kObject)).push 0, .object t.size st⟩ := by
+        have hs : stepValue j.toNat b x (unpack t) (double st) =
+            .ok ⟨.nameOrClose, unpack (t.push (openEntry j 3)), double (.object t.size st)⟩ := by
+          have ek : (USize.ofNat 3).toNat = kObject := toNat_kind (by decide)
+          have e := unpack_openEntry t (i := j) (k := 3) (.inr ek)
+          rw [e, show (USize.toNat 3) = kObject from ek, double, ← size_unpack]
           unfold stepValue; rw [ite_eq_right b1, ite_eq_right b2, ite_eq_left b3]
         have e := ok _ hs
-        have size : ((t.push (8 * j.toNat + kObject)).push 0).size = t.size + 2 := by simp only [Array.size_push]
-        generalize (t.push (8 * j.toNat + kObject)).push 0 = t' at *
+        have size : (t.push (openEntry j 3)).size = t.size + 1 := by simp only [Array.size_push]
+        have kind : kindAt (t.push (openEntry j 3)) t.size = kObject :=
+          (kindAt_openEntry t (k := 3) (by rw [show (USize.toNat 3) = _ from toNat_kind (by decide)]; decide)).trans (toNat_kind (by decide))
+        have nest := hr.fits.push (openEntry j 3)
+        generalize t.push (openEntry j 3) = t' at *
         have hm : Mode.resume .name t' (.object t.size st) = .nameOrClose := ite_eq_left (by omega)
         rw [run_skipWs _ (by intro i b h; simp [step, h])] at e
         split
@@ -886,14 +924,14 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
           have h3 := toNat_succ h'
           split
           · next hq =>
-            have : run a (skipWs a (j + 1)).toNat ⟨.nameOrClose, t', .object t.size st⟩ =
-                run a (skipWs a (j + 1) + 1).toNat ⟨.after, t'.set! (t.size + 1) t'.size, st⟩ := by
-              rw [run_uget h']; simp only [step, hq, stepAfter, close]; rfl
+            have : run a (skipWs a (j + 1)).toNat ⟨.nameOrClose, unpack t', double (.object t.size st)⟩ =
+                run a (skipWs a (j + 1) + 1).toNat ⟨.after, unpack (setRest t' t.size (t'.size - t.size)), double st⟩ := by
+              rw [run_uget h', ← close_setRest (by omega) (.inr kind)]; simp only [step, hq, stepAfter, double]; rfl
             rw [e, this]
-            exact closed _ _ _ t.size (by simp only [Array.size_set!]; omega) hr.fits (by omega) (by omega)
+            exact closed _ _ _ t.size (by rw [size_setRest]; omega) (nest.congr fun _ _ => kindAt_setRest ..) (by omega) (by omega)
           · next hq =>
             rw [e, ← hm]
-            refine rec_ .name _ _ _ (by omega) (by omega) (.inr ⟨⟨by omega, hr.fits⟩, nofun, fun h'' => ⟨?_, fun _ => ?_⟩⟩)
+            refine rec_ .name _ _ _ (by omega) (by omega) (.inr ⟨⟨by omega, kind, nest⟩, nofun, fun h'' => ⟨?_, fun _ => ?_⟩⟩)
             · rw [hm]; nofun
             · have key : ∀ (k : USize) (hk : k < a.usize), k = skipWs a (j + 1) → a.uget k (lt_size hk) ≠ 0x7D := by
                 rintro _ _ rfl; exact hq
@@ -904,54 +942,60 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
       rw [ite_eq_right b1, ite_eq_right b2, ite_eq_right b3]
       by_cases b4 : b = 0x2D ∨ isDigit b = true
       · rw [ite_eq_left b4]
-        obtain ⟨s, hs, hl, tk⟩ := run_number_token ha h x (by rw [hb]; exact b4) t st
+        obtain ⟨s, hs, hl, tk⟩ := run_number_token ha h x (by rw [hb]; exact b4) (unpack t) (double st)
         rw [hb] at hs hl tk
         rw [← ok _ hs] at tk
-        exact agrees_token h0 hl tk hR.symm (fun hlt => rest .after _ _ _ hlt (by omega))
+        have ek : (USize.ofNat 0).toNat = kNumber := toNat_kind (by decide)
+        have e0 := fun e he => unpack_scalarEntry t (i := j) (e := e) (k := 0) (by rw [show (USize.toNat 0) = _ from ek]; decide)
+          (by rw [show (USize.toNat 0) = _ from ek]; decide) (by rw [show (USize.toNat 0) = _ from ek]; decide)
+          (by rw [show (USize.toNat 0) = _ from ek]; decide) he
+        rw [show (USize.toNat 0) = kNumber from ek] at e0
+        exact agrees_token h0 hl tk hR.symm (fun hlt hje => rest .after _ _ _ _ (e0 _ hje) hlt (by omega))
       rw [ite_eq_right b4]
       obtain ⟨b4, b4'⟩ := not_or.1 b4
       have b5 : b ≠ 0x30 := by rintro rfl; exact b4' rfl
-      have hs : stepValue j.toNat b x t st = _ := rfl
+      have hs : stepValue j.toNat b x (unpack t) (double st) = _ := rfl
       conv at hs =>
         rhs
         unfold stepValue
         rw [ite_eq_right b1, ite_eq_right b2, ite_eq_right b3, ite_eq_right b4, ite_eq_right b5, ite_eq_right b4']
       by_cases b6 : b = 0x6E
-      · rw [ite_eq_left b6] at hs; rw [ite_eq_left b6]; exact literal _ _ _ hs
+      · rw [ite_eq_left b6] at hs; rw [ite_eq_left b6]; exact literal _ _ _ (by decide) (by decide) (by decide) (by decide) hs
       by_cases b7 : b = 0x74
-      · rw [ite_eq_right b6, ite_eq_left b7] at hs; rw [ite_eq_right b6, ite_eq_left b7]; exact literal _ _ _ hs
+      · rw [ite_eq_right b6, ite_eq_left b7] at hs; rw [ite_eq_right b6, ite_eq_left b7]; exact literal _ _ _ (by decide) (by decide) (by decide) (by decide) hs
       by_cases b8 : b = 0x66
       · rw [ite_eq_right b6, ite_eq_right b7, ite_eq_left b8] at hs
-        rw [ite_eq_right b6, ite_eq_right b7, ite_eq_left b8]; exact literal _ _ _ hs
+        rw [ite_eq_right b6, ite_eq_right b7, ite_eq_left b8]; exact literal _ _ _ (by decide) (by decide) (by decide) (by decide) hs
       rw [ite_eq_right b6, ite_eq_right b7, ite_eq_right b8] at hs
       rw [ite_eq_right b6, ite_eq_right b7, ite_eq_right b8]
       refine ⟨?_, hR.symm⟩
       rw [first, hs]; rfl
     | name =>
-      have first : run a j.toNat ⟨Mode.resume .name t st, t, st⟩ =
+      have first : run a j.toNat ⟨Mode.resume .name t st, unpack t, double st⟩ =
           if a.uget j (lt_size h) = 0x22 then
-            run a (j + 1).toNat ⟨.string true false .plain, t.push (8 * j.toNat + kString), st⟩
-          else run a j.toNat ⟨Mode.resume .name t st, t, st⟩ := by
+            run a (j + 1).toNat ⟨.string true false .plain, (unpack t).push (8 * j.toNat + kString), double st⟩
+          else run a j.toNat ⟨Mode.resume .name t st, unpack t, double st⟩ := by
         split
         · next hq =>
           rw [run_uget h]
           rcases resume_name t st with e | e <;> rw [e] <;> simp only [step, hq] <;> rfl
         · rfl
-      have wrong : a.uget j (lt_size h) ≠ 0x22 → (run a j.toNat ⟨Mode.resume .name t st, t, st⟩).toOption = none := by
+      have wrong : a.uget j (lt_size h) ≠ 0x22 → (run a j.toNat ⟨Mode.resume .name t st, unpack t, double st⟩).toOption = none := by
         intro hq
         rw [run_uget h]
         rcases resume_name t st with e | e
         · rw [e]; simp only [step, hw, hq, Bool.false_eq_true, ite_false]; rfl
         · have := hc.2 e
           rw [e]; simp only [step, hw, hq, this, Bool.false_eq_true, ite_false]; rfl
-      generalize hR : run a j.toNat ⟨Mode.resume .name t st, t, st⟩ = R at *
+      generalize hR : run a j.toNat ⟨Mode.resume .name t st, unpack t, double st⟩ = R at *
       dsimp only
       generalize hb : a.uget j (lt_size h) = b at *
       by_cases b1 : b = 0x22
       · rw [ite_eq_left b1] at first ⊢
-        have tk := run_string_token ha true (j + 1) (t.push (8 * j.toNat + kString)) st
+        have tk := run_string_token ha true (j + 1) ((unpack t).push (8 * j.toNat + kString)) (double st)
         rw [← first] at tk
-        refine agrees_token h0 (.next h tk.1) tk.2 hR.symm (fun hlt => ?_)
+        refine agrees_token h0 (.next h tk.1) tk.2 hR.symm (fun hlt hje => ?_)
+        have hx := unpack_stringEntry t (toNat_stringEnd ha (j + 1)) hje
         have e := tk.2.of_ne (by intro e; rw [e] at hlt; simp at hlt)
         generalize stringEnd a (j + 1) false = v at *
         have hc := le_skipWs a (v / 2).toUSize
@@ -963,10 +1007,10 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
           have hw' := skipWs_end h'
           split
           · next hq =>
-            have : run a (skipWs a (v / 2).toUSize).toNat ⟨.colon, (t.push (8 * j.toNat + kString)).push v, st⟩ =
-                run a (skipWs a (v / 2).toUSize + 1).toNat ⟨.value, (t.push (8 * j.toNat + kString)).push v, st⟩ := by
+            have : run a (skipWs a (v / 2).toUSize).toNat ⟨.colon, ((unpack t).push (8 * j.toNat + kString)).push v, double st⟩ =
+                run a (skipWs a (v / 2).toUSize + 1).toNat ⟨.value, ((unpack t).push (8 * j.toNat + kString)).push v, double st⟩ := by
               rw [run_uget h']; simp only [step, hq, ite_true]; rfl
-            rw [this]; exact rest .value _ _ _ (by omega) (by omega)
+            rw [this]; exact rest .value _ _ _ _ hx (by omega) (by omega)
           · next hq =>
             refine ⟨?_, by rw [← e, hR]⟩
             rw [run_uget h']; simp only [step, hw', hq, Bool.false_eq_true, ite_false]; rfl
@@ -976,42 +1020,42 @@ theorem go_agrees {a : ByteArray} (ha : a.size < USize.size) (m : Mode) (i : USi
       · rw [ite_eq_right b1]
         exact ⟨wrong b1, hR.symm⟩
     | after =>
-      obtain ⟨n, hn, hf⟩ : ∃ n, n < t.size ∧ Nested st n := hr.resolve_right (fun h => h.2.1 rfl)
-      have first : ∀ s, stepAfter (a.uget j (lt_size h)) t st = .ok s →
-          run a j.toNat ⟨Mode.resume .after t st, t, st⟩ = run a (j + 1).toNat s := by
+      obtain ⟨n, hn, hf⟩ : ∃ n, n < t.size ∧ Nested t st n := hr.resolve_right (fun h => h.2.1 rfl)
+      have first : ∀ s, stepAfter (a.uget j (lt_size h)) (unpack t) (double st) = .ok s →
+          run a j.toNat ⟨Mode.resume .after t st, unpack t, double st⟩ = run a (j + 1).toNat s := by
         intro s hs; rw [run_uget h]; simp only [Mode.resume, step, hs]
-      have wrong : ∀ k, stepAfter (a.uget j (lt_size h)) t st = .error k →
-          Agrees a (run a j.toNat ⟨Mode.resume .after t st, t, st⟩) (.stopped .after j t st) := by
+      have wrong : ∀ k, stepAfter (a.uget j (lt_size h)) (unpack t) (double st) = .error k →
+          Agrees a (run a j.toNat ⟨Mode.resume .after t st, unpack t, double st⟩) (.stopped .after j t st) := by
         intro s hs; refine ⟨?_, rfl⟩; rw [run_uget h]; simp only [Mode.resume, step, hs]; rfl
       dsimp only
       generalize hb : a.uget j (lt_size h) = b at *
       cases st with
-      | nil => exact wrong (.unexpected .endOfInput) (by simp only [stepAfter, hw, Bool.false_eq_true, ite_false])
+      | nil => exact wrong (.unexpected .endOfInput) (by simp only [stepAfter, double, hw, Bool.false_eq_true, ite_false])
       | array o st' =>
         dsimp only
         by_cases b1 : b = 0x2C
-        · rw [ite_eq_left b1, first ⟨.value, t, .array o st'⟩ (by simp only [stepAfter, b1, ite_true]; rfl)]
+        · rw [ite_eq_left b1, first ⟨.value, unpack t, double (.array o st')⟩ (by simp only [stepAfter, b1, ite_true, double]; rfl)]
           have := rec_ .value (j + 1) t (.array o st') (by omega) (by omega) (.inl ⟨n, hn, hf⟩)
           rwa [resume_later hn hf] at this
         by_cases b2 : b = 0x5D
-        · rw [ite_eq_right b1, ite_eq_left b2, first (close o t st')
-            (by simp only [stepAfter, hw, b1, ite_eq_left b2, Bool.false_eq_true, ite_false])]
-          exact closed _ _ _ o (by simp only [Array.size_set!]; have := hf.1; omega) hf.2 (by omega) (by omega)
+        · rw [ite_eq_right b1, ite_eq_left b2, first _ (by simp only [stepAfter, double, hw, b1, ite_eq_left b2, Bool.false_eq_true, ite_false]; rfl),
+            close_setRest (by have := hf.1; omega) (.inl hf.2.1)]
+          exact closed _ _ _ o (by rw [size_setRest]; have := hf.1; omega) (hf.2.2.congr fun _ _ => kindAt_setRest ..) (by omega) (by omega)
         rw [ite_eq_right b1, ite_eq_right b2]
-        exact wrong (.unexpected .commaOrBracket) (by simp only [stepAfter, hw, b1, b2, Bool.false_eq_true, ite_false])
+        exact wrong (.unexpected .commaOrBracket) (by simp only [stepAfter, double, hw, b1, b2, Bool.false_eq_true, ite_false])
       | object o st' =>
         dsimp only
         by_cases b1 : b = 0x2C
-        · rw [ite_eq_left b1, first ⟨.name, t, .object o st'⟩ (by simp only [stepAfter, b1, ite_true]; rfl)]
+        · rw [ite_eq_left b1, first ⟨.name, unpack t, double (.object o st')⟩ (by simp only [stepAfter, b1, ite_true, double]; rfl)]
           have := rec_ .name (j + 1) t (.object o st') (by omega) (by omega) (.inl ⟨n, hn, hf⟩)
           rwa [resume_later hn hf] at this
         by_cases b2 : b = 0x7D
-        · rw [ite_eq_right b1, ite_eq_left b2, first (close o t st')
-            (by simp only [stepAfter, hw, b1, ite_eq_left b2, Bool.false_eq_true, ite_false])]
-          exact closed _ _ _ o (by simp only [Array.size_set!]; have := hf.1; omega) hf.2 (by omega) (by omega)
+        · rw [ite_eq_right b1, ite_eq_left b2, first _ (by simp only [stepAfter, double, hw, b1, ite_eq_left b2, Bool.false_eq_true, ite_false]; rfl),
+            close_setRest (by have := hf.1; omega) (.inr hf.2.1)]
+          exact closed _ _ _ o (by rw [size_setRest]; have := hf.1; omega) (hf.2.2.congr fun _ _ => kindAt_setRest ..) (by omega) (by omega)
         rw [ite_eq_right b1, ite_eq_right b2]
-        exact wrong (.unexpected .commaOrBrace) (by simp only [stepAfter, hw, b1, b2, Bool.false_eq_true, ite_false])
-  · have e := run_ge (size_le ha h) ⟨m.resume t st, t, st⟩
+        exact wrong (.unexpected .commaOrBrace) (by simp only [stepAfter, double, hw, b1, b2, Bool.false_eq_true, ite_false])
+  · have e := run_ge (size_le ha h) ⟨m.resume t st, unpack t, double st⟩
     simp only [h, dite_false]
     cases m with
     | after =>
@@ -1038,15 +1082,16 @@ theorem indexText_agrees {a : ByteArray} (ha : a.size < USize.size) : Agrees a (
 theorem index_complete {a : ByteArray} {t : Array Nat} (h : indexText a = .complete t) : index a = some t := by
   rw [index, h]
 
-/-- For a text shorter than `USize.size`, `index a` is what the machine computes, errors forgotten. -/
-theorem index_eq {a : ByteArray} (ha : a.size < USize.size) : index a = (run a 0 .init).toOption := by
+/-- For a text shorter than `USize.size`, `index a` is what the machine computes, with one number for each entry and errors
+forgotten. -/
+theorem index_eq {a : ByteArray} (ha : a.size < USize.size) : (index a).map unpack = (run a 0 .init).toOption := by
   have h := indexText_agrees ha
   unfold index
   split <;> next e => rw [e] at h; first | exact (congrArg Except.toOption h).symm | exact h.1.symm
 
 /-- If the indexer stops, the machine gives from there the error that it gives from the beginning. -/
 theorem run_stopped {a : ByteArray} (ha : a.size < USize.size) {m : Mode} {i : USize} {t : Array Nat} {st : Stack}
-    (h : indexText a = .stopped m i t st) : run a 0 .init = run a i.toNat ⟨m.resume t st, t, st⟩ := by
+    (h : indexText a = .stopped m i t st) : run a 0 .init = run a i.toNat ⟨m.resume t st, unpack t, double st⟩ := by
   have := indexText_agrees ha
   rw [h] at this; exact this.2
 

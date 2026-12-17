@@ -148,7 +148,7 @@ open Doc.Node (pick ofEntry)
 
 variable {d : Doc}
 
-theorem choose_ne {old p : Nat} {k v : d.Node} (hv : v.entry ≠ 0) (h : k.choose old v = .ok p) : p ≠ 0 := by
+theorem choose_ne {old p : Nat} {k v : d.Node} (hv : v.slot ≠ 0) (h : k.choose old v = .ok p) : p ≠ 0 := by
   unfold Doc.Node.choose at h
   split at h
   · cases h; exact hv
@@ -156,7 +156,7 @@ theorem choose_ne {old p : Nat} {k v : d.Node} (hv : v.entry ≠ 0) (h : k.choos
 
 /-- The map that `noteMember` makes has for each name the entry that `get?` finds. -/
 theorem notes_ok : ∀ {ns : List (d.Node × d.Node)} {at_ at' : Std.TreeMap String Nat},
-    (∀ m ∈ ns, (∃ us, m.1.SaysString us) ∧ m.2.entry ≠ 0) → (∀ (k : String) (p : Nat), at_[k]? = some p → p ≠ 0) →
+    (∀ m ∈ ns, (∃ us, m.1.SaysString us) ∧ m.2.slot ≠ 0) → (∀ (k : String) (p : Nat), at_[k]? = some p → p ≠ 0) →
     ns.foldlM (fun x m => noteMember x m.1 m.2) at_ = .ok at' →
     (∀ m ∈ ns, ∃ s, m.1.str? = .ok s) ∧ (∀ (k : String) (p : Nat), at'[k]? = some p → p ≠ 0) ∧
       ∀ name, ns.foldlM (pick name) (at_.getD name 0) = .ok (at'.getD name 0)
@@ -293,7 +293,7 @@ theorem Says.notes (h : n.Says c) :
   by_cases hc : ∃ ms, c = .object ms
   · obtain ⟨ms, rfl⟩ := hc
     obtain ⟨ns, h1, h2, h3⟩ := h.foldMembers
-    have hn : ∀ m ∈ ns, (∃ us, m.1.SaysString us) ∧ m.2.entry ≠ 0 := fun m hm => by
+    have hn : ∀ m ∈ ns, (∃ us, m.1.SaysString us) ∧ m.2.slot ≠ 0 := fun m hm => by
       obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hm
       exact ⟨⟨_, (h2 i hi (by omega)).1⟩, (h2 i hi (by omega)).2.2⟩
     have hg : ∀ name, n.get? name = (ns.foldlM (pick name) 0).map (ofEntry d) := fun name => by

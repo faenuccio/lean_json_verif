@@ -103,16 +103,8 @@ def feed : Reading → ByteArray → Except ParseError Reading
       | .ok s' => .ok ⟨all, s', o, offset, h.append hs⟩
       | .error (i, k) => .error ⟨position all offset i, convertKind all i k⟩
 
-def finish : Reading → Except ParseError Doc
-  | ⟨bytes, s, o, offset, h⟩ =>
-    if small : bytes.size < USize.size then
-      match hs : Internal.finish bytes.size s with
-      | .error k => .error ⟨position bytes offset bytes.size, convertKind bytes bytes.size k⟩
-      | .ok t =>
-        match objection? bytes o t with
-        | some (i, k) => .error ⟨position bytes offset i, k⟩
-        | none => .ok ⟨bytes, t, o, offset, 0, small, .inr (by rw [h.finish, hs])⟩
-    else .error ⟨⟨0, 1, 1⟩, .overLimit .bytes (USize.size - 1)⟩
+/-- The text is complete. The fast indexer reads it once more and writes the index. -/
+def finish (r : Reading) : Except ParseError Doc := Doc.parseFrom r.bytes r.options r.offset
 
 end Reading
 

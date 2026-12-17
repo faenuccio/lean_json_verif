@@ -456,12 +456,12 @@ private theorem stands_string {A x B : List Char} {us : List UInt16} (hT : d.Has
     (h1 : numAt d.index n.entry = 8 * pos A + kString)
     (h2 : numAt d.index (n.entry + 1) = 2 * pos (A ++ x) + (decide ('\\' ∈ x)).toNat)
     (_ : Rfc8259.Matches .string x us) : n.Stands A x B := by
-  have hk : n.code = kString := by rw [Node.code, h1]; simp [kString]
-  refine stands_of hT (by rw [Node.start, h1]; simp only [kString]; omega) ?_
+  have hk : n.code = kString := by rw [n.code_eq, h1]; simp [kString]
+  refine stands_of hT (by rw [n.start_eq, h1]; simp only [kString]; omega) ?_
   have := Bool.toNat_lt (decide ('\\' ∈ x))
   rw [stop]
   simp only [hk, ite_true]
-  rw [Node.second, h2]; omega
+  rw [Node.second_eq (n.code_eq.symm.trans hk), h2]; omega
 
 /-- **Where a name stands** (or a value that is a string): the text of the node is a string of the grammar with the code
 units that the node says. -/
@@ -474,7 +474,7 @@ theorem SaysString.stands {us : List UInt16} (h : n.SaysString us) :
 says what the node says, and it neither begins nor ends with whitespace. -/
 theorem Says.stands {c : Content} (h : n.Says c) : ∃ A x B, n.Stands A x B ∧ JsonText x c ∧ Trimmed x := by
   obtain ⟨T, hT, es, hl, h⟩ := h
-  have e1 : n.code = codeOf c := EntryAt.code ⟨es, hl, h⟩
+  have e1 : n.code = codeOf c := n.code_eq.trans (EntryAt.code ⟨es, hl, h⟩)
   have h0 := (numAt_prefix hl (i := 0) (by have := h.two_le; omega)).2
   have h1 := (numAt_prefix hl (i := 1) (by have := h.two_le; omega)).2
   simp only [Nat.add_zero] at h0
@@ -485,19 +485,20 @@ theorem Says.stands {c : Content} (h : n.Says c) : ∃ A x B, n.Stands A x B ∧
       numAt d.index n.entry = 8 * pos A + k → numAt d.index (n.entry + 1) = pos (A ++ x) → ValueText .none x c →
       Trimmed x → ∃ A x B, n.Stands A x B ∧ JsonText x c ∧ Trimmed x := by
     rintro A x B k c rfl hk n1 n2 n3 h0 h1 hx ht
-    have hc : n.code = k := by rw [Node.code, h0]; omega
-    refine ⟨A, x, B, stands_of hT (by rw [Node.start, h0]; omega) ?_, text hx, ht⟩
+    have hc : n.code = k := by rw [n.code_eq, h0]; omega
+    refine ⟨A, x, B, stands_of hT (by rw [n.start_eq, h0]; omega) ?_, text hx, ht⟩
     rw [stop]
     simp only [hc, n1, n2, n3, or_self, ite_false]
-    exact h1
+    exact (endAt_eq (t := d.packed) (p := n.slot) (by rw [show numAt (unpack d.packed) (2 * n.slot) = _ from h0]; omega) (by rw [show numAt (unpack d.packed) (2 * n.slot) = _ from h0]; omega)
+      (by rw [show numAt (unpack d.packed) (2 * n.slot) = _ from h0]; omega)).trans h1
   have container : ∀ {A x B : List Char} {o e : Char} {k : Nat} {c : Content}, T = A ++ o :: (x ++ [e]) ++ B →
       (o = '[' ∨ o = '{') → (e = ']' ∨ e = '}') → (k = kArray ∨ k = kObject) → numAt d.index n.entry = 8 * pos A + k →
       ValueText .none (o :: (x ++ [e])) c → Bracketed d o e (o :: (x ++ [e])) →
       ∃ A x B, n.Stands A x B ∧ JsonText x c ∧ Trimmed x := by
     rintro A x B o e k c rfl ho he hk h0 hx hb
     have hk' : k < 8 ∧ k ≠ kString := by rcases hk with rfl | rfl <;> decide
-    have hc : n.code = k := by rw [Node.code, h0]; omega
-    have hs : n.start = pos A := by rw [Node.start, h0]; omega
+    have hc : n.code = k := by rw [n.code_eq, h0]; omega
+    have hs : n.start = pos A := by rw [n.start_eq, h0]; omega
     refine ⟨A, _, B, stands_of hT hs ?_, text hx, trimmed_of_ends (by rcases ho with rfl | rfl <;> decide)
       (by rcases he with rfl | rfl <;> decide)⟩
     rw [stop]
@@ -537,11 +538,11 @@ end Doc.Node
 /-- Every node of a document says something: it is a value or the name of a member. -/
 theorem Doc.Contains.says {d : Doc} {k : Nat} {m : d.Node} (h : d.Contains k m) :
     (∃ c, m.Says c) ∨ ∃ us, m.SaysString us := by
-  obtain ⟨T, c, hT, hj, he⟩ := index_describes d.small d.indexed
+  obtain ⟨T, c, hT, hj, he⟩ := index_describes d.small d.valid
   obtain ⟨i, hi, e, _⟩ := h.index (d.root_says.2 ⟨T, hT, hj⟩)
-  have := (walk_lists he (by rw [List.drop_zero]; exact List.prefix_refl _) 0).2 i hi
-  rw [Nat.zero_add, ← e] at this
+  have := (walk_lists (p := 0) he (by rw [Nat.mul_zero, List.drop_zero]; exact List.prefix_refl _) 0).2 i hi
   generalize (nodesOf 0 c)[i].2 = x at this
+  rw [Nat.zero_add, ← e] at this
   cases x with
   | name us => exact .inr ⟨us, T, hT, this⟩
   | value c => exact .inl ⟨c, T, hT, this⟩
@@ -559,12 +560,8 @@ theorem Doc.Contains.stands {d : Doc} {k : Nat} {m : d.Node} (h : d.Contains k m
 
 /-- Nodes that come later in the document, values or names, start later in the text. An array or object comes before
 what is in it, and a name before its value. -/
-theorem Doc.Contains.start_lt {d : Doc} {k k' : Nat} {m m' : d.Node} (h : d.Contains k m) (h' : d.Contains k' m')
-    (hlt : m.entry < m'.entry) : m.start < m'.start := by
-  obtain ⟨i, h1, _⟩ := h.lt
-  obtain ⟨i', h2, h3⟩ := h'.lt
-  unfold Node.start
-  rw [h1, h2] at hlt ⊢
-  exact index_ordered d.small d.indexed h3 (by omega)
+theorem Doc.Contains.start_lt {d : Doc} {k : Nat} {m m' : d.Node} (h : d.Contains k m') (hlt : m.entry < m'.entry) :
+    m.start < m'.start :=
+  index_ordered d.small d.valid h.lt (by unfold Node.entry at hlt; omega)
 
 end JsonLib

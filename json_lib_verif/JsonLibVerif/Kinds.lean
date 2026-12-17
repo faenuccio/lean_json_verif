@@ -383,41 +383,35 @@ private theorem nodup_of_map {l : List (List Char)} (h : (l.map (Sum.inl (β := 
     rw [List.map_cons, List.nodup_cons] at h
     exact List.nodup_cons.2 ⟨fun hx => h.1 (List.mem_map_of_mem hx), ih h.2⟩
 
-theorem Says.toJson_holds (h : n.Says c) (hn : d.IsValue n) (he : n.toJson = .error e) : e.Holds := by
-  have hp : n.entry % 2 = 0 := by
-    obtain ⟨k, hn⟩ := hn.contains
-    obtain ⟨i, h1, _⟩ := hn.lt; omega
-  have ht : TreeError d 0 e := by
+theorem Says.toJson_holds (h : n.Says c) (he : n.toJson = .error e) : e.Holds := by
+  have ht : TreeError d e := by
     rcases h.toJson_cases with ⟨_, _, _, h1, _⟩ | ⟨_, e', h1, h2⟩
     · rw [he] at h1; cases h1
-    · rw [he] at h1; cases h1; rwa [hp] at h2
-  -- every entry at an even place is that of a node of the document
-  have node : ∀ {p}, p % 2 = 0 → p < d.index.size → ∃ k, d.Contains k (Internal.node d p) := by
-    intro p hp hs
+    · rw [he] at h1; cases h1; exact h2
+  -- every entry is that of a node of the document
+  have node : ∀ {p}, p < d.packed.size → ∃ k, d.Contains k (Internal.node d p) := by
+    intro p hs
     obtain ⟨c, hc⟩ := d.exists_root_says
     obtain ⟨h1, h2⟩ := contains_entry hc
-    have := h2 (p / 2) (by omega)
-    rw [show 2 * (p / 2) = p by omega] at this
-    exact ⟨_, this⟩
+    exact ⟨_, h2 p (by omega)⟩
   cases ht with
-  | @lone T p us hT hp h hn =>
-    have hs : p < d.index.size := by
+  | @lone T p us hT h hn =>
+    have hs : p < d.packed.size := by
       apply Classical.byContradiction; intro hs
       have := h.kind
-      rw [numAt, dite_eq_right hs] at this; cases this
+      rw [Doc.index, ← kindAt_eq, kindAt, entryAt_ge hs] at this; cases this
     have hu : (Internal.node d p).SaysString us := ⟨T, hT, h⟩
     obtain ⟨h1, h2⟩ := stringOf_eq_none.1 (by rw [stringOf_eq, hn]; rfl : d.stringOf us = none)
-    exact ⟨⟨h1, us, hu, h2⟩, node hp hs⟩
-  | @repeated T p ms ks hT hp h ho hk hn =>
+    exact ⟨⟨h1, us, hu, h2⟩, node hs⟩
+  | @repeated T p ms ks hT h ho hk hn =>
     have hs := (h.after 0).2
-    obtain ⟨k, hc⟩ := node hp hs
+    obtain ⟨k, hc⟩ := node hs
     have hsays : Node.Says (d := d) (Internal.node d p) (.object ms) := ⟨T, hT, h⟩
     obtain ⟨ns, hns, hsz, hns'⟩ := hsays.allMembers?
-    have hcode : numAt d.index p % 8 = kObject := h.code
     obtain ⟨es, hl, he⟩ := h
     obtain ⟨k₁, r, rfl, hr⟩ := he.object_inv
-    have h1 := second_of_prefix hl
-    have hl := prefix_tail (l := [k₁, _]) hl
+    have h1 := (container_eq (t := d.packed) ⟨_, hl, he⟩ (.inr rfl) hl).1
+    have hl : r <+: d.index.toList.drop (2 * (p + 1)) := prefix_tail (l := [k₁, _]) hl
     have keys : ms.map (fun m => nameKey d.replaces m.1) = ks.map .inl := by
       have : ∀ {ms : List (List UInt16 × Content)} {ks : List (List Char)},
           ms.map (fun m => charsOf d.replaces m.1) = ks.map some → ms.map (fun m => nameKey d.replaces m.1) = ks.map .inl := by
@@ -433,13 +427,13 @@ theorem Says.toJson_holds (h : n.Says c) (hn : d.IsValue n) (he : n.toJson = .er
             have h1 : charsOf d.replaces m.1 = some k := h1
             rw [List.map_cons, ih h2, nameKey, h1]; rfl
       exact this hk
-    cases hq : repeatedName? d.bytes d.replaces d.index (p + 2) (numAt d.index (p + 1)) {} with
+    cases hq : repeatedName? d.bytes d.replaces d.packed (p + 1) (stopAt d.packed p) {} with
     | none =>
-      have := ((repeatedName?_eq_none d.small hT hr hl h1).1 hq).1
+      have := ((repeatedName?_eq_none d.small hT hr hl (by omega)).1 hq).1
       rw [keys] at this
       exact absurd (nodup_of_map this) hn
     | some q =>
-      obtain ⟨j, h2, ⟨x, h3, h4⟩, _⟩ := repeatedName?_first d.small hT hr hl h1 hq
+      obtain ⟨j, h2, ⟨x, h3, h4⟩, _⟩ := repeatedName?_first d.small hT hr hl (by omega) hq
       have h4 : ∃ i, i < j ∧ (ks.map Sum.inl)[i]? = some x := by
         rcases h4 with h4 | h4
         · cases x <;> simp [Seen] at h4
@@ -466,7 +460,7 @@ theorem Says.toJson_holds (h : n.Says c) (hn : d.IsValue n) (he : n.toJson = .er
         obtain ⟨h5, h6⟩ := List.getElem?_eq_some_iff.1 h2
         simp only [List.getElem_toArray, List.getElem_map]
         exact congrArg (Internal.node d) h6.symm
-      have err : repeatedError d p (numAt d.index (p + 1)) = ⟨(ns[j]'(by omega)).1, .repeatedName (String.ofList s)⟩ := by
+      have err : repeatedError d p (stopAt d.packed p) = ⟨(ns[j]'(by omega)).1, .repeatedName (String.ofList s)⟩ := by
         unfold repeatedError
         rw [hq]
         simp only [Option.getD_some]
@@ -483,7 +477,7 @@ instance {b : Nat} : FromJsonErrorsBelow b String where read_error {_ _ _} h _ h
 instance {b : Nat} : FromJsonErrorsBelow b JsonNumber where read_error {_ _ _} h _ hn {_} he := h.num?_holds hn he
 instance {b : Nat} : FromJsonErrorsBelow b Int where read_error {_ _ _} h _ hn {_} he := h.int?_holds hn he
 instance {b : Nat} : FromJsonErrorsBelow b Nat where read_error {_ _ _} h _ hn {_} he := h.nat?_holds hn he
-instance {b : Nat} : FromJsonErrorsBelow b Json where read_error {_ _ _} h _ hn {_} he := h.toJson_holds hn he
+instance {b : Nat} : FromJsonErrorsBelow b Json where read_error {_ _ _} h _ _ {_} he := h.toJson_holds he
 
 instance {b : Nat} : FromJsonErrorsBelow b Float where
   read_error {d n c} h _ hn {e} he := by
@@ -668,25 +662,25 @@ instance {b : Nat} {α β : Type} [FromJson α] [FromJson β] [FromJsonErrorsBel
         match cs, h1.1 h3 with
         | [c₁, c₂], _ =>
           obtain ⟨h4, h5⟩ := h2 _ _ rfl
-          have h6 := h.rest_lt (m := Internal.node d (n.entry + 2)) (show n.entry < n.entry + 2 by omega)
-          have h7 := h.rest_lt (m := Internal.node d (after d.index (n.entry + 2))) (show n.entry < after d.index (n.entry + 2) by
-            rw [h4.next]; omega)
-          have mem : ∀ {p}, p ∈ starts d.index (n.entry + 2) n.second → d.IsValue (Internal.node d p) := by
+          have h6 := h.rest_lt (m := Internal.node d (n.slot + 1)) (show n.slot < (Internal.node d (n.slot + 1)).slot by rw [node_entry]; omega)
+          have h7 := h.rest_lt (m := Internal.node d (after d.packed (n.slot + 1))) (show n.slot < (Internal.node d (after d.packed (n.slot + 1))).slot by
+            rw [node_entry, h4.next]; omega)
+          have mem : ∀ {p}, p ∈ starts d.packed (n.slot + 1) n.stopSlot → d.IsValue (Internal.node d p) := by
             intro p hp
             refine hn.element hns ?_
             obtain ⟨_, rfl⟩ := Doc.Node.elems?_code hns
             exact List.mem_toArray.2 (List.mem_map.2 ⟨p, hp, rfl⟩)
-          have size : ∀ {p : Nat} {c : Content}, Doc.Node.Says (d := d) (Internal.node d p) c → p < d.index.size ∧ p < after d.index p := by
+          have size : ∀ {p : Nat} {c : Content}, Doc.Node.Says (d := d) (Internal.node d p) c → p < d.packed.size ∧ p < after d.packed p := by
             rintro p c ⟨T, _, h⟩
             have := h.after 0
             have h8 : 0 < (nodesOf 0 c).length := by cases c <;> simp [nodesOf]
-            have h9 : after d.index p = p + _ := this.1
+            have h9 : after d.packed p = p + _ := this.1
             exact ⟨this.2, by omega⟩
           have s1 := size h4
           have s2 := size h5
-          have e1 : starts d.index (n.entry + 2) n.second = (n.entry + 2) :: starts d.index (after d.index (n.entry + 2)) n.second := by
+          have e1 : starts d.packed (n.slot + 1) n.stopSlot = (n.slot + 1) :: starts d.packed (after d.packed (n.slot + 1)) n.stopSlot := by
             rw [starts, ite_eq_left h3.1, dite_eq_left ⟨s1.2, s1.1⟩]
-          have e2 : after d.index (n.entry + 2) ∈ starts d.index (after d.index (n.entry + 2)) n.second := by
+          have e2 : after d.packed (n.slot + 1) ∈ starts d.packed (after d.packed (n.slot + 1)) n.stopSlot := by
             rw [starts, ite_eq_left h3.2.1, dite_eq_left ⟨s2.2, s2.1⟩]; simp
           split at he
           · split at he

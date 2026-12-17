@@ -158,7 +158,7 @@ theorem declaration_isJson {o : ReadOptions} {a : ByteArray} :
 /-! ## What the options refuse -/
 
 theorem objection?_eq_none {a : ByteArray} {o : ReadOptions} {t : Array Nat} {T : List Char} {c : Content}
-    (hs : a.size < USize.size) (hT : utf8String T = a.data.toList) (h : Entry T 0 t.toList c) :
+    (hs : a.size < USize.size) (hT : utf8String T = a.data.toList) (h : Entry T 0 (unpack t).toList c) :
     objection? a o t = none ↔ overLimit? a o.limits t = none ∧ (c.treat? o.treatment).isSome := by
   rw [← refused?_eq_none hs hT h]
   unfold objection?
@@ -200,7 +200,7 @@ inductive Cases (a : ByteArray) (o : ReadOptions) (offset : Nat) : Except ParseE
   /-- JSON, but refused -/
   | objection {t : Array Nat} {i : Nat} {k : ParseError.Kind} (h : SizeOk a o) (h' : Internal.index a = some t)
       (h'' : objection? a o t = some (i, k)) : Cases a o offset (.error ⟨Internal.position a offset i, k⟩)
-  | ok {d : Doc} (h : SizeOk a o) (h' : objection? a o d.index = none) (hb : d.bytes = a) (ho : d.options = o)
+  | ok {d : Doc} (h : SizeOk a o) (h' : objection? a o d.packed = none) (hb : d.bytes = a) (ho : d.options = o)
       (hp : d.offset = offset) : Cases a o offset (.ok d)
 
 theorem parseFrom_cases (a : ByteArray) (o : ReadOptions) (offset : Nat) :
@@ -253,14 +253,13 @@ theorem accepted_iff {o : ReadOptions} {a : ByteArray} {T : List Char} {c : Cont
     · have := this.2 _ h2; omega
     · have := this.1; omega
   | notJson h1 h2 =>
-    have := (index_isSome h1.1).2 ⟨c, T, hT, hj⟩
-    rw [index_eq h1.1, h2] at this; cases this
+    exact absurd ⟨c, T, hT, hj⟩ (not_isJsonBytes h1.1 h2)
   | objection h1 h2 h3 =>
     refine ⟨fun ⟨_, h⟩ => (nomatch h), fun ⟨h, h'⟩ => ?_⟩
     rw [(key h1.1 h2).2 ⟨⟨h.depth, h.number, h.string⟩, h'⟩] at h3; cases h3
   | @ok d h1 h2 hb ho hp =>
     refine ⟨fun _ => ?_, fun _ => ⟨d, rfl⟩⟩
-    obtain ⟨⟨h3, h4, h5⟩, h6⟩ := (key h1.1 (hb ▸ d.indexed)).1 h2
+    obtain ⟨⟨h3, h4, h5⟩, h6⟩ := (key h1.1 (hb ▸ d.valid)).1 h2
     exact ⟨⟨hl ▸ sizeOk_iff.1 h1, h3, h4, h5⟩, h6⟩
 
 /-- A document has been read from a JSON text, and says what this text says. -/
@@ -301,8 +300,7 @@ theorem parse_truthful {o : ReadOptions} {a : ByteArray} (h : outcome (parse a o
   | size => cases h
   | notJson h1 h2 =>
     refine ⟨fun hj => ?_, h1, _, _, h2, rfl⟩
-    have := (index_isSome h1.1).2 (declaration_isJson.1 hj)
-    rw [index_eq h1.1, h2] at this; cases this
+    exact not_isJsonBytes h1.1 h2 (declaration_isJson.1 hj)
   | objection h1 h2 h3 =>
     obtain ⟨T, c, hT, hj, he⟩ := index_describes h1.1 h2
     rcases objection?_eq_some h3 with h4 | h4
@@ -526,7 +524,7 @@ theorem parseBytes_cases (a : ByteArray) (o : ReadOptions) :
       have hv := hc.toJson_error.1 ⟨e, he⟩
       rw [(Doc.parse_says h).1] at hv
       obtain ⟨T, hT, hj⟩ := d.root_says.1 hc
-      have hE := index_entry d.small d.indexed hT hj
+      have hE := index_entry d.small d.valid hT hj
       refine .inr (.inr ?_)
       split
       · next i k hr =>

@@ -1,8 +1,8 @@
 /-
 # The fast indexer
 
-`go` goes from token to token and computes the same index as the machine (`JsonLib.Internal.Machine`),
-which is proved in `JsonLibVerif.Index` for texts shorter than `USize.size`. Where a
+`go` goes from token to token and computes the index with one number for each entry (`JsonLib.Internal.Packed`). It is that of the
+machine (`JsonLib.Internal.Machine`), which is proved in `JsonLibVerif.Index` for texts shorter than `USize.size`. Where a
 text is wrong, it says how far it has come, and the machine goes on from there
 (`JsonLib.Internal.Resume`).
 
@@ -145,8 +145,9 @@ inductive Mode where
 inductive Indexed where
   /-- the text is JSON, with this index -/
   | complete (index : Array Nat)
-  /-- The text is not JSON. Up to the position `i` all is right; from there the machine has to say what is wrong. `index` and
-  `stack` are its index and stack at `i`, and `mode` what it expects there. -/
+  /-- The text is not JSON. Up to the position `i` all is right; from there the machine has to say what is wrong. `index` is
+  its index at `i`, with one number for each entry. `stack` holds the arrays and objects that are open, each by the number of
+  entries before it, and `mode` says what is expected there. -/
   | stopped (mode : Mode) (i : USize) (index : Array Nat) (stack : Stack)
 
 /-- From token to token. All calls are tail calls; `st` holds the open arrays and objects. Where a token is wrong, the index is
@@ -161,35 +162,35 @@ def go (a : @& ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : 
       if b = 0x22 then
         let v := stringEnd a (j + 1) false
         let e := (v / 2).toUSize
-        if i < e then go a .after e ((t.push (8 * j.toNat + kString)).push v) st else .stopped .value j t st
+        if i < e then go a .after e (t.push (stringEntry j e v)) st else .stopped .value j t st
       else if b = 0x5B then
         let k := skipWs a (j + 1)
         if h' : k < a.usize then
           let o := t.size
-          let t := (t.push (8 * j.toNat + kArray)).push 0
-          if a.uget k (lt_size h') = 0x5D then go a .after (k + 1) (t.set! (o + 1) t.size) st
+          let t := t.push (openEntry j 2)
+          if a.uget k (lt_size h') = 0x5D then go a .after (k + 1) (let n := t.size - o; setRest t o n) st
           else go a .value k t (.array o st)
         else .stopped .value j t st
       else if b = 0x7B then
         let k := skipWs a (j + 1)
         if h' : k < a.usize then
           let o := t.size
-          let t := (t.push (8 * j.toNat + kObject)).push 0
-          if a.uget k (lt_size h') = 0x7D then go a .after (k + 1) (t.set! (o + 1) t.size) st
+          let t := t.push (openEntry j 3)
+          if a.uget k (lt_size h') = 0x7D then go a .after (k + 1) (let n := t.size - o; setRest t o n) st
           else go a .name k t (.object o st)
         else .stopped .value j t st
       else if b = 0x2D ∨ isDigit b then
         let e := integerEnd a (if b = 0x2D then j + 1 else j)
-        if i < e then go a .after e ((t.push (8 * j.toNat + kNumber)).push e.toNat) st else .stopped .value j t st
+        if i < e then go a .after e (t.push (scalarEntry j e 0)) st else .stopped .value j t st
       else if b = 0x6E then
         let e := literalEnd a (j + 1) [0x75, 0x6C, 0x6C]
-        if i < e then go a .after e ((t.push (8 * j.toNat + kNull)).push e.toNat) st else .stopped .value j t st
+        if i < e then go a .after e (t.push (scalarEntry j e 4)) st else .stopped .value j t st
       else if b = 0x74 then
         let e := literalEnd a (j + 1) [0x72, 0x75, 0x65]
-        if i < e then go a .after e ((t.push (8 * j.toNat + kTrue)).push e.toNat) st else .stopped .value j t st
+        if i < e then go a .after e (t.push (scalarEntry j e 5)) st else .stopped .value j t st
       else if b = 0x66 then
         let e := literalEnd a (j + 1) [0x61, 0x6C, 0x73, 0x65]
-        if i < e then go a .after e ((t.push (8 * j.toNat + kFalse)).push e.toNat) st else .stopped .value j t st
+        if i < e then go a .after e (t.push (scalarEntry j e 6)) st else .stopped .value j t st
       else .stopped .value j t st
     | .name =>
       if b = 0x22 then
@@ -199,7 +200,7 @@ def go (a : @& ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : 
           let c := skipWs a e
           if h' : c < a.usize then
             if a.uget c (lt_size h') = 0x3A then
-              go a .value (c + 1) ((t.push (8 * j.toNat + kString)).push v) st
+              go a .value (c + 1) (t.push (stringEntry j e v)) st
             else .stopped .name j t st
           else .stopped .name j t st
         else .stopped .name j t st
@@ -209,11 +210,11 @@ def go (a : @& ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : 
       | .nil => .stopped .after j t .nil
       | .array o st' =>
         if b = 0x2C then go a .value (j + 1) t (.array o st')
-        else if b = 0x5D then go a .after (j + 1) (t.set! (o + 1) t.size) st'
+        else if b = 0x5D then go a .after (j + 1) (let n := t.size - o; setRest t o n) st'
         else .stopped .after j t (.array o st')
       | .object o st' =>
         if b = 0x2C then go a .name (j + 1) t (.object o st')
-        else if b = 0x7D then go a .after (j + 1) (t.set! (o + 1) t.size) st'
+        else if b = 0x7D then go a .after (j + 1) (let n := t.size - o; setRest t o n) st'
         else .stopped .after j t (.object o st')
   else
     match m, st with
@@ -239,17 +240,17 @@ decreasing_by
       | exact (by omega : i.toNat < (c + 1).toNat)
 
 /-- The same array, copied if it is so small for a text of `n` bytes that most of the space reserved for it is unused. -/
-@[inline] def tight (n : Nat) (t : Array Nat) : Array Nat := if 8 * t.size < n then t.extract else t
+@[inline] def tight (n : Nat) (t : Array Nat) : Array Nat := if 16 * t.size < n then t.extract else t
 
 @[simp] theorem tight_eq (n : Nat) (t : Array Nat) : tight n t = t := by
   unfold tight; split
   · exact Array.extract_size
   · rfl
 
-/-- For how many numbers space is reserved at first, for a text of `n` bytes. In a short text one number in four bytes, and the
+/-- For how many numbers space is reserved at first, for a text of `n` bytes. In a short text one number for eight bytes, and the
 array grows if there are more; many short documents may be kept. In a long text the most that can be needed: the array never
 grows, and space that is not used costs nothing, since the operating system provides it at the first use. -/
-@[inline] def reserved (n : Nat) : Nat := if n < 1048576 then n / 4 + 2 else n + 2
+@[inline] def reserved (n : Nat) : Nat := if n < 1048576 then n / 8 + 1 else n + 2
 
 /-- The indexer reads `a`. -/
 def indexText (a : @& ByteArray) : Indexed :=

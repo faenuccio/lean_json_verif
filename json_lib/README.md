@@ -451,7 +451,7 @@ In the proof package: `JsonMeans` (`Means`), `FromJsonSpec`, `FromJsonErrors`, `
 theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, LawfulJson` gives instances of all six. The instances
 `EquivBEq Json` and `LawfulHashable Json` are there too.
 
-**Internal, though outside `Internal`.** `Doc`: `index`, `offset`, `above`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `code`, `second`, `start`, `stop`, `choose`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `readArray`, `floatNamed?`,
+**Internal, though outside `Internal`.** `Doc`: `packed`, `index`, `offset`, `above`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `slot`, `code`, `second`, `start`, `stop`, `endOf`, `stopSlot`, `choose`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `readArray`, `floatNamed?`,
 `intOfBits?`, `natOfBits?`, `numeral?`, `natInString?`, `notNat`, `natOrDigits?`, and what derived readers consist of: `place`, `placeNear`, `distinctNames`, `display`, `entries`, `entriesFrom`, `entriesFast`, `nameError`, `variant`, `items`, `rest`,
 `Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`, `foldFrom`, `foldPiece`; `Reader`: its constructors. `Json`: `beq`, `child?`,
 `canonical?`, `treeOptions`, `parts`, `leanOf`, `leanParts`, `ofParts`, `writeFast`,
@@ -465,6 +465,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 | Module | Contents |
 |---|---|
 | `Internal.Machine` | the parser as a machine that takes one byte at a time, writes the index, and says where and why a text is refused |
+| `Internal.Packed` | the index that a document keeps: one number for each value and name |
 | `Internal.Scan`, `Internal.Index` | the fast indexer |
 | `Internal.Resume` | the reason why a text is refused, from where the indexer stopped |
 | `Doc` | `Doc.parse` and the accessors: values are read from text and index when they are asked for |
@@ -547,7 +548,7 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * Nodes: the constructor of `Doc.Node` is private, so that nobody makes a node by accident of a number that is none. This is no
   protection against intent: a tactic, `by constructor; exact k`, gets around it. For such a node the accessors return
   something arbitrary, and no theorem says what. `Doc.node?` checks the number: it gives exactly the nodes of the document
-  (`node?_eq_some`), which are the even numbers below the size of the index (`exists_contains_iff`).
+  (`node?_eq_some`), whose entries are the even numbers below twice the number of its values and names (`exists_contains_iff`).
 * `Doc.Node.Says` relates a node to what it says. For such a node: `kind`, `isNull`, `bool?`, `elems?`, `at?`,
   `foldElems`, `allMembers?`, `foldMembers`. `for x in n` is the loop over `elems?` (`forIn_eq`). `members?` gives the names
   that occur, each once, in the order in which they first occur, each with the node that `get?` gives for it
