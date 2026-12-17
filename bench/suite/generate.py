@@ -240,6 +240,165 @@ def sized(size):
     return write
 
 
+# Typed data
+
+IGNORED = "legacyCode"  # the name of a member that the types do not have
+FIRST = "Anna Björn Chloé David Elif François Grace Hugo Inês Jürgen Karin Luca Małgorzata Noah Zoë".split()
+LAST = "Andersson Brown Costa Dupré Evans Fischer García Hansen Ivanova Jones Kowalska Lefèvre Müller Nguyen Smith".split()
+PLACES = [("Lyon", "France"), ("Zürich", "Switzerland"), ("London", "United Kingdom"), ("Málaga", "Spain"), ("Toronto", "Canada"), ("Warszawa", "Poland")]
+
+
+def unusual(rng, members):
+    """One object in ten has its members in another order, or one that the type does not have."""
+    chance, items = rng.random(), list(members.items())
+    if chance < 0.05:
+        rng.shuffle(items)
+    elif chance < 0.1:
+        value = rng.choice(["A-17", 1234, None, ["old", 2], {"source": "import", "row": 12}])
+        items.insert(rng.randrange(len(items) + 1), (IGNORED, value))
+    return dict(items)
+
+
+def phrase(rng, low, high):
+    """Words, the last added when at least 9 characters are missing to a length drawn from `low` to `high`, so the phrase may be a little shorter
+    or longer. A few words have an accent, and one phrase in ten ends with a piece that has escapes, which is not counted."""
+    text, size = rng.choice(WORDS).capitalize(), rng.randint(low, high)
+    while len(text) + 8 < size:
+        text += " " + rng.choice(FRENCH if rng.random() < 0.1 else WORDS)
+    return text + rng.choice(['\n"ok"', ' 3\\4"', "\tend"]) if rng.random() < 0.1 else text
+
+
+def moment(rng):
+    return f"2026-{rng.randint(1, 12):02}-{rng.randint(1, 28):02}T{rng.randint(0, 23):02}:{rng.randint(0, 59):02}:{rng.randint(0, 59):02}Z"
+
+
+def maybe(rng, share, value):
+    """`value()`, or with the rest of the probability `None`."""
+    return value() if rng.random() < share else None
+
+
+def present(members, *names):
+    """The members, without those of these names that are `None`."""
+    return {name: value for name, value in members.items() if value is not None or name not in names}
+
+
+def address(rng):
+    city, country = rng.choice(PLACES)
+    return unusual(rng, present({
+        "street": f"{rng.randint(1, 300)} {phrase(rng, 8, 30)}",
+        "city": city,
+        "postcode": str(rng.randrange(10_000, 100_000)),
+        "region": maybe(rng, 0.3, lambda: phrase(rng, 5, 15)),
+        "country": country,
+    }, "region"))  # fmt: skip
+
+
+def customer(rng):
+    first, last = rng.choice(FIRST), rng.choice(LAST)
+    return unusual(rng, present({
+        "id": rng.randrange(10**7),
+        "name": f"{first} {last}",
+        "email": maybe(rng, 0.8, lambda: f"{rng.choice(WORDS)}.{rng.choice(WORDS)}@{rng.choice(WORDS)}.example"),
+        "phone": maybe(rng, 0.5, lambda: f"+{rng.randrange(10**10, 10**11)}"),
+        "address": address(rng),
+    }, "phone"))  # fmt: skip
+
+
+def item(rng):
+    return unusual(rng, present({
+        "sku": f"{rng.choice(WORDS).upper()}-{rng.randrange(10_000)}",
+        "title": phrase(rng, 10, 60),
+        "quantity": rng.randint(1, 12),
+        "unitPrice": rng.randrange(100, 50_000) / 100,
+        "discount": maybe(rng, 0.2, lambda: rng.randrange(1, 10) / 20),
+        "note": maybe(rng, 0.2, lambda: phrase(rng, 5, 50)),
+    }, "discount"))  # fmt: skip
+
+
+def orders(rng):
+    """Orders with a customer, addresses and items. What is not known is left out in some fields, and `null` in others."""
+    number = iter(range(48_000_000, 10**12))
+    return array(lambda: compact(unusual(rng, present({
+        "id": next(number),
+        "createdAt": moment(rng),
+        "status": rng.choice(["open", "paid", "shipped", "cancelled"]),
+        "customer": customer(rng),
+        "shippingAddress": maybe(rng, 0.2, lambda: address(rng)),
+        "items": [item(rng) for _ in range(rng.randint(1, 6))],
+        "total": rng.randrange(100, 500_000) / 100,
+        "coupon": maybe(rng, 0.2, lambda: rng.choice(WORDS).upper()),
+        "gift": rng.random() < 0.1,
+    }, "shippingAddress"))))  # fmt: skip
+
+
+def products(rng):
+    """Records of 25 fields of mixed kinds."""
+    number = iter(range(1, 10**12))
+    return array(lambda: compact(unusual(rng, {
+        "id": next(number),
+        "sku": f"{rng.choice(WORDS).upper()}-{rng.randrange(10_000)}",
+        "title": phrase(rng, 10, 60),
+        "subtitle": phrase(rng, 10, 40),
+        "description": phrase(rng, 30, 60),
+        "brand": rng.choice(LAST),
+        "category": f"{rng.choice(WORDS)}/{rng.choice(WORDS)}",
+        "barcode": str(rng.randrange(10**12, 10**13)),
+        "color": rng.choice(["black", "white", "red", "blue"]),
+        "price": rng.randrange(100, 100_000) / 100,
+        "cost": rng.randrange(100, 100_000) / 100,
+        "taxRate": rng.choice([0.0, 0.055, 0.1, 0.2]),
+        "weight": rng.uniform(0.1, 50),
+        "width": rng.uniform(1, 200),
+        "height": rng.randrange(10, 2_000) / 10,
+        "rating": rng.randrange(10, 51) / 10,
+        "reviewCount": rng.randrange(5_000),
+        "stock": rng.randrange(-20, 1_000),
+        "reserved": rng.randrange(10),
+        "supplierId": rng.randrange(10**15, 10**16),
+        "active": rng.random() < 0.9,
+        "featured": rng.random() < 0.1,
+        "tags": rng.sample(WORDS, rng.randrange(5)),
+        "createdAt": moment(rng),
+        "updatedAt": moment(rng),
+    })))  # fmt: skip
+
+
+def action(rng):
+    """A value of a type with five alternatives: the name alone, or an object with the name and the content."""
+    kind = rng.choices(["view", "login", "logout", "purchase", "comment"], [50, 15, 10, 10, 15])[0]
+    if kind == "view":
+        content = {
+            "page": "/" + "/".join(rng.choice(WORDS) for _ in range(rng.randint(1, 6))),
+            "referrer": maybe(rng, 0.5, lambda: f"https://{rng.choice(WORDS)}.example/{rng.choice(WORDS)}"),
+            "seconds": rng.uniform(0, 600),
+            "offset": rng.randrange(-100, 5_000),
+        }
+    elif kind == "login":
+        content = {"method": rng.choice(["password", "passkey", "token"]), "remember": rng.random() < 0.5}
+    elif kind == "logout":
+        return kind
+    elif kind == "purchase":
+        content = {
+            "orderId": rng.randrange(48_000_000, 50_000_000),
+            "amount": rng.randrange(100, 500_000) / 100,
+            "skus": [f"{rng.choice(WORDS).upper()}-{rng.randrange(10_000)}" for _ in range(rng.randint(1, 5))],
+        }
+    else:
+        return {kind: phrase(rng, 5, 60)}
+    return {kind: unusual(rng, content)}
+
+
+def events(rng):
+    """Events of five kinds."""
+    return array(lambda: compact(unusual(rng, {
+        "id": rng.randrange(10**15, 2**53),
+        "time": moment(rng),
+        "user": f"{rng.choice(FIRST)} {rng.choice(LAST)}",
+        "session": f"{rng.getrandbits(128):032x}",
+        "action": action(rng),
+    })))  # fmt: skip
+
+
 # Adversarial inputs, each with a size
 
 

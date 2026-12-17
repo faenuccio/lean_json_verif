@@ -96,7 +96,7 @@ POINTS = [
     Point("strings_non_ascii", "scanning", "checking UTF-8", generate.strings_non_ascii),
     Point("texts_lines", "scanning", "messages in lines of about 40 to 85 characters", generate.texts_lines),
     Point("texts_french", "scanning", "ASCII with an accent in every few words", generate.texts_french),
-    Point("texts_short", "scanning", "names, addresses, dates, links: short strings", generate.texts_short),
+    Point("texts_short", "scanning", "names, addresses, dates, links: short strings", generate.texts_short, schema="strings"),
     Point("whitespace", "scanning", "skipping white space", generate.whitespace),
     Point("small_containers", "structure", "allocation and bookkeeping per value", generate.small_containers),
     Point("array_flat", "structure", "growth of an array", generate.array_flat),
@@ -121,6 +121,9 @@ POINTS = [
     Point("exponents", "numbers", "conversion over the whole range of 64-bit floating point", generate.exponents),
     Point("integers_20_to_40", "numbers", "integers beyond 64 bits", generate.integers_long),
     Point("decimals_1000", "numbers", "long decimals", generate.decimals_long),
+    Point("orders", "typed", "types in each other, absent fields and null", generate.orders, schema="orders"),
+    Point("products", "typed", "a type of 25 fields of mixed kinds", generate.products, schema="products"),
+    Point("events", "typed", "a type with five alternatives", generate.events, schema="events"),
     Point(
         "documents_100k",
         "size",

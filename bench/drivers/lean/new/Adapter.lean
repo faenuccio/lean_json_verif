@@ -16,6 +16,7 @@ open JsonLib
   { u with values := u.values + 1, numbers := u.numbers + n.coeff.toUInt64 + n.exp.natAbs.toUInt64 }
 
 deriving instance FromJson, ToJson for Record, Geometry, Properties, Feature, Canada
+deriving instance FromJson, ToJson for Address, Customer, Item, Order, Product, Action, Event
 
 def typed (α : Type) [ToJson α] [FromJson α] : Typed α where
   read bytes := (fromBytes? α bytes).mapError toString
@@ -247,6 +248,9 @@ def library : Library Doc where
   floats := some (typed (Array Float))
   strings := some (typed (Array String))
   map := some (typed (Std.TreeMap String Nat))
+  orders := some (typed (Array Order))
+  products := some (typed (Array Product))
+  events := some (typed (Array Event))
 
 end Document
 

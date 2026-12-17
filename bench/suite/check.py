@@ -1,10 +1,15 @@
 """Check that the results of a library are right."""
 
+import importlib.util
 import json
 import math
 import re
 from collections import Counter
 from decimal import Decimal
+
+from .common import DRIVERS
+from .generate import IGNORED
+from .points import POINTS
 
 EQUAL = "equal"
 NEAREST = "equal after rounding to 64 bits"  # every number is the same once it is rounded to the nearest double
@@ -58,11 +63,18 @@ def same(expected, found):
     return 3 if expected == found else 0
 
 
-def load(file, lines):
-    """The document in a file, or with `lines` the list of the documents, which may themselves be indented."""
+def known(members):
+    """An object without the member that no type has: typed readers pass over it."""
+    members.pop(IGNORED, None)
+    return members
+
+
+def load(file, lines, typed=False):
+    """The document in a file, or with `lines` the list of the documents, which may themselves be indented. `typed`: only
+    what a typed reader keeps."""
     text = file.read_text()
     if not lines:
-        return json.loads(text, parse_float=Decimal)
+        return json.loads(text, parse_float=Decimal, object_hook=known if typed else None)
     decoder, documents, place = json.JSONDecoder(parse_float=Decimal), [], 0
     while place < len(text):
         document, place = decoder.raw_decode(text, place)
@@ -84,7 +96,7 @@ def changed(tree, pointer):
 
 def check_output(file, point, task, pointer):
     """Compare a written text with the input, both read by Python with exact numbers."""
-    expected = load(point.file, point.lines)
+    expected = load(point.file, point.lines, task == "write-typed")
     if task == "update":
         expected = [changed(tree, pointer) for tree in expected] if point.lines else changed(expected, pointer)
     try:
@@ -119,15 +131,34 @@ def check_series(series, task, file, result, output):
         return f"{WRONG}: {error}"[:150]
 
 
+def typed_digest(name):
+    """The digest that `read-typed` must have at a point, from the text itself; `None` for the types whose digest is not that of
+    the text."""
+    point = next(point for point in POINTS if point.name == name)
+    if point.schema not in ("orders", "products", "events", "strings"):
+        return None
+    source = importlib.util.spec_from_file_location("driver", DRIVERS / "python/driver.py")
+    driver = importlib.util.module_from_spec(source)
+    source.loader.exec_module(driver)
+
+    def present(members):
+        return {name: value for name, value in known(members).items() if value is not None}
+
+    total = driver.Digest()
+    total.add(json.loads(point.file.read_text(), object_hook=present))
+    return str(total)
+
+
 def check_digests(records):
-    """Compare the digests of each point and task with Python's, or with the most frequent one. They
+    """Compare the digests of each point and task with that of the text, with Python's, or with the most frequent one. They
     contain the numbers rounded to 64 bits, or for `read-use` not at all."""
     groups = {}
     for record in records:
         if record.get("digest"):
             groups.setdefault((record["point"], record["task"]), []).append(record)
-    for group in groups.values():
-        reference = next((r["digest"] for r in group if r["library"] == "python"), None)
+    for (point, task), group in groups.items():
+        reference = typed_digest(point) if task == "read-typed" else None
+        reference = reference or next((r["digest"] for r in group if r["library"] == "python"), None)
         reference = reference or Counter(r["digest"] for r in group).most_common(1)[0][0]
         for record in group:
             if record["digest"] == reference:

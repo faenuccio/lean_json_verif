@@ -77,6 +77,7 @@ input that isolates it.
 | scanning | `strings_plain`, `strings_escapes`, `strings_unicode_escapes`, `strings_non_ascii`, `texts_lines`, `texts_french`, `texts_short`, `whitespace` |
 | structure | `small_containers`, `array_flat`, `object_flat` (100 000 names), `records` (the same names again and again), `nested_100` |
 | numbers | `integers`, `decimals_17`, `exponents`, `integers_20_to_40` (digits), `decimals_1000` (digits) |
+| typed | `orders` (types in each other, optional fields), `products` (25 fields of mixed kinds), `events` (a type with alternatives) |
 | size | `documents_100k`, `documents_1M` (documents of 100 bytes, one call each); `size_1KB` to `size_1GB` of the same data |
 | whole | `twitter`, `citm_catalog`, `canada`, `twitterescaped`, `gsoc-2018`, `poet`, `lottie`, `github_events` |
 
@@ -90,6 +91,35 @@ Twice a change looked good, or nearly as good, on the other points and made such
 On each point, the tasks that make sense: `validate`, `read` (into a generic tree), `read-use` (read,
 then use every value), `read-typed`, `lookup` (one string, from the text), `write`, `write-indented`,
 `write-typed`, and `update` (read, replace one string, write). A library without a function for a task has an empty place in the tables.
+
+### Typed data
+
+The typed tasks read a text directly into given types, and write values of these types. They are measured on `orders`, `products` and `events`, on arrays and documents of one small
+record (`records`, `documents_*`, `lines_1KB`, `size_*`), on lists of numbers in lists (`canada`) and on a list of strings (`texts_short`). In the three points of the group `typed`
+one object in ten has its fields in another order, or a field that the type does not have.
+
+Some optional fields are left out when there is no value, and others are `null`, always the same way for one field, so that the text written can be compared with the input.
+In Lean a field is left out if its name ends with a question mark (`phone? : Option String`), with `deriving` of Lean core and of our library; in Rust with `skip_serializing_if`.
+
+A value of a type with alternatives is an object with one member, whose name says which alternative it is: `{"view":{"page":"/a",…}}`. An alternative without content is
+only its name, `"logout"`, and one with a single content that has no name stands for itself, `{"comment":"…"}`. Our `deriving` and that of Lean core write and read just this form, and
+it is the default of serde ("externally tagged"). In C and C++ there is no usual form, and the program is written by hand for any. Forms with the name in a field beside the
+others, `{"type":"view","page":"/a"}`, need an attribute in serde, and neither `deriving` in Lean has them.
+
+Every library but the three in the last item refuses a required field that is missing and a value of a wrong type, passes over unknown fields, and stores everything in memory of its own. These differences remain:
+
+* Lean core refuses an alternative in which an optional field is missing; the others take it as absent. So in `events` it is always there, and may be `null`.
+* simdjson does not look at what it passes over, so it does not notice every error in the text; it also does not decode escapes in names before it compares them.
+* yyjson and Lean core read a tree first, and fill the types from it; ours goes through an index of the text. simdjson and serde_json need neither.
+* Integers: those of Lean (`Nat`, `Int`) have any size, and our library and Lean core also take `1e2` for one, and ours takes `1.0` too; the others have 64 bits and take only digits.
+* Lean core writes six decimals of a `Float`, and so did our earlier library. Where the input has more, its text is not equal to it, and the report says `WRONG`.
+* serde_json does not always round a decimal to the nearest 64-bit number, unless it is told to; `serde-roundtrip` in the table of the libraries does.
+* serde_json and Lean core also take `{"logout":null}` for `"logout"`, and Lean core takes `{"logout":{}}` too.
+* simdjson keeps its memory from one call to the next, as it recommends; the others ask for theirs at every call.
+* A name that is there twice is an error for serde_json and Lean core, and not for the others. The inputs have none.
+* For `records` and `canada` the driver of RapidJSON checks strings only: it takes another number or boolean that is missing or of a wrong type, and does not check that arrays are arrays. That of nlohmann/json takes `1.5` and `-1` for a natural number, refuses a missing `email`, and takes a point of three numbers. The driver of Python, which reads `records` only, checks the names of the fields and no types.
+
+RapidJSON, nlohmann/json and Python are not compared on `orders`, `products`, `events`, nor on typed `texts_short`.
 
 Three tasks are about *JSON Lines*, files with one document on each line, and only for our library: `line-reader`, `fold-lines` and `fold-lines-blocks`. They open
 the file, read it to its end, and free every document at once. The suite checks that they found every document. The points are `documents_100k` (100 bytes on each line) and `lines_1KB`.
@@ -150,7 +180,7 @@ keeps them exactly. The report marks each result accordingly, and compares ours 
 of the three kinds. The kind depends on the input: `twitter` has a single decimal and no integer beyond 64 bits, so there nearly all libraries do the same work.
 
 **Checked results.** In the first round each driver computes a digest of what it read, which is compared
-with Python's, and each written text is read by Python and compared with the input, with exact numbers. The digest
+with Python's (for `orders`, `products`, `events` and typed `texts_short` with one that the suite computes from the input), and each written text is read by Python and compared with the input, with exact numbers. The digest
 contains the numbers rounded to 64 bits, so it does not show that a library read them exactly; the text it writes does. Differences are
 in the report. This is done up to 20 MB.
 
@@ -307,7 +337,7 @@ such integers; `decimals_1000`, JSON Lines and some sizes were not measured here
    ```sh
    bench/bench.py build STEP
    bench/bench.py run --name speed-DATE-STEP --libraries 'ours:STEP-*' lean-core serde yyjson simdjson \
-     --points scanning structure whole integers decimals_17 exponents documents_100k size_1KB size_100KB size_10MB \
+     --points scanning structure typed whole integers decimals_17 exponents documents_100k size_1KB size_100KB size_10MB \
      --tasks read write read-typed write-typed
    ```
 
