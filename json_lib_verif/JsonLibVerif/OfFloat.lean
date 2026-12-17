@@ -200,10 +200,69 @@ theorem Canonical.unique {m m' : Nat} {e e' : Int} (h : Canonical m e) (h' : Can
   · exact h.unique_aux h' hle hv
   · have := h'.unique_aux h hle hv.symm; omega
 
+/-! ## Taking a float apart -/
+
+theorem finite_ext {s s' : Sign} {m m' : Nat} {e e' : Int} {h : 0 < m} {h' : 0 < m'} (hs : s = s') (hm : m = m')
+    (he : e = e') : UnpackedFloat.finite s m e h = .finite s' m' e' h' := by subst hs hm he; rfl
+
+theorem unpackFloat_aux {E : BitVec 11} {M : BitVec 52} {sg : Sign} {e m : UInt64} (he : e.toNat = E.toNat)
+    (hm : m.toNat = M.toNat) {p1 : ∀ _ : 0 < m.toNat, 0 < m.toNat} {p2 : 0 < m.toNat + 4503599627370496}
+    {p3 : M ≠ 0#52 → 0 < M.toNat} {p4 : 0 < (1#1 ++ M).toNat} :
+    (if e = 0x7FF then if m = 0 then .infinity sg else .notANumber
+      else if e = 0 then if h : 0 < m.toNat then .finite sg m.toNat (-1074) (p1 h) else .zero sg
+      else .finite sg (m.toNat + 4503599627370496) (e.toNat - 1075) p2) =
+    (if E = -1#11 then if M = 0#52 then .infinity sg else .notANumber
+      else if E = 0#11 then
+        if h : M = 0#52 then .zero sg else .finite sg M.toNat ((E.toNat : Int) - ((1023 : Nat) + (52 : Nat)) + 1) (p3 h)
+      else UnpackedFloat.finite sg (1#1 ++ M).toNat ((E.toNat : Int) - ((1023 : Nat) + (52 : Nat))) p4) := by
+  have a1 : e = 0x7FF ↔ E = -1#11 := by
+    rw [← UInt64.toNat_inj, ← BitVec.toNat_inj, he]; exact Iff.rfl
+  have a2 : e = 0 ↔ E = 0#11 := by rw [← UInt64.toNat_inj, ← BitVec.toNat_inj, he]; exact Iff.rfl
+  have a3 : m = 0 ↔ M = 0#52 := by rw [← UInt64.toNat_inj, ← BitVec.toNat_inj, hm]; exact Iff.rfl
+  have a4 : m.toNat = 0 ↔ M = 0#52 := by rw [← BitVec.toNat_inj, hm]; exact Iff.rfl
+  simp only [a1, a2, a3]
+  split
+  · rfl
+  split
+  · next h2 =>
+    by_cases h3 : M = 0#52
+    · rw [dite_eq_left h3, dite_eq_right (by have := a4.2 h3; omega)]
+    · rw [dite_eq_right h3, dite_eq_left (by have := mt a4.1 h3; omega)]
+      exact finite_ext rfl hm (by rw [h2]; rfl)
+  · refine finite_ext rfl ?_ (by omega)
+    rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt M.isLt, hm, Nat.add_comm]; rfl
+
+/-- The operations on words give the same as core's on bit vectors. -/
+theorem unpackFloat_eq (x : Float) : unpackFloat x = x.toModel.unpack := by
+  show _ = UnpackedFloat.unpack Format.binary64 x.toBits.toBitVec
+  unfold unpackFloat
+  simp only
+  have hs : (if x.toBits >>> 63 = 0 then Sign.positive else .negative) =
+      Sign.ofBitVec (unpackSign (spec := Format.binary64) x.toBits.toBitVec) := by
+    have : x.toBits >>> 63 = 0 ↔ unpackSign (spec := Format.binary64) x.toBits.toBitVec = 0#1 := by
+      rw [← UInt64.toNat_inj, ← BitVec.toNat_inj, shiftRight_toNat (by decide)]
+      show x.toBits.toNat / 2 ^ 63 = 0 ↔ (x.toBits.toBitVec.extractLsb' 63 1).toNat = 0
+      rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
+      show x.toBits.toNat / 2 ^ 63 = 0 ↔ x.toBits.toNat / 2 ^ 63 % 2 ^ 1 = 0
+      have := x.toBits.toNat_lt
+      omega
+    unfold Sign.ofBitVec
+    simp only [this]
+  have he : ((x.toBits >>> 52) &&& 0x7FF).toNat = (unpackExponent (spec := Format.binary64) x.toBits.toBitVec).toNat := by
+    show _ = (x.toBits.toBitVec.extractLsb' 52 11).toNat
+    rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, UInt64.toNat_and, shiftRight_toNat (by decide)]
+    exact Nat.and_two_pow_sub_one_eq_mod _ 11
+  have hm : (x.toBits &&& 0xFFFFFFFFFFFFF).toNat = (unpackMantissa (spec := Format.binary64) x.toBits.toBitVec).toNat := by
+    show _ = (x.toBits.toBitVec.extractLsb' 0 52).toNat
+    rw [BitVec.extractLsb'_toNat, UInt64.toNat_and]
+    exact Nat.and_two_pow_sub_one_eq_mod _ 52
+  simp only [hs]
+  exact unpackFloat_aux he hm
+
 /-- `x` has the sign `neg` and the absolute value `v > 0`. -/
 theorem value_finite {x : Float} {s : Sign} {m : Nat} {e : Int} {h : 0 < m} (hx : unpackFloat x = .finite s m e h) :
     floatValue x = some (JsonNumber.sign (decide (s = .negative)) * (m * 2 ^ e)) := by
-  have hx : x.toModel.unpack = .finite s m e h := hx
+  have hx : x.toModel.unpack = .finite s m e h := unpackFloat_eq x ▸ hx
   unfold floatValue
   rw [hx]
   cases s with
@@ -219,7 +278,7 @@ theorem eq_of_value {x y : Float} {v : Rat} (hx : floatValue x = some v) (hy : f
   have key : ∀ {x : Float}, floatValue x = some v → ∃ s m e, ∃ h : 0 < m, unpackFloat x = .finite s m e h := by
     intro x hx
     unfold floatValue at hx
-    unfold unpackFloat
+    rw [unpackFloat_eq]
     split at hx
     · cases hx; exact absurd rfl hv
     · next s m e h hu => exact ⟨s, m, e, h, hu⟩
@@ -229,8 +288,8 @@ theorem eq_of_value {x y : Float} {v : Rat} (hx : floatValue x = some v) (hy : f
   obtain ⟨s', m', e', h', h2⟩ := key hy
   have v1 := (value_finite h1).symm.trans hx
   have v2 := (value_finite h2).symm.trans hy
-  obtain ⟨p1, c1⟩ := unpack_finite (show x.toModel.unpack = _ from h1)
-  obtain ⟨p2, c2⟩ := unpack_finite (show y.toModel.unpack = _ from h2)
+  obtain ⟨p1, c1⟩ := unpack_finite (unpackFloat_eq x ▸ h1)
+  obtain ⟨p2, c2⟩ := unpack_finite (unpackFloat_eq y ▸ h2)
   obtain ⟨hs, hw⟩ := sign_inj (Rat.le_of_lt c1.pos) c2.pos (Option.some.inj (v1.trans v2.symm))
   obtain ⟨rfl, rfl⟩ := c1.unique c2 hw
   have : s = s' := by cases s <;> cases s' <;> first | rfl | cases hs
@@ -324,6 +383,59 @@ theorem make_spec {neg : Bool} {c : Nat} {j : Int} (hc : 0 < c) :
   rw [JsonNumber.toRat_sign] at h
   exact sign_inj (mag_nonneg _) (Rat.mul_pos (natCast_lt.2 hc) (ten_zpow_pos j)) h
 
+theorem Encodes.unique {f g : Float.Model} {s : Sign} {x : Rat} (h : Encodes f s x) (h' : Encodes g s x) (hx : x < 2 ^ 1024) :
+    f = g := by
+  have pos : ∀ {m : Nat} (e : Int), 0 < m → (m : Rat) * 2 ^ e ≠ 0 := fun e hm =>
+    Rat.ne_of_gt (Rat.mul_pos (natCast_lt.2 hm) (two_zpow_pos e))
+  rcases h with ⟨h0, h⟩ | ⟨h, _⟩ | ⟨m, e, hm, h, h1, h2, h3, h4, h5⟩
+  · rcases h' with ⟨_, h'⟩ | ⟨h', _⟩ | ⟨m', e', hm', _, _, _, _, _, h5'⟩
+    · rw [h, h']
+    · exact absurd hx (Rat.not_lt.2 h')
+    · exact absurd (h5'.symm.trans h0) (pos e' hm')
+  · exact absurd hx (Rat.not_lt.2 h)
+  · rcases h' with ⟨h0, _⟩ | ⟨h', _⟩ | ⟨m', e', hm', h', h1', h2', h3', h4', h5'⟩
+    · exact absurd (h5.symm.trans h0) (pos e hm)
+    · exact absurd hx (Rat.not_lt.2 h')
+    · obtain ⟨rfl, rfl⟩ := Canonical.unique ⟨hm, h1, h2, h3, h4⟩ ⟨hm', h1', h2', h3', h4'⟩ (h5.symm.trans h5')
+      rw [h, h']
+
+/-- Only one float is the right one for a number. -/
+theorem Good.unique {f g : Float.Model} {s : Sign} {d : Decimal} (h0 : 0 ≤ d.toRat) (h : Good f s d.toRat)
+    (h' : Good g s d.toRat) : f = g := by
+  rcases h with ⟨h1, h⟩ | ⟨h1, x, h2, h3, h4, h5⟩ <;> rcases h' with ⟨h1', h'⟩ | ⟨h1', x', h2', h3', h4', h5'⟩
+  · rw [h, h']
+  · exact absurd h1' (Rat.not_lt.2 h1)
+  · exact absurd h1 (Rat.not_lt.2 h1')
+  · have hr : d.InBinary64Range := by
+      have hO : (0 : Rat) < binary64Overflow := by decide +kernel
+      refine ⟨?_, h1⟩
+      generalize (binary64Overflow : Rat) = z at *
+      grind
+    obtain ⟨a, rfl⟩ := h4.1.exists_decimal
+    obtain ⟨b, rfl⟩ := h4'.1.exists_decimal
+    have : a = b := RoundsToBinary64.unique (d := d) ⟨hr, h4, h5⟩ ⟨hr, h4', h5'⟩
+    subst this
+    exact h2.unique h2' h3
+
+/-- For the float it does not matter whether the number is in lowest terms. -/
+theorem floatOf_eq {neg : Bool} {c : Nat} {j : Int} (hc : 0 < c) :
+    JsonNumber.floatOf neg c j = (JsonNumber.make neg c j).toFloat := by
+  obtain ⟨h1, h2⟩ := make_spec (neg := neg) (j := j) hc
+  have pos := Rat.mul_pos (natCast_lt.2 hc) (ten_zpow_pos j)
+  have h0 : (JsonNumber.make neg c j).coeff ≠ 0 := by
+    intro h
+    have e0 : ((0 : Nat) : Rat) = 0 := rfl
+    rw [mag, h, e0, Rat.zero_mul] at h2
+    rw [← h2] at pos
+    exact absurd pos (by decide)
+  have g1 := JsonNumber.good_floatOf neg (Nat.ne_of_gt hc) j
+  have g2 := JsonNumber.good_toFloat _ h0
+  have hd : (JsonNumber.make false c j).decimal.toRat = c * (10 : Rat) ^ j := by
+    rw [JsonNumber.make_toRat]; simp only [Bool.false_eq_true, ite_false]; exact Rat.one_mul _
+  rw [h1, show _ * _ = _ from h2, ← hd] at g2
+  rw [← hd] at g1 pos
+  exact congrArg Float.ofModel (g1.unique (Rat.le_of_lt pos) g2)
+
 /-- The coefficient is `c` without its final zeros. -/
 theorem make_coeff {neg : Bool} {c : Nat} {j : Int} (hc : 0 < c) :
     ∃ d : Nat, c = (JsonNumber.make neg c j).coeff * 10 ^ d := by
@@ -367,7 +479,7 @@ theorem make_digits {neg : Bool} {c n : Nat} {j : Int} (hc : 0 < c) (h : c ≤ 1
 
 /-! ## The first digits -/
 
-open JsonNumber (Leading leading ofDigits?)
+open JsonNumber (Leading leading leadingOf leadingBig ofDigits?)
 
 /-- The number `v` begins as `l` says. -/
 structure Leads (l : Leading) (v : Rat) : Prop where
@@ -414,6 +526,67 @@ theorem tenth_eq_zero {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) (h : (a + b) / 1
   rw [h] at this
   constructor <;> grind
 
+theorem leadingBig_eq (m : Nat) (e x : Int) : leadingBig m e x =
+    leadingOf (m * 2 ^ e.toNat * 10 ^ (-x).toNat / (2 ^ (-e).toNat * 10 ^ x.toNat))
+      (m * 2 ^ e.toNat * 10 ^ (-x).toNat % (2 ^ (-e).toNat * 10 ^ x.toNat) != 0) x := by
+  simp only [leadingBig, pow10_eq, pow2_eq]
+
+/-- A product of two words is divided by `2^s`. -/
+theorem product_shift {a b : UInt64} {s : Nat} (h0 : 0 < s) (h1 : s < 64)
+    (h : mulHigh a b >>> s.toUInt64 = 0) :
+    (mulHigh a b <<< (64 - s.toUInt64) + (a * b) >>> s.toUInt64).toNat = a.toNat * b.toNat / 2 ^ s ∧
+      ((a * b) >>> s.toUInt64 <<< s.toUInt64 != a * b) = (a.toNat * b.toNat % 2 ^ s != 0) := by
+  have hs : s.toUInt64.toNat = s := UInt64.toNat_ofNat_of_lt' (Nat.lt_trans h1 (by decide))
+  have hs' : (64 - s.toUInt64).toNat = 64 - s := by
+    rw [UInt64.toNat_sub_of_le _ _ (by rw [UInt64.le_iff_toNat_le, hs]; exact Nat.le_of_lt h1), hs]; rfl
+  have h := congrArg UInt64.toNat h
+  rw [shiftRight_toNat (by omega), hs, mulHigh_eq, UInt64.toNat_zero, Nat.div_eq_zero_iff_lt (Nat.two_pow_pos s)] at h
+  have hl : (a * b).toNat = a.toNat * b.toNat % 2 ^ 64 := UInt64.toNat_mul a b
+  have e64 : 2 ^ 64 = 2 ^ s * 2 ^ (64 - s) := by rw [← Nat.pow_add]; congr 1; omega
+  have hp := Nat.two_pow_pos s
+  have hp' := Nat.two_pow_pos (64 - s)
+  have hr : (a * b).toNat / 2 ^ s < 2 ^ (64 - s) := by
+    rw [Nat.div_lt_iff_lt_mul hp, Nat.mul_comm, ← e64]; exact (a * b).toNat_lt
+  have hmod : (a * b).toNat % 2 ^ s = a.toNat * b.toNat % 2 ^ s := by
+    rw [hl, e64, Nat.mod_mul_right_mod]
+  constructor
+  · rw [UInt64.toNat_add, UInt64.toNat_shiftLeft, shiftRight_toNat (by omega), hs, hs', mulHigh_eq,
+      Nat.mod_eq_of_lt (show 64 - s < 64 by omega), Nat.shiftLeft_eq]
+    have e := Nat.div_add_mod (a.toNat * b.toNat) (2 ^ 64)
+    rw [← hl] at e
+    generalize a.toNat * b.toNat / 2 ^ 64 = H at *
+    generalize (a * b).toNat = L at *
+    have b1 : (H + 1) * 2 ^ (64 - s) ≤ 2 ^ s * 2 ^ (64 - s) := Nat.mul_le_mul_right _ h
+    rw [← e64, Nat.add_mul, Nat.one_mul] at b1
+    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), ← e, e64, Nat.mul_assoc, Nat.mul_add_div hp,
+      Nat.mul_comm H]
+  · rw [← hmod, Bool.eq_iff_iff, bne_iff_ne, bne_iff_ne, ne_eq, ne_eq, ← UInt64.toNat_inj, UInt64.toNat_shiftLeft,
+      shiftRight_toNat (by omega), hs, Nat.mod_eq_of_lt h1, Nat.shiftLeft_eq]
+    have e := Nat.div_add_mod (a * b).toNat (2 ^ s)
+    rw [Nat.mul_comm] at e
+    have := (a * b).toNat_lt
+    rw [Nat.mod_eq_of_lt (by omega)]
+    omega
+
+/-- The short way gives the same as the long one. -/
+theorem leading_eq (m : Nat) (e : Int) : leading m e = leadingBig m e ((m.log2 + e) * 78913 / 262144 - 17) := by
+  unfold leading
+  simp only [log2_eq]
+  generalize ((m.log2 : Int) + e) * 78913 / 262144 - 17 = x
+  split
+  · next h =>
+    split
+    · next hh =>
+      obtain ⟨h1, h2, h3, h4, h5⟩ := h
+      have ht : 10 ^ (-x).toNat < 2 ^ 64 :=
+        Nat.lt_of_le_of_lt (Nat.pow_le_pow_right (by decide) (show (-x).toNat ≤ 19 by omega)) (by decide)
+      obtain ⟨p1, p2⟩ := product_shift (s := (-e).toNat) (by omega) (by omega) hh
+      rw [p1, p2, leadingBig_eq, pow10_eq, UInt64.toNat_ofNat_of_lt' (Nat.lt_trans h1 (by decide)),
+        UInt64.toNat_ofNat_of_lt' ht, show e.toNat = 0 by omega, show x.toNat = 0 by omega]
+      simp only [Nat.pow_zero, Nat.mul_one]
+    · rfl
+  · rfl
+
 theorem leading_spec {m : Nat} {e : Int} (h : Canonical m e) : Leads (leading m e) (m * 2 ^ e) := by
   obtain ⟨h0, h1, h2, h3, h4⟩ := h
   have hl : m.log2 < 53 := (Nat.log2_lt (by omega)).2 h1
@@ -427,12 +600,11 @@ theorem leading_spec {m : Nat} {e : Int} (h : Canonical m e) : Leads (leading m 
     exact Nat.lt_log2_self
   obtain ⟨e1, e2⟩ := estimate (x := m.log2 + e) (by omega) (by omega)
   generalize hv : (m : Rat) * 2 ^ e = v at b1 b2
-  unfold leading
+  rw [leading_eq, leadingBig_eq]
   generalize hx : ((m.log2 : Int) + e) * 78913 / 262144 - 17 = x
   rw [show ((m.log2 : Int) + e) * 78913 / 262144 = x + (17 : Nat) by omega] at e1 e2
   rw [show x + ((17 : Nat) : Int) + 2 = x + (19 : Nat) by omega] at e2
   rw [ten_zpow_add] at e1 e2
-  simp only
   generalize ha : m * 2 ^ e.toNat * 10 ^ (-x).toNat = a
   generalize hb : 2 ^ (-e).toNat * 10 ^ x.toNat = b
   have px := ten_zpow_pos x
@@ -490,6 +662,7 @@ theorem leading_spec {m : Nat} {e : Int} (h : Canonical m e) : Leads (leading m 
     rw [hval, Rat.mul_lt_mul_right px, ← natCast_ten_pow] at h5
     have h6 : (q : Rat) < (10 ^ 19 : Nat) := by grind
     exact natCast_lt.1 h6
+  unfold leadingOf
   split
   · next h => exact ⟨q1, h, f, hval, f0, f1, frest⟩
   · next h =>
@@ -774,12 +947,13 @@ theorem ofDigits?_spec {x : Float} {neg : Bool} {v : Rat} (hx : floatValue x = s
     | none => ∀ y' : JsonNumber, y'.toFloat = x → ¬ y'.coeff < 10 ^ n := by
   obtain ⟨g, hb⟩ := between hl h1 h2
   unfold ofDigits?
-  simp only [toBits_inj]
+  simp only [toBits_inj, pow10_eq]
   simp only [hb.near]
   obtain ⟨c1, c2, hval, g0, g1, _⟩ := hb
   generalize l.digits / 10 ^ (18 - n) = c at *
   generalize l.exp + ((18 - n : Nat) : Int) = j at *
   have hc0 : 0 < c := Nat.lt_of_lt_of_le (Nat.pow_pos (by decide)) c1
+  simp only [floatOf_eq hc0, floatOf_eq (Nat.succ_pos c)]
   obtain ⟨an, am⟩ := make_spec (neg := neg) (j := j) hc0
   obtain ⟨bn, bm⟩ := make_spec (neg := neg) (j := j) (Nat.succ_pos c)
   have ad := make_digits (neg := neg) (j := j) hc0 (by omega) h1
@@ -955,7 +1129,7 @@ theorem ofDigits?_17 {x : Float} {neg : Bool} {m : Nat} {e : Int} (hm : Canonica
 
 theorem unpackFloat_special {x : Float} {u : UnpackedFloat} (h : unpackFloat x = u) (hu : ∀ s m e h, u ≠ .finite s m e h) :
     x = .ofModel (Float.Model.pack u) := by
-  have h : x.toModel.unpack = u := h
+  have h : x.toModel.unpack = u := unpackFloat_eq x ▸ h
   have := unpack_special (f := x.toModel) (by rw [h]; exact hu)
   rw [h] at this
   rw [← this]
@@ -987,7 +1161,7 @@ theorem ofFloat?_best {s : Sign} {m : Nat} {e : Int} {h : 0 < m} (hx : unpackFlo
     ∃ y n, ofFloat? x = some y ∧ n < 17 ∧ Best x (decide (s = .negative)) (m * 2 ^ e) (n + 1) y ∧
       ∀ y' : JsonNumber, y'.toFloat = x → ¬ y'.coeff < 10 ^ n := by
   have hv := value_finite hx
-  have hc := (unpack_finite (show x.toModel.unpack = _ from hx)).2
+  have hc := (unpack_finite (unpackFloat_eq x ▸ hx)).2
   have hl := leading_spec hc
   unfold ofFloat?
   rw [hx]
@@ -1032,15 +1206,15 @@ theorem ofFloat?_eq_none : ofFloat? x = none ↔ floatValue x = none := by
     obtain ⟨y, n, h1, _⟩ := ofFloat?_best hu
     rw [h1, value_finite hu]; simp
   | zero s =>
-    have hu' : x.toModel.unpack = _ := hu
+    have hu' : x.toModel.unpack = _ := unpackFloat_eq x ▸ hu
     unfold ofFloat? floatValue
     rw [hu, hu']; simp
   | infinity s =>
-    have hu' : x.toModel.unpack = _ := hu
+    have hu' : x.toModel.unpack = _ := unpackFloat_eq x ▸ hu
     unfold ofFloat? floatValue
     rw [hu, hu']; simp
   | notANumber =>
-    have hu' : x.toModel.unpack = _ := hu
+    have hu' : x.toModel.unpack = _ := unpackFloat_eq x ▸ hu
     unfold ofFloat? floatValue
     rw [hu, hu']; simp
 
@@ -1098,7 +1272,7 @@ theorem ofFloat?_nearest (h : ofFloat? x = some y) {v : Rat} (hv : floatValue x 
     obtain ⟨y₀, k, h1, hk, h2, h3⟩ := ofFloat?_best hu
     rw [h] at h1; cases h1
     have hw := value_finite hu
-    have hc := (unpack_finite (show x.toModel.unpack = _ from hu)).2
+    have hc := (unpack_finite (unpackFloat_eq x ▸ hu)).2
     rw [hv] at hw; cases hw
     generalize decide (s = .negative) = neg at *
     have n1 := ((toFloat_eq_iff hv hc.pos).1 h2.reads).1

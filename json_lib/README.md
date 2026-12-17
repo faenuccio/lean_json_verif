@@ -424,8 +424,8 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 `intOfBits?`, and what derived readers consist of: `place`, `display`, `entries`, `nameError`, `variant`, `items`, `rest`,
 `Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`; `Reader`: its constructors. `Json`: `beq`, `child?`,
 `canonical?`, `treeOptions`, `parts`, `leanOf`, `leanParts`, `ofParts`. `Names`: `empty`, `absent`, `distinctPairs`, `distinctFrom`, `distinctKeys`, `hashOf`, `ofKeysLike?`.
-`JsonNumber`: `anyFloat`, `compareAbs`, `compareScaled`, `cutFloat`, `limited`, `makeSlow`, `nearestFloat`, `powersOfTen`, `scaled`, `signed`, `stripOne`, `stripPowers`,
-`toIntOfBits?`, `toNatOfBits?`, `Leading`, `leading`, `ofBinary`, `ofDigits?`. `Layout.space`, and the functions `describe…`, whose texts may change.
+`JsonNumber`: `anyFloat`, `compareAbs`, `compareScaled`, `cutFloat`, `floatOf`, `limited`, `makeSlow`, `nearestFloat`, `scaled`, `signed`, `stripOne`, `stripPowers`,
+`toIntOfBits?`, `toNatOfBits?`, `Leading`, `leading`, `leadingBig`, `leadingOf`, `ofBinary`, `ofDigits?`. `Layout.space`, and the functions `describe…`, whose texts may change.
 
 ## Modules
 

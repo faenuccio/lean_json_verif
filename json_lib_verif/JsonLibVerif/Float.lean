@@ -682,11 +682,6 @@ theorem natCast_ten_pow (n : Nat) : ((10 ^ n : Nat) : Rat) = 10 ^ n := Rat.natCa
 theorem ten_zpow_neg (n : Nat) : (10 : Rat) ^ (-(n : Int)) = 1 / 10 ^ n := by
   rw [Rat.zpow_neg, Rat.zpow_natCast, Rat.div_def, Rat.one_mul]
 
-theorem powersOfTen_get {n : Nat} (h : n ≤ 250) : (JsonNumber.powersOfTen[n]?.getD 1) = 10 ^ n := by
-  unfold JsonNumber.powersOfTen
-  rw [Array.getElem?_eq_getElem (by simp; omega)]
-  simp
-
 set_option exponentiation.threshold 1100 in
 /-- The size of `10^n` as a power of two. -/
 theorem log2_ten_pow {n : Nat} (h : n ≤ 250) : (10 ^ n).log2 ≤ 832 := by
@@ -708,7 +703,7 @@ theorem rounds_nearestFloat {c : Nat} {x : Int} (hc : 0 < c) (hc' : c < 2 ^ 64) 
   have p1 := Nat.log2_self_le (n := 10 ^ x.natAbs) (by omega)
   have p2 := Nat.lt_log2_self (n := 10 ^ x.natAbs)
   unfold JsonNumber.nearestFloat
-  simp only [powersOfTen_get hx]
+  simp only [pow10_eq, log2_eq]
   split
   · next hneg =>
     generalize hn : x.natAbs = n at *
@@ -1025,7 +1020,7 @@ theorem rounds_cutFloat {q : Nat} {rest : Bool} {k : Int} {A : Rat} (hq : 2 ^ 62
     Rounds (JsonNumber.cutFloat q rest k).toModel .positive (A * 2 ^ (-k)) := by
   have hq0 : q ≠ 0 := by omega
   unfold JsonNumber.cutFloat
-  simp only
+  simp only [log2_eq]
   generalize hs : q.log2 - 63 = s
   have hs0 := Nat.two_pow_pos s
   have hS : (0 : Rat) < 2 ^ s := two_pow_pos s
@@ -1105,6 +1100,7 @@ theorem good_anyFloat {c : Nat} (hc : 0 < c) (x : Int) :
     Good (JsonNumber.anyFloat c x).toModel .positive (c * (10 : Rat) ^ x) := by
   have hc0 : c ≠ 0 := by omega
   unfold JsonNumber.anyFloat
+  simp only [pow10_eq, log2_eq]
   split
   · next hx =>
     refine .inl ⟨?_, rfl⟩
@@ -1137,7 +1133,6 @@ theorem good_anyFloat {c : Nat} (hc : 0 < c) (x : Int) :
       generalize 10 ^ n = p at *
       generalize (10 : Rat) ^ n = P at *
       subst eP
-      simp only
       generalize hk : 63 + p.log2 - c.log2 = k
       rw [Nat.shiftLeft_eq]
       have lo : 2 ^ 62 ≤ c * 2 ^ k / p := by
@@ -1190,11 +1185,12 @@ open JsonSpec Internal Float.Model Float.Model.UnpackedFloat
 
 namespace JsonNumber
 
-theorem good_toFloat (n : JsonNumber) (h : n.coeff ≠ 0) :
-    Good n.toFloat.toModel (if n.neg then .negative else .positive) (n.coeff * (10 : Rat) ^ n.exp) := by
-  have key : Good (if n.coeff < 9007199254740992 && n.exp.natAbs ≤ 22 then Float.ofScientific n.coeff (decide (n.exp < 0)) n.exp.natAbs
-      else if n.coeff < 18446744073709551616 && n.exp.natAbs ≤ 250 then nearestFloat n.coeff n.exp
-      else anyFloat n.coeff n.exp).toModel .positive (n.coeff * (10 : Rat) ^ n.exp) := by
+/-- The float of a coefficient and an exponent, which need not be in lowest terms. -/
+theorem good_floatOf (neg : Bool) {c : Nat} (h : c ≠ 0) (x : Int) :
+    Good (floatOf neg c x).toModel (if neg then .negative else .positive) (c * (10 : Rat) ^ x) := by
+  have key : Good (if c < 9007199254740992 && x.natAbs ≤ 22 then Float.ofScientific c (decide (x < 0)) x.natAbs
+      else if c < 18446744073709551616 && x.natAbs ≤ 250 then nearestFloat c x
+      else anyFloat c x).toModel .positive (c * (10 : Rat) ^ x) := by
     split
     · exact good_ofScientific (by omega) _
     split
@@ -1202,9 +1198,9 @@ theorem good_toFloat (n : JsonNumber) (h : n.coeff ≠ 0) :
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
       exact (rounds_nearestFloat (by omega) (by omega) (by omega)).good
     · exact good_anyFloat (by omega) _
-  unfold toFloat
+  unfold floatOf
   simp only
-  cases n.neg with
+  cases neg with
   | false => exact key
   | true =>
     simp only [ite_true]
@@ -1213,6 +1209,10 @@ theorem good_toFloat (n : JsonNumber) (h : n.coeff ≠ 0) :
       show pack (Float.toModel _).unpack.neg = _
       rw [h2, unpack_pack_infinity]; rfl
     · exact .inr ⟨h1, x, h2.neg, h3⟩
+
+theorem good_toFloat (n : JsonNumber) (h : n.coeff ≠ 0) :
+    Good n.toFloat.toModel (if n.neg then .negative else .positive) (n.coeff * (10 : Rat) ^ n.exp) :=
+  good_floatOf n.neg h n.exp
 
 /-- The number with the sign `s` and the absolute value `x`. -/
 @[expose] def withSign (s : Sign) (x : Rat) : Rat := match s with | .positive => x | .negative => -x

@@ -39,7 +39,7 @@ def halves (a : @& ByteArray) (i j w : Nat) : List Nat → Nat
 
 /-- More than 18 digits. -/
 def longDigits (a : @& ByteArray) (i j : Nat) : Nat :=
-  let (ps, w) := powers (j - i) 18 (10 ^ 18) [] (j - i).log2
+  let (ps, w) := powers (j - i) 18 (10 ^ 18) [] (log2 (j - i))
   halves a i j w ps
 
 /-- The digits from `i` to `j`. -/
@@ -92,7 +92,7 @@ def number (a : @& ByteArray) (i e : USize) : JsonNumber :=
     -- `f` digits after the point
     let f := q - p - 1
     let c := if q - i ≤ 19 then (digits64 a i q 0).toNat
-      else digits a i p * 10 ^ f.toNat + digits a (p + 1) q
+      else digits a i p * pow10 f.toNat + digits a (p + 1) q
     JsonNumber.make neg c (x - f.toNat)
 
 end JsonLib.Internal

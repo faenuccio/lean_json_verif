@@ -13,10 +13,18 @@ public import JsonLib.Number
 
 namespace JsonLib
 
-open Float.Model in
-/-- A float taken apart: a sign, a mantissa below 2^53 and an exponent of 2; or a zero, an infinity, NaN. -/
+open Float.Model Float.Model.UnpackedFloat in
+/-- A float taken apart: a sign, a mantissa below 2^53 and an exponent of 2; or a zero, an infinity, NaN. The same as
+`UnpackedFloat.unpack` gives, but with operations on words. -/
 def Internal.unpackFloat (x : Float) : UnpackedFloat :=
-  UnpackedFloat.unpack Format.binary64 x.toBits.toBitVec
+  let b := x.toBits
+  let s : Sign := if b >>> 63 = 0 then .positive else .negative
+  let e := (b >>> 52) &&& 0x7FF
+  let m := b &&& 0xFFFFFFFFFFFFF
+  if e = 0x7FF then if m = 0 then .infinity s else .notANumber
+  else if e = 0 then
+    if h : 0 < m.toNat then .finite s m.toNat (-1074) h else .zero s
+  else .finite s (m.toNat + 4503599627370496) (e.toNat - 1075) (Nat.add_pos_right _ (by decide))
 
 /-- What `t` gives for the least `n` with `lo ≤ n < hi` for which it gives something, or else `found`. Where `t` gives
 something, it must do so for all greater `n`. -/
@@ -29,6 +37,8 @@ something, it must do so for all greater `n`. -/
   else found
 termination_by hi - lo
 
+open Internal
+
 namespace JsonNumber
 
 /-- The first digits of a positive number: it is `(digits + r) · 10^exp` with `0 ≤ r < 1`, and `rest` says whether
@@ -38,31 +48,45 @@ structure Leading where
   rest : Bool
   exp : Int
 
+/-- `(q + r) · 10^x`, where `q` has 18 or 19 digits and `rest` says whether `r ≠ 0`, with 18 digits. -/
+@[inline] def leadingOf (q : Nat) (rest : Bool) (x : Int) : Leading :=
+  if q < 1000000000000000000 then ⟨q, rest, x⟩ else ⟨q / 10, rest || q % 10 != 0, x + 1⟩
+
+/-- `leading`, where `x` is the exponent of ten, for numbers of any size. -/
+def leadingBig (m : Nat) (e x : Int) : Leading :=
+  let a := m * pow2 e.toNat * pow10 (-x).toNat
+  let b := pow2 (-e).toNat * pow10 x.toNat
+  leadingOf (a / b) (a % b != 0) x
+
 /-- The first 18 digits of `m · 2^e`. -/
 def leading (m : Nat) (e : Int) : Leading :=
   -- 78913 / 2^18 is a little less than the logarithm of 2; so there are 18 or 19 digits before the point
-  let x := (m.log2 + e) * 78913 / 262144 - 17
-  let a := m * 2 ^ e.toNat * 10 ^ (-x).toNat
-  let b := 2 ^ (-e).toNat * 10 ^ x.toNat
-  let q := a / b
-  let rest := a % b != 0
-  if q < 10 ^ 18 then ⟨q, rest, x⟩ else ⟨q / 10, rest || q % 10 != 0, x + 1⟩
+  let x := (log2 m + e) * 78913 / 262144 - 17
+  if m < 9007199254740992 ∧ -20 < x ∧ x ≤ 0 ∧ -64 < e ∧ e < 0 then
+    -- the usual case: the product of two words, shifted to the right
+    let a := m.toUInt64
+    let b := (pow10 (-x).toNat).toUInt64
+    let s := (-e).toNat.toUInt64
+    let high := mulHigh a b
+    let low := a * b
+    let r := low >>> s
+    if high >>> s = 0 then leadingOf (high <<< (64 - s) + r).toNat (r <<< s != low) x else leadingBig m e x
+  else leadingBig m e x
 
 /-- A number of at most `n` digits that gives the float `x`, where `l` is the exact value without its sign: the
 neighbour below or above, whichever is nearer, and the even one if both are equally near; the other if this one gives
 another float. For `n ≤ 17`. -/
 def ofDigits? (x : Float) (neg : Bool) (l : Leading) (n : Nat) : Option JsonNumber :=
-  let p := 10 ^ (18 - n)
+  let p := pow10 (18 - n)
   let c := l.digits / p
   let r := l.digits % p
-  let below := make neg c (l.exp + (18 - n : Nat))
-  let above := make neg (c + 1) (l.exp + (18 - n : Nat))
+  let e := l.exp + (18 - n : Nat)
   if 2 * r < p ∨ 2 * r = p ∧ l.rest = false ∧ c % 2 = 0 then
-    if below.toFloat.toBits = x.toBits then some below
-    else if above.toFloat.toBits = x.toBits then some above else none
+    if (floatOf neg c e).toBits = x.toBits then some (make neg c e)
+    else if (floatOf neg (c + 1) e).toBits = x.toBits then some (make neg (c + 1) e) else none
   else
-    if above.toFloat.toBits = x.toBits then some above
-    else if below.toFloat.toBits = x.toBits then some below else none
+    if (floatOf neg (c + 1) e).toBits = x.toBits then some (make neg (c + 1) e)
+    else if (floatOf neg c e).toBits = x.toBits then some (make neg c e) else none
 
 /-- The exact value of `m · 2^e`. -/
 def ofBinary (neg : Bool) (m : Nat) (e : Int) : JsonNumber :=

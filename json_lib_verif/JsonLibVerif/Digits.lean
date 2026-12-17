@@ -258,7 +258,7 @@ theorem longDigits_eq (h : Piece a i j ds) (hd : ∀ c ∈ ds, IsDigit c) :
     have := Nat.lt_log2_self (n := ds.length)
     rw [Nat.pow_succ] at this
     omega
-  rw [longDigits, hlen]
+  rw [longDigits, hlen, log2_eq]
   obtain ⟨h1, h2⟩ := powers_spec _ .one rfl hb rfl
   have e : ∀ k : USize, k.toNat.toUSize = k := fun k => USize.ofNat_toNat
   exact halves_eq h1 (by rw [e, e]; exact h) (by rw [e]) (by rw [e]) hd h2
@@ -555,6 +555,7 @@ theorem number_toRat {x : List Char} {d : Decimal} (h : Piece a i j x) (hx : Num
   rw [← List.append_assoc] at h
   obtain ⟨h3, h4⟩ := h.split hm
   rw [exponent_eq h4 hexp]
+  simp only [pow10_eq]
   exact number_core h3 hp hi hfrac
 
 /-- **The number of an entry** is the one that the specification gives to its text. -/

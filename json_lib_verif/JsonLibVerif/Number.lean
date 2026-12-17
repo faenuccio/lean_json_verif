@@ -16,6 +16,7 @@ The fixed-size integers need no limit: `toIntOfBits?_eq`.
 module
 
 public import JsonLib.Number
+public import JsonLibVerif.Words
 public import JsonSpec.Spec
 public import JsonSpec.Proofs.Decimal
 
@@ -23,7 +24,7 @@ public section
 
 namespace JsonLib.JsonNumber
 
-open JsonSpec
+open JsonSpec Internal
 
 /-- The number in the sense of the specification. -/
 @[expose] def decimal (n : JsonNumber) : Decimal where
@@ -54,7 +55,7 @@ theorem stripPowers_eq (k : Nat) (c : Nat) (x : Int) :
     · rfl
   | succ k ih =>
     rw [stripPowers]
-    dsimp only
+    simp only [pow10_eq, pow2_eq]
     split
     · next h => rw [ih, mul_ten_zpow h]
     · exact ih c x
@@ -85,8 +86,10 @@ theorem makeSlow_toRat (neg : Bool) (c : Nat) (x : Int) :
   unfold makeSlow
   split
   · next h => subst h; rw [zero_toRat]; simp
-  · have e := stripPowers_eq c.log2.log2 c x
-    generalize stripPowers c x c.log2.log2 = r at e
+  split
+  · exact stripOne_toRat neg c x _
+  · have e := stripPowers_eq (log2 (log2 c)) c x
+    generalize stripPowers c x (log2 (log2 c)) = r at e
     obtain ⟨c', x'⟩ := r
     dsimp only at e ⊢
     split
@@ -324,23 +327,32 @@ theorem toIntOfBits?_eq {n : JsonNumber} {bits : Nat} {i : Int} :
     omega
   · next h =>
     have h : 0 ≤ n.exp := by omega
-    simp only [h, true_and]
-    split <;> simp <;> grind
+    have hb : ((2 ^ bits : Nat) : Int) = 2 ^ bits := by simp
+    have hc : ((n.coeff * 10 ^ n.exp.toNat : Nat) : Int) = n.coeff * 10 ^ n.exp.toNat := by simp
+    have hw := Nat.two_pow_pos bits
+    simp only [h, true_and, pow10_eq, pow2_eq, signed]
+    cases n.neg <;> simp only [Bool.false_eq_true, ite_true, ite_false, Int.neg_mul, ← hc, ← hb] <;>
+      generalize n.coeff * 10 ^ n.exp.toNat = v <;> generalize 2 ^ bits = w at * <;> split <;>
+      simp only [Option.some.injEq, reduceCtorEq, false_iff] <;> omega
 
 theorem toNatOfBits?_eq {n : JsonNumber} {bits k : Nat} :
     n.toNatOfBits? bits = some k ↔ n.decimal.toRat = k ∧ k < 2 ^ bits := by
-  have hp : (0 : Int) < 2 ^ bits := Int.pow_pos (by decide)
-  have key := toIntOfBits?_eq (n := n) (bits := bits) (i := k)
-  rw [Rat.intCast_natCast] at key
-  rw [toNatOfBits?]
-  constructor
-  · intro h
-    split at h
-    · next k' hk => cases h; have := key.1 hk; exact ⟨this.1, by exact_mod_cast this.2.2⟩
-    · cases h
-  · rintro ⟨h1, h2⟩
-    have h2 : (k : Int) < 2 ^ bits := by exact_mod_cast h2
-    rw [key.2 ⟨h1, by omega, h2⟩]
+  rw [toRat_eq_nat, toNatOfBits?]
+  split
+  · next h =>
+    simp only [reduceCtorEq, false_iff]
+    rintro ⟨⟨h0, h1, rfl⟩, h2⟩
+    have hb : bits < n.exp.toNat := by simp only [h0, Bool.false_eq_true, false_or] at h; omega
+    have hs : 1 ≤ n.coeff := by have := n.reduced; omega
+    have e1 : 2 ^ bits < 2 ^ n.exp.toNat := Nat.pow_lt_pow_right (by decide) hb
+    have e2 : 2 ^ n.exp.toNat ≤ 10 ^ n.exp.toNat := Nat.pow_le_pow_left (by decide) _
+    have e3 := Nat.mul_le_mul_right (10 ^ n.exp.toNat) hs
+    rw [Nat.one_mul] at e3
+    exact absurd h2 (Nat.not_lt.2 (Nat.le_trans (Nat.le_of_lt e1) (Nat.le_trans e2 e3)))
+  · next h =>
+    simp only [not_or, Bool.not_eq_true] at h
+    simp only [h.1, Int.not_lt.1 h.2.1, true_and, pow10_eq, pow2_eq]
+    split <;> simp <;> grind
 
 /-- With `f` and `g` inverse to each other in the range. -/
 theorem toNatOfBits?_map {α : Type} {f : Nat → α} {g : α → Nat} {bits : Nat} (hr : ∀ x, g x < 2 ^ bits)

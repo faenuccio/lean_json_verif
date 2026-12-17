@@ -240,6 +240,7 @@ namespace JsonNumber
 
 theorem toLean_rat (n : JsonNumber) : n.decimal.toRat = leanRat n.toLean := by
   unfold toLean leanRat
+  rw [Internal.pow10_eq]
   split
   · next h =>
     have : -(n.exp.natAbs : Int) = n.exp := by omega
