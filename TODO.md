@@ -140,8 +140,8 @@ the second modules of the verification, and with them the whole library. `lake b
 People also read the definitions against the RFC, in parallel. The work does not rely on it: problems
 are to be found by extensive reviews and by the tests.
 
-After this stage: [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md). Next are performance (stage C), verified
-assembly as an option, the precise benchmarks, and streaming of data larger than memory.
+After this stage: [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md). Next are performance (stage C), the precise
+benchmarks, verified assembly as an option (left out for now; it begins with one small experiment), and streaming of data larger than memory.
 
 At the end, after the precise benchmarks: write a short report that summarises what was achieved in this project, from
 notes that are made along the way.

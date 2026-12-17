@@ -14,7 +14,8 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.85 of the time.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
-* What is left for data in memory is mostly allocation, not computation. No large idea is left.
+* What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
+  showed that one reason in this plan was wrong, the price of 128-bit products. Another, against bit masks, had never been measured. Three trials follow; see [Order](#order).
 
 ## Basis, and how far the numbers can be trusted
 
@@ -43,6 +44,7 @@ This table has only what is still slow or large.
 
 | What | Now | Baseline | Cause |
 |---|---|---|---|
+| write typed, floats (`canada`) | 133 MB/s, serde_json 1422 | | a search for the shortest digits (trial 1) |
 | read typed, records | 173 MB/s | | allocation; the index |
 | read typed, floats with exponents beyond ±250 | 0.4 to 1.0 µs each | | large integers; see [P1](#p1-floats-with-one-product-of-words-45) |
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
@@ -55,7 +57,8 @@ This table has only what is still slow or large.
 
 A profile of typed reading of records (#32, samples of the running program), as it is the most common case: the index about 25 %;
 allocating and freeing 20 to 25 %; finding the field for each name 20 %, with O2 13 %; checking the UTF-8 of strings again 5 to 6 %,
-of which S2 has removed most for ASCII; copying them 2 %. The rest is spread over many functions. So no single change is left that would make this much faster.
+of which S2 has removed most for ASCII; copying them 2 %. The rest is spread over many functions.
+Of the 15.5 objects allocated for each record the result needs 5.5 (counted later, trial 2).
 
 ## Done
 
@@ -72,7 +75,7 @@ In Lean v4.37.0 every power of natural numbers, even `10^0`, is computed by GMP 
 | write a tree, canada / decimals_17 | 117 / 106 | 327 / 303 |
 | read typed, canada / records | 60.5 / 138 | 64.4 / 149 |
 
-**F1**, the shortest digits of a float from the interval around it, is *not needed* after this: it would make one function 1.2 to 1.6
+**F1**, the shortest digits of a float from the interval around it, was *not needed* after this (a method without large numbers is now tried, see [Order](#order)): it would make one function 1.2 to 1.6
 times as fast, for 300 to 500 lines of proof.
 
 ### M2. Shared constants for small values, and lines (#33)
@@ -656,23 +659,31 @@ must be decided for good, as it cannot be changed later.
 
 ## Order
 
-By gain for the effort. Each line is one pull request, with measurements before and after.
+Trials without proof come first. A version is proved only if it reaches the gain named here.
+
+| | Trial | Proved if |
+|---|---|---|
+| **1** | Floats written with the method of zmij, as serde_json and simdjson do: two products of words in place of a search. Its [authors](https://github.com/vitaut/zmij) publish a proof in Lean, which uses Mathlib, leaves out most powers of two, and was not checked by us. It replaces F1 | typed writing of `canada` is 1.5 times as fast, and ordinary floats gain too |
+| **2** | Typed records with fewer allocations: numbers straight from the digits to the value, no array of positions for each object, number arrays reserved; also the techniques of [con-leche](https://github.com/leanprover/con-leche), which reads its one format in a single pass without an index | 10 % less time on `records`. **Reached** (2026-12-17): `records` in 0.87 of the time, numbers in 0.64; the proof has begun |
+| **3** | The structure of a text found 64 bytes at a time with bit masks, the method of simdjson. This plan had rejected it as slower without vector instructions, without a measurement. In a first test the masks alone are made at 3.5 GB/s in Lean; the whole index is built at 0.5 to 1.2 GB/s for `records`, `twitter` and `citm_catalog` | `Doc.parse` is 1.25 times as fast on ordinary files, and small documents lose at most 3 % |
+
+The ideas from before, all small, rare or expensive:
 
 | | Idea | Gain | Proof | Code |
 |---|---|---|---|---|
-| **1** | N2 `.reject` without a search tree for each object | about 2 times at most, with that option; the first trial did not pay | medium | |
-| 2 | O1 names of the object before | 10 to 15 % on records; has the risk seen in M3 | medium | |
-| 3 | T1 typed data from a tree | memory at the peak, rare | medium | |
-| 4 | S1 escapes | 1.2 times for long texts with few escapes, else nothing | medium | tried |
+| 4 | N2 `.reject` without a search tree for each object | about 2 times at most, with that option; the first trial did not pay | medium | |
+| 5 | O1 names of the object before | 10 to 15 % on records; has the risk seen in M3 | medium | |
+| 6 | T1 typed data from a tree | memory at the peak, rare | medium | |
+| 7 | S1 escapes | 1.2 times for long texts with few escapes, else nothing | medium | tried |
 
-The question now is whether users need more speed at all; everything here is small, rare or expensive.
+After these trials: [verified assembly](#verified-assembly-later), beginning with one small experiment.
 
 ## Ready for quick versions
 
 A quick version is a file beside the library, without proofs, that imports it, with a program that compares its results with the
 present ones on all test files and random input. Only then is it timed.
 
-Of the ideas that are left only S1 and N2 have had one.
+Of the older ideas that are left only S1 and N2 have had one.
 
 ## Verified assembly, later
 
@@ -693,12 +704,26 @@ read. Each is a function of a byte array and positions, so the assembly replaces
 These can be tried in Lean first, with words as in S3.
 
 For short strings a call costs more than the loop, as measured before, so each needs a limit by length. The product of two 64-bit
-numbers with all 128 bits, used for floats, is one instruction in assembly and four products in Lean. The plan above does not depend
-on any of this; it changes what is around these loops, not the loops.
+numbers with all 128 bits, used for floats, gains nothing from assembly: the compiler makes one instruction of the four products in `mulHigh`.
+
+**What `asm_extern` allows** (read in its sources on 2026-12-17, commit ffa98ce): arrays can be read but not written, the result is one number, a routine
+calls nothing, and of the vector instructions only the basic ones on 16 bytes (SSE2: compare, collect the results as bits, "and", "or", "xor"). There is no AVX2 (instructions on 32 bytes), no
+`pshufb`, which the fast checks of UTF-8 need, and no carry-less product. Results that are objects are announced.
+
+**Candidates.** Only number 3 is measured (table E10 of [`library-design.md`](library-design.md)); the order is a guess.
+
+| | Idea | Remark |
+|---|---|---|
+| 1 | Marks for 64 bytes: one bit for each quotation mark, backslash, comma, colon and bracket | small; it would replace one definition of which a first version in Lean exists. Only if the trial in Lean shows that the index gains from marks |
+| 2 | Count the values of a text | to reserve the index exactly; a bad estimate was the reason against M1 |
+| 3 | The end of long strings | only for texts with long strings |
+| 4 | Check a whole text, with "valid" or the first error as the result | large proof |
+| later | Write the index, the digits or the escaped strings directly into an array | needs routines that write memory. Only these would help writing |
+
+Assembly does not change the cost of creating Lean objects, which is the main limit for trees.
 
 ## What I would not do
 
-* **The method of simdjson**, two passes with bit masks: without vector instructions it is slower than one pass.
 * **Reading one text with several threads.** Splitting needs to know whether a position is inside a string; the gain is only for
   single very large texts. Many texts in parallel already give 6 to 7.5 times with 8 cores.
 * **Our own memory management, or C code.** It would have to be trusted. The only C I would propose is in Lean itself (L1).
@@ -715,5 +740,5 @@ on any of this; it changes what is around these loops, not the loops.
 1. *The estimates.* They count allocations and GMP operations at assumed prices. Those that removed large counted costs held (F0, R1,
    W1 to W3); those that traded one small cost for another did not (M1, M3), or gave less (O2). P2 gave a third too. Of what is left, O1 is
    of the second kind.
-2. *The gain of O2 and S2 on real records* was small since allocation is the largest part. How many objects the typed reader
-   allocates for a record, and whether all are needed, has not been studied.
+2. *The gain of O2 and S2 on real records* was small since allocation is the largest part. They were counted later: 15.5 for each
+   record, of which 5.5 are needed (trial 2).

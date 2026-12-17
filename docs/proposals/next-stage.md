@@ -237,8 +237,8 @@ function. The proof is checked by Lean against a model of the processor.
 
 **What it allows today, by its own documentation:** x86-64 Linux only; routines that call nothing;
 arguments that are numbers or borrowed objects such as a `ByteArray`; a number as the result; 16-byte
-(SSE2) comparisons but, as far as documented, no AVX2; Lean v4.37.0 exactly. The author calls it
-"very alpha and experimental".
+(SSE2) comparisons, no AVX2 (instructions on 32 bytes); Lean v4.37.0 exactly. It was announced as
+"very alpha and experimental"; the manual now calls it version 1.0.
 
 **What fits us:** not a parser, but its inner loops: find the next quotation mark or backslash, skip
 whitespace, check UTF-8, find the end of a run of digits. Each takes a byte array and a position and
@@ -264,10 +264,10 @@ program grows from 7 MB to 140 MB, the build needs LLVM 15, and `#guard` on such
 **Conditions:** pure Lean stays the default and the definition. With the flag, more has to be
 trusted: the processor model, the assembler, the linker, and Lean's C interface. A user in a critical setting has to be told this plainly.
 
-**When. Decided:** as soon as the improvements in pure Lean are finished. On the string-scanning loop
-assembly was about 1.4 times as fast as the best pure Lean for long strings, and slower for very short
-ones ([`library-design.md`](library-design.md) §3.3). The other loops are measured first, to begin where
-it gains most.
+**When. Decided (2026-12-17):** left out for now; the trials in pure Lean come first. On the string-scanning loop
+assembly was 1.4 times as fast as a Lean loop of four words per step, and 2.5 times as fast as one word per step, which the
+library uses, for strings of 1,000 bytes and more; it was slower for very short ones ([`library-design.md`](library-design.md) §3.3).
+It begins with one small experiment, the marks for 64 bytes of text; the candidates are in [`performance.md`](performance.md#verified-assembly-later).
 
 **Risk:** young, one author, and tied to one Lean version, which conflicts with the rule of always
 using the latest Lean. Since it is an option, an upgrade of the library need not wait for it.

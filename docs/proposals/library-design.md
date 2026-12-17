@@ -31,9 +31,8 @@ JCS (JSON Canonicalization Scheme, RFC 8785).
    sense of the specification, its index describes what the text says, and errors are reported at
    the right byte (§3.4).
 5. **Fast loops: pure Lean first, then verified assembly** as an option of the same library. Pure
-   Lean scans a string at 12 to 22 GB/s, against 0.45 GB/s for today's way with characters. One
-   lemma about these loops still lacks a proof in the kernel; without it the speed is 2.3 GB/s
-   (§3.3).
+   Lean scans a string at 12 to 22 GB/s, against 0.45 GB/s for today's way with characters. The
+   lemma that was missing for these loops is proved since #51 (§3.3).
 6. **A tree cannot hold invalid data**: the names of an object are distinct by type and numbers are
    in lowest terms. The writer is total and always strict, without a hypothesis.
 7. **Input in pieces comes with the library; data larger than memory is a project of its own**
@@ -298,8 +297,8 @@ reading a byte.
 **Each loop has a small module of its own**, with the model, the fast version and the theorem that
 they are equal. Nothing else knows how the loop is written.
 
-**Order: pure Lean, then assembly.** When the improvements in pure Lean are finished, verified
-assembly ([`asm_extern`](https://github.com/kim-em/asm_extern)) follows as an option of the same
+**Order: pure Lean, then assembly.** After the improvements in pure Lean, verified
+assembly ([`asm_extern`](https://github.com/kim-em/asm_extern)) can follow as an option of the same
 library: a flag chooses between two modules of the same name. An experiment has tried both, the
 scanning loop (`plainEnd` without the bytes from 0x80) and the flag. With the flag unset the package
 `asm_extern` is not even required. The assembly took its position as a `UInt64`; `USize`, as in the
@@ -315,14 +314,15 @@ form above, is still to be tried.
 | Lean, four words per step | 2.1 | 3.6 | 46 (22.5) | (22.3) |
 | SSE2 assembly, verified (16 bytes at a time) | 4.1 | 3.0 | 33 (30.8) | (30.9) |
 
-So assembly gains about 1.4 times for long strings and loses for very short ones, where the call
+So assembly gains about 1.4 times over four words per step for long strings, 2.5 times over one word per step, which the
+library uses since #51, and loses for very short ones, where the call
 costs more than the scan; the loop should look at the first bytes in Lean before calling. What the
 option costs: x86-64 Linux only, Lean v4.37.0 exactly, and more to trust (`next-stage.md`, stage D).
 
-*One lemma is missing.* Both word loops are proved equal to the model, except that the test of one
+*One lemma was missing* (proved in the kernel since #51). Both word loops are proved equal to the model, except that the test of one
 word rests on `bv_decide`, which adds an axiom that trusts compiled code
 (`…_native.bv_decide.ax_1_5`). The theorems of this repository should not depend on that, so the
-lemma needs a proof in the kernel; until it exists the loop takes one byte at a time (2.3 GB/s). The
+lemma needs a proof in the kernel; until then the loop took one byte at a time (2.3 GB/s). The
 readers of E4 and E6 use the word loop, so their speeds presuppose this proof.
 
 ### 3.4 The proof
@@ -1107,7 +1107,7 @@ Within prototype 1:
 * The indexed document is the foundation, subject to the criteria of §10.
 * The new package takes the name `JsonLib` when the old one goes (done); until then it was `json_lib_new/`.
 * Objects ignore unknown fields by default; `@[json_strict]` makes them an error.
-* Assembly follows as an option as soon as the improvements in pure Lean are finished.
+* Assembly can follow as an option after the trials in pure Lean (decided on 2026-12-17: left out for now).
 * The precise benchmarks come before streaming, except for what is easy (§13).
 * Lone surrogates: a document is accepted as it is; the error comes when that string is asked for; a
   tree refuses; nothing is replaced unless asked (§5). Today's library replaces.
