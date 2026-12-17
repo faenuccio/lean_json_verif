@@ -1322,11 +1322,16 @@ theorem rounds_wordFloat {c : Nat} {x : Int} (hc : 0 < c) (hc' : c < 2 ^ 64) (hx
   have ec : c.toUInt64.toNat = c := UInt64.toNat_ofNat_of_lt' hc'
   obtain ⟨i, hi⟩ : ∃ i, (x + 250).toNat = i := ⟨_, rfl⟩
   obtain rfl : x = (i : Int) - 250 := by omega
-  have hi5 : i < 501 := by omega
-  have e1 : JsonNumber.powerWords.getD i 0 = JsonNumber.powerWord i := by simp [JsonNumber.powerWords, hi5]
-  have e2 : JsonNumber.powerExponents.getD i 0 = JsonNumber.powerExponent i := by simp [JsonNumber.powerExponents, hi5]
   unfold JsonNumber.wordFloat
-  simp only [hi, e1, e2, logWord_eq, ec]
+  simp only [hi, logWord_eq, ec]
+  split
+  · next h0 =>
+    -- the conversion of an integer
+    obtain ⟨M, r1, r2⟩ := rounds_nat (N := c) (by omega) (.inl rfl)
+    refine ⟨M, target c 0, ?_, ?_⟩
+    · rw [h0, Rat.zpow_zero, Rat.mul_one]; exact r1
+    · show Encodes (pack (UnpackedFloat.ofNat Format.binary64 c.toUInt64.toNat)) _ _
+      rw [ec]; exact r2
   split
   case isFalse => exact rounds_nearestFloat hc hc' hx
   next hq =>

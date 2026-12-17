@@ -125,10 +125,23 @@ def powerExponent (i : Nat) : Nat :=
   let p := 10 ^ (i - 250 + (250 - i))
   if 250 ≤ i then 961 + p.log2 else 960 - p.log2
 
+/-! The compiled program takes both from tables. In the logic the tables do not occur, so that a proof by computation computes only
+the one power that it needs. -/
+
 /-- The words for `10^(-250)`, …, `10^250`. -/
 def powerWords : Array UInt64 := Array.ofFn (n := 501) fun i => powerWord i.val
 /-- The exponents for `10^(-250)`, …, `10^250`. -/
 def powerExponents : Array Nat := Array.ofFn (n := 501) fun i => powerExponent i.val
+
+/-- `powerWord`, as it is compiled. -/
+@[inline] def powerWordFast (i : Nat) : UInt64 := if h : i < powerWords.size then powerWords[i] else powerWord i
+/-- `powerExponent`, as it is compiled. -/
+@[inline] def powerExponentFast (i : Nat) : Nat := if h : i < powerExponents.size then powerExponents[i] else powerExponent i
+
+@[csimp] theorem powerWord_fast : @powerWord = @powerWordFast := by
+  funext i; unfold powerWordFast powerWords; split <;> simp
+@[csimp] theorem powerExponent_fast : @powerExponent = @powerExponentFast := by
+  funext i; unfold powerExponentFast powerExponents; split <;> simp
 
 /-- The same float as `nearestFloat`, mostly by one product of words.
 
@@ -139,14 +152,17 @@ have added, less than 1 too. So the exact number, scaled by a power of two, is a
 A float has 53 binary digits and `q` has 63 or 64. So the numbers at which rounding changes, half-way between two floats, are
 multiples of 2^9, and so are the floats themselves. If no multiple of 2^9 lies from `q` to `q + 2`, with `q + 2` itself allowed,
 then `q ||| 1` and the exact number lie between the same two multiples and have the same nearest float. This is the test on the
-last nine bits. It fails for about one number in 250, and always if the exact number is half-way between two floats; then
-`nearestFloat` decides. -/
+last nine bits. For numbers that are spread evenly it fails for about one in 250, and always if the exact number is half-way between
+two floats; then `nearestFloat` decides.
+
+For `x = 0` the conversion of the word rounds already. Without this case the test would fail for all integers from 2^53 to 2^54. -/
 @[inline] def wordFloat (c : Nat) (x : Int) : Float :=
-  let i := (x + 250).toNat
   let w := c.toUInt64
+  if x = 0 then w.toFloat else
+  let i := (x + 250).toNat
   let l := logWord w
-  let q := mulHigh (w <<< (63 - l).toUInt64) (powerWords.getD i 0)
-  if 2 ≤ (q + 1) &&& 511 then (q ||| 1).toFloat * Float.ofBits ((powerExponents.getD i 0 + l).toUInt64 <<< 52)
+  let q := mulHigh (w <<< (63 - l).toUInt64) (powerWord i)
+  if 2 ≤ (q + 1) &&& 511 then (q ||| 1).toFloat * Float.ofBits ((powerExponent i + l).toUInt64 <<< 52)
   else nearestFloat c x
 
 /-- The float nearest to `q · 2^(-k)`, or to a number slightly above it if `rest` is true. Here `q` can be of any size from
