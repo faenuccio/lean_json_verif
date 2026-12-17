@@ -41,10 +41,11 @@ what it says, and what `Parser.Conforms`, `Parser.Enforces` and `Generator.Confo
   `Line.result?` of the library (`JsonLibNew/Lines.lean`).
 
 Of the library itself the types are needed: the options (`Options.lean`), the errors (`Errors.lean`), the tree
-(`Types.lean`), `JsonNumber` (`Number.lean`), and the byte order mark `Internal.bom` (`Doc.lean`). The functions that read and write need not be read, though some of the
-definitions above use them: `Doc.Contains`, `Doc.Leads`, `Doc.OverLimitAt`, `Doc.RefusedAt`, `Doc.Error.IsTrue` and
-`Doc.Node.Stands` speak of a document by means of the accessors of its nodes, `elems?`, `allMembers?`, `units?`, `str?`,
-`kind`, `start`, `source` and `position`. What these return is stated in the section "What a document returns".
+(`Types.lean`), `JsonNumber` (`Number.lean`), and the byte order mark `Internal.bom` (`Doc.lean`). The functions that
+read and write need not be read, though some of the definitions above use them: `Doc.Contains`, `Doc.Leads`,
+`Doc.OverLimitAt`, `Doc.RefusedAt`, `Doc.Error.IsTrue` and `Doc.Node.Stands` speak of a document by means of the
+accessors of its nodes, `elems?`, `allMembers?`, `units?`, `str?`, `kind`, `start`, `source` and `position`. What these
+return is stated in the section "What a document returns".
 
 **What the theorems are not about.** They are about functions as Lean defines them, and not about compiled code, time,
 memory or the stack. Nothing is proved about `Doc.parseStream` and `Doc.foldLines`, which read from a stream; they use
