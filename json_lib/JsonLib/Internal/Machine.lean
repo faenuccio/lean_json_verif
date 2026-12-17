@@ -150,8 +150,8 @@ def NumberState.complete : NumberState → Bool
   else if b = 0xF4 then some (.utf8 2 0x80 0x8F)
   else none
 
-/-- The innermost array or object ends. -/
-def close (o : Nat) (t : Array Nat) (st : Stack) : State := ⟨.after, t.set! (o + 1) t.size, st⟩
+/-- The innermost array or object ends. If the index was thrown away since it began (`Reader`), there is no entry to complete. -/
+def close (o : Nat) (t : Array Nat) (st : Stack) : State := ⟨.after, t.setIfInBounds (o + 1) t.size, st⟩
 
 /-- The byte `b` at position `i`, not whitespace, where a value begins.
 

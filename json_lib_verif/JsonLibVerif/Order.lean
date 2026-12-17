@@ -50,13 +50,12 @@ theorem second (h : Ordered t i) (he : t.size % 2 = 1) (v : Nat) : Ordered (t.pu
     rw [numAt_push, numAt_push, ite_eq_right (by omega), ite_eq_right (by omega)]
     exact h.increases m m' hlt (by omega)
 
-theorem set (h : Ordered t i) {o : Nat} (ho : o % 2 = 0) (v : Nat) : Ordered (t.set! (o + 1) v) i := by
-  have e : ∀ m, numAt (t.set! (o + 1) v) (2 * m) = numAt t (2 * m) := by
+theorem set (h : Ordered t i) {o : Nat} (ho : o % 2 = 0) (v : Nat) : Ordered (t.setIfInBounds (o + 1) v) i := by
+  have e : ∀ m, numAt (t.setIfInBounds (o + 1) v) (2 * m) = numAt t (2 * m) := by
     intro m
     unfold numAt
     by_cases hm : 2 * m < t.size
     · rw [dite_eq_left (by simpa using hm), dite_eq_left hm]
-      simp only [Array.set!_eq_setIfInBounds]
       rw [Array.getElem_setIfInBounds_ne _ (by omega)]
     · rw [dite_eq_right (by simpa using hm), dite_eq_right hm]
   constructor

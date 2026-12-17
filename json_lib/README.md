@@ -259,7 +259,8 @@ every conversion from a text or a document, `int?` and `nat?` included; for a tr
 
 `Doc.parseStream` reads one text from a stream. `Reader` takes a text in pieces, for example from a network: `start`, `feed` for
 each piece, `finish`. It gives the same as `Doc.parse` for the whole text, and reports an error of syntax as soon as the
-piece with it arrives; only the memory is not less. It is slower than `Doc.parse`, since it takes one byte at a time.
+piece with it arrives; only the memory is not less. It is slower than `Doc.parse`: it takes one byte at a time to find an error, and
+reads the whole text once more at the end.
 
 JSON Lines, one text in each line, can be larger than memory. `Doc.foldLinesOfFile` goes through the lines of a file,
 `Doc.foldLines` through those of a stream, and `LineReader` takes them in pieces. Empty lines are skipped, and an error ends only

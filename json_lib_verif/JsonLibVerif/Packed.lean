@@ -304,14 +304,13 @@ theorem kindAt_setRest (t : Array Nat) (p r q : Nat) : kindAt (setRest t p r) q 
   · rw [setRest, dite_eq_right h]
 
 theorem unpack_setRest {t : Array Nat} {o n : Nat} (h : o < t.size) (hk : kindAt t o = kArray ∨ kindAt t o = kObject)
-    (hn : 0 < n) : unpack (setRest t o n) = (unpack t).set! (2 * o + 1) (2 * (o + n)) := by
-  have num : ∀ p, numAt ((unpack t).set! (2 * o + 1) (2 * (o + n))) p =
+    (hn : 0 < n) : unpack (setRest t o n) = (unpack t).setIfInBounds (2 * o + 1) (2 * (o + n)) := by
+  have num : ∀ p, numAt ((unpack t).setIfInBounds (2 * o + 1) (2 * (o + n))) p =
       if p = 2 * o + 1 then 2 * (o + n) else numAt (unpack t) p := by
     intro p
     unfold numAt
     by_cases hp : p < (unpack t).size
     · rw [dite_eq_left (by simpa using hp), dite_eq_left hp]
-      simp only [Array.set!_eq_setIfInBounds]
       rw [Array.getElem_setIfInBounds (by simpa using hp)]
       simp only [eq_comm]
     · rw [dite_eq_right (by simpa using hp), dite_eq_right hp, ite_eq_right (by simp at hp; omega)]

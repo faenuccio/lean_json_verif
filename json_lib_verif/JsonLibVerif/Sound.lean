@@ -271,9 +271,9 @@ theorem close_array {T : List Char} {t₀ es : List Nat} {st : Stack} {w V w' : 
     have := Entry.array (T₂ := []) hV (by simpa using he.append (w' ++ [']']))
     simpa using this
   have := AfterValue.mk h hV ws_nil hE
-  have e' : (t.set! (t₀.length + 1) t.size).toList =
+  have e' : (t.setIfInBounds (t₀.length + 1) t.size).toList =
       t₀ ++ (8 * pos T + kArray) :: (t₀.length + 2 + es.length) :: es := by
-    rw [Array.set!_eq_setIfInBounds, Array.toList_setIfInBounds, e, set_second, hs]
+    rw [Array.toList_setIfInBounds, e, set_second, hs]
   rw [e']
   simpa using this
 theorem close_object {T : List Char} {t₀ es : List Nat} {st : Stack} {w V w' : List Char} {ms : List Member}
@@ -288,9 +288,9 @@ theorem close_object {T : List Char} {t₀ es : List Nat} {st : Stack} {w V w' :
     have := Entry.object (T₂ := []) hV (by simpa using he.append (w' ++ ['}']))
     simpa using this
   have := AfterValue.mk h hV ws_nil hE
-  have e' : (t.set! (t₀.length + 1) t.size).toList =
+  have e' : (t.setIfInBounds (t₀.length + 1) t.size).toList =
       t₀ ++ (8 * pos T + kObject) :: (t₀.length + 2 + es.length) :: es := by
-    rw [Array.set!_eq_setIfInBounds, Array.toList_setIfInBounds, e, set_second, hs]
+    rw [Array.toList_setIfInBounds, e, set_second, hs]
   rw [e']
   simpa using this
 

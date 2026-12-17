@@ -79,6 +79,11 @@ end
   | .object _ st, .object _ st' => Alike st st'
   | _, _ => False
 
+theorem Alike.refl : ∀ st : Stack, Alike st st
+  | .nil => trivial
+  | .array _ st => Alike.refl st
+  | .object _ st => Alike.refl st
+
 theorem Alike.double : ∀ st : Stack, Alike (double st) st
   | .nil => trivial
   | .array _ st => Alike.double st
