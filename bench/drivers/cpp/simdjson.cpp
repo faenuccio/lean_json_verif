@@ -64,6 +64,89 @@ static void fill(ondemand::document& document, Canada& canada) {
   }
 }
 
+// The types with optional fields and alternatives, read as the documentation shows for types of one's own: `get` finds these
+// functions. `for_each` with names takes the members in any order and passes over others.
+namespace simdjson {
+template <constevalutil::fixed_string... names, class... T> error_code read_fields(auto& value, T&... fields) {
+  size_t optional = 0;  // how many optional fields are there
+  auto into = [&]<class F>(F& field) {
+    return [&](ondemand::value member) -> error_code {
+      if constexpr (concepts::optional_type<F>) optional++;
+      return member.get(field);
+    };
+  };
+  ondemand::object object;
+  SIMDJSON_TRY(value.get_object().get(object));
+  auto found = object.for_each<names...>(into(fields)...);
+  if (found.error) return found.error;
+  constexpr size_t required = (size_t(!concepts::optional_type<T>) + ...);
+  return found.matched_count - optional == required ? SUCCESS : NO_SUCH_FIELD;
+}
+template <class V> error_code tag_invoke(deserialize_tag, V& value, Address& a) {
+  return read_fields<"street", "city", "postcode", "region", "country">(value, a.street, a.city, a.postcode, a.region, a.country);
+}
+template <class V> error_code tag_invoke(deserialize_tag, V& value, Customer& c) {
+  return read_fields<"id", "name", "email", "phone", "address">(value, c.id, c.name, c.email, c.phone, c.address);
+}
+template <class V> error_code tag_invoke(deserialize_tag, V& value, Item& i) {
+  return read_fields<"sku", "title", "quantity", "unitPrice", "discount", "note">(value, i.sku, i.title, i.quantity, i.unitPrice, i.discount, i.note);
+}
+template <class V> error_code tag_invoke(deserialize_tag, V& value, Order& o) {
+  return read_fields<"id", "createdAt", "status", "customer", "shippingAddress", "items", "total", "coupon", "gift">(
+      value, o.id, o.createdAt, o.status, o.customer, o.shippingAddress, o.items, o.total, o.coupon, o.gift);
+}
+template <class V> error_code tag_invoke(deserialize_tag, V& value, Product& p) {
+  return read_fields<"id", "sku", "title", "subtitle", "description", "brand", "category", "barcode", "color", "price", "cost", "taxRate",
+      "weight", "width", "height", "rating", "reviewCount", "stock", "reserved", "supplierId", "active", "featured", "tags",
+      "createdAt", "updatedAt">(
+      value, p.id, p.sku, p.title, p.subtitle, p.description, p.brand, p.category, p.barcode, p.color, p.price, p.cost, p.taxRate, p.weight, p.width,
+      p.height, p.rating, p.reviewCount, p.stock, p.reserved, p.supplierId, p.active, p.featured, p.tags, p.createdAt, p.updatedAt);
+}
+template <class V> error_code tag_invoke(deserialize_tag, V& value, View& v) {
+  return read_fields<"page", "referrer", "seconds", "offset">(value, v.page, v.referrer, v.seconds, v.offset);
+}
+template <class V> error_code tag_invoke(deserialize_tag, V& value, Login& l) {
+  return read_fields<"method", "remember">(value, l.method, l.remember);
+}
+template <class V> error_code tag_invoke(deserialize_tag, V& value, Purchase& p) {
+  return read_fields<"orderId", "amount", "skus">(value, p.orderId, p.amount, p.skus);
+}
+template <class V> error_code tag_invoke(deserialize_tag, V& value, Action& action) {
+  ondemand::json_type type;
+  SIMDJSON_TRY(value.type().get(type));
+  if (type == ondemand::json_type::string) {
+    std::string_view kind;
+    SIMDJSON_TRY(value.get_string().get(kind));
+    action.emplace<Logout>();
+    return kind == "logout" ? SUCCESS : INCORRECT_TYPE;
+  }
+  ondemand::object object;
+  SIMDJSON_TRY(value.get_object().get(object));
+  size_t count = 0;
+  for (auto member : object) {
+    std::string_view kind;
+    ondemand::value content;
+    SIMDJSON_TRY(member.escaped_key().get(kind));
+    SIMDJSON_TRY(member.value().get(content));
+    if (count++ > 0) return INCORRECT_TYPE;
+    error_code error;
+    if (kind == "view") error = content.get(action.emplace<View>());
+    else if (kind == "login") error = content.get(action.emplace<Login>());
+    else if (kind == "purchase") error = content.get(action.emplace<Purchase>());
+    else if (kind == "comment") error = content.get(action.emplace<Comment>().text);
+    else return INCORRECT_TYPE;
+    if (error) return error;
+  }
+  return count == 1 ? SUCCESS : INCORRECT_TYPE;
+}
+template <class V> error_code tag_invoke(deserialize_tag, V& value, Event& e) {
+  return read_fields<"id", "time", "user", "session", "action">(value, e.id, e.time, e.user, e.session, e.action);
+}
+}  // namespace simdjson
+template <class T> static void fill(ondemand::document& document, std::vector<T>& values) {
+  if (auto error = document.get(values)) throw simdjson_error(error);
+}
+
 using Builder = builder::string_builder;
 template <class Items, class Put> static void list(Builder& out, const Items& items, Put put) {
   out.start_array();
@@ -115,6 +198,69 @@ static void put(Builder& out, const Canada& canada) {
   out.end_object();
 }
 
+template <class T> requires requires(Builder& out, const T& value) { out.append(value); } static void put(Builder& out, const T& value) {
+  out.append(value);
+}
+template <class T> requires std::is_class_v<T> && (!std::is_same_v<T, std::string>) static void put(Builder& out, const std::vector<T>& values);
+struct NewObject {
+  Builder& out;
+  bool first = true;
+  explicit NewObject(Builder& out) : out(out) { out.start_object(); }
+  ~NewObject() { out.end_object(); }
+  template <constevalutil::fixed_string name, class T> NewObject& add(const T& field) {
+    if (!first) out.append_comma();
+    first = false;
+    out.escape_and_append_with_quotes<name>();
+    out.append_colon();
+    put(out, field);
+    return *this;
+  }
+  // A field that is left out when it is absent.
+  template <constevalutil::fixed_string name, class T> NewObject& present(const std::optional<T>& field) {
+    return field ? add<name>(*field) : *this;
+  }
+};
+static void put(Builder& out, const Address& a) {
+  NewObject(out).add<"street">(a.street).add<"city">(a.city).add<"postcode">(a.postcode).present<"region">(a.region).add<"country">(a.country);
+}
+static void put(Builder& out, const Customer& c) {
+  NewObject(out).add<"id">(c.id).add<"name">(c.name).add<"email">(c.email).present<"phone">(c.phone).add<"address">(c.address);
+}
+static void put(Builder& out, const Item& i) {
+  NewObject(out).add<"sku">(i.sku).add<"title">(i.title).add<"quantity">(i.quantity).add<"unitPrice">(i.unitPrice)
+      .present<"discount">(i.discount).add<"note">(i.note);
+}
+static void put(Builder& out, const Order& o) {
+  NewObject(out).add<"id">(o.id).add<"createdAt">(o.createdAt).add<"status">(o.status).add<"customer">(o.customer)
+      .present<"shippingAddress">(o.shippingAddress).add<"items">(o.items).add<"total">(o.total).add<"coupon">(o.coupon).add<"gift">(o.gift);
+}
+static void put(Builder& out, const Product& p) {
+  NewObject(out).add<"id">(p.id).add<"sku">(p.sku).add<"title">(p.title).add<"subtitle">(p.subtitle).add<"description">(p.description)
+      .add<"brand">(p.brand).add<"category">(p.category).add<"barcode">(p.barcode).add<"color">(p.color)
+      .add<"price">(p.price).add<"cost">(p.cost).add<"taxRate">(p.taxRate).add<"weight">(p.weight).add<"width">(p.width)
+      .add<"height">(p.height).add<"rating">(p.rating).add<"reviewCount">(p.reviewCount).add<"stock">(p.stock)
+      .add<"reserved">(p.reserved).add<"supplierId">(p.supplierId).add<"active">(p.active).add<"featured">(p.featured)
+      .add<"tags">(p.tags).add<"createdAt">(p.createdAt).add<"updatedAt">(p.updatedAt);
+}
+static void put(Builder& out, const View& v) {
+  NewObject(out).add<"page">(v.page).add<"referrer">(v.referrer).add<"seconds">(v.seconds).add<"offset">(v.offset);
+}
+static void put(Builder& out, const Login& l) { NewObject(out).add<"method">(l.method).add<"remember">(l.remember); }
+static void put(Builder& out, const Purchase& p) { NewObject(out).add<"orderId">(p.orderId).add<"amount">(p.amount).add<"skus">(p.skus); }
+static void put(Builder& out, const Action& action) {
+  if (auto view = std::get_if<View>(&action)) NewObject(out).add<"view">(*view);
+  else if (auto login = std::get_if<Login>(&action)) NewObject(out).add<"login">(*login);
+  else if (auto purchase = std::get_if<Purchase>(&action)) NewObject(out).add<"purchase">(*purchase);
+  else if (auto comment = std::get_if<Comment>(&action)) NewObject(out).add<"comment">(comment->text);
+  else out.append_raw("\"logout\"");
+}
+static void put(Builder& out, const Event& e) {
+  NewObject(out).add<"id">(e.id).add<"time">(e.time).add<"user">(e.user).add<"session">(e.session).add<"action">(e.action);
+}
+template <class T> requires std::is_class_v<T> && (!std::is_same_v<T, std::string>) static void put(Builder& out, const std::vector<T>& values) {
+  list(out, values, [&](const T& value) { put(out, value); });
+}
+
 struct Driver {
   // A tree lives in its parser, so each tree that is kept needs a parser of its own.
   struct Tree {
@@ -122,7 +268,7 @@ struct Driver {
     dom::element root;
   };
   bool bigint;
-  static constexpr bool simple_types = true;
+  static constexpr bool simple_types = true, rich_types = true;
   bool keeping = false;
   dom::parser parser;
   ondemand::parser on_demand;

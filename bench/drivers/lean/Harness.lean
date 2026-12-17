@@ -41,6 +41,91 @@ structure Canada where
   features : Array Feature
   deriving Inhabited
 
+/-! The types with optional fields and alternatives. With a question mark at its end a field is left out when it is `none`, with
+`deriving` of Lean core and of our library; the others are written as `null`. -/
+
+structure Address where
+  street : String
+  city : String
+  postcode : String
+  region? : Option String
+  country : String
+  deriving Inhabited
+
+structure Customer where
+  id : Nat
+  name : String
+  email : Option String
+  phone? : Option String
+  address : Address
+  deriving Inhabited
+
+structure Item where
+  sku : String
+  title : String
+  quantity : Nat
+  unitPrice : Float
+  discount? : Option Float
+  note : Option String
+  deriving Inhabited
+
+structure Order where
+  id : Nat
+  createdAt : String
+  status : String
+  customer : Customer
+  shippingAddress? : Option Address
+  items : Array Item
+  total : Float
+  coupon : Option String
+  gift : Bool
+  deriving Inhabited
+
+structure Product where
+  id : Nat
+  sku : String
+  title : String
+  subtitle : String
+  description : String
+  brand : String
+  category : String
+  barcode : String
+  color : String
+  price : Float
+  cost : Float
+  taxRate : Float
+  weight : Float
+  width : Float
+  height : Float
+  rating : Float
+  reviewCount : Nat
+  stock : Int
+  reserved : Nat
+  supplierId : Nat
+  active : Bool
+  featured : Bool
+  tags : Array String
+  createdAt : String
+  updatedAt : String
+  deriving Inhabited
+
+/-- In JSON `"logout"`, `{"comment":"…"}`, and for the others an object with the name and an object of the arguments. -/
+inductive Action where
+  | view (page : String) (referrer : Option String) (seconds : Float) (offset : Int)
+  | login (method : String) (remember : Bool)
+  | logout
+  | purchase (orderId : Nat) (amount : Float) (skus : Array String)
+  | comment : String → Action
+  deriving Inhabited
+
+structure Event where
+  id : Nat
+  time : String
+  user : String
+  session : String
+  action : Action
+  deriving Inhabited
+
 /-! ## The digest -/
 
 /-- The four sums; `UInt64` wraps around as the protocol asks. -/
@@ -153,6 +238,9 @@ structure Library (J : Type) where
   floats : Option (Typed (Array Float)) := none
   strings : Option (Typed (Array String)) := none
   map : Option (Typed (Std.TreeMap String Nat)) := none
+  orders : Option (Typed (Array Order)) := none
+  products : Option (Typed (Array Product)) := none
+  events : Option (Typed (Array Event)) := none
 
 /-! ## The tasks -/
 
@@ -207,6 +295,66 @@ def Digest.canada (c : Canada) (d : Digest) : Digest := Id.run do
         d := (d.number x).number y
   return d
 
+/-! For the types with optional fields and alternatives the digest is that of the text, names included, without `null`: a value does not
+say whether a field was absent or `null`. -/
+
+class Digested (α : Type) where
+  add : α → Digest → Digest
+
+def Digest.field {α : Type} [Digested α] (name : String) (value : α) (d : Digest) : Digest := Digested.add value (d.name name)
+
+def Digest.field? {α : Type} [Digested α] (name : String) (value : Option α) (d : Digest) : Digest :=
+  match value with
+  | some value => d.field name value
+  | none => d
+
+instance : Digested String := ⟨fun s d => d.string s⟩
+instance : Digested Bool := ⟨fun b d => d.bool b⟩
+instance : Digested Float := ⟨fun x d => d.number x⟩
+instance : Digested Nat := ⟨fun n d => d.number n.toFloat⟩
+instance : Digested Int := ⟨fun n d => d.number (Float.ofInt n)⟩
+instance {α : Type} [Digested α] : Digested (Array α) := ⟨fun xs d => xs.foldl (fun d x => Digested.add x d) d.array⟩
+
+instance : Digested Address where
+  add a d := d.object |>.field "street" a.street |>.field "city" a.city |>.field "postcode" a.postcode
+    |>.field? "region" a.region? |>.field "country" a.country
+
+instance : Digested Customer where
+  add c d := d.object |>.field "id" c.id |>.field "name" c.name |>.field? "email" c.email |>.field? "phone" c.phone?
+    |>.field "address" c.address
+
+instance : Digested Item where
+  add i d := d.object |>.field "sku" i.sku |>.field "title" i.title |>.field "quantity" i.quantity
+    |>.field "unitPrice" i.unitPrice |>.field? "discount" i.discount? |>.field? "note" i.note
+
+instance : Digested Order where
+  add o d := d.object |>.field "id" o.id |>.field "createdAt" o.createdAt |>.field "status" o.status
+    |>.field "customer" o.customer |>.field? "shippingAddress" o.shippingAddress? |>.field "items" o.items
+    |>.field "total" o.total |>.field? "coupon" o.coupon |>.field "gift" o.gift
+
+instance : Digested Product where
+  add p d := d.object |>.field "id" p.id |>.field "sku" p.sku |>.field "title" p.title |>.field "subtitle" p.subtitle
+    |>.field "description" p.description |>.field "brand" p.brand |>.field "category" p.category |>.field "barcode" p.barcode
+    |>.field "color" p.color |>.field "price" p.price |>.field "cost" p.cost |>.field "taxRate" p.taxRate
+    |>.field "weight" p.weight |>.field "width" p.width |>.field "height" p.height |>.field "rating" p.rating
+    |>.field "reviewCount" p.reviewCount |>.field "stock" p.stock |>.field "reserved" p.reserved
+    |>.field "supplierId" p.supplierId |>.field "active" p.active |>.field "featured" p.featured |>.field "tags" p.tags
+    |>.field "createdAt" p.createdAt |>.field "updatedAt" p.updatedAt
+
+instance : Digested Action where
+  add
+    | .view page referrer seconds offset, d => (d.object.name "view").object |>.field "page" page |>.field? "referrer" referrer
+      |>.field "seconds" seconds |>.field "offset" offset
+    | .login method remember, d => (d.object.name "login").object |>.field "method" method |>.field "remember" remember
+    | .logout, d => d.string "logout"
+    | .purchase orderId amount skus, d => (d.object.name "purchase").object |>.field "orderId" orderId |>.field "amount" amount
+      |>.field "skus" skus
+    | .comment text, d => d.object.field "comment" text
+
+instance : Digested Event where
+  add e d := d.object |>.field "id" e.id |>.field "time" e.time |>.field "user" e.user |>.field "session" e.session
+    |>.field "action" e.action
+
 def typedTask {α} (typed : Option (Typed α)) (digest : α → Digest → Digest) (task : String)
     (documents : Array ByteArray) : Except String (Option Task) := do
   let some typed := typed | return none
@@ -250,6 +398,9 @@ def makeTask {J} (library : Library J) (task : String) (documents : Array ByteAr
     | "floats" => typedTask library.floats (fun xs d => xs.foldl Digest.number d.array) task documents
     | "strings" => typedTask library.strings (fun xs d => xs.foldl Digest.string d.array) task documents
     | "map" => typedTask library.map (fun m d => m.foldl (fun d k x => (d.name k).number x.toFloat) d.object) task documents
+    | "orders" => typedTask library.orders Digested.add task documents
+    | "products" => typedTask library.products Digested.add task documents
+    | "events" => typedTask library.events Digested.add task documents
     | _ => return none
   | _ => return none
 
@@ -475,7 +626,7 @@ def known (task documents schema : String) : Bool :=
   (typed || task ∈ ["validate", "read", "read-with", "read-use", "lookup", "write", "write-indented", "update",
       "line-reader", "fold-lines", "fold-lines-blocks"])
     && documents ∈ ["one", "lines"]
-    && (schema ∈ ["records", "record", "canada", "naturals", "floats", "strings", "map"] || (schema == "-" && !typed))
+    && (schema ∈ ["records", "record", "canada", "naturals", "floats", "strings", "map", "orders", "products", "events"] || (schema == "-" && !typed))
 
 def run {J} (library : Library J) (arguments : List String) : IO UInt32 := do
   let [_, name, file, lines, schema, pointer, samples, microseconds, digest, target] := arguments

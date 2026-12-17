@@ -13,7 +13,7 @@ driver LIBRARY TASK FILE DOCUMENTS SCHEMA POINTER SAMPLES MICROSECONDS DIGEST OU
 | `TASK` | `validate`, `read`, `read-with` (only in Lean), `read-use`, `read-typed`, `lookup`, `write`, `write-indented`, `write-typed`, `update`, and for JSON Lines (only in Lean) `line-reader`, `fold-lines`, `fold-lines-blocks` |
 | `FILE` | the input |
 | `DOCUMENTS` | `one`, or `lines` when each line of the file is a document |
-| `SCHEMA` | `records`, `record`, `canada`, `naturals`, `floats`, `strings`, `map` or `-`: the type for the typed tasks |
+| `SCHEMA` | `records`, `record`, `canada`, `naturals`, `floats`, `strings`, `map`, `orders`, `products`, `events` or `-`: the type for the typed tasks |
 | `POINTER` | the place of a string, as a JSON Pointer (RFC 6901, a standard of the internet, "Request for Comments"; without escapes), or `-`. For `read-with` the options, such as `/names=reject/depth=10` |
 | `SAMPLES`, `MICROSECONDS` | how many samples to take, and the least duration of each. `xN` in place of the microseconds makes every sample a batch of exactly N calls, whatever it takes, so that instructions can be counted from outside |
 | `DIGEST` | 1 to compute the digest of the result |
@@ -52,4 +52,5 @@ the order of members does not matter:
 For `read-use` the digest is what the task itself computes: the number of values, the sums over names and over strings of
 the length in bytes plus the last byte, and 0 in place of the numbers, as these have another type in each library.
 
-For `lookup` only the string found counts; for `read-typed`, the fields of the typed value.
+For `lookup` only the string found counts; for `read-typed`, the fields of the typed value, without names. For `orders`, `products` and `events`
+it is the digest of the text, with the names, but without members that are `null` and without those that the type does not have.

@@ -8,6 +8,7 @@ namespace Bench
 open Lean (Json ToJson FromJson toJson fromJson?)
 
 deriving instance ToJson, FromJson for Record, Geometry, Properties, Feature, Canada
+deriving instance ToJson, FromJson for Address, Customer, Item, Order, Product, Action, Event
 
 def parse (bytes : ByteArray) : Except String Json :=
   match String.fromUTF8? bytes with
@@ -93,6 +94,9 @@ def library : Library Json where
   floats := some (typed (Array Float))
   strings := some (typed (Array String))
   map := some (typed (Std.TreeMap String Nat))
+  orders := some (typed (Array Order))
+  products := some (typed (Array Product))
+  events := some (typed (Array Event))
 
 def main := run library
 

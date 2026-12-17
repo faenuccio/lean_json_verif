@@ -48,24 +48,6 @@ static void fill(yyjson_val* value, std::vector<Record>& records) {
   records.reserve(yyjson_arr_size(value));
   yyjson_arr_foreach(value, i, count, record) fill(record, records.emplace_back());
 }
-static void fill(yyjson_val* value, std::vector<uint64_t>& values) {
-  size_t i, count;
-  yyjson_val* item;
-  values.reserve(yyjson_arr_size(value));
-  yyjson_arr_foreach(value, i, count, item) values.push_back(yyjson_get_uint(item));
-}
-static void fill(yyjson_val* value, std::vector<double>& values) {
-  size_t i, count;
-  yyjson_val* item;
-  values.reserve(yyjson_arr_size(value));
-  yyjson_arr_foreach(value, i, count, item) values.push_back(yyjson_get_num(item));
-}
-static void fill(yyjson_val* value, std::vector<std::string>& values) {
-  size_t i, count;
-  yyjson_val* item;
-  values.reserve(yyjson_arr_size(value));
-  yyjson_arr_foreach(value, i, count, item) values.emplace_back(string(item));
-}
 static void fill(yyjson_val* value, std::map<std::string, uint64_t>& values) {
   size_t i, count;
   yyjson_val *name, *item;
@@ -90,6 +72,89 @@ static void fill(yyjson_val* value, Canada& canada) {
   }
 }
 
+// The other types. Every function refuses a value of another type, also the null pointer of an absent field.
+static void fill(yyjson_val* value, std::string& text) { text = string(value); }
+static void fill(yyjson_val* value, bool& truth) {
+  if (!yyjson_is_bool(value)) throw std::runtime_error("a boolean expected");
+  truth = unsafe_yyjson_get_bool(value);
+}
+static void fill(yyjson_val* value, double& number) {
+  if (!yyjson_is_num(value)) throw std::runtime_error("a number expected");
+  number = yyjson_get_num(value);
+}
+static void fill(yyjson_val* value, uint64_t& number) {
+  if (!yyjson_is_uint(value)) throw std::runtime_error("a natural number expected");
+  number = unsafe_yyjson_get_uint(value);
+}
+static void fill(yyjson_val* value, int64_t& number) {
+  if (!yyjson_is_int(value) || (yyjson_is_uint(value) && unsafe_yyjson_get_uint(value) > INT64_MAX)) throw std::runtime_error("an integer expected");
+  number = unsafe_yyjson_get_sint(value);
+}
+template <class T> static void fill(yyjson_val* value, std::vector<T>& values);
+
+// The fields of an object. The iterator is what yyjson recommends for names whose order is known: it begins to search after
+// the one found last, and finds them in any order.
+struct Object {
+  yyjson_obj_iter members;
+  explicit Object(yyjson_val* value) {
+    if (!yyjson_obj_iter_init(value, &members)) throw std::runtime_error("an object expected");
+  }
+  template <class T> Object& operator()(const char* name, T& field) {
+    fill(yyjson_obj_iter_get(&members, name), field);
+    return *this;
+  }
+  template <class T> Object& operator()(const char* name, std::optional<T>& field) {
+    yyjson_val* value = yyjson_obj_iter_get(&members, name);
+    if (value && !yyjson_is_null(value)) fill(value, field.emplace());
+    return *this;
+  }
+};
+static void fill(yyjson_val* value, Address& a) {
+  Object(value)("street", a.street)("city", a.city)("postcode", a.postcode)("region", a.region)("country", a.country);
+}
+static void fill(yyjson_val* value, Customer& c) {
+  Object(value)("id", c.id)("name", c.name)("email", c.email)("phone", c.phone)("address", c.address);
+}
+static void fill(yyjson_val* value, Item& i) {
+  Object(value)("sku", i.sku)("title", i.title)("quantity", i.quantity)("unitPrice", i.unitPrice)("discount", i.discount)("note", i.note);
+}
+static void fill(yyjson_val* value, Order& o) {
+  Object(value)("id", o.id)("createdAt", o.createdAt)("status", o.status)("customer", o.customer)("shippingAddress", o.shippingAddress)(
+      "items", o.items)("total", o.total)("coupon", o.coupon)("gift", o.gift);
+}
+static void fill(yyjson_val* value, Product& p) {
+  Object(value)("id", p.id)("sku", p.sku)("title", p.title)("subtitle", p.subtitle)("description", p.description)("brand", p.brand)(
+      "category", p.category)("barcode", p.barcode)("color", p.color)("price", p.price)("cost", p.cost)("taxRate", p.taxRate)(
+      "weight", p.weight)("width", p.width)("height", p.height)("rating", p.rating)("reviewCount", p.reviewCount)("stock", p.stock)(
+      "reserved", p.reserved)("supplierId", p.supplierId)("active", p.active)("featured", p.featured)("tags", p.tags)(
+      "createdAt", p.createdAt)("updatedAt", p.updatedAt);
+}
+static void fill(yyjson_val* value, View& v) {
+  Object(value)("page", v.page)("referrer", v.referrer)("seconds", v.seconds)("offset", v.offset);
+}
+static void fill(yyjson_val* value, Login& l) { Object(value)("method", l.method)("remember", l.remember); }
+static void fill(yyjson_val* value, Purchase& p) { Object(value)("orderId", p.orderId)("amount", p.amount)("skus", p.skus); }
+static void fill(yyjson_val* value, Action& action) {
+  if (yyjson_equals_str(value, "logout")) { action.emplace<Logout>(); return; }
+  if (!yyjson_is_obj(value) || yyjson_obj_size(value) != 1) throw std::runtime_error("one kind of action expected");
+  yyjson_val *kind = unsafe_yyjson_get_first(value), *content = yyjson_obj_iter_get_val(kind);
+  if (yyjson_equals_str(kind, "view")) fill(content, action.emplace<View>());
+  else if (yyjson_equals_str(kind, "login")) fill(content, action.emplace<Login>());
+  else if (yyjson_equals_str(kind, "purchase")) fill(content, action.emplace<Purchase>());
+  else if (yyjson_equals_str(kind, "comment")) fill(content, action.emplace<Comment>().text);
+  else throw std::runtime_error("unknown kind of action");
+}
+static void fill(yyjson_val* value, Event& e) {
+  Object(value)("id", e.id)("time", e.time)("user", e.user)("session", e.session)("action", e.action);
+}
+template <class T> static void fill(yyjson_val* value, std::vector<T>& values) {
+  if (!yyjson_is_arr(value)) throw std::runtime_error("an array expected");
+  size_t i, count;
+  yyjson_val* item;
+  values.reserve(yyjson_arr_size(value));
+  yyjson_arr_foreach(value, i, count, item) fill(item, values.emplace_back());
+}
+
 static yyjson_mut_val* string(yyjson_mut_doc* doc, const std::string& text) {
   return yyjson_mut_strn(doc, text.data(), text.size());
 }
@@ -103,11 +168,6 @@ static yyjson_mut_val* build(yyjson_mut_doc* doc, const Record& record) {
   yyjson_mut_val* tags = yyjson_mut_obj_add_arr(doc, object, "tags");
   for (auto& tag : record.tags) yyjson_mut_arr_append(tags, string(doc, tag));
   return object;
-}
-static yyjson_mut_val* build(yyjson_mut_doc* doc, const std::vector<Record>& records) {
-  yyjson_mut_val* array = yyjson_mut_arr(doc);
-  for (auto& record : records) yyjson_mut_arr_append(array, build(doc, record));
-  return array;
 }
 static yyjson_mut_val* build(yyjson_mut_doc* doc, const Canada& canada) {
   yyjson_mut_val* object = yyjson_mut_obj(doc);
@@ -133,10 +193,76 @@ static yyjson_mut_val* build(yyjson_mut_doc* doc, const Canada& canada) {
   return object;
 }
 
+static yyjson_mut_val* build(yyjson_mut_doc* doc, const std::string& text) { return string(doc, text); }
+static yyjson_mut_val* build(yyjson_mut_doc* doc, bool value) { return yyjson_mut_bool(doc, value); }
+static yyjson_mut_val* build(yyjson_mut_doc* doc, double value) { return yyjson_mut_real(doc, value); }
+static yyjson_mut_val* build(yyjson_mut_doc* doc, uint64_t value) { return yyjson_mut_uint(doc, value); }
+static yyjson_mut_val* build(yyjson_mut_doc* doc, int64_t value) { return yyjson_mut_sint(doc, value); }
+template <class T> static yyjson_mut_val* build(yyjson_mut_doc* doc, const std::vector<T>& values);
+
+struct NewObject {
+  yyjson_mut_doc* doc;
+  yyjson_mut_val* object;
+  explicit NewObject(yyjson_mut_doc* doc) : doc(doc), object(yyjson_mut_obj(doc)) {}
+  template <class T> NewObject& operator()(const char* name, const T& field) {
+    yyjson_mut_obj_add_val(doc, object, name, build(doc, field));
+    return *this;
+  }
+  template <class T> NewObject& operator()(const char* name, const std::optional<T>& field) {
+    yyjson_mut_obj_add_val(doc, object, name, field ? build(doc, *field) : yyjson_mut_null(doc));
+    return *this;
+  }
+  // A field that is left out when it is absent.
+  template <class T> NewObject& present(const char* name, const std::optional<T>& field) { return field ? (*this)(name, *field) : *this; }
+};
+static yyjson_mut_val* build(yyjson_mut_doc* doc, const Address& a) {
+  return NewObject(doc)("street", a.street)("city", a.city)("postcode", a.postcode).present("region", a.region)("country", a.country).object;
+}
+static yyjson_mut_val* build(yyjson_mut_doc* doc, const Customer& c) {
+  return NewObject(doc)("id", c.id)("name", c.name)("email", c.email).present("phone", c.phone)("address", c.address).object;
+}
+static yyjson_mut_val* build(yyjson_mut_doc* doc, const Item& i) {
+  return NewObject(doc)("sku", i.sku)("title", i.title)("quantity", i.quantity)("unitPrice", i.unitPrice)
+      .present("discount", i.discount)("note", i.note).object;
+}
+static yyjson_mut_val* build(yyjson_mut_doc* doc, const Order& o) {
+  return NewObject(doc)("id", o.id)("createdAt", o.createdAt)("status", o.status)("customer", o.customer)
+      .present("shippingAddress", o.shippingAddress)("items", o.items)("total", o.total)("coupon", o.coupon)("gift", o.gift).object;
+}
+static yyjson_mut_val* build(yyjson_mut_doc* doc, const Product& p) {
+  return NewObject(doc)("id", p.id)("sku", p.sku)("title", p.title)("subtitle", p.subtitle)("description", p.description)("brand", p.brand)(
+      "category", p.category)("barcode", p.barcode)("color", p.color)("price", p.price)("cost", p.cost)("taxRate", p.taxRate)(
+      "weight", p.weight)("width", p.width)("height", p.height)("rating", p.rating)("reviewCount", p.reviewCount)("stock", p.stock)(
+      "reserved", p.reserved)("supplierId", p.supplierId)("active", p.active)("featured", p.featured)("tags", p.tags)(
+      "createdAt", p.createdAt)("updatedAt", p.updatedAt).object;
+}
+static yyjson_mut_val* build(yyjson_mut_doc* doc, const View& v) {
+  return NewObject(doc)("page", v.page)("referrer", v.referrer)("seconds", v.seconds)("offset", v.offset).object;
+}
+static yyjson_mut_val* build(yyjson_mut_doc* doc, const Login& l) { return NewObject(doc)("method", l.method)("remember", l.remember).object; }
+static yyjson_mut_val* build(yyjson_mut_doc* doc, const Purchase& p) {
+  return NewObject(doc)("orderId", p.orderId)("amount", p.amount)("skus", p.skus).object;
+}
+static yyjson_mut_val* build(yyjson_mut_doc* doc, const Action& action) {
+  if (auto view = std::get_if<View>(&action)) return NewObject(doc)("view", *view).object;
+  if (auto login = std::get_if<Login>(&action)) return NewObject(doc)("login", *login).object;
+  if (auto purchase = std::get_if<Purchase>(&action)) return NewObject(doc)("purchase", *purchase).object;
+  if (auto comment = std::get_if<Comment>(&action)) return NewObject(doc)("comment", comment->text).object;
+  return yyjson_mut_str(doc, "logout");
+}
+static yyjson_mut_val* build(yyjson_mut_doc* doc, const Event& e) {
+  return NewObject(doc)("id", e.id)("time", e.time)("user", e.user)("session", e.session)("action", e.action).object;
+}
+template <class T> static yyjson_mut_val* build(yyjson_mut_doc* doc, const std::vector<T>& values) {
+  yyjson_mut_val* array = yyjson_mut_arr(doc);
+  for (auto& value : values) yyjson_mut_arr_append(array, build(doc, value));
+  return array;
+}
+
 struct Driver {
   using Tree = Document;
   yyjson_read_flag flags;
-  static constexpr bool simple_types = true;
+  static constexpr bool simple_types = true, rich_types = true;
 
   explicit Driver(const std::string& library)
       : flags(library == "yyjson-raw" ? YYJSON_READ_NUMBER_AS_RAW : YYJSON_READ_NOFLAG) {}

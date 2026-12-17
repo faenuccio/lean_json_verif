@@ -12,6 +12,7 @@
 //   T read_typed<T>(std::string_view)            T is one of the types in schema.hpp
 //   Text write_typed(const T&)
 //   static constexpr bool simple_types           if read_typed has arrays of numbers and strings, and maps, too
+//   static constexpr bool rich_types             if it has orders, products and events
 //
 // A task whose member is missing is reported as unsupported.
 #pragma once
@@ -97,10 +98,6 @@ inline void digest_typed(const Record& record, Digest& digest) {
   digest.array();
   for (auto& tag : record.tags) digest.string(tag);
 }
-inline void digest_typed(const std::vector<Record>& records, Digest& digest) {
-  digest.array();
-  for (auto& record : records) digest_typed(record, digest);
-}
 inline void digest_typed(const Canada& canada, Digest& digest) {
   for (auto& feature : canada.features)
     for (auto& ring : feature.geometry.coordinates)
@@ -108,18 +105,68 @@ inline void digest_typed(const Canada& canada, Digest& digest) {
         for (double coordinate : point) digest.number(coordinate);
 }
 
-inline void digest_typed(const std::vector<uint64_t>& values, Digest& digest) {
+inline void digest_typed(uint64_t value, Digest& digest) { digest.number(double(value)); }
+inline void digest_typed(int64_t value, Digest& digest) { digest.number(double(value)); }
+inline void digest_typed(double value, Digest& digest) { digest.number(value); }
+inline void digest_typed(bool value, Digest& digest) { digest.boolean(value); }
+inline void digest_typed(const std::string& value, Digest& digest) { digest.string(value); }
+template <class T> void digest_typed(const std::vector<T>& values, Digest& digest) {
   digest.array();
-  for (auto value : values) digest.number(double(value));
+  for (auto& value : values) digest_typed(value, digest);
 }
-inline void digest_typed(const std::vector<double>& values, Digest& digest) {
-  digest.array();
-  for (auto value : values) digest.number(value);
+
+// For the types with optional fields and alternatives the digest is that of the text, names included, without `null`: a value
+// does not say whether a field was absent or `null`.
+struct Fields {
+  Digest& digest;
+  explicit Fields(Digest& digest) : digest(digest) { digest.object(); }
+  template <class T> Fields& operator()(std::string_view name, const T& value) {
+    digest.name(name);
+    digest_typed(value, digest);
+    return *this;
+  }
+  template <class T> Fields& operator()(std::string_view name, const std::optional<T>& value) {
+    return value ? (*this)(name, *value) : *this;
+  }
+};
+inline void digest_typed(const Address& a, Digest& digest) {
+  Fields{digest}("street", a.street)("city", a.city)("postcode", a.postcode)("region", a.region)("country", a.country);
 }
-inline void digest_typed(const std::vector<std::string>& values, Digest& digest) {
-  digest.array();
-  for (auto& value : values) digest.string(value);
+inline void digest_typed(const Customer& c, Digest& digest) {
+  Fields{digest}("id", c.id)("name", c.name)("email", c.email)("phone", c.phone)("address", c.address);
 }
+inline void digest_typed(const Item& i, Digest& digest) {
+  Fields{digest}("sku", i.sku)("title", i.title)("quantity", i.quantity)("unitPrice", i.unitPrice)("discount", i.discount)("note", i.note);
+}
+inline void digest_typed(const Order& o, Digest& digest) {
+  Fields{digest}("id", o.id)("createdAt", o.createdAt)("status", o.status)("customer", o.customer)("shippingAddress", o.shippingAddress)(
+      "items", o.items)("total", o.total)("coupon", o.coupon)("gift", o.gift);
+}
+inline void digest_typed(const Product& p, Digest& digest) {
+  Fields{digest}("id", p.id)("sku", p.sku)("title", p.title)("subtitle", p.subtitle)("description", p.description)("brand", p.brand)(
+      "category", p.category)("barcode", p.barcode)("color", p.color)("price", p.price)("cost", p.cost)("taxRate", p.taxRate)(
+      "weight", p.weight)("width", p.width)("height", p.height)("rating", p.rating)("reviewCount", p.reviewCount)("stock", p.stock)(
+      "reserved", p.reserved)("supplierId", p.supplierId)("active", p.active)("featured", p.featured)("tags", p.tags)(
+      "createdAt", p.createdAt)("updatedAt", p.updatedAt);
+}
+inline void digest_typed(const View& v, Digest& digest) {
+  Fields{digest}("page", v.page)("referrer", v.referrer)("seconds", v.seconds)("offset", v.offset);
+}
+inline void digest_typed(const Login& l, Digest& digest) { Fields{digest}("method", l.method)("remember", l.remember); }
+inline void digest_typed(const Purchase& p, Digest& digest) {
+  Fields{digest}("orderId", p.orderId)("amount", p.amount)("skus", p.skus);
+}
+inline void digest_typed(const Action& action, Digest& digest) {
+  if (auto view = std::get_if<View>(&action)) Fields{digest}("view", *view);
+  else if (auto login = std::get_if<Login>(&action)) Fields{digest}("login", *login);
+  else if (auto purchase = std::get_if<Purchase>(&action)) Fields{digest}("purchase", *purchase);
+  else if (auto comment = std::get_if<Comment>(&action)) Fields{digest}("comment", comment->text);
+  else digest.string("logout");
+}
+inline void digest_typed(const Event& e, Digest& digest) {
+  Fields{digest}("id", e.id)("time", e.time)("user", e.user)("session", e.session)("action", e.action);
+}
+
 inline void digest_typed(const std::map<std::string, uint64_t>& values, Digest& digest) {
   digest.object();
   for (auto& [name, value] : values) { digest.name(name); digest.number(double(value)); }
@@ -281,6 +328,11 @@ Task make_task(Driver& driver, const std::string& task, const std::vector<std::s
         if (schema == "strings") return typed_task<Driver, std::vector<std::string>>(driver, task, documents);
         if (schema == "map") return typed_task<Driver, std::map<std::string, uint64_t>>(driver, task, documents);
       }
+      if constexpr (requires { Driver::rich_types; }) {
+        if (schema == "orders") return typed_task<Driver, std::vector<Order>>(driver, task, documents);
+        if (schema == "products") return typed_task<Driver, std::vector<Product>>(driver, task, documents);
+        if (schema == "events") return typed_task<Driver, std::vector<Event>>(driver, task, documents);
+      }
     }
   }
   return {};
@@ -294,7 +346,7 @@ inline bool known(const std::string& task, const std::string& documents, const s
   };
   bool typed = among(task, {"read-typed", "write-typed"});
   return (typed || among(task, {"validate", "read", "read-use", "lookup", "write", "write-indented", "update"})) &&
-         among(documents, {"one", "lines"}) && (among(schema, {"records", "record", "canada", "naturals", "floats", "strings", "map"}) || (schema == "-" && !typed));
+         among(documents, {"one", "lines"}) && (among(schema, {"records", "record", "canada", "naturals", "floats", "strings", "map", "orders", "products", "events"}) || (schema == "-" && !typed));
 }
 
 // Every document in memory of its own, followed by `padding` readable bytes.

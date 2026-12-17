@@ -160,8 +160,8 @@ class Library:
 
 def make_task(library, task, documents, schema, pointer):
     """The function to time for one document, the items to call it on, and whether it writes a text;
-    `None` if there is no such task. For `canada` a Python program would use the dictionaries as they
-    are, so it has no typed task."""
+    `None` if there is no such task. For `canada` and `strings` a Python program would use the dictionaries and lists as they
+    are, so it has no typed task; the types `orders`, `products` and `events` are not written for Python."""
     if library.exact and (task.startswith("write") or task in ("read-typed", "update")):
         return None  # the encoder of the standard library cannot write `Decimal`
     if task == "read":
@@ -272,7 +272,7 @@ def known(task, documents, schema):
     """Whether the drivers know what they are asked for. A driver that does not must not answer."""
     typed = task in ("read-typed", "write-typed")
     tasks = ("validate", "read", "read-use", "lookup", "write", "write-indented", "update")
-    shape = schema in ("records", "record", "canada") or (schema == "-" and not typed)
+    shape = schema in ("records", "record", "canada", "strings", "orders", "products", "events") or (schema == "-" and not typed)
     return (typed or task in tasks) and documents in ("one", "lines") and shape
 
 

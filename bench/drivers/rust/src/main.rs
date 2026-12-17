@@ -47,6 +47,105 @@ struct Geometry {
     coordinates: Vec<Vec<[f64; 2]>>,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Address {
+    street: String,
+    city: String,
+    postcode: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    region: Option<String>,
+    country: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Customer {
+    id: u64,
+    name: String,
+    email: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    phone: Option<String>,
+    address: Address,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Item {
+    sku: String,
+    title: String,
+    quantity: u64,
+    unit_price: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    discount: Option<f64>,
+    note: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Order {
+    id: u64,
+    created_at: String,
+    status: String,
+    customer: Customer,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shipping_address: Option<Address>,
+    items: Vec<Item>,
+    total: f64,
+    coupon: Option<String>,
+    gift: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Product {
+    id: u64,
+    sku: String,
+    title: String,
+    subtitle: String,
+    description: String,
+    brand: String,
+    category: String,
+    barcode: String,
+    color: String,
+    price: f64,
+    cost: f64,
+    tax_rate: f64,
+    weight: f64,
+    width: f64,
+    height: f64,
+    rating: f64,
+    review_count: u64,
+    stock: i64,
+    reserved: u64,
+    supplier_id: u64,
+    active: bool,
+    featured: bool,
+    tags: Vec<String>,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Event {
+    id: u64,
+    time: String,
+    user: String,
+    session: String,
+    action: Action,
+}
+
+/// In the form that serde calls externally tagged, its default.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+enum Action {
+    View { page: String, referrer: Option<String>, seconds: f64, offset: i64 },
+    Login { method: String, remember: bool },
+    Logout,
+    Purchase { order_id: u64, amount: f64, skus: Vec<String> },
+    Comment(String),
+}
+
 #[derive(Default)]
 struct Digest {
     shape: u64,
@@ -216,6 +315,29 @@ impl Typed for BTreeMap<String, u64> {
     }
 }
 
+/// For these types the digest is that of the text, names included, without `null`: a value does not say whether a field was absent
+/// or `null`.
+macro_rules! typed_as_text {
+    ($($name:ty),*) => {$(
+        impl Typed for Vec<$name> {
+            fn digest(&self, sum: &mut Digest) {
+                sum.tree(&without_null(serde_json::to_value(self).expect("a value")));
+            }
+        }
+    )*};
+}
+typed_as_text!(Order, Product, Event);
+
+fn without_null(value: Value) -> Value {
+    match value {
+        Value::Array(elements) => elements.into_iter().map(without_null).collect(),
+        Value::Object(members) => {
+            members.into_iter().filter(|(_, member)| !member.is_null()).map(|(name, member)| (name, without_null(member))).collect()
+        }
+        other => other,
+    }
+}
+
 type Failure = Box<dyn std::error::Error>;
 
 /// One call on every document gives the size of the output.
@@ -355,6 +477,9 @@ fn make_task<'a>(
         ("read-typed" | "write-typed", "floats") => typed_task::<Vec<f64>>(task, documents)?,
         ("read-typed" | "write-typed", "strings") => typed_task::<Vec<String>>(task, documents)?,
         ("read-typed" | "write-typed", "map") => typed_task::<BTreeMap<String, u64>>(task, documents)?,
+        ("read-typed" | "write-typed", "orders") => typed_task::<Vec<Order>>(task, documents)?,
+        ("read-typed" | "write-typed", "products") => typed_task::<Vec<Product>>(task, documents)?,
+        ("read-typed" | "write-typed", "events") => typed_task::<Vec<Event>>(task, documents)?,
         _ => return Ok(None),
     }))
 }
@@ -619,7 +744,7 @@ fn known(task: &str, documents: &str, schema: &str) -> bool {
     let typed = matches!(task, "read-typed" | "write-typed");
     (typed || matches!(task, "validate" | "read" | "read-use" | "lookup" | "write" | "write-indented" | "update"))
         && matches!(documents, "one" | "lines")
-        && (matches!(schema, "records" | "record" | "canada" | "naturals" | "floats" | "strings" | "map") || (schema == "-" && !typed))
+        && (matches!(schema, "records" | "record" | "canada" | "naturals" | "floats" | "strings" | "map" | "orders" | "products" | "events") || (schema == "-" && !typed))
 }
 
 fn main() -> Result<(), Failure> {
