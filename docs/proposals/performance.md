@@ -37,7 +37,7 @@ This table has only what is still slow or large.
 | What | Now | Baseline | Cause |
 |---|---|---|---|
 | read typed, records | 162 MB/s | | allocation; the index |
-| read typed, floats with exponents beyond ±250 | about 0.9 µs each, calculated from `exponents` | | large integers; see [P1](#p1-floats-with-one-product-of-words-45) |
+| read typed, floats with exponents beyond ±250 | 0.4 to 1.0 µs each | | large integers; see [P1](#p1-floats-with-one-product-of-words-45) |
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
 | strings with escapes to a tree | 134 MB/s | 132 | byte by byte, checked and copied again (S1) |
 | an object with 80,000 different names, each twice | 101-120 ms | 27-50 | four search trees (N1) |
@@ -268,24 +268,29 @@ than before for array_flat, nested_100 and small_containers (1.4 to 1.7 times th
 
 A number with a coefficient from 2^53 to 2^64, as most floats with 16 and more digits have, was read with five operations on large
 integers. Now the coefficient is multiplied by the first 64 binary digits of the power of ten, from a table, and only the upper half of
-the product is used (`wordFloat`). The exact number is less than 2 units above it. If a rounding boundary may lie in between, as for
-about one number in 250 and for every number exactly half-way between two floats, the former way decides. The plan was the method of
+the product is used (`wordFloat`). The exact number is less than 2 units above it. If a rounding boundary may lie in between, the former
+way decides: for about one in 250 numbers that are spread evenly, and for every number exactly half-way between two floats. An integer
+below 2^64 is converted as it is. The plan was the method of
 Eisel and Lemire with powers of 128 bits; 64 bits are enough, as the former way is there for the rest.
 
-Medians of 6 rounds with 9 runs each, 9d112f6 against this change:
+Medians of 4 rounds with 9 runs each, 8753321 against this change:
 
 | | before | after | times |
 |---|--:|--:|--:|
-| read typed: canada, MB/s | 66 | 271 | 4.1 |
-| read typed: decimals_17 | 63 | 275 | 4.3 |
-| read typed: exponents | 25 | 51 | 2.0 |
-| write an array of floats: decimals_17 / exponents, ms | 29.3 / 495 | 18.8 / 289 | 1.6 / 1.7 |
-| read typed: records, integers, strings_plain, decimals_1000, integers_20_to_40 | | | 0.99 to 1.01 |
+| read typed: canada, MB/s | 66 | 278 | 4.2 |
+| read typed: decimals_17 | 64 | 282 | 4.4 |
+| read typed: exponents | 26 | 50 | 1.9 |
+| write an array of floats: decimals_17 / exponents, ms | 30.3 / 489 | 19.1 / 289 | 1.6 / 1.7 |
+| an integer from 2^53 to 2^55, the conversion alone, ns | 8.5 | 3.4 | 2.5 |
+| read typed: records, integers, strings_plain, decimals_1000, integers_20_to_40 | | | 0.98 to 1.02 |
 
 The writer gains because it finds the shortest digits by rounding candidates. In canada the former way is still taken for 1.5 % of the
 numbers with a long coefficient, as they were written from floats and so lie near one.
-The proof is about 200 lines. The table is not checked entry by entry: one proof holds for all powers. It takes about 20 KB of memory.
-Open: exponents beyond ±250 (32,215 of the 197,370 numbers in exponents) and coefficients from 2^64 on are read as before, with large
+Worse: a number exactly half-way between two floats costs 270 instead of 250 ns, as both ways are taken; an array of them is read 6 %
+slower. The proof is about 200 lines. The table is not checked entry by entry: one proof holds for all powers. It takes about 20 KB of memory. It does
+not occur in the logic (`powerWord_fast` is marked `csimp`), since otherwise a user's proof by computation about one float would compute all
+501 entries, which took 7 s and 2.9 GB.
+Open: exponents beyond ±250 (32,215 of the 197,370 numbers in exponents; 0.4 to 1.0 µs each) and coefficients from 2^64 on are read as before, with large
 integers. Beyond ±250 the last multiplication would no longer be exact near the ends of the range.
 
 ## The ideas
