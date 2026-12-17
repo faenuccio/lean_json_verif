@@ -9,6 +9,9 @@ the second takes more than 10 times as long: about 4 is linear, 16 is quadratic.
 array that is copied at every `push` because there is a second reference to it. Such a failure is measured again before
 it counts, so that a busy machine does not cause one.
 
+Before that it checks one text in which the entries of the index do not fit into 63 bits (`JsonLib.Internal.Packed`), since the other
+tests have no text that is so long.
+
 `lake test` runs it; `lake exe growth -v` shows all times.
 -/
 
@@ -379,10 +382,41 @@ partial def measure (c : Case) (n : Nat) (sum : IO.Ref Nat) : IO (Nat × Nat × 
 /-- Less than 2 ms for the larger input says nothing. -/
 def tooSlow (t t' : Nat) : Bool := 2000 < t' && 10 * t < t'
 
+/-! ## Entries that go very far -/
+
+/-- A string and a name of more than 2^21 bytes, an array of 2^22 numbers, and a number of more than 2^22 bytes, each an entry that does
+not fit into 63 bits, with small entries between and after them. -/
+def far : String :=
+  let long := "".pushn 'a' 2097152
+  "[1,\"" ++ long ++ "\\n\",[0" ++ String.join (List.replicate 4194303 ",0") ++ "],{\"" ++ long ++ "\":0." ++ "".pushn '0' 4194304 ++ "},7]"
+
+/-- What the accessors give for `far`, and that its entries are as large as they should be. -/
+def farHolds : Bool :=
+  let a := far.toUTF8
+  match Doc.parse a with
+  | .error _ => false
+  | .ok d =>
+    let ok := do
+      let top ← d.root.elems?
+      let some s := top[1]? | return false
+      let some l := top[2]? | return false
+      let some o := top[3]? | return false
+      let some z := top[4]? | return false
+      let #[(name, x)] ← o.members? | return false
+      let some last ← l.at? 4194303 | return false
+      return top.size = 5 && (← s.str?).utf8ByteSize = 2097153 && (← l.elems?).size = 4194304 && (← last.nat?) = 0 &&
+        name.utf8ByteSize = 2097152 && x.source.size = 4194306 && (← z.nat?) = 7 && z.start + 2 = a.size && o.stop + 2 = z.start + 1
+    let large := (d.packed.filter (2 ^ 63 ≤ ·)).size
+    -- the string, the two arrays, the name and the number
+    (match ok with | .ok b => b | .error _ => false) && d.packed.size = 4194304 + 8 && large = 5
+
 end Growth
 
 open Growth in
 def measureAll (args : List String) : IO UInt32 := do
+  unless farHolds do
+    IO.eprintln "wrong: a text with entries that do not fit into 63 bits"
+    return 3
   let sum ← IO.mkRef 0
   let mut failed := 0
   for c in cases do
