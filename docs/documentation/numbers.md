@@ -85,9 +85,9 @@ The specification `JsonSpec` holds both views in their proper places. The deriva
 `NumberText L cs d` is the expression: it records the sign, the integer digits, the fraction and
 the exponent of the text. The decimal `d` is its evaluation: the rational number
 ±(I + F / 10^|F|) · 10^X, represented by a coefficient and an exponent in lowest terms, so that `10`
-and `1E1` denote the same decimal, as do `1.0` and `1`. The theorems about the parser of `JsonLib`,
-whose `JsonNumber` is a copy of Lean's, take the pair it returns to this decimal. Which pair it
-returns for each spelling, `⟨10, 1⟩` for `1.0` and `⟨1, 0⟩` for `1`, is stated separately, by
-`Verif.parse_number`. Under an expression model the round trip would be textual identity in one
+and `1E1` denote the same decimal, as do `1.0` and `1`. The `JsonNumber` of `JsonLib` is the
+same decimal, a sign, a coefficient and an exponent in lowest terms, so a number has one representation, and
+`JsonLib.Guarantee.node_number` states that the one of the text is returned. (The earlier library, until commit 2bf5f23, had a
+copy of Lean's `JsonNumber`, where `1.0` was `⟨10, 1⟩` and `1` was `⟨1, 0⟩`.) Under an expression model the round trip would be textual identity in one
 direction, but the statement that the parser saves the datum denoted by the text would become
 empty, since the parser would denote nothing.

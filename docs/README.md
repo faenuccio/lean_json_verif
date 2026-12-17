@@ -8,7 +8,7 @@ index.
   and the design of this project: what a definition means, why the libraries are divided as they
   are, why a representation was chosen. Its files are listed in
   [`documentation/index.md`](documentation/index.md).
-* [`findings/`](findings/index.md) contains facts established, in the course of the verification,
+* [`findings/`](findings/index.md) contains facts established, in the course of the verification of the earlier library,
   about the implementation of JSON in the Lean core library (`Lean.Data.Json`): defects and other
   behaviour of Lean's own code, reproduced against the toolchain. Its files are listed in
   [`findings/index.md`](findings/index.md).
@@ -21,8 +21,8 @@ The Lake packages of the repository are described in their READMEs:
 [`json_spec/JsonSpec/README.md`](../json_spec/JsonSpec/README.md) for the correspondence with
 the RFC, [`json_spec/RFC8259-COVERAGE.md`](../json_spec/RFC8259-COVERAGE.md) for what is and is not
 formalised of each statement of the RFC, and
-[`json_spec/JsonSpec/Tests/README.md`](../json_spec/JsonSpec/Tests/README.md) for the tests, and [`json_lib_verif/README.md`](../json_lib_verif/README.md) (the verification,
-with its main theorems). The root [`README.md`](../README.md) explains how to require each
+[`json_spec/JsonSpec/Tests/README.md`](../json_spec/JsonSpec/Tests/README.md) for the tests. The theorems about the library are explained in the README of the library, and stated in
+[`json_lib_verif/ChallengeLib.lean`](../json_lib_verif/ChallengeLib.lean). The root [`README.md`](../README.md) explains how to require each
 package.
 
 ## Rules for adding a document

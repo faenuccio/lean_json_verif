@@ -1,7 +1,8 @@
-# Proposal: the design of the new JSON library
+# The design of the JSON library
 
-Status: third version, 2026-12-16 (Lean v4.37.0), after prototype 1 (§10) has been built in
-`json_lib_new/` and `json_lib_new_verif/`. It is step 1 of stage B of
+Status: carried out, 2026-12-17 (Lean v4.37.0). The library is in `json_lib/`, its proofs are in `json_lib_verif/`; §15 says where
+they differ from this text, which was written before them and keeps its tense. "Today's", "present" and "old" library mean the
+earlier one, last at commit 2bf5f23. The document is step 1 of stage B of
 [`next-stage.md`](next-stage.md) and takes the decisions recorded there as given. Where an earlier
 proposal differs ([`public-api.md`](public-api.md),
 [`arbitrary-exponents.md`](arbitrary-exponents.md), [`spec-coverage.md`](spec-coverage.md)), this
@@ -421,7 +422,7 @@ theorem toIntUpTo?_size : n.toIntUpTo? (some z) = .ok i → n.coeff < 10 ^ k →
 
 `n.decimal` is the number in the sense of the specification, and `Allows b k` says that `k` is
 within the limit `b`. These, the same for `Nat` and `Rat`, and the statement for fixed-size integers
-are proved in the prototype (`JsonLibNewVerif/Number.lean`). The limit is compared with the exponent
+are proved (`JsonLibVerif/Number.lean`). The limit is compared with the exponent
 in lowest terms: `10^5000` and `1e5000` are one number, and the answer must depend only on the
 number. So an integer written out in full may also be over it.
 
@@ -541,7 +542,7 @@ tree copies the names when a new one is added, so an object is built with `mkObj
   JSON in a new layout, or the error that says why it is impossible. Reformatting without a tree
   would save memory; it can be added when someone needs it, with the same refusals.
 
-*Proved* in the prototype: validity, value, round trip, for all options; the canonical form follows the
+*Proved*: validity, value, round trip, for all options; the canonical form follows the
 rules of RFC 8785, and is the same for two data exactly if they are equal. `pretty` has no theorem today.
 
 ## 7. The interface
@@ -988,7 +989,7 @@ that a statement can be read without knowing the index. Statements are abbreviat
 | 15 | `get?_value`, `get?_iff`, `parse_ordered`, `set_value`, … | the accessors, against content and value; the kept members stand in the order of the first occurrences of their names |
 | 16 | `Reader.read_ok`, `Reader.read_eq`, `LineReader.read_eq` | reading in pieces (§13) |
 
-They go into `json_lib_verif/ChallengeLib.lean`, in place of those about the present library, and are checked by
+They go into `json_lib_verif/ChallengeLib.lean`, in place of those about the earlier library, and are checked by
 `lake comparator`.
 
 **Outside the theorems:** time, memory and the stack. That nothing is quadratic, that nesting does
@@ -1104,7 +1105,7 @@ Within prototype 1:
 **Settled**
 
 * The indexed document is the foundation, subject to the criteria of §10.
-* The new package takes the name `JsonLib` when the old one goes; until then it is `json_lib_new/`.
+* The new package takes the name `JsonLib` when the old one goes (done); until then it was `json_lib_new/`.
 * Objects ignore unknown fields by default; `@[json_strict]` makes them an error.
 * Assembly follows as an option as soon as the improvements in pure Lean are finished.
 * The precise benchmarks come before streaming, except for what is easy (§13).
@@ -1117,7 +1118,7 @@ Within prototype 1:
 ## 12. Packages, modules, and who can work in parallel
 
 `json_lib_new/` (package and root module `JsonLibNew`, *namespace `JsonLib`*) and
-`json_lib_new_verif/`. Because the namespace is final from the start, taking over the name changes
+`json_lib_new_verif/`, until they took over the names `json_lib/` and `json_lib_verif/`. Because the namespace is final from the start, taking over the name changes
 only directories and `import` lines. The old and the new library cannot be imported together; the
 fuzzer and the benchmark compare them as separate programs, as they do with other libraries. The new
 library, like the old one, depends on no package.
@@ -1149,18 +1150,18 @@ everything compiles and can be used at once, slowly:
 * between numbers and writing: `JsonNumber.appendTo (n : JsonNumber) (out : String) : String`.
 
 After that, *Reading*, *Numbers*, *Writing* and *Typed data* proceed at the same time, each with its
-file in `json_lib_new_verif/`.
+file in the package of the proofs.
 
-**Moving over**
+**Moving over** (done)
 
 1. `json_lib_new/` beside the old library; the fuzzer runs on both.
 2. When theorems 1 to 9 are proved, the examples, the fuzzer and the benchmark move to the new
-   library. The old one gets no more changes.
+   library. The old one gets no more changes. (The benchmark measures a library at any commit, so it keeps the old one.)
 3. When typed data are done and the list "Done when" of stage B is satisfied: the old `json_lib/`
    and `json_lib_verif/` are removed, the new directories renamed. The last commit with the old
-   library gets a tag, for the benchmark.
+   library is 2bf5f23.
 
-For users of the old library: `Json.parse` and deriving keep their names; `compress` becomes
+For users of the old library the root README has a table. `Json.parse` and deriving keep their names; `compress` becomes
 `write`, `pretty` becomes `write { layout := .indent }`; errors have types instead of being strings;
 pattern matching on `.obj` and `.num` changes.
 
@@ -1248,7 +1249,7 @@ JSON; JSON Schema; keeping the layout of a document that is changed.
 
 ## 15. Where the library differs from this design
 
-State of the prototype, 2026-12-16. Names in §9.1 that stand for several theorems are not listed; the README gives the real ones.
+State of the library, 2026-12-17. Names in §9.1 that stand for several theorems are not listed; the README gives the real ones.
 
 **Not there**
 
@@ -1276,8 +1277,8 @@ State of the prototype, 2026-12-16. Names in §9.1 that stand for several theore
 * *`Expected.literal`* does not say what is left of the word (§7.3).
 * *`EquivBEq Json` and `LawfulHashable Json`* are in the proof package (§7.1).
 * *Maps* have their round trip as a theorem of their own, up to equal members; data that contain maps or a `Json` have none.
-* *The challenge file* (§9.1) is `json_lib_new_verif/ChallengeNew.lean`, compared with the proofs by `scripts/check_library.sh`.
-* *The fuzzer for the new library* (§12) is a package of its own, `json_lib_new_fuzz/`. It also has a model of the library in Python.
+* *The challenge file* (§9.1) is `json_lib_verif/ChallengeLib.lean`, compared with the proofs by `scripts/check_library.sh`.
+* *The fuzzer* (§12), `json_lib_fuzz/`, also has a model of the library in Python.
 * *Records with the same names share one `Names`* already (§2.3 left it to stage C).
 * *The order of members* is proved for trees made of a text or a node and for `mkObj`; for `set` and `erase` the members
   themselves are given.

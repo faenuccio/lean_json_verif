@@ -1,8 +1,7 @@
-# `JsonLib`: prototype of the new library
+# `JsonLib`
 
-The design is in [`docs/proposals/library-design.md`](../docs/proposals/library-design.md). The namespace is
-`JsonLib`, as in the library that it is to replace, so the two cannot be imported together. The package
-depends on nothing. Its theorems are in the package [`json_lib_verif`](../json_lib_verif), against the
+A JSON library for Lean 4. It depends on nothing. The design is in
+[`docs/proposals/library-design.md`](../docs/proposals/library-design.md). Its theorems are in the package [`json_lib_verif`](../json_lib_verif), against the
 specification [`json_spec`](../json_spec) of RFC 8259 (Request for Comments 8259, the standard for JSON).
 
 * [Guide](#guide): how to read, change and write JSON
@@ -17,19 +16,25 @@ specification [`json_spec`](../json_spec) of RFC 8259 (Request for Comments 8259
 The examples are taken from [`JsonLibVerif/Guide.lean`](../json_lib_verif/JsonLibVerif/Guide.lean), where they are
 compiled; `#guard` there fails the build if a result is not the one stated.
 
-The library needs Lean v4.37.0, the version in `lean-toolchain`. It has no release yet, so a project takes it from a copy of this
-repository. In its `lakefile.toml`:
+The library needs Lean v4.37.0, the version in `lean-toolchain`. In the `lakefile.toml` of your project:
 
 ```toml
 [[require]]
 name = "JsonLib"
-path = "../lean_json_verif/json_lib"
+git = "https://github.com/faenuccio/lean_json_verif"
+subDir = "json_lib"
+rev = "master"
 
 # only for theorems about your own types
 [[require]]
 name = "JsonLibVerif"
-path = "../lean_json_verif/json_lib_verif"
+git = "https://github.com/faenuccio/lean_json_verif"
+subDir = "json_lib_verif"
+rev = "master"
 ```
+
+There is no release yet; a commit may replace the branch name. If you used the library that had this name until commit `2bf5f23`,
+see [what has changed](../README.md#if-you-used-the-earlier-library).
 
 A program needs
 
@@ -276,6 +281,9 @@ instance : FromJson Old := .ofLean
 #guard (Json.ofLean (json% {"b": 1.0, "a": 2}).toLean).write = "{\"a\":2,\"b\":1}"
 ```
 
+Lean core writes `UInt64` and `USize` as strings and reads only strings; here they are numbers, so `ofLean` is the way to keep the
+form of such data.
+
 The value stays the same. Lost are the order of the members, since an object of `Lean.Json` is a map, and the form of the
 numbers: the zeros of `1e1000000000` are written out (`toLeanUpTo?` sets a limit), and 1.0 is 1. Errors of an instance made by
 `.ofLean` are the messages of Lean's reader, at the position of the whole datum. Neither tree holds repeated names.
@@ -459,7 +467,7 @@ an independent implementation in Python: the verdict, the kind and the place of 
 and the bytes written, also by `writeCanonical`. Verdict and value are compared with the checker of the specification too.
 
 ```
-(cd json_lib_fuzz && lake build && uv run --project ../json_lib_fuzz pytest --examples 1000)
+(cd json_lib_fuzz && lake build && uv run pytest --examples 1000)
 ```
 
 `Doc.parseStream` and `Doc.foldLines` have no theorem. They are only tested.

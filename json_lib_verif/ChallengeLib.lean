@@ -1,5 +1,5 @@
 /-
-# What is proved about the new library
+# What is proved about the library
 
 **The proofs are left out of this file on purpose, and `sorry` stands in their place.** The file says *what* is proved
 about the library `JsonLib`, so that it can be read without looking at a proof. The theorems are proved in this

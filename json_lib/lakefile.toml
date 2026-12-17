@@ -11,8 +11,7 @@ testDriver = "growth"
 [leanOptions]
 autoImplicit = false
 
-# Prototype of the new JSON library, after `docs/proposals/library-design.md`. The namespace is `JsonLib`,
-# as it will be when the package replaces `json_lib/`. This package has no dependencies.
+# The library, after `docs/proposals/library-design.md`. This package has no dependencies.
 # `JsonLib.Interop` is compiled too, but `JsonLib` does not import it.
 [[lean_lib]]
 name = "JsonLib"
