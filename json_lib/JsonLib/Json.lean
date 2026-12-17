@@ -7,123 +7,13 @@ nesting is limited by memory only.
 module
 
 public import JsonLib.Doc
+public import JsonLib.Names
 
 @[expose] public section
 
 namespace JsonLib
 
-namespace Names
-
-/-- The first `j` names are different from `k`. -/
-def absent (ks : @& Array String) (k : @& String) : (j : Nat) → j ≤ ks.size → Bool
-  | 0, _ => true
-  | j + 1, h => ks[j] != k && absent ks k j (by omega)
-
-/-- The first `i` names are distinct. -/
-def distinctPairs (ks : @& Array String) : (i : Nat) → i ≤ ks.size → Bool
-  | 0, _ => true
-  | i + 1, h => absent ks ks[i] i (by omega) && distinctPairs ks i (by omega)
-
-/-- The names from `i` on have distinct values of `f`, none of them in `seen`. -/
-@[specialize] def distinctFrom {α : Type} [Ord α] (f : String → α) (ks : @& Array String) (i : Nat)
-    (seen : Std.TreeSet α) : Bool :=
-  if h : i < ks.size then
-    let (found, seen) := seen.containsThenInsert (f ks[i])
-    !found && distinctFrom f ks (i + 1) seen
-  else true
-termination_by ks.size - i
-
-/-- A hash value that is a small number at run time. -/
-@[inline] def hashOf (k : String) : Nat := (hash k >>> 1).toNat
-
-/-- All pairs for few names. For many, a search tree of hash values, and if two of these are equal one of the
-names themselves. No choice of names makes this quadratic. -/
-def distinctKeys (ks : @& Array String) : Bool :=
-  if ks.size ≤ 16 then distinctPairs ks ks.size (Nat.le_refl _)
-  else distinctFrom hashOf ks 0 {} || distinctFrom id ks 0 {}
-
-theorem absent_spec {ks : Array String} {k : String} : ∀ {j : Nat} {h : j ≤ ks.size}, absent ks k j h = true →
-    ∀ i (hi : i < j), ks[i] ≠ k
-  | 0, _, _, i, hi => absurd hi (Nat.not_lt_zero i)
-  | j + 1, h, e, i, hi => by
-    simp only [absent, Bool.and_eq_true, bne_iff_ne] at e
-    rcases Nat.lt_succ_iff_lt_or_eq.1 hi with hi | rfl
-    · exact absent_spec e.2 i hi
-    · exact e.1
-
-theorem distinctPairs_spec {ks : Array String} : ∀ {n : Nat} {h : n ≤ ks.size}, distinctPairs ks n h = true →
-    ∀ i j (hij : i < j) (hj : j < n), ks[i] ≠ ks[j]
-  | 0, _, _, _, j, _, hj => absurd hj (Nat.not_lt_zero j)
-  | n + 1, h, e, i, j, hij, hj => by
-    simp only [distinctPairs, Bool.and_eq_true] at e
-    rcases Nat.lt_succ_iff_lt_or_eq.1 hj with hj | rfl
-    · exact distinctPairs_spec e.2 i j hij hj
-    · exact absent_spec e.1 i hij
-
-theorem distinctFrom_spec {α : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOrd α] {f : String → α}
-    {ks : Array String} {i : Nat} {seen : Std.TreeSet α} (e : distinctFrom f ks i seen = true) :
-    (∀ j (_ : i ≤ j) (hj : j < ks.size), f ks[j] ∉ seen) ∧
-      ∀ j k (_ : i ≤ j) (hjk : j < k) (hk : k < ks.size), f ks[j] ≠ f ks[k] := by
-  fun_induction distinctFrom f ks i seen with
-  | case1 i seen h found seen' heq ih =>
-    obtain rfl : found = seen.contains (f ks[i]) := by
-      rw [← Std.TreeSet.containsThenInsert_fst (k := f ks[i]), heq]
-    obtain rfl : seen' = seen.insert (f ks[i]) := by
-      rw [← Std.TreeSet.containsThenInsert_snd (k := f ks[i]), heq]
-    simp only [Bool.and_eq_true, Bool.not_eq_true'] at e
-    obtain ⟨h1, h2⟩ := ih e.2
-    have h1' : ∀ j (_ : i + 1 ≤ j) (hj : j < ks.size), f ks[i] ≠ f ks[j] ∧ f ks[j] ∉ seen := by
-      intro j hi hj
-      have := h1 j hi hj
-      rw [Std.TreeSet.mem_insert] at this
-      simpa using this
-    constructor
-    · intro j hi hj
-      rcases Nat.eq_or_lt_of_le hi with rfl | hi
-      · rw [← Std.TreeSet.contains_iff_mem, e.1]; exact Bool.false_ne_true
-      · exact (h1' j hi hj).2
-    · intro j k hi hjk hk
-      rcases Nat.eq_or_lt_of_le hi with rfl | hi
-      · exact (h1' k hjk hk).1
-      · exact h2 j k hi hjk hk
-  | case2 i seen h => exact ⟨fun j _ _ => by omega, fun j k _ _ _ => by omega⟩
-
-theorem distinctKeys_spec {ks : Array String} (e : distinctKeys ks = true) : ks.toList.Nodup := by
-  rw [List.nodup_iff_pairwise_ne, List.pairwise_iff_getElem]
-  intro i j hi hj hij
-  simp only [Array.getElem_toList]
-  unfold distinctKeys at e
-  split at e
-  · exact distinctPairs_spec e i j hij hj
-  · rw [Bool.or_eq_true] at e
-    rcases e with e | e
-    · exact fun h => (distinctFrom_spec e).2 i j (Nat.zero_le _) hij hj (congrArg hashOf h)
-    · exact (distinctFrom_spec e).2 i j (Nat.zero_le _) hij hj
-
-/-- The names as `Names`, if they are distinct. -/
-@[inline] def ofKeys? (ks : Array String) : Option Names :=
-  if h : distinctKeys ks = true then some ⟨ks, distinctKeys_spec h⟩ else none
-
-/-- The same, and if `ks` are the names of `guess`, then `guess` itself: to compare two arrays is faster than
-to compare all pairs, and objects with the same names then share them. -/
-@[inline] def ofKeysLike? (guess : Names) (ks : Array String) : Option Names :=
-  if guess.keys == ks then some guess else ofKeys? ks
-
-instance : Inhabited Names := ⟨⟨#[], by simp⟩⟩
-
-end Names
-
 namespace Internal
-
-/-- Keep one of the members with equal names, the first or the last, at the place of the first. -/
-def selectMembers (last : Bool) (ks : Array String) (vs : Array Json) : Array String × Array Json :=
-  let (ks, vs, _) := (ks.zip vs).foldl (init := (#[], #[], ({} : Std.TreeMap String Nat)))
-    fun (ks, vs, at_) (k, v) => match at_[k]? with
-      | none =>
-        let i := ks.size                                          -- before `push`, so that `ks` is not copied
-        (ks.push k, vs.push v, at_.insert k i)
-      | some i => (ks, if last then vs.set! i v else vs, at_)
-  (ks, vs)
 
 /-- The arrays and objects around the innermost one. -/
 inductive Frames where
@@ -150,6 +40,48 @@ def mkObject (d : Doc) (entry stop : Nat) (guess : Names) (ks : Array String) (v
       let p := (repeatedName? d.bytes d.replaces d.packed (entry + 1) stop {}).getD entry
       let k : d.Node := Internal.node d p
       k.fail (.repeatedName (k.str?.toOption.getD ""))
+
+/-- The same without a check of the names that `selectMembers` returns, which are distinct, and without one before it. -/
+def mkObjectFast (d : Doc) (entry stop : Nat) (guess : Names) (ks : Array String) (vs : Array Json) : Except d.Error Json :=
+  if guess.keys == ks then .ok (.obj guess vs)
+  else if h : ks.size ≤ 16 ∧ Names.distinctPairs ks ks.size (Nat.le_refl _) then
+    .ok (.obj ⟨ks, Names.distinctKeys_spec (by rw [Names.distinctKeys, ite_eq_left h.1]; exact h.2)⟩ vs)
+  else if ks.size = vs.size ∧ (d.options.repeatedNames = .keepLast ∨ d.options.repeatedNames = .keepFirst) then
+    let last := d.options.repeatedNames == .keepLast
+    let r := selectMembers last ks vs
+    .ok (.obj ⟨r.1, selectMembers_nodup last ks vs⟩ r.2)
+  else mkObject d entry stop guess ks vs
+
+@[csimp] theorem mkObject_fast : @mkObject = @mkObjectFast := by
+  funext d entry stop guess ks vs
+  have ofKeys : ∀ {ks : Array String} (h : ks.toList.Nodup), Names.ofKeys? ks = some ⟨ks, h⟩ := fun h => by
+    rw [Names.ofKeys?, dite_eq_left (Names.distinctKeys_iff.2 h)]
+  unfold mkObjectFast
+  split
+  · next h => rw [mkObject, Names.ofKeysLike?, ite_eq_left h]
+  · next hg =>
+    split
+    · next h =>
+      rw [mkObject, Names.ofKeysLike?, ite_eq_right hg,
+        ofKeys (Names.distinctKeys_spec (by rw [Names.distinctKeys, ite_eq_left h.1]; exact h.2))]
+    · split
+      · next h =>
+        obtain ⟨hl, ho⟩ := h
+        rw [mkObject, Names.ofKeysLike?, ite_eq_right hg]
+        by_cases hd : ks.toList.Nodup
+        · have := selectMembers_of_distinct (last := d.options.repeatedNames == .keepLast) hl fun a b k ha hb => by
+            have hs : a < ks.toList.length := by simpa using (Array.getElem?_eq_some_iff.1 ha).1
+            exact (List.Nodup.getElem?_inj hs hd).1 (by simp [ha, hb])
+          have same : ∀ r (h : r.1.toList.Nodup), r = (ks, vs) →
+              (.ok (.obj ⟨ks, hd⟩ vs) : Except d.Error Json) = .ok (.obj ⟨r.1, h⟩ r.2) := by rintro _ _ rfl; rfl
+          rw [ofKeys hd]
+          exact same _ _ this
+        · have hn : Names.ofKeys? ks = none := by
+            rw [Names.ofKeys?, dite_eq_right fun h => hd (Names.distinctKeys_spec h)]
+          rw [hn]
+          have := ofKeys (selectMembers_nodup (d.options.repeatedNames == .keepLast) ks vs)
+          rcases ho with ho | ho <;> simp only [ho] at this ⊢ <;> rw [this]
+      · rfl
 
 /-! ## Values that occur often
 
