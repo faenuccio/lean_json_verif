@@ -57,6 +57,46 @@ def floatNamed? (n : d.Node) : Option Float :=
 
 end Doc.Node
 
+/-- Whether `s` is a natural number as `toString` writes it: digits, and no zero before another digit. -/
+def Internal.isNumeral (s : @& String) : Bool :=
+  s.utf8ByteSize != 0 && (s.front? != some '0' || s.utf8ByteSize == 1) && s.all Char.isDigit
+
+namespace Doc.Node
+
+variable {d : Doc}
+
+/-- The string, if it is a natural number as `toString` writes it. -/
+def numeral? (n : d.Node) : Option String :=
+  match n.str? with
+  | .ok s => if Internal.isNumeral s then some s else none
+  | .error _ => none
+
+/-- The natural number below `2^bits` whose digits are the string, with `ofNat` applied to it. A number with more than `bits` digits is
+not below, and is not computed. -/
+def natInString? {α : Type} (n : d.Node) (bits : Nat) (ofNat : Nat → α) : Option α :=
+  match n.numeral? with
+  | none => none
+  | some s =>
+    if bits < s.utf8ByteSize then none
+    else match s.toNat? with
+      | some k => if Internal.belowPow2 k bits then some (ofNat k) else none
+      | none => none                                              -- does not occur
+
+/-- Why the value is neither a number of the type nor the string of its digits: it is out of range, or neither a number nor such a string.
+In the second case the error says that a number is expected, since that is usual. -/
+def notNat (n : d.Node) (type : String) : DecodeError.Kind :=
+  if n.code = Internal.kNumber ∨ n.numeral?.isSome then .outOfRange type else .wrongType "number" n.kind
+
+/-- A natural number below `2^bits`, as a number or as the string of its digits, with the conversions from both to the type `α`. Both
+give an `Option` to the same `match`: with a `match` for each, a compiled loop would allocate a second box for each `UInt64`. -/
+@[inline] def natOrDigits? {α : Type} (n : d.Node) (bits : Nat) (type : String) (ofNumber? : JsonNumber → Option α)
+    (ofNat : Nat → α) : Except d.Error α :=
+  match (match n.num? with | .ok y => ofNumber? y | .error _ => n.natInString? bits ofNat) with
+  | some x => .ok x
+  | none => n.fail (n.notNat type)
+
+end Doc.Node
+
 /-! ## Instances -/
 
 @[always_inline] instance : FromJson Bool := ⟨fun n => n.bool?, none⟩
@@ -71,11 +111,9 @@ end Doc.Node
 @[always_inline] instance : FromJson JsonNumber := ⟨fun n => n.num?, none⟩
 @[always_inline] instance : FromJson Json := ⟨fun n => n.toJson, none⟩
 
-instance : FromJson UInt64 where
-  read n := do
-    match (← n.num?).toUInt64? with
-    | some x => .ok x
-    | none => n.fail (.outOfRange "UInt64")
+/-- A number, or the string of its digits, such as `"18446744073709551615"`: many programs write integers of this size as strings,
+since JavaScript rounds numbers above 2^53. The accessors `num?` and `nat?` take only numbers, and `toJson` gives a number. -/
+instance : FromJson UInt64 := ⟨fun n => n.natOrDigits? 64 "UInt64" (·.toUInt64?) .ofNat, none⟩
 
 instance : FromJson Int64 where
   read n := do

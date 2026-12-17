@@ -292,6 +292,8 @@ def others : List Case :=
    case "Names.ofKeys?" (fun n => (Array.range n).map toString) fun ks => (Names.ofKeys? ks).elim 0 (·.keys.size),
    typed "Array UInt8" (Array UInt8) Array.size fun n => array n fun i => toString (i % 256),
    typed "Array Int64" (Array Int64) Array.size fun n => array n fun i => s!"-{i}",
+   typed "Array UInt64, in strings" (Array UInt64) Array.size fun n => array n fun i => s!"\"{i}\"",
+   typed "UInt64, a long string of digits" UInt64 UInt64.toNat fun n => "\"".pushn '7' (100 * n) ++ "\"",
    typed "Array Nat" (Array Nat) Array.size fun n => array n toString,
    typed "Array Nat, last one wrong" (Array Nat) Array.size fun n => array n fun i => if i + 1 = n then "-1" else "1",
    typed "List Float" (List Float) List.length fun n => array n fun i => s!"{i}.5",

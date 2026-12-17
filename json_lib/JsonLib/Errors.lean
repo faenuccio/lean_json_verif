@@ -74,7 +74,7 @@ says of the value is true (`Doc.Error.IsTrue`). It is not proved, for the kinds 
 accepted if that were changed. -/
 inductive DecodeError.Kind where
   /-- A value of the kind `found`, which is none of those in `expected`. The message names what is usual, not all that is accepted: a `Float`
-  can also be one of three strings, and an `Option` can be `null`. -/
+  can also be one of three strings, a `UInt64` or `USize` the string of its digits, and an `Option` can be `null`. -/
   | wrongType (expected : String) (found : JsonKind)
   /-- An object without a member of this name. That the type needs one is known from the reader, and not part of what is proved of
   the error. -/
@@ -82,7 +82,7 @@ inductive DecodeError.Kind where
   /-- A member that `@[json_strict]` does not allow. That the type has no field of this name is known from the reader, and not part
   of what is proved of the error. -/
   | unknownField (name : String)
-  /-- 1.5 as `Nat`, 300 as `UInt8` -/
+  /-- 1.5 as `Nat`, 300 as `UInt8`, the string `"18446744073709551616"` as `UInt64` -/
   | outOfRange (type : String)
   /-- an integer, but with more zeros to write out than the option `maxZeros` allows -/
   | tooManyZeros (bound : Nat)

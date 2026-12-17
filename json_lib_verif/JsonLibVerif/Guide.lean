@@ -54,6 +54,12 @@ structure Item where
 #guard message (fromString? (Std.TreeMap String (Array Nat)) "{\"a.b\": [true]}") =
   "line 1, column 10, at \"a.b\"[0]: expected number, found Boolean"
 
+#guard toJsonString (18446744073709551615 : UInt64) = "18446744073709551615"
+#guard (fromString? (Array UInt64) "[18446744073709551615, \"18446744073709551615\"]").toOption =
+  some #[18446744073709551615, 18446744073709551615]
+#guard message (fromString? UInt64 "\"18446744073709551616\"") = "line 1, column 1: not a value of type UInt64"
+#guard message (fromString? UInt64 "\"007\"") = "line 1, column 1: expected number, found string"
+
 /-! ## A document -/
 
 /-- The port of the third server. Only this value is decoded. -/

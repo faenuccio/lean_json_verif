@@ -126,6 +126,24 @@ There are instances for `Bool`, `Nat`, `Int`, `Float`, `String`, `Unit` (an empt
 of fixed size, and `Array`, `List`, `Option`, pairs and `Std.TreeMap String` of types that have one. The infinities and NaN ("not a
 number") are the strings `"Infinity"`, `"-Infinity"` and `"NaN"`.
 
+**Integers above 2^53.** JavaScript, and other programs that keep every number as a float, round them. So many programs write
+integers of 64 bits as strings, Lean core and the JSON format of Protocol Buffers among them. `UInt64` and `USize` are written
+as numbers here, and read from a number or from the string of its digits:
+
+```lean
+#guard toJsonString (18446744073709551615 : UInt64) = "18446744073709551615"
+#guard (fromString? (Array UInt64) "[18446744073709551615, \"18446744073709551615\"]").toOption =
+  some #[18446744073709551615, 18446744073709551615]
+#guard message (fromString? UInt64 "\"18446744073709551616\"") = "line 1, column 1: not a value of type UInt64"
+#guard message (fromString? UInt64 "\"007\"") = "line 1, column 1: expected number, found string"
+```
+
+The string has to be what `toString` gives: no sign, space, exponent or zero in front. This belongs to the conversion from a JSON value to
+these two types only. In a document or a tree `"123"` is a string and `123` a number, `nat?` and `num?` take no strings, and
+the other integer types are read from numbers only. If JavaScript is to read what you write, give the structure a field of type `String` and
+fill it with `toString n`, or make a type of your own: with an instance of `ToJson` that writes a string, and one of `FromJson` that
+reads a `UInt64` (a derived one would expect an object).
+
 **The stack.** The derived readers and writers of a recursive type are recursive functions, so very deep data overflow the
 stack. Set `maxDepth` for texts from others (see below); `some 1000` is safe, since with the usual stack of 8 MiB types of up to
 six fields were read and written at a depth of 40 000. Documents, trees and the types of the library have no such bound.
@@ -295,8 +313,9 @@ instance : FromJson Old := .ofLean
 #guard (Json.ofLean (json% {"b": 1.0, "a": 2}).toLean).write = "{\"a\":2,\"b\":1}"
 ```
 
-Lean core writes `UInt64` and `USize` as strings and reads only strings; here they are numbers, so `ofLean` is the way to keep the
-form of such data. Deriving gives the form of Lean core otherwise, and reads what core writes as the same datum, with two exceptions:
+Lean core writes `UInt64` and `USize` as strings and reads only strings. Here both forms are read, and numbers are written, which core does
+not read; `ToJson.ofLean` keeps the form of core. Deriving gives the form of Lean core otherwise, and reads what core writes as the
+same datum, with two exceptions:
 
 * Lean core leaves out a field `a? : Option Nat := some 7` that is `none`, and here an absent field takes its default. So `none` is read
   as `some 7`, without an error.
@@ -433,7 +452,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 `EquivBEq Json` and `LawfulHashable Json` are there too.
 
 **Internal, though outside `Internal`.** `Doc`: `index`, `offset`, `above`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `code`, `second`, `start`, `stop`, `choose`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `readArray`, `floatNamed?`,
-`intOfBits?`, `natOfBits?`, and what derived readers consist of: `place`, `placeNear`, `distinctNames`, `display`, `entries`, `entriesFrom`, `entriesFast`, `nameError`, `variant`, `items`, `rest`,
+`intOfBits?`, `natOfBits?`, `numeral?`, `natInString?`, `notNat`, `natOrDigits?`, and what derived readers consist of: `place`, `placeNear`, `distinctNames`, `display`, `entries`, `entriesFrom`, `entriesFast`, `nameError`, `variant`, `items`, `rest`,
 `Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`, `foldFrom`, `foldPiece`; `Reader`: its constructors. `Json`: `beq`, `child?`,
 `canonical?`, `treeOptions`, `parts`, `leanOf`, `leanParts`, `ofParts`, `writeFast`,
 `appendToFast`, `writeToFast`, `writeCanonicalFast`. `Names`: `empty`, `absent`, `distinctPairs`, `distinctFrom`, `distinctKeys`, `hashOf`, `ofKeysLike?`.
@@ -551,7 +570,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `"-Infinity"` and `"NaN"`.
 * Typed reading: `JsonMeans α` says for each type of the library which data are right for which content, and
   `FromJsonSpec α` that the reader returns only these, and returns one wherever there is one. `fromBytes?_ok`,
-  `fromBytes?_exists`, `fromString?_ok` and `fromString?_exists` say it for a text.
+  `fromBytes?_exists`, `fromString?_ok` and `fromString?_exists` say it for a text. For `UInt64` and `USize` the content is a number with
+  this value, or the string of its digits (`IsNatOrDigits`).
 * Strings: `fromString?_ok`, `fromString?_exists`, `Doc.parseString_ok`, `Doc.parseString_exists`, `Json.parse_ok` and
   `Json.parse_exists` hold for all options. The text is `o.textIn s`.
 * `fromJson?_ok`, `fromJson?_exists`: the same for a tree, by its value. `fromJson?_toJson`: what `toJson` gives is read

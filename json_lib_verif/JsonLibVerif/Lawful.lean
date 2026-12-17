@@ -149,7 +149,7 @@ instance {b : Nat} : LawfulJsonBelow b Nat where
 
 instance : JsonOk UInt64 := {}
 instance {b : Nat} : LawfulJsonBelow b UInt64 where
-  read_toJson h _ := fun ⟨_, hv, he⟩ _ => (read_uint64_ok h).2 ⟨_, content_number hv he, JsonNumber.ofInt_toRat _⟩
+  read_toJson h _ := fun ⟨_, hv, he⟩ _ => (read_uint64_ok h).2 (.inl ⟨_, content_number hv he, JsonNumber.ofInt_toRat _⟩)
 instance : JsonOk Int64 := {}
 instance {b : Nat} : LawfulJsonBelow b Int64 where
   read_toJson h _ := fun ⟨_, hv, he⟩ _ => (read_int64_ok h).2 ⟨_, content_number hv he, JsonNumber.ofInt_toRat _⟩
@@ -164,7 +164,7 @@ instance {b : Nat} : LawfulJsonBelow b UInt32 where
   read_toJson h _ := fun ⟨_, hv, he⟩ _ => (read_uint32 h).2 ⟨_, content_number hv he, JsonNumber.ofInt_toRat _⟩
 instance : JsonOk USize := {}
 instance {b : Nat} : LawfulJsonBelow b USize where
-  read_toJson h _ := fun ⟨_, hv, he⟩ _ => (read_usize h).2 ⟨_, content_number hv he, JsonNumber.ofInt_toRat _⟩
+  read_toJson h _ := fun ⟨_, hv, he⟩ _ => (read_usize h).2 (.inl ⟨_, content_number hv he, JsonNumber.ofInt_toRat _⟩)
 instance : JsonOk Int8 := {}
 instance {b : Nat} : LawfulJsonBelow b Int8 where
   read_toJson h _ := fun ⟨_, hv, he⟩ _ => (read_int8 h).2 ⟨_, content_number hv he, JsonNumber.ofInt_toRat _⟩
