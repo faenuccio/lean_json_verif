@@ -1,256 +1,153 @@
 # Performance: the plan for stage C
 
-Status: second version, 2026-12-17, after an independent review. Written against commit d9cacd1; line numbers refer to it. The
-measurements exist; these are the ideas, in the order that the review left
-([stage C](next-stage.md#stage-c-performance-in-pure-lean), steps 2 and 3). Nothing in the library has changed.
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), and O2; their results, and what was tried and
+rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They were written against
+commit d9cacd1, and their line numbers refer to it.
 
 **In short.**
 
-* The largest gain is in numbers: in Lean v4.37.0 every power of natural numbers, even `10^0`, is computed by GMP (the GNU library
-  for large integers) and costs about 400 instructions. Writing one float does this 40 times. A table of powers and words of 64
-  bits remove most of it.
-* The best idea for rejected texts and for texts in pieces is the same: the indexer says where it stopped, and the slow machine
-  goes on from there instead of from the beginning. The proof is of medium size.
-* Four small changes need almost no proof: the reservation of the index, arrays of the right size, shared constants for small
-  values, names that are not counted when a tree is written.
-* The largest gain in memory, half of the index, has the largest proof. It should be decided early, since other work touches the
-  same definitions, and it changes the interface.
+* Numbers, the writer, the memory of small values and the rejection of texts are improved. The two changes to the reservation of memory
+  (M1, M3) were tried and lose more than they gain.
+* What is left for data in memory is mostly allocation, not computation. The large ideas are an index of half the size (I1), which
+  a trial has confirmed, and floats read without large integers (P1). Both need large proofs.
+* Two smaller ones have much gain for their effort: files with one document in each line (L1, no proof), and texts in pieces (R1 for
+  `Reader`, a medium proof).
 
 ## Basis, and how far the numbers can be trusted
 
-* *Measured*: the reports of the benchmark suite for our library at 2bf5f23 (one core; memory; several cores; JSON Lines). They
-  are being repeated because the C libraries came out too slow; our figures hold.
-* *Counted*: how many values and names the test files contain, and what the C code that Lean generates does for each of them. I
-  have timed nothing for this plan.
+* *Measured*: everything under [Done](#done), and what the remaining ideas say about the library at 2bf5f23 (one core; memory;
+  several cores; JSON Lines).
+* *Counted*: how many values and names the test files contain, and what the C code that Lean generates does for each of them.
 * *Counted in the review*: instructions of single functions, by stepping through compiled programs. Where this plan gives
   instructions, they come from there.
 * *Estimated*: the other gains. They rest on the first two and on rough costs: 20 ns (nanoseconds) to allocate and free a small
-  object, 40 to 60 ns for an operation on numbers above 2^63, which Lean hands to GMP, 2 to 3 ns for a call into the runtime such
-  as `ByteArray.push`. An estimate can be wrong by a factor of 2. That is what the quick versions without proof are for.
+  object, 40 to 60 ns for an operation on numbers above 2^63, which Lean hands to GMP (the GNU library for large integers), 2 to 3
+  ns for a call into the runtime such
+  as `ByteArray.push`. An estimate can be wrong by a factor of 2. That is what the quick versions without proof are for. Where the
+  estimates could be compared: F0, M2 and W1 to W3 gave what was expected or more, R1 more, M1 and M3 less than nothing, O2 a third.
+* Two builds with the same machine code for a loop can differ by up to 9 %, because the loop lies at another address. A gain below
+  10 % on a single file shows little.
 
 "B/B" is bytes of memory for each byte of text. "Entry" is what the index holds for one value or name: two numbers, 16 bytes.
 "Baseline" is the earlier library.
 
 ## Where the time and the memory go
 
+This table has only what is still slow or large.
+
 | What | Now | Baseline | Cause |
 |---|---|---|---|
-| write typed, canada / records | 7.3 / 43.5 MB/s | 42.6 / 68.6 | powers of ten, then shortest digits by trial (F0, F1) |
-| reject 1 MB, string not closed | 19.3 ms | 3.1 | machine from the beginning (R1) |
-| peak when rejecting records / nested | 7.5 / 29.6 B/B | | a second index that grows from empty (R1) |
-| `Doc.parse` twitter, citm_catalog | 12-13 % slower than before the memory fixes | | the index is copied at the end (M1) |
-| tree of one-digit numbers, kept | 28 B/B | 24 | 48 bytes for each number (M2) |
-| tree of natural numbers, peak / kept | 10.8 / 8.0 B/B | 8.7 / 6.9 | arrays grow by copying (M3), 48 bytes for each number |
+| read typed, canada / records | 65 / 156 MB/s | | floats (P1); allocation; the index |
+| documents, kept | 2.24 B/B for records | | two numbers for each value and name (I1) |
+| tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
 | strings with escapes to a tree | 134 MB/s | 132 | byte by byte, checked and copied again (S1) |
 | an object with 80,000 different names, each twice | 101-120 ms | 27-50 | four search trees (N1) |
-| a shared tree of records, 8 threads | 1.6 times one thread | | reference counts on shared names (W3) |
+| texts in pieces (`Reader`) | about 50 MB/s | | the machine for everything (R1) |
 | `foldLines` by default | 35 MB/s | | one call for each byte (L1) |
 | `fromJson?` from a tree, peak | 6.8 B/B (23 for empty strings) | 1.2 (2.7) | text, bytes and index (T1) |
+
+A profile of typed reading of records (#32, samples of the running program), as it is the most common case: the index about 25 %;
+allocating and freeing 20 to 25 %; finding the field for each name 20 %, with O2 13 %; checking the UTF-8 of strings again 5 to 6 %,
+copying them 2 % (S2). The rest is spread over many functions. So no single change is left that would make this much faster.
+
+## Done
+
+MB/s before and after, on an i7-12700, unless something else is said.
+
+### F0. Powers from a table, words of 64 bits (#32)
+
+In Lean v4.37.0 every power of natural numbers, even `10^0`, is computed by GMP and costs about 400 instructions; writing a float took
+40 of them. Now they come from a table, and the parts of numbers are words.
+
+| | before | after |
+|---|--:|--:|
+| write typed, canada / records | 7.2 / 43.3 | 85.2 / 279 |
+| write a tree, canada / decimals_17 | 117 / 106 | 327 / 303 |
+| read typed, canada / records | 60.5 / 138 | 64.4 / 149 |
+
+**F1**, the shortest digits of a float from the interval around it, is *not needed* after this: it would make one function 1.2 to 1.6
+times as fast, for 300 to 500 lines of proof.
+
+### M2. Shared constants for small values, and lines (#33)
+
+`true`, `false`, `""` and the integers from 0 to 511 are one value in memory each. Trees of one-digit numbers keep 4.0 B/B instead of
+28.1, empty strings 2.7 instead of 21.4, small objects 4.6 instead of 6.5, one large object 4.0 instead of 7.0; small_containers is read
+in 0.85 of the time. `LineReader` no longer reserves twice the bytes of a line: 8.0 → 6.8 B/B for lines of 1 KB. Worse: canada as a
+tree is read 3.6 % slower, and the peak of array_flat is 12.6 instead of 10.5 B/B. A table of 1000 integers was rejected:
+github_events took 1.27 times as long.
+
+### M1. The reservation of the index: rejected
+
+Predicting the size of the index from samples of the text made twitter and citm_catalog 12 to 13 % faster as documents. But twitter
+kept 44 % more, dense texts below 512 bytes a quarter more, `[123,123,…]` up to 64 KB 20 to 37 % more, and a text made to mislead the
+samples raised the peak of `Doc.parse` from 9 to 18-22 B/B. To copy the finished index only if it uses less than a quarter of the
+space gave the same 12 to 14 %, but twitter keeps 2.2 instead of 0.8 B/B, github_events 2.0 instead of 0.7.
+
+### M3. Arrays of the right size in the tree: rejected
+
+Five variants that count the elements first: small containers 5 to 11 % slower, the peak at most 10 % lower.
+
+### R1 for `parseError`: the indexer says where it stopped (#35)
+
+The machine goes on from where the indexer failed. A string of 1 MB without its end 19.6 → 1.4 ms, 80,000 records without the last byte
+180 → 23 ms; peak for records 6.2 → 2.3 B/B, for deep nesting 29.7 → 20.0.
+The part for `Reader` is [still open](#r1-the-indexer-says-where-it-stopped-for-reader).
+
+### W1, W2, W3. The writer (#34)
+
+Digits go straight into the output, names of members are finished constants, and a tree is written without counting references, so
+several threads can write one.
+
+| | before | after |
+|---|--:|--:|
+| one shared tree of records, one core; times as fast with 8 | 282; 1.4 | 537; 7.4 |
+| write a tree: records / integers / citm_catalog / canada | 305 / 148 / 1136 / 326 | 520 / 305 / 2112 / 397 |
+| the same, indented: citm_catalog / canada | 610 / 169 | 1267 / 318 |
+| write typed: records / documents_100k / canada | 277 / 245 / 85 | 365 / 317 / 88 |
+
+Rejected: a table of the integers below 1000 (182 → 189), and the line start computed once for each container (nested_100 15.4 →
+10.7).
+
+### O2. Fields in order when typed objects are read (#37)
+
+The search for the field of a name begins after the field found last and goes outwards from there, so it needs one comparison if the
+members come in the order of the fields.
+
+| | before | after |
+|---|--:|--:|
+| read typed: records / documents_100k / canada, MB/s | 149 / 129 / 64.6 | 156 / 135 / 64.9 |
+| 20 fields, in order / reversed / shuffled, ns for an object | 2670 / 2660 / 2660 | 1750 / 2310 / 2780 |
+| 50 fields, in order / reversed / shuffled | 12770 / 12830 / 12820 | 4420 / 6070 / 12480 |
+| 6 fields, in order / reversed / shuffled | 618 / 620 / 618 | 607 / 678 / 678 |
+
+Expected were 10 to 15 % for records; it is 5 %. Worse: few fields in another order, 10 %; a type with two fields 1 to 14 %. An order
+made on purpose needs up to three times as many comparisons as before, but never more than one for each field and name.
+Rejected: to go forwards only and around once (20 fields reversed 3800, 50 fields reversed 22,100), and to keep the old search below 8
+fields (records 143 MB/s, as the new loop then only costs).
 
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
 so that no theorem about the library is proved again.
 
-### F0. Powers from a table, words of 64 bits
+### R1. The indexer says where it stopped: for `Reader`
 
-**Why slow.** `lean_nat_pow` has no fast path: each `10^k` and `2^k` with a variable `k` allocates a large integer, computes and
-frees it. `Nat.log2` costs about 260 instructions, a division of small numbers about 10. They stand in all conversions of numbers:
+**Why slow.** `Reader` uses the machine `run` for everything (`runPiece`, `Reader.lean:34`). For an ordinary byte of a string it allocates
+three objects, about 19 ns. So texts in pieces are read at about 50 MB/s at best, with a peak of 8 B/B for natural numbers, against 360
+to 700 MB/s for the whole text.
 
-| Where | What |
-|---|---|
-| `stripPowers` (`Number.lean:49`) | about 10 powers a call, whenever the last digit is 0; in `ofDigits?` this is so for `c` or `c + 1` in one trial of five. The largest part |
-| `leading` (`OfFloat.lean:42`) | 4 powers, 1 logarithm |
-| `ofDigits?` (line 54) | 1 power a trial |
-| `Float.Model.UnpackedFloat.unpack`, from Lean's core | 7 powers |
-| `pushFixed`, `isTiny` (`Internal/Write.lean:78`, 92) | 1 or 2 powers, 1 logarithm |
-| `toIntUpTo?`, `toNatUpTo?`, `toIntOfBits?` (`Number.lean:144`, 156, 180) | `10^0` for every ordinary integer, and `2^bits` |
+**Change.** Since #35 the indexer `go` returns where it stopped, and `runFrom` is the machine with jumps over strings, digits and
+whitespace. `Reader` can use `go` for each piece, and the machine only for the token that the end of the piece cuts.
 
-**Change.** `powersOfTen` for exponents up to 250 (behind `if h : k < size`, since `getD` would compute the power each time),
-shifts for powers of 2, the logarithm and the parts of a float on `UInt64`, and no power at all for the exponent 0. In a
-coefficient below 2^64 zeros are stripped by division by 10 on words.
+**Gain.** Near the speed of `Doc.parse`, a factor of 5 or more; the peak remains that of an array that grows. To try first, since it is
+nearly free: `runFrom` alone in `runPiece`.
 
-**Gain**, instructions a number:
+**Proof.** Medium. A number that ends exactly at the end of the piece may go on in the next one, so `go` must be told that more can
+follow. `feed` has to test that the bytes so far are fewer than `USize.size`, which `go` needs, and the lemmas about tokens must hold for
+a text that goes on.
 
-| | Now | Table and shifts | Words for the parts of a float as well |
-|---|---|---|---|
-| `ofFloat?`, canada | 33,120 | 14,369 | 8,125 |
-| `ofFloat?`, two decimals | 25,638 | | 6,748 |
-| write canada from a tree | 2,462 | 1,395 | |
-| read `Array Nat` | 1,321 | 917 | |
-
-**Proof.** Small: each new function is equal to the old one; `powersOfTen_get` is there. For `unpack` the bits of a word have to
-be compared with those of a bit vector. **Could get worse:** nothing expected; numbers with more than 250 digits or zeros take the
-old way. **Measure:** all tasks on the number files. **Depends on:** nothing.
-
-### F1. Shortest digits of a float by comparing integers
-
-*Only if the measurements after F0 still ask for it.* With a table and words this needs 5,009 instructions for canada and 5,659
-for two decimals, against 8,125 and 6,748 after F0: 1.6 and 1.2 times.
-
-**Why slow.** `ofFloat?` (`OfFloat.lean:72`) searches the least number of digits between 1 and 17 by bisection (`leastFound`, line
-23). Each trial (`ofDigits?`, line 54) makes one or two decimal numbers and converts them back to a float; a trial that fails
-always converts both. A number of 17 digits takes the trials 9, 14, 16, 17 and so 7 conversions. A coefficient below 2^53 takes
-the fast path of `Float.ofScientific`; this includes many of 16 digits, all those of canada. The others go through `nearestFloat`
-(`Number.lean:82`), about five GMP operations. Short numbers are hardly better: 96.87 takes the trials 9, 5, 3, 4, and 5
-conversions. Arithmetic: canada has 111,126 numbers in 2.25 MB, so 7.25 MB/s are 2.8 µs a number. A record has 103 bytes and one
-float: 2.37 µs typed against 0.39 µs from a tree, so about 2 µs for its float.
-
-**Change.** The decimal numbers that are read as `x` form an interval around it: half the distance to the next float on either
-side, with the ends if the mantissa is even. `leading` already computes the 18 leading digits of `x`. The same scaling gives the
-half distance, with one more division. Then all is done on numbers below 2^63: the least number of digits is the one for the
-largest power `p` of ten of which a multiple lies in the interval.
-
-**Gain.** Two large divisions, about four large products, at most 17 cheap steps; the counts are above. The same function checks
-numbers in canonical writing (`Canonical.lean:22`).
-
-**Proof.** To show: a decimal number is read as `x` exactly if it lies in the interval. `toFloat_eq_iff`, `RoundsTo.between`,
-`no_tie` and `Rounded.other` in `JsonLibVerif` are most of it. New are the two ends, the case of the mantissa 2^52, where the
-lower half is only half as wide, and the subnormal numbers. Medium: 300 to 500 lines.
-
-**Risk.** Wrong at the ends of the interval; the proof excludes it, and the quick version must be compared with the present one on
-random floats, powers of 2 and subnormal numbers. **Measure:** `write-typed` canada, records; canonical writing. **Depends on:**
-F0.
-
-### R1. The indexer says where it stopped
-
-**Why slow and large.** If `go` (`Internal/Index.lean:128`) fails, it returns `none`, and `parseError` (`Doc.lean:240`) starts the
-machine `run` at byte 0. For an ordinary byte of a string the machine allocates three objects (in the generated C of `stepString`:
-the control, the state, the result), about 19 ns. It also builds the index again, from an empty array that doubles; while it is
-copied, the old and the new array exist together. `positionFrom` then goes over the text once more. `Reader` uses the same machine
-for everything (`runPiece`, `Reader.lean:34`), so texts in pieces are read at about 50 MB/s at best, with a peak of 8 B/B for
-natural numbers, against 360 to 700 MB/s for the whole text.
-
-**Change.** `go` returns, in place of `none`, the arguments of its last call: mode, position, index, stack. This is a state of the
-machine between two tokens. `parseError` runs the machine from there. The machine itself gets one shortcut: in the state "inside a
-string" it jumps with `plainEnd` to the next byte that matters. `Reader` uses `go` for each piece, and the machine only for the
-token that the end of the piece cuts.
-
-**Gain.** Rejecting takes the first pass up to the error, one token, and the position: for 1 MB without a closing quotation mark
-about 0.5 + 0.5 + 1.5 ms instead of 19.3. There is only one index, so the peak falls from 7.5 to about 2.3 B/B for records.
-Reading in pieces comes near the speed of `Doc.parse`, a factor of 5 or more; its peak remains that of an array that grows.
-
-**Two pull requests**: first `parseError`, later `Reader`, after the prototype of I1, which decides what the index is.
-
-**Proof.** Medium. `go_eq` and the lemmas `result_*` speak only about texts that are accepted: they forget the error, so they have
-to be stated again with it. For `parseError`: where `go` fails, it returns its own arguments, so "the machine from the beginning
-gives what the machine gives from there" follows by the induction of `go_eq`. One trap: directly after `[` the machine expects "a
-value or `]`", but `go` has only the mode `value`, and the error would come out as "a value". The stack tells the two apart: the
-array has no entries yet if its entry is the last in the index; the same holds for `{`. So the state must be made from mode and
-stack, and `stepValue_expected` covers the rest. For the shortcut, `result_plainEnd` is there. For `Reader`: a number that ends
-exactly at the end of the piece may go on in the next one, so `go` must be told that more can follow. `feed` has to test that the
-bytes so far are fewer than `USize.size`, which `go` needs, and the lemmas about tokens must hold for a text that goes on.
-
-**Could get worse.** To return the old arguments, the checks on the next byte must come before `push` (lines 141 and 149); if the
-old array were still needed after `push`, Lean would copy it, and the time would be quadratic. `Growth.lean` tests this. The
-failing index stays in memory until the machine has finished. **Measure:** the `reject` series, `read-pieces`, `read-stream`, and
-`read` on all files, where nothing may change. **Depends on:** nothing.
-
-### M1. The reservation of the index
-
-**Why.** The reservation (`reserved`, `Index.lean:225`) is 2 B/B for texts below 1 MB and 8 B/B above. `tight` (line 215) copies
-the result if it has less than 1 B/B. The counts explain all three complaints:
-
-| File | Index needed, B/B | What happens |
-|---|---|---|
-| twitter (0.63 MB) | 0.69 | copied at the end: 0.44 MB, about 0.08 ms of 0.72, with fresh pages 11 to 15 % |
-| citm_catalog (1.7 MB) | 0.59 | copied at the end: 1.0 MB, about the same share |
-| canada, gsoc, the records | 1.2, 0.2, 2.3 | not copied, or very little: not slower |
-| 1 KB of records | 2.39 | just over the reservation: doubled to 4 B/B, 4.3 KB for 2.5 KB used. With the text this is the 5.2 KB that the suite measures |
-
-**Change.** Below 64 KB reserve 2.5 B/B, which covers records; a denser text grows once. From 64 KB on, count the characters `,`
-`:` `[` `{` in three or four samples of 1 KB from different places and reserve 1.25 times what this predicts for the whole. I
-computed this with a single sample, the first 4 KB, for the 24 files of the suite between 64 KB and 6 MB: it suffices for all of
-them, so no index would grow, but for poet with a margin of only 3 %, hence the samples from several places; and it is at most 1.9
-times what is needed, except for gsoc-2018 (2.6 times, of an index of 0.2 B/B). `tight` then copies only if more than half is
-unused, so neither for twitter nor for citm_catalog. To be tried first: to change only `tight`, which may be enough.
-
-**Gain.** The 12 to 13 % back; the index of a 1 KB document from 4.3 to 2.7 KB, the whole document from 5.2 to about 3.7. The
-count costs at most 4 µs, half a percent of twitter. **Proof.** None: a capacity has no meaning in Lean's logic, and `tight` is
-already proved to be the identity. **Could get worse:** a text whose beginning is unlike its rest grows by doubling; a text that
-only begins densely reserves too much, but pages that are never touched cost nothing. **Measure:** `read` in document mode on all
-files, and the memory of many small documents. **Depends on:** I1 would halve all these numbers.
-
-*Found on the way:* a document from `LineReader` keeps 789 bytes for a line of about 100, against 465 from `Doc.parse`, and 7.8 KB
-against 5.2 for 1,000. `Line.extend` (`Lines.lean:67`) appends to an empty array, and appending reserves about twice the size. If
-nothing of the line has been read before, `piece.extract i j` alone is exact. One line, no difficulty in the proof.
-
-### M2. Shared constants for small values
-
-**Why.** Each `true` is an object of 16 bytes, each empty string 56, each number 48 (`Json.num` and `JsonNumber`), beside the 8 in
-the array. They are made again each time (`scalar`, `Json.lean:155`).
-
-**Change.** Constants for `true`, `false`, `""`, `[]`, `{}`, and a table of the numbers 0 to 255, in lowest terms as everywhere
-(10 is `1e1`). Lean does not count references to constants, so they cost nothing with several threads either. A number of at most
-three digits without sign, point or exponent is looked up.
-
-**Gain.** Kept memory: one-digit numbers 28 → 4 B/B, empty strings 21 → 3, an array of `true` about 5 → 1.6. In real data: 1,461
-of the 2,109 numbers in twitter have at most three digits, 18,117 of 26,069 in lottie; none in citm_catalog or canada. Time: two
-allocations less for each, so small_containers (279,307 one-digit numbers in 37 ms) could become 1.3 times as fast.
-
-**Proof.** Small: the table holds at `i` the number `i`, and the constants are equal to what they replace by definition. **Could
-get worse:** one comparison for each number; 12 KB in every program. **Measure:** `read` small_containers, array_flat, lottie;
-memory of `ones`, `empty_strings`. **Depends on:** nothing.
-
-### M3. Arrays of the right size in the tree
-
-**Why.** `buildFrom` (`Json.lean:182`) starts each array empty. Lean grows an array to 2, 6, 14, 30 … places and copies each time:
-an array of 10 is allocated four times, and at the end up to half of it is unused. This explains the peak of 10.8 against 8.0 B/B
-for natural numbers.
-
-**Change.** Count the children in the index first (`after` from child to child) and allocate exactly. For an object the count
-serves both arrays. An empty container keeps `#[]`, which is a constant, while an array with the capacity 0 would be a new object.
-
-**Gain.** Peak near what is kept, no unused places. Time about even: the count reads one number for each child (1 ns, more if it
-is far away), and one or two allocations fewer for each container with more than two elements. **Proof.** None:
-`Array.emptyWithCapacity n` is `#[]` by definition. **Could get worse:** many arrays with one or two elements. **Measure:** `read`
-canada, records, small_containers, nested; memory of `naturals`. **Depends on:** nothing. The same for `elems?` and for typed
-arrays, whose peak is 3 to 4.5 B/B for 1.1 kept.
-
-### W1. Numbers written straight into the output
-
-**Why.** `pushNumber` (`Internal/Write.lean:97`) makes a string for the digits (`Nat.repr`), appends it and drops it. With a
-decimal point it computes `10^f`, divides twice and makes two strings (`pushFixed`, line 78). For typed integers
-`JsonNumber.ofInt` first removes zeros at the end, and `pushNumber` writes them again.
-
-**Change.** For coefficients below 2^63, digits by division by the constant 10 on `UInt64`, pushed in order by a recursion at most
-19 deep, with the point at its place. `Nat`, `Int` and the fixed-size integers go there directly, without a `JsonNumber`.
-
-**Gain.** About 40 → 15 ns for an integer of six digits, 150 → 40 for 17 digits with a point. Writing canada from a tree takes 173
-ns a number now, at 117 MB/s: up to 2 times. Integers similar, records 10 %. Part of this gain comes already with F0.
-**Proof.** Medium: the digits are those of `Nat.repr` (`WriteNumber.lean` has the statements about digits), and removing and
-restoring zeros cancels. **Could get worse:** nothing expected. **Measure:** `write` and `write-typed` on the number files.
-**Depends on:** nothing.
-
-### W2. Constant heads of members, and compact text without functions for whitespace
-
-**Why.** `appendMember` (`Internal/Object.lean:37`) goes through every field name byte by byte to see whether it needs an escape,
-each time, although the name is a constant: a scan and four calls. `writeFrom` calls the functions of `Space` for every element,
-also in compact form, and appends what they give, the empty string (`Internal/Write.lean:152`). For each array inside it passes a
-new empty array of names.
-
-**Change.** The deriving handler puts the finished text `"name":` into the program. `Space` gets a mark "nothing", tested once for
-each element. The empty array of names becomes one constant.
-
-**Gain.** About 20 → 8 ns a member, so 70 of the remaining 900 ns of a record; about 5 ns for each element of a tree. **Proof.**
-Small, but in the deriving handler: each name needs the fact that nothing in it is escaped, by evaluation. **Could get worse:**
-compile time of derived instances. **Measure:** `write-typed` records, documents_100k; `write` array_flat. **Depends on:** after
-F0, which hides it now.
-
-### W3. Names borrowed when a tree is written
-
-**Why.** `names.getD i ""` (`Internal/Write.lean:153`) takes a reference to the name and gives it back. For a tree used by several
-threads both are atomic. Records share one array of names, so all threads change the same counters: two changes for each member,
-and about four for each object, as the fields of `Around.cons` are counted as well. `pushNumber` takes its number owned, so this
-too is counted up and down. With 8 threads the processor time is 4.9 times that of one.
-
-**Change.** `names[i]` with the proof of the bound that is already there; Lean then borrows the name. `Around` holds the object
-instead of its two arrays, so the counter of the shared array is left alone. `pushNumber` borrows its number (`@&`).
-
-**Gain.** If this is the only cause, 8 threads write one shared tree 5 to 7 times as fast as one, as twitter and canada nearly do
-already, where fewer names are shared; with one thread a few percent. **Proof.** Small for the first part. Medium for the second:
-the measure for termination and `Append.lean` speak about the arrays. **Could get worse:** nothing expected. **Measure:** the
-suite's `cores`, shared tree. **Depends on:** do it with W2; both change `writeFrom`.
+**Measure:** `read-pieces`, `read-stream`, and `read` on all files, where nothing may change. **Depends on:** the decision on I1,
+which says what the index is.
 
 ### S1. Escapes: pieces copied whole
 
@@ -297,18 +194,22 @@ among the first.
 
 ### I1. An index with half the memory
 
+**State: tried without proofs, and worth it; the version with proofs is being made.** Documents of records keep 1.13 B/B instead of 2.25,
+`Doc.parse` takes 0.89 of the time (mean of 16 files), twitter and citm_catalog 0.87 and 0.86. Nested arrays with all values used are
+9 % slower.
+
 **Why.** Two numbers of 8 bytes for each value and name, 2.24 B/B for records, 6 for small containers, when both would fit into
 one.
 
-**Change.** One number for each entry: `first + 2^38 · (second − start)`, where for arrays and objects the number of entries
-inside takes the place of the second part. 38 bits are enough for texts up to 32 GB (2^35 bytes and 3 bits for the kind); 25 bits
-are left for lengths below 32 MB. A longer string or array makes this one number a large one: slower and bigger, but still
-correct, since these are natural numbers. For texts above 32 GB another constant.
+**Change.** One number for each entry: `first + 2^41 · (second − start)`, where for arrays and objects the number of entries
+inside takes the place of the second part. 41 bits are enough for texts up to 256 GB (2^38 bytes and 3 bits for the kind); 22 bits
+are left for strings up to 2 MB and arrays up to 4 million entries. Where a start or a length does not fit, this one number becomes a
+large one: slower and bigger, but still correct, since these are natural numbers.
 
 **Gain.** Half the index: documents of records 2.24 → 1.12 B/B, and half the peak of everything that has an index, also rejection,
-`Reader` and `fromJson?`. One `push` and one read in place of two: about 4 ns an entry, 10 to 15 % for `Doc.parse` on records;
-fewer cache misses. **Not only inside:** `Doc.index` is public, and so is the meaning of a node's `entry`: it steps by 1 instead
-of 2, which `Doc.node?` documents. So it must come before a first release or not at all.
+`Reader` and `fromJson?`. One `push` and one read in place of two: about 4 ns an entry, about 11 % for `Doc.parse`;
+fewer cache misses. **The interface stays:** `Doc.index` becomes a function that gives the present two numbers, and a node's `entry`
+is computed. So this is not tied to a first release.
 
 **Proof.** Large. The format is in the machine, `go`, `Doc.valid` and 24 modules of the proofs. The way to limit this: the machine
 and `valid` keep the present index as a definition only, the document holds the packed one, and the accessors are proved to read
@@ -316,7 +217,7 @@ from it what they would read from the other. Then `Walk`, `First`, `Locate` and 
 `Build`, `Edit`, `Limit` and `Reader` change.
 
 **Could get worse:** code becomes harder to read in one place; texts with one very long array. **Measure:** everything. **Depends
-on:** M1 and the first part of R1; its prototype comes before `Reader`. *Rejected beside it:* 4-byte numbers in a `ByteArray`
+on:** nothing; it comes before `Reader`. *Rejected beside it:* 4-byte numbers in a `ByteArray`
 (Lean has no read of 4 bytes there, so four reads and shifts) and a `FloatArray` as a store of 8 bytes (conversion by bits each
 time, and proofs about floats for something that is none).
 
@@ -328,7 +229,7 @@ with five GMP operations.
 **Change.** The method of Eisel and Lemire: the coefficient times a power of ten rounded to 128 bits, from a table, with four
 products of `UInt64`; if the result is too near to a boundary, today's way.
 
-**Gain.** About 250 → 30 ns: canada typed 59 → 130 to 180 MB/s. The same table would make F1 several times as fast again, by the
+**Gain.** About 250 → 30 ns: canada typed 65 → 130 to 180 MB/s. The same table would make F1 several times as fast again, by the
 methods known as Ryū and Schubfach. **Proof.** Large: bounds for the table (some 600 entries, by evaluation), and that the cut
 product decides. **Could get worse:** the table, 10 KB. Intricate, but the gain is large and other libraries live from it.
 **Measure:** `read-typed` canada, decimals_17. **Depends on:** nothing; the lemma about the interval of F1 would help.
@@ -342,26 +243,24 @@ Risk: none. Measure: `read` on the number files. Later, with P1.
 ### O1. Objects with the names of the one before
 
 For records `buildFrom` looks up each name in the cache, pushes it into a new array, and compares that array with the last one.
-With the number of children known from M3, the names of the last object of this size can be compared with the text first; if all
-agree, no array is made. Gain: about 15 ns a member, 10 to 15 % on records, and one allocation for each object. Proof: medium, in
-`Build.lean`. Risk: objects of equal size with different names pay for a comparison that mostly fails at the first name. Depends
-on M3.
+Once the number of children is known (from a count as in M3), the names of the last object of this size can be compared with the text
+first; if all agree, no array is made. Gain: about 15 ns a member, 10 to 15 % on records, and one allocation for each object.
+Proof: medium, in `Build.lean`. Risk: the count made small containers slower in M3; objects of equal size with different names pay
+for a comparison that mostly fails at the first name.
 
-### O2. Fields in order when typed objects are read
+### D1. Deriving for types with many fields
 
-`Doc.Node.place` (`Fields.lean:23`) compares each name with the names of the fields from the first on. This is 19 % of the
-instructions for reading records. Almost always the members come in the order of the fields: start after the field found last, and
-go around once. Gain: one comparison a member instead of half the number of fields, 10 to 15 % on records, more with many fields.
-Proof: small to medium; the names of the fields are distinct, so the place does not depend on where the search begins. Risk: none
-for members in another order, the number of comparisons is the same on average. Measure: `read-typed` records.
+Found in the review of #34, and older than it: `deriving` takes 1.2 s for 50 fields, 5.3 s for 100, and did not finish for 300. This
+is quadratic or worse, and nobody has looked for the cause yet. Generated types of some size occur, so the cause should be found before
+a release. Proof: none, as only the generation changes. Measure: the time to compile types with 10 to 300 fields.
 
 ### T1. Typed data from a tree
 
 `fromJson?` (`FromTree.lean:21`) writes the tree as a string, copies it into bytes, indexes these and reads. For natural numbers
-the string (up to 2 B/B), bytes (1) and index (2.3 and reserve) are the peak. After M1 and I1 it falls to about 4, and the time
-with W1. Writing the index together with the text would save the indexing, about a third of the time, but the document then needs
+the string (up to 2 B/B), bytes (1) and index (2.3 and reserve) are the peak. I1 would lower it. The writing is already
+faster (W1). Writing the index together with the text would save the indexing, about a third of the time, but the document then needs
 the proof, inside the library, that this is the index of that text. A second reader for trees would double the class `FromJson`
-and its laws. **I would wait**, measure again after the first wave, and leave it if typed reading from trees stays rare.
+and its laws. **I would leave it** if typed reading from trees stays rare.
 
 ### L1. `foldLines`: what has arrived, in pieces?
 
@@ -382,93 +281,45 @@ common case; (b) ask for a function in Lean that returns the bytes of a line, or
 * *Canonical writing* makes a second tree with lists (`Canonical.lean:46`, 90). An array of positions sorted for each object,
   written directly, saves the tree: peak 5.1 → 2 to 3, 16.5 for tiny objects. Medium proof. If the names are sorted already,
   nothing needs sorting: one pass to see this.
-* *Line and column* (`Doc.lean:94`) with `USize` instead of `Nat`: perhaps 1.5 → 0.8 ns a byte. Small proof. With R1.
 * *Cache for small documents*: below 64 entries (1 KB) no names are shared. A program that reads many small documents could keep
   one cache for all; that is a change of the interface, so a question for later.
 
 ### Where numbers are flat in the tree
 
 `Json.num neg coeff exp` without the inner object would save 16 of 48 bytes a number, and an allocation. It changes a public type
-that users match on, and every proof about trees. After M2 only numbers above 255 gain. **Not now**; before a first release it
+that users match on, and every proof about trees. After M2 only numbers above 511 gain. **Not now**; before a first release it
 must be decided for good, as it cannot be changed later.
 
 ## Order
 
-By gain for the effort. Each line is one pull request, with measurements before and after.
+By gain for the effort; the first three are being worked on. Each line is one pull request, with measurements before and after.
 
 | | Idea | Gain | Proof | Code |
 |---|---|---|---|---|
-| **1** | F0 powers and words | `ofFloat?` 4 times; numbers written from a tree 1.8, natural numbers read 1.4 | small | `Number`, `OfFloat`, `Write` |
-| **2** | M1, M3, M2 reservation, exact arrays, constants | 12 % on twitter, citm_catalog; 1 KB documents 30 % smaller; small values 28 → 4 B/B | none to small | 40 lines |
-| **3** | R1 for `parseError` | rejection up to 8 times; peak 7.5 → 2.3 B/B | medium | `go` changes its result |
-| **4** | W1, W2, W3 the writer | 1.2 to 2 times; shared trees 1.6 → about 5 | small to medium | `writeFrom`, `pushNumber` |
-| 5 | F1 the interval, if it is still needed | 1.2 to 1.6 times for `ofFloat?` | medium | one function |
-| 6 | I1 half the index: prototype, then decide | half the memory of documents, 10 % time | large | one format, public |
-| 7 | R1 for `Reader` | texts in pieces about 5 times | medium | |
-| 8 | L1 (a), (b) | 6 times for files | none | 10 lines |
-| 9 | O2 fields in order | 10 to 15 % of typed records | small to medium | 10 lines |
-| 10 | N1 repeated names | 3 times, rare | small to medium | |
-| 11 | S1, S2 strings | 1.1 to 2 times | medium | |
-| 12 | P1, P2 floats and numbers read | typed floats 2 to 3 times | large; medium | a table |
-| 13 | O1, canonical, maps, T1 | 10 % each, or rare | medium | |
+| **1** | L1 (a) files with a document in each line, (b) | 6 times for files | none | 10 lines |
+| **2** | D1 deriving for many fields: find the cause | types with more than 100 fields can be compiled | none | not known |
+| **3** | I1 half the index, with proofs | half the memory of documents, 11 % time | large | one format, interface unchanged |
+| 4 | R1 for `Reader` | texts in pieces about 5 times | medium | |
+| 5 | P1 floats read | typed floats 2 to 3 times | large | a table |
+| 6 | N1 repeated names | 3 times, rare | small to medium | |
+| 7 | S2, then S1 strings | at most 14 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
+| 8 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
+| 9 | canonical writing, maps | memory at the peak, rare | medium; small | |
+| 10 | O1, T1 | 10 %, or rare; O1 has the risk seen in M3 | medium | |
 
-After number 4 the library is measured again, and the rest of this list is judged anew: costs will have moved. If I1 is wanted at
-all, it should come before S1, S2, O1 and T1, which read the index.
+I1 comes before `Reader`, S1, S2, O1 and T1, since they read the index and would be proved twice. After number 4 the
+question is whether users need more speed at all; everything below is small, rare or expensive.
 
 ## Ready for quick versions
 
 A quick version is a file beside the library, without proofs, that imports it, with a program that compares its results with the
 present ones on all test files and random input. Only then is it timed.
 
-**F0.** `pow10 k := if h : k < powersOfTen.size then powersOfTen[k] else 10^k`, and the functions of the table above with it.
-Check in the generated C which `lean_nat_pow` and `lean_nat_log2` are left on the usual paths.
-
-**F1.** For `x = m · 2^e`, with `a`, `b` and the exponent as in `leading`, where `m` is replaced by `4 · m` and `b` by `4 · b`, so
-that nothing below is a fraction, and `b` is multiplied by 10 if `a / b` would have 19 digits:
-
-```
-h        := a / (2m), exactly: half the distance to the next float, over the same b
-h'       := h, but h / 2 if m = 2^52 and e > -1074
-q, lo, hi := a / b, (a - h') / b, (a + h) / b, each with its remainder
-ok j     := a multiple of 10^j lies in the interval from (a - h') / b to (a + h) / b; the ends count only if m is even
-j        := count up from 0 to at most 17 while ok (j + 1); a multiple of 10^(j+1) is one of 10^j, so this finds the largest
-answer   := the multiple of 10^j next to x by the rule in `ofDigits?`, or the one on the other side of x if it is outside the interval
-```
-
-I checked this method, written in Python with exact integers, against Python's own shortest digits: 200,000 random bit patterns,
-all powers of 2 with both neighbours, 50,000 short decimals and 23,000 subnormal numbers gave the same number each time. The
-review found no difference on 1.1 million floats. A guess of the number of digits with a check by `ofDigits?`, which the first
-version of this plan had as a step before, is dropped: F0 gains more.
-
-**R1.**
-
-```
-inductive Outcome | complete (t : Array Nat) | stopped (m : Mode) (i : USize) (t : Array Nat) (st : Stack)
-go …            -- as now; every `none` becomes `.stopped m i t st` with the arguments of this call;
-                -- lines 141 and 149: test `k < a.usize` before `push`
-index a         := the index of `.complete`, else `none`           -- so `Doc.valid` keeps its form
-parseFrom       -- on `.stopped`: run a i ⟨control of m, t, st⟩, and the position as now; the control is
-                -- `valueOrClose` or `nameOrClose` if the innermost array or object has no entries yet
-runFast         -- as `run`, but in the control `.string _ _ .plain` first go to `plainEnd a i`
-```
-
-Variants: (a) as above; (b) on failure drop the index and run with an empty one, which needs the lemma that an error does not
-depend on the index, and saves memory. For `Reader`: a flag `more`; a number that ends at the end of the bytes is `.stopped` if
-`more`, and so is a complete value. After the machine has finished the cut token, `go` takes over as soon as the control is
+**R1 for `Reader`.** First only `runFrom` in `runPiece`. Then `go` with a flag `more`: a number that ends at the end of the bytes stops
+it if `more`, and so does a complete value. After the machine has finished the cut token, `go` takes over as soon as the control is
 `value`, `name` or `after`.
 
-**M1.** `reserved` takes the bytes: below 64 KB `5 * n / 16 + 2`; otherwise `c * n / 4096 * 5 / 2 + 64`, where `c` is the number
-of `,` `:` `[` `{` in four samples of 1 KB (two numbers an entry, times 1.25), at most `n + 2`. `tight n t` copies if the size is
-less than half of what was reserved. Variants: only another condition in `tight`; one sample of 4 KB at the beginning.
-
-**M2 and M3.** In `scalar`: `if k = kTrue then jsonTrue …`; for a number of 1 to 3 digits without other characters
-`smallNumbers[value]`. In `buildFrom`, at a container: `let n := children d.index (q + 2) stop'`, then `Array.emptyWithCapacity n`
-for `values` and, in an object, for `names`. `children` goes with `after`. Variants: count only if the container has more than 8
-entries; take half the number of its entries, without counting, if that is small.
-
-**W1 to W3.** `pushNat out n` for `n < 2^63` by recursion on `UInt64`; the version with the point takes the number of digits after
-it and pushes `.` when that many remain. Variants: one digit or two at a time. In `writeFrom`: `names[i]` in place of `getD`;
-`sp.none` tested before `first`, `next`, `last`. Check in the generated C that no `lean_inc` of the name is left.
+**L1 (a).** `IO.FS.Handle.read` in blocks of 64 KB, given to `LineReader`.
 
 ## Verified assembly, later
 
@@ -504,17 +355,12 @@ of this; it changes what is around these loops, not the loops.
 
 ## Doubts
 
-1. *The estimates.* They count allocations and GMP operations at assumed prices. I am surest of F0 and R1 (the costs removed are
-   large and counted) and of the cause in M1 (the counts fit on every file); least of M3, W2 and O1, where a gain of 10 % can be
-   eaten by one more test.
-2. *F1.* After F0 the gain is 1.2 to 1.6 times in one function, for 300 to 500 lines of proof. Probably not worth it before W1 and
-   P1 have been measured.
-3. *I1.* It is the only large gain for documents in memory, and the only idea that touches many proofs. A prototype of `go` and
-   the accessors, without proofs, shows the gain cheaply; the decision should follow from it, and be taken before `Reader`,
-   strings and the later items.
+1. *The estimates.* They count allocations and GMP operations at assumed prices. Those that removed large counted costs held (F0, R1,
+   W1 to W3); those that traded one small cost for another did not (M1, M3), or gave less (O2). Of what is left, O1, S2 and P2 are of
+   the second kind.
+2. *The gain of O2 and S2 on real records* is small since allocation is the largest part. How many objects the typed reader
+   allocates for a record, and whether all are needed, has not been studied.
+3. *I1.* It is the only large gain for documents in memory, and the only idea that touches many proofs: 700 to 1,000 lines are
+   expected. Why nested arrays became slower in the trial is not known yet.
 4. *P1* is the most intricate idea here. It stays only if typed reading of floats matters to users; the gain is limited to data
    like canada.
-5. *M2*: whether a table of 256 numbers pays in real data depends on identifiers and counts, which are often larger. The quick
-   version should also try 1,024.
-6. *Several threads (W3)*: that the shared counters are the cause is deduced from the code and from the processor time; no
-   experiment has separated it from the memory traffic. The quick version is that experiment.
