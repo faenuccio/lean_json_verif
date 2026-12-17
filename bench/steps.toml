@@ -41,3 +41,94 @@ directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
 modes = ["tree", "document"]
+
+# The performance stage: the library after each improvement that changes the speed or the memory.
+# Powers of ten from a table, numbers without large integers (#32).
+[[step]]
+commit = "9aa4b08"
+name = "powers"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+# Less memory for small values and for lines (#33).
+[[step]]
+commit = "92ca5be"
+name = "small-values"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+# A text with an error is read once (#35).
+[[step]]
+commit = "3e9ac6a"
+name = "errors"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+# The writer (#34).
+[[step]]
+commit = "bca59ba"
+name = "writer"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+# Fields in order in typed records (#37).
+[[step]]
+commit = "cf5224e"
+name = "fields"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+# The index of half the size (#39).
+[[step]]
+commit = "9d112f6"
+name = "half-index"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+# Texts in pieces (#43).
+[[step]]
+commit = "8753321"
+name = "pieces"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+# Floats with one product of words (#45).
+[[step]]
+commit = "841a57e"
+name = "floats"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+# Repeated names (#46), and no second check of ASCII strings (#47).
+[[step]]
+commit = "fafd05a"
+name = "ascii"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+# Strings many bytes at a time, read and written (#48, #50, #51); long integers (#49).
+[[step]]
+commit = "b22bebe"
+name = "strings"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]

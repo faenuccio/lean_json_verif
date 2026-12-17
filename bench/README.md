@@ -65,13 +65,14 @@ input that isolates it.
 
 | Group | Points |
 |---|---|
-| scanning | `strings_plain`, `strings_escapes`, `strings_unicode_escapes`, `strings_non_ascii`, `whitespace` |
+| scanning | `strings_plain`, `strings_escapes`, `strings_unicode_escapes`, `strings_non_ascii`, `texts_lines`, `texts_french`, `texts_short`, `whitespace` |
 | structure | `small_containers`, `array_flat`, `object_flat` (100 000 names), `records` (the same names again and again), `nested_100` |
 | numbers | `integers`, `decimals_17`, `exponents`, `integers_20_to_40` (digits), `decimals_1000` (digits) |
 | size | `documents_100k`, `documents_1M` (documents of 100 bytes, one call each); `size_1KB` to `size_1GB` of the same data |
 | whole | `twitter`, `citm_catalog`, `canada`, `twitterescaped`, `gsoc-2018`, `poet`, `lottie`, `github_events` |
 
-The generated inputs are about 2 MB each, made with a fixed seed. The files of the last group come from
+The generated inputs are about 2 MB each, made with a fixed seed. The three `texts_*` are there because the other points have hardly any strings with line breaks, accents or a length of
+20 to 60 bytes: twice a change looked good on all of them and made ordinary text slower. The files of the last group come from
 [nativejson-benchmark](https://github.com/miloyip/nativejson-benchmark) and
 [yyjson_benchmark](https://github.com/ibireme/yyjson_benchmark). A rough run leaves some points out;
 `size_1GB` is generated when it is needed and deleted afterwards.
