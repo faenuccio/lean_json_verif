@@ -141,7 +141,8 @@ as numbers here, and read from a number or from the string of its digits:
 The string has to be what `toString` gives: no sign, space, exponent or zero in front. This belongs to the conversion from a JSON value to
 these two types only. In a document or a tree `"123"` is a string and `123` a number, `nat?` and `num?` take no strings, and
 the other integer types are read from numbers only. If JavaScript is to read what you write, give the structure a field of type `String` and
-fill it with `toString n`, or make a type of your own with an instance of `ToJson` that writes a string.
+fill it with `toString n`, or make a type of your own: with an instance of `ToJson` that writes a string, and one of `FromJson` that
+reads a `UInt64` (a derived one would expect an object).
 
 **The stack.** The derived readers and writers of a recursive type are recursive functions, so very deep data overflow the
 stack. Set `maxDepth` for texts from others (see below); `some 1000` is safe, since with the usual stack of 8 MiB types of up to
