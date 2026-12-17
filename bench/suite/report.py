@@ -169,7 +169,8 @@ def speed_tables(summary, records):
             row[1:1] = [three(value) if value else "" for value in faster]
         compared = [f"{name.removeprefix('ours:')} : {base_name}" for name in later]
         header = [f"`{task}`", *compared, f"{last} : core", *(f"{name} : {last}" for name in ways.values())]
-        yield table(header, rows) + "\n"
+        if any(any(row[1:]) for row in rows):
+            yield table(header, rows) + "\n"
 
 
 def first_call_table(summary):

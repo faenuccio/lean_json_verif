@@ -1,6 +1,6 @@
-# JSON benchmarks
+# Benchmarks
 
-Measures our library, at any commit of this repository, beside Lean core's `Lean.Json` and the
+How fast our library for JSON (JavaScript Object Notation) is, and how much memory it needs. The suite measures it, at any commit of this repository, beside Lean core's `Lean.Json` and the
 libraries most used elsewhere: simdjson, yyjson, RapidJSON and nlohmann/json (C and C++), serde_json
 (Rust) and Python's `json`. No Lean package of the repository depends on this directory.
 
@@ -9,7 +9,9 @@ libraries most used elsewhere: simdjson, yyjson, RapidJSON and nlohmann/json (C 
 ```sh
 bench/bench.py fetch       # download the pinned libraries and data files
 bench/bench.py build       # build all drivers, and our library at each step of steps.toml
-bench/bench.py run         # a rough run of the main points, about 35 minutes
+bench/bench.py run         # a rough run of the main points on one core, about 35 minutes
+bench/bench.py memory --name my-memory      # the memory of every operation, about 5 minutes
+bench/bench.py cores --name my-cores        # 1, 2, 4 and 8 cores, about 10 minutes
 bench/bench.py report bench/results/NAME    # write the report again, and draw the charts
 ```
 
@@ -29,6 +31,15 @@ Needed: Linux, Python 3.11 or later, gcc and g++ with C++20, cargo 1.88 or later
 and rsync. Everything downloaded, built or generated is in `cache/`, which git ignores and which may be
 deleted; it takes about 1 GB.
 
+**Limit the memory of the whole suite.** Some inputs are there to show how a library fails, and a machine that runs out of memory stops other
+programs. With systemd, this puts everything into a group that may use 6 GB (gigabytes), which is enough for all the commands above:
+
+```sh
+systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=1G bench/bench.py run
+```
+
+Beyond the limit the system stops a process of the group (exit code 137). Beside this, the suite gives each measured process a limit of its own.
+
 ## Steps of our library
 
 [`steps.toml`](steps.toml) lists the states of our library that are measured, each with a commit and a name.
@@ -37,10 +48,14 @@ small adapter from `drivers/lean/`. So at the end every step can be measured aga
 under the same conditions. To add a step, add an entry; with `commit = "."` the files are taken as
 they are now, for trying out a change before it is committed. A step includes the effect of the Lean
 version that it uses. A library that can be used in several ways has a step with `modes`, and each mode is measured
-as a library of its own: `ours:new-tree` and `ours:new-document`.
+as a library of its own: `ours:new-tree` reads into a tree (`Json`), and `ours:new-document` into an indexed text (`Doc`), whose values are computed
+when they are asked for; the latter also stands for reading and writing typed data.
 
-When the interface of the library changes, add a directory in `drivers/lean/` with three files:
-`adapter.toml` (where in the repository the library is), `lakefile.toml`, and `Adapter.lean`, which
+A step also says in which directory of the repository the library was at that commit, and the name of its Lean package. So commits from before and after a
+renaming can be measured with the same adapter: `build` writes the file `Measured.lean`, which imports the library under the name of the step, and
+the adapter imports that.
+
+When the interface of the library changes, add a directory in `drivers/lean/` with a file `Adapter.lean`, which imports `Harness` and `Measured` and
 defines the `Library` described in `drivers/lean/Harness.lean`. The steps before keep the old adapter.
 
 ## What is measured
@@ -65,6 +80,9 @@ On each point, the tasks that make sense: `validate`, `read` (into a generic tre
 then use every value), `read-typed`, `lookup` (one string, from the text), `write`, `write-indented`,
 `write-typed`, and `update` (read, replace one string, write). A library without a function for a task has an empty place in the tables.
 
+Three tasks are about *JSON Lines*, files with one document on each line, and only for our library: `line-reader`, `fold-lines` and `fold-lines-blocks`. They open
+the file, read it to its end, and free every document at once. The points are `documents_100k` (100 bytes on each line) and `lines_1KB`.
+
 *Adversarial inputs* are a separate part: numbers with up to a million digits, enormous exponents, deep
 nesting, repeated names, names that collide in Lean's hash function, and texts that are rejected. For every kind of text there
 is one that lacks its last byte (`cut_*`) and one whose last byte is wrong (`wrong_*`), as the search for the reason of an error may
@@ -81,8 +99,7 @@ prepares, makes one call, and then takes several samples, each a batch of calls 
 processes. A process may use 4 GB of memory (address space; `--memory-gb` changes it) and a limited time, so a crash or an endless
 computation harms nothing and is recorded as a result. The results are written
 after every point. A few libraries reach the limit of memory on purpose: 100 000 arrays in each other, written with indentation, are
-many gigabytes of spaces. `size_1GB` needs a higher limit for most libraries. To keep the rest of the machine safe, the suite may
-run in a group with a limit of its own, as with `systemd-run --user --scope -p MemoryMax=6G bench/bench.py run`.
+many gigabytes of spaces. `size_1GB` needs a higher limit for most libraries. To keep the rest of the machine safe, limit the whole suite too, see [Use](#use).
 The stack is 8 MiB, as usual on Linux; a Lean program
 has 1 GiB by default, and has it here too, except for the adversarial inputs and the table of features, where
 all have 8 MiB.
@@ -96,7 +113,7 @@ floating-point number for most libraries, which also holds for those that keep n
 
 **The same input.** Every library gets the same bytes and starts from them: where a library wants a
 decoded string, as ours and Lean core do today, decoding is inside the measured time. Reading includes freeing what was
-read. Written text is UTF-8 in memory. The throughput is always the size of the *input* divided by the time, also
+read. Written text is in memory in UTF-8 (Unicode Transformation Format, 8 bits), the usual form of text as bytes. The throughput is always the size of the *input* divided by the time, also
 for writing, since the libraries write texts of different lengths; the report has a table of these.
 
 **Not the same work.** Most libraries round decimals to 64 bits, some keep numbers as text without converting them, and ours
@@ -154,22 +171,6 @@ A process of less than about 50 ms, as for small adversarial inputs, is too shor
 which a process stayed disturbed, that was interrupted, or during which the settings of the machine changed is **not complete**, and its
 report begins with that. A process takes a fraction of a second, so it, and not the single sample, is what is discarded.
 
-**Memory.** `bench.py memory --name NAME` does every operation of every library once, each in a process of its own, and gives its peak and
-what the result keeps, as multiples of the size of the text. The operating system counts the resident memory, after the same operation on a small text,
-so that the program itself is there already; what is kept is read after all free memory was given back. Pages of 2 MB are turned off for the process, since with
-them small results seem to need up to twice as much. Beside it stand the bytes of all blocks in use, from the allocators themselves
-(mimalloc in Lean, the C library elsewhere). An array of 600,000 small numbers, which takes exactly 4.80 MB, shows as 4.97 MB: the resident figures are precise
-to about 4 % for texts of some megabytes. The peak includes memory that was freed but not yet given back. It needs no quiet machine.
-
-**Several cores.** `bench.py cores --name NAME` runs 1, 2, 4 and 8 threads in one process, each on a performance core of its own: each with its own texts
-and trees, all on the same one, and one large file with a document on each line shared out among them. It gives the wall time, the processor time and the
-frequency, which falls as more cores work. "Unlimited cores" is the best of these counts, not an extrapolation.
-
-None of the libraries reads a single document with several cores by itself, going by their documentation (checked 2026-12-16): yyjson says only that
-documents that are not changed may be shared by threads; those of serde_json and of Python's `json` do not mention threads. simdjson uses a second thread, at most, for
-a stream of documents (`parse_many`): it prepares the next batch while the first thread builds the trees. The suite does not measure `parse_many`; with `lines`
-every library parses each document by itself.
-
 **A run in blocks.** To leave the machine to others in between, measure different points under different names, and join them with `bench.py merge`.
 
 **Cycles and instructions** vary far less than time. They need access to the processor's counters, which
@@ -177,7 +178,7 @@ Debian refuses by default (`perf_event_paranoid` is 3; 2 is enough). Where it is
 that makes 2N calls in one sample with one that makes N, and divides the difference by N. Otherwise these
 tables are left out.
 
-### A final run
+### A final run on one core
 
 For publication. The two scripts change settings of the machine, so they need root access; the suite
 itself never asks for it.
@@ -198,25 +199,74 @@ in comparison, and code limited by memory gains against code limited by computat
 every report states the frequency, and a second run with `--final --turbo`, in which throttled processes are
 marked and repeated in the same way, may be shown beside the first.
 
+## Memory
+
+```sh
+systemd-run --user --scope -p MemoryMax=6G bench/bench.py memory --name my-memory
+```
+
+writes `results/my-memory/memory.md`. It takes about 5 minutes, needs no quiet machine, and runs three processes at a time (`--parallel`).
+
+**What is done.** Every operation of every library is done once, in a process of its own, on texts of 1, 4 and 16 MB (megabytes) with one kind of content each:
+integers, long decimals, short and long strings, small objects, records, one large object, deep nesting. Before, the same is done on a small text, so that the program
+itself is in memory already. The memory before the operation is subtracted, with the text that is read or the tree that is written.
+
+**What the numbers mean.** Each cell has three, in bytes for each byte of text, so that 8 means: a text of 10 MB needs 80 MB.
+
+| | |
+|---|---|
+| peak | the most memory that the process had during the operation. A machine must have at least this much left |
+| kept | what the result takes as long as it is used, after everything else was given back |
+| allocated | what the library has asked for, as its allocator counts it (an allocator is the part of a language that hands out memory). Space that was asked for and never touched counts here, and costs nothing |
+
+A document of our library (`ours:new-document`) refers to its text, so for what it keeps add 1. yyjson, simdjson and serde_json copy what they need of the text.
+For many small texts the last table gives absolute figures.
+
+**How precise.** The system counts in pages of 4 kB (kilobytes). An array that takes exactly 4.80 MB is shown as 4.97 MB, so differences below 5 % mean nothing. Linux can use
+pages of 2 MB as well; the suite turns this off, as small results would seem to need up to twice as much. Programs outside the suite may therefore need a little more.
+
+The tables of `bench.py run` have a column of memory as well; it is coarser, and only for `read`.
+
+## Several cores
+
+```sh
+systemd-run --user --scope -p MemoryMax=6G bench/bench.py cores --name my-cores
+```
+
+writes `results/my-cores/cores.md`. It takes about 10 minutes, and the machine must have nothing else to do. To divide it, give `--ways own`, then `--add --ways shared lines`.
+
+**What is done.** One process runs 1, 2, 4 and 8 threads, each on a fast core of its own, in three ways:
+
+| | |
+|---|---|
+| own | each thread reads its own copy of the text, or uses and writes its own tree. This is the best case: the threads share only the processor and its memory |
+| shared | all threads read the same text, or use or write the same tree. Lean counts how often each object is referred to. If several threads can see an object, each change of this count has to be agreed on between the cores, which takes time |
+| lines | one large file with a document on each line, divided among the threads |
+
+**What the numbers mean.** The first is the speed with one core, in MB of text each second. Then come the factors with 2, 4 and 8 cores: the best possible are about 2, 4 and 7.5, as the
+processor lowers its frequency when more cores work (the last table shows it). In brackets is the processor time for each byte with 8 cores, compared with one: 1.07 is usual, and
+much more means that the threads hinder each other. "Unlimited cores" is the best of the numbers of cores that were measured, not a calculation.
+
+**One document on several cores.** According to their documentation (checked on 2026-12-16), yyjson, serde_json and Python's `json` do not read a single document with several cores:
+yyjson says only that threads may share a document that is not changed, and the other two do not mention threads. simdjson uses at most one thread more, for a stream of
+many documents (`parse_many`), which the suite does not measure. Our library does not do it either.
+
 ## Results so far
 
 * [`results/rough-2026-12-16-full`](results/rough-2026-12-16-full/report.md): a **rough** run of the main points, for orientation only. Other
   programs were running. Every fifth process stayed disturbed although it was measured twice; 91 of 2208 results have no undisturbed round and
   are marked `!`, most of them in `records` (`read-use`) and `strings_unicode_escapes` (`read`). It ran in a group with a limit of 6 GB.
   Against an earlier, unfinished run of the same programs outside of such a group, the median difference is 0.1 %, so the group does not disturb.
-* [`results/rough-2026-12-16-new`](results/rough-2026-12-16-new/report.md): a **rough** run of the prototype of the new library (commit 2047261), as
-  tree and as document, against `baseline`, Lean core, yyjson, simdjson and python-exact. Every result has an undisturbed round. Differences below
-  about 7 % mean nothing.
-* [`results/rough-2026-12-16-new-2`](results/rough-2026-12-16-new-2/report.md): the same for commit 8d61af6, only `write`, `write-typed` and the
-  adversarial inputs, now with late errors and refusals by options. 270 of 1953 processes stayed disturbed (marked `!`).
-* [`results/reference-2026-12-17`](results/reference-2026-12-17/report.md): a run on one core of a machine with no other work, with turbo on: the prototype of the new library
-  (commit 64c42d4) against `baseline`, Lean core, yyjson, simdjson, serde_json and python-exact. None of 3825 processes was disturbed. This is the
+* [`results/reference-2026-12-17`](results/reference-2026-12-17/report.md): the new library (step `new`) against `baseline`, Lean core, yyjson, simdjson,
+  serde_json and python-exact, on one core. The machine had no other work, and none of 3825 processes was disturbed, but the processor was free to raise its frequency (turbo), so the run is called rough. This is the
   reference for work on performance, until the final run with a fixed frequency.
-* [`results/memory-2026-12-17`](results/memory-2026-12-17/memory.md): the memory of every operation, for the same commit.
-* [`results/cores-2026-12-16`](results/cores-2026-12-16/cores.md): 1, 2, 4 and 8 cores, for commit f3e78d5. None of 1288 processes was disturbed.
+* [`results/json-lines-2026-12-17`](results/json-lines-2026-12-17/report.md): reading JSON Lines from a file, with the new library. `Doc.foldLines` reads byte by byte by default,
+  so that each line is handed on at once; with `blocks := true` it is 6 to 8 times as fast, and as fast as `LineReader`.
+* [`results/memory-2026-12-17`](results/memory-2026-12-17/memory.md): the memory of every operation.
+* [`results/cores-2026-12-17`](results/cores-2026-12-17/cores.md): 1, 2, 4 and 8 cores. None of 1288 processes was disturbed.
 * [`results/features.md`](results/features.md): what each library does not do.
 
-What the run shows, for the step `baseline` and `read-use`:
+What the first of these runs shows, for the step `baseline` and `read-use`:
 
 * Our library is as fast as Lean core: between 0.97 and 1.08 times, and 1.20 times on `object_flat`.
 * Where the input has decimals that a 64-bit number does not hold, the fastest library that keeps them exactly is at most 1.5 times as fast as ours; the fastest that
