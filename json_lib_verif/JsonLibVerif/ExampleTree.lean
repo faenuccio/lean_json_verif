@@ -25,6 +25,14 @@ def text (j : Option Json) : String := j.elim "none" (·.write)
 #guard_msgs in #check json% {a : 3}
 /-- error: expected a JSON value; a Lean term is put in parentheses -/
 #guard_msgs in example : Json := json% [nul]
+-- the words and the names mean the same in a macro, whatever is in scope
+local macro "words" : term => `(json% {a : null, null : [true, false]})
+#guard (let null := 1; let true := 2; (words, null + true).1).write = "{\"a\":null,\"null\":[true,false]}"
+#guard (let null := 1; let false := 2; (json% [null, false, (null + false)] : Json)).write = "[null,false,3]"
+/-- error: syntax of the `json%` of Lean core cannot stand in that of JsonLib -/
+#guard_msgs in example : Json := json% $sample:json
+/-- error: syntax of the `json%` of Lean core cannot stand in that of JsonLib -/
+#guard_msgs in example : Json := json% [$sample:json]
 /-- error: this name has to be put in quotation marks -/
 #guard_msgs in example : Json := json% {«a-b» : 1}
 /-- error: expected a name; a Lean term is put in parentheses -/
