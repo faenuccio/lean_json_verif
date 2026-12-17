@@ -55,6 +55,34 @@ def texts : List (String × (Nat → String)) := [
   ("long string with escapes", fun n => "\"" ++ String.join (List.replicate n "ab\\n\\ud83d\\ude00") ++ "\""),
   ("lines", fun n => "[1" ++ String.join (List.replicate n "\n ,\r\n 1") ++ "]")]
 
+/-- `String.hash` goes on with the same value after either part of a pair. -/
+def sameHashPairs : List (String × String) := [
+  (":@k40([]'^Et_;.)", "A@z<rhUiz ;pInj9"), ("4xvD^E*j,jX.w(@3", ")|F~'9(7$-]S5eCn"),
+  ("t#BMGl/GHW#D.XF&", "8Ge_TTMizDl35y+["), ("[Og2De;q ]^<5Jv2", "WDyb&^.p,syiV@Bu"),
+  (",wYW&s~0etJr$tQ,", "dpuT#t6flw|Ne>-W"), ("i]Bt:81Xnf5=9jYw", "aLz/G7zV,Dhz3.Xp"),
+  ("ma'.G9^@/C0(hWf+", "RWbSAS%$$WTYiQp~"), ("Lv[My&w:Z+TCN56J", "-8sEhH-~yJAw#M[R"),
+  ("of4xWcL|yT@Mne^i", "kd/3aUB'@Hb(n M8"), ("h8>mcT-8;z;D8)G=", "g>9)l6wVxbk:x;KY"),
+  ("JGBu!lbjGQ!H#E|Q", "V+1Xa^/_;$t(=Ff,"), ("w&rLHR2i<suL0bi#", "h9iN:Fnw&2CmN!?D"),
+  ("d[rgg@Y7Z)pd>9X8", "TGwd|]ZI|VK!:LzN"), ("9zpiGs?:/XE)J(Pt", "3C84s4qvB,Y~,EXm"),
+  ("ZkmJ2]X!5^2#Ir 7", "se^<*(.MHeK:(RBV"), ("fOPGmQle+]zxY:YP", "8kQJU!1MG8hk)yd.")]
+
+/-- Different names for different `i < 65536`, all with the same hash value. -/
+def sameHash (i : Nat) : String :=
+  String.join (sameHashPairs.zipIdx.map fun ((a, b), k) => if i.testBit k then b else a)
+
+#guard sameHash 0 != sameHash 40961 && hash (sameHash 0) == hash (sameHash 40961) && hash (sameHash 0) == hash (sameHash 65535)
+
+/-- Objects with repeated names, and with names chosen to have the same hash value. The smaller number is for long names. -/
+def objects : List (String × Nat × (Nat → String)) :=
+  let object (names : List String) : String := "{" ++ ",".intercalate (names.map fun s => s!"\"{s}\":1") ++ "}"
+  [("names twice", 10000, fun n => object ((List.range n ++ List.range n).map toString)),
+   ("each name twice in a row", 10000, fun n => object ((List.range (2 * n)).map fun i => toString (i / 2))),
+   ("same hash", 1000, fun n => object ((List.range n).map sameHash)),
+   ("same hash, first again", 1000, fun n => object ((List.range n ++ [0]).map sameHash)),
+   ("same hash, names twice", 1000, fun n => object ((List.range n ++ List.range n).map sameHash)),
+   ("names twice, then two with the same hash", 10000, fun n =>
+     object ((List.range n ++ List.range n).map toString ++ [sameHash 0, sameHash 1]))]
+
 /-- How a text is spoiled, always at its end: all of it has been read when the error is found. -/
 def faults : List (String × (String → ByteArray)) := [
   ("without its last byte", fun s => s.toUTF8.extract 0 (s.utf8ByteSize - 1)),
@@ -95,6 +123,10 @@ def parsing : List Case := texts.flatMap fun (t, text) =>
     case s!"Doc.parse, {o}: {t}" (fun n => (text n).toUTF8) (docSize options),
     case s!"Json.parse, {o}: {t}" (fun n => (text n).toUTF8) (treeSize options)]) ++
   faults.map fun (f, spoil) => case s!"Doc.parse: {t}, {f}" (fun n => spoil (text n)) (docSize {})
+
+/-- Trees of objects with repeated names. (Names that occur once, and one that occurs again at the end, are among the texts.) -/
+def repeated : List Case := objects.flatMap fun (t, size, text) =>
+  optionSets.map fun (o, options) => { case s!"Json.parse, {o}: {t}" (fun n => (text n).toUTF8) (treeSize options) with size }
 
 def runIO (act : IO Nat) : Nat := match unsafe unsafeEIO act with
   | .ok n => n | .error _ => 0
@@ -405,7 +437,7 @@ def others : List Case :=
    canonical "numbers of 50 digits" fun n => array n fun _ => "9007199254740992" ++ "".pushn '0' 34,
    case "long number" (fun n => "0." ++ "".pushn '7' n ++ "e5") fun s => (treeOf s).write.utf8ByteSize]
 
-def cases : List Case := parsing ++ trees ++ documents ++ pieces ++ streams ++ lineCases ++ others
+def cases : List Case := parsing ++ repeated ++ trees ++ documents ++ pieces ++ streams ++ lineCases ++ others
 
 /-! ## Measuring -/
 
