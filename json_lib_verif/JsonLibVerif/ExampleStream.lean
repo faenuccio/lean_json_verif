@@ -39,6 +39,57 @@ def samples : List ByteArray := [
 #guard samples.all (agrees · { skipBom := true })
 #guard samples.all (agrees · { repeatedNames := .reject, loneSurrogates := .reject, limits := { maxDepth := some 2 } })
 
+/-! ### Tokens that are cut -/
+
+/-- Every kind of token, cut at every place by `agrees`. -/
+def tokens : List ByteArray := [
+  "[-0.5e+10 , 12E-3,-0,0.25,100]".toUTF8, "-12.50e+07".toUTF8, "[10\t]".toUTF8, "{\"a\\u00e9\\n\" : \"\\\\\\\"\"}".toUTF8,
+  "[ null , true,false ]".toUTF8, "{ \"k\" :{ } ,\"é€😀\": [ ] }".toUTF8, "[[1,[2]],{\"a\":[{}]}]".toUTF8]
+
+/-- The text, and the texts that come from it by putting a byte of `by_` in the place of one of its bytes. -/
+def spoiled (a : ByteArray) (by_ : List UInt8) : List ByteArray :=
+  a :: (List.range a.size).flatMap fun i => by_.map (a.set! i)
+
+/-- How many of the pieces are accepted: by `Reader`, by `pass` (which `Reader` does not use for short pieces), and by the machine that
+reads byte by byte and keeps its index. -/
+def accepted (ps : List ByteArray) : Nat × Nat × Nat := Id.run do
+  let mut r := Reader.start
+  let mut fast := 0
+  for p in ps do
+    match r.feed p with
+    | .ok r' => r := r'; fast := fast + 1
+    | .error _ => break
+  let mut a := ByteArray.empty
+  let mut c : Internal.Control × Internal.Stack := (.value, .nil)
+  let mut quick := 0
+  for p in ps do
+    let i := a.size.toUSize
+    a := a ++ p
+    match Internal.pass a i c.1 c.2 with
+    | some c' => c := c'; quick := quick + 1
+    | none => break
+  let mut s := Internal.State.init
+  let mut n := 0
+  let mut slow := 0
+  for p in ps do
+    match Internal.runPiece p n 0 s with
+    | .ok s' => s := s'; n := n + p.size; slow := slow + 1
+    | .error _ => break
+  return (fast, quick, slow)
+
+/-- In pieces of every length the text gives what it gives as a whole, and an error is found with the piece in which it stands. -/
+def agreesEarly (a : ByteArray) : Bool :=
+  let whole := outcome (Doc.parse a)
+  (List.range (a.size + 1)).all fun i =>
+    let ps := pieces (i + 1) a
+    let (fast, quick, slow) := accepted ps
+    outcome (Reader.read ps) = whole && fast = slow && quick = slow
+
+#guard (samples ++ tokens).all agreesEarly
+#guard tokens.all (agrees ·)
+-- `0`, `-`, `.`, `e`, `"`, `\`, `,`, `]`, `}`, `:`, a space, `x`, and the first byte of a longer sequence
+#guard tokens.all fun a => (spoiled a [0x30, 0x2D, 0x2E, 0x65, 0x22, 0x5C, 0x2C, 0x5D, 0x7D, 0x3A, 0x20, 0x78, 0xC3]).all agreesEarly
+
 def failure (ps : List String) (o : ReadOptions := {}) : String :=
   match Reader.read (ps.map String.toUTF8) o with
   | .ok _ => "no error"

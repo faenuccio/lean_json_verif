@@ -5,12 +5,15 @@
 text (`Reader.read_eq` in `JsonLibVerif`). It finds an error of syntax, and a text longer than `maxBytes`, with the
 piece in which it stands; the other limits and the options that refuse a text are applied at the end.
 
-The machine (`JsonLib.Internal.Machine`) runs along with the pieces, byte by byte, only to find an error early. When the text is complete,
-the fast indexer reads it once more. So this is slower than `Doc.parse`.
+Each piece is read by the fast indexer when it arrives (`JsonLib.Internal.Pieces`), only to find an error early; its index is not
+kept, since an index that grows with the text would need more memory. When the text is complete, the indexer reads it once more and
+writes the index. So this takes two to three times as long as `Doc.parse`. The machine (`JsonLib.Internal.Machine`)
+reads a piece byte by byte only if something is wrong in it, to say what it is, or if the piece has fewer than 16 bytes.
 -/
 module
 
 public import JsonLib.Doc
+public import JsonLib.Internal.Pieces
 
 @[expose] public section
 
@@ -48,7 +51,9 @@ def tooLong? (o : ReadOptions) (size : Nat) : Option Nat :=
   | some m => if m < size then some m else none
   | none => none
 
-/-- The number of bytes is taken before the piece is appended, so that the bytes are not copied each time. -/
+/-- If `pass` finds something wrong, the machine says what it is. For a few bytes the machine alone is faster.
+
+The number of bytes is taken before the piece is appended, so that the bytes are not copied each time. -/
 def feed : Reading → ByteArray → Except ParseError Reading
   | ⟨bytes, c, st, o, offset⟩, piece =>
     let n := bytes.size
@@ -56,9 +61,12 @@ def feed : Reading → ByteArray → Except ParseError Reading
     match tooLong? o all.size with
     | some m => .error ⟨position all offset m, .overLimit .bytes m⟩
     | none =>
-      match runPiece piece n 0 ⟨c, #[], st⟩ with
-      | .ok s' => .ok ⟨all, s'.control, s'.stack, o, offset⟩
-      | .error (i, k) => .error ⟨position all offset i, convertKind all i k⟩
+      match if 16 ≤ piece.size ∧ all.size < USize.size then pass all n.toUSize c st else none with
+      | some (c', st') => .ok ⟨all, c', st', o, offset⟩
+      | none =>
+        match runPiece piece n 0 ⟨c, #[], st⟩ with
+        | .ok s' => .ok ⟨all, s'.control, s'.stack, o, offset⟩
+        | .error (i, k) => .error ⟨position all offset i, convertKind all i k⟩
 
 /-- The text is complete. The fast indexer reads it once more and writes the index. -/
 def finish (r : Reading) : Except ParseError Doc := Doc.parseFrom r.bytes r.options r.offset

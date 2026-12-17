@@ -265,8 +265,9 @@ every conversion from a text or a document, `int?` and `nat?` included; for a tr
 
 `Doc.parseStream` reads one text from a stream. `Reader` takes a text in pieces, for example from a network: `start`, `feed` for
 each piece, `finish`. It gives the same as `Doc.parse` for the whole text, and reports an error of syntax as soon as the
-piece with it arrives; only the memory is not less. It is slower than `Doc.parse`: it takes one byte at a time to find an error, and
-reads the whole text once more at the end.
+piece with it arrives; only the memory is not less. It takes two to three times as long as `Doc.parse`, since it
+reads each piece when it arrives, to find an error, and the whole text once more at the end. Pieces below about 1 KB cost more, and
+below 16 bytes the text is read byte by byte, at 20 to 40 MB/s.
 
 JSON Lines, one text in each line, can be larger than memory. `Doc.foldLinesOfFile` goes through the lines of a file,
 `Doc.foldLines` through those of a stream, and `LineReader` takes them in pieces. Empty lines are skipped, and an error ends only
@@ -476,6 +477,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 | `Internal.Packed` | the index that a document keeps: one number for each value and name |
 | `Internal.Scan`, `Internal.Index` | the fast indexer |
 | `Internal.Resume` | the reason why a text is refused, from where the indexer stopped |
+| `Internal.Pieces` | one more piece of a text, read by the indexer, with the machine for the tokens that are cut |
 | `Doc` | `Doc.parse` and the accessors: values are read from text and index when they are asked for |
 | `Members` | `members?` and `for x in n` |
 | `Internal.Text`, `Internal.Digits` | strings and numbers from the text |

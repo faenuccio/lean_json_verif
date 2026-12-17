@@ -261,14 +261,23 @@ def Shape.count : Shape → Nat | .group ps => ps.size | .box i _ => i | _ => 0
 def cut (n : Nat) (a : ByteArray) : List ByteArray :=
   (List.range ((a.size + n - 1) / n)).map fun i => a.extract (n * i) (n * i + n)
 
+/-- Texts with one token, or one gap between tokens, that goes through all pieces. -/
+def longTokens : List (String × (Nat → String)) := [
+  ("long number", fun n => "[".pushn '7' (10 * n) ++ "." |>.pushn '3' (10 * n) |>.append "]"),
+  ("long string of two bytes each", fun n => "\"".pushn 'é' (5 * n) ++ "\""),
+  ("space after [", fun n => "[".pushn ' ' (10 * n) ++ "1]"),
+  ("space after {", fun n => "{".pushn ' ' (10 * n) ++ "\"a\":1}"),
+  ("space after a name", fun n => "{\"a\"".pushn ' ' (10 * n) ++ ":1}"),
+  ("space at both ends", fun n => "".pushn ' ' (10 * n) ++ "1" |>.pushn ' ' (10 * n))]
+
 /-- For each text: reading it in small pieces, also with an error at the end of the last one. -/
-def pieces : List Case := texts.flatMap fun (t, text) =>
+def pieces : List Case := (texts ++ longTokens).flatMap fun (t, text) =>
   let read (name : String) (n : Nat) (o : ReadOptions) (spoil : String → ByteArray := String.toUTF8) : Case :=
     case s!"Reader, {name}: {t}" (fun k => cut n (spoil (text k))) fun ps =>
       match Reader.read ps o with | .ok d => d.packed.size | .error e => parseErrorSize e
   [read "one byte at a time" 1 {},
    read "100 bytes at a time, skipBom and maxBytes" 100 { skipBom := true, limits := { maxBytes := some (10 ^ 9) } }] ++
-  faults.map fun (f, spoil) => read s!"10 bytes at a time, {f}" 10 {} spoil
+  faults.map fun (f, spoil) => read s!"20 bytes at a time, {f}" 20 {} spoil
 
 /-- For each text: reading it from a stream. -/
 def streams : List Case := texts.map fun (t, text) =>

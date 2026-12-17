@@ -9,6 +9,7 @@ module
 
 public import JsonLibVerif.Conforms
 public import JsonLibVerif.Position
+public import JsonLibVerif.Pieces
 public import JsonLib.Reader
 
 public section
@@ -70,27 +71,46 @@ theorem runPiece_eq (bytes piece rest : ByteArray) (j : Nat) (s : State) (hj : j
 /-- The machine has read `bytes` and expects `c` next, with the arrays and objects in `st` open: whatever follows, it finds
 the same error from there as from the beginning, or none. -/
 @[expose] def Reached (bytes : ByteArray) (c : Control) (st : Stack) : Prop :=
-  ∀ rest : ByteArray, SameError (fun _ _ => True) (run (bytes ++ rest) 0 .init) (run (bytes ++ rest) bytes.size ⟨c, #[], st⟩)
+  ∀ rest : ByteArray, (bytes ++ rest).size < USize.size →
+    SameRun (run (bytes ++ rest) 0 .init) (run (bytes ++ rest) bytes.size ⟨c, #[], st⟩)
 
-theorem reached_empty : Reached .empty .value .nil := fun _ => run_alike _ _ _ _ _ _ (Nat.le_refl _) (Alike.refl _)
+theorem reached_empty : Reached .empty .value .nil := fun _ _ => .refl _
+
+/-- No error stands in the bytes that have been read. -/
+theorem Reached.no_error {bytes rest : ByteArray} {c : Control} {st : Stack} (h : Reached bytes c st)
+    (hs : (bytes ++ rest).size < USize.size) {i : Nat} {k : Kind} (he : run (bytes ++ rest) 0 .init = .error (i, k)) :
+    bytes.size ≤ i := by
+  have h := h rest hs
+  rw [he] at h
+  cases hr : run (bytes ++ rest) bytes.size ⟨c, #[], st⟩ with
+  | ok _ => rw [hr] at h; exact h.elim
+  | error e => rw [hr] at h; cases (show (i, k) = e from h); exact run_error_ge hr
 
 theorem Reached.append {bytes piece : ByteArray} {c : Control} {st : Stack} {s : State} (h : Reached bytes c st)
-    (hs : runPiece piece bytes.size 0 ⟨c, #[], st⟩ = .ok s) : Reached (bytes ++ piece) s.control s.stack := fun rest => by
-  have h1 := h (piece ++ rest)
+    (hs : runPiece piece bytes.size 0 ⟨c, #[], st⟩ = .ok s) : Reached (bytes ++ piece) s.control s.stack := fun rest hf => by
+  have h1 := h (piece ++ rest) (by rwa [← ByteArray.append_assoc])
   have h2 := runPiece_eq bytes piece rest 0 ⟨c, #[], st⟩ (Nat.zero_le _)
   rw [hs] at h2
   rw [← ByteArray.append_assoc, show bytes.size = bytes.size + 0 from rfl, h2] at h1
-  obtain ⟨c', t, st'⟩ := s
-  have h3 := run_alike (bytes ++ piece ++ rest) _ (bytes ++ piece).size c' t #[] (Nat.le_refl _) (Alike.refl st')
-  revert h1 h3
-  simp only
-  cases run (bytes ++ piece ++ rest) 0 .init <;> cases run (bytes ++ piece ++ rest) (bytes ++ piece).size ⟨c', t, st'⟩ <;>
-    cases run (bytes ++ piece ++ rest) (bytes ++ piece).size ⟨c', #[], st'⟩ <;> intro h1 h3 <;>
-    first | trivial | exact h1.elim | exact h3.elim | exact Eq.trans h1 h3
+  exact h1.trans (same_run _ _ _ _ _ (Alike.refl s.stack))
+
+/-- The fast way comes to a place from where the machine may go on. -/
+theorem Reached.pass {bytes piece : ByteArray} {c c' : Control} {st st' : Stack} (h : Reached bytes c st)
+    (hs : pass (bytes ++ piece) bytes.size.toUSize c st = some (c', st')) : Reached (bytes ++ piece) c' st' := fun rest hf => by
+  have h1 := h (piece ++ rest) (by rwa [← ByteArray.append_assoc])
+  have hn : bytes.size.toUSize.toNat = bytes.size := by
+    have : bytes.size < USize.size := by simp only [ByteArray.size_append] at hf; omega
+    simp only [Nat.toUSize, USize.toNat_ofNat']
+    exact Nat.mod_eq_of_lt this
+  have h2 := pass_spec hf (n := bytes.size.toUSize) (by rw [hn, ByteArray.size_append]; omega) hs
+  rw [hn] at h2
+  rw [← ByteArray.append_assoc] at h1
+  exact h1.trans h2
 
 theorem Reached.error {bytes piece : ByteArray} {c : Control} {st : Stack} {e : Nat × Kind} (h : Reached bytes c st)
-    (hs : runPiece piece bytes.size 0 ⟨c, #[], st⟩ = .error e) (rest : ByteArray) : run (bytes ++ piece ++ rest) 0 .init = .error e := by
-  have h1 := h (piece ++ rest)
+    (hs : runPiece piece bytes.size 0 ⟨c, #[], st⟩ = .error e) (rest : ByteArray) (hf : (bytes ++ piece ++ rest).size < USize.size) :
+    run (bytes ++ piece ++ rest) 0 .init = .error e := by
+  have h1 := h (piece ++ rest) (by rwa [← ByteArray.append_assoc])
   have h2 := runPiece_eq bytes piece rest 0 ⟨c, #[], st⟩ (Nat.zero_le _)
   rw [hs] at h2
   rw [← ByteArray.append_assoc, show bytes.size = bytes.size + 0 from rfl, h2] at h1
@@ -171,8 +191,14 @@ theorem feed_ok {r r' : Reading} {p : ByteArray} (hr : r.Sound) (h : r.feed p = 
   · cases h
   · next ht =>
     split at h
-    · next hs => cases h; exact ⟨rfl, rfl, rfl, ht, hr.append hs⟩
-    · cases h
+    · next hs =>
+      cases h
+      split at hs
+      · exact ⟨rfl, rfl, rfl, ht, hr.pass hs⟩
+      · cases hs
+    · split at h
+      · next hs => cases h; exact ⟨rfl, rfl, rfl, ht, hr.append hs⟩
+      · cases h
 
 theorem feed_error {r : Reading} {p : ByteArray} {e : ParseError} (hr : r.Sound) (h : r.feed p = .error e) (rest : ByteArray)
     (hf : Fits r.options (r.bytes ++ p ++ rest)) : Doc.parseFrom (r.bytes ++ p ++ rest) r.options r.offset = .error e := by
@@ -183,11 +209,22 @@ theorem feed_error {r : Reading} {p : ByteArray} {e : ParseError} (hr : r.Sound)
   simp only at h
   split at h
   · cases h
-  · next i k hk =>
-    cases h
-    have e := Reached.error hr hk rest
-    have hi : i < (bytes ++ p).size := by rw [ByteArray.size_append]; exact runPiece_error hk
-    rw [parseFrom_error hf e, position_append (Nat.le_of_lt hi), convertKind_append hi]
+  · split at h
+    · cases h
+    · next i k hk =>
+      cases h
+      have e := Reached.error hr hk rest hf.1
+      have hi : i < (bytes ++ p).size := by rw [ByteArray.size_append]; exact runPiece_error hk
+      rw [parseFrom_error hf e, position_append (Nat.le_of_lt hi), convertKind_append hi]
+
+/-- **An error is found with the piece in which it stands**: if a piece is accepted, then whatever follows, the machine finds no error
+before the end of this piece. -/
+theorem feed_early {r r' : Reading} {p : ByteArray} (hr : r.Sound) (h : r.feed p = .ok r') {rest : ByteArray}
+    (hs : (r.bytes ++ p ++ rest).size < USize.size) {i : Nat} {k : Kind}
+    (he : run (r.bytes ++ p ++ rest) 0 .init = .error (i, k)) : (r.bytes ++ p).size ≤ i := by
+  obtain ⟨e, _, _, _, h⟩ := feed_ok hr h
+  rw [← e] at hs he ⊢
+  exact h.no_error hs he
 
 /-- Feed the pieces, then finish. -/
 def read (r : Reading) (ps : List ByteArray) : Except ParseError Doc :=
