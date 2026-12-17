@@ -4,6 +4,7 @@
 #   commit     a commit of this repository, best one of the branch master, so that everybody has it; or "." for the files
 #              of this checkout as they are now
 #   name       a short name, used in the reports and charts
+#   title      optional: what the step is, in a few words, for the animation (`bench.py speed`)
 #   directory  where in the repository the library is at that commit
 #   package    the name of its Lean package and of its main module at that commit
 #   adapter    the directory in `drivers/lean/` that fits the library's interface at that commit
@@ -12,6 +13,7 @@
 [[step]]
 commit = "8e495aa"
 name = "before-utf8-fix"
+title = "the earlier library"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "v1"
@@ -19,6 +21,7 @@ adapter = "v1"
 [[step]]
 commit = "d037843"
 name = "baseline"
+title = "the earlier library, UTF-8 corrected"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "v1"
@@ -27,6 +30,7 @@ adapter = "v1"
 [[step]]
 commit = "2bf5f23"
 name = "new"
+title = "the new library"
 directory = "json_lib_new"
 package = "JsonLibNew"
 adapter = "new"
@@ -37,6 +41,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "d9cacd1"
 name = "renamed"
+title = "the new library takes its place (#30)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -47,6 +52,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "9aa4b08"
 name = "powers"
+title = "numbers without large integers (#32)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -56,6 +62,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "92ca5be"
 name = "small-values"
+title = "less memory for small values (#33)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -65,6 +72,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "3e9ac6a"
 name = "errors"
+title = "errors found in one pass (#35)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -74,6 +82,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "bca59ba"
 name = "writer"
+title = "a faster writer (#34)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -83,6 +92,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "cf5224e"
 name = "fields"
+title = "typed records with fields in order read faster (#37)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -92,6 +102,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "c267416"
 name = "lines"
+title = "ends of lines found faster (#38)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -101,6 +112,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "9d112f6"
 name = "half-index"
+title = "an index of half the size (#39)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -110,6 +122,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "8753321"
 name = "pieces"
+title = "texts that arrive in pieces read faster (#43)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -119,6 +132,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "841a57e"
 name = "floats"
+title = "floats read faster (#45)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -128,6 +142,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "b9786e2"
 name = "repeated"
+title = "objects with repeated names read faster (#46)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -137,6 +152,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "fafd05a"
 name = "ascii"
+title = "no second check of ASCII (#47)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -146,6 +162,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "8c0d9d1"
 name = "long-strings"
+title = "long strings written faster (#48)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -155,6 +172,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "85580ef"
 name = "long-integers"
+title = "long integers read faster (#49)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -164,6 +182,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "e781724"
 name = "few-escapes"
+title = "strings with few escapes written faster (#50)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -173,6 +192,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "b22bebe"
 name = "strings"
+title = "strings read eight bytes at a time (#51)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"

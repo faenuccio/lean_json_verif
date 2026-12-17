@@ -109,6 +109,7 @@ class Step:
     directory_in_repository: str
     package: str
     mode: str | None = None  # for a library with several ways of use; the driver sees it in the name
+    title: str = ""  # for the animation
 
     @property
     def library(self):

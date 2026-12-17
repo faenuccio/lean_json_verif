@@ -467,6 +467,10 @@ def charts(directory):
     run("uv", "run", "--quiet", BENCH / "suite/plot.py", directory)
 
 
+def speed(runs):
+    run("uv", "run", "--quiet", BENCH / "suite/speed.py", *(runs or sorted((BENCH / "results").glob("speed-*"))))
+
+
 def overview():
     lines = ["Points:"]
     lines += [f"  {p.name:24} {p.group:10} {'' if p.rough else '(final runs) '}{p.isolates}" for p in POINTS]

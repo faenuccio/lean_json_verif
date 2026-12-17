@@ -1,0 +1,242 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["matplotlib==3.10.8", "pillow==12.0.0"]
+# ///
+"""The speed of our library beside four others, in one picture (`speed.png`), and how it changed from step to step of steps.toml (`speed.gif`).
+Run by `bench.py speed`, or
+
+    uv run suite/speed.py RUN...
+
+where each RUN is a directory of results. Each test has a scale of its own: in each run, the geometric mean of the two middle ones of the four
+other libraries. It does not depend on ours, one extreme result does not move it, and as it comes from the same run, results of several days fit together.
+A test is shown if all five libraries have it, ours at every step.
+"""
+
+import gzip
+import json
+import math
+import statistics
+import sys
+import tomllib
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("agg")
+import matplotlib.pyplot as plt
+import numpy
+from PIL import Image
+
+BENCH = Path(__file__).resolve().parent.parent
+# Name in the results, name shown, colour (told apart also by the colour-blind), marker.
+OTHERS = [("lean-core", "Lean core", "#ec4647", "s"), ("serde", "serde_json", "#00b894", "^"),
+          ("yyjson", "yyjson", "#f2a600", "D"), ("simdjson", "simdjson", "#8a3aa0", "v")]  # fmt: skip
+OURS, INK, QUIET, GRID, EDGE, SURFACE = "#257de0", "#1c1c1c", "#5c5c5c", "#e4e4e2", "#b5b5b2", "#ffffff"
+TASKS = {"read": "Reading", "write": "Writing"}
+GROUPS = {
+    "strings and spacing": "strings_plain strings_non_ascii strings_unicode_escapes strings_escapes texts_lines texts_french texts_short whitespace",
+    "structure": "small_containers array_flat object_flat records nested_100",
+    "numbers": "integers decimals_17 exponents",
+    "size": "documents_100k size_1KB size_100KB size_10MB",
+    "real files": "twitter twitterescaped citm_catalog canada gsoc-2018 poet lottie github_events",
+}
+LOW, HIGH = 0.025, 14  # of the axis
+HOLD, MOVE, MOVES = 1200, 80, 7  # milliseconds for each step, and for each of the pictures between two
+plt.rcParams |= {"font.family": "sans-serif", "font.size": 10}
+
+
+class Speeds:
+    """The relative speed of every library in every test: the median over the runs, in each of them the median over the processes."""
+
+    def __init__(self, runs):
+        self.environments, self.found = [], {}
+        rejected = set()
+        for run in runs:
+            times = {}
+            with gzip.open(run / "results.jsonl.gz", "rt") as file:
+                self.environments.append(json.loads(next(file)))
+                for record in map(json.loads, file):
+                    if "round" not in record:
+                        continue
+                    if record["status"] == "rejected":
+                        rejected.add((record["point"], record["library"]))
+                    elif record["status"] == "ok" and record.get("samples_ns"):
+                        time = statistics.median(record["samples_ns"]) / record["bytes"]
+                        test = times.setdefault((record["point"], record["task"]), {})
+                        test.setdefault(record["library"], []).append((record["disturbed"], time))
+            for test, libraries in times.items():
+                # Disturbed processes count only where there are no others.
+                medians = {
+                    library: statistics.median([t for bad, t in values if not bad] or [t for _, t in values])
+                    for library, values in libraries.items()
+                    if (test[0], library) not in rejected
+                }
+                if all(name in medians for name, *_ in OTHERS):
+                    middle = sorted(medians[name] for name, *_ in OTHERS)[1:3]
+                    for library, time in medians.items():
+                        self.found.setdefault((*test, library), []).append(math.sqrt(middle[0] * middle[1]) / time)
+        self.rejected = rejected
+
+    def __call__(self, point, task, library):
+        values = self.found.get((point, task, library))
+        return None if not values or (point, library) in self.rejected else statistics.median(values)
+
+    def ours(self, point, task, step):
+        """A step with several modes reads and writes trees as `tree`, and typed data as `document`."""
+        mode = "document" if task.endswith("-typed") else "tree"
+        return self(point, task, f"ours:{step['name']}" + (f"-{mode}" if mode in step.get("modes", []) else ""))
+
+
+def layout(speeds, steps):
+    """The tests from left to right: [(name of the group, typed, [(point, place)])]"""
+
+    for step in steps:
+        if not any(library.startswith(f"ours:{step['name']}") for _, _, library in speeds.found):
+            raise SystemExit(f"the step {step['name']} was not measured")
+
+    def complete(point, suffix):
+        tasks = [task + suffix for task in TASKS]
+        return all(speeds(point, task, name) for task in tasks for name, *_ in OTHERS) and all(
+            speeds.ours(point, task, step) for task in tasks for step in steps
+        )
+
+    measured = list(dict.fromkeys(point for point, _, _ in speeds.found))
+    known = [point for names in GROUPS.values() for point in names.split()]
+    groups = [(name, "", names.split()) for name, names in GROUPS.items()]
+    groups += [("others", "", [point for point in measured if point not in known]), ("typed data", "-typed", measured)]
+    result, place, left_out = [], 0.0, []
+    read = {(point, task) for point, task, _ in speeds.found}
+    for name, suffix, points in groups:
+        left_out += [point + suffix for point in points if (point, "read" + suffix) in read and not complete(point, suffix)]
+        shown = sorted((p for p in points if complete(p, suffix)), key=lambda p: speeds.ours(p, "read" + suffix, steps[-1]))
+        if shown:
+            result.append((name, suffix, [(point, place + i) for i, point in enumerate(shown)]))
+            place += len(shown) + 0.6
+    if left_out:
+        print("not measured for all steps and libraries, so left out:", *left_out)
+    if not result:
+        raise SystemExit("no test was measured for all steps and libraries")
+    return result
+
+
+def note(environments):
+    """What the reader has to know about the measurement."""
+    days = sorted({environment["started"][:10] for environment in environments})
+    kinds = sorted({environment["plan"]["kind"] for environment in environments})
+    processes = sorted({environment["plan"]["rounds"] for environment in environments})
+    return (
+        f"{' and '.join(kinds).capitalize()} measurement of {' to '.join(dict.fromkeys((days[0], days[-1])))}, one core, median of {' or '.join(map(str, processes))} processes. "
+        "Logarithmic scale. Lines only guide the eye. Points at the lower edge are below the scale, with their value."
+    )
+
+
+def held(values):
+    """Values below the axis are drawn at its edge, `value_below` says what they are."""
+    return [max(value, LOW * 1.15) for value in values]
+
+
+def value_below(value):
+    return f"{value:.1g}" if value < LOW else ""
+
+
+def draw(speeds, steps, groups):
+    """The picture at the last step; also the lines of ours with the texts beside them and their values, and the text that names the step."""
+    figure, both = plt.subplots(2, 1, figsize=(15, 10), sharex=True, sharey=True, facecolor=SURFACE)
+    moving = []
+    for axes, (task, title) in zip(both, TASKS.items()):
+        axes.set_yscale("log")
+        axes.set_ylim(LOW, HIGH)
+        axes.set_axisbelow(True)
+        axes.grid(axis="y", color=GRID, linewidth=0.8)
+        for _, _, tests in groups[:-1]:
+            axes.axvline(tests[-1][1] + 0.8, color=GRID, linewidth=1)
+        for _, suffix, tests in groups:
+            places = [place for _, place in tests]
+
+            def line(values, **style):
+                return axes.plot(places, held(values), markeredgecolor=SURFACE, markeredgewidth=1, **style)[0]
+
+            def below(values):
+                style = {"xytext": (8, 2), "textcoords": "offset points", "color": QUIET, "fontsize": 9}
+                return [axes.annotate(value_below(value), (place, LOW * 1.15), **style) for place, value in zip(places, values)]
+
+            for name, label, color, marker in reversed(OTHERS):
+                values = [speeds(point, task + suffix, name) for point, _ in tests]
+                below(values)
+                line(values, label=label, color=color, marker=marker, markersize=6.5, linewidth=1.4, zorder=3)
+            mine = [[speeds.ours(point, task + suffix, step) for point, _ in tests] for step in steps]
+            axes.plot(places, held(mine[0]), color=OURS, linewidth=1.2, linestyle=(0, (2, 2)), alpha=0.55, zorder=4, label="ours, at the start")
+            moving.append((line(mine[-1], label="ours", color=OURS, marker="o", markersize=9, linewidth=3, zorder=5), below(mine[-1]), mine))
+        axes.set_title(title, loc="left", color=INK, fontweight="bold", fontsize=12)
+        axes.set_ylabel("relative speed", color=QUIET)
+        axes.set_yticks([0.1, 0.5, 1, 2, 10], ["0.1", "0.5", "1", "2", "10"])
+        axes.minorticks_off()
+        axes.tick_params(colors=QUIET, length=0, which="both")
+        for side in ("top", "right", "left"):
+            axes.spines[side].set_visible(False)
+        axes.spines["bottom"].set_color(EDGE)
+    tests = [test for _, _, tests in groups for test in tests]
+    both[1].set_xticks([place for _, place in tests], [point for point, _ in tests], rotation=45, ha="right", rotation_mode="anchor", color=INK)
+    both[0].set_xlim(-0.6, tests[-1][1] + 0.6)
+    for name, _, tests in groups:
+        middle = (tests[0][1] + tests[-1][1]) / 2
+        both[0].text(middle, 1.09, name, transform=both[0].get_xaxis_transform(), ha="center", color=QUIET, fontsize=10.5)
+    handles = {label: handle for handle, label in zip(*both[0].get_legend_handles_labels())}
+    names = ["ours", "ours, at the start"] + [label for _, label, _, _ in OTHERS]
+    figure.legend([handles[name] for name in names], names, loc="upper right", ncol=6, frameon=False, bbox_to_anchor=(0.985, 0.955), fontsize=10.5)
+    figure.text(0.055, 0.965, "Speed in each test, higher is faster", fontsize=16, fontweight="bold", color=INK)
+    stage = figure.text(0.055, 0.933, f"Ours, after: {steps[-1]['title']}", color=OURS, fontsize=12, fontweight="bold")
+    figure.text(0.055, 0.012, note(speeds.environments), color=QUIET, fontsize=9)
+    figure.subplots_adjust(left=0.055, right=0.985, top=0.86, bottom=0.17, hspace=0.15)
+    return figure, moving, stage
+
+
+def animate(figure, moving, stage, steps, target):
+    """One picture for each step, shown for a while, and a few between. All have the same colours, so that only what changes is stored."""
+    figure.set_dpi(75)
+    pictures, durations = [], []
+
+    def picture(first, second, weight, duration):
+        for line, texts, values in moving:
+            now = [a ** (1 - weight) * b**weight for a, b in zip(values[first], values[second])]
+            line.set_ydata(held(now))
+            for text, value in zip(texts, now):
+                text.set_text(value_below(value))
+        shown = second if weight > 0.5 else first
+        stage.set_text(f"Version {shown + 1} of {len(steps)}: {steps[shown]['title']}")
+        figure.canvas.draw()
+        pictures.append(Image.fromarray(numpy.asarray(figure.canvas.buffer_rgba())[..., :3].copy()))
+        durations.append(duration)
+
+    last = len(steps) - 1
+    for i in range(len(steps)):
+        picture(i, i, 0, HOLD * (2 if i in (0, last) else 1))
+        if i < last:
+            for j in range(1, MOVES + 1):
+                picture(i, i + 1, (1 - math.cos(math.pi * j / (MOVES + 1))) / 2, MOVE)
+    palette = pictures[-1].quantize(64, dither=Image.Dither.NONE)
+    pictures = [p.quantize(palette=palette, dither=Image.Dither.NONE) for p in pictures]
+    for p in pictures:  # the background is the nearest colour of the palette, which is not quite white
+        colors, background = p.getpalette(), 3 * p.getpixel((0, 0))
+        p.putpalette(colors[:background] + [255, 255, 255] + colors[background + 3 :])
+    pictures[0].save(target, save_all=True, append_images=pictures[1:], duration=durations, loop=0, optimize=True)
+
+
+def main():
+    runs = [Path(run) for run in sys.argv[1:]]
+    speeds = Speeds(runs)
+    steps = tomllib.loads((BENCH / "steps.toml").read_text())["step"]
+    for step in steps:
+        step.setdefault("title", step["name"])
+    groups = layout(speeds, steps)
+    figure, moving, stage = draw(speeds, steps, groups)
+    figure.savefig(BENCH / "speed.png", dpi=110, metadata={"Software": None})
+    animate(figure, moving, stage, steps, BENCH / "speed.gif")
+    print(f"wrote speed.png and speed.gif: {2 * sum(len(tests) for _, _, tests in groups)} tests, {len(steps)} steps")
+    for task in TASKS:
+        means = [statistics.geometric_mean(speeds.ours(p, task + s, step) for _, s, tests in groups if not s for p, _ in tests) for step in (steps[0], steps[-1])]
+        print(f"  {task}, trees: {means[0]:.2f} at the start, {means[1]:.2f} now")
+
+
+if __name__ == "__main__":
+    main()

@@ -51,8 +51,10 @@ def main():
     merge.add_argument("parts", nargs="+", help="names of the runs; they are kept")
     report = commands.add_parser("report", help="write the report and the charts of a run again")
     report.add_argument("run", type=Path, help="the directory of the results")
+    speed = commands.add_parser("speed", help="draw speed.png and speed.gif: our library at every step, beside four others")
+    speed.add_argument("runs", nargs="*", type=Path, help="directories of results (default: all results/speed-*)")
     arguments = parser.parse_args()
-    if arguments.command not in ("list", "report"):
+    if arguments.command not in ("list", "report", "speed"):
         from suite.common import lock
 
         locked = lock()  # noqa: F841 (held until the end)
@@ -91,6 +93,10 @@ def main():
         from suite.report import report
 
         report(run(arguments))
+    elif arguments.command == "speed":
+        from suite.report import speed
+
+        speed(arguments.runs)
     else:
         from suite.report import charts, report
 
