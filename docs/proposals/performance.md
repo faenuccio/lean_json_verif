@@ -1,14 +1,14 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1 and N1; their
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1 and S2; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
 **In short.**
 
 * Numbers, the writer, the memory of small values and the rejection of texts are improved, the index has half the size (I1), texts in
-  pieces are read 2 to 19 times as fast (R1), floats with 16 and more digits two to four times (P1), and objects with repeated names
-  1.2 to 4 times (N1).
+  pieces are read 2 to 19 times as fast (R1), floats with 16 and more digits two to four times (P1), objects with repeated names
+  1.2 to 4 times (N1), and texts that are mostly long ASCII strings up to 2 times (S2).
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain.
 * What is left for data in memory is mostly allocation, not computation. No large idea is left.
 
@@ -40,7 +40,7 @@ This table has only what is still slow or large.
 | read typed, records | 162 MB/s | | allocation; the index |
 | read typed, floats with exponents beyond ±250 | 0.4 to 1.0 µs each | | large integers; see [P1](#p1-floats-with-one-product-of-words-45) |
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
-| strings with escapes to a tree | 134 MB/s | 132 | byte by byte, checked and copied again (S1) |
+| strings with escapes to a tree | 149 MB/s | 132 | byte by byte, and copied again (S1) |
 | an object with 80,000 different names, each twice | 41 ms | 27-50 | a search tree of hash values |
 | tree of 40,000 records of 5 fields with `.reject` | 26 ms, by default 12 | | a search tree of strings for each object (N2) |
 | texts in pieces (`Reader`) | two to three times the time of `Doc.parse` | | the text is read twice |
@@ -49,7 +49,7 @@ This table has only what is still slow or large.
 
 A profile of typed reading of records (#32, samples of the running program), as it is the most common case: the index about 25 %;
 allocating and freeing 20 to 25 %; finding the field for each name 20 %, with O2 13 %; checking the UTF-8 of strings again 5 to 6 %,
-copying them 2 % (S2). The rest is spread over many functions. So no single change is left that would make this much faster.
+of which S2 has removed most for ASCII; copying them 2 %. The rest is spread over many functions. So no single change is left that would make this much faster.
 
 ## Done
 
@@ -327,6 +327,38 @@ below 2 %, no larger than between builds of the old version with the code at oth
 The plain `mkObject` and `selectMembers` stay the definitions (`mkObject_fast` and `selectMembers_fast` are marked `csimp`), so
 proofs by computation cost the same as before. The proof is about 250 lines. `.reject` and `.keepAll` do not change.
 
+### S2. No check of UTF-8 for strings that are ASCII
+
+Each string that is taken from the text was checked for valid UTF-8 (the encoding of the text) once more, 0.6 ns a byte. Now a loop
+first joins all its bytes by "or"; the C compiler joins 16 at a time. If the result is below 0x80, all characters are ASCII and the
+string is valid; otherwise it is checked as before. A theorem says that this is the same (`isUTF8_fast`, marked `csimp`, about 45 lines
+with its lemmas). The plain check stays the definition, so proofs by computation cost the same as before.
+
+Medians of 3 rounds with 9 runs each, 841a57e against this change:
+
+| | before | after | times |
+|---|--:|--:|--:|
+| strings_plain, MB/s: tree / typed | 712 / 752 | 1430 / 1440 | 2.0 / 1.9 |
+| gsoc-2018: tree / typed | 400 / 425 | 477 / 497 | 1.19 / 1.17 |
+| records: tree / typed | 169 / 166 | 181 / 173 | 1.07 / 1.04 |
+| strings_escapes: tree / typed | 138 / 139 | 149 / 149 | 1.07 |
+| github_events, twitter, twitterescaped: tree | | | 1.25, 1.05, 1.05 |
+| twitter, twitterescaped: typed | | | 0.99, 1.00 |
+| citm_catalog, canada, small_containers, strings_unicode_escapes | | | 0.98 to 1.02 |
+| one ASCII string of 8 / 16 / 64 / 1,000 bytes, ns | 35 / 50 / 95 / 890 | 30 / 32 / 50 / 280 | |
+
+With a `String` as input, or with every value of the tree used, the ratios are the same. The peak of the memory did not change in the
+trial.
+Worse: text that is not ASCII goes through one more loop: strings_non_ascii is read 1 to 3 % slower, and a single string of up to 200
+bytes takes mostly 1 to 5 ns longer, in one case (16 bytes) 14. The small typed files (twitter, twitterescaped) gain nothing. In the
+interpreter (`#eval`) the new loop runs byte by byte: there strings_plain takes 1.5 times as long, records 6 % longer.
+The first version copied the new check into every caller; then canada and strings_escapes were indexed 8 % slower, although the code of
+the indexer was the same. As a function of its own it does not do that.
+
+Not done: to keep the `String`, if the input is one, and to take its parts with one allocation and one copy, as this plan first
+proposed. Alone, a string of 4 bytes takes 12 ns in this way instead of 30, one of 64 bytes 33 instead of 47. It was not tried on whole
+texts. It needs a change of `Doc`, and for bytes as input a second copy of the text.
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
@@ -334,32 +366,30 @@ so that no theorem about the library is proved again.
 
 ### S1. Escapes: pieces copied whole
 
-**Why.** `decodeFrom` (`Internal/Text.lean:83`) pushes byte by byte, a call into the runtime for each; for each escape it
-allocates an object for the character; at the end `ofBytes` checks the result and copies it. strings_escapes: 134 MB/s as a tree,
-435 as a document, so 5.2 ns a byte for decoding.
+**Why.** `decodeFrom` (`Internal/Text.lean`) pushes byte by byte, a call into the runtime for each; at the end `ofBytes` checks the
+result and copies it.
 
-**Change.** Find the next `\` with `escapeStart`, copy the piece with `ByteArray.copySlice` into the result, decode the escape to
-a `UInt32` without an object.
+**Tried, without proof**, both with the same results as now on the test files, the JSON Test Suite and 60,000 random texts:
 
-**Gain.** That file has an escape every 5 bytes, so the pieces are short: perhaps 1.3 times there. With an escape every 50 bytes
-perhaps 2 to 3 times for the strings concerned; but only 312 of 18,099 strings in twitter have one at all, and 1,709 of 34,128 in
-gsoc-2018. So: moderate. **Proof.** Medium; `unitsFrom` already goes by pieces and has its lemmas. **Could get worse:** texts with
-only `\u` escapes; below about 8 bytes a loop is better than a copy. **Measure:** `read` of the three string files,
-twitterescaped. **Depends on:** nothing.
+* *Pieces*: find the next `\`, copy the piece before it with `ByteArray.copySlice` (below 12 bytes with a loop), decode the escape.
+* *In place*: copy the whole string once and write the decoded text over it, since no escape becomes longer.
 
-### S2. Strings without escapes in one copy, if the input is a `String`
+The time for a tree, as a part of that at 841a57e:
 
-**Why.** `slice` (`Text.lean:26`) allocates a `ByteArray`, copies, checks the UTF-8 (the encoding of the text) again, allocates
-the string and copies again.
+| | S2 alone | pieces, with S2 | in place, with S2 |
+|---|--:|--:|--:|
+| gsoc-2018 | 0.83 | 0.70 | 0.74 |
+| strings_escapes (an escape every 5 bytes) | 0.94 | 1.00 | 0.90 |
+| strings_unicode_escapes | 1.01 | 1.03 | 0.95 |
+| twitterescaped | 0.97 | 1.01 | 0.92 |
+| twitter, records | 0.94 | 0.95, 0.96 | 0.94, 0.95 |
 
-**Change.** `Json.parse` gets a `String`, and `String.extract` in its form for raw positions makes a part of it with one
-allocation and one copy. It is defined for all positions, so no proof is needed in the library.
+Without S2, gsoc-2018 takes 0.86 with pieces and 0.90 in place.
 
-**Gain.** About 30 ns a string. A record has three such strings and takes 656 ns, so at most 14 %; twitter 6 % (4,754 strings, 2.3
-ms); plain strings of 2,000 bytes perhaps 1.3 times. **Proof.** Medium: the part between two positions of the index begins and
-ends at a character. **Could get worse:** nothing for a `String`. For `parseBytes` it would need a second copy of the text, 1 B/B
-more at the peak; there it should stay as it is. **Measure:** `read` strings_plain, records, with a `String` as input, which the
-suite does not do yet. **Depends on:** nothing.
+**Left for now.** Only gsoc-2018 gains clearly, which has long texts with few escapes (1,709 of 34,128 strings have one). If such texts
+matter, take the pieces: about 30 lines, and a proof of perhaps 60 to 100, for which `unitsFrom` has the lemmas. In place needs a
+proof about a buffer that is overwritten while it is read, and differs from the definition if the end lies inside an escape; that does
+not occur in a text that has been indexed, but the theorem for `csimp` is about all inputs. **Depends on:** nothing.
 
 ### N2. `.reject` without a search tree for each object
 
@@ -417,11 +447,12 @@ By gain for the effort. Each line is one pull request, with measurements before 
 
 | | Idea | Gain | Proof | Code |
 |---|---|---|---|---|
-| **1** | S2, then S1 strings | at most 14 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
-| 2 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
-| 3 | N2 `.reject` | about 2 times at most, with that option; the first trial did not pay | medium | |
-| 4 | canonical writing, maps | memory at the peak, rare | medium; small | |
-| 5 | O1, T1 | 10 %, or rare; O1 has the risk seen in M3 | medium | |
+| **1** | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
+| 2 | N2 `.reject` without a search tree for each object | about 2 times at most, with that option; the first trial did not pay | medium | |
+| 3 | canonical writing, maps | memory at the peak, rare | medium; small | |
+| 4 | O1 names of the object before | 10 to 15 % on records; has the risk seen in M3 | medium | |
+| 5 | T1 typed data from a tree | memory at the peak, rare | medium | |
+| 6 | S1 escapes | 1.2 times for long texts with few escapes, else nothing | medium | tried |
 
 The question now is whether users need more speed at all; everything here is small, rare or expensive.
 
@@ -430,7 +461,7 @@ The question now is whether users need more speed at all; everything here is sma
 A quick version is a file beside the library, without proofs, that imports it, with a program that compares its results with the
 present ones on all test files and random input. Only then is it timed.
 
-None of the ideas that are left has one yet.
+Of the ideas that are left only S1 and N2 have had one.
 
 ## Verified assembly, later
 
@@ -460,14 +491,14 @@ on any of this; it changes what is around these loops, not the loops.
 * **Rounding numbers to floats in the tree.** Faster, but exactness is what this library promises. Who wants floats reads them
   typed.
 * **Dropping the check of the UTF-8 in `slice` with a proof inside the library.** A node holds any number, so nothing is known
-  about its positions without a check; S2 gets most of the gain. And no `implemented_by`: it is a claim without a proof.
+  about its positions without a check; for ASCII, S2 gets nearly all of the gain. And no `implemented_by`: it is a claim without a proof.
 * **Making the machine `run` fast throughout.** After R1 it runs for one token. It is the definition that people read and that the
   proofs are about.
 
 ## Doubts
 
 1. *The estimates.* They count allocations and GMP operations at assumed prices. Those that removed large counted costs held (F0, R1,
-   W1 to W3); those that traded one small cost for another did not (M1, M3), or gave less (O2). Of what is left, O1, S2 and P2 are of
+   W1 to W3); those that traded one small cost for another did not (M1, M3), or gave less (O2). Of what is left, O1 and P2 are of
    the second kind.
-2. *The gain of O2 and S2 on real records* is small since allocation is the largest part. How many objects the typed reader
+2. *The gain of O2 and S2 on real records* was small since allocation is the largest part. How many objects the typed reader
    allocates for a record, and whether all are needed, has not been studied.
