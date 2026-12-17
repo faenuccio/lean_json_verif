@@ -15,6 +15,8 @@ index.
 * [`proposals/`](proposals/index.md) contains designs, with their alternatives and open decisions: for
   work not yet done, and that of the present library, which has been carried out. Its files are listed in [`proposals/index.md`](proposals/index.md).
 
+Beside them, [`blog-draft.md`](blog-draft.md) collects notes for a post about the project.
+
 The Lake packages of the repository are described in their READMEs:
 [`json_lib/README.md`](../json_lib/README.md) (the library `JsonLib`),
 [`json_spec/README.md`](../json_spec/README.md) (the specification `JsonSpec`), with
