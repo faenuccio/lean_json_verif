@@ -9,6 +9,7 @@ numbers refer to that commit.
 | File | Subject |
 |---|---|
 | [`next-stage.md`](next-stage.md) | The stages after the specification: benchmark suite, implementation without built-in limits, performance, verified assembly, streaming |
+| [`performance.md`](performance.md) | Stage C: where the library is slow or large and why, the ideas with their expected gain and the proof they need, their order, and what is not worth doing |
 | [`library-design.md`](library-design.md) | The design of the library: an indexed document as the one foundation, the parser as a machine, numbers, strings, writing, typed data, the public interface, the proof plan, and the prototypes that confirmed it |
 | [`public-api.md`](public-api.md) | Which declarations of `JsonLib` are public and which internal, structured parse and decode errors, documentation of the public declarations and its enforcement |
 | [`arbitrary-exponents.md`](arbitrary-exponents.md) | A signed, normalised exponent for `JsonNumber`, so that no power of ten is computed from the exponent of the input |

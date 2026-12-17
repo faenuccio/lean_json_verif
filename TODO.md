@@ -154,7 +154,8 @@ the stack; a round trip for data that contain maps or a `Json`; `Doc.parseStream
 ### 5. Performance
 
 Stage C of [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md): small pull requests, each measured with
-[`bench/`](bench/README.md), and each fast function proved equal to the one that it replaces.
+[`bench/`](bench/README.md), and each fast function proved equal to the one that it replaces. The ideas and their order:
+[`docs/proposals/performance.md`](docs/proposals/performance.md).
 
 ### 6. Public API and user experience
 
