@@ -2,8 +2,6 @@
 
 import datetime
 import fnmatch
-import gzip
-import json
 import math
 import os
 import random
@@ -15,8 +13,8 @@ from dataclasses import asdict, dataclass
 from . import counters, machine
 from .build import built
 from .check import check_digests, check_output, check_series, number_kinds
-from .common import CACHE, REFERENCES, REPOSITORY, RESULTS, driver_command, output, steps
-from .points import DIGEST_LIMIT, POINTS, SERIES, TASKS
+from .common import CACHE, REFERENCES, REPOSITORY, RESULTS, driver_command, output, steps, write_lines
+from .points import DIGEST_LIMIT, POINTS, SERIES, STREAMED, TASKS
 from .process import LEAN_STACK, STACK, measure
 from .report import read_run, typical
 
@@ -156,7 +154,7 @@ class Run:
             for number in range(self.plan.rounds):
                 for task in [task for task in point.tasks if task in tasks]:
                     for library in self.shuffled(libraries, point.name, task, number):
-                        if (library, task) in finished:
+                        if (library, task) in finished or (task in STREAMED and not library.startswith("ours:")):
                             continue
                         options = {"lines": point.lines, "schema": point.schema, "pointer": pointer}
                         first = number == 0 and checked
@@ -223,11 +221,7 @@ class Run:
 
 def write(directory, environment, records):
     directory.mkdir(parents=True, exist_ok=True)
-    part = directory / "results.part"
-    with gzip.open(part, "wt") as file:
-        for line in [environment, *records]:
-            file.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n")
-    part.rename(directory / "results.jsonl.gz")
+    write_lines(directory / "results.jsonl.gz", [environment, *records])
 
 
 def merge(name, parts):

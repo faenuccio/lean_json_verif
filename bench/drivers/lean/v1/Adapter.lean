@@ -1,5 +1,5 @@
 import Harness
-import JsonLib
+import Measured
 
 /-! # Our library, with the interface of the first version: `Json.parse` and `Json.compress` -/
 

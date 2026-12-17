@@ -131,6 +131,8 @@ structure Library (J : Type) where
   /-- Operations of which only the memory is measured, by name: prepare, then do it once and keep the result. They get the
   documents and the schema. -/
   kept : List (String × (Array ByteArray → (schema : String) → Except String (Unit → Except String Held))) := []
+  /-- Operations that read JSON Lines from a stream, by name; they count the documents that are correct. -/
+  streamed : List (String × (IO.FS.Stream → IO Nat)) := []
   validate : Option (ByteArray → Bool) := none
   read : ByteArray → Except String J
   /-- `read` with options, each of the form `name=value`; an error if one is not known. -/
@@ -429,6 +431,14 @@ def measure (task : Task) (samples least fixed : Nat) (wantDigest : Bool) (targe
     \"samples_ns\":[{",".intercalate times.toList}],\"out_bytes\":{written},\
     \"rss_before_kb\":{before},\"rss_peak_kb\":{peak},\"digest\":{quote digest}}"
 
+/-- A task that opens the file and reads it from the beginning in each call. -/
+def streaming (read : IO.FS.Stream → IO Nat) (file : String) : Task :=
+  let call (_ : Nat) : Except String Nat :=
+    let action : IO Nat := do read (.ofHandle (← IO.FS.Handle.mk file .read))
+    let result : Except IO.Error Nat := unsafe unsafeBaseIO action.toBaseIO
+    result.mapError toString
+  { call, hold := fun _ => return keep (← call 0) id }
+
 /-- The non-empty lines of a file. -/
 def splitLines (content : ByteArray) : Array ByteArray := Id.run do
   let mut lines := #[]
@@ -442,7 +452,8 @@ def splitLines (content : ByteArray) : Array ByteArray := Id.run do
 /-- Whether the drivers know what they are asked for. A driver that does not must not answer. -/
 def known (task documents schema : String) : Bool :=
   let typed := task ∈ ["read-typed", "write-typed"]
-  (typed || task ∈ ["validate", "read", "read-with", "read-use", "lookup", "write", "write-indented", "update"])
+  (typed || task ∈ ["validate", "read", "read-with", "read-use", "lookup", "write", "write-indented", "update",
+      "line-reader", "fold-lines", "fold-lines-blocks"])
     && documents ∈ ["one", "lines"]
     && (schema ∈ ["records", "record", "canada", "naturals", "floats", "strings", "map"] || (schema == "-" && !typed))
 
@@ -480,7 +491,10 @@ def run {J} (library : Library J) (arguments : List String) : IO UInt32 := do
     IO.eprintln s!"unknown: task {name}, documents {lines}, schema {schema}"
     return 64
   let answer (rest : String) : IO Unit := IO.println s!"\{\"task\":{quote name},{rest}"
-  match makeTask library name documents schema (pointer.splitOn "/").tail with
+  let task : Except String (Option Task) := match library.streamed.lookup name with
+    | some read => .ok (some (streaming read file))
+    | none => makeTask library name documents schema (pointer.splitOn "/").tail
+  match task with
   | .error message => answer s!"\"status\":\"rejected\",\"note\":{quote ("input: " ++ message)}}"
   | .ok none => answer "\"status\":\"unsupported\"}"
   | .ok (some task) =>

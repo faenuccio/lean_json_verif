@@ -1,5 +1,5 @@
 import Harness
-import Lean.Data.Json
+import Measured
 
 /-! # `Lean.Json` of the Lean core library -/
 

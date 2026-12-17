@@ -1,5 +1,5 @@
 import Harness
-import JsonLibNew
+import Measured
 
 /-! # The new library, in two modes
 
@@ -201,7 +201,21 @@ def lookup (bytes : ByteArray) (path : List String) : Except String String := do
   | .ok none => throw "no such member"
   | .error e => throw (toString e)
 
+/-- The number of documents in a stream, for a program that gives blocks of it to a `LineReader`. -/
+partial def countLines (h : IO.FS.Stream) (r : LineReader := .start) (n : Nat := 0) : IO Nat := do
+  let correct (rs : Array (Nat × Except ParseError Doc)) : Nat := rs.foldl (fun n r => if r.2 matches .ok _ then n + 1 else n) 0
+  let piece ← h.read 65536
+  if piece.isEmpty then return n + correct r.finish.toArray
+  let (rs, r) := r.feed piece
+  countLines h r (n + correct rs)
+
+def count (n _ : Nat) (line : Except ParseError Doc) : IO Nat := return if line matches .ok _ then n + 1 else n
+
 def library : Library Doc where
+  streamed := [
+    ("line-reader", fun h => countLines h),
+    ("fold-lines", fun h => Doc.foldLines h count 0),
+    ("fold-lines-blocks", fun h => Doc.foldLines h count 0 (blocks := true))]
   kept := [
     ("read-pieces", fun documents _ => .ok fun _ => return keep (← (Reader.read (pieces documents[0]!)).mapError toString) fun _ => 1),
     -- `ofBuffer` holds one more copy of the text, which is part of the memory before.

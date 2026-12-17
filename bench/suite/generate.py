@@ -170,6 +170,11 @@ def documents(rng, count):
     return b"".join(compact(record(rng, number)).encode() + b"\n" for number in range(count))
 
 
+def lines(rng, count=4_000, size=1_000):
+    """Separate arrays of records, one per line."""
+    return b"".join(records(rng, size) + b"\n" for _ in range(count))
+
+
 def sized(size):
     """An array of about `size` bytes, made of as many copies of the same megabyte of records as needed."""
 

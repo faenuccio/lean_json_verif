@@ -18,7 +18,11 @@ TASKS = {
     "write-indented": "write a tree with indentation",
     "write-typed": "write a value of a given type",
     "update": "read, replace one string at a known place, write",
+    "line-reader": "JSON Lines from a file: `LineReader` gets blocks of 64 KB; every document is freed",
+    "fold-lines": "JSON Lines from a file: `Doc.foldLines`, which reads byte by byte to give each line at once",
+    "fold-lines-blocks": "JSON Lines from a file: `Doc.foldLines` with `blocks := true`, which reads blocks of 64 KB",
 }
+STREAMED = ("line-reader", "fold-lines", "fold-lines-blocks")  # only for our library
 DIGEST_LIMIT = 20_000_000  # bytes; larger results are not compared, to keep the checks short
 
 
@@ -40,6 +44,7 @@ class Point:
         tasks = ["validate", "read", "read-use", "write", "write-indented"]
         tasks += ["read-typed", "write-typed"] if self.schema else []
         tasks += ["lookup", "update"] if self.pointer else []
+        tasks += STREAMED if self.lines else []
         return [task for task in TASKS if task in tasks]
 
     @property
@@ -120,6 +125,15 @@ POINTS = [
         partial(generate.documents, count=100_000),
         schema="record",
         pointer="/name",
+        lines=True,
+    ),
+    Point(
+        "lines_1KB",
+        "size",
+        "JSON Lines: 4 000 documents of about 1 KB",
+        generate.lines,
+        schema="records",
+        pointer="/1/name",
         lines=True,
     ),
     Point(

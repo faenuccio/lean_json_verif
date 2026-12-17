@@ -10,14 +10,13 @@ The text is small enough for the cache of a core only where its size says so; th
 
 import datetime
 import fnmatch
-import json
 import os
 import signal
 import statistics
 
 from . import machine
 from .build import built
-from .common import RESULTS, driver_command, steps
+from .common import RESULTS, driver_command, read_lines, steps, write_lines
 from .memory import table
 from .points import POINTS
 from .process import measure
@@ -61,10 +60,14 @@ def speed(record):
 
 
 def report(directory):
-    with open(directory / "cores.jsonl") as file:
-        environment, *records = map(json.loads, file)
+    environment, records = read_lines(directory / "cores.jsonl.gz")
+    if "remark" in environment:
+        remark = f"**Remark.** {environment['remark']}\n"
+    else:
+        remark = ""
     libraries = environment["libraries"]
     yield f"# Several cores: {directory.name}\n"
+    yield remark
     yield __doc__.split("\n\n", 1)[1]
     yield f"{environment['machine']['processor']}, turbo {'on' if environment['machine']['turbo'] else 'off'}; the median of {environment['rounds']} processes. "
     yield "Each cell: **MB each second with one core**; with 2, 4 and 8 cores, the factor against it, and in brackets the processor time for each byte with 8 cores, against one core.\n"
@@ -130,14 +133,14 @@ def cores(arguments):
     ways = arguments.ways or list(TASKS)
     directory = RESULTS / arguments.name
     directory.mkdir(parents=True, exist_ok=True)
-    file = directory / "cores.jsonl"
+    file = directory / "cores.jsonl.gz"
     points = {point.name: point for point in POINTS}
     for name in (*INPUTS, LINES):
         points[name].prepare()
     used = {cpu for first in processors() for cpu in machine.siblings(first)}
     os.sched_setaffinity(0, set(os.sched_getaffinity(0)) - used or os.sched_getaffinity(0))
     # A later call with other ways adds to the file.
-    earlier = [json.loads(line) for line in open(file)][1:] if file.exists() and arguments.add else []
+    earlier = read_lines(file)[1] if file.exists() and arguments.add else []
     records = [r for r in earlier if r["way"] not in ways or r["library"] not in libraries]
     everyone = list(dict.fromkeys([r["library"] for r in records] + libraries))
     environment = {"libraries": {name: built(name) for name in everyone}, "machine": machine.describe(processors()[0]), "rounds": arguments.rounds,
@@ -161,7 +164,5 @@ def cores(arguments):
                                                 "bytes": points[name].prepare().stat().st_size, **result})  # fmt: skip
                     print(f"round {number + 1}, {way}, {name}: {len(records)} processes", flush=True)
     finally:
-        with open(file, "w") as out:
-            for line in [environment, *records]:
-                print(json.dumps(line), file=out)
+        write_lines(file, [environment, *records])
     write_report(directory)

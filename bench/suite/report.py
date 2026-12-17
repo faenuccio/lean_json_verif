@@ -1,13 +1,11 @@
 """The Markdown report of a run."""
 
-import gzip
-import json
 import math
 import statistics
 from collections import Counter
 
 from .check import EQUAL, NEAREST, ROUNDED, UNSEEN, WRONG
-from .common import BENCH, REFERENCES, holds, run, steps
+from .common import BENCH, REFERENCES, holds, read_lines, run, steps
 from .points import POINTS, SERIES, TASKS
 
 
@@ -17,9 +15,7 @@ def typical(record):
 
 
 def read_run(directory):
-    with gzip.open(directory / "results.jsonl.gz", "rt") as file:
-        environment, *records = map(json.loads, file)
-    return environment, records
+    return read_lines(directory / "results.jsonl.gz")
 
 
 def table(header, rows):
@@ -398,6 +394,8 @@ def write_report(directory):
     title = "rough run, for orientation only" if plan["kind"] == "rough" else f"{plan['kind']} run"
     yield f"# Benchmark results: {environment['run']} ({title})\n"
     yield f"Started {environment['started']}, finished {environment['finished']}. Suite at commit `{environment['suite_commit'][:16]}`.\n"
+    if "remark" in environment:
+        yield f"**Remark.** {environment['remark']}\n"
     if environment["missing"]:
         yield "**This run is not complete**: " + "; ".join(environment["missing"]) + ".\n"
     yield f"* {machine['processor']}, {machine['memory_gb']} GB, {machine['system']}, Linux {machine['kernel']}; processor {machine['cpu']}."

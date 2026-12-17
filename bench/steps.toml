@@ -1,27 +1,33 @@
 # The steps of our library, in the order in which the charts show them. Each is built from its commit,
 # with the toolchain that the library had at that commit.
 #
-#   commit    a commit of this repository, or "." for the files of this checkout as they are now
-#   name      a short name, used in the reports and charts
-#   adapter   the directory in `drivers/lean/` that fits the library's interface at that commit
-#   modes     optional: the names of several ways to use the library, all measured; the adapter knows them
-#
-# An adapter's `adapter.toml` says in which directory of the repository the library is.
+#   commit     a commit of this repository, best one of the branch master, so that everybody has it; or "." for the files
+#              of this checkout as they are now
+#   name       a short name, used in the reports and charts
+#   directory  where in the repository the library is at that commit
+#   package    the name of its Lean package and of its main module at that commit
+#   adapter    the directory in `drivers/lean/` that fits the library's interface at that commit
+#   modes      optional: the names of several ways to use the library, all measured; the adapter knows them
 
 [[step]]
 commit = "8e495aa"
 name = "before-utf8-fix"
+directory = "json_lib"
+package = "JsonLib"
 adapter = "v1"
 
 [[step]]
 commit = "d037843"
 name = "baseline"
+directory = "json_lib"
+package = "JsonLib"
 adapter = "v1"
 
-# Provisional: a commit of the branch library-prototype. Before this goes to master, put the commit here with which
-# the new library came to master.
+# The new library, as it came to master (pull request 28).
 [[step]]
-commit = "64c42d4"
+commit = "2bf5f23"
 name = "new"
+directory = "json_lib_new"
+package = "JsonLibNew"
 adapter = "new"
 modes = ["tree", "document"]

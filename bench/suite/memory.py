@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import generate, machine
 from .build import built
-from .common import DATA, RESULTS, driver_command, environment, steps
+from .common import DATA, RESULTS, driver_command, environment, read_lines, steps, write_lines
 from .process import LEAN_STACK, why
 
 SIZES = (1_000_000, 4_000_000, 16_000_000)
@@ -167,11 +167,15 @@ def table(header, rows):
 
 
 def report(directory):
-    with open(directory / "memory.jsonl") as file:
-        environment, *records = map(json.loads, file)
+    environment, records = read_lines(directory / "memory.jsonl.gz")
+    if "remark" in environment:
+        remark = f"**Remark.** {environment['remark']}\n"
+    else:
+        remark = ""
     found = {(r["task"], r["content"], r["library"], r["size"]): r for r in records}
     libraries = environment["libraries"]
     yield f"# Memory: {directory.name}\n"
+    yield remark
     yield "Bytes for each byte of the text: **peak / kept / allocated**, at the largest of the sizes " + ", ".join(f"{s // 10**6}" for s in SIZES) + " MB, beyond what was there before the operation.\n"
     yield __doc__.split("\n\n", 1)[1]
     yield "The text itself is not counted when it is read, and the tree or data not when they are written; a result below 0 means that the operation freed what it was given. `read-use` of `nested` includes the stack of the driver, which visits values recursively. A document keeps the text alive, so add 1 to what it keeps. "
@@ -235,12 +239,14 @@ def memory(arguments):
     todo = list(jobs(libraries))
     # Several at a time: this does not change the memory of a process.
     os.sched_setaffinity(0, set(os.sched_getaffinity(0)) - set(machine.siblings(0)))
-    with ThreadPoolExecutor(arguments.parallel) as pool, open(directory / "memory.jsonl", "w") as out:
-        print(json.dumps({"libraries": {name: built(name) for name in libraries}}), file=out)
+    with ThreadPoolExecutor(arguments.parallel) as pool:
+        lines = [{"libraries": {name: built(name) for name in libraries}}]
         results = pool.map(lambda job: once(job[0], job[4][0], job[4][1], job[4][2], **job[4][3]), todo)
         for i, ((library, task, content, size, (_, file, _, _)), result) in enumerate(zip(todo, results)):
             own = {"texts": file.read_bytes().count(b"\n")} if content == "lines" else {}
-            print(json.dumps({**result, "library": library, "task": task, "content": content, "size": size, "bytes": file.stat().st_size, **own}), file=out, flush=True)
+            lines.append({**result, "library": library, "task": task, "content": content, "size": size, "bytes": file.stat().st_size, **own})
             if i % 200 == 0:
                 print(f"{i} of {len(todo)}", flush=True)
+                write_lines(directory / "memory.jsonl.gz", lines)
+    write_lines(directory / "memory.jsonl.gz", lines)
     write_report(directory)

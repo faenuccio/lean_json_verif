@@ -1,6 +1,8 @@
 """Paths, pinned sources, libraries and steps."""
 
 import fcntl
+import gzip
+import json
 import os
 import subprocess
 import tomllib
@@ -102,6 +104,8 @@ class Step:
     commit: str
     name: str
     adapter: str
+    directory_in_repository: str
+    package: str
     mode: str | None = None  # for a library with several ways of use; the driver sees it in the name
 
     @property
@@ -117,7 +121,8 @@ def steps():
     """The steps, each once for each of its modes."""
     found = []
     for step in load("steps.toml")["step"]:
-        found += [Step(**step, mode=mode) for mode in step.pop("modes", [None])]
+        place = step.pop("directory")
+        found += [Step(**step, directory_in_repository=place, mode=mode) for mode in step.pop("modes", [None])]
     return found
 
 
@@ -125,6 +130,22 @@ def python_executable():
     """The pinned interpreter whose `json` is measured."""
     version = load("sources.toml")["python"]
     return next((CACHE / "python").glob(f"cpython-{version}-*/bin/python3"), None)
+
+
+def write_lines(file, lines):
+    """Write values as lines of JSON, compressed; the old file stays until the new one is complete."""
+    part = file.with_suffix(".part")
+    with gzip.open(part, "wt") as out:
+        for line in lines:
+            out.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n")
+    part.rename(file)
+
+
+def read_lines(file):
+    """The description of a run, and its records."""
+    with gzip.open(file, "rt") as lines:
+        environment, *records = map(json.loads, lines)
+    return environment, records
 
 
 def executable(library):
