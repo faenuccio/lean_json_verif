@@ -292,10 +292,12 @@ many documents (`parse_many`), which the suite does not measure. Our library doe
 
 ## Results so far
 
-![The speed of our library beside Lean core, serde_json, yyjson and simdjson in every test](speed.png)
+![The speed of our library beside Lean core, serde_json, yyjson and simdjson in 68 tests](speed.png)
 
-[`speed.gif`](speed.gif) shows the same from step to step. Each test has a scale of its own, 1 being an average of the four other libraries, so heights can be compared
+[`speed.gif`](speed.gif) shows the same from step to step. Each test has a scale of its own, 1 being the geometric mean of the two middle ones of the four other libraries, so heights can be compared
 between libraries, not between tests. The measurement is a rough one, [`results/speed-2026-12-17`](results/speed-2026-12-17/report.md).
+Reading is the task `read`, which does not touch what was read, so work that a library puts off is not counted; see [Method](#method). `integers_20_to_40` is missing because simdjson refuses
+such integers; `decimals_1000`, JSON Lines and some sizes were not measured here.
 
 **To be updated with every change that makes the library faster**, after it is merged:
 
@@ -311,9 +313,12 @@ between libraries, not between tests. The measurement is a rough one, [`results/
 
 3. `bench/bench.py speed` draws both pictures from all `results/speed-*`. Commit them with the results.
 
-Every run is scaled by its own measurement of the four libraries, so runs of different days fit together. A test is shown if all five libraries have it, ours at every step; the command names those left out.
+Every run is scaled by its own measurement of the four libraries, so runs of different days fit together. A test is shown only if all five libraries were measured on it, ours at every step of `steps.toml`. So a new step has to be measured on all these points, and a new point at all steps;
+the command names the tests that it leaves out, except those that a library refuses. The final measurement replaces the rough one: delete the old `results/speed-*` then.
 
-All were measured on 2026-12-17 on a quiet machine, with the new library at commit 2bf5f23 (step `new`) and the earlier one (step `baseline`). The processor was free to raise its
+### The reference run and the first comparison
+
+The results below were measured on 2026-12-17 on a quiet machine, with the new library at commit 2bf5f23 (step `new`) and the earlier one (step `baseline`). The processor was free to raise its
 frequency (turbo), so the runs are called rough. They are the reference for work on performance, until the final run with a fixed frequency.
 The step `renamed`, the library under its present name, gives the same results; its speed differs by at most 5 % on the three inputs tried, see the small run below.
 

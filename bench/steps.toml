@@ -82,7 +82,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "bca59ba"
 name = "writer"
-title = "the writer (#34)"
+title = "a faster writer (#34)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -92,7 +92,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "cf5224e"
 name = "fields"
-title = "fields in order (#37)"
+title = "typed records with fields in order read faster (#37)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -102,7 +102,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "c267416"
 name = "lines"
-title = "ends of lines (#38)"
+title = "ends of lines found faster (#38)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -122,7 +122,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "8753321"
 name = "pieces"
-title = "texts in pieces (#43)"
+title = "texts that arrive in pieces read faster (#43)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -132,7 +132,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "841a57e"
 name = "floats"
-title = "reading floats (#45)"
+title = "floats read faster (#45)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -142,7 +142,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "b9786e2"
 name = "repeated"
-title = "repeated names (#46)"
+title = "objects with repeated names read faster (#46)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -162,7 +162,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "8c0d9d1"
 name = "long-strings"
-title = "long strings written (#48)"
+title = "long strings written faster (#48)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -172,7 +172,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "85580ef"
 name = "long-integers"
-title = "long integers (#49)"
+title = "long integers read faster (#49)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
@@ -182,7 +182,7 @@ modes = ["tree", "document"]
 [[step]]
 commit = "e781724"
 name = "few-escapes"
-title = "strings with few escapes written (#50)"
+title = "strings with few escapes written faster (#50)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"

@@ -36,7 +36,7 @@ TASKS = {"read": "Reading", "write": "Writing"}
 GROUPS = {
     "strings and spacing": "strings_plain strings_non_ascii strings_unicode_escapes strings_escapes texts_lines texts_french texts_short whitespace",
     "structure": "small_containers array_flat object_flat records nested_100",
-    "numbers": "integers integers_20_to_40 decimals_17 exponents",
+    "numbers": "integers decimals_17 exponents",
     "size": "documents_100k size_1KB size_100KB size_10MB",
     "real files": "twitter twitterescaped citm_catalog canada gsoc-2018 poet lottie github_events",
 }
@@ -90,6 +90,10 @@ class Speeds:
 def layout(speeds, steps):
     """The tests from left to right: [(name of the group, typed, [(point, place)])]"""
 
+    for step in steps:
+        if not any(library.startswith(f"ours:{step['name']}") for _, _, library in speeds.found):
+            raise SystemExit(f"the step {step['name']} was not measured")
+
     def complete(point, suffix):
         tasks = [task + suffix for task in TASKS]
         return all(speeds(point, task, name) for task in tasks for name, *_ in OTHERS) and all(
@@ -101,8 +105,9 @@ def layout(speeds, steps):
     groups = [(name, "", names.split()) for name, names in GROUPS.items()]
     groups += [("others", "", [point for point in measured if point not in known]), ("typed data", "-typed", measured)]
     result, place, left_out = [], 0.0, []
+    read = {(point, task) for point, task, _ in speeds.found}
     for name, suffix, points in groups:
-        left_out += [point + suffix for point in points if (point, "read" + suffix) in {key[:2] for key in speeds.found} and not complete(point, suffix)]
+        left_out += [point + suffix for point in points if (point, "read" + suffix) in read and not complete(point, suffix)]
         shown = sorted((p for p in points if complete(p, suffix)), key=lambda p: speeds.ours(p, "read" + suffix, steps[-1]))
         if shown:
             result.append((name, suffix, [(point, place + i) for i, point in enumerate(shown)]))
@@ -125,8 +130,17 @@ def note(environments):
     )
 
 
+def held(values):
+    """Values below the axis are drawn at its edge, `value_below` says what they are."""
+    return [max(value, LOW * 1.15) for value in values]
+
+
+def value_below(value):
+    return f"{value:.1g}" if value < LOW else ""
+
+
 def draw(speeds, steps, groups):
-    """The picture at the last step; also the lines of ours with their tests, and the text that names the step."""
+    """The picture at the last step; also the lines of ours with the texts beside them and their values, and the text that names the step."""
     figure, both = plt.subplots(2, 1, figsize=(15, 10), sharex=True, sharey=True, facecolor=SURFACE)
     moving = []
     for axes, (task, title) in zip(both, TASKS.items()):
@@ -140,16 +154,19 @@ def draw(speeds, steps, groups):
             places = [place for _, place in tests]
 
             def line(values, **style):
-                for place, value in zip(places, values):
-                    if value < LOW:
-                        axes.annotate(f"{value:.1g}", (place, LOW * 1.15), xytext=(8, 2), textcoords="offset points", color=QUIET, fontsize=9)
-                return axes.plot(places, [max(value, LOW * 1.15) for value in values], markeredgecolor=SURFACE, markeredgewidth=1, **style)[0]
+                return axes.plot(places, held(values), markeredgecolor=SURFACE, markeredgewidth=1, **style)[0]
+
+            def below(values):
+                style = {"xytext": (8, 2), "textcoords": "offset points", "color": QUIET, "fontsize": 9}
+                return [axes.annotate(value_below(value), (place, LOW * 1.15), **style) for place, value in zip(places, values)]
 
             for name, label, color, marker in reversed(OTHERS):
-                line([speeds(point, task + suffix, name) for point, _ in tests], label=label, color=color, marker=marker, markersize=6.5, linewidth=1.4, zorder=3)
+                values = [speeds(point, task + suffix, name) for point, _ in tests]
+                below(values)
+                line(values, label=label, color=color, marker=marker, markersize=6.5, linewidth=1.4, zorder=3)
             mine = [[speeds.ours(point, task + suffix, step) for point, _ in tests] for step in steps]
-            axes.plot(places, mine[0], color=OURS, linewidth=1.2, linestyle=(0, (2, 2)), alpha=0.55, zorder=4, label="ours, at the start")
-            moving.append((line(mine[-1], label="ours", color=OURS, marker="o", markersize=9, linewidth=3, zorder=5), mine))
+            axes.plot(places, held(mine[0]), color=OURS, linewidth=1.2, linestyle=(0, (2, 2)), alpha=0.55, zorder=4, label="ours, at the start")
+            moving.append((line(mine[-1], label="ours", color=OURS, marker="o", markersize=9, linewidth=3, zorder=5), below(mine[-1]), mine))
         axes.set_title(title, loc="left", color=INK, fontweight="bold", fontsize=12)
         axes.set_ylabel("relative speed", color=QUIET)
         axes.set_yticks([0.1, 0.5, 1, 2, 10], ["0.1", "0.5", "1", "2", "10"])
@@ -168,7 +185,7 @@ def draw(speeds, steps, groups):
     names = ["ours", "ours, at the start"] + [label for _, label, _, _ in OTHERS]
     figure.legend([handles[name] for name in names], names, loc="upper right", ncol=6, frameon=False, bbox_to_anchor=(0.985, 0.955), fontsize=10.5)
     figure.text(0.055, 0.965, "Speed in each test, higher is faster", fontsize=16, fontweight="bold", color=INK)
-    stage = figure.text(0.055, 0.933, f"Ours: {steps[-1]['title']}", color=OURS, fontsize=12, fontweight="bold")
+    stage = figure.text(0.055, 0.933, f"Ours, after: {steps[-1]['title']}", color=OURS, fontsize=12, fontweight="bold")
     figure.text(0.055, 0.012, note(speeds.environments), color=QUIET, fontsize=9)
     figure.subplots_adjust(left=0.055, right=0.985, top=0.86, bottom=0.17, hspace=0.15)
     return figure, moving, stage
@@ -180,8 +197,11 @@ def animate(figure, moving, stage, steps, target):
     pictures, durations = [], []
 
     def picture(first, second, weight, duration):
-        for line, values in moving:
-            line.set_ydata([max(a ** (1 - weight) * b**weight, LOW * 1.15) for a, b in zip(values[first], values[second])])
+        for line, texts, values in moving:
+            now = [a ** (1 - weight) * b**weight for a, b in zip(values[first], values[second])]
+            line.set_ydata(held(now))
+            for text, value in zip(texts, now):
+                text.set_text(value_below(value))
         shown = second if weight > 0.5 else first
         stage.set_text(f"Version {shown + 1} of {len(steps)}: {steps[shown]['title']}")
         figure.canvas.draw()
