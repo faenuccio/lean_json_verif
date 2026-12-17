@@ -9,7 +9,7 @@ commit d9cacd1, and their line numbers refer to it.
 * Numbers, the writer, the memory of small values and the rejection of texts are improved. The two changes to the reservation of memory
   (M1, M3) were tried and lose more than they gain.
 * What is left for data in memory is mostly allocation, not computation. The large ideas are an index of half the size (I1), which
-  a trial has confirmed and which comes next, and floats read without large integers (P1). Both need large proofs.
+  a trial has confirmed, and floats read without large integers (P1). Both need large proofs.
 * Two smaller ones have much gain for their effort: files with one document in each line (L1, no proof), and texts in pieces (R1 for
   `Reader`, a medium proof).
 
@@ -21,7 +21,8 @@ commit d9cacd1, and their line numbers refer to it.
 * *Counted in the review*: instructions of single functions, by stepping through compiled programs. Where this plan gives
   instructions, they come from there.
 * *Estimated*: the other gains. They rest on the first two and on rough costs: 20 ns (nanoseconds) to allocate and free a small
-  object, 40 to 60 ns for an operation on numbers above 2^63, which Lean hands to GMP, 2 to 3 ns for a call into the runtime such
+  object, 40 to 60 ns for an operation on numbers above 2^63, which Lean hands to GMP (the GNU library for large integers), 2 to 3
+  ns for a call into the runtime such
   as `ByteArray.push`. An estimate can be wrong by a factor of 2. That is what the quick versions without proof are for. Where the
   estimates could be compared: F0, M2 and W1 to W3 gave what was expected or more, R1 more, M1 and M3 less than nothing, O2 a third.
 * Two builds with the same machine code for a loop can differ by up to 9 %, because the loop lies at another address. A gain below
@@ -36,7 +37,7 @@ This table has only what is still slow or large.
 
 | What | Now | Baseline | Cause |
 |---|---|---|---|
-| read typed, canada / records | 64 / 149 MB/s | | floats (P1); allocation; the index |
+| read typed, canada / records | 65 / 156 MB/s | | floats (P1); allocation; the index |
 | documents, kept | 2.24 B/B for records | | two numbers for each value and name (I1) |
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
 | strings with escapes to a tree | 134 MB/s | 132 | byte by byte, checked and copied again (S1) |
@@ -89,7 +90,8 @@ Five variants that count the elements first: small containers 5 to 11 % slower, 
 ### R1 for `parseError`: the indexer says where it stopped (#35)
 
 The machine goes on from where the indexer failed. A string of 1 MB without its end 19.6 → 1.4 ms, 80,000 records without the last byte
-180 → 23 ms; peak for records 6.2 → 2.3 B/B, for deep nesting 29.7 → 20.0. The part for `Reader` is [still open](#r1-the-indexer-says-where-it-stopped-for-reader).
+180 → 23 ms; peak for records 6.2 → 2.3 B/B, for deep nesting 29.7 → 20.0.
+The part for `Reader` is [still open](#r1-the-indexer-says-where-it-stopped-for-reader).
 
 ### W1, W2, W3. The writer (#34)
 
@@ -106,7 +108,7 @@ several threads can write one.
 Rejected: a table of the integers below 1000 (182 → 189), and the line start computed once for each container (nested_100 15.4 →
 10.7).
 
-### O2. Fields in order when typed objects are read
+### O2. Fields in order when typed objects are read (#37)
 
 The search for the field of a name begins after the field found last and goes outwards from there, so it needs one comparison if the
 members come in the order of the fields.
@@ -118,7 +120,8 @@ members come in the order of the fields.
 | 50 fields, in order / reversed / shuffled | 12770 / 12830 / 12820 | 4420 / 6070 / 12480 |
 | 6 fields, in order / reversed / shuffled | 618 / 620 / 618 | 607 / 678 / 678 |
 
-Expected were 10 to 15 % for records; it is 5 %. Worse: few fields in another order, up to 11 %; a type with two fields 1 to 14 %.
+Expected were 10 to 15 % for records; it is 5 %. Worse: few fields in another order, 10 %; a type with two fields 1 to 14 %. An order
+made on purpose needs up to three times as many comparisons as before, but never more than one for each field and name.
 Rejected: to go forwards only and around once (20 fields reversed 3800, 50 fields reversed 22,100), and to keep the old search below 8
 fields (records 143 MB/s, as the new loop then only costs).
 
@@ -191,24 +194,22 @@ among the first.
 
 ### I1. An index with half the memory
 
-**State: tried without proofs, and worth it; the version with proofs comes next.** Documents of records keep 1.13 B/B instead of 2.25,
+**State: tried without proofs, and worth it; the version with proofs is being made.** Documents of records keep 1.13 B/B instead of 2.25,
 `Doc.parse` takes 0.89 of the time (mean of 16 files), twitter and citm_catalog 0.87 and 0.86. Nested arrays with all values used are
-9 % slower. Differences from the plan below: 41 bits for the start (texts up to 256 GB) and 22 for the length; what does not fit
-becomes a large integer in the same place, so there is no other constant for long texts; and the interface stays, since `Doc.index`
-becomes a function with the present numbers and `entry` is computed. So it is not tied to a first release.
+9 % slower.
 
 **Why.** Two numbers of 8 bytes for each value and name, 2.24 B/B for records, 6 for small containers, when both would fit into
 one.
 
-**Change.** One number for each entry: `first + 2^38 · (second − start)`, where for arrays and objects the number of entries
-inside takes the place of the second part. 38 bits are enough for texts up to 32 GB (2^35 bytes and 3 bits for the kind); 25 bits
-are left for lengths below 32 MB. A longer string or array makes this one number a large one: slower and bigger, but still
-correct, since these are natural numbers. For texts above 32 GB another constant.
+**Change.** One number for each entry: `first + 2^41 · (second − start)`, where for arrays and objects the number of entries
+inside takes the place of the second part. 41 bits are enough for texts up to 256 GB (2^38 bytes and 3 bits for the kind); 22 bits
+are left for strings up to 2 MB and arrays up to 4 million entries. Where a start or a length does not fit, this one number becomes a
+large one: slower and bigger, but still correct, since these are natural numbers.
 
 **Gain.** Half the index: documents of records 2.24 → 1.12 B/B, and half the peak of everything that has an index, also rejection,
-`Reader` and `fromJson?`. One `push` and one read in place of two: about 4 ns an entry, 10 to 15 % for `Doc.parse` on records;
-fewer cache misses. **Not only inside:** `Doc.index` is public, and so is the meaning of a node's `entry`: it steps by 1 instead
-of 2, which `Doc.node?` documents. So it must come before a first release or not at all.
+`Reader` and `fromJson?`. One `push` and one read in place of two: about 4 ns an entry, about 11 % for `Doc.parse`;
+fewer cache misses. **The interface stays:** `Doc.index` becomes a function that gives the present two numbers, and a node's `entry`
+is computed. So this is not tied to a first release.
 
 **Proof.** Large. The format is in the machine, `go`, `Doc.valid` and 24 modules of the proofs. The way to limit this: the machine
 and `valid` keep the present index as a definition only, the document holds the packed one, and the accessors are proved to read
@@ -216,7 +217,7 @@ from it what they would read from the other. Then `Walk`, `First`, `Locate` and 
 `Build`, `Edit`, `Limit` and `Reader` change.
 
 **Could get worse:** code becomes harder to read in one place; texts with one very long array. **Measure:** everything. **Depends
-on:** nothing; its prototype comes before `Reader`. *Rejected beside it:* 4-byte numbers in a `ByteArray`
+on:** nothing; it comes before `Reader`. *Rejected beside it:* 4-byte numbers in a `ByteArray`
 (Lean has no read of 4 bytes there, so four reads and shifts) and a `FloatArray` as a store of 8 bytes (conversion by bits each
 time, and proofs about floats for something that is none).
 
@@ -228,7 +229,7 @@ with five GMP operations.
 **Change.** The method of Eisel and Lemire: the coefficient times a power of ten rounded to 128 bits, from a table, with four
 products of `UInt64`; if the result is too near to a boundary, today's way.
 
-**Gain.** About 250 → 30 ns: canada typed 59 → 130 to 180 MB/s. The same table would make F1 several times as fast again, by the
+**Gain.** About 250 → 30 ns: canada typed 65 → 130 to 180 MB/s. The same table would make F1 several times as fast again, by the
 methods known as Ryū and Schubfach. **Proof.** Large: bounds for the table (some 600 entries, by evaluation), and that the cut
 product decides. **Could get worse:** the table, 10 KB. Intricate, but the gain is large and other libraries live from it.
 **Measure:** `read-typed` canada, decimals_17. **Depends on:** nothing; the lemma about the interval of F1 would help.
@@ -243,9 +244,9 @@ Risk: none. Measure: `read` on the number files. Later, with P1.
 
 For records `buildFrom` looks up each name in the cache, pushes it into a new array, and compares that array with the last one.
 Once the number of children is known (from a count as in M3), the names of the last object of this size can be compared with the text
-first; if all agree, no array is made. Gain: about 15 ns a member, 10 to 15 % on records, and one allocation for each object. Proof: medium, in
-`Build.lean`. Risk: the count made small containers slower in M3; objects of equal size with
-different names pay for a comparison that mostly fails at the first name.
+first; if all agree, no array is made. Gain: about 15 ns a member, 10 to 15 % on records, and one allocation for each object.
+Proof: medium, in `Build.lean`. Risk: the count made small containers slower in M3; objects of equal size with different names pay
+for a comparison that mostly fails at the first name.
 
 ### D1. Deriving for types with many fields
 
@@ -291,7 +292,7 @@ must be decided for good, as it cannot be changed later.
 
 ## Order
 
-By gain for the effort. Each line is one pull request, with measurements before and after.
+By gain for the effort; the first three are being worked on. Each line is one pull request, with measurements before and after.
 
 | | Idea | Gain | Proof | Code |
 |---|---|---|---|---|
@@ -301,13 +302,13 @@ By gain for the effort. Each line is one pull request, with measurements before 
 | 4 | R1 for `Reader` | texts in pieces about 5 times | medium | |
 | 5 | P1 floats read | typed floats 2 to 3 times | large | a table |
 | 6 | N1 repeated names | 3 times, rare | small to medium | |
-| 7 | S2, then S1 strings | at most 10 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
+| 7 | S2, then S1 strings | at most 14 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
 | 8 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
 | 9 | canonical writing, maps | memory at the peak, rare | medium; small | |
 | 10 | O1, T1 | 10 %, or rare; O1 has the risk seen in M3 | medium | |
 
-I1 comes before `Reader`, S1, S2, O1 and T1, since they read the index and would be proved twice. After number 4 the question is whether users need more speed at all; everything below is small,
-rare or expensive.
+I1 comes before `Reader`, S1, S2, O1 and T1, since they read the index and would be proved twice. After number 4 the
+question is whether users need more speed at all; everything below is small, rare or expensive.
 
 ## Ready for quick versions
 
