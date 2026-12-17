@@ -209,6 +209,11 @@ marked and repeated in the same way, may be shown beside the first.
   about 7 % mean nothing.
 * [`results/rough-2026-12-16-new-2`](results/rough-2026-12-16-new-2/report.md): the same for commit 8d61af6, only `write`, `write-typed` and the
   adversarial inputs, now with late errors and refusals by options. 270 of 1953 processes stayed disturbed (marked `!`).
+* [`results/reference-2026-12-17`](results/reference-2026-12-17/report.md): a run on one core of a machine with no other work, with turbo on: the prototype of the new library
+  (commit 64c42d4) against `baseline`, Lean core, yyjson, simdjson, serde_json and python-exact. None of 3825 processes was disturbed. This is the
+  reference for work on performance, until the final run with a fixed frequency.
+* [`results/memory-2026-12-17`](results/memory-2026-12-17/memory.md): the memory of every operation, for the same commit.
+* [`results/cores-2026-12-16`](results/cores-2026-12-16/cores.md): 1, 2, 4 and 8 cores, for commit f3e78d5. None of 1288 processes was disturbed.
 * [`results/features.md`](results/features.md): what each library does not do.
 
 What the run shows, for the step `baseline` and `read-use`:
