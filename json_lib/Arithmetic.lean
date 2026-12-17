@@ -38,6 +38,8 @@ def prices : Array Float := words count fun s => (s % 100000).toFloat / 100
 def naturals : Array Nat := words count fun s => (s % 1000000).toNat
 /-- Milliseconds since 1970, or large ids. -/
 def times : Array Nat := words count fun s => (1700000000000 + s % 100000000000).toNat
+/-- Integers with 30 digits. -/
+def huge : Array Nat := times.map (· * 100000000000000001)
 def times64 : Array Int64 := times.map .ofNat
 def times64Large : Array UInt64 := words count fun s => 9223372036854775808 + s
 def times32 : Array UInt32 := words count fun s => 4000000000 + (s % 100000000).toUInt32
@@ -107,7 +109,9 @@ def main : IO UInt32 := do
     ← check "read large UInt32" 0 (toJsonString times32) (readSize UInt32),
     -- an `Int` of this size is a large integer by itself
     ← check "read times as Int" 2000 late (readSize Int),
-    ← check "read a tree, 17 digits" 0 long fun s => match tree s with | .arr a => a.size | _ => 0]
+    ← check "read a tree, 17 digits" 0 long fun s => match tree s with | .arr a => a.size | _ => 0,
+    -- a product and a sum, and no division
+    ← check "read a tree, integers with 30 digits" 2000 (toJsonString huge) fun s => match tree s with | .arr a => a.size | _ => 0]
   return if results.all id then 0 else 1
 
 end Arithmetic

@@ -149,6 +149,15 @@ example : (JsonNumber.make false 9007199254740993 0).toFloat.toBits = (900719925
 set_option maxHeartbeats 1000 in
 example : JsonNumber.ofFloat? 0.30000000000000004 = some (.make false 30000000000000004 (-17)) := by decide +kernel
 
+-- an integer of more than 18 digits, where the compiled program looks at the last 18 alone. This is about `joined` and `make`: the kernel
+-- cannot compute with positions in a text (`number`), since the size of `USize` depends on the machine
+set_option maxHeartbeats 200 in
+example : Internal.joined true 12 345678901234567801 0 = .make true 12345678901234567801 0 := by decide +kernel
+set_option maxHeartbeats 200 in
+example : Internal.joined true 12 345678901234567800 0 = .make true 12345678901234567800 0 := by decide +kernel
+set_option maxHeartbeats 200 in
+example : JsonNumber.make false 12345678901234567800 0 = .make false 123456789012345678 2 := by decide +kernel
+
 -- bytes as a string, for which the compiled program first looks whether all are ASCII. This is about `ofBytes` alone: the kernel
 -- cannot compute the parts of a text (`slice`) or `Json.parse`
 set_option maxHeartbeats 200 in
@@ -169,6 +178,24 @@ example : Internal.pushString false "" "abé" = "\"abé\"" := by decide +kernel
     2 ^ 64, 10 ^ 19, 17976931348623157, 22250738585072014].all fun c =>
   [-400, -340, -324, -308, -251, -250, -249, -100, -23, -22, -4, -1, 0, 1, 22, 23, 100, 249, 250, 251, 292, 293, 400].all fun x : Int =>
     (JsonNumber.floatOf false c x).toBits == (Float.ofScientific c (decide (x < 0)) x.natAbs).toBits
+
+/-! Integers with more than 18 digits are put together from the last 18 and those before. `digits n` has `n` digits; from `n` digits
+on, texts with zeros from each place to the end, and with zeros everywhere but at the first and one other place. -/
+
+def digits (n : Nat) : String := String.ofList ((List.range n).map fun i => Char.ofNat (0x31 + i * 7 % 9))
+
+def wholes (n : Nat) : List String :=
+  (List.range n).flatMap fun k =>
+    [digits (n - k) ++ "".pushn '0' k, "1" ++ ("".pushn '0' (n - 2 - k) ++ "7" ++ "".pushn '0' k)]
+
+/-- The number is the one that `make` gives for the digits, with and without a sign, with zeros after the point, and with an exponent. -/
+def readsWhole (s : String) : Bool :=
+  let c := s.toList.foldl (fun c d => 10 * c + (d.toNat - 0x30)) 0
+  let reads (text : String) (n : JsonNumber) : Bool := (Json.parse text).toOption == some (.num n)
+  reads s (.make false c 0) && reads ("-" ++ s) (.make true c 0) && reads (s ++ ".000") (.make false c 0) &&
+    reads ("-" ++ s ++ ".00e-20") (.make true c (-20)) && reads (s ++ ".5") (.make false (10 * c + 5) (-1))
+
+#guard [4, 17, 18, 19, 20, 35, 36, 37, 38, 53, 54, 55, 56, 72, 73, 145].all fun n => (wholes n).all readsWhole
 
 /-! ## Errors of syntax -/
 
