@@ -468,9 +468,12 @@ def fromJsonHandler (names : Array Name) : CommandElabM Bool := do
         (← liftTermElabM (withoutExporting (mkFromJson T cut))).forM elabCommand
       let start ← get
       let errors ← errorCount
-      let done ← try define true; pure ((← errorCount) == errors)
+      -- Not `async`, since errors of the compiler would come after they are counted.
+      let done ← try
+          withScope (fun s => { s with opts := Elab.async.set s.opts false }) (define true)
+          pure ((← errorCount) == errors)
         catch e => if e.isInterrupt then throw e else pure false
-      -- With an error it is done again in one function, which gives one message, for the first field that has an error.
+      -- With an error it is done again in one function, which gives the messages of that function only.
       unless done do
         set start
         reporting (define false)

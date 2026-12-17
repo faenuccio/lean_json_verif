@@ -126,6 +126,20 @@ forgetting structure NoReaders where
   (a0 a1 : Nat) (f : Nat → Nat) (a3 a4 a5 a6 a7 a8 : Nat) (g : Nat → Bool)
   deriving FromJson
 
+noncomputable def someNat : Nat := Classical.choice ⟨1⟩
+
+/-! An error of the compiler, too, does not name a part of the reader. -/
+
+/--
+error: failed to compile definition, consider marking it as 'noncomputable' because it depends on 'someNat', which is 'noncomputable'
+---
+error: failed to compile definition, consider marking it as 'noncomputable' because it depends on 'instFromJsonNotComputed.read', which is 'noncomputable'
+-/
+#guard_msgs in
+forgetting structure NotComputed where
+  (a0 a1 a2 a3 a4 a5 a6 a7 : Nat) (a8 : Nat := someNat)
+  deriving FromJson
+
 /-- The name of a part is taken: the reader is not cut. -/
 structure Taken where
   (a0 a1 a2 a3 a4 a5 a6 a7 a8 : Nat)
