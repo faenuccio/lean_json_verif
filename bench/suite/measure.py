@@ -251,6 +251,9 @@ def merge(name, parts, replace=False):
         environment["disturbed"] += other["disturbed"]
         environment["finished"] = other["finished"]
         records += found
+    # In the order of a single run; the tables and charts keep it.
+    order = {library: place for place, library in enumerate([step.library for step in steps()] + list(REFERENCES))}
+    environment["libraries"] = dict(sorted(environment["libraries"].items(), key=lambda item: order.get(item[0], len(order))))
     environment["complete"] = not environment["missing"]
     write(target, environment, records)
     return target

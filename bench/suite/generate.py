@@ -79,6 +79,58 @@ def strings_non_ascii(rng):
     return array(lambda: '"' + "".join(rng.choice(SCRIPTS) for _ in range(8)) + '"')
 
 
+FRENCH = "été où déjà élève français là même forêt à côté très après première maison jour avec pour dans".split()
+
+
+def texts_lines(rng):
+    """Messages as people write them: lines of about 40 to 85 characters, some blank lines, quotation marks now and then."""
+
+    def element():
+        lines, count = [], rng.randint(1, 30)
+        while len(lines) < count:
+            line, width = rng.choice(WORDS).capitalize(), rng.randint(40, 75)
+            while len(line) < width:
+                word = rng.choice(WORDS)
+                line += f' "{word}"' if rng.random() < 0.03 else " " + word
+            lines.append(line + ("\n" if rng.random() < 0.15 else ""))
+        return compact("\n".join(lines))
+
+    return array(element)
+
+
+def texts_french(rng):
+    """Paragraphs of 100 to 1000 characters in which many words have an accent."""
+
+    def element():
+        text, size = "", rng.randint(100, 1000)
+        while len(text) < size:
+            text += rng.choice(FRENCH if rng.random() < 0.4 else WORDS) + " "
+        return compact(text)
+
+    return array(element)
+
+
+def texts_short(rng):
+    """Typical short strings in data: names, e-mail addresses, dates, links and identifiers, most of them shorter than 60 bytes."""
+
+    def element():
+        word = lambda: rng.choice(WORDS)  # noqa: E731
+        kind = rng.randrange(6)
+        if kind == 0:
+            return compact(word().capitalize() + " " + word().capitalize())
+        if kind == 1:
+            return compact(f"{word()}.{word()}@{word()}.example")
+        if kind == 2:
+            return compact(f"2026-{rng.randint(1, 12):02}-{rng.randint(1, 28):02}T{rng.randint(0, 23):02}:{rng.randint(0, 59):02}:00Z")
+        if kind == 3:
+            return compact("https://example.org/" + "/".join(word() for _ in range(rng.randint(1, 6))))
+        if kind == 4:
+            return compact(f"{rng.getrandbits(128):032x}")
+        return compact(word())
+
+    return array(element)
+
+
 def whitespace(rng):
     """Small values separated by long runs of white space, as in deeply indented text."""
     return array(lambda: "\n" + " " * rng.randrange(20, 60) + rng.choice(["true", "null", "1"]))

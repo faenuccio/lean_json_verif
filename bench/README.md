@@ -9,7 +9,7 @@ libraries most used elsewhere: simdjson, yyjson, RapidJSON and nlohmann/json (C 
 ```sh
 bench/bench.py fetch       # download the pinned libraries and data files
 bench/bench.py build       # build all drivers, and our library at each step of steps.toml
-bench/bench.py run         # a rough run of the main points on one core, about 45 minutes
+bench/bench.py run         # a rough run of the main points on one core; several hours with all steps
 bench/bench.py memory --name my-memory      # the memory of every operation, about 5 minutes
 bench/bench.py cores --name my-cores        # 1, 2, 4 and 8 cores, about 25 minutes
 bench/bench.py report bench/results/NAME    # write the report again, and draw the charts
@@ -24,12 +24,20 @@ bench/bench.py run --name long-strings --points strings_plain twitter --tasks re
   --libraries 'ours:*' lean-core simdjson
 ```
 
+The time of a run grows with the number of libraries, and every step of ours counts as one for each of its modes. To compare the library
+before the performance stage and after it with the other libraries, which takes about an hour:
+
+```sh
+bench/bench.py run --name then-and-now \
+  --libraries 'ours:renamed-*' 'ours:strings-*' lean-core serde simdjson yyjson rapidjson nlohmann python
+```
+
 `bench.py list` lists the points, tasks, libraries and steps, and `bench.py features` tests what each
 library does not do ([`results/features.md`](results/features.md)).
 
 Needed: Linux, Python 3.11 or later, gcc and g++ with C++20, cargo 1.88 or later, [uv](https://docs.astral.sh/uv/), elan, git
 and rsync. Everything downloaded, built or generated is in `cache/`, which git ignores and which may be
-deleted; it takes about 1 GB.
+deleted; it takes about 1 GB, and 200 MB more for each step of our library.
 
 **Limit the memory of the whole suite.** Some inputs are there to show how a library fails, and a machine that runs out of memory stops other
 programs. With systemd, this puts everything into a group that may use 6 GB (gigabytes), which is enough for all the commands above:
@@ -65,13 +73,15 @@ input that isolates it.
 
 | Group | Points |
 |---|---|
-| scanning | `strings_plain`, `strings_escapes`, `strings_unicode_escapes`, `strings_non_ascii`, `whitespace` |
+| scanning | `strings_plain`, `strings_escapes`, `strings_unicode_escapes`, `strings_non_ascii`, `texts_lines`, `texts_french`, `texts_short`, `whitespace` |
 | structure | `small_containers`, `array_flat`, `object_flat` (100 000 names), `records` (the same names again and again), `nested_100` |
 | numbers | `integers`, `decimals_17`, `exponents`, `integers_20_to_40` (digits), `decimals_1000` (digits) |
 | size | `documents_100k`, `documents_1M` (documents of 100 bytes, one call each); `size_1KB` to `size_1GB` of the same data |
 | whole | `twitter`, `citm_catalog`, `canada`, `twitterescaped`, `gsoc-2018`, `poet`, `lottie`, `github_events` |
 
-The generated inputs are about 2 MB each, made with a fixed seed. The files of the last group come from
+The generated inputs are about 2 MB each, made with a fixed seed. The three `texts_*` are there because no other point
+consists mainly of ordinary text: lines of the usual length, accents between ASCII letters, short strings of different lengths.
+Twice a change looked good, or nearly as good, on the other points and made such text slower. The files of the last group come from
 [nativejson-benchmark](https://github.com/miloyip/nativejson-benchmark) and
 [yyjson_benchmark](https://github.com/ibireme/yyjson_benchmark). A rough run leaves some points out;
 `size_1GB` is generated when it is needed and deleted afterwards.
