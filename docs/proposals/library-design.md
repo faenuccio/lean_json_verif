@@ -521,7 +521,7 @@ tree copies the names when a new one is added, so an object is built with `mkObj
   `String` took 3.5 ns, to a `ByteArray` 13 ns, since the string is first copied to bytes.
   `writeBytes` converts at the end, `writeTo` writes the buffer out whenever it exceeds 64 KB.
 * **Strings**: a string in which nothing needs an escape is copied as a whole; otherwise it is written
-  character by character. (To copy the pieces between the escapes is left to stage C.) Escaped are `"`, `\` and the control characters, with the short forms where they exist.
+  character by character, or, if it is long and has few escapes, by copying the text between them. Escaped are `"`, `\` and the control characters, with the short forms where they exist.
   `asciiOnly` escapes everything else too.
 * **Numbers** in one form that depends only on the number, hence canonical. `write` uses plain
   digits, unless that would append more than 20 zeros or the number is not 0 and below 10^-6 in

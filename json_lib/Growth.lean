@@ -512,17 +512,26 @@ def placesHold : Bool :=
 
 /-! ## Strings that are written -/
 
-/-- `pushString` gives what it gives when every character is written for itself: for up to 70 characters, all `a` but at one place. -/
+/-- `pushString` gives what it gives when every character is written for itself. The strings are all `a` but at one place, for up to 70
+characters; and then at two or three, where the second is up to 170 characters after the first. With 200 more characters at the end
+most of these strings have few enough of them that the text between is copied as a whole. So these pieces end at every place in a block of 64 bytes, and next
+to longer characters. -/
 def writtenHold : Bool :=
   let special := ["\x00", "\n", "\x1f", " ", "!", "\"", "#", "[", "\\", "]", "\x7f", "\u0080", "é", "\uffff", "😀"]
+  let a := "".pushn 'a'
   let check (ascii : Bool) (s : String) : Bool :=
     JsonLib.Internal.pushString ascii "" s == (s.foldl (JsonLib.Internal.pushEscaped ascii) "\"").push '"'
-  [false, true].all fun ascii => (List.range 70).all fun n => check ascii ("".pushn 'a' n) &&
-    (List.range (n + 1)).all fun k => special.all fun c => check ascii ("".pushn 'a' k ++ c ++ "".pushn 'a' (n - k))
+  [false, true].all fun ascii =>
+    ((List.range 70).all fun n => check ascii (a n) &&
+      (List.range (n + 1)).all fun k => special.all fun c => check ascii (a k ++ c ++ a (n - k))) &&
+    (List.range 170).all fun n => special.all fun c => ["\"", "é", "😀"].all fun d =>
+      [0, 1, 31, 32, 33, 62, 63, 64, 65, 127, 128].all fun k => ["", a 200].all fun t =>
+        check ascii (d ++ a n ++ c ++ a k ++ t) && check ascii (a n ++ d ++ c ++ a k ++ d ++ t)
 
-/-- How many times as long it takes to count the characters of a string of 1 MB as to see that none of them needs an escape. The
-shortest of many runs is taken, so that other programs matter little; and nothing is allocated, so that the memory does not matter. -/
-def copiedRatio : IO Float := do
+/-- How many times as long it takes to count the characters of a string of 1 MB as to see that none of them needs an escape: for the
+whole string at once, and to find the end of a run. The shortest of many runs is taken, so that other programs matter little; and
+nothing is allocated, so that the memory does not matter. -/
+def copiedRatio : IO (Float × Float) := do
   let s := "".pushn 'a' 1000000
   let shortest (f : String → Nat) (result : Nat) : IO Nat := do
     let mut best := 0
@@ -536,7 +545,8 @@ def copiedRatio : IO Float := do
     return best
   let copied ← shortest (fun s => if JsonLib.Internal.allCopied false s 0 then 1 else 0) 1
   let count ← shortest (fun s => s.foldl (fun n c => if c = 'b' then n else n + 1) 0) 1000000
-  return count.toFloat / copied.toFloat
+  let run ← shortest (JsonLib.Internal.runEnd false · 0) 1000000
+  return (count.toFloat / copied.toFloat, count.toFloat / run.toFloat)
 
 /-! ## Measurements that measure nothing -/
 
@@ -572,11 +582,16 @@ def measureAll (args : List String) : IO UInt32 := do
   unless writtenHold do
     IO.eprintln "wrong: the text of a string"
     return 3
-  let ratio ← copiedRatio
+  let (ratio, runRatio) ← copiedRatio
   if args.contains "-v" then IO.println s!"escapes are looked for {ratio} times as fast as characters are counted"
-  -- 17 to 25 is normal, and 2 if each byte is looked at by itself; a smaller loss than that is not noticed
+  -- 17 to 31 is normal, and 2 if each byte is looked at by itself; a smaller loss than that is not noticed
   if ratio < 4 then
     IO.eprintln s!"slow: escapes are looked for only {ratio} times as fast as characters are counted; does `joinFlags` go byte by byte?"
+    return 3
+  if args.contains "-v" then IO.println s!"and the end of a run {runRatio} times"
+  -- about 16 is normal
+  if runRatio < 4 then
+    IO.eprintln s!"slow: the end of a run is looked for only {runRatio} times as fast as characters are counted"
     return 3
   unless lastHolds do
     IO.eprintln "wrong: the last entry of a document is not the one that is meant"
