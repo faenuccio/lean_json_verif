@@ -2,8 +2,8 @@
 # requires-python = ">=3.11"
 # dependencies = ["matplotlib==3.10.8"]
 # ///
-"""One chart for each point and task: the steps of our library from left to right, and the reference
-libraries as horizontal lines. Run by `bench.py report DIRECTORY`, or
+"""One chart for each point and task: the steps of our library from left to right in the order of steps.toml,
+with a line for each way of use (tree, document), and the reference libraries as horizontal lines. Run by `bench.py report DIRECTORY`, or
 
     uv run suite/plot.py DIRECTORY
 """
@@ -39,7 +39,23 @@ def speeds(directory):
                 libraries.setdefault(record["library"], []).append(record["bytes"] / time * 1000)
     for key, libraries in disturbed.items():
         found[key] = libraries | found.get(key, {})
-    return environment, found
+    # The records are in the random order of the measurement, the environment has the order of steps.toml.
+    order = list(environment["libraries"])
+    return environment, {key: dict(sorted(found[key].items(), key=lambda item: order.index(item[0]))) for key in found}
+
+
+def ways_of_use(libraries):
+    """The names of our steps, and {way of use: {step: values}}. A step without a way reads into a tree."""
+    names, ways = [], {}
+    for library, values in libraries.items():
+        if library.startswith("ours:"):
+            name, way = library.removeprefix("ours:"), "tree"
+            for known in ("tree", "document"):
+                if name.endswith("-" + known):
+                    name, way = name.removesuffix("-" + known), known
+            names += [name] if name not in names else []
+            ways.setdefault(way, {})[name] = values
+    return names, ways
 
 
 def spread_labels(places, gap):
@@ -52,31 +68,36 @@ def spread_labels(places, gap):
 
 
 def draw(environment, point, task, libraries, target):
-    steps = {name.removeprefix("ours:"): values for name, values in libraries.items() if name.startswith("ours:")}
+    names, ways = ways_of_use(libraries)
     references = {name: statistics.median(v) for name, v in libraries.items() if not name.startswith("ours:")}
-    if not steps:
+    if not names:
         return
     figure, axes = plt.subplots(figsize=(7.2, 4.4), facecolor=SURFACE)
     axes.set_facecolor(SURFACE)
     axes.set_yscale("log")
-    medians = [statistics.median(values) for values in steps.values()]
-    positions = range(len(steps))
     for value in references.values():
         axes.axhline(value, color=REFERENCE, linewidth=1, zorder=1)
-    ranges = [
-        [m - min(v) for m, v in zip(medians, steps.values())],
-        [max(v) - m for m, v in zip(medians, steps.values())],
-    ]
-    axes.errorbar(positions, medians, yerr=ranges, color=OURS, linewidth=2, marker="o", markersize=8,
-                  markeredgecolor=SURFACE, markeredgewidth=2, elinewidth=1.5, capsize=3, zorder=3)  # fmt: skip
-    everything = [*references.values(), *medians]
+    everything, last = [*references.values()], []
+    for way, steps in ways.items():
+        medians = [statistics.median(values) for values in steps.values()]
+        ranges = [
+            [m - min(v) for m, v in zip(medians, steps.values())],
+            [max(v) - m for m, v in zip(medians, steps.values())],
+        ]
+        dashed = way == "document" and len(ways) > 1
+        axes.errorbar([names.index(name) for name in steps], medians, yerr=ranges, color=OURS, linewidth=2,
+                      linestyle="--" if dashed else "-", marker="o", markersize=7, markeredgewidth=2,
+                      markerfacecolor=SURFACE if dashed else OURS, markeredgecolor=OURS if dashed else SURFACE,
+                      elinewidth=1.5, capsize=3, zorder=3)  # fmt: skip
+        everything += medians
+        last.append((medians[-1], f"ours, {way}" if len(ways) > 1 else "ours", True))
     low, high = math.log10(min(everything)) - 0.15, math.log10(max(everything)) + 0.15
     axes.yaxis.set_major_formatter(lambda value, _: f"{value:,g}")
     axes.yaxis.set_minor_formatter(lambda value, _: "")
     axes.set_ylim(10**low, 10**high)
-    axes.set_xlim(-0.4, len(steps) - 0.6)
+    axes.set_xlim(-0.4, len(names) - 0.6)
     # Names at the right end, moved apart where the lines are close together.
-    ends = sorted([(value, name, False) for name, value in references.items()] + [(medians[-1], "ours", True)])
+    ends = sorted([(value, name, False) for name, value in references.items()] + last)
     places = spread_labels([math.log10(value) for value, _, _ in ends], (high - low) / 21)
     for (value, name, mine), place in zip(ends, places):
         axes.annotate(
@@ -85,7 +106,8 @@ def draw(environment, point, task, libraries, target):
             color=TEXT if mine else QUIET, fontweight="bold" if mine else "normal",
             arrowprops={"arrowstyle": "-", "color": OURS if mine else REFERENCE, "linewidth": 0.7, "shrinkA": 0, "shrinkB": 0, "relpos": (0, 0.5)},
         )  # fmt: skip
-    axes.set_xticks(list(positions), list(steps))
+    many = len(names) > 6
+    axes.set_xticks(range(len(names)), names, rotation=40 if many else 0, ha="right" if many else "center", rotation_mode="anchor")
     axes.set_ylabel("MB of input text per second (logarithmic)", color=QUIET)
     axes.set_title(f"{point}: {task}", loc="left", color=TEXT, fontweight="bold")
     note = f"{environment['plan']['kind']} run {environment['run']}; median, with the range over {environment['plan']['rounds']} processes"
@@ -94,7 +116,7 @@ def draw(environment, point, task, libraries, target):
     for side in ("top", "right", "left"):
         axes.spines[side].set_visible(False)
     axes.spines["bottom"].set_color(REFERENCE)
-    figure.subplots_adjust(left=0.1, right=0.74, top=0.91, bottom=0.13)
+    figure.subplots_adjust(left=0.1, right=0.74, top=0.91, bottom=0.25 if many else 0.13)
     figure.savefig(target, metadata={"Date": None})
     plt.close(figure)
 

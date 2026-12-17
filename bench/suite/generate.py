@@ -83,7 +83,7 @@ FRENCH = "été où déjà élève français là même forêt à côté très ap
 
 
 def texts_lines(rng):
-    """Messages as people write them: lines of 40 to 75 characters, quotation marks now and then, a blank line between paragraphs."""
+    """Messages as people write them: lines of about 40 to 85 characters, some blank lines, quotation marks now and then."""
 
     def element():
         lines, count = [], rng.randint(1, 30)
@@ -111,7 +111,7 @@ def texts_french(rng):
 
 
 def texts_short(rng):
-    """What most strings in data are: names, e-mail addresses, dates, links and identifiers, of 3 to 70 bytes."""
+    """Typical short strings in data: names, e-mail addresses, dates, links and identifiers, most of them shorter than 60 bytes."""
 
     def element():
         word = lambda: rng.choice(WORDS)  # noqa: E731
