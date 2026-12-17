@@ -79,7 +79,7 @@ theorem Rest.succ (h : Rest a i (b :: bs)) : Rest a (i + 1) bs :=
 theorem ofBytes_eq {b : ByteArray} {S : List Char} (h : b.data.toList = utf8String S) :
     ofBytes b = String.ofList S := by
   have hv : b.IsValidUTF8 := JsonSpec.isValidUTF8_iff.2 ⟨S, h.symm⟩
-  have hv' : b.validateUTF8 = true := by simpa using hv
+  have hv' : isUTF8 b = true := by simpa [isUTF8] using hv
   rw [ofBytes, dite_eq_left hv', ← String.toByteArray_inj]
   refine ByteArray.ext (Array.toList_inj.1 ?_)
   rw [← JsonSpec.utf8String_toList (String.ofList S), String.toList_ofList, ← h]
