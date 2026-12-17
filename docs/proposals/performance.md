@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2 and T2; their
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2 and T3; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -14,7 +14,8 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Sixteen bytes are compared at once (S4): the index of ordinary texts takes 0.57 to 0.75 of the time, trees 0.86 to 0.92.
   Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.85 of the time.
   Floats from 2^(-37) to 2^52 are written 3 to 8 times as fast (F2).
-  Typed data is read without an object for each number (T2): arrays of numbers in 0.50 to 0.68 of the time, records in 0.93.
+  Typed data is read with fewer objects (T2, T3): arrays of numbers in 0.50 to 0.68 of the time, records in 0.90, and types with
+  alternatives more than twice as fast.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -50,7 +51,7 @@ This table has only what is still slow or large.
 |---|---|---|---|
 | write typed, floats (`canada`) | 445 MB/s, serde_json 1422 | | the digits, one character at a time; see [F2](#f2-floats-written-with-one-product-of-words) |
 | write typed, floats below 2^(-37) or from 2^52 on | 0.5 to 2 µs each | | a search for the shortest digits ([F2](#f2-floats-written-with-one-product-of-words)) |
-| read typed, records | 181 MB/s | | allocation; the index |
+| read typed, records | 190 MB/s | | the index; allocation |
 | read typed, floats with exponents beyond ±250 | 0.4 to 1.0 µs each | | large integers; see [P1](#p1-floats-with-one-product-of-words-45) |
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
 | strings with escapes to a tree | 149 MB/s | 132 | byte by byte, and copied again (S1) |
@@ -63,7 +64,7 @@ This table has only what is still slow or large.
 A profile of typed reading of records (#32, samples of the running program), as it is the most common case: the index about 25 %;
 allocating and freeing 20 to 25 %; finding the field for each name 20 %, with O2 13 %; checking the UTF-8 of strings again 5 to 6 %,
 of which S2 has removed most for ASCII; copying them 2 %. The rest is spread over many functions.
-Of the 15.5 objects allocated for each record the result needs 5.5; since T2 it is 12.5.
+Of the 15.5 objects allocated for each record the result needs 5.5; since T2 and T3 it is 10.5.
 
 ## Done
 
@@ -755,6 +756,50 @@ The peak of memory is the same. Types with a derived reader are compiled faster:
 
 Not done: the integers of 8 to 32 bits still go through a `JsonNumber`.
 
+### T3. Typed objects with fewer allocations
+
+* **Fields of a derived reader.** The loop that finds the entries of the fields made an object for "no error" at each name. `plainEntries` gives
+  the array alone, and an empty one for an error; then the loop from before finds the message.
+* **What depends on the names only.** The check that the names of the fields are distinct, and the array of zeros with which the loop begins, were
+  meant to be constants of the program. They were made again for each value of a type with alternatives. Now they are constants there too.
+* **Types with alternatives.** An object with one member needs no list of entries: `variantPlace` looks up its name.
+* **`n.field`**, for readers written by hand, makes no object for each member that it passes.
+* **Arrays** begin with room for their elements, if the first one shows how many there are, but for 16 at most.
+
+Equalities marked `csimp` say that results and errors are the same (`entries_fast`, `variant_fast`, `field_fast`). Code and proofs have about 220
+lines, of which about 130 are proofs. `lake test` has five more cases.
+
+Measured as for T2; "before" is with T2:
+
+| | MB/s | times, two builds | objects |
+|---|--:|--:|--:|
+| types with alternatives | 67 → 139 | 0.49, 0.49 | 15.3 → 2.8 |
+| a recursive type with alternatives | 55 → 128 | 0.43, 0.44 | |
+| records, read by hand with `n.field` | 125 → 144 | 0.87, 0.85 | 27 → 9.5 |
+| the same with an error in each record | 80 → 91 | 0.89, 0.90 | |
+| records | 181 → 190 | 0.95, 0.97 | 12.5 → 10.5 |
+| nested records | 164 → 173 | 0.94, 0.97 | 28.1 → 22.6 |
+| records with optional fields | 148 → 154 | 0.96, 0.97 | 8.7 → 7.7 |
+| fields in no order; unknown; escaped names | | 0.96 to 0.98 | |
+| names twice; an error in each record | | 0.96 to 1.00 | |
+| records with arrays of numbers | 193 → 198 | 0.97, 0.97 | 23 → 16 |
+| arrays of two numbers | 117 → 113 | 1.04, 1.03 | |
+| flat arrays of numbers or strings | | 0.99 to 1.03 | |
+
+The peak of memory, as an average for six lengths of the text: records with arrays of numbers 3.7 → 3.1 B/B, a recursive type 4.2 → 3.8, arrays
+of two numbers 9.2 → 9.5, arrays of unequal length 8.7 → 8.8, records 2.9 → 2.8. A type with 20 alternatives is compiled in 0.45
+instead of 0.51 s.
+
+Tried and left out:
+
+* The fields found so far as bits of a word, in place of the array of positions: 2 to 5 % better with the fields in order, worse otherwise, and
+  a type with 100 fields takes 18 % longer to compile.
+* Reading straight from the text without an index: nothing for one large text, 20 % for many small ones. It has to give up at names
+  with escapes and at unknown ones, and would be a second reader to prove.
+* Comparing names four bytes at a time: 1 to 4 % slower.
+* Room in an array for exactly the elements that it has, by counting them first: up to 13 % slower for arrays of numbers. Room as guessed from
+  the first element without a limit: with arrays in arrays the memory could grow with the square of the text.
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
@@ -833,7 +878,7 @@ Trials without proof come first. A version is proved only if it reaches the gain
 | | Trial | Proved if |
 |---|---|---|
 | **1** | Floats written with products of words in place of a search. It replaces F1 | typed writing of `canada` is 1.5 times as fast, and ordinary floats gain too. **Done**: 3.7 times, see [F2](#f2-floats-written-with-one-product-of-words) |
-| **2** | Typed records with fewer allocations: numbers straight from the digits to the value, no array of positions for each object, number arrays reserved; also the techniques of [con-leche](https://github.com/leanprover/con-leche), which reads its one format in a single pass without an index | 10 % less time on `records`. **Reached** (2026-12-17): `records` in 0.87 of the time, numbers in 0.64. The numbers are [done](#t2-numbers-straight-to-the-value); proofs of the rest follow |
+| **2** | Typed records with fewer allocations: numbers straight from the digits to the value, no array of positions for each object, number arrays reserved; also the techniques of [con-leche](https://github.com/leanprover/con-leche), which reads its one format in a single pass without an index | 10 % less time on `records`. **Reached** (2026-12-17): `records` in 0.87 of the time, numbers in 0.64. **Done** as [T2](#t2-numbers-straight-to-the-value) and [T3](#t3-typed-objects-with-fewer-allocations), except for a single pass without an index |
 | **3** | The structure of a text found with bit masks, the method of simdjson. This plan had rejected it as slower without vector instructions, without a measurement | `Doc.parse` is 1.25 times as fast on ordinary files, and small documents lose at most 3 %. **Done** with 16 bytes at a time: [S4](#s4-ends-are-found-16-bytes-at-a-time) |
 
 The ideas from before, all small, rare or expensive:
@@ -909,4 +954,4 @@ Assembly does not change the cost of creating Lean objects, which is the main li
    W1 to W3); those that traded one small cost for another did not (M1, M3), or gave less (O2). P2 gave a third too. Of what is left, O1 is
    of the second kind.
 2. *The gain of O2 and S2 on real records* was small since allocation is the largest part. They were counted later: 15.5 for each
-   record, of which 5.5 are needed (trial 2).
+   record, of which 5.5 are needed. T2 and T3 removed five of them, and `records` gained 10 %.

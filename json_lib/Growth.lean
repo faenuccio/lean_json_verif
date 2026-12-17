@@ -286,6 +286,13 @@ inductive Shape where
   | group (parts : Array Shape)
   deriving FromJson, ToJson
 
+/-- Read by hand, with a search for each field. -/
+structure Pair where
+  a : Nat
+  b : Option Nat
+instance : FromJson Pair where
+  read n := return { a := ← n.field Nat "a", b := ← n.field (Option Nat) "b" }
+
 def item (i : Nat) : Item := { id := i, name := s!"n{i}", tags := #["a", "b"], size? := some i, price := none }
 def wide (i : Nat) : Wide :=
   ⟨i, 1, 2, 3, 4, 5, 6, 7, 8, 9, i, none, none, none, none, none, none, none, none, none, 0, 1, 2, 3, 4, 5, 6, 7, 8, i⟩
@@ -404,7 +411,17 @@ def others : List Case :=
    typed "structures with 30 fields" (Array Wide) Array.size fun n => toJsonString ((Array.range (n / 10)).map wide),
    typed "structure, unknown members" Item (·.id) fun n => "{\"id\":1," ++ list n (fun i => s!"\"{i}\":{i}") ++ "," ++ rest,
    typed "structure, same name" Item (·.id) fun n => "{" ++ list n (fun i => s!"\"id\":{i}") ++ "," ++ rest,
+   typed "field, unknown members" Pair (·.a) fun n => "{\"a\":1," ++ list n (fun i => s!"\"{i}\":{i}") ++ "}",
+   typed "field, same name" Pair (·.a) fun n => "{" ++ list n (fun _ => "\"a\":1") ++ "}",
+   typed "arrays of different lengths" (Array (Array Nat)) Array.size fun n =>
+     array n fun i => if i % 100 = 0 then array 200 toString else s!"[{i}]",
+   shallow (typed "arrays in arrays" Shape Shape.count fun n =>
+     String.join (List.replicate n "{\"group\":[\"empty\",") ++ "\"empty\"" ++ String.join (List.replicate n "]}")),
    typed "constructors" (Array Shape) Array.size fun n => toJsonString ((Array.range n).map shape),
+   case "variant, the last of n names" (fun n => (docOf s!"\{\"{n - 1}\":1}", (Array.range n).map toString)) fun (d, names) =>
+     match d with
+     | some d => (d.root.variant #[] names).toOption.elim 0 (·.1)
+     | none => 0,
    typed "recursive type, wide" Shape Shape.count fun n => toJsonString (Shape.group ((Array.range n).map shape)),
    shallow (typed "recursive type, deep" Shape Shape.count fun n => toJsonString (deep n)),
    writes "structures" fun n => (Array.range n).map item,

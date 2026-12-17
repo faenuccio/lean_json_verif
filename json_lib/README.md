@@ -460,8 +460,8 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 `EquivBEq Json` and `LawfulHashable Json` are there too.
 
 **Internal, though outside `Internal`.** `Doc`: `packed`, `index`, `offset`, `above`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `slot`, `code`,
-`second`, `start`, `stop`, `endOf`, `stopSlot`, `entriesInside`, `longWord`, `word`, `intSlow?`, `intFast?`, `natSlow?`, `natFast?`, `floatFast?`, `choose`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `readArray`, `floatNamed?`,
-`intOfBits?`, `natOfBits?`, `numeral?`, `natInString?`, `notNat`, `natOrDigits?`, `uint64?`, `uint64Slow?`, `uint64Fast?`, `int64?`, `int64Slow?`, `int64Fast?`, and what derived readers consist of: `place`, `placeNear`, `distinctNames`, `display`, `entries`, `entriesFrom`, `entriesFast`, `nameError`, `variant`, `items`, `rest`,
+`second`, `start`, `stop`, `endOf`, `stopSlot`, `entriesInside`, `longWord`, `word`, `intSlow?`, `intFast?`, `natSlow?`, `natFast?`, `floatFast?`, `choose`, `slotFrom`, `slotOf`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `fieldSlot?`, `fieldFast`, `firstRoom`, `readArray`, `floatNamed?`,
+`intOfBits?`, `natOfBits?`, `numeral?`, `natInString?`, `notNat`, `natOrDigits?`, `uint64?`, `uint64Slow?`, `uint64Fast?`, `int64?`, `int64Slow?`, `int64Fast?`, and what derived readers consist of: `place`, `placeNear`, `distinctNames`, `display`, `entries`, `entriesFrom`, `entriesSlow`, `plainEntries`, `plainEntriesFrom`, `entriesFast`, `nameError`, `variant`, `variantPlace`, `variantSlow`, `variantFast`, `items`, `rest`,
 `Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`, `foldFrom`, `foldPiece`; `Reader`: its constructors. `Json`: `beq`, `child?`,
 `canonical?`, `treeOptions`, `parts`, `leanOf`, `leanParts`, `ofParts`, `writeFast`,
 `appendToFast`, `writeToFast`, `writeCanonicalFast`. `Names`: `empty`, `absent`, `distinctPairs`, `distinctFrom`, `distinctKeys`, `hashOf`, `ofKeysLike?`.

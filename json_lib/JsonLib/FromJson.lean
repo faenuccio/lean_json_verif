@@ -42,9 +42,41 @@ def field (n : d.Node) (α : Type) [FromJson α] (name : String) (default? : Opt
   | .ok m => n.fieldAt α name (m.elim 0 (·.slot)) (default?.or FromJson.onMissing)
   | .error e => .error e
 
+/-- The entry for `fieldAt`, as `field` finds it. -/
+@[noinline] def fieldSlot? (n : d.Node) (name : @& String) : Except d.Error Nat :=
+  match n.get? name with
+  | .ok m => .ok (m.elim 0 (·.slot))
+  | .error e => .error e
+
+/-- `field`, as it is compiled: usually without an object for each member, and with the reader of `α` in its place. -/
+@[inline] def fieldFast (n : d.Node) (α : Type) [FromJson α] (name : String) (default? : Option α := none) : d.Decode α :=
+  let p := n.slotOf name
+  match (if p = 1 then n.fieldSlot? name else .ok p) with
+  | .ok p => n.fieldAt α name p (default?.or FromJson.onMissing)
+  | .error e => .error e
+
+@[csimp] theorem field_fast : @field = @fieldFast := by
+  funext d n α _ name default?
+  unfold field fieldFast fieldSlot?
+  by_cases h : n.slotOf name = 1
+  · simp only [ite_eq_left h]
+    cases n.get? name <;> rfl
+  · simp only [ite_eq_right h, slotOf_eq h]
+    by_cases h0 : n.slotOf name = 0 <;> simp [h0]
+
+/-- The room for elements with which an array begins: their number, if all need as many entries as the first one. At most 16. Room for
+more would be wasted where this is wrong, and with nested arrays the waste could grow with the square of the text. -/
+def firstRoom (n : d.Node) : Nat :=
+  let k := n.entriesInside
+  if n.code = Internal.kArray ∧ 1 < k then
+    let size := Internal.sizeAt d.packed (n.slot + 1)
+    min 16 (if size ≤ 1 then k else (k + size - 1) / size)
+  else 1
+
 /-- Decode the elements of an array. -/
 @[inline] def readArray (n : d.Node) (α : Type) [FromJson α] : d.Decode (Array α) :=
-  n.foldElems (fun xs m => match FromJson.read m with | .ok x => .ok (xs.push x) | .error e => .error e) #[]
+  n.foldElems (fun xs m => match FromJson.read m with | .ok x => .ok (xs.push x) | .error e => .error e)
+    (Array.emptyWithCapacity n.firstRoom)
 
 /-- JSON has no numbers for the infinities and NaN ("not a number"); strings stand for them. -/
 def floatNamed? (n : d.Node) : Option Float :=
