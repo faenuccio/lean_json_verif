@@ -236,11 +236,22 @@ partial def serve (stdin stdout : IO.FS.Stream) : IO Unit := do
   stdout.flush
   serve stdin stdout
 
-/-- With the argument `lines` the standard input is JSON Lines, not requests: one reply for each line, at once. -/
+/-- For a try by hand: what the library and the checker of the specification say to the text in a file. -/
+def tryFile (path : System.FilePath) : IO Unit := do
+  let a ← IO.FS.readBinFile path
+  IO.println <| match Json.parseBytes a with
+    | .ok j => s!"library: accepted\n{j}"
+    | .error e => s!"library: refused, {e}"
+  IO.println <| match JsonSpec.evaluateBytes ⟨.reject, .keepLast⟩ a.data.toList with
+    | some v => s!"checker: accepted\n{showValue [.node v] ""}"
+    | none => "checker: refused"
+
+/-- With the name of a file, see `tryFile`. With the argument `lines` the standard input is JSON Lines, not requests: one reply for each line, at once. -/
 def main (args : List String) : IO Unit := do
   let stdout ← IO.getStdout
   if args = ["lines"] then
     Doc.foldLines (← IO.getStdin) (init := ()) fun _ n r => do
       stdout.putStrLn s!"{n}{showDoc true r}"
       stdout.flush
+  else if let [file] := args then tryFile file
   else serve (← IO.getStdin) stdout
