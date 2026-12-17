@@ -3,6 +3,7 @@ module
 public import JsonLibVerif.Packed
 public import JsonLibVerif.Index
 public import JsonLibVerif.Resume
+public import JsonLibVerif.Pieces
 public import JsonLibVerif.Feed
 public import JsonLibVerif.Describes
 public import JsonLibVerif.Sound
