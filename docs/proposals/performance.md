@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2 and W4; their
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, W4 and W5; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -9,7 +9,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
 * Numbers, the writer, the memory of small values and the rejection of texts are improved, the index has half the size (I1), texts in
   pieces are read 2 to 19 times as fast (R1), floats with 16 and more digits two to four times (P1), objects with repeated names
   1.2 to 4 times (N1), texts that are mostly long ASCII strings up to 2 times (S2), and integers of 19 to 54 digits 1.3 to 2 times (#49).
-  Long strings are written up to 12 times as fast (W4).
+  Long strings are written up to 12 times as fast (W4), those with few escapes 1.6 to 3.8 times (W5).
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for data in memory is mostly allocation, not computation. No large idea is left.
@@ -390,6 +390,30 @@ gain for strings with escapes), and eight bytes at a time as one word (0.15). `e
 since the index knows which strings have an escape; only with `loneSurrogates := .reject` gsoc-2018 is indexed 1.2 times as fast, and
 texts with many escapes 1 to 5 % slower.
 
+### W5. The text between two escapes is copied whole
+
+A string with an escape was written character by character, although most of it is copied as it is. Now `pushRuns` writes up to 32
+characters after each escape one by one; if none of them needs an escape, it looks for the next one, in blocks of 64 bytes with the loop of
+W4, and copies the text up to there. Strings below 64 bytes are written as before. `pushString_fast`, marked `csimp`, says that the
+output is the same; the proofs are about 130 lines.
+
+Medians of 3 rounds with 7 runs each, W4 against this change: gsoc-2018 4.16 → 2.52 ms as a tree and 3.79 → 2.21 typed; all other files
+0.89 to 1.02. The peak of the memory is 4 MB lower for gsoc-2018 and otherwise the same. One string of 1,000 bytes with an escape at its
+end takes 447 ns instead of 1722, one of 100 bytes 116 instead of 198.
+
+Worse: a copy that is short does not pay. Time for ASCII with one escape in so many characters, where W4 is 1:
+
+| one escape in | 8 | 12 | 17 | 20 | 24 | 30 | 40 | 64 | 100 |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| 64 bytes | 1.01 | 1.04 | 1.05 | 1.08 | 1.26 | 1.11 | 1.16 | 1.04 | 1.00 |
+| 200 bytes | 1.00 | 0.89 | 1.02 | 0.98 | 1.06 | 0.93 | 1.20 | 1.01 | 0.68 |
+| 1,000 bytes | 1.04 | 0.93 | 1.04 | 1.01 | 1.02 | 1.00 | 1.20 | 1.13 | 0.68 |
+| 1,000 bytes, 16 instead of 32 | 1.01 | 1.01 | 1.46 | 1.34 | 1.29 | 1.20 | 1.06 | 1.08 | 0.60 |
+
+Tried and left: 16 characters instead of 32. gsoc-2018 then takes 2.40 and 2.08 ms, but text with an escape every 17 to 30 characters, as with
+quotation marks, up to 1.46 times as long. To look for the end of each run at once made strings_escapes 1.45 times as slow. Strings of 64
+bytes gain nothing, so a limit somewhat above 64 may be better; that was not tried.
+
 ### Integers with more than 18 digits (#49)
 
 Every number is kept in lowest terms, so `make` asks whether the coefficient ends in 0, which for a large integer is a division by GMP
@@ -443,17 +467,6 @@ The other files did not change. This is less than two builds of the same code ca
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
 so that no theorem about the library is proved again.
-
-### W5. Strings with few escapes: the text between two escapes copied whole
-
-**Why.** A string with an escape is written character by character, although most of it is copied as it is.
-
-**Tried, without proof**, on top of W4: strings below 64 bytes as now; in longer ones up to 16 characters after each escape one by one,
-and only then the end of the run is looked for and the run copied. Part of the time of W4 alone: gsoc-2018 0.57 as a tree and 0.53 typed,
-all other files 0.9 to 1.1, as between builds. One string of 1,000 bytes with an escape at its end takes 481 ns instead of 1750. To look for
-the end of each run at once made strings_escapes 1.45 times as slow.
-
-**Proof.** The pieces begin and end at characters, and writing the characters of a piece gives the piece. **Depends on:** W4.
 
 ### S1. Escapes: pieces copied whole
 
@@ -532,12 +545,11 @@ By gain for the effort. Each line is one pull request, with measurements before 
 
 | | Idea | Gain | Proof | Code |
 |---|---|---|---|---|
-| **1** | W5 the text between two escapes copied whole when a string is written | gsoc-2018 1.8 times, else nothing | medium | tried |
-| 2 | N2 `.reject` without a search tree for each object | about 2 times at most, with that option; the first trial did not pay | medium | |
-| 3 | canonical writing, maps | memory at the peak, rare | medium; small | |
-| 4 | O1 names of the object before | 10 to 15 % on records; has the risk seen in M3 | medium | |
-| 5 | T1 typed data from a tree | memory at the peak, rare | medium | |
-| 6 | S1 escapes | 1.2 times for long texts with few escapes, else nothing | medium | tried |
+| **1** | N2 `.reject` without a search tree for each object | about 2 times at most, with that option; the first trial did not pay | medium | |
+| 2 | canonical writing, maps | memory at the peak, rare | medium; small | |
+| 3 | O1 names of the object before | 10 to 15 % on records; has the risk seen in M3 | medium | |
+| 4 | T1 typed data from a tree | memory at the peak, rare | medium | |
+| 5 | S1 escapes | 1.2 times for long texts with few escapes, else nothing | medium | tried |
 
 The question now is whether users need more speed at all; everything here is small, rare or expensive.
 
@@ -546,7 +558,7 @@ The question now is whether users need more speed at all; everything here is sma
 A quick version is a file beside the library, without proofs, that imports it, with a program that compares its results with the
 present ones on all test files and random input. Only then is it timed.
 
-Of the ideas that are left only W5, S1 and N2 have had one.
+Of the ideas that are left only S1 and N2 have had one.
 
 ## Verified assembly, later
 
