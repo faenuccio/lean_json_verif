@@ -58,7 +58,8 @@ which the C compiler makes one load. A word that does not pass the test is read 
 bytes of a word that passes are plain. -/
 
 /-- All eight bytes of the word are plain. The highest bit of each byte is looked at: it is set in the byte itself from 0x80 on, and in a
-difference if the byte is too small, with or without a borrow from the bytes below. -/
+difference if the byte is too small, with or without a borrow from the bytes below. (The word itself in the "or" only makes the proof easier:
+from 0x80 on, the bit is also set in one of the last two differences.) -/
 @[inline] def allPlain (w : UInt64) : Bool :=
   (w ||| (w - 0x2020202020202020) ||| ((w ^^^ 0x2222222222222222) - 0x0101010101010101)
     ||| ((w ^^^ 0x5C5C5C5C5C5C5C5C) - 0x0101010101010101)) &&& 0x8080808080808080 == 0
