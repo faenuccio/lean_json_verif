@@ -7,7 +7,7 @@ piece in which it stands; the other limits and the options that refuse a text ar
 
 Each piece is read by the fast indexer when it arrives (`JsonLib.Internal.Pieces`), only to find an error early; its index is not
 kept, since an index that grows with the text would need more memory. When the text is complete, the indexer reads it once more and
-writes the index. So this takes about twice the time of `Doc.parse`. The machine (`JsonLib.Internal.Machine`)
+writes the index. So this takes two to three times as long as `Doc.parse`. The machine (`JsonLib.Internal.Machine`)
 reads a piece byte by byte only if something is wrong in it, to say what it is, or if the piece has fewer than 16 bytes.
 -/
 module

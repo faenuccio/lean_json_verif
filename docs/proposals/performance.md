@@ -41,7 +41,7 @@ This table has only what is still slow or large.
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
 | strings with escapes to a tree | 134 MB/s | 132 | byte by byte, checked and copied again (S1) |
 | an object with 80,000 different names, each twice | 101-120 ms | 27-50 | four search trees (N1) |
-| texts in pieces (`Reader`) | half the speed of `Doc.parse` | | the text is read twice |
+| texts in pieces (`Reader`) | two to three times the time of `Doc.parse` | | the text is read twice |
 | `foldLines` by default | 37 to 41 MB/s | | one call for each byte; needs a function in Lean (L1) |
 | `fromJson?` from a tree, peak | 6.8 B/B (23 for empty strings) | 1.2 (2.7) | text, bytes and index (T1) |
 
@@ -237,9 +237,27 @@ Milliseconds (median of 3 processes), pieces of 64 KB:
 In pieces of 1,000 bytes twitter is read 7.5 times and records 4.6 times as fast, in pieces of 16 bytes 1.6 and 1.3 times; below that
 nothing changes (0.96 to 1.0).
 
-Memory: what is needed is the same. But the allocator gives freed memory back only after some time, and the text now arrives faster than
-that, so the measured peak can be higher: for records of 8 MB 4.0 instead of 3.6 B/B, of 32 MB 5.6 instead of 3.0. If freed memory is
-given back at once (`MIMALLOC_PURGE_DELAY=0`), it is 2.3 and 2.3 for both.
+Against `Doc.parse` for the whole text, 8 MB in pieces of 64 KB (the last two rows 4 MB), in ms:
+
+| | `Doc.parse` | `Reader`, before | after | times `Doc.parse` |
+|---|--:|--:|--:|--:|
+| records | 14.2 | 161 | 29.6 | 2.1 |
+| nested objects | 28.3 | 163 | 57.7 | 2.0 |
+| strings with escapes / plain | 11.3 / 4.9 | 165 / 156 | 22.9 / 10.6 | 2.0 / 2.1 |
+| `[1,1,…]` | 27.5 | 147 | 40.8 | 1.5 |
+| `[[[1]]],[[[1]]],…` | 43.3 | 204 | 88.2 | 2.0 |
+| `[[[[…` two million deep, closed again | 21.2 | 100 | 42.0 | 2.0 |
+| `{"a":{"a":…`, closed again | 8.4 | 48 | 17.3 | 2.1 |
+
+In another series, with another program, the factor was up to 2.7. A piece that begins directly after a `[` needs care: there the array may
+also end, for which the indexer has no mode, and the machine would read all that follows as long as arrays begin. `afterOpen` looks at
+the next byte and lets the indexer begin at once. Without it `[[[[…` took as long as before.
+
+Memory: what is needed is the same; with freed memory given back at once (`MIMALLOC_PURGE_DELAY=0`) the peaks before and after agree within
+0.1 B/B. But the allocator normally gives it back only after some time, and the text now arrives faster than that, so the measured peak can be
+higher: 9.4 instead of 6.5 B/B for `[[[…1,[1]…]]]` of 8 MB, 8.5 instead of 5.2 for nested objects of 32 MB. For records of 32 MB one
+measurement gave 5.6 instead of 3.0, another 2.7 for both. If the whole text comes as one piece, the peak is lower: records of
+8 MB 1.4 instead of 5.6, of 32 MB 2.7 instead of 7.6.
 
 Rejected: to keep the index from piece to piece, so that nothing is read twice. This takes about half the time again (records 4.3 ms,
 nested_100 8.9), but the index then grows with the text: peak for records 4.9 instead of 3.1 B/B in the trial. Rejected too: the machine

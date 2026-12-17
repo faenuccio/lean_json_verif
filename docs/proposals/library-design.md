@@ -1190,14 +1190,15 @@ def Doc.parseStream (h : IO.FS.Stream) (o : ReadOptions := {}) : IO (Except Pars
   policies `reject` are checked on the finished index, so `finish` reports them.
 * *Code:* the fast indexer reads each piece, and the machine of §3.1 the token that the end of the piece cuts, with jumps
   (`Internal.Pieces`). This only finds errors early: the index is thrown away after each piece, and `finish` reads the whole
-  text once more with `Doc.parse`, which needs less memory than to let an index grow with the text. Together this takes about twice the
-  time of `Doc.parse`. If something is wrong, the machine reads the piece byte by byte and says what it is.
+  text once more with `Doc.parse`, which needs less memory than to let an index grow with the text. Together this takes two to three
+  times as long as `Doc.parse`. If something is wrong, the machine reads the piece byte by byte and says what it is.
   `feed` appends to the bytes that it has and does not copy them, provided that the old reader is not used again.
 * *Theorems,* about 1200 lines: `Reader.read_ok`: the pieces give a document exactly if `Doc.parse` gives one for the whole text, and the same one.
   `Reader.read_eq`: the errors are the same too, wherever the text is cut, if it is not longer than `maxBytes` and
   `USize.size`. Without this condition it is false: `Doc.parse` looks at the length first, and a reader may have
-  reported a syntax error before the limit was reached. `Reading.feed_early`: if a piece is accepted, then no error of syntax stands
-  before its end, whatever follows.
+  reported a syntax error before the limit was reached. `Reading.feed_early`, about the internal `Reading`: if a piece is
+  accepted, then no error of syntax stands before its end, whatever follows, as long as the whole text is shorter than `USize.size`. With
+  `skipBom` a `Reading` begins only when three bytes have arrived, so an error in the first two is reported with the third.
 
 **JSON Lines**, one document per line, covers many files larger than memory.
 
