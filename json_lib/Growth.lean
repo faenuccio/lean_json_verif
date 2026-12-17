@@ -12,7 +12,9 @@ it counts, so that a busy machine does not cause one.
 Before that it checks that no function gives 0 for all its texts, as it does if the input is not what was meant, and
 one text in which the entries of the index do not fit into 63 bits (`JsonLib.Internal.Packed`), since the other tests
 have no text that is so long; and strings of up to 70 bytes with one character or byte at every place that is not ASCII, as
-the C compiler takes many bytes at a time there (32 on x86-64, and 4 for what is left).
+the C compiler takes many bytes at a time there (32 on x86-64, and 4 for what is left). The same for writing: strings with one
+character at every place that may need an escape. And whether a long string needs an escape must be seen much faster than its
+characters are counted, which is so only as long as the C compiler takes many bytes at a time.
 
 `lake test` runs it; `lake exe growth -v` shows all times.
 -/
@@ -508,6 +510,34 @@ def placesHold : Bool :=
   (List.range 67).all fun n => JsonLib.Internal.ofBytes (a n) == "".pushn 'a' n &&
     (List.range (n + 1)).all fun k => valid.all (check · true n k) && invalid.all (check · false n k)
 
+/-! ## Strings that are written -/
+
+/-- `pushString` gives what it gives when every character is written for itself: for up to 70 characters, all `a` but at one place. -/
+def writtenHold : Bool :=
+  let special := ["\x00", "\n", "\x1f", " ", "!", "\"", "#", "[", "\\", "]", "\x7f", "\u0080", "é", "\uffff", "😀"]
+  let check (ascii : Bool) (s : String) : Bool :=
+    JsonLib.Internal.pushString ascii "" s == (s.foldl (JsonLib.Internal.pushEscaped ascii) "\"").push '"'
+  [false, true].all fun ascii => (List.range 70).all fun n => check ascii ("".pushn 'a' n) &&
+    (List.range (n + 1)).all fun k => special.all fun c => check ascii ("".pushn 'a' k ++ c ++ "".pushn 'a' (n - k))
+
+/-- How many times as long it takes to count the characters of a string of 1 MB as to see that none of them needs an escape. The
+shortest of many runs is taken, so that other programs matter little; and nothing is allocated, so that the memory does not matter. -/
+def copiedRatio : IO Float := do
+  let s := "".pushn 'a' 1000000
+  let shortest (f : String → Nat) (result : Nat) : IO Nat := do
+    let mut best := 0
+    for i in [0:40] do
+      let g := delay f s
+      let t ← IO.monoNanosNow
+      let r ← run g
+      let t' ← IO.monoNanosNow
+      if r ≠ result then throw (.userError "not the result")
+      best := if i = 0 then t' - t else min best (t' - t)
+    return best
+  let copied ← shortest (fun s => if JsonLib.Internal.allCopied false s 0 then 1 else 0) 1
+  let count ← shortest (fun s => s.foldl (fun n c => if c = 'b' then n else n + 1) 0) 1000000
+  return count.toFloat / copied.toFloat
+
 /-! ## Measurements that measure nothing -/
 
 /-- `lastNode` is the node that is meant: here the number 99, and the innermost array. -/
@@ -538,6 +568,15 @@ def measureAll (args : List String) : IO UInt32 := do
     return 3
   unless placesHold do
     IO.eprintln "wrong: a string with a byte that is not ASCII"
+    return 3
+  unless writtenHold do
+    IO.eprintln "wrong: the text of a string"
+    return 3
+  let ratio ← copiedRatio
+  if args.contains "-v" then IO.println s!"escapes are looked for {ratio} times as fast as characters are counted"
+  -- 17 to 25 is normal, and 2 if each byte is looked at by itself; a smaller loss than that is not noticed
+  if ratio < 4 then
+    IO.eprintln s!"slow: escapes are looked for only {ratio} times as fast as characters are counted; does `joinFlags` go byte by byte?"
     return 3
   unless lastHolds do
     IO.eprintln "wrong: the last entry of a document is not the one that is meant"

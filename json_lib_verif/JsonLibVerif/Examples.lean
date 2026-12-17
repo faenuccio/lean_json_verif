@@ -166,6 +166,11 @@ set_option maxHeartbeats 200 in
 example : Internal.ofBytes ⟨#[0x61, 0xC3, 0xA9]⟩ = "aé" := by decide +kernel
 set_option maxHeartbeats 200 in
 example : Internal.ofBytes ⟨#[0x61, 0xC3]⟩ = "" := by decide +kernel
+-- whether a string needs an escape, for which the compiled program joins flags of all bytes (`allCopiedFast`)
+set_option maxHeartbeats 200 in
+example : Internal.allCopied false "abé" 0 = true ∧ Internal.allCopied true "abé" 0 = false := by decide +kernel
+set_option maxHeartbeats 200 in
+example : Internal.pushString false "" "abé" = "\"abé\"" := by decide +kernel
 
 /-! The float of `c · 10^x`, where the ways to compute it change, and half-way between two floats, against core's
 `Float.ofScientific`. -/
