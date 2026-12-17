@@ -2,7 +2,7 @@
 # The error is the one of the machine from the beginning
 
 `parseError_eq`: where the indexer has stopped, `parseError` gives the error that the machine gives when it reads the whole text
-byte by byte, with the line and the column that `position` gives. So everything that is proved about the errors of the machine
+byte by byte. So everything that is proved about the errors of the machine
 holds for those of the parser.
 -/
 module
@@ -68,72 +68,16 @@ theorem runFrom_eq (i : USize) (s : State) : runFrom a i s = run a i.toNat s := 
   | case3 i s p h t hs => rw [run_skip ha, run_ge (size_le ha h), hs]
   | case4 i s p h k hs => rw [run_skip ha, run_ge (size_le ha h), hs]
 
-/-- Line and column in words, counted from 0, are those of `positionFrom`. -/
-theorem placeFrom_eq (i j line column : USize) (hl : line.toNat + (a.size - j.toNat) < USize.size)
-    (hc : column.toNat + (a.size - j.toNat) < USize.size) :
-    ((placeFrom a i j line column).1.toNat + 1, (placeFrom a i j line column).2.toNat + 1) =
-      positionFrom a i.toNat j.toNat (line.toNat + 1) (column.toNat + 1) := by
-  have succ : ∀ x : USize, x.toNat + 1 < USize.size → (x + 1).toNat = x.toNat + 1 := by
-    intro x h; rw [USize.toNat_add, USize.toNat_one]; exact Nat.mod_eq_of_lt h
-  fun_induction placeFrom a i j line column with
-  | case1 j line column h hi b hb ih =>
-    have h1 := toNat_succ h
-    have h2 := lt_size h
-    have h3 := succ line (by omega)
-    rw [ih (by omega) (by rw [USize.toNat_zero]; omega), h1, h3]
-    conv => rhs; rw [positionFrom, dite_eq_left h2, ite_eq_left (USize.lt_iff_toNat_lt.1 hi)]
-    exact (ite_eq_left hb).symm
-  | case2 j line column h hi b hb ih =>
-    have h1 := toNat_succ h
-    have h2 := lt_size h
-    have h3 := succ column (by omega)
-    have ih := ih (by omega) (by split <;> omega)
-    refine ih.trans ?_
-    conv => rhs; rw [positionFrom, dite_eq_left h2, ite_eq_left (USize.lt_iff_toNat_lt.1 hi)]
-    refine Eq.trans ?_ (ite_eq_right hb).symm
-    have e : (if b &&& 0xC0 = 0x80 then column else column + 1).toNat + 1 =
-        if b &&& 0xC0 = 0x80 then column.toNat + 1 else column.toNat + 1 + 1 := by split <;> simp only [h3]
-    rw [h1]; exact congrArg (positionFrom a i.toNat (j.toNat + 1) (line.toNat + 1)) e
-  | case3 j line column h hi =>
-    rw [positionFrom, dite_eq_left (lt_size h), ite_eq_right (fun h' => hi (USize.lt_iff_toNat_lt.2 h'))]
-  | case4 j line column h =>
-    rw [positionFrom, dite_eq_right (Nat.not_lt.2 (size_le ha h))]
-
 end
-
-/-- An error is at a byte of the text or at its end. -/
-theorem run_error_le {a : ByteArray} {i j : Nat} {s : State} {k : Kind} (h : run a i s = .error (j, k)) (hi : i ≤ a.size) :
-    j ≤ a.size := by
-  fun_induction run a i s with
-  | case1 i s hi s' hs ih => exact ih h (by omega)
-  | case2 i s hi k' hs => cases h; omega
-  | case3 => cases h
-  | case4 i s hi k' hs => cases h; omega
 
 /-- **The error of a text that is not JSON is the error of the machine that reads it from the beginning**, at the same position. -/
 theorem parseError_eq {a : ByteArray} (ha : a.size < USize.size) {m : Mode} {i : USize} {t : Array Nat} {st : Stack}
-    (h : outcome a = .stopped m i t st) (offset : Nat) : ∃ j k, run a 0 .init = .error (j, k) ∧
+    (h : indexText a = .stopped m i t st) (offset : Nat) : ∃ j k, run a 0 .init = .error (j, k) ∧
       parseError a offset m i t st = ⟨position a offset j, convertKind a j k⟩ := by
-  have agrees := outcome_agrees ha
-  rw [h] at agrees
-  have e := runFrom_eq ha i ⟨m.resume t st, t, st⟩
-  rw [← agrees.2] at e
+  have e := (runFrom_eq ha i ⟨m.resume t st, t, st⟩).trans (run_stopped ha h).symm
+  have none : (run a 0 .init).toOption = none := by rw [← index_eq ha, index, h]
   cases hr : run a 0 .init with
-  | ok t' => rw [hr] at agrees; cases agrees.1
-  | error x =>
-    obtain ⟨j, k⟩ := x
-    refine ⟨j, k, rfl, ?_⟩
-    have hj := run_error_le hr (Nat.zero_le _)
-    have ej : j.toUSize.toNat = j := by
-      simp only [Nat.toUSize, USize.toNat_ofNat']; exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hj ha)
-    rw [hr] at e
-    unfold parseError
-    rw [e]
-    have p := placeFrom_eq ha j.toUSize 0 0 0 (by simpa using ha) (by simpa using ha)
-    rw [ej] at p
-    show (⟨⟨offset + j, _, _⟩, _⟩ : ParseError) = ⟨position a offset j, _⟩
-    unfold position
-    simp only [USize.toNat_zero, Nat.zero_add] at p
-    rw [← p]
+  | ok t' => rw [hr] at none; cases none
+  | error x => exact ⟨x.1, x.2, rfl, by unfold parseError; rw [e, hr]⟩
 
 end JsonLib.Internal

@@ -101,8 +101,26 @@ def positionFrom (a : @& ByteArray) (i j line column : Nat) : Nat × Nat :=
   else (line, column)
 termination_by a.size - j
 
+/-- The same in words, with line and column counted from 0. Counted from 1, the number of a line could be too large for a word. -/
+def placeFrom (a : @& ByteArray) (i j line column : USize) : USize × USize :=
+  if h : j < a.usize then
+    if j < i then
+      let b := a.uget j (lt_size h)
+      if b = 0x0A then placeFrom a i (j + 1) (line + 1) 0
+      else placeFrom a i (j + 1) line (if b &&& 0xC0 = 0x80 then column else column + 1)
+    else (line, column)
+  else (line, column)
+termination_by a.size - j.toNat
+decreasing_by all_goals (have := lt_size h; have := toNat_succ h; omega)
+
+/-- The place of the byte `i`. `offset` bytes stand before `a` in the input. It is counted in words, except for a text that is too
+long for a document. -/
 def position (a : @& ByteArray) (offset i : Nat) : Position :=
-  let (line, column) := positionFrom a i 0 1 1
+  let (line, column) :=
+    if a.size < USize.size then
+      let (line, column) := placeFrom a (min i a.size).toUSize 0 0 0
+      (line.toNat + 1, column.toNat + 1)
+    else positionFrom a i 0 1 1
   ⟨offset + i, line, column⟩
 
 /-! ## What the options refuse -/
@@ -236,25 +254,10 @@ def convertKind (a : ByteArray) (i : Nat) : Internal.Kind → ParseError.Kind
   | .controlCharacter => .controlCharacter (a[i]?.getD 0)
   | .invalidUtf8 => .invalidUtf8
 
-/-- Line and column of the byte `i`, reading from `j`, as `positionFrom` gives them, but in words and counted from 0. Counted from 1,
-the number of a line could be too large for a word. -/
-def placeFrom (a : @& ByteArray) (i j line column : USize) : USize × USize :=
-  if h : j < a.usize then
-    if j < i then
-      let b := a.uget j (lt_size h)
-      if b = 0x0A then placeFrom a i (j + 1) (line + 1) 0
-      else placeFrom a i (j + 1) line (if b &&& 0xC0 = 0x80 then column else column + 1)
-    else (line, column)
-  else (line, column)
-termination_by a.size - j.toNat
-decreasing_by all_goals (have := lt_size h; have := toNat_succ h; omega)
-
 /-- The error of a text that the indexer has refused at the position `i`. -/
 def parseError (a : ByteArray) (offset : Nat) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : ParseError :=
   match runFrom a i ⟨m.resume t st, t, st⟩ with
-  | .error (i, k) =>
-    let (line, column) := placeFrom a i.toUSize 0 0 0
-    ⟨⟨offset + i, line.toNat + 1, column.toNat + 1⟩, convertKind a i k⟩
+  | .error (i, k) => ⟨position a offset i, convertKind a i k⟩
   | .ok _ => ⟨position a offset 0, .unexpected .value none⟩     -- does not occur
 
 def bom : ByteArray := ⟨#[0xEF, 0xBB, 0xBF]⟩
@@ -272,7 +275,7 @@ where
   /-- without the limit on the size -/
   go : Except ParseError Doc :=
     if small : a.size < USize.size then
-      match h : outcome a with
+      match h : indexText a with
       | .stopped m i t st => .error (parseError a offset m i t st)
       | .complete t =>
         match objection? a o t with

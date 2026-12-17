@@ -126,7 +126,7 @@ inductive Mode where
   | value | after | name
 
 /-- What `go` comes to. -/
-inductive Outcome where
+inductive Indexed where
   /-- the text is JSON, with this index -/
   | complete (index : Array Nat)
   /-- The text is not JSON. Up to the position `i` all is right; from there the machine has to say what is wrong. `index` and
@@ -136,7 +136,7 @@ inductive Outcome where
 /-- From token to token. All calls are tail calls; `st` holds the open arrays and objects. Where a token is wrong, the index is
 returned as it was before the token. So nothing is pushed before the token is known to be right: if the old index were still
 needed after `push`, Lean would copy it. -/
-def go (a : @& ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : Outcome :=
+def go (a : @& ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : Indexed :=
   let j := skipWs a i
   if h : j < a.usize then
     let b := a.uget j (lt_size h)
@@ -236,14 +236,14 @@ grows, and space that is not used costs nothing, since the operating system prov
 @[inline] def reserved (n : Nat) : Nat := if n < 1048576 then n / 4 + 2 else n + 2
 
 /-- The indexer reads `a`. -/
-def outcome (a : @& ByteArray) : Outcome :=
+def indexText (a : @& ByteArray) : Indexed :=
   match go a .value 0 (Array.mkEmpty (reserved a.size)) .nil with
   | .complete t => .complete (tight a.size t)
   | o => o
 
 /-- The index of `a`, or `none` if `a` is not JSON. -/
 def index (a : @& ByteArray) : Option (Array Nat) :=
-  match outcome a with
+  match indexText a with
   | .complete t => some t
   | .stopped .. => none
 

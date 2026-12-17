@@ -11,6 +11,10 @@ It reads a text byte by byte and writes the index. An entry of the index is two 
 Entries stand in the order of the text; a name stands before its value. The fast indexer
 (`JsonLib.Internal.Index`) computes the same index; the machine says in addition where and why a text
 is refused.
+
+`run` is the definition, for readers and proofs; the library does not execute it. What is executed besides the fast indexer is
+`step`, in two other loops: `runFrom` (`JsonLib.Internal.Resume`), which finds the error from where the indexer has stopped, and
+`runPiece` (`JsonLib.Reader`), which reads a text that arrives in pieces. Both are proved to give what `run` gives.
 -/
 module
 
@@ -260,7 +264,8 @@ def finish (i : Nat) : State → Except Kind (Array Nat)
   | ⟨.string .., _, _⟩ => .error (.unexpected .stringEnd)
   | ⟨.literal _, _, _⟩ => .error (.unexpected .literal)
 
-/-- The machine reads `a` from position `i`. An error comes with its position. -/
+/-- The machine reads `a` from position `i`. An error comes with its position. This is the definition; what is executed is `runFrom` and
+`runPiece`. -/
 def run (a : ByteArray) (i : Nat) (s : State) : Except (Nat × Kind) (Array Nat) :=
   if h : i < a.size then
     match step i a[i] s with

@@ -9,7 +9,8 @@ width.
   and of characters after the last of them, plus one;
 * `position_inside`: at a later byte of a character they are those of the place behind this character;
 * `position_bytes`: the same for any bytes, also such that are not UTF-8: then every byte is counted that is not of
-  the form 10xxxxxx, with which no character begins.
+  the form 10xxxxxx, with which no character begins;
+* `position_eq`: the library counts in machine words, with the same result as the plain count `positionFrom`.
 -/
 module
 
@@ -94,6 +95,62 @@ theorem positionFrom_eq {a : ByteArray} {i : Nat} : ∀ (n : Nat) {j line column
       · rw [stop (by omega)]; rfl
     · rw [stop (by omega)]; rfl
 
+/-- Behind the end there is nothing to count. -/
+theorem positionFrom_min (a : ByteArray) (i j line column : Nat) :
+    positionFrom a (min i a.size) j line column = positionFrom a i j line column := by
+  rw [positionFrom_eq _ (Nat.le_refl _), positionFrom_eq _ (Nat.le_refl _)]
+  have h : a.data.toList.length = a.size := Array.length_toList
+  rw [← h, ← List.take_eq_take_min]
+
+/-- Line and column in words, counted from 0, are those of `positionFrom`. -/
+theorem placeFrom_eq {a : ByteArray} (ha : a.size < USize.size) (i j line column : USize)
+    (hl : line.toNat + (a.size - j.toNat) < USize.size) (hc : column.toNat + (a.size - j.toNat) < USize.size) :
+    ((placeFrom a i j line column).1.toNat + 1, (placeFrom a i j line column).2.toNat + 1) =
+      positionFrom a i.toNat j.toNat (line.toNat + 1) (column.toNat + 1) := by
+  have succ : ∀ x : USize, x.toNat + 1 < USize.size → (x + 1).toNat = x.toNat + 1 := by
+    intro x h; rw [USize.toNat_add, USize.toNat_one]; exact Nat.mod_eq_of_lt h
+  fun_induction placeFrom a i j line column with
+  | case1 j line column h hi b hb ih =>
+    have h1 := toNat_succ h
+    have h2 := lt_size h
+    have h3 := succ line (by omega)
+    rw [ih (by omega) (by rw [USize.toNat_zero]; omega), h1, h3]
+    conv => rhs; rw [positionFrom, dite_eq_left h2, ite_eq_left (USize.lt_iff_toNat_lt.1 hi)]
+    exact (ite_eq_left hb).symm
+  | case2 j line column h hi b hb ih =>
+    have h1 := toNat_succ h
+    have h2 := lt_size h
+    have h3 := succ column (by omega)
+    have ih := ih (by omega) (by split <;> omega)
+    refine ih.trans ?_
+    conv => rhs; rw [positionFrom, dite_eq_left h2, ite_eq_left (USize.lt_iff_toNat_lt.1 hi)]
+    refine Eq.trans ?_ (ite_eq_right hb).symm
+    have e : (if b &&& 0xC0 = 0x80 then column else column + 1).toNat + 1 =
+        if b &&& 0xC0 = 0x80 then column.toNat + 1 else column.toNat + 1 + 1 := by split <;> simp only [h3]
+    rw [h1]; exact congrArg (positionFrom a i.toNat (j.toNat + 1) (line.toNat + 1)) e
+  | case3 j line column h hi =>
+    rw [positionFrom, dite_eq_left (lt_size h), ite_eq_right (fun h' => hi (USize.lt_iff_toNat_lt.2 h'))]
+  | case4 j line column h =>
+    rw [positionFrom, dite_eq_right (Nat.not_lt.2 (size_le ha h))]
+
+/-- Counting in words changes nothing. -/
+theorem position_eq (a : ByteArray) (offset i : Nat) : position a offset i =
+    ⟨offset + i, (positionFrom a i 0 1 1).1, (positionFrom a i 0 1 1).2⟩ := by
+  have h : (if a.size < USize.size then
+        let (line, column) := placeFrom a (min i a.size).toUSize 0 0 0
+        (line.toNat + 1, column.toNat + 1)
+      else positionFrom a i 0 1 1) = positionFrom a i 0 1 1 := by
+    split
+    · next ha =>
+      have e : (min i a.size).toUSize.toNat = min i a.size := by
+        simp only [Nat.toUSize, USize.toNat_ofNat']; exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.min_le_right ..) ha)
+      have p := placeFrom_eq ha (min i a.size).toUSize 0 0 0 (by simpa using ha) (by simpa using ha)
+      rw [e, USize.toNat_zero, Nat.zero_add, positionFrom_min] at p
+      exact p
+    · rfl
+  unfold position
+  rw [h]
+
 theorem foldl_countByte (bs : List UInt8) : bs.foldl countByte (1, 1) =
     (bs.count 0x0A + 1, ((lastLine 0x0A bs).countP beginsCharacter) + 1) := by
   rw [← List.reverse_reverse bs]
@@ -113,7 +170,7 @@ theorem position_bytes (a : ByteArray) (offset i : Nat) : position a offset i =
       (lastLine 0x0A (a.data.toList.take i)).countP beginsCharacter + 1⟩ := by
   have := positionFrom_eq (a := a) (i := i) _ (j := 0) (line := 1) (column := 1) (Nat.le_refl _)
   rw [List.drop_zero, foldl_countByte] at this
-  simp only [position, this]
+  rw [position_eq, this]
 
 /-- The encoding of a character is one byte with which a character may begin, and continuation bytes. -/
 theorem utf8_begins (c : Char) : ∃ b r, utf8 c = b :: r ∧ beginsCharacter b = true ∧ (b = 0x0A ↔ c = '\n') ∧
