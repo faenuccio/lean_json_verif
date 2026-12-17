@@ -245,21 +245,22 @@ piece with it arrives; only the memory is not less. It is slower than `Doc.parse
 
 JSON Lines, one text in each line, can be larger than memory. `Doc.foldLinesOfFile` goes through the lines of a file,
 `Doc.foldLines` through those of a stream, and `LineReader` takes them in pieces. Empty lines are skipped, and an error ends only
-its line. The line and the column of a position are those in the stream; `offset` is counted from the beginning of the line. With `skipBom` only the first line may
-begin with a byte order mark.
+its line. The line and the column of a position are those in the stream; `offset` is counted from the beginning of the line. With
+`skipBom` only the first line may begin with a byte order mark. For input from others set the limit `maxBytes`: it holds for each line,
+and a line without a limit needs about three times its length while it arrives.
 
 | Where the lines are | Use | MB/s, lines of 100 bytes / 1 KB |
 |---|---|--:|
 | in a file | `Doc.foldLinesOfFile` | 304 / 417 |
-| in a stream that ends by itself, such as a pipe from another program | `Doc.foldLines h f init (blocks := true)` | the same |
-| in a stream that stays open, where the other side may wait for an answer to a line | `Doc.foldLines h f init` | 37 / 41 |
+| in a stream that ends by itself, such as a pipe | `Doc.foldLines h f init (blocks := true)` | not measured; the same code |
+| in a stream that stays open, where the other side may wait for an answer | `Doc.foldLines h f init` | 37 / 41 |
 | in pieces that the program has | `LineReader` | 278 / 373 |
 
-The last but one asks for every byte alone, so that each line is given as soon as its end has arrived; Lean has no function that returns
-what has arrived and keeps the bytes as they are. With `blocks := true` a line may come only when 64 KB have arrived. The same lines, each
-already a `ByteArray` in memory, are parsed at 417 / 504 MB/s (i7-12700, one core, documents). All of them keep one line in memory, and those
-with blocks also one block of 64 KB; `LineReader` gives the documents of all lines that end in a piece at once. If reading fails, the
-lines that ended before have been given, and the failure is an error in `IO`.
+`Doc.foldLines h f init` asks for every byte alone, so that each line is given as soon as its end has arrived; Lean has no function
+that returns what has arrived and keeps the bytes as they are. With `blocks := true` a line may come only when 64 KB have arrived.
+The same lines, each already a `ByteArray` in memory, are parsed at 417 / 504 MB/s (i7-12700, one core, documents). All of them keep
+one line in memory, and those with blocks also one block of 64 KB; `LineReader` gives the documents of all lines that end in a piece
+at once. If reading fails, the lines that ended before have been given, and the failure is an error in `IO`.
 
 `Doc.parseStream` waits for the end of the stream; where it stays open, use one line for each text and `Doc.foldLines`.
 

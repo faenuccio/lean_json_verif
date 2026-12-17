@@ -198,8 +198,12 @@ document or its error. Each line is given to `f` as soon as its end has arrived,
 can wait for an answer before it goes on. Only one line is in memory, and of a line over the limit `maxBytes` no more than this limit and
 64 KB.
 
-By default every byte is asked for alone, which is slow. `blocks := true` reads 64 KB at a time, at 8 to 10 times the speed; but from a
-stream that stays open a line may then come only when 64 KB have arrived. For a file there is `Doc.foldLinesOfFile`. -/
+By default every byte is asked for alone, which is slow. `blocks := true` reads 64 KB at a time, at 8 to 10 times the speed for
+lines of 100 bytes or more; but from a stream that stays open a line may then come only when 64 KB have arrived. For a file there is
+`Doc.foldLinesOfFile`.
+
+To stop early, `f` can throw an error. `f` should not read from `h` itself: the lines it takes are not counted, and with `blocks := true`
+it gets what stands behind the block. -/
 partial def Doc.foldLines {β : Type} (h : IO.FS.Stream) (f : β → Nat → Except ParseError Doc → IO β) (init : β)
     (o : ReadOptions := {}) (blocks : Bool := false) : IO β :=
   go (.start o) init
@@ -215,8 +219,8 @@ where
       let (acc, r) ← r.foldPiece f piece acc
       go r acc
 
-/-- Read JSON Lines from the file `path`, and go through them with `f`, as `Doc.foldLines` does, in blocks of 64 KB. One block and one line
-are in memory, and the document of this line. If the file cannot be opened, or an error occurs while it is read, this is an error in `IO`;
+/-- Read JSON Lines from the ordinary file `path`, and go through them with `f`, as `Doc.foldLines` does, in blocks of 64 KB. One
+block and one line are in memory, and the document of this line. If the file cannot be opened, or an error occurs while it is read, this is an error in `IO`;
 `f` has then had the lines that ended before. -/
 def Doc.foldLinesOfFile {β : Type} (path : System.FilePath) (f : β → Nat → Except ParseError Doc → IO β) (init : β)
     (o : ReadOptions := {}) : IO β :=

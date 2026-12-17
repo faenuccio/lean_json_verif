@@ -1285,4 +1285,4 @@ State of the library, 2026-12-17. Names in §9.1 that stand for several theorems
   themselves are given.
 
 **Added:** `Doc.decode?`, typed data from a document; `Doc.node?`, a node by its number; `Doc.Node.foldElems`, `foldMembers`, `is`; `Reader.read`, `Doc.parseStream`,
-`LineReader`, `Doc.foldLines`; `JsonNumber.isShortest`; `Names.ofKeys?`; `ToJson.ofLean`, `FromJson.ofLean` in `Interop`.
+`LineReader`, `Doc.foldLines`, `Doc.foldLinesOfFile`; `JsonNumber.isShortest`; `Names.ofKeys?`; `ToJson.ofLean`, `FromJson.ofLean` in `Interop`.

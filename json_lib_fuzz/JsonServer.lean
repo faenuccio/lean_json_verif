@@ -8,7 +8,8 @@ any bytes pass through. The commands, with the options `O` (see `options`) and p
                         separated by `|`
   write O <hex> L A     the tree of the text as it is written with the layout `L` (`-` or a width) and `A` (1: ASCII only), as it is
                         written canonically, and 1 if the tests of `writeAll` hold
-  lines O <hex> C       JSON Lines: the results of `LineReader.read`, and those of `Doc.foldLines` line by line and in blocks
+  lines O <hex> C       JSON Lines: the results of `LineReader.read`, those of `Doc.foldLines` line by line and in
+                     blocks, and those of `Doc.foldLinesOfFile`
   equal O <hex> <hex>   1 or 0: whether two trees are equal, and whether their hashes are
   float <bits>          the number that is made of a float, and the bits of the float that this number gives
   check <hex> P         the value of the text under a policy, by `JsonSpec.evaluateBytes`, or `-`
@@ -209,7 +210,11 @@ def respond (line : String) : IO (Option String) := do
     let folded (blocks : Bool) : IO String := do
       let (stream, _) ← streamOf pieces
       Doc.foldLines stream (fun out k r => return one out k r) "" o blocks
-    return some s!"{(LineReader.read pieces o).foldl (fun out (k, r) => one out k r) ""}|{← folded false}|{← folded true}"
+    let ofFile : IO String := IO.FS.withTempFile fun h path => do
+      h.write a
+      h.flush
+      Doc.foldLinesOfFile path (fun out k r => return one out k r) "" o
+    return some s!"{(LineReader.read pieces o).foldl (fun out (k, r) => one out k r) ""}|{← folded false}|{← folded true}|{← ofFile}"
   | ["equal", o, a, b] =>
     let some o := options o | return none
     let some a := unhex a.toUTF8 | return none

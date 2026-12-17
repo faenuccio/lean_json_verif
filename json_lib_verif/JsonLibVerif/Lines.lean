@@ -374,7 +374,8 @@ theorem read_line {ps : List ByteArray} {o : ReadOptions} {k : Nat} {r : Except 
 
 end LineReader
 
-/-- **`foldFrom` gives `f` what `feed` gives**, in the same order. `Doc.foldLines` calls it. -/
+/-- **`foldFrom` gives `f` what `feed` gives**, in the same order. `Doc.foldLines` calls it, in `IO`, whose laws
+are `io_lawful`. -/
 theorem LineReader.foldFrom_eq {m : Type → Type} [Monad m] [LawfulMonad m] {β : Type} {f : β → Nat → Except ParseError Doc → m β}
     {o : ReadOptions} {piece : ByteArray} {i number : Nat} {line : ByteArray} {acc : β} :
     foldFrom f o piece i number line acc = do
