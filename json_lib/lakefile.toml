@@ -2,16 +2,24 @@ name = "JsonLib"
 version = "0.1.0"
 license = "Apache-2.0"
 licenseFiles = ["../LICENSE"]
+# No module may need more than 2 GB of memory, the mapped files of its imports included (the largest needs 0.8 GB):
+# beyond that `lean` stops.
+weakLeanArgs = ["-M2048"]
 defaultTargets = ["JsonLib"]
+testDriver = "growth"
 
 [leanOptions]
 autoImplicit = false
 
-# The JSON library: types, parser, printers, `ToJson`/`FromJson`, `json%`, deriving handlers,
-# streams. One opt-in module is not imported by the root module but is compiled with the library
-# through `globs`: `JsonLib.Interop` (conversions to and from core's `Lean.Json`). The grammar of
-# RFC 8259 against which the library is verified is the sibling package `JsonSpec`. This package
-# has no dependencies.
+# The library, after `docs/proposals/library-design.md`. This package has no dependencies.
+# `JsonLib.Interop` is compiled too, but `JsonLib` does not import it.
 [[lean_lib]]
 name = "JsonLib"
-globs = ["JsonLib", "JsonLib.Interop"]
+roots = ["JsonLib", "JsonLib.Interop"]
+# The proofs in `json_lib_verif` see the private constructor of `Doc.Node` with `import all`.
+allowImportAll = true
+
+# `lake test`: whether the time grows linearly with the input.
+[[lean_exe]]
+name = "growth"
+root = "Growth"

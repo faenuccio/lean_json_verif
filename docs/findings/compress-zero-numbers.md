@@ -1,5 +1,7 @@
 # `compress` can print a number that is not JSON, and that Lean itself rejects
 
+*This concerns the earlier library `JsonLib`, last at commit 2bf5f23; file and theorem names are those of that commit.*
+
 A defect of the Lean core library (`Lean.Data.Json`, toolchain v4.34.0-rc1), found on
 17 September 2026 in the course of this verification by attempting to prove a theorem, failing,
 and inspecting the obstruction. It is reproduced here against the *toolchain's own* code

@@ -1,5 +1,8 @@
 # Proposal: closing the gaps in the specification of `JsonLib`
 
+Superseded by [`library-design.md`](library-design.md), which has been carried out. `JsonLib` below is the earlier library, last
+at commit 2bf5f23.
+
 Former names: since PR #23 `JsonText`, `IsJsonText` and `NumberText` as used below, with limits as an argument, are
 `JsonTextWithin`, `IsJsonTextWithin` and `NumberText` in `json_spec/JsonSpec/Relations/`, and their `Limits` and
 `Limits.none` are `NumberLimits` and `NumberLimits.none`. In the specification `JsonText` and `IsJsonText` have no

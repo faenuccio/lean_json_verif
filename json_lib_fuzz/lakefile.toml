@@ -2,18 +2,23 @@ name = "JsonFuzz"
 version = "0.1.0"
 license = "Apache-2.0"
 licenseFiles = ["../LICENSE"]
+# No module may need more than 2 GB of memory, the mapped files of its imports included (the largest needs 0.7 GB):
+# beyond that `lean` stops.
+weakLeanArgs = ["-M2048"]
 defaultTargets = ["json_server"]
 
 [leanOptions]
 autoImplicit = false
 
-# `json_server` wraps JsonLib and the reference checker `JsonSpec.evaluate` for the Python fuzzer.
-# It needs `JsonLibVerif` for `JsonLib.Json.toValue`, with which the theorems are stated, and for
-# `Verif.implNumberLimits`, the limits of the theorems (`Verif.implLimits`) in the form that the checker takes.
 [[require]]
-name = "JsonLibVerif"
-path = "../json_lib_verif"
+name = "JsonSpec"
+path = "../json_spec"
 
+[[require]]
+name = "JsonLib"
+path = "../json_lib"
+
+# It answers the Python tests in `tests/` with what `JsonLib` and the reference checker `JsonSpec.evaluateBytes` do.
 [[lean_exe]]
 name = "json_server"
 root = "JsonServer"

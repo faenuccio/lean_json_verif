@@ -1,37 +1,69 @@
-/-
-`JsonLibVerif`: the verification of the JSON parser and compact printer of `JsonLib` against the
-specification `JsonSpec`. The proofs were first developed for Lean core's `Lean.Data.Json`
-(on a patched toolchain, branch `core`); `JsonLib` declares the same functions with the same
-bodies, using `partial_fixpoint` and well-founded recursion so that they have defining equations.
-
-The theorems are in `JsonLibVerif.Theorems`, and for texts in bytes in `JsonLibVerif.Theorems.Bytes`; the
-definitions in which they are stated in `JsonLibVerif.Definitions`, and the proofs in
-`JsonLibVerif.Proofs.*`. Everything in this package is imported here. The specification itself, with the
-proofs about its checker and the corpus theorems, is the separate package `JsonSpec` (directory
-`json_spec`).
-The Lean namespaces are `Verif` (the theorems about the library) and `Examples`. Definitions and facts about the types
-of the library are added to its namespace `JsonLib`, and the calculus for parsers to `Std.Internal.Parsec`. Nothing is
-added to the namespace `JsonSpec`: what is true of every library is proved in that package.
--/
 module
 
-public import JsonLib.TreeMapWf
-public import JsonLibVerif.Definitions
-public import JsonLibVerif.Proofs.Definitions
-public import JsonLibVerif.Proofs.Limits
-public import JsonLibVerif.Proofs.Parsec.WP
-public import JsonLibVerif.Proofs.Parsec.Rest
-public import JsonLibVerif.Proofs.Parser.Number
-public import JsonLibVerif.Proofs.Parser.String
-public import JsonLibVerif.Proofs.Parser.Value
-public import JsonLibVerif.Proofs.Printer.Escape
-public import JsonLibVerif.Proofs.Printer.Compress
-public import JsonLibVerif.Proofs.Printer.Number
-public import JsonLibVerif.Proofs.Printer.Text
-public import JsonLibVerif.Proofs.Conformance
-public import JsonLibVerif.Theorems
-public import JsonLibVerif.Theorems.Bytes
-public import JsonLibVerif.Tests
+public import JsonLibVerif.Index
+public import JsonLibVerif.Feed
+public import JsonLibVerif.Describes
+public import JsonLibVerif.Sound
+public import JsonLibVerif.Complete
+public import JsonLibVerif.Parse
+public import JsonLibVerif.Doc
+public import JsonLibVerif.Text
+public import JsonLibVerif.Strings
+public import JsonLibVerif.Number
+public import JsonLibVerif.Rounding
+public import JsonLibVerif.Float
+public import JsonLibVerif.OfFloat
+public import JsonLibVerif.Read
+public import JsonLibVerif.Order
+public import JsonLibVerif.Walk
+public import JsonLibVerif.First
+public import JsonLibVerif.Position
+public import JsonLibVerif.Source
+public import JsonLibVerif.Locate
+public import JsonLibVerif.Kinds
+public import JsonLibVerif.Fields
+public import JsonLibVerif.Variants
+public import JsonLibVerif.Monotone
+public import JsonLibVerif.Deriving
+public import JsonLibVerif.ExampleReader
+public import JsonLibVerif.ExampleTypes
+public import JsonLibVerif.Shape
+public import JsonLibVerif.Access
+public import JsonLibVerif.Digits
+public import JsonLibVerif.Numbers
+public import JsonLibVerif.Tree
+public import JsonLibVerif.Ordered
+public import JsonLibVerif.Build
+public import JsonLibVerif.Limit
+public import JsonLibVerif.Refuse
+public import JsonLibVerif.Conforms
+public import JsonLibVerif.Found
+public import JsonLibVerif.WriteNumber
+public import JsonLibVerif.WriteText
+public import JsonLibVerif.WriteValid
+public import JsonLibVerif.WriteAscii
+public import JsonLibVerif.Equal
+public import JsonLibVerif.Hash
+public import JsonLibVerif.RoundTrip
+public import JsonLibVerif.Fixed
+public import JsonLibVerif.Lawful
+public import JsonLibVerif.FromTree
+public import JsonLibVerif.TreeMap
+public import JsonLibVerif.Members
+public import JsonLibVerif.Literals
+public import JsonLibVerif.Interop
+public import JsonLibVerif.NameOrder
+public import JsonLibVerif.Canonical
+public import JsonLibVerif.Edit
+public import JsonLibVerif.Compare
+public import JsonLibVerif.Reader
+public import JsonLibVerif.Lines
+public import JsonLibVerif.CanonicalError
+public import JsonLibVerif.Forced
+public import JsonLibVerif.LawfulFields
+public import JsonLibVerif.DerivingLawful
 public import JsonLibVerif.Examples
-
-@[expose] public section
+public import JsonLibVerif.ExampleTree
+public import JsonLibVerif.ExampleStream
+public import JsonLibVerif.ExampleInterop
+public import JsonLibVerif.Guarantees

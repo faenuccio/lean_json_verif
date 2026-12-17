@@ -520,13 +520,13 @@ theorem treeParse_conforms (p : Policy) :
     simp only [treeParse, says hi] at hd
     split at hd <;> cases hd
 
-/-- The policy of the library `JsonLib` as it is: the last of repeated names, and U+FFFD for a lone surrogate.
+/-- A tree that keeps the last of repeated names and puts U+FFFD for a lone surrogate.
 The two names of the second text become equal by the replacement, and a member is lost. -/
-def ofJsonLib : Policy := ⟨.replace, .keepLast⟩
+def lastReplaced : Policy := ⟨.replace, .keepLast⟩
 example : Parser.Conforms { undeclared with treatment := ⟨some .replace, some .keepLast⟩ }
-    (fun v => some v.content) (treeParse ofJsonLib) := treeParse_conforms ofJsonLib
-example : treeParse ofJsonLib twice.toList = .accepted (.object [(['\uFFFD'], .number ⟨2, 0, by decide⟩)]) := rfl
-example : treeParse ofJsonLib once.toList = .accepted (.object [(['\uFFFD'], .number ⟨2, 0, by decide⟩)]) := rfl
+    (fun v => some v.content) (treeParse lastReplaced) := treeParse_conforms lastReplaced
+example : treeParse lastReplaced twice.toList = .accepted (.object [(['\uFFFD'], .number ⟨2, 0, by decide⟩)]) := rfl
+example : treeParse lastReplaced once.toList = .accepted (.object [(['\uFFFD'], .number ⟨2, 0, by decide⟩)]) := rfl
 
 /-! ## Generators that are excluded -/
 

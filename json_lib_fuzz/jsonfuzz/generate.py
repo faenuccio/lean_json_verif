@@ -7,7 +7,7 @@
     any_input(t)   json_texts | near_json | arbitrary bytes
 
 A tree separates what a text says from how it is laid out, so that two layouts of one tree must
-denote the same value (property P7). Probabilities in a `Tuning` are approximate: Hypothesis
+denote the same value. Probabilities in a `Tuning` are approximate: Hypothesis
 favours boundary values and the values things shrink towards.
 """
 

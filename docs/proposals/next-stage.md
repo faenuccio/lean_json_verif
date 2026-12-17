@@ -139,7 +139,7 @@ replaced with the code. To keep the risk small:
 4. *Numbers*: conversions.
 5. *Writing*, with proofs.
 6. *Typed data*: `ToJson`, `FromJson` and deriving.
-7. The old library is removed.
+7. The old library is removed. (Done; it is last at commit 2bf5f23. "Today's library" in this document is that one.)
 
 **"Doing it better": the form of the data.** A tree of `Json` nodes with a map for each object is
 convenient, but builds everything whether it is used or not. Candidates:

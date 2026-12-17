@@ -1,5 +1,8 @@
 # Proposal: arbitrary exponents for `JsonNumber`
 
+Superseded by [`library-design.md`](library-design.md), which has been carried out. `JsonLib` below is the earlier library, last
+at commit 2bf5f23.
+
 Done since, in PR #11: the `Decimal` of the specification is now coefficient · 10^exponent, with a
 signed exponent and in lowest terms. `⟨mantissa, scale⟩` and `Decimal.Equiv` below are the former
 definitions.
