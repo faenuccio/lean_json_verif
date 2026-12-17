@@ -31,3 +31,13 @@ directory = "json_lib_new"
 package = "JsonLibNew"
 adapter = "new"
 modes = ["tree", "document"]
+
+# The same library after it took the place of the earlier one and its names (pull request 30). Since 2bf5f23 only `deriving`, `json%`, `isNull`
+# and the coercions changed, so its speed should be that of `new`.
+[[step]]
+commit = "d9cacd1"
+name = "renamed"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]

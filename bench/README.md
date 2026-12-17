@@ -9,14 +9,14 @@ libraries most used elsewhere: simdjson, yyjson, RapidJSON and nlohmann/json (C 
 ```sh
 bench/bench.py fetch       # download the pinned libraries and data files
 bench/bench.py build       # build all drivers, and our library at each step of steps.toml
-bench/bench.py run         # a rough run of the main points on one core, about 35 minutes
+bench/bench.py run         # a rough run of the main points on one core, about 45 minutes
 bench/bench.py memory --name my-memory      # the memory of every operation, about 5 minutes
-bench/bench.py cores --name my-cores        # 1, 2, 4 and 8 cores, about 10 minutes
+bench/bench.py cores --name my-cores        # 1, 2, 4 and 8 cores, about 15 minutes
 bench/bench.py report bench/results/NAME    # write the report again, and draw the charts
 ```
 
-`run` writes `results/NAME/results.jsonl.gz` (the raw data, one line of JSON for each process) and `results/NAME/report.md`. An earlier run of the same
-name is kept unless `--replace` is given; only one command at a time can use the suite. To measure only
+`run` writes `results/NAME/results.jsonl.gz` (the raw data, one line of JSON for each process) and `results/NAME/report.md`. The report says with which command it was made. An earlier run of the same
+name is kept unless `--replace` is given, also by `memory`, `cores` and `merge`; an interrupted run says that it is not complete; only one command at a time can use the suite. To measure only
 what a change is about:
 
 ```sh
@@ -81,7 +81,7 @@ then use every value), `read-typed`, `lookup` (one string, from the text), `writ
 `write-typed`, and `update` (read, replace one string, write). A library without a function for a task has an empty place in the tables.
 
 Three tasks are about *JSON Lines*, files with one document on each line, and only for our library: `line-reader`, `fold-lines` and `fold-lines-blocks`. They open
-the file, read it to its end, and free every document at once. The points are `documents_100k` (100 bytes on each line) and `lines_1KB`.
+the file, read it to its end, and free every document at once. The suite checks that they found every document. The points are `documents_100k` (100 bytes on each line) and `lines_1KB`.
 
 *Adversarial inputs* are a separate part: numbers with up to a million digits, enormous exponents, deep
 nesting, repeated names, names that collide in Lean's hash function, and texts that are rejected. For every kind of text there
@@ -110,6 +110,24 @@ string decoded and every number converted to the type in which the library lets 
 the last byte of each string and the bits of each number, so that nothing can be left out. The type is a 64-bit integer or
 floating-point number for most libraries, which also holds for those that keep numbers as text; `Int` and `Decimal` for
 `python-exact`; and the exact `JsonNumber` for ours and Lean core. Both tasks are measured, as their difference shows what was put off.
+
+**Freed memory is kept.** A program that frees a large block can give it back to the system, or keep it for the next time. A new page from the
+system (4 kilobytes) costs about 0.8 µs, as it has to be filled with zeros. By default the C library gives blocks above a certain size back at once, so yyjson would
+get 230 new pages for each reading of `twitter`, and half of its time would go into that. Lean's allocator keeps memory, and so does a program that reads
+many texts in threads other than its first. So for all measured programs the suite sets the limits of the C library (`trim_threshold` and `mmap_threshold` of `GLIBC_TUNABLES`) to 1 GiB, and it keeps
+what it has. This changes nothing for our library and Lean core. With the default, on texts of about 0.5 MB and more, several of the others are slower, by a factor of up to 2.4:
+
+| | by default | memory kept |
+|---|--:|--:|
+| yyjson, `twitter`, read | 357 µs | 171 µs |
+| simdjson, `twitter`, write | 321 µs | 133 µs |
+| serde_json, `canada`, read | 6.8 ms | 4.8 ms |
+| RapidJSON, `size_10MB`, read | 25.2 ms | 18.8 ms |
+| nlohmann/json, `canada`, write | 6.6 ms | 5.3 ms |
+
+A program that reads one large text, once, pays for the pages; the table of first calls in the report shows that. Python has an allocator of its own for small objects, which the setting does not
+reach: it still gives memory back. To find such a case, every driver counts its new pages, and the report marks a result with `p` if they took
+more than 5 % of the time. `memory` keeps the default, because there the question is what a user's program needs.
 
 **The same input.** Every library gets the same bytes and starts from them: where a library wants a
 decoded string, as ours and Lean core do today, decoding is inside the measured time. Reading includes freeing what was
@@ -208,7 +226,7 @@ systemd-run --user --scope -p MemoryMax=6G bench/bench.py memory --name my-memor
 writes `results/my-memory/memory.md`. It takes about 5 minutes, needs no quiet machine, and runs three processes at a time (`--parallel`).
 
 **What is done.** Every operation of every library is done once, in a process of its own, on texts of 1, 4 and 16 MB (megabytes) with one kind of content each:
-integers, long decimals, short and long strings, small objects, records, one large object, deep nesting. Before, the same is done on a small text, so that the program
+integers, long decimals, short and long strings, small objects, records, one large object, deep nesting, and the shortest values that there are (`[1,1,…]`, `["","",…]`, `[[],[],…]`), the worst case. Before, the same is done on a small text, so that the program
 itself is in memory already. The memory before the operation is subtracted, with the text that is read or the tree that is written.
 
 **What the numbers mean.** Each cell has three, in bytes for each byte of text, so that 8 means: a text of 10 MB needs 80 MB.
@@ -219,7 +237,8 @@ itself is in memory already. The memory before the operation is subtracted, with
 | kept | what the result takes as long as it is used, after everything else was given back |
 | allocated | what the library has asked for, as its allocator counts it (an allocator is the part of a language that hands out memory). Space that was asked for and never touched counts here, and costs nothing |
 
-A document of our library (`ours:new-document`) refers to its text, so for what it keeps add 1. yyjson, simdjson and serde_json copy what they need of the text.
+A document of our library (`ours:new-document`) refers to its text, so for what it keeps add 1. Beside the text it has two numbers of 8 bytes for every value and every name. The shortest value needs 2 bytes of text with its comma, so
+that is at most 8 bytes for each byte, which `[1,1,…]` reaches, and some hundred bytes for each document. yyjson, simdjson and serde_json copy what they need of the text.
 For many small texts the last table gives absolute figures.
 
 **How precise.** The system counts in pages of 4 kB (kilobytes). An array that takes exactly 4.80 MB is shown as 4.97 MB, so differences below 5 % mean nothing. Linux can use
@@ -233,9 +252,11 @@ The tables of `bench.py run` have a column of memory as well; it is coarser, and
 systemd-run --user --scope -p MemoryMax=6G bench/bench.py cores --name my-cores
 ```
 
-writes `results/my-cores/cores.md`. It takes about 10 minutes, and the machine must have nothing else to do. To divide it, give `--ways own`, then `--add --ways shared lines`.
+writes `results/my-cores/cores.md`. It takes about 15 minutes, and the machine must have nothing else to do. To divide it, give `--ways own`, then `--add --ways shared lines`; what is added
+must be of the same programs.
 
-**What is done.** One process runs 1, 2, 4 and 8 threads, each on a fast core of its own, in three ways:
+**What is done.** One process runs 1, 2, 4 and 8 threads, each pinned to a fast core of its own, in three ways. Every measurement is repeated in three processes, and the libraries take turns in
+another order each time:
 
 | | |
 |---|---|
@@ -243,9 +264,11 @@ writes `results/my-cores/cores.md`. It takes about 10 minutes, and the machine m
 | shared | all threads read the same text, or use or write the same tree. Lean counts how often each object is referred to. If several threads can see an object, each change of this count has to be agreed on between the cores, which takes time |
 | lines | one large file with a document on each line, divided among the threads |
 
-**What the numbers mean.** The first is the speed with one core, in MB of text each second. Then come the factors with 2, 4 and 8 cores: the best possible are about 2, 4 and 7.5, as the
-processor lowers its frequency when more cores work (the last table shows it). In brackets is the processor time for each byte with 8 cores, compared with one: 1.07 is usual, and
-much more means that the threads hinder each other. "Unlimited cores" is the best of the numbers of cores that were measured, not a calculation.
+**What the numbers mean.** The first is the speed with one core, in MB of text each second. Then come the factors with 2, 4 and 8 cores: about 2, 3.9 and 7.5 are to be expected, as the
+processor lowers its frequency when more cores work (the last table shows it). More is possible, up to 9 here: each core has a cache of its own, and with more cores the part of the data that each one handles fits better. In brackets is the processor time for each byte with 8 cores, compared with one: 1.07 is usual, and
+much more means that the threads hinder each other. A process is measured again if the wall time is more than 15 % above the processor time of each thread:
+then threads waited. `!` marks results where that stayed so.
+"Unlimited cores" is the best of the numbers of cores that were measured, not a calculation.
 
 **One document on several cores.** According to their documentation (checked on 2026-12-16), yyjson, serde_json and Python's `json` do not read a single document with several cores:
 yyjson says only that threads may share a document that is not changed, and the other two do not mention threads. simdjson uses at most one thread more, for a stream of
@@ -253,27 +276,64 @@ many documents (`parse_many`), which the suite does not measure. Our library doe
 
 ## Results so far
 
-* [`results/rough-2026-12-16-full`](results/rough-2026-12-16-full/report.md): a **rough** run of the main points, for orientation only. Other
-  programs were running. Every fifth process stayed disturbed although it was measured twice; 91 of 2208 results have no undisturbed round and
-  are marked `!`, most of them in `records` (`read-use`) and `strings_unicode_escapes` (`read`). It ran in a group with a limit of 6 GB.
-  Against an earlier, unfinished run of the same programs outside of such a group, the median difference is 0.1 %, so the group does not disturb.
-* [`results/reference-2026-12-17`](results/reference-2026-12-17/report.md): the new library (step `new`) against `baseline`, Lean core, yyjson, simdjson,
-  serde_json and python-exact, on one core. The machine had no other work, and none of 3825 processes was disturbed, but the processor was free to raise its frequency (turbo), so the run is called rough. This is the
-  reference for work on performance, until the final run with a fixed frequency.
-* [`results/json-lines-2026-12-17`](results/json-lines-2026-12-17/report.md): reading JSON Lines from a file, with the new library. `Doc.foldLines` reads byte by byte by default,
-  so that each line is handed on at once; with `blocks := true` it is 6 to 8 times as fast, and as fast as `LineReader`.
+All were measured on 2026-12-17 on a quiet machine, with the new library at commit 2bf5f23 (step `new`) and the earlier one (step `baseline`). The processor was free to raise its
+frequency (turbo), so the runs are called rough. They are the reference for work on performance, until the final run with a fixed frequency.
+The step `renamed`, the library under its present name, gives the same results, and its speed differs by at most 2 % on `records`, `twitter` and `canada`.
+
+* [`results/reference-2026-12-17`](results/reference-2026-12-17/report.md): all libraries on one core, measured in blocks. 17 of 10077 processes stayed disturbed.
+* [`results/cores-2026-12-17`](results/cores-2026-12-17/cores.md): 1, 2, 4 and 8 cores. 7 of 1932 processes stayed disturbed; the places are marked.
 * [`results/memory-2026-12-17`](results/memory-2026-12-17/memory.md): the memory of every operation.
-* [`results/cores-2026-12-17`](results/cores-2026-12-17/cores.md): 1, 2, 4 and 8 cores. None of 1288 processes was disturbed.
+* [`results/json-lines-2026-12-17`](results/json-lines-2026-12-17/report.md): reading JSON Lines from a file, with the new library.
 * [`results/features.md`](results/features.md): what each library does not do.
 
-What the first of these runs shows, for the step `baseline` and `read-use`:
+**The new library against the earlier one.** How many times as fast; averages are geometric means over the points. Three points consist of extreme numbers (`exponents`,
+`integers_20_to_40`, `decimals_1000`), and the last column leaves them out.
 
-* Our library is as fast as Lean core: between 0.97 and 1.08 times, and 1.20 times on `object_flat`.
-* Where the input has decimals that a 64-bit number does not hold, the fastest library that keeps them exactly is at most 1.5 times as fast as ours; the fastest that
-  rounds them is 12 to 34 times as fast. Long numbers are an exception: there exact libraries are 10 times (`integers_20_to_40`) and 54 times (`decimals_1000`) as fast,
-  and the fastest that round them 60 and 840 times.
-* On the other inputs, where no digit can be lost, the fastest library is 5 to 64 times as fast.
-* Keeping numbers as text is cheap only until they are used: on `canada`, `yyjson-raw` falls from 1695 MB/s in `read` to 235 in `read-use`.
+| | average | median | lowest | highest | without extreme numbers |
+|---|--:|--:|--:|--:|--:|
+| `read`, tree | 2.1 | 1.7 | 1.0 (`nested_100`) | 16 (`decimals_1000`) | 1.8 |
+| `read`, document; numbers and strings are not decoded yet | 7.9 | 4.8 | 2.8 (`array_flat`) | 801 (`decimals_1000`) | |
+| `read-use`, tree | 2.2 | 1.7 | 1.0 (`strings_escapes`) | 16 (`decimals_1000`) | 1.8 |
+| `read-use`, document | 2.4 | 1.7 | 1.0 (`strings_escapes`) | 16 (`decimals_1000`) | |
+| `read-typed` | 1.9 | 1.7 | 1.6 (`documents_100k`) | 3.9 (`canada`) | |
+| `write` | 2.7 | 2.0 | 0.98 (`strings_plain`) | 125 (`exponents`) | 1.8 |
+| `write-indented` | 7.5 | 9.1 | 1.7 (`strings_plain`) | 114 (`exponents`) | 5.9 |
+| **`write-typed`** | **0.52** | 0.63 | 0.16 (`canada`) | 0.66 (`size_10MB`) | |
+| `update` | 1.7 | 1.8 | 1.4 (`object_flat`) | 2.0 (`citm_catalog`) | |
+
+* **Writing typed data is slower than before**, on all seven points: six at 0.60 to 0.66 of the former speed, and `canada` at 0.16. There the earlier library wrote only six decimals of
+  each number, so it did less work. The fastest library is 33 to 207 times as fast as ours in this task.
+* Converting a tree to typed data (`fromJson?`) needs more memory than before for every kind of text: for records its peak is 6.6 bytes for each byte of text
+  (was 1.1), for integers 6.8 (was 1.2), for short strings 8.1 (was 0.7), for `[1,1,…]` 18 (was 4.0).
+
+**Against other libraries.** How many times as fast as our tree they are:
+
+| | `read-use`: average | lowest to highest | `write`: average | lowest to highest |
+|---|--:|---|--:|---|
+| yyjson | 6.5 | 2.4 to 43 | 9.6 | 0.59 to 930 |
+| simdjson | 7.3 | 2.0 to 48 | 6.5 | 2.1 to 779 |
+| serde_json | 2.2 | 0.70 to 37 | 5.0 | 1.4 to 780 |
+| RapidJSON | 4.5 | 2.0 to 51 | 3.7 | 1.6 to 293 |
+| nlohmann/json | 0.71 | 0.35 to 2.7 | 1.9 | 0.38 to 284 |
+| Python | 0.70 | 0.22 to 9.9 | 0.92 | 0.23 to 54 |
+| Lean core | 0.45 | 0.06 to 1.0 | 0.37 | 0.01 to 1.0 |
+
+* These libraries except Lean core round most decimals to 64 bits, while ours keeps them exactly. Of the libraries that keep all numbers exactly, ours is the fastest in `read-use` wherever there are such decimals, except for
+  `decimals_1000`, where `python-exact` is 3.4 times as fast; for long integers (`integers_20_to_40`) it is 2.4 times as fast.
+* On inputs where no digit can be lost, so that all do the same work, the fastest library is 2.9 to 20 times as fast as our document in `read-use`, and 2.3 to 31 times as fast as our tree in `write`.
+* Keeping numbers as text is cheap only until they are used: on `canada`, `yyjson-raw` falls from 1758 MB/s in `read` to 236 in `read-use`.
+
+**Memory**, in bytes for each byte of text:
+
+* A document keeps 0 to 3.8 beside the text on ordinary texts, 5 on texts of 1 KB, and 8 at most (`[1,1,…]`, and deep nesting).
+* A tree keeps 1 to 8 on ordinary texts, and up to 28 (`[1,1,…]`, and deep nesting) or 21 (`["","",…]`). Against before that is less for records (4.5, was 9.3) and decimals (2.9, was 5.4), and more for short values: integers of 6 digits 8.0, was 6.9;
+  empty strings 21, was 8; empty arrays 8, was 2.7.
+* The peak while reading a tree fell for records (6.8, was 10.3) and decimals (3.7, was 6.8), and rose for integers (10.8, was 8.7), short strings (8.5, was 7.7) and an object with many names (12.7, was 10.5).
+
+**Several cores.** With 8 cores and data of their own, our library is 6.0 to 8.1 times as fast as with one in reading and writing; going through the tree of `canada` again and again gives 4.3.
+Threads that write one shared tree gain less: 1.6 times on `size_100KB`, with 4.9 times the processor time for each byte, and 5.5 times on `twitter`.
+
+**JSON Lines.** `Doc.foldLines` reads byte by byte by default, so that each line is handed on at once, at 35 to 38 MB/s. With `blocks := true` it is 6 to 8 times as fast (223 and 287 MB/s), as fast as `LineReader`.
 
 The charts are not in git; `bench.py report` draws them.
 
@@ -281,19 +341,22 @@ The charts are not in git; `bench.py report` draws them.
 
 | | published | here | |
 |---|--:|--:|---|
-| simdjson, `twitter`, read | 5110 (typed, part of the file) | 5218 (tree) | [its README](https://github.com/simdjson/simdjson): Intel Xeon Gold 6548N (Emerald Rapids), gcc 16.2 |
-| yyjson, `twitter`, read | 1720 | 1774 | [its README](https://github.com/ibireme/yyjson), AMD EPYC 7R32, 2020 |
-| yyjson, `twitter`, write | 1420 | 7742 | the same. Today's version notes while reading which strings need no escape, and copies them |
-| serde_json, `canada`, `citm_catalog`, `twitter`, read | 320, 420, 300 | 326, 657, 339 | [json-benchmark](https://github.com/serde-rs/json-benchmark), i7-6600U (2015), with the allocator jemalloc; here that of the C library. That may explain a part, but only a part, of why a much newer processor gains so little; we have not looked for the rest |
-| RapidJSON, the same files, read | 390, 890, 440 | 872, 1643, 734; with a length 797, 1761, 863 | the same, gcc 10 |
+| simdjson, `twitter`, read | 5110 (typed, part of the file) | 5279 (tree) | [its README](https://github.com/simdjson/simdjson): Intel Xeon Gold 6548N (Emerald Rapids), gcc 16.2 |
+| yyjson, `twitter`, read | 1720 | 3729 | [its README](https://github.com/ibireme/yyjson), AMD EPYC 7R32, 2020 |
+| yyjson, `twitter`, write | 1420 | 7819 | the same. Today's version notes while reading which strings need no escape, and copies them |
+| serde_json, `canada`, `citm_catalog`, `twitter`, read | 320, 420, 300 | 464, 639, 332 | [json-benchmark](https://github.com/serde-rs/json-benchmark), i7-6600U (2015), with the allocator jemalloc; here that of the C library, which keeps freed memory. That may explain a part, but only a part, of why a much newer processor gains so little; we have not looked for the rest |
+| RapidJSON, the same files, read | 390, 890, 440 | 1045, 2169, 875; with a length 978, 2478, 1202 | the same, gcc 10 |
 
 ## Limits
 
-* The same source code can differ in speed between two programs, by where the compiler puts it. `serde` and `serde-roundtrip` write `twitter` by the same
-  code, at 2808 and 2232 MB/s in this run, and the other way round in an earlier one.
+* The same source code can differ in speed between two programs or processes, by where it and its data lie in memory. `rapidjson` and `rapidjson-length` write `size_1KB` by the same
+  code, at 679 and 549 MB/s in this run.
+* The C library keeps freed memory here, see [Method](#method). By default it does not, which costs a factor of up to 2.4 on texts of about 0.5 MB and more. Python still gives memory back:
+  44 of its results are marked `p`.
+* The count of new pages does not tell pages of 2 MB, which Linux uses for large blocks, from those of 4 KB, so for them the cost is estimated too low.
 * `size_1KB` and other small inputs are read again and again, so the branch predictor learns them by heart. A program that reads
   many different small documents is slower; `documents_100k` shows that.
-* One machine, one compiler for each language, one allocator (the default of each).
+* One machine, one compiler for each language, one allocator (that of each language).
 * Rough runs are made while other programs are running. Differences below 10 % mean nothing in them.
 * The last-level cache, the memory and the power limit are shared with all other programs, whatever the core.
 * A driver is written as the documentation of its library suggests, not by its authors.
