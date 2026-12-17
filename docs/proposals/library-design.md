@@ -1188,14 +1188,16 @@ def Doc.parseStream (h : IO.FS.Stream) (o : ReadOptions := {}) : IO (Except Pars
   than `maxBytes` with the piece in which it stands, and works while waiting. (With `skipBom` an error in the first two
   bytes is reported when the third has arrived.) The other limits and the
   policies `reject` are checked on the finished index, so `finish` reports them.
-* *Code:* the machine of §3.1. It only finds errors early: its index is thrown away after each piece, and `finish` reads the whole
-  text once more with `Doc.parse`, which needs less memory than to keep it. The machine takes one byte at a time, so this is slower
-  than `Doc.parse` alone.
+* *Code:* the fast indexer reads each piece, and the machine of §3.1 the token that the end of the piece cuts, with jumps
+  (`Internal.Pieces`). This only finds errors early: the index is thrown away after each piece, and `finish` reads the whole
+  text once more with `Doc.parse`, which needs less memory than to let an index grow with the text. Together this takes about twice the
+  time of `Doc.parse`. If something is wrong, the machine reads the piece byte by byte and says what it is.
   `feed` appends to the bytes that it has and does not copy them, provided that the old reader is not used again.
-* *Theorems,* 340 lines: `Reader.read_ok`: the pieces give a document exactly if `Doc.parse` gives one for the whole text, and the same one.
+* *Theorems,* about 1200 lines: `Reader.read_ok`: the pieces give a document exactly if `Doc.parse` gives one for the whole text, and the same one.
   `Reader.read_eq`: the errors are the same too, wherever the text is cut, if it is not longer than `maxBytes` and
   `USize.size`. Without this condition it is false: `Doc.parse` looks at the length first, and a reader may have
-  reported a syntax error before the limit was reached.
+  reported a syntax error before the limit was reached. `Reading.feed_early`: if a piece is accepted, then no error of syntax stands
+  before its end, whatever follows.
 
 **JSON Lines**, one document per line, covers many files larger than memory.
 
@@ -1269,8 +1271,8 @@ State of the library, 2026-12-17. Names in §9.1 that stand for several theorems
   arrays but the innermost four million. Reading such a text took 26 bytes for each byte at a depth of 20 million, where two
   numbers for each entry took 20, and 30 at 60 million. `maxDepth` does not prevent this, as it is checked on the finished index;
   `maxBytes` does.
-* *A reader that takes a text in pieces reads it twice* (§13.1). The machine finds the errors while the pieces arrive; at the end the fast
-  indexer reads the whole text and writes the index.
+* *A reader that takes a text in pieces reads it twice* (§13.1). The fast indexer looks for errors while the pieces arrive, and keeps no
+  index; at the end it reads the whole text and writes the index.
 * *The index does not reserve 8 times the text* when the text is short (§2.3). Below 1 MiB it starts with 1 byte for each byte of
   text and grows; above, the unused part of the reserve is never touched, so it takes no memory. An index that is small for its
   text is copied into an array of its size.

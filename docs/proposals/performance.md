@@ -1,16 +1,16 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1 and D1; their results, and what was tried and
-rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They were written against
-commit d9cacd1, and their line numbers refer to it.
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1 and R1 for `Reader`; their results, and
+what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They were
+written against commit d9cacd1, and their line numbers refer to it.
 
 **In short.**
 
-* Numbers, the writer, the memory of small values and the rejection of texts are improved, and the index has half the size (I1).
-  The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain.
+* Numbers, the writer, the memory of small values and the rejection of texts are improved, the index has half the size
+  (I1), and texts in pieces are read 2 to 19 times as fast (R1). The two changes to the
+  reservation of memory (M1, M3) were tried and lose more than they gain.
 * What is left for data in memory is mostly allocation, not computation. The large idea that is left is to
   read floats without large integers (P1), with a large proof.
-* A smaller one has much gain for its effort: texts in pieces (R1 for `Reader`, a medium proof).
 
 ## Basis, and how far the numbers can be trusted
 
@@ -41,7 +41,7 @@ This table has only what is still slow or large.
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
 | strings with escapes to a tree | 134 MB/s | 132 | byte by byte, checked and copied again (S1) |
 | an object with 80,000 different names, each twice | 101-120 ms | 27-50 | four search trees (N1) |
-| texts in pieces (`Reader`) | 47 to 86 MB/s | | the machine for everything (R1); since I1 the text is read twice |
+| texts in pieces (`Reader`) | half the speed of `Doc.parse` | | the text is read twice |
 | `foldLines` by default | 37 to 41 MB/s | | one call for each byte; needs a function in Lean (L1) |
 | `fromJson?` from a tree, peak | 6.8 B/B (23 for empty strings) | 1.2 (2.7) | text, bytes and index (T1) |
 
@@ -90,7 +90,7 @@ Five variants that count the elements first: small containers 5 to 11 % slower, 
 
 The machine goes on from where the indexer failed. A string of 1 MB without its end 19.6 → 1.4 ms, 80,000 records without the last byte
 180 → 23 ms; peak for records 6.2 → 2.3 B/B, for deep nesting 29.7 → 20.0.
-The part for `Reader` is [still open](#r1-the-indexer-says-where-it-stopped-for-reader).
+The part for `Reader` is [below](#r1-for-reader-each-piece-read-by-the-indexer).
 
 ### W1, W2, W3. The writer (#34)
 
@@ -176,7 +176,7 @@ Texts with an error take 0.90 of the time (mean), some half; texts with a repeat
 Worse: an entry that does not fit into 63 bits becomes a large number, which is slower and takes more memory. This is so behind the
 first 256 GB of a text, for strings above 2 MB, and for each array or object with more than four million entries in it, so for nearly
 all of a text that is nested tens of millions of levels deep (last row). Only `maxBytes` bounds that. `Reader` is slower, as
-it reads the text twice; R1 is to repair this. In the trial, nested arrays were 9 % slower; the loops were changed after that, and
+it reads the text twice; R1 has repaired this. In the trial, nested arrays were 9 % slower; the loops were changed after that, and
 nested_100 now takes 0.90 of the time to read and 0.99 to read and visit.
 Rejected: 4-byte numbers in a `ByteArray` (Lean has no read of 4 bytes there, so four reads and shifts), and a `FloatArray` as a store of
 8 bytes (conversion by bits each time, and proofs about floats for something that is none).
@@ -213,29 +213,43 @@ Open: for 100 fields the proofs take 3.4 s (`FromJsonSpec`), 0.9 s (`FromJsonErr
 long as for 50. More than half of the first is a single `obtain`, probably the one that takes a conjunction of 100 parts to pieces. The
 pairs of names are still quadratic: 1 s for 300. Constructors whose arguments have no names are not cut.
 
+### R1 for `Reader`: each piece read by the indexer
+
+`go` reads each piece, and its index is thrown away. The machine, with jumps, reads only the token that the end of a piece cuts: its
+beginning at the end of one piece, the rest at the beginning of the next. A number at the end is recognized by the last byte, so `go` did
+not change. If something is wrong, the machine reads the piece once more to say what it is. Pieces below 16 bytes are left to the machine.
+
+Milliseconds (median of 3 processes), pieces of 64 KB:
+
+| | size, MB | before | after | times as fast |
+|---|--:|--:|--:|--:|
+| strings_plain | 2.0 | 35.5 | 1.9 | 19 |
+| twitter | 0.6 | 10.9 | 1.2 | 9.0 |
+| citm_catalog | 1.7 | 20.5 | 2.6 | 8.0 |
+| canada | 2.3 | 26.6 | 5.1 | 5.2 |
+| records | 2.0 | 39.2 | 7.9 | 4.9 |
+| records without the last byte | 2.0 | 39.9 | 9.0 | 4.4 |
+| strings_escapes | 2.0 | 41.9 | 9.3 | 4.5 |
+| array_flat | 2.0 | 35.1 | 9.7 | 3.6 |
+| nested_100 | 2.0 | 41.1 | 17.6 | 2.3 |
+| small_containers | 2.0 | 46.1 | 20.4 | 2.3 |
+
+In pieces of 1,000 bytes twitter is read 7.5 times and records 4.6 times as fast, in pieces of 16 bytes 1.6 and 1.3 times; below that
+nothing changes (0.96 to 1.0).
+
+Memory: what is needed is the same. But the allocator gives freed memory back only after some time, and the text now arrives faster than
+that, so the measured peak can be higher: for records of 8 MB 4.0 instead of 3.6 B/B, of 32 MB 5.6 instead of 3.0. If freed memory is
+given back at once (`MIMALLOC_PURGE_DELAY=0`), it is 2.3 and 2.3 for both.
+
+Rejected: to keep the index from piece to piece, so that nothing is read twice. This takes about half the time again (records 4.3 ms,
+nested_100 8.9), but the index then grows with the text: peak for records 4.9 instead of 3.1 B/B in the trial. Rejected too: the machine
+with jumps for everything (`runFrom` in `runPiece`), which is 3 times as fast for twitter, 18 times for plain strings, but slower
+than before for array_flat, nested_100 and small_containers (1.4 to 1.7 times the time).
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
 so that no theorem about the library is proved again.
-
-### R1. The indexer says where it stopped: for `Reader`
-
-**Why slow.** `Reader` uses the machine `run` for everything (`runPiece`, `Reader.lean:34`). For an ordinary byte of a string it allocates
-three objects, about 19 ns. So texts in pieces are read at about 50 MB/s at best, against 360
-to 700 MB/s for the whole text.
-
-**Change.** Since #35 the indexer `go` returns where it stopped, and `runFrom` is the machine with jumps over strings, digits and
-whitespace. `Reader` can use `go` for each piece, and the machine only for the token that the end of the piece cuts.
-
-**Gain.** Near the speed of `Doc.parse`, a factor of 5 or more; To try first, since it is
-nearly free: `runFrom` alone in `runPiece`.
-
-**Proof.** Medium. A number that ends exactly at the end of the piece may go on in the next one, so `go` must be told that more can
-follow. `feed` has to test that the bytes so far are fewer than `USize.size`, which `go` needs, and the lemmas about tokens must hold for
-a text that goes on.
-
-**Measure:** `read-pieces`, `read-stream`, and `read` on all files, where nothing may change. **Depends on:**
-nothing. Since I1, `Reader` keeps no index and only has to find the errors; `Doc.parse` writes the index at the end.
 
 ### S1. Escapes: pieces copied whole
 
@@ -337,24 +351,21 @@ By gain for the effort; the first is being worked on. Each line is one pull requ
 
 | | Idea | Gain | Proof | Code |
 |---|---|---|---|---|
-| **1** | R1 for `Reader` | texts in pieces about 5 times | medium | |
-| 2 | P1 floats read | typed floats 2 to 3 times | large | a table |
-| 3 | N1 repeated names | 3 times, rare | small to medium | |
-| 4 | S2, then S1 strings | at most 14 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
-| 5 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
-| 6 | canonical writing, maps | memory at the peak, rare | medium; small | |
-| 7 | O1, T1 | 10 %, or rare; O1 has the risk seen in M3 | medium | |
+| **1** | P1 floats read | typed floats 2 to 3 times | large | a table |
+| 2 | N1 repeated names | 3 times, rare | small to medium | |
+| 3 | S2, then S1 strings | at most 14 % on records, with a `String` as input; escapes 1.3 times or more | medium | |
+| 4 | P2 each digit read once | 10 to 20 % on numbers in trees | medium | |
+| 5 | canonical writing, maps | memory at the peak, rare | medium; small | |
+| 6 | O1, T1 | 10 %, or rare; O1 has the risk seen in M3 | medium | |
 
-After number 2 the question is whether users need more speed at all; everything below is small, rare or expensive.
+After number 1 the question is whether users need more speed at all; everything below is small, rare or expensive.
 
 ## Ready for quick versions
 
 A quick version is a file beside the library, without proofs, that imports it, with a program that compares its results with the
 present ones on all test files and random input. Only then is it timed.
 
-**R1 for `Reader`.** First only `runFrom` in `runPiece`. Then `go` with a flag `more`: a number that ends at the end of the bytes stops
-it if `more`, and so does a complete value. After the machine has finished the cut token, `go` takes over as soon as the control is
-`value`, `name` or `after`.
+None of the ideas that are left has one yet.
 
 ## Verified assembly, later
 
