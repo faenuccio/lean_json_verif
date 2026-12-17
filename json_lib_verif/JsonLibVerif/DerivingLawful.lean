@@ -285,9 +285,9 @@ def eqParts (written : Array (String × Bool)) : Shape → TermElabM (Array Tac)
       else `(fun _ => ReadOptions.Only.mono hu (by decide))
     let unknown ← if strict then `(some .unknownField) else `(none)
     ts := ts ++ #[← `(tactic| obtain ⟨_, he⟩ := Doc.Node.Says.entries_of_gets (l := $(quote (names.map (·.1)).toList)) (unknown := $unknown) hs
-        (by decide) hobj $gets $only),
+        $(← distinct names) hobj $gets $only),
       ← `(tactic| refine Doc.Decode.andThen_eq he ?_),
-      ← `(tactic| obtain ⟨_, _, hg, _⟩ := Doc.Node.Says.entries_ok hs (by decide) he)]
+      ← `(tactic| obtain ⟨_, _, hg, _⟩ := Doc.Node.Says.entries_ok hs $(← distinct names) he)]
     for (s, _) in names, i in [0:k] do
       let j := place s
       let one ← if written[j]!.2 then
