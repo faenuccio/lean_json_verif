@@ -11,7 +11,8 @@ it counts, so that a busy machine does not cause one.
 
 Before that it checks that no function gives 0 for all its texts, as it does if the input is not what was meant, and
 one text in which the entries of the index do not fit into 63 bits (`JsonLib.Internal.Packed`), since the other tests
-have no text that is so long.
+have no text that is so long; and strings of up to 70 bytes with one character or byte at every place that is not ASCII, as
+the C compiler takes 16 bytes at a time there.
 
 `lake test` runs it; `lake exe growth -v` shows all times.
 -/
@@ -492,6 +493,21 @@ def farHolds : Bool :=
     -- the string, the two arrays, the name and the number
     (match ok with | .ok b => b | .error _ => false) && d.packed.size = 4194304 + 8 && large = 5
 
+/-! ## Bytes that are not ASCII -/
+
+/-- `ofBytes` gives what Lean's own check of UTF-8 allows, and otherwise nothing: for up to 70 bytes, all `a` but at one place. There
+stand the last ASCII character or one of two, three or four bytes, or bytes that are not valid there. -/
+def placesHold : Bool :=
+  let a (n : Nat) : ByteArray := ("".pushn 'a' n).toUTF8
+  let valid := ["\x7f", "\u0080", "é", "漢", "😀"].map (·.toUTF8)
+  let invalid : List ByteArray := [⟨#[0x80]⟩, ⟨#[0xFF]⟩, ⟨#[0xC3]⟩, ⟨#[0xC1, 0x81]⟩, ⟨#[0xED, 0xA0, 0x80]⟩, ⟨#[0xF0, 0x9F, 0x98]⟩]
+  let check (x : ByteArray) (ok : Bool) (n k : Nat) : Bool :=
+    let b := a k ++ x ++ a (n - k)
+    let s := JsonLib.Internal.ofBytes b
+    if ok then s.toUTF8 == b else s.isEmpty && (String.fromUTF8? b).isNone
+  (List.range 67).all fun n => JsonLib.Internal.ofBytes (a n) == "".pushn 'a' n &&
+    (List.range (n + 1)).all fun k => valid.all (check · true n k) && invalid.all (check · false n k)
+
 /-! ## Measurements that measure nothing -/
 
 /-- `lastNode` is the node that is meant: here the number 99, and the innermost array. -/
@@ -519,6 +535,9 @@ open Growth in
 def measureAll (args : List String) : IO UInt32 := do
   unless farHolds do
     IO.eprintln "wrong: a text with entries that do not fit into 63 bits"
+    return 3
+  unless placesHold do
+    IO.eprintln "wrong: a string with a byte that is not ASCII"
     return 3
   unless lastHolds do
     IO.eprintln "wrong: the last entry of a document is not the one that is meant"
