@@ -26,8 +26,9 @@ env:
 
 jobs:
   # The library, `JsonLib` and `JsonLib.Interop`. It has no dependencies. All builds run with `--wfail`, so that a
-  # warning fails the job. `lake test` measures whether the time of each function
-  # grows linearly with the input (`Growth.lean`).
+  # warning fails the job. `lake test` measures the functions whose time depends on the size of the input, for an
+  # input and for one four times as long, also for texts that are refused at their end, and fails if the second takes
+  # more than ten times as long (`Growth.lean`).
   base:
     runs-on: ubuntu-latest
     timeout-minutes: 20

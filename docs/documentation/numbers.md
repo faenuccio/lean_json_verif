@@ -28,7 +28,7 @@ conforming senders would disagree about what they had sent, and every receiver w
 perform the evaluation that the parser declined to perform before it could compare, sort or
 compute. The printer's freedom is the mirror image of this: no canonical spelling is prescribed
 (RFC 8785 later supplies one for signing purposes), so a round trip is expected to return the
-same number, not the same text. Our theorem `parse_compress` (T5) states exactly that contract.
+same number, not the same text. The theorem `Json.parse_write` states exactly that contract.
 
 ## What is really at issue: loss of information
 
@@ -79,7 +79,8 @@ retains trailing fractional zeros: `1.0` becomes `⟨10, 1⟩` and `1.50` become
 since the derived equality is structural, `⟨10, 1⟩` and `⟨1, 0⟩` are unequal as terms though
 equal as numbers, whilst `JsonNumber.lt` normalises before comparing and `toString` prints
 `⟨10, 1⟩` as `1`. This intermediate behaviour is an accident of the representation rather than a
-design, and it is the reason the differential test compares printed forms after a round trip.
+design, and it was the reason why the differential test of the earlier library compared printed
+forms after a round trip.
 
 The specification `JsonSpec` holds both views in their proper places. The derivation
 `NumberText L cs d` is the expression: it records the sign, the integer digits, the fraction and

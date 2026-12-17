@@ -12,8 +12,8 @@ index.
   about the implementation of JSON in the Lean core library (`Lean.Data.Json`): defects and other
   behaviour of Lean's own code, reproduced against the toolchain. Its files are listed in
   [`findings/index.md`](findings/index.md).
-* [`proposals/`](proposals/index.md) contains designs for work not yet done, with their alternatives
-  and open decisions. Its files are listed in [`proposals/index.md`](proposals/index.md).
+* [`proposals/`](proposals/index.md) contains designs, with their alternatives and open decisions: for
+  work not yet done, and that of the present library, which has been carried out. Its files are listed in [`proposals/index.md`](proposals/index.md).
 
 The Lake packages of the repository are described in their READMEs:
 [`json_lib/README.md`](../json_lib/README.md) (the library `JsonLib`),

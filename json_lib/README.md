@@ -97,9 +97,9 @@ inductive Shape where
 One `json_names` has to give all names of a type: a second one is an error too. If two parents of a structure give a field
 different names, its own `json_names` has to name the field. A name that only one parent gives counts.
 
-A question mark at the end of the name of a field, or of an argument of a constructor, is left out, and such a part is not
-written when it is `none`, unless it has a default other than `none`. (Lean core keeps the question mark for arguments of
-constructors.) A default `:= by …` is refused; `:= (by …)` is accepted.
+As in Lean core, a question mark at the end of the name of a field is left out in JSON, and such a field is not written when it is
+`none`; here only if it has no default other than `none`, which the reader would take. An argument of a constructor keeps its question
+mark, `{"c": {"x?": null}}` for `c (x? : Option Nat)`, and is always written. A default `:= by …` is refused; `:= (by …)` is accepted.
 
 ```lean
 @[json_strict, json_names kind => "type"]
@@ -195,6 +195,8 @@ def page (title : String) (sizes : Array Nat) : Json :=
 #guard (Json.parse "{\"b\": 1e2, \"a\": \"é\"}").toOption.map (·.writeCanonical.toOption) = some (some "{\"a\":\"é\",\"b\":100}")
 ```
 
+In `json%` a term stands in parentheses, or after `$`, and names need no quotation marks: `json% {title: $title}`.
+
 The members keep the order of the text. `==` ignores it, and compares numbers by value. `set`, `modify` and `find?` return
 `none` where there is no object or no such path. `set` copies the names when it adds one, so a large object is
 built with `mkObj`. `fromJson?` reads typed data from a tree and `toJson` makes a tree of them.
@@ -282,7 +284,9 @@ instance : FromJson Old := .ofLean
 ```
 
 Lean core writes `UInt64` and `USize` as strings and reads only strings; here they are numbers, so `ofLean` is the way to keep the
-form of such data.
+form of such data. Deriving gives the form of Lean core otherwise, and reads what core writes as the same datum, with one exception: a
+field `a? : Option α` with a default other than `none`, which core leaves out for `none`, is read as the default. (Floats lose digits
+when core writes them.)
 
 The value stays the same. Lost are the order of the members, since an object of `Lean.Json` is a map, and the form of the
 numbers: the zeros of `1e1000000000` are written out (`toLeanUpTo?` sets a limit), and 1.0 is 1. Errors of an instance made by
@@ -402,8 +406,8 @@ lists, can change without notice. Lean does not hide it, since the proofs need i
 | Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `is`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
 | Results | `Doc.Decode`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
 | Streams | `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`), `Doc.foldLines` |
-| Trees, `Json` | `null`, `bool`, `num`, `str`, `arr`, `obj`; `parse`, `parseBytes`, `mkObj`, `members`, `get?`, `at?`, `find?`, `set`, `erase`, `modify`, `write`, `writeBytes`, `writeTo`, `appendTo`, `writeCanonical`; `==`, `hash`, coercions and literals, `json%`; `Names` (`keys`, `distinct`), `Names.ofKeys?` |
-| Numbers, `JsonNumber` | `neg`, `coeff`, `exp`, `reduced`; `make`, `ofInt`, `ofFloat?`, `zero`, `toInt?`, `toNat?`, `toRat`, `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`, `toUInt8?`, `toUInt16?`, `toUInt32?`, `toUInt64?`, `toUSize?`, `toInt8?`, `toInt16?`, `toInt32?`, `toInt64?`, `toISize?`, `toFloat`, `isShortest`; `compare`, `<`, `≤`; `ConvertError` |
+| Trees, `Json` | `null`, `bool`, `num`, `str`, `arr`, `obj`; `parse`, `parseBytes`, `mkObj`, `members`, `get?`, `at?`, `find?`, `set`, `erase`, `modify`, `write`, `writeBytes`, `writeTo`, `appendTo`, `writeCanonical`, `isNull`; `==`, `hash`, coercions and literals, `json%`; `Names` (`keys`, `distinct`), `Names.ofKeys?` |
+| Numbers, `JsonNumber` | `neg`, `coeff`, `exp`, `reduced`; `make`, `ofInt`, `ofFloat?`, `zero`, `toInt?`, `toNat?`, `toRat`, `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`, `toUInt8?`, `toUInt16?`, `toUInt32?`, `toUInt64?`, `toUSize?`, `toInt8?`, `toInt16?`, `toInt32?`, `toInt64?`, `toISize?`, `toFloat`, `isShortest`; `compare`, `<`, `≤`, coercions from `Nat` and `Int`; `ConvertError` |
 | `JsonLib.Interop` | `Json.toLean`, `Json.toLeanUpTo?`, `Json.ofLean`, the same three for `JsonNumber`, `ToJson.ofLean`, `FromJson.ofLean` |
 | Options | `ReadOptions`, `RepeatedNames`, `LoneSurrogates`, `Limits`, `WriteOptions`, `Layout` |
 | Errors | `ParseError`, `DecodeError`, `ReadError`, their `Kind`, `Position`, `PathSegment`, `LimitKind`, `Expected`, `JsonKind`; `ToString` for all errors |
@@ -468,6 +472,7 @@ and the bytes written, also by `writeCanonical`. Verdict and value are compared 
 
 ```
 (cd json_lib_fuzz && lake build && uv run pytest --examples 1000)
+(cd json_lib_fuzz && .lake/build/bin/json_server FILE)   # what the library and the checker say to one text
 ```
 
 `Doc.parseStream` and `Doc.foldLines` have no theorem. They are only tested.
@@ -483,6 +488,9 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   default the last of repeated names wins, and a lone surrogate is an error.
 * The options are declared in the terms of the specification (`Doc.declaration`, `Json.declaration`): limits,
   `reject`, `replace`, `skipBom`. `Doc.parse_enforces`, `Json.parse_enforces`: what is over a limit is refused.
+  The declarations do not say too little. If the limits admit two short texts (`ReadOptions.AdmitsShort`), no other treatment and no other choice on the byte order mark describes what the
+  parsers do (`Doc.choices_forced`, `Json.choices_forced`), and other limits that they keep to and enforce admit the same texts
+  (`Doc.limits_forced`, `Json.limits_forced`).
 * `Doc.parse_reason`, `Json.parse_reason`: the kind of an error is true. The text is not JSON, or is over the limit
   named, or an option refuses it and it has a lone surrogate or a repeated name.
 * `Doc.parse_found`, `Json.parse_found`: for a text that is not JSON, the error is true also in what it says about its place. `found`
@@ -529,7 +537,7 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * `fromJson?_ok`, `fromJson?_exists`: the same for a tree, by its value. `fromJson?_toJson`: what `toJson` gives is read
   back, for the types with `LawfulJson`. The last two hold for trees whose text is shorter than `USize.size` bytes. Errors of `fromJson?` have no position (`fromJson?_pos`).
 * Derived readers: a field `shape?` is the member `"shape"`, as in Lean's core library; a member `"shape?"` is ignored, or
-  refused with `@[json_strict]`. The same holds for arguments of constructors. Two parts `a` and `a?` are refused. `deriving FromJsonSpec` defines what is right for the type, `T.Right`, and proves that the derived
+  refused with `@[json_strict]`. Two fields `a` and `a?` are refused. An argument `x?` of a constructor is the member `"x?"`. `deriving FromJsonSpec` defines what is right for the type, `T.Right`, and proves that the derived
   reader does it; `deriving FromJsonErrors` proves that its errors are true. What is right for a structure is the
   conjunction of `MeansField` over its fields, and with `@[json_strict]` also that there are no other members
   (`ReadOptions.Only`); for an inductive type there is one case for each constructor. The proofs are made anew for each
@@ -588,8 +596,7 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   zeros no integer with more of them at its end. There are instances for all types that have both `ToJson` and
   `FromJson`, except `Json` (for which there is `Json.parse_write`), maps (see below) and `Option (Option α)`.
 * Derived writers: `deriving ToJson` also proves that the text written without a tree is that of the tree, and what the tree
-  is (`instToJsonT.eq`). A field or an argument of a constructor `a? : Option α` is left out for `none`, unless its default is another
-  value.
+  is (`instToJsonT.eq`). A field `a? : Option α` is left out for `none`, unless its default is another value.
   `deriving LawfulJson` proves `LawfulJson T`, with `simp` lemmas that say what `Ok` is for the type (`T.ok`, `T.ok_c`). It refuses
   types with a part that may not come back: `Option (Option α)`, maps, `Json`.
 * `Std.TreeMap String α`: the map has for each string what is right for the member with this name, which the option for

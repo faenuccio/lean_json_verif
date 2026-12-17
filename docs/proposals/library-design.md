@@ -905,8 +905,8 @@ Deriving generates both. A hand-written instance gives only `toJson`.
   below it. Today they are `partial` (`Deriving.lean:187`, `:209`), and nothing can be proved about
   them.
 * *Question marks:* as in Lean core, one at the end of the name of a field is left out: the field `shape?` is
-  the member `"shape"`, and a member `"shape?"` is an unknown one.
-* *Refused, with a message:* two parts with the same name in JSON, also `a` and `a?`, and also if inherited;
+  the member `"shape"`, and a member `"shape?"` is an unknown one. An argument of a constructor keeps it, also as in core.
+* *Refused, with a message:* two parts with the same name in JSON, also two fields `a` and `a?`, and also if inherited;
   names in `json_names` that do not exist; types defined by mutual recursion, families of types, proofs and parts whose
   type depends on another part. Their readers are written by hand.
 * *Proofs:* `deriving FromJsonSpec, FromJsonErrors` in the proof package (§9.1) defines what is right for the

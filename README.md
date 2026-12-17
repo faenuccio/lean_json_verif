@@ -76,29 +76,45 @@ another interface:
 | `j.compress` | `j.write`; for typed data directly `toJsonString x` |
 | `j.pretty`; `toString j` (indented) | `j.write { layout := .indent }`; `toString j` (compact) |
 | `Json.parse s` with an error `String` | `Json.parse s` with a `ParseError`; `toString` gives its message |
-| `Json.parse s >>= fromJson?` | `fromString? α s`, without a tree; `fromJson?` still reads a tree |
+| `Json.parse s >>= fromJson?` | `fromString? α s`, without a tree; `fromJson?` still reads a tree, but the old expression does not compile, since the two errors have different types |
 | `j.getObjVal? k`, `j.getArrVal? i` | `j.get? k`, `j.at? i`, which return an `Option` |
 | `j.getObjValAs? α k`, `j.getStr?`, … | `fromJson?`, a `match` on the tree, or a document (`Doc`) with `get?`, `str?`, … |
 | `j.setObjVal! k v` | `j.set k v`, an `Option`; also `erase`, `modify` |
 | `.num ⟨mantissa, exponent⟩`, `.obj map` | `.num n` with `n.neg`, `n.coeff`, `n.exp` (made by `JsonNumber.make`); `j.members`, `Json.mkObj` |
 | `JsonNumber.fromFloat? x` | `JsonNumber.ofFloat? x`, which loses no digit |
-| `json% {a : $(e)}` | `json% {"a": (e)}` |
+| `json% {a : $(e)}` | the same; also `json% {"a": (e)}`, and `(e)` for a name |
 | an instance with `fromJson? j := …` | an instance with `read n := …` on a node, see [the guide](json_lib/README.md#readers-and-writers-by-hand) |
 | an instance of core's classes is used automatically | `instance : ToJson T := .ofLean`, `instance : FromJson T := .ofLean` |
 | `h.readJson n`, `h.writeJson j` | `Doc.parseStream h`, which reads to the end of the stream; `j.writeTo h` |
 
-`deriving ToJson, FromJson` stays, except for mutually recursive types, which are refused. The form of the data is the same, with two
-exceptions, the first two here. What behaves differently:
+`deriving ToJson, FromJson` stays, and the form of the data is the same, with the exceptions listed first here.
+
+**What changes the meaning of data that are already stored:**
 
 * `UInt64` and `USize` are written as numbers, and only numbers are read. The earlier library wrote them as strings, so
-  **data that it wrote with such fields are not read**.
-* A question mark at the end of the name of an argument of a constructor is left out in JSON, as it was for fields.
-* The members of an object keep the order of the text; they are no longer sorted.
-* A tree refuses a lone surrogate, unless the option `loneSurrogates := .replace` is given.
-* Exponents have no limit. For texts from others, set limits: see
-  [Options and untrusted input](json_lib/README.md#options-and-untrusted-input).
-* There is no counterpart for `mergeObj`, nor for the instances for `Empty`, `String.Slice`, `System.FilePath`, `Lean.Name` and
-  `Lean.NameMap`.
+  **data that it wrote with such fields are not read**; it is an error, not another number.
+* **The default of a field counts when the field is absent.** Before, an absent `b : Option Nat := some 3` was `none`, and is now
+  `some 3`; an absent `port : Nat := 80` was an error, and is now 80. The earlier library left out a field `e? : Option Nat := some 7`
+  that was `none`, so such a datum is now read as `some 7`, without an error. (Now `null` is written for it.)
+* `1.0` and `100e-2` are read as a `Nat` or an `Int`, and `==` on trees compares numbers by value, so `1.0 == 1`. Both were not so.
+* An absent argument of a constructor is treated like an absent field; it was an error. An absent field of type `Json` is an error; it
+  was `null`.
+* A constructor `a` without arguments is read only from `"a"`, no longer from `{"a": 1}`. A structure without fields is read
+  only from an object.
+* A tree refuses a lone surrogate, which was replaced, unless the option `loneSurrogates := .replace` is given.
+
+**What is written differently, with the same meaning:** the members of an object keep their order and are no longer sorted; a float has
+all its digits (`0.3333333333333333`, not `0.333333`); large numbers have an exponent (`1e+30`).
+
+**What is missing:**
+
+* `deriving` refuses types defined by mutual recursion, families of types, types without constructors, parameters in `Type u`, a
+  default `:= by …`, and two fields `n` and `n?`; `deriving ToJson` also a recursive type inside another recursive type with
+  parameters.
+* There is no counterpart for `mergeObj`, `getTag?`, `opt`, `Structured` and the line width of `pretty`, nor for the instances for
+  `Empty`, `String.Slice`, `System.FilePath`, `Lean.Name`, `Lean.NameMap`, and for reading a `Std.TreeMap` with another order than `compare`.
+
+Exponents have no limit. For texts from others, set limits: see [Options and untrusted input](json_lib/README.md#options-and-untrusted-input).
 
 ## Using the specification
 
