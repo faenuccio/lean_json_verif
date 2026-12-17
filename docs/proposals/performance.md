@@ -41,7 +41,7 @@ This table has only what is still slow or large.
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
 | strings with escapes to a tree | 134 MB/s | 132 | byte by byte, checked and copied again (S1) |
 | an object with 80,000 different names, each twice | 101-120 ms | 27-50 | four search trees (N1) |
-| texts in pieces (`Reader`) | about 50 MB/s before I1 | | the machine for everything (R1); since I1 the text is read twice |
+| texts in pieces (`Reader`) | 47 to 86 MB/s | | the machine for everything (R1); since I1 the text is read twice |
 | `foldLines` by default | 37 to 41 MB/s | | one call for each byte; needs a function in Lean (L1) |
 | `fromJson?` from a tree, peak | 6.8 B/B (23 for empty strings) | 1.2 (2.7) | text, bytes and index (T1) |
 
@@ -158,13 +158,26 @@ Memory in bytes for each byte of text, for texts of 8 MB:
 | peak of `Reader`, its copy of the text included: records / `[1,1,…]` | 15.0 / 39.2 | 3.6 / 6.5 |
 | peak for `[[[…]]]`, depth 4 / 20 / 60 million | 20.0 / 20.0 / 20.0 | 16.0 / 26.2 / 30.1 |
 
-*Times are from the trial without proofs, and have not been measured again since*: `Doc.parse` 0.89 of the time (mean of 16 files),
-twitter and citm_catalog 0.87 and 0.86; reading into a tree 0.96, into a type 0.99. The time of `Reader` was not measured.
+Time, 1 = before (67de239 against 3e1e82c, 25 inputs, 5 to 7 processes each; two builds of 3e1e82c differed by at most 2.6 %,
+for short texts with errors by up to 11 %):
+
+| | mean | best | worst |
+|---|--:|--:|--:|
+| `Doc.parse` | 0.91 | 0.81, array_flat | 1.04, strings_non_ascii; 1.03, citm_catalog |
+| `Doc.parse`, then every value | 0.98 | 0.91, twitterescaped | 1.04, citm_catalog |
+| into a tree | 0.97 | 0.89, array_flat | 1.04, strings_plain |
+| into a tree, then every value | 0.97 | 0.90, array_flat | 1.06, strings_plain |
+| into a type (6 inputs) | 0.98 | 0.96, records | 1.00, canada |
+| files with a document in each line | 0.94 | 0.90 | 0.98 |
+| `Reader`, pieces of 64 KB (5 inputs) | 1.10 | 1.05, citm_catalog | 1.18, nested_100 |
+
+Texts with an error take 0.90 of the time (mean), some half; texts with a repeated name at the end up to 1.05.
 
 Worse: an entry that does not fit into 63 bits becomes a large number, which is slower and takes more memory. This is so behind the
 first 256 GB of a text, for strings above 2 MB, and for each array or object with more than four million entries in it, so for nearly
-all of a text that is nested tens of millions of levels deep (last row). Only `maxBytes` bounds that. In the trial, visiting nested
-arrays was 9 % slower; the loops were changed after that, and not timed again.
+all of a text that is nested tens of millions of levels deep (last row). Only `maxBytes` bounds that. `Reader` is slower, as
+it reads the text twice; R1 is to repair this. In the trial, nested arrays were 9 % slower; the loops were changed after that, and
+nested_100 now takes 0.90 of the time to read and 0.99 to read and visit.
 Rejected: 4-byte numbers in a `ByteArray` (Lean has no read of 4 bytes there, so four reads and shifts), and a `FloatArray` as a store of
 8 bytes (conversion by bits each time, and proofs about floats for something that is none).
 
@@ -357,7 +370,5 @@ of this; it changes what is around these loops, not the loops.
    the second kind.
 2. *The gain of O2 and S2 on real records* is small since allocation is the largest part. How many objects the typed reader
    allocates for a record, and whether all are needed, has not been studied.
-3. *I1.* The times of the version with proofs have not been measured. The trial showed nested arrays slower; a number that had to be
-   released after each nested call was the probable cause and is gone.
-4. *P1* is the most intricate idea here. It stays only if typed reading of floats matters to users; the gain is limited to data
+3. *P1* is the most intricate idea here. It stays only if typed reading of floats matters to users; the gain is limited to data
    like canada.
