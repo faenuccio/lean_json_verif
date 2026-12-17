@@ -11,7 +11,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   1.2 to 4 times (N1), texts that are mostly long ASCII strings up to 2 times (S2), and integers of 19 to 54 digits 1.3 to 2 times (#49).
   Long strings are written up to 12 times as fast (W4), those of more than 96 bytes with few escapes 1.3 to 3.5 times (W5; very long ones more).
   The end of a string is found up to 5 times as fast (S3), so texts with long strings are read 1.1 to 1.9 times as fast.
-  Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.75 of the time.
+  Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.85 of the time.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for data in memory is mostly allocation, not computation. No large idea is left.
@@ -547,8 +547,8 @@ The other files did not change. This is less than two builds of the same code ca
 ### C1. Canonical texts and maps without a copy
 
 **Canonical writing.** `writeCanonical` made a second tree with sorted members, and then wrote it. The definition still does. The compiled
-program now goes over the tree once: for each object it looks whether the names are in order, and if not, sorts an array of positions. Below
-100 levels it makes the second tree as before, for the part that is there, so no more stack is needed. If a number is not allowed, it
+program now goes over the tree once: for each object it looks whether the names are in order, and if not, sorts an array of positions. What is
+nested deeper than 100 levels is still written by way of a second tree, so no more stack is needed. If a number is not allowed, it
 gives up and the definition finds the error.
 
 `Json.writeCanonical_fast`, marked `csimp`, says that the text, or the error, is the same. The proof has about 390 lines, much
@@ -566,6 +566,7 @@ Time in ms and peak in B/B of the output, f383cf1 against this change. The large
 | github_events, 100 times | 18.8 → 12.9 | 0.69 | 4.7 → 3.5 |
 | twitter, 16 times | 36.9 → 26.4 | 0.72 | 3.1 → 2.8 |
 | small_containers | 101.7 → 66.8 | 0.66 | 8.4 → 3.2 |
+| records of 6 / 12 / 30 fields in no order | 36.8 / 34.2 / 33.4 → 29.2 / 27.6 / 27.9 | 0.79 / 0.81 / 0.83 | |
 | objects of one member | 71.8 → 42.7 | 0.60 | 11.8 → 3.9 |
 | arrays, 100 deep | 51.1 → 12.6 | 0.25 | 18.9 → 3.2 |
 | one object, 100,000 names in order | 36.3 → 21.0 | 0.58 | 6.1 → 1.5 |
@@ -574,8 +575,8 @@ Time in ms and peak in B/B of the output, f383cf1 against this change. The large
 | map of 100,000 strings | 3.16 → 2.20 | 0.70 | 9.2 → 5.5 |
 | 50,000 maps of 3 numbers | 3.65 → 2.34 | 0.64 | 8.8 → 8.8 |
 
-Texts that are mostly one kind of string or long numbers take the same time. Worse: if there is an error, the work up to it is done twice, so
-records with a wrong number at the very end take 1.87 times as long. gsoc-2018 has a peak of 4.1 instead of 2.7, and
+Texts that are mostly one kind of string or long numbers take the same time. Worse: if there is an error, the work up to it is done twice, so it
+takes up to twice as long. Many small objects deeper than 100 levels take 1.07 times as long. gsoc-2018 has a peak of 4.1 instead of 2.7, and
 twitter as a single file 27 instead of 18, though 16 of them need less than before. A map of 20,000 arrays with
 40 numbers each took 1.05 to 1.3 times as long in most builds, but 0.92 to 1.05 with all loops at addresses that are multiples of 64.
 

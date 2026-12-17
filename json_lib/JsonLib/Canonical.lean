@@ -359,7 +359,8 @@ theorem canonical?_obj {ns : Names} {vs : Array Json} (h : ∀ m ∈ ns.keys.toL
       refine List.ext_getElem (by simp) fun i h1 h2 => by simp
     simp only [ite_true, sortedObject, sortMembers, this, Array.toList_map]
 
-/-! The order. -/
+/-! The order. `ascends` asks for `!notAfter t s` and not for `notAfter s t`, as only the first is transitive for all bytes: `rank` takes
+0xEE and 0xFE to the same value, and that 0xFE does not occur in UTF-8 would have to be proved. -/
 
 /-- The order without equality: `s` comes before `t` if not `notAfter t s`. -/
 theorem before_iff {s t : String} {i : Nat} : notAfter t s i = false ↔ ∃ ht : i < t.utf8ByteSize, ∀ hs : i < s.utf8ByteSize,
