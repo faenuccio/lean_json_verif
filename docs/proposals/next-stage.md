@@ -265,9 +265,10 @@ program grows from 7 MB to 140 MB, the build needs LLVM 15, and `#guard` on such
 trusted: the processor model, the assembler, the linker, and Lean's C interface. A user in a critical setting has to be told this plainly.
 
 **When. Decided (2026-12-17):** left out for now; the trials in pure Lean come first. On the string-scanning loop
-assembly was 1.4 times as fast as a Lean loop of four words per step, and 2.5 times as fast as one word per step, which the
-library uses, for strings of 1,000 bytes and more; it was slower for very short ones ([`library-design.md`](library-design.md) §3.3).
-It begins with one small experiment, the marks for 64 bytes of text; the candidates are in [`performance.md`](performance.md#verified-assembly-later).
+assembly was 1.4 times as fast as a Lean loop of four words per step, and 2.5 times as fast as one word per step,
+for strings of 1,000 bytes and more; it was slower for very short ones ([`library-design.md`](library-design.md) §3.3).
+The library now compares 16 bytes at a time in pure Lean, and assembly for 64 would save only
+3 to 9 % of the time of the index; the candidates are in [`performance.md`](performance.md#verified-assembly-later).
 
 **Risk:** young, one author, and tied to one Lean version, which conflicts with the rule of always
 using the latest Lean. Since it is an option, an upgrade of the library need not wait for it.

@@ -119,6 +119,52 @@ def literalEnd (a : @& ByteArray) (i : USize) : List UInt8 → USize
   | x :: r =>
     if h : i < a.usize then if a.uget i (lt_size h) = x then literalEnd a (i + 1) r else 0 else 0
 
+/-- Three bytes, compared at once. -/
+@[inline] def threeEnd (a : @& ByteArray) (i : USize) (x y z : UInt8) : USize :=
+  if h : i < a.usize ∧ 3 ≤ a.usize - i then
+    have at3 := add_lt_size (m := 3) (by decide) h
+    if (a.uget i (lt_size h.1) ^^^ x) ||| (a.uget (i + 1) (at3 1 (by decide)) ^^^ y) ||| (a.uget (i + 2) (at3 2 (by decide)) ^^^ z) = 0
+    then i + 3 else 0
+  else 0
+
+theorem threeEnd_eq (a : ByteArray) (i : USize) (x y z : UInt8) : threeEnd a i x y z = literalEnd a i [x, y, z] := by
+  have e2 : i + 1 + 1 = i + 2 := by rw [USize.add_assoc]; exact congrArg _ (USize.ofNat_add 1 1).symm
+  have e3 : i + 2 + 1 = i + 3 := by rw [USize.add_assoc]; exact congrArg _ (USize.ofNat_add 2 1).symm
+  have s {k : USize} (h : k < a.usize) : k.toNat < a.usize.toNat ∧ (k + 1).toNat = k.toNat + 1 := ⟨USize.lt_iff_toNat_lt.1 h, toNat_succ h⟩
+  symm
+  unfold threeEnd
+  simp only [literalEnd, UInt8.or_eq_zero_iff, UInt8.xor_eq_zero_iff, e2, e3]
+  by_cases h : i < a.usize ∧ 3 ≤ a.usize - i
+  · rw [dite_eq_left h]
+    have h3 := toNat_add (m := 3) (n := 3) (by decide) h (Nat.le_refl _)
+    have h1 : i + 1 < a.usize := USize.lt_iff_toNat_lt.2 (by have := s h.1; omega)
+    have h2 : i + 2 < a.usize := USize.lt_iff_toNat_lt.2 (by have := s h.1; have := s h1; rw [e2] at this; omega)
+    simp only [h.1, h1, h2, dite_true]
+    repeat' split
+    all_goals simp_all
+  · rw [dite_eq_right h]
+    repeat' split
+    all_goals first | rfl | skip
+    rename_i h0 _ h1 _ h2 _
+    refine absurd ⟨h0, ?_⟩ h
+    have hi := s h0; have h1 := s h1; have h2 := s h2
+    rw [e2] at h1
+    rw [USize.le_iff_toNat_le, USize.toNat_sub_of_le _ _ (USize.le_of_lt h0)]
+    have : (3 : USize).toNat = 3 := USize.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le (by decide) USize.le_size)
+    omega
+
+/-- `literalEnd`, as it is compiled. -/
+@[inline] def literalEndFast (a : @& ByteArray) (i : USize) : List UInt8 → USize
+  | [x, y, z] => threeEnd a i x y z
+  | [w, x, y, z] => if h : i < a.usize then if a.uget i (lt_size h) = w then threeEnd a (i + 1) x y z else 0 else 0
+  | r => literalEnd a i r
+
+@[csimp] theorem literalEnd_fast : @literalEnd = @literalEndFast := by
+  funext a i r
+  unfold literalEndFast
+  split <;> simp only [threeEnd_eq]
+  rw [literalEnd]
+
 /-! ## Entries in words -/
 
 /-- The entry of a number or literal from `i` to `e`. -/

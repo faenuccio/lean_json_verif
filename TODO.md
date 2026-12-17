@@ -141,7 +141,7 @@ People also read the definitions against the RFC, in parallel. The work does not
 are to be found by extensive reviews and by the tests.
 
 After this stage: [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md). Next are performance (stage C), the precise
-benchmarks, verified assembly as an option (left out for now; it begins with one small experiment), and streaming of data larger than memory.
+benchmarks, verified assembly as an option (left out for now; it would gain little for the index), and streaming of data larger than memory.
 
 At the end, after the precise benchmarks: write a short report that summarises what was achieved in this project, from
 notes that are made along the way.
