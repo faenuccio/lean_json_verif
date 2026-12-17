@@ -318,8 +318,10 @@ never quadratic. The names of the result are distinct by a theorem and are not c
 
 The records are 40,000 / 14,000 / 10,000 / 4,000 objects with names that change from one to the next. The peak for the names twice is 98
 instead of 107 MB, for different names the same.
-Worse: records with 20 and 50 different names take 1 to 2 % longer, also in a second build with the code at other addresses, probably
-because the tree now holds a place beside each hash value. The compiled code grows by about 23 KB. With `.reject` the differences are
+Worse: records of different names take up to 2 % longer. Which ones differs between measurements: here those with 20 and 50 names, also in
+a second build with the code at other addresses; in the review those with 3 and 5 names, and none with 20 and 50. Objects of 17 names, two
+of them with one hash value, take 4 to 5 % longer. `Json.mkObj` gains less (40,000 names, all twice: 53 → 46 ms), as it still checks
+the names before and after. The compiled code grows by about 23 KB. With `.reject` the differences are
 below 2 %, no larger than between builds of the old version with the code at other addresses.
 
 The plain `mkObject` and `selectMembers` stay the definitions (`mkObject_fast` and `selectMembers_fast` are marked `csimp`), so

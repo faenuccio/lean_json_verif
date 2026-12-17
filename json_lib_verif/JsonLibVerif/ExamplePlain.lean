@@ -40,8 +40,8 @@ private structure Hidden where
 
 /-! ## Objects in proofs by computation
 
-The kernel compares the names one by one; it does not go through the search tree of the compiled program. In a module these
-proofs fail, since the functions of Lean's core library for strings and arrays are not exposed. -/
+The kernel compares the names one by one; it does not go through the search tree of the compiled program. In a module the second
+proof, with a repeated name, fails, since not all functions of Lean's core library that it needs are exposed. -/
 
 set_option maxHeartbeats 200 in
 example : (Json.mkObj [("a", .null), ("b", .bool true)]).write = "{\"a\":null,\"b\":true}" := by decide +kernel
