@@ -13,6 +13,7 @@ bench/bench.py run         # a rough run of the main points on one core; several
 bench/bench.py memory --name my-memory      # the memory of every operation, about 5 minutes
 bench/bench.py cores --name my-cores        # 1, 2, 4 and 8 cores, about 25 minutes
 bench/bench.py report bench/results/NAME    # write the report again, and draw the charts
+bench/bench.py speed       # draw speed.png and speed.gif, see "Results so far"
 ```
 
 `run` writes `results/NAME/results.jsonl.gz` (the raw data, one line of JSON for each process) and `results/NAME/report.md`. The report says with which command it was made. An earlier run of the same
@@ -291,6 +292,27 @@ many documents (`parse_many`), which the suite does not measure. Our library doe
 
 ## Results so far
 
+![The speed of our library beside Lean core, serde_json, yyjson and simdjson in every test](speed.png)
+
+[`speed.gif`](speed.gif) shows the same from step to step. Each test has a scale of its own, 1 being an average of the four other libraries, so heights can be compared
+between libraries, not between tests. The measurement is a rough one, [`results/speed-2026-12-17`](results/speed-2026-12-17/report.md).
+
+**To be updated with every change that makes the library faster**, after it is merged:
+
+1. Add a step with its commit and a `title` to [`steps.toml`](steps.toml).
+2. Measure it together with the four other libraries, on the machine of the earlier runs:
+
+   ```sh
+   bench/bench.py build STEP
+   bench/bench.py run --name speed-DATE-STEP --libraries 'ours:STEP-*' lean-core serde yyjson simdjson \
+     --points scanning structure whole integers decimals_17 exponents documents_100k size_1KB size_100KB size_10MB \
+     --tasks read write read-typed write-typed
+   ```
+
+3. `bench/bench.py speed` draws both pictures from all `results/speed-*`. Commit them with the results.
+
+Every run is scaled by its own measurement of the four libraries, so runs of different days fit together. A test is shown if all five libraries have it, ours at every step; the command names those left out.
+
 All were measured on 2026-12-17 on a quiet machine, with the new library at commit 2bf5f23 (step `new`) and the earlier one (step `baseline`). The processor was free to raise its
 frequency (turbo), so the runs are called rough. They are the reference for work on performance, until the final run with a fixed frequency.
 The step `renamed`, the library under its present name, gives the same results; its speed differs by at most 5 % on the three inputs tried, see the small run below.
@@ -375,7 +397,7 @@ With one core the speeds are those of the reference run within 5 %, except: serd
 
 **JSON Lines.** `Doc.foldLines` reads byte by byte by default, so that each line is handed on at once, at 35 to 38 MB/s. With `blocks := true` it is 6 to 8 times as fast (223 and 287 MB/s), as fast as `LineReader`.
 
-The charts are not in git; `bench.py report` draws them.
+The charts of single points are not in git; `bench.py report` draws them.
 
 **Beside the numbers of the authors**, in MB/s, on other machines:
 
