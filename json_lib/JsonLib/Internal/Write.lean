@@ -45,7 +45,7 @@ theorem index_succ {s : String} {i : USize} (h : i < s.utf8ByteSize.toUSize) : (
 
 The C compiler joins 32 bytes at a time, but only if there is one test in each round. So the end is computed from the size of the string
 here in the loop, where it also proves that the position is inside the string. With a second test for that, each byte is looked at by
-itself, which takes about eight times as long. No theorem shows this; `lake test` compares the time. -/
+itself, which takes about twelve times as long. No theorem shows this; `lake test` compares the time. -/
 def joinFlags (m : UInt8) (s : @& String) (i : USize) (acc : UInt8) : UInt8 :=
   if h : i < s.utf8ByteSize.toUSize then
     joinFlags m s (i + 1) (acc ||| escapeFlag m (s.getUTF8Byte ⟨i.toNat⟩ (index_lt h)))

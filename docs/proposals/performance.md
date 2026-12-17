@@ -365,7 +365,7 @@ texts. It needs a change of `Doc`, and for bytes as input a second copy of the t
 Before a string is copied into the output, each of its bytes is tested for a character that needs an escape. The loop stopped at the
 first one, so the C compiler could not take several bytes at once: 1.1 ns a byte. Now a flag for each byte is joined by "or" to the end
 of the string (`joinFlags`), 32 bytes at a time: 0.09 ns. `allCopied_fast`, marked `csimp`, says that the answer is the same; the proof
-is about 60 lines.
+is about 45 lines.
 
 Medians of 3 rounds with 7 runs each, fafd05a against this change, ms:
 
@@ -393,6 +393,17 @@ texts with many escapes 1 to 5 % slower.
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
 so that no theorem about the library is proved again.
+
+### W5. Strings with few escapes: the text between two escapes copied whole
+
+**Why.** A string with an escape is written character by character, although most of it is copied as it is.
+
+**Tried, without proof**, on top of W4: strings below 64 bytes as now; in longer ones up to 16 characters after each escape one by one,
+and only then the end of the run is looked for and the run copied. Part of the time of W4 alone: gsoc-2018 0.57 as a tree and 0.53 typed,
+all other files 0.9 to 1.1, as between builds. One string of 1,000 bytes with an escape at its end takes 481 ns instead of 1750. To look for
+the end of each run at once made strings_escapes 1.45 times as slow.
+
+**Proof.** The pieces begin and end at characters, and writing the characters of a piece gives the piece. **Depends on:** W4.
 
 ### S1. Escapes: pieces copied whole
 

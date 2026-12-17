@@ -13,8 +13,8 @@ Before that it checks that no function gives 0 for all its texts, as it does if 
 one text in which the entries of the index do not fit into 63 bits (`JsonLib.Internal.Packed`), since the other tests
 have no text that is so long; and strings of up to 70 bytes with one character or byte at every place that is not ASCII, as
 the C compiler takes many bytes at a time there (32 on x86-64, and 4 for what is left). The same for writing: strings with one
-character at every place that may need an escape. And a long string must be written much faster than its characters are counted,
-which is so only as long as the C compiler takes many bytes at a time.
+character at every place that may need an escape. And whether a long string needs an escape must be seen much faster than its
+characters are counted, which is so only as long as the C compiler takes many bytes at a time.
 
 `lake test` runs it; `lake exe growth -v` shows all times.
 -/
@@ -520,23 +520,23 @@ def writtenHold : Bool :=
   [false, true].all fun ascii => (List.range 70).all fun n => check ascii ("".pushn 'a' n) &&
     (List.range (n + 1)).all fun k => special.all fun c => check ascii ("".pushn 'a' k ++ c ++ "".pushn 'a' (n - k))
 
-/-- How many times as long it takes to count the characters of a string of 1 MB as to write it. The shortest of many runs is taken, so
-that other programs matter little. -/
-def writingRatio : IO Float := do
+/-- How many times as long it takes to count the characters of a string of 1 MB as to see that none of them needs an escape. The
+shortest of many runs is taken, so that other programs matter little; and nothing is allocated, so that the memory does not matter. -/
+def copiedRatio : IO Float := do
   let s := "".pushn 'a' 1000000
-  let shortest (f : String → Nat) : IO Nat := do
+  let shortest (f : String → Nat) (result : Nat) : IO Nat := do
     let mut best := 0
     for i in [0:40] do
       let g := delay f s
       let t ← IO.monoNanosNow
       let r ← run g
       let t' ← IO.monoNanosNow
-      if r < 1000000 then throw (.userError "not the length")
+      if r ≠ result then throw (.userError "not the result")
       best := if i = 0 then t' - t else min best (t' - t)
     return best
-  let write ← shortest fun s => (JsonLib.Internal.pushString false "" s).utf8ByteSize
-  let count ← shortest fun s => s.foldl (fun n c => if c = 'b' then n else n + 1) 0
-  return count.toFloat / write.toFloat
+  let copied ← shortest (fun s => if JsonLib.Internal.allCopied false s 0 then 1 else 0) 1
+  let count ← shortest (fun s => s.foldl (fun n c => if c = 'b' then n else n + 1) 0) 1000000
+  return count.toFloat / copied.toFloat
 
 /-! ## Measurements that measure nothing -/
 
@@ -572,11 +572,11 @@ def measureAll (args : List String) : IO UInt32 := do
   unless writtenHold do
     IO.eprintln "wrong: the text of a string"
     return 3
-  let ratio ← writingRatio
-  if args.contains "-v" then IO.println s!"a string is written {ratio} times as fast as its characters are counted"
-  -- about 16 is normal, and less than 2 if each byte is looked at by itself
+  let ratio ← copiedRatio
+  if args.contains "-v" then IO.println s!"escapes are looked for {ratio} times as fast as characters are counted"
+  -- 17 to 25 is normal, and 2 if each byte is looked at by itself; a smaller loss than that is not noticed
   if ratio < 4 then
-    IO.eprintln s!"slow: a string is written only {ratio} times as fast as its characters are counted; does `joinFlags` go byte by byte?"
+    IO.eprintln s!"slow: escapes are looked for only {ratio} times as fast as characters are counted; does `joinFlags` go byte by byte?"
     return 3
   unless lastHolds do
     IO.eprintln "wrong: the last entry of a document is not the one that is meant"
