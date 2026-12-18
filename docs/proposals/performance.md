@@ -1115,7 +1115,7 @@ exponents 0.91, huge exponents 0.97; floats as Python writes them 0.94; records 
 1.03 (0.99 in the driver of the suite). Written: 0.93 to 1.01.
 
 Other operations on trees, measured after the review, as a part of 33cbc8a (two builds): `==` of two trees read from the same text
-0.86 to 0.95 on texts of numbers, records 0.98 / 0.99, twitter 1.00, gsoc-2018 1.03 to 1.06; `hash` 0.91 to 0.99, twitter 1.01 / 1.03;
+0.86 to 0.95 on texts of numbers, records 0.99, twitter 1.00, gsoc-2018 1.02 to 1.06; `hash` 0.91 to 0.99, twitter 1.01 / 1.03;
 `writeCanonical` 0.71 to 0.83 on numbers, records and twitter 0.95, gsoc-2018 0.99 / 1.00; `toLean` 0.93 to 1.00; `ofLean` 0.87 to 0.96
 on numbers, 0.99 to 1.02 on texts. Before the review `==` took 1.45 to 4.8 of the time: it compared the numbers as `JsonNumber`s, two
 allocations for each pair.
@@ -1125,14 +1125,16 @@ digits 0.74, decimals of 17 digits 0.79, floats 0.78, integers of 20 digits 0.89
 0.93, twitter 0.98; texts and small_containers 1.00.
 
 **Worse:**
-* *Zeros written in another form* than `0`: arrays only of `-0` take 1.08 to 1.11 of the time, of `0.0` 1.22 to 1.28, of `-0.000` 1.13
-  to 1.15. A mixture of zeros in six forms takes 0.97.
-* *Integers of one and two digits*, which come from the table of 512 numbers in both: 1.01 to 1.05 for one digit, 1.02 to 1.13 for two
-  (1.04 in the driver of the suite), and 1.00 for numbers up to 520.
+* *Zeros written in another form* than `0`, as a part of 33cbc8a after the review: arrays only of `-0.000` take 1.08 to 1.11 of the
+  time, of `0.0` 1.01 / 1.02, of `0e5` 1.01 to 1.04, of `-0` 0.89 / 0.92. Before the review the same arrays took up to 1.28 (`0.0`),
+  with the same code for reading numbers: they depend on the place of the code. A mixture of zeros in six forms takes 0.95.
+* *Integers of one and two digits*, which come from the table of 512 numbers in both: 1.01 to 1.03 for one digit, 1.07 for two (1.02
+  to 1.13 before the review, 1.04 in the driver of the suite), and 1.00 for numbers up to 520.
+* *Records of text with almost no number* 1.02 for a tree (0.99 in the driver of the suite).
 * *`ofLean`* of arrays of zeros 1.04 to 1.07: a zero from Lean becomes `JsonNumber.zero` and then an object of 32 bytes, where it was one
-  of 16. *`==`* on gsoc-2018, which has few numbers, 1.03 to 1.06 (105 µs). *Writing* `exponents` 1.02 to 1.04 and `records` 1.00 to
+  of 16. *`==`* on gsoc-2018, which has few numbers, 1.02 to 1.06 (105 µs). *Writing* `exponents` 1.02 to 1.04 and `records` 1.00 to
   1.05 in some runs and 0.99 to 1.02 in others; the code of `pushParts` is the same as before, so this is the place of the code.
-* *Users* who `match` on `.num n` have to change it, see above. The proofs changed in 32 places in 12 files, 49 lines added and 35 removed.
+* *Users* who `match` on `.num n` have to change it, see above. The proofs changed in 34 places in 13 files, 56 lines added and 37 removed.
 
 Results are the same as before on 668 files and on 100,000 random and damaged texts, each with 9 sets of options, and on the 47
 generated files.
