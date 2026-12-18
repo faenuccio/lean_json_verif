@@ -1463,8 +1463,7 @@ step: the strings written so far end where `stringEnd` says, and the open arrays
 changes no string. `Doc.stringEnd_eq` follows from the field `valid` of a document. Then `str?` is compiled (marked `csimp`) as
 `strChecked?`, which copies a string without escapes with `scanned?` of S6, without Lean's check of UTF-8. Every reader that takes strings
 through `str?` in a module that imports `Checked` (`FromJson.lean` and those after it) gets this: derived readers, `n.field`, readers
-written by hand. The names of `members?` do not: importing `Checked` in `Members.lean` left its compiled code unchanged (2026-12-18), for
-a reason not yet found; see TODO.md. The module has 237 lines, about 190 of them proofs; no other file changes, except one import in
+written by hand. The names of `members?` get it too since `Members.lean` imports `Checked` (below). The module has 237 lines, about 190 of them proofs; no other file changes, except one import in
 `FromJson.lean`.
 
 Time of `fromBytes?`, a2ef04c against this change, typed as in the benchmarks, the best of 3 rounds of each build in turn (L2, N3
@@ -1494,6 +1493,36 @@ cannot go through `bench.py placement`, whose driver stops at an error.
 With `bench.py placement` (median of 3 processes in each of 4 layouts, or 3 layouts for the second group): `texts_short` 0.95 to 0.98 and
 strings with one `é` 0.52 to 0.59, faster in every layout; orders, products, events 0.93 to 0.96, records with a new seed 0.97 to 1.00,
 records with absent fields 0.98 to 1.00, faster in every layout; `records` 0.97 to 1.02 and `canada` 1.00 to 1.03, placement.
+
+*The names of `members?`.* `Members.lean` did not import `Checked`, so `Distinct.put` copied each name with Lean's check of UTF-8.
+Importing it seemed to change nothing: the compiled `Members.c` still calls `isUTF8Fast` in the same places. But those calls are in the
+paths that `scanned?` leaves to `string?` (names with an escape, the empty name) and in the error of `keepAll`, whose `str?` was compiled
+inside `choose` in `Doc.lean`. With the import, each function that takes a name has one path more: a copy without a check
+(`lean_string_from_utf8_unchecked`). So `csimp` does reach `Members.lean`, and nothing in Lean was in the way. So the change is the import alone,
+and no proof changes. The other compiled uses of `str?` before `Checked` (`choose` in `Doc.lean`, `Json.lean`) only make the text of
+an error. `get?` and `find?` compare names as bytes and take no `str?`.
+
+Time of `members?` over every object of a document (`walk`), and of `Doc.parse` with it, ba7f3b7 against this change, the lower
+quartile of 9 samples, median of 3 rounds. The layouts are as `bench.py placement` makes them, with this benchmark's own driver:
+16 and 48 bytes in front of the library, and 1040, 2096 and 3632 bytes in front of `Members.c.o`. The ranges are of the 6 layouts of
+each build, relative to ba7f3b7 as built:
+
+| | ba7f3b7, 6 layouts | this change, 6 layouts | |
+|---|--:|--:|---|
+| one object of 10,000 ASCII names | 0.993 to 1.005 | 0.956 to 0.976 | faster |
+| one object of 10,000 names in Japanese and Cyrillic | 1.000 to 1.008 | 0.895 to 0.913 | faster |
+| the same names, written with `\u` escapes | 0.981 to 1.000 | 0.979 to 1.003 | placement (no new code runs) |
+| 20,000 objects of 20 ASCII names | 0.981 to 1.004 | 0.953 to 0.975 | faster |
+| 20,000 objects of 20 names with an `é` | 0.976 to 1.005 | 0.861 to 0.885 | faster |
+| 50,000 objects of 3 short names | 0.969 to 1.009 | 0.941 to 1.012 | placement |
+| twitter | 0.990 to 1.013 | 0.960 to 0.989 | faster |
+| citm_catalog | 0.973 to 1.000 | 0.948 to 0.973 | faster |
+| twitter, with `Doc.parse` | 0.995 to 1.004 | 0.975 to 0.985 | faster |
+| citm_catalog, with `Doc.parse` | 0.983 to 1.000 | 0.953 to 0.977 | faster |
+
+**Worse:** nothing. Most of the time of `members?` is the search tree of names (`Std.TreeMap String Nat`), which did not change, so the
+gain is small for ASCII names. `bench.py placement` has no task that calls `members?`, so its layouts were made with the same
+padding by hand.
 
 ### T5. Typed data straight from the text: a quick version, not proved
 

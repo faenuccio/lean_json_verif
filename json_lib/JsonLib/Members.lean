@@ -8,6 +8,8 @@ module
 
 public import Std.Data.TreeMap
 public import JsonLib.Doc
+-- For the `csimp` theorem `str?_checked`: the names that `Distinct.put` takes with `str?` are then not checked for UTF-8 again.
+public import JsonLib.Internal.Checked
 
 @[expose] public section
 
