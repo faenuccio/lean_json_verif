@@ -1,0 +1,10 @@
+name = "b"
+defaultTargets = ["b"]
+
+[[require]]
+name = "JsonLib"
+path = "/home/oliver/.cache/lean-json-verif-scratch/typed-direct/master/json_lib"
+
+[[lean_exe]]
+name = "b"
+root = "Bench"

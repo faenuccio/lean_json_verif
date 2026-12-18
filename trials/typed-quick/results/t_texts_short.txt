@@ -1,0 +1,202 @@
+M 57165c00000-571a5c00000 rw-p 00000000 00:00 0 
+M 5611cf879000-5611d0698000 r--p 00000000 fe:00 11715429                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/b_quick/.lake/build/bin/b
+M 5611d0698000-5611d50f2000 r-xp 00e1e000 fe:00 11715429                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/b_quick/.lake/build/bin/b
+M 5611d50f2000-5611d53b0000 r--p 05877000 fe:00 11715429                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/b_quick/.lake/build/bin/b
+M 5611d53b0000-5611d53be000 rw-p 05b34000 fe:00 11715429                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/b_quick/.lake/build/bin/b
+M 5611d53be000-5611d566c000 rw-p 00000000 00:00 0 
+M 5611e5a83000-5611e5aa7000 rw-p 00000000 00:00 0                          [heap]
+M 7f0908000000-7f0908021000 rw-p 00000000 00:00 0 
+M 7f0908021000-7f090c000000 ---p 00000000 00:00 0 
+M 7f0950000000-7f0950021000 rw-p 00000000 00:00 0 
+M 7f0950021000-7f0954000000 ---p 00000000 00:00 0 
+M 7f0957bcc000-7f0957bcd000 ---p 00000000 00:00 0 
+M 7f0957bcd000-7f0997bcd000 rw-p 00000000 00:00 0 
+M 7f0997bcd000-7f0997e0d000 rw-p 00000000 00:00 0 
+M 7f0997e0d000-7f0999c95000 rw-p 00000000 00:00 0 
+M 7f0999c95000-7f0999ca6000 r--p 00000000 fe:00 22557682                   /usr/lib/x86_64-linux-gnu/libm.so.6
+M 7f0999ca6000-7f0999d23000 r-xp 00011000 fe:00 22557682                   /usr/lib/x86_64-linux-gnu/libm.so.6
+M 7f0999d23000-7f0999d83000 r--p 0008e000 fe:00 22557682                   /usr/lib/x86_64-linux-gnu/libm.so.6
+M 7f0999d83000-7f0999d84000 r--p 000ed000 fe:00 22557682                   /usr/lib/x86_64-linux-gnu/libm.so.6
+M 7f0999d84000-7f0999d85000 rw-p 000ee000 fe:00 22557682                   /usr/lib/x86_64-linux-gnu/libm.so.6
+M 7f0999d85000-7f0999d86000 r--p 00000000 fe:00 22557840                   /usr/lib/x86_64-linux-gnu/librt.so.1
+M 7f0999d86000-7f0999d87000 r-xp 00001000 fe:00 22557840                   /usr/lib/x86_64-linux-gnu/librt.so.1
+M 7f0999d87000-7f0999d88000 r--p 00002000 fe:00 22557840                   /usr/lib/x86_64-linux-gnu/librt.so.1
+M 7f0999d88000-7f0999d89000 r--p 00002000 fe:00 22557840                   /usr/lib/x86_64-linux-gnu/librt.so.1
+M 7f0999d89000-7f0999d8a000 rw-p 00003000 fe:00 22557840                   /usr/lib/x86_64-linux-gnu/librt.so.1
+M 7f0999d8a000-7f0999d8c000 rw-p 00000000 00:00 0 
+M 7f0999d8c000-7f0999d8d000 r--p 00000000 fe:00 22557680                   /usr/lib/x86_64-linux-gnu/libdl.so.2
+M 7f0999d8d000-7f0999d8e000 r-xp 00001000 fe:00 22557680                   /usr/lib/x86_64-linux-gnu/libdl.so.2
+M 7f0999d8e000-7f0999d8f000 r--p 00002000 fe:00 22557680                   /usr/lib/x86_64-linux-gnu/libdl.so.2
+M 7f0999d8f000-7f0999d90000 r--p 00002000 fe:00 22557680                   /usr/lib/x86_64-linux-gnu/libdl.so.2
+M 7f0999d90000-7f0999d91000 rw-p 00003000 fe:00 22557680                   /usr/lib/x86_64-linux-gnu/libdl.so.2
+M 7f0999d91000-7f0999d92000 r--p 00000000 fe:00 22557785                   /usr/lib/x86_64-linux-gnu/libpthread.so.0
+M 7f0999d92000-7f0999d93000 r-xp 00001000 fe:00 22557785                   /usr/lib/x86_64-linux-gnu/libpthread.so.0
+M 7f0999d93000-7f0999d94000 r--p 00002000 fe:00 22557785                   /usr/lib/x86_64-linux-gnu/libpthread.so.0
+M 7f0999d94000-7f0999d95000 r--p 00002000 fe:00 22557785                   /usr/lib/x86_64-linux-gnu/libpthread.so.0
+M 7f0999d95000-7f0999d96000 rw-p 00003000 fe:00 22557785                   /usr/lib/x86_64-linux-gnu/libpthread.so.0
+M 7f0999d96000-7f0999dbe000 r--p 00000000 fe:00 22557657                   /usr/lib/x86_64-linux-gnu/libc.so.6
+M 7f0999dbe000-7f0999f21000 r-xp 00028000 fe:00 22557657                   /usr/lib/x86_64-linux-gnu/libc.so.6
+M 7f0999f21000-7f0999f77000 r--p 0018b000 fe:00 22557657                   /usr/lib/x86_64-linux-gnu/libc.so.6
+M 7f0999f77000-7f0999f7b000 r--p 001e0000 fe:00 22557657                   /usr/lib/x86_64-linux-gnu/libc.so.6
+M 7f0999f7b000-7f0999f7d000 rw-p 001e4000 fe:00 22557657                   /usr/lib/x86_64-linux-gnu/libc.so.6
+M 7f0999f7d000-7f0999f8a000 rw-p 00000000 00:00 0 
+M 7f0999f8c000-7f0999f90000 rw-s 10000000 00:10 24721833                   anon_inode:[io_uring]
+M 7f0999f90000-7f0999f93000 rw-s 00000000 00:10 24721833                   anon_inode:[io_uring]
+M 7f0999f93000-7f0999fa3000 rw-p 00000000 00:00 0 
+M 7f0999fa3000-7f0999fa4000 r--p 00000000 fe:00 12358156                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/prof/prof.so
+M 7f0999fa4000-7f0999fa5000 r-xp 00001000 fe:00 12358156                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/prof/prof.so
+M 7f0999fa5000-7f0999fa6000 r--p 00002000 fe:00 12358156                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/prof/prof.so
+M 7f0999fa6000-7f0999fa7000 r--p 00002000 fe:00 12358156                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/prof/prof.so
+M 7f0999fa7000-7f0999fa8000 rw-p 00003000 fe:00 12358156                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/prof/prof.so
+M 7f0999fa8000-7f0999faa000 rw-p 00000000 00:00 0 
+M 7f0999faa000-7f0999fae000 r--p 00000000 00:00 0                          [vvar]
+M 7f0999fae000-7f0999fb0000 r-xp 00000000 00:00 0                          [vdso]
+M 7f0999fb0000-7f0999fb1000 r--p 00000000 fe:00 22557654                   /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+M 7f0999fb1000-7f0999fd9000 r-xp 00001000 fe:00 22557654                   /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+M 7f0999fd9000-7f0999fe4000 r--p 00029000 fe:00 22557654                   /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+M 7f0999fe4000-7f0999fe6000 r--p 00034000 fe:00 22557654                   /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+M 7f0999fe6000-7f0999fe7000 rw-p 00036000 fe:00 22557654                   /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+M 7f0999fe7000-7f0999fe8000 rw-p 00000000 00:00 0 
+M 7fff16564000-7fff16586000 rw-p 00000000 00:00 0                          [stack]
+5611d4f89020
+5611d4ceb583
+5611d4ceb58d
+5611d3829610
+5611d08c49c2
+5611d4ce92b1
+5611d4f8d8d7
+5611d08c7244
+5611d07d9a96
+5611d07d9880
+5611d08c81c0
+5611d08c6d7c
+5611d08c824d
+5611d50f13c0
+5611d08c822a
+5611d4ce2500
+5611d4ceafa9
+5611d4f67109
+5611d08c723c
+5611d4f6c5d3
+5611d4ce9290
+5611d4ce1760
+5611d4ceb630
+5611d08c81d1
+5611d08c8226
+5611d07d9a38
+5611d4ce2500
+5611d4f67111
+5611d07d9b70
+5611d4ceb675
+5611d07d98c8
+5611d08c8217
+5611d07d9998
+5611d08c3e60
+5611d07d9880
+5611d07d9880
+5611d08c8272
+5611d4f66f30
+5611d4f66ce5
+5611d4ce1760
+5611d08c4efa
+5611d07d9b37
+5611d4cea9b8
+5611d08c8289
+5611d08c6d75
+5611d08c8100
+5611d4ceafa9
+5611d50f13c0
+5611d4ce2500
+5611d4ce92d8
+5611d4f67109
+5611d08c7244
+5611d4ceb630
+5611d08c822a
+5611d08c81b6
+5611d08c4c4c
+5611d07d9880
+5611d4f66f30
+5611d4ceaf1f
+5611d4cec6e3
+5611d4f67111
+5611d4ce1760
+5611d08c4d90
+5611d4f670f5
+5611d4f67120
+5611d4b27404
+5611d4ce2503
+5611d4ceaf6f
+5611d07d9880
+5611d08c4d9f
+5611d4f66d05
+5611d4f67109
+5611d4f7d8a1
+5611d08c52ae
+5611d4ceafe9
+5611d08c811d
+5611d4b273cb
+5611d4cec591
+5611d07d9d14
+5611d4ce930d
+5611d08c49c2
+5611d4cec570
+5611d4f67105
+5611d07d9b17
+5611d08c4d7c
+5611d07d9d14
+5611d4ceafe5
+5611d4f67115
+5611d4cec570
+5611d4ce176f
+5611d4ceaf6f
+5611d08c3ecf
+5611d4ce1760
+5611d08c8276
+5611d4ce1773
+5611d08c4d8c
+5611d4ceafec
+5611d08c8249
+5611d4b92e5b
+5611d4cec594
+5611d4ce1760
+5611d4ce92b8
+5611d08c7244
+5611d4cec6de
+5611d4ce1763
+5611d07d9947
+5611d08c4d90
+5611d4ceafe9
+5611d08c822a
+5611d07d9a73
+5611d4cec591
+5611d4f66cfc
+5611d4f7d93e
+5611d08c4d9c
+5611d4cec6de
+5611d4ce176f
+5611d4f67111
+5611d08c7431
+5611d07d9888
+5611d4ce1773
+5611d4ce930d
+5611d4ce2503
+5611d07d9888
+5611d08c820a
+5611d08c669f
+5611d4f66d07
+5611d4cea9ca
+5611d07d9ada
+5611d4ceb67d
+5611d4ce1773
+5611d4f67115
+5611d4b273cb
+5611d4cec6f1
+5611d08c8226
+5611d07d9a9d
+5611d08c6600
+5611d07d9b05
+7f0999ef8b40
+5611d08c822a
+5611d08c6686
+5611d50f13c0
+5611d4cec591

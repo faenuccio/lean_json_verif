@@ -1,0 +1,92 @@
+records skip 1780377 index 2284162 3
+orders skip 1510511 index 1910454 1
+products skip 1372237 index 1567359 2
+texts_short skip 886365 index 1451607 2
+canada skip 983507 index 1464763 0
+/home/oliver/.cache/lean-json-verif-scratch/typed-direct/prof/t_records.txt 228
+  18.0% lp_JsonLib_JsonLib_Internal_go
+   9.6% mi_malloc
+   8.8% lp_JsonLib_JsonLib_Doc_Node_plainEntriesFrom
+   8.8% lp_JsonLib_JsonLib_Doc_Node_placeNearFast
+   7.9% lp_b_instFromJsonRecord_read
+   5.3% lean::lean_del_core_other(lean_object*, unsigned char, lean_object*)
+   5.3% lp_JsonLib_JsonLib_Internal_equalFrom
+   3.5% mi_free
+   3.5% lp_JsonLib_JsonLib_Internal_stringEndFast
+   3.1% lean_dec_ref_cold
+   2.2% lp_JsonLib_JsonLib_Internal_isUTF8Fast
+   1.8% outside
+   1.8% lean_string_from_utf8_unchecked
+   1.8% lean::utf8_strlen(char const*, unsigned long)
+   1.8% lp_JsonLib_JsonLib_Internal_floatAt
+   1.3% lean_copy_expand_array
+   1.3% lean_alloc_small_object_core
+   1.3% lean_array_push
+   1.3% lp_b_JsonLib_Doc_Node_foldFrom___at___00instFromJsonRecord_read_spec__0
+   0.9% mi_page_free_list_extend(mi_page_s*, unsigned long, unsigned long)
+   0.9% lp_JsonLib_JsonLib_Internal_wordAtFast
+   0.9% lp_b_JsonLib_Doc_Node_foldFrom___at___00JsonLib_fromBytes_x3f___at___00typedOf_spec__10_spec__18
+   0.9% lp_JsonLib_JsonLib_Doc_Node_plainEntries
+   0.4% l___private_Lean_Data_Trie_0__Lean_Data_Trie_find_x3f_loop___redArg
+   0.4% lean_mark_mt
+   0.4% lean_apply_1
+   0.4% lean_copy_sarray
+   0.4% lean_free_object
+   0.4% mi_bin(unsigned long)
+/home/oliver/.cache/lean-json-verif-scratch/typed-direct/prof/t_orders.txt 216
+  10.2% lp_JsonLib_JsonLib_Internal_go
+  10.2% lp_JsonLib_JsonLib_Doc_Node_placeNearFast
+   6.5% mi_malloc
+   6.0% lp_JsonLib_JsonLib_Doc_Node_plainEntriesFrom
+   5.6% mi_free
+   5.6% lp_JsonLib_JsonLib_Internal_stringEndFast
+   5.1% lp_JsonLib_JsonLib_Internal_equalFrom
+   4.2% lean::utf8_strlen(char const*, unsigned long)
+   4.2% lp_JsonLib_JsonLib_Internal_floatAt
+   2.8% lean_array_push
+   2.8% lp_b_instFromJsonItem_read
+   2.8% lean_alloc_small_object_core
+   2.8% lp_JsonLib_JsonLib_Internal_isUTF8Fast
+   2.3% lp_b_instFromJsonAddress_read
+   2.3% lean_dec_ref_cold
+   2.3% lean::lean_del_core_other(lean_object*, unsigned char, lean_object*)
+   1.9% lp_b_JsonLib_Doc_Node_foldFrom___at___00instFromJsonOrder_read_spec__0
+   1.9% lp_JsonLib_JsonLib_Doc_Node_placeNearAt
+   1.4% lp_JsonLib_JsonLib_Internal_blocks___at___00JsonLib_Internal_digitBlocks_spec__0
+   1.4% lp_b_instFromJsonCustomer_read
+   1.4% lp_JsonLib_JsonLib_Internal_wordAtFast
+   0.9% lean_copy_expand_array
+   0.9% lean_nat_shiftr
+   0.9% lp_JsonLib_JsonLib_Internal_stringEnd
+   0.9% lp_JsonLib_JsonLib_Internal_blocks___at___00JsonLib_Internal_plainBlocks_spec__0
+   0.9% lean_byte_array_push
+   0.9% lp_JsonLib_JsonLib_Internal_decodeFrom
+   0.9% lp_b_instFromJsonOrder_read
+   0.9% lean_string_from_utf8_unchecked
+/home/oliver/.cache/lean-json-verif-scratch/typed-direct/prof/t_texts_short.txt 142
+  14.8% lp_b_JsonLib_Doc_Node_foldFrom___at___00JsonLib_fromBytes_x3f___at___00typedOf_spec__5_spec__9
+  12.7% lp_JsonLib_JsonLib_Internal_isUTF8Fast
+   7.7% lp_JsonLib_JsonLib_Internal_go
+   7.7% mi_malloc
+   7.7% lean::utf8_strlen(char const*, unsigned long)
+   7.0% lean::lean_del_core_other(lean_object*, unsigned char, lean_object*)
+   6.3% lean_byte_array_copy_slice
+   4.9% lp_JsonLib_JsonLib_Internal_stringEndFast
+   4.2% lean_string_from_utf8_unchecked
+   3.5% lean_dec_ref_cold
+   2.8% lean_array_push
+   2.8% mi_free
+   2.1% lp_JsonLib_JsonLib_Internal_stringEnd
+   2.1% _fini
+   2.1% l_Array_extract_loop___redArg
+   1.4% lean_copy_expand_array
+   1.4% lp_JsonLib_JsonLib_Internal_blocks___at___00JsonLib_Internal_plainBlocks_spec__0
+   1.4% mi_free_size
+   1.4% lean_copy_sarray
+   1.4% _mi_malloc_generic(mi_theap_s*, unsigned long, unsigned long, mi_page_s**)
+   0.7% lean_alloc_small_object_core
+   0.7% initialize_Lean_Meta_Tactic_BVDecide_Normalize
+   0.7% mi_page_queue_find_free_ex(mi_theap_s*, mi_page_queue_s*, bool)
+   0.7% mi_bbitmap_setN(mi_bbitmap_s*, unsigned long, unsigned long)
+   0.7% l_ByteArray_extract
+   0.7% outside

@@ -1,0 +1,3 @@
+bad_end_syntax@records bytes 2000020 typed 3392847 quick 9962336 ratio 2.936000 same true fallback false
+bad_end_type@records bytes 2000016 typed 9980276 quick 16557179 ratio 1.658000 same true fallback false
+bad_start_type@records bytes 2000020 typed 2307215 quick 2297137 ratio 0.995000 same true fallback false

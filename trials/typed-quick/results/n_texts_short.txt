@@ -1,0 +1,465 @@
+M 393e9000000-39429000000 rw-p 00000000 00:00 0 
+M 55c5e71d3000-55c5e7ff2000 r--p 00000000 fe:00 13925579                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/b_new/.lake/build/bin/b
+M 55c5e7ff2000-55c5eca5a000 r-xp 00e1e000 fe:00 13925579                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/b_new/.lake/build/bin/b
+M 55c5eca5a000-55c5ecd17000 r--p 05885000 fe:00 13925579                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/b_new/.lake/build/bin/b
+M 55c5ecd17000-55c5ecd25000 rw-p 05b41000 fe:00 13925579                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/b_new/.lake/build/bin/b
+M 55c5ecd25000-55c5ecfd4000 rw-p 00000000 00:00 0 
+M 55c623b28000-55c623b4c000 rw-p 00000000 00:00 0                          [heap]
+M 7f1e04000000-7f1e04021000 rw-p 00000000 00:00 0 
+M 7f1e04021000-7f1e08000000 ---p 00000000 00:00 0 
+M 7f1e4c000000-7f1e4c021000 rw-p 00000000 00:00 0 
+M 7f1e4c021000-7f1e50000000 ---p 00000000 00:00 0 
+M 7f1e509e0000-7f1e509e1000 ---p 00000000 00:00 0 
+M 7f1e509e1000-7f1e909e1000 rw-p 00000000 00:00 0 
+M 7f1e909e1000-7f1e90c21000 rw-p 00000000 00:00 0 
+M 7f1e90c21000-7f1e92aa9000 rw-p 00000000 00:00 0 
+M 7f1e92aa9000-7f1e92aba000 r--p 00000000 fe:00 22557682                   /usr/lib/x86_64-linux-gnu/libm.so.6
+M 7f1e92aba000-7f1e92b37000 r-xp 00011000 fe:00 22557682                   /usr/lib/x86_64-linux-gnu/libm.so.6
+M 7f1e92b37000-7f1e92b97000 r--p 0008e000 fe:00 22557682                   /usr/lib/x86_64-linux-gnu/libm.so.6
+M 7f1e92b97000-7f1e92b98000 r--p 000ed000 fe:00 22557682                   /usr/lib/x86_64-linux-gnu/libm.so.6
+M 7f1e92b98000-7f1e92b99000 rw-p 000ee000 fe:00 22557682                   /usr/lib/x86_64-linux-gnu/libm.so.6
+M 7f1e92b99000-7f1e92b9a000 r--p 00000000 fe:00 22557840                   /usr/lib/x86_64-linux-gnu/librt.so.1
+M 7f1e92b9a000-7f1e92b9b000 r-xp 00001000 fe:00 22557840                   /usr/lib/x86_64-linux-gnu/librt.so.1
+M 7f1e92b9b000-7f1e92b9c000 r--p 00002000 fe:00 22557840                   /usr/lib/x86_64-linux-gnu/librt.so.1
+M 7f1e92b9c000-7f1e92b9d000 r--p 00002000 fe:00 22557840                   /usr/lib/x86_64-linux-gnu/librt.so.1
+M 7f1e92b9d000-7f1e92b9e000 rw-p 00003000 fe:00 22557840                   /usr/lib/x86_64-linux-gnu/librt.so.1
+M 7f1e92b9e000-7f1e92ba0000 rw-p 00000000 00:00 0 
+M 7f1e92ba0000-7f1e92ba1000 r--p 00000000 fe:00 22557680                   /usr/lib/x86_64-linux-gnu/libdl.so.2
+M 7f1e92ba1000-7f1e92ba2000 r-xp 00001000 fe:00 22557680                   /usr/lib/x86_64-linux-gnu/libdl.so.2
+M 7f1e92ba2000-7f1e92ba3000 r--p 00002000 fe:00 22557680                   /usr/lib/x86_64-linux-gnu/libdl.so.2
+M 7f1e92ba3000-7f1e92ba4000 r--p 00002000 fe:00 22557680                   /usr/lib/x86_64-linux-gnu/libdl.so.2
+M 7f1e92ba4000-7f1e92ba5000 rw-p 00003000 fe:00 22557680                   /usr/lib/x86_64-linux-gnu/libdl.so.2
+M 7f1e92ba5000-7f1e92ba6000 r--p 00000000 fe:00 22557785                   /usr/lib/x86_64-linux-gnu/libpthread.so.0
+M 7f1e92ba6000-7f1e92ba7000 r-xp 00001000 fe:00 22557785                   /usr/lib/x86_64-linux-gnu/libpthread.so.0
+M 7f1e92ba7000-7f1e92ba8000 r--p 00002000 fe:00 22557785                   /usr/lib/x86_64-linux-gnu/libpthread.so.0
+M 7f1e92ba8000-7f1e92ba9000 r--p 00002000 fe:00 22557785                   /usr/lib/x86_64-linux-gnu/libpthread.so.0
+M 7f1e92ba9000-7f1e92baa000 rw-p 00003000 fe:00 22557785                   /usr/lib/x86_64-linux-gnu/libpthread.so.0
+M 7f1e92baa000-7f1e92bd2000 r--p 00000000 fe:00 22557657                   /usr/lib/x86_64-linux-gnu/libc.so.6
+M 7f1e92bd2000-7f1e92d35000 r-xp 00028000 fe:00 22557657                   /usr/lib/x86_64-linux-gnu/libc.so.6
+M 7f1e92d35000-7f1e92d8b000 r--p 0018b000 fe:00 22557657                   /usr/lib/x86_64-linux-gnu/libc.so.6
+M 7f1e92d8b000-7f1e92d8f000 r--p 001e0000 fe:00 22557657                   /usr/lib/x86_64-linux-gnu/libc.so.6
+M 7f1e92d8f000-7f1e92d91000 rw-p 001e4000 fe:00 22557657                   /usr/lib/x86_64-linux-gnu/libc.so.6
+M 7f1e92d91000-7f1e92d9e000 rw-p 00000000 00:00 0 
+M 7f1e92da0000-7f1e92da4000 rw-s 10000000 00:10 24802559                   anon_inode:[io_uring]
+M 7f1e92da4000-7f1e92da7000 rw-s 00000000 00:10 24802559                   anon_inode:[io_uring]
+M 7f1e92da7000-7f1e92db7000 rw-p 00000000 00:00 0 
+M 7f1e92db7000-7f1e92db8000 r--p 00000000 fe:00 12358156                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/prof/prof.so
+M 7f1e92db8000-7f1e92db9000 r-xp 00001000 fe:00 12358156                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/prof/prof.so
+M 7f1e92db9000-7f1e92dba000 r--p 00002000 fe:00 12358156                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/prof/prof.so
+M 7f1e92dba000-7f1e92dbb000 r--p 00002000 fe:00 12358156                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/prof/prof.so
+M 7f1e92dbb000-7f1e92dbc000 rw-p 00003000 fe:00 12358156                   /home/oliver/.cache/lean-json-verif-scratch/typed-direct/prof/prof.so
+M 7f1e92dbc000-7f1e92dbe000 rw-p 00000000 00:00 0 
+M 7f1e92dbe000-7f1e92dc2000 r--p 00000000 00:00 0                          [vvar]
+M 7f1e92dc2000-7f1e92dc4000 r-xp 00000000 00:00 0                          [vdso]
+M 7f1e92dc4000-7f1e92dc5000 r--p 00000000 fe:00 22557654                   /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+M 7f1e92dc5000-7f1e92ded000 r-xp 00001000 fe:00 22557654                   /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+M 7f1e92ded000-7f1e92df8000 r--p 00029000 fe:00 22557654                   /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+M 7f1e92df8000-7f1e92dfa000 r--p 00034000 fe:00 22557654                   /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+M 7f1e92dfa000-7f1e92dfb000 rw-p 00036000 fe:00 22557654                   /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+M 7f1e92dfb000-7f1e92dfc000 rw-p 00000000 00:00 0 
+M 7ffeb11d6000-7ffeb11f8000 rw-p 00000000 00:00 0                          [stack]
+55c5ec656282
+55c5ec64aeac
+55c5ec652d36
+55c5e8394696
+55c5e822bd84
+55c5ec8ce8c9
+55c5e81409cf
+55c5ec48eb83
+55c5ec653ea7
+55c5ec650ad2
+55c5e8140758
+55c5e822e245
+55c5ec648f33
+55c5ec65274c
+55c5e81407d9
+55c5e822b9e2
+55c5e81409ae
+55c5e8140750
+55c5ec650a50
+55c5e822bd84
+55c5ec8ce4d5
+55c5ec6521c7
+7f1e92d0cb30
+55c5e822bdca
+55c5ec8f4eac
+55c5e814101f
+55c5ec8ce6f0
+55c5e822bda0
+55c5ec648f10
+55c5e814076c
+55c5e8141076
+55c5e822aed2
+55c5ec8ce8d1
+55c5ec648f26
+55c5e81409bc
+55c5ec653ddc
+55c5ec648f2f
+55c5ec8ce8c5
+55c5ec653e84
+55c5ec649cc3
+55c5ec648f39
+55c5e81409c6
+55c5ec48eb8b
+55c5ec653eb4
+55c5e8140d77
+55c5ec652782
+55c5e822b106
+55c5ec653e92
+55c5ec648f2f
+55c5ec649c10
+55c5e822be11
+55c5ec652210
+55c5ec8f4ce2
+55c5ec648f33
+55c5e822aee6
+55c5ec8ce8a0
+55c5e8141076
+55c5ec650a71
+55c5e822dd8c
+55c5ec652df0
+55c5e8140964
+55c5ec48eb83
+55c5ec649cc8
+55c5e8140750
+55c5ec652629
+55c5e822b106
+55c5ec653e9e
+55c5e8140817
+55c5ec8ce8c9
+55c5e822b0e6
+7f1e92d0cb40
+55c5ec652e2c
+55c5ec652241
+55c5e822be11
+55c5e8140758
+55c5ec8ce8a0
+55c5ec652644
+55c5e822d7c8
+55c5e8140750
+55c5ec650ab4
+55c5ec48eb83
+55c5ec649cc0
+55c5ec8e512e
+55c5ec649c10
+55c5ec8ce8d1
+55c5ec653d51
+55c5ec8ce8ac
+55c5ec650a98
+55c5ec48eb83
+55c5ec653eae
+55c5ec648f20
+55c5ec648f10
+55c5e822bd9c
+55c5ec653e99
+55c5ec8ce4d5
+55c5ec8ce4b4
+55c5e822aeef
+55c5ec8ce4a5
+55c5ec8ce8c5
+55c5ec8ce4c5
+55c5e822e42a
+55c5e81409e7
+55c5ec648f20
+55c5ec652732
+55c5e822bdb0
+55c5e8140750
+55c5ec8ce8d1
+55c5ec648f2f
+55c5e822e23a
+55c5ec648f20
+55c5ec8ce8ce
+55c5ec648f20
+55c5e822e24f
+55c5ec650a71
+55c5ec6526df
+55c5ec8ce8c9
+55c5ec649cc0
+55c5e8140750
+55c5ec652e2c
+55c5ec48ebc1
+55c5ec649cc0
+55c5ec8ce8d1
+55c5e8140804
+55c5ec48eb83
+55c5ec653eae
+55c5e8140750
+55c5ec8ce8d1
+55c5e822bd84
+55c5ec653eae
+55c5ec648f39
+55c5ec650ae8
+55c5e822bda0
+55c5ec8e4b76
+7f1e92d0cb26
+55c5ec4fa60a
+55c5e822bc5f
+55c5ec8ce8d1
+55c5ec8ce4d5
+55c5ec8ce8a0
+55c5e822c2c8
+55c5ec8ce8c9
+55c5ec650a51
+55c5ec8ce8c9
+55c5ec653d51
+55c5ec8ce4b4
+55c5e814098a
+55c5ec653d54
+55c5e822d7e4
+55c5ec648f2f
+55c5ec8ce4c5
+55c5ec653e84
+55c5ec8ce4d5
+55c5ec8ce8d5
+55c5ec6521b0
+55c5ec652e2c
+55c5ec649cc0
+55c5e814098a
+55c5e81409f2
+55c5ec48eb83
+55c5ec653eb1
+55c5ec649cd3
+55c5e814076c
+55c5e822bdbc
+55c5ec653eb1
+55c5ec650a5e
+55c5ec648f20
+55c5e822bd98
+55c5ec8ce4c7
+55c5ec648f39
+7f1e92d0cae1
+55c5e822bc21
+55c5ec649c40
+55c5ec648f10
+55c5ec648f2f
+55c5e822e43b
+55c5ec648f20
+55c5e8140d70
+55c5ec8ce8c9
+55c5e822e44f
+55c5ec8ce8c5
+55c5ec649c10
+55c5ec648f20
+55c5ec8ce4bc
+55c5ec8e50f9
+55c5ec648f20
+55c5ec652df0
+55c5ec653ea7
+55c5ec8ce8d1
+55c5ec648f20
+55c5e822e42a
+55c5ec653d51
+55c5e8140758
+55c5ec8ce4b9
+55c5e822b9e2
+55c5ec8ce8e0
+55c5ec648f2f
+55c5ec8ce4d5
+55c5e822d7b7
+55c5e8140758
+55c5ec652739
+55c5ec648f39
+55c5e822e25c
+55c5ec648f33
+55c5ec8ce8d1
+55c5ec48eb83
+55c5ec649cc0
+55c5e814076c
+55c5ec648f20
+55c5e822d620
+55c5ec653e99
+55c5ec8ce8c5
+55c5ec650a71
+55c5e822e4b6
+55c5ec8ce8d1
+55c5e8140750
+55c5ec648f33
+55c5e822d6b3
+55c5ec65277a
+55c5e8140750
+55c5ec4fa61b
+55c5e822be0d
+55c5ec8ce8d5
+55c5ec8ce8c5
+55c5ec48eb8b
+55c5ec653f78
+55c5ec6526d2
+55c5ec4fa623
+55c5ec48ebb1
+55c5ec649cc0
+55c5e8140750
+55c5e8140791
+55c5e822b950
+55c5ec8ce8c5
+55c5ec8ce8c5
+55c5e814095a
+55c5e822e24c
+55c5ec648f23
+55c5ec65277e
+55c5ec648f2f
+55c5e822b940
+55c5e8140750
+55c5ec650a8b
+55c5e8140750
+55c5e822d7e4
+55c5ec8ce8d1
+55c5e8140750
+55c5ec648f20
+55c5e822d7c8
+55c5ec648f2f
+55c5ec4fa601
+55c5ec652e30
+55c5ec653e8d
+55c5e81407f7
+55c5ec648f2f
+55c5e822bd9c
+55c5ec653ea7
+55c5ec648f33
+55c5e81409dd
+55c5ec48ebb1
+55c5ec653d51
+55c5ec648f33
+55c5ec8ce8c9
+55c5ec8ce8c5
+55c5ec8ce4b9
+55c5ec8ce8a0
+55c5ec648f2f
+55c5e8140d73
+55c5e822d811
+55c5ec648f2f
+55c5ec648f33
+55c5ec648f10
+55c5e822bd60
+55c5ec8e5061
+55c5ec8ce6f0
+55c5ec653d30
+55c5e822e42a
+55c5ec653e99
+55c5ec648f20
+7f1e92d0cb40
+55c5ec48eb77
+55c5ec653d51
+55c5ec6527a9
+55c5ec8ce8c9
+55c5ec6521c7
+55c5e822bc88
+55c5ec8ce8c9
+55c5ec652739
+55c5ec652732
+55c5e822bda0
+55c5e8140d90
+55c5ec8ce8c5
+55c5ec648fb1
+55c5e822aec6
+7f1e92d0cb36
+55c5ec648f20
+55c5ec8ce4c7
+55c5e822b9e2
+55c5ec653eb1
+55c5ec648f33
+55c5ec648f2f
+55c5e822e44f
+55c5ec653e99
+55c5ec4fa623
+55c5ec8ce8c5
+55c5ec8ce8d1
+55c5ec8ce6f0
+7f1e92d0cb26
+55c5e8140791
+55c5ec648f33
+55c5ec652e3d
+55c5ec650acd
+55c5ec648f20
+55c5e81409f2
+55c5e822b0e6
+7f1e92d0cdc7
+55c5ec648f20
+55c5ec8ce8d1
+55c5ec652e04
+55c5ec652769
+55c5ec8ce8ce
+55c5ec8ce8d5
+55c5e822bc78
+55c5ec653d30
+55c5ec648f2f
+55c5ec650a71
+55c5ec650a81
+55c5e822aec0
+55c5ec8ce8e0
+55c5ec8ce8d5
+7f1e92d0cdc7
+55c5e822bdc4
+55c5ec8ce8c9
+55c5ec648f20
+55c5ec648f2f
+55c5e822bdb0
+55c5ec653eb1
+55c5ec648f2f
+55c5ec8ce8d1
+55c5ec652e2c
+55c5ec653d54
+55c5ec652732
+55c5ec8ce8d5
+55c5e8141090
+55c5e822bd60
+55c5ec650a6c
+7f1e92d0cdc7
+55c5ec653d51
+55c5e822ae93
+7f1e92d0cb22
+55c5ec652629
+55c5ec648f2f
+55c5e822b9dc
+55c5ec652e35
+55c5ec8ce4c5
+55c5ec648fb1
+55c5e822b0fd
+55c5ec653e9e
+55c5ec648f2f
+55c5ec652769
+55c5ec48ebc4
+55c5ec8ce4ce
+55c5e8140864
+55c5ec648f20
+55c5ec4fa61b
+55c5e822e451
+55c5ec648f23
+55c5ec648f20
+55c5ec8ce4b4
+55c5e822bdb0
+55c5e8140d70
+55c5ec648f33
+55c5ec649c40
+55c5e822bc5f
+55c5e8140d73
+55c5ec8d4097
+55c5ec648f33
+55c5e822be2c
+55c5ec653d51
+55c5e814076c
+55c5e81409eb
+55c5ec653fac
+55c5ec649cc0
+55c5ec648f33
+55c5e8140817
+55c5ec8ce8c5
+55c5e822d61b
+55c5ec652769
+55c5e8140979
+55c5ec6521a0
+55c5e822bdb0
+55c5ec8ce8c9
+55c5ec650a50
+7f1e92d0caf5
+55c5ec652df0
+55c5ec653d43
+55c5ec652241
+55c5e8140982
+55c5ec8ce8d1
+55c5e822be11
+55c5e814089a
+55c5ec648f20
+55c5ec8ce4c7
+55c5e822aea3
+55c5ec648f20
+55c5e8140d77

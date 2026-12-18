@@ -1,0 +1,11 @@
+records_seed@records bytes 2000008 typed 8767102 quick 6514202 ratio 0.743000 same true fallback false
+orders_seed@orders bytes 2000591 typed 8392412 quick 7200947 ratio 0.858000 same true fallback false
+products_seed@products bytes 2000510 typed 7303615 quick 6188922 ratio 0.847000 same true fallback false
+events_seed@events bytes 2000067 typed 6519299 quick 5340856 ratio 0.819000 same true fallback false
+texts_seed@strings bytes 2000013 typed 5336496 quick 4450942 ratio 0.834000 same true fallback false
+records_shuffled@records bytes 2000075 typed 11881356 quick 10251709 ratio 0.862000 same true fallback false
+records_unknown@records bytes 2160811 typed 9574363 quick 7436063 ratio 0.776000 same true fallback false
+records_missing@records bytes 1803415 typed 8312526 quick 6407823 ratio 0.770000 same true fallback false
+records_pretty@records bytes 3094695 typed 9373074 quick 7326864 ratio 0.781000 same true fallback false
+orders_shuffled@orders bytes 2090106 typed 11304787 quick 10448497 ratio 0.924000 same true fallback false
+orders_missing@orders bytes 1863071 typed 8117711 quick 6872578 ratio 0.846000 same true fallback false

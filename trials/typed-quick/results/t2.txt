@@ -1,0 +1,6 @@
+records bytes 2000018 typed 8692966 quick 6537979 ratio 0.752000 same true fallback false
+orders bytes 2000258 typed 8406963 quick 7209076 ratio 0.857000 same true fallback false
+products bytes 2000470 typed 7261930 quick 6192737 ratio 0.852000 same true fallback false
+events bytes 2000085 typed 6488482 quick 5342827 ratio 0.823000 same true fallback false
+canada bytes 2251051 typed 6500580 quick 5667565 ratio 0.871000 same true fallback false
+texts_short bytes 2000009 typed 5398594 quick 4434949 ratio 0.821000 same true fallback false

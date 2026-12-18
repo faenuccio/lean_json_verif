@@ -1,0 +1,8 @@
+wide@wide bytes 2001025 typed 9114300 quick 7764553 ratio 0.851000 same true fallback false
+matrix@matrix bytes 2000125 typed 8206424 quick 6506468 ratio 0.792000 same true fallback false
+nats@nats bytes 1977682 typed 3735941 quick 1943938 ratio 0.520000 same true fallback false
+small_record@record bytes 100 typed 575 quick 357 ratio 0.620000 same true fallback false
+small_order@order bytes 818 typed 3188 quick 2495 ratio 0.782000 same true fallback true
+small_records3@records bytes 321 typed 1579 quick 1011 ratio 0.640000 same true fallback false
+small_nats@nats bytes 7 typed 148 quick 42 ratio 0.283000 same true fallback false
+small_wide@wide bytes 1275 typed 5767 quick 4492 ratio 0.778000 same true fallback false
