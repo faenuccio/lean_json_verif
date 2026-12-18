@@ -123,7 +123,7 @@ def note(environments):
     """What the reader has to know about the measurement."""
     days = sorted({environment["started"][:10] for environment in environments})
     kinds = sorted({environment["plan"]["kind"] for environment in environments})
-    processes = sorted({environment["plan"]["rounds"] for environment in environments})
+    processes = sorted({rounds for environment in environments for rounds in environment.get("rounds_per_result", [environment["plan"]["rounds"]])})
     return (
         f"{' and '.join(kinds).capitalize()} measurement of {' to '.join(dict.fromkeys((days[0], days[-1])))}, one core, median of {' or '.join(map(str, processes))} processes. "
         "Logarithmic scale. Lines only guide the eye. Points at the lower edge are below the scale, with their value."

@@ -11,7 +11,7 @@ bench/bench.py run --name speed-2026-12-18-b --rounds 5 --libraries 'ours:*' lea
 
 * 12th Gen Intel(R) Core(TM) i7-12700, 32.6 GB, Debian GNU/Linux 13 (trixie), Linux 6.12.118+deb13-amd64; processor 2.
 * Governor powersave; turbo on; base frequency 2100 MHz, highest 4800 MHz.
-* 5 processes for each result, 5 samples in each, of at least 5 ms; limits 4 GB and 30 s. The suite itself used at most 343 MB.
+* 10 processes for each result, 5 samples in each, of at least 5 ms; limits 4 GB and 30 s. The suite itself used at most 343 MB.
 * The allocator of the C library keeps free memory (`glibc.malloc.trim_threshold=1073741824:glibc.malloc.mmap_threshold=1073741824`), see README.md.
 * Stack: 8 MiB, but 1 GiB for the Lean programs, which is their default. For the adversarial inputs 8 MiB for all.
 * Cycles and instructions: not available (perf_event_paranoid is 3).
