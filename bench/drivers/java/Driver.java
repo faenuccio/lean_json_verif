@@ -473,8 +473,9 @@ public final class Driver {
     int slash = pointer.lastIndexOf('/');
     JsonNode container = tree.at(pointer.substring(0, slash));
     String key = pointer.substring(slash + 1);
-    if (container instanceof ObjectNode object) object.put(key, "changed");
-    else if (container instanceof ArrayNode array) array.set(Integer.parseInt(key), "changed");
+    // A value is replaced; none is added.
+    if (container instanceof ObjectNode object && object.has(key)) object.put(key, "changed");
+    else if (container instanceof ArrayNode array) array.set(Integer.parseInt(key), "changed"); // refuses an index beyond the end
     else throw new IllegalArgumentException("no such place: " + pointer);
     return MAPPER.writeValueAsBytes(tree);
   }
@@ -613,13 +614,14 @@ public final class Driver {
   }
 
   /** Calls before the samples, until the time of a call stops falling: at least 1 second, at most 5, in windows of at least
-   * 100 ms; the compilers of the virtual machine work meanwhile. Not when a call takes more than 2 seconds, nor with a fixed
-   * batch, whose number of calls must not depend on the time (see `counters.py`). */
+   * 100 ms; the compilers of the virtual machine work meanwhile. The time of a call at the end. Not when a call takes more
+   * than 2 seconds; nor with a fixed batch, whose number of calls must not depend on the time (see `counters.py`); nor when
+   * the suite sets BENCH_WARM_UP=0, as it does for the adversarial inputs, whose processes have a short limit of time. */
   static final double WARM_LEAST = 1e9;
   static final double WARM_MOST = 5e9;
   static final double WINDOW = 1e8;
 
-  static void warmUp(Call call, double first) {
+  static double warmUp(Call call, double first) {
     double spent = 0;
     double each = Math.max(first, 1);
     double best = Double.POSITIVE_INFINITY;
@@ -631,6 +633,7 @@ public final class Driver {
       if (spent >= WARM_LEAST && each > best * 0.98) break;
       best = Math.min(best, each);
     }
+    return each;
   }
 
   static String clean(String note) {
@@ -665,10 +668,12 @@ public final class Driver {
     double first = System.nanoTime() - start;
     long peak = memory("VmHWM:");
     if (fixed == 0) samples = first > 10e9 ? 0 : first > 2e9 ? Math.min(samples, 3) : samples;
-    if (samples > 0 && fixed == 0 && first <= 2e9) warmUp(task.call(), first);
-    if (samples > 0 && least > 0 && first < least) {
+    // After a warm-up, the batch is set from the time of a warm call, not from the cold first one.
+    boolean warm = samples > 0 && fixed == 0 && first <= 2e9 && !"0".equals(System.getenv("BENCH_WARM_UP"));
+    double estimate = warm ? warmUp(task.call(), first) : first;
+    if (samples > 0 && least > 0 && estimate < least) {
       // The first call is slow, so the size of a batch is set from later ones.
-      double each = first;
+      double each = estimate;
       for (int i = 0; i < 6; i++) {
         batch = (long) (least / Math.max(each, 1)) + 1;
         double total = time(task.call(), batch);

@@ -38,8 +38,16 @@ module Canada = struct
   type t = { kind : string; [@key "type"] features : Feature.t list } [@@deriving yojson { strict = false }]
 end
 
+(* Natural numbers: the derived reader of `int` would take negative ones too. *)
 module Naturals = struct
-  type t = int list [@@deriving yojson]
+  type t = int list
+
+  let of_yojson : json -> (t, string) result = function
+    | `List elements -> (
+        try Ok (List.map (function `Int value when value >= 0 -> value | _ -> raise Exit) elements) with Exit -> Error "Naturals.t")
+    | _ -> Error "Naturals.t"
+
+  let to_yojson (values : t) : json = `List (List.map (fun value -> `Int value) values)
 end
 
 module Floats = struct
@@ -361,10 +369,13 @@ let rec find (tree : json) path =
   | key :: rest, `List elements -> find (List.nth elements (int_of_string key)) rest
   | _ -> raise Not_found
 
-(* The tree is immutable: what lies on the way to the place is built again. *)
+(* The tree is immutable: what lies on the way to the place is built again. The place must be there: a value is replaced,
+   and none is added. *)
 let rec replace (tree : json) path (value : json) : json =
   match (path, tree) with
   | [], _ -> value
+  | key :: _, `Assoc members when not (List.mem_assoc key members) -> raise Not_found
+  | key :: _, `List elements when (match int_of_string_opt key with Some i -> i < 0 || i >= List.length elements | None -> true) -> raise Not_found
   | key :: rest, `Assoc members -> `Assoc (List.map (fun (name, member) -> if name = key then (name, replace member rest value) else (name, member)) members)
   | key :: rest, `List elements ->
       let i = int_of_string key in

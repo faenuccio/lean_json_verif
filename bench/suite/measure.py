@@ -84,6 +84,7 @@ class Run:
         count=False,
         lean_stack=LEAN_STACK,
         seconds=None,
+        warm_up=True,
     ):
         """One process. Lean has its usual stack of 1 GiB for the points, and the same as the others for the
         adversarial inputs."""
@@ -97,7 +98,7 @@ class Run:
             if self.plan.kind != "rough":
                 time.sleep(0.2)
                 machine.cool_down()
-            result = measure(command, self.cpu, self.plan.memory_gb, seconds or self.plan.seconds, count, lean_stack)
+            result = measure(command, self.cpu, self.plan.memory_gb, seconds or self.plan.seconds, count, lean_stack, warm_up)
             result["disturbed"] = self.disturbances(result["machine"])
             result["attempt"] = attempt
             if not result["disturbed"]:
@@ -181,7 +182,8 @@ class Run:
             print(f"{series.name}: {series.attacks}", flush=True)
             failed = set()  # a larger input would fail too
             # One input more or less is enough to see the growth.
-            options = {"lean_stack": STACK, "seconds": min(self.plan.seconds, 10)}
+            # Node and Java do not warm up here, so that they reach the limit of time at the same sizes as the others.
+            options = {"lean_stack": STACK, "seconds": min(self.plan.seconds, 10), "warm_up": False}
             for size in series.sizes:
                 file = series.prepare(size)
                 for task in series.tasks:
