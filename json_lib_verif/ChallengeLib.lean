@@ -8,6 +8,7 @@ public import JsonLibVerif.CanonicalError
 public import JsonLibVerif.Forced
 public import JsonLibVerif.Lines
 public import JsonLibVerif.ExampleTypes
+public import JsonLibVerif.TreeAccess
 public import JsonLibVerif.Lookup
 public import JsonLibVerif.Pointer
 
@@ -514,6 +515,44 @@ theorem JsonLib.Guarantee.pointer_node {d : Doc} (n : d.Node) (ts : Array String
 theorem JsonLib.Guarantee.pointer_path {path : Array PathSegment} :
     (∀ (j v : Json), j.find? path = some v → j.atPointer? (Pointer.ofPath path) = some v) ∧
     (∀ (d : Doc) (n m : d.Node), n.find? path = .ok (some m) → n.atPointer? (Pointer.ofPath path) = .ok (some m)) := sorry
+
+/-! ## Trees: accessors, JSON Merge Patch, and writing typed data with options -/
+
+/-- **The accessors of a tree** return their part exactly for a value of their kind, and `kind` says which kind a value
+is. -/
+theorem JsonLib.Guarantee.tree_accessors (j : Json) :
+    (∀ b, j.bool? = some b ↔ j = .bool b) ∧ (∀ s, j.str? = some s ↔ j = .str s) ∧
+    (∀ es, j.elems? = some es ↔ j = .arr es) ∧
+    (j.kind = .null ↔ j = .null) ∧ (j.kind = .bool ↔ ∃ b, j = .bool b) ∧ (j.kind = .number ↔ ∃ x, j = .num x) ∧
+    (j.kind = .string ↔ ∃ s, j = .str s) ∧ (j.kind = .array ↔ ∃ es, j = .arr es) ∧
+    (j.kind = .object ↔ ∃ ns vs, j = .obj ns vs) := sorry
+
+/-- `int?` returns an integer exactly for a number that is this integer, and `nat?` likewise for a natural number, as for a
+node (`node_integer`). If `maxZeros` is given, the number may have no more zeros at its end than it says (`exp`, the exponent
+of the number written with a coefficient that has no zero at its end). -/
+theorem JsonLib.Guarantee.tree_integer (j : Json) (z : Option Nat) :
+    (∀ i : Int, j.int? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧ ∀ k, z = some k → x.exp.toNat ≤ k) ∧
+    ∀ i : Nat, j.nat? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧ ∀ k, z = some k → x.exp.toNat ≤ k := sorry
+
+/-- **JSON Merge Patch** (RFC 7396, section 2). A patch that is no object replaces the target. -/
+theorem JsonLib.Guarantee.merge_patch_replace {target patch : Json} (h : ∀ ns vs, patch ≠ .obj ns vs) :
+    target.mergePatch patch = patch := sorry
+
+/-- A patch that is an object gives an object, member by member: a name that the patch does not have keeps the member of
+the target, if the target is an object (`get?` is `none` for anything else); a member of the patch with the value `null`
+removes the member of that name; any other member of the patch is merged into the member of the target of that name, or into
+`null` where there is none. (Merging into `null` is merging into nothing: a patch that is no object replaces it, and one that
+is an object starts from an empty object.) The order of the members is not said. -/
+theorem JsonLib.Guarantee.merge_patch (target : Json) (ns : Names) (vs : Array Json) :
+    (∃ ns' vs', target.mergePatch (.obj ns vs) = .obj ns' vs') ∧ ∀ k,
+      (target.mergePatch (.obj ns vs)).get? k = match (Json.obj ns vs).get? k with
+        | none => target.get? k
+        | some v => if v.isNull then none else some (((target.get? k).getD .null).mergePatch v) := sorry
+
+/-- `toJsonString` with options writes the tree that `toJson` gives, with these options. (With the default options it builds
+no tree, `typed_write`.) -/
+theorem JsonLib.Guarantee.typed_write_options {α : Type} [ToJson α] (x : α) (o : WriteOptions) :
+    toJsonString x o = (toJson x).write o := sorry
 
 /-! ## How this is checked
 

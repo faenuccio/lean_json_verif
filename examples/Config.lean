@@ -62,7 +62,7 @@ def load : List System.FilePath → IO Config
 def main (args : List String) : IO UInt32 := do
   try
     let c ← load (args.map System.FilePath.mk)
-    IO.println ((toJson c).write { layout := .indent })
+    IO.println (toJsonString c { layout := .indent })
     return 0
   catch e =>
     IO.eprintln e

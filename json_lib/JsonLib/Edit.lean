@@ -111,6 +111,29 @@ def erase (j : Json) (name : String) : Json :=
 @[inline] def modify (j : Json) (path : Array PathSegment) (f : Json → Json) : Option Json :=
   modifyFrom f path.toList j .nil
 
+/-- **JSON Merge Patch** (RFC 7396): `target` changed as `patch` says. A patch that is no object replaces the target. A patch
+that is an object changes the target member by member, and makes an object of it first if it is none: a member of the patch
+with the value `null` removes the member of that name, and any other member is merged into the member of the target of that
+name (or into nothing, if there is none). Members that the patch does not name stay as they are. So a patch cannot set a
+member to `null`, and cannot change an array except by replacing it. -/
+def mergePatch (target patch : Json) : Json :=
+  match patch with
+  | .obj ns vs =>
+    let start := match target with
+      | .obj .. => target
+      | _ => .obj ⟨#[], by simp⟩ #[]
+    (ns.keys.zip vs).attach.foldl (init := start) fun t ⟨(k, v), hm⟩ =>
+      if v.isNull then t.erase k
+      else (t.set k (mergePatch ((t.get? k).getD .null) v)).getD t
+  | _ => patch
+termination_by sizeOf patch
+decreasing_by
+  have h1 : (k, v) ∈ (ns.keys.zip vs).toList := Array.mem_toList_iff.2 hm
+  rw [Array.toList_zip] at h1
+  have := Array.sizeOf_lt_of_mem (Array.mem_toList_iff.1 (List.of_mem_zip h1).2)
+  simp only [obj.sizeOf_spec]
+  omega
+
 end Json
 
 end JsonLib

@@ -655,4 +655,32 @@ private def repeatedAt (r : RepeatedNames) : String :=
 #guard repeatedAt .keepLast = "2"
 #guard (Json.null).atPointer? Pointer.root == some .null && toString Pointer.root == ""
 
+/-! ## The examples of RFC 7396 (JSON Merge Patch), appendix A -/
+
+private def merged (target patch : Json) : String := (target.mergePatch patch).write
+
+#guard merged (json% {"a":"b"}) (json% {"a":"c"}) == "{\"a\":\"c\"}"
+#guard merged (json% {"a":"b"}) (json% {"b":"c"}) == "{\"a\":\"b\",\"b\":\"c\"}"
+#guard merged (json% {"a":"b"}) (json% {"a":null}) == "{}"
+#guard merged (json% {"a":"b","b":"c"}) (json% {"a":null}) == "{\"b\":\"c\"}"
+#guard merged (json% {"a":["b"]}) (json% {"a":"c"}) == "{\"a\":\"c\"}"
+#guard merged (json% {"a":"c"}) (json% {"a":["b"]}) == "{\"a\":[\"b\"]}"
+#guard merged (json% {"a":{"b":"c"}}) (json% {"a":{"b":"d","c":null}}) == "{\"a\":{\"b\":\"d\"}}"
+#guard merged (json% {"a":[{"b":"c"}]}) (json% {"a":[1]}) == "{\"a\":[1]}"
+#guard merged (json% ["a","b"]) (json% ["c","d"]) == "[\"c\",\"d\"]"
+#guard merged (json% {"a":"b"}) (json% ["c"]) == "[\"c\"]"
+#guard merged (json% {"a":"foo"}) (json% null) == "null"
+#guard merged (json% {"a":"foo"}) (json% "bar") == "\"bar\""
+#guard merged (json% {"e":null}) (json% {"a":1}) == "{\"e\":null,\"a\":1}"
+#guard merged (json% [1,2]) (json% {"a":"b","c":null}) == "{\"a\":\"b\"}"
+#guard merged (json% {}) (json% {"a":{"bb":{"ccc":null}}}) == "{\"a\":{\"bb\":{}}}"
+
+/-! ## Accessors of a tree, and `toJsonString` with options -/
+
+#guard (json% 120).nat? == some 120 && (json% 120).nat? (some 0) == none && (json% (-3)).nat? == none
+#guard (json% (-3)).int? == some (-3) && (json% 1.5).int? == none && (json% "1").int? == none
+#guard (json% "x").str? == some "x" && (json% [1]).elems?.map (·.size) == some 1 && (json% true).bool? == some true
+#guard (json% {}).kind == .object && (json% null).kind == .null && (json% 1).kind == .number
+#guard toJsonString [1, 2] { layout := .indent } == "[\n  1,\n  2\n]" && toJsonString "é" { asciiOnly := true } == "\"\\u00e9\""
+
 end JsonLib.Examples

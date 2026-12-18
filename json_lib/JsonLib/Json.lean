@@ -281,6 +281,41 @@ def at? (j : Json) (i : Nat) : Option Json :=
   | .arr elems => elems[i]?
   | _ => none
 
+/-- The kind of the value. -/
+def kind : Json → JsonKind
+  | .null => .null
+  | .bool _ => .bool
+  | .number .. => .number
+  | .str _ => .string
+  | .arr _ => .array
+  | .obj .. => .object
+
+/-- The truth value; `none` if `j` is no `true` or `false`. -/
+def bool? : Json → Option Bool
+  | .bool b => some b
+  | _ => none
+
+/-- The string; `none` if `j` is no string. -/
+def str? : Json → Option String
+  | .str s => some s
+  | _ => none
+
+/-- The elements; `none` if `j` is no array. -/
+def elems? : Json → Option (Array Json)
+  | .arr es => some es
+  | _ => none
+
+/-- The number as an integer; `none` if `j` is no number or the number is no integer.
+
+**Untrusted input**: without `maxZeros`, a short number can become a very large `Int`, see `ReadOptions.maxZeros`; with it, a
+number with more zeros at its end gives `none`. -/
+def int? (j : Json) (maxZeros : Option Nat := none) : Option Int :=
+  j.num?.bind fun x => (x.toIntUpTo? maxZeros).toOption
+
+/-- The number as a natural number; `none` if `j` is no number or the number is no natural number. `maxZeros` as for `int?`. -/
+def nat? (j : Json) (maxZeros : Option Nat := none) : Option Nat :=
+  j.num?.bind fun x => (x.toNatUpTo? maxZeros).toOption
+
 end Json
 
 end JsonLib
