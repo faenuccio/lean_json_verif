@@ -1439,10 +1439,14 @@ text. Only one fact about the index is needed, though, not the whole proof of `j
 step: the strings written so far end where `stringEnd` says, and the open arrays and objects are entries of these kinds, so that closing one
 changes no string. `Doc.stringEnd_eq` follows from the field `valid` of a document. Then `str?` is compiled (marked `csimp`) as
 `strChecked?`, which copies a string without escapes with `scanned?` of S6, without Lean's check of UTF-8. Every reader that takes strings
-through `str?` gets this: derived readers, `n.field`, readers written by hand. The module has 240 lines, about 190 of them proofs; no other file
-changes, except one import in `FromJson.lean`.
+through `str?` in a module that imports `Checked` (`FromJson.lean` and those after it) gets this: derived readers, `n.field`, readers
+written by hand. The names of `members?` do not: importing `Checked` in `Members.lean` left its compiled code unchanged (2026-12-18), for
+a reason not yet found; see TODO.md. The module has 237 lines, about 190 of them proofs; no other file changes, except one import in
+`FromJson.lean`.
 
-Time of `fromBytes?`, a2ef04c against this change, typed as in the benchmarks, the best of 3 rounds of each build in turn:
+Time of `fromBytes?`, a2ef04c against this change, typed as in the benchmarks, the best of 3 rounds of each build in turn (L2, N3
+and E3, merged since, do not touch typed reading; an independent run against 539c56d on other inputs agrees: strings of ASCII 0.93 to
+0.98, with one `é` in 500 bytes 0.36, other scripts 0.65 to 0.69, numbers only 1.01 to 1.02, escapes 0.99 to 1.03 and placement):
 
 | | time |
 |---|--:|

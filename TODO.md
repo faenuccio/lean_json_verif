@@ -188,6 +188,10 @@ Stage C of [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md): small
 * JSON Pointer (RFC 6901); `find?` with a path of names and indices is there.
 * Elements of an array larger than memory (§13.2 of the design), after the precise benchmarks.
 
+* The names of `Doc.Node.members?` are still checked for UTF-8 a second time: the `csimp` of S8 (`str?_checked`) does not reach
+  `Members.lean`, even with `JsonLib.Internal.Checked` imported there (the generated C did not change). Find why, e.g. where `str?`
+  is inlined, and cover it.
+
 ### 7. Release
 
 * API documentation with doc-gen4. As of 2026-12-01 doc-gen4 accepts Verso docstrings but
