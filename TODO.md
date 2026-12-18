@@ -193,9 +193,14 @@ Stage C of [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md): small
 * API documentation with doc-gen4. As of 2026-12-01 doc-gen4 accepts Verso docstrings but
   renders them by conversion to Markdown (native rendering is a TODO in
   `DocGen4/Output/DocString.lean`), so Verso docstrings may be adopted now without loss.
-* Versioning and packaging for Reservoir (the Lean package registry). Publishing requires
-  changing the verification's `[[require]]`s of `JsonLib` and `JsonSpec` from `path` to `git` with
-  `subDir` and a tag (or a Reservoir scope).
+* A first release: version 0.1.0 and the git tag `v0.1.0`. By default Reservoir (the Lean package
+  registry) takes tags of the form `v` and a digit as versions.
+* Listing on Reservoir. Checked on 2026-12-18 against its inclusion criteria: the repository is public
+  on GitHub and GitHub recognises its licence (Apache 2.0), but Reservoir also needs a
+  `lake-manifest.json` at the top of the repository and at least 2 stars. The four packages are in
+  subdirectories, so a package at the top is needed. It would require `json_spec` and `json_lib` by
+  `path`, which should also work for users who get the repository by git, because they get all of it
+  (to be tested). The benchmarks and the fuzzing get `reservoir = false`.
 
 ### Upstream
 
