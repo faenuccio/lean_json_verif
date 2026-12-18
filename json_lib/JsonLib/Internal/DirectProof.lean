@@ -908,8 +908,8 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
       (by rw [k2, k3, toUSize_succ, hd, hrep]; exact string?_of_stringIs hsi hva hs) (by rw [k3, hd]; exact hva)
       (hN.trans (congrArg (fun x => Array.push x _) hnames)) hG
   -- a name read lately
-  case case20 i kind ks0 vs0 g0 ag0 sl0 fr room cap strings shared j hj b hb v e hie c hc hb' n s g ag sl vs hx hag ks old hold
-      ih =>
+  case case20 i kind ks0 vs0 g0 ag0 sl0 fr room cap strings shared j hj b hb v e hie c hc hb' n s g ag sl vs hx hag ks strings'
+      old hold ih =>
     intro t st hbl hkd hout hin
     cases st with
     | nil => exact hin.elim
@@ -929,8 +929,8 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
       (by rw [k2, k3, toUSize_succ, hd, hrep]; exact string?_of_stringIs hold hva hs) (by rw [k3, hd]; exact hva)
       (hN.trans (congrArg (fun x => Array.push x _) hnames)) hG
   -- a new name
-  case case21 i kind ks0 vs0 g0 ag0 sl0 fr room cap strings shared j hj b hb v e hie c hc hb' n s g ag sl vs hx hag ks old hold
-      nm hnm ih =>
+  case case21 i kind ks0 vs0 g0 ag0 sl0 fr room cap strings shared j hj b hb v e hie c hc hb' n s g ag sl vs hx hag ks strings'
+      old hold nm hnm ih =>
     intro t st hbl hkd hout hin
     cases st with
     | nil => exact hin.elim

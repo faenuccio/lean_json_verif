@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, L2 and N3; their
+Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2 and N3; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -23,6 +23,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Numbers are one object in the tree (E2): trees of integers in 0.78 to 0.93 of the time, up to 28 % less memory for files of numbers.
   Strings in a tree are no longer checked for UTF-8 a second time (S6): trees of ordinary files in 0.90 to 0.99 of the time, of text
   that is not ASCII in 0.32 to 0.92. Lazy strings in the tree (S7) were measured and rejected.
+  The table of single names only where it pays (E3): trees of small texts of 0.6 to 3 KB in 0.73 to 0.95 of the time.
   Ends of JSON lines are found 16 bytes at a time (L2): reading lines in blocks in 0.93 to 0.96 of the time for lines of 100 bytes,
   0.88 to 0.91 from 1 KB; `foldLines` by default is unchanged, since asking for each byte alone takes nearly all its time.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
@@ -1076,7 +1077,7 @@ room as that object had names, and the elements of an array as much as the last 
 for an array and 8 for the values of an object right after an array or object ends, and half as much for each one opened since. So the
 arrays and objects opened one inside the other reserve together at most 31 places before one ends, and no text can make the reservations
 grow faster than the text. The tables for the names (256 and 80 entries) are made when the first object opens in a text of 512 bytes or
-more. Besides, `mkObjectFast` is inlined into `buildFrom`, so that a tree from a document needs no `Except` for an object whose names are
+more (for the table of single names, now made otherwise, see [E3](#e3-the-table-of-single-names-only-where-it-pays)). Besides, `mkObjectFast` is inlined into `buildFrom`, so that a tree from a document needs no `Except` for an object whose names are
 found at once.
 
 `direct` is used only with no limits, without `.reject` for repeated names or lone surrogates, and when no byte order mark is skipped. Otherwise
@@ -1363,6 +1364,68 @@ Objects of 1 to 16 names (1.01 to 1.03) and canada go through no new code: `benc
 0.97 to 1.06 for 8 and 16 names, 0.92 to 1.06 for canada, all "placement" (and 0.94 to 1.04 for citm_catalog, 0.99 to 1.03 for records
 and size_10MB at the first version). The peak memory is the same or lower, as the search trees are not built: 800,000 names 207 → 192 MB,
 200,000 names 123 → 116 MB; twitter 72 → 75 MB in one process each (first version).
+
+### E3. The table of single names only where it pays
+
+The random documents of `bench.py fuzzed` found trees of small texts read 1.3 to 1.6 times as slowly after E1: texts of 0.6 to 3 KB with
+few values, read in 0.5 to 1.1 µs, took about 0.3 µs more. `direct` made both tables for the names when the first object opened in a text
+of 512 bytes or more; the indexed way made its tables only for 64 entries or more. Making and freeing the table of 256 single names took
+about 0.3 µs, the table of 80 objects about 0.07 µs. Now the table of single names is made with 256 entries when the first object opens
+in a text of 4096 bytes or more. In a text of 512 to 4095 bytes it is made at the first name that the table of objects did not give
+(`stringsAt`), with 64, 128 or 256 entries as the text is shorter than 1, 2 or 4 KB, and a name is kept at its slot cut to that size.
+So a text with no such name makes no table, and the cost of the table grows with the text. The table of objects is as before. The proof
+changes only in the names of two cases.
+
+Time of tree reading against a2ef04c (the code of d82a0b2, after S6), with each build linked again with 16, 32 and 48 bytes in
+front of the library (`bench.py placement`); "in every layout" means every layout of one build was faster than every layout of the other:
+
+| texts | time | verdict |
+|---|--:|---|
+| small texts with few values, 0.6 to 3 KB | 0.73 to 0.95 | faster in every layout |
+| small texts of many objects (records 1.5 KB, small objects 0.6 KB) | 0.90 to 0.97 | faster in every layout |
+| objects of five names in shuffled order, 0.5 to 1 KB | 0.88 to 0.97 | faster in every layout |
+| objects with optional members, 0.5 to 2 KB | 0.94 to 0.99 | faster in every layout |
+| trees of typed documents, 0.9 and 1.7 KB | 0.93 to 0.97 | faster in every layout |
+| trees of typed documents, 2 and 2.5 KB; shuffled 2 KB; optional 3 KB | 0.96 to 1.01 | placement |
+| objects of six names out of 20, 2 KB; empty names, 2 KB | 0.95 to 1.06 | placement |
+| 182 objects one inside the other, 50 names in turn, 2 KB | 1.01 to 1.05 | slower in every layout |
+| texts of 6 and 12 KB (records, one object, nested, empty names, one member) | 0.94 to 1.06 | placement, except one member: 0.97 to 1.00 |
+
+Over 4 KB the code is the same as before; what moves there is the place of the code, by up to about 5 % either way. `bench.py fuzzed`
+with seed 40696389819500: tree reading median 0.991, worst 1.026, in texts where the code is unchanged. Against
+7caeecc (before S6) the first version of E3 gave 0.68 to 0.80 for the seven small texts of the first run, and 1.005 as the median of all
+main points for tree reading.
+
+The first version of E3 counted the first eight names that the table of objects did not give, and made the table of 256 at the ninth.
+While counting, every such name was scanned and allocated, even when it repeated, so objects with optional or shuffled members of 0.5 to
+2 KB read in 1.03 to 1.10 of the time before E3, about 0.2 to 0.27 µs more, and so did trees of typed documents of 0.75 to 2.5 KB (1.02
+to 1.10). The table sized by the text ends these losses. It gives back part of the gain on texts with few values of 2 to 4 KB, where it
+now makes a table of 256 at the first name: 0.93 to 0.95 for one of 2.9 KB, not 0.80.
+
+Tried, measured without proof against E1:
+
+* *No tables below 4096 bytes*: small texts of many objects twice as slow.
+* *Both tables at the ninth object*: up to 1.15 on small texts of many objects, whose first names then each need a `String`.
+* *Smaller tables for every text* (64 and 32 entries): 7 to 9 % slower on lottie and github_events.
+* *Single names only from 4096 bytes*: trees of typed documents of 2 KB 1.10 to 1.16.
+
+Tried against a2ef04c, measured with proof but without the layouts:
+
+* *A table of 16, 32 or 64 entries for every text of 512 to 4095 bytes*: as good as the sized table on shuffled and optional members, but
+  182 nested objects of 50 names in turn read in 1.11 to 1.31 of the time, and (with 32 or 64) objects of six names out of 20 in 1.08 to
+  1.12.
+* *A table of 32 or 64 that becomes one of 256 after 8 or 16 more names scanned, or after 8, 16 or 32 names pushed out of their slot*:
+  optional members and trees of typed documents up to 1.14, as two names on one slot soon make the table of 256 anyway.
+* *The sizes one step smaller* (32, 64 and 128 entries for texts under 1, 2 and 4 KB): nested objects of 2 KB 1.10, objects of six names
+  out of 20 at 2 KB 1.07 to 1.08.
+
+**The place of the code.** Writing a tree read by E1 seemed 1.1 to 1.35 times as slow. It is not the tree: the same driver, linked again
+with 16 to 48 bytes in front of the library, writes the same document in 28.3, 37.7, 28.5 and 37.3 µs, and a program of its own writes
+trees from both ways equally fast. E3 does not touch the writer and moves writing by 1.16 on four documents. Functions aligned to 64
+bytes (`-falign-functions=64` for the library) end these swings for writing, but only fix another layout: `Doc.parse` of numbers of 19
+digits 1.29, tree reading of decimals_17 1.10 and canada 1.05, while reading a document gains about 5 % and decimals_1000 0.81.
+Rejected. The memory of writing seemed to grow by up to 32 % after E1 for the same reason as a measurement: the indexed way leaves the
+index freed but resident, and writing reuses it, so the growth of the resident memory is larger after E1 while its peak is not.
 
 ## The ideas
 
