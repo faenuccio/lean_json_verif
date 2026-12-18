@@ -2,7 +2,10 @@
 # Marks for sixteen bytes
 
 `marks` makes a number of 16 bytes, with a 1 for each byte that has a property, and `lowestBit` finds the first of them. So the loops of
-`JsonLib.Internal.Scan` look at 16 bytes at once.
+`JsonLib.Internal.Scan` look at 16 bytes at once. Bit masks of this kind are the method of simdjson (https://github.com/simdjson/simdjson;
+G. Langdale and D. Lemire, "Parsing Gigabytes of JSON per Second", https://arxiv.org/abs/1902.08318).
+`lowestBit` counts bits in parallel, a well-known method (see "Counting bits set, in parallel" in Sean Eron Anderson's "Bit Twiddling
+Hacks", https://graphics.stanford.edu/~seander/bithacks.html). See `CREDITS.md`.
 
 Both are written in a form that the C compiler of Lean recognises. For x86-64 it makes of `marks` one load, a few vector instructions (`pcmpeqb`
 compares 16 bytes) and `pmovmskb`, which collects the bits, and of `lowestBit` the one instruction `tzcnt`. In another form the result is the same but

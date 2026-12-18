@@ -1,7 +1,9 @@
 /-
 # Numbers
 
-A number is kept as sign, coefficient and exponent, as written, so that `1e1000000000` takes a few bytes.
+A number is kept as sign, coefficient and exponent, as written, so that `1e1000000000` takes a few bytes. The form follows the
+`Decimal` of Dafny's `Std.JSON`, and the rule that no power of ten is computed from an exponent outside a bounded conversion
+follows Haskell's `scientific` (see `CREDITS.md`).
 Parsing sets no limit. The conversions to `Int`, `Nat` and `Rat` write the zeros out, and can use much
 memory. The plain forms (`toInt?`, `toNat?`, `toRat`) have no limit; in the forms beside them
 (`toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`) the caller sets one. The fixed-size integers are decided
@@ -143,6 +145,8 @@ def powerExponents : Array Nat := Array.ofFn (n := 501) fun i => powerExponent i
 @[csimp] theorem powerExponent_fast : @powerExponent = @powerExponentFast := by
   funext i; unfold powerExponentFast powerExponents; split <;> simp
 
+-- After the method of Eisel and Lemire (D. Lemire, "Number Parsing at a Gigabyte per Second", https://arxiv.org/abs/2101.11408),
+-- with powers of 64 bits in place of 128: where these do not decide, `nearestFloat` does. See CREDITS.md.
 /-- The same float as `nearestFloat`, mostly by one product of words.
 
 `q` is the upper half of the product of two words: `c`, shifted until its highest bit is set, and the word for `10^x`. Two things

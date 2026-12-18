@@ -5,7 +5,9 @@ The theorems of the corpus (`JsonSpec.Tests.Corpus`) say of each text whether it
 JSON text, not what it says. The examples below give the contents and the values of texts chosen to
 exercise every clause of the definitions that assigns a meaning: the escapes, the boundaries of the
 surrogate pairs, the parts of a number and its spellings, nesting, and then, under each policy, lone
-surrogates and repeated names. The examples of section 13 of the RFC come last.
+surrogates and repeated names. The examples of section 13 of the RFC come last. They are Code Components of RFC 8259,
+Copyright (c) 2017 IETF Trust and the persons identified as authors of the code, used under the Revised BSD License of
+the IETF Trust Legal Provisions (https://trustee.ietf.org/license-info); see `LICENSES/IETF-Revised-BSD.txt`.
 
 The lines have one of four forms. All are about texts without limits on numbers, and each says that the
 text has the stated meaning and no other.

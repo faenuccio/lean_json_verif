@@ -70,6 +70,8 @@ def Internal.stripZeros (c f : UInt64) : UInt64 :=
   let t := (1 : UInt64) ≤ f && c % 10 = 0
   packDecimal (if t then c / 10 else c) (if t then f - 1 else f)
 
+-- That the multiple of `10^(1-j)` is tried first is also how zmij (https://github.com/vitaut/zmij) proceeds; no text or code
+-- comes from there. See CREDITS.md.
 /-- The shortest number `c · 10^(-f)` for the absolute value of the float with the bits `b`, packed; 0 if the float is not one from
 2^(-37) up to 2^52, 2^52 excluded, and for 2^(-24).
 

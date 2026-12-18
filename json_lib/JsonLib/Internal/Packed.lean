@@ -4,7 +4,8 @@
 A document keeps its index with one number for each entry, where the machine (`JsonLib.Internal.Machine`) writes two. `first` is the
 first of the two, `8 * start + kind`. `rest` says how far the entry goes: for a number or a literal its length in bytes; for a
 string or a name twice its length, plus 1 if it contains an escape; for an array or an object the number of entries from its own
-to the last one inside it, or 0 while it is still open.
+to the last one inside it, or 0 while it is still open. That a container says how far it goes, so that it can be skipped, is taken
+from the tape of simdjson (https://github.com/simdjson/simdjson/blob/master/doc/tape.md); see `CREDITS.md`.
 
 If `first` has at most 41 bits and `rest` at most 22, the number is `first + rest * 2^41`. It is then less than 2^63, so that Lean
 keeps it in the array itself and not in a place of its own. Otherwise, for a value that starts behind the first 256 GB of a text, or
