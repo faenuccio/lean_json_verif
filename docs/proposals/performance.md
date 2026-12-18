@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2 and S6; their
+Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6 and L2; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -1262,6 +1262,43 @@ Rejected, for these reasons:
 * Names (option c) are already shared through the tables of E1, and `Names` needs distinct `String`s.
 
 S6 takes the part of the gain that needs none of this: the second check.
+
+### L2. Ends of lines 16 bytes at a time
+
+`lineEnd` (`Lines.lean`) looked for the byte 0x0A one byte at a time. It now goes through `Internal.blocks` with a mark for 0x0A, as
+the ends in S4 do (the idea of the first stage of [simdjson](https://github.com/simdjson/simdjson)); `lineBlocks_eq` says the end is the
+same, with the lemma `blocks_eq` of S4, in 12 lines. The first bytes are not tested one by one first: for lines of 1 to 20 bytes that
+made the search slower, not faster.
+
+**Where the time went before** (one fast core, each part alone, ms):
+
+| | `foldLines` by default | of it, reading byte by byte | in blocks (`blocks := true`) | of it, finding ends | `Doc.parse` of each line |
+|---|--:|--:|--:|--:|--:|
+| documents_100k (lines of 100 bytes) | 275 | 233 | 28.4 | 3.5 | 18.9 |
+| lines_1KB | 101 | 92 | 7.1 | 0.9 | 5.6 |
+| lines of 1 to 20 bytes | 88 | 42 | 30.0 | 3.3 | 17.7 |
+| lines of 1 MB | 95 | 87 | 7.1 | 0.8 | 5.7 |
+
+By default nearly all the time is the call that asks for each byte (`readLinePiece`, 44 to 45 MB/s alone), as L1 found; finding the ends
+is a tenth of the time in blocks, and reading the documents most of the rest. That every byte is asked for alone can still not be avoided
+in Lean v4.37.0: `read 100` on a pipe that has sent a line of 8 bytes returns only when 3 seconds later the next one comes; `getLine`
+returns in time, but turns each byte that is not UTF-8 into U+FFFD (EF BF BD), so a line with a wrong byte in a string would be accepted.
+
+**Time**, new ÷ before, the median of two runs of each build in turn, on files of the suite and on generated ones, 1.5 to 10 MB each
+(the script that makes them, with the seed 20261219, is in the pull request):
+
+| | `foldLines` by default | `foldLinesOfFile` | `LineReader` in memory | `foldLines` in blocks |
+|---|--:|--:|--:|--:|
+| documents_100k | 0.99 | 0.93 | 0.92 | 0.93 |
+| lines_1KB | 0.98 | 0.90 | 0.89 | 0.90 |
+| lines of 1 to 20 bytes | 1.01 | 1.01 | 0.97 | 1.00 |
+| 4 lines of 1 MB | 0.99 | 0.91 | 0.91 | 0.90 |
+| lines of 1 KB with CR LF | 1.00 | 0.91 | 0.91 | 0.91 |
+| lines of 1 KB, no final 0x0A | 1.00 | 0.91 | 0.91 | 0.91 |
+| lines of 1 byte to 10 KB | 0.99 | 0.91 | 0.93 | 0.91 |
+
+Lines of a few bytes lose at most 1 %, which is within the noise of two runs; there the time goes to the work for each line (about 120 ns in
+blocks), not to the search. The memory does not change. `foldLines` by default stays at 37 to 41 MB/s.
 
 ## The ideas
 
