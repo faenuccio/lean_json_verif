@@ -55,7 +55,7 @@ def load : List System.FilePath → IO Config
   | base :: overrides => do
     let mut j ← parseFile base
     for path in overrides do j := merge j (← parseFile path)
-    match fromJson? (α := Config) j with
+    match fromJson? Config j with
     | .ok c => return c
     | .error e => throw (.userError s!"{base} with {overrides}: {e}")
 

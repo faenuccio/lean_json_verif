@@ -13,12 +13,13 @@ public import JsonLib.Write
 
 namespace JsonLib
 
-/-- Read a datum from a tree. An error has a path but no position, since there is no text that the caller knows.
+/-- Read a datum of type `α` from a tree: `fromJson? Config j`. An error has a path but no position, since there is no text
+that the caller knows.
 
 A tree whose text has `USize.size` bytes or more cannot be read; it does not fit into the memory either.
 
 **Untrusted input**: without `maxZeros`, a short number can become a very large `Int` or `Nat`, see `ReadOptions.maxZeros`. -/
-def fromJson? {α : Type} [FromJson α] (j : Json) (maxZeros : Option Nat := none) : Except DecodeError α :=
+def fromJson? (α : Type) [FromJson α] (j : Json) (maxZeros : Option Nat := none) : Except DecodeError α :=
   match Doc.parse j.writeBytes { maxZeros } with
   | .ok d =>
     match FromJson.read d.root with

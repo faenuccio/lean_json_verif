@@ -74,7 +74,7 @@ local macro "words" : term => `(json% {a : null, null : [true, false]})
 /-! ## Typed data from a tree -/
 
 def read (α : Type) [FromJson α] [ToString α] (j : Json) (z : Option Nat := none) : String :=
-  match fromJson? (α := α) j z with
+  match fromJson? α j z with
   | .ok x => toString x
   | .error e => if e.pos.isSome then "position" else toString e
 
@@ -97,6 +97,6 @@ def map (s : String) (o : ReadOptions := {}) : String :=
 #guard map "{\"\\ud800\":[]}" = "lone surrogate" && map "{\"\\ud800\":[]}" { loneSurrogates := .replace } = "{\"�\":[]}"
 #guard map "[]" = "expected object, found array" && map "{}" = "{}"
 #guard read (Array Nat) (toJson [(1 : Nat), 2]) = "#[1, 2]"
-#guard (fromJson? (α := Std.TreeMap String Nat) (json% {"b": 1, "a": 2})).toOption.map (·.toList) = some [("a", 2), ("b", 1)]
+#guard (fromJson? (Std.TreeMap String Nat) (json% {"b": 1, "a": 2})).toOption.map (·.toList) = some [("a", 2), ("b", 1)]
 
 end JsonLib.ExampleTree
