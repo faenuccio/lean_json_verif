@@ -1,0 +1,10 @@
+$ orders data/orders/cut.json data/orders/form.json data/orders/large.json data/orders/ok.json data/orders/repeated.json data/orders/string.json data/orders/unknown.json data/orders/zero.json
+data/orders/cut.json: 400 {"error":"expected a value or ']', found the end of the text","at":"","line":2,"column":1}
+data/orders/form.json: 422 {"error":"constructor \"courier\" needs arguments","at":"/delivery","line":1,"column":46}
+data/orders/large.json: 413 {"error":"the request is too large"}
+data/orders/ok.json: 201 {"customer":"ada","items":3}
+data/orders/repeated.json: 400 {"error":"repeated name \"customer\"","at":"","line":1,"column":21}
+data/orders/string.json: 422 {"error":"expected number, found string","at":"/lines/0/quantity","line":1,"column":58}
+data/orders/unknown.json: 422 {"error":"unknown field \"coupon\"","at":"","line":1,"column":34}
+data/orders/zero.json: 422 {"error":"the quantity must be at least 1","at":"/lines/1/quantity","line":1,"column":74}
+(exit 0)

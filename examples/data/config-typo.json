@@ -1,0 +1,5 @@
+{
+  "name": "shop",
+  "database": {"host": "db.local", "user": "shop"},
+  "worker": 8
+}

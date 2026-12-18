@@ -1,0 +1,6 @@
+{
+  "name": "shop",
+  "database": {"host": "db.local", "user": "shop"},
+  "level": "warn",
+  "tags": ["eu", "beta"]
+}
