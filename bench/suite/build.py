@@ -11,7 +11,22 @@ import shutil
 import tarfile
 from pathlib import Path
 
-from .common import BUILD, DRIVERS, REFERENCES, REPOSITORY, SOURCES, executable, load, output, run, steps
+from .common import (
+    BUILD,
+    DRIVERS,
+    LATER,
+    REFERENCES,
+    REPOSITORY,
+    SOURCES,
+    executable,
+    jackson_jars,
+    java_home,
+    load,
+    node_executable,
+    output,
+    run,
+    steps,
+)
 
 CXX = os.environ.get("CXX", "g++")
 CC = os.environ.get("CC", "gcc")
@@ -30,6 +45,7 @@ EXTRA = {
     "nlohmann": [],
 }
 RUSTFLAGS = "-C target-cpu=native"
+LATER_SOURCES = {"yojson": ["ocaml/driver.ml", "ocaml/stubs.c"], "node": ["node/driver.mjs"], "jackson": ["java/Driver.java"]}
 
 
 def digest(*files):
@@ -46,6 +62,8 @@ def driver_sources(library, adapter=None):
         return [DRIVERS / "cpp" / name for name in (f"{library}.cpp", "harness.hpp", "schema.hpp")]
     if library.startswith("serde"):
         return [DRIVERS / "rust" / name for name in ("src/main.rs", "Cargo.toml", "Cargo.lock")]
+    if library in LATER:
+        return [DRIVERS / name for name in LATER_SOURCES[library]]
     adapter = adapter or next((step.adapter for step in steps() if step.library == library), "core")
     shared = ("Harness.lean", "Main.lean", "lakefile.toml", "native.c")
     return [*(DRIVERS / "lean" / name for name in shared), DRIVERS / "lean" / adapter / "Adapter.lean"]
@@ -87,6 +105,8 @@ def built(library):
         now = cpp_note(driver)
     elif driver.startswith("serde"):
         now = rust_note(driver)
+    elif driver in LATER:
+        now = later_note(driver)
     else:
         now = {"driver": digest(*driver_sources(library))}
     if changed := [name for name, value in now.items() if note.get(name) != value]:
@@ -154,6 +174,50 @@ def build_rust(name):
     run(*command, "--target-dir", directory, *rust_features(name), env=os.environ | {"RUSTFLAGS": RUSTFLAGS})
     shutil.copy2(directory / "release/serde-driver", BUILD / name)
     write_note(BUILD / name, note)
+
+
+def later_note(name):
+    """What the driver of a library that is measured only when named must be built from now."""
+    pins = load("sources.toml")["later"][name]
+    if name == "yojson":
+        packages = {package: output("ocamlfind", "query", "-format", "%v", package) for package in ("yojson", "ppx_deriving_yojson")}
+        if wrong := [f"{package} {version}" for package, version in packages.items() if version != pins[package]]:
+            raise SystemExit(f"opam has {', '.join(wrong)}, sources.toml pins another version: see `bench.py fetch yojson`")
+        compiler = f"ocamlopt {output('ocamlfind', 'ocamlopt', '-version')}"
+        version = f"yojson {packages['yojson']}, ppx_deriving_yojson {packages['ppx_deriving_yojson']}"
+        flags = "ocamlopt with its default flags (no flambda); the C stub with those of ocamlopt"
+    elif name == "node":
+        compiler, version, flags = f"Node {output(node_executable(), '--version')}", pins["version"], "--expose-gc"
+    else:
+        java = java_home() / "bin"
+        compiler = f"{output(java / 'javac', '-version')}; {run(java / 'java', '-version', capture_output=True, text=True).stderr.splitlines()[1]}"
+        version, flags = f"{pins['version']} ({', '.join(path.name for path in jackson_jars())})", "javac --release 25; java with its defaults"
+    return {"version": version, "compiler": compiler, "flags": flags, "driver": digest(*driver_sources(name))}
+
+
+def build_later(name):
+    """Build the driver of a library that is measured only when named. Node's is only copied, and checked for its syntax."""
+    note = later_note(name)
+    target = executable(name)
+    if up_to_date(target, note):
+        return
+    print(f"building {name}", flush=True)
+    directory = BUILD / "later" / name  # what is made on the way
+    shutil.rmtree(directory, ignore_errors=True)
+    directory.mkdir(parents=True)
+    if name == "yojson":
+        for source in driver_sources(name):
+            shutil.copyfile(source, directory / source.name)
+        run("ocamlfind", "ocamlopt", "-package", "yojson,ppx_deriving_yojson", "-linkpkg", "stubs.c", "driver.ml", "-o", target, cwd=directory)
+    elif name == "node":
+        run(node_executable(), "--check", DRIVERS / "node/driver.mjs")
+        shutil.copyfile(DRIVERS / "node/driver.mjs", target)
+    else:
+        java = java_home() / "bin"
+        classpath = ":".join(map(str, jackson_jars()))
+        run(java / "javac", "--release", "25", "-Xlint:all", "-Werror", "-cp", classpath, "-d", directory, DRIVERS / "java/Driver.java")
+        run(java / "jar", "--create", "--file", target, "-C", directory, ".")
+    write_note(target, note)
 
 
 def update(source, target):
@@ -244,8 +308,16 @@ def build_step(step):
 
 
 def build(only_steps=None):
-    """Build everything, or only the steps named."""
+    """Build everything that is measured by default, or only the steps named, and the drivers of the libraries named that are
+    measured only when named."""
     BUILD.mkdir(parents=True, exist_ok=True)
+    names = only_steps or []
+    for name in names:
+        if name in LATER:
+            build_later(name)
+    only_steps = [name for name in names if name not in LATER]
+    if names and not only_steps:
+        return
     if not only_steps:
         for name in INCLUDES:
             build_cpp(name)

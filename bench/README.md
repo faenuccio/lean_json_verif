@@ -2,7 +2,8 @@
 
 How fast our library for JSON (JavaScript Object Notation) is, and how much memory it needs. The suite measures it, at any commit of this repository, beside Lean core's `Lean.Json` and the
 libraries most used elsewhere: simdjson, yyjson, RapidJSON and nlohmann/json (C and C++), serde_json
-(Rust) and Python's `json`. No Lean package of the repository depends on this directory.
+(Rust) and Python's `json`. Three more, yojson (OCaml), Node and Jackson (Java), have drivers that are measured only when they are named, see
+[Three more drivers](#three-more-drivers). No Lean package of the repository depends on this directory.
 
 ## Use
 
@@ -448,6 +449,58 @@ The charts of single points are not in git; `bench.py report` draws them.
 | yyjson, `twitter`, write | 1420 | 7819 | the same. Today's version notes while reading which strings need no escape, and copies them |
 | serde_json, `canada`, `citm_catalog`, `twitter`, read | 320, 420, 300 | 464, 639, 332 | [json-benchmark](https://github.com/serde-rs/json-benchmark), i7-6600U (2015), with the allocator jemalloc; here that of the C library, which keeps freed memory. That may explain a part, but only a part, of why a much newer processor gains so little; we have not looked for the rest |
 | RapidJSON, the same files, read | 390, 890, 440 | 1045, 2169, 875; with a length 978, 2478, 1202 | the same, gcc 10 |
+
+## Three more drivers
+
+OCaml's yojson, Node's `JSON.parse` and `JSON.stringify`, and Java's Jackson have drivers, which have not been run yet. Until the final measurements, the runs and the charts keep to
+Lean core, serde_json, yyjson and simdjson, so these three are not among the default libraries, nor in `features`, `memory`, `cores` and the charts. A run measures them only when
+they are named in full:
+
+```sh
+bench/bench.py fetch yojson node jackson   # Node, the JDK and Jackson into cache/; checks what opam has
+bench/bench.py build yojson node jackson
+bench/bench.py run --name more --libraries yojson node jackson lean-core serde
+```
+
+| | yojson | Node | Jackson |
+|---|---|---|---|
+| versions ([`sources.toml`](sources.toml)) | yojson 3.0.0 and ppx_deriving_yojson 3.10.0, OCaml 5.3.0, from opam | Node 26.15.1, the LTS (long-term support) release, downloaded | Jackson 3.3.1, with the annotations 2.23, from Maven Central; the JDK (Java Development Kit) Eclipse Temurin 25.0.5.1+2, the LTS release, downloaded |
+| tree | `Yojson.Safe.t` | the objects and arrays of JavaScript | `JsonNode` |
+| `validate` | the lexer passes over the value (`skip_json`) | no such function | the parser goes through the tokens |
+| typed data | types whose conversions ppx_deriving_yojson derives, through the tree; the type with alternatives and the map by hand | `records` and `record` only, a class whose fields are checked by hand | data binding into records; the type with alternatives by a reader and a writer of its own |
+| numbers | `int` of 63 bits; longer integers kept as text, decimals as `float` | every number a 64-bit floating-point number, so integers beyond 2^53 are rounded too | integers of any size, decimals as `double` |
+| several threads | not measured: the driver answers `unsupported` | the same | the same |
+
+Each is used as its documentation shows first. ppx_deriving_yojson is the usual way to read types with yojson; atdgen reads them straight from the text, and is faster, but needs the types in a language of its own. JavaScript has no
+types to read into, so the driver of Node, like that of Python, reads only `records`. Jackson 3 rather than 2: it is the present version, which Spring Boot 4 uses, and its defaults are those of
+the other libraries here: it passes over unknown fields, and refuses text after the value and `null` for a number. Jackson 2 is still used more.
+
+What differs from the other libraries:
+
+* yojson refuses a field that may be `null` when it is missing, as Lean core does; it takes negative integers for natural numbers, accepts `NaN` and `Infinity`, and does not check UTF-8.
+* Jackson takes `null` for a string or a list, `1.5` and `"12"` for an integer (conversions that it makes by default), and a point of three numbers in `canada`. By default it refuses nesting
+  deeper than 500 and numbers longer than 1000 characters, so some of `decimals_1000` and of the adversarial inputs.
+* Node decodes the bytes as `buffer.toString()` does, which puts U+FFFD in place of invalid UTF-8 instead of refusing it. A string of JavaScript has at most 2^29 - 24 characters, so `size_1GB` fails.
+* `read-use` adds up the length of each string in the units of JavaScript and Java (UTF-16), not in bytes; the digest that is compared counts bytes, and is not timed.
+
+**Start and warm-up of Node and Java.** Node and the JVM (Java virtual machine) compile code while it runs (just in time). The time of a process includes the start of Node or the JVM,
+but nothing of it is measured: as in every driver, the clock runs only around the calls. The first call (`first_ns`, in the table of first calls) is made cold. Then the driver of Node or Java
+makes calls in windows of at least 100 ms, for at least 1 second, until a window is no more than 2 % faster than the best one before, and for at most 5 seconds; only then are the batch
+and the samples measured as usual. There is no such warm-up when a call takes more than 2 seconds (there are at most 3 samples then), nor with `xN`, as then the number of calls must not
+depend on the time. V8's `JSON.parse` and `JSON.stringify` are written in C++, so in Node it is the code of the driver that is compiled, such as the visit of `read-use`; in Java it is
+all of Jackson. yojson is compiled before, like the libraries in C, C++ and Rust, and its driver has no warm-up.
+
+The process runs on one logical processor, like all others. The compilers and the garbage collector of V8 and of the JVM run in threads of their own, which then share this processor with the program, and their
+time counts. The JVM sees one processor and chooses for it the collector Serial (with more processors it takes G1) and two threads that compile; its heap is at most half of the memory
+limit of the process, 2 GB by default. Both start under this limit; that was tried with `java -version` and a program of one line, not with the drivers.
+
+**Uncertain until they are run:**
+
+* whether 1 to 5 seconds of warm-up are enough everywhere: the samples of the first run show whether they still fall from one to the next;
+* how often a collection of garbage falls into a sample: in a rough run a sample lasts 5 ms, in a final one 50 ms, and the result is the median;
+* how much memory `size_1GB` needs (`--memory-gb`), and whether the heap of 2 GB that the JVM takes by default is enough for the other points;
+* the memory: `allocated` is the heap in use after a full collection (V8: `heapUsed` and `external`; the JVM: total less free; OCaml: the live words), and the JVM may keep its heap, so that `kept` is high;
+* whether every result is right: digests and written texts are compared in the first round of a run, and this has not been done yet.
 
 ## Random documents (experimental)
 

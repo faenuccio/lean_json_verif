@@ -5,7 +5,7 @@ import statistics
 from collections import Counter
 
 from .check import EQUAL, NEAREST, ROUNDED, UNSEEN, WRONG
-from .common import BENCH, REFERENCES, holds, read_lines, run, steps
+from .common import BENCH, LATER, REFERENCES, holds, read_lines, run, steps
 from .points import POINTS, SERIES, TASKS
 
 
@@ -477,5 +477,6 @@ def overview():
     lines += ["Adversarial series (all: 'adversarial'):"] + [f"  {s.name:24} {s.attacks}" for s in SERIES]
     lines += ["Tasks:"] + [f"  {name:24} {meaning}" for name, meaning in TASKS.items()]
     lines += ["Libraries:", *(f"  {name}" for name in REFERENCES)]
+    lines += ["Libraries measured only when named (see README.md, Three more drivers):", *(f"  {name}" for name in LATER)]
     lines += ["Steps of our library:", *(f"  {step.library:24} {step.commit}" for step in steps())]
     return "\n".join(lines)

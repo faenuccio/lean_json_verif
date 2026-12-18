@@ -65,6 +65,11 @@ REFERENCES = {
     "lean-core": "lean-core",
 }
 
+# Libraries measured only when they are named, by their full name, as in `--libraries node`: until the final measurements, the
+# runs and the charts keep to Lean core, serde_json, yyjson and simdjson. Each with the file in `cache/build/` that is its
+# driver; `bench.py fetch` and `bench.py build` take their names as well.
+LATER = {"yojson": "yojson", "node": "node.mjs", "jackson": "jackson.jar"}
+
 # What the tree of a library holds for each kind of number: short ones (integers of 64 bits, and decimals
 # like 0.5 that a 64-bit floating-point number is equal to), longer integers, and all other decimals.
 # Libraries that are not here hold all numbers exactly.
@@ -83,6 +88,9 @@ NUMBERS = {
     "serde-roundtrip": ROUNDING,
     "serde-exact": TEXT,
     "python": ROUNDING | {"long integers": "exact"},
+    "yojson": ROUNDING | {"long integers": "text"},  # `int` has 63 bits; a longer integer is kept as text
+    "node": ROUNDING,  # every number is a 64-bit floating-point number, so integers beyond 2^53 are rounded too
+    "jackson": ROUNDING | {"long integers": "exact"},  # integers of any size; decimals as `double`
 }
 
 
@@ -151,19 +159,39 @@ def read_lines(file):
     return environment, records
 
 
+def node_executable():
+    """The pinned Node."""
+    return CACHE / "node" / f"node-v{load('sources.toml')['later']['node']['version']}-linux-x64/bin/node"
+
+
+def java_home():
+    """The pinned JDK."""
+    return CACHE / "jdk" / f"jdk-{load('sources.toml')['later']['jackson']['jdk']}"
+
+
+def jackson_jars():
+    return [CACHE / "jars" / name for name in load("sources.toml")["later"]["jackson"]["jars"]]
+
+
 def executable(library):
-    """The driver of a library that is compiled."""
+    """The driver of a library that is compiled; for Node, the copy of the driver that is run, and for Java its archive."""
     if library.startswith("ours:"):
         return next(step for step in steps() if step.library == library).directory / ".lake/build/bin/driver"
     if library == "lean-core":
         return BUILD / "lean-core/.lake/build/bin/driver"
-    return BUILD / REFERENCES[library]
+    return BUILD / (REFERENCES.get(library) or LATER[library])
 
 
 def driver_command(library):
     """The command that starts the driver of a library, without its arguments."""
     if REFERENCES.get(library) == "python":
         return [str(python_executable()), "-I", str(DRIVERS / "python/driver.py"), library]
+    if library == "node":
+        # `--expose-gc` only makes `gc()` visible, which the measurement of memory calls.
+        return [str(node_executable()), "--expose-gc", str(executable(library)), library]
+    if library == "jackson":
+        classes = ":".join(map(str, [executable(library), *jackson_jars()]))
+        return [str(java_home() / "bin/java"), "-cp", classes, "Driver", library]
     return [str(executable(library)), library]
 
 

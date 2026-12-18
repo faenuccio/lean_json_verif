@@ -11,9 +11,10 @@ sys.dont_write_bytecode = True
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("fetch", help="download the pinned libraries and data files")
+    fetch = commands.add_parser("fetch", help="download the pinned libraries and data files")
+    fetch.add_argument("later", nargs="*", metavar="LIBRARY", help="only for these: yojson, node, jackson (see README.md)")
     build = commands.add_parser("build", help="build all drivers, or only our library at the steps named")
-    build.add_argument("steps", nargs="*")
+    build.add_argument("steps", nargs="*", help="steps of our library, or yojson, node, jackson (see README.md)")
     commands.add_parser("list", help="list the points, adversarial series, tasks, libraries and steps")
     commands.add_parser("features", help="test what each library does and does not do")
     run = commands.add_parser("run", help="measure, and write results/NAME/results.jsonl.gz and report.md")
@@ -76,7 +77,7 @@ def main():
     if arguments.command == "fetch":
         from suite.fetch import fetch
 
-        fetch()
+        fetch(arguments.later)
     elif arguments.command == "build":
         from suite.build import build
 

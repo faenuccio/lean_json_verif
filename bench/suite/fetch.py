@@ -1,9 +1,12 @@
 """Download the pinned sources and data files into `cache/`."""
 
 import hashlib
+import shutil
+import subprocess
+import tarfile
 import urllib.request
 
-from .common import CACHE, DATA, DRIVERS, SOURCES, load, run
+from .common import CACHE, DATA, DRIVERS, LATER, SOURCES, load, output, run
 
 
 def fetch_library(name, library):
@@ -37,7 +40,56 @@ def fetch_file(url, checksum, target):
     print(f"fetched {target.name}")
 
 
-def fetch():
+def fetch_archive(url, checksum, directory):
+    """Download an archive and unpack it into `directory`, once."""
+    marker = directory / "FETCHED"
+    if marker.exists() and marker.read_text() == checksum:
+        return
+    shutil.rmtree(directory, ignore_errors=True)
+    directory.mkdir(parents=True)
+    archive = directory / url.rsplit("/", 1)[1]
+    fetch_file(url, checksum, archive)
+    with tarfile.open(archive) as tar:
+        tar.extractall(directory, filter="data")
+    archive.unlink()
+    marker.write_text(checksum)
+
+
+def check_opam(pins):
+    """The OCaml compiler and packages come from opam, which checks what it downloads; here only their versions are compared."""
+    try:
+        found = {"ocaml": output("ocamlfind", "ocamlopt", "-version")}
+        found |= {name: output("ocamlfind", "query", "-format", "%v", name) for name in pins if name != "ocaml"}
+    except (OSError, subprocess.CalledProcessError):
+        found = {}
+    if wrong := [f"{name} {version}" for name, version in pins.items() if found.get(name) != version]:
+        packages = " ".join(f"{name}.{version}" for name, version in pins.items() if name != "ocaml")
+        raise SystemExit(f"not found: {', '.join(wrong)}. With opam: opam switch create {pins['ocaml']}; opam install ocamlfind {packages}")
+    print(f"found OCaml {pins['ocaml']} and {', '.join(f'{name} {v}' for name, v in pins.items() if name != 'ocaml')}")
+
+
+def fetch_later(name):
+    """What a library that is measured only when named needs."""
+    pins = load("sources.toml")["later"][name]
+    if name == "yojson":
+        check_opam(pins)
+    elif name == "node":
+        fetch_archive(pins["url"], pins["sha256"], CACHE / "node")
+    else:
+        fetch_archive(pins["url"], pins["sha256"], CACHE / "jdk")
+        (CACHE / "jars").mkdir(parents=True, exist_ok=True)
+        for jar, source in pins["jars"].items():
+            fetch_file(source["url"], source["sha256"], CACHE / "jars" / jar)
+
+
+def fetch(names=()):
+    """Everything for the libraries that are measured by default, or only for those named of the others."""
+    if unknown := [name for name in names if name not in LATER]:
+        raise SystemExit(f"bench.py fetch takes only these names: {', '.join(LATER)}; not {', '.join(unknown)}")
+    for name in names:
+        fetch_later(name)
+    if names:
+        return
     sources = load("sources.toml")
     for name, library in sources["libraries"].items():
         fetch_library(name, library)
