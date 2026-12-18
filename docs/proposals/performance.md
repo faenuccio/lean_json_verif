@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2 and N3; their
+Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3 and S8, and T5 was measured; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -26,6 +26,9 @@ were written against commit d9cacd1, and their line numbers refer to it.
   The table of single names only where it pays (E3): trees of small texts of 0.6 to 3 KB in 0.73 to 0.95 of the time.
   Ends of JSON lines are found 16 bytes at a time (L2): reading lines in blocks in 0.93 to 0.96 of the time for lines of 100 bytes,
   0.88 to 0.91 from 1 KB; `foldLines` by default is unchanged, since asking for each byte alone takes nearly all its time.
+  Strings of a document are checked for UTF-8 once (S8): typed reading in 0.92 to 0.98 of the time, strings that are not ASCII 0.52 to
+  0.64. Typed data read straight from the text (T5) was measured without proof: 0.74 to 0.87 of the time, but its proof is estimated
+  at 3000 to 5000 lines; postponed.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -1519,7 +1522,9 @@ A text with an error near its end is read twice, as the trees of E1 are.
 The ideas of a reader in one pass without an index come from [con-leche](https://github.com/leanprover/con-leche), named in item 2, and from the derived readers of [serde](https://serde.rs), which drive a
 visitor from the text; nothing of their code is taken.
 
-**Decision:** (d) first, as S8. After S8 the quick version still takes about 0.76 of the time on `records` (6.5 against 8.5 ms), so (a) would still gain; it waits for a decision, given its size.
+**Decision:** (d) first, as S8. After S8 the quick version still takes about 0.76 of the time on `records` (6.5 against 8.5 ms), so (a) would still gain 8 to 24 %. Decided on 2026-12-18: not now. Its proof is estimated at 3000 to 5000 lines, texts with an error
+would be rejected 1.7 to 2.9 times as slowly unless the fallback is improved, and the stage of the interface (D2) may change how typed
+data is read. It is taken up again after that stage, if the gap is still 10 % or more.
 
 ## The ideas
 
