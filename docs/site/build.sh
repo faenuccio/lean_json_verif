@@ -14,6 +14,10 @@ cd "$(dirname "$0")"
 build=.lake/build
 site=$build/site
 
+# The libraries first, alone. Asked for together with the facets below, Lake can build the same module twice at once, and
+# one of the two then fails to write its file (seen in CI for `JsonSpec.Proofs.Weakening`).
+lake build JsonSpec JsonLib +JsonLib.Interop JsonLibVerif ChallengeLib
+
 # The data of each module for doc-gen4, and the page of the guarantees. For JsonSpec only its root module and what it
 # imports: the corpus theorems (`JsonSpec.Tests`) are left out.
 lake build :literateHtml +JsonLib:docInfo +JsonLib.Interop:docInfo +JsonSpec:docInfo +JsonLibVerif:docInfo
