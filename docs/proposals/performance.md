@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3 and E1; their
+Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2 and S6; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -20,6 +20,9 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Names are compared length first (T4): fields in no order 1.1 to 2 times as fast, types with many alternatives 1.3 to 1.5 times.
   Trees are read straight from the text (E1), in 0.57 to 0.95 of the time; texts that are not JSON are rejected 1.4 to 4 times as slowly,
   up to about 9 times for texts of large objects.
+  Numbers are one object in the tree (E2): trees of integers in 0.78 to 0.93 of the time, up to 28 % less memory for files of numbers.
+  Strings in a tree are no longer checked for UTF-8 a second time (S6): trees of ordinary files in 0.90 to 0.99 of the time, of text
+  that is not ASCII in 0.32 to 0.92. Lazy strings in the tree (S7) were measured and rejected.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -1138,6 +1141,75 @@ digits 0.74, decimals of 17 digits 0.79, floats 0.78, integers of 20 digits 0.89
 
 Results are the same as before on 668 files and on 100,000 random and damaged texts, each with 9 sets of options, and on the 47
 generated files.
+
+### S6. Strings in a tree are checked once
+
+Each string of a tree was taken from the text with `slice`, which copies the bytes into a `ByteArray`, checks that they are valid UTF-8
+(`isUTF8`, for text that is not ASCII Lean's `validate_utf8`), and copies them again into a `String`. But `stringEnd`, which found the end
+of the string, has already looked at every byte: outside escapes it passes only ASCII and the UTF-8 sequences of RFC 3629. Now
+`direct` copies a string without escapes, value or name, with `String.fromUTF8` and a proof in place of the check (`scanned?`, in
+`JsonLib.Internal.Valid`). The theorem `stringEnd_valid` says that the bytes that `stringEnd` passes without an escape are valid UTF-8, by
+induction over `stringEnd`: ASCII from `plainEnd`, and for each sequence from `utf8End` a character with just these bytes (its number is
+computed from the bytes, and `omega` checks the encoding). `scanned?_eq` says the result is that of `string?`, so the proof of `direct`
+changes in two lines. The module has 260 lines. Strings with escapes are decoded as before. The type `Json`, `Doc` and the index do not
+change.
+
+Time, as a part of e2c470b, medians of 9 runs in 2 rounds (the range of the two): read a tree / read and write it / read it and hash every
+string three times:
+
+| | read | read and write | read and use |
+|---|--:|--:|--:|
+| twitter | 0.90 | 0.93 | 0.91 to 0.92 |
+| github_events | 0.92 to 0.93 | 0.96 | 0.92 |
+| citm_catalog | 0.94 to 0.95 | 0.96 to 0.97 | 0.94 to 0.96 |
+| texts_short | 0.92 to 0.94 | 0.93 to 0.95 | 0.91 to 0.93 |
+| strings_plain | 0.92 | 0.94 to 0.95 | 0.94 to 0.95 |
+| strings_non_ascii | 0.56 to 0.57 | 0.60 to 0.68 | 0.57 to 0.61 |
+| texts_french | 0.54 | 0.57 | 0.54 |
+| records, gsoc-2018, size_1KB to size_10MB | 0.96 to 0.99 | 0.97 to 1.01 | 0.97 to 1.01 |
+| strings_escapes, twitterescaped, strings_unicode_escapes | 0.93 to 1.00 | 0.94 to 1.00 | 0.93 to 1.01 |
+| canada | 0.99 to 1.02 | 1.00 | 1.00 to 1.01 |
+
+Texts outside the corpus (made by a script with fixed seeds; arrays of 2 MB): strings of 1, 2, 7, 15, 16, 17, 31, 32, 33, 64, 200
+and 2,000 bytes, ASCII 0.82 to 1.00, with one `é` 0.32 (2,000 bytes) to 0.92 (1 byte), Japanese 0.56 to 0.91; strings of 40
+characters with no escape 0.94, with one in 100 0.98, with one in 20 to all escaped 1.00 to 1.02; objects of 8 names that are not
+repeated 0.88 with an accent, 0.98 in ASCII, the same words as values 0.79 to 0.81 and 0.93 to 0.95; the generated files of the corpus
+with another seed as with the first. Reading and writing gains a little less, as writing does not change. The peak of the memory is the
+same within 0.4 %, and a value kept from a large text keeps no more than before, since strings are still copied: 20 texts of 10 MB read
+one after the other, of each the first element kept, 141 MB at the peak before and after. The text written is the same on all files.
+
+**Worse:** nothing measured above 1.02 for reading (canada read 0.99 to 1.02, strings with one escape in 20 1.00 to 1.02). Writing, `==` and hashes do not change; a review found that they vary by up to ±10 % between two builds even on trees that are byte for byte the same, so figures for them such as gsoc-2018 written 1.01 are within that noise.
+
+**Tried and left out: the same for `Doc` and typed data.** There the end of a string comes from the index, and the proof would need that
+the index is that of the text, which is proved in `json_lib_verif`, not in the library. So `string?` was compiled (marked `csimp`) with
+`stringEnd` run once more in place of Lean's check, for strings that are not ASCII and have 16 bytes or more. Typed arrays of strings:
+texts_french 0.77, strings with one `é` of 16 to 2,000 bytes 0.38 to 0.82, Japanese 0.88 to 1.04; but short strings lost 3 to 8 %
+(ASCII of 7 to 64 bytes 1.02 to 1.09, one `é` in 1 to 7 bytes 1.03 to 1.08), from the extra function for each string; copied into its
+callers it made ASCII files up to 8 % slower. Below 16 bytes `stringEnd` is slower than Lean's check. To be tried again if the index
+proof moves into the library: then a string from the index would need no check at all.
+
+### S7. Lazy strings in the tree: rejected
+
+A string node that refers to its bytes in the text, decoded only when it is asked for, would save the copy and the allocation of the
+`String`. Measured without proof on e2c470b, time to read a tree:
+
+* *The bound*, each string without escapes one small allocation and nothing else: twitter 0.75, github_events 0.66, records 0.68,
+  size_100KB 0.69, texts_short 0.31, strings_non_ascii 0.35, texts_french 0.23, citm_catalog 0.96, canada 1.00. A real slice needs a
+  larger node, so less.
+* *One `String` for the whole text*, and each string cut from it with `String.extract` (one allocation and one copy, no check): twitter
+  1.36, citm_catalog 1.94, github_events 1.39, canada 1.13, as the whole text must first be checked and copied; without that check
+  (which would need the proof that the text is JSON before it is read) still twitter 1.00, citm_catalog 1.24.
+
+Rejected, for these reasons:
+* Writing pays the saving back. Lean has no way to append bytes of a `ByteArray` to a `String` without making a `String` of them, which
+  is the allocation, copy and count of characters that reading saved. So reading and writing stays about level.
+* Every access to the string decodes it again, an allocation each time; a program that uses every string loses.
+* It changes `Json.str`, which users match on, every proof about trees, and what the files of the comparator state. `==`, hashes and
+  canonical writing would decode first.
+* The text stays in memory as long as one node refers to it: a string of 30 bytes kept from a text of 10 MB keeps 10 MB.
+* Names (option c) are already shared through the tables of E1, and `Names` needs distinct `String`s.
+
+S6 takes the part of the gain that needs none of this: the second check.
 
 ## The ideas
 
