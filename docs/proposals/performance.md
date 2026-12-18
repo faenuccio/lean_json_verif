@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3 and S5; their
+Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5 and T4; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -17,6 +17,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Floats from 2^(-37) to 2^52 are written 3 to 8 times as fast (F2).
   Typed data is read with fewer objects (T2, T3): arrays of numbers in 0.50 to 0.68 of the time, records in 0.88, and types with
   alternatives more than twice as fast. Objects with errors are read up to 1.9 times as slowly.
+  Names are compared length first (T4): fields in no order 1.1 to 2 times as fast, types with alternatives 1.3 to 1.5 times.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -913,8 +914,40 @@ Tried and left out:
   records 0.91, nested 0.87, optional fields 0.82, fields in no order 0.78, 100 fields shuffled 0.15, many small objects 0.77; but repeated names
   1.16, names of 40 bytes 1.36, and the measuring program takes 45 % longer to compile, with 33 % more C. A proof would be needed for the
   code made for each type.
+* A small key for each name, from its length, its first and its last four bytes, with a table made once for each type that gives the fields
+  with each key (9c7d013 against the same with this, two builds): 100 fields in no order 0.14 and 0.13, 100 long names of one length in no
+  order 0.07, an unknown name with `json_strict` in 100 fields 0.21, types with alternatives 0.65 to 0.73, records 0.98 to 1.01; but escaped
+  names 1.04 to 1.08 and a name twice with `keepAll` 1.05. Left out for that loss and because the proof of the table would be intricate; an
+  option for later, if the loss can be removed. What was taken instead is in T4.
 * Room in an array for exactly the elements that it has, by counting them first: up to 13 % slower for arrays of numbers. Room as guessed from
   the first element without a limit: with arrays in arrays the memory could grow with the square of the text.
+
+### T4. Names: the length first
+
+Where a name has no escapes, `place` and `placeNear` compute where it begins and how long it is once, and compare that length with each
+field before its bytes. Before, `k.is` worked both out again for every field it was compared with. The equalities `place_fast` and
+`placeNear_fast` (`csimp`) say that the result is the same; with escapes the functions from before decide. Code and proofs have about
+60 lines. Derived readers, types with alternatives and the loop for errors all use these two functions; `n.field` looks for one name at a
+time and is not changed.
+
+Time for text to value, 9c7d013 against this change, best of three rounds with 15 runs each, in two builds as for T2:
+
+| | MB/s | times, two builds |
+|---|--:|--:|
+| 100 fields in no order | 26 | 0.53, 0.52 |
+| 100 fields in the reverse order | 147 | 0.81, 0.80 |
+| 100 long names of one length, in no order | 25 | 0.80, 0.79 |
+| 100 fields, an unknown name with `json_strict` in each | 8 | 0.31, 0.31 |
+| types with alternatives | 22 to 64 | 0.64 to 0.75 |
+| records with the fields in no order | 154 | 0.89, 0.90 |
+| unknown and repeated names; a name twice with `keepAll` | | 0.96 to 0.97 |
+| records, nested, optional fields, 2 to 100 fields in order | 168 to 276 | 0.96 to 1.02 |
+| names of 1 to 40 bytes; long common beginnings | | 0.98 to 1.01 |
+| records read with `n.field`, also with errors and escapes | | 0.99 to 1.00 |
+| escaped names | 161 | 1.02, 1.03 |
+
+The escaped names lose in all three rounds of both builds: their names first fail the test for escapes, then take the functions from before.
+The peak of memory is the same, and the code of derived readers is not changed. The results of all cases are the same as before.
 
 ## The ideas
 
