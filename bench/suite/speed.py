@@ -140,33 +140,23 @@ def note(environments, scale):
     processes = sorted({rounds for environment in environments for rounds in environment.get("rounds_per_result", [environment["plan"]["rounds"]])})
     return (
         f"{' and '.join(kinds).capitalize()} measurement of {' to '.join(dict.fromkeys((days[0], days[-1])))}, one core, median of {' or '.join(map(str, processes))} processes. "
-        f"{scale} scale. Lines only guide the eye. Points at an edge are beyond the scale; ours have their value beside them."
+        f"{scale} scale. Lines only guide the eye. Points beyond the scale are not drawn."
     )
 
 
 class Axis:
-    """What is drawn of a relative speed: itself or the time, and at an edge if beyond the range; `beyond` says what it is."""
+    """What is drawn of a relative speed: itself or the time; nothing if it is beyond the range."""
 
     def __init__(self, chart):
         _, _, _, self.scale, (self.low, self.high), _, self.time, _ = chart
-        log = self.scale == "log"
-        self.bottom, self.top = (self.low * 1.12, self.high / 1.06) if log else (self.low, self.high * 0.985)
-
-    def value(self, speed):
-        return 1 / speed if self.time else speed
 
     def held(self, speeds):
-        return [min(max(self.value(speed), self.bottom), self.top) for speed in speeds]
-
-    def beyond(self, speed, edge):
-        value = self.value(speed)
-        if (edge == "bottom" and value < self.low) or (edge == "top" and value > self.high):
-            return f"{value:.2g}" if value < 1 else f"{value:.0f}"
-        return ""
+        values = [1 / speed if self.time else speed for speed in speeds]
+        return [value if self.low <= value <= self.high else math.nan for value in values]
 
 
 def draw(speeds, steps, groups, chart):
-    """The picture at the last step; also the lines of ours with the texts beside them and their values, and the text that names the step."""
+    """The picture at the last step; also the lines of ours with their values, and the text that names the step."""
     _, heading, quantity, scale, (low, high), ticks, _, words = chart
     axis = Axis(chart)
     figure, both = plt.subplots(2, 1, figsize=(15, 10), sharex=True, sharey=True, facecolor=SURFACE)
@@ -184,19 +174,11 @@ def draw(speeds, steps, groups, chart):
             def line(values, **style):
                 return axes.plot(places, axis.held(values), markeredgecolor=SURFACE, markeredgewidth=1, **style)[0]
 
-            def beyond(values):
-                style = {"textcoords": "offset points", "color": OURS, "fontsize": 9, "ha": "center", "fontweight": "bold"}
-                return [
-                    (axes.annotate(axis.beyond(value, edge), (place, at), xytext=(0, shift), va=align, **style), edge)
-                    for edge, at, shift, align in (("bottom", axis.bottom, 9, "bottom"), ("top", axis.top, -9, "top"))
-                    for place, value in zip(places, values)
-                ]
-
             for name, label, color, marker in reversed(OTHERS):
                 values = [speeds(point, task + suffix, name) for point, _ in tests]
                 line(values, label=label, color=faded(color), marker=marker, markersize=5.5, linewidth=1.2, zorder=3)
             mine = [[speeds.ours(point, task + suffix, step) for point, _ in tests] for step in steps]
-            moving.append((line(mine[-1], label="ours", color=OURS, marker="o", markersize=9, linewidth=3, zorder=5), beyond(mine[-1]), mine))
+            moving.append((line(mine[-1], label="ours", color=OURS, marker="o", markersize=9, linewidth=3, zorder=5), mine))
         axes.set_title(title, loc="left", color=INK, fontweight="bold", fontsize=12)
         axes.set_ylabel(quantity, color=QUIET)
         axes.set_yticks(ticks, [f"{tick:g}" for tick in ticks])
@@ -228,11 +210,9 @@ def animate(figure, moving, stage, axis, steps, target):
     pictures, durations = [], []
 
     def picture(first, second, weight, duration):
-        for line, texts, values in moving:
+        for line, values in moving:
             now = [a ** (1 - weight) * b**weight for a, b in zip(values[first], values[second])]
             line.set_ydata(axis.held(now))
-            for (text, edge), value in zip(texts, now + now):
-                text.set_text(axis.beyond(value, edge))
         shown = second if weight > 0.5 else first
         stage.set_text(f"Version {shown + 1} of {len(steps)}: {steps[shown]['title']}")
         figure.canvas.draw()
