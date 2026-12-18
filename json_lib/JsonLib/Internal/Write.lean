@@ -437,6 +437,33 @@ theorem pushWord_toList (out : String) (u : UInt64) : (pushWord out u).toList = 
       Nat.toDigits_of_base_le (by decide) (by omega : 10 ≤ u.toNat / 10)]
     simp
 
+/-- `pushWord`, but below 1000 without a call, and from 16 digits on by `Nat.repr`, unless `u.toNat` is a large integer. -/
+def pushInteger (out : String) (u : UInt64) : String :=
+  if u < 10 then out.push (digitOf u)
+  else if u < 100 then (out.push (digitOf (u / 10))).push (digitOf (u % 10))
+  else if u < 1000 then ((out.push (digitOf (u / 100))).push (digitOf (u % 100 / 10))).push (digitOf (u % 10))
+  else if u < 1000000000000000 || 0x7FFFFFFFFFFFFFFF < u then pushWord out u
+  else out ++ u.toNat.repr
+
+theorem pushInteger_eq (out : String) (u : UInt64) : pushInteger out u = pushWord out u := by
+  unfold pushInteger
+  split
+  · next h => rw [pushWord, ite_eq_left h]
+  split
+  · next h h' => rw [pushWord, ite_eq_right h, ite_eq_left h']
+  split
+  · next h h' h'' =>
+    have h : 100 ≤ u.toNat := by simp [UInt64.lt_iff_toNat_lt] at h'; omega
+    have h'' : u.toNat < 1000 := by simpa [UInt64.lt_iff_toNat_lt] using h''
+    have e : (u / 100).toNat < 10 := by rw [toNat_div_hundred]; omega
+    rw [← String.toList_inj, pushWord_toList, String.toList_push, String.toList_push, String.toList_push, digitOf_eq e,
+      digitOf_tens, digitOf_mod, toNat_div_hundred, Nat.toDigits_of_base_le (by decide) (by omega : 10 ≤ u.toNat),
+      Nat.toDigits_of_base_le (by decide) (by omega : 10 ≤ u.toNat / 10), Nat.toDigits_of_lt_base (by omega : u.toNat / 10 / 10 < 10)]
+    simp
+  split
+  · rfl
+  · rw [← String.toList_inj, pushWord_toList, String.toList_append, Nat.toList_repr]
+
 /-- The last `f` digits of `n`. -/
 def lastDigits (n : Nat) : (f : Nat) → List Char
   | 0 => []
@@ -575,12 +602,12 @@ theorem decimalDigits_eq (n : Nat) : decimalDigits n = n.repr := by
 @[reducible] def pushDigits (out : String) (n : Nat) : String := out ++ decimalDigits n
 /-- `pushDigits` in the compiled program. -/
 @[inline] def pushDigitsFast (out : String) (n : Nat) : String :=
-  if n ≤ 0x7FFFFFFFFFFFFFFF then pushWord out n.toUInt64 else out ++ decimalDigits n
+  if n ≤ 0x7FFFFFFFFFFFFFFF then pushInteger out n.toUInt64 else out ++ decimalDigits n
 @[csimp] theorem pushDigits_fast : @pushDigits = @pushDigitsFast := by
   funext out n
   unfold pushDigitsFast
   split
-  · next h => rw [← String.toList_inj, pushWord_toList, toNat_word h, pushDigits, decimalDigits_word h,
+  · next h => rw [pushInteger_eq, ← String.toList_inj, pushWord_toList, toNat_word h, pushDigits, decimalDigits_word h,
       String.toList_append, Nat.toList_repr]
   · rfl
 
@@ -758,7 +785,7 @@ theorem pushNumber_make (out : String) (neg : Bool) (u : UInt64) : pushNumber ou
 def pushNat (out : String) (n : Nat) : String := pushNumber out (.ofNat n)
 /-- `pushNat` in the compiled program. -/
 def pushNatFast (out : String) (n : Nat) : String :=
-  if n ≤ 0x7FFFFFFFFFFFFFFF then pushWord out n.toUInt64 else pushNumber out (.ofNat n)
+  if n ≤ 0x7FFFFFFFFFFFFFFF then pushInteger out n.toUInt64 else pushNumber out (.ofNat n)
 @[csimp] theorem pushNat_fast : @pushNat = @pushNatFast := by
   funext out n
   unfold pushNat pushNatFast
@@ -766,14 +793,14 @@ def pushNatFast (out : String) (n : Nat) : String :=
   · next h =>
     have e := pushNumber_make out false n.toUInt64
     rw [toNat_word h] at e
-    rw [JsonNumber.ofNat_fast, JsonNumber.ofNatFast, e]; simp
+    rw [JsonNumber.ofNat_fast, JsonNumber.ofNatFast, e, pushInteger_eq]; simp
   · rfl
 
 def pushInt (out : String) (i : Int) : String := pushNumber out (.ofInt i)
 /-- `pushInt` in the compiled program. -/
 def pushIntFast (out : String) (i : Int) : String :=
   let n := i.natAbs
-  if n ≤ 0x7FFFFFFFFFFFFFFF then pushWord (if i < 0 then out.push '-' else out) n.toUInt64
+  if n ≤ 0x7FFFFFFFFFFFFFFF then pushInteger (if i < 0 then out.push '-' else out) n.toUInt64
   else pushNumber out (.make (decide (i < 0)) n 0)
 @[csimp] theorem pushInt_fast : @pushInt = @pushIntFast := by
   funext out i
@@ -782,7 +809,7 @@ def pushIntFast (out : String) (i : Int) : String :=
   · next h =>
     have e := pushNumber_make out (decide (i < 0)) i.natAbs.toUInt64
     rw [toNat_word h] at e
-    rw [JsonNumber.ofInt, e]
+    rw [JsonNumber.ofInt, e, pushInteger_eq]
     congr 1
     by_cases hi : i < 0
     · simp [hi, show i ≠ 0 by omega]
@@ -790,17 +817,17 @@ def pushIntFast (out : String) (i : Int) : String :=
   · rfl
 
 def pushUInt64 (out : String) (n : UInt64) : String := pushNumber out (.ofNat n.toNat)
-@[csimp] theorem pushUInt64_fast : @pushUInt64 = @pushWord := by
+@[csimp] theorem pushUInt64_fast : @pushUInt64 = @pushInteger := by
   funext out n
-  rw [pushUInt64, JsonNumber.ofNat_fast, JsonNumber.ofNatFast, pushNumber_make]; simp
+  rw [pushUInt64, JsonNumber.ofNat_fast, JsonNumber.ofNatFast, pushNumber_make, pushInteger_eq]; simp
 
 def pushInt64 (out : String) (n : Int64) : String := pushNumber out (.ofInt64 n)
 /-- `pushInt64` in the compiled program. -/
-def pushInt64Fast (out : String) (n : Int64) : String := pushWord (if n < 0 then out.push '-' else out) (magnitude n)
+def pushInt64Fast (out : String) (n : Int64) : String := pushInteger (if n < 0 then out.push '-' else out) (magnitude n)
 @[csimp] theorem pushInt64_fast : @pushInt64 = @pushInt64Fast := by
   funext out n
   simp only [pushInt64, pushInt64Fast]
-  rw [JsonNumber.ofInt64_fast, JsonNumber.ofInt64Fast, pushNumber_make]
+  rw [JsonNumber.ofInt64_fast, JsonNumber.ofInt64Fast, pushNumber_make, pushInteger_eq]
   congr 1
   by_cases h : n < 0
   · have : (magnitude n).toNat ≠ 0 := by
@@ -813,7 +840,7 @@ def pushDecimal (out : String) (neg : Bool) (c f : UInt64) : String := pushNumbe
 /-- `pushDecimal` in the compiled program. The call of `pushNumber` is for `c` with a zero at the end or above 2^63, which
 `shortestWord` does not give. -/
 def pushDecimalFast (out : String) (neg : Bool) (c f : UInt64) : String :=
-  if f = 0 then pushWord (if neg && c ≠ 0 then out.push '-' else out) c
+  if f = 0 then pushInteger (if neg && c ≠ 0 then out.push '-' else out) c
   else if c % 10 = 0 || 0x7FFFFFFFFFFFFFFF < c then pushNumber out (.make neg c.toNat (-(f.toNat : Int)))
   else
     let out := if neg then out.push '-' else out
@@ -825,7 +852,7 @@ def pushDecimalFast (out : String) (neg : Bool) (c f : UInt64) : String :=
   · next h =>
     subst h
     have : c ≠ 0 ↔ c.toNat ≠ 0 := not_congr UInt64.toNat_inj.symm
-    simp only [this]
+    simp only [this, pushInteger_eq]
     exact pushNumber_make out neg c
   split
   · rfl
