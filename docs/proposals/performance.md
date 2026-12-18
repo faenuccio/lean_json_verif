@@ -754,8 +754,10 @@ of 64 bytes). Objects are those allocated for each record:
 
 The peak of memory is the same. Types with a derived reader are compiled faster: 1.22 → 0.99 s for 100 fields, 0.38 → 0.34 s for 20.
 
-Values of the wrong kind read as integers take 1.2 to 1.6 times as long as before, 10 to 15 ns more for each (a float or `null` as `Int64`,
-a negative number as `UInt64`): the new path is tried first, and then the function from before gives the error.
+Values of the wrong kind read as integers take 16 to 22 ns more for each: the new path is tried first, and then the function from before
+gives the error. Measured on single values in a document that is already parsed, c720ff9 against this change, best of 15 runs: a float as
+`Int64` 15 → 36 ns, `null` or `true` as `Int64` 1 → 17 ns, a negative number as `UInt64` 17 → 38 ns, and a right `Int64` 29 → 10 ns. With
+the parsing of a text of one value included, the wrong ones take 1.3 to 1.4 times as long (48 to 72 → 62 to 95 ns).
 
 Not done: the integers of 8 to 32 bits still go through a `JsonNumber`.
 
@@ -807,10 +809,11 @@ Measured as for T2; "before" is with T2. The types with alternatives tried first
 | other flat arrays of numbers or strings | | 0.97 to 1.02 | |
 
 Where an object has an error, it is gone over twice: once by the new loop, which stops at the error, and once by the loop from before, which
-finds the message. That is the loss for unknown and repeated names. It is about 0.6 µs for each such object of 100 fields; before T3, a type
-with alternatives took about 11 µs for each value, right or wrong. The loss grows slowly with the number of fields: up to 2 times as long, with an
-unknown name and `json_strict` 1.70 for 32 fields, 1.85 for 100 and 1.94 for 300, with a name twice and `keepAll` 1.42 to 1.64. An unknown
-name at the start of an object with all its fields: 1.23 to 1.28.
+finds the message. That is the loss for unknown and repeated names; before T3, a type with alternatives took about 11 µs for each value,
+right or wrong. The loss grows slowly with the number of fields, up to 2 times as long. For objects with all 100 fields and one unknown name,
+with `json_strict`, measured in a document that is already parsed, a41824e against this change: 1.92 times as long with the unknown name at
+the start (574 → 1,104 ns for each object), 1.91 at the end (1,931 → 3,694 ns). With the parsing of a text of one object included: 1.30
+and 1.54.
 
 The peak of memory: records with arrays of numbers 3.8 → 3.2 B/B, a recursive type 4.2 → 3.8, strings 4.8 → 4.3, records 2.85 → 2.75, arrays of two
 numbers 9.5 → 10.4, 3 million empty arrays 9.8 → 10.3.
