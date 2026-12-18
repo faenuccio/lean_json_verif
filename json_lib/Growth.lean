@@ -6,8 +6,11 @@ import JsonLib.Interop
 
 The theorems say nothing about time. This program measures every function whose time depends on the size of its input, for inputs of size `n` and `4 * n` and fails if
 the second takes more than 10 times as long: about 4 is linear, 16 is quadratic. The usual cause of the latter is an
-array that is copied at every `push` because there is a second reference to it. Such a failure is measured again before
-it counts, so that a busy machine does not cause one.
+array that is copied at every `push` because there is a second reference to it. A failure is measured again with the same
+sizes, so that a busy moment of the machine does not count, and if it fails again, for four and sixteen times the size (unless
+the sizes of the case are fixed, or would pass its largest size): an input that no longer fits into the cache of the processor
+makes one step slower, most of all while other programs use the memory, but a quadratic time makes every step slower. Above half
+a second the cache cannot explain it, and a failure counts at once.
 
 Before that it checks that no function gives 0 for all its texts, as it does if the input is not what was meant, and
 one text in which the entries of the index do not fit into 63 bits (`JsonLib.Internal.Packed`), since the other tests
@@ -36,6 +39,8 @@ structure Case where
   size : Nat := 10000
   /-- Whether a larger size may be taken if the time is short. -/
   grows : Bool := true
+  /-- The largest size to measure again for, or 0 for none: beyond it the input is not what is meant, or leaves the cache. -/
+  largest : Nat := 0
 
 @[noinline] def delay {α : Type} (f : α → Nat) (x : α) : Unit → Nat := fun _ => f x
 
@@ -81,15 +86,16 @@ def sameHash (i : Nat) : String :=
 
 #guard sameHash 0 != sameHash 40961 && hash (sameHash 0) == hash (sameHash 40961) && hash (sameHash 0) == hash (sameHash 65535)
 
-/-- Objects with repeated names, and with names chosen to have the same hash value. The smaller number is for long names. -/
-def objects : List (String × Nat × (Nat → String)) :=
+/-- Objects with repeated names, and with names chosen to have the same hash value: the size to begin with, smaller for long
+names, and the largest size (`sameHash` has 65536 names). -/
+def objects : List (String × Nat × Nat × (Nat → String)) :=
   let object (names : List String) : String := "{" ++ ",".intercalate (names.map fun s => s!"\"{s}\":1") ++ "}"
-  [("names twice", 10000, fun n => object ((List.range n ++ List.range n).map toString)),
-   ("each name twice in a row", 10000, fun n => object ((List.range (2 * n)).map fun i => toString (i / 2))),
-   ("same hash", 1000, fun n => object ((List.range n).map sameHash)),
-   ("same hash, first again", 1000, fun n => object ((List.range n ++ [0]).map sameHash)),
-   ("same hash, names twice", 1000, fun n => object ((List.range n ++ List.range n).map sameHash)),
-   ("names twice, then two with the same hash", 10000, fun n =>
+  [("names twice", 10000, 0, fun n => object ((List.range n ++ List.range n).map toString)),
+   ("each name twice in a row", 10000, 0, fun n => object ((List.range (2 * n)).map fun i => toString (i / 2))),
+   ("same hash", 1000, 65536, fun n => object ((List.range n).map sameHash)),
+   ("same hash, first again", 1000, 65535, fun n => object ((List.range n ++ [0]).map sameHash)),
+   ("same hash, names twice", 1000, 65536, fun n => object ((List.range n ++ List.range n).map sameHash)),
+   ("names twice, then two with the same hash", 10000, 0, fun n =>
      object ((List.range n ++ List.range n).map toString ++ [sameHash 0, sameHash 1]))]
 
 /-- How a text is spoiled, always at its end: all of it has been read when the error is found. -/
@@ -162,8 +168,9 @@ def direct : List Case := guesses.flatMap fun (t, text) =>
   faults.map fun (f, spoil) => case s!"Json.parse: {t}, {f}" (fun n => spoil (text n)) (treeSize {})
 
 /-- Trees of objects with repeated names. (Names that occur once, and one that occurs again at the end, are among the texts.) -/
-def repeated : List Case := objects.flatMap fun (t, size, text) =>
-  optionSets.map fun (o, options) => { case s!"Json.parse, {o}: {t}" (fun n => (text n).toUTF8) (treeSize options) with size }
+def repeated : List Case := objects.flatMap fun (t, size, largest, text) =>
+  optionSets.map fun (o, options) =>
+    { case s!"Json.parse, {o}: {t}" (fun n => (text n).toUTF8) (treeSize options) with size, largest }
 
 def runIO (act : IO Nat) : Nat := match unsafe unsafeEIO act with
   | .ok n => n | .error _ => 0
@@ -222,7 +229,8 @@ def documents : List Case := texts.flatMap fun (t, text) =>
    node "members?" fun d => size (·.size) d.root.members?,
    node "allMembers?" fun d => size (·.size) d.root.allMembers?,
    node "get?" fun d => size (fun m => m.elim 0 (·.start)) (d.root.get? "0"),
-   node "at?" fun d => size (fun m => m.elim 0 (·.start)) (d.root.at? (d.packed.size / 2)),
+   -- 34 times as long from 640000 to 2560000 objects: the index leaves the cache, and `at?` goes from entry to entry.
+   { node "at?" fun d => size (fun m => m.elim 0 (·.start)) (d.root.at? (d.packed.size / 2)) with largest := 640000 },
    node "str?" fun d => size String.utf8ByteSize d.root.str?,
    node "units?" fun d => size Array.size d.root.units?,
    node "source" fun d => d.root.source.size,
@@ -566,6 +574,10 @@ def time (f : Unit → Nat) (sum : IO.Ref Nat) : IO Nat := do
     if 1000000 < t then break
   return best
 
+/-- The times for `n` and `4 * n`. -/
+def pair (c : Case) (n : Nat) (sum : IO.Ref Nat) : IO (Nat × Nat × Nat) := do
+  return (n, ← time (← c.prepare n) sum, ← time (← c.prepare (4 * n)) sum)
+
 /-- The times for `n` and `4 * n`, where `n` is large enough to measure. -/
 partial def measure (c : Case) (n : Nat) (sum : IO.Ref Nat) : IO (Nat × Nat × Nat) := do
   let t ← time (← c.prepare n) sum
@@ -725,7 +737,7 @@ def treesHold (_ : Unit) : Bool :=
     | .ok j, .ok j' => j == j' && j.write == j'.write
     | .error e, .error e' => toString e == toString e'
     | _, _ => false
-  let all := texts ++ guesses ++ objects.map fun (t, _, text) => (t, text)
+  let all := texts ++ guesses ++ objects.map fun (t, _, _, text) => (t, text)
   all.all fun (_, text) => [5, 30].all fun n =>
     ((text n).toUTF8 :: ("\uFEFF" ++ text n).toUTF8 :: faults.map (·.2 (text n))).all fun a =>
       options.all fun o => same (Json.parseBytes a o) (treeOfIndex a o)
@@ -887,10 +899,19 @@ def measureAll (args : List String) : IO UInt32 := do
     let (n, t, t') ← measure c c.size sum
     if args.contains "-v" then IO.println s!"{c.name}: {n}: {t} µs, {4 * n}: {t'} µs"
     if tooSlow t t' then
-      let (n, t, t') ← measure c c.size sum
-      if tooSlow t t' then
+      let mut tries := [(n, t, t')]
+      if t' ≤ 500000 then
+        let again ← pair c n sum
+        tries := tries ++ [again]
+        if tooSlow again.2.1 again.2.2 && c.grows && (c.largest = 0 || 16 * n ≤ c.largest) then
+          tries := tries ++ [← pair c (4 * n) sum]
+      let (_, u, u') := tries.getLast!
+      let times := "; ".intercalate (tries.map fun (m, u, u') => s!"{u} µs for {m}, {u'} µs for {4 * m}")
+      if tooSlow u u' then
         failed := failed + 1
-        IO.eprintln s!"not linear: {c.name}: {t} µs for {n}, {t'} µs for {4 * n}"
+        IO.eprintln s!"not linear: {c.name}: {times}"
+      else if args.contains "-v" then
+        IO.println s!"again: {c.name}: {times}"
   IO.println s!"{cases.length} measurements, {failed} not linear ({(← sum.get) % 10})"
   let large ← memoryFailures (args.contains "-v")
   for f in large do IO.eprintln s!"memory {f}"
@@ -898,7 +919,7 @@ def measureAll (args : List String) : IO UInt32 := do
   return if failed = 0 && large.isEmpty then 0 else 3
 
 /-- The measurements run in a process of their own that may use 5 GiB of memory, so that a mistake does not take all of the machine's:
-3 GiB are reserved for stacks at the start, and 0.3 GB are needed. -/
+3 GiB are reserved for stacks at the start, and 0.5 GB are needed, 0.95 GB if every case is measured again. -/
 def main (args : List String) : IO UInt32 := do
   if let ["memory", path, index] := args then
     IO.println (← Growth.memoryOne path (index == "true"))
