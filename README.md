@@ -140,6 +140,10 @@ print a number that is not JSON and that the parser rejects, for instance on the
 Explanations of the design, findings about `Lean.Data.Json`, and proposals are in [`docs/`](docs/README.md). What is open is
 in [`TODO.md`](TODO.md).
 
+## Credits
+
+Ideas, methods, data and tools taken from elsewhere, and where they are used, are listed in [`CREDITS.md`](CREDITS.md).
+
 ## Licence
 
 This repository is released under the Apache License 2.0; see [`LICENSE`](LICENSE). The notation

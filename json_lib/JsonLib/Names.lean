@@ -40,6 +40,8 @@ termination_by ks.size - i
 /-- A hash value that is a small number at run time. -/
 @[inline] def hashOf (k : String) : Nat := (hash k >>> 1).toNat
 
+-- Not a hash table: names can be chosen that make it quadratic, a known weakness of such hash functions (Aumasson, Bernstein
+-- and Boßlet, https://www.aumasson.jp/siphash/siphashdos_appsec12_slides.pdf). See CREDITS.md.
 /-- All pairs for few names. For many, a search tree of hash values, and if two of these are equal one of the
 names themselves. No choice of names makes this quadratic. -/
 def distinctKeys (ks : @& Array String) : Bool :=

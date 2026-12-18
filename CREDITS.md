@@ -1,0 +1,116 @@
+# Credits
+
+What this repository took from elsewhere: ideas and methods, data and test files, tools and specifications. Each entry says what was
+taken and where it is used. Unless an entry says otherwise, what was taken is an idea, and the code was written for this repository. Libraries that we only
+measure against are listed at the end.
+
+## Ideas and methods
+
+* **Eisel and Lemire**, fast reading of floats: D. Lemire, "Number Parsing at a Gigabyte per Second",
+  [arXiv:2101.11408](https://arxiv.org/abs/2101.11408). The coefficient is multiplied by the first binary digits of the power of ten,
+  from a table, and the upper half of the product decides in most cases. We use powers of 64 bits in place of 128, and fall back
+  on the exact way where they do not decide. `wordFloat` in `json_lib/JsonLib/Number.lean`; step P1 of
+  [`docs/proposals/performance.md`](docs/proposals/performance.md).
+* **zmij**, shortest digits of a float: [github.com/vitaut/zmij](https://github.com/vitaut/zmij). That the multiple of ten is
+  tried first, before the nearest unit. No text or code comes from there. `Internal.shortestWord` in
+  `json_lib/JsonLib/OfFloat.lean`; step F2. The rest of its method, for all other floats, was tried without proof and is left for later.
+* **simdjson**, [github.com/simdjson/simdjson](https://github.com/simdjson/simdjson), and G. Langdale and D. Lemire, "Parsing
+  Gigabytes of JSON per Second", [arXiv:1902.08318](https://arxiv.org/abs/1902.08318):
+  * bit masks: a mark for each of 16 bytes, collected in one number, and the first mark found from its lowest bit. `marks` and
+    `lowestBit` in `json_lib/JsonLib/Internal/Marks.lean`, used in `Internal/Scan.lean` and `Internal/Index.lean`; steps S4 and S5.
+    The two stages of simdjson were not taken;
+  * the [tape](https://github.com/simdjson/simdjson/blob/master/doc/tape.md): one array for the whole text, in which an array or
+    object says how far it goes, so that it can be skipped. The index of a document, `json_lib/JsonLib/Internal/Packed.lean`;
+    [`docs/proposals/library-design.md`](docs/proposals/library-design.md) §2.1;
+  * [On-Demand](https://github.com/simdjson/simdjson/blob/master/doc/ondemand_design.md): values are decoded only when they are asked
+    for. `Doc` in `json_lib/JsonLib/Doc.lean`; library-design.md §2.1;
+  * its way of measuring, as a model for the benchmark suite in `bench/`; [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md).
+* **serde and serde_json**, [serde.rs](https://serde.rs):
+  * typed data read without a tree ([`Deserialize`](https://serde.rs/impl-deserialize.html)). `FromJson` and the derived readers,
+    `json_lib/JsonLib/FromJson.lean` and `Deriving.lean`; library-design.md §2.1;
+  * an unknown field is ignored by default ([container attributes](https://serde.rs/container-attrs.html)).
+    `json_lib/JsonLib/Deriving.lean`; library-design.md §8;
+  * [`RawValue`](https://docs.rs/serde_json/latest/serde_json/value/struct.RawValue.html), checked text kept as text.
+    `Doc.Node.source` in `json_lib/JsonLib/Doc.lean`;
+  * [serde-rs/json-benchmark](https://github.com/serde-rs/json-benchmark): untyped trees and typed data measured apart, for reading
+    and for writing. The tasks of `bench/`; next-stage.md.
+* **Dafny's `Std.JSON`**,
+  [JSON.md](https://github.com/dafny-lang/dafny/blob/master/Source/DafnyStandardLibraries/src/Std/JSON/JSON.md): a verified reader
+  whose results are proved against the text itself (library-design.md §2.1), and numbers as a signed coefficient with an unbounded
+  exponent of ten ([Values.dfy](https://github.com/dafny-lang/dafny/blob/master/Source/DafnyStandardLibraries/src/Std/JSON/Values.dfy)).
+  `JsonNumber` in `json_lib/JsonLib/Number.lean`; [`docs/proposals/arbitrary-exponents.md`](docs/proposals/arbitrary-exponents.md).
+* **Haskell's `scientific`**, [Data.Scientific](https://hackage.haskell.org/package/scientific/docs/Data-Scientific.html): no power of
+  ten is computed from an exponent outside a conversion with a bound. `json_lib/JsonLib/Number.lean`; arbitrary-exponents.md.
+* **Aumasson, Bernstein and Boßlet**, "Hash-flooding DoS reloaded"
+  ([slides](https://www.aumasson.jp/siphash/siphashdos_appsec12_slides.pdf)): hash tables of this kind can be made slow with chosen
+  keys (DoS: denial of service). So the names of an object are compared in pairs up to 16, and above that through a search tree of
+  hash values. `json_lib/JsonLib/Names.lean`; library-design.md §5 and step N1.
+* **con-leche**, [github.com/leanprover/con-leche](https://github.com/leanprover/con-leche): named in the plan for trial 2
+  (performance.md, Order) for reading its one format in a single pass, without an index. Trial 2 left that part out; trees are read in
+  one pass since step E1, `json_lib/JsonLib/Internal/Direct.lean`.
+* **Lean core**, [github.com/leanprover/lean4](https://github.com/leanprover/lean4), under the Apache License 2.0 as this repository:
+  * the notation `json%` follows that of `Lean.Json`, `json_lib/JsonLib/Literals.lean`;
+  * the form of derived data: constructors, a question mark at the end of a field, so that data written by core's `deriving` can be
+    read. `json_lib/JsonLib/Deriving.lean` and `DerivingToJson.lean`, which use core's helpers for deriving handlers
+    (`Lean.Elab.Deriving`);
+  * `UInt64` and `USize` also read from strings, as core and the JSON form of Protocol Buffers do. `json_lib/README.md`;
+  * `Float.ofScientific` is the definition of `JsonNumber.toFloat`.
+  The earlier library in these directories, up to commit `2bf5f23`, derived its parser and printer from Lean core and kept the
+  copyright notices of their authors.
+* **Counting bits in parallel**, a well-known method, described as "Counting bits set, in parallel" in Sean Eron Anderson's
+  [Bit Twiddling Hacks](https://graphics.stanford.edu/~seander/bithacks.html). `lowestBit` in `json_lib/JsonLib/Internal/Marks.lean`.
+* **yyjson_benchmark**, [github.com/ibireme/yyjson_benchmark](https://github.com/ibireme/yyjson_benchmark): its description of what
+  each file stresses, for the points of `bench/`; next-stage.md.
+
+## Data and test files
+
+* **JSONTestSuite** of Nicolas Seriot, [github.com/nst/JSONTestSuite](https://github.com/nst/JSONTestSuite), MIT (Massachusetts
+  Institute of Technology) licence. Its directory `test_parsing/` is copied to `json_spec/JsonSpec/Tests/corpus/`, with its licence
+  (`LICENSE`) and the commit (`SOURCE.txt`). The theorems of `json_spec/JsonSpec/Tests/` are generated from it, and the fuzzer in
+  `json_lib_fuzz/` reads it.
+* **"Parsing JSON is a Minefield"** of Nicolas Seriot, [seriot.ch/security/parsing_json.html](https://seriot.ch/security/parsing_json.html):
+  the categories of the fixed texts of the fuzzer, `json_lib_fuzz/jsonfuzz/cases.py`.
+* **nativejson-benchmark**, [github.com/miloyip/nativejson-benchmark](https://github.com/miloyip/nativejson-benchmark): the files
+  `canada`, `citm_catalog` and `twitter`.
+* **yyjson_benchmark**: the files `gsoc-2018`, `poet`, `lottie`, `twitterescaped` and `github_events`.
+
+  The benchmark files are downloaded by `bench/` at a fixed commit, with checksums (`bench/sources.toml`), and are not kept in this
+  repository: the two repositories are under the MIT licence, but the files come from third parties and carry no licence of their own.
+* **RFC 8259**, §13: its examples are test files (`tests/corpus/valid_rfc13_*.json`) and examples in
+  `json_spec/JsonSpec/Tests/Values.lean`. Its grammar is quoted rule by rule in `json_spec/JsonSpec/Spec/Rfc8259.lean`.
+  Copyright (c) 2017 IETF Trust and the persons identified as the document authors.
+
+## Specifications
+
+* **RFC 8259** (Request for Comments 8259), the standard for JSON (JavaScript Object Notation),
+  [rfc-editor.org/rfc/rfc8259](https://www.rfc-editor.org/rfc/rfc8259), and its [errata](https://www.rfc-editor.org/errata/rfc8259).
+  What `json_spec/` formalises.
+* **RFC 5234**, ABNF (Augmented Backus-Naur Form), the notation of the grammar. `json_spec/JsonSpec/Spec/Rfc8259.lean`;
+  [`docs/documentation/grammar.md`](docs/documentation/grammar.md).
+* **RFC 3629**, UTF-8 (the 8-bit Unicode Transformation Format), its table of valid bytes (§4). `json_spec/JsonSpec/Spec/`, and the
+  checks of `json_lib/JsonLib/Internal/Machine.lean` and `Internal/Index.lean`.
+* **RFC 2781**, UTF-16 and its surrogate pairs. `json_spec/JsonSpec/Spec/Utf16.lean`.
+* **RFC 8785**, JCS (JSON Canonicalization Scheme), with `Number::toString` of ECMAScript for numbers. `json_lib/JsonLib/Canonical.lean`.
+* **IEEE 754**, binary floating-point numbers, through Lean's `Float`. `json_lib/JsonLib/Number.lean` and `OfFloat.lean`.
+* **RFC 6901**, JSON Pointer, for the places of strings in the protocol of the benchmark drivers, `bench/drivers/README.md`.
+* **JSON Lines**, one document in each line. `json_lib/JsonLib/Lines.lean`.
+
+## Tools
+
+* **Lean 4** and **Lake**, [lean-lang.org](https://lean-lang.org), with `lake comparator`, which checks that the challenge files are
+  proved, and `leanchecker`.
+* **bubblewrap**, the sandbox of `lake comparator`.
+* **Hypothesis** and **pytest**, for the fuzzer in `json_lib_fuzz/`.
+* **uv**, [docs.astral.sh/uv](https://docs.astral.sh/uv/), and **matplotlib** and **Pillow**, for `bench/` and its charts.
+* **Python's** `float` and `repr`, against which reading and writing floats were compared while the library was designed.
+
+## Compared with
+
+The benchmarks of `bench/` measure our library beside these. Nothing of them is in this repository; `bench/` downloads them at a fixed
+commit (`bench/sources.toml`, `bench/drivers/rust/Cargo.lock`) and builds them with drivers of our own.
+
+* [simdjson](https://github.com/simdjson/simdjson), [yyjson](https://github.com/ibireme/yyjson),
+  [RapidJSON](https://github.com/Tencent/rapidjson) and [nlohmann/json](https://github.com/nlohmann/json), in C and C++;
+* [serde_json](https://github.com/serde-rs/json), in Rust;
+* Python's [`json`](https://docs.python.org/3/library/json.html);
+* Lean core's `Lean.Json`, and the earlier library of this repository.

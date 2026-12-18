@@ -622,6 +622,7 @@ where
       else if b = 0x5D ∨ b = 0x7D then if depth ≤ 1 then i + 1 else close (i + 1) (depth - 1) fuel
       else close (i + 1) depth fuel
 
+-- As `RawValue` of serde_json (https://docs.rs/serde_json/latest/serde_json/value/struct.RawValue.html); see CREDITS.md.
 /-- The bytes of the value as they are written. -/
 def source (n : d.Node) : ByteArray := d.bytes.extract n.start n.stop
 
