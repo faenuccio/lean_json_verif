@@ -6,8 +6,9 @@ import JsonLib.Interop
 
 The theorems say nothing about time. This program measures every function whose time depends on the size of its input, for inputs of size `n` and `4 * n` and fails if
 the second takes more than 10 times as long: about 4 is linear, 16 is quadratic. The usual cause of the latter is an
-array that is copied at every `push` because there is a second reference to it. Such a failure is measured again before
-it counts, so that a busy machine does not cause one.
+array that is copied at every `push` because there is a second reference to it. Such a failure is measured twice more, from
+four times the size, and counts only if both fail too: an input that no longer fits into the cache of the processor makes one step slower,
+most of all while other programs use the memory, but a quadratic time makes every step slower.
 
 Before that it checks that no function gives 0 for all its texts, as it does if the input is not what was meant, and
 one text in which the entries of the index do not fit into 63 bits (`JsonLib.Internal.Packed`), since the other tests
@@ -887,10 +888,13 @@ def measureAll (args : List String) : IO UInt32 := do
     let (n, t, t') ← measure c c.size sum
     if args.contains "-v" then IO.println s!"{c.name}: {n}: {t} µs, {4 * n}: {t'} µs"
     if tooSlow t t' then
-      let (n, t, t') ← measure c c.size sum
-      if tooSlow t t' then
+      let (n₁, t₁, t₁') ← measure c (4 * n) sum
+      let (_, t₂, t₂') ← measure c (4 * n) sum
+      if tooSlow t₁ t₁' && tooSlow t₂ t₂' then
         failed := failed + 1
-        IO.eprintln s!"not linear: {c.name}: {t} µs for {n}, {t'} µs for {4 * n}"
+        IO.eprintln s!"not linear: {c.name}: {t} µs for {n}, {t'} µs for {4 * n}; {t₁} and {t₂} µs for {n₁}, {t₁'} and {t₂'} µs for {4 * n₁}"
+      else if args.contains "-v" then
+        IO.println s!"again: {c.name}: {t₁} µs for {n₁}, {t₁'} µs for {4 * n₁}"
   IO.println s!"{cases.length} measurements, {failed} not linear ({(← sum.get) % 10})"
   let large ← memoryFailures (args.contains "-v")
   for f in large do IO.eprintln s!"memory {f}"
