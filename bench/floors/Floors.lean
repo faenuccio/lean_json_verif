@@ -61,7 +61,7 @@ structure Prep where
 partial def prep (p : Prep) : Json → Prep
   | .null => { p with ts := p.ts.push .null }
   | .bool b => { p with ts := p.ts.push (.bool b) }
-  | .num n => { p with ts := p.ts.push (.num n) }
+  | .number neg c x h => { p with ts := p.ts.push (.num ⟨neg, c, x, h⟩) }
   | .str s =>
     let i := p.buf.size
     let buf := p.buf ++ s.toUTF8
@@ -87,7 +87,7 @@ partial def build (ts : @& Array Tok) (buf : @& ByteArray) (t : Nat) : Json :=
   match ts[t]! with
   | .null => .null
   | .bool b => if b then .bool true else .bool false
-  | .num n => .num ⟨n.neg, n.coeff, n.exp, n.reduced⟩
+  | .num n => .number n.neg n.coeff n.exp n.reduced
   | .str i j => .str (Internal.slice buf i.toUSize j.toUSize)
   | .arr n _ => .arr (elems ts buf (t + 1) n (.emptyWithCapacity n))
   | .obj ns _ => .obj ns (elems ts buf (t + 1) ns.keys.size (.emptyWithCapacity ns.keys.size))

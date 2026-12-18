@@ -93,21 +93,22 @@ builds them and measures again.
 
 No floor includes turning digits into numbers or numbers into digits, or decoding escapes; for `canada` that work is most of the gap.
 
-Library at 0236a42 (numbers are not yet flat in the tree, #74), one fast core, lower quartile of 15 samples; a second run differed by
-at most 7 %. Library ÷ floor:
+Library at d82a0b2 (with flat numbers, #74, and strings checked once, #77), one fast core, lower quartile of 15 samples. Against a first
+run at 0236a42, the columns without trees moved by at most 6 %; trees took 4 to 10 % less, and their floor up to 24 % less (`canada`),
+since a flat number is one object fewer for the floor too. Library ÷ floor:
 
 | | tree | tree + scan | index | typed | typed + index | write | typed write |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| twitter | 2.57 | 2.12 | 3.91 | | | 1.60 | |
-| citm_catalog | 2.29 | 1.66 | 2.75 | | | 1.33 | |
-| canada | 2.17 | 1.86 | 3.49 | 5.77 | 4.15 | 3.37 | 3.49 |
-| records | 1.68 | 1.49 | 4.41 | 3.44 | 2.84 | 1.27 | 0.87 |
-| github_events | 2.61 | 2.17 | 2.88 | | | 2.16 | |
-| size_10MB | 1.60 | 1.44 | 4.24 | | | 1.21 | |
-| texts_short | 1.18 | 1.09 | 3.70 | | | 1.85 | |
-| orders | 2.01 | 1.81 | 4.17 | 3.35 | 2.84 | 1.29 | 1.00 |
-| products | 2.07 | 1.83 | 3.64 | 3.96 | 3.21 | 1.59 | 1.41 |
-| events | 1.91 | 1.70 | 3.76 | 3.40 | 2.79 | 1.49 | 1.12 |
+| twitter | 2.42 | 1.99 | 3.90 | | | 1.60 | |
+| citm_catalog | 2.48 | 1.74 | 2.76 | | | 1.35 | |
+| canada | 2.59 | 2.12 | 3.46 | 5.77 | 4.15 | 3.30 | 3.50 |
+| records | 1.64 | 1.46 | 4.40 | 3.44 | 2.84 | 1.27 | 0.87 |
+| github_events | 2.45 | 2.03 | 2.87 | | | 2.16 | |
+| size_10MB | 1.57 | 1.41 | 4.40 | | | 1.21 | |
+| texts_short | 1.10 | 1.02 | 3.78 | | | 1.96 | |
+| orders | 1.88 | 1.69 | 4.13 | 3.35 | 2.83 | 1.34 | 1.01 |
+| products | 2.03 | 1.78 | 3.52 | 3.91 | 3.17 | 1.65 | 1.38 |
+| events | 1.80 | 1.59 | 3.77 | 3.46 | 2.84 | 1.54 | 1.17 |
 
 What it says:
 
@@ -117,10 +118,11 @@ What it says:
   each name go.
 * *The index* is 2.8 to 4.4 times one pass that only marks bytes. The floor checks nothing, so part of this cannot go; what is left
   can only be had with a different design of the index (in two stages, as in simdjson), not by small steps.
-* *Trees* are 1.1 to 2.2 times "tree + scan". Texts of strings (`texts_short`, 1.09) and `size_10MB` (1.44) are near their floor:
-  there copying the strings is the cost, and it cannot go.
-* *Writing* is at or below the floor of its pieces for typed data (0.87 to 1.12, except products 1.41) and 1.2 to 1.6 for trees; only
-  `canada` (3.4) is far, from writing floats ([F3](#f3-two-digits-for-each-division)). A faster writer would need fewer pieces, not
+* *Trees* are 1.0 to 2.1 times "tree + scan". Texts of strings (`texts_short`, 1.02) and `size_10MB` (1.41) are at or near their
+  floor: there copying the strings is the cost, and it cannot go. The most is left in `canada` (2.12, numbers read from digits) and
+  `github_events` and `twitter` (about 2.0).
+* *Writing* is at or below the floor of its pieces for typed data (0.87 to 1.17, except products 1.38) and 1.2 to 2.0 for trees; only
+  `canada` (3.3) is far, from writing floats ([F3](#f3-two-digits-for-each-division)). A faster writer would need fewer pieces, not
   faster ones.
 
 ## Done
