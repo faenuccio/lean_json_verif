@@ -906,6 +906,13 @@ Tried and left out:
 * Reading straight from the text without an index: nothing for one large text, 20 % for many small ones. It has to give up at names
   with escapes and at unknown ones, and would be a second reader to prove.
 * Comparing names four bytes at a time: 1 to 4 % slower.
+* Comparing names eight bytes at a time, against a table that a derived reader makes once (9c7d013 against the same with this): records 0.97,
+  nested 0.97, 24 fields 0.91, 100 fields shuffled 0.86, names of 16 bytes 0.82, of 40 bytes or with a long common beginning 0.58; many small
+  objects 1.02 (1.13 for the reading alone). Below the 10 % asked for typed records, with bounds to prove for each load.
+* The fields as arguments of a loop that a derived reader would have for each type, with the names as constant words chosen by their length:
+  records 0.91, nested 0.87, optional fields 0.82, fields in no order 0.78, 100 fields shuffled 0.15, many small objects 0.77; but repeated names
+  1.16, names of 40 bytes 1.36, and the measuring program takes 45 % longer to compile, with 33 % more C. A proof would be needed for the
+  code made for each type.
 * Room in an array for exactly the elements that it has, by counting them first: up to 13 % slower for arrays of numbers. Room as guessed from
   the first element without a limit: with arrays in arrays the memory could grow with the square of the text.
 
