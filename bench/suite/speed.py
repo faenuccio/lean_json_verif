@@ -2,7 +2,9 @@
 # requires-python = ">=3.11"
 # dependencies = ["matplotlib==3.10.8", "pillow==12.0.0"]
 # ///
-"""The speed of our library beside four others, in one picture (`speed.png`), and how it changed from step to step of steps.toml (`speed.gif`).
+"""The speed of our library beside four others, in one picture, and how it changed from step to step of steps.toml, in an animation. Two charts:
+`speed.png` and `speed.gif` show the relative speed on a logarithmic scale, which is fair to every test; `time.png` and `time.gif` show the
+relative time on a linear scale, which shows how much time the steps saved.
 Run by `bench.py speed`, or
 
     uv run suite/speed.py RUN...
@@ -48,8 +50,12 @@ GROUPS = {
     "size": "documents_100k size_1KB size_100KB size_10MB",
     "real files": "twitter twitterescaped citm_catalog canada gsoc-2018 poet lottie github_events",
 }
-LOW, HIGH = 0.025, 14  # of the axis
-HOLD, MOVE, MOVES = 1200, 80, 7  # milliseconds for each step, and for each of the pictures between two
+# For each chart: file name, title, label of the axis, scale, range, ticks, whether time (1 / speed) is shown, and the scale in the note.
+CHARTS = [
+    ("speed", "Speed in each test, higher is faster", "relative speed", "log", (0.07, 4), [0.1, 0.2, 0.5, 1, 2, 4], False, "Logarithmic"),
+    ("time", "Time in each test, lower is faster", "relative time", "linear", (0, 12), [0, 1, 2, 4, 6, 8, 10, 12], True, "Linear"),
+]
+LENGTH, ENDS, MOVES = 15000, 1500, 4  # milliseconds of the whole animation and of its first and last pictures; pictures between two steps
 plt.rcParams |= {"font.family": "sans-serif", "font.size": 10}
 
 
@@ -127,33 +133,47 @@ def layout(speeds, steps):
     return result
 
 
-def note(environments):
+def note(environments, scale):
     """What the reader has to know about the measurement."""
     days = sorted({environment["started"][:10] for environment in environments})
     kinds = sorted({environment["plan"]["kind"] for environment in environments})
     processes = sorted({rounds for environment in environments for rounds in environment.get("rounds_per_result", [environment["plan"]["rounds"]])})
     return (
         f"{' and '.join(kinds).capitalize()} measurement of {' to '.join(dict.fromkeys((days[0], days[-1])))}, one core, median of {' or '.join(map(str, processes))} processes. "
-        "Logarithmic scale. Lines only guide the eye. Points at the lower edge are below the scale, with their value."
+        f"{scale} scale. Lines only guide the eye. Points at an edge are beyond the scale; ours have their value beside them."
     )
 
 
-def held(values):
-    """Values below the axis are drawn at its edge, `value_below` says what they are."""
-    return [max(value, LOW * 1.15) for value in values]
+class Axis:
+    """What is drawn of a relative speed: itself or the time, and at an edge if beyond the range; `beyond` says what it is."""
+
+    def __init__(self, chart):
+        _, _, _, self.scale, (self.low, self.high), _, self.time, _ = chart
+        log = self.scale == "log"
+        self.bottom, self.top = (self.low * 1.12, self.high / 1.06) if log else (self.low, self.high * 0.985)
+
+    def value(self, speed):
+        return 1 / speed if self.time else speed
+
+    def held(self, speeds):
+        return [min(max(self.value(speed), self.bottom), self.top) for speed in speeds]
+
+    def beyond(self, speed, edge):
+        value = self.value(speed)
+        if (edge == "bottom" and value < self.low) or (edge == "top" and value > self.high):
+            return f"{value:.2g}" if value < 1 else f"{value:.0f}"
+        return ""
 
 
-def value_below(value):
-    return f"{value:.1g}" if value < LOW else ""
-
-
-def draw(speeds, steps, groups):
+def draw(speeds, steps, groups, chart):
     """The picture at the last step; also the lines of ours with the texts beside them and their values, and the text that names the step."""
+    _, heading, quantity, scale, (low, high), ticks, _, words = chart
+    axis = Axis(chart)
     figure, both = plt.subplots(2, 1, figsize=(15, 10), sharex=True, sharey=True, facecolor=SURFACE)
     moving = []
     for axes, (task, title) in zip(both, TASKS.items()):
-        axes.set_yscale("log")
-        axes.set_ylim(LOW, HIGH)
+        axes.set_yscale(scale)
+        axes.set_ylim(low, high)
         axes.set_axisbelow(True)
         axes.grid(axis="y", color=GRID, linewidth=0.8)
         for _, _, tests in groups[:-1]:
@@ -162,21 +182,24 @@ def draw(speeds, steps, groups):
             places = [place for _, place in tests]
 
             def line(values, **style):
-                return axes.plot(places, held(values), markeredgecolor=SURFACE, markeredgewidth=1, **style)[0]
+                return axes.plot(places, axis.held(values), markeredgecolor=SURFACE, markeredgewidth=1, **style)[0]
 
-            def below(values):
-                style = {"xytext": (8, 2), "textcoords": "offset points", "color": QUIET, "fontsize": 9}
-                return [axes.annotate(value_below(value), (place, LOW * 1.15), **style) for place, value in zip(places, values)]
+            def beyond(values):
+                style = {"textcoords": "offset points", "color": OURS, "fontsize": 9, "ha": "center", "fontweight": "bold"}
+                return [
+                    (axes.annotate(axis.beyond(value, edge), (place, at), xytext=(0, shift), va=align, **style), edge)
+                    for edge, at, shift, align in (("bottom", axis.bottom, 9, "bottom"), ("top", axis.top, -9, "top"))
+                    for place, value in zip(places, values)
+                ]
 
             for name, label, color, marker in reversed(OTHERS):
                 values = [speeds(point, task + suffix, name) for point, _ in tests]
-                below(values)
                 line(values, label=label, color=faded(color), marker=marker, markersize=5.5, linewidth=1.2, zorder=3)
             mine = [[speeds.ours(point, task + suffix, step) for point, _ in tests] for step in steps]
-            moving.append((line(mine[-1], label="ours", color=OURS, marker="o", markersize=9, linewidth=3, zorder=5), below(mine[-1]), mine))
+            moving.append((line(mine[-1], label="ours", color=OURS, marker="o", markersize=9, linewidth=3, zorder=5), beyond(mine[-1]), mine))
         axes.set_title(title, loc="left", color=INK, fontweight="bold", fontsize=12)
-        axes.set_ylabel("relative speed", color=QUIET)
-        axes.set_yticks([0.1, 0.5, 1, 2, 10], ["0.1", "0.5", "1", "2", "10"])
+        axes.set_ylabel(quantity, color=QUIET)
+        axes.set_yticks(ticks, [f"{tick:g}" for tick in ticks])
         axes.minorticks_off()
         axes.tick_params(colors=QUIET, length=0, which="both")
         for side in ("top", "right", "left"):
@@ -191,24 +214,25 @@ def draw(speeds, steps, groups):
     handles = {label: handle for handle, label in zip(*both[0].get_legend_handles_labels())}
     names = ["ours"] + [label for _, label, _, _ in OTHERS]
     figure.legend([handles[name] for name in names], names, loc="upper right", ncol=5, frameon=False, bbox_to_anchor=(0.985, 0.955), fontsize=10.5)
-    figure.text(0.055, 0.965, "Speed in each test, higher is faster", fontsize=16, fontweight="bold", color=INK)
+    figure.text(0.055, 0.965, heading, fontsize=16, fontweight="bold", color=INK)
     stage = figure.text(0.055, 0.933, f"Ours, after: {steps[-1]['title']}", color=OURS, fontsize=12, fontweight="bold")
-    figure.text(0.055, 0.012, note(speeds.environments), color=QUIET, fontsize=9)
+    figure.text(0.055, 0.012, note(speeds.environments, words), color=QUIET, fontsize=9)
     figure.subplots_adjust(left=0.055, right=0.985, top=0.86, bottom=0.17, hspace=0.15)
-    return figure, moving, stage
+    return figure, moving, stage, axis
 
 
-def animate(figure, moving, stage, steps, target):
-    """One picture for each step, shown for a while, and a few between. All have the same colours, so that only what changes is stored."""
+def animate(figure, moving, stage, axis, steps, target):
+    """One picture for each step, shown for a while, and a few between, in `LENGTH` milliseconds whatever the number of steps. All have the
+    same colours, so that only what changes is stored."""
     figure.set_dpi(75)
     pictures, durations = [], []
 
     def picture(first, second, weight, duration):
         for line, texts, values in moving:
             now = [a ** (1 - weight) * b**weight for a, b in zip(values[first], values[second])]
-            line.set_ydata(held(now))
-            for text, value in zip(texts, now):
-                text.set_text(value_below(value))
+            line.set_ydata(axis.held(now))
+            for (text, edge), value in zip(texts, now + now):
+                text.set_text(axis.beyond(value, edge))
         shown = second if weight > 0.5 else first
         stage.set_text(f"Version {shown + 1} of {len(steps)}: {steps[shown]['title']}")
         figure.canvas.draw()
@@ -216,11 +240,13 @@ def animate(figure, moving, stage, steps, target):
         durations.append(duration)
 
     last = len(steps) - 1
+    each = (LENGTH - 2 * ENDS) / max(last, 1)  # for each step after the first: the pictures that lead to it, then it
+    move = round(0.4 * each / MOVES, -1)  # a GIF counts in hundredths of a second
     for i in range(len(steps)):
-        picture(i, i, 0, HOLD * (2 if i in (0, last) else 1))
+        picture(i, i, 0, ENDS if i in (0, last) else round(each - MOVES * move, -1))
         if i < last:
             for j in range(1, MOVES + 1):
-                picture(i, i + 1, (1 - math.cos(math.pi * j / (MOVES + 1))) / 2, MOVE)
+                picture(i, i + 1, (1 - math.cos(math.pi * j / (MOVES + 1))) / 2, move)
     palette = pictures[-1].quantize(64, dither=Image.Dither.NONE)
     pictures = [p.quantize(palette=palette, dither=Image.Dither.NONE) for p in pictures]
     for p in pictures:  # the background is the nearest colour of the palette, which is not quite white
@@ -236,10 +262,12 @@ def main():
     for step in steps:
         step.setdefault("title", step["name"])
     groups = layout(speeds, steps)
-    figure, moving, stage = draw(speeds, steps, groups)
-    figure.savefig(BENCH / "speed.png", dpi=110, metadata={"Software": None})
-    animate(figure, moving, stage, steps, BENCH / "speed.gif")
-    print(f"wrote speed.png and speed.gif: {2 * sum(len(tests) for _, _, tests in groups)} tests, {len(steps)} steps")
+    for chart in CHARTS:
+        figure, moving, stage, axis = draw(speeds, steps, groups, chart)
+        figure.savefig(BENCH / f"{chart[0]}.png", dpi=110, metadata={"Software": None})
+        animate(figure, moving, stage, axis, steps, BENCH / f"{chart[0]}.gif")
+        plt.close(figure)
+    print(f"wrote speed.png, speed.gif, time.png and time.gif: {2 * sum(len(tests) for _, _, tests in groups)} tests, {len(steps)} steps")
     for task in TASKS:
         means = [statistics.geometric_mean(speeds.ours(p, task + s, step) for _, s, tests in groups if not s for p, _ in tests) for step in (steps[0], steps[-1])]
         print(f"  {task}, trees: {means[0]:.2f} at the start, {means[1]:.2f} now")
