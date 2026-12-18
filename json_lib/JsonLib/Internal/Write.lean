@@ -465,22 +465,23 @@ theorem pushMany_list (c : Char) : ∀ (n : Nat) (out : String), (pushMany c n o
   | 0, out => by simp [pushMany]
   | n + 1, out => by rw [pushMany, pushMany_list c n]; simp [List.replicate_succ]
 
+theorem digit_size {c : Char} (h : c.isDigit) : c.utf8Size = 1 := by
+  simp only [Char.isDigit, Bool.and_eq_true, decide_eq_true_eq] at h
+  have h2 : c.val ≤ 0x7f := UInt32.le_trans h.2 (by decide)
+  simp [Char.utf8Size, h2]
+
+theorem digits_size : ∀ {l : List Char}, (∀ c ∈ l, c.isDigit) → (String.ofList l).utf8ByteSize = l.length
+  | [], _ => rfl
+  | c :: l, h => by
+    rw [String.ofList_cons, String.utf8ByteSize_append, String.utf8ByteSize_singleton, digit_size (h c (by simp)),
+      digits_size fun c h' => h c (by simp [h'])]
+    simp; omega
+
+theorem repr_digits (n : Nat) : ∀ c ∈ n.repr.toList, c.isDigit := by
+  rw [Nat.toList_repr]; exact fun _ h => Nat.isDigit_of_mem_toDigits (by decide) (by decide) h
+
 theorem repr_size (n : Nat) : n.repr.utf8ByteSize = (Nat.toDigits 10 n).length := by
-  have : ∀ l : List Char, (∀ c ∈ l, c.isDigit) → (String.ofList l).utf8ByteSize = l.length := by
-    intro l
-    induction l with
-    | nil => intro _; rfl
-    | cons c l ih =>
-      intro h
-      have hc : c.utf8Size = 1 := by
-        have := h c (by simp)
-        simp only [Char.isDigit, Bool.and_eq_true, decide_eq_true_eq] at this
-        have h2 : c.val ≤ 0x7f := UInt32.le_trans this.2 (by decide)
-        simp [Char.utf8Size, h2]
-      rw [String.ofList_cons, String.utf8ByteSize_append, String.utf8ByteSize_singleton, hc, ih fun c h' => h c (by simp [h'])]
-      simp; omega
-  rw [Nat.repr_eq_ofList_toDigits]
-  exact this _ fun c h => Nat.isDigit_of_mem_toDigits (by decide) (by decide) h
+  rw [← String.ofList_toList (s := n.repr), digits_size (repr_digits n), Nat.toList_repr]
 
 theorem toNat_word {n : Nat} (h : n ≤ 0x7FFFFFFFFFFFFFFF) : n.toUInt64.toNat = n := by
   show (UInt64.ofNat n).toNat = n
@@ -488,6 +489,73 @@ theorem toNat_word {n : Nat} (h : n ≤ 0x7FFFFFFFFFFFFFFF) : n.toUInt64.toNat =
 
 theorem decimalDigits_word {n : Nat} (h : n ≤ 0x7FFFFFFFFFFFFFFF) : decimalDigits n = n.repr :=
   ite_eq_left (isWord_iff.2 (by omega))
+
+theorem lastDigits_length : ∀ (f n : Nat), (lastDigits n f).length = f
+  | 0, _ => rfl
+  | f + 1, n => by rw [lastDigits, List.length_append, lastDigits_length f]; rfl
+
+theorem lastDigits_add (a : Nat) : ∀ (b n : Nat), lastDigits n (a + b) = lastDigits (n / 10 ^ b) a ++ lastDigits n b
+  | 0, n => by simp [lastDigits]
+  | b + 1, n => by
+    rw [← Nat.add_assoc, lastDigits, lastDigits_add a b, lastDigits, Nat.div_div_eq_div_mul, ← Nat.pow_succ', List.append_assoc]
+
+theorem toDigits_lastDigits : ∀ (f n : Nat), 10 ^ f ≤ n → Nat.toDigits 10 n = Nat.toDigits 10 (n / 10 ^ f) ++ lastDigits n f
+  | 0, n, _ => by simp [lastDigits]
+  | f + 1, n, h => by
+    have hp : 0 < 10 ^ f := Nat.pow_pos (by decide)
+    rw [Nat.pow_succ] at h
+    rw [Nat.toDigits_of_base_le (by decide) (by omega), toDigits_lastDigits f (n / 10) ((Nat.le_div_iff_mul_le (by decide)).2 h),
+      Nat.div_div_eq_div_mul, ← Nat.pow_succ', lastDigits, List.append_assoc]
+
+theorem pushPadded_18 (out : String) {n : Nat} (h : n < 10 ^ 18) : (pushPadded out n []).toList = out.toList ++ lastDigits n 18 := by
+  rw [pushPadded, lastDigits_eq (by decide) h]
+  simp only [String.toList_append, pushMany_list, Nat.toList_repr, repr_size, List.append_assoc]
+
+theorem pushPadded_list {ps : List Nat} {w : Nat} (h : Powers ps w) :
+    ∀ {out : String} {n : Nat}, n < 10 ^ (2 * w) → (pushPadded out n ps).toList = out.toList ++ lastDigits n (2 * w) := by
+  induction h with
+  | one =>
+    intro out n hn
+    rw [pushPadded, pushPadded_18 _ (Nat.mod_lt _ (by decide)), pushPadded_18 _ (Nat.div_lt_of_lt_mul hn), lastDigits_mod,
+      show 2 * 18 = 18 + 18 from rfl, lastDigits_add, List.append_assoc]
+  | @double ps w _ ih =>
+    intro out n hn
+    rw [pushPadded, ih (Nat.mod_lt _ (Nat.pow_pos (by decide))),
+      ih (Nat.div_lt_of_lt_mul (by rwa [← Nat.pow_add, ← Nat.two_mul])), lastDigits_mod, Nat.two_mul (2 * w), lastDigits_add,
+      List.append_assoc]
+
+theorem pushHalves_list {ps : List Nat} {w : Nat} (h : Powers ps w) :
+    ∀ {out : String} {n : Nat}, n < 10 ^ (2 * w) → (pushHalves out n ps).toList = out.toList ++ Nat.toDigits 10 n := by
+  induction h with
+  | one =>
+    intro out n hn
+    rw [pushHalves]
+    split
+    · rw [pushHalves, String.toList_append, Nat.toList_repr]
+    · rw [pushPadded_18 _ (Nat.mod_lt _ (by decide)), pushHalves, String.toList_append, Nat.toList_repr, lastDigits_mod,
+        List.append_assoc, ← toDigits_lastDigits 18 n (by omega)]
+  | @double ps w h ih =>
+    intro out n hn
+    rw [pushHalves]
+    split
+    · exact ih ‹_›
+    · rw [pushPadded_list h (Nat.mod_lt _ (Nat.pow_pos (by decide))), ih (Nat.div_lt_of_lt_mul (by rwa [← Nat.pow_add, ← Nat.two_mul])),
+        lastDigits_mod, List.append_assoc, ← toDigits_lastDigits _ n (by omega)]
+
+theorem decimalDigits_eq (n : Nat) : decimalDigits n = n.repr := by
+  rw [← String.toList_inj, Nat.toList_repr]
+  unfold decimalDigits
+  split
+  · exact Nat.toList_repr
+  · rw [log2_eq]
+    obtain ⟨h, hw⟩ := powers_spec (n := n.log2 / 3 + 1) n.log2 (w := 18) .one rfl
+      (by have := Nat.lt_two_pow_self (n := n.log2); omega) rfl
+    rw [pushHalves_list h, String.toList_empty, List.nil_append]
+    have h1 : n < 2 ^ (n.log2 + 1) := Nat.lt_log2_self
+    have h2 : 2 ^ (n.log2 + 1) ≤ 2 ^ (3 * (n.log2 / 3 + 1)) := Nat.pow_le_pow_right (by decide) (by omega)
+    have h3 : 2 ^ (3 * (n.log2 / 3 + 1)) ≤ 10 ^ (n.log2 / 3 + 1) := by
+      rw [Nat.pow_mul]; exact Nat.pow_le_pow_left (by decide) _
+    exact Nat.lt_of_lt_of_le h1 (Nat.le_trans h2 (Nat.le_trans h3 (Nat.pow_le_pow_right (by decide) hw)))
 
 /-- Append the digits of `n`. -/
 @[reducible] def pushDigits (out : String) (n : Nat) : String := out ++ decimalDigits n
@@ -510,29 +578,107 @@ def pushFixed (out : String) (c f : Nat) : String :=
     let s := decimalDigits (c % p)
     pushMany '0' (f - s.utf8ByteSize) ((out ++ decimalDigits (c / p)).push '.') ++ s
 
+theorem pushFixed_list (out : String) {c f : Nat} (hf : f ≠ 0) :
+    (pushFixed out c f).toList = out.toList ++ Nat.toDigits 10 (c / 10 ^ f) ++ '.' :: lastDigits c f := by
+  rw [← lastDigits_mod, lastDigits_eq (Nat.pos_of_ne_zero hf) (Nat.mod_lt _ (Nat.pow_pos (by decide))), pushFixed, ite_eq_right hf]
+  simp only [pow10_eq, decimalDigits_eq, String.toList_append, pushMany_list, String.toList_push, Nat.toList_repr, repr_size,
+    List.append_assoc, List.cons_append, List.nil_append]
+
+/-- `s` with a point after `k` bytes. -/
+@[inline] def pushCut (out s : String) (k : Nat) : String :=
+  ((out ++ String.Pos.Raw.extract s ⟨0⟩ ⟨k⟩).push '.') ++ String.Pos.Raw.extract s ⟨k⟩ ⟨s.utf8ByteSize⟩
+
+theorem extract_go₂ : ∀ {l : List Char}, (∀ c ∈ l, c.isDigit) → ∀ {i e : Nat}, i ≤ e →
+    String.Pos.Raw.extract.go₂ l ⟨i⟩ ⟨e⟩ = l.take (e - i)
+  | [], _, _, _, _ => by simp [String.Pos.Raw.extract.go₂]
+  | c :: l, h, i, e, hie => by
+    rw [String.Pos.Raw.extract.go₂]
+    by_cases hi : i = e
+    · simp [hi]
+    · rw [ite_eq_right (by simpa using hi), show String.Pos.Raw.mk i + c = ⟨i + 1⟩ from String.Pos.Raw.ext (by simp [digit_size (h c (by simp))]),
+        extract_go₂ (fun c h' => h c (by simp [h'])) (by omega), show e - i = e - (i + 1) + 1 by omega, List.take_succ_cons]
+
+theorem extract_go₁ : ∀ {l : List Char}, (∀ c ∈ l, c.isDigit) → ∀ {i b e : Nat}, i ≤ b → b ≤ e →
+    String.Pos.Raw.extract.go₁ l ⟨i⟩ ⟨b⟩ ⟨e⟩ = (l.drop (b - i)).take (e - b)
+  | [], _, _, _, _, _, _ => by simp [String.Pos.Raw.extract.go₁]
+  | c :: l, h, i, b, e, hib, hbe => by
+    rw [String.Pos.Raw.extract.go₁]
+    by_cases hi : i = b
+    · simp [hi, extract_go₂ h hbe]
+    · rw [ite_eq_right (by simpa using hi), show String.Pos.Raw.mk i + c = ⟨i + 1⟩ from String.Pos.Raw.ext (by simp [digit_size (h c (by simp))]),
+        extract_go₁ (fun c h' => h c (by simp [h'])) (by omega) hbe, show b - i = b - (i + 1) + 1 by omega, List.drop_succ_cons]
+
+theorem extract_digits {s : String} (h : ∀ c ∈ s.toList, c.isDigit) {i j : Nat} (hij : i ≤ j) :
+    (String.Pos.Raw.extract s ⟨i⟩ ⟨j⟩).toList = (s.toList.drop i).take (j - i) := by
+  rw [String.Pos.Raw.extract]
+  split
+  · next h' => simp [show j - i = 0 by simp at h'; omega]
+  · rw [String.toList_ofList, show (0 : String.Pos.Raw) = ⟨0⟩ from rfl, extract_go₁ h (Nat.zero_le _) hij, Nat.sub_zero]
+
+theorem pushFixed_cut (out : String) {c f : Nat} (hf : 0 < f) (h : f < (Nat.toDigits 10 c).length) :
+    pushFixed out c f = pushCut out c.repr ((Nat.toDigits 10 c).length - f) := by
+  have e := toDigits_lastDigits f c (Nat.le_of_not_lt fun h' => by
+    have := (Nat.length_toDigits_le_iff (by decide) hf).2 h'; omega)
+  rw [← String.toList_inj, pushFixed_list out (Nat.ne_of_gt hf), pushCut, String.toList_append, String.toList_push,
+    String.toList_append, repr_size, extract_digits (repr_digits c) (Nat.zero_le _), extract_digits (repr_digits c) (by omega),
+    Nat.toList_repr, e]
+  simp [lastDigits_length, List.take_of_length_le (Nat.le_of_eq (lastDigits_length f c))]
+
+/-- `pushFixed` with the digits of `c` computed once. -/
+@[noinline] def pushFixedOnce (out : String) (c f : Nat) : String :=
+  let s := decimalDigits c
+  let n := s.utf8ByteSize
+  if f < n then pushCut out s (n - f) else pushMany '0' (f - n) ((out.push '0').push '.') ++ s
+
+theorem pushFixedOnce_eq (out : String) {c f : Nat} (hf : f ≠ 0) : pushFixedOnce out c f = pushFixed out c f := by
+  simp only [pushFixedOnce, decimalDigits_eq, repr_size]
+  split
+  · next h => rw [pushFixed_cut out (Nat.pos_of_ne_zero hf) h]
+  · next h =>
+    have hc : c < 10 ^ f := (Nat.length_toDigits_le_iff (by decide) (Nat.pos_of_ne_zero hf)).1 (by omega)
+    rw [← String.toList_inj, pushFixed_list out hf, Nat.div_eq_of_lt hc, lastDigits_eq (Nat.pos_of_ne_zero hf) hc]
+    simp [pushMany_list, Nat.toDigits_zero]
+
 /-- `pushFixed` in the compiled program. -/
 def pushFixedFast (out : String) (c f : Nat) : String :=
-  if f ≠ 0 ∧ c ≤ 0x7FFFFFFFFFFFFFFF then pushPoint out c.toUInt64 f else pushFixed out c f
+  if f ≠ 0 ∧ c ≤ 0x7FFFFFFFFFFFFFFF then pushPoint out c.toUInt64 f
+  else if f ≠ 0 then pushFixedOnce out c f else pushFixed out c f
 
 @[csimp] theorem pushFixed_fast : @pushFixed = @pushFixedFast := by
   funext out c f
   unfold pushFixedFast
   split
-  · next h =>
-    obtain ⟨hf, h⟩ := h
-    have h1 : c / 10 ^ f ≤ c := Nat.div_le_self _ _
-    have h2 : c % 10 ^ f ≤ c := Nat.mod_le _ _
-    rw [← String.toList_inj, pushPoint_toList, toNat_word h, ← lastDigits_mod,
-      lastDigits_eq (Nat.pos_of_ne_zero hf) (Nat.mod_lt _ (Nat.pow_pos (by decide))), pushFixed, ite_eq_right hf]
-    simp only [pow10_eq, decimalDigits_word (Nat.le_trans h1 h), decimalDigits_word (Nat.le_trans h2 h), String.toList_append,
-      pushMany_list, String.toList_push, Nat.toList_repr, repr_size, List.append_assoc, List.cons_append, List.nil_append]
-  · rfl
+  · next h => rw [← String.toList_inj, pushPoint_toList, toNat_word h.2, pushFixed_list out h.1]
+  · split
+    · next hf => exact (pushFixedOnce_eq out hf).symm
+    · rfl
 
 /-- `c · 10^x` with one digit before the point: `d.ddde±y`. -/
 def pushScientific (out : String) (c : Nat) (x : Int) : String :=
   let k := (decimalDigits c).utf8ByteSize - 1
   let y := x + k
   ((pushFixed out c k) ++ (if y < 0 then "e-" else "e+")) ++ decimalDigits y.natAbs
+
+/-- `pushScientific` for a large `c`, with its digits computed once. -/
+@[noinline] def pushScientificBig (out : String) (c : Nat) (x : Int) : String :=
+  let s := decimalDigits c
+  let y := x + (s.utf8ByteSize - 1 : Nat)
+  (pushCut out s 1 ++ (if y < 0 then "e-" else "e+")) ++ decimalDigits y.natAbs
+
+/-- `pushScientific` in the compiled program. -/
+@[inline] def pushScientificFast (out : String) (c : Nat) (x : Int) : String :=
+  if c ≤ 0x7FFFFFFFFFFFFFFF then pushScientific out c x else pushScientificBig out c x
+
+@[csimp] theorem pushScientific_fast : @pushScientific = @pushScientificFast := by
+  funext out c x
+  unfold pushScientificFast
+  split
+  · rfl
+  · next h =>
+    have h2 : 1 < (Nat.toDigits 10 c).length := Nat.lt_of_not_le fun h' => by
+      have := (Nat.length_toDigits_le_iff (by decide) Nat.one_pos).1 h'; omega
+    simp only [pushScientific, pushScientificBig, decimalDigits_eq, repr_size]
+    rw [pushFixed_cut out (by omega) (by omega), Nat.sub_sub_self (by omega)]
 
 /-- The number `c · 10^(-f)` is less than `10^(-6)`. No large power is computed. -/
 def isTiny (c f : Nat) : Bool :=
