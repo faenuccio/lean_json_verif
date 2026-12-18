@@ -48,9 +48,23 @@ theorem lineEndWord_eq {a : ByteArray} (ha : a.usize.toNat = a.size) (i : USize)
     rw [USize.lt_iff_toNat_lt, ha] at h
     exact h
 
+/-- 1 for the byte 0x0A. -/
+@[inline] def isNewline (b : UInt8) : UInt8 := flag (b = 0x0A)
+
+/-- `lineEndWord`, 16 bytes at a time, as in S4 (`Internal.blocks`, after the first stage of simdjson,
+https://github.com/simdjson/simdjson). -/
+def lineBlocks (a : @& ByteArray) (i : USize) : USize := blocks isNewline lineEndWord a i
+
+theorem lineBlocks_eq (a : ByteArray) (i : USize) : lineBlocks a i = lineEndWord a i :=
+  blocks_eq (p := fun b => b != 0x0A) (fun a i => by
+      rw [lineEndWord]; split
+      · split <;> simp_all
+      · rfl)
+    (forall_byte (by decide +kernel)) a i
+
 /-- `lineEnd` in the compiled program. -/
 def lineEndFast (a : @& ByteArray) (i : Nat) : Nat :=
-  if i ≤ a.size ∧ a.usize.toNat = a.size then (lineEndWord a i.toUSize).toNat else lineEnd a i
+  if i ≤ a.size ∧ a.usize.toNat = a.size then (lineBlocks a i.toUSize).toNat else lineEnd a i
 
 @[csimp] theorem lineEnd_fast : @lineEnd = @lineEndFast := by
   funext a i
@@ -61,7 +75,7 @@ def lineEndFast (a : @& ByteArray) (i : Nat) : Nat :=
       have := a.usize.toNat_lt_size
       simp only [Nat.toUSize, USize.toNat_ofNat']
       exact Nat.mod_eq_of_lt (by simp only [USize.size] at *; omega)
-    rw [lineEndWord_eq h.2, hi]
+    rw [lineBlocks_eq, lineEndWord_eq h.2, hi]
   · rfl
 
 /-- Whether there is only whitespace from `i` on. -/
