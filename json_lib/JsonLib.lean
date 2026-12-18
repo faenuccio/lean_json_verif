@@ -23,6 +23,7 @@ public import JsonLib.Internal.Direct
 public import JsonLib.Internal.DirectProof
 public import JsonLib.Read
 public import JsonLib.Edit
+public import JsonLib.Pointer
 public import JsonLib.Equal
 public import JsonLib.Internal.Write
 public import JsonLib.Write

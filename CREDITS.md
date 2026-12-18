@@ -108,8 +108,8 @@ measure against are listed at the end.
 * **RFC 2781**, UTF-16 and its surrogate pairs. `json_spec/JsonSpec/Spec/Utf16.lean`.
 * **RFC 8785**, JCS (JSON Canonicalization Scheme), with `Number::toString` of ECMAScript for numbers. `json_lib/JsonLib/Canonical.lean`.
 * **IEEE 754**, binary floating-point numbers, through Lean's `Float`. `json_lib/JsonLib/Number.lean` and `OfFloat.lean`.
-* **RFC 6901**, JSON Pointer, for the places of strings in the protocol of the benchmark drivers, `bench/drivers/README.md`, and for
-  the places of errors in `examples/Orders.lean`.
+* **RFC 6901**, JSON Pointer: `json_lib/JsonLib/Pointer.lean` (syntax, escapes and evaluation, section 4), for the places of
+  strings in the protocol of the benchmark drivers, `bench/drivers/README.md`, and for the places of errors in `examples/Orders.lean`.
 * **JSON Lines**, one document in each line. `json_lib/JsonLib/Lines.lean`.
 
 ## Tools

@@ -16,6 +16,7 @@ public import JsonLibVerif.Lines
 public import JsonLibVerif.ExampleTypes
 public import JsonLibVerif.Navigate
 public import JsonLibVerif.Lookup
+public import JsonLibVerif.Pointer
 
 public section
 
@@ -496,5 +497,41 @@ theorem lines (ps : List ByteArray) (o : ReadOptions) :
 theorem lines_position {ps : List ByteArray} {o : ReadOptions} {k : Nat} {r : Except ParseError Doc}
     (h : (k, r) ∈ LineReader.read ps o) :
     (∀ e, r = .error e → e.pos.line = k) ∧ ∀ d, r = .ok d → ∀ n : d.Node, n.position.line = k := LineReader.read_line h
+
+theorem pointer_text (p : Pointer) (s : String) :
+    Pointer.parse? (toString p) = some p ∧ (Pointer.parse? s = some p → toString p = s) :=
+  ⟨Pointer.parse?_toString p, Pointer.toString_parse?⟩
+
+theorem pointer_escapes (ts : Array String) (t : String) :
+    toString Pointer.root = "" ∧ toString (⟨ts.push t⟩ : Pointer) = toString (⟨ts⟩ : Pointer) ++ "/" ++
+      String.ofList (t.toList.flatMap fun c => if c = '~' then ['~', '0'] else if c = '/' then ['~', '1'] else [c]) :=
+  Pointer.toString_push ts t
+
+theorem pointer_step (j : Json) (ts : Array String) (t : String) :
+    j.atPointer? ⟨#[]⟩ = some j ∧
+    (j.atPointer? ⟨ts⟩ = none → j.atPointer? ⟨ts.push t⟩ = none) ∧
+    ∀ v, j.atPointer? ⟨ts⟩ = some v →
+      (∀ es, v = .arr es → (∀ i : Nat, t = toString i → j.atPointer? ⟨ts.push t⟩ = v.at? i) ∧
+        ((∀ i : Nat, t ≠ toString i) → j.atPointer? ⟨ts.push t⟩ = none)) ∧
+      (∀ ns vs, v = .obj ns vs → j.atPointer? ⟨ts.push t⟩ = v.get? t) ∧
+      ((∀ es, v ≠ .arr es) → (∀ ns vs, v ≠ .obj ns vs) → j.atPointer? ⟨ts.push t⟩ = none) :=
+  Json.atPointer?_step j ts t
+
+theorem pointer_node {d : Doc} (n : d.Node) (ts : Array String) (t : String) :
+    (n.atPointer? ⟨#[]⟩ = .ok (some n) ∧
+    (∀ e, n.atPointer? ⟨ts⟩ = .error e → n.atPointer? ⟨ts.push t⟩ = .error e) ∧
+    (n.atPointer? ⟨ts⟩ = .ok none → n.atPointer? ⟨ts.push t⟩ = .ok none) ∧
+    ∀ m, n.atPointer? ⟨ts⟩ = .ok (some m) →
+      (m.kind = .array → (∀ i : Nat, t = toString i → n.atPointer? ⟨ts.push t⟩ = m.at? i) ∧
+        ((∀ i : Nat, t ≠ toString i) → n.atPointer? ⟨ts.push t⟩ = .ok none)) ∧
+      (m.kind = .object → n.atPointer? ⟨ts.push t⟩ = m.get? t) ∧
+      (m.kind ≠ .array → m.kind ≠ .object → n.atPointer? ⟨ts.push t⟩ = .ok none)) ∧
+    ∀ (p : Pointer) (e : d.Error), n.atPointer? p = .error e → d.options.repeatedNames = .keepAll :=
+  ⟨Doc.Node.atPointer?_step n ts t, fun _ _ h => Doc.Node.atPointer?_error h⟩
+
+theorem pointer_path {path : Array PathSegment} :
+    (∀ (j v : Json), j.find? path = some v → j.atPointer? (Pointer.ofPath path) = some v) ∧
+    (∀ (d : Doc) (n m : d.Node), n.find? path = .ok (some m) → n.atPointer? (Pointer.ofPath path) = .ok (some m)) :=
+  ⟨fun _ _ h => Json.atPointer?_ofPath h, fun _ _ _ h => Doc.Node.atPointer?_ofPath h⟩
 
 end JsonLib.Guarantee

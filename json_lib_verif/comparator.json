@@ -69,7 +69,12 @@
     "JsonLib.Guarantee.pieces_document",
     "JsonLib.Guarantee.pieces_error",
     "JsonLib.Guarantee.lines",
-    "JsonLib.Guarantee.lines_position"
+    "JsonLib.Guarantee.lines_position",
+    "JsonLib.Guarantee.pointer_text",
+    "JsonLib.Guarantee.pointer_escapes",
+    "JsonLib.Guarantee.pointer_step",
+    "JsonLib.Guarantee.pointer_node",
+    "JsonLib.Guarantee.pointer_path"
   ],
   "permitted_axioms": [
     "propext",
