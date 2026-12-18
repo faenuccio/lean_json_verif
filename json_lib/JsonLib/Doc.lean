@@ -539,6 +539,14 @@ def get? (n : d.Node) (name : String) : Except d.Error (Option d.Node) := do
   let p ← n.foldMembers (fun old k v => if k.is name then choose old k v else .ok old) 0
   return if p = 0 then none else some (Internal.node d p)
 
+/-- The number of elements of an array, or of members of an object as they are written, those with repeated names included;
+0 for other values. The time is proportional to this number. -/
+def size (n : d.Node) : Nat :=
+  let r := if n.code = kArray then n.foldElems (fun k _ => .ok (k + 1)) 0 else n.foldMembers (fun k _ _ => .ok (k + 1)) 0
+  match r with
+  | .ok k => k
+  | .error _ => 0
+
 /-! The same without an object for each member, for `Doc.Node.field`. -/
 
 /-- The loop of `get?`, with 1 for an error. An entry 1 is the first one in an array or the first name, so it is no value of a member. -/
@@ -549,7 +557,9 @@ def slotFrom (d : Doc) (name : @& String) (p left old : Nat) : Nat :=
       let k := Internal.node d p
       if k.is name then
         match k.choose old (Internal.node d (p + 1)) with
-        | .ok v => slotFrom d name (p + 1 + size) (left - 1 - size) v
+        | .ok v =>
+          -- With `keepFirst` the members after the first with this name change nothing.
+          if d.options.repeatedNames = .keepFirst then v else slotFrom d name (p + 1 + size) (left - 1 - size) v
         | .error _ => 1
       else slotFrom d name (p + 1 + size) (left - 1 - size) old
     else old
@@ -559,6 +569,20 @@ termination_by d.packed.size - p
 /-- The entry of the value of the member `name`; 0 if there is none, 1 for an error. -/
 def slotOf (n : d.Node) (name : @& String) : Nat :=
   if n.code = kObject then slotFrom d name (n.slot + 1) n.entriesInside 0 else 1
+
+/-- A fold that keeps its value from some point on. -/
+private theorem foldMembersFrom_const {β ε : Type} {t : Array Nat} {f : β → Nat → Except ε β} {x : β}
+    (hf : ∀ p, f x p = .ok x) : ∀ {p left : Nat}, foldMembersFrom t f p left x = .ok x := by
+  intro p left
+  induction hn : t.size - p using Nat.strongRecOn generalizing p left with
+  | ind n ih =>
+    rw [foldMembersFrom]
+    simp only [hf]
+    split
+    · split
+      · exact ih _ (by omega) rfl
+      · rfl
+    · rfl
 
 theorem slotFrom_eq {name : String} : ∀ {p left old : Nat}, slotFrom d name p left old =
     match foldMembersFrom d.packed (fun old p => if (Internal.node d p).is name then
@@ -571,8 +595,18 @@ theorem slotFrom_eq {name : String} : ∀ {p left old : Nat}, slotFrom d name p 
     split
     · split
       · split
-        · cases choose old (Internal.node d p) (Internal.node d (p + 1)) with
-          | ok v => exact ih _ (by omega) rfl
+        · cases hc : choose old (Internal.node d p) (Internal.node d (p + 1)) with
+          | ok v =>
+            simp only
+            split
+            · next hk =>
+              have hv : v ≠ 0 := by
+                unfold choose at hc
+                split at hc
+                · cases hc; simp
+                · next h0 => rw [hk] at hc; cases hc; exact h0
+              rw [foldMembersFrom_const (fun q => by split <;> simp only [choose, hv, hk, ite_false])]
+            · exact ih _ (by omega) rfl
           | error e => rfl
         · exact ih _ (by omega) rfl
       · rfl
@@ -591,8 +625,23 @@ theorem slotOf_eq {n : d.Node} {name : String} (h : n.slotOf name ≠ 1) :
     · exact absurd rfl h
   · exact absurd rfl h
 
+@[noinline] def getSlow? (n : d.Node) (name : String) : Except d.Error (Option d.Node) := n.get? name
+
+/-- `get?`, as it is compiled: the loop of `slotOf`, without an object for each member. -/
+@[inline] def getFast? (n : d.Node) (name : String) : Except d.Error (Option d.Node) :=
+  let p := n.slotOf name
+  if p = 1 then n.getSlow? name else .ok (if p = 0 then none else some (Internal.node d p))
+
+@[csimp] theorem get?_fast : @get? = @getFast? := by
+  funext d n name
+  unfold getFast? getSlow?
+  by_cases h : n.slotOf name = 1
+  · simp only [h, ite_true]
+  · simp only [h, ite_false]; exact slotOf_eq h
+
 /-- What is at the end of the path; `none` if a name or index on the way does not exist. It is an error if a name is looked
-up in something that is no object, or an index in something that is no array. -/
+up in something that is no object, or an index in something that is no array. Names and indices can be written as they are:
+`d.root.find? #["statuses", 0, "user"]`. -/
 def find? (n : d.Node) (path : Array PathSegment) : Except d.Error (Option d.Node) :=
   path.foldlM (init := some n) fun
     | none, _ => .ok none

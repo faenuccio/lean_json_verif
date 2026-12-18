@@ -69,6 +69,15 @@ inductive PathSegment where
   | index (i : Nat)
   deriving DecidableEq, Repr
 
+/-- A name in a path can be written as a string: `#["statuses", 0, "user"]`. -/
+instance : Coe String PathSegment := ⟨.name⟩
+
+/-- An index in a path can be written as a number. -/
+instance {i : Nat} : OfNat PathSegment i := ⟨.index i⟩
+
+/-- An index in a path can be a variable of type `Nat`: `fun (i : Nat) => #["a", i]`. -/
+instance : Coe Nat PathSegment := ⟨.index⟩
+
 /-- Why a value is not what was asked for. For the readers of the library and those that are derived it is proved that what the kind
 says of the value is true (`Doc.Error.IsTrue`). It is not proved, for the kinds where this is said below, that the value would be
 accepted if that were changed. -/

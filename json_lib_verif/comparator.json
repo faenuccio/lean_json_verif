@@ -26,6 +26,7 @@
     "JsonLib.Guarantee.node_member",
     "JsonLib.Guarantee.node_distinct_members",
     "JsonLib.Guarantee.node_find",
+    "JsonLib.Guarantee.node_child_tree",
     "JsonLib.Guarantee.node_place",
     "JsonLib.Guarantee.error_kind",
     "JsonLib.Guarantee.error_not_json",
