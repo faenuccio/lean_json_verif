@@ -115,7 +115,7 @@ which can be changed). The conversions today:
 | bytes | `fromBytes? α b` | `Doc.parse b` | `Json.parseBytes b` | |
 | document, root | `d.decode? α` | | `d.root.toJson` | `d.bytes` |
 | node | — (`FromJson.read n`, then `locate`) | | `n.toJson` | `n.source` |
-| tree | `fromJson? (α := α) j` | | | `j.write`, `writeBytes`, `writeTo` |
+| tree | `fromJson? α j` | | | `j.write`, `writeBytes`, `writeTo` |
 | typed `α` | | | `toJson x` | `toJsonString x` (compact only) |
 
 Lookups: on a node `get?`, `at?`, `find?` give `Except d.Error (Option d.Node)`, and `str?`, `num?`, … give `Except d.Error`.
@@ -294,7 +294,7 @@ whether `ChallengeLib.lean` changes.
 |--:|---|---|---|---|
 | 1 | (done) **Typed reading of a node and lookups that answer the common question**: `Doc.Node.decode?`, `Doc.decode?` through it, `Doc.Node.lookup?` and `decodeAt?`; the guide and the examples use them. | 1 d | new small theorems, from those of `find?` and `FromJsonSpec` | six new guarantees, `node_decode_right` to `node_decode_at_error`, in public names only: a node that `find?` reaches from the root stands for "a value of the document" |
 | 2 | **JSON Pointer (RFC 6901), and errors for clients.** A pointer is a list of reference tokens (strings), not a path: whether `"0"` is a name or an index depends on the value it is applied to. So: `Pointer` with `parse?` (from `/a/~1b/0`, with the escapes `~0`, `~1`) and `toString`; `Pointer.ofPath`; `Json.atPointer?` and `Doc.Node.atPointer?`, which take each token as a name in an object and as an index in an array (digits without a leading zero; `-` leads nowhere), through `get?` and `at?`, as `find?` does. `DecodeError.pointer`. The `describe` functions of the two kinds become public. | 2 d | new: parsing and printing are inverse; `atPointer? (ofPath p)` is `find? p` on trees and on reached nodes (from `Reached.find?_locate`) | none; ⚠ a decision whether to add these theorems to the challenge |
-| 3 | **One rule for names**: `fromJson? α j`; `Doc.parse` for a `String`, `Doc.parseBytes` for bytes; `Doc.Node.is` → `isString`. | 1 d, mechanical (about 180 mentions of `Doc.parse`, 26 of `fromJson?` in the proofs, the guide, the fuzzer and the benchmarks) | renames | ⚠ the text of the statements about `Doc.parse` and the names of their theorems |
+| 3 | **One rule for names**: (3a, done) `fromJson? α j`; (3b) `Doc.parse` for a `String`, `Doc.parseBytes` for bytes; `Doc.Node.is` → `isString`. | 1 d, mechanical (about 180 mentions of `Doc.parse`, 26 of `fromJson?` in the proofs, the guide, the fuzzer and the benchmarks) | renames | ⚠ the text of the statements about `Doc.parse` and the names of their theorems |
 | 4 | **Accessors on trees**: `Json.str?`, `bool?`, `nat?`, `int?`, `elems?`, `kind`; `Json.mergePatch` (RFC 7396); `toJsonString` with `WriteOptions`. | 1 d | one-line theorems; `mergePatch` a theorem on the members it gives | none |
 | 5 | **Hide what is internal**: move the names marked "hide" in section 4 into `JsonLib.Internal` (public, as derived code needs them); `Expected` out of it; the constructors of `Reader` private. | 2–3 d, mostly renames across 33,000 lines of proofs | renames | ⚠ the names marked † appear in statements; the meaning does not change |
 | 6 | **A docstring on every public name, checked**: `linter.missingDocs = true` for the library, off at the head of `Internal` modules; docstrings for what remains, the `json%` syntax first; the docstring of the root module `JsonLib` as the landing page, with the three ways in and the guarantees. After step 5, so that no docstring is written for a name that moves. | 1 d | none | none |
@@ -319,8 +319,9 @@ Each of these needs a yes or no before its step starts.
 1. ⚠ **Rename `Doc.parse` (bytes) to `Doc.parseBytes`, and `Doc.parseString` to `Doc.parse`** (step 3). It changes the
    text of guarantee statements and the names of theorems (`Doc.parse_conforms` and others), and breaks every user's call.
    Proposed: yes, before the first release. The alternative is to leave both as they are and only document the asymmetry.
-2. **`fromJson?` takes the type explicitly** (step 3). No guarantee names it; it breaks calls of the form
-   `fromJson? (α := T) j`. Proposed: yes.
+2. **`fromJson?` takes the type explicitly** (step 3). No guarantee names it. Calls of the form `fromJson? (α := T) j`
+   still compile, since a named argument may be explicit; only calls that leave the type to be inferred break. Proposed: yes.
+   (Done, as step 3a.)
 3. ⚠ **Move the internal names into `JsonLib.Internal`** (step 5), including those that the guarantees mention (†). The
    statements change in their text only. Proposed: yes. The alternative, much cheaper: leave the names, keep the README's
    list, and accept them in the documentation pages.

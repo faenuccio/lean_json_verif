@@ -114,7 +114,7 @@ def page (title : String) (sizes : Array Nat) : Json :=
 #guard (page "t" #[1, 2]).write = "{\"title\":\"t\",\"sizes\":[1,2],\"draft\":false,\"scale\":1.5}"
 #guard (Json.mkObj [("a", 1), ("b", "x"), ("a", 2)]).write = "{\"a\":2,\"b\":\"x\"}"
 #guard (Json.parse "{\"a\": 1.0, \"b\": 2}").toOption == (Json.parse "{\"b\": 2, \"a\": 1}").toOption
-#guard (fromJson? (α := Server) (json% {"host": "a", "port": 1})) matches .ok { host := "a", port := 1, .. }
+#guard (fromJson? Server (json% {"host": "a", "port": 1})) matches .ok { host := "a", port := 1, .. }
 #guard (Json.parse "{\"b\": 1e2, \"a\": \"é\"}").toOption.map (·.writeCanonical.toOption) = some (some "{\"a\":\"é\",\"b\":100}")
 
 /-! ## Options and untrusted input -/

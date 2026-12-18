@@ -581,7 +581,7 @@ theorem fromString?_toJsonString_treeMap (hs : (toJsonString m).utf8ByteSize < U
 
 theorem fromJson?_toJson_treeMap (hs : (toJson m).write.utf8ByteSize < USize.size) {z : Option Nat}
     (ha : ∀ (k : String) (a : α), m[k]? = some a → Ok z a) :
-    ∃ m' : Std.TreeMap String α, fromJson? (toJson m) z = .ok m' ∧ m'.Equiv m := by
+    ∃ m' : Std.TreeMap String α, fromJson? (Std.TreeMap String α) (toJson m) z = .ok m' ∧ m'.Equiv m := by
   obtain ⟨d, ho, h, e⟩ := fromJson?_eq (α := Std.TreeMap String α) (z := z) hs
   obtain ⟨m', h1, h2⟩ := read_toJson_treeMap h ((Json.value_namesDistinct _).value?_content _) (.refl _) (ho ▸ ha)
   exact ⟨m', by rw [e, h1], h2⟩

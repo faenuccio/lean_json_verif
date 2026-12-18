@@ -476,7 +476,7 @@ def others : List Case :=
    typed "Array (Option Int × Bool)" (Array (Option Int × Bool)) Array.size fun n => array n fun _ => "[null,true]",
    typed "TreeMap" (Std.TreeMap String Nat) Std.TreeMap.size fun n => "{" ++ list n (fun i => s!"\"{i}\":{i}") ++ "}",
    typed "TreeMap, same name" (Std.TreeMap String Nat) Std.TreeMap.size fun n => "{" ++ list n (fun i => s!"\"a\":{i}") ++ "}",
-   case "fromJson?" (fun n => toJson (Array.range n)) fun j => ((fromJson? (α := Array Nat) j).toOption.elim 0 Array.size),
+   case "fromJson?" (fun n => toJson (Array.range n)) fun j => ((fromJson? (Array Nat) j).toOption.elim 0 Array.size),
    writes "TreeMap" fun n => (List.range n).foldl (fun (m : Std.TreeMap String Nat) i => m.insert (toString i) i) {},
    writes "TreeMap of TreeMaps" fun n => (List.range n).foldl
      (fun (m : Std.TreeMap String (Std.TreeMap String Nat)) i => m.insert (toString i) (.ofList [("b", i), ("a", 1)])) {},

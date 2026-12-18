@@ -260,7 +260,7 @@ def zeros (s : String) (o : ReadOptions) : String × String × String × String 
 #guard zeros "1e9" {} = ("1000000000", "1000000000", "1000000000", "1000000000", "1000000000")
 #guard (fromString? (Array JsonNumber) "[1e1000000000]" { maxZeros := some 0 }).isOk
 -- For a tree, which has no options, it is an argument.
-#guard (fromJson? (α := Nat) (json% 1e9) (maxZeros := some 8)).toOption = none && (fromJson? (α := Nat) (json% 1e9)).isOk
+#guard (fromJson? Nat (json% 1e9) (maxZeros := some 8)).toOption = none && (fromJson? Nat (json% 1e9)).isOk
 -- Zeros that stand in the text count too: `80` is 8 with one zero.
 #guard (zeros "80" { maxZeros := some 0 }).1 = "line 1, column 1: more than 0 zeros to write out"
 #guard (zeros "80" { maxZeros := some 1 }).1 = "80" && (zeros "808" { maxZeros := some 0 }).1 = "808"
@@ -293,7 +293,7 @@ def uint64 (s : String) : String :=
   .error (.decode { kind := .wrongType "number" .string, .. })
 #guard (fromString? USize "\"4294967295\"").toOption = some 4294967295 && (fromString? USize "4294967295").toOption = some 4294967295
 #guard (fromString? USize s!"\"{USize.size}\"") matches .error (.decode { kind := .outOfRange "USize", .. })
-#guard (fromJson? (α := UInt64) (json% "123")).toOption = some 123 && (fromJson? (α := UInt64) (json% 123)).toOption = some 123
+#guard (fromJson? UInt64 (json% "123")).toOption = some 123 && (fromJson? UInt64 (json% 123)).toOption = some 123
 #guard !(fromString? Nat "\"1\"").isOk && !(fromString? UInt32 "\"1\"").isOk && !(fromString? Int64 "\"1\"").isOk
 #guard (do (← Doc.parseString "\"1\"" |>.toOption).root.num?.toOption).isNone
 
