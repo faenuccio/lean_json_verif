@@ -1241,7 +1241,8 @@ the index is that of the text, which is proved in `json_lib_verif`, not in the l
 texts_french 0.77, strings with one `é` of 16 to 2,000 bytes 0.38 to 0.82, Japanese 0.88 to 1.04; but short strings lost 3 to 8 %
 (ASCII of 7 to 64 bytes 1.02 to 1.09, one `é` in 1 to 7 bytes 1.03 to 1.08), from the extra function for each string; copied into its
 callers it made ASCII files up to 8 % slower. Below 16 bytes `stringEnd` is slower than Lean's check. To be tried again if the index
-proof moves into the library: then a string from the index would need no check at all.
+proof moves into the library: then a string from the index would need no check at all. **Done** as [S8](#s8-strings-of-a-document-are-checked-once),
+with only the fact about the ends of strings proved in the library.
 
 ### S7. Lazy strings in the tree: rejected
 
@@ -1426,6 +1427,99 @@ bytes (`-falign-functions=64` for the library) end these swings for writing, but
 digits 1.29, tree reading of decimals_17 1.10 and canada 1.05, while reading a document gains about 5 % and decimals_1000 0.81.
 Rejected. The memory of writing seemed to grow by up to 32 % after E1 for the same reason as a measurement: the indexed way leaves the
 index freed but resident, and writing reuses it, so the growth of the resident memory is larger after E1 while its peak is not.
+
+### S8. Strings of a document are checked once
+
+S6 left this for later: in a document the end of a string comes from the index, and nothing in the library said that the index is that of the
+text. Only one fact about the index is needed, though, not the whole proof of `json_lib_verif`: every string and name in it ends where
+`stringEnd` says. `go_strings`, in `JsonLib.Internal.Checked`, proves it by induction over the indexer `go`, which keeps two facts at each
+step: the strings written so far end where `stringEnd` says, and the open arrays and objects are entries of these kinds, so that closing one
+changes no string. `Doc.stringEnd_eq` follows from the field `valid` of a document. Then `str?` is compiled (marked `csimp`) as
+`strChecked?`, which copies a string without escapes with `scanned?` of S6, without Lean's check of UTF-8. Every reader that takes strings
+through `str?` gets this: derived readers, `n.field`, readers written by hand. The module has 240 lines, about 190 of them proofs; no other file
+changes, except one import in `FromJson.lean`.
+
+Time of `fromBytes?`, a2ef04c against this change, typed as in the benchmarks, the best of 3 rounds of each build in turn:
+
+| | time |
+|---|--:|
+| orders, products, events (corpus and a new seed) | 0.92 to 0.97 |
+| records (corpus, new seed, members shuffled, unknown, absent, pretty-printed) | 0.95 to 0.98 |
+| orders with members shuffled and unknown, with optional fields absent | 0.94 to 0.95 |
+| texts_short and the same with another seed | 0.97 to 0.99 |
+| arrays of strings of 21 characters with one `é`; of 10 Japanese characters | 0.63, 0.64 |
+| arrays of ASCII strings of 1, 7, 16, 33, 200 bytes | 0.99, 0.90, 0.97, 0.98, 0.93 |
+| arrays of strings with an escape | 0.99 |
+| canada, 100-field records, `Array (Array Float)` | 0.98, 0.99, 1.00 |
+| small documents: a record (100 B), an order (818 B), 3 records, one 100-field record | 1.00, 0.97, 0.97, 0.99 |
+| records read by a reader written by hand with `n.field`; with `get?` and `str?` | 1.00, 1.01 |
+| `fromJson?` of a tree of records | 1.00 |
+| text rejected: a syntax error at the end; a type error at the end; at the start | 1.02, 0.98, 1.04 |
+
+**Worse:** nothing in the code that changed. The texts rejected at a syntax error, or at a type error in the first record, take the time of
+`Doc.parse`, whose code did not change: the same `Doc.parse` of records, linked again with 16, 32 and 48 bytes in front of the library
+(`bench.py placement`), takes 0.96 to 1.04 of the time of a2ef04c, so 1.02 and 1.04 are within placement. The rejected texts themselves
+cannot go through `bench.py placement`, whose driver stops at an error.
+
+With `bench.py placement` (median of 3 processes in each of 4 layouts, or 3 layouts for the second group): `texts_short` 0.95 to 0.98 and
+strings with one `é` 0.52 to 0.59, faster in every layout; orders, products, events 0.93 to 0.96, records with a new seed 0.97 to 1.00,
+records with absent fields 0.98 to 1.00, faster in every layout; `records` 0.97 to 1.02 and `canada` 1.00 to 1.03, placement.
+
+### T5. Typed data straight from the text: a quick version, not proved
+
+The part of item 2 of the [order](#order) that was not done: a single pass without an index, as E1 did for trees. Measured on a2ef04c and
+d82a0b2 without proofs, in a file beside the library.
+
+*Where typed reading spends its time.* The index (`Doc.parse`) is 21 to 27 % of it (records: 2.3 ms of about 9); the rest is decoding. In a
+profile of decoding the largest parts are matching names to fields (`placeNearFast`, `plainEntriesFrom`, `equalFrom`), allocating and freeing,
+and strings (checking UTF-8 again, counting characters, copies); in `canada`, reading floats (`floatAt`). Checking the text without writing an
+index (a skip of every value) takes 1.8 ms on records, so writing the index costs only about 0.5 ms more than checking.
+
+*The quick version.* A reader for each type, generated by a script from the types of the benchmarks and a type of 100 fields. It reads the
+members of an object in the order of the text and decodes each at once into an accumulator, a structure with a field for each field and a
+mask of the fields seen. A repeated name gives up; unknown members are checked and skipped; the name is compared first with the field after
+the one before, the length first. Each result is one object, the value with the position after it as an unboxed word. On any failure the
+ordinary reader runs, which gives the error and its position as before. Time against `fromBytes?` of d82a0b2:
+
+| | time |
+|---|--:|
+| records, orders, products, events, canada, texts_short | 0.75, 0.86, 0.85, 0.82, 0.87, 0.82 |
+| the same with a new seed | 0.74, 0.86, 0.85, 0.82, 0.83 |
+| records: members shuffled, unknown, absent, pretty-printed | 0.86, 0.78, 0.77, 0.78 |
+| orders: members shuffled and unknown; optional fields absent | 0.92, 0.85 |
+| 100-field records, `Array (Array Float)`, `Array Nat` | 0.85, 0.79, 0.52 |
+| a record (100 B), an order (818 B), 3 records, `[1,2,3]`, one 100-field record | 0.62, 0.78, 0.64, 0.28, 0.78 |
+| rejected: syntax error at the end; type error at the end; at the start | 2.9, 1.66, 1.0 |
+
+A text with an error near its end is read twice, as the trees of E1 are.
+
+*Two traps of the compiler*, found on the way:
+
+* A result `Option (α × USize)` costs three allocations for each value: the `some`, the pair, and the word in a box. A structure with the value
+  and an unboxed `USize` field, with position 0 for a failure, costs one.
+* `{ r with f := x }` on an accumulator of 25 fields, written in the loop, made Lean take all fields out of `r` at the start of the function and
+  build a new structure at every member, with no reuse: products took 1.28 times as long as the ordinary reader. The same update in a
+  small function of its own (`@[noinline]`) reuses the object in place: 0.85. With 100 fields, the step to the next member written inline in
+  each of 100 branches gave a function of 263,000 lines of C, for which clang needed 6.5 GB.
+
+*The options for a proved version:*
+
+* (a) a reader from the text for every type: a second method of `FromJson` with a law, whose default gives up, so that readers written by hand
+  lose nothing; (b) the same for derived readers only, which comes to the same. The proof needs a description of the entries of the value at a
+  position and the lemma that `go` appends them, accessors for such entries, laws for the readers of numbers, strings, `Option`, arrays and
+  pairs, and for each structure a proof that the deriving handler generates: that reading the members in the order of the text gives what
+  `entries`, `choose` and `fieldAt` give in the order of the fields, with defaults, `json_strict`, `json_names` and inherited fields. Types
+  with alternatives and recursive types on top. Estimated at 3,000 to 5,000 lines with the meta code.
+* (c) an index made only for the parts that a reader skips: does not fit, as a `Doc` carries `valid : index bytes = some packed`, so any node
+  needs the whole index.
+* (d) faster decoding with the index, proved function by function as before. Of the techniques of the quick version, the index path has most
+  already: one object for each result (`Except`), no `{ r with }` (a structure is built once at the end), the expected field first and the length
+  first (T4). What was left is [S8](#s8-strings-of-a-document-are-checked-once).
+
+The ideas of a reader in one pass without an index come from [con-leche](https://github.com/leanprover/con-leche), named in item 2, and from the derived readers of [serde](https://serde.rs), which drive a
+visitor from the text; nothing of their code is taken.
+
+**Decision:** (d) first, as S8. After S8 the quick version still takes about 0.76 of the time on `records` (6.5 against 8.5 ms), so (a) would still gain; it waits for a decision, given its size.
 
 ## The ideas
 

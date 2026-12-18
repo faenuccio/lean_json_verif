@@ -8,6 +8,7 @@ the fields are decoded with `Doc.Node.fieldAt`. This is what deriving generates 
 module
 
 public import JsonLib.Json
+public import JsonLib.Internal.Checked
 
 @[expose] public section
 
