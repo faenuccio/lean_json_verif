@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2 and T3; their
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3 and S5; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -12,6 +12,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Long strings are written up to 12 times as fast (W4), those of more than 96 bytes with few escapes 1.3 to 3.5 times (W5; very long ones more).
   The end of a string is found up to 5 times as fast (S3), so texts with long strings are read 1.1 to 1.9 times as fast.
   Sixteen bytes are compared at once (S4): the index of ordinary texts takes 0.57 to 0.75 of the time, trees 0.86 to 0.92.
+  Strings begin with such a block and UTF-8 sequences of two and three bytes are checked without a loop (S5): the index takes another 0.81 to 0.96.
   Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.85 of the time.
   Floats from 2^(-37) to 2^52 are written 3 to 8 times as fast (F2).
   Typed data is read with fewer objects (T2, T3): arrays of numbers in 0.50 to 0.68 of the time, records in 0.88, and types with
@@ -534,14 +535,94 @@ below 10 it fails, if a second measurement agrees. It prints one line with these
 **Tried, and left as later options.**
 
 * *The first 16 bytes of a string tested where the function is called*: documents of 100 bytes take 0.73 in place of 0.82. The main loop gets larger.
+  Done in a separate function: [S5](#s5-strings-begin-with-a-block-utf-8-without-a-loop).
 * *An exact reservation of the index*, from the number of commas, colons and opening brackets, plus one: mostly within 15 %,
-  but 1.3 to 1.75 times too large for texts with commas in strings. twitter gains another 5 to 7 %, many small documents lose 5 %.
+  but 1.3 to 1.75 times too large for texts with commas in strings. twitter gains another 5 to 7 %, many small documents lose 5 %. Tried again after S5: see there.
 * *64 bytes in one mask*, kept in a local word: 0.81 of the time of 16 for strings of a few words, 1.05 for citm_catalog.
 * *Two stages*, as in simdjson: first the places of all brackets, quotation marks and so on, then the entries. Not built. All the finding of
   ends that is left takes at most about 17 % for twitter, 21 % for records and 30 % for citm_catalog, so this is the most it could gain, and the
   first stage has a price and needs a much longer proof.
 
 **What assembly would add**, measured with C in its place: see [below](#verified-assembly-later).
+
+### S5. Strings begin with a block, UTF-8 without a loop
+
+Two changes to the finding of the end of a string (`Internal/Index.lean`):
+
+* *`stringEndFast`*: the first 16 bytes of a string are marked at once (`mark16`, as in S4) without a call of `plainEnd`, since most strings end there.
+  The first byte that is not plain is handled there too, so that `plainEnd` does not begin again with a block that finds only it: an escape at the start of a
+  string, or a character that is not ASCII. It is a function of its own (`noinline`). Two trials put it into the main loop of the index: in one the C compiler
+  no longer compared the 16 bytes at once, in the other the position and the entry were returned as a pair, which was allocated for each string; the
+  index took 1.3 to 1.9 times as long.
+* *`utf8EndFast`*: a sequence of UTF-8 is checked without a loop. Sequences of two bytes are tested first, with one test of size; then those of three
+  whose second byte may be anything from 0x80 to 0xBF (most of them), with one comparison for both bytes; then the other leads of three bytes (E0, ED)
+  and those of four, with the bounds of their second byte. The order matters: with the two-byte test after the three-byte one, `"aaé"` repeated took
+  1.16 times as long as before; with the common three-byte case handled like E0 and ED, poet took 1.22 times as long as with the comparison for both bytes.
+
+`stringEnd_fast` and `utf8End_fast`, marked `csimp`, say that the results are the same. Code and proofs are 156 new lines in the library; 61 lines of
+lemmas about progress moved there from `json_lib_verif`.
+
+**Time**, as a part of that before (a41824e), the mean of three builds with the code at different addresses:
+
+| | index (`Doc.parse`) | tree |
+|---|--:|--:|
+| twitter | 0.82 | 0.97 |
+| citm_catalog | 0.90 | 0.96 |
+| records | 0.81 | 0.95 |
+| canada | 0.96 | 0.99 |
+| gsoc-2018 | 0.92 | 0.98 |
+| github_events | 0.89 | 0.98 |
+| lottie | 0.89 | 0.97 |
+| French text | 1.00 | 1.00 |
+| strings of a few words | 0.95 | 0.99 |
+| strings of 5 to 60 bytes | 0.96 | 0.99 |
+| strings of 5 bytes | 0.65 | 0.93 |
+| names of objects | 0.71 | 0.96 |
+| poet | 0.65 | 0.88 |
+| strings_non_ascii | 0.81 | 0.92 |
+| Devanagari or Thai words | 0.79 to 0.82 | 0.92 |
+| long Devanagari strings | 0.69 | 0.85 |
+| emoji: one, or 60 in a string | 0.85, 0.71 | 0.95, 0.86 |
+| integers | 0.99 | 0.99 |
+| small_containers | 0.98 | 0.99 |
+| nested_100 | 0.92 | 0.98 |
+| a document of 100 bytes | 0.88 | 0.97 |
+| 100,000 documents in lines | 0.90 | 0.96 |
+
+`foldLines` over the documents in lines: 0.93.
+
+**Texts an adversary would choose**, index and tree: `"aaé"` repeated in one string 1.00, 1.01; `"aaaé"` 0.99, 1.00; `"aaa\n"` 1.01, 1.01; strings `"aaé"` 0.78, 0.94;
+strings of two Thai letters 0.83, 0.96; strings of 24 bytes that begin with an escape 0.87, 0.98; ASCII strings of 17, 18 and 20 bytes 0.91 to 0.94, 0.97 to 0.99;
+empty strings 0.75, 0.86; strings of one byte 0.71, 0.93; lines ending in CR LF 0.87, 0.92; numbers of one digit 1.00, 0.99, with a space 1.00, 1.00.
+Texts without strings do not run the new code; for them the three builds differ by up to 10 % in either direction, and the means by at most 2 %.
+
+These texts are arrays of about 1 MB with one string repeated (`["aaé", "aaé", …]`), timed as the lowest of three samples of at least 1.5 ms, in three
+builds whose code is moved by unused functions (the first is the usual build). Arrays without spaces give the same: strings of 10 bytes that begin with an
+escape 0.92, five Cyrillic or Arabic letters 0.94 to 0.96, ASCII strings of 17, 18 and 20 bytes 0.91 to 0.95, `"aaé"` 0.77.
+A second harness, built on its own, found losses for some of these with the usual flags: 1.10 to 1.12 for strings of 10 bytes that begin with an escape and
+for five letters of two bytes each, up to 1.09 for ASCII strings of 17 to 20 bytes and for `"aaé"`; and twitter 0.83 to 0.85, poet 0.68, records 0.86 to 0.88.
+With functions and loops aligned to 64 bytes most of the losses go (escape 1.08 to 1.11, letters 1.03 to 1.04), so they depend on where the code lies.
+A test of the first byte before the block, which would send such strings to `stringEnd` at once, stops the C compiler from comparing the 16 bytes at
+once (twitter 1.00 in place of 0.82), so it is not done.
+The peak of the memory is the same (within 2 MB granularity, for twitter, poet, strings_non_ascii, texts of 0.5 MB and of empty strings).
+The results are the same as before on all 669 test files and 100,000 random and damaged texts.
+
+**In the interpreter** (`#eval`, `#guard`) the index takes 0.94 of the time for twitter, 0.92 for documents of 100 bytes, 1.03 for strings of 5 to 60 bytes,
+and 1.09 for strings of 1 to 8 bytes (trees 0.95, 0.95, 0.99 and 1.07), since a short string now pays for a block that is tested byte by byte.
+
+**Tried and left out.**
+
+* *The reservation of the index from the size of the text*: one entry for every 32 bytes in place of the present estimate, and a copy only above 64 unused
+  entries in place of the present rule. twitter and github_events take 0.90 of the time, but the peak of the memory grows by 4 MB for texts of 0.5 to 1 MB
+  with many values; with one for every 16 bytes the same gain and 2 MB.
+* *A count of the commas, colons and opening brackets* before the index, for an exact reservation: only twitter gains (0.95), and a text with an error
+  at its first byte would first be counted to the end.
+* *The copy of the index at its end* (`Array.extract`, 6 to 9 % of the time for twitter and citm_catalog) as a loop over `USize`: about 3 %.
+* *The first 16 bytes of a string inlined into the main loop*: see above.
+
+**What is left**, from samples of the running program: the main loop of the index takes 30 to 65 % of the time, finding ends most of the rest, the copy at the end
+6 to 9 %, freeing memory 3 to 4 %. For records and small_containers the main loop is mostly waiting for branches the processor predicted wrongly, which
+an index made in two stages, as in simdjson, would avoid (see S4).
 
 ### W5. The text between two escapes is copied whole, if there are few
 
@@ -956,7 +1037,7 @@ calls nothing, and of the vector instructions only the basic ones on 16 bytes (S
 | | Idea | Remark |
 |---|---|---|
 | 1 | Marks for 64 bytes: one bit for each quotation mark, backslash, comma, colon and bracket | **small gain.** With C in place of assembly, the index takes 3 % less time than with S4 for twitter and records, 9 % for citm_catalog and strings of a few words. Instructions on 32 bytes, which `asm_extern` does not have, would gain only for long strings (82 → 51 µs for strings_plain) |
-| 2 | Count the values of a text | to reserve the index exactly. Can be done in Lean, see S4: 5 to 7 % for twitter, small documents lose |
+| 2 | Count the values of a text | to reserve the index exactly. Tried in Lean, see S4 and S5: after S5 5 % for twitter only, and a text with an early error is counted whole |
 | 3 | The end of long strings | only for texts with long strings |
 | 4 | Check a whole text, with "valid" or the first error as the result | large proof |
 | later | Write the index, the digits or the escaped strings directly into an array | needs routines that write memory. Only these would help writing |
