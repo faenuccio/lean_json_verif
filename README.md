@@ -147,10 +147,11 @@ print a number that is not JSON and that the parser rejects, for instance on the
 
 ## Documentation
 
-The documentation site, [faenuccio.github.io/lean_json_verif](https://faenuccio.github.io/lean_json_verif/), has the guarantees
-on one page, each in one sentence with its statement in Lean, and the API (application programming interface) reference of
-`JsonLib`, `JsonSpec` and `JsonLibVerif`. CI builds it for every pull request, as the artifact `site` of the job
-Documentation, and publishes it from `master`. To build it locally (the first time takes about 6 minutes with 8 threads):
+The documentation site has the guarantees on one page, each in one sentence with its statement in Lean, and the API
+(application programming interface) reference of `JsonLib`, `JsonSpec` and `JsonLibVerif`. CI builds it for every pull
+request, as the artifact `site` of the workflow Documentation. Once GitHub Pages is enabled for this repository, CI also
+publishes it from `master`, at [faenuccio.github.io/lean_json_verif](https://faenuccio.github.io/lean_json_verif/); until
+then that address gives nothing. To build it locally (the first time takes about 6 minutes with 8 threads):
 
 ```
 bash docs/site/build.sh

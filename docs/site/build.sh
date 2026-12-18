@@ -34,8 +34,9 @@ cp -r "$build/literate-html" "$site/guarantees"
 # Verso copies the file of `extra_css` only when the page is made again, not when the file changes.
 cp guarantees.css "$site/guarantees/"
 cp -r "$build/doc" "$site/api"
-python3 scripts/strip_sorry.py ../../json_lib_verif/comparator.json "$site"/guarantees/index.html \
-  "$site"/guarantees/ChallengeLib/index.html
+# Without `:= sorry`, with links to the API reference (scripts/guarantees_page.py says what it does).
+python3 scripts/guarantees_page.py ../../json_lib_verif/comparator.json "$site/api/declarations/declaration-data.bmp" \
+  "$site/guarantees"
 # GitHub Pages would otherwise pass the files through Jekyll, which leaves out those whose names begin with `-` or `_`.
 touch "$site/.nojekyll"
 echo "$PWD/$site"

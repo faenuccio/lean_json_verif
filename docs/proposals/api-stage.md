@@ -295,11 +295,14 @@ publishes it from `master`.
 * *The guarantees* are the page that matters most: what is proved about the interface, grouped by what a user does. It is
   `json_lib_verif/ChallengeLib.lean` itself, rendered by Verso's literate pages (`lake build :literateHtml`, configured in
   `docs/site/literate.toml`): its module docs are the prose, the docstring of each theorem stands as a sentence before the
-  statement, and each name in a statement shows its type and docstring on hover. So the page shows exactly the statements
-  that `lake comparator` checks, and cannot drift from them. `docs/site/scripts/strip_sorry.py` removes the `:= sorry` of
-  each statement and Lean's warning about it, and fails unless the page shows exactly the theorems of `comparator.json`.
-  For the page, the head of `ChallengeLib.lean` became a module docstring after its imports, and its list of what has to
-  be trusted moved to a last section; `check_trusted.lean` reads that section.
+  statement, and each name in a statement shows its type and docstring on hover and links to its entry in the API
+  reference. So the page shows exactly the statements that `lake comparator` checks, and cannot drift from them.
+  `docs/site/scripts/guarantees_page.py` removes the `:= sorry` of each statement and Lean's warning about it, adds the
+  links, and shows the names of the theorems without `JsonLib.Guarantee.`; it fails unless the page shows exactly the
+  theorems of `comparator.json` and every name has an entry in the API reference. For the page, the head of
+  `ChallengeLib.lean` became a module docstring after its imports, which opens with what is proved and how it is checked;
+  the details of the file, and the list of what has to be trusted, moved to the last two sections, "How this is checked"
+  and "What has to be trusted"; `check_trusted.lean` reads the second.
 * Tried and not taken: the page of `ChallengeLib.lean` that doc-gen4 makes (the statements as Lean prints them back, with
   all names in full, and the docstring after the statement); a Verso manual with `{docstring}` blocks or statements
   copied into `lean` blocks (each new theorem would have to be added by hand, or the statements copied a third time);
@@ -313,7 +316,8 @@ publishes it from `master`.
 * *Times*, on this machine with 8 threads: a first build, from a fresh clone, 5.5 minutes (Verso and doc-gen4 compiled,
   doc-gen4 reading Lean's modules, `JsonLibVerif` built); after a public definition is added to `JsonLib/Types.lean`, which
   every module imports, a minute; nothing changed, 13 seconds. CI caches `docs/site/.lake` and the `.lake` of the three packages, keyed on the toolchain
-  and the manifest of `docs/site/`, then on the sources.
+  and the manifest of `docs/site/`, then on the sources. Only pushes to `master` save the cache (2.7 GB before compression);
+  pull requests restore it.
 
 ## 6. The plan for the rest of D2
 

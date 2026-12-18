@@ -43,8 +43,12 @@ jobs:
       # of. If only they changed, the newest cache with the same first part is restored, and Lake rebuilds what they
       # touch. The other jobs take nothing from a cache, for the reason given in lean_action_ci.yml; here no tool
       # checks every compiled file that it finds, so the compiled files of a deleted module do no harm.
-      # About 2.7 GB before compression; the site itself, which build.sh makes again each time, is left out.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # About 2.7 GB before compression; the site itself, which build.sh makes again each time, is left out. So the
+      # cache is saved only by pushes to master (below): pull requests can read it, but a cache that a pull request saved
+      # could be read by that pull request alone, and would push master's out of the space that GitHub allows.
+      - name: Restore the build
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             docs/site/.lake
@@ -60,6 +64,17 @@ jobs:
             docs-${{ runner.os }}-${{ hashFiles('docs/site/lean-toolchain', 'docs/site/lake-manifest.json') }}-
       - name: Build the site
         run: bash docs/site/build.sh
+      - name: Save the build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            docs/site/.lake
+            !docs/site/.lake/build/site
+            json_lib/.lake
+            json_spec/.lake
+            json_lib_verif/.lake
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       # GitHub answers 404 while Pages is not enabled. If Pages publishes from a branch instead, the build type is
       # `legacy`, and deploy-pages would fail. configure-pages could enable Pages, but only with a token that has more
       # rights than this workflow's.
@@ -69,10 +84,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if build_type=$(gh api "repos/${{ github.repository }}/pages" --jq .build_type); then
+          # Only "not found" means that Pages is not enabled. Any other failure fails the job, so that a deployment is
+          # never left out unnoticed once Pages is on.
+          if build_type=$(gh api "repos/${{ github.repository }}/pages" --jq .build_type 2> "$RUNNER_TEMP/pages-error"); then
             echo "Pages is enabled, built by: $build_type"
-          else
+          elif grep -q "HTTP 404" "$RUNNER_TEMP/pages-error"; then
             build_type=none
+          else
+            cat "$RUNNER_TEMP/pages-error"
+            exit 1
           fi
           if [ "$build_type" = workflow ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
