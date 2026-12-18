@@ -326,7 +326,7 @@ theorem scalarEqual_iff {a b : Json} (h1 : ∀ es es', a = .arr es → b = .arr 
       (∀ b, v = .bool b → w = .bool b) := by
     intro v w h
     cases h <;> simp
-  cases a <;> cases b <;>
+  cases a using Json.casesOn <;> cases b using Json.casesOn <;>
     first
     | exact (h1 _ _ rfl rfl).elim
     | exact (h2 _ _ _ _ rfl rfl).elim

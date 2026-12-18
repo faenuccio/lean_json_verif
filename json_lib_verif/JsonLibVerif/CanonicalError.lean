@@ -80,10 +80,10 @@ theorem canonicalFrom_error {j : Json} {o : Bool} {ns : Names} {vs : Array Json}
   fun_induction canonicalFrom o ns vs i done rest with
   | case1 o ns vs i done rest h es hes ih => exact ih ⟨hl.leads.inner h.1 h.2 (o' := false) hes, hl⟩ he
   | case2 o ns vs i done rest h ns' vs' hes ih => exact ih ⟨hl.leads.inner h.1 h.2 (o' := true) hes, hl⟩ he
-  | case3 o ns vs i done rest h n hes hs ih => exact ih hl he
-  | case4 o ns vs i done rest h n hes hs =>
+  | case3 o ns vs i done rest h n c x r hes hs ih => exact ih hl he
+  | case4 o ns vs i done rest h n c x r hes hs =>
     cases he
-    exact ⟨_, n, rfl, by rw [hl.leads i h.1 h.2, hes]; rfl, by simpa using hs⟩
+    exact ⟨_, ⟨n, c, x, r⟩, rfl, by rw [hl.leads i h.1 h.2, hes]; rfl, by simpa using hs⟩
   | case5 o ns vs i done rest h _ _ _ ih => exact ih hl he
   | case6 => cases he
   | case7 o ns vs i done h v o' ns' vs' i' done' rest' ih => exact ih hl.2 he
@@ -103,10 +103,10 @@ theorem Json.writeCanonical_error {j : Json} {e : DecodeError} (h : j.writeCanon
       split at he
       · exact canonicalFrom_error (o := false) (rest := .nil) LeadsIn.top he
       · exact canonicalFrom_error (o := true) (rest := .nil) LeadsIn.top he
-      · next n =>
+      · next n c x r =>
         split at he
         · cases he
-        · next hs => cases he; exact ⟨[], n, rfl, rfl, by simpa using hs⟩
+        · next hs => cases he; exact ⟨[], ⟨n, c, x, r⟩, rfl, rfl, by simpa using hs⟩
       · cases he
   obtain ⟨path, n, rfl, h1, h2⟩ := key
   exact ⟨rfl, n, by simpa [notCanonical] using h1, h2⟩

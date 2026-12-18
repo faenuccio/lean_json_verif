@@ -810,6 +810,16 @@ def pushNumber (out : String) (n : @& JsonNumber) (js : Bool := false) : String 
   else if isTiny n.coeff n.exp.natAbs then pushScientific out n.coeff n.exp
   else pushFixed out n.coeff n.exp.natAbs
 
+/-- `pushNumber` of the number with these parts, for a number of a tree, which has no `JsonNumber`. -/
+def pushParts (out : String) (neg : Bool) (coeff : @& Nat) (exp : @& Int) (js : Bool) : String :=
+  let out := if neg then out.push '-' else out
+  if 0 ≤ exp then
+    if exp ≤ 20 ∧ (js = false ∨ (decimalDigits coeff).utf8ByteSize + exp.toNat ≤ 21) then
+      pushMany '0' exp.toNat (pushDigits out coeff)
+    else pushScientific out coeff exp
+  else if isTiny coeff exp.natAbs then pushScientific out coeff exp
+  else pushFixed out coeff exp.natAbs
+
 /-! An integer is written without its `JsonNumber`, for which zeros at the end would be removed and then written again. -/
 
 theorem toDigits_zeros {c : Nat} (hc : c ≠ 0) : ∀ k, Nat.toDigits 10 (c * 10 ^ k) = Nat.toDigits 10 c ++ List.replicate k '0'
@@ -972,7 +982,7 @@ noncomputable def Around.remaining : Around → Nat
   | .null => out ++ "null"
   | .bool true => out ++ "true"
   | .bool false => out ++ "false"
-  | .num n => pushNumber out n js
+  | .number n c x _ => pushParts out n c x js
   | .str s => pushString ascii out s
   | _ => out
 

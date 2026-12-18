@@ -228,6 +228,12 @@ def number (a : @& ByteArray) (i e : USize) : JsonNumber :=
       else digits a i p * pow10 f.toNat + digits a (p + 1) q
     JsonNumber.make neg c (x - f.toNat)
 
+/-- `f` of the parts of `number a i e`. The compiled program makes no `JsonNumber` for it. -/
+@[inline] def numberWith {α : Type} (f : (neg : Bool) → (c : Nat) → (x : Int) → (c % 10 ≠ 0 ∨ neg = false ∧ c = 0 ∧ x = 0) → α)
+    (a : @& ByteArray) (i e : USize) : α :=
+  match inline (number a i e) with
+  | ⟨neg, c, x, h⟩ => f neg c x h
+
 /-! ## Straight to a word or a float
 
 A typed reader needs the number only for a moment. So the compiled program makes no `JsonNumber` for it: where `number` stands in

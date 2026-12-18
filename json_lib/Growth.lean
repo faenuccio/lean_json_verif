@@ -435,11 +435,11 @@ def others : List Case :=
   let shallow (c : Case) : Case := { c with size := 100 }
   let object (n : Nat) : Json := treeOf ("{" ++ list n (fun i => s!"\"{i}\":{i}") ++ "}")
   let toFloat (name : String) (text : Nat → String) : Case :=
-    case s!"toFloat: {name}" (fun n => treeOf (text n)) fun | .num x => x.toFloat.toBits.toNat | _ => 0
+    case s!"toFloat: {name}" (fun n => treeOf (text n)) fun j => j.num?.elim 0 (·.toFloat.toBits.toNat)
   let canonical (name : String) (text : Nat → String) : Case :=
     case s!"writeCanonical: {name}" (fun n => treeOf (text n)) canonicalSize
   let number (name : String) (f : JsonNumber → Nat) (text : Nat → String) : Case :=
-    case s!"{name}" (fun n => treeOf (text n)) fun | .num x => f x | _ => 0
+    case s!"{name}" (fun n => treeOf (text n)) fun j => j.num?.elim 0 f
   let digits (n : Nat) : String := "".pushn '7' n
   let onRoot (name : String) (text : Nat → String) (f : (d : Doc) → Nat) : Case := case name (fun n => docOf (text n)) (·.elim 0 f)
   [onRoot "num?, many digits" digits fun d => d.root.num?.toOption.elim 0 (·.coeff % 10),
@@ -536,7 +536,7 @@ def others : List Case :=
      (fun n => "{\"" ++ "".pushn 'a' (10 * n) ++ "\\ud800\":1,\"" ++ "".pushn 'a' (10 * n) ++ "\\ud800\":1}")
      fun s => docSize { repeatedNames := .reject, loneSurrogates := .onAccess } s.toUTF8,
    case "compare, long numbers" (fun n => (treeOf ("".pushn '7' n), treeOf ("".pushn '7' n ++ "1e-1")))
-     fun | (.num x, .num y) => if x < y then 1 else 2 | _ => 0,
+     fun | (x, y) => match x.num?, y.num? with | some x, some y => if x < y then 1 else 2 | _, _ => 0,
    toFloat "an integer of many digits" fun n => "".pushn '7' n,
    toFloat "many digits, number near 1" fun n => "".pushn '7' n ++ s!"e-{n}",
    toFloat "many digits, number near 0" fun n => "".pushn '7' n ++ s!"e-{n + 320}",

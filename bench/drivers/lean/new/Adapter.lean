@@ -88,7 +88,7 @@ partial def digest (tree : Json) (d : Digest) : Digest :=
   match tree with
   | .null => d.null
   | .bool value => d.bool value
-  | .num value => d.number value.toFloat
+  | .number neg c x h => d.number (JsonNumber.mk neg c x h).toFloat
   | .str text => d.string text
   | .arr elements => elements.foldl (fun d element => digest element d) d.array
   | .obj names values => values.foldl (fun d value => digest value d) (names.keys.foldl Digest.name d.object)
@@ -97,7 +97,7 @@ partial def use (tree : Json) (u : Use) : Use :=
   match tree with
   | .null => u.value
   | .bool value => u.bool value
-  | .num value => u.number value
+  | .number neg c x h => u.number ⟨neg, c, x, h⟩
   | .str text => u.string text
   | .arr elements => elements.foldl (fun u element => use element u) u.value
   | .obj names values => values.foldl (fun u value => use value u) (names.keys.foldl Use.name u.value)

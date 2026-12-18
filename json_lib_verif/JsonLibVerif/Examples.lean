@@ -22,7 +22,7 @@ open Json
 partial def render : Json → String
   | .null => "null"
   | .bool b => toString b
-  | .num n => s!"{n.signed}e{n.exp}"
+  | .number neg c x _ => s!"{if neg then "-" else ""}{c}e{x}"
   | .str s => s.quote
   | .arr vs => "[" ++ ",".intercalate (vs.toList.map render) ++ "]"
   | j => "{" ++ ",".intercalate (j.members.toList.map fun (k, v) => k.quote ++ ":" ++ render v) ++ "}"
@@ -50,7 +50,7 @@ def tree (s : String) (o : ReadOptions := {}) : String :=
   "1234567890123456789012345678901234567890123456789012345678901234567890123456789e-41"
 #guard tree "1e1000000000000000000000" = "1e1000000000000000000000"
 #guard (Json.parse (String.ofList (List.replicate 1000 '7'))).toOption.any fun
-  | .num n => n.coeff == 7 * ((10 ^ 1000 - 1) / 9)
+  | .number _ c _ _ => c == 7 * ((10 ^ 1000 - 1) / 9)
   | _ => false
 #guard (JsonNumber.make true 120000 (-3)).coeff = 12 ∧ (JsonNumber.make true 120000 (-3)).exp = 1
 #guard (JsonNumber.ofInt (-(10 ^ 5000) * 7)).exp = 5000

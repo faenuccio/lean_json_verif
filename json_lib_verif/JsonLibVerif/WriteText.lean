@@ -171,7 +171,7 @@ mutual
   | .null => ['n', 'u', 'l', 'l']
   | .bool true => ['t', 'r', 'u', 'e']
   | .bool false => ['f', 'a', 'l', 's', 'e']
-  | .num n => numberText n sp.js
+  | .number n c x h => numberText ⟨n, c, x, h⟩ sp.js
   | .str s => stringText ascii s
   | .arr ⟨es⟩ => '[' :: Json.elementsText sp ascii (d + 1) true es
   | .obj ns ⟨vs⟩ => '{' :: Json.membersText sp ascii (d + 1) true ns.keys.toList vs
@@ -190,6 +190,10 @@ mutual
     | k :: ks => sp.before d first ++ stringText ascii k ++ ':' :: sp.colon.toList ++ Json.text sp ascii d v ++
         Json.membersText sp ascii d false ks vs
 end
+
+@[simp] theorem Json.text_num (sp : Space) (ascii : Bool) (d : Nat) (n : JsonNumber) :
+    (Json.num n).text sp ascii d = numberText n sp.js := by
+  cases n; rfl
 
 namespace Internal
 
@@ -235,7 +239,7 @@ theorem pushScalar_toList {out : String} {j : Json} {d : Nat} (ha : ∀ es, j �
   | arr es => exact absurd rfl (ha es)
   | obj ns vs => exact absurd rfl (ho ns vs)
   | bool b => cases b <;> simp [pushScalar, Json.text]
-  | num n => exact pushNumber_toList out n sp.js
+  | num n => obtain ⟨neg, c, x, h⟩ := n; exact pushNumber_toList out ⟨neg, c, x, h⟩ sp.js
   | str s => exact pushString_toList ascii out s
   | null => simp [pushScalar, Json.text]
 

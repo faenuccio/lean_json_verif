@@ -80,7 +80,7 @@ another interface:
 | `j.getObjVal? k`, `j.getArrVal? i` | `j.get? k`, `j.at? i`, which return an `Option` |
 | `j.getObjValAs? α k`, `j.getStr?`, … | `fromJson?`, a `match` on the tree, or a document (`Doc`) with `get?`, `str?`, … |
 | `j.setObjVal! k v` | `j.set k v`, an `Option`; also `erase`, `modify` |
-| `.num ⟨mantissa, exponent⟩`, `.obj map` | `.num n` with `n.neg`, `n.coeff`, `n.exp` (made by `JsonNumber.make`); `j.members`, `Json.mkObj` |
+| `.num ⟨mantissa, exponent⟩`, `.obj map` | `.num n` makes a number from `n : JsonNumber` (made by `JsonNumber.make`); a `match` takes it apart as `.number neg coeff exp _`, and `j.num?` gives the `JsonNumber`; `j.members`, `Json.mkObj` |
 | `JsonNumber.fromFloat? x` | `JsonNumber.ofFloat? x`, which loses no digit |
 | `json% {a : $(e)}` | the same; also `json% {"a": (e)}`, and `(e)` for a name |
 | an instance with `fromJson? j := …` | an instance with `read n := …` on a node, see [the guide](json_lib/README.md#readers-and-writers-by-hand) |

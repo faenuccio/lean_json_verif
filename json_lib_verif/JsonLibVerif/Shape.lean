@@ -17,7 +17,7 @@ mutual
 @[expose] def Json.Balanced : Json → Prop
   | .arr ⟨es⟩ => Json.AllBalanced es
   | .obj names ⟨vs⟩ => names.keys.size = vs.length ∧ Json.AllBalanced vs
-  | .null | .bool _ | .num _ | .str _ => True
+  | .null | .bool _ | .number .. | .str _ => True
 @[expose] def Json.AllBalanced : List Json → Prop
   | [] => True
   | v :: vs => v.Balanced ∧ Json.AllBalanced vs
@@ -116,7 +116,7 @@ theorem scalar_balanced {p k : Nat} {j : Json} (e : scalar d p k = .ok j) : j.Ba
   · split at e
     · obtain ⟨n, h⟩ := numberJson_num d.bytes (Internal.node d p).start.toUSize (Internal.node d p).endOf.toUSize
       rw [h] at e
-      cases e; rw [Json.Balanced]; trivial
+      cases e; cases n; exact trivial
     · split at e
       · cases e; rw [Json.Balanced]; trivial
       · cases e; split

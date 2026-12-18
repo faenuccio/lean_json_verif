@@ -143,7 +143,7 @@ namespace Json
 @[inline] def parts {ε : Type} (num : JsonNumber → Except ε Lean.JsonNumber) : (j : Json) → Part Json Lean.Json ε j
   | .null => .scalar (.ok .null)
   | .bool b => .scalar (.ok (.bool b))
-  | .num n => .scalar (match num n with | .ok n => .ok (.num n) | .error e => .error e)
+  | .number n c x h => .scalar (match num ⟨n, c, x, h⟩ with | .ok n => .ok (.num n) | .error e => .error e)
   | .str s => .scalar (.ok (.str s))
   | .arr es => .node false (es.toList.map fun j => ("", j)) (by
       obtain ⟨es⟩ := es

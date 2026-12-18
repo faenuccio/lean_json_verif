@@ -66,7 +66,7 @@ noncomputable def Pairs.remaining : Pairs → Nat
 @[inline] def scalarEqual : Json → Json → Bool
   | .null, .null => true
   | .bool a, .bool b => a == b
-  | .num a, .num b => decide (a = b)
+  | .number n c x h, .number n' c' x' h' => decide ((⟨n, c, x, h⟩ : JsonNumber) = ⟨n', c', x', h'⟩)
   | .str a, .str b => a == b
   | _, _ => false
 
@@ -147,7 +147,7 @@ noncomputable def Hashing.remaining : Hashing → Nat
 @[inline] def hashScalar : Json → UInt64
   | .null => 3
   | .bool b => hash b
-  | .num n => mixHash 5 (hash n)
+  | .number n c x h => mixHash 5 (hash (⟨n, c, x, h⟩ : JsonNumber))
   | .str s => hash s
   | _ => 0
 
