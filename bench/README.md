@@ -452,9 +452,9 @@ The charts of single points are not in git; `bench.py report` draws them.
 
 ## Three more drivers
 
-OCaml's yojson, Node's `JSON.parse` and `JSON.stringify`, and Java's Jackson have drivers, which have not been run yet. Until the final measurements, the runs and the charts keep to
-Lean core, serde_json, yyjson and simdjson, so these three are not among the default libraries, nor in `features`, `memory`, `cores` and the charts. A run measures them only when
-they are named in full:
+OCaml's yojson, Node's `JSON.parse` and `JSON.stringify`, and Java's Jackson have drivers, which have not been run yet. Until the final measurements they are left out: they are not among
+the default libraries of a run, nor in `features`, `memory`, `cores` and the speed charts (which show Lean core, serde_json, yyjson, simdjson and Python's `json`). A run measures them
+only when they are named in full:
 
 ```sh
 bench/bench.py fetch yojson node jackson   # Node, the JDK and Jackson into cache/; checks what opam has
@@ -477,17 +477,24 @@ the other libraries here: it passes over unknown fields, and refuses text after 
 
 What differs from the other libraries:
 
-* yojson refuses a field that may be `null` when it is missing, as Lean core does; it takes negative integers for natural numbers, accepts `NaN` and `Infinity`, and does not check UTF-8.
-* Jackson takes `null` for a string or a list, `1.5` and `"12"` for an integer (conversions that it makes by default), and a point of three numbers in `canada`. By default it refuses nesting
-  deeper than 500 and numbers longer than 1000 characters, so some of `decimals_1000` and of the adversarial inputs.
-* Node decodes the bytes as `buffer.toString()` does, which puts U+FFFD in place of invalid UTF-8 instead of refusing it. A string of JavaScript has at most 2^29 - 24 characters, so `size_1GB` fails.
+* yojson refuses a field that may be `null` when it is missing, as Lean core does; its natural numbers are `int` of 63 bits. It accepts comments, `NaN` and `Infinity`, and does not check UTF-8.
+* Jackson's integers are `long`, of 64 bits with a sign, so for the natural numbers of the types it takes `-1` and refuses 2^63 and more. By default (`ALLOW_COERCION_OF_SCALARS` and
+  `ACCEPT_FLOAT_AS_INT`, read in the code of 3.3.1) it converts: numbers and booleans to strings, strings to numbers and booleans, integers to booleans, and `1.5` to an integer by
+  cutting it. It takes `null` for a string or a list, and a point of three numbers in `canada`. By default it refuses nesting deeper than 500 and numbers longer than 1000
+  characters, so some of `decimals_1000` and of the adversarial inputs. `write-indented` is its default style: members on lines of their own, indented by two spaces, ` : ` between a name and its value, and the elements of an array on one line.
+* Node decodes the bytes as `buffer.toString()` does, which puts U+FFFD in place of invalid UTF-8 instead of refusing it. A string of JavaScript has at most 2^29 - 24 characters, so
+  `size_1GB` fails. Every number is a 64-bit floating-point number: integers beyond 2^53 are rounded, also those of 64 bits that the tables count as exact. Its typed reader takes `1.0`
+  for an `id`, and refuses one of 2^53 or more.
+* OCaml 5 runs on a stack of its own, 1 GiB by default, and does not look at the limit of the system. The suite gives it what Lean gets (`OCAMLRUNPARAM`): 1 GiB for the points,
+  and the same 8 MiB as all others for the adversarial inputs and the table of features.
 * `read-use` adds up the length of each string in the units of JavaScript and Java (UTF-16), not in bytes; the digest that is compared counts bytes, and is not timed.
 
 **Start and warm-up of Node and Java.** Node and the JVM (Java virtual machine) compile code while it runs (just in time). The time of a process includes the start of Node or the JVM,
 but nothing of it is measured: as in every driver, the clock runs only around the calls. The first call (`first_ns`, in the table of first calls) is made cold. Then the driver of Node or Java
 makes calls in windows of at least 100 ms, for at least 1 second, until a window is no more than 2 % faster than the best one before, and for at most 5 seconds; only then are the batch
-and the samples measured as usual. There is no such warm-up when a call takes more than 2 seconds (there are at most 3 samples then), nor with `xN`, as then the number of calls must not
-depend on the time. V8's `JSON.parse` and `JSON.stringify` are written in C++, so in Node it is the code of the driver that is compiled, such as the visit of `read-use`; in Java it is
+and the samples measured as usual, the batch from the time of a warm call. There is no such warm-up when a call takes more than 2 seconds (there are at most 3 samples then); nor with `xN`,
+as then the number of calls must not depend on the time, so the counts of cycles and instructions of Node and Java include cold calls and the work of their compilers; nor for the
+adversarial inputs, whose processes may last 10 seconds: there the suite sets `BENCH_WARM_UP=0`, so that Node and Java reach the limit of time at the same sizes as the others. V8's `JSON.parse` and `JSON.stringify` are written in C++, so in Node it is the code of the driver that is compiled, such as the visit of `read-use`; in Java it is
 all of Jackson. yojson is compiled before, like the libraries in C, C++ and Rust, and its driver has no warm-up.
 
 The process runs on one logical processor, like all others. The compilers and the garbage collector of V8 and of the JVM run in threads of their own, which then share this processor with the program, and their

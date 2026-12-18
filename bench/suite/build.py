@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import tarfile
 from pathlib import Path
 
@@ -96,7 +97,7 @@ def built(library):
         return {"version": load("sources.toml")["python"], "compiler": "", "flags": "prebuilt"}
     binary = executable(library)
     if not note_file(binary).exists():
-        raise SystemExit(f"{library} is not built: run `bench.py build`")
+        raise SystemExit(f"{library} is not built: run `bench.py build{f' {library}' if library in LATER else ''}`")
     note = json.loads(note_file(binary).read_text())
     if note["binary"] != digest(binary):
         raise SystemExit(f"{binary} is not what its note describes: run `bench.py build`")
@@ -177,15 +178,25 @@ def build_rust(name):
 
 
 def later_note(name):
-    """What the driver of a library that is measured only when named must be built from now."""
+    """What the driver of a library that is measured only when named must be built from now. Stops the suite with a hint if its
+    toolchain is missing."""
+    try:
+        return toolchain_note(name)
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"{name}: the toolchain is missing or fails ({error}): run `bench.py fetch {name}` and `bench.py build {name}`") from None
+
+
+def toolchain_note(name):
     pins = load("sources.toml")["later"][name]
     if name == "yojson":
-        packages = {package: output("ocamlfind", "query", "-format", "%v", package) for package in ("yojson", "ppx_deriving_yojson")}
-        if wrong := [f"{package} {version}" for package, version in packages.items() if version != pins[package]]:
-            raise SystemExit(f"opam has {', '.join(wrong)}, sources.toml pins another version: see `bench.py fetch yojson`")
-        compiler = f"ocamlopt {output('ocamlfind', 'ocamlopt', '-version')}"
-        version = f"yojson {packages['yojson']}, ppx_deriving_yojson {packages['ppx_deriving_yojson']}"
-        flags = "ocamlopt with its default flags (no flambda); the C stub with those of ocamlopt"
+        found = {package: output("ocamlfind", "query", "-format", "%v", package) for package in ("yojson", "ppx_deriving_yojson")}
+        found["ocaml"] = output("ocamlfind", "ocamlopt", "-version")
+        if wrong := [f"{package} {version}" for package, version in found.items() if version != pins[package]]:
+            raise SystemExit(f"opam has {', '.join(wrong)}, sources.toml pins other versions: see `bench.py fetch yojson`")
+        flambda = "flambda: true" in output("ocamlfind", "ocamlopt", "-config").splitlines()
+        compiler = f"ocamlopt {found['ocaml']}{' with flambda' if flambda else ''}"
+        version = f"yojson {found['yojson']}, ppx_deriving_yojson {found['ppx_deriving_yojson']}"
+        flags = f"ocamlopt with its default flags{'' if flambda else ' (no flambda)'}; the C stub with those of ocamlopt"
     elif name == "node":
         compiler, version, flags = f"Node {output(node_executable(), '--version')}", pins["version"], "--expose-gc"
     else:

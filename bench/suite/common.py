@@ -65,9 +65,9 @@ REFERENCES = {
     "lean-core": "lean-core",
 }
 
-# Libraries measured only when they are named, by their full name, as in `--libraries node`: until the final measurements, the
-# runs and the charts keep to Lean core, serde_json, yyjson and simdjson. Each with the file in `cache/build/` that is its
-# driver; `bench.py fetch` and `bench.py build` take their names as well.
+# Libraries measured only when they are named, by their full name, as in `--libraries node`: until the final measurements, they
+# are not in the default runs nor in the charts. Each with the file in `cache/build/` that is its driver; `bench.py fetch` and
+# `bench.py build` take their names as well.
 LATER = {"yojson": "yojson", "node": "node.mjs", "jackson": "jackson.jar"}
 
 # What the tree of a library holds for each kind of number: short ones (integers of 64 bits, and decimals
@@ -89,7 +89,9 @@ NUMBERS = {
     "serde-exact": TEXT,
     "python": ROUNDING | {"long integers": "exact"},
     "yojson": ROUNDING | {"long integers": "text"},  # `int` has 63 bits; a longer integer is kept as text
-    "node": ROUNDING,  # every number is a 64-bit floating-point number, so integers beyond 2^53 are rounded too
+    # Every number is a 64-bit floating-point number, so integers beyond 2^53 are rounded too; the kinds cannot say so for those
+    # of 64 bits, which count as short, and the check of the written text shows it.
+    "node": ROUNDING,
     "jackson": ROUNDING | {"long integers": "exact"},  # integers of any size; decimals as `double`
 }
 
