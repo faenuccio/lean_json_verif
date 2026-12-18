@@ -251,11 +251,15 @@ def merge(name, parts, replace=False):
         environment["disturbed"] += other["disturbed"]
         environment["finished"] = other["finished"]
         records += found
-    # How many processes stand behind each result: the rounds of every part that measured it.
+    # How many processes stand behind each result: the rounds of every part that measured it. A part that is itself
+    # a merged run counts with its own number, if it is the same for all its results.
     seen = {}
     for part, (other, found) in zip(parts, runs):
+        rounds = other.get("rounds_per_result", [other["plan"]["rounds"]])
+        if len(rounds) != 1:
+            raise SystemExit(f"{part} joins results of {' and '.join(map(str, rounds))} processes; merge its parts instead")
         for key in {(record["library"], record["point"], record["task"]) for record in found if "library" in record}:
-            seen[key] = seen.get(key, 0) + other["plan"]["rounds"]
+            seen[key] = seen.get(key, 0) + rounds[0]
     environment["rounds_per_result"] = sorted(set(seen.values()))
     # In the order of a single run; the tables and charts keep it.
     order = {library: place for place, library in enumerate([step.library for step in steps()] + list(REFERENCES))}
