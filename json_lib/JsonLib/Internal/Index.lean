@@ -90,6 +90,113 @@ termination_by n
   | some (.utf8 n lo hi) => utf8Rest a i lo hi n
   | _ => 0
 
+/-- `utf8End`, as it is compiled: sequences of two bytes, and those of three that allow every second byte, are tested without a loop. -/
+@[inline] def utf8EndFast (a : @& ByteArray) (i : USize) (b : UInt8) : USize :=
+  if b - 0xC2 < 0x1E then
+    if h : i < a.usize then if a.uget i (lt_size h) ^^^ 0x80 < 0x40 then i + 1 else 0 else 0
+  else if h : (b - 0xE1 < 0x0F ∧ b ≠ 0xED) ∧ i < a.usize ∧ .ofNat 2 ≤ a.usize - i then
+    if (a.uget i (lt_size h.2.1) ^^^ 0x80) ||| (a.uget (i + 1) (add_lt_size (m := 2) (by decide) h.2 1 (by decide)) ^^^ 0x80) < 0x40
+    then i + 2 else 0
+  else utf8End a i b
+
+theorem utf8Lead_two (b : UInt8) : b - 0xC2 < 0x1E → utf8Lead b = some (.utf8 0 0x80 0xBF) := by
+  revert b; exact forall_byte (by decide +kernel)
+
+theorem utf8Lead_three (b : UInt8) : b - 0xE1 < 0x0F ∧ b ≠ 0xED → utf8Lead b = some (.utf8 1 0x80 0xBF) := by
+  revert b; exact forall_byte (by decide +kernel)
+
+theorem following (b : UInt8) : b ^^^ 0x80 < 0x40 ↔ 0x80 ≤ b ∧ b ≤ 0xBF := by
+  revert b; exact forall_byte (by decide +kernel)
+
+theorem or_lt_0x40 (x y : UInt8) : x ||| y < 0x40 ↔ x < 0x40 ∧ y < 0x40 := by
+  simp only [UInt8.lt_iff_toNat_lt, UInt8.toNat_or]
+  exact ⟨fun h => ⟨Nat.lt_of_le_of_lt Nat.left_le_or h, Nat.lt_of_le_of_lt Nat.right_le_or h⟩,
+    fun h => Nat.or_lt_two_pow (n := 6) h.1 h.2⟩
+
+@[csimp] theorem utf8End_fast : @utf8End = @utf8EndFast := by
+  funext a i b
+  unfold utf8EndFast
+  split
+  · next hb =>
+    rw [utf8End, utf8Lead_two b hb]; dsimp only; unfold utf8Rest
+    split
+    · simp only [following, ite_true]
+    · rfl
+  · split
+    · next h =>
+      have h1 : i + 1 < a.usize := USize.lt_iff_toNat_lt.2 (by
+        have := toNat_add (m := 2) (by decide) h.2 (n := 2) (by decide); have := toNat_succ h.2.1; omega)
+      rw [utf8End, utf8Lead_three b h.1]; dsimp only; unfold utf8Rest
+      rw [dite_eq_left h.2.1]; simp only [or_lt_0x40, following]
+      by_cases p : 0x80 ≤ a.uget i (lt_size h.2.1) ∧ a.uget i (lt_size h.2.1) ≤ 0xBF
+      · simp only [p, true_and, ite_true, show (1 : Nat) ≠ 0 from by decide, ite_false]
+        unfold utf8Rest
+        rw [dite_eq_left h1]
+        have e : i + 1 + 1 = i + 2 := by
+          rw [USize.add_assoc]; first | rfl | exact congrArg (i + ·) (USize.ofNat_add 1 1).symm | decide
+        simp only [ite_true, Nat.sub_self, e]
+      · simp only [p, false_and, ite_false]
+    · rfl
+
+/-! ## Progress -/
+
+section
+variable {a : ByteArray}
+
+/-- `e` is 0 or a later position. -/
+def Later (a : ByteArray) (i e : USize) : Prop := e = 0 ∨ i.toNat < e.toNat ∧ e.toNat ≤ a.size
+
+theorem Later.trans {i j e : USize} (h : i.toNat ≤ j.toNat) (h' : Later a j e) : Later a i e :=
+  h'.imp id (fun h' => ⟨by omega, h'.2⟩)
+theorem Later.succ {i : USize} (h : i < a.usize) : Later a i (i + 1) := by
+  have := toNat_succ h; have := lt_size h; exact .inr (by omega)
+theorem Later.next {i e : USize} (h : i < a.usize) (h' : Later a (i + 1) e) : Later a i e :=
+  h'.trans (by have := toNat_succ h; omega)
+theorem Later.zero (i : USize) : Later a i 0 := .inl rfl
+
+theorem later_hexEnd : ∀ (n : Nat) {i : USize}, Later a i (hexEnd a i (n + 1))
+  | 0, i => by
+    simp only [hexEnd]
+    split
+    · next h => split <;> first | exact .succ h | exact .zero _
+    · exact .zero _
+  | n + 1, i => by
+    rw [hexEnd]
+    split
+    · next h => split <;> first | exact .next h (later_hexEnd n) | exact .zero _
+    · exact .zero _
+theorem later_escapeEnd (i : USize) : Later a i (escapeEnd a i) := by
+  unfold escapeEnd
+  split
+  · next h =>
+    dsimp only; split
+    · exact .succ h
+    · split <;> first | exact .next h (later_hexEnd 3) | exact .zero _
+  · exact .zero _
+theorem later_utf8Rest (n : Nat) {i : USize} (lo hi : UInt8) : Later a i (utf8Rest a i lo hi n) := by
+  induction n generalizing i lo hi with
+  | zero =>
+    rw [utf8Rest]; split
+    · next h => dsimp only; split <;> first | exact .succ h | exact .zero _
+    · exact .zero _
+  | succ n ih =>
+    rw [utf8Rest]; split
+    · next h => dsimp only; split <;> first | exact .next h (ih _ _) | exact .zero _
+    · exact .zero _
+theorem later_utf8End (i : USize) (b : UInt8) : Later a i (utf8End a i b) := by
+  unfold utf8End; split
+  · exact later_utf8Rest _ _ _
+  · exact .zero _
+
+theorem ite_later {α : Type} {i j e : USize} (hj : i.toNat ≤ j.toNat) (h : Later a j e) (x : α) (f : α) :
+    (if i < e then x else f) = if e = 0 then f else x := by
+  rcases h with rfl | h
+  · simp [USize.not_lt_zero]
+  · have : i < e := USize.lt_iff_toNat_lt.2 (by omega)
+    simp only [this, ite_true, show e ≠ 0 from fun h0 => by simp [h0] at this, ite_false]
+
+end
+
 /-- Inside a string. The result is the second number of its entry, or 0. -/
 def stringEnd (a : @& ByteArray) (i : USize) (esc : Bool) : Nat :=
   let j := plainEnd a i
@@ -110,6 +217,77 @@ decreasing_by
     have : i.toNat ≤ j.toNat := le_plainEnd a i
     have := lt_size h
     exact Nat.sub_lt_sub_left (by omega) (USize.lt_iff_toNat_lt.1 (by assumption : i < k))
+
+/-- `stringEnd`, as it is compiled: the first 16 bytes are marked at once, without a call of `plainEnd`, since most strings end there.
+`Bool.toNat` would be a call. -/
+def stringEndFast (a : @& ByteArray) (i : USize) (esc : Bool) : Nat :=
+  if h : i < a.usize ∧ 16 ≤ a.usize - i then
+    let m := mark16 notPlain a i h
+    if m = 0 then stringEnd a (i + 16) esc
+    else
+      let z := i + (lowestBit m.toUInt64).toUSize
+      if hz : z < a.usize then if a.uget z (lt_size hz) = 0x22 then 2 * (z + 1).toNat + (if esc then 1 else 0) else stringEnd a z esc
+      else stringEnd a z esc
+  else stringEnd a i esc
+
+theorem plainEnd_of_le {a : ByteArray} : ∀ (n : Nat) {i j : USize}, j.toNat = i.toNat + n → j.toNat ≤ (plainEnd a i).toNat →
+    plainEnd a j = plainEnd a i
+  | 0, i, j, e, _ => by rw [show j = i from USize.toNat_inj.1 (by omega)]
+  | n + 1, i, j, e, h => by
+    have hp : plainEnd a i = if h : i < a.usize then if isPlain (a.uget i (lt_size h)) then plainEnd a (i + 1) else i else i := by
+      rw [plainEnd]
+    by_cases hi : i < a.usize
+    · by_cases hb : isPlain (a.uget i (lt_size hi))
+      · rw [hp, dite_eq_left hi, ite_eq_left hb] at h ⊢
+        exact plainEnd_of_le n (by rw [toNat_succ hi]; omega) h
+      · rw [hp, dite_eq_left hi, ite_eq_right hb] at h; omega
+    · rw [hp, dite_eq_right hi] at h; omega
+
+theorem stringEnd_of_le {a : ByteArray} {i j : USize} (esc : Bool) (h1 : i.toNat ≤ j.toNat) (h2 : j.toNat ≤ (plainEnd a i).toNat) :
+    stringEnd a j esc = stringEnd a i esc := by
+  have e := plainEnd_of_le (j.toNat - i.toNat) (by omega) h2
+  have hj := le_plainEnd a i
+  rw [stringEnd.eq_1 a j, stringEnd.eq_1 a i, e]
+  dsimp only
+  split
+  · next h =>
+    have hs : (plainEnd a i).toNat ≤ (plainEnd a i + 1).toNat := by rw [toNat_succ h]; omega
+    split
+    · rfl
+    · split
+      · rw [ite_later (by omega) (later_escapeEnd _), ite_later (by omega) (later_escapeEnd _)]
+      · split
+        · rfl
+        · rw [ite_later (by omega) (later_utf8End _ _), ite_later (by omega) (later_utf8End _ _)]
+  · rfl
+
+@[csimp] theorem stringEnd_fast : @stringEnd = @stringEndFast := by
+  funext a i esc
+  unfold stringEndFast
+  split
+  · next h =>
+    have e := plainBlocks_eq a i
+    rw [plainBlocks, blocks, dite_eq_left h] at e
+    dsimp only at e ⊢
+    have hi := le_plainEnd a i
+    split
+    · next hm =>
+      rw [ite_eq_left hm] at e
+      have e' : plainEnd a (i + 16) = plainEnd a i := by rw [← e, ← plainBlocks, plainBlocks_eq]
+      have := le_plainEnd a (i + 16)
+      have h16 : (i + 16).toNat = i.toNat + 16 := (toNat_add (m := 16) (by decide) h (n := 16) (by decide)).1
+      have := congrArg USize.toNat e'
+      exact (stringEnd_of_le esc (by omega) (by omega)).symm
+    · next hm =>
+      rw [ite_eq_right hm] at e
+      split
+      · next hz =>
+        split
+        · next hq =>
+          rw [stringEnd.eq_1, ← e]; dsimp only; rw [dite_eq_left hz, ite_eq_left hq]; cases esc <;> rfl
+        · exact (stringEnd_of_le esc (by rw [e]; exact hi) (by rw [e]; exact Nat.le_refl _)).symm
+      · exact (stringEnd_of_le esc (by rw [e]; exact hi) (by rw [e]; exact Nat.le_refl _)).symm
+  · rfl
 
 /-! ## Literals -/
 

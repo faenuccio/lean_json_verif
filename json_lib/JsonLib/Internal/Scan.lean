@@ -77,16 +77,20 @@ theorem add_lt_size {a : ByteArray} {i : USize} {m : Nat} (hm : m < 2 ^ 32) (h :
     (i + .ofNat n).toNat < a.size := by
   have := toNat_add hm h (Nat.le_of_lt hn); have := usize_le a; omega
 
+/-- The marks of `f` for the 16 bytes from `i`. -/
+@[inline] def mark16 (f : UInt8 → UInt8) (a : @& ByteArray) (i : USize) (h : i < a.usize ∧ 16 ≤ a.usize - i) : UInt32 :=
+  have at16 := add_lt_size (m := 16) (by decide) h
+  marks f (a.uget i (lt_size h.1)) (a.uget (i + 1) (at16 1 (by decide))) (a.uget (i + 2) (at16 2 (by decide)))
+    (a.uget (i + 3) (at16 3 (by decide))) (a.uget (i + 4) (at16 4 (by decide))) (a.uget (i + 5) (at16 5 (by decide)))
+    (a.uget (i + 6) (at16 6 (by decide))) (a.uget (i + 7) (at16 7 (by decide))) (a.uget (i + 8) (at16 8 (by decide)))
+    (a.uget (i + 9) (at16 9 (by decide))) (a.uget (i + 10) (at16 10 (by decide))) (a.uget (i + 11) (at16 11 (by decide)))
+    (a.uget (i + 12) (at16 12 (by decide))) (a.uget (i + 13) (at16 13 (by decide))) (a.uget (i + 14) (at16 14 (by decide)))
+    (a.uget (i + 15) (at16 15 (by decide)))
+
 /-- The first position from `i` where `f` is 1. If fewer than 16 bytes are left before one is found, `F` goes on. -/
 @[specialize] def blocks (f : UInt8 → UInt8) (F : ByteArray → USize → USize) (a : @& ByteArray) (i : USize) : USize :=
   if h : i < a.usize ∧ 16 ≤ a.usize - i then
-    have at16 := add_lt_size (m := 16) (by decide) h
-    let m := marks f (a.uget i (lt_size h.1)) (a.uget (i + 1) (at16 1 (by decide))) (a.uget (i + 2) (at16 2 (by decide)))
-      (a.uget (i + 3) (at16 3 (by decide))) (a.uget (i + 4) (at16 4 (by decide))) (a.uget (i + 5) (at16 5 (by decide)))
-      (a.uget (i + 6) (at16 6 (by decide))) (a.uget (i + 7) (at16 7 (by decide))) (a.uget (i + 8) (at16 8 (by decide)))
-      (a.uget (i + 9) (at16 9 (by decide))) (a.uget (i + 10) (at16 10 (by decide))) (a.uget (i + 11) (at16 11 (by decide)))
-      (a.uget (i + 12) (at16 12 (by decide))) (a.uget (i + 13) (at16 13 (by decide))) (a.uget (i + 14) (at16 14 (by decide)))
-      (a.uget (i + 15) (at16 15 (by decide)))
+    let m := mark16 f a i h
     if m = 0 then blocks f F a (i + 16) else i + (lowestBit m.toUInt64).toUSize
   else F a i
 termination_by a.size - i.toNat
@@ -115,14 +119,14 @@ theorem blocks_eq {p : UInt8 → Bool} {F : ByteArray → USize → USize} (hF :
   have t {b c : UInt8} (e : b = c) : decide (f b = 1) = !p c := by rw [e, hf]; cases p c <;> simp
   fun_induction blocks f F a i with
   | case3 => rfl
-  | case1 i h at16 m hm ih | case2 i h at16 m hm =>
+  | case1 i h m hm ih | case2 i h m hm =>
     have hs := usize_le a
     have at' {n : Nat} (hn : n ≤ 16) : (i + .ofNat n).toNat = i.toNat + n ∧ i.toNat + 16 ≤ a.usize.toNat := toNat_add (by decide) h hn
     have get {n : Nat} (hn : n < 16) (h' : (i + .ofNat n).toNat < a.size) : a.uget (i + .ofNat n) h' = a[i.toNat + n]'(by have := at' (Nat.le_of_lt hn); omega) := by
       show a[(i + .ofNat n).toNat] = _
       simp only [(at' (Nat.le_of_lt hn)).1]
     have bit (k : Nat) (hk : k < 16) : m.toNat.testBit k = !p (a[i.toNat + k]'(by have := at' (Nat.le_of_lt hk); omega)) := by
-      rw [testBit_marks h01 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ k hk]
+      rw [show m = mark16 f a i h from rfl, mark16, testBit_marks h01 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ k hk]
       match k, hk with
       | 0, _ => exact t rfl
       | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ | 9, _ | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _ => exact t (get (by decide) _)
@@ -136,7 +140,7 @@ theorem blocks_eq {p : UInt8 → Bool} {F : ByteArray → USize → USize} (hF :
       rw [hm] at this
       simpa using this.symm
     | obtain ⟨k, hk⟩ := Nat.exists_testBit_of_ne_zero (x := m.toNat) fun e => hm (UInt32.toNat_inj.1 e)
-      have hk' : k < 16 := Nat.lt_of_not_le fun h' => by simp [marks_lt h01 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ k h', m] at hk
+      have hk' : k < 16 := Nat.lt_of_not_le fun h' => by simp [marks_lt h01 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ k h', m, mark16] at hk
       obtain ⟨k, hk, h1, h0⟩ := lowest_testBit ⟨k, hk', hk⟩
       have e : (lowestBit m.toUInt64).toUSize = .ofNat k := USize.toNat_inj.1 (by
         have : (lowestBit m.toUInt64).toNat = k := toNat_lowestBit (by omega) (by simpa using h1) (by simpa using h0)

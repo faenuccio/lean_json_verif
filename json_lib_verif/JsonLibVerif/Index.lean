@@ -394,53 +394,6 @@ theorem run_utf8Rest (n : Nat) {i : USize} (lo hi : UInt8) (nm esc : Bool) (t : 
 
 /-! ## Progress -/
 
-/-- `e` is 0 or a later position. -/
-@[expose] def Later (a : ByteArray) (i e : USize) : Prop := e = 0 ∨ i.toNat < e.toNat ∧ e.toNat ≤ a.size
-
-omit ha in
-theorem Later.trans {i j e : USize} (h : i.toNat ≤ j.toNat) (h' : Later a j e) : Later a i e :=
-  h'.imp id (fun h' => ⟨by omega, h'.2⟩)
-omit ha in
-theorem Later.succ {i : USize} (h : i < a.usize) : Later a i (i + 1) := by
-  have := toNat_succ h; have := lt_size h; exact .inr (by omega)
-omit ha in
-theorem Later.next {i e : USize} (h : i < a.usize) (h' : Later a (i + 1) e) : Later a i e :=
-  h'.trans (by have := toNat_succ h; omega)
-omit ha in
-theorem Later.zero (i : USize) : Later a i 0 := .inl rfl
-
-omit ha in
-theorem later_hexEnd : ∀ (n : Nat) {i : USize}, Later a i (hexEnd a i (n + 1))
-  | 0, i => by
-    simp only [hexEnd]
-    split
-    · next h => split <;> first | exact .succ h | exact .zero _
-    · exact .zero _
-  | n + 1, i => by
-    rw [hexEnd]
-    split
-    · next h => split <;> first | exact .next h (later_hexEnd n) | exact .zero _
-    · exact .zero _
-omit ha in
-theorem later_escapeEnd (i : USize) : Later a i (escapeEnd a i) := by
-  unfold escapeEnd
-  split
-  · next h =>
-    dsimp only; split
-    · exact .succ h
-    · split <;> first | exact .next h (later_hexEnd 3) | exact .zero _
-  · exact .zero _
-omit ha in
-theorem later_utf8Rest (n : Nat) {i : USize} (lo hi : UInt8) : Later a i (utf8Rest a i lo hi n) := by
-  induction n generalizing i lo hi with
-  | zero =>
-    rw [utf8Rest]; split
-    · next h => dsimp only; split <;> first | exact .succ h | exact .zero _
-    · exact .zero _
-  | succ n ih =>
-    rw [utf8Rest]; split
-    · next h => dsimp only; split <;> first | exact .next h (ih _ _) | exact .zero _
-    · exact .zero _
 omit ha in
 theorem later_literalEnd (x : UInt8) (r : List UInt8) (i : USize) : Later a i (literalEnd a i (x :: r)) := by
   induction r generalizing x i with
@@ -512,20 +465,6 @@ theorem later_integerEnd (i : USize) : Later a i (integerEnd a i) := by
   · exact .zero _
 
 /-! ## A whole string -/
-
-omit ha in
-theorem later_utf8End (i : USize) (b : UInt8) : Later a i (utf8End a i b) := by
-  unfold utf8End; split
-  · exact later_utf8Rest _ _ _
-  · exact .zero _
-
-omit ha in
-theorem ite_later {α : Type} {i j e : USize} (hj : i.toNat ≤ j.toNat) (h : Later a j e) (x : α) (f : α) :
-    (if i < e then x else f) = if e = 0 then f else x := by
-  rcases h with rfl | h
-  · simp [USize.not_lt_zero]
-  · have : i < e := USize.lt_iff_toNat_lt.2 (by omega)
-    simp only [this, ite_true, ne_zero_of_lt this, ite_false]
 
 omit ha in
 /-- `v` is 0 or describes the end of a string. -/
