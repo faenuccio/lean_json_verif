@@ -1309,44 +1309,60 @@ blocks), not to the search. The memory does not change. `foldLines` by default s
 The tree of an object of 200,000 names took 79 ms, and the navigation trial (#75) found 81 % of that in the check that no name is repeated:
 above 16 names a search tree of hash values, about 300 ns a name. Now a table of the hash values comes first (`Names.hashesDistinct`):
 open addressing with linear probing (Knuth, The Art of Computer Programming, vol. 3, §6.4, algorithm L) in an `Array Nat` of two to four
-times as many slots as names. If the table finds a repeated hash value, or no empty slot within 64, it says nothing and the search trees
-run as before. So no choice of names, also not those of hash flooding ([CREDITS.md](../../CREDITS.md)), makes the check quadratic: at most
-64 slots for each name, then the old `n log n`. `distinctKeys` and the compiled `selectMembers` (`keepFirst`, `keepLast`) try the table
-first; `hashesDistinct_spec` says that a `true` of the table means distinct names, so `distinctKeys_iff` and `selectMembers_fast` still
-hold. 132 new lines in `Names.lean`, the proof included.
+times as many slots as names. If the table finds a repeated hash value, or no empty slot within 64, or all searches together have looked
+at more than `4 n + 64` slots for `n` names, it says nothing and the search trees run as before. So no choice of names, also not those of
+hash flooding ([CREDITS.md](../../CREDITS.md)), makes the check quadratic: the old `n log n` and at most about 4 slots for each name.
+`distinctKeys` and the compiled `selectMembers` (`keepFirst`, `keepLast`) try the table first; `hashesDistinct_spec` says that a `true`
+of the table means distinct names, whenever the table gives up, so `distinctKeys_iff` and `selectMembers_fast` still hold.
 
-At most 16 probes, as first tried, was not enough: in a table at a load of 0.3 to 0.5 the longest run grows with the number of names, and
-names as plain as `k000000` to `k049999` already needed 21 slots, so the table gave up on objects of 50,000 names and more (and `lake test`
-found `Names.ofKeys?` not linear from 40,000 to 160,000 names). With 64 the longest run in these tests was 22, for 800,000 names.
+*The cap of one search*: at most 16 slots, as first tried, was not enough. In a table at a load of 0.3 to 0.5 the longest run grows
+with the number of names; names as plain as `k000000` to `k049999` already needed 21 slots, so the table gave up on objects of 50,000
+names and more (and `lake test` found `Names.ofKeys?` not linear from 40,000 to 160,000 names). With 64 the longest run in these tests
+was 22, for 800,000 names.
 
-`Json.parseBytes`, ms, the median of two runs of each build in turn, a2ef04c against this change; the rules for repeated names
+*The budget*: without it, a review found names that make each search go through all 64 slots, the home of each name 63 slots before
+the end of one growing run, the last name failing: 1.2 to 1.65 times the time of before, for one object of 50,000 to 800,000 names and
+for objects of 100 to 1000 names. Ordinary names take 1.15 to 1.5 slots each on average; the most over 20,000 objects of 17 names
+was 2.5 a name, over 5,000 of 60 names 2.95, over 3,000 of 100 names 2.0. So `4 n + 64` leaves room, and `2 n + 16` would not.
+
+`Json.parseBytes`, ms, the median of two runs of each build in turn, cd15395 against this change; the rules for repeated names
 `keepLast` (the default), `keepFirst` and `reject`:
 
 | | keepLast | keepFirst | reject |
 |---|--:|--:|--:|
-| one object of 10,000 names | 2.33 → 0.73 | 2.32 → 0.73 | 5.20 → 3.58 |
-| 50,000 names | 14.8 → 3.8 | 14.8 → 3.8 | 31.9 → 20.7 |
-| 200,000 names | 78.7 → 16.6 | 78.6 → 16.6 | 159 → 97 |
-| 800,000 names | 434 → 79 | 432 → 79 | 824 → 447 |
-| `object_flat` | 36.5 → 9.9 | 36.6 → 9.9 | 89.1 → 62.4 |
-| 20,000 names of 1 to 500 bytes | 6.67 → 2.94 | 6.68 → 2.95 | 15.7 → 11.9 |
-| objects of 17 / 32 / 100 / 1000 names, 10 MB | 101 / 101 / 114 / 151 → 66 / 59 / 56 / 61 | the same | 190 / 199 / 241 / 360 → 157 / 160 / 185 / 271 |
-| objects of 1 to 16 names, 10 MB | 0.98 to 1.01 of before | 0.98 to 1.01 | 0.99 to 1.01 |
-| twitter / github_events / gsoc-2018 | 0.93 / 0.93 / 0.97 of before | the same | 0.94 / 0.96 / 0.98 |
-| other files of the suite (citm_catalog, canada, records, size_10MB, small_containers, texts_short) | 0.98 to 1.03 | 0.99 to 1.02 | 0.99 to 1.01 |
-| *attacks:* 200,000 names in runs of 63 that start every 64 slots (each search up to 63 slots) | 80.5 → 24.2 | 80.6 → 24.2 | 175 → 118 |
-| 200,000 names, then 65 in one slot (the table runs through, then the trees) | 78.8 → 82.6 | 79.1 → 82.5 | 176 → 180 |
-| 200,000 names, then 17 with one hash value | 149 → 153 | 149 → 153 | 228 → 231 |
-| 50,000 names with one hash value | 34.7 → 35.0 | 34.7 → 34.8 | 69.8 → 69.6 |
-| *repeated names:* 100,000 names, each twice | 55.0 → 57.1 | 54.7 → 56.5 | 39.8 → 39.8 |
-| 200,000 names, then the first again | 80.2 → 84.2 | 80.2 → 84.1 | 82.3 → 81.9 |
-| one name, 80,000 times / 1000 names, each many times | 3.92 / 10.8 → 4.06 / 11.2 | 3.86 / 10.7 → 4.06 / 11.0 | 2.20 / 2.48 → 2.15 / 2.40 |
+| one object of 10,000 names | 2.38 → 0.75 | 2.36 → 0.74 | 5.20 → 3.62 |
+| 50,000 names | 14.7 → 4.0 | 14.8 → 4.0 | 31.9 → 21.1 |
+| 200,000 names | 79.5 → 17.4 | 79.2 → 17.4 | 160 → 99 |
+| 800,000 names | 468 → 83 | 466 → 83 | 844 → 459 |
+| `object_flat` | 36.7 → 10.1 | 36.8 → 10.1 | 90.5 → 63.4 |
+| 20,000 names of 1 to 500 bytes | 6.66 → 3.02 | 6.65 → 3.01 | 15.7 → 12.1 |
+| objects of 17 / 32 / 100 / 1000 names, 10 MB | 101 / 100 / 112 / 152 → 66 / 60 / 57 / 62 | the same | 188 / 197 / 237 / 361 → 154 / 159 / 185 / 272 |
+| objects of 1 to 16 names, 10 MB | 1.01 to 1.03 of before | 1.00 to 1.03 | 1.00 |
+| twitter / github_events / gsoc-2018 | 0.95 / 0.95 / 0.96 of before | 0.93 / 0.95 / 0.97 | 0.95 / 0.98 / 0.98 |
+| other files of the suite (citm_catalog, canada, records, size_10MB, small_containers, texts_short) | 0.98 to 1.00 | 0.98 to 1.02 | 1.00 to 1.02 |
+| *attacks:* every search through 64 slots, one object of 50,000 / 200,000 / 800,000 names | 1.03 / 1.03 / 1.06 of before | 1.03 / 1.03 / 1.05 | 1.02 / 1.04 / 1.01 |
+| the same, the last name failing | 1.03 / 1.01 / 1.02 | 1.03 / 1.03 / 1.04 | 1.03 / 1.03 / 1.01 |
+| the same in objects of 100 / 300 / 1000 / 5000 names, 10 MB | 1.12 / 1.07 / 1.05 / 1.04 | 1.12 / 1.08 / 1.05 / 1.04 | 1.05 / 1.04 / 1.02 / 1.02 |
+| 200,000 names, then 17 with one hash value | 149 → 156 | 150 → 154 | 228 → 236 |
+| 50,000 names with one hash value | 34.9 → 34.9 | 34.8 → 35.0 | 70.5 → 69.8 |
+| *repeated names:* 50,000 objects of 17 names, the last repeating the first | 106 → 118 | 106 → 117 | 92.6 → 92.6 |
+| 100,000 names, each twice | 55.6 → 57.5 | 55.3 → 57.4 | 40.2 → 40.6 |
+| 200,000 names, then the first again | 81.3 → 85.3 | 81.2 → 84.7 | 82.7 → 83.4 |
+| one name, 80,000 times / 1000 names, each many times | 4.02 / 10.9 → 4.09 / 11.3 | 3.96 / 10.7 → 4.03 / 11.1 | 2.24 / 2.37 → 2.12 / 2.46 |
 
-**Worse**: up to 5 % where the table runs and then hands over: names repeated, or chosen to fill one slot. There the table is filled
-up to the repetition (or only made, 32 bytes for each name, when the second name repeats the first), and then the trees run as before.
-canada (1.03), citm_catalog and records moved with the place of the code: `bench.py placement` gives 0.93 to 1.07 for canada, 0.94 to 1.04
-for citm_catalog, 0.99 to 1.03 for records and size_10MB, all "placement". The peak memory is the same or lower, as the search trees are
-not built: 800,000 names 207 → 192 MB, 200,000 names 123 → 116 MB; twitter 72 → 75 MB in one process each.
+**Worse**: where the table runs and then hands over, its work is lost, and the trees run as before.
+* Objects of 17 to a few hundred names with a repeated name: 50,000 objects of 17 names, the last repeating the first, take 1.11 times as
+  long. For each object a table of 128 slots is made (16 to 32 bytes for each name, and 512 bytes at its end) and filled, and the 17
+  names are hashed again by the trees. Checking the trees first for these objects would lose the gain of all objects without a
+  repetition (objects of 17 names: 0.65), which are the common case; so it stays, and it is documented here.
+* The attack above, in objects of 100 to 300 names: 1.07 to 1.12; the budget and the table of 256 to 1024 slots are spent, then the trees.
+  For one large object at most 1.06.
+* Large objects with a repetition, or 17 equal hash values at the end: 1.02 to 1.05.
+
+Objects of 1 to 16 names (1.01 to 1.03) and canada go through no new code: `bench.py placement` gives 0.97 to 1.01 for objects of 1 name,
+0.97 to 1.06 for 8 and 16 names, 0.92 to 1.06 for canada, all "placement" (and 0.94 to 1.04 for citm_catalog, 0.99 to 1.03 for records
+and size_10MB at the first version). The peak memory is the same or lower, as the search trees are not built: 800,000 names 207 → 192 MB,
+200,000 names 123 → 116 MB; twitter 72 → 75 MB in one process each (first version).
 
 ## The ideas
 

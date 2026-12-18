@@ -479,7 +479,8 @@ Boßlet](https://www.aumasson.jp/siphash/siphashdos_appsec12_slides.pdf)). So: *
 names; above, a search tree of the hash values, and if two of these are equal, one of the names.*
 The cost is at most `n log n` comparisons for every input. Since step N3 of performance.md a table of
 the hash values with linear probing comes first; a search in it looks at no more than 64 slots, and at
-a repeated hash value or a full run it hands over to the search trees, so the bound stays.
+a repeated hash value, at a full run, or after 4 slots for each name in all, it hands over to the
+search trees, so the bound stays.
 
 **Parsing and getting a value out are two steps.** `Doc.parse` checks the text and, by default,
 accepts every JSON text, also one with a lone surrogate. The error comes in the second step, and
@@ -1007,7 +1008,7 @@ compiler, the runtime and GMP are trusted, as for every Lean program.
 | Digits to number | `digitsVal` (specification) | by halves | equality |
 | Number to digits | `Nat.toDigits 10` | by halves | equality |
 | Decoding strings | `characters` of the units (specification) | bytes into a buffer | equality |
-| Repeated names | `selectLast` (specification) | all pairs or search tree | equal up to the order of members |
+| Repeated names | `selectLast` (specification) | all pairs, or a table of hash values and search trees | equal up to the order of members |
 | Writer | recursive function to `List Char` | loop with a stack and a buffer | equality |
 | `toFloat` | core's model | fast path (stage C) | equality |
 

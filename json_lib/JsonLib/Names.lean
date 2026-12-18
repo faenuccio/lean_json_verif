@@ -37,22 +37,25 @@ def distinctPairs (ks : @& Array String) : (i : Nat) → i ≤ ks.size → Bool
   else true
 termination_by ks.size - i
 
-/-- A hash value that is a small number at run time. -/
-@[inline] def hashOf (k : String) : Nat := (hash k >>> 1).toNat
+/-- A hash value that is a small number at run time, also plus one (below 2^62). -/
+@[inline] def hashOf (k : String) : Nat := (hash k >>> 2).toNat
 
 /-! ## A table of hash values
 
 For many names the hash values are first put in a table, by open addressing with linear probing (Knuth, The Art of Computer
 Programming, vol. 3, section 6.4, algorithm L): a value `x` is stored as `x + 1` (0 is an empty slot) in the first empty slot from
 `x &&& mask` on. The table has room for two to four times as many values as there are names, and `probes` slots at its end, so that a
-search never goes round. If the value of a name is found, or no empty slot within `probes`, the table says nothing and the search
-trees run, as they did before the table.
+search never goes round. If the value of a name is found, or no empty slot within `probes`, or the searches together have looked at
+more than `4 * n + probes` slots (`budget`), the table says nothing and the search trees run, as they did before the table.
 
 A table alone could be made quadratic: names can be chosen whose hash values are equal or fall into one slot, a known weakness of
 such hash functions (Aumasson, Bernstein and Boßlet, https://www.aumasson.jp/siphash/siphashdos_appsec12_slides.pdf; see
-CREDITS.md). Here a search looks at no more than `probes` slots, so the table costs at most 64 steps for each name, and no choice of
-names makes the check slower than the search trees and one pass through the table. With 16 in place of 64, ordinary objects of 50,000
-names and more sometimes found no slot: with 800,000 names and a table of 2^21 slots the longest search was 22 slots. -/
+CREDITS.md). Here all searches together look at no more than `4 * n + 64` slots, so no choice of names makes the check slower than
+the search trees and about four steps for each name. In a table at a load of a quarter to a half, ordinary names take one to two
+slots each. The cap of one search matters too: with 16 in place of 64, ordinary objects of 50,000 names and more sometimes found no
+slot (with 800,000 names and a table of 2^21 slots the longest search was 22 slots). Without the budget, names chosen so that every
+search goes through 64 slots made the tree of an object 1.2 to 1.65 times as slow; with it, at most 1.12 times (step N3 of
+`docs/proposals/performance.md`). -/
 
 /-- The most slots that a search looks at. -/
 @[inline] def probes : Nat := 64
@@ -66,19 +69,20 @@ def probe (t : @& Array Nat) (x j : Nat) : Nat → Nat
       if v = 0 then j else if v = x + 1 then t.size else probe t x (j + 1) left
     else t.size
 
-/-- The names from `i` on have distinct hash values, also distinct from those in the table; `false` says nothing. -/
-def hashesFrom (ks : @& Array String) (mask : Nat) (i : Nat) (t : Array Nat) : Bool :=
+/-- The names from `i` on have distinct hash values, also distinct from those in the table; `false` says nothing. The searches
+look at no more than `budget` slots together. -/
+def hashesFrom (ks : @& Array String) (mask : Nat) (i : Nat) (t : Array Nat) (budget : Nat) : Bool :=
   if h : i < ks.size then
     let x := hashOf ks[i]
-    let j := probe t x (x &&& mask) probes
-    if hj : j < t.size then hashesFrom ks mask (i + 1) (t.set j (x + 1) hj) else false
+    let j := probe t x (x &&& mask) (min probes budget)
+    if hj : j < t.size then hashesFrom ks mask (i + 1) (t.set j (x + 1) hj) (budget - (j + 1 - (x &&& mask))) else false
   else true
 termination_by ks.size - i
 
 /-- The names have distinct hash values; `false` says nothing. -/
 def hashesDistinct (ks : Array String) : Bool :=
   let k := Nat.log2 ks.size + 2
-  hashesFrom ks ((1 <<< k) - 1) 0 (Array.replicate ((1 <<< k) + probes) 0)
+  hashesFrom ks ((1 <<< k) - 1) 0 (Array.replicate ((1 <<< k) + probes) 0) (4 * ks.size + probes)
 
 /-- All pairs for few names. For many, a table of hash values; if it says nothing, a search tree of hash values, and if two of
 these are equal one of the names themselves. No choice of names makes this quadratic. -/
@@ -170,21 +174,21 @@ theorem Stored.set {t : Array Nat} {mask y j v : Nat} (hs : Stored t mask y) (hj
   · exact hm m (by simpa using hm') h1 h2
 
 /-- A value that `probe` finds an empty slot for does not stand in the table. -/
-theorem not_stored {t : Array Nat} {mask x : Nat} (hp : probe t x (x &&& mask) probes < t.size) : ¬ Stored t mask x := by
+theorem not_stored {t : Array Nat} {mask x left : Nat} (hp : probe t x (x &&& mask) left < t.size) : ¬ Stored t mask x := by
   rintro ⟨j', hj', e, hle, hm⟩
   obtain ⟨hr, h0, hle', hm'⟩ := probe_spec rfl hp
-  rcases Nat.lt_trichotomy j' (probe t x (x &&& mask) probes) with h | h | h
+  rcases Nat.lt_trichotomy j' (probe t x (x &&& mask) left) with h | h | h
   · exact (hm' j' hj' hle h).2 e
   · subst h; omega
   · exact hm _ hr hle' h h0
 
-theorem hashesFrom_spec {ks : Array String} {mask i : Nat} {t : Array Nat} (e : hashesFrom ks mask i t = true)
+theorem hashesFrom_spec {ks : Array String} {mask i budget : Nat} {t : Array Nat} (e : hashesFrom ks mask i t budget = true)
     (hs : ∀ a (_ : a < i) (h : a < ks.size), Stored t mask (hashOf ks[a]))
     (hd : ∀ a b (_ : a < b) (_ : b < i) (hb : b < ks.size), hashOf ks[a] ≠ hashOf ks[b]) :
     ∀ a b (_ : a < b) (hb : b < ks.size), hashOf ks[a] ≠ hashOf ks[b] := by
-  fun_induction hashesFrom ks mask i t with
-  | case1 i t h x j hj ih =>
-    have hp : probe t x (x &&& mask) probes < t.size := hj
+  fun_induction hashesFrom ks mask i t budget with
+  | case1 i t budget h x j hj ih =>
+    have hp : probe t x (x &&& mask) (min probes budget) < t.size := hj
     obtain ⟨_, h0, _, _⟩ := probe_spec rfl hp
     refine ih e (fun a ha h' => ?_) fun a b hab hb h' => ?_
     · rcases Nat.lt_succ_iff_lt_or_eq.1 ha with ha | rfl
@@ -199,8 +203,8 @@ theorem hashesFrom_spec {ks : Array String} {mask i : Nat} {t : Array Nat} (e : 
         have := hs a hab (by omega)
         rw [he] at this
         exact not_stored hp this
-  | case2 i t h x j hj => cases e
-  | case3 i t h => exact fun a b hab hb => hd a b hab (by omega) hb
+  | case2 i t budget h x j hj => cases e
+  | case3 i t budget h => exact fun a b hab hb => hd a b hab (by omega) hb
 
 theorem hashesDistinct_spec {ks : Array String} (e : hashesDistinct ks = true) :
     ∀ a b (_ : a < b) (hb : b < ks.size), hashOf ks[a] ≠ hashOf ks[b] :=

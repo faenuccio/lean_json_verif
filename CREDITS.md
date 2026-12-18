@@ -44,7 +44,8 @@ measure against are listed at the end.
 * **Aumasson, Bernstein and Boßlet**, "Hash-flooding DoS reloaded"
   ([slides](https://www.aumasson.jp/siphash/siphashdos_appsec12_slides.pdf)): hash tables of this kind can be made slow with chosen
   keys (DoS: denial of service). So the names of an object are compared in pairs up to 16. Above that a table of hash values is tried
-  first, which looks at no more than 16 slots for a name and hands over to a search tree of hash values as soon as names collide.
+  first: one search looks at no more than 64 slots, all together at no more than 4 for each name and 64, and it hands over to a search
+  tree of hash values when two hash values are equal, when a search finds no empty slot, or when that budget is spent.
   `json_lib/JsonLib/Names.lean`; library-design.md §5, steps N1 and N3.
 * **Knuth**, The Art of Computer Programming, vol. 3, section 6.4, algorithm L: open addressing with linear probing, for the table
   of hash values of the names of an object. `hashesDistinct` in `json_lib/JsonLib/Names.lean`; step N3.
