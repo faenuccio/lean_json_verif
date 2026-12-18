@@ -68,6 +68,19 @@ def main():
     fuzz.add_argument("--cpu", type=int, help="the processor to measure on (default: an idle fast core)")
     fuzz.add_argument("--documents", nargs="+", type=int, metavar="SEED", help="measure these documents in place of random ones")
     fuzz.add_argument("--document", nargs=2, metavar=("SEED", "FILE"), help="only write the document of this seed to FILE")
+    place = commands.add_parser("placement", help="whether a difference survives moving the code of our library, see README.md")
+    place.add_argument("revisions", nargs="+", help="one or two revisions of this repository; with two, the second against the first")
+    place.add_argument("--points", nargs="+", metavar="P", help="points of the suite to measure on")
+    place.add_argument("--files", nargs="+", metavar="FILE", help="other files to measure on")
+    place.add_argument("--schema", help="the type of the files for typed tasks")
+    place.add_argument("--tasks", nargs="+", default=["read", "write"], help="tasks of the driver (default: read write)")
+    place.add_argument("--mode", default="tree", choices=["tree", "document"], help="mode of our library (default tree)")
+    place.add_argument("--shifts", nargs="+", type=int, default=[16, 32, 48], help="bytes of padding, besides none (default 16 32 48)")
+    place.add_argument("--rounds", type=int, default=3, help="processes for each layout (default 3)")
+    place.add_argument("--samples", type=int, default=5, help="samples in each process (default 5)")
+    place.add_argument("--microseconds", type=int, default=4000, help="least duration of a sample (default 4000)")
+    place.add_argument("--adapter", default="new", help="the directory in drivers/lean/, taken as each revision has it (default new)")
+    place.add_argument("--cpu", type=int, help="the processor to measure on (default: an idle fast core)")
     arguments = parser.parse_args()
     if arguments.command not in ("list", "report", "speed"):
         from suite.common import lock
@@ -112,6 +125,10 @@ def main():
         from suite.fuzzed import fuzzed
 
         fuzzed(arguments)
+    elif arguments.command == "placement":
+        from suite.placement import placement
+
+        placement(arguments)
     elif arguments.command == "speed":
         from suite.report import speed
 

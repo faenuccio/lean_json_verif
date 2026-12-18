@@ -539,6 +539,10 @@ in `rows.jsonl.gz`. Each revision is built once, in `cache/build/steps/fuzzed-CO
 `bench.py fuzzed --document SEED FILE` writes a document again, to keep it as a test. The seed of the run is new each time and printed;
 `--seed` repeats a run. A run of 150 documents takes about 2 minutes, once both builds are there; `--documents SEED …` measures chosen documents in place of random ones.
 
+For writing, the memory of the tree counts too: the peak while writing, less the memory before the tree is read, in a process that only reads it.
+The growth while writing alone depends on what reading left behind: memory that was freed but stays in the process, which writing uses again.
+That made #65 look as if writing needed up to 32 % more memory, while the peak of the process was not higher.
+
 **What it does not do yet.** The families are coarse, a ratio of one document is noisy (the worst ones are measured again for that reason), the memory is
 the peak of the first call, which is coarse for small documents (1 MB is added to both before the ratio is taken), and the references are not measured.
 
@@ -549,6 +553,29 @@ that cannot be avoided, with everything else prepared before the clock starts; `
 divided by that of its floor is the room that is left. `floors/run.sh [DATA] [SAMPLES]` builds the programs against `../json_lib` (the working
 tree) and measures on one fast core; DATA is by default `cache/data`. The results and what they mean are in
 [How far from the floor](../docs/proposals/performance.md#how-far-from-the-floor).
+
+## Where the code lands
+
+Where the linker puts a function can change its time by a third. After #65, writing seemed up to 1.35 times as slow, although #65 did not
+touch the writer: the same driver, linked again with 16, 32 or 48 bytes in front of the library, wrote one document in 28.3, 37.7, 28.5 and
+37.3 µs. So a change to one function can seem to make another one faster or slower. The idea that the layout of a program biases
+measurements, and that it should be varied, is from T. Mytkowicz, A. Diwan, M. Hauswirth and P. F. Sweeney,
+["Producing Wrong Data Without Doing Anything Obviously Wrong!"](https://doi.org/10.1145/1508244.1508275), ASPLOS 2009.
+
+```sh
+bench/bench.py placement BASE NEW --points records twitter --tasks read write
+bench/bench.py placement NEW --files some.json --tasks write         # the spread of one build
+```
+
+`bench.py placement` builds each revision (as `bench.py fuzzed` does, in `cache/build/steps/fuzzed-COMMIT`, with the adapter as that
+revision has it, so that both sides of a change of the interface can be built), links its driver again with
+16, 32 and 48 bytes of padding in front of the code of the library (`--shifts`), and measures each layout in 3 rounds whose order alternates.
+The padding is bytes in a section of code that nothing calls; the source code does not change. With two revisions it gives, for each input
+and task, the times of every layout, the range of the ratios between them, and a verdict.
+
+**The rule.** A loss or a gain in a function that the change does not touch counts as placement, unless it survives this test: the new
+build is slower (or faster) in every layout than the base in every layout. Aligning every function to 64 bytes does not remove the effect,
+it only fixes another layout; see E3 in [`docs/proposals/performance.md`](../docs/proposals/performance.md).
 
 ## Limits
 

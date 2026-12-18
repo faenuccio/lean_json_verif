@@ -342,9 +342,9 @@ def command(step, task, file, schema, samples, microseconds, last):
             str(samples), str(microseconds), "0", str(last)]  # fmt: skip
 
 
-def memory(step, task, file, schema):
-    """The peak of the memory while the task is done once, as `bench.py memory` measures it: after the same task on `[]`, without
-    pages of 2 MB."""
+def memory_mode(step, task, file, schema):
+    """What the driver says about the memory while the task is done once, as `bench.py memory` measures it: after the same task on
+    `[]`, without pages of 2 MB."""
     small = FUZZED / "small.json"
     small.write_text("[]")
     try:
@@ -355,7 +355,20 @@ def memory(step, task, file, schema):
     if done.returncode:
         return None
     result = json.loads(done.stdout)
-    return result["peak_kb"] - result["before_kb"] if result.get("status") == "ok" else None
+    return result if result.get("status") == "ok" else None
+
+
+def memory(step, task, file, schema):
+    """The growth of the resident memory while the task is done once. For writing, the tree counts too: the peak while it is written,
+    less the memory before it is read, in a process that only reads it. The growth while writing alone depends on what reading left
+    behind: memory that was freed but stays in the process, which writing uses again."""
+    result = memory_mode(step, task, file, schema)
+    if result is None:
+        return None
+    if task == "write":
+        reading = memory_mode(step, "tree", file, schema)
+        return result["peak_kb"] - reading["before_kb"] if reading else None
+    return result["peak_kb"] - result["before_kb"]
 
 
 def disturbed(state):
@@ -478,7 +491,8 @@ def write_report(arguments, seed, steps, draws, rows, again, tasks, cpu, seconds
             f"Experimental. Seed {seed}, {len(draws)} documents of {min(d['bytes'] for d in draws)} to {max(d['bytes'] for d in draws)} bytes, "
             f"processor {cpu}, {seconds / 60:.1f} minutes. Base {steps[0].commit[:12]}, new {steps[1].commit[:12]}. "
             "Ratios are new / base: above 1 the new build is slower or needs more memory. "
-            "Memory is the growth of the resident memory while the task is done once, as `bench.py memory` measures it, with 1 MB added to both."
+            "Memory is the growth of the resident memory while the task is done once, as `bench.py memory` measures it, with 1 MB added to both; "
+            "for writing, the memory of the tree counts too."
         ),
         "",
     ]

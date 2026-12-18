@@ -69,6 +69,10 @@ measure against are listed at the end.
   [Bit Twiddling Hacks](https://graphics.stanford.edu/~seander/bithacks.html). `lowestBit` in `json_lib/JsonLib/Internal/Marks.lean`.
 * **yyjson_benchmark**, [github.com/ibireme/yyjson_benchmark](https://github.com/ibireme/yyjson_benchmark): its description of what
   each file stresses, for the points of `bench/`; next-stage.md.
+* **Mytkowicz, Diwan, Hauswirth and Sweeney**, "Producing Wrong Data Without Doing Anything Obviously Wrong!", ASPLOS 2009,
+  [doi:10.1145/1508244.1508275](https://doi.org/10.1145/1508244.1508275): the layout of a program biases measurements, and should be
+  varied. `bench.py placement` links a driver again with padding in front of the library; `bench/suite/placement.py`,
+  [`bench/README.md`](bench/README.md).
 
 ## Data and test files
 
