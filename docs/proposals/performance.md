@@ -14,7 +14,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Sixteen bytes are compared at once (S4): the index of ordinary texts takes 0.57 to 0.75 of the time, trees 0.86 to 0.92.
   Strings begin with such a block and UTF-8 sequences of two and three bytes are checked without a loop (S5): the index takes another 0.81 to 0.96.
   Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.85 of the time.
-  Floats from 2^(-37) to 2^52 are written 3 to 8 times as fast (F2); digits two at a time (F3) gain 6 to 18 % more, and up to 28 % for short integers.
+  Floats from 2^(-37) to 2^52 are written 3 to 8 times as fast (F2); digits two at a time (F3) gain 6 to 18 % more, and up to 33 % for integers of up to six digits.
   Typed data is read with fewer objects (T2, T3): arrays of numbers in 0.50 to 0.68 of the time, records in 0.88, and types with
   alternatives more than twice as fast. Objects with errors are read up to 1.9 times as slowly.
   Names are compared length first (T4): fields in no order 1.1 to 2 times as fast, types with many alternatives 1.3 to 1.5 times.
@@ -51,7 +51,7 @@ This table has only what is still slow or large.
 
 | What | Now | Baseline | Cause |
 |---|---|---|---|
-| write typed, floats (`canada`) | 473 MB/s, serde_json 1422 | | each character is pushed on its own, after a division ([F3](#f3-two-digits-for-each-division)) |
+| write typed, floats (`canada`) | 474 MB/s, serde_json 1422 | | each character is pushed on its own, after a division ([F3](#f3-two-digits-for-each-division)) |
 | write typed, floats below 2^(-37) or from 2^52 on | 0.5 to 2 µs each | | a search for the shortest digits ([F2](#f2-floats-written-with-one-product-of-words)) |
 | read typed, records | 196 MB/s | | the index; allocation |
 | read typed, floats with exponents beyond ±250 | 0.4 to 1.0 µs each | | large integers; see [P1](#p1-floats-with-one-product-of-words-45) |
@@ -803,34 +803,36 @@ Left for later, measured without proof:
 ### F3. Two digits for each division
 
 `pushWord` and `pushPoint` wrote one digit for each division by 10. Now they divide by 100 and write two digits, by the same character
-function as before. `pushInteger`, for integers, writes numbers below 1000 without a call, and from 16 digits on still takes `Nat.repr`.
-The two theorems on the characters, `pushWord_toList` and `pushPoint_toList`, have the same statements, and `pushInteger_eq` too;
-with four small lemmas the file grows by 41 lines.
+function as before. `pushInteger`, for integers, writes up to six digits without a call (the last four as two pairs), and from 16 digits up
+to 2^63 still takes `Nat.repr`. The theorems on the characters, `pushWord_toList`, `pushPoint_toList` and `pushInteger_eq`, have the same
+statements; with seven small lemmas the file grows by 111 lines, 68 of them the proof of `pushInteger_eq`.
 
-Medians of two rounds of two builds, a41824e against this change; ns for each number unless marked:
+Medians of two rounds of two builds (three for the integers), ef5dcfc against this change (the writer of ef5dcfc is that of a41824e);
+ns for each number unless marked:
 
 | | before | after | times |
 |---|--:|--:|--:|
-| **typed: canada, ms** | 4.71 | 4.42 | 0.94 |
-| typed: decimals_17 / results of computations / single precision | 51.0 / 54.1 / 53.0 | 44.9 / 47.2 / 44.4 | 0.88 / 0.87 / 0.84 |
-| typed: around 10^(-9) | 90.0 | 75.6 | 0.84 |
-| canonical text of a tree: canada, ms | 10.5 | 9.4 | 0.89 |
-| writing a tree: canada / integers.json, ms | 4.9 / 6.8 | 4.0 / 6.2 | 0.81 / 0.91 |
-| 100,000 integers of 1 to 18 digits: typed / tree, ms | 2.19 / 2.80 | 2.02 / 2.66 | 0.92 / 0.95 |
-| 200,000 `Int64` from 0 to 999 / from -999 to 0, µs | 1134 / 1202 | 972 / 1040 | 0.86 / 0.87 |
-| 200,000 `UInt64` / `Nat` from 0 to 999, µs | 1178 / 1188 | 844 / 872 | 0.72 / 0.73 |
-| 200,000 `Int64` of 6 digits / of 19 digits / of -19 digits, µs | 1949 / 4610 / 4607 | 1925 / 4666 / 4657 | 0.99 / 1.01 / 1.01 |
-| 200,000 `UInt64` of 6 digits / 19 digits, µs | 1868 / 4694 | 1874 / 4630 | 1.00 / 0.99 |
-| integers as floats, 12 digits | 30.3 | 27.5 | 0.91 |
-| typed: records, ms | 2.3 | 2.3 | 1.00 |
-| one decimal / two / six | 23.0 / 28.7 / 34.5 | 22.1 / 28.4 / 34.3 | 0.96 / 0.99 / 0.99 |
+| **typed: canada, ms** | 4.66 | 4.41 | 0.95 |
+| typed: decimals_17 / results of computations / single precision | 50.2 / 54.8 / 52.8 | 44.8 / 46.6 / 44.1 | 0.89 / 0.85 / 0.84 |
+| typed: around 10^(-9) | 88.3 | 74.1 | 0.84 |
+| typed: records (two decimals, below 100) / whole file, ms | 20.5 / 2.2 | 19.9 / 2.2 | 0.97 / 0.97 |
+| canonical text of a tree: canada, ms | 10.4 | 9.3 | 0.90 |
+| writing a tree: canada / integers.json, ms | 4.9 / 6.8 | 4.0 / 5.8 | 0.82 / 0.86 |
+| 200,000 `Int64` of 1 / 2 / 3 / 4 / 5 / 6 digits | | | 1.00 / 0.89 / 0.86 / 0.81 / 0.72 / 0.70 |
+| 200,000 `UInt64` of 1 / 2 / 3 / 4 / 5 / 6 digits | | | 0.95 / 0.82 / 0.78 / 0.78 / 0.69 / 0.67 |
+| 200,000 `Int64` / `UInt64` of 7 to 15 digits | | | 0.88 to 0.96 / 0.86 to 0.94 |
+| 200,000 `Int64` / `UInt64` of 16 to 19 digits (`Nat.repr`) | | | 0.99 to 1.01 / 1.00 to 1.03 |
+| 200,000 negative `Int64` of 16 to 19 digits | | | 1.02 to 1.03 |
+| floats that are integers of 1 to 6 / 7 to 15 digits | | | 0.88 to 1.01 / 0.83 to 1.04 |
+| one decimal / two / six | 23.4 / 28.9 / 34.7 | 22.4 / 28.4 / 34.7 | 0.96 / 0.98 / 1.00 |
+| floats above 2^53 (code not changed) | 476 | 485 | 1.02 |
 
-Worse: floats with two decimals as in records, typed, 3 % for each number (21.1 instead of 20.4 ns), though they need fewer calls than before;
-the whole file of records is the same. Integers as floats below 10,000, typed, 1 to 3 %, depending on the build. Both are about half a nanosecond,
-and moved by a few tenths between versions with the same code for them. The peak of memory is the same within 1 %. The text written is the same,
-byte for byte, for all test data. Integers of 16 to 19 digits still take `Nat.repr`: by `pushWord` alone, `Int64` of 19 digits became 3 to 8 %
-slower, and in the interpreter (`#eval`) such integers 8 times slower.
+Worse: negative `Int64` of 16 to 19 digits 2 to 3 %, `UInt64` of 19 digits 2.6 %, floats that are integers of 9 digits 3.6 %, floats above 2^53
+1.7 %. The first two and the last take the same code as before, so this is likely where the code lies in memory. The peak of memory is the same
+within 1 %. The text written is the same, byte for byte, for all test data. Integers of 16 to 19 digits keep `Nat.repr`: by `pushWord` alone
+`Int64` of 19 digits became 3 to 8 % slower, and in the interpreter (`#eval`) such integers 8 times slower.
 Tried and rejected: groups of eight digits, each written two at a time in 32 bits: also 7 % for canada, but 5 to 10 % slower for short decimals.
+The test for 16 digits first, as before: no gain for them, and 5 to 8 % slower for one digit.
 
 ### T2. Numbers straight to the value
 
