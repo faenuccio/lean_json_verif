@@ -197,3 +197,39 @@ directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
 modes = ["tree", "document"]
+
+[[step]]
+commit = "fdb7e96"
+name = "canonical"
+title = "canonical texts written without a copy (#53)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "29fad5a"
+name = "index-16"
+title = "texts indexed 16 bytes at a time (#61)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "60310cb"
+name = "floats-written"
+title = "floats written 3 to 8 times as fast (#62)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "a41824e"
+name = "typed-numbers"
+title = "typed numbers without an object each (#60)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
