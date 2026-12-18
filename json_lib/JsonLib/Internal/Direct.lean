@@ -10,7 +10,10 @@ ordinary way, which finds the error. It needs no stack of its own: the open arra
 `buildFrom`.
 
 The names of an object are compared with those of an earlier object, in a table of 64 entries chosen by the first name, which is made
-when the first object opens. As long as they agree, no array of names is made, and the object shares the names of the earlier one.
+when the first object opens in a text of 512 bytes or more. Single names are kept in a second table, of 256 entries, made when the
+first object opens in a text of 4096 bytes or more, and in a smaller text at the ninth name that the first table did not expect
+(`stringsAt`): making it costs about as much as reading a text of a few values. As long as the names agree with the expected ones,
+no array of names is made, and the object shares the names of the earlier one.
 Where they do not, the names are compared at the end with those of the last object with as many names modulo 16, as `buildFrom` does.
 The values of an object get as much room as the earlier object has names, and those of an array as much as the last array that ended
 had elements, but at most `cap`. `cap` is 16 after an array or object ends, and halves inside each one that opens: an array reserves at
@@ -79,12 +82,18 @@ theorem stringValueOf_eq (a : ByteArray) (replace : Bool) (j : USize) (v : Nat) 
     stringValueOf a replace j v hv = stringValue a replace j v := by
   rw [stringValueOf, stringValue, scanned?_eq]
 
-/-- The table of the names read lately, made when the first object opens in a text of at least 512 bytes. -/
+/-- The table of the names read lately, made when the first object opens in a text of at least 4096 bytes; see also
+`stringsAt`. -/
 @[inline] def stringsFor (a : @& ByteArray) (shared : Array Names) (strings : Array String) : Array String :=
-  if shared.size = 0 ∧ 512 ≤ a.size then Array.replicate 256 "" else strings
+  if shared.size = 0 ∧ 4096 ≤ a.size then Array.replicate 256 "" else strings
 
-/-- The table of the names of earlier objects, made with that of `stringsFor`: 64 entries chosen by the first name, and 16 by
-the number of names. -/
+/-- The table of the names read lately, when a name comes that the names of earlier objects did not give. In a text of at least
+512 bytes and less than 4096 it is made at the ninth such name; until then it counts them: it has one entry for each. -/
+@[inline] def stringsAt (a : @& ByteArray) (strings : Array String) : Array String :=
+  if strings.size < 8 ∧ 512 ≤ a.size then strings.push "" else if strings.size = 8 then Array.replicate 256 "" else strings
+
+/-- The table of the names of earlier objects, made when the first object opens in a text of at least 512 bytes: 64 entries
+chosen by the first name, and 16 by the number of names. -/
 @[inline] def sharedFor (a : @& ByteArray) (shared : Array Names) : Array Names :=
   if shared.size = 0 ∧ 512 ≤ a.size then Array.replicate 80 default else shared
 
@@ -159,6 +168,7 @@ def direct (a : @& ByteArray) (rule : UInt8) (replace : Bool) (m : Mode) (i : US
                 direct a rule replace .value (c + 1) kind ks vs g true slot fr room cap strings shared
               else
                 let ks := namesOf agree g ks n
+                let strings := stringsAt a strings
                 let old := strings.getD s ""
                 if stringIs a replace (j + 1) v old then
                   direct a rule replace .value (c + 1) kind (ks.push old) vs g false slot fr room cap strings shared
@@ -222,8 +232,8 @@ decreasing_by
       | exact (by omega : i.toNat < (k + 1).toNat)
       | exact (by omega : i.toNat < (c + 1).toNat)
 
-/-- `direct` for the whole text, with the rule for repeated names and lone surrogates of `o`. Name tables only for texts of
-512 bytes or more, where they pay. -/
+/-- `direct` for the whole text, with the rule for repeated names and lone surrogates of `o`. Name tables only where they pay,
+see `stringsFor` and `sharedFor`. -/
 def directOf (a : ByteArray) (o : ReadOptions) : Option Json :=
   let rule : UInt8 := if o.repeatedNames = .keepLast then 0 else if o.repeatedNames = .keepFirst then 1 else 2
   direct a rule (o.loneSurrogates == .replace) .value 0 0 #[] #[] default false 0 .nil 0 16 #[] #[]
