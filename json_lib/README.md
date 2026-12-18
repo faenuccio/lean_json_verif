@@ -156,9 +156,9 @@ it is asked for. `Except` stands for "the value is not of this kind", `Option` f
 ```lean
 /-- The port of the third server. Only this value is decoded. -/
 def thirdPort (d : Doc) : Except String Nat := do
-  let some n ← (d.root.find? #["servers", 2, "port"]).mapError (toString ·.locate)
+  let some port ← (d.root.value? Nat #["servers", 2, "port"]).mapError toString
     | throw "no such server"
-  n.nat?.mapError (toString ·.locate)
+  return port
 
 /-- `f` for the document in a text. -/
 def onDoc {α : Type} (s : String) (f : Doc → Except String α) (o : ReadOptions := {}) : Except String α := do
@@ -188,10 +188,13 @@ def sections (d : Doc) : Except String (Array String) := do
 ```
 
 `n.source` is the text of a node, `n.position` its line and column, `allMembers?` gives all members, repeated names
-included, and `size` counts the elements, or the members as they are written, repeated names included. A path for `find?` is written with strings for names and numbers for indices. `get?` and `at?` go through the members or elements one after the other (with `keepFirst` `get?` stops at the first
+included, and `size` counts the elements, or the members as they are written, repeated names included. A path for `find?` is written with strings for names and numbers for indices. `n.value? α path` reads the value at the end of a
+path as typed data, `none` if there is none; `n.lookup? path` gives the node there, or `none`, and `n.decode? α` reads typed data
+from any node. `get?` and `at?` go through the members or elements one after the other (with `keepFirst` `get?` stops at the first
 match); whoever looks up many names in a large object reads it as a map, or takes `members?`. A document is the choice for a
 few lookups in a text: it is parsed in a quarter to a half of the time of a tree, but each lookup takes longer. Beyond about 50 to
-2,000 lookups in the same text (fewer for elements far into a large array) a tree is faster. `d.decode? α` reads typed data from a document.
+2,000 lookups in the same text (fewer for elements far into a large array) a tree is faster. `d.decode? α` reads typed data from a
+document, as `d.root.decode? α`.
 
 An error of an accessor (`d.Error`) is only a node and a reason; `locate` computes the path and the position.
 
@@ -448,7 +451,7 @@ lists, can change without notice. Lean does not hide it, since the proofs need i
 |---|---|
 | Typed data | `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `fromJson?`, `toJsonString`; `deriving FromJson, ToJson`, `@[json_names]`, `@[json_strict]` |
 | Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseString`, `Doc.parseStream`, `Doc.root`, `Doc.node?`, `Doc.decode?` |
-| Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `size`, `is`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
+| Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `lookup?`, `value?`, `decode?`, `size`, `is`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
 | Results | `Doc.Decode`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
 | Streams | `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`), `Doc.foldLines`, `Doc.foldLinesOfFile` |
 | Trees, `Json` | `null`, `bool`, `number`, `str`, `arr`, `obj`; `num`, `num?`; for proofs `casesNum` (what `cases` gives: a case `num n`), `num_or_not`, and the simp lemmas `num_inj`, `num?_num`, `number_eq_num`, `forall_ne_num`, `JsonNumber.forall_ne`, `num_ne_null` and the like; `parse`, `parseBytes`, `mkObj`, `members`, `get?`, `at?`, `find?`, `set`, `erase`, `modify`, `write`, `writeBytes`, `writeTo`, `appendTo`, `writeCanonical`, `isNull`; `==`, `hash`, coercions and literals, `json%`; `Names` (`keys`, `distinct`), `Names.ofKeys?` |
@@ -492,7 +495,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 | `Literals` | number literals, coercions to `Json`, and `json%` |
 | `Write`, `Internal.Write` | `Json.write`, `appendTo`, `writeBytes`, `writeTo` |
 | `Equal` | `==` and `hash` of trees |
-| `FromJson` | typed reading, without a tree |
+| `FromJson` | typed reading, without a tree; `decode?` and `value?` of a node |
 | `FromTree` | `fromJson?`: typed data from a tree |
 | `Deriving`, `Fields` | `deriving FromJson` for structures and inductive types, and what the derived readers consist of |
 | `OfFloat` | `JsonNumber.ofFloat?`: the shortest number for a float |
@@ -625,6 +628,11 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   tree (`Says.size_toJson`); that of an object counts the members as they are written, those with repeated names included,
   so it can be more than the tree has (`Says.size_object`). `Doc.parse_toJson`: the tree of `Json.parseBytes` is that of the
   root of the document.
+* Typed data from a node and lookups by a path (`Lookup.lean`): for a node that says a content, `n.decode? α` returns what is
+  right for it, and something wherever something is right (`decode?_ok`, `decode?_exists`); on a value of the document its errors
+  are true (`decode?_error`). `lookup?` finds exactly what `find?` finds (`lookup?_eq_some`), and the node says what the content
+  has at the end of the path (`lookup?_says`). `value?` gives `none` exactly where the content has nothing there (`value?_none_iff`),
+  and otherwise what `decode?` gives for it (`value?_ok`, `value?_exists`, `value?_error`).
 * Texts in pieces, wherever they are cut: `Reader.read_ok`: the pieces give a document exactly if `Doc.parse` gives one for the
   whole text, and the same. `Reader.read_eq`: the errors are the same too, if the text is not longer than `maxBytes` and
   `USize.size`. (For a longer text `Doc.parse` reports only its length; a reader may have found another error before.)

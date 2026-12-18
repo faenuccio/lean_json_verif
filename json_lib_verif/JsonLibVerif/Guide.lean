@@ -64,9 +64,9 @@ structure Item where
 
 /-- The port of the third server. Only this value is decoded. -/
 def thirdPort (d : Doc) : Except String Nat := do
-  let some n ← (d.root.find? #["servers", 2, "port"]).mapError (toString ·.locate)
+  let some port ← (d.root.value? Nat #["servers", 2, "port"]).mapError toString
     | throw "no such server"
-  n.nat?.mapError (toString ·.locate)
+  return port
 
 /-- `f` for the document in a text. -/
 def onDoc {α : Type} (s : String) (f : Doc → Except String α) (o : ReadOptions := {}) : Except String α := do

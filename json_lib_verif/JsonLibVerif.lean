@@ -58,6 +58,7 @@ public import JsonLibVerif.Interop
 public import JsonLibVerif.NameOrder
 public import JsonLibVerif.Canonical
 public import JsonLibVerif.Edit
+public import JsonLibVerif.Lookup
 public import JsonLibVerif.Compare
 public import JsonLibVerif.Reader
 public import JsonLibVerif.Lines

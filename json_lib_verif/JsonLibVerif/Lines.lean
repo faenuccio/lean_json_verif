@@ -410,7 +410,7 @@ theorem fromBytes?_decode {α : Type} [FromJson α] {a : ByteArray} {o : ReadOpt
     fromBytes? α a o = match Doc.parse a o with
       | .error e => .error (.parse e)
       | .ok d => match Doc.decode? d α with | .ok x => .ok x | .error e => .error (.decode e) := by
-  unfold fromBytes? Doc.decode?
+  unfold fromBytes? Doc.decode? Doc.Node.decode?
   cases Doc.parse a o with
   | error e => rfl
   | ok d => simp only; cases FromJson.read (α := α) d.root <;> rfl

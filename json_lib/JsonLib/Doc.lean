@@ -648,6 +648,13 @@ def find? (n : d.Node) (path : Array PathSegment) : Except d.Error (Option d.Nod
     | some n, .name k => n.get? k
     | some n, .index i => n.at? i
 
+/-- What is at the end of the path, or `none`: also where `find?` gives an error, so where a name is looked up in something that
+is no object or an index in something that is no array. `d.root.lookup? #["statuses", 0, "user"]`. -/
+def lookup? (n : d.Node) (path : Array PathSegment) : Option d.Node :=
+  match n.find? path with
+  | .ok m => m
+  | .error _ => none
+
 /-! ## The text of a node -/
 
 /-- The position after the last byte. A container ends with the first closing bracket after its last
