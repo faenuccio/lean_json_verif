@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["matplotlib==3.10.8", "pillow==12.0.0"]
 # ///
-"""The speed of our library beside four others, in one picture, and how it changed from step to step of steps.toml, in an animation. Two charts:
+"""The speed of our library beside five others, in one picture, and how it changed from step to step of steps.toml, in an animation. Two charts:
 `speed.png` and `speed.gif` show the relative speed on a logarithmic scale, which is fair to every test; `time.png` and `time.gif` show the
 relative time on a linear scale, which shows how much time the steps saved.
 Run by `bench.py speed`, or
@@ -10,8 +10,8 @@ Run by `bench.py speed`, or
     uv run suite/speed.py RUN...
 
 where each RUN is a directory of results. Each test has a scale of its own: in each run, the geometric mean of the two middle ones of the four
-other libraries. It does not depend on ours, one extreme result does not move it, and as it comes from the same run, results of several days fit together.
-A test is shown if all five libraries have it, ours at every step.
+other libraries of `OTHERS`. It does not depend on ours, one extreme result does not move it, and as it comes from the same run, results of several days fit together.
+A test is shown if all five libraries have it, ours at every step. The libraries of `ALSO` are drawn on the same scale, which they do not change, where they were measured.
 """
 
 import gzip
@@ -33,6 +33,8 @@ BENCH = Path(__file__).resolve().parent.parent
 # Name in the results, name shown, colour (told apart also by the colour-blind), marker.
 OTHERS = [("lean-core", "Lean core", "#ec4647", "s"), ("serde", "serde_json", "#00b894", "^"),
           ("yyjson", "yyjson", "#f2a600", "D"), ("simdjson", "simdjson", "#8a3aa0", "v")]  # fmt: skip
+# Drawn as well, but not part of the scale, so that adding one moves no line; a test is shown also where they were not measured.
+ALSO = [("python", "Python json", "#3e2723", "X")]
 OURS, INK, QUIET, GRID, EDGE, SURFACE = "#257de0", "#1c1c1c", "#5c5c5c", "#e4e4e2", "#b5b5b2", "#ffffff"
 FADED = 0.6  # how far the colours of the others are mixed with the background, so that ours stands out
 
@@ -151,7 +153,7 @@ class Axis:
         _, _, _, self.scale, (self.low, self.high), _, self.time, _ = chart
 
     def values(self, speeds):
-        return [1 / speed if self.time else speed for speed in speeds]
+        return [math.nan if speed is None else 1 / speed if self.time else speed for speed in speeds]
 
     def points(self, speeds):
         return [value if self.low <= value <= self.high else math.nan for value in self.values(speeds)]
@@ -187,12 +189,13 @@ def draw(speeds, steps, groups, chart):
         for _, suffix, tests in groups:
             places = [place for _, place in tests]
 
-            def line(values, **style):
+            def line(values, axes=axes, places=places, **style):
                 return Line(axes, axis, places, values, **style)
 
-            for name, label, color, marker in reversed(OTHERS):
+            for name, label, color, marker in reversed(OTHERS + ALSO):
                 values = [speeds(point, task + suffix, name) for point, _ in tests]
-                line(values, label=label, color=faded(color), marker=marker, markersize=5.5, linewidth=1.2, zorder=3)
+                if any(value is not None for value in values):
+                    line(values, label=label, color=faded(color), marker=marker, markersize=5.5, linewidth=1.2, zorder=3)
             mine = [[speeds.ours(point, task + suffix, step) for point, _ in tests] for step in steps]
             moving.append((line(mine[-1], label="ours", color=OURS, marker="o", markersize=9, linewidth=3, zorder=5), mine))
         axes.set_title(title, loc="left", color=INK, fontweight="bold", fontsize=12)
@@ -210,8 +213,8 @@ def draw(speeds, steps, groups, chart):
         middle = (tests[0][1] + tests[-1][1]) / 2
         both[0].text(middle, 1.09, name, transform=both[0].get_xaxis_transform(), ha="center", color=QUIET, fontsize=10.5)
     handles = {label: handle for handle, label in zip(*both[0].get_legend_handles_labels())}
-    names = ["ours"] + [label for _, label, _, _ in OTHERS]
-    figure.legend([handles[name] for name in names], names, loc="upper right", ncol=5, frameon=False, bbox_to_anchor=(0.985, 0.955), fontsize=10.5)
+    names = ["ours"] + [label for _, label, _, _ in OTHERS + ALSO if label in handles]
+    figure.legend([handles[name] for name in names], names, loc="upper right", ncol=len(names), frameon=False, bbox_to_anchor=(0.985, 0.955), fontsize=10.5)
     figure.text(0.055, 0.965, heading, fontsize=16, fontweight="bold", color=INK)
     stage = figure.text(0.055, 0.933, f"Ours, after: {steps[-1]['title']}", color=OURS, fontsize=12, fontweight="bold")
     figure.text(0.055, 0.012, note(speeds.environments, words), color=QUIET, fontsize=9)
