@@ -140,19 +140,35 @@ def note(environments, scale):
     processes = sorted({rounds for environment in environments for rounds in environment.get("rounds_per_result", [environment["plan"]["rounds"]])})
     return (
         f"{' and '.join(kinds).capitalize()} measurement of {' to '.join(dict.fromkeys((days[0], days[-1])))}, one core, median of {' or '.join(map(str, processes))} processes. "
-        f"{scale} scale. Lines only guide the eye. Points beyond the scale are not drawn."
+        f"{scale} scale. Lines only guide the eye. Points beyond the scale are not drawn; lines towards them stop at its edge."
     )
 
 
 class Axis:
-    """What is drawn of a relative speed: itself or the time; nothing if it is beyond the range."""
+    """What is drawn of a relative speed: itself or the time. A line goes on to the edge towards a point beyond the range, which is not drawn."""
 
     def __init__(self, chart):
         _, _, _, self.scale, (self.low, self.high), _, self.time, _ = chart
 
-    def held(self, speeds):
-        values = [1 / speed if self.time else speed for speed in speeds]
-        return [value if self.low <= value <= self.high else math.nan for value in values]
+    def values(self, speeds):
+        return [1 / speed if self.time else speed for speed in speeds]
+
+    def points(self, speeds):
+        return [value if self.low <= value <= self.high else math.nan for value in self.values(speeds)]
+
+
+class Line:
+    """A line with its points: the line is cut off by the edge of the axes, the points beyond it are left out."""
+
+    def __init__(self, axes, axis, places, speeds, **style):
+        self.axis = axis
+        plain = {key: value for key, value in style.items() if key not in ("marker", "markersize", "label")}
+        (self.line,) = axes.plot(places, axis.values(speeds), **plain)
+        (self.marks,) = axes.plot(places, axis.points(speeds), markeredgecolor=SURFACE, markeredgewidth=1, **style)
+
+    def set(self, speeds):
+        self.line.set_ydata(self.axis.values(speeds))
+        self.marks.set_ydata(self.axis.points(speeds))
 
 
 def draw(speeds, steps, groups, chart):
@@ -172,7 +188,7 @@ def draw(speeds, steps, groups, chart):
             places = [place for _, place in tests]
 
             def line(values, **style):
-                return axes.plot(places, axis.held(values), markeredgecolor=SURFACE, markeredgewidth=1, **style)[0]
+                return Line(axes, axis, places, values, **style)
 
             for name, label, color, marker in reversed(OTHERS):
                 values = [speeds(point, task + suffix, name) for point, _ in tests]
@@ -211,8 +227,7 @@ def animate(figure, moving, stage, axis, steps, target):
 
     def picture(first, second, weight, duration):
         for line, values in moving:
-            now = [a ** (1 - weight) * b**weight for a, b in zip(values[first], values[second])]
-            line.set_ydata(axis.held(now))
+            line.set([a ** (1 - weight) * b**weight for a, b in zip(values[first], values[second])])
         shown = second if weight > 0.5 else first
         stage.set_text(f"Version {shown + 1} of {len(steps)}: {steps[shown]['title']}")
         figure.canvas.draw()
