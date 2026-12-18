@@ -1,0 +1,69 @@
+/-
+`lake exe config BASE [OVERRIDE…]`: read the configuration of a service, and print it with every default filled in, or the
+error with its place. Each override file changes the members that it names, also inside objects.
+-/
+import JsonLib
+open JsonLib
+
+inductive Level where
+  | debug | info | warn | error
+  deriving FromJson, ToJson
+
+structure Database where
+  host : String
+  port : Nat := 5432
+  user : String
+  deriving FromJson, ToJson
+
+/-- `@[json_strict]`: a misspelt name is an error, not a default taken in silence. -/
+@[json_strict]
+structure Config where
+  name : String
+  database : Database
+  level : Level := .info
+  workers : Nat := 4
+  timeout? : Option Float
+  tags : Array String := #[]
+  deriving FromJson, ToJson
+
+/-- A configuration is small; more is a mistake or an attack. -/
+def limits : ReadOptions where
+  limits := { maxBytes := some 65536, maxDepth := some 16 }
+
+/-- `over` on top of `base`: objects are merged member by member, anything else is replaced. -/
+partial def merge (base over : Json) : Json :=
+  match base, over with
+  | .obj .., .obj .. =>
+    over.members.foldl (init := base) fun acc (k, v) =>
+      let merged := match acc.get? k with | some b => merge b v | none => v
+      (acc.set k merged).getD acc
+  | _, _ => over
+
+def parseFile (path : System.FilePath) : IO Json := do
+  match Json.parseBytes (← IO.FS.readBinFile path) limits with
+  | .ok j => return j
+  | .error e => throw (.userError s!"{path}: {e}")
+
+def load : List System.FilePath → IO Config
+  | [] => throw (.userError "usage: config BASE [OVERRIDE…]")
+  -- One file: read directly into the type, so that an error has its line and column.
+  | [path] => do
+    match fromBytes? Config (← IO.FS.readBinFile path) limits with
+    | .ok c => return c
+    | .error e => throw (.userError s!"{path}: {e}")
+  -- Several: merge the trees first. An error then has a path, but no line and column.
+  | base :: overrides => do
+    let mut j ← parseFile base
+    for path in overrides do j := merge j (← parseFile path)
+    match fromJson? (α := Config) j with
+    | .ok c => return c
+    | .error e => throw (.userError s!"{base} with {overrides}: {e}")
+
+def main (args : List String) : IO UInt32 := do
+  try
+    let c ← load (args.map System.FilePath.mk)
+    IO.println ((toJson c).write { layout := .indent })
+    return 0
+  catch e =>
+    IO.eprintln e
+    return 1

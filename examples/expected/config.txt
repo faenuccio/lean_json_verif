@@ -1,0 +1,47 @@
+$ config data/config.json
+{
+  "name": "shop",
+  "database": {
+    "host": "db.local",
+    "port": 5432,
+    "user": "shop"
+  },
+  "level": "warn",
+  "workers": 4,
+  "tags": [
+    "eu",
+    "beta"
+  ]
+}
+(exit 0)
+$ config data/config-port.json
+stderr: data/config-port.json: line 3, column 44, at database.port: expected number, found string
+(exit 1)
+$ config data/config-typo.json
+stderr: data/config-typo.json: line 4, column 3: unknown field "worker"
+(exit 1)
+$ config data/config-level.json
+stderr: data/config-level.json: line 4, column 12, at level: unknown constructor "verbose", expected one of "debug", "info", "warn", "error"
+(exit 1)
+$ config data/config-user.json
+stderr: data/config-user.json: line 3, column 15, at database: missing field "user"
+(exit 1)
+$ config data/config.json data/config-local.json
+{
+  "name": "shop",
+  "database": {
+    "host": "localhost",
+    "port": 5432,
+    "user": "shop"
+  },
+  "level": "debug",
+  "workers": 1,
+  "tags": [
+    "eu",
+    "beta"
+  ]
+}
+(exit 0)
+$ config data/config.json data/config-bad-override.json
+stderr: data/config.json with [data/config-bad-override.json]: database.port: not a value of type Nat
+(exit 1)

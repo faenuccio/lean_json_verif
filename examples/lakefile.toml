@@ -1,0 +1,28 @@
+name = "examples"
+version = "0.1.0"
+license = "Apache-2.0"
+licenseFiles = ["../LICENSE"]
+defaultTargets = ["config", "logs", "orders"]
+
+[leanOptions]
+autoImplicit = false
+
+# As a user's project would have it, but by path, so that the examples follow the library in this repository.
+[[require]]
+name = "JsonLib"
+path = "../json_lib"
+
+# A configuration file read into typed data, with defaults, and errors that say where they are.
+[[lean_exe]]
+name = "config"
+root = "Config"
+
+# A filter of logs in JSON Lines: a few values looked up in each line, without a tree.
+[[lean_exe]]
+name = "logs"
+root = "Logs"
+
+# The bodies of requests decoded into typed data, with an answer in JSON for the client.
+[[lean_exe]]
+name = "orders"
+root = "Orders"

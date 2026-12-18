@@ -1,0 +1,16 @@
+$ logs data/app.jsonl
+2 09:00:02 database unreachable
+5 09:00:04 request [POST /pay 503]
+8 09:00:07 disk é full
+3 shown, 2 bad
+stderr: bad request: line 6, column 65, at http: missing field "path"
+stderr: not JSON: line 7, column 57: expected the rest of a string, found the end of the text
+(exit 0)
+$ logs < data/app.jsonl
+2 09:00:02 database unreachable
+5 09:00:04 request [POST /pay 503]
+8 09:00:07 disk é full
+3 shown, 2 bad
+stderr: bad request: line 6, column 65, at http: missing field "path"
+stderr: not JSON: line 7, column 57: expected the rest of a string, found the end of the text
+(exit 0)

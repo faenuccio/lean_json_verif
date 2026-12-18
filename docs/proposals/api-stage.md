@@ -1,0 +1,336 @@
+# Stage D2: the interface, for people who use the library
+
+State of 2026-12-18, at commit ba7f3b7. This is the first step of stage D2: three example programs, what was awkward in
+them, a review of every public name, and a plan for the rest of the stage. No code of the library has changed.
+
+Decided before: no command-line tool; `JsonLib.Json` need not stay compatible with earlier versions; one meaning per text,
+and the last of repeated names wins by default; no `sorry` and no new axioms.
+
+**Marked ⚠ below: what changes a statement in `json_lib_verif/ChallengeLib.lean` (the guarantees), or takes something
+away from users.** These need a decision; they are collected in [Decisions](#decisions).
+
+## 1. The examples
+
+[`examples/`](../../examples) is a Lake package that requires `json_lib` by path, as `bench/floors` does. Each program is
+written as a newcomer would write it after reading [`json_lib/README.md`](../../json_lib/README.md) only. `sh run.sh` builds
+them, runs them on the files in `data/`, and compares what they print with `expected/`.
+
+| Program | Lines | What it does |
+|---|--:|---|
+| `config` ([`Config.lean`](../../examples/Config.lean)) | 69 | Reads the configuration of a service into typed data, with defaults, an enumeration, `@[json_strict]` and limits. Prints it with every default filled in. Override files are merged into the base as trees, then read as typed data. |
+| `logs` ([`Logs.lean`](../../examples/Logs.lean)) | 58 | Goes through JSON Lines (one JSON text in each line) from a file (`Doc.foldLinesOfFile`) or the standard input (`Doc.foldLines`). Looks up three strings in each line's document without a tree, and reads one member as typed data. Counts the lines that are not JSON. |
+| `orders` ([`Orders.lean`](../../examples/Orders.lean)) | 66 | Reads bodies of requests as typed data, with a check in a hand-written reader and an inductive type. Answers like a web service: 201, or 400, 413, 422 with an error in JSON that has a message, the place as a JSON Pointer (RFC 6901), line and column. |
+
+What went well, and should stay as it is:
+
+* Typed reading with `deriving FromJson` and defaults took no thought. The errors are good enough to show to a user as they
+  are: `line 3, column 44, at database.port: expected number, found string`; `unknown constructor "verbose", expected one of
+  "debug", "info", "warn", "error"`; `missing field "user"`.
+* `ReadOptions` with limits is one short `where` block (`Config.lean:30`, `Orders.lean:37`).
+* `Doc.foldLinesOfFile` and `Doc.foldLines` fit the task exactly; a bad line ends only its line, and its error has the line
+  number of the stream.
+* A check inside a reader (`Orders.lean:13`) is four lines, and its error gets a path and position like any other.
+* Matching on the error types to choose a status (`Orders.lean:59`) works, and reads well.
+
+## 2. What was awkward
+
+Ranked by how much it would matter to a user. The first four are cheap to fix, in steps 1 to 3 of the plan; the fifth is
+costly (step 11).
+
+1. **A lookup in a document gives `Except d.Error (Option d.Node)`.** To get "the string here, or nothing", a program
+   needs a helper with a three-way match (`Logs.lean:20`):
+
+   ```lean
+   def text? (d : Doc) (path : Array PathSegment) : Option String :=
+     match d.root.find? path with
+     | .ok (some n) => n.str?.toOption
+     | _ => none
+   ```
+
+   The `Except` is there for the rare case of a node that is no object (or a repeated name under `keepAll`). `Json.get?`
+   gives an `Option`. The common need is a value of a type at a path, absent or present.
+
+2. **No typed reading of one node.** `Doc.decode?` reads the root only. To read the member `http` as a structure, a user
+   has to find the class method and convert the error by hand (`Logs.lean:28`):
+
+   ```lean
+   | .ok (some n) => (FromJson.read n).map some |>.mapError (toString ·.locate)
+   ```
+
+   The first thing tried was `n.decode? Http`, which does not exist. Since an error of type `d.Error` depends on the
+   document, it cannot leave the function in which `d` is known, which makes the conversion compulsory.
+
+3. **The parts of an error are not public in a form for clients.** An answer to a client wants the message, the place and
+   the position apart. The message without the place is `e.kind.describe` (`Orders.lean:60`), which the README lists as
+   internal ("the functions `describe…`, whose texts may change"). The place as a JSON Pointer had to be written by hand,
+   with its escapes (`Orders.lean:42`):
+
+   ```lean
+   def pointer (path : Array PathSegment) : String :=
+     path.foldl (init := "") fun s step =>
+       match step with
+       | .name k => s ++ "/" ++ (k.replace "~" "~0").replace "/" "~1"
+       | .index i => s ++ "/" ++ toString i
+   ```
+
+4. **The names of the ways in do not follow one rule.** `fromString? Config s`, `fromBytes? Config b` and `d.decode?
+   Config` take the type as an explicit argument; `fromJson?` takes it implicitly, so `Config.lean:58` reads
+   `fromJson? (α := Config) j`. `Json.parse` takes a `String` and `Json.parseBytes` bytes, but `Doc.parse` takes bytes and
+   `Doc.parseString` a `String`. Reading a file into a tree is `Json.parseBytes (← IO.FS.readBinFile path)`
+   (`Config.lean:43`); into a document it is `Doc.parse (…)`.
+
+5. **Inductive types have one form only, that of Lean core** (`Orders.lean:23`): `{"courier": {"address": "1 Main St"}}`.
+   The interfaces of most web services use a member that names the case, `{"type": "courier", "address": "1 Main St"}`, or
+   a plain string for a case without arguments. There is no option for it; the user writes the reader and the writer by
+   hand, and loses the derived proofs.
+
+6. **No merge of trees.** Layered configuration needs one (`Config.lean:34`, 8 lines). `set` returns an `Option` even where
+   the caller has just matched an object, hence `(acc.set k merged).getD acc` (`Config.lean:39`). Lean core had
+   `mergeObj`; the README lists it as missing. Once trees are merged, errors have a path but no line and column
+   (`config data/config.json data/config-bad-override.json` prints `database.port: not a value of type Nat`); that cannot be
+   helped, but the guide could say it.
+
+7. **Writing with indentation needs a tree**: `(toJson c).write { layout := .indent }` (`Config.lean:65`). `toJsonString`
+   has no options.
+
+8. **A check in a reader needs a type of its own** (`Orders.lean:10`, `Quantity`), with a hand-written reader, and for
+   writing a hand-written writer too. That is acceptable; a short note in the guide would help.
+
+9. **Each program writes its own limits for untrusted input**, with numbers that it has to guess (`Config.lean:31`,
+   `Logs.lean:52`, `Orders.lean:39`). A named preset would show what is reasonable.
+
+10. Small points. The path of an `unknownField` error is the object, not the member: the pointer is `""` for an unknown
+    member `coupon`, though the position is that of the name. The guide converts errors of a document with
+    `(toString ·.locate)`, where `toString` alone does the same (there is `ToString d.Error`). Lean's own `uncaught
+    exception:` prefix appears unless `main` catches errors itself; the guide could show a `main` that does.
+
+## 3. The three ways in, and how they fit
+
+There are three ways to read a text: typed data, a document (`Doc`, values decoded when asked for), and a tree (`Json`,
+which can be changed). The conversions today:
+
+| From \ to | typed `α` | document | tree | text |
+|---|---|---|---|---|
+| `String` | `fromString? α s` | `Doc.parseString s` | `Json.parse s` | |
+| bytes | `fromBytes? α b` | `Doc.parse b` | `Json.parseBytes b` | |
+| document, root | `d.decode? α` | | `d.root.toJson` | `d.bytes` |
+| node | — (`FromJson.read n`, then `locate`) | | `n.toJson` | `n.source` |
+| tree | `fromJson? (α := α) j` | | | `j.write`, `writeBytes`, `writeTo` |
+| typed `α` | | | `toJson x` | `toJsonString x` (compact only) |
+
+Lookups: on a node `get?`, `at?`, `find?` give `Except d.Error (Option d.Node)`, and `str?`, `num?`, … give `Except d.Error`.
+On a tree `get?`, `at?`, `find?` give `Option Json`, and there is no `str?`, `bool?`, `nat?` or `elems?` (only `num?`); a
+`match` takes a tree apart.
+
+How they should fit:
+
+* **One rule for names.** The type is always an explicit argument (`fromJson? α j`). `parse` takes a `String` and
+  `parseBytes` bytes, for `Doc` as for `Json` ⚠ (renames `Doc.parse`, which the guarantees name).
+* **Every node can be read as typed data**: `n.decode? α : Except DecodeError α`, and `Doc.decode? d α` is
+  `d.root.decode? α`.
+* **A lookup that answers the common question**: the value of a type at a path, or nothing. Proposed:
+  `n.value? α path : Except DecodeError (Option α)`, which is `none` where the path leads nowhere, and an error where the
+  value is there but not of type `α`; and `n.lookup? path : Option d.Node`, which treats a node of the wrong kind as no
+  path. New names keep the proved `get?`, `at?` and `find?` as they are. Both are short definitions on top of `find?`; their
+  theorems follow from those of `find?` and `FromJsonSpec`.
+* **The same accessors on a tree as on a node** where they make sense: `Json.str?`, `bool?`, `nat?`, `int?`, `elems?`,
+  `kind`, each an `Option` (a tree has no position to report). Small, with one-line theorems.
+* **One place type for errors and lookups**: a path (`Array PathSegment`) as it is now, and a JSON Pointer that can be
+  printed from a path and parsed into reference tokens (see step 2 of the plan).
+
+## 4. The public surface
+
+`JsonLib` and `JsonLib.Interop` declare 2,582 constants. Leaving out `JsonLib.Internal`, `JsonLib.Deriving`, recursors and
+what Lean generates (`ctorIdx`, `noConfusionType`, `match_`, `proof_`, the functions of derived `Repr` and `DecidableEq`, the
+parsers of the `json%` syntax), 323 definitions and types remain, with 68 constructors, 113 instances and 300 theorems. They were listed with the dump of
+section 5.2. Below, each is given one of: **keep** (and document where the docstring is missing or thin), **rename**,
+**hide** (move into `JsonLib.Internal`, where it stays public, because derived readers in a user's module and the proofs call
+it), or **add**.
+
+The rule for hiding is that a user never needs to type the name. Names that derived code calls stay public, under
+`Internal`. Moving a name that `ChallengeLib.lean` states something with changes the text of a guarantee, not its meaning ⚠.
+Such names are marked †: `Json.treeOptions`, which statements use, and `JsonNumber.signed` and `Doc.Node.rest`, which the
+head of the challenge file names among the definitions to be trusted. Definitions that only those
+use, such as `Doc.index`, move without a change in the challenge.
+
+### Typed data
+
+| Name | Verdict |
+|---|---|
+| `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `toJsonString`, `deriving FromJson, ToJson`, `@[json_names]`, `@[json_strict]` | keep |
+| `fromJson?` | rename the argument: `α` explicit, as in `fromString?` |
+| `Doc.decode?` | keep; define as `d.root.decode? α` |
+| `Doc.Node.decode?` | add |
+| `toJsonString` with `WriteOptions` | add an optional argument; with `layout := .compact` as now, otherwise through the tree |
+| `Doc.Node.field`, `fail`, `wrongType` | keep (for readers by hand) |
+| `Doc.Node.fieldAt`, `fieldFast`, `fieldSlot?`, `firstRoom`, `readArray`, `floatNamed?`, `numeral?`, `natInString?`, `notNat`, `natOrDigits?`, `uint64?`, `uint64Fast?`, `uint64Slow?`, `int64?`, `int64Fast?`, `int64Slow?`, `intOfBits?`, `natOfBits?` | hide |
+| What derived readers consist of (`Fields.lean`): `Doc.Decode.andThen`, `done`, `inside`; `Doc.Node.FirstAt`, `display`, `distinctNames`, `entries`, `entriesFast`, `entriesFrom`, `entriesSlow`, `isAt`, `items`, `nameError`, `place`, `placeAgain`, `placeAt`, `placeFast`, `placeLen`, `placeNear`, `placeNearAt`, `placeNearFast`, `placeNearLen`, `plainEntries`, `plainEntriesFrom`, `rest`†, `variant`, `variantFast`, `variantPlace`, `variantSlow` | hide |
+
+### Documents and nodes
+
+| Name | Verdict |
+|---|---|
+| `Doc`, `Doc.bytes`, `Doc.options`, `Doc.root`, `Doc.node?`, `Doc.parseStream` | keep |
+| `Doc.parse` (bytes), `Doc.parseString` | rename to `Doc.parseBytes` and `Doc.parse` ⚠ (the guarantees name `Doc.parse` 27 times, and theorems such as `Doc.parse_conforms` carry the name) |
+| `Doc.Node`: `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `size`, `source`, `position`, `toJson` | keep |
+| `Doc.Node.start` | keep, documented as the offset of the node's text: the challenge file counts it among the accessors a user meets, though the README lists it as internal |
+| `Doc.Node.is` | rename to `isString`: the name says nothing of what is compared (a node with a string) |
+| `Doc.Node.lookup?`, `value?` | add (section 3) |
+| `Doc.Decode`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` | keep |
+| `Doc.packed`, `index`, `offset`, `above`, `parseFrom` (and `parseFrom.go`), `pathTo` (and `pathTo.child`), `replaces` | hide |
+| `Doc.Node.slot`, `code`, `second`, `stop` (and `stop.close`), `endOf`, `stopSlot`, `entriesInside`, `longWord`, `word`, `intSlow?`, `intFast?`, `natSlow?`, `natFast?`, `floatFast?`, `getSlow?`, `getFast?`, `at?.find`, `choose`, `slotFrom`, `slotOf`, `convertError`, `foldFrom`, `foldMembersFrom` | hide |
+
+### Streams
+
+| Name | Verdict |
+|---|---|
+| `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`), `Doc.foldLines`, `Doc.foldLinesOfFile` | keep |
+| The fields of `LineReader` (`options`, `number`, `line`), `LineReader.feedFrom`, `readFrom`, `foldFrom`, `foldPiece`; the constructors of `Reader` | hide; making the constructors private takes them away from users ⚠ (nobody should need them) |
+
+### Trees
+
+| Name | Verdict |
+|---|---|
+| `Json` and its constructors, `Json.num`, `num?`, `casesNum`, `parse`, `parseBytes`, `mkObj`, `members`, `get?`, `at?`, `find?`, `set`, `erase`, `modify`, `write`, `writeBytes`, `writeTo`, `appendTo`, `writeCanonical`, `isNull`, `hash`; `json%` | keep |
+| `Json.str?`, `bool?`, `nat?`, `int?`, `elems?`, `kind` | add |
+| `Json.mergePatch` | add, after RFC 7396 (JSON Merge Patch): objects are merged member by member, `null` removes a member |
+| `Json.beq` (behind `==`), `child?`, `canonical?`, `treeOptions`†, `parseBytesFast`, `writeFast`, `appendToFast`, `writeToFast`, `writeCanonicalFast` | hide |
+| `Names` (`keys`, `distinct`), `Names.ofKeys?` | keep |
+| `Names.empty`, `absent`, `distinctPairs`, `distinctFrom`, `distinctKeys`, `hashOf`, `probes`, `probe`, `hashesFrom`, `hashesDistinct`, `Stored`, `ofKeysLike?` | hide |
+| The syntax of `json%`: the categories `jsonTree`, `jsonName`, the helpers `coreTree`, `jsonQuote` | hide the helpers; give the syntax a docstring (none of its seven rules has one, so hovering over `json%` shows nothing) |
+
+### Numbers
+
+| Name | Verdict |
+|---|---|
+| `JsonNumber` (`neg`, `coeff`, `exp`, `reduced`), `make`, `ofInt`, `ofFloat?`, `zero`, `toInt?`, `toNat?`, `toRat`, `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`, `toUInt8?` … `toISize?`, `toFloat`, `isShortest`, `compare`; `ConvertError` | keep |
+| `JsonNumber.ofNat` | keep (the README lists it as internal, but `ofInt` is public, and the coercion from `Nat` is this) |
+| `JsonNumber.anyFloat`, `compareAbs`, `compareScaled`, `cutFloat`, `floatOf`, `limited`, `makeSlow`, `nearestFloat`, `scaled`, `signed`†, `stripOne`, `stripPowers`, `powerExponent`, `powerExponentFast`, `powerExponents`, `powerWord`, `powerWordFast`, `powerWords`, `wordFloat`, `toIntOfBits?`, `toNatOfBits?`, `toInt64Fast?`, `Leading` (and its fields), `leading`, `leadingBig`, `leadingOf`, `ofBinary`, `ofDigits?`, `ofNatFast`, `ofInt64`, `ofInt64Fast`, `isShortestFast`, `isShortestParts`, `searchFloat?` | hide |
+
+### Options and errors
+
+| Name | Verdict |
+|---|---|
+| `ReadOptions`, `RepeatedNames`, `LoneSurrogates`, `Limits`, `WriteOptions`, `Layout` and their fields | keep |
+| `Layout.space` | hide |
+| `ReadOptions.untrusted` | add, maybe: a preset with limits for input from others (the values need a decision) |
+| `ParseError` (`pos`, `kind`), `DecodeError` (`path`, `pos`, `kind`), `ReadError`, `ParseError.Kind`, `DecodeError.Kind`, `Position`, `PathSegment`, `LimitKind`, `JsonKind`; `ToString` of all errors | keep |
+| `Expected` | keep, but declare it in `JsonLib` and not in `JsonLib.Internal`: today it is `Internal.Expected`, exported, so the documentation shows a public constructor (`ParseError.Kind.unexpected`) with an internal type |
+| `ParseError.Kind.describe`, `DecodeError.Kind.describe` | keep and document as public: the message without the place. Their texts may change, which the docstring says |
+| `describePath` | keep, as `PathSegment.render`, with `PathSegment.toPointer` beside it |
+| `JsonKind.describe`, `LimitKind.describe`, `describeExpected`, `describeByte`, `describeName` | hide |
+
+### `JsonLib.Interop`
+
+| Name | Verdict |
+|---|---|
+| `Json.toLean`, `toLeanUpTo?`, `ofLean`, the same for `JsonNumber`, `ToJson.ofLean`, `FromJson.ofLean` | keep |
+| `Json.parts`, `leanOf`, `leanParts`, `ofParts` | hide |
+
+### Instances and theorems
+
+Instances are kept; the linter does not ask for their docstrings, and doc-gen4 lists them under their types. Of the 300
+theorems outside `Internal`, those that the README names for proofs (`num_inj`, `casesNum`, …) are kept; the `csimp` lemmas
+(`field_fast`, `lineEnd_fast`, …) and the lemmas that only serve them move with the functions they speak of.
+
+### The README's own list
+
+The README's list of what is internal though outside `Internal` misses names that the dump finds: `Doc.Node.getFast?`,
+`getSlow?`, `placeAgain`, `placeAt`, `placeFast`, `placeLen`, `placeNearAt`, `placeNearFast`, `placeNearLen`, `isAt`,
+`FirstAt`, `JsonNumber.isShortestFast`, `isShortestParts`, `searchFloat?`, `Json.parseBytesFast`, `coreTree`, `jsonQuote`.
+It is a list kept by hand, and it falls behind every speed change. After the move into `Internal` it is not needed.
+
+## 5. Tools for the documentation, tried here
+
+### 5.1 Every public name has a docstring: `linter.missingDocs`
+
+Core's linter, set in `json_lib/lakefile.toml` as `linter.missingDocs = true` under `[leanOptions]`. CI builds with
+`--wfail`, so a warning fails the build. Tried on a copy of `json_lib` with Lean v4.37.0: it builds, and gives 169
+warnings. 81 are in `JsonLib.Internal` modules, 28 in the deriving handlers (`Deriving.lean`, `DerivingToJson.lean`), and
+60 elsewhere, nearly all helpers that are to be hidden (`Frames`, `Cache`, `Trail`, `Pairs`, the `…Slow?` and `…Fast`
+functions, the fields of `Reader.Reading`). The seven rules of the `json%` syntax are among them. Public functions that a
+user calls all have docstrings already. The linter checks definitions, structures, fields, constructors and syntax; not
+instances or theorems.
+
+Hiding moves names into `Internal` but leaves them public, so the linter still asks for their docstrings. Either they
+get one line each, or the linter is switched off for `Internal` modules with `set_option linter.missingDocs false` at
+their head. The second is proposed: the guide says that `Internal` can change without notice.
+
+### 5.2 The public names do not change unnoticed: a dump compared in CI
+
+No tool of Lean, Lake or doc-gen4 does this. A script of 30 lines does
+([`public-api.md`](public-api.md) §5 described it; it was tried here): `lake env lean --run api_dump.lean JsonLib
+JsonLib.Interop` imports the modules, goes through `env.constants`, keeps those whose module is `JsonLib` or below it, drops
+private names, `isInternalDetail`, recursors and `noConfusion`, and prints one sorted line for each: module, kind, name,
+and whether it has a docstring. Two points that had to be found: `importModules` with `loadExts := true` needs
+`enableInitializersExecution` first, which is `unsafe`, so the script's `main` is `unsafe def`; and it runs in a few
+seconds. CI would run it and compare with a committed `json_lib/api/JsonLib.api`; a change then shows in the diff of the
+pull request. The script is committed as [`json_lib/scripts/api_dump.lean`](../../json_lib/scripts/api_dump.lean); it lists
+2,520 names, those of `Internal` included, so that a name moving out of `Internal` is seen. Nothing runs it yet. To pin
+signatures too, each line can carry the type, printed with `Meta.ppExpr`.
+
+### 5.3 Documentation pages: doc-gen4
+
+doc-gen4 has the tag `v4.37.0` (commit 550c927), whose `lean-toolchain` is `leanprover/lean4:v4.37.0`. Tried in a separate
+directory, so that `json_lib` keeps no dependencies: a `lakefile.toml` that requires `JsonLib` by path and
+`leanprover/doc-gen4` at `rev = "v4.37.0"`, then `lake build JsonLib:docs`. It works: on this
+machine (8 threads) the whole run took four and a half minutes, nearly all for the pages of Lean's own `Init`, `Std` and `Lean`,
+which doc-gen4 makes for every library it documents (251 MB in all; those of `JsonLib` are 3.7 MB). Of 98 warnings two are
+about the library: doc-gen4 could not compute the equations of `JsonNumber.isShortest` and `isShortestParts` (maximum
+recursion depth); the pages are made all the same. doc-gen4 found the remote on GitHub and links each declaration to its
+source at the commit.
+
+doc-gen4 shows the module docstring of each module, and the docstrings in Markdown. As TODO.md §7 notes, it accepts
+Verso docstrings but renders them by conversion to Markdown; nothing here needs them. doc-gen4 leaves out private names,
+but lists everything under `Internal`, so the module docstring of each `Internal` module should say that it is not the
+interface.
+
+## 6. The plan for the rest of D2
+
+Ranked by value to a user. Cost is working time; "proofs" says whether proofs in `json_lib_verif` change, and "guarantees"
+whether `ChallengeLib.lean` changes.
+
+| # | Step | Cost | Proofs | Guarantees |
+|--:|---|---|---|---|
+| 1 | **Typed reading of a node and lookups that answer the common question**: `Doc.Node.decode?`, `Doc.decode?` through it, `Doc.Node.lookup?` and `value?`; the guide and the examples use them. | 1 d | new small theorems, from those of `find?` and `FromJsonSpec` | none; additions possible |
+| 2 | **JSON Pointer (RFC 6901), and errors for clients.** A pointer is a list of reference tokens (strings), not a path: whether `"0"` is a name or an index depends on the value it is applied to. So: `Pointer` with `parse?` (from `/a/~1b/0`, with the escapes `~0`, `~1`) and `toString`; `Pointer.ofPath`; `Json.atPointer?` and `Doc.Node.atPointer?`, which take each token as a name in an object and as an index in an array (digits without a leading zero; `-` leads nowhere), through `get?` and `at?`, as `find?` does. `DecodeError.pointer`. The `describe` functions of the two kinds become public. | 2 d | new: parsing and printing are inverse; `atPointer? (ofPath p)` is `find? p` on trees and on reached nodes (from `Reached.find?_locate`) | none; ⚠ a decision whether to add these theorems to the challenge |
+| 3 | **One rule for names**: `fromJson? α j`; `Doc.parse` for a `String`, `Doc.parseBytes` for bytes; `Doc.Node.is` → `isString`. | 1 d, mechanical (about 180 mentions of `Doc.parse`, 26 of `fromJson?` in the proofs, the guide, the fuzzer and the benchmarks) | renames | ⚠ the text of the statements about `Doc.parse` and the names of their theorems |
+| 4 | **Accessors on trees**: `Json.str?`, `bool?`, `nat?`, `int?`, `elems?`, `kind`; `Json.mergePatch` (RFC 7396); `toJsonString` with `WriteOptions`. | 1 d | one-line theorems; `mergePatch` a theorem on the members it gives | none |
+| 5 | **Hide what is internal**: move the names marked "hide" in section 4 into `JsonLib.Internal` (public, as derived code needs them); `Expected` out of it; the constructors of `Reader` private. | 2–3 d, mostly renames across 33,000 lines of proofs | renames | ⚠ the names marked † appear in statements; the meaning does not change |
+| 6 | **A docstring on every public name, checked**: `linter.missingDocs = true` for the library, off at the head of `Internal` modules; docstrings for what remains, the `json%` syntax first; the docstring of the root module `JsonLib` as the landing page, with the three ways in and the guarantees. After step 5, so that no docstring is written for a name that moves. | 1 d | none | none |
+| 7 | **The API dump in CI**: `json_lib/scripts/api_dump.lean`, the committed `json_lib/api/JsonLib.api`, one CI step that compares. After step 5, else the first dump is soon stale. | 0.5 d | none | none |
+| 8 | **Documentation pages**: a `docs/api/` package with doc-gen4 `v4.37.0`, built by a CI job; published, if wanted, on GitHub Pages. | 0.5 d | none | none |
+| 9 | **The examples in CI**, and the toolchain check extended to `examples/lean-toolchain`. | 1 h | none | none |
+| 10 | **A preset for untrusted input**, `ReadOptions.untrusted`, used by the examples. | 1 h, once the values are decided | none | none |
+| 11 | **Tagged forms of inductive types** (`@[json_tag "type"]`): the case named by a member. The deriving handlers of both directions and the derived proofs (`FromJsonSpec`, `FromJsonErrors`, `LawfulJson`) all need a second form. | 1–2 weeks | new derived proofs | none, but `Means` for such types is new |
+
+Value, in brief: steps 1 to 3 remove what the three examples stumbled on. Step 4 closes the gap between a tree
+and a node. Steps 5 to 8 are what makes the library look finished to someone who opens the documentation: fewer names, each
+explained, and no silent change. Step 11 is of high value for web services but of high cost, and could be a stage of its
+own.
+
+Order of work: 9 first (an hour, and it guards the rest); then 1, 2, 3, 4, which change the interface; then 5; then 6, 7, 8,
+which describe and pin the interface as it then is.
+
+## Decisions
+
+Each of these needs a yes or no before its step starts.
+
+1. ⚠ **Rename `Doc.parse` (bytes) to `Doc.parseBytes`, and `Doc.parseString` to `Doc.parse`** (step 3). It changes the
+   text of guarantee statements and the names of theorems (`Doc.parse_conforms` and others), and breaks every user's call.
+   Proposed: yes, before the first release. The alternative is to leave both as they are and only document the asymmetry.
+2. **`fromJson?` takes the type explicitly** (step 3). No guarantee names it; it breaks calls of the form
+   `fromJson? (α := T) j`. Proposed: yes.
+3. ⚠ **Move the internal names into `JsonLib.Internal`** (step 5), including those that the guarantees mention (†). The
+   statements change in their text only. Proposed: yes. The alternative, much cheaper: leave the names, keep the README's
+   list, and accept them in the documentation pages.
+4. ⚠ **Make the constructors of `Reader` private** (step 5). It takes them away from users; nobody should need them.
+5. ⚠ **JSON Pointer in the challenge** (step 2): whether the theorems about pointers are added to `ChallengeLib.lean`, as
+   guarantees, or stay theorems of the proof package.
+6. **Tagged forms of inductive types** (step 11): in this stage, later, or not at all.
+7. **The values of `ReadOptions.untrusted`** (step 10), if there is to be one. The examples used `maxBytes` of 64 KB, 1 MB
+   and 4 KB, and `maxDepth` of 8 and 16: the right values depend on the use, which is an argument against a preset.
+8. **Where the documentation pages are published** (step 8): GitHub Pages needs a setting of the repository.
+
+Not proposed: changing `Doc.Node.get?`, `at?` and `find?` to return an `Option` alone. It would change proved statements
+(`Says.get?_error`, `Says.find?_toJson`) and lose the error for `keepAll`; step 1 adds what users need beside them.

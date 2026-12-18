@@ -1,0 +1,8 @@
+{"time": "09:00:01", "level": "info", "service": "shop", "msg": "started"}
+{"time": "09:00:02", "level": "error", "service": "shop", "msg": "database unreachable"}
+
+{"time": "09:00:03", "level": "info", "msg": "request", "http": {"method": "GET", "path": "/cart", "status": 200}}
+{"time": "09:00:04", "level": "warn", "msg": "request", "http": {"method": "POST", "path": "/pay", "status": 503}}
+{"time": "09:00:05", "level": "info", "msg": "request", "http": {"method": "GET", "status": "200"}}
+{"time": "09:00:06", "level": "error", "msg": "truncated
+{"time": "09:00:07", "level": "error", "msg": "disk é full", "extra": [1, 2, 3]}
