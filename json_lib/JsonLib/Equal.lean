@@ -66,7 +66,7 @@ noncomputable def Pairs.remaining : Pairs → Nat
 @[inline] def scalarEqual : Json → Json → Bool
   | .null, .null => true
   | .bool a, .bool b => a == b
-  | .number n c x h, .number n' c' x' h' => decide ((⟨n, c, x, h⟩ : JsonNumber) = ⟨n', c', x', h'⟩)
+  | .number n c x _, .number n' c' x' _ => n == n' && c == c' && x == x'
   | .str a, .str b => a == b
   | _, _ => false
 

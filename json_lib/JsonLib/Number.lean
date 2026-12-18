@@ -208,7 +208,7 @@ def floatOf (neg : Bool) (c : Nat) (x : Int) : Float :=
 def toFloat (n : JsonNumber) : Float := floatOf n.neg n.coeff n.exp
 
 /-- The coefficient with its sign. -/
-def signed (n : JsonNumber) : Int := if n.neg then -n.coeff else n.coeff
+@[inline] def signed (n : JsonNumber) : Int := if n.neg then -n.coeff else n.coeff
 
 /-- `v`, unless `zeros` is more than the limit. -/
 @[inline] def limited {α : Type} (maxZeros : Option Nat) (zeros : Nat) (v : Unit → α) : Except ConvertError α :=

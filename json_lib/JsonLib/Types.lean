@@ -70,6 +70,12 @@ namespace Json
     subst e
     cases hj
 
+/-- `forall_ne_num` for the constructor, as a `match` leaves it; to be used before `simp` rewrites inside. -/
+theorem forall_ne_number {j : Json} :
+    (∀ (neg : Bool) (coeff : Nat) (exp : Int) (h : coeff % 10 ≠ 0 ∨ neg = false ∧ coeff = 0 ∧ exp = 0),
+      ¬ j = Json.number neg coeff exp h) ↔ j.num? = none :=
+  forall_ne_num
+
 @[simp] theorem _root_.JsonLib.JsonNumber.forall_ne {n : JsonNumber} :
     (∀ (neg : Bool) (coeff : Nat) (exp : Int) (h : coeff % 10 ≠ 0 ∨ neg = false ∧ coeff = 0 ∧ exp = 0),
       ¬ n = ⟨neg, coeff, exp, h⟩) ↔ False :=

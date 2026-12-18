@@ -89,6 +89,16 @@ another interface:
 
 `deriving ToJson, FromJson` stays, and the form of the data is the same, with the exceptions listed first here.
 
+A number of a tree holds its parts itself, without a `JsonNumber` inside, so a `match` on `.num n` fails with
+
+```
+Invalid pattern(s): `n` is an explicit pattern variable, but it only occurs in positions that are inaccessible to pattern matching:
+  number .(n.1) .(n.2) .(n.3) ⋯
+```
+
+Write `| .number neg coeff exp _ => …`, which makes no object, or `match j.num? with | some n => …`, which makes the `JsonNumber`
+`n` (one allocation).
+
 **What changes the meaning of data that are already stored:**
 
 * `UInt64` and `USize` are written as numbers; the earlier library wrote them as strings. Both forms are read, so data that it wrote

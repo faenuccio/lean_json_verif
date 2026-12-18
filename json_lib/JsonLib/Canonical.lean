@@ -23,6 +23,31 @@ namespace JsonLib
 /-- The number is the shortest form of a float. -/
 def JsonNumber.isShortest (n : JsonNumber) : Bool := ofFloat? n.toFloat = some n
 
+/-- `isShortest` of the number with these parts, which needs no `JsonNumber` for them. -/
+def JsonNumber.isShortestParts (neg : Bool) (c : Nat) (x : Int) : Bool :=
+  match ofFloat? (floatOf neg c x) with
+  | some m => m.neg == neg && m.coeff == c && m.exp == x
+  | none => false
+
+/-- `isShortest`, as it is compiled: a number of a tree is not made into a `JsonNumber` for it. -/
+@[inline] def JsonNumber.isShortestFast (n : JsonNumber) : Bool := isShortestParts n.neg n.coeff n.exp
+
+theorem JsonNumber.isShortest_mk (neg : Bool) (c : Nat) (x : Int) (h : c % 10 ≠ 0 ∨ neg = false ∧ c = 0 ∧ x = 0) :
+    isShortest ⟨neg, c, x, h⟩ = isShortestParts neg c x := by
+  unfold isShortest isShortestParts toFloat
+  generalize ofFloat? (floatOf neg c x) = r
+  cases r with
+  | none => simp only [reduceCtorEq, decide_false]
+  | some m =>
+    obtain ⟨mn, mc, mx, mh⟩ := m
+    rw [Bool.eq_iff_iff]
+    simp only [decide_eq_true_eq, Option.some.injEq, JsonNumber.mk.injEq, Bool.and_eq_true, beq_iff_eq, and_assoc]
+
+@[csimp] theorem JsonNumber.isShortest_fast : @isShortest = @isShortestFast := by
+  funext n
+  obtain ⟨neg, c, x, h⟩ := n
+  exact isShortest_mk neg c x h
+
 /-- No names. -/
 def Names.empty : Names := ⟨#[], by simp⟩
 
@@ -284,12 +309,10 @@ theorem canonicalFrom_rest : ∀ (k : Nat) {o : Bool} {ns : Names} {vs : Array J
               canonicalFrom o ns vs (i + 1) (done.push (.num ⟨nn, nc, nx, nh⟩)) rest := by
             intro rest; rw [canonicalFrom.eq_def, dite_eq_left h]; split <;> simp_all
           unfold RestIsLast; simp only [u]; exact b _
-        · have u : ∀ rest, ∃ e, canonicalFrom o ns vs i done rest = .error e := by
+        · -- For the last case `split` says that `vs[i]` is no number; `forall_ne_number` says it before `simp` looks inside.
+          have u : ∀ rest, ∃ e, canonicalFrom o ns vs i done rest = .error e := by
             intro rest; rw [canonicalFrom.eq_def, dite_eq_left h]
-            split <;> first
-              | (simp_all; done)
-              | exact (‹∀ (n : Bool) (c : Nat) (x : Int) (h : c % 10 ≠ 0 ∨ n = false ∧ c = 0 ∧ x = 0),
-                  vs[i] = Json.number n c x h → False› nn nc nx nh e).elim
+            split <;> simp_all [↓Json.forall_ne_number]
           obtain ⟨x, hx⟩ := u .nil
           exact ⟨fun h => (by rw [hx] at h; cases h), fun _ => u⟩
       | _ =>

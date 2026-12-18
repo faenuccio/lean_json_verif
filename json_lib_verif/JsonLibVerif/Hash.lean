@@ -177,7 +177,9 @@ theorem hashValue_congr : ∀ (n : Nat) {a b : Json}, sizeOf a ≤ n → Value.E
   induction n with
   | zero =>
     intro a b h
-    cases a using Json.casesOn <;> first | (simp only [Json.number.sizeOf_spec] at h; omega) | simp at h
+    cases a using Json.casesOn <;>
+      simp only [Json.null.sizeOf_spec, Json.bool.sizeOf_spec, Json.number.sizeOf_spec, Json.str.sizeOf_spec,
+        Json.arr.sizeOf_spec, Json.obj.sizeOf_spec] at h <;> omega
   | succ n ih =>
     intro a b hn h
     by_cases ha : ∃ es es', a = .arr es ∧ b = .arr es'

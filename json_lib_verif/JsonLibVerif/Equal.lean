@@ -337,7 +337,10 @@ theorem scalarEqual_iff {a b : Json} (h1 : ∀ es es', a = .arr es → b = .arr 
   · exact ⟨fun _ => .null, fun _ => rfl⟩
   · simp only [scalarEqual, beq_iff_eq]
     exact ⟨fun h => h ▸ .bool _, fun h => by have := (key h).2.2 _ rfl; simp at this; exact this.symm⟩
-  · simp only [scalarEqual, decide_eq_true_eq]
+  · rename_i n c x r n' c' x' r'
+    have e : (n == n' && c == c' && x == x') = true ↔ (⟨n, c, x, r⟩ : JsonNumber) = ⟨n', c', x', r'⟩ := by
+      simp only [Bool.and_eq_true, beq_iff_eq, JsonNumber.mk.injEq, and_assoc]
+    simp only [scalarEqual, e]
     exact ⟨fun h => h ▸ .number _, fun h => by
       have := (key h).1 _ rfl
       rw [Value.number.injEq, JsonNumber.decimal_inj] at this; exact this.symm⟩

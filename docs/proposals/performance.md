@@ -1087,7 +1087,9 @@ stays, as a function that takes the parts of `n`, so that every expression that 
 `.number neg coeff exp _`, or a `match` on `j.num?`.
 
 The reader makes no `JsonNumber` either: `numberWith` takes the parts of `number` where it is inlined, and 0 is a value made once
-(`numberOf`, with `numberWith_numberOf` for the `csimp` theorems). The writer has `pushParts`, `pushNumber` of the parts. The statements
+(`numberOf`, with `numberWith_numberOf` for the `csimp` theorems). The writer has `pushParts`, `pushNumber` of the parts. `==` compares
+the parts, `isShortest` has a form for the parts (`isShortestParts`, by `csimp`), and the conversions to Lean's numbers are inlined, so
+that none of them makes a `JsonNumber` for a number of a tree. The statements
 that the comparator checks are the same text. The view `Json.value`, on which they rest, now takes the parts and makes the
 `JsonNumber` for `JsonNumber.decimal`; `Json.value_num` says that this is the value of `num n` as before.
 
@@ -1112,6 +1114,12 @@ Numbers outside the benchmark data (`gennum.py` with seed 20261218, arrays of ab
 exponents 0.91, huge exponents 0.97; floats as Python writes them 0.94; records of numbers 0.96; records of text with almost no number
 1.03 (0.99 in the driver of the suite). Written: 0.93 to 1.01.
 
+Other operations on trees, measured after the review, as a part of 33cbc8a (two builds): `==` of two trees read from the same text
+0.86 to 0.95 on texts of numbers, records 0.98 / 0.99, twitter 1.00, gsoc-2018 1.03 to 1.06; `hash` 0.91 to 0.99, twitter 1.01 / 1.03;
+`writeCanonical` 0.71 to 0.83 on numbers, records and twitter 0.95, gsoc-2018 0.99 / 1.00; `toLean` 0.93 to 1.00; `ofLean` 0.87 to 0.96
+on numbers, 0.99 to 1.02 on texts. Before the review `==` took 1.45 to 4.8 of the time: it compared the numbers as `JsonNumber`s, two
+allocations for each pair.
+
 Peak memory while a tree of a 38 MB file is read, without what a 100-byte document needs: integers 0.77, canada 0.84, integers of 4
 digits 0.74, decimals of 17 digits 0.79, floats 0.78, integers of 20 digits 0.89, records of numbers 0.83, records 0.94, citm_catalog
 0.93, twitter 0.98; texts and small_containers 1.00.
@@ -1121,6 +1129,9 @@ digits 0.74, decimals of 17 digits 0.79, floats 0.78, integers of 20 digits 0.89
   to 1.15. A mixture of zeros in six forms takes 0.97.
 * *Integers of one and two digits*, which come from the table of 512 numbers in both: 1.01 to 1.05 for one digit, 1.02 to 1.13 for two
   (1.04 in the driver of the suite), and 1.00 for numbers up to 520.
+* *`ofLean`* of arrays of zeros 1.04 to 1.07: a zero from Lean becomes `JsonNumber.zero` and then an object of 32 bytes, where it was one
+  of 16. *`==`* on gsoc-2018, which has few numbers, 1.03 to 1.06 (105 µs). *Writing* `exponents` 1.02 to 1.04 and `records` 1.00 to
+  1.05 in some runs and 0.99 to 1.02 in others; the code of `pushParts` is the same as before, so this is the place of the code.
 * *Users* who `match` on `.num n` have to change it, see above. The proofs changed in 32 places in 12 files, 49 lines added and 35 removed.
 
 Results are the same as before on 668 files and on 100,000 random and damaged texts, each with 9 sets of options, and on the 47
@@ -1192,7 +1203,6 @@ and its laws. **I would leave it** if typed reading from trees stays rare.
 
 * *Cache for small documents*: below 64 entries (1 KB) no names are shared. A program that reads many small documents could keep
   one cache for all; that is a change of the interface, so a question for later.
-
 
 ## Order
 
