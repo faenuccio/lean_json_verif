@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 from . import counters, machine
 from .build import built
 from .check import WRONG, check_digests, check_output, check_series, number_kinds
-from .common import CACHE, KEEP_MEMORY, REFERENCES, REPOSITORY, RESULTS, driver_command, new_results, output, steps, this_command, write_lines
+from .common import CACHE, KEEP_MEMORY, LATER, REFERENCES, REPOSITORY, RESULTS, driver_command, new_results, output, steps, this_command, write_lines
 from .points import DIGEST_LIMIT, POINTS, SERIES, STREAMED, TASKS
 from .process import LEAN_STACK, STACK, measure
 from .report import read_run, typical
@@ -84,6 +84,7 @@ class Run:
         count=False,
         lean_stack=LEAN_STACK,
         seconds=None,
+        warm_up=True,
     ):
         """One process. Lean has its usual stack of 1 GiB for the points, and the same as the others for the
         adversarial inputs."""
@@ -97,7 +98,7 @@ class Run:
             if self.plan.kind != "rough":
                 time.sleep(0.2)
                 machine.cool_down()
-            result = measure(command, self.cpu, self.plan.memory_gb, seconds or self.plan.seconds, count, lean_stack)
+            result = measure(command, self.cpu, self.plan.memory_gb, seconds or self.plan.seconds, count, lean_stack, warm_up)
             result["disturbed"] = self.disturbances(result["machine"])
             result["attempt"] = attempt
             if not result["disturbed"]:
@@ -181,7 +182,8 @@ class Run:
             print(f"{series.name}: {series.attacks}", flush=True)
             failed = set()  # a larger input would fail too
             # One input more or less is enough to see the growth.
-            options = {"lean_stack": STACK, "seconds": min(self.plan.seconds, 10)}
+            # Node and Java do not warm up here, so that they reach the limit of time at the same sizes as the others.
+            options = {"lean_stack": STACK, "seconds": min(self.plan.seconds, 10), "warm_up": False}
             for size in series.sizes:
                 file = series.prepare(size)
                 for task in series.tasks:
@@ -262,7 +264,7 @@ def merge(name, parts, replace=False):
             seen[key] = seen.get(key, 0) + rounds[0]
     environment["rounds_per_result"] = sorted(set(seen.values()))
     # In the order of a single run; the tables and charts keep it.
-    order = {library: place for place, library in enumerate([step.library for step in steps()] + list(REFERENCES))}
+    order = {library: place for place, library in enumerate([step.library for step in steps()] + list(REFERENCES) + list(LATER))}
     environment["libraries"] = dict(sorted(environment["libraries"].items(), key=lambda item: order.get(item[0], len(order))))
     environment["complete"] = not environment["missing"]
     write(target, environment, records)
@@ -276,6 +278,7 @@ def run(arguments):
         **{name: getattr(arguments, name) for name in ("rounds", "samples", "seconds", "memory_gb", "repeats") if getattr(arguments, name) is not None},
     })  # fmt: skip
     libraries = chosen([step.library for step in steps()] + list(REFERENCES), arguments.libraries)
+    libraries += [name for name in LATER if name in (arguments.libraries or [])]  # only by their full name
     default = [point.name for point in POINTS if point.rough or arguments.final]
     if arguments.points:
         names = [point.name for point in POINTS if chosen([point.name, point.group], arguments.points)]

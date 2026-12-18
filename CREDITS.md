@@ -115,10 +115,15 @@ measure against are listed at the end.
 ## Compared with
 
 The benchmarks of `bench/` measure our library beside these. Nothing of them is in this repository; `bench/` downloads them at a fixed
-commit (`bench/sources.toml`, `bench/drivers/rust/Cargo.lock`) and builds them with drivers of our own.
+commit or version with a checksum (`bench/sources.toml`, `bench/drivers/rust/Cargo.lock`), or for yojson takes the versions named there
+from opam, which checks what it downloads, and builds them with drivers of our own.
 
 * [simdjson](https://github.com/simdjson/simdjson), [yyjson](https://github.com/ibireme/yyjson),
   [RapidJSON](https://github.com/Tencent/rapidjson) and [nlohmann/json](https://github.com/nlohmann/json), in C and C++;
 * [serde_json](https://github.com/serde-rs/json), in Rust;
 * Python's [`json`](https://docs.python.org/3/library/json.html);
-* Lean core's `Lean.Json`, and the earlier library of this repository.
+* Lean core's `Lean.Json`, and the earlier library of this repository;
+* measured only when named, see `bench/README.md`: [yojson](https://github.com/ocaml-community/yojson) with
+  [ppx_deriving_yojson](https://github.com/ocaml-ppx/ppx_deriving_yojson), in OCaml, with the compiler from
+  [opam](https://opam.ocaml.org/); the `JSON` of [Node](https://nodejs.org/), which is that of V8; and
+  [Jackson](https://github.com/FasterXML/jackson) 3, in Java, on the JDK [Eclipse Temurin](https://adoptium.net/).

@@ -16,7 +16,7 @@ STACK = 8 << 20  # bytes; the usual limit of a Linux system
 LEAN_STACK = 1 << 30  # Lean runs its main program on a thread with a stack of its own, 1 GiB by default
 
 
-def start(command, cpu, memory_gb, lean_stack, out, err, gate):
+def start(command, cpu, memory_gb, lean_stack, out, err, gate, warm_up=True):
     """In the child: take the limits, wait for the parent, become the program."""
     try:
         os.sched_setaffinity(0, {cpu} if isinstance(cpu, int) else set(cpu))
@@ -27,7 +27,12 @@ def start(command, cpu, memory_gb, lean_stack, out, err, gate):
         os.dup2(out, 1)
         os.dup2(err, 2)
         os.read(gate, 1)
-        os.execve(command[0], command, environment() | KEEP_MEMORY | {"LEAN_STACK_SIZE_KB": str(lean_stack >> 10)})
+        # OCaml 5 also runs on a stack of its own, 1 GiB by default, and does not look at the limit of the system; it gets what Lean
+        # gets (`l` counts words of 8 bytes). Programs in other languages read neither.
+        stacks = {"LEAN_STACK_SIZE_KB": str(lean_stack >> 10), "OCAMLRUNPARAM": f"l={lean_stack // 8}"}
+        settings = environment() | KEEP_MEMORY | stacks
+        # The drivers of Node and Java warm up for 1 to 5 seconds; not where the limit of time is short.
+        os.execve(command[0], command, settings | ({} if warm_up else {"BENCH_WARM_UP": "0"}))
     finally:
         os._exit(127)
 
@@ -47,7 +52,7 @@ def why(status, errors):
     return "crash", last or f"exit code {os.waitstatus_to_exitcode(status)}"
 
 
-def measure(command, cpu, memory_gb=4, seconds=60, count=False, lean_stack=STACK):
+def measure(command, cpu, memory_gb=4, seconds=60, count=False, lean_stack=STACK, warm_up=True):
     """Run a driver; its result, with the state of the machine meanwhile. With `count`, the cycles and
     instructions of the whole process too. `cpu` may be a list: a process with several threads. Every language gets a stack of 8 MiB, unless `lean_stack` says
     otherwise for Lean."""
@@ -58,7 +63,7 @@ def measure(command, cpu, memory_gb=4, seconds=60, count=False, lean_stack=STACK
         watch = Watch(cpu)
         pid = os.fork()
         if pid == 0:
-            start(command, cpu, memory_gb, lean_stack, out.fileno(), err.fileno(), gate)
+            start(command, cpu, memory_gb, lean_stack, out.fileno(), err.fileno(), gate, warm_up)
         opened = counters.open_counters(pid) if count else None
         os.write(opener, b"x")
         os.close(gate)

@@ -46,3 +46,27 @@ url = "https://raw.githubusercontent.com/ibireme/yyjson_benchmark/aeefe6a44f37fc
 "lottie.json" = "7617a0bd9c5fadd1e20a9beccf127e4ab2eec90ae54aa3b251416c3246f8b716"
 "twitterescaped.json" = "2a288b5af4691c55b6f40fa534225b3e08b8d8b7f7ca4ed29bc5c7c81566ed4a"
 "github_events.json" = "c9eebb2cf2d46649059e9d48700919bacb3e8e0fb58452065a1a9de7778fd22e"
+
+# Three more libraries, measured only when they are named (see "Three more drivers" in README.md). `bench.py fetch yojson node
+# jackson` downloads Node, the JDK and Jackson, and checks that opam has the OCaml compiler and the packages named here.
+
+[later.yojson]
+ocaml = "5.3.0" # the compiler, from opam
+yojson = "3.0.0"
+ppx_deriving_yojson = "3.10.0"
+
+[later.node]
+version = "26.15.1" # the LTS ("Lithium") of December 2026
+url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.xz"
+sha256 = "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae"
+
+[later.jackson]
+version = "3.3.1"
+jdk = "25.0.5.1+2" # Eclipse Temurin, the LTS of September 2025
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz"
+sha256 = "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0"
+# From Maven Central. Jackson 3 keeps the annotations of Jackson 2, in their latest version.
+[later.jackson.jars]
+"jackson-core-3.3.1.jar" = { url = "https://repo1.maven.org/maven2/tools/jackson/core/jackson-core/3.3.1/jackson-core-3.3.1.jar", sha256 = "8a5fb3771f8ead7123bde52b5cf8d704e2e528547f0a67a1cf12b459971226eb" }
+"jackson-databind-3.3.1.jar" = { url = "https://repo1.maven.org/maven2/tools/jackson/core/jackson-databind/3.3.1/jackson-databind-3.3.1.jar", sha256 = "da2c7a89502cec02cbfaa725a27ea7fe7b3668f01040f1fd8be0de739b7994a0" }
+"jackson-annotations-2.23.jar" = { url = "https://repo1.maven.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.23/jackson-annotations-2.23.jar", sha256 = "e5b60c3088e0887b290ff9226394354589a1dad583743944b7f5538661056b4c" }
