@@ -180,20 +180,29 @@ theorem node_find {d : Doc} {n : d.Node} (path : Array PathSegment) (s : PathSeg
 
 theorem node_child_tree {d : Doc} {n : d.Node} {c : Content} {j : Json} (h : n.Says c)
     (hj : n.toJson = .ok j) (k : String) (i : Nat) :
+    d.options.Gives c j ∧
     (match n.get? k, j.get? k with
       | .ok (some m), some j' => ∃ t, m.toJson = .ok t ∧ (t == j') = true
       | .ok none, none => True
-      | .error _, none => True
+      | .error _, none => ∀ ns vs, j ≠ .obj ns vs
       | _, _ => False) ∧
     (match n.at? i, j.at? i with
       | .ok (some m), some j' => ∃ t, m.toJson = .ok t ∧ (t == j') = true
       | .ok none, none => True
-      | .error _, none => True
+      | .error _, none => ∀ es, j ≠ .arr es
       | _, _ => False) := by
   have h1 := h.get?_toJson hj k
   have h2 := h.at?_toJson hj i
+  have e1 := fun e => h.get?_error hj (k := k) (e := e)
+  have e2 := fun e => h.at?_error hj (i := i) (e := e)
   unfold Doc.Node.SameResult at h1 h2
-  exact ⟨h1, h2⟩
+  refine ⟨h.gives hj, ?_, ?_⟩
+  · generalize n.get? k = x at h1 e1 ⊢
+    generalize j.get? k = y at h1 ⊢
+    rcases x with _ | _ | _ <;> rcases y with _ | _ <;> first | exact e1 _ rfl | exact h1
+  · generalize n.at? i = x at h2 e2 ⊢
+    generalize j.at? i = y at h2 ⊢
+    rcases x with _ | _ | _ <;> rcases y with _ | _ <;> first | exact e2 _ rfl | exact h2
 
 theorem node_place {d : Doc} {k : Nat} {n : d.Node} (h : d.Contains k n) :
     ∃ A x B, n.Stands A x B ∧ ((∃ c, n.Says c ∧ JsonText x c ∧ (∀ a ∈ x.head?, ¬ IsWs a) ∧ ∀ a ∈ x.getLast?, ¬ IsWs a) ∨

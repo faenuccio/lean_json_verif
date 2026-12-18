@@ -29,7 +29,9 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Strings of a document are checked for UTF-8 once (S8): typed reading in 0.92 to 0.98 of the time, strings that are not ASCII 0.52 to
   0.64. Typed data read straight from the text (T5) was measured without proof: 0.74 to 0.87 of the time, but its proof is estimated
   at 3000 to 5000 lines; postponed.
-  Values are looked up in a document, without a tree, 2 to 21 times as fast as through a tree, with a proof that the results agree (V1).
+  Values are looked up in a document, without a tree, with a proof that the results agree (V1): to parse and look up a few values takes
+  0.24 to 0.46 of the time of a tree on ordinary files. Each lookup is slower than in a tree, so beyond about 50 to 2,000 lookups in
+  the same text a tree is faster.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -1537,35 +1539,75 @@ data is read. It is taken up again after that stage, if the gap is still 10 % or
 values from it without a tree was there: `get?`, `at?`, `find?`, the folds and `for` loops, the readers of strings and numbers, and
 `toJson` for a part. This step adds what was missing:
 
-* *Proofs that a document gives what the tree gives* (`JsonLibVerif/Navigate.lean`, guarantee `node_child_tree`). For a node with a
-  tree, `get?`, `at?` and `find?` lead to a node whose tree is `==` to what `Json.get?`, `Json.at?` and `Json.find?` give, or to none
-  where the tree has none; the document gives an error in place of none for a name in what is no object or a number in what is no
-  array. Repeated names are chosen as the options say, on both sides. The same for the elements of an array, `size`, and `str?`,
-  `num?`, `bool?` and `isNull`, which give exactly what stands in the tree. `==` (the same JSON value), not `=`: the proofs go through
+* *Proofs that a document gives what the tree gives* (`JsonLibVerif/Navigate.lean`, guarantee `node_child_tree`). The tree of a
+  node is one for what it says (`ReadOptions.Gives`). `get?`, `at?` and `find?` lead to a node whose tree is `==` to what
+  `Json.get?`, `Json.at?` and `Json.find?` give, or to none where the tree has none. Where the tree has none the document may give an
+  error instead; for `get?` and `at?` only if the tree is no object or no array (`Says.get?_error`, `Says.at?_error`). Repeated names
+  are chosen as the options say, on both sides. The same for the elements of an array, and for `str?`, `num?`, `bool?` and `isNull`,
+  which give exactly what stands in the tree. The `size` of an array is that of the tree; for an object it counts the members as they
+  are written, so with repeated names it is more than the tree has (`{"a":1,"a":2,"b":3}`: 3, the tree 2). `==` (the same JSON value), not `=`: the proofs go through
   the meaning of the text, and `=` would need one more step, from the same meaning and the same order of members to equal trees.
-* *Paths written as they are*: `d.root.find? #["statuses", 0, "user"]`, by a coercion from `String` and numerals for `PathSegment`.
+* *Paths written as they are*: `d.root.find? #["statuses", 0, "user"]`, by coercions from `String` and `Nat` and numerals for
+  `PathSegment`.
 * *`size`*: the number of elements, or of members as they are written.
 * *`get?` as it is compiled* (`get?_fast`, `csimp`): the loop of `slotOf`, without an object for each member; on an error the old
-  loop runs.
+  loop runs. With `keepFirst` it stops at the first member with the name (also for `field`, which the derived readers use).
+
+The idea of looking values up in the index without a tree is that of the On-Demand interface of simdjson
+([ondemand_design.md](https://github.com/simdjson/simdjson/blob/master/doc/ondemand_design.md)); no code is taken from it (CREDITS.md).
 
 Parse and look up a few values deep in a file, against the same through `Json.parseBytes` and `Json.find?`, best of 15 runs, one fast
-core, µs, with `get?_fast`. Without it the figures are the same within 3 %, except the deep text (91) and the object of 200,000
-names (4120 / 3765): `get?_fast` gains little, as the time is mostly that of `Doc.parse`.
+core, µs, with `get?_fast`, measured on top of E2 and S6. Without `get?_fast` the figures were the same within 3 %, except the deep
+text (91) and the object of 200,000 names (4120 / 3765): `get?_fast` gains little, as the time is mostly that of `Doc.parse`. Rows
+marked * are from the first run, before E2 and S6.
 
 | | document | tree | gain |
 |---|--:|--:|--:|
-| twitter, 3 values | 348 | 1200 | 3.4 |
-| citm_catalog, 2 | 714 | 1589 | 2.2 |
-| canada, 2 | 1364 | 5645 | 4.1 |
-| github_events, 2 | 28 | 127 | 4.5 |
-| size_10MB, 2 | 12271 | 40120 | 3.3 |
-| missing names in twitter, citm_catalog, size_10MB, records | | | 2.2 to 3.5 |
-| 1,500 levels of objects and arrays, the value at the bottom | 74 | 147 | 2.0 |
-| one object of 200,000 names, the last one / a missing one | 4032 / 3595 | 75941 / 76949 | 19 / 21 |
-| 1,000,000 numbers, the last one (`at?` passes all) | 7354 | 16969 | 2.3 |
-| 100,000 small objects, a string in the last | 3671 | 12283 | 3.3 |
-| 100,000 members all named "a" / 1,000 names 100 times each | 2106 / 2060 | 4402 / 11385 | 2.1 / 5.5 |
-| records, orders and events made with another seed | | | 3.3 to 4.3 |
+| twitter, 3 values | 343 | 1118 | 3.3 |
+| citm_catalog, 2 | 707 | 1526 | 2.2 |
+| canada, 2 | 1495 | 5062 | 3.4 |
+| github_events, 2 | 28 | 119 | 4.3 |
+| size_10MB, 2 | 12651 | 38475 | 3.0 |
+| missing names in twitter | 348 | 1114 | 3.2 |
+| missing names in citm_catalog, size_10MB, records * | | | 2.2 to 3.5 |
+| 1,500 levels of objects and arrays, the value at the bottom | 77 | 150 | 1.9 |
+| one object of 200,000 names, the last one / a missing one | 4134 / 3726 | 76923 / 77036 | 19 / 21 |
+| 1,000,000 numbers, the last one (`at?` passes all) * | 7354 | 16969 | 2.3 |
+| 100,000 small objects, a string in the last | 3860 | 11641 | 3.0 |
+| 100,000 members all named "a" / 1,000 names 100 times each | 2108 / 2108 | 4003 / 11162 | 1.9 / 5.3 |
+| records made with another seed | 12526 | 38136 | 3.0 |
+| orders and events made with another seed * | | | 3.3 to 4.3 |
+
+*Each lookup on its own* is slower in a document than in a tree: the text is parsed once, then each path is looked up 1000 times
+(ns for one lookup, best of 7):
+
+| | document | tree |
+|---|--:|--:|
+| twitter `statuses/99/user/screen_name` / `search_metadata/max_id_str` | 878 / 177 | 80 / 52 |
+| citm_catalog `venueNames/PLEYEL_PLEYEL` / `performances/200/…/areaId` | 186 / 895 | 63 / 107 |
+| canada `features/0/geometry/coordinates/479/0/1` | 1851 | 106 |
+| github_events `25/actor/login` | 266 | 59 |
+| size_10MB `50000/name` / `97000/score` | 242,351 / 469,646 | 50 / 68 |
+| the object of 200,000 names, the last name | 1,791,123 | 554,564 |
+
+`get?` goes through every member of an object, since with the default `keepLast` a later member of the same name would count, and
+`at? i` passes the `i` elements before (2.5 ns for each number, about 5 for each object). So a document is the choice for a few
+lookups in a text, and a tree for many: the break-even is where the time saved in parsing is used up, about 950 lookups like the
+first of twitter, 1,000 in citm_catalog, 2,000 in canada, 450 in github_events, and 55 to 110 far into the array of size_10MB. Whoever
+looks up many elements of one large array takes `elems?` once.
+
+*`keepFirst` stops at the first member with the name*: twitter `statuses/99/user/screen_name` 878 → 534 ns, `search_metadata/max_id_str`
+177 → 133 ns, github_events 266 → 215 ns, the object of 100,000 members named "a" 881 µs → 54 ns, 1,000 names 100 times each
+848 → 8.5 µs. With `keepLast` the figures are the same as before within 3 %, and the parse too.
+
+*Could a document know that an object has no repeated names*, so that `keepLast` could stop too? With `.reject` it knows, as the parse
+refuses repeated names, but to use that `slotOf` would need the proof that the index of such a document has distinct names in each
+object, which is in `json_lib_verif`, not in the library; this is left. With `keepLast` the parse would have to check the names, and
+that costs what `.reject` costs now: twitter 341 → 1836 µs, citm_catalog 709 → 2451, canada 1497 → 2206, size_10MB 12.0 → 54.0 ms,
+as much as a tree. So it is not done.
+
+*On an error the compiled `get?` is a little slower*, as the old loop runs after the new one: a name looked up in what is no object
+19 → 22 ns, a repeated name with `keepAll` 72 → 93 ns (figures of the review).
 
 The paths: twitter `statuses/99/user/screen_name`, `search_metadata/max_id_str`, `statuses/50/retweet_count`; citm_catalog
 `venueNames/PLEYEL_PLEYEL`, `performances/200/seatCategories/0/areas/0/areaId`; canada `features/0/geometry/coordinates/479/0/1`,
@@ -1590,7 +1632,7 @@ is still 4 to 7 times slower than simdjson and 1.6 to 2 times slower than yyjson
   of one name the document takes 1.5 times as long, as it goes through all of them and the tree keeps one. The cause is measured: every name is decoded again,
   while the tree shares names through its cache. Without decoding names the walk of size_10MB takes 42 ms. A cache of names in
   member iteration would close the gap; it is left for later (TODO.md).
-* *`at? i`* passes over the `i` elements before, about 2.5 ns each; a tree takes the element at once.
+* *Each lookup* is slower than in a tree, and `at? i` passes over the `i` elements before; see above.
 * `str?` copies the string, twice (into a byte array, then into the `String`): a `String` owns its bytes, so it cannot point into the
   document without C.
 

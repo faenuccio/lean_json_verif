@@ -557,7 +557,9 @@ def slotFrom (d : Doc) (name : @& String) (p left old : Nat) : Nat :=
       let k := Internal.node d p
       if k.is name then
         match k.choose old (Internal.node d (p + 1)) with
-        | .ok v => slotFrom d name (p + 1 + size) (left - 1 - size) v
+        | .ok v =>
+          -- With `keepFirst` the members after the first with this name change nothing.
+          if d.options.repeatedNames = .keepFirst then v else slotFrom d name (p + 1 + size) (left - 1 - size) v
         | .error _ => 1
       else slotFrom d name (p + 1 + size) (left - 1 - size) old
     else old
@@ -567,6 +569,20 @@ termination_by d.packed.size - p
 /-- The entry of the value of the member `name`; 0 if there is none, 1 for an error. -/
 def slotOf (n : d.Node) (name : @& String) : Nat :=
   if n.code = kObject then slotFrom d name (n.slot + 1) n.entriesInside 0 else 1
+
+/-- A fold that keeps its value from some point on. -/
+private theorem foldMembersFrom_const {β ε : Type} {t : Array Nat} {f : β → Nat → Except ε β} {x : β}
+    (hf : ∀ p, f x p = .ok x) : ∀ {p left : Nat}, foldMembersFrom t f p left x = .ok x := by
+  intro p left
+  induction hn : t.size - p using Nat.strongRecOn generalizing p left with
+  | ind n ih =>
+    rw [foldMembersFrom]
+    simp only [hf]
+    split
+    · split
+      · exact ih _ (by omega) rfl
+      · rfl
+    · rfl
 
 theorem slotFrom_eq {name : String} : ∀ {p left old : Nat}, slotFrom d name p left old =
     match foldMembersFrom d.packed (fun old p => if (Internal.node d p).is name then
@@ -579,8 +595,18 @@ theorem slotFrom_eq {name : String} : ∀ {p left old : Nat}, slotFrom d name p 
     split
     · split
       · split
-        · cases choose old (Internal.node d p) (Internal.node d (p + 1)) with
-          | ok v => exact ih _ (by omega) rfl
+        · cases hc : choose old (Internal.node d p) (Internal.node d (p + 1)) with
+          | ok v =>
+            simp only
+            split
+            · next hk =>
+              have hv : v ≠ 0 := by
+                unfold choose at hc
+                split at hc
+                · cases hc; simp
+                · next h0 => rw [hk] at hc; cases hc; exact h0
+              rw [foldMembersFrom_const (fun q => by split <;> simp only [choose, hv, hk, ite_false])]
+            · exact ih _ (by omega) rfl
           | error e => rfl
         · exact ih _ (by omega) rfl
       · rfl

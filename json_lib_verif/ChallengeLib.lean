@@ -233,22 +233,24 @@ theorem JsonLib.Guarantee.node_find {d : Doc} {n : d.Node} (path : Array PathSeg
       | .ok none, _ => .ok none
       | .error e, _ => .error e := sorry
 
-/-- **A name or an index looked up in a document gives what it gives in the tree** of the node (`Doc.Node.toJson`): a value whose
-tree means the same (`==`), or none. The document gives an error where the tree has none, for a name in what is no object or a
-number in what is no array. With `node_find` it follows for a path, step by step. So a value can be looked up without the tree
-being built. The trees are compared with `==`, which says that they mean the same JSON value (numbers by value, members in any
-order), not with `=`. -/
+/-- **A name or an index looked up in a document gives what it gives in the tree** of the node (`Doc.Node.toJson`). That tree is
+one for what the node says (`ReadOptions.Gives`), so it is the right one. The lookup gives a value whose tree means the same (`==`),
+or none. Where the tree has none, the document may give an error instead, but only for a name in what is no object or a number in
+what is no array. With `node_find` it follows for a path, step by step. So a value can be looked up without the tree being built.
+The trees are compared with `==`, which says that they mean the same JSON value (numbers by value, members in any order), not with
+`=`. -/
 theorem JsonLib.Guarantee.node_child_tree {d : Doc} {n : d.Node} {c : Content} {j : Json} (h : n.Says c)
     (hj : n.toJson = .ok j) (k : String) (i : Nat) :
+    d.options.Gives c j ∧
     (match n.get? k, j.get? k with
       | .ok (some m), some j' => ∃ t, m.toJson = .ok t ∧ (t == j') = true
       | .ok none, none => True
-      | .error _, none => True
+      | .error _, none => ∀ ns vs, j ≠ .obj ns vs
       | _, _ => False) ∧
     (match n.at? i, j.at? i with
       | .ok (some m), some j' => ∃ t, m.toJson = .ok t ∧ (t == j') = true
       | .ok none, none => True
-      | .error _, none => True
+      | .error _, none => ∀ es, j ≠ .arr es
       | _, _ => False) := sorry
 
 /-- Every node that is reached from the root (`Doc.Contains`) is a value or a name, and it has its place in the text: `start`
