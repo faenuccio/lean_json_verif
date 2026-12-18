@@ -2,7 +2,7 @@ import JsonLib
 import JsonLib.Interop
 
 /-!
-# Does the time grow linearly?
+# Do the time and the memory grow linearly?
 
 The theorems say nothing about time. This program measures every function whose time depends on the size of its input, for inputs of size `n` and `4 * n` and fails if
 the second takes more than 10 times as long: about 4 is linear, 16 is quadratic. The usual cause of the latter is an
@@ -17,7 +17,8 @@ character at every place that may need an escape. And whether a long string need
 digits end, must be seen much faster than characters are counted, and `lowestBit` must be one instruction: this is so only as long as the C
 compiler takes many bytes at a time and recognises the forms of `JsonLib.Internal.Marks`. So `lake test` fails with a compiler that does
 not, such as that of Lean 4.34 and before, gcc, or a build without optimisation. The ends found 16 bytes at a time are compared with
-the model that goes byte by byte.
+the model that goes byte by byte. The trees that `Json.parseBytes` reads straight from the text are compared with those of the
+index, and so is the peak of memory while they are read (`memoryFailures`).
 
 `lake test` runs it; `lake exe growth -v` shows all times.
 -/
@@ -131,6 +132,34 @@ def parsing : List Case := texts.flatMap fun (t, text) =>
     case s!"Doc.parse, {o}: {t}" (fun n => (text n).toUTF8) (docSize options),
     case s!"Json.parse, {o}: {t}" (fun n => (text n).toUTF8) (treeSize options)]) ++
   faults.map fun (f, spoil) => case s!"Doc.parse: {t}, {f}" (fun n => spoil (text n)) (docSize {})
+
+/-- Texts against the guesses of `Json.parse`, which reads a tree straight from the text where it can
+(`JsonLib.Internal.direct`): the names of an object are compared with those of the last object with the same first name, its
+values get as much room as that object has names, and those of an array as much as the last array had elements, both at most 16,
+and less inside each other. -/
+def guesses : List (String × (Nat → String)) := [
+  ("objects whose second name alternates", fun n => "[" ++ list n (fun i => s!"\{\"a\":1,\"b{i % 2}\":2,\"c\":3}") ++ "]"),
+  ("objects that differ in the last of 20 names", fun n =>
+    "[" ++ list (n / 4) (fun i => "{" ++ list 20 (fun k => s!"\"k{k}\":{k}") ++ s!",\"z{i % 3}\":0}") ++ "]"),
+  ("a large object, then small ones with its first name", fun n =>
+    "[{" ++ list n (fun i => s!"\"a{i}\":1") ++ "}," ++ list n (fun _ => "{\"a0\":1}") ++ "]"),
+  ("large and small objects with the same first name, in turn", fun n =>
+    "[" ++ list (n / 100 + 1) (fun _ => "{" ++ list 100 (fun i => s!"\"a{i}\":1") ++ "},{\"a0\":1}") ++ "]"),
+  ("objects with a new first name each", fun n => "[" ++ list n (fun i => s!"\{\"k{i}\":1,\"b\":2}") ++ "]"),
+  ("a long array, then short ones", fun n => "[[" ++ list n toString ++ "]," ++ list n (fun _ => "[1]") ++ "]"),
+  ("nested objects with the same two names", fun n =>
+    String.join (List.replicate n "{\"a\":1,\"b\":") ++ "0" ++ "".pushn '}' n),
+  ("an object of n names, then objects with its first name inside each other", fun n =>
+    "[{" ++ list n (fun i => s!"\"a{i}\":1") ++ "}," ++ String.join (List.replicate n "{\"a0\":") ++ "0" ++ "".pushn '}' n ++ "]"),
+  ("an array of n elements, then arrays inside each other", fun n =>
+    "[[" ++ list n toString ++ "]," ++ "".pushn '[' n ++ "".pushn ']' n ++ "]")]
+
+/-- For each of them: `Json.parse` with two sets of options, and with each fault, after which the tree is read again by way of
+the index. -/
+def direct : List Case := guesses.flatMap fun (t, text) =>
+  [case s!"Json.parse: {t}" (fun n => (text n).toUTF8) (treeSize {}),
+   case s!"Json.parse, first: {t}" (fun n => (text n).toUTF8) (treeSize { repeatedNames := .keepFirst, loneSurrogates := .replace })] ++
+  faults.map fun (f, spoil) => case s!"Json.parse: {t}, {f}" (fun n => spoil (text n)) (treeSize {})
 
 /-- Trees of objects with repeated names. (Names that occur once, and one that occurs again at the end, are among the texts.) -/
 def repeated : List Case := objects.flatMap fun (t, size, text) =>
@@ -519,7 +548,7 @@ def others : List Case :=
    canonical "numbers of 50 digits" fun n => array n fun _ => "9007199254740992" ++ "".pushn '0' 34,
    case "long number" (fun n => "0." ++ "".pushn '7' n ++ "e5") fun s => (treeOf s).write.utf8ByteSize]
 
-def cases : List Case := parsing ++ repeated ++ trees ++ documents ++ pieces ++ streams ++ lineCases ++ others
+def cases : List Case := parsing ++ direct ++ repeated ++ trees ++ documents ++ pieces ++ streams ++ lineCases ++ others
 
 /-! ## Measuring -/
 
@@ -550,13 +579,13 @@ def tooSlow (t t' : Nat) : Bool := 2000 < t' && 10 * t < t'
 
 /-- A string and a name of more than 2^21 bytes, an array of 2^22 numbers, and a number of more than 2^22 bytes, each an entry that does
 not fit into 63 bits, with small entries between and after them. -/
-def far : String :=
+def far (_ : Unit) : String :=
   let long := "".pushn 'a' 2097152
   "[1,\"" ++ long ++ "\\n\",[0" ++ String.join (List.replicate 4194303 ",0") ++ "],{\"" ++ long ++ "\":0." ++ "".pushn '0' 4194304 ++ "},7]"
 
 /-- What the accessors give for `far`, and that its entries are as large as they should be. -/
-def farHolds : Bool :=
-  let a := far.toUTF8
+def farHolds (_ : Unit) : Bool :=
+  let a := (far ()).toUTF8
   match Doc.parse a with
   | .error _ => false
   | .ok d =>
@@ -578,7 +607,7 @@ def farHolds : Bool :=
 
 /-- `ofBytes` gives what Lean's own check of UTF-8 allows, and otherwise nothing: for up to 70 bytes, all `a` but at one place. There
 stand the last ASCII character or one of two, three or four bytes, or bytes that are not valid there. -/
-def placesHold : Bool :=
+def placesHold (_ : Unit) : Bool :=
   let a (n : Nat) : ByteArray := ("".pushn 'a' n).toUTF8
   let valid := ["\x7f", "\u0080", "é", "漢", "😀"].map (·.toUTF8)
   let invalid : List ByteArray := [⟨#[0x80]⟩, ⟨#[0xFF]⟩, ⟨#[0xC3]⟩, ⟨#[0xC1, 0x81]⟩, ⟨#[0xED, 0xA0, 0x80]⟩, ⟨#[0xF0, 0x9F, 0x98]⟩]
@@ -595,7 +624,7 @@ def placesHold : Bool :=
 characters; and then at two or three, where the second is up to 170 characters after the first. With 200 more characters at the end
 most of these strings have few enough of them that the text between is copied as a whole. So these pieces end at every place in a block
 of 64 bytes, and next to longer characters. -/
-def writtenHold : Bool :=
+def writtenHold (_ : Unit) : Bool :=
   let special := ["\x00", "\n", "\x1f", " ", "!", "\"", "#", "[", "\\", "]", "\x7f", "\u0080", "é", "\uffff", "😀"]
   let a := "".pushn 'a'
   let check (ascii : Bool) (s : String) : Bool :=
@@ -610,7 +639,7 @@ def writtenHold : Bool :=
 /-- `plainEnd`, `skipWs` and `digitsEnd` give what their model `find` gives, which goes byte by byte: for up to 70 bytes, all of the class but
 at one place, at two places, or from one place on, from each of the first 18 positions. So the other bytes are at every place of three blocks of
 16 bytes and of the rest, which is read one by one. They are bytes next to the bounds of the class, and every byte is tried at a few places. -/
-def endsHold : Bool :=
+def endsHold (_ : Unit) : Bool :=
   open JsonLib.Internal in
   let holds (loop : ByteArray → USize → USize) (p : UInt8 → Bool) (inside : UInt8) (others : List UInt8) : Bool :=
     let check (a : ByteArray) : Bool := (List.range 18).all fun i => (loop a i.toUSize).toNat == find p a i
@@ -672,10 +701,39 @@ def slowSpeeds : IO (List (String × Float × Float × String) × List (String �
   let again ← speeds
   return (again, again.filter fun (name, r, least, _) => r < least && slow.any (·.1 == name))
 
+/-! ## Trees -/
+
+/-- The tree by way of the index, as `Json.parseBytes` is defined. The program of `Json.parseBytes` reads the tree straight from the
+text where it can (`JsonLib.Json.parseBytes_fast`). -/
+def treeOfIndex (a : ByteArray) (o : ReadOptions) : Except ParseError Json :=
+  match Doc.parse a o with
+  | .error e => .error e
+  | .ok d =>
+    match d.root.toJson with
+    | .ok j => .ok j
+    | .error _ =>
+      match JsonLib.Internal.refused? d.bytes (Json.treeOptions o) d.packed 0 none with
+      | some (i, k) => .error ⟨JsonLib.Internal.position d.bytes d.offset i, k⟩
+      | none => .error ⟨⟨0, 1, 1⟩, .unexpected .value none⟩
+
+/-- Both ways give the same trees, and the same errors, for all texts of the measurements at a small size and with each fault, with
+all options of the measurements and a few more. This is proved; it is tested since the program of `Json.parseBytes` is another. -/
+def treesHold (_ : Unit) : Bool :=
+  let options := optionSets.map (·.2) ++ [{ repeatedNames := .keepFirst }, { loneSurrogates := .replace },
+    { loneSurrogates := .reject }, { repeatedNames := .keepFirst, loneSurrogates := .replace }, { skipBom := true }]
+  let same : Except ParseError Json → Except ParseError Json → Bool
+    | .ok j, .ok j' => j == j' && j.write == j'.write
+    | .error e, .error e' => toString e == toString e'
+    | _, _ => false
+  let all := texts ++ guesses ++ objects.map fun (t, _, text) => (t, text)
+  all.all fun (_, text) => [5, 30].all fun n =>
+    ((text n).toUTF8 :: ("\uFEFF" ++ text n).toUTF8 :: faults.map (·.2 (text n))).all fun a =>
+      options.all fun o => same (Json.parseBytes a o) (treeOfIndex a o)
+
 /-! ## Measurements that measure nothing -/
 
 /-- `lastNode` is the node that is meant: here the number 99, and the innermost array. -/
-def lastHolds : Bool :=
+def lastHolds (_ : Unit) : Bool :=
   let place (s : String) : Option (Nat × Nat) := do
     let d ← docOf s
     let m ← lastNode d
@@ -693,21 +751,121 @@ def empty : IO (List String) := do
     seen := seen.insert name (seen.getD name false || r != 0)
   return (seen.toList.filter (!·.2)).map (·.1)
 
+/-! ## Memory
+
+`Json.parse` reserves room for the values of an object, and the elements of an array, after what it has seen before
+(`JsonLib.Internal.direct`). Every such guess must have a bound, or a text can make it reserve much more than it needs. So the peak of
+memory is measured too, for texts made against the guesses and some others, each in a process of its own: for `n` and `4 * n`, as the
+time, and for the text through the index, which reserves nothing from a guess. The peak must grow linearly, and must not be much above
+that of the tree through the index. For a text with an error that is the tree of the text without it, since `Json.parse` reads the
+tree up to the error before the index finds it. The peak (`VmHWM`) grows in steps of about 2 MB, and most texts need only 0 to 8 MB
+at these sizes; so these tests find only gross failures, such as memory that grows with the square of the text. -/
+
+/-- Texts whose length is proportional to `n`, and the `n` to begin with. -/
+def memoryTexts : List (String × Nat × (Nat → String)) :=
+  let large (n : Nat) (first : List String) : String :=
+    "{" ++ ",".intercalate ((first ++ (List.range n).map (s!"b{·}")).map (s!"\"{·}\":1")) ++ "}"
+  let sixteen := "[" ++ list 16 toString ++ "]"
+  [("an object of n names, then n objects inside each other with its first name", 1000, fun n =>
+     "[" ++ large n ["a"] ++ "," ++ String.join (List.replicate n "{\"a\":") ++ "0" ++ "".pushn '}' n ++ "]"),
+   ("an object of n names, then n objects of two names inside each other with its first two", 1000, fun n =>
+     "[" ++ large n ["a", "b"] ++ "," ++ String.join (List.replicate n "{\"a\":1,\"b\":") ++ "0" ++ "".pushn '}' n ++ "]"),
+   ("objects of 1000 names and of one name in turn, with the same first name", 100, fun n =>
+     "[" ++ list n (fun _ => large 1000 ["a"] ++ ",{\"a\":1}") ++ "]"),
+   ("objects of 1000 names and five objects of one name inside each other in turn, with the same first name", 100, fun n =>
+     "[" ++ list n (fun _ => large 1000 ["a"] ++ ",{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}") ++ "]"),
+   ("an array of 16 elements, then arrays inside each other", 10000, fun n =>
+     "[" ++ sixteen ++ "," ++ "".pushn '[' (10 * n) ++ "".pushn ']' (10 * n) ++ "]"),
+   ("an array of 16 elements, then arrays of two elements inside each other", 10000, fun n =>
+     "[" ++ sixteen ++ "," ++ String.join (List.replicate (5 * n) "[1,") ++ "1" ++ "".pushn ']' (5 * n) ++ "]"),
+   ("many small objects and arrays", 10000, fun n => "[" ++ list n (fun i => s!"\{\"a\":{i},\"b\":[]}") ++ "]"),
+   ("objects inside each other", 10000, fun n => String.join (List.replicate (10 * n) "{\"a\":") ++ "0" ++ "".pushn '}' (10 * n)),
+   ("arrays inside each other", 10000, fun n => "".pushn '[' (10 * n) ++ "".pushn ']' (10 * n)),
+   ("numbers", 10000, fun n => "[" ++ list (10 * n) toString ++ "]")]
+
+def hwm : IO Nat := do
+  let line := ((← IO.FS.readFile "/proc/self/status").splitOn "\n").find? (·.startsWith "VmHWM") |>.getD ""
+  return (line.toList.filter Char.isDigit |> String.ofList).toNat!
+
+/-- The size of the tree of the index, as `treeSize`. -/
+def indexTreeSize (o : ReadOptions) (a : ByteArray) : Nat := match treeOfIndex a o with
+  | .ok j => j.members.size | .error e => parseErrorSize e
+
+/-- In a process of its own: the peak of memory in kB while the tree of the text in the file `path` is read and kept, beyond that
+of reading the file; through the index if `index`. -/
+def memoryOne (path : System.FilePath) (index : Bool) : IO Nat := do
+  let a ← IO.FS.readBinFile path
+  -- the peak so far is set back to what is in use now (Linux)
+  IO.FS.writeFile "/proc/self/clear_refs" "5"
+  let before ← hwm
+  let r ← run (delay (if index then indexTreeSize {} else treeSize {}) a)
+  let after ← hwm
+  if r = 0 then IO.print ""
+  return after - before
+
+/-- The peak for text `k` and `n`, without its last byte if `fault`, both straight from the text and through the index, each
+measured in a new process. -/
+def memoryOf (k n : Nat) (fault : Bool) : IO (Nat × Nat) := do
+  let some (_, _, text) := memoryTexts[k]? | return (0, 0)
+  let s := (text n).toUTF8
+  let (h, path) ← IO.FS.createTempFile
+  h.write (if fault then s.extract 0 (s.size - 1) else s)
+  h.flush
+  let app := (← IO.appPath).toString
+  -- not `IO.Process.output`, which needs a thread for the errors: under the limit of memory there may be no room for its stack
+  let one (index : Bool) : IO Nat := do
+    let args := #["memory", path.toString, toString index]
+    let child ← IO.Process.spawn { cmd := app, args, env := #[("GROWTH_LIMITED", some "1")], stdout := .piped, stderr := .null }
+    let out ← child.stdout.readToEnd
+    let _ ← child.wait
+    return (out.toList.filter Char.isDigit |> String.ofList).toNat?.getD (2 ^ 40)
+  let m ← one false
+  let m' ← one true
+  IO.FS.removeFile path
+  return (m, m')
+
+/-- More than 8 MB for the larger input, and more than 8 times as much as for the smaller. -/
+def tooLarge (m m' : Nat) : Bool := 8192 < m' && 8 * m < m'
+
+/-- More than 2 MB, and more than twice as much as through the index. -/
+def aboveIndex (m i : Nat) : Bool := 2048 < m && 2 * i < m
+
 end Growth
 
 open Growth in
+/-- The texts whose peak of memory does not grow linearly, or is much above that through the index, with the measurements in kB. -/
+def memoryFailures (verbose : Bool) : IO (List String) := do
+  let mut failed := []
+  for (name, n, _) in memoryTexts, k in [0:memoryTexts.length] do
+    let mut tree := 0
+    for fault in [false, true] do
+      let (m, i) ← memoryOf k n fault
+      let (m', i') ← memoryOf k (4 * n) fault
+      -- a text with an error is compared with the tree of the text without it: its tree is read up to the error
+      unless fault do tree := i'
+      let what := s!"{name}{if fault then ", without its last byte" else ""}"
+      if verbose then IO.println s!"memory: {what}: {n}: {m} kB (index {i} kB), {4 * n}: {m'} kB (index {i'} kB)"
+      if tooLarge m m' then failed := failed ++ [s!"not linear: {what}: {m} kB for {n}, {m'} kB for {4 * n}"]
+      if aboveIndex m' tree then
+        failed := failed ++ [s!"above the index: {what}: {m'} kB, the tree through the index {tree} kB, for {4 * n}"]
+  return failed
+
+open Growth in
 def measureAll (args : List String) : IO UInt32 := do
-  unless farHolds do
+  unless farHolds () do
     IO.eprintln "wrong: a text with entries that do not fit into 63 bits"
     return 3
-  unless placesHold do
+  unless placesHold () do
     IO.eprintln "wrong: a string with a byte that is not ASCII"
     return 3
-  unless writtenHold do
+  unless writtenHold () do
     IO.eprintln "wrong: the text of a string"
     return 3
-  unless endsHold do
+  unless endsHold () do
     IO.eprintln "wrong: the end of the plain bytes, of whitespace or of digits"
+    return 3
+  unless treesHold () do
+    IO.eprintln "wrong: a tree read straight from the text is not that of the index"
     return 3
   let (ratios, slow) ← slowSpeeds
   IO.println s!"times as fast as counting characters: {", ".intercalate (ratios.dropLast.map fun (name, r, _, _) => s!"{name} {r.round.toUInt64}")}; \
@@ -716,7 +874,7 @@ def measureAll (args : List String) : IO UInt32 := do
     for (name, ratio, least, question) in slow do
       IO.eprintln s!"slow: {name}: {ratio} times as fast as the comparison, at least {least} is expected; {question}"
     return 3
-  unless lastHolds do
+  unless lastHolds () do
     IO.eprintln "wrong: the last entry of a document is not the one that is meant"
     return 3
   let nothing ← empty
@@ -734,11 +892,17 @@ def measureAll (args : List String) : IO UInt32 := do
         failed := failed + 1
         IO.eprintln s!"not linear: {c.name}: {t} µs for {n}, {t'} µs for {4 * n}"
   IO.println s!"{cases.length} measurements, {failed} not linear ({(← sum.get) % 10})"
-  return if failed = 0 then 0 else 3
+  let large ← memoryFailures (args.contains "-v")
+  for f in large do IO.eprintln s!"memory {f}"
+  IO.println s!"{2 * memoryTexts.length} measurements of memory, {large.length} too large"
+  return if failed = 0 && large.isEmpty then 0 else 3
 
 /-- The measurements run in a process of their own that may use 5 GiB of memory, so that a mistake does not take all of the machine's:
 3 GiB are reserved for stacks at the start, and 0.3 GB are needed. -/
 def main (args : List String) : IO UInt32 := do
+  if let ["memory", path, index] := args then
+    IO.println (← Growth.memoryOne path (index == "true"))
+    return 0
   if (← IO.getEnv "GROWTH_LIMITED").isSome then return ← measureAll args
   let code ← (← IO.Process.spawn {
     cmd := "sh", args := #["-c", "ulimit -d 5242880 && exec \"$0\" \"$@\"", (← IO.appPath).toString] ++ args

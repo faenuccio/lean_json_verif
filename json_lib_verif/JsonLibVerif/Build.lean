@@ -9,6 +9,7 @@ module
 
 import all JsonLib.Doc
 public import JsonLibVerif.Ordered
+public import JsonLib.Internal.DirectProof
 
 public section
 
@@ -164,47 +165,8 @@ theorem mkObject_spec (entry stop : Nat) (guess : Names) {ks : Array String} {vs
 
 /-! ## The steps of `buildFrom` -/
 
-/-- The value at entry `q`, and what comes after it. -/
-@[expose] def valueStep (d : Doc) (q : Nat) (isObject : Bool) (entry stop : Nat) (names : Array String)
-    (values : Array Json) (rest : Frames) (strings : Array String) (shared : Array Names) : Except d.Error Json :=
-  let k := kindAt d.packed q
-  if k = kArray ∨ k = kObject then
-    buildFrom d (q + 1) (k == kObject) q (stopAt d.packed q) #[] #[]
-      (.cons isObject entry stop names values rest) strings shared
-  else match scalar d q k with
-    | .ok v => buildFrom d (q + 1) isObject entry stop names (values.push v) rest strings shared
-    | .error e => .error e
-
-/-- A finished array or object is put into the one around it. -/
-@[expose] def putBack (d : Doc) (p : Nat) (v : Json) (rest : Frames) (strings : Array String)
-    (shared : Array Names) : Except d.Error Json :=
-  match rest with
-  | .nil => .ok v
-  | .cons o e s ks vs r => buildFrom d p o e s ks (vs.push v) r strings shared
-
 variable {p q entry stop : Nat} {names : Array String} {values : Array Json} {rest : Frames}
   {strings : Array String} {shared : Array Names} {isObject : Bool}
-
-theorem buildFrom_element (h : p < stop) (h' : p < d.packed.size) :
-    buildFrom d p false entry stop names values rest strings shared =
-      valueStep d p false entry stop names values rest strings shared := by
-  rw [buildFrom.eq_def, dite_eq_left ⟨h, h'⟩]; rfl
-
-theorem buildFrom_array_end : buildFrom d stop false entry stop names values rest strings shared =
-    putBack d stop (.arr values) rest strings shared := by
-  rw [buildFrom.eq_def, dite_eq_right (fun h => Nat.lt_irrefl _ h.1)]
-  cases rest <;> rfl
-
-theorem buildFrom_object_end : ∃ (guess : Names) (shared' : Json → Array Names), buildFrom d stop true entry stop names values rest strings shared =
-    match mkObject d entry stop guess names values with
-    | .error e => .error e
-    | .ok v => putBack d stop v rest strings (shared' v) := by
-  refine ⟨shared.getD (names.size % 16) default, fun v => match v with
-      | .obj names _ => shared.setIfInBounds (names.keys.size % 16) names
-      | _ => shared, ?_⟩
-  rw [buildFrom.eq_def, dite_eq_right (fun h => Nat.lt_irrefl _ h.1)]
-  simp only [ite_true]
-  cases mkObject d entry stop (shared.getD (names.size % 16) default) names values <;> cases rest <;> rfl
 
 /-- The name of a member is the one that the text denotes, whatever names have been read before. -/
 theorem buildFrom_member {T : List Char} (hT : d.HasText T) {us : List UInt16} (hn : StringIn T d.index (2 * p) us)

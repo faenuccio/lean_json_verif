@@ -41,8 +41,9 @@ def mkObject (d : Doc) (entry stop : Nat) (guess : Names) (ks : Array String) (v
       let k : d.Node := Internal.node d p
       k.fail (.repeatedName (k.str?.toOption.getD ""))
 
-/-- The same without a check of the names that `selectMembers` returns, which are distinct, and without one before it. -/
-def mkObjectFast (d : Doc) (entry stop : Nat) (guess : Names) (ks : Array String) (vs : Array Json) : Except d.Error Json :=
+/-- The same without a check of the names that `selectMembers` returns, which are distinct, and without one before it. It is
+inlined into `buildFrom`, so that no `Except` is allocated for an object whose names are found at once. -/
+@[inline] def mkObjectFast (d : Doc) (entry stop : Nat) (guess : Names) (ks : Array String) (vs : Array Json) : Except d.Error Json :=
   if guess.keys == ks then .ok (.obj guess vs)
   else if h : ks.size ≤ 16 ∧ Names.distinctPairs ks ks.size (Nat.le_refl _) then
     .ok (.obj ⟨ks, Names.distinctKeys_spec (by rw [Names.distinctKeys, ite_eq_left h.1]; exact h.2)⟩ vs)
@@ -223,9 +224,6 @@ def parseBytes (input : ByteArray) (o : ReadOptions := {}) : Except ParseError J
       match Internal.refused? d.bytes (treeOptions o) d.packed 0 none with
       | some (i, k) => .error ⟨Internal.position d.bytes d.offset i, k⟩
       | none => .error ⟨⟨0, 1, 1⟩, .unexpected .value none⟩       -- does not occur
-
-/-- Read a tree from a text. By default the last of repeated names counts, and a lone surrogate is an error. -/
-def parse (input : String) (o : ReadOptions := {}) : Except ParseError Json := parseBytes input.toUTF8 o
 
 /-- The value `null`. -/
 def isNull : Json → Bool

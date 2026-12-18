@@ -13,6 +13,7 @@ module
 
 public import JsonLibVerif.Resume
 public import JsonLibVerif.Refuse
+public import JsonLib.Read
 public import JsonSpec.Proofs.Properties
 
 public section
