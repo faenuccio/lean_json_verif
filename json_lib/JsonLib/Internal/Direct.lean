@@ -21,6 +21,7 @@ places before one ends.
 module
 
 public import JsonLib.Json
+public import JsonLib.Internal.Valid
 
 @[expose] public section
 
@@ -66,6 +67,18 @@ inductive Open where
     | some s => some (.str s)
     | none => none
 
+/-- `stringValue`, without a second check of a string without escapes. -/
+@[inline] def stringValueOf (a : @& ByteArray) (replace : Bool) (j : USize) (v : Nat) (hv : stringEnd a (j + 1) false = v) :
+    Option Json :=
+  if v = 2 * (j.toNat + 2) then some jsonEmpty
+  else match scanned? a replace (j + 1) v hv with
+    | some s => some (.str s)
+    | none => none
+
+theorem stringValueOf_eq (a : ByteArray) (replace : Bool) (j : USize) (v : Nat) (hv : stringEnd a (j + 1) false = v) :
+    stringValueOf a replace j v hv = stringValue a replace j v := by
+  rw [stringValueOf, stringValue, scanned?_eq]
+
 /-- The table of the names read lately, made when the first object opens in a text of at least 512 bytes. -/
 @[inline] def stringsFor (a : @& ByteArray) (shared : Array Names) (strings : Array String) : Array String :=
   if shared.size = 0 ∧ 512 ≤ a.size then Array.replicate 256 "" else strings
@@ -92,7 +105,7 @@ def direct (a : @& ByteArray) (rule : UInt8) (replace : Bool) (m : Mode) (i : US
         let v := stringEnd a (j + 1) false
         let e := (v / 2).toUSize
         if i < e then
-          match stringValue a replace j v with
+          match stringValueOf a replace j v rfl with
           | some x => direct a rule replace .after e kind ks (vs.push x) g agree slot fr room cap strings shared
           | none => none
         else none
@@ -149,7 +162,7 @@ def direct (a : @& ByteArray) (rule : UInt8) (replace : Bool) (m : Mode) (i : US
                 let old := strings.getD s ""
                 if stringIs a replace (j + 1) v old then
                   direct a rule replace .value (c + 1) kind (ks.push old) vs g false slot fr room cap strings shared
-                else match string? a replace (j + 1) v with
+                else match scanned? a replace (j + 1) v rfl with
                   | some name =>
                     direct a rule replace .value (c + 1) kind (ks.push name) vs g false slot fr room cap (strings.setIfInBounds s name)
                       shared

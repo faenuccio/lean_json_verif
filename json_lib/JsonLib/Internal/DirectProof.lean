@@ -772,7 +772,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     obtain ⟨k1, k2, k3⟩ := decode_string hT he hje
     have hG := hG d hd rfl hr hrep
     simp only [Array.size_push] at hG
-    exact goal_scalar (by rw [k1]; decide) (by rw [k1]; exact scalar_string k2 k3 (by rw [hd, hrep]; exact hy)) hp hstop hin hG
+    exact goal_scalar (by rw [k1]; decide) (by rw [k1]; exact scalar_string k2 k3 (by rw [hd, hrep, ← stringValueOf_eq _ _ _ _ rfl]; exact hy)) hp hstop hin hG
   -- an empty array
   case case4 i kind ks vs g ag sl fr room cap strings shared j hj b hb1 hb k hk hb' ih =>
     intro t st hbl hkd hout hin
@@ -947,7 +947,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     have hG := hG d hd rfl hr hrep
     simp only [Array.size_push] at hG
     exact goal_name hp (hstop o (Or.inl rfl))
-      (by rw [k2, k3, toUSize_succ, hd, hrep]; exact hnm) (by rw [k3, hd]; exact hva)
+      (by rw [k2, k3, toUSize_succ, hd, hrep, ← scanned?_eq _ _ _ _ rfl]; exact hnm) (by rw [k3, hd]; exact hva)
       (hN.trans (congrArg (fun x => Array.push x _) hnames)) hG
   -- the next element
   case case27 i ks vs g ag sl fr room cap strings shared j hj b hb ih =>

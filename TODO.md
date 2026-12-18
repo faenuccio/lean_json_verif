@@ -47,6 +47,9 @@ In [`docs/proposals/`](docs/proposals/index.md). `library-design.md` has been ca
 * `tests/corpus/` (87 files) has no consumer: keep, use in an example or benchmark, or delete.
 * The settings of the local development tools have stale entries (`bash scripts/*`,
   `python3 scripts/check_copy.py`); the script is now `json_spec/scripts/fetch_json_test_suite.sh`.
+* `json_lib/JsonLib/Internal/Valid.lean` (found when #77 was reviewed): the generic helper lemmas (`encode_of_val`, `byte_ofNat_eq`,
+  `char_of_nat`, `two_bytes`, `three_bytes`, `four_bytes`, `uget_eq`) are public to every user of `JsonLib`; make them private or give
+  them specific names. A few `simp` without `only`; `encode_of_val` unfolds `String.utf8EncodeChar` and breaks if core changes it.
 * Clean up the proofs about writing numbers, in `json_lib/JsonLib/Internal/Write.lean` and
   `json_lib_verif/JsonLibVerif/WriteNumber.lean` (found when #64 was reviewed):
   * `pushCut` uses `String.Pos.Raw.extract`, and `extract_go₁`, `extract_go₂` and `extract_digits` unfold its internal
