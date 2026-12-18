@@ -7,9 +7,10 @@ import JsonLib.Interop
 The theorems say nothing about time. This program measures every function whose time depends on the size of its input, for inputs of size `n` and `4 * n` and fails if
 the second takes more than 10 times as long: about 4 is linear, 16 is quadratic. The usual cause of the latter is an
 array that is copied at every `push` because there is a second reference to it. A failure is measured again with the same
-sizes, so that a busy moment of the machine does not count, and if it fails again, for four and sixteen times the size: an input
-that no longer fits into the cache of the processor makes one step slower, most of all while other programs use the memory, but
-a quadratic time makes every step slower. Above half a second the cache cannot explain it, and a failure counts at once.
+sizes, so that a busy moment of the machine does not count, and if it fails again, for four and sixteen times the size (unless
+the sizes of the case are fixed, or would pass its largest size): an input that no longer fits into the cache of the processor
+makes one step slower, most of all while other programs use the memory, but a quadratic time makes every step slower. Above half
+a second the cache cannot explain it, and a failure counts at once.
 
 Before that it checks that no function gives 0 for all its texts, as it does if the input is not what was meant, and
 one text in which the entries of the index do not fit into 63 bits (`JsonLib.Internal.Packed`), since the other tests
@@ -902,7 +903,7 @@ def measureAll (args : List String) : IO UInt32 := do
       if t' ≤ 500000 then
         let again ← pair c n sum
         tries := tries ++ [again]
-        if tooSlow again.2.1 again.2.2 && (c.largest = 0 || 16 * n ≤ c.largest) then
+        if tooSlow again.2.1 again.2.2 && c.grows && (c.largest = 0 || 16 * n ≤ c.largest) then
           tries := tries ++ [← pair c (4 * n) sum]
       let (_, u, u') := tries.getLast!
       let times := "; ".intercalate (tries.map fun (m, u, u') => s!"{u} µs for {m}, {u'} µs for {4 * m}")
