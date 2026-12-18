@@ -60,6 +60,104 @@ def placeNear (k : d.Node) (names : @& Array String) (lo hi : Nat) : Nat :=
   else names.size
 termination_by lo + (names.size - hi)
 
+/-! ## The length first
+
+A name without escapes is compared in place: its length first, then its bytes. The compiled program computes where it begins and its
+length once for each member, not once for each name that it is compared with. -/
+
+/-- `k.is s` for a name without escapes of `l` bytes at `a`. -/
+@[inline] def isAt (a : USize) (l : Nat) (s : @& String) : Bool := l == s.utf8ByteSize && equalFrom d.bytes a s 0
+
+theorem is_eq_isAt {k : d.Node} {s : String} (h : k.second % 2 = 0) :
+    k.is s = isAt (d := d) (k.start + 1).toUSize (k.second / 2 - 1 - (k.start + 1).toUSize.toNat) s := by
+  unfold is stringIs isAt
+  rw [ite_eq_left h]
+
+/-- `place` for a name without escapes of `l` bytes at `a`. -/
+def placeAt (names : @& Array String) (a : USize) (l : Nat) (i : Nat) : Nat :=
+  if h : i < names.size then
+    if isAt (d := d) a l names[i] then i else placeAt names a l (i + 1)
+  else names.size
+
+/-- `place` from `i` on, with the length first if `k` has no escapes. It is compiled before `place_fast`, so that it calls the `place`
+from before for escapes, not `placeFast`, which calls this function. -/
+def placeLen (k : d.Node) (names : @& Array String) (i : Nat) : Nat :=
+  if k.second % 2 = 0 then placeAt (d := d) names (k.start + 1).toUSize (k.second / 2 - 1 - (k.start + 1).toUSize.toNat) i
+  else k.place names i
+
+/-- `place`, as it is compiled: the field at `i` as before, which is mostly the right one, and only then the others length first. -/
+def placeFast (k : d.Node) (names : @& Array String) (i : Nat := 0) : Nat :=
+  if h : i < names.size then
+    if k.is names[i] then i else k.placeLen names (i + 1)
+  else names.size
+
+theorem placeAt_eq {k : d.Node} {names : Array String} {a : USize} {l : Nat} (hk : ∀ s, k.is s = isAt (d := d) a l s) (i : Nat) :
+    placeAt (d := d) names a l i = k.place names i := by
+  fun_induction place k names i <;> rw [placeAt] <;> simp_all <;> (intros; omega)
+
+theorem placeLen_eq {k : d.Node} {names : Array String} (i : Nat) : k.placeLen names i = k.place names i := by
+  unfold placeLen
+  split
+  · next h => exact placeAt_eq (fun _ => is_eq_isAt h) i
+  · rfl
+
+@[csimp] theorem place_fast : @place = @placeFast := by
+  funext d k names i
+  unfold placeFast
+  rw [place, placeLen_eq]
+
+/-- `placeNear` for a name without escapes of `l` bytes at `a`. -/
+def placeNearAt (names : @& Array String) (a : USize) (l : Nat) (lo hi : Nat) : Nat :=
+  if h : hi < names.size then
+    if isAt (d := d) a l names[hi] then hi
+    else if h' : 0 < lo ∧ lo ≤ hi then
+      if isAt (d := d) a l (names[lo - 1]'(by omega)) then lo - 1 else placeNearAt names a l (lo - 1) (hi + 1)
+    else placeNearAt names a l 0 (hi + 1)
+  else if h' : 0 < lo ∧ lo ≤ names.size then
+    if isAt (d := d) a l (names[lo - 1]'(by omega)) then lo - 1 else placeNearAt names a l (lo - 1) hi
+  else names.size
+termination_by lo + (names.size - hi)
+
+/-- `placeNear`, with the length first if `k` has no escapes. As for `placeLen`, it is compiled before `placeNear_fast`. -/
+def placeNearLen (k : d.Node) (names : @& Array String) (lo hi : Nat) : Nat :=
+  if k.second % 2 = 0 then placeNearAt (d := d) names (k.start + 1).toUSize (k.second / 2 - 1 - (k.start + 1).toUSize.toNat) lo hi
+  else k.placeNear names lo hi
+
+/-- `placeNear`, as it is compiled: the field at `hi` as before, and only then the others, length first if `k` has no escapes. -/
+def placeNearFast (k : d.Node) (names : @& Array String) (lo hi : Nat) : Nat :=
+  if h : hi < names.size then
+    if k.is names[hi] then hi
+    else if k.second % 2 = 0 then
+      placeNearAt (d := d) names (k.start + 1).toUSize (k.second / 2 - 1 - (k.start + 1).toUSize.toNat) lo hi
+    else if h' : 0 < lo ∧ lo ≤ hi then
+      if k.is (names[lo - 1]'(by omega)) then lo - 1 else k.placeNear names (lo - 1) (hi + 1)
+    else k.placeNear names 0 (hi + 1)
+  else k.placeNearLen names lo hi
+
+theorem placeNearAt_eq {k : d.Node} {names : Array String} {a : USize} {l : Nat} (hk : ∀ s, k.is s = isAt (d := d) a l s)
+    (lo hi : Nat) : placeNearAt (d := d) names a l lo hi = k.placeNear names lo hi := by
+  fun_induction placeNear k names lo hi <;> rw [placeNearAt] <;> simp_all <;> first | (intros; omega) | grind
+
+theorem placeNearLen_eq {k : d.Node} {names : Array String} (lo hi : Nat) : k.placeNearLen names lo hi = k.placeNear names lo hi := by
+  unfold placeNearLen
+  split
+  · next h => exact placeNearAt_eq (fun _ => is_eq_isAt h) lo hi
+  · rfl
+
+@[csimp] theorem placeNear_fast : @placeNear = @placeNearFast := by
+  funext d k names lo hi
+  unfold placeNearFast
+  rw [placeNearLen_eq]
+  split
+  · next h =>
+    split
+    · next h' => rw [placeNear, dite_eq_left h, ite_eq_left h']
+    · next h' =>
+      split
+      · next he => exact (placeNearAt_eq (fun _ => is_eq_isAt he) lo hi).symm
+      · rw [placeNear, dite_eq_left h, ite_eq_right h']
+  · rfl
+
 /-- `place`, but first the name at `j - 1`, where the member before was found: an object that repeats a name costs one comparison for
 each repeat, not a search. -/
 def placeAgain (k : d.Node) (names : @& Array String) (j : Nat) : Nat :=

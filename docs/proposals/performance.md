@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3 and S5; their
+Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5 and T4; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -17,6 +17,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Floats from 2^(-37) to 2^52 are written 3 to 8 times as fast (F2).
   Typed data is read with fewer objects (T2, T3): arrays of numbers in 0.50 to 0.68 of the time, records in 0.88, and types with
   alternatives more than twice as fast. Objects with errors are read up to 1.9 times as slowly.
+  Names are compared length first (T4): fields in no order 1.1 to 2 times as fast, types with many alternatives 1.3 to 1.5 times.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -906,8 +907,58 @@ Tried and left out:
 * Reading straight from the text without an index: nothing for one large text, 20 % for many small ones. It has to give up at names
   with escapes and at unknown ones, and would be a second reader to prove.
 * Comparing names four bytes at a time: 1 to 4 % slower.
+* Comparing names eight bytes at a time, against a table that a derived reader makes once (9ef4678, #63, against the same with this): records 0.97,
+  nested 0.97, 24 fields 0.91, 100 fields shuffled 0.86, names of 16 bytes 0.82, of 40 bytes or with a long common beginning 0.58; many small
+  objects 1.02 (1.13 for the reading alone). Below the 10 % asked for typed records, with bounds to prove for each load.
+* The fields as arguments of a loop that a derived reader would have for each type, with the names as constant words chosen by their length:
+  records 0.91, nested 0.87, optional fields 0.82, fields in no order 0.78, 100 fields shuffled 0.15, many small objects 0.77; but repeated names
+  1.16, names of 40 bytes 1.36, and the measuring program takes 45 % longer to compile, with 33 % more C. A proof would be needed for the
+  code made for each type.
+* A small key for each name, from its length, its first and its last four bytes, with a table made once for each type that gives the fields
+  with each key (9ef4678, #63, against the same with this, two builds): 100 fields in no order 0.14 and 0.13, 100 long names of one length in no
+  order 0.07, an unknown name with `json_strict` in 100 fields 0.21, types with alternatives 0.65 to 0.73, records 0.98 to 1.01; but escaped
+  names 1.04 to 1.08 and a name twice with `keepAll` 1.05. Left out for that loss and because the proof of the table would be intricate; an
+  option for later, if the loss can be removed. What was taken instead is in T4.
 * Room in an array for exactly the elements that it has, by counting them first: up to 13 % slower for arrays of numbers. Room as guessed from
   the first element without a limit: with arrays in arrays the memory could grow with the square of the text.
+
+### T4. Names: the length first
+
+`place` and `placeNear` first compare the name with the field where they begin, as before; mostly that is the right one. Only if it is
+not, and the name has no escapes, do they compute where it begins and how long it is once, and compare that length with each further field
+before its bytes. Before, `k.is` worked both out again for every field it was compared with. A name with escapes goes on as before. The
+equalities `place_fast` and `placeNear_fast` (`csimp`) say that the result is the same. Code, proofs and comments have about 100 lines. Derived
+readers, types with alternatives and the loop for errors all use these two functions; `n.field` looks for one name at a time and is not
+changed.
+
+So what gains is a search past the first field: fields in another order than that of the type, unknown names, and types with many
+alternatives whose values are not mostly the first ones. A small type, or fields in order, finds its names at the first comparison and
+stays as it was.
+
+Time for text to value, ef5dcfc (#66) against this change, best of three rounds with 15 runs each, in two builds as for T2:
+
+| | MB/s | times, two builds |
+|---|--:|--:|
+| 100 fields in no order | 26 | 0.53, 0.53 |
+| 100 fields in the reverse order | 150 | 0.92, 0.90 |
+| 100 long names of one length, in no order | 24 | 0.86, 0.82 |
+| 100 fields, an unknown name with `json_strict` in each | 8 | 0.32, 0.32 |
+| 40 alternatives, values of all of them in no order | 22 to 65 | 0.65 to 0.79 |
+| 6 alternatives (2 without arguments), in order or in no order | 126 to 146 | 0.98 to 1.00 |
+| records with the fields in no order | 157 | 0.94, 0.95 |
+| unknown and repeated names | | 0.96 to 0.98 |
+| records, nested, optional fields, 2 to 100 fields in order | 174 to 288 | 0.97 to 1.01 |
+| one field | 161 | 1.00; another harness 1.04, with loops aligned 1.00 |
+| eight names of one byte in order | 224 | 0.99 to 1.00 |
+| names of 1 to 40 bytes; long common beginnings | | 0.96 to 1.02 |
+| records read with `n.field`, also with errors and escapes | | 1.00 to 1.02 |
+| escaped names: some, every second one, or all, in order | 165 to 189 | 0.98 to 1.01 |
+| all names escaped, in no order | 71 | 1.03, 1.03 |
+| 100 fields, a name twice with `keepAll`, with and without error | | 1.02 to 1.05 |
+
+A first version computed the length before the first comparison too. Names found at once then paid for it, 1 to 6 %: one field, short
+names in order, every second name escaped (1.05). The peak of memory differs by less than 4 %; nothing is allocated that was not before. The
+results of all cases are the same as before.
 
 ## The ideas
 
