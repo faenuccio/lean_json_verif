@@ -1077,6 +1077,68 @@ Results are the same as before on 668 files (the benchmark data, the adversarial
 100,000 random and damaged texts, each with 9 sets of options, and on the texts against the guesses and with errors above. `lake test`
 compares both ways on its texts.
 
+### E2. Numbers flat in the tree
+
+A number of a tree was `Json.num n`, an object that points to a `JsonNumber`, a second object. Now the constructor `Json.number neg coeff
+exp reduced` holds the parts itself: one object of 32 bytes in place of two of 16 and 32, and one allocation in place of two. `Json.num n`
+stays, as a function that takes the parts of `n`, so that every expression that makes a number is as it was; `j.num?` gives the
+`JsonNumber` back, and `Json.casesNum`, the eliminator that `cases` uses, gives a case `num n` for proofs. The simp lemmas of `num`
+(`num_inj`, `num_ne_null`, …) make it behave like a constructor. A `match` on `.num n` no longer compiles: it becomes
+`.number neg coeff exp _`, or a `match` on `j.num?`.
+
+The reader makes no `JsonNumber` either: `numberWith` takes the parts of `number` where it is inlined, and 0 is a value made once
+(`numberOf`, with `numberWith_numberOf` for the `csimp` theorems). The writer has `pushParts`, `pushNumber` of the parts. `==` compares
+the parts, `isShortest` has a form for the parts (`isShortestParts`, by `csimp`), and the conversions to Lean's numbers are inlined, so
+that none of them makes a `JsonNumber` for a number of a tree. The statements
+that the comparator checks are the same text. The view `Json.value`, on which they rest, now takes the parts and makes the
+`JsonNumber` for `JsonNumber.decimal`; `Json.value_num` says that this is the value of `num n` as before.
+
+Time as a part of a71dccb, medians of 3 rounds, two builds that place the code differently:
+
+| | tree | written |
+|---|--:|--:|
+| integers | 0.85 / 0.86 | 0.94 / 0.95 |
+| decimals_17 | 0.98 / 0.97 | 0.97 |
+| canada | 0.99 | 1.00 / 1.01 |
+| exponents | 0.97 / 0.98 | 0.98 / 0.97 |
+| citm_catalog, twitter, records, small_containers | 0.99 to 1.01 | 0.99 to 1.01 |
+| gsoc-2018 | 1.03 | 1.00 / 0.99 |
+| integers_20_to_40, decimals_1000 | 1.01 | 0.97, 1.01 |
+
+The driver of the suite, which reads each text into a tree and lets it go, gives more: canada 0.87, decimals_17 0.82, integers 0.84,
+citm_catalog 0.95, records 0.98, twitter 0.99, gsoc-2018 1.00. Typed reading and writing make no tree, and stay as they were (0.99 to
+1.01).
+
+Numbers outside the benchmark data (`gennum.py` with seed 20261218, arrays of about 0.3 to 2 MB): integers of 3 to 19 digits 0.80 to
+0.96 for a tree, also negative ones; of 20 to 40 digits 1.00 to 1.02; decimals of 6 digits 0.92, of 15 to 25 digits 0.98 to 1.02;
+exponents 0.91, huge exponents 0.97; floats as Python writes them 0.94; records of numbers 0.96; records of text with almost no number
+1.03 (0.99 in the driver of the suite). Written: 0.93 to 1.01.
+
+Other operations on trees, measured after the review, as a part of 33cbc8a (two builds): `==` of two trees read from the same text
+0.86 to 0.95 on texts of numbers, records 0.99, twitter 1.00, gsoc-2018 1.02 to 1.06; `hash` 0.91 to 0.99, twitter 1.01 / 1.03;
+`writeCanonical` 0.71 to 0.83 on numbers, records and twitter 0.95, gsoc-2018 0.99 / 1.00; `toLean` 0.93 to 1.00; `ofLean` 0.87 to 0.96
+on numbers, 0.99 to 1.02 on texts. Before the review `==` took 1.45 to 4.8 of the time: it compared the numbers as `JsonNumber`s, two
+allocations for each pair.
+
+Peak memory while a tree of a 38 MB file is read, without what a 100-byte document needs: integers 0.77, canada 0.84, integers of 4
+digits 0.74, decimals of 17 digits 0.79, floats 0.78, integers of 20 digits 0.89, records of numbers 0.83, records 0.94, citm_catalog
+0.93, twitter 0.98; texts and small_containers 1.00.
+
+**Worse:**
+* *Zeros written in another form* than `0`, as a part of 33cbc8a after the review: arrays only of `-0.000` take 1.08 to 1.11 of the
+  time, of `0.0` 1.01 / 1.02, of `0e5` 1.01 to 1.04, of `-0` 0.89 / 0.92. Before the review the same arrays took up to 1.28 (`0.0`),
+  with the same code for reading numbers: they depend on the place of the code. A mixture of zeros in six forms takes 0.95.
+* *Integers of one and two digits*, which come from the table of 512 numbers in both: 1.01 to 1.03 for one digit, 1.07 for two (1.02
+  to 1.13 before the review, 1.04 in the driver of the suite), and 1.00 for numbers up to 520.
+* *Records of text with almost no number* 1.02 for a tree (0.99 in the driver of the suite).
+* *`ofLean`* of arrays of zeros 1.04 to 1.07: a zero from Lean becomes `JsonNumber.zero` and then an object of 32 bytes, where it was one
+  of 16. *`==`* on gsoc-2018, which has few numbers, 1.02 to 1.06 (105 µs). *Writing* `exponents` 1.02 to 1.04 and `records` 1.00 to
+  1.05 in some runs and 0.99 to 1.02 in others; the code of `pushParts` is the same as before, so this is the place of the code.
+* *Users* who `match` on `.num n` have to change it, see above. The proofs changed in 34 places in 13 files, 56 lines added and 37 removed.
+
+Results are the same as before on 668 files and on 100,000 random and damaged texts, each with 9 sets of options, and on the 47
+generated files.
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
@@ -1143,12 +1205,6 @@ and its laws. **I would leave it** if typed reading from trees stays rare.
 
 * *Cache for small documents*: below 64 entries (1 KB) no names are shared. A program that reads many small documents could keep
   one cache for all; that is a change of the interface, so a question for later.
-
-### Where numbers are flat in the tree
-
-`Json.num neg coeff exp` without the inner object would save 16 of 48 bytes a number, and an allocation. It changes a public type
-that users match on, and every proof about trees. After M2 only numbers above 511 gain. **Not now**; before a first release it
-must be decided for good, as it cannot be changed later.
 
 ## Order
 

@@ -117,6 +117,40 @@ def shortNumber (a : @& ByteArray) (i e : USize) : Json :=
 @[inline] def numberJson (a : @& ByteArray) (i e : USize) : Json :=
   if 3 < e - i then .num (number a i e) else shortNumber a i e
 
+/-- The number 0, made once. -/
+def jsonZero : Json := .num JsonNumber.zero
+
+/-- The number with these parts; 0 is not made again. -/
+@[inline] def numberOf (neg : Bool) (c : Nat) (x : Int) (h : c % 10 ≠ 0 ∨ neg = false ∧ c = 0 ∧ x = 0) : Json :=
+  if c = 0 then jsonZero else .number neg c x h
+
+theorem numberWith_numberOf (a : ByteArray) (i e : USize) : numberWith numberOf a i e = .num (number a i e) := by
+  unfold numberWith inline
+  generalize number a i e = n
+  obtain ⟨neg, c, x, h⟩ := n
+  show (if c = 0 then jsonZero else .number neg c x h) = _
+  by_cases hc : c = 0
+  · subst hc
+    rcases h with h | ⟨rfl, -, rfl⟩
+    · exact absurd rfl h
+    · rfl
+  · simp only [hc, ↓reduceIte]; rfl
+
+/-- `shortNumber`, as it is compiled: no `JsonNumber` is made. -/
+def shortNumberFast (a : @& ByteArray) (i e : USize) : Json :=
+  let x := (small a i e).toNat
+  if h : x < smallNumbers.size then smallNumbers[x] else numberWith numberOf a i e
+
+@[csimp] theorem shortNumber_fast : @shortNumber = @shortNumberFast := by
+  funext a i e; simp only [shortNumber, shortNumberFast, numberWith_numberOf]
+
+/-- `numberJson`, as it is compiled. -/
+@[inline] def numberJsonFast (a : @& ByteArray) (i e : USize) : Json :=
+  if 3 < e - i then numberWith numberOf a i e else shortNumber a i e
+
+@[csimp] theorem numberJson_fast : @numberJson = @numberJsonFast := by
+  funext a i e; simp only [numberJson, numberJsonFast, numberWith_numberOf]
+
 /-- A value that is not an array or object. -/
 @[inline] def scalar (d : Doc) (p k : Nat) : Except d.Error Json :=
   let n : d.Node := Internal.node d p

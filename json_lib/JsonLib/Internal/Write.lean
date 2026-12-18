@@ -798,17 +798,21 @@ def pushScientific (out : String) (c : Nat) (x : Int) : String :=
 def isTiny (c f : Nat) : Bool :=
   6 < f && if f ≤ 256 then c < pow10 (f - 6) else log2 c < f - 6 || c < 10 ^ (f - 6)
 
+/-- The number `±coeff · 10^exp` as `pushNumber` writes it, from its parts: a number of a tree has no `JsonNumber`. -/
+def pushParts (out : String) (neg : Bool) (coeff : @& Nat) (exp : @& Int) (js : Bool) : String :=
+  let out := if neg then out.push '-' else out
+  if 0 ≤ exp then
+    if exp ≤ 20 ∧ (js = false ∨ (decimalDigits coeff).utf8ByteSize + exp.toNat ≤ 21) then
+      pushMany '0' exp.toNat (pushDigits out coeff)
+    else pushScientific out coeff exp
+  else if isTiny coeff exp.natAbs then pushScientific out coeff exp
+  else pushFixed out coeff exp.natAbs
+
 /-- A number, in a form that depends on the number only: with all its digits, unless this takes more than 20
 zeros at the end or it is less than `10^(-6)`. If `js`, then as ECMAScript writes it: with an exponent also if there are
 more than 21 digits before the point. -/
-def pushNumber (out : String) (n : @& JsonNumber) (js : Bool := false) : String :=
-  let out := if n.neg then out.push '-' else out
-  if 0 ≤ n.exp then
-    if n.exp ≤ 20 ∧ (js = false ∨ (decimalDigits n.coeff).utf8ByteSize + n.exp.toNat ≤ 21) then
-      pushMany '0' n.exp.toNat (pushDigits out n.coeff)
-    else pushScientific out n.coeff n.exp
-  else if isTiny n.coeff n.exp.natAbs then pushScientific out n.coeff n.exp
-  else pushFixed out n.coeff n.exp.natAbs
+@[inline] def pushNumber (out : String) (n : @& JsonNumber) (js : Bool := false) : String :=
+  pushParts out n.neg n.coeff n.exp js
 
 /-! An integer is written without its `JsonNumber`, for which zeros at the end would be removed and then written again. -/
 
@@ -832,7 +836,7 @@ theorem pushNumber_stripOne (out : String) (neg : Bool) (c : Nat) (x : Int) (h :
       omega
     have hc : c ≤ c * 10 ^ e := Nat.le_mul_of_pos_right _ (Nat.pow_pos (by decide))
     have hc : isWord c = true := isWord_iff.2 (by omega)
-    simp only [pushNumber, toDigits_zeros h, Int.natCast_nonneg, ite_true, Int.toNat_natCast]
+    simp only [pushNumber, pushParts, toDigits_zeros h, Int.natCast_nonneg, ite_true, Int.toNat_natCast]
     rw [ite_eq_left ⟨by omega, .inl trivial⟩, pushMany_list, String.toList_append, decimalDigits, ite_eq_left hc, Nat.toList_repr,
       List.append_assoc]
   | case2 c x h h' ih =>
@@ -845,7 +849,7 @@ theorem pushNumber_make (out : String) (neg : Bool) (u : UInt64) : pushNumber ou
   have hu := u.toNat_lt
   rw [← String.toList_inj, pushWord_toList]
   by_cases h0 : u.toNat = 0
-  · rw [h0]; simp [JsonNumber.make, JsonNumber.makeSlow, JsonNumber.zero, pushNumber, decimalDigits, isWord, pushMany]
+  · rw [h0]; simp [JsonNumber.make, JsonNumber.makeSlow, JsonNumber.zero, pushNumber, pushParts, decimalDigits, isWord, pushMany]
   · have e := pushNumber_stripOne out neg u.toNat 0 h0 0 rfl (by omega)
     rw [Nat.pow_zero, Nat.mul_one] at e
     have : JsonNumber.make neg u.toNat 0 = JsonNumber.stripOne neg u.toNat 0 h0 := by
@@ -936,7 +940,7 @@ def pushDecimalFast (out : String) (neg : Bool) (c f : UInt64) : String :=
     have hw : c.toNat ≤ 0x7FFFFFFFFFFFFFFF := Nat.le_of_not_lt fun h' => h.2 (UInt64.lt_iff_toNat_lt.2 h')
     rw [JsonNumber.make, dite_eq_left hc]
     have he : ¬ (0 : Int) ≤ -(f.toNat : Int) := by omega
-    simp only [pushNumber, ite_eq_right he, Int.natAbs_neg, Int.natAbs_natCast]
+    simp only [pushNumber, pushParts, ite_eq_right he, Int.natAbs_neg, Int.natAbs_natCast]
     split
     · rfl
     · rw [pushFixed_fast, pushFixedFast, ite_eq_left ⟨hf, hw⟩]; simp
@@ -972,7 +976,7 @@ noncomputable def Around.remaining : Around → Nat
   | .null => out ++ "null"
   | .bool true => out ++ "true"
   | .bool false => out ++ "false"
-  | .num n => pushNumber out n js
+  | .number n c x _ => pushParts out n c x js
   | .str s => pushString ascii out s
   | _ => out
 

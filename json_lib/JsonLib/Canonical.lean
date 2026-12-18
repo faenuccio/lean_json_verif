@@ -23,6 +23,31 @@ namespace JsonLib
 /-- The number is the shortest form of a float. -/
 def JsonNumber.isShortest (n : JsonNumber) : Bool := ofFloat? n.toFloat = some n
 
+/-- `isShortest` of the number with these parts, which needs no `JsonNumber` for them. -/
+def JsonNumber.isShortestParts (neg : Bool) (c : Nat) (x : Int) : Bool :=
+  match ofFloat? (floatOf neg c x) with
+  | some m => m.neg == neg && m.coeff == c && m.exp == x
+  | none => false
+
+/-- `isShortest`, as it is compiled: a number of a tree is not made into a `JsonNumber` for it. -/
+@[inline] def JsonNumber.isShortestFast (n : JsonNumber) : Bool := isShortestParts n.neg n.coeff n.exp
+
+theorem JsonNumber.isShortest_mk (neg : Bool) (c : Nat) (x : Int) (h : c % 10 ≠ 0 ∨ neg = false ∧ c = 0 ∧ x = 0) :
+    isShortest ⟨neg, c, x, h⟩ = isShortestParts neg c x := by
+  unfold isShortest isShortestParts toFloat
+  generalize ofFloat? (floatOf neg c x) = r
+  cases r with
+  | none => simp only [reduceCtorEq, decide_false]
+  | some m =>
+    obtain ⟨mn, mc, mx, mh⟩ := m
+    rw [Bool.eq_iff_iff]
+    simp only [decide_eq_true_eq, Option.some.injEq, JsonNumber.mk.injEq, Bool.and_eq_true, beq_iff_eq, and_assoc]
+
+@[csimp] theorem JsonNumber.isShortest_fast : @isShortest = @isShortestFast := by
+  funext n
+  obtain ⟨neg, c, x, h⟩ := n
+  exact isShortest_mk neg c x h
+
 /-- No names. -/
 def Names.empty : Names := ⟨#[], by simp⟩
 
@@ -95,8 +120,8 @@ def canonicalFrom (isObject : Bool) (names : Names) (values : Array Json) (i : N
     match _ : values[i] with
     | .arr es => canonicalFrom false .empty es 0 #[] (.cons isObject names values (i + 1) done rest)
     | .obj ns vs => canonicalFrom true ns vs 0 #[] (.cons isObject names values (i + 1) done rest)
-    | .num n =>
-      if n.isShortest then canonicalFrom isObject names values (i + 1) (done.push (.num n)) rest
+    | .number n c x hr =>
+      if JsonNumber.isShortest ⟨n, c, x, hr⟩ then canonicalFrom isObject names values (i + 1) (done.push (.number n c x hr)) rest
       else .error (notCanonical (Rebuilt.path isObject names i rest []))
     | v => canonicalFrom isObject names values (i + 1) (done.push v) rest
   else
@@ -134,7 +159,7 @@ def Json.canonical? (j : Json) : Except DecodeError Json :=
   match j with
   | .arr es => Internal.canonicalFrom false .empty es 0 #[] .nil
   | .obj ns vs => Internal.canonicalFrom true ns vs 0 #[] .nil
-  | .num n => if n.isShortest then .ok (.num n) else .error (Internal.notCanonical [])
+  | .number n c x h => if JsonNumber.isShortest ⟨n, c, x, h⟩ then .ok (.number n c x h) else .error (Internal.notCanonical [])
   | j => .ok j
 
 /-- The text by the rules of RFC 8785. These cover only numbers that are floats: a number that the shortest form of its
@@ -184,7 +209,7 @@ def appendSorted (room : Nat) (isObject : Bool) (names : @& Array String) (value
         | 0 => appendCanonical (.obj ns vs) out
         | room + 1 =>
           appendSorted room true ns.keys vs (sortedPositions ns.keys (min ns.keys.size vs.size)) 0 (out.push '{')
-      | .num n => if n.isShortest then some (pushNumber out n true) else none
+      | .number n c x h => if JsonNumber.isShortest ⟨n, c, x, h⟩ then some (pushNumber out ⟨n, c, x, h⟩ true) else none
       | v => some (pushScalar false true out v)
     match written with
     | some out => appendSorted room isObject names values order (i + 1) out
@@ -278,12 +303,16 @@ theorem canonicalFrom_rest : ∀ (k : Nat) {o : Bool} {ns : Names} {vs : Array J
         refine inner (o₁ := true) (ns₁ := ns') (es := es) (by omega) fun rest => ?_
         rw [canonicalFrom.eq_def, dite_eq_left h]; split <;> simp_all
       | num n =>
-        by_cases hn : n.isShortest
-        · have u : ∀ rest, canonicalFrom o ns vs i done rest = canonicalFrom o ns vs (i + 1) (done.push (.num n)) rest := by
+        obtain ⟨nn, nc, nx, nh⟩ := n
+        by_cases hn : JsonNumber.isShortest ⟨nn, nc, nx, nh⟩
+        · have u : ∀ rest, canonicalFrom o ns vs i done rest =
+              canonicalFrom o ns vs (i + 1) (done.push (.num ⟨nn, nc, nx, nh⟩)) rest := by
             intro rest; rw [canonicalFrom.eq_def, dite_eq_left h]; split <;> simp_all
           unfold RestIsLast; simp only [u]; exact b _
-        · have u : ∀ rest, ∃ e, canonicalFrom o ns vs i done rest = .error e := by
-            intro rest; rw [canonicalFrom.eq_def, dite_eq_left h]; split <;> simp_all
+        · -- For the last case `split` says that `vs[i]` is no number; `forall_ne_number` says it before `simp` looks inside.
+          have u : ∀ rest, ∃ e, canonicalFrom o ns vs i done rest = .error e := by
+            intro rest; rw [canonicalFrom.eq_def, dite_eq_left h]
+            split <;> simp_all [↓Json.forall_ne_number]
           obtain ⟨x, hx⟩ := u .nil
           exact ⟨fun h => (by rw [hx] at h; cases h), fun _ => u⟩
       | _ =>
@@ -316,7 +345,7 @@ theorem canonicalFrom_step {o : Bool} {ns : Names} {vs : Array Json} {i : Nat} {
     · next hs => rw [ite_eq_left hs] at hc; rw [← Except.ok.inj hc]
     · next hs => rw [ite_eq_right hs] at hc; cases hc
   · next h1 h2 h3 =>
-    rw [(hasCanonical_of (canonical?_scalar h1 h2 h3)).2]
+    rw [(hasCanonical_of (canonical?_scalar h1 h2 fun n => h3 n.neg n.coeff n.exp n.reduced)).2]
 
 /-- The elements that count are the first `n`. -/
 theorem canonicalFrom_all {o : Bool} {ns : Names} {vs : Array Json} {n : Nat}
@@ -552,14 +581,14 @@ theorem isCanonicalLoop_step {room : Nat} (ihr : ∀ r, room = r + 1 → IsCanon
           · split at hw
             · exact appendCanonical_eq hw
             · exact (ihr _ rfl).obj hw
-          · next n =>
+          · next n c x hr =>
             split at hw
             · next hn =>
-              obtain ⟨h3, h4⟩ := hasCanonical_of (v := .num n) (w := .num n) (by simp [Json.canonical?, hn])
+              obtain ⟨h3, h4⟩ := hasCanonical_of (v := .number n c x hr) (w := .number n c x hr) (by simp [Json.canonical?, hn])
               rw [h4]; exact ⟨h3, Option.some.inj hw⟩
             · cases hw
           · next h1 h2 h3 =>
-            obtain ⟨h4, h5⟩ := hasCanonical_of (canonical?_scalar h1 h2 h3)
+            obtain ⟨h4, h5⟩ := hasCanonical_of (canonical?_scalar h1 h2 fun m => h3 m.neg m.coeff m.exp m.reduced)
             rw [h5]
             refine ⟨h4, Eq.trans ?_ (Option.some.inj hw)⟩
             unfold writeValue

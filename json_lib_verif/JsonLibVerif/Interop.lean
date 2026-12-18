@@ -181,9 +181,10 @@ theorem leanParts_ok {ε : Type} {num : JsonNumber → Except ε Lean.JsonNumber
   · intro j l h
     cases j with
     | num n =>
-      simp only [parts, Part.scalar.injEq] at h
+      cases n
+      simp only [parts, Json.num, Part.scalar.injEq] at h
       split at h
-      · next m hm => cases h; exact ⟨.num (hn n m hm), .num m⟩
+      · next m hm => cases h; exact ⟨.num (hn _ m hm), .num m⟩
       · cases h
     | null => cases h; exact ⟨.null, .null⟩
     | bool b => cases h; exact ⟨.bool b, .bool b⟩
@@ -294,7 +295,8 @@ theorem toLeanUpTo?_error {j : Json} {z : Option Nat} {e : ConvertError} (h : j.
   obtain ⟨j', h⟩ := convert_error h
   cases j' with
   | num n =>
-    simp only [parts, Part.scalar.injEq] at h
+    cases n
+    simp only [parts, Json.num, Part.scalar.injEq] at h
     split at h
     · cases h
     · next h' => cases h; obtain ⟨b, h1, _, h2⟩ := JsonNumber.toLeanUpTo?_error h'; exact ⟨b, h1, h2⟩

@@ -492,7 +492,7 @@ mutual
 theorem value_namesDistinct : ∀ j : Json, j.value.NamesDistinct
   | .null => .null
   | .bool b => .bool b
-  | .num _ => .number _
+  | .number .. => .number _
   | .str _ => .string _
   | .arr ⟨es⟩ => .array (values_namesDistinct es)
   | .obj names ⟨vs⟩ => .object (nodup_names_zip (nodup_toList.2 names.distinct))

@@ -570,7 +570,7 @@ structure Names where
 inductive Json where
   | null
   | bool (b : Bool)
-  | num (n : JsonNumber)
+  | number (neg : Bool) (coeff : Nat) (exp : Int) (reduced : coeff % 10 ≠ 0 ∨ neg = false ∧ coeff = 0 ∧ exp = 0)
   | str (s : String)
   | arr (elems : Array Json)
   /-- The members are the pairs at equal positions. If the lengths differ, the surplus is ignored

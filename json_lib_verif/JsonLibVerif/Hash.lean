@@ -20,7 +20,7 @@ mutual
 @[expose] def Json.hashValue : Json → UInt64
   | .null => hashScalar .null
   | .bool b => hashScalar (.bool b)
-  | .num n => hashScalar (.num n)
+  | .number n c x h => hashScalar (.number n c x h)
   | .str s => hashScalar (.str s)
   | .arr ⟨es⟩ => Json.hashElements (hashStart false) es
   | .obj ns ⟨vs⟩ => Json.hashMembers (hashStart true) ns.keys.toList vs
@@ -92,7 +92,7 @@ theorem hashFrom_eq : ∀ (n : Nat) {isObject : Bool} {names : Array String} {va
       · next h1 h2 =>
         rw [ih (by omega)]
         congr 3
-        cases hv : values[i] with
+        cases hv : values[i] using Json.casesOn with
         | arr es => exact absurd hv (h1 es)
         | obj ns vs => exact absurd hv (h2 ns vs)
         | _ => rw [Json.hashValue]
@@ -175,7 +175,11 @@ theorem hashValue_named (ns : Names) (vs : Array Json) : (Json.obj ns vs).hashVa
 theorem hashValue_congr : ∀ (n : Nat) {a b : Json}, sizeOf a ≤ n → Value.Equiv a.value b.value → a.hashValue = b.hashValue := by
   intro n
   induction n with
-  | zero => intro a b h; cases a <;> simp at h <;> omega
+  | zero =>
+    intro a b h
+    cases a using Json.casesOn <;>
+      simp only [Json.null.sizeOf_spec, Json.bool.sizeOf_spec, Json.number.sizeOf_spec, Json.str.sizeOf_spec,
+        Json.arr.sizeOf_spec, Json.obj.sizeOf_spec] at h <;> omega
   | succ n ih =>
     intro a b hn h
     by_cases ha : ∃ es es', a = .arr es ∧ b = .arr es'
@@ -205,7 +209,7 @@ theorem hashValue_congr : ∀ (n : Nat) {a b : Json}, sizeOf a ≤ n → Value.E
         rw [UInt64.add_assoc, UInt64.add_assoc, UInt64.add_comm (mixHash _ _)]) _
     · have hb := (scalarEqual_iff (fun es es' h1 h2 => ha ⟨es, es', h1, h2⟩)
         (fun ks vs ks' vs' h1 h2 => ho ⟨ks, vs, ks', vs', h1, h2⟩)).2 h
-      cases a <;> cases b <;> simp_all [scalarEqual, Json.hashValue]
+      cases a using Json.casesOn <;> cases b using Json.casesOn <;> simp_all [scalarEqual, Json.hashValue]
 
 end Internal
 

@@ -89,7 +89,7 @@ mutual
 @[expose] def Json.canon? : Json → Option Json
   | .arr ⟨es⟩ => (Json.canons? es).map fun ws => .arr ws.toArray
   | .obj ns ⟨vs⟩ => (Json.canonMembers? ns.keys.toList vs).map fun ws => sortedObject ns ws.toArray
-  | .num n => if n.isShortest then some (.num n) else none
+  | .number n c x h => if JsonNumber.isShortest ⟨n, c, x, h⟩ then some (.number n c x h) else none
   | .null => some .null
   | .bool b => some (.bool b)
   | .str s => some (.str s)
@@ -109,6 +109,9 @@ mutual
       | some w, some ws => some (w :: ws)
       | _, _ => none
 end
+
+@[simp] theorem Json.canon?_num (n : JsonNumber) : Json.canon? (.num n) = if n.isShortest then some (.num n) else none := by
+  cases n; rfl
 
 namespace Internal
 
@@ -224,7 +227,7 @@ theorem canonicalFrom_eq : ∀ (k : Nat) {o : Bool} {ns : Names} {vs : Array Jso
         cases v with
         | arr es => exact absurd rfl (h1 es)
         | obj ns vs => exact absurd rfl (h2 ns vs)
-        | num n => exact absurd rfl (h3 n)
+        | num n => cases n; exact absurd rfl (h3 _ _ _ _)
         | _ => rfl
     · next h =>
       rw [tail?_end h]
@@ -259,7 +262,7 @@ theorem canonical?_eq (j : Json) : j.canonical?.toOption = canon? j := by
     cases j with
     | arr es => exact absurd rfl (h1 es)
     | obj ns vs => exact absurd rfl (h2 ns vs)
-    | num n => exact absurd rfl (h3 n)
+    | num n => cases n; exact absurd rfl (h3 _ _ _ _)
     | _ => rfl
 
 /-- To prove something for a tree, assume it for its elements. -/
@@ -268,7 +271,7 @@ theorem induction_mem {P : Json → Prop} (null : P .null) (bool : ∀ b, P (.bo
     (obj : ∀ (ns : Names) (vs : Array Json), (∀ v ∈ vs.toList, P v) → P (.obj ns vs)) : ∀ j, P j
   | .null => null
   | .bool b => bool b
-  | .num n => num n
+  | .number n c x h => num ⟨n, c, x, h⟩
   | .str s => str s
   | .arr ⟨es⟩ => arr _ fun v hv => by
     have := List.sizeOf_lt_of_mem (as := es) hv
@@ -427,7 +430,7 @@ theorem canon?_equiv (j : Json) : ∀ {w : Json}, canon? j = some w → Value.Eq
   | null | bool | str => intro w h; rw [canon?] at h; cases h; exact .refl _
   | num n =>
     intro w h
-    rw [canon?] at h
+    rw [Json.canon?_num] at h
     split at h <;> cases h
     exact .refl _
   | arr es ih =>
@@ -462,10 +465,10 @@ theorem canon?_congr (a : Json) : ∀ {b : Json}, Value.Equiv a.value b.value �
   have scalar : ∀ {a b : Json}, scalarEqual a b = true → (∀ es, a ≠ .arr es) → (∀ ns vs, a ≠ .obj ns vs) →
       canon? a = canon? b := by
     intro a b h h1 h2
-    cases a with
+    cases a using Json.casesOn with
     | arr es => exact absurd rfl (h1 es)
     | obj ns vs => exact absurd rfl (h2 ns vs)
-    | _ => cases b <;> simp_all [scalarEqual]
+    | _ => cases b using Json.casesOn <;> simp_all [scalarEqual]
   induction a using Json.induction_mem with
   | null | bool | str | num =>
     intro b h
@@ -475,7 +478,7 @@ theorem canon?_congr (a : Json) : ∀ {b : Json}, Value.Equiv a.value b.value �
     intro b h
     have : ∃ bs, b = .arr bs := by
       rw [Json.value_arr] at h
-      cases b with
+      cases b using Json.casesOn with
       | arr bs => exact ⟨bs, rfl⟩
       | obj ns vs => rw [Json.value_obj] at h; cases h
       | _ => rw [Json.value] at h; cases h
@@ -500,7 +503,7 @@ theorem canon?_congr (a : Json) : ∀ {b : Json}, Value.Equiv a.value b.value �
     intro b h
     have : ∃ ns' vs', b = .obj ns' vs' := by
       rw [Json.value_obj] at h
-      cases b with
+      cases b using Json.casesOn with
       | obj ns vs => exact ⟨ns, vs, rfl⟩
       | arr bs => rw [Json.value_arr] at h; cases h
       | _ => rw [Json.value] at h; cases h
@@ -625,7 +628,7 @@ theorem canon?_isSome (j : Json) : canon? j ≠ none ↔
   induction j using Json.induction_mem with
   | null | bool | str => simp [canon?, Json.value, Value.content, Content.numbers]
   | num n =>
-    simp only [canon?, Json.value, Value.content, Content.numbers, List.mem_singleton, forall_eq,
+    simp only [Json.canon?_num, Json.value_num, Value.content, Content.numbers, List.mem_singleton, forall_eq,
       JsonNumber.decimal_inj, exists_eq_right, ← isShortest_iff]
     split <;> simp [*]
   | arr es ih =>
@@ -834,13 +837,13 @@ theorem canon?_text (j : Json) : ∀ {w : Json}, canon? j = some w → ∀ d,
     rw [Json.text, stringText_canonical]; exact .string _
   | num n =>
     intro w h d
-    rw [canon?] at h
+    rw [Json.canon?_num] at h
     split at h
     · next hs =>
       cases h
       obtain ⟨x, hx⟩ := isShortest_iff.1 hs
       have := (length_toDigits_le (n := n.coeff) (k := 17) (by decide)).2 (ofFloat?_digits hx)
-      rw [Json.text, show canonicalSpace.js = true from rfl, numberText_canonical n (by omega)]
+      rw [Json.text_num, show canonicalSpace.js = true from rfl, numberText_canonical n (by omega)]
       exact .number hx
     · cases h
   | arr es ih =>

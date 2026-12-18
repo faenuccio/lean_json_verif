@@ -249,7 +249,7 @@ theorem pushNumber_toList (out : String) (n : JsonNumber) (js : Bool := false) :
     (pushNumber out n js).toList = out.toList ++ numberText n js := by
   have e : (if n.neg then out.push '-' else out).toList = out.toList ++ signText n.neg := by
     unfold signText; split <;> simp
-  unfold pushNumber numberText
+  unfold pushNumber pushParts numberText
   simp only [isTiny_iff, decimalDigits_size]
   generalize (if n.neg then out.push '-' else out) = out' at e ⊢
   repeat' split

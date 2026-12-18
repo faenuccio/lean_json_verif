@@ -117,7 +117,7 @@ partial def showJson (todo : List (Part Json)) (out : String) : String :=
     match j with
     | .null => showJson todo (out ++ "z")
     | .bool b => showJson todo (out ++ if b then "t" else "f")
-    | .num x => showJson todo (out ++ s!"n{if x.neg then "-" else ""}{x.coeff}e{x.exp}")
+    | .number neg c x _ => showJson todo (out ++ s!"n{if neg then "-" else ""}{c}e{x}")
     | .str s => showJson todo (out ++ "s" ++ hex s)
     | .arr es => showJson (es.foldr (.node · :: ·) (.text "]" :: todo)) (out ++ "[")
     | .obj .. => showJson (j.members.foldr (fun (k, v) r => .text (" s" ++ hex k) :: .node v :: r) (.text "}" :: todo)) (out ++ "{")

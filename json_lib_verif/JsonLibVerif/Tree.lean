@@ -26,7 +26,7 @@ mutual
 @[expose] def Json.value : Json → Value
   | .null => .null
   | .bool b => .bool b
-  | .num n => .number n.decimal
+  | .number n c x h => .number (JsonNumber.mk n c x h).decimal
   | .str s => .string s.toList
   | .arr ⟨es⟩ => .array (Json.values es)
   | .obj names ⟨vs⟩ => .object ((names.keys.toList.map String.toList).zip (Json.values vs))
@@ -34,6 +34,9 @@ mutual
   | [] => []
   | v :: vs => v.value :: Json.values vs
 end
+
+@[simp] theorem Json.value_num (n : JsonNumber) : (Json.num n).value = .number n.decimal := by
+  cases n; rfl
 
 theorem Json.values_eq_map (vs : List Json) : values vs = vs.map value := by
   induction vs with

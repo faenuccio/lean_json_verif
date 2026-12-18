@@ -103,7 +103,7 @@ variable {sp : Space}
 mutual
 theorem Json.ascii_text (hs : sp.Ok) (d : Nat) : ∀ j : Json, Ascii (j.text sp true d)
   | .null | .bool true | .bool false => by rw [Json.text]; decide
-  | .num n => ascii_numberText n sp.js
+  | .number n c x h => ascii_numberText ⟨n, c, x, h⟩ sp.js
   | .str s => ascii_stringText s
   | .arr ⟨es⟩ => ascii_cons.2 ⟨by decide, Json.ascii_elementsText hs _ _ es⟩
   | .obj ns ⟨vs⟩ => ascii_cons.2 ⟨by decide, Json.ascii_membersText hs _ _ vs _⟩
