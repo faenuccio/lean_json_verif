@@ -754,6 +754,9 @@ of 64 bytes). Objects are those allocated for each record:
 
 The peak of memory is the same. Types with a derived reader are compiled faster: 1.22 → 0.99 s for 100 fields, 0.38 → 0.34 s for 20.
 
+Values of the wrong kind read as integers take 1.2 to 1.6 times as long as before, 10 to 15 ns more for each (a float or `null` as `Int64`,
+a negative number as `UInt64`): the new path is tried first, and then the function from before gives the error.
+
 Not done: the integers of 8 to 32 bits still go through a `JsonNumber`.
 
 ### T3. Typed objects with fewer allocations
@@ -765,13 +768,15 @@ Not done: the integers of 8 to 32 bits still go through a `JsonNumber`.
   of alternatives. Now they are constants there too, and the loop for an error gets them as arguments.
 * **Types with alternatives.** An object with one member needs no list of entries: `variantPlace` looks up its name. If the name is not there, the
   error is given at once. Other objects, and unknown strings, take the loop from before, without the check that the names are distinct.
+  That loop compares each name first with the one found for the member before, so an object that repeats one name, as `keepFirst` and
+  `keepLast` allow, takes one comparison for each repeat and not a search among all alternatives.
 * **`n.field`**, for readers written by hand, makes no object for each member that it passes.
 * **Arrays** begin with room for their elements, if the first one shows how many there are, but for 16 at most (`firstRoom_le`). An empty
   array is the one constant `#[]`.
 
-Equalities marked `csimp` say that results and errors are the same (`entries_fast`, `variant_fast`, `field_fast`). Code and proofs have about 280
-lines, of which about 170 are proofs. `lake test` has eleven more cases, among them errors in objects of a type with 32 and with 128 fields, and
-unknown alternatives among n.
+Equalities marked `csimp` say that results and errors are the same (`entries_fast`, `variant_fast`, `field_fast`). Code and proofs have about 340
+lines, of which about 220 are proofs. `lake test` has twelve more cases, among them errors in objects of a type with 32 and with 128 fields, and
+unknown alternatives among n, and the name of the last of n alternatives n times.
 
 Measured as for T2; "before" is with T2. The types with alternatives tried first have 40 of them, as a reader does that tries several types in turn;
 "100 fields" are 1,000 objects of a type with 100 optional fields:
@@ -803,7 +808,9 @@ Measured as for T2; "before" is with T2. The types with alternatives tried first
 
 Where an object has an error, it is gone over twice: once by the new loop, which stops at the error, and once by the loop from before, which
 finds the message. That is the loss for unknown and repeated names. It is about 0.6 µs for each such object of 100 fields; before T3, a type
-with alternatives took about 11 µs for each value, right or wrong.
+with alternatives took about 11 µs for each value, right or wrong. The loss grows slowly with the number of fields: up to 2 times as long, with an
+unknown name and `json_strict` 1.70 for 32 fields, 1.85 for 100 and 1.94 for 300, with a name twice and `keepAll` 1.42 to 1.64. An unknown
+name at the start of an object with all its fields: 1.23 to 1.28.
 
 The peak of memory: records with arrays of numbers 3.8 → 3.2 B/B, a recursive type 4.2 → 3.8, strings 4.8 → 4.3, records 2.85 → 2.75, arrays of two
 numbers 9.5 → 10.4, 3 million empty arrays 9.8 → 10.3.

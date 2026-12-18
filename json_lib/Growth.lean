@@ -33,6 +33,8 @@ structure Case where
   prepare : Nat → IO (Unit → Nat)
   /-- The size to begin with. -/
   size : Nat := 10000
+  /-- Whether a larger size may be taken if the time is short. -/
+  grows : Bool := true
 
 @[noinline] def delay {α : Type} (f : α → Nat) (x : α) : Unit → Nat := fun _ => f x
 
@@ -315,12 +317,14 @@ def errorsIn (α : Type) [FromJson α] (d : Option Doc) : Nat :=
     | .error _ => 0
   | none => 0
 
-/-- Many objects with an error in each, read as a type with 32 and as one with 128 fields. -/
+/-- Many objects with an error in each, read as a type with 32 and as one with 128 fields. The sizes are always these two, however fast
+the machine is. -/
 def perField (name object : String) (small large : Option Doc → Nat) (o : ReadOptions := {}) : Case where
   name := name
   size := 32
+  grows := false
   prepare n :=
-    let d := (Doc.parseString s!"[{",".intercalate (List.replicate 4000 object)}]" o).toOption
+    let d := (Doc.parseString s!"[{",".intercalate (List.replicate 40000 object)}]" o).toOption
     return if n ≤ 32 then delay small d else delay large d
 
 /-- The constructor found for the text. An error counts as 1. -/
@@ -458,6 +462,12 @@ def others : List Case :=
      match d with
      | some d => (d.root.variant #[] names).toOption.elim 0 (·.1)
      | none => 0,
+   { case "variant, the last of n names, n times" (fun n =>
+       ((Doc.parseString ("{" ++ list n (fun _ => s!"\"{n - 1}\":1") ++ "}") { repeatedNames := .keepLast }).toOption,
+        (Array.range n).map toString)) fun (d, names) =>
+       match d with
+       | some d => (d.root.variant #[] names).toOption.elim 0 (·.1)
+       | none => 0 with size := 1000 },
    constructorIn "{\"a\":1}",
    constructorIn "{\"a\":1,\"b\":1}",
    constructorIn "{\"1\":1,\"2\":1}",
@@ -530,7 +540,7 @@ def time (f : Unit → Nat) (sum : IO.Ref Nat) : IO Nat := do
 /-- The times for `n` and `4 * n`, where `n` is large enough to measure. -/
 partial def measure (c : Case) (n : Nat) (sum : IO.Ref Nat) : IO (Nat × Nat × Nat) := do
   let t ← time (← c.prepare n) sum
-  if t < 200 ∧ n < 16 * c.size then measure c (4 * n) sum
+  if c.grows ∧ t < 200 ∧ n < 16 * c.size then measure c (4 * n) sum
   else return (n, t, ← time (← c.prepare (4 * n)) sum)
 
 /-- Less than 2 ms for the larger input says nothing. -/

@@ -60,6 +60,13 @@ def placeNear (k : d.Node) (names : @& Array String) (lo hi : Nat) : Nat :=
   else names.size
 termination_by lo + (names.size - hi)
 
+/-- `place`, but first the name at `j - 1`, where the member before was found: an object that repeats a name costs one comparison for
+each repeat, not a search. -/
+def placeAgain (k : d.Node) (names : @& Array String) (j : Nat) : Nat :=
+  if h : 0 < j ∧ j ≤ names.size then
+    if k.is (names[j - 1]'(by omega)) then j - 1 else k.place names
+  else k.place names
+
 /-- No name is there twice. This takes time for the square of the number of names. It is not inlined, so that in a derived reader, where `names`
 is a constant of the program, the result is one too. A function that gets `names` as an argument must not call it. -/
 @[noinline] def distinctNames (names : Array String) : Bool := decide names.toList.Nodup
@@ -72,7 +79,7 @@ def entriesFrom (d : Doc) (names : @& Array String) (unknown : @& Option (String
     let size := sizeAt d.packed (p + 1)
     if _ : p < d.packed.size then
       let k := Internal.node d p
-      let i := if near then k.placeNear names j j else k.place names
+      let i := if near then k.placeNear names j j else k.placeAgain names j
       if h : i < s.size then
         match k.choose s[i] (Internal.node d (p + 1)) with
         | .ok v => entriesFrom d names unknown near (p + 1 + size) (left - 1 - size) (i + 1) (s.set i v h)
@@ -146,13 +153,61 @@ theorem placeNear_eq {k : d.Node} {names : Array String} (hd : names.toList.Nodu
   | case7 lo hi h1 h3 => exact (place_none (fun l hl' => h l hl' (by omega) (by omega)) _).symm
   | _ => grind
 
+theorem place_lt {k : d.Node} {names : Array String} (j : Nat) (hi : k.place names j < names.size) :
+    k.is names[k.place names j] ∧ ∀ l (h : l < names.size), j ≤ l → l < k.place names j → ¬ k.is names[l] := by
+  fun_induction place k names j with
+  | case1 j hj h' => exact ⟨h', fun l _ a b => by omega⟩
+  | case2 j hj h' ih =>
+    obtain ⟨h1, h2⟩ := ih hi
+    refine ⟨h1, fun l hl a b => ?_⟩
+    rcases Nat.eq_or_lt_of_le a with rfl | a
+    · exact h'
+    · exact h2 l hl a b
+  | case3 => omega
+
+theorem place_first {k : d.Node} {names : Array String} {i : Nat} (hi : i < names.size) (h : k.is names[i])
+    (h' : ∀ l (h : l < names.size), l < i → ¬ k.is names[l]) {j : Nat} (hj : j ≤ i) : k.place names j = i := by
+  fun_induction place k names j with
+  | case1 j hj' h'' =>
+    rcases Nat.eq_or_lt_of_le hj with rfl | hj
+    · rfl
+    · exact absurd h'' (h' j hj' hj)
+  | case2 j hj' h'' ih =>
+    rcases Nat.eq_or_lt_of_le hj with rfl | hj
+    · exact absurd h h''
+    · exact ih hj
+  | case3 => omega
+
+/-- What `placeAgain` needs: the name at `j - 1` is not there before. -/
+def FirstAt (names : Array String) (j : Nat) : Prop :=
+  ∀ (h : 0 < j ∧ j ≤ names.size) l (hl : l < j - 1), names[l] ≠ names[j - 1]
+
+theorem placeAgain_eq {k : d.Node} {names : Array String} {j : Nat} (hf : FirstAt names j) :
+    k.placeAgain names j = k.place names := by
+  unfold placeAgain
+  split
+  · next h =>
+    split
+    · next h' =>
+      refine (place_first (by omega) h' (fun l hl hl' e => hf h l hl' ?_) (Nat.zero_le _)).symm
+      exact is_unique e h'
+    · rfl
+  · rfl
+
+theorem firstAt_place {k : d.Node} {names : Array String} (hi : k.place names < names.size) :
+    FirstAt names (k.place names + 1) := by
+  intro h l hl e
+  obtain ⟨h1, h2⟩ := place_lt 0 hi
+  simp only [Nat.add_sub_cancel] at hl e
+  exact h2 l (by omega) (Nat.zero_le _) hl (e ▸ h1)
+
 theorem entries_slow {n : d.Node} {names : Array String} {unknown : Option (String → DecodeError.Kind)} {near : Bool}
     (hd : near → names.toList.Nodup) :
     n.entries names unknown = n.entriesSlow names unknown near (Array.replicate names.size 0) := by
   unfold entries entriesSlow foldMembers
   split
   · have key : ∀ (f : Array Nat → Nat → Except d.Error (Array Nat)) (near : Bool) (p left j : Nat) (s : Array Nat),
-        j ≤ names.size → s.size = names.size → (near → names.toList.Nodup) →
+        j ≤ names.size → FirstAt names j → s.size = names.size → (near → names.toList.Nodup) →
         (∀ s p, f s p = if h : (Internal.node d p).place names < s.size then
             match (Internal.node d p).choose s[(Internal.node d p).place names] (Internal.node d (p + 1)) with
             | .ok v => .ok (s.set ((Internal.node d p).place names) v h)
@@ -161,14 +216,14 @@ theorem entries_slow {n : d.Node} {names : Array String} {unknown : Option (Stri
             | some f => (Internal.node d p).fail (f (Internal.node d p).display)
             | none => .ok s) →
         foldMembersFrom d.packed f p left s = entriesFrom d names unknown near p left j s := by
-      intro f near p left j s hj hs ha hf
+      intro f near p left j s hj hj' hs ha hf
       induction hn : d.packed.size - p using Nat.strongRecOn generalizing p left j s with
       | ind n ih =>
-        have e : (if near then (Internal.node d p).placeNear names j j else (Internal.node d p).place names) =
+        have e : (if near then (Internal.node d p).placeNear names j j else (Internal.node d p).placeAgain names j) =
             (Internal.node d p).place names := by
           split
           · next h => exact placeNear_eq (ha h) j j (Nat.le_refl _) hj fun l _ a b => by omega
-          · rfl
+          · exact placeAgain_eq hj'
         rw [foldMembersFrom, entriesFrom.eq_def]
         simp only [e, hf]
         split
@@ -177,15 +232,15 @@ theorem entries_slow {n : d.Node} {names : Array String} {unknown : Option (Stri
             by_cases h : (Internal.node d p).place names < s.size
             · simp only [dite_eq_left h]
               cases (Internal.node d p).choose s[(Internal.node d p).place names] (Internal.node d (p + 1)) with
-              | ok v => exact ih _ (by omega) _ _ _ _ (by omega) (by simpa using hs) rfl
+              | ok v => exact ih _ (by omega) _ _ _ _ (by omega) (firstAt_place (by omega)) (by simpa using hs) rfl
               | error e => rfl
             · simp only [dite_eq_right h]
               cases unknown with
-              | none => exact ih _ (by omega) _ _ _ _ hj hs rfl
+              | none => exact ih _ (by omega) _ _ _ _ hj hj' hs rfl
               | some f => rfl
           · rfl
         · rfl
-    exact key _ _ _ _ _ _ (Nat.zero_le _) (by simp) hd fun _ _ => rfl
+    exact key _ _ _ _ _ _ (Nat.zero_le _) (fun h => by omega) (by simp) hd fun _ _ => rfl
   · rfl
 
 /-! ## Without an object for "no error"
@@ -198,7 +253,7 @@ def plainEntriesFrom (d : Doc) (names : @& Array String) (strict near : Bool) (p
     let size := sizeAt d.packed (p + 1)
     if _ : p < d.packed.size then
       let k := Internal.node d p
-      let i := if near then k.placeNear names j j else k.place names
+      let i := if near then k.placeNear names j j else k.placeAgain names j
       if h : i < s.size then
         match k.choose s[i] (Internal.node d (p + 1)) with
         | .ok v => plainEntriesFrom d names strict near (p + 1 + size) (left - 1 - size) (i + 1) (s.set i v h)
@@ -234,7 +289,7 @@ theorem plainEntriesFrom_eq {names : Array String} {unknown : Option (String →
     split
     · split
       · next hp =>
-        generalize (if near = true then (Internal.node d p).placeNear names j j else (Internal.node d p).place names) = i
+        generalize (if near = true then (Internal.node d p).placeNear names j j else (Internal.node d p).placeAgain names j) = i
         split
         · cases (Internal.node d p).choose s[i] (Internal.node d (p + 1)) with
           | ok v => exact ih _ (by omega) rfl
