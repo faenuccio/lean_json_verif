@@ -140,12 +140,14 @@ function useDigest(trees) {
     const bytes = Buffer.from(text, "utf8");
     return bytes.length > 0 ? BigInt(bytes.length + bytes[bytes.length - 1]) : 0n;
   };
-  const waiting = [...trees];
+  const waiting = trees.slice();
   while (waiting.length > 0) {
     const value = waiting.pop();
     values++;
     if (typeof value === "string") strings += touch(value);
-    else if (Array.isArray(value)) waiting.push(...value);
+    else if (Array.isArray(value)) {
+      for (const element of value) waiting.push(element); // a spread of many arguments fails
+    }
     else if (value !== null && typeof value === "object") {
       for (const [name, member] of Object.entries(value)) {
         names += touch(name);
@@ -159,15 +161,18 @@ function useDigest(trees) {
 const parse = (bytes) => JSON.parse(bytes.toString("utf8"));
 const write = (value, indented) => Buffer.from(indented ? JSON.stringify(value, null, 2) : JSON.stringify(value), "utf8");
 
-/** The container and the key of the place that a JSON Pointer names. */
+/** The container and the key of the place that a JSON Pointer names, which must be there: `update` replaces a value, and
+ * adds none. */
 function find(tree, pointer) {
   const path = pointer.split("/").slice(1);
   const last = path.pop();
   for (const key of path) {
-    tree = Array.isArray(tree) ? tree[Number(key)] : tree[key];
+    tree = Object.hasOwn(tree, key) ? tree[Array.isArray(tree) ? Number(key) : key] : undefined;
     if (typeof tree !== "object" || tree === null) throw new Error("no such place");
   }
-  return [tree, Array.isArray(tree) ? Number(last) : last];
+  const key = Array.isArray(tree) ? Number(last) : last;
+  if (!Object.hasOwn(tree, key)) throw new Error("no such place");
+  return [tree, key];
 }
 
 /** A task that makes a value from each document. */
@@ -308,8 +313,9 @@ function time(task, calls) {
 }
 
 /** Calls before the samples, until the time of a call stops falling: at least 1 second, at most 5, in windows of at
- * least 100 ms; the compiler of V8 works meanwhile. Not when a call takes more than 2 seconds, nor with a fixed batch,
- * whose number of calls must not depend on the time (see `counters.py`). */
+ * least 100 ms; the compiler of V8 works meanwhile. The time of a call at the end. Not when a call takes more than 2
+ * seconds; nor with a fixed batch, whose number of calls must not depend on the time (see `counters.py`); nor when the
+ * suite sets BENCH_WARM_UP=0, as it does for the adversarial inputs, whose processes have a short limit of time. */
 const WARM_LEAST = 1e9;
 const WARM_MOST = 5e9;
 const WINDOW = 1e8;
@@ -326,7 +332,7 @@ function warmUp(task, first) {
     if (spent >= WARM_LEAST && each > best * 0.98) break;
     best = Math.min(best, each);
   }
-  return spent;
+  return each;
 }
 
 function measure(name, task, samples, least, fixed, wantDigest, target, count) {
@@ -344,10 +350,12 @@ function measure(name, task, samples, least, fixed, wantDigest, target, count) {
   const first = elapsed(start);
   const peak = memory("VmHWM:");
   if (!fixed) samples = first > 10e9 ? 0 : first > 2e9 ? Math.min(samples, 3) : samples;
-  if (samples > 0 && !fixed && first <= 2e9) warmUp(task, first);
-  if (samples > 0 && least > 0 && first < least) {
+  // After a warm-up, the batch is set from the time of a warm call, not from the cold first one.
+  const warm = samples > 0 && !fixed && first <= 2e9 && process.env.BENCH_WARM_UP !== "0";
+  const estimate = warm ? warmUp(task, first) : first;
+  if (samples > 0 && least > 0 && estimate < least) {
     // The first call is slow, so the size of a batch is set from later ones.
-    let each = first;
+    let each = estimate;
     for (let i = 0; i < 6; i++) {
       report.batch = Math.floor(least / Math.max(each, 1)) + 1;
       const total = time(task, report.batch);
