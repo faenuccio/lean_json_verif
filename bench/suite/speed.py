@@ -32,6 +32,14 @@ BENCH = Path(__file__).resolve().parent.parent
 OTHERS = [("lean-core", "Lean core", "#ec4647", "s"), ("serde", "serde_json", "#00b894", "^"),
           ("yyjson", "yyjson", "#f2a600", "D"), ("simdjson", "simdjson", "#8a3aa0", "v")]  # fmt: skip
 OURS, INK, QUIET, GRID, EDGE, SURFACE = "#257de0", "#1c1c1c", "#5c5c5c", "#e4e4e2", "#b5b5b2", "#ffffff"
+FADED = 0.6  # how far the colours of the others are mixed with the background, so that ours stands out
+
+
+def faded(color):
+    """The colour mixed with the background (not drawn transparent, so that the animation keeps one palette)."""
+    mix = [round(int(color[i : i + 2], 16) * (1 - FADED) + int(SURFACE[i : i + 2], 16) * FADED) for i in (1, 3, 5)]
+    return "#" + "".join(f"{c:02x}" for c in mix)
+
 TASKS = {"read": "Reading", "write": "Writing"}
 GROUPS = {
     "strings and spacing": "strings_plain strings_non_ascii strings_unicode_escapes strings_escapes texts_lines texts_french texts_short whitespace",
@@ -163,9 +171,8 @@ def draw(speeds, steps, groups):
             for name, label, color, marker in reversed(OTHERS):
                 values = [speeds(point, task + suffix, name) for point, _ in tests]
                 below(values)
-                line(values, label=label, color=color, marker=marker, markersize=6.5, linewidth=1.4, zorder=3)
+                line(values, label=label, color=faded(color), marker=marker, markersize=5.5, linewidth=1.2, zorder=3)
             mine = [[speeds.ours(point, task + suffix, step) for point, _ in tests] for step in steps]
-            axes.plot(places, held(mine[0]), color=OURS, linewidth=1.2, linestyle=(0, (2, 2)), alpha=0.55, zorder=4, label="ours, at the start")
             moving.append((line(mine[-1], label="ours", color=OURS, marker="o", markersize=9, linewidth=3, zorder=5), below(mine[-1]), mine))
         axes.set_title(title, loc="left", color=INK, fontweight="bold", fontsize=12)
         axes.set_ylabel("relative speed", color=QUIET)
@@ -182,8 +189,8 @@ def draw(speeds, steps, groups):
         middle = (tests[0][1] + tests[-1][1]) / 2
         both[0].text(middle, 1.09, name, transform=both[0].get_xaxis_transform(), ha="center", color=QUIET, fontsize=10.5)
     handles = {label: handle for handle, label in zip(*both[0].get_legend_handles_labels())}
-    names = ["ours", "ours, at the start"] + [label for _, label, _, _ in OTHERS]
-    figure.legend([handles[name] for name in names], names, loc="upper right", ncol=6, frameon=False, bbox_to_anchor=(0.985, 0.955), fontsize=10.5)
+    names = ["ours"] + [label for _, label, _, _ in OTHERS]
+    figure.legend([handles[name] for name in names], names, loc="upper right", ncol=5, frameon=False, bbox_to_anchor=(0.985, 0.955), fontsize=10.5)
     figure.text(0.055, 0.965, "Speed in each test, higher is faster", fontsize=16, fontweight="bold", color=INK)
     stage = figure.text(0.055, 0.933, f"Ours, after: {steps[-1]['title']}", color=OURS, fontsize=12, fontweight="bold")
     figure.text(0.055, 0.012, note(speeds.environments), color=QUIET, fontsize=9)
