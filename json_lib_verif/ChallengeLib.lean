@@ -233,6 +233,24 @@ theorem JsonLib.Guarantee.node_find {d : Doc} {n : d.Node} (path : Array PathSeg
       | .ok none, _ => .ok none
       | .error e, _ => .error e := sorry
 
+/-- **A name or an index looked up in a document gives what it gives in the tree** of the node (`Doc.Node.toJson`): a value whose
+tree means the same (`==`), or none. The document gives an error where the tree has none, for a name in what is no object or a
+number in what is no array. With `node_find` it follows for a path, step by step. So a value can be looked up without the tree
+being built. The trees are compared with `==`, which says that they mean the same JSON value (numbers by value, members in any
+order), not with `=`. -/
+theorem JsonLib.Guarantee.node_child_tree {d : Doc} {n : d.Node} {c : Content} {j : Json} (h : n.Says c)
+    (hj : n.toJson = .ok j) (k : String) (i : Nat) :
+    (match n.get? k, j.get? k with
+      | .ok (some m), some j' => ∃ t, m.toJson = .ok t ∧ (t == j') = true
+      | .ok none, none => True
+      | .error _, none => True
+      | _, _ => False) ∧
+    (match n.at? i, j.at? i with
+      | .ok (some m), some j' => ∃ t, m.toJson = .ok t ∧ (t == j') = true
+      | .ok none, none => True
+      | .error _, none => True
+      | _, _ => False) := sorry
+
 /-- Every node that is reached from the root (`Doc.Contains`) is a value or a name, and it has its place in the text: `start`
 is the number of bytes before it, `source` is its own text, and `position` is the line and column (`Doc.Node.Stands`). Its
 own text is a JSON text that says what the node says, or a string of the grammar, without whitespace around it. -/

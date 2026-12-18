@@ -186,6 +186,8 @@ Stage C of [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md): small
   design). A check in CI that the public names do not change unnoticed, and that each has a docstring.
 * The gaps under "Known issues".
 * JSON Pointer (RFC 6901); `find?` with a path of names and indices is there.
+* A cache of names for the members of a document (`foldMembers`, `members?`), as trees have: a walk through all values of a
+  document decodes every name again, and takes 1.15 to 1.35 times as long as through a tree (V1 in `docs/proposals/performance.md`).
 * Elements of an array larger than memory (§13.2 of the design), after the precise benchmarks.
 
 * The names of `Doc.Node.members?` are still checked for UTF-8 a second time: the `csimp` of S8 (`str?_checked`) does not reach

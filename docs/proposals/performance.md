@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3 and S8, and T5 was measured; their
+Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8 and V1, and T5 was measured; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -29,6 +29,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Strings of a document are checked for UTF-8 once (S8): typed reading in 0.92 to 0.98 of the time, strings that are not ASCII 0.52 to
   0.64. Typed data read straight from the text (T5) was measured without proof: 0.74 to 0.87 of the time, but its proof is estimated
   at 3000 to 5000 lines; postponed.
+  Values are looked up in a document, without a tree, 2 to 21 times as fast as through a tree, with a proof that the results agree (V1).
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -1529,6 +1530,69 @@ visitor from the text; nothing of their code is taken.
 **Decision:** (d) first, as S8. After S8 the quick version still takes about 0.76 of the time on `records` (6.5 against 8.5 ms), so (a) would still gain 8 to 24 %. Decided on 2026-12-18: not now. Its proof is estimated at 3000 to 5000 lines, texts with an error
 would be rejected 1.7 to 2.9 times as slowly unless the fallback is improved, and the stage of the interface (D2) may change how typed
 data is read. It is taken up again after that stage, if the gap is still 10 % or more.
+
+### V1. Values looked up in the document
+
+`Doc` was already one array of bytes and an index, with a proof that the index describes the text. Most of what is needed to read
+values from it without a tree was there: `get?`, `at?`, `find?`, the folds and `for` loops, the readers of strings and numbers, and
+`toJson` for a part. This step adds what was missing:
+
+* *Proofs that a document gives what the tree gives* (`JsonLibVerif/Navigate.lean`, guarantee `node_child_tree`). For a node with a
+  tree, `get?`, `at?` and `find?` lead to a node whose tree is `==` to what `Json.get?`, `Json.at?` and `Json.find?` give, or to none
+  where the tree has none; the document gives an error in place of none for a name in what is no object or a number in what is no
+  array. Repeated names are chosen as the options say, on both sides. The same for the elements of an array, `size`, and `str?`,
+  `num?`, `bool?` and `isNull`, which give exactly what stands in the tree. `==` (the same JSON value), not `=`: the proofs go through
+  the meaning of the text, and `=` would need one more step, from the same meaning and the same order of members to equal trees.
+* *Paths written as they are*: `d.root.find? #["statuses", 0, "user"]`, by a coercion from `String` and numerals for `PathSegment`.
+* *`size`*: the number of elements, or of members as they are written.
+* *`get?` as it is compiled* (`get?_fast`, `csimp`): the loop of `slotOf`, without an object for each member; on an error the old
+  loop runs.
+
+Parse and look up a few values deep in a file, against the same through `Json.parseBytes` and `Json.find?`, best of 15 runs, one fast
+core, µs, with `get?_fast`. Without it the figures are the same within 3 %, except the deep text (91) and the object of 200,000
+names (4120 / 3765): `get?_fast` gains little, as the time is mostly that of `Doc.parse`.
+
+| | document | tree | gain |
+|---|--:|--:|--:|
+| twitter, 3 values | 348 | 1200 | 3.4 |
+| citm_catalog, 2 | 714 | 1589 | 2.2 |
+| canada, 2 | 1364 | 5645 | 4.1 |
+| github_events, 2 | 28 | 127 | 4.5 |
+| size_10MB, 2 | 12271 | 40120 | 3.3 |
+| missing names in twitter, citm_catalog, size_10MB, records | | | 2.2 to 3.5 |
+| 1,500 levels of objects and arrays, the value at the bottom | 74 | 147 | 2.0 |
+| one object of 200,000 names, the last one / a missing one | 4032 / 3595 | 75941 / 76949 | 19 / 21 |
+| 1,000,000 numbers, the last one (`at?` passes all) | 7354 | 16969 | 2.3 |
+| 100,000 small objects, a string in the last | 3671 | 12283 | 3.3 |
+| 100,000 members all named "a" / 1,000 names 100 times each | 2106 / 2060 | 4402 / 11385 | 2.1 / 5.5 |
+| records, orders and events made with another seed | | | 3.3 to 4.3 |
+
+The paths: twitter `statuses/99/user/screen_name`, `search_metadata/max_id_str`, `statuses/50/retweet_count`; citm_catalog
+`venueNames/PLEYEL_PLEYEL`, `performances/200/seatCategories/0/areas/0/areaId`; canada `features/0/geometry/coordinates/479/0/1`,
+`type`; github_events `25/actor/login`, `29/repo/name`; size_10MB `50000/name`, `97000/score`; missing: `statuses/99/user/nope` and
+`nope`, `venueNames/NOPE`, `50000/nope` and `97000/tags/9`. The texts outside the benchmark data: `{"a":[` 1,500 times, then
+`{"x":"bottom"}` (path `a/0/…/x`); one object with the names `k000000` to `k199999`; an array of the numbers `i % 1000` for `i` below
+1,000,000; 100,000 objects `{"i":i,"s":"vi"}`; one object of 100,000 members `"a":i`, and one of 100,000 members `"n(i % 1000)":i`;
+`records`, `orders` and `events` of `bench/suite/generate.py` with `random.Random("doc-nav seed 2")`, records of 10 MB without copies.
+The lookup reads the strings with `str?` and the numbers with `float?`; the tree side matches `.str` and `.num`.
+
+Peak of memory above that of the start, kB (steps of 2 MB): size_10MB 12,292 against 45,068, canada 2,048 against 14,336, the object of
+200,000 names 4,100 against 30,732, the 1,000,000 numbers 8,196 against 30,728; files below 2 MB stay at 2,048 in both.
+
+Against the reference run of 2026-12-17 (other pointers, another harness, in which our document took about twice as long as here):
+simdjson On-Demand looks up in twitter, citm_catalog and size_10MB in 74, 186 and 1655 µs, yyjson in 167, 456 and 7823. The document
+is still 4 to 7 times slower than simdjson and 1.6 to 2 times slower than yyjson.
+
+**Worse:**
+* *A walk through all values*, adding up numbers and the lengths of strings and names, takes 1.15 to 1.35 times as long through the
+  document as through the tree (size_10MB 58.8 against 45.4 ms, citm_catalog 2.43 against 1.82 ms), as fast on canada, github_events
+  and deep texts, and less only where the tree is slow to build (the object of 200,000 names: 14 against 77 ms). With 100,000 members
+  of one name the document takes 1.5 times as long, as it goes through all of them and the tree keeps one. The cause is measured: every name is decoded again,
+  while the tree shares names through its cache. Without decoding names the walk of size_10MB takes 42 ms. A cache of names in
+  member iteration would close the gap; it is left for later (TODO.md).
+* *`at? i`* passes over the `i` elements before, about 2.5 ns each; a tree takes the element at once.
+* `str?` copies the string, twice (into a byte array, then into the `String`): a `String` owns its bytes, so it cannot point into the
+  document without C.
 
 ## The ideas
 

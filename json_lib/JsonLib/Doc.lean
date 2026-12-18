@@ -539,6 +539,14 @@ def get? (n : d.Node) (name : String) : Except d.Error (Option d.Node) := do
   let p ← n.foldMembers (fun old k v => if k.is name then choose old k v else .ok old) 0
   return if p = 0 then none else some (Internal.node d p)
 
+/-- The number of elements of an array, or of members of an object as they are written, those with repeated names included;
+0 for other values. The time is proportional to this number. -/
+def size (n : d.Node) : Nat :=
+  let r := if n.code = kArray then n.foldElems (fun k _ => .ok (k + 1)) 0 else n.foldMembers (fun k _ _ => .ok (k + 1)) 0
+  match r with
+  | .ok k => k
+  | .error _ => 0
+
 /-! The same without an object for each member, for `Doc.Node.field`. -/
 
 /-- The loop of `get?`, with 1 for an error. An entry 1 is the first one in an array or the first name, so it is no value of a member. -/
@@ -591,8 +599,23 @@ theorem slotOf_eq {n : d.Node} {name : String} (h : n.slotOf name ≠ 1) :
     · exact absurd rfl h
   · exact absurd rfl h
 
+@[noinline] def getSlow? (n : d.Node) (name : String) : Except d.Error (Option d.Node) := n.get? name
+
+/-- `get?`, as it is compiled: the loop of `slotOf`, without an object for each member. -/
+@[inline] def getFast? (n : d.Node) (name : String) : Except d.Error (Option d.Node) :=
+  let p := n.slotOf name
+  if p = 1 then n.getSlow? name else .ok (if p = 0 then none else some (Internal.node d p))
+
+@[csimp] theorem get?_fast : @get? = @getFast? := by
+  funext d n name
+  unfold getFast? getSlow?
+  by_cases h : n.slotOf name = 1
+  · simp only [h, ite_true]
+  · simp only [h, ite_false]; exact slotOf_eq h
+
 /-- What is at the end of the path; `none` if a name or index on the way does not exist. It is an error if a name is looked
-up in something that is no object, or an index in something that is no array. -/
+up in something that is no object, or an index in something that is no array. Names and indices can be written as they are:
+`d.root.find? #["statuses", 0, "user"]`. -/
 def find? (n : d.Node) (path : Array PathSegment) : Except d.Error (Option d.Node) :=
   path.foldlM (init := some n) fun
     | none, _ => .ok none

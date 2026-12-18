@@ -14,6 +14,7 @@ public import JsonLibVerif.CanonicalError
 public import JsonLibVerif.Forced
 public import JsonLibVerif.Lines
 public import JsonLibVerif.ExampleTypes
+public import JsonLibVerif.Navigate
 
 public section
 
@@ -176,6 +177,23 @@ theorem node_find {d : Doc} {n : d.Node} (path : Array PathSegment) (s : PathSeg
   refine ⟨rfl, ?_⟩
   rw [Doc.Node.find?_push]
   rcases n.find? path with e | _ | m <;> cases s <;> rfl
+
+theorem node_child_tree {d : Doc} {n : d.Node} {c : Content} {j : Json} (h : n.Says c)
+    (hj : n.toJson = .ok j) (k : String) (i : Nat) :
+    (match n.get? k, j.get? k with
+      | .ok (some m), some j' => ∃ t, m.toJson = .ok t ∧ (t == j') = true
+      | .ok none, none => True
+      | .error _, none => True
+      | _, _ => False) ∧
+    (match n.at? i, j.at? i with
+      | .ok (some m), some j' => ∃ t, m.toJson = .ok t ∧ (t == j') = true
+      | .ok none, none => True
+      | .error _, none => True
+      | _, _ => False) := by
+  have h1 := h.get?_toJson hj k
+  have h2 := h.at?_toJson hj i
+  unfold Doc.Node.SameResult at h1 h2
+  exact ⟨h1, h2⟩
 
 theorem node_place {d : Doc} {k : Nat} {n : d.Node} (h : d.Contains k n) :
     ∃ A x B, n.Stands A x B ∧ ((∃ c, n.Says c ∧ JsonText x c ∧ (∀ a ∈ x.head?, ¬ IsWs a) ∧ ∀ a ∈ x.getLast?, ¬ IsWs a) ∨
