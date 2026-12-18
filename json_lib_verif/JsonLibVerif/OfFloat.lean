@@ -7,7 +7,8 @@ exact value. `ofFloat?_digits`: at most 17 digits are needed.
 
 The numbers that are rounded to a float form an interval around its value (`RoundsTo.between`). So if one of `n` digits
 is in it, one of the two neighbours of the value is (`neighbours`); and with 17 digits the nearer one always is
-(`roundsTo_close`).
+(`roundsTo_close`). This is the search. For the usual floats `shortestWord` decides with words which multiples of a power of ten are in
+the interval (`multiple_iff`), and takes the shortest (`shortest_multiple`, `shortest_nearest`).
 -/
 module
 
@@ -689,9 +690,9 @@ theorem leading_spec {m : Nat} {e : Int} (h : Canonical m e) : Leads (leading m 
 
 /-! ## The candidates -/
 
-/-- A number near enough to a float is rounded to it. -/
-theorem roundsTo_close {m : Nat} {e : Int} (h : Canonical m e) {y : Rat} (hy : 2 * 10 ^ 16 * (y - m).abs ≤ m) :
-    RoundsTo (y * 2 ^ e) (m * 2 ^ e) := by
+/-- A number less than half a place away from a float is rounded to it; below a power of two, less than a quarter. -/
+theorem roundsTo_inside {m : Nat} {e : Int} (h : Canonical m e) {y : Rat} (y1 : 2 * (y - m) < 1) (y2 : 2 * (m - y) < 1)
+    (y3 : m = 2 ^ 52 → 4 * (m - y) < 1) : RoundsTo (y * 2 ^ e) (m * 2 ^ e) := by
   have hc := h
   obtain ⟨h0, h1, h2, h3, h4⟩ := h
   have hm : (m : Rat) ≤ 2 ^ 53 - 1 := by
@@ -702,11 +703,8 @@ theorem roundsTo_close {m : Nat} {e : Int} (h : Canonical m e) {y : Rat} (hy : 2
   have hm1 : (1 : Rat) ≤ m := natCast_le (a := 1).2 h0
   have e53 : (2 : Rat) ^ 53 = 9007199254740992 := by decide +kernel
   have e52 : (2 : Rat) ^ 52 = 4503599627370496 := by decide +kernel
-  have e16 : (10 : Rat) ^ 16 = 10000000000000000 := by decide +kernel
   have hx := finite_lt h1 h4
-  have hpos : (0 : Rat) < y * 2 ^ e := by
-    refine Rat.mul_pos ?_ (two_zpow_pos e)
-    simp only [Rat.abs] at hy; grind
+  have hpos : (0 : Rat) < y * 2 ^ e := Rat.mul_pos (by grind) (two_zpow_pos e)
   have hO : (0 : Rat) < binary64Overflow := by decide +kernel
   suffices h : ∃ M E, Rounded (y * 2 ^ e) M E ∧ (M : Rat) * 2 ^ E = m * 2 ^ e by
     obtain ⟨M, E, hR, hv⟩ := h
@@ -718,7 +716,7 @@ theorem roundsTo_close {m : Nat} {e : Int} (h : Canonical m e) {y : Rat} (hy : 2
     rw [hv] at h5
     exact ⟨⟨by grind, h6⟩, h5⟩
   by_cases hs : 2 ^ 52 ≤ y ∨ e = -1074
-  · refine ⟨m, e, ⟨y, rfl, ?_, ?_, hs, h3, ?_, ?_, ?_⟩, rfl⟩ <;> simp only [Rat.abs] at hy <;> grind
+  · refine ⟨m, e, ⟨y, rfl, ?_, ?_, hs, h3, ?_, ?_, ?_⟩, rfl⟩ <;> grind
   · -- below a power of two the floats are twice as close
     have hy1 : y < 2 ^ 52 := by grind
     have he : e ≠ -1074 := fun h => hs (.inr h)
@@ -729,8 +727,9 @@ theorem roundsTo_close {m : Nat} {e : Int} (h : Canonical m e) {y : Rat} (hy : 2
       have : (m : Rat) < (2 ^ 52 + 1 : Nat) := by
         rw [Rat.natCast_add, natCast_two_pow]
         have e1 : ((1 : Nat) : Rat) = 1 := rfl
-        simp only [Rat.abs] at hy; grind
+        grind
       exact natCast_lt.1 this
+    have y3 := y3 hm4
     have h2e : (2 : Rat) ^ e = 2 * 2 ^ (e - 1) := by
       have := two_zpow_add_nat (e - 1) 1
       rw [show e - 1 + ((1 : Nat) : Int) = e by omega] at this
@@ -738,9 +737,21 @@ theorem roundsTo_close {m : Nat} {e : Int} (h : Canonical m e) {y : Rat} (hy : 2
     have hmr : (m : Rat) = 2 ^ 52 := by rw [hm4, natCast_two_pow]
     have e53' : ((2 ^ 53 : Nat) : Rat) = 2 ^ 53 := natCast_two_pow 53
     refine ⟨2 ^ 53, e - 1, ⟨2 * y, by rw [h2e]; grind, ?_, ?_, .inl ?_, by omega, ?_, ?_, ?_⟩, by rw [h2e, hmr, e53']; grind⟩
-    all_goals simp only [Rat.abs] at hy
     all_goals try rw [e53']
     all_goals grind
+
+/-- A number near enough to a float is rounded to it. -/
+theorem roundsTo_close {m : Nat} {e : Int} (h : Canonical m e) {y : Rat} (hy : 2 * 10 ^ 16 * (y - m).abs ≤ m) :
+    RoundsTo (y * 2 ^ e) (m * 2 ^ e) := by
+  have hm := natCast_lt.2 h.2.1
+  have e53 : ((2 ^ 53 : Nat) : Rat) = 9007199254740992 := by decide +kernel
+  have e16 : (10 : Rat) ^ 16 = 10000000000000000 := by decide +kernel
+  rw [e53] at hm
+  rw [e16] at hy
+  simp only [Rat.abs] at hy
+  refine roundsTo_inside h (by grind) (by grind) fun h52 => ?_
+  have e52 : (m : Rat) = 4503599627370496 := by rw [h52]; decide +kernel
+  grind
 
 /-! ## No float halfway between 9 and 10 -/
 
@@ -752,6 +763,41 @@ theorem RoundsTo.close_below {m : Nat} {e : Int} (h : Canonical m e) {q : Rat} (
   have e1 : (((m : Int) - 1 : Int) : Rat) * 2 ^ e = m * 2 ^ e - 2 ^ e := by push_cast; grind
   rw [e1] at hn
   have := two_zpow_pos e
+  simp only [Rat.abs] at hn
+  grind
+
+/-- A number rounded to a float is at most half a place above it. -/
+theorem RoundsTo.close_above {m : Nat} {e : Int} (h : Canonical m e) (he : e < 971) {q : Rat} (hq : RoundsTo q (m * 2 ^ e)) :
+    2 * (q - m * 2 ^ e) ≤ 2 ^ e := by
+  obtain ⟨h0, h1, _, h3, _⟩ := h
+  have hn := hq.2.1.2 ((m + 1 : Nat) * 2 ^ e) (by
+    by_cases hm : m + 1 < 2 ^ 53
+    · exact ⟨(m + 1 : Nat), e, by rw [Rat.intCast_natCast], by omega, h3, by omega⟩
+    · refine ⟨(2 ^ 52 : Nat), e + (1 : Nat), ?_, by decide, by omega, by omega⟩
+      rw [show m + 1 = 2 ^ 52 * 2 by omega, two_zpow_add_nat, Rat.intCast_natCast, Rat.natCast_mul]
+      have e2 : ((2 : Nat) : Rat) = 2 := rfl
+      rw [e2]; grind)
+  rw [Rat.natCast_add] at hn
+  have e1 : ((1 : Nat) : Rat) = 1 := rfl
+  have := two_zpow_pos e
+  simp only [Rat.abs] at hn
+  grind
+
+/-- A number rounded to a power of two is at most a quarter of a place below it: there the floats are twice as close. -/
+theorem RoundsTo.close_below_power {e : Int} (h1 : -1074 < e) (h2 : e ≤ 971) {q : Rat}
+    (hq : RoundsTo q ((2 ^ 52 : Nat) * 2 ^ e)) : 4 * ((2 ^ 52 : Nat) * 2 ^ e - q) ≤ 2 ^ e := by
+  have hn := hq.2.1.2 ((2 ^ 53 - 1 : Nat) * 2 ^ (e - 1)) ⟨(2 ^ 53 - 1 : Nat), e - 1, by rw [Rat.intCast_natCast], by decide,
+    by omega, by omega⟩
+  have h2e : (2 : Rat) ^ e = 2 * 2 ^ (e - 1) := by
+    have := two_zpow_add_nat (e - 1) 1
+    rw [show e - 1 + ((1 : Nat) : Int) = e by omega] at this
+    rw [this]; grind
+  have e1 : ((2 ^ 53 - 1 : Nat) : Rat) = 9007199254740991 := by decide +kernel
+  have e2 : ((2 ^ 52 : Nat) : Rat) = 4503599627370496 := by decide +kernel
+  have := two_zpow_pos (e - 1)
+  rw [e1] at hn
+  rw [e2] at hn ⊢
+  rw [h2e] at hn ⊢
   simp only [Rat.abs] at hn
   grind
 
@@ -1125,6 +1171,705 @@ theorem ofDigits?_17 {x : Float} {neg : Bool} {m : Nat} {e : Int} (hm : Canonica
   · refine close (Nat.succ_pos c) c2 ?_ (by grind)
     rw [e1]; simp only [Rat.abs]; grind
 
+/-! ## The usual floats, with words: the numbers -/
+
+/-- For every exponent of `shortestWord`: the bounds of `j`, and `10^(j-1) < 2^w ≤ 10^j`. -/
+theorem decimals_bounds : ∀ i : Fin 89, let w := i.val + 1; let j := w * 78913 / 2 ^ 18 + 1
+    j ≤ w ∧ j ≤ 27 ∧ w - j < 63 ∧ 2 ^ w ≤ 10 ^ j ∧ 10 ^ (j - 1) < 2 ^ w := by decide +kernel
+
+theorem packDecimal_spec {c f : UInt64} (hc : c.toNat < 2 ^ 59) (hf : f.toNat < 32) :
+    (packDecimal c f >>> 5).toNat = c.toNat ∧ (packDecimal c f &&& 31).toNat = f.toNat := by
+  have e : (packDecimal c f).toNat = c.toNat * 2 ^ 5 + f.toNat := by
+    unfold packDecimal
+    rw [UInt64.toNat_or, UInt64.toNat_shiftLeft, show (5 : UInt64).toNat % 64 = 5 from rfl, Nat.mod_eq_of_lt
+      (by rw [Nat.shiftLeft_eq]; omega), ← Nat.shiftLeft_add_eq_or_of_lt (show f.toNat < 2 ^ 5 from hf), Nat.shiftLeft_eq]
+  rw [shiftRight_toNat (by decide), UInt64.toNat_and, e]
+  exact ⟨by have : (5 : UInt64).toNat = 5 := rfl
+            rw [this]; omega,
+    (Nat.and_two_pow_sub_one_eq_mod _ 5).trans (by omega)⟩
+
+/-- One step of `stripZeros`. -/
+theorem stripStep {n p : UInt64} (hp : p.toNat = 10 ^ n.toNat) (c f : UInt64) :
+    ∃ k, c.toNat = (if n ≤ f && c % p = 0 then c / p else c).toNat * 10 ^ k ∧
+      f.toNat = (if n ≤ f && c % p = 0 then f - n else f).toNat + k := by
+  by_cases h : (n ≤ f && c % p = 0 : Bool) = true
+  · rw [ite_eq_left h, ite_eq_left h]
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    have h1 := UInt64.le_iff_toNat_le.1 h.1
+    have h2 := congrArg UInt64.toNat h.2
+    rw [UInt64.toNat_mod, UInt64.toNat_zero] at h2
+    refine ⟨n.toNat, ?_, ?_⟩
+    · rw [UInt64.toNat_div, ← hp, Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero h2)]
+    · rw [UInt64.toNat_sub_of_le _ _ h.1]; omega
+  · rw [ite_eq_right h, ite_eq_right h]
+    exact ⟨0, by simp, rfl⟩
+
+theorem stripZeros_spec {c f : UInt64} (hc : c.toNat < 2 ^ 59) (hf : f.toNat < 32) : ∃ k,
+    c.toNat = (stripZeros c f >>> 5).toNat * 10 ^ k ∧ f.toNat = (stripZeros c f &&& 31).toNat + k := by
+  unfold stripZeros
+  split
+  · obtain ⟨h1, h2⟩ := packDecimal_spec hc hf
+    exact ⟨0, by rw [h1]; simp, by rw [h2]; rfl⟩
+  · simp only
+    obtain ⟨k1, a1, b1⟩ := stripStep (n := 8) (p := 100000000) rfl c f
+    generalize (if (8 ≤ f && c % 100000000 = 0 : Bool) then c / 100000000 else c) = c1,
+      (if (8 ≤ f && c % 100000000 = 0 : Bool) then f - 8 else f) = f1 at *
+    obtain ⟨k2, a2, b2⟩ := stripStep (n := 4) (p := 10000) rfl c1 f1
+    generalize (if (4 ≤ f1 && c1 % 10000 = 0 : Bool) then c1 / 10000 else c1) = c2,
+      (if (4 ≤ f1 && c1 % 10000 = 0 : Bool) then f1 - 4 else f1) = f2 at *
+    obtain ⟨k3, a3, b3⟩ := stripStep (n := 2) (p := 100) rfl c2 f2
+    generalize (if (2 ≤ f2 && c2 % 100 = 0 : Bool) then c2 / 100 else c2) = c3,
+      (if (2 ≤ f2 && c2 % 100 = 0 : Bool) then f2 - 2 else f2) = f3 at *
+    obtain ⟨k4, a4, b4⟩ := stripStep (n := 1) (p := 10) rfl c3 f3
+    generalize (if (1 ≤ f3 && c3 % 10 = 0 : Bool) then c3 / 10 else c3) = c4,
+      (if (1 ≤ f3 && c3 % 10 = 0 : Bool) then f3 - 1 else f3) = f4 at *
+    have e : c.toNat = c4.toNat * 10 ^ (k4 + k3 + k2 + k1) := by
+      rw [a1, a2, a3, a4]; simp only [Nat.pow_add, Nat.mul_assoc]
+    have : c4.toNat * 1 ≤ c4.toNat * 10 ^ (k4 + k3 + k2 + k1) := Nat.mul_le_mul_left _ (Nat.pow_pos (by decide))
+    obtain ⟨h1, h2⟩ := packDecimal_spec (c := c4) (f := f4) (by omega) (by omega)
+    exact ⟨k4 + k3 + k2 + k1, by rw [h1]; exact e, by rw [h2]; omega⟩
+
+/-- What `shortestWord` computes, in natural numbers. With `S = 2^(w-j+1)`, the float is `c * S + r` and the interval goes from `below`
+under it to `5^j` above it. -/
+theorem shortestWord_spec {b : UInt64} (h : shortestWord b ≠ 0) : ∃ w j c r below k : Nat,
+    (1 ≤ w ∧ w ≤ 89) ∧ b.toNat / 2 ^ 52 % 2 ^ 11 = 1075 - w ∧ j = w * 78913 / 2 ^ 18 + 1 ∧
+    2 * (b.toNat % 2 ^ 52 + 2 ^ 52) * 5 ^ j = c * 2 ^ (w - j + 1) + r ∧ r < 2 ^ (w - j + 1) ∧
+    below = (if b.toNat % 2 ^ 52 = 0 then 5 ^ j / 2 else 5 ^ j) ∧
+    let C := (shortestWord b >>> 5).toNat
+    let F := (shortestWord b &&& 31).toNat
+    (r + c % 10 * 2 ^ (w - j + 1) ≤ below ∧ c / 10 = C * 10 ^ k ∧ j - 1 = F + k) ∨
+    ((10 - c % 10) * 2 ^ (w - j + 1) ≤ 5 ^ j + r ∧ c / 10 + 1 = C * 10 ^ k ∧ j - 1 = F + k) ∨
+    (¬ r + c % 10 * 2 ^ (w - j + 1) ≤ below ∧ ¬ (10 - c % 10) * 2 ^ (w - j + 1) ≤ 5 ^ j + r ∧ F = j ∧
+      if 2 * r < 2 ^ (w - j + 1) ∨ 2 * r = 2 ^ (w - j + 1) ∧ c % 2 = 0 then C = c ∧ r ≤ below else C = c + 1) := by
+  revert h
+  unfold shortestWord
+  have hE : ((b >>> 52) &&& 0x7FF).toNat = b.toNat / 2 ^ 52 % 2 ^ 11 := by
+    rw [UInt64.toNat_and, shiftRight_toNat (by decide)]; exact Nat.and_two_pow_sub_one_eq_mod _ 11
+  have hM : (b &&& 0xFFFFFFFFFFFFF).toNat = b.toNat % 2 ^ 52 := by
+    rw [UInt64.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 52
+  have hm0 : b &&& 0xFFFFFFFFFFFFF = 0 ↔ b.toNat % 2 ^ 52 = 0 := by rw [← hM]; exact UInt64.toNat_inj.symm
+  have hw : ((1075 : UInt64) - ((b >>> 52) &&& 0x7FF)).toNat = (2 ^ 64 - b.toNat / 2 ^ 52 % 2 ^ 11 + 1075) % 2 ^ 64 := by
+    rw [UInt64.toNat_sub, hE]; rfl
+  have hMlt : b.toNat % 2 ^ 52 < 2 ^ 52 := Nat.mod_lt _ (by decide)
+  simp only [hm0]
+  generalize (1075 : UInt64) - ((b >>> 52) &&& 0x7FF) = w at *
+  generalize (b &&& 0xFFFFFFFFFFFFF) = m at *
+  generalize b.toNat / 2 ^ 52 % 2 ^ 11 = E at *
+  generalize b.toNat % 2 ^ 52 = M at *
+  split
+  · intro h; exact absurd rfl h
+  next hw88 =>
+  have hw1 : 1 ≤ w.toNat ∧ w.toNat ≤ 89 ∧ E = 1075 - w.toNat := by
+    rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_sub] at hw88
+    have e1 : (88 : UInt64).toNat = 88 := rfl
+    have e2 : (1 : UInt64).toNat = 1 := rfl
+    have := w.toNat_lt
+    omega
+  obtain ⟨w1, w2, w3⟩ := hw1
+  have hb := decimals_bounds ⟨w.toNat - 1, by omega⟩
+  simp only [show w.toNat - 1 + 1 = w.toNat by omega] at hb
+  have hj : ((w * 78913) >>> 18 + 1).toNat = w.toNat * 78913 / 2 ^ 18 + 1 := by
+    rw [UInt64.toNat_add, shiftRight_toNat (by decide), UInt64.toNat_mul]
+    have e1 : (78913 : UInt64).toNat = 78913 := rfl
+    have e2 : (1 : UInt64).toNat = 1 := rfl
+    have e3 : (18 : UInt64).toNat = 18 := rfl
+    rw [e1, e2, e3, Nat.mod_eq_of_lt (show w.toNat * 78913 < 2 ^ 64 by omega)]; exact Nat.mod_eq_of_lt (by omega)
+  rw [← hj] at hb
+  generalize (w * 78913) >>> 18 + 1 = j at *
+  obtain ⟨j1, j2, j3, j4, j5⟩ := hb
+  have ja : 1 ≤ j.toNat := by omega
+  have hp : (powerOfFive j).toNat = 5 ^ j.toNat := by
+    have : 5 ^ j.toNat ≤ 5 ^ 27 := Nat.pow_le_pow_right (by decide) j2
+    exact UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt this (by decide))
+  have hp63 : 5 ^ j.toNat < 2 ^ 63 :=
+    Nat.lt_of_le_of_lt (Nat.pow_le_pow_right (by decide) j2) (by decide)
+  have hhalf : (if M = 0 then powerOfFive j >>> 1 else powerOfFive j).toNat =
+      if M = 0 then 5 ^ j.toNat / 2 else 5 ^ j.toNat := by
+    split
+    · rw [shiftRight_toNat (by decide), hp]; rfl
+    · exact hp
+  have hs : (w - j + 1).toNat = w.toNat - j.toNat + 1 := by
+    rw [UInt64.toNat_add, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.2 j1)]
+    have e2 : (1 : UInt64).toNat = 1 := rfl
+    omega
+  have ha : ((m ||| 0x10000000000000) <<< 1).toNat = 2 * (M + 2 ^ 52) := by
+    have e : (m ||| 0x10000000000000).toNat = M + 2 ^ 52 := by
+      have e := Nat.shiftLeft_add_eq_or_of_lt hMlt 1
+      rw [Nat.shiftLeft_eq, Nat.one_mul] at e
+      rw [UInt64.toNat_or, hM, Nat.or_comm, Nat.add_comm, e]; rfl
+    have : M + 2 ^ 52 < 2 ^ 53 := by omega
+    generalize M + 2 ^ 52 = A at *
+    rw [UInt64.toNat_shiftLeft, e, show (1 : UInt64).toNat % 64 = 1 from rfl, Nat.shiftLeft_eq]
+    omega
+  -- the product is below `2^59 * 2^s`
+  have hP : 2 * (M + 2 ^ 52) * 5 ^ j.toNat < 2 ^ 58 * 2 ^ (w - j + 1).toNat := by
+    rw [hs]
+    have e1 : 2 ^ w.toNat = 2 ^ (w.toNat - j.toNat) * 2 ^ j.toNat := by rw [← Nat.pow_add, Nat.sub_add_cancel j1]
+    have e2 : 10 ^ j.toNat = 10 ^ (j.toNat - 1) * 10 := by rw [← Nat.pow_succ, Nat.succ_eq_add_one, Nat.sub_add_cancel ja]
+    have e3 : 10 ^ j.toNat = 5 ^ j.toNat * 2 ^ j.toNat := by rw [← Nat.mul_pow]
+    have h1 : 5 ^ j.toNat * 2 ^ j.toNat < 10 * 2 ^ (w.toNat - j.toNat) * 2 ^ j.toNat := by
+      rw [← e3, e2, Nat.mul_assoc, ← e1]; omega
+    have h2 : 5 ^ j.toNat < 10 * 2 ^ (w.toNat - j.toNat) := Nat.lt_of_mul_lt_mul_right h1
+    rw [Nat.pow_succ 2 (w.toNat - j.toNat)]
+    generalize 2 ^ (w.toNat - j.toNat) = X at *
+    calc 2 * (M + 2 ^ 52) * 5 ^ j.toNat ≤ 2 * 2 ^ 53 * 5 ^ j.toNat := Nat.mul_le_mul_right _ (by omega)
+      _ < _ := by omega
+  have hl := hs
+  generalize w - j + 1 = s at *
+  have s0 : 0 < s.toNat := by omega
+  have s1 : s.toNat < 64 := by omega
+  have hS := Nat.two_pow_pos s.toNat
+  have hprod := product_shift (a := (m ||| 0x10000000000000) <<< 1) (b := powerOfFive j) (s := s.toNat) s0 s1
+  have es : s.toNat.toUInt64 = s := by simp
+  rw [es] at hprod
+  have hlow : ((m ||| 0x10000000000000) <<< 1 * powerOfFive j).toNat % 2 ^ s.toNat =
+      2 * (M + 2 ^ 52) * 5 ^ j.toNat % 2 ^ s.toNat := by
+    rw [UInt64.toNat_mul, ha, hp, show (2 : Nat) ^ 64 = 2 ^ s.toNat * 2 ^ (64 - s.toNat) by
+      rw [← Nat.pow_add]; congr 1; omega, Nat.mod_mul_right_mod]
+  rw [ha, hp] at hprod
+  have hc := (hprod (by
+    rw [← UInt64.toNat_inj, shiftRight_toNat s1, mulHigh_eq, ha, hp, UInt64.toNat_zero, Nat.div_eq_zero_iff_lt hS,
+      Nat.div_lt_iff_lt_mul (by decide)]
+    omega)).1
+  clear hprod
+  have hone : ((1 : UInt64) <<< s).toNat = 2 ^ s.toNat := by
+    rw [UInt64.toNat_shiftLeft, Nat.mod_eq_of_lt s1, Nat.shiftLeft_eq, show (1 : UInt64).toNat = 1 from rfl, Nat.one_mul]
+    exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) s1)
+  have hr : (((m ||| 0x10000000000000) <<< 1 * powerOfFive j) &&& ((1 <<< s) - 1)).toNat =
+      2 * (M + 2 ^ 52) * 5 ^ j.toNat % 2 ^ s.toNat := by
+    rw [UInt64.toNat_and, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.2 (by rw [hone]; exact hS)), hone,
+      ← hlow]
+    exact Nat.and_two_pow_sub_one_eq_mod _ _
+  have hh : ((1 : UInt64) <<< (s - 1)).toNat * 2 = 2 ^ s.toNat := by
+    have : (s - 1).toNat = s.toNat - 1 := UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.2 s0)
+    rw [UInt64.toNat_shiftLeft, this, Nat.mod_eq_of_lt (show s.toNat - 1 < 64 by omega), Nat.shiftLeft_eq, show (1 : UInt64).toNat = 1 from rfl,
+      Nat.one_mul, Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) (by omega)), ← Nat.pow_succ]
+    congr 1; omega
+  generalize mulHigh ((m ||| 0x10000000000000) <<< 1) (powerOfFive j) <<< (64 - s) +
+    ((m ||| 0x10000000000000) <<< 1 * powerOfFive j) >>> s = c at *
+  generalize ((m ||| 0x10000000000000) <<< 1 * powerOfFive j) &&& ((1 <<< s) - 1) = r at *
+  generalize (1 : UInt64) <<< (s - 1) = half at *
+  generalize (if M = 0 then powerOfFive j >>> 1 else powerOfFive j) = below at *
+  generalize powerOfFive j = above at *
+  have hdm := Nat.div_add_mod (2 * (M + 2 ^ 52) * 5 ^ j.toNat) (2 ^ s.toNat)
+  rw [← hc, ← hr, Nat.mul_comm] at hdm
+  have hrlt : r.toNat < 2 ^ s.toNat := by rw [hr]; exact Nat.mod_lt _ hS
+  have hclt : c.toNat < 2 ^ 58 := by rw [hc, Nat.div_lt_iff_lt_mul hS]; exact hP
+  have hd : (c % 10).toNat = c.toNat % 10 := UInt64.toNat_mod c 10
+  have hd' : (10 - c % 10).toNat = 10 - c.toNat % 10 := by
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.2 (by rw [hd]; exact Nat.le_of_lt (Nat.mod_lt _ (by decide)))), hd]; rfl
+  have hq : (c / 10).toNat = c.toNat / 10 := UInt64.toNat_div c 10
+  have hq' : (c / 10 + 1).toNat = c.toNat / 10 + 1 := by
+    rw [UInt64.toNat_add, hq]; exact Nat.mod_eq_of_lt (by have : (1 : UInt64).toNat = 1 := rfl
+                                                          omega)
+  have hj' : (j - 1).toNat = j.toNat - 1 := UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.2 ja)
+  have hb63 : below.toNat < 2 ^ 63 := by rw [hhalf]; split <;> omega
+  have t1 : (r ≤ below && c % 10 ≤ (below - r) >>> s : Bool) = true ↔ r.toNat + c.toNat % 10 * 2 ^ s.toNat ≤ below.toNat := by
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    by_cases hle : r ≤ below
+    · have h1 := UInt64.le_iff_toNat_le.1 hle
+      rw [UInt64.le_iff_toNat_le (a := c % 10), shiftRight_toNat s1, hd, UInt64.toNat_sub_of_le _ _ hle, Nat.le_div_iff_mul_le hS]
+      constructor
+      · intro h; omega
+      · intro h; exact ⟨hle, by omega⟩
+    · have h1 := mt UInt64.le_iff_toNat_le.2 hle
+      exact ⟨fun h => absurd h.1 hle, fun h => by omega⟩
+  have t2 : (10 - c % 10 ≤ (above + r) >>> s) ↔ (10 - c.toNat % 10) * 2 ^ s.toNat ≤ 5 ^ j.toNat + r.toNat := by
+    have : 2 ^ s.toNat ≤ 2 ^ 63 := Nat.pow_le_pow_right (by decide) (by omega)
+    rw [UInt64.le_iff_toNat_le, shiftRight_toNat s1, hd', UInt64.toNat_add, hp, Nat.mod_eq_of_lt (show 5 ^ j.toNat + r.toNat < 2 ^ 64 by omega),
+      Nat.le_div_iff_mul_le hS]
+  have t3 : (r < half || (r = half && c % 2 = 0) : Bool) = true ↔
+      2 * r.toNat < 2 ^ s.toNat ∨ 2 * r.toNat = 2 ^ s.toNat ∧ c.toNat % 2 = 0 := by
+    have e : (c % 2 = 0) ↔ c.toNat % 2 = 0 := by rw [← UInt64.toNat_inj, UInt64.toNat_mod]; rfl
+    simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, e, UInt64.lt_iff_toNat_lt, ← UInt64.toNat_inj (a := r)]
+    omega
+  simp only [t1, t2, t3]
+  intro h
+  refine ⟨w.toNat, j.toNat, c.toNat, r.toNat, below.toNat, ?_⟩
+  rw [← hl]
+  have common : ∀ {P : Nat → Prop}, (∃ k, P k) → ∃ k, (1 ≤ w.toNat ∧ w.toNat ≤ 89) ∧ E = 1075 - w.toNat ∧
+      j.toNat = w.toNat * 78913 / 2 ^ 18 + 1 ∧
+      2 * (M + 2 ^ 52) * 5 ^ j.toNat = c.toNat * 2 ^ s.toNat + r.toNat ∧ r.toNat < 2 ^ s.toNat ∧
+      below.toNat = (if M = 0 then 5 ^ j.toNat / 2 else 5 ^ j.toNat) ∧ P k :=
+    fun ⟨k, hk⟩ => ⟨k, ⟨w1, w2⟩, w3, hj, hdm.symm, hrlt, hhalf, hk⟩
+  refine common ?_
+  split at h
+  · next h1 =>
+    obtain ⟨k, k1, k2⟩ := stripZeros_spec (c := c / 10) (f := j - 1) (by omega) (by omega)
+    rw [ite_eq_left h1]
+    exact ⟨k, .inl ⟨h1, by rw [← hq]; exact k1, by rw [← hj']; exact k2⟩⟩
+  next h1 =>
+  split at h
+  · next h2 =>
+    obtain ⟨k, k1, k2⟩ := stripZeros_spec (c := c / 10 + 1) (f := j - 1) (by omega) (by omega)
+    rw [ite_eq_right h1, ite_eq_left h2]
+    exact ⟨k, .inr (.inl ⟨h2, by rw [← hq']; exact k1, by rw [← hj']; exact k2⟩)⟩
+  next h2 =>
+  rw [ite_eq_right h1, ite_eq_right h2]
+  refine ⟨0, .inr (.inr ⟨h1, h2, ?_⟩)⟩
+  split at h
+  · next h3 =>
+    split at h
+    · next h4 =>
+      obtain ⟨p1, p2⟩ := packDecimal_spec (c := c) (f := j) (by omega) (by omega)
+      simp only [ite_eq_left h3, ite_eq_left h4]
+      exact ⟨p2, p1, UInt64.le_iff_toNat_le.1 h4⟩
+    · exact absurd rfl h
+  · next h3 =>
+    have e : (c + 1).toNat = c.toNat + 1 := by
+      rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt (by have : (1 : UInt64).toNat = 1 := rfl
+                                                        omega)
+    obtain ⟨p1, p2⟩ := packDecimal_spec (c := c + 1) (f := j) (by omega) (by omega)
+    simp only [ite_eq_right h3]
+    exact ⟨p2, by rw [p1, e]⟩
+
+/-! ## The usual floats, with words: the interval -/
+
+/-- Every positive number has a length. -/
+theorem exists_digits : ∀ a : Nat, 0 < a → ∃ n, 10 ^ n ≤ a ∧ a < 10 ^ (n + 1)
+  | a, h => by
+    by_cases ha : a < 10
+    · exact ⟨0, h, ha⟩
+    · obtain ⟨n, h1, h2⟩ := exists_digits (a / 10) (by omega)
+      rw [Nat.pow_succ] at h2
+      exact ⟨n + 1, by rw [Nat.pow_succ]; omega, by rw [Nat.pow_succ, Nat.pow_succ]; omega⟩
+
+/-- `y` is the nearest of the shortest numbers for the float `x`, with `n + 1` digits. -/
+def Shortest (x : Float) (neg : Bool) (v : Rat) (y : JsonNumber) : Prop :=
+  ∃ n, n < 17 ∧ Best x neg v (n + 1) y ∧ ∀ y' : JsonNumber, y'.toFloat = x → ¬ y'.coeff < 10 ^ n
+
+/-- The exponents above `j` give multiples of `10 * 10^j`. -/
+theorem mag_multiple {j : Int} {y : JsonNumber} (h : j < y.exp) : ∃ k : Nat, mag y = (10 * k : Nat) * 10 ^ j := by
+  obtain ⟨d, hd⟩ : ∃ d : Nat, y.exp = j + (d + 1 : Nat) := ⟨(y.exp - j - 1).toNat, by omega⟩
+  refine ⟨y.coeff * 10 ^ d, ?_⟩
+  unfold mag
+  rw [hd, ten_zpow_add, ← natCast_ten_pow, ← Rat.mul_assoc, ← Rat.natCast_mul, Nat.pow_succ, Nat.mul_left_comm 10,
+    Nat.mul_comm 10]
+
+section
+variable {x : Float} {neg : Bool} {v : Rat} {j : Int} (hx : floatValue x = some (JsonNumber.sign neg * v)) (hv : 0 < v)
+  (width : ∀ {q q'}, RoundsTo q v → RoundsTo q' v → q < q' + 10 * 10 ^ j) (low : ∀ {q}, RoundsTo q v → 100 * 10 ^ j < q)
+  (high : ∀ {q}, RoundsTo q v → q < 10 ^ 17 * 10 ^ j)
+include hx hv width low high
+
+/-- A multiple of `10 * 10^j` in the interval is the only number there that is no longer. -/
+theorem shortest_multiple {t : Nat} (ht : RoundsTo ((10 * t : Nat) * 10 ^ j) v) : Shortest x neg v (.make neg t (j + 1)) := by
+  have pj := ten_zpow_pos j
+  have cast : ∀ k : Nat, ((10 * k : Nat) : Rat) = 10 * k := fun k => by rw [Rat.natCast_mul]; rfl
+  have t10 : 10 < t := by
+    have := low ht
+    rw [Rat.mul_lt_mul_right pj] at this
+    have := natCast_lt (a := 100).1 this
+    omega
+  have t16 : t < 10 ^ 16 := by
+    have := high ht
+    rw [Rat.mul_lt_mul_right pj, ← natCast_ten_pow, natCast_lt] at this
+    omega
+  obtain ⟨y1, y2⟩ := make_spec (neg := neg) (c := t) (j := j + 1) (by omega)
+  obtain ⟨d, hd⟩ := make_coeff (neg := neg) (c := t) (j := j + 1) (by omega)
+  generalize JsonNumber.make neg t (j + 1) = y at *
+  have y2 : mag y = (10 * t : Nat) * 10 ^ j := by
+    have := ten_zpow_add j 1
+    rw [y2, show j + 1 = j + ((1 : Nat) : Int) from rfl, this, cast]; grind
+  have hy : y.toFloat = x := (toFloat_eq_iff hx hv).2 ⟨y1, by rw [y2]; exact ht⟩
+  have hdp : 0 < 10 ^ d := Nat.pow_pos (by decide)
+  have hle : y.coeff ≤ t := by rw [hd]; exact Nat.le_mul_of_pos_right _ hdp
+  obtain ⟨n, n1, n2⟩ := exists_digits y.coeff (Nat.pos_of_ne_zero fun h => by rw [h, Nat.zero_mul] at hd; omega)
+  have only : ∀ y' : JsonNumber, y'.toFloat = x → y'.coeff < 10 ^ (n + 1) → y' = y := by
+    intro y' h' hc
+    obtain ⟨z1, z2⟩ := (toFloat_eq_iff hx hv).1 h'
+    have w1 := width z2 ht
+    have w2 := width ht z2
+    by_cases hj : j < y'.exp
+    · obtain ⟨k, hk⟩ := mag_multiple hj
+      refine eq_of_mag (z1.trans y1.symm) ?_
+      rw [hk] at w1 w2 ⊢
+      rw [y2]
+      have e1 : ∀ a b : Nat, ((10 * a : Nat) : Rat) * 10 ^ j < (10 * b : Nat) * 10 ^ j + 10 * 10 ^ j → a ≤ b := by
+        intro a b h
+        have : ((10 * a : Nat) : Rat) * 10 ^ j < (10 * b + 10 : Nat) * 10 ^ j := by
+          rw [Rat.natCast_add, Rat.add_mul]; exact h
+        rw [Rat.mul_lt_mul_right pj, natCast_lt] at this
+        omega
+      rw [Nat.le_antisymm (e1 _ _ w1) (e1 _ _ w2)]
+    · -- with a smaller exponent it would need one digit more
+      exfalso
+      obtain ⟨i, hi⟩ : ∃ i : Nat, j = y'.exp + i := ⟨(j - y'.exp).toNat, by omega⟩
+      have h1 : mag y' ≤ y'.coeff * 10 ^ j := by
+        have p := ten_zpow_pos y'.exp
+        have : (1 : Rat) ≤ 10 ^ i := by
+          rw [← natCast_ten_pow]; exact natCast_le (a := 1).2 (Nat.pow_pos (by decide))
+        unfold mag
+        refine Rat.mul_le_mul_of_nonneg_left ?_ (natCast_le.2 (Nat.zero_le _))
+        rw [hi, ten_zpow_add]
+        have := (mul_le_mul_iff p).2 this
+        rwa [Rat.one_mul] at this
+      have h2 : ((10 * t : Nat) : Rat) * 10 ^ j < (y'.coeff + 10 : Nat) * 10 ^ j := by
+        rw [Rat.natCast_add, Rat.add_mul]
+        have : ((10 : Nat) : Rat) = 10 := rfl
+        rw [this]; grind
+      rw [Rat.mul_lt_mul_right pj, natCast_lt] at h2
+      rw [Nat.pow_succ] at hc
+      have e : y.coeff = 10 ^ n := by omega
+      have hr := y.reduced
+      cases n with
+      | zero => omega
+      | succ n => rw [Nat.pow_succ] at e; omega
+  refine ⟨n, (Nat.pow_lt_pow_iff_right (a := 10) (by decide)).1 (by omega), ⟨hy, n2, fun y' h' hc => ?_⟩, fun y' h' hc => ?_⟩
+  · rw [only y' h' hc]; exact ⟨Rat.le_refl, fun _ => .inl rfl⟩
+  · have := only y' h' (Nat.lt_trans hc (Nat.pow_lt_pow_right (by decide) (Nat.lt_succ_self n)))
+    subst this; omega
+
+omit width in
+/-- If no multiple of `10 * 10^j` is in the interval, the nearest multiple of `10^j` is the shortest number. -/
+theorem shortest_nearest {c : Nat} (hc : RoundsTo (c * 10 ^ j) v) (none : ∀ k : Nat, ¬ RoundsTo ((10 * k : Nat) * 10 ^ j) v)
+    (near : ∀ k : Nat, (c * 10 ^ j - v).abs ≤ (k * 10 ^ j - v).abs ∧
+      ((k * 10 ^ j - v).abs = (c * 10 ^ j - v).abs → k = c ∨ c % 2 = 0)) : Shortest x neg v (.make neg c j) := by
+  have pj := ten_zpow_pos j
+  have c100 : 100 < c := by
+    have := low hc
+    rw [Rat.mul_lt_mul_right pj] at this
+    exact natCast_lt (a := 100).1 this
+  have c17 : c < 10 ^ 17 := by
+    have := high hc
+    rwa [Rat.mul_lt_mul_right pj, ← natCast_ten_pow, natCast_lt] at this
+  obtain ⟨n, n1, n2⟩ := exists_digits c (by omega)
+  obtain ⟨y1, y2⟩ := make_spec (neg := neg) (c := c) (j := j) (by omega)
+  have y3 := make_digits (neg := neg) (c := c) (j := j) (by omega) (Nat.le_of_lt n2) (Nat.succ_pos n)
+  have hy : (JsonNumber.make neg c j).toFloat = x := (toFloat_eq_iff hx hv).2 ⟨y1, by rw [y2]; exact hc⟩
+  -- `10^n` is not in the interval, so everything there is above it
+  have above : ∀ {q}, RoundsTo q v → (10 ^ n : Nat) * 10 ^ j < q := by
+    intro q hq
+    refine Rat.not_le.1 fun hle => ?_
+    obtain ⟨k, hk⟩ : ∃ k, 10 ^ n = 10 * k := by
+      cases n with
+      | zero => omega
+      | succ n => exact ⟨10 ^ n, by rw [Nat.pow_succ, Nat.mul_comm]⟩
+    have h1 := (mul_le_mul_iff pj).2 (natCast_le.2 n1)
+    refine none k ?_
+    rw [← hk]
+    rcases Rat.le_total (a := (10 ^ n : Nat) * 10 ^ j) (b := v) with h | h
+    · exact hq.between (.inl ⟨hle, h⟩)
+    · exact hc.between (.inr ⟨h, h1⟩)
+  have only : ∀ y' : JsonNumber, y'.toFloat = x → y'.coeff < 10 ^ (n + 1) → y'.neg = neg ∧ mag y' = y'.coeff * 10 ^ j := by
+    intro y' h' hd
+    obtain ⟨z1, z2⟩ := (toFloat_eq_iff hx hv).1 h'
+    refine ⟨z1, ?_⟩
+    by_cases hj : j < y'.exp
+    · obtain ⟨k, hk⟩ := mag_multiple hj
+      rw [hk] at z2; exact absurd z2 (none k)
+    by_cases hj' : y'.exp = j
+    · unfold mag; rw [hj']
+    exfalso
+    obtain ⟨i, hi⟩ : ∃ i : Nat, j = y'.exp + (i + 1 : Nat) := ⟨(j - y'.exp - 1).toNat, by omega⟩
+    have h1 : 10 * mag y' ≤ y'.coeff * 10 ^ j := by
+      have p := ten_zpow_pos y'.exp
+      have : (10 : Rat) ≤ 10 ^ (i + 1) := by
+        rw [← natCast_ten_pow]
+        exact natCast_le (a := 10).2 (Nat.le_self_pow (by omega) 10)
+      have := (mul_le_mul_iff p).2 this
+      have := Rat.mul_le_mul_of_nonneg_left this (natCast_le.2 (Nat.zero_le y'.coeff))
+      unfold mag
+      rw [hi, ten_zpow_add]
+      have e0 : ((0 : Nat) : Rat) = 0 := rfl
+      grind
+    have h2 := above z2
+    have h3 : ((10 ^ (n + 1) : Nat) : Rat) * 10 ^ j < y'.coeff * 10 ^ j := by
+      rw [Nat.pow_succ, Rat.natCast_mul]
+      have : ((10 : Nat) : Rat) = 10 := rfl
+      rw [this]; grind
+    rw [Rat.mul_lt_mul_right pj, natCast_lt] at h3
+    omega
+  refine ⟨n, (Nat.pow_lt_pow_iff_right (a := 10) (by decide)).1 (by omega), ⟨hy, y3, fun y' h' hd => ?_⟩, fun y' h' hd => ?_⟩
+  · obtain ⟨z1, z2⟩ := only y' h' hd
+    rw [y2, z2]
+    refine ⟨(near _).1, fun h => ?_⟩
+    rcases (near _).2 h with h | h
+    · exact .inl (eq_of_mag (z1.trans y1.symm) (by rw [y2, z2, h]))
+    · exact .inr ⟨c, j, by omega, Nat.le_of_lt n2, h, rfl⟩
+  · have hlt := Nat.lt_trans hd (Nat.pow_lt_pow_right (a := 10) (by decide) (Nat.lt_succ_self n))
+    have h1 := above ((toFloat_eq_iff hx hv).1 h').2
+    rw [(only y' h' hlt).2, Rat.mul_lt_mul_right pj, natCast_lt] at h1
+    omega
+
+end
+
+/-- The float that `shortestWord` takes apart. -/
+theorem unpackFloat_word {x : Float} {w : Nat} (h1 : 1 ≤ w) (h2 : w ≤ 89) (h : x.toBits.toNat / 2 ^ 52 % 2 ^ 11 = 1075 - w) :
+    unpackFloat x = .finite (if x.toBits >>> 63 = 0 then .positive else .negative) (x.toBits.toNat % 2 ^ 52 + 2 ^ 52)
+      (-(w : Int)) (Nat.add_pos_right _ (by decide)) := by
+  have hE : ((x.toBits >>> 52) &&& 0x7FF).toNat = 1075 - w := by
+    rw [UInt64.toNat_and, shiftRight_toNat (by decide), ← h]; exact Nat.and_two_pow_sub_one_eq_mod _ 11
+  have hM : (x.toBits &&& 0xFFFFFFFFFFFFF).toNat = x.toBits.toNat % 2 ^ 52 := by
+    rw [UInt64.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 52
+  unfold unpackFloat
+  simp only
+  rw [ite_eq_right (fun h => by rw [h] at hE; have : (0x7FF : UInt64).toNat = 2047 := rfl
+                                omega),
+    ite_eq_right (fun h => by rw [h] at hE; have : (0 : UInt64).toNat = 0 := rfl
+                              omega)]
+  exact finite_ext rfl (by rw [hM]) (by rw [hE]; omega)
+
+/-- Which multiples of `T` are rounded to the float `m * 2^e`, decided in units of `T / S`. The float is `2 * m * p` of them, and half
+the distance of two floats is `p`. No number at the end of the interval is a multiple of `T`, as `p` is odd and `S` is even. -/
+theorem multiple_iff {m : Nat} {e : Int} (h : Canonical m e) (h1 : -1074 < e) (h2 : e < 971) {S p N below : Nat} {T : Rat}
+    (T0 : 0 < T) (S0 : (0 : Rat) < S) (hN : 2 * m * p = N) (hG : 2 * (p * T) = S * 2 ^ e) (hS : S % 2 = 0) (hp : p % 2 = 1)
+    (hb : below = if m = 2 ^ 52 then p / 2 else p) (K : Nat) :
+    RoundsTo (K * T) (m * 2 ^ e) ↔ K * S ≤ N + p ∧ N ≤ K * S + below := by
+  have le : ∀ {a b : Nat}, (a : Rat) * T ≤ b * T ↔ a ≤ b := by intro a b; rw [mul_le_mul_iff T0, natCast_le]
+  have lt : ∀ {a b : Nat}, (a : Rat) * T < b * T ↔ a < b := by intro a b; rw [Rat.mul_lt_mul_right T0, natCast_lt]
+  have scale : ∀ {a b : Rat}, S * a ≤ S * b ↔ a ≤ b := by
+    intro a b; rw [Rat.mul_comm S, Rat.mul_comm S]; exact mul_le_mul_iff S0
+  have scale' : ∀ {a b : Rat}, S * a < S * b ↔ a < b := by
+    intro a b; rw [Rat.mul_comm S, Rat.mul_comm S]; exact Rat.mul_lt_mul_right S0
+  have add : ∀ a b : Nat, ((a + b : Nat) : Rat) * T = a * T + b * T := fun a b => by rw [Rat.natCast_add, Rat.add_mul]
+  have two : ∀ a : Nat, ((2 * a : Nat) : Rat) * T = 2 * (a * T) := fun a => by rw [Rat.natCast_mul, Rat.mul_assoc]; rfl
+  have four : ∀ a : Nat, ((4 * a : Nat) : Rat) * T = 4 * (a * T) := fun a => by rw [Rat.natCast_mul, Rat.mul_assoc]; rfl
+  have G0 := two_zpow_pos e
+  have hK : S * (K * T) = (K * S : Nat) * T := by rw [Rat.natCast_mul]; grind
+  have hv : S * (m * 2 ^ e) = N * T := by
+    rw [← hN, Nat.mul_assoc, two, Rat.natCast_mul]; grind
+  have even : K * S % 2 = 0 := by rw [Nat.mul_mod, hS]; simp
+  have even' : N = 2 * (m * p) := by rw [← hN, Nat.mul_assoc]
+  constructor
+  · intro hr
+    have a1 := scale.2 (hr.close_above h h2)
+    have a2 : 2 * (m * 2 ^ e - K * T) ≤ 2 ^ e := by
+      by_cases hl : K * T < m * 2 ^ e
+      · exact hr.close_below h hl
+      · grind
+    have a2 := scale.2 a2
+    have b1 : 2 * (K * S) ≤ 2 * N + 2 * p := le.1 (by rw [add, two, two, two]; grind)
+    have b2 : 2 * N ≤ 2 * (K * S) + 2 * p := le.1 (by rw [add, two, two, two]; grind)
+    refine ⟨by omega, ?_⟩
+    rw [hb]
+    split
+    · next hm =>
+      subst hm
+      have a3 := scale.2 (hr.close_below_power h1 (by omega))
+      have b3 : 4 * N ≤ 4 * (K * S) + 2 * p := le.1 (by rw [add, two, four, four]; grind)
+      omega
+    · omega
+  · rintro ⟨c1, c2⟩
+    have b1 : 2 * (K * S) < 2 * N + 2 * p := by omega
+    have b2 : 2 * N < 2 * (K * S) + 2 * p := by rw [hb] at c2; split at c2 <;> omega
+    have b1 := lt.2 b1
+    have b2 := lt.2 b2
+    rw [add, two, two, two, ← hK, ← hv, hG] at b1 b2
+    obtain ⟨y, hy⟩ : ∃ y : Rat, K * T = y * 2 ^ e := ⟨K * T / 2 ^ e, by grind⟩
+    have unscale : ∀ {a b : Rat}, S * (a * 2 ^ e) < S * (b * 2 ^ e) → a < b := fun h =>
+      (Rat.mul_lt_mul_right G0).1 (scale'.1 h)
+    rw [hy] at b1 b2 ⊢
+    refine roundsTo_inside h (unscale (by grind)) (unscale (by grind)) fun hm => unscale ?_
+    have b3 : 4 * N < 4 * (K * S) + 2 * p := by rw [hb, ite_eq_left hm] at c2; omega
+    have b3 := lt.2 b3
+    rw [add, two, four, four, ← hK, ← hv, hG, hy] at b3
+    grind
+
+/-- The multiple of `T` nearest to `v = (c + r / S) * T`. -/
+theorem nearest_multiple {c r S : Nat} {T v : Rat} (T0 : 0 < T) (S0 : (0 : Rat) < S) (hr : r < S)
+    (hv : S * v = (c * S + r : Nat) * T) : (c * T ≤ v ∧ v < (c + 1 : Nat) * T) ∧
+    ∀ C, C = (if 2 * r < S ∨ 2 * r = S ∧ c % 2 = 0 then c else c + 1) → ∀ K : Nat,
+      (C * T - v).abs ≤ (K * T - v).abs ∧ ((K * T - v).abs = (C * T - v).abs → K = C ∨ C % 2 = 0) := by
+  have le : ∀ {a b : Nat}, (a : Rat) * T ≤ b * T ↔ a ≤ b := by intro a b; rw [mul_le_mul_iff T0, natCast_le]
+  have lt : ∀ {a b : Nat}, (a : Rat) * T < b * T ↔ a < b := by intro a b; rw [Rat.mul_lt_mul_right T0, natCast_lt]
+  have scale : ∀ {a b : Rat}, S * a ≤ S * b ↔ a ≤ b := by
+    intro a b; rw [Rat.mul_comm S, Rat.mul_comm S]; exact mul_le_mul_iff S0
+  have scale' : ∀ {a b : Rat}, S * a < S * b ↔ a < b := by
+    intro a b; rw [Rat.mul_comm S, Rat.mul_comm S]; exact Rat.mul_lt_mul_right S0
+  have add : ∀ a b : Nat, ((a + b : Nat) : Rat) * T = a * T + b * T := fun a b => by rw [Rat.natCast_add, Rat.add_mul]
+  have one : ((1 : Nat) : Rat) * T = T := Rat.one_mul T
+  have two : ((2 * r : Nat) : Rat) * T = 2 * (r * T) := by rw [Rat.natCast_mul, Rat.mul_assoc]; rfl
+  obtain ⟨δ, hδ⟩ : ∃ δ, v = c * T + δ := ⟨v - c * T, by grind⟩
+  have sδ : S * δ = r * T := by rw [hδ, add, Rat.natCast_mul] at hv; grind
+  have d0 : 0 ≤ δ := scale.1 (by rw [sδ, Rat.mul_zero]; exact Rat.mul_nonneg (natCast_le.2 (Nat.zero_le r)) (Rat.le_of_lt T0))
+  have d1 : δ < T := scale'.1 (by rw [sδ]; exact lt.2 hr)
+  have half1 : 2 * r ≤ S → 2 * δ ≤ T := fun h => scale.1 (by have := le.2 h; rw [two] at this; grind)
+  have half2 : S ≤ 2 * r → T ≤ 2 * δ := fun h => scale.1 (by have := le.2 h; rw [two] at this; grind)
+  have half3 : 2 * δ = T → 2 * r = S := fun h => by
+    have : ((2 * r : Nat) : Rat) * T = S * T := by rw [two]; grind
+    exact Nat.le_antisymm (le.1 (this ▸ Rat.le_refl)) (le.1 (this ▸ Rat.le_refl))
+  subst hδ
+  clear hv sδ two scale scale'
+  refine ⟨⟨by grind, by rw [add, one]; grind⟩, fun C hC K => ?_⟩
+  -- the others are farther away
+  have far : K = c ∨ K = c + 1 ∨ (K : Rat) * T + T ≤ c * T ∨ c * T + T + T ≤ K * T := by
+    by_cases a1 : K + 1 ≤ c
+    · have := le.2 a1; rw [add, one] at this; exact .inr (.inr (.inl this))
+    by_cases a2 : c + 1 + 1 ≤ K
+    · have := le.2 a2; rw [add, add, one] at this; exact .inr (.inr (.inr this))
+    omega
+  have e1 := add c 1
+  rw [one] at e1
+  clear le lt add one
+  split at hC
+  · next hn =>
+    subst hC
+    have := half1 (by omega)
+    rcases far with rfl | rfl | h | h
+    · exact ⟨Rat.le_refl, fun _ => .inl rfl⟩
+    · rw [e1]
+      refine ⟨by simp only [Rat.abs]; grind, fun he => .inr ?_⟩
+      have := half3 (by simp only [Rat.abs] at he; grind)
+      omega
+    · exact ⟨by simp only [Rat.abs]; grind, fun he => by simp only [Rat.abs] at he; grind⟩
+    · exact ⟨by simp only [Rat.abs]; grind, fun he => by simp only [Rat.abs] at he; grind⟩
+  · next hn =>
+    subst hC
+    have := half2 (by omega)
+    rw [e1]
+    rcases far with rfl | rfl | h | h
+    · refine ⟨by simp only [Rat.abs]; grind, fun he => .inr ?_⟩
+      have := half3 (by simp only [Rat.abs] at he; grind)
+      omega
+    · rw [e1]; exact ⟨Rat.le_refl, fun _ => .inl rfl⟩
+    · exact ⟨by simp only [Rat.abs]; grind, fun he => by simp only [Rat.abs] at he; grind⟩
+    · exact ⟨by simp only [Rat.abs]; grind, fun he => by simp only [Rat.abs] at he; grind⟩
+
+/-- What `shortestWord` gives is the shortest number. -/
+theorem shortestWord_shortest {x : Float} {s : Sign} {m : Nat} {e : Int} {h : 0 < m} (hu : unpackFloat x = .finite s m e h)
+    (hq : shortestWord x.toBits ≠ 0) : Shortest x (decide (s = .negative)) (m * 2 ^ e)
+      (.make (x.toBits >>> 63 ≠ 0) (shortestWord x.toBits >>> 5).toNat (-((shortestWord x.toBits &&& 31).toNat : Int))) := by
+  obtain ⟨w, j, c, r, below, k, ⟨w1, w2⟩, hE, hj, hdm, hr, hbelow, hspec⟩ := shortestWord_spec hq
+  have hu' := unpackFloat_word w1 w2 hE
+  rw [hu] at hu'
+  have hm0 : x.toBits.toNat % 2 ^ 52 = 0 ↔ m = 2 ^ 52 := by cases hu'; omega
+  have hs : decide (x.toBits >>> 63 ≠ 0) = decide (s = .negative) := by
+    cases hu'; by_cases h : x.toBits >>> 63 = 0 <;> simp [h]
+  have hmv : x.toBits.toNat % 2 ^ 52 + 2 ^ 52 = m := by cases hu'; rfl
+  have he : e = -(w : Int) := by cases hu'; rfl
+  have hx := value_finite hu
+  have hc := (unpack_finite (unpackFloat_eq x ▸ hu)).2
+  rw [hs]
+  simp only [hm0] at hbelow
+  rw [hmv] at hdm
+  clear hu hu' hs hmv hm0 hE hq
+  generalize decide (s = .negative) = neg at *
+  generalize (shortestWord x.toBits >>> 5).toNat = C at *
+  generalize (shortestWord x.toBits &&& 31).toNat = F at *
+  have hv := hc.pos
+  have b := decimals_bounds ⟨w - 1, by omega⟩
+  simp only [show w - 1 + 1 = w by omega, ← hj] at b
+  obtain ⟨b1, _, _, b4, b5⟩ := b
+  have hm52 : 2 ^ 52 ≤ m ∧ m < 2 ^ 53 := ⟨hc.2.2.1.resolve_right (by omega), hc.2.1⟩
+  -- `T` is a unit of the last place, `G` the distance of two floats
+  obtain ⟨G, hG⟩ : ∃ G : Rat, G = 2 ^ e := ⟨_, rfl⟩
+  obtain ⟨T, hT⟩ : ∃ T : Rat, T = 10 ^ (-(j : Int)) := ⟨_, rfl⟩
+  have G0 : 0 < G := hG ▸ two_zpow_pos e
+  have T0 : 0 < T := hT ▸ ten_zpow_pos _
+  have G1 : G * (2 ^ w : Nat) = 1 := by
+    rw [hG, he, natCast_two_pow, ← Rat.zpow_natCast, ← Rat.zpow_add (by decide), Int.add_left_neg, Rat.zpow_zero]
+  have T1 : T * (10 ^ j : Nat) = 1 := by
+    rw [hT, natCast_ten_pow, ← Rat.zpow_natCast, ← Rat.zpow_add (by decide), Int.add_left_neg, Rat.zpow_zero]
+  have GT : 0 < G * T := Rat.mul_pos G0 T0
+  have TG : T ≤ G := by
+    have := Rat.mul_le_mul_of_nonneg_left (natCast_le.2 b4) (Rat.le_of_lt GT)
+    grind
+  have GT10 : G < 10 * T := by
+    have h1 : 10 ^ j < 10 * 2 ^ w := by
+      rw [show 10 ^ j = 10 ^ (j - 1) * 10 by rw [← Nat.pow_succ]; congr 1; omega]; omega
+    have := Rat.mul_lt_mul_of_pos_left (natCast_lt.2 h1) GT
+    rw [Rat.natCast_mul] at this
+    have e10 : ((10 : Nat) : Rat) = 10 := rfl
+    grind
+  obtain ⟨S', hS'⟩ : ∃ S', 2 ^ (w - j + 1) = 2 * S' := ⟨2 ^ (w - j), by rw [Nat.pow_succ, Nat.mul_comm]⟩
+  have hS0 : 0 < 2 ^ (w - j + 1) := Nat.two_pow_pos _
+  have hpS : 2 * 5 ^ j * 2 ^ w = 2 ^ (w - j + 1) * 10 ^ j := by
+    rw [show 2 ^ w = 2 ^ (w - j) * 2 ^ j by rw [← Nat.pow_add]; congr 1; omega, show 10 = 5 * 2 from rfl, Nat.mul_pow,
+      Nat.pow_succ]
+    grind
+  have hodd : 5 ^ j % 2 = 1 := by rw [Nat.pow_mod]; simp
+  generalize 2 ^ (w - j + 1) = S at *
+  generalize 5 ^ j = p at *
+  have hPS : 2 * (p : Rat) * T = G * S := by
+    have := congrArg (Nat.cast (R := Rat)) hpS
+    simp only [Rat.natCast_mul] at this
+    have e2 : ((2 : Nat) : Rat) = 2 := rfl
+    rw [e2] at this
+    grind
+  have S0 : (0 : Rat) < S := natCast_lt.2 hS0
+  have hSp : S ≤ 2 * p := by
+    have h1 := Rat.mul_le_mul_of_nonneg_right TG (Rat.le_of_lt S0)
+    rw [← hPS, Rat.mul_comm T] at h1
+    have := (mul_le_mul_iff T0).1 h1
+    have e2 : ((2 : Nat) : Rat) = 2 := rfl
+    rw [← e2, ← Rat.natCast_mul] at this
+    exact natCast_le.1 this
+  clear hpS b4 b5 G1 T1 GT
+  have hG2 : 2 * ((p : Rat) * T) = S * 2 ^ e := by rw [← hG]; grind
+  have inside := multiple_iff hc (by omega) (by omega) T0 S0 rfl hG2 (by omega) hodd hbelow
+  rw [hdm] at inside
+  obtain ⟨v, hvv⟩ : ∃ v : Rat, v = m * 2 ^ e := ⟨_, rfl⟩
+  have vG : v = m * G := by rw [hvv, hG]
+  have vT : S * v = (c * S + r : Nat) * T := by
+    rw [← hdm, Nat.mul_assoc, Rat.natCast_mul, Rat.natCast_mul, vG]
+    have e2 : ((2 : Nat) : Rat) = 2 := rfl
+    rw [e2]; grind
+  obtain ⟨cv, near⟩ := nearest_multiple T0 S0 hr vT
+  have up : ∀ {q}, RoundsTo q v → 2 * (q - v) ≤ G := fun h => by
+    rw [hvv] at h ⊢; rw [hG]; exact h.close_above hc (by omega)
+  have down : ∀ {q}, RoundsTo q v → 2 * (v - q) ≤ G := fun {q} h => by
+    by_cases hl : q < v
+    · rw [hvv] at h hl ⊢; rw [hG]; exact h.close_below hc hl
+    · grind
+  have m1 : (4503599627370496 : Rat) ≤ m := natCast_le (a := 4503599627370496).2 hm52.1
+  have m2 : (m : Rat) ≤ 9007199254740992 := natCast_le (b := 9007199254740992).2 (Nat.le_of_lt hm52.2)
+  have v1 := Rat.mul_le_mul_of_nonneg_right m1 (Rat.le_of_lt G0)
+  have v2 := Rat.mul_le_mul_of_nonneg_right m2 (Rat.le_of_lt G0)
+  rw [← vG] at v1 v2
+  rw [← hvv] at hx hv inside ⊢
+  have width : ∀ {q q'}, RoundsTo q v → RoundsTo q' v → q < q' + 10 * 10 ^ (-(j : Int)) := fun h h' => by
+    rw [← hT]; have := up h; have := down h'; grind
+  have low : ∀ {q}, RoundsTo q v → 100 * 10 ^ (-(j : Int)) < q := fun h => by rw [← hT]; have := down h; grind
+  have high : ∀ {q}, RoundsTo q v → q < 10 ^ 17 * 10 ^ (-(j : Int)) := fun h => by
+    have e17 : (10 : Rat) ^ 17 = 100000000000000000 := by decide +kernel
+    rw [← hT, e17]; have := up h; grind
+  have hc10 : c * S = 10 * (c / 10) * S + c % 10 * S := by rw [← Nat.add_mul, Nat.div_add_mod]
+  have hc10' : (10 * (c / 10) + 10) * S = 10 * (c / 10) * S + c % 10 * S + (10 - c % 10) * S := by
+    rw [← Nat.add_mul, ← Nat.add_mul]; congr 1; omega
+  -- the multiple of ten below and the one above
+  have i1 : RoundsTo ((10 * (c / 10) : Nat) * T) v ↔ r + c % 10 * S ≤ below := by rw [inside]; omega
+  have hbp : r < S := hr
+  have i2 : RoundsTo ((10 * (c / 10 + 1) : Nat) * T) v ↔ (10 - c % 10) * S ≤ p + r := by
+    have : S ≤ (10 - c % 10) * S := Nat.le_mul_of_pos_left _ (by omega)
+    rw [inside, Nat.mul_add, Nat.mul_one]; omega
+  have multiple : ∀ t : Nat, RoundsTo ((10 * t : Nat) * T) v → t = C * 10 ^ k → j - 1 = F + k →
+      Shortest x neg v (.make neg C (-(F : Int))) := by
+    intro t ht h1 h2
+    rw [hT] at ht
+    have t0 : 0 < t := by
+      refine Nat.pos_of_ne_zero fun h0 => ?_
+      have := low ht
+      rw [h0, ← hT] at this
+      have e0 : ((10 * 0 : Nat) : Rat) = 0 := rfl
+      grind
+    have C0 : 0 < C := Nat.pos_of_ne_zero fun h0 => by rw [h0, Nat.zero_mul] at h1; omega
+    have := shortest_multiple hx hv width low high ht
+    obtain ⟨a1, a2⟩ := make_spec (neg := neg) (j := -(j : Int) + 1) t0
+    obtain ⟨a3, a4⟩ := make_spec (neg := neg) (j := -(F : Int)) C0
+    rwa [eq_of_mag (a3.trans a1.symm) (by
+      rw [a2, a4, h1, show -(F : Int) = -(j : Int) + 1 + k by omega, ten_zpow_add, Rat.natCast_mul, natCast_ten_pow,
+        Rat.mul_assoc])]
+  rcases hspec with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩ | ⟨h1, h2, h3, h4⟩
+  · exact multiple _ (i1.2 h1) h2 h3
+  · exact multiple _ (i2.2 h1) h2 h3
+  -- no multiple of ten
+  have le_T : ∀ {a b : Nat}, a ≤ b → (a : Rat) * T ≤ b * T := fun h => (mul_le_mul_iff T0).2 (natCast_le.2 h)
+  have none : ∀ k : Nat, ¬ RoundsTo ((10 * k : Nat) * T) v := by
+    intro k hk
+    by_cases hle : k ≤ c / 10
+    · exact h1 (i1.1 (hk.between (.inl ⟨le_T (by omega), Rat.le_trans (le_T (by omega)) cv.1⟩)))
+    · exact h2 (i2.1 (hk.between (.inr ⟨Rat.le_trans (Rat.le_of_lt cv.2) (le_T (by omega)), le_T (by omega)⟩)))
+  subst h3
+  have hC : RoundsTo (C * T) v ∧ C = if 2 * r < S ∨ 2 * r = S ∧ c % 2 = 0 then c else c + 1 := by
+    rw [inside]
+    split at h4
+    · next hn => obtain ⟨rfl, _⟩ := h4; exact ⟨⟨by omega, by omega⟩, (ite_eq_left hn).symm⟩
+    · next hn => subst h4; rw [Nat.add_mul]; exact ⟨⟨by omega, by omega⟩, (ite_eq_right hn).symm⟩
+  have near := near C hC.2
+  rw [hT] at none hC near
+  exact shortest_nearest hx hv low high hC.1 none near
+
 /-! ## The other floats -/
 
 theorem unpackFloat_special {x : Float} {u : UnpackedFloat} (h : unpackFloat x = u) (hu : ∀ s m e h, u ≠ .finite s m e h) :
@@ -1157,13 +1902,13 @@ open JsonSpec Internal Float.Model Float.Model.UnpackedFloat
 variable {x : Float} {y : JsonNumber}
 
 /-- The search finds the least number of digits. -/
-theorem ofFloat?_best {s : Sign} {m : Nat} {e : Int} {h : 0 < m} (hx : unpackFloat x = .finite s m e h) :
-    ∃ y n, ofFloat? x = some y ∧ n < 17 ∧ Best x (decide (s = .negative)) (m * 2 ^ e) (n + 1) y ∧
+theorem searchFloat?_best {s : Sign} {m : Nat} {e : Int} {h : 0 < m} (hx : unpackFloat x = .finite s m e h) :
+    ∃ y n, searchFloat? x = some y ∧ n < 17 ∧ Best x (decide (s = .negative)) (m * 2 ^ e) (n + 1) y ∧
       ∀ y' : JsonNumber, y'.toFloat = x → ¬ y'.coeff < 10 ^ n := by
   have hv := value_finite hx
   have hc := (unpack_finite (unpackFloat_eq x ▸ hx)).2
   have hl := leading_spec hc
-  unfold ofFloat?
+  unfold searchFloat?
   rw [hx]
   simp only
   generalize decide (s = .negative) = neg at *
@@ -1199,6 +1944,34 @@ theorem ofFloat?_best {s : Sign} {m : Nat} {e : Int} {h : 0 < m} (hx : unpackFlo
       exact this y' hy' hd
   · exact absurd (h2 17 (by decide) (by decide)) (ofDigits?_17 hc hv hl)
 
+/-- The result is a nearest one of the shortest numbers, by either way. Of two that are equally near, `Best` does not say which:
+that it is the one with the even last digit is tested against the search, not proved. -/
+theorem ofFloat?_best {s : Sign} {m : Nat} {e : Int} {h : 0 < m} (hx : unpackFloat x = .finite s m e h) :
+    ∃ y n, ofFloat? x = some y ∧ n < 17 ∧ Best x (decide (s = .negative)) (m * 2 ^ e) (n + 1) y ∧
+      ∀ y' : JsonNumber, y'.toFloat = x → ¬ y'.coeff < 10 ^ n := by
+  unfold ofFloat?
+  simp only
+  split
+  · exact searchFloat?_best hx
+  · next hq =>
+    obtain ⟨n, hn⟩ := shortestWord_shortest hx hq
+    exact ⟨_, n, rfl, hn⟩
+
+/-- The zeros, the infinities and NaN are left to the search. -/
+theorem ofFloat?_other {u : UnpackedFloat} (hu : unpackFloat x = u) (h : ∀ s m e h, u ≠ .finite s m e h) :
+    ofFloat? x = match (generalizing := false) u with | .zero _ => some zero | _ => none := by
+  unfold ofFloat?
+  simp only
+  split
+  · unfold searchFloat?
+    rw [hu]
+    cases u with
+    | finite s m e h' => exact absurd rfl (h s m e h')
+    | _ => rfl
+  · next hq =>
+    obtain ⟨w, _, _, _, _, _, ⟨w1, w2⟩, hE, _⟩ := shortestWord_spec hq
+    exact absurd (hu.symm.trans (unpackFloat_word w1 w2 hE)) (h _ _ _ _)
+
 /-- There is a number exactly if the float is one. -/
 theorem ofFloat?_eq_none : ofFloat? x = none ↔ floatValue x = none := by
   cases hu : unpackFloat x with
@@ -1207,16 +1980,16 @@ theorem ofFloat?_eq_none : ofFloat? x = none ↔ floatValue x = none := by
     rw [h1, value_finite hu]; simp
   | zero s =>
     have hu' : x.toModel.unpack = _ := unpackFloat_eq x ▸ hu
-    unfold ofFloat? floatValue
-    rw [hu, hu']; simp
+    unfold floatValue
+    rw [ofFloat?_other hu (by simp), hu']; simp
   | infinity s =>
     have hu' : x.toModel.unpack = _ := unpackFloat_eq x ▸ hu
-    unfold ofFloat? floatValue
-    rw [hu, hu']; simp
+    unfold floatValue
+    rw [ofFloat?_other hu (by simp), hu']; simp
   | notANumber =>
     have hu' : x.toModel.unpack = _ := unpackFloat_eq x ▸ hu
-    unfold ofFloat? floatValue
-    rw [hu, hu']; simp
+    unfold floatValue
+    rw [ofFloat?_other hu (by simp), hu']; simp
 
 theorem ofFloat?_zeros : ofFloat? 0.0 = some zero ∧ ofFloat? (-0.0) = some zero := by decide +kernel
 
@@ -1231,8 +2004,8 @@ theorem ofFloat?_toFloat (h : ofFloat? x = some y) (hx : x ≠ -0.0) : y.toFloat
     · rw [ofFloat?_zeros.1] at h; cases h
       exact toBits_inj.1 (by decide +kernel)
     · exact absurd h' hx
-  | infinity s => unfold ofFloat? at h; rw [hu] at h; cases h
-  | notANumber => unfold ofFloat? at h; rw [hu] at h; cases h
+  | infinity s => rw [ofFloat?_other hu (by simp)] at h; cases h
+  | notANumber => rw [ofFloat?_other hu (by simp)] at h; cases h
 
 /-- **The shortest**: a number that gives the same float has at least as many digits. -/
 theorem ofFloat?_shortest (h : ofFloat? x = some y) {y' : JsonNumber} (h' : y'.toFloat = x) {n : Nat}
@@ -1245,10 +2018,10 @@ theorem ofFloat?_shortest (h : ofFloat? x = some y) {y' : JsonNumber} (h' : y'.t
       h3 y' h' (Nat.lt_of_lt_of_le hn (Nat.pow_le_pow_right (by decide) hle))
     exact Nat.lt_of_lt_of_le h2.digits (Nat.pow_le_pow_right (by decide) hk)
   | zero s =>
-    unfold ofFloat? at h; rw [hu] at h; cases h
+    rw [ofFloat?_other hu (by simp)] at h; cases h
     exact Nat.pow_pos (by decide)
-  | infinity s => unfold ofFloat? at h; rw [hu] at h; cases h
-  | notANumber => unfold ofFloat? at h; rw [hu] at h; cases h
+  | infinity s => rw [ofFloat?_other hu (by simp)] at h; cases h
+  | notANumber => rw [ofFloat?_other hu (by simp)] at h; cases h
 
 /-- It has at most 17 digits. -/
 theorem ofFloat?_digits (h : ofFloat? x = some y) : y.coeff < 10 ^ 17 := by
@@ -1257,9 +2030,9 @@ theorem ofFloat?_digits (h : ofFloat? x = some y) : y.coeff < 10 ^ 17 := by
     obtain ⟨y₀, k, h1, hk, h2, _⟩ := ofFloat?_best hu
     rw [h] at h1; cases h1
     exact Nat.lt_of_lt_of_le h2.digits (Nat.pow_le_pow_right (by decide) hk)
-  | zero s => unfold ofFloat? at h; rw [hu] at h; cases h; decide
-  | infinity s => unfold ofFloat? at h; rw [hu] at h; cases h
-  | notANumber => unfold ofFloat? at h; rw [hu] at h; cases h
+  | zero s => rw [ofFloat?_other hu (by simp)] at h; cases h; decide
+  | infinity s => rw [ofFloat?_other hu (by simp)] at h; cases h
+  | notANumber => rw [ofFloat?_other hu (by simp)] at h; cases h
 
 /-- **The nearest of the shortest**: no number that gives the same float and is no longer is nearer to the value of the
 float. If another one is as near, then `y` is the one whose last digit is even. -/
@@ -1338,7 +2111,7 @@ theorem ofFloat?_nearest (h : ofFloat? x = some y) {v : Rat} (hv : floatValue x 
     have hz : y'.coeff = 0 := by simpa using hd 0 (by decide)
     rw [coeff_zero hz]
     exact ⟨Rat.le_refl, fun _ => .inl rfl⟩
-  | infinity s => unfold ofFloat? at h; rw [hu] at h; cases h
-  | notANumber => unfold ofFloat? at h; rw [hu] at h; cases h
+  | infinity s => rw [ofFloat?_other hu (by simp)] at h; cases h
+  | notANumber => rw [ofFloat?_other hu (by simp)] at h; cases h
 
 end JsonLib.JsonNumber

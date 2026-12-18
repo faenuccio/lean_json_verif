@@ -648,6 +648,39 @@ def pushInt64Fast (out : String) (n : Int64) : String := pushInteger (if n < 0 t
     simp [h, this]
   · simp [h]
 
+/-- Append `±c · 10^(-f)`. -/
+def pushDecimal (out : String) (neg : Bool) (c f : UInt64) : String := pushNumber out (.make neg c.toNat (-(f.toNat : Int)))
+/-- `pushDecimal` in the compiled program. The call of `pushNumber` is for `c` with a zero at the end or above 2^63, which
+`shortestWord` does not give. -/
+def pushDecimalFast (out : String) (neg : Bool) (c f : UInt64) : String :=
+  if f = 0 then pushInteger (if neg && c ≠ 0 then out.push '-' else out) c
+  else if c % 10 = 0 || 0x7FFFFFFFFFFFFFFF < c then pushNumber out (.make neg c.toNat (-(f.toNat : Int)))
+  else
+    let out := if neg then out.push '-' else out
+    if isTiny c.toNat f.toNat then pushScientific out c.toNat (-(f.toNat : Int)) else pushPoint out c f.toNat
+@[csimp] theorem pushDecimal_fast : @pushDecimal = @pushDecimalFast := by
+  funext out neg c f
+  unfold pushDecimal pushDecimalFast
+  split
+  · next h =>
+    subst h
+    have : c ≠ 0 ↔ c.toNat ≠ 0 := not_congr UInt64.toNat_inj.symm
+    simp only [this, pushInteger_eq]
+    exact pushNumber_make out neg c
+  split
+  · rfl
+  · next h0 h =>
+    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at h
+    have hf : f.toNat ≠ 0 := fun h => h0 (UInt64.toNat_inj.1 h)
+    have hc : c.toNat % 10 ≠ 0 := fun h' => h.1 (UInt64.toNat_inj.1 (by rw [UInt64.toNat_mod]; exact h'))
+    have hw : c.toNat ≤ 0x7FFFFFFFFFFFFFFF := Nat.le_of_not_lt fun h' => h.2 (UInt64.lt_iff_toNat_lt.2 h')
+    rw [JsonNumber.make, dite_eq_left hc]
+    have he : ¬ (0 : Int) ≤ -(f.toNat : Int) := by omega
+    simp only [pushNumber, ite_eq_right he, Int.natAbs_neg, Int.natAbs_natCast]
+    split
+    · rfl
+    · rw [pushFixed_fast, pushFixedFast, ite_eq_left ⟨hf, hw⟩]; simp
+
 /-! ## Arrays and objects -/
 
 /-- The whitespace that is inserted, and the form of numbers. The numbers are depths: that of the elements for `first`, `next`, and that of

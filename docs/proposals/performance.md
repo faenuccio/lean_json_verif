@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5 and C1; their
+Status: third version, 2026-12-17. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1 and F2; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -13,6 +13,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   The end of a string is found up to 5 times as fast (S3), so texts with long strings are read 1.1 to 1.9 times as fast.
   Sixteen bytes are compared at once (S4): the index of ordinary texts takes 0.57 to 0.75 of the time, trees 0.86 to 0.92.
   Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.85 of the time.
+  Floats from 2^(-37) to 2^52 are written 3 to 8 times as fast (F2).
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -46,7 +47,8 @@ This table has only what is still slow or large.
 
 | What | Now | Baseline | Cause |
 |---|---|---|---|
-| write typed, floats (`canada`) | 133 MB/s, serde_json 1422 | | a search for the shortest digits (trial 1) |
+| write typed, floats (`canada`) | 445 MB/s, serde_json 1422 | | the digits, one character at a time; see [F2](#f2-floats-written-with-one-product-of-words) |
+| write typed, floats below 2^(-37) or from 2^52 on | 0.5 to 2 µs each | | a search for the shortest digits ([F2](#f2-floats-written-with-one-product-of-words)) |
 | read typed, records | 173 MB/s | | allocation; the index |
 | read typed, floats with exponents beyond ±250 | 0.4 to 1.0 µs each | | large integers; see [P1](#p1-floats-with-one-product-of-words-45) |
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
@@ -77,7 +79,7 @@ In Lean v4.37.0 every power of natural numbers, even `10^0`, is computed by GMP 
 | write a tree, canada / decimals_17 | 117 / 106 | 327 / 303 |
 | read typed, canada / records | 60.5 / 138 | 64.4 / 149 |
 
-**F1**, the shortest digits of a float from the interval around it, was *not needed* after this (a method without large numbers is now tried, see [Order](#order)): it would make one function 1.2 to 1.6
+**F1**, the shortest digits of a float from the interval around it, was *not needed* after this (with words it was done later, see [F2](#f2-floats-written-with-one-product-of-words)): it would make one function 1.2 to 1.6
 times as fast, for 300 to 500 lines of proof.
 
 ### M2. Shared constants for small values, and lines (#33)
@@ -674,6 +676,44 @@ twitter as a single file 27 instead of 18, though 16 of them need less than befo
 Tried and left out: a sorted copy of each object, without positions (`sortedObject` for one object at a time). Objects in no order then gain only
 0 to 15 % time, and one of 100,000 names needs more memory than before.
 
+### F2. Floats written with one product of words
+
+The shortest digits of a float were found by a search: about four lengths are tried, and five to seven numbers read back, 100 of the 150 ns
+for a number. Now `shortestWord` computes the interval of the numbers that are read as the float. From 2^(-37) to 2^52 a power of five
+below 2^64 makes everything an integer, so one product of two words is exact. At most one multiple of ten units is in the interval; if one is, it
+is the shortest, and if not, the nearest unit is. That the multiple of ten is tried first is also how
+[zmij](https://github.com/vitaut/zmij) proceeds; no text or code comes from there. Every other float is left to the search.
+
+ns for each number in an array, medians of several runs of two builds, ef038ac against this change:
+
+| | before | after | times |
+|---|--:|--:|--:|
+| **typed: canada, MB/s** | 122 | 445 | 3.7 |
+| **typed: records, MB/s** | 388 | 855 | 2.2 |
+| canada / decimals_17 | 154 / 178 | 42 / 51 | 3.7 / 3.5 |
+| one decimal / two / six | 158 / 149 / 149 | 23 / 29 / 35 | 6.8 / 5.1 / 4.2 |
+| integers as floats, 4 digits / 12 digits | 140 / 151 | 17 / 31 | 8.4 / 4.9 |
+| results of computations, 15 to 17 digits | 192 | 56 | 3.4 |
+| around 10^(-9) | 622 | 88 | 7.1 |
+| `ofFloat?` alone, canada | 123 | 23 | 5.4 |
+| canonical text of a tree, canada / records, ms | 22.5 / 16.8 | 10.5 / 11.4 | 2.1 / 1.5 |
+| exponents / random bits | 1501 / 2047 | 1481 / 2011 | 1.0 |
+| above 2^53 | 475 | 480 | 0.99 |
+
+Worse, as the test comes before the search: floats from 2^52 to 2^53 (the integers from 4.5 · 10^15 to 9 · 10^15) are written 5 %
+slower (177 instead of 169 ns), floats below 2^(-37) 1.7 to 2.3 %, those above 2^53 1 %, and as canonical text 1.5 %. The peak of memory is the same.
+The definition of `ofFloat?` has changed, and its theorems are the same. An equality for the compiler (`csimp`) would need the whole
+proof about floats, over 2,000 lines and the specification, inside the library. The proof is about 790 lines, more than the 350 to 520 estimated,
+and has no bounds for errors, as nothing is rounded.
+
+Rejected: the same number only as a guess for the length, checked by the functions of the search. This needs 40 to 80 lines of proof, but the check
+takes 78 of 90 ns, and canada gains 1.14 to 1.19 times.
+Left for later, measured without proof:
+* *Two digits for each division*: 7 % for canada. Groups of two, three or four digits from a table, or eight digits computed in one word, are no
+  better over all.
+* *The method of zmij* for all other floats, with powers of 128 bits (10 KB): 100 instead of 1,500 ns for exponents, 50 instead of 480 above
+  2^53; nothing for usual floats. 600 to 1,200 lines of proof are estimated. It would stand where the search is called now.
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
@@ -751,7 +791,7 @@ Trials without proof come first. A version is proved only if it reaches the gain
 
 | | Trial | Proved if |
 |---|---|---|
-| **1** | Floats written with the method of zmij, as serde_json and simdjson do: two products of words in place of a search. Its [authors](https://github.com/vitaut/zmij) publish a proof in Lean, which uses Mathlib, leaves out most powers of two, and was not checked by us. It replaces F1 | typed writing of `canada` is 1.5 times as fast, and ordinary floats gain too |
+| **1** | Floats written with products of words in place of a search. It replaces F1 | typed writing of `canada` is 1.5 times as fast, and ordinary floats gain too. **Done**: 3.7 times, see [F2](#f2-floats-written-with-one-product-of-words) |
 | **2** | Typed records with fewer allocations: numbers straight from the digits to the value, no array of positions for each object, number arrays reserved; also the techniques of [con-leche](https://github.com/leanprover/con-leche), which reads its one format in a single pass without an index | 10 % less time on `records`. **Reached** (2026-12-17): `records` in 0.87 of the time, numbers in 0.64; the proof has begun |
 | **3** | The structure of a text found with bit masks, the method of simdjson. This plan had rejected it as slower without vector instructions, without a measurement | `Doc.parse` is 1.25 times as fast on ordinary files, and small documents lose at most 3 %. **Done** with 16 bytes at a time: [S4](#s4-ends-are-found-16-bytes-at-a-time) |
 

@@ -60,10 +60,17 @@ instance : ToJson Float where
   toJson x := match JsonNumber.ofFloat? x with
     | some n => .num n
     | none => .str (if x.isNaN then "NaN" else if x < 0 then "-Infinity" else "Infinity")
-  append x out := match JsonNumber.ofFloat? x with
-    | some n => Internal.pushNumber out n
-    | none => Internal.pushString false out (if x.isNaN then "NaN" else if x < 0 then "-Infinity" else "Infinity")
-  append_eq x out := by split <;> rfl
+  append x out :=
+    let q := Internal.shortestWord x.toBits
+    if q ≠ 0 then Internal.pushDecimal out (x.toBits >>> 63 ≠ 0) (q >>> 5) (q &&& 31)
+    else match JsonNumber.ofFloat? x with
+      | some n => Internal.pushNumber out n
+      | none => Internal.pushString false out (if x.isNaN then "NaN" else if x < 0 then "-Infinity" else "Infinity")
+  append_eq x out := by
+    simp only
+    split
+    · next h => rw [JsonNumber.ofFloat?, ite_eq_right h]; rfl
+    · split <;> rfl
 
 /-! ## Arrays, pairs, options -/
 
