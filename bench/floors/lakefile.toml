@@ -1,0 +1,22 @@
+name = "floors"
+version = "0.1.0"
+license = "Apache-2.0"
+licenseFiles = ["../../LICENSE"]
+defaultTargets = ["floors"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "JsonLib"
+path = "../../json_lib"
+
+# The types of the typed tasks, shared with the Lean drivers of the suite.
+[[lean_lib]]
+name = "Harness"
+srcDir = "../drivers/lean"
+
+# `lake exe floors`: each operation of the library next to a program that does only the work it cannot avoid. See `run.sh`.
+[[lean_exe]]
+name = "floors"
+root = "Floors"

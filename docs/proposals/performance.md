@@ -73,6 +73,58 @@ allocating and freeing 20 to 25 %; finding the field for each name 20 %, with O2
 of which S2 has removed most for ASCII; copying them 2 %. The rest is spread over many functions.
 Of the 15.5 objects allocated for each record the result needs 5.5; since T2 and T3 it is 10.5.
 
+## How far from the floor
+
+To know when to stop, each main operation is set beside a *floor*: a program in Lean that does only the work that every program
+with the same result has to do, with all else prepared before the clock starts. The time of the library divided by that of the floor
+is the room that is left. The programs are in `bench/floors/` (a package of their own, outside the library); `bench/floors/run.sh`
+builds them and measures again.
+
+* *Tree*: the same `Json` built from a flat list of tokens. Each string is copied from bytes and checked as UTF-8 with
+  `Internal.slice`, as every reader must; each node and number is allocated; arrays have their final size; the names of objects come
+  from a shared table, as in the reader. Finding the tokens is not included: "tree + scan" adds the floor of the index.
+* *Index* (`Doc.parse`): one pass over the bytes, 16 at a time with `Internal.mark16`, marking quotes, backslashes, brackets, commas
+  and colons (the first stage of [simdjson](https://github.com/simdjson/simdjson), without its checks), and an array with as many
+  entries as the index, of its final size.
+* *Typed reading* (`fromBytes?`): the result built again from a decoded copy, every object, string and float allocated anew, the
+  strings copied and checked. `fromBytes?` makes the index first, so "+ index" adds that floor.
+* *Writing*: the finished text appended in the writer's pieces, one for each token (a bracket, a comma, a colon, a whole string, a
+  number). One copy of the whole text takes 25 to 86 times less than the writer on every file: the bytes cost little, the pieces the rest.
+
+No floor includes turning digits into numbers or numbers into digits, or decoding escapes; for `canada` that work is most of the gap.
+
+Library at d82a0b2 (with flat numbers, #74, and strings checked once, #77), one fast core, lower quartile of 15 samples. Against a first
+run at 0236a42, the columns without trees moved by at most 6 %; trees took 4 to 10 % less, and their floor up to 24 % less (`canada`),
+since a flat number is one object fewer for the floor too. Library ÷ floor:
+
+| | tree | tree + scan | index | typed | typed + index | write | typed write |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| twitter | 2.42 | 1.99 | 3.90 | | | 1.60 | |
+| citm_catalog | 2.48 | 1.74 | 2.76 | | | 1.35 | |
+| canada | 2.59 | 2.12 | 3.46 | 5.77 | 4.15 | 3.30 | 3.50 |
+| records | 1.64 | 1.46 | 4.40 | 3.44 | 2.84 | 1.27 | 0.87 |
+| github_events | 2.45 | 2.03 | 2.87 | | | 2.16 | |
+| size_10MB | 1.57 | 1.41 | 4.40 | | | 1.21 | |
+| texts_short | 1.10 | 1.02 | 3.78 | | | 1.96 | |
+| orders | 1.88 | 1.69 | 4.13 | 3.35 | 2.83 | 1.34 | 1.01 |
+| products | 2.03 | 1.78 | 3.52 | 3.91 | 3.17 | 1.65 | 1.38 |
+| events | 1.80 | 1.59 | 3.77 | 3.46 | 2.84 | 1.54 | 1.17 |
+
+What it says:
+
+* *Typed reading has the most room*: 2.8 to 3.2 times the floor of index and result, 4.2 for `canada`. The index is a quarter of its
+  time (0.21 to 0.27); the rest, decoding into fields, is 2.5 to 3.1 times the floor of the result objects alone (4.4 for `canada`,
+  where the floats are read). This is where the extra objects (10.5 for each record where 5.5 are needed) and finding the field of
+  each name go.
+* *The index* is 2.8 to 4.4 times one pass that only marks bytes. The floor checks nothing, so part of this cannot go; what is left
+  can only be had with a different design of the index (in two stages, as in simdjson), not by small steps.
+* *Trees* are 1.0 to 2.1 times "tree + scan". Texts of strings (`texts_short`, 1.02) and `size_10MB` (1.41) are at or near their
+  floor: there copying the strings is the cost, and it cannot go. The most is left in `canada` (2.12, numbers read from digits) and
+  `github_events` and `twitter` (about 2.0).
+* *Writing* is at or below the floor of its pieces for typed data (0.87 to 1.17, except products 1.38) and 1.2 to 2.0 for trees; only
+  `canada` (3.3) is far, from writing floats ([F3](#f3-two-digits-for-each-division)). A faster writer would need fewer pieces, not
+  faster ones.
+
 ## Done
 
 MB/s before and after, on an i7-12700, unless something else is said.
