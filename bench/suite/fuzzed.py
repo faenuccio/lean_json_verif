@@ -7,6 +7,7 @@ has a seed of its own, so a single document can be made again and kept as a test
 """
 
 import gzip
+import hashlib
 import json
 import math
 import os
@@ -19,6 +20,7 @@ from pathlib import Path
 from . import generate, machine
 from .build import build_lean, export_library
 from .common import CACHE, REPOSITORY, Step, environment, output
+from .measure import ROUGH
 from .memory import small_pages
 from .process import LEAN_STACK, measure
 
@@ -83,7 +85,7 @@ def parameters(rng):
         "numbers": [round(spike(rng, 0.7, 0.01, 1.0), 3) for _ in range(6)],
         "negative": round(rng.choice([0.0, 0.1, 0.5]), 2),
         # names: how many different ones, their length, and repeated names in one object
-        "names": rng.choice([1, 3, 10, 100, 10_000]),
+        "names": rng.choice([1, 3, 10, 100, 2000]),
         "name_length": round(log_uniform(rng, 1, 40)),
         "records": rng.random() < 0.5,  # the objects of one container have the same names in the same order
         "repeated": round(spike(rng, 0.1, 0.01, 0.3), 3),
@@ -101,56 +103,70 @@ class Writer:
         self.parts = []
         self.size = 0
         style = p["whitespace"]
-        self.after_comma = {"space": " ", "random": None}.get(style, "")
-        self.after_colon = {"space": " ", "pretty": " ", "tabs": " ", "crlf": " ", "random": None}.get(style, "")
+        self.random = style == "random"  # any whitespace, wherever JSON allows it
+        self.after_comma = {"space": " "}.get(style, "")
+        self.after_colon = {"space": " ", "pretty": " ", "tabs": " ", "crlf": " "}.get(style, "")
         self.newline = {"pretty": "\n", "tabs": "\n", "crlf": "\r\n"}.get(style)
         self.indent = {"pretty": "  ", "tabs": "\t", "crlf": " "}.get(style, "")
         if p["kind"] == "random":
             rng2 = random.Random(rng.random())
-            self.name_pool = [self.make_name(rng2) for _ in range(min(p["names"], 2000))]
+            self.name_pool, seen = [], set()
+            for _ in range(p["names"]):  # different names
+                name = self.make_name(rng2)
+                while name in seen:
+                    name = name[:-1] + rng2.choice(LETTERS) + '"'
+                seen.add(name)
+                self.name_pool.append(name)
 
     def emit(self, text):
         self.parts.append(text)
-        self.size += len(text)
+        self.size += len(text.encode())
 
-    def space(self, fixed):
-        if fixed is None:
-            return " " * self.rng.choice([0, 0, 1, 1, 2, 7])
+    def space(self, fixed=""):
+        """`fixed`, or in the random style any whitespace."""
+        if self.random:
+            return self.rng.choice(["", "", "", " ", " ", "  ", "\n", "\t", "\r\n  ", " " * 7, "\n\t\t"])
         return fixed
 
     def separator(self, depth):
-        self.emit("," + (self.newline + self.indent * depth if self.newline else self.space(self.after_comma)))
+        self.emit(self.space() + "," + (self.newline + self.indent * depth if self.newline else self.space(self.after_comma)))
 
     def opening(self, bracket, depth):
-        self.emit(bracket + (self.newline + self.indent * depth if self.newline else ""))
+        self.emit(bracket + (self.newline + self.indent * depth if self.newline else self.space()))
 
     def closing(self, bracket, depth):
-        self.emit((self.newline + self.indent * depth if self.newline else "") + bracket)
+        self.emit((self.newline + self.indent * depth if self.newline else self.space()) + bracket)
+
+    def colon(self):
+        return self.space() + ":" + self.space(self.after_colon)
 
     # strings
 
-    def characters(self, count, rng=None):
+    def characters(self, count, rng=None, limit=None):
+        """About `count` characters, and not many more than `limit` bytes."""
         rng = rng or self.rng
-        p, out, i = self.p, [], 0
-        while i < count:
+        p, out, i, size = self.p, [], 0, 0
+        while i < count and (limit is None or size < limit):
             chance = rng.random()
             if chance < p["escapes"]:
-                out.append(rng.choice(ESCAPES))
+                piece = rng.choice(ESCAPES)
                 i += 1
             elif chance < p["escapes"] + p["wide"] / p["runs"]:
                 run = max(1, round(rng.expovariate(1 / p["runs"])))
-                out.append("".join(rng.choice(WIDE[p["bytes"]]) for _ in range(run)))
+                piece = "".join(rng.choice(WIDE[p["bytes"]]) for _ in range(run))
                 i += run
             else:
                 run = max(1, round(rng.expovariate(1 / 6)))
-                out.append("".join(rng.choice(LETTERS) for _ in range(run)) + (" " if rng.random() < 0.5 else ""))
+                piece = "".join(rng.choice(LETTERS) for _ in range(run)) + (" " if rng.random() < 0.5 else "")
                 i += run + 1
+            out.append(piece)
+            size += len(piece.encode())
         return "".join(out)
 
-    def string(self):
+    def string(self, limit):
         p = self.p
         length = round(p["length"] * math.exp(self.rng.gauss(0, p["spread"]))) if p["length"] else 0
-        return '"' + self.characters(length) + '"'
+        return '"' + self.characters(length, limit=limit) + '"'
 
     def make_name(self, rng):
         length = max(0, round(self.p["name_length"] * math.exp(rng.gauss(0, 0.5))))
@@ -158,9 +174,11 @@ class Writer:
 
     # numbers
 
-    def number(self):
+    def number(self, kinds):
+        """A number of one of the `kinds`, with their shares: 0 to 3 integers, 4 and 5 decimals."""
         rng, p = self.rng, self.p
-        kind = rng.choices(range(6), p["numbers"])[0]
+        shares = [p["numbers"][k] for k in kinds]
+        kind = rng.choices(kinds, shares)[0] if sum(shares) else rng.choices(range(6), p["numbers"])[0]
         sign = "-" if rng.random() < p["negative"] else ""
         if kind == 0:  # small integers
             return sign + str(rng.randrange(1000))
@@ -171,7 +189,7 @@ class Writer:
         if kind == 3:  # long integers
             return sign + generate.digits(rng, rng.randint(22, 80))
         if kind == 4:  # short decimals
-            return sign + str(rng.randrange(1000)) + "." + generate.digits(rng, rng.randint(1, 3))
+            return sign + str(rng.randrange(1000)) + "." + "".join(rng.choices("0123456789", k=rng.randint(1, 3)))
         mantissa = generate.digits(rng, rng.randint(1, 19))  # long decimals and exponents
         text = mantissa[0] + "." + mantissa[1:] if len(mantissa) > 1 else mantissa
         if rng.random() < 0.6:
@@ -184,32 +202,48 @@ class Writer:
         rng, p = self.rng, self.p
         kind = rng.choices(range(5), p["weights"])[0] if depth < p["depth"] else rng.choices(range(4), p["weights"][:4] if sum(p["weights"][:4]) else [1, 1, 1, 1])[0]
         if kind == 0:
-            self.emit(self.string())
-        elif kind in (1, 2):
-            self.emit(self.number())
+            self.emit(self.string(max(budget, 8)))
+        elif kind == 1:
+            self.emit(self.number((0, 1, 2, 3)))
+        elif kind == 2:
+            self.emit(self.number((4, 5)))
         elif kind == 3:
             self.emit(rng.choice(["true", "false", "null"]))
         else:
             width = max(0, round(rng.expovariate(1 / p["width"])))
             self.container(rng.random() < 0.5, depth + 1, width, budget)
 
-    def name(self, index):
-        rng, p = self.rng, self.p
-        if rng.random() < p["repeated"] and index > 0:
-            return self.name_pool[0]
+    def name(self, index, used, seen):
+        """The name of member `index` of an object with the names `used` so far (`seen` as a set). A name comes once in an object, unless
+        `repeated` asks for repeats. Where the pool runs out, names are made longer."""
+        rng, p, pool = self.rng, self.p, self.name_pool
+        if index > 0 and rng.random() < p["repeated"]:
+            return rng.choice(used)
         if p["records"]:
-            return self.name_pool[index % len(self.name_pool)]
-        return rng.choice(self.name_pool)
+            name = pool[index % len(pool)]
+        else:
+            name = rng.choice(pool)
+            for _ in range(8):
+                if name not in seen:
+                    break
+                name = rng.choice(pool)
+        while name in seen:
+            name = name[:-1] + LETTERS[index % 26] + '"'
+        return name
 
     def container(self, is_object, depth, width, budget):
         start = self.size
         self.opening("{" if is_object else "[", depth)
-        count = 0
+        count, used, seen = 0, [], set()
         while (width is None and self.size - start < budget) or (width is not None and count < width and self.size - start < budget):
             if count:
                 self.separator(depth)
             if is_object:
-                self.emit(self.name(count) + ":" + self.space(self.after_colon))
+                name = self.name(count, used, seen)
+                if name not in seen:
+                    seen.add(name)
+                    used.append(name)
+                self.emit(name + self.colon())
             self.value(depth, max(budget - (self.size - start), 0) // 2)
             count += 1
         self.closing("}" if is_object else "]", depth - 1)
@@ -225,13 +259,14 @@ def reformat(value, rng, p, writer, depth=1):
         items = list(value.items())
         if rng.random() < p["shuffle"]:
             rng.shuffle(items)
-        if rng.random() < p["unknown"]:
+        # Not in an object of one member: that is the wrapper of an alternative of a union, which has no room for more.
+        if len(items) > 1 and rng.random() < p["unknown"]:
             items.insert(rng.randrange(len(items) + 1), (generate.IGNORED, rng.choice(["A-17", 1234, None, ["old", 2]])))
         writer.opening("{", depth)
         for k, (name, member) in enumerate(items):
             if k:
                 writer.separator(depth)
-            writer.emit(json.dumps(name, ensure_ascii=False) + ":" + writer.space(writer.after_colon))
+            writer.emit(json.dumps(name, ensure_ascii=False) + writer.colon())
             reformat(member, rng, p, writer, depth + 1)
         writer.closing("}", depth - 1)
     elif isinstance(value, list):
@@ -280,7 +315,10 @@ def family(p):
 
 def build(revision, adapter):
     """Our library at a revision of this repository, with the adapter that fits its interface."""
-    commit = output("git", "-C", REPOSITORY, "rev-parse", "--verify", f"{revision}^{{commit}}")
+    try:
+        commit = output("git", "-C", REPOSITORY, "rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}")
+    except subprocess.CalledProcessError:
+        raise SystemExit(f"no such revision: {revision}") from None
     step = Step(commit=commit, name=f"fuzzed-{commit[:12]}", adapter=adapter, directory_in_repository="json_lib", package="JsonLib")
     print(f"building our library at {revision} ({commit[:12]})", flush=True)
     library = export_library(step)
@@ -320,11 +358,23 @@ def memory(step, task, file, schema):
     return result["peak_kb"] - result["before_kb"] if result.get("status") == "ok" else None
 
 
+def disturbed(state):
+    """Whether something else may have slowed a process down, by the rules of `measure.py` for rough runs; the clock is not
+    watched."""
+    return bool(state["throttled"] or state["busy_sibling"] > 0.1 or state["busy_elsewhere"] > ROUGH.busy
+                or state["waited"] > 0.005 + 0.05 * state["seconds"])  # fmt: skip
+
+
 def once(step, task, file, schema, cpu, samples, microseconds):
-    result = measure(command(step, task, file, schema, samples, microseconds, "-"), cpu, memory_gb=4, seconds=60, lean_stack=LEAN_STACK)
+    """The median time of a task and the memory it needs. A disturbed process is measured again, up to 3 times."""
+    for _ in range(4):
+        result = measure(command(step, task, file, schema, samples, microseconds, "-"), cpu, memory_gb=4, seconds=60, lean_stack=LEAN_STACK)
+        if result.get("status") != "ok" or not disturbed(result["machine"]):
+            break
     if result.get("status") != "ok":
         return {"status": result.get("status"), "note": result.get("note", "")}
-    return {"status": "ok", "ns": statistics.median(result["samples_ns"]), "kb": memory(step, task, file, schema)}
+    return {"status": "ok", "ns": statistics.median(result["samples_ns"]), "kb": memory(step, task, file, schema),
+            "disturbed": disturbed(result["machine"])}  # fmt: skip
 
 
 def pair(steps, task, file, schema, cpu, samples, microseconds, swap):
@@ -347,14 +397,16 @@ def summary_line(label, ratios):
 
 
 def compare(arguments):
+    if arguments.documents and arguments.seed is not None:
+        raise SystemExit("give either --seed or --documents")
     seed = arguments.seed if arguments.seed is not None else random.SystemRandom().getrandbits(48)
     if arguments.documents:
-        seed = "kept-" + "-".join(map(str, arguments.documents))[:60]
+        seed = "kept-" + hashlib.sha256(" ".join(map(str, arguments.documents)).encode()).hexdigest()[:12]
     print(f"seed {seed}", flush=True)
     steps = [build(arguments.base, arguments.adapter), build(arguments.new, arguments.adapter)]
     if arguments.draws == 0 and not arguments.documents:
         return
-    directory = FUZZED / f"{seed}"
+    directory = FUZZED / f"{seed}-{time.strftime('%Y%m%d-%H%M%S')}"
     directory.mkdir(parents=True, exist_ok=True)
     rng = random.Random(seed)
     draws = []
@@ -388,7 +440,7 @@ def compare(arguments):
     again = {}
     for task in tasks:
         for what in ("time", "memory"):
-            worst = sorted((r for r in rows if r["task"] == task and what in r), key=lambda r: -r[what])[: arguments.worst]
+            worst = sorted((r for r in rows if r["task"] == task and r.get(what, 0) > 1), key=lambda r: -r[what])[: arguments.worst]
             for r in worst:
                 key = (r["index"], task)
                 if key in again:
@@ -412,6 +464,8 @@ def compare(arguments):
         for r in rows:
             out.write(json.dumps(r) + "\n")
     (directory / "report.md").write_text(report)
+    for d in draws:  # each can be made again from its seed
+        d["file"].unlink()
     print(report)
     print(f"written to {directory}")
 
@@ -433,20 +487,30 @@ def write_report(arguments, seed, steps, draws, rows, again, tasks, cpu, seconds
         lines += ["**Different results** (one build failed or refused, the other not):", ""]
         lines += [f"- document {r['index']} (seed {draws[r['index']]['seed']}), {r['task']}: base {r['a']}, new {r['b']}" for r in failed]
         lines += [""]
+    both = [r for r in rows if r["a"]["status"] != "ok" and r["b"]["status"] != "ok"]
+    if both:  # most likely the generator is wrong
+        counts = ", ".join(f"{task} {sum(r['task'] == task for r in both)}" for task in tasks if any(r["task"] == task for r in both))
+        lines += [f"**Both builds failed** on {len(both)} measurements ({counts}):", ""]
+        lines += [f"- document {r['index']} (seed {draws[r['index']]['seed']}), {r['task']}: {r['a'].get('note', '')[:200]}" for r in both[:20]]
+        lines += ["- …"] if len(both) > 20 else []
+        lines += [""]
+    restless = sum(bool(x.get("disturbed")) for r in rows for x in (r["a"], r["b"]))
+    if restless:
+        lines += [f"{restless} processes were disturbed by other work even when measured 4 times; their figures are kept.", ""]
     for what in ("time", "memory"):
         lines += [f"## {what.capitalize()}", "", "| task | documents | median | 5 % | 95 % | worst |", "|---|--:|--:|--:|--:|--:|"]
         for task in tasks:
             ratios = [r[what] for r in rows if r["task"] == task and what in r]
             if ratios:
                 lines.append(summary_line(task, ratios))
-        lines += ["", "By family (all tasks but typed reading together):", "", "| family | documents | median | 5 % | 95 % | worst |", "|---|--:|--:|--:|--:|--:|"]
+        lines += ["", "By family and task:", "", "| family | documents | median | 5 % | 95 % | worst |", "|---|--:|--:|--:|--:|--:|"]
         families = sorted({draws[r["index"]]["family"] for r in rows})
         for f in families:
             for task in tasks:
                 ratios = [r[what] for r in rows if r["task"] == task and what in r and draws[r["index"]]["family"] == f]
                 if ratios:
                     lines.append(summary_line(f"{f}: {task}", ratios))
-        lines += ["", f"The worst documents for {what}, measured again {arguments.repeats} times:", "",
+        lines += ["", f"The worst documents for {what}; those above 1 measured again {arguments.repeats} times:", "",
                   "| task | document | first | again | base | family | seed | size |", "|---|--:|--:|--:|--:|---|--:|--:|"]  # fmt: skip
         for task in tasks:
             worst = sorted((r for r in rows if r["task"] == task and what in r), key=lambda r: -r[what])[: arguments.worst]

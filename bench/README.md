@@ -458,16 +458,22 @@ It builds our library at two revisions of this repository (commits, branches or 
 documents, and times both builds on each, in turn, on one idle fast core: `Doc.parse`, reading a tree, writing it, and, for typed documents,
 typed reading. Each document draws its own shape, so that a run does not repeat one:
 
-* its size, from 200 bytes to 0.6 MB, and its whitespace: none, spaces, indented lines, tabs, CR LF or random spaces;
+* its size, from 200 bytes to 0.6 MB, and its whitespace: none, spaces, indented lines, tabs, CR LF, or any whitespace wherever JSON allows it.
+  The size is a target in bytes: a random document has 1 to 1.6 times as much. A typed document has at least one object, and its whitespace comes
+  on top, so a small one can have up to 4 times as much;
 * the shares of strings, integers, decimals, `true`/`false`/`null` and nested arrays and objects, the depth and the width of the containers;
 * the length of the strings and how it varies, escapes, characters of 2, 3 or 4 bytes in UTF-8, alone or in runs;
 * the kinds of numbers: small integers, up to 18 digits, around 19 (where 64 bits end), long integers, short decimals, long decimals with exponents;
-* how many different names there are, their length, whether the objects of one array have the same names in the same order, and repeated names in one object;
+* how many different names there are (1 to 2000), their length, whether the objects of one array have the same names in the same order, and repeated
+  names in one object: without those, a name comes at most once in an object;
 * one document in five is typed data of `records`, `orders`, `products` or `events`, with a share of objects whose members are in another order, and of
-  objects with a member that the type does not have. New types would need new code in the drivers, so the types are those of the suite.
+  objects with a member that the type does not have (never in an object of one member: that is an alternative of a union). New types would need new code in the drivers, so the types are those of the suite.
 
-The report (`cache/fuzzed/SEED/report.md`, also printed) gives for each task and for each family of documents the median ratio of time and of memory
-(new to base), the 5th and 95th percentiles and the worst; the worst documents are measured again, five times, with the seed of each.
+The report (`cache/fuzzed/SEED-TIME/report.md`, also printed) gives for each task and for each family of documents the median ratio of time and of memory
+(new to base), the 5th and 95th percentiles and the worst; the worst documents that lose are measured again, five times, with the seed of each.
+It lists the documents on which a build failed: where both failed, the generator is most likely wrong. A process that other work disturbed
+is measured again, up to 3 times. The documents are deleted after the run, since each can be made again from its seed; the parameters of each are
+in `rows.jsonl.gz`. Each revision is built once, in `cache/build/steps/fuzzed-COMMIT` (about 230 MB); delete those directories when done.
 `bench.py fuzzed --document SEED FILE` writes a document again, to keep it as a test. The seed of the run is new each time and printed;
 `--seed` repeats a run. A run of 150 documents takes about 2 minutes, once both builds are there; `--documents SEED …` measures chosen documents in place of random ones.
 
