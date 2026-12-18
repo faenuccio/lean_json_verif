@@ -595,6 +595,15 @@ lemmas about progress moved there from `json_lib_verif`.
 strings of two Thai letters 0.83, 0.96; strings of 24 bytes that begin with an escape 0.87, 0.98; ASCII strings of 17, 18 and 20 bytes 0.91 to 0.94, 0.97 to 0.99;
 empty strings 0.75, 0.86; strings of one byte 0.71, 0.93; lines ending in CR LF 0.87, 0.92; numbers of one digit 1.00, 0.99, with a space 1.00, 1.00.
 Texts without strings do not run the new code; for them the three builds differ by up to 10 % in either direction, and the means by at most 2 %.
+
+These texts are arrays of about 1 MB with one string repeated (`["aaé", "aaé", …]`), timed as the lowest of three samples of at least 1.5 ms, in three
+builds whose code is moved by unused functions (the first is the usual build). Arrays without spaces give the same: strings of 10 bytes that begin with an
+escape 0.92, five Cyrillic or Arabic letters 0.94 to 0.96, ASCII strings of 17, 18 and 20 bytes 0.91 to 0.95, `"aaé"` 0.77.
+A second harness, built on its own, found losses for some of these with the usual flags: 1.10 to 1.12 for strings of 10 bytes that begin with an escape and
+for five letters of two bytes each, up to 1.09 for ASCII strings of 17 to 20 bytes and for `"aaé"`; and twitter 0.83 to 0.85, poet 0.68, records 0.86 to 0.88.
+With functions and loops aligned to 64 bytes most of the losses go (escape 1.08 to 1.11, letters 1.03 to 1.04), so they depend on where the code lies.
+A test of the first byte before the block, which would send such strings to `stringEnd` at once, stops the C compiler from comparing the 16 bytes at
+once (twitter 1.00 in place of 0.82), so it is not done.
 The peak of the memory is the same (within 2 MB granularity, for twitter, poet, strings_non_ascii, texts of 0.5 MB and of empty strings).
 The results are the same as before on all 669 test files and 100,000 random and damaged texts.
 
