@@ -13,7 +13,7 @@ bench/bench.py run         # a rough run of the main points on one core; several
 bench/bench.py memory --name my-memory      # the memory of every operation, about 5 minutes
 bench/bench.py cores --name my-cores        # 1, 2, 4 and 8 cores, about 25 minutes
 bench/bench.py report bench/results/NAME    # write the report again, and draw the charts
-bench/bench.py speed       # draw speed.png and speed.gif, see "Results so far"
+bench/bench.py speed       # draw speed.png, speed.gif, time.png and time.gif, see "Results so far"
 ```
 
 `run` writes `results/NAME/results.jsonl.gz` (the raw data, one line of JSON for each process) and `results/NAME/report.md`. The report says with which command it was made. An earlier run of the same
@@ -325,7 +325,9 @@ many documents (`parse_many`), which the suite does not measure. Our library doe
 ![The speed of our library beside Lean core, serde_json, yyjson and simdjson in 82 tests](speed.png)
 
 [`speed.gif`](speed.gif) shows the same from step to step. Each test has a scale of its own, 1 being the geometric mean of the two middle ones of the four other libraries, so heights can be compared
-between libraries, not between tests. The measurement is a rough one of all 23 steps up to #60, two runs of five processes each joined, [`results/speed-2026-12-18`](results/speed-2026-12-18/report.md); the medians of the two runs agree within 5 % on all but 11 of 2,865 results.
+between libraries, not between tests. The scale is logarithmic, so that a factor looks the same in every test. [`time.png`](time.png) and
+[`time.gif`](time.gif) show the time on the same scale, 1 divided by the speed, on a linear axis: lower is faster, and the animation shows how
+much time the steps saved. Both animations last 15 seconds. The measurement is a rough one of all 23 steps up to #60, two runs of five processes each joined, [`results/speed-2026-12-18`](results/speed-2026-12-18/report.md); the medians of the two runs agree within 5 % on all but 11 of 2,865 results.
 Reading is the task `read`, which does not touch what was read, so work that a library puts off is not counted; see [Method](#method). `integers_20_to_40` is missing because simdjson refuses
 such integers; `decimals_1000`, JSON Lines and some sizes were not measured here.
 
