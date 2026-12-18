@@ -192,12 +192,6 @@ def read (pieces : List ByteArray) (o : ReadOptions := {}) : Array (Nat × Excep
 
 end LineReader
 
-/-- Typed data from a document that has been read. (`fromBytes?` does both.) The same warning holds for untrusted input. -/
-def Doc.decode? (d : Doc) (α : Type) [FromJson α] : Except DecodeError α :=
-  match FromJson.read d.root with
-  | .ok x => .ok x
-  | .error e => .error e.locate
-
 /-- The next piece of a stream: up to the end of the line, or 64 KB. `read` with a larger number would wait until as many bytes have
 arrived; `getLine` would replace bytes that are not UTF-8. -/
 partial def Internal.readLinePiece (h : IO.FS.Stream) (piece : ByteArray := .empty) : IO ByteArray := do

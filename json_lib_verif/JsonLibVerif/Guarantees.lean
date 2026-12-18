@@ -15,6 +15,7 @@ public import JsonLibVerif.Forced
 public import JsonLibVerif.Lines
 public import JsonLibVerif.ExampleTypes
 public import JsonLibVerif.Navigate
+public import JsonLibVerif.Lookup
 
 public section
 
@@ -403,6 +404,65 @@ theorem typed_write {α : Type} [ToJson α] (x : α) :
 theorem typed_back {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (x : α) {r : ReadOptions}
     (hx : Ok r.maxZeros x) (hr : r.limits = {}) (hs : (toJsonString x).utf8ByteSize < USize.size) :
     fromString? α (toJsonString x) r = .ok x := fromString?_toJsonString x hx hs hr
+
+/-! ## Typed data from a node, and lookups by a path -/
+
+/-- A node that `find?` reaches from the root says something. -/
+private theorem found_says {d : Doc} {n : d.Node} {p : Array PathSegment} (hn : d.root.find? p = .ok (some n)) :
+    ∃ c, n.Says c := by
+  obtain ⟨c, hc⟩ := d.exists_root_says
+  have ha := hc.find? p
+  rw [hn] at ha
+  obtain ⟨c', -, hs⟩ := Doc.Node.answers_some.1 ha
+  exact ⟨c', hs⟩
+
+/-- A located error that holds, unpacked as in `typed_error`. -/
+private theorem located {d : Doc} {e : DecodeError} (h : ∃ e' : d.Error, e = e'.locate ∧ e'.Holds) :
+    ∃ m : d.Node, Doc.Error.IsTrue ⟨m, e.kind⟩ ∧ (∃ A x B, m.Stands A x B ∧ e.pos = some m.position) ∧
+      (d.Leads e.path m ∨ ∃ m' ms v, d.Leads e.path m' ∧ m'.allMembers? = .ok ms ∧ (m, v) ∈ ms) := by
+  obtain ⟨⟨n, k⟩, rfl, ht, i, hi⟩ := h
+  obtain ⟨A, x, B, hs, _⟩ := hi.stands
+  refine ⟨n, ht, ⟨A, x, B, hs, rfl⟩, ?_⟩
+  rcases hi.leads with ⟨p, hp⟩ | ⟨p, m, ms, v, hp, hm, hv⟩
+  · left; rw [hp.locate_value]; exact hp
+  · right
+    refine ⟨m, ms, v, ?_, hm, hv⟩
+    have := hp.locate_name hm hv k
+    simp only at this
+    rw [this]; exact hp
+
+theorem node_decode_right {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {d : Doc} {n : d.Node}
+    {c : Content} (h : n.Says c) {x : α} (hx : n.decode? α = .ok x) : Means d.options c x :=
+  Doc.Node.decode?_ok h hx
+
+theorem node_decode_exists {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {d : Doc} {n : d.Node}
+    {c : Content} (h : n.Says c) (hx : ∃ x : α, Means d.options c x) : ∃ x, n.decode? α = .ok x :=
+  Doc.Node.decode?_exists h hx
+
+theorem node_decode_error {α : Type} [FromJson α] [FromJsonErrors α] {d : Doc} {n : d.Node}
+    {p : Array PathSegment} (hn : d.root.find? p = .ok (some n)) {e : DecodeError} (he : n.decode? α = .error e) :
+    ∃ m : d.Node, Doc.Error.IsTrue ⟨m, e.kind⟩ ∧ (∃ A x B, m.Stands A x B ∧ e.pos = some m.position) ∧
+      (d.Leads e.path m ∨ ∃ m' ms v, d.Leads e.path m' ∧ m'.allMembers? = .ok ms ∧ (m, v) ∈ ms) :=
+  located (by
+    obtain ⟨_, hs⟩ := found_says hn
+    exact Doc.Node.decode?_error hs (Doc.IsValue.root.find? hn) he)
+
+theorem node_lookup {d : Doc} {n m : d.Node} {p : Array PathSegment} :
+    n.lookup? p = some m ↔ n.find? p = .ok (some m) :=
+  Doc.Node.lookup?_eq_some
+
+theorem node_decode_at {α : Type} [FromJson α] {d : Doc} {n : d.Node} {p : Array PathSegment} :
+    (n.decodeAt? α p = .ok none ↔ n.find? p = .ok none) ∧
+    ∀ x : α, n.decodeAt? α p = .ok (some x) ↔ ∃ m, n.find? p = .ok (some m) ∧ m.decode? α = .ok x :=
+  ⟨Doc.Node.decodeAt?_none, fun _ => Doc.Node.decodeAt?_some⟩
+
+theorem node_decode_at_error {α : Type} [FromJson α] [FromJsonErrors α] {d : Doc} {n : d.Node}
+    {p q : Array PathSegment} (hn : d.root.find? p = .ok (some n)) {e : DecodeError} (he : n.decodeAt? α q = .error e) :
+    ∃ m : d.Node, Doc.Error.IsTrue ⟨m, e.kind⟩ ∧ (∃ A x B, m.Stands A x B ∧ e.pos = some m.position) ∧
+      (d.Leads e.path m ∨ ∃ m' ms v, d.Leads e.path m' ∧ m'.allMembers? = .ok ms ∧ (m, v) ∈ ms) :=
+  located (by
+    obtain ⟨_, hs⟩ := found_says hn
+    exact Doc.Node.decodeAt?_error hs (Doc.IsValue.root.find? hn) he)
 
 /-! ## Derived instances -/
 

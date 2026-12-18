@@ -18,23 +18,15 @@ structure Tally where
 
 /-- The string at `path`, or `none` if there is none or it is no string. -/
 def text? (d : Doc) (path : Array PathSegment) : Option String :=
-  match d.root.find? path with
-  | .ok (some n) => n.str?.toOption
-  | _ => none
-
-/-- The member `http`, as typed data. A missing member is no error; a malformed one is. -/
-def http? (d : Doc) : Except String (Option Http) :=
-  match d.root.get? "http" with
-  | .ok (some n) => (FromJson.read n).map some |>.mapError (toString ·.locate)
-  | .ok none => .ok none
-  | .error e => .error (toString e.locate)
+  (d.root.lookup? path).bind (·.str?.toOption)
 
 def step (t : Tally) (line : Nat) : Except ParseError Doc → IO Tally
   | .error e => do
     IO.eprintln s!"not JSON: {e}"
     return { t with bad := t.bad + 1 }
   | .ok d => do
-    match http? d with
+    -- A missing member `http` is no error; a malformed one is.
+    match d.root.decodeAt? Http #["http"] with
     | .error e =>
       IO.eprintln s!"bad request: {e}"
       return { t with bad := t.bad + 1 }

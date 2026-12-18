@@ -224,6 +224,29 @@ since JavaScript rounds numbers above 2^53. The accessors `num?` and `nat?` take
         | .error e => .error e
     else n.wrongType "array"
 
+/-! ## From a node -/
+
+/-- Typed data from the value `n`, with the path and the position of an error. The same warning holds for untrusted input as for
+`fromBytes?`. -/
+def Doc.Node.decode? {d : Doc} (n : d.Node) (α : Type) [FromJson α] : Except DecodeError α :=
+  match FromJson.read n with
+  | .ok x => .ok x
+  | .error e => .error e.locate
+
+/-- Typed data from a document that has been read: `d.root.decode? α`. (`fromBytes?` does both.) -/
+def Doc.decode? (d : Doc) (α : Type) [FromJson α] : Except DecodeError α := d.root.decode? α
+
+/-- The value at the end of `path`, as typed data: `none` if a name or index on the way does not exist, and an error if
+there is a value but it is not one of `α`, or if `find?` gives an error (a name looked up in something that is no object, an
+index in something that is no array, or, under `.keepAll`, a name that is repeated). Unlike `lookup?`, it shows that error.
+`d.root.decodeAt? String #["http", "method"]`. -/
+def Doc.Node.decodeAt? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (path : Array PathSegment) :
+    Except DecodeError (Option α) :=
+  match n.find? path with
+  | .ok none => .ok none
+  | .ok (some m) => (m.decode? α).map some
+  | .error e => .error e.locate
+
 /-! ## From a text -/
 
 /-- Read a datum from a JSON text.

@@ -639,14 +639,23 @@ theorem slotOf_eq {n : d.Node} {name : String} (h : n.slotOf name ≠ 1) :
   · simp only [h, ite_true]
   · simp only [h, ite_false]; exact slotOf_eq h
 
-/-- What is at the end of the path; `none` if a name or index on the way does not exist. It is an error if a name is looked
-up in something that is no object, or an index in something that is no array. Names and indices can be written as they are:
-`d.root.find? #["statuses", 0, "user"]`. -/
+/-- What is at the end of the path; `.ok none` if a name or index on the way does not exist. There are three kinds of error:
+a name looked up in something that is no object, an index looked up in something that is no array, and, when the document was
+read with `.keepAll`, a name that is repeated in the object where it is looked up. Names and indices can be written as they
+are: `d.root.find? #["statuses", 0, "user"]`. `lookup?` is the same without the error. -/
 def find? (n : d.Node) (path : Array PathSegment) : Except d.Error (Option d.Node) :=
   path.foldlM (init := some n) fun
     | none, _ => .ok none
     | some n, .name k => n.get? k
     | some n, .index i => n.at? i
+
+/-- What is at the end of the path, or `none`. It is `none` also where `find?` gives an error: where a name is looked up in
+something that is no object, an index in something that is no array, or, under `.keepAll`, a name that is repeated. Use
+`find?` or `decodeAt?` to see the error. `d.root.lookup? #["statuses", 0, "user"]`. -/
+def lookup? (n : d.Node) (path : Array PathSegment) : Option d.Node :=
+  match n.find? path with
+  | .ok m => m
+  | .error _ => none
 
 /-! ## The text of a node -/
 
