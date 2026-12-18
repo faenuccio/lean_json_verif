@@ -1,0 +1,13 @@
+#!/bin/sh
+# run.sh [DATA] [SAMPLES]: build the floor programs and measure each operation of the library against its floor, on one fast core.
+# DATA is the directory of the test files (by default ../cache/data, which `bench.py` fills).
+set -e
+here=$(dirname "$0")
+data=${1:-$here/../cache/data}
+samples=${2:-15}
+(cd "$here" && lake build floors)
+files="twitter citm_catalog canada records github_events size_10MB texts_short orders products events"
+paths=""
+for f in $files; do paths="$paths $data/$f.json"; done
+# CPU 2 is one of the fast cores of the i7-12700; see docs/proposals/performance.md.
+taskset -c 2 "$here/.lake/build/bin/floors" "$samples" $paths

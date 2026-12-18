@@ -73,6 +73,56 @@ allocating and freeing 20 to 25 %; finding the field for each name 20 %, with O2
 of which S2 has removed most for ASCII; copying them 2 %. The rest is spread over many functions.
 Of the 15.5 objects allocated for each record the result needs 5.5; since T2 and T3 it is 10.5.
 
+## How far from the floor
+
+To know when to stop, each main operation is set beside a *floor*: a program in Lean that does only the work that every program
+with the same result has to do, with all else prepared before the clock starts. The time of the library divided by that of the floor
+is the room that is left. The programs are in `bench/floors/` (a package of their own, outside the library); `bench/floors/run.sh`
+builds them and measures again.
+
+* *Tree*: the same `Json` built from a flat list of tokens. Each string is copied from bytes and checked as UTF-8 with
+  `Internal.slice`, as every reader must; each node and number is allocated; arrays have their final size; the names of objects come
+  from a shared table, as in the reader. Finding the tokens is not included: "tree + scan" adds the floor of the index.
+* *Index* (`Doc.parse`): one pass over the bytes, 16 at a time with `Internal.mark16`, marking quotes, backslashes, brackets, commas
+  and colons (the first stage of [simdjson](https://github.com/simdjson/simdjson), without its checks), and an array with as many
+  entries as the index, of its final size.
+* *Typed reading* (`fromBytes?`): the result built again from a decoded copy, every object, string and float allocated anew, the
+  strings copied and checked. `fromBytes?` makes the index first, so "+ index" adds that floor.
+* *Writing*: the finished text appended in the writer's pieces, one for each token (a bracket, a comma, a colon, a whole string, a
+  number). One copy of the whole text takes 25 to 86 times less than the writer on every file: the bytes cost little, the pieces the rest.
+
+No floor includes turning digits into numbers or numbers into digits, or decoding escapes; for `canada` that work is most of the gap.
+
+Library at 0236a42 (numbers are not yet flat in the tree, #74), one fast core, lower quartile of 15 samples; a second run differed by
+at most 7 %. Library ÷ floor:
+
+| | tree | tree + scan | index | typed | typed + index | write | typed write |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| twitter | 2.57 | 2.12 | 3.91 | | | 1.60 | |
+| citm_catalog | 2.29 | 1.66 | 2.75 | | | 1.33 | |
+| canada | 2.17 | 1.86 | 3.49 | 5.77 | 4.15 | 3.37 | 3.49 |
+| records | 1.68 | 1.49 | 4.41 | 3.44 | 2.84 | 1.27 | 0.87 |
+| github_events | 2.61 | 2.17 | 2.88 | | | 2.16 | |
+| size_10MB | 1.60 | 1.44 | 4.24 | | | 1.21 | |
+| texts_short | 1.18 | 1.09 | 3.70 | | | 1.85 | |
+| orders | 2.01 | 1.81 | 4.17 | 3.35 | 2.84 | 1.29 | 1.00 |
+| products | 2.07 | 1.83 | 3.64 | 3.96 | 3.21 | 1.59 | 1.41 |
+| events | 1.91 | 1.70 | 3.76 | 3.40 | 2.79 | 1.49 | 1.12 |
+
+What it says:
+
+* *Typed reading has the most room*: 2.8 to 3.2 times the floor of index and result, 4.2 for `canada`. The index is a quarter of its
+  time (0.21 to 0.27); the rest, decoding into fields, is 2.5 to 3.1 times the floor of the result objects alone (4.4 for `canada`,
+  where the floats are read). This is where the extra objects (10.5 for each record where 5.5 are needed) and finding the field of
+  each name go.
+* *The index* is 2.8 to 4.4 times one pass that only marks bytes. The floor checks nothing, so part of this cannot go; what is left
+  can only be had with a different design of the index (in two stages, as in simdjson), not by small steps.
+* *Trees* are 1.1 to 2.2 times "tree + scan". Texts of strings (`texts_short`, 1.09) and `size_10MB` (1.44) are near their floor:
+  there copying the strings is the cost, and it cannot go.
+* *Writing* is at or below the floor of its pieces for typed data (0.87 to 1.12, except products 1.41) and 1.2 to 1.6 for trees; only
+  `canada` (3.4) is far, from writing floats ([F3](#f3-two-digits-for-each-division)). A faster writer would need fewer pieces, not
+  faster ones.
+
 ## Done
 
 MB/s before and after, on an i7-12700, unless something else is said.

@@ -542,6 +542,14 @@ in `rows.jsonl.gz`. Each revision is built once, in `cache/build/steps/fuzzed-CO
 **What it does not do yet.** The families are coarse, a ratio of one document is noisy (the worst ones are measured again for that reason), the memory is
 the peak of the first call, which is coarse for small documents (1 MB is added to both before the ratio is taken), and the references are not measured.
 
+## Floors
+
+`floors/` holds, for each main operation of our library (reading a tree, `Doc.parse`, typed reading, writing), a program that does only the work
+that cannot be avoided, with everything else prepared before the clock starts; `Floors.lean` says what each one does and why. The time of the library
+divided by that of its floor is the room that is left. `floors/run.sh [DATA] [SAMPLES]` builds the programs against `../json_lib` (the working
+tree) and measures on one fast core; DATA is by default `cache/data`. The results and what they mean are in
+[How far from the floor](../docs/proposals/performance.md#how-far-from-the-floor).
+
 ## Limits
 
 * The same source code can differ in speed between two programs or processes, by where it and its data lie in memory. `rapidjson` and `rapidjson-length` write `size_1KB` by the same
