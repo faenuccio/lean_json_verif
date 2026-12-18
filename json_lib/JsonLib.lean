@@ -18,6 +18,10 @@ public import JsonLib.Members
 public import JsonLib.Reader
 public import JsonLib.Lines
 public import JsonLib.Json
+public import JsonLib.Internal.Entries
+public import JsonLib.Internal.Direct
+public import JsonLib.Internal.DirectProof
+public import JsonLib.Read
 public import JsonLib.Edit
 public import JsonLib.Equal
 public import JsonLib.Internal.Write

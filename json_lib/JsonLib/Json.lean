@@ -224,9 +224,6 @@ def parseBytes (input : ByteArray) (o : ReadOptions := {}) : Except ParseError J
       | some (i, k) => .error ⟨Internal.position d.bytes d.offset i, k⟩
       | none => .error ⟨⟨0, 1, 1⟩, .unexpected .value none⟩       -- does not occur
 
-/-- Read a tree from a text. By default the last of repeated names counts, and a lone surrogate is an error. -/
-def parse (input : String) (o : ReadOptions := {}) : Except ParseError Json := parseBytes input.toUTF8 o
-
 /-- The value `null`. -/
 def isNull : Json → Bool
   | .null => true
