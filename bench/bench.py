@@ -53,6 +53,20 @@ def main():
     report.add_argument("run", type=Path, help="the directory of the results")
     speed = commands.add_parser("speed", help="draw speed.png and speed.gif: our library at every step, beside four others")
     speed.add_argument("runs", nargs="*", type=Path, help="directories of results (default: all results/speed-*)")
+    fuzz = commands.add_parser("fuzzed", help="experimental: two builds of our library on random documents, see README.md")
+    fuzz.add_argument("base", nargs="?", help="a revision of this repository: the build compared with")
+    fuzz.add_argument("new", nargs="?", help="a revision of this repository: the build measured against BASE")
+    fuzz.add_argument("--draws", type=int, default=150, help="documents (default 150); 0 only builds")
+    fuzz.add_argument("--seed", type=int, help="of the whole run, to repeat one (default: a new one, printed)")
+    fuzz.add_argument("--tasks", nargs="+", choices=["Doc.parse", "tree", "write", "typed"])
+    fuzz.add_argument("--samples", type=int, default=5, help="samples in each process (default 5)")
+    fuzz.add_argument("--microseconds", type=int, default=2000, help="least duration of a sample (default 2000)")
+    fuzz.add_argument("--worst", type=int, default=3, help="worst documents of each task measured again (default 3)")
+    fuzz.add_argument("--repeats", type=int, default=5, help="how often they are measured again (default 5)")
+    fuzz.add_argument("--adapter", default="new", help="the directory in drivers/lean/ that fits both builds (default new)")
+    fuzz.add_argument("--cpu", type=int, help="the processor to measure on (default: an idle fast core)")
+    fuzz.add_argument("--documents", nargs="+", type=int, metavar="SEED", help="measure these documents in place of random ones")
+    fuzz.add_argument("--document", nargs=2, metavar=("SEED", "FILE"), help="only write the document of this seed to FILE")
     arguments = parser.parse_args()
     if arguments.command not in ("list", "report", "speed"):
         from suite.common import lock
@@ -93,6 +107,10 @@ def main():
         from suite.report import report
 
         report(run(arguments))
+    elif arguments.command == "fuzzed":
+        from suite.fuzzed import fuzzed
+
+        fuzzed(arguments)
     elif arguments.command == "speed":
         from suite.report import speed
 

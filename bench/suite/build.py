@@ -40,13 +40,13 @@ def digest(*files):
     return total.hexdigest()[:16]
 
 
-def driver_sources(library):
+def driver_sources(library, adapter=None):
     """The files of the suite that the driver of a library is made of."""
     if library in INCLUDES:
         return [DRIVERS / "cpp" / name for name in (f"{library}.cpp", "harness.hpp", "schema.hpp")]
     if library.startswith("serde"):
         return [DRIVERS / "rust" / name for name in ("src/main.rs", "Cargo.toml", "Cargo.lock")]
-    adapter = next((step.adapter for step in steps() if step.library == library), "core")
+    adapter = adapter or next((step.adapter for step in steps() if step.library == library), "core")
     shared = ("Harness.lean", "Main.lean", "lakefile.toml", "native.c")
     return [*(DRIVERS / "lean" / name for name in shared), DRIVERS / "lean" / adapter / "Adapter.lean"]
 
@@ -194,7 +194,7 @@ def build_lean(library, adapter, directory, toolchain, package=None, **source):
         **source,
         "compiler": output("lean", "--version", cwd=directory),
         "flags": "lake build (release: -O3, no -march)",
-        "driver": digest(*driver_sources(library)),
+        "driver": digest(*driver_sources(library, adapter)),
     }
     write_note(binary, note)
 

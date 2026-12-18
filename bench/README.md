@@ -14,6 +14,7 @@ bench/bench.py memory --name my-memory      # the memory of every operation, abo
 bench/bench.py cores --name my-cores        # 1, 2, 4 and 8 cores, about 25 minutes
 bench/bench.py report bench/results/NAME    # write the report again, and draw the charts
 bench/bench.py speed       # draw speed.png, speed.gif, time.png and time.gif, see "Results so far"
+bench/bench.py fuzzed master my-branch      # experimental: two builds on random documents, see "Random documents"
 ```
 
 `run` writes `results/NAME/results.jsonl.gz` (the raw data, one line of JSON for each process) and `results/NAME/report.md`. The report says with which command it was made. An earlier run of the same
@@ -445,6 +446,33 @@ The charts of single points are not in git; `bench.py report` draws them.
 | yyjson, `twitter`, write | 1420 | 7819 | the same. Today's version notes while reading which strings need no escape, and copies them |
 | serde_json, `canada`, `citm_catalog`, `twitter`, read | 320, 420, 300 | 464, 639, 332 | [json-benchmark](https://github.com/serde-rs/json-benchmark), i7-6600U (2015), with the allocator jemalloc; here that of the C library, which keeps freed memory. That may explain a part, but only a part, of why a much newer processor gains so little; we have not looked for the rest |
 | RapidJSON, the same files, read | 390, 890, 440 | 1045, 2169, 875; with a length 978, 2478, 1202 | the same, gcc 10 |
+
+## Random documents (experimental)
+
+Every other input is fixed: the real files, and the generated ones, whose random numbers have a fixed seed. A change can be fitted to
+these inputs. Reviews found changes that made every benchmark faster and lost elsewhere: on runs of exactly two plain bytes, on lines
+ending in CR LF, on two kinds of short string, and a reservation from a guess that took 2.5 GB for a text of 700 KB. `bench.py fuzzed BASE NEW`
+looks for such cases. It is experimental: its distributions and its report may change, and it is neither part of the checks nor of the charts.
+
+It builds our library at two revisions of this repository (commits, branches or tags; by default with the adapter `new`), makes 150 random
+documents, and times both builds on each, in turn, on one idle fast core: `Doc.parse`, reading a tree, writing it, and, for typed documents,
+typed reading. Each document draws its own shape, so that a run does not repeat one:
+
+* its size, from 200 bytes to 0.6 MB, and its whitespace: none, spaces, indented lines, tabs, CR LF or random spaces;
+* the shares of strings, integers, decimals, `true`/`false`/`null` and nested arrays and objects, the depth and the width of the containers;
+* the length of the strings and how it varies, escapes, characters of 2, 3 or 4 bytes in UTF-8, alone or in runs;
+* the kinds of numbers: small integers, up to 18 digits, around 19 (where 64 bits end), long integers, short decimals, long decimals with exponents;
+* how many different names there are, their length, whether the objects of one array have the same names in the same order, and repeated names in one object;
+* one document in five is typed data of `records`, `orders`, `products` or `events`, with a share of objects whose members are in another order, and of
+  objects with a member that the type does not have. New types would need new code in the drivers, so the types are those of the suite.
+
+The report (`cache/fuzzed/SEED/report.md`, also printed) gives for each task and for each family of documents the median ratio of time and of memory
+(new to base), the 5th and 95th percentiles and the worst; the worst documents are measured again, five times, with the seed of each.
+`bench.py fuzzed --document SEED FILE` writes a document again, to keep it as a test. The seed of the run is new each time and printed;
+`--seed` repeats a run. A run of 150 documents takes about 2 minutes, once both builds are there; `--documents SEED …` measures chosen documents in place of random ones.
+
+**What it does not do yet.** The families are coarse, a ratio of one document is noisy (the worst ones are measured again for that reason), the memory is
+the peak of the first call, which is coarse for small documents (1 MB is added to both before the ratio is taken), and the references are not measured.
 
 ## Limits
 

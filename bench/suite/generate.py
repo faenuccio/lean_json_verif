@@ -315,7 +315,7 @@ def item(rng):
     }, "discount"))  # fmt: skip
 
 
-def orders(rng):
+def orders(rng, size=2 * MEGABYTE):
     """Orders with a customer, addresses and items. What is not known is left out in some fields, and `null` in others."""
     number = iter(range(48_000_000, 10**12))
     return array(lambda: compact(unusual(rng, present({
@@ -328,10 +328,10 @@ def orders(rng):
         "total": rng.randrange(100, 500_000) / 100,
         "coupon": maybe(rng, 0.2, lambda: rng.choice(WORDS).upper()),
         "gift": rng.random() < 0.1,
-    }, "shippingAddress"))))  # fmt: skip
+    }, "shippingAddress"))), size)  # fmt: skip
 
 
-def products(rng):
+def products(rng, size=2 * MEGABYTE):
     """Records of 25 fields of mixed kinds."""
     number = iter(range(1, 10**12))
     return array(lambda: compact(unusual(rng, {
@@ -360,7 +360,7 @@ def products(rng):
         "tags": rng.sample(WORDS, rng.randrange(5)),
         "createdAt": moment(rng),
         "updatedAt": moment(rng),
-    })))  # fmt: skip
+    })), size)  # fmt: skip
 
 
 def action(rng):
@@ -388,7 +388,7 @@ def action(rng):
     return {kind: unusual(rng, content)}
 
 
-def events(rng):
+def events(rng, size=2 * MEGABYTE):
     """Events of five kinds."""
     return array(lambda: compact(unusual(rng, {
         "id": rng.randrange(10**15, 2**53),
@@ -396,7 +396,7 @@ def events(rng):
         "user": f"{rng.choice(FIRST)} {rng.choice(LAST)}",
         "session": f"{rng.getrandbits(128):032x}",
         "action": action(rng),
-    })))  # fmt: skip
+    })), size)  # fmt: skip
 
 
 # Adversarial inputs, each with a size
