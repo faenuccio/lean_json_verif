@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4 and F3; their
+Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3 and E1; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -18,6 +18,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Typed data is read with fewer objects (T2, T3): arrays of numbers in 0.50 to 0.68 of the time, records in 0.88, and types with
   alternatives more than twice as fast. Objects with errors are read up to 1.9 times as slowly.
   Names are compared length first (T4): fields in no order 1.1 to 2 times as fast, types with many alternatives 1.3 to 1.5 times.
+  Trees are read straight from the text (E1), in 0.57 to 0.95 of the time; texts that are not JSON are rejected 1.4 to 3.9 times as slowly.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -1006,48 +1007,68 @@ results of all cases are the same as before.
 `Json.parseBytes` indexed the text and then built the tree from the index. The compiled program now reads the tree in one pass, without
 the index (`JsonLib.Internal.direct`). It goes from token to token as the indexer does, and where the indexer writes an entry, it adds a value.
 Where `direct` gives no tree, the present way runs: when the text is not JSON, and when the options refuse something in it. The present way is
-still the definition. `Json.parseBytes_fast`, marked `csimp`, says that both give the same result. The proof follows both step by step, about
-1,200 lines (`JsonLib.Internal.DirectProof`). The facts about packed entries that it needs moved from the proofs into the library
-(`JsonLib.Internal.Entries`).
+still the definition. `Json.parseBytes_fast`, marked `csimp`, says that both give the same result. The proof follows both step by step, in
+1,119 lines (`JsonLib.Internal.DirectProof`), and about 130 lines on what the indexer keeps of its entries (`Kept` in
+`JsonLib.Internal.Entries`). The facts about packed entries that it needs moved there from the proofs.
 
 Two guesses save allocations. The names of an object are compared in the text with those of the last object that had the same first name
-(O1). While they agree, no array of names is made, and the object shares the names of the earlier one. The values of an object get as much room
-as that object had names, and the elements of an array as much as the last array had, at most 16. Besides, `mkObjectFast` is inlined into
-`buildFrom`, so that a tree from a document needs no `Except` for an object whose names are found at once.
+(O1). While they agree, no array of names is made, and the object shares the names of the earlier one. Where they do not, the names are
+compared at the end with those of the last object with as many names modulo 16, as `buildFrom` does. The values of an object get as much
+room as that object had names, and the elements of an array as much as the last array had. Every reservation has a bound: at most 16
+for an array and 8 for the values of an object right after an array or object ends, and half as much for each one opened since. So the
+arrays and objects opened one inside the other reserve together at most 31 places before one ends, and no text can make the reservations
+grow faster than the text. The tables for the names (256 and 80 entries) are made when the first object opens in a text of 512 bytes or
+more. Besides, `mkObjectFast` is inlined into `buildFrom`, so that a tree from a document needs no `Except` for an object whose names are
+found at once.
 
 `direct` is used only with no limits, without `.reject` for repeated names or lone surrogates, and when no byte order mark is skipped. Otherwise
 everything is as before.
 
-Time for a tree, as a part of 60310cb, medians of 3 rounds, for two builds:
+Time for a tree, as a part of a41824e, medians of 3 rounds, for two builds:
 
 | | times | | times |
 |---|--:|---|--:|
-| twitter | 0.78 / 0.79 | lottie | 0.72 |
-| citm_catalog | 0.67 / 0.68 | github_events | 0.89 |
-| records | 0.72 / 0.73 | gsoc-2018 | 0.95 |
-| canada | 0.80 / 0.81 | nested_100 | 0.57 / 0.58 |
-| small_containers | 0.61 | array_flat | 0.56 |
-| integers | 0.86 / 0.87 | documents of 100 and 30 bytes | 0.85 to 0.87 |
-| texts_short | 0.85 / 0.86 | strings_plain, strings_escapes | 0.96, 0.99 |
+| twitter | 0.76 | lottie | 0.73 |
+| citm_catalog | 0.70 / 0.71 | github_events | 0.83 / 0.84 |
+| records | 0.74 | gsoc-2018 | 0.94 |
+| canada | 0.81 | nested_100 | 0.70 |
+| small_containers | 0.63 | array_flat | 0.57 |
+| integers | 0.86 | documents of 100 and 30 bytes | 0.86 to 0.89 |
+| texts_short | 0.86 | strings_plain, strings_escapes | 0.95, 0.98 |
 
-Texts made against the guesses: objects that alternate their names 0.87, objects that mislead the guess 0.81, arrays that mislead the room
-0.59 / 0.60, deep arrays 0.78, deep objects 0.82, an object with every name twice 0.96 / 0.97, 65,536 names with the same hash value 0.94. A tree
-from a document (`Doc.parse`, then `toJson`) takes 0.88 to 1.00, from the inlining.
+Texts made against the guesses: objects that alternate their names 0.74, objects that mislead the guess 0.85, arrays that mislead the room
+0.59, deep arrays 0.80, deep objects 0.85, an object with every name twice 0.96 / 0.97, 65,536 names with the same hash value 0.97, objects of
+1,000 names and of one name in turn with the same first name 0.86 / 0.87 (also with five objects inside each other in place of the small one),
+an object of 10,000 or 100,000 names and then objects with its first name 10,000 or 100,000 deep 0.85 to 0.97, an array of 16 elements and
+then 1,000,000 arrays inside each other 0.80. One string of 38 MB of escapes takes 1.00. A tree from a document (`Doc.parse`, then
+`toJson`) takes 0.88 to 1.00, from the inlining (measured at 60310cb).
 
-Peak memory while a tree of a 40 MB file is read, without what a 100-byte document needs: twitter 0.77, citm_catalog 0.82, records 0.81,
-canada 0.91, integers 0.90, small_containers 0.78, texts_short 0.96, many names 0.66, deep arrays 0.80.
+Peak memory while a tree of a 40 MB file is read, without what a 100-byte document needs, as a part of a41824e: twitter 0.81, citm_catalog
+0.83, records 0.82, canada 0.89, integers 0.90, small_containers 0.70, texts_short 0.96, many names 0.65, deep arrays 0.80, deep objects
+0.92 / 0.96, the texts against the guesses above 0.49 to 0.81. `lake test` measures the peak for texts against the guesses, for `n` and
+`4 * n`, and fails if it does not grow linearly or is more than twice that of the tree through the index.
 
 **Worse:**
-* *A text that is not JSON* is first read by `direct` up to the error, then once more by the present way, which finds the error. It is rejected
-  2.0 times (citm_catalog) to 2.9 times (twitter, records) as slowly, whether the error is in the middle or at the end. Making `direct`
-  report the error itself would remove this. It needs a second theorem, that the error is the one of the definition; the first one would stay.
-* *With `.reject`* for repeated names or lone surrogates, with limits, or with a byte order mark skipped, nothing gains (1.00 to 1.02). With
-  `.reject`, `direct` would have to show that the options refuse nothing in the text, in the terms of `refused?`.
-* *Deep objects* need 1.11 times the memory: their values get the room of the names of the object outside.
+* *A text that is not JSON* is first read by `direct` up to the error, then once more by the present way, which finds the error. Time, as a
+  part of a41824e: an error at the end or in the middle of twitter 2.8, records 2.9, citm_catalog 2.0 / 2.1; 38 MB of records 3.1 for both;
+  100,000 texts of 600 bytes with an error at the end 3.3, at the first byte 1.4, with a lone surrogate at the end 1.7; 300,000 texts of
+  20 bytes with an error at the end 2.4. The review measured 3.9 for 100 MB of records with an error at the end, and 1.4 for a repeated
+  name at the end with `.keepAll`. The peak of memory is that of the tree up to the error: for 38 MB of records 3.1 times that of
+  a41824e (78 → 240 MB without the base) with the error at the end, 2.4 times (58 → 142 MB) in the middle.
+  Making `direct` report the error itself would leave the time of `direct` up to the error: from the figures above 2.1 for the 38 MB and
+  the texts of 600 bytes, 1.9 for records, 1.8 for twitter, 1.4 for the texts of 20 bytes, 1.0 for citm_catalog and for an error at
+  the first byte. The peak of memory would stay. It needs a second theorem, that the error is the one of the definition, of
+  about 400 to 600 lines: `direct` would count the entries and keep the place of each open array and object, so that where it stops it
+  can give `go`'s stack (about 30 lines of code, and 100 to 150 lines more in the present proof), one case for each of about 20 places
+  where it stops (200 to 250 lines), that the error depends on the index only by its size (20 lines), and the step from `go` to
+  `Json.parseBytes` (50 lines). Lone surrogates without `.replace` and repeated names with `.keepAll` would still be read again.
+  Counting costs one addition for each value, to be measured.
+* *With `.reject`* for repeated names or lone surrogates, with limits, or with a byte order mark skipped, nothing gains (0.98 to 1.00).
+  With `.reject`, `direct` would have to show that the options refuse nothing in the text, in the terms of `refused?`.
 
 Results are the same as before on 668 files (the benchmark data, the adversarial data, JSONTestSuite, the corpus of the repository) and on
-100,000 random and damaged texts, each with 9 sets of options. `lake test` compares both ways on its texts, and measures `direct` on texts
-against its guesses.
+100,000 random and damaged texts, each with 9 sets of options, and on the texts against the guesses and with errors above. `lake test`
+compares both ways on its texts.
 
 ## The ideas
 
