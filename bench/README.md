@@ -593,7 +593,10 @@ the new build is slower (or faster) in every layout than the base in every layou
 The chart run for #87 found `size_1KB` read 1.04 to 1.07 times as slowly after #85, and `exponents` written 1.03 to 1.07 times as
 slowly after #63, which does not touch the writer. Over all layouts, #85 against the build before it reads `size_1KB` in 0.96 to 1.02
 of the time. #63 writes `exponents` more slowly in every layout with padding in front of the library, 11.0 to 11.2 ms against 11.5 to
-11.7 ms. But with padding in front of `Doc`, `Fields` and `FromJson` the build before #63 takes 10.7 to 11.6 ms. Aligning every function
+11.7 ms. But with padding in front of `Doc`, `Fields` and `FromJson` the build before #63 takes 10.7 to 11.6 ms. More layouts make
+the rule stricter, so a small real cost can hide in them: compare also layout by layout (the same padding in both builds). #63
+writes `exponents` 1.02 to 1.05 times as slowly in six of the seven layouts and 0.97 in the last; such a case is reported as a
+possible loss, not as placement alone. Aligning every function
 to 64 bytes does not remove the effect, it only fixes another layout; see E3 in [`docs/proposals/performance.md`](../docs/proposals/performance.md).
 
 ## Limits
