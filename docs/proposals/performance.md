@@ -1372,6 +1372,26 @@ Objects of 1 to 16 names (1.01 to 1.03) and canada go through no new code: `benc
 and size_10MB at the first version). The peak memory is the same or lower, as the search trees are not built: 800,000 names 207 → 192 MB,
 200,000 names 123 → 116 MB; twitter 72 → 75 MB in one process each (first version).
 
+*The loss on small objects is placement.* The run for the charts found the tree of `size_1KB` 1.04 to 1.07 times as slow after this
+change. `size_1KB`, `size_100KB`, `records` and `small_containers` have no object of more than 6 names, so none of them reaches the
+table. The change adds 3.6 KB of code in `Names`. The linker puts `Names` after the scanner (`Machine` to `Reader`) and before `Direct`
+and the runtime. So the change moves these against each other, and `bench.py placement` cannot show that: it pads in front of the whole
+library. The test, `Json.parseBytes` with `keepLast`, the lower quartile of 15 samples, 3 rounds, on one core: cd15395 linked again
+with 1008, 2000 or 3632 bytes of padding in front of `Names.c.o` (as `placement` pads, in a section that nothing calls), and c09bbe8
+the same. Times are relative to cd15395 as built:
+
+| | cd15395 + 1008 / 2000 / 3632 bytes | c09bbe8 | c09bbe8 + 1008 / 2000 / 3632 bytes |
+|---|--:|--:|--:|
+| `size_1KB` | 1.018 / 1.016 / 1.010 | 1.011 | 1.006 / 1.015 / 1.010 |
+| `size_100KB` | 1.015 / 1.017 / 1.014 | 1.013 | 1.002 / 1.000 / 1.001 |
+| `records` | 1.018 / 1.012 / 1.011 | 1.012 | 0.998 / 1.006 / 1.001 |
+| `small_containers` | 1.037 / 1.015 / 1.031 | 1.030 | 1.008 / 0.997 / 1.022 |
+| `twitter` | 1.007 / 1.022 / 1.006 | 0.948 | 0.937 / 0.946 / 0.923 |
+
+The same code before the change, with only 3632 bytes in front of `Names`, is as slow as after it: cd15395 is a fast layout, not a
+faster program. The gain on `twitter` (346 objects of 17 to 40 names) holds in every layout. `bench.py placement cd15395 c09bbe8
+--points size_1KB --tasks read` gave 0.98 to 1.01 here, "placement", in 5 rounds. There is nothing to fix in the code.
+
 ### E3. The table of single names only where it pays
 
 The random documents of `bench.py fuzzed` found trees of small texts read 1.3 to 1.6 times as slowly after E1: texts of 0.6 to 3 KB with
