@@ -927,7 +927,7 @@ Tried and left out:
 `place` and `placeNear` first compare the name with the field where they begin, as before; mostly that is the right one. Only if it is
 not, and the name has no escapes, do they compute where it begins and how long it is once, and compare that length with each further field
 before its bytes. Before, `k.is` worked both out again for every field it was compared with. A name with escapes goes on as before. The
-equalities `place_fast` and `placeNear_fast` (`csimp`) say that the result is the same. Code and proofs have about 70 lines. Derived
+equalities `place_fast` and `placeNear_fast` (`csimp`) say that the result is the same. Code, proofs and comments have about 100 lines. Derived
 readers, types with alternatives and the loop for errors all use these two functions; `n.field` looks for one name at a time and is not
 changed.
 
@@ -948,7 +948,8 @@ Time for text to value, ef5dcfc (#66) against this change, best of three rounds 
 | records with the fields in no order | 157 | 0.94, 0.95 |
 | unknown and repeated names | | 0.96 to 0.98 |
 | records, nested, optional fields, 2 to 100 fields in order | 174 to 288 | 0.97 to 1.01 |
-| one field; eight names of one byte in order | 161, 224 | 0.99 to 1.00 |
+| one field | 161 | 1.00; another harness 1.04, with loops aligned 1.00 |
+| eight names of one byte in order | 224 | 0.99 to 1.00 |
 | names of 1 to 40 bytes; long common beginnings | | 0.96 to 1.02 |
 | records read with `n.field`, also with errors and escapes | | 1.00 to 1.02 |
 | escaped names: some, every second one, or all, in order | 165 to 189 | 0.98 to 1.01 |

@@ -79,7 +79,8 @@ def placeAt (names : @& Array String) (a : USize) (l : Nat) (i : Nat) : Nat :=
     if isAt (d := d) a l names[i] then i else placeAt names a l (i + 1)
   else names.size
 
-/-- `place` from `i` on, with the length first if `k` has no escapes. -/
+/-- `place` from `i` on, with the length first if `k` has no escapes. It is compiled before `place_fast`, so that it calls the `place`
+from before for escapes, not `placeFast`, which calls this function. -/
 def placeLen (k : d.Node) (names : @& Array String) (i : Nat) : Nat :=
   if k.second % 2 = 0 then placeAt (d := d) names (k.start + 1).toUSize (k.second / 2 - 1 - (k.start + 1).toUSize.toNat) i
   else k.place names i
@@ -117,7 +118,7 @@ def placeNearAt (names : @& Array String) (a : USize) (l : Nat) (lo hi : Nat) : 
   else names.size
 termination_by lo + (names.size - hi)
 
-/-- `placeNear`, with the length first if `k` has no escapes. -/
+/-- `placeNear`, with the length first if `k` has no escapes. As for `placeLen`, it is compiled before `placeNear_fast`. -/
 def placeNearLen (k : d.Node) (names : @& Array String) (lo hi : Nat) : Nat :=
   if k.second % 2 = 0 then placeNearAt (d := d) names (k.start + 1).toUSize (k.second / 2 - 1 - (k.start + 1).toUSize.toNat) lo hi
   else k.placeNear names lo hi
