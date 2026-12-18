@@ -120,6 +120,12 @@ measure against are listed at the end.
 * **Hypothesis** and **pytest**, for the fuzzer in `json_lib_fuzz/`.
 * **uv**, [docs.astral.sh/uv](https://docs.astral.sh/uv/), and **matplotlib** and **Pillow**, for `bench/` and its charts.
 * **Python's** `float` and `repr`, against which reading and writing floats were compared while the library was designed.
+* **doc-gen4**, [github.com/leanprover/doc-gen4](https://github.com/leanprover/doc-gen4), which makes the API reference of the
+  documentation site, and **Verso**, [github.com/leanprover/verso](https://github.com/leanprover/verso), whose literate pages
+  render `json_lib_verif/ChallengeLib.lean` as the page of the guarantees; both under the Apache License 2.0, used as tools
+  (`docs/site/`). The workflow that publishes the site follows GitHub's starter workflow for Pages
+  ([actions/starter-workflows](https://github.com/actions/starter-workflows/blob/main/pages/static.yml)), with the actions
+  `configure-pages`, `upload-pages-artifact` and `deploy-pages`.
 
 ## Compared with
 

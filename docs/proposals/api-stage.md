@@ -150,7 +150,7 @@ it), or **add**.
 The rule for hiding is that a user never needs to type the name. Names that derived code calls stay public, under
 `Internal`. Moving a name that `ChallengeLib.lean` states something with changes the text of a guarantee, not its meaning ⚠.
 Such names are marked †: `Json.treeOptions`, which statements use, and `JsonNumber.signed` and `Doc.Node.rest`, which the
-head of the challenge file names among the definitions to be trusted. Definitions that only those
+challenge file names among the definitions to be trusted. Definitions that only those
 use, such as `Doc.index`, move without a change in the challenge.
 
 ### Typed data
@@ -285,6 +285,40 @@ Verso docstrings but renders them by conversion to Markdown; nothing here needs 
 but lists everything under `Internal`, so the module docstring of each `Internal` module should say that it is not the
 interface.
 
+### 5.4 The documentation site, as built
+
+Step 8 was done ahead of steps 5 to 7, so that the site is ready when GitHub Pages is enabled. `docs/site/` is a Lake package
+that requires `JsonLibVerif` by path, doc-gen4 `v4.37.0` and Verso `v4.37.0`; `json_lib` gets no dependency.
+`bash docs/site/build.sh` builds the site; the workflow `.github/workflows/docs.yml` builds it for every pull request and
+publishes it from `master`.
+
+* *The guarantees* are the page that matters most: what is proved about the interface, grouped by what a user does. It is
+  `json_lib_verif/ChallengeLib.lean` itself, rendered by Verso's literate pages (`lake build :literateHtml`, configured in
+  `docs/site/literate.toml`): its module docs are the prose, the docstring of each theorem stands as a sentence before the
+  statement, and each name in a statement shows its type and docstring on hover and links to its entry in the API
+  reference. So the page shows exactly the statements that `lake comparator` checks, and cannot drift from them.
+  `docs/site/scripts/guarantees_page.py` removes the `:= sorry` of each statement and Lean's warning about it, adds the
+  links, and shows the names of the theorems without `JsonLib.Guarantee.`; it fails unless the page shows exactly the
+  theorems of `comparator.json` and every name has an entry in the API reference. For the page, the head of
+  `ChallengeLib.lean` became a module docstring after its imports, which opens with what is proved and how it is checked;
+  the details of the file, and the list of what has to be trusted, moved to the last two sections, "How this is checked"
+  and "What has to be trusted"; `check_trusted.lean` reads the second.
+* Tried and not taken: the page of `ChallengeLib.lean` that doc-gen4 makes (the statements as Lean prints them back, with
+  all names in full, and the docstring after the statement); a Verso manual with `{docstring}` blocks or statements
+  copied into `lean` blocks (each new theorem would have to be added by hand, or the statements copied a third time);
+  `recall`, which is Mathlib's and not in core.
+* *The API reference*: doc-gen4 for `JsonLib`, `JsonLib.Interop`, `JsonSpec` (without the corpus theorems) and
+  `JsonLibVerif`, in one run of `doc-gen4 fromDb`, so that navigation and search cover all three. The definitions in which
+  the guarantees are stated are in `JsonSpec` and `JsonLibVerif`, so their pages are there too.
+* The pages of Lean's own `Init`, `Std`, `Lake` and `Lean` are kept. They are 250 MB of the 266 MB, but 15 MB compressed,
+  as the artifact is sent; links to them stay exact for the toolchain, and search finds them. Removing them would need
+  every link rewritten to the official pages, which describe another version.
+* *Times*, on this machine with 8 threads: a first build, from a fresh clone, 5.5 minutes (Verso and doc-gen4 compiled,
+  doc-gen4 reading Lean's modules, `JsonLibVerif` built); after a public definition is added to `JsonLib/Types.lean`, which
+  every module imports, a minute; nothing changed, 13 seconds. CI caches `docs/site/.lake` and the `.lake` of the three packages, keyed on the toolchain
+  and the manifest of `docs/site/`, then on the sources. Only pushes to `master` save the cache (2.7 GB before compression);
+  pull requests restore it.
+
 ## 6. The plan for the rest of D2
 
 Ranked by value to a user. Cost is working time; "proofs" says whether proofs in `json_lib_verif` change, and "guarantees"
@@ -299,7 +333,7 @@ whether `ChallengeLib.lean` changes.
 | 5 | **Hide what is internal**: move the names marked "hide" in section 4 into `JsonLib.Internal` (public, as derived code needs them); `Expected` out of it; the constructors of `Reader` private. | 2–3 d, mostly renames across 33,000 lines of proofs | renames | ⚠ the names marked † appear in statements; the meaning does not change |
 | 6 | **A docstring on every public name, checked**: `linter.missingDocs = true` for the library, off at the head of `Internal` modules; docstrings for what remains, the `json%` syntax first; the docstring of the root module `JsonLib` as the landing page, with the three ways in and the guarantees. After step 5, so that no docstring is written for a name that moves. | 1 d | none | none |
 | 7 | **The API dump in CI**: `json_lib/scripts/api_dump.lean`, the committed `json_lib/api/JsonLib.api`, one CI step that compares. After step 5, else the first dump is soon stale. | 0.5 d | none | none |
-| 8 | **Documentation pages**: a `docs/api/` package with doc-gen4 `v4.37.0`, built by a CI job; published, if wanted, on GitHub Pages. | 0.5 d | none | none |
+| 8 | **Documentation pages**: a `docs/api/` package with doc-gen4 `v4.37.0`, built by a CI job; published, if wanted, on GitHub Pages. **Done, before steps 5 to 7** (§5.4): `docs/site/`, with the guarantees rendered by Verso. | 0.5 d | none | none |
 | 9 | (done) **The examples in CI**, and the toolchain check extended to `examples/lean-toolchain`. | 1 h | none | none |
 | 10 | **A preset for untrusted input**, `ReadOptions.untrusted`, used by the examples. | 1 h, once the values are decided | none | none |
 | 11 | **Tagged forms of inductive types** (`@[json_tag "type"]`): the case named by a member. The deriving handlers of both directions and the derived proofs (`FromJsonSpec`, `FromJsonErrors`, `LawfulJson`) all need a second form. | 1–2 weeks | new derived proofs | none, but `Means` for such types is new |
@@ -331,7 +365,9 @@ Each of these needs a yes or no before its step starts.
 6. **Tagged forms of inductive types** (step 11): in this stage, later, or not at all.
 7. **The values of `ReadOptions.untrusted`** (step 10), if there is to be one. The examples used `maxBytes` of 64 KB, 1 MB
    and 4 KB, and `maxDepth` of 8 and 16: the right values depend on the use, which is an argument against a preset.
-8. **Where the documentation pages are published** (step 8): GitHub Pages needs a setting of the repository.
+8. **Where the documentation pages are published** (step 8): on GitHub Pages, at `https://faenuccio.github.io/lean_json_verif/`.
+   The workflow is ready; it publishes once the setting is made: Settings, Pages, Source: GitHub Actions. Until then it
+   keeps the site as an artifact of each run.
 
 Not proposed: changing `Doc.Node.get?`, `at?` and `find?` to return an `Option` alone. It would change proved statements
 (`Says.get?_error`, `Says.find?_toJson`) and lose the error for `keepAll`; step 1 adds what users need beside them.

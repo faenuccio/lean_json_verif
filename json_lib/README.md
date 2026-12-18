@@ -513,8 +513,8 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 
 ## The main guarantees, and how to check them
 
-[`ChallengeLib.lean`](../json_lib_verif/ChallengeLib.lean) states the main theorems in one file, without the proofs. Its head
-says which definitions have to be read to understand them. From the root of the repository,
+[`ChallengeLib.lean`](../json_lib_verif/ChallengeLib.lean) states the main theorems in one file, without the proofs. Its last
+section says which definitions have to be read to understand them. From the root of the repository,
 
 ```
 bash json_lib_verif/scripts/check_library.sh

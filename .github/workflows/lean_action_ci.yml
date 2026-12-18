@@ -40,6 +40,8 @@ jobs:
           cmp json_lib/lean-toolchain json_lib_verif/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_fuzz/lean-toolchain
           cmp json_lib/lean-toolchain examples/lean-toolchain
+          # The documentation site (docs.yml) requires Verso and doc-gen4 at the tag of the same toolchain.
+          cmp json_lib/lean-toolchain docs/site/lean-toolchain
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           lake-package-directory: json_lib

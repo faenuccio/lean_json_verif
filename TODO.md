@@ -157,8 +157,8 @@ the second modules of the verification, and with them the whole library. `lake b
 * *What it does not show.* The challenge uses the definitions of the specification as they stand. If one of them is
   changed and the proofs still go through, the comparator accepts. Changes in `JsonSpec/Spec/` have to be read.
 * *The library.* The sandbox can write to the `.lake` of one package only. So `check_library.sh` compares in a temporary
-  copy, in which the three source trees are libraries of one package. `check_trusted.lean` checks that the head of the
-  challenge names all definitions that its statements rest on.
+  copy, in which the three source trees are libraries of one package. `check_trusted.lean` checks that the
+  challenge names, in its section "What has to be trusted", all definitions that its statements rest on.
 
 People also read the definitions against the RFC, in parallel. The work does not rely on it: problems
 are to be found by extensive reviews and by the tests.
@@ -196,9 +196,10 @@ Stage C of [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md): small
 
 ### 7. Release
 
-* API documentation with doc-gen4. As of 2026-12-01 doc-gen4 accepts Verso docstrings but
-  renders them by conversion to Markdown (native rendering is a TODO in
-  `DocGen4/Output/DocString.lean`), so Verso docstrings may be adopted now without loss.
+* API documentation with doc-gen4: done, with the guarantees rendered by Verso, in `docs/site/`
+  (`docs/proposals/api-stage.md` §5.4). Published on GitHub Pages once it is enabled: Settings, Pages, Source: GitHub
+  Actions. As of 2026-12-01 doc-gen4 accepts Verso docstrings but renders them by conversion to Markdown (native rendering
+  is a TODO in `DocGen4/Output/DocString.lean`), so Verso docstrings may be adopted now without loss.
 * A first release: version 0.1.0 and the git tag `v0.1.0`. By default Reservoir (the Lean package
   registry) takes tags of the form `v` and a digit as versions.
 * Listing on Reservoir. Checked on 2026-12-18 against its inclusion criteria: the repository is public

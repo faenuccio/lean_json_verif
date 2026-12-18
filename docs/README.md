@@ -27,6 +27,9 @@ formalised of each statement of the RFC, and
 [`json_lib_verif/ChallengeLib.lean`](../json_lib_verif/ChallengeLib.lean). The root [`README.md`](../README.md) explains how to require each
 package.
 
+[`site/`](site/build.sh) is not a document but the Lake package that builds the documentation site: the guarantees, rendered by
+Verso, and the API reference, made by doc-gen4. `bash docs/site/build.sh` builds it.
+
 ## Rules for adding a document
 
 1. A file of `documentation/` is named by its subject, a file of `findings/` by the behaviour it

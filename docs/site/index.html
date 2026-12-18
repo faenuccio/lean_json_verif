@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JsonLib: a verified JSON library for Lean 4</title>
+<style>
+  body { font-family: "Helvetica Neue", "Segoe UI", Roboto, Arial, sans-serif; line-height: 1.6; color: #1f2328;
+         max-width: 46rem; margin: 3rem auto; padding: 0 1.5rem; }
+  h1 { font-size: 1.9rem; margin-bottom: 0.3rem; }
+  .lead { font-size: 1.1rem; color: #444; margin-top: 0; }
+  a { color: #0b5cad; }
+  .cards { display: grid; gap: 1rem; margin: 2rem 0; }
+  .card { display: block; border: 1px solid #d0d7de; border-radius: 0.5rem; padding: 1rem 1.25rem; text-decoration: none;
+          color: inherit; }
+  .card:hover { border-color: #0b5cad; background: #f6f8fa; }
+  .card h2 { font-size: 1.15rem; margin: 0 0 0.3rem; color: #0b5cad; }
+  .card p { margin: 0; }
+  code { font-size: 0.92em; background: #f6f8fa; padding: 0.1em 0.3em; border-radius: 0.25rem; }
+  footer { margin-top: 3rem; font-size: 0.9rem; color: #555; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #0d1117; color: #e6edf3; }
+    .lead, footer { color: #9da7b3; }
+    a, .card h2 { color: #6cb6ff; }
+    .card { border-color: #30363d; }
+    .card:hover { background: #161b22; border-color: #6cb6ff; }
+    code { background: #161b22; }
+  }
+</style>
+</head>
+<body>
+<h1>JsonLib</h1>
+<p class="lead">A JSON library for Lean 4, with proofs in Lean that it follows RFC 8259 (Request for Comments 8259, the
+standard for JSON).</p>
+
+<p>It reads JSON into documents that are decoded where they are read, or into trees; it reads and writes typed data, with
+deriving handlers; it writes JSON, also in the canonical form of RFC 8785; and it reads texts in pieces and JSON Lines.
+The theorems say that its parsers and writers conform to the RFC for all options, that its errors are true and say where
+a text goes wrong, and that typed data are read rightly and come back after writing.</p>
+
+<div class="cards">
+  <a class="card" href="guarantees/">
+    <h2>Guarantees</h2>
+    <p>What is proved about the interface, section by section: each guarantee in one sentence, then its exact statement
+    in Lean. Hover over a name to see its type and its documentation.</p>
+  </a>
+  <a class="card" href="api/JsonLib.html">
+    <h2>API reference</h2>
+    <p>Every module, type and function of the library <code>JsonLib</code>, with its documentation, made by doc-gen4;
+    also those of the specification <code>JsonSpec</code> and of the proofs <code>JsonLibVerif</code>, in which the
+    guarantees are stated.</p>
+  </a>
+  <a class="card" href="https://github.com/faenuccio/lean_json_verif/blob/master/json_lib/README.md#guide">
+    <h2>Guide</h2>
+    <p>How to add the library to a project, and how to read, change and write JSON, with examples.</p>
+  </a>
+  <a class="card" href="https://github.com/faenuccio/lean_json_verif">
+    <h2>Source</h2>
+    <p>The library, the specification, the proofs, the fuzzer and the benchmarks.</p>
+  </a>
+</div>
+
+<footer>Licensed under the Apache License 2.0. The pages are built from the branch <code>master</code>.</footer>
+</body>
+</html>
