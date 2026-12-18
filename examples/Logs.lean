@@ -26,7 +26,7 @@ def step (t : Tally) (line : Nat) : Except ParseError Doc → IO Tally
     return { t with bad := t.bad + 1 }
   | .ok d => do
     -- A missing member `http` is no error; a malformed one is.
-    match d.root.value? Http #["http"] with
+    match d.root.decodeAt? Http #["http"] with
     | .error e =>
       IO.eprintln s!"bad request: {e}"
       return { t with bad := t.bad + 1 }

@@ -64,7 +64,7 @@ structure Item where
 
 /-- The port of the third server. Only this value is decoded. -/
 def thirdPort (d : Doc) : Except String Nat := do
-  let some port ← (d.root.value? Nat #["servers", 2, "port"]).mapError toString
+  let some port ← (d.root.decodeAt? Nat #["servers", 2, "port"]).mapError toString
     | throw "no such server"
   return port
 

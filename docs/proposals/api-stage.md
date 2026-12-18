@@ -129,7 +129,7 @@ How they should fit:
 * **Every node can be read as typed data**: `n.decode? α : Except DecodeError α`, and `Doc.decode? d α` is
   `d.root.decode? α`.
 * **A lookup that answers the common question**: the value of a type at a path, or nothing. Proposed:
-  `n.value? α path : Except DecodeError (Option α)`, which is `none` where the path leads nowhere, and an error where the
+  `n.decodeAt? α path : Except DecodeError (Option α)`, which is `none` where the path leads nowhere, and an error where the
   value is there but not of type `α`; and `n.lookup? path : Option d.Node`, which treats a node of the wrong kind as no
   path. New names keep the proved `get?`, `at?` and `find?` as they are. Both are short definitions on top of `find?`; their
   theorems follow from those of `find?` and `FromJsonSpec`.
@@ -175,7 +175,7 @@ use, such as `Doc.index`, move without a change in the challenge.
 | `Doc.Node`: `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `size`, `source`, `position`, `toJson` | keep |
 | `Doc.Node.start` | keep, documented as the offset of the node's text: the challenge file counts it among the accessors a user meets, though the README lists it as internal |
 | `Doc.Node.is` | rename to `isString`: the name says nothing of what is compared (a node with a string) |
-| `Doc.Node.lookup?`, `value?` | add (section 3) |
+| `Doc.Node.lookup?`, `decodeAt?` (first named `value?`) | add (section 3) |
 | `Doc.Decode`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` | keep |
 | `Doc.packed`, `index`, `offset`, `above`, `parseFrom` (and `parseFrom.go`), `pathTo` (and `pathTo.child`), `replaces` | hide |
 | `Doc.Node.slot`, `code`, `second`, `stop` (and `stop.close`), `endOf`, `stopSlot`, `entriesInside`, `longWord`, `word`, `intSlow?`, `intFast?`, `natSlow?`, `natFast?`, `floatFast?`, `getSlow?`, `getFast?`, `at?.find`, `choose`, `slotFrom`, `slotOf`, `convertError`, `foldFrom`, `foldMembersFrom` | hide |
@@ -292,7 +292,7 @@ whether `ChallengeLib.lean` changes.
 
 | # | Step | Cost | Proofs | Guarantees |
 |--:|---|---|---|---|
-| 1 | (done) **Typed reading of a node and lookups that answer the common question**: `Doc.Node.decode?`, `Doc.decode?` through it, `Doc.Node.lookup?` and `value?`; the guide and the examples use them. | 1 d | new small theorems, from those of `find?` and `FromJsonSpec` | none; additions possible |
+| 1 | (done) **Typed reading of a node and lookups that answer the common question**: `Doc.Node.decode?`, `Doc.decode?` through it, `Doc.Node.lookup?` and `decodeAt?`; the guide and the examples use them. | 1 d | new small theorems, from those of `find?` and `FromJsonSpec` | six new guarantees, `node_decode_right` to `node_decode_at_error`, in public names only: a node that `find?` reaches from the root stands for "a value of the document" |
 | 2 | **JSON Pointer (RFC 6901), and errors for clients.** A pointer is a list of reference tokens (strings), not a path: whether `"0"` is a name or an index depends on the value it is applied to. So: `Pointer` with `parse?` (from `/a/~1b/0`, with the escapes `~0`, `~1`) and `toString`; `Pointer.ofPath`; `Json.atPointer?` and `Doc.Node.atPointer?`, which take each token as a name in an object and as an index in an array (digits without a leading zero; `-` leads nowhere), through `get?` and `at?`, as `find?` does. `DecodeError.pointer`. The `describe` functions of the two kinds become public. | 2 d | new: parsing and printing are inverse; `atPointer? (ofPath p)` is `find? p` on trees and on reached nodes (from `Reached.find?_locate`) | none; ⚠ a decision whether to add these theorems to the challenge |
 | 3 | **One rule for names**: `fromJson? α j`; `Doc.parse` for a `String`, `Doc.parseBytes` for bytes; `Doc.Node.is` → `isString`. | 1 d, mechanical (about 180 mentions of `Doc.parse`, 26 of `fromJson?` in the proofs, the guide, the fuzzer and the benchmarks) | renames | ⚠ the text of the statements about `Doc.parse` and the names of their theorems |
 | 4 | **Accessors on trees**: `Json.str?`, `bool?`, `nat?`, `int?`, `elems?`, `kind`; `Json.mergePatch` (RFC 7396); `toJsonString` with `WriteOptions`. | 1 d | one-line theorems; `mergePatch` a theorem on the members it gives | none |

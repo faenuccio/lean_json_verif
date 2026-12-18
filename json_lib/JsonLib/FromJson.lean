@@ -238,8 +238,9 @@ def Doc.decode? (d : Doc) (α : Type) [FromJson α] : Except DecodeError α := d
 
 /-- The value at the end of `path`, as typed data: `none` if a name or index on the way does not exist, and an error if
 there is a value but it is not one of `α`, or if `find?` gives an error (a name looked up in something that is no object, an
-index in something that is no array). `d.root.value? String #["http", "method"]`. -/
-def Doc.Node.value? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (path : Array PathSegment) :
+index in something that is no array, or, under `.keepAll`, a name that is repeated). Unlike `lookup?`, it shows that error.
+`d.root.decodeAt? String #["http", "method"]`. -/
+def Doc.Node.decodeAt? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (path : Array PathSegment) :
     Except DecodeError (Option α) :=
   match n.find? path with
   | .ok none => .ok none

@@ -80,6 +80,7 @@ public import JsonLibVerif.CanonicalError
 public import JsonLibVerif.Forced
 public import JsonLibVerif.Lines
 public import JsonLibVerif.ExampleTypes
+public import JsonLibVerif.Lookup
 
 public section
 
@@ -440,6 +441,42 @@ theorem JsonLib.Guarantee.typed_back
     {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (x : α) {r : ReadOptions}
     (hx : Ok r.maxZeros x) (hr : r.limits = {}) (hs : (toJsonString x).utf8ByteSize < USize.size) :
     fromString? α (toJsonString x) r = .ok x := sorry
+
+/-! ## Typed data from a node, and lookups by a path -/
+
+/-- **Typed data from any node.** What `decode?` reads is right for what the node says. -/
+theorem JsonLib.Guarantee.node_decode_right {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {d : Doc} {n : d.Node}
+    {c : Content} (h : n.Says c) {x : α} (hx : n.decode? α = .ok x) : Means d.options c x := sorry
+
+/-- And `decode?` reads something whenever something is right for what the node says. -/
+theorem JsonLib.Guarantee.node_decode_exists {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {d : Doc} {n : d.Node}
+    {c : Content} (h : n.Says c) (hx : ∃ x : α, Means d.options c x) : ∃ x, n.decode? α = .ok x := sorry
+
+/-- An error of `decode?` on a node that `find?` reaches from the root is true, as in `typed_error`: its kind is true of a
+node `m` of the document, its position is where the text of `m` begins, and its path leads from the root to `m`, or, if `m` is
+the name of a member, to the object that has it. -/
+theorem JsonLib.Guarantee.node_decode_error {α : Type} [FromJson α] [FromJsonErrors α] {d : Doc} {n : d.Node}
+    {p : Array PathSegment} (hn : d.root.find? p = .ok (some n)) {e : DecodeError} (he : n.decode? α = .error e) :
+    ∃ m : d.Node, Doc.Error.IsTrue ⟨m, e.kind⟩ ∧ (∃ A x B, m.Stands A x B ∧ e.pos = some m.position) ∧
+      (d.Leads e.path m ∨ ∃ m' ms v, d.Leads e.path m' ∧ m'.allMembers? = .ok ms ∧ (m, v) ∈ ms) := sorry
+
+/-- **Lookups by a path.** `lookup?` finds exactly what `find?` finds, and `none` where `find?` gives `none` or an error. -/
+theorem JsonLib.Guarantee.node_lookup {d : Doc} {n m : d.Node} {p : Array PathSegment} :
+    n.lookup? p = some m ↔ n.find? p = .ok (some m) := sorry
+
+/-- `decodeAt?` gives `none` exactly where `find?` gives `none`, and otherwise reads with `decode?` the node that `find?`
+finds. -/
+theorem JsonLib.Guarantee.node_decode_at {α : Type} [FromJson α] {d : Doc} {n : d.Node} {p : Array PathSegment} :
+    (n.decodeAt? α p = .ok none ↔ n.find? p = .ok none) ∧
+    ∀ x : α, n.decodeAt? α p = .ok (some x) ↔ ∃ m, n.find? p = .ok (some m) ∧ m.decode? α = .ok x := sorry
+
+/-- An error of `decodeAt?` from a node that `find?` reaches from the root is true, as in `node_decode_error`. It is an error
+of `find?` on the way (a name looked up in something that is no object, an index in something that is no array, or a name
+that is repeated under `.keepAll`), or of `decode?` at the end of the path. -/
+theorem JsonLib.Guarantee.node_decode_at_error {α : Type} [FromJson α] [FromJsonErrors α] {d : Doc} {n : d.Node}
+    {p q : Array PathSegment} (hn : d.root.find? p = .ok (some n)) {e : DecodeError} (he : n.decodeAt? α q = .error e) :
+    ∃ m : d.Node, Doc.Error.IsTrue ⟨m, e.kind⟩ ∧ (∃ A x B, m.Stands A x B ∧ e.pos = some m.position) ∧
+      (d.Leads e.path m ∨ ∃ m' ms v, d.Leads e.path m' ∧ m'.allMembers? = .ok ms ∧ (m, v) ∈ ms) := sorry
 
 /-! ## Derived instances -/
 
