@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5 and T4; their
+Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4 and F3; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -14,7 +14,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Sixteen bytes are compared at once (S4): the index of ordinary texts takes 0.57 to 0.75 of the time, trees 0.86 to 0.92.
   Strings begin with such a block and UTF-8 sequences of two and three bytes are checked without a loop (S5): the index takes another 0.81 to 0.96.
   Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.85 of the time.
-  Floats from 2^(-37) to 2^52 are written 3 to 8 times as fast (F2).
+  Floats from 2^(-37) to 2^52 are written 3 to 8 times as fast (F2); digits two at a time (F3) gain 6 to 18 % more, and 5 to 10 % for integers.
   Typed data is read with fewer objects (T2, T3): arrays of numbers in 0.50 to 0.68 of the time, records in 0.88, and types with
   alternatives more than twice as fast. Objects with errors are read up to 1.9 times as slowly.
   Names are compared length first (T4): fields in no order 1.1 to 2 times as fast, types with many alternatives 1.3 to 1.5 times.
@@ -51,7 +51,7 @@ This table has only what is still slow or large.
 
 | What | Now | Baseline | Cause |
 |---|---|---|---|
-| write typed, floats (`canada`) | 445 MB/s, serde_json 1422 | | the digits, one character at a time; see [F2](#f2-floats-written-with-one-product-of-words) |
+| write typed, floats (`canada`) | 470 MB/s, serde_json 1422 | | the digits, one character at a time ([F3](#f3-two-digits-for-each-division)) |
 | write typed, floats below 2^(-37) or from 2^52 on | 0.5 to 2 µs each | | a search for the shortest digits ([F2](#f2-floats-written-with-one-product-of-words)) |
 | read typed, records | 196 MB/s | | the index; allocation |
 | read typed, floats with exponents beyond ±250 | 0.4 to 1.0 µs each | | large integers; see [P1](#p1-floats-with-one-product-of-words-45) |
@@ -793,10 +793,36 @@ and has no bounds for errors, as nothing is rounded.
 Rejected: the same number only as a guess for the length, checked by the functions of the search. This needs 40 to 80 lines of proof, but the check
 takes 78 of 90 ns, and canada gains 1.14 to 1.19 times.
 Left for later, measured without proof:
-* *Two digits for each division*: 7 % for canada. Groups of two, three or four digits from a table, or eight digits computed in one word, are no
-  better over all.
-* *The method of zmij* for all other floats, with powers of 128 bits (10 KB): 100 instead of 1,500 ns for exponents, 50 instead of 480 above
-  2^53; nothing for usual floats. 600 to 1,200 lines of proof are estimated. It would stand where the search is called now.
+* *Two digits for each division*: done, see [F3](#f3-two-digits-for-each-division).
+* *The method of zmij* for all other floats, with a table of 617 powers of 128 bits (about 10 KB), where `shortestWord` gives up and before the
+  search. Measured without proof on d82f5d7, two builds: exponents typed 1484 → 103 ns, canonical 1649 → 290, `ofFloat?` alone 1399 → 47;
+  above 2^53 480 → 53; random bits 2000 → 110. But usual floats, whose code is the same, became 3 to 12 % slower (decimals_17 typed 1.12, unit
+  1.07, single 1.06), probably because the new path is compiled into `append`; this would have to be removed first. 600 to 1,200 lines of
+  proof are estimated, most of them for the error of the product with the shortened powers. Left for later.
+
+### F3. Two digits for each division
+
+`pushWord` and `pushPoint` wrote one digit for each division by 10. Now they divide by 100 and write two digits, by the same character
+function as before. `pushInteger`, which took `Nat.repr` from 16 digits on, is now `pushWord` itself. The two theorems on the characters,
+`pushWord_toList` and `pushPoint_toList`, have the same statements; with four small lemmas the file grows by 14 lines.
+
+ns for each number, medians of two rounds of two builds, a41824e against this change:
+
+| | before | after | times |
+|---|--:|--:|--:|
+| **typed: canada, ms** | 4.69 | 4.43 | 0.94 |
+| typed: decimals_17 / results of computations / single precision | 50.5 / 54.5 / 52.6 | 45.0 / 47.0 / 44.4 | 0.89 / 0.86 / 0.84 |
+| typed: around 10^(-9) | 89.5 | 73.6 | 0.82 |
+| canonical text of a tree: canada, ms | 10.4 | 9.5 | 0.91 |
+| writing a tree: canada / integers.json, ms | 4.8 / 6.6 | 4.0 / 6.1 | 0.83 / 0.92 |
+| 100,000 integers of 1 to 18 digits: typed / tree, ms | 2.20 / 2.81 | 1.98 / 2.68 | 0.90 / 0.95 |
+| integers as floats, 12 digits | 30.2 | 27.4 | 0.91 |
+| typed: records, ms | 2.3 | 2.2 | 0.98 |
+| one decimal / two / six | 23.1 / 28.9 / 34.5 | 22.5 / 28.4 / 34.4 | 0.98 / 0.98 / 1.00 |
+
+Worse: nothing by more than 2 %; the largest are canonical text of floats with six decimals (1.6 %) and typed records counted per number
+(1.5 %, but 0.98 for the whole file). The peak of memory is the same within 1 %. The text written is the same, byte for byte, for all test data.
+Tried and rejected: groups of eight digits, each written two at a time in 32 bits: also 7 % for canada, but 5 to 10 % slower for short decimals.
 
 ### T2. Numbers straight to the value
 
