@@ -17,7 +17,8 @@ character at every place that may need an escape. And whether a long string need
 digits end, must be seen much faster than characters are counted, and `lowestBit` must be one instruction: this is so only as long as the C
 compiler takes many bytes at a time and recognises the forms of `JsonLib.Internal.Marks`. So `lake test` fails with a compiler that does
 not, such as that of Lean 4.34 and before, gcc, or a build without optimisation. The ends found 16 bytes at a time are compared with
-the model that goes byte by byte.
+the model that goes byte by byte. The trees that `Json.parseBytes` reads straight from the text are compared with those of the
+index.
 
 `lake test` runs it; `lake exe growth -v` shows all times.
 -/
@@ -131,6 +132,29 @@ def parsing : List Case := texts.flatMap fun (t, text) =>
     case s!"Doc.parse, {o}: {t}" (fun n => (text n).toUTF8) (docSize options),
     case s!"Json.parse, {o}: {t}" (fun n => (text n).toUTF8) (treeSize options)]) ++
   faults.map fun (f, spoil) => case s!"Doc.parse: {t}, {f}" (fun n => spoil (text n)) (docSize {})
+
+/-- Texts against the guesses of `Json.parse`, which reads a tree straight from the text where it can
+(`JsonLib.Internal.direct`): the names of an object are compared with those of the last object with the same first name, its
+values get as much room as that object has names, and those of an array as much as the last array had elements, at most 16. -/
+def guesses : List (String × (Nat → String)) := [
+  ("objects whose second name alternates", fun n => "[" ++ list n (fun i => s!"\{\"a\":1,\"b{i % 2}\":2,\"c\":3}") ++ "]"),
+  ("objects that differ in the last of 20 names", fun n =>
+    "[" ++ list (n / 4) (fun i => "{" ++ list 20 (fun k => s!"\"k{k}\":{k}") ++ s!",\"z{i % 3}\":0}") ++ "]"),
+  ("a large object, then small ones with its first name", fun n =>
+    "[{" ++ list n (fun i => s!"\"a{i}\":1") ++ "}," ++ list n (fun _ => "{\"a0\":1}") ++ "]"),
+  ("large and small objects with the same first name, in turn", fun n =>
+    "[" ++ list (n / 100 + 1) (fun _ => "{" ++ list 100 (fun i => s!"\"a{i}\":1") ++ "},{\"a0\":1}") ++ "]"),
+  ("objects with a new first name each", fun n => "[" ++ list n (fun i => s!"\{\"k{i}\":1,\"b\":2}") ++ "]"),
+  ("a long array, then short ones", fun n => "[[" ++ list n toString ++ "]," ++ list n (fun _ => "[1]") ++ "]"),
+  ("nested objects with the same two names", fun n =>
+    String.join (List.replicate n "{\"a\":1,\"b\":") ++ "0" ++ "".pushn '}' n)]
+
+/-- For each of them: `Json.parse` with two sets of options, and with each fault, after which the tree is read again by way of
+the index. -/
+def direct : List Case := guesses.flatMap fun (t, text) =>
+  [case s!"Json.parse: {t}" (fun n => (text n).toUTF8) (treeSize {}),
+   case s!"Json.parse, first: {t}" (fun n => (text n).toUTF8) (treeSize { repeatedNames := .keepFirst, loneSurrogates := .replace })] ++
+  faults.map fun (f, spoil) => case s!"Json.parse: {t}, {f}" (fun n => spoil (text n)) (treeSize {})
 
 /-- Trees of objects with repeated names. (Names that occur once, and one that occurs again at the end, are among the texts.) -/
 def repeated : List Case := objects.flatMap fun (t, size, text) =>
@@ -519,7 +543,7 @@ def others : List Case :=
    canonical "numbers of 50 digits" fun n => array n fun _ => "9007199254740992" ++ "".pushn '0' 34,
    case "long number" (fun n => "0." ++ "".pushn '7' n ++ "e5") fun s => (treeOf s).write.utf8ByteSize]
 
-def cases : List Case := parsing ++ repeated ++ trees ++ documents ++ pieces ++ streams ++ lineCases ++ others
+def cases : List Case := parsing ++ direct ++ repeated ++ trees ++ documents ++ pieces ++ streams ++ lineCases ++ others
 
 /-! ## Measuring -/
 
@@ -672,6 +696,35 @@ def slowSpeeds : IO (List (String × Float × Float × String) × List (String �
   let again ← speeds
   return (again, again.filter fun (name, r, least, _) => r < least && slow.any (·.1 == name))
 
+/-! ## Trees -/
+
+/-- The tree by way of the index, as `Json.parseBytes` is defined. The program of `Json.parseBytes` reads the tree straight from the
+text where it can (`JsonLib.Json.parseBytes_fast`). -/
+def treeOfIndex (a : ByteArray) (o : ReadOptions) : Except ParseError Json :=
+  match Doc.parse a o with
+  | .error e => .error e
+  | .ok d =>
+    match d.root.toJson with
+    | .ok j => .ok j
+    | .error _ =>
+      match JsonLib.Internal.refused? d.bytes (Json.treeOptions o) d.packed 0 none with
+      | some (i, k) => .error ⟨JsonLib.Internal.position d.bytes d.offset i, k⟩
+      | none => .error ⟨⟨0, 1, 1⟩, .unexpected .value none⟩
+
+/-- Both ways give the same trees, and the same errors, for all texts of the measurements at a small size and with each fault, with
+all options of the measurements and a few more. This is proved; it is tested since the program of `Json.parseBytes` is another. -/
+def treesHold : Bool :=
+  let options := optionSets.map (·.2) ++ [{ repeatedNames := .keepFirst }, { loneSurrogates := .replace },
+    { loneSurrogates := .reject }, { repeatedNames := .keepFirst, loneSurrogates := .replace }, { skipBom := true }]
+  let same : Except ParseError Json → Except ParseError Json → Bool
+    | .ok j, .ok j' => j == j' && j.write == j'.write
+    | .error e, .error e' => toString e == toString e'
+    | _, _ => false
+  let all := texts ++ guesses ++ objects.map fun (t, _, text) => (t, text)
+  all.all fun (_, text) => [5, 30].all fun n =>
+    ((text n).toUTF8 :: ("\uFEFF" ++ text n).toUTF8 :: faults.map (·.2 (text n))).all fun a =>
+      options.all fun o => same (Json.parseBytes a o) (treeOfIndex a o)
+
 /-! ## Measurements that measure nothing -/
 
 /-- `lastNode` is the node that is meant: here the number 99, and the innermost array. -/
@@ -708,6 +761,9 @@ def measureAll (args : List String) : IO UInt32 := do
     return 3
   unless endsHold do
     IO.eprintln "wrong: the end of the plain bytes, of whitespace or of digits"
+    return 3
+  unless treesHold do
+    IO.eprintln "wrong: a tree read straight from the text is not that of the index"
     return 3
   let (ratios, slow) ← slowSpeeds
   IO.println s!"times as fast as counting characters: {", ".intercalate (ratios.dropLast.map fun (name, r, _, _) => s!"{name} {r.round.toUInt64}")}; \
