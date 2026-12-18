@@ -90,19 +90,44 @@ termination_by n
   | some (.utf8 n lo hi) => utf8Rest a i lo hi n
   | _ => 0
 
-/-- `utf8End`, as it is compiled: sequences of two bytes, and those of three that allow every second byte, are tested without a loop. -/
+/-- A byte from 0x80 to 0xBF at `i`. -/
+@[inline] def follows1 (a : @& ByteArray) (i : USize) : USize :=
+  if h : i < a.usize then if a.uget i (lt_size h) ^^^ 0x80 < 0x40 then i + 1 else 0 else 0
+
+/-- Two bytes from 0x80 to 0xBF at `i`. -/
+@[inline] def follows2 (a : @& ByteArray) (i : USize) : USize :=
+  if h : i < a.usize then if a.uget i (lt_size h) ^^^ 0x80 < 0x40 then follows1 a (i + 1) else 0 else 0
+
+/-- `utf8End`, as it is compiled: without a loop, and the most common lead bytes tested first. -/
 @[inline] def utf8EndFast (a : @& ByteArray) (i : USize) (b : UInt8) : USize :=
-  if b - 0xC2 < 0x1E then
-    if h : i < a.usize then if a.uget i (lt_size h) ^^^ 0x80 < 0x40 then i + 1 else 0 else 0
+  if b - 0xC2 < 0x1E then follows1 a i
   else if h : (b - 0xE1 < 0x0F ∧ b ≠ 0xED) ∧ i < a.usize ∧ .ofNat 2 ≤ a.usize - i then
     if (a.uget i (lt_size h.2.1) ^^^ 0x80) ||| (a.uget (i + 1) (add_lt_size (m := 2) (by decide) h.2 1 (by decide)) ^^^ 0x80) < 0x40
-    then i + 2 else 0
+    then i + 1 + 1 else 0
+  else if b - 0xE0 < 0x10 then
+    if h : i < a.usize then
+      let c := a.uget i (lt_size h)
+      if (if b = 0xE0 then 0xA0 else 0x80) ≤ c ∧ c ≤ (if b = 0xED then 0x9F else 0xBF) then follows1 a (i + 1) else 0
+    else 0
+  else if b - 0xF0 < 5 then
+    if h : i < a.usize then
+      let c := a.uget i (lt_size h)
+      if (if b = 0xF0 then 0x90 else 0x80) ≤ c ∧ c ≤ (if b = 0xF4 then 0x8F else 0xBF) then follows2 a (i + 1) else 0
+    else 0
   else utf8End a i b
 
 theorem utf8Lead_two (b : UInt8) : b - 0xC2 < 0x1E → utf8Lead b = some (.utf8 0 0x80 0xBF) := by
   revert b; exact forall_byte (by decide +kernel)
 
-theorem utf8Lead_three (b : UInt8) : b - 0xE1 < 0x0F ∧ b ≠ 0xED → utf8Lead b = some (.utf8 1 0x80 0xBF) := by
+theorem utf8Lead_common (b : UInt8) : b - 0xE1 < 0x0F ∧ b ≠ 0xED → utf8Lead b = some (.utf8 1 0x80 0xBF) := by
+  revert b; exact forall_byte (by decide +kernel)
+
+theorem utf8Lead_three (b : UInt8) : b - 0xE0 < 0x10 →
+    utf8Lead b = some (.utf8 1 (if b = 0xE0 then 0xA0 else 0x80) (if b = 0xED then 0x9F else 0xBF)) := by
+  revert b; exact forall_byte (by decide +kernel)
+
+theorem utf8Lead_four (b : UInt8) : ¬ b - 0xC2 < 0x1E → ¬ b - 0xE0 < 0x10 → b - 0xF0 < 5 →
+    utf8Lead b = some (.utf8 2 (if b = 0xF0 then 0x90 else 0x80) (if b = 0xF4 then 0x8F else 0xBF)) := by
   revert b; exact forall_byte (by decide +kernel)
 
 theorem following (b : UInt8) : b ^^^ 0x80 < 0x40 ↔ 0x80 ≤ b ∧ b ≤ 0xBF := by
@@ -113,30 +138,38 @@ theorem or_lt_0x40 (x y : UInt8) : x ||| y < 0x40 ↔ x < 0x40 ∧ y < 0x40 := b
   exact ⟨fun h => ⟨Nat.lt_of_le_of_lt Nat.left_le_or h, Nat.lt_of_le_of_lt Nat.right_le_or h⟩,
     fun h => Nat.or_lt_two_pow (n := 6) h.1 h.2⟩
 
+theorem utf8Rest_follows1 (a : ByteArray) (i : USize) : utf8Rest a i 0x80 0xBF 0 = follows1 a i := by
+  unfold utf8Rest follows1; simp only [following, ite_true]
+
+theorem utf8Rest_follows2 (a : ByteArray) (i : USize) : utf8Rest a i 0x80 0xBF 1 = follows2 a i := by
+  unfold utf8Rest follows2; simp only [following, Nat.one_ne_zero, ite_false, Nat.sub_self, utf8Rest_follows1]
+
+theorem utf8Rest_succ (a : ByteArray) (i : USize) (lo hi : UInt8) (n : Nat) : utf8Rest a i lo hi (n + 1) =
+    if h : i < a.usize then if lo ≤ a.uget i (lt_size h) ∧ a.uget i (lt_size h) ≤ hi then utf8Rest a (i + 1) 0x80 0xBF n else 0 else 0 := by
+  rw [utf8Rest]; simp only [Nat.add_one_ne_zero, ite_false, Nat.add_sub_cancel]
+
 @[csimp] theorem utf8End_fast : @utf8End = @utf8EndFast := by
   funext a i b
   unfold utf8EndFast
   split
-  · next hb =>
-    rw [utf8End, utf8Lead_two b hb]; dsimp only; unfold utf8Rest
+  · next h2 => rw [utf8End, utf8Lead_two b h2, ← utf8Rest_follows1]
+  · next h2 =>
     split
-    · simp only [following, ite_true]
-    · rfl
-  · split
     · next h =>
       have h1 : i + 1 < a.usize := USize.lt_iff_toNat_lt.2 (by
         have := toNat_add (m := 2) (by decide) h.2 (n := 2) (by decide); have := toNat_succ h.2.1; omega)
-      rw [utf8End, utf8Lead_three b h.1]; dsimp only; unfold utf8Rest
-      rw [dite_eq_left h.2.1]; simp only [or_lt_0x40, following]
+      rw [utf8End, utf8Lead_common b h.1]; dsimp only
+      rw [utf8Rest_succ, utf8Rest_follows1, dite_eq_left h.2.1]; unfold follows1; rw [dite_eq_left h1]
+      simp only [or_lt_0x40, following]
       by_cases p : 0x80 ≤ a.uget i (lt_size h.2.1) ∧ a.uget i (lt_size h.2.1) ≤ 0xBF
-      · simp only [p, true_and, ite_true, show (1 : Nat) ≠ 0 from by decide, ite_false]
-        unfold utf8Rest
-        rw [dite_eq_left h1]
-        have e : i + 1 + 1 = i + 2 := by
-          rw [USize.add_assoc]; first | rfl | exact congrArg (i + ·) (USize.ofNat_add 1 1).symm | decide
-        simp only [ite_true, Nat.sub_self, e]
+      · simp only [p, true_and, ite_true]
       · simp only [p, false_and, ite_false]
-    · rfl
+    · split
+      · next h3 => rw [utf8End, utf8Lead_three b h3]; dsimp only; rw [utf8Rest_succ, utf8Rest_follows1]
+      · next h3 =>
+        split
+        · next h4 => rw [utf8End, utf8Lead_four b h2 h3 h4]; dsimp only; rw [utf8Rest_succ, utf8Rest_follows2]
+        · rfl
 
 /-! ## Progress -/
 
@@ -219,14 +252,24 @@ decreasing_by
     exact Nat.sub_lt_sub_left (by omega) (USize.lt_iff_toNat_lt.1 (by assumption : i < k))
 
 /-- `stringEnd`, as it is compiled: the first 16 bytes are marked at once, without a call of `plainEnd`, since most strings end there.
-`Bool.toNat` would be a call. -/
-def stringEndFast (a : @& ByteArray) (i : USize) (esc : Bool) : Nat :=
+The byte found is handled here, so that `plainEnd` does not start again from it. `Bool.toNat` would be a call.
+Inlined into the loop of the index, it made that loop 1.3 to 1.9 times as slow: the C compiler then no longer compares the 16 bytes at once. -/
+@[noinline] def stringEndFast (a : @& ByteArray) (i : USize) (esc : Bool) : Nat :=
   if h : i < a.usize ∧ 16 ≤ a.usize - i then
     let m := mark16 notPlain a i h
     if m = 0 then stringEnd a (i + 16) esc
     else
       let z := i + (lowestBit m.toUInt64).toUSize
-      if hz : z < a.usize then if a.uget z (lt_size hz) = 0x22 then 2 * (z + 1).toNat + (if esc then 1 else 0) else stringEnd a z esc
+      if hz : z < a.usize then
+        let b := a.uget z (lt_size hz)
+        if b = 0x22 then 2 * (z + 1).toNat + (if esc then 1 else 0)
+        else if b = 0x5C then
+          let k := escapeEnd a (z + 1)
+          if i < k then stringEnd a k true else 0
+        else if b < 0x20 then 0
+        else
+          let k := utf8End a (z + 1) b
+          if i < k then stringEnd a k esc else 0
       else stringEnd a z esc
   else stringEnd a i esc
 
@@ -281,11 +324,7 @@ theorem stringEnd_of_le {a : ByteArray} {i j : USize} (esc : Bool) (h1 : i.toNat
     · next hm =>
       rw [ite_eq_right hm] at e
       split
-      · next hz =>
-        split
-        · next hq =>
-          rw [stringEnd.eq_1, ← e]; dsimp only; rw [dite_eq_left hz, ite_eq_left hq]; cases esc <;> rfl
-        · exact (stringEnd_of_le esc (by rw [e]; exact hi) (by rw [e]; exact Nat.le_refl _)).symm
+      · next hz => rw [stringEnd.eq_1, ← e]; dsimp only; rw [dite_eq_left hz]; cases esc <;> rfl
       · exact (stringEnd_of_le esc (by rw [e]; exact hi) (by rw [e]; exact Nat.le_refl _)).symm
   · rfl
 

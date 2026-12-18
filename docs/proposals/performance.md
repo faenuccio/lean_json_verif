@@ -550,49 +550,56 @@ below 10 it fails, if a second measurement agrees. It prints one line with these
 Two changes to the finding of the end of a string (`Internal/Index.lean`):
 
 * *`stringEndFast`*: the first 16 bytes of a string are marked at once (`mark16`, as in S4) without a call of `plainEnd`, since most strings end there.
-  It is a separate function: inlined into the main loop of the index, the C compiler no longer made vector instructions of it, or
-  allocated the pair it returned, and the index took 1.3 to 1.9 times as long.
-* *`utf8EndFast`*: a sequence of two bytes, and one of three whose second byte may be anything from 0x80 to 0xBF (most of them), is checked
-  with one or two comparisons in place of a loop. The two-byte case comes first and tests only one byte of size. Checked after the test of three bytes,
-  `"aaé"` repeated took 1.16 times as long as before, and without a fast two-byte case 1.32 times; not inlined, 1.33.
+  The first byte that is not plain is handled there too, so that `plainEnd` does not begin again with a block that finds only it: an escape at the start of a
+  string, or a character that is not ASCII. It is a function of its own (`noinline`). Two trials put it into the main loop of the index: in one the C compiler
+  no longer compared the 16 bytes at once, in the other the position and the entry were returned as a pair, which was allocated for each string; the
+  index took 1.3 to 1.9 times as long.
+* *`utf8EndFast`*: a sequence of UTF-8 is checked without a loop. Sequences of two bytes are tested first, with one test of size; then those of three
+  whose second byte may be anything from 0x80 to 0xBF (most of them), with one comparison for both bytes; then the other leads of three bytes (E0, ED)
+  and those of four, with the bounds of their second byte. The order matters: with the two-byte test after the three-byte one, `"aaé"` repeated took
+  1.16 times as long as before; with the common three-byte case handled like E0 and ED, poet took 1.22 times as long as with the comparison for both bytes.
 
-`stringEnd_fast` and `utf8End_fast`, marked `csimp`, say that the results are the same. Code and proofs are 178 new lines in the library; 61 lines of
+`stringEnd_fast` and `utf8End_fast`, marked `csimp`, say that the results are the same. Code and proofs are 156 new lines in the library; 61 lines of
 lemmas about progress moved there from `json_lib_verif`.
 
-**Time**, as a part of that before (29fad5a), the mean of three builds with the code at different addresses:
+**Time**, as a part of that before (a41824e), the mean of three builds with the code at different addresses:
 
 | | index (`Doc.parse`) | tree |
 |---|--:|--:|
-| twitter | 0.81 | 0.96 |
-| citm_catalog | 0.90 | 0.97 |
+| twitter | 0.82 | 0.97 |
+| citm_catalog | 0.90 | 0.96 |
 | records | 0.81 | 0.95 |
-| canada | 0.96 | 1.01 |
-| gsoc-2018 | 0.92 | 1.00 |
-| github_events | 0.88 | 0.98 |
-| lottie | 0.87 | 0.97 |
+| canada | 0.96 | 0.99 |
+| gsoc-2018 | 0.92 | 0.98 |
+| github_events | 0.89 | 0.98 |
+| lottie | 0.89 | 0.97 |
 | French text | 1.00 | 1.00 |
 | strings of a few words | 0.95 | 0.99 |
-| strings of 5 to 60 bytes | 0.97 | 0.99 |
-| strings of 5 bytes | 0.69 | 0.93 |
-| names of objects | 0.67 | 0.95 |
-| poet | 0.65 | 0.87 |
-| strings_non_ascii | 0.96 | 0.98 |
-| integers | 1.01 | 1.00 |
-| small_containers | 0.97 | 1.00 |
-| nested_100 | 0.91 | 0.99 |
-| a document of 100 bytes | 0.86 | 0.97 |
-| 100,000 documents in lines | 0.89 | 0.97 |
+| strings of 5 to 60 bytes | 0.96 | 0.99 |
+| strings of 5 bytes | 0.65 | 0.93 |
+| names of objects | 0.71 | 0.96 |
+| poet | 0.65 | 0.88 |
+| strings_non_ascii | 0.81 | 0.92 |
+| Devanagari or Thai words | 0.79 to 0.82 | 0.92 |
+| long Devanagari strings | 0.69 | 0.85 |
+| emoji: one, or 60 in a string | 0.85, 0.71 | 0.95, 0.86 |
+| integers | 0.99 | 0.99 |
+| small_containers | 0.98 | 0.99 |
+| nested_100 | 0.92 | 0.98 |
+| a document of 100 bytes | 0.88 | 0.97 |
+| 100,000 documents in lines | 0.90 | 0.96 |
 
 `foldLines` over the documents in lines: 0.93.
 
-**Texts an adversary would choose**, index and tree: `"aaé"` repeated 1.00, 0.99; `"aaaé"` 0.99, 1.01; `"aaa\n"` 0.88, 0.97; lines ending in CR LF 0.98,
-1.03; numbers of one digit with a space 1.02, 1.02; numbers of one digit 1.00, 1.01; empty strings 0.84, 0.88; strings of one byte 0.73, 0.94.
-Texts without strings do not run the new code; for them the three builds differ by up to 10 % in either direction, and the means by at most 3 %.
+**Texts an adversary would choose**, index and tree: `"aaé"` repeated in one string 1.00, 1.01; `"aaaé"` 0.99, 1.00; `"aaa\n"` 1.01, 1.01; strings `"aaé"` 0.78, 0.94;
+strings of two Thai letters 0.83, 0.96; strings of 24 bytes that begin with an escape 0.87, 0.98; ASCII strings of 17, 18 and 20 bytes 0.91 to 0.94, 0.97 to 0.99;
+empty strings 0.75, 0.86; strings of one byte 0.71, 0.93; lines ending in CR LF 0.87, 0.92; numbers of one digit 1.00, 0.99, with a space 1.00, 1.00.
+Texts without strings do not run the new code; for them the three builds differ by up to 10 % in either direction, and the means by at most 2 %.
 The peak of the memory is the same (within 2 MB granularity, for twitter, poet, strings_non_ascii, texts of 0.5 MB and of empty strings).
-The results are the same as before on all 658 test files and 100,000 random and damaged texts.
+The results are the same as before on all 669 test files and 100,000 random and damaged texts.
 
-**In the interpreter** (`#eval`, `#guard`) the index takes 0.92 of the time for twitter and for documents of 100 bytes, 0.98 for strings of 5 to 60 bytes, and
-1.08 for strings of 1 to 8 bytes (trees 0.93 to 0.98, and 1.06), since a short string now pays for a block that is tested byte by byte.
+**In the interpreter** (`#eval`, `#guard`) the index takes 0.94 of the time for twitter, 0.92 for documents of 100 bytes, 1.03 for strings of 5 to 60 bytes,
+and 1.09 for strings of 1 to 8 bytes (trees 0.95, 0.95, 0.99 and 1.07), since a short string now pays for a block that is tested byte by byte.
 
 **Tried and left out.**
 
