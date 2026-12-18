@@ -111,15 +111,55 @@ end Doc.Node
 @[always_inline] instance : FromJson JsonNumber := ⟨fun n => n.num?, none⟩
 @[always_inline] instance : FromJson Json := ⟨fun n => n.toJson, none⟩
 
+namespace Doc.Node
+
+variable {d : Doc}
+
+/-- A number, or the string of its digits, see the instance. -/
+@[inline] def uint64? (n : d.Node) : Except d.Error UInt64 := n.natOrDigits? 64 "UInt64" (·.toUInt64?) .ofNat
+@[inline] def int64? (n : d.Node) : Except d.Error Int64 :=
+  match n.num? with
+  | .ok x => match x.toInt64? with | some x => .ok x | none => n.fail (.outOfRange "Int64")
+  | .error e => .error e
+
+/-! As for `nat?` and `int?`, the compiled program first asks for a word. -/
+
+@[noinline] def uint64Slow? (n : d.Node) : Except d.Error UInt64 := n.uint64?
+@[noinline] def int64Slow? (n : d.Node) : Except d.Error Int64 := n.int64?
+@[inline] def uint64Fast? (n : d.Node) : Except d.Error UInt64 :=
+  let w := n.word
+  if w < 0x8000000000000000 then .ok w else n.uint64Slow?
+@[inline] def int64Fast? (n : d.Node) : Except d.Error Int64 :=
+  let w := n.word
+  if w = Internal.noWord then n.int64Slow? else .ok w.toInt64
+
+@[csimp] theorem uint64?_fast : @uint64? = @uint64Fast? := by
+  funext d n
+  unfold uint64Fast? uint64Slow?
+  simp only
+  split
+  · next h =>
+    obtain ⟨x, h1, h2⟩ := word_eq (n := n) fun e => by rw [e] at h; exact absurd h (by decide)
+    simp only [uint64?, natOrDigits?, h1, Internal.toUInt64?_word h2 h]
+  · rfl
+
+@[csimp] theorem int64?_fast : @int64? = @int64Fast? := by
+  funext d n
+  unfold int64Fast? int64Slow?
+  simp only
+  split
+  · rfl
+  · next h =>
+    obtain ⟨x, h1, h2⟩ := word_eq h
+    simp only [int64?, h1, Internal.toInt64?_word h2 h]
+
+end Doc.Node
+
 /-- A number, or the string of its digits, such as `"18446744073709551615"`: many programs write integers of this size as strings,
 since JavaScript rounds numbers above 2^53. The accessors `num?` and `nat?` take only numbers, and `toJson` gives a number. -/
-instance : FromJson UInt64 := ⟨fun n => n.natOrDigits? 64 "UInt64" (·.toUInt64?) .ofNat, none⟩
+@[always_inline] instance : FromJson UInt64 := ⟨fun n => n.uint64?, none⟩
 
-instance : FromJson Int64 where
-  read n := do
-    match (← n.num?).toInt64? with
-    | some x => .ok x
-    | none => n.fail (.outOfRange "Int64")
+@[always_inline] instance : FromJson Int64 := ⟨fun n => n.int64?, none⟩
 
 @[always_inline] instance {α : Type} [FromJson α] : FromJson (Array α) := ⟨fun n => n.readArray α, none⟩
 
