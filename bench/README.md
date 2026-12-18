@@ -322,10 +322,10 @@ many documents (`parse_many`), which the suite does not measure. Our library doe
 
 ## Results so far
 
-![The speed of our library beside Lean core, serde_json, yyjson and simdjson in 68 tests](speed.png)
+![The speed of our library beside Lean core, serde_json, yyjson and simdjson in 82 tests](speed.png)
 
 [`speed.gif`](speed.gif) shows the same from step to step. Each test has a scale of its own, 1 being the geometric mean of the two middle ones of the four other libraries, so heights can be compared
-between libraries, not between tests. The measurement is a rough one, [`results/speed-2026-12-17`](results/speed-2026-12-17/report.md).
+between libraries, not between tests. The measurement is a rough one of all 23 steps up to #60, two runs of five processes each joined, [`results/speed-2026-12-18`](results/speed-2026-12-18/report.md); the medians of the two runs agree within 5 % on all but 11 of 2,865 results.
 Reading is the task `read`, which does not touch what was read, so work that a library puts off is not counted; see [Method](#method). `integers_20_to_40` is missing because simdjson refuses
 such integers; `decimals_1000`, JSON Lines and some sizes were not measured here.
 

@@ -251,6 +251,12 @@ def merge(name, parts, replace=False):
         environment["disturbed"] += other["disturbed"]
         environment["finished"] = other["finished"]
         records += found
+    # How many processes stand behind each result: the rounds of every part that measured it.
+    seen = {}
+    for part, (other, found) in zip(parts, runs):
+        for key in {(record["library"], record["point"], record["task"]) for record in found if "library" in record}:
+            seen[key] = seen.get(key, 0) + other["plan"]["rounds"]
+    environment["rounds_per_result"] = sorted(set(seen.values()))
     # In the order of a single run; the tables and charts keep it.
     order = {library: place for place, library in enumerate([step.library for step in steps()] + list(REFERENCES))}
     environment["libraries"] = dict(sorted(environment["libraries"].items(), key=lambda item: order.get(item[0], len(order))))
