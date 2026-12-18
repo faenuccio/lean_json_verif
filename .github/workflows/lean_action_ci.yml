@@ -34,11 +34,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - name: The four packages must declare the same toolchain
+      - name: The packages must declare the same toolchain
         run: |
           cmp json_lib/lean-toolchain json_spec/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_verif/lean-toolchain
           cmp json_lib/lean-toolchain json_lib_fuzz/lean-toolchain
+          cmp json_lib/lean-toolchain examples/lean-toolchain
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           lake-package-directory: json_lib
@@ -162,6 +163,22 @@ jobs:
       - name: Random texts, the fixed ones and the corpus
         working-directory: json_lib_fuzz
         run: env -u CI -u GITHUB_ACTIONS uv run --locked pytest --examples 1000 --hypothesis-seed=0
+
+  # The example programs in examples/, built as a user's project would build them (the library by path), then run on their
+  # input files; what they print must be what examples/expected/ says. They need no theorem, so they do not wait for the job
+  # verif.
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: examples
+          build-args: "--wfail"
+          use-github-cache: "false"
+      - name: The examples must print what examples/expected/ says
+        run: sh examples/run.sh
 
   # What is proved: `lake comparator` checks that the packages prove exactly the statements of `ChallengeSpec.lean`
   # and `ChallengeLib.lean`, with the permitted axioms only, and has all the kernels that come with Lean check the proofs
