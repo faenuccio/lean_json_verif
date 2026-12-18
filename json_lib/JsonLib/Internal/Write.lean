@@ -388,6 +388,9 @@ theorem digitOf_eq {u : UInt64} (h : u.toNat < 10) : digitOf u = u.toNat.digitCh
   have : ∀ n < 10, digitOf (.ofNat n) = n.digitChar := by decide +kernel
   simpa using this _ h
 
+-- Two digits for each division by 100, a well-known technique: A. Alexandrescu, "Three Optimization Tips for C++" (talk of 2012,
+-- https://engineering.fb.com/2013/03/15/developer-tools/three-optimization-tips-for-c/), and `digits2` of the {fmt} library
+-- (https://github.com/fmtlib/fmt). We write each digit of the pair by `digitOf`, without their table. See CREDITS.md.
 /-- Append the digits of `u`, two for each division. -/
 def pushWord (out : String) (u : UInt64) : String :=
   if u < 10 then out.push (digitOf u)

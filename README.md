@@ -149,4 +149,5 @@ Ideas, methods, data and tools taken from elsewhere, and where they are used, ar
 This repository is released under the Apache License 2.0; see [`LICENSE`](LICENSE). The notation
 `json%` follows that of the Lean core library, which is under the same licence. The test corpus in `json_spec/JsonSpec/Tests/corpus/` is third-party
 material under the MIT (Massachusetts Institute of Technology) licence; see
-[its own licence file](json_spec/JsonSpec/Tests/corpus/LICENSE).
+[its own licence file](json_spec/JsonSpec/Tests/corpus/LICENSE). The grammar and the examples of RFC 8259 that are quoted are under the Revised BSD License of the IETF Trust; see
+[`LICENSES/IETF-Revised-BSD.txt`](LICENSES/IETF-Revised-BSD.txt).

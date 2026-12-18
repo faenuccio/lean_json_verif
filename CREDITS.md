@@ -57,6 +57,10 @@ measure against are listed at the end.
   * `Float.ofScientific` is the definition of `JsonNumber.toFloat`.
   The earlier library in these directories, up to commit `2bf5f23`, derived its parser and printer from Lean core and kept the
   copyright notices of their authors.
+* **Two digits for each division by 100**, a well-known technique: A. Alexandrescu, "Three Optimization Tips for C++", a talk of
+  2012 ([transcript](https://engineering.fb.com/2013/03/15/developer-tools/three-optimization-tips-for-c/)), and `digits2`, the
+  table of digit pairs of the [{fmt}](https://github.com/fmtlib/fmt) library. We write the two digits of a pair one by one, without
+  a table. `pushWord`, `pushPoint` and `pushInteger` in `json_lib/JsonLib/Internal/Write.lean`; step F3.
 * **Counting bits in parallel**, a well-known method, described as "Counting bits set, in parallel" in Sean Eron Anderson's
   [Bit Twiddling Hacks](https://graphics.stanford.edu/~seander/bithacks.html). `lowestBit` in `json_lib/JsonLib/Internal/Marks.lean`.
 * **yyjson_benchmark**, [github.com/ibireme/yyjson_benchmark](https://github.com/ibireme/yyjson_benchmark): its description of what
@@ -76,9 +80,13 @@ measure against are listed at the end.
 
   The benchmark files are downloaded by `bench/` at a fixed commit, with checksums (`bench/sources.toml`), and are not kept in this
   repository: the two repositories are under the MIT licence, but the files come from third parties and carry no licence of their own.
-* **RFC 8259**, §13: its examples are test files (`tests/corpus/valid_rfc13_*.json`) and examples in
-  `json_spec/JsonSpec/Tests/Values.lean`. Its grammar is quoted rule by rule in `json_spec/JsonSpec/Spec/Rfc8259.lean`.
-  Copyright (c) 2017 IETF Trust and the persons identified as the document authors.
+* **RFC 8259**: its grammar, in ABNF, is quoted rule by rule in `json_spec/JsonSpec/Spec/Rfc8259.lean`, and the JSON examples of
+  its §13 are test files (`tests/corpus/valid_rfc13_*.json`) and examples in `json_spec/JsonSpec/Tests/Values.lean`. ABNF
+  definitions and JSON are Code Components in the list of the IETF (Internet Engineering Task Force) Trust
+  ([version 3.0](https://trustee.ietf.org/documents/trust-legal-provisions/code-components-list-3/)), so they are used under the
+  Revised BSD License of §4.c of the [Trust Legal Provisions](https://trustee.ietf.org/documents/trust-legal-provisions/tlp-5/).
+  Copyright (c) 2017 IETF Trust and the persons identified as authors of the code. All rights reserved. The licence text is in
+  [`LICENSES/IETF-Revised-BSD.txt`](LICENSES/IETF-Revised-BSD.txt).
 
 ## Specifications
 

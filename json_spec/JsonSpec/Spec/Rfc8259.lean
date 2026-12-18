@@ -6,6 +6,12 @@ grammatical rules in this document are to be interpreted as described in [RFC523
 that grammar, line by line, and beside each rule what a text that matches it means. It is the one
 text to compare with the RFC: it says which texts are JSON texts, and what each of them says.
 
+The rules of the RFC quoted here are Code Components of RFC 8259. Copyright (c) 2017 IETF Trust and the persons identified as
+authors of the code. All rights reserved. Redistribution and use in source and binary forms, with or without modification, is
+permitted pursuant to, and subject to the license terms contained in, the Revised BSD License set forth in Section 4.c of the
+IETF Trust's Legal Provisions Relating to IETF Documents (https://trustee.ietf.org/license-info); the text is in
+`LICENSES/IETF-Revised-BSD.txt` at the root of the repository.
+
 **How to read it.** There are three parts.
 
 * `Element` is the notation: the names of the rules, each with the type of what it means, and the forms of
