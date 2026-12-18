@@ -570,17 +570,34 @@ measurements, and that it should be varied, is from T. Mytkowicz, A. Diwan, M. H
 ```sh
 bench/bench.py placement BASE NEW --points records twitter --tasks read write
 bench/bench.py placement NEW --files some.json --tasks write         # the spread of one build
+bench/bench.py placement NEW --within JsonLib.Names --points size_1KB --tasks read   # also padding in front of Names
 ```
 
 `bench.py placement` builds each revision (as `bench.py fuzzed` does, in `cache/build/steps/fuzzed-COMMIT`, with the adapter as that
-revision has it, so that both sides of a change of the interface can be built), links its driver again with
-16, 32 and 48 bytes of padding in front of the code of the library (`--shifts`), and measures each layout in 3 rounds whose order alternates.
-The padding is bytes in a section of code that nothing calls; the source code does not change. With two revisions it gives, for each input
-and task, the times of every layout, the range of the ratios between them, and a verdict.
+revision has it, so that both sides of a change of the interface can be built). It links each driver again in two kinds of layout:
 
-**The rule.** A loss or a gain in a function that the change does not touch counts as placement, unless it survives this test: the new
-build is slower (or faster) in every layout than the base in every layout. Aligning every function to 64 bytes does not remove the effect,
-it only fixes another layout; see E3 in [`docs/proposals/performance.md`](../docs/proposals/performance.md).
+* 16, 32 and 48 bytes of padding in front of the code of the library (`--shifts`). This moves the whole library against the driver and
+  the runtime.
+* 1040, 2096 and 3632 bytes in front of each module changed between the two revisions (`--within-shifts`). A change moves the modules
+  after the ones it changes against those before them, by as much as their code grew or shrank: #85 added 3.6 KB to `Names`, between the
+  scanner and `Direct`. Padding in front of the whole library cannot make that shift. `--within JsonLib.Names JsonLib.Doc` names the
+  modules instead (needed with one revision), and `--within` with no module, or `--within-shifts` with no size, leaves this kind out.
+
+The padding is bytes in a section of code that nothing calls; the source code does not change. Each layout is measured in 3 rounds whose
+order alternates. With two revisions the command gives, for each input and task, the times of every layout, the range of the ratios
+between them, and a verdict. The modules are the same on both sides, and padding goes only in front of those a build has; a module that
+only one revision has is padded only in that build.
+
+**The rule.** A loss or a gain in a function that the change does not touch counts as placement, unless it survives both kinds of shift:
+the new build is slower (or faster) in every layout than the base in every layout. Padding in front of the library alone is not enough.
+The chart run for #87 found `size_1KB` read 1.04 to 1.07 times as slowly after #85, and `exponents` written 1.03 to 1.07 times as
+slowly after #63, which does not touch the writer. Over all layouts, #85 against the build before it reads `size_1KB` in 0.96 to 1.02
+of the time. #63 writes `exponents` more slowly in every layout with padding in front of the library, 11.0 to 11.2 ms against 11.5 to
+11.7 ms. But with padding in front of `Doc`, `Fields` and `FromJson` the build before #63 takes 10.7 to 11.6 ms. More layouts make
+the rule stricter, so a small real cost can hide in them: compare also layout by layout (the same padding in both builds). #63
+writes `exponents` 1.02 to 1.05 times as slowly in six of the seven layouts and 0.97 in the last; such a case is reported as a
+possible loss, not as placement alone. Aligning every function
+to 64 bytes does not remove the effect, it only fixes another layout; see E3 in [`docs/proposals/performance.md`](../docs/proposals/performance.md).
 
 ## Limits
 

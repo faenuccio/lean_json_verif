@@ -3,12 +3,14 @@
 Where the linker puts a function can change its time by a third: the same driver, linked again with 16 or 32 bytes more in front of the
 library, wrote one tree in 28 or in 38 µs. So a change that touches one function can seem to make another one slower. This command
 links the driver of a revision again with a few bytes of padding in front of the library, several times, and measures each layout.
-With two revisions, a difference counts as real only if every layout of one is slower than every layout of the other.
+A change also moves the modules after the ones it changes against those before them, by as much as the code grew: so it also links
+the driver with a few KB of padding in front of the changed modules (`--within`), which moves the code the same way. With two revisions, a difference counts as real only if every layout of one is slower than every layout of the other.
 
 The idea that the layout of a program biases measurements, and that it should be varied: T. Mytkowicz, A. Diwan, M. Hauswirth and
 P. F. Sweeney, "Producing Wrong Data Without Doing Anything Obviously Wrong!", ASPLOS 2009, https://doi.org/10.1145/1508244.1508275.
 """
 
+import hashlib
 import os
 import statistics
 import subprocess
@@ -39,26 +41,43 @@ def toolchain_clang(directory):
     return Path(prefix) / "bin" / "clang"
 
 
-def padded(step, shift):
-    """The driver of a build, linked again with `shift` bytes in front of the code of the library; the build itself for 0."""
+def padded(step, shift, within=0, modules=()):
+    """The driver of a build, linked again with `shift` bytes in front of the code of the library, or with `within` bytes in front of
+    each of `modules` (such as `JsonLib.Names`) that the build has; the build itself for no padding."""
     original = step.directory / ".lake/build/bin/driver"
-    if shift == 0:
+    if shift == 0 and within == 0:
         return original
-    target = step.directory / ".lake/build/bin" / f"driver-shift{shift}"
+    arguments = (step.directory / ".lake/build/bin/driver.rsp").read_text().split()
+    if within:
+        ends = {m: f'/library/.lake/build/ir/{m.replace(".", "/")}.c.o.export"' for m in modules}
+        places = [i for i, a in enumerate(arguments) if any(a.endswith(e) for e in ends.values())]
+        if not places:
+            return None  # none of the modules is in this build
+        tag = hashlib.sha256(" ".join(sorted(modules)).encode()).hexdigest()[:8]
+        name, size = f"driver-within{within}-{tag}", within
+    else:
+        places = [next(i for i, a in enumerate(arguments) if "/library/" in a and a.endswith('.o.export"'))]
+        name, size = f"driver-shift{shift}", shift
+    target = step.directory / ".lake/build/bin" / name
     if target.exists():
         return target
     clang = toolchain_clang(step.directory)
     # Only bytes, in a section of code that the linker keeps although nothing refers to it.
-    padding = step.directory / ".lake/build/bin" / f"padding{shift}.o"
-    source = f'.section .text.placement,"axR",@progbits\n.skip {shift}, 0x90\n'
+    padding = step.directory / ".lake/build/bin" / f"padding{size}.o"
+    source = f'.section .text.placement,"axR",@progbits\n.skip {size}, 0x90\n'
     subprocess.run([clang, "-c", "-x", "assembler", "-", "-o", padding], input=source, text=True, check=True)
-    arguments = (step.directory / ".lake/build/bin/driver.rsp").read_text().split()
-    first = next(i for i, a in enumerate(arguments) if "/library/" in a and a.endswith('.o.export"'))
-    arguments.insert(first, f'"{padding}"')
-    response = step.directory / ".lake/build/bin" / f"driver-shift{shift}.rsp"
+    for i in reversed(places):
+        arguments.insert(i, f'"{padding}"')
+    response = step.directory / ".lake/build/bin" / f"{name}.rsp"
     response.write_text(" ".join(arguments))
     subprocess.run([clang, "-o", target, f"@{response}"], cwd=step.directory, check=True)
     return target
+
+
+def changed_modules(base, new):
+    """The modules of our library whose source differs between two revisions."""
+    files = output("git", "-C", REPOSITORY, "diff", "--name-only", base, new, "--", "json_lib/JsonLib", "json_lib/JsonLib.lean").split()
+    return sorted(f.removeprefix("json_lib/").removesuffix(".lean").replace("/", ".") for f in files if f.endswith(".lean"))
 
 
 def inputs(arguments):
@@ -92,13 +111,28 @@ def placement(arguments):
     if len(arguments.revisions) > 2:
         raise SystemExit("give one or two revisions")
     steps = [build(revision, own_adapter(revision, arguments.adapter)) for revision in arguments.revisions]
-    shifts = sorted(set([0] + arguments.shifts))
-    drivers = {(k, s): padded(step, s) for k, step in enumerate(steps) for s in shifts}
+    if arguments.within is not None:
+        modules = arguments.within
+    else:
+        modules = changed_modules(*arguments.revisions) if len(steps) == 2 else []
+    layouts = [(s, 0) for s in sorted(set([0] + arguments.shifts))] + [(0, w) for w in sorted(set(arguments.within_shifts)) if modules]
+    drivers = {}
+    for k, step in enumerate(steps):
+        for shift, within in layouts:
+            driver = padded(step, shift, within, modules)
+            if driver is None:
+                print(f"{arguments.revisions[k]} has none of {' '.join(modules)}: no padding inside its library", flush=True)
+                driver = padded(step, 0)
+            drivers[(k, (shift, within))] = driver
     files = inputs(arguments)
     cpu = arguments.cpu if arguments.cpu is not None else machine.choose_cpu()
     os.sched_setaffinity(0, set(os.sched_getaffinity(0)) - set(machine.siblings(cpu)))
-    print(f"{len(steps)} builds, shifts {' '.join(map(str, shifts))} bytes, {arguments.rounds} rounds, on processor {cpu}", flush=True)
-    lines = ["| input | task | " + " | ".join(f"{r} (µs, by shift)" for r in arguments.revisions) + (" | new / base | verdict |" if len(steps) == 2 else " | spread |"),
+    names = [f"+{w} in" if w else f"+{s}" for s, w in layouts]
+    print(f"{len(steps)} builds, {len(layouts)} layouts: {' '.join(names)} bytes", flush=True)
+    if modules and arguments.within_shifts:
+        print(f"padding inside the library is in front of {' '.join(modules)}", flush=True)
+    print(f"{arguments.rounds} rounds, on processor {cpu}", flush=True)
+    lines = ["| input | task | " + " | ".join(f"{r} (µs, by layout: {' '.join(names)})" for r in arguments.revisions) + (" | new / base | verdict |" if len(steps) == 2 else " | spread |"),
              "|---|---|" + "---|" * len(steps) + ("--:|---|" if len(steps) == 2 else "--:|")]  # fmt: skip
     for name, file, schema in files:
         for task in arguments.tasks:
@@ -109,7 +143,7 @@ def placement(arguments):
                     k, _ = key
                     times[key].append(once(drivers[key], steps[k], arguments.mode, task, file, schema, cpu, arguments.samples, arguments.microseconds))
             each = {key: statistics.median(v) for key, v in times.items()}
-            per = [[each[(k, s)] for s in shifts] for k in range(len(steps))]
+            per = [[each[(k, layout)] for layout in layouts] for k in range(len(steps))]
             cells = [" ".join(f"{t / 1000:.2f}" for t in row) for row in per]
             if len(steps) == 2:
                 low, high = min(per[1]) / max(per[0]), max(per[1]) / min(per[0])

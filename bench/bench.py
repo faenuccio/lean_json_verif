@@ -75,7 +75,11 @@ def main():
     place.add_argument("--schema", help="the type of the files for typed tasks")
     place.add_argument("--tasks", nargs="+", default=["read", "write"], help="tasks of the driver (default: read write)")
     place.add_argument("--mode", default="tree", choices=["tree", "document"], help="mode of our library (default tree)")
-    place.add_argument("--shifts", nargs="+", type=int, default=[16, 32, 48], help="bytes of padding, besides none (default 16 32 48)")
+    place.add_argument("--shifts", nargs="+", type=int, default=[16, 32, 48], help="bytes of padding in front of the library, besides none (default 16 32 48)")
+    place.add_argument("--within", nargs="*", metavar="MODULE", help="modules (such as JsonLib.Names) to pad in front of inside the library "
+                       "(default: those changed between the two revisions; none with one revision; give no module for none)")  # fmt: skip
+    place.add_argument("--within-shifts", nargs="*", type=int, default=[1040, 2096, 3632], metavar="N",
+                       help="bytes of padding in front of those modules, one layout each (default 1040 2096 3632; give none for none)")  # fmt: skip
     place.add_argument("--rounds", type=int, default=3, help="processes for each layout (default 3)")
     place.add_argument("--samples", type=int, default=5, help="samples in each process (default 5)")
     place.add_argument("--microseconds", type=int, default=4000, help="least duration of a sample (default 4000)")
