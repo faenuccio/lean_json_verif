@@ -23,6 +23,8 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Numbers are one object in the tree (E2): trees of integers in 0.78 to 0.93 of the time, up to 28 % less memory for files of numbers.
   Strings in a tree are no longer checked for UTF-8 a second time (S6): trees of ordinary files in 0.90 to 0.99 of the time, of text
   that is not ASCII in 0.32 to 0.92. Lazy strings in the tree (S7) were measured and rejected.
+  Ends of JSON lines are found 16 bytes at a time (L2): reading lines in blocks in 0.93 to 0.96 of the time for lines of 100 bytes,
+  0.88 to 0.91 from 1 KB; `foldLines` by default is unchanged, since asking for each byte alone takes nearly all its time.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -1297,7 +1299,9 @@ returns in time, but turns each byte that is not UTF-8 into U+FFFD (EF BF BD), s
 | lines of 1 KB, no final 0x0A | 1.00 | 0.91 | 0.91 | 0.91 |
 | lines of 1 byte to 10 KB | 0.99 | 0.91 | 0.93 | 0.91 |
 
-Lines of a few bytes lose at most 1 %, which is within the noise of two runs; there the time goes to the work for each line (about 120 ns in
+An independent run on other generated files (4 rounds, base a2ef04c, whose library is the same as that of d82a0b2) gave 0.94 to 0.96 for
+lines of 100 bytes (also with text that is not ASCII, CR LF, or no final 0x0A), 0.91 to 0.94 for 1 KB, and 0.88 to 0.89 for 1 MB.
+Lines of 1 to 16 bytes lose 1 to 2 % in blocks, in every round; there the time goes to the work for each line (about 120 ns in
 blocks), not to the search. The memory does not change. `foldLines` by default stays at 37 to 41 MB/s.
 
 ## The ideas
@@ -1398,7 +1402,7 @@ Of the older ideas that are left only S1 and N2 have had one.
 ## Verified assembly, later
 
 The loops of the index and one of the writer hardly need it any more:
-for `plainEnd`, `skipWs` and `digitsEnd` the C compiler compares 16 bytes at a time (S4), and for `allCopied` 32 (W4). All test the size of the array before they read ahead. Assembly could still use wider registers there, which would show only
+for `plainEnd`, `skipWs`, `digitsEnd` and `lineEnd` (L2) the C compiler compares 16 bytes at a time (S4), and for `allCopied` 32 (W4). All test the size of the array before they read ahead. Assembly could still use wider registers there, which would show only
 in texts with long strings.
 
 The other loops stop at the first byte that differs, and are compiled byte by byte, since the C compiler cannot see that bytes further on may be
@@ -1407,8 +1411,7 @@ read. Each is a function of a byte array and positions, so the assembly replaces
 * `digits64` (`Digits.lean:17`): only for numbers with very many digits. For usual ones eight digits at a time
   did not pay in Lean (S3, P2);
 * `escapeStart`, `equalFrom` (`Text.lean:29`, 175): decoding, and finding a member;
-* `lineEnd` (`Lines.lean:24`): JSON Lines; `positionFrom`
-  (`Doc.lean:94`): errors.
+* `positionFrom` (`Doc.lean:94`): errors.
 
 These can be tried in Lean first, with `marks` as in S4.
 
