@@ -676,9 +676,9 @@ theorem enclosing_enter {sl : Nat} (hout : Outer st fr) (hin : Inner .value p st
   | array => exact hout
   | object => exact ⟨hin, hout⟩
 
-theorem first_name {n : Nat} {G g' : Names} {S sl sl' : Nat} {ag' : Bool} {vs' : Array Json}
+theorem first_name {n k : Nat} {G g' : Names} {S sl sl' : Nat} {ag' : Bool} {vs' : Array Json}
     (hn : vs.size = n) (hok : NamesOk ag g ks n)
-    (hx : (if n = 0 then (G, G.keys.size != 0, S, roomy G.keys.size) else (g, ag, sl, vs)) = (g', ag', sl', vs')) :
+    (hx : (if n = 0 then (G, G.keys.size != 0, S, roomy k) else (g, ag, sl, vs)) = (g', ag', sl', vs')) :
     vs' = vs ∧ NamesOk ag' g' ks n ∧ namesOf ag' g' ks n = namesOf ag g ks n := by
   by_cases h0 : n = 0
   · simp only [h0, ite_true, Prod.mk.injEq] at hx
@@ -713,9 +713,22 @@ theorem names_other {n : Nat} {nm : String} {g' : Names} (hok : NamesOk ag g ks 
 theorem names_size {n : Nat} (hok : NamesOk ag g ks n) : (namesOf ag g ks n).size = n := by
   cases ag <;> simp [NamesOk, namesOf] at hok ⊢ <;> omega
 
-theorem mkObject_close {d : Doc} {o q : Nat} {y : Json} (hok : NamesOk ag g ks vs.size)
+/-- `mkObjLike` makes the object that `mkObject` makes. -/
+theorem mkObject_of_mkObjLike {d : Doc} {entry stop : Nat} {g G : Names} {ks : Array String} {vs : Array Json} {x : Json}
+    (hl : ks.size = vs.size) (h : mkObjLike (ruleOf d.options.repeatedNames) G ks vs = some x) :
+    mkObject d entry stop g ks vs = .ok x := by
+  unfold mkObjLike at h
+  split at h
+  · next he =>
+    cases h
+    have : G.keys = ks := beq_iff_eq.1 he
+    subst this
+    exact mkObject_guessed hl.symm
+  · exact mkObject_of_mkObj hl h
+
+theorem mkObject_close {d : Doc} {o q : Nat} {y : Json} {G : Names} (hok : NamesOk ag g ks vs.size)
     (hx : (if ag = true ∧ vs.size = g.keys.size then some (Json.obj g vs)
-      else mkObj (ruleOf d.options.repeatedNames) (namesOf ag g ks vs.size) vs) = some y) :
+      else mkObjLike (ruleOf d.options.repeatedNames) G (namesOf ag g ks vs.size) vs) = some y) :
     ∀ guess, mkObject d o q guess (namesOf ag g ks vs.size) vs = .ok y := by
   intro guess
   split at hx
@@ -724,7 +737,7 @@ theorem mkObject_close {d : Doc} {o q : Nat} {y : Json} (hok : NamesOk ag g ks v
     have : namesOf ag g ks vs.size = g.keys := by
       simp only [namesOf, h.1, ite_true, h.2]; exact Array.extract_size
     rw [this]; exact mkObject_guessed h.2
-  · exact mkObject_of_mkObj (names_size hok) hx
+  · exact mkObject_of_mkObjLike (names_size hok) hx
 
 end
 
@@ -740,16 +753,16 @@ theorem toNat_six : (6 : USize).toNat = 6 := toNat_kind (n := 6) (by decide)
 /-- Where `direct` gives a tree, the indexer completes, and from where both are on, `buildFrom` gives the same tree from the
 final index. -/
 theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i : USize} {kind : UInt8}
-    {ks : Array String} {vs : Array Json} {g : Names} {ag : Bool} {sl : Nat} {fr : Open} {room : Nat}
+    {ks : Array String} {vs : Array Json} {g : Names} {ag : Bool} {sl : Nat} {fr : Open} {room cap : Nat}
     {strings : Array String} {shared : Array Names} {out : Json} (hs : a.size < USize.size)
-    (h : direct a rule replace m i kind ks vs g ag sl fr room strings shared = some out) :
+    (h : direct a rule replace m i kind ks vs g ag sl fr room cap strings shared = some out) :
     ∀ (t : Array Nat) (st : Stack), st.Below t.size → kind = stackKind st → Outer st fr → Inner m t.size st ks vs g ag →
       ∃ T, go a m i t st = .complete T ∧ ∀ d : Doc, d.bytes = a → d.packed = T →
         ruleOf d.options.repeatedNames = rule → d.replaces = replace → Goal d out m t.size st ks vs g ag fr := by
-  fun_induction direct a rule replace m i kind ks vs g ag sl fr room strings shared
+  fun_induction direct a rule replace m i kind ks vs g ag sl fr room cap strings shared
   all_goals try (simp at h; done)
   -- a string
-  case case1 i kind ks vs g ag sl fr room strings shared j hj b hb v e hie y hy ih =>
+  case case1 i kind ks vs g ag sl fr room cap strings shared j hj b hb v e hie y hy ih =>
     intro t st hbl hkd hout hin
     obtain ⟨he, hje, hva⟩ := string_end hs hj hie
     obtain ⟨T, hgo, hG⟩ := ih h (t.push (stringEntry j e v)) st (hbl.mono (by simp)) hkd hout (inner_after hin)
@@ -761,7 +774,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     simp only [Array.size_push] at hG
     exact goal_scalar (by rw [k1]; decide) (by rw [k1]; exact scalar_string k2 k3 (by rw [hd, hrep]; exact hy)) hp hstop hin hG
   -- an empty array
-  case case4 i kind ks vs g ag sl fr room strings shared j hj b hb1 hb k hk hb' ih =>
+  case case4 i kind ks vs g ag sl fr room cap strings shared j hj b hb1 hb k hk hb' ih =>
     intro t st hbl hkd hout hin
     have es : (setRest (t.push (openEntry j 2)) t.size ((t.push (openEntry j 2)).size - t.size)).size = t.size + 1 := by simp
     obtain ⟨T, hgo, hG⟩ := ih h (setRest (t.push (openEntry j 2)) t.size ((t.push (openEntry j 2)).size - t.size)) st (hbl.mono (by simp)) hkd hout (inner_after hin)
@@ -773,7 +786,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     exact goal_empty (isObject := false) (by rw [k1, kindAt_openEntry _ (by rw [toNat_two]; decide), toNat_two]; rfl) k2 hp
       hstop hin hG
   -- an array
-  case case5 i kind ks vs g ag sl fr room strings shared j hj b hb1 hb k hk hb' ih =>
+  case case5 i kind ks vs g ag sl fr room cap strings shared j hj b hb1 hb k hk hb' ih =>
     intro t st hbl hkd hout hin
     obtain ⟨T, hgo, hG⟩ := ih h (t.push (openEntry j 2)) (Stack.array t.size st)
       (show (Stack.array t.size st).Below (t.push (openEntry j 2)).size from ⟨by simp, hbl⟩) rfl
@@ -786,7 +799,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     simp only [Array.size_push, roomy_eq, hkd] at hG
     exact goal_open (isObject := false) (by rw [decode_open k1 (by rw [toNat_two]; decide), toNat_two]; rfl) hp hstop hin sl hG
   -- an empty object
-  case case7 i kind ks vs g ag sl fr room strings shared j hj b hb1 hb2 hb k hk hb' ih =>
+  case case7 i kind ks vs g ag sl fr room cap strings shared j hj b hb1 hb2 hb k hk hb' ih =>
     intro t st hbl hkd hout hin
     have es : (setRest (t.push (openEntry j 3)) t.size ((t.push (openEntry j 3)).size - t.size)).size = t.size + 1 := by simp
     obtain ⟨T, hgo, hG⟩ := ih h (setRest (t.push (openEntry j 3)) t.size ((t.push (openEntry j 3)).size - t.size)) st (hbl.mono (by simp)) hkd hout (inner_after hin)
@@ -798,7 +811,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     exact goal_empty (isObject := true) (by rw [k1, kindAt_openEntry _ (by rw [toNat_three]; decide), toNat_three]; rfl) k2 hp
       hstop hin hG
   -- an object
-  case case8 i kind ks vs g ag sl fr room strings shared j hj b hb1 hb2 hb k hk hb' ih =>
+  case case8 i kind ks vs g ag sl fr room cap strings shared j hj b hb1 hb2 hb k hk hb' ih =>
     intro t st hbl hkd hout hin
     obtain ⟨T, hgo, hG⟩ := ih h (t.push (openEntry j 3)) (Stack.object t.size st)
       (show (Stack.object t.size st).Below (t.push (openEntry j 3)).size from ⟨by simp, hbl⟩) rfl
@@ -811,7 +824,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     simp only [Array.size_push, hkd] at hG
     exact goal_open (isObject := true) (by rw [decode_open k1 (by rw [toNat_three]; decide), toNat_three]; rfl) hp hstop hin sl hG
   -- a number
-  case case10 i kind ks vs g ag sl fr room strings shared j hj b hb1 hb2 hb3 hb e hie ih =>
+  case case10 i kind ks vs g ag sl fr room cap strings shared j hj b hb1 hb2 hb3 hb e hie ih =>
     intro t st hbl hkd hout hin
     have hje : j.toNat ≤ e.toNat := by
       have h1 : (if b = 0x2D then j + 1 else j).toNat < e.toNat := later_lt (later_integerEnd _) hie
@@ -829,7 +842,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     have := scalar_number (d := d) (p := t.size) k2 k3
     rwa [hd] at this
   -- null
-  case case12 i kind ks vs g ag sl fr room strings shared j hj b hb1 hb2 hb3 hb4 hb e hie ih =>
+  case case12 i kind ks vs g ag sl fr room cap strings shared j hj b hb1 hb2 hb3 hb4 hb e hie ih =>
     intro t st hbl hkd hout hin
     have hje : j.toNat ≤ e.toNat := by
       have h1 : (j + 1).toNat < e.toNat := later_lt (later_literalEnd _ _ _) hie
@@ -844,7 +857,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     simp only [Array.size_push] at hG
     exact goal_scalar (by rw [k1, toNat_four]; decide) (by rw [k1, toNat_four]; exact scalar_null) hp hstop hin hG
   -- true
-  case case14 i kind ks vs g ag sl fr room strings shared j hj b hb1 hb2 hb3 hb4 hb5 hb e hie ih =>
+  case case14 i kind ks vs g ag sl fr room cap strings shared j hj b hb1 hb2 hb3 hb4 hb5 hb e hie ih =>
     intro t st hbl hkd hout hin
     have hje : j.toNat ≤ e.toNat := by
       have h1 : (j + 1).toNat < e.toNat := later_lt (later_literalEnd _ _ _) hie
@@ -859,7 +872,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     simp only [Array.size_push] at hG
     exact goal_scalar (by rw [k1, toNat_five]; decide) (by rw [k1, toNat_five]; exact scalar_true) hp hstop hin hG
   -- false
-  case case16 i kind ks vs g ag sl fr room strings shared j hj b hb1 hb2 hb3 hb4 hb5 hb6 hb e hie ih =>
+  case case16 i kind ks vs g ag sl fr room cap strings shared j hj b hb1 hb2 hb3 hb4 hb5 hb6 hb e hie ih =>
     intro t st hbl hkd hout hin
     have hje : j.toNat ≤ e.toNat := by
       have h1 : (j + 1).toNat < e.toNat := later_lt (later_literalEnd _ _ _) hie
@@ -874,7 +887,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     simp only [Array.size_push] at hG
     exact goal_scalar (by rw [k1, toNat_six]; decide) (by rw [k1, toNat_six]; exact scalar_false) hp hstop hin hG
   -- a name that is expected
-  case case19 i kind ks vs0 g0 ag0 sl0 fr room strings shared j hj b hb v e hie c hc hb' n s g ag sl vs hx hag ih =>
+  case case19 i kind ks vs0 g0 ag0 sl0 fr room cap strings shared j hj b hb v e hie c hc hb' n s g ag sl vs hx hag ih =>
     intro t st hbl hkd hout hin
     cases st with
     | nil => exact hin.elim
@@ -895,7 +908,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
       (by rw [k2, k3, toUSize_succ, hd, hrep]; exact string?_of_stringIs hsi hva hs) (by rw [k3, hd]; exact hva)
       (hN.trans (congrArg (fun x => Array.push x _) hnames)) hG
   -- a name read lately
-  case case20 i kind ks0 vs0 g0 ag0 sl0 fr room strings shared j hj b hb v e hie c hc hb' n s g ag sl vs hx hag ks old hold
+  case case20 i kind ks0 vs0 g0 ag0 sl0 fr room cap strings shared j hj b hb v e hie c hc hb' n s g ag sl vs hx hag ks old hold
       ih =>
     intro t st hbl hkd hout hin
     cases st with
@@ -916,7 +929,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
       (by rw [k2, k3, toUSize_succ, hd, hrep]; exact string?_of_stringIs hold hva hs) (by rw [k3, hd]; exact hva)
       (hN.trans (congrArg (fun x => Array.push x _) hnames)) hG
   -- a new name
-  case case21 i kind ks0 vs0 g0 ag0 sl0 fr room strings shared j hj b hb v e hie c hc hb' n s g ag sl vs hx hag ks old hold
+  case case21 i kind ks0 vs0 g0 ag0 sl0 fr room cap strings shared j hj b hb v e hie c hc hb' n s g ag sl vs hx hag ks old hold
       nm hnm ih =>
     intro t st hbl hkd hout hin
     cases st with
@@ -937,7 +950,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
       (by rw [k2, k3, toUSize_succ, hd, hrep]; exact hnm) (by rw [k3, hd]; exact hva)
       (hN.trans (congrArg (fun x => Array.push x _) hnames)) hG
   -- the next element
-  case case27 i ks vs g ag sl fr room strings shared j hj b hb ih =>
+  case case27 i ks vs g ag sl fr room cap strings shared j hj b hb ih =>
     intro t st hbl hkd hout hin
     cases st with
     | nil => simp [stackKind] at hkd
@@ -946,7 +959,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     obtain ⟨T, hgo, hG⟩ := ih h t (.array o st') hbl rfl hout trivial
     exact ⟨T, by rw [go_arrayNext rfl hj hb]; exact hgo, fun d hd hdT hr hrep => hG d hd hdT hr hrep⟩
   -- the next member
-  case case32 i ks vs g ag sl fr room strings shared j hj b hb hne ih =>
+  case case32 i ks vs g ag sl fr room cap strings shared j hj b hb hne ih =>
     intro t st hbl hkd hout hin
     cases st with
     | nil => simp [stackKind] at hkd
@@ -955,7 +968,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     obtain ⟨T, hgo, hG⟩ := ih h t (.object o st') hbl rfl hout hin
     exact ⟨T, by rw [go_objectNext rfl hj hb]; exact hgo, fun d hd hdT hr hrep => hG d hd hdT hr hrep⟩
   -- an array ends, at the top
-  case case28 i ks vs g ag sl room strings shared j hj b hb1 hb x ih =>
+  case case28 i ks vs g ag sl room cap strings shared j hj b hb1 hb x ih =>
     intro t st hbl hkd hout hin
     cases st with
     | nil => simp [stackKind] at hkd
@@ -973,7 +986,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     simp only [size_setRest] at hG
     exact goal_closeArray he (fun strings shared => putBack_nil hG strings shared)
   -- an array ends, in an array
-  case case29 i ks vs g ag sl room strings shared j hj b hb1 hb x pvs r ih =>
+  case case29 i ks vs g ag sl room cap strings shared j hj b hb1 hb x pvs r ih =>
     intro t st hbl hkd hout hin
     cases st with
     | nil => simp [stackKind] at hkd
@@ -992,7 +1005,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     simp only [size_setRest] at hG
     exact goal_closeArray he (fun strings shared => putBack_arr hG strings shared)
   -- an array ends, in an object
-  case case30 i ks vs g ag sl room strings shared j hj b hb1 hb x pks pvs pg pa ps r ih =>
+  case case30 i ks vs g ag sl room cap strings shared j hj b hb1 hb x pks pvs pg pa ps r ih =>
     intro t st hbl hkd hout hin
     cases st with
     | nil => simp [stackKind] at hkd
@@ -1011,7 +1024,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     simp only [size_setRest] at hG
     exact goal_closeArray he (fun strings shared => putBack_obj hG strings shared)
   -- an object ends, at the top
-  case case33 i ks vs g ag sl room strings shared0 j hj b hb1 hb xo y hy shared hne ih =>
+  case case33 i ks vs g ag sl room cap strings shared0 j hj b hb1 hb xo y hy shared hne ih =>
     intro t st hbl hkd hout hin
     cases st with
     | nil => simp [stackKind] at hkd
@@ -1029,7 +1042,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     simp only [size_setRest] at hG
     exact goal_closeObject he (mkObject_close hin (by rw [hr]; exact hy)) (fun strings shared => putBack_nil hG strings shared)
   -- an object ends, in an array
-  case case34 i ks vs g ag sl room strings shared0 j hj b hb1 hb xo y hy shared pvs r hne ih =>
+  case case34 i ks vs g ag sl room cap strings shared0 j hj b hb1 hb xo y hy shared pvs r hne ih =>
     intro t st hbl hkd hout hin
     cases st with
     | nil => simp [stackKind] at hkd
@@ -1048,7 +1061,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     simp only [size_setRest] at hG
     exact goal_closeObject he (mkObject_close hin (by rw [hr]; exact hy)) (fun strings shared => putBack_arr hG strings shared)
   -- an object ends, in an object
-  case case35 i ks vs g ag sl room strings shared0 j hj b hb1 hb xo y hy shared pks pvs pg pa ps r hne ih =>
+  case case35 i ks vs g ag sl room cap strings shared0 j hj b hb1 hb xo y hy shared pks pvs pg pa ps r hne ih =>
     intro t st hbl hkd hout hin
     cases st with
     | nil => simp [stackKind] at hkd
@@ -1067,7 +1080,7 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     simp only [size_setRest] at hG
     exact goal_closeObject he (mkObject_close hin (by rw [hr]; exact hy)) (fun strings shared => putBack_obj hG strings shared)
   -- the end of the text
-  case case39 i ks vs g ag sl fr room strings shared j hj =>
+  case case39 i ks vs g ag sl fr room cap strings shared j hj =>
     intro t st hbl hkd hout hin
     cases st with
     | array => simp [stackKind] at hkd

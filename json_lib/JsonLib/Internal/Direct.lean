@@ -9,9 +9,14 @@ that both give the same tree (`JsonLib.Internal.DirectProof`) can follow the two
 ordinary way, which finds the error. It needs no stack of its own: the open arrays and objects are a list (`Open`), as in
 `buildFrom`.
 
-The names of an object are compared with those of an earlier object, in a table of 64 entries chosen by the first name. As long as
-they agree, no array of names is made, and the object shares the names of the earlier one. The values of an object get as much room as
-the earlier object has names, and those of an array as much as the last array that ended had elements, at most 16.
+The names of an object are compared with those of an earlier object, in a table of 64 entries chosen by the first name, which is made
+when the first object opens. As long as they agree, no array of names is made, and the object shares the names of the earlier one.
+Where they do not, the names are compared at the end with those of the last object with as many names modulo 16, as `buildFrom` does.
+The values of an object get as much room as the earlier object has names, and those of an array as much as the last array that ended
+had elements, but at most `cap`. `cap` is 16 after an array or object ends, and halves inside each one that opens: an array reserves at
+most 16 and the values of an object at most 8 if they open right after an array or object ends, and half as much for each one opened
+since. So a wrong guess wastes little: the arrays and objects opened one inside the other reserve together at most 16 + 8 + 4 + 2 + 1
+places before one ends.
 -/
 module
 
@@ -46,6 +51,10 @@ inductive Open where
     let r := selectMembers last ks vs
     some (.obj ⟨r.1, selectMembers_nodup last ks vs⟩ r.2)
 
+/-- `mkObj`, with the names `g` if they are those of the object. -/
+@[inline] def mkObjLike (rule : UInt8) (g : Names) (ks : Array String) (vs : Array Json) : Option Json :=
+  if g.keys == ks then some (.obj g vs) else mkObj rule ks vs
+
 /-- The open arrays and objects, when one more opens inside the innermost, of the kind `kind`: 0 none, 1 an array, 2 an object. -/
 @[inline] def Open.enter (kind : UInt8) (ks : Array String) (vs : Array Json) (g : Names) (agree : Bool) (slot : Nat) (fr : Open) : Open :=
   if kind = 1 then .arr vs fr else if kind = 2 then .obj ks vs g agree slot fr else .nil
@@ -57,13 +66,22 @@ inductive Open where
     | some s => some (.str s)
     | none => none
 
+/-- The table of the names read lately, made when the first object opens in a text of at least 512 bytes. -/
+@[inline] def stringsFor (a : @& ByteArray) (shared : Array Names) (strings : Array String) : Array String :=
+  if shared.size = 0 ∧ 512 ≤ a.size then Array.replicate 256 "" else strings
+
+/-- The table of the names of earlier objects, made with that of `stringsFor`: 64 entries chosen by the first name, and 16 by
+the number of names. -/
+@[inline] def sharedFor (a : @& ByteArray) (shared : Array Names) : Array Names :=
+  if shared.size = 0 ∧ 512 ≤ a.size then Array.replicate 80 default else shared
+
 /-- From token to token, as `go`. `m` says what is expected at `i`. The innermost array or object is of the kind `kind` (0 none,
 1 an array, 2 an object); `ks` and `vs` are what it contains so far. For an object `g` are the names expected, `agree` says whether
 they have agreed so far, and `slot` is their place in `shared`. `fr` are the arrays and objects around it. At the top `vs` holds the
-value once it is read. `rule` is that of `mkObj`, `room` the size of the last array that ended, `strings` the names read lately,
-each at its `Cache.slot`. -/
+value once it is read. `rule` is that of `mkObj`, `room` the size of the last array that ended, `cap` the most room to reserve,
+`strings` the names read lately, each at its `Cache.slot`. -/
 def direct (a : @& ByteArray) (rule : UInt8) (replace : Bool) (m : Mode) (i : USize) (kind : UInt8) (ks : Array String)
-    (vs : Array Json) (g : Names) (agree : Bool) (slot : Nat) (fr : Open) (room : Nat) (strings : Array String)
+    (vs : Array Json) (g : Names) (agree : Bool) (slot : Nat) (fr : Open) (room cap : Nat) (strings : Array String)
     (shared : Array Names) : Option Json :=
   let j := skipWs a i
   if h : j < a.usize then
@@ -75,39 +93,40 @@ def direct (a : @& ByteArray) (rule : UInt8) (replace : Bool) (m : Mode) (i : US
         let e := (v / 2).toUSize
         if i < e then
           match stringValue a replace j v with
-          | some x => direct a rule replace .after e kind ks (vs.push x) g agree slot fr room strings shared
+          | some x => direct a rule replace .after e kind ks (vs.push x) g agree slot fr room cap strings shared
           | none => none
         else none
       else if b = 0x5B then
         let k := skipWs a (j + 1)
         if h' : k < a.usize then
           if a.uget k (lt_size h') = 0x5D then
-            direct a rule replace .after (k + 1) kind ks (vs.push (.arr #[])) g agree slot fr room strings shared
+            direct a rule replace .after (k + 1) kind ks (vs.push (.arr #[])) g agree slot fr room cap strings shared
           else
-            direct a rule replace .value k 1 #[] (roomy (min room 16)) default false 0 (Open.enter kind ks vs g agree slot fr) room
-              strings shared
+            direct a rule replace .value k 1 #[] (roomy (min room cap)) default false 0 (Open.enter kind ks vs g agree slot fr) room
+              (cap / 2) strings shared
         else none
       else if b = 0x7B then
         let k := skipWs a (j + 1)
         if h' : k < a.usize then
           if a.uget k (lt_size h') = 0x7D then
-            direct a rule replace .after (k + 1) kind ks (vs.push (.obj default #[])) g agree slot fr room strings shared
+            direct a rule replace .after (k + 1) kind ks (vs.push (.obj default #[])) g agree slot fr room cap strings shared
           else
-            direct a rule replace .name k 2 #[] #[] default false 0 (Open.enter kind ks vs g agree slot fr) room strings shared
+            direct a rule replace .name k 2 #[] #[] default false 0 (Open.enter kind ks vs g agree slot fr) room (cap / 2)
+              (stringsFor a shared strings) (sharedFor a shared)
         else none
       else if b = 0x2D ∨ isDigit b then
         let e := integerEnd a (if b = 0x2D then j + 1 else j)
-        if i < e then direct a rule replace .after e kind ks (vs.push (numberJson a j e)) g agree slot fr room strings shared
+        if i < e then direct a rule replace .after e kind ks (vs.push (numberJson a j e)) g agree slot fr room cap strings shared
         else none
       else if b = 0x6E then
         let e := literalEnd a (j + 1) [0x75, 0x6C, 0x6C]
-        if i < e then direct a rule replace .after e kind ks (vs.push .null) g agree slot fr room strings shared else none
+        if i < e then direct a rule replace .after e kind ks (vs.push .null) g agree slot fr room cap strings shared else none
       else if b = 0x74 then
         let e := literalEnd a (j + 1) [0x72, 0x75, 0x65]
-        if i < e then direct a rule replace .after e kind ks (vs.push jsonTrue) g agree slot fr room strings shared else none
+        if i < e then direct a rule replace .after e kind ks (vs.push jsonTrue) g agree slot fr room cap strings shared else none
       else if b = 0x66 then
         let e := literalEnd a (j + 1) [0x61, 0x6C, 0x73, 0x65]
-        if i < e then direct a rule replace .after e kind ks (vs.push jsonFalse) g agree slot fr room strings shared else none
+        if i < e then direct a rule replace .after e kind ks (vs.push jsonFalse) g agree slot fr room cap strings shared else none
       else none
     | .name =>
       if b = 0x22 then
@@ -121,18 +140,18 @@ def direct (a : @& ByteArray) (rule : UInt8) (replace : Bool) (m : Mode) (i : US
               let s := Cache.slot a (j + 1) (e - 1 - (j + 1))
               -- the first name chooses the names expected, and the room for the values
               let (g, agree, slot, vs) :=
-                if n = 0 then let g := shared.getD (s % 64) default; (g, g.keys.size != 0, s % 64, roomy g.keys.size)
+                if n = 0 then let g := shared.getD (s % 64) default; (g, g.keys.size != 0, s % 64, roomy (min g.keys.size cap))
                 else (g, agree, slot, vs)
               if agree ∧ n < g.keys.size ∧ stringIs a replace (j + 1) v (g.keys.getD n "") then
-                direct a rule replace .value (c + 1) kind ks vs g true slot fr room strings shared
+                direct a rule replace .value (c + 1) kind ks vs g true slot fr room cap strings shared
               else
                 let ks := namesOf agree g ks n
                 let old := strings.getD s ""
                 if stringIs a replace (j + 1) v old then
-                  direct a rule replace .value (c + 1) kind (ks.push old) vs g false slot fr room strings shared
+                  direct a rule replace .value (c + 1) kind (ks.push old) vs g false slot fr room cap strings shared
                 else match string? a replace (j + 1) v with
                   | some name =>
-                    direct a rule replace .value (c + 1) kind (ks.push name) vs g false slot fr room (strings.setIfInBounds s name)
+                    direct a rule replace .value (c + 1) kind (ks.push name) vs g false slot fr room cap (strings.setIfInBounds s name)
                       shared
                   | none => none
             else none
@@ -141,28 +160,29 @@ def direct (a : @& ByteArray) (rule : UInt8) (replace : Bool) (m : Mode) (i : US
       else none
     | .after =>
       if kind = 1 then
-        if b = 0x2C then direct a rule replace .value (j + 1) kind ks vs g agree slot fr room strings shared
+        if b = 0x2C then direct a rule replace .value (j + 1) kind ks vs g agree slot fr room cap strings shared
         else if b = 0x5D then
           -- the array is given to the one around it here, so that all calls are tail calls
           let x := Json.arr vs
           match fr with
-          | .nil => direct a rule replace .after (j + 1) 0 #[] #[x] default false 0 .nil vs.size strings shared
-          | .arr pvs r => direct a rule replace .after (j + 1) 1 #[] (pvs.push x) default false 0 r vs.size strings shared
-          | .obj pks pvs pg pa ps r => direct a rule replace .after (j + 1) 2 pks (pvs.push x) pg pa ps r vs.size strings shared
+          | .nil => direct a rule replace .after (j + 1) 0 #[] #[x] default false 0 .nil vs.size 16 strings shared
+          | .arr pvs r => direct a rule replace .after (j + 1) 1 #[] (pvs.push x) default false 0 r vs.size 16 strings shared
+          | .obj pks pvs pg pa ps r => direct a rule replace .after (j + 1) 2 pks (pvs.push x) pg pa ps r vs.size 16 strings shared
         else none
       else if kind = 2 then
-        if b = 0x2C then direct a rule replace .name (j + 1) kind ks vs g agree slot fr room strings shared
+        if b = 0x2C then direct a rule replace .name (j + 1) kind ks vs g agree slot fr room cap strings shared
         else if b = 0x7D then
-          let x := if agree ∧ vs.size = g.keys.size then some (.obj g vs) else mkObj rule (namesOf agree g ks vs.size) vs
+          let x := if agree ∧ vs.size = g.keys.size then some (.obj g vs)
+            else mkObjLike rule (shared.getD (64 + vs.size % 16) default) (namesOf agree g ks vs.size) vs
           match x with
           | some x =>
             let shared := match x with
-              | .obj names _ => shared.setIfInBounds slot names
+              | .obj names _ => (shared.setIfInBounds slot names).setIfInBounds (64 + names.keys.size % 16) names
               | _ => shared
             match fr with
-            | .nil => direct a rule replace .after (j + 1) 0 #[] #[x] default false 0 .nil room strings shared
-            | .arr pvs r => direct a rule replace .after (j + 1) 1 #[] (pvs.push x) default false 0 r room strings shared
-            | .obj pks pvs pg pa ps r => direct a rule replace .after (j + 1) 2 pks (pvs.push x) pg pa ps r room strings shared
+            | .nil => direct a rule replace .after (j + 1) 0 #[] #[x] default false 0 .nil room 16 strings shared
+            | .arr pvs r => direct a rule replace .after (j + 1) 1 #[] (pvs.push x) default false 0 r room 16 strings shared
+            | .obj pks pvs pg pa ps r => direct a rule replace .after (j + 1) 2 pks (pvs.push x) pg pa ps r room 16 strings shared
           | none => none
         else none
       else none
@@ -193,9 +213,7 @@ decreasing_by
 512 bytes or more, where they pay. -/
 def directOf (a : ByteArray) (o : ReadOptions) : Option Json :=
   let rule : UInt8 := if o.repeatedNames = .keepLast then 0 else if o.repeatedNames = .keepFirst then 1 else 2
-  let big := 512 ≤ a.size
-  direct a rule (o.loneSurrogates == .replace) .value 0 0 #[] #[] default false 0 .nil 0
-    (if big then Array.replicate 256 "" else #[]) (if big then Array.replicate 64 default else #[])
+  direct a rule (o.loneSurrogates == .replace) .value 0 0 #[] #[] default false 0 .nil 0 16 #[] #[]
 
 /-- The options and texts for which `direct` is tried: no limits, nothing refused that `direct` does not check, no byte order mark
 skipped. -/
