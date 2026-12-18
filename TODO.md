@@ -4,7 +4,7 @@ This file tracks the work on a JSON library meant to be used as a component of o
 with its behaviour verified against RFC 8259 (Request for Comments 8259, "The JavaScript Object
 Notation (JSON) Data Interchange Format"). It records what is open and the plan for it.
 
-Last updated: 2026-12-17. Done: the specification `JsonSpec`, the library `JsonLib` with its proofs (`JsonLibVerif`) and
+Last updated: 2026-12-18. Done: the specification `JsonSpec`, the library `JsonLib` with its proofs (`JsonLibVerif`) and
 its fuzzer (`JsonFuzz`), designed in `docs/proposals/library-design.md`, the benchmark suite, and continuous integration
 (CI). An earlier library of the same name, derived from Lean core's, is in the history until commit 2bf5f23. The history is
 in git and in the pull requests.
@@ -47,6 +47,26 @@ In [`docs/proposals/`](docs/proposals/index.md). `library-design.md` has been ca
 * `tests/corpus/` (87 files) has no consumer: keep, use in an example or benchmark, or delete.
 * The settings of the local development tools have stale entries (`bash scripts/*`,
   `python3 scripts/check_copy.py`); the script is now `json_spec/scripts/fetch_json_test_suite.sh`.
+* Clean up the proofs about writing numbers, in `json_lib/JsonLib/Internal/Write.lean` and
+  `json_lib_verif/JsonLibVerif/WriteNumber.lean` (found when #64 was reviewed):
+  * `pushCut` uses `String.Pos.Raw.extract`, and `extract_go₁`, `extract_go₂` and `extract_digits` unfold its internal
+    functions, which may change with any Lean release. Use `String.extract` on valid positions (every byte position of an ASCII
+    string is one), proved as `extract_copied` is; it also compiles to the faster `lean_string_utf8_extract_fast`.
+  * The library and `json_lib_verif` prove the same things twice: `decimalDigits_eq` and `decimalDigits_toList`,
+    `pushPadded_list` and `pushPadded_toList`, `pushHalves_list` and `pushHalves_toList`, `pushMany_list` and
+    `pushMany_toList`, `repr_size`/`digits_size` and `utf8ByteSize_digits`/`decimalDigits_size`; `lastDigits` and `padded` are
+    the same definition, `toDigits_lastDigits` and `toDigits_split` the same lemma; `repr_toList` restates `Nat.toList_repr`.
+    Keep the library's versions.
+  * `decimalDigits_word` is a special case of `decimalDigits_eq`; its uses can take the general lemma.
+  * The general lemmas about digits (`digit_size`, `digits_size`, `repr_digits`, `lastDigits_length`, `lastDigits_add`,
+    `toDigits_lastDigits`) belong in a module of lemmas, not among the writer.
+  * Names: `_toList` everywhere in place of `_list`; `pushPadded_18` as `pushPadded_nil`; `pushFixedOnce` and
+    `pushScientificBig` after one pattern (`pushFixedBig`).
+  * `pushFixedFast` tests `f ≠ 0` twice: first `f = 0`, then whether `c` is a word, would be simpler.
+  * The docstring of `pushCut` should say what it appends, as the other `push` functions do; several lines are 132 to 151
+    characters long.
+  * `pushNumber` still converts a large coefficient twice when `js` is true and the exponent is not negative; only canonical
+    writing uses `js`, and it has no large coefficients.
 
 ### 2. Toolchain
 
