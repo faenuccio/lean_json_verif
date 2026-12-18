@@ -14,8 +14,8 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Sixteen bytes are compared at once (S4): the index of ordinary texts takes 0.57 to 0.75 of the time, trees 0.86 to 0.92.
   Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.85 of the time.
   Floats from 2^(-37) to 2^52 are written 3 to 8 times as fast (F2).
-  Typed data is read with fewer objects (T2, T3): arrays of numbers in 0.50 to 0.68 of the time, records in 0.90, and types with
-  alternatives more than twice as fast.
+  Typed data is read with fewer objects (T2, T3): arrays of numbers in 0.50 to 0.68 of the time, records in 0.88, and types with
+  alternatives more than twice as fast. Objects with errors are read up to 1.9 times as slowly.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -51,7 +51,7 @@ This table has only what is still slow or large.
 |---|---|---|---|
 | write typed, floats (`canada`) | 445 MB/s, serde_json 1422 | | the digits, one character at a time; see [F2](#f2-floats-written-with-one-product-of-words) |
 | write typed, floats below 2^(-37) or from 2^52 on | 0.5 to 2 µs each | | a search for the shortest digits ([F2](#f2-floats-written-with-one-product-of-words)) |
-| read typed, records | 190 MB/s | | the index; allocation |
+| read typed, records | 196 MB/s | | the index; allocation |
 | read typed, floats with exponents beyond ±250 | 0.4 to 1.0 µs each | | large integers; see [P1](#p1-floats-with-one-product-of-words-45) |
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
 | strings with escapes to a tree | 149 MB/s | 132 | byte by byte, and copied again (S1) |
@@ -759,36 +759,54 @@ Not done: the integers of 8 to 32 bits still go through a `JsonNumber`.
 ### T3. Typed objects with fewer allocations
 
 * **Fields of a derived reader.** The loop that finds the entries of the fields made an object for "no error" at each name. `plainEntries` gives
-  the array alone, and an empty one for an error; then the loop from before finds the message.
+  the array alone, and an empty one for an error; then the loop from before goes over the object again and finds the message.
 * **What depends on the names only.** The check that the names of the fields are distinct, and the array of zeros with which the loop begins, were
-  meant to be constants of the program. They were made again for each value of a type with alternatives. Now they are constants there too.
-* **Types with alternatives.** An object with one member needs no list of entries: `variantPlace` looks up its name.
+  meant to be constants of the program. They were made again for each value of a type with alternatives, with time for the square of the number
+  of alternatives. Now they are constants there too, and the loop for an error gets them as arguments.
+* **Types with alternatives.** An object with one member needs no list of entries: `variantPlace` looks up its name. If the name is not there, the
+  error is given at once. Other objects, and unknown strings, take the loop from before, without the check that the names are distinct.
 * **`n.field`**, for readers written by hand, makes no object for each member that it passes.
-* **Arrays** begin with room for their elements, if the first one shows how many there are, but for 16 at most.
+* **Arrays** begin with room for their elements, if the first one shows how many there are, but for 16 at most (`firstRoom_le`). An empty
+  array is the one constant `#[]`.
 
-Equalities marked `csimp` say that results and errors are the same (`entries_fast`, `variant_fast`, `field_fast`). Code and proofs have about 220
-lines, of which about 130 are proofs. `lake test` has five more cases.
+Equalities marked `csimp` say that results and errors are the same (`entries_fast`, `variant_fast`, `field_fast`). Code and proofs have about 280
+lines, of which about 170 are proofs. `lake test` has eleven more cases, among them errors in objects of a type with 32 and with 128 fields, and
+unknown alternatives among n.
 
-Measured as for T2; "before" is with T2:
+Measured as for T2; "before" is with T2. The types with alternatives tried first have 40 of them, as a reader does that tries several types in turn;
+"100 fields" are 1,000 objects of a type with 100 optional fields:
 
 | | MB/s | times, two builds | objects |
 |---|--:|--:|--:|
-| types with alternatives | 67 → 139 | 0.49, 0.49 | 15.3 → 2.8 |
-| a recursive type with alternatives | 55 → 128 | 0.43, 0.44 | |
-| records, read by hand with `n.field` | 125 → 144 | 0.87, 0.85 | 27 → 9.5 |
-| the same with an error in each record | 80 → 91 | 0.89, 0.90 | |
-| records | 181 → 190 | 0.95, 0.97 | 12.5 → 10.5 |
-| nested records | 164 → 173 | 0.94, 0.97 | 28.1 → 22.6 |
-| records with optional fields | 148 → 154 | 0.96, 0.97 | 8.7 → 7.7 |
-| fields in no order; unknown; escaped names | | 0.96 to 0.98 | |
-| names twice; an error in each record | | 0.96 to 1.00 | |
-| records with arrays of numbers | 193 → 198 | 0.97, 0.97 | 23 → 16 |
-| arrays of two numbers | 117 → 113 | 1.04, 1.03 | |
-| flat arrays of numbers or strings | | 0.99 to 1.03 | |
+| types with alternatives | 68 → 140 | 0.48, 0.49 | 15.3 → 2.8 |
+| a recursive type with alternatives | 56 → 124 | 0.45, 0.44 | |
+| 40 alternatives, all values right | 1 → 61 | 0.02, 0.02 | |
+| 40 alternatives tried on objects of another type | 1 → 21 to 30 | 0.01 to 0.05 | |
+| records, read by hand with `n.field` | 126 → 147 | 0.86, 0.85 | 27 → 9.3 |
+| the same with an error in each record | 81 → 89 | 0.90, 0.90 | |
+| records | 182 → 196 | 0.93, 0.97 | 12.5 → 10.5 |
+| nested records | 170 → 175 | 0.97, 0.96 | 28.1 → 22.6 |
+| records with optional fields | 152 → 156 | 0.97, 0.98 | 8.7 → 7.7 |
+| fields in no order; unknown; escaped or repeated names | | 0.92 to 0.98 | |
+| an error in each record | | 0.97 to 0.99 | |
+| records with arrays of numbers | 203 → 203 | 1.00, 0.97 | 23 → 16 |
+| 100 fields, a required one missing in each | | 0.84, 0.81 | |
+| 100 fields, an unknown name with `json_strict` in each | 15 → 8 | 1.88, 1.88 | |
+| 100 fields, a name twice with `keepAll` in each | 74 → 50 | 1.49, 1.49 | |
+| 100 fields, a number in place of each object | | 1.21, 1.17 | |
+| types without fields, `{}` | 171 → 149 | 1.15, 1.01 | |
+| empty arrays | | 1.05, 1.04 | |
+| arrays of two numbers | 122 → 117 | 1.04, 1.03 | |
+| arrays of a short and a long array | | 1.02, 1.01 | |
+| 40 alternatives tried on unknown strings | | 1.09, 1.02 | |
+| other flat arrays of numbers or strings | | 0.97 to 1.02 | |
 
-The peak of memory, as an average for six lengths of the text: records with arrays of numbers 3.7 → 3.1 B/B, a recursive type 4.2 → 3.8, arrays
-of two numbers 9.2 → 9.5, arrays of unequal length 8.7 → 8.8, records 2.9 → 2.8. A type with 20 alternatives is compiled in 0.45
-instead of 0.51 s.
+Where an object has an error, it is gone over twice: once by the new loop, which stops at the error, and once by the loop from before, which
+finds the message. That is the loss for unknown and repeated names. It is about 0.6 µs for each such object of 100 fields; before T3, a type
+with alternatives took about 11 µs for each value, right or wrong.
+
+The peak of memory: records with arrays of numbers 3.8 → 3.2 B/B, a recursive type 4.2 → 3.8, strings 4.8 → 4.3, records 2.85 → 2.75, arrays of two
+numbers 9.5 → 10.4, 3 million empty arrays 9.8 → 10.3.
 
 Tried and left out:
 
@@ -954,4 +972,4 @@ Assembly does not change the cost of creating Lean objects, which is the main li
    W1 to W3); those that traded one small cost for another did not (M1, M3), or gave less (O2). P2 gave a third too. Of what is left, O1 is
    of the second kind.
 2. *The gain of O2 and S2 on real records* was small since allocation is the largest part. They were counted later: 15.5 for each
-   record, of which 5.5 are needed. T2 and T3 removed five of them, and `records` gained 10 %.
+   record, of which 5.5 are needed. T2 and T3 removed five of them, and `records` gained 12 %.

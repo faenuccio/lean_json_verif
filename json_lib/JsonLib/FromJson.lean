@@ -73,10 +73,12 @@ def firstRoom (n : d.Node) : Nat :=
     min 16 (if size ≤ 1 then k else (k + size - 1) / size)
   else 1
 
+theorem firstRoom_le (n : d.Node) : n.firstRoom ≤ 16 := by unfold firstRoom; dsimp only; split <;> omega
+
 /-- Decode the elements of an array. -/
 @[inline] def readArray (n : d.Node) (α : Type) [FromJson α] : d.Decode (Array α) :=
   n.foldElems (fun xs m => match FromJson.read m with | .ok x => .ok (xs.push x) | .error e => .error e)
-    (Array.emptyWithCapacity n.firstRoom)
+    (if n.entriesInside = 0 then #[] else Array.emptyWithCapacity n.firstRoom)
 
 /-- JSON has no numbers for the infinities and NaN ("not a number"); strings stand for them. -/
 def floatNamed? (n : d.Node) : Option Float :=

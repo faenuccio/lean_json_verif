@@ -293,6 +293,42 @@ structure Pair where
 instance : FromJson Pair where
   read n := return { a := ← n.field Nat "a", b := ← n.field (Option Nat) "b" }
 
+/-- Two types that differ only in the number of fields, and the same with `json_strict`. -/
+structure Fields32 where
+  (f0 f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 f16 f17 f18 f19 f20 f21 f22 f23 f24 f25 f26 f27 f28 f29 f30 f31 : Option Nat)
+  deriving FromJson
+structure Fields128 where
+  (f0 f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 f16 f17 f18 f19 f20 f21 f22 f23 f24 f25 f26 f27 f28 f29 f30 f31 f32 f33
+   f34 f35 f36 f37 f38 f39 f40 f41 f42 f43 f44 f45 f46 f47 f48 f49 f50 f51 f52 f53 f54 f55 f56 f57 f58 f59 f60 f61 f62 f63 f64 f65
+   f66 f67 f68 f69 f70 f71 f72 f73 f74 f75 f76 f77 f78 f79 f80 f81 f82 f83 f84 f85 f86 f87 f88 f89 f90 f91 f92 f93 f94 f95 f96 f97
+   f98 f99 f100 f101 f102 f103 f104 f105 f106 f107 f108 f109 f110 f111 f112 f113 f114 f115 f116 f117 f118 f119 f120 f121 f122 f123
+   f124 f125 f126 f127 : Option Nat)
+  deriving FromJson
+@[json_strict] structure Strict32 extends Fields32 deriving FromJson
+@[json_strict] structure Strict128 extends Fields128 deriving FromJson
+
+/-- The number of elements in which there is an error. -/
+def errorsIn (α : Type) [FromJson α] (d : Option Doc) : Nat :=
+  match d with
+  | some d => match d.root.elems? with
+    | .ok ms => ms.foldl (fun k m => match FromJson.read (α := α) m with | .ok _ => k | .error _ => k + 1) 0
+    | .error _ => 0
+  | none => 0
+
+/-- Many objects with an error in each, read as a type with 32 and as one with 128 fields. -/
+def perField (name object : String) (small large : Option Doc → Nat) (o : ReadOptions := {}) : Case where
+  name := name
+  size := 32
+  prepare n :=
+    let d := (Doc.parseString s!"[{",".intercalate (List.replicate 4000 object)}]" o).toOption
+    return if n ≤ 32 then delay small d else delay large d
+
+/-- The constructor found for the text. An error counts as 1. -/
+def constructorIn (text : String) : Case :=
+  case s!"variant: {text}, n names" (fun n => (docOf text, (Array.range n).map toString)) fun (d, names) => match d with
+    | some d => match d.root.variant #[] names with | .ok v => v.1 | .error _ => 1
+    | none => 0
+
 def item (i : Nat) : Item := { id := i, name := s!"n{i}", tags := #["a", "b"], size? := some i, price := none }
 def wide (i : Nat) : Wide :=
   ⟨i, 1, 2, 3, 4, 5, 6, 7, 8, 9, i, none, none, none, none, none, none, none, none, none, 0, 1, 2, 3, 4, 5, 6, 7, 8, i⟩
@@ -422,6 +458,12 @@ def others : List Case :=
      match d with
      | some d => (d.root.variant #[] names).toOption.elim 0 (·.1)
      | none => 0,
+   constructorIn "{\"a\":1}",
+   constructorIn "{\"a\":1,\"b\":1}",
+   constructorIn "{\"1\":1,\"2\":1}",
+   constructorIn "{}",
+   perField "unknown name, n fields" "{\"a\":1}" (errorsIn Strict32) (errorsIn Strict128),
+   perField "name twice, n fields" "{\"f0\":1,\"f0\":2}" (errorsIn Fields32) (errorsIn Fields128) { repeatedNames := .keepAll },
    typed "recursive type, wide" Shape Shape.count fun n => toJsonString (Shape.group ((Array.range n).map shape)),
    shallow (typed "recursive type, deep" Shape Shape.count fun n => toJsonString (deep n)),
    writes "structures" fun n => (Array.range n).map item,
