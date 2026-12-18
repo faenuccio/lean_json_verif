@@ -331,6 +331,11 @@ between libraries, not between tests. Python's `json` is drawn on the same scale
 [`time.gif`](time.gif) show the time on the same scale, 1 divided by the speed, on a linear axis: lower is faster, and the animation shows how
 much time the steps saved. Both animations last 15 seconds. The measurement is a rough one of all 23 steps up to #60, two runs of five processes each joined, [`results/speed-2026-12-18`](results/speed-2026-12-18/report.md); the medians of the two runs agree within 5 % on all but 12 of 2,937 results.
 Python was measured later the same day in the same way, on the same core, with the suite at a later commit that measures alike, and joined to the run.
+The 11 steps merged after #60 up to #86 were measured that evening, in the same way, beside the four other libraries and Python,
+[`results/speed-2026-12-18-steps`](results/speed-2026-12-18-steps/report.md). Both runs are scaled by their own measurement of the four, which
+agrees with that of the first run within 5 % on all but one of 328 results (Lean core writing `object_flat`, 0.93). Not in the charts: #84 (JSON Lines,
+not measured here) and #75 (lookups in a document, which no task of the charts calls). The steps of the new library before #74 need the
+adapter `drivers/lean/v2`, as numbers in the tree changed their form then.
 Reading is the task `read`, which does not touch what was read, so work that a library puts off is not counted; see [Method](#method). `integers_20_to_40` is missing because simdjson refuses
 such integers; `decimals_1000`, JSON Lines and some sizes were not measured here.
 
