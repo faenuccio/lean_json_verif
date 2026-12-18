@@ -18,7 +18,6 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Typed data is read with fewer objects (T2, T3): arrays of numbers in 0.50 to 0.68 of the time, records in 0.88, and types with
   alternatives more than twice as fast. Objects with errors are read up to 1.9 times as slowly.
   Names are compared length first (T4): fields in no order 1.1 to 2 times as fast, types with many alternatives 1.3 to 1.5 times.
-  Trees are read straight from the text (E1), in 0.57 to 0.95 of the time; texts that are not JSON are rejected 1.4 to 3.9 times as slowly.
   Trees are read straight from the text (E1), in 0.57 to 0.95 of the time; texts that are not JSON are rejected 1.4 to 4 times as slowly,
   up to about 9 times for texts of large objects.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
