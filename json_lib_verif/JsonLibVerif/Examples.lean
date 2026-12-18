@@ -1,8 +1,8 @@
 /-
 # Examples
 
-Small inputs, for the functions that have no theorem yet, and for the readers of `ExampleReader.lean` and
-`ExampleTypes.lean`.
+Small inputs, for the functions that have no theorem yet, for the readers of `ExampleReader.lean` and
+`ExampleTypes.lean`, and the examples of RFC 6901 (JSON Pointer).
 -/
 module
 
@@ -604,5 +604,55 @@ def canonical (s : String) : String :=
 
 #guard (Doc.parseString "[\"a\", 12]").toOption.map (fun d => (List.range 8).map fun p => (d.node? p).map (·.kind)) =
   some [some .array, none, some .string, none, some .number, none, none, none]
+
+/-! ## The examples of RFC 6901
+
+Section 5 of the RFC evaluates twelve pointers in one document; they are checked here, with some that find nothing. -/
+
+private def rfcDoc : Json := json% {"foo": ["bar", "baz"], "": 0, "a/b": 1, "c%d": 2, "e^f": 3, "g|h": 4, "i\\j": 5, "k\"l": 6, " ": 7, "m~n": 8}
+
+private def pointTo (s : String) : Option Json := (Pointer.parse? s).bind rfcDoc.atPointer?
+
+#guard pointTo "" == some rfcDoc
+#guard pointTo "/foo" == some (json% ["bar", "baz"])
+#guard pointTo "/foo/0" == some (json% "bar")
+#guard pointTo "/" == some (json% 0)
+#guard pointTo "/a~1b" == some (json% 1)
+#guard pointTo "/c%d" == some (json% 2)
+#guard pointTo "/e^f" == some (json% 3)
+#guard pointTo "/g|h" == some (json% 4)
+#guard pointTo "/i\\j" == some (json% 5)
+#guard pointTo "/k\"l" == some (json% 6)
+#guard pointTo "/ " == some (json% 7)
+#guard pointTo "/m~0n" == some (json% 8)
+#guard pointTo "/foo/01" == none
+#guard pointTo "/foo/-" == none
+#guard pointTo "/foo/2" == none
+#guard pointTo "foo" == none
+#guard pointTo "/a~2b" == none
+#guard (Pointer.parse? "/m~0n/a~1b").map toString == some "/m~0n/a~1b"
+
+private def rfcText : String := rfcDoc.write
+#guard match Doc.parseString rfcText with
+  | .ok d => match Pointer.parse? "/foo/1" with
+    | some p => match d.root.atPointer? p with
+      | .ok (some n) => n.str?.toOption == some "baz"
+      | _ => false
+    | none => false
+  | .error _ => false
+
+/-- What `/a` finds in `{"a": 1, "a": 2}` under the option for repeated names. -/
+private def repeatedAt (r : RepeatedNames) : String :=
+  match Doc.parseString "{\"a\": 1, \"a\": 2}" { repeatedNames := r } with
+  | .ok d => match d.root.atPointer? ⟨#["a"]⟩ with
+    | .ok (some n) => match n.nat? with | .ok k => toString k | .error _ => "not a number"
+    | .ok none => "none"
+    | .error _ => "error"
+  | .error _ => "no document"
+
+#guard repeatedAt .keepAll = "error"
+#guard repeatedAt .keepFirst = "1"
+#guard repeatedAt .keepLast = "2"
+#guard (Json.null).atPointer? Pointer.root == some .null && toString Pointer.root == ""
 
 end JsonLib.Examples

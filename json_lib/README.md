@@ -192,7 +192,10 @@ included, and `size` counts the elements, or the members as they are written, re
 an error in three cases: a name looked up in something that is no object, an index in something that is no array, and, under
 `.keepAll`, a name that is repeated. `n.decodeAt? α path` reads the value at the end of a path as typed data, `none` if there is
 none, and shows those errors; `n.lookup? path` gives the node there, or `none`, also where `find?` gives an error (use `find?` or
-`decodeAt?` to see it); `n.decode? α` reads typed data from any node. `get?` and `at?` go through the members or elements one after the other (with `keepFirst` `get?` stops at the first
+`decodeAt?` to see it); `n.decode? α` reads typed data from any node. A JSON Pointer (RFC 6901), such as `/servers/2/port`, is
+read by `Pointer.parse?` and written by `toString`; `n.atPointer? p` and `j.atPointer? p` find what it points to, where each token is
+a name in an object and an index in an array. `Pointer.root` is the empty pointer, the whole document. `e.pointer` is the place of
+a `DecodeError` as a pointer. A pointer in a URI fragment (`#/a/b`, RFC 6901, section 6) is not read: decode the fragment first. `get?` and `at?` go through the members or elements one after the other (with `keepFirst` `get?` stops at the first
 match); whoever looks up many names in a large object reads it as a map, or takes `members?`. A document is the choice for a
 few lookups in a text: it is parsed in a quarter to a half of the time of a tree, but each lookup takes longer. Beyond about 50 to
 2,000 lookups in the same text (fewer for elements far into a large array) a tree is faster. `d.decode? α` reads typed data from a
@@ -460,7 +463,8 @@ lists, can change without notice. Lean does not hide it, since the proofs need i
 | Numbers, `JsonNumber` | `neg`, `coeff`, `exp`, `reduced`; `make`, `ofInt`, `ofFloat?`, `zero`, `toInt?`, `toNat?`, `toRat`, `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`, `toUInt8?`, `toUInt16?`, `toUInt32?`, `toUInt64?`, `toUSize?`, `toInt8?`, `toInt16?`, `toInt32?`, `toInt64?`, `toISize?`, `toFloat`, `isShortest`; `compare`, `<`, `≤`, coercions from `Nat` and `Int`; `ConvertError` |
 | `JsonLib.Interop` | `Json.toLean`, `Json.toLeanUpTo?`, `Json.ofLean`, the same three for `JsonNumber`, `ToJson.ofLean`, `FromJson.ofLean` |
 | Options | `ReadOptions`, `RepeatedNames`, `LoneSurrogates`, `Limits`, `WriteOptions`, `Layout` |
-| Errors | `ParseError`, `DecodeError`, `ReadError`, their `Kind`, `Position`, `PathSegment`, `LimitKind`, `Expected`, `JsonKind`; `ToString` for all errors |
+| Errors | `ParseError`, `DecodeError`, `ReadError`, their `Kind`, `Position`, `PathSegment`, `LimitKind`, `Expected`, `JsonKind`; `ToString` for all errors; `ParseError.Kind.describe` and `DecodeError.Kind.describe`, the message without the place (for people: the texts may change); `DecodeError.pointer`, the place as a JSON Pointer |
+| JSON Pointer (RFC 6901) | `Pointer` (`tokens`), `Pointer.root`, `Pointer.parse?`, `toString`, `Pointer.ofPath`, `Json.atPointer?`, `Doc.Node.atPointer?` |
 
 In the proof package: `JsonMeans` (`Means`), `FromJsonSpec`, `FromJsonErrors`, `JsonOk` (`Ok`), `LawfulJson`, `NeverNull`, and the
 theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, LawfulJson` gives instances of all six. The instances
@@ -474,7 +478,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 `appendToFast`, `writeToFast`, `writeCanonicalFast`. `Names`: `empty`, `absent`, `distinctPairs`, `distinctFrom`, `distinctKeys`, `hashOf`, `probes`, `probe`, `hashesFrom`, `hashesDistinct`, `Stored`, `ofKeysLike?`.
 `JsonNumber`: `anyFloat`, `compareAbs`, `compareScaled`, `cutFloat`, `floatOf`, `limited`, `makeSlow`, `nearestFloat`, `scaled`, `signed`, `stripOne`, `stripPowers`,
 `powerExponent`, `powerExponentFast`, `powerExponents`, `powerWord`, `powerWordFast`, `powerWords`, `wordFloat`, `toIntOfBits?`, `toNatOfBits?`, `Leading`, `leading`, `leadingBig`, `leadingOf`, `ofBinary`, `ofDigits?`, `ofNat`, `ofNatFast`,
-`ofInt64`, `ofInt64Fast`, `toInt64Fast?`. `Layout.space`, and the functions `describe…`, whose texts may change.
+`ofInt64`, `ofInt64Fast`, `toInt64Fast?`. `Layout.space`, and the functions `describe…` other than `ParseError.Kind.describe` and `DecodeError.Kind.describe`.
 
 ## Modules
 
@@ -498,6 +502,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 | `Write`, `Internal.Write` | `Json.write`, `appendTo`, `writeBytes`, `writeTo` |
 | `Equal` | `==` and `hash` of trees |
 | `FromJson` | typed reading, without a tree; `decode?` and `decodeAt?` of a node |
+| `Pointer` | JSON Pointer (RFC 6901): `Pointer`, `parse?`, `toString`, `ofPath`, `atPointer?` of a tree and of a node, `DecodeError.pointer` |
 | `FromTree` | `fromJson?`: typed data from a tree |
 | `Deriving`, `Fields` | `deriving FromJson` for structures and inductive types, and what the derived readers consist of |
 | `OfFloat` | `JsonNumber.ofFloat?`: the shortest number for a float |
@@ -638,6 +643,14 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   content has nothing there (`decodeAt?_none_iff`), and otherwise what `decode?` gives for it (`decodeAt?_ok`, `decodeAt?_exists`);
   its errors are true (`decodeAt?_error`). The main ones are guarantees in `ChallengeLib.lean`, from `node_decode_right` to
   `node_decode_at_error`.
+* JSON Pointer (`Pointer.lean`): `Pointer.parse?` reads back what `toString` writes, and a pointer that is read is written as the
+  text it was read from (`Pointer.parse?_toString`, `Pointer.toString_parse?`); `Json.atPointer?_step`: what a pointer finds in a
+  tree, token by token, as RFC 6901 says; `Json.atPointer?_ofPath`, `Doc.Node.atPointer?_ofPath`: the pointer of a path finds
+  what `find?` finds with the path; `Pointer.toString_push`: the text, token by token, with its escapes;
+  `Doc.Node.atPointer?_step`: what a pointer finds in a document, token by token; `Doc.Node.atPointer?_error`: an error comes
+  only from a name repeated under `.keepAll`. Tokens that are long numbers take time about linear in their length
+  (`Internal.digitsValue_eq`). Guarantees `pointer_text`, `pointer_escapes`, `pointer_step`, `pointer_node` and
+  `pointer_path`.
 * Texts in pieces, wherever they are cut: `Reader.read_ok`: the pieces give a document exactly if `Doc.parse` gives one for the
   whole text, and the same. `Reader.read_eq`: the errors are the same too, if the text is not longer than `maxBytes` and
   `USize.size`. (For a longer text `Doc.parse` reports only its length; a reader may have found another error before.)

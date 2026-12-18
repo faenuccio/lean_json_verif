@@ -9,6 +9,7 @@ public import JsonLibVerif.Forced
 public import JsonLibVerif.Lines
 public import JsonLibVerif.ExampleTypes
 public import JsonLibVerif.Lookup
+public import JsonLibVerif.Pointer
 
 /-!
 # What is proved about the library
@@ -467,6 +468,53 @@ theorem JsonLib.Guarantee.lines_position {ps : List ByteArray} {o : ReadOptions}
     (h : (k, r) ∈ LineReader.read ps o) :
     (∀ e, r = .error e → e.pos.line = k) ∧ ∀ d, r = .ok d → ∀ n : d.Node, n.position.line = k := sorry
 
+/-! ## JSON Pointer (RFC 6901) -/
+
+/-- **A pointer has one text.** What `toString` writes, `Pointer.parse?` reads back as the same pointer; and a pointer that is
+read is written as the text it was read from. So the escapes `~0` and `~1` are decoded and written as RFC 6901 says, and no two
+pointers have the same text. -/
+theorem JsonLib.Guarantee.pointer_text (p : Pointer) (s : String) :
+    Pointer.parse? (toString p) = some p ∧ (Pointer.parse? s = some p → toString p = s) := sorry
+
+/-- **The text of a pointer**, token by token: the empty pointer `Pointer.root` has the empty text, and each token adds `/` and
+the token, with `~` written as `~0` and `/` as `~1` (RFC 6901, section 3). -/
+theorem JsonLib.Guarantee.pointer_escapes (ts : Array String) (t : String) :
+    toString Pointer.root = "" ∧ toString (⟨ts.push t⟩ : Pointer) = toString (⟨ts⟩ : Pointer) ++ "/" ++
+      String.ofList (t.toList.flatMap fun c => if c = '~' then ['~', '0'] else if c = '/' then ['~', '1'] else [c]) := sorry
+
+/-- **What a pointer finds**, token by token, in a tree (RFC 6901, section 4). The empty pointer finds the whole value. A token
+is an index in an array if it is the decimal digits of a number without a zero in front (so `-`, `01` or `1_0` find nothing), a
+name in an object, and finds nothing in anything else. With the first conjunct, for the empty pointer, this says what
+`atPointer?` gives for every pointer. -/
+theorem JsonLib.Guarantee.pointer_step (j : Json) (ts : Array String) (t : String) :
+    j.atPointer? ⟨#[]⟩ = some j ∧
+    (j.atPointer? ⟨ts⟩ = none → j.atPointer? ⟨ts.push t⟩ = none) ∧
+    ∀ v, j.atPointer? ⟨ts⟩ = some v →
+      (∀ es, v = .arr es → (∀ i : Nat, t = toString i → j.atPointer? ⟨ts.push t⟩ = v.at? i) ∧
+        ((∀ i : Nat, t ≠ toString i) → j.atPointer? ⟨ts.push t⟩ = none)) ∧
+      (∀ ns vs, v = .obj ns vs → j.atPointer? ⟨ts.push t⟩ = v.get? t) ∧
+      ((∀ es, v ≠ .arr es) → (∀ ns vs, v ≠ .obj ns vs) → j.atPointer? ⟨ts.push t⟩ = none) := sorry
+
+/-- **What a pointer finds in a document**, token by token, as in a tree (`pointer_step`), with `kind`, `at?` and `get?` of the
+node reached. An error on the way stays. And an error comes only from `get?` where a name is repeated under the option
+`.keepAll`. -/
+theorem JsonLib.Guarantee.pointer_node {d : Doc} (n : d.Node) (ts : Array String) (t : String) :
+    (n.atPointer? ⟨#[]⟩ = .ok (some n) ∧
+    (∀ e, n.atPointer? ⟨ts⟩ = .error e → n.atPointer? ⟨ts.push t⟩ = .error e) ∧
+    (n.atPointer? ⟨ts⟩ = .ok none → n.atPointer? ⟨ts.push t⟩ = .ok none) ∧
+    ∀ m, n.atPointer? ⟨ts⟩ = .ok (some m) →
+      (m.kind = .array → (∀ i : Nat, t = toString i → n.atPointer? ⟨ts.push t⟩ = m.at? i) ∧
+        ((∀ i : Nat, t ≠ toString i) → n.atPointer? ⟨ts.push t⟩ = .ok none)) ∧
+      (m.kind = .object → n.atPointer? ⟨ts.push t⟩ = m.get? t) ∧
+      (m.kind ≠ .array → m.kind ≠ .object → n.atPointer? ⟨ts.push t⟩ = .ok none)) ∧
+    ∀ (p : Pointer) (e : d.Error), n.atPointer? p = .error e → d.options.repeatedNames = .keepAll := sorry
+
+/-- **The pointer of a path finds what the path finds**, in a tree and in a document. So the place of an error
+(`DecodeError.pointer`, made by `Pointer.ofPath` from its path) leads to the value of the error wherever its path does. -/
+theorem JsonLib.Guarantee.pointer_path {path : Array PathSegment} :
+    (∀ (j v : Json), j.find? path = some v → j.atPointer? (Pointer.ofPath path) = some v) ∧
+    (∀ (d : Doc) (n m : d.Node), n.find? path = .ok (some m) → n.atPointer? (Pointer.ofPath path) = .ok (some m)) := sorry
+
 /-! ## How this is checked
 
 This file, `json_lib_verif/ChallengeLib.lean`, states the theorems without their proofs: `sorry` stands in their place,
@@ -532,5 +580,7 @@ Of the library itself the types are needed: the options (`Options.lean`), the er
 read and write need not be read, though some of the definitions above use them: `Doc.Contains`, `Doc.Leads`,
 `Doc.OverLimitAt`, `Doc.RefusedAt`, `Doc.Error.IsTrue` and `Doc.Node.Stands` speak of a document by means of the
 accessors of its nodes, `elems?`, `allMembers?`, `units?`, `str?`, `kind`, `start`, `source` and `position`. What these
-return is stated in the section "What a document returns".
+return is stated in the section "What a document returns". For JSON Pointer, the type `Pointer` (`JsonLib/Pointer.lean`)
+is a list of tokens; the statements say what its text is, relate `toString` and `Pointer.parse?` to each other, say what
+`atPointer?` finds, token by token, and relate it to `find?`.
 -/

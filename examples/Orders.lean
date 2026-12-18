@@ -38,17 +38,11 @@ def options : ReadOptions where
   repeatedNames := .reject
   limits := { maxBytes := some 4096, maxDepth := some 8 }
 
-/-- A path as a JSON Pointer: `/lines/1/quantity`. -/
-def pointer (path : Array PathSegment) : String :=
-  path.foldl (init := "") fun s step =>
-    match step with
-    | .name k => s ++ "/" ++ (k.replace "~" "~0").replace "/" "~1"
-    | .index i => s ++ "/" ++ toString i
-
-def problem (message : String) (path : Array PathSegment) (pos : Option Position) : Json :=
+/-- An error as JSON: the message, the place as a JSON Pointer, and line and column where there is one. -/
+def problem (message : String) (place : Pointer) (pos : Option Position) : Json :=
   match pos with
-  | some p => json% {"error": (message), "at": (pointer path), "line": (p.line), "column": (p.column)}
-  | none => json% {"error": (message), "at": (pointer path)}
+  | some p => json% {"error": (message), "at": (toString place), "line": (p.line), "column": (p.column)}
+  | none => json% {"error": (message), "at": (toString place)}
 
 /-- The status and the body of the answer. -/
 def answer (body : ByteArray) : Nat × Json :=
@@ -57,8 +51,8 @@ def answer (body : ByteArray) : Nat × Json :=
     let items := o.lines.foldl (fun s l => s + l.quantity.count) 0
     (201, json% {"customer": (o.customer), "items": (items)})
   | .error (.parse { kind := .overLimit .bytes _, .. }) => (413, json% {"error": "the request is too large"})
-  | .error (.parse e) => (400, problem e.kind.describe #[] (some e.pos))
-  | .error (.decode e) => (422, problem e.kind.describe e.path e.pos)
+  | .error (.parse e) => (400, problem e.kind.describe .root (some e.pos))
+  | .error (.decode e) => (422, problem e.kind.describe e.pointer e.pos)
 
 def main (args : List String) : IO Unit := do
   for path in args do
