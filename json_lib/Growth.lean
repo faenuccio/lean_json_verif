@@ -758,7 +758,8 @@ def empty : IO (List String) := do
 memory is measured too, for texts made against the guesses and some others, each in a process of its own: for `n` and `4 * n`, as the
 time, and for the text through the index, which reserves nothing from a guess. The peak must grow linearly, and must not be much above
 that of the tree through the index. For a text with an error that is the tree of the text without it, since `Json.parse` reads the
-tree up to the error before the index finds it. -/
+tree up to the error before the index finds it. The peak (`VmHWM`) grows in steps of about 2 MB, and most texts need only 0 to 8 MB
+at these sizes; so these tests find only gross failures, such as memory that grows with the square of the text. -/
 
 /-- Texts whose length is proportional to `n`, and the `n` to begin with. -/
 def memoryTexts : List (String × Nat × (Nat → String)) :=

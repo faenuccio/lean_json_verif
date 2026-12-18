@@ -19,6 +19,8 @@ were written against commit d9cacd1, and their line numbers refer to it.
   alternatives more than twice as fast. Objects with errors are read up to 1.9 times as slowly.
   Names are compared length first (T4): fields in no order 1.1 to 2 times as fast, types with many alternatives 1.3 to 1.5 times.
   Trees are read straight from the text (E1), in 0.57 to 0.95 of the time; texts that are not JSON are rejected 1.4 to 3.9 times as slowly.
+  Trees are read straight from the text (E1), in 0.57 to 0.95 of the time; texts that are not JSON are rejected 1.4 to 4 times as slowly,
+  up to about 9 times for texts of large objects.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -1045,19 +1047,25 @@ then 1,000,000 arrays inside each other 0.80. One string of 38 MB of escapes tak
 
 Peak memory while a tree of a 40 MB file is read, without what a 100-byte document needs, as a part of a41824e: twitter 0.81, citm_catalog
 0.83, records 0.82, canada 0.89, integers 0.90, small_containers 0.70, texts_short 0.96, many names 0.65, deep arrays 0.80, deep objects
-0.92 / 0.96, the texts against the guesses above 0.49 to 0.81. `lake test` measures the peak for texts against the guesses, for `n` and
+0.92 / 0.96, the texts against the guesses above 0.49 to 0.81. The worst found is `[{"":0},[{"":0},…` 400,000 deep after an array of 16:
+1.28 (78 → 100 MB; 1.17 with the start of the process), in 0.68 of the time. `lake test` measures the peak for texts against the guesses, for `n` and
 `4 * n`, and fails if it does not grow linearly or is more than twice that of the tree through the index.
 
 **Worse:**
 * *A text that is not JSON* is first read by `direct` up to the error, then once more by the present way, which finds the error. Time, as a
   part of a41824e: an error at the end or in the middle of twitter 2.8, records 2.9, citm_catalog 2.0 / 2.1; 38 MB of records 3.1 for both;
   100,000 texts of 600 bytes with an error at the end 3.3, at the first byte 1.4, with a lone surrogate at the end 1.7; 300,000 texts of
-  20 bytes with an error at the end 2.4. The review measured 3.9 for 100 MB of records with an error at the end, and 1.4 for a repeated
-  name at the end with `.keepAll`. The peak of memory is that of the tree up to the error: for 38 MB of records 3.1 times that of
-  a41824e (78 → 240 MB without the base) with the error at the end, 2.4 times (58 → 142 MB) in the middle.
+  20 bytes with an error at the end 2.4; the last byte cut off: object_flat 4.2, gsoc-2018 3.1, github_events 3.1, size_10MB 3.1. On
+  texts of large objects, where a41824e rejects from the index alone, it reaches about 9: pairs of objects of 2,000 names that agree for
+  1,000, cut, 9.0 (22 → 200 ms), objects that differ only in the last name 3.9, objects of 17 and of 1 names in turn 3.9; the review
+  measured 6.7 to 8.5 on such texts. The review measured 3.9 for 100 MB of records with an error at the end, and 1.4 for a repeated
+  name at the end with `.keepAll`. The peak of memory is that of the tree up to the error, so it grows linearly and is never above that for
+  the text without the error, but it is well above that of a41824e, which keeps only the index: without what a 100-byte document needs,
+  for 38 MB of records 3.1 times (78 → 240 MB) with the error at the end, 2.4 times (58 → 142 MB) in the middle; size_10MB cut 2.8 times
+  (22 → 62 MB); `[{"":0},` 400,000 deep after an array of 16, cut, 3.9 times (26 → 100 MB).
   Making `direct` report the error itself would leave the time of `direct` up to the error: from the figures above 2.1 for the 38 MB and
   the texts of 600 bytes, 1.9 for records, 1.8 for twitter, 1.4 for the texts of 20 bytes, 1.0 for citm_catalog and for an error at
-  the first byte. The peak of memory would stay. It needs a second theorem, that the error is the one of the definition, of
+  the first byte, and 8 for the pairs of objects of 2,000 names (0.89 × 199 ms against 22 ms). The peak of memory would stay. It needs a second theorem, that the error is the one of the definition, of
   about 400 to 600 lines: `direct` would count the entries and keep the place of each open array and object, so that where it stops it
   can give `go`'s stack (about 30 lines of code, and 100 to 150 lines more in the present proof), one case for each of about 20 places
   where it stops (200 to 250 lines), that the error depends on the index only by its size (20 lines), and the step from `go` to
