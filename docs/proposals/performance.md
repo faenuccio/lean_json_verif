@@ -14,7 +14,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Sixteen bytes are compared at once (S4): the index of ordinary texts takes 0.57 to 0.75 of the time, trees 0.86 to 0.92.
   Strings begin with such a block and UTF-8 sequences of two and three bytes are checked without a loop (S5): the index takes another 0.81 to 0.96.
   Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.85 of the time.
-  Floats from 2^(-37) to 2^52 are written 3 to 8 times as fast (F2); digits two at a time (F3) gain 6 to 18 % more, and up to 33 % for integers of up to six digits.
+  Floats from 2^(-37) to 2^52 are written 3 to 8 times as fast (F2); digits two at a time (F3) gain 5 to 16 % more, and up to 33 % for integers of up to six digits.
   Typed data is read with fewer objects (T2, T3): arrays of numbers in 0.50 to 0.68 of the time, records in 0.88, and types with
   alternatives more than twice as fast. Objects with errors are read up to 1.9 times as slowly.
   Names are compared length first (T4): fields in no order 1.1 to 2 times as fast, types with many alternatives 1.3 to 1.5 times.
@@ -822,14 +822,19 @@ ns for each number unless marked:
 | 200,000 `UInt64` of 1 / 2 / 3 / 4 / 5 / 6 digits | | | 0.95 / 0.82 / 0.78 / 0.78 / 0.69 / 0.67 |
 | 200,000 `Int64` / `UInt64` of 7 to 15 digits | | | 0.88 to 0.96 / 0.86 to 0.94 |
 | 200,000 `Int64` / `UInt64` of 16 to 19 digits (`Nat.repr`) | | | 0.99 to 1.01 / 1.00 to 1.03 |
-| 200,000 negative `Int64` of 16 to 19 digits | | | 1.02 to 1.03 |
-| floats that are integers of 1 to 6 / 7 to 15 digits | | | 0.88 to 1.01 / 0.83 to 1.04 |
+| 200,000 negative `Int64` of 16 to 19 digits | | | 1.01 to 1.04 |
+| floats that are integers of 1 to 6 / 7 to 8 / 9 / 10 to 15 digits | | | 0.88 to 1.01 / 0.98 to 1.01 / 1.04 to 1.06 / 0.83 to 0.99 |
 | one decimal / two / six | 23.4 / 28.9 / 34.7 | 22.4 / 28.4 / 34.7 | 0.96 / 0.98 / 1.00 |
 | floats above 2^53 (code not changed) | 476 | 485 | 1.02 |
 
-Worse: negative `Int64` of 16 to 19 digits 2 to 3 %, `UInt64` of 19 digits 2.6 %, floats that are integers of 9 digits 3.6 %, floats above 2^53
-1.7 %. The first two and the last take the same code as before, so this is likely where the code lies in memory. The peak of memory is the same
-within 1 %. The text written is the same, byte for byte, for all test data. Integers of 16 to 19 digits keep `Nat.repr`: by `pushWord` alone
+Worse:
+* floats that are integers of 9 digits, 4 to 6 % (21.1 → 22.4 ns in a second measurement); those of 7 and 8 digits are level;
+* negative `Int64` of 16 to 19 digits, 1 to 4 %, and `UInt64` of 19 digits up to 2.6 % (0.95 in a second measurement): they pass two more comparisons,
+  `u < 10000` and `u < 1000000`, and otherwise take the same code as before;
+* depending on the build: `Int64` of one digit 1.00 or 1.08, negative `Int64` of 8 digits up to 1.04, floats above 2^53 up to 1.7 %, which
+  take the same code as before.
+
+The peak of memory is the same within 1 %. The text written is the same, byte for byte, for all test data. Integers of 16 to 19 digits keep `Nat.repr`: by `pushWord` alone
 `Int64` of 19 digits became 3 to 8 % slower, and in the interpreter (`#eval`) such integers 8 times slower.
 Tried and rejected: groups of eight digits, each written two at a time in 32 bits: also 7 % for canada, but 5 to 10 % slower for short decimals.
 The test for 16 digits first, as before: no gain for them, and 5 to 8 % slower for one digit.
