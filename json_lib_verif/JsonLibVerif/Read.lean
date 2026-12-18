@@ -468,10 +468,11 @@ theorem readArray_eq :
     n.readArray α = n.foldElems (pushRead fun m => FromJson.read (α := α) m) #[] := by
   unfold readArray
   congr 1
-  funext xs m
-  unfold pushRead
-  simp only
-  cases FromJson.read (α := α) m <;> rfl
+  · funext xs m
+    unfold pushRead
+    simp only
+    cases FromJson.read (α := α) m <;> rfl
+  · split <;> rfl
 
 theorem readArray_wrongType (h : n.Says c) (hc : ∀ cs, c ≠ .array cs) :
     n.readArray α = n.wrongType "array" := by

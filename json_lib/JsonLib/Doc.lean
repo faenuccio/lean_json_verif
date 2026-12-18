@@ -539,6 +539,58 @@ def get? (n : d.Node) (name : String) : Except d.Error (Option d.Node) := do
   let p ← n.foldMembers (fun old k v => if k.is name then choose old k v else .ok old) 0
   return if p = 0 then none else some (Internal.node d p)
 
+/-! The same without an object for each member, for `Doc.Node.field`. -/
+
+/-- The loop of `get?`, with 1 for an error. An entry 1 is the first one in an array or the first name, so it is no value of a member. -/
+def slotFrom (d : Doc) (name : @& String) (p left old : Nat) : Nat :=
+  if 0 < left then
+    let size := sizeAt d.packed (p + 1)
+    if _ : p < d.packed.size then
+      let k := Internal.node d p
+      if k.is name then
+        match k.choose old (Internal.node d (p + 1)) with
+        | .ok v => slotFrom d name (p + 1 + size) (left - 1 - size) v
+        | .error _ => 1
+      else slotFrom d name (p + 1 + size) (left - 1 - size) old
+    else old
+  else old
+termination_by d.packed.size - p
+
+/-- The entry of the value of the member `name`; 0 if there is none, 1 for an error. -/
+def slotOf (n : d.Node) (name : @& String) : Nat :=
+  if n.code = kObject then slotFrom d name (n.slot + 1) n.entriesInside 0 else 1
+
+theorem slotFrom_eq {name : String} : ∀ {p left old : Nat}, slotFrom d name p left old =
+    match foldMembersFrom d.packed (fun old p => if (Internal.node d p).is name then
+      choose old (Internal.node d p) (Internal.node d (p + 1)) else .ok old) p left old with | .ok v => v | .error _ => 1 := by
+  intro p left old
+  induction hn : d.packed.size - p using Nat.strongRecOn generalizing p left old with
+  | ind n ih =>
+    rw [slotFrom, foldMembersFrom]
+    simp only
+    split
+    · split
+      · split
+        · cases choose old (Internal.node d p) (Internal.node d (p + 1)) with
+          | ok v => exact ih _ (by omega) rfl
+          | error e => rfl
+        · exact ih _ (by omega) rfl
+      · rfl
+    · rfl
+
+/-- If `slotOf` gives 1, nothing is said; `get?` decides. -/
+theorem slotOf_eq {n : d.Node} {name : String} (h : n.slotOf name ≠ 1) :
+    n.get? name = .ok (if n.slotOf name = 0 then none else some (Internal.node d (n.slotOf name))) := by
+  unfold slotOf at h ⊢
+  unfold get? foldMembers
+  split at h
+  · next hk =>
+    simp only [ite_eq_left hk, slotFrom_eq] at h ⊢
+    split at h
+    · next v hv => rw [hv]; rfl
+    · exact absurd rfl h
+  · exact absurd rfl h
+
 /-- What is at the end of the path; `none` if a name or index on the way does not exist. It is an error if a name is looked
 up in something that is no object, or an index in something that is no array. -/
 def find? (n : d.Node) (path : Array PathSegment) : Except d.Error (Option d.Node) :=
