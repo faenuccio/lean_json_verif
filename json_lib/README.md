@@ -464,7 +464,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 `intOfBits?`, `natOfBits?`, `numeral?`, `natInString?`, `notNat`, `natOrDigits?`, `uint64?`, `uint64Slow?`, `uint64Fast?`, `int64?`, `int64Slow?`, `int64Fast?`, and what derived readers consist of: `place`, `placeNear`, `distinctNames`, `display`, `entries`, `entriesFrom`, `entriesSlow`, `plainEntries`, `plainEntriesFrom`, `entriesFast`, `nameError`, `variant`, `variantPlace`, `variantSlow`, `variantFast`, `items`, `rest`,
 `Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`, `foldFrom`, `foldPiece`; `Reader`: its constructors. `Json`: `beq`, `child?`,
 `canonical?`, `treeOptions`, `parts`, `leanOf`, `leanParts`, `ofParts`, `writeFast`,
-`appendToFast`, `writeToFast`, `writeCanonicalFast`. `Names`: `empty`, `absent`, `distinctPairs`, `distinctFrom`, `distinctKeys`, `hashOf`, `ofKeysLike?`.
+`appendToFast`, `writeToFast`, `writeCanonicalFast`. `Names`: `empty`, `absent`, `distinctPairs`, `distinctFrom`, `distinctKeys`, `hashOf`, `probes`, `probe`, `hashesFrom`, `hashesDistinct`, `Stored`, `ofKeysLike?`.
 `JsonNumber`: `anyFloat`, `compareAbs`, `compareScaled`, `cutFloat`, `floatOf`, `limited`, `makeSlow`, `nearestFloat`, `scaled`, `signed`, `stripOne`, `stripPowers`,
 `powerExponent`, `powerExponentFast`, `powerExponents`, `powerWord`, `powerWordFast`, `powerWords`, `wordFloat`, `toIntOfBits?`, `toNatOfBits?`, `Leading`, `leading`, `leadingBig`, `leadingOf`, `ofBinary`, `ofDigits?`, `ofNat`, `ofNatFast`,
 `ofInt64`, `ofInt64Fast`, `toInt64Fast?`. `Layout.space`, and the functions `describe…`, whose texts may change.

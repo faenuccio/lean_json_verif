@@ -40,13 +40,51 @@ termination_by ks.size - i
 /-- A hash value that is a small number at run time. -/
 @[inline] def hashOf (k : String) : Nat := (hash k >>> 1).toNat
 
--- Not a hash table: names can be chosen that make it quadratic, a known weakness of such hash functions (Aumasson, Bernstein
--- and Boßlet, https://www.aumasson.jp/siphash/siphashdos_appsec12_slides.pdf). See CREDITS.md.
-/-- All pairs for few names. For many, a search tree of hash values, and if two of these are equal one of the
-names themselves. No choice of names makes this quadratic. -/
+/-! ## A table of hash values
+
+For many names the hash values are first put in a table, by open addressing with linear probing (Knuth, The Art of Computer
+Programming, vol. 3, section 6.4, algorithm L): a value `x` is stored as `x + 1` (0 is an empty slot) in the first empty slot from
+`x &&& mask` on. The table has room for two to four times as many values as there are names, and `probes` slots at its end, so that a
+search never goes round. If the value of a name is found, or no empty slot within `probes`, the table says nothing and the search
+trees run, as they did before the table.
+
+A table alone could be made quadratic: names can be chosen whose hash values are equal or fall into one slot, a known weakness of
+such hash functions (Aumasson, Bernstein and Boßlet, https://www.aumasson.jp/siphash/siphashdos_appsec12_slides.pdf; see
+CREDITS.md). Here a search looks at no more than `probes` slots, so the table costs at most 64 steps for each name, and no choice of
+names makes the check slower than the search trees and one pass through the table. With 16 in place of 64, ordinary objects of 50,000
+names and more sometimes found no slot: with 800,000 names and a table of 2^21 slots the longest search was 22 slots. -/
+
+/-- The most slots that a search looks at. -/
+@[inline] def probes : Nat := 64
+
+/-- From slot `j` on, at most `left` slots: the first empty one, or `t.size` if `x` stands before it, or if there is none. -/
+def probe (t : @& Array Nat) (x j : Nat) : Nat → Nat
+  | 0 => t.size
+  | left + 1 =>
+    if h : j < t.size then
+      let v := t[j]
+      if v = 0 then j else if v = x + 1 then t.size else probe t x (j + 1) left
+    else t.size
+
+/-- The names from `i` on have distinct hash values, also distinct from those in the table; `false` says nothing. -/
+def hashesFrom (ks : @& Array String) (mask : Nat) (i : Nat) (t : Array Nat) : Bool :=
+  if h : i < ks.size then
+    let x := hashOf ks[i]
+    let j := probe t x (x &&& mask) probes
+    if hj : j < t.size then hashesFrom ks mask (i + 1) (t.set j (x + 1) hj) else false
+  else true
+termination_by ks.size - i
+
+/-- The names have distinct hash values; `false` says nothing. -/
+def hashesDistinct (ks : Array String) : Bool :=
+  let k := Nat.log2 ks.size + 2
+  hashesFrom ks ((1 <<< k) - 1) 0 (Array.replicate ((1 <<< k) + probes) 0)
+
+/-- All pairs for few names. For many, a table of hash values; if it says nothing, a search tree of hash values, and if two of
+these are equal one of the names themselves. No choice of names makes this quadratic. -/
 def distinctKeys (ks : @& Array String) : Bool :=
   if ks.size ≤ 16 then distinctPairs ks ks.size (Nat.le_refl _)
-  else distinctFrom hashOf ks 0 {} || distinctFrom id ks 0 {}
+  else hashesDistinct ks || distinctFrom hashOf ks 0 {} || distinctFrom id ks 0 {}
 
 theorem absent_spec {ks : Array String} {k : String} : ∀ {j : Nat} {h : j ≤ ks.size}, absent ks k j h = true →
     ∀ i (hi : i < j), ks[i] ≠ k
@@ -94,6 +132,80 @@ theorem distinctFrom_spec {α : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOr
       · exact h2 j k hi hjk hk
   | case2 i seen h => exact ⟨fun j _ _ => by omega, fun j k _ _ _ => by omega⟩
 
+/-- What `probe` returns, if it is a slot. -/
+theorem probe_spec {t : Array Nat} {x : Nat} : ∀ {j left r : Nat}, probe t x j left = r → r < t.size →
+    ∃ hr : r < t.size, t[r] = 0 ∧ j ≤ r ∧ ∀ m (hm : m < t.size), j ≤ m → m < r → t[m] ≠ 0 ∧ t[m] ≠ x + 1
+  | j, 0, r, e, h => by simp [probe] at e; omega
+  | j, left + 1, r, e, h => by
+    by_cases hj : j < t.size
+    · by_cases h0 : t[j] = 0
+      · have e' : probe t x j (left + 1) = j := by simp [probe, hj, h0]
+        rw [e'] at e; subst e
+        exact ⟨hj, h0, Nat.le_refl _, fun m _ h1 h2 => by omega⟩
+      · by_cases h1 : t[j] = x + 1
+        · have e' : probe t x j (left + 1) = t.size := by simp [probe, hj, h1]
+          omega
+        · have e' : probe t x j (left + 1) = probe t x (j + 1) left := by simp [probe, hj, h0, h1]
+          rw [e'] at e
+          obtain ⟨hr, h2, hle, hm⟩ := probe_spec e h
+          refine ⟨hr, h2, by omega, fun m hm' h3 h4 => ?_⟩
+          rcases Nat.eq_or_lt_of_le h3 with rfl | h3
+          · exact ⟨h0, h1⟩
+          · exact hm m hm' h3 h4
+    · have e' : probe t x j (left + 1) = t.size := by simp [probe, hj]
+      omega
+
+/-- The value `y` stands in the table, and no slot before it from `y &&& mask` on is empty. -/
+def Stored (t : Array Nat) (mask y : Nat) : Prop :=
+  ∃ j, ∃ hj : j < t.size, t[j] = y + 1 ∧ y &&& mask ≤ j ∧ ∀ m (hm : m < t.size), y &&& mask ≤ m → m < j → t[m] ≠ 0
+
+theorem Stored.set {t : Array Nat} {mask y j v : Nat} (hs : Stored t mask y) (hj : j < t.size) (h0 : t[j] = 0) (hv : v ≠ 0) :
+    Stored (t.set j v hj) mask y := by
+  obtain ⟨j', hj', e, hle, hm⟩ := hs
+  have hne : j' ≠ j := fun h => by subst h; omega
+  refine ⟨j', by simpa using hj', by simpa [Array.getElem_set, Ne.symm hne] using e, hle, fun m hm' h1 h2 => ?_⟩
+  rw [Array.getElem_set]
+  split
+  · exact hv
+  · exact hm m (by simpa using hm') h1 h2
+
+/-- A value that `probe` finds an empty slot for does not stand in the table. -/
+theorem not_stored {t : Array Nat} {mask x : Nat} (hp : probe t x (x &&& mask) probes < t.size) : ¬ Stored t mask x := by
+  rintro ⟨j', hj', e, hle, hm⟩
+  obtain ⟨hr, h0, hle', hm'⟩ := probe_spec rfl hp
+  rcases Nat.lt_trichotomy j' (probe t x (x &&& mask) probes) with h | h | h
+  · exact (hm' j' hj' hle h).2 e
+  · subst h; omega
+  · exact hm _ hr hle' h h0
+
+theorem hashesFrom_spec {ks : Array String} {mask i : Nat} {t : Array Nat} (e : hashesFrom ks mask i t = true)
+    (hs : ∀ a (_ : a < i) (h : a < ks.size), Stored t mask (hashOf ks[a]))
+    (hd : ∀ a b (_ : a < b) (_ : b < i) (hb : b < ks.size), hashOf ks[a] ≠ hashOf ks[b]) :
+    ∀ a b (_ : a < b) (hb : b < ks.size), hashOf ks[a] ≠ hashOf ks[b] := by
+  fun_induction hashesFrom ks mask i t with
+  | case1 i t h x j hj ih =>
+    have hp : probe t x (x &&& mask) probes < t.size := hj
+    obtain ⟨_, h0, _, _⟩ := probe_spec rfl hp
+    refine ih e (fun a ha h' => ?_) fun a b hab hb h' => ?_
+    · rcases Nat.lt_succ_iff_lt_or_eq.1 ha with ha | rfl
+      · exact (hs a ha h').set hj h0 (by omega)
+      · obtain ⟨_, h0, hle, hm⟩ := probe_spec rfl hp
+        refine ⟨j, by simpa using hj, by simp [x], hle, fun m hm' h1 h2 => ?_⟩
+        have := (hm m (by simpa using hm') h1 h2).1
+        simpa [Array.getElem_set, show j ≠ m by omega] using this
+    · rcases Nat.lt_succ_iff_lt_or_eq.1 hb with hb | rfl
+      · exact hd a b hab hb h'
+      · intro he
+        have := hs a hab (by omega)
+        rw [he] at this
+        exact not_stored hp this
+  | case2 i t h x j hj => cases e
+  | case3 i t h => exact fun a b hab hb => hd a b hab (by omega) hb
+
+theorem hashesDistinct_spec {ks : Array String} (e : hashesDistinct ks = true) :
+    ∀ a b (_ : a < b) (hb : b < ks.size), hashOf ks[a] ≠ hashOf ks[b] :=
+  hashesFrom_spec e (fun _ h _ => absurd h (Nat.not_lt_zero _)) fun _ _ _ h _ => absurd h (Nat.not_lt_zero _)
+
 theorem distinctKeys_spec {ks : Array String} (e : distinctKeys ks = true) : ks.toList.Nodup := by
   rw [List.nodup_iff_pairwise_ne, List.pairwise_iff_getElem]
   intro i j hi hj hij
@@ -101,8 +213,9 @@ theorem distinctKeys_spec {ks : Array String} (e : distinctKeys ks = true) : ks.
   unfold distinctKeys at e
   split at e
   · exact distinctPairs_spec e i j hij hj
-  · rw [Bool.or_eq_true] at e
-    rcases e with e | e
+  · rw [Bool.or_eq_true, Bool.or_eq_true] at e
+    rcases e with (e | e) | e
+    · exact fun h => hashesDistinct_spec e i j hij hj (congrArg hashOf h)
     · exact fun h => (distinctFrom_spec e).2 i j (Nat.zero_le _) hij hj (congrArg hashOf h)
     · exact (distinctFrom_spec e).2 i j (Nat.zero_le _) hij hj
 
@@ -234,6 +347,7 @@ termination_by ks.size - i
 
 def selectMembersFast (last : Bool) (ks : Array String) (vs : Array Json) : Array String × Array Json :=
   if ks.size = vs.size then
+    if 16 < ks.size && Names.hashesDistinct ks then (ks, vs) else
     match selectBy Names.hashOf last ks vs with
     | some r => r
     | none => (selectBy id last ks vs).getD (#[], #[])
@@ -468,6 +582,17 @@ end
   unfold selectMembersFast
   split
   · next hl =>
+    split
+    · next h =>
+      rw [Bool.and_eq_true] at h
+      refine selectMembers_of_distinct hl fun a b k ha hb => ?_
+      obtain ⟨ha', rfl⟩ := Array.getElem?_eq_some_iff.1 ha
+      obtain ⟨hb', e⟩ := Array.getElem?_eq_some_iff.1 hb
+      have hd := Names.hashesDistinct_spec h.2
+      rcases Nat.lt_trichotomy a b with hab | hab | hab
+      · exact absurd (congrArg Names.hashOf e.symm) (hd a b hab hb')
+      · exact hab
+      · exact absurd (congrArg Names.hashOf e) (hd b a hab ha')
     split
     · next r h => exact (selectBy_spec hl).1 r h
     · cases h : selectBy id last ks vs with

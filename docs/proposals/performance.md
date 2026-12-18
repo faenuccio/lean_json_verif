@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6 and L2; their
+Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, L2 and N3; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -1303,6 +1303,50 @@ An independent run on other generated files (4 rounds, base a2ef04c, whose libra
 lines of 100 bytes (also with text that is not ASCII, CR LF, or no final 0x0A), 0.91 to 0.94 for 1 KB, and 0.88 to 0.89 for 1 MB.
 Lines of 1 to 16 bytes lose 1 to 2 % in blocks, in every round; there the time goes to the work for each line (about 120 ns in
 blocks), not to the search. The memory does not change. `foldLines` by default stays at 37 to 41 MB/s.
+
+### N3. Distinct names with a table of hash values
+
+The tree of an object of 200,000 names took 79 ms, and the navigation trial (#75) found 81 % of that in the check that no name is repeated:
+above 16 names a search tree of hash values, about 300 ns a name. Now a table of the hash values comes first (`Names.hashesDistinct`):
+open addressing with linear probing (Knuth, The Art of Computer Programming, vol. 3, §6.4, algorithm L) in an `Array Nat` of two to four
+times as many slots as names. If the table finds a repeated hash value, or no empty slot within 64, it says nothing and the search trees
+run as before. So no choice of names, also not those of hash flooding ([CREDITS.md](../../CREDITS.md)), makes the check quadratic: at most
+64 slots for each name, then the old `n log n`. `distinctKeys` and the compiled `selectMembers` (`keepFirst`, `keepLast`) try the table
+first; `hashesDistinct_spec` says that a `true` of the table means distinct names, so `distinctKeys_iff` and `selectMembers_fast` still
+hold. 132 new lines in `Names.lean`, the proof included.
+
+At most 16 probes, as first tried, was not enough: in a table at a load of 0.3 to 0.5 the longest run grows with the number of names, and
+names as plain as `k000000` to `k049999` already needed 21 slots, so the table gave up on objects of 50,000 names and more (and `lake test`
+found `Names.ofKeys?` not linear from 40,000 to 160,000 names). With 64 the longest run in these tests was 22, for 800,000 names.
+
+`Json.parseBytes`, ms, the median of two runs of each build in turn, a2ef04c against this change; the rules for repeated names
+`keepLast` (the default), `keepFirst` and `reject`:
+
+| | keepLast | keepFirst | reject |
+|---|--:|--:|--:|
+| one object of 10,000 names | 2.33 → 0.73 | 2.32 → 0.73 | 5.20 → 3.58 |
+| 50,000 names | 14.8 → 3.8 | 14.8 → 3.8 | 31.9 → 20.7 |
+| 200,000 names | 78.7 → 16.6 | 78.6 → 16.6 | 159 → 97 |
+| 800,000 names | 434 → 79 | 432 → 79 | 824 → 447 |
+| `object_flat` | 36.5 → 9.9 | 36.6 → 9.9 | 89.1 → 62.4 |
+| 20,000 names of 1 to 500 bytes | 6.67 → 2.94 | 6.68 → 2.95 | 15.7 → 11.9 |
+| objects of 17 / 32 / 100 / 1000 names, 10 MB | 101 / 101 / 114 / 151 → 66 / 59 / 56 / 61 | the same | 190 / 199 / 241 / 360 → 157 / 160 / 185 / 271 |
+| objects of 1 to 16 names, 10 MB | 0.98 to 1.01 of before | 0.98 to 1.01 | 0.99 to 1.01 |
+| twitter / github_events / gsoc-2018 | 0.93 / 0.93 / 0.97 of before | the same | 0.94 / 0.96 / 0.98 |
+| other files of the suite (citm_catalog, canada, records, size_10MB, small_containers, texts_short) | 0.98 to 1.03 | 0.99 to 1.02 | 0.99 to 1.01 |
+| *attacks:* 200,000 names in runs of 63 that start every 64 slots (each search up to 63 slots) | 80.5 → 24.2 | 80.6 → 24.2 | 175 → 118 |
+| 200,000 names, then 65 in one slot (the table runs through, then the trees) | 78.8 → 82.6 | 79.1 → 82.5 | 176 → 180 |
+| 200,000 names, then 17 with one hash value | 149 → 153 | 149 → 153 | 228 → 231 |
+| 50,000 names with one hash value | 34.7 → 35.0 | 34.7 → 34.8 | 69.8 → 69.6 |
+| *repeated names:* 100,000 names, each twice | 55.0 → 57.1 | 54.7 → 56.5 | 39.8 → 39.8 |
+| 200,000 names, then the first again | 80.2 → 84.2 | 80.2 → 84.1 | 82.3 → 81.9 |
+| one name, 80,000 times / 1000 names, each many times | 3.92 / 10.8 → 4.06 / 11.2 | 3.86 / 10.7 → 4.06 / 11.0 | 2.20 / 2.48 → 2.15 / 2.40 |
+
+**Worse**: up to 5 % where the table runs and then hands over: names repeated, or chosen to fill one slot. There the table is filled
+up to the repetition (or only made, 32 bytes for each name, when the second name repeats the first), and then the trees run as before.
+canada (1.03), citm_catalog and records moved with the place of the code: `bench.py placement` gives 0.93 to 1.07 for canada, 0.94 to 1.04
+for citm_catalog, 0.99 to 1.03 for records and size_10MB, all "placement". The peak memory is the same or lower, as the search trees are
+not built: 800,000 names 207 → 192 MB, 200,000 names 123 → 116 MB; twitter 72 → 75 MB in one process each.
 
 ## The ideas
 

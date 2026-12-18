@@ -477,7 +477,9 @@ The `HashMap` is quadratic on the colliding names. The weakness is known for thi
 functions ([Aumasson, Bernstein and
 Boßlet](https://www.aumasson.jp/siphash/siphashdos_appsec12_slides.pdf)). So: *all pairs up to 16
 names; above, a search tree of the hash values, and if two of these are equal, one of the names.*
-The cost is at most `n log n` comparisons for every input.
+The cost is at most `n log n` comparisons for every input. Since step N3 of performance.md a table of
+the hash values with linear probing comes first; a search in it looks at no more than 64 slots, and at
+a repeated hash value or a full run it hands over to the search trees, so the bound stays.
 
 **Parsing and getting a value out are two steps.** `Doc.parse` checks the text and, by default,
 accepts every JSON text, also one with a lone surrogate. The error comes in the second step, and
