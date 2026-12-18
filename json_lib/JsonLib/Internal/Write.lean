@@ -650,7 +650,8 @@ def pushInt64Fast (out : String) (n : Int64) : String := pushInteger (if n < 0 t
 
 /-- Append `±c · 10^(-f)`. -/
 def pushDecimal (out : String) (neg : Bool) (c f : UInt64) : String := pushNumber out (.make neg c.toNat (-(f.toNat : Int)))
-/-- `pushDecimal` in the compiled program. -/
+/-- `pushDecimal` in the compiled program. The call of `pushNumber` is for `c` with a zero at the end or above 2^63, which
+`shortestWord` does not give. -/
 def pushDecimalFast (out : String) (neg : Bool) (c f : UInt64) : String :=
   if f = 0 then pushInteger (if neg && c ≠ 0 then out.push '-' else out) c
   else if c % 10 = 0 || 0x7FFFFFFFFFFFFFFF < c then pushNumber out (.make neg c.toNat (-(f.toNat : Int)))

@@ -5,7 +5,7 @@
 the nearest to the exact value. For `n` digits only the two neighbours of the exact value need to be tried, the one
 below and the one above; and what `n` digits achieve, `n + 1` do, so the least `n` is found by bisection.
 
-For floats from 2^(-37) to 2^53, most that occur, the search is not needed: `shortestWord` computes the interval of the numbers that
+For floats from 2^(-37) to 2^52, most that occur, the search is not needed: `shortestWord` computes the interval of the numbers that
 `toFloat` turns into the float, exactly and with one product of words.
 -/
 module
@@ -71,7 +71,7 @@ def Internal.stripZeros (c f : UInt64) : UInt64 :=
   packDecimal (if t then c / 10 else c) (if t then f - 1 else f)
 
 /-- The shortest number `c · 10^(-f)` for the absolute value of the float with the bits `b`, packed; 0 if the float is not one from
-2^(-37) to 2^53, and for 2^(-24).
+2^(-37) up to 2^52, 2^52 excluded, and for 2^(-24).
 
 The float is `m · 2^(-w)`, and `j` is the least number with `2^w ≤ 10^j`, so that `10^(-j)` is at most the distance `2^(-w)` of two
 neighbouring floats, and `10^(1-j)` is more. In units of `10^(-j) · 2^(-s)`, with `s = w - j + 1`, everything is an integer: the

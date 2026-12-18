@@ -13,7 +13,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   The end of a string is found up to 5 times as fast (S3), so texts with long strings are read 1.1 to 1.9 times as fast.
   Sixteen bytes are compared at once (S4): the index of ordinary texts takes 0.57 to 0.75 of the time, trees 0.86 to 0.92.
   Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.85 of the time.
-  Floats from 2^(-37) to 2^53 are written 3 to 8 times as fast (F2).
+  Floats from 2^(-37) to 2^52 are written 3 to 8 times as fast (F2).
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -48,7 +48,7 @@ This table has only what is still slow or large.
 | What | Now | Baseline | Cause |
 |---|---|---|---|
 | write typed, floats (`canada`) | 445 MB/s, serde_json 1422 | | the digits, one character at a time; see [F2](#f2-floats-written-with-one-product-of-words) |
-| write typed, floats below 2^(-37) or from 2^53 on | 0.5 to 2 µs each | | a search for the shortest digits ([F2](#f2-floats-written-with-one-product-of-words)) |
+| write typed, floats below 2^(-37) or from 2^52 on | 0.5 to 2 µs each | | a search for the shortest digits ([F2](#f2-floats-written-with-one-product-of-words)) |
 | read typed, records | 173 MB/s | | allocation; the index |
 | read typed, floats with exponents beyond ±250 | 0.4 to 1.0 µs each | | large integers; see [P1](#p1-floats-with-one-product-of-words-45) |
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
@@ -679,7 +679,7 @@ Tried and left out: a sorted copy of each object, without positions (`sortedObje
 ### F2. Floats written with one product of words
 
 The shortest digits of a float were found by a search: about four lengths are tried, and five to seven numbers read back, 100 of the 150 ns
-for a number. Now `shortestWord` computes the interval of the numbers that are read as the float. From 2^(-37) to 2^53 a power of five
+for a number. Now `shortestWord` computes the interval of the numbers that are read as the float. From 2^(-37) to 2^52 a power of five
 below 2^64 makes everything an integer, so one product of two words is exact. At most one multiple of ten units is in the interval; if one is, it
 is the shortest, and if not, the nearest unit is. That the multiple of ten is tried first is also how
 [zmij](https://github.com/vitaut/zmij) proceeds; no text or code comes from there. Every other float is left to the search.
@@ -700,7 +700,8 @@ ns for each number in an array, medians of several runs of two builds, ef038ac a
 | exponents / random bits | 1501 / 2047 | 1481 / 2011 | 1.0 |
 | above 2^53 | 475 | 480 | 0.99 |
 
-Worse: floats above 2^53 are written 1 % slower, as canonical text 1.5 %, as the test comes before the search. The peak of memory is the same.
+Worse, as the test comes before the search: floats from 2^52 to 2^53 (the integers from 4.5 · 10^15 to 9 · 10^15) are written 5 %
+slower (177 instead of 169 ns), floats below 2^(-37) 1.7 to 2.3 %, those above 2^53 1 %, and as canonical text 1.5 %. The peak of memory is the same.
 The definition of `ofFloat?` has changed, and its theorems are the same. An equality for the compiler (`csimp`) would need the whole
 proof about floats, over 2,000 lines and the specification, inside the library. The proof is about 790 lines, more than the 350 to 520 estimated,
 and has no bounds for errors, as nothing is rounded.

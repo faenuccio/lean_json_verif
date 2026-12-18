@@ -1944,7 +1944,8 @@ theorem searchFloat?_best {s : Sign} {m : Nat} {e : Int} {h : 0 < m} (hx : unpac
       exact this y' hy' hd
   · exact absurd (h2 17 (by decide) (by decide)) (ofDigits?_17 hc hv hl)
 
-/-- The result is a nearest one of the shortest numbers, by either way. -/
+/-- The result is a nearest one of the shortest numbers, by either way. Of two that are equally near, `Best` does not say which:
+that it is the one with the even last digit is tested against the search, not proved. -/
 theorem ofFloat?_best {s : Sign} {m : Nat} {e : Int} {h : 0 < m} (hx : unpackFloat x = .finite s m e h) :
     ∃ y n, ofFloat? x = some y ∧ n < 17 ∧ Best x (decide (s = .negative)) (m * 2 ^ e) (n + 1) y ∧
       ∀ y' : JsonNumber, y'.toFloat = x → ¬ y'.coeff < 10 ^ n := by
