@@ -11,9 +11,10 @@ ordinary way, which finds the error. It needs no stack of its own: the open arra
 
 The names of an object are compared with those of an earlier object, in a table of 64 entries chosen by the first name, which is made
 when the first object opens in a text of 512 bytes or more. Single names are kept in a second table, of 256 entries, made when the
-first object opens in a text of 4096 bytes or more, and in a smaller text at the ninth name that the first table did not expect
-(`stringsAt`): making it costs about as much as reading a text of a few values. As long as the names agree with the expected ones,
-no array of names is made, and the object shares the names of the earlier one.
+first object opens in a text of 4096 bytes or more. In a text of 512 to 4095 bytes it is made at the first name that the first table
+did not expect, with 64, 128 or 256 entries as the text is shorter than 1 KB, 2 KB or 4 KB (`stringsAt`): a table of 256 costs about as
+much as reading a text of a few values. As long as the names agree with the expected ones, no array of names is made, and the object
+shares the names of the earlier one.
 Where they do not, the names are compared at the end with those of the last object with as many names modulo 16, as `buildFrom` does.
 The values of an object get as much room as the earlier object has names, and those of an array as much as the last array that ended
 had elements, but at most `cap`. `cap` is 16 after an array or object ends, and halves inside each one that opens: an array reserves at
@@ -82,15 +83,18 @@ theorem stringValueOf_eq (a : ByteArray) (replace : Bool) (j : USize) (v : Nat) 
     stringValueOf a replace j v hv = stringValue a replace j v := by
   rw [stringValueOf, stringValue, scanned?_eq]
 
-/-- The table of the names read lately, made when the first object opens in a text of at least 4096 bytes; see also
-`stringsAt`. -/
+/-- The table of the names read lately, made with 256 entries when the first object opens in a text of at least 4096 bytes; see
+also `stringsAt`. -/
 @[inline] def stringsFor (a : @& ByteArray) (shared : Array Names) (strings : Array String) : Array String :=
   if shared.size = 0 ∧ 4096 ≤ a.size then Array.replicate 256 "" else strings
 
 /-- The table of the names read lately, when a name comes that the names of earlier objects did not give. In a text of at least
-512 bytes and less than 4096 it is made at the ninth such name; until then it counts them: it has one entry for each. -/
+512 bytes and less than 4096 it is made then, with 64 entries below 1024 bytes, 128 below 2048 and 256 above, so that its cost grows
+with the text. Each entry holds a name read lately, at its `Cache.slot` cut to the size of the table (`s &&& (strings.size - 1)`). -/
 @[inline] def stringsAt (a : @& ByteArray) (strings : Array String) : Array String :=
-  if strings.size < 8 ∧ 512 ≤ a.size then strings.push "" else if strings.size = 8 then Array.replicate 256 "" else strings
+  if strings.size = 0 ∧ 512 ≤ a.size then
+    Array.replicate (if a.size < 1024 then 64 else if a.size < 2048 then 128 else 256) ""
+  else strings
 
 /-- The table of the names of earlier objects, made when the first object opens in a text of at least 512 bytes: 64 entries
 chosen by the first name, and 16 by the number of names. -/
@@ -101,7 +105,7 @@ chosen by the first name, and 16 by the number of names. -/
 1 an array, 2 an object); `ks` and `vs` are what it contains so far. For an object `g` are the names expected, `agree` says whether
 they have agreed so far, and `slot` is their place in `shared`. `fr` are the arrays and objects around it. At the top `vs` holds the
 value once it is read. `rule` is that of `mkObj`, `room` the size of the last array that ended, `cap` the most room to reserve,
-`strings` the names read lately, each at its `Cache.slot`. -/
+`strings` the names read lately, each at its `Cache.slot` cut to the size of the table. -/
 def direct (a : @& ByteArray) (rule : UInt8) (replace : Bool) (m : Mode) (i : USize) (kind : UInt8) (ks : Array String)
     (vs : Array Json) (g : Names) (agree : Bool) (slot : Nat) (fr : Open) (room cap : Nat) (strings : Array String)
     (shared : Array Names) : Option Json :=
@@ -169,13 +173,13 @@ def direct (a : @& ByteArray) (rule : UInt8) (replace : Bool) (m : Mode) (i : US
               else
                 let ks := namesOf agree g ks n
                 let strings := stringsAt a strings
-                let old := strings.getD s ""
+                let old := strings.getD (s &&& (strings.size - 1)) ""
                 if stringIs a replace (j + 1) v old then
                   direct a rule replace .value (c + 1) kind (ks.push old) vs g false slot fr room cap strings shared
                 else match scanned? a replace (j + 1) v rfl with
                   | some name =>
-                    direct a rule replace .value (c + 1) kind (ks.push name) vs g false slot fr room cap (strings.setIfInBounds s name)
-                      shared
+                    direct a rule replace .value (c + 1) kind (ks.push name) vs g false slot fr room cap
+                      (strings.setIfInBounds (s &&& (strings.size - 1)) name) shared
                   | none => none
             else none
           else none
