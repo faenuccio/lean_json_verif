@@ -1,0 +1,28 @@
+# The documentation site; `bash build.sh` builds it. A package of its own, so that `JsonLib` keeps no dependencies: Verso
+# renders the page of the guarantees, doc-gen4 the API reference. Both at the tag of the toolchain; when the toolchain
+# changes, these tags change with it.
+name = "JsonLibDocs"
+defaultTargets = ["ChallengeLib"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "JsonLibVerif"
+path = "../../json_lib_verif"
+
+[[require]]
+scope = "leanprover"
+name = "doc-gen4"
+rev = "v4.37.0"
+
+[[require]]
+scope = "leanprover"
+name = "verso"
+rev = "v4.37.0"
+
+# The statements of the guarantees, `json_lib_verif/ChallengeLib.lean`, as a library of this package, so that Verso can
+# render them. The package `JsonLibVerif` does not build this file; here it is built, and its `sorry` warns.
+[[lean_lib]]
+name = "ChallengeLib"
+srcDir = "../../json_lib_verif"

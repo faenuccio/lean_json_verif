@@ -1,0 +1,4 @@
+/* The site has one page, so the list of modules on the left is left out, and the statements get its room. */
+.sidebar, .hamburger { display: none; }
+/* Long statements scroll inside their box instead of being cut, and a smaller font lets most fit. */
+code.hl.lean.block { overflow-x: auto; font-size: 0.85rem; }

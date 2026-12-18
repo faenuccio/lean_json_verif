@@ -19,7 +19,7 @@ toolchain `leanprover/lean4:v4.37.0`.
 That the definitions of the specification, in [`json_spec/JsonSpec/Spec/`](json_spec/JsonSpec/Spec), say what the RFC
 says. The grammar and what it means are in one file, [`Rfc8259.lean`](json_spec/JsonSpec/Spec/Rfc8259.lean); what a
 parser and a generator are (§9, §10) is in [`Conformance.lean`](json_spec/JsonSpec/Spec/Conformance.lean). For the
-library there are in addition the definitions in which its theorems are stated, listed at the head of
+library there are in addition the definitions in which its theorems are stated, listed in the last section of
 [`ChallengeLib.lean`](json_lib_verif/ChallengeLib.lean). The proofs need not be read: Lean's kernel checks them, and
 it is trusted, with its three standard axioms. For what a compiled program rests on, see
 [`json_lib/README.md`](json_lib/README.md#what-has-to-be-trusted).
@@ -146,6 +146,18 @@ print a number that is not JSON and that the parser rejects, for instance on the
 [`docs/findings/compress-zero-numbers.md`](docs/findings/compress-zero-numbers.md). Lean core has fixed it since.
 
 ## Documentation
+
+The documentation site, [faenuccio.github.io/lean_json_verif](https://faenuccio.github.io/lean_json_verif/), has the guarantees
+on one page, each in one sentence with its statement in Lean, and the API (application programming interface) reference of
+`JsonLib`, `JsonSpec` and `JsonLibVerif`. CI builds it for every pull request, as the artifact `site` of the job
+Documentation, and publishes it from `master`. To build it locally (the first time takes about 6 minutes with 8 threads):
+
+```
+bash docs/site/build.sh
+```
+
+and open `docs/site/.lake/build/site/index.html` through a web server, for instance
+`python3 -m http.server -d docs/site/.lake/build/site`, as the pages load their data with `fetch`.
 
 Explanations of the design, findings about `Lean.Data.Json`, and proposals are in [`docs/`](docs/README.md). What is open is
 in [`TODO.md`](TODO.md).

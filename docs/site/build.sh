@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Build the documentation site into docs/site/.lake/build/site, and print that path.
+#
+# Usage, from anywhere: bash docs/site/build.sh
+#
+#   index.html     the landing page (docs/site/index.html)
+#   guarantees/    json_lib_verif/ChallengeLib.lean, rendered by Verso (literate.toml)
+#   api/           the API reference of JsonLib, JsonSpec and JsonLibVerif, made by doc-gen4
+#
+# The first build takes long: it compiles Verso and doc-gen4, and doc-gen4 reads Lean's own modules. After that only
+# what changed is built again.
+set -euo pipefail
+cd "$(dirname "$0")"
+build=.lake/build
+site=$build/site
+
+# The data of each module for doc-gen4, and the page of the guarantees. For JsonSpec only its root module and what it
+# imports: the corpus theorems (`JsonSpec.Tests`) are left out.
+lake build :literateHtml +JsonLib:docInfo +JsonLib.Interop:docInfo +JsonSpec:docInfo +JsonLibVerif:docInfo
+
+# The pages of these modules and of all that they import, in one run, so that the navigation and the search cover all.
+# This is what `lake build JsonLib:docs` does for one library. Lean's own modules have to be named, as there.
+lake exe doc-gen4 fromDb --build "$build" --manifest "$build/doc-manifest.json" "$build/api-docs.db" \
+  JsonLib JsonLib.Interop JsonSpec JsonLibVerif Init Std Lake Lean
+
+rm -rf "$site"
+mkdir -p "$site"
+cp index.html "$site/"
+cp -r "$build/literate-html" "$site/guarantees"
+# Verso copies the file of `extra_css` only when the page is made again, not when the file changes.
+cp guarantees.css "$site/guarantees/"
+cp -r "$build/doc" "$site/api"
+python3 scripts/strip_sorry.py ../../json_lib_verif/comparator.json "$site"/guarantees/index.html \
+  "$site"/guarantees/ChallengeLib/index.html
+# GitHub Pages would otherwise pass the files through Jekyll, which leaves out those whose names begin with `-` or `_`.
+touch "$site/.nojekyll"
+echo "$PWD/$site"

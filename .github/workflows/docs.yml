@@ -1,0 +1,114 @@
+name: Documentation
+
+# The documentation site (docs/site/): the guarantees, rendered by Verso, and the API reference, made by doc-gen4. It is
+# built for every pull request, where it can be downloaded as the artifact `site`, and for every push to master, where it
+# is published on GitHub Pages, at https://faenuccio.github.io/lean_json_verif/, once Pages is enabled for the repository
+# (Settings, Pages, Source: GitHub Actions). Until then the build job says so in a notice and leaves the site as an
+# artifact; nothing fails, and nothing has to change here when Pages is enabled.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops the run for the previous one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # To ask whether Pages is enabled.
+      pages: read
+    outputs:
+      publish: ${{ steps.pages.outputs.publish }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      # Only installs Lean, as in the job challenge of lean_action_ci.yml.
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: docs/site
+          auto-config: "false"
+          use-github-cache: "false"
+      # What takes long and seldom changes: Verso and doc-gen4 with their dependencies, and doc-gen4's data on Lean's own
+      # modules (Init, Std, Lake, Lean), all in docs/site/.lake. They change only with the toolchain and the manifest,
+      # which form the first part of the key. The second part is the sources of this repository that the site is made
+      # of. If only they changed, the newest cache with the same first part is restored, and Lake rebuilds what they
+      # touch. The other jobs take nothing from a cache, for the reason given in lean_action_ci.yml; here no tool
+      # checks every compiled file that it finds, so the compiled files of a deleted module do no harm.
+      # About 2.7 GB before compression; the site itself, which build.sh makes again each time, is left out.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            docs/site/.lake
+            !docs/site/.lake/build/site
+            json_lib/.lake
+            json_spec/.lake
+            json_lib_verif/.lake
+          key: >-
+            docs-${{ runner.os }}-${{ hashFiles('docs/site/lean-toolchain', 'docs/site/lake-manifest.json') }}-${{
+            hashFiles('json_lib/**/*.lean', 'json_lib/lakefile.toml', 'json_spec/JsonSpec/**/*.lean', 'json_spec/*.lean',
+            'json_spec/lakefile.toml', 'json_lib_verif/**/*.lean', 'json_lib_verif/lakefile.toml', 'docs/site/**', '!docs/site/.lake/**') }}
+          restore-keys: |
+            docs-${{ runner.os }}-${{ hashFiles('docs/site/lean-toolchain', 'docs/site/lake-manifest.json') }}-
+      - name: Build the site
+        run: bash docs/site/build.sh
+      # GitHub answers 404 while Pages is not enabled. If Pages publishes from a branch instead, the build type is
+      # `legacy`, and deploy-pages would fail. configure-pages could enable Pages, but only with a token that has more
+      # rights than this workflow's.
+      - name: Is GitHub Pages enabled?
+        id: pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if build_type=$(gh api "repos/${{ github.repository }}/pages" --jq .build_type); then
+            echo "Pages is enabled, built by: $build_type"
+          else
+            build_type=none
+          fi
+          if [ "$build_type" = workflow ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Site not published::GitHub Pages is not enabled for this repository with the source GitHub Actions (found: $build_type). To publish the site, choose Settings, Pages, Source: GitHub Actions. Until then the site is kept as the artifact 'site' of this run."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.pages.outputs.publish == 'true'
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - if: steps.pages.outputs.publish == 'true'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: docs/site/.lake/build/site
+      - if: steps.pages.outputs.publish != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: docs/site/.lake/build/site
+          retention-days: 14
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # One deployment at a time; one that has started is not cancelled.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

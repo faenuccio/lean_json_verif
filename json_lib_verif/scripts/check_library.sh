@@ -51,5 +51,5 @@ sed 's/"name": "JsonLib"/"name": "CheckLibrary"/' "$root/json_lib/lake-manifest.
 cd "$copy"
 lake comparator "$@"
 
-# The definitions that the statements rest on have to be named in the head of the file.
+# The definitions that the statements rest on have to be named in its section "What has to be trusted".
 lake env lean json_lib_verif/scripts/check_trusted.lean

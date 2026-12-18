@@ -1,0 +1,21 @@
+# The page of the guarantees: `json_lib_verif/ChallengeLib.lean`, rendered by Verso. Its module docs are the prose,
+# the docstring of each theorem stands as text before its statement, and every name in a statement shows its type and
+# docstring on hover. `build.sh` then removes the `:= sorry` after each statement and the warning about it.
+landing_page = "ChallengeLib"
+hide_commands = ["import", "open", "public section"]
+docstrings_as_text = true
+show_imports = false
+extra_css = ["guarantees.css"]
+
+[[targets]]
+module = "ChallengeLib"
+
+[modules."ChallengeLib"]
+title = "Guarantees"
+
+[metadata]
+title = "JsonLib: what is proved"
+description = "The theorems about the public interface of JsonLib, proved in Lean against RFC 8259."
+
+[theme]
+prose_max_width = "110ch"
