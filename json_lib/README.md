@@ -274,7 +274,8 @@ not bound the memory for the index. For most texts the finished index takes at m
 is read, more is needed: 16 bytes for each byte of text were measured at a depth of 4 million. Beyond that depth it grows further:
 26 at 20 million (a text of 40 MB, 1.2 GB in all) and 30 at 60 million.
 
-**Numbers.** `1e1000000000` has 12 characters and becomes an integer of about 400 MB, and larger exponents exhaust the memory.
+**Numbers.** `1e1000000000` has 12 characters and becomes an integer of about 400 MB, and larger exponents exhaust the memory or stop the program
+(an exponent beyond 2^64 makes `Nat.pow` panic, which cannot be caught).
 Reading the text is harmless, and so are `JsonNumber`, `Float` and the integers of fixed size: their time grows with the length of
 the text only. For `Int`, `Nat` and `Rat` set a limit on the zeros that are written out: the option `maxZeros`, which counts in
 every conversion from a text or a document, `int?` and `nat?` included; for a tree the second argument of `fromJson?`; for a number

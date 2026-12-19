@@ -257,7 +257,8 @@ def Doc.Node.decodeAt? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (path : 
 /-- Read a datum from a JSON text.
 
 **Untrusted input**: without the option `maxZeros`, a number such as `1e1000000000` in the place of an `Int` or `Nat` becomes an
-integer of about 400 MB; larger exponents exhaust the memory. The theorems do not cover this. -/
+integer of about 400 MB; larger exponents exhaust the memory or stop the program
+(an exponent beyond 2^64 makes `Nat.pow` panic, which cannot be caught). The theorems do not cover this. -/
 def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions := {}) :
     Except ReadError α :=
   match Doc.parseBytes input o with
