@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9 and V2, and T5 was measured; their
+Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9 and V2, and T5 was measured and designed; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -27,8 +27,8 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Ends of JSON lines are found 16 bytes at a time (L2): reading lines in blocks in 0.93 to 0.96 of the time for lines of 100 bytes,
   0.88 to 0.91 from 1 KB; `foldLines` by default is unchanged, since asking for each byte alone takes nearly all its time.
   Strings of a document are checked for UTF-8 once (S8): typed reading in 0.92 to 0.98 of the time, strings that are not ASCII 0.52 to
-  0.64. Typed data read straight from the text (T5) was measured without proof: 0.74 to 0.87 of the time, but its proof is estimated
-  at 3000 to 5000 lines; postponed.
+  0.64. Typed data read straight from the text (T5) was measured without proof: 0.72 to 0.91 of the time on a9734cd; it is done with
+  proofs, in three stages (numbers, strings and containers; derived structures; alternatives and recursive types).
   Values are looked up in a document, without a tree, with a proof that the results agree (V1): to parse and look up a few values takes
   0.24 to 0.46 of the time of a tree on ordinary files. Each lookup is slower than in a tree, so beyond about 50 to 2,000 lookups in
   the same text a tree is faster.
@@ -1583,9 +1583,88 @@ A text with an error near its end is read twice, as the trees of E1 are.
 The ideas of a reader in one pass without an index come from [con-leche](https://github.com/leanprover/con-leche), named in item 2, and from the derived readers of [serde](https://serde.rs), which drive a
 visitor from the text; nothing of their code is taken.
 
-**Decision:** (d) first, as S8. After S8 the quick version still takes about 0.76 of the time on `records` (6.5 against 8.5 ms), so (a) would still gain 8 to 24 %. Decided on 2026-12-18: not now. Its proof is estimated at 3000 to 5000 lines, texts with an error
+**First decision:** (d) first, as S8. After S8 the quick version still takes about 0.76 of the time on `records` (6.5 against 8.5 ms), so (a) would still gain 8 to 24 %. Decided on 2026-12-18: not now. Its proof is estimated at 3000 to 5000 lines, texts with an error
 would be rejected 1.7 to 2.9 times as slowly unless the fallback is improved, and the stage of the interface (D2) may change how typed
 data is read. It is taken up again after that stage, if the gap is still 10 % or more.
+
+*Measured again on a9734cd*, after S8, S9, V2 and the stage of the interface (#93 to #99). The quick version was brought up to date
+without a change of method: `Doc.parseBytes` for the index, and strings without escapes read with `scanned?`, as the library reads
+them since S8 (with `string?`, as before, arrays of strings that are not ASCII took 1.3 to 1.6 times as long as `fromBytes?`). Its
+values are those of `fromBytes?` on all files of the test corpora with each of 11 types, on the benchmark data and on 20,000
+random texts made from it (members shuffled, left out, unknown or repeated, wrong types, text that is not ASCII, escapes, texts cut
+short or with a byte changed): never a different value; it gives up (and the ordinary reader runs) on repeated names, `-0` for a
+`Nat` and the like. Time against `fromBytes?`, in the 7 layouts of [`bench.py placement`](../../bench/README.md#where-the-code-lands)
+(none; 16, 32, 48 bytes in front of the library; 1040, 2096, 3632 bytes in front of `Doc`, `FromJson`, `Fields`, `Deriving` and
+`Internal.Text`), 2 rounds, the lowest to the highest ratio over the layouts. In every row with a ratio below 1 the quick version is
+faster in every layout than the library in every layout:
+
+| | time |
+|---|--:|
+| records, orders, products, events, canada, texts_short | 0.72–0.73, 0.84–0.85, 0.83–0.85, 0.79–0.81, 0.87–0.91, 0.79–0.81 |
+| the same with a new seed (no canada) | 0.72–0.73, 0.84–0.85, 0.84–0.85, 0.79–0.81, 0.79–0.80 |
+| records: members shuffled, unknown, absent, pretty-printed | 0.83–0.85, 0.75–0.76, 0.73–0.74, 0.74–0.76 |
+| orders: members shuffled and unknown; optional fields absent | 0.93, 0.83–0.84 |
+| 100-field records, `Array (Array Float)`, `Array Nat` | 0.84–0.86, 0.78–0.82, 0.52–0.53 |
+| a record (100 B), an order (818 B), 3 records, `[1,2,3]`, one 100-field record | 0.57–0.59, 0.76–0.79, 0.60–0.61, 0.30–0.32, 0.77–0.79 |
+| rejected: syntax error at the end; type error at the end; at the start | 2.82–2.86, 1.63–1.64, 1.00 |
+
+Inputs outside the corpus (seed 5303): records of 1 KB, 10 KB, 200 KB and 20 MB 0.64–0.74; members in reverse order 0.88–0.92,
+events and products with shuffled members 0.91–0.93, the smallest gain; `email` always absent 0.75–0.77, always present 0.72–0.74;
+three unknown members in each object, some nested, 0.79–0.87; names and tags in other scripts 0.72–0.73, all escaped as `\u`
+0.81–0.83; arrays of strings in Japanese, with accents, with escapes, of 7 and of 200 ASCII letters 0.79–0.95; floats with long
+fractions, with exponents, written as integers 0.76–0.81. No input was slower, except the texts with errors above.
+
+**Decision (2026-12-19):** the gap is still 10 % or more on ordinary typed files after the stage of the interface (canada 9 to 13 %), so
+T5 is done, with proofs, in stages; each stage is fully proved and useful on its own. Texts with an error are rejected 1.6 to 2.9
+times as slowly, as with E1: the text reader stops at the error, and the ordinary reader then reads the text again to report it. A
+cheaper fallback would need the text reader to report errors itself, with a second theorem for them (as E1 says of `direct`); not done.
+
+*The design.* `FromJson` gets a third field, `[fromText : Internal.FromText α read]`: a reader from the text, `text`, and a law, `law`,
+that relates it to `read`. The field is instance-implicit, and `Internal.FromText` has one instance, of low priority, whose reader gives
+up at once and whose law is therefore trivial. So every instance written by hand, also as `⟨read, onMissing⟩`, gets this one and
+reads as before; the instances of the library and the derived ones give a reader of their own, one type after another.
+`fromBytes?` is compiled as `fromBytesFast?` (`csimp`): where the options allow it (`directFits`, as for E1), it runs `text` from the
+start of the text, and if that reads one value up to the end of the text, it is the result; otherwise the ordinary reader runs, so
+every error, its kind, path and position stay as they are. A class of its own beside `FromJson` (`[FromText α]` on `fromBytes?`) does
+not fit: `csimp` needs `fromBytesFast?` to have the type of `fromBytes?`, a new instance argument would change the interface, and code
+that is generic in `[FromJson α]` would lose the fast reader without notice. A second method of `FromJson` with a default (option (a)
+above) would break every instance written as `⟨read, onMissing⟩`, since an anonymous constructor needs all explicit fields.
+
+A reader from the text takes the options, the bytes and a position, and gives the value and the position after it, or gives up:
+`Internal.TextResult α`, with `ok (x : α) (stop : USize)` (one object; the position is not boxed) and `fail` (no object). Its law says,
+like `direct_go` of E1, that where it gives `ok x e` from `i`: for every index `t` that the indexer `go` has made up to `i`, there are
+entries `t'` such that `go a .value i t st = go a .after e t' st` for every stack `st` (the text from `i` to `e` is one value, `t'` is
+`t` with its entries, and the arrays and objects around it do not matter), the value at the entry `t.size` takes `t'.size - t.size`
+entries, and in every document of the text read with these options whose index holds these entries, `read` of the node at `t.size`
+gives `.ok x`. Stated so, the laws compose: the reader of `Array α` applies the law of `α` to each element, from one `t` to the next,
+and the steps of `go` for brackets and commas are those of `JsonLib.Internal.DirectProof`. At the top, `go` completes with `t'`, the
+options of `directFits` leave nothing to refuse, and `fromBytes? α a o = .ok x` follows as in `parseBytes_of_directOf`.
+
+*The stages:*
+
+1. *Numbers, strings and containers*: `Nat`, `Int`, `Float` (numbers; the strings `"Infinity"` and the like give up), `String`, `Bool`,
+   `Option`, `Array`, `List` and pairs. Proofs: the definitions, the instance that gives up, the top theorem and the `csimp`
+   (about 250 lines); one step of `go` and the accessor (`str?`, `nat?`, `int?`, `float?`, `bool?`, `isNull`) for each scalar,
+   with the lemmas of words that `nat?_fast` and `int?_fast` use (about 350); `foldElems` and `sizeAt` against the loop of the array
+   reader, by induction over the elements (about 350); `Option` and pairs (about 150). About 1,100 lines. Gain (the quick version on
+   these types alone): `Array Nat` 0.52–0.53, `Array (Array Float)` 0.78–0.82, `Array String` 0.79–0.81, strings not ASCII
+   0.80–0.88. Other types are not slower: the reader of a structure gives up at its first character.
+2. *Derived structures*: the reader goes through the members in the order of the text, compares the name first with the field after
+   the one before, length first, decodes each value at once with the reader of its field into an accumulator, a structure with a field
+   for each field and a mask of those seen, and gives up on a repeated name or a name that `json_strict` refuses. The library gets a
+   generic lemma: where the members have distinct names and the reader of each field obeys its law, the slots that `choose` gives
+   are those of the members read, so `fieldAt` gives the values decoded; absent fields take the default or `onMissing`. The deriving
+   handler generates the reader and the proof that applies this lemma, with `json_names` and inherited fields. About 1,500 lines with
+   the meta code. Gain: records 0.72–0.73, orders 0.84–0.85, products 0.83–0.85, canada 0.87–0.91, 100 fields 0.84–0.86; members out
+   of order 0.83–0.93. A structure with a field whose type has no reader yet gives up there, at its first value.
+3. *Alternatives and recursive types*: the reader of a type with alternatives decides by the string or by the single name, and then
+   reads the arguments with the machinery of stage 2; a recursive type is read by recursion on the position, which grows, and its
+   law is proved by induction on it. About 800 lines. Gain: events 0.79–0.81 (until then they give up at the member `action` of the
+   first event); no benchmark has a recursive type.
+
+`ChallengeLib.lean` does not change: the guarantees about typed reading are about `fromBytes?` and `fromString?`, whose definitions stay;
+the `csimp` theorem proves that the compiled program gives the same. The interface (`json_lib/api/JsonLib.api`) changes only in
+stage 1, by the new field of `FromJson`; everything else is under `JsonLib.Internal`.
 
 ### V1. Values looked up in the document
 
