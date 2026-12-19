@@ -499,6 +499,10 @@ theorem lines_position {ps : List ByteArray} {o : ReadOptions} {k : Nat} {r : Ex
     (h : (k, r) ∈ LineReader.read ps o) :
     (∀ e, r = .error e → e.pos.line = k) ∧ ∀ d, r = .ok d → ∀ n : d.Node, n.position.line = k := LineReader.read_line h
 
+theorem lines_parallel {β : Type} (a : ByteArray) (f : Nat → Except ParseError Doc → β) (o : ReadOptions)
+    (tasks : Nat) : LineReader.readParallel a f o tasks = (LineReader.read [a] o).map fun r => f r.1 r.2 :=
+  LineReader.readParallel_eq a f o tasks
+
 theorem pointer_text (p : Pointer) (s : String) :
     Pointer.parse? (toString p) = some p ∧ (Pointer.parse? s = some p → toString p = s) :=
   ⟨Pointer.parse?_toString p, Pointer.toString_parse?⟩

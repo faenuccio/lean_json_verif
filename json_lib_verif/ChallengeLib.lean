@@ -469,6 +469,11 @@ theorem JsonLib.Guarantee.lines_position {ps : List ByteArray} {o : ReadOptions}
     (h : (k, r) ∈ LineReader.read ps o) :
     (∀ e, r = .error e → e.pos.line = k) ∧ ∀ d, r = .ok d → ∀ n : d.Node, n.position.line = k := sorry
 
+/-- `LineReader.readParallel` gives what `LineReader.read` gives for the whole text, with `f` applied to each pair of a line number
+and a result, in the same order, whatever the number of tasks. -/
+theorem JsonLib.Guarantee.lines_parallel {β : Type} (a : ByteArray) (f : Nat → Except ParseError Doc → β) (o : ReadOptions)
+    (tasks : Nat) : LineReader.readParallel a f o tasks = (LineReader.read [a] o).map fun r => f r.1 r.2 := sorry
+
 /-! ## JSON Pointer (RFC 6901) -/
 
 /-- **A pointer has one text.** What `toString` writes, `Pointer.parse?` reads back as the same pointer; and a pointer that is

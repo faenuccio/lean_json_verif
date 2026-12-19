@@ -303,12 +303,27 @@ and a line without a limit needs about three times its length while it arrives.
 | in a stream that ends by itself, such as a pipe | `Doc.foldLines h f init (blocks := true)` | not measured; the same code |
 | in a stream that stays open, where the other side may wait for an answer | `Doc.foldLines h f init` | 37 / 41 |
 | in pieces that the program has | `LineReader` | 278 / 373 |
+| in memory, as a whole, on several cores | `LineReader.readParallel a f` | 2103 / 3651 with 8 tasks, see below |
 
 `Doc.foldLines h f init` asks for every byte alone, so that each line is given as soon as its end has arrived; Lean has no function
 that returns what has arrived and keeps the bytes as they are. With `blocks := true` a line may come only when 64 KB have arrived.
 The same lines, each already a `ByteArray` in memory, are parsed at 417 / 504 MB/s (i7-12700, one core, documents). All of them keep
 one line in memory, and those with blocks also one block of 64 KB; `LineReader` gives the documents of all lines that end in a piece
 at once. If reading fails, the lines that ended before have been given, and the failure is an error in `IO`.
+
+A text that is in memory as a whole, such as a file read with `IO.FS.readBinFile`, can be read by several cores.
+`LineReader.readParallel a f` cuts it after the ends of lines into pieces for up to 8 tasks (`tasks`), and applies `f` to the number and
+the result of each line in its task; the results come in the order of the lines. It gives exactly what `LineReader.read [a]` gives, with
+`f` applied (the guarantee `lines_parallel`). Each task reads at least 256 KB, so a text below 512 KB is read by one, without a task.
+Let `f` keep only what the program needs, the decoded data for example: what the tasks give is shared by threads, so its reference
+counts are changed by atomic instructions, and to go through all documents afterwards costs as much time again as reading them
+(`Prod.mk` keeps the pairs).
+
+| MB/s, i7-12700, `f` keeps a number | 1 task | 2 | 4 | 8 |
+|---|--:|--:|--:|--:|
+| 1 000 000 lines of 100 bytes | 414 | 727 | 1310 | 2103 |
+| 100 000 lines of 1 KB | 693 | 1218 | 2307 | 3651 |
+| 1 GB of mixed lines, up to 100 KB | 763 | 1435 | 2778 | 5096 |
 
 `Doc.parseStream` waits for the end of the stream; where it stays open, use one line for each text and `Doc.foldLines`.
 
@@ -325,6 +340,12 @@ def sumLines (h : IO.FS.Stream) : IO Nat :=
     | .ok d => match d.decode? (Array Nat) with
       | .ok xs => return sum + xs.sum
       | .error e => throw (.userError (toString e))
+
+/-- The sum of each line, an array of numbers, or `none`; up to 8 tasks parse and decode the lines. -/
+def lineSums (a : ByteArray) : Array (Nat × Option Nat) :=
+  LineReader.readParallel a fun n r => (n, r.toOption.bind fun d => (d.decode? (Array Nat)).toOption.map (·.sum))
+
+#guard lineSums "[1,2]\n\n[3]\n[\"4\"]".toUTF8 = #[(1, some 3), (3, some 3), (4, none)]
 ```
 
 ### Changing over from `Lean.Json`
@@ -489,7 +510,7 @@ and the change shows in the diff of the pull request.
 | Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseBytes`, `Doc.parseStream`, `Doc.root`, `Doc.node?`, `Doc.decode?` |
 | Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `lookup?`, `decodeAt?`, `decode?`, `size`, `isString`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
 | Results | `Doc.Decode`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
-| Streams | `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`), `Doc.foldLines`, `Doc.foldLinesOfFile` |
+| Streams | `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`, `readParallel`), `Doc.foldLines`, `Doc.foldLinesOfFile` |
 | Trees, `Json` | `null`, `bool`, `number`, `str`, `arr`, `obj`; `num`, `num?`, `kind`, `bool?`, `str?`, `nat?`, `int?`, `elems?`; for proofs `casesNum` (what `cases` gives: a case `num n`), `num_or_not`, and the simp lemmas `num_inj`, `num?_num`, `number_eq_num`, `forall_ne_num`, `JsonNumber.forall_ne`, `num_ne_null` and the like; `parse`, `parseBytes`, `mkObj`, `members`, `get?`, `at?`, `find?`, `set`, `erase`, `modify`, `mergePatch`, `write`, `writeBytes`, `writeTo`, `appendTo`, `writeCanonical`, `isNull`; `==`, `hash`, coercions and literals, `json%`; `Names` (`keys`, `distinct`), `Names.ofKeys?` |
 | Numbers, `JsonNumber` | `neg`, `coeff`, `exp`, `reduced`; `make`, `ofInt`, `ofFloat?`, `zero`, `toInt?`, `toNat?`, `toRat`, `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`, `toUInt8?`, `toUInt16?`, `toUInt32?`, `toUInt64?`, `toUSize?`, `toInt8?`, `toInt16?`, `toInt32?`, `toInt64?`, `toISize?`, `toFloat`, `isShortest`; `compare`, `<`, `≤`, coercions from `Nat` and `Int`; `ConvertError` |
 | `JsonLib.Interop` | `Json.toLean`, `Json.toLeanUpTo?`, `Json.ofLean`, the same three for `JsonNumber`, `ToJson.ofLean`, `FromJson.ofLean` |
@@ -690,6 +711,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `splitLines_unique`) gives what `Doc.parseBytes` gives for it alone, in order; only lines of white space are left out (`skipped_iff`).
   Every position, those of decoding errors included, has the number of the line as its line (`read_line`).
   `foldPiece_eq`: the function that `Doc.foldLines` applies to each piece gives on what `LineReader.feed` gives.
+  `readParallel_eq`: with several tasks the results are those of `LineReader.read`, in the same order; the text is cut after 0x0A
+  (`results_cut`, `splitLines_newline`) and each task numbers its lines on from the lines before (`newlines_eq`).
 * The order of members in the tree of a text (`Json.parse_ordered`, `Says.toJson_ordered`): in every object that in which the names
   first occur, whichever of the members with a name is kept.
 * Changing a tree, for every tree: `mkObj` gives the value of the members with the last of repeated names

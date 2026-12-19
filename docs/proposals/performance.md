@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9 and V2, and T5 was measured and designed, with its stages 1 and 2 done; their
+Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2 and L3, and T5 was measured and designed, with its stages 1 and 2 done; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -42,6 +42,9 @@ were written against commit d9cacd1, and their line numbers refer to it.
   `members?` makes no search tree for an object (V2): a walk of a document through `members?` in 0.67 to 0.90 of the time on ordinary
   files; large objects with a repeated name, or whose names collide in the table of N3, 1.04 to 1.27. A cache of names for `foldMembers`
   was tried and left out.
+  JSON Lines in memory are read by several tasks if asked (L3, `LineReader.readParallel`), with the proof that the results are those of
+  `LineReader.read`: with 8 tasks 5.1 to 5.3 times as fast as with one for lines of 100 bytes and 1 KB, and 6.7 times for 1 GB of mixed
+  lines, when the function given to it keeps little of each document. Kept documents cost the program as much again when it goes through them afterwards.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -2049,6 +2052,84 @@ every miss compares 7 bytes, and small texts pay for making the table. It would 
 pay a test, and lose on objects with many similar names. Not done. Decoding names straight from the index for ASCII names, as S2
 did for the check, has nothing left to gain since S8: what remains is making the `String`, and a `String` cannot share the bytes of the
 document without C.
+
+### L3. JSON Lines read by several tasks
+
+`LineReader.readParallel a f o tasks` reads a whole text in memory. It cuts the text into up to `tasks` pieces (8 by default) of about
+the same size, each ending after a byte 0x0A (`Internal.cuts`), and each piece is read by a task (`Internal.readRange`), which applies `f`
+to the number and the result of each line. First a task for each piece counts its bytes 0x0A (`Internal.newlines`, with `lineEnd`, 16
+bytes at a time), so that each piece knows the number of its first line. The results are put together in order. Below 256 KB for each
+task fewer tasks are used, and below 512 KB none.
+
+The proof (`readParallel_eq`, about 200 lines in `JsonLibVerif/Lines.lean`, the guarantee `lines_parallel`): the result is
+`(read [a] o).map fun (n, r) => f n r`. A text cut after 0x0A has the lines of the first part, then those of the second, numbered on by the
+number of bytes 0x0A of the first (`splitLines_newline`, `results_cut`, `length_splitLines`); an empty line gives nothing (`result?_nil`),
+so a piece that ends after 0x0A has the same results as the lines that end in it. The semantics of `Task.spawn` and `Task.get` in Lean is
+pure, so nothing else is needed. A byte order mark is skipped in line 1 only, which is in the first piece; a line end inside a string
+cannot occur, as JSON strings have no raw 0x0A, and a line of whitespace and CR is skipped wherever it lies.
+
+Three things were found while measuring:
+
+* *The pool of tasks.* In Lean v4.37.0 a worker that has finished a task is counted as idle until it takes the next one; so if the program
+  has run one task before, tasks spawned one after the other all go to that one worker, and run one after the other (8 tasks: no
+  gain at all). The tasks have threads of their own (`Task.Priority.dedicated`); that costs a few microseconds for each.
+* *Shared options.* The options are shared by all tasks, so their reference counts, and those of the limits inside, are changed by atomic
+  instructions, from all threads, for every line: with options made at run time, 8 tasks gave 1.9 times instead of 5.6. Each task now
+  reads with a copy of its own (`Internal.copyOptions`).
+* *Results shared by threads.* What a task gives is marked as shared by threads, so its reference counts are changed by atomic
+  instructions afterwards, and freeing it is slower. A program that keeps the documents (`f := Prod.mk`) and goes through them in one
+  thread spends as long on that as on reading: the whole is no faster than one task. So `f` runs inside the tasks, and the guide says to keep
+  only what is needed there.
+
+Time, i7-12700 (8 performance cores, 4 efficient ones), the best of 5 to 7 rounds, in MB/s of text; `f` keeps a number, which is
+summed afterwards; "read" is `LineReader.read [a]` and then `Array.map`:
+
+| | read | 1 task | 2 | 4 | 8 | 12 |
+|---|--:|--:|--:|--:|--:|--:|
+| documents_100k (10 MB, 100 bytes each) | 387 | 414 | 575 | 1045 | 1713 | |
+| documents_1M (100 MB) | 384 | 414 | 727 | 1310 | 2103 | |
+| lines_1KB (4 MB) | 673 | 705 | 1092 | 1596 | 2408 | |
+| lines_1KB 25 times (105 MB) | 613 | 693 | 1218 | 2307 | 3651 | |
+| 1 GB of mixed lines (100 bytes to 100 KB, blank lines, CRLF, errors) | 571 | 763 | 1435 | 2778 | 5096 | 5418 |
+| 4 lines of 64 MB (4 pieces at most) | 785 | 792 | 1392 | 2359 | 2255 | |
+
+With the documents kept (`Prod.mk`), and then gone through in the program (in brackets: reading alone):
+
+| | read | 1 task | 2 | 4 | 8 |
+|---|--:|--:|--:|--:|--:|
+| documents_1M | 355 (451) | 347 | 292 (521) | 354 (761) | 389 (939) |
+| lines_1KB | 667 | 663 | 767 | 998 | 1165 |
+| lines_1KB 25 times | 603 (684) | 600 | 716 (916) | 996 (1463) | 1201 (1951) |
+| 1 GB of mixed lines | 546 (576) | 599 | 867 (975) | 1351 (1631) | 1881 (2473) |
+
+Two tasks lose here, for lines of 100 bytes 0.77 to 0.82 of the speed of `read`: the reading takes 0.87 of the time, but going
+through the documents 2.5 times as long. Small texts, with 8 tasks asked for and `f` keeping a number (MB/s; below 512 KB one task):
+
+| | read | 1 task | 8 asked for |
+|---|--:|--:|--:|
+| 256 KB of lines of 100 bytes / 1 KB | 406 / 671 | 410 / 696 | 410 / 710 |
+| 512 KB (2 tasks) | 400 / 683 | 411 / 710 | 487 / 843 |
+| 1 MB (4 tasks) | 399 / 687 | 411 / 707 | 868 / 1389 |
+| 2 MB (8 tasks) | 401 / 685 | 413 / 702 | 1404 / 2259 |
+
+With 64 KB for each task instead of 256 KB, 128 KB of lines of 1 KB in two tasks took 1.13 times as long as one (626 against
+705 MB/s); from 256 KB on two tasks gained.
+
+Peak memory of the process (the text included):
+
+| | read | 1 task | 8 tasks | 8 tasks, `Prod.mk` |
+|---|--:|--:|--:|--:|
+| documents_1M (104 MB) | 677 MB | 191 MB | 233 MB | 660 MB |
+| 1 GB of mixed lines | 3.83 GB | 1.08 GB | 1.16 GB | 3.82 GB |
+| 4 lines of 64 MB | 860 MB | 519 MB | 870 MB | 1.10 GB |
+
+`f` is applied as each line is read, so the documents are not all kept, as with `read`. Lines that are read at the same time each need
+their memory at once, hence more for 4 long lines.
+
+Varied against over-fitting: lines of 100 bytes, 1 KB and up to 64 MB, mixed lines, 128 KB to 1 GB of text, 1 to 32 tasks, the process
+on all cores or on the performance cores only. The results were compared with `LineReader.read` for 1, 2, 3, 8, 13 and 16 tasks on all
+files. Not done: reading a file in blocks with several tasks (`Doc.foldLinesOfFile` reads 64 KB at a time); the whole text must be in
+memory.
 
 ## The ideas
 
