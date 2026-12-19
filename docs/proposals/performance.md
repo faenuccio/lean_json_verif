@@ -1771,7 +1771,7 @@ harness of the review (derived structures of every kind, mutated, with 7 sets of
 author with more seeds: 896,322 comparisons, no difference. Tests check that the reader from the text reads, rather than gives up, for defaults, `json_names`, `json_strict`,
 inherited fields, a generic structure and 20 fields in parts.
 
-*Stage 3, types with alternatives, done.* `JsonLib.Internal.FromVariants` (236 lines) and about 110 lines of meta code; recursive
+*Stage 3, types with alternatives, done.* `JsonLib.Internal.FromVariants` (236 lines) and about 125 lines of meta code; recursive
 types are left for a step of their own. A derived inductive type that is not a structure and not recursive has a reader from the
 text (`variantText`): a string is looked up, without escapes, among the names of the constructors without arguments; an object
 with one member among those of the constructors with arguments, by `nextMember` as in stage 2, and its value is read by the reader of
@@ -1789,8 +1789,9 @@ layouts, 2 rounds:
 | events as in the benchmark (a tenth of the objects with members out of order, the first early); orders; products | 1.00 |
 | records; canada | 0.58–0.62; 0.75–0.80 |
 
-**Worse:** the events in order with an unknown constructor in the last event, 1.58–1.60: the reader gives up at the end, and the
-index reads the whole text, as for structures. `Growth.c` keeps its size (28 MB), since its type with alternatives is recursive.
+**Worse:** the events in order with an unknown constructor in the last event, 1.58–1.60; 2 MB of constructor strings with an unknown
+one at the end, 1.77–1.79 (a review's figure): the reader gives up at the end, and the index reads the whole text, as for structures.
+A constructor name is found by a linear search, so with 40 or more constructors a single string near the end gains little (0.90–1.02). `Growth.c` keeps its size (28 MB), since its type with alternatives is recursive.
 
 `ChallengeLib.lean` does not change: the guarantees about typed reading are about `fromBytes?` and `fromString?`, whose definitions stay;
 the `csimp` theorem proves that the compiled program gives the same. The interface (`json_lib/api/JsonLib.api`) changes only in
