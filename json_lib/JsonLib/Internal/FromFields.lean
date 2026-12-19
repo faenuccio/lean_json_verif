@@ -5,17 +5,23 @@
 
 The reader from the text of a derived structure goes through the members in the order of the fields. It knows the next member: where
 its value begins, and the place of its name in `names`, or that the object ends. If that is the field, the value is read with the
-reader from the text of the field, and the member after it is found. Otherwise the field is absent and takes its default, or the
-reader gives up; an absent field costs a comparison. The next member is found by `nextMember`, which skips the members with names,
-without escapes, that are not of any field, values of every kind included (`skipFrom`), unless the type is `json_strict`, and looks
-for the place of the name from the field on. After a value, if the member has the name of the next field, or the object ends, the
-reader does not search. A member that is out of order or repeated, or has an escape in its name, makes the reader give up, and the
-text is read by way of the index, which also gives every error.
+reader from the text of the field, and the member after it is found. If the object ends, the field is absent and takes its default,
+or the reader gives up. If the member is of a later field and the field has a default, the field is absent if the rest of the object
+has the members in the order of the fields and none of a field taken as absent: this is checked once, at the first such field, by
+going through the rest of the object (`JsonLib.Internal.FromMembers`), and then known (`ordered`). Otherwise, and for a field without
+a default, the reader reads the rest of the object at the positions that this found, keeping the values already read. So each value
+is read once, and skipped at most once before. The next member is found by `nextMember`, which skips the members with names, without
+escapes, that are not of any field, values of every kind included (`skipFrom`), unless the type is `json_strict`, and looks for the
+place of the name. After a value, if the member has the name of the next field, or the object ends, the reader does not search. A
+member that is repeated, or of a field already read, or has an escape in its name, makes the reader give up, and the text is read by
+way of the index, which also gives every error.
 
 The law is composed field by field (`fieldLaw`, `closeLaw`), as the derived reader is: `RestLaw` says what the rest of the reader from
 a field on does at the next member (`Next`). Where the reader reads the object, the members read are those of the object, unknown
-ones (`none`) and those with names of increasing places in `names` (`ReadMembers`), so that `Doc.Node.entries` gives for each field
-the entry of its value, or 0 if it is absent (`objectLaw`). The deriving handler generates the reader and the proof from these parts.
+ones (`none`) and those with distinct names of fields from the current one on, in any order (`ReadMembers`), so that
+`Doc.Node.entries` gives for each field the entry of its value, or 0 if it is absent (`objectLaw`). A field taken as absent obeys the
+law whether the check was made or not (`deferLaw`): a later member of it would make the reader give up. The deriving handler
+generates the reader and the proof from these parts.
 -/
 module
 
@@ -167,6 +173,15 @@ def fieldOf (a : @& ByteArray) (p : USize) (l : Nat) (names : @& Array String) (
   else m
 termination_by m - k
 
+/-- The place of the name of `l` bytes at `p`, without escapes, among all of `names`, searched from `h` on first, as the next field is
+likely to be there; `names.size` if there is none. -/
+@[inline] def fieldFrom (a : @& ByteArray) (p : USize) (l : Nat) (names : @& Array String) (h : Nat) : Nat :=
+  let k := fieldOf a p l names h names.size
+  if k < names.size then k
+  else
+    let k2 := fieldOf a p l names 0 h
+    if k2 < h then k2 else names.size
+
 /-- The position `c` and the place `k`, below `2 ^ 32`, in one number. From a text of 2 GB on, it is above the numbers that Lean keeps
 without allocation, so that each member then costs an allocation; the result is the same. -/
 @[inline] def packNext (c : USize) (k : Nat) : Nat := (c.toNat <<< 32) + k
@@ -215,37 +230,53 @@ decreasing_by
 /-! ## The reader -/
 
 /-- The rest of a reader of an object, at the next member: its value at `v`, and the place `k` of its name; or, if `k` is
-`names.size`, the end of the object before `v`. -/
-abbrev Cont (γ : Type) : Type := USize → Nat → TextResult γ
+`names.size`, the end of the object before `v`. The last argument, `ordered`, says that the rest of the object is known to have the
+members in the order of the fields and none of a field that was taken as absent, so that a field is absent if the next member is of
+a later field. -/
+abbrev Cont (γ : Type) : Type := USize → Nat → Bool → TextResult γ
 
 /-- The rest `k` at the next member `p`, from `nextMember`. -/
-@[inline] def withNext {γ : Type} (p : Nat) (k : Cont γ) : TextResult γ :=
-  if p = 0 then .fail else k (p >>> 32).toUSize (p &&& 4294967295)
+@[inline] def withNext {γ : Type} (p : Nat) (ordered : Bool) (k : Cont γ) : TextResult γ :=
+  if p = 0 then .fail else k (p >>> 32).toUSize (p &&& 4294967295) ordered
 
-/-- The field `i`, read by `r` if it is the next member, or else absent with the default `dflt`; then `k`. `next` is the name of the
-next field, none after the last: if the member after the value has that name, or the object ends, there is no search. An absent
-field costs a comparison. -/
+/-- The field `i`, read by `r` if it is the next member, or absent with the default `dflt` if the object ends; then `k`. If the next
+member is of a later field, the field is absent if it has a default and the rest is known to be `ordered`; otherwise `sw` looks at the
+rest of the object: given the rest `k x` with the default, it continues with it if the rest is in order with no member of the field;
+else, and for a field without a default, it reads the rest of the object with the members in any order. `next` is the name of the
+next field, none after the last: if the member after the value has that name, or the object ends, there is no search. -/
 @[inline] def fieldText {β γ : Type} (o : ReadOptions) (a : @& ByteArray) (names : @& Array String) (skip : Bool) (i : Nat)
-    (next : Option String) (r : TextReader β) (dflt : Option β) (k : β → Cont γ) : Cont γ := fun v n =>
+    (next : Option String) (r : TextReader β) (dflt : Option β) (k : β → Cont γ) (sw : Option (Cont γ) → Cont γ) : Cont γ :=
+  fun v n ordered =>
   if n = i then
     match r o a v with
     | .ok x e =>
       let c := match next with
         | some s => nameAt a e false s
         | none => closeAt a e
-      if c ≠ 0 then k x c (i + 1) else withNext (nextMember a names skip (i + 1) e false) (k x)
+      if c ≠ 0 then k x c (i + 1) ordered else withNext (nextMember a names skip (i + 1) e false) ordered (k x)
     | .fail => .fail
-  else
+  else if n = names.size then
     match dflt with
-    | some x => k x v n
+    | some x => k x v n ordered
     | none => .fail
+  else match dflt with
+    | some x => if ordered then k x v n ordered else sw (some (k x)) v n ordered
+    | none => sw none v n ordered
 
 /-- The end of the object, with the result `x`. -/
-@[inline] def closeText {γ : Type} (names : @& Array String) (x : γ) : Cont γ := fun v n =>
+@[inline] def closeText {γ : Type} (names : @& Array String) (x : γ) : Cont γ := fun v n _ =>
   if n = names.size then .ok x v else .fail
 
+/-- `k`, or at the end of the object `dflts`. -/
+@[inline] def orDefaults {γ : Type} (names : Array String) (dflts : Option γ) (k : Cont γ) : Cont γ := fun c n ordered =>
+  if n = names.size then
+    match dflts with
+    | some x => .ok x c
+    | none => .fail
+  else k c n ordered
+
 /-- An object with the fields `names`, whose members `body` reads. `first` is the name of the first field, none if there is none: if
-the first member has that name there is no search. An empty object gives `dflts`, the result with every field absent, which is
+the first member has that name there is no search. An empty object, or one with only unknown members, gives `dflts`, the result with every field absent, which is
 computed once. -/
 @[inline] def objectText {γ : Type} (names : Array String) (skip : Bool) (first : Option String) (dflts : Option γ)
     (body : ReadOptions → ByteArray → Cont γ) : TextReader γ :=
@@ -257,14 +288,14 @@ computed once. -/
           let c := match first with
             | some s => nameAt a (j + 1) true s
             | none => 0
-          if c ≠ 0 then body o a c 0
+          if c ≠ 0 then body o a c 0 false
           else
             let e := closeAt a (j + 1)
             if e ≠ 0 then
               match dflts with
               | some x => .ok x e
               | none => .fail
-            else withNext (nextMember a names skip 0 (j + 1) true) (body o a)
+            else withNext (nextMember a names skip 0 (j + 1) true) false (orDefaults names dflts (body o a))
         else .fail
       else .fail
     else .fail
@@ -298,8 +329,8 @@ def NotName (a : ByteArray) (names : Array String) (t : Array Nat) (p : Nat) : P
 and, if `skip`, members `none` with names that are not in `names`. -/
 def ReadMembers (a : ByteArray) (names : Array String) (skip : Bool) (t : Array Nat) : Nat → Nat → List (Option Nat) → Prop
   | p, _, [] => p = t.size
-  | p, i, some k :: ks => i ≤ k ∧ ∃ h : k < names.size, p + 1 < t.size ∧ NameIs a t p names[k] ∧
-      ReadMembers a names skip t (p + 1 + sizeAt t (p + 1)) (k + 1) ks
+  | p, i, some k :: ks => i ≤ k ∧ ∃ h : k < names.size, some k ∉ ks ∧ p + 1 < t.size ∧ NameIs a t p names[k] ∧
+      ReadMembers a names skip t (p + 1 + sizeAt t (p + 1)) i ks
   | p, i, none :: ks => skip = true ∧ p + 1 < t.size ∧ NotName a names t p ∧
       ReadMembers a names skip t (p + 1 + sizeAt t (p + 1)) i ks
 
@@ -350,8 +381,16 @@ def NameOrEnd (names : Array String) (i : Nat) : Option String → Prop
 /-- What the rest `kt` of a reader from the text does, from the field `i` on, against the rest `kr` of the derived reader. -/
 structure RestLaw {γ : Type} (o : ReadOptions) (a : ByteArray) (names : Array String) (skip : Bool) (i : Nat) (kt : Cont γ)
     (kr : {d : Doc} → d.Node → Array Nat → d.Decode γ) : Prop where
-  holds : ∀ {v : USize} {k : Nat} {y : γ} {e : USize}, kt v k = .ok y e → a.size < USize.size → names.size < 4294967296 →
-    ∀ {i0 : USize} {t0 tk : Array Nat}, i ≤ k → Next a names skip i0 t0 tk v k → Result o a names skip i kr i0 t0 tk e y
+  holds : ∀ {v : USize} {k : Nat} {f : Bool} {y : γ} {e : USize}, kt v k f = .ok y e → a.size < USize.size →
+    names.size < 4294967296 → ∀ {i0 : USize} {t0 tk : Array Nat}, i ≤ k → Next a names skip i0 t0 tk v k →
+      Result o a names skip i kr i0 t0 tk e y
+
+/-- What the rest `kt` of a reader from the text does at a member of a field after `i`, against the rest `kr` of the derived reader
+from the field `i` on: as `RestLaw`, the field `i` being absent. -/
+def DeferLaw {γ : Type} (o : ReadOptions) (a : ByteArray) (names : Array String) (skip : Bool) (i : Nat) (kt : Cont γ)
+    (kr : {d : Doc} → d.Node → Array Nat → d.Decode γ) : Prop :=
+  ∀ {v : USize} {k : Nat} {f : Bool} {y : γ} {e : USize}, kt v k f = .ok y e → a.size < USize.size → names.size < 4294967296 →
+    ∀ {i0 : USize} {t0 tk : Array Nat}, i < k → Next a names skip i0 t0 tk v k → Result o a names skip i kr i0 t0 tk e y
 
 /-- Unknown members are ignored. -/
 theorem ignoresUnknown {α : Type} : true = true → (none : Option α) = none := fun _ => rfl
@@ -366,16 +405,16 @@ variable {a : ByteArray} {names : Array String} {skip : Bool}
 
 theorem members_le {t : Array Nat} : ∀ {p i : Nat} {ks : List (Option Nat)}, ReadMembers a names skip t p i ks → p ≤ t.size
   | _, _, [], h => Nat.le_of_eq h
-  | _, _, some _ :: _, ⟨_, _, h, _⟩ => by omega
+  | _, _, some _ :: _, ⟨_, _, _, h, _⟩ => by omega
   | _, _, none :: _, ⟨_, h, _⟩ => by omega
 
 theorem members_ge {t : Array Nat} : ∀ {p i : Nat} {ks : List (Option Nat)}, ReadMembers a names skip t p i ks →
     ∀ k, some k ∈ ks → i ≤ k
   | _, _, [], _, _, h => by cases h
-  | _, _, some _ :: _, ⟨hi, _, _, _, hm⟩, k, h => by
+  | _, _, some _ :: _, ⟨hi, _, _, _, _, hm⟩, k, h => by
     rcases List.mem_cons.1 h with h | h
     · cases h; exact hi
-    · have := members_ge hm k h; omega
+    · exact members_ge hm k h
   | _, _, none :: _, ⟨_, _, _, hm⟩, k, h => by
     rcases List.mem_cons.1 h with h | h
     · cases h
@@ -384,27 +423,36 @@ theorem members_ge {t : Array Nat} : ∀ {p i : Nat} {ks : List (Option Nat)}, R
 theorem members_mono {t : Array Nat} : ∀ {p i j : Nat} {ks : List (Option Nat)}, ReadMembers a names skip t p j ks → i ≤ j →
     ReadMembers a names skip t p i ks
   | _, _, _, [], h, _ => h
-  | _, _, _, some _ :: _, ⟨hj, rest⟩, hij => ⟨by omega, rest⟩
+  | _, _, _, some _ :: _, ⟨hj, hk, hnot, hlt, hn, hm⟩, hij => ⟨by omega, hk, hnot, hlt, hn, members_mono hm hij⟩
   | _, _, _, none :: _, ⟨hsk, hlt, hn, hm⟩, hij => ⟨hsk, hlt, hn, members_mono hm hij⟩
 
 theorem slotOf_lt {t : Array Nat} : ∀ {p j : Nat} {ks : List (Option Nat)}, ReadMembers a names skip t p j ks → ∀ {k}, k < j →
     slotOf t p ks k = 0
   | _, _, [], _, _, _ => rfl
-  | _, _, some _ :: _, ⟨hj, _, _, _, hm⟩, k, hk => by
+  | _, _, some _ :: _, ⟨hj, _, _, _, _, hm⟩, k, hk => by
     rw [slotOf, ite_eq_right (by omega)]
-    exact slotOf_lt hm (by omega)
+    exact slotOf_lt hm hk
   | _, _, none :: _, ⟨_, _, _, hm⟩, k, hk => by
     rw [slotOf]
     exact slotOf_lt hm hk
 
+theorem slotOf_not_mem {t : Array Nat} {k : Nat} : ∀ {p : Nat} {ks : List (Option Nat)}, some k ∉ ks → slotOf t p ks k = 0
+  | _, [], _ => rfl
+  | _, some k' :: _, h => by
+    rw [slotOf, ite_eq_right (fun e => h (by rw [e]; simp))]
+    exact slotOf_not_mem fun h' => h (List.mem_cons_of_mem _ h')
+  | _, none :: _, h => by
+    rw [slotOf]
+    exact slotOf_not_mem fun h' => h (List.mem_cons_of_mem _ h')
+
 theorem getD_slots {t : Array Nat} : ∀ {p i : Nat} {ks : List (Option Nat)} {s : Array Nat}, ReadMembers a names skip t p i ks →
     s.size = names.size → ∀ k, (slots t p ks s).getD k 0 = if slotOf t p ks k = 0 then s.getD k 0 else slotOf t p ks k
   | _, _, [], _, _, _, k => by simp [slots, slotOf]
-  | p, _, some k' :: ks, s, ⟨_, hk', _, _, hm⟩, hs, k => by
+  | p, _, some k' :: ks, s, ⟨_, hk', hnot, _, _, hm⟩, hs, k => by
     rw [slots, getD_slots hm (by simp [hs]) k, slotOf]
     by_cases e : k = k'
     · subst e
-      rw [slotOf_lt hm (Nat.lt_succ_self k), ite_eq_left rfl, ite_eq_left rfl, ite_eq_right (by omega)]
+      rw [slotOf_not_mem hnot, ite_eq_left rfl, ite_eq_left rfl, ite_eq_right (by omega)]
       simp [hs, hk']
     · rw [ite_eq_right e]
       split
@@ -764,8 +812,40 @@ theorem fieldOf_spec (p : USize) (l : Nat) (k m : Nat) :
   | case3 k hk =>
     exact ⟨fun _ h => absurd h (Nat.lt_irrefl _), fun h => by omega, Nat.le_refl _, fun _ r hr hkr hrm => absurd hk (by omega)⟩
 
-theorem withNext_pack {γ : Type} {c : USize} {k : Nat} {f : Cont γ} (hc : 0 < c.toNat) (hk : k < 4294967296) :
-    withNext (packNext c k) f = f c k := by
+theorem fieldOf_lt_size (p : USize) (l : Nat) (k m : Nat) :
+    fieldOf a p l names k m < m → fieldOf a p l names k m < names.size := by
+  fun_induction fieldOf a p l names k m with
+  | case1 k hk _ => exact fun _ => hk.2
+  | case2 k _ _ ih => exact ih
+  | case3 k _ => exact fun h => absurd h (Nat.lt_irrefl _)
+
+theorem fieldFrom_spec (p : USize) (l : Nat) (h : Nat) :
+    (∀ hl : fieldFrom a p l names h < names.size, fieldFrom a p l names h < names.size →
+        nameAtIs a p l names[fieldFrom a p l names h] = true) ∧
+      (0 ≤ names.size → 0 ≤ fieldFrom a p l names h) ∧ fieldFrom a p l names h ≤ names.size ∧
+      (fieldFrom a p l names h = names.size → ∀ r (hr : r < names.size), 0 ≤ r → r < names.size →
+        nameAtIs a p l names[r] = false) := by
+  have p1 := fieldOf_spec (a := a) (names := names) p l h names.size
+  have p2 := fieldOf_spec (a := a) (names := names) p l 0 h
+  unfold fieldFrom
+  dsimp only
+  by_cases c1 : fieldOf a p l names h names.size < names.size
+  · rw [ite_eq_left c1]
+    exact ⟨fun hl _ => p1.1 hl c1, fun _ => Nat.zero_le _, Nat.le_of_lt c1, fun e => absurd e (Nat.ne_of_lt c1)⟩
+  rw [ite_eq_right_of_eq_false _ _ (eq_false c1)]
+  have e1 : fieldOf a p l names h names.size = names.size := by have := p1.2.2.1; omega
+  by_cases c2 : fieldOf a p l names 0 h < h
+  · rw [ite_eq_left c2]
+    have hlt : fieldOf a p l names 0 h < names.size := fieldOf_lt_size p l 0 h c2
+    exact ⟨fun hl _ => p2.1 hl c2, fun _ => Nat.zero_le _, Nat.le_of_lt hlt, fun e => absurd e (Nat.ne_of_lt hlt)⟩
+  rw [ite_eq_right_of_eq_false _ _ (eq_false c2)]
+  refine ⟨fun hl _ => absurd hl (Nat.lt_irrefl _), fun _ => Nat.zero_le _, Nat.le_refl _, fun _ r hr _ _ => ?_⟩
+  by_cases hrh : r < h
+  · exact p2.2.2.2 (by have := p2.2.2.1; omega) r hr (Nat.zero_le _) hrh
+  · exact p1.2.2.2 e1 r hr (by omega) hr
+
+theorem withNext_pack {γ : Type} {c : USize} {k : Nat} {b : Bool} {f : Cont γ} (hc : 0 < c.toNat) (hk : k < 4294967296) :
+    withNext (packNext c k) b f = f c k b := by
   have h1 : packNext c k = c.toNat * 2 ^ 32 + k := by simp [packNext, Nat.shiftLeft_eq]
   have h2 : (c.toNat * 2 ^ 32 + k) >>> 32 = c.toNat := by
     rw [Nat.shiftRight_eq_div_pow, Nat.add_comm, Nat.add_mul_div_right _ _ (by decide), Nat.div_eq_of_lt hk, Nat.zero_add]
@@ -938,7 +1018,7 @@ theorem result_unknowns {γ : Type} {o : ReadOptions} {i : Nat} {kr : {d : Doc} 
 
 theorem closeLaw {γ : Type} {o : ReadOptions} {i : Nat} (x : γ) :
     RestLaw o a names skip i (closeText names x) (fun _ _ => Doc.Decode.done x) := by
-  refine ⟨fun {v k y e} h hs _ {i0 t0 tk} _ hnx => ?_⟩
+  refine ⟨fun {v k f y e} h hs _ {i0 t0 tk} _ hnx => ?_⟩
   simp only [closeText] at h
   split at h
   case isFalse => cases h
@@ -949,13 +1029,29 @@ theorem closeLaw {γ : Type} {o : ReadOptions} {i : Nat} (x : γ) :
   refine result_unknowns hlt0 hsk hu hle hkeep ⟨setRest tu t0.size (tu.size - t0.size), [], by simp,
     fun q h1 h2 => by rw [entryAt_setRest_ne (by omega)], hcl hk, by simp [ReadMembers], fun _ _ _ _ _ _ => rfl⟩
 
+/-- The rest with the field `i` absent and its default `x`, at a member of a later field. -/
+theorem deferLaw {β γ : Type} [FromJson β] {o : ReadOptions} {i : Nat} {name : String} {dflt : Option β} {x : β}
+    (hx : dflt = some x) {kt : Cont γ} {kr : β → {d : Doc} → d.Node → Array Nat → d.Decode γ}
+    (hk : RestLaw o a names skip (i + 1) kt (kr x)) :
+    DeferLaw o a names skip i kt (fun n s => Doc.Decode.andThen (n.fieldAt β name (s.getD i 0) dflt) (fun x => kr x n s)) := by
+  intro v n f y e h hs hn32 i0 t0 tk hin hnx
+  obtain ⟨t', ks, hle, hkeep, hcl, hm, hread⟩ := hk.holds h hs hn32 (by omega) hnx
+  refine ⟨t', ks, hle, hkeep, hcl, members_mono hm (Nat.le_succ i), fun d hd ho hh s hfit => ?_⟩
+  have hs0 : s.getD i 0 = 0 := by rw [hfit i (Nat.le_refl _)]; exact slotOf_lt hm (Nat.lt_succ_self i)
+  subst hx
+  simp only [Doc.Decode.andThen, Doc.Node.fieldAt, hs0, ite_true]
+  exact hread d hd ho hh s fun k hk => hfit k (by omega)
+
 theorem fieldLaw {β γ : Type} [FromJson β] {o : ReadOptions} {i : Nat} {name : String} (hn : names[i]? = some name)
     {nx : Option String} (hnxt : NameOrEnd names (i + 1) nx)
     {dflt : Option β} {k : β → Cont γ} {kr : β → {d : Doc} → d.Node → Array Nat → d.Decode γ}
-    (hk : ∀ x, RestLaw o a names skip (i + 1) (k x) (kr x)) :
-    RestLaw o a names skip i (fieldText o a names skip i nx (FromJson.fromText (α := β)).text dflt k)
+    (hk : ∀ x, RestLaw o a names skip (i + 1) (k x) (kr x)) {sw : Option (Cont γ) → Cont γ}
+    (hsw : ∀ kd : Option (Cont γ), (∀ c, kd = some c →
+        DeferLaw o a names skip i c (fun n s => Doc.Decode.andThen (n.fieldAt β name (s.getD i 0) dflt) (fun x => kr x n s))) →
+      RestLaw o a names skip i (sw kd) (fun n s => Doc.Decode.andThen (n.fieldAt β name (s.getD i 0) dflt) (fun x => kr x n s))) :
+    RestLaw o a names skip i (fieldText o a names skip i nx (FromJson.fromText (α := β)).text dflt k sw)
       (fun n s => Doc.Decode.andThen (n.fieldAt β name (s.getD i 0) dflt) (fun x => kr x n s)) := by
-  refine ⟨fun {v n y e} h hs hn32 {i0 t0 tk} hin hnx => ?_⟩
+  refine ⟨fun {v n f y e} h hs hn32 {i0 t0 tk} hin hnx => ?_⟩
   obtain ⟨hi, hni⟩ := Array.getElem?_eq_some_iff.1 hn
   simp only [fieldText] at h
   split at h
@@ -973,7 +1069,7 @@ theorem fieldLaw {β γ : Type} [FromJson β] {o : ReadOptions} {i : Nat} {name 
     have hat2 : At a i0 t0 e1 false t2 := .next hj hb (by omega)
       (fun q hq => by rw [hg.keep q (by simp; omega), entryAt_push_lt (by omega), hkeep0 q hq])
       (fun st => by rw [hgo0, hgo2])
-    have hstep : ∃ c k', k x c k' = .ok y e ∧ n + 1 ≤ k' ∧ Next a names skip i0 t0 t2 c k' := by
+    have hstep : ∃ c k', k x c k' f = .ok y e ∧ n + 1 ≤ k' ∧ Next a names skip i0 t0 t2 c k' := by
       cases nx with
       | some s =>
         simp only at h
@@ -1010,7 +1106,8 @@ theorem fieldLaw {β γ : Type} [FromJson β] {o : ReadOptions} {i : Nat} {name 
     have hnext : tu.size + 1 + sizeAt t' (tu.size + 1) = t2.size := by rw [hsz]; omega
     refine result_unknowns hlt0 hsk hu hle hkeep ⟨t', some n :: ks, by omega, fun q h1 h2 => by
       rw [hkeep' q (by omega) h2, hg.keep q (by simp; omega), entryAt_push_lt h1], hcl,
-      ⟨Nat.le_refl _, hi, by omega, fun d hd hp => ?_, by rw [hnext]; exact hm⟩, fun d hd ho hh s hfit => ?_⟩
+      ⟨Nat.le_refl _, hi, fun h' => by have := members_ge hm n h'; omega, by omega, fun d hd hp => ?_,
+        by rw [hnext]; exact members_mono hm (Nat.le_succ n)⟩, fun d hd ho hh s hfit => ?_⟩
     · rw [hkeep' _ (by omega) (by omega), hg.keep _ (by simp), entryAt_push, ite_eq_left rfl] at hp
       exact hname d _ hd hp
     · have hs1 : s.getD n 0 = tu.size + 1 := by rw [hfit n (Nat.le_refl _), slotOf, ite_eq_left rfl]
@@ -1022,29 +1119,33 @@ theorem fieldLaw {β γ : Type} [FromJson β] {o : ReadOptions} {i : Nat} {name 
       simp only [Doc.Decode.andThen, Doc.Node.fieldAt, hs1, Nat.add_one_ne_zero, ite_false, hx']
       exact hread d hd ho hh s hfit'
   · next hni' =>
+    have hlt : i < n := by omega
     split at h
-    case h_2 => cases h
-    next x =>
-    obtain ⟨t', ks, hle, hkeep, hcl, hm, hread⟩ := (hk x).holds h hs hn32 (by omega) hnx
-    refine ⟨t', ks, hle, hkeep, hcl, members_mono hm (Nat.le_succ i), fun d hd ho hh s hfit => ?_⟩
-    have hs0 : s.getD i 0 = 0 := by rw [hfit i (Nat.le_refl _)]; exact slotOf_lt hm (Nat.lt_succ_self i)
-    simp only [Doc.Decode.andThen, Doc.Node.fieldAt, hs0, ite_true]
-    exact hread d hd ho hh s fun k hk => hfit k (by omega)
+    · split at h
+      case h_2 => cases h
+      next => rename_i x; exact deferLaw rfl (hk x) h hs hn32 hlt hnx
+    · split at h
+      · next =>
+        rename_i x
+        split at h
+        · exact deferLaw rfl (hk x) h hs hn32 hlt hnx
+        · exact (hsw (some (k x)) fun c hc => by cases hc; exact deferLaw rfl (hk x)).holds h hs hn32 hin hnx
+      · exact (hsw none fun c hc => by cases hc).holds h hs hn32 hin hnx
 
 /-- With every field from `i` on absent, the rest of the reader gives the defaults `dk`, as `objectText` has them. -/
-theorem closeAbsent {γ : Type} (x : γ) (v : USize) :
-    closeText names x v names.size = match some x with | some y => .ok y v | none => .fail := by
+theorem closeAbsent {γ : Type} (x : γ) (v : USize) (b : Bool) :
+    closeText names x v names.size b = match some x with | some y => .ok y v | none => .fail := by
   simp [closeText]
 
 theorem fieldAbsent {β γ : Type} {o : ReadOptions} {i : Nat} (hi : i < names.size) {nx : Option String} {r : TextReader β}
-    {dflt : Option β} {k : β → Cont γ} {dk : β → Option γ}
-    (hk : ∀ x v, k x v names.size = match dk x with | some y => .ok y v | none => .fail) (v : USize) :
-    fieldText o a names skip i nx r dflt k v names.size =
+    {dflt : Option β} {k : β → Cont γ} {sw : Option (Cont γ) → Cont γ} {dk : β → Option γ}
+    (hk : ∀ x v b, k x v names.size b = match dk x with | some y => .ok y v | none => .fail) (v : USize) (b : Bool) :
+    fieldText o a names skip i nx r dflt k sw v names.size b =
       match dflt.bind dk with | some y => .ok y v | none => .fail := by
-  simp only [fieldText, ite_eq_right (Nat.ne_of_gt hi)]
+  simp only [fieldText, ite_eq_right (Nat.ne_of_gt hi), ite_true]
   cases dflt with
   | none => rfl
-  | some x => exact hk x v
+  | some x => exact hk x v b
 
 theorem fold_members {d : Doc} {t : Array Nat} {q0 : Nat} (hd : d.bytes = a) (hh : Holds d t q0)
     {f : Array Nat → d.Node → d.Node → Except d.Error (Array Nat)}
@@ -1059,18 +1160,17 @@ theorem fold_members {d : Doc} {t : Array Nat} {q0 : Nat} (hd : d.bytes = a) (hh
     simp only [ReadMembers] at hm
     subst hm
     rw [Doc.Node.foldMembersFrom]; simp [slots]
-  | p, _, some k :: ks, s, hp, ⟨_, hk, hlt, hname, hm⟩, hs, hz => by
+  | p, _, some k :: ks, s, hp, ⟨_, hk, hnot, hlt, hname, hm⟩, hs, hz => by
     have hsz : sizeAt d.packed (p + 1) = sizeAt t (p + 1) := sizeAt_congr (hh.2 _ (by omega) hlt)
     have hle := members_le hm
-    have hge := members_ge hm
     rw [Doc.Node.foldMembersFrom]
     simp only [show 0 < t.size - p by omega, ite_true, hsz, show p < d.packed.size by have := hh.1; omega, dite_true]
     rw [hf s p k hk (by omega) (hz k (by simp)) (by rw [getElem!_pos names k hk]; exact hname d hd (hh.2 p hp (by omega)))]
     simp only
     rw [show t.size - p - 1 - sizeAt t (p + 1) = t.size - (p + 1 + sizeAt t (p + 1)) by omega, slots]
     exact fold_members hd hh hf hn (by omega) hm (by simp [hs]) fun k' hk' => by
-      have := hge k' hk'
-      simp [show k ≠ k' by omega]
+      have hne : k ≠ k' := fun e => hnot (e ▸ hk')
+      simp [hne]
       simpa using hz k' (by simp [hk'])
   | p, _, none :: ks, s, hp, ⟨hsk, hlt, hnn, hm⟩, hs, hz => by
     have hsz : sizeAt d.packed (p + 1) = sizeAt t (p + 1) := sizeAt_congr (hh.2 _ (by omega) hlt)
@@ -1115,7 +1215,7 @@ theorem entries_members {d : Doc} {t : Array Nat} {q0 : Nat} (hd : d.bytes = a) 
 theorem objectLaw {γ : Type} {unknown : Option (String → DecodeError.Kind)} {body : ReadOptions → ByteArray → Cont γ}
     {kr : {d : Doc} → d.Node → Array Nat → d.Decode γ} (hb : ∀ o a, RestLaw o a names skip 0 (body o a) kr)
     (hu : skip = true → unknown = none) {first : Option String} (hfirst : NameOrEnd names 0 first) {dflts : Option γ}
-    (hd : ∀ o a v, body o a v names.size = match dflts with | some x => .ok x v | none => .fail) :
+    (hd : ∀ o a v b, body o a v names.size b = match dflts with | some x => .ok x v | none => .fail) :
     TextLaw (fun n => Doc.Decode.andThen (n.entries names unknown) (kr n)) (objectText names skip first dflts body) := by
   refine ⟨fun {o a i e x} h hs t => ?_⟩
   simp only [objectText] at h
@@ -1130,9 +1230,9 @@ theorem objectLaw {γ : Type} {unknown : Option (String → DecodeError.Kind)} {
   next hdist =>
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hdist
   have hat := At.first (t0 := t) hj hbr
-  have hstep : ∃ c k, body o a c k = .ok x e ∧ Next a names skip i t (t.push (openEntry (skipWs a i) 3)) c k := by
-    have hslow : withNext (nextMember a names skip 0 (skipWs a i + 1) true) (body o a) = .ok x e →
-        ∃ c k, body o a c k = .ok x e ∧ Next a names skip i t (t.push (openEntry (skipWs a i) 3)) c k := fun h => by
+  have hstep : ∃ c k, body o a c k false = .ok x e ∧ Next a names skip i t (t.push (openEntry (skipWs a i) 3)) c k := by
+    have hslow : withNext (nextMember a names skip 0 (skipWs a i + 1) true) false (orDefaults names dflts (body o a)) = .ok x e →
+        ∃ c k, body o a c k false = .ok x e ∧ Next a names skip i t (t.push (openEntry (skipWs a i) 3)) c k := fun h => by
       have hne : nextMember a names skip 0 (skipWs a i + 1) true ≠ 0 := by
         intro h0; simp only [withNext, h0, ite_true] at h; cases h
       obtain ⟨c, k, heq, hc0, -, hnx⟩ := nextMember_spec hs (Nat.zero_le _) _ true hat hne
@@ -1140,11 +1240,15 @@ theorem objectLaw {γ : Type} {unknown : Option (String → DecodeError.Kind)} {
         obtain ⟨_, _, _, _, _, _, _, _, _, hkn, _⟩ := hnx
         omega
       rw [heq, withNext_pack hc0 hkn] at h
-      exact ⟨c, k, h, hnx⟩
+      refine ⟨c, k, ?_, hnx⟩
+      simp only [orDefaults] at h
+      split at h
+      · next hk => rw [hk, hd]; exact h
+      · exact h
     have hclose : (if closeAt a (skipWs a i + 1) ≠ 0 then
           (match dflts with | some x => TextResult.ok x (closeAt a (skipWs a i + 1)) | none => .fail)
-        else withNext (nextMember a names skip 0 (skipWs a i + 1) true) (body o a)) = .ok x e →
-        ∃ c k, body o a c k = .ok x e ∧ Next a names skip i t (t.push (openEntry (skipWs a i) 3)) c k := fun h => by
+        else withNext (nextMember a names skip 0 (skipWs a i + 1) true) false (orDefaults names dflts (body o a))) = .ok x e →
+        ∃ c k, body o a c k false = .ok x e ∧ Next a names skip i t (t.push (openEntry (skipWs a i) 3)) c k := fun h => by
       split at h
       · next hc => exact ⟨_, _, by rw [hd]; exact h, close_next hat hc⟩
       · exact hslow h

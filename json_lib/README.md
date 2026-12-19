@@ -382,9 +382,11 @@ The class `FromJson` has one more field, `fromText`, which is internal: a reader
 `read`, that `fromBytes?` tries first. An instance written by hand, as above or as `⟨read, onMissing⟩`, leaves it out and gets one
 that always gives up, so that its text is read by way of the index, as before. The library's instances for `Bool`, `String`,
 `Nat`, `Int`, `Float` and for arrays, lists, options and pairs of these have a reader of their own, and so have derived structures
-that are not recursive. An object whose members, unknown ones aside, are not in the order in which the fields are read, or have
-names with escapes, is read by way of the index; that order is the one of the declaration, except that a field whose default depends
-on later fields comes after them.
+that are not recursive, generic ones such as `Pair Nat String` included, for type arguments that have one. A pair is read as an array
+of two values, as `read` has it. Members may come in any order: those in the order in which the fields are read (the declaration,
+except that a field whose default depends on later fields comes after them) are read as they come, and where one comes early the
+rest of the object is looked at once and read at the positions found, with nothing read twice. A repeated name or a name with
+escapes makes the text be read by way of the index.
 An instance made from one of these with another `read`, `{ inst with read := … }`, needs `fromText := Internal.FromText.giveUp`
 too, since the reader of `inst` agrees with the old `read` only; without it Lean refuses the instance.
 

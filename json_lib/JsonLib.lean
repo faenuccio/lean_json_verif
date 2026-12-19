@@ -32,6 +32,7 @@ public import JsonLib.FromJson
 public import JsonLib.FromTree
 public import JsonLib.Fields
 public import JsonLib.Internal.FromFields
+public import JsonLib.Internal.FromMembers
 public import JsonLib.Deriving
 public import JsonLib.DerivingToJson
 public import JsonLib.Internal.Append

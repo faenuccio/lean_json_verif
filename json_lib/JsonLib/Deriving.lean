@@ -24,15 +24,15 @@ whose type depends on another part, types outside `Type`, and types with a defau
 
 The generated definition contains the term `jsonReader% n in f`, which is elaborated here; its parts are in `Fields.lean`. A structure
 that is not recursive also gets a reader from the text, `jsonText% f`, with the proof of its law, `jsonTextLaw% f`; their parts are in
-`Internal/FromFields.lean`. The other types read from the text give up at once, and are read by way of the index.
+`Internal/FromFields.lean`, and for members out of order in `Internal/FromMembers.lean`. The other types read from the text give up at once, and are read by way of the index.
 -/
 module
 
 public import JsonLib.Fields
-public import JsonLib.Internal.FromFields
+public import JsonLib.Internal.FromMembers
 public import JsonLib.ToJson
 public meta import JsonLib.Fields
-public meta import JsonLib.Internal.FromFields
+public meta import JsonLib.Internal.FromMembers
 public meta import JsonLib.ToJson
 public meta import Lean.Elab.Deriving.Basic
 public meta import Lean.Elab.Deriving.Util
@@ -388,6 +388,7 @@ syntax (name := jsonRest) "jsonRest% " term:max ident num : term
   let α ← match_expr type with
     | Doc.Decode _ α => pure α
     | Internal.Cont α => pure α
+    | Internal.PosCont α => pure α
     | _ => throwError "not the type of a reader{indentExpr type}"
   let all ← withoutExporting (fieldTypes (← whnfR α))
   let some (_, types) := all.find? (·.1 == stx[2].getId) | throwError "no constructor `{stx[2]}`"
@@ -430,9 +431,10 @@ def callConst (c : Name) (args : Array Expr) (type : Expr) : MetaM Expr := do
       m.mvarId!.assign (← synthInstance (← instantiateMVars (← inferType m)))
   instantiateMVars (mkAppN f ms)
 
-/-- The function that reads from the text the fields from `i` on of the constructor `c`; `fn` is the reader from the index. -/
-def textPartName (fn c : Name) (i : Nat) : MetaM Name :=
-  return fn ++ `text ++ .mkSimple s!"ctor{(← getConstInfoCtor c).cidx}" ++ .mkSimple s!"from{i}"
+/-- The function that reads from the text the fields from `i` on of the constructor `c`; `fn` is the reader from the index. `pos`:
+in the second pass, from the positions of the values. -/
+def textPartName (fn c : Name) (i : Nat) (pos : Bool := false) : MetaM Name :=
+  return fn ++ `text ++ .mkSimple s!"ctor{(← getConstInfoCtor c).cidx}" ++ .mkSimple s!"{if pos then "pos" else "from"}{i}"
 
 /-- The constant `n`, if it exists. -/
 def resolved? (n : Name) : MetaM (Option Name) := do
@@ -475,10 +477,11 @@ def readPart? (p : Plan) (i : Nat) : MetaM (Option Name) := do
   if !p.cut || i = 0 || i % partSize != 0 then return none
   resolved? (← partName p.fn p.ctor i)
 
-/-- The part of the reader from the text that begins at the field `i`. -/
-def textPart? (p : Plan) (i : Nat) : MetaM (Option Name) := do
-  if !p.cut || i = 0 || i % partSize != 0 then return none
-  resolved? (← textPartName p.fn p.ctor i)
+/-- The part of the reader from the text that begins at the field `i`; `pos`: of the reading at positions, which has a part at every
+field, so that the switch at each field calls it rather than repeating the fields after it. -/
+def textPart? (p : Plan) (i : Nat) (pos : Bool := false) : MetaM (Option Name) := do
+  if !p.cut || i = 0 || (!pos && i % partSize != 0) then return none
+  resolved? (← textPartName p.fn p.ctor i pos)
 
 /-- The reader from the text of the type of the field `t`, and the value of the field when it is absent. -/
 def fieldParts (p : Plan) (f : Field) (t : Expr) (xs : Array Expr) : MetaM (Expr × Expr × Expr) := do
@@ -497,6 +500,24 @@ def nextName (p : Plan) (i : Nat) : MetaM Expr := do
 def nameProof (p : Plan) (i : Nat) : MetaM Expr := do
   if i < p.fields.size then mkEqRefl (← p.nextName i) else mkEqRefl (mkNatLit i)
 
+/-- The rest of the second pass of the reader from the text, from the field `i` on, in the part that begins at `start`. -/
+partial def posFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr) : MetaM Expr := do
+  if h : i < p.fields.size then
+    if i > start then if let some part ← p.textPart? i true then
+      return ← callConst part (#[o, a] ++ xs) (← mkAppM ``Internal.PosCont #[p.result])
+    let (f, t) := p.fields[i]
+    let (_, r, dv) ← p.fieldParts f t xs
+    let k ← withLocalDeclD f.name.eraseMacroScopes t fun x => do
+      mkLambdaFVars #[x] (← p.posFrom o a start (i + 1) (xs.push x))
+    return mkAppN (mkConst ``Internal.posField) #[t, p.result, o, a, r, dv, mkNatLit i, k]
+  else return mkAppN (mkConst ``Internal.posDone) #[p.result, ← p.done xs]
+
+/-- The reading at positions from the field `i` on, for the switch at the field `i`: its part, if there is one. -/
+def posAt (p : Plan) (o a : Expr) (i : Nat) (xs : Array Expr) : MetaM Expr := do
+  if let some part ← p.textPart? i true then
+    callConst part (#[o, a] ++ xs) (← mkAppM ``Internal.PosCont #[p.result])
+  else p.posFrom o a i i xs
+
 /-- The rest of the reader from the text, from the field `i` on, in the part that begins at `start`. -/
 partial def textFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr) : MetaM Expr := do
   if h : i < p.fields.size then
@@ -506,7 +527,8 @@ partial def textFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr) :
     let (_, r, dv) ← p.fieldParts f t xs
     let k ← withLocalDeclD f.name.eraseMacroScopes t fun x => do
       mkLambdaFVars #[x] (← p.textFrom o a start (i + 1) (xs.push x))
-    return mkAppN (mkConst ``Internal.fieldText) #[t, p.result, o, a, p.names, p.skip, mkNatLit i, ← p.nextName (i + 1), r, dv, k]
+    let sw := mkAppN (mkConst ``Internal.switchText) #[p.result, a, p.names, p.skip, mkNatLit i, ← p.posAt o a i xs]
+    return mkAppN (mkConst ``Internal.fieldText) #[t, p.result, o, a, p.names, p.skip, mkNatLit i, ← p.nextName (i + 1), r, dv, k, sw]
   else return mkAppN (mkConst ``Internal.closeText) #[p.result, p.names, ← p.done xs]
 
 /-- The result with the fields from `i` on absent: their defaults, in the order of the fields; none if one has none. -/
@@ -529,6 +551,23 @@ def readFrom (p : Plan) (start i : Nat) (xs : Array Expr) : MetaM Expr := do
         | none => readFields d n p.result p.strict p.fields p.dflt p.done p.readPart? (some ⟨i, s, xs⟩)
       mkLambdaFVars #[d, n, s] body
 
+/-- The proof of the law of the rest of the second pass, from the field `i` on, as `lawFrom`. -/
+partial def posLawFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr) : MetaM Expr := do
+  if h : i < p.fields.size then
+    if i > start then if let some part ← p.textPart? i true then
+      return ← callConst (part ++ `law) (#[o, a] ++ xs) (← mkFreshExprMVar none)
+    let (f, t) := p.fields[i]
+    let (inst, _, dv) ← p.fieldParts f t xs
+    let name := mkStrLit f.json
+    let hn ← mkEqRefl (← mkAppM ``some #[name])
+    let lam (g : Expr → MetaM Expr) : MetaM Expr :=
+      withLocalDeclD f.name.eraseMacroScopes t fun x => do mkLambdaFVars #[x] (← g x)
+    let k ← lam fun x => p.posFrom o a start (i + 1) (xs.push x)
+    let kr ← lam fun x => p.readFrom start (i + 1) (xs.push x)
+    let hk ← lam fun x => p.posLawFrom o a start (i + 1) (xs.push x)
+    return mkAppN (mkConst ``Internal.posFieldLaw) #[a, p.names, t, p.result, inst, o, mkNatLit i, name, hn, dv, k, kr, hk]
+  else return mkAppN (mkConst ``Internal.posDoneLaw) #[a, p.names, p.result, o, mkNatLit i, ← p.done xs]
+
 /-- The proof that the rest of the reader from the text obeys its law against the rest of the reader from the index, from the
 field `i` on. A part is unfolded: its proof begins again at its first field. -/
 partial def lawFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr) : MetaM Expr := do
@@ -545,8 +584,11 @@ partial def lawFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr) : 
     let hk ← lam fun x => p.lawFrom o a start (i + 1) (xs.push x)
     let nx ← p.nextName (i + 1)
     let hnx ← p.nameProof (i + 1)
+    let sw := mkAppN (mkConst ``Internal.switchText) #[p.result, a, p.names, p.skip, mkNatLit i, ← p.posAt o a i xs]
+    let hsw ← mkAppOptM ``Internal.switchLaw #[some a, some p.names, some p.skip, none, none, none, none, none,
+      some (← p.posLawFrom o a i i xs)]
     return mkAppN (mkConst ``Internal.fieldLaw)
-      #[a, p.names, p.skip, t, p.result, inst, o, mkNatLit i, name, hn, nx, hnx, dv, k, kr, hk]
+      #[a, p.names, p.skip, t, p.result, inst, o, mkNatLit i, name, hn, nx, hnx, dv, k, kr, hk, sw, hsw]
   else return mkAppN (mkConst ``Internal.closeLaw) #[a, p.names, p.skip, p.result, o, mkNatLit i, ← p.done xs]
 
 /-- The proof that the rest of the reader from the text, from the field `i` on, gives the defaults where every field is absent. -/
@@ -561,8 +603,9 @@ partial def absentFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr)
     let k ← lam fun x => p.textFrom o a start (i + 1) (xs.push x)
     let dk ← lam fun x => p.defaultsFrom (i + 1) (xs.push x)
     let hk ← lam fun x => p.absentFrom o a start (i + 1) (xs.push x)
+    let sw := mkAppN (mkConst ``Internal.switchText) #[p.result, a, p.names, p.skip, mkNatLit i, ← p.posAt o a i xs]
     return mkAppN (mkConst ``Internal.fieldAbsent)
-      #[a, p.names, p.skip, t, p.result, o, mkNatLit i, hi, ← p.nextName (i + 1), r, dv, k, dk, hk]
+      #[a, p.names, p.skip, t, p.result, o, mkNatLit i, hi, ← p.nextName (i + 1), r, dv, k, sw, dk, hk]
   else return mkAppN (mkConst ``Internal.closeAbsent) #[p.names, p.result, ← p.done xs]
 
 /-- A function of the options and the text. -/
@@ -574,27 +617,35 @@ end Plan
 
 /-- The reader from the text, see `JsonLib.Internal.FromFields`, for the structure of the reader `f` from the index. `cut`: in parts,
 as `f` is. `from c i o a`: the part that reads the fields of the constructor `c` from `i` on, of the type
-`jsonRest% (Internal.Cont _) c i`. -/
-syntax (name := jsonText) "jsonText% " ident (&" cut")? (" from " ident num ident ident)? : term
+`jsonRest% (Internal.Cont _) c i`; with `pos`, of the second pass, of the type `jsonRest% (Internal.PosCont _) c i`. The reader
+takes the members in the order of the fields, and at a member of a later field switches to positions (`Internal.switchText`). -/
+syntax (name := jsonText) "jsonText% " ident (&" cut")? (&" pos")? (" from " ident num ident ident)? : term
 
 @[term_elab jsonText] def elabJsonText : TermElab := fun stx expected? => do
   let some expected := expected? | throwError "the type must be known"
   let expected ← instantiateMVars expected
   let fn := stx[1].getId
   let cut := !stx[2].isNone
-  let start := stx[3]
+  let pos := !stx[3].isNone
+  let start := stx[4]
   if start.isNone then
     let_expr Internal.TextReader α := expected | throwError "not the type of a reader from the text{indentExpr expected}"
     let p ← mkPlan fn cut (← whnfR α)
     let body ← Plan.withText fun o a => p.textFrom o a 0 0 #[]
-    return mkAppN (mkConst ``Internal.objectText) #[p.result, p.names, p.skip, ← p.nextName 0, ← p.defaultsFrom 0 #[], body]
+    let inOrder := mkAppN (mkConst ``Internal.objectText) #[p.result, p.names, p.skip, ← p.nextName 0, ← p.defaultsFrom 0 #[], body]
+    return inOrder
   let i := start[2].isNatLit?.get!
   let o ← elabTerm start[3] (mkConst ``ReadOptions)
   let a ← elabTerm start[4] (mkConst ``ByteArray)
   forallBoundedTelescope expected i fun xs e => do
-    let_expr Internal.Cont α := e | throwError "not the type of a part of a reader from the text{indentExpr e}"
-    let p ← mkPlan fn true (← whnfR α)
-    mkLambdaFVars xs (← p.textFrom o a i i xs)
+    if pos then
+      let_expr Internal.PosCont α := e | throwError "not the type of a part of a reader from the text{indentExpr e}"
+      let p ← mkPlan fn true (← whnfR α)
+      mkLambdaFVars xs (← p.posFrom o a i i xs)
+    else
+      let_expr Internal.Cont α := e | throwError "not the type of a part of a reader from the text{indentExpr e}"
+      let p ← mkPlan fn true (← whnfR α)
+      mkLambdaFVars xs (← p.textFrom o a i i xs)
 
 /-- The proof of the law of the reader from the text against the reader `f` from the index. `cut`: in parts, as `f` is. -/
 syntax (name := jsonTextLaw) "jsonTextLaw% " ident (&" cut")? : term
@@ -610,9 +661,30 @@ syntax (name := jsonTextLaw) "jsonTextLaw% " ident (&" cut")? : term
   let hu := if p.strict then mkAppN (mkConst ``Internal.skipsNone) #[kind, p.unknown]
     else mkApp (mkConst ``Internal.ignoresUnknown) kind
   let hd ← Plan.withText fun o a => p.absentFrom o a 0 0 #[]
-  return mkAppN (mkConst ``Internal.objectLaw)
+  let inOrder := mkAppN (mkConst ``Internal.objectLaw)
     #[p.names, p.skip, p.result, p.unknown, body, ← p.readFrom 0 0 #[], hb, hu, ← p.nextName 0, ← p.nameProof 0,
       ← p.defaultsFrom 0 #[], hd]
+  return inOrder
+
+/-- The law of the part of the reading at positions from the field `i` of the constructor `c` of `T`, as `posLawFrom` has it, for any
+options, text and values of the fields before; `type`: its statement. Each part has its law, so that the law at a field names the
+law of the next part instead of repeating the fields after it. -/
+syntax (name := jsonPosLaw) "jsonPosLaw% " (&"type ")? term:max ident ident num : term
+
+@[term_elab jsonPosLaw] def elabJsonPosLaw : TermElab := fun stx _ => do
+  let α ← instantiateMVars (← elabType stx[2])
+  let p ← mkPlan stx[3].getId true (← whnfR α)
+  let all ← withoutExporting (fieldTypes (← whnfR α))
+  let some (_, types) := all.find? (·.1 == stx[4].getId) | throwError "no constructor `{stx[4]}`"
+  let i := stx[5].isNatLit?.get!
+  withLocalDeclD `o (mkConst ``ReadOptions) fun o => withLocalDeclD `a (mkConst ``ByteArray) fun a => do
+    let rec go (k : Nat) (xs : Array Expr) : MetaM Expr := do
+      if k < i then withLocalDeclD (.mkSimple s!"x{k}") types[k]! fun x => go (k + 1) (xs.push x)
+      else
+        let h ← p.posLawFrom o a i i xs
+        if stx[1].isNone then mkLambdaFVars (#[o, a] ++ xs) h
+        else mkForallFVars (#[o, a] ++ xs) (← instantiateMVars (← inferType h))
+    go 0 #[]
 
 /-! ## The handler -/
 
@@ -655,15 +727,29 @@ def mkFromJson (T : Name) (cut : Bool) : TermElabM (Array Command × Array Comma
   let textOk := !recursive && isStructure (← getEnv) T
   let textFn := mkIdent (fn.getId ++ `text)
   let lawFn := mkIdent (fn.getId ++ `text_law)
-  let textParts ← if !textOk then pure #[] else sizes.flatMapM fun (c, size) =>
-    (Array.range ((size - 1) / partSize)).reverse.mapM fun j => do
-      let i := (j + 1) * partSize
-      let name := mkIdent (← textPartName fn.getId c i)
+  -- a part of the reading at positions at every field, one of the reader at every `partSize` fields
+  let textParts ← if !textOk then pure #[] else sizes.flatMapM fun (c, size) => do
+    (Array.range (size - 1)).reverse.flatMapM fun j => do
+      let i := j + 1
       let bs := header.binders ++ #[← `(bracketedBinder| (o : ReadOptions)), ← `(bracketedBinder| (a : ByteArray))]
-      let type ← `(jsonRest% (Internal.Cont $header.targetType) $(mkIdent c) $(quote i))
-      let body ← `(jsonText% $fn cut from $(mkIdent c) $(quote i) o a)
-      if hidden then `(private def $name:ident $bs:bracketedBinder* : $type := $body)
-      else `(def $name:ident $bs:bracketedBinder* : $type := $body)
+      let kinds : Array Bool := (if i % partSize == 0 then #[false] else #[]).push true
+      kinds.flatMapM fun (pos : Bool) => do
+        let name := mkIdent (← textPartName fn.getId c i pos)
+        let (type, body) ← if pos then
+            pure (← `(jsonRest% (Internal.PosCont $header.targetType) $(mkIdent c) $(quote i)),
+              ← `(jsonText% $fn cut pos from $(mkIdent c) $(quote i) o a))
+          else
+            pure (← `(jsonRest% (Internal.Cont $header.targetType) $(mkIdent c) $(quote i)),
+              ← `(jsonText% $fn cut from $(mkIdent c) $(quote i) o a))
+        let part ← if hidden then `(private def $name:ident $bs:bracketedBinder* : $type := $body)
+          else `(def $name:ident $bs:bracketedBinder* : $type := $body)
+        if !pos then return #[part]
+        let lawName := mkIdent ((← textPartName fn.getId c i pos) ++ `law)
+        let lawType ← `(jsonPosLaw% type $header.targetType $fn $(mkIdent c) $(quote i))
+        let law ← `(jsonPosLaw% $header.targetType $fn $(mkIdent c) $(quote i))
+        let law ← if hidden then `(private theorem $lawName:ident $header.binders:bracketedBinder* : $lawType := $law)
+          else `(theorem $lawName:ident $header.binders:bracketedBinder* : $lawType := $law)
+        return #[part, law]
   let textDefs ← if !textOk then pure #[] else do
     -- Public, as the reader from the index is, even for a type with private parts: the instance, whose value is exposed, names
     -- them. Their bodies are not exposed, so they may use the private parts.

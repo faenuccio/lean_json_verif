@@ -379,6 +379,7 @@ def read (α : Type) [FromJson α] [Repr α] (s : String) (o : ReadOptions := {}
 #guard read Defaults "{}" = "{ c := 3, a := 1, b := 2 }"
 #guard read Defaults "{\"a\":5}" = "{ c := 7, a := 5, b := 6 }"
 #guard read Defaults "{\"b\":5}" = "{ c := 6, a := 1, b := 5 }"
+#guard read Defaults "{\"zz\":0,\"b\":5,\"a\":4}" = "{ c := 6, a := 4, b := 5 }"
 #guard (fromString? Both "{\"z\":1}").toOption.map (fun b => (b.x, b.y, b.z, b.w)) = some (2, 3, 1, 3)
 #guard (fromString? Both "{\"z\":1,\"X\":7,\"w\":4,\"x\":0}").toOption.map (fun b => (b.x, b.y, b.z, b.w)) = some (7, 4, 1, 4)
 
@@ -478,8 +479,7 @@ def wide (n : Nat) : String :=
 #guard read Wide50 (wide 49) = read Wide50 ((wide 49).replace "\"f1\":0," "\"f1\":0,\"f49\":[],")
 #guard read Wide50 (wide 45) = "line 1, column 1: missing field \"f45\""
 
--- the reader from the text, which reads without the index: it has to read these, not give up. The members come in the order in
--- which the fields are read: a field whose default depends on later fields after them.
+-- the reader from the text, which reads without the index: it has to read these, not give up, with the members in any order
 /-- Whether the reader from the text of `α` reads `s`, rather than giving up. -/
 def fromText? (α : Type) [FromJson α] (s : String) : Bool :=
   match (FromJson.fromText (α := α)).text {} s.toUTF8 0 with
@@ -487,15 +487,24 @@ def fromText? (α : Type) [FromJson α] (s : String) : Bool :=
   | .fail => false
 #guard fromText? Defaults "{}"
 #guard fromText? Defaults "{ \n }"
+#guard fromText? Defaults "{\"zz\":[1,{}]}"
 #guard fromText? Defaults "{\"a\":2, \"c\":3}"
 #guard fromText? Both "{\"z\":1,\"X\":7,\"w\":4,\"y\":4}"
 #guard fromText? Both "{\"z\":1,\"other\":{\"X\":[true]}}"
 #guard fromText? KnownMore "{\"a\":1,\"c\":2}"
 #guard fromText? (Pair Nat (Pair Bool String)) "{\"fst\":1,\"snd\":{\"fst\":true,\"snd\":\"s\"}}"
+#guard fromText? (Pair Nat (Pair Bool String)) "{\"snd\":{\"snd\":\"s\",\"fst\":true},\"fst\":1}"
+#guard fromText? (Nat × Pair Nat Bool) "[1,{\"snd\":true,\"fst\":2}]"
 #guard fromText? Wide20 "{\"f0\":0,\"f3\":true,\"f5\":5,\"u\":[1,{\"v\":null}],\"f8\":false,\"f10\":10,\"f13\":true,\"f15\":15,\"f18\":false}"
 #guard fromText? Named "{\"type\":\"t\"}"
--- it gives up on members out of order, unknown members of a `json_strict` type and names with escapes
-#guard !fromText? Defaults "{\"b\":2,\"a\":1}"
+#guard fromText? Defaults "{\"b\":2,\"a\":1}"
+#guard fromText? Defaults "{\"c\":3,\"a\":2}"
+#guard fromText? Both "{\"y\":4,\"w\":4,\"X\":7,\"z\":1}"
+#guard fromText? KnownMore "{\"c\":2,\"a\":1}"
+#guard fromText? Wide20 "{\"f18\":false,\"u\":[1,{\"v\":null}],\"f0\":0,\"f15\":15,\"f3\":true,\"f13\":true,\"f5\":5,\"f10\":10,\"f8\":false}"
+-- it gives up on repeated names, unknown members of a `json_strict` type and names with escapes
+#guard !fromText? Defaults "{\"b\":2,\"a\":1,\"b\":3}"
+#guard !fromText? KnownMore "{\"c\":2,\"a\":1,\"d\":2}"
 #guard !fromText? KnownMore "{\"a\":1,\"d\":2}"
 #guard !fromText? Single "{\"\\u0061\":1}"
 #guard !fromText? Named "{\"type\":\"t\",\"a\\\"b\\\\é\\n\":1}"

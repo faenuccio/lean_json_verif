@@ -31,8 +31,10 @@ were written against commit d9cacd1, and their line numbers refer to it.
   proofs, in three stages (numbers, strings and containers; derived structures; alternatives and recursive types). Stage 1 is done:
   arrays of numbers, strings, options and pairs in 0.44 to 0.96 of the time. Stage 2 too: derived structures, unknown members
   skipped, absent fields at the cost of a comparison, an empty object at once, records in 0.59 to 0.61, canada 0.75 to 0.81; a text where the reader gives up
-  (an object with members out of order, as in orders and products, or a field of a type without a reader from the text) is read as
-  before if that comes early, and up to 1.7 times as slowly if it comes late, whatever the size; an error at the end, up to 2.6.
+  (a field of a type without a reader from the text, a repeated name) is read as before if that comes early, and up to 1.7 times
+  as slowly if it comes late, whatever the size; an error at the end, up to 2.6. Members in any order are read straight from the text too (2b),
+  each value once: products 0.74 to 0.75, records out of order 0.84 to 0.94, orders 0.95 to 0.96 (absent optional fields are checked
+  by a look at the rest of the object); the worst, structures inside each other with members out of order at every level, 1.33.
   Values are looked up in a document, without a tree, with a proof that the results agree (V1): to parse and look up a few values takes
   0.24 to 0.46 of the time of a tree on ordinary files. Each lookup is slower than in a tree, so beyond about 50 to 2,000 lookups in
   the same text a tree is faster.
@@ -1758,12 +1760,86 @@ The reader from the text reads up to the place where it gives up, and the index 
 text costs up to about 1.7, whatever its size. An empty object took 1.22 to 1.25 for 30 fields when each absent field was a step
 of the reader (a review measured 0.94 to 0.97 for 10 fields and 1.43 to 1.48 for 60); it now gives the defaults at once. Objects
 with one or two fields present and the others absent still take a step for each field, so they gain less with more fields (0.54
-for 10, about 0.8 from 60 on), but no loss was measured. The values were
+for 10, about 0.8 from 60 on). An object whose only member is unknown took a step for each field too: 0.85 to 0.92 for 30
+fields, 1.04 to 1.08 for 100, as a review found; since 2b it gives the defaults at once as well. The values were
 compared with those of the old definition on the test corpora with all the types of the harness, on the 20,000 random texts of stage 1
 and on 4,000 texts of records with unknown members of random values, a third of them with an error (seed 2026), and in the
 harness of the review (derived structures of every kind, mutated, with 7 sets of options; and its chosen cases), run again by the
 author with more seeds: 896,322 comparisons, no difference. Tests check that the reader from the text reads, rather than gives up, for defaults, `json_names`, `json_strict`,
 inherited fields, a generic structure and 20 fields in parts.
+
+*Stage 2b, done.* `JsonLib.Internal.FromMembers` (460 lines) and changes to `JsonLib.Internal.FromFields` and to the meta code.
+The reader in the order of the fields now goes on where a member comes early, with each value read once. At the field `i`, if the
+next member is of a later field `n`:
+
+* if the field has a default, it is taken as absent, once it is known that the rest of the object has its members in the order of
+  the fields and none of a field taken as absent. The first time, `switchText` goes through the rest of the object (`scanMembers`:
+  `skipFrom` skips the values, and unknown members unless `json_strict`, and the field of each name is searched from the next field
+  on first); if the members are in order, the reader goes on in order, and the continuation knows it (`ordered`), so that later absent
+  fields take a comparison;
+* otherwise, and for a field without a default, the values of the fields from `i` on are read at the positions found
+  (`posField`), with the values of the fields before `i` kept. The reading at positions has a part at every field, which the switch
+  at that field calls; with parts of 8 fields, each field would hold the reading of the rest of its part, and the generated C of
+  the review's harness was 75 MB instead of 32 MB (now 40 MB).
+
+Either way each value is skipped at most once and read once: nothing is read again, at any level. A repeated name or a name with
+escapes still makes the reader give up. The law of a field taken as absent holds whether the check was made or not (`deferLaw`): a
+later member of the field makes the reader give up. That of the switch rests on `scan_spec`: the positions are those of the values
+of the members as `go` makes them, in any order (`ReadMembers`, now with the fields from `i` on in any order), and `entries` gives
+the same slots for them.
+
+The first version (a second pass over the whole object where the reader in order gave up, for structures at most two levels deep)
+read values again at each level: a review measured 6.1 to 6.5 for structures inside each other whose leaves had two members swapped,
+and 1.39 to 1.44 for flat records with two members swapped. Three other designs were measured and left: no default taken as absent
+without looking at the whole rest (sparse objects up to 3.4, orders 0.93); a default taken as absent with no check, giving up when a
+member of the field comes later (sparse objects 0.56 to 0.91, but orders 1.19, as 5 customers in 2,674 have their optional members
+after the address, and a late member at the end of 2 MB 1.5); and the check kept pending, made only when an earlier field comes or
+before an object or an array, so that only scalars are read again (the closure of the check holds the values before the field,
+which made the generated code grow with the square of the fields: the 100-field records 0.83, structures inside each other 1.8).
+Two refinements for structures whose fields after a point are all scalar were measured and left too. Guessing absent there, with a
+second reading from that field where the guess gives up, makes the rest of the reader a function called in the middle of a field,
+not a jump at its end: in-order records of 100 fields took 1.52. Guessing absent for a whole structure of scalar fields, with a second
+reading of the object where that gives up, brought sparse objects to 0.73–0.94, but the 30 fields with names sorted took 1.65–1.67 and
+leaves with two members swapped, inside structures, 1.83–1.93.
+Measured as stage 2, 7 layouts, 2 rounds, on the review's inputs and more:
+
+| | time |
+|---|--:|
+| products; records; canada; the 100-field records | 0.74–0.75; 0.59–0.61; 0.76–0.79; 0.73–0.75 |
+| orders, whose absent optional fields are checked (stage 2: about 1.00, as most give up) | 0.95–0.96 |
+| an order of 818 bytes whose last two members are swapped (1.66–1.69 in stage 2) | 0.76–0.77 |
+| records, the one in the middle with two members swapped; only the last | 0.58–0.60; 0.59–0.61 |
+| records with members shuffled; sorted by name; reversed | 0.84–0.87; 0.88–0.94; 0.89–0.94 |
+| records sorted by name, without the members that are `null` | 0.90–0.93 |
+| products with members shuffled; the 100-field records shuffled | 0.89–0.91; 0.95–0.98 |
+| records of four fields, the last two swapped; reversed; only in the last record | 0.83–0.91; 0.89–0.91; 0.52–0.54 |
+| two structures inside each other, in order; a list of them in order | 0.54–0.56; 0.52–0.54 |
+| 10, 30, 60, 100 `Option Nat` fields: `{}`, the first or the last present, mixed | 0.72–0.78; 0.82–0.85; 0.78–0.84; 0.75–0.77 |
+| 10 `Option Nat` fields, a third present; the last only; 30 with similar unknown names | 1.07–1.11; 0.93–1.07; 0.84–0.89 |
+
+**Worse:**
+
+| | time |
+|---|--:|
+| a structure with an `Option Nat` and a structure, the structure first, at each of three levels; leaves with two members swapped | 1.07–1.12; 1.21–1.27 |
+| a large structure with an array of such leaves, the array first; inside another, the inner one first | 1.04–1.11; 1.25–1.33 |
+| the same, small, many of them; with structures of two levels in the array | 1.25–1.32; 1.23–1.30 |
+| orders with members shuffled at every level; sorted by name | 1.10–1.13; 1.10–1.13 |
+| 30 `Option Nat` fields, half of them present; 60, a third; 30 and 60, only the last | 1.16–1.18; 1.21–1.22; 1.07–1.21; 1.03–1.13 |
+| 60 and 100 `Option Nat` fields, the first and the middle present | 1.02–1.05; 0.97–1.06 |
+| 30 `Option Nat` fields, half present, members shuffled; sorted by name | 1.04–1.06; 1.06–1.07 |
+| records with members shuffled, and an error of type at the end | 1.76–1.79 |
+
+The cost is that of looking at the rest of the object once: where a member comes early, the values after it are skipped, then read.
+For structures out of order at every level, each level skips what is inside it once, so the time grows with the depth but not
+exponentially. For sparse objects, whose values are small, the skip costs about as much as the reading. The errors at the end are
+as in stage 2 (type 1.51–1.54, syntax 2.53–2.58). The values were compared with those of the old definition as in stage 2 (corpora,
+random texts, the harness of the review), no difference; tests check that members in any order are read, with values, for defaults,
+a generic structure and a pair, and that a repeated name, an unknown member of a `json_strict` type and a name with escapes still make
+it give up.
+
+Generic structures, such as `Pair Nat String`, have a reader from the text where their type arguments have one; it is given by the
+instances of the arguments. A pair (`α × β`) is read as an array of two values, with the readers of `α` and `β`.
 
 `ChallengeLib.lean` does not change: the guarantees about typed reading are about `fromBytes?` and `fromString?`, whose definitions stay;
 the `csimp` theorem proves that the compiled program gives the same. The interface (`json_lib/api/JsonLib.api`) changes only in
