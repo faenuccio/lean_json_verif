@@ -31,6 +31,9 @@ public import JsonLib.Internal.Valid
 
 @[expose] public section
 
+-- Not part of the interface, so the names need no docstring.
+set_option linter.missingDocs false
+
 namespace JsonLib.Internal
 
 /-- The arrays and objects around the innermost one, with what each contains so far. For an object also the names expected, whether

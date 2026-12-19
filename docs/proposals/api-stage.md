@@ -294,6 +294,19 @@ Hiding moves names into `Internal` but leaves them public, so the linter still a
 get one line each, or the linter is switched off for `Internal` modules with `set_option linter.missingDocs false` at
 their head. The second is proposed: the guide says that `Internal` can change without notice.
 
+(Done, as step 6. `linter.missingDocs = true` is set for the library `JsonLib` in `json_lib/lakefile.toml`, and the
+library builds without a warning, so CI keeps it so. It is switched off with `set_option linter.missingDocs false`, with
+a one-line comment, in the 18 modules under `JsonLib/Internal/` and the two deriving modules, and in each
+`namespace Internal` block of the other modules (16 blocks in 13 modules), where the scope of the option ends with the
+block. Nothing else is switched off: every other module is checked in full. New docstrings: the seven rules of the `json%`
+syntax; the root module `JsonLib`, which doc-gen4 shows as the landing page of the API reference (the three ways in, and a
+link to the guarantees page); and one line each for the internals outside `Internal` that had none, which says that they
+are internal and may change: `Doc.Node.intSlow?`, `natSlow?`, `getSlow?`, `int64?`, `uint64Slow?`, `int64Slow?`,
+`uint64Fast?`, `int64Fast?`, and in `Internal`, `Json.writeFast`, `appendToFast`, `writeToFast` and the fields of
+`JsonNumber.Leading`, which are declared outside an `Internal` block. The other internals outside `Internal` that the
+README lists (the parts of derived readers, the helpers of `Doc.Node`) already had docstrings; whether they move (option
+A of §4.1) is still open.)
+
 ### 5.2 The public names do not change unnoticed: a dump compared in CI
 
 No tool of Lean, Lake or doc-gen4 does this. A script of 30 lines does
@@ -375,7 +388,7 @@ whether `ChallengeLib.lean` changes.
 | 3 | (done) **One rule for names**: (3a, done) `fromJson? α j`; (3b, done) `Doc.parse` for a `String`, `Doc.parseBytes` for bytes; `Doc.Node.is` → `isString`. | 1 d, mechanical (about 180 mentions of `Doc.parse`, 26 of `fromJson?` in the proofs, the guide, the fuzzer and the benchmarks) | renames | ⚠ the text of the statements about `Doc.parse` and the names of their theorems |
 | 4 | (done) **Accessors on trees**: `Json.str?`, `bool?`, `nat?`, `int?`, `elems?`, `kind`; `Json.mergePatch` (RFC 7396); `toJsonString` with `WriteOptions`. | 1 d | one-line theorems; `mergePatch` a theorem on the members it gives | five new guarantees, `tree_accessors` to `typed_write_options` |
 | 5 | (partly done, option B, §4.1) **Hide what is internal**: move the names marked "hide" in section 4 into `JsonLib.Internal` (public, as derived code needs them); `Expected` out of it; the constructors of `Reader` private. | 2–3 d, mostly renames across 33,000 lines of proofs | renames | ⚠ the names marked † appear in statements; the meaning does not change |
-| 6 | **A docstring on every public name, checked**: `linter.missingDocs = true` for the library, off at the head of `Internal` modules; docstrings for what remains, the `json%` syntax first; the docstring of the root module `JsonLib` as the landing page, with the three ways in and the guarantees. After step 5, so that no docstring is written for a name that moves. | 1 d | none | none |
+| 6 | (done) **A docstring on every public name, checked**: `linter.missingDocs = true` for the library, off at the head of `Internal` modules; docstrings for what remains, the `json%` syntax first; the docstring of the root module `JsonLib` as the landing page, with the three ways in and the guarantees. After step 5, so that no docstring is written for a name that moves. | 1 d | none | none |
 | 7 | (done) **The API dump in CI**: `json_lib/scripts/api_dump.lean`, the committed `json_lib/api/JsonLib.api`, one CI step that compares. After step 5, else the first dump is soon stale. | 0.5 d | none | none |
 | 8 | **Documentation pages**: a `docs/api/` package with doc-gen4 `v4.37.0`, built by a CI job; published, if wanted, on GitHub Pages. **Done, before steps 5 to 7** (§5.4): `docs/site/`, with the guarantees rendered by Verso. | 0.5 d | none | none |
 | 9 | (done) **The examples in CI**, and the toolchain check extended to `examples/lean-toolchain`. | 1 h | none | none |

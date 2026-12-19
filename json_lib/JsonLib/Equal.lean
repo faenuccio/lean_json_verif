@@ -17,6 +17,8 @@ instance : Hashable JsonNumber := ⟨fun n => mixHash (hash n.neg) (mixHash (has
 
 namespace Internal
 
+set_option linter.missingDocs false
+
 /-! ## Equality -/
 
 /-- The position of each name. -/

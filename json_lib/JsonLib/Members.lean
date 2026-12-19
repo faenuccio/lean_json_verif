@@ -17,6 +17,8 @@ namespace JsonLib
 
 namespace Internal
 
+set_option linter.missingDocs false
+
 /-- The members so far, and the place of each name among them. -/
 structure Distinct (d : Doc) where
   /-- the place of each name -/

@@ -20,6 +20,8 @@ namespace JsonLib
 
 namespace Internal
 
+set_option linter.missingDocs false
+
 /-- The next byte 0x0A from `i` on, or the end. -/
 def lineEnd (a : @& ByteArray) (i : Nat) : Nat :=
   if h : i < a.size then if a[i] = 0x0A then i else lineEnd a (i + 1) else i

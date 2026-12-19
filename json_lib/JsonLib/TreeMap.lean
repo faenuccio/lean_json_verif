@@ -15,6 +15,8 @@ namespace JsonLib
 
 namespace Internal
 
+set_option linter.missingDocs false
+
 /-- Take the member with the nodes `k` and `v` into the map from names to the entries of their values. The option for
 repeated names decides between this value and an earlier one. -/
 @[inline] def noteMember {d : Doc} (at_ : Std.TreeMap String Nat) (k v : d.Node) : Except d.Error (Std.TreeMap String Nat) :=

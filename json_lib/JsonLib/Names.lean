@@ -287,6 +287,8 @@ end Names
 
 namespace Internal
 
+set_option linter.missingDocs false
+
 /-- Keep one of the members with equal names, the first or the last, at the place of the first. -/
 def selectMembers (last : Bool) (ks : Array String) (vs : Array Json) : Array String × Array Json :=
   let (ks, vs, _) := (ks.zip vs).foldl (init := (#[], #[], ({} : Std.TreeMap String Nat)))

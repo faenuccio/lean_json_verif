@@ -15,6 +15,8 @@ namespace JsonLib
 
 namespace Internal
 
+set_option linter.missingDocs false
+
 /-- Names and values of an object without the surplus, if their numbers differ. -/
 @[inline] def trim (ns : Names) (vs : Array Json) : Names × Array Json :=
   if ns.keys.size = vs.size then (ns, vs)

@@ -31,6 +31,8 @@ structure Pointer where
 
 namespace Internal
 
+set_option linter.missingDocs false
+
 /-- A token as it is written: `~` as `~0`, `/` as `~1`. -/
 def escapeToken : List Char → List Char
   | [] => []

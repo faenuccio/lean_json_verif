@@ -13,6 +13,9 @@ public import JsonLib.Internal.Index
 
 @[expose] public section
 
+-- Not part of the interface, so the names need no docstring.
+set_option linter.missingDocs false
+
 namespace JsonLib.Internal
 
 /-- Inside a string, between two characters: the position before the first character that is wrong, or of the closing quotation

@@ -19,6 +19,8 @@ def Internal.lineAt (n : Nat) : String := pushMany ' ' n "\n"
 
 namespace Internal
 
+set_option linter.missingDocs false
+
 theorem pushMany_append (c : Char) : ∀ (n : Nat) (out : String), pushMany c n out = out ++ pushMany c n ""
   | 0, out => by simp [pushMany]
   | n + 1, out => by
@@ -85,11 +87,13 @@ def appendTo (j : Json) (out : String) : String :=
 
 /-! What the compiled program runs: `writeFast`, `appendToFast`, `writeToFast`. -/
 
+/-- What the compiled program runs for `Json.write`. -/
 def _root_.JsonLib.Internal.Json.writeFast (j : @& Json) (o : WriteOptions := {}) : String :=
   Id.run (Internal.writeValueFast pure (Internal.Layout.space o.layout) (o.layout matches .compact) o.asciiOnly j "")
 @[csimp] theorem write_fast : @write = @Internal.Json.writeFast := by
   funext j o; exact (congrArg Id.run (Internal.writeValueFast_eq (fun h => Internal.plain_space h) j "")).symm
 
+/-- What the compiled program runs for `Json.appendTo`. -/
 def _root_.JsonLib.Internal.Json.appendToFast (j : @& Json) (out : String) : String :=
   Id.run (Internal.writeValueFast pure (Internal.Layout.space Layout.compact) true false j out)
 @[csimp] theorem appendTo_fast : @appendTo = @Internal.Json.appendToFast := by
@@ -104,6 +108,7 @@ def writeTo (h : IO.FS.Stream) (j : Json) (o : WriteOptions := {}) : IO Unit := 
     if 65536 < out.utf8ByteSize then do h.putStr out; return "" else return out
   h.putStr (← Internal.writeValue flush (Internal.Layout.space o.layout) o.asciiOnly j "")
 
+/-- What the compiled program runs for `Json.writeTo`. -/
 def _root_.JsonLib.Internal.Json.writeToFast (h : IO.FS.Stream) (j : @& Json) (o : WriteOptions := {}) : IO Unit := do
   let flush (out : String) : IO String :=
     if 65536 < out.utf8ByteSize then do h.putStr out; return "" else return out

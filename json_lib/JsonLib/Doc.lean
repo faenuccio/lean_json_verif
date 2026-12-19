@@ -50,6 +50,8 @@ structure Doc.Node (d : Doc) where
 
 namespace Internal
 
+set_option linter.missingDocs false
+
 /-- The node with its entry at the place `p` of the packed index. Every `p` below the size of this index is the place of an entry. For
 another number the accessors return something arbitrary, so the constructor is private, and `Doc.node?` checks the number. -/
 @[inline, no_expose] def node (d : Doc) (p : Nat) : d.Node := ⟨p⟩
@@ -75,6 +77,8 @@ structure Doc.Error (d : Doc) where
 abbrev Doc.Decode (d : Doc) (α : Type u) : Type u := Except d.Error α
 
 namespace Internal
+
+set_option linter.missingDocs false
 
 /-! ## The index -/
 
@@ -392,7 +396,9 @@ def word (n : d.Node) : UInt64 :=
     if n.endOf - n.start ≤ 18 then wordAt d.bytes n.start.toUSize n.endOf.toUSize else n.longWord
   else noWord
 
+/-- Internal, not part of the interface, and may change: `int?`, which the compiled program calls when the word does not answer. -/
 @[noinline] def intSlow? (n : d.Node) : Except d.Error Int := n.int?
+/-- Internal, not part of the interface, and may change: `nat?`, which the compiled program calls when the word does not answer. -/
 @[noinline] def natSlow? (n : d.Node) : Except d.Error Nat := n.nat?
 
 /-- `int?`, as it is compiled. -/
@@ -625,6 +631,7 @@ theorem slotOf_eq {n : d.Node} {name : String} (h : n.slotOf name ≠ 1) :
     · exact absurd rfl h
   · exact absurd rfl h
 
+/-- Internal, not part of the interface, and may change: `get?`, which the compiled program calls when the fast search does not answer. -/
 @[noinline] def getSlow? (n : d.Node) (name : String) : Except d.Error (Option d.Node) := n.get? name
 
 /-- `get?`, as it is compiled: the loop of `slotOf`, without an object for each member. -/

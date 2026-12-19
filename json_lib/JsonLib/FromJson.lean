@@ -152,6 +152,7 @@ variable {d : Doc}
 
 /-- A number, or the string of its digits, see the instance. -/
 @[inline] def uint64? (n : d.Node) : Except d.Error UInt64 := n.natOrDigits? 64 "UInt64" (·.toUInt64?) .ofNat
+/-- Internal, not part of the interface, and may change: the `Int64` that a number stands for, for the instance. -/
 @[inline] def int64? (n : d.Node) : Except d.Error Int64 :=
   match n.num? with
   | .ok x => match x.toInt64? with | some x => .ok x | none => n.fail (.outOfRange "Int64")
@@ -159,11 +160,15 @@ variable {d : Doc}
 
 /-! As for `nat?` and `int?`, the compiled program first asks for a word. -/
 
+/-- Internal, not part of the interface, and may change: `uint64?`, which the compiled program calls when the word does not answer. -/
 @[noinline] def uint64Slow? (n : d.Node) : Except d.Error UInt64 := n.uint64?
+/-- Internal, not part of the interface, and may change: `int64?`, which the compiled program calls when the word does not answer. -/
 @[noinline] def int64Slow? (n : d.Node) : Except d.Error Int64 := n.int64?
+/-- Internal, not part of the interface, and may change: what the compiled program runs for `uint64?`. -/
 @[inline] def uint64Fast? (n : d.Node) : Except d.Error UInt64 :=
   let w := n.word
   if w < 0x8000000000000000 then .ok w else n.uint64Slow?
+/-- Internal, not part of the interface, and may change: what the compiled program runs for `int64?`. -/
 @[inline] def int64Fast? (n : d.Node) : Except d.Error Int64 :=
   let w := n.word
   if w = Internal.noWord then n.int64Slow? else .ok w.toInt64

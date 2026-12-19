@@ -39,6 +39,9 @@ import Lean.Elab.Command
 
 public meta section
 
+-- Not part of the interface, so the names need no docstring.
+set_option linter.missingDocs false
+
 namespace JsonLib.Deriving
 
 open Lean Meta Elab Term Command Elab.Deriving

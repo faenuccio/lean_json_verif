@@ -18,6 +18,7 @@ name = "JsonLib"
 roots = ["JsonLib", "JsonLib.Interop"]
 # The proofs in `json_lib_verif` see the private constructor of `Doc.Node` with `import all`.
 allowImportAll = true
+leanOptions = { linter.missingDocs = true }
 
 # `lake test`: whether the time grows linearly with the input.
 [[lean_exe]]

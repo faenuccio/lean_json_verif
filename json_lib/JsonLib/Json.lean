@@ -15,6 +15,8 @@ namespace JsonLib
 
 namespace Internal
 
+set_option linter.missingDocs false
+
 /-- The arrays and objects around the innermost one. -/
 inductive Frames where
   | nil

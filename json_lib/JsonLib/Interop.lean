@@ -26,6 +26,8 @@ namespace JsonLib
 
 namespace Internal
 
+set_option linter.missingDocs false
+
 /-! ## Trees of any kind
 
 Both conversions go through one kind of tree and build the other. They do it with a stack of their own, so that deep
