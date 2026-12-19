@@ -148,12 +148,19 @@ def sumLines (h : IO.FS.Stream) : IO Nat :=
       | .ok xs => return sum + xs.sum
       | .error e => throw (.userError (toString e))
 
+/-- The sum of each line, an array of numbers, or `none`; up to 8 tasks parse and decode the lines. -/
+def lineSums (a : ByteArray) : Array (Nat × Option Nat) :=
+  LineReader.readParallel a fun n r => (n, r.toOption.bind fun d => (d.decode? (Array Nat)).toOption.map (·.sum))
+
+#guard lineSums "[1,2]\n\n[3]\n[\"4\"]".toUTF8 = #[(1, some 3), (3, some 3), (4, none)]
+
 def streamOf (s : String) : BaseIO IO.FS.Stream := return .ofBuffer (← IO.mkRef { data := s.toUTF8 })
 
 /-- info: 10 -/
 #guard_msgs in #eval show IO Nat from do sumLines (← streamOf "[1,2]\n\n[3]\n[4]")
 /-- error: line 2, column 2, at [0]: expected number, found string -/
 #guard_msgs in #eval show IO Nat from do sumLines (← streamOf "[1,2]\n[\"3\"]\n[4]")
+
 
 /-! ## Changing over from `Lean.Json` -/
 

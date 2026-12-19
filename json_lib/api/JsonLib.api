@@ -240,6 +240,7 @@ inductive JsonLib.LineReader : Type
 def JsonLib.LineReader.feed : JsonLib.LineReader → ByteArray → Array (Nat × Except JsonLib.ParseError JsonLib.Doc) × JsonLib.LineReader
 def JsonLib.LineReader.finish : JsonLib.LineReader → Option (Nat × Except JsonLib.ParseError JsonLib.Doc)
 def JsonLib.LineReader.read : List ByteArray → optParam JsonLib.ReadOptions { } → Array (Nat × Except JsonLib.ParseError JsonLib.Doc)
+def JsonLib.LineReader.readParallel : {β : Type} → ByteArray → (Nat → Except JsonLib.ParseError JsonLib.Doc → β) → optParam JsonLib.ReadOptions { } → optParam Nat 8 → Array β
 def JsonLib.LineReader.start : optParam JsonLib.ReadOptions { } → JsonLib.LineReader
 inductive JsonLib.LoneSurrogates : Type
 def JsonLib.LoneSurrogates.ofNat : Nat → JsonLib.LoneSurrogates

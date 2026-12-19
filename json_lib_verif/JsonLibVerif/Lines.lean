@@ -405,6 +405,211 @@ theorem LineReader.foldPiece_eq {m : Type → Type} [Monad m] [LawfulMonad m] {�
       let acc ← (r.feed piece).1.foldlM (fun acc r => f acc r.1 r.2) acc
       return (acc, (r.feed piece).2) := foldFrom_eq
 
+/-! ## Several tasks -/
+
+theorem splitLines_ne_nil (s : List UInt8) : splitLines s ≠ [] := by
+  cases s with
+  | nil => simp [splitLines]
+  | cons c s =>
+    rw [splitLines]; split
+    · exact List.cons_ne_nil _ _
+    · split <;> exact List.cons_ne_nil _ _
+
+/-- A text with 0x0A between two parts has the lines of the first part and then those of the second. -/
+theorem splitLines_newline (x y : List UInt8) : splitLines (x ++ 0x0A :: y) = splitLines x ++ splitLines y := by
+  induction x with
+  | nil => simp [splitLines]
+  | cons c x ih =>
+    rw [List.cons_append, splitLines, splitLines, ih]
+    by_cases hc : c = 0x0A
+    · simp only [hc, ite_true, List.cons_append]
+    · simp only [hc, ite_false]
+      obtain ⟨l, ls, e⟩ := List.exists_cons_of_ne_nil (splitLines_ne_nil x)
+      rw [e]; rfl
+
+theorem length_splitLines (s : List UInt8) : (splitLines s).length = s.count 0x0A + 1 := by
+  induction s with
+  | nil => rfl
+  | cons c s ih =>
+    rw [splitLines]
+    by_cases hc : c = 0x0A
+    · subst hc; simp [ih]
+    · simp only [hc, ite_false]
+      obtain ⟨l, ls, e⟩ := List.exists_cons_of_ne_nil (splitLines_ne_nil s)
+      rw [e] at ih ⊢
+      simp only [List.length_cons] at ih ⊢
+      rw [List.count_cons_of_ne hc, ih]
+
+namespace Internal
+
+namespace Line
+
+theorem results_append (o : ReadOptions) : ∀ (k : Nat) (ls ms : List (List UInt8)),
+    results o k (ls ++ ms) = results o k ls ++ results o (k + ls.length) ms
+  | k, [], ms => by simp [results]
+  | k, l :: ls, ms => by
+    rw [List.cons_append, results, results, results_append o (k + 1) ls ms, List.append_assoc, List.length_cons,
+      show k + 1 + ls.length = k + (ls.length + 1) by omega]
+
+/-- An empty line gives nothing. -/
+theorem result?_nil (o : ReadOptions) (k : Nat) : result? o k ⟨#[]⟩ = none := by
+  have hb : ∀ i, blankFrom ⟨#[]⟩ i = true := fun i => by
+    rw [blankFrom, dite_eq_right (show ¬ i < (⟨#[]⟩ : ByteArray).size from Nat.not_lt_zero i)]
+  have ht : ∀ (o' : ReadOptions) (m : Nat), m = 0 → (Reading.tooLong? o' m).isNone = true := by
+    intro o' m h; subst h; unfold Reading.tooLong?; split
+    · next n _ => simp
+    · rfl
+  unfold result? skipped
+  simp only [hb, Bool.and_true]
+  rw [ht _ _ (by show 0 - _ = 0; omega)]
+  rfl
+
+theorem results_nil (o : ReadOptions) (k : Nat) : results o k [[]] = [] := by
+  simp [results, result?_nil]
+
+/-- **A text can be cut after 0x0A**: the lines of the second part are those of the whole that follow, numbered on. -/
+theorem results_cut (o : ReadOptions) (k : Nat) (x r : List UInt8) :
+    results o k (splitLines (x ++ 0x0A :: r)) =
+      results o k (splitLines (x ++ [0x0A])) ++ results o (k + (x ++ [0x0A]).count 0x0A) (splitLines r) := by
+  rw [splitLines_newline, splitLines_newline, results_append, results_append, length_splitLines, show splitLines [] = [[]] from rfl,
+    results_nil, List.append_nil, List.count_append]
+  simp
+
+end Line
+
+theorem take_drop_split {a : ByteArray} {i e : Nat} (hi : i ≤ a.size) (h : lineEnd a i < e) (he : e ≤ a.size) :
+    (a.data.toList.drop i).take (e - i) =
+      (a.data.toList.drop i).take (lineEnd a i - i) ++ 0x0A :: (a.data.toList.drop (lineEnd a i + 1)).take (e - (lineEnd a i + 1)) := by
+  obtain ⟨-, h2, -⟩ := lineEnd_spec hi
+  have hl := le_lineEnd a i
+  have hd := h2 (by omega)
+  have hT : ((a.data.toList.drop i).take (lineEnd a i - i)).length = lineEnd a i - i := by simp; omega
+  generalize (a.data.toList.drop i).take (lineEnd a i - i) = T at hd hT ⊢
+  rw [hd, List.take_append, List.take_of_length_le (by omega), hT,
+    show e - i - (lineEnd a i - i) = (e - (lineEnd a i + 1)) + 1 by omega, List.take_succ_cons]
+
+theorem take_drop_none {a : ByteArray} {i e : Nat} (hi : i ≤ a.size) (h : e ≤ lineEnd a i) :
+    0x0A ∉ (a.data.toList.drop i).take (e - i) := by
+  obtain ⟨h1, -, -⟩ := lineEnd_spec hi
+  have : (a.data.toList.drop i).take (e - i) = ((a.data.toList.drop i).take (lineEnd a i - i)).take (e - i) := by
+    rw [List.take_take]; congr 1; omega
+  rw [this]
+  exact fun h' => h1 (List.mem_of_mem_take h')
+
+theorem readRange_eq {β : Type} (f : Nat → Except ParseError Doc → β) (o : ReadOptions) {a : ByteArray} {e : Nat}
+    (he : e ≤ a.size) (i k : Nat) (out : Array β) :
+    (readRange f o a e i k out).toList =
+      out.toList ++ (Line.results o k (splitLines ((a.data.toList.drop i).take (e - i)))).map (fun p => f p.1 p.2) := by
+  have e0 : (.empty : ByteArray) = Line.kept o [] := by unfold Line.kept; split <;> rfl
+  fun_induction readRange f o a e i k out with
+  | case1 i k out h j _ out' ih =>
+    rw [ih]
+    have hi : i ≤ a.size := by omega
+    have hr : Line.result? o k (Line.extend o .empty a i j) = Line.result? o k ⟨((a.data.toList.drop i).take (j - i)).toArray⟩ := by
+      rw [e0, Line.extend_kept, Line.result?_kept, List.nil_append]
+    have ho : out'.toList = out.toList ++ ((Line.result? o k ⟨((a.data.toList.drop i).take (j - i)).toArray⟩).toList.map
+        fun p => f p.1 p.2) := by
+      simp only [out', hr]
+      split <;> simp_all
+    rw [ho, List.append_assoc]
+    congr 1
+    by_cases hl : lineEnd a i < e
+    · have hj : j = lineEnd a i := Nat.min_eq_left (Nat.le_of_lt hl)
+      rw [hj] at ho ⊢
+      rw [take_drop_split hi hl he, splitLines_append (lineEnd_spec hi).1, Line.results, List.map_append]
+    · have hj : j = e := Nat.min_eq_right (by omega)
+      rw [hj, splitLines_single (take_drop_none hi (by omega)), Line.results, Line.results, List.append_nil,
+        show e - (e + 1) = 0 by omega, List.take_zero, show splitLines [] = [[]] from rfl, Line.results_nil, List.map_nil,
+        List.append_nil]
+  | case2 i k out h =>
+    rw [show e - i = 0 by omega, List.take_zero, show splitLines [] = [[]] from rfl, Line.results_nil]
+    simp
+
+theorem newlines_eq {a : ByteArray} {e : Nat} (he : e ≤ a.size) (i n : Nat) :
+    newlines a e i n = n + ((a.data.toList.drop i).take (e - i)).count 0x0A := by
+  fun_induction newlines a e i n with
+  | case1 i n h j hj _ ih =>
+    have hjd : j = lineEnd a i := rfl
+    rw [hjd] at hj ih
+    rw [ih, take_drop_split (by omega) hj he, List.count_append, List.count_cons_self,
+      List.count_eq_zero.2 (lineEnd_spec (show i ≤ a.size by omega)).1]
+    omega
+  | case2 i n h j hj =>
+    have hjd : j = lineEnd a i := rfl
+    rw [hjd] at hj
+    rw [List.count_eq_zero.2 (take_drop_none (show i ≤ a.size by omega) (by omega))]; rfl
+  | case3 i n h =>
+    rw [show e - i = 0 by omega, List.take_zero]; rfl
+
+theorem cuts_ne_nil (a : ByteArray) (step i : Nat) : cuts a step i ≠ [] := by
+  rw [cuts]; split
+  · split <;> exact List.cons_ne_nil _ _
+  · exact List.cons_ne_nil _ _
+
+theorem copyOptions_eq (o : ReadOptions) : copyOptions o = o := by
+  rcases o with ⟨r, l, ⟨b, d, g, n⟩, s, z⟩
+  cases b <;> cases d <;> cases g <;> cases n <;> cases z <;> rfl
+
+theorem readTasks_last {β : Type} (f : Nat → Except ParseError Doc → β) (o : ReadOptions) (a : ByteArray) (i k : Nat)
+    (out : Array β) :
+    ((readTasks f o a [(i, a.size)] ([(i, a.size)].dropLast.map fun (p : Nat × Nat) => newlines a p.2 p.1 0) k).foldl
+      (fun (out : Array β) (t : Task (Array β)) => out ++ t.get) out).toList =
+      out.toList ++ (Line.results o k (splitLines (a.data.toList.drop i))).map (fun p => f p.1 p.2) := by
+  simp only [List.dropLast_singleton, List.map_nil, readTasks, List.foldl_cons, List.foldl_nil, Array.toList_append]
+  show out.toList ++ (readRange f (copyOptions o) a a.size i k #[]).toList = _
+  rw [copyOptions_eq, readRange_eq f o (Nat.le_refl _), List.take_of_length_le (by simp)]
+  simp
+
+theorem readTasks_eq {β : Type} (f : Nat → Except ParseError Doc → β) (o : ReadOptions) (a : ByteArray) (step : Nat) (i k : Nat)
+    (out : Array β) :
+    ((readTasks f o a (cuts a step i) ((cuts a step i).dropLast.map fun (p : Nat × Nat) => newlines a p.2 p.1 0) k).foldl
+      (fun (out : Array β) (t : Task (Array β)) => out ++ t.get) out).toList =
+      out.toList ++ (Line.results o k (splitLines (a.data.toList.drop i))).map (fun p => f p.1 p.2) := by
+  fun_induction cuts a step i generalizing k out with
+  | case1 i h h' _ ih =>
+    rw [List.dropLast_cons_of_ne_nil (cuts_ne_nil a step _), List.map_cons, readTasks, List.foldl_cons, ih]
+    show (out ++ readRange f (copyOptions o) a _ i k #[]).toList ++ _ = _
+    rw [copyOptions_eq]
+    obtain ⟨-, h2, -⟩ := lineEnd_spec (show i + (step - 1) ≤ a.size by omega)
+    have hL := le_lineEnd a (i + (step - 1))
+    have hd0 : a.data.toList.drop i = (a.data.toList.drop i).take (step - 1) ++ a.data.toList.drop (i + (step - 1)) := by
+      rw [← List.drop_drop, List.take_append_drop]
+    have hX : ((a.data.toList.drop i).take (step - 1) ++
+        (a.data.toList.drop (i + (step - 1))).take (lineEnd a (i + (step - 1)) - (i + (step - 1)))).length = lineEnd a (i + (step - 1)) - i := by
+      simp; omega
+    have hd : a.data.toList.drop i = ((a.data.toList.drop i).take (step - 1) ++
+        (a.data.toList.drop (i + (step - 1))).take (lineEnd a (i + (step - 1)) - (i + (step - 1)))) ++
+          0x0A :: a.data.toList.drop (lineEnd a (i + (step - 1)) + 1) := by
+      rw [List.append_assoc, ← h2 (by omega)]; exact hd0
+    generalize ((a.data.toList.drop i).take (step - 1) ++
+        (a.data.toList.drop (i + (step - 1))).take (lineEnd a (i + (step - 1)) - (i + (step - 1)))) = X at hd hX
+    have hs : (a.data.toList.drop i).take (lineEnd a (i + (step - 1)) + 1 - i) = X ++ [0x0A] := by
+      rw [hd, List.take_append, List.take_of_length_le (by omega), hX,
+        show lineEnd a (i + (step - 1)) + 1 - i - (lineEnd a (i + (step - 1)) - i) = 1 by omega]
+      rfl
+    dsimp only
+    rw [Array.toList_append, readRange_eq f o (Nat.le_of_lt h'), newlines_eq (Nat.le_of_lt h'), hs, hd,
+      Line.results_cut o k X (a.data.toList.drop (lineEnd a (i + (step - 1)) + 1)),
+      List.map_append]
+    simp
+  | case2 i h h' => exact readTasks_last f o a i k out
+  | case3 i h => exact readTasks_last f o a i k out
+
+end Internal
+
+/-- **Several tasks give what one gives**: `readParallel` gives for each line what `read` gives, in the same order, with `f` applied. -/
+theorem LineReader.readParallel_eq {β : Type} (a : ByteArray) (f : Nat → Except ParseError Doc → β) (o : ReadOptions)
+    (tasks : Nat) : readParallel a f o tasks = (read [a] o).map fun r => f r.1 r.2 := by
+  apply Array.toList_inj.1
+  rw [Array.toList_map, read_eq, join_data, List.flatMap_singleton]
+  unfold readParallel
+  simp only
+  split
+  · rw [readRange_eq f o (Nat.le_refl _), List.take_of_length_le (by simp)]
+    simp
+  · rw [List.map_map]
+    exact readTasks_eq f o a _ 0 1 #[]
+
 /-- Reading typed data is parsing, and then decoding. -/
 theorem fromBytes?_decode {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions} :
     fromBytes? α a o = match Doc.parseBytes a o with

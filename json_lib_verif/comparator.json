@@ -70,6 +70,7 @@
     "JsonLib.Guarantee.pieces_error",
     "JsonLib.Guarantee.lines",
     "JsonLib.Guarantee.lines_position",
+    "JsonLib.Guarantee.lines_parallel",
     "JsonLib.Guarantee.pointer_text",
     "JsonLib.Guarantee.pointer_escapes",
     "JsonLib.Guarantee.pointer_step",
