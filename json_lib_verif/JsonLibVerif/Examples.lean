@@ -500,6 +500,26 @@ def fromText? (α : Type) [FromJson α] (s : String) : Bool :=
 #guard !fromText? Single "{\"\\u0061\":1}"
 #guard !fromText? Named "{\"type\":\"t\",\"a\\\"b\\\\é\\n\":1}"
 
+-- types with alternatives: a constructor without arguments is a string, one with arguments an object with one member
+inductive Act where
+  | stop
+  | view (page : String) (referrer : Option String) (seconds : Float)
+  | code : Nat → Act
+  | pair : Nat → String → Act
+  | pause
+  deriving FromJson
+inductive Hue where
+  | red | green | blue
+  deriving FromJson
+#guard fromText? Act "\"stop\"" && fromText? Act " \"pause\" " && fromText? Hue "\"blue\""
+#guard fromText? Act "{\"view\":{\"page\":\"p\",\"seconds\":1.5}}" && fromText? Act "{ \"code\" : 5 }"
+#guard (match fromString? Act "{\"view\":{\"page\":\"p\",\"seconds\":1.5}}" with
+  | .ok (.view p r s) => p == "p" && r == none && s == 1.5 | _ => false)
+-- it gives up on other names, a second member, several arguments without names, and members out of order
+#guard !fromText? Act "\"other\"" && !fromText? Act "{\"code\":5,\"stop\":1}" && !fromText? Act "{\"pair\":[5,\"s\"]}"
+#guard !fromText? Act "{\"view\":{\"seconds\":1.5,\"page\":\"p\"}}" && !fromText? Hue "\"r\\u0065d\""
+#guard (match fromString? Act "{\"pair\":[5,\"s\"]}" with | .ok (.pair 5 "s") => true | _ => false)
+
 /-! ## Writing -/
 
 def rewrite (s : String) (o : WriteOptions := {}) : String :=

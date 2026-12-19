@@ -29,10 +29,10 @@ that is not recursive also gets a reader from the text, `jsonText% f`, with the 
 module
 
 public import JsonLib.Fields
-public import JsonLib.Internal.FromFields
+public import JsonLib.Internal.FromVariants
 public import JsonLib.ToJson
 public meta import JsonLib.Fields
-public meta import JsonLib.Internal.FromFields
+public meta import JsonLib.Internal.FromVariants
 public meta import JsonLib.ToJson
 public meta import Lean.Elab.Deriving.Basic
 public meta import Lean.Elab.Deriving.Util
@@ -465,6 +465,25 @@ def mkPlan (fn : Name) (cut : Bool) (result : Expr) : MetaM Plan := do
   return { fn, cut, result, ctor, strict, fields, names, unknown, dflt := fun f xs => default? result f.name (look xs),
            done := fun xs => mkStructure result (look xs) }
 
+/-- The plan of the constructor `c` of `result`, whose arguments have names and are read as the fields of an object, as `readCtor`
+reads them. -/
+def mkCtorPlan (fn : Name) (cut : Bool) (result : Expr) (c : Ctor) (fs : Array Field) : MetaM Plan := do
+  let .const T us := result.getAppFn | throwError "not an inductive type{indentExpr result}"
+  let strict ← isStrict T
+  let unknown ← if strict then mkAppM ``some #[mkConst ``DecodeError.Kind.unknownField]
+    else mkAppOptM ``none #[← mkArrow (mkConst ``String) (mkConst ``DecodeError.Kind)]
+  return { fn, cut, result, ctor := c.name, strict, fields := fs.zip c.types, names := ← strings (fs.map (·.json)), unknown,
+           dflt := fun f xs => return f.default?.map (·.beta xs),
+           done := fun xs => return mkAppN (mkAppN (mkConst c.name us) result.getAppArgs) xs }
+
+/-- The plan of the constructor `c` of `result`: of a structure, or of a constructor whose arguments have names. -/
+def mkPlanOf (fn : Name) (cut : Bool) (result : Expr) (c : Name) : MetaM Plan := do
+  let .const T _ := result.getAppFn | throwError "not an inductive type{indentExpr result}"
+  if isStructure (← getEnv) T then return ← mkPlan fn cut result
+  let some ctor := (← constructors result).find? (·.name == c) | throwError "no constructor `{c}`"
+  let some fs := ctor.fields? | throwError "the arguments of `{c}` have no names"
+  mkCtorPlan fn cut result ctor fs
+
 namespace Plan
 
 /-- Whether unknown members are skipped: unless the type is `json_strict`. -/
@@ -572,6 +591,99 @@ def withText (k : Expr → Expr → MetaM Expr) : MetaM Expr :=
 
 end Plan
 
+/-- The reader from the text of the type `T` whose plan is `p`, and the proof of its law: of an object with the fields of `p`. -/
+def Plan.objectReader (p : Plan) : MetaM Expr := do
+  let body ← Plan.withText fun o a => p.textFrom o a 0 0 #[]
+  return mkAppN (mkConst ``Internal.objectText) #[p.result, p.names, p.skip, ← p.nextName 0, ← p.defaultsFrom 0 #[], body]
+
+def Plan.objectLaw (p : Plan) : MetaM Expr := do
+  let body ← Plan.withText fun o a => p.textFrom o a 0 0 #[]
+  let hb ← Plan.withText fun o a => p.lawFrom o a 0 0 #[]
+  let kind ← mkArrow (mkConst ``String) (mkConst ``DecodeError.Kind)
+  let hu := if p.strict then mkAppN (mkConst ``Internal.skipsNone) #[kind, p.unknown]
+    else mkApp (mkConst ``Internal.ignoresUnknown) kind
+  let hd ← Plan.withText fun o a => p.absentFrom o a 0 0 #[]
+  let inOrder := mkAppN (mkConst ``Internal.objectLaw)
+    #[p.names, p.skip, p.result, p.unknown, body, ← p.readFrom 0 0 #[], hb, hu, ← p.nextName 0, ← p.nameProof 0,
+      ← p.defaultsFrom 0 #[], hd]
+  return inOrder
+
+/-- The reader from the text of the inductive type `result` that is not a structure (`Internal.variantText`), and the proof of its law
+(`Internal.variantLaw`) against the reader from the index, which `mkReader` makes. A constructor whose arguments have names is read as
+a structure is; one with a single argument by the reader of its type; one with several arguments without names gives up. -/
+def variantParts (fn : Name) (cut : Bool) (result : Expr) : MetaM (Expr × Expr) := do
+  let .const T us := result.getAppFn | throwError "not an inductive type{indentExpr result}"
+  let strict ← isStrict T
+  let (plain, tagged) := split (← constructors result)
+  let all := plain ++ tagged
+  let ctorValue (c : Ctor) := mkAppN (Lean.mkConst c.name us) result.getAppArgs
+  let nat := Lean.mkConst ``Nat
+  let plainNames ← strings (plain.map (·.json))
+  let taggedNames ← strings (tagged.map (·.json))
+  let pk ← mkArrayLit result (plain.map ctorValue).toList
+  let part? (c : Name) (i : Nat) : MetaM (Option Name) := do
+    if !cut || i = 0 || i % partSize != 0 then return none
+    resolved? (← partName fn c i)
+  -- the rest of the reader from the index, after `variant`, as `mkReader` has it
+  let rest ← withLocalDeclD `i nat fun i => withLocalDecl `d .implicit (Lean.mkConst ``Doc) fun d => do
+    let node := mkApp (Lean.mkConst ``Doc.Node) d
+    withLocalDeclD `m node fun m => do
+      let last ← readCtor d m result strict all.back! part?
+      let body ← (Array.range (all.size - 1)).foldrM (init := last) fun j e => do
+        mkAppM ``ite #[← mkEq i (mkNatLit j), ← readCtor d m result strict all[j]! part?, e]
+      mkLambdaFVars #[i, d, m] body
+  -- the readers of the constructors with arguments, and their laws
+  let mut readers := #[]
+  let mut laws : Array (Option Expr) := #[]
+  let plainSize ← mkAppM ``Array.size #[plainNames]
+  for c in tagged do
+    if let some fs := c.fields? then
+      let p ← mkCtorPlan fn cut result c fs
+      readers := readers.push (← p.objectReader)
+      laws := laws.push (some (← p.objectLaw))
+    else if h : c.types.size = 1 then
+      let t := c.types[0]
+      let inst ← synthInstance (← mkAppM ``FromJson #[t])
+      let g ← withLocalDeclD `x t fun x => do mkLambdaFVars #[x] (mkApp (ctorValue c) x)
+      let r ← mkAppOptM ``Internal.FromText.text #[some t, none, some (mkAppN (Lean.mkConst ``FromJson.fromText [Level.zero]) #[t, inst])]
+      readers := readers.push (← mkAppOptM ``Internal.TextReader.map #[t, result, g, r])
+      laws := laws.push (some (← mkAppOptM ``Internal.argLaw #[t, result, inst, g]))
+    else
+      readers := readers.push (← mkAppOptM ``Internal.giveUp #[result])
+      laws := laws.push none
+  let read ← withLocalDeclD `k nat fun k => do mkLambdaFVars #[k] (mkApp rest (← mkAppM ``HAdd.hAdd #[plainSize, k]))
+  let n ← mkAppM ``Array.size #[taggedNames]
+  let mut hb ← mkAppOptM ``Internal.noCaseLaw #[result, n, read]
+  let mut bodyE ← mkAppOptM ``Internal.noCase #[result]
+  for j' in (Array.range tagged.size).reverse do
+    let f := readers[j']!
+    let hf ← match laws[j']! with
+      | some l => pure l
+      | none => mkAppOptM ``Internal.giveUpLaw #[result, (read.beta #[mkNatLit j'])]
+    hb ← mkAppOptM ``Internal.caseLaw #[result, n, read, mkNatLit j', f, bodyE, hf, hb]
+    bodyE ← mkAppOptM ``Internal.caseText #[result, mkNatLit j', f, bodyE]
+  let text ← mkAppOptM ``Internal.variantText #[result, plainNames, taggedNames, pk, bodyE]
+  -- the constructors without arguments, one by one
+  let P ← withLocalDeclD `k nat fun k => do
+    let lt ← mkAppM ``LT.lt #[k, ← mkAppM ``Array.size #[pk]]
+    withLocalDeclD `hk lt fun hk => withLocalDecl `d .implicit (Lean.mkConst ``Doc) fun d =>
+      withLocalDeclD `m (mkApp (Lean.mkConst ``Doc.Node) d) fun m => do
+        let lhs := mkAppN rest #[k, d, m]
+        let rhs := mkAppN (Lean.mkConst ``Doc.Decode.done) #[d, result, ← mkAppM ``Array.getInternal #[pk, k, hk]]
+        mkLambdaFVars #[k] (← mkForallFVars #[hk, d, m] (← mkEq lhs rhs))
+  let mut hp ← mkAppOptM ``Internal.below_zero #[P]
+  for j in [0:plain.size] do
+    let step ← withLocalDeclD `hk (← mkAppM ``LT.lt #[mkNatLit j, ← mkAppM ``Array.size #[pk]]) fun hk =>
+      withLocalDecl `d .implicit (Lean.mkConst ``Doc) fun d => withLocalDeclD `m (mkApp (Lean.mkConst ``Doc.Node) d) fun m => do
+        mkLambdaFVars #[hk, d, m] (← mkEqRefl (mkAppN rest #[mkNatLit j, d, m]))
+    hp ← mkAppOptM ``Internal.below_succ #[P, mkNatLit j, hp, step]
+  let hp' ← withLocalDeclD `k nat fun k => do
+    withLocalDeclD `hk (← mkAppM ``LT.lt #[k, ← mkAppM ``Array.size #[pk]]) fun hk =>
+      mkLambdaFVars #[k, hk] (mkAppN hp #[k, hk, hk])
+  let hps ← mkEqRefl (mkNatLit plain.size)
+  let law ← mkAppOptM ``Internal.variantLaw #[result, plainNames, taggedNames, pk, bodyE, rest, hps, hp', hb]
+  return (text, law)
+
 /-- The reader from the text, see `JsonLib.Internal.FromFields`, for the structure of the reader `f` from the index. `cut`: in parts,
 as `f` is. `from c i o a`: the part that reads the fields of the constructor `c` from `i` on, of the type
 `jsonRest% (Internal.Cont _) c i`. -/
@@ -585,15 +697,16 @@ syntax (name := jsonText) "jsonText% " ident (&" cut")? (" from " ident num iden
   let start := stx[3]
   if start.isNone then
     let_expr Internal.TextReader α := expected | throwError "not the type of a reader from the text{indentExpr expected}"
-    let p ← mkPlan fn cut (← whnfR α)
-    let body ← Plan.withText fun o a => p.textFrom o a 0 0 #[]
-    return mkAppN (mkConst ``Internal.objectText) #[p.result, p.names, p.skip, ← p.nextName 0, ← p.defaultsFrom 0 #[], body]
+    let α ← whnfR α
+    let .const T _ := α.getAppFn | throwError "not an inductive type{indentExpr α}"
+    if isStructure (← getEnv) T then return ← (← mkPlan fn cut α).objectReader
+    return (← variantParts fn cut α).1
   let i := start[2].isNatLit?.get!
   let o ← elabTerm start[3] (mkConst ``ReadOptions)
   let a ← elabTerm start[4] (mkConst ``ByteArray)
   forallBoundedTelescope expected i fun xs e => do
     let_expr Internal.Cont α := e | throwError "not the type of a part of a reader from the text{indentExpr e}"
-    let p ← mkPlan fn true (← whnfR α)
+    let p ← mkPlanOf fn true (← whnfR α) start[1].getId
     mkLambdaFVars xs (← p.textFrom o a i i xs)
 
 /-- The proof of the law of the reader from the text against the reader `f` from the index. `cut`: in parts, as `f` is. -/
@@ -603,16 +716,11 @@ syntax (name := jsonTextLaw) "jsonTextLaw% " ident (&" cut")? : term
   let some expected := expected? | throwError "the type must be known"
   let expected ← instantiateMVars expected
   let_expr Internal.TextLaw α _ _ := expected | throwError "not a law of a reader from the text{indentExpr expected}"
-  let p ← mkPlan stx[1].getId (!stx[2].isNone) (← whnfR α)
-  let body ← Plan.withText fun o a => p.textFrom o a 0 0 #[]
-  let hb ← Plan.withText fun o a => p.lawFrom o a 0 0 #[]
-  let kind ← mkArrow (mkConst ``String) (mkConst ``DecodeError.Kind)
-  let hu := if p.strict then mkAppN (mkConst ``Internal.skipsNone) #[kind, p.unknown]
-    else mkApp (mkConst ``Internal.ignoresUnknown) kind
-  let hd ← Plan.withText fun o a => p.absentFrom o a 0 0 #[]
-  return mkAppN (mkConst ``Internal.objectLaw)
-    #[p.names, p.skip, p.result, p.unknown, body, ← p.readFrom 0 0 #[], hb, hu, ← p.nextName 0, ← p.nameProof 0,
-      ← p.defaultsFrom 0 #[], hd]
+  let α ← whnfR α
+  let .const T _ := α.getAppFn | throwError "not an inductive type{indentExpr α}"
+  if isStructure (← getEnv) T then return ← (← mkPlan stx[1].getId (!stx[2].isNone) α).objectLaw
+  return (← variantParts stx[1].getId (!stx[2].isNone) α).2
+
 
 /-! ## The handler -/
 
@@ -652,7 +760,7 @@ def mkFromJson (T : Name) (cut : Bool) : TermElabM (Array Command × Array Comma
       let body ← `(jsonReader% n in $fn from $(mkIdent c) $(quote i) s)
       if hidden then `(private def $name:ident $bs:bracketedBinder* : $type := $body)
       else `(def $name:ident $bs:bracketedBinder* : $type := $body)
-  let textOk := !recursive && isStructure (← getEnv) T
+  let textOk := !recursive
   let textFn := mkIdent (fn.getId ++ `text)
   let lawFn := mkIdent (fn.getId ++ `text_law)
   let textParts ← if !textOk then pure #[] else sizes.flatMapM fun (c, size) =>
