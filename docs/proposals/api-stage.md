@@ -278,6 +278,22 @@ an explicit `unfold` works, and the proofs use the first throughout. Hence:
 names and many more mentions in the proofs and the deriving handlers, with fields and constructors staying anyway.
 (C) Leave the names and hide them in the documentation pages only. Or leave the rest as it is.
 
+**Decided: C** (Oliver, 2026-12-19), and done. The names stay where they are, and are marked where they are defined:
+`@[json_internal]`, a tag attribute of the library (`JsonLib/Internal/Tag.lean`), on definitions and theorems, and
+`attribute [json_internal]` after the structure for fields and constructors, as an attribute cannot stand on a field. A
+marked name and every name below it (`Doc.pathTo.child`, `Doc.Node.place.induct_unfolding`) is not part of the interface.
+144 names are marked or below a marked one in `json_lib/api/JsonLib.api`: the parts of `Doc` (`packed`, `offset`,
+`above`, `small`, `valid`, the constructor `mk`, `index`, `parseFrom`, `pathTo`, `replaces`), the helpers of `Doc.Node`
+(`slot`, `code`, `start`, the `…Fast` and `…Slow` functions, `place` and the other parts of derived readers, the
+lemmas about them), `Doc.Decode.done`, `andThen`, `inside`, the fields, constructor and helpers of `LineReader`, the
+constructors of `Reader`, `JsonNumber.ofNat`, `FromJson.fromText`, and the `csimp` lemmas `…_fast` of `Json` and
+`JsonNumber`. `json_lib/scripts/api_dump.lean` leaves them out of `JsonLib.api` (561 lines before, 417 after), and lists
+them with `--marked`. `docs/site/build.sh` leaves them out of the API reference with `docs/site/scripts/hide_internal.py`:
+their entries go from the pages of their modules, the search data, and the lists of names, and links to them become
+text. The build fails if a marked name in the search data has no entry to remove, or if one is still found. A marked
+name that the guarantees page links to would stay, so that its links do not break; there is none today. The fields of
+`Doc` shown are `bytes` and `options`.
+
 ## 5. Tools for the documentation, tried here
 
 ### 5.1 Every public name has a docstring: `linter.missingDocs`
@@ -387,7 +403,7 @@ whether `ChallengeLib.lean` changes.
 | 2 | (done) **JSON Pointer (RFC 6901), and errors for clients.** A pointer is a list of reference tokens (strings), not a path: whether `"0"` is a name or an index depends on the value it is applied to. So: `Pointer` with `parse?` (from `/a/~1b/0`, with the escapes `~0`, `~1`) and `toString`; `Pointer.ofPath`; `Json.atPointer?` and `Doc.Node.atPointer?`, which take each token as a name in an object and as an index in an array (digits without a leading zero; `-` leads nowhere), through `get?` and `at?`, as `find?` does. `DecodeError.pointer`. The `describe` functions of the two kinds become public. | 2 d | new: parsing and printing are inverse; `atPointer? (ofPath p)` is `find? p` on trees and on reached nodes (from `Reached.find?_locate`) | decided: three guarantees, `pointer_text`, `pointer_step` (what a pointer finds in a tree, token by token) and `pointer_path` |
 | 3 | (done) **One rule for names**: (3a, done) `fromJson? α j`; (3b, done) `Doc.parse` for a `String`, `Doc.parseBytes` for bytes; `Doc.Node.is` → `isString`. | 1 d, mechanical (about 180 mentions of `Doc.parse`, 26 of `fromJson?` in the proofs, the guide, the fuzzer and the benchmarks) | renames | ⚠ the text of the statements about `Doc.parse` and the names of their theorems |
 | 4 | (done) **Accessors on trees**: `Json.str?`, `bool?`, `nat?`, `int?`, `elems?`, `kind`; `Json.mergePatch` (RFC 7396); `toJsonString` with `WriteOptions`. | 1 d | one-line theorems; `mergePatch` a theorem on the members it gives | five new guarantees, `tree_accessors` to `typed_write_options` |
-| 5 | (partly done, option B, §4.1) **Hide what is internal**: move the names marked "hide" in section 4 into `JsonLib.Internal` (public, as derived code needs them); `Expected` out of it; the constructors of `Reader` private. | 2–3 d, mostly renames across 33,000 lines of proofs | renames | ⚠ the names marked † appear in statements; the meaning does not change |
+| 5 | (done: option B, then C, §4.1) **Hide what is internal**: move the names marked "hide" in section 4 into `JsonLib.Internal` (public, as derived code needs them); `Expected` out of it; the constructors of `Reader` private. | 2–3 d, mostly renames across 33,000 lines of proofs | renames | ⚠ the names marked † appear in statements; the meaning does not change |
 | 6 | (done) **A docstring on every public name, checked**: `linter.missingDocs = true` for the library, off at the head of `Internal` modules; docstrings for what remains, the `json%` syntax first; the docstring of the root module `JsonLib` as the landing page, with the three ways in and the guarantees. After step 5, so that no docstring is written for a name that moves. | 1 d | none | none |
 | 7 | (done) **The API dump in CI**: `json_lib/scripts/api_dump.lean`, the committed `json_lib/api/JsonLib.api`, one CI step that compares. After step 5, else the first dump is soon stale. | 0.5 d | none | none |
 | 8 | **Documentation pages**: a `docs/api/` package with doc-gen4 `v4.37.0`, built by a CI job; published, if wanted, on GitHub Pages. **Done, before steps 5 to 7** (§5.4): `docs/site/`, with the guarantees rendered by Verso. | 0.5 d | none | none |
@@ -419,7 +435,7 @@ Each of these needs a yes or no before its step starts.
 3. ⚠ **Move the internal names into `JsonLib.Internal`** (step 5), including those that the guarantees mention (†). The
    statements change in their text only. Proposed: yes. The alternative, much cheaper: leave the names, keep the README's
    list, and accept them in the documentation pages.
-   (Partly done, as option B; the rest is open, §4.1.)
+   (Done: option B, then option C for the rest, decided by Oliver on 2026-12-19, §4.1.)
 4. ⚠ **Make the constructors of `Reader` private** (step 5). It takes them away from users; nobody should need them.
    (Not done: it cannot be done while the library is `@[expose]`; see §4.1.)
 5. ⚠ **JSON Pointer in the challenge** (step 2): whether the theorems about pointers are added to `ChallengeLib.lean`, as

@@ -37,6 +37,9 @@ cp -r "$build/doc" "$site/api"
 # Without `:= sorry`, with links to the API reference (scripts/guarantees_page.py says what it does).
 python3 scripts/guarantees_page.py ../../json_lib_verif/comparator.json "$site/api/declarations/declaration-data.bmp" \
   "$site/guarantees"
+# Without the names marked `@[json_internal]`, which are not part of the interface (scripts/hide_internal.py says how).
+lake env lean --run ../../json_lib/scripts/api_dump.lean --marked > "$build/marked-names.txt"
+python3 scripts/hide_internal.py "$build/marked-names.txt" "$site/api" "$site/guarantees/index.html"
 # GitHub Pages would otherwise pass the files through Jekyll, which leaves out those whose names begin with `-` or `_`.
 touch "$site/.nojekyll"
 echo "$PWD/$site"

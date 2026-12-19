@@ -8,13 +8,14 @@ module
 
 public import JsonLib.Fields
 public import JsonLib.ToJson
+public meta import JsonLib.Internal.Tag
 
 @[expose] public section
 
 namespace JsonLib
 
 /-- An integer in the range `0 ≤ i < 2^bits`, or if `signed` in the range `-2^bits ≤ i < 2^bits`. -/
-def Doc.Node.intOfBits? {d : Doc} (n : d.Node) (bits : Nat) (signed : Bool) (type : String) : Except d.Error Int :=
+@[json_internal] def Doc.Node.intOfBits? {d : Doc} (n : d.Node) (bits : Nat) (signed : Bool) (type : String) : Except d.Error Int :=
   match n.num? with
   | .error e => .error e
   | .ok x =>
@@ -23,7 +24,7 @@ def Doc.Node.intOfBits? {d : Doc} (n : d.Node) (bits : Nat) (signed : Bool) (typ
     | none => n.fail (.outOfRange type)
 
 /-- A natural number below `2^bits`. -/
-def Doc.Node.natOfBits? {d : Doc} (n : d.Node) (bits : Nat) (type : String) : Except d.Error Nat :=
+@[json_internal] def Doc.Node.natOfBits? {d : Doc} (n : d.Node) (bits : Nat) (type : String) : Except d.Error Nat :=
   match n.num? with
   | .error e => .error e
   | .ok x => match (Internal.JsonNumber.toNatOfBits? x) bits with

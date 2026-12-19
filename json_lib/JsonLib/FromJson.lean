@@ -10,6 +10,7 @@ module
 public import JsonLib.Json
 public import JsonLib.Internal.Checked
 public import JsonLib.Internal.FromText
+public meta import JsonLib.Internal.Tag
 
 @[expose] public section
 
@@ -27,13 +28,14 @@ class FromJson (α : Type u) where
   `fromBytes?` tries first. An instance written by hand need not give one: the instance of low priority gives up at once, and the
   text is read by way of the index, as before. -/
   [fromText : Internal.FromText α read]
+attribute [json_internal] JsonLib.FromJson.fromText
 
 namespace Doc.Node
 
 variable {d : Doc}
 
 /-- Decode the field `name` of the object `n`, whose value has the entry `p`, or is absent if `p = 0`. -/
-@[inline] def fieldAt (n : d.Node) (α : Type) [FromJson α] (name : String) (p : Nat)
+@[json_internal, inline] def fieldAt (n : d.Node) (α : Type) [FromJson α] (name : String) (p : Nat)
     (default? : Option α := FromJson.onMissing) : d.Decode α :=
   if p = 0 then
     match default? with
@@ -49,19 +51,19 @@ def field (n : d.Node) (α : Type) [FromJson α] (name : String) (default? : Opt
   | .error e => .error e
 
 /-- The entry for `fieldAt`, as `field` finds it. -/
-@[noinline] def fieldSlot? (n : d.Node) (name : @& String) : Except d.Error Nat :=
+@[json_internal, noinline] def fieldSlot? (n : d.Node) (name : @& String) : Except d.Error Nat :=
   match n.get? name with
   | .ok m => .ok (m.elim 0 (·.slot))
   | .error e => .error e
 
 /-- `field`, as it is compiled: usually without an object for each member, and with the reader of `α` in its place. -/
-@[inline] def fieldFast (n : d.Node) (α : Type) [FromJson α] (name : String) (default? : Option α := none) : d.Decode α :=
+@[json_internal, inline] def fieldFast (n : d.Node) (α : Type) [FromJson α] (name : String) (default? : Option α := none) : d.Decode α :=
   let p := n.slotOf name
   match (if p = 1 then n.fieldSlot? name else .ok p) with
   | .ok p => n.fieldAt α name p (default?.or FromJson.onMissing)
   | .error e => .error e
 
-@[csimp] theorem field_fast : @field = @fieldFast := by
+@[json_internal, csimp] theorem field_fast : @field = @fieldFast := by
   funext d n α _ name default?
   unfold field fieldFast fieldSlot?
   by_cases h : n.slotOf name = 1
@@ -72,22 +74,22 @@ def field (n : d.Node) (α : Type) [FromJson α] (name : String) (default? : Opt
 
 /-- The room for elements with which an array begins: their number, if all need as many entries as the first one. At most 16. Room for
 more would be wasted where this is wrong, and with nested arrays the waste could grow with the square of the text. -/
-def firstRoom (n : d.Node) : Nat :=
+@[json_internal] def firstRoom (n : d.Node) : Nat :=
   let k := n.entriesInside
   if n.code = Internal.kArray ∧ 1 < k then
     let size := Internal.sizeAt d.packed (n.slot + 1)
     min 16 (if size ≤ 1 then k else (k + size - 1) / size)
   else 1
 
-theorem firstRoom_le (n : d.Node) : n.firstRoom ≤ 16 := by unfold firstRoom; dsimp only; split <;> omega
+@[json_internal] theorem firstRoom_le (n : d.Node) : n.firstRoom ≤ 16 := by unfold firstRoom; dsimp only; split <;> omega
 
 /-- Decode the elements of an array. -/
-@[inline] def readArray (n : d.Node) (α : Type) [FromJson α] : d.Decode (Array α) :=
+@[json_internal, inline] def readArray (n : d.Node) (α : Type) [FromJson α] : d.Decode (Array α) :=
   n.foldElems (fun xs m => match FromJson.read m with | .ok x => .ok (xs.push x) | .error e => .error e)
     (if n.entriesInside = 0 then #[] else Array.emptyWithCapacity n.firstRoom)
 
 /-- JSON has no numbers for the infinities and NaN ("not a number"); strings stand for them. -/
-def floatNamed? (n : d.Node) : Option Float :=
+@[json_internal] def floatNamed? (n : d.Node) : Option Float :=
   if n.code = Internal.kString then
     if n.isString "Infinity" then some Float.inf
     else if n.isString "-Infinity" then some (-Float.inf)
@@ -106,14 +108,14 @@ namespace Doc.Node
 variable {d : Doc}
 
 /-- The string, if it is a natural number as `toString` writes it. -/
-def numeral? (n : d.Node) : Option String :=
+@[json_internal] def numeral? (n : d.Node) : Option String :=
   match n.str? with
   | .ok s => if Internal.isNumeral s then some s else none
   | .error _ => none
 
 /-- The natural number below `2^bits` whose digits are the string, with `ofNat` applied to it. A number with more than `bits` digits is
 not below, and is not computed. -/
-def natInString? {α : Type} (n : d.Node) (bits : Nat) (ofNat : Nat → α) : Option α :=
+@[json_internal] def natInString? {α : Type} (n : d.Node) (bits : Nat) (ofNat : Nat → α) : Option α :=
   match n.numeral? with
   | none => none
   | some s =>
@@ -124,12 +126,12 @@ def natInString? {α : Type} (n : d.Node) (bits : Nat) (ofNat : Nat → α) : Op
 
 /-- Why the value is neither a number of the type nor the string of its digits: it is out of range, or neither a number nor such a string.
 In the second case the error says that a number is expected, since that is usual. -/
-def notNat (n : d.Node) (type : String) : DecodeError.Kind :=
+@[json_internal] def notNat (n : d.Node) (type : String) : DecodeError.Kind :=
   if n.code = Internal.kNumber ∨ n.numeral?.isSome then .outOfRange type else .wrongType "number" n.kind
 
 /-- A natural number below `2^bits`, as a number or as the string of its digits, with the conversions from both to the type `α`. Both
 give an `Option` to the same `match`: with a `match` for each, a compiled loop would allocate a second box for each `UInt64`. -/
-@[inline] def natOrDigits? {α : Type} (n : d.Node) (bits : Nat) (type : String) (ofNumber? : JsonNumber → Option α)
+@[json_internal, inline] def natOrDigits? {α : Type} (n : d.Node) (bits : Nat) (type : String) (ofNumber? : JsonNumber → Option α)
     (ofNat : Nat → α) : Except d.Error α :=
   match (match n.num? with | .ok y => ofNumber? y | .error _ => n.natInString? bits ofNat) with
   | some x => .ok x
@@ -173,9 +175,9 @@ namespace Doc.Node
 variable {d : Doc}
 
 /-- A number, or the string of its digits, see the instance. -/
-@[inline] def uint64? (n : d.Node) : Except d.Error UInt64 := n.natOrDigits? 64 "UInt64" (·.toUInt64?) .ofNat
+@[json_internal, inline] def uint64? (n : d.Node) : Except d.Error UInt64 := n.natOrDigits? 64 "UInt64" (·.toUInt64?) .ofNat
 /-- Internal, not part of the interface, and may change: the `Int64` that a number stands for, for the instance. -/
-@[inline] def int64? (n : d.Node) : Except d.Error Int64 :=
+@[json_internal, inline] def int64? (n : d.Node) : Except d.Error Int64 :=
   match n.num? with
   | .ok x => match x.toInt64? with | some x => .ok x | none => n.fail (.outOfRange "Int64")
   | .error e => .error e
@@ -183,19 +185,19 @@ variable {d : Doc}
 /-! As for `nat?` and `int?`, the compiled program first asks for a word. -/
 
 /-- Internal, not part of the interface, and may change: `uint64?`, which the compiled program calls when the word does not answer. -/
-@[noinline] def uint64Slow? (n : d.Node) : Except d.Error UInt64 := n.uint64?
+@[json_internal, noinline] def uint64Slow? (n : d.Node) : Except d.Error UInt64 := n.uint64?
 /-- Internal, not part of the interface, and may change: `int64?`, which the compiled program calls when the word does not answer. -/
-@[noinline] def int64Slow? (n : d.Node) : Except d.Error Int64 := n.int64?
+@[json_internal, noinline] def int64Slow? (n : d.Node) : Except d.Error Int64 := n.int64?
 /-- Internal, not part of the interface, and may change: what the compiled program runs for `uint64?`. -/
-@[inline] def uint64Fast? (n : d.Node) : Except d.Error UInt64 :=
+@[json_internal, inline] def uint64Fast? (n : d.Node) : Except d.Error UInt64 :=
   let w := n.word
   if w < 0x8000000000000000 then .ok w else n.uint64Slow?
 /-- Internal, not part of the interface, and may change: what the compiled program runs for `int64?`. -/
-@[inline] def int64Fast? (n : d.Node) : Except d.Error Int64 :=
+@[json_internal, inline] def int64Fast? (n : d.Node) : Except d.Error Int64 :=
   let w := n.word
   if w = Internal.noWord then n.int64Slow? else .ok w.toInt64
 
-@[csimp] theorem uint64?_fast : @uint64? = @uint64Fast? := by
+@[json_internal, csimp] theorem uint64?_fast : @uint64? = @uint64Fast? := by
   funext d n
   unfold uint64Fast? uint64Slow?
   simp only
@@ -205,7 +207,7 @@ variable {d : Doc}
     simp only [uint64?, natOrDigits?, h1, Internal.toUInt64?_word h2 h]
   · rfl
 
-@[csimp] theorem int64?_fast : @int64? = @int64Fast? := by
+@[json_internal, csimp] theorem int64?_fast : @int64? = @int64Fast? := by
   funext d n
   unfold int64Fast? int64Slow?
   simp only

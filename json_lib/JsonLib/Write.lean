@@ -9,6 +9,7 @@ module
 public import JsonLib.Internal.Write
 public import JsonLib.Options
 import all Init.System.ST
+public meta import JsonLib.Internal.Tag
 
 @[expose] public section
 
@@ -90,13 +91,13 @@ def appendTo (j : Json) (out : String) : String :=
 /-- What the compiled program runs for `Json.write`. -/
 def _root_.JsonLib.Internal.Json.writeFast (j : @& Json) (o : WriteOptions := {}) : String :=
   Id.run (Internal.writeValueFast pure (Internal.Layout.space o.layout) (o.layout matches .compact) o.asciiOnly j "")
-@[csimp] theorem write_fast : @write = @Internal.Json.writeFast := by
+@[json_internal, csimp] theorem write_fast : @write = @Internal.Json.writeFast := by
   funext j o; exact (congrArg Id.run (Internal.writeValueFast_eq (fun h => Internal.plain_space h) j "")).symm
 
 /-- What the compiled program runs for `Json.appendTo`. -/
 def _root_.JsonLib.Internal.Json.appendToFast (j : @& Json) (out : String) : String :=
   Id.run (Internal.writeValueFast pure (Internal.Layout.space Layout.compact) true false j out)
-@[csimp] theorem appendTo_fast : @appendTo = @Internal.Json.appendToFast := by
+@[json_internal, csimp] theorem appendTo_fast : @appendTo = @Internal.Json.appendToFast := by
   funext j out; exact (congrArg Id.run (Internal.writeValueFast_eq (fun _ => Internal.plain_space rfl) j out)).symm
 
 /-- The text of a tree in UTF-8. -/
@@ -114,7 +115,7 @@ def _root_.JsonLib.Internal.Json.writeToFast (h : IO.FS.Stream) (j : @& Json) (o
     if 65536 < out.utf8ByteSize then do h.putStr out; return "" else return out
   h.putStr (← Internal.writeValueFast flush (Internal.Layout.space o.layout) (o.layout matches .compact) o.asciiOnly j "")
 
-@[csimp] theorem writeTo_fast : @writeTo = @Internal.Json.writeToFast := by
+@[json_internal, csimp] theorem writeTo_fast : @writeTo = @Internal.Json.writeToFast := by
   have := Internal.lawfulIO
   funext h j o; exact (congrArg (· >>= h.putStr) (Internal.writeValueFast_eq (fun h => Internal.plain_space h) j "")).symm
 

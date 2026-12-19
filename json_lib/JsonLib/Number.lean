@@ -12,6 +12,7 @@ without computing a large power.
 module
 
 public import JsonLib.Internal.Words
+public meta import JsonLib.Internal.Tag
 
 @[expose] public section
 
@@ -79,10 +80,10 @@ def ofInt (i : Int) : JsonNumber := make (decide (i < 0)) i.natAbs 0
 compiled program goes around `Int` for the other types. -/
 
 /-- A natural number. -/
-def ofNat (n : Nat) : JsonNumber := ofInt n
+@[json_internal] def ofNat (n : Nat) : JsonNumber := ofInt n
 /-- `ofNat`, as it is compiled. -/
 def _root_.JsonLib.Internal.JsonNumber.ofNatFast (n : Nat) : JsonNumber := make false n 0
-@[csimp] theorem ofNat_fast : @ofNat = @Internal.JsonNumber.ofNatFast := by
+@[json_internal, csimp] theorem ofNat_fast : @ofNat = @Internal.JsonNumber.ofNatFast := by
   funext n; simp only [ofNat, ofInt, Internal.JsonNumber.ofNatFast, Int.natAbs_natCast]; congr 1
 
 /-- An integer of 64 bits. -/
@@ -308,7 +309,7 @@ def _root_.JsonLib.Internal.JsonNumber.toInt64Fast? (n : JsonNumber) : Option In
     let k := n.coeff * pow10 n.exp.toNat
     if n.neg then if atMostPow2 k 63 then some (-.ofNat k) else none
     else if belowPow2 k 63 then some (.ofNat k) else none
-@[csimp] theorem toInt64?_fast : @toInt64? = @Internal.JsonNumber.toInt64Fast? := by
+@[json_internal, csimp] theorem toInt64?_fast : @toInt64? = @Internal.JsonNumber.toInt64Fast? := by
   funext n
   simp only [toInt64?, Internal.JsonNumber.toIntOfBits?, Internal.JsonNumber.toInt64Fast?]
   generalize n.coeff * pow10 n.exp.toNat = k
