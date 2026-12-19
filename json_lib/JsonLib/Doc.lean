@@ -277,37 +277,36 @@ theorem repeatedNameChecked?_eq {a : ByteArray} {replace : Bool} {t : Array Nat}
 /-! ### Names compared in the text
 
 For an object of at most eight names, `repeatedNameIn?` compares the names where they stand in the text, without making a string
-of any. A name with an escape, or one whose comparison would take long, hands the object to `repeatedNameChecked?`. -/
+of any. `cheapNames` looks at the index first: a name with an escape, or names whose comparison in pairs may take long, hand
+the object to `repeatedNameChecked?` before any name is compared. -/
 
 /-- The `n` bytes from `i` and from `j` of `a` are equal, compared from the last: names that share a beginning differ at the end. -/
-def bytesEqual (a : @& ByteArray) (i j : USize) : Nat → Bool
+def sameNameBytes (a : @& ByteArray) (i j : USize) : Nat → Bool
   | 0 => true
-  | n + 1 => byteAt a (i + n.toUSize) == byteAt a (j + n.toUSize) && bytesEqual a i j n
+  | n + 1 => byteAt a (i + n.toUSize) == byteAt a (j + n.toUSize) && sameNameBytes a i j n
 
-/-- The names at the entries `p` and `q`, both without escapes: 0 if they differ, 1 if they are the same, 2 if they have more than eight
-bytes, the first four and the last four of which are the same, which is not looked into further. -/
+/-- The names at the entries `p` and `q`, both without escapes: 1 if they are the same, else 0. -/
 @[inline] def compareNames (a : @& ByteArray) (t : @& Array Nat) (p q : Nat) : Nat :=
   let i := (startAt t p + 1).toUSize
   let j := (startAt t q + 1).toUSize
   let n := (stringAt t p / 2 - 1).toUSize - i
   if n != (stringAt t q / 2 - 1).toUSize - j then 0
-  else if n ≤ 8 then (if bytesEqual a i j n.toNat then 1 else 0)
-  else if bytesEqual a i j 4 && bytesEqual a (i + (n - 4)) (j + (n - 4)) 4 then 2 else 0
+  else if (n < 2 || (byteAt a i == byteAt a j && byteAt a (i + 1) == byteAt a (j + 1))) && sameNameBytes a i j n.toNat then 1 else 0
 
 /-- The entry `p` is a name that `scanNames` compares: a string without escapes. -/
 def PlainName (t : Array Nat) (p : Nat) : Prop := kindAt t p = kString ∧ stringAt t p % 2 = 0 ∧ stringAt t p ≠ 0
 
 instance (t : Array Nat) (p : Nat) : Decidable (PlainName t p) := inferInstanceAs (Decidable (_ ∧ _ ∧ _))
 
-theorem lt_after (t : Array Nat) (q : Nat) : q < after t (q + 1) := by unfold after; omega
+theorem lt_nextName (t : Array Nat) (q : Nat) : q < after t (q + 1) := by unfold after; omega
 
 /-- The entries of the names from `q` on that stand before `p`. -/
 def chainList (t : Array Nat) (p q : Nat) : List Nat :=
   if q < p then q :: chainList t p (after t (q + 1)) else []
 termination_by p - q
-decreasing_by have := lt_after t q; omega
+decreasing_by have := lt_nextName t q; omega
 
-/-- 1 if a name from the entry `q` on, before `p`, is the same as the one at `p`; 2 if this is not decided; else 0. -/
+/-- 1 if a name from the entry `q` on, before `p`, is the same as the one at `p`, else 0. -/
 def earlierSame (a : @& ByteArray) (t : @& Array Nat) (p q : Nat) : Nat :=
   if _ : q < p then
     match compareNames a t p q with
@@ -315,7 +314,7 @@ def earlierSame (a : @& ByteArray) (t : @& Array Nat) (p q : Nat) : Nat :=
     | c => c
   else 0
 termination_by p - q
-decreasing_by have := lt_after t q; omega
+decreasing_by have := lt_nextName t q; omega
 
 /-- 0 if the names from the entry `p` to `stop` are distinct, 1 if this cannot be seen without decoding, and `p' + 2` if the name
 at `p'` stands before in the same object, which has its first name at `first`. -/
@@ -329,11 +328,23 @@ def scanNames (a : @& ByteArray) (t : @& Array Nat) (first stop p : Nat) : Nat :
     else 1
   else 0
 termination_by t.size - p
-decreasing_by have := lt_after t p; omega
+decreasing_by have := lt_nextName t p; omega
+
+/-- Whether the names from the entry `p` to `stop` are all strings without escapes, and the bytes that comparing them in pairs may
+look at, at most `m * (m + 1) / 2` pairs of `len` bytes (with their quotation marks), are at most 576. This looks at the index only. It
+decides before any name is compared, so that an object that is not compared costs nothing more than this. -/
+def cheapNames (t : @& Array Nat) (stop p m len : Nat) : Bool :=
+  if _ : p < stop ∧ p < t.size then
+    if kindAt t p = kString ∧ stringAt t p % 2 = 0 then
+      cheapNames t stop (after t (p + 1)) (m + 1) (max len (stringAt t p / 2 - startAt t p))
+    else false
+  else m * (m + 1) / 2 * len ≤ 576
+termination_by t.size - p
+decreasing_by have := lt_nextName t p; omega
 
 /-- `repeatedNameChecked?` from the first name, with the names compared in the text. -/
 def repeatedNameIn? (a : @& ByteArray) (replace : Bool) (t : @& Array Nat) (hs : StringsEnd a t) (p stop : Nat) : Option Nat :=
-  let r := if stop - p ≤ 16 then scanNames a t p stop p else 1
+  let r := if stop - p ≤ 16 ∧ cheapNames t stop p 0 0 then scanNames a t p stop p else 1
   if r = 0 then none
   else if r = 1 then repeatedNameChecked? a replace t hs p stop {}
   else some (r - 2)
@@ -344,24 +355,24 @@ section Scan
 
 variable {a : ByteArray} {t : Array Nat}
 
-theorem uadd (x : USize) (k : Nat) (h : x.toNat + k < USize.size) : (x + k.toUSize).toNat = x.toNat + k := by
+theorem nameUAdd (x : USize) (k : Nat) (h : x.toNat + k < USize.size) : (x + k.toUSize).toNat = x.toNat + k := by
   rw [USize.toNat_add]
   simp only [Nat.toUSize, USize.toNat_ofNat']
   rw [Nat.mod_eq_of_lt (by omega : k < USize.size), Nat.mod_eq_of_lt h]
 
-theorem ofNat_toNat' (k : Nat) (h : k < USize.size) : k.toUSize.toNat = k := by
+theorem nameOfNat_toNat (k : Nat) (h : k < USize.size) : k.toUSize.toNat = k := by
   simp only [Nat.toUSize, USize.toNat_ofNat']; exact Nat.mod_eq_of_lt h
 
-theorem byteAt_eq {x : USize} (h : x.toNat < a.usize.toNat) : byteAt a x = a[x.toNat]'(Nat.lt_of_lt_of_le h (usize_le a)) := by
+theorem nameByteAt_eq {x : USize} (h : x.toNat < a.usize.toNat) : byteAt a x = a[x.toNat]'(Nat.lt_of_lt_of_le h (usize_le a)) := by
   simp only [byteAt, dite_eq_left (USize.lt_iff_toNat_lt.2 h), ByteArray.uget]
   rfl
 
-theorem bytesEqual_iff {i j : USize} {n : Nat} :
-    bytesEqual a i j n = true ↔ ∀ k < n, byteAt a (i + k.toUSize) = byteAt a (j + k.toUSize) := by
+theorem sameNameBytes_iff {i j : USize} {n : Nat} :
+    sameNameBytes a i j n = true ↔ ∀ k < n, byteAt a (i + k.toUSize) = byteAt a (j + k.toUSize) := by
   induction n with
-  | zero => simp [bytesEqual]
+  | zero => simp [sameNameBytes]
   | succ n ih =>
-    rw [bytesEqual, Bool.and_eq_true, beq_iff_eq, ih]
+    rw [sameNameBytes, Bool.and_eq_true, beq_iff_eq, ih]
     constructor
     · rintro ⟨h1, h2⟩ k hk
       by_cases e : k = n
@@ -414,12 +425,12 @@ theorem nameBytes_get (hs : StringsEnd a t) {q : Nat} (h : PlainName t q) {k : N
     (nameBytes a t q)[k] = byteAt a ((startAt t q + 1).toUSize + k.toUSize) := by
   obtain ⟨h1, h2, -⟩ := plainName_facts hs true h
   have hl := a.usize.toNat_lt_size
-  have hu := uadd (startAt t q + 1).toUSize k (by simp only [USize.size] at hl ⊢; omega)
-  rw [byteAt_eq (by rw [hu]; omega)]
+  have hu := nameUAdd (startAt t q + 1).toUSize k (by simp only [USize.size] at hl ⊢; omega)
+  rw [nameByteAt_eq (by rw [hu]; omega)]
   simp only [nameBytes, hu]
   exact ByteArray.getElem_extract ..
 
-theorem eq_iff (hs : StringsEnd a t) {p q : Nat} (hp : PlainName t p) (hq : PlainName t q) :
+theorem nameBytes_eq_iff (hs : StringsEnd a t) {p q : Nat} (hp : PlainName t p) (hq : PlainName t q) :
     nameBytes a t p = nameBytes a t q ↔
       (stringAt t p / 2 - 1 - (startAt t p + 1).toUSize.toNat = stringAt t q / 2 - 1 - (startAt t q + 1).toUSize.toNat ∧
        ∀ k < stringAt t p / 2 - 1 - (startAt t p + 1).toUSize.toNat,
@@ -441,17 +452,6 @@ theorem eq_iff (hs : StringsEnd a t) {p q : Nat} (hp : PlainName t p) (hq : Plai
     rw [nameBytes_get hs hp h1' h1, nameBytes_get hs hq (by omega) h2]
     exact h k h1'
 
-theorem tail_pos (i n : USize) (k Np : Nat) (hn : n.toNat = Np) (h4 : 4 ≤ Np) (hk : k < 4) (hb : i.toNat + Np < USize.size) :
-    (i + (n - 4)) + k.toUSize = i + (Np - 4 + k).toUSize := by
-  apply USize.toNat_inj.1
-  have h4' : (4 : USize).toNat = 4 := USize.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le (by decide) USize.le_size)
-  have e1 : (n - 4).toNat = Np - 4 := by
-    rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, h4']; omega), h4', hn]
-  have e2 : (i + (n - 4)).toNat = i.toNat + (Np - 4) := by
-    rw [USize.toNat_add, e1, Nat.mod_eq_of_lt (by have : USize.size = 2 ^ System.Platform.numBits := rfl; omega)]
-  rw [uadd _ k (by rw [e2]; omega), e2, uadd i _ (by omega)]
-  omega
-
 theorem compareNames_spec (hs : StringsEnd a t) {p q : Nat} (hp : PlainName t p) (hq : PlainName t q) :
     (compareNames a t p q = 0 → nameBytes a t p ≠ nameBytes a t q) ∧
       (compareNames a t p q = 1 → nameBytes a t p = nameBytes a t q) := by
@@ -459,9 +459,9 @@ theorem compareNames_spec (hs : StringsEnd a t) {p q : Nat} (hp : PlainName t p)
   obtain ⟨hq1, hq2, -⟩ := plainName_facts hs true hq
   have hl := a.usize.toNat_lt_size
   have hsz : USize.size = 2 ^ System.Platform.numBits := rfl
-  have key := eq_iff hs hp hq
-  have he : ((stringAt t p / 2 - 1).toUSize).toNat = stringAt t p / 2 - 1 := ofNat_toNat' _ (by omega)
-  have hf : ((stringAt t q / 2 - 1).toUSize).toNat = stringAt t q / 2 - 1 := ofNat_toNat' _ (by omega)
+  have key := nameBytes_eq_iff hs hp hq
+  have he : ((stringAt t p / 2 - 1).toUSize).toNat = stringAt t p / 2 - 1 := nameOfNat_toNat _ (by omega)
+  have hf : ((stringAt t q / 2 - 1).toUSize).toNat = stringAt t q / 2 - 1 := nameOfNat_toNat _ (by omega)
   have hn : ((stringAt t p / 2 - 1).toUSize - (startAt t p + 1).toUSize).toNat = stringAt t p / 2 - 1 - (startAt t p + 1).toUSize.toNat := by
     rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, he]; exact hp1), he]
   have hm : ((stringAt t q / 2 - 1).toUSize - (startAt t q + 1).toUSize).toNat = stringAt t q / 2 - 1 - (startAt t q + 1).toUSize.toNat := by
@@ -478,25 +478,27 @@ theorem compareNames_spec (hs : StringsEnd a t) {p q : Nat} (hp : PlainName t p)
       exact ⟨fun h k hk => h.2 k (by omega), fun h => ⟨by omega, fun k hk => h k (by omega)⟩⟩
     simp only [bne_self_eq_false, Bool.false_eq_true, ite_false]
     split
-    · next c2 =>
-      split
-      · next c3 =>
-        rw [bytesEqual_iff] at c3
-        exact ⟨fun h => absurd h (by decide), fun _ => hkey.2 c3⟩
-      · next c3 =>
-        refine ⟨fun _ h => c3 (bytesEqual_iff.2 (hkey.1 h)), fun h => absurd h (by decide)⟩
-    · next c2 =>
-      split
-      · exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
-      · next c3 =>
-        refine ⟨fun _ h => c3 ?_, fun h => absurd h (by decide)⟩
-        have h8 : 8 < n.toNat := by rw [USize.le_iff_toNat_le] at c2; have : (8 : USize).toNat = 8 := USize.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le (by decide) USize.le_size); omega
-        have hall := hkey.1 h
-        rw [Bool.and_eq_true, bytesEqual_iff, bytesEqual_iff]
-        refine ⟨fun k hk => hall k (by omega), fun k hk => ?_⟩
-        have := hall (n.toNat - 4 + k) (by omega)
-        rw [tail_pos _ n k n.toNat rfl (by omega) hk (by omega), tail_pos _ n k n.toNat rfl (by omega) hk (by omega)]
-        exact this
+    · next c3 =>
+      rw [Bool.and_eq_true] at c3
+      exact ⟨fun h => absurd h (by decide), fun _ => hkey.2 (sameNameBytes_iff.1 c3.2)⟩
+    · next c3 =>
+      refine ⟨fun _ h => c3 ?_, fun h => absurd h (by decide)⟩
+      have hall := hkey.1 h
+      rw [Bool.and_eq_true]
+      refine ⟨?_, sameNameBytes_iff.2 hall⟩
+      by_cases hn2 : n < 2
+      · simp [hn2]
+      · have h2 : 2 ≤ n.toNat := by
+          have : (2 : USize).toNat = 2 := USize.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le (by decide) USize.le_size)
+          rw [USize.lt_iff_toNat_lt, this] at hn2; omega
+        have e0 := hall 0 (by omega)
+        have e1 := hall 1 (by omega)
+        have z : (0 : Nat).toUSize = 0 := rfl
+        have o : (1 : Nat).toUSize = 1 := rfl
+        rw [z, USize.add_zero, USize.add_zero] at e0
+        rw [o] at e1
+        rw [Bool.or_eq_true, Bool.and_eq_true]
+        exact Or.inr ⟨beq_iff_eq.2 e0, beq_iff_eq.2 e1⟩
   · have hne : nameBytes a t p ≠ nameBytes a t q := fun h => c1 (by
       have := (key.1 h).1
       exact USize.toNat_inj.1 (by omega))
@@ -511,7 +513,7 @@ inductive OnChain (t : Array Nat) : Nat → Nat → Prop
 
 theorem OnChain.le {q p : Nat} : OnChain t q p → q ≤ p
   | .refl _ => Nat.le_refl _
-  | .cons h => Nat.le_trans (Nat.le_of_lt (lt_after t _)) h.le
+  | .cons h => Nat.le_trans (Nat.le_of_lt (lt_nextName t _)) h.le
 
 theorem OnChain.snoc {q p : Nat} : OnChain t q p → OnChain t q (after t (p + 1))
   | .refl _ => .cons (.refl _)
@@ -521,12 +523,12 @@ theorem chainList_snoc {first p : Nat} (h : OnChain t first p) :
     chainList t (after t (p + 1)) first = chainList t p first ++ [p] := by
   induction h with
   | refl q =>
-    rw [chainList, ite_eq_left (lt_after t q), chainList, ite_eq_right (Nat.lt_irrefl _), chainList, ite_eq_right (Nat.lt_irrefl _)]
+    rw [chainList, ite_eq_left (lt_nextName t q), chainList, ite_eq_right (Nat.lt_irrefl _), chainList, ite_eq_right (Nat.lt_irrefl _)]
     rfl
   | @cons q p h ih =>
     have h1 := h.le
-    have h2 := lt_after t q
-    have h3 := lt_after t p
+    have h2 := lt_nextName t q
+    have h3 := lt_nextName t p
     rw [chainList.eq_1 t (after t (p + 1)) q, ite_eq_left (by omega : q < after t (p + 1)), ih, chainList.eq_1 t p q,
       ite_eq_left (by omega : q < p)]
     rfl
@@ -556,7 +558,7 @@ theorem earlierSame_spec (hs : StringsEnd a t) {p : Nat} (hp : PlainName t p) (q
     rw [earlierSame, dite_eq_right hq]
     exact ⟨fun _ x hx => absurd hx (by simp), fun h => absurd h (by decide)⟩
 termination_by p - q
-decreasing_by have := lt_after t q; omega
+decreasing_by have := lt_nextName t q; omega
 
 /-- The names before `p` of the object with its first name at `first`, and the strings of them. -/
 def SeenOk (a : ByteArray) (replace : Bool) (t : Array Nat) (first p : Nat) (seen : NameSet) : Prop :=
@@ -573,7 +575,7 @@ theorem scanNames_spec (hs : StringsEnd a t) (replace : Bool) (first stop p : Na
       obtain ⟨hall, hmem⟩ := hseen
       obtain ⟨hn0, hn1⟩ := earlierSame_spec hs hpl first hall
       have hsnoc := chainList_snoc hc
-      have hlt := lt_after t p
+      have hlt := lt_nextName t p
       have hscan : scanNames a t first stop p = match earlierSame a t p first with
           | 0 => scanNames a t first stop (after t (p + 1))
           | 1 => p + 2
@@ -635,7 +637,7 @@ theorem scanNames_spec (hs : StringsEnd a t) (replace : Bool) (first stop p : Na
     rw [this, repeatedName?, dite_eq_right hr]
     exact ⟨fun _ => rfl, fun r h => absurd h (by omega)⟩
 termination_by t.size - p
-decreasing_by have := lt_after t p; omega
+decreasing_by have := lt_nextName t p; omega
 
 theorem repeatedNameIn?_eq (hs : StringsEnd a t) (replace : Bool) (p stop : Nat) :
     repeatedNameIn? a replace t hs p stop = repeatedName? a replace t p stop {} := by
@@ -644,7 +646,7 @@ theorem repeatedNameIn?_eq (hs : StringsEnd a t) (replace : Bool) (p stop : Nat)
     ⟨by rw [hnil]; simp, fun s => by rw [hnil]; simp⟩
   have hc := repeatedNameChecked?_eq hs (replace := replace) p stop {}
   unfold repeatedNameIn?
-  by_cases hle : stop - p ≤ 16
+  by_cases hle : stop - p ≤ 16 ∧ cheapNames t stop p 0 0 = true
   · rw [ite_eq_left hle]
     rcases h : scanNames a t p stop p with _ | _ | r
     · exact (spec.1 h).symm
