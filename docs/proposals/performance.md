@@ -2176,8 +2176,8 @@ search decides. So do all floats with the exponent field 2046 or more, from 2^10
 patterns where `zmijFloat?` gives up. It gives up for 0.2 % of random bit patterns, 0.9 % of the floats in exponents, and for
 integers held as floats, many of them exactly half way between two candidates, by binade: none below 2^54, 40 % from 2^54 to
 2^56, 28 % from 2^56 to 2^59, 5.6 % from 2^59 to 2^62 (where 64-bit IDs held as doubles are), 1.1 % from 2^62 to 2^66.
-A possible later gain: for 10^0 the entry of the table is exactly 2^127, so these exact ties could be decided by the parity of the
-mantissa, without the search. Not done. The new code is out of line (`otherFloat?`), so the usual floats do not carry it.
+Integers from 2^54 to 2^64 are now decided exactly, see [the next subsection](#f4b-integers-from-254-to-264-decided-exactly); above 2^64 the
+search still decides. The new code is out of line (`otherFloat?`), so the usual floats do not carry it.
 The trial without proof had it inside `append` and lost 3 to 12 % on them.
 
 ns for each number, typed writing / `ofFloat?` alone / canonical text of a tree, the median of two runs of each build on one core,
@@ -2224,6 +2224,62 @@ The definition of `ofFloat?` has changed, and its theorems are the same, as for 
 floats inside the library. The proof is about 810 lines (600 to 1,200 were estimated). The errors of the table are bounded in natural
 numbers: the entry is `⌊p · 2^(124+h) / S⌋`, and the bounds of F2's `multiple_iff`, split in two, are shown for the units of
 `2^(e-2) / 10^k`. The table and the choice of `k` and `h` are checked by `decide` for every exponent, in about one second.
+
+#### F4b. Integers from 2^54 to 2^64 decided exactly
+
+`zmijFloat?` gives up where its product is within 2^(-58) of a unit, and for an integer held as a float the product is exact, so the
+comparisons are ties: the integer is on the edge of the interval of the float, or half way between two candidates. The idea that these
+could be decided exactly was in F4 (only for 10^0, where the entry of the table is 2^127). `integerFloat?` does it for every integer from
+2^54 to 2^64, with no table. The float is `N = m · 2^E` with E from 2 to 11, held in a word. The integers that are rounded to it are those
+from `lo = N - B` to `hi = N + H`, where `H = 2^(E-1)` and `B` is `H` or, for `m = 2^52`, `H / 2`; the ends belong to the interval
+if `m` is even (rounding half way takes the even float) and not if it is odd. With `u = 10^k`, where `10^k ≤ 2^E < 10^(k+1)` (k from 0 to 3),
+the interval holds at most one multiple of `10 u`, and if it does that is the shortest number; else the multiple of `u` nearest to `N` is
+taken if it is in the interval; else the search decides. `integerFloat?` is called by `otherFloat?` only where `zmijFloat?` has given up,
+so the usual floats carry nothing. The same choice as the search was tested on 14,060,000 floats (every binade from 2^27 to 2^76 with
+mantissas next to both ends, multiples of powers of ten and their neighbours, random integers up to 2^64, 3 million random bit patterns), with
+no difference, and again on 8,460,000 with another seed.
+
+Where the search still decides, by binade (share of the floats), before and after: from 2^54 to 2^56 40 % and 0 %, from 2^56 to 2^59 27.9 % and 0 %,
+from 2^59 to 2^62 5.5 % and 0 %, from 2^62 to 2^64 1.1 % and 0 %, from 2^64 to 2^66 1.1 % and 1.1 % (not covered). Integers above 2^64 that are
+round numbers (such as multiples of 10^18) go to the search as before, 460 ns each.
+
+ns for each number, typed writing / `ofFloat?` alone, the median of two runs of each build on one core (100,000 floats for each line, best of 15):
+
+| | before | after | times |
+|---|--:|--:|--:|
+| 2^54 to 2^55 | 124 / 88.6 | 71 / 39.4 | 1.7 / 2.2 |
+| 2^55 to 2^56 | 127 / 90.3 | 73 / 41.5 | 1.7 / 2.2 |
+| 2^56 to 2^59 | 115 / 78.8 | 72 / 38 to 41 | 1.6 / 2.0 |
+| 2^59 to 2^62 | 80 to 82 / 45 to 47 | 69 to 71 / 36 to 37.5 | 1.2 / 1.25 |
+| 2^62 to 2^64 | 71 and 80 / 37 and 44 | 67 and 70 / 35.4 and 35.6 | 1.07 to 1.15 |
+| 2^64 to 2^66 | 81 / 44.5 | 78 / 44.5 | 1.0 |
+| 64-bit IDs (below 2^62, below 2^63) | 88, 82 / 49.5, 42.6 | 72, 72 / 37.1, 35.5 | 1.2 / 1.3 to 1.35 |
+| round numbers, multiples of 1000 times 10^15 | 178 / 153 | 74 / 52 | 2.4 / 3.0 |
+| multiples of 1000 times 10^18 (above 2^64) | 497 / 461 | 496 / 463 | 1.0 |
+| random bit patterns, exponents (corpus) | 128, 122 / 44, 64 | 123 to 126, 119 to 121 / 44, 63 | 1.0 |
+| canada, decimals_17, 100,000 floats below 1 | 44.6, 49.6, 48.7 / 22.9, 22.5, 22.6 | 44.6, 49.4, 48.9 / 23.2, 22.8, 22.7 | 1.00 |
+
+`bench.py placement` (typed writing, 7 layouts, 3 rounds; new time ÷ old time, lowest to highest over the layouts):
+
+| input | new / base | verdict |
+|---|--:|---|
+| canada | 0.963 to 1.022 | placement |
+| decimals_17 | 0.978 to 1.017 | placement |
+| 100,000 floats below 1 | 0.991 to 1.014 | placement |
+| exponents | 0.973 to 1.032 | placement |
+| 100,000 integers from 2^54 to 2^64 | 0.886 to 0.930 | faster in every layout |
+| 100,000 integers from 2^54 to 2^58 | 0.613 to 0.634 | faster in every layout |
+
+Nothing is slower. The floats that reach the search (above 2^64) pay one comparison of the exponent field more.
+
+Proof: about 570 lines in `json_lib_verif` (`JsonLibVerif/OfFloat.lean`, F4's was about 810), beside 34 lines of code in the library. `integer_shortest` is `units_shortest` for exact
+integers: with `S = 2u`, `p = 2^E` and `N' = 2N` the bounds are those of `multiple_iff`, but half the distance `p` is even, so a multiple of
+`T` can lie on the edge of the interval. `rounds_edge_iff` says that it is rounded to the float exactly if `m` is even: `multiple_of_le` (as
+`multiple_of_lt`, for the ends, by `roundsTo_edge`, which names the case of `Rounded` with an even mantissa) and, for an odd `m`,
+`RoundsTo.not_edge_odd` (the even neighbour is as near, and an odd float is not even, `not_even_of_odd`). `integerPick_spec` turns
+the words of `integerPick` into natural numbers, `integerFloat?_shortest` those of the bits, and `integerFloat?_none` leaves the zeros,
+infinities and NaN to the search. The parity rule for a tie between two candidates, which cannot occur (the remainder `u / 2` would
+need `2^E` to divide `N` with `E > k`), is in the code and costs nothing.
 
 ### S1. Escapes: pieces copied whole
 
