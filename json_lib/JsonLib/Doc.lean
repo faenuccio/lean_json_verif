@@ -9,6 +9,7 @@ module
 
 public import JsonLib.Internal.Resume
 public import JsonLib.Internal.Digits
+public import JsonLib.Internal.Ends
 public import JsonLib.Errors
 public import JsonLib.Options
 public import Std.Data.TreeSet
@@ -245,6 +246,71 @@ def objection? (a : @& ByteArray) (o : ReadOptions) (t : @& Array Nat) : Option 
   | some x => some x
   | none => if o.loneSurrogates == .reject || o.repeatedNames == .reject then refused? a o t 0 none else none
 
+/-! ### The same, for an index: names without escapes are read without a second check of UTF-8 -/
+
+/-- `repeatedName?`, for the index `t` of `a`. -/
+def repeatedNameChecked? (a : @& ByteArray) (replace : Bool) (t : @& Array Nat) (hs : StringsEnd a t) (p stop : Nat)
+    (seen : NameSet) : Option Nat :=
+  if _ : p < stop ∧ p < t.size then
+    let i := (startAt t p + 1).toUSize
+    let v := stringAt t p
+    let q := after t (p + 1)
+    let step (seen : NameSet) : Option Nat :=
+      if _ : p < q then repeatedNameChecked? a replace t hs q stop seen else none
+    match checkedString? a replace t hs p with
+    | some s => if s ∈ seen.strings then some p else step { seen with strings := seen.strings.insert s }
+    | none =>
+      let us := units a i (v / 2 - 1).toUSize
+      if us ∈ seen.others then some p else step { seen with others := seen.others.insert us }
+  else none
+termination_by t.size - p
+
+theorem repeatedNameChecked?_eq {a : ByteArray} {replace : Bool} {t : Array Nat} (hs : StringsEnd a t) (p stop : Nat)
+    (seen : NameSet) : repeatedNameChecked? a replace t hs p stop seen = repeatedName? a replace t p stop seen := by
+  fun_induction repeatedName? a replace t p stop seen <;>
+    rw [repeatedNameChecked?] <;> first | rw [dite_eq_right (by assumption)] | simp_all +zetaDelta [checkedString?_eq]
+
+/-- `refused?`, for the index `t` of `a`. -/
+def refusedChecked? (a : @& ByteArray) (o : ReadOptions) (t : @& Array Nat) (hs : StringsEnd a t) (p : Nat)
+    (found : Option (Nat × ParseError.Kind)) : Option (Nat × ParseError.Kind) :=
+  if p < t.size then
+    let i := startAt t p
+    let v := stringAt t p
+    let k := kindAt t p
+    let replace := o.loneSurrogates == .replace
+    let new :=
+      if k = kString then
+        if o.loneSurrogates == .reject && v % 2 == 1 then
+          (loneFrom a (i + 1).toUSize (v / 2 - 1).toUSize).map fun (j, u) => (j.toNat, .loneSurrogate u)
+        else none
+      else if k = kObject then
+        if o.repeatedNames == .reject then
+          (repeatedNameChecked? a replace t hs (p + 1) (stopAt t p) {}).map fun q =>
+            let name := string? a true (startAt t q + 1).toUSize (stringAt t q)
+            (startAt t q, .repeatedName (name.getD ""))
+        else none
+      else none
+    refusedChecked? a o t hs (p + 1) (earlier found new)
+  else found
+termination_by t.size - p
+
+theorem refusedChecked?_eq {a : ByteArray} {o : ReadOptions} {t : Array Nat} (hs : StringsEnd a t) (p : Nat)
+    (found : Option (Nat × ParseError.Kind)) : refusedChecked? a o t hs p found = refused? a o t p found := by
+  fun_induction refused? a o t p found <;>
+    rw [refusedChecked?] <;> first | rw [ite_eq_right (by omega)] | simp_all +zetaDelta [repeatedNameChecked?_eq]
+
+/-- `objection?`, for the index `t` of `a`. -/
+def objectionChecked? (a : @& ByteArray) (o : ReadOptions) (t : @& Array Nat) (hs : StringsEnd a t) :
+    Option (Nat × ParseError.Kind) :=
+  match overLimit? a o.limits t with
+  | some x => some x
+  | none => if o.loneSurrogates == .reject || o.repeatedNames == .reject then refusedChecked? a o t hs 0 none else none
+
+theorem objectionChecked?_eq {a : ByteArray} {o : ReadOptions} {t : Array Nat} (hs : StringsEnd a t) :
+    objectionChecked? a o t hs = objection? a o t := by
+  unfold objectionChecked? objection?
+  rw [refusedChecked?_eq]
+
 /-! ## Errors of the machine -/
 
 def convertKind (a : ByteArray) (i : Nat) : Internal.Kind → ParseError.Kind
@@ -284,6 +350,37 @@ where
         | some (i, k) => .error ⟨position a offset i, k⟩
         | none => .ok ⟨a, t, o, offset, 0, small, by rw [Internal.index, h]⟩
     else .error ⟨⟨0, 1, 1⟩, .overLimit .bytes (USize.size - 1)⟩
+
+/-- `parseFrom`, as it is compiled: where repeated names are refused, names without escapes are read without a second check of
+UTF-8. -/
+def _root_.JsonLib.Internal.parseFromChecked (a : ByteArray) (o : ReadOptions) (offset : Nat) : Except ParseError Doc :=
+  match o.limits.maxBytes with
+  | some n => if n < a.size then .error ⟨position a offset n, .overLimit .bytes n⟩ else go
+  | none => go
+where
+  /-- without the limit on the size -/
+  go : Except ParseError Doc :=
+    if small : a.size < USize.size then
+      match h : indexText a with
+      | .stopped m i t st => .error (parseError a offset m i t st)
+      | .complete t =>
+        match objectionChecked? a o t (index_strings small (by rw [Internal.index, h])) with
+        | some (i, k) => .error ⟨position a offset i, k⟩
+        | none => .ok ⟨a, t, o, offset, 0, small, by rw [Internal.index, h]⟩
+    else .error ⟨⟨0, 1, 1⟩, .overLimit .bytes (USize.size - 1)⟩
+
+@[csimp] theorem _root_.JsonLib.Internal.parseFrom_checked : @parseFrom = @parseFromChecked := by
+  have go : ∀ a o offset, parseFrom.go a o offset = parseFromChecked.go a o offset := by
+    intro a o offset
+    unfold parseFrom.go parseFromChecked.go
+    split
+    · split
+      · rfl
+      · simp only [objectionChecked?_eq]
+    · rfl
+  funext a o offset
+  unfold parseFrom parseFromChecked
+  simp only [go]
 
 /-- Check a JSON text and index it. By default every JSON text is accepted. A text that is not JSON is always reported
 as such, unless it is longer than `maxBytes`. -/

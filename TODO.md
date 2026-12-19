@@ -190,10 +190,6 @@ Stage C of [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md): small
   document decodes every name again, and takes 1.15 to 1.35 times as long as through a tree (V1 in `docs/proposals/performance.md`).
 * Elements of an array larger than memory (§13.2 of the design), after the precise benchmarks.
 
-* `Doc.toJson` (`Json.lean`, string values and names) and `repeatedName?` (`Doc.lean`, only with `reject`) call `string?`
-  directly, so the `csimp` of S8 does not reach them: each string is checked for UTF-8 a second time. Covering them means changing
-  code and proofs in `Json.lean`; it may be part of why walking a whole document takes longer than a tree (V1).
-
 ### 7. Release
 
 * API documentation with doc-gen4: done, with the guarantees rendered by Verso, in `docs/site/`

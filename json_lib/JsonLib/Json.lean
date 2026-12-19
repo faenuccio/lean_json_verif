@@ -158,7 +158,7 @@ def shortNumberFast (a : @& ByteArray) (i e : USize) : Json :=
   let n : d.Node := Internal.node d p
   if k = kString then
     if n.second = 2 * (n.start + 2) then .ok jsonEmpty          -- nothing between the quotation marks
-    else match string? d.bytes d.replaces (n.start + 1).toUSize n.second with
+    else match checkedString? d.bytes d.replaces d.packed (index_strings d.small d.valid) p with
     | some s => .ok (.str s)
     | none => n.fail .loneSurrogate
   else if k = kNumber then .ok (numberJson d.bytes n.start.toUSize n.endOf.toUSize)
@@ -201,7 +201,7 @@ def buildFrom (d : Doc) (p : Nat) (isObject : Bool) (entry stop : Nat) (names : 
       let slot := Cache.slot d.bytes i ((v / 2 - 1).toUSize - i)
       let old := strings.getD slot ""
       if stringIs d.bytes d.replaces i v old then value (p + 1) (by omega) (names.push old) strings
-      else match string? d.bytes d.replaces i v with
+      else match checkedString? d.bytes d.replaces d.packed (index_strings d.small d.valid) p with
         | some name => value (p + 1) (by omega) (names.push name) (strings.setIfInBounds slot name)
         | none => .error ⟨Internal.node d p, .loneSurrogate⟩
     else value p (Nat.le_refl p) names strings
