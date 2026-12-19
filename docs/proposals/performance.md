@@ -34,8 +34,9 @@ were written against commit d9cacd1, and their line numbers refer to it.
   the same text a tree is faster.
   The strings of `Doc.toJson` and of `Doc.parse` with `.reject` are checked once too (S9): trees by way of a document of twitter in 0.93
   to 0.95 of the time, of text that is not ASCII in 0.45 to 0.73.
-  `members?` makes no search tree for an object whose names are distinct (V2): a walk of a document through `members?` in 0.66 to 0.89
-  of the time on ordinary files; objects with a repeated name 1.13 to 1.17. A cache of names for `foldMembers` was tried and left out.
+  `members?` makes no search tree for an object (V2): a walk of a document through `members?` in 0.67 to 0.90 of the time on ordinary
+  files; large objects with a repeated name, or whose names collide in the table of N3, 1.04 to 1.27. A cache of names for `foldMembers`
+  was tried and left out.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -1762,38 +1763,61 @@ column is from another run of the same program, whose tree took within 2 % of th
 * *`members?`*: besides the names, a search tree of the names (`Std.TreeMap String Nat`) for every object, though nearly all objects
   have distinct names. This step removes it.
 
-Now `members?` is compiled (marked `csimp`) as `Internal.membersFast?`: it reads the names and members of the object in one pass
-(`collectMember`), and if the names are surely distinct (`surelyDistinct`: all pairs for up to 16 names, else the table of hash
-values of N3), the members are the result as they stand. Otherwise the search tree is made from the names already read
-(`Distinct.putName`, `Distinct.put` without reading the name), so no name is read twice. The proof (`members?_fast`; with the new
-functions 180 lines in `Members.lean`): `foldMembersFrom` is a fold over a list of entries (`memberSlots`); the names collected give the same search
+Now `members?` is compiled (marked `csimp`) as `Internal.membersFast?`, in three ways:
+
+* an empty object gives `#[]` at once;
+* a small object (at most 32 entries inside, so at most 16 members) is gone through once, and the place of each name is found by a
+  scan of the names so far (`scanMember`, `scanPut`) instead of a search tree; this compares the same pairs as the check of distinct
+  names would, and a repeated name costs nothing more;
+* a larger object: the names and members are read in one pass (`collectMember`), and if the names are surely distinct
+  (`surelyDistinct`: all pairs for up to 16 names, else the table of hash values of N3), the members are the result as they stand.
+  Otherwise the search tree is made from the names already read (`Distinct.putName`, `Distinct.put` without reading the name), so no
+  name is read twice.
+
+The proof (`members?_fast`; with the new functions 250 lines in `Members.lean`): `foldMembersFrom` is a fold over a list of entries
+(`memberSlots`); the scan finds each name where the search tree finds it (`scanMember_eq`); the names collected give the same search
 tree as `members?` (`collect_put`); and with distinct names no search finds an earlier name (`putName_distinct`). No definition and
 no proof elsewhere changes.
 
-Time of the walk with `members?` (parse, then every value, names from `members?`), S9 against this change, with `bench.py
+Time of the walk with `members?` (parse, then every value, names from `members?`), S9 (fa616e2) against this change, with `bench.py
 placement` (7 layouts of each build: 0, 16, 32 and 48 bytes in front of the library, 1040, 2096 and 3632 bytes in front of
 `Members`); the driver is that of `bench/drivers/lean/new` with `members?` in place of `foldMembers` in the walk:
 
 | | time | verdict |
 |---|--:|---|
-| twitter, github_events | 0.66 to 0.68, 0.73 to 0.74 | faster in every layout |
-| citm_catalog, records, size_100KB | 0.83 to 0.89, 0.78 to 0.81, 0.78 to 0.81 | faster in every layout |
-| small_containers | 0.95 to 1.00 | faster in every layout |
+| twitter, github_events | 0.67 to 0.70, 0.74 to 0.76 | faster in every layout |
+| citm_catalog, records, size_100KB | 0.85 to 0.90, 0.80 to 0.82, 0.79 to 0.82 | faster in every layout |
+| small_containers | 0.95 to 0.98 | faster in every layout |
 | canada (few objects), texts_short (arrays of strings) | 0.97 to 1.03 | placement |
-| objects of 2, 17, 40 names | 0.86 to 0.91, 0.59 to 0.62, 0.49 to 0.52 | faster in every layout |
-| one object of 100,000 names | 0.22 to 0.23 | faster in every layout |
-| objects of 8 names with an `é`; with an escape; 4 names of 100 bytes | 0.71 to 0.79, 0.74 to 0.80, 0.82 to 0.86 | faster in every layout |
-| 1,000 levels of objects of 2 names | 0.89 to 0.92 | faster in every layout |
-| 20 small objects (0.9 KB); one record (85 bytes) | 0.83 to 0.90, 0.85 to 0.88 | faster in every layout |
-| objects of 1 name | 0.98 to 1.06 | placement |
-| objects of 8 and of 41 names, the last repeating the first | 1.13 to 1.17 | **slower in every layout** |
+| `[{},{},…]` | 0.90 to 0.96 | faster in every layout |
+| objects of 1 name; `{"a":{"b":{}}}` repeated | 0.99 to 1.06, 0.99 to 1.08 | placement |
+| objects of 2 names, both the same | 0.97 to 1.03 | placement |
+| objects of 2, 16, 17, 40 names | 0.88 to 0.91, 0.64 to 0.67, 0.61 to 0.63, 0.50 to 0.52 | faster in every layout |
+| objects of 8 and of 16 names, the last repeating the first | 0.74 to 0.77, 0.65 to 0.68 | faster in every layout |
+| one object of 100,000 names | 0.23 | faster in every layout |
+| 1,000 levels of objects of 2 names | 0.92 to 0.94 | faster in every layout |
+| 20 small objects (0.9 KB); one record (85 bytes) | 0.82 to 0.88, 0.85 to 0.88 | faster in every layout |
+| objects of 41 names, the last repeating the first | 1.13 to 1.18 | **slower in every layout** |
+| objects of 17, 40, 64 names on the same slot of the table of N3 | 1.23 to 1.27, 1.14 to 1.18, 1.12 to 1.16 | **slower in every layout** |
+| 300 objects of 3,000 names on the same slots | 1.04 to 1.07 | **slower in every layout** |
 
-**Worse:** objects with a repeated name take 1.13 to 1.17 times as long: the names are read and collected, the check of distinct names
-fails, and the search tree is made as before, from the names already read. Earlier versions, measured with a program of their own on
-objects of 8 and of 41 names: with `Names.distinctKeys` as the check (which on a repetition runs its own search trees) and `members?`
-again from the start, 1.45 and 2.26; with the table alone and `members?` again, 1.45 and 1.33. The same trade as in N3, where such
-objects take 1.11 times as long. Objects of one name gain nothing (placement), as the pass
-that collects costs what the search tree of one name cost.
+(The first run, S9 against 822016a, also had objects of 8 names with an `é`, with an escape, and of 4 names of 100 bytes: 0.71 to 0.86.)
+
+**Worse:**
+
+* Objects of more than 32 entries inside (more than 16 members, or fewer whose values are arrays or objects) with a repeated name:
+  1.13 to 1.18. The names are read and collected, the check of distinct names fails, and the search tree is made as before, from the
+  names already read. The same trade as in N3, where such objects take 1.11 times as long.
+* Names chosen to fall on the same slot of the table of N3 (the same low 8 bits of `hash k >>> 2`): objects of 17 names 1.23 to 1.27,
+  of 40 names 1.14 to 1.18, of 64 names 1.12 to 1.16, 300 objects of 3,000 names 1.04 to 1.07. The budget of the table is spent, then
+  the search tree is made after the work is done. The cost is bounded (at most the table plus the old search tree), not quadratic;
+  N3 has the same attack at 1.07 to 1.12.
+
+Earlier versions of this change: with `Names.distinctKeys` as the check (which on a repetition runs its own search trees) and
+`members?` again from the start, objects of 8 and of 41 names with a repeated name took 1.45 and 2.26; with the table alone and
+`members?` again, 1.45 and 1.33; with the search tree from the names already read, 1.13 to 1.17. With the check for every object,
+`[{},{},…]` took 1.24 to 1.42, objects of 2 names both the same 1.22 to 1.29, `{"a":{"b":{}}}` repeated 1.03 to 1.14, and a repeat in
+16 names 1.09 to 1.13; the shortcut for an empty object and the scan for small objects turned these into gains or placement.
 
 **Tried and left out: a cache of names in the document.** For `foldMembers` the names would have to be shared as in a tree. `str?` is a
 function of the node alone, and a walk calls `foldMembers` once for each object, so the cache would have to live in the `Doc`: a new

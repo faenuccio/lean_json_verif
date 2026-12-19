@@ -186,6 +186,8 @@ Stage C of [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md): small
   design). A check in CI that the public names do not change unnoticed, and that each has a docstring.
 * The gaps under "Known issues".
 * JSON Pointer (RFC 6901); `find?` with a path of names and indices is there.
+* The walk through all values of a document with `foldMembers` still takes 1.15 to 1.35 times as long as through a tree (V1 in
+  `docs/proposals/performance.md`): each name is made again. Only a cache of names in `Doc` was tried and left out (V2).
 * Elements of an array larger than memory (§13.2 of the design), after the precise benchmarks.
 
 ### 7. Release
