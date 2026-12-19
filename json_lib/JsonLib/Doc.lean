@@ -13,6 +13,7 @@ public import JsonLib.Internal.Ends
 public import JsonLib.Errors
 public import JsonLib.Options
 public import Std.Data.TreeSet
+public import Std.Data.TreeSet.Lemmas
 public meta import JsonLib.Internal.Tag
 
 @[expose] public section
@@ -273,6 +274,389 @@ theorem repeatedNameChecked?_eq {a : ByteArray} {replace : Bool} {t : Array Nat}
   fun_induction repeatedName? a replace t p stop seen <;>
     rw [repeatedNameChecked?] <;> first | rw [dite_eq_right (by assumption)] | simp_all +zetaDelta [checkedString?_eq]
 
+/-! ### Names compared in the text
+
+For an object of at most eight names, `repeatedNameIn?` compares the names where they stand in the text, without making a string
+of any. `cheapNames` looks at the index first: a name with an escape, or names whose comparison in pairs may take long, hand
+the object to `repeatedNameChecked?` before any name is compared. -/
+
+/-- The `n` bytes from `i` and from `j` of `a` are equal, compared from the last: names that share a beginning differ at the end. -/
+def sameNameBytes (a : @& ByteArray) (i j : USize) : Nat → Bool
+  | 0 => true
+  | n + 1 => byteAt a (i + n.toUSize) == byteAt a (j + n.toUSize) && sameNameBytes a i j n
+
+/-- The names at the entries `p` and `q`, both without escapes: 1 if they are the same, else 0. -/
+@[inline] def compareNames (a : @& ByteArray) (t : @& Array Nat) (p q : Nat) : Nat :=
+  let i := (startAt t p + 1).toUSize
+  let j := (startAt t q + 1).toUSize
+  let n := (stringAt t p / 2 - 1).toUSize - i
+  if n != (stringAt t q / 2 - 1).toUSize - j then 0
+  else if (n < 2 || (byteAt a i == byteAt a j && byteAt a (i + 1) == byteAt a (j + 1))) && sameNameBytes a i j n.toNat then 1 else 0
+
+/-- The entry `p` is a name that `scanNames` compares: a string without escapes. -/
+def PlainName (t : Array Nat) (p : Nat) : Prop := kindAt t p = kString ∧ stringAt t p % 2 = 0 ∧ stringAt t p ≠ 0
+
+instance (t : Array Nat) (p : Nat) : Decidable (PlainName t p) := inferInstanceAs (Decidable (_ ∧ _ ∧ _))
+
+theorem lt_nextName (t : Array Nat) (q : Nat) : q < after t (q + 1) := by unfold after; omega
+
+/-- The entries of the names from `q` on that stand before `p`. -/
+def chainList (t : Array Nat) (p q : Nat) : List Nat :=
+  if q < p then q :: chainList t p (after t (q + 1)) else []
+termination_by p - q
+decreasing_by have := lt_nextName t q; omega
+
+/-- 1 if a name from the entry `q` on, before `p`, is the same as the one at `p`, else 0. -/
+def earlierSame (a : @& ByteArray) (t : @& Array Nat) (p q : Nat) : Nat :=
+  if _ : q < p then
+    match compareNames a t p q with
+    | 0 => earlierSame a t p (after t (q + 1))
+    | c => c
+  else 0
+termination_by p - q
+decreasing_by have := lt_nextName t q; omega
+
+/-- 0 if the names from the entry `p` to `stop` are distinct, 1 if this cannot be seen without decoding, and `p' + 2` if the name
+at `p'` stands before in the same object, which has its first name at `first`. -/
+def scanNames (a : @& ByteArray) (t : @& Array Nat) (first stop p : Nat) : Nat :=
+  if _ : p < stop ∧ p < t.size then
+    if PlainName t p then
+      match earlierSame a t p first with
+      | 0 => scanNames a t first stop (after t (p + 1))
+      | 1 => p + 2
+      | _ => 1
+    else 1
+  else 0
+termination_by t.size - p
+decreasing_by have := lt_nextName t p; omega
+
+/-- Whether the names from the entry `p` to `stop` are all strings without escapes, and the bytes that comparing them in pairs may
+look at, at most `m * (m + 1) / 2` pairs of `len` bytes (with their quotation marks), are at most 576. This looks at the index only. It
+decides before any name is compared, so that an object that is not compared costs nothing more than this. -/
+def cheapNames (t : @& Array Nat) (stop p m len : Nat) : Bool :=
+  if _ : p < stop ∧ p < t.size then
+    if kindAt t p = kString ∧ stringAt t p % 2 = 0 then
+      cheapNames t stop (after t (p + 1)) (m + 1) (max len (stringAt t p / 2 - startAt t p))
+    else false
+  else m * (m + 1) / 2 * len ≤ 576
+termination_by t.size - p
+decreasing_by have := lt_nextName t p; omega
+
+/-- `repeatedNameChecked?` from the first name, with the names compared in the text. -/
+def repeatedNameIn? (a : @& ByteArray) (replace : Bool) (t : @& Array Nat) (hs : StringsEnd a t) (p stop : Nat) : Option Nat :=
+  let r := if stop - p ≤ 16 ∧ cheapNames t stop p 0 0 then scanNames a t p stop p else 1
+  if r = 0 then none
+  else if r = 1 then repeatedNameChecked? a replace t hs p stop {}
+  else some (r - 2)
+
+/-! #### That this is `repeatedName?` -/
+
+section Scan
+
+variable {a : ByteArray} {t : Array Nat}
+
+theorem nameUAdd (x : USize) (k : Nat) (h : x.toNat + k < USize.size) : (x + k.toUSize).toNat = x.toNat + k := by
+  rw [USize.toNat_add]
+  simp only [Nat.toUSize, USize.toNat_ofNat']
+  rw [Nat.mod_eq_of_lt (by omega : k < USize.size), Nat.mod_eq_of_lt h]
+
+theorem nameOfNat_toNat (k : Nat) (h : k < USize.size) : k.toUSize.toNat = k := by
+  simp only [Nat.toUSize, USize.toNat_ofNat']; exact Nat.mod_eq_of_lt h
+
+theorem nameByteAt_eq {x : USize} (h : x.toNat < a.usize.toNat) : byteAt a x = a[x.toNat]'(Nat.lt_of_lt_of_le h (usize_le a)) := by
+  simp only [byteAt, dite_eq_left (USize.lt_iff_toNat_lt.2 h), ByteArray.uget]
+  rfl
+
+theorem sameNameBytes_iff {i j : USize} {n : Nat} :
+    sameNameBytes a i j n = true ↔ ∀ k < n, byteAt a (i + k.toUSize) = byteAt a (j + k.toUSize) := by
+  induction n with
+  | zero => simp [sameNameBytes]
+  | succ n ih =>
+    rw [sameNameBytes, Bool.and_eq_true, beq_iff_eq, ih]
+    constructor
+    · rintro ⟨h1, h2⟩ k hk
+      by_cases e : k = n
+      · subst e; exact h1
+      · exact h2 k (by omega)
+    · intro h
+      exact ⟨h n (Nat.lt_succ_self n), fun k hk => h k (Nat.lt_succ_of_lt hk)⟩
+
+/-- The bytes of the name at the entry `q`. -/
+def nameBytes (a : ByteArray) (t : Array Nat) (q : Nat) : ByteArray :=
+  a.extract (startAt t q + 1).toUSize.toNat (stringAt t q / 2 - 1)
+
+theorem plainName_facts (hs : StringsEnd a t) (replace : Bool) {q : Nat} (h : PlainName t q) :
+    (startAt t q + 1).toUSize.toNat ≤ stringAt t q / 2 - 1 ∧ stringAt t q / 2 ≤ a.usize.toNat ∧
+      ∃ hv, string? a replace (startAt t q + 1).toUSize (stringAt t q) = some (String.fromUTF8 (nameBytes a t q) hv) := by
+  obtain ⟨hk, he, h0⟩ := h
+  have hv := hs q hk
+  obtain ⟨-, h1, h2, h3⟩ := stringEnd_valid a (startAt t q + 1).toUSize false (hv ▸ h0) (hv ▸ he)
+  rw [← hv] at h1 h2 h3
+  refine ⟨by omega, h2, ?_, ?_⟩
+  · exact h3
+  · rw [← scanned?_eq a replace _ _ hv.symm]
+    unfold scanned?
+    rw [dite_eq_left ⟨h0, he⟩]
+    rfl
+
+/-- Two plain names are equal as strings exactly when their bytes are. -/
+theorem names_eq_iff (hs : StringsEnd a t) (replace : Bool) {p q : Nat} (hp : PlainName t p) (hq : PlainName t q) :
+    string? a replace (startAt t p + 1).toUSize (stringAt t p) = string? a replace (startAt t q + 1).toUSize (stringAt t q) ↔
+      nameBytes a t p = nameBytes a t q := by
+  obtain ⟨-, -, hv1, e1⟩ := plainName_facts hs replace hp
+  obtain ⟨-, -, hv2, e2⟩ := plainName_facts hs replace hq
+  rw [e1, e2, Option.some.injEq]
+  constructor
+  · intro h
+    exact congrArg String.toByteArray h
+  · intro h
+    apply String.toByteArray_inj.1
+    exact h
+
+theorem nameBytes_size (hs : StringsEnd a t) {q : Nat} (h : PlainName t q) :
+    (nameBytes a t q).size = stringAt t q / 2 - 1 - (startAt t q + 1).toUSize.toNat := by
+  obtain ⟨h1, h2, -⟩ := plainName_facts hs true h
+  have := usize_le a
+  simp only [nameBytes, ByteArray.size_extract]
+  omega
+
+theorem nameBytes_get (hs : StringsEnd a t) {q : Nat} (h : PlainName t q) {k : Nat}
+    (hk : k < stringAt t q / 2 - 1 - (startAt t q + 1).toUSize.toNat) (hk' : k < (nameBytes a t q).size) :
+    (nameBytes a t q)[k] = byteAt a ((startAt t q + 1).toUSize + k.toUSize) := by
+  obtain ⟨h1, h2, -⟩ := plainName_facts hs true h
+  have hl := a.usize.toNat_lt_size
+  have hu := nameUAdd (startAt t q + 1).toUSize k (by simp only [USize.size] at hl ⊢; omega)
+  rw [nameByteAt_eq (by rw [hu]; omega)]
+  simp only [nameBytes, hu]
+  exact ByteArray.getElem_extract ..
+
+theorem nameBytes_eq_iff (hs : StringsEnd a t) {p q : Nat} (hp : PlainName t p) (hq : PlainName t q) :
+    nameBytes a t p = nameBytes a t q ↔
+      (stringAt t p / 2 - 1 - (startAt t p + 1).toUSize.toNat = stringAt t q / 2 - 1 - (startAt t q + 1).toUSize.toNat ∧
+       ∀ k < stringAt t p / 2 - 1 - (startAt t p + 1).toUSize.toNat,
+         byteAt a ((startAt t p + 1).toUSize + k.toUSize) = byteAt a ((startAt t q + 1).toUSize + k.toUSize)) := by
+  constructor
+  · intro h
+    have hsz := congrArg ByteArray.size h
+    rw [nameBytes_size hs hp, nameBytes_size hs hq] at hsz
+    refine ⟨hsz, fun k hk => ?_⟩
+    have h1 : k < (nameBytes a t p).size := by rw [nameBytes_size hs hp]; exact hk
+    have h2 : k < (nameBytes a t q).size := by rw [nameBytes_size hs hq]; omega
+    rw [← nameBytes_get hs hp hk h1, ← nameBytes_get hs hq (by omega) h2]
+    exact getElem_congr_coll h
+  · rintro ⟨hsz, h⟩
+    apply ByteArray.ext_getElem (by rw [nameBytes_size hs hp, nameBytes_size hs hq]; exact hsz)
+    intro k h1 h2
+    have h1' := h1
+    rw [nameBytes_size hs hp] at h1'
+    rw [nameBytes_get hs hp h1' h1, nameBytes_get hs hq (by omega) h2]
+    exact h k h1'
+
+theorem compareNames_spec (hs : StringsEnd a t) {p q : Nat} (hp : PlainName t p) (hq : PlainName t q) :
+    (compareNames a t p q = 0 → nameBytes a t p ≠ nameBytes a t q) ∧
+      (compareNames a t p q = 1 → nameBytes a t p = nameBytes a t q) := by
+  obtain ⟨hp1, hp2, -⟩ := plainName_facts hs true hp
+  obtain ⟨hq1, hq2, -⟩ := plainName_facts hs true hq
+  have hl := a.usize.toNat_lt_size
+  have hsz : USize.size = 2 ^ System.Platform.numBits := rfl
+  have key := nameBytes_eq_iff hs hp hq
+  have he : ((stringAt t p / 2 - 1).toUSize).toNat = stringAt t p / 2 - 1 := nameOfNat_toNat _ (by omega)
+  have hf : ((stringAt t q / 2 - 1).toUSize).toNat = stringAt t q / 2 - 1 := nameOfNat_toNat _ (by omega)
+  have hn : ((stringAt t p / 2 - 1).toUSize - (startAt t p + 1).toUSize).toNat = stringAt t p / 2 - 1 - (startAt t p + 1).toUSize.toNat := by
+    rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, he]; exact hp1), he]
+  have hm : ((stringAt t q / 2 - 1).toUSize - (startAt t q + 1).toUSize).toNat = stringAt t q / 2 - 1 - (startAt t q + 1).toUSize.toNat := by
+    rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, hf]; exact hq1), hf]
+  unfold compareNames
+  dsimp only
+  generalize hN : (stringAt t p / 2 - 1).toUSize - (startAt t p + 1).toUSize = n at *
+  generalize hM : (stringAt t q / 2 - 1).toUSize - (startAt t q + 1).toUSize = m at *
+  by_cases c1 : n = m
+  · subst c1
+    have hkey : nameBytes a t p = nameBytes a t q ↔
+        ∀ k < n.toNat, byteAt a ((startAt t p + 1).toUSize + k.toUSize) = byteAt a ((startAt t q + 1).toUSize + k.toUSize) := by
+      rw [key]
+      exact ⟨fun h k hk => h.2 k (by omega), fun h => ⟨by omega, fun k hk => h k (by omega)⟩⟩
+    simp only [bne_self_eq_false, Bool.false_eq_true, ite_false]
+    split
+    · next c3 =>
+      rw [Bool.and_eq_true] at c3
+      exact ⟨fun h => absurd h (by decide), fun _ => hkey.2 (sameNameBytes_iff.1 c3.2)⟩
+    · next c3 =>
+      refine ⟨fun _ h => c3 ?_, fun h => absurd h (by decide)⟩
+      have hall := hkey.1 h
+      rw [Bool.and_eq_true]
+      refine ⟨?_, sameNameBytes_iff.2 hall⟩
+      by_cases hn2 : n < 2
+      · simp [hn2]
+      · have h2 : 2 ≤ n.toNat := by
+          have : (2 : USize).toNat = 2 := USize.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le (by decide) USize.le_size)
+          rw [USize.lt_iff_toNat_lt, this] at hn2; omega
+        have e0 := hall 0 (by omega)
+        have e1 := hall 1 (by omega)
+        have z : (0 : Nat).toUSize = 0 := rfl
+        have o : (1 : Nat).toUSize = 1 := rfl
+        rw [z, USize.add_zero, USize.add_zero] at e0
+        rw [o] at e1
+        rw [Bool.or_eq_true, Bool.and_eq_true]
+        exact Or.inr ⟨beq_iff_eq.2 e0, beq_iff_eq.2 e1⟩
+  · have hne : nameBytes a t p ≠ nameBytes a t q := fun h => c1 (by
+      have := (key.1 h).1
+      exact USize.toNat_inj.1 (by omega))
+    have : (n != m) = true := by simpa using c1
+    simp only [this, ite_true]
+    exact ⟨fun _ => hne, fun h => absurd h (by decide)⟩
+
+/-- The first name `first` of an object is followed by the names `after` it, as far as `p`. -/
+inductive OnChain (t : Array Nat) : Nat → Nat → Prop
+  | refl (q : Nat) : OnChain t q q
+  | cons {q p : Nat} : OnChain t (after t (q + 1)) p → OnChain t q p
+
+theorem OnChain.le {q p : Nat} : OnChain t q p → q ≤ p
+  | .refl _ => Nat.le_refl _
+  | .cons h => Nat.le_trans (Nat.le_of_lt (lt_nextName t _)) h.le
+
+theorem OnChain.snoc {q p : Nat} : OnChain t q p → OnChain t q (after t (p + 1))
+  | .refl _ => .cons (.refl _)
+  | .cons h => .cons h.snoc
+
+theorem chainList_snoc {first p : Nat} (h : OnChain t first p) :
+    chainList t (after t (p + 1)) first = chainList t p first ++ [p] := by
+  induction h with
+  | refl q =>
+    rw [chainList, ite_eq_left (lt_nextName t q), chainList, ite_eq_right (Nat.lt_irrefl _), chainList, ite_eq_right (Nat.lt_irrefl _)]
+    rfl
+  | @cons q p h ih =>
+    have h1 := h.le
+    have h2 := lt_nextName t q
+    have h3 := lt_nextName t p
+    rw [chainList.eq_1 t (after t (p + 1)) q, ite_eq_left (by omega : q < after t (p + 1)), ih, chainList.eq_1 t p q,
+      ite_eq_left (by omega : q < p)]
+    rfl
+
+theorem earlierSame_spec (hs : StringsEnd a t) {p : Nat} (hp : PlainName t p) (q : Nat) :
+    (∀ x ∈ chainList t p q, PlainName t x) →
+      (earlierSame a t p q = 0 → ∀ x ∈ chainList t p q, nameBytes a t x ≠ nameBytes a t p) ∧
+      (earlierSame a t p q = 1 → ∃ x ∈ chainList t p q, nameBytes a t x = nameBytes a t p) := by
+  intro hall
+  by_cases hq : q < p
+  · rw [chainList, ite_eq_left hq] at hall ⊢
+    rw [earlierSame, dite_eq_left hq]
+    have spec := compareNames_spec hs hp (hall q (List.mem_cons_self ..))
+    split
+    · next hc =>
+      have h0 := spec.1 hc
+      obtain ⟨i1, i2⟩ := earlierSame_spec hs hp (after t (q + 1)) (fun x hx => hall x (List.mem_cons_of_mem _ hx))
+      refine ⟨fun h x hx => ?_, fun h => ?_⟩
+      · rcases List.mem_cons.1 hx with rfl | hx
+        · exact fun e => h0 e.symm
+        · exact i1 h x hx
+      · obtain ⟨x, hx, e⟩ := i2 h
+        exact ⟨x, List.mem_cons_of_mem _ hx, e⟩
+    · next c hne =>
+      refine ⟨fun h => absurd h (by omega), fun h => ⟨q, List.mem_cons_self .., (spec.2 h).symm⟩⟩
+  · rw [chainList, ite_eq_right hq]
+    rw [earlierSame, dite_eq_right hq]
+    exact ⟨fun _ x hx => absurd hx (by simp), fun h => absurd h (by decide)⟩
+termination_by p - q
+decreasing_by have := lt_nextName t q; omega
+
+/-- The names before `p` of the object with its first name at `first`, and the strings of them. -/
+def SeenOk (a : ByteArray) (replace : Bool) (t : Array Nat) (first p : Nat) (seen : NameSet) : Prop :=
+  (∀ q ∈ chainList t p first, PlainName t q) ∧
+    ∀ s, s ∈ seen.strings ↔ ∃ q ∈ chainList t p first, string? a replace (startAt t q + 1).toUSize (stringAt t q) = some s
+
+theorem scanNames_spec (hs : StringsEnd a t) (replace : Bool) (first stop p : Nat) (seen : NameSet)
+    (hc : OnChain t first p) (hseen : SeenOk a replace t first p seen) :
+    (scanNames a t first stop p = 0 → repeatedName? a replace t p stop seen = none) ∧
+      (∀ r, scanNames a t first stop p = r + 2 → repeatedName? a replace t p stop seen = some r) := by
+  by_cases hr : p < stop ∧ p < t.size
+  · by_cases hpl : PlainName t p
+    · obtain ⟨-, -, hv, hsome⟩ := plainName_facts hs replace hpl
+      obtain ⟨hall, hmem⟩ := hseen
+      obtain ⟨hn0, hn1⟩ := earlierSame_spec hs hpl first hall
+      have hsnoc := chainList_snoc hc
+      have hlt := lt_nextName t p
+      have hscan : scanNames a t first stop p = match earlierSame a t p first with
+          | 0 => scanNames a t first stop (after t (p + 1))
+          | 1 => p + 2
+          | _ => 1 := by
+        rw [scanNames, dite_eq_left hr, ite_eq_left hpl]
+      have hrep : repeatedName? a replace t p stop seen =
+          if String.fromUTF8 (nameBytes a t p) hv ∈ seen.strings then some p
+          else repeatedName? a replace t (after t (p + 1)) stop
+            { seen with strings := seen.strings.insert (String.fromUTF8 (nameBytes a t p) hv) } := by
+        rw [repeatedName?, dite_eq_left hr]
+        simp only [hsome]
+        split
+        · rfl
+        · first | rfl | rw [dite_eq_left hlt]
+      rw [hrep]
+      rcases hes : earlierSame a t p first with _ | _ | c
+      · -- no earlier name is the same
+        have hnot : String.fromUTF8 (nameBytes a t p) hv ∉ seen.strings := by
+          intro hm
+          obtain ⟨x, hx, ex⟩ := (hmem _).1 hm
+          have := (names_eq_iff hs replace (hall x hx) hpl).1 (by
+            rw [ex, hsome])
+          exact hn0 hes x hx this
+        rw [ite_eq_right hnot, show scanNames a t first stop p = scanNames a t first stop (after t (p + 1)) by rw [hscan, hes] <;> rfl]
+        have hseen' : SeenOk a replace t first (after t (p + 1)) { seen with strings := seen.strings.insert (String.fromUTF8 (nameBytes a t p) hv) } := by
+          refine ⟨?_, ?_⟩
+          · intro x hx
+            rw [hsnoc] at hx
+            rcases List.mem_append.1 hx with hx | hx
+            · exact hall x hx
+            · rw [List.mem_singleton.1 hx]; exact hpl
+          · intro s'
+            simp only [Std.TreeSet.mem_insert, Std.compare_eq_iff_eq, hsnoc, List.mem_append, List.mem_singleton]
+            constructor
+            · rintro (rfl | h)
+              · exact ⟨p, Or.inr rfl, hsome⟩
+              · obtain ⟨x, hx, ex⟩ := (hmem _).1 h
+                exact ⟨x, Or.inl hx, ex⟩
+            · rintro ⟨x, hx | rfl, ex⟩
+              · exact Or.inr ((hmem _).2 ⟨x, hx, ex⟩)
+              · rw [hsome] at ex; exact Or.inl (Option.some.inj ex)
+        have ih := scanNames_spec hs replace first stop (after t (p + 1)) _ hc.snoc hseen'
+        exact ih
+      · -- the same name stands before
+        obtain ⟨x, hx, ex⟩ := hn1 hes
+        have hm : String.fromUTF8 (nameBytes a t p) hv ∈ seen.strings := by
+          rw [hmem]
+          refine ⟨x, hx, ?_⟩
+          rw [(names_eq_iff hs replace (hall x hx) hpl).2 ex, hsome]
+        rw [ite_eq_left hm, show scanNames a t first stop p = p + 2 by rw [hscan, hes] <;> rfl]
+        exact ⟨fun h => absurd h (by omega), fun r h => congrArg some (by omega)⟩
+      · -- not decided
+        rw [show scanNames a t first stop p = 1 by rw [hscan, hes] <;> rfl]
+        exact ⟨fun h => absurd h (by omega), fun r h => absurd h (by omega)⟩
+    · have : scanNames a t first stop p = 1 := by rw [scanNames, dite_eq_left hr, ite_eq_right hpl]
+      rw [this]
+      exact ⟨fun h => absurd h (by omega), fun r h => absurd h (by omega)⟩
+  · have : scanNames a t first stop p = 0 := by rw [scanNames, dite_eq_right hr]
+    rw [this, repeatedName?, dite_eq_right hr]
+    exact ⟨fun _ => rfl, fun r h => absurd h (by omega)⟩
+termination_by t.size - p
+decreasing_by have := lt_nextName t p; omega
+
+theorem repeatedNameIn?_eq (hs : StringsEnd a t) (replace : Bool) (p stop : Nat) :
+    repeatedNameIn? a replace t hs p stop = repeatedName? a replace t p stop {} := by
+  have hnil : chainList t p p = [] := by rw [chainList, ite_eq_right (Nat.lt_irrefl p)]
+  have spec := scanNames_spec hs replace p stop p {} (.refl p)
+    ⟨by rw [hnil]; simp, fun s => by rw [hnil]; simp⟩
+  have hc := repeatedNameChecked?_eq hs (replace := replace) p stop {}
+  unfold repeatedNameIn?
+  by_cases hle : stop - p ≤ 16 ∧ cheapNames t stop p 0 0 = true
+  · rw [ite_eq_left hle]
+    rcases h : scanNames a t p stop p with _ | _ | r
+    · exact (spec.1 h).symm
+    · exact hc
+    · exact (spec.2 r h).symm
+  · rw [ite_eq_right hle]
+    exact hc
+
+end Scan
+
 /-- `refused?`, for the index `t` of `a`. -/
 def refusedChecked? (a : @& ByteArray) (o : ReadOptions) (t : @& Array Nat) (hs : StringsEnd a t) (p : Nat)
     (found : Option (Nat × ParseError.Kind)) : Option (Nat × ParseError.Kind) :=
@@ -288,7 +672,7 @@ def refusedChecked? (a : @& ByteArray) (o : ReadOptions) (t : @& Array Nat) (hs 
         else none
       else if k = kObject then
         if o.repeatedNames == .reject then
-          (repeatedNameChecked? a replace t hs (p + 1) (stopAt t p) {}).map fun q =>
+          (repeatedNameIn? a replace t hs (p + 1) (stopAt t p)).map fun q =>
             let name := string? a true (startAt t q + 1).toUSize (stringAt t q)
             (startAt t q, .repeatedName (name.getD ""))
         else none
@@ -300,7 +684,7 @@ termination_by t.size - p
 theorem refusedChecked?_eq {a : ByteArray} {o : ReadOptions} {t : Array Nat} (hs : StringsEnd a t) (p : Nat)
     (found : Option (Nat × ParseError.Kind)) : refusedChecked? a o t hs p found = refused? a o t p found := by
   fun_induction refused? a o t p found <;>
-    rw [refusedChecked?] <;> first | rw [ite_eq_right (by omega)] | simp_all +zetaDelta [repeatedNameChecked?_eq]
+    rw [refusedChecked?] <;> first | rw [ite_eq_right (by omega)] | simp_all +zetaDelta [repeatedNameIn?_eq hs]
 
 /-- `objection?`, for the index `t` of `a`. -/
 def objectionChecked? (a : @& ByteArray) (o : ReadOptions) (t : @& Array Nat) (hs : StringsEnd a t) :

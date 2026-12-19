@@ -100,16 +100,16 @@ def inputs(arguments):
     return found
 
 
-def once(driver, step, mode, task, file, schema, cpu, samples, microseconds):
+def once(driver, step, mode, task, file, schema, cpu, samples, microseconds, pointer="-"):
     """The median time of one process, measured again if something disturbed it (up to 3 times)."""
-    command = [str(driver), f"ours:{step.name}-{mode}", task, str(file), "one", schema or "-", "-", str(samples), str(microseconds), "0", "-"]
+    command = [str(driver), f"ours:{step.name}-{mode}", task, str(file), "one", schema or "-", pointer, str(samples), str(microseconds), "0", "-"]
     for _ in range(4):
         result = measure(command, cpu, memory_gb=4, seconds=60, lean_stack=LEAN_STACK)
-        if result.get("status") != "ok" or not disturbed(result["machine"]):
+        if result.get("status") not in ("ok", "rejected") or not disturbed(result["machine"]):
             break
-    if result.get("status") != "ok":
+    if result.get("status") not in ("ok", "rejected"):
         raise SystemExit(f"{task} on {file} with {driver}: {result.get('status')} {result.get('note', '')}")
-    return statistics.median(result["samples_ns"])
+    return statistics.median(result["samples_ns"]), (result.get("status"), result.get("note", ""))
 
 
 def placement(arguments):
@@ -142,11 +142,16 @@ def placement(arguments):
     for name, file, schema in files:
         for task in arguments.tasks:
             times = {key: [] for key in drivers}
+            outcomes = {}
             for r in range(arguments.rounds):
                 keys = list(drivers) if r % 2 == 0 else list(reversed(drivers))  # the order alternates
                 for key in keys:
                     k, _ = key
-                    times[key].append(once(drivers[key], steps[k], arguments.mode, task, file, schema, cpu, arguments.samples, arguments.microseconds))
+                    time, outcome = once(drivers[key], steps[k], arguments.mode, task, file, schema, cpu, arguments.samples, arguments.microseconds, arguments.pointer)
+                    times[key].append(time)
+                    outcomes[k] = outcomes.setdefault(k, outcome)
+                    if outcome != outcomes[k] or outcomes[k] != outcomes[0]:
+                        raise SystemExit(f"{task} on {name}: the builds differ in status or note: {outcomes}, now {outcome}")
             each = {key: statistics.median(v) for key, v in times.items()}
             per = [[each[(k, layout)] for layout in layouts] for k in range(len(steps))]
             cells = [" ".join(f"{t / 1000:.2f}" for t in row) for row in per]

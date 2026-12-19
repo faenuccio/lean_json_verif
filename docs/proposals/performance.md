@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4 and S1, and T5 was measured and designed, with its stages 1 and 2 done; their
+Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4, F4b, S1 and N2, and T5 was measured and designed, with its stages 1 and 2 done; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -88,7 +88,7 @@ This table has only what is still slow or large.
 | tree of natural numbers, kept | 8.0 B/B | 6.9 | 48 bytes for each number above 511 |
 | strings with escapes to a tree | 149 MB/s | 132 | byte by byte, and copied again (S1) |
 | an object with 80,000 different names, each twice | 41 ms | 27-50 | a search tree of hash values |
-| tree of 40,000 records of 5 fields with `.reject` | 26 ms, by default 12 | | a search tree of strings for each object (N2) |
+| tree of 40,000 records of 5 fields with `.reject` | about 15 ms, by default 7 (c127b42) | 26 and 12 | the index and a second pass over it; objects of more than 8 names still use a search tree of strings; no direct reader (N2) |
 | texts in pieces (`Reader`) | two to three times the time of `Doc.parse` | | the text is read twice |
 | `foldLines` by default | 37 to 41 MB/s | | one call for each byte; needs a function in Lean (L1) |
 | `fromJson?` from a tree, peak | 6.8 B/B (23 for empty strings) | 1.2 (2.7) | text, bytes and index (T1) |
@@ -2348,22 +2348,80 @@ benchmarks, and 80,000 random texts (strings, arrays and objects) with all kinds
 followed by something else, under `.replace`, `.reject` and on access (`str?`, `units?`).
 **Depends on:** nothing.
 
+### N2. `.reject` without a search tree for each object
+
+**Why.** With `repeatedNames := .reject` the names of every object go into a search tree of strings (`repeatedName?`), also for
+objects of five members. Measured on c127b42, `Json.parseBytes` with `.reject` against the default, µs: records 18,260 against 7,080,
+twitter 2,980 against 1,050, citm_catalog 4,010 against 1,470 (c13033a, the same code for this path). This is more than the search
+trees: `.reject` also leaves the direct reader of E1 and reads through the index. An earlier trial, which collected the names as
+strings, gained 8 to 18 % and was dropped.
+
+**Now.** `refusedChecked?` asks `repeatedNameIn?`, which compares the names where they stand in the text, with no string made and
+nothing allocated, for an object of at most 16 entries inside (so at most 8 names) that passes a first look at the index
+(`cheapNames`): every name is a string without an escape, and the largest number of bytes that comparing all pairs may read is
+small (`m (m + 1) / 2` pairs of the longest name, with its quotation marks, at most 576; eight names of up to 14 bytes, five of up
+to 36, three of up to 94). That look decides before any name is compared, so there is no give-up after work has been done: an
+object that is not compared costs the look and then the old function from the first name. Then `scanNames` compares each name with
+those before it (the index gives the next name with `after`): the lengths, the first two bytes, and then all bytes from the last. Names
+without an escape are valid UTF-8, so equal bytes are equal strings (`stringEnd_valid`). Objects with 9 or more names, escapes
+or long names take the old path.
+
+An earlier version compared at most the first and last four bytes of a longer name and gave up when they agreed, with the scan
+started again from the first name by the old function. A review found that it lost 1.2 to 1.37 where the give-up came late (seven
+names compared, then a name that agrees at both ends, or an escape in the last name), and that with 20 names or more it lost 1.46
+without the limit on entries. The look at the index replaced the give-up; its cost, 4 to 7 % for an object whose names are too
+long, is what is left.
+
+Proof (`repeatedNameIn?_eq`, about 300 lines in `Doc.lean`): `scanNames_spec` follows `repeatedName?` along the names of the
+object (`chainList`) and shows that `seen` holds exactly their strings, as long as every name is plain (`PlainName`); `compareNames_spec`
+shows that 0 means different bytes and 1 equal bytes; `names_eq_iff` turns equal bytes into equal strings. `cheapNames` has no
+proof to carry: whatever it says, the result is the same. No `csimp` is needed: the compiled path already went through
+`refusedChecked?`, and `refusedChecked?_eq` is where the new equality enters. Nothing in the interface changes. The helper names are
+specific (`nameUAdd`, `sameNameBytes`, …) and in `JsonLib.Internal`.
+
+Time of `Json.parseBytes` with `names=reject`, c127b42 against this change, `bench.py placement` (`--pointer /names=reject`, 7 layouts
+of each build); the inputs are made by `bench/scripts/reject_inputs.py` (the reviewer's by `gen.py`, included at its end):
+
+| | time | verdict |
+|---|--:|---|
+| records, citm_catalog, twitter | 0.82 to 0.84, 0.82 to 0.85, 0.97 to 0.99 | faster in every layout |
+| 1, 2, 3, 5, 8 names in each object | 0.81 to 0.84, 0.75 to 0.81, 0.76 to 0.81, 0.78 to 0.81, 0.86 to 0.89 | faster in every layout |
+| 8 names of up to 13 bytes (10 to 13), `customer_id`, … (`rec12`) | 0.80 to 0.83 | faster in every layout |
+| `id, name, email, status, country, created, item_1_price, item_2_price` | 0.84 to 0.86 | faster in every layout |
+| 7 names of 14 bytes that differ in byte 0, the 8th agrees at both ends with the 7th | 0.80 to 0.83 | faster in every layout |
+| `field_01_x` to `field_08_x`; 8 names drawn from pools (`key12_xx`, `user_alpha_id`, `name_17_en`) | 0.93 to 0.95; 0.86 to 0.93 | faster in every layout |
+| 7-byte, 8-byte names that differ in the middle; short names `a`, `bb`, … | 0.95 to 0.97, 0.95 to 0.98, 0.79 to 0.84 | faster in every layout |
+| outer object with small objects inside; 20 levels of small objects | 0.81 to 0.86, 0.91 to 0.97 | faster in every layout |
+| 20, 100, 10,000 names; 9-byte names that differ at byte 4 | 0.99 to 1.03, 0.99 to 1.02, 0.98 to 1.02; 0.98 to 1.00 | placement |
+| names with an escape: all five of 5, the first of 8 | 0.98 to 1.02, 0.98 to 1.03 | placement |
+| a repetition in the last of 40,000 objects of 5 names; in every object; at the second of 8 names | 0.70 to 0.73, 0.70 to 0.74, 0.98 to 1.04 | faster in every layout, placement |
+| a repetition in the last object of 20 or 100 names | 1.00 to 1.03 | placement |
+| `item_1_price` to `item_8_price` (12 bytes, equal at both ends) | 1.01 to 1.03 | **slower in every layout** |
+| 9 names (`field0` to `field8`, not compared) | 1.00 to 1.03 | **slower in every layout** |
+| 8 names, the last with an escape | 1.02 to 1.07 | **slower in every layout** |
+| 8 names of 28 bytes or of 64 bytes agreeing at both ends | 1.03 to 1.06, 1.01 to 1.05 | **slower in every layout** |
+| 8 names of 16 bytes that differ only in the middle, or at byte 1 | 1.02 to 1.08, 1.03 to 1.08 | **slower in every layout** |
+| the same, the last repeating the one before | 1.04 to 1.12 | **slower in every layout** |
+| 5 names of 36 bytes that differ in the middle, the last repeating the 4th (a rejected text) | 1.13 to 1.15 | **slower in every layout** |
+| 5 names of 36 bytes, all different | 1.02 to 1.07 | **slower in every layout** |
+| 8 names of 14 bytes that differ in the middle; the same, the last repeating the 7th | 1.00 to 1.05; 1.06 to 1.08 | placement to slower |
+| 3 names of 94 bytes | 0.92 to 1.00 | placement |
+| an API object of 8 names with one long name, `id, name, screen_name, location, profile_image_url_https, followers_count, default_profile_image, created_at` (fails the budget) | 1.05 to 1.08 | **slower in every layout** |
+| 8 names of 15 bytes; 6 names of 30 bytes | 1.03 to 1.07; 1.03 to 1.06 | **slower in every layout** |
+| `id, login, node_id, avatar_url, organizations_url`; 6 names with `notification_settings_url` as the longest | 0.76 to 0.79; 0.77 to 0.80 | faster in every layout |
+
+**Worse.** Inside the budget, names that agree at both ends compare at about the speed of the old tree, or slower (5 names of 36 bytes: 1.02 to 1.07, and 1.13 to 1.15 with a repetition; 3 names of 94 bytes: 0.92 to 1.00), so the losses are not only the cost of the look at the index, 4 to 7 % for an object of up to 8 names that fails it (names too long, a
+name with an escape found late), plus the old function. The worst valid input stays at 1.08 (8 names of 16 bytes that differ only in the middle); the worst with a repetition is now 1.15 (5 names of 36 bytes, the last repeating the 4th). The realistic case is an API object of 8 names with one long name (`id, name, screen_name, location, profile_image_url_https, followers_count, default_profile_image, created_at`, which fails the budget): 1.05 to 1.08; 8 names of 15 bytes 1.03 to 1.07, 6 names of 30 bytes 1.03 to 1.06. Faster: `id, login, node_id, avatar_url, organizations_url` 0.76 to 0.79, 6 names with `notification_settings_url` as the longest 0.77 to 0.80. An escape in the last name costs 2 to 7 %. Raising the limit to 700 made the 16-byte cases exact
+comparisons, which lost more (1.17 to 1.19 for names that differ at byte 1, before the first two bytes were compared first; 1.08 to 1.13
+for a repetition); lowering it to 360 gave up `customer_id`-like names (1.03 to 1.09 in place of 0.80). Records gain 16 to 18 %,
+citm_catalog 15 to 18 %, twitter 1 to 3 %. An object whose values are arrays or objects usually has more than 16 entries and takes the old path, which is probably why twitter gains only 1 to 3 %. The aim of no loss above 1.05 is not reached for these 16- and 28-byte inputs, whose names agree in
+all but one byte; the inputs of the review of the first version that lost 1.2 to 1.37 are now at 0.80 to 0.86 and 1.02 to 1.07.
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
 so that no theorem about the library is proved again.
 
-### N2. `.reject` without a search tree for each object
-
-**Why.** With `repeatedNames := .reject`, `repeatedName?` (`Doc.lean`) puts the names of every object into a search tree of strings,
-also for objects of five members. 40,000 records of 5 fields take 26 ms as a tree instead of 12, an object with 80,000 names 61 instead
-of 26.
-
-**Tried.** Collect the names of an object, check them as `mkObject` does (pairs up to 16 names, hash values above), and look for the
-place only if there is a repetition. Records gained 8 to 18 %, since the names are still allocated as strings, and texts with a
-repetition took up to 2.4 times as long. Dropped. **Open:** to compare the names in the text, without strings, as far as they have
-no escapes.
-**Depends on:** nothing.
 
 ### O1. Objects with the names of the one before
 
@@ -2402,7 +2460,7 @@ The ideas from before, all small, rare or expensive:
 
 | | Idea | Gain | Proof | Code |
 |---|---|---|---|---|
-| 4 | N2 `.reject` without a search tree for each object | about 2 times at most, with that option; the first trial did not pay | medium | |
+| 4 | N2 `.reject` without a search tree for each object | records 0.82 to 0.84 with that option | medium | **done**, see [N2](#n2-reject-without-a-search-tree-for-each-object) |
 | 5 | O1 names of the object before | 10 to 15 % on records; has the risk seen in M3 | medium | **done** in E1 |
 | 6 | T1 typed data from a tree | memory at the peak, rare | medium | |
 | 7 | S1 escapes | 1.2 times for long texts with few escapes, else nothing | medium | **done**, see [S1](#s1-escapes-pieces-copied-whole) |
@@ -2414,7 +2472,7 @@ After these trials: [verified assembly](#verified-assembly-later), as far as it 
 A quick version is a file beside the library, without proofs, that imports it, with a program that compares its results with the
 present ones on all test files and random input. Only then is it timed.
 
-Of the older ideas that are left only N2 has had one.
+Of the older ideas that are left none has had one.
 
 ## Verified assembly, later
 
