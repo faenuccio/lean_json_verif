@@ -1,7 +1,7 @@
 /-
 # The declared choices are the ones that the parsers make
 
-`Doc.parse_conforms` says that `Doc.parse` conforms to `Doc.declaration`. Could it conform to another declaration too, so that
+`Doc.parse_conforms` says that `Doc.parseBytes` conforms to `Doc.declaration`. Could it conform to another declaration too, so that
 the declared choices say less than they seem to? For options whose limits admit two short texts:
 
 * `Doc.choices_forced`, `Json.choices_forced`: with another treatment of lone surrogates or repeated names, or another choice on
@@ -164,16 +164,16 @@ theorem limits {D : Type} {P : ParserDeclaration ByteArray} {view : D → Option
 
 end Forced
 
-/-- **The declared choices of `Doc.parse` are forced**: it does not conform to a declaration with others. -/
+/-- **The declared choices of `Doc.parseBytes` are forced**: it does not conform to a declaration with others. -/
 theorem Doc.choices_forced {o : ReadOptions} (ho : o.AdmitsShort) {m : Bool} {t : Treatment}
-    (h : Parser.Conforms { declaration o with ignoresMark := m, treatment := t } view (fun a => outcome (parse a o))) :
+    (h : Parser.Conforms { declaration o with ignoresMark := m, treatment := t } view (fun a => outcome (parseBytes a o))) :
     m = o.skipBom ∧ t = o.treatment :=
   Forced.choices ho (parse_conforms o) rfl rfl (fun _ _ => id) (fun _ _ => id) h
 
-/-- **The declared limits of `Doc.parse` are forced**, for what the treatment does not refuse, if they are enforced. -/
+/-- **The declared limits of `Doc.parseBytes` are forced**, for what the treatment does not refuse, if they are enforced. -/
 theorem Doc.limits_forced {o : ReadOptions} {L : JsonSpec.Limits}
-    (h : Parser.Conforms { declaration o with limits := L } view (fun a => outcome (parse a o)))
-    (h' : Parser.Enforces { declaration o with limits := L } (fun a => outcome (parse a o))) {T : List Char} {c : Content}
+    (h : Parser.Conforms { declaration o with limits := L } view (fun a => outcome (parseBytes a o)))
+    (h' : Parser.Enforces { declaration o with limits := L } (fun a => outcome (parseBytes a o))) {T : List Char} {c : Content}
     (hT : JsonText T c) (ht : (c.treat? o.treatment).isSome) : L.Admits T c ↔ o.limit.Admits T c :=
   Forced.limits (parse_conforms o) (parse_enforces o) h h' hT ht
 

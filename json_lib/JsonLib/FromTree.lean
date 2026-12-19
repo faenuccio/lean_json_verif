@@ -20,7 +20,7 @@ A tree whose text has `USize.size` bytes or more cannot be read; it does not fit
 
 **Untrusted input**: without `maxZeros`, a short number can become a very large `Int` or `Nat`, see `ReadOptions.maxZeros`. -/
 def fromJson? (α : Type) [FromJson α] (j : Json) (maxZeros : Option Nat := none) : Except DecodeError α :=
-  match Doc.parse j.writeBytes { maxZeros } with
+  match Doc.parseBytes j.writeBytes { maxZeros } with
   | .ok d =>
     match FromJson.read d.root with
     | .ok x => .ok x

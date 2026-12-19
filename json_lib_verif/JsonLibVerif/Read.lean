@@ -342,7 +342,7 @@ theorem Doc.Node.Says.floatNamed? {d : Doc} {n : d.Node} {c : Content} (h : n.Sa
   | string us =>
     have hs := h.saysString
     rw [ite_eq_left hs.code]
-    have e : ∀ s, n.is s = true ↔ d.options.text us = some s := fun s => hs.is
+    have e : ∀ s, n.isString s = true ↔ d.options.text us = some s := fun s => hs.isString
     simp only [e, IsFloatNamed, Content.string.injEq]
     constructor
     · intro h'
@@ -705,7 +705,7 @@ theorem Doc.Node.get?_slot {d : Doc} {n m : d.Node} {name : String} (h : n.get? 
 section
 variable {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions}
 
-theorem fromBytes?_parse {e : ParseError} : fromBytes? α a o = .error (.parse e) ↔ Doc.parse a o = .error e := by
+theorem fromBytes?_parse {e : ParseError} : fromBytes? α a o = .error (.parse e) ↔ Doc.parseBytes a o = .error e := by
   unfold fromBytes?
   split
   · next h => simp [h]
@@ -740,11 +740,11 @@ theorem fromBytes?_exists {T : List Char} {c : Content} (hT : (Doc.declaration o
   exact ⟨x, by unfold fromBytes?; rw [hd]; simp only [hx]⟩
 
 /-- What `fromString?` returns is what the reader returns for the document of the text. What is true of the latter, such as
-that it is within the limits, is said by `Doc.parseString_ok`. -/
-theorem fromString?_parseString {α : Type} [FromJson α] {s : String} {o : ReadOptions} {x : α} :
-    fromString? α s o = .ok x ↔ ∃ d, Doc.parseString s o = .ok d ∧ FromJson.read d.root = .ok x := by
-  unfold fromString? fromBytes? Doc.parseString
-  cases Doc.parse s.toUTF8 o with
+that it is within the limits, is said by `Doc.parse_ok`. -/
+theorem fromString?_parse {α : Type} [FromJson α] {s : String} {o : ReadOptions} {x : α} :
+    fromString? α s o = .ok x ↔ ∃ d, Doc.parse s o = .ok d ∧ FromJson.read d.root = .ok x := by
+  unfold fromString? fromBytes? Doc.parse
+  cases Doc.parseBytes s.toUTF8 o with
   | error e => simp
   | ok d =>
     simp only [Except.ok.injEq, exists_eq_left']
@@ -753,8 +753,8 @@ theorem fromString?_parseString {α : Type} [FromJson α] {s : String} {o : Read
 /-- **What `fromString?` returns** is right for the content of the text, which is JSON. -/
 theorem fromString?_ok {s : String} {x : α} (h : fromString? α s o = .ok x) :
     ∃ c, JsonText (o.textIn s) c ∧ Means o c x := by
-  obtain ⟨d, hd, hx⟩ := fromString?_parseString.1 h
-  obtain ⟨c, hj, _, _, hs⟩ := Doc.parseString_ok hd
+  obtain ⟨d, hd, hx⟩ := fromString?_parse.1 h
+  obtain ⟨c, hj, _, _, hs⟩ := Doc.parse_ok hd
   exact ⟨c, hj, (Doc.parse_says hd).1 ▸ FromJsonSpec.reads_ok hs hx⟩
 
 /-- **It returns something** for every JSON text within the limits that the options do not refuse, and for whose content

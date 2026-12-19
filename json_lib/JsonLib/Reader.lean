@@ -1,13 +1,13 @@
 /-
 # Texts that arrive in pieces
 
-`Reader` takes a text in pieces, cut anywhere, and gives the same document or the same error as `Doc.parse` for the whole
+`Reader` takes a text in pieces, cut anywhere, and gives the same document or the same error as `Doc.parseBytes` for the whole
 text (`Reader.read_eq` in `JsonLibVerif`). It finds an error of syntax, and a text longer than `maxBytes`, with the
 piece in which it stands; the other limits and the options that refuse a text are applied at the end.
 
 Each piece is read by the fast indexer when it arrives (`JsonLib.Internal.Pieces`), only to find an error early; its index is not
 kept, since an index that grows with the text would need more memory. When the text is complete, the indexer reads it once more and
-writes the index. So this takes two to three times as long as `Doc.parse`. The machine (`JsonLib.Internal.Machine`)
+writes the index. So this takes two to three times as long as `Doc.parseBytes`. The machine (`JsonLib.Internal.Machine`)
 reads a piece byte by byte only if something is wrong in it, to say what it is, or if the piece has fewer than 16 bytes.
 -/
 module
@@ -105,7 +105,7 @@ def feed (r : Reader) (piece : ByteArray) : Except ParseError Reader :=
 /-- The text is complete. -/
 def finish : Reader → Except ParseError Doc
   | .reading r => r.finish
-  | .waiting o held => Doc.parse held o
+  | .waiting o held => Doc.parseBytes held o
 
 /-- Read a text from its pieces. -/
 def read (pieces : List ByteArray) (o : ReadOptions := {}) : Except ParseError Doc :=

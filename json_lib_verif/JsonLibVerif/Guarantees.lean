@@ -28,13 +28,13 @@ namespace JsonLib.Guarantee
 /-! ## The parsers -/
 
 theorem doc_conforms (o : ReadOptions) :
-    Parser.Conforms (Doc.declaration o) Doc.view (fun a => outcome (Doc.parse a o)) := Doc.parse_conforms o
+    Parser.Conforms (Doc.declaration o) Doc.view (fun a => outcome (Doc.parseBytes a o)) := Doc.parse_conforms o
 
 theorem json_conforms (o : ReadOptions) :
     Parser.Conforms (Json.declaration o) (fun j => some j.value.content) (fun a => outcome (Json.parseBytes a o)) :=
   Json.parse_conforms o
 
-theorem doc_enforces (o : ReadOptions) : Parser.Enforces (Doc.declaration o) (fun a => outcome (Doc.parse a o)) :=
+theorem doc_enforces (o : ReadOptions) : Parser.Enforces (Doc.declaration o) (fun a => outcome (Doc.parseBytes a o)) :=
   Doc.parse_enforces o
 
 theorem json_enforces (o : ReadOptions) : Parser.Enforces (Json.declaration o) (fun a => outcome (Json.parseBytes a o)) :=
@@ -42,7 +42,7 @@ theorem json_enforces (o : ReadOptions) : Parser.Enforces (Json.declaration o) (
 
 theorem doc_choices_forced {o : ReadOptions} (ho : o.AdmitsShort) {m : Bool} {t : Treatment}
     (h : Parser.Conforms { Doc.declaration o with ignoresMark := m, treatment := t }
-      Doc.view (fun a => outcome (Doc.parse a o))) : m = o.skipBom ∧ t = o.treatment :=
+      Doc.view (fun a => outcome (Doc.parseBytes a o))) : m = o.skipBom ∧ t = o.treatment :=
   Doc.choices_forced ho h
 
 theorem json_choices_forced {o : ReadOptions} (ho : o.AdmitsShort) {m : Bool} {t : Treatment}
@@ -51,8 +51,8 @@ theorem json_choices_forced {o : ReadOptions} (ho : o.AdmitsShort) {m : Bool} {t
     m = o.skipBom ∧ t = o.policy.treatment := Json.choices_forced ho h
 
 theorem doc_limits_forced {o : ReadOptions} {L : JsonSpec.Limits}
-    (h : Parser.Conforms { Doc.declaration o with limits := L } Doc.view (fun a => outcome (Doc.parse a o)))
-    (h' : Parser.Enforces { Doc.declaration o with limits := L } (fun a => outcome (Doc.parse a o))) {T : List Char}
+    (h : Parser.Conforms { Doc.declaration o with limits := L } Doc.view (fun a => outcome (Doc.parseBytes a o)))
+    (h' : Parser.Enforces { Doc.declaration o with limits := L } (fun a => outcome (Doc.parseBytes a o))) {T : List Char}
     {c : Content} (hT : JsonText T c) (ht : (c.treat? o.treatment).isSome) : L.Admits T c ↔ o.limit.Admits T c :=
   Doc.limits_forced h h' hT ht
 
@@ -62,7 +62,7 @@ theorem json_limits_forced {o : ReadOptions} {L : JsonSpec.Limits}
     {c : Content} (hT : JsonText T c) (ht : (c.treat? o.policy.treatment).isSome) : L.Admits T c ↔ o.limit.Admits T c :=
   Json.limits_forced h h' hT ht
 
-theorem doc_accepts (a : ByteArray) : (∃ d, Doc.parse a = .ok d) ↔ IsJsonBytes a.data.toList ∧ a.size < USize.size := by
+theorem doc_accepts (a : ByteArray) : (∃ d, Doc.parseBytes a = .ok d) ↔ IsJsonBytes a.data.toList ∧ a.size < USize.size := by
   constructor
   · rintro ⟨d, h⟩
     obtain ⟨_, hb, _⟩ := Doc.parse_says h
@@ -79,11 +79,11 @@ theorem doc_accepts (a : ByteArray) : (∃ d, Doc.parse a = .ok d) ↔ IsJsonByt
       rw [Content.treat?_keepAll]; rfl
 
 theorem strings_as_bytes (s : String) (o : ReadOptions) :
-    Doc.parseString s o = Doc.parse s.toUTF8 o ∧ Json.parse s o = Json.parseBytes s.toUTF8 o := ⟨rfl, rfl⟩
+    Doc.parse s o = Doc.parseBytes s.toUTF8 o ∧ Json.parse s o = Json.parseBytes s.toUTF8 o := ⟨rfl, rfl⟩
 
 /-! ## What a document returns -/
 
-theorem doc_root {a : ByteArray} {o : ReadOptions} {d : Doc} {T : List Char} {c : Content} (h : Doc.parse a o = .ok d)
+theorem doc_root {a : ByteArray} {o : ReadOptions} {d : Doc} {T : List Char} {c : Content} (h : Doc.parseBytes a o = .ok d)
     (hT : (Doc.declaration o).Says a T c) : d.options = o ∧ d.root.Says c :=
   have h' := Doc.parse_says h
   ⟨h'.1, h'.2.2.2 hT⟩
@@ -213,42 +213,42 @@ theorem node_place {d : Doc} {k : Nat} {n : d.Node} (h : d.Contains k n) :
 
 /-! ## Errors of the parsers -/
 
-theorem error_kind {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parse a o = .error e) :
+theorem error_kind {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parseBytes a o = .error e) :
     Doc.Reason a o e.kind := Doc.parse_reason h
 
-theorem error_not_json {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parse a o = .error e)
-    (hn : outcome (Doc.parse a o) = .notJson) : ∃ i, e.pos.offset = Doc.bodyStart a o + i ∧ i ≤ (Doc.body a o).size ∧
+theorem error_not_json {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parseBytes a o = .error e)
+    (hn : outcome (Doc.parseBytes a o) = .notJson) : ∃ i, e.pos.offset = Doc.bodyStart a o + i ∧ i ≤ (Doc.body a o).size ∧
       (∃ R, IsJsonBytes ((Doc.body a o).data.toList.take i ++ R)) ∧
       (i < (Doc.body a o).size → ∀ R, ¬ IsJsonBytes ((Doc.body a o).data.toList.take (i + 1) ++ R)) ∧
       (i = (Doc.body a o).size → ¬ IsJsonBytes (Doc.body a o).data.toList) := Doc.parse_error h hn
 
-theorem error_found {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parse a o = .error e)
-    (hn : outcome (Doc.parse a o) = .notJson) : ∃ i, e.pos.offset = Doc.bodyStart a o + i ∧ i ≤ (Doc.body a o).size ∧
+theorem error_found {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parseBytes a o = .error e)
+    (hn : outcome (Doc.parseBytes a o) = .notJson) : ∃ i, e.pos.offset = Doc.bodyStart a o + i ∧ i ≤ (Doc.body a o).size ∧
       e.kind.Found (Doc.body a o) i := Doc.parse_found h hn
 
 theorem error_limit_first {a : ByteArray} {o : ReadOptions} {p : Position} {l : LimitKind} {n : Nat}
-    (h : Doc.parse a o = .error ⟨p, .overLimit l n⟩) (hl : l ≠ .bytes) :
-    ∃ d i, Doc.parse a o.accepting = .ok d ∧ p.offset = Doc.bodyStart a o + i ∧
+    (h : Doc.parseBytes a o = .error ⟨p, .overLimit l n⟩) (hl : l ≠ .bytes) :
+    ∃ d i, Doc.parseBytes a o.accepting = .ok d ∧ p.offset = Doc.bodyStart a o + i ∧
       d.OverLimitAt o.limits i (.overLimit l n) ∧ ∀ i' k', d.OverLimitAt o.limits i' k' → i ≤ i' := by
   obtain ⟨d, i, h1, rfl, h3⟩ := Doc.parse_limit_first h hl
   exact ⟨d, i, h1, congrArg (· + i) (Doc.parse_says h1).2.2.1, h3⟩
 
 theorem error_limit_bytes {a : ByteArray} {o : ReadOptions} {p : Position} {n : Nat}
-    (h : Doc.parse a o = .error ⟨p, .overLimit .bytes n⟩) : n < (Doc.body a o).size ∧
+    (h : Doc.parseBytes a o = .error ⟨p, .overLimit .bytes n⟩) : n < (Doc.body a o).size ∧
       (o.limits.maxBytes = some n ∧ p.offset = Doc.bodyStart a o + n ∨ n = USize.size - 1 ∧ p.offset = 0) :=
   have h' := Doc.parse_limit_bytes h
   ⟨h'.1, h'.2.imp (And.imp_right (congrArg Position.offset ·)) (And.imp_right (congrArg Position.offset ·))⟩
 
-theorem error_option_first {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parse a o = .error e)
+theorem error_option_first {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parseBytes a o = .error e)
     (hk : (∃ s, e.kind = .repeatedName s) ∨ ∃ u, e.kind = .loneSurrogate u) :
-    ∃ d i, Doc.parse a o.accepting = .ok d ∧ e.pos.offset = Doc.bodyStart a o + i ∧
+    ∃ d i, Doc.parseBytes a o.accepting = .ok d ∧ e.pos.offset = Doc.bodyStart a o + i ∧
       d.RefusedAt o i e.kind ∧ ∀ i' k', d.RefusedAt o i' k' → i ≤ i' := by
   obtain ⟨p, k⟩ := e
   obtain ⟨d, i, h1, h2, h3, h4, _⟩ := Doc.parse_refused_first h
     (by rcases hk with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> rfl) (by rcases hk with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> exact fun _ _ h => (nomatch h))
   exact ⟨d, i, h1, (congrArg Position.offset h2).trans (congrArg (· + i) (Doc.parse_says h1).2.2.1), h3, h4⟩
 
-theorem error_line {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parse a o = .error e) {A : List Char}
+theorem error_line {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parseBytes a o = .error e) {A : List Char}
     {R : List UInt8} (hA : (Doc.body a o).data.toList = utf8String A ++ R)
     (hp : e.pos.offset = Doc.bodyStart a o + (utf8String A).length) :
     e.pos.line = A.count '\n' + 1 ∧ e.pos.column = (lastLine '\n' A).length + 1 := by
@@ -293,13 +293,13 @@ theorem error_line {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.p
     · exact go h
   · exact go h
 
-theorem json_error {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parse a o = .error e) :
+theorem json_error {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parseBytes a o = .error e) :
     Json.parseBytes a o = .error e := by
   unfold Json.parseBytes; rw [h]
 
-theorem json_error_option {a : ByteArray} {o : ReadOptions} {d₀ : Doc} {e : ParseError} (h₀ : Doc.parse a o = .ok d₀)
+theorem json_error_option {a : ByteArray} {o : ReadOptions} {d₀ : Doc} {e : ParseError} (h₀ : Doc.parseBytes a o = .ok d₀)
     (h : Json.parseBytes a o = .error e) :
-    Doc.Reason a (Json.treeOptions o) e.kind ∧ ∃ d i, Doc.parse a o.accepting = .ok d ∧
+    Doc.Reason a (Json.treeOptions o) e.kind ∧ ∃ d i, Doc.parseBytes a o.accepting = .ok d ∧
       e.pos.offset = Doc.bodyStart a o + i ∧
       d.RefusedAt (Json.treeOptions o) i e.kind ∧ ∀ i' k', d.RefusedAt (Json.treeOptions o) i' k' → i ≤ i' := by
   obtain ⟨d, i, h1, h2, h3, h4⟩ := Json.parse_refused_first h fun e' he => by rw [h₀] at he; cases he
@@ -376,16 +376,16 @@ theorem typed_right {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {
 
 theorem typed_exists {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {a : ByteArray} {o : ReadOptions}
     {T : List Char} {c : Content} (hT : (Doc.declaration o).Says a T c) {d : Doc}
-    (hd : Doc.parse a o = .ok d) (hx : ∃ x : α, Means o c x) : ∃ x, fromBytes? α a o = .ok x :=
+    (hd : Doc.parseBytes a o = .ok d) (hx : ∃ x : α, Means o c x) : ∃ x, fromBytes? α a o = .ok x :=
   have h := (Doc.accepted_iff hT).1 ⟨d, hd⟩
   fromBytes?_exists hT h.1 h.2 hx
 
 theorem typed_parse_error {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions} {e : ParseError} :
-    fromBytes? α a o = .error (.parse e) ↔ Doc.parse a o = .error e := fromBytes?_parse
+    fromBytes? α a o = .error (.parse e) ↔ Doc.parseBytes a o = .error e := fromBytes?_parse
 
 theorem typed_error {α : Type} [FromJson α] [FromJsonErrors α] {a : ByteArray} {o : ReadOptions}
     {e : DecodeError} (h : fromBytes? α a o = .error (.decode e)) :
-    ∃ (d : Doc) (n : d.Node), Doc.parse a o = .ok d ∧ Doc.Error.IsTrue ⟨n, e.kind⟩ ∧
+    ∃ (d : Doc) (n : d.Node), Doc.parseBytes a o = .ok d ∧ Doc.Error.IsTrue ⟨n, e.kind⟩ ∧
       (∃ A x B, n.Stands A x B ∧ e.pos = some n.position) ∧
       (d.Leads e.path n ∨ ∃ m ms v, d.Leads e.path m ∧ m.allMembers? = .ok ms ∧ (n, v) ∈ ms) := by
   obtain ⟨d, ⟨n, k⟩, hd, rfl, ht, i, hi⟩ := fromBytes?_error h
@@ -485,11 +485,11 @@ theorem derived_back (x : ExampleTypes.Person) (hs : (toJsonString x).utf8ByteSi
 /-! ## Pieces and lines -/
 
 theorem pieces_document {ps : List ByteArray} {o : ReadOptions} {d : Doc} :
-    Reader.read ps o = .ok d ↔ Doc.parse (join ps) o = .ok d := Reader.read_ok
+    Reader.read ps o = .ok d ↔ Doc.parseBytes (join ps) o = .ok d := Reader.read_ok
 
 theorem pieces_error {ps : List ByteArray} {o : ReadOptions} (hs : (Doc.body (join ps) o).size < USize.size)
     (hm : ∀ m, o.limits.maxBytes = some m → (Doc.body (join ps) o).size ≤ m) :
-    Reader.read ps o = Doc.parse (join ps) o := Reader.read_eq hs hm
+    Reader.read ps o = Doc.parseBytes (join ps) o := Reader.read_eq hs hm
 
 theorem lines (ps : List ByteArray) (o : ReadOptions) :
     (LineReader.read ps o).toList = Internal.Line.results o 1 (splitLines (join ps).data.toList) :=

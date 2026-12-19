@@ -1012,14 +1012,14 @@ end Doc
 
 /-! ## Errors of the parser -/
 
-/-- The options that only say whether a byte order mark is skipped: `Doc.parse` then accepts every JSON text. -/
+/-- The options that only say whether a byte order mark is skipped: `Doc.parseBytes` then accepts every JSON text. -/
 @[expose] def ReadOptions.accepting (o : ReadOptions) : ReadOptions := { skipBom := o.skipBom }
 
 namespace Doc
 
 /-- The document that the same text gives without limits and options. -/
 theorem parse_accepting {a : ByteArray} {o : ReadOptions} {t : Array Nat} (hs : (body a o).size < USize.size)
-    (h : Internal.index (body a o) = some t) : ∃ d, parse a o.accepting = .ok d ∧ d.bytes = body a o ∧ d.packed = t ∧
+    (h : Internal.index (body a o) = some t) : ∃ d, parseBytes a o.accepting = .ok d ∧ d.bytes = body a o ∧ d.packed = t ∧
       d.offset = bodyStart a o := by
   have hb : body a o.accepting = body a o := rfl
   obtain ⟨c, T, hT, hj⟩ := (index_isSome hs).1 (by rw [h]; rfl)
@@ -1042,9 +1042,9 @@ theorem parse_accepting {a : ByteArray} {o : ReadOptions} {t : Array Nat} (hs : 
   exact (Option.some.inj this).symm
 
 /-- What stands behind an error that is neither of the syntax nor of the size. -/
-theorem parse_objection {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : parse a o = .error e)
+theorem parse_objection {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : parseBytes a o = .error e)
     (hr : outcome (D := Doc) (.error e) = .refused) (hb : ∀ n, e.kind ≠ .overLimit .bytes n) :
-    ∃ d i, parse a o.accepting = .ok d ∧ e.pos = Internal.position d.bytes d.offset i ∧
+    ∃ d i, parseBytes a o.accepting = .ok d ∧ e.pos = Internal.position d.bytes d.offset i ∧
       objection? d.bytes o d.packed = some (i, e.kind) := by
   have hc := parse_cases a o
   rw [h] at hc
@@ -1060,8 +1060,8 @@ that of the first array or object too deep, the first digit too many, or the fir
 comes first in the text; line and column belong to the same byte. The places are those in the document `d` that the
 text gives without limits. -/
 theorem parse_limit_first {a : ByteArray} {o : ReadOptions} {p : Position} {l : LimitKind} {n : Nat}
-    (h : parse a o = .error ⟨p, .overLimit l n⟩) (hl : l ≠ .bytes) :
-    ∃ d i, parse a o.accepting = .ok d ∧ p = Internal.position d.bytes d.offset i ∧
+    (h : parseBytes a o = .error ⟨p, .overLimit l n⟩) (hl : l ≠ .bytes) :
+    ∃ d i, parseBytes a o.accepting = .ok d ∧ p = Internal.position d.bytes d.offset i ∧
       d.OverLimitAt o.limits i (.overLimit l n) ∧ ∀ i' k', d.OverLimitAt o.limits i' k' → i ≤ i' := by
   obtain ⟨d, i, h1, h2, h3⟩ := parse_objection h rfl (fun _ e => hl (by cases e; rfl))
   refine ⟨d, i, h1, h2, ?_⟩
@@ -1076,7 +1076,7 @@ theorem parse_limit_first {a : ByteArray} {o : ReadOptions} {p : Position} {l : 
 /-- **Over the limit on the bytes, the reported place is the first byte too many.** Only a text as long as `USize.size`, if
 `maxBytes` does not refuse it, is reported at the beginning. -/
 theorem parse_limit_bytes {a : ByteArray} {o : ReadOptions} {p : Position} {n : Nat}
-    (h : parse a o = .error ⟨p, .overLimit .bytes n⟩) : n < (body a o).size ∧
+    (h : parseBytes a o = .error ⟨p, .overLimit .bytes n⟩) : n < (body a o).size ∧
       (o.limits.maxBytes = some n ∧ p = Internal.position (body a o) (bodyStart a o) n ∨
         n = USize.size - 1 ∧ p = ⟨0, 1, 1⟩) := by
   refine ⟨(parse_reason h).1, ?_⟩
@@ -1113,9 +1113,9 @@ theorem parse_limit_bytes {a : ByteArray} {o : ReadOptions} {p : Position} {n : 
 /-- **Refused by an option, the reported place is the first**: that of the first lone surrogate, or of the first name that
 repeats an earlier one of its object, whichever comes first in the text, and the name shown is that name. A text that
 is also over a limit is reported as such instead. -/
-theorem parse_refused_first {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : parse a o = .error e)
+theorem parse_refused_first {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : parseBytes a o = .error e)
     (hr : outcome (D := Doc) (.error e) = .refused) (hl : ∀ l n, e.kind ≠ .overLimit l n) :
-    ∃ d i, parse a o.accepting = .ok d ∧ e.pos = Internal.position d.bytes d.offset i ∧
+    ∃ d i, parseBytes a o.accepting = .ok d ∧ e.pos = Internal.position d.bytes d.offset i ∧
       d.RefusedAt o i e.kind ∧ (∀ i' k', d.RefusedAt o i' k' → i ≤ i') ∧ ∀ i' k', ¬ d.OverLimitAt o.limits i' k' := by
   obtain ⟨d, i, h1, h2, h3⟩ := parse_objection h hr (hl _)
   refine ⟨d, i, h1, h2, ?_⟩
@@ -1140,8 +1140,8 @@ namespace Json
 /-- The same for a tree. A tree has no place for lone surrogates and repeated names, so `onAccess` and `keepAll` refuse
 them like `reject` (`treeOptions`). -/
 theorem parse_refused_first {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : parseBytes a o = .error e)
-    (hd : ∀ e', Doc.parse a o ≠ .error e') :
-    ∃ d i, Doc.parse a o.accepting = .ok d ∧ e.pos = Internal.position d.bytes d.offset i ∧
+    (hd : ∀ e', Doc.parseBytes a o ≠ .error e') :
+    ∃ d i, Doc.parseBytes a o.accepting = .ok d ∧ e.pos = Internal.position d.bytes d.offset i ∧
       d.RefusedAt (treeOptions o) i e.kind ∧ ∀ i' k', d.RefusedAt (treeOptions o) i' k' → i ≤ i' := by
   rcases parseBytes_cases a o with ⟨e', h1, _⟩ | ⟨_, _, _, _, h1⟩ | ⟨d, c, p, k, h1, h2, h3, h4, h5, _⟩
   · exact absurd h1 (hd e')

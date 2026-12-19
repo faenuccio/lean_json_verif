@@ -289,12 +289,12 @@ theorem Says.isObject (h : n.Says c) (hk : n.code = kObject) : ∃ ms, c = .obje
 /-- An error of `choose` is true, if `old` is the entry of an earlier member with this name. -/
 theorem choose_holds (hn : d.IsValue n) {ms : Array (d.Node × d.Node)} (hms : n.allMembers? = .ok ms)
     (hs : ∀ m ∈ ms, ∃ us, m.1.SaysString us) {name : String}
-    {old j : Nat} (hj : j < ms.size) (ho : old ≠ 0 → ∃ i, ∃ h : i < j, ms[i].1.is name = true)
-    (hk : ms[j].1.is name = true) (he : ms[j].1.choose old ms[j].2 = .error e) : e.Holds := by
-  have str : ∀ {i} (hi : i < ms.size), ms[i].1.is name = true → ms[i].1.str? = .ok name := by
+    {old j : Nat} (hj : j < ms.size) (ho : old ≠ 0 → ∃ i, ∃ h : i < j, ms[i].1.isString name = true)
+    (hk : ms[j].1.isString name = true) (he : ms[j].1.choose old ms[j].2 = .error e) : e.Holds := by
+  have str : ∀ {i} (hi : i < ms.size), ms[i].1.isString name = true → ms[i].1.str? = .ok name := by
     intro i hi h
     obtain ⟨us, hu⟩ := hs _ (Array.getElem_mem hi)
-    rw [hu.str?, hu.is.1 h]
+    rw [hu.str?, hu.isString.1 h]
   unfold choose at he
   split at he
   · cases he
@@ -321,7 +321,7 @@ theorem Says.names {ms : List (List UInt16 × Content)} (h : n.Says (.object ms)
 theorem Says.get?_holds (h : n.Says c) (hn : d.IsValue n) {name : String} (he : n.get? name = .error e) :
     e.Holds := by
   unfold Node.get? at he
-  have he : (n.foldMembers (fun old k v => if k.is name then choose old k v else .ok old) 0) = .error e := by
+  have he : (n.foldMembers (fun old k v => if k.isString name then choose old k v else .ok old) 0) = .error e := by
     simp only [bind, Except.bind] at he
     split at he
     · next h => cases he; exact h
@@ -331,8 +331,8 @@ theorem Says.get?_holds (h : n.Says c) (hn : d.IsValue n) {name : String} (he : 
     obtain ⟨ms, hms, _, _⟩ := h.allMembers?
     rw [foldMembers_all hms] at he
     have key : ∀ (l : List (d.Node × d.Node)) (j old : Nat), ms.toList.drop j = l →
-        (old ≠ 0 → ∃ i, ∃ (h : i < j) (h' : i < ms.size), ms[i].1.is name = true) →
-        l.foldlM (fun old m => if m.1.is name then choose old m.1 m.2 else .ok old) old = .error e → e.Holds := by
+        (old ≠ 0 → ∃ i, ∃ (h : i < j) (h' : i < ms.size), ms[i].1.isString name = true) →
+        l.foldlM (fun old m => if m.1.isString name then choose old m.1 m.2 else .ok old) old = .error e → e.Holds := by
       intro l
       induction l with
       | nil => intro j old _ _ h; cases h
@@ -705,7 +705,7 @@ node, and its path and position are those of the node (`Doc.Error.locate`; see `
 `Doc.Leads.locate_value`, `Doc.Leads.locate_name` and `Doc.Contains.stands`). -/
 theorem fromBytes?_error {α : Type} [FromJson α] [FromJsonErrors α] {a : ByteArray} {o : ReadOptions}
     {e : DecodeError} (h : fromBytes? α a o = .error (.decode e)) :
-    ∃ (d : Doc) (e' : d.Error), Doc.parse a o = .ok d ∧ e = e'.locate ∧ e'.Holds := by
+    ∃ (d : Doc) (e' : d.Error), Doc.parseBytes a o = .ok d ∧ e = e'.locate ∧ e'.Holds := by
   unfold fromBytes? at h
   split at h
   · cases h

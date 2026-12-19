@@ -27,7 +27,7 @@ of `docs/proposals/library-design.md`. Beside that:
   library, read only strings. So they do not read such data written here.
 * **What the earlier library could do and this one cannot:** see "What is missing" in
   [`README.md`](README.md#if-you-used-the-earlier-library); also read a given number of bytes of a stream that stays open
-  (`readJson h n`; the bytes can be read first and given to `Doc.parse`). To be added if somebody needs it.
+  (`readJson h n`; the bytes can be read first and given to `Doc.parseBytes`). To be added if somebody needs it.
 * **`json%` and core:** both libraries have this notation, and core's comes with `import JsonLib`. Ours has `priority := high`. It
   takes everything that core's accepts, with a `JsonLib.Json` as the result, or refuses it with an error (names such as `«a-b»`,
   and `$x:json`); `open JsonLib` is not needed. What only core's parses is core's: antiquotations with `jsonIdent` and `jsonField`

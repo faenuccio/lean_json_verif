@@ -193,7 +193,7 @@ def respond (line : String) : IO (Option String) := do
     let pieces := cut a c
     let short := a.size ≤ 2000
     let (stream, _) ← streamOf pieces
-    return some ("|".intercalate [showDoc short (Doc.parse a o), showDoc short (Reader.read pieces o),
+    return some ("|".intercalate [showDoc short (Doc.parseBytes a o), showDoc short (Reader.read pieces o),
       showDoc short (← Doc.parseStream stream o), showTree (Json.parseBytes a o)])
   | ["write", o, a, l, s] =>
     let some o := options o | return none

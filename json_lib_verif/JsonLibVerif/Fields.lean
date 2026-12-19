@@ -294,8 +294,8 @@ section
 variable {names : Array String} {unknown : Option (String → DecodeError.Kind)}
 
 theorem place_spec (k : d.Node) (names : Array String) : ∀ j i, names.size - i = j → i ≤ names.size →
-    (∃ h : k.place names i < names.size, k.is names[k.place names i] = true) ∨
-      (k.place names i = names.size ∧ ∀ l (h : l < names.size), i ≤ l → k.is names[l] = false) := by
+    (∃ h : k.place names i < names.size, k.isString names[k.place names i] = true) ∨
+      (k.place names i = names.size ∧ ∀ l (h : l < names.size), i ≤ l → k.isString names[l] = false) := by
   intro j
   induction j with
   | zero =>
@@ -320,10 +320,10 @@ theorem SaysString.place {k : d.Node} {us : List UInt16} (hk : k.SaysString us) 
     (∃ h : k.place names < names.size, d.options.text us = some names[k.place names]) ∨
       (k.place names = names.size ∧ ∀ s ∈ names, d.options.text us ≠ some s) := by
   rcases place_spec k names _ 0 rfl (Nat.zero_le _) with ⟨h, h1⟩ | ⟨h, h1⟩
-  · exact .inl ⟨h, hk.is.1 h1⟩
+  · exact .inl ⟨h, hk.isString.1 h1⟩
   · refine .inr ⟨h, fun s hs e => ?_⟩
     obtain ⟨l, hl, rfl⟩ := Array.mem_iff_getElem.1 hs
-    exact Bool.noConfusion ((hk.is.2 e).symm.trans (h1 l hl (Nat.zero_le _)))
+    exact Bool.noConfusion ((hk.isString.2 e).symm.trans (h1 l hl (Nat.zero_le _)))
 
 theorem SaysString.display {k : d.Node} {us : List UInt16} (hk : k.SaysString us) : k.display = shown us := name_shown hk
 
@@ -352,7 +352,7 @@ theorem entriesStep_spec (hd : names.toList.Nodup) {s : Array Nat} (hs : s.size 
   rcases hm.place names with ⟨h, h1⟩ | ⟨h, h1⟩
   · generalize m.1.place names = j at h h1
     rw [dite_eq_left (show j < s.size by omega)]
-    have hj : m.1.is names[j] = true := hm.is.2 h1
+    have hj : m.1.isString names[j] = true := hm.isString.2 h1
     cases hc : m.1.choose s[j] m.2 with
     | error e =>
       refine ⟨fun h => (by cases h), fun he => ?_⟩
@@ -368,14 +368,14 @@ theorem entriesStep_spec (hd : names.toList.Nodup) {s : Array Nat} (hs : s.size 
         rw [pick, ite_eq_left hj, hc, ite_eq_left rfl]
       · rw [ite_eq_right hij, pick, ite_eq_right]
         intro h2
-        have h2 := (hm.is.1 h2).symm.trans h1
+        have h2 := (hm.isString.1 h2).symm.trans h1
         have h2 := Option.some.inj h2
         exact hij ((List.Nodup.getElem_inj hd (hi := by simpa using h) (hj := by simpa using hi)).1 (by simpa using h2.symm))
   · rw [dite_eq_right (by omega)]
     have none : ∀ i (h : i < names.size), pick names[i] (s.getD i 0) m = .ok (s.getD i 0) := fun i hi => by
       rw [pick, ite_eq_right]
       intro h2
-      exact h1 _ (Array.getElem_mem hi) (hm.is.1 h2)
+      exact h1 _ (Array.getElem_mem hi) (hm.isString.1 h2)
     cases unknown with
     | none => exact ⟨fun h' => by cases h'; exact ⟨hs, none, fun h => by cases h⟩, fun h => by cases h⟩
     | some f =>
@@ -415,8 +415,8 @@ private theorem entries_fold (hd : names.toList.Nodup) : ∀ {l : List (d.Node �
         rcases List.mem_cons.1 hm' with rfl | hm'
         · obtain ⟨name, hn, h11⟩ := h5 hu'
           refine ⟨name, hn, ?_⟩
-          have := (hu.is (s := name)).2 h11
-          exact hus'.is.1 this
+          have := (hu.isString (s := name)).2 h11
+          exact hus'.isString.1 this
         · exact h10 hu' m' hm' us' hus'
       · rcases h7 he with ⟨i, hi, h8⟩ | ⟨f, hf, m', hm', h8⟩
         · exact .inl ⟨i, hi, by rw [h4 i hi]; exact h8⟩
@@ -475,7 +475,7 @@ theorem Says.entries_exists (h : n.Says c) (hd : names.toList.Nodup) (hc : IsObj
     · obtain ⟨j, hj, rfl⟩ := Array.mem_iff_getElem.1 (Array.mem_toList_iff.1 hm)
       have h2 := hns j hj (by omega)
       obtain ⟨name, hn, h3⟩ := hu rfl _ rfl _ (List.getElem_mem (show j < cs.length by omega))
-      exact absurd (hus.is.1 (h2.1.is.2 h3)) (h1 name hn)
+      exact absurd (hus.isString.1 (h2.1.isString.2 h3)) (h1 name hn)
 
 /-- **An error of the pass** is one of `get?` for one of the names, or the node is no object, or the error is `unknown` at the
 name of a member that is none of the `names`. -/

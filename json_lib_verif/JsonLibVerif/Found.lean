@@ -255,8 +255,8 @@ end Internal
 /-- **What an error says about its place is true.** If a text is reported not to be JSON, then at the reported offset `i`, not
 counting a byte order mark that is skipped, stands what the error names (`ParseError.Kind.Found`). It is the place of
 `parse_error`. -/
-theorem Doc.parse_found {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : parse a o = .error e)
-    (hn : outcome (parse a o) = .notJson) : ∃ i, e.pos.offset = bodyStart a o + i ∧ i ≤ (body a o).size ∧
+theorem Doc.parse_found {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : parseBytes a o = .error e)
+    (hn : outcome (parseBytes a o) = .notJson) : ∃ i, e.pos.offset = bodyStart a o + i ∧ i ≤ (body a o).size ∧
       e.kind.Found (body a o) i := by
   obtain ⟨_, _, i, k, hr, he⟩ := parse_truthful hn
   rw [h] at he
@@ -264,7 +264,7 @@ theorem Doc.parse_found {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : 
   exact ⟨i, rfl, (run_error hr).1, run_found hr⟩
 
 /-- A text that is reported to be invalid UTF-8 is. -/
-theorem Doc.parse_invalidUtf8 {a : ByteArray} {o : ReadOptions} {p : Position} (h : parse a o = .error ⟨p, .invalidUtf8⟩)
+theorem Doc.parse_invalidUtf8 {a : ByteArray} {o : ReadOptions} {p : Position} (h : parseBytes a o = .error ⟨p, .invalidUtf8⟩)
     (T : List Char) : utf8String T ≠ (body a o).data.toList := by
   obtain ⟨i, _, _, hf⟩ := parse_found h (by rw [h]; rfl)
   intro hT

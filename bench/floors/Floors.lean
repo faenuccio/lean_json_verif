@@ -12,7 +12,7 @@ that is left. The floors are not part of the library and have no proofs.
   copied from a buffer of bytes and checked as UTF-8 (`Internal.slice`), as every reader has to; each number and each node is
   allocated again; arrays have their final size from the start. The names of objects are shared from a table, as the reader
   shares them for objects with the same names, so the floor makes no strings for names.
-* *doc*: `Doc.parse` against one pass over the bytes, 16 at a time with the comparisons of `Internal.mark16` (the method of
+* *doc*: `Doc.parseBytes` against one pass over the bytes, 16 at a time with the comparisons of `Internal.mark16` (the method of
   simdjson's first stage, https://github.com/simdjson/simdjson: a bit for each quote, backslash, bracket, comma and colon), and
   an array with as many entries as the index of the library, of its final size from the start.
 * *typed*: `fromBytes?` against building the result again from a decoded copy: every object, string and float of the result is
@@ -180,7 +180,7 @@ def pieces (s : String) : Array String := piecesFrom s.toUTF8 0 #[]
 
 @[noinline] def libTree (a : ByteArray) : IO Nat := pure (match Json.parseBytes a with | .ok _ => 1 | .error _ => 2)
 @[noinline] def floorTree (ts : Array Tok) (buf : ByteArray) : IO Nat := pure (match build ts buf 0 with | .arr _ => 1 | _ => 2)
-@[noinline] def libDoc (a : ByteArray) : IO Nat := pure (match Doc.parse a with | .ok d => d.packed.size | .error _ => 2)
+@[noinline] def libDoc (a : ByteArray) : IO Nat := pure (match Doc.parseBytes a with | .ok d => d.packed.size | .error _ => 2)
 @[noinline] def floorDoc (a : ByteArray) (n : Nat) : IO Nat :=
   pure ((scanFrom a 0 0).toNat + (entries n 0 (.emptyWithCapacity n)).size)
 @[noinline] def libWrite (j : Json) : IO Nat := pure j.write.utf8ByteSize
@@ -221,7 +221,7 @@ def nameOf (f : String) : String := ((f.splitOn "/").getLast!.splitOn ".json").h
 def file (k : Nat) (f : String) : IO Unit := do
   let a ← IO.FS.readBinFile f
   let n := nameOf f
-  match Json.parseBytes a, Doc.parse a with
+  match Json.parseBytes a, Doc.parseBytes a with
   | .ok j, .ok d =>
     let p := prep {} j
     if !(build p.ts p.buf 0 == j) then IO.eprintln s!"{n}: the floor makes another tree"

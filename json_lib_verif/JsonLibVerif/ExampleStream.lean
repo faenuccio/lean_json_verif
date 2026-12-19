@@ -22,7 +22,7 @@ def outcome : Except ParseError Doc → String
 
 /-- Cut in every way into pieces of equal length, and into two, the text gives what it gives as a whole. -/
 def agrees (a : ByteArray) (o : ReadOptions := {}) : Bool :=
-  let whole := outcome (Doc.parse a o)
+  let whole := outcome (Doc.parseBytes a o)
   (List.range (a.size + 1)).all fun i =>
     outcome (Reader.read (pieces (i + 1) a) o) = whole &&
     outcome (Reader.read [a.extract 0 i, .empty, a.extract i a.size] o) = whole
@@ -79,7 +79,7 @@ def accepted (ps : List ByteArray) : Nat × Nat × Nat := Id.run do
 
 /-- In pieces of every length the text gives what it gives as a whole, and an error is found with the piece in which it stands. -/
 def agreesEarly (a : ByteArray) : Bool :=
-  let whole := outcome (Doc.parse a)
+  let whole := outcome (Doc.parseBytes a)
   (List.range (a.size + 1)).all fun i =>
     let ps := pieces (i + 1) a
     let (fast, quick, slow) := accepted ps
@@ -96,7 +96,7 @@ def failure (ps : List String) (o : ReadOptions := {}) : String :=
   | .error e => toString e
 
 #guard failure ["[1,\n", " x", "]"] = failure ["[1,\n x]"]
--- The text is over the limit and not JSON: in pieces, what comes first is reported; `Doc.parse` looks at the length first.
+-- The text is over the limit and not JSON: in pieces, what comes first is reported; `Doc.parseBytes` looks at the length first.
 #guard failure ["[x", ",1,2,3]"] { limits := { maxBytes := some 5 } } = failure ["[x"]
 #guard failure ["[x,1,2,3]"] { limits := { maxBytes := some 5 } } = failure ["[1,1", ",2,3]"] { limits := { maxBytes := some 5 } }
 
@@ -108,7 +108,7 @@ def streamed (a : ByteArray) (o : ReadOptions := {}) : IO String := do
 /-- info: true -/
 #guard_msgs in #eval do
   let long := ("[" ++ ",".intercalate ((List.range 30000).map toString) ++ "]").toUTF8
-  return (← (long :: samples).allM fun a => return (← streamed a) = outcome (Doc.parse a))
+  return (← (long :: samples).allM fun a => return (← streamed a) = outcome (Doc.parseBytes a))
 
 /-! ## JSON Lines -/
 

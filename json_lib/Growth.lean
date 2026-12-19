@@ -117,7 +117,7 @@ def optionSets : List (String × ReadOptions) := [
 
 def parseErrorSize (e : ParseError) : Nat := e.pos.offset + e.pos.line
 
-def docSize (o : ReadOptions) (a : ByteArray) : Nat := match Doc.parse a o with
+def docSize (o : ReadOptions) (a : ByteArray) : Nat := match Doc.parseBytes a o with
   | .ok d => d.packed.size | .error e => parseErrorSize e
 def treeSize (o : ReadOptions) (a : ByteArray) : Nat := match Json.parseBytes a o with
   | .ok j => j.members.size | .error e => parseErrorSize e
@@ -126,7 +126,7 @@ def treeOf (s : String) : Json :=
   match Json.parse s { repeatedNames := .keepLast, loneSurrogates := .replace } with
   | .ok j => j | .error _ => .null
 
-def docOf (s : String) : Option Doc := (Doc.parseString s).toOption
+def docOf (s : String) : Option Doc := (Doc.parse s).toOption
 
 def errorSize (e : DecodeError) : Nat := e.path.size
 def resultSize {α : Type} (f : α → Nat) : Except ReadError α → Nat
@@ -135,9 +135,9 @@ def resultSize {α : Type} (f : α → Nat) : Except ReadError α → Nat
 /-- For each text: parsing with all options, and with each fault. -/
 def parsing : List Case := texts.flatMap fun (t, text) =>
   optionSets.flatMap (fun (o, options) => [
-    case s!"Doc.parse, {o}: {t}" (fun n => (text n).toUTF8) (docSize options),
+    case s!"Doc.parseBytes, {o}: {t}" (fun n => (text n).toUTF8) (docSize options),
     case s!"Json.parse, {o}: {t}" (fun n => (text n).toUTF8) (treeSize options)]) ++
-  faults.map fun (f, spoil) => case s!"Doc.parse: {t}, {f}" (fun n => spoil (text n)) (docSize {})
+  faults.map fun (f, spoil) => case s!"Doc.parseBytes: {t}, {f}" (fun n => spoil (text n)) (docSize {})
 
 /-- Texts against the guesses of `Json.parse`, which reads a tree straight from the text where it can
 (`JsonLib.Internal.direct`): the names of an object are compared with those of the last object with the same first name, its
@@ -361,7 +361,7 @@ def perField (name object : String) (small large : Option Doc → Nat) (o : Read
   size := 32
   grows := false
   prepare n :=
-    let d := (Doc.parseString s!"[{",".intercalate (List.replicate 40000 object)}]" o).toOption
+    let d := (Doc.parse s!"[{",".intercalate (List.replicate 40000 object)}]" o).toOption
     return if n ≤ 32 then delay small d else delay large d
 
 /-- The constructor found for the text. An error counts as 1. -/
@@ -500,7 +500,7 @@ def others : List Case :=
      | some d => (d.root.variant #[] names).toOption.elim 0 (·.1)
      | none => 0,
    { case "variant, the last of n names, n times" (fun n =>
-       ((Doc.parseString ("{" ++ list n (fun _ => s!"\"{n - 1}\":1") ++ "}") { repeatedNames := .keepLast }).toOption,
+       ((Doc.parse ("{" ++ list n (fun _ => s!"\"{n - 1}\":1") ++ "}") { repeatedNames := .keepLast }).toOption,
         (Array.range n).map toString)) fun (d, names) =>
        match d with
        | some d => (d.root.variant #[] names).toOption.elim 0 (·.1)
@@ -598,7 +598,7 @@ def far (_ : Unit) : String :=
 /-- What the accessors give for `far`, and that its entries are as large as they should be. -/
 def farHolds (_ : Unit) : Bool :=
   let a := (far ()).toUTF8
-  match Doc.parse a with
+  match Doc.parseBytes a with
   | .error _ => false
   | .ok d =>
     let ok := do
@@ -718,7 +718,7 @@ def slowSpeeds : IO (List (String × Float × Float × String) × List (String �
 /-- The tree by way of the index, as `Json.parseBytes` is defined. The program of `Json.parseBytes` reads the tree straight from the
 text where it can (`JsonLib.Json.parseBytes_fast`). -/
 def treeOfIndex (a : ByteArray) (o : ReadOptions) : Except ParseError Json :=
-  match Doc.parse a o with
+  match Doc.parseBytes a o with
   | .error e => .error e
   | .ok d =>
     match d.root.toJson with
