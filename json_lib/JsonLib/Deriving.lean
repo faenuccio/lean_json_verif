@@ -486,6 +486,17 @@ def fieldParts (p : Plan) (f : Field) (t : Expr) (xs : Array Expr) : MetaM (Expr
   let r ← mkAppOptM ``Internal.FromText.text #[some t, none, some (mkAppN (mkConst ``FromJson.fromText [Level.zero]) #[t, inst])]
   return (inst, r, ← orMissing t (← p.dflt f xs))
 
+/-- The name of the field `i`, none if there is none. -/
+def nextName (p : Plan) (i : Nat) : MetaM Expr := do
+  let string := Lean.mkConst ``String
+  match p.fields[i]? with
+  | some (f, _) => mkAppOptM ``some #[string, mkStrLit f.json]
+  | none => mkAppOptM ``none #[string]
+
+/-- The proof of `Internal.NameOrEnd` for `nextName i`. -/
+def nameProof (p : Plan) (i : Nat) : MetaM Expr := do
+  if i < p.fields.size then mkEqRefl (← p.nextName i) else mkEqRefl (mkNatLit i)
+
 /-- The rest of the reader from the text, from the field `i` on, in the part that begins at `start`. -/
 partial def textFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr) : MetaM Expr := do
   if h : i < p.fields.size then
@@ -495,8 +506,8 @@ partial def textFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr) :
     let (_, r, dv) ← p.fieldParts f t xs
     let k ← withLocalDeclD f.name.eraseMacroScopes t fun x => do
       mkLambdaFVars #[x] (← p.textFrom o a start (i + 1) (xs.push x))
-    return mkAppN (mkConst ``Internal.fieldText) #[t, p.result, o, a, p.names, p.skip, mkStrLit f.json, r, dv, k]
-  else return mkAppN (mkConst ``Internal.closeText) #[p.result, a, p.names, p.skip, ← p.done xs]
+    return mkAppN (mkConst ``Internal.fieldText) #[t, p.result, o, a, p.names, p.skip, mkNatLit i, ← p.nextName (i + 1), r, dv, k]
+  else return mkAppN (mkConst ``Internal.closeText) #[p.result, p.names, ← p.done xs]
 
 /-- The rest of the reader from the index, from the field `i` on, for every document, node and entries. -/
 def readFrom (p : Plan) (start i : Nat) (xs : Array Expr) : MetaM Expr := do
@@ -522,7 +533,10 @@ partial def lawFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr) : 
     let k ← lam fun x => p.textFrom o a start (i + 1) (xs.push x)
     let kr ← lam fun x => p.readFrom start (i + 1) (xs.push x)
     let hk ← lam fun x => p.lawFrom o a start (i + 1) (xs.push x)
-    return mkAppN (mkConst ``Internal.fieldLaw) #[a, p.names, p.skip, t, p.result, inst, o, mkNatLit i, name, hn, dv, k, kr, hk]
+    let nx ← p.nextName (i + 1)
+    let hnx ← p.nameProof (i + 1)
+    return mkAppN (mkConst ``Internal.fieldLaw)
+      #[a, p.names, p.skip, t, p.result, inst, o, mkNatLit i, name, hn, nx, hnx, dv, k, kr, hk]
   else return mkAppN (mkConst ``Internal.closeLaw) #[a, p.names, p.skip, p.result, o, mkNatLit i, ← p.done xs]
 
 /-- A function of the options and the text. -/
@@ -547,7 +561,7 @@ syntax (name := jsonText) "jsonText% " ident (&" cut")? (" from " ident num iden
     let_expr Internal.TextReader α := expected | throwError "not the type of a reader from the text{indentExpr expected}"
     let p ← mkPlan fn cut (← whnfR α)
     let body ← Plan.withText fun o a => p.textFrom o a 0 0 #[]
-    return mkAppN (mkConst ``Internal.objectText) #[p.result, p.names, body]
+    return mkAppN (mkConst ``Internal.objectText) #[p.result, p.names, p.skip, ← p.nextName 0, body]
   let i := start[2].isNatLit?.get!
   let o ← elabTerm start[3] (mkConst ``ReadOptions)
   let a ← elabTerm start[4] (mkConst ``ByteArray)
@@ -569,7 +583,8 @@ syntax (name := jsonTextLaw) "jsonTextLaw% " ident (&" cut")? : term
   let kind ← mkArrow (mkConst ``String) (mkConst ``DecodeError.Kind)
   let hu := if p.strict then mkAppN (mkConst ``Internal.skipsNone) #[kind, p.unknown]
     else mkApp (mkConst ``Internal.ignoresUnknown) kind
-  return mkAppN (mkConst ``Internal.objectLaw) #[p.names, p.skip, p.result, p.unknown, body, ← p.readFrom 0 0 #[], hb, hu]
+  return mkAppN (mkConst ``Internal.objectLaw)
+    #[p.names, p.skip, p.result, p.unknown, body, ← p.readFrom 0 0 #[], hb, hu, ← p.nextName 0, ← p.nameProof 0]
 
 /-! ## The handler -/
 
