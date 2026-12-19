@@ -32,7 +32,8 @@ were written against commit d9cacd1, and their line numbers refer to it.
   arrays of numbers, strings, options and pairs in 0.44 to 0.96 of the time. Stage 2 too: derived structures, unknown members
   skipped, absent fields at the cost of a comparison, an empty object at once, records in 0.59 to 0.61, canada 0.75 to 0.81; a text where the reader gives up
   (an object with members out of order, as in orders and products, or a field of a type without a reader from the text) is read as
-  before if that comes early, and up to 1.7 times as slowly if it comes late, whatever the size; an error at the end, up to 2.6.
+  before if that comes early, and up to 1.7 times as slowly if it comes late, whatever the size; an error at the end, up to 2.6. Reading
+  members out of order from the text (stage 2b, #109) was designed and measured, and left: see T5.
   Values are looked up in a document, without a tree, with a proof that the results agree (V1): to parse and look up a few values takes
   0.24 to 0.46 of the time of a tree on ordinary files. Each lookup is slower than in a tree, so beyond about 50 to 2,000 lookups in
   the same text a tree is faster.
@@ -1738,7 +1739,7 @@ the members read (`ReadMembers`: names of fields in increasing order, and unknow
 
 Three records took 1.02 to 1.03 of the time after stage 1; now 0.53 to 0.56. Orders and products gain nothing: 29 % of the orders
 and 5 % of the products have an object with members out of order, mostly in the items, and the first comes early. Events have
-alternatives. Members out of order are left for a stage of their own, 2b. A first version of this stage compared the name of the
+alternatives. Members out of order were tried in a stage of their own, 2b, and left ([below](#t5-stage-2b-members-out-of-order-measured-and-left-109)). A first version of this stage compared the name of the
 next member with each field, and searched the names again for each absent field: 30 optional fields of which only the last is
 present took 15 times as long as before, half of them absent 1.5, and unknown members between fields 1.3. The 100-field records
 gained more with it (0.66–0.67; one record 0.62–0.64): now each field also carries and compares the place of the next member.
@@ -1768,6 +1769,40 @@ inherited fields, a generic structure and 20 fields in parts.
 `ChallengeLib.lean` does not change: the guarantees about typed reading are about `fromBytes?` and `fromString?`, whose definitions stay;
 the `csimp` theorem proves that the compiled program gives the same. The interface (`json_lib/api/JsonLib.api`) changes only in
 stage 1, by the new field of `FromJson`; everything else is under `JsonLib.Internal`.
+
+#### T5 stage 2b: members out of order: measured and left (#109)
+
+*The aim.* Objects whose members are not in the order of the fields are read from the text instead of giving up to the index. 29 % of
+the orders and 5 % of the products have such an object. Four designs were built, proved and measured, against `fromBytes?` of stage 2
+(#107) in the 7 layouts of `bench.py placement`; none was kept, and #107's behaviour stands. Figures are time against the old definition.
+
+| design | best | worst | why it was left |
+|---|---|---|---|
+| A second pass after the reader in order gives up, nesting bounded by 2 | orders 0.74–0.76, products 0.75–0.76 | nested structures, leaves with two members swapped: 3 to 6.4; flat records with two swapped: 1.39–1.44 | each level reads its inside again |
+| No guessing: switch to positions at the first later field | nested cases about 1.2 | orders 0.93; many absent fields 1.5–3.5 | input in field order pays for a check |
+| A check of the rest of the object before a field is taken as absent (#109 as closed) | products 0.73–0.75; records with members swapped 0.60–0.63 | 1.25–1.33 on the earlier inputs; sparse objects 1.06–1.24 (0.75 on #107); an absent optional field at each level, in field order: 1.44–1.48 at 3 levels, 2.13–2.20 at 6 (field present: 0.52–0.55); an absent optional field before a big string 1.27–1.34 | cost grows with depth; compile time (below) |
+| Guessing absent with no check, for scalar fields only | | retry from the guessed field: in-order 100-field records 1.52; the whole object read again: sorted keys 1.65, nested input 1.83–1.93 | a retry breaks tail calls, or compounds with depth |
+
+The first design needed a bound on nesting, because each level reads what is inside it again. The third was the final #109: the
+rest of the object is scanned once (`scanMembers`, skipping values with `skipFrom`) and the values are then read at the positions
+found. Its worst cases grow with the depth, though not exponentially. The CI growth test went from about 8 to 19 minutes: the C
+generated for the derived types of its harness grew from 28 to 49 MB, and clang took 909 s against 291 s. The reading at
+positions needs a part at every field; with parts of 8 fields the C was 75 MB.
+
+*What was found.*
+
+* Input in field order must guess an absent field with no check, as #107 does: any check costs the inputs that are in order, and
+  more with depth.
+* A retry from the guessed field breaks tail calls.
+* A retry of the whole object compounds with depth.
+* So a late member of a guessed field must give up to the index for the whole text, which is #107's behaviour: up to about 1.7 for
+  a late give-up, up to 2.6 for an error.
+* What would remain is a switch only for fields without a default, with a scan that never skips structured values. It still needs
+  the reading at positions, and its code size is the compile-time problem.
+* A smaller reading at positions would need laws that allow earlier fields to be read again: a redesign of the laws.
+
+*Where the code is.* PR #109 on GitHub, branch `t5-stage2b` (closed, not merged). In a local clone, the branches
+`t5-stage2b-fix` (head d9f7d17) and `t5-stage2b-trial-flat-guess`.
 
 ### V1. Values looked up in the document
 
