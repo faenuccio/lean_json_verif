@@ -1665,7 +1665,7 @@ options of `directFits` leave nothing to refuse, and `fromBytes? α a o = .ok x`
 
 *Stage 1, done.* `JsonLib.Internal.FromText` (about 800 lines with the proofs) and the instances in `JsonLib.FromJson`. The readers of
 `Nat` and `Int` take up to 18 digits in a word and give the rest to `toNatUpTo?` and `toIntUpTo?`, as `nat?` does; the reader of
-`Float` gives up on strings; `String` checks a string without escapes with `scanned?`, as the document does. The law of an array is
+`Float` takes the strings `"Infinity"`, `"-Infinity"` and `"NaN"` without escapes, as the instance does; `String` checks a string without escapes with `scanned?`, as the document does. The law of an array is
 proved by functional induction over the loop of its reader, with the step of `readArray` as a hypothesis (`Pushes`), and the
 `csimp` theorem `fromBytes?_fast` from `parseBytes_of_text`. Measured in the same program against `fromBytes?` as it was (its
 definition, which `csimp` does not replace), 7 layouts, 2 rounds:
@@ -1677,11 +1677,27 @@ definition, which `csimp` does not replace), 7 layouts, 2 rounds:
 | `Array Int` (13 digits; 2 digits), `Array Bool`, `Array (Option Nat)` | 0.86–0.88, 0.59–0.64, 0.44–0.45, 0.57–0.60 |
 | `Array String`: ASCII of 7, 33, 200 bytes; accents; Japanese; escapes | 0.80–0.82, 0.81–0.85, 0.90–0.92, 0.81–0.83, 0.83–0.87, 0.87–0.96 |
 | `Array (Array String)`, `Array (Option String)`, `List (List Nat)`, `Array (Float × Float)` | 0.72–0.74, 0.78–0.79, 0.66–0.70, 0.74–0.77 |
-| records, orders, canada, a record, records read by hand; texts with errors | 0.99–1.01 |
+| records, orders, canada, a record, records read by hand, records with errors | 0.99–1.01 |
 | 3 records (1.6 µs) | 1.02–1.03 |
 
 Derived structures give up at their first character, so canada and the records gain nothing until stage 2; three records take 30 to
-50 ns more, the price of the attempt. The values were compared with those of the old definition on the test corpora, the examples,
+50 ns more, the price of the attempt.
+
+**Worse:** a text with an error that the reader from the text reaches is read twice, first by it and then by way of the index, which
+reports the error. Measured after a review, in one layout (time with the reader from the text ÷ time without):
+
+| text with an error | time |
+|---|--:|
+| a single `Nat`, `Int`, `Float`, `String` or `Bool` of the wrong type, or `-5`, `1.5`, `01` as `Nat` | 1.25–1.45 |
+| a lone surrogate in a string, without the option to replace it | 1.48 |
+| an array of up to 9 numbers with an error at the first or the last element | 1.15–1.16 |
+| an array of 100,000 numbers with an error at the last one; with a lone surrogate in the last of 100,000 strings | 1.36; 1.63 |
+
+Text after the value (`[1,2,3] x`, also after 100,000 numbers) was 1.45 to 1.98 times as slow; it is now 1.00 to 1.21, since the
+reader from the text runs only if the last byte that is not white space can end the value (`Internal.endsLike`: `]` for an array, `}`
+for an object, `"` for a string). A `Float` written as `"Infinity"` was read twice too (1.41 alone, 1.68 at the end of 100,000
+floats); the reader from the text now takes the three strings: 0.86 and 0.70. The test of the end costs a few nanoseconds: documents of
+a single scalar take 0.74 to 0.85 of the time, 0.73 to 0.80 before. The values were compared with those of the old definition on the test corpora, the examples,
 the inputs of the trial and 20,000 random texts (seed 77), with all the types above: no difference, as the theorem says.
 
 `ChallengeLib.lean` does not change: the guarantees about typed reading are about `fromBytes?` and `fromString?`, whose definitions stay;

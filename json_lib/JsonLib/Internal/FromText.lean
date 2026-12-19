@@ -397,7 +397,28 @@ theorem intFromText_law : TextLaw (fun n => n.int?) intFromText := by
   refine ⟨_, hg, hgo, fun d hd' ho hh => ?_⟩
   simp only [Doc.Node.int?, num?_number (hk d hh), hd', ho, hx]
 
-/-- A float: a number. The strings for the infinities and NaN give up. -/
+/-- The string at `j` (its quote), with the second number `v`, is `s`, without escapes. -/
+@[inline] def textIs (a : @& ByteArray) (j : USize) (v : Nat) (s : @& String) : Bool :=
+  v % 2 == 0 && v / 2 - 1 - (j + 1).toNat == s.utf8ByteSize && equalFrom a (j + 1) s 0
+
+/-- The float for which the string at `j` stands, as `Doc.Node.floatNamed?`: `"Infinity"`, `"-Infinity"` or `"NaN"`. -/
+@[inline] def namedFloat (a : @& ByteArray) (j : USize) (v : Nat) : Option Float :=
+  if textIs a j v "Infinity" then some Float.inf
+  else if textIs a j v "-Infinity" then some (-Float.inf)
+  else if textIs a j v "NaN" then some Float.nan
+  else none
+
+theorem namedFloat_even {a : ByteArray} {j : USize} {v : Nat} {x : Float} (h : namedFloat a j v = some x) : v % 2 = 0 := by
+  unfold namedFloat textIs at h
+  split at h
+  · next h' => simp only [Bool.and_eq_true, beq_iff_eq] at h'; exact h'.1.1
+  split at h
+  · next h' => simp only [Bool.and_eq_true, beq_iff_eq] at h'; exact h'.1.1
+  split at h
+  · next h' => simp only [Bool.and_eq_true, beq_iff_eq] at h'; exact h'.1.1
+  cases h
+
+/-- A float: a number, or one of the strings `"Infinity"`, `"-Infinity"` and `"NaN"` without escapes. -/
 @[inline] def floatFromText : TextReader Float := fun _ a i =>
   let j := skipWs a i
   if h : j < a.usize then
@@ -405,11 +426,22 @@ theorem intFromText_law : TextLaw (fun n => n.int?) intFromText := by
     if b = 0x2D ∨ isDigit b then
       let e := numberEnd a j b
       if i < e then .ok (floatAt a j e) e else .fail
+    else if b = 0x22 then
+      let v := stringEnd a (j + 1) false
+      let e := (v / 2).toUSize
+      if i < e then
+        match namedFloat a j v with
+        | some x => .ok x e
+        | none => .fail
+      else .fail
     else .fail
   else .fail
 
 theorem floatFromText_law {read : {d : Doc} → d.Node → d.Decode Float}
-    (hread : ∀ {d : Doc} (n : d.Node), n.code = kNumber → read n = .ok (number d.bytes n.start.toUSize n.endOf.toUSize).toFloat) :
+    (hread : ∀ {d : Doc} (n : d.Node), n.code = kNumber → read n = .ok (number d.bytes n.start.toUSize n.endOf.toUSize).toFloat)
+    (hnamed : ∀ {d : Doc} (n : d.Node) (x : Float), n.code = kString →
+      (∀ s, n.isString s = textIs d.bytes n.start.toUSize n.second s) →
+      namedFloat d.bytes n.start.toUSize n.second = some x → read n = .ok x) :
     TextLaw read floatFromText := by
   refine ⟨fun {o a i e x} h hs t => ?_⟩
   simp only [floatFromText] at h
@@ -417,20 +449,43 @@ theorem floatFromText_law {read : {d : Doc} → d.Node → d.Decode Float}
   case isFalse => cases h
   next hj =>
   split at h
-  case isFalse => cases h
-  next hd =>
-  split at h
-  case isFalse => cases h
-  next hie =>
-  cases h
-  simp only [numberEnd] at hie ⊢
-  obtain ⟨hg, hgo, hk⟩ := number_step (t := t) hj hd rfl hie
-  refine ⟨_, hg, hgo, fun d hd' ho hh => ?_⟩
-  have k := hk d hh
-  show read (node d t.size) = _
-  rw [hread _ (by simp only [Doc.Node.code, node_slot, k.1])]
-  simp only [Doc.Node.start, Doc.Node.endOf, node_slot, k.2.1, k.2.2, toUSize_toNat, hd']
-  rfl
+  · next hd =>
+    split at h
+    case isFalse => cases h
+    next hie =>
+    cases h
+    simp only [numberEnd] at hie ⊢
+    obtain ⟨hg, hgo, hk⟩ := number_step (t := t) hj hd rfl hie
+    refine ⟨_, hg, hgo, fun d hd' ho hh => ?_⟩
+    have k := hk d hh
+    show read (node d t.size) = _
+    rw [hread _ (by simp only [Doc.Node.code, node_slot, k.1])]
+    simp only [Doc.Node.start, Doc.Node.endOf, node_slot, k.2.1, k.2.2, toUSize_toNat, hd']
+    rfl
+  · split at h
+    case isFalse => cases h
+    next hb =>
+    split at h
+    case isFalse => cases h
+    next hie =>
+    split at h
+    case h_2 => cases h
+    next y hy =>
+    cases h
+    have h0 := namedFloat_even hy
+    obtain ⟨he, hje, -⟩ := string_end hs hj hie
+    have k := decode_string (T := t.push (stringEntry (skipWs a i) ((stringEnd a (skipWs a i + 1) false / 2).toUSize)
+      (stringEnd a (skipWs a i + 1) false))) (p := t.size) (by rw [entryAt_push, ite_eq_left rfl]) he hje
+    refine ⟨_, grows_scalar hj (by rw [k.1, byteKind, ite_eq_left hb]) (by rw [k.1]; decide), fun st => go_string rfl hj hb rfl rfl hie,
+      fun d hd ho hh => ?_⟩
+    have k' := decode_string (T := d.packed) (p := t.size) (holds_scalar hh) he hje
+    have hst : (node d t.size).start.toUSize = skipWs a i := by
+      simp only [Doc.Node.start, node_slot, k'.2.1, toUSize_toNat]
+    have hsec : (node d t.size).second = stringEnd a (skipWs a i + 1) false := by
+      simp only [Doc.Node.second, node_slot, k'.2.2]
+    refine hnamed _ x (by simp only [Doc.Node.code, node_slot, k'.1]) (fun s => ?_) (by rw [hst, hsec, hd]; exact hy)
+    simp only [Doc.Node.isString, stringIs, textIs, hsec, hd, Doc.Node.start, node_slot, k'.2.1, toUSize_succ, h0,
+      ite_true, beq_self_eq_true, Bool.true_and, toUSize_toNat]
 
 /-! ## `null` or a value -/
 

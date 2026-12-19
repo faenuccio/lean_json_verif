@@ -157,7 +157,14 @@ end Doc.Node
     | .ok x => .ok x
     | .error e => match n.floatNamed? with | some x => .ok x | none => .error e
   fromText := ⟨Internal.floatFromText, by
-    exact Internal.floatFromText_law fun n hk => by simp only [Doc.Node.float?, Doc.Node.num?, hk, ite_true]⟩
+    exact Internal.floatFromText_law (fun n hk => by simp only [Doc.Node.float?, Doc.Node.num?, hk, ite_true])
+      fun n x hk his hx => by
+        have hn : n.floatNamed? = some x := by
+          unfold Doc.Node.floatNamed? Internal.namedFloat at *
+          simp only [hk, ite_true, his]
+          exact hx
+        simp only [Doc.Node.float?, Doc.Node.num?, hk, show ¬ Internal.kString = Internal.kNumber by decide, ite_false,
+          Doc.Node.wrongType, Doc.Node.fail, hn]⟩
 @[always_inline] instance : FromJson JsonNumber := ⟨fun n => n.num?, none⟩
 @[always_inline] instance : FromJson Json := ⟨fun n => n.toJson, none⟩
 
@@ -309,11 +316,26 @@ def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions :=
     | .ok x => .ok x
     | .error e => .error (.decode e.locate)
 
+/-- Internal, not part of the interface, and may change: the last byte before `n` that is not white space; 0 if there is none. -/
+def Internal.lastByte (a : @& ByteArray) : Nat → UInt8
+  | 0 => 0
+  | n + 1 => if h : n < a.size then (if Internal.isWs a[n] then Internal.lastByte a n else a[n]) else 0
+
+/-- Internal, not part of the interface, and may change: an array, object or string ends where the text ends, as far as its last byte
+shows. Where it does not, the reader from the text would read up to the end of the value and then be refused. -/
+def Internal.endsLike (a : @& ByteArray) : Bool :=
+  let j := Internal.skipWs a 0
+  if h : j < a.usize then
+    let f := a.uget j (Internal.lt_size h)
+    let l := Internal.lastByte a a.size
+    if f = 0x5B then l == 0x5D else if f = 0x7B then l == 0x7D else if f = 0x22 then l == 0x22 else true
+  else true
+
 /-- Internal, not part of the interface, and may change: `fromBytes?`, as it is compiled. Where the options allow it
-(`Internal.directFits`), the reader from the text of the instance runs first; where it does not read the whole text, the text is
-read by way of the index, which also gives every error. -/
+(`Internal.directFits`) and the end of the text fits (`Internal.endsLike`), the reader from the text of the instance runs first;
+where it does not read the whole text, the text is read by way of the index, which also gives every error. -/
 def Internal.fromBytesFast? (α : Type) [inst : FromJson α] (input : ByteArray) (o : ReadOptions := {}) : Except ReadError α :=
-  if Internal.directFits input o then
+  if Internal.directFits input o && Internal.endsLike input then
     match inst.fromText.text o input 0 with
     | .ok x e => if Internal.skipWs input e < input.usize then fromBytes? α input o else .ok x
     | .fail => fromBytes? α input o
@@ -329,7 +351,7 @@ def Internal.fromBytesFast? (α : Type) [inst : FromJson α] (input : ByteArray)
       split
       · rfl
       · next hend =>
-        obtain ⟨d, hp, hr⟩ := Internal.parseBytes_of_text inst.fromText.law hfit h hend
+        obtain ⟨d, hp, hr⟩ := Internal.parseBytes_of_text inst.fromText.law (Bool.and_eq_true_iff.1 hfit).1 h hend
         have hr' : FromJson.read d.root = .ok x := hr
         simp only [fromBytes?, hp, hr']
     · rfl
