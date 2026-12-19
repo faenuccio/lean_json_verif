@@ -48,17 +48,24 @@ declare_syntax_cat jsonTree
 /-- The name of a member within `json%`. -/
 declare_syntax_cat jsonName
 
+/-- `"a"` is the name `"a"`. -/
 syntax str : jsonName
 /-- `a` is the name `"a"`. -/
 syntax ident : jsonName
+/-- `(s)` is the name `s`, a term of type `String`. -/
 syntax "(" term ")" : jsonName
 
 /-- `null`, `true` or `false`; they do not become keywords. -/
 syntax ident : jsonTree
+/-- A string. -/
 syntax str : jsonTree
+/-- An integer, as `1` or `-2`. -/
 syntax "-"? num : jsonTree
+/-- A number with a fraction or an exponent, as `2.5` or `-1e3`: exactly the decimal fraction that is written. -/
 syntax "-"? scientific : jsonTree
+/-- An array. -/
 syntax "[" jsonTree,* "]" : jsonTree
+/-- An object; of repeated names the last counts. -/
 syntax "{" (jsonName ": " jsonTree),* "}" : jsonTree
 /-- A term of a type with `ToJson`. -/
 syntax "(" term (" : " term)? ")" : jsonTree

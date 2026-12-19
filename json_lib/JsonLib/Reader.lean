@@ -21,6 +21,8 @@ namespace JsonLib
 
 namespace Internal
 
+set_option linter.missingDocs false
+
 /-- The machine reads `piece` from its byte `j` on; before `piece` there are `n` bytes. -/
 def runPiece (piece : @& ByteArray) (n j : Nat) (s : State) : Except (Nat × Kind) State :=
   if h : j < piece.size then

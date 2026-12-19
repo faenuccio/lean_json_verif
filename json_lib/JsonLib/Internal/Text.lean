@@ -14,6 +14,9 @@ public import JsonLib.Internal.Scan
 
 @[expose] public section
 
+-- Not part of the interface, so the names need no docstring.
+set_option linter.missingDocs false
+
 namespace JsonLib.Internal
 
 /-- The byte at `i`, 0 after the end. -/

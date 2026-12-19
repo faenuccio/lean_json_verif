@@ -53,6 +53,8 @@ def Internal.Names.empty : Names := ⟨#[], by simp⟩
 
 namespace Internal
 
+set_option linter.missingDocs false
+
 /-- Bytes of UTF-8 in the order of the UTF-16 code units: U+E000 to U+FFFF, which begin with 0xEE or 0xEF, come after the
 characters with two code units, which begin with 0xF0 to 0xF4. -/
 @[inline] def rank (b : UInt8) : UInt8 := if b = 0xEE ∨ b = 0xEF then b + 0x10 else b
@@ -177,6 +179,8 @@ tree, which need not be the first in the order of the names. -/
 
 namespace Internal
 
+set_option linter.missingDocs false
+
 /-- Whether the names from `i` on ascend. -/
 def ascends (names : @& Array String) (i : Nat) : Bool :=
   if h : i + 1 < names.size then !notAfter names[i + 1] names[i] 0 && ascends names (i + 1) else true
@@ -235,6 +239,8 @@ def Internal.Json.writeCanonicalFast (j : @& Json) : Except DecodeError String :
 /-! ### It gives the same text -/
 
 namespace Internal
+
+set_option linter.missingDocs false
 
 /-- The canonical form of `v`, if it has one. -/
 def canonicalOf (v : Json) : Json := match (Internal.Json.canonical? v) with

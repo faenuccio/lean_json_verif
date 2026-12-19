@@ -25,6 +25,9 @@ public import JsonLib.Internal.Machine
 
 @[expose] public section
 
+-- Not part of the interface, so the names need no docstring.
+set_option linter.missingDocs false
+
 namespace JsonLib.Internal
 
 /-! ## Entries -/

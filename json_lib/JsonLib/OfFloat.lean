@@ -109,8 +109,11 @@ namespace JsonNumber
 /-- The first digits of a positive number: it is `(digits + r) · 10^exp` with `0 ≤ r < 1`, and `rest` says whether
 `r ≠ 0`. -/
 structure _root_.JsonLib.Internal.JsonNumber.Leading where
+  /-- The first digits. -/
   digits : Nat
+  /-- Whether more digits follow that are not all zero. -/
   rest : Bool
+  /-- The power of ten. -/
   exp : Int
 
 /-- `(q + r) · 10^x`, where `q` has 18 or 19 digits and `rest` says whether `r ≠ 0`, with 18 digits. -/
