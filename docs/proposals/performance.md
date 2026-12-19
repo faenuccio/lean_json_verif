@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1 and S9, and T5 was measured; their
+Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9 and V2, and T5 was measured; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -34,6 +34,8 @@ were written against commit d9cacd1, and their line numbers refer to it.
   the same text a tree is faster.
   The strings of `Doc.toJson` and of `Doc.parse` with `.reject` are checked once too (S9): trees by way of a document of twitter in 0.93
   to 0.95 of the time, of text that is not ASCII in 0.45 to 0.73.
+  `members?` makes no search tree for an object whose names are distinct (V2): a walk of a document through `members?` in 0.66 to 0.89
+  of the time on ordinary files; objects with a repeated name 1.13 to 1.17. A cache of names for `foldMembers` was tried and left out.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -1682,7 +1684,8 @@ is still 4 to 7 times slower than simdjson and 1.6 to 2 times slower than yyjson
   and deep texts, and less only where the tree is slow to build (the object of 200,000 names: 14 against 77 ms). With 100,000 members
   of one name the document takes 1.5 times as long, as it goes through all of them and the tree keeps one. The cause is measured: every name is decoded again,
   while the tree shares names through its cache. Without decoding names the walk of size_10MB takes 42 ms. A cache of names in
-  member iteration would close the gap; it is left for later (TODO.md).
+  member iteration would close the gap; tried and left out in [V2](#v2-walking-a-document-members-without-a-search-tree), which
+  makes the walk through `members?` faster instead.
 * *Each lookup* is slower than in a tree, and `at? i` passes over the `i` elements before; see above.
 * `str?` copies the string, twice (into a byte array, then into the `String`): a `String` owns its bytes, so it cannot point into the
   document without C.
@@ -1732,6 +1735,76 @@ so for ASCII names the check of UTF-8, which S2 made short, was little of it.
 before. Layout by layout (the same padding in both builds) they take 1.00 to 1.04 of the time: strings of 40 characters with an escape
 read by `toJson` 1.00 to 1.04, names with an escape in `.reject` documents 1.01 to 1.04 and trees 1.00 to 1.04. Over all layouts it is
 placement. Nothing else measured is slower in most layouts.
+
+### V2. Walking a document: `members?` without a search tree
+
+V1 found a walk through all values of a document 1.15 to 1.35 times as slow as through a tree. Measured again on top of S9 (the driver
+of the suite with the walk of `read-use`, and a program of its own for the parts), parse and walk against `Json.parseBytes` and the same
+walk of the tree, lower quartile of 15 runs:
+
+| | tree | document, `foldMembers` | names not read | `allMembers?` | `members?` | `members?`, this change |
+|---|--:|--:|--:|--:|--:|--:|
+| twitter | 1.09 ms | 1.34 | 0.91 | 1.50 | 2.38 | 1.58 |
+| citm_catalog | 1.62 ms | 1.54 | 0.97 | 1.81 | 2.27 | 1.92 |
+| canada | 5.61 ms | 1.06 | 1.06 | 1.06 | 1.06 | 1.10 |
+| records | 7.76 ms | 1.55 | 1.06 | 1.73 | 2.24 | 1.80 |
+| size_10MB | 41.6 ms | 1.45 | 1.00 | 1.63 | 2.11 | 1.65 |
+
+(the document columns relative to the tree; "names not read" is `foldMembers` with only the length of each name taken; the last
+column is from another run of the same program, whose tree took within 2 % of the first). Where the time goes:
+
+* *`foldMembers`*: reading the names. With them not read (only their length taken), the walk takes the time of the tree. Each name is
+  a new `String`, made with two copies and two objects (`ByteArray.extract`, then `String.fromUTF8`): 32 to 36 ns for each. The tree shares
+  names through its tables (E3), so it makes few. S8 already reads names without a second check of UTF-8 wherever `str?` is compiled
+  after `JsonLib.Internal.Checked`, which a program that imports `JsonLib` is, so S9 changes nothing here: the walk with
+  `foldMembers` (the task `read-use` of the suite) takes 0.96 to 1.03 of the time of ba8c4fd after S9 and this change, on twitter,
+  citm_catalog, records and size_100KB, all placement.
+* *`members?`*: besides the names, a search tree of the names (`Std.TreeMap String Nat`) for every object, though nearly all objects
+  have distinct names. This step removes it.
+
+Now `members?` is compiled (marked `csimp`) as `Internal.membersFast?`: it reads the names and members of the object in one pass
+(`collectMember`), and if the names are surely distinct (`surelyDistinct`: all pairs for up to 16 names, else the table of hash
+values of N3), the members are the result as they stand. Otherwise the search tree is made from the names already read
+(`Distinct.putName`, `Distinct.put` without reading the name), so no name is read twice. The proof (`members?_fast`; with the new
+functions 180 lines in `Members.lean`): `foldMembersFrom` is a fold over a list of entries (`memberSlots`); the names collected give the same search
+tree as `members?` (`collect_put`); and with distinct names no search finds an earlier name (`putName_distinct`). No definition and
+no proof elsewhere changes.
+
+Time of the walk with `members?` (parse, then every value, names from `members?`), S9 against this change, with `bench.py
+placement` (7 layouts of each build: 0, 16, 32 and 48 bytes in front of the library, 1040, 2096 and 3632 bytes in front of
+`Members`); the driver is that of `bench/drivers/lean/new` with `members?` in place of `foldMembers` in the walk:
+
+| | time | verdict |
+|---|--:|---|
+| twitter, github_events | 0.66 to 0.68, 0.73 to 0.74 | faster in every layout |
+| citm_catalog, records, size_100KB | 0.83 to 0.89, 0.78 to 0.81, 0.78 to 0.81 | faster in every layout |
+| small_containers | 0.95 to 1.00 | faster in every layout |
+| canada (few objects), texts_short (arrays of strings) | 0.97 to 1.03 | placement |
+| objects of 2, 17, 40 names | 0.86 to 0.91, 0.59 to 0.62, 0.49 to 0.52 | faster in every layout |
+| one object of 100,000 names | 0.22 to 0.23 | faster in every layout |
+| objects of 8 names with an `é`; with an escape; 4 names of 100 bytes | 0.71 to 0.79, 0.74 to 0.80, 0.82 to 0.86 | faster in every layout |
+| 1,000 levels of objects of 2 names | 0.89 to 0.92 | faster in every layout |
+| 20 small objects (0.9 KB); one record (85 bytes) | 0.83 to 0.90, 0.85 to 0.88 | faster in every layout |
+| objects of 1 name | 0.98 to 1.06 | placement |
+| objects of 8 and of 41 names, the last repeating the first | 1.13 to 1.17 | **slower in every layout** |
+
+**Worse:** objects with a repeated name take 1.13 to 1.17 times as long: the names are read and collected, the check of distinct names
+fails, and the search tree is made as before, from the names already read. Earlier versions, measured with a program of their own on
+objects of 8 and of 41 names: with `Names.distinctKeys` as the check (which on a repetition runs its own search trees) and `members?`
+again from the start, 1.45 and 2.26; with the table alone and `members?` again, 1.45 and 1.33. The same trade as in N3, where such
+objects take 1.11 times as long. Objects of one name gain nothing (placement), as the pass
+that collects costs what the search tree of one name cost.
+
+**Tried and left out: a cache of names in the document.** For `foldMembers` the names would have to be shared as in a tree. `str?` is a
+function of the node alone, and a walk calls `foldMembers` once for each object, so the cache would have to live in the `Doc`: a new
+field, such as a table of 256 names made lazily (a `Thunk`) from the first names of the text, consulted by `str?` with the length and the
+first and last byte, as `Cache.slot` does for trees. A quick version without proof, with the table passed by hand, gave for the walk
+with `foldMembers`: records and size_10MB 0.77 to 0.81 of the time, twitter 0.88 to 0.91, citm_catalog 1.00 (its names are mostly
+numbers, each once), but one object of 100,000 names `k000000` to `k099999` 1.19 to 1.21, as they fall on 10 slots of the table and
+every miss compares 7 bytes, and small texts pay for making the table. It would change the structure `Doc` (its constructor is part of the interface), make `str?` of every string
+pay a test, and lose on objects with many similar names. Not done. Decoding names straight from the index for ASCII names, as S2
+did for the check, has nothing left to gain since S8: what remains is making the `String`, and a `String` cannot share the bytes of the
+document without C.
 
 ## The ideas
 
