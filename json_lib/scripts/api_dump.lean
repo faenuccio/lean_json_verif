@@ -1,30 +1,68 @@
 /-
-The names that the library declares, one sorted line each: module, kind, name, and whether it has a docstring.
+The public interface of the library, one line for each name, sorted by name: its kind, the name, and its type (for a theorem, its
+statement). The committed result is `json_lib/api/JsonLib.api`, and CI fails if the library no longer gives it, so that a
+public name does not change unnoticed. To update it after a change of the interface:
 
-    cd json_lib && lake build && lake env lean --run scripts/api_dump.lean JsonLib JsonLib.Interop
+    cd json_lib && lake build && lake env lean --run scripts/api_dump.lean > api/JsonLib.api
 
-Left out: private names, the names that Lean marks as internal details, recursors, and `noConfusion`. A prototype for a check in
-CI that the public names do not change unnoticed (`docs/proposals/api-stage.md`, section 5.2); it is not run there yet.
+Left out: `JsonLib.Internal` and `JsonLib.Deriving`, which are not part of the interface; private names; and what Lean
+generates (recursors, `noConfusion`, `sizeOf_spec`, `injEq`, the equation lemmas, the functions of derived instances, the parsers
+of rules of syntax).
+With `--all`, also `JsonLib.Internal`, `JsonLib.Deriving` and the generated names, one line each with the module, the kind,
+the name, and `doc` or `no-doc`: whether the name has a docstring.
 -/
 import Lean
 open Lean
 
+/-- What Lean generates for a declaration, recognised by the last component of its name. -/
+def generatedSuffixes : List String :=
+  ["sizeOf_spec", "injEq", "inj", "noConfusionType", "ctorIdx", "ctorElimType", "ctorElim", "ofNat_ctorIdx", "eq_def",
+   "congr_simp"]
+
+/-- Whether a name is one that Lean generates: by its last component, or because it lies inside an instance (the `repr`
+and `decEq` of a derived instance) or is an auxiliary (`match_`, `proof_`, `eq_1`, `congr_eq_1`, `hcongr_1`, and `name__1` for the parser of a rule of syntax). -/
+def generated (n : Name) : Bool :=
+  let parts := n.components.map toString
+  let last := parts.getLast?.getD ""
+  generatedSuffixes.contains last || last.startsWith "match_" || last.startsWith "proof_" ||
+    last.startsWith "eq_" || last.startsWith "congr_eq_" || last.startsWith "hcongr_" ||
+    (last.splitOn "__").length > 1 ||
+    (parts.dropLast.any fun p => p.startsWith "inst")
+
+/-- A type, printed on one line. -/
+def oneLine (s : String) : String :=
+  let (out, _) := s.foldl (init := ("", false)) fun (acc, gap) c =>
+    if c.isWhitespace then (acc, true) else ((if gap && !acc.isEmpty then acc.push ' ' else acc).push c, false)
+  out
+
 /-- `importModules` with the environment extensions needs initializers, which only `unsafe` code may run. -/
 unsafe def main (args : List String) : IO Unit := do
+  let all := args.contains "--all"
+  let mods := match args.filter (· != "--all") with
+    | [] => ["JsonLib", "JsonLib.Interop"]
+    | ms => ms
   initSearchPath (← findSysroot)
   enableInitializersExecution
-  let env ← importModules (args.toArray.map fun m => { module := m.toName }) {} (loadExts := true)
+  let env ← importModules (mods.toArray.map fun m => { module := m.toName }) {} (loadExts := true)
   let instances := (Meta.instanceExtension.getState env).instanceNames
-  let mut out : Array String := #[]
+  let opts : Options := ({} : Options).set `format.width (100000 : Nat)
+  let ctx : Core.Context := { fileName := "<api_dump>", fileMap := default, maxHeartbeats := 0, options := opts }
+  let mut out : Array (String × String) := #[]
   for (n, c) in env.constants.toList do
     let some idx := env.getModuleIdxFor? n | continue
     let m := env.header.moduleNames[idx.toNat]!
     unless (`JsonLib).isPrefixOf m do continue
     if isPrivateName n || n.isInternalDetail || isAuxRecursor env n || isNoConfusion env n || n.hasMacroScopes then continue
     if c matches .recInfo _ then continue
+    let hidden := (`JsonLib.Internal).isPrefixOf n || (`JsonLib.Deriving).isPrefixOf n
+    if !all && (hidden || generated n) then continue
     let kind := if instances.contains n then "instance" else match c with
       | .defnInfo _ => "def" | .thmInfo _ => "theorem" | .axiomInfo _ => "axiom" | .opaqueInfo _ => "opaque"
       | .quotInfo _ => "quot" | .inductInfo _ => "inductive" | .ctorInfo _ => "ctor" | .recInfo _ => "recursor"
-    let doc := if (← findDocString? env n).isSome then "doc" else "no-doc"
-    out := out.push s!"{m} {kind} {n} {doc}"
-  for l in out.qsort (· < ·) do IO.println l
+    if all then
+      let doc := if (← findDocString? env n).isSome then "doc" else "no-doc"
+      out := out.push (s!"{m} {n}", s!"{m} {kind} {n} {doc}")
+    else
+      let (fmt, _) ← (Meta.MetaM.run' (Meta.ppExpr c.type)).toIO ctx { env }
+      out := out.push (n.toString, s!"{kind} {n} : {oneLine (fmt.pretty 100000)}")
+  for (_, l) in out.qsort (·.1 < ·.1) do IO.println l

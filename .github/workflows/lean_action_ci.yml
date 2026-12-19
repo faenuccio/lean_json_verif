@@ -55,6 +55,15 @@ jobs:
       - name: Numbers must be read and written without the library for large integers
         working-directory: json_lib
         run: lake exe arithmetic
+      # Each public name with its type, or statement; leaves out `Internal`, `Deriving` and what Lean generates.
+      - name: The public interface must be the one in json_lib/api/JsonLib.api
+        working-directory: json_lib
+        run: |
+          lake env lean --run scripts/api_dump.lean > api/JsonLib.api
+          if ! git diff --exit-code api/JsonLib.api; then
+            echo "::error::The public interface changed. If that is intended, run in json_lib/: lake build && lake env lean --run scripts/api_dump.lean > api/JsonLib.api, and commit api/JsonLib.api."
+            exit 1
+          fi
       # The audit above sees what the root module imports, which this module is not. (leanchecker sees it.)
       - name: The axioms of the conversions to Lean.Json
         uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
