@@ -225,7 +225,8 @@ def toIntUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError In
 /-- The number as an integer, whatever its size; the only error is that it is none.
 
 **Untrusted input**: `1e1000000000` has 12 characters and becomes an integer of about 400 MB; larger exponents
-exhaust the memory. The theorems do not cover this. Set a limit with `toIntUpTo?` there. -/
+exhaust the memory or stop the program
+(an exponent beyond 2^64 makes `Nat.pow` panic, which cannot be caught). The theorems do not cover this. Set a limit with `toIntUpTo?` there. -/
 def toInt? (n : JsonNumber) : Except ConvertError Int := n.toIntUpTo? none
 
 /-- The number as a natural number, if it is one and needs at most `maxZeros` zeros after its coefficient; `none`
@@ -239,7 +240,8 @@ def toNatUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Na
 negative.
 
 **Untrusted input**: `1e1000000000` has 12 characters and becomes an integer of about 400 MB; larger exponents
-exhaust the memory. The theorems do not cover this. Set a limit with `toNatUpTo?` there. -/
+exhaust the memory or stop the program
+(an exponent beyond 2^64 makes `Nat.pow` panic, which cannot be caught). The theorems do not cover this. Set a limit with `toNatUpTo?` there. -/
 def toNat? (n : JsonNumber) : Except ConvertError Nat := n.toNatUpTo? none
 
 /-- The number as a fraction, if its exponent is at most `maxZeros` in absolute value; `none` is no limit. -/
@@ -249,7 +251,8 @@ def toRatUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Ra
 /-- The number as a fraction, whatever its size.
 
 **Untrusted input**: `1e1000000000` and `1e-1000000000` become fractions of about 400 MB; larger exponents exhaust the
-memory. The theorems do not cover this. Set a limit with `toRatUpTo?` there. -/
+memory or stop the program
+(an exponent beyond 2^64 makes `Nat.pow` panic, which cannot be caught). The theorems do not cover this. Set a limit with `toRatUpTo?` there. -/
 def toRat (n : JsonNumber) : Rat := (Internal.JsonNumber.signed n) * (10 : Rat) ^ n.exp
 
 /-- The number as an integer in the range `-2^bits ≤ i < 2^bits`. A number other than 0 with an exponent
