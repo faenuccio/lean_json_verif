@@ -583,9 +583,10 @@ revision has it, so that both sides of a change of the interface can be built). 
   scanner and `Direct`. Padding in front of the whole library cannot make that shift. `--within JsonLib.Names JsonLib.Doc` names the
   modules instead (needed with one revision), and `--within` with no module, or `--within-shifts` with no size, leaves this kind out.
 
-The padding is bytes in a section of code that nothing calls; the source code does not change. Each layout is measured in 3 rounds whose
-order alternates. With two revisions the command gives, for each input and task, the times of every layout, the range of the ratios
-between them, and a verdict. The modules are the same on both sides, and padding goes only in front of those a build has; a module that
+The padding is bytes in a section of code that nothing calls; the source code does not change. The padded drivers are kept in the
+directory of the build, named after the driver they were linked from, so that the same revision built with another adapter
+(`--adapter`) is linked again. Each layout is measured in 3 rounds whose order alternates. With two revisions the command gives, for
+each input and task, the times of every layout, the range of the ratios between them, and a verdict. The modules are the same on both sides, and padding goes only in front of those a build has; a module that
 only one revision has is padded only in that build.
 
 **The rule.** A loss or a gain in a function that the change does not touch counts as placement, unless it survives both kinds of shift:
