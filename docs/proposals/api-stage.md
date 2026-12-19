@@ -307,6 +307,12 @@ pull request. The script is committed as [`json_lib/scripts/api_dump.lean`](../.
 2,520 names, those of `Internal` included, so that a name moving out of `Internal` is seen. Nothing runs it yet. To pin
 signatures too, each line can carry the type, printed with `Meta.ppExpr`.
 
+(Done, as step 7. The committed `json_lib/api/JsonLib.api` has one line for each public name, sorted by name: its kind, the
+name and its type, printed by `Meta.ppExpr` on one line. It leaves out `JsonLib.Internal`, `JsonLib.Deriving` and what Lean
+generates (`sizeOf_spec`, `injEq`, equation lemmas, the functions of derived instances, the parsers of syntax rules): 560
+lines, 55 KB. The job `base` of CI runs the script after the build and fails with the diff if the result differs. With
+`--all` the script gives the former list, with modules, `Internal` and docstrings.)
+
 ### 5.3 Documentation pages: doc-gen4
 
 doc-gen4 has the tag `v4.37.0` (commit 550c927), whose `lean-toolchain` is `leanprover/lean4:v4.37.0`. Tried in a separate
@@ -370,7 +376,7 @@ whether `ChallengeLib.lean` changes.
 | 4 | (done) **Accessors on trees**: `Json.str?`, `bool?`, `nat?`, `int?`, `elems?`, `kind`; `Json.mergePatch` (RFC 7396); `toJsonString` with `WriteOptions`. | 1 d | one-line theorems; `mergePatch` a theorem on the members it gives | five new guarantees, `tree_accessors` to `typed_write_options` |
 | 5 | (partly done, option B, §4.1) **Hide what is internal**: move the names marked "hide" in section 4 into `JsonLib.Internal` (public, as derived code needs them); `Expected` out of it; the constructors of `Reader` private. | 2–3 d, mostly renames across 33,000 lines of proofs | renames | ⚠ the names marked † appear in statements; the meaning does not change |
 | 6 | **A docstring on every public name, checked**: `linter.missingDocs = true` for the library, off at the head of `Internal` modules; docstrings for what remains, the `json%` syntax first; the docstring of the root module `JsonLib` as the landing page, with the three ways in and the guarantees. After step 5, so that no docstring is written for a name that moves. | 1 d | none | none |
-| 7 | **The API dump in CI**: `json_lib/scripts/api_dump.lean`, the committed `json_lib/api/JsonLib.api`, one CI step that compares. After step 5, else the first dump is soon stale. | 0.5 d | none | none |
+| 7 | (done) **The API dump in CI**: `json_lib/scripts/api_dump.lean`, the committed `json_lib/api/JsonLib.api`, one CI step that compares. After step 5, else the first dump is soon stale. | 0.5 d | none | none |
 | 8 | **Documentation pages**: a `docs/api/` package with doc-gen4 `v4.37.0`, built by a CI job; published, if wanted, on GitHub Pages. **Done, before steps 5 to 7** (§5.4): `docs/site/`, with the guarantees rendered by Verso. | 0.5 d | none | none |
 | 9 | (done) **The examples in CI**, and the toolchain check extended to `examples/lean-toolchain`. | 1 h | none | none |
 | 10 | **A preset for untrusted input**, `ReadOptions.untrusted`, used by the examples. | 1 h, once the values are decided | none | none |

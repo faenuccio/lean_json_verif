@@ -463,6 +463,15 @@ change.
 All names are in the namespace `JsonLib`. Everything in `JsonLib.Internal` and `JsonLib.Deriving`, and what the last paragraph
 lists, can change without notice. Lean does not hide it, since the proofs need it.
 
+The public names, each with its type (for a theorem, its statement), are listed in [`api/JsonLib.api`](api/JsonLib.api), and
+CI fails if the library no longer gives that list. After a change of the interface, update it with
+
+```
+cd json_lib && lake build && lake env lean --run scripts/api_dump.lean > api/JsonLib.api
+```
+
+and the change shows in the diff of the pull request.
+
 | | |
 |---|---|
 | Typed data | `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `fromJson?`, `toJsonString`; `deriving FromJson, ToJson`, `@[json_names]`, `@[json_strict]` |
