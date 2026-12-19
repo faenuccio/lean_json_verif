@@ -226,11 +226,30 @@ theorem appendRange_eq (a : ByteArray) (i j : USize) (acc : ByteArray) :
     have := USize.le_iff_toNat_le.1 (USize.not_lt.1 h)
     rw [Array.extract_eq_empty_of_le (by omega), Array.append_empty]
 
-/-- `decodeFrom`, as it is compiled. The first `budget` bytes after the start or after an escape are pushed one by one, as in
-`decodeFrom`, which is quick for the short pieces of a string that is full of escapes; after that the piece up to the next `\` is copied
-as a whole, which is quick for a long one. -/
-def decodeWith (a : @& ByteArray) (replace : Bool) (i e : USize) (acc : ByteArray) (budget : USize) : Option String :=
-  if budget = 0 then
+/-- Where the bytes that are pushed one by one end after an escape that ends at `k`: `8` bytes further, or at `e`. -/
+@[inline] def limAfter (k e : USize) : USize := if k + 8 < e then k + 8 else e
+
+theorem limAfter_le (k e : USize) : limAfter k e ≤ e := by
+  unfold limAfter
+  split
+  · rename_i h; exact USize.le_of_lt h
+  · exact USize.le_refl _
+
+/-- Like `decodeFrom`. The bytes before the position `lim` (never beyond `e`) are pushed one by one, as in `decodeFrom`, which is quick
+for the short pieces of a string that is full of escapes. From there on the piece up to the next `\` is copied as a whole, which is
+quick for a long one; the bytes after an escape are pushed one by one again. -/
+def decodeWith (a : @& ByteArray) (replace : Bool) (i e : USize) (acc : ByteArray) (lim : USize) : Option String :=
+  if h : i < a.usize ∧ i < lim then
+    let b := byteAt a i
+    if b = 0x5C then
+      let (x, k) := escapeAt a i
+      if _ : i < k then
+        match x with
+        | .char c => decodeWith a replace k e (pushChar acc c) (limAfter k e)
+        | .lone _ => if replace then decodeWith a replace k e (pushChar acc '\uFFFD') (limAfter k e) else none
+      else none
+    else decodeWith a replace (i + 1) e (acc.push b) lim
+  else
     let j := escapeStart a i e
     let acc := appendRange a i (clampTo a j) acc
     if h : j < e then
@@ -238,27 +257,15 @@ def decodeWith (a : @& ByteArray) (replace : Bool) (i e : USize) (acc : ByteArra
       let (x, k) := escapeAt a j
       if _ : j < k then
         match x with
-        | .char c => decodeWith a replace k e (pushChar acc c) 8
-        | .lone _ => if replace then decodeWith a replace k e (pushChar acc '\uFFFD') 8 else none
+        | .char c => decodeWith a replace k e (pushChar acc c) (limAfter k e)
+        | .lone _ => if replace then decodeWith a replace k e (pushChar acc '\uFFFD') (limAfter k e) else none
       else none
-    else some (ofBytes acc)
-  else
-    if _ : i < a.usize ∧ i < e then
-      let b := byteAt a i
-      if b = 0x5C then
-        let (x, k) := escapeAt a i
-        if _ : i < k then
-          match x with
-          | .char c => decodeWith a replace k e (pushChar acc c) 8
-          | .lone _ => if replace then decodeWith a replace k e (pushChar acc '\uFFFD') 8 else none
-        else none
-      else decodeWith a replace (i + 1) e (acc.push b) (budget - 1)
     else some (ofBytes acc)
 termination_by a.size - i.toNat
 decreasing_by
   all_goals
     first
-      | (have h : i < a.usize ∧ i < e := by assumption
+      | (have h : i < a.usize ∧ i < lim := by assumption
          first
            | exact Nat.sub_lt_sub_left (lt_size h.1) (USize.lt_iff_toNat_lt.1 (by assumption : i < k))
            | (have := lt_size h.1; have := toNat_succ h.1; omega))
@@ -273,7 +280,7 @@ decreasing_by
 
 /-- `decodeFrom`, as it is compiled. -/
 def decodeFast (a : @& ByteArray) (replace : Bool) (i e : USize) (acc : ByteArray) : Option String :=
-  decodeWith a replace i e acc 8
+  decodeWith a replace i e acc (limAfter i e)
 
 /-- The bytes up to the next `\` are appended to `acc` as they are (as far as the array goes). -/
 theorem decodeFrom_skip (r : Bool) (e : USize) (a : ByteArray) :
@@ -311,17 +318,39 @@ theorem decodeFrom_skip (r : Bool) (e : USize) (a : ByteArray) :
     have := a.usize.toNat_lt_size
     omega
 
-/-- `decodeWith` is `decodeFrom`, for every `budget`. -/
+/-- `decodeWith` is `decodeFrom`, for every `lim` that is not beyond `e`. -/
 theorem decodeFrom_eq_with (r : Bool) (e : USize) (a : ByteArray) :
-    ∀ (n : Nat) (i : USize) (acc : ByteArray) (budget : USize), a.size - i.toNat = n →
-      decodeFrom a r i e acc = decodeWith a r i e acc budget := by
+    ∀ (n : Nat) (i : USize) (acc : ByteArray) (lim : USize), lim ≤ e → a.size - i.toNat = n →
+      decodeFrom a r i e acc = decodeWith a r i e acc lim := by
   intro n
   induction n using Nat.strongRecOn with
   | _ n ih =>
-    intro i acc budget hn
-    by_cases hb : budget = 0
-    · subst hb
-      rw [decodeFrom_skip, decodeWith, ite_eq_left rfl]
+    intro i acc lim hle hn
+    by_cases hs : i < a.usize ∧ i < lim
+    · have hie : i < e := by
+        have := USize.lt_iff_toNat_lt.1 hs.2
+        have := USize.le_iff_toNat_le.1 hle
+        exact USize.lt_iff_toNat_lt.2 (by omega)
+      rw [decodeFrom, decodeWith, dite_eq_left ⟨hs.1, hie⟩, dite_eq_left hs]
+      have hlt : ∀ k : USize, i < k → a.size - k.toNat < n := fun k hk => by
+        have := USize.lt_iff_toNat_lt.1 hk
+        have := lt_size hs.1
+        omega
+      by_cases h5 : byteAt a i = 0x5C
+      · simp only [h5, ite_true]
+        by_cases hk : i < (escapeAt a i).snd
+        · simp only [hk, dite_true]
+          rcases hx : (escapeAt a i).fst with c | u
+          · exact ih _ (hlt _ hk) _ _ _ (limAfter_le _ _) rfl
+          · cases r
+            · rfl
+            · exact ih _ (hlt _ hk) _ _ _ (limAfter_le _ _) rfl
+        · simp only [hk, dite_false]
+      · simp only [h5, ite_false]
+        have := lt_size hs.1
+        have := toNat_succ hs.1
+        exact ih _ (by omega) _ _ _ hle rfl
+    · rw [decodeFrom_skip, decodeWith, dite_eq_right hs]
       obtain ⟨j, hjd⟩ : ∃ j, j = escapeStart a i e := ⟨_, rfl⟩
       rw [← hjd]
       simp only [appendRange_eq, toNat_clampTo]
@@ -338,40 +367,18 @@ theorem decodeFrom_eq_with (r : Bool) (e : USize) (a : ByteArray) :
         by_cases hk : j < (escapeAt a j).snd
         · simp only [hk, dite_true]
           rcases hx : (escapeAt a j).fst with c | u
-          · exact ih _ (hlt _ hk) _ _ _ rfl
+          · exact ih _ (hlt _ hk) _ _ _ (limAfter_le _ _) rfl
           · cases r
             · rfl
-            · exact ih _ (hlt _ hk) _ _ _ rfl
+            · exact ih _ (hlt _ hk) _ _ _ (limAfter_le _ _) rfl
         · simp only [hk, dite_false]
       · rw [decodeFrom, dite_eq_right (fun h' => hj h'.2)]
         simp only [hj, dite_false]
-    · rw [decodeFrom, decodeWith, ite_eq_right hb]
-      by_cases hi : i < a.usize ∧ i < e
-      · have hlt : ∀ k : USize, i < k → a.size - k.toNat < n := fun k hk => by
-          have := USize.lt_iff_toNat_lt.1 hk
-          have := lt_size hi.1
-          omega
-        simp only [hi]
-        by_cases h5 : byteAt a i = 0x5C
-        · simp only [h5, ite_true]
-          by_cases hk : i < (escapeAt a i).snd
-          · simp only [hk, dite_true]
-            rcases hx : (escapeAt a i).fst with c | u
-            · exact ih _ (hlt _ hk) _ _ _ rfl
-            · cases r
-              · rfl
-              · exact ih _ (hlt _ hk) _ _ _ rfl
-          · simp only [hk, dite_false]
-        · simp only [h5, ite_false]
-          have := lt_size hi.1
-          have := toNat_succ hi.1
-          exact ih _ (by omega) _ _ _ rfl
-      · simp only [hi, dite_false]
 
 /-- The compiled code takes `decodeFast`; `decodeFrom` is the definition that the proofs are about. -/
 @[csimp] theorem decodeFrom_fast : @decodeFrom = @decodeFast := by
   funext a r i e acc
-  exact decodeFrom_eq_with r e a _ i acc 8 rfl
+  exact decodeFrom_eq_with r e a _ i acc _ (limAfter_le _ _) rfl
 
 /-- A string with escapes. -/
 def decode (a : @& ByteArray) (replace : Bool) (i e : USize) : Option String :=

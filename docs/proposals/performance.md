@@ -2229,43 +2229,65 @@ numbers: the entry is `⌊p · 2^(124+h) / S⌋`, and the bounds of F2's `multip
 
 `decodeFrom` (`Internal/Text.lean`) pushed the bytes of a string with escapes one by one, each a call into the runtime, and `ofBytes`
 then checked and copied the result. The compiled code takes `decodeFast` in its place, by a theorem marked `csimp`
-(`decodeFrom_fast`), so no guarantee changes. `decodeFast` is `decodeWith` with a budget of 8: after the start and after each escape the
-first 8 bytes are pushed one by one, as before; if no escape comes within them, `escapeStart` finds the next `\`, the piece before it is
-copied with `ByteArray.copySlice` (`appendRange`), and the escape is decoded. The budget is there because a trial of the first version, in
-which every piece was copied whole, lost on texts that are full of escapes: `strings_escapes` took 1.03 to 1.08 times as long, since each
-piece of a few bytes then cost a search and a call. A budget in a `USize` was cheaper than one in a `Nat` (1.04 to 1.09 against 1.01 to
-1.05). The earlier trial without proof (pieces below 12 bytes with a loop, otherwise `copySlice`) had the same results on the test files, the
-JSON Test Suite and 60,000 random texts; the in-place version was left (it needs a proof about a buffer that is overwritten while it is read).
+(`decodeFrom_fast`), so no guarantee changes. `decodeFast` is `decodeWith` with a limit position `lim`, set after the start and after each
+escape to `min (k + 8) e`, where `k` is the end of the escape (`limAfter`). Bytes before `lim` are pushed one by one, as before, with one test
+(`i < lim`) in place of `i < e`. From `lim` on, `escapeStart` finds the next `\`, the piece before it is copied with `ByteArray.copySlice`
+(`appendRange`), and the escape is decoded. The limit is there because a first version, in which every piece was copied whole, lost on texts
+full of escapes (`strings_escapes` 1.03 to 1.08 times as long, since each piece of a few bytes cost a search and a call); a counter of
+bytes in place of a position was slower again, and a `Nat` slower than a `USize`. The earlier trial without proof (pieces below 12 bytes with
+a loop, otherwise `copySlice`) had the same results on the test files, the JSON Test Suite and 60,000 random texts; the in-place version was
+left (it needs a proof about a buffer that is overwritten while it is read).
 
-Proof: about 170 lines, beside about 45 of code, in `Internal/Text.lean`, in the library and not in `json_lib_verif`, since `csimp` needs it there. `decodeFrom_skip`:
-`decodeFrom` at `i` is `decodeFrom` at `escapeStart a i e` with the bytes between appended, by induction along `escapeStart`; `appendRange_eq`:
-`copySlice` at the end of `acc` appends `a.extract i j`; `decodeFrom_eq_with`: equal for every budget, by strong induction on `a.size - i`.
-The copy goes only as far as the array (`clampTo`), so that it agrees with `decodeFrom` also where `e` lies beyond it, which cannot occur in
-an indexed text. The statements of `ChallengeLib.lean` and `JsonLib.api` are unchanged.
+Proof: about 170 lines, beside about 45 of code, in `Internal/Text.lean`, in the library and not in `json_lib_verif`, since `csimp` needs it there.
+`decodeFrom_skip`: `decodeFrom` at `i` is `decodeFrom` at `escapeStart a i e` with the bytes between appended, by induction along
+`escapeStart`; `appendRange_eq`: `copySlice` at the end of `acc` appends `a.extract i j`; `decodeFrom_eq_with`: equal for every `lim` not beyond
+`e`, by strong induction on `a.size - i` (`limAfter_le`). The copy goes only as far as the array (`clampTo`), so that it agrees with
+`decodeFrom` also where `e` lies beyond it, which cannot occur in an indexed text. The statements of `ChallengeLib.lean` and `JsonLib.api`
+are unchanged.
 
-Time to read a tree, as a part of that of master (80d5638), over the 7 code layouts of `bench.py placement` (the range over all layouts;
-"slower" means in every layout):
+**The width of the limit.** 8, 12 and 16 bytes were measured on the spacings below (c13033a against each, 7 layouts, reading a tree). With
+a wider limit the loss just past the limit goes (an `escapeStart` call and a small `copySlice`, which cost 4 to 8 % at spacings 8 to 12 with
+the first version), but the gain of long strings with escapes shrinks too: gsoc-2018 0.735 to 0.775 (8), 0.749 to 0.789 (12), 0.757 to 0.785
+(16); at spacing 20 they give 0.908 to 0.954 (8), 0.957 to 1.001 (12) and 1.010 to 1.038, slower (16). 8 has no loss at any
+spacing from 5 on, and keeps most. Another form, with the escape decoded in one place only (half the code), was proved too and measured:
+spacings 9 to 200 were as good or better, but `twitterescaped` and short strings with one escape were slower by up to 6 % in every layout, so it was left.
+
+Time to read a tree as a part of that of c13033a, with 8 (the range over all layouts; "slower" means in every layout). The files for spacings
+are arrays of 500 strings of 4,000 bytes made for this measurement, with an escape (one of `\n \t \" \\ \/ \r \b`, `\u00e9`, `\u0041` or a
+surrogate pair) after every N-1 plain bytes:
 
 | | new / base | |
 |---|--:|---|
-| gsoc-2018 | 0.729 to 0.792 | faster |
-| strings of 4,000 bytes with an escape every 1,000 bytes | 0.548 to 0.588 | faster |
-| the same, every 100 bytes | 0.729 to 0.771 | faster |
-| the same, every 20 bytes | 0.853 to 0.963 | faster |
-| 20,000 records with `\u00e9` and `\n` in two strings | 0.837 to 0.905 | faster |
-| the same, every 5 bytes | 0.960 to 1.021 | placement |
-| twitter | 0.943 to 1.008 | placement |
-| twitterescaped | 0.992 to 1.023 | placement |
-| citm_catalog, strings_plain | 0.963 to 1.058, 0.989 to 1.011 | placement |
-| very short strings (0 to 4, 5 to 12, 13 to 40 bytes) with one escape | 0.989 to 1.026, 0.963 to 1.024, 0.992 to 1.024 | placement |
-| **strings_escapes** (one character in four is an escape) | 1.006 to 1.046 | **slower**, 1 to 5 % |
-| **the same as the 4,000-byte strings, an escape every 2 bytes** | 1.004 to 1.040 | **slower**, 0 to 4 % |
-| **strings_unicode_escapes** | 1.001 to 1.025 | **slower**, 0 to 3 % |
+| gsoc-2018 | 0.735 to 0.775 | faster |
+| every 1000 bytes | 0.550 to 0.599 | faster |
+| every 200 bytes | 0.680 to 0.710 | faster |
+| every 100 bytes | 0.737 to 0.778 | faster |
+| every 50 bytes | 0.778 to 0.881 | faster |
+| every 32 bytes | 0.834 to 0.891 | faster |
+| every 24 bytes | 0.870 to 0.927 | faster |
+| every 20 bytes | 0.908 to 0.954 | faster |
+| every 16 bytes | 0.930 to 0.970 | faster |
+| every 12 bytes | 0.968 to 1.023 | placement |
+| every 9 bytes | 0.934 to 1.004 | placement |
+| every 8 bytes | 0.873 to 0.931 | faster |
+| every 5 bytes | 0.990 to 1.027 | placement |
+| 20,000 records with `\u00e9` and `\n` in two strings | 0.825 to 0.897 | faster |
+| twitter | 0.947 to 1.013 | placement |
+| twitterescaped | 0.978 to 1.038 | placement |
+| citm_catalog, strings_plain | 0.956 to 1.049, 0.995 to 1.011 | placement |
+| very short strings with one escape, 5 to 12 bytes | 0.981 to 1.038 | placement |
+| **every 3 bytes** | 1.008 to 1.036 | **slower**, 1 to 4 % |
+| **every 2 bytes** | 1.019 to 1.051 | **slower**, 2 to 5 % |
+| **strings_escapes** (one character in four is an escape) | 1.029 to 1.062 | **slower**, 3 to 6 % |
+| **strings_unicode_escapes** | 1.019 to 1.045 | **slower**, 2 to 5 % |
+| **very short strings with one escape**, 0 to 4 and 13 to 40 bytes | 1.019 to 1.053, 1.017 to 1.060 | **slower**, 2 to 6 % |
 
-What gets slower is text in which an escape follows every few bytes (the files of 4,000-byte strings and of records were made for this measurement): the loop carries the budget and tests it at each byte. Texts with
-long strings and few escapes gain up to 1.8 times. The decoded strings are identical to those of master on the test corpora, the files
-of the JSON Test Suite, the data files of the benchmarks, and 80,000 random texts (strings, arrays and objects) with all kinds of
-escapes, surrogate pairs, lone surrogates and a high surrogate followed by something else, under `.replace`, `.reject` and on access (`str?`, `units?`).
+What gets slower is text in which an escape follows every few bytes, and strings of one escape and a few bytes: there the extra test of the
+limit and the larger function cost a little. A run of the first version against 80d5638 on the same inputs gave 1.006 to 1.046 for
+`strings_escapes`, so the figures of this run lie 2 to 3 % higher: the base moves between runs. Texts with long strings and few escapes gain up to
+1.8 times. The decoded strings are identical to those of master on the test corpora, the files of the JSON Test Suite, the data files of the
+benchmarks, and 80,000 random texts (strings, arrays and objects) with all kinds of escapes, surrogate pairs, lone surrogates and a high surrogate
+followed by something else, under `.replace`, `.reject` and on access (`str?`, `units?`).
 **Depends on:** nothing.
 
 ## The ideas
