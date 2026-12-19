@@ -55,7 +55,7 @@ instance : ToJson UInt64 where
   toJson n := .num (.ofNat n.toNat)
   append n out := Internal.pushUInt64 out n
 instance : ToJson Int64 where
-  toJson n := .num (.ofInt64 n)
+  toJson n := .num (Internal.JsonNumber.ofInt64 n)
   append n out := Internal.pushInt64 out n
 
 /-- The shortest number that is read as this float; -0.0 becomes 0. JSON has no numbers for the infinities and NaN ("not

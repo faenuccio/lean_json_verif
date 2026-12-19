@@ -55,13 +55,13 @@ def lineAtFast (n : Nat) : String :=
 end Internal
 
 /-- The whitespace of a layout. -/
-def Layout.space : Layout → Internal.Space
+def Internal.Layout.space : Layout → Internal.Space
   | .compact => ⟨fun _ => "", fun _ => "", fun _ => "", "", false⟩
   | .indent w =>
     let line (depth : Nat) : String := Internal.lineAt (depth * w)
     ⟨line, line, line, " ", false⟩
 
-theorem Internal.plain_space {l : Layout} (h : (l matches .compact) = true) : l.space.IsPlain := by
+theorem Internal.plain_space {l : Layout} (h : (l matches .compact) = true) : (Internal.Layout.space l).IsPlain := by
   cases l with
   | compact => exact ⟨fun _ => ⟨rfl, rfl, rfl⟩, rfl⟩
   | indent w => simp at h
@@ -77,22 +77,22 @@ namespace Json
 
 /-- The text of a tree. -/
 def write (j : Json) (o : WriteOptions := {}) : String :=
-  Id.run (Internal.writeValue pure o.layout.space o.asciiOnly j "")
+  Id.run (Internal.writeValue pure (Internal.Layout.space o.layout) o.asciiOnly j "")
 
 /-- Append the compact text of a tree. -/
 def appendTo (j : Json) (out : String) : String :=
-  Id.run (Internal.writeValue pure Layout.compact.space false j out)
+  Id.run (Internal.writeValue pure (Internal.Layout.space Layout.compact) false j out)
 
 /-! What the compiled program runs: `writeFast`, `appendToFast`, `writeToFast`. -/
 
-def writeFast (j : @& Json) (o : WriteOptions := {}) : String :=
-  Id.run (Internal.writeValueFast pure o.layout.space (o.layout matches .compact) o.asciiOnly j "")
-@[csimp] theorem write_fast : @write = @writeFast := by
+def _root_.JsonLib.Internal.Json.writeFast (j : @& Json) (o : WriteOptions := {}) : String :=
+  Id.run (Internal.writeValueFast pure (Internal.Layout.space o.layout) (o.layout matches .compact) o.asciiOnly j "")
+@[csimp] theorem write_fast : @write = @Internal.Json.writeFast := by
   funext j o; exact (congrArg Id.run (Internal.writeValueFast_eq (fun h => Internal.plain_space h) j "")).symm
 
-def appendToFast (j : @& Json) (out : String) : String :=
-  Id.run (Internal.writeValueFast pure Layout.compact.space true false j out)
-@[csimp] theorem appendTo_fast : @appendTo = @appendToFast := by
+def _root_.JsonLib.Internal.Json.appendToFast (j : @& Json) (out : String) : String :=
+  Id.run (Internal.writeValueFast pure (Internal.Layout.space Layout.compact) true false j out)
+@[csimp] theorem appendTo_fast : @appendTo = @Internal.Json.appendToFast := by
   funext j out; exact (congrArg Id.run (Internal.writeValueFast_eq (fun _ => Internal.plain_space rfl) j out)).symm
 
 /-- The text of a tree in UTF-8. -/
@@ -102,14 +102,14 @@ def writeBytes (j : Json) (o : WriteOptions := {}) : ByteArray := (j.write o).to
 def writeTo (h : IO.FS.Stream) (j : Json) (o : WriteOptions := {}) : IO Unit := do
   let flush (out : String) : IO String :=
     if 65536 < out.utf8ByteSize then do h.putStr out; return "" else return out
-  h.putStr (← Internal.writeValue flush o.layout.space o.asciiOnly j "")
+  h.putStr (← Internal.writeValue flush (Internal.Layout.space o.layout) o.asciiOnly j "")
 
-def writeToFast (h : IO.FS.Stream) (j : @& Json) (o : WriteOptions := {}) : IO Unit := do
+def _root_.JsonLib.Internal.Json.writeToFast (h : IO.FS.Stream) (j : @& Json) (o : WriteOptions := {}) : IO Unit := do
   let flush (out : String) : IO String :=
     if 65536 < out.utf8ByteSize then do h.putStr out; return "" else return out
-  h.putStr (← Internal.writeValueFast flush o.layout.space (o.layout matches .compact) o.asciiOnly j "")
+  h.putStr (← Internal.writeValueFast flush (Internal.Layout.space o.layout) (o.layout matches .compact) o.asciiOnly j "")
 
-@[csimp] theorem writeTo_fast : @writeTo = @writeToFast := by
+@[csimp] theorem writeTo_fast : @writeTo = @Internal.Json.writeToFast := by
   have := Internal.lawfulIO
   funext h j o; exact (congrArg (· >>= h.putStr) (Internal.writeValueFast_eq (fun h => Internal.plain_space h) j "")).symm
 

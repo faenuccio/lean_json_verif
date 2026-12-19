@@ -1,6 +1,8 @@
 /-
 # Strings of the text
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 A string lies between the positions `i` and `e` of its first byte and of its closing quotation mark.
 Without escapes it is copied as a whole. With escapes the pieces between them are copied and each escape
 is decoded. A text that has been indexed is correct, so no function here reports an error in it; what they

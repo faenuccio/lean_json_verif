@@ -191,9 +191,9 @@ end Internal
 namespace Json
 
 /-- The same JSON value; the order of members does not matter. -/
-protected def beq (a b : Json) : Bool := Internal.equalPairs #[a] #[b] 0 .nil
+protected def _root_.JsonLib.Internal.Json.beq (a b : Json) : Bool := Internal.equalPairs #[a] #[b] 0 .nil
 
-instance : BEq Json := ⟨Json.beq⟩
+instance : BEq Json := ⟨Internal.Json.beq⟩
 
 /-- Equal trees have equal hashes. -/
 protected def hash (j : Json) : UInt64 := Internal.hashFrom false #[] #[j] 0 0 .nil

@@ -345,7 +345,7 @@ theorem after_eq {T : List Char} {t : Array Nat} {p : Nat} {es : List Nat} {c : 
     (hl : es <+: (unpack t).toList.drop (2 * p)) : 2 * after t p = 2 * p + es.length := by
   rw [after, sizeAt_eq h hl]; omega
 
-open Doc.Node (foldFrom foldMembersFrom)
+open JsonLib.Doc.Node (foldFrom foldMembersFrom)
 
 theorem foldFrom_eq {T : List Char} {t : Array Nat} : ∀ {cs : List Content} {p : Nat} {es : List Nat},
     Elements T (2 * p) es cs → es <+: (unpack t).toList.drop (2 * p) →

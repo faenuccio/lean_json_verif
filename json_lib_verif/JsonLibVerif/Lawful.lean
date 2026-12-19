@@ -32,9 +32,9 @@ class JsonOk (α : Type) where
 
 export JsonOk (Ok)
 
-/-- What is read is what was written, for nodes with fewer than `b` entries from them on (`Doc.Node.rest`). -/
+/-- What is read is what was written, for nodes with fewer than `b` entries from them on (`Internal.Doc.Node.rest`). -/
 class LawfulJsonBelow (b : Nat) (α : Type) [ToJson α] [FromJson α] [JsonOk α] : Prop where
-  read_toJson {a : α} {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hb : n.rest < b) :
+  read_toJson {a : α} {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hb : (Internal.Doc.Node.rest n) < b) :
     d.options.Gives c (toJson a) → Ok d.options.maxZeros a → FromJson.read n = .ok a
 
 /-- What is read is what was written (`LawfulJson.read_toJson`). -/

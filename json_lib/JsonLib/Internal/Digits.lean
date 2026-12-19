@@ -1,6 +1,8 @@
 /-
 # Numbers of the text
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 The digits from `i` to `j` as a number, and the number between two positions in lowest terms. Final zeros
 are dropped before the digits are converted, so none have to be divided away. Whether the last digit is 0 is asked of a word, except
 for numbers with a point and more than 19 digits. Long numbers are converted by halves.
@@ -242,7 +244,7 @@ A typed reader needs the number only for a moment. So the compiled program makes
 /-- The float nearest to the number from `i` to `e`: `(number a i e).toFloat`. -/
 def floatAt (a : @& ByteArray) (i e : USize) : Float :=
   match inline (number a i e) with
-  | ⟨neg, c, x, _⟩ => JsonNumber.floatOf neg c x
+  | ⟨neg, c, x, _⟩ => Internal.JsonNumber.floatOf neg c x
 
 /-- Stands for "no word", see `wordOf`. -/
 abbrev noWord : UInt64 := 0x8000000000000000
@@ -519,11 +521,11 @@ theorem toNat?_word {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w < 
     n.toNatUpTo? none = .ok w.toNat := by
   obtain ⟨h1, h2, _, h4⟩ := word_natural hw h
   rw [JsonNumber.toNatUpTo?, ite_eq_right (by omega), h1]
-  simp [JsonNumber.limited, h4]
+  simp [Internal.JsonNumber.limited, h4]
 
 theorem toUInt64?_word {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w < 0x8000000000000000) : n.toUInt64? = some w := by
   obtain ⟨h1, h2, h3, h4⟩ := word_natural hw h
-  rw [JsonNumber.toUInt64?, JsonNumber.toNatOfBits?, ite_eq_right (by rw [h1]; simp; omega)]
+  rw [JsonNumber.toUInt64?, Internal.JsonNumber.toNatOfBits?, ite_eq_right (by rw [h1]; simp; omega)]
   simp only [pow10_eq, h4, belowPow2_iff]
   rw [ite_eq_left (UInt64.toNat_lt _)]
   simp
@@ -538,7 +540,7 @@ theorem word_integer {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w �
 
 theorem toInt64?_word {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w ≠ noWord) : n.toInt64? = some w.toInt64 := by
   obtain ⟨h1, h2, h3, h4⟩ := word_integer hw h
-  rw [h4, JsonNumber.toInt64?_fast, JsonNumber.toInt64Fast?, ite_eq_right (by omega)]
+  rw [h4, JsonNumber.toInt64?_fast, Internal.JsonNumber.toInt64Fast?, ite_eq_right (by omega)]
   simp only [pow10_eq, belowPow2_iff, atMostPow2_iff]
   split
   · rw [ite_eq_left (by omega)]
@@ -548,7 +550,7 @@ theorem toInt?_word {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w �
     n.toIntUpTo? none = .ok w.toInt64.toInt := by
   obtain ⟨h1, h2, h3, h4⟩ := word_integer hw h
   rw [h4, JsonNumber.toIntUpTo?, ite_eq_right (by omega)]
-  simp only [JsonNumber.limited, JsonNumber.signed, pow10_eq]
+  simp only [Internal.JsonNumber.limited, Internal.JsonNumber.signed, pow10_eq]
   split
   · rw [Int64.toInt_neg_ofNat_of_le (by omega)]; simp [Int.neg_mul]
   · rw [Int64.toInt_ofNat_of_lt (by omega)]; simp

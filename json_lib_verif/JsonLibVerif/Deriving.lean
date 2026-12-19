@@ -334,9 +334,9 @@ def cases (info : Info) (h : Ident) (branch : Nat → TermElabM (Array Tac)) : T
 /-- The instances for the parts: `for n` those below `n.rest`. -/
 def localInstances (info : Info) (cls : Name) : TermElabM (Array Tac) := do
   let mono ← if cls == ``FromJsonSpecBelow then
-      `(tactic| have : ∀ {β : Type} [FromJson β] [JsonMeans β] [FromJsonSpecBelow b β], FromJsonSpecBelow n.rest β :=
+      `(tactic| have : ∀ {β : Type} [FromJson β] [JsonMeans β] [FromJsonSpecBelow b β], FromJsonSpecBelow (JsonLib.Internal.Doc.Node.rest n) β :=
         fun {_ _ _ i} => i.mono (Nat.le_of_lt hb))
-    else `(tactic| have : ∀ {β : Type} [FromJson β] [FromJsonErrorsBelow b β], FromJsonErrorsBelow n.rest β :=
+    else `(tactic| have : ∀ {β : Type} [FromJson β] [FromJsonErrorsBelow b β], FromJsonErrorsBelow (JsonLib.Internal.Doc.Node.rest n) β :=
         fun {_ _ i} => i.mono (Nat.le_of_lt hb))
   let mut ts := #[mono]
   if info.recursive then
@@ -348,10 +348,10 @@ def localInstances (info : Info) (cls : Name) : TermElabM (Array Tac) := do
 /-- The instances for the parts of `m`, a node inside `n`. -/
 def deeper (cls : Name) : TermElabM Tac :=
   if cls == ``FromJsonSpecBelow then
-    `(tactic| have : ∀ {β : Type} {_ : FromJson β} [JsonMeans β] [FromJsonSpecBelow n.rest β], FromJsonSpecBelow (Prod.snd v).rest β :=
+    `(tactic| have : ∀ {β : Type} {_ : FromJson β} [JsonMeans β] [FromJsonSpecBelow (JsonLib.Internal.Doc.Node.rest n) β], FromJsonSpecBelow (JsonLib.Internal.Doc.Node.rest (Prod.snd v)) β :=
       fun {_ _ _ i} => i.mono (Nat.le_of_lt hm))
   else
-    `(tactic| have : ∀ {β : Type} {_ : FromJson β} [FromJsonErrorsBelow n.rest β], FromJsonErrorsBelow (Prod.snd v).rest β :=
+    `(tactic| have : ∀ {β : Type} {_ : FromJson β} [FromJsonErrorsBelow (JsonLib.Internal.Doc.Node.rest n) β], FromJsonErrorsBelow (JsonLib.Internal.Doc.Node.rest (Prod.snd v)) β :=
       fun {_ _ i} => i.mono (Nat.le_of_lt hm))
 
 def mkSpec (info : Info) : TermElabM Command := do

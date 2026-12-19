@@ -240,6 +240,44 @@ The README's list of what is internal though outside `Internal` misses names tha
 `FirstAt`, `JsonNumber.isShortestFast`, `isShortestParts`, `searchFloat?`, `Json.parseBytesFast`, `coreTree`, `jsonQuote`.
 It is a list kept by hand, and it falls behind every speed change. After the move into `Internal` it is not needed.
 
+### 4.1 What step 5 did, and what it could not do
+
+**Done (option B).** These moved into `JsonLib.Internal`, where they stay public: `Json.beq`, `child?`, `canonical?`,
+`treeOptions`†, `parts`, `leanOf`, `leanParts`, `ofParts` and the `…Fast` functions of `Json`; the helpers of `Names`
+(`empty`, `absent`, `distinctKeys`, `hashOf`, `Stored`, `ofKeysLike?` and their lemmas); the helpers of `JsonNumber`
+(`signed`†, `scaled`, `floatOf`, `Leading`, `ofDigits?`, `ofInt64`, `powerWord`, `isShortestParts`, `searchFloat?` and the
+others of the table above); `Layout.space`; `JsonKind.describe`, `LimitKind.describe`, `describeExpected`, `describeByte`,
+`describeName`; `Doc.Node.rest`†, which stays public because derived readers name it in `termination_by`; the syntax
+names `coreTree` and `jsonQuote`. `Expected` went the other way, from `JsonLib.Internal` to `JsonLib`. Each module under
+`JsonLib/Internal/` says in its docstring that it is not part of the interface and may change without notice.
+
+The guarantees change in their text only: `Json.treeOptions` becomes `Internal.Json.treeOptions` in the statement of
+`json_error_option` and its comment, and the list of trusted definitions names `Internal.JsonNumber.signed` and
+`Internal.Doc.Node.rest`. With the new names mapped back, `ChallengeLib.lean` is the same as before.
+
+Public names, from the dump of §5.2, leaving out `JsonLib.Internal` and `JsonLib.Deriving` (generated names included):
+975 before (433 definitions, 326 theorems, 117 instances, 69 constructors, 28 types, 2 opaque), 890 after (365, 297,
+117, 81, 28, 2). 117 names left; the 32 that came in are `Expected`, its 13 constructors and what Lean generates for them.
+
+**Not possible while the library is `@[expose]`.** Every module of the library is an `@[expose] public section`, so that
+the proofs can unfold its definitions by `rfl`. In such a section a public definition cannot use a private name (a
+definition, a field or a constructor): Lean refuses it. Making the definitions not exposed would allow it, but then the
+proofs in `json_lib_verif` can no longer unfold them by `rfl` or by `simp` with their equations taken as definitional; only
+an explicit `unfold` works, and the proofs use the first throughout. Hence:
+
+* the constructors of `Reader` (`waiting`, `reading`) stay public (decision 4 is not done): `Reader.start` and `feed`,
+  which are exposed, build them;
+* the fields stay public: `Doc.packed`, `offset`, `above`, `Doc.Node.slot`, the fields of `LineReader`. A field cannot
+  move to another namespace either;
+* what derived readers consist of (`Doc.Node.place`, `entries`, `variant`, `items`, `Doc.Decode.done`, `andThen`, …) and
+  the helpers that public functions of `Doc.Node` call (`intFast?`, `fieldAt`, `slotOf`, …) stay where they are, as the
+  README lists them. Moving them is option A below; a one-line note in each docstring was not added, as about 70 names
+  would need one by hand.
+
+**Left for a decision.** (A) Move the rest into `Internal` as well: the same kind of renames as option B, about 70 more
+names and many more mentions in the proofs and the deriving handlers, with fields and constructors staying anyway.
+(C) Leave the names and hide them in the documentation pages only. Or leave the rest as it is.
+
 ## 5. Tools for the documentation, tried here
 
 ### 5.1 Every public name has a docstring: `linter.missingDocs`
@@ -330,7 +368,7 @@ whether `ChallengeLib.lean` changes.
 | 2 | (done) **JSON Pointer (RFC 6901), and errors for clients.** A pointer is a list of reference tokens (strings), not a path: whether `"0"` is a name or an index depends on the value it is applied to. So: `Pointer` with `parse?` (from `/a/~1b/0`, with the escapes `~0`, `~1`) and `toString`; `Pointer.ofPath`; `Json.atPointer?` and `Doc.Node.atPointer?`, which take each token as a name in an object and as an index in an array (digits without a leading zero; `-` leads nowhere), through `get?` and `at?`, as `find?` does. `DecodeError.pointer`. The `describe` functions of the two kinds become public. | 2 d | new: parsing and printing are inverse; `atPointer? (ofPath p)` is `find? p` on trees and on reached nodes (from `Reached.find?_locate`) | decided: three guarantees, `pointer_text`, `pointer_step` (what a pointer finds in a tree, token by token) and `pointer_path` |
 | 3 | (done) **One rule for names**: (3a, done) `fromJson? α j`; (3b, done) `Doc.parse` for a `String`, `Doc.parseBytes` for bytes; `Doc.Node.is` → `isString`. | 1 d, mechanical (about 180 mentions of `Doc.parse`, 26 of `fromJson?` in the proofs, the guide, the fuzzer and the benchmarks) | renames | ⚠ the text of the statements about `Doc.parse` and the names of their theorems |
 | 4 | (done) **Accessors on trees**: `Json.str?`, `bool?`, `nat?`, `int?`, `elems?`, `kind`; `Json.mergePatch` (RFC 7396); `toJsonString` with `WriteOptions`. | 1 d | one-line theorems; `mergePatch` a theorem on the members it gives | five new guarantees, `tree_accessors` to `typed_write_options` |
-| 5 | **Hide what is internal**: move the names marked "hide" in section 4 into `JsonLib.Internal` (public, as derived code needs them); `Expected` out of it; the constructors of `Reader` private. | 2–3 d, mostly renames across 33,000 lines of proofs | renames | ⚠ the names marked † appear in statements; the meaning does not change |
+| 5 | (partly done, option B, §4.1) **Hide what is internal**: move the names marked "hide" in section 4 into `JsonLib.Internal` (public, as derived code needs them); `Expected` out of it; the constructors of `Reader` private. | 2–3 d, mostly renames across 33,000 lines of proofs | renames | ⚠ the names marked † appear in statements; the meaning does not change |
 | 6 | **A docstring on every public name, checked**: `linter.missingDocs = true` for the library, off at the head of `Internal` modules; docstrings for what remains, the `json%` syntax first; the docstring of the root module `JsonLib` as the landing page, with the three ways in and the guarantees. After step 5, so that no docstring is written for a name that moves. | 1 d | none | none |
 | 7 | **The API dump in CI**: `json_lib/scripts/api_dump.lean`, the committed `json_lib/api/JsonLib.api`, one CI step that compares. After step 5, else the first dump is soon stale. | 0.5 d | none | none |
 | 8 | **Documentation pages**: a `docs/api/` package with doc-gen4 `v4.37.0`, built by a CI job; published, if wanted, on GitHub Pages. **Done, before steps 5 to 7** (§5.4): `docs/site/`, with the guarantees rendered by Verso. | 0.5 d | none | none |
@@ -362,7 +400,9 @@ Each of these needs a yes or no before its step starts.
 3. ⚠ **Move the internal names into `JsonLib.Internal`** (step 5), including those that the guarantees mention (†). The
    statements change in their text only. Proposed: yes. The alternative, much cheaper: leave the names, keep the README's
    list, and accept them in the documentation pages.
+   (Partly done, as option B; the rest is open, §4.1.)
 4. ⚠ **Make the constructors of `Reader` private** (step 5). It takes them away from users; nobody should need them.
+   (Not done: it cannot be done while the library is `@[expose]`; see §4.1.)
 5. ⚠ **JSON Pointer in the challenge** (step 2): whether the theorems about pointers are added to `ChallengeLib.lean`, as
    guarantees, or stay theorems of the proof package.
 6. **Tagged forms of inductive types** (step 11): in this stage, later, or not at all.

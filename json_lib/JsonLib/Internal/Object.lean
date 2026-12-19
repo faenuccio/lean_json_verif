@@ -1,6 +1,8 @@
 /-
 # The parts of derived writers
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 What `deriving ToJson` composes. `object names h values` is the tree of an object in which some fields may be left out
 (`none`); `appendMember` and its companions write the same text without the tree. The theorems, one for each member, give the
 proof that the two agree.

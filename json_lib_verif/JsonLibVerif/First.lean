@@ -17,6 +17,7 @@ public import JsonLibVerif.Read
 public section
 
 namespace JsonLib
+open JsonLib.Internal.Json
 
 open JsonSpec Internal
 

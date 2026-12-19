@@ -27,7 +27,7 @@ def Frames.length : Frames → Nat
 /-- The object with these members. -/
 def mkObject (d : Doc) (entry stop : Nat) (guess : Names) (ks : Array String) (vs : Array Json) :
     Except d.Error Json :=
-  match Names.ofKeysLike? guess ks with
+  match Internal.Names.ofKeysLike? guess ks with
   | some names => .ok (.obj names vs)
   | none =>
     match d.options.repeatedNames with
@@ -45,8 +45,8 @@ def mkObject (d : Doc) (entry stop : Nat) (guess : Names) (ks : Array String) (v
 inlined into `buildFrom`, so that no `Except` is allocated for an object whose names are found at once. -/
 @[inline] def mkObjectFast (d : Doc) (entry stop : Nat) (guess : Names) (ks : Array String) (vs : Array Json) : Except d.Error Json :=
   if guess.keys == ks then .ok (.obj guess vs)
-  else if h : ks.size ≤ 16 ∧ Names.distinctPairs ks ks.size (Nat.le_refl _) then
-    .ok (.obj ⟨ks, Names.distinctKeys_spec (by rw [Names.distinctKeys, ite_eq_left h.1]; exact h.2)⟩ vs)
+  else if h : ks.size ≤ 16 ∧ Internal.Names.distinctPairs ks ks.size (Nat.le_refl _) then
+    .ok (.obj ⟨ks, Internal.Names.distinctKeys_spec (by rw [Internal.Names.distinctKeys, ite_eq_left h.1]; exact h.2)⟩ vs)
   else if ks.size = vs.size ∧ (d.options.repeatedNames = .keepLast ∨ d.options.repeatedNames = .keepFirst) then
     let last := d.options.repeatedNames == .keepLast
     let r := selectMembers last ks vs
@@ -56,19 +56,19 @@ inlined into `buildFrom`, so that no `Except` is allocated for an object whose n
 @[csimp] theorem mkObject_fast : @mkObject = @mkObjectFast := by
   funext d entry stop guess ks vs
   have ofKeys : ∀ {ks : Array String} (h : ks.toList.Nodup), Names.ofKeys? ks = some ⟨ks, h⟩ := fun h => by
-    rw [Names.ofKeys?, dite_eq_left (Names.distinctKeys_iff.2 h)]
+    rw [Names.ofKeys?, dite_eq_left (Internal.Names.distinctKeys_iff.2 h)]
   unfold mkObjectFast
   split
-  · next h => rw [mkObject, Names.ofKeysLike?, ite_eq_left h]
+  · next h => rw [mkObject, Internal.Names.ofKeysLike?, ite_eq_left h]
   · next hg =>
     split
     · next h =>
-      rw [mkObject, Names.ofKeysLike?, ite_eq_right hg,
-        ofKeys (Names.distinctKeys_spec (by rw [Names.distinctKeys, ite_eq_left h.1]; exact h.2))]
+      rw [mkObject, Internal.Names.ofKeysLike?, ite_eq_right hg,
+        ofKeys (Internal.Names.distinctKeys_spec (by rw [Internal.Names.distinctKeys, ite_eq_left h.1]; exact h.2))]
     · split
       · next h =>
         obtain ⟨hl, ho⟩ := h
-        rw [mkObject, Names.ofKeysLike?, ite_eq_right hg]
+        rw [mkObject, Internal.Names.ofKeysLike?, ite_eq_right hg]
         by_cases hd : ks.toList.Nodup
         · have := selectMembers_of_distinct (last := d.options.repeatedNames == .keepLast) hl fun a b k ha hb => by
             have hs : a < ks.toList.length := by simpa using (Array.getElem?_eq_some_iff.1 ha).1
@@ -78,7 +78,7 @@ inlined into `buildFrom`, so that no `Except` is allocated for an object whose n
           rw [ofKeys hd]
           exact same _ _ this
         · have hn : Names.ofKeys? ks = none := by
-            rw [Names.ofKeys?, dite_eq_right fun h => hd (Names.distinctKeys_spec h)]
+            rw [Names.ofKeys?, dite_eq_right fun h => hd (Internal.Names.distinctKeys_spec h)]
           rw [hn]
           have := ofKeys (selectMembers_nodup (d.options.repeatedNames == .keepLast) ks vs)
           rcases ho with ho | ho <;> simp only [ho] at this ⊢ <;> rw [this]
@@ -240,7 +240,7 @@ def Doc.Node.toJson {d : Doc} (n : d.Node) : Except d.Error Json :=
 namespace Json
 
 /-- What a tree cannot hold is refused: `keepAll` and `onAccess` mean `reject`. -/
-def treeOptions (o : ReadOptions) : ReadOptions where
+def _root_.JsonLib.Internal.Json.treeOptions (o : ReadOptions) : ReadOptions where
   repeatedNames := if o.repeatedNames = .keepAll then .reject else o.repeatedNames
   loneSurrogates := if o.loneSurrogates = .onAccess then .reject else o.loneSurrogates
   limits := o.limits
@@ -255,7 +255,7 @@ def parseBytes (input : ByteArray) (o : ReadOptions := {}) : Except ParseError J
     match d.root.toJson with
     | .ok j => .ok j
     | .error _ =>
-      match Internal.refused? d.bytes (treeOptions o) d.packed 0 none with
+      match Internal.refused? d.bytes (Internal.Json.treeOptions o) d.packed 0 none with
       | some (i, k) => .error ⟨Internal.position d.bytes d.offset i, k⟩
       | none => .error ⟨⟨0, 1, 1⟩, .unexpected .value none⟩       -- does not occur
 

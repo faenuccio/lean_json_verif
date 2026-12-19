@@ -11,6 +11,7 @@ public import JsonLib.Compare
 public section
 
 namespace JsonLib.JsonNumber
+open JsonLib.Internal.JsonNumber
 
 open JsonSpec
 

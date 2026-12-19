@@ -1,6 +1,8 @@
 /-
 # What a packed entry gives
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 The accessors of `JsonLib.Internal.Packed` give the numbers that stand in the index of the machine (`startAt_eq`, `kindAt_eq`,
 `endAt_eq`, `stringAt_eq`, `stopAt_eq`), and the entries that the fast indexer makes are those that the machine writes
 (`unpack_scalarEntry`, `unpack_stringEntry`, `unpack_openEntry`, `unpack_setRest`). All of this holds for both forms of an entry.

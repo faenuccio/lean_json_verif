@@ -126,7 +126,7 @@ end Doc
 
 /-- The errors of the reader of `α` are true, for values with fewer than `b` entries from them on. -/
 class FromJsonErrorsBelow (b : Nat) (α : Type) [FromJson α] : Prop where
-  read_error {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hb : n.rest < b) (hn : d.IsValue n)
+  read_error {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hb : (Internal.Doc.Node.rest n) < b) (hn : d.IsValue n)
     {e : d.Error} : FromJson.read (α := α) n = .error e → e.Holds
 
 /-- The errors of the reader of `α` are true. -/
@@ -240,7 +240,7 @@ theorem Says.nat?_holds (h : n.Says c) (hn : d.IsValue n) (he : n.nat? = .error 
 /-! ## Arrays -/
 
 theorem Says.foldElems_holds {β : Type} (h : n.Says c) (hn : d.IsValue n) {f : β → d.Node → Except d.Error β}
-    (hf : ∀ {x : β} {m : d.Node} {c : Content} {e : d.Error}, m.Says c → m.rest < n.rest → d.IsValue m →
+    (hf : ∀ {x : β} {m : d.Node} {c : Content} {e : d.Error}, m.Says c → (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n) → d.IsValue m →
       f x m = .error e → e.Holds) {x : β}
     (he : n.foldElems f x = .error e) : e.Holds := by
   by_cases hk : n.code = kArray

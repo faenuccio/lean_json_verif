@@ -22,12 +22,13 @@ public import JsonSpec.Proofs.Decimal
 public section
 
 namespace JsonLib.JsonNumber
+open JsonLib.Internal.JsonNumber
 
 open JsonSpec Internal
 
 /-- The number in the sense of the specification. -/
 @[expose] def decimal (n : JsonNumber) : Decimal where
-  coefficient := n.signed
+  coefficient := (Internal.JsonNumber.signed n)
   exponent := n.exp
   reduced := by
     obtain ⟨neg, c, e, h⟩ := n
@@ -135,7 +136,7 @@ theorem limited_error {α : Type} {b : Option Nat} {k : Nat} {v : Unit → α} {
 
 /-- A number is an integer exactly when its exponent is not negative. -/
 theorem toRat_eq_int {n : JsonNumber} {i : Int} :
-    n.decimal.toRat = i ↔ 0 ≤ n.exp ∧ i = n.signed * 10 ^ n.exp.toNat := by
+    n.decimal.toRat = i ↔ 0 ≤ n.exp ∧ i = (Internal.JsonNumber.signed n) * 10 ^ n.exp.toNat := by
   constructor
   · intro h
     have hn : 0 ≤ n.exp := by
@@ -152,7 +153,7 @@ theorem toRat_eq_int {n : JsonNumber} {i : Int} :
     exact_mod_cast h.symm
   · rintro ⟨hn, rfl⟩
     have e : n.exp = (n.exp.toNat : Int) := (Int.toNat_of_nonneg hn).symm
-    rw [Decimal.toRat, show n.decimal.exponent = n.exp from rfl, show n.decimal.coefficient = n.signed from rfl]
+    rw [Decimal.toRat, show n.decimal.exponent = n.exp from rfl, show n.decimal.coefficient = (Internal.JsonNumber.signed n) from rfl]
     conv => lhs; rw [e]
     rw [Rat.zpow_natCast]
     push_cast
@@ -190,13 +191,13 @@ theorem toIntUpTo?_size {n : JsonNumber} {z k : Nat} {i : Int} (h : n.toIntUpTo?
     (hk : n.coeff < 10 ^ k) : i.natAbs < 10 ^ (k + z) := by
   obtain ⟨h, hz⟩ := toIntUpTo?_ok.1 h
   obtain ⟨_, rfl⟩ := toRat_eq_int.1 h
-  have hs : n.signed.natAbs = n.coeff := by unfold signed; split <;> simp
+  have hs : (Internal.JsonNumber.signed n).natAbs = n.coeff := by unfold signed; split <;> simp
   rw [Int.natAbs_mul, hs, Int.natAbs_pow, Nat.pow_add]
   exact Nat.mul_lt_mul_of_lt_of_le hk (Nat.pow_le_pow_right (by decide) (hz z rfl)) (Nat.pow_pos (by decide))
 
 /-! ## Natural numbers, with a limit -/
 
-theorem signed_of_neg {n : JsonNumber} (h : n.neg = true) : n.signed < 0 := by
+theorem signed_of_neg {n : JsonNumber} (h : n.neg = true) : (Internal.JsonNumber.signed n) < 0 := by
   have := n.reduced
   simp only [h, signed, ite_true]
   simp only [h, Bool.true_eq_false, false_and, or_false] at this
@@ -239,7 +240,7 @@ theorem toNatUpTo?_negative {n : JsonNumber} {b : Option Nat} :
   · next h h' => simp [Int.not_lt.1 h, Int.mul_neg_of_neg_of_pos (signed_of_neg h') hp]
   · next h h' =>
     rw [limited_error]
-    have : 0 ≤ n.signed := by simp [signed, h']
+    have : 0 ≤ (Internal.JsonNumber.signed n) := by simp [signed, h']
     have := Int.mul_nonneg this (Int.le_of_lt hp)
     simp; omega
 
@@ -304,17 +305,17 @@ theorem toRat_eq {n : JsonNumber} : n.toRat = n.decimal.toRat := rfl
 
 /-- The answer is right for every number, without a bound on zeros. -/
 theorem toIntOfBits?_eq {n : JsonNumber} {bits : Nat} {i : Int} :
-    n.toIntOfBits? bits = some i ↔ n.decimal.toRat = i ∧ -2 ^ bits ≤ i ∧ i < 2 ^ bits := by
+    (Internal.JsonNumber.toIntOfBits? n) bits = some i ↔ n.decimal.toRat = i ∧ -2 ^ bits ≤ i ∧ i < 2 ^ bits := by
   rw [toRat_eq_int, toIntOfBits?]
   split
   · next h =>
     simp only [reduceCtorEq, false_iff]
     rintro ⟨⟨h0, rfl⟩, h1, h2⟩
     have hb : (bits : Int) < n.exp := by omega
-    have hs : 1 ≤ n.signed.natAbs := by
+    have hs : 1 ≤ (Internal.JsonNumber.signed n).natAbs := by
       have := n.reduced
       unfold signed; split <;> simp <;> omega
-    have key : 2 ^ bits < (n.signed * 10 ^ n.exp.toNat).natAbs := by
+    have key : 2 ^ bits < ((Internal.JsonNumber.signed n) * 10 ^ n.exp.toNat).natAbs := by
       rw [Int.natAbs_mul, Int.natAbs_pow]
       have e1 : 2 ^ bits < 2 ^ n.exp.toNat := Nat.pow_lt_pow_right (by decide) (by omega)
       have e2 : 2 ^ n.exp.toNat ≤ 10 ^ n.exp.toNat := Nat.pow_le_pow_left (by decide) _
@@ -322,7 +323,7 @@ theorem toIntOfBits?_eq {n : JsonNumber} {bits : Nat} {i : Int} :
       simp only [show (10 : Int).natAbs = 10 from rfl]
       omega
     have hc : ((2 ^ bits : Nat) : Int) = 2 ^ bits := by simp
-    generalize n.signed * 10 ^ n.exp.toNat = v at *
+    generalize (Internal.JsonNumber.signed n) * 10 ^ n.exp.toNat = v at *
     omega
   · next h =>
     have h : 0 ≤ n.exp := by omega
@@ -335,7 +336,7 @@ theorem toIntOfBits?_eq {n : JsonNumber} {bits : Nat} {i : Int} :
       simp only [Option.some.injEq, reduceCtorEq, false_iff] <;> omega
 
 theorem toNatOfBits?_eq {n : JsonNumber} {bits k : Nat} :
-    n.toNatOfBits? bits = some k ↔ n.decimal.toRat = k ∧ k < 2 ^ bits := by
+    (Internal.JsonNumber.toNatOfBits? n) bits = some k ↔ n.decimal.toRat = k ∧ k < 2 ^ bits := by
   rw [toRat_eq_nat, toNatOfBits?]
   split
   · next h =>
@@ -356,7 +357,7 @@ theorem toNatOfBits?_eq {n : JsonNumber} {bits k : Nat} :
 /-- With `f` and `g` inverse to each other in the range. -/
 theorem toNatOfBits?_map {α : Type} {f : Nat → α} {g : α → Nat} {bits : Nat} (hr : ∀ x, g x < 2 ^ bits)
     (hg : ∀ x, f (g x) = x) (hf : ∀ k, k < 2 ^ bits → g (f k) = k) {n : JsonNumber} {x : α} :
-    (n.toNatOfBits? bits).map f = some x ↔ n.decimal.toRat = g x := by
+    ((Internal.JsonNumber.toNatOfBits? n) bits).map f = some x ↔ n.decimal.toRat = g x := by
   rw [Option.map_eq_some_iff]
   constructor
   · rintro ⟨k, hk, rfl⟩
@@ -366,7 +367,7 @@ theorem toNatOfBits?_map {α : Type} {f : Nat → α} {g : α → Nat} {bits : N
 
 theorem toIntOfBits?_map {α : Type} {f : Int → α} {g : α → Int} {bits : Nat} (hr : ∀ x, -2 ^ bits ≤ g x ∧ g x < 2 ^ bits)
     (hg : ∀ x, f (g x) = x) (hf : ∀ i, -2 ^ bits ≤ i → i < 2 ^ bits → g (f i) = i) {n : JsonNumber} {x : α} :
-    (n.toIntOfBits? bits).map f = some x ↔ n.decimal.toRat = g x := by
+    ((Internal.JsonNumber.toIntOfBits? n) bits).map f = some x ↔ n.decimal.toRat = g x := by
   rw [Option.map_eq_some_iff]
   constructor
   · rintro ⟨i, hi, rfl⟩

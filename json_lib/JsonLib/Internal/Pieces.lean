@@ -1,6 +1,8 @@
 /-
 # One more piece of a text
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 `Reader` (`JsonLib.Reader`) wants to know after each piece whether the text can still become JSON. `pass` reads the new bytes
 with the fast indexer, whose index is thrown away. Only a token that a piece cuts is read by the machine, with jumps: its
 beginning at the end of one piece, and the rest of it at the beginning of the next.

@@ -1,6 +1,8 @@
 /-
 # Strings of a document are checked once
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 The indexer finds the end of every string with `stringEnd`, which looks at every byte (`go_strings`). So the end of a string in the
 index is what `stringEnd` gives, and a string without escapes is valid UTF-8 (`stringEnd_valid`): it is read without a second check
 (`Doc.Node.strChecked?`).

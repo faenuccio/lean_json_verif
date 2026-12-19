@@ -19,6 +19,7 @@ public import JsonLib.OfFloat
 public section
 
 namespace JsonLib.Internal
+open JsonLib.Internal.JsonNumber
 
 open JsonSpec Float.Model Float.Model.UnpackedFloat
 
@@ -420,7 +421,7 @@ theorem Good.unique {f g : Float.Model} {s : Sign} {d : Decimal} (h0 : 0 ≤ d.t
 
 /-- For the float it does not matter whether the number is in lowest terms. -/
 theorem floatOf_eq {neg : Bool} {c : Nat} {j : Int} (hc : 0 < c) :
-    JsonNumber.floatOf neg c j = (JsonNumber.make neg c j).toFloat := by
+    Internal.JsonNumber.floatOf neg c j = (JsonNumber.make neg c j).toFloat := by
   obtain ⟨h1, h2⟩ := make_spec (neg := neg) (j := j) hc
   have pos := Rat.mul_pos (natCast_lt.2 hc) (ten_zpow_pos j)
   have h0 : (JsonNumber.make neg c j).coeff ≠ 0 := by
@@ -480,7 +481,7 @@ theorem make_digits {neg : Bool} {c n : Nat} {j : Int} (hc : 0 < c) (h : c ≤ 1
 
 /-! ## The first digits -/
 
-open JsonNumber (Leading leading leadingOf leadingBig ofDigits?)
+open JsonLib.Internal.JsonNumber (Leading leading leadingOf leadingBig ofDigits?)
 
 /-- The number `v` begins as `l` says. -/
 structure Leads (l : Leading) (v : Rat) : Prop where
@@ -1896,6 +1897,7 @@ theorem unpackFloat_nan {x : Float} (h : unpackFloat x = .notANumber) : x = Floa
 end JsonLib.Internal
 
 namespace JsonLib.JsonNumber
+open JsonLib.Internal.JsonNumber
 
 open JsonSpec Internal Float.Model Float.Model.UnpackedFloat
 

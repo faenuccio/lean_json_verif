@@ -1,6 +1,8 @@
 /-
 # Powers, logarithms and products of words
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 `10 ^ k` and `2 ^ k` are computed by the library for large integers (GMP) even if the result is 1, which costs about 400
 instructions, and `Nat.log2` goes through the bits one by one. The conversions of numbers need them all the time.
 

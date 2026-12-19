@@ -144,7 +144,7 @@ theorem ReadOptions.text_isSome {o : ReadOptions} {v : Value} : ∀ {ms : List (
 
 namespace Internal
 
-open Doc.Node (pick ofEntry)
+open JsonLib.Doc.Node (pick ofEntry)
 
 variable {d : Doc}
 
@@ -441,7 +441,7 @@ instance {b : Nat} {α : Type} [FromJson α] [FromJsonErrorsBelow b α] : FromJs
       rw [Std.TreeMap.foldlM_eq_foldlM_toList] at he
       obtain ⟨⟨k, p⟩, hp, he⟩ := decode_error he
       have hp := Std.TreeMap.mem_toList_iff_getElem?_eq_some.1 hp
-      have i : FromJsonErrorsBelow n.rest α := FromJsonErrorsBelow.mono ‹_› (Nat.le_of_lt hb)
+      have i : FromJsonErrorsBelow (Internal.Doc.Node.rest n) α := FromJsonErrorsBelow.mono ‹_› (Nat.le_of_lt hb)
       refine h.fieldAt_holds (α := α) (name := k) (p := p) (default? := none) hn ?_ ?_
       · rw [h3 k, Std.TreeMap.getD_eq_getD_getElem?, hp, Option.getD_some]
       · rw [Doc.Node.fieldAt, ite_eq_right (h2 k p hp)]; exact he

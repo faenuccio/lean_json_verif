@@ -1,6 +1,8 @@
 /-
 # Writing in parts
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 `appendTo` writes the compact text of a tree that exists. Here it is shown that this is the same as writing the parts
 one after the other, so that the instances of `ToJson` can write data without building a tree.
 -/
@@ -13,7 +15,7 @@ public import JsonLib.Write
 namespace JsonLib.Internal
 
 /-- No whitespace. `js`: numbers as ECMAScript writes them. -/
-def compactSpace (js : Bool) : Space := { Layout.compact.space with js }
+def compactSpace (js : Bool) : Space := { (Internal.Layout.space Layout.compact) with js }
 
 /-- The compact text of the elements from `i` on and the end, of an array or an object that nothing is around. -/
 def appendRest (isObject : Bool) (names : Array String) (values : Array Json) (i : Nat) (out : String)

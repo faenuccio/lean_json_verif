@@ -120,15 +120,15 @@ namespace JsonNumber
 
 /-- The same number, if it needs at most `maxZeros` zeros after its coefficient; `none` is no limit. -/
 @[inline] def toLeanUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Lean.JsonNumber :=
-  if n.exp ≤ 0 then .ok ⟨n.signed, n.exp.natAbs⟩
-  else limited maxZeros n.exp.toNat fun _ => ⟨n.signed * pow10 n.exp.toNat, 0⟩
+  if n.exp ≤ 0 then .ok ⟨(Internal.JsonNumber.signed n), n.exp.natAbs⟩
+  else Internal.JsonNumber.limited maxZeros n.exp.toNat fun _ => ⟨(Internal.JsonNumber.signed n) * pow10 n.exp.toNat, 0⟩
 
 /-- The same number.
 
 **Untrusted input**: `1e1000000000` has 12 characters and becomes an integer of about 400 MB; larger exponents
 exhaust the memory. Set a limit with `toLeanUpTo?` there. -/
 @[inline] def toLean (n : JsonNumber) : Lean.JsonNumber :=
-  if n.exp ≤ 0 then ⟨n.signed, n.exp.natAbs⟩ else ⟨n.signed * pow10 n.exp.toNat, 0⟩
+  if n.exp ≤ 0 then ⟨(Internal.JsonNumber.signed n), n.exp.natAbs⟩ else ⟨(Internal.JsonNumber.signed n) * pow10 n.exp.toNat, 0⟩
 
 /-- The same number. -/
 def ofLean (n : Lean.JsonNumber) : JsonNumber := make (n.mantissa < 0) n.mantissa.natAbs (-n.exponent)
@@ -140,7 +140,7 @@ end JsonNumber
 namespace Json
 
 /-- The parts of a tree, where `num` converts the numbers. -/
-@[inline] def parts {ε : Type} (num : JsonNumber → Except ε Lean.JsonNumber) : (j : Json) → Part Json Lean.Json ε j
+@[inline] def _root_.JsonLib.Internal.Json.parts {ε : Type} (num : JsonNumber → Except ε Lean.JsonNumber) : (j : Json) → Part Json Lean.Json ε j
   | .null => .scalar (.ok .null)
   | .bool b => .scalar (.ok (.bool b))
   | .number n c x h => .scalar (match num ⟨n, c, x, h⟩ with | .ok n => .ok (.num n) | .error e => .error e)
@@ -154,24 +154,24 @@ namespace Json
       simp; omega)
 
 /-- The array or object of `Lean.Json` with these parts. -/
-def leanOf (isObject : Bool) (parts : List (String × Lean.Json)) : Lean.Json :=
-  if isObject then .obj (.ofList parts) else .arr (parts.map (·.2)).toArray
+def _root_.JsonLib.Internal.Json.leanOf (isObject : Bool) (ms : List (String × Lean.Json)) : Lean.Json :=
+  if isObject then .obj (.ofList ms) else .arr (ms.map (·.2)).toArray
 
 /-- The same value as a `Lean.Json`, if no number needs more than `maxZeros` zeros after its coefficient; `none` is no limit. The
 members are no longer in the order of the text. -/
 def toLeanUpTo? (maxZeros : Option Nat) (j : Json) : Except ConvertError Lean.Json :=
-  convert (parts (·.toLeanUpTo? maxZeros)) leanOf j
+  convert (Internal.Json.parts (·.toLeanUpTo? maxZeros)) Internal.Json.leanOf j
 
 /-- The same value as a `Lean.Json`. The members are no longer in the order of the text.
 
 **Untrusted input**: `1e1000000000` has 12 characters and becomes an integer of about 400 MB; larger exponents
 exhaust the memory. Set a limit with `toLeanUpTo?` there. -/
 def toLean (j : Json) : Lean.Json :=
-  match convert (ε := Empty) (parts fun n => .ok n.toLean) leanOf j with
+  match convert (ε := Empty) (Internal.Json.parts fun n => .ok n.toLean) Internal.Json.leanOf j with
   | .ok l => l
 
 /-- The parts of a `Lean.Json`. -/
-@[inline] def leanParts : (l : Lean.Json) → Part Lean.Json Json Empty l
+@[inline] def _root_.JsonLib.Internal.Json.leanParts : (l : Lean.Json) → Part Lean.Json Json Empty l
   | .null => .scalar (.ok .null)
   | .bool b => .scalar (.ok (.bool b))
   | .num n => .scalar (.ok (.num (.ofLean n)))
@@ -184,12 +184,12 @@ def toLean (j : Json) : Lean.Json :=
       simp; omega)
 
 /-- The array or object with these parts. -/
-def ofParts (isObject : Bool) (parts : List (String × Json)) : Json :=
-  if isObject then mkObj parts else .arr (parts.map (·.2)).toArray
+def _root_.JsonLib.Internal.Json.ofParts (isObject : Bool) (ms : List (String × Json)) : Json :=
+  if isObject then mkObj ms else .arr (ms.map (·.2)).toArray
 
 /-- The same value as a `Lean.Json`; the members of objects are in the order of their names. -/
 def ofLean (l : Lean.Json) : Json :=
-  match convert leanParts ofParts l with
+  match convert Internal.Json.leanParts Internal.Json.ofParts l with
   | .ok j => j
 
 end Json

@@ -35,11 +35,11 @@ class JsonMeans (α : Type) where
 
 export JsonMeans (Means absent)
 
-/-- What the reader of `α` does, for nodes with fewer than `b` entries from them on (`Doc.Node.rest`). -/
+/-- What the reader of `α` does, for nodes with fewer than `b` entries from them on (`Internal.Doc.Node.rest`). -/
 class FromJsonSpecBelow (b : Nat) (α : Type) [FromJson α] [JsonMeans α] : Prop where
-  reads_ok {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hb : n.rest < b) {x : α} :
+  reads_ok {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hb : (Internal.Doc.Node.rest n) < b) {x : α} :
     FromJson.read n = .ok x → Means d.options c x
-  reads_exists {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hb : n.rest < b) :
+  reads_exists {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hb : (Internal.Doc.Node.rest n) < b) :
     (∃ x : α, Means d.options c x) → ∃ x : α, FromJson.read n = .ok x
   /-- The reader and `JsonMeans` agree on absent fields. -/
   onMissing_eq : (FromJson.onMissing : Option α) = absent := by rfl
@@ -318,9 +318,9 @@ theorem JsonNumber.isFloatOf (y : JsonNumber) : IsFloatOf y.decimal y.toFloat :=
   refine ⟨JsonNumber.toFloat_rounds, fun h => ?_⟩
   rw [JsonNumber.toFloat_overflow h]
   have e : y.decimal.coefficient < 0 ↔ y.neg = true := by
-    show y.signed < 0 ↔ _
+    show (Internal.JsonNumber.signed y) < 0 ↔ _
     have := y.reduced
-    unfold JsonNumber.signed
+    unfold Internal.JsonNumber.signed
     cases hn : y.neg with
     | false => simp only [Bool.false_eq_true, ite_false, iff_false]; omega
     | true => simp only [hn, Bool.true_eq_false, false_and, or_false] at this; simp only [ite_true, iff_true]; omega
@@ -493,7 +493,7 @@ instance {α : Type} [JsonMeans α] : JsonMeans (Array α) where
 
 theorem Doc.Node.Says.elems_inside {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {ns : List d.Node}
     (hf : ∀ {β : Type} (f : β → d.Node → Except d.Error β) (x : β), n.foldElems f x = ns.foldlM f x) {m : d.Node}
-    (hm : m ∈ ns) : m.rest < n.rest := by
+    (hm : m ∈ ns) : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n) := by
   have hns : n.elems? = .ok ns.toArray := by
     rw [Node.elems?, hf, foldlM_push]; simp
   exact h.rest_lt (elems?_inside hns (by simpa using hm))

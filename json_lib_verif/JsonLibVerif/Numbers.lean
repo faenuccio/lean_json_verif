@@ -11,6 +11,7 @@ public import JsonLibVerif.Digits
 public section
 
 namespace JsonLib
+open JsonLib.Internal.JsonNumber
 
 open JsonSpec Internal
 

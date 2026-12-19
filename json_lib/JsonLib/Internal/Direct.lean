@@ -1,6 +1,8 @@
 /-
 # The tree straight from the text
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 `direct` reads a text and builds its tree in one pass, without the index. It goes from token to token as the indexer `go` does,
 with the same tests in the same order, and where `go` adds an entry to the index, `direct` adds a value to the tree. So the proof
 that both give the same tree (`JsonLib.Internal.DirectProof`) can follow the two step by step.
@@ -48,8 +50,8 @@ inductive Open where
 /-- The object with these members, or `none` if a name is repeated and `rule` is 2. `rule`: 0 the last of repeated names counts,
 1 the first. -/
 @[inline] def mkObj (rule : UInt8) (ks : Array String) (vs : Array Json) : Option Json :=
-  if h : ks.size ≤ 16 ∧ Names.distinctPairs ks ks.size (Nat.le_refl _) then
-    some (.obj ⟨ks, Names.distinctKeys_spec (by rw [Names.distinctKeys, ite_eq_left h.1]; exact h.2)⟩ vs)
+  if h : ks.size ≤ 16 ∧ Internal.Names.distinctPairs ks ks.size (Nat.le_refl _) then
+    some (.obj ⟨ks, Internal.Names.distinctKeys_spec (by rw [Internal.Names.distinctKeys, ite_eq_left h.1]; exact h.2)⟩ vs)
   else if rule = 2 then (Names.ofKeys? ks).map fun n => .obj n vs
   else
     let last := rule == 0

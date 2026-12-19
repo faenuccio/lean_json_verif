@@ -16,6 +16,7 @@ public import JsonLib.Fields
 public section
 
 namespace JsonLib
+open JsonLib.Internal.Doc.Node
 
 open JsonSpec Internal
 
@@ -709,7 +710,7 @@ theorem Says.lt_size (h : n.Says c) : n.slot < d.packed.size := by
   rw [Doc.index, size_unpack, Node.entry] at this; omega
 
 /-- A node after `n` has fewer entries from it on. -/
-theorem Says.rest_lt (h : n.Says c) (hm : n.slot < m.slot) : m.rest < n.rest := by
+theorem Says.rest_lt (h : n.Says c) (hm : n.slot < m.slot) : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n) := by
   have := h.lt_size
   unfold rest; omega
 

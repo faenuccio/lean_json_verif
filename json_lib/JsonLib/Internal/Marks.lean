@@ -1,6 +1,8 @@
 /-
 # Marks for sixteen bytes
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 `marks` makes a number of 16 bytes, with a 1 for each byte that has a property, and `lowestBit` finds the first of them. So the loops of
 `JsonLib.Internal.Scan` look at 16 bytes at once. Bit masks of this kind are the method of simdjson (https://github.com/simdjson/simdjson;
 G. Langdale and D. Lemire, "Parsing Gigabytes of JSON per Second", https://arxiv.org/abs/1902.08318).
