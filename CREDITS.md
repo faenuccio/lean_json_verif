@@ -27,7 +27,8 @@ measure against are listed at the end.
   * its way of measuring, as a model for the benchmark suite in `bench/`; [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md).
 * **serde and serde_json**, [serde.rs](https://serde.rs):
   * typed data read without a tree ([`Deserialize`](https://serde.rs/impl-deserialize.html)). `FromJson` and the derived readers,
-    `json_lib/JsonLib/FromJson.lean` and `Deriving.lean`; library-design.md §2.1;
+    `json_lib/JsonLib/FromJson.lean` and `Deriving.lean`; library-design.md §2.1; read straight from the text since step T5,
+    `json_lib/JsonLib/Internal/FromText.lean`;
   * an unknown field is ignored by default ([container attributes](https://serde.rs/container-attrs.html)).
     `json_lib/JsonLib/Deriving.lean`; library-design.md §8;
   * [`RawValue`](https://docs.rs/serde_json/latest/serde_json/value/struct.RawValue.html), checked text kept as text.
@@ -51,7 +52,8 @@ measure against are listed at the end.
   of hash values of the names of an object. `hashesDistinct` in `json_lib/JsonLib/Names.lean`; step N3.
 * **con-leche**, [github.com/leanprover/con-leche](https://github.com/leanprover/con-leche): named in the plan for trial 2
   (performance.md, Order) for reading its one format in a single pass, without an index. Trial 2 left that part out; trees are read in
-  one pass since step E1, `json_lib/JsonLib/Internal/Direct.lean`.
+  one pass since step E1, `json_lib/JsonLib/Internal/Direct.lean`, and typed data, with serde's derived readers as the other model,
+  since step T5, `json_lib/JsonLib/Internal/FromText.lean`.
 * **Lean core**, [github.com/leanprover/lean4](https://github.com/leanprover/lean4), under the Apache License 2.0 as this repository:
   * the notation `json%` follows that of `Lean.Json`, `json_lib/JsonLib/Literals.lean`;
   * the form of derived data: constructors, a question mark at the end of a field, so that data written by core's `deriving` can be

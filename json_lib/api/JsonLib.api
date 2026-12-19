@@ -216,7 +216,8 @@ ctor JsonLib.Expected.stringEnd : JsonLib.Expected
 ctor JsonLib.Expected.value : JsonLib.Expected
 ctor JsonLib.Expected.valueOrBracket : JsonLib.Expected
 inductive JsonLib.FromJson : Type u → Type u
-ctor JsonLib.FromJson.mk : {α : Type u} → ({d : JsonLib.Doc} → d.Node → d.Decode α) → Option α → JsonLib.FromJson α
+def JsonLib.FromJson.fromText : {α : Type u} → [self : JsonLib.FromJson α] → JsonLib.Internal.FromText α fun {d} => JsonLib.FromJson.read
+ctor JsonLib.FromJson.mk : {α : Type u} → (read : {d : JsonLib.Doc} → d.Node → d.Decode α) → Option α → [fromText : JsonLib.Internal.FromText α fun {d} => read] → JsonLib.FromJson α
 def JsonLib.FromJson.ofLean : {α : Type} → [Lean.FromJson α] → JsonLib.FromJson α
 def JsonLib.FromJson.onMissing : {α : Type u} → [self : JsonLib.FromJson α] → Option α
 def JsonLib.FromJson.read : {α : Type u} → [self : JsonLib.FromJson α] → {d : JsonLib.Doc} → d.Node → d.Decode α
