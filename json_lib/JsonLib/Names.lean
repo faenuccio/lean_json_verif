@@ -11,6 +11,7 @@ public import Std.Data.TreeSet
 public import Std.Data.TreeMap
 public import Std.Data.TreeMap.Lemmas
 public import Std.Data.TreeSet.Lemmas
+public meta import JsonLib.Internal.Tag
 
 @[expose] public section
 
@@ -174,7 +175,7 @@ theorem _root_.JsonLib.Internal.Names.Stored.set {t : Array Nat} {mask y j v : N
   · exact hm m (by simpa using hm') h1 h2
 
 /-- A value that `probe` finds an empty slot for does not stand in the table. -/
-theorem not_stored {t : Array Nat} {mask x left : Nat} (hp : Internal.Names.probe t x (x &&& mask) left < t.size) : ¬ Internal.Names.Stored t mask x := by
+@[json_internal] theorem not_stored {t : Array Nat} {mask x left : Nat} (hp : Internal.Names.probe t x (x &&& mask) left < t.size) : ¬ Internal.Names.Stored t mask x := by
   rintro ⟨j', hj', e, hle, hm⟩
   obtain ⟨hr, h0, hle', hm'⟩ := Internal.Names.probe_spec rfl hp
   rcases Nat.lt_trichotomy j' (Internal.Names.probe t x (x &&& mask) left) with h | h | h

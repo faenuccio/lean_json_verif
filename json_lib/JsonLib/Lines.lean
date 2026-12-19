@@ -13,6 +13,7 @@ module
 
 public import JsonLib.Reader
 public import JsonLib.FromJson
+public meta import JsonLib.Internal.Tag
 
 @[expose] public section
 
@@ -136,6 +137,7 @@ structure LineReader where
   number : Nat
   /-- what has been read of it -/
   line : ByteArray
+attribute [json_internal] JsonLib.LineReader.line JsonLib.LineReader.mk JsonLib.LineReader.number JsonLib.LineReader.options
 
 namespace LineReader
 
@@ -143,7 +145,7 @@ namespace LineReader
 def start (o : ReadOptions := {}) : LineReader := ⟨o, 1, .empty⟩
 
 /-- `piece` from `i` on; the results are put after `out`. -/
-def feedFrom (o : ReadOptions) (piece : ByteArray) (i number : Nat) (line : ByteArray)
+@[json_internal] def feedFrom (o : ReadOptions) (piece : ByteArray) (i number : Nat) (line : ByteArray)
     (out : Array (Nat × Except ParseError Doc)) : Array (Nat × Except ParseError Doc) × LineReader :=
   let j := lineEnd piece i
   let line := Line.extend o line piece i j
@@ -163,7 +165,7 @@ def feed : LineReader → ByteArray → Array (Nat × Except ParseError Doc) × 
   | ⟨o, number, line⟩, piece => feedFrom o piece 0 number line #[]
 
 /-- `feedFrom`, but each result goes to `f` as soon as its line has ended, and is not kept (`foldFrom_eq` in `JsonLibVerif`). -/
-@[specialize] def foldFrom {m : Type → Type} [Monad m] {β : Type} (f : β → Nat → Except ParseError Doc → m β) (o : ReadOptions)
+@[json_internal, specialize] def foldFrom {m : Type → Type} [Monad m] {β : Type} (f : β → Nat → Except ParseError Doc → m β) (o : ReadOptions)
     (piece : ByteArray) (i number : Nat) (line : ByteArray) (acc : β) : m (β × LineReader) :=
   let j := lineEnd piece i
   let line := Line.extend o line piece i j
@@ -176,7 +178,7 @@ def feed : LineReader → ByteArray → Array (Nat × Except ParseError Doc) × 
 termination_by piece.size - i
 
 /-- `feed`, with each result given to `f`. -/
-@[inline] def foldPiece {m : Type → Type} [Monad m] {β : Type} (f : β → Nat → Except ParseError Doc → m β) :
+@[json_internal, inline] def foldPiece {m : Type → Type} [Monad m] {β : Type} (f : β → Nat → Except ParseError Doc → m β) :
     LineReader → ByteArray → β → m (β × LineReader)
   | ⟨o, number, line⟩, piece, acc => foldFrom f o piece 0 number line acc
 
@@ -184,7 +186,7 @@ termination_by piece.size - i
 def finish (r : LineReader) : Option (Nat × Except ParseError Doc) := Line.result? r.options r.number r.line
 
 /-- Feed the pieces, then finish; the results are put after `out`. -/
-def readFrom (r : LineReader) (out : Array (Nat × Except ParseError Doc)) : List ByteArray → Array (Nat × Except ParseError Doc)
+@[json_internal] def readFrom (r : LineReader) (out : Array (Nat × Except ParseError Doc)) : List ByteArray → Array (Nat × Except ParseError Doc)
   | [] => out ++ r.finish.toArray
   | p :: ps => let (rs, r) := r.feed p; readFrom r (out ++ rs) ps
 
@@ -228,6 +230,7 @@ where
     else
       let (acc, r) ← r.foldPiece f piece acc
       go r acc
+attribute [json_internal] JsonLib.Doc.foldLines.go
 
 /-- Read JSON Lines from the ordinary file `path`, and go through them with `f`, as `Doc.foldLines` does, in blocks of 64 KB. One
 block and one line are in memory, and the document of this line. If the file cannot be opened, or an error occurs while it is read, this is an error in `IO`;

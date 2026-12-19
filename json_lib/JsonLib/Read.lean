@@ -9,6 +9,7 @@ the same tree is proved (`JsonLib.Internal.parseBytes_of_directOf`).
 module
 
 public import JsonLib.Internal.DirectProof
+public meta import JsonLib.Internal.Tag
 
 @[expose] public section
 
@@ -24,7 +25,7 @@ def _root_.JsonLib.Internal.Json.parseBytesFast (input : ByteArray) (o : ReadOpt
     | none => parseBytes input o
   else parseBytes input o
 
-@[csimp] theorem parseBytes_fast : @parseBytes = @Internal.Json.parseBytesFast := by
+@[json_internal, csimp] theorem parseBytes_fast : @parseBytes = @Internal.Json.parseBytesFast := by
   funext a o
   unfold Internal.Json.parseBytesFast
   split

@@ -498,11 +498,14 @@ In the proof package: `JsonMeans` (`Means`), `FromJsonSpec`, `FromJsonErrors`, `
 theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, LawfulJson` gives instances of all six. The instances
 `EquivBEq Json` and `LawfulHashable Json` are there too.
 
-**Internal, though outside `Internal`.** `Doc`: `packed`, `index`, `offset`, `above`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `slot`, `code`,
-`second`, `start`, `stop`, `endOf`, `stopSlot`, `entriesInside`, `longWord`, `word`, `intSlow?`, `intFast?`, `natSlow?`, `natFast?`, `floatFast?`, `choose`, `slotFrom`, `slotOf`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `fieldSlot?`, `fieldFast`, `firstRoom`, `readArray`, `floatNamed?`,
-`intOfBits?`, `natOfBits?`, `numeral?`, `natInString?`, `notNat`, `natOrDigits?`, `uint64?`, `uint64Slow?`, `uint64Fast?`, `int64?`, `int64Slow?`, `int64Fast?`, and what derived readers consist of: `place`, `placeNear`, `distinctNames`, `display`, `entries`, `entriesFrom`, `entriesSlow`, `plainEntries`, `plainEntriesFrom`, `entriesFast`, `nameError`, `variant`, `variantPlace`, `variantSlow`, `variantFast`, `items`,
-`Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`, `foldFrom`, `foldPiece`; `Reader`: its constructors. `JsonNumber.ofNat`. These stay public because
-public definitions or derived code use them, and while the library is `@[expose]` a public definition cannot use a private name; fields cannot move.
+**Internal, though outside `Internal`.** Some names are public only because public definitions, derived code or the proofs
+use them, and cannot move into `JsonLib.Internal`: while the library is `@[expose]` a public definition cannot use a private
+name, and fields and constructors cannot move. They are marked `@[json_internal]` where they are defined (for fields and
+constructors, `attribute [json_internal]` after the structure); [`JsonLib/Internal/Tag.lean`](JsonLib/Internal/Tag.lean) says
+what the mark means. Most are parts of `Doc` and `Doc.Node` (`Doc.packed`, `Doc.Node.slot`, `Doc.Node.place`, the `…Fast` and
+`…Slow` functions), what derived readers consist of, the fields of `LineReader` and the constructors of `Reader`. A marked
+name and the names below it are left out of [`api/JsonLib.api`](api/JsonLib.api) and of the API reference;
+`lake env lean --run scripts/api_dump.lean --marked` lists them.
 Helpers that nothing public needs are in the namespace `JsonLib.Internal` (for example `Internal.Json.treeOptions`,
 `Internal.JsonNumber.signed`, `Internal.Names.empty`, `Internal.Doc.Node.rest`), which is not part of the interface.
 

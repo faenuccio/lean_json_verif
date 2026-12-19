@@ -28,178 +28,55 @@ def JsonLib.DecodeError.pointer : JsonLib.DecodeError → JsonLib.Pointer
 def JsonLib.DecodeError.pos : JsonLib.DecodeError → Option JsonLib.Position
 inductive JsonLib.Doc : Type
 def JsonLib.Doc.Decode : JsonLib.Doc → Type u → Type u
-def JsonLib.Doc.Decode.andThen : {d : JsonLib.Doc} → {α β : Type} → d.Decode α → (α → d.Decode β) → d.Decode β
-def JsonLib.Doc.Decode.done : {d : JsonLib.Doc} → {α : Type} → α → d.Decode α
-def JsonLib.Doc.Decode.inside : {d : JsonLib.Doc} → {α : Type} → (n : d.Node) → ({d' : JsonLib.Doc} → (m : d'.Node) → JsonLib.Internal.Doc.Node.rest m < JsonLib.Internal.Doc.Node.rest n → d'.Decode α) → JsonLib.FromJson α
 inductive JsonLib.Doc.Error : JsonLib.Doc → Type
 def JsonLib.Doc.Error.kind : {d : JsonLib.Doc} → d.Error → JsonLib.DecodeError.Kind
 def JsonLib.Doc.Error.locate : {d : JsonLib.Doc} → d.Error → JsonLib.DecodeError
 ctor JsonLib.Doc.Error.mk : {d : JsonLib.Doc} → d.Node → JsonLib.DecodeError.Kind → d.Error
 def JsonLib.Doc.Error.node : {d : JsonLib.Doc} → d.Error → d.Node
 inductive JsonLib.Doc.Node : JsonLib.Doc → Type
-def JsonLib.Doc.Node.FirstAt : Array String → Nat → Prop
 def JsonLib.Doc.Node.allMembers? : {d : JsonLib.Doc} → d.Node → Except d.Error (Array (d.Node × d.Node))
 def JsonLib.Doc.Node.at? : {d : JsonLib.Doc} → d.Node → Nat → Except d.Error (Option d.Node)
-def JsonLib.Doc.Node.at?.find : {d : JsonLib.Doc} → d.Node → Nat → Nat → Option d.Node
 def JsonLib.Doc.Node.atPointer? : {d : JsonLib.Doc} → d.Node → JsonLib.Pointer → Except d.Error (Option d.Node)
 def JsonLib.Doc.Node.bool? : {d : JsonLib.Doc} → d.Node → Except d.Error Bool
-def JsonLib.Doc.Node.choose : {d : JsonLib.Doc} → Nat → d.Node → d.Node → Except d.Error Nat
-def JsonLib.Doc.Node.code : {d : JsonLib.Doc} → d.Node → Nat
-def JsonLib.Doc.Node.convertError : {d : JsonLib.Doc} → {α : Type u} → d.Node → String → JsonLib.ConvertError → Except d.Error α
 def JsonLib.Doc.Node.decode? : {d : JsonLib.Doc} → d.Node → (α : Type) → [JsonLib.FromJson α] → Except JsonLib.DecodeError α
 def JsonLib.Doc.Node.decodeAt? : {d : JsonLib.Doc} → d.Node → (α : Type) → [JsonLib.FromJson α] → Array JsonLib.PathSegment → Except JsonLib.DecodeError (Option α)
-def JsonLib.Doc.Node.display : {d : JsonLib.Doc} → d.Node → String
-def JsonLib.Doc.Node.distinctNames : Array String → Bool
 def JsonLib.Doc.Node.elems? : {d : JsonLib.Doc} → d.Node → Except d.Error (Array d.Node)
-def JsonLib.Doc.Node.endOf : {d : JsonLib.Doc} → d.Node → Nat
-def JsonLib.Doc.Node.entries : {d : JsonLib.Doc} → d.Node → Array String → Option (String → JsonLib.DecodeError.Kind) → Except d.Error (Array Nat)
-def JsonLib.Doc.Node.entriesFast : {d : JsonLib.Doc} → d.Node → Array String → Option (String → JsonLib.DecodeError.Kind) → Except d.Error (Array Nat)
-def JsonLib.Doc.Node.entriesFrom : (d : JsonLib.Doc) → Array String → Option (String → JsonLib.DecodeError.Kind) → Bool → Nat → Nat → Nat → Array Nat → Except d.Error (Array Nat)
-def JsonLib.Doc.Node.entriesInside : {d : JsonLib.Doc} → d.Node → Nat
-def JsonLib.Doc.Node.entriesSlow : {d : JsonLib.Doc} → d.Node → Array String → Option (String → JsonLib.DecodeError.Kind) → Bool → Array Nat → Except d.Error (Array Nat)
-theorem JsonLib.Doc.Node.entries_fast : @JsonLib.Doc.Node.entries = @JsonLib.Doc.Node.entriesFast
-theorem JsonLib.Doc.Node.entries_slow : ∀ {d : JsonLib.Doc} {n : d.Node} {names : Array String} {unknown : Option (String → JsonLib.DecodeError.Kind)} {near : Bool}, (near = true → names.toList.Nodup) → n.entries names unknown = n.entriesSlow names unknown near (Array.replicate names.size 0)
 def JsonLib.Doc.Node.entry : {d : JsonLib.Doc} → d.Node → Nat
-theorem JsonLib.Doc.Node.equalFrom_unique : ∀ {a : ByteArray} {i : USize} {s t : String} {j : Nat}, JsonLib.Internal.equalFrom a i s j = true → JsonLib.Internal.equalFrom a i t j = true → s.utf8ByteSize = t.utf8ByteSize → ∀ (m : Nat) (h1 : m < s.utf8ByteSize) (h2 : m < t.utf8ByteSize), j ≤ m → s.getUTF8Byte { byteIdx := m } h1 = t.getUTF8Byte { byteIdx := m } h2
 def JsonLib.Doc.Node.fail : {d : JsonLib.Doc} → {α : Type u} → d.Node → JsonLib.DecodeError.Kind → Except d.Error α
 def JsonLib.Doc.Node.field : {d : JsonLib.Doc} → d.Node → (α : Type) → [JsonLib.FromJson α] → String → optParam (Option α) none → d.Decode α
-def JsonLib.Doc.Node.fieldAt : {d : JsonLib.Doc} → d.Node → (α : Type) → [inst : JsonLib.FromJson α] → String → Nat → optParam (Option α) JsonLib.FromJson.onMissing → d.Decode α
-def JsonLib.Doc.Node.fieldFast : {d : JsonLib.Doc} → d.Node → (α : Type) → [JsonLib.FromJson α] → String → optParam (Option α) none → d.Decode α
-def JsonLib.Doc.Node.fieldSlot? : {d : JsonLib.Doc} → d.Node → String → Except d.Error Nat
-theorem JsonLib.Doc.Node.field_fast : @JsonLib.Doc.Node.field = @JsonLib.Doc.Node.fieldFast
 def JsonLib.Doc.Node.find? : {d : JsonLib.Doc} → d.Node → Array JsonLib.PathSegment → Except d.Error (Option d.Node)
-theorem JsonLib.Doc.Node.firstAt_place : ∀ {d : JsonLib.Doc} {k : d.Node} {names : Array String}, k.place names < names.size → JsonLib.Doc.Node.FirstAt names (k.place names + 1)
-def JsonLib.Doc.Node.firstRoom : {d : JsonLib.Doc} → d.Node → Nat
-theorem JsonLib.Doc.Node.firstRoom_le : ∀ {d : JsonLib.Doc} (n : d.Node), n.firstRoom ≤ 16
 def JsonLib.Doc.Node.float? : {d : JsonLib.Doc} → d.Node → Except d.Error Float
-theorem JsonLib.Doc.Node.float?_fast : @JsonLib.Doc.Node.float? = @JsonLib.Doc.Node.floatFast?
-def JsonLib.Doc.Node.floatFast? : {d : JsonLib.Doc} → d.Node → Except d.Error Float
-def JsonLib.Doc.Node.floatNamed? : {d : JsonLib.Doc} → d.Node → Option Float
 def JsonLib.Doc.Node.foldElems : {d : JsonLib.Doc} → {β : Type} → d.Node → (β → d.Node → Except d.Error β) → β → Except d.Error β
-def JsonLib.Doc.Node.foldFrom : {β ε : Type} → Array Nat → (β → Nat → Except ε β) → Nat → Nat → β → Except ε β
 def JsonLib.Doc.Node.foldMembers : {d : JsonLib.Doc} → {β : Type} → d.Node → (β → d.Node → d.Node → Except d.Error β) → β → Except d.Error β
-def JsonLib.Doc.Node.foldMembersFrom : {β ε : Type} → Array Nat → (β → Nat → Except ε β) → Nat → Nat → β → Except ε β
 def JsonLib.Doc.Node.get? : {d : JsonLib.Doc} → d.Node → String → Except d.Error (Option d.Node)
-theorem JsonLib.Doc.Node.get?_fast : @JsonLib.Doc.Node.get? = @JsonLib.Doc.Node.getFast?
-def JsonLib.Doc.Node.getFast? : {d : JsonLib.Doc} → d.Node → String → Except d.Error (Option d.Node)
-def JsonLib.Doc.Node.getSlow? : {d : JsonLib.Doc} → d.Node → String → Except d.Error (Option d.Node)
 instance JsonLib.Doc.Node.instForInExceptError : {d : JsonLib.Doc} → ForIn (Except d.Error) d.Node d.Node
-def JsonLib.Doc.Node.int64? : {d : JsonLib.Doc} → d.Node → Except d.Error Int64
-theorem JsonLib.Doc.Node.int64?_fast : @JsonLib.Doc.Node.int64? = @JsonLib.Doc.Node.int64Fast?
-def JsonLib.Doc.Node.int64Fast? : {d : JsonLib.Doc} → d.Node → Except d.Error Int64
-def JsonLib.Doc.Node.int64Slow? : {d : JsonLib.Doc} → d.Node → Except d.Error Int64
 def JsonLib.Doc.Node.int? : {d : JsonLib.Doc} → d.Node → Except d.Error Int
-theorem JsonLib.Doc.Node.int?_fast : @JsonLib.Doc.Node.int? = @JsonLib.Doc.Node.intFast?
-def JsonLib.Doc.Node.intFast? : {d : JsonLib.Doc} → d.Node → Except d.Error Int
-def JsonLib.Doc.Node.intOfBits? : {d : JsonLib.Doc} → d.Node → Nat → Bool → String → Except d.Error Int
-def JsonLib.Doc.Node.intSlow? : {d : JsonLib.Doc} → d.Node → Except d.Error Int
-def JsonLib.Doc.Node.isAt : {d : JsonLib.Doc} → USize → Nat → String → Bool
 def JsonLib.Doc.Node.isNull : {d : JsonLib.Doc} → d.Node → Bool
 def JsonLib.Doc.Node.isString : {d : JsonLib.Doc} → d.Node → String → Bool
-theorem JsonLib.Doc.Node.isString_eq_isAt : ∀ {d : JsonLib.Doc} {k : d.Node} {s : String}, k.second % 2 = 0 → k.isString s = JsonLib.Doc.Node.isAt (k.start + 1).toUSize (k.second / 2 - 1 - (k.start + 1).toUSize.toNat) s
 theorem JsonLib.Doc.Node.isString_unique : ∀ {d : JsonLib.Doc} {k : d.Node} {s t : String}, k.isString s = true → k.isString t = true → s = t
-def JsonLib.Doc.Node.items : {d : JsonLib.Doc} → d.Node → Nat → Except d.Error (Array d.Node)
 def JsonLib.Doc.Node.kind : {d : JsonLib.Doc} → d.Node → JsonLib.JsonKind
-def JsonLib.Doc.Node.longWord : {d : JsonLib.Doc} → d.Node → UInt64
 def JsonLib.Doc.Node.lookup? : {d : JsonLib.Doc} → d.Node → Array JsonLib.PathSegment → Option d.Node
 def JsonLib.Doc.Node.members? : {d : JsonLib.Doc} → d.Node → Except d.Error (Array (String × d.Node))
-def JsonLib.Doc.Node.nameError : Array String → Array String → String → JsonLib.DecodeError.Kind
 def JsonLib.Doc.Node.nat? : {d : JsonLib.Doc} → d.Node → Except d.Error Nat
-theorem JsonLib.Doc.Node.nat?_fast : @JsonLib.Doc.Node.nat? = @JsonLib.Doc.Node.natFast?
-def JsonLib.Doc.Node.natFast? : {d : JsonLib.Doc} → d.Node → Except d.Error Nat
-def JsonLib.Doc.Node.natInString? : {d : JsonLib.Doc} → {α : Type} → d.Node → Nat → (Nat → α) → Option α
-def JsonLib.Doc.Node.natOfBits? : {d : JsonLib.Doc} → d.Node → Nat → String → Except d.Error Nat
-def JsonLib.Doc.Node.natOrDigits? : {d : JsonLib.Doc} → {α : Type} → d.Node → Nat → String → (JsonLib.JsonNumber → Option α) → (Nat → α) → Except d.Error α
-def JsonLib.Doc.Node.natSlow? : {d : JsonLib.Doc} → d.Node → Except d.Error Nat
-def JsonLib.Doc.Node.notNat : {d : JsonLib.Doc} → d.Node → String → JsonLib.DecodeError.Kind
 def JsonLib.Doc.Node.num? : {d : JsonLib.Doc} → d.Node → Except d.Error JsonLib.JsonNumber
-def JsonLib.Doc.Node.numeral? : {d : JsonLib.Doc} → d.Node → Option String
-def JsonLib.Doc.Node.place : {d : JsonLib.Doc} → d.Node → Array String → optParam Nat 0 → Nat
-theorem JsonLib.Doc.Node.place.induct_unfolding : ∀ {d : JsonLib.Doc} (k : d.Node) (names : Array String) (motive : Nat → Nat → Prop), (∀ (x : Nat) (h : x < names.size), k.isString names[x] = true → motive x x) → (∀ (x : Nat) (h : x < names.size), ¬k.isString names[x] = true → motive (x + 1) (k.place names (x + 1)) → motive x (k.place names (x + 1))) → (∀ (x : Nat), ¬x < names.size → motive x names.size) → ∀ (i : Nat), motive i (k.place names i)
-def JsonLib.Doc.Node.placeAgain : {d : JsonLib.Doc} → d.Node → Array String → Nat → Nat
-theorem JsonLib.Doc.Node.placeAgain_eq : ∀ {d : JsonLib.Doc} {k : d.Node} {names : Array String} {j : Nat}, JsonLib.Doc.Node.FirstAt names j → k.placeAgain names j = k.place names
-def JsonLib.Doc.Node.placeAt : {d : JsonLib.Doc} → Array String → USize → Nat → Nat → Nat
-theorem JsonLib.Doc.Node.placeAt_eq : ∀ {d : JsonLib.Doc} {k : d.Node} {names : Array String} {a : USize} {l : Nat}, (∀ (s : String), k.isString s = JsonLib.Doc.Node.isAt a l s) → ∀ (i : Nat), JsonLib.Doc.Node.placeAt names a l i = k.place names i
-def JsonLib.Doc.Node.placeFast : {d : JsonLib.Doc} → d.Node → Array String → optParam Nat 0 → Nat
-def JsonLib.Doc.Node.placeLen : {d : JsonLib.Doc} → d.Node → Array String → Nat → Nat
-theorem JsonLib.Doc.Node.placeLen_eq : ∀ {d : JsonLib.Doc} {k : d.Node} {names : Array String} (i : Nat), k.placeLen names i = k.place names i
-def JsonLib.Doc.Node.placeNear : {d : JsonLib.Doc} → d.Node → Array String → Nat → Nat → Nat
-theorem JsonLib.Doc.Node.placeNear.induct_unfolding : ∀ {d : JsonLib.Doc} (k : d.Node) (names : Array String) (motive : Nat → Nat → Nat → Prop), (∀ (lo hi : Nat) (h : hi < names.size), k.isString names[hi] = true → motive lo hi hi) → (∀ (lo hi : Nat) (h : hi < names.size), ¬k.isString names[hi] = true → ∀ (h_2 : 0 < lo ∧ lo ≤ hi), k.isString names[lo - 1] = true → motive lo hi (lo - 1)) → (∀ (lo hi : Nat) (h : hi < names.size), ¬k.isString names[hi] = true → ∀ (h_2 : 0 < lo ∧ lo ≤ hi), ¬k.isString names[lo - 1] = true → motive (lo - 1) (hi + 1) (k.placeNear names (lo - 1) (hi + 1)) → motive lo hi (k.placeNear names (lo - 1) (hi + 1))) → (∀ (lo hi : Nat) (h : hi < names.size), ¬k.isString names[hi] = true → ¬(0 < lo ∧ lo ≤ hi) → motive 0 (hi + 1) (k.placeNear names 0 (hi + 1)) → motive lo hi (k.placeNear names 0 (hi + 1))) → (∀ (lo hi : Nat), ¬hi < names.size → ∀ (h : 0 < lo ∧ lo ≤ names.size), k.isString names[lo - 1] = true → motive lo hi (lo - 1)) → (∀ (lo hi : Nat), ¬hi < names.size → ∀ (h : 0 < lo ∧ lo ≤ names.size), ¬k.isString names[lo - 1] = true → motive (lo - 1) hi (k.placeNear names (lo - 1) hi) → motive lo hi (k.placeNear names (lo - 1) hi)) → (∀ (lo hi : Nat), ¬hi < names.size → ¬(0 < lo ∧ lo ≤ names.size) → motive lo hi names.size) → ∀ (lo hi : Nat), motive lo hi (k.placeNear names lo hi)
-def JsonLib.Doc.Node.placeNearAt : {d : JsonLib.Doc} → Array String → USize → Nat → Nat → Nat → Nat
-theorem JsonLib.Doc.Node.placeNearAt_eq : ∀ {d : JsonLib.Doc} {k : d.Node} {names : Array String} {a : USize} {l : Nat}, (∀ (s : String), k.isString s = JsonLib.Doc.Node.isAt a l s) → ∀ (lo hi : Nat), JsonLib.Doc.Node.placeNearAt names a l lo hi = k.placeNear names lo hi
-def JsonLib.Doc.Node.placeNearFast : {d : JsonLib.Doc} → d.Node → Array String → Nat → Nat → Nat
-def JsonLib.Doc.Node.placeNearLen : {d : JsonLib.Doc} → d.Node → Array String → Nat → Nat → Nat
-theorem JsonLib.Doc.Node.placeNearLen_eq : ∀ {d : JsonLib.Doc} {k : d.Node} {names : Array String} (lo hi : Nat), k.placeNearLen names lo hi = k.placeNear names lo hi
-theorem JsonLib.Doc.Node.placeNear_eq : ∀ {d : JsonLib.Doc} {k : d.Node} {names : Array String}, names.toList.Nodup → ∀ (lo hi : Nat), lo ≤ hi → lo ≤ names.size → (∀ (l : Nat) (h : l < names.size), lo ≤ l → l < hi → ¬k.isString names[l] = true) → k.placeNear names lo hi = k.place names
-theorem JsonLib.Doc.Node.placeNear_fast : @JsonLib.Doc.Node.placeNear = @JsonLib.Doc.Node.placeNearFast
-theorem JsonLib.Doc.Node.place_eq : ∀ {d : JsonLib.Doc} {k : d.Node} {names : Array String}, names.toList.Nodup → ∀ {i : Nat} (hi : i < names.size), k.isString names[i] = true → ∀ {j : Nat}, j ≤ i → k.place names j = i
-theorem JsonLib.Doc.Node.place_fast : @JsonLib.Doc.Node.place = @JsonLib.Doc.Node.placeFast
-theorem JsonLib.Doc.Node.place_first : ∀ {d : JsonLib.Doc} {k : d.Node} {names : Array String} {i : Nat} (hi : i < names.size), k.isString names[i] = true → (∀ (l : Nat) (h : l < names.size), l < i → ¬k.isString names[l] = true) → ∀ {j : Nat}, j ≤ i → k.place names j = i
-theorem JsonLib.Doc.Node.place_le : ∀ {d : JsonLib.Doc} {k : d.Node} {names : Array String} (i : Nat), k.place names i ≤ names.size
-theorem JsonLib.Doc.Node.place_lt : ∀ {d : JsonLib.Doc} {k : d.Node} {names : Array String} (j : Nat) (hi : k.place names j < names.size), k.isString names[k.place names j] = true ∧ ∀ (l : Nat) (h : l < names.size), j ≤ l → l < k.place names j → ¬k.isString names[l] = true
-theorem JsonLib.Doc.Node.place_none : ∀ {d : JsonLib.Doc} {k : d.Node} {names : Array String}, (∀ (l : Nat) (h : l < names.size), ¬k.isString names[l] = true) → ∀ (j : Nat), k.place names j = names.size
-def JsonLib.Doc.Node.plainEntries : {d : JsonLib.Doc} → d.Node → Array String → Bool → Bool → Array Nat → Array Nat
-def JsonLib.Doc.Node.plainEntriesFrom : JsonLib.Doc → Array String → Bool → Bool → Nat → Nat → Nat → Array Nat → Array Nat
-theorem JsonLib.Doc.Node.plainEntriesFrom_eq : ∀ {d : JsonLib.Doc} {names : Array String} {unknown : Option (String → JsonLib.DecodeError.Kind)} {near : Bool} {p left j : Nat} {s : Array Nat}, JsonLib.Doc.Node.plainEntriesFrom d names unknown.isSome near p left j s = match JsonLib.Doc.Node.entriesFrom d names unknown near p left j s with | Except.ok t => t | Except.error a => #[]
 def JsonLib.Doc.Node.position : {d : JsonLib.Doc} → d.Node → JsonLib.Position
-def JsonLib.Doc.Node.readArray : {d : JsonLib.Doc} → d.Node → (α : Type) → [JsonLib.FromJson α] → d.Decode (Array α)
-def JsonLib.Doc.Node.second : {d : JsonLib.Doc} → d.Node → Nat
 def JsonLib.Doc.Node.size : {d : JsonLib.Doc} → d.Node → Nat
-def JsonLib.Doc.Node.slot : {d : JsonLib.Doc} → d.Node → Nat
-def JsonLib.Doc.Node.slotFrom : JsonLib.Doc → String → Nat → Nat → Nat → Nat
-theorem JsonLib.Doc.Node.slotFrom_eq : ∀ {d : JsonLib.Doc} {name : String} {p left old : Nat}, JsonLib.Doc.Node.slotFrom d name p left old = match JsonLib.Doc.Node.foldMembersFrom d.packed (fun old p => if (JsonLib.Internal.node d p).isString name = true then JsonLib.Doc.Node.choose old (JsonLib.Internal.node d p) (JsonLib.Internal.node d (p + 1)) else Except.ok old) p left old with | Except.ok v => v | Except.error a => 1
-def JsonLib.Doc.Node.slotOf : {d : JsonLib.Doc} → d.Node → String → Nat
-theorem JsonLib.Doc.Node.slotOf_eq : ∀ {d : JsonLib.Doc} {n : d.Node} {name : String}, n.slotOf name ≠ 1 → n.get? name = Except.ok (if n.slotOf name = 0 then none else some (JsonLib.Internal.node d (n.slotOf name)))
 def JsonLib.Doc.Node.source : {d : JsonLib.Doc} → d.Node → ByteArray
-def JsonLib.Doc.Node.start : {d : JsonLib.Doc} → d.Node → Nat
-def JsonLib.Doc.Node.stop : {d : JsonLib.Doc} → d.Node → Nat
-def JsonLib.Doc.Node.stop.close : {d : JsonLib.Doc} → Nat → Nat → Nat → Nat
-def JsonLib.Doc.Node.stopSlot : {d : JsonLib.Doc} → d.Node → Nat
 def JsonLib.Doc.Node.str? : {d : JsonLib.Doc} → d.Node → Except d.Error String
-theorem JsonLib.Doc.Node.str?_checked : @JsonLib.Doc.Node.str? = @JsonLib.Doc.Node.strChecked?
-def JsonLib.Doc.Node.strChecked? : {d : JsonLib.Doc} → d.Node → Except d.Error String
-theorem JsonLib.Doc.Node.stringEnd_node : ∀ {d : JsonLib.Doc} (n : d.Node), n.code = JsonLib.Internal.kString → JsonLib.Internal.stringEnd d.bytes (n.start + 1).toUSize false = n.second
 def JsonLib.Doc.Node.toJson : {d : JsonLib.Doc} → d.Node → Except d.Error JsonLib.Json
-def JsonLib.Doc.Node.uint64? : {d : JsonLib.Doc} → d.Node → Except d.Error UInt64
-theorem JsonLib.Doc.Node.uint64?_fast : @JsonLib.Doc.Node.uint64? = @JsonLib.Doc.Node.uint64Fast?
-def JsonLib.Doc.Node.uint64Fast? : {d : JsonLib.Doc} → d.Node → Except d.Error UInt64
-def JsonLib.Doc.Node.uint64Slow? : {d : JsonLib.Doc} → d.Node → Except d.Error UInt64
 def JsonLib.Doc.Node.units? : {d : JsonLib.Doc} → d.Node → Except d.Error (Array UInt16)
-def JsonLib.Doc.Node.variant : {d : JsonLib.Doc} → d.Node → Array String → Array String → Except d.Error (Nat × d.Node)
-def JsonLib.Doc.Node.variantFast : {d : JsonLib.Doc} → d.Node → Array String → Array String → Except d.Error (Nat × d.Node)
-def JsonLib.Doc.Node.variantPlace : {d : JsonLib.Doc} → d.Node → Array String → Array String → Nat
-def JsonLib.Doc.Node.variantSlow : {d : JsonLib.Doc} → d.Node → Array String → Array String → Nat → Except d.Error (Nat × d.Node)
-theorem JsonLib.Doc.Node.variantSlow_eq : ∀ {d : JsonLib.Doc} {n : d.Node} {plain tagged : Array String}, ¬n.code = JsonLib.Internal.kString → n.variantSlow plain tagged 2 = n.variant plain tagged
-theorem JsonLib.Doc.Node.variant_fast : @JsonLib.Doc.Node.variant = @JsonLib.Doc.Node.variantFast
-def JsonLib.Doc.Node.word : {d : JsonLib.Doc} → d.Node → UInt64
-theorem JsonLib.Doc.Node.word_eq : ∀ {d : JsonLib.Doc} {n : d.Node}, n.word ≠ JsonLib.Internal.noWord → ∃ x, n.num? = Except.ok x ∧ JsonLib.Internal.wordOf x.neg x.coeff x.exp = n.word
 def JsonLib.Doc.Node.wrongType : {d : JsonLib.Doc} → {α : Type u} → d.Node → String → Except d.Error α
-def JsonLib.Doc.above : JsonLib.Doc → Nat
 def JsonLib.Doc.bytes : JsonLib.Doc → ByteArray
 def JsonLib.Doc.decode? : JsonLib.Doc → (α : Type) → [JsonLib.FromJson α] → Except JsonLib.DecodeError α
 def JsonLib.Doc.foldLines : {β : Type} → IO.FS.Stream → (β → Nat → Except JsonLib.ParseError JsonLib.Doc → IO β) → β → optParam JsonLib.ReadOptions { } → optParam Bool false → IO β
-opaque JsonLib.Doc.foldLines.go : {β : Type} → IO.FS.Stream → (β → Nat → Except JsonLib.ParseError JsonLib.Doc → IO β) → Bool → JsonLib.LineReader → β → IO β
 def JsonLib.Doc.foldLinesOfFile : {β : Type} → System.FilePath → (β → Nat → Except JsonLib.ParseError JsonLib.Doc → IO β) → β → optParam JsonLib.ReadOptions { } → IO β
-def JsonLib.Doc.index : JsonLib.Doc → Array Nat
 instance JsonLib.Doc.instToStringError : {d : JsonLib.Doc} → ToString d.Error
-ctor JsonLib.Doc.mk : (bytes : ByteArray) → (packed : Array Nat) → JsonLib.ReadOptions → Nat → Nat → bytes.size < USize.size → JsonLib.Internal.index bytes = some packed → JsonLib.Doc
 def JsonLib.Doc.node? : (d : JsonLib.Doc) → Nat → Option d.Node
-def JsonLib.Doc.offset : JsonLib.Doc → Nat
 def JsonLib.Doc.options : JsonLib.Doc → JsonLib.ReadOptions
-def JsonLib.Doc.packed : JsonLib.Doc → Array Nat
 def JsonLib.Doc.parse : String → optParam JsonLib.ReadOptions { } → Except JsonLib.ParseError JsonLib.Doc
 def JsonLib.Doc.parseBytes : ByteArray → optParam JsonLib.ReadOptions { } → Except JsonLib.ParseError JsonLib.Doc
-def JsonLib.Doc.parseFrom : ByteArray → JsonLib.ReadOptions → Nat → Except JsonLib.ParseError JsonLib.Doc
-def JsonLib.Doc.parseFrom.go : ByteArray → JsonLib.ReadOptions → Nat → Except JsonLib.ParseError JsonLib.Doc
 def JsonLib.Doc.parseStream : IO.FS.Stream → optParam JsonLib.ReadOptions { } → IO (Except JsonLib.ParseError JsonLib.Doc)
-opaque JsonLib.Doc.parseStream.go : IO.FS.Stream → JsonLib.Reader → IO (Except JsonLib.ParseError JsonLib.Doc)
-def JsonLib.Doc.pathTo : JsonLib.Doc → Nat → Nat → Array JsonLib.PathSegment → Nat → Array JsonLib.PathSegment
-def JsonLib.Doc.pathTo.child : Nat → (Nat → Nat) → Nat → Nat → Nat → Nat × Nat
-def JsonLib.Doc.replaces : JsonLib.Doc → Bool
 def JsonLib.Doc.root : (d : JsonLib.Doc) → d.Node
-theorem JsonLib.Doc.small : ∀ (self : JsonLib.Doc), self.bytes.size < USize.size
-theorem JsonLib.Doc.stringEnd_eq : ∀ (d : JsonLib.Doc) (p : Nat), JsonLib.Internal.kindAt d.packed p = JsonLib.Internal.kString → JsonLib.Internal.stringEnd d.bytes (JsonLib.Internal.startAt d.packed p + 1).toUSize false = JsonLib.Internal.stringAt d.packed p
-theorem JsonLib.Doc.valid : ∀ (self : JsonLib.Doc), JsonLib.Internal.index self.bytes = some self.packed
 inductive JsonLib.Expected : Type
 ctor JsonLib.Expected.colon : JsonLib.Expected
 ctor JsonLib.Expected.commaOrBrace : JsonLib.Expected
@@ -216,14 +93,12 @@ ctor JsonLib.Expected.stringEnd : JsonLib.Expected
 ctor JsonLib.Expected.value : JsonLib.Expected
 ctor JsonLib.Expected.valueOrBracket : JsonLib.Expected
 inductive JsonLib.FromJson : Type u → Type u
-def JsonLib.FromJson.fromText : {α : Type u} → [self : JsonLib.FromJson α] → JsonLib.Internal.FromText α fun {d} => JsonLib.FromJson.read
 ctor JsonLib.FromJson.mk : {α : Type u} → (read : {d : JsonLib.Doc} → d.Node → d.Decode α) → Option α → [fromText : JsonLib.Internal.FromText α fun {d} => read] → JsonLib.FromJson α
 def JsonLib.FromJson.ofLean : {α : Type} → [Lean.FromJson α] → JsonLib.FromJson α
 def JsonLib.FromJson.onMissing : {α : Type u} → [self : JsonLib.FromJson α] → Option α
 def JsonLib.FromJson.read : {α : Type u} → [self : JsonLib.FromJson α] → {d : JsonLib.Doc} → d.Node → d.Decode α
 inductive JsonLib.Json : Type
 def JsonLib.Json.appendTo : JsonLib.Json → String → String
-theorem JsonLib.Json.appendTo_fast : JsonLib.Json.appendTo = JsonLib.Internal.Json.appendToFast
 ctor JsonLib.Json.arr : Array JsonLib.Json → JsonLib.Json
 theorem JsonLib.Json.arr_ne_num : ∀ (n : JsonLib.JsonNumber) (es : Array JsonLib.Json), JsonLib.Json.arr es ≠ JsonLib.Json.num n
 def JsonLib.Json.at? : JsonLib.Json → Nat → Option JsonLib.Json
@@ -285,7 +160,6 @@ theorem JsonLib.Json.obj_ne_num : ∀ (n : JsonLib.JsonNumber) (ns : JsonLib.Nam
 def JsonLib.Json.ofLean : Lean.Json → JsonLib.Json
 def JsonLib.Json.parse : String → optParam JsonLib.ReadOptions { } → Except JsonLib.ParseError JsonLib.Json
 def JsonLib.Json.parseBytes : ByteArray → optParam JsonLib.ReadOptions { } → Except JsonLib.ParseError JsonLib.Json
-theorem JsonLib.Json.parseBytes_fast : @JsonLib.Json.parseBytes = @JsonLib.Internal.Json.parseBytesFast
 def JsonLib.Json.set : JsonLib.Json → String → JsonLib.Json → Option JsonLib.Json
 ctor JsonLib.Json.str : String → JsonLib.Json
 def JsonLib.Json.str? : JsonLib.Json → Option String
@@ -295,10 +169,7 @@ def JsonLib.Json.toLeanUpTo? : Option Nat → JsonLib.Json → Except JsonLib.Co
 def JsonLib.Json.write : JsonLib.Json → optParam JsonLib.WriteOptions { } → String
 def JsonLib.Json.writeBytes : JsonLib.Json → optParam JsonLib.WriteOptions { } → ByteArray
 def JsonLib.Json.writeCanonical : JsonLib.Json → Except JsonLib.DecodeError String
-theorem JsonLib.Json.writeCanonical_fast : JsonLib.Json.writeCanonical = JsonLib.Internal.Json.writeCanonicalFast
 def JsonLib.Json.writeTo : IO.FS.Stream → JsonLib.Json → optParam JsonLib.WriteOptions { } → IO Unit
-theorem JsonLib.Json.writeTo_fast : @JsonLib.Json.writeTo = @JsonLib.Internal.Json.writeToFast
-theorem JsonLib.Json.write_fast : @JsonLib.Json.write = @JsonLib.Internal.Json.writeFast
 inductive JsonLib.JsonKind : Type
 ctor JsonLib.JsonKind.array : JsonLib.JsonKind
 ctor JsonLib.JsonKind.bool : JsonLib.JsonKind
@@ -322,7 +193,6 @@ instance JsonLib.JsonNumber.instOrd : Ord JsonLib.JsonNumber
 instance JsonLib.JsonNumber.instRepr : Repr JsonLib.JsonNumber
 instance JsonLib.JsonNumber.instToString : ToString JsonLib.JsonNumber
 def JsonLib.JsonNumber.isShortest : JsonLib.JsonNumber → Bool
-theorem JsonLib.JsonNumber.isShortest_fast : JsonLib.JsonNumber.isShortest = JsonLib.Internal.JsonNumber.isShortestFast
 theorem JsonLib.JsonNumber.isShortest_mk : ∀ (neg : Bool) (c : Nat) (x : Int) (h : c % 10 ≠ 0 ∨ neg = false ∧ c = 0 ∧ x = 0), { neg := neg, coeff := c, exp := x, reduced := h }.isShortest = JsonLib.Internal.JsonNumber.isShortestParts neg c x
 def JsonLib.JsonNumber.make : Bool → Nat → Int → JsonLib.JsonNumber
 ctor JsonLib.JsonNumber.mk : (neg : Bool) → (coeff : Nat) → (exp : Int) → coeff % 10 ≠ 0 ∨ neg = false ∧ coeff = 0 ∧ exp = 0 → JsonLib.JsonNumber
@@ -330,15 +200,12 @@ def JsonLib.JsonNumber.neg : JsonLib.JsonNumber → Bool
 def JsonLib.JsonNumber.ofFloat? : Float → Option JsonLib.JsonNumber
 def JsonLib.JsonNumber.ofInt : Int → JsonLib.JsonNumber
 def JsonLib.JsonNumber.ofLean : Lean.JsonNumber → JsonLib.JsonNumber
-def JsonLib.JsonNumber.ofNat : Nat → JsonLib.JsonNumber
-theorem JsonLib.JsonNumber.ofNat_fast : JsonLib.JsonNumber.ofNat = JsonLib.Internal.JsonNumber.ofNatFast
 theorem JsonLib.JsonNumber.reduced : ∀ (self : JsonLib.JsonNumber), self.coeff % 10 ≠ 0 ∨ self.neg = false ∧ self.coeff = 0 ∧ self.exp = 0
 def JsonLib.JsonNumber.toFloat : JsonLib.JsonNumber → Float
 def JsonLib.JsonNumber.toISize? : JsonLib.JsonNumber → Option ISize
 def JsonLib.JsonNumber.toInt16? : JsonLib.JsonNumber → Option Int16
 def JsonLib.JsonNumber.toInt32? : JsonLib.JsonNumber → Option Int32
 def JsonLib.JsonNumber.toInt64? : JsonLib.JsonNumber → Option Int64
-theorem JsonLib.JsonNumber.toInt64?_fast : JsonLib.JsonNumber.toInt64? = JsonLib.Internal.JsonNumber.toInt64Fast?
 def JsonLib.JsonNumber.toInt8? : JsonLib.JsonNumber → Option Int8
 def JsonLib.JsonNumber.toInt? : JsonLib.JsonNumber → Except JsonLib.ConvertError Int
 def JsonLib.JsonNumber.toIntUpTo? : Option Nat → JsonLib.JsonNumber → Except JsonLib.ConvertError Int
@@ -371,16 +238,8 @@ def JsonLib.Limits.maxStringLength : JsonLib.Limits → Option Nat
 ctor JsonLib.Limits.mk : Option Nat → Option Nat → Option Nat → Option Nat → JsonLib.Limits
 inductive JsonLib.LineReader : Type
 def JsonLib.LineReader.feed : JsonLib.LineReader → ByteArray → Array (Nat × Except JsonLib.ParseError JsonLib.Doc) × JsonLib.LineReader
-def JsonLib.LineReader.feedFrom : JsonLib.ReadOptions → ByteArray → Nat → Nat → ByteArray → Array (Nat × Except JsonLib.ParseError JsonLib.Doc) → Array (Nat × Except JsonLib.ParseError JsonLib.Doc) × JsonLib.LineReader
 def JsonLib.LineReader.finish : JsonLib.LineReader → Option (Nat × Except JsonLib.ParseError JsonLib.Doc)
-def JsonLib.LineReader.foldFrom : {m : Type → Type} → [Monad m] → {β : Type} → (β → Nat → Except JsonLib.ParseError JsonLib.Doc → m β) → JsonLib.ReadOptions → ByteArray → Nat → Nat → ByteArray → β → m (β × JsonLib.LineReader)
-def JsonLib.LineReader.foldPiece : {m : Type → Type} → [Monad m] → {β : Type} → (β → Nat → Except JsonLib.ParseError JsonLib.Doc → m β) → JsonLib.LineReader → ByteArray → β → m (β × JsonLib.LineReader)
-def JsonLib.LineReader.line : JsonLib.LineReader → ByteArray
-ctor JsonLib.LineReader.mk : JsonLib.ReadOptions → Nat → ByteArray → JsonLib.LineReader
-def JsonLib.LineReader.number : JsonLib.LineReader → Nat
-def JsonLib.LineReader.options : JsonLib.LineReader → JsonLib.ReadOptions
 def JsonLib.LineReader.read : List ByteArray → optParam JsonLib.ReadOptions { } → Array (Nat × Except JsonLib.ParseError JsonLib.Doc)
-def JsonLib.LineReader.readFrom : JsonLib.LineReader → Array (Nat × Except JsonLib.ParseError JsonLib.Doc) → List ByteArray → Array (Nat × Except JsonLib.ParseError JsonLib.Doc)
 def JsonLib.LineReader.start : optParam JsonLib.ReadOptions { } → JsonLib.LineReader
 inductive JsonLib.LoneSurrogates : Type
 def JsonLib.LoneSurrogates.ofNat : Nat → JsonLib.LoneSurrogates
@@ -392,7 +251,6 @@ theorem JsonLib.Names.distinct : ∀ (self : JsonLib.Names), self.keys.toList.No
 instance JsonLib.Names.instInhabited : Inhabited JsonLib.Names
 def JsonLib.Names.keys : JsonLib.Names → Array String
 ctor JsonLib.Names.mk : (keys : Array String) → keys.toList.Nodup → JsonLib.Names
-theorem JsonLib.Names.not_stored : ∀ {t : Array Nat} {mask x left : Nat}, JsonLib.Internal.Names.probe t x (x &&& mask) left < t.size → ¬JsonLib.Internal.Names.Stored t mask x
 def JsonLib.Names.ofKeys? : Array String → Option JsonLib.Names
 inductive JsonLib.ParseError : Type
 inductive JsonLib.ParseError.Kind : Type
@@ -437,9 +295,7 @@ inductive JsonLib.Reader : Type
 def JsonLib.Reader.feed : JsonLib.Reader → ByteArray → Except JsonLib.ParseError JsonLib.Reader
 def JsonLib.Reader.finish : JsonLib.Reader → Except JsonLib.ParseError JsonLib.Doc
 def JsonLib.Reader.read : List ByteArray → optParam JsonLib.ReadOptions { } → Except JsonLib.ParseError JsonLib.Doc
-ctor JsonLib.Reader.reading : JsonLib.Internal.Reading → JsonLib.Reader
 def JsonLib.Reader.start : optParam JsonLib.ReadOptions { } → JsonLib.Reader
-ctor JsonLib.Reader.waiting : JsonLib.ReadOptions → ByteArray → JsonLib.Reader
 inductive JsonLib.RepeatedNames : Type
 ctor JsonLib.RepeatedNames.keepAll : JsonLib.RepeatedNames
 ctor JsonLib.RepeatedNames.keepFirst : JsonLib.RepeatedNames

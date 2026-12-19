@@ -14,6 +14,7 @@ module
 
 public import JsonLib.Doc
 public import JsonLib.Internal.Pieces
+public meta import JsonLib.Internal.Tag
 
 @[expose] public section
 
@@ -85,6 +86,7 @@ inductive Reader where
   | waiting (options : ReadOptions) (held : ByteArray)
   /-- The machine has begun. -/
   | reading (r : Reading)
+attribute [json_internal] JsonLib.Reader.reading JsonLib.Reader.waiting
 
 namespace Reader
 
@@ -133,5 +135,6 @@ where
     match r.feed piece with
     | .ok r => go r
     | .error e => return .error e
+attribute [json_internal] JsonLib.Doc.parseStream.go
 
 end JsonLib

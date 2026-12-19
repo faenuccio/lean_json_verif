@@ -15,6 +15,7 @@ module
 public import JsonLib.Internal.Append
 public import JsonLib.OfFloat
 public import JsonLib.Errors
+public meta import JsonLib.Internal.Tag
 
 @[expose] public section
 
@@ -43,7 +44,7 @@ theorem JsonNumber.isShortest_mk (neg : Bool) (c : Nat) (x : Int) (h : c % 10 �
     rw [Bool.eq_iff_iff]
     simp only [decide_eq_true_eq, Option.some.injEq, JsonNumber.mk.injEq, Bool.and_eq_true, beq_iff_eq, and_assoc]
 
-@[csimp] theorem JsonNumber.isShortest_fast : @isShortest = @Internal.JsonNumber.isShortestFast := by
+@[json_internal, csimp] theorem JsonNumber.isShortest_fast : @isShortest = @Internal.JsonNumber.isShortestFast := by
   funext n
   obtain ⟨neg, c, x, h⟩ := n
   exact isShortest_mk neg c x h
@@ -627,7 +628,7 @@ theorem writeSorted_eq {j : Json} {s : String} (h : writeSorted j = some s) : j.
 
 end Internal
 
-@[csimp] theorem Json.writeCanonical_fast : @Json.writeCanonical = @Internal.Json.writeCanonicalFast := by
+@[json_internal, csimp] theorem Json.writeCanonical_fast : @Json.writeCanonical = @Internal.Json.writeCanonicalFast := by
   funext j
   unfold Internal.Json.writeCanonicalFast
   split

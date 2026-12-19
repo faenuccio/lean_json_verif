@@ -13,6 +13,7 @@ public import JsonLib.Internal.Ends
 public import JsonLib.Errors
 public import JsonLib.Options
 public import Std.Data.TreeSet
+public meta import JsonLib.Internal.Tag
 
 @[expose] public section
 
@@ -39,12 +40,14 @@ structure Doc where
   small : bytes.size < USize.size
   /-- The index is that of the text. -/
   valid : Internal.index bytes = some packed
+attribute [json_internal] JsonLib.Doc.above JsonLib.Doc.mk JsonLib.Doc.offset JsonLib.Doc.packed JsonLib.Doc.small JsonLib.Doc.valid
 
 /-- A value or a name inside `d`. At run time a number. -/
 structure Doc.Node (d : Doc) where
   private mk ::
   /-- the number of values and names before it in the text -/
   slot : Nat
+attribute [json_internal] JsonLib.Doc.Node.slot
 
 /-- A number that identifies the node in its document: `Doc.node?` gives the node back. -/
 @[inline] def Doc.Node.entry {d : Doc} (n : d.Node) : Nat := 2 * n.slot
@@ -332,10 +335,10 @@ namespace Doc
 
 /-- Two numbers for each value and name, as `JsonLib.Internal.Machine` describes them: the index by which the proofs say what a
 node stands for. The accessors use `packed`. -/
-def index (d : Doc) : Array Nat := unpack d.packed
+@[json_internal] def index (d : Doc) : Array Nat := unpack d.packed
 
 /-- Read a text without a byte order mark. -/
-def parseFrom (a : ByteArray) (o : ReadOptions) (offset : Nat) : Except ParseError Doc :=
+@[json_internal] def parseFrom (a : ByteArray) (o : ReadOptions) (offset : Nat) : Except ParseError Doc :=
   match o.limits.maxBytes with
   | some n => if n < a.size then .error ⟨position a offset n, .overLimit .bytes n⟩ else go
   | none => go
@@ -400,7 +403,7 @@ def node? (d : Doc) (entry : Nat) : Option d.Node :=
   if entry % 2 = 0 ∧ entry / 2 < d.packed.size then some (Internal.node d (entry / 2)) else none
 
 /-- Whether a lone surrogate is replaced. -/
-@[inline] def replaces (d : Doc) : Bool := d.options.loneSurrogates == .replace
+@[json_internal, inline] def replaces (d : Doc) : Bool := d.options.loneSurrogates == .replace
 
 namespace Node
 
@@ -410,17 +413,17 @@ variable {d : Doc}
 @[inline] def fail {α : Type u} (n : d.Node) (kind : DecodeError.Kind) : Except d.Error α := .error ⟨n, kind⟩
 
 /-- The position of the first byte. -/
-@[inline] def start (n : d.Node) : Nat := startAt d.packed n.slot
+@[json_internal, inline] def start (n : d.Node) : Nat := startAt d.packed n.slot
 /-- The kind as a number. -/
-@[inline] def code (n : d.Node) : Nat := kindAt d.packed n.slot
+@[json_internal, inline] def code (n : d.Node) : Nat := kindAt d.packed n.slot
 /-- For a string or name twice the position after it, plus 1 if it contains an escape. -/
-@[inline] def second (n : d.Node) : Nat := stringAt d.packed n.slot
+@[json_internal, inline] def second (n : d.Node) : Nat := stringAt d.packed n.slot
 /-- The position after a number or literal. -/
-@[inline] def endOf (n : d.Node) : Nat := endAt d.packed n.slot
+@[json_internal, inline] def endOf (n : d.Node) : Nat := endAt d.packed n.slot
 /-- The entry after the last one in an array or object. -/
-@[inline] def stopSlot (n : d.Node) : Nat := stopAt d.packed n.slot
+@[json_internal, inline] def stopSlot (n : d.Node) : Nat := stopAt d.packed n.slot
 /-- For an array or object the number of entries inside it. -/
-@[inline] def entriesInside (n : d.Node) : Nat := restOf (entryAt d.packed n.slot) - 1
+@[json_internal, inline] def entriesInside (n : d.Node) : Nat := restOf (entryAt d.packed n.slot) - 1
 
 /-- What kind of value it is. -/
 @[inline] def kind (n : d.Node) : JsonKind := kindOf n.code
@@ -456,7 +459,7 @@ def units? (n : d.Node) : Except d.Error (Array UInt16) :=
   if n.code = kNumber then .ok (number d.bytes n.start.toUSize n.endOf.toUSize) else n.wrongType "number"
 
 /-- An error of a conversion at this node. -/
-def convertError {α : Type u} (n : d.Node) (type : String) : ConvertError → Except d.Error α
+@[json_internal] def convertError {α : Type u} (n : d.Node) (type : String) : ConvertError → Except d.Error α
   | .tooManyZeros z => n.fail (.tooManyZeros z)
   | _ => n.fail (.outOfRange type)
 
@@ -484,36 +487,36 @@ error". What is no small integer, and the errors, are left to a function of its 
 
 /-- `word` for a number of more than 18 characters. With more than 19, or if the first of 19 is a 9, it would mostly be too large, and be computed
 a second time. So this is not tried. -/
-@[noinline] def longWord (n : d.Node) : UInt64 :=
+@[json_internal, noinline] def longWord (n : d.Node) : UInt64 :=
   if n.endOf - n.start = 19 ∧ byteAt d.bytes n.start.toUSize < 0x39 then wordAt d.bytes n.start.toUSize n.endOf.toUSize else noWord
 
 /-- The number as a word, or `noWord`. -/
-def word (n : d.Node) : UInt64 :=
+@[json_internal] def word (n : d.Node) : UInt64 :=
   if n.code = kNumber then
     if n.endOf - n.start ≤ 18 then wordAt d.bytes n.start.toUSize n.endOf.toUSize else n.longWord
   else noWord
 
 /-- Internal, not part of the interface, and may change: `int?`, which the compiled program calls when the word does not answer. -/
-@[noinline] def intSlow? (n : d.Node) : Except d.Error Int := n.int?
+@[json_internal, noinline] def intSlow? (n : d.Node) : Except d.Error Int := n.int?
 /-- Internal, not part of the interface, and may change: `nat?`, which the compiled program calls when the word does not answer. -/
-@[noinline] def natSlow? (n : d.Node) : Except d.Error Nat := n.nat?
+@[json_internal, noinline] def natSlow? (n : d.Node) : Except d.Error Nat := n.nat?
 
 /-- `int?`, as it is compiled. -/
-@[inline] def intFast? (n : d.Node) : Except d.Error Int :=
+@[json_internal, inline] def intFast? (n : d.Node) : Except d.Error Int :=
   let w := if d.options.maxZeros.isNone then n.word else noWord
   if w = noWord then n.intSlow? else .ok w.toInt64.toInt
 
 /-- `nat?`, as it is compiled. -/
-@[inline] def natFast? (n : d.Node) : Except d.Error Nat :=
+@[json_internal, inline] def natFast? (n : d.Node) : Except d.Error Nat :=
   let w := if d.options.maxZeros.isNone then n.word else noWord
   if w < 0x8000000000000000 then .ok w.toNat else n.natSlow?
 
 /-- `float?`, as it is compiled. -/
-@[inline] def floatFast? (n : d.Node) : Except d.Error Float :=
+@[json_internal, inline] def floatFast? (n : d.Node) : Except d.Error Float :=
   if n.code = kNumber then .ok (floatAt d.bytes n.start.toUSize n.endOf.toUSize) else n.wrongType "number"
 
 /-- A word is that of the number at the node. -/
-theorem word_eq {n : d.Node} (h : n.word ≠ noWord) :
+@[json_internal] theorem word_eq {n : d.Node} (h : n.word ≠ noWord) :
     ∃ x, n.num? = .ok x ∧ wordOf x.neg x.coeff x.exp = n.word := by
   unfold word longWord at h ⊢
   split at h
@@ -529,7 +532,7 @@ theorem word_eq {n : d.Node} (h : n.word ≠ noWord) :
     · next h2 => rw [ite_eq_left h2]; rfl
     · exact absurd rfl h
 
-@[csimp] theorem int?_fast : @int? = @intFast? := by
+@[json_internal, csimp] theorem int?_fast : @int? = @intFast? := by
   funext d n
   unfold intFast? intSlow?
   cases hz : d.options.maxZeros with
@@ -542,7 +545,7 @@ theorem word_eq {n : d.Node} (h : n.word ≠ noWord) :
       obtain ⟨x, h1, h2⟩ := word_eq h
       simp only [int?, h1, hz, toInt?_word h2 h]
 
-@[csimp] theorem nat?_fast : @nat? = @natFast? := by
+@[json_internal, csimp] theorem nat?_fast : @nat? = @natFast? := by
   funext d n
   unfold natFast? natSlow?
   cases hz : d.options.maxZeros with
@@ -555,7 +558,7 @@ theorem word_eq {n : d.Node} (h : n.word ≠ noWord) :
       simp only [nat?, h1, hz, toNat?_word h2 h]
     · rfl
 
-@[csimp] theorem float?_fast : @float? = @floatFast? := by
+@[json_internal, csimp] theorem float?_fast : @float? = @floatFast? := by
   funext d n
   unfold float? floatFast? num?
   by_cases h : n.code = kNumber
@@ -565,7 +568,7 @@ theorem word_eq {n : d.Node} (h : n.word ≠ noWord) :
 /-! ## Arrays -/
 
 /-- Go through the values from entry `p` on, which have `left` entries. -/
-@[specialize] def foldFrom {β ε : Type} (t : @& Array Nat) (f : β → Nat → Except ε β) (p left : Nat) (x : β) :
+@[json_internal, specialize] def foldFrom {β ε : Type} (t : @& Array Nat) (f : β → Nat → Except ε β) (p left : Nat) (x : β) :
     Except ε β :=
   if 0 < left then
     let k := sizeAt t p
@@ -596,11 +599,12 @@ where
       | 0 => some (Internal.node d p)
       | i + 1 => find (after d.packed p) i
     else none
+attribute [json_internal] JsonLib.Doc.Node.at?.find
 
 /-! ## Objects -/
 
 /-- Go through the members from entry `p` on, which have `left` entries. -/
-@[specialize] def foldMembersFrom {β ε : Type} (t : @& Array Nat) (f : β → Nat → Except ε β) (p left : Nat)
+@[json_internal, specialize] def foldMembersFrom {β ε : Type} (t : @& Array Nat) (f : β → Nat → Except ε β) (p left : Nat)
     (x : β) : Except ε β :=
   if 0 < left then
     let k := sizeAt t (p + 1)
@@ -630,7 +634,7 @@ def allMembers? (n : d.Node) : Except d.Error (Array (d.Node × d.Node)) :=
 
 /-- Take the value `v` of a member with the name `k` after `old` for the same name, as the option for repeated
 names demands. An entry 0 stands for "none": it is the root, which is no member. -/
-@[inline] def choose (old : Nat) (k v : d.Node) : Except d.Error Nat :=
+@[json_internal, inline] def choose (old : Nat) (k v : d.Node) : Except d.Error Nat :=
   if old = 0 then .ok v.slot
   else match d.options.repeatedNames with
     | .keepFirst => .ok old
@@ -653,7 +657,7 @@ def size (n : d.Node) : Nat :=
 /-! The same without an object for each member, for `Doc.Node.field`. -/
 
 /-- The loop of `get?`, with 1 for an error. An entry 1 is the first one in an array or the first name, so it is no value of a member. -/
-def slotFrom (d : Doc) (name : @& String) (p left old : Nat) : Nat :=
+@[json_internal] def slotFrom (d : Doc) (name : @& String) (p left old : Nat) : Nat :=
   if 0 < left then
     let size := sizeAt d.packed (p + 1)
     if _ : p < d.packed.size then
@@ -670,7 +674,7 @@ def slotFrom (d : Doc) (name : @& String) (p left old : Nat) : Nat :=
 termination_by d.packed.size - p
 
 /-- The entry of the value of the member `name`; 0 if there is none, 1 for an error. -/
-def slotOf (n : d.Node) (name : @& String) : Nat :=
+@[json_internal] def slotOf (n : d.Node) (name : @& String) : Nat :=
   if n.code = kObject then slotFrom d name (n.slot + 1) n.entriesInside 0 else 1
 
 /-- A fold that keeps its value from some point on. -/
@@ -687,7 +691,7 @@ private theorem foldMembersFrom_const {β ε : Type} {t : Array Nat} {f : β →
       · rfl
     · rfl
 
-theorem slotFrom_eq {name : String} : ∀ {p left old : Nat}, slotFrom d name p left old =
+@[json_internal] theorem slotFrom_eq {name : String} : ∀ {p left old : Nat}, slotFrom d name p left old =
     match foldMembersFrom d.packed (fun old p => if (Internal.node d p).isString name then
       choose old (Internal.node d p) (Internal.node d (p + 1)) else .ok old) p left old with | .ok v => v | .error _ => 1 := by
   intro p left old
@@ -716,7 +720,7 @@ theorem slotFrom_eq {name : String} : ∀ {p left old : Nat}, slotFrom d name p 
     · rfl
 
 /-- If `slotOf` gives 1, nothing is said; `get?` decides. -/
-theorem slotOf_eq {n : d.Node} {name : String} (h : n.slotOf name ≠ 1) :
+@[json_internal] theorem slotOf_eq {n : d.Node} {name : String} (h : n.slotOf name ≠ 1) :
     n.get? name = .ok (if n.slotOf name = 0 then none else some (Internal.node d (n.slotOf name))) := by
   unfold slotOf at h ⊢
   unfold get? foldMembers
@@ -729,14 +733,14 @@ theorem slotOf_eq {n : d.Node} {name : String} (h : n.slotOf name ≠ 1) :
   · exact absurd rfl h
 
 /-- Internal, not part of the interface, and may change: `get?`, which the compiled program calls when the fast search does not answer. -/
-@[noinline] def getSlow? (n : d.Node) (name : String) : Except d.Error (Option d.Node) := n.get? name
+@[json_internal, noinline] def getSlow? (n : d.Node) (name : String) : Except d.Error (Option d.Node) := n.get? name
 
 /-- `get?`, as it is compiled: the loop of `slotOf`, without an object for each member. -/
-@[inline] def getFast? (n : d.Node) (name : String) : Except d.Error (Option d.Node) :=
+@[json_internal, inline] def getFast? (n : d.Node) (name : String) : Except d.Error (Option d.Node) :=
   let p := n.slotOf name
   if p = 1 then n.getSlow? name else .ok (if p = 0 then none else some (Internal.node d p))
 
-@[csimp] theorem get?_fast : @get? = @getFast? := by
+@[json_internal, csimp] theorem get?_fast : @get? = @getFast? := by
   funext d n name
   unfold getFast? getSlow?
   by_cases h : n.slotOf name = 1
@@ -765,7 +769,7 @@ def lookup? (n : d.Node) (path : Array PathSegment) : Option d.Node :=
 
 /-- The position after the last byte. A container ends with the first closing bracket after its last
 entry. -/
-def stop (n : d.Node) : Nat :=
+@[json_internal] def stop (n : d.Node) : Nat :=
   let k := n.code
   if k = kString then n.second / 2
   else if k = kArray ∨ k = kObject then
@@ -799,7 +803,7 @@ end Node
 
 /-- The way down to the entry `e` from the value at `p`, after `path`. For a name it is that of its
 object. -/
-def pathTo (d : Doc) (e : Nat) (p : Nat) (path : Array PathSegment) : Nat → Array PathSegment
+@[json_internal] def pathTo (d : Doc) (e : Nat) (p : Nat) (path : Array PathSegment) : Nat → Array PathSegment
   | 0 => path
   | fuel + 1 =>
     let n : d.Node := Internal.node d p
