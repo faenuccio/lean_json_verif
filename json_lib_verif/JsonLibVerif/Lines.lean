@@ -570,26 +570,26 @@ theorem readTasks_eq {β : Type} (f : Nat → Except ParseError Doc → β) (o :
     rw [List.dropLast_cons_of_ne_nil (cuts_ne_nil a step _), List.map_cons, readTasks, List.foldl_cons, ih]
     show (out ++ readRange f (copyOptions o) a _ i k #[]).toList ++ _ = _
     rw [copyOptions_eq]
-    obtain ⟨-, h2, -⟩ := lineEnd_spec (show i + step ≤ a.size by omega)
-    have hL := le_lineEnd a (i + step)
-    have hd0 : a.data.toList.drop i = (a.data.toList.drop i).take step ++ a.data.toList.drop (i + step) := by
+    obtain ⟨-, h2, -⟩ := lineEnd_spec (show i + (step - 1) ≤ a.size by omega)
+    have hL := le_lineEnd a (i + (step - 1))
+    have hd0 : a.data.toList.drop i = (a.data.toList.drop i).take (step - 1) ++ a.data.toList.drop (i + (step - 1)) := by
       rw [← List.drop_drop, List.take_append_drop]
-    have hX : ((a.data.toList.drop i).take step ++
-        (a.data.toList.drop (i + step)).take (lineEnd a (i + step) - (i + step))).length = lineEnd a (i + step) - i := by
+    have hX : ((a.data.toList.drop i).take (step - 1) ++
+        (a.data.toList.drop (i + (step - 1))).take (lineEnd a (i + (step - 1)) - (i + (step - 1)))).length = lineEnd a (i + (step - 1)) - i := by
       simp; omega
-    have hd : a.data.toList.drop i = ((a.data.toList.drop i).take step ++
-        (a.data.toList.drop (i + step)).take (lineEnd a (i + step) - (i + step))) ++
-          0x0A :: a.data.toList.drop (lineEnd a (i + step) + 1) := by
+    have hd : a.data.toList.drop i = ((a.data.toList.drop i).take (step - 1) ++
+        (a.data.toList.drop (i + (step - 1))).take (lineEnd a (i + (step - 1)) - (i + (step - 1)))) ++
+          0x0A :: a.data.toList.drop (lineEnd a (i + (step - 1)) + 1) := by
       rw [List.append_assoc, ← h2 (by omega)]; exact hd0
-    generalize ((a.data.toList.drop i).take step ++
-        (a.data.toList.drop (i + step)).take (lineEnd a (i + step) - (i + step))) = X at hd hX
-    have hs : (a.data.toList.drop i).take (lineEnd a (i + step) + 1 - i) = X ++ [0x0A] := by
+    generalize ((a.data.toList.drop i).take (step - 1) ++
+        (a.data.toList.drop (i + (step - 1))).take (lineEnd a (i + (step - 1)) - (i + (step - 1)))) = X at hd hX
+    have hs : (a.data.toList.drop i).take (lineEnd a (i + (step - 1)) + 1 - i) = X ++ [0x0A] := by
       rw [hd, List.take_append, List.take_of_length_le (by omega), hX,
-        show lineEnd a (i + step) + 1 - i - (lineEnd a (i + step) - i) = 1 by omega]
+        show lineEnd a (i + (step - 1)) + 1 - i - (lineEnd a (i + (step - 1)) - i) = 1 by omega]
       rfl
     dsimp only
     rw [Array.toList_append, readRange_eq f o (Nat.le_of_lt h'), newlines_eq (Nat.le_of_lt h'), hs, hd,
-      Line.results_cut o k X (a.data.toList.drop (lineEnd a (i + step) + 1)),
+      Line.results_cut o k X (a.data.toList.drop (lineEnd a (i + (step - 1)) + 1)),
       List.map_append]
     simp
   | case2 i h h' => exact readTasks_last f o a i k out

@@ -314,10 +314,14 @@ at once. If reading fails, the lines that ended before have been given, and the 
 A text that is in memory as a whole, such as a file read with `IO.FS.readBinFile`, can be read by several cores.
 `LineReader.readParallel a f` cuts it after the ends of lines into pieces for up to 8 tasks (`tasks`), and applies `f` to the number and
 the result of each line in its task; the results come in the order of the lines. It gives exactly what `LineReader.read [a]` gives, with
-`f` applied (the guarantee `lines_parallel`). Each task reads at least 256 KB, so a text below 512 KB is read by one, without a task.
+`f` applied (the guarantee `lines_parallel`). Each piece but the last has at least 256 KB, so a text below 512 KB is read without a task.
 Let `f` keep only what the program needs, the decoded data for example: what the tasks give is shared by threads, so its reference
 counts are changed by atomic instructions, and to go through all documents afterwards costs as much time again as reading them
-(`Prod.mk` keeps the pairs).
+(`Prod.mk` keeps the pairs). Objects that `f` captures are shared by all tasks in the same way: reading `tbl[n % 8]!` from an array
+made at run time gave 744 MB/s with 8 tasks instead of 1220. Read only numbers and other scalars from them, or copy them inside `f`.
+Each piece has an operating system thread of its own; the pieces are limited by `tasks` and by the size, not by the number of
+cores, so a very large `tasks` starts hundreds of threads, and needs more memory (100 MB of short lines: 239 MB with 8 tasks, 349 MB
+with 64).
 
 | MB/s, i7-12700, `f` keeps a number | 1 task | 2 | 4 | 8 |
 |---|--:|--:|--:|--:|

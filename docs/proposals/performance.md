@@ -2056,10 +2056,17 @@ document without C.
 ### L3. JSON Lines read by several tasks
 
 `LineReader.readParallel a f o tasks` reads a whole text in memory. It cuts the text into up to `tasks` pieces (8 by default) of about
-the same size, each ending after a byte 0x0A (`Internal.cuts`), and each piece is read by a task (`Internal.readRange`), which applies `f`
+the same size, each ending after the first byte 0x0A at or after its last byte of `size / tasks` (`Internal.cuts`), and each piece is read by a task (`Internal.readRange`), which applies `f`
 to the number and the result of each line. First a task for each piece counts its bytes 0x0A (`Internal.newlines`, with `lineEnd`, 16
 bytes at a time), so that each piece knows the number of its first line. The results are put together in order. Below 256 KB for each
-task fewer tasks are used, and below 512 KB none.
+task fewer tasks are used, and below 512 KB none. Each piece, and the count of its lines, has an operating system thread of its own;
+the number of pieces is limited by `tasks` and by the size only, not by the cores (`tasks := 100000` on 100 MB started about 800
+threads), and calls at the same time start their own. Memory grows with the number of tasks, since the lines read at the same time
+each need theirs: 239 MB with 8 tasks and 349 MB with 64 for 100 MB of lines of 100 bytes.
+
+Review found that the search for the end of a piece began at byte `i + step`; if that byte began a line, a whole further line joined
+the piece. With 4 lines of 64 MiB, `tasks := 4` gave 2 pieces (518 to 528 MB/s), against 917 with 5. It begins now at
+`i + step - 1`: 4 lines of 64 MB each ending in 0x0A give 2333 MB/s with 4 tasks and 2359 with 5 (793 with one). Lines of 100 bytes are unchanged (documents_1M, 8 tasks: 2112 MB/s).
 
 The proof (`readParallel_eq`, about 200 lines in `JsonLibVerif/Lines.lean`, the guarantee `lines_parallel`): the result is
 `(read [a] o).map fun (n, r) => f n r`. A text cut after 0x0A has the lines of the first part, then those of the second, numbered on by the
@@ -2080,6 +2087,9 @@ Three things were found while measuring:
   instructions afterwards, and freeing it is slower. A program that keeps the documents (`f := Prod.mk`) and goes through them in one
   thread spends as long on that as on reading: the whole is no faster than one task. So `f` runs inside the tasks, and the guide says to keep
   only what is needed there.
+* *Objects that `f` captures* (found in review). They are shared by all tasks like the options were: 100 MB of lines of 100 bytes, with
+  `f` reading `tbl[n % 8]!` from an array made at run time, gave 744 MB/s with 8 tasks against 1220 without it. The library cannot copy
+  them; the docstring and the guide say to read only scalars from captured objects, or to copy them inside `f`.
 
 Time, i7-12700 (8 performance cores, 4 efficient ones), the best of 5 to 7 rounds, in MB/s of text; `f` keeps a number, which is
 summed afterwards; "read" is `LineReader.read [a]` and then `Array.map`:

@@ -158,20 +158,22 @@ def newlines (a : @& ByteArray) (e i n : Nat) : Nat :=
   else n
 termination_by e - i
 
-/-- The pieces from `i` on, as pairs of their beginning and end: each but the last has at least `step + 1` bytes, and ends after
-0x0A. -/
+/-- The pieces from `i` on, as pairs of their beginning and end: each but the last has at least `step` bytes (one if `step` is 0),
+and ends after the 0x0A at or after byte `i + step - 1`. A piece whose last bytes end a line thus takes no further line. -/
 def cuts (a : @& ByteArray) (step i : Nat) : List (Nat × Nat) :=
   if i + step < a.size then
-    if h : lineEnd a (i + step) + 1 < a.size then
-      have : a.size - (lineEnd a (i + step) + 1) < a.size - i := by have := le_lineEnd a (i + step); omega
-      (i, lineEnd a (i + step) + 1) :: cuts a step (lineEnd a (i + step) + 1)
+    if h : lineEnd a (i + (step - 1)) + 1 < a.size then
+      have : a.size - (lineEnd a (i + (step - 1)) + 1) < a.size - i := by have := le_lineEnd a (i + (step - 1)); omega
+      (i, lineEnd a (i + (step - 1)) + 1) :: cuts a step (lineEnd a (i + (step - 1)) + 1)
     else [(i, a.size)]
   else [(i, a.size)]
 termination_by a.size - i
 
 /-- A copy of `o` that shares no object with it. A task reads with a copy of its own: the reference counts of objects that several
 threads share are changed by atomic instructions, and threads that change the same one wait for each other, on every line.
-(`n + 1 - 1`: a new value, which the compiler does not replace by the old one.) -/
+(`n + 1 - 1`: a new value, which the compiler does not replace by the old one.) A field added to `ReadOptions` that is an object
+would be shared again without notice; `copyOptions_eq` in `JsonLibVerif` then no longer builds, so this function has to be changed
+with it. -/
 def copyOptions (o : ReadOptions) : ReadOptions :=
   let copy : Option Nat → Option Nat := fun | some n => some (n + 1 - 1) | none => none
   { o with
@@ -263,8 +265,14 @@ def read (pieces : List ByteArray) (o : ReadOptions := {}) : Array (Nat × Excep
 result of each line. This gives the same as `(read [a] o).map fun (n, r) => f n r` (`readParallel_eq` in `JsonLibVerif`): the text
 is cut only after a byte 0x0A, the lines keep their numbers, and the results their order. `f` runs in the tasks, so work done there,
 such as decoding the documents, is shared out too. `Prod.mk` keeps the pairs, but what tasks give is shared by threads, so going
-through many documents afterwards is slower than through those of `read`: let `f` keep only what is needed. Each task reads at least
-256 KB; a text shorter than 512 KB is read without a task. -/
+through many documents afterwards is slower than through those of `read`: let `f` keep only what is needed. For the same reason,
+objects that `f` captures, such as an array made at run time, are shared by all tasks, and changing their reference counts in each
+line makes the tasks wait for each other: from captured objects read only numbers and other scalars, or copy them inside `f`.
+
+Each piece but the last has at least 256 KB, so a text shorter than 512 KB is read without a task. Each piece has an operating
+system thread of its own while it is read, and so does the count of its lines; the number of pieces is limited by `tasks` and by
+the size, not by the number of cores, and calls at the same time each start their own. Memory grows with the number of tasks, as
+the lines being read at the same time each need theirs (100 MB of short lines: 239 MB with 8 tasks, 349 MB with 64). -/
 def readParallel {β : Type} (a : ByteArray) (f : Nat → Except ParseError Doc → β) (o : ReadOptions := {}) (tasks : Nat := 8) :
     Array β :=
   let tasks := min tasks (a.size / minPiece)
