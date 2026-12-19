@@ -1798,6 +1798,8 @@ placement` (7 layouts of each build: 0, 16, 32 and 48 bytes in front of the libr
 | 1,000 levels of objects of 2 names | 0.92 to 0.94 | faster in every layout |
 | 20 small objects (0.9 KB); one record (85 bytes) | 0.82 to 0.88, 0.85 to 0.88 | faster in every layout |
 | objects of 41 names, the last repeating the first | 1.13 to 1.18 | **slower in every layout** |
+| objects of 17 names, the last repeating the first (34 entries, just above the scan) | 1.18 to 1.21 | **slower in every layout** |
+| 9 members with values `{"x":1}`, one name repeated (36 entries) | 1.12 to 1.14 | **slower in every layout** |
 | objects of 17, 40, 64 names on the same slot of the table of N3 | 1.23 to 1.27, 1.14 to 1.18, 1.12 to 1.16 | **slower in every layout** |
 | 300 objects of 3,000 names on the same slots | 1.04 to 1.07 | **slower in every layout** |
 
@@ -1806,7 +1808,8 @@ placement` (7 layouts of each build: 0, 16, 32 and 48 bytes in front of the libr
 **Worse:**
 
 * Objects of more than 32 entries inside (more than 16 members, or fewer whose values are arrays or objects) with a repeated name:
-  1.13 to 1.18. The names are read and collected, the check of distinct names fails, and the search tree is made as before, from the
+  1.12 to 1.21. There is a step at the limit of the scan: a repeated name takes 0.63 to 0.67 of the time in an object of 16 members,
+  and 1.18 to 1.21 in one of 17 (both measured in the review). The names are read and collected, the check of distinct names fails, and the search tree is made as before, from the
   names already read. The same trade as in N3, where such objects take 1.11 times as long.
 * Names chosen to fall on the same slot of the table of N3 (the same low 8 bits of `hash k >>> 2`): objects of 17 names 1.23 to 1.27,
   of 40 names 1.14 to 1.18, of 64 names 1.12 to 1.16, 300 objects of 3,000 names 1.04 to 1.07. The budget of the table is spent, then
