@@ -179,7 +179,7 @@ theorem buildFrom_member {T : List Char} (hT : d.HasText T) {us : List UInt16} (
   have hc : d.options.policy.loneSurrogates.apply us = charsOf d.replaces us := rfl
   have e1 : startAt d.packed p = entryAt d.index (2 * p) / 8 := startAt_eq ..
   have e2 : stringAt d.packed p = entryAt d.index (2 * p + 1) := stringAt_eq hn.kind
-  rw [buildFrom.eq_def, dite_eq_left ⟨h, h'⟩, hc, e1, e2]
+  rw [buildFrom.eq_def, dite_eq_left ⟨h, h'⟩, checkedString?_eq, hc, e1, e2]
   simp only [ite_true]
   generalize Cache.slot d.bytes _ _ = slot
   split
@@ -555,7 +555,9 @@ theorem scalar_spec {T : List Char} (hT : d.HasText T) {es : List Nat} {c : Cont
         | some s => .ok (.str s)
         | none => (Internal.node d q).fail .loneSurrogate := by
       unfold scalar
-      simp only [show codeOf (.string us) = kString from rfl, ite_true, h1]
+      rw [checkedString?_eq,
+        show string? d.bytes d.replaces (startAt d.packed q + 1).toUSize (stringAt d.packed q) = d.stringOf us from h1]
+      simp only [show codeOf (.string us) = kString from rfl, ite_true]
       split
       · next h2 =>
         rw [h2, string?_empty, eq_comm] at h1

@@ -232,7 +232,7 @@ variable {d : Doc} {p : Nat}
 theorem scalar_string {j : USize} {v : Nat} {x : Json} (hs : startAt d.packed p = j.toNat)
     (hv : stringAt d.packed p = v) (h : stringValue d.bytes d.replaces j v = some x) : scalar d p kString = .ok x := by
   unfold scalar
-  simp only [ite_true, Doc.Node.second, Doc.Node.start, node, hv, hs, toUSize_succ]
+  simp only [ite_true, Doc.Node.second, Doc.Node.start, node, checkedString?_eq, hv, hs, toUSize_succ]
   unfold stringValue at h
   by_cases e : v = 2 * (j.toNat + 2)
   · rw [ite_eq_left e] at h ⊢; cases h; rfl
@@ -470,7 +470,7 @@ theorem buildFrom_name {entry stop : Nat} {names : Array String} {values : Array
     rw [hn] at this
     cases this
     exact ⟨strings, rfl⟩
-  · rw [hn]
+  · rw [checkedString?_eq, hn]
     exact ⟨_, rfl⟩
 
 /-- A name: `buildFrom` reads it as `direct` does. -/

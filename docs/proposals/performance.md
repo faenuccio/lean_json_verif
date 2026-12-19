@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-18. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8 and V1, and T5 was measured; their
+Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1 and S9, and T5 was measured; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -32,6 +32,8 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Values are looked up in a document, without a tree, with a proof that the results agree (V1): to parse and look up a few values takes
   0.24 to 0.46 of the time of a tree on ordinary files. Each lookup is slower than in a tree, so beyond about 50 to 2,000 lookups in
   the same text a tree is faster.
+  The strings of `Doc.toJson` and of `Doc.parse` with `.reject` are checked once too (S9): trees by way of a document of twitter in 0.93
+  to 0.95 of the time, of text that is not ASCII in 0.45 to 0.73.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
@@ -1458,7 +1460,7 @@ index freed but resident, and writing reuses it, so the growth of the resident m
 
 S6 left this for later: in a document the end of a string comes from the index, and nothing in the library said that the index is that of the
 text. Only one fact about the index is needed, though, not the whole proof of `json_lib_verif`: every string and name in it ends where
-`stringEnd` says. `go_strings`, in `JsonLib.Internal.Checked`, proves it by induction over the indexer `go`, which keeps two facts at each
+`stringEnd` says. `go_strings`, in `JsonLib.Internal.Checked` (since S9 in `JsonLib.Internal.Ends`), proves it by induction over the indexer `go`, which keeps two facts at each
 step: the strings written so far end where `stringEnd` says, and the open arrays and objects are entries of these kinds, so that closing one
 changes no string. `Doc.stringEnd_eq` follows from the field `valid` of a document. Then `str?` is compiled (marked `csimp`) as
 `strChecked?`, which copies a string without escapes with `scanned?` of S6, without Lean's check of UTF-8. Every reader that takes strings
@@ -1684,6 +1686,52 @@ is still 4 to 7 times slower than simdjson and 1.6 to 2 times slower than yyjson
 * *Each lookup* is slower than in a tree, and `at? i` passes over the `i` elements before; see above.
 * `str?` copies the string, twice (into a byte array, then into the `String`): a `String` owns its bytes, so it cannot point into the
   document without C.
+
+### S9. Strings of `Doc.toJson` and of `.reject` are checked once
+
+S8 left out two readers of strings that call `string?` directly, so that its `csimp` does not reach them: the tree of a node
+(`Doc.Node.toJson`, its string values in `scalar` and its names in `buildFrom`), and the search for a repeated name with `.reject`
+(`repeatedName?`, which `Doc.parse` runs with that option). Each of their strings was checked for UTF-8 a second time. Trees read with
+an option that `direct` does not take (`.reject` for names or lone surrogates, limits, a byte order mark to skip) go this way, and so
+does `toJson` of any node.
+
+Now the facts about the index of S8 (`go_strings`, `index_strings`) are in a module of their own, `JsonLib.Internal.Ends`, which `Doc`
+imports, with `checkedString? a replace t hs p`: `string?` for the entry `p`, which copies a string without escapes with `scanned?`
+of S6 if the entry is a string, and its theorem `checkedString?_eq`. `scalar` and `buildFrom` call it, with the proof that comes with
+every document (`index_strings d.small d.valid`); two proofs in `DirectProof.lean` and two in `json_lib_verif` (`Build.lean`) take one
+rewrite more. `repeatedName?` has no document, only bytes and an index, so it stays as it is, and `Doc.parseFrom` is compiled (marked
+`csimp`) as `Internal.parseFromChecked`, which has the proof from the index it has just made and passes it to copies of `objection?`,
+`refused?` and `repeatedName?` that take it (`objectionChecked?` and so on, each proved equal to the original). About 110 new lines,
+most of them these copies; the rest of `Ends` moved from `Checked`.
+
+Time, master (ba8c4fd) against this change, with `bench.py placement` (7 layouts of each build: 0, 16, 32 and 48 bytes in front of the
+library, and 1040, 2096 and 3632 bytes in front of the changed modules; median of 3 processes for each). The driver is that of
+`bench/drivers/lean/new`, with three tasks changed for this, as no task of the suite calls these functions: `toJson` is
+`Doc.parseBytes` and then `toJson` of the root; `.reject` trees is `Json.parseBytes` with `repeatedNames := .reject` (which is
+`Doc.parse` with `repeatedName?`, then `toJson`); `.reject` documents is `Doc.parseBytes` with that option. Ranges are of new against base
+over all layouts:
+
+| | `toJson` | `.reject` trees | `.reject` documents |
+|---|--:|--:|--:|
+| twitter | 0.93 to 0.95 | 0.96 to 0.98 | placement (0.98 to 1.01) |
+| strings_non_ascii, texts_french | 0.53 to 0.58 | 0.53 to 0.59 | placement |
+| citm_catalog, canada, records, texts_short | placement (0.92 to 1.05) | placement (0.94 to 1.05) | placement (0.92 to 1.06) |
+| strings of 40 characters with one `é`; 10 Japanese characters | 0.45 to 0.47; 0.65 to 0.73 | 0.46 to 0.48; 0.67 to 0.72 | placement |
+| ASCII strings of 7 and 200 bytes | 0.93 to 1.00, 0.93 to 0.96 | 0.93 to 1.00, 0.93 to 0.95 | placement |
+| ASCII strings of 1, 16 and 33 bytes | placement (0.93 to 1.08) | placement | placement |
+| objects of 8 names with an `é`; names in Japanese | 0.87 to 0.93; 0.86 to 0.92 | 0.88 to 0.92; 0.87 to 0.91 | 0.89 to 0.95; 0.89 to 0.94 |
+| objects of 4 names of 100 bytes | 0.96 to 1.00 | 0.94 to 0.98 | 0.95 to 0.99 |
+| short names, 12-name records, one object of 100,000 names, 1,000 levels of objects | placement (0.96 to 1.04) | placement | placement |
+| 20 small objects (0.9 KB); one record (85 bytes) | 0.93 to 0.97; placement | 0.95 to 0.98; placement | placement |
+| strings with an escape; names with an escape | placement (0.98 to 1.06) | placement (0.98 to 1.05) | placement (0.96 to 1.06) |
+
+"0.93 to 0.95" means faster in every layout. With `.reject`, most of the time of `Doc.parse` is the search tree of names (`NameSet`),
+so for ASCII names the check of UTF-8, which S2 made short, was little of it.
+
+**Worse, possibly:** strings and names with an escape go through one test more (the kind of the entry) before they are decoded as
+before. Layout by layout (the same padding in both builds) they take 1.00 to 1.04 of the time: strings of 40 characters with an escape
+read by `toJson` 1.00 to 1.04, names with an escape in `.reject` documents 1.01 to 1.04 and trees 1.00 to 1.04. Over all layouts it is
+placement. Nothing else measured is slower in most layouts.
 
 ## The ideas
 
