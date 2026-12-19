@@ -157,6 +157,222 @@ decreasing_by
       | exact Nat.sub_lt_sub_left (lt_size h.1) (USize.lt_iff_toNat_lt.1 (by assumption : i < k))
       | (have := lt_size h.1; have := toNat_succ h.1; omega)
 
+/-- If `escapeStart` stops before `e`, it is at a `\`, not before `i`. -/
+theorem escapeStart_le {a : ByteArray} {e : USize} :
+    ∀ {i : USize}, escapeStart a i e < e →
+      i ≤ escapeStart a i e ∧ escapeStart a i e < a.usize ∧ byteAt a (escapeStart a i e) = 0x5C := by
+  intro i
+  fun_induction escapeStart a i e with
+  | case1 i h hie hb =>
+    intro _
+    refine ⟨USize.le_refl _, h, ?_⟩
+    rw [byteAt, dite_eq_left h]; exact hb
+  | case2 i h hie hb ih =>
+    intro hlt
+    obtain ⟨h1, h2, h3⟩ := ih hlt
+    refine ⟨?_, h2, h3⟩
+    rw [USize.le_iff_toNat_le] at *
+    rw [toNat_succ h] at h1
+    omega
+  | case3 i h hie => intro hlt; exact absurd hlt (USize.lt_irrefl _)
+  | case4 i h => intro hlt; exact absurd hlt (USize.lt_irrefl _)
+
+/-- `escapeStart` is not before `i`, if `i` is not beyond `e`. -/
+theorem escapeStart_ge {a : ByteArray} {e : USize} :
+    ∀ {i : USize}, i ≤ e → i.toNat ≤ (escapeStart a i e).toNat := by
+  intro i
+  fun_induction escapeStart a i e with
+  | case1 i h hie hb => intro _; exact Nat.le_refl _
+  | case2 i h hie hb ih =>
+    intro _
+    have := ih (by rw [USize.le_iff_toNat_le, toNat_succ h]; have := USize.lt_iff_toNat_lt.1 hie; omega)
+    rw [toNat_succ h] at this; omega
+  | case3 i h hie => intro hle; exact USize.le_iff_toNat_le.1 hle
+  | case4 i h => intro hle; exact USize.le_iff_toNat_le.1 hle
+
+theorem push_eq (acc : ByteArray) (x : UInt8) : acc.push x = acc ++ [x].toByteArray := by
+  apply ByteArray.ext
+  simp
+
+/-- `acc` and the bytes from `i` to `j`, in one copy. -/
+@[inline] def appendRange (a : @& ByteArray) (i j : USize) (acc : ByteArray) : ByteArray :=
+  if i < j then a.copySlice i.toNat acc acc.size (j - i).toNat false else acc
+
+/-- `j`, but not beyond the end of the array. -/
+@[inline] def clampTo (a : @& ByteArray) (j : USize) : USize := if j < a.usize then j else a.usize
+
+theorem toNat_clampTo (a : ByteArray) (j : USize) : (clampTo a j).toNat = min j.toNat a.usize.toNat := by
+  unfold clampTo
+  split
+  · rename_i h; have := USize.lt_iff_toNat_lt.1 h; omega
+  · rename_i h; have := USize.le_iff_toNat_le.1 (USize.not_lt.1 h); omega
+
+theorem appendRange_eq (a : ByteArray) (i j : USize) (acc : ByteArray) :
+    appendRange a i j acc = acc ++ a.extract i.toNat j.toNat := by
+  apply ByteArray.ext
+  rw [ByteArray.data_append, ByteArray.data_extract]
+  unfold appendRange
+  split
+  · rename_i h
+    have := USize.lt_iff_toNat_lt.1 h
+    rw [USize.toNat_sub_of_le _ _ (USize.le_of_lt h)]
+    show acc.data.extract 0 acc.size ++ a.data.extract i.toNat (i.toNat + (j.toNat - i.toNat)) ++
+      acc.data.extract (acc.size + min (j.toNat - i.toNat) (a.data.size - i.toNat)) acc.data.size = _
+    have h1 : acc.data.extract 0 acc.size = acc.data := by rw [← ByteArray.size_data]; exact Array.extract_size
+    have h2 : acc.data.extract (acc.size + min (j.toNat - i.toNat) (a.data.size - i.toNat)) acc.data.size = #[] :=
+      Array.extract_eq_empty_of_le (by rw [ByteArray.size_data]; omega)
+    rw [show i.toNat + (j.toNat - i.toNat) = j.toNat by omega, h1, h2, Array.append_empty]
+  · rename_i h
+    have := USize.le_iff_toNat_le.1 (USize.not_lt.1 h)
+    rw [Array.extract_eq_empty_of_le (by omega), Array.append_empty]
+
+/-- `decodeFrom`, as it is compiled. The first `budget` bytes after the start or after an escape are pushed one by one, as in
+`decodeFrom`, which is quick for the short pieces of a string that is full of escapes; after that the piece up to the next `\` is copied
+as a whole, which is quick for a long one. -/
+def decodeWith (a : @& ByteArray) (replace : Bool) (i e : USize) (acc : ByteArray) (budget : USize) : Option String :=
+  if budget = 0 then
+    let j := escapeStart a i e
+    let acc := appendRange a i (clampTo a j) acc
+    if h : j < e then
+      have _hj := escapeStart_le (a := a) (i := i) h
+      let (x, k) := escapeAt a j
+      if _ : j < k then
+        match x with
+        | .char c => decodeWith a replace k e (pushChar acc c) 8
+        | .lone _ => if replace then decodeWith a replace k e (pushChar acc '\uFFFD') 8 else none
+      else none
+    else some (ofBytes acc)
+  else
+    if _ : i < a.usize ∧ i < e then
+      let b := byteAt a i
+      if b = 0x5C then
+        let (x, k) := escapeAt a i
+        if _ : i < k then
+          match x with
+          | .char c => decodeWith a replace k e (pushChar acc c) 8
+          | .lone _ => if replace then decodeWith a replace k e (pushChar acc '\uFFFD') 8 else none
+        else none
+      else decodeWith a replace (i + 1) e (acc.push b) (budget - 1)
+    else some (ofBytes acc)
+termination_by a.size - i.toNat
+decreasing_by
+  all_goals
+    first
+      | (have h : i < a.usize ∧ i < e := by assumption
+         first
+           | exact Nat.sub_lt_sub_left (lt_size h.1) (USize.lt_iff_toNat_lt.1 (by assumption : i < k))
+           | (have := lt_size h.1; have := toNat_succ h.1; omega))
+      | (have hj := escapeStart_le (a := a) (i := i) h
+         have hjd : j = escapeStart a i e := rfl
+         rw [← hjd] at hj
+         have := lt_size hj.2.1
+         have h' : j < k := by assumption
+         have := USize.lt_iff_toNat_lt.1 h'
+         have := USize.le_iff_toNat_le.1 hj.1
+         omega)
+
+/-- `decodeFrom`, as it is compiled. -/
+def decodeFast (a : @& ByteArray) (replace : Bool) (i e : USize) (acc : ByteArray) : Option String :=
+  decodeWith a replace i e acc 8
+
+/-- The bytes up to the next `\` are appended to `acc` as they are (as far as the array goes). -/
+theorem decodeFrom_skip (r : Bool) (e : USize) (a : ByteArray) :
+    ∀ (i : USize) (acc : ByteArray),
+      decodeFrom a r i e acc = decodeFrom a r (escapeStart a i e) e (acc ++ a.extract i.toNat (min (escapeStart a i e).toNat a.usize.toNat)) := by
+  intro i
+  fun_induction escapeStart a i e with
+  | case1 i h hie hb =>
+    intro acc
+    rw [Nat.min_eq_left (Nat.le_of_lt (USize.lt_iff_toNat_lt.1 h)), ByteArray.extract_same, ByteArray.append_empty]
+  | case2 i h hie hb ih =>
+    intro acc
+    have hb' : byteAt a i = a.uget i (lt_size h) := by rw [byteAt, dite_eq_left h]
+    rw [decodeFrom, dite_eq_left ⟨h, hie⟩]
+    simp only [hb', hb, ite_false]
+    rw [ih]
+    have hj := escapeStart_ge (a := a) (e := e) (i := i + 1) (by
+      have := USize.lt_iff_toNat_lt.1 hie; rw [USize.le_iff_toNat_le, toNat_succ h]; omega)
+    have hu := USize.lt_iff_toNat_lt.1 h
+    rw [toNat_succ h] at hj ⊢
+    rw [ByteArray.extract_eq_extract_append_extract (a := a) (i := i.toNat) (k := min (escapeStart a (i + 1) e).toNat a.usize.toNat)
+      (i.toNat + 1) (by omega) (by omega),
+      ByteArray.extract_add_one (lt_size h), ← ByteArray.append_assoc, ← push_eq]
+    rfl
+  | case3 i h hie =>
+    intro acc
+    rw [decodeFrom, dite_eq_right (fun h' => hie h'.2), decodeFrom, dite_eq_right (fun h' => USize.lt_irrefl _ h'.2)]
+    rw [ByteArray.extract_eq_empty_iff.2, ByteArray.append_empty]
+    have := USize.le_iff_toNat_le.1 (USize.not_lt.1 hie); omega
+  | case4 i h =>
+    intro acc
+    rw [decodeFrom, dite_eq_right (fun h' => h h'.1), decodeFrom, dite_eq_right (fun h' => USize.lt_irrefl _ h'.2)]
+    rw [ByteArray.extract_eq_empty_iff.2, ByteArray.append_empty]
+    have := USize.le_iff_toNat_le.1 (USize.not_lt.1 h)
+    have := a.usize.toNat_lt_size
+    omega
+
+/-- `decodeWith` is `decodeFrom`, for every `budget`. -/
+theorem decodeFrom_eq_with (r : Bool) (e : USize) (a : ByteArray) :
+    ∀ (n : Nat) (i : USize) (acc : ByteArray) (budget : USize), a.size - i.toNat = n →
+      decodeFrom a r i e acc = decodeWith a r i e acc budget := by
+  intro n
+  induction n using Nat.strongRecOn with
+  | _ n ih =>
+    intro i acc budget hn
+    by_cases hb : budget = 0
+    · subst hb
+      rw [decodeFrom_skip, decodeWith, ite_eq_left rfl]
+      obtain ⟨j, hjd⟩ : ∃ j, j = escapeStart a i e := ⟨_, rfl⟩
+      rw [← hjd]
+      simp only [appendRange_eq, toNat_clampTo]
+      by_cases hj : j < e
+      · obtain ⟨h1, h2, h3⟩ := escapeStart_le (a := a) (i := i) (hjd ▸ hj)
+        rw [← hjd] at h1 h2 h3
+        have hlt : ∀ k : USize, j < k → a.size - k.toNat < n := fun k hk => by
+          have := USize.lt_iff_toNat_lt.1 hk
+          have := lt_size h2
+          have := USize.le_iff_toNat_le.1 h1
+          omega
+        rw [decodeFrom, dite_eq_left ⟨h2, hj⟩]
+        simp only [h3, hj, ite_true, dite_true]
+        by_cases hk : j < (escapeAt a j).snd
+        · simp only [hk, dite_true]
+          rcases hx : (escapeAt a j).fst with c | u
+          · exact ih _ (hlt _ hk) _ _ _ rfl
+          · cases r
+            · rfl
+            · exact ih _ (hlt _ hk) _ _ _ rfl
+        · simp only [hk, dite_false]
+      · rw [decodeFrom, dite_eq_right (fun h' => hj h'.2)]
+        simp only [hj, dite_false]
+    · rw [decodeFrom, decodeWith, ite_eq_right hb]
+      by_cases hi : i < a.usize ∧ i < e
+      · have hlt : ∀ k : USize, i < k → a.size - k.toNat < n := fun k hk => by
+          have := USize.lt_iff_toNat_lt.1 hk
+          have := lt_size hi.1
+          omega
+        simp only [hi]
+        by_cases h5 : byteAt a i = 0x5C
+        · simp only [h5, ite_true]
+          by_cases hk : i < (escapeAt a i).snd
+          · simp only [hk, dite_true]
+            rcases hx : (escapeAt a i).fst with c | u
+            · exact ih _ (hlt _ hk) _ _ _ rfl
+            · cases r
+              · rfl
+              · exact ih _ (hlt _ hk) _ _ _ rfl
+          · simp only [hk, dite_false]
+        · simp only [h5, ite_false]
+          have := lt_size hi.1
+          have := toNat_succ hi.1
+          exact ih _ (by omega) _ _ _ rfl
+      · simp only [hi, dite_false]
+
+/-- The compiled code takes `decodeFast`; `decodeFrom` is the definition that the proofs are about. -/
+@[csimp] theorem decodeFrom_fast : @decodeFrom = @decodeFast := by
+  funext a r i e acc
+  exact decodeFrom_eq_with r e a _ i acc 8 rfl
+
 /-- A string with escapes. -/
 def decode (a : @& ByteArray) (replace : Bool) (i e : USize) : Option String :=
   decodeFrom a replace i e (ByteArray.emptyWithCapacity (e - i).toNat)

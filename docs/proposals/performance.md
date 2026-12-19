@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3 and F4, and T5 was measured and designed, with its stages 1 and 2 done; their
+Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4 and S1, and T5 was measured and designed, with its stages 1 and 2 done; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -2225,37 +2225,53 @@ floats inside the library. The proof is about 810 lines (600 to 1,200 were estim
 numbers: the entry is `⌊p · 2^(124+h) / S⌋`, and the bounds of F2's `multiple_iff`, split in two, are shown for the units of
 `2^(e-2) / 10^k`. The table and the choice of `k` and `h` are checked by `decide` for every exponent, in about one second.
 
+### S1. Escapes: pieces copied whole
+
+`decodeFrom` (`Internal/Text.lean`) pushed the bytes of a string with escapes one by one, each a call into the runtime, and `ofBytes`
+then checked and copied the result. The compiled code takes `decodeFast` in its place, by a theorem marked `csimp`
+(`decodeFrom_fast`), so no guarantee changes. `decodeFast` is `decodeWith` with a budget of 8: after the start and after each escape the
+first 8 bytes are pushed one by one, as before; if no escape comes within them, `escapeStart` finds the next `\`, the piece before it is
+copied with `ByteArray.copySlice` (`appendRange`), and the escape is decoded. The budget is there because a trial of the first version, in
+which every piece was copied whole, lost on texts that are full of escapes: `strings_escapes` took 1.03 to 1.08 times as long, since each
+piece of a few bytes then cost a search and a call. A budget in a `USize` was cheaper than one in a `Nat` (1.04 to 1.09 against 1.01 to
+1.05). The earlier trial without proof (pieces below 12 bytes with a loop, otherwise `copySlice`) had the same results on the test files, the
+JSON Test Suite and 60,000 random texts; the in-place version was left (it needs a proof about a buffer that is overwritten while it is read).
+
+Proof: about 170 lines, beside about 45 of code, in `Internal/Text.lean`, in the library and not in `json_lib_verif`, since `csimp` needs it there. `decodeFrom_skip`:
+`decodeFrom` at `i` is `decodeFrom` at `escapeStart a i e` with the bytes between appended, by induction along `escapeStart`; `appendRange_eq`:
+`copySlice` at the end of `acc` appends `a.extract i j`; `decodeFrom_eq_with`: equal for every budget, by strong induction on `a.size - i`.
+The copy goes only as far as the array (`clampTo`), so that it agrees with `decodeFrom` also where `e` lies beyond it, which cannot occur in
+an indexed text. The statements of `ChallengeLib.lean` and `JsonLib.api` are unchanged.
+
+Time to read a tree, as a part of that of master (80d5638), over the 7 code layouts of `bench.py placement` (the range over all layouts;
+"slower" means in every layout):
+
+| | new / base | |
+|---|--:|---|
+| gsoc-2018 | 0.729 to 0.792 | faster |
+| strings of 4,000 bytes with an escape every 1,000 bytes | 0.548 to 0.588 | faster |
+| the same, every 100 bytes | 0.729 to 0.771 | faster |
+| the same, every 20 bytes | 0.853 to 0.963 | faster |
+| 20,000 records with `\u00e9` and `\n` in two strings | 0.837 to 0.905 | faster |
+| the same, every 5 bytes | 0.960 to 1.021 | placement |
+| twitter | 0.943 to 1.008 | placement |
+| twitterescaped | 0.992 to 1.023 | placement |
+| citm_catalog, strings_plain | 0.963 to 1.058, 0.989 to 1.011 | placement |
+| very short strings (0 to 4, 5 to 12, 13 to 40 bytes) with one escape | 0.989 to 1.026, 0.963 to 1.024, 0.992 to 1.024 | placement |
+| **strings_escapes** (one character in four is an escape) | 1.006 to 1.046 | **slower**, 1 to 5 % |
+| **the same as the 4,000-byte strings, an escape every 2 bytes** | 1.004 to 1.040 | **slower**, 0 to 4 % |
+| **strings_unicode_escapes** | 1.001 to 1.025 | **slower**, 0 to 3 % |
+
+What gets slower is text in which an escape follows every few bytes (the files of 4,000-byte strings and of records were made for this measurement): the loop carries the budget and tests it at each byte. Texts with
+long strings and few escapes gain up to 1.8 times. The decoded strings are identical to those of master on the test corpora, the files
+of the JSON Test Suite, the data files of the benchmarks, and 80,000 random texts (strings, arrays and objects) with all kinds of
+escapes, surrogate pairs, lone surrogates and a high surrogate followed by something else, under `.replace`, `.reject` and on access (`str?`, `units?`).
+**Depends on:** nothing.
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,
 so that no theorem about the library is proved again.
-
-### S1. Escapes: pieces copied whole
-
-**Why.** `decodeFrom` (`Internal/Text.lean`) pushes byte by byte, a call into the runtime for each; at the end `ofBytes` checks the
-result and copies it.
-
-**Tried, without proof**, both with the same results as now on the test files, the JSON Test Suite and 60,000 random texts:
-
-* *Pieces*: find the next `\`, copy the piece before it with `ByteArray.copySlice` (below 12 bytes with a loop), decode the escape.
-* *In place*: copy the whole string once and write the decoded text over it, since no escape becomes longer.
-
-The time for a tree, as a part of that at 841a57e:
-
-| | S2 alone | pieces, with S2 | in place, with S2 |
-|---|--:|--:|--:|
-| gsoc-2018 | 0.83 | 0.70 | 0.74 |
-| strings_escapes (an escape every 5 bytes) | 0.94 | 1.00 | 0.90 |
-| strings_unicode_escapes | 1.01 | 1.03 | 0.95 |
-| twitterescaped | 0.97 | 1.01 | 0.92 |
-| twitter, records | 0.94 | 0.95, 0.96 | 0.94, 0.95 |
-
-Without S2, gsoc-2018 takes 0.86 with pieces and 0.90 in place.
-
-**Left for now.** Only gsoc-2018 gains clearly, which has long texts with few escapes (1,709 of 34,128 strings have one). If such texts
-matter, take the pieces: about 30 lines, and a proof of perhaps 60 to 100, for which `unitsFrom` has the lemmas. In place needs a
-proof about a buffer that is overwritten while it is read, and differs from the definition if the end lies inside an escape; that does
-not occur in a text that has been indexed, but the theorem for `csimp` is about all inputs. **Depends on:** nothing.
 
 ### N2. `.reject` without a search tree for each object
 
@@ -2309,7 +2325,7 @@ The ideas from before, all small, rare or expensive:
 | 4 | N2 `.reject` without a search tree for each object | about 2 times at most, with that option; the first trial did not pay | medium | |
 | 5 | O1 names of the object before | 10 to 15 % on records; has the risk seen in M3 | medium | **done** in E1 |
 | 6 | T1 typed data from a tree | memory at the peak, rare | medium | |
-| 7 | S1 escapes | 1.2 times for long texts with few escapes, else nothing | medium | tried |
+| 7 | S1 escapes | 1.2 times for long texts with few escapes, else nothing | medium | **done**, see [S1](#s1-escapes-pieces-copied-whole) |
 
 After these trials: [verified assembly](#verified-assembly-later), as far as it still gains something.
 
@@ -2318,7 +2334,7 @@ After these trials: [verified assembly](#verified-assembly-later), as far as it 
 A quick version is a file beside the library, without proofs, that imports it, with a program that compares its results with the
 present ones on all test files and random input. Only then is it timed.
 
-Of the older ideas that are left only S1 and N2 have had one.
+Of the older ideas that are left only N2 has had one.
 
 ## Verified assembly, later
 
