@@ -491,7 +491,7 @@ in it, else `none`. -/
 
 /-- The shortest number for a float that is an integer from 2^54 to 2^64, decided exactly in integers, where `zmijFloat?` gives up
 for the ties. The integers that are rounded to the float are those from `lo` to `hi`, the ends excluded if the mantissa is odd (half
-way between two floats the even one is taken). `none` outside that range, and where no multiple of `10^k` lies in the interval. -/
+way between two floats the even one is taken). `none` outside that range, and where `integerPick` gives `none`. -/
 def Internal.integerFloat? (b : UInt64) : Option JsonNumber :=
   let be := (b >>> 52) &&& 0x7FF
   if be < 1077 || 1086 < be then none else

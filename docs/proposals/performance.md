@@ -2270,7 +2270,9 @@ ns for each number, typed writing / `ofFloat?` alone, the median of two runs of 
 | 100,000 integers from 2^54 to 2^64 | 0.886 to 0.930 | faster in every layout |
 | 100,000 integers from 2^54 to 2^58 | 0.613 to 0.634 | faster in every layout |
 
-Nothing is slower. The floats that reach the search (above 2^64) pay one comparison of the exponent field more.
+Floats just outside the new range (integers from 2^53 to 2^54, and from 2^64 to 2^70) were measured about 1 % slower in 6 of 7 layouts
+(0.98 to 1.04, about 0.7 ns a float): inside the band of placement, but stated here. The floats that reach the search pay one comparison of the
+exponent field more.
 
 Proof: about 570 lines in `json_lib_verif` (`JsonLibVerif/OfFloat.lean`, F4's was about 810), beside 34 lines of code in the library. `integer_shortest` is `units_shortest` for exact
 integers: with `S = 2u`, `p = 2^E` and `N' = 2N` the bounds are those of `multiple_iff`, but half the distance `p` is even, so a multiple of
@@ -2278,8 +2280,8 @@ integers: with `S = 2u`, `p = 2^E` and `N' = 2N` the bounds are those of `multip
 `multiple_of_lt`, for the ends, by `roundsTo_edge`, which names the case of `Rounded` with an even mantissa) and, for an odd `m`,
 `RoundsTo.not_edge_odd` (the even neighbour is as near, and an odd float is not even, `not_even_of_odd`). `integerPick_spec` turns
 the words of `integerPick` into natural numbers, `integerFloat?_shortest` those of the bits, and `integerFloat?_none` leaves the zeros,
-infinities and NaN to the search. The parity rule for a tie between two candidates, which cannot occur (the remainder `u / 2` would
-need `2^E` to divide `N` with `E > k`), is in the code and costs nothing.
+infinities and NaN to the search. The parity rule for a tie between two candidates, which cannot occur (`N` is a multiple of `2^E` with
+`E > k`, so `N` mod `u` is a multiple of `2^k` and cannot be `u / 2`), is in the code and costs nothing.
 
 ### S1. Escapes: pieces copied whole
 
