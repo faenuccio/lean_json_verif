@@ -48,19 +48,24 @@ def padded(step, shift, within=0, modules=()):
     if shift == 0 and within == 0:
         return original
     arguments = (step.directory / ".lake/build/bin/driver.rsp").read_text().split()
+    # The padded drivers of a build are kept, named after the driver they were linked from: the same commit built again with
+    # another adapter (`--adapter`) has another driver, and must not find the padded drivers of the first.
+    key = hashlib.sha256(original.read_bytes()).hexdigest()[:12]
     if within:
         ends = {m: f'/library/.lake/build/ir/{m.replace(".", "/")}.c.o.export"' for m in modules}
         places = [i for i, a in enumerate(arguments) if any(a.endswith(e) for e in ends.values())]
         if not places:
             return None  # none of the modules is in this build
         tag = hashlib.sha256(" ".join(sorted(modules)).encode()).hexdigest()[:8]
-        name, size = f"driver-within{within}-{tag}", within
+        name, size = f"driver-within{within}-{tag}-{key}", within
     else:
         places = [next(i for i, a in enumerate(arguments) if "/library/" in a and a.endswith('.o.export"'))]
-        name, size = f"driver-shift{shift}", shift
+        name, size = f"driver-shift{shift}-{key}", shift
     target = step.directory / ".lake/build/bin" / name
     if target.exists():
         return target
+    for stale in (step.directory / ".lake/build/bin").glob(f"{name.removesuffix(key)}*"):
+        stale.unlink()  # linked from an earlier driver of this build
     clang = toolchain_clang(step.directory)
     # Only bytes, in a section of code that the linker keeps although nothing refers to it.
     padding = step.directory / ".lake/build/bin" / f"padding{size}.o"
