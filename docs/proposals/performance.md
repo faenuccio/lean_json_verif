@@ -34,6 +34,8 @@ were written against commit d9cacd1, and their line numbers refer to it.
   (an object with members out of order, as in orders and products, or a field of a type without a reader from the text) is read as
   before if that comes early, and up to 1.7 times as slowly if it comes late, whatever the size; an error at the end, up to 2.6. Reading
   members out of order from the text (stage 2b, #109) was designed and measured, and left: see T5.
+  Stage 3 has begun with types with alternatives that are not recursive: events whose members are in the order of the fields in 0.70
+  to 0.71 of the time; the events of the benchmark gain nothing, as a tenth of their objects have members out of order.
   Values are looked up in a document, without a tree, with a proof that the results agree (V1): to parse and look up a few values takes
   0.24 to 0.46 of the time of a tree on ordinary files. Each lookup is slower than in a tree, so beyond about 50 to 2,000 lookups in
   the same text a tree is faster.
@@ -1768,6 +1770,27 @@ and on 4,000 texts of records with unknown members of random values, a third of 
 harness of the review (derived structures of every kind, mutated, with 7 sets of options; and its chosen cases), run again by the
 author with more seeds: 896,322 comparisons, no difference. Tests check that the reader from the text reads, rather than gives up, for defaults, `json_names`, `json_strict`,
 inherited fields, a generic structure and 20 fields in parts.
+
+*Stage 3, types with alternatives, done.* `JsonLib.Internal.FromVariants` (236 lines) and about 110 lines of meta code; recursive
+types are left for a step of their own. A derived inductive type that is not a structure and not recursive has a reader from the
+text (`variantText`): a string is looked up, without escapes, among the names of the constructors without arguments; an object
+with one member among those of the constructors with arguments, by `nextMember` as in stage 2, and its value is read by the reader of
+that constructor, after which the object has to end. A constructor whose arguments have names is read as a structure is (the plan of
+stage 2 for its fields, in parts, with the same law); one with a single argument by the reader of its type (`TextReader.map`); one with
+several arguments without names, written as an array, gives up. The law (`variantLaw`) is that of `Doc.Node.variant`: for a string the
+place of its name, for an object the slots of `entries` with only the member of the constructor. The deriving handler proves the
+constructors without arguments one by one (`below_succ`) and composes the others with `caseLaw`; no proof is written for a type.
+Other names, a second member, names with escapes and members out of order make it give up, as in stage 2. Measured as stage 2, 7
+layouts, 2 rounds:
+
+| | time |
+|---|--:|
+| events, every object with its members in the order of the fields | 0.70–0.71 |
+| events as in the benchmark (a tenth of the objects with members out of order, the first early); orders; products | 1.00 |
+| records; canada | 0.58–0.62; 0.75–0.80 |
+
+**Worse:** the events in order with an unknown constructor in the last event, 1.58–1.60: the reader gives up at the end, and the
+index reads the whole text, as for structures. `Growth.c` keeps its size (28 MB), since its type with alternatives is recursive.
 
 `ChallengeLib.lean` does not change: the guarantees about typed reading are about `fromBytes?` and `fromString?`, whose definitions stay;
 the `csimp` theorem proves that the compiled program gives the same. The interface (`json_lib/api/JsonLib.api`) changes only in
