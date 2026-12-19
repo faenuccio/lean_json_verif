@@ -4,6 +4,9 @@ A JSON library for Lean 4, `JsonLib`, together with its formal verification agai
 [RFC 8259](https://datatracker.ietf.org/doc/html/rfc8259) (Request for Comments 8259, the standard for JSON), for the
 toolchain `leanprover/lean4:v4.37.0`.
 
+The [documentation site](https://faenuccio.github.io/lean_json_verif/) has every guarantee in one sentence with its
+statement in Lean, and the API reference.
+
 ## What is proved
 
 * *About the library.* Its parsers and writers conform to the RFC, for all options; errors are true and say where a text
@@ -150,9 +153,9 @@ print a number that is not JSON and that the parser rejects, for instance on the
 
 The documentation site has the guarantees on one page, each in one sentence with its statement in Lean, and the API
 (application programming interface) reference of `JsonLib`, `JsonSpec` and `JsonLibVerif`. CI builds it for every pull
-request, as the artifact `site` of the workflow Documentation. Once GitHub Pages is enabled for this repository, CI also
-publishes it from `master`, at [faenuccio.github.io/lean_json_verif](https://faenuccio.github.io/lean_json_verif/); until
-then that address gives nothing. To build it locally (the first time takes about 6 minutes with 8 threads):
+request, as the artifact `site` of the workflow Documentation, and publishes it from `master` at
+[faenuccio.github.io/lean_json_verif](https://faenuccio.github.io/lean_json_verif/). To build it locally (the first time
+takes about 6 minutes with 8 threads):
 
 ```
 bash docs/site/build.sh
