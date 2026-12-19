@@ -205,6 +205,62 @@ theorem putName_distinct (ms : List (String × d.Node)) : ∀ dist : Distinct d,
         · intro h h'; exact h (.inl h'))
     exact ⟨D, h1, by rw [h2]; simp⟩
 
+
+/-- `Distinct.putName` for few names: the place of a name is found by a scan of the names so far, without a search tree. -/
+@[inline] def scanPut {d : Doc} (acc : Array String × Array (String × d.Node)) (s : String) (k v : d.Node) :
+    Except d.Error (Array String × Array (String × d.Node)) :=
+  match acc.1.findIdx? (· == s) with
+  | none => .ok (acc.1.push s, acc.2.push (s, v))
+  | some i =>
+    match k.choose (if h : i < acc.2.size then acc.2[i].2.slot else 0) v with
+    | .ok p => .ok (acc.1, acc.2.setIfInBounds i (s, Internal.node d p))
+    | .error e => .error e
+
+/-- `scanPut` with the name of `k` read. -/
+@[inline] def scanMember {d : Doc} (acc : Array String × Array (String × d.Node)) (k v : d.Node) :
+    Except d.Error (Array String × Array (String × d.Node)) :=
+  match k.str? with
+  | .ok s => scanPut acc s k v
+  | .error e => .error e
+
+/-- The scan finds each name where the search tree finds it. -/
+theorem scanMember_eq (ps : List Nat) : ∀ (dist : Distinct d) (S : Array String × Array (String × d.Node)),
+    (∀ s, dist.places[s]? = S.1.findIdx? (· == s)) → S.1.size = S.2.size → S.2 = dist.list →
+    (match ps.foldlM (fun dist p => dist.put (node d p) (node d (p + 1))) dist with
+      | .ok D => .ok D.list | .error e => .error e) =
+    (match ps.foldlM (fun S p => scanMember S (node d p) (node d (p + 1))) S with
+      | .ok S => (.ok S.2 : Except d.Error (Array (String × d.Node))) | .error e => .error e) := by
+  induction ps with
+  | nil => intro ⟨_, _⟩ ⟨_, list'⟩ _ _ h; simp only at h; subst list'; rfl
+  | cons q ps ih =>
+    intro ⟨places, list⟩ ⟨names, list'⟩ hp hs hl
+    simp only at hp hs hl
+    subst list'
+    rw [List.foldlM_cons, List.foldlM_cons]
+    cases hk : (node d q).str? with
+    | error e => simp only [Distinct.put, scanMember, hk]; rfl
+    | ok m =>
+      rw [Distinct.put_eq hk]
+      simp only [Distinct.putName, scanMember, scanPut, hk, ← hp m]
+      cases e : places[m]? with
+      | none =>
+        apply ih
+        · intro s
+          simp only
+          rw [Std.TreeMap.getElem?_insert, Array.findIdx?_push, ← hp s]
+          by_cases q : m = s
+          · subst q; simp [e, hs]
+          · have : compare m s ≠ .eq := fun c => q (Std.LawfulEqCmp.compare_eq_iff_eq.1 c)
+            rw [ite_eq_right this]
+            simp [q]
+        · simp [hs]
+        · rfl
+      | some i =>
+        simp only
+        cases (node d q).choose (if h : i < list.size then list[i].2.slot else 0) (node d (q + 1)) with
+        | error => rfl
+        | ok p => exact ih _ _ hp (by simp [hs]) rfl
+
 end Internal
 
 namespace Doc.Node
@@ -215,6 +271,12 @@ open Internal in
 /-- `members?`, as it is compiled: the names are read first, and if they are distinct, as they mostly are, no search tree is
 made. Otherwise it is made from the names already read. -/
 def _root_.JsonLib.Internal.membersFast? (n : d.Node) : Except d.Error (Array (String × d.Node)) :=
+  if n.code = kObject ∧ n.entriesInside = 0 then .ok #[] else
+  if n.code = kObject ∧ n.entriesInside ≤ 32 then
+    match n.foldMembers scanMember (#[], #[]) with
+    | .ok S => .ok S.2
+    | .error e => .error e
+  else
   match n.foldMembers collectMember (#[], #[]) with
   | .ok R =>
     if surelyDistinct R.1 then .ok R.2
@@ -228,6 +290,18 @@ open Internal in
 @[csimp] theorem _root_.JsonLib.Internal.members?_fast : @members? = @membersFast? := by
   funext d n
   unfold membersFast?
+  by_cases h0 : n.code = kObject ∧ n.entriesInside = 0
+  · rw [ite_eq_left h0]
+    unfold members? foldMembers
+    rw [ite_eq_left h0.1, foldMembersFrom_foldlM, h0.2, memberSlots, ite_eq_right (Nat.lt_irrefl 0)]
+    rfl
+  rw [ite_eq_right h0]
+  by_cases he : n.code = kObject ∧ n.entriesInside ≤ 32
+  · rw [ite_eq_left he]
+    unfold members? foldMembers
+    rw [ite_eq_left he.1, ite_eq_left he.1, foldMembersFrom_foldlM, foldMembersFrom_foldlM]
+    exact scanMember_eq _ {} (#[], #[]) (fun s => by simp) rfl rfl
+  rw [ite_eq_right he]
   cases hf : n.foldMembers collectMember (#[], #[]) with
   | error => rfl
   | ok R =>
