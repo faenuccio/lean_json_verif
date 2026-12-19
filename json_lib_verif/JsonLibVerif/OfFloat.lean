@@ -2511,18 +2511,33 @@ theorem zmij_core {x : Float} {s : Sign} {m : Nat} {e : Int} {h : 0 < m} (hu : u
   · exact .inr (.inr ⟨d3 a1, d4 a2, .inl ⟨d5 a3, d7 a4, rfl⟩⟩)
   · exact .inr (.inr ⟨d3 a1, d4 a2, .inr ⟨d6 a3, d8 a4, rfl⟩⟩)
 
+/-- The two tables are the words of `powerOfTen128`, checked for every entry. -/
+theorem powersOfTen_eq : powersOfTenHigh.toList.map UInt64.toNat = (List.range 617).map (powerOfTen128 · / 2 ^ 64) ∧
+    powersOfTenLow.toList.map UInt64.toNat = (List.range 617).map (powerOfTen128 · % 2 ^ 64) := by
+  decide +kernel
+
+/-- An entry of a table given as a list. -/
+theorem tableWord_eq {t : Array UInt64} {f : Nat → Nat} (ht : t.toList.map UInt64.toNat = (List.range 617).map f)
+    {K : UInt64} (hK : K.toNat < 617) : (tableWord t K).toNat = f K.toNat := by
+  have hs : t.size = 617 := by
+    have := congrArg List.length ht
+    simpa using this
+  have h := congrArg (·[K.toNat]?) ht
+  simp only [List.getElem?_map, Array.getElem?_toList, List.getElem?_range hK, Option.map_some] at h
+  unfold tableWord
+  rw [dite_eq_left (show K.toNat < t.size by omega)]
+  rw [Array.getElem?_eq_getElem (by omega), Option.map_some] at h
+  exact Option.some.inj h
+
 /-- The high word of an entry of the table. -/
-theorem tableWord_high {K : UInt64} (hK : K.toNat < 617) (h128 : powerOfTen128 K.toNat < 2 ^ 128) :
-    (tableWord powersOfTenHigh K).toNat = powerOfTen128 K.toNat / 2 ^ 64 := by
-  unfold tableWord powersOfTenHigh
-  simp [hK]
-  omega
+theorem tableWord_high {K : UInt64} (hK : K.toNat < 617) :
+    (tableWord powersOfTenHigh K).toNat = powerOfTen128 K.toNat / 2 ^ 64 :=
+  tableWord_eq powersOfTen_eq.1 hK
 
 /-- The low word of an entry of the table. -/
 theorem tableWord_low {K : UInt64} (hK : K.toNat < 617) :
-    (tableWord powersOfTenLow K).toNat = powerOfTen128 K.toNat % 2 ^ 64 := by
-  unfold tableWord powersOfTenLow
-  simp [hK]
+    (tableWord powersOfTenLow K).toNat = powerOfTen128 K.toNat % 2 ^ 64 :=
+  tableWord_eq powersOfTen_eq.2 hK
 
 /-- The fields of a finite float. -/
 theorem unpackFloat_bits {x : Float} {s : Sign} {m : Nat} {e : Int} {h : 0 < m} (hu : unpackFloat x = .finite s m e h) :
@@ -2592,7 +2607,7 @@ theorem zmijFloat?_shortest {x : Float} {s : Sign} {m : Nat} {e : Int} {h : 0 < 
   generalize hkh : zmijExponents BE = kh at *
   obtain ⟨K, g⟩ := kh
   dsimp only at *
-  have hP1 := tableWord_high hK hP128
+  have hP1 := tableWord_high hK
   have hP0 := tableWord_low (K := K) hK
   generalize tableWord powersOfTenHigh K = P1 at *
   generalize tableWord powersOfTenLow K = P0 at *

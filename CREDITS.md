@@ -15,7 +15,7 @@ measure against are listed at the end.
   of ten is tried first, before the nearest unit: `Internal.shortestWord` in `json_lib/JsonLib/OfFloat.lean`, step F2. For the
   other floats, its method: the binary value multiplied by the first 128 bits of a power of ten, from a table of 617 entries, and
   the digits and the distance to the next float read off the product. We decide only where the error of the product cannot change
-  the result, and fall back on the exact search otherwise. `Internal.zmijFloat?` in the same file; step F2, later. No text or code
+  the result, and fall back on the exact search otherwise. `Internal.zmijFloat?` in the same file; step F4. No text or code
   comes from there.
 * **simdjson**, [github.com/simdjson/simdjson](https://github.com/simdjson/simdjson), and G. Langdale and D. Lemire, "Parsing
   Gigabytes of JSON per Second", [arXiv:1902.08318](https://arxiv.org/abs/1902.08318):

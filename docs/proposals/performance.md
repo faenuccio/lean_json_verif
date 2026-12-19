@@ -2166,12 +2166,18 @@ memory.
 
 `shortestWord` (F2) takes the floats from 2^(-37) to 2^52. All others went to the search, 170 ns to 9 µs for a number. Now
 `zmijFloat?` comes first, by the method of [zmij](https://github.com/vitaut/zmij) (MIT License; the idea only, the code is new). A
-table holds the first 128 bits of 617 powers of ten, 10 KB, made when the program starts. The mantissa times one entry gives the
+table holds the first 128 bits of 617 powers of ten, 10 KB, written out in the source (printed by
+`json_lib/scripts/powers_of_ten.py` and checked against its definition with `decide`). The mantissa times one entry gives the
 float in units of a power of ten, with 59 bits after the point, and the entry gives half the distance to the next float. The choice
 is the one of F2: a multiple of ten units in the interval, else the nearest unit. The product is short by less than 2^(-58) of a
 unit. So where a comparison is closer than that, and for subnormal floats with a mantissa below 128, `zmijFloat?` gives up and the
-search decides. That happens for 0.2 % of random bit patterns, 0.9 % of the floats in exponents, and 40 % of the integers from
-2^55 to 2^56, many of them exactly half way. The new code is out of line (`otherFloat?`), so the usual floats do not carry it.
+search decides. So do all floats with the exponent field 2046 or more, from 2^1023 (about 8.99 · 10^307) up: the bounds of
+`le_of_multiple` need `e < 971`. An early test sends them to the search at no extra cost; they are about a third of the finite random bit
+patterns where `zmijFloat?` gives up. It gives up for 0.2 % of random bit patterns, 0.9 % of the floats in exponents, and for
+integers held as floats, many of them exactly half way between two candidates, by binade: none below 2^54, 40 % from 2^54 to
+2^56, 28 % from 2^56 to 2^59, 5.6 % from 2^59 to 2^62 (where 64-bit IDs held as doubles are), 1.1 % from 2^62 to 2^66.
+A possible later gain: for 10^0 the entry of the table is exactly 2^127, so these exact ties could be decided by the parity of the
+mantissa, without the search. Not done. The new code is out of line (`otherFloat?`), so the usual floats do not carry it.
 The trial without proof had it inside `append` and lost 3 to 12 % on them.
 
 ns for each number, typed writing / `ofFloat?` alone / canonical text of a tree, the median of two runs of each build on one core,
@@ -2210,12 +2216,12 @@ Exactness: the result equals that of the search for 18.8 million random doubles 
 
 Worse: the floats where `zmijFloat?` gives up pay for the attempt before the search, 15 to 30 ns. Integers from 2^55 to 2^56
 where it gives up are written in 194 instead of 175 ns (1.11), such floats from the powers of ten, exponents, random bits and
-above 2^53 in 523 instead of 495 (1.06), subnormal floats with a mantissa below 128 in 7.49 to 7.57 µs as before. Each program starts
-0.55 ms later (23.2 instead of 22.6 ms for a program that does nothing), for the table: two times 617 divisions of numbers of up to
-1,200 bits.
+above 2^53 in 523 instead of 495 (1.06), subnormal floats with a mantissa below 128 in 7.49 to 7.57 µs as before. Making the table at
+start costs at most 38 µs, measured in the process by building the same lists 200 times (the best time). A first version computed
+it there, two times 617 divisions of numbers of up to 1,200 bits, which took 370 µs.
 
 The definition of `ofFloat?` has changed, and its theorems are the same, as for F2: a `csimp` equality would need the proof about
-floats inside the library. The proof is about 790 lines (600 to 1,200 were estimated). The errors of the table are bounded in natural
+floats inside the library. The proof is about 810 lines (600 to 1,200 were estimated). The errors of the table are bounded in natural
 numbers: the entry is `⌊p · 2^(124+h) / S⌋`, and the bounds of F2's `multiple_iff`, split in two, are shown for the units of
 `2^(e-2) / 10^k`. The table and the choice of `k` and `h` are checked by `decide` for every exponent, in about one second.
 
