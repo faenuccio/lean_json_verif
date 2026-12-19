@@ -476,7 +476,9 @@ def Internal.zmijFloat? (b : UInt64) : Option JsonNumber :=
   let H := P1 >>> (h + 1)
   zmijChoose (b >>> 63 ≠ 0) ((K.toNat : Int) - 324) q.1 q.2 H (if f = 0 && 1 < be then H >>> 1 else H)
 
-/-- The shortest number of the candidate `c · 10^k` in the interval `[lo, hi]` around `N`, or of the multiple of `10^(k+1)`. -/
+/-- The shortest number for the integer `N` that is a float, where `[lo, hi]` is the interval of the integers that are rounded to it and
+`u = 10^k`: the multiple of `10 u` in it if there is one (there is at most one), else the multiple of `u` nearest to `N` if it is
+in it, else `none`. -/
 @[inline] def Internal.integerPick (neg : Bool) (N lo hi u : UInt64) (k : Int) : Option JsonNumber :=
   let T := 10 * u
   let q := hi / T
@@ -484,15 +486,12 @@ def Internal.zmijFloat? (b : UInt64) : Option JsonNumber :=
   else
     let c := N / u
     let r := N % u
-    let up := !(2 * r < u || (2 * r == u && c % 2 == 0))
-    let a := if up then c + 1 else c
-    let b := if up then c else c + 1
-    if lo ≤ a * u && a * u ≤ hi then some (JsonNumber.make neg a.toNat k)
-    else if lo ≤ b * u && b * u ≤ hi then some (JsonNumber.make neg b.toNat k)
-    else none
+    let a := if 2 * r < u || (2 * r == u && c % 2 == 0) then c else c + 1
+    if lo ≤ a * u && a * u ≤ hi then some (JsonNumber.make neg a.toNat k) else none
 
-/-- The shortest number for a float that is an integer from 2^54 to 2^64, decided exactly: half way between two candidates the
-even one. `none` outside that range, and where no multiple of `10^k` lies in the interval of the float. -/
+/-- The shortest number for a float that is an integer from 2^54 to 2^64, decided exactly in integers, where `zmijFloat?` gives up
+for the ties. The integers that are rounded to the float are those from `lo` to `hi`, the ends excluded if the mantissa is odd (half
+way between two floats the even one is taken). `none` outside that range, and where no multiple of `10^k` lies in the interval. -/
 def Internal.integerFloat? (b : UInt64) : Option JsonNumber :=
   let be := (b >>> 52) &&& 0x7FF
   if be < 1077 || 1086 < be then none else
