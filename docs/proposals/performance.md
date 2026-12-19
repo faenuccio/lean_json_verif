@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9 and V2, and T5 was measured and designed, with its stage 1 done; their
+Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9 and V2, and T5 was measured and designed, with its stages 1 and 2 done; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -29,7 +29,9 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Strings of a document are checked for UTF-8 once (S8): typed reading in 0.92 to 0.98 of the time, strings that are not ASCII 0.52 to
   0.64. Typed data read straight from the text (T5) was measured without proof: 0.72 to 0.91 of the time on a9734cd; it is done with
   proofs, in three stages (numbers, strings and containers; derived structures; alternatives and recursive types). Stage 1 is done:
-  arrays of numbers, strings, options and pairs in 0.44 to 0.96 of the time.
+  arrays of numbers, strings, options and pairs in 0.44 to 0.96 of the time. Stage 2 too: derived structures, unknown members
+  skipped, records in 0.60 to 0.61, canada 0.75 to 0.78; a text with an object whose members are out of order (orders, products) is
+  read as before, or up to 1.7 times as slowly if that object comes late in a small text.
   Values are looked up in a document, without a tree, with a proof that the results agree (V1): to parse and look up a few values takes
   0.24 to 0.46 of the time of a tree on ordinary files. Each lookup is slower than in a tree, so beyond about 50 to 2,000 lookups in
   the same text a tree is faster.
@@ -1699,6 +1701,48 @@ for an object, `"` for a string). A `Float` written as `"Infinity"` was read twi
 floats); the reader from the text now takes the three strings: 0.86 and 0.70. The test of the end costs a few nanoseconds: documents of
 a single scalar take 0.74 to 0.85 of the time, 0.73 to 0.80 before. The values were compared with those of the old definition on the test corpora, the examples,
 the inputs of the trial and 20,000 random texts (seed 77), with all the types above: no difference, as the theorem says.
+
+*Stage 2, done.* `JsonLib.Internal.FromFields` (950 lines: 300 of definitions and statements, 650 of proofs) and about 210 lines
+of meta code in the deriving handler, which generates for each structure that is not recursive the reader from the text and the
+proof of its law, in parts of 8 fields as the reader from the index has them; no proof is written for a type. Unknown members took
+about 400 of these lines. The reader differs from the plan above: it goes through the members in the order of the fields, not of the
+text, and needs no accumulator. For each field it compares the name of the next member, without escapes, with that of the field. If
+it is another, it skips the members whose names, without escapes, are of no field (not for `json_strict`), whatever their values
+(`skipFrom` takes the steps of `go` without entries, for at most 1,024 arrays and objects inside each other), and compares again. If
+the name is still another, the field is absent and takes its default, or the reader gives up. After the last field and unknown members
+the object has to end. So members out of order, repeated names and names with escapes make the reader give up, and the whole text is
+read by way of the index; so does a field of a type without a reader from the text (alternatives: stage 3). The law is composed field
+by field as the reader is: `RestLaw` says what the rest of the reader from a field on does between two members, `fieldLaw` and
+`closeLaw` add a field and the end, and `objectLaw` concludes with `Doc.Node.entries`. Where the names of the fields are distinct
+(`distinctNames`, a constant for each type), the members read (`ReadMembers`: names of fields in increasing order, and unknown ones)
+give the slots that `entries` computes, so `fieldAt` gives the values read and the defaults. Measured as stage 1, 7 layouts, 2 rounds:
+
+| | time |
+|---|--:|
+| records; pretty-printed; with `email` absent; with names and tags in other scripts, escaped | 0.60–0.61, 0.63–0.64, 0.62–0.64, 0.73–0.75 |
+| records with an unknown member; with three, some nested; with two, nested up to 6 levels deep | 0.64–0.66, 0.71–0.73, 0.66–0.68 |
+| canada; 100-field records | 0.75–0.78; 0.66–0.67 |
+| a record (0.57 µs), the same with an unknown member; 3 records (1.55 µs); an order with unknown members (3.0 µs); a 100-field record | 0.59–0.61, 0.64–0.66; 0.53–0.55; 0.66–0.68; 0.62–0.64 |
+| orders, products, events; records, orders and products with members shuffled or reversed; records read by hand | 1.00 |
+| `Array Nat` | 0.54–0.55 |
+
+Three records took 1.02 to 1.03 of the time after stage 1; now 0.53 to 0.55. Orders and products gain nothing: 29 % of the orders
+and 5 % of the products have an object with members out of order, mostly in the items, and the first comes early. Events have
+alternatives. Members out of order are left for a stage of their own, 2b, after stage 3.
+
+**Worse:**
+
+| | time |
+|---|--:|
+| an order of 818 bytes whose last two members are swapped (3.06 µs before) | 1.70–1.73 |
+| 2 MB of records, only the last with two members swapped | 1.60–1.62 |
+| 2 MB of records with an error of type at the end (10.0 ms before) | 1.51–1.55 |
+| the same with an error of syntax at the end (3.4 ms before: the index stops at the error and reads no field) | 2.54–2.58 |
+| the same with an error at the start | 0.99–1.00 |
+
+In each the reader from the text reads up to the place where it gives up, and the index then reads the whole text. The values were
+compared with those of the old definition on the test corpora with all the types of the harness, on the 20,000 random texts of stage 1
+and on 4,000 texts of records with unknown members of random values, a third of them with an error (seed 2026): no difference.
 
 `ChallengeLib.lean` does not change: the guarantees about typed reading are about `fromBytes?` and `fromString?`, whose definitions stay;
 the `csimp` theorem proves that the compiled program gives the same. The interface (`json_lib/api/JsonLib.api`) changes only in

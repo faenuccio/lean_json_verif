@@ -381,9 +381,10 @@ instance : ToJson Point where
 The class `FromJson` has one more field, `fromText`, which is internal: a reader straight from the text, proved to agree with
 `read`, that `fromBytes?` tries first. An instance written by hand, as above or as `⟨read, onMissing⟩`, leaves it out and gets one
 that always gives up, so that its text is read by way of the index, as before. The library's instances for `Bool`, `String`,
-`Nat`, `Int`, `Float` and for arrays, lists, options and pairs of these have a reader of their own. An instance made from one of
-these with another `read`, `{ inst with read := … }`, needs `fromText := Internal.FromText.giveUp` too, since the reader of `inst`
-agrees with the old `read` only; without it Lean refuses the instance.
+`Nat`, `Int`, `Float` and for arrays, lists, options and pairs of these have a reader of their own, and so have derived structures
+that are not recursive; an object whose members, unknown ones aside, are not in the order of the fields is read by way of the index.
+An instance made from one of these with another `read`, `{ inst with read := … }`, needs `fromText := Internal.FromText.giveUp`
+too, since the reader of `inst` agrees with the old `read` only; without it Lean refuses the instance.
 
 ### What is proved for your type
 
