@@ -230,7 +230,8 @@ The members keep the order of the text. `==` ignores it, and compares numbers by
 built with `mkObj`. `str?`, `bool?`, `nat?`, `int?` and `elems?` give a part of a tree, or `none` for a value of another kind, and
 `kind` says which kind it is; `nat?` and `int?` take `maxZeros` as a second argument. `target.mergePatch patch` changes a tree as
 RFC 7396 (JSON Merge Patch) says: a patch that is an object changes the target member by member, `null` removes a member, and
-anything else replaces the target. `fromJson?` reads typed data from a tree and `toJson` makes a tree of them.
+anything else replaces the target. The result has the members of the target in their order, each merged member in its place,
+and then the new names in the order of the patch; the time is linear in the sizes of target and patch. `fromJson?` reads typed data from a tree and `toJson` makes a tree of them.
 
 ```lean
 #guard (json% {a: 1, b: {c: 2, d: 3}}).mergePatch (json% {b: {c: null}, e: [true]}) == json% {a: 1, b: {d: 3}, e: [true]}

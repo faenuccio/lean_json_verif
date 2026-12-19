@@ -675,6 +675,26 @@ private def merged (target patch : Json) : String := (target.mergePatch patch).w
 #guard merged (json% [1,2]) (json% {"a":"b","c":null}) == "{\"a\":\"b\"}"
 #guard merged (json% {}) (json% {"a":{"bb":{"ccc":null}}}) == "{\"a\":{\"bb\":{}}}"
 
+-- The example of RFC 7396, section 3.
+#guard merged
+  (json% {"title": "Goodbye!", "author": {"givenName": "John", "familyName": "Doe"}, "tags": ["example", "sample"],
+    "content": "This will be unchanged"})
+  (json% {"title": "Hello!", "phoneNumber": "+01-123-456-7890", "author": {"familyName": null}, "tags": ["example"]}) ==
+  "{\"title\":\"Hello!\",\"author\":{\"givenName\":\"John\"},\"tags\":[\"example\"],\"content\":\"This will be unchanged\",\"phoneNumber\":\"+01-123-456-7890\"}"
+
+-- The order: the members of the target, each merged one in its place, then the new names in the order of the patch. A patch
+-- of more than twelve members takes another way through the code (tables of names), with the same results.
+#guard merged (json% {x: 1, y: 2, z: 3}) (json% {q: 1, y: 9, p: 2, x: null}) == "{\"y\":9,\"z\":3,\"q\":1,\"p\":2}"
+#guard merged (json% {x: 1, y: 2, z: 3})
+    (json% {q: 1, y: 9, p: 2, x: null, a: null, b: 1, c: {d: null}, e: [], f: 2, z: {g: 1}, g: null, h: 5, i: {j: null}}) ==
+  "{\"y\":9,\"z\":{\"g\":1},\"q\":1,\"p\":2,\"b\":1,\"c\":{},\"e\":[],\"f\":2,\"h\":5,\"i\":{}}"
+#guard merged (json% {a: 0, b: 0, c: 0, d: 0, e: 0, f: 0, g: 0, h: 0, i: 0, j: 0, k: {l: 1, m: 2}})
+    (json% {k: {m: null, n: 3}, a: null, j: 9, z: 1}) ==
+  "{\"b\":0,\"c\":0,\"d\":0,\"e\":0,\"f\":0,\"g\":0,\"h\":0,\"i\":0,\"j\":9,\"k\":{\"l\":1,\"n\":3},\"z\":1}"
+#guard merged (json% 1)
+    (json% {a: null, b: null, c: null, d: null, e: null, f: null, g: null, h: null, j: null, k: null, l: null, m: null, i: 1}) ==
+  "{\"i\":1}"
+
 /-! ## Accessors of a tree, and `toJsonString` with options -/
 
 #guard (json% 120).nat? == some 120 && (json% 120).nat? (some 0) == none && (json% (-3)).nat? == none

@@ -7,6 +7,7 @@ itself for `erase`; nothing panics. An array or object to which there is no othe
 module
 
 public import JsonLib.Json
+public import Std.Data.HashMap
 
 @[expose] public section
 
@@ -51,6 +52,50 @@ def Trail.close : Trail → Json → Json
       else none
     | none => none
   | _, _, _ => none
+
+/-- Each name with the place of its first occurrence. -/
+def nameIndex (ks : Array String) : Std.HashMap String Nat :=
+  (ks.foldl (init := ((Std.HashMap.emptyWithCapacity ks.size : Std.HashMap String Nat), 0)) fun p k =>
+    (p.1.insertIfNew k p.2, p.2 + 1)).1
+
+/-- Where each name is: in the array itself, searched one by one, if there are few names; in a hash table otherwise. -/
+inductive NameTable where
+  | few (ks : Array String)
+  | many (m : Std.HashMap String Nat)
+
+/-- The places of the names `ks`. -/
+def NameTable.of (ks : Array String) : NameTable := if ks.size ≤ 8 then .few ks else .many (nameIndex ks)
+
+/-- The place of the first `k`, as `idxOf?` gives it. -/
+@[inline] def NameTable.find? (p : NameTable) (k : String) : Option Nat :=
+  match p with
+  | .few ks => ks.idxOf? k
+  | .many m => m[k]?
+
+theorem sizeOf_of_mem_zip {ks : Array String} {vs : Array Json} {k : String} {v : Json} (h : (k, v) ∈ ks.zip vs) :
+    sizeOf v < sizeOf vs := by
+  have h1 : (k, v) ∈ (ks.zip vs).toList := Array.mem_toList_iff.2 h
+  rw [Array.toList_zip] at h1
+  exact Array.sizeOf_lt_of_mem (Array.mem_toList_iff.1 (List.of_mem_zip h1).2)
+
+/-- For JSON Merge Patch: the members of the target, in their order, each removed, merged or kept as the patch, with the
+names `place` and the values `vs`, says. -/
+@[inline] def keptMembers (old : Array (String × Json)) (place : NameTable) (vs : Array Json)
+    (merge : Json → (pv : Json) → sizeOf pv < sizeOf vs → Json) : Array (String × Json) :=
+  old.filterMap fun (k, v) =>
+    match place.find? k with
+    | some i =>
+      if hi : i < vs.size then
+        if vs[i].isNull then none else some (k, merge v vs[i] (Array.sizeOf_getElem vs i hi))
+      else some (k, v)
+    | none => some (k, v)
+
+/-- For JSON Merge Patch: the members of the patch that are not `null` and whose names the target does not have, in their
+order, each merged into nothing. -/
+@[inline] def addedMembers (ks : Array String) (vs : Array Json) (old : NameTable)
+    (merge : (pv : Json) → sizeOf pv < sizeOf vs → Json) : Array (String × Json) :=
+  (ks.zip vs).attach.filterMap fun ⟨(k, v), hm⟩ =>
+    if v.isNull || (old.find? k).isSome then none else some (k, merge v (sizeOf_of_mem_zip hm))
 
 end Internal
 
@@ -115,24 +160,37 @@ def erase (j : Json) (name : String) : Json :=
 that is an object changes the target member by member, and makes an object of it first if it is none: a member of the patch
 with the value `null` removes the member of that name, and any other member is merged into the member of the target of that
 name (or into nothing, if there is none). Members that the patch does not name stay as they are. So a patch cannot set a
-member to `null`, and cannot change an array except by replacing it. -/
+member to `null`, and cannot change an array except by replacing it.
+
+The members of the result come in this order: those of the target, in their order, each merged member in its place; then
+the new names, in the order of the patch. The time is linear in the sizes of target and patch, and so for each object inside:
+a patch of more than twelve members looks names up in tables (`NameTable`); a smaller one is applied one member after the
+other, each found by a search through the names of the target. -/
 def mergePatch (target patch : Json) : Json :=
   match patch with
   | .obj ns vs =>
-    let start := match target with
-      | .obj .. => target
-      | _ => .obj ⟨#[], by simp⟩ #[]
-    (ns.keys.zip vs).attach.foldl (init := start) fun t ⟨(k, v), hm⟩ =>
-      if v.isNull then t.erase k
-      else (t.set k (mergePatch ((t.get? k).getD .null) v)).getD t
+    if ns.keys.size ≤ 12 then
+      -- Few members: one after the other, each found by a search through the names of the target.
+      let start := match target with
+        | .obj .. => target
+        | _ => .obj ⟨#[], by simp⟩ #[]
+      (ns.keys.zip vs).attach.foldl (init := start) fun t ⟨(k, v), hm⟩ =>
+        if v.isNull then t.erase k
+        else (t.set k (mergePatch ((t.get? k).getD .null) v)).getD t
+    else
+      let old := target.members
+      let ms := (keptMembers old (.of ns.keys) vs (fun v pv _ => mergePatch v pv) ++
+        addedMembers ns.keys vs (.of (old.map (·.1))) (fun pv _ => mergePatch .null pv)).unzip
+      match Names.ofKeys? ms.1 with
+      | some names => .obj names ms.2
+      | none => .null                                             -- does not occur
   | _ => patch
 termination_by sizeOf patch
 decreasing_by
-  have h1 : (k, v) ∈ (ns.keys.zip vs).toList := Array.mem_toList_iff.2 hm
-  rw [Array.toList_zip] at h1
-  have := Array.sizeOf_lt_of_mem (Array.mem_toList_iff.1 (List.of_mem_zip h1).2)
-  simp only [obj.sizeOf_spec]
-  omega
+  all_goals simp only [obj.sizeOf_spec]
+  · have := sizeOf_of_mem_zip hm
+    omega
+  all_goals omega
 
 end Json
 
