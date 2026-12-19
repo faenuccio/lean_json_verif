@@ -74,7 +74,12 @@
     "JsonLib.Guarantee.pointer_escapes",
     "JsonLib.Guarantee.pointer_step",
     "JsonLib.Guarantee.pointer_node",
-    "JsonLib.Guarantee.pointer_path"
+    "JsonLib.Guarantee.pointer_path",
+    "JsonLib.Guarantee.tree_accessors",
+    "JsonLib.Guarantee.tree_integer",
+    "JsonLib.Guarantee.merge_patch_replace",
+    "JsonLib.Guarantee.merge_patch",
+    "JsonLib.Guarantee.typed_write_options"
   ],
   "permitted_axioms": [
     "propext",

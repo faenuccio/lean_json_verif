@@ -428,8 +428,12 @@ end
 
 /-! ## Texts -/
 
-theorem toJsonString_eq {α : Type} [ToJson α] (a : α) : toJsonString a = (toJson a).write := by
-  rw [toJsonString, ToJson.append_eq, Json.appendTo_eq, String.empty_append]
+theorem toJsonString_eq {α : Type} [ToJson α] (a : α) (o : WriteOptions := {}) :
+    toJsonString a o = (toJson a).write o := by
+  unfold toJsonString
+  split
+  · rw [ToJson.append_eq, Json.appendTo_eq, String.empty_append]
+  · rfl
 
 /-- The text of a tree is accepted under all options without limits, and its document says the value of the tree. The only
 condition is that the text fits into the memory that a machine can address. -/

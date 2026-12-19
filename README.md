@@ -73,12 +73,12 @@ another interface:
 
 | Earlier | Now |
 |---|---|
-| `j.compress` | `j.write`; for typed data directly `toJsonString x` |
+| `j.compress` | `j.write`; for typed data directly `toJsonString x`, with `WriteOptions` as a second argument |
 | `j.pretty`; `toString j` (indented) | `j.write { layout := .indent }`; `toString j` (compact) |
 | `Json.parse s` with an error `String` | `Json.parse s` with a `ParseError`; `toString` gives its message |
 | `Json.parse s >>= fromJson?` | `fromString? α s`, without a tree; `fromJson?` still reads a tree, but the old expression does not compile, since the two errors have different types |
 | `j.getObjVal? k`, `j.getArrVal? i` | `j.get? k`, `j.at? i`, which return an `Option` |
-| `j.getObjValAs? α k`, `j.getStr?`, … | `fromJson?`, a `match` on the tree, or a document (`Doc`) with `get?`, `str?`, … |
+| `j.getObjValAs? α k`, `j.getStr?`, … | `j.str?`, `bool?`, `nat?`, `int?`, `elems?`, `kind` of the tree; `fromJson?`; or a document (`Doc`) with `get?`, `str?`, … |
 | `j.setObjVal! k v` | `j.set k v`, an `Option`; also `erase`, `modify` |
 | `.num ⟨mantissa, exponent⟩`, `.obj map` | `.num n` makes a number from `n : JsonNumber` (made by `JsonNumber.make`); a `match` takes it apart as `.number neg coeff exp _`, and `j.num?` gives the `JsonNumber`; `j.members`, `Json.mkObj` |
 | `JsonNumber.fromFloat? x` | `JsonNumber.ofFloat? x`, which loses no digit |
@@ -121,7 +121,8 @@ all its digits (`0.3333333333333333`, not `0.333333`); large numbers have an exp
 * `deriving` refuses types defined by mutual recursion, families of types, types without constructors, parameters in `Type u`, a
   default `:= by …`, and two fields `n` and `n?`; `deriving ToJson` also a recursive type inside another recursive type with
   parameters.
-* There is no counterpart for `mergeObj`, `getTag?`, `opt`, `Structured` and the line width of `pretty`, nor for the instances for
+* `mergeObj` has a counterpart in `Json.mergePatch` (RFC 7396), which merges objects in depth and removes a member whose new value
+  is `null`. There is no counterpart for `getTag?`, `opt`, `Structured` and the line width of `pretty`, nor for the instances for
   `Empty`, `String.Slice`, `System.FilePath`, `Lean.Name`, `Lean.NameMap`, and for reading a `Std.TreeMap` with another order than `compare`.
 
 Exponents have no limit. For texts from others, set limits: see [Options and untrusted input](json_lib/README.md#options-and-untrusted-input).

@@ -28,8 +28,12 @@ class ToJson (α : Type u) where
 
 export ToJson (toJson)
 
-/-- The compact text of a datum. No tree is built, except for types whose instance has only `toJson`. -/
-def toJsonString {α : Type} [ToJson α] (a : α) : String := ToJson.append a ""
+/-- The text of a datum, as `Json.write` writes its tree with the options `o`. With the default options, the compact text,
+no tree is built, except for types whose instance has only `toJson`. -/
+def toJsonString {α : Type} [ToJson α] (a : α) (o : WriteOptions := {}) : String :=
+  match o with
+  | { layout := .compact, asciiOnly := false } => ToJson.append a ""
+  | o => (toJson a).write o
 
 /-! ## Scalars -/
 

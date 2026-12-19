@@ -117,6 +117,9 @@ def page (title : String) (sizes : Array Nat) : Json :=
 #guard (fromJson? Server (json% {"host": "a", "port": 1})) matches .ok { host := "a", port := 1, .. }
 #guard (Json.parse "{\"b\": 1e2, \"a\": \"é\"}").toOption.map (·.writeCanonical.toOption) = some (some "{\"a\":\"é\",\"b\":100}")
 
+#guard (json% {a: 1, b: {c: 2, d: 3}}).mergePatch (json% {b: {c: null}, e: [true]}) == json% {a: 1, b: {d: 3}, e: [true]}
+#guard (json% {port: 8080}).get? "port" >>= (·.nat?) == some 8080
+
 /-! ## Options and untrusted input -/
 
 def careful : ReadOptions where

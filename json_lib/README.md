@@ -227,9 +227,19 @@ In `json%` a term stands in parentheses, or after `$`, and names need no quotati
 
 The members keep the order of the text. `==` ignores it, and compares numbers by value. `set`, `modify` and `find?` return
 `none` where there is no object or no such path. `set` copies the names when it adds one, so a large object is
-built with `mkObj`. `fromJson?` reads typed data from a tree and `toJson` makes a tree of them.
+built with `mkObj`. `str?`, `bool?`, `nat?`, `int?` and `elems?` give a part of a tree, or `none` for a value of another kind, and
+`kind` says which kind it is; `nat?` and `int?` take `maxZeros` as a second argument. `target.mergePatch patch` changes a tree as
+RFC 7396 (JSON Merge Patch) says: a patch that is an object changes the target member by member, `null` removes a member, and
+anything else replaces the target. The result has the members of the target in their order, each merged member in its place,
+and then the new names in the order of the patch; the time is linear in the sizes of target and patch. `fromJson?` reads typed data from a tree and `toJson` makes a tree of them.
+
+```lean
+#guard (json% {a: 1, b: {c: 2, d: 3}}).mergePatch (json% {b: {c: null}, e: [true]}) == json% {a: 1, b: {d: 3}, e: [true]}
+#guard (json% {port: 8080}).get? "port" >>= (·.nat?) == some 8080
+```
 
 `write` takes `WriteOptions`: `layout := .indent 4`, and `asciiOnly := true` for `\u` escapes instead of characters beyond ASCII.
+So does `toJsonString x o`, for typed data; with options other than the default it writes through the tree.
 `writeBytes` gives bytes, `writeTo` writes to a stream. `writeCanonical` gives the text that RFC 8785 prescribes for signatures.
 
 ### Options and untrusted input
@@ -459,7 +469,7 @@ lists, can change without notice. Lean does not hide it, since the proofs need i
 | Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `lookup?`, `decodeAt?`, `decode?`, `size`, `is`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
 | Results | `Doc.Decode`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
 | Streams | `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`), `Doc.foldLines`, `Doc.foldLinesOfFile` |
-| Trees, `Json` | `null`, `bool`, `number`, `str`, `arr`, `obj`; `num`, `num?`; for proofs `casesNum` (what `cases` gives: a case `num n`), `num_or_not`, and the simp lemmas `num_inj`, `num?_num`, `number_eq_num`, `forall_ne_num`, `JsonNumber.forall_ne`, `num_ne_null` and the like; `parse`, `parseBytes`, `mkObj`, `members`, `get?`, `at?`, `find?`, `set`, `erase`, `modify`, `write`, `writeBytes`, `writeTo`, `appendTo`, `writeCanonical`, `isNull`; `==`, `hash`, coercions and literals, `json%`; `Names` (`keys`, `distinct`), `Names.ofKeys?` |
+| Trees, `Json` | `null`, `bool`, `number`, `str`, `arr`, `obj`; `num`, `num?`, `kind`, `bool?`, `str?`, `nat?`, `int?`, `elems?`; for proofs `casesNum` (what `cases` gives: a case `num n`), `num_or_not`, and the simp lemmas `num_inj`, `num?_num`, `number_eq_num`, `forall_ne_num`, `JsonNumber.forall_ne`, `num_ne_null` and the like; `parse`, `parseBytes`, `mkObj`, `members`, `get?`, `at?`, `find?`, `set`, `erase`, `modify`, `mergePatch`, `write`, `writeBytes`, `writeTo`, `appendTo`, `writeCanonical`, `isNull`; `==`, `hash`, coercions and literals, `json%`; `Names` (`keys`, `distinct`), `Names.ofKeys?` |
 | Numbers, `JsonNumber` | `neg`, `coeff`, `exp`, `reduced`; `make`, `ofInt`, `ofFloat?`, `zero`, `toInt?`, `toNat?`, `toRat`, `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`, `toUInt8?`, `toUInt16?`, `toUInt32?`, `toUInt64?`, `toUSize?`, `toInt8?`, `toInt16?`, `toInt32?`, `toInt64?`, `toISize?`, `toFloat`, `isShortest`; `compare`, `<`, `≤`, coercions from `Nat` and `Int`; `ConvertError` |
 | `JsonLib.Interop` | `Json.toLean`, `Json.toLeanUpTo?`, `Json.ofLean`, the same three for `JsonNumber`, `ToJson.ofLean`, `FromJson.ofLean` |
 | Options | `ReadOptions`, `RepeatedNames`, `LoneSurrogates`, `Limits`, `WriteOptions`, `Layout` |
@@ -496,8 +506,8 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 | `Number` | `JsonNumber` and its conversions |
 | `Compare` | the order of `JsonNumber` |
 | `Names` | whether the names of an object are distinct, and which of the members with equal names are kept |
-| `Json` | the tree and `Json.parse` |
-| `Edit` | building and changing a tree: `mkObj`, `find?`, `set`, `erase`, `modify` |
+| `Json` | the tree, `Json.parse`, and the accessors `get?`, `at?`, `str?`, `bool?`, `nat?`, `int?`, `elems?`, `kind` |
+| `Edit` | building and changing a tree: `mkObj`, `find?`, `set`, `erase`, `modify`, `mergePatch` (RFC 7396) |
 | `Literals` | number literals, coercions to `Json`, and `json%` |
 | `Write`, `Internal.Write` | `Json.write`, `appendTo`, `writeBytes`, `writeTo` |
 | `Equal` | `==` and `hash` of trees |
@@ -685,6 +695,12 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   datum, if the text is shorter than `USize.size` bytes and `Ok` holds for the datum: it has no `-0.0`, and with a limit on
   zeros no integer with more of them at its end. There are instances for all types that have both `ToJson` and
   `FromJson`, except `Json` (for which there is `Json.parse_write`), maps (see below) and `Option (Option α)`.
+* Trees (`TreeAccess.lean`): `str?`, `bool?` and `elems?` give their part exactly for a value of their kind, `kind` says the
+  kind (`kind_eq`), and `int?`, `nat?` an integer exactly for a number that is this integer, within `maxZeros`
+  (`int?_eq_some`, `nat?_eq_some`). `mergePatch_obj`: JSON Merge Patch, member by member, as RFC 7396, section 2, says;
+  `mergePatch_not_obj`: a patch that is no object replaces the target. `toJsonString_eq`: `toJsonString` with options writes
+  the tree of `toJson` with these options. Guarantees `tree_accessors`, `tree_integer`, `merge_patch_replace`, `merge_patch`
+  and `typed_write_options`.
 * Derived writers: `deriving ToJson` also proves that the text written without a tree is that of the tree, and what the tree
   is (`instToJsonT.eq`). A field `a? : Option α` is left out for `none`, unless its default is another value.
   `deriving LawfulJson` proves `LawfulJson T`, with `simp` lemmas that say what `Ok` is for the type (`T.ok`, `T.ok_c`). It refuses

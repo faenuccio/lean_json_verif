@@ -15,6 +15,7 @@ public import JsonLibVerif.Forced
 public import JsonLibVerif.Lines
 public import JsonLibVerif.ExampleTypes
 public import JsonLibVerif.Navigate
+public import JsonLibVerif.TreeAccess
 public import JsonLibVerif.Lookup
 public import JsonLibVerif.Pointer
 
@@ -533,5 +534,35 @@ theorem pointer_path {path : Array PathSegment} :
     (∀ (j v : Json), j.find? path = some v → j.atPointer? (Pointer.ofPath path) = some v) ∧
     (∀ (d : Doc) (n m : d.Node), n.find? path = .ok (some m) → n.atPointer? (Pointer.ofPath path) = .ok (some m)) :=
   ⟨fun _ _ h => Json.atPointer?_ofPath h, fun _ _ _ h => Doc.Node.atPointer?_ofPath h⟩
+
+/-! ## Trees: accessors, JSON Merge Patch, and writing typed data with options -/
+
+theorem tree_accessors (j : Json) :
+    (∀ b, j.bool? = some b ↔ j = .bool b) ∧ (∀ s, j.str? = some s ↔ j = .str s) ∧
+    (∀ es, j.elems? = some es ↔ j = .arr es) ∧
+    (j.kind = .null ↔ j = .null) ∧ (j.kind = .bool ↔ ∃ b, j = .bool b) ∧ (j.kind = .number ↔ ∃ x, j = .num x) ∧
+    (j.kind = .string ↔ ∃ s, j = .str s) ∧ (j.kind = .array ↔ ∃ es, j = .arr es) ∧
+    (j.kind = .object ↔ ∃ ns vs, j = .obj ns vs) :=
+  ⟨fun _ => Json.bool?_eq_some, fun _ => Json.str?_eq_some, fun _ => Json.elems?_eq_some, Json.kind_eq j⟩
+
+theorem tree_integer (j : Json) (z : Option Nat) :
+    (∀ i : Int, j.int? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧ ∀ k, z = some k → x.exp.toNat ≤ k) ∧
+    ∀ i : Nat, j.nat? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧ ∀ k, z = some k → x.exp.toNat ≤ k :=
+  ⟨fun _ => Json.int?_eq_some, fun _ => Json.nat?_eq_some⟩
+
+theorem merge_patch_replace {target patch : Json} (h : ∀ ns vs, patch ≠ .obj ns vs) :
+    target.mergePatch patch = patch :=
+  Json.mergePatch_not_obj h
+
+theorem merge_patch (target : Json) (ns : Names) (vs : Array Json) :
+    (∃ ns' vs', target.mergePatch (.obj ns vs) = .obj ns' vs') ∧ ∀ k,
+      (target.mergePatch (.obj ns vs)).get? k = match (Json.obj ns vs).get? k with
+        | none => target.get? k
+        | some v => if v.isNull then none else some (((target.get? k).getD .null).mergePatch v) :=
+  Json.mergePatch_obj target ns vs
+
+theorem typed_write_options {α : Type} [ToJson α] (x : α) (o : WriteOptions) :
+    toJsonString x o = (toJson x).write o :=
+  toJsonString_eq x o
 
 end JsonLib.Guarantee
