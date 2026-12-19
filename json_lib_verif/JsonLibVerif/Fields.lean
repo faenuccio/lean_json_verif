@@ -138,7 +138,7 @@ namespace Node
 variable {n : d.Node} {c : Content} {α : Type} [FromJson α] {name : String} {p : Nat}
   {default? : Option α}
 
-theorem Says.get?_inside (h : n.Says c) {m : d.Node} (hm : n.get? name = .ok (some m)) : m.rest < n.rest := by
+theorem Says.get?_inside (h : n.Says c) {m : d.Node} (hm : n.get? name = .ok (some m)) : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n) := by
   have hk : n.code = kObject := by
     apply Classical.byContradiction; intro hk
     rw [Node.get?, Node.foldMembers, ite_eq_right hk] at hm; cases hm
@@ -155,7 +155,7 @@ section
 variable [JsonMeans α]
 
 /-- What `fieldAt` returns is right for the field, if `p` is the entry of the member that `get?` gives. -/
-theorem Says.fieldAt_ok {α : Type} {_ : FromJson α} [JsonMeans α] {default? : Option α} [FromJsonSpecBelow n.rest α]
+theorem Says.fieldAt_ok {α : Type} {_ : FromJson α} [JsonMeans α] {default? : Option α} [FromJsonSpecBelow (Internal.Doc.Node.rest n) α]
     (h : n.Says c) (hp : n.get? name = .ok (ofEntry d p)) {x : α}
     (hx : n.fieldAt α name p default? = .ok x) : MeansField d.options c name default? x := by
   have ha := h.get? name
@@ -175,12 +175,12 @@ theorem Says.fieldAt_ok {α : Type} {_ : FromJson α} [JsonMeans α] {default? :
     rw [h1]; exact FromJsonSpecBelow.reads_ok h2 (h.get?_inside hp) hx
 
 /-- As `fieldAt_ok`, for a field without a default. -/
-theorem Says.fieldAt_ok_absent {α : Type} {_ : FromJson α} [JsonMeans α] [i : FromJsonSpecBelow n.rest α] (h : n.Says c)
+theorem Says.fieldAt_ok_absent {α : Type} {_ : FromJson α} [JsonMeans α] [i : FromJsonSpecBelow (Internal.Doc.Node.rest n) α] (h : n.Says c)
     (hp : n.get? name = .ok (ofEntry d p)) {x : α} (hx : n.fieldAt α name p FromJson.onMissing = .ok x) :
     MeansField d.options c name absent x := i.onMissing_eq ▸ h.fieldAt_ok hp hx
 
 /-- It returns something if something is right. The default may be another one, as it may depend on fields read before. -/
-theorem Says.fieldAt_exists {α : Type} {_ : FromJson α} [JsonMeans α] {default? : Option α} [FromJsonSpecBelow n.rest α]
+theorem Says.fieldAt_exists {α : Type} {_ : FromJson α} [JsonMeans α] {default? : Option α} [FromJsonSpecBelow (Internal.Doc.Node.rest n) α]
     (h : n.Says c) (hp : n.get? name = .ok (ofEntry d p)) {x : α}
     {default' : Option α} (hx : MeansField d.options c name default' x) (hd : default?.isSome = default'.isSome) :
     ∃ x, n.fieldAt α name p default? = .ok x := by
@@ -201,7 +201,7 @@ theorem Says.fieldAt_exists {α : Type} {_ : FromJson α} [JsonMeans α] {defaul
     rw [h1] at hx; exact FromJsonSpecBelow.reads_exists h2 (h.get?_inside hp) ⟨x, hx⟩
 
 /-- As `fieldAt_exists`, for a field without a default. -/
-theorem Says.fieldAt_exists_absent {α : Type} {_ : FromJson α} [JsonMeans α] [i : FromJsonSpecBelow n.rest α] (h : n.Says c)
+theorem Says.fieldAt_exists_absent {α : Type} {_ : FromJson α} [JsonMeans α] [i : FromJsonSpecBelow (Internal.Doc.Node.rest n) α] (h : n.Says c)
     (hp : n.get? name = .ok (ofEntry d p)) {x : α} (hx : MeansField d.options c name absent x) :
     ∃ x, n.fieldAt α name p FromJson.onMissing = .ok x := h.fieldAt_exists hp hx (congrArg _ i.onMissing_eq)
 
@@ -223,7 +223,7 @@ theorem Says.get?_of_means (h : n.Says c) {x : α} (hx : MeansField d.options c 
 end
 
 /-- The errors of `fieldAt` are true. -/
-theorem Says.fieldAt_holds {α : Type} {_ : FromJson α} {default? : Option α} [FromJsonErrorsBelow n.rest α]
+theorem Says.fieldAt_holds {α : Type} {_ : FromJson α} {default? : Option α} [FromJsonErrorsBelow (Internal.Doc.Node.rest n) α]
     (h : n.Says c) (hn : d.IsValue n)
     (hp : n.get? name = .ok (ofEntry d p)) {e : d.Error} (he : n.fieldAt α name p default? = .error e) : e.Holds := by
   have hk : n.code = kObject := by
@@ -262,7 +262,7 @@ theorem field_get? {x : Except d.Error α} (hx : n.field α name default? = x) :
     | some m => rw [ofEntry, Option.elim_some, ite_eq_right (get?_slot hm), node_eta]
 
 section
-variable [JsonMeans α] [i : FromJsonSpecBelow n.rest α]
+variable [JsonMeans α] [i : FromJsonSpecBelow (Internal.Doc.Node.rest n) α]
 
 /-- What `field` returns is right for the field. -/
 theorem Says.field_ok (h : n.Says c) {x : α} (hx : n.field α name default? = .ok x) :
@@ -282,7 +282,7 @@ theorem Says.field_exists (h : n.Says c) {x : α} (hx : MeansField d.options c n
 end
 
 /-- The errors of `field` are true: a missing field, those of `get?`, and those of the reader of the value. -/
-theorem Says.field_holds [FromJsonErrorsBelow n.rest α] (h : n.Says c) (hn : d.IsValue n) {e : d.Error}
+theorem Says.field_holds [FromJsonErrorsBelow (Internal.Doc.Node.rest n) α] (h : n.Says c) (hn : d.IsValue n) {e : d.Error}
     (he : n.field α name default? = .error e) : e.Holds := by
   rcases field_get? he with ⟨_, h1, e⟩ | ⟨p, hp, hx⟩
   · cases e; exact h.get?_holds hn h1

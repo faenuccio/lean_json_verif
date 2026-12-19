@@ -108,23 +108,23 @@ namespace JsonNumber
 
 /-- The first digits of a positive number: it is `(digits + r) · 10^exp` with `0 ≤ r < 1`, and `rest` says whether
 `r ≠ 0`. -/
-structure Leading where
+structure _root_.JsonLib.Internal.JsonNumber.Leading where
   digits : Nat
   rest : Bool
   exp : Int
 
 /-- `(q + r) · 10^x`, where `q` has 18 or 19 digits and `rest` says whether `r ≠ 0`, with 18 digits. -/
-@[inline] def leadingOf (q : Nat) (rest : Bool) (x : Int) : Leading :=
+@[inline] def _root_.JsonLib.Internal.JsonNumber.leadingOf (q : Nat) (rest : Bool) (x : Int) : Internal.JsonNumber.Leading :=
   if q < 1000000000000000000 then ⟨q, rest, x⟩ else ⟨q / 10, rest || q % 10 != 0, x + 1⟩
 
 /-- `leading`, where `x` is the exponent of ten, for numbers of any size. -/
-def leadingBig (m : Nat) (e x : Int) : Leading :=
+def _root_.JsonLib.Internal.JsonNumber.leadingBig (m : Nat) (e x : Int) : Internal.JsonNumber.Leading :=
   let a := m * pow2 e.toNat * pow10 (-x).toNat
   let b := pow2 (-e).toNat * pow10 x.toNat
-  leadingOf (a / b) (a % b != 0) x
+  Internal.JsonNumber.leadingOf (a / b) (a % b != 0) x
 
 /-- The first 18 digits of `m · 2^e`. -/
-def leading (m : Nat) (e : Int) : Leading :=
+def _root_.JsonLib.Internal.JsonNumber.leading (m : Nat) (e : Int) : Internal.JsonNumber.Leading :=
   -- 78913 / 2^18 is a little less than the logarithm of 2; so there are 18 or 19 digits before the point
   let x := (log2 m + e) * 78913 / 262144 - 17
   if m < 9007199254740992 ∧ -20 < x ∧ x ≤ 0 ∧ -64 < e ∧ e < 0 then
@@ -135,44 +135,44 @@ def leading (m : Nat) (e : Int) : Leading :=
     let high := mulHigh a b
     let low := a * b
     let r := low >>> s
-    if high >>> s = 0 then leadingOf (high <<< (64 - s) + r).toNat (r <<< s != low) x else leadingBig m e x
-  else leadingBig m e x
+    if high >>> s = 0 then Internal.JsonNumber.leadingOf (high <<< (64 - s) + r).toNat (r <<< s != low) x else Internal.JsonNumber.leadingBig m e x
+  else Internal.JsonNumber.leadingBig m e x
 
 /-- A number of at most `n` digits that gives the float `x`, where `l` is the exact value without its sign: the
 neighbour below or above, whichever is nearer, and the even one if both are equally near; the other if this one gives
 another float. For `n ≤ 17`. -/
-def ofDigits? (x : Float) (neg : Bool) (l : Leading) (n : Nat) : Option JsonNumber :=
+def _root_.JsonLib.Internal.JsonNumber.ofDigits? (x : Float) (neg : Bool) (l : Internal.JsonNumber.Leading) (n : Nat) : Option JsonNumber :=
   let p := pow10 (18 - n)
   let c := l.digits / p
   let r := l.digits % p
   let e := l.exp + (18 - n : Nat)
   if 2 * r < p ∨ 2 * r = p ∧ l.rest = false ∧ c % 2 = 0 then
-    if (floatOf neg c e).toBits = x.toBits then some (make neg c e)
-    else if (floatOf neg (c + 1) e).toBits = x.toBits then some (make neg (c + 1) e) else none
+    if (Internal.JsonNumber.floatOf neg c e).toBits = x.toBits then some (make neg c e)
+    else if (Internal.JsonNumber.floatOf neg (c + 1) e).toBits = x.toBits then some (make neg (c + 1) e) else none
   else
-    if (floatOf neg (c + 1) e).toBits = x.toBits then some (make neg (c + 1) e)
-    else if (floatOf neg c e).toBits = x.toBits then some (make neg c e) else none
+    if (Internal.JsonNumber.floatOf neg (c + 1) e).toBits = x.toBits then some (make neg (c + 1) e)
+    else if (Internal.JsonNumber.floatOf neg c e).toBits = x.toBits then some (make neg c e) else none
 
 /-- The exact value of `m · 2^e`. -/
-def ofBinary (neg : Bool) (m : Nat) (e : Int) : JsonNumber :=
+def _root_.JsonLib.Internal.JsonNumber.ofBinary (neg : Bool) (m : Nat) (e : Int) : JsonNumber :=
   make neg (m * 2 ^ e.toNat * 5 ^ (-e).toNat) (min e 0)
 
 /-- `ofFloat?`, for every float. -/
-def searchFloat? (x : Float) : Option JsonNumber :=
+def _root_.JsonLib.Internal.JsonNumber.searchFloat? (x : Float) : Option JsonNumber :=
   match Internal.unpackFloat x with
   | .finite s m e _ =>
     let neg := s = .negative
-    let l := leading m e
-    match Internal.leastFound (ofDigits? x neg l) 1 18 none with
+    let l := Internal.JsonNumber.leading m e
+    match Internal.leastFound (Internal.JsonNumber.ofDigits? x neg l) 1 18 none with
     | some n => some n
-    | none => some (ofBinary neg m e) -- does not occur: 17 digits are always enough
+    | none => some (Internal.JsonNumber.ofBinary neg m e) -- does not occur: 17 digits are always enough
   | .zero _ => some zero
   | _ => none
 
 /-- The shortest number that `toFloat` turns into `x`; `none` for the infinities and NaN. Both zeros give 0. -/
 def ofFloat? (x : Float) : Option JsonNumber :=
   let q := shortestWord x.toBits
-  if q = 0 then searchFloat? x else some (make (x.toBits >>> 63 ≠ 0) (q >>> 5).toNat (-((q &&& 31).toNat : Int)))
+  if q = 0 then Internal.JsonNumber.searchFloat? x else some (make (x.toBits >>> 63 ≠ 0) (q >>> 5).toNat (-((q &&& 31).toNat : Int)))
 
 end JsonNumber
 

@@ -299,9 +299,9 @@ theorem json_error {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.p
 
 theorem json_error_option {a : ByteArray} {o : ReadOptions} {d₀ : Doc} {e : ParseError} (h₀ : Doc.parseBytes a o = .ok d₀)
     (h : Json.parseBytes a o = .error e) :
-    Doc.Reason a (Json.treeOptions o) e.kind ∧ ∃ d i, Doc.parseBytes a o.accepting = .ok d ∧
+    Doc.Reason a (Internal.Json.treeOptions o) e.kind ∧ ∃ d i, Doc.parseBytes a o.accepting = .ok d ∧
       e.pos.offset = Doc.bodyStart a o + i ∧
-      d.RefusedAt (Json.treeOptions o) i e.kind ∧ ∀ i' k', d.RefusedAt (Json.treeOptions o) i' k' → i ≤ i' := by
+      d.RefusedAt (Internal.Json.treeOptions o) i e.kind ∧ ∀ i' k', d.RefusedAt (Internal.Json.treeOptions o) i' k' → i ≤ i' := by
   obtain ⟨d, i, h1, h2, h3, h4⟩ := Json.parse_refused_first h fun e' he => by rw [h₀] at he; cases he
   exact ⟨Json.parse_reason h, d, i, h1, (congrArg Position.offset h2).trans
     (congrArg (· + i) (Doc.parse_says h1).2.2.1), h3, h4⟩

@@ -467,7 +467,7 @@ lists, can change without notice. Lean does not hide it, since the proofs need i
 |---|---|
 | Typed data | `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `fromJson?`, `toJsonString`; `deriving FromJson, ToJson`, `@[json_names]`, `@[json_strict]` |
 | Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseBytes`, `Doc.parseStream`, `Doc.root`, `Doc.node?`, `Doc.decode?` |
-| Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `lookup?`, `decodeAt?`, `decode?`, `size`, `is`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
+| Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `lookup?`, `decodeAt?`, `decode?`, `size`, `isString`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
 | Results | `Doc.Decode`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
 | Streams | `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`), `Doc.foldLines`, `Doc.foldLinesOfFile` |
 | Trees, `Json` | `null`, `bool`, `number`, `str`, `arr`, `obj`; `num`, `num?`, `kind`, `bool?`, `str?`, `nat?`, `int?`, `elems?`; for proofs `casesNum` (what `cases` gives: a case `num n`), `num_or_not`, and the simp lemmas `num_inj`, `num?_num`, `number_eq_num`, `forall_ne_num`, `JsonNumber.forall_ne`, `num_ne_null` and the like; `parse`, `parseBytes`, `mkObj`, `members`, `get?`, `at?`, `find?`, `set`, `erase`, `modify`, `mergePatch`, `write`, `writeBytes`, `writeTo`, `appendTo`, `writeCanonical`, `isNull`; `==`, `hash`, coercions and literals, `json%`; `Names` (`keys`, `distinct`), `Names.ofKeys?` |
@@ -483,13 +483,11 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 
 **Internal, though outside `Internal`.** `Doc`: `packed`, `index`, `offset`, `above`, `small`, `valid`, `parseFrom`, `pathTo`, `replaces`. `Doc.Node`: `slot`, `code`,
 `second`, `start`, `stop`, `endOf`, `stopSlot`, `entriesInside`, `longWord`, `word`, `intSlow?`, `intFast?`, `natSlow?`, `natFast?`, `floatFast?`, `choose`, `slotFrom`, `slotOf`, `convertError`, `foldFrom`, `foldMembersFrom`, `fieldAt`, `fieldSlot?`, `fieldFast`, `firstRoom`, `readArray`, `floatNamed?`,
-`intOfBits?`, `natOfBits?`, `numeral?`, `natInString?`, `notNat`, `natOrDigits?`, `uint64?`, `uint64Slow?`, `uint64Fast?`, `int64?`, `int64Slow?`, `int64Fast?`, and what derived readers consist of: `place`, `placeNear`, `distinctNames`, `display`, `entries`, `entriesFrom`, `entriesSlow`, `plainEntries`, `plainEntriesFrom`, `entriesFast`, `nameError`, `variant`, `variantPlace`, `variantSlow`, `variantFast`, `items`, `rest`,
-`Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`, `foldFrom`, `foldPiece`; `Reader`: its constructors. `Json`: `beq`, `child?`,
-`canonical?`, `treeOptions`, `parts`, `leanOf`, `leanParts`, `ofParts`, `writeFast`,
-`appendToFast`, `writeToFast`, `writeCanonicalFast`. `Names`: `empty`, `absent`, `distinctPairs`, `distinctFrom`, `distinctKeys`, `hashOf`, `probes`, `probe`, `hashesFrom`, `hashesDistinct`, `Stored`, `ofKeysLike?`.
-`JsonNumber`: `anyFloat`, `compareAbs`, `compareScaled`, `cutFloat`, `floatOf`, `limited`, `makeSlow`, `nearestFloat`, `scaled`, `signed`, `stripOne`, `stripPowers`,
-`powerExponent`, `powerExponentFast`, `powerExponents`, `powerWord`, `powerWordFast`, `powerWords`, `wordFloat`, `toIntOfBits?`, `toNatOfBits?`, `Leading`, `leading`, `leadingBig`, `leadingOf`, `ofBinary`, `ofDigits?`, `ofNat`, `ofNatFast`,
-`ofInt64`, `ofInt64Fast`, `toInt64Fast?`. `Layout.space`, and the functions `describe…` other than `ParseError.Kind.describe` and `DecodeError.Kind.describe`.
+`intOfBits?`, `natOfBits?`, `numeral?`, `natInString?`, `notNat`, `natOrDigits?`, `uint64?`, `uint64Slow?`, `uint64Fast?`, `int64?`, `int64Slow?`, `int64Fast?`, and what derived readers consist of: `place`, `placeNear`, `distinctNames`, `display`, `entries`, `entriesFrom`, `entriesSlow`, `plainEntries`, `plainEntriesFrom`, `entriesFast`, `nameError`, `variant`, `variantPlace`, `variantSlow`, `variantFast`, `items`,
+`Doc.Decode.done`, `andThen`, `after`, `inside`. `LineReader`: its fields, `feedFrom`, `readFrom`, `foldFrom`, `foldPiece`; `Reader`: its constructors. `JsonNumber.ofNat`. These stay public because
+public definitions or derived code use them, and while the library is `@[expose]` a public definition cannot use a private name; fields cannot move.
+Helpers that nothing public needs are in the namespace `JsonLib.Internal` (for example `Internal.Json.treeOptions`,
+`Internal.JsonNumber.signed`, `Internal.Names.empty`, `Internal.Doc.Node.rest`), which is not part of the interface.
 
 ## Modules
 

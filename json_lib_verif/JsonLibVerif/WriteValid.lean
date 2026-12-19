@@ -181,7 +181,7 @@ end
 /-- The laws of a monad hold for `IO`. -/
 theorem io_lawful : LawfulMonad IO := Internal.lawfulIO
 
-theorem Layout.space_ok (l : Layout) : l.space.Ok := by
+theorem Layout.space_ok (l : Layout) : (Internal.Layout.space l).Ok := by
   have nil : Ws "".toList := by intro c h; simp at h
   cases l with
   | compact => exact ⟨fun _ => nil, fun _ => nil, fun _ => nil, nil⟩
@@ -192,7 +192,7 @@ theorem Layout.space_ok (l : Layout) : l.space.Ok := by
       rcases List.mem_append.1 h with h | h
       · exact .inr (.inr (.inl (by simpa using h)))
       · exact .inl (List.eq_of_mem_replicate h)
-    exact ⟨fun _ => line _, fun _ => line _, fun _ => line _, by intro c h; exact .inl (by simpa [space] using h)⟩
+    exact ⟨fun _ => line _, fun _ => line _, fun _ => line _, by intro c h; exact .inl (by simpa [Internal.Layout.space] using h)⟩
 
 namespace Json
 
@@ -204,7 +204,7 @@ theorem writeValue_toList (sp : Space) (ascii : Bool) (j : Json) (out : String) 
   rw [e, ← h']; rfl
 
 /-- The text is that of the model. -/
-theorem write_toList (j : Json) (o : WriteOptions) : (j.write o).toList = j.text o.layout.space o.asciiOnly 0 := by
+theorem write_toList (j : Json) (o : WriteOptions) : (j.write o).toList = j.text (Internal.Layout.space o.layout) o.asciiOnly 0 := by
   rw [write, writeValue_toList]; simp
 
 /-- **What is written is a JSON text, and says exactly what the tree means**, for every tree and all options. -/
@@ -250,7 +250,7 @@ theorem writeBytes_conforms (o : WriteOptions) :
 theorem writeTo_eq (h : IO.FS.Stream) (j : Json) (o : WriteOptions) :
     ∃ ps : List String, ps.flatMap String.toList = (j.write o).toList ∧ j.writeTo h o = ps.forM h.putStr := by
   have := io_lawful
-  obtain ⟨ps, s, _, e, h'⟩ := writeValue_yields (m := IO) (put := h.putStr) (silent := False) (sp := o.layout.space)
+  obtain ⟨ps, s, _, e, h'⟩ := writeValue_yields (m := IO) (put := h.putStr) (silent := False) (sp := (Internal.Layout.space o.layout))
     (ascii := o.asciiOnly) (flush := fun out => if 65536 < out.utf8ByteSize then do h.putStr out; return "" else return out)
     (fun s => by
       split

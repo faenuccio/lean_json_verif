@@ -443,7 +443,7 @@ def mkFromJson (T : Name) (cut : Bool) : TermElabM (Array Command) := do
     `(def $fn:ident $header.binders:bracketedBinder* {d : Doc} (n : Doc.Node d) : Doc.Decode d $header.targetType :=
         letI : FromJson $header.targetType := Doc.Decode.inside n fun m h => $fn:ident m
         $body
-      termination_by n.rest
+      termination_by Internal.Doc.Node.rest n
       decreasing_by all_goals exact h)
   else
     `(def $fn:ident $header.binders:bracketedBinder* {d : Doc} (n : Doc.Node d) : Doc.Decode d $header.targetType :=

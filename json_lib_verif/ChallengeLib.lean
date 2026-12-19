@@ -267,14 +267,14 @@ theorem JsonLib.Guarantee.json_error {a : ByteArray} {o : ReadOptions} {e : Pars
     Json.parseBytes a o = .error e := sorry
 
 /-- If there is a document but no tree, the text has a repeated name or a lone surrogate that a tree cannot keep. The
-error is true, and its place is the first such place. (`Json.treeOptions`: for a tree `keepAll` and `onAccess` mean
+error is true, and its place is the first such place. (`Internal.Json.treeOptions`: for a tree `keepAll` and `onAccess` mean
 `reject`.) -/
 theorem JsonLib.Guarantee.json_error_option
     {a : ByteArray} {o : ReadOptions} {d₀ : Doc} {e : ParseError} (h₀ : Doc.parseBytes a o = .ok d₀)
     (h : Json.parseBytes a o = .error e) :
-    Doc.Reason a (Json.treeOptions o) e.kind ∧ ∃ d i, Doc.parseBytes a o.accepting = .ok d ∧
+    Doc.Reason a (Internal.Json.treeOptions o) e.kind ∧ ∃ d i, Doc.parseBytes a o.accepting = .ok d ∧
       e.pos.offset = Doc.bodyStart a o + i ∧
-      d.RefusedAt (Json.treeOptions o) i e.kind ∧ ∀ i' k', d.RefusedAt (Json.treeOptions o) i' k' → i ≤ i' := sorry
+      d.RefusedAt (Internal.Json.treeOptions o) i e.kind ∧ ∀ i' k', d.RefusedAt (Internal.Json.treeOptions o) i' k' → i ≤ i' := sorry
 
 /-! ## Writing a tree -/
 
@@ -576,7 +576,7 @@ this package (directory `JsonLibVerif/`):
   (`Limit.lean`), `ReadOptions.treatment` (`Refuse.lean`) and `ReadOptions.policy` (`Tree.lean`). They say which choices
   a parser makes for which options. A parser conforms only to what it declares. `ReadOptions.AdmitsShort` (`Forced.lean`) is a
   hypothesis on the limits of the options.
-* *Numbers*: `JsonNumber.decimal` (`Number.lean`), the number that a `JsonNumber` stands for, with `JsonNumber.signed` of the
+* *Numbers*: `JsonNumber.decimal` (`Number.lean`), the number that a `JsonNumber` stands for, with `Internal.JsonNumber.signed` of the
   library. Every statement about a number of the library goes through it.
 * *Strings*: `ReadOptions.text` (`Read.lean`), the string for code units, with lone surrogates replaced or refused.
   `Doc.stringOf` (`Strings.lean`) is the same for the options of a document, and `Doc.named` the values of the members
@@ -595,7 +595,7 @@ this package (directory `JsonLibVerif/`):
   within the limits, and `Internal.FirstLone` (`Refuse.lean`), the first lone surrogate; `ParseError.Kind.Found`
   (`Found.lean`), `Doc.OverLimitAt`, `Doc.RefusedAt` and `ReadOptions.accepting` (`First.lean`), `Doc.Error.IsTrue`
   (`Kinds.lean`), `Doc.Leads` (`Locate.lean`), `Doc.Node.Stands` (`Source.lean`), `lastLine` (`Position.lean`), and
-  `Json.treeOptions` of the library (`JsonLib/Json.lean`): the options that count for a tree. Each with the
+  `Internal.Json.treeOptions` of the library (`JsonLib/Json.lean`): the options that count for a tree. Each with the
   definitions that stand before it in the same file and that it uses.
 * For the canonical form: `CanonicalText` (`Canonical.lean`), and `floatValue` (`Float.lean`). `JsonNumber.ofFloat?` of the
   library, in `Doc.Error.IsTrue`, is described by the section on floats.
@@ -608,7 +608,7 @@ this package (directory `JsonLibVerif/`):
   true (`Doc.Error.Holds`) when it reads a value of a document (`Doc.IsValue`, `Locate.lean`); `LawfulJson`
   (`Lawful.lean`), data with `Ok` are read back from each text that has their value (`ReadOptions.Gives`). Each is
   stated by a second class with `Below` in its name (`FromJsonSpecBelow`, `FromJsonErrorsBelow`, `LawfulJsonBelow`),
-  which bounds the size `Doc.Node.rest` of the node, for recursive types; `Doc.Decode` is the type of what a reader
+  which bounds the size `Internal.Doc.Node.rest` of the node, for recursive types; `Doc.Decode` is the type of what a reader
   returns. They are hypotheses: they decide to which types a theorem applies. The library has instances for its types,
   `deriving` makes them for others, and `derived_instances` shows it for one.
 * For pieces and lines: `join` (`Reader.lean`), `splitLines` and `Internal.Line.results` (`Lines.lean`), which uses

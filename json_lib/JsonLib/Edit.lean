@@ -116,13 +116,13 @@ def mkObj (members : List (String × Json)) : Json :=
     | none => .null                                               -- does not occur
 
 /-- The member with this name, or the element with this index. -/
-@[inline] def child? (j : Json) : PathSegment → Option Json
+@[inline] def _root_.JsonLib.Internal.Json.child? (j : Json) : PathSegment → Option Json
   | .name k => j.get? k
   | .index i => j.at? i
 
 /-- What is at the end of the path; `none` if there is no such path. -/
 def find? (j : Json) (path : Array PathSegment) : Option Json :=
-  path.foldl (fun j? s => j?.bind (·.child? s)) (some j)
+  path.foldl (fun j? s => j?.bind (Internal.Json.child? · s)) (some j)
 
 /-- The object with `v` as the value of `name`: in the place of the old value, or as the last member if there was none.
 `none` if `j` is no object. This searches the names one by one; to build a large object use `mkObj`. -/

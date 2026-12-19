@@ -334,7 +334,7 @@ theorem atPointer?_step (j : Json) (ts : Array String) (t : String) :
     | obj ns vs => exact absurd rfl (ho ns vs)
     | _ => rfl
 
-theorem treeStep_child {j v : Json} {s : PathSegment} (h : j.child? s = some v) :
+theorem treeStep_child {j v : Json} {s : PathSegment} (h : (Internal.Json.child? j) s = some v) :
     treeStep j (match s with | .name k => k | .index i => toString i) = some v := by
   cases s with
   | name k =>
@@ -357,7 +357,7 @@ theorem atPointer?_ofPath {j v : Json} {path : Array PathSegment} (h : j.find? p
     simp [atPointer?, Pointer.ofPath]
   | cons s l ih =>
     rw [find?_cons] at h
-    cases hc : j.child? s with
+    cases hc : (Internal.Json.child? j) s with
     | none => rw [hc] at h; cases h
     | some w =>
       rw [hc, Option.bind_some] at h

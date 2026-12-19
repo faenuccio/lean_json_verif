@@ -23,7 +23,6 @@ structure Position where
   column : Nat
   deriving DecidableEq, Repr
 
-export Internal (Expected)
 
 /-- Which of the limits (`Limits`). -/
 inductive LimitKind where
@@ -139,12 +138,12 @@ inductive ReadError where
 /-! ## As text -/
 
 /-- For messages. -/
-def JsonKind.describe : JsonKind → String
+def Internal.JsonKind.describe : JsonKind → String
   | .null => "null" | .bool => "Boolean" | .number => "number" | .string => "string"
   | .array => "array" | .object => "object"
 
 /-- For messages. -/
-def describeExpected : Expected → String
+def Internal.describeExpected : Expected → String
   | .value => "a value"
   | .valueOrBracket => "a value or ']'"
   | .nameOrBrace => "a name or '}'"
@@ -160,21 +159,21 @@ def describeExpected : Expected → String
   | .endOfInput => "the end of the text"
 
 /-- For messages. -/
-def LimitKind.describe : LimitKind → String
+def Internal.LimitKind.describe : LimitKind → String
   | .bytes => "bytes" | .depth => "levels of nesting" | .digits => "digits in a number"
   | .stringLength => "UTF-16 code units in a string"
 
 /-- A byte for a reader: printable ASCII as it is, others by number. -/
-def describeByte (b : UInt8) : String :=
+def Internal.describeByte (b : UInt8) : String :=
   if 0x20 ≤ b ∧ b < 0x7F then s!"'{Char.ofUInt8 b}'" else s!"byte {b.toNat}"
 
 /-- For messages: the kind without the position. -/
 def ParseError.Kind.describe : ParseError.Kind → String
-  | .unexpected e (some b) => s!"expected {describeExpected e}, found {describeByte b}"
-  | .unexpected e none => s!"expected {describeExpected e}, found the end of the text"
-  | .controlCharacter b => s!"control character in a string ({describeByte b})"
+  | .unexpected e (some b) => s!"expected {Internal.describeExpected e}, found {Internal.describeByte b}"
+  | .unexpected e none => s!"expected {Internal.describeExpected e}, found the end of the text"
+  | .controlCharacter b => s!"control character in a string ({Internal.describeByte b})"
   | .invalidUtf8 => "invalid UTF-8"
-  | .overLimit k n => s!"more than {n} {k.describe}"
+  | .overLimit k n => s!"more than {n} {(Internal.LimitKind.describe k)}"
   | .repeatedName k => s!"repeated name {k.quote}"
   | .loneSurrogate u => s!"lone surrogate (code unit {u.toNat})"
 
@@ -183,7 +182,7 @@ instance : ToString ParseError where
 
 /-- For messages: the kind without path and position. -/
 def DecodeError.Kind.describe : DecodeError.Kind → String
-  | .wrongType e f => s!"expected {e}, found {f.describe}"
+  | .wrongType e f => s!"expected {e}, found {(Internal.JsonKind.describe f)}"
   | .missingField k => s!"missing field {k.quote}"
   | .unknownField k => s!"unknown field {k.quote}"
   | .outOfRange t => s!"not a value of type {t}"
@@ -200,13 +199,13 @@ def DecodeError.Kind.describe : DecodeError.Kind → String
   | .custom m => m
 
 /-- A name in a path: in quotation marks if it is empty or could be taken for something else, as `"a.b"`. -/
-def describeName (k : String) : String :=
+def Internal.describeName (k : String) : String :=
   if k.isEmpty || k.any (fun (c : Char) => c.isWhitespace || c.val < 0x20 || ".[]:\"".contains c) then k.quote else k
 
 /-- `servers[2].port`, or `"a.b"[2].""` with the names `a.b` and the empty one. -/
 def describePath (path : Array PathSegment) : String :=
   path.foldl (init := "") fun s p => match p with
-    | .name k => (if s.isEmpty then s else s ++ ".") ++ describeName k
+    | .name k => (if s.isEmpty then s else s ++ ".") ++ Internal.describeName k
     | .index i => s ++ "[" ++ toString i ++ "]"
 
 /-- `line 2, column 24, at shape.circle.r: not a value of type Nat`; what is not known, or empty, is left out. -/

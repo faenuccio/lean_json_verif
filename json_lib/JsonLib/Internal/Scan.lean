@@ -1,6 +1,8 @@
 /-
 # The inner loops
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 Each has the form `ByteArray → USize → USize`: from a position to a position. The model of a loop over a
 class of bytes is `find`, on natural numbers; that loop and model agree is proved in
 `JsonLibVerif.Index`.

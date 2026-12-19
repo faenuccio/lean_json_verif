@@ -19,34 +19,34 @@ namespace JsonLib
 namespace Names
 
 /-- The first `j` names are different from `k`. -/
-def absent (ks : @& Array String) (k : @& String) : (j : Nat) → j ≤ ks.size → Bool
+def _root_.JsonLib.Internal.Names.absent (ks : @& Array String) (k : @& String) : (j : Nat) → j ≤ ks.size → Bool
   | 0, _ => true
-  | j + 1, h => ks[j] != k && absent ks k j (by omega)
+  | j + 1, h => ks[j] != k && Internal.Names.absent ks k j (by omega)
 
 /-- The first `i` names are distinct. -/
-def distinctPairs (ks : @& Array String) : (i : Nat) → i ≤ ks.size → Bool
+def _root_.JsonLib.Internal.Names.distinctPairs (ks : @& Array String) : (i : Nat) → i ≤ ks.size → Bool
   | 0, _ => true
-  | i + 1, h => absent ks ks[i] i (by omega) && distinctPairs ks i (by omega)
+  | i + 1, h => Internal.Names.absent ks ks[i] i (by omega) && Internal.Names.distinctPairs ks i (by omega)
 
 /-- The names from `i` on have distinct values of `f`, none of them in `seen`. -/
-@[specialize] def distinctFrom {α : Type} [Ord α] (f : String → α) (ks : @& Array String) (i : Nat)
+@[specialize] def _root_.JsonLib.Internal.Names.distinctFrom {α : Type} [Ord α] (f : String → α) (ks : @& Array String) (i : Nat)
     (seen : Std.TreeSet α) : Bool :=
   if h : i < ks.size then
     let (found, seen) := seen.containsThenInsert (f ks[i])
-    !found && distinctFrom f ks (i + 1) seen
+    !found && Internal.Names.distinctFrom f ks (i + 1) seen
   else true
 termination_by ks.size - i
 
 /-- A hash value that is a small number at run time, also plus one (below 2^62). -/
-@[inline] def hashOf (k : String) : Nat := (hash k >>> 2).toNat
+@[inline] def _root_.JsonLib.Internal.Names.hashOf (k : String) : Nat := (hash k >>> 2).toNat
 
 /-! ## A table of hash values
 
 For many names the hash values are first put in a table, by open addressing with linear probing (Knuth, The Art of Computer
-Programming, vol. 3, section 6.4, algorithm L): a value `x` is stored as `x + 1` (0 is an empty slot) in the first empty slot from
+Programming, vol. 3, section 6.4, algorithm L): a value `x` is stored as `x + 1` (0 is an Internal.Names.empty slot) in the first Internal.Names.empty slot from
 `x &&& mask` on. The table has room for two to four times as many values as there are names, and `probes` slots at its end, so that a
-search never goes round. If the value of a name is found, or no empty slot within `probes`, or the searches together have looked at
-more than `4 * n + probes` slots (`budget`), the table says nothing and the search trees run, as they did before the table.
+search never goes round. If the value of a name is found, or no Internal.Names.empty slot within `probes`, or the searches together have looked at
+more than `4 * n + Internal.Names.probes` slots (`budget`), the table says nothing and the search trees run, as they did before the table.
 
 A table alone could be made quadratic: names can be chosen whose hash values are equal or fall into one slot, a known weakness of
 such hash functions (Aumasson, Bernstein and Boßlet, https://www.aumasson.jp/siphash/siphashdos_appsec12_slides.pdf; see
@@ -58,61 +58,61 @@ search goes through 64 slots made the tree of an object 1.2 to 1.65 times as slo
 `docs/proposals/performance.md`). -/
 
 /-- The most slots that a search looks at. -/
-@[inline] def probes : Nat := 64
+@[inline] def _root_.JsonLib.Internal.Names.probes : Nat := 64
 
 /-- From slot `j` on, at most `left` slots: the first empty one, or `t.size` if `x` stands before it, or if there is none. -/
-def probe (t : @& Array Nat) (x j : Nat) : Nat → Nat
+def _root_.JsonLib.Internal.Names.probe (t : @& Array Nat) (x j : Nat) : Nat → Nat
   | 0 => t.size
   | left + 1 =>
     if h : j < t.size then
       let v := t[j]
-      if v = 0 then j else if v = x + 1 then t.size else probe t x (j + 1) left
+      if v = 0 then j else if v = x + 1 then t.size else Internal.Names.probe t x (j + 1) left
     else t.size
 
 /-- The names from `i` on have distinct hash values, also distinct from those in the table; `false` says nothing. The searches
 look at no more than `budget` slots together. -/
-def hashesFrom (ks : @& Array String) (mask : Nat) (i : Nat) (t : Array Nat) (budget : Nat) : Bool :=
+def _root_.JsonLib.Internal.Names.hashesFrom (ks : @& Array String) (mask : Nat) (i : Nat) (t : Array Nat) (budget : Nat) : Bool :=
   if h : i < ks.size then
-    let x := hashOf ks[i]
-    let j := probe t x (x &&& mask) (min probes budget)
-    if hj : j < t.size then hashesFrom ks mask (i + 1) (t.set j (x + 1) hj) (budget - (j + 1 - (x &&& mask))) else false
+    let x := Internal.Names.hashOf ks[i]
+    let j := Internal.Names.probe t x (x &&& mask) (min Internal.Names.probes budget)
+    if hj : j < t.size then Internal.Names.hashesFrom ks mask (i + 1) (t.set j (x + 1) hj) (budget - (j + 1 - (x &&& mask))) else false
   else true
 termination_by ks.size - i
 
 /-- The names have distinct hash values; `false` says nothing. -/
-def hashesDistinct (ks : Array String) : Bool :=
+def _root_.JsonLib.Internal.Names.hashesDistinct (ks : Array String) : Bool :=
   let k := Nat.log2 ks.size + 2
-  hashesFrom ks ((1 <<< k) - 1) 0 (Array.replicate ((1 <<< k) + probes) 0) (4 * ks.size + probes)
+  Internal.Names.hashesFrom ks ((1 <<< k) - 1) 0 (Array.replicate ((1 <<< k) + Internal.Names.probes) 0) (4 * ks.size + Internal.Names.probes)
 
 /-- All pairs for few names. For many, a table of hash values; if it says nothing, a search tree of hash values, and if two of
 these are equal one of the names themselves. No choice of names makes this quadratic. -/
-def distinctKeys (ks : @& Array String) : Bool :=
-  if ks.size ≤ 16 then distinctPairs ks ks.size (Nat.le_refl _)
-  else hashesDistinct ks || distinctFrom hashOf ks 0 {} || distinctFrom id ks 0 {}
+def _root_.JsonLib.Internal.Names.distinctKeys (ks : @& Array String) : Bool :=
+  if ks.size ≤ 16 then Internal.Names.distinctPairs ks ks.size (Nat.le_refl _)
+  else Internal.Names.hashesDistinct ks || Internal.Names.distinctFrom Internal.Names.hashOf ks 0 {} || Internal.Names.distinctFrom id ks 0 {}
 
-theorem absent_spec {ks : Array String} {k : String} : ∀ {j : Nat} {h : j ≤ ks.size}, absent ks k j h = true →
+theorem _root_.JsonLib.Internal.Names.absent_spec {ks : Array String} {k : String} : ∀ {j : Nat} {h : j ≤ ks.size}, Internal.Names.absent ks k j h = true →
     ∀ i (hi : i < j), ks[i] ≠ k
   | 0, _, _, i, hi => absurd hi (Nat.not_lt_zero i)
   | j + 1, h, e, i, hi => by
-    simp only [absent, Bool.and_eq_true, bne_iff_ne] at e
+    simp only [Internal.Names.absent, Bool.and_eq_true, bne_iff_ne] at e
     rcases Nat.lt_succ_iff_lt_or_eq.1 hi with hi | rfl
-    · exact absent_spec e.2 i hi
+    · exact Internal.Names.absent_spec e.2 i hi
     · exact e.1
 
-theorem distinctPairs_spec {ks : Array String} : ∀ {n : Nat} {h : n ≤ ks.size}, distinctPairs ks n h = true →
+theorem _root_.JsonLib.Internal.Names.distinctPairs_spec {ks : Array String} : ∀ {n : Nat} {h : n ≤ ks.size}, Internal.Names.distinctPairs ks n h = true →
     ∀ i j (hij : i < j) (hj : j < n), ks[i] ≠ ks[j]
   | 0, _, _, _, j, _, hj => absurd hj (Nat.not_lt_zero j)
   | n + 1, h, e, i, j, hij, hj => by
-    simp only [distinctPairs, Bool.and_eq_true] at e
+    simp only [Internal.Names.distinctPairs, Bool.and_eq_true] at e
     rcases Nat.lt_succ_iff_lt_or_eq.1 hj with hj | rfl
-    · exact distinctPairs_spec e.2 i j hij hj
-    · exact absent_spec e.1 i hij
+    · exact Internal.Names.distinctPairs_spec e.2 i j hij hj
+    · exact Internal.Names.absent_spec e.1 i hij
 
-theorem distinctFrom_spec {α : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOrd α] {f : String → α}
-    {ks : Array String} {i : Nat} {seen : Std.TreeSet α} (e : distinctFrom f ks i seen = true) :
+theorem _root_.JsonLib.Internal.Names.distinctFrom_spec {α : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOrd α] {f : String → α}
+    {ks : Array String} {i : Nat} {seen : Std.TreeSet α} (e : Internal.Names.distinctFrom f ks i seen = true) :
     (∀ j (_ : i ≤ j) (hj : j < ks.size), f ks[j] ∉ seen) ∧
       ∀ j k (_ : i ≤ j) (hjk : j < k) (hk : k < ks.size), f ks[j] ≠ f ks[k] := by
-  fun_induction distinctFrom f ks i seen with
+  fun_induction Internal.Names.distinctFrom f ks i seen with
   | case1 i seen h found seen' heq ih =>
     obtain rfl : found = seen.contains (f ks[i]) := by
       rw [← Std.TreeSet.containsThenInsert_fst (k := f ks[i]), heq]
@@ -137,34 +137,34 @@ theorem distinctFrom_spec {α : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOr
   | case2 i seen h => exact ⟨fun j _ _ => by omega, fun j k _ _ _ => by omega⟩
 
 /-- What `probe` returns, if it is a slot. -/
-theorem probe_spec {t : Array Nat} {x : Nat} : ∀ {j left r : Nat}, probe t x j left = r → r < t.size →
+theorem _root_.JsonLib.Internal.Names.probe_spec {t : Array Nat} {x : Nat} : ∀ {j left r : Nat}, Internal.Names.probe t x j left = r → r < t.size →
     ∃ hr : r < t.size, t[r] = 0 ∧ j ≤ r ∧ ∀ m (hm : m < t.size), j ≤ m → m < r → t[m] ≠ 0 ∧ t[m] ≠ x + 1
-  | j, 0, r, e, h => by simp [probe] at e; omega
+  | j, 0, r, e, h => by simp [Internal.Names.probe] at e; omega
   | j, left + 1, r, e, h => by
     by_cases hj : j < t.size
     · by_cases h0 : t[j] = 0
-      · have e' : probe t x j (left + 1) = j := by simp [probe, hj, h0]
+      · have e' : Internal.Names.probe t x j (left + 1) = j := by simp [Internal.Names.probe, hj, h0]
         rw [e'] at e; subst e
         exact ⟨hj, h0, Nat.le_refl _, fun m _ h1 h2 => by omega⟩
       · by_cases h1 : t[j] = x + 1
-        · have e' : probe t x j (left + 1) = t.size := by simp [probe, hj, h1]
+        · have e' : Internal.Names.probe t x j (left + 1) = t.size := by simp [Internal.Names.probe, hj, h1]
           omega
-        · have e' : probe t x j (left + 1) = probe t x (j + 1) left := by simp [probe, hj, h0, h1]
+        · have e' : Internal.Names.probe t x j (left + 1) = Internal.Names.probe t x (j + 1) left := by simp [Internal.Names.probe, hj, h0, h1]
           rw [e'] at e
-          obtain ⟨hr, h2, hle, hm⟩ := probe_spec e h
+          obtain ⟨hr, h2, hle, hm⟩ := Internal.Names.probe_spec e h
           refine ⟨hr, h2, by omega, fun m hm' h3 h4 => ?_⟩
           rcases Nat.eq_or_lt_of_le h3 with rfl | h3
           · exact ⟨h0, h1⟩
           · exact hm m hm' h3 h4
-    · have e' : probe t x j (left + 1) = t.size := by simp [probe, hj]
+    · have e' : Internal.Names.probe t x j (left + 1) = t.size := by simp [Internal.Names.probe, hj]
       omega
 
 /-- The value `y` stands in the table, and no slot before it from `y &&& mask` on is empty. -/
-def Stored (t : Array Nat) (mask y : Nat) : Prop :=
+def _root_.JsonLib.Internal.Names.Stored (t : Array Nat) (mask y : Nat) : Prop :=
   ∃ j, ∃ hj : j < t.size, t[j] = y + 1 ∧ y &&& mask ≤ j ∧ ∀ m (hm : m < t.size), y &&& mask ≤ m → m < j → t[m] ≠ 0
 
-theorem Stored.set {t : Array Nat} {mask y j v : Nat} (hs : Stored t mask y) (hj : j < t.size) (h0 : t[j] = 0) (hv : v ≠ 0) :
-    Stored (t.set j v hj) mask y := by
+theorem _root_.JsonLib.Internal.Names.Stored.set {t : Array Nat} {mask y j v : Nat} (hs : Internal.Names.Stored t mask y) (hj : j < t.size) (h0 : t[j] = 0) (hv : v ≠ 0) :
+    Internal.Names.Stored (t.set j v hj) mask y := by
   obtain ⟨j', hj', e, hle, hm⟩ := hs
   have hne : j' ≠ j := fun h => by subst h; omega
   refine ⟨j', by simpa using hj', by simpa [Array.getElem_set, Ne.symm hne] using e, hle, fun m hm' h1 h2 => ?_⟩
@@ -174,26 +174,26 @@ theorem Stored.set {t : Array Nat} {mask y j v : Nat} (hs : Stored t mask y) (hj
   · exact hm m (by simpa using hm') h1 h2
 
 /-- A value that `probe` finds an empty slot for does not stand in the table. -/
-theorem not_stored {t : Array Nat} {mask x left : Nat} (hp : probe t x (x &&& mask) left < t.size) : ¬ Stored t mask x := by
+theorem not_stored {t : Array Nat} {mask x left : Nat} (hp : Internal.Names.probe t x (x &&& mask) left < t.size) : ¬ Internal.Names.Stored t mask x := by
   rintro ⟨j', hj', e, hle, hm⟩
-  obtain ⟨hr, h0, hle', hm'⟩ := probe_spec rfl hp
-  rcases Nat.lt_trichotomy j' (probe t x (x &&& mask) left) with h | h | h
+  obtain ⟨hr, h0, hle', hm'⟩ := Internal.Names.probe_spec rfl hp
+  rcases Nat.lt_trichotomy j' (Internal.Names.probe t x (x &&& mask) left) with h | h | h
   · exact (hm' j' hj' hle h).2 e
   · subst h; omega
   · exact hm _ hr hle' h h0
 
-theorem hashesFrom_spec {ks : Array String} {mask i budget : Nat} {t : Array Nat} (e : hashesFrom ks mask i t budget = true)
-    (hs : ∀ a (_ : a < i) (h : a < ks.size), Stored t mask (hashOf ks[a]))
-    (hd : ∀ a b (_ : a < b) (_ : b < i) (hb : b < ks.size), hashOf ks[a] ≠ hashOf ks[b]) :
-    ∀ a b (_ : a < b) (hb : b < ks.size), hashOf ks[a] ≠ hashOf ks[b] := by
-  fun_induction hashesFrom ks mask i t budget with
+theorem _root_.JsonLib.Internal.Names.hashesFrom_spec {ks : Array String} {mask i budget : Nat} {t : Array Nat} (e : Internal.Names.hashesFrom ks mask i t budget = true)
+    (hs : ∀ a (_ : a < i) (h : a < ks.size), Internal.Names.Stored t mask (Internal.Names.hashOf ks[a]))
+    (hd : ∀ a b (_ : a < b) (_ : b < i) (hb : b < ks.size), Internal.Names.hashOf ks[a] ≠ Internal.Names.hashOf ks[b]) :
+    ∀ a b (_ : a < b) (hb : b < ks.size), Internal.Names.hashOf ks[a] ≠ Internal.Names.hashOf ks[b] := by
+  fun_induction Internal.Names.hashesFrom ks mask i t budget with
   | case1 i t budget h x j hj ih =>
-    have hp : probe t x (x &&& mask) (min probes budget) < t.size := hj
-    obtain ⟨_, h0, _, _⟩ := probe_spec rfl hp
+    have hp : Internal.Names.probe t x (x &&& mask) (min Internal.Names.probes budget) < t.size := hj
+    obtain ⟨_, h0, _, _⟩ := Internal.Names.probe_spec rfl hp
     refine ih e (fun a ha h' => ?_) fun a b hab hb h' => ?_
     · rcases Nat.lt_succ_iff_lt_or_eq.1 ha with ha | rfl
       · exact (hs a ha h').set hj h0 (by omega)
-      · obtain ⟨_, h0, hle, hm⟩ := probe_spec rfl hp
+      · obtain ⟨_, h0, hle, hm⟩ := Internal.Names.probe_spec rfl hp
         refine ⟨j, by simpa using hj, by simp [x], hle, fun m hm' h1 h2 => ?_⟩
         have := (hm m (by simpa using hm') h1 h2).1
         simpa [Array.getElem_set, show j ≠ m by omega] using this
@@ -206,43 +206,43 @@ theorem hashesFrom_spec {ks : Array String} {mask i budget : Nat} {t : Array Nat
   | case2 i t budget h x j hj => cases e
   | case3 i t budget h => exact fun a b hab hb => hd a b hab (by omega) hb
 
-theorem hashesDistinct_spec {ks : Array String} (e : hashesDistinct ks = true) :
-    ∀ a b (_ : a < b) (hb : b < ks.size), hashOf ks[a] ≠ hashOf ks[b] :=
-  hashesFrom_spec e (fun _ h _ => absurd h (Nat.not_lt_zero _)) fun _ _ _ h _ => absurd h (Nat.not_lt_zero _)
+theorem _root_.JsonLib.Internal.Names.hashesDistinct_spec {ks : Array String} (e : Internal.Names.hashesDistinct ks = true) :
+    ∀ a b (_ : a < b) (hb : b < ks.size), Internal.Names.hashOf ks[a] ≠ Internal.Names.hashOf ks[b] :=
+  Internal.Names.hashesFrom_spec e (fun _ h _ => absurd h (Nat.not_lt_zero _)) fun _ _ _ h _ => absurd h (Nat.not_lt_zero _)
 
-theorem distinctKeys_spec {ks : Array String} (e : distinctKeys ks = true) : ks.toList.Nodup := by
+theorem _root_.JsonLib.Internal.Names.distinctKeys_spec {ks : Array String} (e : Internal.Names.distinctKeys ks = true) : ks.toList.Nodup := by
   rw [List.nodup_iff_pairwise_ne, List.pairwise_iff_getElem]
   intro i j hi hj hij
   simp only [Array.getElem_toList]
-  unfold distinctKeys at e
+  unfold Internal.Names.distinctKeys at e
   split at e
-  · exact distinctPairs_spec e i j hij hj
+  · exact Internal.Names.distinctPairs_spec e i j hij hj
   · rw [Bool.or_eq_true, Bool.or_eq_true] at e
     rcases e with (e | e) | e
-    · exact fun h => hashesDistinct_spec e i j hij hj (congrArg hashOf h)
-    · exact fun h => (distinctFrom_spec e).2 i j (Nat.zero_le _) hij hj (congrArg hashOf h)
-    · exact (distinctFrom_spec e).2 i j (Nat.zero_le _) hij hj
+    · exact fun h => Internal.Names.hashesDistinct_spec e i j hij hj (congrArg Internal.Names.hashOf h)
+    · exact fun h => (Internal.Names.distinctFrom_spec e).2 i j (Nat.zero_le _) hij hj (congrArg Internal.Names.hashOf h)
+    · exact (Internal.Names.distinctFrom_spec e).2 i j (Nat.zero_le _) hij hj
 
-theorem absent_complete {ks : Array String} {k : String} : ∀ {j : Nat} {h : j ≤ ks.size},
-    (∀ i (hi : i < j), ks[i] ≠ k) → absent ks k j h = true
+theorem _root_.JsonLib.Internal.Names.absent_complete {ks : Array String} {k : String} : ∀ {j : Nat} {h : j ≤ ks.size},
+    (∀ i (hi : i < j), ks[i] ≠ k) → Internal.Names.absent ks k j h = true
   | 0, _, _ => rfl
   | j + 1, h, e => by
-    simp only [absent, Bool.and_eq_true, bne_iff_ne]
-    exact ⟨e j (Nat.lt_succ_self j), absent_complete fun i hi => e i (Nat.lt_succ_of_lt hi)⟩
+    simp only [Internal.Names.absent, Bool.and_eq_true, bne_iff_ne]
+    exact ⟨e j (Nat.lt_succ_self j), Internal.Names.absent_complete fun i hi => e i (Nat.lt_succ_of_lt hi)⟩
 
-theorem distinctPairs_complete {ks : Array String} : ∀ {n : Nat} {h : n ≤ ks.size},
-    (∀ i j (hij : i < j) (hj : j < n), ks[i] ≠ ks[j]) → distinctPairs ks n h = true
+theorem _root_.JsonLib.Internal.Names.distinctPairs_complete {ks : Array String} : ∀ {n : Nat} {h : n ≤ ks.size},
+    (∀ i j (hij : i < j) (hj : j < n), ks[i] ≠ ks[j]) → Internal.Names.distinctPairs ks n h = true
   | 0, _, _ => rfl
   | n + 1, h, e => by
-    simp only [distinctPairs, Bool.and_eq_true]
-    exact ⟨absent_complete fun i hi => e i n hi (Nat.lt_succ_self n),
-      distinctPairs_complete fun i j hij hj => e i j hij (Nat.lt_succ_of_lt hj)⟩
+    simp only [Internal.Names.distinctPairs, Bool.and_eq_true]
+    exact ⟨Internal.Names.absent_complete fun i hi => e i n hi (Nat.lt_succ_self n),
+      Internal.Names.distinctPairs_complete fun i j hij hj => e i j hij (Nat.lt_succ_of_lt hj)⟩
 
-theorem distinctFrom_complete {ks : Array String} {i : Nat} {seen : Std.TreeSet String}
+theorem _root_.JsonLib.Internal.Names.distinctFrom_complete {ks : Array String} {i : Nat} {seen : Std.TreeSet String}
     (h1 : ∀ j (_ : i ≤ j) (hj : j < ks.size), ks[j] ∉ seen)
     (h2 : ∀ j k (_ : i ≤ j) (hjk : j < k) (hk : k < ks.size), ks[j] ≠ ks[k]) :
-    distinctFrom id ks i seen = true := by
-  fun_induction distinctFrom id ks i seen with
+    Internal.Names.distinctFrom id ks i seen = true := by
+  fun_induction Internal.Names.distinctFrom id ks i seen with
   | case1 i seen h found seen' heq ih =>
     obtain rfl : found = seen.contains (id ks[i]) := by
       rw [← Std.TreeSet.containsThenInsert_fst (k := id ks[i]), heq]
@@ -260,25 +260,25 @@ theorem distinctFrom_complete {ks : Array String} {i : Nat} {seen : Std.TreeSet 
       simp_all
   | case2 => rfl
 
-theorem distinctKeys_iff {ks : Array String} : distinctKeys ks = true ↔ ks.toList.Nodup := by
-  refine ⟨distinctKeys_spec, fun h => ?_⟩
+theorem _root_.JsonLib.Internal.Names.distinctKeys_iff {ks : Array String} : Internal.Names.distinctKeys ks = true ↔ ks.toList.Nodup := by
+  refine ⟨Internal.Names.distinctKeys_spec, fun h => ?_⟩
   have h : ∀ i j (hij : i < j) (hj : j < ks.size), ks[i] ≠ ks[j] := by
     rw [List.nodup_iff_pairwise_ne, List.pairwise_iff_getElem] at h
     intro i j hij hj
     exact h i j (by simpa using Nat.lt_trans hij hj) (by simpa using hj) hij
-  unfold distinctKeys
+  unfold Internal.Names.distinctKeys
   split
-  · exact distinctPairs_complete h
+  · exact Internal.Names.distinctPairs_complete h
   · rw [Bool.or_eq_true]
-    exact .inr (distinctFrom_complete (fun _ _ _ => by simp) fun j k _ => h j k)
+    exact .inr (Internal.Names.distinctFrom_complete (fun _ _ _ => by simp) fun j k _ => h j k)
 
 /-- The names as `Names`, if they are distinct. -/
 @[inline] def ofKeys? (ks : Array String) : Option Names :=
-  if h : distinctKeys ks = true then some ⟨ks, distinctKeys_spec h⟩ else none
+  if h : Internal.Names.distinctKeys ks = true then some ⟨ks, Internal.Names.distinctKeys_spec h⟩ else none
 
 /-- The same, and if `ks` are the names of `guess`, then `guess` itself: to compare two arrays is faster than
 to compare all pairs, and objects with the same names then share them. -/
-@[inline] def ofKeysLike? (guess : Names) (ks : Array String) : Option Names :=
+@[inline] def _root_.JsonLib.Internal.Names.ofKeysLike? (guess : Names) (ks : Array String) : Option Names :=
   if guess.keys == ks then some guess else ofKeys? ks
 
 instance : Inhabited Names := ⟨⟨#[], by simp⟩⟩
@@ -351,8 +351,8 @@ termination_by ks.size - i
 
 def selectMembersFast (last : Bool) (ks : Array String) (vs : Array Json) : Array String × Array Json :=
   if ks.size = vs.size then
-    if 16 < ks.size && Names.hashesDistinct ks then (ks, vs) else
-    match selectBy Names.hashOf last ks vs with
+    if 16 < ks.size && Internal.Names.hashesDistinct ks then (ks, vs) else
+    match selectBy Internal.Names.hashOf last ks vs with
     | some r => r
     | none => (selectBy id last ks vs).getD (#[], #[])
   else selectMembers last ks vs
@@ -592,11 +592,11 @@ end
       refine selectMembers_of_distinct hl fun a b k ha hb => ?_
       obtain ⟨ha', rfl⟩ := Array.getElem?_eq_some_iff.1 ha
       obtain ⟨hb', e⟩ := Array.getElem?_eq_some_iff.1 hb
-      have hd := Names.hashesDistinct_spec h.2
+      have hd := Internal.Names.hashesDistinct_spec h.2
       rcases Nat.lt_trichotomy a b with hab | hab | hab
-      · exact absurd (congrArg Names.hashOf e.symm) (hd a b hab hb')
+      · exact absurd (congrArg Internal.Names.hashOf e.symm) (hd a b hab hb')
       · exact hab
-      · exact absurd (congrArg Names.hashOf e) (hd b a hab ha')
+      · exact absurd (congrArg Internal.Names.hashOf e) (hd b a hab ha')
     split
     · next r h => exact (selectBy_spec hl).1 r h
     · cases h : selectBy id last ks vs with

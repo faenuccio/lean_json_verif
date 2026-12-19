@@ -403,7 +403,7 @@ theorem erase_balanced (hj : j.Balanced) : (j.erase name).Balanced := by
   | .name k => match v with | .object ms => Value.lookup ms k.toList | _ => none
   | .index i => match v with | .array vs => vs[i]? | _ => none
 
-theorem child?_value (j : Json) (s : PathSegment) : (j.child? s).map value = valueAt j.value s := by
+theorem child?_value (j : Json) (s : PathSegment) : ((Internal.Json.child? j) s).map value = valueAt j.value s := by
   cases s with
   | name k => exact get?_value j k
   | index i => exact at?_value j i
@@ -411,17 +411,17 @@ theorem child?_value (j : Json) (s : PathSegment) : (j.child? s).map value = val
 @[simp] theorem find?_nil (j : Json) : j.find? #[] = some j := rfl
 
 private theorem foldl_none (l : List PathSegment) :
-    l.foldl (fun (j? : Option Json) s => j?.bind (·.child? s)) none = none := by
+    l.foldl (fun (j? : Option Json) s => j?.bind (Internal.Json.child? · s)) none = none := by
   induction l with
   | nil => rfl
   | cons s l ih => exact ih
 
 /-- Step by step. -/
 theorem find?_cons (j : Json) (s : PathSegment) (path : List PathSegment) :
-    j.find? (s :: path).toArray = (j.child? s).bind (·.find? path.toArray) := by
+    j.find? (s :: path).toArray = ((Internal.Json.child? j) s).bind (·.find? path.toArray) := by
   unfold find?
   rw [← Array.foldl_toList, List.foldl_cons, Option.bind_some]
-  cases j.child? s with
+  cases (Internal.Json.child? j) s with
   | none => exact foldl_none path
   | some v => rw [Option.bind_some, ← Array.foldl_toList]
 
@@ -433,11 +433,11 @@ theorem find?_value (j : Json) (path : Array PathSegment) :
   | nil => rfl
   | cons s path ih =>
     rw [find?_cons, List.foldlM_cons, ← child?_value]
-    cases j.child? s with
+    cases (Internal.Json.child? j) s with
     | none => rfl
     | some v => exact ih v
 
-theorem child?_balanced (hj : j.Balanced) {s : PathSegment} (h : j.child? s = some v) : v.Balanced := by
+theorem child?_balanced (hj : j.Balanced) {s : PathSegment} (h : (Internal.Json.child? j) s = some v) : v.Balanced := by
   cases s with
   | name k => exact get?_balanced hj h
   | index i => exact at?_balanced hj h
@@ -462,8 +462,8 @@ theorem find?_balanced (hj : j.Balanced) {path : Array PathSegment} (h : j.find?
     | none => .obj ns vs
   | j, _ => j
 
-theorem child?_putChild {s s' : PathSegment} (h : j.child? s = some v) :
-    (j.putChild s w).child? s' = if s' = s then some w else j.child? s' := by
+theorem child?_putChild {s s' : PathSegment} (h : (Internal.Json.child? j) s = some v) :
+    (Internal.Json.child? (j.putChild s w)) s' = if s' = s then some w else (Internal.Json.child? j) s' := by
   cases j with
   | arr es =>
     cases s with
@@ -570,7 +570,7 @@ variable {f : Json → Json}
 
 /-- **`modify` step by step**: the part at the first step is changed and put back in its place. -/
 theorem modify_cons (j : Json) (s : PathSegment) (path : List PathSegment) (f : Json → Json) :
-    j.modify (s :: path).toArray f = (j.child? s).bind fun v => (v.modify path.toArray f).map (j.putChild s) := by
+    j.modify (s :: path).toArray f = ((Internal.Json.child? j) s).bind fun v => (v.modify path.toArray f).map (j.putChild s) := by
   unfold modify
   cases s with
   | index i =>
@@ -615,7 +615,7 @@ theorem modify_eq_none {path : Array PathSegment} : j.modify path f = none ↔ j
   | nil => simp
   | cons s path ih =>
     rw [modify_cons, find?_cons]
-    cases j.child? s with
+    cases (Internal.Json.child? j) s with
     | none => simp
     | some v => simp [ih]
 

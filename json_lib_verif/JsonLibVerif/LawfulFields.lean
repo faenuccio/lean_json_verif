@@ -226,7 +226,7 @@ section
 variable {α : Type} {_ : FromJson α} [ToJson α] [JsonOk α] {name : String} {p : Nat} {default? : Option α}
 
 /-- The value of a field that is written comes back. -/
-theorem Says.fieldAt_eq [LawfulJsonBelow n.rest α] (h : n.Says c) (hp : n.get? name = .ok (ofEntry d p)) {x : α}
+theorem Says.fieldAt_eq [LawfulJsonBelow (Internal.Doc.Node.rest n) α] (h : n.Says c) (hp : n.get? name = .ok (ofEntry d p)) {x : α}
     (hg : GivesField d.options c name (some (ToJson.toJson x))) (hx : Ok d.options.maxZeros x) :
     n.fieldAt α name p default? = .ok x := by
   obtain ⟨c', h1, h2⟩ := hg
@@ -243,7 +243,7 @@ theorem Says.fieldAt_eq [LawfulJsonBelow n.rest α] (h : n.Says c) (hp : n.get? 
   exact LawfulJsonBelow.read_toJson hs hi h2 hx
 
 /-- So does that of a field that is left out for `none`, if `none` is also what an absent field gives. -/
-theorem Says.fieldAt_option {default? : Option (Option α)} [LawfulJsonBelow n.rest α] [NeverNull α] (h : n.Says c)
+theorem Says.fieldAt_option {default? : Option (Option α)} [LawfulJsonBelow (Internal.Doc.Node.rest n) α] [NeverNull α] (h : n.Says c)
     (hp : n.get? name = .ok (ofEntry d p)) {x : Option α}
     (hg : GivesField d.options c name (optionMap x fun y _ => ToJson.toJson y)) (hx : Ok d.options.maxZeros x)
     (hd : default? = some none) :
@@ -261,11 +261,11 @@ theorem Says.fieldAt_option {default? : Option (Option α)} [LawfulJsonBelow n.r
     unfold Node.fieldAt
     simp only [ite_eq_left h0, hd]
 
-theorem Says.read_eq {m : d.Node} {c' : Content} [LawfulJsonBelow n.rest α] (h : m.Says c') (hm : m.rest < n.rest) {x : α}
+theorem Says.read_eq {m : d.Node} {c' : Content} [LawfulJsonBelow (Internal.Doc.Node.rest n) α] (h : m.Says c') (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n)) {x : α}
     (hg : d.options.Gives c' (ToJson.toJson x)) (hx : Ok d.options.maxZeros x) : FromJson.read m = .ok x :=
   LawfulJsonBelow.read_toJson h hm hg hx
 
-theorem Items.read_eq [LawfulJsonBelow n.rest α] {k i : Nat} {ms : Array d.Node} {m₀ : d.Node} (h : Items n c k ms) (hi : i < k)
+theorem Items.read_eq [LawfulJsonBelow (Internal.Doc.Node.rest n) α] {k i : Nat} {ms : Array d.Node} {m₀ : d.Node} (h : Items n c k ms) (hi : i < k)
     {x : α} (hg : GivesItem d.options c k i (ToJson.toJson x)) (hx : Ok d.options.maxZeros x) :
     FromJson.read (ms.getD i m₀) = .ok x := by
   obtain ⟨_, c', e, h2, h3⟩ := h.says i hi m₀
@@ -282,7 +282,7 @@ end Doc
 
 /-- To prove an instance for a node, it may be used for the nodes inside. -/
 theorem LawfulJsonBelow.intro {b : Nat} {α : Type} [ToJson α] [FromJson α] [JsonOk α] (h : ∀ {a : α} {d : Doc} {n : d.Node}
-    {c : Content}, n.Says c → n.rest < b → LawfulJsonBelow n.rest α → d.options.Gives c (toJson a) → Ok d.options.maxZeros a →
+    {c : Content}, n.Says c → (Internal.Doc.Node.rest n) < b → LawfulJsonBelow (Internal.Doc.Node.rest n) α → d.options.Gives c (toJson a) → Ok d.options.maxZeros a →
       FromJson.read n = .ok a) : LawfulJsonBelow b α := by
   have key : ∀ k, k ≤ b → LawfulJsonBelow k α := by
     intro k
@@ -294,11 +294,11 @@ theorem LawfulJsonBelow.intro {b : Nat} {α : Type} [ToJson α] [FromJson α] [J
 
 /-- For the nodes inside `n`, the reader used for the parts is the reader itself. -/
 theorem LawfulJsonBelow.inside {α : Type} [ToJson α] [FromJson α] [JsonOk α] {d : Doc} {n : d.Node}
-    {go : {d' : Doc} → (m : d'.Node) → m.rest < n.rest → d'.Decode α} (h : LawfulJsonBelow n.rest α)
-    (hgo : ∀ {d' : Doc} (m : d'.Node) (hm : m.rest < n.rest), go m hm = FromJson.read m) :
-    @LawfulJsonBelow n.rest α _ (Doc.Decode.inside n go) _ :=
+    {go : {d' : Doc} → (m : d'.Node) → (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n) → d'.Decode α} (h : LawfulJsonBelow (Internal.Doc.Node.rest n) α)
+    (hgo : ∀ {d' : Doc} (m : d'.Node) (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n)), go m hm = FromJson.read m) :
+    @LawfulJsonBelow (Internal.Doc.Node.rest n) α _ (Doc.Decode.inside n go) _ :=
   @LawfulJsonBelow.mk _ _ _ (Doc.Decode.inside n go) _ (fun {a d' m c} h' hb hg hx => by
-    show (if h : m.rest < n.rest then go m h else _) = _
+    show (if h : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n) then go m h else _) = _
     rw [dite_eq_left hb, hgo]
     exact h.read_toJson h' hb hg hx)
 

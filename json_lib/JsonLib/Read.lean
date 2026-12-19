@@ -17,16 +17,16 @@ namespace JsonLib.Json
 open Internal
 
 /-- `parseBytes`, by `direct` where it gives a tree. -/
-def parseBytesFast (input : ByteArray) (o : ReadOptions := {}) : Except ParseError Json :=
+def _root_.JsonLib.Internal.Json.parseBytesFast (input : ByteArray) (o : ReadOptions := {}) : Except ParseError Json :=
   if directFits input o then
     match directOf input o with
     | some j => .ok j
     | none => parseBytes input o
   else parseBytes input o
 
-@[csimp] theorem parseBytes_fast : @parseBytes = @parseBytesFast := by
+@[csimp] theorem parseBytes_fast : @parseBytes = @Internal.Json.parseBytesFast := by
   funext a o
-  unfold parseBytesFast
+  unfold Internal.Json.parseBytesFast
   split
   · next hf =>
     split

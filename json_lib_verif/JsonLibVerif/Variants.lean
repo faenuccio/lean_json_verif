@@ -137,7 +137,7 @@ theorem countP_of_one {s : Array Nat} {j : Nat} (h1 : s.getD j 0 ≠ 0) (h2 : �
 this one name, whose value is the node returned. -/
 theorem Says.variant_ok (h : n.Says c) (hp : tagged.toList.Nodup) {v : Nat × d.Node}
     (hv : n.variant plain tagged = .ok v) : (∃ hi : v.1 < plain.size, Means d.options c plain[v.1]) ∨
-      ∃ i, ∃ hi : i < tagged.size, v.1 = plain.size + i ∧ v.2.rest < n.rest ∧
+      ∃ i, ∃ hi : i < tagged.size, v.1 = plain.size + i ∧ (Internal.Doc.Node.rest v.2) < (Internal.Doc.Node.rest n) ∧
         (d.IsValue n → d.IsValue v.2) ∧ ∃ c', d.options.Tagged c tagged[i] c' ∧ v.2.Says c' := by
   unfold variant at hv
   split at hv
@@ -189,7 +189,7 @@ variable {v : Nat × d.Node}
 /-- What `Says.variant_ok` says about the constructor found. -/
 abbrev Found (n : d.Node) (c : Content) (plain tagged : Array String) (v : Nat × d.Node) : Prop :=
   (∃ hi : v.1 < plain.size, Means d.options c plain[v.1]) ∨
-    ∃ i, ∃ hi : i < tagged.size, v.1 = plain.size + i ∧ v.2.rest < n.rest ∧
+    ∃ i, ∃ hi : i < tagged.size, v.1 = plain.size + i ∧ (Internal.Doc.Node.rest v.2) < (Internal.Doc.Node.rest n) ∧
       (d.IsValue n → d.IsValue v.2) ∧ ∃ c', d.options.Tagged c tagged[i] c' ∧ v.2.Says c'
 
 theorem variant_lt (h : Found n c plain tagged v) : v.1 < plain.size + tagged.size := by
@@ -203,7 +203,7 @@ theorem variant_plain_at (h : Found n c plain tagged v) {i : Nat} (hv : v.1 = i)
   · omega
 
 theorem variant_tagged_at (h : Found n c plain tagged v) {i : Nat} (hv : v.1 = plain.size + i) (hi : i < tagged.size) :
-    v.2.rest < n.rest ∧ (d.IsValue n → d.IsValue v.2) ∧
+    (Internal.Doc.Node.rest v.2) < (Internal.Doc.Node.rest n) ∧ (d.IsValue n → d.IsValue v.2) ∧
       ∃ c', d.options.Tagged c tagged[i] c' ∧ v.2.Says c' := by
   rcases h with ⟨h, _⟩ | ⟨j, _, h, h'⟩
   · omega
@@ -248,7 +248,7 @@ theorem Says.variant_exists_plain (h : n.Says c) (hp : plain.toList.Nodup) {i : 
 /-- A constructor with arguments is found where `n` is an object with this one name. -/
 theorem Says.variant_exists_tagged (h : n.Says c) (hp : tagged.toList.Nodup) {i : Nat} (hi : i < tagged.size) {c' : Content}
     (hc : d.options.Tagged c tagged[i] c') :
-    ∃ v, n.variant plain tagged = .ok v ∧ v.1 = plain.size + i ∧ v.2.Says c' ∧ v.2.rest < n.rest := by
+    ∃ v, n.variant plain tagged = .ok v ∧ v.1 = plain.size + i ∧ v.2.Says c' ∧ (Internal.Doc.Node.rest v.2) < (Internal.Doc.Node.rest n) := by
   obtain ⟨ms, rfl⟩ := hc.isObject
   rw [variant_tagged h.code]
   have hi' := h.get? tagged[i]
@@ -372,13 +372,13 @@ theorem Says.variant_holds (h : n.Says c) (hp : tagged.toList.Nodup) (hn : d.IsV
 section
 variable {α : Type} {_ : FromJson α} {m : d.Node} {c' : Content}
 
-theorem Says.read_ok [JsonMeans α] [FromJsonSpecBelow n.rest α] (h : m.Says c') (hm : m.rest < n.rest) {x : α}
+theorem Says.read_ok [JsonMeans α] [FromJsonSpecBelow (Internal.Doc.Node.rest n) α] (h : m.Says c') (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n)) {x : α}
     (hx : FromJson.read m = .ok x) : Means d.options c' x := FromJsonSpecBelow.reads_ok h hm hx
 
-theorem Says.read_exists [JsonMeans α] [FromJsonSpecBelow n.rest α] (h : m.Says c') (hm : m.rest < n.rest) {x : α}
+theorem Says.read_exists [JsonMeans α] [FromJsonSpecBelow (Internal.Doc.Node.rest n) α] (h : m.Says c') (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n)) {x : α}
     (hx : Means d.options c' x) : ∃ x : α, FromJson.read m = .ok x := FromJsonSpecBelow.reads_exists h hm ⟨x, hx⟩
 
-theorem Says.read_holds [FromJsonErrorsBelow n.rest α] (h : m.Says c') (hm : m.rest < n.rest) (hn : d.IsValue m)
+theorem Says.read_holds [FromJsonErrorsBelow (Internal.Doc.Node.rest n) α] (h : m.Says c') (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n)) (hn : d.IsValue m)
     {e : d.Error} (he : FromJson.read (α := α) m = .error e) : e.Holds := FromJsonErrorsBelow.read_error h hm hn he
 end
 
@@ -388,7 +388,7 @@ end
 structure Items (n : d.Node) (c : Content) (k : Nat) (ms : Array d.Node) : Prop where
   array : ∃ cs, c = .array cs ∧ cs.length = k
   says : ∀ i, i < k → ∀ m₀ : d.Node, ∃ cs c', c = .array cs ∧ cs[i]? = some c' ∧ (ms.getD i m₀).Says c'
-  inside : ∀ i, i < k → ∀ m₀ : d.Node, (ms.getD i m₀).rest < n.rest
+  inside : ∀ i, i < k → ∀ m₀ : d.Node, (Internal.Doc.Node.rest (ms.getD i m₀)) < (Internal.Doc.Node.rest n)
   isValue : ∀ i, i < k → ∀ m₀ : d.Node, d.IsValue n → d.IsValue (ms.getD i m₀)
 
 theorem Says.items_ok (h : n.Says c) {k : Nat} {ms : Array d.Node} (hm : n.items k = .ok ms) : Items n c k ms := by
@@ -425,14 +425,14 @@ theorem Says.items_exists {cs : List Content} (h : n.Says (.array cs)) {k : Nat}
 section
 variable {α : Type} {_ : FromJson α} {k : Nat} {ms : Array d.Node} {i : Nat} {m₀ : d.Node}
 
-theorem Items.ok [JsonMeans α] [FromJsonSpecBelow n.rest α] (h : Items n c k ms) (hi : i < k) {x : α}
+theorem Items.ok [JsonMeans α] [FromJsonSpecBelow (Internal.Doc.Node.rest n) α] (h : Items n c k ms) (hi : i < k) {x : α}
     (hx : FromJson.read (ms.getD i m₀) = .ok x) : MeansItem d.options c k i x := by
   obtain ⟨cs, rfl, h1⟩ := h.array
   obtain ⟨_, c', e, h2, h3⟩ := h.says i hi m₀
   cases e
   exact ⟨cs, rfl, h1, c', h2, FromJsonSpecBelow.reads_ok h3 (h.inside i hi m₀) hx⟩
 
-theorem Items.exists_ [JsonMeans α] [FromJsonSpecBelow n.rest α] (h : Items n c k ms) (hi : i < k) {x : α}
+theorem Items.exists_ [JsonMeans α] [FromJsonSpecBelow (Internal.Doc.Node.rest n) α] (h : Items n c k ms) (hi : i < k) {x : α}
     (hx : MeansItem d.options c k i x) : ∃ x : α, FromJson.read (ms.getD i m₀) = .ok x := by
   obtain ⟨_, c', e, h2, h3⟩ := h.says i hi m₀
   obtain ⟨cs, rfl, _, c'', h4, h5⟩ := hx
@@ -440,7 +440,7 @@ theorem Items.exists_ [JsonMeans α] [FromJsonSpecBelow n.rest α] (h : Items n 
   cases h2.symm.trans h4
   exact FromJsonSpecBelow.reads_exists h3 (h.inside i hi m₀) ⟨x, h5⟩
 
-theorem Items.holds [FromJsonErrorsBelow n.rest α] (h : Items n c k ms) (hi : i < k) (hn : d.IsValue n) {e : d.Error}
+theorem Items.holds [FromJsonErrorsBelow (Internal.Doc.Node.rest n) α] (h : Items n c k ms) (hi : i < k) (hn : d.IsValue n) {e : d.Error}
     (he : FromJson.read (α := α) (ms.getD i m₀) = .error e) : e.Holds := by
   obtain ⟨_, c', _, _, h3⟩ := h.says i hi m₀
   exact FromJsonErrorsBelow.read_error h3 (h.inside i hi m₀) (h.isValue i hi m₀ hn) he
@@ -489,19 +489,19 @@ structure ReadsRight (α : Type) [FromJson α] [JsonMeans α] {d : Doc} (n : d.N
 /-- To prove an instance for a node, it may be used for the nodes inside. -/
 theorem FromJsonSpecBelow.intro {b : Nat} {α : Type} [FromJson α] [JsonMeans α]
     (hm : (FromJson.onMissing : Option α) = absent) (h : ∀ {d : Doc} {n : d.Node} {c : Content},
-    n.Says c → n.rest < b → FromJsonSpecBelow n.rest α → ReadsRight α n c) : FromJsonSpecBelow b α := by
+    n.Says c → (Internal.Doc.Node.rest n) < b → FromJsonSpecBelow (Internal.Doc.Node.rest n) α → ReadsRight α n c) : FromJsonSpecBelow b α := by
   have key : ∀ k, k ≤ b → FromJsonSpecBelow k α := by
     intro k
     induction k using Nat.strongRecOn with
     | ind k ih =>
       intro hk
-      have one {d : Doc} {n : d.Node} {c : Content} (h' : n.Says c) (hb : n.rest < k) : ReadsRight α n c :=
+      have one {d : Doc} {n : d.Node} {c : Content} (h' : n.Says c) (hb : (Internal.Doc.Node.rest n) < k) : ReadsRight α n c :=
         h h' (by omega) (ih _ hb (by omega))
       exact ⟨fun h' hb => (one h' hb).ok, fun h' hb ⟨_, hx⟩ => (one h' hb).exists_ hx, hm⟩
   exact key b (Nat.le_refl _)
 
 theorem FromJsonErrorsBelow.intro {b : Nat} {α : Type} [FromJson α] (h : ∀ {d : Doc} {n : d.Node} {c : Content},
-    n.Says c → n.rest < b → d.IsValue n → FromJsonErrorsBelow n.rest α → ∀ {e : d.Error},
+    n.Says c → (Internal.Doc.Node.rest n) < b → d.IsValue n → FromJsonErrorsBelow (Internal.Doc.Node.rest n) α → ∀ {e : d.Error},
       FromJson.read (α := α) n = .error e → e.Holds) : FromJsonErrorsBelow b α := by
   have key : ∀ k, k ≤ b → FromJsonErrorsBelow k α := by
     intro k
@@ -512,24 +512,24 @@ theorem FromJsonErrorsBelow.intro {b : Nat} {α : Type} [FromJson α] (h : ∀ {
   exact key b (Nat.le_refl _)
 
 section
-variable {α : Type} [FromJson α] {d : Doc} {n : d.Node} {go : {d' : Doc} → (m : d'.Node) → m.rest < n.rest → d'.Decode α}
+variable {α : Type} [FromJson α] {d : Doc} {n : d.Node} {go : {d' : Doc} → (m : d'.Node) → (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n) → d'.Decode α}
 
 /-- For the nodes inside `n`, the reader used for the parts is the reader itself. -/
-theorem FromJsonSpecBelow.inside [JsonMeans α] (h : FromJsonSpecBelow n.rest α) (hm : (absent : Option α) = none)
-    (hgo : ∀ {d' : Doc} (m : d'.Node) (hm : m.rest < n.rest), go m hm = FromJson.read m) :
-    @FromJsonSpecBelow n.rest α (Doc.Decode.inside n go) _ :=
-  have e {d' : Doc} {m : d'.Node} (hm : m.rest < n.rest) :
+theorem FromJsonSpecBelow.inside [JsonMeans α] (h : FromJsonSpecBelow (Internal.Doc.Node.rest n) α) (hm : (absent : Option α) = none)
+    (hgo : ∀ {d' : Doc} (m : d'.Node) (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n)), go m hm = FromJson.read m) :
+    @FromJsonSpecBelow (Internal.Doc.Node.rest n) α (Doc.Decode.inside n go) _ :=
+  have e {d' : Doc} {m : d'.Node} (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n)) :
       @FromJson.read α (Doc.Decode.inside n go) d' m = FromJson.read m := by
-    show (if h : m.rest < n.rest then go m h else _) = _
+    show (if h : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n) then go m h else _) = _
     rw [dite_eq_left hm, hgo]
   @FromJsonSpecBelow.mk _ _ (Doc.Decode.inside n go) _ (fun h' hb x => by rw [e hb]; exact h.reads_ok h' hb)
     (fun h' hb hx => by simp only [e hb]; exact h.reads_exists h' hb hx) hm.symm
 
-theorem FromJsonErrorsBelow.inside (h : FromJsonErrorsBelow n.rest α)
-    (hgo : ∀ {d' : Doc} (m : d'.Node) (hm : m.rest < n.rest), go m hm = FromJson.read m) :
-    @FromJsonErrorsBelow n.rest α (Doc.Decode.inside n go) :=
+theorem FromJsonErrorsBelow.inside (h : FromJsonErrorsBelow (Internal.Doc.Node.rest n) α)
+    (hgo : ∀ {d' : Doc} (m : d'.Node) (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n)), go m hm = FromJson.read m) :
+    @FromJsonErrorsBelow (Internal.Doc.Node.rest n) α (Doc.Decode.inside n go) :=
   @FromJsonErrorsBelow.mk _ _ (Doc.Decode.inside n go) (fun {d' m _} h' hb hn e he => h.read_error h' hb hn (by
-    have he : (if h : m.rest < n.rest then go m h else _) = Except.error e := he
+    have he : (if h : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n) then go m h else _) = Except.error e := he
     rwa [dite_eq_left hb, hgo] at he))
 end
 

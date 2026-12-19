@@ -1,6 +1,8 @@
 /-
 # The tree straight from the text is the tree of the index
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 `parseBytes_of_directOf`: where `direct` reads the text `a` to the end with a tree, `Json.parseBytes` gives the same tree.
 
 The proof (`direct_go`) follows `direct` step by step, beside the indexer `go`. At each step the index is not yet complete; what
@@ -128,14 +130,14 @@ end
 
 /-! ## Objects -/
 
-theorem ofKeysLike?_ofKeys? (g : Names) (ks : Array String) : Names.ofKeysLike? g ks = Names.ofKeys? ks := by
-  unfold Names.ofKeysLike?
+theorem ofKeysLike?_ofKeys? (g : Names) (ks : Array String) : Internal.Names.ofKeysLike? g ks = Names.ofKeys? ks := by
+  unfold Internal.Names.ofKeysLike?
   split
   · next h =>
     have e : g.keys = ks := by simpa using h
     obtain ⟨gk, gd⟩ := g
     subst e
-    rw [Names.ofKeys?, dite_eq_left (Names.distinctKeys_iff.2 gd)]
+    rw [Names.ofKeys?, dite_eq_left (Internal.Names.distinctKeys_iff.2 gd)]
   · rfl
 
 /-- The guess does not change the object. -/
@@ -146,9 +148,9 @@ theorem mkObject_guess (d : Doc) (entry stop : Nat) (g g' : Names) (ks : Array S
 /-- The rule of `direct` for repeated names. -/
 @[expose] def ruleOf (r : RepeatedNames) : UInt8 := if r = .keepLast then 0 else if r = .keepFirst then 1 else 2
 
-theorem distinct_names (ks : Array String) (h : ks.size ≤ 16 ∧ Names.distinctPairs ks ks.size (Nat.le_refl _)) :
-    Names.ofKeys? ks = some ⟨ks, Names.distinctKeys_spec (by rw [Names.distinctKeys, ite_eq_left h.1]; exact h.2)⟩ := by
-  rw [Names.ofKeys?, dite_eq_left (by rw [Names.distinctKeys, ite_eq_left h.1]; exact h.2)]
+theorem distinct_names (ks : Array String) (h : ks.size ≤ 16 ∧ Internal.Names.distinctPairs ks ks.size (Nat.le_refl _)) :
+    Names.ofKeys? ks = some ⟨ks, Internal.Names.distinctKeys_spec (by rw [Internal.Names.distinctKeys, ite_eq_left h.1]; exact h.2)⟩ := by
+  rw [Names.ofKeys?, dite_eq_left (by rw [Internal.Names.distinctKeys, ite_eq_left h.1]; exact h.2)]
 
 /-- `mkObj` makes the object that `mkObject` makes. -/
 theorem mkObject_of_mkObj {d : Doc} {entry stop : Nat} {g : Names} {ks : Array String} {vs : Array Json} {x : Json}
@@ -191,7 +193,7 @@ theorem mkObject_guessed {d : Doc} {entry stop : Nat} {g g' : Names} {vs : Array
     mkObject d entry stop g' g.keys vs = .ok (.obj g vs) := by
   rw [mkObject, ofKeysLike?_ofKeys?]
   obtain ⟨gk, gd⟩ := g
-  rw [Names.ofKeys?, dite_eq_left (Names.distinctKeys_iff.2 gd)]
+  rw [Names.ofKeys?, dite_eq_left (Internal.Names.distinctKeys_iff.2 gd)]
 
 /-- The object without members. -/
 theorem mkObject_empty {d : Doc} {entry stop : Nat} {g : Names} : mkObject d entry stop g #[] #[] = .ok (.obj default #[]) :=

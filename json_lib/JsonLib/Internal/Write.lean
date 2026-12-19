@@ -1,6 +1,8 @@
 /-
 # Writing a tree
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 Everything is appended to one string. `writeFrom` goes through the tree with a stack of the open arrays and
 objects, so nesting is limited by memory only. The whitespace between the parts is a parameter (`Space`).
 
@@ -824,9 +826,9 @@ theorem toDigits_zeros {c : Nat} (hc : c ≠ 0) : ∀ k, Nat.toDigits 10 (c * 10
       Nat.mul_mod_left, toDigits_zeros hc k, List.replicate_succ', List.append_assoc, show Nat.digitChar 0 = '0' by decide +kernel]
 
 theorem pushNumber_stripOne (out : String) (neg : Bool) (c : Nat) (x : Int) (h : c ≠ 0) (e : Nat) (hx : x = e)
-    (hw : c * 10 ^ e < 2 ^ 64) : (pushNumber out (JsonNumber.stripOne neg c x h)).toList =
+    (hw : c * 10 ^ e < 2 ^ 64) : (pushNumber out (Internal.JsonNumber.stripOne neg c x h)).toList =
       (if neg then out.push '-' else out).toList ++ Nat.toDigits 10 (c * 10 ^ e) := by
-  fun_induction JsonNumber.stripOne neg c x h generalizing e with
+  fun_induction Internal.JsonNumber.stripOne neg c x h generalizing e with
   | case1 c x h h' =>
     subst hx
     have he : e ≤ 20 := by
@@ -849,14 +851,14 @@ theorem pushNumber_make (out : String) (neg : Bool) (u : UInt64) : pushNumber ou
   have hu := u.toNat_lt
   rw [← String.toList_inj, pushWord_toList]
   by_cases h0 : u.toNat = 0
-  · rw [h0]; simp [JsonNumber.make, JsonNumber.makeSlow, JsonNumber.zero, pushNumber, pushParts, decimalDigits, isWord, pushMany]
+  · rw [h0]; simp [JsonNumber.make, Internal.JsonNumber.makeSlow, JsonNumber.zero, pushNumber, pushParts, decimalDigits, isWord, pushMany]
   · have e := pushNumber_stripOne out neg u.toNat 0 h0 0 rfl (by omega)
     rw [Nat.pow_zero, Nat.mul_one] at e
-    have : JsonNumber.make neg u.toNat 0 = JsonNumber.stripOne neg u.toNat 0 h0 := by
+    have : JsonNumber.make neg u.toNat 0 = Internal.JsonNumber.stripOne neg u.toNat 0 h0 := by
       rw [JsonNumber.make]
       split
-      · next h => rw [JsonNumber.stripOne, dite_eq_left h]
-      · rw [JsonNumber.makeSlow, dite_eq_right h0, ite_eq_left (isWord_iff.2 (by omega))]
+      · next h => rw [Internal.JsonNumber.stripOne, dite_eq_left h]
+      · rw [Internal.JsonNumber.makeSlow, dite_eq_right h0, ite_eq_left (isWord_iff.2 (by omega))]
     rw [this, e]; simp [h0]
 
 def pushNat (out : String) (n : Nat) : String := pushNumber out (.ofNat n)
@@ -870,7 +872,7 @@ def pushNatFast (out : String) (n : Nat) : String :=
   · next h =>
     have e := pushNumber_make out false n.toUInt64
     rw [toNat_word h] at e
-    rw [JsonNumber.ofNat_fast, JsonNumber.ofNatFast, e, pushInteger_eq]; simp
+    rw [JsonNumber.ofNat_fast, Internal.JsonNumber.ofNatFast, e, pushInteger_eq]; simp
   · rfl
 
 def pushInt (out : String) (i : Int) : String := pushNumber out (.ofInt i)
@@ -896,15 +898,15 @@ def pushIntFast (out : String) (i : Int) : String :=
 def pushUInt64 (out : String) (n : UInt64) : String := pushNumber out (.ofNat n.toNat)
 @[csimp] theorem pushUInt64_fast : @pushUInt64 = @pushInteger := by
   funext out n
-  rw [pushUInt64, JsonNumber.ofNat_fast, JsonNumber.ofNatFast, pushNumber_make, pushInteger_eq]; simp
+  rw [pushUInt64, JsonNumber.ofNat_fast, Internal.JsonNumber.ofNatFast, pushNumber_make, pushInteger_eq]; simp
 
-def pushInt64 (out : String) (n : Int64) : String := pushNumber out (.ofInt64 n)
+def pushInt64 (out : String) (n : Int64) : String := pushNumber out (Internal.JsonNumber.ofInt64 n)
 /-- `pushInt64` in the compiled program. -/
 def pushInt64Fast (out : String) (n : Int64) : String := pushInteger (if n < 0 then out.push '-' else out) (magnitude n)
 @[csimp] theorem pushInt64_fast : @pushInt64 = @pushInt64Fast := by
   funext out n
   simp only [pushInt64, pushInt64Fast]
-  rw [JsonNumber.ofInt64_fast, JsonNumber.ofInt64Fast, pushNumber_make, pushInteger_eq]
+  rw [Internal.JsonNumber.ofInt64_fast, Internal.JsonNumber.ofInt64Fast, pushNumber_make, pushInteger_eq]
   congr 1
   by_cases h : n < 0
   · have : (magnitude n).toNat ≠ 0 := by

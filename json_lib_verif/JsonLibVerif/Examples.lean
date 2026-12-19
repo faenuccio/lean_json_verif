@@ -185,7 +185,7 @@ example : Internal.pushEscaped true (Internal.pushEscaped false "é" '"') '\n' =
 #guard [1, 2 ^ 53 - 1, 2 ^ 53, 2 ^ 53 + 1, 2 ^ 54 + 2, 2 ^ 54 + 6, (2 ^ 53 + 1) * 5 ^ 4, (2 ^ 54 + 3) * 2 ^ 9, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 64 - 1,
     2 ^ 64, 10 ^ 19, 17976931348623157, 22250738585072014].all fun c =>
   [-400, -340, -324, -308, -251, -250, -249, -100, -23, -22, -4, -1, 0, 1, 22, 23, 100, 249, 250, 251, 292, 293, 400].all fun x : Int =>
-    (JsonNumber.floatOf false c x).toBits == (Float.ofScientific c (decide (x < 0)) x.natAbs).toBits
+    (Internal.JsonNumber.floatOf false c x).toBits == (Float.ofScientific c (decide (x < 0)) x.natAbs).toBits
 
 /-! Integers with more than 18 digits are put together from the last 18 and those before. `digits n` has `n` digits; from `n` digits
 on, texts with zeros from each place to the end, and with zeros everywhere but at the first and one other place. -/

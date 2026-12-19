@@ -19,7 +19,7 @@ theorem Doc.Node.Says.intOfBits? {d : Doc} {n : d.Node} {c : Content} (h : n.Say
     {type : String} {i : Int} : n.intOfBits? bits signed type = .ok i ↔
       ∃ x, c = .number x ∧ x.toRat = i ∧ (if signed then -2 ^ bits else 0) ≤ i ∧ i < 2 ^ bits := by
   have hp : (0 : Int) < 2 ^ bits := Int.pow_pos (by decide)
-  have key : ∀ {y : JsonNumber}, (match y.toIntOfBits? bits with
+  have key : ∀ {y : JsonNumber}, (match (Internal.JsonNumber.toIntOfBits? y) bits with
       | some i => if signed = true ∨ 0 ≤ i then .ok i else n.fail (.outOfRange type)
       | none => n.fail (.outOfRange type)) = Except.ok i ↔
         y.decimal.toRat = i ∧ (if signed then -2 ^ bits else 0) ≤ i ∧ i < 2 ^ bits := by
@@ -78,14 +78,14 @@ theorem natOfBits?_map {α : Type} {d : Doc} {n : d.Node} {bits : Nat} {type : S
   split
   · rfl
   · next y _ =>
-    cases hk : y.toNatOfBits? bits with
+    cases hk : (Internal.JsonNumber.toNatOfBits? y) bits with
     | some k =>
       obtain ⟨h1, h2⟩ := JsonNumber.toNatOfBits?_eq.1 hk
       have h3 : (k : Int) < 2 ^ bits := by exact_mod_cast h2
       rw [JsonNumber.toIntOfBits?_eq.2 ⟨by rw [h1, Rat.intCast_natCast], by omega, h3⟩]
       simp [Except.map]
     | none =>
-      cases hi : y.toIntOfBits? bits with
+      cases hi : (Internal.JsonNumber.toIntOfBits? y) bits with
       | none => rfl
       | some i =>
         obtain ⟨h1, h2, h3⟩ := JsonNumber.toIntOfBits?_eq.1 hi

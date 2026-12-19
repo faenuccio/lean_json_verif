@@ -193,7 +193,7 @@ private theorem Agrees.same {x : Except d.Error (Option d.Node)} {y : Option Jso
   · trivial
   · exact h.elim
 
-private theorem Says.agrees_step (h : n.Says c) (hg : d.options.Gives c j) (s : PathSegment) : Agrees (go (some n) s) (j.child? s) := by
+private theorem Says.agrees_step (h : n.Says c) (hg : d.options.Gives c j) (s : PathSegment) : Agrees (go (some n) s) ((Internal.Json.child? j) s) := by
   have hs := h.step s
   generalize go (some n) s = x at hs
   cases s with
@@ -250,7 +250,7 @@ private theorem Says.agrees_find? (h : n.Says c) (hg : d.options.Gives c j) (pat
     have hs := h.agrees_step hg s
     rw [List.foldlM_cons, Json.find?_cons]
     generalize go (some n) s = x at hs
-    generalize j.child? s = y at hs
+    generalize (Internal.Json.child? j) s = y at hs
     match x, y with
     | .ok (some m), some j' => obtain ⟨c', hm, hg'⟩ := hs; exact ih hm hg'
     | .ok none, none => show Agrees (path.foldlM go none) none; rw [foldlM_go_none]; trivial

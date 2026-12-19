@@ -314,7 +314,7 @@ def mkLawful (info : Info) (w : Written) : TermElabM Command := do
   let plain' : Array Term := plain.map quote
   let tagged' : Array Term := tagged.map quote
   let mut ts := #[← `(tactic| refine LawfulJsonBelow.intro ?_), ← `(tactic| intro x d n c h hb ih hg ha),
-    ← `(tactic| have : ∀ {β : Type} [ToJson β] [FromJson β] [JsonOk β] [LawfulJsonBelow b β], LawfulJsonBelow n.rest β :=
+    ← `(tactic| have : ∀ {β : Type} [ToJson β] [FromJson β] [JsonOk β] [LawfulJsonBelow b β], LawfulJsonBelow (JsonLib.Internal.Doc.Node.rest n) β :=
         fun {_ _ _ _ i} => i.mono (Nat.le_of_lt hb))]
   if info.recursive then
     ts := ts.push (← `(tactic| have := LawfulJsonBelow.inside (go := fun {_} m _ => $(info.read) m) ih (fun _ _ => rfl)))
@@ -338,8 +338,8 @@ def mkLawful (info : Info) (w : Written) : TermElabM Command := do
           pure #[← `(tactic| obtain ⟨c', ht, hg⟩ := ReadOptions.Gives.tagged hg),
             ← `(tactic| obtain ⟨v, hv, hv', hs, hm⟩ := Doc.Node.Says.variant_exists_tagged (plain := #[$plain',*]) h
               (tagged := #[$tagged',*]) (by decide) (i := $(quote (j - plain.size))) (by decide) ht),
-            ← `(tactic| have : ∀ {β : Type} [ToJson β] {_ : FromJson β} [JsonOk β] [LawfulJsonBelow n.rest β],
-                LawfulJsonBelow (Prod.snd v).rest β := fun {_ _ _ _ i} => i.mono (Nat.le_of_lt hm))]
+            ← `(tactic| have : ∀ {β : Type} [ToJson β] {_ : FromJson β} [JsonOk β] [LawfulJsonBelow (JsonLib.Internal.Doc.Node.rest n) β],
+                LawfulJsonBelow (JsonLib.Internal.Doc.Node.rest (Prod.snd v)) β := fun {_ _ _ _ i} => i.mono (Nat.le_of_lt hm))]
       let body ← seq ((← start c) ++ find ++ #[← `(tactic| refine Doc.Decode.andThen_eq hv ?_)] ++ skip ++ take ++
         (← eqParts w.fields[i]! shape))
       return (i, ← `(tactic| · $body:tacticSeq))

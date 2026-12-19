@@ -24,18 +24,18 @@ namespace JsonLib
 def JsonNumber.isShortest (n : JsonNumber) : Bool := ofFloat? n.toFloat = some n
 
 /-- `isShortest` of the number with these parts, which needs no `JsonNumber` for them. -/
-def JsonNumber.isShortestParts (neg : Bool) (c : Nat) (x : Int) : Bool :=
-  match ofFloat? (floatOf neg c x) with
+def Internal.JsonNumber.isShortestParts (neg : Bool) (c : Nat) (x : Int) : Bool :=
+  match JsonNumber.ofFloat? (floatOf neg c x) with
   | some m => m.neg == neg && m.coeff == c && m.exp == x
   | none => false
 
 /-- `isShortest`, as it is compiled: a number of a tree is not made into a `JsonNumber` for it. -/
-@[inline] def JsonNumber.isShortestFast (n : JsonNumber) : Bool := isShortestParts n.neg n.coeff n.exp
+@[inline] def Internal.JsonNumber.isShortestFast (n : JsonNumber) : Bool := isShortestParts n.neg n.coeff n.exp
 
 theorem JsonNumber.isShortest_mk (neg : Bool) (c : Nat) (x : Int) (h : c % 10 ≠ 0 ∨ neg = false ∧ c = 0 ∧ x = 0) :
-    isShortest ⟨neg, c, x, h⟩ = isShortestParts neg c x := by
-  unfold isShortest isShortestParts toFloat
-  generalize ofFloat? (floatOf neg c x) = r
+    isShortest ⟨neg, c, x, h⟩ = Internal.JsonNumber.isShortestParts neg c x := by
+  unfold isShortest Internal.JsonNumber.isShortestParts toFloat
+  generalize ofFloat? (Internal.JsonNumber.floatOf neg c x) = r
   cases r with
   | none => simp only [reduceCtorEq, decide_false]
   | some m =>
@@ -43,13 +43,13 @@ theorem JsonNumber.isShortest_mk (neg : Bool) (c : Nat) (x : Int) (h : c % 10 �
     rw [Bool.eq_iff_iff]
     simp only [decide_eq_true_eq, Option.some.injEq, JsonNumber.mk.injEq, Bool.and_eq_true, beq_iff_eq, and_assoc]
 
-@[csimp] theorem JsonNumber.isShortest_fast : @isShortest = @isShortestFast := by
+@[csimp] theorem JsonNumber.isShortest_fast : @isShortest = @Internal.JsonNumber.isShortestFast := by
   funext n
   obtain ⟨neg, c, x, h⟩ := n
   exact isShortest_mk neg c x h
 
 /-- No names. -/
-def Names.empty : Names := ⟨#[], by simp⟩
+def Internal.Names.empty : Names := ⟨#[], by simp⟩
 
 namespace Internal
 
@@ -118,7 +118,7 @@ def canonicalFrom (isObject : Bool) (names : Names) (values : Array Json) (i : N
     (rest : Rebuilt) : Except DecodeError Json :=
   if h : i < values.size ∧ (isObject = false ∨ i < names.keys.size) then
     match _ : values[i] with
-    | .arr es => canonicalFrom false .empty es 0 #[] (.cons isObject names values (i + 1) done rest)
+    | .arr es => canonicalFrom false Internal.Names.empty es 0 #[] (.cons isObject names values (i + 1) done rest)
     | .obj ns vs => canonicalFrom true ns vs 0 #[] (.cons isObject names values (i + 1) done rest)
     | .number n c x hr =>
       if JsonNumber.isShortest ⟨n, c, x, hr⟩ then canonicalFrom isObject names values (i + 1) (done.push (.number n c x hr)) rest
@@ -155,9 +155,9 @@ end Internal
 
 /-- The tree with the members of all objects in the order of their names; an error if a number is not the shortest form
 of a float. -/
-def Json.canonical? (j : Json) : Except DecodeError Json :=
+def Internal.Json.canonical? (j : Json) : Except DecodeError Json :=
   match j with
-  | .arr es => Internal.canonicalFrom false .empty es 0 #[] .nil
+  | .arr es => Internal.canonicalFrom false Internal.Names.empty es 0 #[] .nil
   | .obj ns vs => Internal.canonicalFrom true ns vs 0 #[] .nil
   | .number n c x h => if JsonNumber.isShortest ⟨n, c, x, h⟩ then .ok (.number n c x h) else .error (Internal.notCanonical [])
   | j => .ok j
@@ -165,7 +165,7 @@ def Json.canonical? (j : Json) : Except DecodeError Json :=
 /-- The text by the rules of RFC 8785. These cover only numbers that are floats: a number that the shortest form of its
 nearest float would change is an error, whose path leads to it. -/
 def Json.writeCanonical (j : Json) : Except DecodeError String :=
-  match j.canonical? with
+  match (Internal.Json.canonical? j) with
   | .ok j => .ok (Id.run (Internal.writeValue pure Internal.canonicalSpace false j ""))
   | .error e => .error e
 
@@ -189,7 +189,7 @@ def sortedPositions (names : @& Array String) (n : Nat) : Array Nat :=
 
 /-- Append the canonical text of `v`, if it has one, by way of the tree with sorted members, and without recursion. -/
 def appendCanonical (v : Json) (out : String) : Option String :=
-  match v.canonical? with
+  match (Internal.Json.canonical? v) with
   | .ok v => some (Id.run (writeValue pure canonicalSpace false v out))
   | .error _ => none
 
@@ -227,7 +227,7 @@ def writeSorted (j : @& Json) : Option String :=
 end Internal
 
 /-- What the compiled program runs. If there is no canonical text, the definition finds the error. -/
-def Json.writeCanonicalFast (j : @& Json) : Except DecodeError String :=
+def Internal.Json.writeCanonicalFast (j : @& Json) : Except DecodeError String :=
   match Internal.writeSorted j with
   | some s => .ok s
   | none => j.writeCanonical
@@ -237,18 +237,18 @@ def Json.writeCanonicalFast (j : @& Json) : Except DecodeError String :=
 namespace Internal
 
 /-- The canonical form of `v`, if it has one. -/
-def canonicalOf (v : Json) : Json := match v.canonical? with
+def canonicalOf (v : Json) : Json := match (Internal.Json.canonical? v) with
   | .ok w => w
   | .error _ => v
 
 /-- `v` has a canonical form. -/
-def HasCanonical (v : Json) : Prop := v.canonical? = .ok (canonicalOf v)
+def HasCanonical (v : Json) : Prop := (Internal.Json.canonical? v) = .ok (canonicalOf v)
 
-theorem hasCanonical_of {v w : Json} (h : v.canonical? = .ok w) : HasCanonical v ∧ canonicalOf v = w := by
+theorem hasCanonical_of {v w : Json} (h : (Internal.Json.canonical? v) = .ok w) : HasCanonical v ∧ canonicalOf v = w := by
   simp [HasCanonical, canonicalOf, h]
 
 theorem canonical?_scalar {v : Json} (h1 : ∀ es, v ≠ .arr es) (h2 : ∀ ns vs, v ≠ .obj ns vs) (h3 : ∀ n, v ≠ .num n) :
-    v.canonical? = .ok v := by
+    (Internal.Json.canonical? v) = .ok v := by
   cases v with
   | arr es => exact absurd rfl (h1 es)
   | obj ns vs => exact absurd rfl (h2 ns vs)
@@ -295,7 +295,7 @@ theorem canonicalFrom_rest : ∀ (k : Nat) {o : Bool} {ns : Names} {vs : Array J
       | arr es =>
         rw [e] at hs
         have he : sizeOf (es.toList.drop 0) + 1 ≤ sizeOf (Json.arr es) := by obtain ⟨es⟩ := es; simp; omega
-        refine inner (o₁ := false) (ns₁ := .empty) (es := es) (by omega) fun rest => ?_
+        refine inner (o₁ := false) (ns₁ := Internal.Names.empty) (es := es) (by omega) fun rest => ?_
         rw [canonicalFrom.eq_def, dite_eq_left h]; split <;> simp_all
       | obj ns' es =>
         rw [e] at hs
@@ -334,13 +334,13 @@ theorem canonicalFrom_step {o : Bool} {ns : Names} {vs : Array Json} {i : Nat} {
   unfold HasCanonical at hc
   split
   · next es =>
-    have a := canonicalFrom_rest _ (o := false) (ns := .empty) (vs := es) (i := 0) (done := #[]) (Nat.le_refl _)
+    have a := canonicalFrom_rest _ (o := false) (ns := Internal.Names.empty) (vs := es) (i := 0) (done := #[]) (Nat.le_refl _)
     exact a.1 hc
   · next ns' es =>
     have a := canonicalFrom_rest _ (o := true) (ns := ns') (vs := es) (i := 0) (done := #[]) (Nat.le_refl _)
     exact a.1 hc
   · next n =>
-    rw [Json.canonical?] at hc
+    rw [Internal.Json.canonical?] at hc
     split
     · next hs => rw [ite_eq_left hs] at hc; rw [← Except.ok.inj hc]
     · next hs => rw [ite_eq_right hs] at hc; cases hc
@@ -372,14 +372,14 @@ theorem canonicalFrom_all {o : Bool} {ns : Names} {vs : Array Json} {n : Nat}
     · exact ih i (by omega) hi
 
 theorem canonical?_arr {es : Array Json} (h : ∀ i (h : i < es.size), HasCanonical es[i]) :
-    (Json.arr es).canonical? = .ok (.arr (es.map canonicalOf)) := by
-  refine (canonicalFrom_all (o := false) (ns := .empty) (n := es.size) (by simp) (fun i hi _ => h i hi) _ 0
+    (Internal.Json.canonical? (Json.arr es)) = .ok (.arr (es.map canonicalOf)) := by
+  refine (canonicalFrom_all (o := false) (ns := Internal.Names.empty) (n := es.size) (by simp) (fun i hi _ => h i hi) _ 0
     (Nat.le_refl _) (Nat.zero_le _)).trans ?_
   rw [List.take_of_length_le (by simp)]
   simp [← Array.toList_map]
 
 theorem canonical?_obj {ns : Names} {vs : Array Json} (h : ∀ m ∈ ns.keys.toList.zip vs.toList, HasCanonical m.2) :
-    (Json.obj ns vs).canonical? = .ok (sortedObject ns (vs.map canonicalOf)) := by
+    (Internal.Json.canonical? (Json.obj ns vs)) = .ok (sortedObject ns (vs.map canonicalOf)) := by
   refine (canonicalFrom_all (o := true) (ns := ns) (n := min ns.keys.size vs.size) (by simp; omega) (fun i hi hn => ?_) _ 0
     (Nat.le_refl _) (Nat.zero_le _)).trans ?_
   · refine h (ns.keys[i]'(by omega), vs[i]) (List.mem_iff_getElem.2 ⟨i, by simp; omega, by simp⟩)
@@ -584,7 +584,7 @@ theorem isCanonicalLoop_step {room : Nat} (ihr : ∀ r, room = r + 1 → IsCanon
           · next n c x hr =>
             split at hw
             · next hn =>
-              obtain ⟨h3, h4⟩ := hasCanonical_of (v := .number n c x hr) (w := .number n c x hr) (by simp [Json.canonical?, hn])
+              obtain ⟨h3, h4⟩ := hasCanonical_of (v := .number n c x hr) (w := .number n c x hr) (by simp [Internal.Json.canonical?, hn])
               rw [h4]; exact ⟨h3, Option.some.inj hw⟩
             · cases hw
           · next h1 h2 h3 =>
@@ -617,13 +617,13 @@ theorem writeSorted_eq {j : Json} {s : String} (h : writeSorted j = some s) : j.
     · exact (isCanonicalLoop _).obj h
     · exact appendCanonical_eq h
   unfold Json.writeCanonical
-  rw [show j.canonical? = _ from this.1, ← this.2]
+  rw [show (Internal.Json.canonical? j) = _ from this.1, ← this.2]
 
 end Internal
 
-@[csimp] theorem Json.writeCanonical_fast : @Json.writeCanonical = @Json.writeCanonicalFast := by
+@[csimp] theorem Json.writeCanonical_fast : @Json.writeCanonical = @Internal.Json.writeCanonicalFast := by
   funext j
-  unfold Json.writeCanonicalFast
+  unfold Internal.Json.writeCanonicalFast
   split
   · next h => exact Internal.writeSorted_eq h
   · rfl

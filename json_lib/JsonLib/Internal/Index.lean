@@ -1,6 +1,8 @@
 /-
 # The fast indexer
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 `go` goes from token to token and computes the index with one number for each entry (`JsonLib.Internal.Packed`). It is that of the
 machine (`JsonLib.Internal.Machine`), which is proved in `JsonLibVerif.Index` for texts shorter than `USize.size`. Where a
 text is wrong, it says how far it has come, and the machine goes on from there

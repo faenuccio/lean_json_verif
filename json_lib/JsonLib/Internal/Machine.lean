@@ -1,6 +1,8 @@
 /-
 # The machine that defines the parser
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 It reads a text byte by byte and writes the index. An entry of the index is two numbers:
 
 * the first is `8 * start + kind`, with the kinds below;
@@ -50,7 +52,7 @@ UTF-8 sequence. -/
 /-! ## States -/
 
 /-- What was expected where something else was found. -/
-inductive Expected where
+inductive _root_.JsonLib.Expected where
   /-- a value -/
   | value
   /-- a value or `]`, after `[` -/

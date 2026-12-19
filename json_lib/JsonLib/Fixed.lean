@@ -18,7 +18,7 @@ def Doc.Node.intOfBits? {d : Doc} (n : d.Node) (bits : Nat) (signed : Bool) (typ
   match n.num? with
   | .error e => .error e
   | .ok x =>
-    match x.toIntOfBits? bits with
+    match (Internal.JsonNumber.toIntOfBits? x) bits with
     | some i => if signed ∨ 0 ≤ i then .ok i else n.fail (.outOfRange type)
     | none => n.fail (.outOfRange type)
 
@@ -26,7 +26,7 @@ def Doc.Node.intOfBits? {d : Doc} (n : d.Node) (bits : Nat) (signed : Bool) (typ
 def Doc.Node.natOfBits? {d : Doc} (n : d.Node) (bits : Nat) (type : String) : Except d.Error Nat :=
   match n.num? with
   | .error e => .error e
-  | .ok x => match x.toNatOfBits? bits with
+  | .ok x => match (Internal.JsonNumber.toNatOfBits? x) bits with
     | some k => .ok k
     | none => n.fail (.outOfRange type)
 

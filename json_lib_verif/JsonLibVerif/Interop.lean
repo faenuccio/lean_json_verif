@@ -19,6 +19,7 @@ public import Std.Data.TreeMap.Raw.WF
 public section
 
 namespace JsonLib
+open JsonLib.Internal.Json
 
 open JsonSpec Internal
 

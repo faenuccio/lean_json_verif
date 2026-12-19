@@ -1,6 +1,8 @@
 /-
 # The index with one number for each entry
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 A document keeps its index with one number for each entry, where the machine (`JsonLib.Internal.Machine`) writes two. `first` is the
 first of the two, `8 * start + kind`. `rest` says how far the entry goes: for a number or a literal its length in bytes; for a
 string or a name twice its length, plus 1 if it contains an escape; for an array or an object the number of entries from its own

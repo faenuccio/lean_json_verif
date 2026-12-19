@@ -1,6 +1,8 @@
 /-
 # The reason why a text is refused
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 Where the indexer stops, the machine goes on (`runFrom`), which says what is wrong. It jumps over what it would read without a change
 of its state: whitespace, digits, and the characters of a string. So an error costs about as much as reading the token in which it
 is. That this gives the error of the machine from the beginning of the text is proved in `JsonLibVerif.Resume`.

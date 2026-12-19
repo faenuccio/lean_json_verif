@@ -18,6 +18,7 @@ import all Init.Data.Repr
 public section
 
 namespace JsonLib
+open JsonLib.Internal.Json
 
 open JsonSpec Internal
 
@@ -115,7 +116,7 @@ end
 
 namespace Internal
 
-open Json (canon? canons? canonMembers?)
+open JsonLib.Json (canon? canons? canonMembers?)
 
 /-! ## The loop -/
 
@@ -244,7 +245,7 @@ end Internal
 namespace Json
 
 /-- **The loop computes the model.** -/
-theorem canonical?_eq (j : Json) : j.canonical?.toOption = canon? j := by
+theorem canonical?_eq (j : Json) : (Internal.Json.canonical? j).toOption = canon? j := by
   unfold canonical?
   split
   · next es =>
@@ -286,7 +287,7 @@ end Json
 
 namespace Internal
 
-open Json (canon? canons? canonMembers?)
+open JsonLib.Json (canon? canons? canonMembers?)
 
 variable {ks ks' : List String} {vs vs' : List Json}
 
@@ -596,11 +597,11 @@ end Json
 
 /-! ## When there is a canonical text -/
 
-open JsonNumber (ofFloat? ofFloat?_zeros ofFloat?_toFloat ofFloat?_digits)
+open JsonLib.JsonNumber (ofFloat? ofFloat?_zeros ofFloat?_toFloat ofFloat?_digits)
 
 namespace Internal
 
-open Json (canon? canons? canonMembers?)
+open JsonLib.Json (canon? canons? canonMembers?)
 
 theorem isShortest_iff {n : JsonNumber} : n.isShortest = true ↔ ∃ x, ofFloat? x = some n := by
   unfold JsonNumber.isShortest
@@ -668,7 +669,7 @@ theorem Json.writeCanonical_exists {j : Json} : (∃ s, j.writeCanonical = .ok s
     ∀ d ∈ j.value.content.numbers, ∃ x n, ofFloat? x = some n ∧ n.decimal = d := by
   rw [← canon?_isSome, ← canonical?_eq]
   unfold writeCanonical
-  cases j.canonical? <;> simp [Except.toOption]
+  cases (Internal.Json.canonical? j) <;> simp [Except.toOption]
 
 /-! ## The rules of RFC 8785 -/
 
@@ -714,7 +715,7 @@ inductive CanonicalText : Value → List Char → Prop
 
 namespace Internal
 
-open Json (canon? canons? canonMembers?)
+open JsonLib.Json (canon? canons? canonMembers?)
 
 theorem escapedText_canonical (c : Char) : escapedText false c = canonicalChar c := by
   by_cases h : 0x20 ≤ c.toNat

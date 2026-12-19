@@ -724,7 +724,7 @@ def treeOfIndex (a : ByteArray) (o : ReadOptions) : Except ParseError Json :=
     match d.root.toJson with
     | .ok j => .ok j
     | .error _ =>
-      match JsonLib.Internal.refused? d.bytes (Json.treeOptions o) d.packed 0 none with
+      match JsonLib.Internal.refused? d.bytes (Internal.Json.treeOptions o) d.packed 0 none with
       | some (i, k) => .error ⟨JsonLib.Internal.position d.bytes d.offset i, k⟩
       | none => .error ⟨⟨0, 1, 1⟩, .unexpected .value none⟩
 

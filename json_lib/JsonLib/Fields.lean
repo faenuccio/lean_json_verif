@@ -554,8 +554,9 @@ def items (n : d.Node) (k : Nat) : Except d.Error (Array d.Node) :=
   | .ok ms => if ms.size = k then .ok ms else n.fail (.wrongLength k ms.size)
   | .error e => .error e
 
-/-- The number of entries from that of `n` on. It is smaller for every node inside `n`. -/
-@[inline] def rest (n : d.Node) : Nat := d.packed.size - n.slot
+/-- The number of entries from that of `n` on. It is smaller for every node inside `n`.
+Public only because derived readers use it (`termination_by` for recursive types), and so do the proofs about them. -/
+@[inline] def _root_.JsonLib.Internal.Doc.Node.rest (n : d.Node) : Nat := d.packed.size - n.slot
 
 end Node
 
@@ -574,9 +575,9 @@ variable {α β : Type}
 
 /-- The reader for the parts of `n` of the type that is being read: `go` for the nodes inside `n`. No reader of the library
 asks it for others; one written by hand that does gets the error `impossible`. -/
-@[inline, instance_reducible] def inside (n : d.Node) (go : {d' : Doc} → (m : d'.Node) → m.rest < n.rest → d'.Decode α) :
+@[inline, instance_reducible] def inside (n : d.Node) (go : {d' : Doc} → (m : d'.Node) → (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n) → d'.Decode α) :
     FromJson α where
-  read m := if h : m.rest < n.rest then go m h else m.fail .impossible
+  read m := if h : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n) then go m h else m.fail .impossible
 
 end Decode
 

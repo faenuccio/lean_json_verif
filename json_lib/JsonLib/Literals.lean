@@ -64,13 +64,13 @@ syntax "{" (jsonName ": " jsonTree),* "}" : jsonTree
 syntax "(" term (" : " term)? ")" : jsonTree
 
 /-- Refused: an antiquotation for the syntax of Lean core's `json%`. -/
-syntax (name := coreTree) "$" noWs (ident <|> ("(" term ")")) noWs ":" noWs &"json" : jsonTree
+syntax (name := Internal.coreTree) "$" noWs (ident <|> ("(" term ")")) noWs ":" noWs &"json" : jsonTree
 
 /-- A tree in the notation of JSON. A term in parentheses stands for its `toJson`, or for a name, which is then a `String`:
 `json% {"name": (s), sizes: [1, 2.5, (n + 1)], (key): null}`. Of repeated names the last counts. As in Lean core, names need no
 quotation marks, and values can also be given as `$x` and `$(e)`: what `json%` of Lean core accepts and this one did not would be read
 by that of Lean core, as a `Lean.Json`. -/
-syntax:max (name := jsonQuote) (priority := high) "json% " jsonTree : term
+syntax:max (name := Internal.jsonQuote) (priority := high) "json% " jsonTree : term
 
 macro_rules
   | `(json% $i:ident) => match i.getId.eraseMacroScopes with
@@ -100,7 +100,7 @@ macro_rules
   | `(json% ($t:term)) => `(toJson $t)
   | `(json% ($t:term : $α:term)) => `(toJson ($t : $α))
   | `(json% $x) =>
-    if x.raw.isOfKind ``coreTree then
+    if x.raw.isOfKind ``Internal.coreTree then
       Lean.Macro.throwErrorAt x "syntax of the `json%` of Lean core cannot stand in that of JsonLib"
     else if x.raw.isAntiquot then `(toJson $(⟨x.raw.getAntiquotTerm⟩)) else Lean.Macro.throwErrorAt x "expected a JSON value"
 

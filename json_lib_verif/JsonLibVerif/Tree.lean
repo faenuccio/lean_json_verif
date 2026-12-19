@@ -16,6 +16,7 @@ public import JsonSpec.Proofs.Properties
 public section
 
 namespace JsonLib
+open JsonLib.Internal.Names
 
 open JsonSpec
 

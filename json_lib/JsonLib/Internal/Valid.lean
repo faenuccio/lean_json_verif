@@ -1,6 +1,8 @@
 /-
 # Strings that need no second check
 
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
 `stringEnd` looks at every byte of a string. Where it finds no escape, the bytes are valid UTF-8 (`stringEnd_valid`), so a string
 read from them needs no check of its own (`scanned?`).
 -/

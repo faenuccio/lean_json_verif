@@ -18,6 +18,7 @@ public import JsonLibVerif.Number
 public section
 
 namespace JsonLib.Internal
+open JsonLib.Internal.JsonNumber
 
 open JsonSpec Float.Model Float.Model.UnpackedFloat
 
@@ -669,11 +670,11 @@ theorem rounds_product {w : UInt64} {k : Int} {A : Rat} (h1 : -900 ≤ k) (h2 : 
 /-- `Q · 2^(-k)`, where with `rest` the number `Q` stands for an `A` between `Q` and `Q + 1`. -/
 theorem rounds_scaled {Q : Nat} {rest : Bool} {k : Int} {A : Rat} (hQ : 0 < Q) (hQ' : Q < 2 ^ 64) (h1 : -900 ≤ k)
     (h2 : k ≤ 900) (h : rest = false ∧ A = Q ∨ rest = true ∧ 2 ^ 62 ≤ Q ∧ (Q : Rat) < A ∧ A < Q + 1) :
-    Rounds (JsonNumber.scaled Q rest k).toModel .positive (A * 2 ^ (-k)) := by
+    Rounds (Internal.JsonNumber.scaled Q rest k).toModel .positive (A * 2 ^ (-k)) := by
   have e : Q.toUInt64.toNat = Q := UInt64.toNat_ofNat_of_lt' hQ'
   have e1 := or_one Q
   have e2 : (Q.toUInt64 ||| 1).toNat = Q ||| 1 := by rw [UInt64.toNat_or, e]; rfl
-  unfold JsonNumber.scaled
+  unfold Internal.JsonNumber.scaled
   rcases h with ⟨rfl, h⟩ | ⟨rfl, h⟩
   · refine rounds_product h1 h2 ?_
     show ∃ M, Rounded A M (target Q.toUInt64.toNat 0) ∧
@@ -749,7 +750,7 @@ theorem log2_ten_pow {n : Nat} (h : n ≤ 250) : (10 ^ n).log2 ≤ 832 := by
 set_option exponentiation.threshold 1100 in
 /-- **The fast path**: the same rounding as that of the exact number. -/
 theorem rounds_nearestFloat {c : Nat} {x : Int} (hc : 0 < c) (hc' : c < 2 ^ 64) (hx : x.natAbs ≤ 250) :
-    Rounds (JsonNumber.nearestFloat c x).toModel .positive (c * (10 : Rat) ^ x) := by
+    Rounds (Internal.JsonNumber.nearestFloat c x).toModel .positive (c * (10 : Rat) ^ x) := by
   have hl : c.log2 < 64 := log2_lt hc' (by decide)
   have hc0 : c ≠ 0 := by omega
   have hp := log2_ten_pow hx
@@ -758,7 +759,7 @@ theorem rounds_nearestFloat {c : Nat} {x : Int} (hc : 0 < c) (hc' : c < 2 ^ 64) 
   have c2 := Nat.lt_log2_self (n := c)
   have p1 := Nat.log2_self_le (n := 10 ^ x.natAbs) (by omega)
   have p2 := Nat.lt_log2_self (n := 10 ^ x.natAbs)
-  unfold JsonNumber.nearestFloat
+  unfold Internal.JsonNumber.nearestFloat
   simp only [pow10_eq, log2_eq]
   split
   · next hneg =>
@@ -1073,9 +1074,9 @@ theorem rounds_rest {Q : Nat} {e : Int} {q : Rat} (hQ : 2 ^ 62 ≤ Q) (h1 : (Q :
 /-- `cutFloat` rounds once. -/
 theorem rounds_cutFloat {q : Nat} {rest : Bool} {k : Int} {A : Rat} (hq : 2 ^ 62 ≤ q ∨ 0 < q ∧ k = 0)
     (h : rest = false ∧ A = q ∨ rest = true ∧ 2 ^ 62 ≤ q ∧ (q : Rat) < A ∧ A < q + 1) :
-    Rounds (JsonNumber.cutFloat q rest k).toModel .positive (A * 2 ^ (-k)) := by
+    Rounds (Internal.JsonNumber.cutFloat q rest k).toModel .positive (A * 2 ^ (-k)) := by
   have hq0 : q ≠ 0 := by omega
-  unfold JsonNumber.cutFloat
+  unfold Internal.JsonNumber.cutFloat
   simp only [log2_eq]
   generalize hs : q.log2 - 63 = s
   have hs0 := Nat.two_pow_pos s
@@ -1153,9 +1154,9 @@ theorem rounds_cutFloat {q : Nat} {rest : Bool} {k : Int} {A : Rat} (hq : 2 ^ 62
 
 /-- **Any coefficient**: the same rounding as that of the exact number. -/
 theorem good_anyFloat {c : Nat} (hc : 0 < c) (x : Int) :
-    Good (JsonNumber.anyFloat c x).toModel .positive (c * (10 : Rat) ^ x) := by
+    Good (Internal.JsonNumber.anyFloat c x).toModel .positive (c * (10 : Rat) ^ x) := by
   have hc0 : c ≠ 0 := by omega
-  unfold JsonNumber.anyFloat
+  unfold Internal.JsonNumber.anyFloat
   simp only [pow10_eq, log2_eq]
   split
   · next hx =>
@@ -1241,10 +1242,10 @@ open JsonSpec Internal Float.Model Float.Model.UnpackedFloat
 
 /-- The table: the word is `10^(i - 250)`, scaled by a power of two to 64 binary digits and rounded down. -/
 theorem powerWord_spec {i : Nat} (hi : i ≤ 500) :
-    ∃ e : Int, ((JsonNumber.powerExponent i : Nat) : Int) = 961 + e ∧ -833 ≤ e ∧ e ≤ 832 ∧
-    (JsonNumber.powerWord i).toNat < 2 ^ 64 ∧ 2 ^ 63 ≤ (JsonNumber.powerWord i).toNat ∧
-    ((JsonNumber.powerWord i).toNat : Rat) ≤ 10 ^ ((i : Int) - 250) * 2 ^ (63 - e) ∧
-    (10 : Rat) ^ ((i : Int) - 250) * 2 ^ (63 - e) < (JsonNumber.powerWord i).toNat + 1 := by
+    ∃ e : Int, ((Internal.JsonNumber.powerExponent i : Nat) : Int) = 961 + e ∧ -833 ≤ e ∧ e ≤ 832 ∧
+    (Internal.JsonNumber.powerWord i).toNat < 2 ^ 64 ∧ 2 ^ 63 ≤ (Internal.JsonNumber.powerWord i).toNat ∧
+    ((Internal.JsonNumber.powerWord i).toNat : Rat) ≤ 10 ^ ((i : Int) - 250) * 2 ^ (63 - e) ∧
+    (10 : Rat) ^ ((i : Int) - 250) * 2 ^ (63 - e) < (Internal.JsonNumber.powerWord i).toNat + 1 := by
   generalize hn : i - 250 + (250 - i) = n
   have hp := log2_ten_pow (n := n) (by omega)
   have hp0 : 0 < 10 ^ n := Nat.pow_pos (by decide)
@@ -1264,7 +1265,7 @@ theorem powerWord_spec {i : Nat} (hi : i ≤ 500) :
     · rw [← Rat.mul_lt_mul_right hB, h3, show ((a / b : Nat) : Rat) + 1 = (a / b + 1 : Nat) from (Rat.natCast_add ..).symm,
         ← Rat.natCast_mul]
       exact natCast_lt.2 ((Nat.div_lt_iff_lt_mul hb).1 (Nat.lt_succ_self _))
-  unfold JsonNumber.powerWord JsonNumber.powerExponent
+  unfold Internal.JsonNumber.powerWord Internal.JsonNumber.powerExponent
   simp only [hn]
   split
   · next h =>
@@ -1315,14 +1316,14 @@ theorem product_bounds {u t : Nat} {v : Rat} (hu : u < 2 ^ 64) (h1 : (t : Rat) �
 
 /-- One product of words rounds as the exact number. -/
 theorem rounds_wordFloat {c : Nat} {x : Int} (hc : 0 < c) (hc' : c < 2 ^ 64) (hx : x.natAbs ≤ 250) :
-    Rounds (JsonNumber.wordFloat c x).toModel .positive (c * (10 : Rat) ^ x) := by
+    Rounds (Internal.JsonNumber.wordFloat c x).toModel .positive (c * (10 : Rat) ^ x) := by
   have hl : c.log2 < 64 := log2_lt hc' (by decide)
   have c1 := Nat.log2_self_le (n := c) (by omega)
   have c2 := Nat.lt_log2_self (n := c)
   have ec : c.toUInt64.toNat = c := UInt64.toNat_ofNat_of_lt' hc'
   obtain ⟨i, hi⟩ : ∃ i, (x + 250).toNat = i := ⟨_, rfl⟩
   obtain rfl : x = (i : Int) - 250 := by omega
-  unfold JsonNumber.wordFloat
+  unfold Internal.JsonNumber.wordFloat
   simp only [hi, logWord_eq, ec]
   split
   · next h0 =>
@@ -1336,7 +1337,7 @@ theorem rounds_wordFloat {c : Nat} {x : Int} (hc : 0 < c) (hc' : c < 2 ^ 64) (hx
   case isFalse => exact rounds_nearestFloat hc hc' hx
   next hq =>
   obtain ⟨e, he, e3, e4, t1, t2, t3, t4⟩ := powerWord_spec (i := i) (by omega)
-  generalize JsonNumber.powerWord i = t at *
+  generalize Internal.JsonNumber.powerWord i = t at *
   generalize hk : 62 - (c.log2 : Int) - e = k
   -- the coefficient, shifted
   have hs : (63 - c.log2).toUInt64.toNat = 63 - c.log2 := UInt64.toNat_ofNat_of_lt' (show _ < 2 ^ 64 by omega)
@@ -1379,7 +1380,7 @@ theorem rounds_wordFloat {c : Nat} {x : Int} (hc : 0 < c) (hc' : c < 2 ^ 64) (hx
     generalize (10 : Rat) ^ ((i : Int) - 250) = T at *
     have h4 : (c : Rat) * X * (T * Y) / 2 ^ 64 * Z = c * T * (X * (Y * Z)) / 2 ^ 64 := by grind
     rw [h4, h2]; grind
-  rw [hA, show JsonNumber.powerExponent i + c.log2 = (1023 - k).toNat by omega]
+  rw [hA, show Internal.JsonNumber.powerExponent i + c.log2 = (1023 - k).toNat by omega]
   refine rounds_product (by omega) (by omega) ?_
   have hN : (q ||| 1).toNat ≠ 0 := by omega
   obtain ⟨M, r1, r2⟩ := rounds_nat hN (.inl rfl)
@@ -1388,6 +1389,7 @@ theorem rounds_wordFloat {c : Nat} {x : Int} (hc : 0 < c) (hc' : c < 2 ^ 64) (hx
     (Std.lt_of_lt_of_le (natCast_lt.2 (by omega)) b1) (Std.lt_of_lt_of_le b2 (natCast_le.2 (by omega))), r2⟩
 
 namespace JsonNumber
+open JsonLib.Internal.JsonNumber
 
 /-- The float of a coefficient and an exponent, which need not be in lowest terms. -/
 theorem good_floatOf (neg : Bool) {c : Nat} (h : c ≠ 0) (x : Int) :

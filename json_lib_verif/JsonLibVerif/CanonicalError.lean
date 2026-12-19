@@ -99,7 +99,7 @@ theorem Json.writeCanonical_error {j : Json} {e : DecodeError} (h : j.writeCanon
     · cases h
     · next e' he =>
       cases h
-      unfold Json.canonical? at he
+      unfold Internal.Json.canonical? at he
       split at he
       · exact canonicalFrom_error (o := false) (rest := .nil) LeadsIn.top he
       · exact canonicalFrom_error (o := true) (rest := .nil) LeadsIn.top he
