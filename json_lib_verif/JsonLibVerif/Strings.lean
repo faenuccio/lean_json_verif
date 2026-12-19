@@ -140,9 +140,9 @@ theorem Says.units?_ok {c : Content} (h : n.Says c) {us : Array UInt16} :
   | _ => simp [Node.units?, h.code, codeOf, kNumber, kString, kArray, kObject, kNull, wrongType, fail]
 
 /-- A name is compared as it is decoded. -/
-theorem SaysString.is {us : List UInt16} (h : n.SaysString us) {s : String} :
-    n.is s = true ↔ d.stringOf us = some s := by
-  rw [Node.is, n.start_eq, h.second_eq]
+theorem SaysString.isString {us : List UInt16} (h : n.SaysString us) {s : String} :
+    n.isString s = true ↔ d.stringOf us = some s := by
+  rw [Node.isString, n.start_eq, h.second_eq]
   obtain ⟨T, hT, h⟩ := h
   refine (stringIs_iff h d.small hT).trans ?_
   rw [stringOf_eq]
@@ -196,7 +196,7 @@ variable {d : Doc} {n : d.Node}
 
 /-- The step of `get?`. -/
 @[expose] def pick (name : String) (old : Nat) (m : d.Node × d.Node) : Except d.Error Nat :=
-  if m.1.is name then m.1.choose old m.2 else .ok old
+  if m.1.isString name then m.1.choose old m.2 else .ok old
 
 /-- The fold of `get?`: `old` is 0, or the entry of the member that counts among those before. -/
 theorem get_fold {name : String} : ∀ {ms : List (List UInt16 × Content)} {ns : List (d.Node × d.Node)}
@@ -228,7 +228,7 @@ theorem get_fold {name : String} : ∀ {ms : List (List UInt16 × Content)} {ns 
       have happ : ∀ l l', d.named name (l ++ l') = d.named name l ++ d.named name l' := by simp [named]
       by_cases hm : d.stringOf m.1 = some name
       · have hone : d.named name [m] = [m.2] := by simp [named, hm]
-        rw [pick, ite_eq_left (h1.is.2 hm)]
+        rw [pick, ite_eq_left (h1.isString.2 hm)]
         by_cases ho : old = 0
         · have e : n.1.choose old n.2 = .ok n.2.slot := by rw [choose, ite_eq_left ho]
           rw [e]
@@ -280,7 +280,7 @@ theorem get_fold {name : String} : ∀ {ms : List (List UInt16 × Content)} {ns 
               simp; omega
             rw [this]; trivial
       · have hone : d.named name [m] = [] := by simp [named, hm]
-        rw [pick, ite_eq_right (fun h => hm (h1.is.1 h))]
+        rw [pick, ite_eq_right (fun h => hm (h1.isString.1 h))]
         refine ih hl' hns' ?_ ?_ <;> rw [happ, hone, List.append_nil] <;> assumption
 
 /-- **The member with a name.** An error exactly if the node is no object, or the name is repeated and the option is

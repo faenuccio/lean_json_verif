@@ -150,8 +150,9 @@ six fields were read and written at a depth of 40 000. Documents, trees and the 
 
 ### A document
 
-`Doc.parse` takes bytes, `Doc.parseString` a string. A node (`d.Node`) is a value in the document `d`. Nothing is decoded before
-it is asked for. `Except` stands for "the value is not of this kind", `Option` for "there is none".
+`Doc.parse` takes a string and `Doc.parseBytes` bytes, as `Json.parse` and `Json.parseBytes` do. A node (`d.Node`) is a
+value in the document `d`. Nothing is decoded before it is asked for. `Except` stands for "the value is not of this
+kind", `Option` for "there is none".
 
 ```lean
 /-- The port of the third server. Only this value is decoded. -/
@@ -162,7 +163,7 @@ def thirdPort (d : Doc) : Except String Nat := do
 
 /-- `f` for the document in a text. -/
 def onDoc {α : Type} (s : String) (f : Doc → Except String α) (o : ReadOptions := {}) : Except String α := do
-  f (← (Doc.parseString s o).mapError toString)
+  f (← (Doc.parse s o).mapError toString)
 
 #guard onDoc "{\"servers\": [1, 2, {\"port\": 80}]}" thirdPort matches .ok 80
 #guard message (onDoc "{\"servers\": [1, 2, {\"port\": true}]}" thirdPort) =
@@ -284,8 +285,8 @@ every conversion from a text or a document, `int?` and `nat?` included; for a tr
 ### Streams
 
 `Doc.parseStream` reads one text from a stream. `Reader` takes a text in pieces, for example from a network: `start`, `feed` for
-each piece, `finish`. It gives the same as `Doc.parse` for the whole text, and reports an error of syntax as soon as the
-piece with it arrives; only the memory is not less. It takes two to three times as long as `Doc.parse`, since it
+each piece, `finish`. It gives the same as `Doc.parseBytes` for the whole text, and reports an error of syntax as soon as the
+piece with it arrives; only the memory is not less. It takes two to three times as long as `Doc.parseBytes`, since it
 reads each piece when it arrives, to find an error, and the whole text once more at the end. Pieces below about 1 KB cost more, and
 below 16 bytes the text is read byte by byte, at 20 to 40 MB/s.
 
@@ -465,7 +466,7 @@ lists, can change without notice. Lean does not hide it, since the proofs need i
 | | |
 |---|---|
 | Typed data | `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `fromJson?`, `toJsonString`; `deriving FromJson, ToJson`, `@[json_names]`, `@[json_strict]` |
-| Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseString`, `Doc.parseStream`, `Doc.root`, `Doc.node?`, `Doc.decode?` |
+| Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseBytes`, `Doc.parseStream`, `Doc.root`, `Doc.node?`, `Doc.decode?` |
 | Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `lookup?`, `decodeAt?`, `decode?`, `size`, `is`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
 | Results | `Doc.Decode`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
 | Streams | `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`), `Doc.foldLines`, `Doc.foldLinesOfFile` |
@@ -499,7 +500,7 @@ theorems named under [Proved](#proved). `deriving FromJsonSpec, FromJsonErrors, 
 | `Internal.Scan`, `Internal.Index` | the fast indexer |
 | `Internal.Resume` | the reason why a text is refused, from where the indexer stopped |
 | `Internal.Pieces` | one more piece of a text, read by the indexer, with the machine for the tokens that are cut |
-| `Doc` | `Doc.parse` and the accessors, `find?` and `lookup?` included: values are read from text and index when they are asked for |
+| `Doc` | `Doc.parseBytes` and the accessors, `find?` and `lookup?` included: values are read from text and index when they are asked for |
 | `Members` | `members?` and `for x in n` |
 | `Internal.Text`, `Internal.Digits` | strings and numbers from the text |
 | `Internal.Words` | powers, logarithms and products by machine words |
@@ -554,8 +555,8 @@ and the bytes written, also by `writeCanonical`. Verdict and value are compared 
 
 No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 
-* `Doc.parse_conforms`, `Json.parse_conforms`: whatever the options, `Doc.parse` and `Json.parseBytes` are conforming
-  JSON parsers in the sense of the specification. With the default options `Doc.parse` accepts exactly the
+* `Doc.parse_conforms`, `Json.parse_conforms`: whatever the options, `Doc.parseBytes` and `Json.parseBytes` are conforming
+  JSON parsers in the sense of the specification. With the default options `Doc.parseBytes` accepts exactly the
   JSON texts shorter than `USize.size` bytes, and the document says what the text says, repeated names and lone
   surrogates included. `Json.parseBytes` returns the value of the text under the policy that the options name; by
   default the last of repeated names wins, and a lone surrogate is an error.
@@ -606,7 +607,7 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `FromJsonSpec α` that the reader returns only these, and returns one wherever there is one. `fromBytes?_ok`,
   `fromBytes?_exists`, `fromString?_ok` and `fromString?_exists` say it for a text. For `UInt64` and `USize` the content is a number with
   this value, or the string of its digits (`IsNatOrDigits`).
-* Strings: `fromString?_ok`, `fromString?_exists`, `Doc.parseString_ok`, `Doc.parseString_exists`, `Json.parse_ok` and
+* Strings: `fromString?_ok`, `fromString?_exists`, `Doc.parse_ok`, `Doc.parse_exists`, `Json.parse_ok` and
   `Json.parse_exists` hold for all options. The text is `o.textIn s`.
 * `fromJson?_ok`, `fromJson?_exists`: the same for a tree, by its value. `fromJson?_toJson`: what `toJson` gives is read
   back, for the types with `LawfulJson`. The last two hold for trees whose text is shorter than `USize.size` bytes. Errors of `fromJson?` have no position (`fromJson?_pos`).
@@ -661,11 +662,11 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   only from a name repeated under `.keepAll`. Tokens that are long numbers take time about linear in their length
   (`Internal.digitsValue_eq`). Guarantees `pointer_text`, `pointer_escapes`, `pointer_step`, `pointer_node` and
   `pointer_path`.
-* Texts in pieces, wherever they are cut: `Reader.read_ok`: the pieces give a document exactly if `Doc.parse` gives one for the
+* Texts in pieces, wherever they are cut: `Reader.read_ok`: the pieces give a document exactly if `Doc.parseBytes` gives one for the
   whole text, and the same. `Reader.read_eq`: the errors are the same too, if the text is not longer than `maxBytes` and
-  `USize.size`. (For a longer text `Doc.parse` reports only its length; a reader may have found another error before.)
+  `USize.size`. (For a longer text `Doc.parseBytes` reports only its length; a reader may have found another error before.)
 * JSON Lines: `LineReader.read_eq`, `mem_read`: wherever the text is cut, each line (`splitLines`, with `splitLines_spec` and
-  `splitLines_unique`) gives what `Doc.parse` gives for it alone, in order; only lines of white space are left out (`skipped_iff`).
+  `splitLines_unique`) gives what `Doc.parseBytes` gives for it alone, in order; only lines of white space are left out (`skipped_iff`).
   Every position, those of decoding errors included, has the number of the line as its line (`read_line`).
   `foldPiece_eq`: the function that `Doc.foldLines` applies to each piece gives on what `LineReader.feed` gives.
 * The order of members in the tree of a text (`Json.parse_ordered`, `Says.toJson_ordered`): in every object that in which the names

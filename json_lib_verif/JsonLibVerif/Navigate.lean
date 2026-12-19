@@ -466,8 +466,8 @@ theorem _root_.JsonLib.Doc.find?_toJson {d : Doc} {j : Json} (hj : d.root.toJson
   let ⟨_, h⟩ := d.exists_root_says
   h.find?_toJson hj path
 
-/-- The tree that `Json.parseBytes` reads is that of the root of the document that `Doc.parse` reads. -/
-theorem _root_.JsonLib.Doc.parse_toJson {b : ByteArray} {o : ReadOptions} {d : Doc} {j : Json} (hd : Doc.parse b o = .ok d)
+/-- The tree that `Json.parseBytes` reads is that of the root of the document that `Doc.parseBytes` reads. -/
+theorem _root_.JsonLib.Doc.parse_toJson {b : ByteArray} {o : ReadOptions} {d : Doc} {j : Json} (hd : Doc.parseBytes b o = .ok d)
     (hj : Json.parseBytes b o = .ok j) : d.root.toJson = .ok j := by
   unfold Json.parseBytes at hj
   rw [hd] at hj

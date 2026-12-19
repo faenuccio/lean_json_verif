@@ -1,7 +1,7 @@
 /-
 # Documents
 
-`Doc.parse` checks a text and writes its index; the values are computed from text and index when they are
+`Doc.parseBytes` checks a text and writes its index; the values are computed from text and index when they are
 asked for. Entries of the index are described in `JsonLib.Internal.Packed`; that they describe what
 the text says is `index_entry` in `JsonLibVerif`.
 -/
@@ -283,12 +283,12 @@ where
 
 /-- Check a JSON text and index it. By default every JSON text is accepted. A text that is not JSON is always reported
 as such, unless it is longer than `maxBytes`. -/
-def parse (input : ByteArray) (o : ReadOptions := {}) : Except ParseError Doc :=
+def parseBytes (input : ByteArray) (o : ReadOptions := {}) : Except ParseError Doc :=
   if o.skipBom && input.extract 0 3 == bom then parseFrom (input.extract 3 input.size) o 3
   else parseFrom input o 0
 
-/-- `parse` for a `String`. -/
-def parseString (input : String) (o : ReadOptions := {}) : Except ParseError Doc := parse input.toUTF8 o
+/-- Check a JSON text given as a `String`: `parseBytes` of its UTF-8 bytes. -/
+def parse (input : String) (o : ReadOptions := {}) : Except ParseError Doc := parseBytes input.toUTF8 o
 
 /-- The whole value. -/
 @[inline] def root (d : Doc) : d.Node := Internal.node d 0
@@ -518,7 +518,7 @@ is given the nodes of the name and of the value. -/
   else n.wrongType "object"
 
 /-- Whether this node, a string or a name, is `s`. -/
-@[inline] def is (n : d.Node) (s : @& String) : Bool :=
+@[inline] def isString (n : d.Node) (s : @& String) : Bool :=
   stringIs d.bytes d.replaces (n.start + 1).toUSize n.second s
 
 /-- All members, the nodes of name and value, also those with repeated names. -/
@@ -536,7 +536,7 @@ names demands. An entry 0 stands for "none": it is the root, which is no member.
 
 /-- The member with this name; `none` if there is none. -/
 def get? (n : d.Node) (name : String) : Except d.Error (Option d.Node) := do
-  let p ← n.foldMembers (fun old k v => if k.is name then choose old k v else .ok old) 0
+  let p ← n.foldMembers (fun old k v => if k.isString name then choose old k v else .ok old) 0
   return if p = 0 then none else some (Internal.node d p)
 
 /-- The number of elements of an array, or of members of an object as they are written, those with repeated names included;
@@ -555,7 +555,7 @@ def slotFrom (d : Doc) (name : @& String) (p left old : Nat) : Nat :=
     let size := sizeAt d.packed (p + 1)
     if _ : p < d.packed.size then
       let k := Internal.node d p
-      if k.is name then
+      if k.isString name then
         match k.choose old (Internal.node d (p + 1)) with
         | .ok v =>
           -- With `keepFirst` the members after the first with this name change nothing.
@@ -585,7 +585,7 @@ private theorem foldMembersFrom_const {β ε : Type} {t : Array Nat} {f : β →
     · rfl
 
 theorem slotFrom_eq {name : String} : ∀ {p left old : Nat}, slotFrom d name p left old =
-    match foldMembersFrom d.packed (fun old p => if (Internal.node d p).is name then
+    match foldMembersFrom d.packed (fun old p => if (Internal.node d p).isString name then
       choose old (Internal.node d p) (Internal.node d (p + 1)) else .ok old) p left old with | .ok v => v | .error _ => 1 := by
   intro p left old
   induction hn : d.packed.size - p using Nat.strongRecOn generalizing p left old with

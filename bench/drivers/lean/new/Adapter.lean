@@ -4,7 +4,7 @@ import Measured
 /-! # The new library, in two modes
 
 * `tree`: `Json.parseBytes`, and writing of trees;
-* `document`: `Doc.parse`, whose values are decoded when they are asked for, and typed reading and writing, which use
+* `document`: `Doc.parseBytes`, whose values are decoded when they are asked for, and typed reading and writing, which use
   no tree.
 -/
 
@@ -192,7 +192,7 @@ partial def use (n : d.Node) (u : Use) : Except d.Error Use := do
   | .array => n.foldElems (fun u element => use element u) u.value
   | .object => n.foldMembers (fun u name value => do use value (u.name (← name.str?))) u.value
 
-def read (bytes : ByteArray) : Except String Doc := (Doc.parse bytes).mapError toString
+def read (bytes : ByteArray) : Except String Doc := (Doc.parseBytes bytes).mapError toString
 
 def lookup (bytes : ByteArray) (path : List String) : Except String String := do
   let d ← read bytes
@@ -237,7 +237,7 @@ def library : Library Doc where
   read
   readWith := some fun options => do
     let o ← readOptions options
-    return fun bytes => (Doc.parse bytes o).mapError toString
+    return fun bytes => (Doc.parseBytes bytes o).mapError toString
   lookup
   digest document s := (digest document.root s).toOption.getD {}
   use document u := (use document.root u).toOption.getD {}

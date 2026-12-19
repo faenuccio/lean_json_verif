@@ -488,9 +488,9 @@ theorem get?_error {n : d.Node} {k : String} {e : d.Error} (h : n.get? k = .erro
     n.code ≠ kObject ∨ d.options.repeatedNames = .keepAll := by
   by_cases hk : n.code = kObject
   · right
-    have h' : ∃ e', n.foldMembers (fun old k' v => if k'.is k then choose old k' v else .ok old) 0 = .error e' := by
+    have h' : ∃ e', n.foldMembers (fun old k' v => if k'.isString k then choose old k' v else .ok old) 0 = .error e' := by
       unfold get? at h
-      cases hf : n.foldMembers (fun old k' v => if k'.is k then choose old k' v else .ok old) 0 with
+      cases hf : n.foldMembers (fun old k' v => if k'.isString k then choose old k' v else .ok old) 0 with
       | error e' => exact ⟨e', rfl⟩
       | ok p => rw [hf] at h; cases h
     obtain ⟨e', h'⟩ := h'

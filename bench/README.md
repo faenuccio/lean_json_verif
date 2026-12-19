@@ -522,7 +522,7 @@ ending in CR LF, on two kinds of short string, and a reservation from a guess th
 looks for such cases. It is experimental: its distributions and its report may change, and it is neither part of the checks nor of the charts.
 
 It builds our library at two revisions of this repository (commits, branches or tags; by default with the adapter `new`), makes 150 random
-documents, and times both builds on each, in turn, on one idle fast core: `Doc.parse`, reading a tree, writing it, and, for typed documents,
+documents, and times both builds on each, in turn, on one idle fast core: `Doc.parseBytes`, reading a tree, writing it, and, for typed documents,
 typed reading. Each document draws its own shape, so that a run does not repeat one:
 
 * its size, from 200 bytes to 0.6 MB, and its whitespace: none, spaces, indented lines, tabs, CR LF, or any whitespace wherever JSON allows it.
@@ -553,7 +553,7 @@ the peak of the first call, which is coarse for small documents (1 MB is added t
 
 ## Floors
 
-`floors/` holds, for each main operation of our library (reading a tree, `Doc.parse`, typed reading, writing), a program that does only the work
+`floors/` holds, for each main operation of our library (reading a tree, `Doc.parseBytes`, typed reading, writing), a program that does only the work
 that cannot be avoided, with everything else prepared before the clock starts; `Floors.lean` says what each one does and why. The time of the library
 divided by that of its floor is the room that is left. `floors/run.sh [DATA] [SAMPLES]` builds the programs against `../json_lib` (the working
 tree) and measures on one fast core; DATA is by default `cache/data`. The results and what they mean are in

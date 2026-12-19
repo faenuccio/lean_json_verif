@@ -1,9 +1,9 @@
 /-
 # Texts that arrive in pieces
 
-`Reader.read_ok`: reading the pieces of a text gives a document exactly if `Doc.parse` does for the whole text, and the same.
+`Reader.read_ok`: reading the pieces of a text gives a document exactly if `Doc.parseBytes` does for the whole text, and the same.
 `Reader.read_eq`: the errors are the same too, wherever the text is cut. The only exception is a text longer than the limit:
-`Doc.parse` sees its length first and reports this alone, a reader may have found an error of syntax before.
+`Doc.parseBytes` sees its length first and reports this alone, a reader may have found an error of syntax before.
 -/
 module
 
@@ -304,7 +304,7 @@ theorem extract_append {a b : ByteArray} (h : 3 ≤ a.size) : (a ++ b).extract 0
 theorem waiting_spec {o : ReadOptions} (ho : o.skipBom = true) : ∀ {ps : List ByteArray} {held : ByteArray},
     (Fits o (Doc.body (held ++ join ps) o) →
       (match ps.foldlM feed (.waiting o held) with | .ok r => r.finish | .error e => .error e) =
-        Doc.parse (held ++ join ps) o) ∧
+        Doc.parseBytes (held ++ join ps) o) ∧
     ∀ d, (match ps.foldlM feed (.waiting o held) with | .ok r => r.finish | .error e => .error e) = .ok d →
       Fits o (Doc.body (held ++ join ps) o)
   | [], held => by
@@ -339,7 +339,7 @@ theorem waiting_spec {o : ReadOptions} (ho : o.skipBom = true) : ∀ {ps : List 
         exact this
 
 theorem read_spec (ps : List ByteArray) (o : ReadOptions) :
-    (Fits o (Doc.body (join ps) o) → read ps o = Doc.parse (join ps) o) ∧
+    (Fits o (Doc.body (join ps) o) → read ps o = Doc.parseBytes (join ps) o) ∧
       ∀ d, read ps o = .ok d → Fits o (Doc.body (join ps) o) := by
   unfold read start
   cases ho : o.skipBom with
@@ -358,7 +358,7 @@ theorem read_spec (ps : List ByteArray) (o : ReadOptions) :
 /-- **Wherever the text is cut**, the pieces give the same document, or the same error, as the whole text, if this is not
 longer than `maxBytes` (and than a machine can address). -/
 theorem read_eq {ps : List ByteArray} {o : ReadOptions} (hs : (Doc.body (join ps) o).size < USize.size)
-    (hm : ∀ m, o.limits.maxBytes = some m → (Doc.body (join ps) o).size ≤ m) : read ps o = Doc.parse (join ps) o := by
+    (hm : ∀ m, o.limits.maxBytes = some m → (Doc.body (join ps) o).size ≤ m) : read ps o = Doc.parseBytes (join ps) o := by
   refine (read_spec ps o).1 ⟨hs, ?_⟩
   unfold Reading.tooLong?
   split
@@ -367,7 +367,7 @@ theorem read_eq {ps : List ByteArray} {o : ReadOptions} (hs : (Doc.body (join ps
 
 /-- **The pieces give a document exactly if the whole text does**, and the same. This holds for a text of any length. -/
 theorem read_ok {ps : List ByteArray} {o : ReadOptions} {d : Doc} :
-    read ps o = .ok d ↔ Doc.parse (join ps) o = .ok d := by
+    read ps o = .ok d ↔ Doc.parseBytes (join ps) o = .ok d := by
   obtain ⟨h1, h2⟩ := read_spec ps o
   constructor
   · intro h; rw [← h1 (h2 d h)]; exact h

@@ -402,16 +402,16 @@ theorem foldMembers_all {ms : Array (d.Node × d.Node)} (h : n.allMembers? = .ok
 
 /-- `get?` gives the value of a member with this name. -/
 theorem get?_member {ms : Array (d.Node × d.Node)} (h : n.allMembers? = .ok ms) {k : String}
-    (hk : n.get? k = .ok (some m)) : ∃ v ∈ ms, v.2 = m ∧ v.1.is k = true := by
+    (hk : n.get? k = .ok (some m)) : ∃ v ∈ ms, v.2 = m ∧ v.1.isString k = true := by
   have key : ∀ {l : List (d.Node × d.Node)} {old p : Nat}, l.foldlM (pick k) old = .ok p →
-      p = old ∨ ∃ v ∈ l, v.2.slot = p ∧ v.1.is k = true := by
+      p = old ∨ ∃ v ∈ l, v.2.slot = p ∧ v.1.isString k = true := by
     intro l
     induction l with
     | nil => intro old p h; cases h; exact .inl rfl
     | cons v l ih =>
       intro old p h
       rw [List.foldlM_cons] at h
-      have step : ∀ {p'}, pick k old v = .ok p' → p' = old ∨ p' = v.2.slot ∧ v.1.is k = true := by
+      have step : ∀ {p'}, pick k old v = .ok p' → p' = old ∨ p' = v.2.slot ∧ v.1.isString k = true := by
         intro p' h
         unfold pick at h
         split at h
@@ -554,7 +554,7 @@ theorem Leads.of_find? {path : Array PathSegment} {m : d.Node} (h : d.root.find?
             exact ⟨_, (h2 j hj (by omega)).1⟩
           obtain ⟨us, hus⟩ := hs
           have := hl.member hms hv hus
-          rwa [Node.shown_of_string (hus.is.1 hvk)] at this
+          rwa [Node.shown_of_string (hus.isString.1 hvk)] at this
 
 /-- A node that the accessors give, starting from the root: the elements of arrays, and of the members of an object those
 that the option for repeated names keeps. -/

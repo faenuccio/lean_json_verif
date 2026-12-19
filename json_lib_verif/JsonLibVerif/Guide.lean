@@ -70,7 +70,7 @@ def thirdPort (d : Doc) : Except String Nat := do
 
 /-- `f` for the document in a text. -/
 def onDoc {α : Type} (s : String) (f : Doc → Except String α) (o : ReadOptions := {}) : Except String α := do
-  f (← (Doc.parseString s o).mapError toString)
+  f (← (Doc.parse s o).mapError toString)
 
 #guard onDoc "{\"servers\": [1, 2, {\"port\": 80}]}" thirdPort matches .ok 80
 #guard message (onDoc "{\"servers\": [1, 2, {\"port\": true}]}" thirdPort) =

@@ -249,7 +249,7 @@ def treeOptions (o : ReadOptions) : ReadOptions where
 
 /-- Read a tree. -/
 def parseBytes (input : ByteArray) (o : ReadOptions := {}) : Except ParseError Json :=
-  match Doc.parse input o with
+  match Doc.parseBytes input o with
   | .error e => .error e
   | .ok d =>
     match d.root.toJson with

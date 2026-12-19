@@ -2,7 +2,7 @@
 # JSON Lines
 
 A text with one JSON text in each line. It is read in pieces, cut anywhere, and only the line that is not complete yet is
-kept. That the result does not depend on where the text is cut, and is that of `Doc.parse` for each line, with the number of the
+kept. That the result does not depend on where the text is cut, and is that of `Doc.parseBytes` for each line, with the number of the
 line in its positions, is `LineReader.read_eq` in `JsonLibVerif`.
 
 A line ends at the byte 0x0A, which occurs neither inside another character nor, in JSON, inside a string. (Between
@@ -93,7 +93,7 @@ def skipped (o : ReadOptions) (line : ByteArray) : Bool :=
   let i := if o.skipBom && line.extract 0 3 == bom then 3 else 0
   (Reading.tooLong? o (line.size - i)).isNone && blankFrom line i
 
-/-- What `Doc.parse` gives for the line `number`, with this number in the positions. -/
+/-- What `Doc.parseBytes` gives for the line `number`, with this number in the positions. -/
 def place (number : Nat) : Except ParseError Doc → Except ParseError Doc
   | .ok d => .ok { d with above := number - 1 }
   | .error e => .error { e with pos.line := number - 1 + e.pos.line }
@@ -101,7 +101,7 @@ def place (number : Nat) : Except ParseError Doc → Except ParseError Doc
 /-- What a line gives. -/
 def result? (o : ReadOptions) (number : Nat) (line : ByteArray) : Option (Nat × Except ParseError Doc) :=
   let o := options o number
-  if skipped o line then none else some (number, place number (Doc.parse line o))
+  if skipped o line then none else some (number, place number (Doc.parseBytes line o))
 
 def put (out : Array (Nat × Except ParseError Doc)) : Option (Nat × Except ParseError Doc) → Array (Nat × Except ParseError Doc)
   | some r => out.push r

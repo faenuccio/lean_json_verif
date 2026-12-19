@@ -84,9 +84,9 @@ theorem firstRoom_le (n : d.Node) : n.firstRoom ≤ 16 := by unfold firstRoom; d
 /-- JSON has no numbers for the infinities and NaN ("not a number"); strings stand for them. -/
 def floatNamed? (n : d.Node) : Option Float :=
   if n.code = Internal.kString then
-    if n.is "Infinity" then some Float.inf
-    else if n.is "-Infinity" then some (-Float.inf)
-    else if n.is "NaN" then some Float.nan
+    if n.isString "Infinity" then some Float.inf
+    else if n.isString "-Infinity" then some (-Float.inf)
+    else if n.isString "NaN" then some Float.nan
     else none
   else none
 
@@ -255,7 +255,7 @@ def Doc.Node.decodeAt? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (path : 
 integer of about 400 MB; larger exponents exhaust the memory. The theorems do not cover this. -/
 def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions := {}) :
     Except ReadError α :=
-  match Doc.parse input o with
+  match Doc.parseBytes input o with
   | .error e => .error (.parse e)
   | .ok d =>
     match FromJson.read d.root with

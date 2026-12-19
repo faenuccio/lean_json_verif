@@ -1,7 +1,7 @@
 /-
 # JSON Lines
 
-`LineReader.read_eq`: wherever a text is cut into pieces, `LineReader` gives for each of its lines what `Doc.parse` gives for
+`LineReader.read_eq`: wherever a text is cut into pieces, `LineReader` gives for each of its lines what `Doc.parseBytes` gives for
 this line alone, and leaves out the lines that are only whitespace.
 `read_line`: the positions, those of decoding included, have the number of the line in the text as their line.
 -/
@@ -165,7 +165,7 @@ theorem options_limits {o : ReadOptions} {k : Nat} : (options o k).limits = o.li
 
 /-- The bytes that are kept decide what the line gives. -/
 theorem parse_cut {o : ReadOptions} {n : Nat} (hn : o.limits.maxBytes = some n) {a b : ByteArray} (h : n + 4 ≤ a.size) :
-    Doc.parse (a ++ b) o = Doc.parse a o ∧ skipped o (a ++ b) = false ∧ skipped o a = false := by
+    Doc.parseBytes (a ++ b) o = Doc.parseBytes a o ∧ skipped o (a ++ b) = false ∧ skipped o a = false := by
   obtain ⟨e1, e2⟩ := Reader.extract_append (a := a) (b := b) (by omega)
   have over : ∀ {m}, n < m → Reading.tooLong? o m = some n := fun h => by
     unfold Reading.tooLong?; rw [hn]; exact ite_eq_left h
@@ -176,7 +176,7 @@ theorem parse_cut {o : ReadOptions} {n : Nat} (hn : o.limits.maxBytes = some n) 
     simp only
     rw [ite_eq_left h, ite_eq_left (by rw [ByteArray.size_append]; omega), position_append (Nat.le_of_lt h)]
   refine ⟨?_, ?_, ?_⟩
-  · unfold Doc.parse
+  · unfold Doc.parseBytes
     rw [e1, e2, key (by rw [ByteArray.size_extract]; omega), key (by omega)]
   · unfold skipped
     simp only
@@ -211,7 +211,7 @@ theorem result?_kept {o : ReadOptions} {k : Nat} {l : List UInt8} : result? o k 
 
 theorem mem_results {o : ReadOptions} {ls : List (List UInt8)} {k m : Nat} {r : Except ParseError Doc} :
     (m, r) ∈ results o k ls ↔ ∃ i l, m = k + i ∧ ls[i]? = some l ∧ skipped (options o m) ⟨l.toArray⟩ = false ∧
-      place m (Doc.parse ⟨l.toArray⟩ (options o m)) = r := by
+      place m (Doc.parseBytes ⟨l.toArray⟩ (options o m)) = r := by
   induction ls generalizing k with
   | nil => simp [results]
   | cons l ls ih =>
@@ -300,7 +300,7 @@ theorem readFrom_spec {o : ReadOptions} : ∀ {ps : List ByteArray} {k : Nat} {l
     rw [readFrom_spec h', Array.toList_append, List.append_assoc, ← hr, join, ByteArray.data_append, Array.toList_append]
     simp
 
-/-- **Wherever the text is cut**, each line gives what `Doc.parse` gives for it alone, and the results are in the order of the
+/-- **Wherever the text is cut**, each line gives what `Doc.parseBytes` gives for it alone, and the results are in the order of the
 lines. -/
 theorem read_eq (ps : List ByteArray) (o : ReadOptions) :
     (read ps o).toList = Line.results o 1 (splitLines (join ps).data.toList) := by
@@ -309,11 +309,11 @@ theorem read_eq (ps : List ByteArray) (o : ReadOptions) :
   simp
 
 /-- The same for one result: `r` is given for the line `k`, counted from 1, exactly if this line is not left out and `r` is
-what `Doc.parse` gives for it, with `k` as the line of its positions (`read_line`). -/
+what `Doc.parseBytes` gives for it, with `k` as the line of its positions (`read_line`). -/
 theorem mem_read {ps : List ByteArray} {o : ReadOptions} {k : Nat} {r : Except ParseError Doc} :
     (k, r) ∈ read ps o ↔ ∃ i l, k = i + 1 ∧ (splitLines (join ps).data.toList)[i]? = some l ∧
       Line.skipped (Line.options o k) ⟨l.toArray⟩ = false ∧
-      Line.place k (Doc.parse ⟨l.toArray⟩ (Line.options o k)) = r := by
+      Line.place k (Doc.parseBytes ⟨l.toArray⟩ (Line.options o k)) = r := by
   rw [← Array.mem_toList_iff, read_eq, Line.mem_results]
   simp only [Nat.add_comm 1]
 
@@ -323,7 +323,7 @@ theorem position_line {a : ByteArray} (h : 0x0A ∉ a.data.toList) (offset i : N
   simp only [List.count_eq_zero.2 fun h' => h (List.mem_of_mem_take h')]
 
 theorem parse_line {a : ByteArray} {o : ReadOptions} (h : 0x0A ∉ a.data.toList) :
-    (∀ e, Doc.parse a o = .error e → e.pos.line = 1) ∧ ∀ d, Doc.parse a o = .ok d → 0x0A ∉ d.bytes.data.toList := by
+    (∀ e, Doc.parseBytes a o = .error e → e.pos.line = 1) ∧ ∀ d, Doc.parseBytes a o = .ok d → 0x0A ∉ d.bytes.data.toList := by
   have key : ∀ {a : ByteArray} {offset}, 0x0A ∉ a.data.toList → (∀ e, Doc.parseFrom a o offset = .error e → e.pos.line = 1) ∧
       ∀ d, Doc.parseFrom a o offset = .ok d → 0x0A ∉ d.bytes.data.toList := by
     intro a offset h
@@ -345,7 +345,7 @@ theorem parse_line {a : ByteArray} {o : ReadOptions} (h : 0x0A ∉ a.data.toList
       · exact ⟨fun e h' => by cases h'; exact position_line h _ _, fun d h' => by cases h'⟩
       · exact go
     · exact go
-  unfold Doc.parse
+  unfold Doc.parseBytes
   split
   · refine key fun h' => h ?_
     rw [extract_toList] at h'
@@ -360,7 +360,7 @@ theorem read_line {ps : List ByteArray} {o : ReadOptions} {k : Nat} {r : Except 
   have hl : 0x0A ∉ (⟨l.toArray⟩ : ByteArray).data.toList := by
     simpa using (splitLines_spec _).1 l (List.mem_of_getElem? hl)
   obtain ⟨h1, h2⟩ := parse_line (o := Line.options o (i + 1)) hl
-  cases hp : Doc.parse ⟨l.toArray⟩ (Line.options o (i + 1)) with
+  cases hp : Doc.parseBytes ⟨l.toArray⟩ (Line.options o (i + 1)) with
   | error e =>
     refine ⟨fun e' h' => ?_, fun d h' => by cases h'⟩
     cases h'
@@ -407,11 +407,11 @@ theorem LineReader.foldPiece_eq {m : Type → Type} [Monad m] [LawfulMonad m] {�
 
 /-- Reading typed data is parsing, and then decoding. -/
 theorem fromBytes?_decode {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions} :
-    fromBytes? α a o = match Doc.parse a o with
+    fromBytes? α a o = match Doc.parseBytes a o with
       | .error e => .error (.parse e)
       | .ok d => match Doc.decode? d α with | .ok x => .ok x | .error e => .error (.decode e) := by
   unfold fromBytes? Doc.decode? Doc.Node.decode?
-  cases Doc.parse a o with
+  cases Doc.parseBytes a o with
   | error e => rfl
   | ok d => simp only; cases FromJson.read (α := α) d.root <;> rfl
 

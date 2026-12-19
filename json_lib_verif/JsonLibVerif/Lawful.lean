@@ -439,7 +439,7 @@ theorem toJsonString_eq {α : Type} [ToJson α] (a : α) (o : WriteOptions := {}
 condition is that the text fits into the memory that a machine can address. -/
 theorem Json.parse_written (j : Json) {o : WriteOptions} (hs : (j.write o).utf8ByteSize < USize.size) {r : ReadOptions}
     (hr : r.limits = {}) :
-    ∃ d, Doc.parse (j.write o).toUTF8 r = .ok d ∧ d.options = r ∧ d.root.Says j.value.content := by
+    ∃ d, Doc.parseBytes (j.write o).toUTF8 r = .ok d ∧ d.options = r ∧ d.root.Says j.value.content := by
   have hT : (Doc.declaration r).Says (j.write o).toUTF8 (j.write o).toList j.value.content :=
     ⟨.inl (Doc.utf8Array_eq.2 (utf8String_toList _)), Json.write_jsonText _ _⟩
   have hl : (utf8String (j.write o).toList).length = (j.write o).utf8ByteSize := by rw [utf8String_toList]; simp

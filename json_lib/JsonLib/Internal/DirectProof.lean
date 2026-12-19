@@ -1099,8 +1099,8 @@ theorem parseBytes_of_directOf {a : ByteArray} {o : ReadOptions} {j : Json} (hf 
   have hidx : indexText a = .complete T := by rw [indexText, hgo]; simp
   have hobj : objection? a o T = none := by
     simp [objection?, overLimit?, hl, earlier, hls, hrn]
-  have hparse : Doc.parse a o = .ok ⟨a, T, o, 0, 0, hs, by rw [Internal.index, hidx]⟩ := by
-    rw [Doc.parse, hbom]
+  have hparse : Doc.parseBytes a o = .ok ⟨a, T, o, 0, 0, hs, by rw [Internal.index, hidx]⟩ := by
+    rw [Doc.parseBytes, hbom]
     simp only [Bool.false_eq_true, ite_false]
     unfold Doc.parseFrom
     rw [hl]

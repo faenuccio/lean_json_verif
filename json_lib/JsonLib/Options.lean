@@ -43,7 +43,7 @@ structure Limits where
   maxStringLength : Option Nat := none
   deriving DecidableEq, Repr
 
-/-- How a text is read. Every field has a default; with the defaults every JSON text is accepted by `Doc.parse`. -/
+/-- How a text is read. Every field has a default; with the defaults every JSON text is accepted by `Doc.parseBytes`. -/
 structure ReadOptions where
   /-- which of several members with the same name counts -/
   repeatedNames : RepeatedNames := .keepLast

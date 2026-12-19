@@ -191,10 +191,10 @@ theorem notes_ok : ∀ {ns : List (d.Node × d.Node)} {at_ at' : Std.TreeMap Str
             | some t => rw [h] at hs; cases hs; rfl
           by_cases en : s = name
           · subst en
-            rw [ite_eq_left (hus.is.2 hs), hp]
+            rw [ite_eq_left (hus.isString.2 hs), hp]
             show ns.foldlM (pick s) p = _
             simpa using e
-          · rw [ite_eq_right (fun h => en (by simpa [hs] using hus.is.1 h))]
+          · rw [ite_eq_right (fun h => en (by simpa [hs] using hus.isString.1 h))]
             rw [ite_eq_right (by simpa using en)] at e
             exact e
 
@@ -214,7 +214,7 @@ theorem notes_error : ∀ {ns : List (d.Node × d.Node)} {at_ : Std.TreeMap Stri
         | none => rw [h] at hs; cases hs
         | some t => rw [h] at hs; cases hs; rfl
       cases hp : m.1.choose (at_.getD s 0) m.2 with
-      | error e' => simp only [noteMember, hs, hp] at h; cases h; exact .inr ⟨s, by rw [List.foldlM_cons, pick, ite_eq_left (hus.is.2 ht), hp]; rfl⟩
+      | error e' => simp only [noteMember, hs, hp] at h; cases h; exact .inr ⟨s, by rw [List.foldlM_cons, pick, ite_eq_left (hus.isString.2 ht), hp]; rfl⟩
       | ok p =>
         simp only [noteMember, hs, hp] at h
         have h : ns.foldlM (fun x m => noteMember x m.1 m.2) (at_.insert s p) = .error e := h
@@ -225,10 +225,10 @@ theorem notes_error : ∀ {ns : List (d.Node × d.Node)} {at_ : Std.TreeMap Stri
           rw [List.foldlM_cons, pick]
           by_cases en : s = name
           · subst en
-            rw [ite_eq_left (hus.is.2 ht), hp]
+            rw [ite_eq_left (hus.isString.2 ht), hp]
             show ns.foldlM (pick s) p = _
             simpa using h
-          · rw [ite_eq_right (fun h => en (by simpa [ht] using hus.is.1 h))]
+          · rw [ite_eq_right (fun h => en (by simpa [ht] using hus.isString.1 h))]
             rw [ite_eq_right (by simpa using en)] at h
             exact h
 

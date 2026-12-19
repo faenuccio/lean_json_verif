@@ -79,16 +79,16 @@ def tree (s : String) (o : ReadOptions := {}) : String :=
 #guard tree "{\"a\":1,\"a\":3}" { repeatedNames := .keepAll } = "line 1, column 8: repeated name \"a\""
 #guard tree "[1,\"x\\ud800\"]" = "line 1, column 6: lone surrogate (code unit 55296)"
 #guard tree "\"x\\ud800\\ud83d\\ude00\"" { loneSurrogates := .replace } = "\"x\uFFFD😀\""
-#guard (Doc.parseString "{\"\\ud800\":1,\"\\udc00\":2}" { repeatedNames := .reject }).isOk
-#guard !(Doc.parseString "{\"\\ud800\":1,\"\\uD800\":2}" { repeatedNames := .reject }).isOk
-#guard !(Doc.parseString "{\"\\ud800\":1,\"\\udc00\":2}"
+#guard (Doc.parse "{\"\\ud800\":1,\"\\udc00\":2}" { repeatedNames := .reject }).isOk
+#guard !(Doc.parse "{\"\\ud800\":1,\"\\uD800\":2}" { repeatedNames := .reject }).isOk
+#guard !(Doc.parse "{\"\\ud800\":1,\"\\udc00\":2}"
   { repeatedNames := .reject, loneSurrogates := .replace }).isOk
 
 /-! ## Members, and `for` -/
 
 /-- The names and the texts of the values, as `members?` gives them. -/
 def members (s : String) (o : ReadOptions := {}) : String :=
-  match Doc.parseString s o with
+  match Doc.parse s o with
   | .ok d => match d.root.members? with
     | .ok ms => " ".intercalate (ms.toList.map fun (k, v) => k ++ "=" ++ String.fromUTF8! v.source)
     | .error e => toString e
@@ -103,7 +103,7 @@ def members (s : String) (o : ReadOptions := {}) : String :=
 
 /-- The numbers before the first 0. -/
 def untilZero (s : String) : Option (List Int) := do
-  let d ← (Doc.parseString s).toOption
+  let d ← (Doc.parse s).toOption
   let before : d.Decode (List Int) := do
     let mut xs := []
     for n in d.root do
@@ -246,7 +246,7 @@ def zeros (s : String) (o : ReadOptions) : String × String × String × String 
   let text {ε α : Type} [ToString ε] [ToString α] : Except ε α → String
     | .ok x => toString x
     | .error e => toString e
-  match Doc.parseString s o with
+  match Doc.parse s o with
   | .ok d => (text (d.root.int?.mapError Doc.Error.locate), text (d.root.nat?.mapError Doc.Error.locate),
       text (d.decode? Nat), text (fromString? Nat s o), text ((Json.parse s o).map (·.write)))
   | .error e => (toString e, "", "", "", "")
@@ -295,7 +295,7 @@ def uint64 (s : String) : String :=
 #guard (fromString? USize s!"\"{USize.size}\"") matches .error (.decode { kind := .outOfRange "USize", .. })
 #guard (fromJson? UInt64 (json% "123")).toOption = some 123 && (fromJson? UInt64 (json% 123)).toOption = some 123
 #guard !(fromString? Nat "\"1\"").isOk && !(fromString? UInt32 "\"1\"").isOk && !(fromString? Int64 "\"1\"").isOk
-#guard (do (← Doc.parseString "\"1\"" |>.toOption).root.num?.toOption).isNone
+#guard (do (← Doc.parse "\"1\"" |>.toOption).root.num?.toOption).isNone
 
 -- what the comment on `JsonOk Int` says
 #guard toJsonString (1000 : Nat) = "1000" && (fromString? Nat "1000" { maxZeros := some 2 }).toOption = none &&
@@ -323,7 +323,7 @@ inductive Loop where
 /-! ## Nodes -/
 
 def at? (s : String) (path : Array PathSegment) : Option String := do
-  let d ← (Doc.parseString s).toOption
+  let d ← (Doc.parse s).toOption
   let n ← (← (d.root.find? path).toOption)
   return s!"{String.fromUTF8! n.source} {n.position.line}:{n.position.column}"
 
@@ -602,7 +602,7 @@ def canonical (s : String) : String :=
 /-- error: Invalid `⟨...⟩` notation: Constructor for `JsonLib.Doc.Node` is marked as private -/
 #guard_msgs in example (d : Doc) : d.Node := ⟨3⟩
 
-#guard (Doc.parseString "[\"a\", 12]").toOption.map (fun d => (List.range 8).map fun p => (d.node? p).map (·.kind)) =
+#guard (Doc.parse "[\"a\", 12]").toOption.map (fun d => (List.range 8).map fun p => (d.node? p).map (·.kind)) =
   some [some .array, none, some .string, none, some .number, none, none, none]
 
 /-! ## The examples of RFC 6901
@@ -633,7 +633,7 @@ private def pointTo (s : String) : Option Json := (Pointer.parse? s).bind rfcDoc
 #guard (Pointer.parse? "/m~0n/a~1b").map toString == some "/m~0n/a~1b"
 
 private def rfcText : String := rfcDoc.write
-#guard match Doc.parseString rfcText with
+#guard match Doc.parse rfcText with
   | .ok d => match Pointer.parse? "/foo/1" with
     | some p => match d.root.atPointer? p with
       | .ok (some n) => n.str?.toOption == some "baz"
@@ -643,7 +643,7 @@ private def rfcText : String := rfcDoc.write
 
 /-- What `/a` finds in `{"a": 1, "a": 2}` under the option for repeated names. -/
 private def repeatedAt (r : RepeatedNames) : String :=
-  match Doc.parseString "{\"a\": 1, \"a\": 2}" { repeatedNames := r } with
+  match Doc.parse "{\"a\": 1, \"a\": 2}" { repeatedNames := r } with
   | .ok d => match d.root.atPointer? ⟨#["a"]⟩ with
     | .ok (some n) => match n.nat? with | .ok k => toString k | .error _ => "not a number"
     | .ok none => "none"

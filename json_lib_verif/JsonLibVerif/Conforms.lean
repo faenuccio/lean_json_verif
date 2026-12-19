@@ -3,7 +3,7 @@
 
 For all options:
 
-* `Doc.parse_conforms`, `Json.parse_conforms`: `Doc.parse` and `Json.parseBytes` are conforming JSON parsers in the
+* `Doc.parse_conforms`, `Json.parse_conforms`: `Doc.parseBytes` and `Json.parseBytes` are conforming JSON parsers in the
   sense of the specification, each with the choices that its options declare.
 * `Doc.parse_enforces`, `Json.parse_enforces`: what is over a limit is refused.
 * `Doc.parse_reason`: the kind of an error is true.
@@ -24,7 +24,7 @@ open JsonSpec Internal
 
 /-! ## Declarations -/
 
-/-- What `Doc.parse` declares with the options `o`. -/
+/-- What `Doc.parseBytes` declares with the options `o`. -/
 @[expose] def Doc.declaration (o : ReadOptions) : ParserDeclaration ByteArray where
   encoding := .utf8Array
   ignoresMark := o.skipBom
@@ -45,10 +45,10 @@ surrogates or repeated names as they are: `onAccess` and `keepAll` refuse them (
 theorem outcome_accepted {D : Type} {r : Except ParseError D} {d : D} (h : outcome r = .accepted d) : r = .ok d := by
   unfold outcome at h; split at h <;> cases h; rfl
 
-/-- What a document returned by `Doc.parse` says: all that stands in the text, with lone surrogates replaced if the
+/-- What a document returned by `Doc.parseBytes` says: all that stands in the text, with lone surrogates replaced if the
 options say so. The replacement is made here, not in the document, which keeps the text as it is. That the accessors
 return what this view says, is shown by `Doc.stringOf_treatment` and `Doc.Node.Says.str?_treat` for strings; names are
-compared by `get?` after the same `Doc.stringOf` (`Doc.Node.SaysString.is`, `Doc.Node.Says.get?`). On all else a
+compared by `get?` after the same `Doc.stringOf` (`Doc.Node.SaysString.isString`, `Doc.Node.Says.get?`). On all else a
 treatment has no influence, except that it may refuse. -/
 noncomputable def Doc.view (d : Doc) : Option Content := d.content?.bind (·.treat? d.options.treatment)
 
@@ -107,8 +107,8 @@ theorem Doc.Node.Says.str?_treat {d : Doc} {n : d.Node} {c c' : Content} (h : n.
 
 namespace Doc
 
-theorem parse_eq (a : ByteArray) (o : ReadOptions) : parse a o = parseFrom (body a o) o (bodyStart a o) := by
-  unfold parse body bodyStart; split <;> rfl
+theorem parse_eq (a : ByteArray) (o : ReadOptions) : parseBytes a o = parseFrom (body a o) o (bodyStart a o) := by
+  unfold parseBytes body bodyStart; split <;> rfl
 
 theorem utf8Array_eq {T : List Char} {a : ByteArray} :
     Encoding.utf8Array.encode T = a ↔ utf8String T = a.data.toList := by
@@ -178,7 +178,7 @@ theorem objection?_eq_none {a : ByteArray} {o : ReadOptions} {t : Array Nat} {T 
         refine absurd ?_ hr
         rcases refused?_kind e with ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> simp [h]
 
-/-! ## The cases of `Doc.parse` -/
+/-! ## The cases of `Doc.parseBytes` -/
 
 /-- The length is within the limits. -/
 @[expose] def SizeOk (a : ByteArray) (o : ReadOptions) : Prop :=
@@ -230,12 +230,12 @@ theorem parseFrom_cases (a : ByteArray) (o : ReadOptions) (offset : Nat) :
     · next h => exact go fun m hm => by rw [hn] at hm; cases hm; omega
   · next hn => exact go fun m hm => by rw [hn] at hm; cases hm
 
-theorem parse_cases (a : ByteArray) (o : ReadOptions) : Cases (body a o) o (bodyStart a o) (parse a o) :=
+theorem parse_cases (a : ByteArray) (o : ReadOptions) : Cases (body a o) o (bodyStart a o) (parseBytes a o) :=
   parse_eq a o ▸ parseFrom_cases ..
 
 /-- For a JSON text: it is accepted exactly if it is within the limits and the treatment does not refuse it. -/
 theorem accepted_iff {o : ReadOptions} {a : ByteArray} {T : List Char} {c : Content}
-    (h : (declaration o).Says a T c) : (∃ d, parse a o = .ok d) ↔ o.limit.Admits T c ∧ (c.treat? o.treatment).isSome := by
+    (h : (declaration o).Says a T c) : (∃ d, parseBytes a o = .ok d) ↔ o.limit.Admits T c ∧ (c.treat? o.treatment).isSome := by
   obtain ⟨hT, hj⟩ := declaration_says.1 h
   have hl : (utf8String T).length = (body a o).size := by rw [hT, Array.length_toList]; rfl
   have key : ∀ {t}, (body a o).size < USize.size → Internal.index (body a o) = some t →
@@ -245,7 +245,7 @@ theorem accepted_iff {o : ReadOptions} {a : ByteArray} {T : List Char} {c : Cont
     have he := index_entry hs hi hT hj
     rw [objection?_eq_none hs hT he, overLimit?_eq_none hs hT hj he]
   have hc := parse_cases a o
-  generalize parse a o = r at hc
+  generalize parseBytes a o = r at hc
   cases hc with
   | size h1 h2 =>
     refine ⟨fun ⟨_, h⟩ => (nomatch h), fun ⟨h, _⟩ => ?_⟩
@@ -264,7 +264,7 @@ theorem accepted_iff {o : ReadOptions} {a : ByteArray} {T : List Char} {c : Cont
     exact ⟨⟨hl ▸ sizeOk_iff.1 h1, h3, h4, h5⟩, h6⟩
 
 /-- A document has been read from a JSON text, and says what this text says. -/
-theorem parse_says {o : ReadOptions} {a : ByteArray} {d : Doc} (h : parse a o = .ok d) :
+theorem parse_says {o : ReadOptions} {a : ByteArray} {d : Doc} (h : parseBytes a o = .ok d) :
     d.options = o ∧ d.bytes = body a o ∧ d.offset = bodyStart a o ∧
       ∀ {T c}, (declaration o).Says a T c → d.root.Says c := by
   have hc := parse_cases a o
@@ -275,7 +275,7 @@ theorem parse_says {o : ReadOptions} {a : ByteArray} {d : Doc} (h : parse a o = 
     obtain ⟨hT, hj⟩ := declaration_says.1 h
     exact ⟨_, hb ▸ hT, hj⟩
 
-theorem parse_isJson {o : ReadOptions} {a : ByteArray} {d : Doc} (h : parse a o = .ok d) :
+theorem parse_isJson {o : ReadOptions} {a : ByteArray} {d : Doc} (h : parseBytes a o = .ok d) :
     (declaration o).IsJson a := by
   obtain ⟨_, hb, _⟩ := parse_says h
   obtain ⟨c, hc⟩ := d.exists_root_says
@@ -292,11 +292,11 @@ theorem objection?_eq_some {a : ByteArray} {o : ReadOptions} {t : Array Nat} {i 
     · cases e
 
 /-- The text is not JSON if the error says so. -/
-theorem parse_truthful {o : ReadOptions} {a : ByteArray} (h : outcome (parse a o) = .notJson) :
+theorem parse_truthful {o : ReadOptions} {a : ByteArray} (h : outcome (parseBytes a o) = .notJson) :
     ¬ (declaration o).IsJson a ∧ SizeOk (body a o) o ∧ ∃ i k, run (body a o) 0 .init = .error (i, k) ∧
-      parse a o = .error ⟨Internal.position (body a o) (bodyStart a o) i, convertKind (body a o) i k⟩ := by
+      parseBytes a o = .error ⟨Internal.position (body a o) (bodyStart a o) i, convertKind (body a o) i k⟩ := by
   have hc := parse_cases a o
-  generalize parse a o = r at hc h
+  generalize parseBytes a o = r at hc h
   cases hc with
   | size => cases h
   | notJson h1 h2 =>
@@ -309,13 +309,13 @@ theorem parse_truthful {o : ReadOptions} {a : ByteArray} (h : outcome (parse a o
     · rcases refused?_kind h4 with ⟨_, rfl, _⟩ | ⟨_, rfl, _⟩ <;> cases h
   | ok => cases h
 
-/-! ## Conformance of `Doc.parse` -/
+/-! ## Conformance of `Doc.parseBytes` -/
 
-/-- **`Doc.parse` is a conforming JSON parser**, whatever the options. With the default options it accepts exactly the
+/-- **`Doc.parseBytes` is a conforming JSON parser**, whatever the options. With the default options it accepts exactly the
 JSON texts that are smaller than `USize.size`, and the document says all that the text says, repeated names and
 lone surrogates included. -/
 theorem parse_conforms (o : ReadOptions) :
-    Parser.Conforms (declaration o) view (fun a => outcome (parse a o)) where
+    Parser.Conforms (declaration o) view (fun a => outcome (parseBytes a o)) where
   accepts {a T c c'} h hl ht := by
     obtain ⟨d, hd⟩ := (accepted_iff h).2 ⟨hl, by rw [show c.treat? o.treatment = some c' from ht]; rfl⟩
     exact ⟨d, by rw [hd]; rfl⟩
@@ -329,7 +329,7 @@ theorem parse_conforms (o : ReadOptions) :
   truthful h := (parse_truthful h).1
 
 /-- What is over a limit is refused. -/
-theorem parse_enforces (o : ReadOptions) : Parser.Enforces (declaration o) (fun a => outcome (parse a o)) := by
+theorem parse_enforces (o : ReadOptions) : Parser.Enforces (declaration o) (fun a => outcome (parseBytes a o)) := by
   rintro a T c d (h | ⟨_, h, _⟩) hd
   · exact ((accepted_iff h).1 ⟨d, outcome_accepted hd⟩).1
   · exact h.elim
@@ -351,9 +351,9 @@ theorem parse_enforces (o : ReadOptions) : Parser.Enforces (declaration o) (fun 
       ∃ ms, Within c (.object ms) ∧ ¬ (ms.map fun m => o.treatment.string m.1).Nodup
 
 /-- **The kind of an error is true.** -/
-theorem parse_reason {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : parse a o = .error e) :
+theorem parse_reason {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : parseBytes a o = .error e) :
     Reason a o e.kind := by
-  by_cases hn : outcome (parse a o) = .notJson
+  by_cases hn : outcome (parseBytes a o) = .notJson
   · have := (parse_truthful hn).1
     rw [h] at hn
     obtain ⟨p, k⟩ := e
@@ -374,8 +374,8 @@ theorem parse_reason {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : par
 /-- **Where it is reported that a text is not JSON.** Let `i` be the reported offset, not counting a byte order mark
 that is skipped. The bytes before `i` can be continued to a JSON text, and with the next byte they cannot; or `i` is
 the end of the text, which is not JSON. -/
-theorem parse_error {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : parse a o = .error e)
-    (hn : outcome (parse a o) = .notJson) : ∃ i, e.pos.offset = bodyStart a o + i ∧
+theorem parse_error {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : parseBytes a o = .error e)
+    (hn : outcome (parseBytes a o) = .notJson) : ∃ i, e.pos.offset = bodyStart a o + i ∧
       i ≤ (body a o).size ∧ (∃ R, IsJsonBytes ((body a o).data.toList.take i ++ R)) ∧
       (i < (body a o).size → ∀ R, ¬ IsJsonBytes ((body a o).data.toList.take (i + 1) ++ R)) ∧
       (i = (body a o).size → ¬ IsJsonBytes (body a o).data.toList) := by
@@ -507,11 +507,11 @@ end
 
 /-! ## The cases of `Json.parseBytes` -/
 
-/-- An error of `Json.parseBytes` is one of `Doc.parse`, or it is a refusal by the options of the tree. -/
+/-- An error of `Json.parseBytes` is one of `Doc.parseBytes`, or it is a refusal by the options of the tree. -/
 theorem parseBytes_cases (a : ByteArray) (o : ReadOptions) :
-    (∃ e, Doc.parse a o = .error e ∧ parseBytes a o = .error e) ∨
-    (∃ d j, Doc.parse a o = .ok d ∧ d.root.toJson = .ok j ∧ parseBytes a o = .ok j) ∨
-    ∃ d c p k, Doc.parse a o = .ok d ∧ d.root.Says c ∧ c.value? o.policy = none ∧
+    (∃ e, Doc.parseBytes a o = .error e ∧ parseBytes a o = .error e) ∨
+    (∃ d j, Doc.parseBytes a o = .ok d ∧ d.root.toJson = .ok j ∧ parseBytes a o = .ok j) ∨
+    ∃ d c p k, Doc.parseBytes a o = .ok d ∧ d.root.Says c ∧ c.value? o.policy = none ∧
       parseBytes a o = .error ⟨p, k⟩ ∧ outcome (D := Json) (.error ⟨p, k⟩) = .refused ∧
       Doc.Reason a (treeOptions o) k := by
   unfold parseBytes
@@ -633,7 +633,7 @@ theorem parse_reason {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : par
 
 /-- **Where it is reported that a text is not JSON**: as for `Doc.parse_error`. -/
 theorem parse_error {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : parseBytes a o = .error e)
-    (hn : outcome (parseBytes a o) = .notJson) : Doc.parse a o = .error e ∧ outcome (Doc.parse a o) = .notJson := by
+    (hn : outcome (parseBytes a o) = .notJson) : Doc.parseBytes a o = .error e ∧ outcome (Doc.parseBytes a o) = .notJson := by
   rcases parseBytes_cases a o with ⟨e', h1, h2⟩ | ⟨_, _, _, _, h1⟩ | ⟨_, _, _, _, _, _, _, h1, h2, _⟩
   · rw [h] at h2 hn; cases h2
     refine ⟨h1, ?_⟩
@@ -708,18 +708,18 @@ theorem ReadOptions.textIn_length (o : ReadOptions) (s : String) :
     · next h => rw [h]; simp [utf8String]
     · exact Nat.le_refl _
 
-/-- **What `Doc.parseString` accepts** is JSON, within the limits and not refused by the options; the document says what the
+/-- **What `Doc.parse` accepts** is JSON, within the limits and not refused by the options; the document says what the
 text says. -/
-theorem Doc.parseString_ok {s : String} {o : ReadOptions} {d : Doc} (h : parseString s o = .ok d) :
+theorem Doc.parse_ok {s : String} {o : ReadOptions} {d : Doc} (h : parse s o = .ok d) :
     ∃ c, JsonText (o.textIn s) c ∧ o.limit.Admits (o.textIn s) c ∧ (c.treat? o.treatment).isSome ∧ d.root.Says c := by
   obtain ⟨T, c, hT⟩ := parse_isJson h
   obtain ⟨rfl, hj⟩ := declaration_says_string.1 hT
   obtain ⟨h1, h2⟩ := (accepted_iff hT).1 ⟨d, h⟩
   exact ⟨c, hj, h1, h2, (parse_says h).2.2.2 hT⟩
 
-/-- **`Doc.parseString` accepts** every JSON text within the limits that the options do not refuse. -/
-theorem Doc.parseString_exists {s : String} {o : ReadOptions} {c : Content} (h : JsonText (o.textIn s) c)
-    (hl : o.limit.Admits (o.textIn s) c) (ht : (c.treat? o.treatment).isSome) : ∃ d, parseString s o = .ok d :=
+/-- **`Doc.parse` accepts** every JSON text within the limits that the options do not refuse. -/
+theorem Doc.parse_exists {s : String} {o : ReadOptions} {c : Content} (h : JsonText (o.textIn s) c)
+    (hl : o.limit.Admits (o.textIn s) c) (ht : (c.treat? o.treatment).isSome) : ∃ d, parse s o = .ok d :=
   (accepted_iff (declaration_says_string.2 ⟨rfl, h⟩)).2 ⟨hl, ht⟩
 
 /-- **What `Json.parse` accepts** is JSON and within the limits; the tree has the value of the text under the policy of the
@@ -729,7 +729,7 @@ theorem Json.parse_ok {s : String} {o : ReadOptions} {j : Json} (h : parse s o =
   rcases parseBytes_cases s.toUTF8 o with ⟨_, _, h1⟩ | ⟨d, j', h1, h2, h3⟩ | ⟨_, _, _, _, _, _, _, h1, _⟩
   · cases h.symm.trans h1
   · cases h.symm.trans h3
-    obtain ⟨c, hj, hl, _, hs⟩ := Doc.parseString_ok h1
+    obtain ⟨c, hj, hl, _, hs⟩ := Doc.parse_ok h1
     obtain ⟨v, hv, he⟩ := hs.toJson_ok h2
     exact ⟨c, v, hj, hl, (Doc.parse_says h1).1 ▸ hv, he⟩
   · cases h.symm.trans h1
