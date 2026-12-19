@@ -571,6 +571,7 @@ measurements, and that it should be varied, is from T. Mytkowicz, A. Diwan, M. H
 bench/bench.py placement BASE NEW --points records twitter --tasks read write
 bench/bench.py placement NEW --files some.json --tasks write         # the spread of one build
 bench/bench.py placement NEW --within JsonLib.Names --points size_1KB --tasks read   # also padding in front of Names
+bench/bench.py placement OLD NEW --points records --tasks read-with --pointer /names=reject   # options of the task read-with; a rejected text is timed too
 ```
 
 `bench.py placement` builds each revision (as `bench.py fuzzed` does, in `cache/build/steps/fuzzed-COMMIT`, with the adapter as that
