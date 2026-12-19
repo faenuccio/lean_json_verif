@@ -30,7 +30,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   0.64. Typed data read straight from the text (T5) was measured without proof: 0.72 to 0.91 of the time on a9734cd; it is done with
   proofs, in three stages (numbers, strings and containers; derived structures; alternatives and recursive types). Stage 1 is done:
   arrays of numbers, strings, options and pairs in 0.44 to 0.96 of the time. Stage 2 too: derived structures, unknown members
-  skipped, absent fields at the cost of a comparison, records in 0.59 to 0.61, canada 0.75 to 0.81; a text where the reader gives up
+  skipped, absent fields at the cost of a comparison, an empty object at once, records in 0.59 to 0.61, canada 0.75 to 0.81; a text where the reader gives up
   (an object with members out of order, as in orders and products, or a field of a type without a reader from the text) is read as
   before if that comes early, and up to 1.7 times as slowly if it comes late, whatever the size; an error at the end, up to 2.6.
   Values are looked up in a document, without a tree, with a proof that the results agree (V1): to parse and look up a few values takes
@@ -1703,13 +1703,14 @@ floats); the reader from the text now takes the three strings: 0.86 and 0.70. Th
 a single scalar take 0.74 to 0.85 of the time, 0.73 to 0.80 before. The values were compared with those of the old definition on the test corpora, the examples,
 the inputs of the trial and 20,000 random texts (seed 77), with all the types above: no difference, as the theorem says.
 
-*Stage 2, done.* `JsonLib.Internal.FromFields` (1,160 lines: 350 of definitions and statements, 800 of proofs) and about 220 lines
+*Stage 2, done.* `JsonLib.Internal.FromFields` (1,180 lines: 360 of definitions and statements, 820 of proofs) and about 250 lines
 of meta code in the deriving handler, which generates for each structure that is not recursive the reader from the text and the
 proof of its law, in parts of 8 fields as the reader from the index has them; no proof is written for a type. Unknown members took
 about 400 of these lines. The reader differs from the plan above: it goes through the members in the order of the fields, not of the
 text, and needs no accumulator. It knows the next member: where its value begins and the place of its name among the names of the
 fields, or that the object ends. If that is the field, its value is read, and the member after it found; otherwise the field is absent
-and takes its default, or the reader gives up. An absent field costs a comparison. The next member is found by `nextMember`: it skips
+and takes its default, or the reader gives up. An absent field costs a comparison. An object that ends at once gives the result with
+every field absent, which is computed once for the type, without a step for each field. The next member is found by `nextMember`: it skips
 members whose names, without escapes, are of no field (not for `json_strict`), whatever their values (`skipFrom` takes the steps of
 `go` without entries, for at most 1,023 arrays and objects inside each other), and looks for the name from the field on, length
 first. After a value, the name of the next field, or the end of the object, is tried first without a search. So members out of order,
@@ -1728,6 +1729,8 @@ the members read (`ReadMembers`: names of fields in increasing order, and unknow
 | canada; 100-field records | 0.75–0.81; 0.71–0.73 |
 | a record (0.57 µs), the same with an unknown member; 3 records (1.55 µs); an order with unknown members (3.0 µs); a 100-field record | 0.58–0.61, 0.62–0.64; 0.53–0.56; 0.62–0.65; 0.67–0.69 |
 | 30 `Option Nat` fields: all `null`; half of them absent; only the last present | 0.53–0.55; 0.74–0.75; 0.72–0.92 |
+| 2 MB of `{}` for 10, 30, 60, 100 `Option Nat` fields | 0.23–0.24, 0.12–0.13, 0.07, 0.03 |
+| the same, only the first field present; the first and the middle one | 0.53–0.55, 0.66–0.69, 0.83–0.87, 0.80–0.82; 0.63–0.69, 0.59–0.75, 0.79–0.82, 0.82–0.86 |
 | 30 `Nat` fields, each followed by an unknown member; an unknown member after every fifth | 0.87–0.95; 0.74–0.78 |
 | a long name with unknown names of the same length; names that are prefixes of each other, with unknown ones | 0.78–0.81; 0.59–0.63 |
 | orders, products, events; records, orders and products with members shuffled or reversed; records read by hand | 1.00 |
@@ -1750,15 +1753,16 @@ gained more with it (0.66–0.67; one record 0.62–0.64): now each field also c
 | 2 MB of records with an error of type at the end (10.0 ms before) | 1.52–1.54 |
 | the same with an error of syntax at the end (3.4 ms before: the index stops at the error and reads no field) | 2.51–2.57 |
 | the same with an error at the start | 1.00 |
-| 2 MB of `{}` for a structure of 30 `Option Nat` fields | 1.22–1.25 |
 
-In the first six the reader from the text reads up to the place where it gives up, and the index then reads the whole text: a
-give-up late in the text costs up to about 1.7, whatever its size. In the last each of the 30 absent fields is a step of the reader,
-while the index of an empty object is quickly made; 2b or stage 3 may come back to it. The values were
+The reader from the text reads up to the place where it gives up, and the index then reads the whole text: a give-up late in the
+text costs up to about 1.7, whatever its size. An empty object took 1.22 to 1.25 for 30 fields when each absent field was a step
+of the reader (a review measured 0.94 to 0.97 for 10 fields and 1.43 to 1.48 for 60); it now gives the defaults at once. Objects
+with one or two fields present and the others absent still take a step for each field, so they gain less with more fields (0.54
+for 10, about 0.8 from 60 on), but no loss was measured. The values were
 compared with those of the old definition on the test corpora with all the types of the harness, on the 20,000 random texts of stage 1
-and on 4,000 texts of records with unknown members of random values, a third of them with an error (seed 2026), and in 896,322
-comparisons of a review's harness (derived structures of every kind, mutated, with 7 sets of options; and its chosen cases): no
-difference. Tests check that the reader from the text reads, rather than gives up, for defaults, `json_names`, `json_strict`,
+and on 4,000 texts of records with unknown members of random values, a third of them with an error (seed 2026), and in the
+harness of the review (derived structures of every kind, mutated, with 7 sets of options; and its chosen cases), run again by the
+author with more seeds: 896,322 comparisons, no difference. Tests check that the reader from the text reads, rather than gives up, for defaults, `json_names`, `json_strict`,
 inherited fields, a generic structure and 20 fields in parts.
 
 `ChallengeLib.lean` does not change: the guarantees about typed reading are about `fromBytes?` and `fromString?`, whose definitions stay;

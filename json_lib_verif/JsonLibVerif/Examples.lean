@@ -486,6 +486,7 @@ def fromText? (α : Type) [FromJson α] (s : String) : Bool :=
   | .ok _ _ => true
   | .fail => false
 #guard fromText? Defaults "{}"
+#guard fromText? Defaults "{ \n }"
 #guard fromText? Defaults "{\"a\":2, \"c\":3}"
 #guard fromText? Both "{\"z\":1,\"X\":7,\"w\":4,\"y\":4}"
 #guard fromText? Both "{\"z\":1,\"other\":{\"X\":[true]}}"

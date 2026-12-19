@@ -509,6 +509,16 @@ partial def textFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr) :
     return mkAppN (mkConst ``Internal.fieldText) #[t, p.result, o, a, p.names, p.skip, mkNatLit i, ← p.nextName (i + 1), r, dv, k]
   else return mkAppN (mkConst ``Internal.closeText) #[p.result, p.names, ← p.done xs]
 
+/-- The result with the fields from `i` on absent: their defaults, in the order of the fields; none if one has none. -/
+partial def defaultsFrom (p : Plan) (i : Nat) (xs : Array Expr) : MetaM Expr := do
+  if h : i < p.fields.size then
+    let (f, t) := p.fields[i]
+    let (_, _, dv) ← p.fieldParts f t xs
+    let rest ← withLocalDeclD f.name.eraseMacroScopes t fun x => do
+      mkLambdaFVars #[x] (← p.defaultsFrom (i + 1) (xs.push x))
+    mkAppOptM ``Option.bind #[t, p.result, dv, rest]
+  else mkAppM ``some #[← p.done xs]
+
 /-- The rest of the reader from the index, from the field `i` on, for every document, node and entries. -/
 def readFrom (p : Plan) (start i : Nat) (xs : Array Expr) : MetaM Expr := do
   let nats ← mkAppM ``Array #[mkConst ``Nat]
@@ -539,6 +549,22 @@ partial def lawFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr) : 
       #[a, p.names, p.skip, t, p.result, inst, o, mkNatLit i, name, hn, nx, hnx, dv, k, kr, hk]
   else return mkAppN (mkConst ``Internal.closeLaw) #[a, p.names, p.skip, p.result, o, mkNatLit i, ← p.done xs]
 
+/-- The proof that the rest of the reader from the text, from the field `i` on, gives the defaults where every field is absent. -/
+partial def absentFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr) : MetaM Expr := do
+  if h : i < p.fields.size then
+    if i > start then if (← p.textPart? i).isSome then return ← p.absentFrom o a i i xs
+    let (f, t) := p.fields[i]
+    let (_, r, dv) ← p.fieldParts f t xs
+    let hi ← mkDecideProof (← mkAppM ``LT.lt #[mkNatLit i, ← mkAppM ``Array.size #[p.names]])
+    let lam (g : Expr → MetaM Expr) : MetaM Expr :=
+      withLocalDeclD f.name.eraseMacroScopes t fun x => do mkLambdaFVars #[x] (← g x)
+    let k ← lam fun x => p.textFrom o a start (i + 1) (xs.push x)
+    let dk ← lam fun x => p.defaultsFrom (i + 1) (xs.push x)
+    let hk ← lam fun x => p.absentFrom o a start (i + 1) (xs.push x)
+    return mkAppN (mkConst ``Internal.fieldAbsent)
+      #[a, p.names, p.skip, t, p.result, o, mkNatLit i, hi, ← p.nextName (i + 1), r, dv, k, dk, hk]
+  else return mkAppN (mkConst ``Internal.closeAbsent) #[p.names, p.result, ← p.done xs]
+
 /-- A function of the options and the text. -/
 def withText (k : Expr → Expr → MetaM Expr) : MetaM Expr :=
   withLocalDeclD `o (mkConst ``ReadOptions) fun o => withLocalDeclD `a (mkConst ``ByteArray) fun a => do
@@ -561,7 +587,7 @@ syntax (name := jsonText) "jsonText% " ident (&" cut")? (" from " ident num iden
     let_expr Internal.TextReader α := expected | throwError "not the type of a reader from the text{indentExpr expected}"
     let p ← mkPlan fn cut (← whnfR α)
     let body ← Plan.withText fun o a => p.textFrom o a 0 0 #[]
-    return mkAppN (mkConst ``Internal.objectText) #[p.result, p.names, p.skip, ← p.nextName 0, body]
+    return mkAppN (mkConst ``Internal.objectText) #[p.result, p.names, p.skip, ← p.nextName 0, ← p.defaultsFrom 0 #[], body]
   let i := start[2].isNatLit?.get!
   let o ← elabTerm start[3] (mkConst ``ReadOptions)
   let a ← elabTerm start[4] (mkConst ``ByteArray)
@@ -583,8 +609,10 @@ syntax (name := jsonTextLaw) "jsonTextLaw% " ident (&" cut")? : term
   let kind ← mkArrow (mkConst ``String) (mkConst ``DecodeError.Kind)
   let hu := if p.strict then mkAppN (mkConst ``Internal.skipsNone) #[kind, p.unknown]
     else mkApp (mkConst ``Internal.ignoresUnknown) kind
+  let hd ← Plan.withText fun o a => p.absentFrom o a 0 0 #[]
   return mkAppN (mkConst ``Internal.objectLaw)
-    #[p.names, p.skip, p.result, p.unknown, body, ← p.readFrom 0 0 #[], hb, hu, ← p.nextName 0, ← p.nameProof 0]
+    #[p.names, p.skip, p.result, p.unknown, body, ← p.readFrom 0 0 #[], hb, hu, ← p.nextName 0, ← p.nameProof 0,
+      ← p.defaultsFrom 0 #[], hd]
 
 /-! ## The handler -/
 
