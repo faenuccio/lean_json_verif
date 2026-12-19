@@ -478,6 +478,28 @@ def wide (n : Nat) : String :=
 #guard read Wide50 (wide 49) = read Wide50 ((wide 49).replace "\"f1\":0," "\"f1\":0,\"f49\":[],")
 #guard read Wide50 (wide 45) = "line 1, column 1: missing field \"f45\""
 
+-- the reader from the text, which reads without the index: it has to read these, not give up. The members come in the order in
+-- which the fields are read: a field whose default depends on later fields after them.
+/-- Whether the reader from the text of `α` reads `s`, rather than giving up. -/
+def fromText? (α : Type) [FromJson α] (s : String) : Bool :=
+  match (FromJson.fromText (α := α)).text {} s.toUTF8 0 with
+  | .ok _ _ => true
+  | .fail => false
+#guard fromText? Defaults "{}"
+#guard fromText? Defaults "{ \n }"
+#guard fromText? Defaults "{\"a\":2, \"c\":3}"
+#guard fromText? Both "{\"z\":1,\"X\":7,\"w\":4,\"y\":4}"
+#guard fromText? Both "{\"z\":1,\"other\":{\"X\":[true]}}"
+#guard fromText? KnownMore "{\"a\":1,\"c\":2}"
+#guard fromText? (Pair Nat (Pair Bool String)) "{\"fst\":1,\"snd\":{\"fst\":true,\"snd\":\"s\"}}"
+#guard fromText? Wide20 "{\"f0\":0,\"f3\":true,\"f5\":5,\"u\":[1,{\"v\":null}],\"f8\":false,\"f10\":10,\"f13\":true,\"f15\":15,\"f18\":false}"
+#guard fromText? Named "{\"type\":\"t\"}"
+-- it gives up on members out of order, unknown members of a `json_strict` type and names with escapes
+#guard !fromText? Defaults "{\"b\":2,\"a\":1}"
+#guard !fromText? KnownMore "{\"a\":1,\"d\":2}"
+#guard !fromText? Single "{\"\\u0061\":1}"
+#guard !fromText? Named "{\"type\":\"t\",\"a\\\"b\\\\é\\n\":1}"
+
 /-! ## Writing -/
 
 def rewrite (s : String) (o : WriteOptions := {}) : String :=
