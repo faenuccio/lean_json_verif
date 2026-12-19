@@ -2386,9 +2386,9 @@ of each build); the inputs are made by `bench/scripts/reject_inputs.py` (the rev
 |---|--:|---|
 | records, citm_catalog, twitter | 0.82 to 0.84, 0.82 to 0.85, 0.97 to 0.99 | faster in every layout |
 | 1, 2, 3, 5, 8 names in each object | 0.81 to 0.84, 0.75 to 0.81, 0.76 to 0.81, 0.78 to 0.81, 0.86 to 0.89 | faster in every layout |
-| 8 names of 13 bytes, `customer_id`, … (`rec12`) | 0.80 to 0.83 | faster in every layout |
+| 8 names of up to 13 bytes (10 to 13), `customer_id`, … (`rec12`) | 0.80 to 0.83 | faster in every layout |
 | `id, name, email, status, country, created, item_1_price, item_2_price` | 0.84 to 0.86 | faster in every layout |
-| 7 names of 15 bytes that differ in byte 0, the 8th agrees at both ends with the 7th | 0.80 to 0.83 | faster in every layout |
+| 7 names of 14 bytes that differ in byte 0, the 8th agrees at both ends with the 7th | 0.80 to 0.83 | faster in every layout |
 | `field_01_x` to `field_08_x`; 8 names drawn from pools (`key12_xx`, `user_alpha_id`, `name_17_en`) | 0.93 to 0.95; 0.86 to 0.93 | faster in every layout |
 | 7-byte, 8-byte names that differ in the middle; short names `a`, `bb`, … | 0.95 to 0.97, 0.95 to 0.98, 0.79 to 0.84 | faster in every layout |
 | outer object with small objects inside; 20 levels of small objects | 0.81 to 0.86, 0.91 to 0.97 | faster in every layout |
@@ -2402,13 +2402,19 @@ of each build); the inputs are made by `bench/scripts/reject_inputs.py` (the rev
 | 8 names of 28 bytes or of 64 bytes agreeing at both ends | 1.03 to 1.06, 1.01 to 1.05 | **slower in every layout** |
 | 8 names of 16 bytes that differ only in the middle, or at byte 1 | 1.02 to 1.08, 1.03 to 1.08 | **slower in every layout** |
 | the same, the last repeating the one before | 1.04 to 1.12 | **slower in every layout** |
+| 5 names of 36 bytes that differ in the middle, the last repeating the 4th (a rejected text) | 1.13 to 1.15 | **slower in every layout** |
+| 5 names of 36 bytes, all different | 1.02 to 1.07 | **slower in every layout** |
+| 8 names of 14 bytes that differ in the middle; the same, the last repeating the 7th | 1.00 to 1.05; 1.06 to 1.08 | placement to slower |
+| 3 names of 94 bytes | 0.92 to 1.00 | placement |
+| an API object of 8 names with one long name, `id, name, screen_name, location, profile_image_url_https, followers_count, default_profile_image, created_at` (fails the budget) | 1.05 to 1.08 | **slower in every layout** |
+| 8 names of 15 bytes; 6 names of 30 bytes | 1.03 to 1.07; 1.03 to 1.06 | **slower in every layout** |
+| `id, login, node_id, avatar_url, organizations_url`; 6 names with `notification_settings_url` as the longest | 0.76 to 0.79; 0.77 to 0.80 | faster in every layout |
 
-**Worse.** The losses are the cost of the look at the index, 4 to 7 % for an object of up to 8 names that fails it (names too long, a
-name with an escape found late), plus the old function. The worst, 1.12, is 8 names of 16 bytes that differ only in the middle,
-the last repeating the one before. An escape in the last name costs 2 to 7 %. Raising the limit to 700 made the 16-byte cases exact
+**Worse.** Inside the budget, names that agree at both ends compare at about the speed of the old tree, or slower (5 names of 36 bytes: 1.02 to 1.07, and 1.13 to 1.15 with a repetition; 3 names of 94 bytes: 0.92 to 1.00), so the losses are not only the cost of the look at the index, 4 to 7 % for an object of up to 8 names that fails it (names too long, a
+name with an escape found late), plus the old function. The worst valid input stays at 1.08 (8 names of 16 bytes that differ only in the middle); the worst with a repetition is now 1.15 (5 names of 36 bytes, the last repeating the 4th). The realistic case is an API object of 8 names with one long name (`id, name, screen_name, location, profile_image_url_https, followers_count, default_profile_image, created_at`, which fails the budget): 1.05 to 1.08; 8 names of 15 bytes 1.03 to 1.07, 6 names of 30 bytes 1.03 to 1.06. Faster: `id, login, node_id, avatar_url, organizations_url` 0.76 to 0.79, 6 names with `notification_settings_url` as the longest 0.77 to 0.80. An escape in the last name costs 2 to 7 %. Raising the limit to 700 made the 16-byte cases exact
 comparisons, which lost more (1.17 to 1.19 for names that differ at byte 1, before the first two bytes were compared first; 1.08 to 1.13
 for a repetition); lowering it to 360 gave up `customer_id`-like names (1.03 to 1.09 in place of 0.80). Records gain 16 to 18 %,
-citm_catalog 15 to 18 %, twitter 1 to 3 %. The aim of no loss above 1.05 is not reached for these 16- and 28-byte inputs, whose names agree in
+citm_catalog 15 to 18 %, twitter 1 to 3 %. An object whose values are arrays or objects usually has more than 16 entries and takes the old path, which is probably why twitter gains only 1 to 3 %. The aim of no loss above 1.05 is not reached for these 16- and 28-byte inputs, whose names agree in
 all but one byte; the inputs of the review of the first version that lost 1.2 to 1.37 are now at 0.80 to 0.86 and 1.02 to 1.07.
 
 ## The ideas
