@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9 and V2, and T5 was measured and designed; their
+Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9 and V2, and T5 was measured and designed, with its stage 1 done; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -28,7 +28,8 @@ were written against commit d9cacd1, and their line numbers refer to it.
   0.88 to 0.91 from 1 KB; `foldLines` by default is unchanged, since asking for each byte alone takes nearly all its time.
   Strings of a document are checked for UTF-8 once (S8): typed reading in 0.92 to 0.98 of the time, strings that are not ASCII 0.52 to
   0.64. Typed data read straight from the text (T5) was measured without proof: 0.72 to 0.91 of the time on a9734cd; it is done with
-  proofs, in three stages (numbers, strings and containers; derived structures; alternatives and recursive types).
+  proofs, in three stages (numbers, strings and containers; derived structures; alternatives and recursive types). Stage 1 is done:
+  arrays of numbers, strings, options and pairs in 0.44 to 0.96 of the time.
   Values are looked up in a document, without a tree, with a proof that the results agree (V1): to parse and look up a few values takes
   0.24 to 0.46 of the time of a tree on ordinary files. Each lookup is slower than in a tree, so beyond about 50 to 2,000 lookups in
   the same text a tree is faster.
@@ -1661,6 +1662,27 @@ options of `directFits` leave nothing to refuse, and `fromBytes? α a o = .ok x`
    reads the arguments with the machinery of stage 2; a recursive type is read by recursion on the position, which grows, and its
    law is proved by induction on it. About 800 lines. Gain: events 0.79–0.81 (until then they give up at the member `action` of the
    first event); no benchmark has a recursive type.
+
+*Stage 1, done.* `JsonLib.Internal.FromText` (about 800 lines with the proofs) and the instances in `JsonLib.FromJson`. The readers of
+`Nat` and `Int` take up to 18 digits in a word and give the rest to `toNatUpTo?` and `toIntUpTo?`, as `nat?` does; the reader of
+`Float` gives up on strings; `String` checks a string without escapes with `scanned?`, as the document does. The law of an array is
+proved by functional induction over the loop of its reader, with the step of `readArray` as a hypothesis (`Pushes`), and the
+`csimp` theorem `fromBytes?_fast` from `parseBytes_of_text`. Measured in the same program against `fromBytes?` as it was (its
+definition, which `csimp` does not replace), 7 layouts, 2 rounds:
+
+| | time |
+|---|--:|
+| `Array Nat`, pretty-printed, of 3 elements; 25- to 30-digit integers | 0.53–0.54, 0.52–0.54, 0.56–0.61; 0.94–0.95 |
+| `Array (Array Float)`, exponents up to ±300, of 3 elements | 0.79–0.82, 0.92–0.93, 0.65–0.69 |
+| `Array Int` (13 digits; 2 digits), `Array Bool`, `Array (Option Nat)` | 0.86–0.88, 0.59–0.64, 0.44–0.45, 0.57–0.60 |
+| `Array String`: ASCII of 7, 33, 200 bytes; accents; Japanese; escapes | 0.80–0.82, 0.81–0.85, 0.90–0.92, 0.81–0.83, 0.83–0.87, 0.87–0.96 |
+| `Array (Array String)`, `Array (Option String)`, `List (List Nat)`, `Array (Float × Float)` | 0.72–0.74, 0.78–0.79, 0.66–0.70, 0.74–0.77 |
+| records, orders, canada, a record, records read by hand; texts with errors | 0.99–1.01 |
+| 3 records (1.6 µs) | 1.02–1.03 |
+
+Derived structures give up at their first character, so canada and the records gain nothing until stage 2; three records take 30 to
+50 ns more, the price of the attempt. The values were compared with those of the old definition on the test corpora, the examples,
+the inputs of the trial and 20,000 random texts (seed 77), with all the types above: no difference, as the theorem says.
 
 `ChallengeLib.lean` does not change: the guarantees about typed reading are about `fromBytes?` and `fromString?`, whose definitions stay;
 the `csimp` theorem proves that the compiled program gives the same. The interface (`json_lib/api/JsonLib.api`) changes only in

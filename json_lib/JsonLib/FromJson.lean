@@ -9,6 +9,7 @@ module
 
 public import JsonLib.Json
 public import JsonLib.Internal.Checked
+public import JsonLib.Internal.FromText
 
 @[expose] public section
 
@@ -22,6 +23,10 @@ class FromJson (α : Type u) where
   read : {d : Doc} → d.Node → d.Decode α
   /-- The value of a field of this type that is absent; `none`: the field is required. -/
   onMissing : Option α := none
+  /-- Internal, not part of the interface, and may change: a reader straight from the text, with its law against `read`, which
+  `fromBytes?` tries first. An instance written by hand need not give one: the instance of low priority gives up at once, and the
+  text is read by way of the index, as before. -/
+  [fromText : Internal.FromText α read]
 
 namespace Doc.Node
 
@@ -134,15 +139,25 @@ end Doc.Node
 
 /-! ## Instances -/
 
-@[always_inline] instance : FromJson Bool := ⟨fun n => n.bool?, none⟩
-@[always_inline] instance : FromJson String := ⟨fun n => n.str?, none⟩
-@[always_inline] instance : FromJson Nat := ⟨fun n => n.nat?, none⟩
-@[always_inline] instance : FromJson Int := ⟨fun n => n.int?, none⟩
+@[always_inline] instance : FromJson Bool where
+  read n := n.bool?
+  fromText := ⟨Internal.boolFromText, by exact Internal.boolFromText_law⟩
+@[always_inline] instance : FromJson String where
+  read n := n.str?
+  fromText := ⟨Internal.stringFromText, by exact Internal.stringFromText_law⟩
+@[always_inline] instance : FromJson Nat where
+  read n := n.nat?
+  fromText := ⟨Internal.natFromText, by exact Internal.natFromText_law⟩
+@[always_inline] instance : FromJson Int where
+  read n := n.int?
+  fromText := ⟨Internal.intFromText, by exact Internal.intFromText_law⟩
 /-- A number, or one of the strings `"Infinity"`, `"-Infinity"` and `"NaN"`. The accessor `float?` takes only numbers. -/
 @[always_inline] instance : FromJson Float where
   read n := match n.float? with
     | .ok x => .ok x
     | .error e => match n.floatNamed? with | some x => .ok x | none => .error e
+  fromText := ⟨Internal.floatFromText, by
+    exact Internal.floatFromText_law fun n hk => by simp only [Doc.Node.float?, Doc.Node.num?, hk, ite_true]⟩
 @[always_inline] instance : FromJson JsonNumber := ⟨fun n => n.num?, none⟩
 @[always_inline] instance : FromJson Json := ⟨fun n => n.toJson, none⟩
 
@@ -201,16 +216,39 @@ since JavaScript rounds numbers above 2^53. The accessors `num?` and `nat?` take
 
 @[always_inline] instance : FromJson Int64 := ⟨fun n => n.int64?, none⟩
 
-@[always_inline] instance {α : Type} [FromJson α] : FromJson (Array α) := ⟨fun n => n.readArray α, none⟩
+/-- Internal, not part of the interface, and may change: the step of `readArray`. -/
+@[inline] def Internal.readStep {α : Type} [FromJson α] (d : Doc) (xs : Array α) (p : Nat) : d.Decode (Array α) :=
+  match FromJson.read (node d p) with
+  | .ok x => .ok (xs.push x)
+  | .error e => .error e
+
+theorem Internal.readStep_pushes {α : Type} [FromJson α] : Pushes FromJson.read (Internal.readStep (α := α)) :=
+  fun h => by simp only [Internal.readStep, h]
+
+theorem Internal.readArray_eq {α : Type} [FromJson α] {d : Doc} (n : d.Node) (hk : n.code = kArray) :
+    n.readArray α = Doc.Node.foldFrom d.packed (Internal.readStep d) (n.slot + 1) n.entriesInside #[] := by
+  simp only [Doc.Node.readArray, Doc.Node.foldElems, hk, ite_true]
+  split <;> (try simp only [Array.emptyWithCapacity_eq]) <;> congr 1 <;> funext xs p <;>
+    simp only [Internal.readStep] <;> split <;> next h => simp only [h]
+
+@[always_inline] instance {α : Type} [FromJson α] : FromJson (Array α) where
+  read n := n.readArray α
+  fromText := ⟨Internal.arrayFromText (FromJson.fromText (α := α)).text, by exact Internal.arrayFromText_law (FromJson.fromText (α := α)).law Internal.readStep_pushes Internal.readArray_eq⟩
 
 @[always_inline] instance {α : Type} [FromJson α] : FromJson (List α) where
   read n := match n.readArray α with | .ok xs => .ok xs.toList | .error e => .error e
+  fromText := ⟨(FromJson.fromText (α := Array α)).text.map Array.toList,
+    Internal.TextLaw.map (FromJson.fromText (α := Array α)).law Array.toList
+      (fun n xs h => by simp only [show n.readArray α = .ok xs from h])⟩
 
 /-- `null` is `none`. -/
 @[always_inline] instance {α : Type} [FromJson α] : FromJson (Option α) where
   read n := if n.isNull then .ok none else
     match FromJson.read n with | .ok x => .ok (some x) | .error e => .error e
   onMissing := some none
+  fromText := ⟨Internal.optionFromText (FromJson.fromText (α := α)).text,
+    Internal.optionFromText_law (FromJson.fromText (α := α)).law (fun n h => by simp only [h, ite_true])
+      (fun n x h hx => by simp only [h, hx]; rfl)⟩
 
 /-- An array of two. -/
 @[always_inline] instance {α β : Type} [FromJson α] [FromJson β] : FromJson (α × β) where
@@ -228,6 +266,9 @@ since JavaScript rounds numbers above 2^53. The accessors `num?` and `nat?` take
         | .ok ms => n.fail (.wrongLength 2 ms.size)
         | .error e => .error e
     else n.wrongType "array"
+  fromText := ⟨Internal.pairFromText (FromJson.fromText (α := α)).text (FromJson.fromText (α := β)).text,
+    Internal.pairFromText_law (FromJson.fromText (α := α)).law (FromJson.fromText (α := β)).law
+      (fun n hk h1 h2 h3 x y hx hy => by simp only [hk, ite_true, h1, h2, h3, and_self, hx, hy])⟩
 
 /-! ## From a node -/
 
@@ -267,6 +308,32 @@ def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions :=
     match FromJson.read d.root with
     | .ok x => .ok x
     | .error e => .error (.decode e.locate)
+
+/-- Internal, not part of the interface, and may change: `fromBytes?`, as it is compiled. Where the options allow it
+(`Internal.directFits`), the reader from the text of the instance runs first; where it does not read the whole text, the text is
+read by way of the index, which also gives every error. -/
+def Internal.fromBytesFast? (α : Type) [inst : FromJson α] (input : ByteArray) (o : ReadOptions := {}) : Except ReadError α :=
+  if Internal.directFits input o then
+    match inst.fromText.text o input 0 with
+    | .ok x e => if Internal.skipWs input e < input.usize then fromBytes? α input o else .ok x
+    | .fail => fromBytes? α input o
+  else fromBytes? α input o
+
+@[csimp] theorem Internal.fromBytes?_fast : @fromBytes? = @Internal.fromBytesFast? := by
+  funext α inst input o
+  unfold Internal.fromBytesFast?
+  split
+  · next hfit =>
+    split
+    · next x e h =>
+      split
+      · rfl
+      · next hend =>
+        obtain ⟨d, hp, hr⟩ := Internal.parseBytes_of_text inst.fromText.law hfit h hend
+        have hr' : FromJson.read d.root = .ok x := hr
+        simp only [fromBytes?, hp, hr']
+    · rfl
+  · rfl
 
 /-- Read a datum from a JSON text: `fromBytes?` for a `String`, with the same warning for untrusted input. -/
 def fromString? (α : Type) [FromJson α] (input : String) (o : ReadOptions := {}) :

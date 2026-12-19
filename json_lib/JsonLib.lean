@@ -27,6 +27,7 @@ public import JsonLib.Pointer
 public import JsonLib.Equal
 public import JsonLib.Internal.Write
 public import JsonLib.Write
+public import JsonLib.Internal.FromText
 public import JsonLib.FromJson
 public import JsonLib.FromTree
 public import JsonLib.Fields
