@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2 and L3, and T5 was measured and designed, with its stages 1 and 2 done; their
+Status: third version, 2026-12-19. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3 and F4, and T5 was measured and designed, with its stages 1 and 2 done; their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -15,6 +15,7 @@ were written against commit d9cacd1, and their line numbers refer to it.
   Strings begin with such a block and UTF-8 sequences of two and three bytes are checked without a loop (S5): the index takes another 0.81 to 0.96.
   Canonical texts and maps are written without a copy of the data (C1), mostly in 0.55 to 0.85 of the time.
   Floats from 2^(-37) to 2^52 are written 3 to 8 times as fast (F2); digits two at a time (F3) gain 5 to 16 % more, and up to 33 % for integers of up to six digits.
+  All other floats are written by a table of powers of ten (F4): 1.4 to 16 times as fast, subnormal floats and those near 10^(±300) up to 70 times.
   Typed data is read with fewer objects (T2, T3): arrays of numbers in 0.50 to 0.68 of the time, records in 0.88, and types with
   alternatives more than twice as fast. Objects with errors are read up to 1.9 times as slowly.
   Names are compared length first (T4): fields in no order 1.1 to 2 times as fast, types with many alternatives 1.3 to 1.5 times.
@@ -875,11 +876,7 @@ Rejected: the same number only as a guess for the length, checked by the functio
 takes 78 of 90 ns, and canada gains 1.14 to 1.19 times.
 Left for later, measured without proof:
 * *Two digits for each division*: done, see [F3](#f3-two-digits-for-each-division).
-* *The method of zmij* for all other floats, with a table of 617 powers of 128 bits (about 10 KB), where `shortestWord` gives up and before the
-  search. Measured without proof on d82f5d7, two builds: exponents typed 1484 → 103 ns, canonical 1649 → 290, `ofFloat?` alone 1399 → 47;
-  above 2^53 480 → 53; random bits 2000 → 110. But usual floats, whose code is the same, became 3 to 12 % slower (decimals_17 typed 1.12, unit
-  1.07, single 1.06), probably because the new path is compiled into `append`; this would have to be removed first. 600 to 1,200 lines of
-  proof are estimated, most of them for the error of the product with the shortened powers. Left for later.
+* *The method of zmij* for all other floats: done, see [F4](#f4-the-other-floats-with-a-table-of-powers-of-ten).
 
 ### F3. Two digits for each division
 
@@ -2164,6 +2161,63 @@ Varied against over-fitting: lines of 100 bytes, 1 KB and up to 64 MB, mixed lin
 on all cores or on the performance cores only. The results were compared with `LineReader.read` for 1, 2, 3, 8, 13 and 16 tasks on all
 files. Not done: reading a file in blocks with several tasks (`Doc.foldLinesOfFile` reads 64 KB at a time); the whole text must be in
 memory.
+
+### F4. The other floats with a table of powers of ten
+
+`shortestWord` (F2) takes the floats from 2^(-37) to 2^52. All others went to the search, 170 ns to 9 µs for a number. Now
+`zmijFloat?` comes first, by the method of [zmij](https://github.com/vitaut/zmij) (MIT License; the idea only, the code is new). A
+table holds the first 128 bits of 617 powers of ten, 10 KB, made when the program starts. The mantissa times one entry gives the
+float in units of a power of ten, with 59 bits after the point, and the entry gives half the distance to the next float. The choice
+is the one of F2: a multiple of ten units in the interval, else the nearest unit. The product is short by less than 2^(-58) of a
+unit. So where a comparison is closer than that, and for subnormal floats with a mantissa below 128, `zmijFloat?` gives up and the
+search decides. That happens for 0.2 % of random bit patterns, 0.9 % of the floats in exponents, and 40 % of the integers from
+2^55 to 2^56, many of them exactly half way. The new code is out of line (`otherFloat?`), so the usual floats do not carry it.
+The trial without proof had it inside `append` and lost 3 to 12 % on them.
+
+ns for each number, typed writing / `ofFloat?` alone / canonical text of a tree, the median of two runs of each build on one core,
+b51a8d0 against this change:
+
+| | before | after | times |
+|---|--:|--:|--:|
+| exponents (corpus) | 1496 / 1410 / 1642 | 119 / 63 / 288 | 12.6 / 22 / 5.7 |
+| random bit patterns | 2002 / 1875 / 2194 | 124 / 44 / 330 | 16 / 43 / 6.6 |
+| above 2^53, up to 10^21 | 479 / 433 / 528 | 75 / 36 / 112 | 6.4 / 12 / 4.7 |
+| integers from 2^53 to 2^54 | 173 / 131 / 202 | 65 / 33 / 93 | 2.7 / 4.0 / 2.2 |
+| integers from 2^55 to 2^56 | 174 / 133 / 206 | 122 / 87 / 154 | 1.4 / 1.5 / 1.3 |
+| powers of ten from 10^(-300) to 10^300 | 1474 / 1409 / 1607 | 100 / 64 / 254 | 15 / 22 / 6.3 |
+| 17 digits, exponents from -316 to 300 | 1803 / 1684 / 1964 | 120 / 40 / 293 | 15 / 42 / 6.7 |
+| random subnormal floats | 8280 / 8124 / 9348 | 122 / 37 / 1247 | 68 / 220 / 7.5 |
+| up to 10^(-9), below 2^(-37) in part | 74 / 26 / 106 | 69 / 22 / 102 | 1.08 |
+| canada, decimals_17, unit (F2's range) | 39.4, 44.5, 43.8 | 39.4 to 40.5, 44.6, 43.8 | 1.00 |
+
+`bench.py placement` (typed writing, 7 layouts, 2 or 3 rounds; new time ÷ old time, lowest to highest over the layouts):
+
+| input | new / base | verdict |
+|---|--:|---|
+| canada | 0.984 to 1.019 | placement; medians 1.002 |
+| records | 0.990 to 1.011 | placement; medians 1.001 |
+| decimals_17 | 0.985 to 1.022 | placement; medians 1.002 |
+| 100,000 floats below 1 (`unit`) | 0.983 to 1.014 | placement; medians 0.996 |
+| integers from 2^53 to 2^54 | 0.515 to 0.533 | faster in every layout |
+| above 2^53 | 0.148 to 0.153 | faster in every layout |
+| exponents | 0.077 to 0.082 | faster in every layout |
+| random bit patterns | 0.061 to 0.063 | faster in every layout |
+| around 10^(-300) / 10^300 | 0.013 to 0.014 | faster in every layout |
+
+Exactness: the result equals that of the search for 18.8 million random doubles in six families (random bits; 2^(-40) to
+2^55; subnormal; short decimals and their neighbours; few bits), for every exponent with seven mantissas, for powers of ten
+±2 ulps and for the corpora; the written text of the corpora is byte for byte the same.
+
+Worse: the floats where `zmijFloat?` gives up pay for the attempt before the search, 15 to 30 ns. Integers from 2^55 to 2^56
+where it gives up are written in 194 instead of 175 ns (1.11), such floats from the powers of ten, exponents, random bits and
+above 2^53 in 523 instead of 495 (1.06), subnormal floats with a mantissa below 128 in 7.49 to 7.57 µs as before. Each program starts
+0.55 ms later (23.2 instead of 22.6 ms for a program that does nothing), for the table: two times 617 divisions of numbers of up to
+1,200 bits.
+
+The definition of `ofFloat?` has changed, and its theorems are the same, as for F2: a `csimp` equality would need the proof about
+floats inside the library. The proof is about 790 lines (600 to 1,200 were estimated). The errors of the table are bounded in natural
+numbers: the entry is `⌊p · 2^(124+h) / S⌋`, and the bounds of F2's `multiple_iff`, split in two, are shown for the units of
+`2^(e-2) / 10^k`. The table and the choice of `k` and `h` are checked by `decide` for every exponent, in about one second.
 
 ## The ideas
 

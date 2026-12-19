@@ -11,9 +11,12 @@ measure against are listed at the end.
   from a table, and the upper half of the product decides in most cases. We use powers of 64 bits in place of 128, and fall back
   on the exact way where they do not decide. `wordFloat` in `json_lib/JsonLib/Number.lean`; step P1 of
   [`docs/proposals/performance.md`](docs/proposals/performance.md).
-* **zmij**, shortest digits of a float: [github.com/vitaut/zmij](https://github.com/vitaut/zmij). That the multiple of ten is
-  tried first, before the nearest unit. No text or code comes from there. `Internal.shortestWord` in
-  `json_lib/JsonLib/OfFloat.lean`; step F2. The rest of its method, for all other floats, was tried without proof and is left for later.
+* **zmij**, shortest digits of a float: [github.com/vitaut/zmij](https://github.com/vitaut/zmij), MIT License. That the multiple
+  of ten is tried first, before the nearest unit: `Internal.shortestWord` in `json_lib/JsonLib/OfFloat.lean`, step F2. For the
+  other floats, its method: the binary value multiplied by the first 128 bits of a power of ten, from a table of 617 entries, and
+  the digits and the distance to the next float read off the product. We decide only where the error of the product cannot change
+  the result, and fall back on the exact search otherwise. `Internal.zmijFloat?` in the same file; step F2, later. No text or code
+  comes from there.
 * **simdjson**, [github.com/simdjson/simdjson](https://github.com/simdjson/simdjson), and G. Langdale and D. Lemire, "Parsing
   Gigabytes of JSON per Second", [arXiv:1902.08318](https://arxiv.org/abs/1902.08318):
   * bit masks: a mark for each of 16 bytes, collected in one number, and the first mark found from its lowest bit. `marks` and

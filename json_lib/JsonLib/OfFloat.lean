@@ -100,6 +100,72 @@ def Internal.shortestWord (b : UInt64) : UInt64 :=
     if r < half || (r = half && c % 2 = 0) then if r ≤ below then packDecimal c j else 0
     else packDecimal (c + 1) j
 
+/-! ## The other floats, with a table of powers of ten -/
+
+/-- `⌊2^n / 10^(K-324)⌋` for the `n` that puts it between 2^127 and 2^128; `n` is found from `⌊i · log₂ 10⌋ = (i · 1741647) / 2^19`. -/
+def Internal.powerOfTen128 (K : Nat) : Nat :=
+  if K ≤ 324 then (10 ^ (324 - K) <<< 127) >>> (((324 - K) * 1741647) >>> 19)
+  else (1 <<< (128 + (((K - 324) * 1741647) >>> 19))) / 10 ^ (K - 324)
+/-- The upper words of `powerOfTen128 0`, …, `powerOfTen128 616`. -/
+def Internal.powersOfTenHigh : Array UInt64 := Array.ofFn (n := 617) fun i => (powerOfTen128 i.val >>> 64).toUInt64
+/-- The lower words. -/
+def Internal.powersOfTenLow : Array UInt64 := Array.ofFn (n := 617) fun i => (powerOfTen128 i.val).toUInt64
+/-- An element of a table, or 0. -/
+@[inline] def Internal.tableWord (t : @& Array UInt64) (i : UInt64) : UInt64 := if h : i.toNat < t.size then t[i.toNat] else 0
+
+/-- `(c, r)` for the product of `m < 2^56` and `P1 · 2^64 + P0`: it is `(c · 2^59 + r) · 2^68` up to less than `2^68 (m + 1)`, and
+`r < 2^59`. -/
+@[inline] def Internal.zmijProduct (m P1 P0 : UInt64) : UInt64 × UInt64 :=
+  let mid0 := m * P1
+  let mid := mid0 + mulHigh m P0
+  let hi := mulHigh m P1 + (if mid < mid0 then 1 else 0)
+  ((hi <<< 1) ||| (mid >>> 63), (mid >>> 4) &&& 0x7FFFFFFFFFFFFFF)
+
+/-- The choice of `zmijFloat?`: `c + r / 2^59` is the float in units of `10^k`, up to less than `2 / 2^59` above it, and `H`
+and `B` are, up to less than `1 / 2^59` below them, half the distance to the next float and to the one before. -/
+@[inline] def Internal.zmijChoose (neg : Bool) (k : Int) (c r H B : UInt64) : Option JsonNumber :=
+  let d := c % 10
+  if d * 0x800000000000000 + r + 2 ≤ B then some (JsonNumber.make neg (c / 10).toNat (k + 1))
+  else if (10 - d) * 0x800000000000000 - r < H then some (JsonNumber.make neg (c / 10 + 1).toNat (k + 1))
+  else if B + 1 < d * 0x800000000000000 + r && H + 3 < (10 - d) * 0x800000000000000 - r then
+    if r + 2 ≤ 0x400000000000000 then
+      if r + 2 ≤ B then some (JsonNumber.make neg c.toNat k) else none
+    else if 0x400000000000000 < r && 0x800000000000000 - r < H then some (JsonNumber.make neg (c + 1).toNat k)
+    else none
+  else none
+
+/-- For the biased exponent `be` of a float: the place `K = k + 324` in the table, where `10^k ≤ 2^e < 10^(k+1)`, and the shift `h`. -/
+@[inline] def Internal.zmijExponents (be : UInt64) : UInt64 × UInt64 :=
+  if be < 1075 then
+    let w : UInt64 := 1075 - (if be = 0 then 1 else be)
+    let j : UInt64 := ((w * 315653) >>> 20) + 1
+    (324 - j, (4 : UInt64) + w - ((j * 1741647) >>> 19))
+  else
+    let e : UInt64 := be - 1075
+    let t : UInt64 := (e * 315653) >>> 20
+    (324 + t, if t = 0 then 4 - e else (5 : UInt64) + ((t * 1741647) >>> 19) - e)
+
+-- The way of zmij (https://github.com/vitaut/zmij): the value is multiplied by a power of ten of 128 bits from a table, and a
+-- multiple of ten in the interval is tried first. The code is written anew; see CREDITS.md.
+/-- The shortest number for a float with the bits `b`, or `none` where it does not decide. The float is `m · 2^e`, and
+`10^k ≤ 2^e < 10^(k+1)`. In units of `10^k` the float is `X = 4 m Z` and half the distance to its neighbours is `2 Z`, where
+`Z = 2^(e-2) / 10^k`, and the table gives `Z · 2^(125 + h)` for some `h` from 1 to 4. `X` is known up to `2^(-58)`, and where
+a comparison is closer than that, or `m < 128`, the result is `none`. -/
+def Internal.zmijFloat? (b : UInt64) : Option JsonNumber :=
+  let be := (b >>> 52) &&& 0x7FF
+  let f := b &&& 0xFFFFFFFFFFFFF
+  if 2046 ≤ be then none else
+  let m := if be = 0 then f else f ||| 0x10000000000000
+  if m < 128 then none else
+  let kh := zmijExponents be
+  let K := kh.1
+  let h := kh.2
+  let P1 := tableWord powersOfTenHigh K
+  let q := zmijProduct (m <<< (4 - h)) P1 (tableWord powersOfTenLow K)
+  if 0x800000000000000 < q.2 + 2 then none else
+  let H := P1 >>> (h + 1)
+  zmijChoose (b >>> 63 ≠ 0) ((K.toNat : Int) - 324) q.1 q.2 H (if f = 0 && 1 < be then H >>> 1 else H)
+
 open Internal
 
 namespace JsonNumber
@@ -172,10 +238,16 @@ def _root_.JsonLib.Internal.JsonNumber.searchFloat? (x : Float) : Option JsonNum
   | .zero _ => some zero
   | _ => none
 
+/-- `ofFloat?` for the floats that `shortestWord` does not take: out of line, so that the usual floats do not carry it. -/
+@[noinline] def _root_.JsonLib.Internal.JsonNumber.otherFloat? (x : Float) : Option JsonNumber :=
+  match Internal.zmijFloat? x.toBits with
+  | some n => some n
+  | none => Internal.JsonNumber.searchFloat? x
+
 /-- The shortest number that `toFloat` turns into `x`; `none` for the infinities and NaN. Both zeros give 0. -/
 def ofFloat? (x : Float) : Option JsonNumber :=
   let q := shortestWord x.toBits
-  if q = 0 then Internal.JsonNumber.searchFloat? x else some (make (x.toBits >>> 63 ≠ 0) (q >>> 5).toNat (-((q &&& 31).toNat : Int)))
+  if q = 0 then Internal.JsonNumber.otherFloat? x else some (make (x.toBits >>> 63 ≠ 0) (q >>> 5).toNat (-((q &&& 31).toNat : Int)))
 
 end JsonNumber
 
