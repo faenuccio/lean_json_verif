@@ -476,6 +476,39 @@ def Internal.zmijFloat? (b : UInt64) : Option JsonNumber :=
   let H := P1 >>> (h + 1)
   zmijChoose (b >>> 63 ≠ 0) ((K.toNat : Int) - 324) q.1 q.2 H (if f = 0 && 1 < be then H >>> 1 else H)
 
+/-- The shortest number for the integer `N` that is a float, where `[lo, hi]` is the interval of the integers that are rounded to it and
+`u = 10^k`: the multiple of `10 u` in it if there is one (there is at most one), else the multiple of `u` nearest to `N` if it is
+in it, else `none`. -/
+@[inline] def Internal.integerPick (neg : Bool) (N lo hi u : UInt64) (k : Int) : Option JsonNumber :=
+  let T := 10 * u
+  let q := hi / T
+  if lo ≤ q * T then some (JsonNumber.make neg q.toNat (k + 1))
+  else
+    let c := N / u
+    let r := N % u
+    let a := if 2 * r < u || (2 * r == u && c % 2 == 0) then c else c + 1
+    if lo ≤ a * u && a * u ≤ hi then some (JsonNumber.make neg a.toNat k) else none
+
+/-- The shortest number for a float that is an integer from 2^54 to 2^64, decided exactly in integers, where `zmijFloat?` gives up
+for the ties. The integers that are rounded to the float are those from `lo` to `hi`, the ends excluded if the mantissa is odd (half
+way between two floats the even one is taken). `none` outside that range, and where `integerPick` gives `none`. -/
+def Internal.integerFloat? (b : UInt64) : Option JsonNumber :=
+  let be := (b >>> 52) &&& 0x7FF
+  if be < 1077 || 1086 < be then none else
+  let f := b &&& 0xFFFFFFFFFFFFF
+  let e := be - 1075
+  let N := (f ||| 0x10000000000000) <<< e
+  let H : UInt64 := 1 <<< (e - 1)
+  let B := if f = 0 then H >>> 1 else H
+  let odd := f &&& 1
+  let lo := N - B + odd
+  let hi := N + H - odd
+  let neg := b >>> 63 ≠ 0
+  if e ≤ 3 then integerPick neg N lo hi 1 0
+  else if e ≤ 6 then integerPick neg N lo hi 10 1
+  else if e ≤ 9 then integerPick neg N lo hi 100 2
+  else integerPick neg N lo hi 1000 3
+
 open Internal
 
 namespace JsonNumber
@@ -552,7 +585,10 @@ def _root_.JsonLib.Internal.JsonNumber.searchFloat? (x : Float) : Option JsonNum
 @[noinline] def _root_.JsonLib.Internal.JsonNumber.otherFloat? (x : Float) : Option JsonNumber :=
   match Internal.zmijFloat? x.toBits with
   | some n => some n
-  | none => Internal.JsonNumber.searchFloat? x
+  | none =>
+    match Internal.integerFloat? x.toBits with
+    | some n => some n
+    | none => Internal.JsonNumber.searchFloat? x
 
 /-- The shortest number that `toFloat` turns into `x`; `none` for the infinities and NaN. Both zeros give 0. -/
 def ofFloat? (x : Float) : Option JsonNumber :=
