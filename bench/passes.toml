@@ -1,46 +1,54 @@
 # The passes of the final measurement, run by `bench.py pass N` (see "A final run in passes" in README.md). A pass is a list of
 # chunks, each a run of its own (`bench.py run --name final-N-CHUNK ...`), so that a stop leaves the finished chunks; when a pass
-# is done, or stopped and run again, the chunks are joined into `final-N` (`bench.py merge`) and the charts are drawn from that.
-# The tests are the same in every pass, so that passes can be joined; every chunk is measured on one core, the same for all.
+# is done, or stopped and run again, the chunks are joined into `final-N` (together with `final-(N-1)`, if there is one) and the charts
+# are drawn from that. The tests are the same in every pass, so that passes can be joined; every chunk is measured on one core, the same for all.
+# After each pass the measuring stops: its results and charts are committed first (README.md).
 
-# Pass 1, coarse: five processes for each result, the tests of the charts. First the latest version of our library, in two ways (with
-# and without its routines in C) beside all the other libraries; then the milestones, our library only. Every result of a library is
-# scaled by that run's measurement of Lean core, serde_json, yyjson and simdjson, which is in the first chunk, so a chunk of the
-# milestones has no references of its own.
+# Pass 1: the latest version of our library, in two ways (with and without its routines in C), beside all the other libraries, with five
+# processes for each result, on the tests of the charts. Then a short closing chunk, to see how far the machine drifted.
 [pass.1]
 rounds = 5
 points = ["scanning", "structure", "typed", "whole", "integers", "decimals_17", "exponents", "documents_100k", "size_1KB", "size_100KB", "size_10MB"]
 tasks = ["read", "write", "read-typed", "write-typed"]
-# The steps of steps.toml measured together with the libraries in the first chunk (both of them: they are one commit built in two ways).
+# The steps of steps.toml (both of them: one commit built in two ways).
 latest = ["c-routines", "c-routines-lean"]
 libraries = ["lean-core", "serde", "yyjson", "simdjson", "python", "rapidjson", "nlohmann"]
-# The milestones of the performance stage, in the order in which they are measured. The twelfth is the latest version.
-#  1 the earlier library, UTF-8 corrected     2 the new library (#28)      3 #34 the writer           4 #39 an index of half the size
-#  5 #51 strings eight bytes at a time        6 #61 texts indexed 16 bytes at a time                  7 #65 trees read straight from the text
-#  8 #74 numbers one object in the tree       9 #85 hash values of names   10 #107 typed structures straight from the text
-# 11 #113 floats written with a table of powers of ten                      12 the final version (c-routines)
-milestones = ["baseline", "new", "writer", "half-index", "strings", "index-16", "direct", "flat-numbers", "name-hashes", "direct-typed-2", "zmij-floats"]
-# A step with modes is measured in a chunk for each, on the tasks that the charts draw for it: trees for reading and writing, documents for typed data.
+milestones = []
 [pass.1.modes]
 tree = ["read", "write"]
 document = ["read-typed", "write-typed"]
-# A closing chunk, after all others and not joined with them: the four libraries that scale the charts, measured again on a few points, to
-# see how far the machine drifted since the first chunk. `drift.md` in the joined results gives, for each library, the time now divided by the time then.
+# The closing chunk, after the first and not joined with it: the four libraries that scale the charts, measured again on a few points. `drift.md`
+# in the joined results gives, for each library, the time now divided by the time then.
 [pass.1.closing]
 points = ["strings_plain", "records", "twitter", "size_10MB"]
 tasks = ["read", "write"]
 libraries = ["lean-core", "serde", "yyjson", "simdjson"]
 
-# Pass 2, fill in: the other steps of steps.toml, in their order, with the same tests and five processes for each; joined with pass 1
-# (`final-2` has everything of `final-1` too), the charts have all the steps. The drivers of OCaml, Node and Java (yojson, node, jackson;
-# see "Three more drivers" in README.md) are measured in the last chunk: a slot that is empty until their drivers are merged.
-# Not planned yet: ten processes for each result of the steps, and the points that the charts do not draw.
+# Pass 2: the milestones of the performance stage, our library only, joined with pass 1 (`final-2` has everything of `final-1`; the results are
+# scaled by the measurement of the four libraries in pass 1). The twelfth milestone is the latest version, in pass 1.
+#  1 the earlier library, UTF-8 corrected     2 the new library (#28)      3 #34 the writer           4 #39 an index of half the size
+#  5 #51 strings eight bytes at a time        6 #61 texts indexed 16 bytes at a time                  7 #65 trees read straight from the text
+#  8 #74 numbers one object in the tree       9 #85 hash values of names   10 #107 typed structures straight from the text
+# 11 #113 floats written with a table of powers of ten
+# A step with modes is measured in a chunk for each, on the tasks that the charts draw for it: trees for reading and writing, documents for typed data.
 [pass.2]
+rounds = 5
+points = ["scanning", "structure", "typed", "whole", "integers", "decimals_17", "exponents", "documents_100k", "size_1KB", "size_100KB", "size_10MB"]
+tasks = ["read", "write", "read-typed", "write-typed"]
+milestones = ["baseline", "new", "writer", "half-index", "strings", "index-16", "direct", "flat-numbers", "name-hashes", "direct-typed-2", "zmij-floats"]
+[pass.2.modes]
+tree = ["read", "write"]
+document = ["read-typed", "write-typed"]
+
+# Pass 3, fill in: the other steps of steps.toml, in their order, with the same tests and five processes for each, joined with pass 2; the charts
+# have all the steps. The drivers of OCaml, Node and Java (yojson, node, jackson; see "Three more drivers" in README.md) are measured in the last
+# chunk: a slot that is empty until their drivers are merged. Not planned yet: ten processes for each result, and the points that the charts do not draw.
+[pass.3]
 rounds = 5
 points = ["scanning", "structure", "typed", "whole", "integers", "decimals_17", "exponents", "documents_100k", "size_1KB", "size_100KB", "size_10MB"]
 tasks = ["read", "write", "read-typed", "write-typed"]
 milestones = ["before-utf8-fix", "renamed", "powers", "small-values", "errors", "fields", "lines", "pieces", "floats", "repeated", "ascii", "long-strings", "long-integers", "few-escapes", "canonical", "floats-written", "typed-numbers", "typed-objects", "string-blocks", "names-length", "long-numbers", "digit-pairs", "checked-once", "small-texts", "typed-checked", "names-once", "strings-once", "members-no-tree", "direct-typed-1", "direct-typed-3a", "escape-runs", "big-integers", "small-names", "digit-groups"]
 later = []  # "yojson", "node", "jackson", when their drivers are built
-[pass.2.modes]
+[pass.3.modes]
 tree = ["read", "write"]
 document = ["read-typed", "write-typed"]

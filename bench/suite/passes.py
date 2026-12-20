@@ -87,6 +87,14 @@ def passes(arguments):
         drift(prefix, f"{prefix}-{found[0][0]}", f"{prefix}-closing", RESULTS / joined / "drift.md")
     if len(done) < len(found):
         print(f"{len(found) - len(done)} of {len(found)} runs are not finished: run the same command again to continue")
+    else:
+        later = f"bench/bench.py pass {arguments.number + 1}" + (" --final" if arguments.final else "")
+        print(f"""
+PASS {arguments.number} IS DONE. Stop measuring now. Next:
+  1. look at bench/results/{joined}/report.md and drift.md, and at the charts in bench/results/{joined}/
+  2. redraw the committed charts:   bench/bench.py speed --steps {' '.join(drawn)} results/{joined}
+  3. commit bench/results/{joined}, its chunks and the charts in bench/ in a pull request, and have it merged
+  4. only then the next pass:       {later if str(arguments.number + 1) in load("passes.toml")["pass"] else "(none planned yet)"}""")
 
 
 def has_all(joined, name):
