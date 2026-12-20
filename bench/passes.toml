@@ -42,13 +42,13 @@ document = ["read-typed", "write-typed"]
 
 # Pass 3, fill in: the other steps of steps.toml, in their order, with the same tests and five processes for each, joined with pass 2; the charts
 # have all the steps. The drivers of OCaml, Node and Java (yojson, node, jackson; see "Three more drivers" in README.md) are measured in the last
-# chunk: a slot that is empty until their drivers are merged. Not planned yet: ten processes for each result, and the points that the charts do not draw.
+# chunk. Not planned yet: ten processes for each result, and the points that the charts do not draw.
 [pass.3]
 rounds = 5
 points = ["scanning", "structure", "typed", "whole", "integers", "decimals_17", "exponents", "documents_100k", "size_1KB", "size_100KB", "size_10MB"]
 tasks = ["read", "write", "read-typed", "write-typed"]
 milestones = ["before-utf8-fix", "renamed", "powers", "small-values", "errors", "fields", "lines", "pieces", "floats", "repeated", "ascii", "long-strings", "long-integers", "few-escapes", "canonical", "floats-written", "typed-numbers", "typed-objects", "string-blocks", "names-length", "long-numbers", "digit-pairs", "checked-once", "small-texts", "typed-checked", "names-once", "strings-once", "members-no-tree", "direct-typed-1", "direct-typed-3a", "escape-runs", "big-integers", "small-names", "digit-groups"]
-later = []  # "yojson", "node", "jackson", when their drivers are built
+later = ["yojson", "node", "jackson"]  # drawn on the scale of the four libraries of pass 1, which `final-3` has through `final-2`
 [pass.3.modes]
 tree = ["read", "write"]
 document = ["read-typed", "write-typed"]
