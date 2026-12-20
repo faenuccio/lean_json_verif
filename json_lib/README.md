@@ -572,7 +572,7 @@ Helpers that nothing public needs are in the namespace `JsonLib.Internal` (for e
 | `TreeMap` | reading and writing of `Std.TreeMap String α` |
 | `Canonical` | `Json.writeCanonical`, after RFC 8785 (JCS, JSON Canonicalization Scheme) |
 | `Interop` | conversion to and from `Lean.Json`; only with `import JsonLib.Interop` |
-| `Internal.CRoutine` | `c_routine`: whether the routines in C replace their definitions (`lake build -K pure=true` leaves them out) |
+| `Internal.CRoutine` | `c_routine`: whether the routines in C replace their definitions (`lake -R -K pure=true build` leaves them out) |
 | `Types`, `Options`, `Errors` | |
 
 ## The main guarantees, and how to check them
@@ -846,10 +846,19 @@ overlong forms, surrogates, above U+10FFFF) at every place, characters of every 
 result; every number of digits and power of ten, `2^64 - 1`, 0 to 24 digits after the point, after strings shared or not, at and
 around their capacity. The fuzzer (`json_lib_fuzz`) and every test of the other packages run with them.
 
-`lake build -K pure=true` (`-R` as well where the package was built before; in a requirement `options = { pure = "true" }`) builds the
-library without them, all in Lean: the commands marked `c_routine` are left out and `c/routines.c` is neither compiled nor linked
-(`JsonLib/Internal/CRoutine.lean`). CI builds and tests both. With the routines, Lake loads the library compiled where `#eval` or
-`#guard` run its code in another package (`precompileLibrary`), since the interpreter cannot run C that is not loaded.
+`lake -R -K pure=true build` (in a requirement `options = { pure = "true" }`) builds the library without them, all in Lean: the
+commands marked `c_routine` are left out and `c/routines.c` is neither compiled nor linked (`JsonLib/Internal/CRoutine.lean`). The
+first line of `lake test` says which setting it tests (`routines in C: on` or `off`). CI builds and tests both.
+
+Lake keeps the setting it was last configured with, in both directions: after `lake -R -K pure=true build`, a plain `lake build` is
+still all in Lean, and after a build with the routines, `lake -K pure=true build` without `-R` still builds them. `-R` makes Lake
+read the options again: `lake -R build` for the routines, `lake -R -K pure=true build` for none.
+
+`#eval` and `#guard` run the code of the library in the interpreter, which calls a routine in C only if the library is loaded
+compiled. In a package that requires it, Lake builds and loads it so (`precompileLibrary`), and `lake lean File.lean` does as well;
+`lake env lean File.lean` does not, and with the routines there it stops with "Could not find native implementation of external
+declaration 'JsonLib.Internal.extractStringC'" (or `sliceC`, `pushIntegerC`, `pushPointC`). In the modules of the library itself,
+`#eval` of code that reaches a routine fails the same way after its `c_routine` lines. Use `lake lean`, or the pure setting.
 
 ### The stack
 

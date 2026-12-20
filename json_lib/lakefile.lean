@@ -11,14 +11,17 @@ package JsonLib where
   testDriver := "growth"
   leanOptions := #[⟨`autoImplicit, false⟩]
 
-/-- `lake build -K pure=true` (or `require JsonLib ... with NameMap.empty.insert `pure "true"`): the library without its routines in C,
-all in Lean. By default they are compiled and linked: `c/routines.c`, see `JsonLib/Internal/Routines.lean`. -/
+/-- `lake -R -K pure=true build` (or ``require JsonLib ... with NameMap.empty.insert `pure "true"``): the library without its routines
+in C, all in Lean. By default they are compiled and linked: `c/routines.c`, see `JsonLib/Internal/CRoutine.lean`. Lake keeps the
+setting until it is configured again with `-R`, in both directions (see `README.md`). -/
 def pure : Bool := get_config? pure == some "true"
 
 /-- The routines in C, compiled by the C compiler of the Lean toolchain, as Lean's own C is. -/
 target routines.o pkg : FilePath := do
   let src ← inputTextFile (pkg.dir / "c" / "routines.c")
-  buildLeanO (pkg.buildDir / "c" / "routines.o") src #[] #["-O3", "-DNDEBUG", "-fPIC"]
+  -- Position-independent code off Windows, as Lake compiles Lean's own C.
+  let pic := if Platform.isWindows then #[] else #["-fPIC"]
+  buildLeanO (pkg.buildDir / "c" / "routines.o") src #[] (#["-O3", "-DNDEBUG"] ++ pic)
 
 -- The library, after `docs/proposals/library-design.md`. This package has no dependencies.
 -- `JsonLib.Interop` is compiled too, but `JsonLib` does not import it.
@@ -35,7 +38,9 @@ lean_lib JsonLib where
   precompileLibrary := !pure
 
 -- `lake test`: the routines in C against their definitions in Lean (`Routines.lean`), then whether the time grows linearly.
-lean_lib Routines
+lean_lib Routines where
+  -- So that `lake test` says which setting it tests.
+  leanOptions := #[⟨`weak.JsonLib.Internal.cRoutines, !pure⟩]
 
 lean_exe growth where
   root := `Growth

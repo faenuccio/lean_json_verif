@@ -1,4 +1,5 @@
 import JsonLib
+import JsonLib.Internal.CRoutine
 
 /-!
 # The routines in C against their definitions
@@ -8,13 +9,21 @@ import JsonLib
 routine runs, and compared with a definition of the same value from Lean core, written again here: on the edge cases (bounds
 beyond the array, empty ranges, `i > j`, invalid UTF-8, surrogates, overlong forms, every length up to 70 with a character that
 is not ASCII at every place, strings shared or not and at their capacity, numbers at every power of ten and 2^64 - 1) and on
-random inputs. With `lake build -K pure=true` the same checks test the definitions in Lean. `lake test` runs them first
+random inputs. With `lake -R -K pure=true build` the same checks test the definitions in Lean. `lake test` runs them first
 (`Growth.lean`).
 -/
 
 open JsonLib.Internal
 
 namespace Routines
+
+open Lean Elab Term in
+/-- `true` if this file is compiled with the routines in C in (`JsonLib.Internal.cRoutines`, which the lakefile sets as for the
+library), `false` with `-K pure=true`. -/
+elab "c_routines_in%" : term => return toExpr (cRoutines.get (← getOptions))
+
+/-- Whether the routines in C are in: `lake build` and the library is built with them, `lake -R -K pure=true build` without. -/
+def inC : Bool := c_routines_in%
 
 /-- A small generator of pseudo-random numbers (xorshift). -/
 structure Rng where

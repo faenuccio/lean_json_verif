@@ -2492,7 +2492,7 @@ digits at once; the C routines write them with one check of the capacity.
 ### D3. Routines in C for strings and digits
 
 **Decision.** Strings made from the bytes of the text, and the digits of numbers, are written by four small routines in C
-(`json_lib/c/routines.c`), on by default; `lake build -K pure=true` builds the library all in Lean. No proposal to Lean core is
+(`json_lib/c/routines.c`), on by default; `lake -R -K pure=true build` builds the library all in Lean. No proposal to Lean core is
 made: the largest part of the gain for strings would come from core's own C (`String.fromUTF8` and `ByteArray.validateUTF8` take
 one byte at a time, 0.22 and 0.63 ns for each byte of ASCII), but this is left as a note.
 
@@ -2531,7 +2531,7 @@ into loops, and ours each make or fill a string (one allocation or one copy); it
 that requires the library.
 
 `bench.py placement` 5b7a57a against this change (7 layouts, 3 rounds; ratio of the time, range over layouts; reading measured on
-59225bf, which differs only in the digits):
+an earlier state of this change, which differs only in the digits):
 
 | input | tree read | tree write | typed read (document) | typed write | read-use (document) |
 |---|---|---|---|---|---|

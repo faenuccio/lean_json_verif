@@ -91,7 +91,7 @@ jobs:
       - name: The library without C, and its tests
         working-directory: json_lib
         run: |
-          lake -K pure=true build --wfail
+          lake -R -K pure=true build --wfail
           lake -K pure=true test
           lake -K pure=true exe arithmetic
           # Nothing compiled calls a routine in C.

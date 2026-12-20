@@ -7,7 +7,7 @@ Four functions have a routine in C (`c/routines.c`): `slice` and `extractString`
 `pushPoint` (`JsonLib.Internal.Write`). Next to each, the routine is `@[extern]` on a definition that is the function itself, and
 a `@[csimp]` lemma, proved by `rfl`, puts it in place of the function in the code compiled after it. A command
 after `c_routine` is elaborated only when the option `JsonLib.Internal.cRoutines` is on, which the lakefile of this package
-sets, as it compiles and links `c/routines.c`; with `lake build -K pure=true` it does neither, and the library is all in Lean.
+sets, as it compiles and links `c/routines.c`; with `lake -R -K pure=true build` it does neither, and the library is all in Lean.
 Elsewhere (a copy of the sources built by another lakefile, as `json_lib_verif/scripts/check_library.sh` does) the option is
 off. Proofs see the definitions in Lean in both settings, and no statement depends on the setting.
 -/

@@ -70,7 +70,7 @@ workspace. [The guide](json_lib/README.md#guide) shows how to read, change and w
 
 The library has four small routines in C (`json_lib/c/routines.c`, which Lake compiles and links for you); they are trusted, see
 [the routines in C](json_lib/README.md#the-routines-in-c). With `options = { pure = "true" }` in the requirement (in a
-`lakefile.lean`: `require JsonLib from git ... with NameMap.empty.insert `pure "true"`) the library is built all in Lean, without them.
+`lakefile.lean`: ``require JsonLib from git ... with NameMap.empty.insert `pure "true"``) the library is built all in Lean, without them.
 
 ## If you used the earlier library
 
