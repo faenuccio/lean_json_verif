@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-20. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4, F4b, S1 and N2, and T5 was measured and designed, with its stages 1, 2 and 3a done (#106, #107, #114) and stage 2b measured and left (#109); their
+Status: third version, 2026-12-20. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4, F4b, S1, N2 and F5, and T5 was measured and designed, with its stages 1, 2 and 3a done (#106, #107, #114) and stage 2b measured and left (#109); their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -2416,6 +2416,73 @@ comparisons, which lost more (1.17 to 1.19 for names that differ at byte 1, befo
 for a repetition); lowering it to 360 gave up `customer_id`-like names (1.03 to 1.09 in place of 0.80). Records gain 16 to 18 %,
 citm_catalog 15 to 18 %, twitter 1 to 3 %. An object whose values are arrays or objects usually has more than 16 entries and takes the old path, which is probably why twitter gains only 1 to 3 %. The aim of no loss above 1.05 is not reached for these 16- and 28-byte inputs, whose names agree in
 all but one byte; the inputs of the review of the first version that lost 1.2 to 1.37 are now at 0.80 to 0.86 and 1.02 to 1.07.
+
+### F5. All digits of a number written one after another
+
+**Why.** After F3 a long number was still written by a division for each two digits, and the digits of an integer from 16 digits on
+by `Nat.repr` (a string made and appended). A trial with C routines (D3) wrote decimals in 0.63 to 0.78 of the time, and a first C version that
+still pushed one character at a time was slower than Lean: the gain comes from writing the digits without a call for each, not from C.
+The question was how much pure Lean can get.
+
+**Now.** `pushEight` writes the eight digits of `x < 10^8`, `pushFour` four, as straight-line code of `pushTwo` (no division by 10 for each digit
+and no recursion). `pushInteger` writes up to six digits as before (`pushTiny`, `pushSix`, inline); from seven digits `pushLarge` splits the
+number into its last four or eight digits and a head, which it writes the same way, so integers of 16 to 19 digits no longer take `Nat.repr`.
+`pushPoint` writes, for a number with eight or more digits after the point, the last eight at a time (`pushBlocks`) and below that as before
+(`pushPairs`), chosen by an inline test, so short decimals pay no call. The equalities for the compiler are those of F3 (`pushInteger_eq`,
+`pushPoint_toList`, `pushDigits_fast`, `pushFixed_fast`), with the same statements. Only `Write.lean` changes: +247 and -109 lines, some of them
+lemmas that moved; about 45 lines of code and 100 of proof (`pushFour_toList`, `pushEight_toList`, `pushTiny_toList`, `pushSix_toList`,
+`pushLarge_toList`, `pushPairs_toList`, `pushBlocks_toList`), all from `toDigits n = toDigits (n / 10^k) ++ lastDigits n k`, `lastDigits_add` and
+`lastDigits_mod`. Axioms: `propext`, `Classical.choice`, `Quot.sound`. The text written is the same, byte for byte: 53 files (the
+benchmark data and 19 more with integers of 1 to 19 digits and decimals of many shapes) as a tree and typed, and 10 million rounds of
+random integers (1 to 64 bits, signed, beyond 64 bits), `pushPoint` with 0 to 26 digits after the point (against a meaning made from `Nat.repr`),
+and floats of random bits, of 1 to 17 digits and integer-valued, as tree and typed.
+
+`bench.py placement` 7784548 against this change (7 layouts, 3 rounds; ratio of the time, range over layouts):
+
+| input | tree write | typed write |
+|---|---|---|
+| canada | 0.850 to 0.883, faster | 0.883 to 0.911, faster |
+| decimals_17 | 0.808 to 0.873, faster | 0.871 to 0.896, faster |
+| citm_catalog | 0.921 to 0.955, faster | (no type in the suite) |
+| twitter | 0.966 to 1.040, placement | |
+| integers of 1; 2; 1 to 3; 4 to 6 digits | 0.94 to 1.05; 0.98 to 1.05; 0.96 to 1.03; 0.98 to 1.01, placement | 1.00; 1.00; 0.96 to 1.05; 0.98 to 1.02, placement |
+| integers of 7; 8; 7 to 10 digits | 0.85 to 0.87; 0.82 to 0.87; 0.83 to 0.87, faster | 0.77 to 0.78; 0.80; 0.79 to 0.85, faster |
+| integers of 11 to 19; 16 to 19 digits | 0.81 to 0.84; 0.86 to 0.91, faster | 0.81 to 0.84; 0.82 to 0.87, faster |
+| records, lottie, github_events, integers, exponents, gsoc-2018, orders, products | 0.93 to 1.04, placement | 0.93 to 1.02, placement |
+
+Beyond the corpus (100,000 numbers each; tree write, typed write):
+
+| input | tree | typed |
+|---|---|---|
+| negative integers of 1 to 19 digits | 0.89 to 0.91 | 0.90 to 0.94 |
+| decimals with one place | 0.93 to 0.96 | 0.94 to 0.995 |
+| two places below 100 | 0.985 to 1.047, placement | 0.98 to 0.99 |
+| two places below 100,000 (money) | 0.84 to 0.90 | 0.92 to 0.94 |
+| six places | 0.92 to 0.95 | 0.95 to 0.96 |
+| nine places below 1 | 0.83 to 0.86 | 0.87 to 0.90 |
+| 10 to 12 places | 0.89 to 0.91 | 0.89 to 0.91 |
+| 0 to 12 places, mixed | 0.93 to 0.96 | 0.93 to 0.95 |
+| 17 digits below 1 | 0.87 to 0.94 | 0.86 to 0.88 |
+| 17 digits, wide range of exponents | 0.91 to 0.98 | 0.91 to 0.93 |
+
+No input is slower in every layout. The gain is about half of that of the C routines (canada 0.71 to 0.74 there, decimals_17 0.63 to 0.69).
+
+**The ceiling.** A `String.push` costs about 1 ns: 17 pushes of one character take 16 ns, and a number of 17 digits takes 30 ns before and
+22 to 24 ns after, so about 14 ns of arithmetic and recursion are gone and the pushes stay. Pure Lean has no call that appends several
+digits at once; the C routines write them with one check of the capacity.
+
+**Tried and rejected.**
+* Appending strings from a table of two, three or four digits (100 to 10,000 strings): an append costs 4 to 5 ns against 1 for a push, and the tables
+  of three and four digits are not in the first level of the cache: 0 to 30 % slower than before for every length.
+* The eight digits computed in one word by parallel arithmetic on the bytes (SWAR) and then pushed one by one: no faster than the scalar code above
+  (22.6 ns for the scalar code and 22.0 for the SWAR code, 17 digits), and a proof about the lanes of a word would be much longer.
+* Dividing by `10^f` once for numbers with a point, then writing the integer part and the fraction with their own digits: no gain (27.2 ns
+  against 27.5 for 17 digits with 15 after the point; slower for short ones).
+* Appending a word of digit bytes in one call: needs `extern`, which is the C trial.
+* A writer on `ByteArray`, writing the digits with stores into reserved room: would come near the C numbers, but the whole writer
+  and its proofs are on `String`; not tried.
+* A first version in which `pushInteger` was itself recursive was 5 to 8 % slower for integers of 1 and 2 digits (no longer inlined), and one where
+  `pushPoint` tested for eight digits at each step was 1.3 to 7 % slower for short decimals; the inline test of the final version removes both.
 
 ## The ideas
 
