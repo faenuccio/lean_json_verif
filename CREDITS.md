@@ -69,7 +69,8 @@ measure against are listed at the end.
 * **Two digits for each division by 100**, a well-known technique: A. Alexandrescu, "Three Optimization Tips for C++", a talk of
   2012 ([transcript](https://engineering.fb.com/2013/03/15/developer-tools/three-optimization-tips-for-c/)), and `digits2`, the
   table of digit pairs of the [{fmt}](https://github.com/fmtlib/fmt) library. We write the two digits of a pair one by one, without
-  a table. `pushWord`, `pushPoint` and `pushInteger` in `json_lib/JsonLib/Internal/Write.lean`; step F3.
+  a table. `pushWord`, `pushPoint` and `pushInteger` in `json_lib/JsonLib/Internal/Write.lean`; step F3. Step F5 writes the last four or
+  eight digits one after another in the same way (`pushFour`, `pushEight`); no other source.
 * **Counting bits in parallel**, a well-known method, described as "Counting bits set, in parallel" in Sean Eron Anderson's
   [Bit Twiddling Hacks](https://graphics.stanford.edu/~seander/bithacks.html). `lowestBit` in `json_lib/JsonLib/Internal/Marks.lean`.
 * **yyjson_benchmark**, [github.com/ibireme/yyjson_benchmark](https://github.com/ibireme/yyjson_benchmark): its description of what

@@ -408,12 +408,6 @@ decreasing_by
   rw [UInt64.toNat_div]
   exact Nat.div_lt_self (by simp at h; omega) (by decide)
 
-/-- Append `u · 10^(-f)`, with `f` digits after the point, two for each division. -/
-def pushPoint (out : String) (u : UInt64) : (f : Nat) → String
-  | 0 => (pushWord out u).push '.'
-  | 1 => ((pushWord out (u / 10)).push '.').push (digitOf (u % 10))
-  | f + 2 => ((pushPoint out (u / 100) f).push (digitOf (u % 100 / 10))).push (digitOf (u % 10))
-
 theorem digitOf_mod (u : UInt64) : digitOf (u % 10) = (u.toNat % 10).digitChar := by
   rw [digitOf_eq (by rw [UInt64.toNat_mod]; exact Nat.mod_lt _ (by decide)), UInt64.toNat_mod]; rfl
 
@@ -448,17 +442,57 @@ theorem pushWord_toList (out : String) (u : UInt64) : (pushWord out u).toList = 
 /-- The two digits of `r < 100`. -/
 @[inline] def pushTwo (out : String) (r : UInt64) : String := (out.push (digitOf (r / 10))).push (digitOf (r % 10))
 
-/-- `pushWord`, but up to six digits without a call, and from 16 digits up to 2^63 by `Nat.repr`. -/
+/-- The four digits of `x < 10000`, with zeros in front. -/
+@[inline] def pushFour (out : String) (x : UInt64) : String := pushTwo (pushTwo out (x / 100)) (x % 100)
+
+/-- The eight digits of `x < 10^8`, with zeros in front: all of them written one after the other, by divisions by constants that do not wait for each other. -/
+@[inline] def pushEight (out : String) (x : UInt64) : String := pushFour (pushFour out (x / 10000)) (x % 10000)
+
+/-- The digits of `u < 10^4`, without a call. -/
+@[inline] def pushTiny (out : String) (u : UInt64) : String :=
+  if u < 100 then (if u < 10 then out.push (digitOf u) else pushTwo out u)
+  else if u < 1000 then pushTwo (out.push (digitOf (u / 100))) (u % 100)
+  else pushTwo (pushTwo out (u / 100)) (u % 100)
+
+/-- The digits of `10^4 ≤ u < 10^6`, without a call. -/
+@[inline] def pushSix (out : String) (u : UInt64) : String :=
+  let r := u % 10000
+  pushTwo (pushTwo (if u < 100000 then out.push (digitOf (u / 10000)) else pushTwo out (u / 10000)) (r / 100)) (r % 100)
+
+/-- The digits of `u < 10^6`. -/
+@[inline] def pushSmall (out : String) (u : UInt64) : String := if u < 10000 then pushTiny out u else pushSix out u
+
+/-- The digits of `u ≥ 10^6`: the last four or eight at a time. -/
+def pushLarge (out : String) (u : UInt64) : String :=
+  if u < 100000000 then pushFour (pushSmall out (u / 10000)) (u % 10000)
+  else pushEight (if u / 100000000 < 1000000 then pushSmall out (u / 100000000) else pushLarge out (u / 100000000)) (u % 100000000)
+termination_by u.toNat
+decreasing_by
+  rename_i h _
+  rw [UInt64.lt_iff_toNat_lt] at h
+  rw [UInt64.toNat_div]
+  simp at h ⊢
+  omega
+
+/-- `pushWord`, but up to six digits without a call, and from seven digits the last four or eight at a time. -/
 def pushInteger (out : String) (u : UInt64) : String :=
-  if u < 10000 then
-    if u < 100 then (if u < 10 then out.push (digitOf u) else pushTwo out u)
-    else if u < 1000 then pushTwo (out.push (digitOf (u / 100))) (u % 100)
-    else pushTwo (pushTwo out (u / 100)) (u % 100)
-  else if u < 1000000 then
-    let r := u % 10000
-    pushTwo (pushTwo (if u < 100000 then out.push (digitOf (u / 10000)) else pushTwo out (u / 10000)) (r / 100)) (r % 100)
-  else if u < 1000000000000000 || 0x7FFFFFFFFFFFFFFF < u then pushWord out u
-  else out ++ u.toNat.repr
+  if u < 10000 then pushTiny out u else if u < 1000000 then pushSix out u else pushLarge out u
+
+/-- Append `u · 10^(-f)`, with `f` digits after the point, two for each division. -/
+def pushPairs (out : String) (u : UInt64) : (f : Nat) → String
+  | 0 => (pushInteger out u).push '.'
+  | 1 => ((pushInteger out (u / 10)).push '.').push (digitOf (u % 10))
+  | f + 2 => pushTwo (pushPairs out (u / 100) f) (u % 100)
+
+/-- `pushPairs` for `f ≥ 8` digits, the last eight at a time. -/
+def pushBlocks (out : String) (u : UInt64) (f : Nat) : String :=
+  pushEight (if f < 16 then pushPairs out (u / 100000000) (f - 8) else pushBlocks out (u / 100000000) (f - 8)) (u % 100000000)
+termination_by f
+decreasing_by omega
+
+/-- Append `u · 10^(-f)`, with `f` digits after the point: the last eight at a time while there are eight. -/
+@[inline] def pushPoint (out : String) (u : UInt64) (f : Nat) : String :=
+  if f < 8 then pushPairs out u f else pushBlocks out u f
 
 theorem toDigits_two {n : Nat} (h1 : 10 ≤ n) (h2 : n < 100) : Nat.toDigits 10 n = [(n / 10).digitChar, (n % 10).digitChar] := by
   rw [Nat.toDigits_of_base_le (by decide) h1, Nat.toDigits_of_lt_base (by omega : n / 10 < 10)]; rfl
@@ -469,94 +503,221 @@ theorem toDigits_hundred {n : Nat} (h : 100 ≤ n) :
     Nat.div_div_eq_div_mul]
   simp
 
-theorem pushTwo_toList (out : String) {r : UInt64} (h : r.toNat < 100) :
-    (pushTwo out r).toList = out.toList ++ [(r.toNat / 10).digitChar, (r.toNat % 10).digitChar] := by
-  rw [pushTwo, String.toList_push, String.toList_push, digitOf_eq (by rw [toNat_div_ten]; omega), digitOf_mod, toNat_div_ten]
-  simp
-
-theorem pushInteger_eq (out : String) (u : UInt64) : pushInteger out u = pushWord out u := by
-  rw [← String.toList_inj, pushWord_toList]
-  unfold pushInteger
-  split
-  · next h4 =>
-    have h4 : u.toNat < 10000 := by simpa [UInt64.lt_iff_toNat_lt] using h4
-    split
-    · next h2 =>
-      have h2 : u.toNat < 100 := by simpa [UInt64.lt_iff_toNat_lt] using h2
-      split
-      · next h1 =>
-        have h1 : u.toNat < 10 := by simpa [UInt64.lt_iff_toNat_lt] using h1
-        rw [String.toList_push, digitOf_eq h1, Nat.toDigits_of_lt_base h1]
-      · next h1 =>
-        have h1 : 10 ≤ u.toNat := by simp [UInt64.lt_iff_toNat_lt] at h1; omega
-        rw [pushTwo_toList out h2, toDigits_two h1 h2]
-    · next h2 =>
-      have h2 : 100 ≤ u.toNat := by simp [UInt64.lt_iff_toNat_lt] at h2; omega
-      split
-      · next h3 =>
-        have h3 : u.toNat < 1000 := by simpa [UInt64.lt_iff_toNat_lt] using h3
-        have e1 : (u / 100).toNat = u.toNat / 100 := by rw [UInt64.toNat_div]; rfl
-        have e2 : (u % 100).toNat = u.toNat % 100 := by rw [UInt64.toNat_mod]; rfl
-        have q1 : u.toNat % 100 / 10 = u.toNat / 10 % 10 := by omega
-        have q2 : u.toNat % 100 % 10 = u.toNat % 10 := by omega
-        rw [pushTwo_toList (r := u % 100) _ (by rw [e2]; omega), String.toList_push, digitOf_eq (by rw [e1]; omega), e1, e2,
-          toDigits_hundred h2, Nat.toDigits_of_lt_base (by omega : u.toNat / 100 < 10)]
-        simp only [List.append_assoc, List.cons_append, List.nil_append, q1, q2]
-      · next h3 =>
-        have h3 : 1000 ≤ u.toNat := by simp [UInt64.lt_iff_toNat_lt] at h3; omega
-        have e1 : (u / 100).toNat = u.toNat / 100 := by rw [UInt64.toNat_div]; rfl
-        have e2 : (u % 100).toNat = u.toNat % 100 := by rw [UInt64.toNat_mod]; rfl
-        have q1 : u.toNat % 100 / 10 = u.toNat / 10 % 10 := by omega
-        have q2 : u.toNat % 100 % 10 = u.toNat % 10 := by omega
-        rw [pushTwo_toList (r := u % 100) _ (by rw [e2]; omega), pushTwo_toList (r := u / 100) _ (by rw [e1]; omega), e1, e2, toDigits_hundred h2,
-          toDigits_two (by omega : 10 ≤ u.toNat / 100) (by omega)]
-        simp only [List.append_assoc, List.cons_append, List.nil_append, q1, q2]
-  · next h4 =>
-    have h4 : 10000 ≤ u.toNat := by simp [UInt64.lt_iff_toNat_lt] at h4; omega
-    split
-    · next h6 =>
-      have h6 : u.toNat < 1000000 := by simpa [UInt64.lt_iff_toNat_lt] using h6
-      have r1 : (u % 10000 / 100).toNat = u.toNat / 100 % 100 := by
-        rw [UInt64.toNat_div, UInt64.toNat_mod]; show u.toNat % 10000 / 100 = _; omega
-      have r2 : (u % 10000 % 100).toNat = u.toNat % 100 := by
-        rw [UInt64.toNat_mod, UInt64.toNat_mod]; show u.toNat % 10000 % 100 = _; omega
-      have e1 : (u / 10000).toNat = u.toNat / 10000 := by rw [UInt64.toNat_div]; rfl
-      have head : (if u < 100000 then out.push (digitOf (u / 10000)) else pushTwo out (u / 10000)).toList =
-          out.toList ++ Nat.toDigits 10 (u.toNat / 10000) := by
-        split
-        · next h5 =>
-          have h5 : u.toNat < 100000 := by simpa [UInt64.lt_iff_toNat_lt] using h5
-          rw [String.toList_push, digitOf_eq (by rw [e1]; omega), e1, Nat.toDigits_of_lt_base (by omega : u.toNat / 10000 < 10)]
-        · next h5 =>
-          have h5 : 100000 ≤ u.toNat := by simp [UInt64.lt_iff_toNat_lt] at h5; omega
-          rw [pushTwo_toList (r := u / 10000) _ (by rw [e1]; omega), e1, toDigits_two (by omega : 10 ≤ u.toNat / 10000) (by omega)]
-      simp only
-      rw [pushTwo_toList (r := u % 10000 % 100) _ (by rw [r2]; omega), pushTwo_toList (r := u % 10000 / 100) _ (by rw [r1]; omega), head, r1, r2, toDigits_hundred (by omega : 100 ≤ u.toNat),
-        toDigits_hundred (by omega : 100 ≤ u.toNat / 100), Nat.div_div_eq_div_mul]
-      have q1 : u.toNat % 100 / 10 = u.toNat / 10 % 10 := by omega
-      have q2 : u.toNat % 100 % 10 = u.toNat % 10 := by omega
-      have q3 : u.toNat / 100 % 100 / 10 = u.toNat / 100 / 10 % 10 := by omega
-      have q4 : u.toNat / 100 % 100 % 10 = u.toNat / 100 % 10 := by omega
-      simp only [List.append_assoc, List.cons_append, List.nil_append, q1, q2, q3, q4, Nat.reduceMul]
-    · split
-      · rw [pushWord_toList]
-      · rw [String.toList_append, Nat.toList_repr]
-
 /-- The last `f` digits of `n`. -/
 def lastDigits (n : Nat) : (f : Nat) → List Char
   | 0 => []
   | f + 1 => lastDigits (n / 10) f ++ [(n % 10).digitChar]
 
-theorem pushPoint_toList (out : String) : ∀ (f : Nat) (u : UInt64), (pushPoint out u f).toList =
+theorem pushTwo_toList (out : String) {r : UInt64} (h : r.toNat < 100) :
+    (pushTwo out r).toList = out.toList ++ [(r.toNat / 10).digitChar, (r.toNat % 10).digitChar] := by
+  rw [pushTwo, String.toList_push, String.toList_push, digitOf_eq (by rw [toNat_div_ten]; omega), digitOf_mod, toNat_div_ten]
+  simp
+
+theorem lastDigits_mod : ∀ (f n : Nat), lastDigits (n % 10 ^ f) f = lastDigits n f
+  | 0, _ => rfl
+  | f + 1, n => by
+    rw [lastDigits, lastDigits, Nat.pow_succ, Nat.mul_comm, Nat.mod_mul_right_div_self, lastDigits_mod f,
+      Nat.mod_mul_right_mod]
+
+theorem lastDigits_add (a : Nat) : ∀ (b n : Nat), lastDigits n (a + b) = lastDigits (n / 10 ^ b) a ++ lastDigits n b
+  | 0, n => by simp [lastDigits]
+  | b + 1, n => by
+    rw [← Nat.add_assoc, lastDigits, lastDigits_add a b, lastDigits, Nat.div_div_eq_div_mul, ← Nat.pow_succ', List.append_assoc]
+
+theorem toDigits_lastDigits : ∀ (f n : Nat), 10 ^ f ≤ n → Nat.toDigits 10 n = Nat.toDigits 10 (n / 10 ^ f) ++ lastDigits n f
+  | 0, n, _ => by simp [lastDigits]
+  | f + 1, n, h => by
+    have hp : 0 < 10 ^ f := Nat.pow_pos (by decide)
+    rw [Nat.pow_succ] at h
+    rw [Nat.toDigits_of_base_le (by decide) (by omega), toDigits_lastDigits f (n / 10) ((Nat.le_div_iff_mul_le (by decide)).2 h),
+      Nat.div_div_eq_div_mul, ← Nat.pow_succ', lastDigits, List.append_assoc]
+
+theorem lastDigits_two (n : Nat) : lastDigits n 2 = [(n / 10 % 10).digitChar, (n % 10).digitChar] := by
+  simp [lastDigits]
+
+theorem pushTwo_last (out : String) {r : UInt64} (h : r.toNat < 100) :
+    (pushTwo out r).toList = out.toList ++ lastDigits r.toNat 2 := by
+  rw [pushTwo_toList out h, lastDigits_two, Nat.mod_eq_of_lt (by omega : r.toNat / 10 < 10)]
+
+theorem toNat_mod_lit {u : UInt64} {c : Nat} (hc : c < 2 ^ 64) : (u % UInt64.ofNat c).toNat = u.toNat % c := by
+  rw [UInt64.toNat_mod, UInt64.toNat_ofNat_of_lt' hc]
+
+theorem toNat_div_lit {u : UInt64} {c : Nat} (hc : c < 2 ^ 64) : (u / UInt64.ofNat c).toNat = u.toNat / c := by
+  rw [UInt64.toNat_div, UInt64.toNat_ofNat_of_lt' hc]
+
+theorem pushFour_toList (out : String) {x : UInt64} (h : x.toNat < 10000) :
+    (pushFour out x).toList = out.toList ++ lastDigits x.toNat 4 := by
+  have e1 : (x / 100).toNat = x.toNat / 100 := toNat_div_lit (c := 100) (by omega)
+  have e2 : (x % 100).toNat = x.toNat % 100 := toNat_mod_lit (c := 100) (by omega)
+  rw [pushFour, pushTwo_last _ (by rw [e2]; omega), pushTwo_last _ (by rw [e1]; omega), e1, e2, show 4 = 2 + 2 from rfl,
+    lastDigits_add, ← lastDigits_mod 2 x.toNat, List.append_assoc]
+
+theorem pushEight_toList (out : String) {x : UInt64} (h : x.toNat < 100000000) :
+    (pushEight out x).toList = out.toList ++ lastDigits x.toNat 8 := by
+  have e1 : (x / 10000).toNat = x.toNat / 10000 := toNat_div_lit (c := 10000) (by omega)
+  have e2 : (x % 10000).toNat = x.toNat % 10000 := toNat_mod_lit (c := 10000) (by omega)
+  rw [pushEight, pushFour_toList _ (by rw [e2]; omega), pushFour_toList _ (by rw [e1]; omega), e1, e2, show 8 = 4 + 4 from rfl,
+    lastDigits_add, ← lastDigits_mod 4 x.toNat, List.append_assoc]
+
+theorem pushTiny_toList (out : String) {u : UInt64} (h4 : u.toNat < 10000) :
+    (pushTiny out u).toList = out.toList ++ Nat.toDigits 10 u.toNat := by
+  unfold pushTiny
+  have h4 : u.toNat < 10000 := by simpa [UInt64.lt_iff_toNat_lt] using h4
+  split
+  · next h2 =>
+    have h2 : u.toNat < 100 := by simpa [UInt64.lt_iff_toNat_lt] using h2
+    split
+    · next h1 =>
+      have h1 : u.toNat < 10 := by simpa [UInt64.lt_iff_toNat_lt] using h1
+      rw [String.toList_push, digitOf_eq h1, Nat.toDigits_of_lt_base h1]
+    · next h1 =>
+      have h1 : 10 ≤ u.toNat := by simp [UInt64.lt_iff_toNat_lt] at h1; omega
+      rw [pushTwo_toList out h2, toDigits_two h1 h2]
+  · next h2 =>
+    have h2 : 100 ≤ u.toNat := by simp [UInt64.lt_iff_toNat_lt] at h2; omega
+    split
+    · next h3 =>
+      have h3 : u.toNat < 1000 := by simpa [UInt64.lt_iff_toNat_lt] using h3
+      have e1 : (u / 100).toNat = u.toNat / 100 := by rw [UInt64.toNat_div]; rfl
+      have e2 : (u % 100).toNat = u.toNat % 100 := by rw [UInt64.toNat_mod]; rfl
+      have q1 : u.toNat % 100 / 10 = u.toNat / 10 % 10 := by omega
+      have q2 : u.toNat % 100 % 10 = u.toNat % 10 := by omega
+      rw [pushTwo_toList (r := u % 100) _ (by rw [e2]; omega), String.toList_push, digitOf_eq (by rw [e1]; omega), e1, e2,
+        toDigits_hundred h2, Nat.toDigits_of_lt_base (by omega : u.toNat / 100 < 10)]
+      simp only [List.append_assoc, List.cons_append, List.nil_append, q1, q2]
+    · next h3 =>
+      have h3 : 1000 ≤ u.toNat := by simp [UInt64.lt_iff_toNat_lt] at h3; omega
+      have e1 : (u / 100).toNat = u.toNat / 100 := by rw [UInt64.toNat_div]; rfl
+      have e2 : (u % 100).toNat = u.toNat % 100 := by rw [UInt64.toNat_mod]; rfl
+      have q1 : u.toNat % 100 / 10 = u.toNat / 10 % 10 := by omega
+      have q2 : u.toNat % 100 % 10 = u.toNat % 10 := by omega
+      rw [pushTwo_toList (r := u % 100) _ (by rw [e2]; omega), pushTwo_toList (r := u / 100) _ (by rw [e1]; omega), e1, e2, toDigits_hundred h2,
+        toDigits_two (by omega : 10 ≤ u.toNat / 100) (by omega)]
+      simp only [List.append_assoc, List.cons_append, List.nil_append, q1, q2]
+
+theorem pushSix_toList (out : String) {u : UInt64} (h4 : 10000 ≤ u.toNat) (hu : u.toNat < 1000000) :
+    (pushSix out u).toList = out.toList ++ Nat.toDigits 10 u.toNat := by
+  unfold pushSix
+  have h6 := hu
+  have r1 : (u % 10000 / 100).toNat = u.toNat / 100 % 100 := by
+    rw [UInt64.toNat_div, UInt64.toNat_mod]; show u.toNat % 10000 / 100 = _; omega
+  have r2 : (u % 10000 % 100).toNat = u.toNat % 100 := by
+    rw [UInt64.toNat_mod, UInt64.toNat_mod]; show u.toNat % 10000 % 100 = _; omega
+  have e1 : (u / 10000).toNat = u.toNat / 10000 := by rw [UInt64.toNat_div]; rfl
+  have head : (if u < 100000 then out.push (digitOf (u / 10000)) else pushTwo out (u / 10000)).toList =
+      out.toList ++ Nat.toDigits 10 (u.toNat / 10000) := by
+    split
+    · next h5 =>
+      have h5 : u.toNat < 100000 := by simpa [UInt64.lt_iff_toNat_lt] using h5
+      rw [String.toList_push, digitOf_eq (by rw [e1]; omega), e1, Nat.toDigits_of_lt_base (by omega : u.toNat / 10000 < 10)]
+    · next h5 =>
+      have h5 : 100000 ≤ u.toNat := by simp [UInt64.lt_iff_toNat_lt] at h5; omega
+      rw [pushTwo_toList (r := u / 10000) _ (by rw [e1]; omega), e1, toDigits_two (by omega : 10 ≤ u.toNat / 10000) (by omega)]
+  simp only
+  rw [pushTwo_toList (r := u % 10000 % 100) _ (by rw [r2]; omega), pushTwo_toList (r := u % 10000 / 100) _ (by rw [r1]; omega), head, r1, r2, toDigits_hundred (by omega : 100 ≤ u.toNat),
+    toDigits_hundred (by omega : 100 ≤ u.toNat / 100), Nat.div_div_eq_div_mul]
+  have q1 : u.toNat % 100 / 10 = u.toNat / 10 % 10 := by omega
+  have q2 : u.toNat % 100 % 10 = u.toNat % 10 := by omega
+  have q3 : u.toNat / 100 % 100 / 10 = u.toNat / 100 / 10 % 10 := by omega
+  have q4 : u.toNat / 100 % 100 % 10 = u.toNat / 100 % 10 := by omega
+  simp only [List.append_assoc, List.cons_append, List.nil_append, q1, q2, q3, q4, Nat.reduceMul]
+
+
+theorem pushSmall_toList (out : String) {u : UInt64} (hu : u.toNat < 1000000) :
+    (pushSmall out u).toList = out.toList ++ Nat.toDigits 10 u.toNat := by
+  unfold pushSmall
+  split
+  · next h => exact pushTiny_toList out (by simpa [UInt64.lt_iff_toNat_lt] using h)
+  · next h => exact pushSix_toList out (by simp [UInt64.lt_iff_toNat_lt] at h; omega) hu
+
+theorem pushLarge_toList (out : String) (u : UInt64) (hu : 1000000 ≤ u.toNat) :
+    (pushLarge out u).toList = out.toList ++ Nat.toDigits 10 u.toNat := by
+  unfold pushLarge
+  split
+  · next h8 =>
+    have h8 : u.toNat < 100000000 := by simpa [UInt64.lt_iff_toNat_lt] using h8
+    have e1 : (u / 10000).toNat = u.toNat / 10000 := toNat_div_lit (c := 10000) (by omega)
+    have e2 : (u % 10000).toNat = u.toNat % 10000 := toNat_mod_lit (c := 10000) (by omega)
+    have key := toDigits_lastDigits 4 u.toNat (by simp only [Nat.reducePow]; omega)
+    have md := lastDigits_mod 4 u.toNat
+    simp only [Nat.reducePow] at key md
+    rw [pushFour_toList _ (by rw [e2]; omega), pushSmall_toList out (by rw [e1]; omega), e1, e2, md, key, List.append_assoc]
+  · next h8 =>
+    have h8 : 100000000 ≤ u.toNat := by simp [UInt64.lt_iff_toNat_lt] at h8; omega
+    have e1 : (u / 100000000).toNat = u.toNat / 100000000 := toNat_div_lit (c := 100000000) (by omega)
+    have e2 : (u % 100000000).toNat = u.toNat % 100000000 := toNat_mod_lit (c := 100000000) (by omega)
+    have key := toDigits_lastDigits 8 u.toNat (by simp only [Nat.reducePow]; omega)
+    have md := lastDigits_mod 8 u.toNat
+    simp only [Nat.reducePow] at key md
+    have head : (if u / 100000000 < 1000000 then pushSmall out (u / 100000000) else pushLarge out (u / 100000000)).toList =
+        out.toList ++ Nat.toDigits 10 (u.toNat / 100000000) := by
+      split
+      · next h =>
+        have h : (u / 100000000).toNat < 1000000 := by simpa [UInt64.lt_iff_toNat_lt] using h
+        rw [pushSmall_toList out h, e1]
+      · next h =>
+        have h : 1000000 ≤ (u / 100000000).toNat := by simp [UInt64.lt_iff_toNat_lt] at h ⊢; omega
+        rw [pushLarge_toList out _ h, e1]
+    rw [pushEight_toList _ (by rw [e2]; omega), head, e2, md, key, List.append_assoc]
+termination_by u.toNat
+decreasing_by
+  rw [UInt64.toNat_div]
+  simp
+  omega
+
+theorem pushInteger_toList (out : String) (u : UInt64) : (pushInteger out u).toList = out.toList ++ Nat.toDigits 10 u.toNat := by
+  unfold pushInteger
+  split
+  · next h => exact pushTiny_toList out (by simpa [UInt64.lt_iff_toNat_lt] using h)
+  · next h =>
+    split
+    · next h6 => exact pushSix_toList out (by simp [UInt64.lt_iff_toNat_lt] at h; omega) (by simpa [UInt64.lt_iff_toNat_lt] using h6)
+    · next h6 => exact pushLarge_toList out u (by simp [UInt64.lt_iff_toNat_lt] at h6; omega)
+
+theorem pushInteger_eq (out : String) (u : UInt64) : pushInteger out u = pushWord out u := by
+  rw [← String.toList_inj, pushWord_toList, pushInteger_toList]
+
+theorem pushPairs_toList (out : String) : ∀ (f : Nat) (u : UInt64), (pushPairs out u f).toList =
     out.toList ++ Nat.toDigits 10 (u.toNat / 10 ^ f) ++ '.' :: lastDigits u.toNat f
-  | 0, u => by simp [pushPoint, pushWord_toList, lastDigits]
+  | 0, u => by simp [pushPairs, pushInteger_toList, lastDigits]
   | 1, u => by
-    rw [pushPoint, String.toList_push, String.toList_push, pushWord_toList, digitOf_mod, toNat_div_ten]
+    rw [pushPairs, String.toList_push, String.toList_push, pushInteger_toList, digitOf_mod, toNat_div_ten]
     simp [lastDigits]
   | f + 2, u => by
-    rw [pushPoint, String.toList_push, String.toList_push, pushPoint_toList out f, digitOf_tens, digitOf_mod,
-      toNat_div_hundred, Nat.div_div_eq_div_mul, Nat.div_div_eq_div_mul, lastDigits, lastDigits, Nat.div_div_eq_div_mul]
-    simp [Nat.pow_succ, Nat.mul_comm]
+    have e1 : (u / 100).toNat = u.toNat / 100 := toNat_div_lit (c := 100) (by omega)
+    have e2 : (u % 100).toNat = u.toNat % 100 := toNat_mod_lit (c := 100) (by omega)
+    have p : 100 * 10 ^ f = 10 ^ (f + 2) := by rw [Nat.pow_add, Nat.mul_comm]
+    rw [pushPairs, pushTwo_last _ (by rw [e2]; omega), pushPairs_toList out f (u / 100), e1, e2, Nat.div_div_eq_div_mul, p,
+      lastDigits_add f 2, ← lastDigits_mod 2 u.toNat]
+    simp
+
+theorem pushBlocks_toList (out : String) (f : Nat) (u : UInt64) (hf : 8 ≤ f) : (pushBlocks out u f).toList =
+    out.toList ++ Nat.toDigits 10 (u.toNat / 10 ^ f) ++ '.' :: lastDigits u.toNat f := by
+  unfold pushBlocks
+  have e1 : (u / 100000000).toNat = u.toNat / 100000000 := toNat_div_lit (c := 100000000) (by omega)
+  have e2 : (u % 100000000).toNat = u.toNat % 100000000 := toNat_mod_lit (c := 100000000) (by omega)
+  have md := lastDigits_mod 8 u.toNat
+  have la := lastDigits_add (f - 8) 8 u.toNat
+  simp only [Nat.reducePow] at md la
+  rw [Nat.sub_add_cancel hf] at la
+  have p : 100000000 * 10 ^ (f - 8) = 10 ^ f := by
+    rw [show 100000000 = 10 ^ 8 from rfl, ← Nat.pow_add, Nat.add_sub_cancel' hf]
+  have head : (if f < 16 then pushPairs out (u / 100000000) (f - 8) else pushBlocks out (u / 100000000) (f - 8)).toList =
+      out.toList ++ Nat.toDigits 10 (u.toNat / 100000000 / 10 ^ (f - 8)) ++ '.' :: lastDigits (u.toNat / 100000000) (f - 8) := by
+    split
+    · rw [pushPairs_toList, e1]
+    · rw [pushBlocks_toList out (f - 8) _ (by omega), e1]
+  rw [pushEight_toList _ (by rw [e2]; omega), head, e2, md, la, Nat.div_div_eq_div_mul, p]
+  simp
+termination_by f
+decreasing_by omega
+
+theorem pushPoint_toList (out : String) (f : Nat) (u : UInt64) : (pushPoint out u f).toList =
+    out.toList ++ Nat.toDigits 10 (u.toNat / 10 ^ f) ++ '.' :: lastDigits u.toNat f := by
+  unfold pushPoint
+  split
+  · exact pushPairs_toList out f u
+  · exact pushBlocks_toList out f u (by omega)
 
 theorem lastDigits_zero : ∀ f, lastDigits 0 f = List.replicate f '0'
   | 0 => rfl
@@ -573,12 +734,6 @@ theorem lastDigits_eq : ∀ {f n : Nat}, 0 < f → n < 10 ^ f →
       rw [lastDigits_eq hf (Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm, ← Nat.pow_succ])),
         Nat.toDigits_of_base_le (by decide) (by omega : 10 ≤ n)]
       simp
-
-theorem lastDigits_mod : ∀ (f n : Nat), lastDigits (n % 10 ^ f) f = lastDigits n f
-  | 0, _ => rfl
-  | f + 1, n => by
-    rw [lastDigits, lastDigits, Nat.pow_succ, Nat.mul_comm, Nat.mod_mul_right_div_self, lastDigits_mod f,
-      Nat.mod_mul_right_mod]
 
 theorem pushMany_list (c : Char) : ∀ (n : Nat) (out : String), (pushMany c n out).toList = out.toList ++ List.replicate n c
   | 0, out => by simp [pushMany]
@@ -612,19 +767,6 @@ theorem decimalDigits_word {n : Nat} (h : n ≤ 0x7FFFFFFFFFFFFFFF) : decimalDig
 theorem lastDigits_length : ∀ (f n : Nat), (lastDigits n f).length = f
   | 0, _ => rfl
   | f + 1, n => by rw [lastDigits, List.length_append, lastDigits_length f]; rfl
-
-theorem lastDigits_add (a : Nat) : ∀ (b n : Nat), lastDigits n (a + b) = lastDigits (n / 10 ^ b) a ++ lastDigits n b
-  | 0, n => by simp [lastDigits]
-  | b + 1, n => by
-    rw [← Nat.add_assoc, lastDigits, lastDigits_add a b, lastDigits, Nat.div_div_eq_div_mul, ← Nat.pow_succ', List.append_assoc]
-
-theorem toDigits_lastDigits : ∀ (f n : Nat), 10 ^ f ≤ n → Nat.toDigits 10 n = Nat.toDigits 10 (n / 10 ^ f) ++ lastDigits n f
-  | 0, n, _ => by simp [lastDigits]
-  | f + 1, n, h => by
-    have hp : 0 < 10 ^ f := Nat.pow_pos (by decide)
-    rw [Nat.pow_succ] at h
-    rw [Nat.toDigits_of_base_le (by decide) (by omega), toDigits_lastDigits f (n / 10) ((Nat.le_div_iff_mul_le (by decide)).2 h),
-      Nat.div_div_eq_div_mul, ← Nat.pow_succ', lastDigits, List.append_assoc]
 
 theorem pushPadded_18 (out : String) {n : Nat} (h : n < 10 ^ 18) : (pushPadded out n []).toList = out.toList ++ lastDigits n 18 := by
   rw [pushPadded, lastDigits_eq (by decide) h]
