@@ -6,6 +6,7 @@ Each test is a small text that the library reads and, where it can, writes again
 import json
 import os
 import random
+import re
 import struct
 
 from .build import built
@@ -15,6 +16,7 @@ from .report import table
 
 CPU = max(os.sched_getaffinity(0))  # nothing is timed here
 DEPTH_LIMIT = 10_000_000
+NUMERAL = re.compile(rb"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?")
 
 
 class Probe:
@@ -59,6 +61,8 @@ def keeps(probe, text):
     written = probe.again(text)
     if written is None:
         return "cannot write"
+    if not NUMERAL.fullmatch(written):  # Node writes `null` for a number too large for a 64-bit float
+        return f"becomes `{written.decode()[:20]}`"
     return "exact" if same_number(written.decode(), text) else "rounded"
 
 
@@ -92,8 +96,10 @@ def exponent(probe, sign=""):
     largest = next((size for size in sizes if probe.accepts(f"[1e{sign}{size}]")), 0)
     if largest < 400:
         return f"to {largest}"
-    written = (probe.again(f"[1e{sign}400]") or b"[cannot write]").decode()[1:-1]
-    if written in ("0", "0.0", "0e0", "null", "Infinity"):
+    if (again := probe.again(f"[1e{sign}400]")) is None:  # yojson reads 1e400 as infinity, and refuses to write it
+        return f"1e{sign}400 read, cannot be written"
+    written = again.decode()[1:-1]
+    if written in ("0", "0.0", "0e0", "null", "Infinity", '"Infinity"'):  # Jackson writes the string "Infinity"
         return f"1e{sign}400 becomes {written}"
     return "any" if largest == 10**18 else f"to {largest:,}"
 
@@ -206,14 +212,18 @@ TESTS = {
 }
 
 
-def features():
-    libraries = [*(step.library for step in steps()), *REFERENCES]
+def features(only=()):
+    """The table of all libraries measured by default, into results/features.md; or, for the libraries named, printed."""
+    libraries = list(only) or [*(step.library for step in steps()), *REFERENCES]
     rows = []
     for library in libraries:
         print(library, flush=True)
         probe = Probe(library)
         rows.append([test(probe) for test in TESTS.values()])
     columns = [[name, *(row[i] for row in rows)] for i, name in enumerate(TESTS)]
+    if only:
+        print(table(["", *libraries], columns))
+        return
     versions = ", ".join(f"{library} {built(library)['version']}" for library in REFERENCES)
     text = [
         "# What each library does and does not do\n",

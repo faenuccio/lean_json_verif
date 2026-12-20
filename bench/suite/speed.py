@@ -42,6 +42,8 @@ OURS, INK, QUIET, GRID, EDGE, SURFACE = "#257de0", "#1c1c1c", "#5c5c5c", "#e4e4e
 # routines, dashed without; before, they are one version and one line.
 LEAN_LABEL, LEAN_STYLE = "ours, all in Lean", {"linestyle": (0, (3.5, 2)), "marker": "p"}
 FADED = 0.6  # how far the colours of the others are mixed with the background, so that ours stands out
+# The libraries measured only when named (see "Three more drivers" in README.md), drawn as those of ALSO where a run has them.
+ALSO += [("yojson", "yojson", "#d9622b", "P"), ("node", "Node", "#7a9a01", "*"), ("jackson", "Jackson", "#9e4a76", "h")]
 
 
 def faded(color):

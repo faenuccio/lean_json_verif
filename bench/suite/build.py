@@ -16,6 +16,7 @@ from .common import (
     BUILD,
     DRIVERS,
     LATER,
+    OPAM,
     REFERENCES,
     REPOSITORY,
     SOURCES,
@@ -24,6 +25,7 @@ from .common import (
     java_home,
     load,
     node_executable,
+    ocamlfind,
     output,
     run,
     steps,
@@ -46,6 +48,7 @@ EXTRA = {
     "nlohmann": [],
 }
 RUSTFLAGS = "-C target-cpu=native"
+OCAMLFLAGS = ["-O3"]  # with flambda, as its manual recommends for speed
 LATER_SOURCES = {"yojson": ["ocaml/driver.ml", "ocaml/stubs.c"], "node": ["node/driver.mjs"], "jackson": ["java/Driver.java"]}
 
 
@@ -189,20 +192,21 @@ def later_note(name):
 def toolchain_note(name):
     pins = load("sources.toml")["later"][name]
     if name == "yojson":
-        found = {package: output("ocamlfind", "query", "-format", "%v", package) for package in ("yojson", "ppx_deriving_yojson")}
-        found["ocaml"] = output("ocamlfind", "ocamlopt", "-version")
+        found = {package: output(*ocamlfind("query", "-format", "%v", package)) for package in ("yojson", "ppx_deriving_yojson")}
+        found["ocaml"] = output(*ocamlfind("ocamlopt", "-version"))
         if wrong := [f"{package} {version}" for package, version in found.items() if version != pins[package]]:
             raise SystemExit(f"opam has {', '.join(wrong)}, sources.toml pins other versions: see `bench.py fetch yojson`")
-        flambda = "flambda: true" in output("ocamlfind", "ocamlopt", "-config").splitlines()
-        compiler = f"ocamlopt {found['ocaml']}{' with flambda' if flambda else ''}"
+        if "flambda: true" not in output(*ocamlfind("ocamlopt", "-config")).splitlines():
+            raise SystemExit(f"the compiler in {OPAM} has no flambda: remove it, and run `bench.py fetch yojson` again")
+        compiler = f"ocamlopt {found['ocaml']} with flambda"
         version = f"yojson {found['yojson']}, ppx_deriving_yojson {found['ppx_deriving_yojson']}"
-        flags = f"ocamlopt with its default flags{'' if flambda else ' (no flambda)'}; the C stub with those of ocamlopt"
+        flags = f"ocamlopt {' '.join(OCAMLFLAGS)}; yojson built by opam with flambda; the C stub with the flags of ocamlopt"
     elif name == "node":
         compiler, version, flags = f"Node {output(node_executable(), '--version')}", pins["version"], "--expose-gc"
     else:
         java = java_home() / "bin"
         compiler = f"{output(java / 'javac', '-version')}; {run(java / 'java', '-version', capture_output=True, text=True).stderr.splitlines()[1]}"
-        version, flags = f"{pins['version']} ({', '.join(path.name for path in jackson_jars())})", "javac --release 25; java with its defaults"
+        version, flags = f"{pins['version']} ({', '.join(path.name for path in jackson_jars())})", "javac --release 25; java -XX:CompressedClassSpaceSize=256m, otherwise its defaults"
     return {"version": version, "compiler": compiler, "flags": flags, "driver": digest(*driver_sources(name))}
 
 
@@ -219,7 +223,7 @@ def build_later(name):
     if name == "yojson":
         for source in driver_sources(name):
             shutil.copyfile(source, directory / source.name)
-        run("ocamlfind", "ocamlopt", "-package", "yojson,ppx_deriving_yojson", "-linkpkg", "stubs.c", "driver.ml", "-o", target, cwd=directory)
+        run(*ocamlfind("ocamlopt", *OCAMLFLAGS, "-package", "yojson,ppx_deriving_yojson", "-linkpkg", "stubs.c", "driver.ml", "-o", target), cwd=directory)
     elif name == "node":
         run(node_executable(), "--check", DRIVERS / "node/driver.mjs")
         shutil.copyfile(DRIVERS / "node/driver.mjs", target)

@@ -16,7 +16,8 @@ def main():
     build = commands.add_parser("build", help="build all drivers, or only our library at the steps named")
     build.add_argument("steps", nargs="*", help="steps of our library, `libraries` (the others, and Lean core), or yojson, node, jackson (see README.md)")
     commands.add_parser("list", help="list the points, adversarial series, tasks, libraries and steps")
-    commands.add_parser("features", help="test what each library does and does not do")
+    features = commands.add_parser("features", help="test what each library does and does not do")
+    features.add_argument("libraries", nargs="*", metavar="LIBRARY", help="only these, and print the table (such as yojson node jackson)")
     run = commands.add_parser("run", help="measure, and write results/NAME/results.jsonl.gz and report.md")
     run.add_argument("--final", action="store_true", help="for publication: needs a quiet machine, see README.md")
     run.add_argument("--turbo", action="store_true", help="with --final: allow turbo, and say so in the results")
@@ -120,7 +121,7 @@ def main():
     elif arguments.command == "features":
         from suite.features import features
 
-        features()
+        features(arguments.libraries)
     elif arguments.command == "memory":
         from suite.memory import memory
 

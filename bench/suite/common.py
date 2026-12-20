@@ -18,6 +18,7 @@ SOURCES = CACHE / "sources"
 BUILD = CACHE / "build"
 DATA = CACHE / "data"
 DRIVERS = BENCH / "drivers"
+OPAM = CACHE / "opam"  # the switch of opam that yojson is built with, made by `bench.py fetch yojson`
 RESULTS = BENCH / "results"
 
 
@@ -44,6 +45,11 @@ def run(*command, **options):
 
 def output(*command, **options):
     return run(*command, capture_output=True, text=True, **options).stdout.strip()
+
+
+def ocamlfind(*arguments):
+    """A command of ocamlfind in the switch of opam in `cache/opam`."""
+    return ["opam", "exec", f"--switch={OPAM}", "--", "ocamlfind", *arguments]
 
 
 # The libraries compared, with the driver that measures each. A library with several modes appears
@@ -194,7 +200,10 @@ def driver_command(library):
         return [str(node_executable()), "--expose-gc", str(executable(library)), library]
     if library == "jackson":
         classes = ":".join(map(str, [executable(library), *jackson_jars()]))
-        return [str(java_home() / "bin/java"), "-cp", classes, "Driver", library]
+        # The JVM takes half of the limit of address space for its heap, and reserves 1 GiB more for the data of classes, of
+        # which Jackson and the driver use 1 MB. Under the limit of 4 GB the compilers then failed to get memory (in `records`,
+        # `read-typed`), so 256 MiB are reserved; nothing else changes.
+        return [str(java_home() / "bin/java"), "-XX:CompressedClassSpaceSize=256m", "-cp", classes, "Driver", library]
     return [str(executable(library)), library]
 
 
