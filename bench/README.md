@@ -37,7 +37,7 @@ bench/bench.py run --name then-and-now \
 ```
 
 `bench.py list` lists the points, tasks, libraries and steps, and `bench.py features` tests what each
-library does not do ([`results/features.md`](results/features.md)).
+library does not do ([`results/features.md`](results/features.md)); `bench.py features LIBRARY...` only prints the table of those named.
 
 Needed: Linux, Python 3.11 or later, gcc and g++ with C++20, cargo 1.88 or later, [uv](https://docs.astral.sh/uv/), elan, git
 and rsync. Everything downloaded, built or generated is in `cache/`, which git ignores and which may be
@@ -510,19 +510,23 @@ The charts of single points are not in git; `bench.py report` draws them.
 
 ## Three more drivers
 
-OCaml's yojson, Node's `JSON.parse` and `JSON.stringify`, and Java's Jackson have drivers, which have not been run yet. Until the final measurements they are left out: they are not among
-the default libraries of a run, nor in `features`, `memory`, `cores` and the speed charts (which show Lean core, serde_json, yyjson, simdjson and Python's `json`). A run measures them
-only when they are named in full:
+OCaml's yojson, Node's `JSON.parse` and `JSON.stringify`, and Java's Jackson have drivers, first run in December 2026 for their checks and a rough trial. Until the final measurements they are left out of
+the defaults: they are not among the libraries of a run, nor in `features`, `memory` and `cores`, unless they are named in full. The speed charts draw them, faded like Python's `json`,
+where a run has them.
 
 ```sh
-bench/bench.py fetch yojson node jackson   # Node, the JDK and Jackson into cache/; checks what opam has
+bench/bench.py fetch yojson node jackson      # Node, the JDK and Jackson into cache/; OCaml and yojson into a switch of opam in cache/opam
 bench/bench.py build yojson node jackson
-bench/bench.py run --name more --libraries yojson node jackson lean-core serde
+bench/bench.py features yojson node jackson   # their table of features, printed
+bench/bench.py run --name more --libraries yojson node jackson lean-core serde python
 ```
+
+Name `python` too, or at least three libraries, in a run that checks them: a digest is compared with Python's, or else with the most frequent one.
 
 | | yojson | Node | Jackson |
 |---|---|---|---|
-| versions ([`sources.toml`](sources.toml)) | yojson 3.0.0 and ppx_deriving_yojson 3.10.0, OCaml 5.3.0, from opam | Node 26.15.1, the LTS (long-term support) release, downloaded | Jackson 3.3.1, with the annotations 2.23, from Maven Central; the JDK (Java Development Kit) Eclipse Temurin 25.0.5.1+2, the LTS release, downloaded |
+| versions ([`sources.toml`](sources.toml)) | yojson 3.0.0 and ppx_deriving_yojson 3.10.0, OCaml 5.3.0 with flambda, from opam, in a switch of their own in `cache/opam` (made once, in about 10 minutes) | Node 26.15.1, the LTS (long-term support) release, downloaded | Jackson 3.3.1, with the annotations 2.23, from Maven Central; the JDK (Java Development Kit) Eclipse Temurin 25.0.5.1+2, the LTS release, downloaded |
+| compiled | before, by `ocamlopt -O3`, which with flambda optimizes most, as the manual of OCaml recommends for speed; yojson by opam with the same compiler | V8's compilers, while it runs; the parser and the writer are C++ | `javac --release 25`; HotSpot's compilers, while it runs, with its defaults |
 | tree | `Yojson.Safe.t` | the objects and arrays of JavaScript | `JsonNode` |
 | `validate` | the lexer passes over the value (`skip_json`) | no such function | the parser goes through the tokens |
 | typed data | types whose conversions ppx_deriving_yojson derives, through the tree; the type with alternatives and the map by hand | `records` and `record` only, a class whose fields are checked by hand | data binding into records; the type with alternatives by a reader and a writer of its own |
@@ -535,20 +539,25 @@ the other libraries here: it passes over unknown fields, and refuses text after 
 
 What differs from the other libraries:
 
-* yojson refuses a field that may be `null` when it is missing, as Lean core does; its natural numbers are `int` of 63 bits. It accepts comments, `NaN` and `Infinity`, and does not check UTF-8.
+* yojson refuses a field that may be `null` when it is missing, as Lean core does; its natural numbers are `int` of 63 bits. It accepts comments, `NaN`, `Infinity` and control characters in strings,
+  does not check UTF-8, and keeps every member of a repeated name. It reads `1e400` as infinity and then refuses to write it. A decimal is written with 16 digits when they give
+  it back, not in its shortest form: `0.087` becomes `0.08699999999999999`, which a report counts as digits lost (in `twitter`).
 * Jackson's integers are `long`, of 64 bits with a sign, so for the natural numbers of the types it takes `-1` and refuses 2^63 and more. By default (`ALLOW_COERCION_OF_SCALARS` and
   `ACCEPT_FLOAT_AS_INT`, read in the code of 3.3.1) it converts: numbers and booleans to strings, strings to numbers and booleans, integers to booleans, and `1.5` to an integer by
   cutting it. It takes `null` for a string or a list, and a point of three numbers in `canada`. By default it refuses nesting deeper than 500 and numbers longer than 1000
-  characters, so some of `decimals_1000` and of the adversarial inputs. `write-indented` is its default style: members on lines of their own, indented by two spaces, ` : ` between a name and its value, and the elements of an array on one line.
+  characters, so some of `decimals_1000` and of the adversarial inputs. It reads an empty text (as a missing value) and one after a byte order mark. It reads `1e400` as infinity
+  and writes it as the string `"Infinity"`. `write-indented` is its default style: members on lines of their own, indented by two spaces, ` : ` between a name and its value, and the elements of an array on one line.
 * Node decodes the bytes as `buffer.toString()` does, which puts U+FFFD in place of invalid UTF-8 instead of refusing it. A string of JavaScript has at most 2^29 - 24 characters, so
-  `size_1GB` fails. Every number is a 64-bit floating-point number: integers beyond 2^53 are rounded, also those of 64 bits that the tables count as exact. Its typed reader takes `1.0`
-  for an `id`, and refuses one of 2^53 or more.
+  `size_1GB` fails. Every number is a 64-bit floating-point number: integers beyond 2^53 are rounded, also those of 64 bits that the tables count as exact; a number beyond the range,
+  such as `1e400` or an integer of 1000 digits, becomes infinity and is written `null`; `-0.0` is written `0`. Its typed reader takes `1.0` for an `id`, and refuses one of 2^53 or more.
+  `JSON.parse` reads any depth, but `JSON.stringify` with indentation runs out of stack beyond about 10 000 levels.
 * OCaml 5 runs on a stack of its own, 1 GiB by default, and does not look at the limit of the system. The suite gives it what Lean gets (`OCAMLRUNPARAM`): 1 GiB for the points,
   and the same 8 MiB as all others for the adversarial inputs and the table of features.
 * `read-use` adds up the length of each string in the units of JavaScript and Java (UTF-16), not in bytes; the digest that is compared counts bytes, and is not timed.
 
 **Start and warm-up of Node and Java.** Node and the JVM (Java virtual machine) compile code while it runs (just in time). The time of a process includes the start of Node or the JVM,
-but nothing of it is measured: as in every driver, the clock runs only around the calls. The first call (`first_ns`, in the table of first calls) is made cold. Then the driver of Node or Java
+but nothing of it is measured: as in every driver, the clock runs only around the calls. The first call (`first_ns`, in the table of first calls) is made cold; each table of speed of a report shows it beside Node and Jackson, as
+`node, cold first call` and `jackson, cold first call` (the median over the processes), for context only: no other table, chart or scale uses it. Then the driver of Node or Java
 makes calls in windows of at least 100 ms, for at least 1 second, until a window is no more than 2 % faster than the best one before, and for at most 5 seconds; only then are the batch
 and the samples measured as usual, the batch from the time of a warm call. There is no such warm-up when a call takes more than 2 seconds (there are at most 3 samples then); nor with `xN`,
 as then the number of calls must not depend on the time, so the counts of cycles and instructions of Node and Java include cold calls and the work of their compilers; nor for the
@@ -556,16 +565,25 @@ adversarial inputs, whose processes may last 10 seconds: there the suite sets `B
 all of Jackson. yojson is compiled before, like the libraries in C, C++ and Rust, and its driver has no warm-up.
 
 The process runs on one logical processor, like all others. The compilers and the garbage collector of V8 and of the JVM run in threads of their own, which then share this processor with the program, and their
-time counts. The JVM sees one processor and chooses for it the collector Serial (with more processors it takes G1) and two threads that compile; its heap is at most half of the memory
-limit of the process, 2 GB by default. Both start under this limit; that was tried with `java -version` and a program of one line, not with the drivers.
+time counts. Both are started with their defaults, which on one processor and under the limit of memory of a process (4 GB unless `--memory-gb` says otherwise) are, as printed by
+`java -XX:+PrintFlagsFinal` and `v8.getHeapStatistics()` under the same limits: the JVM chooses the collector Serial (with more processors it takes G1) and two threads that compile, with tiers;
+its heap starts at 0.5 GB and is at most 2 GB, half of the limit. V8's heap is at most 2 GB as well. yojson keeps the defaults of OCaml's collector.
+One setting of the JVM is changed: the limit is one of address space, and beside the heap the JVM reserves 1 GiB for the data of classes, of which 1 MB is used. With it, the
+compilers of the JVM could not get memory in the first trial (`records`, `read-typed` and `write-typed` crashed), so it reserves 256 MiB (`-XX:CompressedClassSpaceSize=256m`).
 
-**Uncertain until they are run:**
+**Checked in December 2026.** A run of all points and adversarial inputs that are not only for final runs, with one process each and no samples (`--rounds 1 --samples 0`), beside serde_json, compared
+the digests and the written texts of all three: none is wrong, other than by the behaviour described above (Node and yojson accept invalid UTF-8, yojson a control character; Node
+and Jackson write a number beyond the range of 64-bit floating point as `null` and `"Infinity"`). Jackson's limits of nesting and of the length of numbers refuse the larger adversarial
+inputs; yojson's stack of 8 MiB there ends at about 10^5 levels when it writes, 10^6 when it reads.
 
-* whether 1 to 5 seconds of warm-up are enough everywhere: the samples of the first run show whether they still fall from one to the next;
+**Still uncertain:**
+
+* whether 1 to 5 seconds of warm-up are enough everywhere: the samples of a run show whether they still fall from one to the next. In the rough trial (4 points, 3 processes
+  each) they did not: the first sample was within 1 % of the others in the median process of Node and of Jackson; but in a few processes of Jackson (`records`, `read`) later
+  samples were up to 1.8 times slower, collections of garbage most likely;
 * how often a collection of garbage falls into a sample: in a rough run a sample lasts 5 ms, in a final one 50 ms, and the result is the median;
-* how much memory `size_1GB` needs (`--memory-gb`), and whether the heap of 2 GB that the JVM takes by default is enough for the other points;
-* the memory: `allocated` is the heap in use after a full collection (V8: `heapUsed` and `external`; the JVM: total less free; OCaml: the live words), and the JVM may keep its heap, so that `kept` is high;
-* whether every result is right: digests and written texts are compared in the first round of a run, and this has not been done yet.
+* how much memory `size_1GB` needs (`--memory-gb`), and whether the heap of 2 GB that the JVM and V8 take is enough for the other points of a final run;
+* the memory: `allocated` is the heap in use after a full collection (V8: `heapUsed` and `external`; the JVM: total less free; OCaml: the live words), and the JVM may keep its heap, so that `kept` is high.
 
 ## Random documents (experimental)
 

@@ -48,10 +48,10 @@ url = "https://raw.githubusercontent.com/ibireme/yyjson_benchmark/aeefe6a44f37fc
 "github_events.json" = "c9eebb2cf2d46649059e9d48700919bacb3e8e0fb58452065a1a9de7778fd22e"
 
 # Three more libraries, measured only when they are named (see "Three more drivers" in README.md). `bench.py fetch yojson node
-# jackson` downloads Node, the JDK and Jackson, and checks that opam has the OCaml compiler and the packages named here.
+# jackson` downloads Node, the JDK and Jackson, and makes a switch of opam in cache/opam with the OCaml compiler, with flambda, and the packages named here.
 
 [later.yojson]
-ocaml = "5.3.0" # the compiler, from opam
+ocaml = "5.3.0" # the compiler, from opam, with flambda (ocaml-variants with ocaml-option-flambda)
 yojson = "3.0.0"
 ppx_deriving_yojson = "3.10.0"
 

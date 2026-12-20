@@ -130,6 +130,16 @@ def cell(summary, size, point, task, library):
     return " ".join(marks)
 
 
+# Compiled while they run: beside their result, the first call of a process, cold (after the start of the process, before the warm-up).
+COLD = ("node", "jackson")
+
+
+def first_call(summary, size, point, task, library):
+    """Throughput of the first call of the processes, the median; not used by any other table or chart."""
+    firsts = [r["first_ns"] for r in summary.groups.get((point, task, library), []) if r["status"] == "ok" and r.get("first_ns")]
+    return three(size / statistics.median(firsts) * 1000) if firsts else ""
+
+
 def fastest(summary, point, task, libraries, way=None):
     """How many times faster than ours (the first library) the fastest of the others is, and its name."""
     ours, *others = libraries
@@ -163,8 +173,11 @@ def speed_tables(summary, records):
         if not libraries:
             continue
         yield f"### `{task}`: {meaning}\n"
-        rows = [[point, *(cell(summary, size[point], point, task, name) for name in libraries)] for point in points]
-        yield table(["MB/s", *libraries], rows) + "\n"
+        columns = [(name, cell) for name in libraries] + [(name, first_call) for name in libraries if name in COLD]
+        columns.sort(key=lambda column: libraries.index(column[0]))  # each cold first call beside its library
+        rows = [[point, *(way(summary, size[point], point, task, name) for name, way in columns)] for point in points]
+        header = [name if way is cell else f"{name}, cold first call" for name, way in columns]
+        yield table(["MB/s", *header], rows) + "\n"
         steps = [name for name in libraries if name.startswith("ours")]
         if not steps:
             continue
@@ -411,6 +424,10 @@ Kinds of numbers that are less than 1 in 1000 of those of the input are neglecte
 `~`: the standard deviation between the rounds is over 5 %. `p`: the process got so many new pages of memory from the system that they
 took more than 5 % of the time (about 0.8 µs each). `!`: every round was disturbed. An empty place: the library has no such function.
 Disturbed rounds are left out where there are others.
+
+`node, cold first call` and `jackson, cold first call`: Node and the JVM compile code while it runs, and their result is that of warm
+calls; this column is the first call of each process, before any warm-up (the start of the process is not in it), the median over the
+processes. It is context only, and not used elsewhere.
 """
 
 

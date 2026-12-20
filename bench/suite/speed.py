@@ -42,6 +42,8 @@ OURS, INK, QUIET, GRID, EDGE, SURFACE = "#257de0", "#1c1c1c", "#5c5c5c", "#e4e4e
 # routines, dashed without; before, they are one version and one line.
 LEAN_LABEL, LEAN_STYLE = "ours, all in Lean", {"linestyle": (0, (3.5, 2)), "marker": "p"}
 FADED = 0.6  # how far the colours of the others are mixed with the background, so that ours stands out
+# The libraries measured only when named (see "Three more drivers" in README.md), drawn as those of ALSO where a run has them.
+ALSO += [("yojson", "yojson", "#d9622b", "<"), ("node", "Node", "#c51b7d", "*"), ("jackson", "Jackson", "#546e7a", ">")]
 
 
 def faded(color):
@@ -234,11 +236,12 @@ def draw(speeds, steps, lean, groups, chart):
         middle = (tests[0][1] + tests[-1][1]) / 2
         both[0].text(middle, 1.09, name, transform=both[0].get_xaxis_transform(), ha="center", color=QUIET, fontsize=10.5)
     names = ["ours", *([LEAN_LABEL] if lean else [])] + [label for _, label, _, _ in OTHERS + ALSO if label in legend]
-    figure.legend([legend[name] for name in names], names, loc="upper right", ncol=math.ceil(len(names) / (2 if lean else 1)), frameon=False, bbox_to_anchor=(0.985, 0.955), fontsize=9.5, columnspacing=1.0, handlelength=2.0)
+    # In one row under the name of the step, which may be long, so that neither covers the other.
+    figure.legend([legend[name] for name in names], names, loc="upper left", ncol=len(names), frameon=False, bbox_to_anchor=(0.05, 0.925), fontsize=9.5, columnspacing=1.0, handlelength=2.0)
     figure.text(0.055, 0.965, heading, fontsize=16, fontweight="bold", color=INK)
     stage = figure.text(0.055, 0.933, f"Ours, after: {steps[-1]['title']}", color=OURS, fontsize=12, fontweight="bold")
     figure.text(0.055, 0.012, note(speeds.environments, words), color=QUIET, fontsize=9)
-    figure.subplots_adjust(left=0.055, right=0.985, top=0.86, bottom=0.17, hspace=0.15)
+    figure.subplots_adjust(left=0.055, right=0.985, top=0.845, bottom=0.17, hspace=0.15)
     return figure, moving, stage, axis
 
 

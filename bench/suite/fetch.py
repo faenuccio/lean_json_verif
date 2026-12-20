@@ -6,7 +6,7 @@ import subprocess
 import tarfile
 import urllib.request
 
-from .common import CACHE, DATA, DRIVERS, LATER, SOURCES, load, output, run
+from .common import CACHE, DATA, DRIVERS, LATER, OPAM, SOURCES, load, ocamlfind, output, run
 
 
 def fetch_library(name, library):
@@ -55,16 +55,20 @@ def fetch_archive(url, checksum, directory):
     marker.write_text(checksum)
 
 
-def check_opam(pins):
-    """The OCaml compiler and packages come from opam, which checks what it downloads; here only their versions are compared."""
+def fetch_opam(pins):
+    """The OCaml compiler, with flambda, and the packages, in a switch of opam of their own in `cache/opam`, made once (in about
+    10 minutes). opam checks what it downloads; here the versions are compared."""
+    packages = [f"{name}.{version}" for name, version in pins.items() if name != "ocaml"]
+    if not (OPAM / "_opam").exists():
+        compiler = [f"ocaml-variants.{pins['ocaml']}+options", "ocaml-option-flambda", "ocamlfind"]
+        run("opam", "switch", "create", OPAM, f"--packages={','.join(compiler + packages)}", "--no-install", "--yes")
     try:
-        found = {"ocaml": output("ocamlfind", "ocamlopt", "-version")}
-        found |= {name: output("ocamlfind", "query", "-format", "%v", name) for name in pins if name != "ocaml"}
+        found = {"ocaml": output(*ocamlfind("ocamlopt", "-version"))}
+        found |= {name: output(*ocamlfind("query", "-format", "%v", name)) for name in pins if name != "ocaml"}
     except (OSError, subprocess.CalledProcessError):
         found = {}
     if wrong := [f"{name} {version}" for name, version in pins.items() if found.get(name) != version]:
-        packages = " ".join(f"{name}.{version}" for name, version in pins.items() if name != "ocaml")
-        raise SystemExit(f"not found: {', '.join(wrong)}. With opam: opam switch create {pins['ocaml']}; opam install ocamlfind {packages}")
+        raise SystemExit(f"not in {OPAM}: {', '.join(wrong)}. Remove it, and run `bench.py fetch yojson` again")
     print(f"found OCaml {pins['ocaml']} and {', '.join(f'{name} {v}' for name, v in pins.items() if name != 'ocaml')}")
 
 
@@ -72,7 +76,7 @@ def fetch_later(name):
     """What a library that is measured only when named needs."""
     pins = load("sources.toml")["later"][name]
     if name == "yojson":
-        check_opam(pins)
+        fetch_opam(pins)
     elif name == "node":
         fetch_archive(pins["url"], pins["sha256"], CACHE / "node")
     else:
