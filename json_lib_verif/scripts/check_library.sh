@@ -8,14 +8,14 @@
 # the rest of the home directory is hidden. This package needs its neighbours `json_spec` and `json_lib`. So the
 # sources of the three are copied to a temporary directory, as three libraries of one package, and compared there.
 # The copy is made of the files as they are in the working tree, without anything that has been built. It needs
-# `bubblewrap` (Linux only) and Python, and no network.
+# `bubblewrap` (Linux only), and no network.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 
 # The comparator passes over a theorem that its configuration does not list.
-python3 "$root/json_spec/scripts/check_listed.py" "$root/json_lib_verif" ChallengeLib JsonLibVerif \
-  JsonLibVerif.{First,Members,Found,WriteAscii,CanonicalError,Forced,Lines,ExampleTypes,Lookup,Pointer,TreeAccess}
+(cd "$root/json_spec" && lean --run scripts/check_listed.lean "$root/json_lib_verif" ChallengeLib JsonLibVerif \
+  JsonLibVerif.{First,Members,Found,WriteAscii,CanonicalError,Forced,Lines,ExampleTypes,Lookup,Pointer,TreeAccess})
 
 copy=$(mktemp -d)
 trap 'rm -rf "$copy"' EXIT
