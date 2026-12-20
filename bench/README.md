@@ -556,7 +556,8 @@ What differs from the other libraries:
 * `read-use` adds up the length of each string in the units of JavaScript and Java (UTF-16), not in bytes; the digest that is compared counts bytes, and is not timed.
 
 **Start and warm-up of Node and Java.** Node and the JVM (Java virtual machine) compile code while it runs (just in time). The time of a process includes the start of Node or the JVM,
-but nothing of it is measured: as in every driver, the clock runs only around the calls. The first call (`first_ns`, in the table of first calls) is made cold. Then the driver of Node or Java
+but nothing of it is measured: as in every driver, the clock runs only around the calls. The first call (`first_ns`, in the table of first calls) is made cold; each table of speed of a report shows it beside Node and Jackson, as
+`node, cold first call` and `jackson, cold first call` (the median over the processes), for context only: no other table, chart or scale uses it. Then the driver of Node or Java
 makes calls in windows of at least 100 ms, for at least 1 second, until a window is no more than 2 % faster than the best one before, and for at most 5 seconds; only then are the batch
 and the samples measured as usual, the batch from the time of a warm call. There is no such warm-up when a call takes more than 2 seconds (there are at most 3 samples then); nor with `xN`,
 as then the number of calls must not depend on the time, so the counts of cycles and instructions of Node and Java include cold calls and the work of their compilers; nor for the
