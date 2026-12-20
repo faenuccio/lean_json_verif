@@ -11,6 +11,7 @@ return for another text does not matter.
 module
 
 public import JsonLib.Internal.Scan
+import JsonLib.Internal.CRoutine
 
 @[expose] public section
 
@@ -81,6 +82,18 @@ theorem encode_ascii : ∀ {l : List UInt8}, (∀ x ∈ l, x < 0x80) → (l.map 
 
 /-- The bytes from `i` to `j` as a string. -/
 @[inline] def slice (a : @& ByteArray) (i j : USize) : String := ofBytes (a.extract i.toNat j.toNat)
+
+/-- The bytes from `i` to `j`, which are UTF-8, as a string. -/
+@[inline] def extractString (a : @& ByteArray) (i j : Nat) (h : (a.extract i j).IsValidUTF8) : String :=
+  String.fromUTF8 (a.extract i j) h
+
+-- The two in C (`c/routines.c`): one allocation and one copy, where core makes two of each and counts the characters one byte at a
+-- time; `slice` checks the bytes eight or sixteen at a time.
+c_routine @[extern "json_lib_slice"] def sliceC (a : @& ByteArray) (i j : USize) : String := slice a i j
+c_routine @[csimp] theorem slice_c : @slice = @sliceC := rfl
+c_routine @[extern "json_lib_extract"] def extractStringC (a : @& ByteArray) (i j : @& Nat) (h : (a.extract i j).IsValidUTF8) :
+  String := extractString a i j h
+c_routine @[csimp] theorem extractString_c : @extractString = @extractStringC := rfl
 
 /-- The first `\` from `i`, or `e`. -/
 def escapeStart (a : @& ByteArray) (i e : USize) : USize :=

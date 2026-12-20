@@ -8,7 +8,7 @@
    "inherited": false,
    "dir": "../json_lib",
    "copy": false,
-   "configFile": "lakefile.toml"}],
+   "configFile": "lakefile.lean"}],
  "name": "examples",
  "lakeDir": ".lake",
  "fixedToolchain": false}

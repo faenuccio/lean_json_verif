@@ -1,5 +1,6 @@
 import JsonLib
 import JsonLib.Interop
+import Routines
 
 /-!
 # Do the time and the memory grow linearly?
@@ -23,7 +24,8 @@ not, such as that of Lean 4.34 and before, gcc, or a build without optimisation.
 the model that goes byte by byte. The trees that `Json.parseBytes` reads straight from the text are compared with those of the
 index, and so is the peak of memory while they are read (`memoryFailures`).
 
-`lake test` runs it; `lake exe growth -v` shows all times.
+`lake test` runs it, after the routines in C are compared with their definitions (`Routines.lean`); `lake exe growth -v`
+shows all times.
 -/
 
 open JsonLib
@@ -925,6 +927,10 @@ def main (args : List String) : IO UInt32 := do
     IO.println (← Growth.memoryOne path (index == "true"))
     return 0
   if (← IO.getEnv "GROWTH_LIMITED").isSome then return ← measureAll args
+  let t ← Routines.run
+  IO.println s!"routines in C: {if Routines.inC then "on" else "off (-K pure=true)"}; slice, extractString, pushInteger and pushPoint \
+    against Lean core (Routines.lean): {t.count} comparisons, {t.failures} failures"
+  if t.failures ≠ 0 then return 1
   let code ← (← IO.Process.spawn {
     cmd := "sh", args := #["-c", "ulimit -d 5242880 && exec \"$0\" \"$@\"", (← IO.appPath).toString] ++ args
     env := #[("GROWTH_LIMITED", some "1")] }).wait

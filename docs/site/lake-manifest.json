@@ -116,7 +116,7 @@
    "inherited": true,
    "dir": "../../json_lib_verif/../json_lib",
    "copy": false,
-   "configFile": "lakefile.toml"},
+   "configFile": "lakefile.lean"},
   {"type": "path",
    "scope": "",
    "name": "JsonSpec",

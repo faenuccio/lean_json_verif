@@ -243,7 +243,7 @@ theorem stringEnd_valid (a : ByteArray) (i : USize) (esc : Bool) : stringEnd a i
 /-- `string? a replace i v`, where `v` is what `stringEnd` gave: a string without escapes is copied and not checked again. -/
 @[inline] def scanned? (a : @& ByteArray) (replace : Bool) (i : USize) (v : Nat) (hv : stringEnd a i false = v) : Option String :=
   if h : v ≠ 0 ∧ v % 2 = 0 then
-    some (String.fromUTF8 (a.extract i.toNat (v / 2 - 1)) (by subst hv; exact (stringEnd_valid a i false h.1 h.2).2.2.2))
+    some (extractString a i.toNat (v / 2 - 1) (by subst hv; exact (stringEnd_valid a i false h.1 h.2).2.2.2))
   else string? a replace i v
 
 theorem scanned?_eq (a : ByteArray) (replace : Bool) (i : USize) (v : Nat) (hv : stringEnd a i false = v) :
@@ -259,7 +259,7 @@ theorem scanned?_eq (a : ByteArray) (replace : Bool) (i : USize) (v : Nat) (hv :
       simp only [Nat.toUSize]; exact Nat.mod_eq_of_lt (by omega)
     have hu : isUTF8 (a.extract i.toNat (v / 2 - 1)) = true := ByteArray.validateUTF8_eq_true_iff.2 hval
     unfold string?
-    rw [ite_eq_left h.2, slice, ofBytes, e, dite_eq_left hu]
+    rw [ite_eq_left h.2, slice, ofBytes, e, dite_eq_left hu]; rfl
   · rfl
 
 end JsonLib.Internal
