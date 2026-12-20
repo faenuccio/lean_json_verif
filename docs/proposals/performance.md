@@ -2503,8 +2503,9 @@ before F5; F5 then got about half of it in Lean.
 
 **Now.** `slice` and `extractString` (new: `String.fromUTF8 (a.extract i j) h`, which `scanned?` calls), in `Internal/Text.lean`, and
 `pushInteger` and `pushPoint`, in `Internal/Write.lean`. Next to each, `c_routine @[extern "…"] def fC … := f …` and
-`c_routine @[csimp] theorem : @f = @fC` (or to an inline test that calls the routine from seven digits on, where the Lean code is
-faster below: up to six digits it runs without a call). The routine's Lean definition is the function itself, so the lemmas are `rfl`
+`c_routine @[csimp] theorem : @f = @fC`. For the digits the lemma is to a copy of the function in which only the call for many digits
+goes to the routine (`pushLarge`, from seven digits, and `pushBlocks`, from eight after the point): with fewer, the code in Lean, which
+runs without a call, is faster, and it stays exactly as without the routines. The routine's Lean definition is the function itself, so the lemmas are `rfl`
 or a case split, and no theorem changes. A command after `c_routine` (`Internal/CRoutine.lean`) is elaborated only when the option
 `JsonLib.Internal.cRoutines` is on; `json_lib/lakefile.lean` (in place of the TOML, which cannot read `-K`) sets it and compiles and
 links `c/routines.c` unless `-K pure=true`.
@@ -2518,20 +2519,23 @@ command of a few lines (an option and an elaborator); the C setting differs from
 *The interpreter.* `#eval` and `#guard` in a package that imports the library run its code in the interpreter, which cannot call C
 that is not loaded ("could not find native implementation of external declaration"). With the routines, the library is
 `precompileLibrary`: Lake builds it also as a shared library and loads it there. This compiles the C of each module a second time in
-such packages (`json_lib_verif` builds in 1 min 9 s with it).
+such packages (`json_lib_verif` builds in 1 min 9 s with it). `lake lean File.lean` loads it too; `lake env lean File.lean` does not,
+and `#eval` of code that reaches a routine fails there, as it does in the modules of the library after their `c_routine` lines.
 
-*Tests.* `Routines.lean`, run by `lake test` before `Growth`: 10.9 million comparisons of the four functions with definitions from
+*Tests.* `Routines.lean`, run by `lake test` before `Growth`: 12.4 million comparisons of the four functions with definitions from
 Lean core (`String.fromUTF8?`, `toString` of a `Nat`), on every range of arrays up to 70 bytes and beyond, `i > j`, invalid UTF-8 at
 every place (lone continuation bytes, cut sequences, overlong forms, surrogates, above U+10FFFF, bytes that never occur), characters of
-every length at every place, numbers at every power of ten and 2^64 - 1, 0 to 24 places, strings shared and not, at their capacity.
-Two faults put in on purpose (one bound of the UTF-8 check, one step of the digits after the point) made 411,245 of them fail. CI builds and tests both settings.
+every length at every place, numbers at every power of ten and 2^64 - 1, 0 to 24 places, strings shared and not, at their capacity;
+the routines for digits are also called directly, for the numbers the library gives to the code in Lean. Two faults put in on
+purpose made comparisons fail: one bound of the UTF-8 check 658, one step of the digits after the point about 208,000. The first line
+of `lake test` says which setting it tests. CI builds and tests both settings.
 
 *LTO.* lean-zip links its small routines with `-flto` (2 to 5 % there). Not tried here: the gain comes from small externs inlined
 into loops, and ours each make or fill a string (one allocation or one copy); it would also have to reach the link of every program
 that requires the library.
 
-`bench.py placement` 5b7a57a against this change (7 layouts, 3 rounds; ratio of the time, range over layouts; reading measured on
-an earlier state of this change, which differs only in the digits):
+`bench.py placement` master against this change (7 layouts, 3 rounds; ratio of the time, range over layouts): reading against 5b7a57a,
+on an earlier state of this change that differs only in the digits; writing against 9904ea6, on the final state:
 
 | input | tree read | tree write | typed read (document) | typed write | read-use (document) |
 |---|---|---|---|---|---|
@@ -2541,13 +2545,13 @@ an earlier state of this change, which differs only in the digits):
 | strings_non_ascii | 0.94 to 0.97 | | | | |
 | records | 0.84 to 0.90 | placement | 0.80 to 0.87 | placement | 0.74 to 0.78 |
 | orders | | | 0.88 to 0.92 | placement | 0.76 to 0.81 |
-| products | | | 0.85 to 0.91 | 0.90 to 0.95 | 0.75 to 0.78 |
-| events | | | 0.84 to 0.89 | 0.87 to 0.92 | 0.72 to 0.76 |
-| twitter | placement (0.89 to 1.13) | placement | | | |
+| products | | | 0.85 to 0.91 | 0.91 to 0.96 | 0.75 to 0.78 |
+| events | | | 0.84 to 0.89 | 0.88 to 0.93 | 0.72 to 0.76 |
+| twitter | placement (0.89 to 1.13) | 0.96 to 0.99 | | | |
 | citm_catalog | placement | 0.93 to 0.96 | | | |
 | decimals_17 | | 0.60 to 0.63 | | | |
-| canada | | 0.65 to 0.67 | placement | 0.69 to 0.72 | placement |
-| integers (small) | | placement (0.99 to 1.04) | | | |
+| canada | | 0.65 to 0.67 | placement | 0.71 to 0.73 | placement |
+| integers (small) | | placement (0.98 to 1.02) | | | |
 
 (1) `write` of strings_plain calls no routine; faster in every layout all the same, so likely the layout of the modules after `Write`.
 
@@ -2558,17 +2562,28 @@ Beyond the corpus (generated files, master against this change):
 | 200,000 strings of 0 to 3 letters | 0.76 to 0.81 | placement |
 | 50,000 strings of 1 to 30 CJK characters and emoji | 0.70 to 0.71 | placement |
 | 60,000 small records (short strings, 1–2 digit numbers) | 0.81 to 0.97 | placement (0.96 to 1.05) |
-| 500,000 integers of 1 to 2 digits; of 1 digit | placement | placement (0.97 to 1.04; 0.96 to 1.15) |
-| 300,000 decimals like 12.5 | placement | placement (0.99 to 1.08) |
+| 500,000 integers of 1 to 2 digits; of 1 digit | placement | placement (0.97 to 1.01; 0.93 to 1.08) |
+| 300,000 decimals like 12.5; 20,000 like 0.7; like 123.456 | placement | placement (0.95 to 1.02; 0.98 to 1.02; 0.98 to 1.02) |
+| a document of one decimal: 0.7; 123.456; 12.5 | | placement (0.90 to 1.03; 0.95 to 1.07; 0.92 to 1.08) |
+| 20,000 decimals like 12345.678901 (fewer than eight places: Lean, as before) | | placement (0.99 to 1.01) |
+| 20,000 floats of 17 digits | | 0.65 to 0.67 |
 
-With the routines from the first digit, integers of one or two digits were written 1.06 to 1.31 times as slowly in every layout (a call
-and a buffer for one or two characters); hence the threshold of seven digits. Layout by layout, decimals like 12.5 are still written
-1.00 to 1.06 times as slowly in all seven: a possible loss of up to about 5 % (their code is the Lean code of before, with one more
-comparison).
+Typed write of `Array Float` (document): 300,000 decimals like 12.5, 20,000 like 0.7 and like 123.456, `[0.7]`, `[12.5,123.456]`:
+placement (0.98 to 1.01, 0.99 to 1.01, 0.99 to 1.01, 0.93 to 1.10, 0.96 to 1.06); 20,000 floats of 17 digits 0.71 to 0.74.
 
-Random documents (`bench.py fuzzed`, 200 documents): tree reading median 0.90 (5 %: 0.73, 95 %: 1.01), typed 0.86 (worst 0.96),
-writing 0.99 (95 %: 1.04), `Doc.parse` 1.00. Measured again five times, the worst stay at 1.00 to 1.04, except one document of
-19-digit numbers read as a tree, 1.07 twice (reading numbers calls no routine).
+With the routines from the first digit, integers of one or two digits were written 1.06 to 1.31 times as slowly in every layout (a
+call and a buffer for one or two characters); hence the routines only for many digits. A first version put an inline test for seven
+digits in front of the whole function in Lean (`if u < 10^6 then pushPoint … else` the routine): short decimals, which call no
+routine, were then written 1 to 3 % more slowly in most layouts (up to 7.5 % in some), and a document of one decimal 1.04 to 1.14
+times as slowly in every layout; without `@[inline]` on the test it was the same. Now the `csimp` lemma is to a copy of
+`pushInteger` and `pushPoint` in which only the call for many digits goes to the routine (`pushLarge`, `pushBlocks`): the code for
+short numbers is that of before, and they are placement.
+
+Random documents (`bench.py fuzzed`, 200 documents): tree reading median 0.90 (5 %: 0.73, 95 %: 1.01), `Doc.parse` 1.00 (on the
+earlier state; reading is the same in the final one). Measured again five times, the worst stay at 1.00 to 1.04, except one document of
+19-digit numbers read as a tree, 1.07 twice (reading numbers calls no routine). On the final state against 9904ea6: writing median
+0.98 (95 %: 1.03), typed reading 0.88 (worst 0.94); the two documents still above 1 when measured again, 1.03 and 1.05, are placement
+(0.997 to 1.025, and 0.96 to 1.08 for one of 246 bytes).
 
 The pure setting against 5b7a57a, tree read and write on strings_plain, texts_french, texts_short, records, twitter, citm_catalog,
 decimals_17, canada and integers: placement everywhere, 0.94 to 1.08, no input faster or slower in every layout.

@@ -837,14 +837,16 @@ is that each routine gives what its definition gives, for every input:
 | `json_lib_slice` | `slice a i j` | `JsonLib/Internal/Text.lean` | the bytes from `i` to `j` as a string, or `""` if they are not UTF-8: checked and copied once |
 | `json_lib_extract` | `extractString a i j h`, that is `String.fromUTF8 (a.extract i j) h` | `JsonLib/Internal/Text.lean` | the same for bytes known to be UTF-8 (strings the scanner has checked) |
 | `json_lib_push_digits` | `pushInteger out u` | `JsonLib/Internal/Write.lean` | the digits of a `UInt64`, two for each division, written at once; used from seven digits on |
-| `json_lib_push_point` | `pushPoint out u f` | `JsonLib/Internal/Write.lean` | `u · 10^(-f)` with `f` digits after the point; used from seven digits on |
+| `json_lib_push_point` | `pushPoint out u f` | `JsonLib/Internal/Write.lean` | `u · 10^(-f)` with `f` digits after the point; used from eight digits after the point on |
 
 They use only `lean.h` (allocation of a string, its fields), and change a string in place only when it is not shared and has room,
-as `String.push` does. `lake test` compares each with Lean core on 10.9 million inputs (`Routines.lean`): every range of arrays up to
+as `String.push` does. `lake test` compares each with Lean core on 12.4 million inputs (`Routines.lean`): every range of arrays up to
 70 bytes and beyond their end, `i > j`, empty ones, invalid UTF-8 (bytes that never occur, continuation bytes alone, cut sequences,
 overlong forms, surrogates, above U+10FFFF) at every place, characters of every length at every place, the length and size of the
 result; every number of digits and power of ten, `2^64 - 1`, 0 to 24 digits after the point, after strings shared or not, at and
-around their capacity. The fuzzer (`json_lib_fuzz`) and every test of the other packages run with them.
+around their capacity. The routines for digits are also called directly, so also on the numbers that the library gives to the code
+in Lean (fewer than seven digits, fewer than eight after the point). The fuzzer (`json_lib_fuzz`) and every test of the other
+packages run with them.
 
 `lake -R -K pure=true build` (in a requirement `options = { pure = "true" }`) builds the library without them, all in Lean: the
 commands marked `c_routine` are left out and `c/routines.c` is neither compiled nor linked (`JsonLib/Internal/CRoutine.lean`). The

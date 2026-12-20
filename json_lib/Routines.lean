@@ -17,13 +17,19 @@ open JsonLib.Internal
 
 namespace Routines
 
-open Lean Elab Term in
-/-- `true` if this file is compiled with the routines in C in (`JsonLib.Internal.cRoutines`, which the lakefile sets as for the
-library), `false` with `-K pure=true`. -/
-elab "c_routines_in%" : term => return toExpr (cRoutines.get (← getOptions))
+/-- `in_c% a else b`: `a` where the routines in C are in (`JsonLib.Internal.cRoutines`, which the lakefile sets for this file as for
+the library), otherwise `b`. -/
+elab "in_c% " a:term:max " else " b:term:max : term <= type => do
+  Lean.Elab.Term.elabTerm (if cRoutines.get (← Lean.getOptions) then a else b) type
 
 /-- Whether the routines in C are in: `lake build` and the library is built with them, `lake -R -K pure=true build` without. -/
-def inC : Bool := c_routines_in%
+def inC : Bool := in_c% true else false
+
+/-- The routine in C for the digits itself, where it is in: the library calls it only from seven digits on. -/
+def pushIntegerDirect : String → UInt64 → String := in_c% pushIntegerC else pushInteger
+
+/-- The routine in C for decimals itself, where it is in: the library calls it only from eight digits after the point on. -/
+def pushPointDirect : String → UInt64 → Nat → String := in_c% pushPointC else pushPoint
 
 /-- A small generator of pseudo-random numbers (xorshift). -/
 structure Rng where
@@ -103,7 +109,8 @@ def pointOf (out : String) (u : UInt64) (f : Nat) : String :=
   let last := toString (u.toNat % 10 ^ f)
   out ++ toString (u.toNat / 10 ^ f) ++ "." ++ String.ofList (List.replicate (f - last.length) '0') ++ (if f = 0 then "" else last)
 
-/-- `pushInteger` and `pushPoint` after `out`: shared (`out` is used again) and not shared. -/
+/-- `pushInteger` and `pushPoint` after `out`, and the routines in C themselves for every number: shared (`out` is used again)
+and not shared. -/
 def checkNumber (t : Tally) (out : String) (u : UInt64) (f : Nat) : IO Tally := do
   let mut t := t
   t ← t.check "pushInteger" (same (pushInteger out u) (out ++ digitsOf u)) fun _ => s!"{repr out} {u}"
@@ -111,6 +118,11 @@ def checkNumber (t : Tally) (out : String) (u : UInt64) (f : Nat) : IO Tally := 
   -- not shared: a copy that only these calls hold
   t ← t.check "pushInteger unshared" (same (pushInteger (String.ofList out.toList) u) (out ++ digitsOf u)) fun _ => s!"{u}"
   t ← t.check "pushPoint unshared" (same (pushPoint (String.ofList out.toList) u f) (pointOf out u f)) fun _ => s!"{u} {f}"
+  if inC then
+    t ← t.check "pushIntegerC" (same (pushIntegerDirect out u) (out ++ digitsOf u)) fun _ => s!"{repr out} {u}"
+    t ← t.check "pushPointC" (same (pushPointDirect out u f) (pointOf out u f)) fun _ => s!"{repr out} {u} {f}"
+    t ← t.check "pushIntegerC unshared" (same (pushIntegerDirect (String.ofList out.toList) u) (out ++ digitsOf u)) fun _ => s!"{u}"
+    t ← t.check "pushPointC unshared" (same (pushPointDirect (String.ofList out.toList) u f) (pointOf out u f)) fun _ => s!"{u} {f}"
   return t
 
 /-- All checks: the number of comparisons and of failures. -/
@@ -158,6 +170,10 @@ def run : IO Tally := do
     s := pushPoint (pushInteger s u) u (u.toNat % 23)
     ref := pointOf (ref ++ digitsOf u) u (u.toNat % 23)
   t ← t.check "growing" (same s ref) fun _ => "a string grown by all the numbers"
+  s := ""
+  for u in numbers do
+    s := pushPointDirect (pushIntegerDirect s u) u (u.toNat % 23)
+  t ← t.check "growing, the routines themselves" (same s ref) fun _ => "a string grown by all the numbers"
   return t
 
 end Routines
