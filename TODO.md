@@ -153,7 +153,7 @@ the second modules of the verification, and with them the whole library. `lake b
 * *No drift.* `JsonSpec/Theorems.lean` states the theorems too, each as an `example` that the theorem proves. So Lean
   compares these statements with the theorems, and the comparator those of the challenge with the same theorems.
   `json_spec/scripts/check_challenge.sh` checks that no theorem of the challenge is missing there, and
-  `check_listed.py` that the challenge files state nothing that `comparator.json` does not list.
+  `check_listed.lean` that the challenge files state nothing that `comparator.json` does not list.
 * *What it does not show.* The challenge uses the definitions of the specification as they stand. If one of them is
   changed and the proofs still go through, the comparator accepts. Changes in `JsonSpec/Spec/` have to be read.
 * *The library.* The sandbox can write to the `.lake` of one package only. So `check_library.sh` compares in a temporary

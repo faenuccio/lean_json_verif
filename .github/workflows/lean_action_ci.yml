@@ -122,8 +122,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - name: The examples in the README must be those of Guide.lean
-        run: python3 json_lib/scripts/check_guide.py
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           lake-package-directory: json_lib_verif
@@ -133,6 +131,9 @@ jobs:
           # checks the compiled proofs once more.
           axiom-audit: "true"
           leanchecker: "true"
+      # Needs Lean only, which the action has installed.
+      - name: The examples in the README must be those of Guide.lean
+        run: bash json_lib/scripts/check_guide.sh
       # The audit above sees what the root module imports, which these two files are not. (leanchecker sees them.)
       - name: The axioms of the guide
         uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
