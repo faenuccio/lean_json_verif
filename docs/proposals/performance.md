@@ -2166,8 +2166,8 @@ memory.
 
 `shortestWord` (F2) takes the floats from 2^(-37) to 2^52. All others went to the search, 170 ns to 9 µs for a number. Now
 `zmijFloat?` comes first, by the method of [zmij](https://github.com/vitaut/zmij) (MIT License; the idea only, the code is new). A
-table holds the first 128 bits of 617 powers of ten, 10 KB, written out in the source (printed by
-`json_lib/scripts/powers_of_ten.py` and checked against its definition with `decide`). The mantissa times one entry gives the
+table holds the first 128 bits of 617 powers of ten, 10 KB, written out in the source (checked against its
+definition, entry by entry, with `decide`: `powersOfTen_eq`). The mantissa times one entry gives the
 float in units of a power of ten, with 59 bits after the point, and the entry gives half the distance to the next float. The choice
 is the one of F2: a multiple of ten units in the interval, else the nearest unit. The product is short by less than 2^(-58) of a
 unit. So where a comparison is closer than that, and for subnormal floats with a mantissa below 128, `zmijFloat?` gives up and the

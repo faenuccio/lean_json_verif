@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check that `ChallengeSpec.lean`, `comparator.json` and `JsonSpec/Theorems.lean` go together:
 # * the challenge imports only the definitions, `JsonSpec.Spec` and `JsonSpec.Related`, and states nothing that
-#   `comparator.json` does not list (`check_listed.py`);
+#   `comparator.json` does not list (`check_listed.lean`);
 # * every theorem of the challenge is named in Theorems.lean, between backquotes and without `JsonSpec.`.
 # It does not compare statements; that is done by `lake comparator`.
 #
@@ -10,7 +10,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-python3 scripts/check_listed.py . ChallengeSpec JsonSpec JsonSpec.Spec JsonSpec.Related
+lean --run scripts/check_listed.lean . ChallengeSpec JsonSpec JsonSpec.Spec JsonSpec.Related
 
 failed=0
 # The script has found that the names after `theorem` are those of the file, and all of them.
