@@ -106,7 +106,8 @@ def Internal.shortestWord (b : UInt64) : UInt64 :=
 def Internal.powerOfTen128 (K : Nat) : Nat :=
   if K ≤ 324 then (10 ^ (324 - K) <<< 127) >>> (((324 - K) * 1741647) >>> 19)
   else (1 <<< (128 + (((K - 324) * 1741647) >>> 19))) / 10 ^ (K - 324)
-/-- The upper words of `powerOfTen128 0`, …, `powerOfTen128 616`; printed by `scripts/powers_of_ten.py`. -/
+/-- The upper words of `powerOfTen128 0`, …, `powerOfTen128 616`. `powersOfTen_eq` in `JsonLibVerif.OfFloat` checks both tables against that definition, entry by entry,
+so a table that is wrong does not build. -/
 def Internal.powersOfTenHigh : Array UInt64 := List.toArray (
   [0x9E19DB92B4E31BA9, 0xFCF62C1DEE382C42, 0xCA5E89B18B602368, 0xA1E53AF46F801C53,
    0x81842F29F2CCE375, 0xCF39E50FEAE16BEF, 0xA5C7EA73224DEFF3, 0x849FEEC281D7F328,
