@@ -24,6 +24,12 @@ milestones = ["baseline", "new", "writer", "half-index", "strings", "index-16", 
 [pass.1.modes]
 tree = ["read", "write"]
 document = ["read-typed", "write-typed"]
+# A closing chunk, after all others and not joined with them: the four libraries that scale the charts, measured again on a few points, to
+# see how far the machine drifted since the first chunk. `drift.md` in the joined results gives, for each library, the time now divided by the time then.
+[pass.1.closing]
+points = ["strings_plain", "records", "twitter", "size_10MB"]
+tasks = ["read", "write"]
+libraries = ["lean-core", "serde", "yyjson", "simdjson"]
 
 # Pass 2, fill in: the other steps of steps.toml, in their order, with the same tests and five processes for each; joined with pass 1
 # (`final-2` has everything of `final-1` too), the charts have all the steps. The drivers of OCaml, Node and Java (yojson, node, jackson;

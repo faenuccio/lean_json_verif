@@ -3,6 +3,7 @@
 import gzip
 import json
 import shutil
+import statistics
 import subprocess
 import sys
 
@@ -61,14 +62,15 @@ def passes(arguments):
             except KeyboardInterrupt:
                 raise SystemExit("\nstopped; run the same command again to continue") from None
 
-    for name, libraries, tasks in found:
+    closing = plan.get("closing")
+    for name, libraries, tasks in [*found, *([("closing", closing["libraries"], closing["tasks"])] if closing else [])]:
         existing = f"{prefix}-{name}"
         if finished(existing) and not arguments.again:
             print(f"{existing}: finished already")
         elif not arguments.only or name in arguments.only:
             execute(
                 "run", *(["--final"] if arguments.final else []), "--name", existing, *(["--replace"] if environment(existing) else []),
-                "--rounds", rounds, "--cpu", cpu, "--points", *points, "--tasks", *tasks, "--libraries", *libraries,
+                "--rounds", rounds, "--cpu", cpu, "--points", *(closing["points"] if name == "closing" and not arguments.points else points), "--tasks", *tasks, "--libraries", *libraries,
             )  # fmt: skip
             if not arguments.dry_run and not finished(existing):
                 raise SystemExit(f"{existing} was interrupted; run the same command again to continue")
@@ -81,6 +83,8 @@ def passes(arguments):
     execute("merge", "--name", joined, "--replace", *earlier[:1], *done)
     drawn = [] if arguments.dry_run else [name for name in dict.fromkeys(step.name for step in steps()) if has_all(joined, name)]
     execute("speed", "--steps", *(drawn or ["..."]), "--to", RESULTS / joined, RESULTS / joined)
+    if closing and finished(f"{prefix}-closing") and not arguments.dry_run:
+        drift(prefix, f"{prefix}-{found[0][0]}", f"{prefix}-closing", RESULTS / joined / "drift.md")
     if len(done) < len(found):
         print(f"{len(found) - len(done)} of {len(found)} runs are not finished: run the same command again to continue")
 
@@ -89,3 +93,28 @@ def has_all(joined, name):
     """Whether the joined results have our library at this step in all its modes."""
     libraries = environment(joined)["libraries"]
     return all(step.library in libraries for step in steps() if step.name == name)
+
+
+def times(name):
+    """The median time of each (library, point, task) of a run, leaving out disturbed processes where there are others."""
+    with gzip.open(RESULTS / name / "results.jsonl.gz", "rt") as file:
+        next(file)
+        found = {}
+        for record in map(json.loads, file):
+            if record.get("status") == "ok" and record.get("samples_ns"):
+                found.setdefault((record["library"], record["point"], record["task"]), []).append((bool(record["disturbed"]), statistics.median(record["samples_ns"])))
+    return {key: statistics.median([t for bad, t in values if not bad] or [t for _, t in values]) for key, values in found.items()}
+
+
+def drift(prefix, first, last, target):
+    """How much slower (above 1) or faster the libraries of the closing chunk are than in the first: the geometric mean over its tests."""
+    before, after = times(first), times(last)
+    ratios = {}
+    for key, time in after.items():
+        if key in before:
+            ratios.setdefault(key[0], []).append(time / before[key])
+    lines = [f"Drift of the machine in pass {prefix}: the time of `{last}` divided by that of `{first}`, geometric mean over the tests they share.\n", "| library | tests | closing / first | spread of the tests (min to max) |", "|---|--:|--:|--:|"]
+    for library, values in ratios.items():
+        lines.append(f"| {library} | {len(values)} | {statistics.geometric_mean(values):.3f} | {min(values):.2f} to {max(values):.2f} |")
+    target.write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))

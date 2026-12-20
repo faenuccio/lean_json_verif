@@ -293,9 +293,12 @@ runs of its own ("chunks"), each `bench.py run --final --name final-1-CHUNK`. In
 | `direct-typed-2-*` | 10: #107, derived structures read straight from the text | 7 min |
 | `zmij-floats-*` | 11: #113, floats written with a table of powers of ten | 7 min |
 
+After all of them comes the chunk `closing` (about 5 min): Lean core, serde_json, yyjson and simdjson again, on `strings_plain`, `records`, `twitter` and `size_10MB` (`read`, `write`, five processes). It is not joined with the others;
+it shows how far the machine drifted while the pass ran: `results/final-1/drift.md` gives for each library the time of `closing` divided by that of `latest` (1.00 is no drift).
+
 Milestone 12, the final version, is `c-routines` in the first chunk. A step with two modes is measured in two chunks: `-tree` for `read` and `write`, `-document` for the typed
 tasks, which is what the charts draw; the other tasks of the modes are not needed. Only the first chunk has the four libraries that scale the charts (see [Results so far](#results-so-far)), so
-all results are scaled by that one measurement; a chunk is measured on the same core as the first. The whole pass is about 8,700 processes: 2.5 to 3 hours.
+all results are scaled by that one measurement; a chunk is measured on the same core as the first. The whole pass is about 8,900 processes: 2.5 to 3 hours.
 The estimate is of 0.85 s for a process (the time of the process is at least 0.5 s: ten samples of 50 ms, and the pause and the checks between processes), and 0.6 s for the two processes
 that count cycles and instructions for each result. RapidJSON and nlohmann/json are about 15 minutes of it.
 
@@ -316,7 +319,7 @@ the charts do not draw, are not planned yet.
 4. `sudo bench/scripts/final-off.sh` restores the settings.
 
 If the run stops (Ctrl-C, a crash, a restart of the machine), run the same command again: chunks that are finished are not measured again, the one that was stopped is measured again from its start (at most 70 minutes for
-the first, 7 for the others), and the rest follows. After a restart of the machine, run `final-on.sh` first: runs under other settings cannot be joined. `--only CHUNK...` measures only these chunks, and `--again` measures finished ones again.
+the first, 7 for the others, 5 for the closing one), and the rest follows. After a restart of the machine, run `final-on.sh` first: runs under other settings cannot be joined. `--only CHUNK...` measures only these chunks, and `--again` measures finished ones again.
 A chunk in which processes stayed disturbed after five more tries is finished, and says so in its report; the joined report lists them.
 Without `--final` the same command makes a rough run, `--prefix` another name and `--points` and `--rounds` fewer measurements for a trial; so a trial is `bench/bench.py pass 1 --prefix trial --rounds 1 --points twitter canada records` (a few minutes).
 
