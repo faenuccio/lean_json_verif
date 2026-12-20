@@ -26,3 +26,10 @@ rev = "v4.37.0"
 [[lean_lib]]
 name = "ChallengeLib"
 srcDir = "../../json_lib_verif"
+
+# `lake exe pages`: the last steps of `build.sh`, which finish the pages of the guarantees and of the API reference
+# (`scripts/pages.lean`). Compiled, as they read 15 MB of search data and the pages of the API reference.
+[[lean_exe]]
+name = "pages"
+root = "pages"
+srcDir = "scripts"
