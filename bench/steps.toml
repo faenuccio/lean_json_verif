@@ -9,6 +9,9 @@
 #   package    the name of its Lean package and of its main module at that commit
 #   adapter    the directory in `drivers/lean/` that fits the library's interface at that commit: `v1` for the earlier
 #              library, `v2` for the new one before numbers became one object in the tree (#74), `v3` from then on, until `Doc.parse` took a `String` and `Doc.parseBytes` bytes (#98), and `new` after that
+#   pure       optional, `true`: the library is built all in Lean, without its routines in C (the option `pure` of its Lake package,
+#              passed by the requirement in the driver's lakefile); the routines are in the library from #122 on. Such a step
+#              has a directory and a build of its own, so it can have the same commit as another step
 #   modes      optional: the names of several ways to use the library, all measured; the adapter knows them
 
 [[step]]
@@ -441,3 +444,13 @@ directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
 modes = ["tree", "document"]
+
+[[step]]
+commit = "147f3b6"
+name = "c-routines-lean"
+title = "the same version, all in Lean (no routines in C)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+pure = true

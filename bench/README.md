@@ -67,7 +67,15 @@ renaming can be measured with the same adapter: `build` writes the file `Measure
 the adapter imports that.
 
 When the interface of the library changes, add a directory in `drivers/lean/` with a file `Adapter.lean`, which imports `Harness` and `Measured` and
-defines the `Library` described in `drivers/lean/Harness.lean`. The steps before keep the old adapter: `v1`, `v2` and `v3` (before `Doc.parse` took a `String`, #98) are the earlier ones, and `new` fits the interface now. The list has 46 steps; the last 12 (#90 to #122) were added after the measurements of #60 to #86 below, for the final run.
+defines the `Library` described in `drivers/lean/Harness.lean`. The steps before keep the old adapter: `v1`, `v2` and `v3` (before `Doc.parse` took a `String`, #98) are the earlier ones, and `new` fits the interface now. The list has 47 steps; the last 13 (#90 to #122, and the same version all in Lean) were added after the measurements of #60 to #86 below, for the final run.
+
+A step with `pure = true` is built all in Lean, without the four routines in C that the library has from #122 on (see "The routines in C" in
+[`json_lib/README.md`](../json_lib/README.md)). `build` passes the option `pure` to the library through the requirement in the lakefile of the driver
+package of that step, and has Lake read its options again (`-R`), as Lake keeps the setting it was configured with. Every step has a directory of its
+own, so the last two steps, `c-routines` and `c-routines-lean`, are the same commit built in two ways, and the drivers can be compared: the first has the
+symbols `json_lib_slice`, `json_lib_extract`, `json_lib_push_digits` and `json_lib_push_point` (`nm`), the second none. `speed` draws the second as
+a second line of ours, dashed, beside the solid one; before the step of the routines the two are one version and one line. `fuzzed` and `placement` take
+`REVISION:pure` for a revision built so, for instance `bench.py fuzzed 147f3b6 147f3b6:pure`.
 
 ## What is measured
 
