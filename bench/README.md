@@ -67,7 +67,7 @@ renaming can be measured with the same adapter: `build` writes the file `Measure
 the adapter imports that.
 
 When the interface of the library changes, add a directory in `drivers/lean/` with a file `Adapter.lean`, which imports `Harness` and `Measured` and
-defines the `Library` described in `drivers/lean/Harness.lean`. The steps before keep the old adapter.
+defines the `Library` described in `drivers/lean/Harness.lean`. The steps before keep the old adapter: `v1`, `v2` and `v3` (before `Doc.parse` took a `String`, #98) are the earlier ones, and `new` fits the interface now. The list has 45 steps; the last 11 (#90 to #119) were added after the measurements of #60 to #86 below, for the final run.
 
 ## What is measured
 
@@ -335,7 +335,7 @@ The 11 steps merged after #60 up to #86 were measured that evening, in the same 
 [`results/speed-2026-12-18-steps`](results/speed-2026-12-18-steps/report.md). Both runs are scaled by their own measurement of the four, which
 agrees with that of the first run within 5 % on all but one of 328 results (Lean core writing `object_flat`, 0.93). Not in the charts: #84 (JSON Lines,
 not measured here) and #75 (lookups in a document, which no task of the charts calls). The steps of the new library before #74 need the
-adapter `drivers/lean/v2`, as numbers in the tree changed their form then.
+adapter `drivers/lean/v2`, as numbers in the tree changed their form then, and the steps from #74 to #90 need `drivers/lean/v3`, as `Doc.parse` took bytes until #98.
 Reading is the task `read`, which does not touch what was read, so work that a library puts off is not counted; see [Method](#method). `integers_20_to_40` is missing because simdjson refuses
 such integers; `decimals_1000`, JSON Lines and some sizes were not measured here.
 

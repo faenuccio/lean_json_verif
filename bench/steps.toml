@@ -8,7 +8,7 @@
 #   directory  where in the repository the library is at that commit
 #   package    the name of its Lean package and of its main module at that commit
 #   adapter    the directory in `drivers/lean/` that fits the library's interface at that commit: `v1` for the earlier
-#              library, `v2` for the new one before numbers became one object in the tree (#74), `new` from then on
+#              library, `v2` for the new one before numbers became one object in the tree (#74), `v3` from then on, until `Doc.parse` took a `String` and `Doc.parseBytes` bytes (#98), and `new` after that
 #   modes      optional: the names of several ways to use the library, all measured; the adapter knows them
 
 [[step]]
@@ -295,7 +295,7 @@ name = "flat-numbers"
 title = "numbers one object in the tree (#74)"
 directory = "json_lib"
 package = "JsonLib"
-adapter = "new"
+adapter = "v3"
 modes = ["tree", "document"]
 
 [[step]]
@@ -304,7 +304,7 @@ name = "checked-once"
 title = "strings in a tree checked once (#77)"
 directory = "json_lib"
 package = "JsonLib"
-adapter = "new"
+adapter = "v3"
 modes = ["tree", "document"]
 
 [[step]]
@@ -313,7 +313,7 @@ name = "small-texts"
 title = "the table of single names only where it pays (#82)"
 directory = "json_lib"
 package = "JsonLib"
-adapter = "new"
+adapter = "v3"
 modes = ["tree", "document"]
 
 [[step]]
@@ -322,13 +322,112 @@ name = "name-hashes"
 title = "a table of hash values before the search trees of names (#85)"
 directory = "json_lib"
 package = "JsonLib"
-adapter = "new"
+adapter = "v3"
 modes = ["tree", "document"]
 
 [[step]]
 commit = "9641e2e"
 name = "typed-checked"
 title = "typed strings of a document checked once (#86)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "v3"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "6907290"
+name = "names-once"
+title = "names of `members?` not checked a second time (#90)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "v3"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "fa616e2"
+name = "strings-once"
+title = "strings of `Doc.toJson` and `.reject` checked once (S9, #102)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "a9734cd"
+name = "members-no-tree"
+title = "`members?` makes no search tree for an object (V2, #104)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "2065511"
+name = "direct-typed-1"
+title = "typed data read straight from the text: numbers, strings, containers (T5 stage 1, #106)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "bbc6900"
+name = "direct-typed-2"
+title = "derived structures read straight from the text (T5 stage 2, #107)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "80d5638"
+name = "direct-typed-3a"
+title = "types with alternatives read straight from the text (T5 stage 3a, #114)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "c13033a"
+name = "zmij-floats"
+title = "floats written with a table of powers of ten (F4, #113)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "c127b42"
+name = "escape-runs"
+title = "the bytes between two escapes copied whole (S1, #115)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "205a393"
+name = "big-integers"
+title = "integers from 2^54 to 2^64 written without the search (F4b, #117)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "7784548"
+name = "small-names"
+title = "`.reject` compares the names of small objects in the text (N2, #116)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "07a2efb"
+name = "digit-groups"
+title = "last four or eight digits written one after another (F5, #119)"
 directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
