@@ -14,7 +14,7 @@ def main():
     fetch = commands.add_parser("fetch", help="download the pinned libraries and data files")
     fetch.add_argument("later", nargs="*", metavar="LIBRARY", help="only for these: yojson, node, jackson (see README.md)")
     build = commands.add_parser("build", help="build all drivers, or only our library at the steps named")
-    build.add_argument("steps", nargs="*", help="steps of our library, or yojson, node, jackson (see README.md)")
+    build.add_argument("steps", nargs="*", help="steps of our library, `libraries` (the others, and Lean core), or yojson, node, jackson (see README.md)")
     commands.add_parser("list", help="list the points, adversarial series, tasks, libraries and steps")
     commands.add_parser("features", help="test what each library does and does not do")
     run = commands.add_parser("run", help="measure, and write results/NAME/results.jsonl.gz and report.md")
@@ -54,6 +54,19 @@ def main():
     report.add_argument("run", type=Path, help="the directory of the results")
     speed = commands.add_parser("speed", help="draw speed.png and speed.gif: our library at every step, beside four others")
     speed.add_argument("runs", nargs="*", type=Path, help="directories of results (default: all results/speed-*)")
+    speed.add_argument("--steps", nargs="+", metavar="STEP", help="draw only these steps of steps.toml, in its order (default: all, which must all be measured)")
+    speed.add_argument("--to", type=Path, help="the directory for the four files (default: this one)")
+    passing = commands.add_parser("pass", help="a final run in passes of chunks, see passes.toml and README.md")
+    passing.add_argument("number", type=int, help="the pass, as in passes.toml")
+    passing.add_argument("--final", action="store_true", help="a final run (the machine prepared by final-on.sh); without it a rough one")
+    passing.add_argument("--prefix", default="final", help="the results are in results/PREFIX-NUMBER-CHUNK, joined in results/PREFIX-NUMBER (default final)")
+    passing.add_argument("--only", nargs="+", metavar="CHUNK", help="only these chunks, such as latest or direct-tree")
+    passing.add_argument("--again", action="store_true", help="measure the chunks that are finished again")
+    passing.add_argument("--points", nargs="+", metavar="P", help="other points than those of the pass: only for trials")
+    passing.add_argument("--rounds", type=int, help="processes for each measurement, other than those of the pass: only for trials")
+    passing.add_argument("--cpu", type=int, help="the processor to measure on (default: that of the finished chunks, or an idle fast core)")
+    passing.add_argument("--no-limit", action="store_true", help="without the limit of 6 GB for the memory of each run (systemd-run)")
+    passing.add_argument("--dry-run", action="store_true", help="only print the commands")
     fuzz = commands.add_parser("fuzzed", help="experimental: two builds of our library on random documents, see README.md")
     fuzz.add_argument("base", nargs="?", help="a revision of this repository: the build compared with; REVISION:pure builds it all in Lean, without the routines in C")
     fuzz.add_argument("new", nargs="?", help="a revision of this repository: the build measured against BASE")
@@ -87,7 +100,7 @@ def main():
     place.add_argument("--adapter", default="new", help="the directory in drivers/lean/, taken as each revision has it (default new)")
     place.add_argument("--cpu", type=int, help="the processor to measure on (default: an idle fast core)")
     arguments = parser.parse_args()
-    if arguments.command not in ("list", "report", "speed"):
+    if arguments.command not in ("list", "report", "speed", "pass"):
         from suite.common import lock
 
         locked = lock()  # noqa: F841 (held until the end)
@@ -137,7 +150,11 @@ def main():
     elif arguments.command == "speed":
         from suite.report import speed
 
-        speed(arguments.runs)
+        speed(arguments.runs, arguments.steps, arguments.to)
+    elif arguments.command == "pass":
+        from suite.passes import passes
+
+        passes(arguments)
     else:
         from suite.report import charts, report
 

@@ -11,6 +11,7 @@ libraries most used elsewhere: simdjson, yyjson, RapidJSON and nlohmann/json (C 
 bench/bench.py fetch       # download the pinned libraries and data files
 bench/bench.py build       # build all drivers, and our library at each step of steps.toml
 bench/bench.py run         # a rough run of the main points on one core; several hours with all steps
+bench/bench.py pass 1      # a pass of the final measurement, in chunks that can be stopped and continued, see "A final run in passes"
 bench/bench.py memory --name my-memory      # the memory of every operation, about 5 minutes
 bench/bench.py cores --name my-cores        # 1, 2, 4 and 8 cores, about 25 minutes
 bench/bench.py report bench/results/NAME    # write the report again, and draw the charts
@@ -268,6 +269,56 @@ A low, fixed frequency is not neutral. Memory does not slow down with the proces
 in comparison, and code limited by memory gains against code limited by computation. Therefore
 every report states the frequency, and a second run with `--final --turbo`, in which throttled processes are
 marked and repeated in the same way, may be shown beside the first.
+
+### A final run in passes
+
+The final measurement is divided into passes, from coarse to fine, so that at any stop there is a chart of everything that was measured: [`passes.toml`](passes.toml) says
+what each pass measures, and `bench.py pass N` runs it. The tests are the same in every pass, so that the results can be joined (`bench.py merge`).
+
+**Pass 1** has the tests of the charts (the points of `passes.toml`, and the tasks `read`, `write`, `read-typed` and `write-typed`), with five processes for each result, in
+runs of its own ("chunks"), each `bench.py run --final --name final-1-CHUNK`. In this order:
+
+| chunk | measures | about |
+|---|---|---|
+| `latest` | `c-routines` and `c-routines-lean` (the latest version, with and without the routines in C), both modes, beside Lean core, serde_json, yyjson, simdjson, Python's `json`, RapidJSON and nlohmann/json, on all tasks | 70 min |
+| `baseline` | milestone 1: the earlier library, UTF-8 corrected | 7 min |
+| `new-tree`, `new-document` | 2: the new library (#28) | 7 min together |
+| `writer-*` | 3: #34, the writer | 7 min |
+| `half-index-*` | 4: #39, the index of half the size | 7 min |
+| `strings-*` | 5: #51, strings eight bytes at a time | 7 min |
+| `index-16-*` | 6: #61, texts indexed 16 bytes at a time | 7 min |
+| `direct-*` | 7: #65, trees read straight from the text | 7 min |
+| `flat-numbers-*` | 8: #74, numbers one object in the tree | 7 min |
+| `name-hashes-*` | 9: #85, a table of hash values of names | 7 min |
+| `direct-typed-2-*` | 10: #107, derived structures read straight from the text | 7 min |
+| `zmij-floats-*` | 11: #113, floats written with a table of powers of ten | 7 min |
+
+Milestone 12, the final version, is `c-routines` in the first chunk. A step with two modes is measured in two chunks: `-tree` for `read` and `write`, `-document` for the typed
+tasks, which is what the charts draw; the other tasks of the modes are not needed. Only the first chunk has the four libraries that scale the charts (see [Results so far](#results-so-far)), so
+all results are scaled by that one measurement; a chunk is measured on the same core as the first. The whole pass is about 8,700 processes: 2.5 to 3 hours.
+The estimate is of 0.85 s for a process (the time of the process is at least 0.5 s: ten samples of 50 ms, and the pause and the checks between processes), and 0.6 s for the two processes
+that count cycles and instructions for each result. RapidJSON and nlohmann/json are about 15 minutes of it.
+
+When the pass is done, or stopped and run again, the chunks that are finished are joined into `results/final-1` (`bench.py merge`; the report is there) and
+`results/final-1/speed.png`, `speed.gif`, `time.png` and `time.gif` are drawn from them, with the steps that all of whose chunks are finished (`bench.py speed --steps ... --to`).
+The files in `bench/` stay as they are; copy the new ones over them when the results are accepted, and delete the rough `results/speed-*`.
+
+**Pass 2** is the second part of `passes.toml`: the other 34 steps with five processes for each; its results are joined with those of pass 1 into `results/final-2`. The slot `later` is for yojson,
+Node and Jackson (see [Three more drivers](#three-more-drivers)): they are measured when it names them and their drivers are built (`bench.py build yojson node jackson`). Ten processes for each result, and the points that
+the charts do not draw, are not planned yet.
+
+**The evening.** Everything is built (`bench.py fetch`, then `bench.py build libraries c-routines c-routines-lean baseline new writer half-index strings index-16 direct flat-numbers name-hashes direct-typed-2 zmij-floats`; about 3.5 GB in
+`cache/` and 15 minutes with the toolchains) and the checkout is clean at the commit to be measured.
+
+1. Close the editor, the browser and everything else that needs the processor: with more than half a processor busy elsewhere a process counts as disturbed and is measured again, up to five times. A terminal that stays open is enough; `tmux` keeps the run if the connection is lost.
+2. `sudo bench/scripts/final-on.sh` turns turbo off, sets the governor and allows the counters.
+3. `bench/bench.py pass 1 --final` runs the whole pass, 2.5 to 3 hours, each run in a group of systemd that may use 6 GB (`--no-limit` for none). It prints the command of every chunk; `--dry-run` only prints them.
+4. `sudo bench/scripts/final-off.sh` restores the settings.
+
+If the run stops (Ctrl-C, a crash, a restart of the machine), run the same command again: chunks that are finished are not measured again, the one that was stopped is measured again from its start (at most 70 minutes for
+the first, 7 for the others), and the rest follows. After a restart of the machine, run `final-on.sh` first: runs under other settings cannot be joined. `--only CHUNK...` measures only these chunks, and `--again` measures finished ones again.
+A chunk in which processes stayed disturbed after five more tries is finished, and says so in its report; the joined report lists them.
+Without `--final` the same command makes a rough run, `--prefix` another name and `--points` and `--rounds` fewer measurements for a trial; so a trial is `bench/bench.py pass 1 --prefix trial --rounds 1 --points twitter canada records` (a few minutes).
 
 ## Memory
 
