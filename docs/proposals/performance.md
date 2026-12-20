@@ -2420,16 +2420,17 @@ all but one byte; the inputs of the review of the first version that lost 1.2 to
 ### F5. All digits of a number written one after another
 
 **Why.** After F3 a long number was still written by a division for each two digits, and the digits of an integer from 16 digits on
-by `Nat.repr` (a string made and appended). A trial with C routines (D3) wrote decimals in 0.63 to 0.78 of the time, and a first C version that
+by `Nat.repr` (a string made and appended). A trial with small C routines, on a separate branch that is not merged, wrote decimals in 0.63 to 0.74 of the time (canada 0.71 to 0.74,
+decimals_17 0.63 to 0.69), and a first C version that
 still pushed one character at a time was slower than Lean: the gain comes from writing the digits without a call for each, not from C.
 The question was how much pure Lean can get.
 
-**Now.** `pushEight` writes the eight digits of `x < 10^8`, `pushFour` four, as straight-line code of `pushTwo` (no division by 10 for each digit
-and no recursion). `pushInteger` writes up to six digits as before (`pushTiny`, `pushSix`, inline); from seven digits `pushLarge` splits the
+**Now.** `pushEight` writes the eight digits of `x < 10^8`, `pushFour` four, as straight-line code of `pushTwo` (divisions by constants that do not
+wait for each other, and no recursion). `pushInteger` writes up to six digits as before (`pushTiny`, `pushSix`, inline); from seven digits `pushLarge` splits the
 number into its last four or eight digits and a head, which it writes the same way, so integers of 16 to 19 digits no longer take `Nat.repr`.
 `pushPoint` writes, for a number with eight or more digits after the point, the last eight at a time (`pushBlocks`) and below that as before
-(`pushPairs`), chosen by an inline test, so short decimals pay no call. The equalities for the compiler are those of F3 (`pushInteger_eq`,
-`pushPoint_toList`, `pushDigits_fast`, `pushFixed_fast`), with the same statements. Only `Write.lean` changes: +247 and -109 lines, some of them
+(`pushPairs`), chosen by an inline test, so short decimals pay no call. The equalities for the compiler (`pushDigits_fast`, `pushFixed_fast`) and the lemmas
+they use (`pushInteger_eq`, `pushPoint_toList`) are those of F3, with the same statements. Only `Write.lean` changes: +249 and -107 lines, some of them
 lemmas that moved; about 45 lines of code and 100 of proof (`pushFour_toList`, `pushEight_toList`, `pushTiny_toList`, `pushSix_toList`,
 `pushLarge_toList`, `pushPairs_toList`, `pushBlocks_toList`), all from `toDigits n = toDigits (n / 10^k) ++ lastDigits n k`, `lastDigits_add` and
 `lastDigits_mod`. Axioms: `propext`, `Classical.choice`, `Quot.sound`. The text written is the same, byte for byte: 53 files (the
@@ -2465,7 +2466,11 @@ Beyond the corpus (100,000 numbers each; tree write, typed write):
 | 17 digits below 1 | 0.87 to 0.94 | 0.86 to 0.88 |
 | 17 digits, wide range of exponents | 0.91 to 0.98 | 0.91 to 0.93 |
 
-No input is slower in every layout. The gain is about half of that of the C routines (canada 0.71 to 0.74 there, decimals_17 0.63 to 0.69).
+No input is slower in every layout. Compared layout by layout, a review measured short numbers written as a tree slightly slower in 5 of
+7 layouts: counters of 1 to 3 digits 1.00 to 1.02, percentages with 0, 1 or 3 places 1.01 to 1.03 (the C code for up to six digits is
+unchanged, and the old build was fast only in the layouts padded in front of `Write`, so most likely placement): a possible loss of up to
+about 3 %. The same review: 13-digit timestamps 0.78 to 0.82 (typed 0.78 to 0.79), ids of 18 to 19 digits 0.85 to 0.93 (typed 0.76 to 0.77),
+prices and coordinates 0.93 to 0.97. The gain is about half of that of the C routines (canada 0.71 to 0.74 there, decimals_17 0.63 to 0.69).
 
 **The ceiling.** A `String.push` costs about 1 ns: 17 pushes of one character take 16 ns, and a number of 17 digits takes 30 ns before and
 22 to 24 ns after, so about 14 ns of arithmetic and recursion are gone and the pushes stay. Pure Lean has no call that appends several

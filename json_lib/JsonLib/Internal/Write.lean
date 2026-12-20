@@ -445,7 +445,7 @@ theorem pushWord_toList (out : String) (u : UInt64) : (pushWord out u).toList = 
 /-- The four digits of `x < 10000`, with zeros in front. -/
 @[inline] def pushFour (out : String) (x : UInt64) : String := pushTwo (pushTwo out (x / 100)) (x % 100)
 
-/-- The eight digits of `x < 10^8`, with zeros in front: all of them written one after the other, without a division for each. -/
+/-- The eight digits of `x < 10^8`, with zeros in front: all of them written one after the other, by divisions by constants that do not wait for each other. -/
 @[inline] def pushEight (out : String) (x : UInt64) : String := pushFour (pushFour out (x / 10000)) (x % 10000)
 
 /-- The digits of `u < 10^4`, without a call. -/
