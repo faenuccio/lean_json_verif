@@ -11,7 +11,7 @@ Run by `bench.py speed`, or
 
 where each RUN is a directory of results. Each test has a scale of its own: in each run, the geometric mean of the two middle ones of the four
 other libraries of `OTHERS`. It does not depend on ours, one extreme result does not move it, and as it comes from the same run, results of several days fit together.
-A test is shown if all five libraries have it, ours at every step. The libraries of `ALSO` are drawn on the same scale, which they do not change, where they were measured.
+A test is shown if all five libraries have it, ours at every step. From the step of the routines in C on, ours has two lines: with the routines (solid), and the same version all in Lean (dashed; the step of `steps.toml` with `pure = true`). The libraries of `ALSO` are drawn on the same scale, which they do not change, where they were measured.
 """
 
 import gzip
@@ -27,6 +27,7 @@ import matplotlib
 matplotlib.use("agg")
 import matplotlib.pyplot as plt
 import numpy
+from matplotlib.lines import Line2D
 from PIL import Image
 
 BENCH = Path(__file__).resolve().parent.parent
@@ -36,6 +37,9 @@ OTHERS = [("lean-core", "Lean core", "#ec4647", "s"), ("serde", "serde_json", "#
 # Drawn as well, but not part of the scale, so that adding one moves no line; a test is shown also where they were not measured.
 ALSO = [("python", "Python json", "#3e2723", "X")]
 OURS, INK, QUIET, GRID, EDGE, SURFACE = "#257de0", "#1c1c1c", "#5c5c5c", "#e4e4e2", "#b5b5b2", "#ffffff"
+# Ours is drawn twice from the step of the routines in C on, the step that is pure (steps.toml) being the same version all in Lean: solid with the
+# routines, dashed without; before, they are one version and one line.
+LEAN_LABEL, LEAN_STYLE = "ours, all in Lean", {"linestyle": (0, (3.5, 2)), "marker": "p"}
 FADED = 0.6  # how far the colours of the others are mixed with the background, so that ours stands out
 
 
@@ -105,6 +109,7 @@ class Speeds:
 
 def layout(speeds, steps):
     """The tests from left to right: [(name of the group, typed, [(point, place)])]"""
+    last = [step for step in steps if not step.get("pure")][-1]
 
     for step in steps:
         if not any(library.startswith(f"ours:{step['name']}") for _, _, library in speeds.found):
@@ -124,7 +129,7 @@ def layout(speeds, steps):
     read = {(point, task) for point, task, _ in speeds.found}
     for name, suffix, points in groups:
         left_out += [point + suffix for point in points if (point, "read" + suffix) in read and not complete(point, suffix)]
-        shown = sorted((p for p in points if complete(p, suffix)), key=lambda p: speeds.ours(p, "read" + suffix, steps[-1]))
+        shown = sorted((p for p in points if complete(p, suffix)), key=lambda p: speeds.ours(p, "read" + suffix, last))
         if shown:
             result.append((name, suffix, [(point, place + i) for i, point in enumerate(shown)]))
             place += len(shown) + 0.6
@@ -166,19 +171,27 @@ class Line:
         self.axis = axis
         plain = {key: value for key, value in style.items() if key not in ("marker", "markersize", "label")}
         (self.line,) = axes.plot(places, axis.values(speeds), **plain)
-        (self.marks,) = axes.plot(places, axis.points(speeds), markeredgecolor=SURFACE, markeredgewidth=1, **style)
+        # The marks only mark; a line through them again would start its dashes anew after each gap.
+        (self.marks,) = axes.plot(places, axis.points(speeds), markeredgecolor=SURFACE, markeredgewidth=1, **{**style, "linestyle": "none"})
+        self.handle = Line2D([], [], markeredgecolor=SURFACE, markeredgewidth=1, **style)  # for the legend: line and mark
 
     def set(self, speeds):
         self.line.set_ydata(self.axis.values(speeds))
         self.marks.set_ydata(self.axis.points(speeds))
 
+    def show(self, shown):
+        self.line.set_visible(shown)
+        self.marks.set_visible(shown)
 
-def draw(speeds, steps, groups, chart):
-    """The picture at the last step; also the lines of ours with their values, and the text that names the step."""
+
+def draw(speeds, steps, lean, groups, chart):
+    """The picture at the last step; also the lines of ours with their values, and the text that names the step. `lean` is the
+    step of the same version all in Lean, if there is one: its line starts at the first step that has the commit."""
+    first_lean = next((i for i, step in enumerate(steps) if lean and step["commit"] == lean["commit"]), 0)
     _, heading, quantity, scale, (low, high), ticks, _, words = chart
     axis = Axis(chart)
     figure, both = plt.subplots(2, 1, figsize=(15, 10), sharex=True, sharey=True, facecolor=SURFACE)
-    moving = []
+    moving, legend = [], {}
     for axes, (task, title) in zip(both, TASKS.items()):
         axes.set_yscale(scale)
         axes.set_ylim(low, high)
@@ -189,15 +202,22 @@ def draw(speeds, steps, groups, chart):
         for _, suffix, tests in groups:
             places = [place for _, place in tests]
 
-            def line(values, axes=axes, places=places, **style):
-                return Line(axes, axis, places, values, **style)
+            def line(values, axes=axes, places=places, label=None, **style):
+                drawn = Line(axes, axis, places, values, **style)
+                legend[label] = drawn.handle
+                return drawn
 
             for name, label, color, marker in reversed(OTHERS + ALSO):
                 values = [speeds(point, task + suffix, name) for point, _ in tests]
                 if any(value is not None for value in values):
                     line(values, label=label, color=faded(color), marker=marker, markersize=5.5, linewidth=1.2, zorder=3)
             mine = [[speeds.ours(point, task + suffix, step) for point, _ in tests] for step in steps]
-            moving.append((line(mine[-1], label="ours", color=OURS, marker="o", markersize=9, linewidth=3, zorder=5), mine))
+            moving.append((line(mine[-1], label="ours", color=OURS, marker="o", markersize=9, linewidth=3, zorder=5), mine, 0))
+            if lean:
+                # Before its first step the line of ours all in Lean has the values of ours, and is not shown.
+                same = [[speeds.ours(point, task + suffix, lean) for point, _ in tests]]
+                values = mine[:first_lean] + same * (len(steps) - first_lean)
+                moving.append((line(values[-1], label=LEAN_LABEL, color=OURS, markersize=9, linewidth=3, zorder=6, **LEAN_STYLE), values, first_lean))
         axes.set_title(title, loc="left", color=INK, fontweight="bold", fontsize=12)
         axes.set_ylabel(quantity, color=QUIET)
         axes.set_yticks(ticks, [f"{tick:g}" for tick in ticks])
@@ -212,9 +232,8 @@ def draw(speeds, steps, groups, chart):
     for name, _, tests in groups:
         middle = (tests[0][1] + tests[-1][1]) / 2
         both[0].text(middle, 1.09, name, transform=both[0].get_xaxis_transform(), ha="center", color=QUIET, fontsize=10.5)
-    handles = {label: handle for handle, label in zip(*both[0].get_legend_handles_labels())}
-    names = ["ours"] + [label for _, label, _, _ in OTHERS + ALSO if label in handles]
-    figure.legend([handles[name] for name in names], names, loc="upper right", ncol=len(names), frameon=False, bbox_to_anchor=(0.985, 0.955), fontsize=10.5)
+    names = ["ours", *([LEAN_LABEL] if lean else [])] + [label for _, label, _, _ in OTHERS + ALSO if label in legend]
+    figure.legend([legend[name] for name in names], names, loc="upper right", ncol=math.ceil(len(names) / (2 if lean else 1)), frameon=False, bbox_to_anchor=(0.985, 0.955), fontsize=10.5)
     figure.text(0.055, 0.965, heading, fontsize=16, fontweight="bold", color=INK)
     stage = figure.text(0.055, 0.933, f"Ours, after: {steps[-1]['title']}", color=OURS, fontsize=12, fontweight="bold")
     figure.text(0.055, 0.012, note(speeds.environments, words), color=QUIET, fontsize=9)
@@ -229,8 +248,9 @@ def animate(figure, moving, stage, axis, steps, target):
     pictures, durations = [], []
 
     def picture(first, second, weight, duration):
-        for line, values in moving:
+        for line, values, start in moving:
             line.set([a ** (1 - weight) * b**weight for a, b in zip(values[first], values[second])])
+            line.show(second >= start)  # a line that starts at a step grows out of the other one on the way to it
         shown = second if weight > 0.5 else first
         stage.set_text(f"Version {shown + 1} of {len(steps)}: {steps[shown]['title']}")
         figure.canvas.draw()
@@ -260,8 +280,10 @@ def main():
     for step in steps:
         step.setdefault("title", step["name"])
     groups = layout(speeds, steps)
+    lean = next((step for step in steps if step.get("pure")), None)
+    steps = [step for step in steps if not step.get("pure")]  # the versions; the one all in Lean is a second line of the last
     for chart in CHARTS:
-        figure, moving, stage, axis = draw(speeds, steps, groups, chart)
+        figure, moving, stage, axis = draw(speeds, steps, lean, groups, chart)
         figure.savefig(BENCH / f"{chart[0]}.png", dpi=110, metadata={"Software": None})
         animate(figure, moving, stage, axis, steps, BENCH / f"{chart[0]}.gif")
         plt.close(figure)
