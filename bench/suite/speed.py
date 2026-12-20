@@ -7,13 +7,14 @@
 relative time on a linear scale, which shows how much time the steps saved.
 Run by `bench.py speed`, or
 
-    uv run suite/speed.py RUN...
+    uv run suite/speed.py [--steps STEP...] [--to DIRECTORY] -- RUN...
 
 where each RUN is a directory of results. Each test has a scale of its own: in each run, the geometric mean of the two middle ones of the four
 other libraries of `OTHERS`. It does not depend on ours, one extreme result does not move it, and as it comes from the same run, results of several days fit together.
 A test is shown if all five libraries have it, ours at every step. From the step of the routines in C on, ours has two lines: with the routines (solid), and the same version all in Lean (dashed; the step of `steps.toml` with `pure = true`). The libraries of `ALSO` are drawn on the same scale, which they do not change, where they were measured.
 """
 
+import argparse
 import gzip
 import json
 import math
@@ -35,7 +36,7 @@ BENCH = Path(__file__).resolve().parent.parent
 OTHERS = [("lean-core", "Lean core", "#ec4647", "s"), ("serde", "serde_json", "#00b894", "^"),
           ("yyjson", "yyjson", "#f2a600", "D"), ("simdjson", "simdjson", "#8a3aa0", "v")]  # fmt: skip
 # Drawn as well, but not part of the scale, so that adding one moves no line; a test is shown also where they were not measured.
-ALSO = [("python", "Python json", "#3e2723", "X")]
+ALSO = [("python", "Python json", "#3e2723", "X"), ("rapidjson", "RapidJSON", "#7fb800", "P"), ("nlohmann", "nlohmann/json", "#00a8cc", "h")]
 OURS, INK, QUIET, GRID, EDGE, SURFACE = "#257de0", "#1c1c1c", "#5c5c5c", "#e4e4e2", "#b5b5b2", "#ffffff"
 # Ours is drawn twice from the step of the routines in C on, the step that is pure (steps.toml) being the same version all in Lean: solid with the
 # routines, dashed without; before, they are one version and one line.
@@ -233,7 +234,7 @@ def draw(speeds, steps, lean, groups, chart):
         middle = (tests[0][1] + tests[-1][1]) / 2
         both[0].text(middle, 1.09, name, transform=both[0].get_xaxis_transform(), ha="center", color=QUIET, fontsize=10.5)
     names = ["ours", *([LEAN_LABEL] if lean else [])] + [label for _, label, _, _ in OTHERS + ALSO if label in legend]
-    figure.legend([legend[name] for name in names], names, loc="upper right", ncol=math.ceil(len(names) / (2 if lean else 1)), frameon=False, bbox_to_anchor=(0.985, 0.955), fontsize=10.5)
+    figure.legend([legend[name] for name in names], names, loc="upper right", ncol=math.ceil(len(names) / (2 if lean else 1)), frameon=False, bbox_to_anchor=(0.985, 0.955), fontsize=9.5, columnspacing=1.0, handlelength=2.0)
     figure.text(0.055, 0.965, heading, fontsize=16, fontweight="bold", color=INK)
     stage = figure.text(0.055, 0.933, f"Ours, after: {steps[-1]['title']}", color=OURS, fontsize=12, fontweight="bold")
     figure.text(0.055, 0.012, note(speeds.environments, words), color=QUIET, fontsize=9)
@@ -274,9 +275,17 @@ def animate(figure, moving, stage, axis, steps, target):
 
 
 def main():
-    runs = [Path(run) for run in sys.argv[1:]]
-    speeds = Speeds(runs)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--steps", nargs="+", help="draw only these steps of steps.toml (default: all)")
+    parser.add_argument("--to", type=Path, default=BENCH, help="the directory for the four files (default: bench/)")
+    parser.add_argument("runs", nargs="+", type=Path)
+    arguments = parser.parse_args()
+    speeds = Speeds(arguments.runs)
     steps = tomllib.loads((BENCH / "steps.toml").read_text())["step"]
+    if arguments.steps:
+        if unknown := set(arguments.steps) - {step["name"] for step in steps}:
+            raise SystemExit(f"no such step: {' '.join(sorted(unknown))}")
+        steps = [step for step in steps if step["name"] in arguments.steps]
     for step in steps:
         step.setdefault("title", step["name"])
     groups = layout(speeds, steps)
@@ -284,8 +293,8 @@ def main():
     steps = [step for step in steps if not step.get("pure")]  # the versions; the one all in Lean is a second line of the last
     for chart in CHARTS:
         figure, moving, stage, axis = draw(speeds, steps, lean, groups, chart)
-        figure.savefig(BENCH / f"{chart[0]}.png", dpi=110, metadata={"Software": None})
-        animate(figure, moving, stage, axis, steps, BENCH / f"{chart[0]}.gif")
+        figure.savefig(arguments.to / f"{chart[0]}.png", dpi=110, metadata={"Software": None})
+        animate(figure, moving, stage, axis, steps, arguments.to / f"{chart[0]}.gif")
         plt.close(figure)
     print(f"wrote speed.png, speed.gif, time.png and time.gif: {2 * sum(len(tests) for _, _, tests in groups)} tests, {len(steps)} steps")
     for task in TASKS:

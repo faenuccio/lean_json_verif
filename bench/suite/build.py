@@ -322,24 +322,29 @@ def build_step(step):
     build_lean(step.library, step.adapter, step.directory, library / "lean-toolchain", step.package, step.pure, **source)
 
 
+def build_references():
+    """The drivers of the other libraries, and Lean core's."""
+    for name in INCLUDES:
+        build_cpp(name)
+    for name in ("serde", "serde-roundtrip", "serde-exact"):
+        build_rust(name)
+    print("building lean-core", flush=True)
+    build_lean("lean-core", "core", BUILD / "lean-core", REPOSITORY / "json_lib/lean-toolchain")
+
+
 def build(only_steps=None):
-    """Build everything that is measured by default, or only the steps named, and the drivers of the libraries named that are
-    measured only when named."""
+    """Build everything that is measured by default, or only the steps named (and the drivers of the other libraries, if `libraries`
+    is among the names), and the drivers of the libraries named that are measured only when named."""
     BUILD.mkdir(parents=True, exist_ok=True)
     names = only_steps or []
     for name in names:
         if name in LATER:
             build_later(name)
-    only_steps = [name for name in names if name not in LATER]
+    only_steps = [name for name in names if name not in LATER and name != "libraries"]
+    if "libraries" in names or not names:
+        build_references()
     if names and not only_steps:
         return
-    if not only_steps:
-        for name in INCLUDES:
-            build_cpp(name)
-        for name in ("serde", "serde-roundtrip", "serde-exact"):
-            build_rust(name)
-        print("building lean-core", flush=True)
-        build_lean("lean-core", "core", BUILD / "lean-core", REPOSITORY / "json_lib/lean-toolchain")
     for step in {step.name: step for step in steps()}.values():  # all modes of a step are in one driver
         if not only_steps or step.name in only_steps:
             build_step(step)

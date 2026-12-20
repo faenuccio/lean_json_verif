@@ -467,8 +467,9 @@ def charts(directory):
     run("uv", "run", "--quiet", BENCH / "suite/plot.py", directory)
 
 
-def speed(runs):
-    run("uv", "run", "--quiet", BENCH / "suite/speed.py", *(runs or sorted((BENCH / "results").glob("speed-*"))))
+def speed(runs, steps=None, to=None):
+    options = [*(["--steps", *steps] if steps else []), *(["--to", to] if to else [])]
+    run("uv", "run", "--quiet", BENCH / "suite/speed.py", *options, "--", *(runs or sorted((BENCH / "results").glob("speed-*"))))
 
 
 def overview():
