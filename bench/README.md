@@ -67,7 +67,7 @@ renaming can be measured with the same adapter: `build` writes the file `Measure
 the adapter imports that.
 
 When the interface of the library changes, add a directory in `drivers/lean/` with a file `Adapter.lean`, which imports `Harness` and `Measured` and
-defines the `Library` described in `drivers/lean/Harness.lean`. The steps before keep the old adapter: `v1`, `v2` and `v3` (before `Doc.parse` took a `String`, #98) are the earlier ones, and `new` fits the interface now. The list has 45 steps; the last 11 (#90 to #119) were added after the measurements of #60 to #86 below, for the final run.
+defines the `Library` described in `drivers/lean/Harness.lean`. The steps before keep the old adapter: `v1`, `v2` and `v3` (before `Doc.parse` took a `String`, #98) are the earlier ones, and `new` fits the interface now. The list has 46 steps; the last 12 (#90 to #122) were added after the measurements of #60 to #86 below, for the final run.
 
 ## What is measured
 
