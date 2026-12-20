@@ -31,6 +31,9 @@ srcDir = "../../json_lib_verif"
 # (`GuaranteesMain.lean`, `lake exe guarantees-page`).
 [[lean_lib]]
 name = "GuaranteesPage"
+roots = ["GuaranteesPage", "GuaranteesBlocks"]
+# The highlighted source of `ChallengeLib.lean`, made by SubVerso, which `{guarantee}` quotes.
+needs = ["+ChallengeLib:highlighted"]
 
 [[lean_exe]]
 name = "guarantees-page"

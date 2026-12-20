@@ -365,6 +365,9 @@ that requires `JsonLibVerif` by path, doc-gen4 `v4.37.0` and Verso `v4.37.0`; `j
 `bash docs/site/build.sh` builds the site; the workflow `.github/workflows/docs.yml` builds it for every pull request and
 publishes it from `master`.
 
+*Later:* the page of the guarantees is now a page of Verso's manual genre (`docs/site/GuaranteesPage.lean`), which quotes the
+docstrings, the statements as written and the module docs of `ChallengeLib.lean`; the first item below describes the page before.
+
 * *The guarantees* are the page that matters most: what is proved about the interface, grouped by what a user does. It is
   `json_lib_verif/ChallengeLib.lean` itself, rendered by Verso's literate pages (`lake build :literateHtml`, configured in
   `docs/site/literate.toml`): its module docs are the prose, the docstring of each theorem stands as a sentence before the

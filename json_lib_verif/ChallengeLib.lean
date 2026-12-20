@@ -18,8 +18,8 @@ public import JsonLibVerif.Pointer
 Each statement below is a theorem about the public interface of the library `JsonLib`, proved in Lean. CI (continuous
 integration) checks the proofs on every change with `lake comparator`, which admits no axioms but the three standard ones
 of Lean, `propext`, `Classical.choice` and `Quot.sound`. Each name is explained in
-[the API reference](https://faenuccio.github.io/lean_json_verif/api/JsonLib.html) of the documentation site (once it is
-published), and this file is [on GitHub](https://github.com/faenuccio/lean_json_verif/blob/master/json_lib_verif/ChallengeLib.lean).
+[the API reference](https://faenuccio.github.io/lean_json_verif/api/JsonLib.html) of the documentation site, and this file is
+[on GitHub](https://github.com/faenuccio/lean_json_verif/blob/master/json_lib_verif/ChallengeLib.lean).
 
 **What the theorems are not about.** They are about functions as Lean defines them, and not about compiled code, time,
 memory or the stack. Nothing is proved about `Doc.parseStream` and `Doc.foldLines`, which read from a stream; they use
@@ -566,7 +566,7 @@ and the documentation site shows the statements alone. The theorems are proved u
 `JsonLibVerif/Guarantees.lean`. `lake comparator` checks that the package `json_lib_verif` proves exactly these
 statements, with no axioms but the three standard ones, and has the kernel check the proofs again. To run it, on Linux
 with `bubblewrap` installed: `bash json_lib_verif/scripts/check_library.sh`, from the root of the repository. The file
-is not part of the package: `lake build` does not build it, and nothing imports it.
+is not part of the package: `lake build` does not build it, and nothing in the package imports it.
 -/
 
 /-! ## What has to be trusted
