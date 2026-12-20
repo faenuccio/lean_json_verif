@@ -578,7 +578,9 @@ inputs; yojson's stack of 8 MiB there ends at about 10^5 levels when it writes, 
 
 **Still uncertain:**
 
-* whether 1 to 5 seconds of warm-up are enough everywhere: the samples of a run show whether they still fall from one to the next;
+* whether 1 to 5 seconds of warm-up are enough everywhere: the samples of a run show whether they still fall from one to the next. In the rough trial (4 points, 3 processes
+  each) they did not: the first sample was within 1 % of the others in the median process of Node and of Jackson; but in a few processes of Jackson (`records`, `read`) later
+  samples were up to 1.8 times slower, collections of garbage most likely;
 * how often a collection of garbage falls into a sample: in a rough run a sample lasts 5 ms, in a final one 50 ms, and the result is the median;
 * how much memory `size_1GB` needs (`--memory-gb`), and whether the heap of 2 GB that the JVM and V8 take is enough for the other points of a final run;
 * the memory: `allocated` is the heap in use after a full collection (V8: `heapUsed` and `external`; the JVM: total less free; OCaml: the live words), and the JVM may keep its heap, so that `kept` is high.
