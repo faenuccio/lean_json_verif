@@ -1,7 +1,6 @@
-/* The site has one page, so the list of modules on the left is left out, and the statements get its room. */
-.sidebar, .hamburger { display: none; }
-/* Long statements are wrapped at the edge of their box; a smaller font lets most fit on their lines. */
-code.hl.lean.block { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; }
+/* Each guarantee in one sentence, then its exact statement: the docstring of a box stands before the statement. */
+.namedocs { display: flex; flex-direction: column; }
+.namedocs > .text { order: -1; border-top: none; border-bottom: 1px solid #98B2C0; margin-bottom: 0.75rem; }
 /* Names link to the API reference, but look like the rest of the code until pointed at. */
-.hl.lean a.api-link { color: inherit; text-decoration: none; }
-.hl.lean a.api-link:hover { text-decoration: currentcolor underline solid; }
+.hl.lean a { color: inherit; text-decoration: none; }
+.hl.lean a:hover { text-decoration: currentcolor underline solid; }

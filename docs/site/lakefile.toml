@@ -2,7 +2,7 @@
 # renders the page of the guarantees, doc-gen4 the API reference. Both at the tag of the toolchain; when the toolchain
 # changes, these tags change with it.
 name = "JsonLibDocs"
-defaultTargets = ["ChallengeLib"]
+defaultTargets = ["guarantees-page"]
 
 [leanOptions]
 autoImplicit = false
@@ -21,14 +21,23 @@ scope = "leanprover"
 name = "verso"
 rev = "v4.37.0"
 
-# The statements of the guarantees, `json_lib_verif/ChallengeLib.lean`, as a library of this package, so that Verso can
-# render them. The package `JsonLibVerif` does not build this file; here it is built, and its `sorry` warns.
+# The statements of the guarantees, `json_lib_verif/ChallengeLib.lean`, as a library of this package, so that the page of
+# the guarantees can show them. The package `JsonLibVerif` does not build this file; here it is built, and its `sorry` warns.
 [[lean_lib]]
 name = "ChallengeLib"
 srcDir = "../../json_lib_verif"
 
-# `lake exe pages`: the last steps of `build.sh`, which finish the pages of the guarantees and of the API reference
-# (`scripts/pages.lean`). Compiled, as they read 15 MB of search data and the pages of the API reference.
+# The page of the guarantees, a document of Verso (`GuaranteesPage.lean`), and the program that checks it and writes it
+# (`GuaranteesMain.lean`, `lake exe guarantees-page`).
+[[lean_lib]]
+name = "GuaranteesPage"
+
+[[lean_exe]]
+name = "guarantees-page"
+root = "GuaranteesMain"
+
+# `lake exe pages`: the last step of `build.sh`, which leaves the internal names out of the API reference
+# (`scripts/pages.lean`). Compiled, as it reads 15 MB of search data and the pages of the API reference.
 [[lean_exe]]
 name = "pages"
 root = "pages"

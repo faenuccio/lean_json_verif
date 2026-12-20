@@ -1,26 +1,9 @@
 /-
-# Finish the pages of the documentation site
+# Leave the names marked `@[json_internal]` out of the API reference
 
-Two steps of `docs/site/build.sh`, as two commands of this program (`lake exe pages`, a `lean_exe` of this package):
+A step of `docs/site/build.sh` (`lake exe pages`, a `lean_exe` of this package):
 
-    pages guarantees COMPARATOR.json DECLARATION-DATA GUARANTEES-DIRECTORY
     pages hide-internal MARKED-NAMES API-DIRECTORY GUARANTEES-PAGE
-
-## `guarantees`: the page that Verso makes of `ChallengeLib.lean`
-
-1. Every theorem there ends in `:= sorry` on purpose (`lake comparator` checks that `JsonLibVerif` proves these statements),
-   and Lean warns about each. On the page both would only distract, and are removed.
-2. Each name in a statement becomes a link to its entry in the API reference of doc-gen4 (`../api/`); the hover stays.
-3. The name of each theorem is shown without `JsonLib.Guarantee.`. Only the text shown changes.
-4. Links to the published API reference become relative, so that they also work in the artifact of a pull request, and the
-   remark that the site may not be published yet is dropped.
-5. Verso makes the same page twice, also as `ChallengeLib/index.html`; that one becomes a redirection to the first.
-
-It fails if the page does not show exactly the theorems that `comparator.json` lists, with as many `:= sorry` and as many
-such warnings, if any other warning or error is on the page, or if a name has no entry in the API reference: so a change in
-how Verso writes the page stops the build instead of leaving `sorry` in view or names without links.
-
-## `hide-internal`: leave the names marked `@[json_internal]` out of the API reference
 
 Such names are public only because public definitions, derived code or proofs need them (`json_lib/scripts/api_dump.lean
 --marked` lists them). doc-gen4 cannot leave names out, so its pages are changed: the entry of each marked name goes from the
@@ -29,11 +12,10 @@ only the `id`), links to it from the pages of `JsonLib`, `JsonLibVerif` and `Jso
 from `declarations/declaration-data.bmp`, which the search reads. That file is written as Python's `json.dumps` wrote it:
 compact, every non-ASCII character as `\uXXXX`. A name that the page of the guarantees links to stays, and is printed.
 
-It fails if no marked name is in the search data, if one has no entry that can be removed, or if a removed name is still
-found afterwards.
+It fails if the page of the guarantees links to no name in the API reference, if no marked name is in the search data, if one
+has no entry that can be removed, or if a removed name is still found afterwards.
 
-Pages are handled as bytes, as everything looked for is ASCII. The patterns of the page of the guarantees are small parsers
-over the bytes (`lit`, `ws`, `skipWhile`, `opt`, `look`), written in the order of the HTML; none needs to backtrack.
+Pages are handled as bytes, as everything looked for is ASCII.
 -/
 import Lean.Data.Json
 open Lean
@@ -82,98 +64,8 @@ def htmlUnescape (s : String) : String :=
   s.replace "&lt;" "<" |>.replace "&gt;" ">" |>.replace "&quot;" "\"" |>.replace "&#x27;" "'" |>.replace "&#39;" "'"
     |>.replace "&apos;" "'" |>.replace "&amp;" "&"
 
-/-- Python's `repr` of a list of strings. -/
-def pyList (l : List String) : String :=
-  let one (s : String) := if s.contains '\'' && !s.contains '"' then s!"\"{s}\"" else s!"'{s.replace "'" "\\'"}'"
-  "[" ++ ", ".intercalate (l.map one) ++ "]"
 def sorted (l : List String) : List String := (l.toArray.qsort (· < ·)).toList
 def dedup (l : List String) : List String := l.foldl (fun acc x => if acc.contains x then acc else acc ++ [x]) []
-
-/-! ## Patterns as parsers over the bytes. They do not backtrack: each is followed by what ends it. -/
-
-abbrev P := ReaderT B (StateT Nat Option)
-
-def lit (s : String) : P Unit := do
-  let n := bytes s
-  if standsAt (← read) n (← get) then modify (· + n.size) else failure
-/-- The run of bytes that satisfy `p` (`[^>]*` is `skipWhile (· != byte '>')`); how long it is. -/
-def skipWhile (p : UInt8 → Bool) : P Nat := do
-  let t ← read
-  let i ← get
-  let mut j := i
-  while j < t.size && p t[j]! do j := j + 1
-  set j
-  return j - i
-def isWs (b : UInt8) : Bool := b == 32 || (9 <= b && b <= 13)
-def ws : P Unit := discard (skipWhile isWs)
-def digits : P Unit := do if (← skipWhile fun b => 48 <= b && b <= 57) == 0 then failure
-def notQuote : P (Nat × Nat) := do
-  let i ← get
-  if (← skipWhile (· != byte '"')) == 0 then failure
-  return (i, ← get)
-def skipTo (s : String) : P Unit := do
-  match findFrom (← read) (bytes s) (← get) with
-  | some j => set j
-  | none => failure
-def opt (p : P Unit) : P Unit := p <|> pure ()
-def look (p : P Unit) : P Unit := do let s ← get; p; set s
-
-/-- Each match of `p`, which begins with `first`, from left to right and none inside another: where it begins and ends, and
-what `p` returns. -/
-def scan {α : Type} (p : P α) (first : String) (t : B) : Array (Nat × Nat × α) := Id.run do
-  let mut out := #[]
-  let mut pos := 0
-  while let some i := findFrom t (bytes first) pos do
-    match (p.run t).run i with
-    | some (a, e) => out := out.push (i, e, a); pos := e
-    | none => pos := i + 1
-  return out
-
-def constMark := "<span class=\"const token\" data-binding=\"const-"
-def theoremP : P (Nat × Nat) := do
-  lit "data-binding=\"kw-occ-Lean.Parser.Command.theorem-"; digits; lit "\""
-  discard (skipWhile (· != byte '>')); lit ">theorem</span>"
-  skipTo constMark; lit constMark
-  let name ← notQuote
-  lit "\""
-  return name
-/-- `:=`, the whitespace after it, and `sorry`. -/
-def proofP : P Unit := do
-  lit "<span class=\"inter-text\">"; ws
-  lit "</span><span class=\"built-in delim token\" data-binding=\"kw-occ-Lean.Parser.Command.declValSimple-"; digits; lit "\""
-  discard (skipWhile (· != byte '>')); lit ">:=</span><span class=\"inter-text\">"; ws
-  lit "</span><span class=\"keyword token\" data-binding=\"kw-occ-Lean.Parser.Term.sorry-"; digits; lit "\""
-  discard (skipWhile (· != byte '>')); lit ">sorry</span>"
-/-- The warning and its hover. It wraps the name of the theorem, sometimes also the line break and the word `theorem` before
-it; the line break goes too, as it would open the box with an empty line. Returns the name, with the word. -/
-def warningP : P (Nat × Nat) := do
-  let notGt : P Unit := discard (skipWhile (· != byte '>'))
-  lit "<span class=\"has-info warning\""; notGt
-  lit "><span class=\"hover-container\"><span class=\"hover-info messages\"><code class=\"verso-message warning\">"
-  lit "<span class=\"text\"></span><span class=\"text\">declaration uses `</span><span class=\"highlighted\">"
-  lit "<span class=\"inter-text\"></span><span class=\"unknown token\" data-binding>sorry</span><span class=\"inter-text\">"
-  lit "</span></span><span class=\"text\">`</span></code></span></span>"
-  opt (do lit "<span class=\"inter-text\">"; ws; lit "</span>"; look (do lit "<span class=\"keyword token\""; notGt; lit ">theorem</span>"))
-  let start ← get
-  opt (do lit "<span class=\"keyword token\""; notGt; lit ">theorem</span><span class=\"inter-text\"> </span>")
-  lit "<span class=\"const token\""; notGt; lit ">"; discard (skipWhile (· != byte '<')); lit "</span>"
-  let stop ← get
-  lit "</span>"
-  return (start, stop)
-/-- A name in the code, with the end of its attributes, of its start tag and of its text; the name of a theorem where it is
-stated carries an `id`. -/
-def constP : P (Nat × Nat × Nat × Nat × Nat) := do
-  lit constMark
-  let (ns, ne) ← notQuote
-  lit "\""; discard (skipWhile (· != byte '>'))
-  let attrEnd ← get
-  lit ">"
-  let tagEnd ← get
-  discard (skipWhile (· != byte '<'))
-  let textEnd ← get
-  lit "</span>"
-  return (ns, ne, attrEnd, tagEnd, textEnd)
-def onceP : P Unit := do lit "(once it is"; ws; lit "published)"
 
 /-! ## The search data, read where it stands: `{"declarations":{"NAME":{"docLink":"LINK","kind":"..."},...},...}` -/
 
@@ -214,60 +106,6 @@ def asciiOnly (t : B) : B := Id.run do
       out := out ++ (if cp < 0x10000 then u cp else u (0xD800 + (cp - 0x10000) / 1024) ++ u (0xDC00 + (cp - 0x10000) % 1024))
       i := i + len
   return out
-
-/-! ## `guarantees` -/
-
-def guarantees (comparator declarationData directory : String) : IO UInt32 := do
-  let listed := sorted ((← IO.ofExcept ((← IO.ofExcept (Json.parse (← IO.FS.readFile comparator))).getObjVal? "theorem_names")
-    |>.map fun j => match j with | .arr a => a.toList.filterMap (·.getStr?.toOption) | _ => []))
-  let docs ← declarations (← IO.FS.readBinFile declarationData)
-  let pagePath := System.FilePath.mk directory / "index.html"
-  let page := pagePath.toString
-  let text ← IO.FS.readBinFile pagePath
-  let shown := sorted ((scan theoremP "data-binding=\"kw-occ" text).toList.map fun (_, _, (s, e)) => str text s e)
-  if shown != listed then
-    let differing := sorted ((dedup shown).filter (!listed.contains ·) ++ (dedup listed).filter (!shown.contains ·))
-    fail s!"{page}: shows {shown.length} theorems; comparator.json lists {listed.length}; differing: {pyList differing}"
-  let proofs := scan proofP "<span class=\"inter-text\">" text
-  let text := splice text (proofs.map fun (s, e, _) => (s, e, .empty))
-  let warnings := scan warningP "<span class=\"has-info warning\"" text
-  let text := splice text (warnings.map fun (s, e, (a, b)) => (s, e, text.extract a b))
-  let others := ["class=\"has-info warning\"", "class=\"has-info error\"", "class=\"verso-message warning\"",
-    "class=\"verso-message error\""].foldl (fun n m => n + (scan (lit m) m text).size) 0
-  if proofs.size != listed.length || warnings.size != listed.length || others != 0 then
-    fail s!"{page}: {proofs.size} `:= sorry` and {warnings.size} warnings about it removed for {listed.length} theorems, {others} other warnings or errors"
-  -- Each name becomes a link; the name of a theorem where it is stated, shorter.
-  let prefixName := "JsonLib.Guarantee."
-  let mut missing := []
-  let mut statements := 0
-  let mut edits := #[]
-  let consts := scan constP constMark text
-  for (s, e, ns, ne, attrEnd, tagEnd, textEnd) in consts.map fun (s, e, (a, b, c, d, f)) => (s, e, a, b, c, d, f) do
-    let name := str text ns ne
-    let mut shownText := str text tagEnd textEnd
-    match docs[htmlUnescape name]? with
-    | none => missing := missing ++ [name]
-    | some (_, _, link) =>
-      if (findFrom (text.extract ne attrEnd) (bytes "id=\"") 0).isSome && name.startsWith prefixName && shownText == name then
-        statements := statements + 1
-        shownText := name.drop prefixName.length |>.toString
-      let href := "../api/" ++ (if link.startsWith "./" then link.drop 2 |>.toString else link)
-      edits := edits.push (s, e, bytes s!"{str text s tagEnd}<a class=\"api-link\" href=\"{htmlEscape href}\">{shownText}</a></span>")
-  if !missing.isEmpty || consts.isEmpty || statements != listed.length then
-    fail s!"{page}: {consts.size} names, {statements} of {listed.length} theorem names shortened; without an entry in the API reference: {pyList (sorted (dedup missing))}"
-  -- On the site itself the link works, so the remark "(once it is published)" of the file is dropped.
-  let text := bytes ((String.fromUTF8! (splice text edits)).replace "https://faenuccio.github.io/lean_json_verif/api/" "../api/")
-  let text := splice text ((scan onceP "(once it is" text).map fun (s, e, _) =>
-    (((List.range s).reverse.takeWhile fun k => isWs text[k]!).foldl (fun _ k => k) s, e, .empty))
-  IO.FS.writeBinFile pagePath text
-  -- The second copy: the address stays valid, for the search too, which links there.
-  IO.FS.writeFile (System.FilePath.mk directory / "ChallengeLib" / "index.html")
-    ("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Guarantees</title>\n" ++
-     "<meta http-equiv=\"refresh\" content=\"0; url=../\">\n" ++
-     "<script>location.replace(\"../\" + location.hash)</script></head>\n" ++
-     "<body><a href=\"../\">The guarantees</a></body></html>\n")
-  IO.println s!"{page}: {listed.length} statements, {consts.size} names linked to the API reference"
-  return 0
 
 /-! ## `hide-internal` -/
 
@@ -332,6 +170,17 @@ partial def htmlBelow (dir : System.FilePath) : IO (Array System.FilePath) := do
     else if e.path.extension == some "html" then out := out.push e.path
   return out
 
+/-- The names after `#` in the links `../api/PAGE#NAME` of a page, each link ending at `"` or `&quot;`. -/
+def apiLinks (t : B) : List String := Id.run do
+  let mut out := []
+  let mut p := 0
+  while let some i := findFrom t (bytes "../api/") p do
+    let mut j := i + 7
+    while j < t.size && t[j]! != byte '"' && !standsAt t (bytes "&quot;") j do j := j + 1
+    if let some k := findFrom (t.extract i j) (bytes "#") 0 then out := htmlUnescape (str t (i + k + 1) j) :: out
+    p := j
+  return out
+
 def hideInternal (markedFile api guarantees : String) : IO UInt32 := do
   let failH {α : Type} (message : String) : IO α := fail s!"hide_internal: {message}"
   let apiDir := System.FilePath.mk api
@@ -340,11 +189,11 @@ def hideInternal (markedFile api guarantees : String) : IO UInt32 := do
   let dataPath := apiDir / "declarations" / "declaration-data.bmp"
   let data ← IO.FS.readBinFile dataPath
   let decls ← declarations data
-  -- The names that the page of the guarantees links to: `data-binding="const-NAME"[^>]*><a class="api-link"`.
+  -- The names that the page of the guarantees links to: each `../api/PAGE#NAME`, in an `href` or in the list of links of a
+  -- name that has several (`data-verso-links`, where `"` is written `&quot;`).
   let page ← IO.FS.readBinFile (System.FilePath.mk guarantees)
-  let linked : Std.HashSet String := Std.HashSet.ofList <|
-    ((scan (do lit "data-binding=\"const-"; let n ← notQuote; lit "\""; discard (skipWhile (· != byte '>'))
-               lit "><a class=\"api-link\""; pure n) "data-binding=\"const-" page).toList.map fun (_, _, (s, e)) => htmlUnescape (str page s e))
+  let linked : Std.HashSet String := Std.HashSet.ofList (apiLinks page)
+  if linked.isEmpty then failH s!"{guarantees} links to no name in the API reference"
   let present := marked.filter decls.contains
   let kept := sorted (present.filter linked.contains)
   let removed := sorted (present.filter (!linked.contains ·))
@@ -397,7 +246,6 @@ def hideInternal (markedFile api guarantees : String) : IO UInt32 := do
 
 def main (args : List String) : IO UInt32 := do
   match args with
-  | ["guarantees", comparator, declarationData, directory] => guarantees comparator declarationData directory
   | ["hide-internal", marked, api, guarantees] => hideInternal marked api guarantees
   | _ => throw (IO.userError
-      "Usage: pages guarantees COMPARATOR.json DECLARATION-DATA GUARANTEES-DIRECTORY\n       pages hide-internal MARKED-NAMES API-DIRECTORY GUARANTEES-PAGE")
+      "Usage: pages hide-internal MARKED-NAMES API-DIRECTORY GUARANTEES-PAGE")
