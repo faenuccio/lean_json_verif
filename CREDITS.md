@@ -70,7 +70,13 @@ measure against are listed at the end.
   2012 ([transcript](https://engineering.fb.com/2013/03/15/developer-tools/three-optimization-tips-for-c/)), and `digits2`, the
   table of digit pairs of the [{fmt}](https://github.com/fmtlib/fmt) library. We write the two digits of a pair one by one, without
   a table. `pushWord`, `pushPoint` and `pushInteger` in `json_lib/JsonLib/Internal/Write.lean`; step F3. Step F5 writes the last four or
-  eight digits one after another in the same way (`pushFour`, `pushEight`); no other source.
+  eight digits one after another in the same way (`pushFour`, `pushEight`); no other source. The routines in C for numbers
+  (`json_lib/c/routines.c`, step D3) take the pairs from a table of 200 characters, as {fmt} does.
+* **lean-zip**, [github.com/Beneficial-AI-Foundation/lean-zip](https://github.com/Beneficial-AI-Foundation/lean-zip), Apache License
+  2.0: a Lean library with small routines in C behind `@[extern]`, compiled by Lake with the C compiler of the toolchain (`buildLeanO`),
+  tested against a reference written independently, out-of-range inputs included, and with a stated list of every replacement in the
+  compiled code and of the C to be trusted. The same pattern for `json_lib/c/routines.c` (`json_lib/lakefile.lean`, `json_lib/Routines.lean`,
+  "The routines in C" in `json_lib/README.md`); step D3. No code comes from there.
 * **Counting bits in parallel**, a well-known method, described as "Counting bits set, in parallel" in Sean Eron Anderson's
   [Bit Twiddling Hacks](https://graphics.stanford.edu/~seander/bithacks.html). `lowestBit` in `json_lib/JsonLib/Internal/Marks.lean`.
 * **yyjson_benchmark**, [github.com/ibireme/yyjson_benchmark](https://github.com/ibireme/yyjson_benchmark): its description of what

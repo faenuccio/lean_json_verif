@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-20. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4, F4b, S1, N2 and F5, and T5 was measured and designed, with its stages 1, 2 and 3a done (#106, #107, #114) and stage 2b measured and left (#109); their
+Status: third version, 2026-12-20. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4, F4b, S1, N2, F5 and D3, and T5 was measured and designed, with its stages 1, 2 and 3a done (#106, #107, #114) and stage 2b measured and left (#109); their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -2488,6 +2488,90 @@ digits at once; the C routines write them with one check of the capacity.
   and its proofs are on `String`; not tried.
 * A first version in which `pushInteger` was itself recursive was 5 to 8 % slower for integers of 1 and 2 digits (no longer inlined), and one where
   `pushPoint` tested for eight digits at each step was 1.3 to 7 % slower for short decimals; the inline test of the final version removes both.
+
+### D3. Routines in C for strings and digits
+
+**Decision.** Strings made from the bytes of the text, and the digits of numbers, are written by four small routines in C
+(`json_lib/c/routines.c`), on by default; `lake build -K pure=true` builds the library all in Lean. No proposal to Lean core is
+made: the largest part of the gain for strings would come from core's own C (`String.fromUTF8` and `ByteArray.validateUTF8` take
+one byte at a time, 0.22 and 0.63 ns for each byte of ASCII), but this is left as a note.
+
+**Why.** A trial on a branch that was not merged (on c127b42) measured small routines in C: making a string from a slice of bytes
+gained at every length (26 to 12 ns for 0 to 8 bytes, 268 to 39 ns for 1 KB), finding a byte (`memchr`), comparing names (`memcmp`)
+and appending a word of bytes gained 0 to 4 % or lost on short inputs, and were left out. Writing digits gained 26 to 37 % on decimals
+before F5; F5 then got about half of it in Lean.
+
+**Now.** `slice` and `extractString` (new: `String.fromUTF8 (a.extract i j) h`, which `scanned?` calls), in `Internal/Text.lean`, and
+`pushInteger` and `pushPoint`, in `Internal/Write.lean`. Next to each, `c_routine @[extern "…"] def fC … := f …` and
+`c_routine @[csimp] theorem : @f = @fC` (or to an inline test that calls the routine from seven digits on, where the Lean code is
+faster below: up to six digits it runs without a call). The routine's Lean definition is the function itself, so the lemmas are `rfl`
+or a case split, and no theorem changes. A command after `c_routine` (`Internal/CRoutine.lean`) is elaborated only when the option
+`JsonLib.Internal.cRoutines` is on; `json_lib/lakefile.lean` (in place of the TOML, which cannot read `-K`) sets it and compiles and
+links `c/routines.c` unless `-K pure=true`.
+
+*Why the gate is in place.* A `csimp` lemma acts on code compiled after it, and `slice`, `pushInteger` and `pushPoint` are used in
+the module that defines them. Moving their definitions to an earlier module, so that a module chosen by Lake sits between definition
+and use, would have moved about 60 lines of `Text.lean` (the UTF-8 check that `slice` uses) and 130 lines of proofs in `Write.lean`;
+and a second library chosen by Lake makes a cycle of compiled libraries once the library is loaded compiled (below). The gate is one
+command of a few lines (an option and an elaborator); the C setting differs from the pure one only by the lines marked `c_routine`.
+
+*The interpreter.* `#eval` and `#guard` in a package that imports the library run its code in the interpreter, which cannot call C
+that is not loaded ("could not find native implementation of external declaration"). With the routines, the library is
+`precompileLibrary`: Lake builds it also as a shared library and loads it there. This compiles the C of each module a second time in
+such packages (`json_lib_verif` builds in 1 min 9 s with it).
+
+*Tests.* `Routines.lean`, run by `lake test` before `Growth`: 10.9 million comparisons of the four functions with definitions from
+Lean core (`String.fromUTF8?`, `toString` of a `Nat`), on every range of arrays up to 70 bytes and beyond, `i > j`, invalid UTF-8 at
+every place (lone continuation bytes, cut sequences, overlong forms, surrogates, above U+10FFFF, bytes that never occur), characters of
+every length at every place, numbers at every power of ten and 2^64 - 1, 0 to 24 places, strings shared and not, at their capacity.
+Two faults put in on purpose (one bound of the UTF-8 check, one step of the digits after the point) made 411,245 of them fail. CI builds and tests both settings.
+
+*LTO.* lean-zip links its small routines with `-flto` (2 to 5 % there). Not tried here: the gain comes from small externs inlined
+into loops, and ours each make or fill a string (one allocation or one copy); it would also have to reach the link of every program
+that requires the library.
+
+`bench.py placement` 5b7a57a against this change (7 layouts, 3 rounds; ratio of the time, range over layouts; reading measured on
+59225bf, which differs only in the digits):
+
+| input | tree read | tree write | typed read (document) | typed write | read-use (document) |
+|---|---|---|---|---|---|
+| strings_plain | 0.42 to 0.45 | 0.93 to 0.97 (1) | | | |
+| texts_french | 0.67 to 0.70 | | | | |
+| texts_short | 0.68 to 0.71 | | 0.65 to 0.68 | placement | 0.76 to 0.78 |
+| strings_non_ascii | 0.94 to 0.97 | | | | |
+| records | 0.84 to 0.90 | placement | 0.80 to 0.87 | placement | 0.74 to 0.78 |
+| orders | | | 0.88 to 0.92 | placement | 0.76 to 0.81 |
+| products | | | 0.85 to 0.91 | 0.90 to 0.95 | 0.75 to 0.78 |
+| events | | | 0.84 to 0.89 | 0.87 to 0.92 | 0.72 to 0.76 |
+| twitter | placement (0.89 to 1.13) | placement | | | |
+| citm_catalog | placement | 0.93 to 0.96 | | | |
+| decimals_17 | | 0.60 to 0.63 | | | |
+| canada | | 0.65 to 0.67 | placement | 0.69 to 0.72 | placement |
+| integers (small) | | placement (0.99 to 1.04) | | | |
+
+(1) `write` of strings_plain calls no routine; faster in every layout all the same, so likely the layout of the modules after `Write`.
+
+Beyond the corpus (generated files, master against this change):
+
+| input | tree read | tree write |
+|---|---|---|
+| 200,000 strings of 0 to 3 letters | 0.76 to 0.81 | placement |
+| 50,000 strings of 1 to 30 CJK characters and emoji | 0.70 to 0.71 | placement |
+| 60,000 small records (short strings, 1–2 digit numbers) | 0.81 to 0.97 | placement (0.96 to 1.05) |
+| 500,000 integers of 1 to 2 digits; of 1 digit | placement | placement (0.97 to 1.04; 0.96 to 1.15) |
+| 300,000 decimals like 12.5 | placement | placement (0.99 to 1.08) |
+
+With the routines from the first digit, integers of one or two digits were written 1.06 to 1.31 times as slowly in every layout (a call
+and a buffer for one or two characters); hence the threshold of seven digits. Layout by layout, decimals like 12.5 are still written
+1.00 to 1.06 times as slowly in all seven: a possible loss of up to about 5 % (their code is the Lean code of before, with one more
+comparison).
+
+Random documents (`bench.py fuzzed`, 200 documents): tree reading median 0.90 (5 %: 0.73, 95 %: 1.01), typed 0.86 (worst 0.96),
+writing 0.99 (95 %: 1.04), `Doc.parse` 1.00. Measured again five times, the worst stay at 1.00 to 1.04, except one document of
+19-digit numbers read as a tree, 1.07 twice (reading numbers calls no routine).
+
+The pure setting against 5b7a57a, tree read and write on strings_plain, texts_french, texts_short, records, twitter, citm_catalog,
+decimals_17, canada and integers: placement everywhere, 0.94 to 1.08, no input faster or slower in every layout.
 
 ## The ideas
 
