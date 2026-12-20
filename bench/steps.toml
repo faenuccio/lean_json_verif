@@ -432,3 +432,12 @@ directory = "json_lib"
 package = "JsonLib"
 adapter = "new"
 modes = ["tree", "document"]
+
+[[step]]
+commit = "147f3b6"
+name = "c-routines"
+title = "strings and digits written by four small routines in C (D3, #122)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
