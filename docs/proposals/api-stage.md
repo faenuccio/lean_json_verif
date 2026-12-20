@@ -288,7 +288,7 @@ marked name and every name below it (`Doc.pathTo.child`, `Doc.Node.place.induct_
 lemmas about them), `Doc.Decode.done`, `andThen`, `inside`, the fields, constructor and helpers of `LineReader`, the
 constructors of `Reader`, `JsonNumber.ofNat`, `FromJson.fromText`, and the `csimp` lemmas `…_fast` of `Json` and
 `JsonNumber`. `json_lib/scripts/api_dump.lean` leaves them out of `JsonLib.api` (561 lines before, 417 after), and lists
-them with `--marked`. `docs/site/build.sh` leaves them out of the API reference with `docs/site/scripts/hide_internal.py`:
+them with `--marked`. `docs/site/build.sh` leaves them out of the API reference with `hide-internal` of `docs/site/scripts/pages.lean`:
 their entries go from the pages of their modules, the search data, and the lists of names, and links to them become
 text. The build fails if a marked name in the search data has no entry to remove, or if one is still found. A marked
 name that the guarantees page links to would stay, so that its links do not break; there is none today. The fields of
@@ -370,7 +370,7 @@ publishes it from `master`.
   `docs/site/literate.toml`): its module docs are the prose, the docstring of each theorem stands as a sentence before the
   statement, and each name in a statement shows its type and docstring on hover and links to its entry in the API
   reference. So the page shows exactly the statements that `lake comparator` checks, and cannot drift from them.
-  `docs/site/scripts/guarantees_page.py` removes the `:= sorry` of each statement and Lean's warning about it, adds the
+  `guarantees` of `docs/site/scripts/pages.lean` removes the `:= sorry` of each statement and Lean's warning about it, adds the
   links, and shows the names of the theorems without `JsonLib.Guarantee.`; it fails unless the page shows exactly the
   theorems of `comparator.json` and every name has an entry in the API reference. For the page, the head of
   `ChallengeLib.lean` became a module docstring after its imports, which opens with what is proved and how it is checked;
