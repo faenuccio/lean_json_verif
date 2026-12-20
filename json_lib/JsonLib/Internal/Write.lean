@@ -14,6 +14,7 @@ module
 public import JsonLib.Internal.Digits
 public import JsonLib.Types
 import all Init.Data.Repr
+import JsonLib.Internal.CRoutine
 
 @[expose] public section
 
@@ -478,6 +479,14 @@ decreasing_by
 def pushInteger (out : String) (u : UInt64) : String :=
   if u < 10000 then pushTiny out u else if u < 1000000 then pushSix out u else pushLarge out u
 
+-- In C (`c/routines.c`) from seven digits on: the digits two for each division, from a table, written into the string at once.
+-- Up to six digits the code above, without a call, is faster.
+c_routine @[extern "json_lib_push_digits"] def pushIntegerC (out : String) (u : UInt64) : String := pushInteger out u
+c_routine @[inline] def pushIntegerWithC (out : String) (u : UInt64) : String :=
+  if u < 1000000 then pushInteger out u else pushIntegerC out u
+c_routine @[csimp] theorem pushInteger_c : @pushInteger = @pushIntegerWithC := by
+  funext out u; unfold pushIntegerWithC; split <;> rfl
+
 /-- Append `u · 10^(-f)`, with `f` digits after the point, two for each division. -/
 def pushPairs (out : String) (u : UInt64) : (f : Nat) → String
   | 0 => (pushInteger out u).push '.'
@@ -493,6 +502,13 @@ decreasing_by omega
 /-- Append `u · 10^(-f)`, with `f` digits after the point: the last eight at a time while there are eight. -/
 @[inline] def pushPoint (out : String) (u : UInt64) (f : Nat) : String :=
   if f < 8 then pushPairs out u f else pushBlocks out u f
+
+-- In C (`c/routines.c`) from seven digits on: all the characters written into the string at once.
+c_routine @[extern "json_lib_push_point"] def pushPointC (out : String) (u : UInt64) (f : @& Nat) : String := pushPoint out u f
+c_routine @[inline] def pushPointWithC (out : String) (u : UInt64) (f : Nat) : String :=
+  if u < 1000000 then pushPoint out u f else pushPointC out u f
+c_routine @[csimp] theorem pushPoint_c : @pushPoint = @pushPointWithC := by
+  funext out u f; unfold pushPointWithC; split <;> rfl
 
 theorem toDigits_two {n : Nat} (h1 : 10 ≤ n) (h2 : n < 100) : Nat.toDigits 10 n = [(n / 10).digitChar, (n % 10).digitChar] := by
   rw [Nat.toDigits_of_base_le (by decide) h1, Nat.toDigits_of_lt_base (by omega : n / 10 < 10)]; rfl

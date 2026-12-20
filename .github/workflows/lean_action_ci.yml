@@ -25,8 +25,9 @@ env:
   LEAN_NUM_THREADS: 2
 
 jobs:
-  # The library, `JsonLib` and `JsonLib.Interop`. It has no dependencies. All builds run with `--wfail`, so that a
-  # warning fails the job. `lake test` measures the functions whose time depends on the size of the input, for an
+  # The library, `JsonLib` and `JsonLib.Interop`, with its routines in C (`json_lib/c/routines.c`). It has no dependencies. All
+  # builds run with `--wfail`, so that a warning fails the job. `lake test` compares the routines in C with their definitions in
+  # Lean (`Routines.lean`), then measures the functions whose time depends on the size of the input, for an
   # input and for one four times as long, also for texts that are refused at their end, and fails if the second takes
   # more than ten times as long (`Growth.lean`).
   base:
@@ -73,6 +74,28 @@ jobs:
           use-github-cache: "false"
           axiom-audit: "true"
           axiom-audit-root: JsonLib.Interop
+
+  # The library without its routines in C (`json_lib/c/routines.c`): `-K pure=true` builds it all in Lean. The same build and
+  # tests as in the job base; the checks of `Routines.lean`, which there compare the routines with their definitions, here run on
+  # the definitions alone.
+  pure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: json_lib
+          auto-config: "false"
+          use-github-cache: "false"
+      - name: The library without C, and its tests
+        working-directory: json_lib
+        run: |
+          lake -K pure=true build --wfail
+          lake -K pure=true test
+          lake -K pure=true exe arithmetic
+          # Nothing compiled calls a routine in C.
+          if grep -rl json_lib_ .lake/build/ir; then echo "::error::code compiled with -K pure=true calls the routines in C"; exit 1; fi
 
   # The specification package: `lake build` in json_spec/ builds the grammar, the checker and
   # its proofs, and the corpus theorems. It has no dependencies. The runner of a private repository has 8 GB

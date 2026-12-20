@@ -439,7 +439,7 @@ theorem fromJson_error_blames [FromJson α] [LawfulFromJson α] {j : Json} {e : 
 * **Missing-docs check.** Core's `linter.missingDocs` flags public `def`s, structures and
   fields without docstrings. It ignores non-public declarations, instances and theorems. It
   was checked on v4.37.0-rc1: it warned exactly for the public `def`, the structure and its
-  field, and not for the module-private `def`. Set it in `json_lib/lakefile.toml`
+  field, and not for the module-private `def`. Set it in `json_lib/lakefile.lean`
   `[leanOptions] linter.missingDocs = true`. CI already builds with `--wfail`, so an
   undocumented public declaration fails the build. An alternative is Batteries' `docBlame`
   env-linter (`Batteries/Tactic/Lint/Misc.lean:83`, run with `lake exe runLinter`). It skips

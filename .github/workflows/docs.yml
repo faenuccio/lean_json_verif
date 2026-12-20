@@ -58,7 +58,7 @@ jobs:
             json_lib_verif/.lake
           key: >-
             docs-${{ runner.os }}-${{ hashFiles('docs/site/lean-toolchain', 'docs/site/lake-manifest.json') }}-${{
-            hashFiles('json_lib/**/*.lean', 'json_lib/lakefile.toml', 'json_spec/JsonSpec/**/*.lean', 'json_spec/*.lean',
+            hashFiles('json_lib/**/*.lean', 'json_lib/lakefile.lean', 'json_lib/c/**', 'json_spec/JsonSpec/**/*.lean', 'json_spec/*.lean',
             'json_spec/lakefile.toml', 'json_lib_verif/**/*.lean', 'json_lib_verif/lakefile.toml', 'docs/site/**', '!docs/site/.lake/**') }}
           restore-keys: |
             docs-${{ runner.os }}-${{ hashFiles('docs/site/lean-toolchain', 'docs/site/lake-manifest.json') }}-

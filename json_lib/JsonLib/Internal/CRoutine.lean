@@ -1,0 +1,37 @@
+/-
+# Whether the routines in C are in
+
+`JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
+
+Four functions have a routine in C (`c/routines.c`): `slice` and `extractString` (`JsonLib.Internal.Text`), `pushInteger` and
+`pushPoint` (`JsonLib.Internal.Write`). Next to each, the routine is `@[extern]` on a definition that is the function itself, and
+a `@[csimp]` lemma, proved by `rfl`, puts it in place of the function in the code compiled after it. A command
+after `c_routine` is elaborated only when the option `JsonLib.Internal.cRoutines` is on, which the lakefile of this package
+sets, as it compiles and links `c/routines.c`; with `lake build -K pure=true` it does neither, and the library is all in Lean.
+Elsewhere (a copy of the sources built by another lakefile, as `json_lib_verif/scripts/check_library.sh` does) the option is
+off. Proofs see the definitions in Lean in both settings, and no statement depends on the setting.
+-/
+module
+
+public meta import Lean.Elab.Command
+
+public meta section
+
+/-- On: the routines in C of the library are compiled and linked (by the lakefile of `json_lib`), and the commands after
+`c_routine` put them in place of their definitions in Lean. -/
+register_option JsonLib.Internal.cRoutines : Bool := {
+  defValue := false
+  descr := "use the routines in C of JsonLib, which its lakefile compiles and links"
+}
+
+namespace JsonLib.Internal
+
+open Lean Elab Command
+
+/-- `c_routine cmd`: `cmd` if the routines in C are in (`JsonLib.Internal.cRoutines`), otherwise nothing. -/
+syntax (name := cRoutine) "c_routine " command : command
+
+@[command_elab cRoutine, inherit_doc cRoutine] def elabCRoutine : CommandElab := fun stx => do
+  if cRoutines.get (← getOptions) then elabCommand stx[1]
+
+end JsonLib.Internal
