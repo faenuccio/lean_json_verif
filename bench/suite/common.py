@@ -120,6 +120,7 @@ class Step:
     package: str
     mode: str | None = None  # for a library with several ways of use; the driver sees it in the name
     title: str = ""  # for the animation
+    pure: bool = False  # the library built all in Lean, without its routines in C
 
     @property
     def library(self):

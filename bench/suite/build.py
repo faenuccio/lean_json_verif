@@ -243,16 +243,19 @@ def update_text(file, text):
         file.write_text(text)
 
 
-def build_lean(library, adapter, directory, toolchain, package=None, **source):
+def build_lean(library, adapter, directory, toolchain, package=None, pure=False, **source):
     """Build a driver in Lean. Lake finds out itself what must be built again. `package` is that of our library, which
-    also has a module of this name; without one, the library is that of Lean core."""
+    also has a module of this name; without one, the library is that of Lean core. With `pure`, our library is built
+    all in Lean: the driver package passes the option `pure` to it (`options` of its requirement), and Lake reads the
+    options again (`-R`), as it keeps the setting that it was last configured with."""
     directory.mkdir(parents=True, exist_ok=True)
     update(DRIVERS / "lean/Harness.lean", directory / "Harness.lean")
     update(DRIVERS / "lean/Main.lean", directory / "Main.lean")
     update(DRIVERS / "lean" / adapter / "Adapter.lean", directory / "Adapter.lean")
     # What the adapter imports, so that an adapter fits the library under any name.
     update_text(directory / "Measured.lean", f"import {package or 'Lean.Data.Json'}\n")
-    require = f'\n[[require]]\nname = "{package}"\npath = "library"\n' if package else ""
+    options = '\noptions = { pure = "true" }' if pure else ""
+    require = f'\n[[require]]\nname = "{package}"\npath = "library"{options}\n' if package else ""
     update_text(directory / "lakefile.toml", (DRIVERS / "lean/lakefile.toml").read_text() + require)
     update(toolchain, directory / "lean-toolchain")
     binary = directory / ".lake/build/bin/driver"
@@ -263,10 +266,11 @@ def build_lean(library, adapter, directory, toolchain, package=None, **source):
         include = Path(output("lean", "--print-prefix", cwd=directory)) / "include"
         run(CC, "-O2", "-fPIC", "-I", include, "-c", "native.c", "-o", "native.o", cwd=directory)
         binary.unlink(missing_ok=True)
-    run("lake", "build", "--wfail", "--quiet", cwd=directory)
+    run("lake", *(["-R"] if pure else []), "build", "--wfail", "--quiet", cwd=directory)
     note = {
         "version": toolchain.read_text().strip(),
         **source,
+        **({"routines_in_c": False} if pure else {}),
         "compiler": output("lean", "--version", cwd=directory),
         "flags": "lake build (release: -O3, no -march)",
         "driver": digest(*driver_sources(library, adapter)),
@@ -315,7 +319,7 @@ def build_step(step):
         source = {"commit": f"{head} and the files as they were", "sources": library_digest(library)}
     else:
         source = {"commit": (step.directory / "COMMIT").read_text()}
-    build_lean(step.library, step.adapter, step.directory, library / "lean-toolchain", step.package, **source)
+    build_lean(step.library, step.adapter, step.directory, library / "lean-toolchain", step.package, step.pure, **source)
 
 
 def build(only_steps=None):

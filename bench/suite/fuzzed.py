@@ -314,15 +314,20 @@ def family(p):
 
 
 def build(revision, adapter):
-    """Our library at a revision of this repository, with the adapter that fits its interface."""
+    """Our library at a revision of this repository, with the adapter that fits its interface. `REVISION:pure` is the same
+    revision built all in Lean, without the routines in C."""
+    revision, _, setting = revision.partition(":")
+    if setting not in ("", "pure"):
+        raise SystemExit(f"{revision}:{setting}: after the revision only `:pure` is known")
     try:
         commit = output("git", "-C", REPOSITORY, "rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}")
     except subprocess.CalledProcessError:
         raise SystemExit(f"no such revision: {revision}") from None
-    step = Step(commit=commit, name=f"fuzzed-{commit[:12]}", adapter=adapter, directory_in_repository="json_lib", package="JsonLib")
-    print(f"building our library at {revision} ({commit[:12]})", flush=True)
+    step = Step(commit=commit, name=f"fuzzed-{commit[:12]}" + ("-pure" if setting else ""), adapter=adapter,
+                directory_in_repository="json_lib", package="JsonLib", pure=bool(setting))
+    print(f"building our library at {revision} ({commit[:12]}){' all in Lean' if setting else ''}", flush=True)
     library = export_library(step)
-    build_lean(step.library, adapter, step.directory, library / "lean-toolchain", step.package, commit=commit)
+    build_lean(step.library, adapter, step.directory, library / "lean-toolchain", step.package, step.pure, commit=commit)
     return step
 
 

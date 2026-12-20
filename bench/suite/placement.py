@@ -25,7 +25,7 @@ from .process import LEAN_STACK, measure
 
 def own_adapter(revision, name):
     """The adapter `name` as the revision has it, so that revisions on both sides of a change of the interface can be compared."""
-    commit = output("git", "-C", REPOSITORY, "rev-parse", "--verify", f"{revision}^{{commit}}")
+    commit = output("git", "-C", REPOSITORY, "rev-parse", "--verify", f"{revision.partition(':')[0]}^{{commit}}")
     found = subprocess.run(["git", "-C", REPOSITORY, "show", f"{commit}:bench/drivers/lean/{name}/Adapter.lean"], capture_output=True, text=True, check=False)
     if found.returncode:
         return name
@@ -81,7 +81,7 @@ def padded(step, shift, within=0, modules=()):
 
 def changed_modules(base, new):
     """The modules of our library whose source differs between two revisions."""
-    files = output("git", "-C", REPOSITORY, "diff", "--name-only", base, new, "--", "json_lib/JsonLib", "json_lib/JsonLib.lean").split()
+    files = output("git", "-C", REPOSITORY, "diff", "--name-only", base.partition(":")[0], new.partition(":")[0], "--", "json_lib/JsonLib", "json_lib/JsonLib.lean").split()
     return sorted(f.removeprefix("json_lib/").removesuffix(".lean").replace("/", ".") for f in files if f.endswith(".lean"))
 
 
