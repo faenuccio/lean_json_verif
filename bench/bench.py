@@ -15,6 +15,7 @@ def main():
     fetch.add_argument("later", nargs="*", metavar="LIBRARY", help="only for these: yojson, node, jackson (see README.md)")
     build = commands.add_parser("build", help="build all drivers, or only our library at the steps named")
     build.add_argument("steps", nargs="*", help="steps of our library, `libraries` (the others, and Lean core), or yojson, node, jackson (see README.md)")
+    build.add_argument("--pass", dest="pass_number", type=int, metavar="N", help="also everything that pass N of passes.toml measures")
     commands.add_parser("list", help="list the points, adversarial series, tasks, libraries and steps")
     features = commands.add_parser("features", help="test what each library does and does not do")
     features.add_argument("libraries", nargs="*", metavar="LIBRARY", help="only these, and print the table (such as yojson node jackson)")
@@ -113,7 +114,13 @@ def main():
     elif arguments.command == "build":
         from suite.build import build
 
-        build(arguments.steps)
+        names = arguments.steps
+        if arguments.pass_number is not None:
+            from suite.passes import needs
+
+            names = list(dict.fromkeys([*names, *needs(arguments.pass_number)]))
+            print("building", " ".join(names), flush=True)
+        build(names)
     elif arguments.command == "list":
         from suite.report import overview
 
