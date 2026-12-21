@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from . import machine
-from .common import BENCH, RESULTS, load, steps
+from .common import BENCH, LATER, RESULTS, load, steps
 
 LIMIT = ["systemd-run", "--user", "--scope", "--quiet", "-p", "MemoryMax=6G", "-p", "MemorySwapMax=1G"]
 
@@ -27,6 +27,16 @@ def chunks(number):
     if plan.get("later"):
         found.append(("later", plan["later"], plan["tasks"]))
     return plan, found
+
+
+def needs(number):
+    """What `bench.py build` must build for a pass: the steps of our library in it, `libraries` if it measures others, and yojson,
+    node or jackson if it measures them."""
+    plan, found = chunks(number)
+    step_of = {step.library: step.name for step in steps()}
+    closing = plan.get("closing", {}).get("libraries", [])
+    named = [library for _, libraries, _ in found for library in libraries] + closing
+    return list(dict.fromkeys(step_of.get(library) or (library if library in LATER else "libraries") for library in named))
 
 
 def environment(name):
@@ -81,7 +91,8 @@ def passes(arguments):
     joined = prefix
     earlier = [f"{arguments.prefix}-{number}" for number in range(arguments.number - 1, 0, -1) if environment(f"{arguments.prefix}-{number}")]
     execute("merge", "--name", joined, "--replace", *earlier[:1], *done)
-    drawn = [] if arguments.dry_run else [name for name in dict.fromkeys(step.name for step in steps()) if has_all(joined, name)]
+    # In a dry run the joined results of an earlier call, if any, stand in for those that the merge would write.
+    drawn = [name for name in dict.fromkeys(step.name for step in steps()) if has_all(joined, name)] if environment(joined) else []
     execute("speed", "--steps", *(drawn or ["..."]), "--to", RESULTS / joined, RESULTS / joined)
     if closing and finished(f"{prefix}-closing") and not arguments.dry_run:
         drift(prefix, f"{prefix}-{found[0][0]}", f"{prefix}-closing", RESULTS / joined / "drift.md")
@@ -92,7 +103,7 @@ def passes(arguments):
         print(f"""
 PASS {arguments.number} IS DONE. Stop measuring now. Next:
   1. look at bench/results/{joined}/report.md and drift.md, and at the charts in bench/results/{joined}/
-  2. redraw the committed charts:   bench/bench.py speed --steps {' '.join(drawn)} results/{joined}
+  2. redraw the committed charts:   bench/bench.py speed bench/results/{joined} --steps {' '.join(drawn)}
   3. commit bench/results/{joined}, its chunks and the charts in bench/ in a pull request, and have it merged
   4. only then the next pass:       {later if str(arguments.number + 1) in load("passes.toml")["pass"] else "(none planned yet)"}""")
 

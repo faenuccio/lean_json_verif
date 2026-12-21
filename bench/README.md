@@ -10,6 +10,7 @@ libraries most used elsewhere: simdjson, yyjson, RapidJSON and nlohmann/json (C 
 ```sh
 bench/bench.py fetch       # download the pinned libraries and data files
 bench/bench.py build       # build all drivers, and our library at each step of steps.toml
+bench/bench.py build --pass 3   # build everything that pass 3 of passes.toml measures
 bench/bench.py run         # a rough run of the main points on one core; several hours with all steps
 bench/bench.py pass 1      # a pass of the final measurement, in chunks that can be stopped and continued, see "A final run in passes"
 bench/bench.py memory --name my-memory      # the memory of every operation, about 5 minutes
@@ -297,7 +298,7 @@ drifted while the pass ran: `results/final-1/drift.md` gives for each library th
 When a pass is done (also when it was stopped and is run again) the finished chunks are joined into `results/final-N` with those of the earlier pass (`bench.py merge`; the report is there), and `results/final-N/speed.png`, `speed.gif`, `time.png` and `time.gif`
 are drawn from it, with the steps all of whose chunks are finished. After pass 1 the charts have only the latest version, both of its lines, a single frame in the animation. The files in `bench/` are not touched until you redraw them.
 
-**The evening of pass 1.** Everything is built (`bench.py fetch`, then `bench.py build libraries yojson node jackson c-routines c-routines-lean baseline new writer half-index strings index-16 direct flat-numbers name-hashes direct-typed-2 zmij-floats`; about 3.5 GB in
+**The evening of pass 1.** Everything is built (`bench.py fetch`, then `bench.py build --pass 1` and `bench.py build --pass 2`, which build everything that each pass measures; about 3.5 GB in
 `cache/`, 15 minutes with the toolchains) and the checkout is clean at the commit to be measured.
 
 1. Close the editor, the browser and everything else that needs the processor: with more than half a processor busy elsewhere a process counts as disturbed and is measured again, up to five times. A terminal that stays open is enough; `tmux` keeps the run if the connection is lost.
@@ -305,8 +306,8 @@ are drawn from it, with the steps all of whose chunks are finished. After pass 1
 3. `bench/bench.py pass 1 --final` runs the pass, about 2 to 2.5 hours. Each run is in a group of systemd that may use 6 GB (`--no-limit` for none). It prints the command of every chunk (`--dry-run` only prints them), and at the end what to do next.
 4. `sudo bench/scripts/final-off.sh` restores the settings.
 5. Look at `bench/results/final-1/report.md`, `drift.md` and the charts, then redraw the committed charts, which is the command that the run prints:
-   `bench/bench.py speed --steps c-routines c-routines-lean bench/results/final-1` (writes `bench/speed.png`, `speed.gif`, `time.png`, `time.gif`).
-6. Commit `bench/results/final-1`, its chunks `bench/results/final-1-*` and the charts in a pull request, and have it merged. Only then `final-on.sh` and `bench/bench.py pass 2 --final` (the same for pass 3, with its own results and charts in a pull request).
+   `bench/bench.py speed bench/results/final-1 --steps c-routines c-routines-lean` (the folder first, since `--steps` takes every name after it; writes `bench/speed.png`, `speed.gif`, `time.png`, `time.gif`).
+6. Commit `bench/results/final-1`, its chunks `bench/results/final-1-*` and the charts in a pull request, and have it merged. Only then `final-on.sh` and `bench/bench.py pass 2 --final` (the same for pass 3, with its own results and charts in a pull request). Build what a pass needs between passes, never during one: `bench.py build --pass 3`.
 
 If a run stops (Ctrl-C, a crash, a restart of the machine), run the same command again: chunks that are finished are not measured again, the one that was stopped is measured again from its start (at most 70 minutes for
 `latest`, 7 for a milestone, 5 for `closing`), and the rest follows. After a restart of the machine, run `final-on.sh` first: runs under other settings cannot be joined. `--only CHUNK...` measures only these chunks, and `--again` measures finished ones again.
