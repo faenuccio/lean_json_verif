@@ -809,8 +809,9 @@ which no theorem covers.
 
 * **Lean's kernel**, which checks the proofs, and the **specification** `json_spec`, which says what JSON is.
 * **The compiler and the runtime**: the translation to C, the C compiler, reference counting, and the updates in place.
-* **The routines in C of the library**, seven small functions; [see below](#the-routines-in-c). The library has no `implemented_by`,
-  no `extern` but these, and one `export`, the definition in Lean that the routine for floats calls.
+* **The routines in C of the library**, ten functions, three of them with vector instructions; [see below](#the-routines-in-c).
+  The library has no `implemented_by`, no `extern` but these, and one `export`, the definition in Lean that the routine for floats
+  calls.
 * **Replacements in Lean's core library.** Where the compiled program takes another version of a function (`csimp`), a theorem
   proves the two equal. Core replaces operations
   by C code: those of `Nat` and `Int`, for large numbers with the library GMP (GNU Multiple Precision Arithmetic Library); of
@@ -827,7 +828,7 @@ which no theorem covers.
 
 ### The routines in C
 
-`json_lib/c/routines.c`, 380 lines, of which about 320 are code. Each routine is `@[extern]` on a definition in Lean that is the
+`json_lib/c/routines.c`, about 1040 lines, of which about 840 are code. Each routine is `@[extern]` on a definition in Lean that is the
 function of the library it replaces, and a `@[csimp]` lemma, proved by `rfl` or by a case split, puts it in place of that function
 in the code compiled after it. So the theorems are about the definitions in Lean, which they do not see change, and what is trusted
 is that each routine gives what its definition gives, for every input:
@@ -841,9 +842,25 @@ is that each routine gives what its definition gives, for every input:
 | `json_lib_equal_from` | `equalFrom a i s j` | `JsonLib/Internal/Text.lean` | whether the bytes of a name `s` from `j` on stand in `a` from `i` on (a byte beyond the end of `a` is 0, positions wrap around): two loads of 4 or 8 bytes up to 16 bytes, `memcmp` beyond |
 | `json_lib_push_string` | `pushString ascii out s` | `JsonLib/Internal/Write.lean` | a string with its quotation marks and escapes: room made once, the runs that need no escape found 16 bytes at a time and copied, each escape from a table; used only for strings with something to escape (`pushString_c` proves that the rest are copied as before) |
 | `json_lib_float_at` | `floatAt a i e`, that is `(number a i e).toFloat` | `JsonLib/Internal/Digits.lean` | the float nearest to a number of the text: up to 19 digits into one word, then one operation of the processor where the word and the power of ten are exact as floats, otherwise the method of Eisel and Lemire with the tables `powersOfTenHigh` and `powersOfTenLow` of `JsonLib/OfFloat.lean`, which it is given; zero (also -0) is +0.0 at once; near half-way, for more than 19 digits or 26 bytes, exponents of more than six digits, powers beyond the tables (`q` above 324 or below -292), subnormal numbers and beyond the largest float it calls `floatAt` compiled from Lean (`floatAtLean`) |
+| `json_lib_of_bytes` | `ofBytes b` | `JsonLib/Internal/Text.lean` | the bytes as a string, or `""` if they are not UTF-8; ends the decoding of strings with escapes |
+| `json_lib_string_end` | `stringEnd a i esc` | `JsonLib/Internal/Index.lean` | the end of a string and whether it has an escape, UTF-8 checked; called after the first 16 bytes, which Lean looks at (`stringEndWithC`) |
+| `json_lib_index_text` | `indexText a` | `JsonLib/Internal/Index.lean` | the index of a document (`Doc.parse`), token after token as `go` makes it; calls `indexText` itself for a text that is not JSON or whose entries do not fit in a word |
 
-They use only `lean.h` (allocation of a string, its fields), and change a string in place only when it is not shared and has room,
-as `String.push` does. `lake test` compares each with Lean core or with its definition on 19 million inputs (`Routines.lean`): every range of arrays up to
+They use only `lean.h` (allocation of a string, an array, a constructor, their fields), `malloc`, `realloc` and `free`, and change a
+string in place only when it is not shared and has room, as `String.push` does. Strings made by `slice`, `extractString` and
+`ofBytes` are copied and their characters counted in one pass.
+
+*Vector instructions.* The ends of strings, the index and the UTF-8 check of `slice` and `ofBytes` look at many bytes at a time. On
+x86-64 they use SSE2, 16 bytes at a time, which every such processor has, and AVX2, 32 bytes at a time, where the processor has it:
+which, is decided at the first call with the instruction CPUID and kept in a variable that each routine tests; no compiler flag is
+needed, and a program built on one machine runs on another. On other processors (ARM, Apple silicon) and with other compilers the
+same routines are plain C, byte by byte or eight bytes at a time. The UTF-8 check of 32 bytes is that of Keiser and Lemire (see
+`CREDITS.md`), with tables written out from RFC 3629. The index in C goes from token to token as `go` does: whitespace, digits and the
+ends of strings are found many bytes at a time, and the entries are packed as `go` packs them (`JsonLib/Internal/Packed.lean`) into a
+buffer on the machine stack for small texts. Where the text is not JSON, or an entry does not fit in a word, it calls `indexText`, the
+definition in Lean, from the start; so the positions and stacks of a text that is not JSON are always Lean's.
+
+*Tests.* `lake test` compares each with Lean core or with its definition on 31 million inputs (`Routines.lean`): every range of arrays up to
 70 bytes and beyond their end, `i > j`, empty ones, invalid UTF-8 (bytes that never occur, continuation bytes alone, cut sequences,
 overlong forms, surrogates, above U+10FFFF) at every place, characters of every length at every place, the length and size of the
 result; every number of digits and power of ten, `2^64 - 1`, 0 to 24 digits after the point, after strings shared or not, at and
@@ -860,6 +877,16 @@ for digits and for strings are also called directly, so also on the inputs that 
 packages run with them. `Routines.lean` also ran once with the routines compiled with AddressSanitizer and
 UndefinedBehaviorSanitizer, and `equalFrom`, `pushString` and `floatAt` on objects allocated at exactly their size: no fault.
 
+`ofBytes`, the ends of strings and the index are compared with
+their definitions, or with copies of them that the routines do not replace, at every level the processor has (plain C, SSE2, AVX2),
+each through a test entry point in `c/routines.c` that runs it at a level chosen: 3.6 million comparisons of the index, on random
+JSON texts and the same with a byte changed, removed or added (some at every place, and cut at every place), every class of UTF-8
+error and every escape at every place of a block of 16 and 32 bytes, runs of whitespace and digits of every length, every text of up
+to five of JSON's own bytes, nesting up to 100,000 deep, and entries that just fit in a word and just do not; and 3.3 million of the
+ends of strings from every position. Two faults put in on purpose (a byte taken as whitespace, a
+surrogate let through in the tables) made 29,031 comparisons fail. The routine tests and the fuzzer were also run with
+AddressSanitizer and UndefinedBehaviorSanitizer on these three, without a report.
+
 `lake -R -K pure=true build` (in a requirement `options = { pure = "true" }`) builds the library without them, all in Lean: the
 commands marked `c_routine` are left out and `c/routines.c` is neither compiled nor linked (`JsonLib/Internal/CRoutine.lean`). The
 first line of `lake test` says which setting it tests (`routines in C: on` or `off`). CI builds and tests both.
@@ -871,7 +898,8 @@ read the options again: `lake -R build` for the routines, `lake -R -K pure=true 
 `#eval` and `#guard` run the code of the library in the interpreter, which calls a routine in C only if the library is loaded
 compiled. In a package that requires it, Lake builds and loads it so (`precompileLibrary`), and `lake lean File.lean` does as well;
 `lake env lean File.lean` does not, and with the routines there it stops with "Could not find native implementation of external
-declaration 'JsonLib.Internal.extractStringC'" (or `sliceC`, `pushIntegerC`, `pushPointC`, `equalFromC`, `pushStringC`, `floatAtC`). In the modules of the library itself,
+declaration 'JsonLib.Internal.extractStringC'" (or `sliceC`, `ofBytesC`, `pushIntegerC`, `pushPointC`, `equalFromC`, `pushStringC`,
+`floatAtC`, `stringEndC`, `indexTextC`). In the modules of the library itself,
 `#eval` of code that reaches a routine fails the same way after its `c_routine` lines. Use `lake lean`, or the pure setting.
 
 ### The stack
