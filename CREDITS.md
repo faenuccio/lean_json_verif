@@ -10,7 +10,14 @@ measure against are listed at the end.
   [arXiv:2101.11408](https://arxiv.org/abs/2101.11408). The coefficient is multiplied by the first binary digits of the power of ten,
   from a table, and the upper half of the product decides in most cases. We use powers of 64 bits in place of 128, and fall back
   on the exact way where they do not decide. `wordFloat` in `json_lib/JsonLib/Number.lean`; step P1 of
-  [`docs/proposals/performance.md`](docs/proposals/performance.md).
+  [`docs/proposals/performance.md`](docs/proposals/performance.md). The routine in C `json_lib_float_at` in `json_lib/c/routines.c`
+  uses the full method, with 128 binary digits of the power, from the tables in Lean `Internal.powersOfTenHigh` and
+  `Internal.powersOfTenLow` (`json_lib/JsonLib/OfFloat.lean`), which it is given; where these do not decide it calls the definition
+  in Lean.
+* **yyjson**, [github.com/ibireme/yyjson](https://github.com/ibireme/yyjson), MIT License, by Y. Yao: for the routines in C in
+  `json_lib/c/routines.c`, the way it compares names (length first, then the bytes at once), writes strings (runs of bytes that need
+  no escape copied as a whole, escapes from a table) and reads floats (the digits into one word, the exact fast path, then a product
+  with 128 bits of the power). [`docs/proposals/yyjson-study.md`](docs/proposals/yyjson-study.md). No code comes from there.
 * **zmij**, shortest digits of a float: [github.com/vitaut/zmij](https://github.com/vitaut/zmij), MIT License. That the multiple
   of ten is tried first, before the nearest unit: `Internal.shortestWord` in `json_lib/JsonLib/OfFloat.lean`, step F2. For the
   other floats, its method: the binary value multiplied by the first 128 bits of a power of ten, from a table of 617 entries, and

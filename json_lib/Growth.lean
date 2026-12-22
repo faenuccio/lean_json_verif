@@ -928,8 +928,8 @@ def main (args : List String) : IO UInt32 := do
     return 0
   if (← IO.getEnv "GROWTH_LIMITED").isSome then return ← measureAll args
   let t ← Routines.run
-  IO.println s!"routines in C: {if Routines.inC then "on" else "off (-K pure=true)"}; slice, extractString, pushInteger and pushPoint \
-    against Lean core (Routines.lean): {t.count} comparisons, {t.failures} failures"
+  IO.println s!"routines in C: {if Routines.inC then "on" else "off (-K pure=true)"}; the seven routines \
+    against their definitions (Routines.lean): {t.count} comparisons, {t.failures} failures"
   if t.failures ≠ 0 then return 1
   let code ← (← IO.Process.spawn {
     cmd := "sh", args := #["-c", "ulimit -d 5242880 && exec \"$0\" \"$@\"", (← IO.appPath).toString] ++ args
