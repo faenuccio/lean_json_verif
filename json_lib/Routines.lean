@@ -4,13 +4,14 @@ import JsonLib.Internal.CRoutine
 /-!
 # The routines in C against their definitions
 
-`slice`, `extractString`, `equalFrom`, `pushInteger`, `pushPoint` and `pushString` (`JsonLib.Internal.Text`, `JsonLib.Internal.Write`) have routines in C,
-`c/routines.c`, which the compiled program runs in their place (`JsonLib.Internal.CRoutine`). Here each is called, so the
-routine runs, and compared with a definition of the same value from Lean core, written again here: on the edge cases (bounds
-beyond the array, empty ranges, `i > j`, invalid UTF-8, surrogates, overlong forms, every length up to 70 with a character that
-is not ASCII at every place, strings shared or not and at their capacity, numbers at every power of ten and 2^64 - 1) and on
-random inputs. With `lake -R -K pure=true build` the same checks test the definitions in Lean. `lake test` runs them first
-(`Growth.lean`).
+`slice`, `extractString`, `equalFrom`, `pushInteger`, `pushPoint`, `pushString` and `floatAt` (`JsonLib.Internal.Text`,
+`JsonLib.Internal.Write`, `JsonLib.Internal.Digits`) have routines in C, `c/routines.c`, which the compiled program runs in their
+place (`JsonLib.Internal.CRoutine`). Here each is called, so the routine runs, and compared with a definition of the same value
+written again here from Lean core, or for `floatAt` with its definition compiled from Lean: on the edge cases (bounds beyond the
+array, positions that wrap around, empty ranges, `i > j`, invalid UTF-8, surrogates, overlong forms, every length up to 70 with a
+character that is not ASCII at every place, every character to escape, strings shared or not and at their capacity, numbers at
+every power of ten and 2^64 - 1, floats half-way between two floats, subnormal and beyond the largest) and on random inputs. With
+`lake -R -K pure=true build` the same checks test the definitions in Lean. `lake test` runs them first (`Growth.lean`).
 -/
 
 open JsonLib.Internal
@@ -159,6 +160,40 @@ def checkString (t : Tally) (out s : String) : IO Tally := do
         fun _ => s!"{ascii} {repr s}"
   return t
 
+/-- `floatAt` on the text `s` of a number, against its definition compiled from Lean: the same 64 bits. -/
+def checkFloat (t : Tally) (s : String) : IO Tally := do
+  let a := s.toUTF8
+  let ref := match number a 0 a.usize with | ⟨neg, c, x, _⟩ => JsonNumber.floatOf neg c x
+  t.check "floatAt" ((floatAt a 0 a.usize).toBits == ref.toBits) fun _ => s!"{s}: {floatAt a 0 a.usize} for {ref}"
+
+/-- `n` random digits, the first not 0 if `lead`. -/
+def randomDigits (r : Rng) (n : Nat) (lead : Bool) : String × Rng := Id.run do
+  let mut r := r
+  let mut s := ""
+  for k in [0:n] do
+    let (d, r') := if lead && k = 0 then let (d, r') := r.below 9; (d + 1, r') else r.below 10
+    r := r'
+    s := s.push (Char.ofNat (0x30 + d))
+  return (s, r)
+
+/-- A random number as JSON writes it: a sign or not, 1 to 25 digits before the point, 0 to 25 after it, and an exponent or not,
+mostly from -30 to 30, sometimes up to ±400 or with zeros in front. -/
+def randomNumber (r : Rng) : String × Rng := Id.run do
+  let mut r := r
+  let (sign, r1) := r.below 2; r := r1
+  let (n, r2) := r.below 25; r := r2
+  let (whole, r3) := if n = 0 then ("0", r) else randomDigits r n true; r := r3
+  let (f, r4) := r.below 26; r := r4
+  let (frac, r5) := randomDigits r f false; r := r5
+  let (kind, r6) := r.below 8; r := r6
+  let (x, r7) := r.below (if kind < 4 then 61 else if kind < 7 then 801 else 10); r := r7
+  let (form, r8) := r.below 6; r := r8
+  let ex := if kind < 4 then Int.ofNat x - 30 else if kind < 7 then Int.ofNat x - 400 else Int.ofNat x
+  let exText := if kind = 7 then String.ofList (List.replicate (form + 3) '0') ++ toString x
+    else if ex < 0 then "-" ++ toString ex.natAbs else (if form = 0 then "+" else "") ++ toString ex
+  let e := if kind = 0 && form < 3 then "" else (if form % 2 = 0 then "e" else "E") ++ exText
+  return ((if sign = 1 then "-" else "") ++ whole ++ (if f = 0 then "" else "." ++ frac) ++ e, r)
+
 /-- The digits of `u`, from Lean core. -/
 def digitsOf (u : UInt64) : String := toString u.toNat
 
@@ -256,6 +291,42 @@ def run : IO Tally := do
     grown := pushString ascii grown s
     grownRef := stringOf ascii grownRef s
   t ← t.check "pushString growing" (same grown grownRef) fun _ => "a string grown by all the texts"
+  -- floats: edge cases, every power of ten, integers and decimals half-way between two floats and their neighbours, and random
+  -- numbers of every length and exponent
+  let edges := ["0", "-0", "0.0", "-0.0", "0e5", "0E-5", "-0.000e+10", "0.0000000000000000000000000001", "1", "-1", "0.1", "0.2",
+    "0.3", "1e22", "1e23", "1e-22", "1e-23", "9007199254740991", "9007199254740992", "9007199254740993", "9007199254740994",
+    "9007199254740995", "18014398509481985", "18014398509481987", "72057594037927933", "7.2057594037927933e16",
+    "123456789012345678", "1234567890123456789", "12345678901234567890", "9999999999999999999", "10000000000000000000",
+    "18446744073709551615", "18446744073709551616", "0.12345678901234567890",
+    "1.00000000000000011102230246251565404236316680908203125",
+    "1.0000000000000002220446049250313080847263336181640625", "1.00000000000000011102230246251565404236316680908203124",
+    "4.9e-324", "5e-324", "2e-324", "3e-324", "2.4703282292062327e-324", "2.4703282292062328e-324", "1e-400", "-1e-400",
+    "2.2250738585072014e-308", "2.2250738585072011e-308", "2.2250738585072012e-308", "2.225073858507201e-308",
+    "1.7976931348623157e308", "1.7976931348623158e308", "1.7976931348623159e308", "1.797693134862315807e308",
+    "-1.7976931348623159e308",
+    "1e308", "1e309", "1e400", "-1e400", "1e-292", "1e-293", "9.999999999999999e-293", "1e324", "1e-324", "1e-325",
+    "1e0000001", "1e-0000000400", "1e+999999", "1e-999999", "123e0000000", "1e1000000", "0.000001e1000000",
+    "8.98846567431158e307", "4.940656458412465441765687928682213723651e-324", "3.141592653589793238462643383279"]
+  for s in edges do
+    t ← checkFloat t s
+  for k in [0:701] do
+    for m in ["1", "9", "5", "12345678901234567", "1234567890123456789", "12345678901234567891"] do
+      t ← checkFloat t s!"{m}e{Int.ofNat k - 350}"
+  for _ in [0:4000] do
+    -- `m · 2^j` with `m` odd and of 54 binary digits is half-way between two floats; also `m / 2^k`, as decimals
+    let (x, r1) := r.next; r := r1
+    let m := (x >>> 10 ||| (1 : UInt64) <<< 53 ||| 1).toNat
+    for j in [0:11] do
+      for d in [0, 1, 2] do
+        let n := m * 2 ^ j + d - 1
+        if n < 10 ^ 19 then t ← checkFloat t (toString n)
+    for k in [1:4] do
+      let digits := toString (m * 5 ^ k)
+      let cut := digits.length - k
+      t ← checkFloat t (String.ofList (digits.toList.take cut) ++ "." ++ String.ofList (digits.toList.drop cut))
+  for _ in [0:1000000] do
+    let (s, r1) := randomNumber r; r := r1
+    t ← checkFloat t s
   -- numbers: every power of ten and its neighbours, 2^63 and 2^64 - 1, every number of digits, `f` from 0 to 24, after strings
   -- of every length around a capacity, empty, and with characters that are not ASCII
   let mut numbers : Array UInt64 := #[0, 1, 9, 10, 11, 99, 100, 101, 2 ^ 32 - 1, 2 ^ 32, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 64 - 1, 2 ^ 64 - 2]

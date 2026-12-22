@@ -11,6 +11,8 @@ module
 
 public import JsonLib.Internal.Text
 public import JsonLib.Number
+public import JsonLib.OfFloat
+import JsonLib.Internal.CRoutine
 
 @[expose] public section
 
@@ -248,6 +250,16 @@ A typed reader needs the number only for a moment. So the compiled program makes
 def floatAt (a : @& ByteArray) (i e : USize) : Float :=
   match inline (number a i e) with
   | ⟨neg, c, x, _⟩ => Internal.JsonNumber.floatOf neg c x
+
+/-! In C (`c/routines.c`), as yyjson reads numbers: the digits into one word, then one operation of the processor where the word and
+the power of ten are exact as floats, otherwise the method of Eisel and Lemire with the table `powersOfTenHigh`, `powersOfTenLow`,
+which the routine is given. Where these do not decide, it calls `floatAtLean`, compiled from `floatAt` before the `csimp` lemma. -/
+
+c_routine @[export json_lib_float_at_lean] def floatAtLean (a : ByteArray) (i e : USize) : Float := floatAt a i e
+c_routine @[extern "json_lib_float_at"]
+def floatAtC (_high _low : @& Array UInt64) (a : @& ByteArray) (i e : USize) : Float := floatAt a i e
+c_routine def floatAtWithC (a : @& ByteArray) (i e : USize) : Float := floatAtC powersOfTenHigh powersOfTenLow a i e
+c_routine @[csimp] theorem floatAt_c : @floatAt = @floatAtWithC := rfl
 
 /-- Stands for "no word", see `wordOf`. -/
 abbrev noWord : UInt64 := 0x8000000000000000
