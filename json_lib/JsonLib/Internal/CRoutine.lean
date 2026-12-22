@@ -3,11 +3,11 @@
 
 `JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
 
-Nine functions have a routine in C (`c/routines.c`): `slice`, `extractString`, `equalFrom` and `ofBytes`
+Ten functions have a routine in C (`c/routines.c`): `slice`, `extractString`, `equalFrom` and `ofBytes`
 (`JsonLib.Internal.Text`), `pushInteger`, `pushPoint` and `pushString` (`JsonLib.Internal.Write`), `floatAt`
-(`JsonLib.Internal.Digits`), and `stringEnd` (`JsonLib.Internal.Index`). Next to each, the routine is `@[extern]` on a definition
-that is the function itself, and a `@[csimp]` lemma, proved by `rfl` or a case split, puts it in place of the function in the code
-compiled after it.
+(`JsonLib.Internal.Digits`), and `stringEnd` and `indexText` (`JsonLib.Internal.Index`). Next to each, the routine is `@[extern]` on
+a definition that is the function itself, and a `@[csimp]` lemma, proved by `rfl` or a case split, puts it in place of the function
+in the code compiled after it.
 A command after `c_routine` is elaborated only when the option `JsonLib.Internal.cRoutines` is on, which the lakefile of this package
 sets, as it compiles and links `c/routines.c`; with `lake -R -K pure=true build` it does neither, and the library is all in Lean.
 Elsewhere (a copy of the sources built by another lakefile, as `json_lib_verif/scripts/check_library.sh` does) the option is

@@ -747,7 +747,280 @@ LEAN_EXPORT lean_obj_res json_lib_string_end(b_lean_obj_arg a, size_t i, uint8_t
     return lean_usize_to_nat(r);
 }
 
+/* ---- The index ----
+
+   `indexText` (`JsonLib/Internal/Index.lean`) token after token, as `go` goes there, with the ends of strings, whitespace and digits
+   found 32 or 16 bytes at a time; the entries are kept in a buffer of words, on the stack for small texts, and copied to an array at
+   the end. Where the text is not JSON, or an entry would not fit in a word as `go` packs it, the definition in Lean is called instead,
+   from the start: it decides those cases. (An index in two stages as simdjson makes it was tried and set aside: see
+   `docs/proposals/performance.md`.) */
+
+LEAN_EXPORT lean_object * lp_JsonLib_JsonLib_Internal_indexText(b_lean_obj_arg a);
+void * realloc(void *, size_t);
+void free(void *);
+
+/* Words in a buffer that starts as `own` (on the machine stack) and moves to the heap when it is full. */
+typedef struct { uint64_t * p; size_t n, cap; uint64_t * own; } words;
+
+/* The `n` words of the buffer `p` of `cap` words, in one of `2 * cap` on the heap, or 0 if there is no memory (then `p` is kept). */
+static uint64_t * grow(uint64_t * p, size_t n, size_t cap, uint64_t const * own) {
+    if (p != own) return (uint64_t *)realloc(p, 2 * cap * sizeof(uint64_t));
+    uint64_t * q = (uint64_t *)malloc(2 * cap * sizeof(uint64_t));
+    if (q) __builtin_memcpy(q, p, n * sizeof(uint64_t));
+    return q;
+}
+
+/* `x` after the `n` words of the buffer `p` of `cap` words: the buffers are kept in local variables, which the compiler can keep in
+   registers; through a pointer it would read them again after each word written. */
+#define PUSH(p, n, cap, own, x) do { \
+        if (LEAN_UNLIKELY((n) == (cap))) { \
+            uint64_t * q_ = grow(p, n, cap, own); \
+            if (!q_) goto done; \
+            (p) = q_; \
+            (cap) *= 2; \
+        } \
+        (p)[(n)++] = (x); \
+    } while (0)
+
+ALWAYS int is_ws(uint8_t b) { return b == ' ' || b == '\n' || b == '\r' || b == '\t'; }
+ALWAYS int is_digit(uint8_t b) { return (uint8_t)(b - '0') <= 9; }
+
+#if JSON_LIB_X86
+static inline size_t skip_ws16(uint8_t const * d, size_t n, size_t k) {
+    for (; n - k >= 16; k += 16) {
+        u16v v;
+        __builtin_memcpy(&v, d + k, 16);
+        unsigned m = ~mask16((v == splat16(' ')) | (v == splat16('\n')) | (v == splat16('\r')) | (v == splat16('\t'))) & 0xFFFF;
+        if (m) return k + (size_t)__builtin_ctz(m);
+    }
+    return k;
+}
+
+__attribute__((target("avx2"))) static inline size_t skip_ws32(uint8_t const * d, size_t n, size_t k) {
+    for (; n - k >= 32; k += 32) {
+        u32v v;
+        __builtin_memcpy(&v, d + k, 32);
+        unsigned m = ~mask((u32v)((v == splat(' ')) | (v == splat('\n')) | (v == splat('\r')) | (v == splat('\t'))));
+        if (m) return k + (size_t)__builtin_ctz(m);
+    }
+    return k;
+}
+#endif
+
+/* The first byte from `k` that is not whitespace. The first two are tested alone: most runs are empty or one byte long. A loop
+   that finds the byte returns it at once (a byte found near the end, with fewer bytes left than its block, is found again by the
+   next loop): one block more on the way would lengthen the chain from token to token, which made indented numbers 1.3 times as
+   slow. */
+ALWAYS size_t skip_ws(uint8_t const * d, size_t n, size_t k, int lv) {
+    (void)lv;
+    if (k >= n || !is_ws(d[k])) return k;
+    k++;
+    if (k >= n || d[k] > ' ') return k;
+#if JSON_LIB_X86
+    if (lv >= 2) {
+        k = skip_ws32(d, n, k);
+        if (n - k >= 32) return k;
+    }
+    if (lv >= 1) {
+        k = skip_ws16(d, n, k);
+        if (n - k >= 16) return k;
+    }
+#endif
+    while (k < n && is_ws(d[k])) k++;
+    return k;
+}
+
+/* The first byte from `k` that is not a digit. The first two are tested alone: many numbers are that short. */
+ALWAYS size_t digits_end(uint8_t const * d, size_t n, size_t k, int lv) {
+    (void)lv;
+    if (k >= n || !is_digit(d[k])) return k;
+    k++;
+    if (k >= n || !is_digit(d[k])) return k;
+    k++;
+#if JSON_LIB_X86
+    if (lv >= 1)
+        for (; n - k >= 16; k += 16) {
+            u16v v;
+            __builtin_memcpy(&v, d + k, 16);
+            unsigned m = mask16((u16v)(v - splat16('0')) > splat16(9));
+            if (m) return k + (size_t)__builtin_ctz(m);
+        }
+#endif
+    while (k < n && is_digit(d[k])) k++;
+    return k;
+}
+
+/* After a number from `j`: its end, or 0 (`numberEnd`). */
+ALWAYS size_t number_end(uint8_t const * d, size_t n, size_t j, int lv) {
+    size_t k = j;
+    if (k < n && d[k] == '-') k++;
+    if (k >= n) return 0;
+    if (d[k] == '0') k++;
+    else if (d[k] >= '1' && d[k] <= '9') k = digits_end(d, n, k + 1, lv);
+    else return 0;
+    if (k < n && d[k] == '.') {
+        size_t s = k + 1;
+        k = digits_end(d, n, s, lv);
+        if (k == s) return 0;
+    }
+    if (k < n && (d[k] | 0x20) == 'e') {
+        k++;
+        if (k < n && (d[k] == '+' || d[k] == '-')) k++;
+        size_t s = k;
+        k = digits_end(d, n, s, lv);
+        if (k == s) return 0;
+    }
+    return k;
+}
+
+/* Bounds of the packing of entries by `go`: positions below 2^38, lengths of strings below 2^21, of scalars and containers (in
+   entries) below 2^22. */
+#define POSITIONS ((uint64_t)1 << 38)
+#define STRINGS ((size_t)1 << 21)
+#define SCALARS ((size_t)1 << 22)
+
+/* The entries of the text, as `go` makes them, in `out`; or 0 where the definition in Lean has to decide. */
+ALWAYS int entries(uint8_t const * d, size_t n, words * out, int lv) {
+    enum { VALUE, AFTER, NAME } mode = VALUE;
+    /* the entry of each open array or object, times 2, + 1 for objects */
+    uint64_t own[64];
+    uint64_t * sp = own;
+    size_t depth = 0, scap = 64;
+    uint64_t * ep = out->p;
+    size_t en = out->n, ecap = out->cap;
+    int ok = 0;
+    size_t k = 0;
+    for (;;) {
+        size_t j = skip_ws(d, n, k, lv);
+        if (j >= n) break;
+        uint8_t c = d[j];
+        if (mode == VALUE || mode == NAME) {
+            if (c == '"') {
+                size_t v;
+#if JSON_LIB_X86
+                if (lv >= 2) v = string_end_avx2(d, n, j + 1, 0);
+                else
+#endif
+                v = j + 1 < n ? string_end_scan(d, n, j + 1, 0, lv) : 0;
+                if (!v) goto done;
+                size_t e = v / 2;
+                if (e - j >= STRINGS) goto done;
+                PUSH(ep, en, ecap, out->own, (8 * j + 1) + ((uint64_t)(2 * (e - j) + (v & 1)) << 41));
+                if (mode == NAME) {
+                    size_t q = skip_ws(d, n, e, lv);
+                    if (q >= n || d[q] != ':') goto done;
+                    k = q + 1;
+                    mode = VALUE;
+                } else { k = e; mode = AFTER; }
+                continue;
+            }
+            if (mode == NAME) goto done;
+            if (c == '[' || c == '{') {
+                size_t o = en;
+                PUSH(ep, en, ecap, out->own, 8 * j + (c == '[' ? 2 : 3));
+                size_t q = skip_ws(d, n, j + 1, lv);
+                if (q >= n) goto done;
+                if (d[q] == (c == '[' ? ']' : '}')) {
+                    ep[o] += (uint64_t)1 << 41;
+                    k = q + 1;
+                    mode = AFTER;
+                    continue;
+                }
+                PUSH(sp, depth, scap, own, 2 * o + (c == '{'));
+                k = q;
+                mode = c == '[' ? VALUE : NAME;
+                continue;
+            }
+            size_t e, kind;
+            if (c == '-' || is_digit(c)) { e = number_end(d, n, j, lv); kind = 0; }
+            else if (c == 'n') { e = (n - j >= 4 && d[j + 1] == 'u' && d[j + 2] == 'l' && d[j + 3] == 'l') ? j + 4 : 0; kind = 4; }
+            else if (c == 't') { e = (n - j >= 4 && d[j + 1] == 'r' && d[j + 2] == 'u' && d[j + 3] == 'e') ? j + 4 : 0; kind = 5; }
+            else if (c == 'f') {
+                e = (n - j >= 5 && d[j + 1] == 'a' && d[j + 2] == 'l' && d[j + 3] == 's' && d[j + 4] == 'e') ? j + 5 : 0;
+                kind = 6;
+            } else goto done;
+            if (!e || e - j >= SCALARS) goto done;
+            PUSH(ep, en, ecap, out->own, (8 * j + kind) + ((uint64_t)(e - j) << 41));
+            k = e;
+            mode = AFTER;
+            continue;
+        }
+        /* after a value: a comma or the end of the innermost array or object */
+        if (depth == 0) goto done;
+        uint64_t top = sp[depth - 1];
+        int object = top & 1;
+        if (c == ',') { k = j + 1; mode = object ? NAME : VALUE; continue; }
+        if (c == (object ? '}' : ']')) {
+            size_t o = (size_t)(top / 2);
+            size_t rest = en - o;
+            if (rest >= SCALARS) goto done;
+            ep[o] += (uint64_t)rest << 41;
+            depth--;
+            k = j + 1;
+            mode = AFTER;
+            continue;
+        }
+        goto done;
+    }
+    ok = mode == AFTER && depth == 0;
+done:
+    if (sp != own) free(sp);
+    out->p = ep;
+    out->n = en;
+    out->cap = ecap;
+    return ok;
+}
+
+#if JSON_LIB_X86
+__attribute__((target("avx2"), noinline)) static int entries_level2(uint8_t const * d, size_t n, words * out) {
+    return entries(d, n, out, 2);
+}
+#endif
+__attribute__((noinline)) static int entries_level1(uint8_t const * d, size_t n, words * out) { return entries(d, n, out, 1); }
+__attribute__((noinline)) static int entries_level0(uint8_t const * d, size_t n, words * out) { return entries(d, n, out, 0); }
+
+/* `JsonLib.Internal.indexTextC a` = `indexText a` (`JsonLib/Internal/Index.lean`). */
+LEAN_EXPORT lean_obj_res json_lib_index_text(b_lean_obj_arg a) {
+    size_t n = lean_sarray_size(a);
+    uint8_t const * d = lean_sarray_cptr(a);
+    /* every position below 2^38, as `go` needs it to pack an entry: tested once here, as a test for each token cost 10 % */
+    if (n >= POSITIONS) return lp_JsonLib_JsonLib_Internal_indexText(a);
+    /* about one entry for each 8 bytes in common documents; the buffer grows if there are more */
+    uint64_t own[256];
+    words es = {own, 0, 256, own};
+    if (n / 8 + 64 > es.cap) {
+        es.cap = n / 8 + 64;
+        es.p = (uint64_t *)malloc(es.cap * sizeof(uint64_t));
+        if (!es.p) return lp_JsonLib_JsonLib_Internal_indexText(a);
+    }
+    int lv = level();
+    int ok;
+#if JSON_LIB_X86
+    if (lv >= 2) ok = entries_level2(d, n, &es);
+    else
+#endif
+    if (lv == 1) ok = entries_level1(d, n, &es);
+    else ok = entries_level0(d, n, &es);
+    lean_object * r = 0;
+    if (ok) {
+        lean_object * t = lean_alloc_array(es.n, es.n);
+        lean_object ** p = lean_array_cptr(t);
+        for (size_t k = 0; k < es.n; k++) p[k] = lean_box(es.p[k]);
+        r = lean_alloc_ctor(0, 1, 0);
+        lean_ctor_set(r, 0, t);
+    }
+    if (es.p != es.own) free(es.p);
+    return r ? r : lp_JsonLib_JsonLib_Internal_indexText(a);
+}
+
 /* ---- For the tests (`Routines.lean`): the routines at a level chosen ---- */
+
+LEAN_EXPORT lean_obj_res json_lib_index_text_at(uint8_t want, b_lean_obj_arg a) {
+    int old = with_level(want);
+    lean_object * r = json_lib_index_text(a);
+    vector_level = old;
+    return r;
+}
 
 LEAN_EXPORT lean_obj_res json_lib_string_end_at(uint8_t want, b_lean_obj_arg a, size_t i, uint8_t esc) {
     int old = with_level(want);

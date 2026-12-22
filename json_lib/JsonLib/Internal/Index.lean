@@ -555,6 +555,11 @@ def indexText (a : @& ByteArray) : Indexed :=
   | .complete t => .complete (tight a.size t)
   | o => o
 
+-- In C (`c/routines.c`): `go` token after token, with the ends of strings, whitespace and digits found 32 or 16 bytes at a time; for
+-- a text that is not JSON, or whose entries would not fit in a word, the routine calls `indexText` itself.
+c_routine @[extern "json_lib_index_text"] def indexTextC (a : @& ByteArray) : Indexed := indexText a
+c_routine @[csimp] theorem indexText_c : @indexText = @indexTextC := rfl
+
 /-- The index of `a`, or `none` if `a` is not JSON. -/
 def index (a : @& ByteArray) : Option (Array Nat) :=
   match indexText a with
