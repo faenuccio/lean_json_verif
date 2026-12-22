@@ -294,11 +294,12 @@ static double const exact_powers[23] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 
    exact as floats, one operation of the processor, which rounds correctly; otherwise the method of Eisel and Lemire (D. Lemire,
    "Number Parsing at a Gigabyte per Second", 2021) with the first 128 binary digits of the power, `powerOfTen128 (324 - q)`, from the
    tables in Lean `high = powersOfTenHigh` and `low = powersOfTenLow` (`JsonLib/OfFloat.lean`). Where these do not decide (near
-   half-way between two floats), and for more than 19 digits, zero, powers beyond the tables, subnormal numbers and those beyond the
-   largest float, `floatAt` itself. */
+   half-way between two floats), and for more than 19 digits or 26 bytes, exponents of more than six digits, powers beyond the tables
+   (`q` above 324 or below -292), subnormal numbers and those beyond the largest float, `floatAt` itself. */
 LEAN_EXPORT double json_lib_float_at(b_lean_obj_arg high, b_lean_obj_arg low, b_lean_obj_arg a, size_t i, size_t e) {
     size_t size = lean_sarray_size(a);
-    if (e > size || i >= e) goto slow;
+    /* More than 26 bytes: likely more than 19 digits, which only the definition in Lean reads; giving up at once saves reading 19. */
+    if (e > size || i >= e || e - i > 26) goto slow;
     uint8_t const * p = lean_sarray_cptr(a) + i;
     uint8_t const * end = lean_sarray_cptr(a) + e;
     int neg = *p == '-';
@@ -334,7 +335,9 @@ LEAN_EXPORT double json_lib_float_at(b_lean_obj_arg high, b_lean_obj_arg low, b_
         }
         q += minus ? -x : x;
     }
-    if (p != end || w == 0) goto slow;
+    if (p != end) goto slow;
+    /* Zero, also written -0, 0.0 or 0e5: `number` gives `JsonNumber.zero`, which is not negative, so +0.0. */
+    if (w == 0) return 0.0;
     if (w < (1ULL << 53) && q >= -22 && q <= 22) {
         double d = (double)w;
         d = q < 0 ? d / exact_powers[-q] : d * exact_powers[q];
