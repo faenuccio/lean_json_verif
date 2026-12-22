@@ -1,30 +1,221 @@
 /* The routines in C of JsonLib. Each one is `@[extern]` on a definition in Lean, which is its meaning and what the proofs see, and
    must give what that definition gives for every input: the comment above each names it. `Routines.lean` compares the two
    (`lake test`). `lake build -K pure=true` builds the library without this file. The style is that of the C of Lean core for
-   `ByteArray.copySlice` (`lean_byte_array_copy_slice`): borrowed arguments, `size_t` for `USize`, objects only through `lean.h`. */
+   `ByteArray.copySlice` (`lean_byte_array_copy_slice`): borrowed arguments, `size_t` for `USize`, objects only through `lean.h`.
+   Some routines use vector instructions of x86-64; see "Vector instructions" below. */
 #include <lean/lean.h>
+
+/* ---- Vector instructions ----
+
+   On x86-64 with clang, which the toolchain of Lean is, some routines look at 16 bytes at a time with SSE2, which every such
+   processor has, and at 32 with AVX2 where the processor has it: level 1 and level 2. Which is decided once, at the first call,
+   from the instruction CPUID, and kept in a variable, which each routine tests (no indirect functions, which only ELF and the GNU
+   C library have). Elsewhere (ARM, macOS on ARM, other compilers), and at level 0, the same routines go byte by byte, or eight
+   bytes at a time in a word, in plain C. The tests run them at every level the processor has (`Routines.lean`). The toolchain of
+   Lean has no headers for the instructions, so they are written with the vector types and builtins of clang. */
+
+#if defined(__x86_64__) && defined(__clang__)
+#define JSON_LIB_X86 1
+typedef signed char v16 __attribute__((vector_size(16)));
+typedef unsigned char u16v __attribute__((vector_size(16)));
+typedef signed char v32 __attribute__((vector_size(32)));
+typedef unsigned char u32v __attribute__((vector_size(32)));
+typedef long long q32 __attribute__((vector_size(32)));
+#else
+#define JSON_LIB_X86 0
+#endif
+
+/* 0: no vector instructions (plain C), 1: SSE2, 2: AVX2; -1 before the first call. Several threads may set it at
+   once, all to the same value. */
+static int vector_level = -1;
+static int detected_level = -1;
+
+/* AVX2 if the processor has it (CPUID leaf 7, EBX bit 5) and the system saves its registers (OSXSAVE, and XCR0 bits 1 and 2). */
+static int detect_level(void) {
+#if JSON_LIB_X86
+    unsigned a, b, c, d;
+    __asm__("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0), "c"(0));
+    if (a < 7) return 1;
+    __asm__("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(1), "c"(0));
+    if (!(c & (1u << 27)) || !(c & (1u << 28))) return 1; /* OSXSAVE, AVX */
+    unsigned lo, hi;
+    __asm__("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
+    if ((lo & 6) != 6) return 1;
+    __asm__("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(7), "c"(0));
+    return (b >> 5) & 1 ? 2 : 1;
+#else
+    return 0;
+#endif
+}
+
+static inline int level(void) {
+    int v = vector_level;
+    if (LEAN_UNLIKELY(v < 0)) {
+        detected_level = detect_level();
+        v = vector_level = detected_level;
+    }
+    return v;
+}
+
+/* For the tests (`Routines.lean`) only: the level found, and the routines at a level chosen, at most that (`with_level`, at the
+   end of the file). */
+LEAN_EXPORT uint8_t json_lib_vector_level(lean_obj_arg unit) {
+    (void)unit;
+    level();
+    return (uint8_t)detected_level;
+}
+
+static int with_level(uint8_t want) {
+    int old = level();
+    vector_level = want < detected_level ? want : detected_level;
+    return old;
+}
+
+#if JSON_LIB_X86
+#define AVX2 __attribute__((target("avx2"), always_inline)) static inline
+AVX2 u32v splat(unsigned char c) { return (u32v){0} + c; }
+AVX2 u32v shuffle(u32v table, u32v index) { return (u32v)__builtin_ia32_pshufb256((v32)table, (v32)index); }
+AVX2 unsigned mask(u32v v) { return (unsigned)__builtin_ia32_pmovmskb256((v32)v); }
+static inline u16v splat16(unsigned char c) { return (u16v){0} + c; }
+static inline unsigned mask16(u16v v) { return (unsigned)__builtin_ia32_pmovmskb128((v16)v) & 0xFFFF; }
+
+/* UTF-8 checked 32 bytes at a time, after J. Keiser and D. Lemire, "Validating UTF-8 in less than one instruction per byte"
+   (Software: Practice and Experience, 2021): three lookups in tables of 16 bytes, by the high half of the byte before, its low
+   half, and the high half of the byte itself, give a bit for each kind of error that the two bytes may show; the third and fourth
+   bytes of a character are recognised from the bytes two and three places before. The bits of the tables are written out here
+   from RFC 3629. See CREDITS.md. */
+enum {
+    TOO_SHORT = 1 << 0,  /* a first byte of two or more, then not a continuation */
+    TOO_LONG = 1 << 1,   /* ASCII, then a continuation */
+    OVERLONG_3 = 1 << 2, /* E0, then 80..9F */
+    TOO_LARGE = 1 << 3,  /* F4, then 90..BF; or F5..FF, then a continuation */
+    SURROGATE = 1 << 4,  /* ED, then A0..BF */
+    OVERLONG_2 = 1 << 5, /* C0 or C1, then a continuation */
+    BIT6 = 1 << 6,       /* F0, then 80..8F (overlong); F5..FF, then 80..8F (too large) */
+    TWO_CONTS = 1 << 7,  /* a continuation, then a continuation: right only as the third or fourth byte */
+    CARRY = TOO_SHORT | TOO_LONG | TWO_CONTS,
+    /* by the high half of the first byte */
+    L1 = TOO_LONG, L2 = TWO_CONTS, L3 = TOO_SHORT | OVERLONG_2, L4 = TOO_SHORT, L5 = TOO_SHORT | OVERLONG_3 | SURROGATE,
+    L6 = TOO_SHORT | TOO_LARGE | BIT6,
+    /* by its low half */
+    M0 = CARRY | OVERLONG_3 | OVERLONG_2 | BIT6, M1 = CARRY | OVERLONG_2, M2 = CARRY, M4 = CARRY | TOO_LARGE,
+    M5 = CARRY | TOO_LARGE | BIT6, MD = CARRY | TOO_LARGE | BIT6 | SURROGATE,
+    /* by the high half of the second byte */
+    S0 = TOO_SHORT, S8 = TOO_LONG | OVERLONG_2 | TWO_CONTS | OVERLONG_3 | BIT6,
+    S9 = TOO_LONG | OVERLONG_2 | TWO_CONTS | OVERLONG_3 | TOO_LARGE, SA = TOO_LONG | OVERLONG_2 | TWO_CONTS | SURROGATE | TOO_LARGE,
+};
+
+/* The bytes 1, 2 and 3 places before those of `v`, the first from `prev`. */
+AVX2 u32v back(u32v v, u32v prev, int n) {
+    v32 s = (v32)__builtin_ia32_permti256((q32)prev, (q32)v, 0x21);
+    return n == 1 ? (u32v)__builtin_ia32_palignr256((v32)v, s, 15)
+         : n == 2 ? (u32v)__builtin_ia32_palignr256((v32)v, s, 14)
+                  : (u32v)__builtin_ia32_palignr256((v32)v, s, 13);
+}
+
+/* Not 0 if the bytes `v`, after `prev`, are not right as UTF-8 (a character may go on into the next block). */
+AVX2 u32v utf8_errors(u32v v, u32v prev) {
+    u32v const first_high = {L1, L1, L1, L1, L1, L1, L1, L1, L2, L2, L2, L2, L3, L4, L5, L6,
+                             L1, L1, L1, L1, L1, L1, L1, L1, L2, L2, L2, L2, L3, L4, L5, L6};
+    u32v const first_low = {M0, M1, M2, M2, M4, M5, M5, M5, M5, M5, M5, M5, M5, MD, M5, M5,
+                            M0, M1, M2, M2, M4, M5, M5, M5, M5, M5, M5, M5, M5, MD, M5, M5};
+    u32v const second_high = {S0, S0, S0, S0, S0, S0, S0, S0, S8, S9, SA, SA, S0, S0, S0, S0,
+                              S0, S0, S0, S0, S0, S0, S0, S0, S8, S9, SA, SA, S0, S0, S0, S0};
+    u32v p1 = back(v, prev, 1);
+    u32v sc = shuffle(first_high, p1 >> 4) & shuffle(first_low, p1 & 0x0F) & shuffle(second_high, v >> 4);
+    u32v third = __builtin_elementwise_sub_sat(back(v, prev, 2), splat(0xE0 - 0x80));
+    u32v fourth = __builtin_elementwise_sub_sat(back(v, prev, 3), splat(0xF0 - 0x80));
+    return ((third | fourth) & 0x80) ^ sc;
+}
+#endif
 
 /* ---- Strings from bytes ---- */
 
-/* The `n` bytes at `d`, which are UTF-8, as a new string: one allocation and one copy. Its length counts the characters, that is the
-   bytes that are not 10xxxxxx; for ASCII, which the first loop recognises many bytes at a time, it is `n`. */
-static lean_obj_res make_string(uint8_t const * d, size_t n) {
-    uint8_t any = 0;
-    for (size_t k = 0; k < n; k++) any |= d[k];
-    size_t length = n;
-    if (any & 0x80) {
-        length = 0;
-        for (size_t k = 0; k < n; k++) length += (d[k] & 0xC0) != 0x80;
+/* Bytes from 0x80 to 0xBF, the continuations of characters, in a word of eight bytes: those whose bit 7 is 1 and bit 6 is 0. */
+static inline unsigned continuations(uint64_t x) {
+    return (unsigned)__builtin_popcountll(x & ~(x << 1) & 0x8080808080808080ULL);
+}
+
+#if JSON_LIB_X86
+/* `copy_count`, 32 bytes at a time. */
+__attribute__((target("avx2,popcnt"))) static size_t copy_count_avx2(uint8_t * o, uint8_t const * d, size_t n) {
+    size_t c = 0, k = 0;
+    for (; n - k >= 32; k += 32) {
+        v32 v;
+        __builtin_memcpy(&v, d + k, 32);
+        __builtin_memcpy(o + k, &v, 32);
+        c += (size_t)__builtin_popcount((unsigned)__builtin_ia32_pmovmskb256(v < (v32){0} - 64));
     }
-    lean_object * r = lean_alloc_string(n + 1, n + 1, length);
-    __builtin_memcpy(lean_to_string(r)->m_data, d, n);
-    lean_to_string(r)->m_data[n] = 0;
+    for (; n - k >= 8; k += 8) {
+        uint64_t x;
+        __builtin_memcpy(&x, d + k, 8);
+        __builtin_memcpy(o + k, &x, 8);
+        c += continuations(x);
+    }
+    for (; k < n; k++) { o[k] = d[k]; c += (d[k] & 0xC0) == 0x80; }
+    return c;
+}
+#endif
+
+/* The `n` bytes at `d` copied to `o`, and how many of them are continuations: eight at a time. */
+static size_t copy_count(uint8_t * o, uint8_t const * d, size_t n) {
+#if JSON_LIB_X86
+    if (n >= 32 && level() >= 2) return copy_count_avx2(o, d, n);
+#endif
+    size_t c = 0, k = 0;
+    for (; n - k >= 8; k += 8) {
+        uint64_t x;
+        __builtin_memcpy(&x, d + k, 8);
+        __builtin_memcpy(o + k, &x, 8);
+        c += continuations(x);
+    }
+    for (; k < n; k++) { o[k] = d[k]; c += (d[k] & 0xC0) == 0x80; }
+    return c;
+}
+
+/* The `n` bytes at `d`, which are UTF-8, as a new string: one allocation and one pass, which copies the bytes and counts the
+   characters, that is the bytes that are not 10xxxxxx. */
+static lean_obj_res make_string(uint8_t const * d, size_t n) {
+    lean_object * r = lean_alloc_string(n + 1, n + 1, 0);
+    uint8_t * o = (uint8_t *)lean_to_string(r)->m_data;
+    size_t c = copy_count(o, d, n);
+    o[n] = 0;
+    lean_to_string(r)->m_length = n - c;
     return r;
 }
 
 /* Whether the `n` bytes at `d` are UTF-8, as `ByteArray.validateUTF8` decides (RFC 3629: shortest forms only, no surrogates,
    nothing above U+10FFFF). Sixteen ASCII bytes at a time, otherwise one character at a time. */
+#if JSON_LIB_X86
+/* `is_utf8`, 32 bytes at a time. */
+__attribute__((target("avx2"))) static int is_utf8_avx2(uint8_t const * d, size_t n) {
+    u32v prev = {0}, errors = {0};
+    unsigned prev_high = 0;
+    size_t k = 0;
+    for (; n - k >= 32; k += 32) {
+        u32v v;
+        __builtin_memcpy(&v, d + k, 32);
+        unsigned high = mask(v);
+        if (high | prev_high) errors |= utf8_errors(v, prev);
+        prev = v;
+        prev_high = high;
+    }
+    /* the last bytes followed by zeros, which are ASCII: a character cut by the end is an error */
+    uint8_t tail[32] = {0};
+    __builtin_memcpy(tail, d + k, n - k);
+    u32v v;
+    __builtin_memcpy(&v, tail, 32);
+    unsigned high = mask(v);
+    if (high | prev_high) errors |= utf8_errors(v, prev);
+    if (high) errors |= utf8_errors((u32v){0}, v);
+    return mask((u32v)(errors != 0)) == 0;
+}
+#endif
+
 static int is_utf8(uint8_t const * d, size_t n) {
+#if JSON_LIB_X86
+    if (n >= 32 && level() >= 2) return is_utf8_avx2(d, n);
+#endif
     size_t k = 0;
     while (k < n) {
         if (n - k >= 16) {
@@ -51,7 +242,7 @@ static int is_utf8(uint8_t const * d, size_t n) {
 
 /* `JsonLib.Internal.sliceC a i j` = `slice a i j` (`JsonLib/Internal/Text.lean`): the bytes from `i` to `j` (to the end of `a` if `j`
    is beyond it, none if `i ≥ j`) as a string if they are UTF-8, otherwise "". */
-LEAN_EXPORT lean_obj_res json_lib_slice(b_lean_obj_arg a, size_t i, size_t j) {
+LEAN_EXPORT __attribute__((flatten)) lean_obj_res json_lib_slice(b_lean_obj_arg a, size_t i, size_t j) {
     size_t size = lean_sarray_size(a);
     if (j > size) j = size;
     size_t n = i < j ? j - i : 0;
@@ -65,12 +256,21 @@ static inline size_t position(b_lean_obj_arg n) { return lean_is_scalar(n) ? lea
 
 /* `JsonLib.Internal.extractStringC a i j h` = `extractString a i j h` = `String.fromUTF8 (a.extract i j) h`
    (`JsonLib/Internal/Text.lean`): the bytes from `i` to `j`, which are UTF-8 (`h`, which is not passed), as a string. */
-LEAN_EXPORT lean_obj_res json_lib_extract(b_lean_obj_arg a, b_lean_obj_arg i, b_lean_obj_arg j) {
+LEAN_EXPORT __attribute__((flatten)) lean_obj_res json_lib_extract(b_lean_obj_arg a, b_lean_obj_arg i, b_lean_obj_arg j) {
     size_t size = lean_sarray_size(a);
     size_t b = position(i), e = position(j);
     if (e > size) e = size;
     size_t n = b < e ? e - b : 0;
     return make_string(lean_sarray_cptr(a) + (n ? b : 0), n);
+}
+
+/* `JsonLib.Internal.ofBytesC b` = `ofBytes b` (`JsonLib/Internal/Text.lean`): the bytes as a string if they are UTF-8, otherwise "".
+   The decoding of strings with escapes ends with it. */
+LEAN_EXPORT __attribute__((flatten)) lean_obj_res json_lib_of_bytes(b_lean_obj_arg b) {
+    size_t n = lean_sarray_size(b);
+    uint8_t const * d = lean_sarray_cptr(b);
+    if (!is_utf8(d, n)) return lean_mk_string("");
+    return make_string(d, n);
 }
 
 /* ---- Digits ---- */
@@ -376,4 +576,189 @@ LEAN_EXPORT double json_lib_float_at(b_lean_obj_arg high, b_lean_obj_arg low, b_
 slow:
     lean_inc(a);
     return json_lib_float_at_lean(a, i, e);
+}
+
+/* ---- Ends of strings ---- */
+
+#define ALWAYS static inline __attribute__((always_inline))
+
+/* For each byte: 1 if it follows `\` in a two-character escape (`"`, `\`, `/`, `b`, `f`, `n`, `r`, `t`), 2 for `u`; 4 if it is a
+   hexadecimal digit. A table, as tests one after the other are branches that the processor guesses wrongly for random digits. */
+static uint8_t const byte_class[256] = {
+    ['"'] = 1, ['\\'] = 1, ['/'] = 1, ['b'] = 1 | 4, ['f'] = 1 | 4, ['n'] = 1, ['r'] = 1, ['t'] = 1, ['u'] = 2,
+    ['0'] = 4, ['1'] = 4, ['2'] = 4, ['3'] = 4, ['4'] = 4, ['5'] = 4, ['6'] = 4, ['7'] = 4, ['8'] = 4, ['9'] = 4,
+    ['a'] = 4, ['c'] = 4, ['d'] = 4, ['e'] = 4, ['A'] = 4, ['B'] = 4, ['C'] = 4, ['D'] = 4, ['E'] = 4, ['F'] = 4,
+};
+
+/* After `\` at `p`: the position after the escape, or 0 (`escapeEnd`, `JsonLib/Internal/Index.lean`). */
+ALWAYS size_t escape_end(uint8_t const * d, size_t n, size_t p) {
+    if (p + 1 >= n) return 0;
+    uint8_t c = byte_class[d[p + 1]];
+    if (c & 1) return p + 2;
+    if (!(c & 2) || p + 5 >= n) return 0;
+    if (byte_class[d[p + 2]] & byte_class[d[p + 3]] & byte_class[d[p + 4]] & byte_class[d[p + 5]] & 4) return p + 6;
+    return 0;
+}
+
+/* After the first byte `b` (from 0x80 on) of a character at `p`: the position after it, or 0 (`utf8End`). */
+ALWAYS size_t char_end(uint8_t const * d, size_t n, size_t p, uint8_t b) {
+    size_t m;
+    uint8_t lo = 0x80, hi = 0xBF;
+    if (b >= 0xC2 && b <= 0xDF) m = 1;
+    else if (b >= 0xE0 && b <= 0xEF) { m = 2; if (b == 0xE0) lo = 0xA0; if (b == 0xED) hi = 0x9F; }
+    else if (b >= 0xF0 && b <= 0xF4) { m = 3; if (b == 0xF0) lo = 0x90; if (b == 0xF4) hi = 0x8F; }
+    else return 0;
+    if (n - p <= m) return 0;
+    if (d[p + 1] < lo || d[p + 1] > hi) return 0;
+    for (size_t t = 2; t <= m; t++) if ((d[p + t] & 0xC0) != 0x80) return 0;
+    return p + m + 1;
+}
+
+/* The end of a string from `k < n`: `2 * (j + 1) + esc'` for the closing quotation mark at `j`, or 0. Byte by byte, with 16 plain
+   bytes at a time at level 1 and above. */
+ALWAYS size_t string_end_scan(uint8_t const * d, size_t n, size_t k, size_t esc, int lv) {
+    (void)lv;
+    for (;;) {
+#if JSON_LIB_X86
+        if (lv >= 1)
+            while (n - k >= 16) {
+                u16v v;
+                __builtin_memcpy(&v, d + k, 16);
+                unsigned m = mask16((v == splat16('"')) | (v == splat16('\\')) | (v <= splat16(0x1F)) | (v >= splat16(0x80)));
+                if (m) { k += (size_t)__builtin_ctz(m); goto found; }
+                k += 16;
+            }
+#endif
+        while (k < n) {
+            uint8_t b = d[k];
+            if (b < 0x20 || b >= 0x80 || b == '"' || b == '\\') goto found;
+            k++;
+        }
+        return 0;
+    found: {
+            uint8_t b = d[k];
+            if (b == '"') return 2 * (k + 1) + esc;
+            if (b == '\\') { k = escape_end(d, n, k); if (!k) return 0; esc = 1; continue; }
+            if (b < 0x20) return 0;
+            k = char_end(d, n, k, b);
+            if (!k) return 0;
+        }
+    }
+}
+
+#if JSON_LIB_X86
+/* The last bytes from `k`, fewer than 32, followed by zeros: a control byte, which ends a string as the end of the text does. */
+__attribute__((target("avx2"), noinline)) static u32v load_tail(uint8_t const * d, size_t n, size_t k) {
+    uint8_t tail[32] = {0};
+    __builtin_memcpy(tail, d + k, n - k);
+    u32v v;
+    __builtin_memcpy(&v, tail, 32);
+    return v;
+}
+
+AVX2 unsigned specials(u32v v) { return mask((u32v)((v == splat('"')) | (v == splat('\\')) | (v <= splat(0x1F)))); }
+
+/* `string_end_scan` 32 bytes at a time, UTF-8 included (`utf8_errors`). */
+__attribute__((target("avx2"), noinline)) static size_t string_end_avx2_rest(uint8_t const * d, size_t n, size_t k, size_t esc) {
+    u32v prev = {0}; /* the byte before `k` is ASCII: a quotation mark or the end of an escape */
+    unsigned prev_high = 0;
+    u32v errors = {0};
+    u32v const index = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+                        29, 30, 31};
+    for (;;) {
+        if (k >= n) return 0;
+        u32v v;
+        if (n - k >= 32) __builtin_memcpy(&v, d + k, 32);
+        else v = load_tail(d, n, k);
+        unsigned s = specials(v);
+        unsigned high = mask(v);
+        if (s == 0) {
+            if (high | prev_high) errors |= utf8_errors(v, prev);
+            prev = v;
+            prev_high = high;
+            k += 32;
+            continue;
+        }
+        unsigned z = (unsigned)__builtin_ctz(s);
+        if ((high & ((1u << z) - 1)) | prev_high) {
+            /* the bytes from the one found on as spaces, so that a character cut there is an error */
+            u32v after = (u32v)(index >= splat((unsigned char)z));
+            errors |= utf8_errors((v & ~after) | (splat(' ') & after), prev);
+        }
+        if (mask((u32v)(errors != 0))) return 0;
+        k += z;
+        if (k >= n) return 0;
+        uint8_t b = d[k];
+        for (;;) {
+            if (b == '"') return 2 * (k + 1) + esc;
+            if (b != '\\') return 0;
+            k = escape_end(d, n, k);
+            if (!k) return 0;
+            esc = 1;
+            /* escapes often follow each other, or the string ends after one: those are seen without a block */
+            if (k >= n) return 0;
+            b = d[k];
+            if (b != '\\' && b != '"') break;
+        }
+        prev = (u32v){0};
+        prev_high = 0;
+    }
+}
+
+/* Most strings end in their first 32 bytes, with only plain bytes before: that is seen here, the rest in the function above. */
+__attribute__((target("avx2"))) static inline size_t string_end_avx2(uint8_t const * d, size_t n, size_t k, size_t esc) {
+    if (n - k >= 32) {
+        u32v v;
+        __builtin_memcpy(&v, d + k, 32);
+        unsigned s = specials(v);
+        unsigned high = mask(v);
+        if (s) {
+            unsigned z = (unsigned)__builtin_ctz(s);
+            if (!(high & ((1u << z) - 1)) && d[k + z] == '"') return 2 * (k + z + 1) + esc;
+        }
+    }
+    return string_end_avx2_rest(d, n, k, esc);
+}
+
+__attribute__((target("avx2"), noinline)) static size_t string_end_level2(uint8_t const * d, size_t n, size_t k, size_t esc) {
+    return string_end_avx2(d, n, k, esc);
+}
+#endif
+
+static size_t string_end_level1(uint8_t const * d, size_t n, size_t k, size_t esc) { return string_end_scan(d, n, k, esc, 1); }
+static size_t string_end_level0(uint8_t const * d, size_t n, size_t k, size_t esc) { return string_end_scan(d, n, k, esc, 0); }
+
+/* `JsonLib.Internal.stringEndC a i esc` = `stringEnd a i esc` (`JsonLib/Internal/Index.lean`): inside a string from `i`, the second
+   number of its entry, `2 * (j + 1) + esc'` for the closing quotation mark at `j`, where `esc'` says whether there was an escape
+   (`esc` or one from `i` on), or 0 if the string is not right before it or the text ends. Lean calls it after the first 16 bytes
+   (`stringEndWithC`), so it is not made for short strings. */
+LEAN_EXPORT lean_obj_res json_lib_string_end(b_lean_obj_arg a, size_t i, uint8_t esc) {
+    size_t n = lean_sarray_size(a);
+    if (i >= n) return lean_box(0);
+    uint8_t const * d = lean_sarray_cptr(a);
+    int lv = level();
+    size_t r;
+#if JSON_LIB_X86
+    if (lv >= 2) r = string_end_level2(d, n, i, esc);
+    else
+#endif
+    if (lv == 1) r = string_end_level1(d, n, i, esc);
+    else r = string_end_level0(d, n, i, esc);
+    return lean_usize_to_nat(r);
+}
+
+/* ---- For the tests (`Routines.lean`): the routines at a level chosen ---- */
+
+LEAN_EXPORT lean_obj_res json_lib_string_end_at(uint8_t want, b_lean_obj_arg a, size_t i, uint8_t esc) {
+    int old = with_level(want);
+    lean_object * r = json_lib_string_end(a, i, esc);
+    vector_level = old;
+    return r;
+}
+
+LEAN_EXPORT lean_obj_res json_lib_of_bytes_at(uint8_t want, b_lean_obj_arg b) {
+    int old = with_level(want);
+    lean_object * r = json_lib_of_bytes(b);
+    vector_level = old;
+    return r;
 }

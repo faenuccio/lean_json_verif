@@ -94,6 +94,8 @@ c_routine @[csimp] theorem slice_c : @slice = @sliceC := rfl
 c_routine @[extern "json_lib_extract"] def extractStringC (a : @& ByteArray) (i j : @& Nat) (h : (a.extract i j).IsValidUTF8) :
   String := extractString a i j h
 c_routine @[csimp] theorem extractString_c : @extractString = @extractStringC := rfl
+c_routine @[extern "json_lib_of_bytes"] def ofBytesC (b : @& ByteArray) : String := ofBytes b
+c_routine @[csimp] theorem ofBytes_c : @ofBytes = @ofBytesC := rfl
 
 /-- The first `\` from `i`, or `e`. -/
 def escapeStart (a : @& ByteArray) (i e : USize) : USize :=

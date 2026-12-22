@@ -4,14 +4,17 @@ import JsonLib.Internal.CRoutine
 /-!
 # The routines in C against their definitions
 
-`slice`, `extractString`, `equalFrom`, `pushInteger`, `pushPoint`, `pushString` and `floatAt` (`JsonLib.Internal.Text`,
-`JsonLib.Internal.Write`, `JsonLib.Internal.Digits`) have routines in C, `c/routines.c`, which the compiled program runs in their
-place (`JsonLib.Internal.CRoutine`). Here each is called, so the routine runs, and compared with a definition of the same value
-written again here from Lean core, or for `floatAt` with its definition compiled from Lean: on the edge cases (bounds beyond the
-array, positions that wrap around, empty ranges, `i > j`, invalid UTF-8, surrogates, overlong forms, every length up to 70 with a
-character that is not ASCII at every place, every character to escape, strings shared or not and at their capacity, numbers at
-every power of ten and 2^64 - 1, floats half-way between two floats, subnormal and beyond the largest) and on random inputs. With
-`lake -R -K pure=true build` the same checks test the definitions in Lean. `lake test` runs them first (`Growth.lean`).
+`slice`, `extractString`, `equalFrom`, `ofBytes`, `pushInteger`, `pushPoint`, `pushString`, `floatAt` and `stringEnd`
+(`JsonLib.Internal.Text`, `JsonLib.Internal.Write`, `JsonLib.Internal.Digits`, `JsonLib.Internal.Index`) have routines in C,
+`c/routines.c`, which the compiled program runs in their place (`JsonLib.Internal.CRoutine`). Here each is called, so the routine
+runs, and compared with a definition of the same value written again here from Lean core or from the definitions that have no
+routine, or for `floatAt` with its definition compiled from Lean: on the edge cases (bounds beyond the array, positions that wrap
+around, empty ranges, `i > j`, invalid UTF-8, surrogates, overlong forms, every length up to 70 with a character that is not ASCII at
+every place, every character to escape, strings shared or not and at their capacity, numbers at every power of ten and 2^64 - 1,
+floats half-way between two floats, subnormal and beyond the largest) and on random inputs. The routines for the ends of strings
+and `ofBytes` use vector instructions where the processor has them; they are compared at every level that it has (plain C, SSE2,
+AVX2), with every class of UTF-8 error and escapes at every place of a block of 16 and 32 bytes. With `lake -R -K pure=true build`
+the same checks test the definitions in Lean. `lake test` runs them first (`Growth.lean`).
 -/
 
 open JsonLib.Internal
@@ -101,6 +104,7 @@ def checkBytes (t : Tally) (a : ByteArray) : IO Tally := do
       let ref := (String.fromUTF8? b).getD ""
       t ← t.check "slice" (same (slice a i.toUSize j.toUSize) ((String.fromUTF8? (a.extract i.toUSize.toNat j.toUSize.toNat)).getD ""))
         fun _ => s!"{a} {i} {j}"
+      t ← t.check "ofBytes" (same (ofBytes b) ref) fun _ => s!"{a} {i} {j}"
       if h : b.IsValidUTF8 then
         t ← t.check "extractString" (same (extractString a i j h) ref) fun _ => s!"{a} {i} {j}"
   return t
@@ -228,6 +232,116 @@ def checkNumber (t : Tally) (out : String) (u : UInt64) (f : Nat) : IO Tally := 
     t ← t.check "pushIntegerC unshared" (same (pushIntegerDirect (String.ofList out.toList) u) (out ++ digitsOf u)) fun _ => s!"{u}"
     t ← t.check "pushPointC unshared" (same (pushPointDirect (String.ofList out.toList) u f) (pointOf out u f)) fun _ => s!"{u} {f}"
   return t
+
+/-! ## The routines with vector instructions, at every level -/
+
+c_routine /-- The level of vector instructions that the routines in C found: 0 (none: plain C), 1 (SSE2), 2 (AVX2). -/
+@[extern "json_lib_vector_level"] opaque vectorLevelC : Unit → UInt8
+
+/-- The levels at which the routines are compared: all from 0 to the one found; `[0]` without the routines in C. -/
+def levels : List UInt8 := in_c% ((List.range ((vectorLevelC ()).toNat + 1)).map Nat.toUInt8) else [0]
+
+c_routine /-- `stringEnd` by the routine in C at the level `l` at most, from `i` itself (the library looks at the first 16 bytes in
+Lean). -/
+@[extern "json_lib_string_end_at"] def stringEndAtC (_ : UInt8) (a : @& ByteArray) (i : USize) (esc : Bool) : Nat :=
+  stringEnd a i esc
+
+c_routine /-- `ofBytes` by the routine in C at the level `l` at most. -/
+@[extern "json_lib_of_bytes_at"] def ofBytesAtC (_ : UInt8) (b : @& ByteArray) : String := ofBytes b
+
+/-- `stringEnd` at a level. -/
+def stringEndAt : UInt8 → ByteArray → USize → Bool → Nat := in_c% stringEndAtC else fun _ a i e => stringEnd a i e
+
+/-- `ofBytes` at a level. -/
+def ofBytesAt : UInt8 → ByteArray → String := in_c% ofBytesAtC else fun _ b => ofBytes b
+
+/-- `stringEnd`, written again here (in a `partial def`, so that the routine in C does not take its place): inside a string from
+`i`, `2 * (j + 1) + esc` for the closing quotation mark at `j`, or 0. -/
+partial def stringEndRef (a : ByteArray) (i : USize) (esc : Bool) : Nat :=
+  let j := plainEnd a i
+  if h : j < a.usize then
+    let b := a.uget j (lt_size h)
+    if b = 0x22 then 2 * (j + 1).toNat + esc.toNat
+    else if b = 0x5C then
+      let k := escapeEnd a (j + 1)
+      if i < k then stringEndRef a k true else 0
+    else if b < 0x20 then 0
+    else
+      let k := utf8End a (j + 1) b
+      if i < k then stringEndRef a k esc else 0
+  else 0
+
+/-- Escapes, right and wrong: every two-character escape, `\u` with digits of every kind, too few digits, a digit that is not
+hexadecimal, and a byte after `\` that begins no escape. -/
+def escapes : Array (List UInt8) :=
+  #[[0x5C, 0x22], [0x5C, 0x5C], [0x5C, 0x2F], [0x5C, 0x62], [0x5C, 0x66], [0x5C, 0x6E], [0x5C, 0x72], [0x5C, 0x74],
+    [0x5C, 0x75, 0x30, 0x41, 0x66, 0x46], [0x5C, 0x75, 0x39, 0x61, 0x46, 0x30], [0x5C, 0x75, 0x44, 0x38, 0x33, 0x44],
+    [0x5C, 0x75, 0x30, 0x41, 0x66], [0x5C, 0x75, 0x30, 0x47, 0x66, 0x46], [0x5C, 0x75, 0x67, 0x30, 0x30, 0x30], [0x5C, 0x75],
+    [0x5C, 0x78], [0x5C, 0x55, 0x30, 0x30, 0x30, 0x30], [0x5C, 0x00], [0x5C, 0x80], [0x5C]]
+
+/-- Pieces of strings: plain bytes, the bytes that end a run, escapes right and wrong, characters of every length and sequences
+that are not UTF-8. -/
+def pieces : Array (List UInt8) :=
+  #[[0x61], [0x61], [0x61], [0x61], [0x20], [0x7E], [0x22], [0x7F], [0x00], [0x1F], [0x0A], [0xC3, 0xA9], [0xDF, 0xBF],
+    [0xE2, 0x82, 0xAC], [0xE0, 0xA0, 0x80], [0xED, 0x9F, 0xBF], [0xEF, 0xBF, 0xBF], [0xF0, 0x9F, 0x98, 0x80],
+    [0xF4, 0x8F, 0xBF, 0xBF], [0xF0, 0x90, 0x80, 0x80]] ++ escapes ++ invalid.toArray
+
+/-- `stringEnd` from every position of `a` and one beyond, with and without an escape before: in the library (the first 16 bytes
+in Lean, then the routine) and by the routine at every level from the position itself. -/
+def checkStringEnd (t : Tally) (a : ByteArray) : IO Tally := do
+  let mut t := t
+  for i in [0:a.size + 2] do
+    for esc in [false, true] do
+      let ref := stringEndRef a i.toUSize esc
+      t ← t.check "stringEnd" (stringEnd a i.toUSize esc == ref) fun _ => s!"{a} {i} {esc}"
+      for l in levels do
+        t ← t.check "stringEnd at a level" (stringEndAt l a i.toUSize esc == ref) fun _ => s!"level {l}: {a} {i} {esc}"
+  return t
+
+/-- `ofBytes` at every level. -/
+def checkOfBytes (t : Tally) (b : ByteArray) : IO Tally := do
+  let mut t := t
+  let ref := (String.fromUTF8? b).getD ""
+  t ← t.check "ofBytes" (same (ofBytes b) ref) fun _ => s!"{b}"
+  for l in levels do
+    t ← t.check "ofBytes at a level" (same (ofBytesAt l b) ref) fun _ => s!"level {l}: {b}"
+  return t
+
+/-- The ends of strings on random strings of pieces, many with long plain runs so that characters, escapes and ends fall at every
+place of a block of 16 or 32 bytes. -/
+def runStringEnd (t : Tally) (r : Rng) (count : Nat) : IO (Tally × Rng) := do
+  let mut t := t
+  let mut r := r
+  for _ in [0:count] do
+    let (n, r1) := r.below 12; r := r1
+    let (run, r2) := r.below 4; r := r2
+    let mut bytes : Array UInt8 := #[]
+    for _ in [0:n] do
+      let (k, r3) := r.below pieces.size; r := r3
+      let (m, r4) := r.below (if run = 0 then 70 else 3); r := r4
+      bytes := bytes ++ Array.replicate m 0x61 ++ pieces[k]!.toArray
+    let (q, r5) := r.below 3; r := r5
+    if q = 0 then bytes := bytes.push 0x22
+    t ← checkStringEnd t ⟨bytes⟩
+  return (t, r)
+
+/-- `ofBytes` on arrays of 32 bytes and more, which the routines check 32 at a time: an invalid sequence or a character at every
+place, after plain bytes or characters of two and three bytes. -/
+def runOfBytes (t : Tally) : IO Tally := do
+  let mut t := t
+  for bad in invalid ++ [[0xC3, 0xA9], [0xE2, 0x82, 0xAC], [0xF0, 0x9F, 0x98, 0x80]] do
+    for p in [0:100] do
+      for fill in [[0x61], [0xC3, 0xA9], [0xE2, 0x82, 0xAC]] do
+        for after in [0, 1, 2, 3, 31, 32, 33, 40] do
+          let pre := (List.replicate (p / fill.length) fill).flatten ++ List.replicate (p % fill.length) 0x61
+          t ← checkOfBytes t (ByteArray.mk (pre ++ bad ++ List.replicate after 0x62).toArray)
+  return t
+
+/-- All checks of the routines with vector instructions: their tallies. -/
+def runVectors (r : Rng) : IO (Tally × Tally) := do
+  let (s, _) ← runStringEnd {} r 6000
+  let b ← runOfBytes {}
+  return (s, b)
 
 /-- All checks: the number of comparisons and of failures. -/
 def run : IO Tally := do
@@ -375,6 +489,10 @@ def run : IO Tally := do
   for u in numbers do
     s := pushPointDirect (pushIntegerDirect s u) u (u.toNat % 23)
   t ← t.check "growing, the routines themselves" (same s ref) fun _ => "a string grown by all the numbers"
-  return t
+  -- the routines with vector instructions
+  let (se, ob) ← runVectors r
+  IO.println s!"routines with vector instructions, at the levels {levels}: stringEnd {se.count} comparisons, ofBytes {ob.count}; \
+    {se.failures + ob.failures} failures"
+  return { count := t.count + se.count + ob.count, failures := t.failures + se.failures + ob.failures }
 
 end Routines
