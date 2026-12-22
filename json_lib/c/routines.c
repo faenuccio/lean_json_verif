@@ -812,15 +812,21 @@ __attribute__((target("avx2"))) static inline size_t skip_ws32(uint8_t const * d
 }
 #endif
 
-/* The first byte from `k` that is not whitespace. The first two are tested alone: most runs are empty or one byte long. A loop
-   that finds the byte returns it at once (a byte found near the end, with fewer bytes left than its block, is found again by the
-   next loop): one block more on the way would lengthen the chain from token to token, which made indented numbers 1.3 times as
-   slow. */
+/* The first byte from `k` that is not whitespace. The first four are tested alone, as `skipWs` is compiled in Lean: many runs are
+   empty, one byte long, or a line break and a few bytes of indentation, which a block would put on the chain from token to token
+   (with two bytes alone, documents indented by one to three bytes were up to 1.7 times as slow as with four). A loop that finds the
+   byte returns it at once (a byte found near the end, with fewer bytes left than its block, is found again by the next loop): one
+   block more on the way would lengthen the chain from token to token, which made indented numbers 1.3 times as slow. */
 ALWAYS size_t skip_ws(uint8_t const * d, size_t n, size_t k, int lv) {
     (void)lv;
     if (k >= n || !is_ws(d[k])) return k;
     k++;
-    if (k >= n || d[k] > ' ') return k;
+    if (k >= n || !is_ws(d[k])) return k;
+    k++;
+    if (k >= n || !is_ws(d[k])) return k;
+    k++;
+    if (k >= n || !is_ws(d[k])) return k;
+    k++;
 #if JSON_LIB_X86
     if (lv >= 2) {
         k = skip_ws32(d, n, k);
