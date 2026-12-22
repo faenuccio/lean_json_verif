@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-20. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4, F4b, S1, N2, F5 and D3, and T5 was measured and designed, with its stages 1, 2 and 3a done (#106, #107, #114) and stage 2b measured and left (#109); their
+Status: third version, 2026-12-20. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4, F4b, S1, N2, F5, D3 and D4, and T5 was measured and designed, with its stages 1, 2 and 3a done (#106, #107, #114) and stage 2b measured and left (#109); their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -2587,6 +2587,48 @@ earlier state; reading is the same in the final one). Measured again five times,
 
 The pure setting against 5b7a57a, tree read and write on strings_plain, texts_french, texts_short, records, twitter, citm_catalog,
 decimals_17, canada and integers: placement everywhere, 0.94 to 1.08, no input faster or slower in every layout.
+
+### D4. Three more routines in C, after yyjson
+
+**Decision.** After a study of what makes yyjson fast ([`yyjson-study.md`](yyjson-study.md)), three of its ideas became routines in
+C, in the form of D3 (`@[extern]` on the function itself, a `@[csimp]` lemma, behind the `pure` setting): names compared with two
+loads of 4 or 8 bytes up to 16 bytes and `memcmp` beyond (`json_lib_equal_from`, for `equalFrom`); strings with something to escape
+written with room made once, runs found 16 bytes at a time and escapes from a table (`json_lib_push_string`, for `pushString`; the
+lemma `pushString_c` proves that strings without escapes are copied as before); floats read with up to 19 digits in one word, the
+exact fast path, and otherwise the method of Eisel and Lemire with the tables in Lean `powersOfTenHigh` and `powersOfTenLow`, which
+the routine is given, so there is no second table (`json_lib_float_at`, for `floatAt`; where it does not decide it calls
+`floatAtLean`, `floatAt` compiled from Lean before the lemma). Tests in `Routines.lean` (19 million comparisons in all), also run once
+with AddressSanitizer and UndefinedBehaviorSanitizer; two faults put in on purpose in the routine for floats (no margin near half-way,
+truncation in place of rounding) made 19,798 and 118,657 comparisons fail.
+
+The trials (rough runs on one core, other builds beside; new ÷ old time against 8d7613c; details in the study):
+
+| trial | what | result | kept |
+|---|---|---|---|
+| A | names compared by `memcmp` in C at every length | about half the gain of A2 | no |
+| A2 | names: two loads of 4 or 8 bytes up to 16, `memcmp` beyond | tree read records 0.96, real files 0.96 (twitter 0.89); typed read records 0.87 to 0.88; names of 8 to 40 bytes 0.91 to 0.52 | yes |
+| A3 | A2, with names of up to 3 bytes left to Lean | 1.07 to 1.12 on those names | no |
+| B | every string written in C, room for `6n` bytes, 8 bytes at a time | 1.2 to 1.7 times as slow on long plain and non-ASCII strings | no |
+| B2 | B with room as needed and 16 bytes at a time | still slower on short and non-ASCII strings | no |
+| B3 | only strings with escapes written in C | write strings 0.78 (texts_lines 0.31), real files 0.79 (gsoc-2018 0.45); no losses beyond noise | yes |
+| C | integers (sign, digits, zeros) written by one routine | integers 0.91, small_containers 1.08 | no |
+| D | floats read in C | typed read canada 0.73, records 0.87; arrays of floats 0.21 to 0.83; more than 19 digits 1.01 (see below for the final state) | yes |
+
+`bench.py placement` 8d7613c against the final state c6a269a (7 layouts, padding also in front of `Digits`, `Text` and `Write`;
+new ÷ old time, range over layouts): typed read (document) canada 0.77 to 0.82, records 0.86 to 0.92; write texts_lines 0.30 to
+0.32, twitter 0.70 to 0.88, all faster in every layout. Tree read (3 rounds) small_containers 0.97 to 1.04 (geometric mean 1.007,
+faster in 3 of 7 layouts), integers 0.96 to 1.11 (0.994), nested_100 0.96 to 1.04 (1.002): placement. The loss of about 3 % on
+small_containers seen in single layouts of the trial does not survive moving the code; at most about 1 % may be real there (names
+of one byte, compared by a call in place of a loop of one step).
+
+A review then found two losses in every layout: zeros (arrays mostly of `0`, `0.0`, `-0.0`, `0e0`: 1.01 to 1.11, only zeros 1.09 to
+1.19), which went through the whole routine and then to Lean, and numbers of more than 19 digits (1.013 to 1.041), whose first 19
+digits the routine read before it gave up. Now zero in every form is +0.0 at once (as `JsonNumber.zero` gives; never -0.0), and a
+number of more than 26 bytes goes to Lean before its digits are read. Typed read of `Array Float`, 852b530 against 8d7613c (7
+layouts, 3 rounds): mostly zeros 0.76 to 0.82, only zeros 0.75 to 0.82, floats of 15 digits 0.70 to 0.77, all faster in every
+layout; 30 digits (32 bytes) 0.995 to 1.028, placement; 20 digits in 21 bytes (like `1234567890.1234567890`) still 1.015 to 1.051,
+slower in every layout, as such numbers are read up to the 20th digit before the routine gives up. Writers do not produce them
+(17 digits are enough for any float), so this loss is left.
 
 ## The ideas
 

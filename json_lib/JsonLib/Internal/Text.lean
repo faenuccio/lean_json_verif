@@ -471,6 +471,12 @@ def equalFrom (a : @& ByteArray) (i : USize) (s : @& String) (j : Nat) : Bool :=
   else true
 termination_by s.utf8ByteSize - j
 
+-- In C (`c/routines.c`): the length is known, so the bytes are compared at once, as yyjson compares names: two loads of 4 or 8
+-- bytes up to 16 bytes, `memcmp` beyond.
+c_routine @[extern "json_lib_equal_from"] def equalFromC (a : @& ByteArray) (i : USize) (s : @& String) (j : @& Nat) : Bool :=
+  equalFrom a i s j
+c_routine @[csimp] theorem equalFrom_c : @equalFrom = @equalFromC := rfl
+
 /-- The string at `i` with the second number `v` is `s`. Without escapes it is compared in place. -/
 @[inline] def stringIs (a : @& ByteArray) (replace : Bool) (i : USize) (v : Nat) (s : @& String) : Bool :=
   if v % 2 = 0 then v / 2 - 1 - i.toNat == s.utf8ByteSize && equalFrom a i s 0

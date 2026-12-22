@@ -4,13 +4,14 @@ import JsonLib.Internal.CRoutine
 /-!
 # The routines in C against their definitions
 
-`slice`, `extractString`, `pushInteger` and `pushPoint` (`JsonLib.Internal.Text`, `JsonLib.Internal.Write`) have routines in C,
-`c/routines.c`, which the compiled program runs in their place (`JsonLib.Internal.CRoutine`). Here each is called, so the
-routine runs, and compared with a definition of the same value from Lean core, written again here: on the edge cases (bounds
-beyond the array, empty ranges, `i > j`, invalid UTF-8, surrogates, overlong forms, every length up to 70 with a character that
-is not ASCII at every place, strings shared or not and at their capacity, numbers at every power of ten and 2^64 - 1) and on
-random inputs. With `lake -R -K pure=true build` the same checks test the definitions in Lean. `lake test` runs them first
-(`Growth.lean`).
+`slice`, `extractString`, `equalFrom`, `pushInteger`, `pushPoint`, `pushString` and `floatAt` (`JsonLib.Internal.Text`,
+`JsonLib.Internal.Write`, `JsonLib.Internal.Digits`) have routines in C, `c/routines.c`, which the compiled program runs in their
+place (`JsonLib.Internal.CRoutine`). Here each is called, so the routine runs, and compared with a definition of the same value
+written again here from Lean core, or for `floatAt` with its definition compiled from Lean: on the edge cases (bounds beyond the
+array, positions that wrap around, empty ranges, `i > j`, invalid UTF-8, surrogates, overlong forms, every length up to 70 with a
+character that is not ASCII at every place, every character to escape, strings shared or not and at their capacity, numbers at
+every power of ten and 2^64 - 1, floats half-way between two floats, subnormal and beyond the largest) and on random inputs. With
+`lake -R -K pure=true build` the same checks test the definitions in Lean. `lake test` runs them first (`Growth.lean`).
 -/
 
 open JsonLib.Internal
@@ -30,6 +31,9 @@ def pushIntegerDirect : String → UInt64 → String := in_c% pushIntegerC else 
 
 /-- The routine in C for decimals itself, where it is in: the library calls it only from eight digits after the point on. -/
 def pushPointDirect : String → UInt64 → Nat → String := in_c% pushPointC else pushPoint
+
+/-- The routine in C for strings itself, where it is in: the library calls it only for strings with a character to escape. -/
+def pushStringDirect : Bool → String → String → String := in_c% pushStringC else pushString
 
 /-- A small generator of pseudo-random numbers (xorshift). -/
 structure Rng where
@@ -101,6 +105,106 @@ def checkBytes (t : Tally) (a : ByteArray) : IO Tally := do
         t ← t.check "extractString" (same (extractString a i j h) ref) fun _ => s!"{a} {i} {j}"
   return t
 
+/-- `equalFrom a i s j`, written again: the bytes of `s` from `j` on against those of `a` from `i` on, where a byte beyond the end
+of `a` is 0 and a position wraps around at `USize.size`. -/
+def equalRef (a : ByteArray) (i : Nat) (s : String) (j : Nat) : Bool :=
+  let b := s.toUTF8
+  (List.range (b.size - j)).all fun k =>
+    let p := (i + k) % USize.size
+    (if p < a.size then a.get! p else 0) == b.get! (j + k)
+
+/-- `equalFrom` on `a` with `s` from every place up to two bytes beyond `a`, from places just below `USize.size`, so that the
+positions wrap around into `a`, and with every `j` up to the end of `s` and beyond, and `j` that are not scalars. -/
+def checkEqual (t : Tally) (a : ByteArray) (s : String) : IO Tally := do
+  let mut t := t
+  let starts := List.range (a.size + 3) ++ (List.range 18).map (USize.size - · - 1)
+  let js := List.range (s.utf8ByteSize + 2) ++ [2 ^ 63, 2 ^ 64, 2 ^ 70]
+  for i in starts do
+    for j in js do
+      t ← t.check "equalFrom" (equalFrom a i.toUSize s j == equalRef a i s j) fun _ => s!"{a} {i} {repr s} {j}"
+  return t
+
+/-- A hexadecimal digit, lowercase. -/
+def hexOf (n : Nat) : Char := "0123456789abcdef".toList[n % 16]!
+
+/-- `\u` and four hexadecimal digits. -/
+def unitOf (n : Nat) : String := String.ofList ['\\', 'u', hexOf (n / 4096), hexOf (n / 256), hexOf (n / 16), hexOf n]
+
+/-- A character as JSON writes it, written again: the two-character escapes, `\u00xx` below U+0020, and with `ascii` every
+character from U+0080 on as `\uxxxx`, from U+10000 on as two halves of a surrogate pair. -/
+def escapedOf (ascii : Bool) (c : Char) : String :=
+  let n := c.toNat
+  match c with
+  | '"' => "\\\"" | '\\' => "\\\\" | '\n' => "\\n" | '\t' => "\\t" | '\r' => "\\r"
+  | '\x08' => "\\b" | '\x0c' => "\\f"
+  | _ =>
+    if n < 0x20 then unitOf n
+    else if ascii && 0x80 ≤ n then
+      if n < 0x10000 then unitOf n else unitOf (0xD800 + (n - 0x10000) / 0x400) ++ unitOf (0xDC00 + (n - 0x10000) % 0x400)
+    else c.toString
+
+/-- `pushString ascii out s`, written again. -/
+def stringOf (ascii : Bool) (out s : String) : String :=
+  out ++ "\"" ++ String.join (s.toList.map (escapedOf ascii)) ++ "\""
+
+/-- `pushString` after `out` with and without `ascii`, shared and not shared, and the routine in C itself. -/
+def checkString (t : Tally) (out s : String) : IO Tally := do
+  let mut t := t
+  for ascii in [false, true] do
+    let ref := stringOf ascii out s
+    t ← t.check "pushString" (same (pushString ascii out s) ref) fun _ => s!"{ascii} {repr out} {repr s}"
+    t ← t.check "pushString unshared" (same (pushString ascii (String.ofList out.toList) s) ref) fun _ => s!"{ascii} {repr s}"
+    if inC then
+      t ← t.check "pushStringC" (same (pushStringDirect ascii out s) ref) fun _ => s!"{ascii} {repr out} {repr s}"
+      t ← t.check "pushStringC unshared" (same (pushStringDirect ascii (String.ofList out.toList) s) ref)
+        fun _ => s!"{ascii} {repr s}"
+  return t
+
+/-- `floatAt a i e` against its definition compiled from Lean: the same 64 bits. -/
+def checkFloatAt (t : Tally) (a : ByteArray) (i e : Nat) : IO Tally :=
+  let ref := match number a i.toUSize e.toUSize with | ⟨neg, c, x, _⟩ => JsonNumber.floatOf neg c x
+  let got := floatAt a i.toUSize e.toUSize
+  t.check "floatAt" (got.toBits == ref.toBits) fun _ => s!"{a} {i} {e}: {got} for {ref}"
+
+/-- `floatAt` on the text `s` of a number, alone and between bytes before and after it (a prefix of 1 to 3 bytes, digits or
+others, and a suffix of digits, `e`, a point or a comma), so that `i > 0` and the bytes after `e` are not read. -/
+def checkFloat (t : Tally) (s : String) : IO Tally := do
+  let a := s.toUTF8
+  let mut t ← checkFloatAt t a 0 a.size
+  let pre := ByteArray.mk #[0x37, 0x2D, 0x5B]
+  for k in [1, 3] do
+    let b := pre.extract 0 k ++ a ++ ByteArray.mk #[0x35, 0x65, 0x2E, 0x2C]
+    t ← checkFloatAt t b k (k + a.size)
+  return t
+
+/-- `n` random digits, the first not 0 if `lead`. -/
+def randomDigits (r : Rng) (n : Nat) (lead : Bool) : String × Rng := Id.run do
+  let mut r := r
+  let mut s := ""
+  for k in [0:n] do
+    let (d, r') := if lead && k = 0 then let (d, r') := r.below 9; (d + 1, r') else r.below 10
+    r := r'
+    s := s.push (Char.ofNat (0x30 + d))
+  return (s, r)
+
+/-- A random number as JSON writes it: a sign or not, 1 to 25 digits before the point, 0 to 25 after it, and an exponent or not,
+mostly from -30 to 30, sometimes up to ±400 or with zeros in front. -/
+def randomNumber (r : Rng) : String × Rng := Id.run do
+  let mut r := r
+  let (sign, r1) := r.below 2; r := r1
+  let (n, r2) := r.below 25; r := r2
+  let (whole, r3) := if n = 0 then ("0", r) else randomDigits r n true; r := r3
+  let (f, r4) := r.below 26; r := r4
+  let (frac, r5) := randomDigits r f false; r := r5
+  let (kind, r6) := r.below 8; r := r6
+  let (x, r7) := r.below (if kind < 4 then 61 else if kind < 7 then 801 else 10); r := r7
+  let (form, r8) := r.below 6; r := r8
+  let ex := if kind < 4 then Int.ofNat x - 30 else if kind < 7 then Int.ofNat x - 400 else Int.ofNat x
+  let exText := if kind = 7 then String.ofList (List.replicate (form + 3) '0') ++ toString x
+    else if ex < 0 then "-" ++ toString ex.natAbs else (if form = 0 then "+" else "") ++ toString ex
+  let e := if kind = 0 && form < 3 then "" else (if form % 2 = 0 then "e" else "E") ++ exText
+  return ((if sign = 1 then "-" else "") ++ whole ++ (if f = 0 then "" else "." ++ frac) ++ e, r)
+
 /-- The digits of `u`, from Lean core. -/
 def digitsOf (u : UInt64) : String := toString u.toNat
 
@@ -148,6 +252,105 @@ def run : IO Tally := do
     let (p, r4) := r.below (s.utf8ByteSize + 1); r := r4
     let (x, r5) := r.next; r := r5
     t ← checkBytes t (if k = 0 then s.toUTF8.set! p x.toUInt8 else s.toUTF8)
+  -- names: strings of every length up to 40 inside arrays at every place, the same with one byte changed, after and before the
+  -- end of the array, and random arrays
+  for n in [0:41] do
+    let (str, r1) := randomText r (n / 2); r := r1
+    let name := String.ofList ((List.replicate (n - n / 2) 'n')) ++ str
+    for p in [0, 1, 3, 9] do
+      let a := (ByteArray.mk (Array.replicate p 0x61)) ++ name.toUTF8 ++ (ByteArray.mk (Array.replicate (n % 5) 0x62))
+      t ← checkEqual t a name
+      if 0 < name.utf8ByteSize then
+        let (k, r2) := r.below name.utf8ByteSize; r := r2
+        t ← checkEqual t (a.set! (p + k) (a.get! (p + k) ^^^ 1)) name
+      -- the name cut at the end of the array, so that its last bytes are compared with the 0 beyond it
+      t ← checkEqual t (a.extract 0 (p + name.utf8ByteSize / 2)) name
+  for _ in [0:200] do
+    let (n, r1) := r.below 24; r := r1
+    let (str, r2) := randomText r n; r := r2
+    let (m, r3) := r.below 30; r := r3
+    let mut a := ByteArray.empty
+    for _ in [0:m] do
+      let (x, r4) := r.below 4; r := r4
+      a := a.push (if x = 0 then 0 else (str.toUTF8.get! (x % max 1 str.utf8ByteSize)))
+    t ← checkEqual t a str
+  -- a name of zero bytes, compared beyond the array
+  t ← checkEqual t (ByteArray.mk #[0, 0, 0]) (String.ofList ['\x00', '\x00'])
+  -- strings written: every character below U+0080 alone and amid text, every length up to 70 with each character of `chars`
+  -- at every place, runs of escapes, random texts, after `out`s of every kind; and a string grown by them all
+  let outs := ["", "x", "é€", String.ofList (List.replicate 7 'a'), String.ofList (List.replicate 23 'a'),
+    String.ofList (List.replicate 30 'b'), String.ofList (List.replicate 100 'c')]
+  let mut texts : Array String := #[]
+  for n in [0:128] do
+    let c := Char.ofNat n
+    texts := texts ++ #[c.toString, s!"ab{c}cd", String.ofList (List.replicate 20 c)]
+  for n in [0:71] do
+    for c in chars do
+      for p in [0:n+1:3] do
+        texts := texts.push (String.ofList ((List.replicate p 'a') ++ [c] ++ List.replicate (n - p) 'b'))
+  for _ in [0:3000] do
+    let (n, r1) := r.below 80; r := r1
+    let (str, r2) := randomText r n; r := r2
+    texts := texts.push str
+  for s in texts do
+    for out in outs do
+      t ← checkString t out s
+  let mut grown := ""
+  let mut grownRef := ""
+  for s in texts do
+    let ascii := s.length % 2 == 0
+    grown := pushString ascii grown s
+    grownRef := stringOf ascii grownRef s
+  t ← t.check "pushString growing" (same grown grownRef) fun _ => "a string grown by all the texts"
+  -- floats: edge cases, every power of ten, integers and decimals half-way between two floats and their neighbours, and random
+  -- numbers of every length and exponent
+  let edges := ["0", "-0", "0.0", "-0.0", "0e5", "0E-5", "-0.000e+10", "0.0000000000000000000000000001", "1", "-1", "0.1", "0.2",
+    "0.3", "1e22", "1e23", "1e-22", "1e-23", "9007199254740991", "9007199254740992", "9007199254740993", "9007199254740994",
+    "9007199254740995", "18014398509481985", "18014398509481987", "72057594037927933", "7.2057594037927933e16",
+    "123456789012345678", "1234567890123456789", "12345678901234567890", "9999999999999999999", "10000000000000000000",
+    "18446744073709551615", "18446744073709551616", "0.12345678901234567890",
+    "1.00000000000000011102230246251565404236316680908203125",
+    "1.0000000000000002220446049250313080847263336181640625", "1.00000000000000011102230246251565404236316680908203124",
+    "4.9e-324", "5e-324", "2e-324", "3e-324", "2.4703282292062327e-324", "2.4703282292062328e-324", "1e-400", "-1e-400",
+    "2.2250738585072014e-308", "2.2250738585072011e-308", "2.2250738585072012e-308", "2.225073858507201e-308",
+    "1.7976931348623157e308", "1.7976931348623158e308", "1.7976931348623159e308", "1.797693134862315807e308",
+    "-1.7976931348623159e308",
+    "1e308", "1e309", "1e400", "-1e400", "1e-292", "1e-293", "9.999999999999999e-293", "1e324", "1e-324", "1e-325",
+    "1e0000001", "1e-0000000400", "1e+999999", "1e-999999", "123e0000000", "1e1000000", "0.000001e1000000",
+    "8.98846567431158e307", "4.940656458412465441765687928682213723651e-324", "3.141592653589793238462643383279"]
+  for s in edges do
+    t ← checkFloat t s
+  -- zeros in every form, and texts that are not numbers (the indexer accepts none of them, the definition is still the meaning)
+  for s in ["0", "-0", "0.0", "-0.0", "0e5", "-0e5", "0E+5", "0.000e-400", "-0.000e+400", "0e0000001", "00", "-00.0", "000e1",
+      "-", "", ".", "e", "0.", "0e", "-e5", ".5", "1.", "1e", "1e+", "--1", "1.2.3", "1e5e5", "0x1", " 1", "1 ", "+1"] do
+    t ← checkFloat t s
+  for _ in [0:200000] do
+    let (n, r1) := r.below 30; r := r1
+    let mut s := ""
+    for _ in [0:n] do
+      let (k, r2) := r.below 13; r := r2
+      s := s.push "0123456789.e-".toList[k]!
+      let (z, r3) := r.below 3; r := r3
+      if z = 0 then s := s.push '0'
+    t ← checkFloat t s
+  for k in [0:701] do
+    for m in ["1", "9", "5", "12345678901234567", "1234567890123456789", "12345678901234567891"] do
+      t ← checkFloat t s!"{m}e{Int.ofNat k - 350}"
+  for _ in [0:4000] do
+    -- `m · 2^j` with `m` odd and of 54 binary digits is half-way between two floats; also `m / 2^k`, as decimals
+    let (x, r1) := r.next; r := r1
+    let m := (x >>> 10 ||| (1 : UInt64) <<< 53 ||| 1).toNat
+    for j in [0:11] do
+      for d in [0, 1, 2] do
+        let n := m * 2 ^ j + d - 1
+        if n < 10 ^ 19 then t ← checkFloat t (toString n)
+    for k in [1:4] do
+      let digits := toString (m * 5 ^ k)
+      let cut := digits.length - k
+      t ← checkFloat t (String.ofList (digits.toList.take cut) ++ "." ++ String.ofList (digits.toList.drop cut))
+  for _ in [0:1000000] do
+    let (s, r1) := randomNumber r; r := r1
+    t ← checkFloat t s
   -- numbers: every power of ten and its neighbours, 2^63 and 2^64 - 1, every number of digits, `f` from 0 to 24, after strings
   -- of every length around a capacity, empty, and with characters that are not ASCII
   let mut numbers : Array UInt64 := #[0, 1, 9, 10, 11, 99, 100, 101, 2 ^ 32 - 1, 2 ^ 32, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 64 - 1, 2 ^ 64 - 2]
@@ -157,8 +360,6 @@ def run : IO Tally := do
     let (x, r1) := r.next; r := r1
     let (k, r2) := r.below 64; r := r2
     numbers := numbers.push (x >>> k.toUInt64)
-  let outs := ["", "x", "é€", String.ofList (List.replicate 7 'a'), String.ofList (List.replicate 23 'a'),
-    String.ofList (List.replicate 30 'b'), String.ofList (List.replicate 100 'c')]
   for u in numbers do
     for out in outs do
       for f in [0:25] do

@@ -363,6 +363,21 @@ theorem pushRuns_eq {ascii : Bool} {s : String} {p : s.Pos} {out A B : String} (
   funext ascii out s
   simp only [pushString, pushStringFast, String.foldl_eq_foldl_toList, pushRuns_eq s.splits_startPos, ite_self]
 
+/-! In C (`c/routines.c`), a string with escapes: room for the string is made once, the runs of bytes that are copied are found 16
+at a time and copied, and each escape comes from a table, as yyjson writes strings. A string without escapes is copied as before,
+which is as fast. Where the routines are in, this `csimp` lemma takes the place of `pushString_fast`. -/
+
+c_routine @[extern "json_lib_push_string"] def pushStringC (ascii : Bool) (out : String) (s : @& String) : String :=
+  pushString ascii out s
+c_routine def pushStringWithC (ascii : Bool) (out : String) (s : @& String) : String :=
+  if allCopied ascii s 0 then (out.push '"' ++ s).push '"' else pushStringC ascii out s
+c_routine @[csimp] theorem pushString_c : @pushString = @pushStringWithC := by
+  funext ascii out s
+  unfold pushStringWithC pushStringC
+  split
+  · next h => simp only [pushString, h, ite_true]
+  · rfl
+
 /-! ## Numbers -/
 
 /-- Append `n` times `c`. -/

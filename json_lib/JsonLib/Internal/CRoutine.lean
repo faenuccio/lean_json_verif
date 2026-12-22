@@ -3,10 +3,11 @@
 
 `JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
 
-Four functions have a routine in C (`c/routines.c`): `slice` and `extractString` (`JsonLib.Internal.Text`), `pushInteger` and
-`pushPoint` (`JsonLib.Internal.Write`). Next to each, the routine is `@[extern]` on a definition that is the function itself, and
-a `@[csimp]` lemma, proved by `rfl` or a case split, puts it in place of the function in the code compiled after it. A command
-after `c_routine` is elaborated only when the option `JsonLib.Internal.cRoutines` is on, which the lakefile of this package
+Seven functions have a routine in C (`c/routines.c`): `slice`, `extractString` and `equalFrom` (`JsonLib.Internal.Text`),
+`pushInteger`, `pushPoint` and `pushString` (`JsonLib.Internal.Write`), and `floatAt` (`JsonLib.Internal.Digits`). Next to each,
+the routine is `@[extern]` on a definition that is the function itself, and a `@[csimp]` lemma, proved by `rfl` or a case split,
+puts it in place of the function in the code compiled after it.
+A command after `c_routine` is elaborated only when the option `JsonLib.Internal.cRoutines` is on, which the lakefile of this package
 sets, as it compiles and links `c/routines.c`; with `lake -R -K pure=true build` it does neither, and the library is all in Lean.
 Elsewhere (a copy of the sources built by another lakefile, as `json_lib_verif/scripts/check_library.sh` does) the option is
 off. Proofs see the definitions in Lean in both settings, and no statement depends on the setting.

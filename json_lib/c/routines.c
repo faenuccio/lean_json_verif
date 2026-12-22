@@ -141,3 +141,239 @@ LEAN_EXPORT lean_obj_res json_lib_push_point(lean_obj_arg s, uint64_t u, b_lean_
     p = digits(p, u);
     return push_ascii(s, p, (size_t)(end - p));
 }
+
+/* ---- Names ---- */
+
+/* `JsonLib.Internal.equalFromC a i s j` = `equalFrom a i s j` (`JsonLib/Internal/Text.lean`): the bytes of `s` from `j` on are those of
+   `a` from `i` on, where a byte beyond the end of `a` counts as 0 and positions wrap around as `USize` does. */
+LEAN_EXPORT uint8_t json_lib_equal_from(b_lean_obj_arg a, size_t i, b_lean_obj_arg s, b_lean_obj_arg jo) {
+    size_t n = lean_string_size(s) - 1;
+    size_t j = position(jo);
+    if (j >= n) return 1;
+    size_t m = n - j;
+    size_t size = lean_sarray_size(a);
+    uint8_t const * d = lean_sarray_cptr(a);
+    uint8_t const * t = (uint8_t const *)lean_string_cstr(s) + j;
+    if (i <= size && m <= size - i) {
+        /* Most names are short: two loads that overlap where the length is not a power of two, and no call. */
+        uint8_t const * x = d + i;
+        if (m >= 8) {
+            if (m > 16) return __builtin_memcmp(x, t, m) == 0;
+            uint64_t a0, a1, b0, b1;
+            __builtin_memcpy(&a0, x, 8); __builtin_memcpy(&b0, t, 8);
+            __builtin_memcpy(&a1, x + m - 8, 8); __builtin_memcpy(&b1, t + m - 8, 8);
+            return ((a0 ^ b0) | (a1 ^ b1)) == 0;
+        }
+        if (m >= 4) {
+            uint32_t a0, a1, b0, b1;
+            __builtin_memcpy(&a0, x, 4); __builtin_memcpy(&b0, t, 4);
+            __builtin_memcpy(&a1, x + m - 4, 4); __builtin_memcpy(&b1, t + m - 4, 4);
+            return ((a0 ^ b0) | (a1 ^ b1)) == 0;
+        }
+        uint32_t r = x[0] ^ t[0];
+        if (m > 1) r |= (uint32_t)(x[1] ^ t[1]) | (uint32_t)(x[m - 1] ^ t[m - 1]);
+        return r == 0;
+    }
+    for (size_t k = 0; k < m; k++) {
+        size_t p = i + k;
+        if ((p < size ? d[p] : 0) != t[k]) return 0;
+    }
+    return 1;
+}
+
+/* ---- Strings written ---- */
+
+/* `s` with room for `extra` more bytes, not shared: `s` itself if it is not shared and has the room, otherwise a copy with at least
+   twice the capacity. */
+static lean_obj_res with_room(lean_obj_arg s, size_t extra) {
+    lean_string_object * o = lean_to_string(s);
+    size_t size = o->m_size; /* with the terminating NUL */
+    if (LEAN_LIKELY(lean_is_exclusive(s) && size + extra <= o->m_capacity)) return s;
+    size_t want = size + extra, capacity = 2 * o->m_capacity;
+    if (capacity < want) capacity = want;
+    lean_object * r = lean_alloc_string(size, capacity, o->m_length);
+    __builtin_memcpy(lean_to_string(r)->m_data, o->m_data, size);
+    lean_dec_ref(s);
+    return r;
+}
+
+/* The second character of the escape of a byte, or 0 for those written as `\u00XX`; for the bytes that are copied it is not used. */
+static char const short_escape[128] = {
+    ['"'] = '"', ['\\'] = '\\', ['\n'] = 'n', ['\t'] = 't', ['\r'] = 'r', ['\b'] = 'b', ['\f'] = 'f'};
+
+static char const hex_digits[] = "0123456789abcdef";
+
+/* Whether the 16 bytes at `x` are all copied (`isCopied`): none below 0x20, no `"` or `\`, and none from 0x80 on if `high` is 0x80.
+   Written as a plain loop, which the C compiler turns into instructions on 16 bytes at a time. */
+static inline int copied16(uint8_t const * x, uint8_t high) {
+    uint8_t f = 0;
+    for (int k = 0; k < 16; k++) {
+        uint8_t b = x[k];
+        f |= (uint8_t)((b < 0x20) | (b == 0x22) | (b == 0x5C) | ((b & high) != 0));
+    }
+    return f == 0;
+}
+
+static inline char * put_unit(char * p, uint32_t u) {
+    p[0] = '\\'; p[1] = 'u';
+    p[2] = hex_digits[(u >> 12) & 15]; p[3] = hex_digits[(u >> 8) & 15]; p[4] = hex_digits[(u >> 4) & 15]; p[5] = hex_digits[u & 15];
+    return p + 6;
+}
+
+/* `JsonLib.Internal.pushStringC ascii out s` = `pushString ascii out s` (`JsonLib/Internal/Write.lean`): `out`, a quotation mark, the
+   characters of `s` with the escapes of JSON (`\uXXXX` with small letters for other control characters, and with `ascii` for all
+   characters from U+0080 on, in two halves from U+10000 on), and a quotation mark. Room is made for the string without escapes, and
+   more only when an escape needs it. */
+LEAN_EXPORT lean_obj_res json_lib_push_string(uint8_t ascii, lean_obj_arg out, b_lean_obj_arg s) {
+    size_t n = lean_string_size(s) - 1;
+    uint8_t const * src = (uint8_t const *)lean_string_cstr(s);
+    uint8_t const * end = src + n;
+    uint8_t const high = ascii ? 0x80 : 0;
+    out = with_room(out, n + 3);
+    lean_string_object * o = lean_to_string(out);
+    size_t length = o->m_length, before = o->m_size;
+    char * p = o->m_data + o->m_size - 1;
+    char * limit = o->m_data + o->m_capacity - 1; /* room for the NUL */
+#define ROOM(k) do { if ((size_t)(limit - p) < (size_t)(k)) { \
+        o->m_size = (size_t)(p - o->m_data) + 1; out = with_room(out, (k) + 1); o = lean_to_string(out); \
+        p = o->m_data + o->m_size - 1; limit = o->m_data + o->m_capacity - 1; } } while (0)
+    *p++ = '"';
+    while (src < end) {
+        uint8_t const * run = src;
+        while (end - src >= 16 && copied16(src, high)) src += 16;
+        while (src < end) {
+            uint8_t b = *src;
+            if (b < 0x20 || b == 0x22 || b == 0x5C || (b & high)) break;
+            src++;
+        }
+        size_t r = (size_t)(src - run);
+        ROOM(r + 1);
+        __builtin_memcpy(p, run, r);
+        p += r;
+        if (src == end) break;
+        uint8_t b = *src;
+        ROOM(13);
+        if (b < 0x80) {
+            char e = short_escape[b];
+            if (e) { p[0] = '\\'; p[1] = e; p += 2; } else p = put_unit(p, b);
+            src++;
+        } else { /* a character from U+0080 on, with `ascii`; `s` is UTF-8 */
+            uint32_t c;
+            if (b < 0xE0) { c = ((uint32_t)(b & 0x1F) << 6) | (src[1] & 0x3F); src += 2; }
+            else if (b < 0xF0) { c = ((uint32_t)(b & 0x0F) << 12) | ((uint32_t)(src[1] & 0x3F) << 6) | (src[2] & 0x3F); src += 3; }
+            else {
+                c = ((uint32_t)(b & 0x07) << 18) | ((uint32_t)(src[1] & 0x3F) << 12) | ((uint32_t)(src[2] & 0x3F) << 6) | (src[3] & 0x3F);
+                src += 4;
+            }
+            if (c < 0x10000) p = put_unit(p, c);
+            else { p = put_unit(p, 0xD800 + ((c - 0x10000) >> 10)); p = put_unit(p, 0xDC00 + ((c - 0x10000) & 0x3FF)); }
+        }
+    }
+#undef ROOM
+    *p++ = '"';
+    *p = 0;
+    size_t size = (size_t)(p - o->m_data) + 1;
+    /* Every byte written is a character, except the bytes 10xxxxxx of characters copied, which are those of `s` without `ascii`. */
+    size_t written = size - before;
+    o->m_size = size;
+    o->m_length = length + written - (ascii ? 0 : (n - lean_string_len(s)));
+    return out;
+}
+
+/* ---- Numbers read as floats ---- */
+
+/* `JsonLib.Internal.floatAtLean`, which is `floatAt` compiled from its definition in Lean: it decides where the routine does not. It
+   takes `a` as its own. */
+extern double json_lib_float_at_lean(lean_obj_arg a, size_t i, size_t e);
+
+static double const exact_powers[23] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+    1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
+
+/* `JsonLib.Internal.floatAtC high low a i e` = `floatAt a i e` (`JsonLib/Internal/Digits.lean`): the float nearest to the number
+   from `i` to `e`, which the indexer has accepted. As yyjson reads numbers: the digits into one word; if it and the power of ten are
+   exact as floats, one operation of the processor, which rounds correctly; otherwise the method of Eisel and Lemire (D. Lemire,
+   "Number Parsing at a Gigabyte per Second", 2021) with the first 128 binary digits of the power, `powerOfTen128 (324 - q)`, from the
+   tables in Lean `high = powersOfTenHigh` and `low = powersOfTenLow` (`JsonLib/OfFloat.lean`). Where these do not decide (near
+   half-way between two floats), and for more than 19 digits or 26 bytes, exponents of more than six digits, powers beyond the tables
+   (`q` above 324 or below -292), subnormal numbers and those beyond the largest float, `floatAt` itself. */
+LEAN_EXPORT double json_lib_float_at(b_lean_obj_arg high, b_lean_obj_arg low, b_lean_obj_arg a, size_t i, size_t e) {
+    size_t size = lean_sarray_size(a);
+    /* More than 26 bytes: likely more than 19 digits, which only the definition in Lean reads; giving up at once saves reading 19. */
+    if (e > size || i >= e || e - i > 26) goto slow;
+    uint8_t const * p = lean_sarray_cptr(a) + i;
+    uint8_t const * end = lean_sarray_cptr(a) + e;
+    int neg = *p == '-';
+    p += neg;
+    uint64_t w = 0;
+    int digits = 0;
+    int64_t q = 0;
+    while (p < end && *p == '0') p++;
+    for (; p < end && (unsigned)(*p - '0') < 10; p++) {
+        if (digits == 19) goto slow;
+        w = 10 * w + (uint64_t)(*p - '0');
+        digits++;
+    }
+    if (p < end && *p == '.') {
+        p++;
+        if (digits == 0) for (; p < end && *p == '0'; p++) q--;
+        for (; p < end && (unsigned)(*p - '0') < 10; p++) {
+            if (digits == 19) goto slow;
+            w = 10 * w + (uint64_t)(*p - '0');
+            digits++;
+            q--;
+        }
+    }
+    if (p < end && (*p | 0x20) == 'e') {
+        p++;
+        int minus = 0;
+        if (p < end && (*p == '-' || *p == '+')) { minus = *p == '-'; p++; }
+        int64_t x = 0;
+        int k = 0;
+        for (; p < end && (unsigned)(*p - '0') < 10; p++) {
+            if (++k > 6) goto slow;
+            x = 10 * x + (*p - '0');
+        }
+        q += minus ? -x : x;
+    }
+    if (p != end) goto slow;
+    /* Zero, also written -0, 0.0 or 0e5: `number` gives `JsonNumber.zero`, which is not negative, so +0.0. */
+    if (w == 0) return 0.0;
+    if (w < (1ULL << 53) && q >= -22 && q <= 22) {
+        double d = (double)w;
+        d = q < 0 ? d / exact_powers[-q] : d * exact_powers[q];
+        return neg ? -d : d;
+    }
+    /* The entry `K = 324 - q` of the tables, for `q` from 324 down to -292. */
+    if (q > 324 || 324 - q >= (int64_t)lean_array_size(high) || 324 - q >= (int64_t)lean_array_size(low)) goto slow;
+    {
+        size_t K = (size_t)(324 - q);
+        uint64_t th = lean_unbox_uint64(lean_array_get_core(high, K)), tl = lean_unbox_uint64(lean_array_get_core(low, K));
+        /* ⌊q · log₂ 10⌋, as `powerOfTen128` computes it */
+        int64_t l2 = q >= 0 ? (q * 1741647) >> 19 : -((((-q) * 1741647) >> 19) + 1);
+        int lz = __builtin_clzll(w);
+        uint64_t wn = w << lz;
+        unsigned __int128 p1 = (unsigned __int128)wn * th, p2 = (unsigned __int128)wn * tl;
+        uint64_t hi = (uint64_t)(p1 >> 64), mid = (uint64_t)p1, add = (uint64_t)(p2 >> 64);
+        mid += add;
+        hi += mid < add;
+        /* The exact product differs from (hi, mid) by less than 2 units of `mid`: less than 1 from the digits of the power cut off,
+           and less than 1 from the lowest word of the product, left out. */
+        int u = (int)(hi >> 63);
+        int shift = 9 + u;
+        uint64_t m = hi >> shift; /* 53 binary digits and the one for rounding */
+        uint64_t rest = hi & ((1ULL << shift) - 1);
+        if ((m & 1) && rest == 0 && mid <= 2) goto slow;
+        if (!(m & 1) && rest == (1ULL << shift) - 1 && mid >= UINT64_MAX - 2) goto slow;
+        uint64_t mant = (m + 1) >> 1;
+        int64_t be = 63 + u - lz + l2 + 1023;
+        if (mant == (1ULL << 53)) { mant >>= 1; be++; }
+        if (be <= 0 || be >= 2047) goto slow;
+        uint64_t bits = ((uint64_t)be << 52) | (mant & ((1ULL << 52) - 1)) | ((uint64_t)neg << 63);
+        double d;
+        __builtin_memcpy(&d, &bits, 8);
+        return d;
+    }
+slow:
+    lean_inc(a);
+    return json_lib_float_at_lean(a, i, e);
+}
