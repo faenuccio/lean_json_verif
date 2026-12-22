@@ -4,7 +4,7 @@ import JsonLib.Internal.CRoutine
 /-!
 # The routines in C against their definitions
 
-`slice`, `extractString`, `pushInteger` and `pushPoint` (`JsonLib.Internal.Text`, `JsonLib.Internal.Write`) have routines in C,
+`slice`, `extractString`, `equalFrom`, `pushInteger`, `pushPoint` and `pushString` (`JsonLib.Internal.Text`, `JsonLib.Internal.Write`) have routines in C,
 `c/routines.c`, which the compiled program runs in their place (`JsonLib.Internal.CRoutine`). Here each is called, so the
 routine runs, and compared with a definition of the same value from Lean core, written again here: on the edge cases (bounds
 beyond the array, empty ranges, `i > j`, invalid UTF-8, surrogates, overlong forms, every length up to 70 with a character that
@@ -30,6 +30,9 @@ def pushIntegerDirect : String → UInt64 → String := in_c% pushIntegerC else 
 
 /-- The routine in C for decimals itself, where it is in: the library calls it only from eight digits after the point on. -/
 def pushPointDirect : String → UInt64 → Nat → String := in_c% pushPointC else pushPoint
+
+/-- The routine in C for strings itself, where it is in: the library calls it only for strings with a character to escape. -/
+def pushStringDirect : Bool → String → String → String := in_c% pushStringC else pushString
 
 /-- A small generator of pseudo-random numbers (xorshift). -/
 structure Rng where
@@ -120,6 +123,42 @@ def checkEqual (t : Tally) (a : ByteArray) (s : String) : IO Tally := do
       t ← t.check "equalFrom" (equalFrom a i.toUSize s j == equalRef a i s j) fun _ => s!"{a} {i} {repr s} {j}"
   return t
 
+/-- A hexadecimal digit, lowercase. -/
+def hexOf (n : Nat) : Char := "0123456789abcdef".toList[n % 16]!
+
+/-- `\u` and four hexadecimal digits. -/
+def unitOf (n : Nat) : String := String.ofList ['\\', 'u', hexOf (n / 4096), hexOf (n / 256), hexOf (n / 16), hexOf n]
+
+/-- A character as JSON writes it, written again: the two-character escapes, `\u00xx` below U+0020, and with `ascii` every
+character from U+0080 on as `\uxxxx`, from U+10000 on as two halves of a surrogate pair. -/
+def escapedOf (ascii : Bool) (c : Char) : String :=
+  let n := c.toNat
+  match c with
+  | '"' => "\\\"" | '\\' => "\\\\" | '\n' => "\\n" | '\t' => "\\t" | '\r' => "\\r"
+  | '\x08' => "\\b" | '\x0c' => "\\f"
+  | _ =>
+    if n < 0x20 then unitOf n
+    else if ascii && 0x80 ≤ n then
+      if n < 0x10000 then unitOf n else unitOf (0xD800 + (n - 0x10000) / 0x400) ++ unitOf (0xDC00 + (n - 0x10000) % 0x400)
+    else c.toString
+
+/-- `pushString ascii out s`, written again. -/
+def stringOf (ascii : Bool) (out s : String) : String :=
+  out ++ "\"" ++ String.join (s.toList.map (escapedOf ascii)) ++ "\""
+
+/-- `pushString` after `out` with and without `ascii`, shared and not shared, and the routine in C itself. -/
+def checkString (t : Tally) (out s : String) : IO Tally := do
+  let mut t := t
+  for ascii in [false, true] do
+    let ref := stringOf ascii out s
+    t ← t.check "pushString" (same (pushString ascii out s) ref) fun _ => s!"{ascii} {repr out} {repr s}"
+    t ← t.check "pushString unshared" (same (pushString ascii (String.ofList out.toList) s) ref) fun _ => s!"{ascii} {repr s}"
+    if inC then
+      t ← t.check "pushStringC" (same (pushStringDirect ascii out s) ref) fun _ => s!"{ascii} {repr out} {repr s}"
+      t ← t.check "pushStringC unshared" (same (pushStringDirect ascii (String.ofList out.toList) s) ref)
+        fun _ => s!"{ascii} {repr s}"
+  return t
+
 /-- The digits of `u`, from Lean core. -/
 def digitsOf (u : UInt64) : String := toString u.toNat
 
@@ -191,6 +230,32 @@ def run : IO Tally := do
     t ← checkEqual t a str
   -- a name of zero bytes, compared beyond the array
   t ← checkEqual t (ByteArray.mk #[0, 0, 0]) (String.ofList ['\x00', '\x00'])
+  -- strings written: every character below U+0080 alone and amid text, every length up to 70 with each character of `chars`
+  -- at every place, runs of escapes, random texts, after `out`s of every kind; and a string grown by them all
+  let outs := ["", "x", "é€", String.ofList (List.replicate 7 'a'), String.ofList (List.replicate 23 'a'),
+    String.ofList (List.replicate 30 'b'), String.ofList (List.replicate 100 'c')]
+  let mut texts : Array String := #[]
+  for n in [0:128] do
+    let c := Char.ofNat n
+    texts := texts ++ #[c.toString, s!"ab{c}cd", String.ofList (List.replicate 20 c)]
+  for n in [0:71] do
+    for c in chars do
+      for p in [0:n+1:3] do
+        texts := texts.push (String.ofList ((List.replicate p 'a') ++ [c] ++ List.replicate (n - p) 'b'))
+  for _ in [0:3000] do
+    let (n, r1) := r.below 80; r := r1
+    let (str, r2) := randomText r n; r := r2
+    texts := texts.push str
+  for s in texts do
+    for out in outs do
+      t ← checkString t out s
+  let mut grown := ""
+  let mut grownRef := ""
+  for s in texts do
+    let ascii := s.length % 2 == 0
+    grown := pushString ascii grown s
+    grownRef := stringOf ascii grownRef s
+  t ← t.check "pushString growing" (same grown grownRef) fun _ => "a string grown by all the texts"
   -- numbers: every power of ten and its neighbours, 2^63 and 2^64 - 1, every number of digits, `f` from 0 to 24, after strings
   -- of every length around a capacity, empty, and with characters that are not ASCII
   let mut numbers : Array UInt64 := #[0, 1, 9, 10, 11, 99, 100, 101, 2 ^ 32 - 1, 2 ^ 32, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 64 - 1, 2 ^ 64 - 2]
@@ -200,8 +265,6 @@ def run : IO Tally := do
     let (x, r1) := r.next; r := r1
     let (k, r2) := r.below 64; r := r2
     numbers := numbers.push (x >>> k.toUInt64)
-  let outs := ["", "x", "é€", String.ofList (List.replicate 7 'a'), String.ofList (List.replicate 23 'a'),
-    String.ofList (List.replicate 30 'b'), String.ofList (List.replicate 100 'c')]
   for u in numbers do
     for out in outs do
       for f in [0:25] do

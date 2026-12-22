@@ -180,3 +180,102 @@ LEAN_EXPORT uint8_t json_lib_equal_from(b_lean_obj_arg a, size_t i, b_lean_obj_a
     }
     return 1;
 }
+
+/* ---- Strings written ---- */
+
+/* `s` with room for `extra` more bytes, not shared: `s` itself if it is not shared and has the room, otherwise a copy with at least
+   twice the capacity. */
+static lean_obj_res with_room(lean_obj_arg s, size_t extra) {
+    lean_string_object * o = lean_to_string(s);
+    size_t size = o->m_size; /* with the terminating NUL */
+    if (LEAN_LIKELY(lean_is_exclusive(s) && size + extra <= o->m_capacity)) return s;
+    size_t want = size + extra, capacity = 2 * o->m_capacity;
+    if (capacity < want) capacity = want;
+    lean_object * r = lean_alloc_string(size, capacity, o->m_length);
+    __builtin_memcpy(lean_to_string(r)->m_data, o->m_data, size);
+    lean_dec_ref(s);
+    return r;
+}
+
+/* The second character of the escape of a byte, or 0 for those written as `\u00XX`; for the bytes that are copied it is not used. */
+static char const short_escape[128] = {
+    ['"'] = '"', ['\\'] = '\\', ['\n'] = 'n', ['\t'] = 't', ['\r'] = 'r', ['\b'] = 'b', ['\f'] = 'f'};
+
+static char const hex_digits[] = "0123456789abcdef";
+
+/* Whether the 16 bytes at `x` are all copied (`isCopied`): none below 0x20, no `"` or `\`, and none from 0x80 on if `high` is 0x80.
+   Written as a plain loop, which the C compiler turns into instructions on 16 bytes at a time. */
+static inline int copied16(uint8_t const * x, uint8_t high) {
+    uint8_t f = 0;
+    for (int k = 0; k < 16; k++) {
+        uint8_t b = x[k];
+        f |= (uint8_t)((b < 0x20) | (b == 0x22) | (b == 0x5C) | ((b & high) != 0));
+    }
+    return f == 0;
+}
+
+static inline char * put_unit(char * p, uint32_t u) {
+    p[0] = '\\'; p[1] = 'u';
+    p[2] = hex_digits[(u >> 12) & 15]; p[3] = hex_digits[(u >> 8) & 15]; p[4] = hex_digits[(u >> 4) & 15]; p[5] = hex_digits[u & 15];
+    return p + 6;
+}
+
+/* `JsonLib.Internal.pushStringC ascii out s` = `pushString ascii out s` (`JsonLib/Internal/Write.lean`): `out`, a quotation mark, the
+   characters of `s` with the escapes of JSON (`\uXXXX` with small letters for other control characters, and with `ascii` for all
+   characters from U+0080 on, in two halves from U+10000 on), and a quotation mark. Room is made for the string without escapes, and
+   more only when an escape needs it. */
+LEAN_EXPORT lean_obj_res json_lib_push_string(uint8_t ascii, lean_obj_arg out, b_lean_obj_arg s) {
+    size_t n = lean_string_size(s) - 1;
+    uint8_t const * src = (uint8_t const *)lean_string_cstr(s);
+    uint8_t const * end = src + n;
+    uint8_t const high = ascii ? 0x80 : 0;
+    out = with_room(out, n + 3);
+    lean_string_object * o = lean_to_string(out);
+    size_t length = o->m_length, before = o->m_size;
+    char * p = o->m_data + o->m_size - 1;
+    char * limit = o->m_data + o->m_capacity - 1; /* room for the NUL */
+#define ROOM(k) do { if ((size_t)(limit - p) < (size_t)(k)) { \
+        o->m_size = (size_t)(p - o->m_data) + 1; out = with_room(out, (k) + 1); o = lean_to_string(out); \
+        p = o->m_data + o->m_size - 1; limit = o->m_data + o->m_capacity - 1; } } while (0)
+    *p++ = '"';
+    while (src < end) {
+        uint8_t const * run = src;
+        while (end - src >= 16 && copied16(src, high)) src += 16;
+        while (src < end) {
+            uint8_t b = *src;
+            if (b < 0x20 || b == 0x22 || b == 0x5C || (b & high)) break;
+            src++;
+        }
+        size_t r = (size_t)(src - run);
+        ROOM(r + 1);
+        __builtin_memcpy(p, run, r);
+        p += r;
+        if (src == end) break;
+        uint8_t b = *src;
+        ROOM(13);
+        if (b < 0x80) {
+            char e = short_escape[b];
+            if (e) { p[0] = '\\'; p[1] = e; p += 2; } else p = put_unit(p, b);
+            src++;
+        } else { /* a character from U+0080 on, with `ascii`; `s` is UTF-8 */
+            uint32_t c;
+            if (b < 0xE0) { c = ((uint32_t)(b & 0x1F) << 6) | (src[1] & 0x3F); src += 2; }
+            else if (b < 0xF0) { c = ((uint32_t)(b & 0x0F) << 12) | ((uint32_t)(src[1] & 0x3F) << 6) | (src[2] & 0x3F); src += 3; }
+            else {
+                c = ((uint32_t)(b & 0x07) << 18) | ((uint32_t)(src[1] & 0x3F) << 12) | ((uint32_t)(src[2] & 0x3F) << 6) | (src[3] & 0x3F);
+                src += 4;
+            }
+            if (c < 0x10000) p = put_unit(p, c);
+            else { p = put_unit(p, 0xD800 + ((c - 0x10000) >> 10)); p = put_unit(p, 0xDC00 + ((c - 0x10000) & 0x3FF)); }
+        }
+    }
+#undef ROOM
+    *p++ = '"';
+    *p = 0;
+    size_t size = (size_t)(p - o->m_data) + 1;
+    /* Every byte written is a character, except the bytes 10xxxxxx of characters copied, which are those of `s` without `ascii`. */
+    size_t written = size - before;
+    o->m_size = size;
+    o->m_length = length + written - (ascii ? 0 : (n - lean_string_len(s)));
+    return out;
+}
