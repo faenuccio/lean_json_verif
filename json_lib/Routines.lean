@@ -101,6 +101,25 @@ def checkBytes (t : Tally) (a : ByteArray) : IO Tally := do
         t ← t.check "extractString" (same (extractString a i j h) ref) fun _ => s!"{a} {i} {j}"
   return t
 
+/-- `equalFrom a i s j`, written again: the bytes of `s` from `j` on against those of `a` from `i` on, where a byte beyond the end
+of `a` is 0 and a position wraps around at `USize.size`. -/
+def equalRef (a : ByteArray) (i : Nat) (s : String) (j : Nat) : Bool :=
+  let b := s.toUTF8
+  (List.range (b.size - j)).all fun k =>
+    let p := (i + k) % USize.size
+    (if p < a.size then a.get! p else 0) == b.get! (j + k)
+
+/-- `equalFrom` on `a` with `s` from every place up to two bytes beyond `a`, from places just below `USize.size`, so that the
+positions wrap around into `a`, and with every `j` up to the end of `s` and beyond, and `j` that are not scalars. -/
+def checkEqual (t : Tally) (a : ByteArray) (s : String) : IO Tally := do
+  let mut t := t
+  let starts := List.range (a.size + 3) ++ (List.range 18).map (USize.size - · - 1)
+  let js := List.range (s.utf8ByteSize + 2) ++ [2 ^ 63, 2 ^ 64, 2 ^ 70]
+  for i in starts do
+    for j in js do
+      t ← t.check "equalFrom" (equalFrom a i.toUSize s j == equalRef a i s j) fun _ => s!"{a} {i} {repr s} {j}"
+  return t
+
 /-- The digits of `u`, from Lean core. -/
 def digitsOf (u : UInt64) : String := toString u.toNat
 
@@ -148,6 +167,30 @@ def run : IO Tally := do
     let (p, r4) := r.below (s.utf8ByteSize + 1); r := r4
     let (x, r5) := r.next; r := r5
     t ← checkBytes t (if k = 0 then s.toUTF8.set! p x.toUInt8 else s.toUTF8)
+  -- names: strings of every length up to 40 inside arrays at every place, the same with one byte changed, after and before the
+  -- end of the array, and random arrays
+  for n in [0:41] do
+    let (str, r1) := randomText r (n / 2); r := r1
+    let name := String.ofList ((List.replicate (n - n / 2) 'n')) ++ str
+    for p in [0, 1, 3, 9] do
+      let a := (ByteArray.mk (Array.replicate p 0x61)) ++ name.toUTF8 ++ (ByteArray.mk (Array.replicate (n % 5) 0x62))
+      t ← checkEqual t a name
+      if 0 < name.utf8ByteSize then
+        let (k, r2) := r.below name.utf8ByteSize; r := r2
+        t ← checkEqual t (a.set! (p + k) (a.get! (p + k) ^^^ 1)) name
+      -- the name cut at the end of the array, so that its last bytes are compared with the 0 beyond it
+      t ← checkEqual t (a.extract 0 (p + name.utf8ByteSize / 2)) name
+  for _ in [0:200] do
+    let (n, r1) := r.below 24; r := r1
+    let (str, r2) := randomText r n; r := r2
+    let (m, r3) := r.below 30; r := r3
+    let mut a := ByteArray.empty
+    for _ in [0:m] do
+      let (x, r4) := r.below 4; r := r4
+      a := a.push (if x = 0 then 0 else (str.toUTF8.get! (x % max 1 str.utf8ByteSize)))
+    t ← checkEqual t a str
+  -- a name of zero bytes, compared beyond the array
+  t ← checkEqual t (ByteArray.mk #[0, 0, 0]) (String.ofList ['\x00', '\x00'])
   -- numbers: every power of ten and its neighbours, 2^63 and 2^64 - 1, every number of digits, `f` from 0 to 24, after strings
   -- of every length around a capacity, empty, and with characters that are not ASCII
   let mut numbers : Array UInt64 := #[0, 1, 9, 10, 11, 99, 100, 101, 2 ^ 32 - 1, 2 ^ 32, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 64 - 1, 2 ^ 64 - 2]

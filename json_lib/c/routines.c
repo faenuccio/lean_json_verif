@@ -141,3 +141,42 @@ LEAN_EXPORT lean_obj_res json_lib_push_point(lean_obj_arg s, uint64_t u, b_lean_
     p = digits(p, u);
     return push_ascii(s, p, (size_t)(end - p));
 }
+
+/* ---- Names ---- */
+
+/* `JsonLib.Internal.equalFromC a i s j` = `equalFrom a i s j` (`JsonLib/Internal/Text.lean`): the bytes of `s` from `j` on are those of
+   `a` from `i` on, where a byte beyond the end of `a` counts as 0 and positions wrap around as `USize` does. */
+LEAN_EXPORT uint8_t json_lib_equal_from(b_lean_obj_arg a, size_t i, b_lean_obj_arg s, b_lean_obj_arg jo) {
+    size_t n = lean_string_size(s) - 1;
+    size_t j = position(jo);
+    if (j >= n) return 1;
+    size_t m = n - j;
+    size_t size = lean_sarray_size(a);
+    uint8_t const * d = lean_sarray_cptr(a);
+    uint8_t const * t = (uint8_t const *)lean_string_cstr(s) + j;
+    if (i <= size && m <= size - i) {
+        /* Most names are short: two loads that overlap where the length is not a power of two, and no call. */
+        uint8_t const * x = d + i;
+        if (m >= 8) {
+            if (m > 16) return __builtin_memcmp(x, t, m) == 0;
+            uint64_t a0, a1, b0, b1;
+            __builtin_memcpy(&a0, x, 8); __builtin_memcpy(&b0, t, 8);
+            __builtin_memcpy(&a1, x + m - 8, 8); __builtin_memcpy(&b1, t + m - 8, 8);
+            return ((a0 ^ b0) | (a1 ^ b1)) == 0;
+        }
+        if (m >= 4) {
+            uint32_t a0, a1, b0, b1;
+            __builtin_memcpy(&a0, x, 4); __builtin_memcpy(&b0, t, 4);
+            __builtin_memcpy(&a1, x + m - 4, 4); __builtin_memcpy(&b1, t + m - 4, 4);
+            return ((a0 ^ b0) | (a1 ^ b1)) == 0;
+        }
+        uint32_t r = x[0] ^ t[0];
+        if (m > 1) r |= (uint32_t)(x[1] ^ t[1]) | (uint32_t)(x[m - 1] ^ t[m - 1]);
+        return r == 0;
+    }
+    for (size_t k = 0; k < m; k++) {
+        size_t p = i + k;
+        if ((p < size ? d[p] : 0) != t[k]) return 0;
+    }
+    return 1;
+}
