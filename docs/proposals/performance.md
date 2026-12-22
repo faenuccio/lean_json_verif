@@ -2597,7 +2597,7 @@ written with room made once, runs found 16 bytes at a time and escapes from a ta
 lemma `pushString_c` proves that strings without escapes are copied as before); floats read with up to 19 digits in one word, the
 exact fast path, and otherwise the method of Eisel and Lemire with the tables in Lean `powersOfTenHigh` and `powersOfTenLow`, which
 the routine is given, so there is no second table (`json_lib_float_at`, for `floatAt`; where it does not decide it calls
-`floatAtLean`, `floatAt` compiled from Lean before the lemma). Tests in `Routines.lean` (16 million comparisons in all), also run once
+`floatAtLean`, `floatAt` compiled from Lean before the lemma). Tests in `Routines.lean` (19 million comparisons in all), also run once
 with AddressSanitizer and UndefinedBehaviorSanitizer; two faults put in on purpose in the routine for floats (no margin near half-way,
 truncation in place of rounding) made 19,798 and 118,657 comparisons fail.
 
@@ -2612,7 +2612,7 @@ The trials (rough runs on one core, other builds beside; new ÷ old time against
 | B2 | B with room as needed and 16 bytes at a time | still slower on short and non-ASCII strings | no |
 | B3 | only strings with escapes written in C | write strings 0.78 (texts_lines 0.31), real files 0.79 (gsoc-2018 0.45); no losses beyond noise | yes |
 | C | integers (sign, digits, zeros) written by one routine | integers 0.91, small_containers 1.08 | no |
-| D | floats read in C | typed read canada 0.73, records 0.87; arrays of floats 0.21 to 0.83; more than 19 digits 1.01 | yes |
+| D | floats read in C | typed read canada 0.73, records 0.87; arrays of floats 0.21 to 0.83; more than 19 digits 1.01 (see below for the final state) | yes |
 
 `bench.py placement` 8d7613c against the final state c6a269a (7 layouts, padding also in front of `Digits`, `Text` and `Write`;
 new ÷ old time, range over layouts): typed read (document) canada 0.77 to 0.82, records 0.86 to 0.92; write texts_lines 0.30 to
@@ -2620,6 +2620,15 @@ new ÷ old time, range over layouts): typed read (document) canada 0.77 to 0.82,
 faster in 3 of 7 layouts), integers 0.96 to 1.11 (0.994), nested_100 0.96 to 1.04 (1.002): placement. The loss of about 3 % on
 small_containers seen in single layouts of the trial does not survive moving the code; at most about 1 % may be real there (names
 of one byte, compared by a call in place of a loop of one step).
+
+A review then found two losses in every layout: zeros (arrays mostly of `0`, `0.0`, `-0.0`, `0e0`: 1.01 to 1.11, only zeros 1.09 to
+1.19), which went through the whole routine and then to Lean, and numbers of more than 19 digits (1.013 to 1.041), whose first 19
+digits the routine read before it gave up. Now zero in every form is +0.0 at once (as `JsonNumber.zero` gives; never -0.0), and a
+number of more than 26 bytes goes to Lean before its digits are read. Typed read of `Array Float`, 852b530 against 8d7613c (7
+layouts, 3 rounds): mostly zeros 0.76 to 0.82, only zeros 0.75 to 0.82, floats of 15 digits 0.70 to 0.77, all faster in every
+layout; 30 digits (32 bytes) 0.995 to 1.028, placement; 20 digits in 21 bytes (like `1234567890.1234567890`) still 1.015 to 1.051,
+slower in every layout, as such numbers are read up to the 20th digit before the routine gives up. Writers do not produce them
+(17 digits are enough for any float), so this loss is left.
 
 ## The ideas
 

@@ -117,7 +117,8 @@ Beyond the corpus: names of 8, 12, 17 and 40 bytes 0.91, 0.83, 0.82, 0.52; names
 non-ASCII names 1.05 and 0.94. Writing: a long string with one escape 0.31, control characters 0.43, non-ASCII with escapes 0.50,
 short strings with an escape 0.78, strings of escapes only 0.90, tiny strings 1.03 (unchanged code), long plain strings 1.00.
 Typed floats: 2 decimals 0.77, 15 digits 0.70, 17 digits 0.71, exponents up to ±300 0.21, integers 0.69, `0`/`1`/`0.5` 0.83,
-more than 19 digits 1.01 (the routine gives up and calls Lean).
+more than 19 digits 1.01 in the trial (the routine gives up and calls Lean); measured again in all layouts 1.01 to 1.04, now
+placement for numbers of more than 26 bytes, which go to Lean at once, and 1.015 to 1.051 for 20 digits in 21 bytes.
 
 **A2, names compared in C.** `equalFrom` (byte by byte, a `Nat` index) becomes a routine: two overlapping loads of 4 or 8 bytes up
 to 16 bytes, `memcmp` beyond. A (with a call to `memcmp` for every length) gained about half as much; A3 (names of up to 3 bytes
@@ -134,7 +135,8 @@ lost 1.2 to 1.7 times on long plain and non-ASCII strings: the over-reservation 
 
 **D, floats read in C.** `floatAt` becomes a routine: the digits into one word (at most 19), the exact fast path for up to 2^53 and
 10^±22, otherwise the product with 128 bits of the power of ten, with a margin of 2 units for the cut digits; near half-way, for
-zero, more than 19 digits, subnormal numbers and beyond the largest float, it calls the definition in Lean. Checked against
+zero, more than 19 digits, subnormal numbers and beyond the largest float, it calls the definition in Lean. As adopted, zero is
++0.0 at once (the trial lost 1.01 to 1.19 on arrays of zeros) and numbers of more than 26 bytes go to Lean at once. Checked against
 `JsonNumber.toFloat` on a million random numbers and 26 edge cases: no difference. The trial made its table of powers with a
 script; as adopted, the routine is given the tables in Lean `powersOfTenHigh` and `powersOfTenLow` (617 entries, 10^324 down to
 10^-292), which `powersOfTen_eq` checks, so there is no second table to drift.
