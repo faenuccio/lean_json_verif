@@ -25,19 +25,19 @@ typedef long long q32 __attribute__((vector_size(32)));
 #define JSON_LIB_X86 0
 #endif
 
-/* 0: no vector instructions (plain C), 1: SSE2, 2: AVX2; -1 before the first call. Several threads may set it at
-   once, all to the same value. */
+/* 0: no vector instructions (plain C), 1: SSE2, 2: AVX2; -1 before the first call. It is set once, and never changed after:
+   several threads may set it at once, all to the same value (relaxed atomic reads and writes). */
 static int vector_level = -1;
-static int detected_level = -1;
 
-/* AVX2 if the processor has it (CPUID leaf 7, EBX bit 5) and the system saves its registers (OSXSAVE, and XCR0 bits 1 and 2). */
+/* AVX2 if the processor has it (CPUID leaf 7, EBX bit 5) and the system saves its registers (OSXSAVE, and XCR0 bits 1 and 2), with
+   POPCNT (leaf 1, ECX bit 23), which `copy_count_avx2` uses too. */
 static int detect_level(void) {
 #if JSON_LIB_X86
     unsigned a, b, c, d;
     __asm__("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0), "c"(0));
     if (a < 7) return 1;
     __asm__("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(1), "c"(0));
-    if (!(c & (1u << 27)) || !(c & (1u << 28))) return 1; /* OSXSAVE, AVX */
+    if (!(c & (1u << 27)) || !(c & (1u << 28)) || !(c & (1u << 23))) return 1; /* OSXSAVE, AVX, POPCNT */
     unsigned lo, hi;
     __asm__("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
     if ((lo & 6) != 6) return 1;
@@ -49,26 +49,19 @@ static int detect_level(void) {
 }
 
 static inline int level(void) {
-    int v = vector_level;
+    int v = __atomic_load_n(&vector_level, __ATOMIC_RELAXED);
     if (LEAN_UNLIKELY(v < 0)) {
-        detected_level = detect_level();
-        v = vector_level = detected_level;
+        v = detect_level();
+        __atomic_store_n(&vector_level, v, __ATOMIC_RELAXED);
     }
     return v;
 }
 
-/* For the tests (`Routines.lean`) only: the level found, and the routines at a level chosen, at most that (`with_level`, at the
-   end of the file). */
-LEAN_EXPORT uint8_t json_lib_vector_level(lean_obj_arg unit) {
-    (void)unit;
-    level();
-    return (uint8_t)detected_level;
-}
-
-static int with_level(uint8_t want) {
-    int old = level();
-    vector_level = want < detected_level ? want : detected_level;
-    return old;
+/* For the tests (`Routines.lean`): a level asked for, at most the one found. The routines at that level are called with it as an
+   argument (at the end of the file); nothing global is changed. */
+static inline int at_most(uint8_t want) {
+    int v = level();
+    return want < v ? want : v;
 }
 
 #if JSON_LIB_X86
@@ -158,9 +151,10 @@ __attribute__((target("avx2,popcnt"))) static size_t copy_count_avx2(uint8_t * o
 #endif
 
 /* The `n` bytes at `d` copied to `o`, and how many of them are continuations: eight at a time. */
-static size_t copy_count(uint8_t * o, uint8_t const * d, size_t n) {
+static size_t copy_count(uint8_t * o, uint8_t const * d, size_t n, int lv) {
+    (void)lv;
 #if JSON_LIB_X86
-    if (n >= 32 && level() >= 2) return copy_count_avx2(o, d, n);
+    if (n >= 32 && lv >= 2) return copy_count_avx2(o, d, n);
 #endif
     size_t c = 0, k = 0;
     for (; n - k >= 8; k += 8) {
@@ -175,10 +169,10 @@ static size_t copy_count(uint8_t * o, uint8_t const * d, size_t n) {
 
 /* The `n` bytes at `d`, which are UTF-8, as a new string: one allocation and one pass, which copies the bytes and counts the
    characters, that is the bytes that are not 10xxxxxx. */
-static lean_obj_res make_string(uint8_t const * d, size_t n) {
+static lean_obj_res make_string(uint8_t const * d, size_t n, int lv) {
     lean_object * r = lean_alloc_string(n + 1, n + 1, 0);
     uint8_t * o = (uint8_t *)lean_to_string(r)->m_data;
-    size_t c = copy_count(o, d, n);
+    size_t c = copy_count(o, d, n, lv);
     o[n] = 0;
     lean_to_string(r)->m_length = n - c;
     return r;
@@ -212,9 +206,10 @@ __attribute__((target("avx2"))) static int is_utf8_avx2(uint8_t const * d, size_
 }
 #endif
 
-static int is_utf8(uint8_t const * d, size_t n) {
+static int is_utf8(uint8_t const * d, size_t n, int lv) {
+    (void)lv;
 #if JSON_LIB_X86
-    if (n >= 32 && level() >= 2) return is_utf8_avx2(d, n);
+    if (n >= 32 && lv >= 2) return is_utf8_avx2(d, n);
 #endif
     size_t k = 0;
     while (k < n) {
@@ -247,8 +242,9 @@ LEAN_EXPORT __attribute__((flatten)) lean_obj_res json_lib_slice(b_lean_obj_arg 
     if (j > size) j = size;
     size_t n = i < j ? j - i : 0;
     uint8_t const * d = lean_sarray_cptr(a) + (n ? i : 0);
-    if (!is_utf8(d, n)) return lean_mk_string("");
-    return make_string(d, n);
+    int lv = level();
+    if (!is_utf8(d, n, lv)) return lean_mk_string("");
+    return make_string(d, n, lv);
 }
 
 /* A position given as `Nat`: one that is not a scalar is beyond every array. */
@@ -261,17 +257,19 @@ LEAN_EXPORT __attribute__((flatten)) lean_obj_res json_lib_extract(b_lean_obj_ar
     size_t b = position(i), e = position(j);
     if (e > size) e = size;
     size_t n = b < e ? e - b : 0;
-    return make_string(lean_sarray_cptr(a) + (n ? b : 0), n);
+    return make_string(lean_sarray_cptr(a) + (n ? b : 0), n, level());
 }
 
 /* `JsonLib.Internal.ofBytesC b` = `ofBytes b` (`JsonLib/Internal/Text.lean`): the bytes as a string if they are UTF-8, otherwise "".
    The decoding of strings with escapes ends with it. */
-LEAN_EXPORT __attribute__((flatten)) lean_obj_res json_lib_of_bytes(b_lean_obj_arg b) {
+static inline lean_obj_res of_bytes(b_lean_obj_arg b, int lv) {
     size_t n = lean_sarray_size(b);
     uint8_t const * d = lean_sarray_cptr(b);
-    if (!is_utf8(d, n)) return lean_mk_string("");
-    return make_string(d, n);
+    if (!is_utf8(d, n, lv)) return lean_mk_string("");
+    return make_string(d, n, lv);
 }
+
+LEAN_EXPORT __attribute__((flatten)) lean_obj_res json_lib_of_bytes(b_lean_obj_arg b) { return of_bytes(b, level()); }
 
 /* ---- Digits ---- */
 
@@ -732,11 +730,10 @@ static size_t string_end_level0(uint8_t const * d, size_t n, size_t k, size_t es
    number of its entry, `2 * (j + 1) + esc'` for the closing quotation mark at `j`, where `esc'` says whether there was an escape
    (`esc` or one from `i` on), or 0 if the string is not right before it or the text ends. Lean calls it after the first 16 bytes
    (`stringEndWithC`), so it is not made for short strings. */
-LEAN_EXPORT lean_obj_res json_lib_string_end(b_lean_obj_arg a, size_t i, uint8_t esc) {
+static inline lean_obj_res string_end(b_lean_obj_arg a, size_t i, uint8_t esc, int lv) {
     size_t n = lean_sarray_size(a);
     if (i >= n) return lean_box(0);
     uint8_t const * d = lean_sarray_cptr(a);
-    int lv = level();
     size_t r;
 #if JSON_LIB_X86
     if (lv >= 2) r = string_end_level2(d, n, i, esc);
@@ -746,6 +743,8 @@ LEAN_EXPORT lean_obj_res json_lib_string_end(b_lean_obj_arg a, size_t i, uint8_t
     else r = string_end_level0(d, n, i, esc);
     return lean_usize_to_nat(r);
 }
+
+LEAN_EXPORT lean_obj_res json_lib_string_end(b_lean_obj_arg a, size_t i, uint8_t esc) { return string_end(a, i, esc, level()); }
 
 /* ---- The index ----
 
@@ -980,7 +979,7 @@ __attribute__((noinline)) static int entries_level1(uint8_t const * d, size_t n,
 __attribute__((noinline)) static int entries_level0(uint8_t const * d, size_t n, words * out) { return entries(d, n, out, 0); }
 
 /* `JsonLib.Internal.indexTextC a` = `indexText a` (`JsonLib/Internal/Index.lean`). */
-LEAN_EXPORT lean_obj_res json_lib_index_text(b_lean_obj_arg a) {
+static lean_obj_res index_text(b_lean_obj_arg a, int lv) {
     size_t n = lean_sarray_size(a);
     uint8_t const * d = lean_sarray_cptr(a);
     /* every position below 2^38, as `go` needs it to pack an entry: tested once here, as a test for each token cost 10 % */
@@ -993,7 +992,6 @@ LEAN_EXPORT lean_obj_res json_lib_index_text(b_lean_obj_arg a) {
         es.p = (uint64_t *)malloc(es.cap * sizeof(uint64_t));
         if (!es.p) return lp_JsonLib_JsonLib_Internal_indexText(a);
     }
-    int lv = level();
     int ok;
 #if JSON_LIB_X86
     if (lv >= 2) ok = entries_level2(d, n, &es);
@@ -1013,25 +1011,19 @@ LEAN_EXPORT lean_obj_res json_lib_index_text(b_lean_obj_arg a) {
     return r ? r : lp_JsonLib_JsonLib_Internal_indexText(a);
 }
 
-/* ---- For the tests (`Routines.lean`): the routines at a level chosen ---- */
+LEAN_EXPORT lean_obj_res json_lib_index_text(b_lean_obj_arg a) { return index_text(a, level()); }
 
-LEAN_EXPORT lean_obj_res json_lib_index_text_at(uint8_t want, b_lean_obj_arg a) {
-    int old = with_level(want);
-    lean_object * r = json_lib_index_text(a);
-    vector_level = old;
-    return r;
+/* ---- For the tests (`Routines.lean`): the routines at a level chosen, at most the one found ---- */
+
+LEAN_EXPORT uint8_t json_lib_vector_level(lean_obj_arg unit) {
+    (void)unit;
+    return (uint8_t)level();
 }
+
+LEAN_EXPORT lean_obj_res json_lib_index_text_at(uint8_t want, b_lean_obj_arg a) { return index_text(a, at_most(want)); }
 
 LEAN_EXPORT lean_obj_res json_lib_string_end_at(uint8_t want, b_lean_obj_arg a, size_t i, uint8_t esc) {
-    int old = with_level(want);
-    lean_object * r = json_lib_string_end(a, i, esc);
-    vector_level = old;
-    return r;
+    return string_end(a, i, esc, at_most(want));
 }
 
-LEAN_EXPORT lean_obj_res json_lib_of_bytes_at(uint8_t want, b_lean_obj_arg b) {
-    int old = with_level(want);
-    lean_object * r = json_lib_of_bytes(b);
-    vector_level = old;
-    return r;
-}
+LEAN_EXPORT lean_obj_res json_lib_of_bytes_at(uint8_t want, b_lean_obj_arg b) { return of_bytes(b, at_most(want)); }
