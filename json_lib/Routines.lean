@@ -243,7 +243,7 @@ c_routine /-- The level of vector instructions that the routines in C found: 0 (
 /-- The levels at which the routines are compared: all from 0 to the one found; `[0]` without the routines in C. -/
 def levels : List UInt8 := in_c% ((List.range ((vectorLevelC ()).toNat + 1)).map Nat.toUInt8) else [0]
 
-c_routine /-- `indexText` by the routine in C at the level `l` at most (`with_level` in `c/routines.c`). -/
+c_routine /-- `indexText` by the routine in C at the level `l` at most: an argument of the routine, nothing global changes. -/
 @[extern "json_lib_index_text_at"] def indexTextAtC (_ : UInt8) (a : @& ByteArray) : Indexed := indexText a
 
 c_routine /-- `stringEnd` by the routine in C at the level `l` at most, from `i` itself (the library looks at the first 16 bytes in
@@ -315,9 +315,81 @@ def checkOfBytes (t : Tally) (b : ByteArray) : IO Tally := do
     t ← t.check "ofBytes at a level" (same (ofBytesAt l b) ref) fun _ => s!"level {l}: {b}"
   return t
 
-/-- `indexText`, from `go` (which has no routine). -/
+instance : Inhabited Indexed := ⟨.complete #[]⟩
+
+/-- `go` (`JsonLib/Internal/Index.lean`), written again here with `stringEndRef` in place of `stringEnd`, which is compiled to the
+routine in C for the ends of strings: so the index is compared with a reference that has no C in it. -/
+partial def goRef (a : ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : Indexed :=
+  let j := skipWs a i
+  if h : j < a.usize then
+    let b := a.uget j (lt_size h)
+    match m with
+    | .value =>
+      if b = 0x22 then
+        let v := stringEndRef a (j + 1) false
+        let e := (v / 2).toUSize
+        if i < e then goRef a .after e (t.push (stringEntry j e v)) st else .stopped .value j t st
+      else if b = 0x5B then
+        let k := skipWs a (j + 1)
+        if h' : k < a.usize then
+          let o := t.size
+          let t := t.push (openEntry j 2)
+          if a.uget k (lt_size h') = 0x5D then goRef a .after (k + 1) (let n := t.size - o; setRest t o n) st
+          else goRef a .value k t (.array o st)
+        else .stopped .value j t st
+      else if b = 0x7B then
+        let k := skipWs a (j + 1)
+        if h' : k < a.usize then
+          let o := t.size
+          let t := t.push (openEntry j 3)
+          if a.uget k (lt_size h') = 0x7D then goRef a .after (k + 1) (let n := t.size - o; setRest t o n) st
+          else goRef a .name k t (.object o st)
+        else .stopped .value j t st
+      else if b = 0x2D ∨ isDigit b then
+        let e := integerEnd a (if b = 0x2D then j + 1 else j)
+        if i < e then goRef a .after e (t.push (scalarEntry j e 0)) st else .stopped .value j t st
+      else if b = 0x6E then
+        let e := literalEnd a (j + 1) [0x75, 0x6C, 0x6C]
+        if i < e then goRef a .after e (t.push (scalarEntry j e 4)) st else .stopped .value j t st
+      else if b = 0x74 then
+        let e := literalEnd a (j + 1) [0x72, 0x75, 0x65]
+        if i < e then goRef a .after e (t.push (scalarEntry j e 5)) st else .stopped .value j t st
+      else if b = 0x66 then
+        let e := literalEnd a (j + 1) [0x61, 0x6C, 0x73, 0x65]
+        if i < e then goRef a .after e (t.push (scalarEntry j e 6)) st else .stopped .value j t st
+      else .stopped .value j t st
+    | .name =>
+      if b = 0x22 then
+        let v := stringEndRef a (j + 1) false
+        let e := (v / 2).toUSize
+        if i < e then
+          let c := skipWs a e
+          if h' : c < a.usize then
+            if a.uget c (lt_size h') = 0x3A then
+              goRef a .value (c + 1) (t.push (stringEntry j e v)) st
+            else .stopped .name j t st
+          else .stopped .name j t st
+        else .stopped .name j t st
+      else .stopped .name j t st
+    | .after =>
+      match st with
+      | .nil => .stopped .after j t .nil
+      | .array o st' =>
+        if b = 0x2C then goRef a .value (j + 1) t (.array o st')
+        else if b = 0x5D then goRef a .after (j + 1) (let n := t.size - o; setRest t o n) st'
+        else .stopped .after j t (.array o st')
+      | .object o st' =>
+        if b = 0x2C then goRef a .name (j + 1) t (.object o st')
+        else if b = 0x7D then goRef a .after (j + 1) (let n := t.size - o; setRest t o n) st'
+        else .stopped .after j t (.object o st')
+  else
+    match m, st with
+    | .after, .nil => .complete t
+    | m, st => .stopped m j t st
+
+/-- `indexText`, from `goRef`. -/
 def indexRef (a : ByteArray) : Indexed :=
-  match go a .value 0 (Array.mkEmpty (reserved a.size)) .nil with
+  match goRef a .value 0 (Array.mkEmpty (reserved a.size)) .nil with
   | .complete t => .complete (tight a.size t)
   | o => o
 
@@ -512,6 +584,17 @@ def runIndexEdges (x : IndexTally) : IO IndexTally := do
           #[0x30] ++ ds] do
         x ← checkIndex x ⟨num ++ bytes after⟩
         x ← checkIndex x ⟨bytes "[" ++ num ++ bytes after ++ bytes "]"⟩
+  -- numbers one after the other in an array, which the routine reads in a loop of their own: every pair of numbers right and
+  -- wrong and of other values, with every separator, also in an object, and cut at every place
+  let nums := ["0", "-0", "7", "-7", "10", "-10", "01", "-01", "00", "-00", "-", "--1", "0.5", "-0.5e+3", "1E5", "1.", "1e", "-a",
+    "123456789012345678", "-98765432109876543210.25", "\"s\"", "[]", "true", "{}"]
+  for a in nums do
+    for b in nums do
+      for sep in [",", ", ", " ,", ",\n  ", " , ", ",,", ""] do
+        let t := bytes ("[" ++ a ++ sep ++ b ++ sep ++ a ++ "]")
+        x ← checkIndex x ⟨t⟩
+        x ← checkIndex x ⟨bytes ("{\"k\":[" ++ a ++ sep ++ b ++ "],\"l\":" ++ b ++ "}")⟩
+        for q in [0:t.size] do x ← checkIndex x ⟨t.extract 0 q⟩
   -- literals, whole and cut, and every short text of the bytes of JSON
   for lit in ["true", "false", "null", "tru", "fals", "nul", "truex", "nulll", "True", "nan", "-", "--1", "+1", ".5", "01"] do
     x ← checkIndex x ⟨bytes lit⟩
