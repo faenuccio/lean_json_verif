@@ -783,6 +783,12 @@ static uint64_t * grow(uint64_t * p, size_t n, size_t cap, uint64_t const * own)
 
 ALWAYS int is_ws(uint8_t b) { return b == ' ' || b == '\n' || b == '\r' || b == '\t'; }
 ALWAYS int is_digit(uint8_t b) { return (uint8_t)(b - '0') <= 9; }
+/* Whether a number may begin with `b`: `-` or a digit, in one test of a bit (bit 0 for `-`, 3 to 12 for the digits), so that the
+   compiler makes no branch on `-` alone, which the processor guesses wrongly for numbers with and without sign in turn. */
+ALWAYS int starts_number(uint8_t b) {
+    unsigned t = (uint8_t)(b - '-');
+    return (t < 13) & (0x1FF9u >> (t & 15));
+}
 
 #if JSON_LIB_X86
 static inline size_t skip_ws16(uint8_t const * d, size_t n, size_t k) {
@@ -829,35 +835,65 @@ ALWAYS size_t skip_ws(uint8_t const * d, size_t n, size_t k, int lv) {
     return k;
 }
 
-/* The first byte from `k` that is not a digit. The first two are tested alone: many numbers are that short. */
+/* Bytes that are not digits in the word `x` of eight bytes: bit 7 of each such byte, exactly (no carry crosses a byte). */
+static inline uint64_t not_digits8(uint64_t x) {
+    uint64_t t = x ^ 0x3030303030303030ULL; /* a digit is now 0 to 9 */
+    uint64_t u = (t & 0xF0F0F0F0F0F0F0F0ULL) | (((t & 0x0F0F0F0F0F0F0F0FULL) + 0x0606060606060606ULL) & 0x1010101010101010ULL);
+    return (((u & 0x7F7F7F7F7F7F7F7FULL) + 0x7F7F7F7F7F7F7F7FULL) | u) & 0x8080808080808080ULL;
+}
+
+/* The first byte in memory of those whose bit 7 is set in `m`, which is not 0. */
+static inline size_t first_byte(uint64_t m) {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    return (size_t)__builtin_clzll(m) / 8;
+#else
+    return (size_t)__builtin_ctzll(m) / 8;
+#endif
+}
+
+/* The first byte from `k` that is not a digit. As `digitsEnd` is compiled in Lean: 16 bytes at once from the first, with no byte
+   tested alone, so that the time does not depend on how many digits there are, and no branch is guessed wrongly where numbers of
+   different lengths follow each other (two bytes tested alone before the block made integers 1.4 to 1.8 times as slow as Lean). */
 ALWAYS size_t digits_end(uint8_t const * d, size_t n, size_t k, int lv) {
     (void)lv;
-    if (k >= n || !is_digit(d[k])) return k;
-    k++;
-    if (k >= n || !is_digit(d[k])) return k;
-    k++;
 #if JSON_LIB_X86
-    if (lv >= 1)
+    if (lv >= 1) {
         for (; n - k >= 16; k += 16) {
             u16v v;
             __builtin_memcpy(&v, d + k, 16);
             unsigned m = mask16((u16v)(v - splat16('0')) > splat16(9));
             if (m) return k + (size_t)__builtin_ctz(m);
         }
+    } else
 #endif
+        for (; n - k >= 16; k += 16) {
+            uint64_t x, y;
+            __builtin_memcpy(&x, d + k, 8);
+            __builtin_memcpy(&y, d + k + 8, 8);
+            uint64_t mx = not_digits8(x), my = not_digits8(y);
+            if (mx) return k + first_byte(mx);
+            if (my) return k + 8 + first_byte(my);
+        }
     while (k < n && is_digit(d[k])) k++;
     return k;
 }
 
-/* After a number from `j`: its end, or 0 (`numberEnd`). */
-ALWAYS size_t number_end(uint8_t const * d, size_t n, size_t j, int lv) {
-    size_t k = j;
-    if (k < n && d[k] == '-') k++;
-    if (k >= n) return 0;
-    if (d[k] == '0') k++;
-    else if (d[k] >= '1' && d[k] <= '9') k = digits_end(d, n, k + 1, lv);
-    else return 0;
-    if (k < n && d[k] == '.') {
+/* After a number from `j`, whose first byte `c` is `-` or a digit: its end, or 0 where the number is not right or `go` has to
+   decide (`numberEnd`). The digits after the first byte are found first, from `j + 1`, whatever `c` is; the rules for `-` and `0`
+   are then checked with operations on bits, and one branch that is never taken where the text is JSON. So the end of the digits
+   depends on `j` only, not on the byte read there: with a branch on `-`, which the processor guesses wrongly for numbers with and
+   without sign in turn, or `j + (c == '-')`, which made each number wait for the byte, numbers took up to 1.7 ns longer each. A
+   `0` followed by digits is left to `go` (which stops after the `0`). */
+ALWAYS size_t number_end(uint8_t const * d, size_t n, size_t j, uint8_t c, int lv) {
+    size_t k = digits_end(d, n, j + 1, lv);
+    uint8_t c1 = j + 1 < n ? d[j + 1] : 0;
+    int minus = c == '-', zero = c == '0';
+    if ((minus & ((k == j + 1) | ((c1 == '0') & (k != j + 2)))) | (zero & (k != j + 1))) return 0;
+    if (k >= n) return k;
+    uint8_t x = d[k];
+    /* most numbers have neither a fraction nor an exponent: one test */
+    if (LEAN_LIKELY((x != '.') & ((x | 0x20) != 'e'))) return k;
+    if (x == '.') {
         size_t s = k + 1;
         k = digits_end(d, n, s, lv);
         if (k == s) return 0;
@@ -931,7 +967,7 @@ ALWAYS int entries(uint8_t const * d, size_t n, words * out, int lv) {
                 continue;
             }
             size_t e, kind;
-            if (c == '-' || is_digit(c)) { e = number_end(d, n, j, lv); kind = 0; }
+            if (starts_number(c)) { e = number_end(d, n, j, c, lv); kind = 0; }
             else if (c == 'n') { e = (n - j >= 4 && d[j + 1] == 'u' && d[j + 2] == 'l' && d[j + 3] == 'l') ? j + 4 : 0; kind = 4; }
             else if (c == 't') { e = (n - j >= 4 && d[j + 1] == 'r' && d[j + 2] == 'u' && d[j + 3] == 'e') ? j + 4 : 0; kind = 5; }
             else if (c == 'f') {
@@ -942,6 +978,30 @@ ALWAYS int entries(uint8_t const * d, size_t n, words * out, int lv) {
             PUSH(ep, en, ecap, out->own, (8 * j + kind) + ((uint64_t)(e - j) << 41));
             k = e;
             mode = AFTER;
+            if (kind == 0 && depth && !(sp[depth - 1] & 1))
+                /* Numbers one after the other in an array, in a loop of their own: few instructions for each, so that the time
+                   is that of finding where each ends. Anything else is left to the loop above, from the last number. */
+                for (;;) {
+                    size_t q = k;
+                    if (q >= n) break;
+                    if (d[q] != ',') {
+                        q = skip_ws(d, n, q, lv);
+                        if (q >= n || d[q] != ',') break;
+                    }
+                    size_t s = q + 1;
+                    if (s >= n) break;
+                    uint8_t b = d[s];
+                    if (!starts_number(b)) {
+                        s = skip_ws(d, n, s, lv);
+                        if (s >= n) break;
+                        b = d[s];
+                        if (!starts_number(b)) break;
+                    }
+                    size_t f = number_end(d, n, s, b, lv);
+                    if (!f || f - s >= SCALARS) goto done;
+                    PUSH(ep, en, ecap, out->own, 8 * s + ((uint64_t)(f - s) << 41));
+                    k = f;
+                }
             continue;
         }
         /* after a value: a comma or the end of the innermost array or object */
