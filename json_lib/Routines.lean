@@ -160,11 +160,22 @@ def checkString (t : Tally) (out s : String) : IO Tally := do
         fun _ => s!"{ascii} {repr s}"
   return t
 
-/-- `floatAt` on the text `s` of a number, against its definition compiled from Lean: the same 64 bits. -/
+/-- `floatAt a i e` against its definition compiled from Lean: the same 64 bits. -/
+def checkFloatAt (t : Tally) (a : ByteArray) (i e : Nat) : IO Tally :=
+  let ref := match number a i.toUSize e.toUSize with | ⟨neg, c, x, _⟩ => JsonNumber.floatOf neg c x
+  let got := floatAt a i.toUSize e.toUSize
+  t.check "floatAt" (got.toBits == ref.toBits) fun _ => s!"{a} {i} {e}: {got} for {ref}"
+
+/-- `floatAt` on the text `s` of a number, alone and between bytes before and after it (a prefix of 1 to 3 bytes, digits or
+others, and a suffix of digits, `e`, a point or a comma), so that `i > 0` and the bytes after `e` are not read. -/
 def checkFloat (t : Tally) (s : String) : IO Tally := do
   let a := s.toUTF8
-  let ref := match number a 0 a.usize with | ⟨neg, c, x, _⟩ => JsonNumber.floatOf neg c x
-  t.check "floatAt" ((floatAt a 0 a.usize).toBits == ref.toBits) fun _ => s!"{s}: {floatAt a 0 a.usize} for {ref}"
+  let mut t ← checkFloatAt t a 0 a.size
+  let pre := ByteArray.mk #[0x37, 0x2D, 0x5B]
+  for k in [1, 3] do
+    let b := pre.extract 0 k ++ a ++ ByteArray.mk #[0x35, 0x65, 0x2E, 0x2C]
+    t ← checkFloatAt t b k (k + a.size)
+  return t
 
 /-- `n` random digits, the first not 0 if `lead`. -/
 def randomDigits (r : Rng) (n : Nat) (lead : Bool) : String × Rng := Id.run do
@@ -308,6 +319,19 @@ def run : IO Tally := do
     "1e0000001", "1e-0000000400", "1e+999999", "1e-999999", "123e0000000", "1e1000000", "0.000001e1000000",
     "8.98846567431158e307", "4.940656458412465441765687928682213723651e-324", "3.141592653589793238462643383279"]
   for s in edges do
+    t ← checkFloat t s
+  -- zeros in every form, and texts that are not numbers (the indexer accepts none of them, the definition is still the meaning)
+  for s in ["0", "-0", "0.0", "-0.0", "0e5", "-0e5", "0E+5", "0.000e-400", "-0.000e+400", "0e0000001", "00", "-00.0", "000e1",
+      "-", "", ".", "e", "0.", "0e", "-e5", ".5", "1.", "1e", "1e+", "--1", "1.2.3", "1e5e5", "0x1", " 1", "1 ", "+1"] do
+    t ← checkFloat t s
+  for _ in [0:200000] do
+    let (n, r1) := r.below 30; r := r1
+    let mut s := ""
+    for _ in [0:n] do
+      let (k, r2) := r.below 13; r := r2
+      s := s.push "0123456789.e-".toList[k]!
+      let (z, r3) := r.below 3; r := r3
+      if z = 0 then s := s.push '0'
     t ← checkFloat t s
   for k in [0:701] do
     for m in ["1", "9", "5", "12345678901234567", "1234567890123456789", "12345678901234567891"] do
