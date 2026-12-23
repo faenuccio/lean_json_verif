@@ -11,7 +11,7 @@ Run by `bench.py speed`, or
 
 where each RUN is a directory of results. Each test has a scale of its own: in each run, the geometric mean of the two middle ones of the four
 other libraries of `OTHERS`. It does not depend on ours, one extreme result does not move it, and as it comes from the same run, results of several days fit together.
-A test is shown if all five libraries have it, ours at every step. From the step of the routines in C on, ours has two lines: with the routines (solid), and the same version all in Lean (dashed; the step of `steps.toml` with `pure = true`). The libraries of `ALSO` are drawn on the same scale, which they do not change, where they were measured.
+A test is shown if all five libraries have it, ours at every step. From the step of the routines in C on, ours has two lines: with the routines (solid), and the same version all in Lean (dashed; the steps of `steps.toml` with `pure = true`, each the version of its commit all in Lean). The libraries of `ALSO` are drawn on the same scale, which they do not change, where they were measured.
 """
 
 import argparse
@@ -187,10 +187,13 @@ class Line:
         self.marks.set_visible(shown)
 
 
-def draw(speeds, steps, lean, groups, chart):
-    """The picture at the last step; also the lines of ours with their values, and the text that names the step. `lean` is the
-    step of the same version all in Lean, if there is one: its line starts at the first step that has the commit."""
-    first_lean = next((i for i, step in enumerate(steps) if lean and step["commit"] == lean["commit"]), 0)
+def draw(speeds, steps, leans, groups, chart):
+    """The picture at the last step; also the lines of ours with their values, and the text that names the step. `leans` are
+    the steps of a version all in Lean, in order: the line starts at the first step that has the commit of the first, and from the step of
+    each on it shows that one."""
+    starts = [next((i for i, step in enumerate(steps) if step["commit"] == lean["commit"]), 0) for lean in leans]
+    first_lean = starts[0] if starts else 0
+    lean = leans[0] if leans else None
     _, heading, quantity, scale, (low, high), ticks, _, words = chart
     axis = Axis(chart)
     figure, both = plt.subplots(2, 1, figsize=(15, 10), sharex=True, sharey=True, facecolor=SURFACE)
@@ -218,8 +221,8 @@ def draw(speeds, steps, lean, groups, chart):
             moving.append((line(mine[-1], label="ours", color=OURS, marker="o", markersize=9, linewidth=3, zorder=5), mine, 0))
             if lean:
                 # Before its first step the line of ours all in Lean has the values of ours, and is not shown.
-                same = [[speeds.ours(point, task + suffix, lean) for point, _ in tests]]
-                values = mine[:first_lean] + same * (len(steps) - first_lean)
+                same = [[speeds.ours(point, task + suffix, pure) for point, _ in tests] for pure in leans]
+                values = mine[:first_lean] + [same[max(k for k, start in enumerate(starts) if start <= i)] for i in range(first_lean, len(steps))]
                 moving.append((line(values[-1], label=LEAN_LABEL, color=OURS, markersize=9, linewidth=3, zorder=6, **LEAN_STYLE), values, first_lean))
         axes.set_title(title, loc="left", color=INK, fontweight="bold", fontsize=12)
         axes.set_ylabel(quantity, color=QUIET)
@@ -292,10 +295,10 @@ def main():
     for step in steps:
         step.setdefault("title", step["name"])
     groups = layout(speeds, steps)
-    lean = next((step for step in steps if step.get("pure")), None)
-    steps = [step for step in steps if not step.get("pure")]  # the versions; the one all in Lean is a second line of the last
+    leans = [step for step in steps if step.get("pure")]
+    steps = [step for step in steps if not step.get("pure")]  # the versions; those all in Lean are a second line
     for chart in CHARTS:
-        figure, moving, stage, axis = draw(speeds, steps, lean, groups, chart)
+        figure, moving, stage, axis = draw(speeds, steps, leans, groups, chart)
         figure.savefig(arguments.to / f"{chart[0]}.png", dpi=110, metadata={"Software": None})
         animate(figure, moving, stage, axis, steps, arguments.to / f"{chart[0]}.gif")
         plt.close(figure)
