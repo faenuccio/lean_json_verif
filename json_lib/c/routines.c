@@ -790,15 +790,17 @@ LEAN_EXPORT lean_obj_res json_lib_string_end(b_lean_obj_arg a, size_t i, uint8_t
 LEAN_EXPORT lean_object * lp_JsonLib_JsonLib_Internal_indexText(b_lean_obj_arg a);
 /* `JsonLib.Internal.indexFrom`: `go` from a point between two tokens, as `indexText` ends. It takes its arguments as its own. */
 LEAN_EXPORT lean_object * json_lib_index_from(lean_obj_arg a, uint8_t mode, size_t i, lean_obj_arg t, lean_obj_arg st);
+/* `JsonLib.Internal.stringEntryOf`: the entry of a string, as `go` packs it, also where it does not fit in a word. */
+LEAN_EXPORT lean_object * json_lib_string_entry(size_t j, size_t e, size_t v);
 void * realloc(void *, size_t);
 void free(void *);
 
 /* Words in a buffer that starts as `own` (on the machine stack) and moves to the heap when it is full. */
 typedef struct { uint64_t * p; size_t n, cap; uint64_t * own; } words;
 
-/* Where `go` takes over from the routine: at `k`, in the mode `mode`, with the first `n` entries of the buffer and the open arrays
-   and objects `stack` (a `Stack`). */
-typedef struct { size_t k, n; uint8_t mode; lean_object * stack; } resume;
+/* Where `go` takes over from the routine: at `k`, in the mode `mode`, with the first `n` entries of the buffer, then the entry of
+   the string from `j` to `v / 2` if `v` is not 0, and the open arrays and objects `stack` (a `Stack`). */
+typedef struct { size_t k, n, j, v; uint8_t mode; lean_object * stack; } resume;
 
 /* The `n` words of the buffer `p` of `cap` words, in one of `2 * cap` on the heap, or 0 if there is no memory (then `p` is kept). */
 static uint64_t * grow(uint64_t * p, size_t n, size_t cap, uint64_t const * own) {
@@ -981,6 +983,7 @@ ALWAYS int entries(uint8_t const * d, size_t n, words * out, resume * r, int lv)
     /* the last point between two tokens: `go` takes over from there where a token is not right or its entry does not fit */
     size_t rk = 0, ren = en;
     uint8_t rmode = VALUE;
+    r->v = 0;
     for (;;) {
         rk = k;
         ren = en;
@@ -998,7 +1001,21 @@ ALWAYS int entries(uint8_t const * d, size_t n, words * out, resume * r, int lv)
                 v = j + 1 < n ? string_end_scan(d, n, j + 1, 0, lv) : 0;
                 if (!v) goto done;
                 size_t e = v / 2;
-                if (e - j >= STRINGS) goto done;
+                if (LEAN_UNLIKELY(e - j >= STRINGS)) {
+                    /* `go` goes on after the string, with its entry made in Lean (`stringEntryOf`): a long string is not
+                       scanned again */
+                    size_t q = e;
+                    if (mode == NAME) {
+                        q = skip_ws(d, n, e, lv);
+                        if (q >= n || d[q] != ':') goto done;
+                        q++;
+                    }
+                    r->v = v;
+                    r->j = j;
+                    rk = q;
+                    rmode = mode == NAME ? VALUE : AFTER;
+                    goto done;
+                }
                 PUSH(ep, en, ecap, out->own, (8 * j + 1) + ((uint64_t)(2 * (e - j) + (v & 1)) << 41));
                 if (mode == NAME) {
                     size_t q = skip_ws(d, n, e, lv);
@@ -1134,11 +1151,12 @@ static lean_obj_res index_text(b_lean_obj_arg a, int lv) {
 #endif
     if (lv == 1) ok = entries_level1(d, n, &es, &rs);
     else ok = entries_level0(d, n, &es, &rs);
-    size_t m = ok ? es.n : rs.n;
+    size_t m = ok ? es.n : rs.n, big = !ok && rs.v;
     /* `go` may push more entries: room for them, as it reserves room itself (`reserved`) */
-    lean_object * t = lean_alloc_array(m, ok ? m : m + (n - rs.k) / 8 + 1);
+    lean_object * t = lean_alloc_array(m + big, ok ? m : m + big + (n - rs.k) / 8 + 1);
     lean_object ** p = lean_array_cptr(t);
     for (size_t k = 0; k < m; k++) p[k] = lean_box(es.p[k]);
+    if (big) p[m] = json_lib_string_entry(rs.j, rs.v / 2, rs.v);
     if (es.p != es.own) free(es.p);
     if (!ok) {
         lean_inc(a);

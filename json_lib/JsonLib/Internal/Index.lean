@@ -557,7 +557,10 @@ def indexText (a : @& ByteArray) : Indexed :=
 
 /-! `indexFrom` is `go` from a point between two tokens, as `indexText` ends: where the routine in C stops (`c/routines.c`), at a
 token that is not right or whose entry would not fit in a word, `go` takes over with the index and the open arrays and objects up to
-there. -/
+there. A string of 2^21 bytes or more is not scanned again: the routine makes its entry with `stringEntryOf`, and `go` goes on after
+it. -/
+
+c_routine @[export json_lib_string_entry] def stringEntryOf (j e v : USize) : Nat := stringEntry j e v.toNat
 
 c_routine @[export json_lib_index_from] def indexFrom (a : ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) :
     Indexed :=
