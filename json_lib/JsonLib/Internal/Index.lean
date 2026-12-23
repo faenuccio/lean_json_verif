@@ -555,8 +555,18 @@ def indexText (a : @& ByteArray) : Indexed :=
   | .complete t => .complete (tight a.size t)
   | o => o
 
+/-! `indexFrom` is `go` from a point between two tokens, as `indexText` ends: where the routine in C stops (`c/routines.c`), at a
+token that is not right or whose entry would not fit in a word, `go` takes over with the index and the open arrays and objects up to
+there. -/
+
+c_routine @[export json_lib_index_from] def indexFrom (a : ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) :
+    Indexed :=
+  match go a m i t st with
+  | .complete t => .complete (tight a.size t)
+  | o => o
+
 -- In C (`c/routines.c`): `go` token after token, with the ends of strings, whitespace and digits found 32 or 16 bytes at a time; for
--- a text that is not JSON, or whose entries would not fit in a word, the routine calls `indexText` itself.
+-- a text that is not JSON, or whose entries would not fit in a word, `go` goes on from there (`indexFrom`).
 c_routine @[extern "json_lib_index_text"] def indexTextC (a : @& ByteArray) : Indexed := indexText a
 c_routine @[csimp] theorem indexText_c : @indexText = @indexTextC := rfl
 

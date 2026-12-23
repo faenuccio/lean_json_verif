@@ -635,6 +635,13 @@ def runIndexLarge (x : IndexTally) : IO IndexTally := do
   for k in [2 ^ 22 - 3, 2 ^ 22 - 2, 2 ^ 22 - 1, 2 ^ 22] do
     x ← checkIndex x ⟨bytes "[" ++ times k (bytes "0,") ++ bytes "0]"⟩
   x ← checkIndex x ⟨bytes "{\"a\":[" ++ times (2 ^ 22) (bytes "0,") ++ bytes "0], \"b\":1}"⟩
+  -- where `go` takes over from the routine: after entries, inside open arrays and objects, in a name, a value and the loop of
+  -- numbers, then right or wrong after
+  let long := Array.replicate (2 ^ 21) 0x61
+  for after in ["", "]", ":1}]}", ",4]", ":[3]},4]"] do
+    x ← checkIndex x ⟨bytes "[1,{\"x\":2,\"" ++ long ++ bytes "\"" ++ bytes after⟩
+    x ← checkIndex x ⟨bytes "[[1,2],{\"a\":\"" ++ long ++ bytes "\"}" ++ bytes after⟩
+    x ← checkIndex x ⟨bytes "{\"k\":[1,2,1" ++ Array.replicate (2 ^ 22) 0x30 ++ bytes "," ++ bytes after⟩
   return x
 
 /-- The ends of strings on random strings of pieces, many with long plain runs so that characters, escapes and ends fall at every

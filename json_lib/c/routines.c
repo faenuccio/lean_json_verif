@@ -578,6 +578,8 @@ slow:
 
 /* ---- Ends of strings ---- */
 
+
+
 #define ALWAYS static inline __attribute__((always_inline))
 
 /* For each byte: 1 if it follows `\` in a two-character escape (`"`, `\`, `/`, `b`, `f`, `n`, `r`, `t`), 2 for `u`; 4 if it is a
@@ -598,38 +600,68 @@ ALWAYS size_t escape_end(uint8_t const * d, size_t n, size_t p) {
     return 0;
 }
 
-/* After the first byte `b` (from 0x80 on) of a character at `p`: the position after it, or 0 (`utf8End`). */
+/* After the first byte `b` (from 0x80 on) of a character at `p`: the position after it, or 0 (`utf8End`). As `utf8EndFast` in Lean:
+   the most common first bytes tested first, without a loop. */
 ALWAYS size_t char_end(uint8_t const * d, size_t n, size_t p, uint8_t b) {
-    size_t m;
-    uint8_t lo = 0x80, hi = 0xBF;
-    if (b >= 0xC2 && b <= 0xDF) m = 1;
-    else if (b >= 0xE0 && b <= 0xEF) { m = 2; if (b == 0xE0) lo = 0xA0; if (b == 0xED) hi = 0x9F; }
-    else if (b >= 0xF0 && b <= 0xF4) { m = 3; if (b == 0xF0) lo = 0x90; if (b == 0xF4) hi = 0x8F; }
+    size_t i = p + 1;
+    if ((uint8_t)(b - 0xC2) < 0x1E) return i < n && (uint8_t)(d[i] ^ 0x80) < 0x40 ? i + 1 : 0;
+    if ((uint8_t)(b - 0xE1) < 0x0F && b != 0xED)
+        return n - i >= 2 && (uint8_t)((d[i] ^ 0x80) | (d[i + 1] ^ 0x80)) < 0x40 ? i + 2 : 0;
+    size_t m; /* the bytes after the second */
+    uint8_t lo, hi; /* the bounds of the second */
+    if ((uint8_t)(b - 0xE0) < 0x10) { m = 1; lo = b == 0xE0 ? 0xA0 : 0x80; hi = b == 0xED ? 0x9F : 0xBF; }
+    else if ((uint8_t)(b - 0xF0) < 5) { m = 2; lo = b == 0xF0 ? 0x90 : 0x80; hi = b == 0xF4 ? 0x8F : 0xBF; }
     else return 0;
-    if (n - p <= m) return 0;
-    if (d[p + 1] < lo || d[p + 1] > hi) return 0;
-    for (size_t t = 2; t <= m; t++) if ((d[p + t] & 0xC0) != 0x80) return 0;
-    return p + m + 1;
+    if (n - i <= m || d[i] < lo || d[i] > hi || (uint8_t)(d[i + 1] ^ 0x80) >= 0x40) return 0;
+    if (m == 2 && (uint8_t)(d[i + 2] ^ 0x80) >= 0x40) return 0;
+    return i + m + 1;
 }
 
-/* The end of a string from `k < n`: `2 * (j + 1) + esc'` for the closing quotation mark at `j`, or 0. Byte by byte, with 16 plain
-   bytes at a time at level 1 and above. */
+/* Marks of 16 bytes in plain C: bit `i` is 1 for byte `i` if `f` of it is 1, in the form of `marks` in Lean
+   (`JsonLib/Internal/Marks.lean`), which the C compiler makes into a few vector instructions where the processor has them (SSE2 on
+   x86-64, Neon on 64-bit ARM), as it does for the code in Lean. Words of eight bytes with operations on bits in place of that made
+   long strings 4 times as slow as the code in Lean. */
+#define MARKS16(p, f) ({ \
+        uint8_t const * q_ = (p); \
+        unsigned m_ = 0; \
+        for (int i_ = 0; i_ < 16; i_++) m_ |= (unsigned)f(q_[i_]) << i_; \
+        m_; })
+
+ALWAYS unsigned not_plain_bit(uint8_t b) { return (b == '"') | (b == '\\') | ((uint8_t)(b + 0x80) < 0xA0); }
+ALWAYS unsigned not_ws_bit(uint8_t b) { return ((b == ' ') | (b == '\n') | ((b & 0xFB) == 0x09)) ^ 1; }
+ALWAYS unsigned not_digit_bit(uint8_t b) { return (uint8_t)(b - '0') > 9; }
+
+/* Keeps the compiler from computing the position of a byte found before it knows that one is found: on the way to the next block
+   it would wait for the mask of each block, which made long strings 6 times as slow at level 1. */
+#define HIDE(m) __asm__("" : "+r"(m))
+
+ALWAYS int is_special(uint8_t b) { return b < 0x20 || b >= 0x80 || b == '"' || b == '\\'; }
+
+/* The end of a string from `k < n`: `2 * (j + 1) + esc'` for the closing quotation mark at `j`, or 0. As `stringEnd` is compiled in
+   Lean (`plainEnd`): the first four bytes of a run tested alone, as most runs between two special bytes are short (in text that is
+   not ASCII, a run is often the bytes between two characters), then 16 bytes at a time (`MARKS16`). The same at levels 0 and 1:
+   on x86-64 the compiler makes SSE2 of the marks, and a loop written with SSE2 was a few per cent slower. A block right after each
+   character, or a run looked at byte by byte, made strings of text up to 2.5 times and plain strings up to 10 times as slow as the
+   code in Lean. */
 ALWAYS size_t string_end_scan(uint8_t const * d, size_t n, size_t k, size_t esc, int lv) {
     (void)lv;
     for (;;) {
-#if JSON_LIB_X86
-        if (lv >= 1)
-            while (n - k >= 16) {
-                u16v v;
-                __builtin_memcpy(&v, d + k, 16);
-                unsigned m = mask16((v == splat16('"')) | (v == splat16('\\')) | (v <= splat16(0x1F)) | (v >= splat16(0x80)));
-                if (m) { k += (size_t)__builtin_ctz(m); goto found; }
-                k += 16;
-            }
-#endif
+        if (k >= n) return 0;
+        if (is_special(d[k])) goto found;
+        if (++k >= n) return 0;
+        if (is_special(d[k])) goto found;
+        if (++k >= n) return 0;
+        if (is_special(d[k])) goto found;
+        if (++k >= n) return 0;
+        if (is_special(d[k])) goto found;
+        k++;
+        while (n - k >= 16) {
+            unsigned m = MARKS16(d + k, not_plain_bit);
+            if (m) { HIDE(m); k += (size_t)__builtin_ctz(m); goto found; }
+            k += 16;
+        }
         while (k < n) {
-            uint8_t b = d[k];
-            if (b < 0x20 || b >= 0x80 || b == '"' || b == '\\') goto found;
+            if (is_special(d[k])) goto found;
             k++;
         }
         return 0;
@@ -750,16 +782,23 @@ LEAN_EXPORT lean_obj_res json_lib_string_end(b_lean_obj_arg a, size_t i, uint8_t
 
    `indexText` (`JsonLib/Internal/Index.lean`) token after token, as `go` goes there, with the ends of strings, whitespace and digits
    found 32 or 16 bytes at a time; the entries are kept in a buffer of words, on the stack for small texts, and copied to an array at
-   the end. Where the text is not JSON, or an entry would not fit in a word as `go` packs it, the definition in Lean is called instead,
-   from the start: it decides those cases. (An index in two stages as simdjson makes it was tried and set aside: see
+   the end. Where a token is not right, or its entry would not fit in a word as `go` packs it, `go` takes over from the point before
+   it (`indexFrom`), with the entries and the open arrays and objects up to there: it decides those cases. (Calling `indexText`
+   from the start there made a text cut short after many numbers, or a string of more than 2^21 bytes, 1.5 times as slow as Lean.) (An index in two stages as simdjson makes it was tried and set aside: see
    `docs/proposals/performance.md`.) */
 
 LEAN_EXPORT lean_object * lp_JsonLib_JsonLib_Internal_indexText(b_lean_obj_arg a);
+/* `JsonLib.Internal.indexFrom`: `go` from a point between two tokens, as `indexText` ends. It takes its arguments as its own. */
+LEAN_EXPORT lean_object * json_lib_index_from(lean_obj_arg a, uint8_t mode, size_t i, lean_obj_arg t, lean_obj_arg st);
 void * realloc(void *, size_t);
 void free(void *);
 
 /* Words in a buffer that starts as `own` (on the machine stack) and moves to the heap when it is full. */
 typedef struct { uint64_t * p; size_t n, cap; uint64_t * own; } words;
+
+/* Where `go` takes over from the routine: at `k`, in the mode `mode`, with the first `n` entries of the buffer and the open arrays
+   and objects `stack` (a `Stack`). */
+typedef struct { size_t k, n; uint8_t mode; lean_object * stack; } resume;
 
 /* The `n` words of the buffer `p` of `cap` words, in one of `2 * cap` on the heap, or 0 if there is no memory (then `p` is kept). */
 static uint64_t * grow(uint64_t * p, size_t n, size_t cap, uint64_t const * own) {
@@ -796,7 +835,7 @@ static inline size_t skip_ws16(uint8_t const * d, size_t n, size_t k) {
         u16v v;
         __builtin_memcpy(&v, d + k, 16);
         unsigned m = ~mask16((v == splat16(' ')) | (v == splat16('\n')) | (v == splat16('\r')) | (v == splat16('\t'))) & 0xFFFF;
-        if (m) return k + (size_t)__builtin_ctz(m);
+        if (m) { HIDE(m); return k + (size_t)__builtin_ctz(m); }
     }
     return k;
 }
@@ -806,19 +845,36 @@ __attribute__((target("avx2"))) static inline size_t skip_ws32(uint8_t const * d
         u32v v;
         __builtin_memcpy(&v, d + k, 32);
         unsigned m = ~mask((u32v)((v == splat(' ')) | (v == splat('\n')) | (v == splat('\r')) | (v == splat('\t'))));
-        if (m) return k + (size_t)__builtin_ctz(m);
+        if (m) { HIDE(m); return k + (size_t)__builtin_ctz(m); }
     }
     return k;
 }
 #endif
 
-/* The first byte from `k` that is not whitespace. The first four are tested alone, as `skipWs` is compiled in Lean: many runs are
-   empty, one byte long, or a line break and a few bytes of indentation, which a block would put on the chain from token to token
-   (with two bytes alone, documents indented by one to three bytes were up to 1.7 times as slow as with four). A loop that finds the
-   byte returns it at once (a byte found near the end, with fewer bytes left than its block, is found again by the next loop): one
-   block more on the way would lengthen the chain from token to token, which made indented numbers 1.3 times as slow. */
-ALWAYS size_t skip_ws(uint8_t const * d, size_t n, size_t k, int lv) {
+
+/* Whether the 16 bytes at `d` are all whitespace. */
+ALWAYS int all_ws16(uint8_t const * d, int lv) {
     (void)lv;
+#if JSON_LIB_X86
+    if (lv >= 1) {
+        u16v v;
+        __builtin_memcpy(&v, d, 16);
+        return mask16((v == splat16(' ')) | (v == splat16('\n')) | (v == splat16('\r')) | (v == splat16('\t'))) == 0xFFFF;
+    }
+#endif
+    return MARKS16(d, not_ws_bit) == 0;
+}
+
+/* The first byte from `k` that is not whitespace. The first four are tested alone, as `skipWs` is compiled in Lean: many runs are
+   empty, one byte long, or a line break and a few bytes of indentation. A run that goes on is mostly indentation, of the same
+   length again and again: up to 16 bytes more are looked at one by one, whose end the processor guesses, and whether all 16 are
+   whitespace is one test that only chooses the way. Only runs longer than that are found in blocks. A block where a loop of bytes
+   would do puts its time on the chain from token to token: four bytes alone and then a block made runs of 4 to 12 bytes before
+   short numbers 1.11 to 1.14 times as slow as in Lean, bytes alone up to 16 and then a block made runs of 21 to 60 bytes 1.4 times
+   as slow. A block loop that finds the byte returns it at once (a byte found near the end, with fewer bytes left than its block, is
+   found again by the next loop): one block more on the way would lengthen the chain, which made indented numbers 1.3 times as
+   slow. */
+ALWAYS size_t skip_ws(uint8_t const * d, size_t n, size_t k, int lv) {
     if (k >= n || !is_ws(d[k])) return k;
     k++;
     if (k >= n || !is_ws(d[k])) return k;
@@ -827,6 +883,13 @@ ALWAYS size_t skip_ws(uint8_t const * d, size_t n, size_t k, int lv) {
     k++;
     if (k >= n || !is_ws(d[k])) return k;
     k++;
+    if (n - k >= 16) {
+        if (!all_ws16(d + k, lv)) {
+            while (is_ws(d[k])) k++;
+            return k;
+        }
+        k += 16;
+    }
 #if JSON_LIB_X86
     if (lv >= 2) {
         k = skip_ws32(d, n, k);
@@ -837,24 +900,12 @@ ALWAYS size_t skip_ws(uint8_t const * d, size_t n, size_t k, int lv) {
         if (n - k >= 16) return k;
     }
 #endif
+    for (; n - k >= 16; k += 16) {
+        unsigned m = MARKS16(d + k, not_ws_bit);
+        if (m) { HIDE(m); return k + (size_t)__builtin_ctz(m); }
+    }
     while (k < n && is_ws(d[k])) k++;
     return k;
-}
-
-/* Bytes that are not digits in the word `x` of eight bytes: bit 7 of each such byte, exactly (no carry crosses a byte). */
-static inline uint64_t not_digits8(uint64_t x) {
-    uint64_t t = x ^ 0x3030303030303030ULL; /* a digit is now 0 to 9 */
-    uint64_t u = (t & 0xF0F0F0F0F0F0F0F0ULL) | (((t & 0x0F0F0F0F0F0F0F0FULL) + 0x0606060606060606ULL) & 0x1010101010101010ULL);
-    return (((u & 0x7F7F7F7F7F7F7F7FULL) + 0x7F7F7F7F7F7F7F7FULL) | u) & 0x8080808080808080ULL;
-}
-
-/* The first byte in memory of those whose bit 7 is set in `m`, which is not 0. */
-static inline size_t first_byte(uint64_t m) {
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-    return (size_t)__builtin_clzll(m) / 8;
-#else
-    return (size_t)__builtin_ctzll(m) / 8;
-#endif
 }
 
 /* The first byte from `k` that is not a digit. As `digitsEnd` is compiled in Lean: 16 bytes at once from the first, with no byte
@@ -868,17 +919,13 @@ ALWAYS size_t digits_end(uint8_t const * d, size_t n, size_t k, int lv) {
             u16v v;
             __builtin_memcpy(&v, d + k, 16);
             unsigned m = mask16((u16v)(v - splat16('0')) > splat16(9));
-            if (m) return k + (size_t)__builtin_ctz(m);
+            if (m) { HIDE(m); return k + (size_t)__builtin_ctz(m); }
         }
     } else
 #endif
         for (; n - k >= 16; k += 16) {
-            uint64_t x, y;
-            __builtin_memcpy(&x, d + k, 8);
-            __builtin_memcpy(&y, d + k + 8, 8);
-            uint64_t mx = not_digits8(x), my = not_digits8(y);
-            if (mx) return k + first_byte(mx);
-            if (my) return k + 8 + first_byte(my);
+            unsigned m = MARKS16(d + k, not_digit_bit);
+            if (m) { HIDE(m); return k + (size_t)__builtin_ctz(m); }
         }
     while (k < n && is_digit(d[k])) k++;
     return k;
@@ -921,7 +968,7 @@ ALWAYS size_t number_end(uint8_t const * d, size_t n, size_t j, uint8_t c, int l
 #define SCALARS ((size_t)1 << 22)
 
 /* The entries of the text, as `go` makes them, in `out`; or 0 where the definition in Lean has to decide. */
-ALWAYS int entries(uint8_t const * d, size_t n, words * out, int lv) {
+ALWAYS int entries(uint8_t const * d, size_t n, words * out, resume * r, int lv) {
     enum { VALUE, AFTER, NAME } mode = VALUE;
     /* the entry of each open array or object, times 2, + 1 for objects */
     uint64_t own[64];
@@ -931,7 +978,13 @@ ALWAYS int entries(uint8_t const * d, size_t n, words * out, int lv) {
     size_t en = out->n, ecap = out->cap;
     int ok = 0;
     size_t k = 0;
+    /* the last point between two tokens: `go` takes over from there where a token is not right or its entry does not fit */
+    size_t rk = 0, ren = en;
+    uint8_t rmode = VALUE;
     for (;;) {
+        rk = k;
+        ren = en;
+        rmode = (uint8_t)mode;
         size_t j = skip_ws(d, n, k, lv);
         if (j >= n) break;
         uint8_t c = d[j];
@@ -987,7 +1040,7 @@ ALWAYS int entries(uint8_t const * d, size_t n, words * out, int lv) {
             if (kind == 0 && depth && !(sp[depth - 1] & 1))
                 /* Numbers one after the other in an array, in a loop of their own: few instructions for each, so that the time
                    is that of finding where each ends. Anything else is left to the loop above, from the last number. */
-                for (;;) {
+                for (rk = k, ren = en, rmode = AFTER;;) {
                     size_t q = k;
                     if (q >= n) break;
                     if (d[q] != ',') {
@@ -1006,7 +1059,8 @@ ALWAYS int entries(uint8_t const * d, size_t n, words * out, int lv) {
                     size_t f = number_end(d, n, s, b, lv);
                     if (!f || f - s >= SCALARS) goto done;
                     PUSH(ep, en, ecap, out->own, 8 * s + ((uint64_t)(f - s) << 41));
-                    k = f;
+                    rk = k = f;
+                    ren = en;
                 }
             continue;
         }
@@ -1029,6 +1083,20 @@ ALWAYS int entries(uint8_t const * d, size_t n, words * out, int lv) {
     }
     ok = mode == AFTER && depth == 0;
 done:
+    if (!ok) {
+        r->k = rk;
+        r->n = ren;
+        r->mode = rmode;
+        lean_object * st = lean_box(0);
+        for (size_t i = 0; i < depth; i++) {
+            /* `Stack.array` or `Stack.object`, the innermost first */
+            lean_object * c = lean_alloc_ctor(1 + (unsigned)(sp[i] & 1), 2, 0);
+            lean_ctor_set(c, 0, lean_box(sp[i] / 2));
+            lean_ctor_set(c, 1, st);
+            st = c;
+        }
+        r->stack = st;
+    }
     if (sp != own) free(sp);
     out->p = ep;
     out->n = en;
@@ -1037,12 +1105,12 @@ done:
 }
 
 #if JSON_LIB_X86
-__attribute__((target("avx2"), noinline)) static int entries_level2(uint8_t const * d, size_t n, words * out) {
-    return entries(d, n, out, 2);
+__attribute__((target("avx2"), noinline)) static int entries_level2(uint8_t const * d, size_t n, words * out, resume * r) {
+    return entries(d, n, out, r, 2);
 }
 #endif
-__attribute__((noinline)) static int entries_level1(uint8_t const * d, size_t n, words * out) { return entries(d, n, out, 1); }
-__attribute__((noinline)) static int entries_level0(uint8_t const * d, size_t n, words * out) { return entries(d, n, out, 0); }
+__attribute__((noinline)) static int entries_level1(uint8_t const * d, size_t n, words * out, resume * r) { return entries(d, n, out, r, 1); }
+__attribute__((noinline)) static int entries_level0(uint8_t const * d, size_t n, words * out, resume * r) { return entries(d, n, out, r, 0); }
 
 /* `JsonLib.Internal.indexTextC a` = `indexText a` (`JsonLib/Internal/Index.lean`). */
 static lean_obj_res index_text(b_lean_obj_arg a, int lv) {
@@ -1059,22 +1127,26 @@ static lean_obj_res index_text(b_lean_obj_arg a, int lv) {
         if (!es.p) return lp_JsonLib_JsonLib_Internal_indexText(a);
     }
     int ok;
+    resume rs;
 #if JSON_LIB_X86
-    if (lv >= 2) ok = entries_level2(d, n, &es);
+    if (lv >= 2) ok = entries_level2(d, n, &es, &rs);
     else
 #endif
-    if (lv == 1) ok = entries_level1(d, n, &es);
-    else ok = entries_level0(d, n, &es);
-    lean_object * r = 0;
-    if (ok) {
-        lean_object * t = lean_alloc_array(es.n, es.n);
-        lean_object ** p = lean_array_cptr(t);
-        for (size_t k = 0; k < es.n; k++) p[k] = lean_box(es.p[k]);
-        r = lean_alloc_ctor(0, 1, 0);
-        lean_ctor_set(r, 0, t);
-    }
+    if (lv == 1) ok = entries_level1(d, n, &es, &rs);
+    else ok = entries_level0(d, n, &es, &rs);
+    size_t m = ok ? es.n : rs.n;
+    /* `go` may push more entries: room for them, as it reserves room itself (`reserved`) */
+    lean_object * t = lean_alloc_array(m, ok ? m : m + (n - rs.k) / 8 + 1);
+    lean_object ** p = lean_array_cptr(t);
+    for (size_t k = 0; k < m; k++) p[k] = lean_box(es.p[k]);
     if (es.p != es.own) free(es.p);
-    return r ? r : lp_JsonLib_JsonLib_Internal_indexText(a);
+    if (!ok) {
+        lean_inc(a);
+        return json_lib_index_from(a, rs.mode, rs.k, t, rs.stack);
+    }
+    lean_object * r = lean_alloc_ctor(0, 1, 0);
+    lean_ctor_set(r, 0, t);
+    return r;
 }
 
 LEAN_EXPORT lean_obj_res json_lib_index_text(b_lean_obj_arg a) { return index_text(a, level()); }
