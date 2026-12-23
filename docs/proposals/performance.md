@@ -2806,8 +2806,8 @@ All faster in every layout but the fuzzed document of 1.1 KB (placement). Tree r
   its own it made integers 6 % slower. After a long string the rest of the text is indexed by `go`, at the speed of Lean. The
   third review found such a string followed by dense data (100,000 small records, or 1.5 million one-digit numbers) 1.02 to
   1.16 times as slow as master: the array handed to `go` had room for one entry per 8 bytes left, so it grew twice. It now has
-  the room `reserved` gives, one entry per byte left in a text of 1 MB or more, and both read at or below master (single
-  layout, best of 40).
+  the room `reserved` gives, one entry per byte left in a text of 1 MB or more, and both are at placement against master
+  (0.958 to 1.087 and 0.972 to 1.063 over 7 layouts).
 
 The index alone, at a level chosen (`json_lib_index_text_at`) against `indexText` of the pure build of the same commit, best of 7
 (ratio; the same programs for both, `ofBytes` likewise):
