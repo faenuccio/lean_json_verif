@@ -2781,11 +2781,82 @@ the corpus, the four documents of `bench.py fuzzed` that lost before, and others
 All faster in every layout but the fuzzed document of 1.1 KB (placement). Tree read, which does not use the index, of `integers`,
 `decimals_17`, canada, integers of 3 and of 1 to 5 digits and two fuzzed documents: placement (0.90 to 1.09); twitter 0.81 to 0.84.
 
+**Second review.** It found three more losses, now fixed:
+
+* *Whitespace.* Runs of 4 to 12 bytes before short numbers were 1.11 to 1.14 times as slow as master in every layout (spaces,
+  a line break and spaces, `,\r\n\t\t`): after the four bytes alone came a block, on the chain from token to token. Bytes alone
+  up to 16 fixed those but lost on long runs (citm_catalog 0.80 → 0.99, whitespace.json 0.87 → 1.12, indented by 8 spaces 0.83 →
+  1.04). Now, after the four bytes, one test of the next 16 (are they all whitespace?) chooses the way: a run that ends within them
+  is skipped byte by byte, where the processor guesses the end of indentation that comes again and again, and the test is not on
+  the chain; only longer runs go to the blocks.
+* *Levels 0 and 1* (level 0 is what ARM and Apple silicon get) were much slower than the build without the routines
+  (`-K pure=true`) on strings: the index at level 0 10.2 times as slow on strings_plain, 2.5 on gsoc-2018, 1.57 on whitespace.json,
+  1.37 on texts_french; at level 1 5.9 on strings_plain and 2.5 on strings_non_ascii. The plain C went byte by byte, where Lean's
+  `marks` is made into SSE2 by the compiler; at level 1 clang computed the position of the byte found before it knew that one was
+  found (`k + tzcnt(mask | 0x10000)`), so the mask of every block was on the chain of the loop; and a block came right after each
+  character of UTF-8. Now the blocks of plain C are written as `marks` is in Lean, which the compiler makes into SSE2 on x86-64 and
+  Neon on 64-bit ARM, the same at levels 0 and 1; four bytes of a string are tested alone before the blocks and `utf8End` has no
+  loop, as in Lean (`stringEndFast`, `utf8EndFast`); and an empty `asm` statement on the mask keeps the position out of the loop of
+  strings and of whitespace (not in the digits, where a second block is rare and it made integers 6 to 9 % slower).
+* *Where the routine stops.* A text cut after many numbers (not JSON) was 1.52 to 1.54 times as slow as master, one string of
+  3 MB (more than 2^21 bytes, so its entry does not fit in a word) 1.46 to 1.48: the routine called `indexText` from the start.
+  Now `go` goes on from the token before (`indexFrom`, exported from Lean), with the entries and the open arrays and objects up to
+  there; a long string is not scanned again, as the routine makes its entry in Lean (`stringEntryOf`) and `go` goes on after it.
+  The point is the position and the mode of the loop itself, an entry already pushed for the token taken back: in variables of
+  its own it made integers 6 % slower.
+
+The index alone, at a level chosen (`json_lib_index_text_at`) against `indexText` of the pure build of the same commit, best of 7
+(ratio; the same programs for both, `ofBytes` likewise):
+
+| file | level 0 before | level 0 | level 1 | level 2 | `ofBytes` at level 0 |
+|---|---|---|---|---|---|
+| strings_plain | 10.2 | 0.89 | 0.90 | 0.78 | 0.38 |
+| gsoc-2018 | 2.5 | 0.79 | 0.79 | 0.74 | 0.38 |
+| whitespace | 1.57 | 0.95 | 0.97 | 0.84 | 0.34 |
+| texts_french | 1.37 | 0.90 | 0.91 | 0.14 | 0.48 |
+| github_events | 1.35 | 0.66 | 0.68 | 0.62 | 0.11 |
+| citm_catalog | 1.15 | 0.77 | 0.78 | 0.77 | 0.11 |
+| strings_non_ascii | 1.16 | 0.95 | 0.91 | 0.12 | 0.67 |
+| twitter | 1.07 | 0.72 | 0.73 | 0.56 | 0.23 |
+| canada; records; poet | | 0.73; 0.83; 0.80 | 0.74; 0.83; 0.80 | 0.74; 0.74; 0.32 | 0.38; 0.52; 0.45 |
+| integers of 3, 12, 18 digits | | 0.79, 0.98, 0.72 | 0.79, 0.97, 0.69 | 0.79, 0.96, 0.71 | 0.40 |
+| 12 spaces before numbers; text cut after integers; one string of 3 MB | | 0.87; 0.99; 0.96 | 0.90; 0.97; 0.99 | 0.92; 0.97; 0.74 | 0.52; 0.38; 0.38 |
+
+None above 1.00 on 36 files (20 of the corpus, 16 others). Measured alone, the index at level 0 moves by up to 15 % from one binary
+to another with the same code (code layout: `sp04`, 4 spaces before numbers, 0.85 of Lean at level 0 and 0.69 at level 1 in one
+program, the same at both levels in another); `bench.py placement` cannot choose the level.
+
+`bench.py placement` after the second review, fe49130 against 67a5068, document read, 7 layouts, 3 rounds, 76 inputs:
+
+| input | first review | now |
+|---|---|---|
+| 0 to 16 spaces before numbers (review's 17 files, 10 measured) | sp04 to sp12 1.11 to 1.14 | 0.667 to 0.975; no space 0.935 to 0.955 |
+| a line break and spaces (review's nl03, nl05, nl09, nl12, nl16) | 1.11 to 1.14 | 0.709 to 0.978 |
+| `,\r\n\t\t` before numbers; 5 spaces before numbers 0 to 99 | 1.14; 1.13 | 0.686 to 0.704; 0.716 to 0.726 |
+| indented by 2, 4, 8 (integers; mixed) | | 0.641 to 0.737; 0.686 to 0.848 |
+| tabs, tabs and CRLF, rows of mixed whitespace, space before commas | | 0.651 to 0.714, 0.655 to 0.695, 0.643 to 0.854, 0.482 to 0.517 |
+| text cut after integers (not JSON); one string of 3 MB | 1.52 to 1.54; 1.46 to 1.48 | 0.982 to 1.023 (placement); 0.729 to 0.742 |
+| citm_catalog; twitter; whitespace.json; review's pretty | | 0.757 to 0.811; 0.550 to 0.576; 0.815 to 0.873; 0.667 to 0.714 |
+| canada; records; gsoc-2018; github_events | | 0.702 to 0.793; 0.751 to 0.793; 0.724 to 0.766; 0.617 to 0.635 |
+| strings_plain; strings_non_ascii; texts_french | | 0.620 to 0.841; 0.117 to 0.123; 0.141 to 0.148 |
+| `integers`; `decimals_17` | | 0.478 to 0.521; 0.599 to 0.636 |
+| integers of 1, 3, 6, 12 digits (ours) | | 0.761 to 0.811, 0.971 to 0.989, 0.944 to 0.969, 0.976 to 0.994 |
+| integers of 3, 6, 12, 15 digits (first review's) | | 0.969 to 0.984, 0.956 to 0.970, 0.932 to 0.951, 0.888 to 0.913 |
+| integers of 1 to 5 digits in turn, without and with sign | | 0.877 to 0.916, 0.459 to 0.503 |
+| the four fuzzed documents | | 0.728 to 0.856 |
+| one integer; tiny array, object, indented text | | 0.879 to 1.062 (placement); 0.617 to 0.848 |
+| deep chains of arrays; small objects; records with CRLF | | 0.365 to 0.441; 0.636 to 0.686; 0.709 to 0.744 |
+
+All 76 faster in every layout but two, which are placement: the text cut after integers and the document of one integer.
+
 Losses, measured again after these changes:
 
-* `bench.py placement` after review: no input slower in every layout (above). Integers of 12 digits are the closest, 0.984 to 0.989;
-  the index of the routine is about as fast as Lean's there (both find the end of the digits in one block), the gain is in the rest
-  of `go`.
+* `bench.py placement` after the second review: no input slower in every layout (above); the first review's claim to the same was
+  false, as it had not measured whitespace runs of 4 to 12 bytes. Closest: the text cut after integers, 0.982 to 1.023, and one
+  integer alone, 0.879 to 1.062 (placement); integers of 3 and 12 digits 0.971 to 0.994, where the index of the routine is about
+  as fast as Lean's (both find the end of the digits in one block). A claim made with the first review, that the index at level 0
+  was 1.12 times as slow as Lean on integers of 12 digits, understated the losses at level 0 by far (above); now 0.98 of the pure
+  build there.
 * Whitespace with four bytes alone costs about 3.5 % against two on documents with runs of 7 to 29 bytes (twitter, citm_catalog,
   records with CRLF; the index alone, in a harness of C); these are still 0.65 to 0.78 of master.
 * Memory (peak while reading, `bench.py fuzzed`): `Doc.parse` 1.04 to 1.11 on documents of 70 to 130 KB, the same as in the trial:
@@ -2796,9 +2867,9 @@ Losses, measured again after these changes:
 **Portability.** No compiler flag and no indirect function: the level (plain C, SSE2, AVX2) is a variable set once, at the first
 call, from CPUID and XGETBV (AVX2 also needs POPCNT, which the copy of strings uses), read and written with relaxed atomic
 operations; every vector instruction is under `#if defined(__x86_64__) && defined(__clang__)`. The entry points for the tests take
-the level as an argument and change nothing global, so calls from several threads cannot leave a program at a lower level. The
-digits in a word at level 0 find the first byte that is not a digit by the lowest set bit, or the highest on big-endian processors;
-that test of eight bytes was compared with the test of each byte on four million words, every byte value at every place. Checked:
+the level as an argument and change nothing global, so calls from several threads cannot leave a program at a lower level. At
+level 0 the blocks are written as `marks` is in Lean, a bit for each byte, so the order of bytes in memory does not matter; the
+compiler makes Neon of them for aarch64 (seen in the machine code: `cmeq`, `addp`) and SSE2 for x86-64. Checked:
 `routines.c` compiled with the clang of the toolchain and Lean's headers for aarch64-linux-gnu, arm64-apple-macos,
 x86_64-apple-macos, riscv64-linux-gnu, x86_64-w64-windows-gnu and, big-endian, powerpc64-linux-gnu and s390x-linux-gnu, without a
 warning (`-Wall -Wextra`; objects for aarch64, arm64 macOS and Windows, the clang of the toolchain has no back end for the others);
@@ -2812,10 +2883,10 @@ without a failure. Review compared the index with a reference of its own in Pyth
 check on 70 million cases at the edges of blocks, without a difference. Faults put in on purpose: whitespace that rejects a tab at
 level 1 made no comparison fail, rightly, since a text the routine rejects goes to the definition in Lean; a byte 0x0B taken as
 whitespace and a surrogate let through by the tables of UTF-8 made 29,031 comparisons fail, at levels 1 and 2; `-01` taken as a
-number 3,508, at every level; and four bytes of whitespace tested by `> ' '` alone, a slip made while writing the change above,
-8,732. The routine tests (31.3 million comparisons, on the code after review) and the fuzzer (`json_lib_fuzz`, 397 tests with 3000
+number 3,508, at every level; four bytes of whitespace tested by `> ' '` alone, a slip made while writing the change above,
+8,732; and, after the second review, `go` taking over in the mode for a value where it should be the mode for a name, 274,384. The routine tests (31.3 million comparisons, on the code after review) and the fuzzer (`json_lib_fuzz`, 397 tests with 3000
 examples each) ran with AddressSanitizer and UndefinedBehaviorSanitizer on `routines.c` (compiled with the system's clang and linked
-with the program), without a report; before review, a buffer made too small on purpose was found at once.
+with the program), without a report, again after the second review; before review, a buffer made too small on purpose was found at once.
 
 ## The ideas
 

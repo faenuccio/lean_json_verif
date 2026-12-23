@@ -828,7 +828,7 @@ which no theorem covers.
 
 ### The routines in C
 
-`json_lib/c/routines.c`, about 1090 lines, of which about 870 are code. Each routine is `@[extern]` on a definition in Lean that is
+`json_lib/c/routines.c`, about 1170 lines, of which about 920 are code. Each routine is `@[extern]` on a definition in Lean that is
 the function of the library it replaces, and a `@[csimp]` lemma, proved by `rfl` or by a case split, puts it in place of that
 function in the code compiled after it. So the theorems are about the definitions in Lean, which they do not see change, and what
 is trusted is that each routine gives what its definition gives, for every input:
@@ -844,7 +844,7 @@ is trusted is that each routine gives what its definition gives, for every input
 | `json_lib_float_at` | `floatAt a i e`, that is `(number a i e).toFloat` | `JsonLib/Internal/Digits.lean` | the float nearest to a number of the text: up to 19 digits into one word, then one operation of the processor where the word and the power of ten are exact as floats, otherwise the method of Eisel and Lemire with the tables `powersOfTenHigh` and `powersOfTenLow` of `JsonLib/OfFloat.lean`, which it is given; zero (also -0) is +0.0 at once; near half-way, for more than 19 digits or 26 bytes, exponents of more than six digits, powers beyond the tables (`q` above 324 or below -292), subnormal numbers and beyond the largest float it calls `floatAt` compiled from Lean (`floatAtLean`) |
 | `json_lib_of_bytes` | `ofBytes b` | `JsonLib/Internal/Text.lean` | the bytes as a string, or `""` if they are not UTF-8; ends the decoding of strings with escapes |
 | `json_lib_string_end` | `stringEnd a i esc` | `JsonLib/Internal/Index.lean` | the end of a string and whether it has an escape, UTF-8 checked; called after the first 16 bytes, which Lean looks at (`stringEndWithC`) |
-| `json_lib_index_text` | `indexText a` | `JsonLib/Internal/Index.lean` | the index of a document (`Doc.parse`), token after token as `go` makes it; calls `indexText` itself for a text that is not JSON or whose entries do not fit in a word |
+| `json_lib_index_text` | `indexText a` | `JsonLib/Internal/Index.lean` | the index of a document (`Doc.parse`), token after token as `go` makes it; where a token is not right or its entry does not fit in a word, `go` goes on from the token before (`indexFrom`) |
 
 They use only `lean.h` (allocation of a string, an array, a constructor, their fields), `malloc`, `realloc` and `free`, and change a
 string in place only when it is not shared and has room, as `String.push` does. Strings made by `slice`, `extractString` and
@@ -855,22 +855,27 @@ has, and AVX2 (32 bytes, with POPCNT), where the processor has it: which, is dec
 and kept in a variable that each routine reads; no compiler flag is needed, and a program built on one machine runs on another.
 Exactly:
 
-* the ends of strings (`json_lib_string_end`, and in the index): SSE2 at level 1, AVX2 with the UTF-8 check in the same block at
-  level 2;
-* the index (`json_lib_index_text`): whitespace with SSE2 or AVX2 after four bytes tested alone, digits 16 bytes at a time with SSE2
-  at levels 1 and 2;
+* the ends of strings (`json_lib_string_end`, and in the index): AVX2 with the UTF-8 check in the same block at level 2; at levels
+  0 and 1 four bytes alone and then blocks of 16 written in plain C, which the compiler makes into SSE2 (below);
+* the index (`json_lib_index_text`): whitespace after four bytes tested alone, then up to 16 more one by one if the run is not
+  longer, otherwise SSE2 or AVX2; digits 16 bytes at a time with SSE2 at levels 1 and 2;
 * the copy of a string with the count of its characters (`copy_count`, for `slice`, `extractString` and `ofBytes`): AVX2 only, plain
   C at levels 0 and 1;
 * the UTF-8 check of `slice` and `ofBytes` (`is_utf8`): AVX2 only, plain C at levels 0 and 1 (there is no SSE2 version).
 
-At level 0, on other processors (ARM, Apple silicon) and with other compilers, the same routines are plain C: byte by byte, or
-eight bytes at a time in a word (the copy, the digits, and 16 ASCII bytes of the UTF-8 check). The UTF-8 check of 32 bytes is that
+At level 0, on other processors (ARM, Apple silicon) and with other compilers, the same routines are plain C: byte by byte, blocks
+of 16 bytes in the form of `marks` in Lean (`JsonLib/Internal/Marks.lean`), which the compiler makes into vector instructions
+where the processor has them, as it does for the code in Lean (Neon on 64-bit ARM, SSE2 on x86-64), for the ends of strings,
+whitespace and digits; or eight bytes at a time in a word (the copy, and 16 ASCII bytes of the UTF-8 check). Run at level 0 on
+x86-64, the index is at least as fast as in the build without the routines on the 36 files measured (D5 in
+`docs/proposals/performance.md`); it was not measured on an ARM processor. The UTF-8 check of 32 bytes is that
 of Keiser and Lemire (see `CREDITS.md`), with tables written out from RFC 3629. The index in C goes from token to token as `go`
 does: whitespace, digits and the ends of strings are found many bytes at a time, and the entries are packed as `go` packs them
 (`JsonLib/Internal/Packed.lean`) into a buffer on the machine stack for small texts. The digits of a number are found by a block
 from the first byte, with no branch on their length or sign, so that numbers of different lengths in turn cost what equal ones
-cost. Where the text is not JSON, or an entry does not fit in a word, it calls `indexText`, the definition in Lean, from the start;
-so the positions and stacks of a text that is not JSON are always Lean's.
+cost. Where a token is not right, or its entry does not fit in a word, `go`, the definition in Lean, goes on from the token before
+(`indexFrom`), with the entries and the open arrays and objects up to there; so the positions and stacks of a text that is not JSON
+are always Lean's.
 
 *Tests.* `lake test` compares each with Lean core or with its definition on 31 million inputs (`Routines.lean`): every range of arrays up to
 70 bytes and beyond their end, `i > j`, empty ones, invalid UTF-8 (bytes that never occur, continuation bytes alone, cut sequences,
@@ -896,9 +901,9 @@ found by a copy of `stringEnd` in Lean, so with no C in the reference: 4.0 milli
 and the same with a byte changed, removed or added (some at every place, and cut at every place), every class of UTF-8 error and
 every escape at every place of a block of 16 and 32 bytes, runs of whitespace and digits of every length, every pair of numbers
 right and wrong with every separator in an array, every text of up to five of JSON's own bytes, nesting up to 100,000 deep, and
-entries that just fit in a word and just do not; and 3.3 million of the ends of strings from every position. Faults put in on
+entries that just fit in a word and just do not, also where `go` takes over inside arrays, objects and names; and 3.3 million of the ends of strings from every position. Faults put in on
 purpose made comparisons fail: a byte taken as whitespace and a surrogate let through in the tables 29,031, `-01` taken as a number
-3,508, whitespace skipped without testing each byte 8,732. The routine tests and the fuzzer were also run with AddressSanitizer and
+3,508, whitespace skipped without testing each byte 8,732, `go` taking over in the wrong mode 274,384. The routine tests and the fuzzer were also run with AddressSanitizer and
 UndefinedBehaviorSanitizer on these routines, without a report.
 
 `lake -R -K pure=true build` (in a requirement `options = { pure = "true" }`) builds the library without them, all in Lean: the
