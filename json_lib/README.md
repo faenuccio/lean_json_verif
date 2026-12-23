@@ -810,8 +810,8 @@ which no theorem covers.
 * **Lean's kernel**, which checks the proofs, and the **specification** `json_spec`, which says what JSON is.
 * **The compiler and the runtime**: the translation to C, the C compiler, reference counting, and the updates in place.
 * **The routines in C of the library**, ten functions, five of them with vector instructions; [see below](#the-routines-in-c).
-  The library has no `implemented_by`, no `extern` but these, and one `export`, the definition in Lean that the routine for floats
-  calls.
+  The library has no `implemented_by`, no `extern` but these, and three `export`s, the definitions in Lean that the routines
+  call back: the one for floats, and two with which Lean's index goes on where the routine for the index stops.
 * **Replacements in Lean's core library.** Where the compiled program takes another version of a function (`csimp`), a theorem
   proves the two equal. Core replaces operations
   by C code: those of `Nat` and `Int`, for large numbers with the library GMP (GNU Multiple Precision Arithmetic Library); of
