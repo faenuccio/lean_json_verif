@@ -145,7 +145,7 @@ def layout(speeds, steps):
 
 def note(environments, scale):
     """What the reader has to know about the measurement."""
-    days = sorted({environment["started"][:10] for environment in environments})
+    days = sorted({environment[key][:10] for environment in environments for key in ("started", "finished") if environment.get(key)})
     kinds = sorted({environment["plan"]["kind"] for environment in environments})
     processes = sorted({rounds for environment in environments for rounds in environment.get("rounds_per_result", [environment["plan"]["rounds"]])})
     return (

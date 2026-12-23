@@ -51,6 +51,7 @@ def main():
     merge = commands.add_parser("merge", help="join runs of different points into results/NAME, and write the report")
     merge.add_argument("--name", required=True, help="directory of the results")
     merge.add_argument("--replace", action="store_true", help="write over an earlier run of this name")
+    merge.add_argument("--other-kernel", action="store_true", help="allow parts measured under another kernel, after a step measured again under both has shown no difference; the kernels are listed in the results")
     merge.add_argument("parts", nargs="+", help="names of the runs; they are kept")
     report = commands.add_parser("report", help="write the report and the charts of a run again")
     report.add_argument("run", type=Path, help="the directory of the results")
@@ -141,7 +142,7 @@ def main():
         from suite.measure import merge
         from suite.report import report
 
-        report(merge(arguments.name, arguments.parts, arguments.replace))
+        report(merge(arguments.name, arguments.parts, arguments.replace, arguments.other_kernel))
     elif arguments.command == "run":
         from suite.measure import run
         from suite.report import report
