@@ -2803,7 +2803,11 @@ All faster in every layout but the fuzzed document of 1.1 KB (placement). Tree r
   Now `go` goes on from the token before (`indexFrom`, exported from Lean), with the entries and the open arrays and objects up to
   there; a long string is not scanned again, as the routine makes its entry in Lean (`stringEntryOf`) and `go` goes on after it.
   The point is the position and the mode of the loop itself, an entry already pushed for the token taken back: in variables of
-  its own it made integers 6 % slower.
+  its own it made integers 6 % slower. After a long string the rest of the text is indexed by `go`, at the speed of Lean. The
+  third review found such a string followed by dense data (100,000 small records, or 1.5 million one-digit numbers) 1.02 to
+  1.16 times as slow as master: the array handed to `go` had room for one entry per 8 bytes left, so it grew twice. It now has
+  the room `reserved` gives, one entry per byte left in a text of 1 MB or more, and both read at or below master (single
+  layout, best of 40).
 
 The index alone, at a level chosen (`json_lib_index_text_at`) against `indexText` of the pure build of the same commit, best of 7
 (ratio; the same programs for both, `ofBytes` likewise):

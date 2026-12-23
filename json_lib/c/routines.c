@@ -1153,8 +1153,8 @@ static lean_obj_res index_text(b_lean_obj_arg a, int lv) {
     if (lv == 1) ok = entries_level1(d, n, &es, &rs);
     else ok = entries_level0(d, n, &es, &rs);
     size_t m = ok ? es.n : rs.n, big = !ok && rs.v;
-    /* `go` may push more entries: room for them, as it reserves room itself (`reserved`) */
-    lean_object * t = lean_alloc_array(m + big, ok ? m : m + big + (n - rs.k) / 8 + 1);
+    /* `go` may push more entries: room for them, as `reserved` gives it (one for every byte left in a text of 1 MB or more) */
+    lean_object * t = lean_alloc_array(m + big, ok ? m : m + big + (n >= 1048576 ? n - rs.k + 2 : (n - rs.k) / 8 + 1));
     lean_object ** p = lean_array_cptr(t);
     for (size_t k = 0; k < m; k++) p[k] = lean_box(es.p[k]);
     if (big) p[m] = json_lib_string_entry(rs.j, rs.v / 2, rs.v);
