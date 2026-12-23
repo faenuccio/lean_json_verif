@@ -811,11 +811,12 @@ static uint64_t * grow(uint64_t * p, size_t n, size_t cap, uint64_t const * own)
 }
 
 /* `x` after the `n` words of the buffer `p` of `cap` words: the buffers are kept in local variables, which the compiler can keep in
-   registers; through a pointer it would read them again after each word written. */
-#define PUSH(p, n, cap, own, x) do { \
+   registers; through a pointer it would read them again after each word written. Without memory for more, to `done` (or `failed`). */
+#define PUSH(p, n, cap, own, x) PUSH_OR(p, n, cap, own, x, done)
+#define PUSH_OR(p, n, cap, own, x, failed) do { \
         if (LEAN_UNLIKELY((n) == (cap))) { \
             uint64_t * q_ = grow(p, n, cap, own); \
-            if (!q_) goto done; \
+            if (!q_) goto failed; \
             (p) = q_; \
             (cap) *= 2; \
         } \
@@ -915,19 +916,20 @@ ALWAYS size_t skip_ws(uint8_t const * d, size_t n, size_t k, int lv) {
    different lengths follow each other (two bytes tested alone before the block made integers 1.4 to 1.8 times as slow as Lean). */
 ALWAYS size_t digits_end(uint8_t const * d, size_t n, size_t k, int lv) {
     (void)lv;
+    /* no `HIDE` here: a second block is rare, and the empty statement made integers 6 to 9 % slower */
 #if JSON_LIB_X86
     if (lv >= 1) {
         for (; n - k >= 16; k += 16) {
             u16v v;
             __builtin_memcpy(&v, d + k, 16);
             unsigned m = mask16((u16v)(v - splat16('0')) > splat16(9));
-            if (m) { HIDE(m); return k + (size_t)__builtin_ctz(m); }
+            if (m) return k + (size_t)__builtin_ctz(m);
         }
     } else
 #endif
         for (; n - k >= 16; k += 16) {
             unsigned m = MARKS16(d + k, not_digit_bit);
-            if (m) { HIDE(m); return k + (size_t)__builtin_ctz(m); }
+            if (m) return k + (size_t)__builtin_ctz(m);
         }
     while (k < n && is_digit(d[k])) k++;
     return k;
@@ -980,14 +982,10 @@ ALWAYS int entries(uint8_t const * d, size_t n, words * out, resume * r, int lv)
     size_t en = out->n, ecap = out->cap;
     int ok = 0;
     size_t k = 0;
-    /* the last point between two tokens: `go` takes over from there where a token is not right or its entry does not fit */
-    size_t rk = 0, ren = en;
-    uint8_t rmode = VALUE;
-    r->v = 0;
+    /* Where a token is not right or its entry does not fit, `go` takes over from `k` in the mode `mode`, before the token, with
+       the first `en` entries: an entry already pushed for the token is taken back. Nothing more is kept for that on the way, as
+       more variables in the loop made integers 6 % slower. */
     for (;;) {
-        rk = k;
-        ren = en;
-        rmode = (uint8_t)mode;
         size_t j = skip_ws(d, n, k, lv);
         if (j >= n) break;
         uint8_t c = d[j];
@@ -1012,14 +1010,14 @@ ALWAYS int entries(uint8_t const * d, size_t n, words * out, resume * r, int lv)
                     }
                     r->v = v;
                     r->j = j;
-                    rk = q;
-                    rmode = mode == NAME ? VALUE : AFTER;
+                    k = q;
+                    mode = mode == NAME ? VALUE : AFTER;
                     goto done;
                 }
                 PUSH(ep, en, ecap, out->own, (8 * j + 1) + ((uint64_t)(2 * (e - j) + (v & 1)) << 41));
                 if (mode == NAME) {
                     size_t q = skip_ws(d, n, e, lv);
-                    if (q >= n || d[q] != ':') goto done;
+                    if (q >= n || d[q] != ':') { en--; goto done; }
                     k = q + 1;
                     mode = VALUE;
                 } else { k = e; mode = AFTER; }
@@ -1030,14 +1028,14 @@ ALWAYS int entries(uint8_t const * d, size_t n, words * out, resume * r, int lv)
                 size_t o = en;
                 PUSH(ep, en, ecap, out->own, 8 * j + (c == '[' ? 2 : 3));
                 size_t q = skip_ws(d, n, j + 1, lv);
-                if (q >= n) goto done;
+                if (q >= n) { en--; goto done; }
                 if (d[q] == (c == '[' ? ']' : '}')) {
                     ep[o] += (uint64_t)1 << 41;
                     k = q + 1;
                     mode = AFTER;
                     continue;
                 }
-                PUSH(sp, depth, scap, own, 2 * o + (c == '{'));
+                PUSH_OR(sp, depth, scap, own, 2 * o + (c == '{'), open_failed);
                 k = q;
                 mode = c == '[' ? VALUE : NAME;
                 continue;
@@ -1057,7 +1055,7 @@ ALWAYS int entries(uint8_t const * d, size_t n, words * out, resume * r, int lv)
             if (kind == 0 && depth && !(sp[depth - 1] & 1))
                 /* Numbers one after the other in an array, in a loop of their own: few instructions for each, so that the time
                    is that of finding where each ends. Anything else is left to the loop above, from the last number. */
-                for (rk = k, ren = en, rmode = AFTER;;) {
+                for (;;) {
                     size_t q = k;
                     if (q >= n) break;
                     if (d[q] != ',') {
@@ -1076,8 +1074,7 @@ ALWAYS int entries(uint8_t const * d, size_t n, words * out, resume * r, int lv)
                     size_t f = number_end(d, n, s, b, lv);
                     if (!f || f - s >= SCALARS) goto done;
                     PUSH(ep, en, ecap, out->own, 8 * s + ((uint64_t)(f - s) << 41));
-                    rk = k = f;
-                    ren = en;
+                    k = f;
                 }
             continue;
         }
@@ -1099,11 +1096,14 @@ ALWAYS int entries(uint8_t const * d, size_t n, words * out, resume * r, int lv)
         goto done;
     }
     ok = mode == AFTER && depth == 0;
+    goto done;
+open_failed:
+    en--;
 done:
     if (!ok) {
-        r->k = rk;
-        r->n = ren;
-        r->mode = rmode;
+        r->k = k;
+        r->n = en;
+        r->mode = (uint8_t)mode;
         lean_object * st = lean_box(0);
         for (size_t i = 0; i < depth; i++) {
             /* `Stack.array` or `Stack.object`, the innermost first */
@@ -1145,6 +1145,7 @@ static lean_obj_res index_text(b_lean_obj_arg a, int lv) {
     }
     int ok;
     resume rs;
+    rs.v = 0;
 #if JSON_LIB_X86
     if (lv >= 2) ok = entries_level2(d, n, &es, &rs);
     else
