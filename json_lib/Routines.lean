@@ -4,14 +4,19 @@ import JsonLib.Internal.CRoutine
 /-!
 # The routines in C against their definitions
 
-`slice`, `extractString`, `equalFrom`, `pushInteger`, `pushPoint`, `pushString` and `floatAt` (`JsonLib.Internal.Text`,
-`JsonLib.Internal.Write`, `JsonLib.Internal.Digits`) have routines in C, `c/routines.c`, which the compiled program runs in their
-place (`JsonLib.Internal.CRoutine`). Here each is called, so the routine runs, and compared with a definition of the same value
-written again here from Lean core, or for `floatAt` with its definition compiled from Lean: on the edge cases (bounds beyond the
-array, positions that wrap around, empty ranges, `i > j`, invalid UTF-8, surrogates, overlong forms, every length up to 70 with a
-character that is not ASCII at every place, every character to escape, strings shared or not and at their capacity, numbers at
-every power of ten and 2^64 - 1, floats half-way between two floats, subnormal and beyond the largest) and on random inputs. With
-`lake -R -K pure=true build` the same checks test the definitions in Lean. `lake test` runs them first (`Growth.lean`).
+`slice`, `extractString`, `equalFrom`, `ofBytes`, `pushInteger`, `pushPoint`, `pushString`, `floatAt`, `stringEnd` and
+`indexText` (`JsonLib.Internal.Text`, `JsonLib.Internal.Write`, `JsonLib.Internal.Digits`, `JsonLib.Internal.Index`) have routines
+in C, `c/routines.c`, which the compiled program runs in their place (`JsonLib.Internal.CRoutine`). Here each is called, so the
+routine runs, and compared with a definition of the same value written again here from Lean core or from the definitions that have
+no routine, or for `floatAt` with its definition compiled from Lean: on the edge cases (bounds beyond the array, positions that wrap
+around, empty ranges, `i > j`, invalid UTF-8, surrogates, overlong forms, every length up to 70 with a character that is not ASCII at
+every place, every character to escape, strings shared or not and at their capacity, numbers at every power of ten and 2^64 - 1,
+floats half-way between two floats, subnormal and beyond the largest) and on random inputs. The routines for the ends of strings,
+the index and `ofBytes` use vector instructions where the processor has them; they are compared at every level that it has (plain
+C, SSE2, AVX2), on random JSON texts and the same with a byte changed, removed or added, some at every place, texts cut at every
+place, every kind of value, deep nesting, entries too long for a word of the index, every class of UTF-8 error and escapes at every
+place of a block of 16 and 32 bytes. With `lake -R -K pure=true build` the same checks test the definitions in Lean. `lake test`
+runs them first (`Growth.lean`).
 -/
 
 open JsonLib.Internal
@@ -101,6 +106,7 @@ def checkBytes (t : Tally) (a : ByteArray) : IO Tally := do
       let ref := (String.fromUTF8? b).getD ""
       t ← t.check "slice" (same (slice a i.toUSize j.toUSize) ((String.fromUTF8? (a.extract i.toUSize.toNat j.toUSize.toNat)).getD ""))
         fun _ => s!"{a} {i} {j}"
+      t ← t.check "ofBytes" (same (ofBytes b) ref) fun _ => s!"{a} {i} {j}"
       if h : b.IsValidUTF8 then
         t ← t.check "extractString" (same (extractString a i j h) ref) fun _ => s!"{a} {i} {j}"
   return t
@@ -228,6 +234,454 @@ def checkNumber (t : Tally) (out : String) (u : UInt64) (f : Nat) : IO Tally := 
     t ← t.check "pushIntegerC unshared" (same (pushIntegerDirect (String.ofList out.toList) u) (out ++ digitsOf u)) fun _ => s!"{u}"
     t ← t.check "pushPointC unshared" (same (pushPointDirect (String.ofList out.toList) u f) (pointOf out u f)) fun _ => s!"{u} {f}"
   return t
+
+/-! ## The routines with vector instructions, at every level -/
+
+c_routine /-- The level of vector instructions that the routines in C found: 0 (none: plain C), 1 (SSE2), 2 (AVX2). -/
+@[extern "json_lib_vector_level"] opaque vectorLevelC : Unit → UInt8
+
+/-- The levels at which the routines are compared: all from 0 to the one found; `[0]` without the routines in C. -/
+def levels : List UInt8 := in_c% ((List.range ((vectorLevelC ()).toNat + 1)).map Nat.toUInt8) else [0]
+
+c_routine /-- `indexText` by the routine in C at the level `l` at most: an argument of the routine, nothing global changes. -/
+@[extern "json_lib_index_text_at"] def indexTextAtC (_ : UInt8) (a : @& ByteArray) : Indexed := indexText a
+
+c_routine /-- `stringEnd` by the routine in C at the level `l` at most, from `i` itself (the library looks at the first 16 bytes in
+Lean). -/
+@[extern "json_lib_string_end_at"] def stringEndAtC (_ : UInt8) (a : @& ByteArray) (i : USize) (esc : Bool) : Nat :=
+  stringEnd a i esc
+
+c_routine /-- `ofBytes` by the routine in C at the level `l` at most. -/
+@[extern "json_lib_of_bytes_at"] def ofBytesAtC (_ : UInt8) (b : @& ByteArray) : String := ofBytes b
+
+/-- `indexText` at a level. -/
+def indexTextAt : UInt8 → ByteArray → Indexed := in_c% indexTextAtC else fun _ a => indexText a
+
+/-- `stringEnd` at a level. -/
+def stringEndAt : UInt8 → ByteArray → USize → Bool → Nat := in_c% stringEndAtC else fun _ a i e => stringEnd a i e
+
+/-- `ofBytes` at a level. -/
+def ofBytesAt : UInt8 → ByteArray → String := in_c% ofBytesAtC else fun _ b => ofBytes b
+
+/-- `stringEnd`, written again here (in a `partial def`, so that the routine in C does not take its place): inside a string from
+`i`, `2 * (j + 1) + esc` for the closing quotation mark at `j`, or 0. -/
+partial def stringEndRef (a : ByteArray) (i : USize) (esc : Bool) : Nat :=
+  let j := plainEnd a i
+  if h : j < a.usize then
+    let b := a.uget j (lt_size h)
+    if b = 0x22 then 2 * (j + 1).toNat + esc.toNat
+    else if b = 0x5C then
+      let k := escapeEnd a (j + 1)
+      if i < k then stringEndRef a k true else 0
+    else if b < 0x20 then 0
+    else
+      let k := utf8End a (j + 1) b
+      if i < k then stringEndRef a k esc else 0
+  else 0
+
+/-- Escapes, right and wrong: every two-character escape, `\u` with digits of every kind, too few digits, a digit that is not
+hexadecimal, and a byte after `\` that begins no escape. -/
+def escapes : Array (List UInt8) :=
+  #[[0x5C, 0x22], [0x5C, 0x5C], [0x5C, 0x2F], [0x5C, 0x62], [0x5C, 0x66], [0x5C, 0x6E], [0x5C, 0x72], [0x5C, 0x74],
+    [0x5C, 0x75, 0x30, 0x41, 0x66, 0x46], [0x5C, 0x75, 0x39, 0x61, 0x46, 0x30], [0x5C, 0x75, 0x44, 0x38, 0x33, 0x44],
+    [0x5C, 0x75, 0x30, 0x41, 0x66], [0x5C, 0x75, 0x30, 0x47, 0x66, 0x46], [0x5C, 0x75, 0x67, 0x30, 0x30, 0x30], [0x5C, 0x75],
+    [0x5C, 0x78], [0x5C, 0x55, 0x30, 0x30, 0x30, 0x30], [0x5C, 0x00], [0x5C, 0x80], [0x5C]]
+
+/-- Pieces of strings: plain bytes, the bytes that end a run, escapes right and wrong, characters of every length and sequences
+that are not UTF-8. -/
+def pieces : Array (List UInt8) :=
+  #[[0x61], [0x61], [0x61], [0x61], [0x20], [0x7E], [0x22], [0x7F], [0x00], [0x1F], [0x0A], [0xC3, 0xA9], [0xDF, 0xBF],
+    [0xE2, 0x82, 0xAC], [0xE0, 0xA0, 0x80], [0xED, 0x9F, 0xBF], [0xEF, 0xBF, 0xBF], [0xF0, 0x9F, 0x98, 0x80],
+    [0xF4, 0x8F, 0xBF, 0xBF], [0xF0, 0x90, 0x80, 0x80]] ++ escapes ++ invalid.toArray
+
+/-- `stringEnd` from every position of `a` and one beyond, with and without an escape before: in the library (the first 16 bytes
+in Lean, then the routine) and by the routine at every level from the position itself. -/
+def checkStringEnd (t : Tally) (a : ByteArray) : IO Tally := do
+  let mut t := t
+  for i in [0:a.size + 2] do
+    for esc in [false, true] do
+      let ref := stringEndRef a i.toUSize esc
+      t ← t.check "stringEnd" (stringEnd a i.toUSize esc == ref) fun _ => s!"{a} {i} {esc}"
+      for l in levels do
+        t ← t.check "stringEnd at a level" (stringEndAt l a i.toUSize esc == ref) fun _ => s!"level {l}: {a} {i} {esc}"
+  return t
+
+/-- `ofBytes` at every level. -/
+def checkOfBytes (t : Tally) (b : ByteArray) : IO Tally := do
+  let mut t := t
+  let ref := (String.fromUTF8? b).getD ""
+  t ← t.check "ofBytes" (same (ofBytes b) ref) fun _ => s!"{b}"
+  for l in levels do
+    t ← t.check "ofBytes at a level" (same (ofBytesAt l b) ref) fun _ => s!"level {l}: {b}"
+  return t
+
+instance : Inhabited Indexed := ⟨.complete #[]⟩
+
+/-- `go` (`JsonLib/Internal/Index.lean`), written again here with `stringEndRef` in place of `stringEnd`, which is compiled to the
+routine in C for the ends of strings: so the index is compared with a reference that has no C in it. -/
+partial def goRef (a : ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) : Indexed :=
+  let j := skipWs a i
+  if h : j < a.usize then
+    let b := a.uget j (lt_size h)
+    match m with
+    | .value =>
+      if b = 0x22 then
+        let v := stringEndRef a (j + 1) false
+        let e := (v / 2).toUSize
+        if i < e then goRef a .after e (t.push (stringEntry j e v)) st else .stopped .value j t st
+      else if b = 0x5B then
+        let k := skipWs a (j + 1)
+        if h' : k < a.usize then
+          let o := t.size
+          let t := t.push (openEntry j 2)
+          if a.uget k (lt_size h') = 0x5D then goRef a .after (k + 1) (let n := t.size - o; setRest t o n) st
+          else goRef a .value k t (.array o st)
+        else .stopped .value j t st
+      else if b = 0x7B then
+        let k := skipWs a (j + 1)
+        if h' : k < a.usize then
+          let o := t.size
+          let t := t.push (openEntry j 3)
+          if a.uget k (lt_size h') = 0x7D then goRef a .after (k + 1) (let n := t.size - o; setRest t o n) st
+          else goRef a .name k t (.object o st)
+        else .stopped .value j t st
+      else if b = 0x2D ∨ isDigit b then
+        let e := integerEnd a (if b = 0x2D then j + 1 else j)
+        if i < e then goRef a .after e (t.push (scalarEntry j e 0)) st else .stopped .value j t st
+      else if b = 0x6E then
+        let e := literalEnd a (j + 1) [0x75, 0x6C, 0x6C]
+        if i < e then goRef a .after e (t.push (scalarEntry j e 4)) st else .stopped .value j t st
+      else if b = 0x74 then
+        let e := literalEnd a (j + 1) [0x72, 0x75, 0x65]
+        if i < e then goRef a .after e (t.push (scalarEntry j e 5)) st else .stopped .value j t st
+      else if b = 0x66 then
+        let e := literalEnd a (j + 1) [0x61, 0x6C, 0x73, 0x65]
+        if i < e then goRef a .after e (t.push (scalarEntry j e 6)) st else .stopped .value j t st
+      else .stopped .value j t st
+    | .name =>
+      if b = 0x22 then
+        let v := stringEndRef a (j + 1) false
+        let e := (v / 2).toUSize
+        if i < e then
+          let c := skipWs a e
+          if h' : c < a.usize then
+            if a.uget c (lt_size h') = 0x3A then
+              goRef a .value (c + 1) (t.push (stringEntry j e v)) st
+            else .stopped .name j t st
+          else .stopped .name j t st
+        else .stopped .name j t st
+      else .stopped .name j t st
+    | .after =>
+      match st with
+      | .nil => .stopped .after j t .nil
+      | .array o st' =>
+        if b = 0x2C then goRef a .value (j + 1) t (.array o st')
+        else if b = 0x5D then goRef a .after (j + 1) (let n := t.size - o; setRest t o n) st'
+        else .stopped .after j t (.array o st')
+      | .object o st' =>
+        if b = 0x2C then goRef a .name (j + 1) t (.object o st')
+        else if b = 0x7D then goRef a .after (j + 1) (let n := t.size - o; setRest t o n) st'
+        else .stopped .after j t (.object o st')
+  else
+    match m, st with
+    | .after, .nil => .complete t
+    | m, st => .stopped m j t st
+
+/-- `indexText`, from `goRef`. -/
+def indexRef (a : ByteArray) : Indexed :=
+  match goRef a .value 0 (Array.mkEmpty (reserved a.size)) .nil with
+  | .complete t => .complete (tight a.size t)
+  | o => o
+
+/-- The same stack. -/
+def sameStack : Stack → Stack → Bool
+  | .nil, .nil => true
+  | .array e s, .array e' s' => e == e' && sameStack s s'
+  | .object e s, .object e' s' => e == e' && sameStack s s'
+  | _, _ => false
+
+/-- The same result of the indexer. -/
+def sameIndexed : Indexed → Indexed → Bool
+  | .complete t, .complete t' => t == t'
+  | .stopped m i t s, .stopped m' i' t' s' => m.ctorIdx == m'.ctorIdx && i == i' && t == t' && sameStack s s'
+  | _, _ => false
+
+/-- Whether the result says the text is JSON. -/
+def isComplete : Indexed → Bool
+  | .complete _ => true
+  | _ => false
+
+/-- The comparisons of the index, and how many of the texts were JSON. -/
+structure IndexTally where
+  /-- The comparisons. -/
+  t : Tally
+  /-- Texts that are JSON. -/
+  json : Nat := 0
+  /-- Texts that are not. -/
+  other : Nat := 0
+
+/-- `indexText` on `b`, in the library and at every level, against `indexRef`. -/
+def checkIndex (x : IndexTally) (b : ByteArray) : IO IndexTally := do
+  let ref := indexRef b
+  let mut t ← x.t.check "indexText" (sameIndexed (indexText b) ref) fun _ => s!"{b}"
+  for l in levels do
+    t ← t.check "indexText at a level" (sameIndexed (indexTextAt l b) ref) fun _ => s!"level {l}: {b}"
+  return if isComplete ref then { x with t, json := x.json + 1 } else { x with t, other := x.other + 1 }
+
+/-- The bytes of a string. -/
+def bytes (s : String) : Array UInt8 := s.toUTF8.data
+
+/-- `n` times the bytes `b`. -/
+def times (n : Nat) (b : Array UInt8) : Array UInt8 := Id.run do
+  let mut out := Array.mkEmpty (n * b.size)
+  for _ in [0:n] do out := out ++ b
+  return out
+
+/-- Whitespace: often none or one byte, sometimes runs longer than a block of 32 bytes. -/
+def spaces : Array String :=
+  #["", "", "", "", " ", " ", "\n", "\r\n", "\t", "   ", "\n    ", " \t\r\n ", "\n                                       ",
+    "                                                                      "]
+
+/-- A random element of `a`. -/
+def Rng.pick {α : Type} [Inhabited α] (r : Rng) (a : Array α) : α × Rng :=
+  let (k, r) := r.below a.size
+  (a[k]!, r)
+
+/-- A random string with its quotation marks: runs of plain bytes of every length, so that the other pieces fall at every place
+of a block, and characters and escapes; if `bad`, also pieces that end it early or make it wrong. -/
+def randomString (r : Rng) (bad : Bool) : Array UInt8 × Rng := Id.run do
+  let mut r := r
+  let (n, r1) := r.below 8; r := r1
+  let (long, r2) := r.below 3; r := r2
+  let mut out : Array UInt8 := #[0x22]
+  for _ in [0:n] do
+    let (m, r3) := r.below (if long = 0 then 70 else 4); r := r3
+    out := out ++ Array.replicate m 0x61
+    let (k, r4) := r.below (if bad then pieces.size else 20); r := r4
+    -- the right pieces: the first ones of `pieces` but `"`, control bytes and DEL, and the right escapes
+    let p := if bad then pieces[k]! else if k < 11 then [#[0x61, 0x20, 0x7E, 0x61, 0x61, 0x2F, 0x5B, 0x7D, 0x2C, 0x3A, 0x65][k]!]
+      else if k < 18 then pieces[k]! else escapes[k % 11]!
+    out := out ++ p.toArray
+  return (out.push 0x22, r)
+
+/-- A random number: integers, decimals and exponents with runs of digits of every length up to 40, and some that are wrong. -/
+def randomNumberBytes (r : Rng) (bad : Bool) : Array UInt8 × Rng := Id.run do
+  let mut r := r
+  let digits (r : Rng) (lo : Nat) : Array UInt8 × Rng := Id.run do
+    let (n, r) := r.below 41
+    let mut r := r
+    let mut out := #[]
+    for _ in [0:max lo n] do
+      let (d, r') := r.below 10; r := r'
+      out := out.push (0x30 + d.toUInt8)
+    return (out, r)
+  let mut out : Array UInt8 := #[]
+  let (k, r1) := r.below 16; r := r1
+  if k % 2 = 0 then out := out.push 0x2D
+  let (z, r2) := r.below 5; r := r2
+  if z = 0 then out := out.push 0x30
+  else
+    let (d, r3) := r.below 9; r := r3
+    let (ds, r4) := digits r 0; r := r4
+    out := (out.push (0x31 + d.toUInt8)) ++ ds
+  if k % 4 < 2 then
+    let (ds, r5) := digits r 1; r := r5
+    out := (out.push 0x2E) ++ ds
+  if k < 8 then
+    let (e, r6) := r.pick (#[[0x65], [0x45], [0x65, 0x2B], [0x45, 0x2D]] : Array (List UInt8)); r := r6
+    let (ds, r7) := digits r 1; r := r7
+    out := out ++ e.toArray ++ ds.extract 0 6
+  if bad then
+    let wrong : Array (List UInt8) := #[[0x30, 0x31], [0x2E], [0x65], [0x2D], [0x2E, 0x65], [0x2B, 0x31], [0x30, 0x78], [0x41]]
+    let (w, r8) := r.pick wrong; r := r8
+    let (p, r9) := r.below (out.size + 1); r := r9
+    out := out.extract 0 p ++ w.toArray ++ out.extract p out.size
+  return (out, r)
+
+/-- A random JSON text with about `budget` values, at most 8 deep: every kind of value, names, whitespace; if `bad`, some pieces
+are wrong. -/
+partial def randomJson (r : Rng) (bad : Bool) (depth budget : Nat) : Array UInt8 × Rng := Id.run do
+  let mut r := r
+  let (k, r1) := r.below (if depth > 8 || budget = 0 then 3 else 5); r := r1
+  let (sp, r2) := r.pick spaces; r := r2
+  let (b, r3) := r.below 30; r := r3
+  let bad := bad && b = 0
+  if k < 3 then
+    let (v, r4) := if k = 0 then r.pick (#["true", "false", "null", "0", "-0", "[]", "{}", "[ ]", "{\n}", "\"\""].map bytes)
+      else if k = 1 then randomString r bad else randomNumberBytes r bad
+    return (bytes sp ++ v ++ bytes sp, r4)
+  let (n, r5) := r.below 7; r := r5
+  let mut out := bytes sp ++ (if k = 3 then #[0x5B] else #[0x7B])
+  for c in [0:n] do
+    if c > 0 then out := out.push 0x2C
+    if k = 4 then
+      let (name, r6) := randomString r bad; r := r6
+      let (sp2, r7) := r.pick spaces; r := r7
+      out := out ++ bytes sp2 ++ name ++ bytes sp2 ++ #[0x3A]
+    let (v, r8) := randomJson r bad (depth + 1) (budget / (n + 1)); r := r8
+    out := out ++ v
+  out := out ++ bytes sp ++ (if k = 3 then #[0x5D] else #[0x7D])
+  return (out, r)
+
+/-- Bytes put into texts to make them wrong: those of the structure, of literals and numbers, a control byte, the first byte of a
+character, a byte that never occurs, and whitespace that JSON does not have. -/
+def wrongBytes : Array UInt8 :=
+  #[0x22, 0x5C, 0x2C, 0x3A, 0x5B, 0x5D, 0x7B, 0x7D, 0x20, 0x30, 0x2D, 0x2E, 0x65, 0x74, 0x6E, 0xC3, 0xFF, 0x00, 0x0B, 0x0C]
+
+/-- The index on random texts: each also with one byte changed, removed or added somewhere; the smaller ones also cut at every
+place, and with a byte changed and one removed at every place. -/
+def runIndexRandom (x : IndexTally) (r : Rng) (count : Nat) : IO (IndexTally × Rng) := do
+  let mut x := x
+  let mut r := r
+  for c in [0:count] do
+    let (budget, r0) := r.below 60; r := r0
+    let (txt, r1) := randomJson r (c % 4 = 0) 0 budget; r := r1
+    let b : ByteArray := ⟨txt⟩
+    x ← checkIndex x b
+    let (p, r2) := r.below (txt.size + 1); r := r2
+    let (byte, r3) := r.pick wrongBytes; r := r3
+    let (k, r4) := r.below 3; r := r4
+    let b' : ByteArray := ⟨if k = 0 then (if p < txt.size then txt.set! p byte else txt.push byte)
+      else if k = 1 then txt.eraseIdxIfInBounds p else txt.extract 0 p ++ #[byte] ++ txt.extract p txt.size⟩
+    x ← checkIndex x b'
+    if c % 64 = 0 && txt.size ≤ 400 then
+      for q in [0:txt.size] do
+        let (byte, r5) := r.pick wrongBytes; r := r5
+        x ← checkIndex x ⟨txt.extract 0 q⟩
+        x ← checkIndex x ⟨txt.set! q byte⟩
+        x ← checkIndex x ⟨txt.eraseIdxIfInBounds q⟩
+  return (x, r)
+
+/-- The index on texts made to be hard for it. -/
+def runIndexEdges (x : IndexTally) : IO IndexTally := do
+  let mut x := x
+  -- every class of UTF-8 error, and characters of every length, at every place of a string, in a name and in a value
+  for bad in invalid ++ [[0xC3, 0xA9], [0xE2, 0x82, 0xAC], [0xF0, 0x9F, 0x98, 0x80], [0x7F], [0x1F], [0x00]] do
+    for p in [0:70] do
+      for after in [0, 1, 2, 3, 15, 16, 31, 32, 33] do
+        let str := #[0x22] ++ Array.replicate p 0x61 ++ bad.toArray ++ Array.replicate after 0x62 ++ #[0x22]
+        x ← checkIndex x ⟨bytes "{" ++ str ++ bytes ":" ++ str ++ bytes "}"⟩
+        x ← checkIndex x ⟨bytes "[" ++ str ++ bytes ",1]"⟩
+  -- escapes at every place of a block, alone, in a row, and where the text ends
+  for e in escapes do
+    for p in [0:70] do
+      for after in [0, 1, 15, 16, 31, 32, 33] do
+        let pre := #[0x5B, 0x22] ++ Array.replicate p 0x61 ++ e.toArray
+        x ← checkIndex x ⟨pre ++ Array.replicate after 0x61 ++ bytes "\"]"⟩
+        x ← checkIndex x ⟨pre ++ e.toArray ++ escapes[p % escapes.size]!.toArray ++ Array.replicate after 0x61 ++ bytes "\"]"⟩
+      x ← checkIndex x ⟨#[0x22] ++ Array.replicate p 0x61 ++ e.toArray⟩
+      x ← checkIndex x ⟨#[0x22] ++ Array.replicate p 0x61 ++ e.toArray ++ #[0x22]⟩
+  -- runs of whitespace and of digits of every length, with every byte after them
+  for p in [0:80] do
+    for w in [" ", "\n", "\r", "\t", " \n\r\t"] do
+      let run := bytes (String.join (List.replicate p w))
+      x ← checkIndex x ⟨bytes "[" ++ run ++ bytes "1" ++ run ++ bytes "]"⟩
+    for wrong in [0x0B, 0x0C, 0x00, 0xA0, 0x61] do
+      x ← checkIndex x ⟨bytes "[" ++ Array.replicate p 0x20 ++ #[wrong] ++ Array.replicate 40 0x20 ++ bytes "1]"⟩
+    let ds := Array.replicate p 0x37
+    for after in ["", ",", "]", " ", "x", ".", "e", "E+", "\"", "-", "0"] do
+      for num in [#[0x31] ++ ds, #[0x2D, 0x31] ++ ds, bytes "0." ++ ds, bytes "1e" ++ ds, bytes "-0.5E-" ++ ds ++ bytes ".",
+          #[0x30] ++ ds] do
+        x ← checkIndex x ⟨num ++ bytes after⟩
+        x ← checkIndex x ⟨bytes "[" ++ num ++ bytes after ++ bytes "]"⟩
+  -- numbers one after the other in an array, which the routine reads in a loop of their own: every pair of numbers right and
+  -- wrong and of other values, with every separator, also in an object, and cut at every place
+  let nums := ["0", "-0", "7", "-7", "10", "-10", "01", "-01", "00", "-00", "-", "--1", "0.5", "-0.5e+3", "1E5", "1.", "1e", "-a",
+    "123456789012345678", "-98765432109876543210.25", "\"s\"", "[]", "true", "{}"]
+  for a in nums do
+    for b in nums do
+      for sep in [",", ", ", " ,", ",\n  ", " , ", ",,", ""] do
+        let t := bytes ("[" ++ a ++ sep ++ b ++ sep ++ a ++ "]")
+        x ← checkIndex x ⟨t⟩
+        x ← checkIndex x ⟨bytes ("{\"k\":[" ++ a ++ sep ++ b ++ "],\"l\":" ++ b ++ "}")⟩
+        for q in [0:t.size] do x ← checkIndex x ⟨t.extract 0 q⟩
+  -- literals, whole and cut, and every short text of the bytes of JSON
+  for lit in ["true", "false", "null", "tru", "fals", "nul", "truex", "nulll", "True", "nan", "-", "--1", "+1", ".5", "01"] do
+    x ← checkIndex x ⟨bytes lit⟩
+    x ← checkIndex x ⟨bytes ("[" ++ lit ++ "]")⟩
+    x ← checkIndex x ⟨bytes ("{\"a\":" ++ lit ++ "}")⟩
+  let alphabet := bytes "[]{}\",:0 a\\"
+  let mut texts : Array (Array UInt8) := #[#[]]
+  for _ in [0:5] do
+    texts := texts.flatMap fun t => alphabet.map t.push
+    for t in texts do x ← checkIndex x ⟨t⟩
+  -- deep nesting, beyond the stack of the routine on the machine stack, closed, not closed, and closed wrongly
+  for d in [1, 2, 63, 64, 65, 66, 127, 128, 129, 1000, 100000] do
+    x ← checkIndex x ⟨times d (bytes "[") ++ times d (bytes "]")⟩
+    x ← checkIndex x ⟨times d (bytes "[") ++ times (d - 1) (bytes "]")⟩
+    x ← checkIndex x ⟨times d (bytes "[") ++ times (d + 1) (bytes "]")⟩
+    x ← checkIndex x ⟨times d (bytes "{\"a\":[") ++ bytes "0" ++ times d (bytes "]}")⟩
+    x ← checkIndex x ⟨times d (bytes "{\"a\":[") ++ bytes "0" ++ times d (bytes "}]")⟩
+    x ← checkIndex x ⟨times d (bytes "[{\"k\" : 1, \"l\":") ++ bytes "[]" ++ times d (bytes "}]")⟩
+  -- the number of entries around 256, where the routine leaves the buffer on the machine stack, and texts around 1536 bytes, where
+  -- it takes one from the heap at once
+  for k in [250:270] do
+    x ← checkIndex x ⟨bytes "[" ++ times k (bytes "0,") ++ bytes "0]"⟩
+    x ← checkIndex x ⟨bytes "[" ++ times k (bytes "[],") ++ bytes "{}]"⟩
+  for m in [1520:1560] do
+    x ← checkIndex x ⟨bytes "[" ++ Array.replicate m 0x20 ++ bytes "0]"⟩
+    x ← checkIndex x ⟨bytes "[" ++ times (m / 2) (bytes "0,") ++ bytes "0]"⟩
+  return x
+
+/-- The index on texts whose entries do not fit in a word, or only just: strings of 2^21 bytes, numbers of 2^22 and arrays of 2^22
+entries, and one byte less or more. -/
+def runIndexLarge (x : IndexTally) : IO IndexTally := do
+  let mut x := x
+  for k in [2 ^ 21 - 3, 2 ^ 21 - 2, 2 ^ 21 - 1, 2 ^ 21] do
+    x ← checkIndex x ⟨bytes "[\"" ++ Array.replicate k 0x61 ++ bytes "\"]"⟩
+  x ← checkIndex x ⟨bytes "[\"" ++ times (2 ^ 21 / 2) (bytes "\\n") ++ bytes "\"]"⟩
+  for k in [2 ^ 22 - 2, 2 ^ 22 - 1, 2 ^ 22] do
+    x ← checkIndex x ⟨bytes "[1" ++ Array.replicate k 0x30 ++ bytes "]"⟩
+  for k in [2 ^ 22 - 3, 2 ^ 22 - 2, 2 ^ 22 - 1, 2 ^ 22] do
+    x ← checkIndex x ⟨bytes "[" ++ times k (bytes "0,") ++ bytes "0]"⟩
+  x ← checkIndex x ⟨bytes "{\"a\":[" ++ times (2 ^ 22) (bytes "0,") ++ bytes "0], \"b\":1}"⟩
+  -- where `go` takes over from the routine: after entries, inside open arrays and objects, in a name, a value and the loop of
+  -- numbers, then right or wrong after
+  let long := Array.replicate (2 ^ 21) 0x61
+  for after in ["", "]", ":1}]}", ",4]", ":[3]},4]"] do
+    x ← checkIndex x ⟨bytes "[1,{\"x\":2,\"" ++ long ++ bytes "\"" ++ bytes after⟩
+    x ← checkIndex x ⟨bytes "[[1,2],{\"a\":\"" ++ long ++ bytes "\"}" ++ bytes after⟩
+    x ← checkIndex x ⟨bytes "{\"k\":[1,2,1" ++ Array.replicate (2 ^ 22) 0x30 ++ bytes "," ++ bytes after⟩
+  return x
+
+/-- The ends of strings on random strings of pieces, many with long plain runs so that characters, escapes and ends fall at every
+place of a block of 16 or 32 bytes. -/
+def runStringEnd (t : Tally) (r : Rng) (count : Nat) : IO (Tally × Rng) := do
+  let mut t := t
+  let mut r := r
+  for _ in [0:count] do
+    let (n, r1) := r.below 12; r := r1
+    let (run, r2) := r.below 4; r := r2
+    let mut bytes : Array UInt8 := #[]
+    for _ in [0:n] do
+      let (k, r3) := r.below pieces.size; r := r3
+      let (m, r4) := r.below (if run = 0 then 70 else 3); r := r4
+      bytes := bytes ++ Array.replicate m 0x61 ++ pieces[k]!.toArray
+    let (q, r5) := r.below 3; r := r5
+    if q = 0 then bytes := bytes.push 0x22
+    t ← checkStringEnd t ⟨bytes⟩
+  return (t, r)
+
+/-- `ofBytes` on arrays of 32 bytes and more, which the routines check 32 at a time: an invalid sequence or a character at every
+place, after plain bytes or characters of two and three bytes. -/
+def runOfBytes (t : Tally) : IO Tally := do
+  let mut t := t
+  for bad in invalid ++ [[0xC3, 0xA9], [0xE2, 0x82, 0xAC], [0xF0, 0x9F, 0x98, 0x80]] do
+    for p in [0:100] do
+      for fill in [[0x61], [0xC3, 0xA9], [0xE2, 0x82, 0xAC]] do
+        for after in [0, 1, 2, 3, 31, 32, 33, 40] do
+          let pre := (List.replicate (p / fill.length) fill).flatten ++ List.replicate (p % fill.length) 0x61
+          t ← checkOfBytes t (ByteArray.mk (pre ++ bad ++ List.replicate after 0x62).toArray)
+  return t
+
+/-- All checks of the routines with vector instructions: their tallies. -/
+def runVectors (r : Rng) : IO (IndexTally × Tally × Tally) := do
+  let (x, r) ← runIndexRandom {t := {}} r 150000
+  let x ← runIndexEdges x
+  let x ← runIndexLarge x
+  let (s, _) ← runStringEnd {} r 6000
+  let b ← runOfBytes {}
+  return (x, s, b)
 
 /-- All checks: the number of comparisons and of failures. -/
 def run : IO Tally := do
@@ -375,6 +829,10 @@ def run : IO Tally := do
   for u in numbers do
     s := pushPointDirect (pushIntegerDirect s u) u (u.toNat % 23)
   t ← t.check "growing, the routines themselves" (same s ref) fun _ => "a string grown by all the numbers"
-  return t
+  -- the routines with vector instructions
+  let (x, se, ob) ← runVectors r
+  IO.println s!"routines with vector instructions, at the levels {levels}: indexText {x.t.count} comparisons ({x.json} texts JSON, \
+    {x.other} not), stringEnd {se.count}, ofBytes {ob.count}; {x.t.failures + se.failures + ob.failures} failures"
+  return { count := t.count + x.t.count + se.count + ob.count, failures := t.failures + x.t.failures + se.failures + ob.failures }
 
 end Routines

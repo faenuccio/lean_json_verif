@@ -14,6 +14,7 @@ are never 0.
 module
 
 public import JsonLib.Internal.Scan
+import JsonLib.Internal.CRoutine
 
 @[expose] public section
 
@@ -333,6 +334,31 @@ theorem stringEnd_of_le {a : ByteArray} {i j : USize} (esc : Bool) (h1 : i.toNat
       · exact (stringEnd_of_le esc (by rw [e]; exact hi) (by rw [e]; exact Nat.le_refl _)).symm
   · rfl
 
+-- In C (`c/routines.c`): 32 bytes at a time where the processor has AVX2, UTF-8 included, otherwise 16 plain bytes at a time (byte
+-- by byte on processors other than x86-64).
+-- The first 16 bytes are still looked at by `stringEndFast` in Lean, which is quicker for short strings than the call; only what comes
+-- after goes to the routine (`stringEndWithC`, a copy of `stringEndFast` with `stringEndC` in place of `stringEnd`).
+c_routine @[extern "json_lib_string_end"] def stringEndC (a : @& ByteArray) (i : USize) (esc : Bool) : Nat := stringEnd a i esc
+c_routine @[noinline] def stringEndWithC (a : @& ByteArray) (i : USize) (esc : Bool) : Nat :=
+  if h : i < a.usize ∧ 16 ≤ a.usize - i then
+    let m := mark16 notPlain a i h
+    if m = 0 then stringEndC a (i + 16) esc
+    else
+      let z := i + (lowestBit m.toUInt64).toUSize
+      if hz : z < a.usize then
+        let b := a.uget z (lt_size hz)
+        if b = 0x22 then 2 * (z + 1).toNat + (if esc then 1 else 0)
+        else if b = 0x5C then
+          let k := escapeEnd a (z + 1)
+          if i < k then stringEndC a k true else 0
+        else if b < 0x20 then 0
+        else
+          let k := utf8End a (z + 1) b
+          if i < k then stringEndC a k esc else 0
+      else stringEndC a z esc
+  else stringEndC a i esc
+c_routine @[csimp] theorem stringEnd_c : @stringEnd = @stringEndWithC := stringEnd_fast
+
 /-! ## Literals -/
 
 /-- The bytes `r`. -/
@@ -528,6 +554,24 @@ def indexText (a : @& ByteArray) : Indexed :=
   match go a .value 0 (Array.mkEmpty (reserved a.size)) .nil with
   | .complete t => .complete (tight a.size t)
   | o => o
+
+/-! `indexFrom` is `go` from a point between two tokens, as `indexText` ends: where the routine in C stops (`c/routines.c`), at a
+token that is not right or whose entry would not fit in a word, `go` takes over with the index and the open arrays and objects up to
+there. A string of 2^21 bytes or more is not scanned again: the routine makes its entry with `stringEntryOf`, and `go` goes on after
+it. -/
+
+c_routine @[export json_lib_string_entry] def stringEntryOf (j e v : USize) : Nat := stringEntry j e v.toNat
+
+c_routine @[export json_lib_index_from] def indexFrom (a : ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) :
+    Indexed :=
+  match go a m i t st with
+  | .complete t => .complete (tight a.size t)
+  | o => o
+
+-- In C (`c/routines.c`): `go` token after token, with the ends of strings, whitespace and digits found 32 or 16 bytes at a time; for
+-- a text that is not JSON, or whose entries would not fit in a word, `go` goes on from there (`indexFrom`).
+c_routine @[extern "json_lib_index_text"] def indexTextC (a : @& ByteArray) : Indexed := indexText a
+c_routine @[csimp] theorem indexText_c : @indexText = @indexTextC := rfl
 
 /-- The index of `a`, or `none` if `a` is not JSON. -/
 def index (a : @& ByteArray) : Option (Array Nat) :=
