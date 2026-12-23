@@ -454,3 +454,41 @@ package = "JsonLib"
 adapter = "new"
 modes = ["tree", "document"]
 pure = true
+
+[[step]]
+commit = "fe49130"
+name = "yyjson-routines"
+title = "names, strings with escapes and floats in C, after yyjson (D4, #133)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "fe49130"
+name = "yyjson-routines-lean"
+title = "the same version, all in Lean (no routines in C)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+pure = true
+
+[[step]]
+commit = "f1de379"
+name = "vector-routines"
+title = "vector instructions for strings and the index (D5, #134)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "f1de379"
+name = "vector-routines-lean"
+title = "the same version, all in Lean (no routines in C)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+pure = true
