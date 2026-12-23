@@ -88,7 +88,8 @@ measure against are listed at the end.
   instruction per byte", Software: Practice and Experience 51(5), 2021, [arXiv:2010.03090](https://arxiv.org/abs/2010.03090). Three
   lookups in tables of 16 entries, by the two halves of the byte before and the high half of the byte itself, give a bit for each kind
   of error the two bytes may show; the third and fourth bytes of a character are recognised from the bytes two and three places
-  before. The bits of our three tables were written out from the table of valid bytes of RFC 3629 (§4), not copied. `utf8_errors` in
+  before. The bits of our three tables were written out from the table of valid bytes of RFC 3629 (§4), not copied; the names
+  of the kinds of error (`TOO_SHORT`, `TOO_LONG`, `OVERLONG_3`, …) are the paper's. `utf8_errors` in
   `json_lib/c/routines.c`, used by the ends of strings, `ofBytes` and the index in C; step D5.
 * **Langdale and Lemire**, "Parsing Gigabytes of JSON per Second" (above, simdjson): its first stage, the bit masks of 64 bytes of
   where tokens begin with the inside of strings found by a running "exclusive or" of the quotation marks, was tried for the index in

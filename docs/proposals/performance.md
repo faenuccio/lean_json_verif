@@ -2681,7 +2681,7 @@ as geometric means). Inputs beyond the corpus (`x_…`) were generated for each 
 | 5 | the first 16 bytes in Lean (`stringEndFast`), the rest in C (`stringEndWithC`) | 2, 3 and 5 against master: tree read 0.80, document read 0.80; strings of 1–12 bytes 0.99 to 1.00, 17–20 0.56, 31–34 0.83, 60–70 0.91; texts_french 0.19, CJK 0.56 (document read) | yes |
 | 6 | the index in two stages (simdjson): masks of 64 bytes, then the tokens | against 5: twitter 0.79, citm 0.73, but canada 1.27, strings_plain 3.48, texts_french 1.76, strings of 1–4 KB 3.72 | no |
 | 7 | the index in one stage, token after token as `go` goes | against 5: twitter 0.78, citm 0.76, canada 0.80, strings_plain 0.84, texts_french 0.78, records 0.79, size_10MB 0.85 | yes |
-| 8 | 7 with the first two digits looked at alone, before a block | against master: document read of integers of 1–2 digits 0.95, `integers` 1.065 | yes |
+| 8 | 7 with the first two digits looked at alone, before a block | against master: document read of integers of 1–2 digits 0.95, `integers` 1.065 | undone in review (below) |
 | 9 | `pushString` in C (the writer) | write: scanning 0.70, whole files 0.84 | left to D4 |
 
 Trial 6 found the tokens of 64 bytes at a time at about 7 GB/s, but the masks are made for every byte of long strings and numbers,
@@ -2725,33 +2725,97 @@ Against master (`ab`, 3 rounds; inputs of the corpus and 23 beyond it):
 | texts_french | 0.18 | 0.15 | |
 | integers | 1.00 | 1.06 | |
 
-Losses, measured again:
+The table above and the losses below it were measured before review. **Review found the loss on integers much larger** than the
+first measurement said: on generated arrays of 120 to 210 KB, document read of integers of 3 digits 1.44 times as slow as master,
+of 6 digits 1.43 to 1.46, of 1 to 5 digits in turn 1.74 to 1.80, in every layout; and the routine at level 0 was faster than at
+levels 1 and 2. The cause was the path of a number, not the buffer or the copy (each about 5 %):
 
-* `bench.py placement` (7 layouts, 3 rounds): document read of `integers` 1.03 to 1.14, slower in every layout: a real loss. Its
-  numbers are of one to five characters without whitespace; the index in Lean finds them a little faster than the routine. Looking at
-  more digits alone, or none, before a block made `integers` up to 4 % faster but canada and integers of one or two digits 30 to 40 %
-  slower. Tree read of canada (0.92 to 1.09), decimals_17 (0.91 to 1.09) and integers (0.93 to 1.08): placement.
-* `bench.py fuzzed`, the documents that lost in the trial, measured again 5 times: `Doc.parse` 1.31 (603 bytes of long decimals),
-  1.19 (72 KB of integers), 1.19 (1.1 KB of small integers); trees 1.00 to 1.02. The same as in the trial: the buffer on the stack
-  did not change them, so the cost is not that of `malloc` but of each token, as for `integers`.
+* two digits tested alone before a block are branches that the processor guesses wrongly where the lengths vary; and a block from
+  the first digit puts its latency on the chain from one number to the next (load, compare, mask, count: 3.6 ns a number, measured
+  alone);
+* the routine computed `j + (c == '-')`, which clang makes of a test and an addition, and read the first byte again from there: two
+  reads of memory more on that chain, found in the machine code. The path of a number took 6.0 ns where the chain of its digits takes
+  3.6.
+
+Now (commit "numbers in the index with no branch on their length or sign"): the digits from `j + 1` in a block from the first byte,
+at every level (16 bytes with SSE2, two words of eight in plain C), as `digitsEnd` is compiled in Lean; the end of the digits
+depends on `j` only; the rules for `-` and `0` are checked with operations on bits and one branch that JSON never takes (a `0`
+followed by digits is left to `go`); whether a number begins at a byte is one test of a bit, as a branch on `-` alone made numbers
+with and without sign in turn 1.75 times as slow; numbers one after the other in an array have a loop of their own. In the same
+review the documents of `bench.py fuzzed` that still lost were indented (a line break and one to three bytes before each value):
+whitespace tested two bytes alone and then a block, on the same chain; it now tests four alone, as `skipWs` is compiled in Lean.
+
+Tried and not taken, measured on the index alone against the index in Lean: a block from the first digit without the change of the
+first byte (1.2 to 1.4 times as slow as Lean on integers of every length); a third digit tested alone (from review: integers of 3
+digits 0.89 to 0.91 but of 1 to 5 digits in turn 1.92 to 2.06); eight bytes in a word at every level (from review: 1.25 to 1.41);
+whitespace with 8 or 16 bytes alone (citm 1.17 to 1.27 times as slow: its runs are of 25 to 29 bytes), or 3 (no gain on three of
+the four indented documents). The first bytes of a string one by one before the block of 32 at level 2 (asked in review: on strings
+of 0 to 3 bytes the index at level 2 was 0.83 to 0.96 of Lean, at level 0 0.54 to 0.61): four bytes made strings of 1 to 3 bytes
+1.42 times as slow and of 5 to 20 bytes 1.2 to 1.3; the first byte alone made empty strings 2.25 times as fast but strings of 1 to
+20 bytes, small objects, twitter and citm 1 to 5 % slower; neither taken. The earlier claim here that more digits tested alone made
+integers of one or two digits 30 to 40 % slower was not reproduced in review (0.96 to 0.98) and is withdrawn.
+
+After review, `bench.py placement` against master (fe49130, before the routines of D5), document read, 7 layouts, 3 rounds: new /
+master over all layouts. Generated arrays (`[…]` of 40,000 numbers, 80 to 760 KB; review's files of 100 to 210 KB), the numbers of
+the corpus, the four documents of `bench.py fuzzed` that lost before, and others for the rest of the gains:
+
+| input | before review | after |
+|---|---|---|
+| integers of 1 digit (review; ours) | | 0.756 to 0.800; 0.752 to 0.801 |
+| integers of 3 digits (review; ours) | 1.44 to 1.46 | 0.963 to 0.979; 0.963 to 0.978 |
+| integers of 6 digits (review; ours) | 1.43 to 1.46 | 0.957 to 0.964; 0.937 to 0.964 |
+| integers of 12 digits (review; ours) | | 0.915 to 0.939; 0.984 to 0.989 |
+| integers of 15 and 18 digits | | 0.880 to 0.906; 0.568 to 0.675 |
+| integers of 1 to 5 digits in turn | 1.74 to 1.80 | 0.874 to 0.908 |
+| the same with and without sign | | 0.457 to 0.495 |
+| integers of 3 digits after `, ` (review; ours) | 1.12 to 1.26 | 0.738 to 0.851; 0.705 to 0.790 |
+| decimals of 1 to 7 digits after the point, with and without sign | | 0.662 to 0.709 |
+| `integers` | 1.03 to 1.14 | 0.469 to 0.514 |
+| `decimals_17` | | 0.597 to 0.632 |
+| canada | | 0.701 to 0.791 |
+| fuzzed: 603 B, 1.1 KB, 72 KB, 104 KB (indented) | with the change of numbers alone: 1.21 to 1.32, 1.10 to 1.16, 1.06 to 1.13, 1.08 to 1.12 | 0.732 to 0.814, 0.960 to 1.020 (placement), 0.753 to 0.842, 0.809 to 0.847 |
+| twitter; citm_catalog | | 0.675 to 0.701; 0.757 to 0.788 |
+| indented (review's pretty); records with CRLF | | 0.882 to 0.951; 0.959 to 0.987 |
+| small objects; strings of 0 to 3 bytes (review); 100,000 deep (review) | | 0.629 to 0.676; 0.709 to 0.761; 0.414 to 0.429 |
+
+All faster in every layout but the fuzzed document of 1.1 KB (placement). Tree read, which does not use the index, of `integers`,
+`decimals_17`, canada, integers of 3 and of 1 to 5 digits and two fuzzed documents: placement (0.90 to 1.09); twitter 0.81 to 0.84.
+
+Losses, measured again after these changes:
+
+* `bench.py placement` after review: no input slower in every layout (above). Integers of 12 digits are the closest, 0.984 to 0.989;
+  the index of the routine is about as fast as Lean's there (both find the end of the digits in one block), the gain is in the rest
+  of `go`.
+* Whitespace with four bytes alone costs about 3.5 % against two on documents with runs of 7 to 29 bytes (twitter, citm_catalog,
+  records with CRLF; the index alone, in a harness of C); these are still 0.65 to 0.78 of master.
 * Memory (peak while reading, `bench.py fuzzed`): `Doc.parse` 1.04 to 1.11 on documents of 70 to 130 KB, the same as in the trial:
   the buffer of entries and the array made from it are both alive at the end. Texts below 1.5 KB use no heap for the buffer. Writing
   the entries straight into the array of the result saved the copy and that memory, but made texts with many entries 6 % slower
-  (an array of Lean cannot be grown with `realloc`); not taken.
+  (an array of Lean cannot be grown with `realloc`); not taken. Measured before review; the buffer did not change since.
 
-**Portability.** No compiler flag and no indirect function: the level (plain C, SSE2, AVX2) is a variable set at the first call
-from CPUID and XGETBV, and every vector instruction is under `#if defined(__x86_64__) && defined(__clang__)`. Checked: `routines.c` compiled with the clang of the toolchain and Lean's headers for aarch64-linux-gnu, arm64-apple-macos,
-x86_64-apple-macos, riscv64-linux-gnu and x86_64-w64-windows-gnu, without a warning (`-Wall -Wextra`; objects for the first three);
+**Portability.** No compiler flag and no indirect function: the level (plain C, SSE2, AVX2) is a variable set once, at the first
+call, from CPUID and XGETBV (AVX2 also needs POPCNT, which the copy of strings uses), read and written with relaxed atomic
+operations; every vector instruction is under `#if defined(__x86_64__) && defined(__clang__)`. The entry points for the tests take
+the level as an argument and change nothing global, so calls from several threads cannot leave a program at a lower level. The
+digits in a word at level 0 find the first byte that is not a digit by the lowest set bit, or the highest on big-endian processors;
+that test of eight bytes was compared with the test of each byte on four million words, every byte value at every place. Checked:
+`routines.c` compiled with the clang of the toolchain and Lean's headers for aarch64-linux-gnu, arm64-apple-macos,
+x86_64-apple-macos, riscv64-linux-gnu, x86_64-w64-windows-gnu and, big-endian, powerpc64-linux-gnu and s390x-linux-gnu, without a
+warning (`-Wall -Wextra`; objects for aarch64, arm64 macOS and Windows, the clang of the toolchain has no back end for the others);
 on x86-64 the tests run every routine at level 0, the plain C that other processors get, as well as at levels 1 and 2.
 
-**Trust.** The index in C is the largest routine so far, so its tests are the largest: `Routines.lean` compares it with a copy of `indexText` made from `go` at every level, 3.6 million times (see "The routines in C" in
-`json_lib/README.md`), and the ends of strings 3.3 million times; 31 million comparisons in all with those of D4, without a
-failure. Faults put in
-on purpose: whitespace that rejects a tab at level 1 made no comparison fail, rightly, since a text the routine rejects goes to the
-definition in Lean; a byte 0x0B taken as whitespace and a surrogate let through by the tables of UTF-8 made 29,031 comparisons fail,
-at levels 1 and 2. The routine tests (24.5 million comparisons, before D4 was merged) and the fuzzer (`json_lib_fuzz`, 397 tests with 3000 examples each)
-ran with AddressSanitizer and UndefinedBehaviorSanitizer on `routines.c` (compiled with the system's clang and linked with the
-program), without a report; a buffer made too small on purpose was found at once.
+**Trust.** The index in C is the largest routine so far, so its tests are the largest: `Routines.lean` compares it at every level,
+4.0 million times, with a copy of `go` in which the ends of strings are found by a copy of `stringEnd` in Lean, so with no C in the
+reference (before review the copy called `stringEnd`, which is compiled to the routine for the ends of strings; see "The routines
+in C" in `json_lib/README.md`), and the ends of strings 3.3 million times; 31.3 million comparisons in all with those of D4,
+without a failure. Review compared the index with a reference of its own in Python on 760,000 texts at every level, and the UTF-8
+check on 70 million cases at the edges of blocks, without a difference. Faults put in on purpose: whitespace that rejects a tab at
+level 1 made no comparison fail, rightly, since a text the routine rejects goes to the definition in Lean; a byte 0x0B taken as
+whitespace and a surrogate let through by the tables of UTF-8 made 29,031 comparisons fail, at levels 1 and 2; `-01` taken as a
+number 3,508, at every level; and four bytes of whitespace tested by `> ' '` alone, a slip made while writing the change above,
+8,732. The routine tests (31.3 million comparisons, on the code after review) and the fuzzer (`json_lib_fuzz`, 397 tests with 3000
+examples each) ran with AddressSanitizer and UndefinedBehaviorSanitizer on `routines.c` (compiled with the system's clang and linked
+with the program), without a report; before review, a buffer made too small on purpose was found at once.
 
 ## The ideas
 

@@ -809,7 +809,7 @@ which no theorem covers.
 
 * **Lean's kernel**, which checks the proofs, and the **specification** `json_spec`, which says what JSON is.
 * **The compiler and the runtime**: the translation to C, the C compiler, reference counting, and the updates in place.
-* **The routines in C of the library**, ten functions, three of them with vector instructions; [see below](#the-routines-in-c).
+* **The routines in C of the library**, ten functions, five of them with vector instructions; [see below](#the-routines-in-c).
   The library has no `implemented_by`, no `extern` but these, and one `export`, the definition in Lean that the routine for floats
   calls.
 * **Replacements in Lean's core library.** Where the compiled program takes another version of a function (`csimp`), a theorem
@@ -828,10 +828,10 @@ which no theorem covers.
 
 ### The routines in C
 
-`json_lib/c/routines.c`, about 1040 lines, of which about 840 are code. Each routine is `@[extern]` on a definition in Lean that is the
-function of the library it replaces, and a `@[csimp]` lemma, proved by `rfl` or by a case split, puts it in place of that function
-in the code compiled after it. So the theorems are about the definitions in Lean, which they do not see change, and what is trusted
-is that each routine gives what its definition gives, for every input:
+`json_lib/c/routines.c`, about 1090 lines, of which about 870 are code. Each routine is `@[extern]` on a definition in Lean that is
+the function of the library it replaces, and a `@[csimp]` lemma, proved by `rfl` or by a case split, puts it in place of that
+function in the code compiled after it. So the theorems are about the definitions in Lean, which they do not see change, and what
+is trusted is that each routine gives what its definition gives, for every input:
 
 | routine | must equal | where | what it does |
 |---|---|---|---|
@@ -850,15 +850,27 @@ They use only `lean.h` (allocation of a string, an array, a constructor, their f
 string in place only when it is not shared and has room, as `String.push` does. Strings made by `slice`, `extractString` and
 `ofBytes` are copied and their characters counted in one pass.
 
-*Vector instructions.* The ends of strings, the index and the UTF-8 check of `slice` and `ofBytes` look at many bytes at a time. On
-x86-64 they use SSE2, 16 bytes at a time, which every such processor has, and AVX2, 32 bytes at a time, where the processor has it:
-which, is decided at the first call with the instruction CPUID and kept in a variable that each routine tests; no compiler flag is
-needed, and a program built on one machine runs on another. On other processors (ARM, Apple silicon) and with other compilers the
-same routines are plain C, byte by byte or eight bytes at a time. The UTF-8 check of 32 bytes is that of Keiser and Lemire (see
-`CREDITS.md`), with tables written out from RFC 3629. The index in C goes from token to token as `go` does: whitespace, digits and the
-ends of strings are found many bytes at a time, and the entries are packed as `go` packs them (`JsonLib/Internal/Packed.lean`) into a
-buffer on the machine stack for small texts. Where the text is not JSON, or an entry does not fit in a word, it calls `indexText`, the
-definition in Lean, from the start; so the positions and stacks of a text that is not JSON are always Lean's.
+*Vector instructions.* Five routines look at many bytes at a time. On x86-64 they use SSE2 (16 bytes), which every such processor
+has, and AVX2 (32 bytes, with POPCNT), where the processor has it: which, is decided at the first call with the instruction CPUID
+and kept in a variable that each routine reads; no compiler flag is needed, and a program built on one machine runs on another.
+Exactly:
+
+* the ends of strings (`json_lib_string_end`, and in the index): SSE2 at level 1, AVX2 with the UTF-8 check in the same block at
+  level 2;
+* the index (`json_lib_index_text`): whitespace with SSE2 or AVX2 after four bytes tested alone, digits 16 bytes at a time with SSE2
+  at levels 1 and 2;
+* the copy of a string with the count of its characters (`copy_count`, for `slice`, `extractString` and `ofBytes`): AVX2 only, plain
+  C at levels 0 and 1;
+* the UTF-8 check of `slice` and `ofBytes` (`is_utf8`): AVX2 only, plain C at levels 0 and 1 (there is no SSE2 version).
+
+At level 0, on other processors (ARM, Apple silicon) and with other compilers, the same routines are plain C: byte by byte, or
+eight bytes at a time in a word (the copy, the digits, and 16 ASCII bytes of the UTF-8 check). The UTF-8 check of 32 bytes is that
+of Keiser and Lemire (see `CREDITS.md`), with tables written out from RFC 3629. The index in C goes from token to token as `go`
+does: whitespace, digits and the ends of strings are found many bytes at a time, and the entries are packed as `go` packs them
+(`JsonLib/Internal/Packed.lean`) into a buffer on the machine stack for small texts. The digits of a number are found by a block
+from the first byte, with no branch on their length or sign, so that numbers of different lengths in turn cost what equal ones
+cost. Where the text is not JSON, or an entry does not fit in a word, it calls `indexText`, the definition in Lean, from the start;
+so the positions and stacks of a text that is not JSON are always Lean's.
 
 *Tests.* `lake test` compares each with Lean core or with its definition on 31 million inputs (`Routines.lean`): every range of arrays up to
 70 bytes and beyond their end, `i > j`, empty ones, invalid UTF-8 (bytes that never occur, continuation bytes alone, cut sequences,
@@ -877,15 +889,17 @@ for digits and for strings are also called directly, so also on the inputs that 
 packages run with them. `Routines.lean` also ran once with the routines compiled with AddressSanitizer and
 UndefinedBehaviorSanitizer, and `equalFrom`, `pushString` and `floatAt` on objects allocated at exactly their size: no fault.
 
-`ofBytes`, the ends of strings and the index are compared with
-their definitions, or with copies of them that the routines do not replace, at every level the processor has (plain C, SSE2, AVX2),
-each through a test entry point in `c/routines.c` that runs it at a level chosen: 3.6 million comparisons of the index, on random
-JSON texts and the same with a byte changed, removed or added (some at every place, and cut at every place), every class of UTF-8
-error and every escape at every place of a block of 16 and 32 bytes, runs of whitespace and digits of every length, every text of up
-to five of JSON's own bytes, nesting up to 100,000 deep, and entries that just fit in a word and just do not; and 3.3 million of the
-ends of strings from every position. Two faults put in on purpose (a byte taken as whitespace, a
-surrogate let through in the tables) made 29,031 comparisons fail. The routine tests and the fuzzer were also run with
-AddressSanitizer and UndefinedBehaviorSanitizer on these three, without a report.
+`ofBytes`, the ends of strings and the index are compared with their definitions, or with copies of them that the routines do not
+replace, at every level the processor has (plain C, SSE2, AVX2), each through a test entry point in `c/routines.c` that runs it at
+a level chosen (an argument; nothing global changes). The index is compared with a copy of `go` in which the ends of strings are
+found by a copy of `stringEnd` in Lean, so with no C in the reference: 4.0 million comparisons of the index, on random JSON texts
+and the same with a byte changed, removed or added (some at every place, and cut at every place), every class of UTF-8 error and
+every escape at every place of a block of 16 and 32 bytes, runs of whitespace and digits of every length, every pair of numbers
+right and wrong with every separator in an array, every text of up to five of JSON's own bytes, nesting up to 100,000 deep, and
+entries that just fit in a word and just do not; and 3.3 million of the ends of strings from every position. Faults put in on
+purpose made comparisons fail: a byte taken as whitespace and a surrogate let through in the tables 29,031, `-01` taken as a number
+3,508, whitespace skipped without testing each byte 8,732. The routine tests and the fuzzer were also run with AddressSanitizer and
+UndefinedBehaviorSanitizer on these routines, without a report.
 
 `lake -R -K pure=true build` (in a requirement `options = { pure = "true" }`) builds the library without them, all in Lean: the
 commands marked `c_routine` are left out and `c/routines.c` is neither compiled nor linked (`JsonLib/Internal/CRoutine.lean`). The
