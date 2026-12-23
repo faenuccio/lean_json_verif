@@ -119,7 +119,7 @@ measure against are listed at the end.
   The benchmark files are downloaded by `bench/` at a fixed commit, with checksums (`bench/sources.toml`), and are not kept in this
   repository: the two repositories are under the MIT licence, but the files come from third parties and carry no licence of their own.
 * **RFC 8259**: its grammar, in ABNF, is quoted rule by rule in `json_spec/JsonSpec/Spec/Rfc8259.lean`, and the JSON examples of
-  its §13 are test files (`tests/corpus/valid_rfc13_*.json`) and examples in `json_spec/JsonSpec/Tests/Values.lean`. ABNF
+  its §13 are tested in `json_spec/JsonSpec/Tests/Values.lean`. ABNF
   definitions and JSON are Code Components in the list of the IETF (Internet Engineering Task Force) Trust
   ([version 3.0](https://trustee.ietf.org/documents/trust-legal-provisions/code-components-list-3/)), so they are used under the
   Revised BSD License of §4.c of the [Trust Legal Provisions](https://trustee.ietf.org/documents/trust-legal-provisions/tlp-5/).
