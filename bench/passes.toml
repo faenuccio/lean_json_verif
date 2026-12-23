@@ -53,3 +53,15 @@ milestones = ["before-utf8-fix", "renamed", "powers", "small-values", "errors", 
 [pass.3.modes]
 tree = ["read", "write"]
 document = ["read-typed", "write-typed"]
+
+# Pass 4: the steps since pass 3, our library only, with the same tests and five processes for each, joined with pass 3: the routines in C after yyjson
+# (#133) and the vector instructions (#134, the final version), each with the routines and all in Lean. The results are scaled by the measurement of the
+# four libraries in pass 1. The charts have every step, and the dashed line follows the version all in Lean of each.
+[pass.4]
+rounds = 5
+points = ["scanning", "structure", "typed", "whole", "integers", "decimals_17", "exponents", "documents_100k", "size_1KB", "size_100KB", "size_10MB"]
+tasks = ["read", "write", "read-typed", "write-typed"]
+milestones = ["yyjson-routines", "yyjson-routines-lean", "vector-routines", "vector-routines-lean"]
+[pass.4.modes]
+tree = ["read", "write"]
+document = ["read-typed", "write-typed"]

@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-20. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4, F4b, S1, N2, F5, D3, D4 and D5, and T5 was measured and designed, with its stages 1, 2 and 3a done (#106, #107, #114) and stage 2b measured and left (#109); their
+Status: third version, 2026-12-20. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4, F4b, S1, N2, F5, D3, D4, D5, D6 (not adopted) and D7 (a summary of exploration I), and T5 was measured and designed, with its stages 1, 2 and 3a done (#106, #107, #114) and stage 2b measured and left (#109); their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -50,6 +50,9 @@ were written against commit d9cacd1, and their line numbers refer to it.
   lines, when the function given to it keeps little of each document. Kept documents cost the program as much again when it goes through them afterwards.
   The two changes to the reservation of memory (M1, M3) were tried and lose more than they gain, and reading each digit once (P2)
   gains too little.
+  Exploration I (D4 to D7) took routines in C after yyjson (D4: names, strings with escapes, floats) and with vector instructions (D5: ends
+  of strings, UTF-8, the index of documents: twitter read in 0.56 of the time, texts_french 0.14), and left a build for `x86-64-v3` (D6: 0.974
+  of the time, numbers read 2 to 10 % slower) and an index in two stages.
 * What is left for trees in memory is mostly allocation. A study of simdjson, yyjson and serde_json (2026-12-17) found more for typed data, and
   showed that one reason in this plan was wrong, the price of 128-bit products. Another, against bit masks, had never been measured, and was wrong too (S4).
   Three trials follow; see [Order](#order).
@@ -2891,6 +2894,46 @@ number 3,508, at every level; four bytes of whitespace tested by `> ' '` alone, 
 8,732; and, after the second review, `go` taking over in the mode for a value where it should be the mode for a name, 274,384. The routine tests (31.3 million comparisons, on the code after review) and the fuzzer (`json_lib_fuzz`, 397 tests with 3000
 examples each) ran with AddressSanitizer and UndefinedBehaviorSanitizer on `routines.c` (compiled with the system's clang and linked
 with the program), without a report, again after the second review; before review, a buffer made too small on purpose was found at once.
+
+### D6. A build for `x86-64-v3`: not adopted
+
+**Decision.** The library is built for any x86-64 processor, as `lake build` does it. A build with `-march=x86-64-v3` (the level that
+has AVX2, the 256-bit vector instructions of Advanced Vector Extensions 2) was measured apart, as track A of exploration I (see D7),
+and not taken. Its place is beside D5: what it gains is in the same strings and
+writer checks, and D5 gets that gain without a flag, by choosing the version of its C routines when the program starts.
+
+**What was measured** (new ÷ old time, the 82 tests of the charts as a geometric mean): 0.974 with the routines
+in C and 0.984 all in Lean (`pure`). Long strings gain most, 0.73 to 0.86, in reading and in writing. Every kind of number read is 2 to
+10 % slower, and the cause was not found. The loops that scan a text stay at 16 bytes, as they are built from blocks of 16 bytes
+(S4); only the checks of the writer and the routine for strings widen. So the flag widens little of the code, and loses on numbers.
+
+**Why not.** A Lean program has one compiled version of its Lean code, which cannot choose between instruction sets at run time;
+only a C routine can, by testing the processor at the first call. What the flag gains on strings an AVX2 version
+of the C routines, chosen at run time, gains without it, and a binary built with the flag does not run on older processors; that
+version went to D5.
+
+### D7. Exploration I: vector instructions and the ideas of yyjson
+
+**What was done.** Three tracks, started from a profile of ours, yyjson and simdjson (step 0 of D5): the index of documents is mostly
+its loop, the ends of strings and whitespace; texts that are not ASCII spend 97 % in the ends of strings; reading a tree spends its
+time on scanning, names, strings and allocation (a third of it on allocating Lean objects); typed `canada` 70 % on numbers.
+
+| track | what | result | taken |
+|---|---|---|---|
+| A (D6) | the whole library built for `x86-64-v3` | all 82 tests 0.974 (0.984 pure); long strings 0.73 to 0.86; numbers read 2 to 10 % slower | no |
+| B (D5, #134) | C routines with vector instructions (SSE2, AVX2 chosen at run time, plain C elsewhere): ends of strings with UTF-8 checked 32 bytes at a time, strings made and counted in one pass, the index of documents in one pass | document read against master: twitter 0.56, citm_catalog 0.78, canada 0.75, integers 0.50, texts_french 0.14; no input slower in every layout | yes |
+| B | the index in two stages, as simdjson makes it | 1.3 to 3.7 times slower on long strings and numbers | no |
+| C (D4, #133, [`yyjson-study.md`](yyjson-study.md)) | three routines after yyjson: names compared by words, strings with escapes written with a table, floats read by the fast path and 128-bit powers of ten | tree read records 0.96, real files 0.96 (twitter 0.89); 3 to 11 % on texts with names, up to 2 times for long names; writing strings 0.78, real files 0.79; typed `canada` 0.73, records 0.87 | yes |
+| C | `memcmp` for every name; every string written in C; integers written in one call | `memcmp` for every name about half the gain of the words; every string in C 1.2 to 1.7 times as slow on long plain and non-ASCII strings; integers in one call: integers 0.91, small_containers 1.08 | no |
+
+**What stayed out, and why.** Where the time goes was the guide. A flag for the whole build (A) cannot be chosen at run time for Lean
+code, and its gain on strings is the gain of B without it. The index in two stages (B) makes a mask for every byte of the long strings
+and numbers that one stage skips 32 bytes at a time. Of the ideas of yyjson (one pool of values, strings in place, tables, numbers, the writer; see the study), the three of C were taken; trees
+stay about 3 times slower than yyjson, and a third of their time is allocating Lean objects.
+
+**Trust.** The routines of B and C are in C, so they are trusted: each is the `@[extern]` of a Lean definition that is its meaning,
+and `Routines.lean` compares the two on tens of millions of inputs, at every level, also with AddressSanitizer and UndefinedBehaviorSanitizer
+(D4, D5). `lake -R -K pure=true build` leaves them all out.
 
 ## The ideas
 
