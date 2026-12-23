@@ -444,7 +444,8 @@ def write_report(directory):
         yield "**This run is not complete**: " + "; ".join(environment["missing"]) + ".\n"
     if "commands" in environment:
         yield "Measured by:\n\n```\n" + "\n".join(environment["commands"]) + "\n```\n"
-    yield f"* {machine['processor']}, {machine['memory_gb']} GB, {machine['system']}, Linux {machine['kernel']}; processor {machine['cpu']}."
+    kernel = " and ".join(environment["kernels"]) + " (joined after a step measured again under both)" if environment.get("kernels") else machine["kernel"]
+    yield f"* {machine['processor']}, {machine['memory_gb']} GB, {machine['system']}, Linux {kernel}; processor {machine['cpu']}."
     yield f"* Governor {machine['governor']}; turbo {'on' if machine['turbo'] else 'off'}; base frequency {machine['base_mhz']} MHz, highest {machine['max_mhz']} MHz."
     yield f"* {' or '.join(map(str, environment.get('rounds_per_result', [plan['rounds']])))} processes for each result, {plan['samples']} samples in each, of at least {plan['microseconds'] / 1000:g} ms; limits {plan['memory_gb']} GB and {plan['seconds']} s. The suite itself used at most {environment.get('suite_memory_mb', 0)} MB."
     if "allocator" in environment:

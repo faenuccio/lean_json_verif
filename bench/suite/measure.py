@@ -231,8 +231,10 @@ def write(directory, environment, records):
     write_lines(directory / "results.jsonl.gz", [environment, *records])
 
 
-def merge(name, parts, replace=False):
-    """One run from several of the same programs, so that the machine can be left to others in between."""
+def merge(name, parts, replace=False, other_kernel=False):
+    """One run from several of the same programs, so that the machine can be left to others in between. With `other_kernel`
+    the parts may come from different kernels (only after a step measured again under both has shown no difference); the
+    results then list them in `kernels`."""
     target = new_results(name, replace)
     runs = [read_run(RESULTS / part) for part in parts]
     environment, records = dict(runs[0][0]), []
@@ -245,6 +247,8 @@ def merge(name, parts, replace=False):
             if other.get(key) != environment.get(key):
                 raise SystemExit(f"{part} is a run of another kind than {parts[0]}: {key} {other.get(key)}, not {environment.get(key)}")
         for key in ("processor", "kernel", "turbo", "governor", "base_mhz", "max_mhz"):
+            if key == "kernel" and other_kernel:
+                continue
             if other["machine"][key] != environment["machine"][key]:
                 raise SystemExit(f"{part} was measured with another {key} than {parts[0]}: {other['machine'][key]}, not {environment['machine'][key]}")
         environment["numbers"] |= other["numbers"]
@@ -266,6 +270,9 @@ def merge(name, parts, replace=False):
     # In the order of a single run; the tables and charts keep it.
     order = {library: place for place, library in enumerate([step.library for step in steps()] + list(REFERENCES) + list(LATER))}
     environment["libraries"] = dict(sorted(environment["libraries"].items(), key=lambda item: order.get(item[0], len(order))))
+    kernels = sorted({kernel for other, _ in runs for kernel in other.get("kernels", [other["machine"]["kernel"]])})
+    if len(kernels) > 1:
+        environment["kernels"] = kernels
     environment["complete"] = not environment["missing"]
     write(target, environment, records)
     return target
