@@ -1,5 +1,5 @@
-The ABNF (Augmented Backus-Naur Form) rules of RFC 8259 quoted in json_spec/JsonSpec/Spec/Rfc8259.lean, and the
-JSON examples of its section 13 in json_spec/JsonSpec/Tests/Values.lean and tests/corpus/valid_rfc13_*.json, are
+The ABNF (Augmented Backus-Naur Form) rules of RFC 8259 quoted in json_spec/JsonSpec/Spec/Rfc8259.lean and the
+JSON examples of its section 13 in json_spec/JsonSpec/Tests/Values.lean are
 Code Components of RFC 8259 (https://www.rfc-editor.org/rfc/rfc8259), "The JavaScript Object Notation (JSON) Data
 Interchange Format", edited by T. Bray. They are used under the Revised BSD License of section 4.c of the IETF Trust Legal
 Provisions (https://trustee.ietf.org/documents/trust-legal-provisions/tlp-5/):

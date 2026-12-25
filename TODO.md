@@ -44,7 +44,6 @@ In [`docs/proposals/`](docs/proposals/index.md). `library-design.md` has been ca
 
 ### 1. Housekeeping
 
-* `tests/corpus/` (87 files) has no consumer: keep, use in an example or benchmark, or delete.
 * The settings of the local development tools have stale entries (`bash scripts/*`,
   `python3 scripts/check_copy.py`); the script is now `json_spec/scripts/fetch_json_test_suite.sh`.
 * `json_lib/JsonLib/Internal/Valid.lean` (found when #77 was reviewed): the generic helper lemmas (`encode_of_val`, `byte_ofNat_eq`,
