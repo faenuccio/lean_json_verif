@@ -26,6 +26,16 @@ The proposed default is to stop at the first bad record. Continuing past a **wel
 
 **Decisions to make before implementation.** Confirm the primary workload, including whether top-level arrays cover it. Choose typed fold, pull iterator, or both. Decide whether to expose per-element `Doc`, which sources the first release accepts, whether typed errors can be skipped, and how callers choose an element-size limit. Keep total-input and per-element limits distinct. Benchmark the chosen operations and outcomes across implementations after those decisions.
 
+## Acceptance examples for a typed fold
+
+| Caller scenario | Expected result |
+| --- | --- |
+| Count paid orders in a large top-level array using a file or EOF-delimited pipe. | Each decoded order reaches the callback once, in source order. The caller receives the count after the closing bracket and trailing whitespace have been consumed through EOF. |
+| Read an empty array, or split the same input inside a UTF-8 character, an escape, or a number. | The empty array returns the initial accumulator without invoking the callback. Splitting valid input across reads gives the same records and completion as a single read. |
+| Find the first matching order, with invalid input later in the file. | If early stop is offered, the callback can return the order and a distinct stopped outcome. The caller can distinguish this from reaching a validated end. |
+| Encounter a record with a string in a numeric field after the callback has processed earlier records. | The fold reports a typed error with a field and record index. Previously performed effects remain observable. An importer can commit a transaction on full completion if it needs all-or-nothing behavior. |
+| Encounter an oversized element or a trailing comma after a valid record. | The reader fails with a size or syntax error and a global source position. The caller receives a failed outcome even if an earlier callback has already run. |
+
 ## What works today
 
 `Reader.feed` and `Doc.parseStream` accept arbitrarily split input, but `Reading` retains the bytes of the whole text. The fast path checks each chunk for an early syntax error and `finish` parses the collected bytes again to build the document. This handles incremental arrival, with the memory requirements of a whole `Doc`. [Reader implementation](../../json_lib/JsonLib/Reader.lean) · [Chunking guarantees](../../json_lib_verif/ChallengeLib.lean)
