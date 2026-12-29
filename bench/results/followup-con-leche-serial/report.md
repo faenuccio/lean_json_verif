@@ -47,7 +47,7 @@ Raw data: [`results.jsonl`](results.jsonl), one line per invocation, with the fi
 
 Times in milliseconds. The ratio is candidate / baseline within each pair. "Slower" means that the candidate's range lies entirely above the baseline's, so the difference is beyond the repeat variation.
 
-| fixture | baseline: median (range) | candidate: median (range) | ratio: median (range) | verdict | peak RSS MiB, baseline / candidate | user instructions ×10⁹, baseline / candidate (ratio) |
+| fixture | baseline: median (range) | candidate: median (range) | ratio: median (range) | verdict | median per-process peak RSS MiB (timed pairs), baseline / candidate | user instructions ×10⁹, baseline / candidate (ratio) |
 |---|--:|--:|--:|---|--:|--:|
 | `let-ladder` | 414.0 (413.1–415.0) | 531.6 (531.0–532.3) | 1.283 (1.282–1.287) | candidate slower | 230 / 287 | 2.59 / 3.29 (1.27) |
 | `beta-ladder` | 767.8 (763.2–773.8) | 876.9 (870.9–878.2) | 1.143 (1.133–1.149) | candidate slower | 216 / 274 | 4.96 / 5.65 (1.14) |
@@ -55,14 +55,12 @@ Times in milliseconds. The ratio is candidate / baseline within each pair. "Slow
 | `grind-ring-5` | 1922.2 (1920.5–2035.8) | 3421.0 (3409.9–3541.9) | 1.778 (1.678–1.843) | candidate slower | 138 / 195 | 8.71 / 18.93 (2.17) |
 | `app-lam` | 4199.0 (4194.4–4303.3) | 4400.8 (4396.9–4407.4) | 1.048 (1.023–1.050) | candidate slower | 1257 / 1317 | 22.14 / 23.59 (1.07) |
 
-No fixture is inconclusive. The candidate is slower in every pair on every fixture, and its peak memory is 56 to 60 MiB higher on each.
+No fixture is inconclusive. The candidate is slower in every pair on every fixture, and its median per-process peak RSS is 56 to 60 MiB higher on each.
 
-## Where the difference is (explanatory only)
+## Phase observations from single runs
 
-These numbers come from single runs outside the measurements above. They do not replace the whole-process metric.
+The printed checker phase times agree within 2.5% on all five fixtures (baseline / candidate: 0.400 / 0.394 s, 0.763 / 0.745 s, 0.271 / 0.275 s, 1.866 / 1.875 s, 4.179 / 4.191 s). An empty input took 19 ms and 66 ms, respectively. On the 3.7 MB `init-prelude` and 10.2 MB `grind-ring-5` inputs, the candidate printed approximately 0.5 s and 1.5 s for its parse phase, which also includes table and checker preparation. After subtracting the empty-input time and the printed checker time, the baseline process had approximately 22 ms and 37 ms left, respectively. These different phase boundaries and single-run observations suggest a frontend cost. The controlled comparison is the whole-process measurement above.
 
-- **The checker phase takes the same time.** The `check (one worker)` wall time printed by each build agrees within 2.5 % on every fixture (0.400 / 0.394 s, 0.763 / 0.745 s, 0.271 / 0.275 s, 1.866 / 1.875 s, 4.179 / 4.191 s). The candidate's extra time is spent before checking.
-- **A fixed start-up cost.** On an empty input file both exit 0, in 19 ms (baseline) and 66 ms (candidate). The candidate's executable is 162 MB against 37 MB.
-- **Decoding cost that grows with input size.** The candidate's own `parse` phase reads 0.5 s on `init-prelude` (3.7 MB) and 1.5 s on `grind-ring-5` (10.2 MB). The baseline's whole process takes only 41 ms and 56 ms more than its check phase on those two files. Taking out the start-up time of each build, the adapter decodes about 7 MB/s on these two files (about 500 ms and 1480 ms). The upstream frontend takes about 22 ms and 37 ms for the same work, so it is roughly 20 to 40 times faster.
+## Decision
 
-So on small inputs whose time is mostly checking (`app-lam`, `beta-ladder`), the gap is the start-up cost plus a little decoding. On inputs with many records (`init-prelude`, `grind-ring-5`), decoding in the adapter dominates.
+Optimize the adapter before running full Init or Mathlib exports or testing multiple workers. Start by measuring line input, JsonLib document creation, node-to-record conversion, and table preparation separately on the same fixtures, with exact record parity against the upstream frontend.
