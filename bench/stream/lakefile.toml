@@ -1,0 +1,17 @@
+name = "stream"
+version = "0.1.0"
+license = "Apache-2.0"
+licenseFiles = ["../../LICENSE"]
+defaultTargets = ["streambench"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "JsonLib"
+path = "../../json_lib"
+
+# `lake exe streambench`: one large array read element by element, next to JSON Lines and the whole text. See `README.md`.
+[[lean_exe]]
+name = "streambench"
+root = "StreamBench"
