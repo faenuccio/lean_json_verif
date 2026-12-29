@@ -42,6 +42,7 @@ public import JsonLib.Fixed
 public import JsonLib.TreeMap
 public import JsonLib.Literals
 public import JsonLib.Canonical
+public import JsonLib.Stream
 
 /-!
 # JsonLib

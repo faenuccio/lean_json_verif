@@ -331,8 +331,34 @@ with 64).
 
 `Doc.parseStream` waits for the end of the stream; where it stays open, use one line for each text and `Doc.foldLines`.
 
+One large array can also be larger than memory: the text itself (`ArrayAt.root`), or the value of one member of an object
+(`ArrayAt.member "features"`, as in a GeoJSON FeatureCollection). `foldArrayOfFile α path f init o` goes through its elements as
+values of `α` (`Json` for trees), `foldArray` through those of a stream that ends, and `ArrayReader` takes the text in pieces cut
+anywhere (`start`, `feed`, `finish`; `read` for a list of pieces). Each element is found by a scan that follows strings and
+brackets, and then read alone by `fromBytes?`; what lies between and around the elements is checked byte by byte, so the text is
+checked as by `Doc.parseBytes`, and errors have their place in the whole text. `f` may stop with `.done`: the result is then
+`StreamEnd.stopped`, and nothing after that element has been read. `StreamEnd.complete` comes only after the end of the text, with
+the other members of the object, as `repeatedNames` keeps them. Before that, `f` may have had the elements of a text that is then
+refused: to change something only for a complete text, keep the changes aside until `complete`.
+
+`StreamOptions` bounds an element (`maxElementBytes`, 16 MiB) and the other members together (`maxOtherBytes`, 1 MiB); `read` gives
+the `ReadOptions`, whose `maxBytes` and `maxDepth` hold for the whole text. The reader holds one block of 64 KB, one element and the
+other members; controlled measurements will follow. An error
+is the first refusal in the order of the text, where an element counts as one: `Doc.parseBytes`, which checks the whole text first,
+may report a later error of another kind. The contract is in [the proposal](../docs/proposals/streaming.md#contract).
+
 ```lean
 def pieces : List ByteArray := ["[1, 2".toUTF8, "0, ".toUTF8, "3]".toUTF8]
+
+#guard (ArrayReader.read Nat ["{\"type\": \"A\", \"items\": [1, ".toUTF8, "2]}".toUTF8] { target := .member "items" }).toOption.map (·.1)
+  == some #[1, 2]
+
+/-- Add up the elements of `features`, each a number, in a file. -/
+def sumFeatures (path : System.FilePath) : IO Nat := do
+  match ← foldArrayOfFile Nat path (fun sum x => pure (.yield (sum + x))) 0 { target := .member "features" } with
+  | .ok (.complete sum _ _) => return sum
+  | .ok (.stopped sum _) => return sum
+  | .error e => throw (.userError (toString e))
 
 #guard (Reader.read pieces).toOption.bind (fun d => (d.decode? (Array Nat)).toOption) = some #[1, 20, 3]
 
@@ -515,7 +541,7 @@ and the change shows in the diff of the pull request.
 | Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseBytes`, `Doc.parseStream`, `Doc.root`, `Doc.node?`, `Doc.decode?` |
 | Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `lookup?`, `decodeAt?`, `decode?`, `size`, `isString`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
 | Results | `Doc.Decode`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
-| Streams | `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`, `readParallel`), `Doc.foldLines`, `Doc.foldLinesOfFile` |
+| Streams | `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`, `readParallel`), `Doc.foldLines`, `Doc.foldLinesOfFile`; `ArrayReader` (`start`, `feed`, `finish`, `foldPieces`, `read`, `Fed`), `foldArray`, `foldArrayOfFile`, `ArrayAt`, `StreamOptions`, `StreamError`, `StreamEnd` |
 | Trees, `Json` | `null`, `bool`, `number`, `str`, `arr`, `obj`; `num`, `num?`, `kind`, `bool?`, `str?`, `nat?`, `int?`, `elems?`; for proofs `casesNum` (what `cases` gives: a case `num n`), `num_or_not`, and the simp lemmas `num_inj`, `num?_num`, `number_eq_num`, `forall_ne_num`, `JsonNumber.forall_ne`, `num_ne_null` and the like; `parse`, `parseBytes`, `mkObj`, `members`, `get?`, `at?`, `find?`, `set`, `erase`, `modify`, `mergePatch`, `write`, `writeBytes`, `writeTo`, `appendTo`, `writeCanonical`, `isNull`; `==`, `hash`, coercions and literals, `json%`; `Names` (`keys`, `distinct`), `Names.ofKeys?` |
 | Numbers, `JsonNumber` | `neg`, `coeff`, `exp`, `reduced`; `make`, `ofInt`, `ofFloat?`, `zero`, `toInt?`, `toNat?`, `toRat`, `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`, `toUInt8?`, `toUInt16?`, `toUInt32?`, `toUInt64?`, `toUSize?`, `toInt8?`, `toInt16?`, `toInt32?`, `toInt64?`, `toISize?`, `toFloat`, `isShortest`; `compare`, `<`, `≤`, coercions from `Nat` and `Int`; `ConvertError` |
 | `JsonLib.Interop` | `Json.toLean`, `Json.toLeanUpTo?`, `Json.ofLean`, the same three for `JsonNumber`, `ToJson.ofLean`, `FromJson.ofLean` |
@@ -569,6 +595,7 @@ Helpers that nothing public needs are in the namespace `JsonLib.Internal` (for e
 | `Fixed` | reading and writing of the smaller integers and `Unit` |
 | `Reader` | `Reader`, `Doc.parseStream`: texts that arrive in pieces |
 | `Lines` | `LineReader`, `Doc.foldLines`, `Doc.foldLinesOfFile`: JSON Lines |
+| `Stream` | `ArrayReader`, `foldArray`, `foldArrayOfFile`: one array, element by element |
 | `TreeMap` | reading and writing of `Std.TreeMap String α` |
 | `Canonical` | `Json.writeCanonical`, after RFC 8785 (JCS, JSON Canonicalization Scheme) |
 | `Interop` | conversion to and from `Lean.Json`; only with `import JsonLib.Interop` |
