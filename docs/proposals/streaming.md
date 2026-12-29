@@ -1,6 +1,34 @@
 # Streaming JSON in JsonLib
 
-**Status: user experience under discussion.** Decide which jobs the streaming API should serve and what guarantees callers need before choosing an implementation. The examples and defaults below are proposals for discussion. [Original streaming design](library-design.md#132-data-larger-than-memory)
+**Status: decided on 2026-12-30.** The first streaming interface folds one array element by element: either the top-level array or the array value of one named member of a top-level object, such as `/features`. Elements are framed and then decoded with the existing readers. The decision, its evidence and the contract follow. The sections after it keep the options and the research that led to it. [Original streaming design](library-design.md#132-data-larger-than-memory)
+
+## Decision
+
+**Both shapes are in the first version.** The documented workload, a GeoJSON FeatureCollection, keeps its records in a root member, as do many API exports (`{"data": [...]}`). Database and archive exports often write a top-level array. Serving only top-level arrays would force the main workload through a preprocessing step. The named member costs one more state machine around the array: names, a colon, other member values that are checked and skipped, and the end of the object. It does not need event APIs or arbitrary paths. `ArrayAt` names the target (`.root` or `.member name`), so deeper paths can be added later without changing existing calls.
+
+**Other root members are returned, not observed.** The earlier draft (below) proposed a callback for each non-target member. Instead, the other members are checked, kept as `Json` up to an aggregate limit (`maxOtherBytes`, 1 MiB by default), and returned with `complete`. An importer stages its writes, then validates metadata such as `type: "FeatureCollection"` once the fold has completed, before it publishes. A member that is missing or repeated is then visible in one place, whether it came before or after the array. A repeated target member is always an error. Repeated other members follow `repeatedNames`: `reject` refuses them, and otherwise every occurrence is returned in order.
+
+**Completion means the whole text was checked.** `StreamEnd.complete` is reported only after the array, the enclosing object, trailing whitespace and the end of the input have been checked. `StreamEnd.stopped` reports an early stop requested by the callback and never means the input was checked. Syntax, size, depth, decoding and I/O failures are errors, and the callbacks that already ran may have had effects.
+
+**Frame, then decode.** A scan that follows strings and brackets finds the bytes of each element. The element is then read alone by `fromBytes?`, or as `Json`, with the caller's options. Separators, the array, the object and the end of the input are checked byte by byte. Error positions refer to the whole input, and the corpus in the evidence below shows that they equal those of `Doc.parseBytes` on the whole text. Two kinds of error can come first in the stream, because elements are read in order: a decoding error in an element before a later syntax error, and an option or limit that refuses an element before a later syntax error. A fused path that decodes typed elements in place in the input block is deferred. It needs a proof that the reader from the text depends only on the bytes of the value, and the measurements below bound its gain.
+
+**Limits.** `maxElementBytes` (16 MiB by default) bounds one element, counted from its first byte to its last. `maxOtherBytes` bounds the kept root members with their names. `maxDepth` and `maxBytes` of the read options apply to the whole text, so `[` around the elements counts in the depth. The reader holds one input block, one element and its decoding temporaries, plus the kept root members.
+
+### Evidence
+
+These are exploratory local measurements on one Apple-silicon Mac, not controlled runs. The input is the pinned New York building-footprints FeatureCollection (1,346,408,641 bytes, 4,972,497 features), with a typed `Feature` record of a polygon and two properties.
+
+| Read | Time | Peak RSS |
+| --- | --: | --: |
+| Typed fold of `/features` (prototype) | 4.26 s | 42 MB |
+| Whole file with `fromBytes?` into one typed collection | 2.17 s | 7.39 GB |
+| The same features as JSON Lines, `Doc.foldLinesOfFile` and a typed decode per line | 3.63 s | 42 MB |
+
+The fold reads at about 300 MB/s and its peak memory is about 3% of the input; it holds one 64 KiB block and one element at a time, so it does not grow with the number of features. The whole-file read never frees its values before the process exits. In the prototype's profile, the framing scan takes about 18% of the samples and freeing the decoded values about 14%. So the deferred fused path could save at most about the time of the scan and the per-element copy.
+
+A fixed acceptance corpus of 40 inputs covers both shapes, late syntax errors after many elements, duplicate target members with literal and escaped names, missing and repeated metadata, oversized elements and other members, a byte order mark, invalid UTF-8 and typed field errors. Each input was read under every two-way cut, as one-byte pieces, and for the large inputs in 64-byte, 4 KiB and 64 KiB blocks, 4,572 runs in all. Every run gave the same elements, other members, error kind and error position as a reference computed with `Doc.parseBytes` on the whole text.
+
+
 
 ## What a caller wants to do
 
@@ -14,27 +42,36 @@
 
 ## Suggested first experience
 
-A caller should be able to say **“fold this file as an array of `Order`, with at most 1 MiB per element.”** They supply an initial value and a function that takes the next `Order` and updates it. For example, a caller can count paid orders in a 20 GB file without accumulating the orders. This follows the existing `foldLines` style and makes typed decoding the ordinary path. A pull-style iterator would also support explicit stepping and composition. Add it as a first-class interface if callers regularly need to interleave work or resume reading. [Existing stream guide](../../json_lib/README.md#streams)
+Issue #44 identifies a concrete input: Microsoft’s New York State building-footprints GeoJSON, with 4,972,497 features in a 1.25 GiB FeatureCollection. Cornell CUGIR’s 2021 v2 metadata identifies the Microsoft statewide GeoJSON source, says the source had those 4,972,497 buildings, and records that Cornell repaired invalid geometries and split the statewide file into county GeoPackages. The Microsoft file is the benchmark input. Cornell’s county GeoPackages document the import workflow. Pin the 2021 v2 archive used for the benchmark and record both archive and extracted-file hashes; test the importer against a small deterministic fixture. [Microsoft download table](https://github.com/microsoft/USBuildingFootprints#download-links) · [Cornell CUGIR metadata](https://cugir-data-dev.s3.amazonaws.com/00/91/41/fgdc.html) · [RFC 7946 FeatureCollection](https://datatracker.ietf.org/doc/html/rfc7946#section-3.3)
 
-| Outcome | What the caller should see |
+Start with two file operations that share one fold contract:
+
+1. Fold a top-level JSON array as typed values.
+2. Fold one named array that is a direct member of a top-level JSON object, such as `/features` in a GeoJSON FeatureCollection.
+
+The named-field operation takes a single root member name. It scans and validates the whole root object. Other root members can be skipped without building a tree, under an explicit aggregate `maxSkippedRootBytes` limit. A caller that needs to validate metadata, such as `type: "FeatureCollection"`, can observe each non-target root member as one bounded value; the value is released after the observer returns. The byte limit still applies. The selected field must occur exactly once and contain an array. A second occurrence is an error even if the two names use different valid escape spellings or the values are equal. Duplicate-name options continue to apply inside typed elements; the metadata observer sees each root metadata occurrence and can reject duplicate keys it consumes.
+
+Both operations require a finite per-element source-byte limit and a nesting-depth limit. Keep the whole-input limit separate. The reader’s memory bound includes the input block, current element bytes and decode temporaries, parser state, and any one metadata value being observed. The caller’s accumulator and retained callback values are outside the reader’s bound. For importer batches, the application’s staging buffer has its own explicit record and byte limit.
+
+Callbacks run once per successfully decoded element, in source order. The fold reports `Completed result` only after it has validated the array close, any enclosing object close, trailing whitespace, and EOF. It reports `Stopped result` separately if the caller asks to stop; this status never means the input was fully checked. Syntax, typed decode, size/depth, callback, and I/O errors are failures, not completion. Decode errors include the array index and typed field path; parse and I/O errors carry a global byte offset where one is available. If an error occurs after callbacks have run, those effects may already be visible. An importer that needs all-or-nothing publication must stage writes or use a transaction and publish only after `Completed`.
+
+### Acceptance examples
+
+Use a small deterministic FeatureCollection containing 2,050 valid features, a 500-record write batch, and a 1 MiB per-feature limit. These counts define the acceptance fixture.
+
+| Case | Required result |
 | --- | --- |
-| Reached the end | The fold result and a completion status that means the entire array and trailing input were checked. An empty array returns the initial value. |
-| Stopped at the caller’s request | The result so far and a distinct stopped status. The unread remainder may contain an error. |
-| Failed | A syntax, decode, limit, or I/O error. A malformed record should include its index and global location, and a typed decode error should still identify the field. Previously delivered records may already have caused effects. |
+| Top-level array of three typed values, then an empty array | Three callbacks in order; empty input array returns the initial fold state with no callback. Completion follows checked EOF. |
+| FeatureCollection with `features` before or after a valid `type` member | Select `/features`; each feature reaches the fold once in source order. The metadata observer sees `type` and can validate its value. |
+| Missing `features`, non-array `features`, or a duplicate target member, including escaped-name equivalence | Fail. If the second occurrence follows earlier features, return failure after those callbacks; never return `Completed`. |
+| A 2,050-feature import with 500-record batches | Four complete batches and one 50-record tail are staged. Publish exactly 2,050 records only after full completion and EOF. With fixed limits, reader and staging memory stay bounded as the feature count grows. |
+| After four batches, missing root `}`, malformed metadata after `features`, or non-whitespace after the root | Fail with a global source position. Discard or roll back all staged batches; do not publish. |
+| Missing, wrong, or duplicate consumed `type`; duplicate consumed metadata key | The metadata observer rejects it, even when it follows `features`. Staged features remain unpublished. Unconsumed metadata is validated and skipped within the aggregate byte/depth limits. |
+| Element exceeds 1 MiB or typed field decode fails | Fail before delivering the oversized element; for a decode failure report the feature index and field. Prior callbacks may have run, so no publish without completion. |
+| Caller requests early stop before an invalid later feature | Return `Stopped`, distinct from `Completed`; a caller cannot publish an all-or-nothing import on this result. |
+| Split input within UTF-8, an escape, an exponent, or a delimiter; or inject an I/O failure | Splits produce the same elements and final status as one-block input. I/O failure is reported as failure, never completion. |
 
-The proposed default is to stop at the first bad record. Continuing past a **well-formed element that fails typed decoding** may be valuable for import jobs. Agreement on that separate mode would make it clear which failures are recoverable. For all-or-nothing effects, callers can use a transaction and commit only after full completion. A bounded-memory promise applies to the reader and current decoded value. Callers who retain records or grow the accumulator control that additional memory use. [RFC 8259 array grammar](https://datatracker.ietf.org/doc/html/rfc8259#section-5)
-
-**Decisions to make before implementation.** Confirm the primary workload, including whether top-level arrays cover it. Choose typed fold, pull iterator, or both. Decide whether to expose per-element `Doc`, which sources the first release accepts, whether typed errors can be skipped, and how callers choose an element-size limit. Keep total-input and per-element limits distinct. Benchmark the chosen operations and outcomes across implementations after those decisions.
-
-## Acceptance examples for a typed fold
-
-| Caller scenario | Expected result |
-| --- | --- |
-| Count paid orders in a large top-level array using a file or EOF-delimited pipe. | Each decoded order reaches the callback once, in source order. The caller receives the count after the closing bracket and trailing whitespace have been consumed through EOF. |
-| Read an empty array, or split the same input inside a UTF-8 character, an escape, or a number. | The empty array returns the initial accumulator without invoking the callback. Splitting valid input across reads gives the same records and completion as a single read. |
-| Find the first matching order, with invalid input later in the file. | If early stop is offered, the callback can return the order and a distinct stopped outcome. The caller can distinguish this from reaching a validated end. |
-| Encounter a record with a string in a numeric field after the callback has processed earlier records. | The fold reports a typed error with a field and record index. Previously performed effects remain observable. An importer can commit a transaction on full completion if it needs all-or-nothing behavior. |
-| Encounter an oversized element or a trailing comma after a valid record. | The reader fails with a size or syntax error and a global source position. The caller receives a failed outcome even if an earlier callback has already run. |
+This scope adds the `/features` shape needed by the documented workload while keeping arbitrary nested-path selection, event APIs, and streaming output for later decisions. Keep `Doc.parseBytes` and typed `fromBytes?` as the element-level references until a fused implementation proves equivalent results and error behavior. [Chunk and completion design](#implementation-notes-for-after-the-interface-decision)
 
 ## What works today
 
