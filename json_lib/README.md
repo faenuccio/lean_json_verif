@@ -341,19 +341,21 @@ For `parseBytes` and `fromBytes?` the limit applies to bytes already in memory, 
 piece that would go beyond the limit before it appends it, so it keeps at most the limit; `Doc.parseStream` reads each
 piece of 64 KB from the stream before it feeds it, so it reads at most one piece beyond the limit. The index grows with the
 length of the text. The other limits are checked when the index is complete, so `maxDepth` protects the program that uses
-the document, but does not bound the memory for the index. For most texts the finished index takes at most 4 bytes for each byte of text. While `[[[…]]]`
-is read, more is needed: 16 bytes for each byte of text were measured at a depth of 4 million. Beyond that depth it grows further:
-26 at 20 million (a text of 40 MB, 1.2 GB in all) and 30 at 60 million.
+the document, but does not bound the memory for the index. For most texts the finished index takes at most 4 bytes for
+each byte of text. While `[[[…]]]` is read, more is needed: 16 bytes for each byte of text were measured at a depth of 4
+million. Beyond that depth it grows further: 26 at 20 million (a text of 40 MB, 1.2 GB in all) and 30 at 60 million.
 
 **Numbers.** `maxZeros` is `none` by default, and then a short number can stop the program. `1e1000000000` has 12 characters
 and becomes an integer of about 400 MB (more is needed while it is computed), larger exponents exhaust the memory, and an
-exponent of 2^32 or more, such as in `1e5000000000`, makes `Nat.pow` panic, which cannot be caught and ends the program. No
-error can be returned instead without a limit: the theorems say that without one every integer is converted. A program that
-converts numbers from texts of others to `Int`, `Nat` or `Rat` has to set `maxZeros`.
-Reading the text is harmless, and so are `JsonNumber`, `Float` and the integers of fixed size: their time grows with the length of
-the text only. For `Int`, `Nat` and `Rat` set a limit on the zeros that are written out: the option `maxZeros`, which counts in
-every conversion from a text or a document, `int?` and `nat?` included; for a tree the second argument of `fromJson?`; for a number
-`toIntUpTo?` and its companions. Zeros that stand in the text count too, so a limit of 0 refuses also `80`.
+exponent of 2^32 or more on a coefficient other than 0, such as in `1e5000000000`, makes `Nat.pow` panic, which cannot be
+caught and ends the program. No error can be returned instead without a limit: the theorems say that without one every
+integer is converted. Reading the text is harmless, and so are `JsonNumber`, `Float` and the integers of fixed size: their
+time grows with the length of the text only. A program that converts numbers from texts written by others to `Int` or `Nat` has to
+set a limit on the zeros that are written out: the option `maxZeros`, which counts in every conversion from a text or a
+document, `int?` and `nat?` included; for a tree the second argument of `fromJson?`. Zeros that stand in the text count
+too, so a limit of 0 refuses also `80`. There is no conversion to `Rat` from a text, so the option does not apply to it; for
+a single number `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?` and `toLeanUpTo?` take the limit, and `toInt?`, `toNat?`, `toRat`
+and `toLean` have none.
 
 `-0` and `-0.0` are read as the float 0.0, because as numbers they are 0. `-1e-400` is not 0 and is rounded to -0.0.
 
@@ -970,7 +972,8 @@ which no theorem covers.
   `Doc.parseStream`, `Doc.foldLines`, which `Doc.foldLinesOfFile` calls, and `foldArray`, which `foldArrayOfFile` calls, are loops in
   `IO`, without a theorem.
 * **Memory and the stack.** In the logic both are unlimited. A program that runs out of one is stopped; it does not return a
-  wrong result.
+  wrong result. So is a program in which `Nat.pow` gets an exponent of 2^32 or more, which a number converted without
+  `maxZeros` can cause (see [Options and untrusted input](#options-and-untrusted-input)).
 
 ### The routines in C
 

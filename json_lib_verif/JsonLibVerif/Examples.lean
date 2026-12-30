@@ -68,8 +68,7 @@ def tree (s : String) (o : ReadOptions := {}) : String :=
 #guard tree "\uFEFF[1]" { limits := { maxBytes := some 3 }, skipBom := true } = "[1e0]"
 -- the limit is tested before the byte order mark is skipped and the rest copied; the place is that of the first byte too many
 #guard tree "\uFEFF[1,2]" { limits := { maxBytes := some 3 }, skipBom := true } = "line 1, column 4: more than 3 bytes"
-#guard (Doc.parseBytes ("\uFEFF[1,2]".toUTF8) { limits := { maxBytes := some 3 }, skipBom := true }).toOption.isNone &&
-  match Doc.parseBytes ("\uFEFF[1,2]".toUTF8) { limits := { maxBytes := some 3 }, skipBom := true } with
+#guard match Doc.parseBytes ("\uFEFF[1,2]".toUTF8) { limits := { maxBytes := some 3 }, skipBom := true } with
   | .error e => e.pos.offset == 6 | .ok _ => false
 -- `Reader` tests the limit before it appends a piece; the error is the same as for the whole text
 #guard (match Reader.read ["[1,".toUTF8, "22,3]".toUTF8] { limits := { maxBytes := some 5 } } with
@@ -79,6 +78,16 @@ def tree (s : String) (o : ReadOptions := {}) : String :=
 #guard (match Reader.read ["[1,2]".toUTF8, "  ".toUTF8] { limits := { maxBytes := some 5 } } with
   | .error e => toString e | .ok _ => "") = "line 1, column 6: more than 5 bytes"
 #guard (Reader.read ["[1,".toUTF8, "2]".toUTF8] { limits := { maxBytes := some 5 } }).isOk
+-- also before it is known whether there is a byte order mark: the limit is tested before the first piece is copied
+#guard (match Reader.read [⟨#[0xEF, 0xBB]⟩, ⟨#[0xBF]⟩ ++ "[1,2]".toUTF8]
+    { limits := { maxBytes := some 3 }, skipBom := true } with
+  | .error e => toString e | .ok _ => "") = "line 1, column 4: more than 3 bytes"
+#guard (match Reader.read ["\uFEFF[1,2]".toUTF8] { limits := { maxBytes := some 3 }, skipBom := true } with
+  | .error e => (toString e, e.pos.offset) | .ok _ => ("", 0)) = ("line 1, column 4: more than 3 bytes", 6)
+#guard (match Reader.read ["[1,2]".toUTF8] { limits := { maxBytes := some 3 }, skipBom := true } with
+  | .error e => (toString e, e.pos.offset) | .ok _ => ("", 0)) = ("line 1, column 4: more than 3 bytes", 3)
+#guard (Reader.read [⟨#[0xEF]⟩, ⟨#[0xBB, 0xBF]⟩ ++ "[1]".toUTF8]
+  { limits := { maxBytes := some 3 }, skipBom := true }).isOk
 -- a text that is not JSON is reported as such; of several violations of limits the first is reported
 #guard tree "[[[1" { limits := { maxDepth := some 2 } } = "line 1, column 5: expected ',' or ']', found the end of the text"
 #guard tree "[123,[[1]]]" { limits := { maxDepth := some 2, maxDigits := some 2 } } =
