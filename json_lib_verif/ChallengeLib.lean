@@ -488,6 +488,31 @@ theorem JsonLib.Guarantee.stream_pieces_fold {m : Type → Type} [Monad m] [Lawf
     ArrayReader.foldPieces f (ArrayReader.start o) init ps = ArrayReader.foldPieces f (ArrayReader.start o) init [join ps] :=
   sorry
 
+/-- If `ArrayReader` reads the whole text, and the text is shorter than `USize.size`, then `Doc.parseBytes` with the same
+options accepts it. The target array is the root, or the value of the one member of the root that has the target name, as
+`str?` reads names. Each element of this array, read alone from its bytes by `fromBytes?`, gives the value that the reader
+returned at its place. The options for an element are those of the text, without a byte order mark and a limit on the bytes,
+and with a limit on the depth that is lower by 1 for the array, or by 2 for the array and the object around it. The elements
+are compared through their bytes (`source`), since an instance of `FromJson` may look at positions. This holds in one
+direction only: the reader refuses some texts that `Doc.parseBytes` accepts, for example those with an element or other
+members beyond `maxElementBytes` or `maxOtherBytes`, with the target name repeated, with a name that has a lone surrogate under
+`onAccess` (the reader reads names as strings), with another member whose value a `Json` tree cannot hold (a lone surrogate
+under `onAccess`, a repeated name under `keepAll`), or with an element that its instance does not decode. The other members
+are not yet covered. -/
+theorem JsonLib.Guarantee.stream_agree {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {xs : Array α}
+    {others : Array (String × Json)} (hs : (join ps).size < USize.size) (h : ArrayReader.read α ps o = .ok (xs, others)) :
+    ∃ d, Doc.parseBytes (join ps) o.read = .ok d ∧ ∃ (arr : d.Node) (ns : Array d.Node), arr.elems? = .ok ns ∧
+      (match o.target with
+        | .root => arr = d.root
+        | .member name => ∃ ms, d.root.allMembers? = .ok ms ∧
+            (ms.filter fun m => m.1.str?.toOption == some name).map (·.2) = #[arr]) ∧
+      ns.mapM (fun n => fromBytes? α n.source { o.read with
+        skipBom := false
+        limits := { o.read.limits with
+          maxBytes := none
+          maxDepth := o.read.limits.maxDepth.map (· - match o.target with | .root => 1 | .member _ => 2) } }) =
+        .ok xs := sorry
+
 /-! ## JSON Pointer (RFC 6901) -/
 
 /-- **A pointer has one text.** What `toString` writes, `Pointer.parse?` reads back as the same pointer; and a pointer that is
