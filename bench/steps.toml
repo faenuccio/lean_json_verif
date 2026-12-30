@@ -594,3 +594,23 @@ package = "JsonLib"
 adapter = "new"
 modes = ["tree", "document"]
 pure = true
+
+# Numbers whose digits end in 0 finished by numberScan without falling back (#213, O10): reading changes in both builds.
+[[step]]
+commit = "4431b45"
+name = "zero-tail"
+title = "numbers whose digits end in 0 finished without falling back (#213)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "4431b45"
+name = "zero-tail-lean"
+title = "the same version, all in Lean (no routines in C)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+pure = true
