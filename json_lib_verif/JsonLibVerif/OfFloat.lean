@@ -3,7 +3,8 @@
 
 `ofFloat?_toFloat`: the number that `ofFloat?` gives for a float is turned into the same float by `toFloat`.
 `ofFloat?_shortest`, `ofFloat?_nearest`: no number with fewer digits is, and none that is no longer is nearer to the
-exact value. `ofFloat?_digits`: at most 17 digits are needed.
+exact value. `ofFloat?_digits`: at most 17 digits are needed. `toFloat_sign`: the float that `toFloat` gives has the sign
+of the number, also where it is -0.0.
 
 The numbers that are rounded to a float form an interval around its value (`RoundsTo.between`). So if one of `n` digits
 is in it, one of the two neighbours of the value is (`neighbours`); and with 17 digits the nearer one always is
@@ -3492,5 +3493,51 @@ theorem ofFloat?_nearest (h : ofFloat? x = some y) {v : Rat} (hv : floatValue x 
     exact ⟨Rat.le_refl, fun _ => .inl rfl⟩
   | infinity s => rw [ofFloat?_other hu (by simp)] at h; cases h
   | notANumber => rw [ofFloat?_other hu (by simp)] at h; cases h
+
+/-! ## The sign -/
+
+/-- Bit 63 of a float is its sign, if it is no NaN. -/
+theorem sign_bit {x : Float} {s : Sign} (h : x.toModel.unpack = .zero s ∨ x.toModel.unpack = .infinity s ∨
+    ∃ m e h, x.toModel.unpack = .finite s m e h) : x.toBits >>> 63 = if s = .negative then 1 else 0 := by
+  rw [← unpackFloat_eq] at h
+  unfold unpackFloat at h
+  have hb : (x.toBits >>> 63).toNat < 2 := by
+    rw [shiftRight_toNat (by decide)]
+    have := x.toBits.toNat_lt
+    exact Nat.div_lt_of_lt_mul (by simpa using this)
+  by_cases h0 : x.toBits >>> 63 = 0
+  · rw [h0]
+    simp only [h0, ite_true] at h
+    cases s
+    · exfalso
+      repeat' split at h
+      all_goals grind
+    · rfl
+  · have h1 : x.toBits >>> 63 = 1 := by
+      have : (x.toBits >>> 63).toNat ≠ 0 := fun e => h0 (UInt64.toNat_inj.1 e)
+      apply UInt64.toNat_inj.1
+      change _ = 1
+      omega
+    rw [h1]
+    simp only [h0, ite_false] at h
+    cases s
+    · rfl
+    · exfalso
+      repeat' split at h
+      all_goals grind
+
+/-- **`toFloat` keeps the sign.** Bit 63 of the float, its sign, is set exactly for a negative number, also where it
+becomes -0.0 or an infinity. -/
+theorem toFloat_sign (n : JsonNumber) : n.toFloat.toBits >>> 63 = if n.neg then 1 else 0 := by
+  by_cases hc : n.coeff = 0
+  · rw [coeff_zero hc]; decide +kernel
+  rw [show (if n.neg then (1 : UInt64) else 0) =
+      if (if n.neg then Sign.negative else .positive) = .negative then 1 else 0 by cases n.neg <;> rfl]
+  apply sign_bit
+  rcases good_toFloat n hc with ⟨_, h⟩ | ⟨_, x, ⟨_, h⟩ | ⟨_, h⟩ | ⟨m, e, hm, h, h1, h2, h3, h4, _⟩, _⟩
+  · exact .inr (.inl (by rw [h, unpack_pack_infinity]))
+  · exact .inl (by rw [h, unpack_pack_zero])
+  · exact .inr (.inl (by rw [h, unpack_pack_infinity]))
+  · exact .inr (.inr ⟨m, e, hm, by rw [h, unpack_pack_finite hm h1 h2 h3 h4]⟩)
 
 end JsonLib.JsonNumber

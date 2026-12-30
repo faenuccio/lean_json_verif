@@ -9,7 +9,8 @@ statement in Lean, and the API reference.
 
 ## What is proved
 
-* *About the library.* Its parsers and writers conform to the RFC, for all options; errors are true and say where a text
+* *About the library.* Its parsers and writers conform to the RFC, for all options; the writer puts whitespace exactly
+  where the layout of the options says; `toFloat` rounds to the nearest float and keeps the sign; errors are true and say where a text
   goes wrong; typed data are read rightly and come back after writing:
   [`json_lib_verif/ChallengeLib.lean`](json_lib_verif/ChallengeLib.lean) states the theorems, and
   [`json_lib/README.md`](json_lib/README.md#proved) explains them.
