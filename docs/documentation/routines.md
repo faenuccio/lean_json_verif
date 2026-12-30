@@ -83,7 +83,7 @@ compiled on each machine; on arm64 the code for x86-64 (SSE2 and AVX2) is not co
 | machine | lines | branches | functions |
 |---|---|---|---|
 | arm64 (macOS), level 0 | 843 of 849 (99.3 %) | 728 of 743 (98.0 %) | 63 of 65 |
-| x86-64 (CI, `coverage`, clang 21), levels 0 to 2 | 1,045 of 1,049 (99.6 %) | 826 of 843 (98.0 %) | 82 of 82 |
+| x86-64 (CI, `coverage`, clang 21), levels 0 to 2 | 1,049 of 1,053 (99.6 %) | 827 of 845 (97.9 %) | 82 of 82 |
 
 The lines and branches that no test runs:
 
