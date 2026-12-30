@@ -300,8 +300,9 @@ def test_array(a, o, element, where):
     check_array(a, o, None, element, None, where)
 
 
-# A string limit below 8 always refuses the name `features`; such limits are raised by 8.
-member_options = few(options()).map(lambda o: o if o.max_string is None or o.max_string >= 8 else replace(o, max_string=o.max_string + 8))
+# A string limit below 8 always refuses the name `features`; half of such limits are raised by 8.
+member_options = few(options()).flatmap(lambda o: st.just(o) if o.max_string is None or o.max_string >= 8
+                                        else st.sampled_from([o, replace(o, max_string=o.max_string + 8)]))
 
 
 @given(st.one_of(wrappers().flatmap(framed), wrappers().flatmap(framed), any_input(SMALL)), member_options, sizes, sizes, cuts)

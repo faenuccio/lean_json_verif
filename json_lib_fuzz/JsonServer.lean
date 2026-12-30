@@ -12,8 +12,9 @@ any bytes pass through. The commands, with the options `O` (see `options`) and p
                         `M`: `maxElementBytes` and `maxOtherBytes`, or `-`): `ArrayReader.read` of the whole text, of its pieces,
                         `foldArray` on a stream, a reference that reads the whole text with `Doc.parseBytes`, and `same`, `-` or
                         what differs when `foldArray` stops after the first element (it gives the first element of the whole
-                        text, and the same on the shortest prefix where it stops and on that prefix followed by a byte that is
-                        not JSON; `-`: it stops on no prefix); separated by `|`
+                        text where that is accepted, and the same in pieces, on the shortest prefix where it stops, which ends
+                        at the last byte of the element or the byte after a number, and on that prefix followed by a byte that
+                        is not JSON; `-`: it stops on no prefix); separated by `|`
   lines O <hex> C       JSON Lines: the results of `LineReader.read`, those of `Doc.foldLines` line by line and in
                      blocks, and those of `Doc.foldLinesOfFile`
   equal O <hex> <hex>   1 or 0: whether two trees are equal, and whether their hashes are
@@ -178,11 +179,32 @@ def showStop : Except StreamError (StreamEnd (Array Json)) → String
   | .error e => showStream (.error e)
 
 /-- `foldArray` with a callback that stops after the first element. -/
-def stopAfterFirst (pieces : List ByteArray) (o : StreamOptions) : IO String := do
+def stopRaw (pieces : List ByteArray) (o : StreamOptions) : IO (Except StreamError (StreamEnd (Array Json))) := do
   let (stream, _) ← streamOf pieces
-  return showStop (← foldArray Json stream (fun xs x => return .done (xs.push x)) #[] o (blockSize := 7))
+  foldArray Json stream (fun xs x => return .done (xs.push x)) #[] o (blockSize := 7)
 
-/-- The shortest prefix of `a`, of length between `lo` and `hi`, on which `foldArray` stops, given that it stops on the one
+def stopAfterFirst (pieces : List ByteArray) (o : StreamOptions) : IO String :=
+  return showStop (← stopRaw pieces o)
+
+/-- Whether the first `p` bytes of `a`, where `foldArray` stopped with `r`, end where the contract says: at the last byte of the
+first element, or, for a number, at the byte after it. -/
+def endsRight (a : ByteArray) (p : Nat) (r : Except StreamError (StreamEnd (Array Json))) : Bool :=
+  let digit (i : Nat) := match a[i]? with | some b => 0x30 ≤ b && b ≤ 0x39 | none => false
+  match r with
+  | .ok (.stopped ys _) => match ys[0]? with
+    | some x =>
+      let last (b : UInt8) := 1 ≤ p && a[p - 1]? == some b
+      match x with
+      | .number .. => 2 ≤ p && digit (p - 2) && !digit (p - 1)
+      | .str _ => last 0x22
+      | .arr _ => last 0x5D
+      | .obj .. => last 0x7D
+      | .bool _ => last 0x65
+      | .null => last 0x6C
+    | none => false
+  | _ => false
+
+/-- The length of the shortest prefix of `a`, between `lo` and `hi`, on which `foldArray` stops, given that it stops on the one
 of length `hi`. Stopping reads a prefix only, so it stops on every longer prefix too. -/
 def shortestStop (a : ByteArray) (o : StreamOptions) (lo hi : Nat) : IO Nat := do
   if lo < hi then
@@ -303,11 +325,14 @@ def respond (line : String) : IO (Option String) := do
         pure (if first.isSome then s!"did not stop: {one}" else if full.startsWith "S" then s!"stopped in pieces: {full}" else "-")
       else
         let p ← shortestStop a so 0 a.size
-        let short ← stopAfterFirst [a.extract 0 p] so
+        let raw ← stopRaw [a.extract 0 p] so
+        let short := showStop raw
         let junk ← stopAfterFirst [a.extract 0 p |>.push 0xff] so
         pure <| if first.any (· != one) then s!"stopped with {one}"
+          else if !one.startsWith "S1" then s!"stopped after more than one element: {one}"
           else if full != one then s!"in pieces: {full} against {one}"
           else if short != one then s!"on the first {p} bytes: {short} against {one}"
+          else if !endsRight a p raw then s!"the first {p} bytes, where it stops, do not end at the first element"
           else if junk != one then s!"on the first {p} bytes and a byte that is not JSON: {junk} against {one}"
           else "same"
     return some ("|".intercalate [showStream whole, showStream (ArrayReader.read Json pieces so), folded,
