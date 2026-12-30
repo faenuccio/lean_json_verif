@@ -23,17 +23,29 @@ def cRoutines : Bool := fast && !pure
 `LEAN_CC` (the C compiler of the Lean toolchain has no such runtime) and is for the tests only: `scripts/routines_coverage.sh`. -/
 def coverage : Bool := cRoutines && get_config? coverage == some "true"
 
-/-- The flags of the C compiler and the linker for `coverage`. -/
+/-- `-K sanitize=true`, with `fast`: the routines in C compiled with AddressSanitizer and UndefinedBehaviorSanitizer, which stop
+the program at the first report, and without `-DNDEBUG`, so with the assertions of `lean.h`; each routine that borrows an array or
+a string called on a copy that AddressSanitizer sees (`c/guard.c`); the test program linked with the runtimes of the sanitizers.
+Like `coverage` it needs a full clang as `LEAN_CC` and is for the tests only: `scripts/routines_sanitize.sh`. -/
+def sanitize : Bool := cRoutines && get_config? sanitize == some "true"
+
+/-- The flags of the C compiler and the linker for `coverage` and `sanitize`. -/
 def instrumentFlags : Array String :=
-  if coverage then #["-fprofile-instr-generate", "-fcoverage-mapping"] else #[]
+  (if coverage then #["-fprofile-instr-generate", "-fcoverage-mapping"] else #[]) ++
+  (if sanitize then #["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"] else #[])
+
+/-- The routines that `c/guard.c` calls on copies of what they borrow, under `sanitize`. -/
+def guarded : Array String := #["json_lib_slice", "json_lib_extract", "json_lib_of_bytes", "json_lib_of_bytes_at",
+  "json_lib_equal_from", "json_lib_push_string", "json_lib_scalar_end", "json_lib_push_run", "json_lib_float_at",
+  "json_lib_float_of", "json_lib_string_end", "json_lib_string_end_at", "json_lib_index_text", "json_lib_index_text_at"]
 
 /-- `-K leanlib=DIR`: the directory of the C libraries of the Lean toolchain (GMP, libuv), `$(lean --print-prefix)/lib`, which
 its own C compiler adds by itself and `LEAN_CC` does not. The scripts pass it. -/
 def leanLib : Option String := get_config? leanlib
 
-/-- The flags of the linker for `coverage`: also `leanlib`. -/
+/-- The flags of the linker for `coverage` and `sanitize`: also `leanlib`. -/
 def instrumentLinkFlags : Array String :=
-  if coverage then instrumentFlags ++ (leanLib.map (#["-L", ·])).getD #[] else #[]
+  if coverage || sanitize then instrumentFlags ++ (leanLib.map (#["-L", ·])).getD #[] else #[]
 
 package JsonLib where
   version := v!"0.1.0"
@@ -44,15 +56,25 @@ package JsonLib where
   weakLeanArgs := #["-M2048"]
   testDriver := "growth"
   leanOptions := #[⟨`autoImplicit, false⟩]
-  -- The build for the coverage in a directory of its own, so that the usual build is not compiled again.
-  buildDir := if coverage then ".lake/coverage" else defaultBuildDir
+  -- The builds for the coverage and the sanitizers in directories of their own, so that the usual build is not compiled again.
+  buildDir := if coverage then ".lake/coverage" else if sanitize then ".lake/sanitize" else defaultBuildDir
 
 /-- The routines in C, compiled by the C compiler of the Lean toolchain, as Lean's own C is. -/
 target routines.o pkg : FilePath := do
   let src ← inputTextFile (pkg.dir / "c" / "routines.c")
   -- Position-independent code off Windows, as Lake compiles Lean's own C.
   let pic := if Platform.isWindows then #[] else #["-fPIC"]
-  buildLeanO (pkg.buildDir / "c" / "routines.o") src #[] (#["-O3", "-DNDEBUG"] ++ instrumentFlags ++ pic)
+  -- Sanitized, without `-DNDEBUG`, so that `lean.h` checks its assertions (the kinds of objects, the fields of constructors), and
+  -- with the routines that `c/guard.c` calls on copies renamed.
+  let opt := if sanitize then #["-O1", "-g"] ++ guarded.map (fun r => s!"-D{r}={r}_unguarded") else #["-O3", "-DNDEBUG"]
+  buildLeanO (pkg.buildDir / "c" / "routines.o") src #[] (opt ++ instrumentFlags ++ pic)
+
+/-- For `sanitize` only: the routines called on copies of the arrays and strings they borrow, in memory that AddressSanitizer
+sees (`c/guard.c`). -/
+target guard.o pkg : FilePath := do
+  let src ← inputTextFile (pkg.dir / "c" / "guard.c")
+  let pic := if Platform.isWindows then #[] else #["-fPIC"]
+  buildLeanO (pkg.buildDir / "c" / "guard.o") src #[] (#["-O1", "-g"] ++ instrumentFlags ++ pic)
 
 -- The library, after `docs/proposals/library-design.md`. This package has no dependencies.
 -- `JsonLib.Interop` is compiled too, but `JsonLib` does not import it.
@@ -63,11 +85,11 @@ lean_lib JsonLib where
   allowImportAll := true
   -- `JsonLib.Internal.cRoutines` puts the routines in C in place of their definitions in Lean (`c_routine`).
   leanOptions := #[⟨`linter.missingDocs, true⟩, ⟨`weak.JsonLib.Internal.cRoutines, cRoutines⟩]
-  moreLinkObjs := if cRoutines then #[routines.o] else #[]
+  moreLinkObjs := if sanitize then #[routines.o, guard.o] else if cRoutines then #[routines.o] else #[]
   -- In the fast mode, code that the interpreter runs (`#eval`, `#guard`) in a package that imports the library calls the routines
   -- in C too, so the library is loaded there compiled, with them. All in Lean, the interpreter needs nothing compiled.
-  -- Not with `coverage`: `lean` could not load a library that needs the runtime of the coverage.
-  precompileLibrary := cRoutines && !coverage
+  -- Not with `coverage` or `sanitize`: `lean` could not load a library that needs their runtimes.
+  precompileLibrary := cRoutines && !coverage && !sanitize
 
 -- `lake test`: in the fast mode the routines in C against their definitions in Lean (`Routines.lean`); all in Lean the same checks
 -- run on the definitions alone, against the second definitions written there. Then whether the time grows linearly. Its first line

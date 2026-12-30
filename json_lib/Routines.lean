@@ -1009,6 +1009,165 @@ def runBounds (t : Tally) (r : Rng) : IO (Tally × Rng) := do
   IO.println s!"direct tests at the bounds: {t.count - t0.count} comparisons, {t.failures - t0.failures} failures"
   return (t, r)
 
+/-! ## A random differential fuzzer
+
+`lake exe growth fuzz <seconds> <seed>` calls the routines for that long on inputs drawn from the seed, each against the same
+reference as the checks above, and prints how many it made of each kind. It is deterministic for a seed (but for where the time
+stops it). With the routines built under the sanitizers (`scripts/routines_sanitize.sh`) a fault in memory stops it at once. -/
+
+/-- Random bytes: of the bytes that matter to the routines (JSON's own, digits, escapes, characters of every length, bytes that
+never occur in UTF-8) or of all, at a length up to `max`. -/
+def randomBytes (r : Rng) (max : Nat) : ByteArray × Rng := Id.run do
+  let mut r := r
+  let (n, r1) := r.below (max + 1); r := r1
+  let (kind, r2) := r.below 3; r := r2
+  let mut out : Array UInt8 := #[]
+  while out.size < n do
+    if kind = 0 then
+      let (x, r3) := r.next; r := r3
+      out := out.push x.toUInt8
+    else
+      let (k, r3) := r.below pieces.size; r := r3
+      let (m, r4) := r.below (if kind = 1 then 3 else 40); r := r4
+      out := out ++ Array.replicate m 0x61 ++ pieces[k]!.toArray
+  return (⟨out.extract 0 n⟩, r)
+
+/-- A position for an array of `n` bytes: mostly inside or just beyond it, sometimes anywhere below 2^64 (from 2^64 on, all in
+Lean, `extractString` may run out of memory; see `runBounds`). -/
+def randomPosition (r : Rng) (n : Nat) : Nat × Rng :=
+  let (k, r) := r.below 16
+  if k = 0 then let (x, r) := r.next; (x.toNat, r) else r.below (n + 3)
+
+/-- The counts of the fuzzer, by routine. -/
+abbrev Counts := Std.HashMap String Nat
+
+/-- One input for one routine, chosen by `k`. -/
+def fuzzOne (t : Tally) (r : Rng) (k : Nat) : IO (Tally × Rng × String) := do
+  let mut r := r
+  let mut t := t
+  match k with
+  | 0 =>
+    let (a, r1) := randomBytes r 200; r := r1
+    let (i, r2) := randomPosition r a.size; r := r2
+    let (j, r3) := randomPosition r a.size; r := r3
+    t ← t.check "fuzz slice" (same (slice a i.toUSize j.toUSize) (sliceRef a i.toUSize.toNat j.toUSize.toNat))
+      fun _ => s!"{a} {i} {j}"
+    let b := a.extract i j
+    if h : b.IsValidUTF8 then
+      t ← t.check "fuzz extractString" (same (extractString a i j h) (String.fromUTF8 b h)) fun _ => s!"{a} {i} {j}"
+    return (t, r, "slice, extractString")
+  | 1 =>
+    let (a, r1) := randomBytes r 300; r := r1
+    t ← checkOfBytes t a
+    return (t, r, "ofBytes")
+  | 2 =>
+    let (n, r1) := r.below 40; r := r1
+    let (s, r2) := randomText r n; r := r2
+    let (a, r3) := randomBytes r 60; r := r3
+    let (p, r4) := r.below (a.size + 1); r := r4
+    let (c, r5) := r.below 3; r := r5
+    -- the name itself in the array, or cut, or with a byte changed
+    let a := if c = 0 then a.extract 0 p ++ s.toUTF8 ++ a.extract p a.size
+      else if c = 1 then a.extract 0 p ++ (s.toUTF8.extract 0 (n / 2)) else a
+    let (i, r6) := randomPosition r a.size; r := r6
+    let i := if c < 2 then p else i
+    let (j, r7) := r.below (s.utf8ByteSize + 2); r := r7
+    t ← t.check "fuzz equalFrom" (equalFrom a i.toUSize s j == equalRef a i.toUSize.toNat s j) fun _ => s!"{a} {i} {repr s} {j}"
+    return (t, r, "equalFrom")
+  | 3 =>
+    let (x, r1) := r.next; r := r1
+    let (b, r2) := r.below 65; r := r2
+    let u := x >>> b.toUInt64
+    let (f, r3) := r.below 26; r := r3
+    let (k, r4) := r.below 90; r := r4
+    let out := String.ofList (List.replicate k 'z')
+    t ← checkNumber t out u f
+    return (t, r, "pushInteger, pushPoint")
+  | 4 =>
+    let (n, r1) := r.below 90; r := r1
+    let (s, r2) := randomText r n; r := r2
+    let (k, r3) := r.below 90; r := r3
+    t ← checkString t (String.ofList (List.replicate k 'é')) s
+    return (t, r, "pushString")
+  | 5 =>
+    let (c, r1) := r.below 2; r := r1
+    if c = 0 then
+      let (s, r2) := randomNumber r; r := r2
+      t ← checkFloat t s
+    else
+      let (a, r2) := randomBytes r 30; r := r2
+      let (i, r3) := r.below (a.size + 3); r := r3
+      let (e, r4) := r.below (a.size + 3); r := r4
+      t ← checkFloatAt t a i e
+    return (t, r, "floatAt")
+  | 6 =>
+    let (x, r1) := r.next; r := r1
+    let (b, r2) := r.below 80; r := r2
+    let (e, r3) := r.below 800; r := r3
+    t ← checkFloatOf t ((x.toNat * (if b ≥ 64 then 2 ^ 20 + 1 else 1)) >>> (b % 64)) (Int.ofNat e - 400)
+    return (t, r, "floatOf")
+  | 7 =>
+    let (a, r1) := randomBytes r 120; r := r1
+    let (i, r2) := r.below (a.size + 2); r := r2
+    for esc in [false, true] do
+      let ref := stringEndRef a i.toUSize esc
+      t ← t.check "fuzz stringEnd" (stringEnd a i.toUSize esc == ref) fun _ => s!"{a} {i} {esc}"
+      for l in levels do
+        t ← t.check "fuzz stringEnd at a level" (stringEndAt l a i.toUSize esc == ref) fun _ => s!"level {l}: {a} {i} {esc}"
+    return (t, r, "stringEnd")
+  | 8 =>
+    let (budget, r1) := r.below 40; r := r1
+    let (txt, r2) := randomJson r true 0 budget; r := r2
+    let (m, r3) := r.below 4; r := r3
+    let mut txt := txt
+    for _ in [0:m] do
+      let (p, r4) := r.below (txt.size + 1); r := r4
+      let (x, r5) := r.next; r := r5
+      txt := if p < txt.size then txt.set! p x.toUInt8 else txt.push x.toUInt8
+    let x ← checkIndex { t } ⟨txt⟩
+    return (x.t, r, "indexText")
+  | _ =>
+    let (n, r1) := r.below 40; r := r1
+    let mut vs : Array Json := #[]
+    for _ in [0:n] do
+      let (c, r2) := r.below 8; r := r2
+      let (v, r3) := if c = 0 then randomTree r 2 3 else randomScalar r; r := r3
+      vs := vs.push v
+    let (i, r4) := r.below (n + 2); r := r4
+    let (j, r5) := r.below (n + 3); r := r5
+    let (bits, r6) := r.below 8; r := r6
+    let (k, r7) := r.below 90; r := r7
+    let ns := (List.range (n / 2)).toArray.map fun q => runStrings[(q * 13) % runStrings.size]!
+    let out := String.ofList (List.replicate k 'z')
+    let (ascii, js, o) := (bits % 2 == 1, bits / 2 % 2 == 1, bits / 4 == 1)
+    t ← t.check "fuzz pushRun" (same (pushRunDirect ascii js o ns vs i j out) (runRef ascii js o ns vs i j out))
+      fun _ => s!"{ascii} {js} {o} {i} {j}"
+    t ← t.check "fuzz pushRun owned"
+      (same (pushRunDirect ascii js o ns vs i j (String.ofList out.toList)) (runRef ascii js o ns vs i j out))
+      fun _ => s!"{ascii} {js} {o} {i} {j}"
+    let (m, r8) := r.below (n + 2); r := r8
+    t ← t.check "fuzz scalarEnd" (scalarEndDirect vs m i == scalarEndRef vs m i) fun _ => s!"{m} {i}"
+    return (t, r, "pushRun, scalarEnd")
+
+/-- The fuzzer: inputs for every routine in turn for `seconds`, from `seed`. -/
+def fuzz (seconds seed : Nat) : IO Tally := do
+  let start ← IO.monoMsNow
+  let mut t : Tally := {}
+  let mut r : Rng := ⟨seed.toUInt64 * 0x9E3779B97F4A7C15 + 1⟩
+  let mut counts : Counts := {}
+  let mut rounds := 0
+  while (← IO.monoMsNow) - start < seconds * 1000 do
+    for k in [0:10] do
+      let (t', r', name) ← fuzzOne t r k
+      t := t'; r := r'
+      counts := counts.insert name (counts.getD name 0 + 1)
+    rounds := rounds + 1
+    if t.failures ≥ 20 then break
+  let parts := counts.toList.mergeSort (fun a b => a.1 ≤ b.1) |>.map fun (n, c) => s!"{n} {c}"
+  IO.println s!"fuzz (routines in C: {if inC then "on" else "off"}, seed {seed}, levels {levels}): {rounds * 10} inputs \
+    ({", ".intercalate parts}), {t.count} comparisons, {t.failures} failures"
+  return t
+
 end
 
 /-- All checks: the number of comparisons and of failures. -/
