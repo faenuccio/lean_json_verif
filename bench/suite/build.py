@@ -273,7 +273,7 @@ def build_lean(library, adapter, directory, toolchain, package=None, pure=False,
     """Build a driver in Lean. Lake finds out itself what must be built again. `package` is that of our library, which
     also has a module of this name; without one, the library is that of Lean core. With `pure`, our library is built
     all in Lean: the driver package passes the option `pure` to it (`options` of its requirement). Without, it passes
-    `fast`, which builds the library with its routines in C from #189 on, as they were built by default before (a lakefile
+    `fast`, which builds the library with its routines in C from #193 on, as they were built by default before (a lakefile
     from before ignores it), so a step means what it did. Lake reads the options again (`-R`), as it keeps the setting
     that it was last configured with."""
     directory.mkdir(parents=True, exist_ok=True)

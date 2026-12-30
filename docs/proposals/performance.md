@@ -2499,7 +2499,7 @@ digits at once; the C routines write them with one check of the capacity.
 made: the largest part of the gain for strings would come from core's own C (`String.fromUTF8` and `ByteArray.validateUTF8` take
 one byte at a time, 0.22 and 0.63 ns for each byte of ASCII), but this is left as a note.
 
-*Later: opt-in.* Since #189 the default is the reverse: the library is all in Lean unless a build asks for the fast mode,
+*Later: opt-in.* Since #193 the default is the reverse: the library is all in Lean unless a build asks for the fast mode,
 `lake -R -K fast=true build` (in a requirement `options = { fast = "true" }`), which compiles and links the routines of D3 to D5 and
 of #188. `-K pure=true` still means all in Lean and wins over `fast`. See "The routines in C" in `json_lib/README.md`.
 
@@ -2937,7 +2937,7 @@ stay about 3 times slower than yyjson, and a third of their time is allocating L
 
 **Trust.** The routines of B and C are in C, so they are trusted: each is the `@[extern]` of a Lean definition that is its meaning,
 and `Routines.lean` compares the two on tens of millions of inputs, at every level, also with AddressSanitizer and UndefinedBehaviorSanitizer
-(D4, D5). They are in only in the fast mode (`-K fast=true`, since #189; before, unless `-K pure=true`).
+(D4, D5). They are in only in the fast mode (`-K fast=true`, since #193; before, unless `-K pure=true`).
 
 ## The ideas
 

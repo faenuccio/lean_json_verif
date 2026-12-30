@@ -12,7 +12,7 @@
 #   pure       optional, `true`: the library is built all in Lean, without its routines in C (the option `pure` of its Lake package,
 #              passed by the requirement in the driver's lakefile); the routines are in the library from #122 on. Such a step
 #              has a directory and a build of its own, so it can have the same commit as another step. A step without it is
-#              built with the option `fast`, which has the routines in C since they became opt-in, as they were by default
+#              built with the option `fast`, which has the routines in C since they became opt-in (#193), as they were by default
 #              before (an older lakefile ignores it), so every step is built as it was measured
 #   modes      optional: the names of several ways to use the library, all measured; the adapter knows them
 
