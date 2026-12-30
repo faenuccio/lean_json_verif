@@ -849,7 +849,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * The order of `JsonNumber` is that of the numbers (`compare_lt`, `compare_eq`, `compare_gt`, `lt_iff`, `le_iff`), so it is
   total, and only equal numbers compare as equal (`Std.TransOrd`, `Std.LawfulEqOrd`).
 * `toFloat` and `float?`: the result is the number rounded to the nearest float, with two nearest the even one, and an
-  infinity beyond the range (`toFloat_rounds`, `toFloat_overflow`). The theorem is about the model of `Float` in Lean's
+  infinity beyond the range (`toFloat_rounds`, `toFloat_overflow`). The float has the sign of the number, so a negative
+  number that is rounded to zero, such as `-1e-400`, becomes -0.0 (`toFloat_sign`). The theorem is about the model of `Float` in Lean's
   core library; that compiled code agrees with it is trusted. The reader of `Float` also takes the strings `"Infinity"`,
   `"-Infinity"` and `"NaN"`.
 * Typed reading: `JsonMeans α` says for each type of the library which data are right for which content, and
@@ -962,7 +963,8 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * Writing, for every tree and all options: `Json.write_strict`, `writeBytes_strict`: the text is JSON, and its value in
   the strict reading is that of the tree. `write_conforms`, `writeBytes_conforms`: a conforming JSON generator that
   declares nothing. `writeTo_eq`: `writeTo` puts the same text in pieces, in order. `write_ascii`: with `asciiOnly`
-  nothing beyond U+007F. `Json.text_valueText` holds for whatever whitespace is inserted, so a new layout needs
+  nothing beyond U+007F. `Json.write_layout`: the text is exactly that of the model `Json.layoutText`, which says where
+  each layout puts line breaks and spaces, and nowhere else. `Json.text_valueText` holds for whatever whitespace is inserted, so a new layout needs
   only the proof that it inserts nothing else.
 * `Json.parse_write`: what was written is read back as an equal tree, if the text is shorter than `USize.size` bytes.
 * `Json.beq_iff`: `a == b` exactly if `a` and `b` are the same JSON value, whatever the order of members.
