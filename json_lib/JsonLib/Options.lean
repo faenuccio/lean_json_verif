@@ -58,10 +58,11 @@ structure ReadOptions where
   parsed: `1e1000000000` is read whatever is set here, and stays exact as a `JsonNumber`. Zeros that stand in the text count
   as well: `80` is 8 with one zero. The integers of fixed size and `Float` need no limit.
 
-  By default 5000, more than the 4300 digits to which Python limits the conversion of a text to `int`. Such an integer takes
-  about 2 KB, so an array of numbers such as `1e5000`, decoded as integers, needs about 400 bytes for each byte of its
-  text (measured: 321 MB for 100000 of them, a text of 700 KB). `none` is no limit: then `1e1000000000` becomes an integer of about 400 MB, and an exponent of 2^32 or more on a
-  coefficient other than 0 makes `Nat.pow` panic, which ends the program; so `none` is not safe for texts from others. -/
+  By default 5000, more than the 4300 digits to which Python limits the conversion of a text to `int`. With it an integer
+  takes at most about 2 KB more than its digits, so an array of numbers such as `1e5000`, decoded as integers, needs about
+  450 bytes for each byte of its text (measured: 321 MB for 100000 of them, a text of 700 KB). `none` is no limit: then
+  `1e1000000000` becomes an integer of about 400 MB, and an exponent of 2^32 or more on a coefficient other than 0 makes
+  `Nat.pow` panic, which ends the program; so `none` is not safe for texts from others. -/
   maxZeros : Option Nat := some 5000
   deriving DecidableEq, Repr
 

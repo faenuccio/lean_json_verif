@@ -5,10 +5,10 @@
 the instance of `JsonOk`, and proves `LawfulJson T`: a datum with this property that is written is read back as the same one. It
 also proves `NeverNull T`, so that `Option T` has these instances.
 
-The `simp` lemmas `T.ok_c`, for each constructor `c`, spell out what `Ok` says; for a structure it is `T.ok`, or `T.ok_mk` if the type
-is recursive. With them `simp` proves `Ok none x` for types whose data all come back, for example if there is no `Float` inside, and
-`Ok z x` for every limit `z` if there is no `Int` or `Nat` inside either; for a recursive type this needs an induction. An
-inductive type of this kind also has the lemma `T.ok_all`, `Ok z x` for all `z` or else `Ok none x`.
+The `simp` lemmas `T.ok_c`, for each constructor `c`, spell out what `Ok` says; for a structure it is `T.ok`, or `T.ok_mk` if the
+type is recursive. With them `simp` proves `Ok none x` for types whose data all come back, for example if there is no `Float`
+inside, and `Ok z x` for every limit `z` if there is no `Int` or `Nat` inside either; for a recursive type this needs an
+induction. An inductive type of this kind also has the lemma `T.ok_all`, `Ok z x` for all `z` or else `Ok none x`.
 
 Refused, with a message: a part whose type has no such instance. These are `Option α` where a datum of `α` is written as
 `null`, as in `Option (Option Nat)`; maps, which come back with the same members but maybe as another tree; and `Json`.

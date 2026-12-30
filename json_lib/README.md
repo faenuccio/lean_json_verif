@@ -370,7 +370,7 @@ document, `int?`, `nat?`, `decode?` and `fromString?` included; for a tree the l
 `Json.nat?` has the same default. A number with more zeros is refused with the error `tooManyZeros`, "the integer would need
 more than 5000 zeros after its digits (maxZeros)"; it is never cut or rounded. Zeros that stand in the text count too, so a
 limit of 0 refuses also `80`. With the default an integer takes at most about 2 KB more than its digits, and an array of such
-numbers, decoded as integers, about 400 bytes for each byte of its text (321 MB were measured for 100000 of them, a text of
+numbers, decoded as integers, about 450 bytes for each byte of its text (321 MB were measured for 100000 of them, a text of
 700 KB).
 
 `maxZeros := none` is no limit, for texts that are trusted: then `1e1000000000`, 12 characters, becomes an integer of about
@@ -1026,8 +1026,8 @@ which no theorem covers.
   `Doc.parseStream`, `Doc.foldLines`, which `Doc.foldLinesOfFile` calls, and `foldArray`, which `foldArrayOfFile` calls, are loops in
   `IO`, without a theorem.
 * **Memory and the stack.** In the logic both are unlimited. A program that runs out of one is stopped; it does not return a
-  wrong result. So is a program in which `Nat.pow` gets an exponent of 2^32 or more, which a number converted without
-  `maxZeros` can cause (see [Options and untrusted input](#options-and-untrusted-input)).
+  wrong result. So is a program in which `Nat.pow` gets an exponent of 2^32 or more, which a number converted with
+  `maxZeros := none` can cause (see [Options and untrusted input](#options-and-untrusted-input)).
 
 ### The routines in C
 

@@ -532,7 +532,8 @@ theorem word_natural {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w <
     rw [show UInt64.size = 18446744073709551616 from rfl] at h'
     omega
 
-/-- Whether the limit `b` on the zeros allows every number that is a word: such a number has at most 18 zeros. -/
+/-- Whether the limit `b` on the zeros allows every number that is a word: such a number has at most 18 zeros. (9e18 < 2^63
+< 1e19, so 18 is tight.) -/
 @[inline] def wordZeros (b : Option Nat) : Bool :=
   match b with
   | none => true

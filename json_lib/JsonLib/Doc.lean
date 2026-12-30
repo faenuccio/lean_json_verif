@@ -854,8 +854,8 @@ def units? (n : d.Node) : Except d.Error (Array UInt16) :=
   | .tooManyZeros z => n.fail (.tooManyZeros z)
   | _ => n.fail (.outOfRange type)
 
-/-- The number as an integer, as `JsonNumber.toIntUpTo?` with the limit `maxZeros` of the options. By default there is none; for
-the danger in untrusted input see `JsonNumber.toInt?`. -/
+/-- The number as an integer, as `JsonNumber.toIntUpTo?` with the limit `maxZeros` of the options, by default 5000 zeros. A
+number with more is refused with `tooManyZeros`; for the danger of `maxZeros := none` see `JsonNumber.toInt?`. -/
 @[inline] def int? (n : d.Node) : Except d.Error Int :=
   match n.num? with
   | .ok x => match x.toIntUpTo? d.options.maxZeros with | .ok i => .ok i | .error e => n.convertError "Int" e

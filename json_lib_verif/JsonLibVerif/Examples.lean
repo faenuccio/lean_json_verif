@@ -315,7 +315,8 @@ def zeros (s : String) (o : ReadOptions) : String × String × String × String 
 #guard (JsonNumber.make false 15 (-1)).isInteger = false && (JsonNumber.make false 150 (-1)).isInteger = true
 #guard [(1, 3), (125, 0), (5, -2), (5, -1), (15, -1), (0, 7), (12, 99999999999999999999)].map
     (fun (c, x) => (JsonNumber.make false c x).integerDigits) = [4, 3, -1, 0, 1, 0, 100000000000000000001]
-#guard (JsonNumber.make false (10 ^ 4000 - 1) 0).integerDigits = 4000 && (JsonNumber.make false (10 ^ 4000) 0).integerDigits = 4001
+#guard (JsonNumber.make false (10 ^ 4000 - 1) 0).integerDigits = 4000 &&
+  (JsonNumber.make false (10 ^ 4000) 0).integerDigits = 4001
 
 #guard servers "[{\"host\":\"a\"" = "line 1, column 13: expected ',' or '}', found the end of the text"
 
