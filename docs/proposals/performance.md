@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-20. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4, F4b, S1, N2, F5, D3, D4, D5, D6 (not adopted) and D7 (a summary of exploration I), and T5 was measured and designed, with its stages 1, 2 and 3a done (#106, #107, #114) and stage 2b measured and left (#109); their
+Status: third version, 2026-12-20. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4, F4b, S1, N2, F5, D3, D4, D5, D6 (not adopted), D7 (a summary of exploration I) and W6 (#191), and T5 was measured and designed, with its stages 1, 2 and 3a done (#106, #107, #114) and stage 2b measured and left (#109); their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -2934,6 +2934,38 @@ stay about 3 times slower than yyjson, and a third of their time is allocating L
 **Trust.** The routines of B and C are in C, so they are trusted: each is the `@[extern]` of a Lean definition that is its meaning,
 and `Routines.lean` compares the two on tens of millions of inputs, at every level, also with AddressSanitizer and UndefinedBehaviorSanitizer
 (D4, D5). `lake -R -K pure=true build` leaves them all out.
+
+### W6. An integer below 2^63 written by `pushInteger` at once (#191)
+
+**Why.** The profile of `write` on `integers` (master at #183, macOS, exploratory) put 52 % of the samples in the cases around the
+digits: 34 % in `pushParts` (sign, exponent, zeros), 11 % in `pushMany '0' 0` that appends nothing, 7 % in `Int.toNat`. The digits
+and the pushes were 32 %, the walk of the tree 14 %. An integer in a tree is a `JsonNumber` with exponent 0, so for almost every
+integer the cases decide nothing.
+
+**Now.** `pushPartsFast` is the definition the compiled program runs for `pushParts`: if the exponent is 0 and the coefficient is at
+most 2^63 - 1, it writes the sign and calls `pushInteger` on the coefficient as a `UInt64`; otherwise it calls `pushParts`. The
+equality for the compiler is `pushParts_fast` (`@[csimp]`), proved from `pushDigits_fast` in 16 lines; the whole change is
+about 30 lines of Lean in `Internal/Write.lean`, and no C. The test sits inside the case `0 ≤ exp`: a first version that tested
+before all the cases made `canada` (negative exponents) 1.08 in the pure build. So it applies to the build all in Lean (`pure`) as much as to the one
+with the routines in C. `Routines.lean` checks it at 2^63 - 1 and 2^63, with both signs and -0.
+
+**What was measured** (exploratory: one macOS laptop, 9 alternating rounds of 30 writes, median ratio new ÷ old, range in brackets):
+
+| `write` | with C routines | pure |
+|---|---|---|
+| integers | 0.858 (0.853–0.892) | 0.874 (0.792–0.943) |
+| small_containers | 0.922 (0.902–0.950) | 0.916 (0.863–1.085) |
+| citm_catalog | 0.947 (0.933–1.011) | 1.009 (1.005–1.024) |
+| decimals_17 | 1.000 (0.979–1.025) | 1.001 (0.993–1.005) |
+| canada | 0.999 (0.950–1.022) | 0.995 (0.974–1.002) |
+| records | 0.995 (0.983–1.025) | 0.989 (0.967–1.010) |
+
+The text written is the same, byte for byte, on all the data and on 200,000 random numbers. A combined [benchmark] request on
+the benchmark machine follows the merge. D7 had measured integers written by one C call (integers 0.91, small_containers 1.08)
+and left it; here the same gain on integers comes with Lean only, and small_containers does not get slower.
+
+**Next (O1).** The trial of O1 also wrote runs of scalars in arrays and objects with one C call (`pushRun`): integers 0.67,
+decimals_17 0.72, records 0.71, canada 0.81 (exploratory). It is the next pull request, only in the build with the routines in C.
 
 ## The ideas
 

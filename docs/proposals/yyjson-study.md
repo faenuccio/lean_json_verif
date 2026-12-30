@@ -73,7 +73,7 @@ available) gives where our time goes.
   string goes through `pushString`: a scan of the whole string, then a copy if no byte needs an escape; otherwise character by
   character. twitter: 65 % of the time in writing strings; texts_lines (strings with line breaks): 95 %. Integers: the digits
   of numbers below 10^6 one `push` at a time, and around them the cases of `pushParts` (sign, exponent, zeros), together 70 % of
-  writing integers.
+  writing integers. (Since #191 an integer below 2^63 skips these cases: W6 in [performance.md](performance.md).)
 
 ## 3. The ideas mapped to our three forms
 
@@ -82,7 +82,7 @@ available) gives where our time goes.
 | names: length, then compare words, not bytes | names in `direct` | field names, lookups | | 5 to 12 % where there are names | C routine of 30 lines, or 8-byte comparisons in Lean |
 | strings written by a table, runs copied, room asked once | | | `pushString` | 2 to 4 times on escapes | C routine of 80 lines |
 | digits into one word, exact fast path, 128-bit powers | (`toFloat`) | `floatAt` | | 1.3 to 2 times on floats | C routine of 90 lines and a table of 651 powers |
-| integer written with sign and zeros in one call | | | `pushParts` | 10 % on integers | C routine of 15 lines |
+| integer written with sign and zeros in one call | | | `pushParts` | 10 % on integers | C routine of 15 lines; done in Lean by #191 (W6) |
 | pool of values, containers sized at the end | arrays without the frame and with exact size | | | allocation of 1 object per container | rework of `direct` and `DirectProof` |
 | index as raw words with sibling offsets | | `Doc.parse` | | up to 2 times on the index | a new index; all proofs about it |
 | one buffer with room per value, `NOESC` flag | | | all of it | large | the output is a `String`, which every function returns; no flag in a `String` |

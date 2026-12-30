@@ -911,23 +911,32 @@ def pushParts (out : String) (neg : Bool) (coeff : @& Nat) (exp : @& Int) (js : 
   else if isTiny coeff exp.natAbs then pushScientific out coeff exp
   else pushFixed out coeff exp.natAbs
 
-/-- `pushParts` in the compiled program: an integer below 2^63 (exponent 0) goes straight to `pushInteger`, without the cases. -/
+/-- `pushParts` in the compiled program: an integer below 2^63 (exponent 0) goes straight to `pushInteger`, without the other
+cases. The test is inside the case `0 ≤ exp`, so that a number with a negative exponent pays nothing for it. -/
 def pushPartsFast (out : String) (neg : Bool) (coeff : @& Nat) (exp : @& Int) (js : Bool) : String :=
-  if exp == 0 && coeff ≤ 0x7FFFFFFFFFFFFFFF then pushInteger (if neg then out.push '-' else out) coeff.toUInt64
-  else pushParts out neg coeff exp js
+  let out := if neg then out.push '-' else out
+  if 0 ≤ exp then
+    if exp == 0 && coeff ≤ 0x7FFFFFFFFFFFFFFF then pushInteger out coeff.toUInt64
+    else if exp ≤ 20 ∧ (js = false ∨ coeff < pow10 (21 - exp.toNat)) then
+      pushMany '0' exp.toNat (pushDigits out coeff)
+    else pushScientific out coeff exp
+  else if isTiny coeff exp.natAbs then pushScientific out coeff exp
+  else pushFixed out coeff exp.natAbs
 @[csimp] theorem pushParts_fast : @pushParts = @pushPartsFast := by
   funext out neg coeff exp js
-  unfold pushPartsFast
-  split
-  · next h =>
-    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
-    obtain ⟨rfl, hc⟩ := h
-    have hp : coeff < pow10 (21 - (0 : Int).toNat) := by rw [pow10_eq]; simp; omega
-    simp only [pushParts]
-    rw [ite_eq_left (Int.le_refl 0), ite_eq_left ⟨by decide, Or.inr hp⟩]
-    show pushDigits _ coeff = _
-    rw [pushDigits_fast]; unfold pushDigitsFast; rw [ite_eq_left hc]
-  · rfl
+  simp only [pushParts, pushPartsFast]
+  by_cases h : exp = 0 ∧ coeff ≤ 0x7FFFFFFFFFFFFFFF
+  · obtain ⟨rfl, hc⟩ := h
+    have hp : coeff < pow10 (21 - (0 : Int).toNat) := by
+      rw [pow10_eq, Int.toNat_zero, Nat.sub_zero]; exact Nat.lt_of_le_of_lt hc (by decide)
+    have hf : ((0 : Int) == 0 && decide (coeff ≤ 0x7FFFFFFFFFFFFFFF)) = true := by
+      rw [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]; exact ⟨rfl, hc⟩
+    rw [ite_eq_left (Int.le_refl 0), ite_eq_left (Int.le_refl 0), ite_eq_left hf, ite_eq_left ⟨by decide, Or.inr hp⟩,
+      Int.toNat_zero, pushMany.eq_1, pushDigits_fast]
+    unfold pushDigitsFast; rw [ite_eq_left hc]
+  · have hf : (exp == 0 && decide (coeff ≤ 0x7FFFFFFFFFFFFFFF)) = false := by
+      rw [Bool.eq_false_iff, ne_eq, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]; exact h
+    rw [hf]; rfl
 
 /-- A number, in a form that depends on the number only: with all its digits, unless this takes more than 20
 zeros at the end or it is less than `10^(-6)`. If `js`, then as ECMAScript writes it: with an exponent also if there are
