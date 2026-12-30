@@ -37,5 +37,8 @@ public import JsonSpec.Checker.Conformance
 public import JsonSpec.Proofs.Conformance
 public import JsonSpec.Proofs.Numerals
 public import JsonSpec.Proofs.Binary64
+public import JsonSpec.Proofs.Rfc5234
+public import JsonSpec.Checker.Rfc6901
+public import JsonSpec.Proofs.Rfc6901
 
 @[expose] public section

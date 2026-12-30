@@ -2,7 +2,17 @@
 
 The specification of JSON according to [RFC 8259](https://datatracker.ietf.org/doc/html/rfc8259)
 (Request for Comments 8259, "The JavaScript Object Notation (JSON) Data Interchange Format"),
-independent of any implementation. The package has no dependencies: it imports only Lean core.
+independent of any implementation, and of the standards built on it:
+
+| RFC | Title | The file to compare with the RFC | Coverage |
+|---|---|---|---|
+| [8259](https://www.rfc-editor.org/rfc/rfc8259) | The JavaScript Object Notation (JSON) Data Interchange Format | [`Spec/Rfc8259.lean`](JsonSpec/Spec/Rfc8259.lean) | [`RFC8259-COVERAGE.md`](RFC8259-COVERAGE.md) |
+| [6901](https://www.rfc-editor.org/rfc/rfc6901) | JavaScript Object Notation (JSON) Pointer | [`Spec/Rfc6901.lean`](JsonSpec/Spec/Rfc6901.lean) | [`RFC6901-COVERAGE.md`](RFC6901-COVERAGE.md) |
+
+Both grammars are written in one reading of ABNF (Augmented Backus–Naur Form, [RFC 5234](https://www.rfc-editor.org/rfc/rfc5234)),
+[`Spec/Rfc5234.lean`](JsonSpec/Spec/Rfc5234.lean). Unlike RFC 8259, RFC 6901 has no separate transcription of its grammar
+without meanings; its grammar is checked against the prose of the RFC (`text`, `encode`, `decode`) and, for
+`array-index`, against `toString`. The package has no dependencies: it imports only Lean core.
 
 ## What is proved
 
@@ -12,7 +22,10 @@ second transcription of the grammar, without meanings; the checker is right; par
 same declaration of their choices agree on the texts that both accept, if the rounding that they declare leaves no
 choice; on the texts that both accept, every conforming parser agrees, up to rounding, with one that refuses lone
 surrogates and repeated names; what a generator writes that conforms without declaring anything is read back as the same
-datum, up to rounding, by every conforming parser for the same form of text within whose limits it is. [`JsonSpec/Theorems.lean`](JsonSpec/Theorems.lean)
+datum, up to rounding, by every conforming parser for the same form of text within whose limits it is. For JSON Pointer: the
+texts of its grammar are exactly the encoded tokens, so that a text has one list of tokens; the decoding of the RFC gives
+their meaning; the evaluation has one result, which does not depend on the declared choice for names that are not unique
+where names are distinct. [`JsonSpec/Theorems.lean`](JsonSpec/Theorems.lean)
 states these and further theorems with their proofs.
 
 ## What has to be trusted
@@ -20,10 +33,11 @@ states these and further theorems with their proofs.
 **The directory [`JsonSpec/Spec/`](JsonSpec/Spec).** Nothing else in this package enters the meaning of `Spec`. But a
 theorem that a program conforms has to be read with two things that the program supplies: its *declaration*, with what
 it names (such as `RoundsToBinary64`, in `Related/`), and its *view*, which says what its data mean. The directory holds
-the definitions, about 1400 lines, of which some 500 are Lean and the rest comments, and no theorems. No proof can show that they say what the
-RFC says; a reader has to compare the two. **The file to compare with the RFC is
-[`Rfc8259.lean`](JsonSpec/Spec/Rfc8259.lean)**: it quotes each rule of the grammar, with the same rule in Lean below it
-and its meaning beside it. Each file uses only files that precede it in this table:
+the definitions, about 1750 lines, of which some 650 are Lean and the rest comments, and no theorems. No proof can show that they say what the
+RFCs say; a reader has to compare the two. **The files to compare with the RFCs are
+[`Rfc8259.lean`](JsonSpec/Spec/Rfc8259.lean) and [`Rfc6901.lean`](JsonSpec/Spec/Rfc6901.lean)**: each quotes each rule of
+its grammar, with the same rule in Lean below it and its meaning beside it. Each file uses only files that precede it in
+this table:
 
 | | File | Contents |
 |---|---|---|
@@ -31,23 +45,28 @@ and its meaning beside it. Each file uses only files that precede it in this tab
 | 1 | [`Decimal.lean`](JsonSpec/Spec/Decimal.lean) | Decimal numbers in lowest terms. |
 | 2 | [`Utf16.lean`](JsonSpec/Spec/Utf16.lean) | UTF-16 code units: those of a character, and the characters that a sequence of them encodes, with the lone surrogates marked. |
 | 3 | [`Content.lean`](JsonSpec/Spec/Content.lean) | The type of what a text says. |
-| 4 | [`Rfc8259.lean`](JsonSpec/Spec/Rfc8259.lean) | **The grammar of the RFC, line by line, and beside each rule what it means**: `JsonText`, `IsJsonText`. |
+| 4 | [`Rfc5234.lean`](JsonSpec/Spec/Rfc5234.lean) | The notation of ABNF (RFC 5234) that the grammars use, and which texts match it: `Rfc5234.Element`, `Rfc5234.Matches`. |
+| 5 | [`Rfc8259.lean`](JsonSpec/Spec/Rfc8259.lean) | **The grammar of RFC 8259, line by line, and beside each rule what it means**: `JsonText`, `IsJsonText`. |
 | *What software makes of it* | | |
-| 5 | [`Value.lean`](JsonSpec/Spec/Value.lean) | Ordinary JSON values, and their equivalence `Value.Equiv`. |
-| 6 | [`Policy.lean`](JsonSpec/Spec/Policy.lean) | The policies on lone surrogates and repeated names; `HasValue`, `StrictText`. |
+| 6 | [`Value.lean`](JsonSpec/Spec/Value.lean) | Ordinary JSON values, and their equivalence `Value.Equiv`. |
+| 7 | [`Policy.lean`](JsonSpec/Spec/Policy.lean) | The policies on lone surrogates and repeated names; `HasValue`, `StrictText`. |
 | *What bytes say* | | |
-| 7 | [`Bytes.lean`](JsonSpec/Spec/Bytes.lean) | The encoding in UTF-8, by the table of RFC 3629, and the byte order mark: `JsonBytes`, `HasValueBytes`. Lean's own definition of UTF-8 is proved equal to it and need not be read. |
+| 8 | [`Bytes.lean`](JsonSpec/Spec/Bytes.lean) | The encoding in UTF-8, by the table of RFC 3629, and the byte order mark: `JsonBytes`, `HasValueBytes`. Lean's own definition of UTF-8 is proved equal to it and need not be read. |
 | *What parsers and generators are* | | |
-| 8 | [`Treatment.lean`](JsonSpec/Spec/Treatment.lean) | What software returns for a text, as a content: `Treatment`, `Content.Matches`. |
-| 9 | [`Limits.lean`](JsonSpec/Spec/Limits.lean) | The limits that an implementation may set, and the parts of a number (`NumberParts`), by which they can be stated. |
-| 10 | [`Conformance.lean`](JsonSpec/Spec/Conformance.lean) | `Parser.Conforms`, `Parser.Enforces` and `Generator.Conforms`. |
+| 9 | [`Treatment.lean`](JsonSpec/Spec/Treatment.lean) | What software returns for a text, as a content: `Treatment`, `Content.Matches`. |
+| 10 | [`Limits.lean`](JsonSpec/Spec/Limits.lean) | The limits that an implementation may set, and the parts of a number (`NumberParts`), by which they can be stated. |
+| 11 | [`Conformance.lean`](JsonSpec/Spec/Conformance.lean) | `Parser.Conforms`, `Parser.Enforces` and `Generator.Conforms`. |
+| *Standards built on JSON* | | |
+| 12 | [`Rfc6901.lean`](JsonSpec/Spec/Rfc6901.lean) | **JSON Pointer (RFC 6901)**: its grammar, line by line, with the meaning of each rule; the escapes; the evaluation of a pointer on a `Content`, with the declared choice for names that are not unique: `JsonPointer`, `Rfc6901.Evaluates`, `PointerRefers`. |
+
+A file for a further standard on JSON goes into the last part of the table, and its coverage into the table at the top.
 
 Some of the theorems compare the specification with definitions in [`JsonSpec/Related/`](JsonSpec/Related), and say so.
 The proofs and the checker need not be read. Lean's kernel is trusted throughout, with the axioms `propext`,
 `Classical.choice` and `Quot.sound`.
 
-[`RFC8259-COVERAGE.md`](RFC8259-COVERAGE.md) goes through the RFC statement by statement and says what is formalised
-and what is not. [`JsonSpec/README.md`](JsonSpec/README.md) explains the definitions and lists what has been proved about them.
+[`RFC8259-COVERAGE.md`](RFC8259-COVERAGE.md) and [`RFC6901-COVERAGE.md`](RFC6901-COVERAGE.md) go through the RFCs
+statement by statement and say what is formalised and what is not. [`JsonSpec/README.md`](JsonSpec/README.md) explains the definitions and lists what has been proved about them.
 
 **Other ways to check it.** The directory [`JsonSpec/Related/`](JsonSpec/Related) holds further definitions,
 also without theorems, which no definition of the specification uses
@@ -127,6 +146,10 @@ the content of the file is checked when the theorems are generated, and not by t
 * **A generator** conforms (§10), `Generator.Conforms`, if it writes every datum as a text that says what the datum
   means. Unless it declares otherwise it writes neither lone surrogates nor repeated names. One that may refuse data,
   for their depth or size, is described on the subtype of the data that it does write.
+* **A JSON Pointer** (RFC 6901) is a text of its grammar, `JsonPointer cs ts`, whose meaning is the list `ts` of its
+  reference tokens, decoded. Evaluated in what a JSON text says, it refers to a part of it, or to nothing:
+  `Rfc6901.Evaluates n c ts r`. The RFC says that evaluation fails where a name is not unique; `n` is the declared
+  choice, which software that keeps the first or the last member of a name may declare instead.
 
 `JSON.parse` of JavaScript and the module `json` of Python keep lone surrogates, but only the last of repeated names. No
 `Policy` describes this, since the strings of a `Value` consist of characters; a `Treatment` does, which makes the same
@@ -140,10 +163,10 @@ choices on the `Content`.
 | `JsonSpec.Spec.*` | The definitions of the specification, listed above. |
 | `JsonSpec.Related.*` | Definitions beside it: second views, and advice. |
 | `JsonSpec.Theorems` | The main theorems, stated with their proofs and explained. |
-| `JsonSpec.Checker.*` | The reference checker: `check` and `evaluate` compute what a text says and its value under a policy (`.Decide`), `checkBytes` and `evaluateBytes` the same for bytes (`.Bytes`), by functions that the kernel can evaluate. Reference parsers for any limits and any treatment (`.Conformance`). |
+| `JsonSpec.Checker.*` | The reference checker: `check` and `evaluate` compute what a text says and its value under a policy (`.Decide`), `checkBytes` and `evaluateBytes` the same for bytes (`.Bytes`), by functions that the kernel can evaluate. Reference parsers for any limits and any treatment (`.Conformance`). The evaluation of a JSON Pointer, `Rfc6901.evaluate` (`.Rfc6901`). |
 | `JsonSpec.Relations.*` | The grammar once more, as inductive relations that carry limits on numbers: a tool for proofs about parsers and printers, proved to say the same as the specification. |
 | `JsonSpec.Proofs.*` | The proofs. [`JsonSpec/README.md`](JsonSpec/README.md) says which file proves what. |
-| `JsonSpec.Tests.*` | The corpus, and examples of contents, values, parsers and generators; see [`JsonSpec/Tests/README.md`](JsonSpec/Tests/README.md). |
+| `JsonSpec.Tests.*` | The corpus, and examples of contents, values, parsers and generators, and the examples of RFC 6901; see [`JsonSpec/Tests/README.md`](JsonSpec/Tests/README.md). |
 
 The Lean namespace is `JsonSpec`; the corpus theorems are in `JsonSpec.Tests`.
 

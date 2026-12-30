@@ -50,7 +50,7 @@ open Rfc8259 in
 /-- The text `cs` is an escape `\uXXXX` whose four hexadecimal digits, the rule `HEXDIG` of the grammar, state the
 number `n`. -/
 def CodeEscape (cs : List Char) (n : Nat) : Prop :=
-  ∃ digits ds, cs = '\\' :: 'u' :: digits ∧ Matches (Element.four .HEXDIG) digits ds ∧ n = ofDigits 16 ds
+  ∃ digits ds, cs = '\\' :: 'u' :: digits ∧ Matches (Rfc5234.Element.four Element.HEXDIG) digits ds ∧ n = ofDigits 16 ds
 
 /-- The escape of a character by its code. "If the character is in the Basic Multilingual Plane
 (U+0000 through U+FFFF), then it may be represented as a six-character sequence: a reverse solidus,

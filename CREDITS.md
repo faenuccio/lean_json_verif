@@ -125,13 +125,16 @@ measure against are listed at the end.
   Revised BSD License of §4.c of the [Trust Legal Provisions](https://trustee.ietf.org/documents/trust-legal-provisions/tlp-5/).
   Copyright (c) 2017 IETF Trust and the persons identified as authors of the code. All rights reserved. The licence text is in
   [`LICENSES/IETF-Revised-BSD.txt`](LICENSES/IETF-Revised-BSD.txt).
+* **RFC 6901**: its grammar, in ABNF, is quoted rule by rule in `json_spec/JsonSpec/Spec/Rfc6901.lean`, and the JSON document
+  and pointers of its §5 are tested in `json_spec/JsonSpec/Tests/Rfc6901.lean`. They are Code Components used under the same
+  licence. Copyright (c) 2013 IETF Trust and the persons identified as authors of the code. All rights reserved.
 
 ## Specifications
 
 * **RFC 8259** (Request for Comments 8259), the standard for JSON (JavaScript Object Notation),
   [rfc-editor.org/rfc/rfc8259](https://www.rfc-editor.org/rfc/rfc8259), and its [errata](https://www.rfc-editor.org/errata/rfc8259).
   What `json_spec/` formalises.
-* **RFC 5234**, ABNF (Augmented Backus-Naur Form), the notation of the grammar. `json_spec/JsonSpec/Spec/Rfc8259.lean`;
+* **RFC 5234**, ABNF (Augmented Backus-Naur Form), the notation of the grammars. `json_spec/JsonSpec/Spec/Rfc5234.lean`;
   [`docs/documentation/grammar.md`](docs/documentation/grammar.md).
 * **RFC 3629**, UTF-8 (the 8-bit Unicode Transformation Format), its table of valid bytes (§4). `json_spec/JsonSpec/Spec/`, and the
   checks of `json_lib/JsonLib/Internal/Machine.lean` and `Internal/Index.lean`.
@@ -141,7 +144,9 @@ measure against are listed at the end.
 * **RFC 7396**, JSON Merge Patch: `Json.mergePatch` in `json_lib/JsonLib/Edit.lean`, its algorithm (section 2) as a theorem
   (`Json.mergePatch_obj` in `json_lib_verif/JsonLibVerif/TreeAccess.lean`), and the examples of its appendix A as checks in
   `json_lib_verif/JsonLibVerif/Examples.lean`.
-* **RFC 6901**, JSON Pointer: `json_lib/JsonLib/Pointer.lean` (syntax, escapes and evaluation, section 4), for the places of
+* **RFC 6901**, JSON Pointer, [rfc-editor.org/rfc/rfc6901](https://www.rfc-editor.org/rfc/rfc6901), and its
+  [errata](https://www.rfc-editor.org/errata/rfc6901): formalised in `json_spec/JsonSpec/Spec/Rfc6901.lean`
+  (`json_spec/RFC6901-COVERAGE.md`); `json_lib/JsonLib/Pointer.lean` (syntax, escapes and evaluation, section 4), for the places of
   strings in the protocol of the benchmark drivers, `bench/drivers/README.md`, and for the places of errors in `examples/Orders.lean`.
 * **JSON Lines**, one document in each line. `json_lib/JsonLib/Lines.lean`.
 

@@ -16,6 +16,10 @@ surrogates are replaced. The examples of [`ByteValues.lean`](ByteValues.lean) do
 as bytes: characters of one to four bytes, the first and the last of each length, the invalid sequences
 next to them, and the byte order mark.
 
+JSON Pointer (RFC 6901) is tested by [`Rfc6901.lean`](Rfc6901.lean): the document and the twelve pointers of section 5
+of that RFC, each with what it refers to, and the cases that the RFC describes in words (`~01`, `-`, indices with a
+leading zero, names that are not unique).
+
 ## The corpus (`corpus/`)
 
 The corpus is the directory `test_parsing/` of the

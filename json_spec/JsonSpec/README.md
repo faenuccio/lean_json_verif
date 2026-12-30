@@ -10,7 +10,9 @@ definitions beside the specification ([`Related/`](Related)), a checker ([`Check
 ([`Proofs/`](Proofs)) and the tests ([`Tests/`](Tests)); [`Theorems.lean`](Theorems.lean) states the main
 theorems with their proofs, and [`../ChallengeSpec.lean`](../ChallengeSpec.lean) the most important of them without.
 Which statements of the RFC are formalised, and which are not, is listed in
-[`../RFC8259-COVERAGE.md`](../RFC8259-COVERAGE.md).
+[`../RFC8259-COVERAGE.md`](../RFC8259-COVERAGE.md). JSON Pointer (RFC 6901) is formalised in
+[`Spec/Rfc6901.lean`](Spec/Rfc6901.lean), see [JSON Pointer](#json-pointer-specrfc6901lean) below, and its coverage
+is listed in [`../RFC6901-COVERAGE.md`](../RFC6901-COVERAGE.md).
 
 ## Setting
 
@@ -58,9 +60,10 @@ it: `Limits` has one field for each of the four kinds named in §9, and `Limits.
 
 ## The grammar (`Spec/Rfc8259.lean`)
 
-The grammar is written as data, in the notation of the RFC. `Rfc8259.Element α` contains the names of the rules and
-the forms of Augmented Backus–Naur Form (ABNF, RFC 5234) that the RFC uses; `α` is the type of what the texts of
-the element mean. `Rfc8259.definition` gives for each rule its right-hand side, below the quotation from the
+The grammar is written as data, in the notation of the RFC. The forms of Augmented Backus–Naur Form (ABNF, RFC 5234)
+and which texts match them are defined once, in `Spec/Rfc5234.lean` (`Rfc5234.Element`, `Rfc5234.Matches`), for every
+grammar here. `Rfc8259.Element α` is that notation over the names of the rules of RFC 8259 (`Rfc8259.Rule`); `α` is
+the type of what the texts of the element mean. `Rfc8259.definition` gives for each rule its right-hand side, below the quotation from the
 RFC, and after an arrow its meaning. `Rfc8259.Matches a cs m` says that the text `cs` matches `a` and means `m`. A
 text says `c`, `JsonText cs c`, if it matches the rule `JSON-text` with the meaning `c`.
 
@@ -92,6 +95,39 @@ that the text denotes (`Decimal.toRat_ofParts`).
 **A check** (`Related/Abnf.lean`). The grammar of the RFC is transcribed a second time, without meanings. The theorem
 `isJsonText_iff_abnf` (`Proofs/Rfc8259.lean`) says that `IsJsonText cs` holds exactly when the rule `JSON-text` of that
 transcription generates `cs`.
+
+## JSON Pointer (`Spec/Rfc6901.lean`)
+
+RFC 6901 defines a syntax for identifying a specific value within a JSON document. Its grammar (§3) is written in the
+same notation as that of RFC 8259, over the rules `json-pointer`, `reference-token`, `unescaped`, `escaped` and
+`array-index`:
+
+| Rule | What its texts mean |
+|---|---|
+| `json-pointer` | the reference tokens, decoded, in order |
+| `reference-token` | the token, decoded: a list of characters |
+| `unescaped` | the character |
+| `escaped` | `~` for `~0` and `/` for `~1` |
+| `array-index` | a natural number |
+
+`JsonPointer cs ts` says that the text `cs` is a pointer whose tokens are `ts`. The decoding of the RFC, "first
+transforming any occurrence of the sequence '~1' to '/', and then transforming any occurrence of the sequence '~0' to
+'~'", is `Rfc6901.decode`, and it gives the tokens that the grammar gives (`Rfc6901.decode_of_matches`).
+
+The evaluation (§4) is a relation on `Content`, `Rfc6901.Evaluates n c ts r`: the result `r` is a part of `c`, or
+says that the part does not exist, or that a name was not unique. A token is compared with the names of an object
+as code points, after the escapes of the JSON text have been resolved; a token selects an element of an array only
+when it is an `array-index`, without leading zeros, and `-`, the element after the last, does not exist. The RFC
+says that evaluation fails where a name is not unique; `n : Rfc6901.NonUniqueNames` is that or a declared
+alternative, the first or the last member with the name. A text refers to `r` when `PointerRefers n cs c r`.
+
+What is proved (`Proofs/Rfc6901.lean`): the texts of the grammar are exactly the encoded tokens, each with `/` before
+it (`Rfc6901.jsonPointer_iff`), so that a text has one list of tokens (`JsonPointer.unique`) and the escaping is a
+bijection (`Rfc6901.encode_inj`, `Rfc6901.decode_encode`); the array indices are the decimal numerals without
+leading zeros (`Rfc6901.arrayIndex_iff`); a computable evaluation agrees with the relation, which therefore has one
+result (`Rfc6901.evaluate_iff`, `Rfc6901.Evaluates.unique`); in the content of a value with distinct names the
+choice does not matter and no name is found twice (`Rfc6901.evaluate_content_of_namesDistinct`). The examples of
+§5 are in `Tests/Rfc6901.lean`.
 
 ## The grammar as relations (`Relations/`)
 

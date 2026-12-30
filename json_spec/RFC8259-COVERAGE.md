@@ -34,7 +34,7 @@ where the grammar stands with the meaning of each rule beside it.
 | "An object is an unordered collection of zero or more name/value pairs, where a name is a string and a value is a string, number, boolean, null, object, or array." | yes | `Content.object` lists the members in the order of the text, `Value.object` those that the policy keeps; the order is immaterial by `Value.Equiv` and `Value.equiv_of_perm`. |
 | "An array is an ordered sequence of zero or more values." | yes | `Content.array`, `Value.array`; `Value.Equiv` compares arrays position by position. |
 | "The key words "MUST", "MUST NOT", […] are to be interpreted as described in BCP 14" (§1.1) | outside | A convention on the wording of the RFC. |
-| "The grammatical rules in this document are to be interpreted as described in [RFC5234]." (§1.1) | yes | `Rfc8259.Element` and `Rfc8259.Matches`, for the part of the notation that the RFC uses. |
+| "The grammatical rules in this document are to be interpreted as described in [RFC5234]." (§1.1) | yes | `Rfc5234.Element` and `Rfc5234.Matches` (`Spec/Rfc5234.lean`), for the part of the notation that the RFC uses, over the rules `Rfc8259.Rule`. |
 | "there are no inconsistencies in the definition of the term "JSON text" in any of its specifications" (§1.2) | outside | A statement about another document, ECMA-404, which is not formalised. |
 | "Note, however, that ECMA-404 allows several practices that this specification recommends avoiding in the interests of maximal interoperability." (§1.2) | outside | The same. The recommendations themselves are in the sections below. |
 
@@ -107,7 +107,7 @@ where the grammar stands with the meaning of each rule beside it.
 | "All Unicode characters may be placed within the quotation marks, except for the characters that MUST be escaped: quotation mark, reverse solidus, and the control characters (U+0000 through U+001F)." | yes | The rule `unescaped`. That it agrees with this sentence is `unescaped_iff`, with `MustBeEscaped`; no control character occurs anywhere inside a string (`CharsText.not_control`). |
 | "Any character may be escaped." | yes | `unicodeEscape_exists` with `UnicodeEscape.matches_string_iff`: the escape stands for the character and for nothing else. |
 | "If the character is in the Basic Multilingual Plane (U+0000 through U+FFFF), then it may be represented as a six-character sequence: a reverse solidus, followed by the lowercase letter u, followed by four hexadecimal digits that encode the character's code point." | yes | The last alternative of the rule `char`; `UnicodeEscape`. The code unit is the one stated, by `codeEscape_iff` and `UEscape.toNat_ofNat`. |
-| "The hexadecimal letters A through F can be uppercase or lowercase." | yes | The rule `HEXDIG`: quoted letters match in either case, as RFC 5234 says (`Element.quoted`). |
+| "The hexadecimal letters A through F can be uppercase or lowercase." | yes | The rule `HEXDIG`: quoted letters match in either case, as RFC 5234 says (`Rfc5234.Element.quoted`). |
 | "a string containing only a single reverse solidus character may be represented as "\u005C"" | yes | An example in `Tests/Values.lean`. |
 | "Alternatively, there are two-character sequence escape representations of some popular characters." | yes | The rule `char`. |
 | "a string containing only a single reverse solidus character may be represented more compactly as "\\"" | yes | An example in `Tests/Values.lean`. |
