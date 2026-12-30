@@ -298,6 +298,47 @@ def zeros (s : String) (o : ReadOptions) : String × String × String × String 
 #guard (zeros "80" { maxZeros := some 0 }).1 =
   "line 1, column 1: the integer would need more than 0 zeros after its digits (maxZeros)"
 #guard (zeros "80" { maxZeros := some 1 }).1 = "80" && (zeros "808" { maxZeros := some 0 }).1 = "808"
+
+/-! A budget for the zeros of all numbers together: `decodeWithin?`, `fromStringWithin?` (`node_decode_within`, `typed_within`).
+`maxZeros` admits each `1e5000`, but not 1000 of them within a budget of 10000 zeros. -/
+
+/-- The kind and path of a decoding error, or `none`. -/
+def budgetError {α : Type} : Except ReadError α → Option (DecodeError.Kind × Array PathSegment)
+  | .error (.decode e) => some (e.kind, e.path)
+  | _ => none
+
+def manyLarge (k : Nat) : String := "[" ++ ",".intercalate (List.replicate k "1e5000") ++ "]"
+
+-- the third number is the first beyond the budget; nothing is decoded
+#guard budgetError (fromStringWithin? (Array Int) (manyLarge 1000) 10000) = some (.expansionBudget 10000, #[.index 2])
+#guard (match fromStringWithin? (Array Int) (manyLarge 1000) 10000 with
+  | .error e => toString e
+  | .ok _ => "") = "line 1, column 16, at [2]: the numbers up to here would need more than 10000 zeros after their digits in all (budget)"
+-- exactly at the budget: the same as `fromString?`
+#guard (fromStringWithin? (Array Int) (manyLarge 2) 10000).toOption == (fromString? (Array Int) (manyLarge 2)).toOption
+#guard (fromStringWithin? (Array Int) (manyLarge 2) 10000).toOption == some #[10 ^ 5000, 10 ^ 5000]
+#guard budgetError (fromStringWithin? (Array Int) (manyLarge 2) 9999) = some (.expansionBudget 9999, #[.index 1])
+-- ordinary numbers need no zeros, except those at their end: `80` needs one
+#guard (fromStringWithin? (Array Nat) "[1, 2, 80, 1e1]" 1).toOption == none
+#guard (fromStringWithin? (Array Int) "[1, -2, 80, 12]" 1).toOption == some #[1, -2, 80, 12]
+#guard budgetError (fromStringWithin? (Array Int) "[1, -2, 80, 12]" 0) = some (.expansionBudget 0, #[.index 2])
+-- every number counts, also one that is skipped or read as a `Float`
+#guard budgetError (fromStringWithin? ExampleTypes.Single "{\"a\": 1, \"skip\": 1e5000}" 4999) =
+  some (.expansionBudget 4999, #[.name "skip"])
+#guard (fromStringWithin? ExampleTypes.Single "{\"a\": 1, \"skip\": 1e5000}" 5000).toOption.map (·.a) = some 1
+#guard budgetError (fromStringWithin? (Array Float) "[1e5000]" 4999) = some (.expansionBudget 4999, #[.index 0])
+-- the budget is held against before anything is decoded, so it comes before an error of the type
+#guard budgetError (fromStringWithin? (Array Int) "[\"x\", 1e5000]" 0) = some (.expansionBudget 0, #[.index 1])
+#guard budgetError (fromStringWithin? (Array Int) "[\"x\", 1e5000]" 5000) = some (.wrongType "number" .string, #[.index 0])
+-- an error of the text is that of `fromString?`
+#guard (match fromStringWithin? Nat "[1e5000" 0 with | .error (.parse _) => true | _ => false)
+-- `zeros` adds up the zeros of the numbers in a value, and `decodeWithin?` holds only those of its node against the budget
+#guard (Doc.parse "[1e3, 80, 1.5, 12, {\"a\": 1e2}]").toOption.map (·.root.zeros) = some 6
+#guard (match Doc.parse "{\"a\": [1e5000], \"b\": 7}" with
+  | .ok d => match d.root.lookup? #["b"] with
+    | some n => (n.decodeWithin? Nat 0).toOption == some 7 && (d.root.decodeWithin? Json 4999).toOption.isNone
+    | none => false
+  | .error _ => false)
 -- By default the limit is 5000: `1e5000` is converted, `1e5001` refused; `none` is no limit.
 #guard (zeros "1e5000" {}).1 = toString (10 ^ 5000) && (zeros "-1e5000" {}).1 = toString (-(10 ^ 5000) : Int)
 #guard zeros "1e5001" {} =

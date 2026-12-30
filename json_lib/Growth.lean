@@ -478,6 +478,8 @@ def others : List Case :=
    case "Names.ofKeys?" (fun n => (Array.range n).map toString) fun ks => (Names.ofKeys? ks).elim 0 (·.keys.size),
    typed "Array UInt8" (Array UInt8) Array.size fun n => array n fun i => toString (i % 256),
    typed "Array Int64" (Array Int64) Array.size fun n => array n fun i => s!"-{i}",
+   case "fromStringWithin?: Array Int, each with zeros" (fun n => array n fun i => s!"{i}e3") fun s =>
+     resultSize Array.size (fromStringWithin? (Array Int) s 1000000000),
    typed "Array UInt64, in strings" (Array UInt64) Array.size fun n => array n fun i => s!"\"{i}\"",
    typed "UInt64, a long string of digits" UInt64 UInt64.toNat fun n => "\"".pushn '7' (100 * n) ++ "\"",
    typed "Array Nat" (Array Nat) Array.size fun n => array n toString,
@@ -765,6 +767,24 @@ def lastHolds (_ : Unit) : Bool :=
   let numbers := "[" ++ list 100 toString ++ "]"
   place numbers = some (numbers.utf8ByteSize - 3, 1) && place ("".pushn '[' 100 ++ "".pushn ']' 100) = some (99, 99)
 
+/-- The kind and path of an error of decoding, or `none`. -/
+def decodeKind {α : Type} : Except ReadError α → Option (DecodeError.Kind × Array PathSegment)
+  | .error (.decode e) => some (e.kind, e.path)
+  | _ => none
+
+/-- The budget for the zeros of all integers, as compiled: 100000 times `1e5000` (700 KB) is refused at the third number with a
+budget of 10000 zeros, before an integer is computed; exactly at the budget, and with ordinary numbers, the result is that of
+`fromBytes?`. -/
+def budgetHolds (_ : Unit) : Bool :=
+  let large (k : Nat) : String := "[" ++ ",".intercalate (List.replicate k "1e5000") ++ "]"
+  let ordinary := "[" ++ list 1000 (fun i => s!"\{\"id\":{i},\"price\":{i}.5,\"count\":{i * 10}}") ++ "]"
+  decodeKind (fromStringWithin? (Array Int) (large 100000) 10000) == some (.expansionBudget 10000, #[.index 2]) &&
+  decodeKind (fromStringWithin? (Array Int) (large 2) 9999) == some (.expansionBudget 9999, #[.index 1]) &&
+  (fromStringWithin? (Array Int) (large 2) 10000).toOption == (fromString? (Array Int) (large 2)).toOption &&
+  (fromStringWithin? (Array Int) (large 2) 10000).toOption.isSome &&
+  (fromStringWithin? (Array Json) ordinary 10000).toOption == (fromString? (Array Json) ordinary).toOption &&
+  (fromStringWithin? (Array Json) ordinary 10000).toOption.isSome
+
 /-- The functions that give 0 for each of their texts. Every result is made to be different from 0 for one text at least, so the
 input of such a function is not what was meant. -/
 def empty : IO (List String) := do
@@ -897,6 +917,9 @@ def measureAll (args : List String) : IO UInt32 := do
   unless slow.isEmpty do
     for (name, ratio, least, question) in slow do
       IO.eprintln s!"slow: {name}: {ratio} times as fast as the comparison, at least {least} is expected; {question}"
+    return 3
+  unless budgetHolds () do
+    IO.eprintln "wrong: the budget for the zeros of all integers"
     return 3
   unless lastHolds () do
     IO.eprintln "wrong: the last entry of a document is not the one that is meant"

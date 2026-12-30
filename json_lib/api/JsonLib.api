@@ -20,6 +20,7 @@ inductive JsonLib.DecodeError.Kind : Type
 ctor JsonLib.DecodeError.Kind.constructorForm : String → Bool → JsonLib.DecodeError.Kind
 ctor JsonLib.DecodeError.Kind.custom : String → JsonLib.DecodeError.Kind
 def JsonLib.DecodeError.Kind.describe : JsonLib.DecodeError.Kind → String
+ctor JsonLib.DecodeError.Kind.expansionBudget : Nat → JsonLib.DecodeError.Kind
 ctor JsonLib.DecodeError.Kind.impossible : JsonLib.DecodeError.Kind
 ctor JsonLib.DecodeError.Kind.loneSurrogate : JsonLib.DecodeError.Kind
 ctor JsonLib.DecodeError.Kind.missingField : String → JsonLib.DecodeError.Kind
@@ -53,6 +54,7 @@ def JsonLib.Doc.Node.atPointer? : {d : JsonLib.Doc} → d.Node → JsonLib.Point
 def JsonLib.Doc.Node.bool? : {d : JsonLib.Doc} → d.Node → Except d.Error Bool
 def JsonLib.Doc.Node.decode? : {d : JsonLib.Doc} → d.Node → (α : Type) → [JsonLib.FromJson α] → Except JsonLib.DecodeError α
 def JsonLib.Doc.Node.decodeAt? : {d : JsonLib.Doc} → d.Node → (α : Type) → [JsonLib.FromJson α] → Array JsonLib.PathSegment → Except JsonLib.DecodeError (Option α)
+def JsonLib.Doc.Node.decodeWithin? : {d : JsonLib.Doc} → d.Node → (α : Type) → [JsonLib.FromJson α] → Nat → Except JsonLib.DecodeError α
 def JsonLib.Doc.Node.elems? : {d : JsonLib.Doc} → d.Node → Except d.Error (Array d.Node)
 def JsonLib.Doc.Node.entry : {d : JsonLib.Doc} → d.Node → Nat
 def JsonLib.Doc.Node.fail : {d : JsonLib.Doc} → {α : Type u} → d.Node → JsonLib.DecodeError.Kind → Except d.Error α
@@ -79,6 +81,8 @@ def JsonLib.Doc.Node.str? : {d : JsonLib.Doc} → d.Node → Except d.Error Stri
 def JsonLib.Doc.Node.toJson : {d : JsonLib.Doc} → d.Node → Except d.Error JsonLib.Json
 def JsonLib.Doc.Node.units? : {d : JsonLib.Doc} → d.Node → Except d.Error (Array UInt16)
 def JsonLib.Doc.Node.wrongType : {d : JsonLib.Doc} → {α : Type u} → d.Node → String → Except d.Error α
+def JsonLib.Doc.Node.zeros : {d : JsonLib.Doc} → d.Node → Nat
+def JsonLib.Doc.Node.zerosOf : {d : JsonLib.Doc} → d.Node → Nat
 def JsonLib.Doc.bytes : JsonLib.Doc → ByteArray
 def JsonLib.Doc.decode? : JsonLib.Doc → (α : Type) → [JsonLib.FromJson α] → Except JsonLib.DecodeError α
 def JsonLib.Doc.foldLines : {β : Type} → IO.FS.Stream → (β → Nat → Except JsonLib.ParseError JsonLib.Doc → IO β) → β → optParam JsonLib.ReadOptions { } → optParam Bool false → IO β
@@ -352,8 +356,10 @@ def JsonLib.describePath : Array JsonLib.PathSegment → String
 def JsonLib.foldArray : (α : Type) → [JsonLib.FromJson α] → {β : Type} → IO.FS.Stream → (β → α → IO (ForInStep β)) → β → optParam JsonLib.StreamOptions { } → optParam Nat 65536 → IO (Except JsonLib.StreamError (JsonLib.StreamEnd β))
 def JsonLib.foldArrayOfFile : (α : Type) → [JsonLib.FromJson α] → {β : Type} → System.FilePath → (β → α → IO (ForInStep β)) → β → optParam JsonLib.StreamOptions { } → optParam Nat 65536 → IO (Except JsonLib.StreamError (JsonLib.StreamEnd β))
 def JsonLib.fromBytes? : (α : Type) → [JsonLib.FromJson α] → ByteArray → optParam JsonLib.ReadOptions { } → Except JsonLib.ReadError α
+def JsonLib.fromBytesWithin? : (α : Type) → [JsonLib.FromJson α] → ByteArray → Nat → optParam JsonLib.ReadOptions { } → Except JsonLib.ReadError α
 def JsonLib.fromJson? : (α : Type) → [JsonLib.FromJson α] → JsonLib.Json → optParam (Option Nat) (some 5000) → Except JsonLib.DecodeError α
 def JsonLib.fromString? : (α : Type) → [JsonLib.FromJson α] → String → optParam JsonLib.ReadOptions { } → Except JsonLib.ReadError α
+def JsonLib.fromStringWithin? : (α : Type) → [JsonLib.FromJson α] → String → Nat → optParam JsonLib.ReadOptions { } → Except JsonLib.ReadError α
 instance JsonLib.instCoeNatPathSegment : Coe Nat JsonLib.PathSegment
 instance JsonLib.instCoeStringPathSegment : Coe String JsonLib.PathSegment
 instance JsonLib.instDecidableEqArrayAt : DecidableEq JsonLib.ArrayAt

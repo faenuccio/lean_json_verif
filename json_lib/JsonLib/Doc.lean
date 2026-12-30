@@ -867,6 +867,13 @@ number with more is refused with `tooManyZeros`; for the danger of `maxZeros := 
   | .ok x => match x.toNatUpTo? d.options.maxZeros with | .ok i => .ok i | .error e => n.convertError "Nat" e
   | .error e => .error e
 
+/-- The zeros that `int?` and `nat?` write out after the coefficient of the number `n`: its exponent, or 0 for a number that
+is no integer, and for anything that is no number. -/
+@[inline] def zerosOf (n : d.Node) : Nat :=
+  match n.num? with
+  | .ok x => x.exp.toNat
+  | .error _ => 0
+
 /-- The float nearest to the number, as `JsonNumber.toFloat`. -/
 @[inline] def float? (n : d.Node) : Except d.Error Float :=
   match n.num? with
@@ -947,6 +954,48 @@ a second time. So this is not tried. -/
       simp only [nat?, h1, toNat?_word h2 h hz]
     · rfl
   · simp only [hz, Bool.false_eq_true, ite_false]
+    rfl
+
+/-- Internal, not part of the interface, and may change: `zerosOf`, which the compiled program calls when the word does not answer. -/
+@[json_internal, noinline] def zerosOfSlow (n : d.Node) : Nat := n.zerosOf
+
+/-- Internal, not part of the interface, and may change: `zerosOf`, as it is compiled. What is no number needs no zeros, and
+neither does a number that is a word and does not end in the digit 0, whatever its sign; this is most integers, and no
+`JsonNumber` is made for them. -/
+@[json_internal, inline] def zerosOfFast (n : d.Node) : Nat :=
+  if n.code = kNumber then
+    let w := n.word
+    if w ≠ noWord ∧ w % 10 ≠ 0 ∧ (0 - w) % 10 ≠ 0 then 0 else n.zerosOfSlow
+  else 0
+
+@[json_internal, csimp] theorem zerosOf_fast : @zerosOf = @zerosOfFast := by
+  funext d n
+  unfold zerosOfFast zerosOfSlow
+  by_cases hk : n.code = kNumber
+  · simp only [hk, ite_true]
+    split
+    · next h =>
+      obtain ⟨hw, h10, h10'⟩ := h
+      obtain ⟨x, h1, h2⟩ := word_eq hw
+      obtain ⟨_, _, h3, h4⟩ := wordOf_spec (h2 ▸ hw)
+      rw [h2] at h4
+      simp only [zerosOf, h1]
+      apply Decidable.byContradiction
+      intro hx
+      have hd : (x.coeff * 10 ^ x.exp.toNat) % 10 = 0 := by
+        obtain ⟨j, hj⟩ : ∃ j, x.exp.toNat = j + 1 := ⟨x.exp.toNat - 1, by omega⟩
+        rw [hj, Nat.pow_succ, ← Nat.mul_assoc, Nat.mul_mod_left]
+      have hu : (x.coeff * 10 ^ x.exp.toNat).toUInt64 % 10 = 0 := by
+        apply UInt64.toNat_inj.1
+        rw [UInt64.toNat_mod, toUInt64_small h3]
+        exact hd
+      cases hn : x.neg
+      · simp only [hn, Bool.false_eq_true, ite_false] at h4
+        exact h10 (h4 ▸ hu)
+      · simp only [hn, ite_true] at h4
+        exact h10' (by rw [h4, UInt64.zero_sub, UInt64.neg_neg]; exact hu)
+    · rfl
+  · simp only [hk, ite_false, zerosOf, num?]
     rfl
 
 @[json_internal, csimp] theorem float?_fast : @float? = @floatFast? := by
@@ -1215,6 +1264,27 @@ where
   child (next : Nat → Nat) (q i : Nat) : Nat → Nat × Nat
     | 0 => (i, q)
     | fuel + 1 => let q' := next q; if e < q' then (i, q) else child next q' (i + 1) fuel
+
+/-! ## The zeros of the numbers in a value -/
+
+/-- Internal, not part of the interface, and may change: the zeros of the entries from `p` to `stop`, `zerosOf` added up. -/
+@[json_internal] def _root_.JsonLib.Internal.zerosIn (d : Doc) (p stop : Nat) : Nat :=
+  if p < stop ∧ p < d.packed.size then (Internal.node d p).zerosOf + Internal.zerosIn d (p + 1) stop else 0
+termination_by stop - p
+
+/-- Internal, not part of the interface, and may change: the first entry from `p` to `stop` at which `total` and the zeros of
+the entries from `p` on come to more than `budget`; `none` if they never do. It stops there. -/
+@[json_internal] def _root_.JsonLib.Internal.overZeros? (d : Doc) (budget p stop total : Nat) : Option Nat :=
+  if p < stop ∧ p < d.packed.size then
+    let t := total + (Internal.node d p).zerosOf
+    if budget < t then some p else Internal.overZeros? d budget (p + 1) stop t
+  else none
+termination_by stop - p
+
+/-- The zeros that the numbers in the value `n` need after their digits as integers, in all: `zerosOf` of each number in it,
+also those under a name that is repeated and those that are not asked for. `1e5000` needs 5000, `[1e3, 80, 1.5, 12]` 4. This is
+what `decodeWithin?` holds against its budget. -/
+def Node.zeros {d : Doc} (n : d.Node) : Nat := Internal.zerosIn d n.slot (Internal.after d.packed n.slot)
 
 /-- Path and position of an error. -/
 def Error.locate {d : Doc} (e : d.Error) : DecodeError :=

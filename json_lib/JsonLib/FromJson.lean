@@ -302,6 +302,19 @@ def Doc.Node.decodeAt? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (path : 
   | .ok (some m) => (m.decode? α).map some
   | .error e => .error e.locate
 
+/-- `decode?`, with a budget for the zeros that conversions to `Int` and `Nat` write out, in all. `maxZeros` bounds the zeros of
+one number; many numbers each within it can still need much memory together, as 100000 times `1e5000`. Here the numbers of
+`n` are gone through first, in the order of the text, and their zeros added up (`Node.zeros`): if they come to more than
+`budget`, the error is `expansionBudget budget` at the number where they do, and nothing is decoded, so no integer is computed.
+Otherwise the result is that of `decode?`. Every number in `n` counts, also one that the type of `α` skips or reads as a
+`Float`, so the budget bounds the zeros of every reader of `n`, whichever numbers it converts, provided that it converts each
+at most once, as the readers of the library and those that are derived do. With the zeros of the coefficients, which stand
+in the text, the digits of all those integers are at most `budget` more than there are bytes in the text of `n`. -/
+def Doc.Node.decodeWithin? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (budget : Nat) : Except DecodeError α :=
+  match Internal.overZeros? d budget n.slot (Internal.after d.packed n.slot) 0 with
+  | some p => .error (Doc.Error.locate ⟨Internal.node d p, .expansionBudget budget⟩)
+  | none => n.decode? α
+
 /-! ## From a text -/
 
 /-- Read a datum from a JSON text.
@@ -364,5 +377,22 @@ def Internal.fromBytesFast? (α : Type) [inst : FromJson α] (input : ByteArray)
 /-- Read a datum from a JSON text: `fromBytes?` for a `String`, with the same warning for untrusted input. -/
 def fromString? (α : Type) [FromJson α] (input : String) (o : ReadOptions := {}) :
     Except ReadError α := fromBytes? α input.toUTF8 o
+
+/-- `fromBytes?` with a budget for the zeros that conversions to `Int` and `Nat` write out, in all: the text is read, and the
+root decoded by `decodeWithin?`. The result is that of `fromBytes?` if the numbers of the text need at most `budget` zeros in
+all, and otherwise the error `expansionBudget budget` at the number where they come to more. It reads by way of the index,
+also where `fromBytes?` would read straight from the text. -/
+def fromBytesWithin? (α : Type) [FromJson α] (input : ByteArray) (budget : Nat) (o : ReadOptions := {}) :
+    Except ReadError α :=
+  match Doc.parseBytes input o with
+  | .error e => .error (.parse e)
+  | .ok d =>
+    match d.root.decodeWithin? α budget with
+    | .ok x => .ok x
+    | .error e => .error (.decode e)
+
+/-- `fromBytesWithin?` for a `String`. -/
+def fromStringWithin? (α : Type) [FromJson α] (input : String) (budget : Nat) (o : ReadOptions := {}) :
+    Except ReadError α := fromBytesWithin? α input.toUTF8 budget o
 
 end JsonLib

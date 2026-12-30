@@ -67,6 +67,8 @@
     "JsonLib.Guarantee.node_lookup",
     "JsonLib.Guarantee.node_decode_at",
     "JsonLib.Guarantee.node_decode_at_error",
+    "JsonLib.Guarantee.node_decode_within",
+    "JsonLib.Guarantee.typed_within",
     "JsonLib.Guarantee.derived_right",
     "JsonLib.Guarantee.derived_instances",
     "JsonLib.Guarantee.derived_back",
