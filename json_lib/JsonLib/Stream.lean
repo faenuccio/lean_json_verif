@@ -96,7 +96,8 @@ set_option linter.missingDocs false
 /-! ## Where the reader is -/
 
 /-- The scan of a value: the open arrays and objects (bit `k` of `kinds` for the one at depth `k + 1`, set for an object; kept up to
-depth 64), whether it is inside a string, and after `\` there, and whether the value is a number or a literal. -/
+depth 64), whether it is inside a string, and after `\` there, and whether the value is a number or a literal. For a literal,
+`depth` counts its bytes still to come, so that it ends at its last byte; a number ends only at the byte after it. -/
 structure Scan where
   depth : Nat
   kinds : UInt64
@@ -296,8 +297,13 @@ decreasing_by
 def scan (a : @& ByteArray) (e : Nat) (sc : Scan) (i : Nat) : ScanOut :=
   let e' := e.toUSize
   if sc.scalar then
-    let j := scalarEnd a e' i.toUSize
-    ⟨j.toNat, 0, 0, false, false, if j.toNat < e then .closed else .more⟩
+    if sc.depth = 0 then
+      let j := scalarEnd a e' i.toUSize
+      ⟨j.toNat, 0, 0, false, false, if j.toNat < e then .closed else .more⟩
+    else
+      let j := (scalarEnd a (min e (i + sc.depth)).toUSize i.toUSize).toNat
+      if j = i + sc.depth then ⟨j, 0, 0, false, false, .closed⟩
+      else ⟨j, sc.depth - (j - i), 0, false, false, if j < e then .closed else .more⟩
   else if sc.str then
     let (j, esc, closed) := strScan a e' i.toUSize sc.esc
     if closed then
@@ -309,7 +315,8 @@ def scan (a : @& ByteArray) (e : Nat) (sc : Scan) (i : Nat) : ScanOut :=
 /-- The scan after the first byte `b` of a value. -/
 @[inline] def firstScan (b : UInt8) : Scan :=
   if b = 0x5B then ⟨1, 0, false, false, false⟩ else if b = 0x7B then ⟨1, 1, false, false, false⟩
-  else if b = 0x22 then ⟨0, 0, true, false, false⟩ else ⟨0, 0, false, false, true⟩
+  else if b = 0x22 then ⟨0, 0, true, false, false⟩
+  else ⟨if b = 0x74 || b = 0x6E then 3 else if b = 0x66 then 4 else 0, 0, false, false, true⟩
 
 /-- A position inside a value that starts at `at`, moved to the whole text. -/
 def rebase (at' : Position) (p : Position) : Position :=
