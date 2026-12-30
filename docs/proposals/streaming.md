@@ -26,7 +26,7 @@ The readers studied below can all reach `/features`, but by caller navigation (J
 
 ### Evidence
 
-These are exploratory local measurements on one Apple-silicon Mac, not controlled runs, with a warm page cache and the file read included. The input is the pinned New York building-footprints FeatureCollection (1,346,408,641 bytes, 4,972,497 features, SHA-256 `be98dc26355e97796b7701ab0799e89a139c4c81b0986cba6c3bb37ee8049c55`), read into a typed `Feature` record of a polygon and two properties. The prototype ran on JsonLib `ea05366`. The benchmark program is in [`bench/stream`](../../bench/stream/README.md); the implementation, `JsonLib.Stream`, reads the same file in the same time.
+These are exploratory local measurements on one Apple-silicon Mac, not controlled runs, with a warm page cache and the file read included. The input is the pinned New York building-footprints FeatureCollection (1,346,408,641 bytes, 4,972,497 features, SHA-256 `be98dc26355e97796b7701ab0799e89a139c4c81b0986cba6c3bb37ee8049c55`), read into a typed `Feature` record of a polygon and two properties. The prototype ran on JsonLib `ea05366`. The benchmark program is in [`bench/stream`](../../bench/stream/README.md); the implementation, `JsonLib.Stream`, read the same file in 4.15–4.28 s over four runs on the same machine, also exploratory.
 
 | Read | Runs | Time | Peak RSS |
 | --- | --: | --: | --: |

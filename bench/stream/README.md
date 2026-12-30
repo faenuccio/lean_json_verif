@@ -20,4 +20,4 @@ lake build
 
 Measure peak memory with `/usr/bin/time -v` (Linux) or `/usr/bin/time -l` (macOS). The whole-text run exits without freeing its
 values, so its time leaves out the deallocation that the fold pays for each element. Controlled runs go through a `[benchmark]`
-issue, as described in [the benchmark method](../README.md#method).
+issue made from [the template](../../.github/ISSUE_TEMPLATE/precise-benchmark.md).

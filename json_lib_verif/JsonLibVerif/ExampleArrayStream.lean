@@ -61,6 +61,15 @@ def agrees (a : ByteArray) (o : StreamOptions := {}) : Bool :=
   same ((List.range a.size).map fun i => a.extract i (i + 1)) &&
   (List.range (a.size + 1)).all fun i => same [a.extract 0 i, .empty, a.extract i a.size]
 
+/-- Cut in every place, and byte by byte, the text gives what it gives as a whole, also where a limit refuses it. -/
+def cutsAgree (s : String) (o : StreamOptions) : Bool :=
+  let a := s.toUTF8
+  let show_ (x : Except StreamError (Array Json × Array (String × Json))) : String := match x with
+    | .ok (xs, os) => s!"{xs} {os}" | .error e => s!"{repr e}"
+  let whole := show_ (ArrayReader.read Json [a] o)
+  show_ (ArrayReader.read Json ((List.range a.size).map fun i => a.extract i (i + 1)) o) == whole &&
+  (List.range (a.size + 1)).all fun i => show_ (ArrayReader.read Json [a.extract 0 i, a.extract i a.size] o) == whole
+
 def bom : ByteArray := ⟨#[0xEF, 0xBB, 0xBF]⟩
 
 def arrays : List ByteArray := [
@@ -68,7 +77,8 @@ def arrays : List ByteArray := [
   "[1 , 2 ,3]".toUTF8, "".toUTF8, "  ".toUTF8, "[1,\n 2,\n x]".toUTF8, "[1, 2".toUTF8, "[1] 2".toUTF8, "[1,]".toUTF8,
   "[\"a\x01\"]".toUTF8, "[tru]".toUTF8, "[1x]".toUTF8, "[{\"a\" 1}]".toUTF8, "[[1}]".toUTF8, "[{\"a\":1]]".toUTF8,
   "{\"a\": [1]}".toUTF8, "7".toUTF8, ⟨#[0x5B, 0x22, 0xC3, 0x22, 0x5D]⟩, "[\"\\ud800\"]".toUTF8, "[01]".toUTF8,
-  bom ++ "[1]".toUTF8, ⟨#[0xEF, 0xBB]⟩]
+  bom ++ "[1]".toUTF8, ⟨#[0xEF, 0xBB]⟩, bom ++ "[1, x]".toUTF8, " ".toUTF8 ++ bom ++ "[1]".toUTF8, "[[[[1]]], {\"a\": {\"b\": []}}]".toUTF8,
+  "[{\"a\": 1, \"a\": 2}]".toUTF8, "[\"é€😀\",\n {\"a\":\n  [1, \"x\"]}]".toUTF8]
 
 def wrappers : List ByteArray := [
   "{\"type\": \"FeatureCollection\", \"features\": [{\"id\": 1}, {\"id\": 2}], \"name\": \"x\"}".toUTF8,
@@ -83,6 +93,13 @@ def wrappers : List ByteArray := [
 #guard arrays.all (agrees ·)
 #guard arrays.all (agrees · { read := { skipBom := true } })
 #guard arrays.all (agrees · { read := { repeatedNames := .reject, loneSurrogates := .reject, limits := { maxDepth := some 3 } } })
+#guard [RepeatedNames.reject, .keepFirst, .keepLast, .keepAll].all fun p => arrays.all (agrees · { read := { repeatedNames := p } })
+-- Where the whole text is a JSON array: a limit before a later error of syntax or shape is reported first, by the reader only.
+#guard (List.range 6).all fun d => (arrays.filter fun a => (reference a { read := { skipBom := true } }).isOk).all
+  (agrees · { read := { skipBom := true, limits := { maxDepth := some d } } })
+-- A byte order mark does not count toward `maxBytes`, however the text is cut.
+#guard (List.range 12).all fun n => (arrays.filter fun a => (reference a { read := { skipBom := true } }).isOk).all
+  (agrees · { read := { skipBom := true, limits := { maxBytes := some n } } })
 #guard wrappers.all (agrees · { target := .member "features" })
 #guard wrappers.all (agrees · { target := .member "features", read := { skipBom := true } })
 #guard [RepeatedNames.reject, .keepFirst, .keepLast, .keepAll].all fun p => [LoneSurrogates.reject, .onAccess].all fun l =>
@@ -108,7 +125,17 @@ def repeated : String := "{\"a\": 1, \"a\": 2, \"features\": [3], \"a\": 4}"
 
 -- A decoding error has the path from the root of the text, and its place in the whole text.
 #guard match readNat "{\"features\": [1,\n -2]}" { target := .member "features" } with
-  | .error (.decode e) => e.path = #[.name "features", .index 1] && e.pos.map (·.line) = some 2
+  | .error (.decode e) => e.path = #[.name "features", .index 1] && e.pos == some ⟨18, 2, 2⟩
+  | _ => false
+
+def nested (s : String) : Except StreamError (Array (Array Nat) × Array (String × Json)) := ArrayReader.read (Array Nat) [s.toUTF8] {}
+
+-- On the first line of the element its column is moved; on a later line it stays.
+#guard match nested "[[1], [\"é\", -3]]" with
+  | .error (.decode e) => e.path = #[.index 1, .index 0] && e.pos == some ⟨7, 1, 8⟩
+  | _ => false
+#guard match nested "[[1],\n [2,\n   -3]]" with
+  | .error (.decode e) => e.path = #[.index 1, .index 1] && e.pos == some ⟨14, 3, 4⟩
   | _ => false
 
 /-! ## Limits -/
@@ -119,15 +146,6 @@ def repeated : String := "{\"a\": 1, \"a\": 2, \"features\": [3], \"a\": 4}"
   (.otherTooLarge ⟨7, 1, 8⟩ 4)
 #guard (ArrayReader.read Nat ["{\"ab\": 1, \"features\": []}".toUTF8] { target := .member "features", maxOtherBytes := 5 }).isOk
 #guard fails (readNat "[1, 2, 3]" { read := { limits := { maxBytes := some 5 } } }) (.parse ⟨⟨5, 1, 6⟩, .overLimit .bytes 5⟩)
-
-/-- Cut in every place, and byte by byte, the text gives what it gives as a whole, also where a limit refuses it. -/
-def cutsAgree (s : String) (o : StreamOptions) : Bool :=
-  let a := s.toUTF8
-  let show_ (x : Except StreamError (Array Json × Array (String × Json))) : String := match x with
-    | .ok (xs, os) => s!"{xs} {os}" | .error e => s!"{repr e}"
-  let whole := show_ (ArrayReader.read Json [a] o)
-  show_ (ArrayReader.read Json ((List.range a.size).map fun i => a.extract i (i + 1)) o) == whole &&
-  (List.range (a.size + 1)).all fun i => show_ (ArrayReader.read Json [a.extract 0 i, a.extract i a.size] o) == whole
 
 def limited : List String := ["{\"ab\": 1,\n \"features\": [1, 22, 333], \"c\u00e9\": [4]}", "{\"f\u00e9atures\": [1]}",
   "{\"abcdefgh\": 1}", "{\"x\": \"\u00e9\u00e9\u00e9\", \"features\": []}", "{\"\u00e9\n\u00e9\u00e9\": 1, \"features\": []}"]
@@ -145,6 +163,20 @@ def firstTwo (s : String) : Except StreamError (StreamEnd (Array Nat)) :=
 
 #guard match firstTwo "[1, 2, x" with | .ok (.stopped xs 2) => xs = #[1, 2] | _ => false
 #guard match firstTwo "[1]" with | .ok (.complete xs 1 _) => xs = #[1] | _ => false
+
+/-- Stop after `k` elements, with the text in the given pieces. -/
+def stopAfter (k : Nat) (ps : List ByteArray) : String :=
+  match Id.run (ArrayReader.foldPieces (m := Id)
+      (fun (xs : Array Nat) x => pure (if xs.size + 1 = k then .done (xs.push x) else .yield (xs.push x))) (.start {}) #[] ps) with
+  | .ok (.stopped xs n) => s!"stopped {xs} {n}"
+  | .ok (.complete xs n _) => s!"complete {xs} {n}"
+  | .error e => s!"{repr e}"
+
+-- However the text is cut, the reader stops at the same element, also where a number ends in the next piece, and reads nothing
+-- after it: the error after it is not found. Stopping at the last element of a complete text is still `stopped`.
+#guard let a := "[1, 22, 333, x".toUTF8
+  (List.range (a.size + 1)).all fun i => stopAfter 2 [a.extract 0 i, a.extract i a.size] == "stopped #[1, 22] 2"
+#guard stopAfter 1 ["[1]".toUTF8] == "stopped #[1] 1" && stopAfter 1 ["[1".toUTF8, "]".toUTF8] == "stopped #[1] 1"
 
 #guard_msgs in #eval show IO Unit from do
   let path : System.FilePath := ".lake/example-array-stream.json"

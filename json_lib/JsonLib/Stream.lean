@@ -128,6 +128,10 @@ inductive Phase where
   | after
   deriving DecidableEq, Repr
 
+@[inline] def Phase.isBom : Phase → Bool
+  | .bom _ => true
+  | _ => false
+
 /-- 1 inside a name, an element or another member, else 0: what the reader does at the same byte goes down. -/
 def Phase.rank : Phase → Nat
   | .name _ | .other _ | .elem _ => 1
@@ -252,26 +256,23 @@ termination_by a.size - i.toNat
 decreasing_by all_goals (have := lt_size h.2; have := toNat_succ h.2; omega)
 
 set_option linter.unusedVariables false in
-/-- Scan an array or object from `i` up to `e`, at `depth`, at least 1, not inside a string. With a limit on the depth (`room > 0`),
-a value that goes deeper is cut. A string that ends in the piece is passed over with `stringEnd`, which checks it as it goes; where
+/-- Scan an array or object from `i` up to `e`, at `depth`, at least 1, not inside a string. A string that ends in the piece is passed over with `stringEnd`, which checks it as it goes; where
 it gives up, the string is followed byte by byte. -/
-def scanW (a : @& ByteArray) (e room : USize) (i depth : USize) (kinds : UInt64) : ScanOut :=
+def scanW (a : @& ByteArray) (e : USize) (i depth : USize) (kinds : UInt64) : ScanOut :=
   if h : i < e ∧ i < a.usize then
     let b := a.uget i (lt_size h.2)
     if b = 0x22 then
       match hk : (stringEnd a (i + 1) false / 2).toUSize with
       | j =>
-      if hj : stringEnd a (i + 1) false ≠ 0 ∧ stringEnd a (i + 1) false / 2 ≤ e.toNat ∧ i < j then scanW a e room j depth kinds
+      if hj : stringEnd a (i + 1) false ≠ 0 ∧ stringEnd a (i + 1) false / 2 ≤ e.toNat ∧ i < j then scanW a e j depth kinds
       else
         match strScan a e (i + 1) false with
         | (j, esc, closed) =>
-          if hc : closed ∧ i < j then scanW a e room j depth kinds
+          if hc : closed ∧ i < j then scanW a e j depth kinds
           else ⟨j.toNat, depth.toNat, kinds, true, esc, .more⟩
     else if b = 0x5B || b = 0x7B then
-      if room > 0 && depth ≥ room then ⟨(i + 1).toNat, depth.toNat, kinds, false, false, .cut⟩
-      else
-        let kinds := if depth < 64 && b = 0x7B then kinds ||| ((1 : UInt64) <<< depth.toUInt64) else kinds
-        scanW a e room (i + 1) (depth + 1) kinds
+      let kinds := if depth < 64 && b = 0x7B then kinds ||| ((1 : UInt64) <<< depth.toUInt64) else kinds
+      scanW a e (i + 1) (depth + 1) kinds
     else if b = 0x5D || b = 0x7D then
       let d := depth - 1
       let isObj := d < 64 && (kinds >>> d.toUInt64) &&& 1 = 1
@@ -279,8 +280,8 @@ def scanW (a : @& ByteArray) (e room : USize) (i depth : USize) (kinds : UInt64)
       else
         let kinds := if isObj then kinds ^^^ ((1 : UInt64) <<< d.toUInt64) else kinds
         if d = 0 then ⟨(i + 1).toNat, 0, kinds, false, false, .closed⟩
-        else scanW a e room (i + 1) d kinds
-    else scanW a e room (i + 1) depth kinds
+        else scanW a e (i + 1) d kinds
+    else scanW a e (i + 1) depth kinds
   else ⟨i.toNat, depth.toNat, kinds, false, false, .more⟩
 termination_by a.size - i.toNat
 decreasing_by
@@ -290,7 +291,7 @@ decreasing_by
   all_goals (have := toNat_succ h.2; omega)
 
 /-- Go on with the scan `sc` of a value from `i` up to `e`. -/
-def scan (a : @& ByteArray) (e room : Nat) (sc : Scan) (i : Nat) : ScanOut :=
+def scan (a : @& ByteArray) (e : Nat) (sc : Scan) (i : Nat) : ScanOut :=
   let e' := e.toUSize
   if sc.scalar then
     let j := scalarEnd a e' i.toUSize
@@ -299,9 +300,9 @@ def scan (a : @& ByteArray) (e room : Nat) (sc : Scan) (i : Nat) : ScanOut :=
     let (j, esc, closed) := strScan a e' i.toUSize sc.esc
     if closed then
       if sc.depth = 0 then ⟨j.toNat, 0, sc.kinds, false, false, .closed⟩
-      else scanW a e' room.toUSize j sc.depth.toUSize sc.kinds
+      else scanW a e' j sc.depth.toUSize sc.kinds
     else ⟨j.toNat, sc.depth, sc.kinds, true, esc, .more⟩
-  else scanW a e' room.toUSize i.toUSize sc.depth.toUSize sc.kinds
+  else scanW a e' i.toUSize sc.depth.toUSize sc.kinds
 
 /-- The scan after the first byte `b` of a value. -/
 @[inline] def firstScan (b : UInt8) : Scan :=
@@ -514,7 +515,7 @@ inductive Fed (β : Type) where
       else pure (r.err a base (.unexpected .value (some b)))
     | .other sc =>
       let room := r.otherRoom
-      let s := scan a (min a.size (i + room + 1)) 0 sc i
+      let s := scan a (min a.size (i + room + 1)) sc i
       let j := max s.i i
       if j - i > room || (s.stop = .more && j < a.size) then
         pure (.error (.otherTooLarge (r.posIn a base (r.pos + room)) o.maxOtherBytes))
@@ -546,7 +547,7 @@ inductive Fed (β : Type) where
       else pure (r.err a base (.unexpected (if r.phase = .arrOpen then .valueOrBracket else .value) (some b)))
     | .elem sc =>
       let limit := o.maxElementBytes - r.buf.size
-      let s := scan a (min a.size (i + limit + 1)) 0 sc i
+      let s := scan a (min a.size (i + limit + 1)) sc i
       let j := max s.i i
       if j - i > limit || (s.stop = .more && j < a.size) then
         pure (.error (.elementTooLarge r.count (r.bufAt a base) o.maxElementBytes))
@@ -578,10 +579,17 @@ decreasing_by
   all_goals simp only [hp, Phase.rank, skip, open', afterArray] at *
   all_goals (try split) <;> (try simp only [Phase.rank]) <;> omega
 
+set_option linter.unusedVariables false in
 /-- Read the next piece; each element whose end it holds goes to `f`. With a limit `maxBytes`, a text that is longer is refused
 at this limit, when the piece that passes it arrives. -/
 def feed {m : Type → Type} [Monad m] {α β : Type} [FromJson α] (f : β → α → m (ForInStep β)) (r : ArrayReader)
     (piece : ByteArray) (acc : β) : m (Except StreamError (Fed β)) :=
+  -- the bytes of a byte order mark do not count toward the limit: they are read one by one, before it is applied
+  if h : 0 < piece.size ∧ r.options.read.skipBom ∧ (r.phase.isBom || (r.phase = .start && r.pos = 0 && piece[0]? = some 0xEF)) then do
+    match ← feedFrom f (piece.extract 0 1) r.pos 0 r acc with
+    | .ok (.more r acc) => feed f r (piece.extract 1 piece.size) acc
+    | x => pure x
+  else
   match r.options.read.limits.maxBytes with
   | some n =>
     let room := n + r.bomBytes - r.pos
@@ -591,6 +599,8 @@ def feed {m : Type → Type} [Monad m] {α β : Type} [FromJson α] (f : β → 
       | .ok (.more r _) => pure (.error (.parse ⟨r.lines.at r.pos, .overLimit .bytes n⟩))
       | x => pure x
   | none => feedFrom f piece r.pos 0 r acc
+termination_by piece.size
+decreasing_by simp only [ByteArray.size_extract]; omega
 
 /-- The text has ended: is it complete? -/
 def finish {β : Type} (r : ArrayReader) (acc : β) : Except StreamError (StreamEnd β) :=

@@ -137,6 +137,8 @@ def careful : ReadOptions where
 
 def pieces : List ByteArray := ["[1, 2".toUTF8, "0, ".toUTF8, "3]".toUTF8]
 
+#guard (Reader.read pieces).toOption.bind (fun d => (d.decode? (Array Nat)).toOption) = some #[1, 20, 3]
+
 #guard (ArrayReader.read Nat ["{\"type\": \"A\", \"items\": [1, ".toUTF8, "2]}".toUTF8] { target := .member "items" }).toOption.map (·.1)
   == some #[1, 2]
 
@@ -146,8 +148,6 @@ def sumFeatures (path : System.FilePath) : IO Nat := do
   | .ok (.complete sum _ _) => return sum
   | .ok (.stopped sum _) => return sum
   | .error e => throw (.userError (toString e))
-
-#guard (Reader.read pieces).toOption.bind (fun d => (d.decode? (Array Nat)).toOption) = some #[1, 20, 3]
 
 /-- Add up the lines of a stream, each an array of numbers. -/
 def sumLines (h : IO.FS.Stream) : IO Nat :=

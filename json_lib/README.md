@@ -342,13 +342,14 @@ the other members of the object, as `repeatedNames` keeps them. Before that, `f`
 refused: to change something only for a complete text, keep the changes aside until `complete`.
 
 `StreamOptions` bounds an element (`maxElementBytes`, 16 MiB) and the other members together (`maxOtherBytes`, 1 MiB); `read` gives
-the `ReadOptions`, whose `maxBytes` and `maxDepth` hold for the whole text. The reader holds one block of 64 KB, one element and the
-other members; controlled measurements will follow. An error
-is the first refusal in the order of the text, where an element counts as one: `Doc.parseBytes`, which checks the whole text first,
+the `ReadOptions`, whose `maxBytes` and `maxDepth` hold for the whole text. The reader holds one piece (for `foldArray`, a block of
+64 KB), one element and the other members. An error is the first refusal in the order of the text, where an element counts as one: `Doc.parseBytes`, which checks the whole text first,
 may report a later error of another kind. The contract is in [the proposal](../docs/proposals/streaming.md#contract).
 
 ```lean
 def pieces : List ByteArray := ["[1, 2".toUTF8, "0, ".toUTF8, "3]".toUTF8]
+
+#guard (Reader.read pieces).toOption.bind (fun d => (d.decode? (Array Nat)).toOption) = some #[1, 20, 3]
 
 #guard (ArrayReader.read Nat ["{\"type\": \"A\", \"items\": [1, ".toUTF8, "2]}".toUTF8] { target := .member "items" }).toOption.map (·.1)
   == some #[1, 2]
@@ -359,8 +360,6 @@ def sumFeatures (path : System.FilePath) : IO Nat := do
   | .ok (.complete sum _ _) => return sum
   | .ok (.stopped sum _) => return sum
   | .error e => throw (.userError (toString e))
-
-#guard (Reader.read pieces).toOption.bind (fun d => (d.decode? (Array Nat)).toOption) = some #[1, 20, 3]
 
 /-- Add up the lines of a stream, each an array of numbers. -/
 def sumLines (h : IO.FS.Stream) : IO Nat :=
