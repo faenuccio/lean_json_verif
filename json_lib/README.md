@@ -334,16 +334,18 @@ def careful : ReadOptions where
 #guard message (fromString? Nat "1e1000000000" careful) = "line 1, column 1: more than 100 zeros to write out"
 ```
 
-**Memory.** Set `maxBytes` for input from others. It is checked before the bytes are read or copied, also where a byte order
-mark is skipped; a `String` (`Doc.parse`, `Json.parse`, `fromString?`) is first turned into bytes, which is one full copy.
+**Memory.** Set `maxBytes` for input from others. It is checked before the parser reads or copies the bytes, also where a byte
+order mark is skipped; a `String` (`Doc.parse`, `Json.parse`, `fromString?`) is first turned into bytes, which is one full copy.
 For `parseBytes` and `fromBytes?` the limit applies to bytes already in memory, so bound what you read or receive first, as
-[`examples/Orders.lean`](../examples/Orders.lean) does; `maxBytes` then bounds the work of the parser. `Reader` refuses a
-piece that would go beyond the limit before it appends it, so it keeps at most the limit; `Doc.parseStream` reads each
-piece of 64 KB from the stream before it feeds it, so it reads at most one piece beyond the limit. The index grows with the
-length of the text. The other limits are checked when the index is complete, so `maxDepth` protects the program that uses
-the document, but does not bound the memory for the index. For most texts the finished index takes at most 4 bytes for
-each byte of text. While `[[[…]]]` is read, more is needed: 16 bytes for each byte of text were measured at a depth of 4
-million. Beyond that depth it grows further: 26 at 20 million (a text of 40 MB, 1.2 GB in all) and 30 at 60 million.
+[`examples/Orders.lean`](../examples/Orders.lean) does; `maxBytes` then bounds the work of the parser. `Reader` refuses a piece
+that would go beyond the limit before it appends it, so it keeps at most the limit; `Doc.parseStream` reads each piece of 64 KB
+from the stream before it feeds it, so it reads at most one piece beyond the limit. `Doc.foldLines` and `LineReader` keep at
+most `maxBytes + 4` bytes of a line (and with `blocks := true` one block of 64 KB), but read a line that is too long to its end
+before they report it. The index grows with the length of the text. The other limits are checked when the index is complete, so
+`maxDepth` protects the program that uses the document, but does not bound the memory for the index. For most texts the finished
+index takes at most 4 bytes for each byte of text. While `[[[…]]]` is read, more is needed: 16 bytes for each byte of text were
+measured at a depth of 4 million. Beyond that depth it grows further: 26 at 20 million (a text of 40 MB, 1.2 GB in all) and 30
+at 60 million.
 
 **Numbers.** `maxZeros` is `none` by default, and then a short number can stop the program. `1e1000000000` has 12 characters
 and becomes an integer of about 400 MB (more is needed while it is computed), larger exponents exhaust the memory, and an
@@ -368,10 +370,11 @@ reads each piece when it arrives, to find an error, and the whole text once more
 below 16 bytes the text is read byte by byte, at 20 to 40 MB/s.
 
 JSON Lines, one text in each line, can be larger than memory. `Doc.foldLinesOfFile` goes through the lines of a file,
-`Doc.foldLines` through those of a stream, and `LineReader` takes them in pieces. Empty lines are skipped, and an error ends only
-its line. The line and the column of a position are those in the stream; `offset` is counted from the beginning of the line. With
-`skipBom` only the first line may begin with a byte order mark. For input from others set the limit `maxBytes`: it holds for each line,
-and a line without a limit needs about three times its length while it arrives.
+`Doc.foldLines` through those of a stream, and `LineReader` takes them in pieces. Empty lines are skipped, and an error ends
+only its line. The line and the column of a position are those in the stream; `offset` is counted from the beginning of the
+line. With `skipBom` only the first line may begin with a byte order mark. For input from others set the limit `maxBytes`: it
+holds for each line, and of a line that is too long only `maxBytes + 4` bytes are kept while it is read to its end (see
+**Memory** above); a line without a limit needs about three times its length while it arrives.
 
 | Where the lines are | Use | MB/s, lines of 100 bytes / 1 KB |
 |---|---|--:|
