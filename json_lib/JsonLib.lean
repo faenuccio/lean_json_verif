@@ -7,6 +7,7 @@ public import JsonLib.Internal.Scan
 public import JsonLib.Internal.Index
 public import JsonLib.Internal.Text
 public import JsonLib.Internal.Digits
+public import JsonLib.Internal.NumberScan
 public import JsonLib.Number
 public import JsonLib.Compare
 public import JsonLib.OfFloat
