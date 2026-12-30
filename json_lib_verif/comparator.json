@@ -74,6 +74,7 @@
     "JsonLib.Guarantee.stream_pieces",
     "JsonLib.Guarantee.stream_pieces_fold",
     "JsonLib.Guarantee.stream_agree",
+    "JsonLib.Guarantee.stream_agree_others",
     "JsonLib.Guarantee.pointer_text",
     "JsonLib.Guarantee.pointer_escapes",
     "JsonLib.Guarantee.pointer_step",
