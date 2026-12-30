@@ -24,6 +24,10 @@ The JSON Canonicalization Scheme (RFC 8785) is tested by [`Rfc8785.lean`](Rfc878
 numbers of the table of its appendix B, the example of its sections 3.2.2 to 3.2.4 from the JSON text to the UTF-8
 bytes of its canonical form, and the order of the names of its section 3.2.3.
 
+JSON Merge Patch (RFC 7396) is tested by [`Rfc7396.lean`](Rfc7396.lean): every row of the table of its appendix A, the
+examples of its sections 1 and 3, each from the JSON texts to the value of the result, the order of the members included,
+and the declared choices for names that are repeated in target or patch.
+
 ## The corpus (`corpus/`)
 
 The corpus is the directory `test_parsing/` of the

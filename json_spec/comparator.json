@@ -43,7 +43,14 @@
     "JsonSpec.Rfc8785.numberText?_iff",
     "JsonSpec.Rfc8785.Canonical.unique",
     "JsonSpec.Rfc8785.exists_canonical_iff",
-    "JsonSpec.Rfc8785.canonical?_iff"
+    "JsonSpec.Rfc8785.canonical?_iff",
+    "JsonSpec.Rfc7396.mergePatch_not_object",
+    "JsonSpec.Rfc7396.mergePatch_target_not_object",
+    "JsonSpec.Rfc7396.lookup_mergePatch",
+    "JsonSpec.Rfc7396.lookup_mergePatch_ne_null",
+    "JsonSpec.Rfc7396.mergePatch_object_eq",
+    "JsonSpec.Rfc7396.namesDistinct_mergePatch",
+    "JsonSpec.Rfc7396.mergePatch_idem"
   ],
   "definition_names": [
     "JsonSpec.checkBytes",

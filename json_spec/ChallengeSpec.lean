@@ -284,3 +284,54 @@ def JsonSpec.Rfc8785.canonical? : Value → Option (List Char) := sorry
 /-- `canonical?` computes the canonical text. -/
 theorem JsonSpec.Rfc8785.canonical?_iff {v : Value} {cs : List Char} :
     Rfc8785.canonical? v = some cs ↔ Rfc8785.Canonical v cs := sorry
+
+/-! ## JSON Merge Patch (RFC 7396)
+
+The function `MergePatch` of §2 is transcribed in `Spec/Rfc7396.lean` as `Rfc7396.mergePatch`, with the choices declared
+there for what the RFC leaves open. `Value.NamesDistinct` is defined in `Related/StrictReading.lean`. -/
+
+/-- A patch that is no object replaces the target: "If the patch is anything other than an object, the result will always
+be to replace the entire target with the entire patch." (§2) -/
+theorem JsonSpec.Rfc7396.mergePatch_not_object {target : Option Value} {patch : Value} (h : ∀ ps, patch ≠ .object ps) :
+    Rfc7396.mergePatch target patch = patch := sorry
+
+/-- A target that is no object is ignored, as if it were undefined: "it is not possible to patch part of a target that is
+not an object, such as to replace just some of the values in an array" (§2). -/
+theorem JsonSpec.Rfc7396.mergePatch_target_not_object {target patch : Value} (h : ∀ ms, target ≠ .object ms) :
+    Rfc7396.mergePatch (some target) patch = Rfc7396.mergePatch none patch := sorry
+
+/-- Member by member, for a patch whose names are distinct: a member of the patch with the value `null` removes the member
+of that name, any other is merged into the member of the target of that name (undefined if there is none), and the members
+that the patch does not name stay (§1, §2). -/
+theorem JsonSpec.Rfc7396.lookup_mergePatch {target : Option Value} {ps : List (List Char × Value)}
+    (hp : (names ps).Nodup) :
+    ∃ ms, Rfc7396.mergePatch target (.object ps) = .object ms ∧ ∀ k, Value.lookup ms k = match Value.lookup ps k with
+      | none => Value.lookup (Rfc7396.targetMembers target) k
+      | some w => if Rfc7396.isNull w then none
+        else some (Rfc7396.mergePatch (Value.lookup (Rfc7396.targetMembers target) k) w) := sorry
+
+/-- A patch cannot set a member that it names to `null` (§1). -/
+theorem JsonSpec.Rfc7396.lookup_mergePatch_ne_null {target : Option Value} {ps ms : List (List Char × Value)}
+    (hp : (names ps).Nodup) (h : Rfc7396.mergePatch target (.object ps) = .object ms) {k : List Char}
+    (hk : k ∈ names ps) : Value.lookup ms k ≠ some .null := sorry
+
+/-- The order of the members of the result, when the names of target and patch are distinct: those of the target, in their
+order, each kept, removed or merged; then those that the patch adds, in its order. -/
+theorem JsonSpec.Rfc7396.mergePatch_object_eq {target : Option Value} {ps : List (List Char × Value)}
+    (ht : (names (Rfc7396.targetMembers target)).Nodup) (hp : (names ps).Nodup) :
+    Rfc7396.mergePatch target (.object ps) = .object (
+      (Rfc7396.targetMembers target).filterMap (fun m => match Value.lookup ps m.1 with
+        | none => some m
+        | some w => if Rfc7396.isNull w then none else some (m.1, Rfc7396.mergePatch (some m.2) w)) ++
+      ps.filterMap (fun p => if Rfc7396.isNull p.2 = true ∨ p.1 ∈ names (Rfc7396.targetMembers target) then none
+        else some (p.1, Rfc7396.mergePatch none p.2))) := sorry
+
+/-- If the names within every object of target and patch are distinct, so are those of the result. -/
+theorem JsonSpec.Rfc7396.namesDistinct_mergePatch {target patch : Value} (ht : target.NamesDistinct)
+    (hp : patch.NamesDistinct) : (Rfc7396.mergePatch (some target) patch).NamesDistinct := sorry
+
+/-- A patch applied twice gives what it gives once, if the names within every object of target and patch are distinct. -/
+theorem JsonSpec.Rfc7396.mergePatch_idem {target patch : Value} (ht : target.NamesDistinct)
+    (hp : patch.NamesDistinct) :
+    Rfc7396.mergePatch (some (Rfc7396.mergePatch (some target) patch)) patch =
+      Rfc7396.mergePatch (some target) patch := sorry

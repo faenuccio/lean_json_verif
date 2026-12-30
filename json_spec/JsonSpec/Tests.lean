@@ -15,8 +15,8 @@ What texts say, and the values that they have, are tested separately, by the exa
 small texts show the checker at work (`JsonSpec.Tests.Checker`) and what a derivation is
 (`JsonSpec.Tests.Derivations`). Parsers and generators that conform, and others that do not, are in
 `JsonSpec.Tests.Conformance`; what conformance does not exclude is in `JsonSpec.Tests.Warnings`. The examples of
-RFC 6901, JSON Pointer, are in `JsonSpec.Tests.Rfc6901`, and those of RFC 8785, the JSON Canonicalization Scheme, in
-`JsonSpec.Tests.Rfc8785`.
+RFC 6901, JSON Pointer, are in `JsonSpec.Tests.Rfc6901`, those of RFC 8785, the JSON Canonicalization Scheme, in
+`JsonSpec.Tests.Rfc8785`, and those of RFC 7396, JSON Merge Patch, in `JsonSpec.Tests.Rfc7396`.
 -/
 module
 
@@ -29,3 +29,4 @@ public import JsonSpec.Tests.Conformance
 public import JsonSpec.Tests.Warnings
 public import JsonSpec.Tests.Rfc6901
 public import JsonSpec.Tests.Rfc8785
+public import JsonSpec.Tests.Rfc7396

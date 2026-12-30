@@ -42,5 +42,6 @@ public import JsonSpec.Checker.Rfc6901
 public import JsonSpec.Proofs.Rfc6901
 public import JsonSpec.Checker.Rfc8785
 public import JsonSpec.Proofs.Rfc8785
+public import JsonSpec.Proofs.Rfc7396
 
 @[expose] public section

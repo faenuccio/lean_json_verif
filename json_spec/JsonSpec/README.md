@@ -14,7 +14,9 @@ Which statements of the RFC are formalised, and which are not, is listed in
 [`Spec/Rfc6901.lean`](Spec/Rfc6901.lean), see [JSON Pointer](#json-pointer-specrfc6901lean) below, and its coverage
 is listed in [`../RFC6901-COVERAGE.md`](../RFC6901-COVERAGE.md). The JSON Canonicalization Scheme (RFC 8785) is
 formalised in [`Spec/Rfc8785.lean`](Spec/Rfc8785.lean), see [JCS](#the-json-canonicalization-scheme-specrfc8785lean)
-below, and its coverage is listed in [`../RFC8785-COVERAGE.md`](../RFC8785-COVERAGE.md).
+below, and its coverage is listed in [`../RFC8785-COVERAGE.md`](../RFC8785-COVERAGE.md). JSON Merge Patch (RFC 7396)
+is formalised in [`Spec/Rfc7396.lean`](Spec/Rfc7396.lean), see [JSON Merge Patch](#json-merge-patch-specrfc7396lean)
+below, and its coverage is listed in [`../RFC7396-COVERAGE.md`](../RFC7396-COVERAGE.md).
 
 ## Setting
 
@@ -156,6 +158,35 @@ a computable function finds it (`Rfc8785.numberText?_iff`); the same for values 
 `Rfc8785.Canonical.unique`), which have a canonical text exactly when they are `Rfc8785.InputData`
 (`Rfc8785.exists_canonical_iff`); `Rfc8785.Precedes` is the order `<` of Lean on lists (`Rfc8785.precedes_iff_lt`).
 The examples of appendix B and of §3.2.2 to §3.2.4 are in `Tests/Rfc8785.lean`.
+
+## JSON Merge Patch (`Spec/Rfc7396.lean`)
+
+RFC 7396 describes changes to a JSON value, the target, by another, the patch. Its §2 gives the result as a function in
+pseudocode, `MergePatch(Target, Patch)`, and the file transcribes it line by line, on values, with the pseudocode quoted
+beside each line.
+
+| RFC 7396, §2 | Definition |
+|---|---|
+| "The Target argument can be any JSON value or undefined" | the target is an `Option Value`; `none` is undefined |
+| `if Patch is an Object` … `else: return Patch` | `Rfc7396.mergePatch` |
+| `if Target is not an Object: Target = {}` | `Rfc7396.targetMembers` |
+| `for each Name/Value pair in Patch` | `Rfc7396.mergeMembers`, through the members of the patch in their order |
+| `if Value is null` | `Rfc7396.isNull` |
+| `remove the Name/Value pair from Target` | `Rfc7396.remove` |
+| `Target[Name] = MergePatch(Target[Name], Value)` | `Rfc7396.assign`, `Value.lookup` |
+
+The RFC leaves open the order of the members of the result, and the result for objects in which a name is repeated
+("not defined", §2). The file declares both: the members of the target keep their order and a member that the patch adds
+comes last; `Target[Name]` is the first member with the name, and `Target[Name] = …` leaves one member with it. Where the
+names of target and patch are distinct only the order remains, which `Value.Equiv` disregards.
+
+What is proved (`Proofs/Rfc7396.lean`): a patch that is no object replaces the target
+(`Rfc7396.mergePatch_not_object`), and a target that is no object is ignored (`Rfc7396.mergePatch_target_not_object`);
+member by member, a `null` in the patch removes and any other value is merged (`Rfc7396.lookup_mergePatch`), so that a
+patch cannot set a member to `null` (`Rfc7396.lookup_mergePatch_ne_null`); the members of the result in the declared
+order (`Rfc7396.mergePatch_object_eq`); distinct names stay distinct (`Rfc7396.namesDistinct_mergePatch`); a patch applied
+twice gives what it gives once (`Rfc7396.mergePatch_idem`). The examples of §1, §3 and appendix A are in
+`Tests/Rfc7396.lean`.
 
 ## The grammar as relations (`Relations/`)
 
