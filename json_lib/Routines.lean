@@ -16,9 +16,9 @@ the index and `ofBytes` use vector instructions where the processor has them; th
 C, SSE2, AVX2), on random JSON texts and the same with a byte changed, removed or added, some at every place, texts cut at every
 place, every kind of value, deep nesting, entries too long for a word of the index, every class of UTF-8 error and escapes at every
 place of a block of 16 and 32 bytes. They are in with the fast mode, `lake -R -K fast=true build`. All in Lean, the default, the same
-checks test the definitions in Lean against the second definitions written here. On the same numbers, in both modes, `numberScan`,
-the path of `numberJson` that is written in Lean and proved equal to `number`, is compared with it. `lake test` runs them first
-(`Growth.lean`).
+checks test the definitions in Lean against the second definitions written here. On the same numbers, in both modes,
+`numberScan`, the path of `numberJson` that is written in Lean and proved equal to `number`, is compared with it. `lake test` runs
+them first (`Growth.lean`).
 -/
 
 open JsonLib.Internal
