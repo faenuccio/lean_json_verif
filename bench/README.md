@@ -79,7 +79,9 @@ a copy of `drivers/lean/Harness.lean` without its reads of `/proc` (`WITHOUT_PRO
 Linux the harness is copied as it is. The drivers in C and C++, serde_json's and Python's work on macOS too (RapidJSON with NEON on an ARM
 processor). Node and the JDK of Jackson are pinned for Linux on x86-64, and yojson's driver reads `/proc/self/status`, so these three stay with
 Linux. The workflow `.github/workflows/bench.yml` runs `check` on Linux and on macOS when something in `bench/` changes. The macOS job does
-not block a merge for now, because a hosted macOS runner is often not available; when it did not run, run `check` on a Mac before merging.
+not block a merge for now, because a hosted macOS runner is often not available; when it did not run, run `check` on a Mac before merging. It builds the step `streaming`, which is not
+pure, so with the option `fast`; its lakefile (1d30912) reads only `pure` and so builds the routines in C, as that step was measured
+(see below).
 
 ## Steps of our library
 
