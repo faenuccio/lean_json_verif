@@ -542,8 +542,8 @@ by `]}` for the array in a member), make a text that `Doc.parseBytes` accepts, w
 bytes. Its target array has `n` elements; read alone from their bytes by `fromBytes?`, with the options of `stream_agree`,
 they give the values that `f` received, in order: `f` went on for all but the last, and stopped at the last. The first `q`
 bytes end with the last element, and `p` is `q`, or `q + 1` for a number, which ends only at the byte after it. That byte
-need not continue a JSON text: `[1}` stops after `1`. The text must be shorter than `USize.size` by 2, for the closing bytes.
--/
+need not continue a JSON text: `[1}` stops after `1`. The text must be shorter than `USize.size` by more than 2, for the
+closing bytes. -/
 theorem JsonLib.Guarantee.stream_stop {α β : Type} [FromJson α] (f : β → α → Id (ForInStep β)) (init : β) {ps : List ByteArray}
     {o : StreamOptions} {acc : β} {n : Nat} (hs : (join ps).size + 2 < USize.size)
     (h : Id.run (ArrayReader.foldPieces f (ArrayReader.start o) init ps) = .ok (.stopped acc n)) :

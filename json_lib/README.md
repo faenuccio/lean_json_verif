@@ -342,7 +342,8 @@ pieces give the same elements, other members and errors as the text in one piece
 `Doc.parseBytes` accepts it, and the elements are those of the target array, each read alone from its bytes (the guarantee
 `stream_agree`), and the other members those of the root, as `repeatedNames` keeps them (`stream_agree_others`). `f` may stop
 with `.done`: the result is then `StreamEnd.stopped`, and nothing after that element has been read but the byte that ends a
-number; the text up to that element, with the array closed, is accepted by `Doc.parseBytes` (the guarantee `stream_stop`).
+number; for `f` in `Id`, the text up to that element, with the array closed, is accepted by `Doc.parseBytes` with no
+limit on the bytes (the guarantee `stream_stop`).
 `StreamEnd.complete` comes only after the end of the text, with the other members of the object, as `repeatedNames`
 keeps them. Before that, `f` may have had the elements of a text that is then refused: to change something only for a complete
 text, keep the changes aside until `complete`.
