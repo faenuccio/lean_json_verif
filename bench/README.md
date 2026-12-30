@@ -121,14 +121,14 @@ input that isolates it.
 |---|---|
 | scanning | `strings_plain`, `strings_escapes`, `strings_unicode_escapes`, `strings_non_ascii`, `texts_lines`, `texts_french`, `texts_short`, `whitespace` |
 | structure | `small_containers`, `array_flat`, `object_flat` (100 000 names), `records` (the same names again and again), `nested_100` |
-| numbers | `integers`, `decimals_17`, `exponents`, `integers_20_to_40` (digits), `decimals_1000` (digits) |
+| numbers | `integers`, `decimals_17`, `exponents`, `integers_20_to_40` (digits), `decimals_1000` (digits), `prices` (two decimals, half ending in 0) |
 | typed | `orders` (types in each other, optional fields), `products` (25 fields of mixed kinds), `events` (a type with alternatives) |
 | size | `documents_100k`, `documents_1M` (documents of 100 bytes, one call each); `size_1KB` to `size_1GB` of the same data |
 | whole | `twitter`, `citm_catalog`, `canada`, `twitterescaped`, `gsoc-2018`, `poet`, `lottie`, `github_events` |
 
 The generated inputs are about 2 MB each, made with a fixed seed. The three `texts_*` are there because no other point
 consists mainly of ordinary text: lines of the usual length, accents between ASCII letters, short strings of different lengths.
-Twice a change looked good, or nearly as good, on the other points and made such text slower. The files of the last group come from
+Twice a change looked good, or nearly as good, on the other points and made such text slower. `prices` holds 250 000 prices from `0.00` to `9999.99`; the fraction of half of them ends in 0 (`12.50`), which the tree reader of #195 scans twice. A rough run leaves it out unless it is named, as in `--points prices`. The files of the last group come from
 [nativejson-benchmark](https://github.com/miloyip/nativejson-benchmark) and
 [yyjson_benchmark](https://github.com/ibireme/yyjson_benchmark). A rough run leaves some points out;
 `size_1GB` is generated when it is needed and deleted afterwards.
