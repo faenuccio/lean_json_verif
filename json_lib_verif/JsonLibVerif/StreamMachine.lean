@@ -528,7 +528,10 @@ theorem scalar_ne {b : UInt8} (h : isScalarByte b = true) :
   all_goals (rintro rfl; revert h; decide)
 
 theorem numStep_scalar {ns ns' : NumberState} {b : UInt8} (h : ns.step b = some ns') : isScalarByte b = true := by
-  cases ns <;> simp only [NumberState.step] at h <;> (repeat' split at h) <;> simp_all [isScalarByte, isDigit] <;>
+  cases ns <;> simp only [NumberState.step] at h <;> (repeat' split at h) <;>
+    simp_all +decide only [Option.some.injEq, isScalarByte, isDigit, Std.le_refl, decide_true, UInt8.reduceLE, Bool.and_self,
+      decide_false, Bool.and_true, Bool.or_false, Bool.and_eq_true, decide_eq_true_eq, Bool.true_or, not_and, UInt8.not_le,
+      reduceCtorEq, Bool.or_self, Bool.or_true, Bool.or_eq_true, not_or, Bool.false_eq_true, not_false_eq_true] <;>
     (rename_i hb; rcases hb with rfl | rfl <;> decide)
 
 
