@@ -1170,8 +1170,8 @@ pattern matching on `.obj` and `.num` changes.
 
 ## 13. Streaming: what it would take
 
-There are two quite different things. §13.1 is done, and its description is that of the result; §13.2 has not been tried, and
-its sizes are estimates.
+There are two quite different things. §13.1 is done, and its description is that of the result. §13.2 is done for the elements
+of one array (`JsonLib.Stream`; the decision and contract are in [`streaming.md`](streaming.md)); its sizes below were estimates.
 
 ### 13.1 Input in pieces, then the usual document
 
@@ -1298,6 +1298,10 @@ State of the library, 2026-12-17. Names in §9.1 that stand for several theorems
 * *The challenge file* (§9.1) is `json_lib_verif/ChallengeLib.lean`, compared with the proofs by `scripts/check_library.sh`.
 * *The fuzzer* (§12), `json_lib_fuzz/`, also has a model of the library in Python.
 * *Records with the same names share one `Names`* already (§2.3 left it to stage C).
+* *Elements of a large array* (§13.2; added 2026-12-30) are each read by `fromBytes?` with the element options, not as a `Doc`. Two
+  limits of the reader bound the memory, `maxElementBytes` and `maxOtherBytes`, and the other members of the object are returned
+  after the array, as `repeatedNames` keeps them. The interface and its contract are in [`streaming.md`](streaming.md); its
+  theorems are still to be proved.
 * *The order of members* is proved for trees made of a text or a node and for `mkObj`; for `set` and `erase` the members
   themselves are given.
 
