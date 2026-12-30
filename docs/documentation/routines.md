@@ -42,9 +42,12 @@ that, what the C assumes of its inputs and of Lean's runtime, and how it is chec
   the boundary of overflow, ties to even at 2^53 and after 54 digits, more than 19 digits), floats and numbers written (the
   thresholds 10^21 and 10^-6, coefficients at 2^63, exponents at the bounds of a scalar `Int`, the longest number written in
   place), layouts (indents 0, 2 and 4, `asciiOnly`, every escape), errors with their place (where the index hands its stack to
-  Lean), and trees read through the index. Both builds must give the same values, so a change in the C or in the Lean of either
-  cannot hide behind an unchanged theorem. The reference of `pushRun` (`runRef`) is written from `toString` and `stringOf`, with
-  no routine in C in it.
+  Lean), and trees read through the index. At the edges of the routines: the numbers of ECMAScript (`writeCanonical`, and
+  `pushRun` with `js`) against the table of RFC 8785, Appendix B; reading floats at 19 and 20 digits, 26 and 27 bytes, exponents
+  of six and seven digits, the ends of the table of powers and exponents at ±2^31; errors inside strings (control bytes, escapes,
+  UTF-8 by RFC 3629), numbers and literals, and lone surrogates under each `loneSurrogates`. Both builds must give the same
+  values, so a change in the C or in the Lean of either cannot hide behind an unchanged theorem. The reference of `pushRun`
+  (`runRef`) is written from `toString` and `stringOf`, with no routine in C in it.
 
 The counts below are those of one run of `lake exe growth routines` on arm64 (macOS), where only level 0 exists; on x86-64 with
 AVX2 the checks "at a level" run three times as often. In all, 37.5 million comparisons.
