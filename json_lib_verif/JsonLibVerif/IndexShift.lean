@@ -1,8 +1,9 @@
 /-
 # The machine reads a value inside a text as it reads the value alone
 
-`run_append`: where a text is `A ++ v ++ R`, the machine expects a value at `A.size`, and `R` begins with a byte that may follow a
-value, the machine reads `v` as it reads `v` alone, and then goes on as after a complete value. Its index is the index before `v`,
+`run_append`: where a text is `A ++ v ++ R`, the machine expects a value, or a value or the end of an array, at `A.size`, and `R`
+begins with a byte that may follow a value, the machine reads `v` as it reads `v` alone, and then goes on as after a complete
+value. Its index is the index before `v`,
 followed by the index of `v` alone, shifted (`shiftIdx`): with `P = A.size` and `K` the numbers of the index before `v`, the first
 number `8 * i + k` of an entry becomes `8 * (i + P) + k`; the second number grows by `P` for a number or a literal, by `2 * P` for
 a string or a name, and by `K` for an array or an object, where it stays 0 while the array or object is open. The stack of `v`
@@ -18,11 +19,11 @@ from `fromBytes?` to the machine (`index_eq`), and `run_keeps` says that the mac
 number of an array or object that is still open.
 
 To place the elements of an array `[ W x0 W , ... ]` of a document in its index: each element alone has its index `ti`
-(`run_of_fromBytes`); `run_append` applies to the first with the control `.valueOrClose` (white space after `[` keeps it) and to
-the others with `.value`, with `b` the byte after the element. `Wf` of the state of the document there comes from `wf_init` and
-`runPiece_wf`, and its `StackOk` gives to `run_append_index` that the entries of the final index from `K` on are those of
-`shiftIdx P K ti`. This gives the start of each child and its kind, and for a number, a literal or a string its end; for an array
-or an object the end is found by `Doc.Node.stop.close`.
+(`run_of_fromBytes`); `run_append` applies to the first with the control `.valueOrClose` (white space after `[` keeps it,
+`run_ws`) and to the others with `.value`, with `b` the byte after the element. `Wf` of the state of the document there comes
+from `wf_init` and `runPiece_wf`, and its `StackOk` gives to `run_append_index` that the entries of the final index from `K` on
+are those of `shiftIdx P K ti`. This gives the start of each child and its kind, and for a number, a literal or a string its
+end; for an array or an object the end is found by `Doc.Node.stop.close`. `Placement` does this.
 -/
 module
 
@@ -611,6 +612,19 @@ theorem run_keeps {a : ByteArray} {i j v : Nat} {s : State} {t : Array Nat} (hk 
 
 /-! ## A whole value -/
 
+/-- **White space changes nothing** where the machine expects a value, a value or the end of an array, or what follows a value. -/
+theorem run_ws {a : ByteArray} {i j : Nat} (hij : i ≤ j) (hw : ∀ k, i ≤ k → k < j → ∃ h : k < a.size, isWs a[k] = true)
+    {c : Control} (hc : c = .value ∨ c = .valueOrClose ∨ c = .after) (T : Array Nat) (S : Stack) :
+    run a i ⟨c, T, S⟩ = run a j ⟨c, T, S⟩ := by
+  induction hn : j - i generalizing i with
+  | zero => rw [show i = j by omega]
+  | succ n ih =>
+    obtain ⟨hk, hb⟩ := hw i (Nat.le_refl _) (by omega)
+    have e : step i a[i] ⟨c, T, S⟩ = .ok ⟨c, T, S⟩ := by
+      rcases hc with rfl | rfl | rfl <;> simp only [step, stepAfter, hb, ite_true]
+    rw [run_lt hk, e]
+    exact ih (by omega) (fun k h1 h2 => hw k (by omega) h2) (by omega)
+
 /-- `run` is `runPiece` over the whole text, then `finish`. -/
 theorem run_eq_runPiece (a : ByteArray) {j : Nat} (s : State) (hj : j ≤ a.size) :
     run a j s = match runPiece a 0 j s with
@@ -683,9 +697,9 @@ theorem run_value (P : Nat) (T : Array Nat) (S : Stack) {v : ByteArray} {t : Arr
   · cases h
 
 /-- A byte that may follow a value inside a text: white space, `,`, `]` or `}`. -/
-@[expose] def Ends (b : UInt8) : Prop := isWs b = true ∨ b = 0x2C ∨ b = 0x5D ∨ b = 0x7D
+@[expose] def FollowsValue (b : UInt8) : Prop := isWs b = true ∨ b = 0x2C ∨ b = 0x5D ∨ b = 0x7D
 
-theorem step_none_of_ends {b : UInt8} (hb : Ends b) (ns : NumberState) : ns.step b = none := by
+theorem step_none_of_ends {b : UInt8} (hb : FollowsValue b) (ns : NumberState) : ns.step b = none := by
   have : b = 0x20 ∨ b = 0x0A ∨ b = 0x0D ∨ b = 0x09 ∨ b = 0x2C ∨ b = 0x5D ∨ b = 0x7D := by
     rcases hb with h | h
     · simp only [isWs, Bool.or_eq_true, beq_iff_eq] at h
@@ -697,7 +711,7 @@ theorem step_none_of_ends {b : UInt8} (hb : Ends b) (ns : NumberState) : ns.step
 state after a complete value, with the index of the value, shifted, behind `T`. A number ends alone at the end of the text
 (`finish`), but inside the text only at the byte after it. -/
 theorem step_end (P : Nat) (T : Array Nat) (S : Stack) {n : Nat} {s : State} {t : Array Nat} (hw : Wf s)
-    (hf : finish n s = .ok t) {b : UInt8} (hb : Ends b) :
+    (hf : finish n s = .ok t) {b : UInt8} (hb : FollowsValue b) :
     step (P + n) b (lift P T S s) = stepAfter b (T ++ shiftIdx P T.size t) S := by
   obtain ⟨c, t', st⟩ := s
   obtain ⟨hp, hk, _⟩ := hw
@@ -728,7 +742,7 @@ the index `T` and the stack `S`, and `R` begins with a byte `b` that may follow 
 index `t`, it reads the text from `A.size` as it reads, after `v`, the byte `b` after a complete value, with the index
 `T ++ shiftIdx A.size T.size t`. -/
 theorem run_append (T : Array Nat) (S : Stack) {A v R : ByteArray} {t : Array Nat} (h : run v 0 .init = .ok t)
-    {c : Control} (hc : c = .value ∨ c = .valueOrClose) {b : UInt8} (hb : Ends b) (hR : R[0]? = some b) :
+    {c : Control} (hc : c = .value ∨ c = .valueOrClose) {b : UInt8} (hb : FollowsValue b) (hR : R[0]? = some b) :
     run (A ++ v ++ R) A.size ⟨c, T, S⟩ = match stepAfter b (T ++ shiftIdx A.size T.size t) S with
       | .ok s' => run (A ++ v ++ R) (A.size + v.size + 1) s'
       | .error k => .error (A.size + v.size, k) := by
@@ -754,7 +768,7 @@ theorem run_append (T : Array Nat) (S : Stack) {A v R : ByteArray} {t : Array Na
 their entries in `T`, the index that the machine gives for the whole text has, from the place `T.size` on, the index of `v` alone,
 shifted. -/
 theorem run_append_index (T : Array Nat) (S : Stack) {A v R : ByteArray} {t : Array Nat} (h : run v 0 .init = .ok t)
-    {c : Control} (hc : c = .value ∨ c = .valueOrClose) {b : UInt8} (hb : Ends b) (hR : R[0]? = some b) (hS : StackOk T S)
+    {c : Control} (hc : c = .value ∨ c = .valueOrClose) {b : UInt8} (hb : FollowsValue b) (hR : R[0]? = some b) (hS : StackOk T S)
     {u : Array Nat} (hu : run (A ++ v ++ R) A.size ⟨c, T, S⟩ = .ok u) {j : Nat} (hj : j < t.size) :
     u[T.size + j]? = some (shiftAt A.size T.size t j) := by
   rw [run_append T S h hc hb hR] at hu
