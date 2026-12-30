@@ -702,8 +702,6 @@ def runVectors (r : Rng) : IO (IndexTally × Tally × Tally) := do
 def run : IO Tally := do
   let mut t : Tally := {}
   let mut r : Rng := ⟨0x9E3779B97F4A7C15⟩
-  -- strings: empty, ASCII of every length up to 70 with a character of each length at every place, invalid sequences at every
-  -- place, and random texts
   -- integers next to 2^63, where the compiled `pushParts` (`pushPartsFast`) leaves `pushInteger` for the general cases
   for (neg, coeff, text) in [(false, 0, "0"), (true, 0, "-0"), (false, 2 ^ 63 - 1, "9223372036854775807"),
       (true, 2 ^ 63 - 1, "-9223372036854775807"), (false, 2 ^ 63, "9223372036854775808"),
@@ -711,6 +709,8 @@ def run : IO Tally := do
     for js in [false, true] do
       let got := JsonLib.Internal.pushParts "é" neg coeff 0 js
       t ← t.check "pushParts at 2^63" (got == "é" ++ text) fun _ => s!"{neg} {coeff} {js}: {got}"
+  -- strings: empty, ASCII of every length up to 70 with a character of each length at every place, invalid sequences at every
+  -- place, and random texts
   t ← checkBytes t ByteArray.empty
   for n in [0:71] do
     let plain := String.ofList (List.replicate n 'a')

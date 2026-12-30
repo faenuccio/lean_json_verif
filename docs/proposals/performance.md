@@ -2942,14 +2942,15 @@ digits: 34 % in `pushParts` (sign, exponent, zeros), 11 % in `pushMany '0' 0` th
 and the pushes were 32 %, the walk of the tree 14 %. An integer in a tree is a `JsonNumber` with exponent 0, so for almost every
 integer the cases decide nothing.
 
-**Now.** `pushPartsFast` is the definition the compiled program runs for `pushParts`: if the exponent is 0 and the coefficient is at
-most 2^63 - 1, it writes the sign and calls `pushInteger` on the coefficient as a `UInt64`; otherwise it calls `pushParts`. The
-equality for the compiler is `pushParts_fast` (`@[csimp]`), proved from `pushDigits_fast` in 16 lines; the whole change is
-about 30 lines of Lean in `Internal/Write.lean`, and no C. The test sits inside the case `0 ≤ exp`: a first version that tested
-before all the cases made `canada` (negative exponents) 1.08 in the pure build. So it applies to the build all in Lean (`pure`) as much as to the one
-with the routines in C. `Routines.lean` checks it at 2^63 - 1 and 2^63, with both signs and -0.
+**Now.** `pushPartsFast` is the definition the compiled program runs for `pushParts`. It has the same cases, and in the case
+`0 ≤ exp` it first tests for an exponent of 0 and a coefficient of at most 2^63 - 1; then it writes the sign and calls
+`pushInteger` on the coefficient as a `UInt64`. The equality for the compiler is `pushParts_fast` (`@[csimp]`), proved from
+`pushDigits_fast` in 16 lines. The whole change is about 30 lines of Lean in `Internal/Write.lean`, and no C, so the build all in
+Lean (`pure`) gains on integers too. The test sits inside the case `0 ≤ exp`: a first version that tested before all the cases
+made `canada` (negative exponents) 1.08 in the pure build. `Routines.lean` checks it at 2^63 - 1 and 2^63, with both signs and -0.
 
-**What was measured** (exploratory: one macOS laptop, 9 alternating rounds of 30 writes, median ratio new ÷ old, range in brackets):
+**What was measured** (exploratory: one macOS laptop, 9 alternating rounds of 30 writes, median ratio new ÷ old, range in
+brackets):
 
 | `write` | with C routines | pure |
 |---|---|---|
@@ -2960,7 +2961,8 @@ with the routines in C. `Routines.lean` checks it at 2^63 - 1 and 2^63, with bot
 | canada | 0.999 (0.950–1.022) | 0.995 (0.974–1.002) |
 | records | 0.995 (0.983–1.025) | 0.989 (0.967–1.010) |
 
-The text written is the same, byte for byte, on all the data and on 200,000 random numbers. A combined [benchmark] request on
+`small_containers` is about 0.92 in both builds; `citm_catalog` is 0.95 with the routines in C but about 1 % slower all in
+Lean; the rest is unchanged. The text written is the same, byte for byte, on all the data and on 200,000 random numbers. A combined [benchmark] request on
 the benchmark machine follows the merge. D7 had measured integers written by one C call (integers 0.91, small_containers 1.08)
 and left it; here the same gain on integers comes with Lean only, and small_containers does not get slower.
 
