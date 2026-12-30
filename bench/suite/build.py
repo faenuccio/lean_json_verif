@@ -272,8 +272,10 @@ def harness_without_proc():
 def build_lean(library, adapter, directory, toolchain, package=None, pure=False, **source):
     """Build a driver in Lean. Lake finds out itself what must be built again. `package` is that of our library, which
     also has a module of this name; without one, the library is that of Lean core. With `pure`, our library is built
-    all in Lean: the driver package passes the option `pure` to it (`options` of its requirement), and Lake reads the
-    options again (`-R`), as it keeps the setting that it was last configured with."""
+    all in Lean: the driver package passes the option `pure` to it (`options` of its requirement). Without, it passes
+    `fast`, which builds the library with its routines in C from #189 on, as they were built by default before (a lakefile
+    from before ignores it), so a step means what it did. Lake reads the options again (`-R`), as it keeps the setting
+    that it was last configured with."""
     directory.mkdir(parents=True, exist_ok=True)
     if LINUX:
         update(DRIVERS / "lean/Harness.lean", directory / "Harness.lean")
@@ -283,7 +285,7 @@ def build_lean(library, adapter, directory, toolchain, package=None, pure=False,
     update(DRIVERS / "lean" / adapter / "Adapter.lean", directory / "Adapter.lean")
     # What the adapter imports, so that an adapter fits the library under any name.
     update_text(directory / "Measured.lean", f"import {package or 'Lean.Data.Json'}\n")
-    options = '\noptions = { pure = "true" }' if pure else ""
+    options = '\noptions = { pure = "true" }' if pure else '\noptions = { fast = "true" }'
     require = f'\n[[require]]\nname = "{package}"\npath = "library"{options}\n' if package else ""
     update_text(directory / "lakefile.toml", (DRIVERS / "lean/lakefile.toml").read_text() + require)
     update(toolchain, directory / "lean-toolchain")
@@ -295,7 +297,7 @@ def build_lean(library, adapter, directory, toolchain, package=None, pure=False,
         include = Path(output("lean", "--print-prefix", cwd=directory)) / "include"
         run(CC, "-O2", "-fPIC", "-I", include, "-c", "native.c", "-o", "native.o", cwd=directory)
         binary.unlink(missing_ok=True)
-    run("lake", *(["-R"] if pure else []), "build", "--wfail", "--quiet", cwd=directory)
+    run("lake", "-R", "build", "--wfail", "--quiet", cwd=directory)
     note = {
         "version": toolchain.read_text().strip(),
         **source,

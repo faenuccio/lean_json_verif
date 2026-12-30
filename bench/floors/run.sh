@@ -6,7 +6,8 @@ if [ "$(uname -s)" != Linux ]; then echo "needs Linux: the floors are measured o
 here=$(dirname "$0")
 data=${1:-$here/../cache/data}
 samples=${2:-15}
-(cd "$here" && lake build floors)
+# -R: Lake reads the options of the requirement again (the library in its fast mode, lakefile.toml), which it otherwise keeps.
+(cd "$here" && lake -R build floors)
 files="twitter citm_catalog canada records github_events size_10MB texts_short orders products events"
 paths=""
 for f in $files; do paths="$paths $data/$f.json"; done

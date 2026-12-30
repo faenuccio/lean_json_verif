@@ -1,7 +1,8 @@
 /* The routines in C of JsonLib. Each one is `@[extern]` on a definition in Lean, which is its meaning and what the proofs see, and
    must give what that definition gives for every input: the comment above each names it. `Routines.lean` compares the two
-   (`lake test`). `lake build -K pure=true` builds the library without this file. The style is that of the C of Lean core for
-   `ByteArray.copySlice` (`lean_byte_array_copy_slice`): borrowed arguments, `size_t` for `USize`, objects only through `lean.h`.
+   (`lake test`). Only the fast mode, `lake -R -K fast=true build`, compiles this file; by default the library is all in Lean. The
+   style is that of the C of Lean core for `ByteArray.copySlice` (`lean_byte_array_copy_slice`): borrowed arguments, `size_t` for
+   `USize`, objects only through `lean.h`.
    Some routines use vector instructions of x86-64; see "Vector instructions" below. */
 #include <lean/lean.h>
 

@@ -1,6 +1,7 @@
 """`JsonLib` against an implementation in Python alone (`model.py`), and against `JsonSpec.evaluateBytes`.
 
-After `lake build` in `json_lib_fuzz/`, which builds the server, run there:
+After `lake build` in `json_lib_fuzz/`, which builds the server with the library all in Lean (`lake -R -K fast=true build`: in its
+fast mode, with its routines in C), run there:
 
     uv run pytest                   # 100 random examples for each test
     uv run pytest --examples 20000  # a long run

@@ -11,10 +11,22 @@ package JsonLib where
   testDriver := "growth"
   leanOptions := #[⟨`autoImplicit, false⟩]
 
-/-- `lake -R -K pure=true build` (or ``require JsonLib ... with NameMap.empty.insert `pure "true"``): the library without its routines
-in C, all in Lean. By default they are compiled and linked: `c/routines.c`, see `JsonLib/Internal/CRoutine.lean`. Lake keeps the
-setting until it is configured again with `-R`, in both directions (see `README.md`). -/
+/-- `lake -R -K fast=true build` (in a requirement `options = { fast = "true" }`, or in a `lakefile.lean`
+``require JsonLib ... with NameMap.empty.insert `fast "true"``): the fast mode, with the routines in C of the library compiled and
+linked, `c/routines.c`, in place of their definitions in Lean (see `JsonLib/Internal/CRoutine.lean`). They are trusted: reviewed
+and tested against their definitions (`lake test`), not proved. By default the library is all in Lean, and nothing from `c/` is
+compiled or linked. -/
+def fast : Bool := get_config? fast == some "true"
+
+/-- `-K pure=true` (in a requirement `options = { pure = "true" }`): all in Lean, the default, said explicitly. It wins over
+`fast`, so that older scripts that ask for it get it. -/
 def pure : Bool := get_config? pure == some "true"
+
+/-- Whether the routines in C are in. Lake keeps the options it was last configured with until it is configured again with `-R`,
+in both directions: after `lake -R -K fast=true build` a plain `lake build` still has the routines, and after a build without them
+`lake -K fast=true build` still has none. `lake -R build` for all in Lean, `lake -R -K fast=true build` for the routines (see
+`README.md`). -/
+def cRoutines : Bool := fast && !pure
 
 /-- The routines in C, compiled by the C compiler of the Lean toolchain, as Lean's own C is. -/
 target routines.o pkg : FilePath := do
@@ -31,16 +43,18 @@ lean_lib JsonLib where
   -- The proofs in `json_lib_verif` see the private constructor of `Doc.Node` with `import all`.
   allowImportAll := true
   -- `JsonLib.Internal.cRoutines` puts the routines in C in place of their definitions in Lean (`c_routine`).
-  leanOptions := #[⟨`linter.missingDocs, true⟩, ⟨`weak.JsonLib.Internal.cRoutines, !pure⟩]
-  moreLinkObjs := if pure then #[] else #[routines.o]
-  -- Code that the interpreter runs (`#eval`, `#guard`) in a package that imports the library calls the routines in C too, so the
-  -- library is loaded there compiled, with them.
-  precompileLibrary := !pure
+  leanOptions := #[⟨`linter.missingDocs, true⟩, ⟨`weak.JsonLib.Internal.cRoutines, cRoutines⟩]
+  moreLinkObjs := if cRoutines then #[routines.o] else #[]
+  -- In the fast mode, code that the interpreter runs (`#eval`, `#guard`) in a package that imports the library calls the routines
+  -- in C too, so the library is loaded there compiled, with them. All in Lean, the interpreter needs nothing compiled.
+  precompileLibrary := cRoutines
 
--- `lake test`: the routines in C against their definitions in Lean (`Routines.lean`), then whether the time grows linearly.
+-- `lake test`: in the fast mode the routines in C against their definitions in Lean (`Routines.lean`); all in Lean the same checks
+-- run on the definitions alone, against the second definitions written there. Then whether the time grows linearly. Its first line
+-- says which mode it tests.
 lean_lib Routines where
-  -- So that `lake test` says which setting it tests.
-  leanOptions := #[⟨`weak.JsonLib.Internal.cRoutines, !pure⟩]
+  -- So that `lake test` tests the mode that the library is built in, and says which.
+  leanOptions := #[⟨`weak.JsonLib.Internal.cRoutines, cRoutines⟩]
 
 lean_exe growth where
   root := `Growth

@@ -68,9 +68,11 @@ and write `import JsonLib` (a commit may replace the branch name). The requireme
 workspace. [The guide](json_lib/README.md#guide) shows how to read, change and write JSON. The conversions to core's
 `Lean.Json` are not imported by the root module; write `import JsonLib.Interop` to obtain them.
 
-The library has a few routines in C (`json_lib/c/routines.c`, which Lake compiles and links for you); they are trusted, see
-[the routines in C](json_lib/README.md#the-routines-in-c). With `options = { pure = "true" }` in the requirement (in a
-`lakefile.lean`: ``require JsonLib from git ... with NameMap.empty.insert `pure "true"``) the library is built all in Lean, without them.
+By default the library is all in Lean: only Lean's kernel, compiler and runtime are trusted. It has an opt-in fast mode with a few
+routines in C (`json_lib/c/routines.c`, which Lake then compiles and links for you); they are trusted, reviewed and tested against
+their definitions in Lean but not proved, see [the routines in C](json_lib/README.md#the-routines-in-c). To have it, add
+`options = { fast = "true" }` to the requirement (in a `lakefile.lean`: ``require JsonLib from git ... with NameMap.empty.insert `fast "true"``),
+and run `lake -R build` once, so that Lake reads the options again.
 
 ## If you used the earlier library
 
