@@ -128,7 +128,7 @@ input that isolates it.
 
 The generated inputs are about 2 MB each, made with a fixed seed. The three `texts_*` are there because no other point
 consists mainly of ordinary text: lines of the usual length, accents between ASCII letters, short strings of different lengths.
-Twice a change looked good, or nearly as good, on the other points and made such text slower. `prices` holds 250 000 prices from `0.00` to `9999.99`; the fraction of half of them ends in 0 (`12.50`), which the tree reader of #195 scans twice. A rough run leaves it out unless it is named, as in `--points prices`. The files of the last group come from
+Twice a change looked good, or nearly as good, on the other points and made such text slower. `prices` holds 250 000 prices from `0.00` to `9999.99`; the fraction of half of them ends in 0 (`12.50`), which the tree reader of #195 scanned twice (#209), and which #213 makes in one pass. A rough run leaves it out unless it is named, as in `--points prices`. The files of the last group come from
 [nativejson-benchmark](https://github.com/miloyip/nativejson-benchmark) and
 [yyjson_benchmark](https://github.com/ibireme/yyjson_benchmark). A rough run leaves some points out;
 `size_1GB` is generated when it is needed and deleted afterwards.
