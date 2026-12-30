@@ -22,6 +22,7 @@ public import JsonLibVerif.StreamPieces
 public import JsonLibVerif.StreamMember
 public import JsonLibVerif.StreamOthers
 public import JsonLibVerif.StreamStop
+public import JsonLibVerif.StreamErrors
 public import JsonLibVerif.StreamLoop
 
 public section
@@ -590,6 +591,16 @@ theorem stream_stop {α β : Type} [FromJson α] (f : β → α → Id (ForInSte
   · rw [StreamTrace.outer_member ht] at hvs
     simp only [ht] at hd harr ⊢
     exact ⟨q, p, hqp, hp, hfold, d, hd, arr, ns, vs, m, hns, harr, hvs, rest⟩
+
+theorem stream_errors {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {e : ParseError}
+    (hs : (join ps).size < USize.size) (h : ArrayReader.read α ps o = .error (.parse e))
+    (hk : (∃ x f, e.kind = .unexpected x f) ∨ (∃ b, e.kind = .controlCharacter b) ∨ e.kind = .invalidUtf8 ∨
+      ∃ n, e.kind = .overLimit .bytes n) :
+    ∃ e', Doc.parseBytes (join ps) o.read = .error e' := by
+  rw [ArrayReader.read_join α ps o hs] at h
+  cases hd : Doc.parseBytes (join ps) o.read with
+  | error e' => exact ⟨e', rfl⟩
+  | ok d => exact (StreamErrors.errors_one hs h hk hd).elim
 
 theorem pieces_io (h : IO.FS.Stream) (o : ReadOptions) :
     Doc.parseStream h o = Reader.readSource (h.read 65536) (Reader.start o) := rfl
