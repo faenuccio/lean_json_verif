@@ -52,12 +52,6 @@ In [`docs/proposals/`](docs/proposals/index.md). `library-design.md` has been ca
   `json_lib_verif/JsonLibVerif/WriteNumber.lean` (found when #64 was reviewed):
   * The general lemmas about digits (`digit_size`, `digits_size`, `repr_digits`, `lastDigits_length`, `lastDigits_add`,
     `toDigits_lastDigits`) belong in a module of lemmas, not among the writer.
-  * Names: `pushFixedOnce` and `pushScientificBig` after one pattern (`pushFixedBig`).
-  * `pushFixedFast` tests `f ≠ 0` twice: first `f = 0`, then whether `c` is a word, would be simpler.
-  * The docstring of `pushCut` should say what it appends, as the other `push` functions do; several lines are 132 to 151
-    characters long.
-  * `pushNumber` still converts a large coefficient twice when `js` is true and the exponent is not negative; only canonical
-    writing uses `js`, and it has no large coefficients.
 
 ### 2. Toolchain
 
