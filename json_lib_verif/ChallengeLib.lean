@@ -491,7 +491,7 @@ theorem JsonLib.Guarantee.stream_pieces_fold {m : Type → Type} [Monad m] [Lawf
 /-- If `ArrayReader` reads the whole text, and the text is shorter than `USize.size`, then `Doc.parseBytes` with the same
 options accepts it. The target array is the root, or the value of the one member of the root that has the target name, as
 `str?` reads names. Each element of this array, read alone from its bytes by `fromBytes?`, gives the value that the reader
-returned at its place. The options for an element are those of the text, without a byte order mark and a limit on the bytes,
+returned at its place. The options for an element are those of the text, with neither a byte order mark nor a limit on the bytes,
 and with a limit on the depth that is lower by 1 for the array, or by 2 for the array and the object around it. The elements
 are compared through their bytes (`source`), since an instance of `FromJson` may look at positions. This holds in one
 direction only: the reader refuses some texts that `Doc.parseBytes` accepts, for example those with an element or other
@@ -517,7 +517,7 @@ theorem JsonLib.Guarantee.stream_agree {α : Type} [FromJson α] {ps : List Byte
 are those of the document that `Doc.parseBytes` reads with the same options. For the array at the root there are none. For the
 array that is the value of the member `name`, take the other members of the root, those whose name, as `str?` reads it, is
 not `name`, in their order: each name is read by `str?`, and each value, read alone from its bytes by `fromBytes?` as a
-`Json`, with the options of the text without a byte order mark and a limit on the bytes, and with a limit on the depth that
+`Json`, with the options of the text with neither a byte order mark nor a limit on the bytes, and with a limit on the depth that
 is lower by 1. Of these pairs, the reader returns those that `repeatedNames` keeps: with `keepFirst` the first of each name,
 with `keepLast` the last of each name, at its own place, and with `reject` and `keepAll` all of them. -/
 theorem JsonLib.Guarantee.stream_agree_others {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {xs : Array α}
@@ -535,6 +535,39 @@ theorem JsonLib.Guarantee.stream_agree_others {α : Type} [FromJson α] {ps : Li
           | .keepFirst => !(pairs.take q.2).any (·.1 == q.1.1)
           | .keepLast => !(pairs.drop (q.2 + 1)).any (·.1 == q.1.1)
           | _ => true).map (·.1) := sorry
+
+/-- If `f` stops the fold of `ArrayReader` over the pieces `ps`, after `n` elements, then the reader looked at only the
+first `p` bytes: any pieces that begin with these bytes stop the fold in the same way. The first `q` bytes, closed by `]` (or
+by `]}` for the array in a member), make a text that `Doc.parseBytes` accepts, with the same options but no limit on the
+bytes. Its target array has `n` elements; read alone from their bytes by `fromBytes?`, with the options of `stream_agree`,
+they give the values that `f` received, in order: `f` went on for all but the last, and stopped at the last. The first `q`
+bytes end with the last element, and `p` is `q`, or `q + 1` for a number, which ends only at the byte after it. That byte
+need not continue a JSON text: `[1}` stops after `1`. The text must be shorter than `USize.size` by 2, for the closing bytes.
+-/
+theorem JsonLib.Guarantee.stream_stop {α β : Type} [FromJson α] (f : β → α → Id (ForInStep β)) (init : β) {ps : List ByteArray}
+    {o : StreamOptions} {acc : β} {n : Nat} (hs : (join ps).size + 2 < USize.size)
+    (h : Id.run (ArrayReader.foldPieces f (ArrayReader.start o) init ps) = .ok (.stopped acc n)) :
+    ∃ q p, q ≤ p ∧ p ≤ (join ps).size ∧
+      (∀ ps' : List ByteArray, (join ps').size < USize.size → (join ps').extract 0 p = (join ps).extract 0 p →
+        Id.run (ArrayReader.foldPieces f (ArrayReader.start o) init ps') = .ok (.stopped acc n)) ∧
+      ∃ d, Doc.parseBytes ((join ps).extract 0 q ++ (match o.target with | .root => "]" | .member _ => "]}").toUTF8)
+          { o.read with limits := { o.read.limits with maxBytes := none } } = .ok d ∧
+        ∃ (arr : d.Node) (ns : Array d.Node) (vs : Array α) (m : d.Node), arr.elems? = .ok ns ∧
+          (match o.target with
+            | .root => arr = d.root
+            | .member name => ∃ ms, d.root.allMembers? = .ok ms ∧
+                (ms.filter fun m => m.1.str?.toOption == some name).map (·.2) = #[arr]) ∧
+          ns.mapM (fun n => fromBytes? α n.source { o.read with
+            skipBom := false
+            limits := { o.read.limits with
+              maxBytes := none
+              maxDepth := o.read.limits.maxDepth.map (· - match o.target with | .root => 1 | .member _ => 2) } }) =
+            .ok vs ∧ n = vs.size ∧
+          (∃ (ys : Array α) (y : α) (a : β), vs = ys.push y ∧
+            ys.toList.foldlM (fun b y => match Id.run (f b y) with | .yield b' => some b' | .done _ => none) init =
+              some a ∧ Id.run (f a y) = .done acc) ∧
+          ns.back? = some m ∧ (∃ A, (join ps).extract 0 q = A ++ m.source) ∧
+          (p = q ∨ (p = q + 1 ∧ ∃ b, m.source[0]? = some b ∧ (b = 0x2D ∨ (0x30 ≤ b ∧ b ≤ 0x39)))) := sorry
 
 /-! ## JSON Pointer (RFC 6901) -/
 

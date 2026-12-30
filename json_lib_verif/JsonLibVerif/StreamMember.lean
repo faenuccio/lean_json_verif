@@ -899,11 +899,81 @@ theorem name_ne {o : StreamOptions} {nm : String} (hm : o.target = .member nm) {
     exact h2
   | target => cases h.1
 
-/-- What the array of the member and the other members share: where `read` reads one piece `t` with the array as the value
-of the member `nm`, the members `L` that the reader read, the document `d` that `Doc.parseBytes` reads from `t`, and the
+/-- What the array of the member and the other members share: for a text in the form of `MemberForm`, the members `L`, the document `d` that `Doc.parseBytes` reads from `t`, and the
 members `pms` in its bytes: the members of the root are at the slots of `placedSlots`, each name of the document is read by
 `str?` as the string that the reader read, each member is placed in the bytes, the machine reaches the value of each, and the
 value of each has as its source the bytes that the reader read. -/
+theorem _root_.JsonLib.StreamAccept.MemberForm.setup [FromJson α] {o : StreamOptions} {t : ByteArray} {B : Nat} {ts : List (ByteArray × Tok α)}
+    {w : ByteArray} {before after : List (StreamTrace.Member α)} {x : ByteArray} {nm : String} {es : List (ByteArray × α)}
+    (F : MemberForm o t B ts w before x nm es after) (hs : t.size < USize.size) :
+    ∃ (L : List (StreamTrace.Member α)) (d : Doc) (P : Nat) (ms : Array (d.Node × d.Node))
+      (pms : List ((Nat × ByteArray) × (Nat × ByteArray))),
+      L = before ++ .target x nm es :: after ∧ Doc.parseBytes t o.read = .ok d ∧ d.root.allMembers? = .ok ms ∧
+      ms = ((placedSlots #[8 * P + kObject, 0] pms).map fun p => ((node d p, node d (p + 1)) : d.Node × d.Node)).toArray ∧
+      L.length = pms.length ∧ (∀ i (h1 : i < L.length) (h2 : i < pms.length), Placed d.bytes L[i] pms[i]) ∧
+      (∀ i (h1 : i < ms.size) (h2 : i < L.length), ms[i].1.str? = .ok L[i].name) ∧ (∀ pm ∈ pms, PartOk pm) ∧
+      (∀ k (hk : k < pms.length), run d.bytes pms[k].2.1
+        ⟨.value, placed #[8 * P + kObject, 0] (parts (pms.take k) ++ [pms[k].1]), .object 0 .nil⟩ = .ok d.index) ∧
+      (∀ k, (placed #[8 * P + kObject, 0] (parts (pms.take k))).size % 2 = 0) ∧
+      ∀ k (hk : k < pms.length), (node d ((placedSlots #[8 * P + kObject, 0] pms)[k]'(by rw [length_placedSlots]; exact hk) +
+        1)).source = pms[k].2.2 := by
+  have hm := F.target
+  have hdeep := F.depth
+  have hks := F.toks
+  have hval := F.valid
+  have htext := F.text
+  obtain ⟨d, hd⟩ := F.accepted hs
+  have hopt : d.options = o.read := (Doc.parse_says hd).1
+  obtain ⟨m0, ms0, hms⟩ : ∃ m0 ms0, before ++ StreamTrace.Member.target x nm es :: after = m0 :: ms0 := by
+    cases before with
+    | nil => exact ⟨_, _, rfl⟩
+    | cons m ms => exact ⟨m, _, rfl⟩
+  rw [hms] at hks hval
+  -- the text
+  have hks' := hks
+  simp only [objPre, List.map_cons, joinSep, List.flatMap_map, List.cons_append, List.append_assoc] at hks'
+  obtain ⟨w0, ts1, rfl, hts1⟩ := snd_cons hks'
+  rw [ByteArray.append_assoc] at htext
+  obtain ⟨hX, hsz⟩ := body_eq (o := o.read) htext F.bom (head_ne (b := 0x7B) (ts := ts1) (w := w)
+    (F.ws _ List.mem_cons_self) (by decide))
+  have hbytes : d.bytes = w0 ++ ByteArray.empty.push 0x7B ++ render ts1 ++ w := by
+    rw [(Doc.parse_says hd).2.1, hX]
+    simp only [render, Tok.bytes, ByteArray.append_assoc]
+  -- what the document says: the names
+  obtain ⟨W, R, ps, hW, hWR, hR, -, hg⟩ := object_text hm hdeep m0 ms0 _ hks F.ws hval
+  obtain ⟨hw1, hw2⟩ := wsChars_ok F.ws_end
+  have hj : JsonText (W ++ R ++ wsChars w) (.object ps) := jsonText_iff.mpr ⟨W, R, wsChars w, hW, hw1, rfl, hR⟩
+  have hT : utf8String (W ++ R ++ wsChars w) = (Doc.body t o.read).data.toList := by
+    rw [hX, ByteArray.toList_data_append, utf8String_append, hWR, hw2]
+  have hsays : d.root.Says (.object ps) := (Doc.parse_says hd).2.2.2 (Doc.declaration_says.2 ⟨hT, hj⟩)
+  obtain ⟨msS, hmsS, hszS, hnS⟩ := hsays.allMembers?
+  obtain ⟨hlen, hgood⟩ := goods_get hg
+  have hstr : ∀ i (h1 : i < msS.size) (h2 : i < (m0 :: ms0).length), msS[i].1.str? = .ok (m0 :: ms0)[i].name :=
+    fun i h1 h2 => str?_of_name hopt (hnS i h1 (by omega)).1 (hgood i h2 (by omega)).1
+  -- the bytes
+  have hts1' : ts1.map (·.2) = m0.toks ++ ms0.flatMap (fun m => .punct 0x2C :: m.toks) ++ [.punct 0x7D] := by
+    rw [hts1, List.append_assoc]
+  obtain ⟨pms, E, hM, hP⟩ := members_bytes ms0 m0 (w0 ++ ByteArray.empty.push 0x7B) w d.bytes ts1 hbytes hts1'
+    (fun p hp => F.ws p (List.mem_cons_of_mem _ hp))
+  obtain ⟨hlenP, hPl⟩ := hP.get
+  have hdsz : d.bytes.size < USize.size := by rw [(Doc.parse_says hd).2.1, hX]; omega
+  have hok : ∀ pm ∈ pms, PartOk pm ∧ ∃ d' : Doc, d'.bytes = pm.2.2 ∧ Bare pm.2.2 := fun pm hpm => by
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hpm
+    exact placed_ok hm hdeep hdsz (hPl i (by omega) hi) (hval _ (List.getElem_mem _)) (hM.bytesAt _ hpm).2
+  have hw : Blank d.bytes 0 w0.size := blank_of (A := ByteArray.empty) (w := w0)
+    (by rw [hbytes]; simp only [ByteArray.empty_append, ByteArray.append_assoc]; rfl) (F.ws _ List.mem_cons_self) rfl
+    (by simp only [ByteArray.size_empty, Nat.zero_add])
+  have h0 : d.bytes[w0.size]? = some 0x7B := get_of (A := w0) (by rw [hbytes]; simp only [ByteArray.append_assoc]; rfl) rfl
+  rw [show (w0 ++ ByteArray.empty.push 0x7B).size = w0.size + 1 by
+    simp only [ByteArray.size_append, ByteArray.size_push, ByteArray.size_empty]] at hM
+  obtain ⟨hall, hrun, hpe, hsrc⟩ := root_members hw h0 hM (fun pm h => (hok pm h).1) (fun pm h => (hok pm h).2)
+  have e := hmsS.symm.trans hall
+  simp only [Except.ok.injEq] at e
+  exact ⟨m0 :: ms0, d, w0.size, msS, pms, hms.symm, hd, hmsS, e, hlenP, hPl,
+    hstr, fun pm h => (hok pm h).1, hrun, hpe, hsrc⟩
+
+/-- `MemberForm.setup` where `read` reads one piece `t` with the array as the value of the member `nm`, with the values and the
+other members returned. -/
 theorem member_setup [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : t.size < USize.size) {xs : Array α}
     {others : Array (String × Json)} (h : ArrayReader.read α [t] o = .ok (xs, others)) {nm : String}
     (hm : o.target = .member nm) :
@@ -922,69 +992,25 @@ theorem member_setup [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : t.s
       (∀ k, (placed #[8 * P + kObject, 0] (parts (pms.take k))).size % 2 = 0) ∧
       ∀ k (hk : k < pms.length), (node d ((placedSlots #[8 * P + kObject, 0] pms)[k]'(by rw [length_placedSlots]; exact hk) +
         1)).source = pms[k].2.2 := by
-  obtain ⟨r, ts, w, before, x, es, after, ht, htext, hks, hfit, hval, hxs, ho, -, hdeep, -⟩ := read_member hs h hm
-  obtain ⟨d, hd⟩ := read_member_accepted hs h hm
-  have hopt : d.options = o.read := (Doc.parse_says hd).1
-  obtain ⟨m0, ms0, hms⟩ : ∃ m0 ms0, before ++ StreamTrace.Member.target x nm es :: after = m0 :: ms0 := by
-    cases before with
-    | nil => exact ⟨_, _, rfl⟩
-    | cons m ms => exact ⟨m, _, rfl⟩
-  rw [hms] at hks hval
-  -- the text
-  have hks' := hks
-  simp only [objPre, List.map_cons, joinSep, List.flatMap_map, List.cons_append, List.append_assoc] at hks'
-  obtain ⟨w0, ts1, rfl, hts1⟩ := snd_cons hks'
-  rw [ByteArray.append_assoc] at htext
-  obtain ⟨hX, hsz⟩ := body_eq (o := o.read) htext ht.bom (head_ne (b := 0x7B) (ts := ts1) (w := w)
-    (ht.ws _ List.mem_cons_self) (by decide))
-  have hbytes : d.bytes = w0 ++ ByteArray.empty.push 0x7B ++ render ts1 ++ w := by
-    rw [(Doc.parse_says hd).2.1, hX]
-    simp only [render, Tok.bytes, ByteArray.append_assoc]
-  -- what the document says: the names
-  obtain ⟨W, R, ps, hW, hWR, hR, -, hg⟩ := object_text hm hdeep m0 ms0 _ hks ht.ws hval
-  obtain ⟨hw1, hw2⟩ := wsChars_ok ht.ws_end
-  have hj : JsonText (W ++ R ++ wsChars w) (.object ps) := jsonText_iff.mpr ⟨W, R, wsChars w, hW, hw1, rfl, hR⟩
-  have hT : utf8String (W ++ R ++ wsChars w) = (Doc.body t o.read).data.toList := by
-    rw [hX, ByteArray.toList_data_append, utf8String_append, hWR, hw2]
-  have hsays : d.root.Says (.object ps) := (Doc.parse_says hd).2.2.2 (Doc.declaration_says.2 ⟨hT, hj⟩)
-  obtain ⟨msS, hmsS, hszS, hnS⟩ := hsays.allMembers?
-  obtain ⟨hlen, hgood⟩ := goods_get hg
-  have hstr : ∀ i (h1 : i < msS.size) (h2 : i < (m0 :: ms0).length), msS[i].1.str? = .ok (m0 :: ms0)[i].name :=
-    fun i h1 h2 => str?_of_name hopt (hnS i h1 (by omega)).1 (hgood i h2 (by omega)).1
-  -- the bytes
-  have hts1' : ts1.map (·.2) = m0.toks ++ ms0.flatMap (fun m => .punct 0x2C :: m.toks) ++ [.punct 0x7D] := by
-    rw [hts1, List.append_assoc]
-  obtain ⟨pms, E, hM, hP⟩ := members_bytes ms0 m0 (w0 ++ ByteArray.empty.push 0x7B) w d.bytes ts1 hbytes hts1'
-    (fun p hp => ht.ws p (List.mem_cons_of_mem _ hp))
-  obtain ⟨hlenP, hPl⟩ := hP.get
-  have hdsz : d.bytes.size < USize.size := by rw [(Doc.parse_says hd).2.1, hX]; omega
-  have hok : ∀ pm ∈ pms, PartOk pm ∧ ∃ d' : Doc, d'.bytes = pm.2.2 ∧ Bare pm.2.2 := fun pm hpm => by
-    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hpm
-    exact placed_ok hm hdeep hdsz (hPl i (by omega) hi) (hval _ (List.getElem_mem _)) (hM.bytesAt _ hpm).2
-  have hw : Blank d.bytes 0 w0.size := blank_of (A := ByteArray.empty) (w := w0)
-    (by rw [hbytes]; simp only [ByteArray.empty_append, ByteArray.append_assoc]; rfl) (ht.ws _ List.mem_cons_self) rfl
-    (by simp only [ByteArray.size_empty, Nat.zero_add])
-  have h0 : d.bytes[w0.size]? = some 0x7B := get_of (A := w0) (by rw [hbytes]; simp only [ByteArray.append_assoc]; rfl) rfl
-  rw [show (w0 ++ ByteArray.empty.push 0x7B).size = w0.size + 1 by
-    simp only [ByteArray.size_append, ByteArray.size_push, ByteArray.size_empty]] at hM
-  obtain ⟨hall, hrun, hpe, hsrc⟩ := root_members hw h0 hM (fun pm h => (hok pm h).1) (fun pm h => (hok pm h).2)
-  have e := hmsS.symm.trans hall
-  simp only [Except.ok.injEq] at e
-  exact ⟨before, after, x, es, m0 :: ms0, d, w0.size, msS, pms, hms.symm, hfit, hval, hxs, ho, hd, hmsS, e, hlenP, hPl,
-    hstr, fun pm h => (hok pm h).1, hrun, hpe, hsrc⟩
+  obtain ⟨B, ts, w, before, x, es, after, F, hxs, ho⟩ := member_form hs h hm
+  obtain ⟨L, d, P, ms, pms, hL, rest⟩ := F.setup hs
+  have hL' := hL
+  subst hL'
+  exact ⟨before, after, x, es, _, d, P, ms, pms, rfl, F.fit, F.valid, hxs, ho, rest⟩
 
-/-- **The array of the member, read from the document**: where `read` reads one piece `t` with the array as the value of the
-member `nm`, the root of the document that `Doc.parseBytes` reads from `t` has, among all its members, exactly one named
-`nm`; its value is an array whose elements give, read by `fromBytes?` with the options of the elements, the values that
-`read` returns. -/
-theorem read_member_decode [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : t.size < USize.size) {xs : Array α}
-    {others : Array (String × Json)} (h : ArrayReader.read α [t] o = .ok (xs, others)) {nm : String}
-    (hm : o.target = .member nm) :
+/-- **The array of the member, in the document**: for a text in the form of `MemberForm`, the root of the document that
+`Doc.parseBytes` reads has, among all its members, exactly one named `nm`; its value is an array whose elements have, in their
+order, the texts `es.map Prod.fst`. -/
+theorem _root_.JsonLib.StreamAccept.MemberForm.sources [FromJson α] {o : StreamOptions} {t : ByteArray} {B : Nat} {ts : List (ByteArray × Tok α)}
+    {w : ByteArray} {before after : List (StreamTrace.Member α)} {x : ByteArray} {nm : String} {es : List (ByteArray × α)}
+    (F : MemberForm o t B ts w before x nm es after) (hs : t.size < USize.size) :
     ∃ (d : Doc) (ms : Array (d.Node × d.Node)) (arr : d.Node) (ns : Array d.Node), Doc.parseBytes t o.read = .ok d ∧
       d.root.allMembers? = .ok ms ∧ (ms.filter fun m => m.1.str?.toOption == some nm).map (·.2) = #[arr] ∧
-      arr.elems? = .ok ns ∧ ns.mapM (fun n => fromBytes? α n.source (elemOptions o)) = .ok xs := by
-  obtain ⟨before, after, x, es, L, d, P, ms, pms, hL, hfit, hval, hxs, -, hd, hmsS, e, hlenP, hPl, hstr, hok, hrun, hpe,
-    -⟩ := member_setup hs h hm
+      arr.elems? = .ok ns ∧ ns.map Doc.Node.source = (es.map Prod.fst).toArray := by
+  have hm := F.target
+  have hfit := F.fit
+  have hval := F.valid
+  obtain ⟨L, d, P, ms, pms, hL, hd, hmsS, e, hlenP, hPl, hstr, hok, hrun, hpe, -⟩ := F.setup hs
   subst e
   -- the target among the members
   have hk : before.length < L.length := by rw [hL]; simp
@@ -1004,7 +1030,7 @@ theorem read_member_decode [FromJson α] {o : StreamOptions} {t : ByteArray} (hs
   have htarget : L[before.length] = .target x nm es := by
     subst hL
     simp only [List.getElem_append_right (Nat.le_refl _), Nat.sub_self, List.getElem_cons_zero]
-  have hvt := hval _ (htarget ▸ List.getElem_mem hk)
+  have hvt := hval _ (List.mem_append_right _ List.mem_cons_self)
   -- the target, in the bytes
   have hkP : before.length < pms.length := by omega
   have hPk := hPl before.length hk hkP
@@ -1041,9 +1067,25 @@ theorem read_member_decode [FromJson α] {o : StreamOptions} {t : ByteArray} (hs
       simp only [List.getElem_toArray] at this
       rw [this, ← hnames i (by omega)]
       simp only [Except.toOption, beq_iff_eq, Option.some.injEq]
-  · rw [show (fun n : d.Node => fromBytes? α n.source (elemOptions o)) =
-      (fun x => fromBytes? α x (elemOptions o)) ∘ Doc.Node.source from rfl, ← Array.mapM_map, sources_eq hnsz hpl, hps',
-      List.mapM_toArray, mapM_ok _ es fun e he => (hvt.2 e he).1, ← hxs]
-    rfl
+  · rw [sources_eq hnsz hpl, hps']
+
+/-- **The array of the member, read from the document**: where `read` reads one piece `t` with the array as the value of the
+member `nm`, the root of the document that `Doc.parseBytes` reads from `t` has, among all its members, exactly one named
+`nm`; its value is an array whose elements give, read by `fromBytes?` with the options of the elements, the values that
+`read` returns. -/
+theorem read_member_decode [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : t.size < USize.size) {xs : Array α}
+    {others : Array (String × Json)} (h : ArrayReader.read α [t] o = .ok (xs, others)) {nm : String}
+    (hm : o.target = .member nm) :
+    ∃ (d : Doc) (ms : Array (d.Node × d.Node)) (arr : d.Node) (ns : Array d.Node), Doc.parseBytes t o.read = .ok d ∧
+      d.root.allMembers? = .ok ms ∧ (ms.filter fun m => m.1.str?.toOption == some nm).map (·.2) = #[arr] ∧
+      arr.elems? = .ok ns ∧ ns.mapM (fun n => fromBytes? α n.source (elemOptions o)) = .ok xs := by
+  obtain ⟨B, ts, w, before, x, es, after, F, hxs, -⟩ := member_form hs h hm
+  obtain ⟨d, ms, arr, ns, hd, hms, harr, hns, hsrc⟩ := F.sources hs
+  have hvt := F.valid _ (List.mem_append_right _ List.mem_cons_self)
+  refine ⟨d, ms, arr, ns, hd, hms, harr, hns, ?_⟩
+  rw [show (fun n : d.Node => fromBytes? α n.source (elemOptions o)) =
+    (fun x => fromBytes? α x (elemOptions o)) ∘ Doc.Node.source from rfl, ← Array.mapM_map, hsrc,
+    List.mapM_toArray, mapM_ok _ es fun e he => (hvt.2 e he).1, ← hxs]
+  rfl
 
 end JsonLib.StreamMember

@@ -52,7 +52,7 @@ open ArrayReader Internal Internal.Stream
 /-- The options with which each element is read. -/
 @[expose] def elemOptions (o : StreamOptions) : ReadOptions := valueOptions o (outer o)
 
-/-- `elemOptions` written out: the options of the text, without a byte order mark and a limit on the bytes, and with the
+/-- `elemOptions` written out: the options of the text, with neither a byte order mark nor a limit on the bytes, and with the
 depth of the array taken from the limit on the depth (`outer_root`, `outer_member`). -/
 theorem elemOptions_eq (o : StreamOptions) :
     elemOptions o =
@@ -95,6 +95,14 @@ variable {α : Type}
 
 /-- Not empty, and the last byte is not whitespace. -/
 @[expose] def LastOk (x : ByteArray) : Prop := ∃ h : 0 < x.size, isWs (x[x.size - 1]'(by omega)) = false
+
+/-- The bytes of a number so far: the first is `-` or a digit. -/
+@[expose] def NumStart (x : ByteArray) : Prop := ∃ h : 0 < x.size, x[0] = 0x2D ∨ ((0x30 : UInt8) ≤ x[0] ∧ x[0] ≤ 0x39)
+
+/-- The bytes of a literal so far, with `d` bytes to come: the first is that of `true` or `null`, with 4 bytes in all, or that
+of `false`, with 5. -/
+@[expose] def LitPart (x : ByteArray) (d : Nat) : Prop :=
+  ∃ h : 0 < x.size, ((x[0] = 0x74 ∨ x[0] = 0x6E) ∧ x.size + d = 4) ∨ (x[0] = 0x66 ∧ x.size + d = 5)
 
 /-- What is known of the bytes of a token. -/
 @[expose] def Tok.Valid [FromJson α] (o : StreamOptions) : Tok α → Prop
@@ -226,6 +234,8 @@ structure Trace [FromJson α] (o : StreamOptions) (t : ByteArray) (r : ArrayRead
     ∃ h : 0 < t.size, t[0] = 0xEF ∧ (rest = 1 → ∃ h : 1 < t.size, t[1] = 0xBB)
   first : r.phase.rank = 1 → ∃ h : 0 < r.buf.size, isWs r.buf[0] = false
   last : ∀ sc, (r.phase = .elem sc ∨ r.phase = .other sc) → sc.scalar = true → LastOk r.buf
+  scalar : ∀ sc, r.phase = .elem sc → sc.scalar = true →
+    (sc.depth = 0 ∧ NumStart r.buf) ∨ (sc.depth ≠ 0 ∧ LitPart r.buf sc.depth)
   depth : r.phase ≠ .start → r.phase.isBom = false → tooDeep o 1 = false
   depthArr : Tok.punct 0x5B ∈ ts.map (·.2) → tooDeep o (outer o) = false
   distinct : o.read.repeatedNames = .reject → (otherNames (ts.map (·.2))).Nodup ∧
@@ -754,6 +764,7 @@ theorem Trace.wsByte {r r' : ArrayReader} {ts : List (ByteArray × Tok α)} {w :
   inBom := fun rest h => by rw [h] at hb'; cases hb'
   first := fun h => by rw [hk'] at h; cases h
   last := fun sc h => by rcases h with h | h <;> rw [h] at hk' <;> cases hk'
+  scalar := fun sc h => by rw [h] at hk'; cases hk'
   depth := fun h1 h2 => ht.depth (hph ▸ h1) (hph ▸ h2)
   depthArr := ht.depthArr
   distinct := fun hr => ⟨(ht.distinct hr).1, fun sc h => hcu ▸ (ht.distinct hr).2 sc (hph ▸ h)⟩
@@ -790,6 +801,7 @@ theorem Trace.punctByte {r r' : ArrayReader} {ts : List (ByteArray × Tok α)} {
   inBom := fun rest h => by rw [h] at hb'; cases hb'
   first := fun h => by rw [hk'] at h; cases h
   last := fun sc h => by rcases h with h | h <;> rw [h] at hk' <;> cases hk'
+  scalar := fun sc h => by rw [h] at hk'; cases hk'
   depth := fun _ _ => hd1
   depthArr := fun h => by
     rw [List.map_append] at h
@@ -804,12 +816,62 @@ theorem Trace.punctByte {r r' : ArrayReader} {ts : List (ByteArray × Tok α)} {
     rw [e]
     exact ⟨(ht.distinct hr).1, hdis hr⟩
 
+theorem scan_str_lt {a : ByteArray} (ha : a.size < USize.size) {e i : Nat} {sc : Scan} (he : e ≤ a.size) (hi : i ≤ e)
+    (hv : sc.Valid) (hd : sc.scalar = false → sc.depth + (a.size - i) < USize.size) (hk : sc.scalar = false)
+    (hm : (scan a e sc i).stop ≠ .more) : i < (scan a e sc i).i := by
+  rw [scan_eq ha he hi hv hd] at hm ⊢
+  obtain ⟨k, h1, h2, -⟩ := scanRef_str_last e i (by rw [norm_scalar]; exact hk) hm
+  omega
+
+theorem scan_scalar_closed {a : ByteArray} {e i : Nat} {sc : Scan} (hk : sc.scalar = true)
+    (h : (scan a e sc i).stop ≠ .more) : (scan a e sc i).stop = .closed := by
+  unfold scan at h ⊢
+  simp only [hk, ↓reduceIte] at h ⊢
+  split
+  · split <;> simp_all
+  · split
+    · rfl
+    · split <;> simp_all
+
+theorem numStart_append {x : ByteArray} (h : NumStart x) (y : ByteArray) : NumStart (x ++ y) := by
+  obtain ⟨h0, h1⟩ := h
+  refine ⟨by rw [ByteArray.size_append]; omega, ?_⟩
+  rw [ByteArray.getElem_append_left h0]
+  exact h1
+
+theorem litPart_append {x y : ByteArray} {d d' : Nat} (h : LitPart x d) (hs : (x ++ y).size + d' = x.size + d) :
+    LitPart (x ++ y) d' := by
+  obtain ⟨h0, h1⟩ := h
+  refine ⟨by rw [ByteArray.size_append]; omega, ?_⟩
+  rw [ByteArray.getElem_append_left h0]
+  rcases h1 with ⟨h2, h3⟩ | ⟨h2, h3⟩
+  · exact .inl ⟨h2, by omega⟩
+  · exact .inr ⟨h2, by omega⟩
+
+theorem firstScan_byte : ∀ b : UInt8, isStart b = true → (firstScan b).scalar = true →
+    ((firstScan b).depth = 0 ∧ (b = 0x2D ∨ (0x30 ≤ b ∧ b ≤ 0x39))) ∨
+    ((firstScan b).depth ≠ 0 ∧ (((b = 0x74 ∨ b = 0x6E) ∧ 1 + (firstScan b).depth = 4) ∨
+      (b = 0x66 ∧ 1 + (firstScan b).depth = 5))) := by
+  decide
+
+/-- The scan after the first byte of a number is that of a number, and after the first byte of a literal that of a literal. -/
+theorem firstScan_kind {b : UInt8} (hst : isStart b = true) (hs : (firstScan b).scalar = true) :
+    ((firstScan b).depth = 0 ∧ NumStart (ByteArray.empty.push b)) ∨
+      ((firstScan b).depth ≠ 0 ∧ LitPart (ByteArray.empty.push b) (firstScan b).depth) := by
+  have hz : (ByteArray.empty.push b).size = 1 := by simp [ByteArray.size_push]
+  have h0 : 0 < (ByteArray.empty.push b).size := by omega
+  have e : (ByteArray.empty.push b)[0] = b := rfl
+  rcases firstScan_byte b hst hs with ⟨h1, h2⟩ | ⟨h1, h2⟩
+  · exact .inl ⟨h1, h0, by rw [e]; exact h2⟩
+  · exact .inr ⟨h1, h0, by rw [e, hz]; exact h2⟩
+
 /-- The first byte of a name, an element or another member. -/
 theorem Trace.openByte {r : ArrayReader} {ts : List (ByteArray × Tok α)} {w : ByteArray} {p : Phase}
     (ht : Trace o t r ts w) (hk : r.phase.rank = 0) (hb : r.phase.isBom = false) (hpU : r.pos < t.size)
     (hst : isStart t[r.pos] = true) (hp : p.rank = 1) (hsh : Shape (r.openValue t[r.pos] p) (ts.map (·.2)))
     (hns : r.phase ≠ .start)
-    (hdis : ∀ sc, p = .other sc → o.read.repeatedNames = .reject → r.current ∉ otherNames (ts.map (·.2))) :
+    (hdis : ∀ sc, p = .other sc → o.read.repeatedNames = .reject → r.current ∉ otherNames (ts.map (·.2)))
+    (hfs : ∀ sc, p = .elem sc → sc = firstScan t[r.pos]) :
     Trace o t (r.openValue t[r.pos] p) ts w where
   options := ht.options
   shape := hsh
@@ -827,6 +889,10 @@ theorem Trace.openByte {r : ArrayReader} {ts : List (ByteArray × Tok α)} {w : 
   inBom := fun rest h => by simp only [openValue] at h; rw [h] at hp; cases hp
   first := fun _ => ⟨by simp [openValue], isWs_of_isStart hst⟩
   last := fun _ _ _ => ⟨by simp [openValue], isWs_of_isStart hst⟩
+  scalar := fun sc h hs => by
+    simp only [openValue] at h ⊢
+    obtain rfl := hfs sc h
+    exact firstScan_kind hst hs
   depth := fun _ _ => ht.depth hns hb
   depthArr := ht.depthArr
   distinct := fun hr => ⟨(ht.distinct hr).1, fun sc h => by
@@ -861,6 +927,7 @@ theorem Trace.bomFirst {r : ArrayReader} {ts : List (ByteArray × Tok α)} {w : 
     refine ⟨ht.options ▸ hs, hbb, ht.nil (.inl hph), by omega, by simp only [hp0] at hEF; exact hEF, fun h => by cases h⟩
   first := fun h => by cases h
   last := fun sc h => by rcases h with h | h <;> cases h
+  scalar := fun sc h => by cases h
   depth := fun _ h => by simp [Phase.isBom] at h
   depthArr := ht.depthArr
   distinct := fun hr => ⟨(ht.distinct hr).1, fun sc h => by simp at h⟩
@@ -886,6 +953,7 @@ theorem Trace.bomSecond {r : ArrayReader} {ts : List (ByteArray × Tok α)} {w :
     exact ⟨h1, h2, h3, h4, h5, fun _ => ⟨by omega, by simp only [hp1] at hBB; exact hBB⟩⟩
   first := fun h => by cases h
   last := fun sc h => by rcases h with h | h <;> cases h
+  scalar := fun sc h => by cases h
   depth := fun _ h => by simp [Phase.isBom] at h
   depthArr := ht.depthArr
   distinct := fun hr => ⟨(ht.distinct hr).1, fun sc h => by simp at h⟩
@@ -915,6 +983,7 @@ theorem Trace.bomLast {r : ArrayReader} {ts : List (ByteArray × Tok α)} {w : B
   inBom := fun rest h => by cases h
   first := fun h => by cases h
   last := fun sc h => by rcases h with h | h <;> cases h
+  scalar := fun sc h => by cases h
   depth := fun h => absurd rfl h
   depthArr := ht.depthArr
   distinct := fun hr => ⟨(ht.distinct hr).1, fun sc h => by simp at h⟩
@@ -992,14 +1061,14 @@ theorem stepByte_trace {base : Nat} {r r' : ArrayReader} {ts : List (ByteArray �
   · -- a name after `{`
     rw [← hB]
     exact ⟨ts, w, ht.openByte hk hb hpU (by rw [hB, ‹B = 34›]; rfl) rfl (by simp only [Shape, openValue]; exact hsh)
-      (by rw [hph]; nofun) (fun _ h => by cases h), rfl⟩
+      (by rw [hph]; nofun) (fun _ h => by cases h) (fun _ h => by cases h), rfl⟩
   · exfalso
     rename_i hc _ _
     simp only [Bool.and_eq_true, decide_eq_true_eq, reduceCtorEq, and_false] at hc
   · -- a name after `,`
     rw [← hB]
     exact ⟨ts, w, ht.openByte hk hb hpU (by rw [hB, ‹B = 34›]; rfl) rfl (by simp only [Shape, openValue]; exact hsh)
-      (by rw [hph]; nofun) (fun _ h => by cases h), rfl⟩
+      (by rw [hph]; nofun) (fun _ h => by cases h) (fun _ h => by cases h), rfl⟩
   · -- `:`
     refine ⟨_, _, ht.punctByte hk hb hpU rfl rfl rfl rfl rfl rfl rfl rfl ?_ ?_ ?_ ?_, hpe⟩
     rw [hB, ‹B = 58›]
@@ -1033,7 +1102,7 @@ theorem stepByte_trace {base : Nat} {r r' : ArrayReader} {ts : List (ByteArray �
   · -- the first byte of another member
     rw [← hB]
     refine ⟨ts, w, ht.openByte hk hb hpU (by rw [hB]; assumption) rfl ?_ (by rw [hph]; nofun)
-      (fun sc _ hr => (ht.distinct hr).2 sc (.inr (.inl hph))), rfl⟩
+      (fun sc _ hr => (ht.distinct hr).2 sc (.inr (.inl hph))) (fun _ h => by cases h), rfl⟩
     simp only [Shape, openValue]
     exact ⟨hsh, by simpa only [Bool.not_eq_true] using ‹¬r.isTarget = true›⟩
   · -- `,` after a member
@@ -1070,7 +1139,8 @@ theorem stepByte_trace {base : Nat} {r r' : ArrayReader} {ts : List (ByteArray �
     · intro _ sc h; unfold afterArray at h; split at h <;> simp at h
   · -- the first element
     rw [← hB]
-    refine ⟨ts, w, ht.openByte hk hb hpU (by rw [hB]; assumption) rfl ?_ (by rw [hph]; nofun) (fun _ h => by cases h), rfl⟩
+    refine ⟨ts, w, ht.openByte hk hb hpU (by rw [hB]; assumption) rfl ?_ (by rw [hph]; nofun) (fun _ h => by cases h)
+      (fun _ h => by cases h; rfl), rfl⟩
     simp only [Shape, openValue]
     exact ⟨_, [], head_congr rfl rfl hsh, by simp [arrStart]⟩
   · exfalso
@@ -1078,7 +1148,8 @@ theorem stepByte_trace {base : Nat} {r r' : ArrayReader} {ts : List (ByteArray �
     simp only [Bool.and_eq_true, decide_eq_true_eq, reduceCtorEq, and_false] at hc
   · -- an element after `,`
     rw [← hB]
-    refine ⟨ts, w, ht.openByte hk hb hpU (by rw [hB]; assumption) rfl ?_ (by rw [hph]; nofun) (fun _ h => by cases h), rfl⟩
+    refine ⟨ts, w, ht.openByte hk hb hpU (by rw [hB]; assumption) rfl ?_ (by rw [hph]; nofun) (fun _ h => by cases h)
+      (fun _ h => by cases h; rfl), rfl⟩
     obtain ⟨hd, es, h1, h2, h3⟩ := hsh
     simp only [Shape, openValue]
     exact ⟨hd, es, head_congr rfl rfl h1, by rw [h3]; simp only [arrStart, h2, ↓reduceIte, List.append_assoc]⟩
@@ -1166,6 +1237,7 @@ theorem Trace.congr {r r' : ArrayReader} {ts : List (ByteArray × Tok α)} {w : 
   inBom := fun rest h => by rw [h6]; exact ht.inBom rest (h2 ▸ h)
   first := fun h => by rw [h3]; exact ht.first (h2 ▸ h)
   last := fun sc h hs => by rw [h3]; exact ht.last sc (h2 ▸ h) hs
+  scalar := fun sc h hs => by rw [h3]; exact ht.scalar sc (h2 ▸ h) hs
   depth := fun a b => ht.depth (h2 ▸ a) (h2 ▸ b)
   depthArr := ht.depthArr
   distinct := fun hr => ⟨(ht.distinct hr).1, fun sc h => h10 ▸ (ht.distinct hr).2 sc (h2 ▸ h)⟩
@@ -1182,7 +1254,9 @@ theorem Trace.takeMore {r : ArrayReader} {ts : List (ByteArray × Tok α)} {w : 
     (hk : r.phase.rank = 1) {P : ByteArray} {i j : Nat} {p : Phase} (hp : p.rank = 1)
     (hsh : Shape { r.take P i j with phase := p } (ts.map (·.2)))
     (hl : ∀ sc, (p = .elem sc ∨ p = .other sc) → sc.scalar = true → LastOk (r.buf ++ P.extract i j))
-    (hpp : ∀ sc, p = .other sc → ∃ sc', r.phase = .other sc') :
+    (hpp : ∀ sc, p = .other sc → ∃ sc', r.phase = .other sc')
+    (hsc : ∀ sc, p = .elem sc → sc.scalar = true →
+      (sc.depth = 0 ∧ NumStart (r.buf ++ P.extract i j)) ∨ (sc.depth ≠ 0 ∧ LitPart (r.buf ++ P.extract i j) sc.depth)) :
     Trace o t { r.take P i j with phase := p } ts w where
   options := ht.options
   shape := hsh
@@ -1200,6 +1274,7 @@ theorem Trace.takeMore {r : ArrayReader} {ts : List (ByteArray × Tok α)} {w : 
   inBom := fun rest h => by simp only at h; rw [h] at hp; cases hp
   first := fun _ => by simp only; rw [take_buf]; exact first_append _ (ht.first hk)
   last := fun sc h hs => by simp only at h ⊢; rw [take_buf]; exact hl sc h hs
+  scalar := fun sc h hs => by simp only at h ⊢; rw [take_buf]; exact hsc sc h hs
   depth := fun _ _ => ht.depth (fun h => by rw [h] at hk; cases hk)
     (by cases h : r.phase <;> simp_all [Phase.rank, Phase.isBom])
   depthArr := ht.depthArr
@@ -1273,6 +1348,7 @@ theorem Trace.elemEnd {r r' : ArrayReader} {ts : List (ByteArray × Tok α)} {w 
   inBom := fun rest h => by cases h
   first := fun h => by cases h
   last := fun sc h => by rcases h with h | h <;> cases h
+  scalar := fun sc h => by cases h
   depth := fun _ _ => ht.depth (by rw [hph]; nofun) (by rw [hph]; rfl)
   depthArr := fun h => by
     rw [List.map_append] at h
@@ -1329,6 +1405,7 @@ theorem Trace.otherEnd {r r' : ArrayReader} {ts : List (ByteArray × Tok α)} {w
   inBom := fun rest h => by cases h
   first := fun h => by cases h
   last := fun sc h => by rcases h with h | h <;> cases h
+  scalar := fun sc h => by cases h
   depth := fun _ _ => ht.depth (by rw [hph]; nofun) (by rw [hph]; rfl)
   depthArr := fun h => by
     rw [List.map_append] at h
@@ -1369,7 +1446,7 @@ theorem Trace.nameEnd {r r' r'' : ArrayReader} {ts : List (ByteArray × Tok α)}
   obtain ⟨i0, ms, i1, i2⟩ := hsh
   have hk0 : R.phase.rank = 0 := by rw [h2]; rfl
   refine ⟨h1 ▸ ht.options, ?_, mem_snoc ht.ws ht.ws_end, allWs_empty, mem_snoc ht.valid hv, ?_, ?_, ?_, fun _ => ?_,
-    fun rest h => ?_, fun h => ?_, fun sc h => ?_, ?_, ?_, ?_⟩
+    fun rest h => ?_, fun h => ?_, fun sc h => ?_, fun sc h => ?_, ?_, ?_, ?_⟩
   · unfold Shape InName
     rw [h2]
     simp only
@@ -1392,6 +1469,7 @@ theorem Trace.nameEnd {r r' r'' : ArrayReader} {ts : List (ByteArray × Tok α)}
   · rw [h2] at h; cases h
   · rw [hk0] at h; cases h
   · rcases h with h | h <;> rw [h2] at h <;> cases h
+  · rw [h2] at h; cases h
   · exact fun _ _ => ht.depth (by rw [hph]; nofun) (by rw [hph]; rfl)
   · intro h
     rw [List.map_append] at h
@@ -1490,14 +1568,37 @@ theorem vals_snoc {ts : List (ByteArray × Tok α)} {w : ByteArray} {k : Tok α}
     vals (ts ++ [(w, k)]) = vals ts := by
   simp only [vals, List.map_append, List.map_cons, List.map_nil, elemsOf_snoc_ne _ hk]
 
-/-- What `feedFrom` and `feed` give, up to `E`, from a reader with a trace whose values were handed over from `acc0`: an
+/-- Where the function stopped, at the element `x`, the last token, with no whitespace after it: `rn` says whether the byte after
+`x` was read, which only a number or a literal cut short may do. The reader is at least one byte past `S` unless it read that
+byte, and that byte is before `E`. -/
+@[expose] def StopAt (S E : Nat) (r : ArrayReader) (ts : List (ByteArray × Tok α)) (w : ByteArray) : Prop :=
+  w = ByteArray.empty ∧ ∃ (rn : Bool) (ts' : List (ByteArray × Tok α)) (w' x : ByteArray) (v : α), ts = ts' ++ [(w', .elem x v)] ∧
+    S + (if rn then 0 else 1) ≤ r.pos ∧ r.pos + (if rn then 1 else 0) ≤ E ∧
+    (rn = true → NumStart x ∨ ∃ d, d ≠ 0 ∧ LitPart x d)
+
+theorem StopAt.mono {S S' E E' : Nat} {r : ArrayReader} {ts : List (ByteArray × Tok α)} {w : ByteArray}
+    (h : StopAt S E r ts w) (hS : S' ≤ S) (hE : E ≤ E') : StopAt S' E' r ts w := by
+  obtain ⟨hw, rn, ts', w', x, v, h1, h2, h3, h4⟩ := h
+  exact ⟨hw, rn, ts', w', x, v, h1, by omega, by omega, h4⟩
+
+/-- What `feedFrom` and `feed` give, from `S` up to `E`, from a reader with a trace whose values were handed over from `acc0`: an
 error; or a reader at `E`, with a trace, and the accumulator after the values; or the stop of `f` at an element, with the trace
-up to that element. -/
-@[expose] def Outcome [FromJson α] (f : β → α → Id (ForInStep β)) (o : StreamOptions) (t : ByteArray) (acc0 : β) (E : Nat) :
+up to that element, and where it stopped (`StopAt`). -/
+@[expose] def Outcome [FromJson α] (f : β → α → Id (ForInStep β)) (o : StreamOptions) (t : ByteArray) (acc0 : β) (S E : Nat) :
     Except StreamError (Fed β) → Prop
   | .error _ => True
   | .ok (.more r acc) => r.pos = E ∧ Inside t E r ∧ ∃ ts w, Trace o t r ts w ∧ yields f acc0 (vals ts) = some acc
-  | .ok (.stopped acc n) => ∃ r ts w, Trace o t r ts w ∧ r.phase = .arrAfter ∧ r.count = n ∧ Stops f acc0 (vals ts) acc
+  | .ok (.stopped acc n) => ∃ r ts w, Trace o t r ts w ∧ r.phase = .arrAfter ∧ r.count = n ∧ Stops f acc0 (vals ts) acc ∧
+      StopAt S E r ts w
+
+theorem Outcome.mono [FromJson α] {f : β → α → Id (ForInStep β)} {o : StreamOptions} {t : ByteArray} {acc0 : β}
+    {S S' E E' : Nat} {x : Except StreamError (Fed β)} (h : Outcome f o t acc0 S E x) (hS : S' ≤ S)
+    (hE : ∀ r acc, x = .ok (.more r acc) → E' = E) (hE' : E ≤ E') : Outcome f o t acc0 S' E' x := by
+  rcases x with e | ⟨r, acc⟩ | ⟨acc, n⟩
+  · trivial
+  · rw [hE r acc rfl]; exact h
+  · obtain ⟨r, ts, w, h1, h2, h3, h4, h5⟩ := h
+    exact ⟨r, ts, w, h1, h2, h3, h4, h5.mono hS hE'⟩
 
 end
 
@@ -1532,7 +1633,7 @@ theorem outcome_end (f : β → α → Id (ForInStep β)) (acc0 : β) {a : ByteA
     (ha : t.extract base (base + a.size) = a) (hab : base + a.size ≤ t.size) {r : ArrayReader} {acc : β}
     {ts : List (ByteArray × Tok α)} {w : ByteArray} (hp : r.pos = base + a.size) (hr : Inside t base r)
     (ht : Trace o t r ts w) (hy : yields f acc0 (vals ts) = some acc) :
-    Outcome f o t acc0 (base + a.size) (.ok (.more (r.leave a base) acc)) := by
+    Outcome f o t acc0 base (base + a.size) (.ok (.more (r.leave a base) acc)) := by
   have hT : (t.extract 0 base).size = base := by rw [ByteArray.size_extract]; omega
   have hW := whole_eq ha hab
   have hi := leave_inside (T := t.extract 0 base) hW (hT ▸ hr) (by rw [hT]; exact hp)
@@ -1550,7 +1651,7 @@ def TraceUpTo (f : β → α → Id (ForInStep β)) (o : StreamOptions) (t a : B
     Prop :=
   ∀ (i : Nat) (r : ArrayReader) (acc : β) (ts : List (ByteArray × Tok α)) (w : ByteArray),
     2 * (a.size - i) + r.phase.rank < n → i ≤ a.size → r.pos = base + i → Inside t base r → Trace o t r ts w →
-    yields f acc0 (vals ts) = some acc → Outcome f o t acc0 (base + a.size) (Id.run (feedFrom f a base i r acc))
+    yields f acc0 (vals ts) = some acc → Outcome f o t acc0 base (base + a.size) (Id.run (feedFrom f a base i r acc))
 
 theorem take_pos (r : ArrayReader) (X : ByteArray) (i j : Nat) : (r.take X i j).pos = r.pos + (j - i) := rfl
 
@@ -1566,7 +1667,7 @@ theorem trace_elem (P : Piece t a base) {n i : Nat} {r : ArrayReader} {acc : β}
     {w : ByteArray} {sc : Scan} (ih : TraceUpTo f o t a base acc0 n) (hn : 2 * (a.size - i) + 1 < n + 1)
     (hi : i < a.size) (hp : r.pos = base + i) (hr : Inside t base r) (ht : Trace o t r ts w)
     (hy : yields f acc0 (vals ts) = some acc) (hph : r.phase = .elem sc) :
-    Outcome f o t acc0 (base + a.size) (Id.run (feedFrom f a base i r acc)) := by
+    Outcome f o t acc0 base (base + a.size) (Id.run (feedFrom f a base i r acc)) := by
   have hs := P.size
   have hle := P.le
   have hk1 : r.phase.rank = 1 := by rw [hph]; rfl
@@ -1621,6 +1722,19 @@ theorem trace_elem (P : Piece t a base) {n i : Nat} {r : ArrayReader} {acc : β}
         subst h
         exact hlast (.inr hs))
       (fun _ h => by cases h)
+      (fun sc' h hs => by
+        simp only [Phase.elem.injEq] at h
+        subst h
+        have hs0 : sc.scalar = true := hs
+        obtain ⟨i1, i2, i3, -⟩ := scan_scalar ha' (e := min a.size (i + L + 1)) (i := i) (Nat.min_le_left _ _)
+          (by omega) hs0
+        rw [hA] at i1 i2 i3
+        rcases ht.scalar sc hph hs0 with ⟨hd0, hn⟩ | ⟨hd0, hl⟩
+        · exact .inl ⟨i2 hd0, numStart_append hn _⟩
+        · obtain ⟨j1, j2⟩ := i3 hm hd0
+          refine .inr ⟨by simp only [Scan.carry]; omega, litPart_append hl ?_⟩
+          simp only [ByteArray.size_append, ByteArray.size_extract, Scan.carry]
+          omega)
     exact outcome_end f acc0 P.eq P.le (by simp only [take]; omega) hi1 ht1 hy
   · -- the element ends in the piece
     rename_i hm
@@ -1636,7 +1750,43 @@ theorem trace_elem (P : Piece t a base) {n i : Nat} {r : ArrayReader} {acc : β}
     generalize hf : f acc x = y
     cases y with
     | done acc' =>
-      exact ⟨_, _, _, ht1, rfl, rfl, vals ts, x, acc, vals_snoc_elem _ _ _ _, hy, hf⟩
+      refine ⟨_, _, _, ht1, rfl, rfl, ⟨vals ts, x, acc, vals_snoc_elem _ _ _ _, hy, hf⟩, rfl,
+        decide (sA.stop = .closed) && readsNext sc i j, ts, w, _, x, rfl, ?_, ?_, ?_⟩
+      · show base + _ ≤ r.pos + (j - i)
+        split
+        · omega
+        · rename_i hrn
+          have hij' : i < j := by
+            cases hk : sc.scalar
+            · have := scan_str_lt ha' (e := min a.size (i + L + 1)) (i := i) (Nat.min_le_left _ _) (by omega) hval.1 hda
+                hk (by rw [hA]; exact hm')
+              rw [hA] at this
+              omega
+            · have hcl : sA.stop = .closed := by
+                rw [← hA]; exact scan_scalar_closed hk (by rw [hA]; exact hm')
+              simp only [hcl, decide_true, Bool.true_and, readsNext, hk, Bool.or_eq_true, decide_eq_true_eq, not_or,
+                Nat.not_lt] at hrn
+              omega
+          omega
+      · show r.pos + (j - i) + _ ≤ base + a.size
+        split
+        · rename_i hrn
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hrn
+          have := scan_reads_lt ha' (e := min a.size (i + L + 1)) (i := i) (Nat.min_le_left _ _) (by omega)
+            (by rw [hA]; exact hrn.1) (by rw [hA, hj]; exact hrn.2)
+          rw [hA, hj] at this
+          omega
+        · omega
+      · intro hrn
+        simp only [Bool.and_eq_true, decide_eq_true_eq, readsNext, Bool.or_eq_true] at hrn
+        obtain ⟨-, hk, hrd⟩ := hrn
+        rw [take_buf]
+        rcases ht.scalar sc hph hk with ⟨hd0, hn⟩ | ⟨hd0, hl⟩
+        · exact .inl (numStart_append hn _)
+        · have hlt : j < i + sc.depth := by simpa [hd0] using hrd
+          refine .inr ⟨sc.depth - (j - i), by omega, litPart_append hl ?_⟩
+          simp only [ByteArray.size_append, ByteArray.size_extract]
+          omega
     | yield acc' =>
       exact ih j _ acc' _ _ (show 2 * (a.size - j) + 0 < n by omega) hja (show r.pos + (j - i) = _ by omega)
         (hr.rank0 rfl rfl rfl (by simp only [take, closeElem]; omega) (by simp only [take, closeElem]; omega) rfl rfl)
@@ -1646,7 +1796,7 @@ theorem trace_other (P : Piece t a base) {n i : Nat} {r : ArrayReader} {acc : β
     {w : ByteArray} {sc : Scan} (ih : TraceUpTo f o t a base acc0 n) (hn : 2 * (a.size - i) + 1 < n + 1)
     (hi : i < a.size) (hp : r.pos = base + i) (hr : Inside t base r) (ht : Trace o t r ts w)
     (hy : yields f acc0 (vals ts) = some acc) (hph : r.phase = .other sc) :
-    Outcome f o t acc0 (base + a.size) (Id.run (feedFrom f a base i r acc)) := by
+    Outcome f o t acc0 base (base + a.size) (Id.run (feedFrom f a base i r acc)) := by
   have hs := P.size
   have hle := P.le
   have hk1 : r.phase.rank = 1 := by rw [hph]; rfl
@@ -1699,7 +1849,7 @@ theorem trace_other (P : Piece t a base) {n i : Nat} {r : ArrayReader} {acc : β
         simp only [Phase.other.injEq, reduceCtorEq, false_or] at h
         subst h
         exact hlast (.inr hs))
-      (fun _ _ => ⟨_, hph⟩)
+      (fun _ _ => ⟨_, hph⟩) (fun _ h => by cases h)
     exact outcome_end f acc0 P.eq P.le (by simp only [take]; omega) hi1 ht1 hy
   · rename_i hm
     have hm' : sA.stop ≠ .more := fun h => hm h
@@ -1721,7 +1871,7 @@ theorem trace_name (P : Piece t a base) {n i : Nat} {r : ArrayReader} {acc : β}
     {w : ByteArray} {esc : Bool} (ih : TraceUpTo f o t a base acc0 n) (hn : 2 * (a.size - i) + 1 < n + 1)
     (hi : i < a.size) (hp : r.pos = base + i) (hr : Inside t base r) (ht : Trace o t r ts w)
     (hy : yields f acc0 (vals ts) = some acc) (hph : r.phase = .name esc) :
-    Outcome f o t acc0 (base + a.size) (Id.run (feedFrom f a base i r acc)) := by
+    Outcome f o t acc0 base (base + a.size) (Id.run (feedFrom f a base i r acc)) := by
   have hs := P.size
   have hle := P.le
   have hk1 : r.phase.rank = 1 := by rw [hph]; rfl
@@ -1775,7 +1925,7 @@ theorem trace_name (P : Piece t a base) {n i : Nat} {r : ArrayReader} {acc : β}
       (fun sc' h' => by rcases h' with h' | h' <;> cases h')
     have ht1 := ht.takeMore (P := a) (i := i) (j := a.size) hk1 (p := .name escA) rfl
       (shape_rank1 ht.shape rfl (.inl ⟨_, _, hph, rfl⟩) rfl rfl rfl)
-      (fun sc' h _ => by rcases h with h | h <;> cases h) (fun _ h => by cases h)
+      (fun sc' h _ => by rcases h with h | h <;> cases h) (fun _ h => by cases h) (fun _ h => by cases h)
     exact outcome_end f acc0 P.eq P.le (by simp only [take]; omega) hi1 ht1 hy
 
 end
@@ -1816,7 +1966,7 @@ the end of the piece with a trace, or the stop of the function, with the trace u
 theorem feedFrom_trace {a : ByteArray} {base : Nat} (P : Piece t a base) (f : β → α → Id (ForInStep β)) (acc0 : β)
     {r : ArrayReader} {acc : β} {ts : List (ByteArray × Tok α)} {w : ByteArray} (hp : r.pos = base) (hr : Inside t base r)
     (ht : Trace o t r ts w) (hy : yields f acc0 (vals ts) = some acc) :
-    Outcome f o t acc0 (base + a.size) (Id.run (feedFrom f a base 0 r acc)) :=
+    Outcome f o t acc0 base (base + a.size) (Id.run (feedFrom f a base 0 r acc)) :=
   trace_upTo P f acc0 _ 0 r acc ts w (Nat.lt_succ_self _) (Nat.zero_le _) (by omega) hr ht hy
 
 theorem piece_of {a : ByteArray} {base : Nat} (hs : t.size < USize.size) (ha : t.extract base (base + a.size) = a)
@@ -1839,7 +1989,7 @@ theorem feed_trace (f : β → α → Id (ForInStep β)) (acc0 : β) (hs : t.siz
     ∀ (n : Nat) (piece : ByteArray) (r : ArrayReader) (acc : β) (ts : List (ByteArray × Tok α)) (w : ByteArray),
       piece.size = n → t.extract r.pos (r.pos + piece.size) = piece → r.pos + piece.size ≤ t.size →
       Inside t r.pos r → Trace o t r ts w → yields f acc0 (vals ts) = some acc →
-      Outcome f o t acc0 (r.pos + piece.size) (Id.run (feed f r piece acc)) := by
+      Outcome f o t acc0 r.pos (r.pos + piece.size) (Id.run (feed f r piece acc)) := by
   intro n
   induction n using Nat.strongRecOn with
   | ind n ih =>
@@ -1859,8 +2009,8 @@ theorem feed_trace (f : β → α → Id (ForInStep β)) (acc0 : β) (hs : t.siz
       have := ih (piece.size - 1) (by omega) (piece.extract 1 piece.size) r' acc' ts' w' hsz'
         (by rw [hp']; exact slice_tail ha h0) (by rw [hsz', hp']; omega) (by rw [hp']; exact hi') ht' hy'
       rw [hsz', hp', show r.pos + 1 + (piece.size - 1) = r.pos + piece.size by omega] at this
-      exact this
-    · exact hX
+      exact this.mono (by omega) (fun _ _ _ => rfl) (Nat.le_refl _)
+    · exact hX.mono (Nat.le_refl _) (fun _ _ h => by cases h) (by rw [ByteArray.size_extract]; omega)
   · cases hm : r.options.read.limits.maxBytes with
     | none =>
       rw [feed_none f hb hm]
@@ -1876,7 +2026,7 @@ theorem feed_trace (f : β → α → Id (ForInStep β)) (acc0 : β) (hs : t.siz
         rcases x with e | ⟨r', acc'⟩ | ⟨acc', k⟩
         · trivial
         · trivial
-        · exact hX
+        · exact hX.mono (Nat.le_refl _) (fun _ _ h => by cases h) (by rw [ByteArray.size_extract]; omega)
 
 /-- The reader `r'`, after `r` in the text, has skipped the byte order mark that `r` skipped. -/
 theorem Trace.bom_le {base : Nat} {r r' : ArrayReader} {ts ts' : List (ByteArray × Tok α)} {w w' : ByteArray}
@@ -2001,6 +2151,7 @@ theorem trace_start (o : StreamOptions) (t : ByteArray) : Trace o t (start o) ([
   inBom := fun rest h => by cases h
   first := fun h => by cases h
   last := fun sc h => by rcases h with h | h <;> cases h
+  scalar := fun sc h => by cases h
   depth := fun h => absurd rfl h
   depthArr := fun h => by cases h
   distinct := fun _ => ⟨List.nodup_nil, fun sc h => by simp [start] at h⟩
@@ -2039,7 +2190,7 @@ theorem foldPieces_one (f : β → α → Id (ForInStep β)) (r : ArrayReader) (
   rcases x with e | ⟨r', acc'⟩ | ⟨acc', k⟩ <;> rfl
 
 theorem outcome_start (f : β → α → Id (ForInStep β)) (acc0 : β) (hs : t.size < USize.size) :
-    Outcome f o t acc0 t.size (Id.run (feed f (start o) t acc0)) := by
+    Outcome f o t acc0 0 t.size (Id.run (feed f (start o) t acc0)) := by
   have := feed_trace (o := o) f acc0 hs t.size t (start o) acc0 [] .empty rfl
     (by simp only [start, Nat.zero_add, ByteArray.extract_zero_size]) (by simp only [start, Nat.zero_add, Nat.le_refl])
     (inside_start o t) (trace_start o t) rfl
@@ -2078,7 +2229,8 @@ theorem foldPieces_complete (f : β → α → Id (ForInStep β)) (acc0 : β) (h
 values were handed to `f`, and `n` counts them. -/
 theorem foldPieces_stopped (f : β → α → Id (ForInStep β)) (acc0 : β) (hs : t.size < USize.size) {acc : β} {n : Nat}
     (h : Id.run (foldPieces f (start o) acc0 [t]) = .ok (.stopped acc n)) :
-    ∃ r ts w, Trace o t r ts w ∧ r.phase = .arrAfter ∧ n = (vals ts).length ∧ Stops f acc0 (vals ts) acc := by
+    ∃ r ts w, Trace o t r ts w ∧ r.phase = .arrAfter ∧ n = (vals ts).length ∧ Stops f acc0 (vals ts) acc ∧
+      StopAt 0 t.size r ts w := by
   have hO := outcome_start (o := o) f acc0 hs
   rw [foldPieces_one] at h
   generalize Id.run (feed f (start o) t acc0) = x at hO h
@@ -2086,8 +2238,8 @@ theorem foldPieces_stopped (f : β → α → Id (ForInStep β)) (acc0 : β) (hs
   · cases h
   · exact absurd h finish_ne_stopped
   · cases h
-    obtain ⟨r, ts, w, ht, hph, hc, hst⟩ := hO
-    exact ⟨r, ts, w, ht, hph, by rw [← hc, ht.count, vals, List.length_map], hst⟩
+    obtain ⟨r, ts, w, ht, hph, hc, hst, hat⟩ := hO
+    exact ⟨r, ts, w, ht, hph, by rw [← hc, ht.count, vals, List.length_map], hst, hat⟩
 
 /-! ## What `read` reads -/
 
@@ -2155,7 +2307,7 @@ theorem read_trace (hs : t.size < USize.size) {xs : Array α} {others : Array (S
         simp only
         rw [← ht.others]
   · rename_i xs' n' hF
-    obtain ⟨r, ts, w, -, -, -, ys, x, a, -, -, hd⟩ := foldPieces_stopped _ #[] hs hF
+    obtain ⟨r, ts, w, -, -, -, ⟨ys, x, a, -, -, hd⟩, -⟩ := foldPieces_stopped _ #[] hs hF
     cases hd
   · cases h
 
