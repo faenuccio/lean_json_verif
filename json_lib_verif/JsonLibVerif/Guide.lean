@@ -152,6 +152,15 @@ def page (title : String) (sizes : Array Nat) : Json :=
 #guard (Json.parse "{\"b\": 1e2, \"a\": \"é\"}").toOption.map (·.writeCanonical.toOption) = some (some "{\"a\":\"é\",\"b\":100}")
 #guard message (json% {n: 9007199254740993}).writeCanonical = "n: the number is not the shortest form of a floating-point number"
 
+def canonicalize (input : ByteArray) : Except String String :=
+  match Json.parseBytes input { repeatedNames := .reject, loneSurrogates := .reject } with
+  | .error e => .error (toString e)
+  | .ok j => j.writeCanonical.mapError toString
+
+#guard canonicalize "{\"b\": [1, 2.50], \"\\u0061\": \"x\"}".toUTF8 matches .ok "{\"a\":\"x\",\"b\":[1,2.5]}"
+#guard canonicalize "{\"a\": true, \"\\u0061\": false}".toUTF8 matches .error _
+#guard (Json.parse "{\"a\": true, \"\\u0061\": false}").toOption.map (·.writeCanonical.toOption) = some (some "{\"a\":false}")
+
 #guard (json% {a: {b: 1}}).modify #[.name "a", .name "b"] (fun _ => 2) == some (json% {a: {b: 2}})
 #guard (json% {a: 1}).modify #[.name "b"] (fun _ => 2) == none
 #guard (json% {a: 1}).set "b" 2 == some (json% {a: 1, b: 2})

@@ -295,7 +295,23 @@ def page (title : String) (sizes : Array Nat) : Json :=
 
 `writeCanonical` gives the text that RFC 8785 prescribes for signatures: each number is written as the shortest form of the
 nearest binary64 float. Where that would change the value, as for the integer 9007199254740993 (2^53 + 1), it gives an error
-instead.
+instead. So it takes exactly the numbers that are the shortest form of a float, and does not round. A program that turns
+every number into a float first would write 9007199254740992 for that integer; `write` writes it unchanged.
+
+The canonical text does not certify the text it came from. With the default options `{"a":true,"\u0061":false}` is read
+as `{"a":false}`, since the escape `\u0061` is `a` and the last member is kept. To canonicalize bytes received from others,
+read them strictly, and write the tree:
+
+```lean
+def canonicalize (input : ByteArray) : Except String String :=
+  match Json.parseBytes input { repeatedNames := .reject, loneSurrogates := .reject } with
+  | .error e => .error (toString e)
+  | .ok j => j.writeCanonical.mapError toString
+```
+
+A repeated name, a lone surrogate and a byte order mark are then refused while the text is read. A number that is not the
+shortest form of a float is the error `notCanonical` of `writeCanonical`. When both steps succeed, the result is the
+canonical form of the bytes by the specification of RFC 8785 (`Json.canonicalizes`, `JsonLibVerif/Rfc8785.lean`).
 
 To change a tree (a path for a tree is an array of `.name k` and `.index i`):
 
@@ -979,7 +995,9 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   (`writeCanonical_inj`). The text is JSON with the value of the tree (`writeCanonical_strict`) and follows the rules of
   RFC 8785, which `CanonicalText` states (`writeCanonical_canonical`). There is one exactly if each number is the shortest
   form of a float (`writeCanonical_exists`); otherwise the path of the error leads to a number that is not
-  (`writeCanonical_error`).
+  (`writeCanonical_error`). Against the specification of RFC 8785 in `json_spec`: the text is the canonical text of the
+  tree's value with its numbers rounded to binary64 (`writeCanonical_rfc8785`), and with the strict options the text of
+  some bytes is their canonical form (`Json.canonicalizes`).
 
 * `Lean.Json` (`JsonLib.Interop`): `toLean` and `ofLean` keep the value (`Json.toLean_same`, `ofLean_same`; `SameJson` says what
   the same value is: equal numbers, the same elements, the same names with the same values). A tree comes back as an equal
