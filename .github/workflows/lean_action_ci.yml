@@ -115,6 +115,30 @@ jobs:
           axiom-audit: "true"
           leanchecker: "true"
 
+  # The routines in C of the fast mode under AddressSanitizer and UndefinedBehaviorSanitizer, with the assertions of `lean.h` and
+  # each array or string that a routine borrows copied to memory that AddressSanitizer sees (`json_lib/c/guard.c`, as Lean's own
+  # allocator is not seen): the checks of `Routines.lean` at every level of vector instructions that the runner has, then the
+  # random differential fuzzer for two minutes, from the number of the run as its seed (printed; the same command repeats it).
+  # Any report fails the job. It needs a full clang as `LEAN_CC`, installed here; it builds in `.lake/sanitize`.
+  sanitize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: json_lib
+          auto-config: "false"
+          use-github-cache: "false"
+      - name: clang, with its runtimes
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes clang libclang-rt-dev
+          clang --version
+      - name: The routines under the sanitizers, and the fuzzer
+        working-directory: json_lib
+        run: scripts/routines_sanitize.sh 120 ${{ github.run_number }}
+
   # The lines and branches of `json_lib/c/routines.c` that the checks of `Routines.lean` run (llvm-cov), in the summary of the
   # job, with each line that no check runs. It reports and does not fail: the lines that cannot run in a test are explained in
   # `docs/documentation/routines.md`. It needs a full clang as `LEAN_CC`, installed here; it builds in `.lake/coverage`.

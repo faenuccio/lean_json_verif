@@ -1199,8 +1199,12 @@ values half-way between two floats and their neighbours, and a million random co
 `floatOf` compiled from Lean. The routines
 for digits and for strings are also called directly, so also on the inputs that the library gives to the code in Lean
 (fewer than seven digits, fewer than eight after the point, strings with nothing to escape). CI runs the fuzzer (`json_lib_fuzz`) in both modes,
-with them and all in Lean; the other packages are built and tested all in Lean, the default. `Routines.lean` also ran once with the routines compiled with AddressSanitizer and
-UndefinedBehaviorSanitizer, and `equalFrom`, `pushString` and `floatAt` on objects allocated at exactly their size: no fault.
+with them and all in Lean; the other packages are built and tested all in Lean, the default. CI also runs `Routines.lean` and a
+random differential fuzzer with the routines compiled with AddressSanitizer and UndefinedBehaviorSanitizer and the assertions of
+`lean.h`, each array or string that a routine borrows copied to memory of exactly its size that AddressSanitizer sees
+(`json_lib/scripts/routines_sanitize.sh`, `json_lib/c/guard.c`); any report fails it. The copies are shallow: the objects inside a
+borrowed array (the names and the values of a run, the boxed `UInt64` of the tables of powers of ten) stay in the memory of
+Lean's allocator, which AddressSanitizer does not see, and so does the text that a routine writes (`out`).
 
 `ofBytes`, the ends of strings and the index are compared with their definitions, or with copies of them that the routines do not
 replace, at every level the processor has (plain C, SSE2, AVX2), each through a test entry point in `c/routines.c` that runs it at
@@ -1211,8 +1215,7 @@ every escape at every place of a block of 16 and 32 bytes, runs of whitespace an
 right and wrong with every separator in an array, every text of up to five of JSON's own bytes, nesting up to 100,000 deep, and
 entries that just fit in a word and just do not, also where `go` takes over inside arrays, objects and names; and 3.3 million of the ends of strings from every position. Faults put in on
 purpose made comparisons fail: a byte taken as whitespace and a surrogate let through in the tables 29,031, `-01` taken as a number
-3,508, whitespace skipped without testing each byte 8,732, `go` taking over in the wrong mode 274,384. The routine tests and the fuzzer were also run with AddressSanitizer and
-UndefinedBehaviorSanitizer on these routines, without a report.
+3,508, whitespace skipped without testing each byte 8,732, `go` taking over in the wrong mode 274,384.
 
 Without `fast`, the default, the commands marked `c_routine` are left out and `c/routines.c` is neither compiled nor linked
 (`JsonLib/Internal/CRoutine.lean`): the library is all in Lean. `-K pure=true` (`options = { pure = "true" }`) says the same

@@ -22,6 +22,19 @@ that, what the C assumes of its inputs and of Lean's runtime, and how it is chec
   an object with fewer names than values, and arrays long enough for the loops of 32 bytes.
 * **Coverage** (`json_lib/scripts/routines_coverage.sh`, CI job `coverage`): the lines and branches of `routines.c` that the
   comparisons run, by the instrumentation of clang (`-fprofile-instr-generate -fcoverage-mapping`, `llvm-cov`).
+* **Sanitizers** (`json_lib/scripts/routines_sanitize.sh`, CI job `sanitize`): the comparisons, then the fuzzer, with the
+  routines compiled with AddressSanitizer and UndefinedBehaviorSanitizer (`-fno-sanitize-recover=all`) and without `-DNDEBUG`, so
+  that the assertions of `lean.h` hold (the kind of each object, the index of each field of a constructor). Lean allocates its
+  objects with mimalloc, which AddressSanitizer does not see; so each routine that borrows an array or a string is called on a
+  copy of it in memory from `malloc`, of exactly its size (`json_lib/c/guard.c`), and must leave the copy with the one reference
+  it had. Any report stops the program and fails the job.
+* **A random differential fuzzer** (`lake exe growth fuzz SECONDS SEED`, run by the same script, two minutes in CI): random bytes,
+  numbers, strings, texts of JSON with bytes changed, runs of values and positions near and far, for every routine in turn, each
+  compared as above: the checks `fuzz slice`, `fuzz extractString`, `fuzz equalFrom`, `fuzz stringEnd`, `fuzz stringEnd at a
+  level`, `fuzz pushRun`, `fuzz pushRun owned` and `fuzz scalarEnd`, and for `floatAt`, `floatOf`, `ofBytes`, `pushInteger`,
+  `pushPoint`, `pushString` and `indexText` the checks of the comparisons themselves (their names without `fuzz`). It is
+  deterministic for a seed. It is not guided by coverage (libFuzzer would need its own `main` and a runtime that the Lean
+  toolchain does not have); the coverage above says what the comparisons already reach.
 
 The counts below are those of one run of `lake exe growth routines` on arm64 (macOS), where only level 0 exists; on x86-64 with
 AVX2 the checks "at a level" run three times as often. In all, 37.5 million comparisons.
@@ -78,8 +91,12 @@ The lines and branches that no test runs:
 
 ## What the checks cannot see
 
-* Lean allocates its objects with mimalloc, whose blocks AddressSanitizer does not see. A routine that read past the end of a byte
-  array of Lean would read the next object, and give a result that the comparisons might not tell apart.
+* Lean allocates its objects with mimalloc, whose blocks AddressSanitizer does not see. Under the sanitizers the arrays and
+  strings that a routine borrows are copies in memory that it sees, but not the text that a routine writes (`out`): a write past
+  its capacity would not be reported. The copies are shallow: the objects inside a borrowed array stay where Lean put them (the
+  names of `push_run` in `names`, the strings and numbers of its `values`, the string of each `str`, the boxed `UInt64` of `high`
+  and `low` for `float_at`), so a read past the end of one of those would not be reported either. The routines write only after
+  `with_room` or the test of `push_ascii` has made the room, and the comparisons check the size and the length of every result.
 * The layouts above are not stated by any header: Lean generates none for `Json`, `Stack` or `Indexed`. A change of a declaration
   or of the compiler's rules makes the comparisons fail (each constructor of `Json` is checked by itself in `pushRun`, and the stacks
   of texts that are not JSON are compared), but at compile time only `JSON_OBJ <= LeanMaxCtorTag` and the size of a field are

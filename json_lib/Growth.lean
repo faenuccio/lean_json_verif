@@ -946,11 +946,13 @@ def main (args : List String) : IO UInt32 := do
     IO.println (← Growth.memoryOne path (index == "true"))
     return 0
   if (← IO.getEnv "GROWTH_LIMITED").isSome then return ← measureAll args
+  if let ["fuzz", seconds, seed] := args then
+    return if (← Routines.fuzz seconds.toNat! seed.toNat!).failures = 0 then 0 else 1
   let t ← Routines.run
   IO.println s!"routines in C: {if Routines.inC then "on" else "off (all in Lean, the default; -K fast=true for them)"}; against their definitions (Routines.lean): \
     {t.count} comparisons, {t.failures} failures"
   if t.failures ≠ 0 then return 1
-  -- `lake exe growth routines`: the checks of the routines alone, as the coverage runs them, and their counts
+  -- `lake exe growth routines`: the checks of the routines alone, as the sanitizers and the coverage run them, and their counts
   if args == ["routines"] then
     IO.println s!"by check:\n{"\n".intercalate t.breakdown}"
     return 0
