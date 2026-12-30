@@ -21,7 +21,9 @@ statement in Lean, and the API reference.
 
 That the definitions of the specification, in [`json_spec/JsonSpec/Spec/`](json_spec/JsonSpec/Spec), say what the RFC
 says. The grammar and what it means are in one file, [`Rfc8259.lean`](json_spec/JsonSpec/Spec/Rfc8259.lean); what a
-parser and a generator are (§9, §10) is in [`Conformance.lean`](json_spec/JsonSpec/Spec/Conformance.lean). For the
+parser and a generator are (§9, §10) is in [`Conformance.lean`](json_spec/JsonSpec/Spec/Conformance.lean); and JSON
+Pointer (RFC 6901), its grammar and what a pointer refers to, is in
+[`Rfc6901.lean`](json_spec/JsonSpec/Spec/Rfc6901.lean). For the
 library there are in addition the definitions in which its theorems are stated, listed in the last section of
 [`ChallengeLib.lean`](json_lib_verif/ChallengeLib.lean). The proofs need not be read: Lean's kernel checks them, and
 it is trusted, with its three standard axioms. For what a compiled program rests on, see

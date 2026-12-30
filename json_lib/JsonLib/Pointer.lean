@@ -10,7 +10,11 @@ applied to, so a pointer is a list of strings, not a path (`Array PathSegment`).
 an error can be given to programs that expect pointers (`DecodeError.pointer`). A pointer in a URI fragment (`#/a/b`, RFC 6901,
 section 6) is not read: the fragment has to be decoded first. `Json.atPointer?` and `Doc.Node.atPointer?` find
 what a pointer points to. That parsing and writing are inverse, and that a pointer made from a path finds what `find?` finds, is
-proved in `JsonLibVerif/Pointer.lean`.
+proved in `JsonLibVerif/Pointer.lean`. That they agree with the specification of RFC 6901 (`json_spec/JsonSpec/Spec/Rfc6901.lean`)
+is proved in `JsonLibVerif/PointerSpec.lean`, with two deviations: under `keepFirst` or `keepLast` a repeated name finds the
+member that is kept, where the RFC says that evaluation fails (`keepAll` gives an error); and under
+`loneSurrogates := .replace` a name with a lone surrogate, read as U+FFFD, can be found by a pointer that by the RFC matches
+nothing.
 -/
 module
 
@@ -139,7 +143,9 @@ namespace Doc.Node
 variable {d : Doc}
 
 /-- What the pointer points to; `none` if there is nothing. It is an error only where a name is repeated under the option
-`keepAll`. From the root, `d.root.atPointer? p`, the pointer is followed from the whole document. -/
+`keepAll`, where RFC 6901 says that evaluation fails; under `keepFirst` and `keepLast` the member that is kept is found. With
+`loneSurrogates := .replace` names are compared after the replacement by U+FFFD, not as code points as the RFC says. From the
+root, `d.root.atPointer? p`, the pointer is followed from the whole document. -/
 def atPointer? (n : d.Node) (p : Pointer) : Except d.Error (Option d.Node) :=
   p.tokens.foldlM (init := some n) fun
     | none, _ => .ok none

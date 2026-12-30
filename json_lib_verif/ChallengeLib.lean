@@ -11,6 +11,7 @@ public import JsonLibVerif.ExampleTypes
 public import JsonLibVerif.TreeAccess
 public import JsonLibVerif.Lookup
 public import JsonLibVerif.Pointer
+public import JsonLibVerif.PointerSpec
 public import JsonLib.Stream
 
 /-!
@@ -698,6 +699,52 @@ theorem JsonLib.Guarantee.pointer_path {path : Array PathSegment} :
     (∀ (j v : Json), j.find? path = some v → j.atPointer? (Pointer.ofPath path) = some v) ∧
     (∀ (d : Doc) (n m : d.Node), n.find? path = .ok (some m) → n.atPointer? (Pointer.ofPath path) = .ok (some m)) := sorry
 
+/-! ### Against the specification of RFC 6901
+
+The statements above describe pointers in the library's own terms. The four below compare them with the specification of
+RFC 6901 in `json_spec/JsonSpec/Spec/Rfc6901.lean`: its grammar (`JsonPointer cs ts`: the text `cs` is a pointer whose
+tokens, decoded, are `ts`) and its evaluation (`Rfc6901.Evaluates n c ts r`: in what a text says, `c`, the tokens `ts` refer
+to `r`, a part of `c`, or nothing, or a name that is not unique, where `n` says what is done then). These rest on that
+specification, which has to be read with them. -/
+
+/-- **`Pointer.parse?` reads exactly the texts of the grammar of RFC 6901**, and gives their reference tokens, decoded (`~1`
+as `/` and `~0` as `~`). It refuses every other text. -/
+theorem JsonLib.Guarantee.pointer_parse_rfc (s : String) (p : Pointer) :
+    (Pointer.parse? s = some p ↔ JsonPointer s.toList (p.tokens.toList.map String.toList)) ∧
+    (Pointer.parse? s = none ↔ ¬ IsJsonPointer s.toList) := sorry
+
+/-- **`toString` writes a text of the grammar of RFC 6901** whose reference tokens are those of the pointer. -/
+theorem JsonLib.Guarantee.pointer_toString_rfc (p : Pointer) :
+    JsonPointer (toString p).toList (p.tokens.toList.map String.toList) := sorry
+
+/-- **In a tree, `atPointer?` evaluates a pointer as RFC 6901 says** (section 4), in the value of the tree: what it finds is
+what the pointer refers to, and `none` means that the pointer refers to nothing. A tree has distinct names, so this holds
+for every choice `n` for names that are not unique. -/
+theorem JsonLib.Guarantee.pointer_tree_rfc (n : Rfc6901.NonUniqueNames) (j : Json) (p : Pointer) :
+    Rfc6901.Evaluates n j.value.content (p.tokens.toList.map String.toList)
+      (match j.atPointer? p with
+        | some v => .value v.value.content
+        | none => .nonexistent) := sorry
+
+/-- **In a document, `atPointer?` evaluates a pointer as RFC 6901 says** (section 4), in what the node says: a node that it
+finds says what the pointer refers to, `.ok none` means that the pointer refers to nothing, and an error that a name on the
+way is not unique. Where a name is not unique, RFC 6901 says that evaluation fails: the library does so under the option
+`keepAll`, and otherwise declares a choice, the first member under `keepFirst` and the last under `keepLast`. Under
+`reject` a text with a repeated name is refused, so the choice of the last, which the statement names for it, is never
+used. Names are compared as code points if lone surrogates are not replaced: replaced by U+FFFD, `"\uD800"` would be found
+by the token `"\uFFFD"`, which the RFC says matches nothing. -/
+theorem JsonLib.Guarantee.pointer_doc_rfc {d : Doc} {m : d.Node} {c : Content} (h : m.Says c)
+    (hs : d.options.loneSurrogates ≠ .replace) (p : Pointer) :
+    let n : Rfc6901.NonUniqueNames := match d.options.repeatedNames with
+      | .keepFirst => .first
+      | .keepAll => .fail
+      | .keepLast | .reject => .last
+    let ts := p.tokens.toList.map String.toList
+    match m.atPointer? p with
+    | .ok (some m') => ∃ c', m'.Says c' ∧ Rfc6901.Evaluates n c ts (.value c')
+    | .ok none => Rfc6901.Evaluates n c ts .nonexistent
+    | .error _ => Rfc6901.Evaluates n c ts .nonUnique := sorry
+
 /-! ## Trees: accessors, JSON Merge Patch, and writing typed data with options -/
 
 /-- **The accessors of a tree** return their part exactly for a value of their kind, and `kind` says which kind a value
@@ -751,8 +798,8 @@ is not part of the package: `lake build` does not build it, and nothing in the p
 A statement says no more than the words in it. Somebody has to read these definitions and
 agree that they mean what their names say. (`scripts/check_trusted.lean` checks that none is missing in this list.)
 First the specification, `json_spec/JsonSpec/Spec/`: what a JSON text is, what it says, and what `Parser.Conforms`,
-`Parser.Enforces` and `Generator.Conforms` demand; for floats also `JsonSpec/Related/Interoperability.lean`. Then, of
-this package (directory `JsonLibVerif/`):
+`Parser.Enforces` and `Generator.Conforms` demand, and what a JSON Pointer is and refers to (`Spec/Rfc6901.lean`); for
+floats also `JsonSpec/Related/Interoperability.lean`. Then, of this package (directory `JsonLibVerif/`):
 
 * *The declarations* `Doc.declaration` and `Json.declaration` (`Conforms.lean`), with `ReadOptions.limit`
   (`Limit.lean`), `ReadOptions.treatment` (`Refuse.lean`) and `ReadOptions.policy` (`Tree.lean`). They say which choices
@@ -803,5 +850,7 @@ read and write need not be read, though some of the definitions above use them: 
 accessors of its nodes, `elems?`, `allMembers?`, `units?`, `str?`, `kind`, `start`, `source` and `position`. What these
 return is stated in the section "What a document returns". For JSON Pointer, the type `Pointer` (`JsonLib/Pointer.lean`)
 is a list of tokens; the statements say what its text is, relate `toString` and `Pointer.parse?` to each other, say what
-`atPointer?` finds, token by token, and relate it to `find?`.
+`atPointer?` finds, token by token, and relate it to `find?`. The four statements that end in `_rfc` also rest on the
+specification of RFC 6901, `json_spec/JsonSpec/Spec/Rfc6901.lean` (`JsonPointer`, `IsJsonPointer`, `Rfc6901.Evaluates`),
+and on `Json.value` and `Doc.Node.Says` above.
 -/

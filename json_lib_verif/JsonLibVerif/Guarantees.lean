@@ -18,6 +18,7 @@ public import JsonLibVerif.Navigate
 public import JsonLibVerif.TreeAccess
 public import JsonLibVerif.Lookup
 public import JsonLibVerif.Pointer
+public import JsonLibVerif.PointerSpec
 public import JsonLibVerif.StreamPieces
 public import JsonLibVerif.StreamMember
 public import JsonLibVerif.StreamOthers
@@ -689,6 +690,35 @@ theorem pointer_path {path : Array PathSegment} :
     (∀ (j v : Json), j.find? path = some v → j.atPointer? (Pointer.ofPath path) = some v) ∧
     (∀ (d : Doc) (n m : d.Node), n.find? path = .ok (some m) → n.atPointer? (Pointer.ofPath path) = .ok (some m)) :=
   ⟨fun _ _ h => Json.atPointer?_ofPath h, fun _ _ _ h => Doc.Node.atPointer?_ofPath h⟩
+
+theorem pointer_parse_rfc (s : String) (p : Pointer) :
+    (Pointer.parse? s = some p ↔ JsonPointer s.toList (p.tokens.toList.map String.toList)) ∧
+    (Pointer.parse? s = none ↔ ¬ IsJsonPointer s.toList) :=
+  ⟨Pointer.parse?_eq_some_iff, Pointer.parse?_eq_none_iff⟩
+
+theorem pointer_toString_rfc (p : Pointer) :
+    JsonPointer (toString p).toList (p.tokens.toList.map String.toList) :=
+  Pointer.jsonPointer_toString p
+
+theorem pointer_tree_rfc (n : Rfc6901.NonUniqueNames) (j : Json) (p : Pointer) :
+    Rfc6901.Evaluates n j.value.content (p.tokens.toList.map String.toList)
+      (match j.atPointer? p with
+        | some v => .value v.value.content
+        | none => .nonexistent) :=
+  Json.evaluates_atPointer? n j p
+
+theorem pointer_doc_rfc {d : Doc} {m : d.Node} {c : Content} (h : m.Says c)
+    (hs : d.options.loneSurrogates ≠ .replace) (p : Pointer) :
+    let n : Rfc6901.NonUniqueNames := match d.options.repeatedNames with
+      | .keepFirst => .first
+      | .keepAll => .fail
+      | .keepLast | .reject => .last
+    let ts := p.tokens.toList.map String.toList
+    match m.atPointer? p with
+    | .ok (some m') => ∃ c', m'.Says c' ∧ Rfc6901.Evaluates n c ts (.value c')
+    | .ok none => Rfc6901.Evaluates n c ts .nonexistent
+    | .error _ => Rfc6901.Evaluates n c ts .nonUnique :=
+  Doc.Node.evaluates_atPointer? h hs p
 
 /-! ## Trees: accessors, JSON Merge Patch, and writing typed data with options -/
 
