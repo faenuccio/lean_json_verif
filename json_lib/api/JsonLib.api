@@ -1,3 +1,15 @@
+inductive JsonLib.ArrayAt : Type
+ctor JsonLib.ArrayAt.member : String → JsonLib.ArrayAt
+ctor JsonLib.ArrayAt.root : JsonLib.ArrayAt
+inductive JsonLib.ArrayReader : Type
+inductive JsonLib.ArrayReader.Fed : Type → Type
+ctor JsonLib.ArrayReader.Fed.more : {β : Type} → JsonLib.ArrayReader → β → JsonLib.ArrayReader.Fed β
+ctor JsonLib.ArrayReader.Fed.stopped : {β : Type} → β → Nat → JsonLib.ArrayReader.Fed β
+def JsonLib.ArrayReader.feed : {m : Type → Type} → [Monad m] → {α β : Type} → [JsonLib.FromJson α] → (β → α → m (ForInStep β)) → JsonLib.ArrayReader → ByteArray → β → m (Except JsonLib.StreamError (JsonLib.ArrayReader.Fed β))
+def JsonLib.ArrayReader.finish : {β : Type} → JsonLib.ArrayReader → β → Except JsonLib.StreamError (JsonLib.StreamEnd β)
+def JsonLib.ArrayReader.foldPieces : {m : Type → Type} → [Monad m] → {α β : Type} → [JsonLib.FromJson α] → (β → α → m (ForInStep β)) → JsonLib.ArrayReader → β → List ByteArray → m (Except JsonLib.StreamError (JsonLib.StreamEnd β))
+def JsonLib.ArrayReader.read : (α : Type) → [JsonLib.FromJson α] → List ByteArray → optParam JsonLib.StreamOptions { } → Except JsonLib.StreamError (Array α × Array (String × JsonLib.Json))
+def JsonLib.ArrayReader.start : optParam JsonLib.StreamOptions { } → JsonLib.ArrayReader
 inductive JsonLib.ConvertError : Type
 ctor JsonLib.ConvertError.negative : JsonLib.ConvertError
 ctor JsonLib.ConvertError.notInteger : JsonLib.ConvertError
@@ -303,6 +315,24 @@ ctor JsonLib.RepeatedNames.keepFirst : JsonLib.RepeatedNames
 ctor JsonLib.RepeatedNames.keepLast : JsonLib.RepeatedNames
 def JsonLib.RepeatedNames.ofNat : Nat → JsonLib.RepeatedNames
 ctor JsonLib.RepeatedNames.reject : JsonLib.RepeatedNames
+inductive JsonLib.StreamEnd : Type → Type
+ctor JsonLib.StreamEnd.complete : {β : Type} → β → Nat → Array (String × JsonLib.Json) → JsonLib.StreamEnd β
+ctor JsonLib.StreamEnd.stopped : {β : Type} → β → Nat → JsonLib.StreamEnd β
+inductive JsonLib.StreamError : Type
+ctor JsonLib.StreamError.decode : JsonLib.DecodeError → JsonLib.StreamError
+ctor JsonLib.StreamError.elementTooLarge : Nat → JsonLib.Position → Nat → JsonLib.StreamError
+ctor JsonLib.StreamError.missingMember : String → JsonLib.StreamError
+ctor JsonLib.StreamError.notArray : JsonLib.Position → JsonLib.StreamError
+ctor JsonLib.StreamError.notObject : JsonLib.Position → JsonLib.StreamError
+ctor JsonLib.StreamError.otherTooLarge : JsonLib.Position → Nat → JsonLib.StreamError
+ctor JsonLib.StreamError.parse : JsonLib.ParseError → JsonLib.StreamError
+ctor JsonLib.StreamError.repeatedMember : String → JsonLib.Position → JsonLib.StreamError
+inductive JsonLib.StreamOptions : Type
+def JsonLib.StreamOptions.maxElementBytes : JsonLib.StreamOptions → Nat
+def JsonLib.StreamOptions.maxOtherBytes : JsonLib.StreamOptions → Nat
+ctor JsonLib.StreamOptions.mk : JsonLib.ArrayAt → JsonLib.ReadOptions → Nat → Nat → JsonLib.StreamOptions
+def JsonLib.StreamOptions.read : JsonLib.StreamOptions → JsonLib.ReadOptions
+def JsonLib.StreamOptions.target : JsonLib.StreamOptions → JsonLib.ArrayAt
 inductive JsonLib.ToJson : Type u → Type u
 def JsonLib.ToJson.append : {α : Type u} → [self : JsonLib.ToJson α] → α → String → String
 theorem JsonLib.ToJson.append_eq : ∀ {α : Type u} [self : JsonLib.ToJson α] (a : α) (out : String), JsonLib.ToJson.append a out = (JsonLib.toJson a).appendTo out
@@ -314,11 +344,14 @@ def JsonLib.WriteOptions.asciiOnly : JsonLib.WriteOptions → Bool
 def JsonLib.WriteOptions.layout : JsonLib.WriteOptions → JsonLib.Layout
 ctor JsonLib.WriteOptions.mk : JsonLib.Layout → Bool → JsonLib.WriteOptions
 def JsonLib.describePath : Array JsonLib.PathSegment → String
+def JsonLib.foldArray : (α : Type) → [JsonLib.FromJson α] → {β : Type} → IO.FS.Stream → (β → α → IO (ForInStep β)) → β → optParam JsonLib.StreamOptions { } → optParam Nat 65536 → IO (Except JsonLib.StreamError (JsonLib.StreamEnd β))
+def JsonLib.foldArrayOfFile : (α : Type) → [JsonLib.FromJson α] → {β : Type} → System.FilePath → (β → α → IO (ForInStep β)) → β → optParam JsonLib.StreamOptions { } → optParam Nat 65536 → IO (Except JsonLib.StreamError (JsonLib.StreamEnd β))
 def JsonLib.fromBytes? : (α : Type) → [JsonLib.FromJson α] → ByteArray → optParam JsonLib.ReadOptions { } → Except JsonLib.ReadError α
 def JsonLib.fromJson? : (α : Type) → [JsonLib.FromJson α] → JsonLib.Json → optParam (Option Nat) none → Except JsonLib.DecodeError α
 def JsonLib.fromString? : (α : Type) → [JsonLib.FromJson α] → String → optParam JsonLib.ReadOptions { } → Except JsonLib.ReadError α
 instance JsonLib.instCoeNatPathSegment : Coe Nat JsonLib.PathSegment
 instance JsonLib.instCoeStringPathSegment : Coe String JsonLib.PathSegment
+instance JsonLib.instDecidableEqArrayAt : DecidableEq JsonLib.ArrayAt
 instance JsonLib.instDecidableEqConvertError : DecidableEq JsonLib.ConvertError
 instance JsonLib.instDecidableEqDecodeError : DecidableEq JsonLib.DecodeError
 instance JsonLib.instDecidableEqJsonKind : DecidableEq JsonLib.JsonKind
@@ -335,6 +368,8 @@ instance JsonLib.instDecidableEqPosition : DecidableEq JsonLib.Position
 instance JsonLib.instDecidableEqReadError : DecidableEq JsonLib.ReadError
 instance JsonLib.instDecidableEqReadOptions : DecidableEq JsonLib.ReadOptions
 instance JsonLib.instDecidableEqRepeatedNames : DecidableEq JsonLib.RepeatedNames
+instance JsonLib.instDecidableEqStreamError : DecidableEq JsonLib.StreamError
+instance JsonLib.instDecidableEqStreamOptions : DecidableEq JsonLib.StreamOptions
 instance JsonLib.instDecidableEqWriteOptions : DecidableEq JsonLib.WriteOptions
 instance JsonLib.instFromJsonArray : {α : Type} → [JsonLib.FromJson α] → JsonLib.FromJson (Array α)
 instance JsonLib.instFromJsonBool : JsonLib.FromJson Bool
@@ -363,6 +398,7 @@ instance JsonLib.instHashableJsonNumber : Hashable JsonLib.JsonNumber
 instance JsonLib.instInhabitedJson : Inhabited JsonLib.Json
 instance JsonLib.instInhabitedPointer : Inhabited JsonLib.Pointer
 instance JsonLib.instOfNatPathSegment : {i : Nat} → OfNat JsonLib.PathSegment i
+instance JsonLib.instReprArrayAt : Repr JsonLib.ArrayAt
 instance JsonLib.instReprConvertError : Repr JsonLib.ConvertError
 instance JsonLib.instReprDecodeError : Repr JsonLib.DecodeError
 instance JsonLib.instReprJsonKind : Repr JsonLib.JsonKind
@@ -377,6 +413,8 @@ instance JsonLib.instReprPosition : Repr JsonLib.Position
 instance JsonLib.instReprReadError : Repr JsonLib.ReadError
 instance JsonLib.instReprReadOptions : Repr JsonLib.ReadOptions
 instance JsonLib.instReprRepeatedNames : Repr JsonLib.RepeatedNames
+instance JsonLib.instReprStreamError : Repr JsonLib.StreamError
+instance JsonLib.instReprStreamOptions : Repr JsonLib.StreamOptions
 instance JsonLib.instReprWriteOptions : Repr JsonLib.WriteOptions
 instance JsonLib.instToJsonArray : {α : Type} → [JsonLib.ToJson α] → JsonLib.ToJson (Array α)
 instance JsonLib.instToJsonBool : JsonLib.ToJson Bool
@@ -404,6 +442,7 @@ instance JsonLib.instToJsonUnit : JsonLib.ToJson Unit
 instance JsonLib.instToStringDecodeError : ToString JsonLib.DecodeError
 instance JsonLib.instToStringParseError : ToString JsonLib.ParseError
 instance JsonLib.instToStringReadError : ToString JsonLib.ReadError
+instance JsonLib.instToStringStreamError : ToString JsonLib.StreamError
 def JsonLib.jsonName.quot : Lean.ParserDescr
 def JsonLib.jsonName_ : Lean.ParserDescr
 def JsonLib.jsonTree.quot : Lean.ParserDescr

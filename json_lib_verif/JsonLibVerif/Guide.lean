@@ -139,6 +139,16 @@ def pieces : List ByteArray := ["[1, 2".toUTF8, "0, ".toUTF8, "3]".toUTF8]
 
 #guard (Reader.read pieces).toOption.bind (fun d => (d.decode? (Array Nat)).toOption) = some #[1, 20, 3]
 
+#guard (ArrayReader.read Nat ["{\"type\": \"A\", \"items\": [1, ".toUTF8, "2]}".toUTF8] { target := .member "items" }).toOption.map (·.1)
+  == some #[1, 2]
+
+/-- Add up the elements of `features`, each a number, in a file. -/
+def sumFeatures (path : System.FilePath) : IO Nat := do
+  match ← foldArrayOfFile Nat path (fun sum x => pure (.yield (sum + x))) 0 { target := .member "features" } with
+  | .ok (.complete sum _ _) => return sum
+  | .ok (.stopped sum _) => return sum
+  | .error e => throw (.userError (toString e))
+
 /-- Add up the lines of a stream, each an array of numbers. -/
 def sumLines (h : IO.FS.Stream) : IO Nat :=
   Doc.foldLines h (init := 0) fun sum _ r => do
