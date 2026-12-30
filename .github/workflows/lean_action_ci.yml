@@ -104,6 +104,16 @@ jobs:
           lake -K fast=true exe arithmetic
           # The routines are linked.
           nm .lake/build/bin/growth | grep -q json_lib_index_text || { echo "::error::-K fast=true did not link the routines in C"; exit 1; }
+      # The declarations under `c_routine` (the `@[extern]` definitions and their `@[csimp]` theorems) are elaborated in this mode
+      # only: the axioms and the kernel check of the job base do not see them. Lake keeps `fast=true` from the build above.
+      - name: The axioms and the kernel check in the fast mode
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: json_lib
+          auto-config: "false"
+          use-github-cache: "false"
+          axiom-audit: "true"
+          leanchecker: "true"
 
   # The specification package: `lake build` in json_spec/ builds the grammar, the checker and
   # its proofs, and the corpus theorems. It has no dependencies. The runner of a private repository has 8 GB
