@@ -380,7 +380,7 @@ its line. The line and the column of a position are those in the stream; `offset
 `skipBom` only the first line may begin with a byte order mark. For input from others set the limit `maxBytes`: it holds for each line,
 and a line without a limit needs about three times its length while it arrives.
 
-| Where the lines are | Use | MB/s (fast mode), lines of 100 bytes / 1 KB |
+| Where the lines are | Use | MB/s (all in Lean, #38), lines of 100 bytes / 1 KB |
 |---|---|--:|
 | in a file | `Doc.foldLinesOfFile` | 304 / 417 |
 | in a stream that ends by itself, such as a pipe | `Doc.foldLines h f init (blocks := true)` | not measured; the same code |
@@ -406,7 +406,7 @@ Each piece has an operating system thread of its own; the pieces are limited by 
 cores, so a very large `tasks` starts hundreds of threads, and needs more memory (100 MB of short lines: 239 MB with 8 tasks, 349 MB
 with 64).
 
-| MB/s (fast mode), i7-12700, `f` keeps a number | 1 task | 2 | 4 | 8 |
+| MB/s (all in Lean, #112), i7-12700, `f` keeps a number | 1 task | 2 | 4 | 8 |
 |---|--:|--:|--:|--:|
 | 1 000 000 lines of 100 bytes | 414 | 727 | 1310 | 2103 |
 | 100 000 lines of 1 KB | 693 | 1218 | 2307 | 3651 |
