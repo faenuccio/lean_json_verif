@@ -69,7 +69,7 @@ The reader is a pure state machine fed with pieces. Between elements it reads by
 
 The guarantees will be stated in `ChallengeLib.lean` as for the other readers:
 
-- **Pieces.** However the input is cut, the fold gives the same result: `read ps = read [join ps]`.
+- **Pieces.** However the input is cut, the fold gives the same result: `read ps = read [join ps]`. Proved: `JsonLib.Guarantee.stream_pieces`, and `stream_pieces_fold` for `foldPieces` in any lawful monad, for an input shorter than `USize.size` (`JsonLibVerif/StreamPieces.lean`).
 - **Agreement.** If the fold completes, `Doc.parseBytes` with the caller's options accepts the whole input; each element of the target array, read alone by `fromBytes?` with the element options above, gives the value the callback received, in order; and the other members are those of the root, kept as `repeatedNames` says, without the target.
 - **Errors.** An error is the first refusal in input order, as stated under precedence, where an element counts as one unit, refused once its end is known, where the scan stops at an error in a string or a bracket of the wrong kind, or at the first byte beyond `maxElementBytes`; when it also belongs to the earliest pass of `Doc.parseBytes` that finds a refusal, it is that error, with the same kind and position.
 - **Stop.** If the fold stops, the input up to the last delivered element is a prefix of a JSON text.

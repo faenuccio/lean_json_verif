@@ -18,6 +18,7 @@ public import JsonLibVerif.Navigate
 public import JsonLibVerif.TreeAccess
 public import JsonLibVerif.Lookup
 public import JsonLibVerif.Pointer
+public import JsonLibVerif.StreamPieces
 
 public section
 
@@ -502,6 +503,15 @@ theorem lines_position {ps : List ByteArray} {o : ReadOptions} {k : Nat} {r : Ex
 theorem lines_parallel {β : Type} (a : ByteArray) (f : Nat → Except ParseError Doc → β) (o : ReadOptions)
     (tasks : Nat) : LineReader.readParallel a f o tasks = (LineReader.read [a] o).map fun r => f r.1 r.2 :=
   LineReader.readParallel_eq a f o tasks
+
+theorem stream_pieces {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions}
+    (hs : (join ps).size < USize.size) : ArrayReader.read α ps o = ArrayReader.read α [join ps] o :=
+  ArrayReader.read_join α ps o hs
+
+theorem stream_pieces_fold {m : Type → Type} [Monad m] [LawfulMonad m] {α β : Type} [FromJson α]
+    (f : β → α → m (ForInStep β)) (init : β) {ps : List ByteArray} {o : StreamOptions} (hs : (join ps).size < USize.size) :
+    ArrayReader.foldPieces f (ArrayReader.start o) init ps = ArrayReader.foldPieces f (ArrayReader.start o) init [join ps] :=
+  ArrayReader.foldPieces_join f o init ps hs
 
 theorem pointer_text (p : Pointer) (s : String) :
     Pointer.parse? (toString p) = some p ∧ (Pointer.parse? s = some p → toString p = s) :=

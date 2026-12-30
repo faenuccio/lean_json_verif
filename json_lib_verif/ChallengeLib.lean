@@ -11,6 +11,7 @@ public import JsonLibVerif.ExampleTypes
 public import JsonLibVerif.TreeAccess
 public import JsonLibVerif.Lookup
 public import JsonLibVerif.Pointer
+public import JsonLib.Stream
 
 /-!
 # What is proved about the library
@@ -23,8 +24,9 @@ of Lean, `propext`, `Classical.choice` and `Quot.sound`. Each name is explained 
 
 **What the theorems are not about.** They are about functions as Lean defines them, and not about compiled code, time,
 memory or the stack. Nothing is proved about `Doc.parseStream` and `Doc.foldLines`, which read from a stream; they use
-the functions of the section on texts in pieces. Where a text has to be shorter than `USize.size`, this is the number of bytes that
-the machine can address (2^64 or 2^32), so no text in memory is excluded.
+the functions of the section on texts in pieces. Nor is anything proved about `foldArray` and `foldArrayOfFile`, which read
+the elements of an array from a stream; they use `ArrayReader`, which is in that section too. Where a text has to be shorter
+than `USize.size`, this is the number of bytes that the machine can address (2^64 or 2^32), so no text in memory is excluded.
 
 This is a choice of the main theorems. The head of each file in `JsonLibVerif/` says what else is proved. How the
 proofs are checked, and which definitions a reader has to trust, is said in the last two sections.
@@ -473,6 +475,18 @@ theorem JsonLib.Guarantee.lines_position {ps : List ByteArray} {o : ReadOptions}
 and a result, in the same order, whatever the number of tasks. -/
 theorem JsonLib.Guarantee.lines_parallel {β : Type} (a : ByteArray) (f : Nat → Except ParseError Doc → β) (o : ReadOptions)
     (tasks : Nat) : LineReader.readParallel a f o tasks = (LineReader.read [a] o).map fun r => f r.1 r.2 := sorry
+
+/-- However a text is cut into pieces, `ArrayReader` gives the same elements and other members, or the same error, as for the
+text in one piece, if the text is shorter than `USize.size`. -/
+theorem JsonLib.Guarantee.stream_pieces {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions}
+    (hs : (join ps).size < USize.size) : ArrayReader.read α ps o = ArrayReader.read α [join ps] o := sorry
+
+/-- More: the function given to the fold gets the same elements, in the same order, and the fold ends in the same way, in any
+monad that obeys the monad laws. So the same calls of the function are made, with the same effects. -/
+theorem JsonLib.Guarantee.stream_pieces_fold {m : Type → Type} [Monad m] [LawfulMonad m] {α β : Type} [FromJson α]
+    (f : β → α → m (ForInStep β)) (init : β) {ps : List ByteArray} {o : StreamOptions} (hs : (join ps).size < USize.size) :
+    ArrayReader.foldPieces f (ArrayReader.start o) init ps = ArrayReader.foldPieces f (ArrayReader.start o) init [join ps] :=
+  sorry
 
 /-! ## JSON Pointer (RFC 6901) -/
 

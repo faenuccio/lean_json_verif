@@ -71,6 +71,8 @@
     "JsonLib.Guarantee.lines",
     "JsonLib.Guarantee.lines_position",
     "JsonLib.Guarantee.lines_parallel",
+    "JsonLib.Guarantee.stream_pieces",
+    "JsonLib.Guarantee.stream_pieces_fold",
     "JsonLib.Guarantee.pointer_text",
     "JsonLib.Guarantee.pointer_escapes",
     "JsonLib.Guarantee.pointer_step",

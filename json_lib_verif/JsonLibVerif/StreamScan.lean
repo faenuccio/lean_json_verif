@@ -8,8 +8,9 @@ window (`scan_eq`); that covers the fast path (`stringEnd_strScan`). So the scan
 pieces: scanning `a ++ b` is scanning `a`, then going on in `b` from the state kept in the phase (`scan_append`). `strScan_append`
 is the same for names.
 
-All lemmas assume that the bytes are fewer than `USize.size`, and, inside an array or object, that the depth plus the bytes still
-to scan is too, since `scanW` counts the depth in a `USize`.
+The lemmas about `scan` assume that the bytes are fewer than `USize.size`, and, inside an array or object, that the depth plus the
+bytes still to scan is too, since `scanW` counts the depth in a `USize`. They also assume that the scan is one that `feedFrom`
+can be in (`Scan.Valid`): `scan_append` is false for others.
 -/
 module
 
@@ -805,7 +806,9 @@ include hs
 /-- The scan of `a ++ b` from `i` in `a`, in a window that ends at `E` or at the end of the bytes, as `feedFrom` takes it: that of
 `a`, unless that stops with `.more` before `E`, at the end of `a`; then the scan goes on in `b` from where it stopped, with the
 scan that `feedFrom` keeps in the phase (`sc.carry`, which is `{ sc with depth := s.depth, kinds := s.kinds, str := s.str,
-esc := s.esc }`), and in the window that is left. So the scan does not depend on where the text is cut. -/
+esc := s.esc }`), and in the window that is left. So the scan does not depend on where the text is cut. The scan `sc` has to be
+one that `feedFrom` can be in (`sc.Valid`; the statement is false for others), and the depth plus the bytes still to scan below
+`USize.size`. -/
 theorem scan_append {E : Nat} {sc : Scan} {i : Nat} (hi : i ≤ a.size) (hiE : i ≤ E) (hv : sc.Valid)
     (hd : sc.scalar = false → sc.depth + ((a ++ b).size - i) < USize.size) :
     scan (a ++ b) (min (a ++ b).size E) sc i =
