@@ -126,7 +126,7 @@ theorem posAt_inside {T P R U : ByteArray} {r : ArrayReader} {p : Nat} (hW : T +
   obtain ⟨hb, hbs, h1, h2⟩ := hr.buf hk
   have hU : (T ++ P).size = T.size + P.size := ByteArray.size_append
   by_cases hmp : r.mark ≤ p
-  · simp only [posAt, hmp, ↓reduceIte]; rw [ posIn_inside hW hr hmp hpP]
+  · simp only [posAt, hmp, ↓reduceIte]; rw [posIn_inside hW hr hmp hpP]
   · have hb' : r.buf = (T ++ P).extract r.bufStart r.pos := by rw [hb, ← hW, extract_append_within (by omega)]
     have hat : r.bufAt P T.size = posOf (T ++ P) r.bomBytes r.bufStart := by
       rw [bufAt_inside hW hr hk hpos, ← hW, posOf_append_within (X := T ++ P) (by omega)]
@@ -158,7 +158,6 @@ theorem posAt_append_left {r : ArrayReader} {a : ByteArray} (b : ByteArray) {bas
 theorem err_append_left {β : Type} {r : ArrayReader} {a : ByteArray} (b : ByteArray) {base : Nat} (hp : r.pos ≤ base + a.size)
     (k : ParseError.Kind) : (r.err (a ++ b) base k : Except StreamError β) = r.err a base k := by
   unfold err; rw [posIn_append_left b hp]
-
 
 /-! ## Scans in the second piece -/
 
@@ -208,8 +207,7 @@ theorem ready_start (o : StreamOptions) : Ready ByteArray.empty (start o) where
       scan := fun _ h => by rcases h with h | h <;> cases h }
   bufPos := fun _ => rfl
 
-
-/-- What `feedFrom` does with the byte `b` outside a name, an element or another member, with `at` the position of `b`: the
+/-- What `feedFrom` does with the byte `b` outside a name, an element or another member, with `at'` the position of `b`: the
 reader after it, or the error. -/
 @[expose] def stepByte (r : ArrayReader) (b : UInt8) (at' : Position) : Except StreamError ArrayReader :=
   let o := r.options
