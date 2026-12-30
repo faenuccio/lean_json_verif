@@ -585,6 +585,7 @@ Helpers that nothing public needs are in the namespace `JsonLib.Internal` (for e
 | `Edit` | building and changing a tree: `mkObj`, `find?`, `set`, `erase`, `modify`, `mergePatch` (RFC 7396) |
 | `Literals` | number literals, coercions to `Json`, and `json%` |
 | `Write`, `Internal.Write` | `Json.write`, `appendTo`, `writeBytes`, `writeTo` |
+| `Internal.Decimal` | lemmas about decimal digits and strings of digits, for the proofs of the writer |
 | `Equal` | `==` and `hash` of trees |
 | `FromJson` | typed reading, without a tree; `decode?` and `decodeAt?` of a node |
 | `Pointer` | JSON Pointer (RFC 6901): `Pointer`, `parse?`, `toString`, `ofPath`, `atPointer?` of a tree and of a node, `DecodeError.pointer` |
