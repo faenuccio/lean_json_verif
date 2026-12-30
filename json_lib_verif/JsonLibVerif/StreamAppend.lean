@@ -218,7 +218,6 @@ theorem resume_elem {a b : ByteArray} {base i : Nat} {r : ArrayReader} {acc : β
   · simp only [h1, mt hc1.2 h1, decide_false, Bool.false_or]
     rfl
 
-
 /-- Another member that goes on from `a` into `b`: as `resume_elem`. -/
 theorem resume_other {a b : ByteArray} {base i : Nat} {r : ArrayReader} {acc : β} {sc : Scan}
     (hs : (a ++ b).size < USize.size) (hi : i < a.size) (hph : r.phase = .other sc) (hv : sc.Valid)
@@ -377,7 +376,6 @@ theorem resume_name {a b : ByteArray} {base i : Nat} {r : ArrayReader} {acc : β
     rfl
   · simp only [h1, mt hc1.2 h1, ↓reduceIte]
     rfl
-
 
 end
 
@@ -569,7 +567,6 @@ theorem append_elem (H : AppendHyps f T a b o B K g) {n i : Nat} {r : ArrayReade
     exact ih j (closeElem (r.take a i j)) acc' (show 2 * (a.size - j) + 0 < n by omega) hja
       (hr.rank0 rfl rfl rfl (by simp only [take, closeElem]; omega) (by simp only [take, closeElem]; omega) rfl rfl)
       (by simp only [take, closeElem]; omega) ho hB (noBom_of_rank0 rfl (by simp [closeElem]))
-
 
 theorem append_other (H : AppendHyps f T a b o B K g) {n i : Nat} {r : ArrayReader} {acc : β} {sc : Scan}
     (ih : AppendUpTo f T a b o B K g n) (hn : 2 * (a.size - i) + 1 < n + 1) (hi : i < a.size)

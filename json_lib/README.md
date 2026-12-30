@@ -336,7 +336,9 @@ One large array can also be larger than memory: the text itself (`ArrayAt.root`)
 values of `α` (`Json` for trees), `foldArray` through those of a stream that ends, and `ArrayReader` takes the text in pieces cut
 anywhere (`start`, `feed`, `finish`; `read` for a list of pieces). Each element is found by a scan that follows strings and
 brackets, and then read alone by `fromBytes?`; what lies between and around the elements is checked byte by byte, so the text is
-checked as by `Doc.parseBytes`, and errors have their place in the whole text. `f` may stop with `.done`: the result is then
+checked as by `Doc.parseBytes`, and errors have their place in the whole text. Where the text is cut does not matter: the
+pieces give the same elements, other members and errors as the text in one piece, and `f` gets the same calls (the guarantees
+`stream_pieces` and `stream_pieces_fold`, for a text shorter than `USize.size`). `f` may stop with `.done`: the result is then
 `StreamEnd.stopped`, and nothing after that element has been read but the byte that ends a number. `StreamEnd.complete` comes
 only after the end of the text, with the other members of the object, as `repeatedNames` keeps them. Before that, `f` may have
 had the elements of a text that is then refused: to change something only for a complete text, keep the changes aside until
@@ -626,8 +628,8 @@ and the bytes written, also by `writeCanonical`. Verdict and value are compared 
 (cd json_lib_fuzz && .lake/build/bin/json_server FILE)   # what the library and the checker say to one text
 ```
 
-`Doc.parseStream`, `Doc.foldLines`, `Doc.foldLinesOfFile`, `ArrayReader`, `foldArray` and `foldArrayOfFile` have no theorem. They are
-only tested.
+`Doc.parseStream`, `Doc.foldLines`, `Doc.foldLinesOfFile`, `foldArray` and `foldArrayOfFile` have no theorem. They are only
+tested. Of `ArrayReader`, only that the cuts do not matter is proved.
 
 ## Proved
 
@@ -749,6 +751,9 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `foldPiece_eq`: the function that `Doc.foldLines` applies to each piece gives on what `LineReader.feed` gives.
   `readParallel_eq`: with several tasks the results are those of `LineReader.read`, in the same order; the text is cut after 0x0A
   (`results_cut`, `splitLines_newline`) and each task numbers its lines on from the lines before (`newlines_eq`).
+* One array in pieces: `ArrayReader.read_join`, `foldPieces_join`: wherever the text is cut, `read` gives the same elements and
+  other members, or the same error, as for the text in one piece, and `foldPieces` makes the same calls of `f` in any lawful
+  monad, if the text is shorter than `USize.size` (`feed_append`: feeding `a ++ b` is feeding `a`, then `b`).
 * The order of members in the tree of a text (`Json.parse_ordered`, `Says.toJson_ordered`): in every object that in which the names
   first occur, whichever of the members with a name is kept.
 * Changing a tree, for every tree: `mkObj` gives the value of the members with the last of repeated names
@@ -813,11 +818,13 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * That the text of a part lies inside the text of the array or object.
 * `Doc.parseStream`, `Doc.foldLines` and `Doc.foldLinesOfFile`: that the stream is read to its end, piece by piece. They pass what they
   read to `Reader` and `LineReader`, to which the theorems apply.
-* Streams of one array (`ArrayReader`, `foldArray`, `foldArrayOfFile`): none of the guarantees planned in
-  [`streaming.md`](../docs/proposals/streaming.md#proofs-and-measurements) (pieces, agreement, errors, stop) has a theorem yet.
-  `ExampleArrayStream.lean` compares `ArrayReader` with a reference built on `Doc.parseBytes` under every cut, and checks stops
-  and one file. The fuzzer compares `ArrayReader` whole, in pieces and `foldArray` on a stream with each other, and with the
-  reference on random texts and options: in full where the reference accepts the text, the verdict alone where it refuses it.
+* Streams of one array (`ArrayReader`, `foldArray`, `foldArrayOfFile`): of the guarantees planned in
+  [`streaming.md`](../docs/proposals/streaming.md#proofs-and-measurements), pieces is proved (`stream_pieces`,
+  `stream_pieces_fold`: the cuts do not matter); agreement, errors and stop have no theorem yet, so nothing relates the elements
+  to `Doc.parseBytes`. `foldArray` and `foldArrayOfFile` are loops in `IO`, without a theorem. `ExampleArrayStream.lean`
+  compares `ArrayReader` with a reference built on `Doc.parseBytes` under every cut, and checks stops and one file. The fuzzer
+  compares `ArrayReader` whole, in pieces and `foldArray` on a stream with each other, and with the reference on random texts and
+  options: in full where the reference accepts the text, the verdict alone where it refuses it.
 
 The functions without a theorem are tried on small inputs in `Examples.lean`, `ExampleStream.lean` and `ExampleArrayStream.lean` of
 the proof package, and by the fuzzer.

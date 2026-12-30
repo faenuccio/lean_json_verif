@@ -178,6 +178,10 @@ shortTitle := "Guarantees"
 
 {guarantee JsonLib.Guarantee.lines_parallel}
 
+{guarantee JsonLib.Guarantee.stream_pieces}
+
+{guarantee JsonLib.Guarantee.stream_pieces_fold}
+
 # JSON Pointer (RFC 6901)
 
 {guarantee JsonLib.Guarantee.pointer_text}

@@ -110,6 +110,7 @@ theorem posIn_inside {T P R U : ByteArray} {r : ArrayReader} {p : Nat} (hW : T +
   rw [posIn_eq rfl hr.mark_ge hr.bom_le (hr.lines_in hW (Nat.le_trans hp hpP)) hp hpP, ← hW,
     posOf_append_within (X := T ++ P) (by rw [ByteArray.size_append]; exact hpP)]
 
+/-- In a name, an element or another member, `bufAt` gives the position of the start of `buf` in the whole text. -/
 theorem bufAt_inside {T P R U : ByteArray} {r : ArrayReader} (hW : T ++ P ++ R = U) (hr : Inside U T.size r)
     (hk : r.phase.rank = 1) (hpos : r.pos ≤ T.size + P.size) :
     r.bufAt P T.size = posOf U r.bomBytes r.bufStart := by
@@ -120,6 +121,7 @@ theorem bufAt_inside {T P R U : ByteArray} {r : ArrayReader} (hW : T ++ P ++ R =
   intro h3
   rw [h2 h3, ← hW, posOf_append_within (X := T ++ P) (by omega)]
 
+/-- In a name, `posAt` gives the position of a byte from the start of `buf` to the end of the piece in the whole text. -/
 theorem posAt_inside {T P R U : ByteArray} {r : ArrayReader} {p : Nat} (hW : T ++ P ++ R = U) (hr : Inside U T.size r)
     (hk : r.phase.rank = 1) (hpos : r.pos ≤ T.size + P.size) (hsp : r.bufStart ≤ p) (hpP : p ≤ T.size + P.size) :
     r.posAt P T.size p = posOf U r.bomBytes p := by
@@ -174,6 +176,7 @@ theorem scan_shift {E k : Nat} {sc : Scan} (hk : k ≤ b.size) (hkE : k ≤ E) (
   rw [scan_eq_min hs (by omega) (by omega) hv (fun h => by have := hd h; omega), scan_eq_min hb hkE hk hv hd,
     scanRef_append_right]
 
+/-- `scan_shift` for a name. -/
 theorem strScan_shift {E k : Nat} (hk : k ≤ b.size) (esc : Bool) :
     strScan (a ++ b) (min (a ++ b).size (a.size + E)).toUSize (a.size + k).toUSize esc =
       (((strScan b (min b.size E).toUSize k.toUSize esc).1.toNat + a.size).toUSize,
@@ -327,6 +330,7 @@ theorem feedFrom_byte (h : i < a.size) (hp : r.phase.rank = 0) :
   all_goals (rename_i hq; simp only [stepByte, hq, err])
   all_goals (repeat' split) <;> simp_all
 
+/-- In a name, `feedFrom` with the result of `strScan` given. -/
 theorem feedFrom_name {esc esc' closed : Bool} {u : USize} {j : Nat} (h : i < a.size) (hp : r.phase = .name esc)
     (hs : strScan a (min a.size (i + r.nameRoom + 1)).toUSize i.toUSize esc = (u, esc', closed))
     (hj : max u.toNat (i + 1) = j) :
@@ -353,6 +357,7 @@ theorem feedFrom_name {esc esc' closed : Bool} {u : USize} {j : Nat} (h : i < a.
   simp only [nameRoom] at hs hj ⊢
   rw [hs]; dsimp only; rw [hj]; rfl
 
+/-- In another member, `feedFrom` with the result of `scan` given. -/
 theorem feedFrom_other {sc : Scan} {s : ScanOut} {j : Nat} (h : i < a.size) (hp : r.phase = .other sc)
     (hs : scan a (min a.size (i + r.otherRoom + 1)) sc i = s) (hj : max s.i i = j) :
     feedFrom f a base i r acc =
@@ -369,6 +374,7 @@ theorem feedFrom_other {sc : Scan} {s : ScanOut} {j : Nat} (h : i < a.size) (hp 
   all_goals (rename_i heq; rw [hp] at heq; cases heq)
   subst hs hj; rfl
 
+/-- In an element, `feedFrom` with the result of `scan` given. -/
 theorem feedFrom_elem {sc : Scan} {s : ScanOut} {j : Nat} (h : i < a.size) (hp : r.phase = .elem sc)
     (hs : scan a (min a.size (i + (r.options.maxElementBytes - r.buf.size) + 1)) sc i = s) (hj : max s.i i = j) :
     feedFrom f a base i r acc =
@@ -392,6 +398,7 @@ end
 
 theorem otherRoom_eq (r : ArrayReader) : r.otherRoom = r.options.maxOtherBytes - (r.otherBytes + r.buf.size) := rfl
 
+/-- Readers with the same core take a byte to readers with the same core, or to the same error. -/
 theorem stepByte_core {r r' : ArrayReader} (h : r'.core = r.core) (b : UInt8) (p : Position) :
     (stepByte r' b p).map core = (stepByte r b p).map core := by
   rw [core_moved h]
@@ -507,6 +514,7 @@ theorem take_append_left (r : ArrayReader) {a : ByteArray} (b : ByteArray) {i j 
     r.take (a ++ b) i j = r.take a i j := by
   simp only [take, extract_append_within hj]
 
+/-- `leave` changes only the mark, the lines and the position of the start of `buf`. -/
 theorem leave_eq_moved {r : ArrayReader} {a : ByteArray} {base : Nat} (h : r.mark ≤ base + a.size) :
     r.leave a base = r.moved (base + a.size) (r.leave a base).lines (r.leave a base).bufPos := by
   simp only [leave, h, ↓reduceIte, moved]
