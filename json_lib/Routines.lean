@@ -98,11 +98,23 @@ structure Tally where
   count : Nat := 0
   /-- Comparisons failed. -/
   failures : Nat := 0
+  /-- Comparisons made, by the name of the check (`lake exe growth routines` prints them). -/
+  byName : Std.HashMap String Nat := {}
 
 /-- Count a comparison; print the first failures. -/
 def Tally.check (t : Tally) (name : String) (ok : Bool) (detail : Unit → String) : IO Tally := do
   if !ok && t.failures < 20 then IO.println s!"routines: {name} differs from its definition: {detail ()}"
-  return { count := t.count + 1, failures := t.failures + (if ok then 0 else 1) }
+  return { count := t.count + 1, failures := t.failures + (if ok then 0 else 1),
+           byName := t.byName.alter name (some <| ·.getD 0 + 1) }
+
+/-- The comparisons of both. -/
+def Tally.merge (t u : Tally) : Tally :=
+  { count := t.count + u.count, failures := t.failures + u.failures,
+    byName := u.byName.fold (init := t.byName) fun m k n => m.insert k (m.getD k 0 + n) }
+
+/-- The comparisons by the name of the check, one line each. -/
+def Tally.breakdown (t : Tally) : List String :=
+  (t.byName.toList.mergeSort (fun a b => a.1 ≤ b.1)).map fun (k, n) => s!"  {k}: {n}"
 
 /-- The same string: the same characters, and the same length and size in the object (which the routines in C set). -/
 def same (s t : String) : Bool := s == t && s.length == t.length && s.utf8ByteSize == t.utf8ByteSize
@@ -883,6 +895,109 @@ def runWriter (t : Tally) (r : Rng) : IO (Tally × Rng) := do
 
 end
 
+/-! ## Direct tests at the bounds
+
+Inputs that the checks above do not reach: positions near the largest `USize` and `Nat`s that are not scalars (which the C takes
+as beyond every array), texts written at every length around their capacity when no one else holds them, an escape that makes
+the room grow in the middle of a string, and arrays long enough for the loops of 32 bytes and their last bytes. -/
+
+section
+open JsonLib
+
+/-- `slice` with the positions taken up to the size of the array, from Lean core: what `slice` gives for every `USize`. -/
+def sliceRef (a : ByteArray) (i j : Nat) : String :=
+  (String.fromUTF8? (a.extract (min i a.size) (min j a.size))).getD ""
+
+/-- The direct tests at the bounds. -/
+def runBounds (t : Tally) (r : Rng) : IO (Tally × Rng) := do
+  let t0 := t
+  let mut t := t
+  let mut r := r
+  -- From 2^63 on a position is not a scalar `Nat`, which `ByteArray.extract` of Lean core takes as a size to allocate: all in Lean,
+  -- `slice` and `extractString` run out of memory there (the library never gives such positions), so only the routines are tried.
+  let far : List Nat := [2 ^ 32, 2 ^ 63 - 1] ++ (if inC then [2 ^ 63, 2 ^ 64 - 2, 2 ^ 64 - 1] else [])
+  let arrays : List ByteArray := [ByteArray.empty, "a".toUTF8, "é€😀 ok".toUTF8, ByteArray.mk #[0x61, 0xFF, 0x62],
+    (String.ofList (List.replicate 40 'x')).toUTF8]
+  for a in arrays do
+    -- `slice` at positions near the largest `USize`: an empty string, or the bytes to the end
+    let ends := List.range (a.size + 2) ++ far
+    for i in ends do
+      for j in ends do
+        t ← t.check "slice far" (same (slice a i.toUSize j.toUSize) (sliceRef a i j)) fun _ => s!"{a} {i} {j}"
+    -- `extractString` from a `Nat` beyond the array, also one that is not a scalar: the empty string
+    for i in [a.size, a.size + 1, 2 ^ 32] ++ (if inC then [2 ^ 63 - 1, 2 ^ 63, 2 ^ 64, 2 ^ 70] else []) do
+      for j in [0, 1, a.size, a.size + 1] ++ (if inC then [2 ^ 63, 2 ^ 64, 2 ^ 70] else []) do
+        if hi : a.size ≤ i then
+          have h : (a.extract i j).IsValidUTF8 := by
+            rw [ByteArray.extract_eq_empty_iff.2 (Nat.le_trans (Nat.min_le_right _ _) hi)]
+            exact ByteArray.isValidUTF8_empty
+          t ← t.check "extractString far" (same (extractString a i j h) "") fun _ => s!"{a} {i} {j}"
+    -- the ends of strings from positions beyond the array
+    for i in far do
+      for esc in [false, true] do
+        t ← t.check "stringEnd far" (stringEnd a i.toUSize esc == 0) fun _ => s!"{a} {i} {esc}"
+        for l in levels do
+          t ← t.check "stringEnd far at a level" (stringEndAt l a i.toUSize esc == 0) fun _ => s!"level {l}: {a} {i}"
+    -- `floatAt` on every range, empty, reversed and beyond the array (from far positions `number` makes numbers of 2^63 digits)
+    let num := "-12.5e3".toUTF8
+    let b := a ++ num
+    for i in List.range (b.size + 3) do
+      for e in List.range (b.size + 3) do
+        t ← checkFloatAt t b i e
+  -- `floatAt` from 26 and 27 bytes on, where the routine leaves the number to Lean at once
+  for n in [17, 18, 19, 20, 24, 25, 26, 27, 28] do
+    for lead in ["", "-", "0.", "-0.000"] do
+      t ← checkFloat t (lead ++ String.ofList (List.replicate n '7'))
+      t ← checkFloat t (lead ++ "1" ++ String.ofList (List.replicate n '0') ++ "e-5")
+  -- `scalarEnd` with positions and bounds that are not scalars
+  let vs : Array Json := #[.null, .bool true, num false 1 0, .str "s", .arr #[], .null]
+  for n in [0, 3, 6, 7, 2 ^ 63, 2 ^ 64, 2 ^ 70] do
+    for i in [0, 1, 4, 5, 6, 7, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 64, 2 ^ 70] do
+      t ← t.check "scalarEnd far" (scalarEndDirect vs n i == scalarEnd vs n i) fun _ => s!"{n} {i}"
+  -- `pushRun` on an object with fewer names than values, from the first member: `""` for the names that are missing
+  for names in [#[], #["a"]] do
+    t ← t.check "pushRun without names"
+      (same (pushRunDirect false false true names vs 0 4 "x") (runRef false false true names vs 0 4 "x")) fun _ => s!"{names}"
+  -- `pushRun` with `i ≥ j`, also not scalars: `out` as it is
+  for (i, j) in [(2 ^ 64, 2 ^ 64), (2 ^ 64, 3), (2 ^ 70, 2 ^ 64), (2 ^ 63, 2 ^ 63), (7, 2)] do
+    for o in [false, true] do
+      t ← t.check "pushRun far" (same (pushRunDirect false false o #["a"] vs i j "x") (runRef false false o #["a"] vs i j "x"))
+        fun _ => s!"{i} {j} {o}"
+  -- texts that only these calls hold, of every length up to 80, so that the end of their room falls at every place of what is
+  -- written: the digits, a point, a string with escapes that make the room grow in the middle, a run
+  let us : List UInt64 := [0, 7, 42, 99999999, 12345678901234567890, 18446744073709551615]
+  let escapesOnly := String.ofList (List.replicate 40 '\x01')
+  let run : Array Json := #[.str "ab", num true 123 (-1), .null, .str escapesOnly, num false (2 ^ 62) 0, .bool false]
+  for k in [0:81] do
+    let out := String.ofList (List.replicate k 'z')
+    for u in us do
+      t ← t.check "pushIntegerC owned" (same (pushIntegerDirect (String.ofList out.toList) u) (out ++ digitsOf u))
+        fun _ => s!"{k} {u}"
+      for f in [0, 1, 19, 20, 21, 25] do
+        t ← t.check "pushPointC owned" (same (pushPointDirect (String.ofList out.toList) u f) (pointOf out u f))
+          fun _ => s!"{k} {u} {f}"
+    for s in ["", "a", "\"", escapesOnly, "é" ++ escapesOnly ++ "😀", String.ofList (List.replicate 33 'q') ++ "\n"] do
+      for ascii in [false, true] do
+        t ← t.check "pushStringC owned" (same (pushStringDirect ascii (String.ofList out.toList) s) (stringOf ascii out s))
+          fun _ => s!"{k} {ascii} {repr s}"
+    for o in [false, true] do
+      t ← t.check "pushRun owned"
+        (same (pushRunDirect true true o #["n", escapesOnly] run 0 run.size (String.ofList out.toList))
+          (runRef true true o #["n", escapesOnly] run 0 run.size out)) fun _ => s!"{k} {o}"
+  -- `ofBytes` and `slice` on long arrays, whose bytes are copied and checked 32 at a time: valid, and with one error near the end
+  for n in [31, 32, 33, 63, 64, 65, 1023, 1024, 1025, 4097] do
+    let (str, r1) := randomText r n; r := r1
+    let a := str.toUTF8
+    t ← checkOfBytes t a
+    t ← t.check "slice long" (same (slice a 0 a.size.toUSize) str) fun _ => s!"{n}"
+    for back in [1, 2, 3, 31, 32, 33] do
+      if back ≤ a.size then
+        t ← checkOfBytes t (a.set! (a.size - back) 0xFF)
+  IO.println s!"direct tests at the bounds: {t.count - t0.count} comparisons, {t.failures - t0.failures} failures"
+  return (t, r)
+
+end
+
 /-- All checks: the number of comparisons and of failures. -/
 def run : IO Tally := do
   let mut t : Tally := {}
@@ -1076,10 +1191,13 @@ def run : IO Tally := do
   -- runs of scalars in the writer
   let (t', r') ← runWriter t r
   t := t'; r := r'
+  -- the bounds that the checks above do not reach
+  let (t', r') ← runBounds t r
+  t := t'; r := r'
   -- the routines with vector instructions
   let (x, se, ob) ← runVectors r
   IO.println s!"routines with vector instructions, at the levels {levels}: indexText {x.t.count} comparisons ({x.json} texts JSON, \
     {x.other} not), stringEnd {se.count}, ofBytes {ob.count}; {x.t.failures + se.failures + ob.failures} failures"
-  return { count := t.count + x.t.count + se.count + ob.count, failures := t.failures + x.t.failures + se.failures + ob.failures }
+  return ((t.merge x.t).merge se).merge ob
 
 end Routines

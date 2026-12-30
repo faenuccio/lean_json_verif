@@ -115,6 +115,30 @@ jobs:
           axiom-audit: "true"
           leanchecker: "true"
 
+  # The lines and branches of `json_lib/c/routines.c` that the checks of `Routines.lean` run (llvm-cov), in the summary of the
+  # job, with each line that no check runs. It reports and does not fail: the lines that cannot run in a test are explained in
+  # `docs/documentation/routines.md`. It needs a full clang as `LEAN_CC`, which the runner has; it builds in `.lake/coverage`.
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: json_lib
+          auto-config: "false"
+          use-github-cache: "false"
+      - name: The lines and branches that the checks run
+        working-directory: json_lib
+        env:
+          CLANG: clang-18
+          LLVM_PROFDATA: llvm-profdata-18
+          LLVM_COV: llvm-cov-18
+        run: |
+          set -o pipefail
+          scripts/routines_coverage.sh | tee coverage.log
+          { echo '```'; sed -n '/^Filename/,$p' coverage.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
   # The specification package: `lake build` in json_spec/ builds the grammar, the checker and
   # its proofs, and the corpus theorems. It has no dependencies. The runner of a private repository has 8 GB
   # and 2 cores; the lakefiles give `lean` a limit of 2 GB for each module.

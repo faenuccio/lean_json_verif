@@ -1070,8 +1070,8 @@ which no theorem covers.
   no `implemented_by`, no `extern` but these (left out by default), and six `export`s, the definitions in Lean that the routines
   call back: the two for floats, two with which Lean's index goes on where the routine for the index stops, and two that the
   routine for runs of scalars calls (`pushParts` and `allCopied`).
-* **In the fast mode only, the layout of `Json` in memory**, which the routine for runs of scalars reads;
-  [see below](#the-routines-in-c).
+* **In the fast mode only, the layout of `Json` in memory**, which the two routines for runs of scalars (`json_lib_scalar_end`,
+  `json_lib_push_run`) read; [see below](#the-routines-in-c).
 * **Replacements in Lean's core library.** Where the compiled program takes another version of a function (`csimp`), a theorem
   proves the two equal. Core replaces operations
   by C code: those of `Nat` and `Int`, for large numbers with the library GMP (GNU Multiple Precision Arithmetic Library); of
@@ -1117,6 +1117,10 @@ is trusted is that each routine gives what its definition gives, for every input
 | `json_lib_scalar_end` | `scalarEnd values n i` | `JsonLib/Internal/Runs.lean` | the first position from `i` on, below `n` and the size, that holds an array or object: the tag of each value, without a call |
 | `json_lib_push_run` | `pushRun ascii js isObject names values i j out` | `JsonLib/Internal/Runs.lean` | the elements (or members) from `i` to `j - 1` of an array (or object) that are not arrays or objects, in the compact layout, by one call: commas, names and colons, `null`, `true`, `false`, numbers as `pushParts` writes them (the digits eight at a time at their final place; a coefficient or exponent that is not a scalar goes to `pushParts` in Lean), strings as `pushString` (up to 32 bytes looked at by words of 8 and copied by overlapping stores, longer ones checked by `allCopied` in Lean, those with something to escape as `json_lib_push_string`); room is asked for once for each value and grows as the runtime grows a string (from 64 KiB, at once to 640 KiB). `writePlain` uses it for two or more such values in a row; `writePlain_eq` proves that `writePlain` writes what `writeNear` writes. Only in the fast mode (`write_runs`); all in Lean, the default, `write` stays `writeNear` |
 
+For each routine, what the C assumes of its inputs and of the runtime, the theorem about the definition it replaces, its checks
+with their counts, and the lines and branches of `routines.c` that the checks run: [the routines in
+C](../docs/documentation/routines.md).
+
 They use only `lean.h` (allocation of a string, an array, a constructor, their fields), `malloc`, `realloc` and `free`, and change a
 string in place only when it is not shared and has room, as `String.push` does. When a string needs more room, they grow it as
 the runtime does (`string_ensure_capacity`): to its capacity plus the size wanted; a string that grows beyond 64 KiB goes at once
@@ -1136,7 +1140,10 @@ it, negative and non-negative numbers, coefficients and exponents that are not s
 string, and about 30,000 random trees, deep and wide, against `writeValue`, which has no runs; a change of the layout makes these
 checks fail. At compile time the routines check only what `lean.h` states: that an object field is one pointer, and that the tags
 up to `JSON_OBJ` are below `LeanMaxCtorTag`; Lean does not generate a header for `Json`. A comment by `inductive Json`
-(`JsonLib/Types.lean`) says that reordering its constructors or the fields of `number` means updating these constants.
+(`JsonLib/Types.lean`) says that reordering its constructors or the fields of `number` means updating these constants. The routine
+for the index builds, where `go` takes over, the open arrays and objects as a `Stack` (`array` tag 1, `object` tag 2, the entry as
+a boxed `Nat` and the rest) and passes the `Mode` as a byte; the comparisons of the index check the stack of every text that is
+not JSON.
 
 *Vector instructions.* Five routines look at many bytes at a time. On x86-64 they use SSE2 (16 bytes), which every such processor
 has, and AVX2 (32 bytes, with POPCNT), where the processor has it: which, is decided at the first call with the instruction CPUID

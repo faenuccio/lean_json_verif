@@ -948,6 +948,10 @@ def main (args : List String) : IO UInt32 := do
   IO.println s!"routines in C: {if Routines.inC then "on" else "off (all in Lean, the default; -K fast=true for them)"}; against their definitions (Routines.lean): \
     {t.count} comparisons, {t.failures} failures"
   if t.failures ≠ 0 then return 1
+  -- `lake exe growth routines`: the checks of the routines alone, as the coverage runs them, and their counts
+  if args == ["routines"] then
+    IO.println s!"by check:\n{"\n".intercalate t.breakdown}"
+    return 0
   let code ← (← IO.Process.spawn {
     cmd := "sh", args := #["-c", "ulimit -d 5242880 && exec \"$0\" \"$@\"", (← IO.appPath).toString] ++ args
     env := #[("GROWTH_LIMITED", some "1")] }).wait
