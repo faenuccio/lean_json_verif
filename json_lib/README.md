@@ -42,7 +42,7 @@ eleven small routines in C in place of their definitions in Lean, which reads an
 the routines are trusted: reviewed and tested against their definitions, not proved ([the routines in C](#the-routines-in-c)). To
 have it, add `options = { fast = "true" }` to the requirement of `JsonLib` above; in a `lakefile.lean`:
 
-```lean
+```
 require JsonLib from git "https://github.com/faenuccio/lean_json_verif" @ "master" / "json_lib"
   with NameMap.empty.insert `fast "true"
 ```
