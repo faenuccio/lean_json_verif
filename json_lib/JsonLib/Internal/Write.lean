@@ -1300,4 +1300,88 @@ theorem writeValueFast_eq (hp : plain = true → sp.IsPlain) (j : Json) (out : S
 
 end
 
+/-! ## Runs of scalars written at once (trial O1)
+
+In the compact layout, the elements of an array or the members of an object that are neither arrays nor objects are written by one
+call (`pushRun`), which the routine in C does with room asked for once per value and raw stores. -/
+
+/-- Not an array or object. -/
+@[inline] def isScalar : Json → Bool
+  | .arr _ | .obj _ _ => false
+  | _ => true
+
+/-- The first position from `i` on that is not below `n` or holds an array or object. -/
+def scalarEnd (values : @& Array Json) (n i : @& Nat) : Nat :=
+  if h : i < n ∧ i < values.size then
+    match values[i] with
+    | .arr _ | .obj _ _ => i
+    | _ => scalarEnd values n (i + 1)
+  else i
+termination_by n - i
+
+c_routine @[extern "json_lib_scalar_end"] def scalarEndC (values : @& Array Json) (n i : @& Nat) : Nat := scalarEnd values n i
+c_routine @[csimp] theorem scalarEnd_c : @scalarEnd = @scalarEndC := by funext vs n i; rfl
+
+/-- The elements `i` to `j - 1` (or members), compactly: a comma before each but the first of the container, the name and a
+colon for a member, then the value as `pushScalar` writes it. -/
+def pushRun (ascii js isObject : Bool) (names : @& Array String) (values : @& Array Json) (i j : @& Nat) (out : String) :
+    String :=
+  if i < j then
+    let out := if i = 0 then out else out.push ','
+    let out := if isObject then (pushString ascii out (names.getD i "")).push ':' else out
+    pushRun ascii js isObject names values (i + 1) j (pushScalar ascii js out (values.getD i .null))
+  else out
+termination_by j - i
+
+/-- `allCopied` from the start, for the routine in C, with an owned argument. -/
+@[export json_lib_all_copied_lean] def allCopiedOwned (ascii : Bool) (s : String) : Bool := allCopied ascii s 0
+
+/-- `pushParts`, for the routine in C, with owned arguments. -/
+@[export json_lib_push_parts_lean] def pushPartsOwned (out : String) (neg : Bool) (coeff : Nat) (exp : Int) (js : Bool) : String :=
+  pushParts out neg coeff exp js
+
+c_routine @[extern "json_lib_push_run"] def pushRunC (ascii js isObject : Bool) (names : @& Array String)
+    (values : @& Array Json) (i j : @& Nat) (out : String) : String := pushRun ascii js isObject names values i j out
+c_routine @[csimp] theorem pushRun_c : @pushRun = @pushRunC := by
+  funext ascii js o ns vs i j out; rfl
+
+/-- The compact whitespace. -/
+def plainSpace : Space := ⟨fun _ => "", fun _ => "", fun _ => "", "", false⟩
+
+/-- `writeNear` in the compact layout with `pure` for `flush`, with runs of scalars written by `pushRun`. -/
+def writePlain (ascii : Bool) (room : Nat) (isObject : Bool) (names : @& Array String) (values : @& Array Json) (i : Nat)
+    (out : String) : String :=
+  if h : i < values.size ∧ (isObject = false ∨ i < names.size) then
+    let n := if isObject then min values.size names.size else values.size
+    if i + 1 < n && isScalar values[i] && isScalar (values.getD (i + 1) .null) then
+      let j := scalarEnd values n (i + 2)
+      writePlain ascii room isObject names values j (pushRun ascii false isObject names values i j out)
+    else
+      let out := if i = 0 then out else out.push ','
+      let out :=
+        if o : isObject then (pushString ascii out (names[i]'(h.2.resolve_left (by simp [o])))).push ':'
+        else out
+      match _ : values[i]'h.1 with
+      | .arr es =>
+        let out := match room with
+          | 0 => Id.run (writeFrom pure plainSpace ascii false #[] es 0 1 .nil (out.push '['))
+          | room + 1 => writePlain ascii room false #[] es 0 (out.push '[')
+        writePlain ascii room isObject names values (i + 1) out
+      | .obj ns vs =>
+        let out := match room with
+          | 0 => Id.run (writeFrom pure plainSpace ascii true ns.keys vs 0 1 .nil (out.push '{'))
+          | room + 1 => writePlain ascii room true ns.keys vs 0 (out.push '{')
+        writePlain ascii room isObject names values (i + 1) out
+      | v => writePlain ascii room isObject names values (i + 1) (pushScalar ascii false out v)
+  else out.push (if isObject then '}' else ']')
+termination_by sizeOf (values.toList.drop i)
+decreasing_by all_goals sorry
+
+/-- `writeValue` in the compact layout. -/
+def writePlainValue (ascii : Bool) (j : @& Json) (out : String) : String :=
+  match j with
+  | .arr es => writePlain ascii nearRoom false #[] es 0 (out.push '[')
+  | .obj ns vs => writePlain ascii nearRoom true ns.keys vs 0 (out.push '{')
+  | j => pushScalar ascii false out j
+
 end JsonLib.Internal

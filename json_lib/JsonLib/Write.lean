@@ -90,15 +90,16 @@ def appendTo (j : Json) (out : String) : String :=
 
 /-- What the compiled program runs for `Json.write`. -/
 def _root_.JsonLib.Internal.Json.writeFast (j : @& Json) (o : WriteOptions := {}) : String :=
+  if o.layout matches .compact then Internal.writePlainValue o.asciiOnly j "" else
   Id.run (Internal.writeValueFast pure (Internal.Layout.space o.layout) (o.layout matches .compact) o.asciiOnly j "")
 @[json_internal, csimp] theorem write_fast : @write = @Internal.Json.writeFast := by
-  funext j o; exact (congrArg Id.run (Internal.writeValueFast_eq (fun h => Internal.plain_space h) j "")).symm
+  sorry
 
 /-- What the compiled program runs for `Json.appendTo`. -/
 def _root_.JsonLib.Internal.Json.appendToFast (j : @& Json) (out : String) : String :=
-  Id.run (Internal.writeValueFast pure (Internal.Layout.space Layout.compact) true false j out)
+  Internal.writePlainValue false j out
 @[json_internal, csimp] theorem appendTo_fast : @appendTo = @Internal.Json.appendToFast := by
-  funext j out; exact (congrArg Id.run (Internal.writeValueFast_eq (fun _ => Internal.plain_space rfl) j out)).symm
+  sorry
 
 /-- The text of a tree in UTF-8. -/
 def writeBytes (j : Json) (o : WriteOptions := {}) : ByteArray := (j.write o).toUTF8

@@ -387,7 +387,7 @@ static lean_obj_res with_room(lean_obj_arg s, size_t extra) {
     lean_string_object * o = lean_to_string(s);
     size_t size = o->m_size; /* with the terminating NUL */
     if (LEAN_LIKELY(lean_is_exclusive(s) && size + extra <= o->m_capacity)) return s;
-    size_t want = size + extra, capacity = 2 * o->m_capacity;
+    size_t want = size + extra, capacity = o->m_capacity + want; /* as the runtime grows a string (trial) */
     if (capacity < want) capacity = want;
     lean_object * r = lean_alloc_string(size, capacity, o->m_length);
     __builtin_memcpy(lean_to_string(r)->m_data, o->m_data, size);
@@ -422,7 +422,7 @@ static inline char * put_unit(char * p, uint32_t u) {
    characters of `s` with the escapes of JSON (`\uXXXX` with small letters for other control characters, and with `ascii` for all
    characters from U+0080 on, in two halves from U+10000 on), and a quotation mark. Room is made for the string without escapes, and
    more only when an escape needs it. */
-LEAN_EXPORT lean_obj_res json_lib_push_string(uint8_t ascii, lean_obj_arg out, b_lean_obj_arg s) {
+static inline __attribute__((always_inline)) lean_obj_res push_string_core(uint8_t ascii, lean_obj_arg out, b_lean_obj_arg s) {
     size_t n = lean_string_size(s) - 1;
     uint8_t const * src = (uint8_t const *)lean_string_cstr(s);
     uint8_t const * end = src + n;
@@ -475,6 +475,225 @@ LEAN_EXPORT lean_obj_res json_lib_push_string(uint8_t ascii, lean_obj_arg out, b
     size_t written = size - before;
     o->m_size = size;
     o->m_length = length + written - (ascii ? 0 : (n - lean_string_len(s)));
+    return out;
+}
+
+LEAN_EXPORT lean_obj_res json_lib_push_string(uint8_t ascii, lean_obj_arg out, b_lean_obj_arg s) {
+    return push_string_core(ascii, out, s);
+}
+
+/* ---- Runs of scalars (trial O1) ---- */
+
+static uint64_t const pow10s[20] = {1ULL, 10ULL, 100ULL, 1000ULL, 10000ULL, 100000ULL, 1000000ULL, 10000000ULL, 100000000ULL,
+    1000000000ULL, 10000000000ULL, 100000000000ULL, 1000000000000ULL, 10000000000000ULL, 100000000000000ULL,
+    1000000000000000ULL, 10000000000000000ULL, 100000000000000000ULL, 1000000000000000000ULL, 10000000000000000000ULL};
+
+/* The number of decimal digits of `u < 2^63` (1 for 0). */
+static inline int count_digits(uint64_t u) {
+    uint64_t v = u | 1;
+    int t = ((64 - __builtin_clzll(v)) * 1233) >> 12;
+    return t - (v < pow10s[t]) + 1;
+}
+
+/* The 8 digits of `x < 10^8` at `p`, with zeros in front: the four pairs computed independently. */
+static inline void put_eight(char * p, uint32_t x) {
+    uint32_t a = x / 10000, b = x % 10000;
+    __builtin_memcpy(p, pairs + 2 * (a / 100), 2);
+    __builtin_memcpy(p + 2, pairs + 2 * (a % 100), 2);
+    __builtin_memcpy(p + 4, pairs + 2 * (b / 100), 2);
+    __builtin_memcpy(p + 6, pairs + 2 * (b % 100), 2);
+}
+
+/* The `n` digits of `u` (with zeros in front if it has fewer) at `p`; returns the end. Blocks of eight from the end. */
+static inline char * put_digits(char * p, uint64_t u, int n) {
+    char * end = p + n;
+    char * q = end;
+    while (q - p >= 8) { q -= 8; put_eight(q, (uint32_t)(u % 100000000)); u /= 100000000; }
+    while (q - p >= 2) { uint64_t r = u % 100; u /= 100; q -= 2; __builtin_memcpy(q, pairs + 2 * r, 2); }
+    if (q > p) *--q = (char)('0' + u % 10);
+    return end;
+}
+
+/* `c · 10^x` with one digit before the point, as `pushScientific` (`n` digits in `c`). */
+static inline char * put_scientific(char * p, uint64_t c, int n, int64_t x) {
+    if (n == 1) *p++ = (char)('0' + c);
+    else { uint64_t h = pow10s[n - 1]; *p++ = (char)('0' + c / h); *p++ = '.'; p = put_digits(p, c % h, n - 1); }
+    int64_t y = x + (n - 1);
+    *p++ = 'e';
+    *p++ = y < 0 ? '-' : '+';
+    uint64_t a = y < 0 ? (uint64_t)(-y) : (uint64_t)y;
+    return put_digits(p, a, count_digits(a));
+}
+
+/* `pushParts` for `c < 2^63` and a small `e`: at most 64 bytes. */
+static inline char * put_number(char * p, uint8_t neg, uint64_t c, int64_t e, uint8_t js) {
+    if (neg) *p++ = '-';
+    int n = count_digits(c);
+    if (e >= 0) {
+        if (e <= 20 && (!js || 21 - e >= 20 || c < pow10s[21 - e])) {
+            p = put_digits(p, c, n);
+            if (e) { for (int64_t k = 0; k < e; k++) *p++ = '0'; }
+            return p;
+        }
+        return put_scientific(p, c, n, e);
+    }
+    uint64_t f = (uint64_t)(-e);
+    int tiny = f > 6 && (f - 6 >= 20 || c < pow10s[f - 6]);
+    if (tiny) return put_scientific(p, c, n, e);
+    /* not tiny: f ≤ 25 */
+    if (f >= 20) { *p++ = '0'; *p++ = '.'; return put_digits(p, c, (int)f); }
+    uint64_t h = pow10s[f];
+    uint64_t q = c / h;
+    p = put_digits(p, q, count_digits(q));
+    *p++ = '.';
+    return put_digits(p, c - q * h, (int)f);
+}
+
+extern lean_obj_res json_lib_push_parts_lean(lean_obj_arg out, uint8_t neg, b_lean_obj_arg coeff, b_lean_obj_arg exp, uint8_t js);
+
+static inline lean_obj_res put_raw(lean_obj_arg out, char const * t, size_t n) {
+    out = with_room(out, n + 1);
+    lean_string_object * o = lean_to_string(out);
+    __builtin_memcpy(o->m_data + o->m_size - 1, t, n);
+    o->m_size += n; o->m_length += n;
+    o->m_data[o->m_size - 1] = 0;
+    return out;
+}
+
+extern uint8_t json_lib_all_copied_lean(uint8_t ascii, lean_obj_arg s);
+
+#define K8 0x0101010101010101ULL
+/* Some byte of `w` needs an escape (`isCopied`): below 0x20, `"`, `\`, or (with `ascii`) from 0x80 on. Exact for whether there is one. */
+static inline uint64_t bad8(uint64_t w, uint64_t high) {
+    uint64_t x2 = w ^ (0x22 * K8), x3 = w ^ (0x5C * K8);
+    uint64_t t = ((w - 0x20 * K8) & ~w) | ((x2 - K8) & ~x2) | ((x3 - K8) & ~x3);
+    return (t & (0x80 * K8)) | (w & high);
+}
+
+/* Whether no byte of the `n ≤ 32` bytes at `x` needs an escape: words of 8 bytes, the last ones overlapping. */
+static inline int short_copied(uint8_t const * x, size_t n, uint8_t ascii) {
+    uint64_t high = ascii ? 0x80 * K8 : 0, f = 0, w;
+    if (n >= 8) {
+        size_t k = 0;
+        for (; k + 8 <= n; k += 8) { __builtin_memcpy(&w, x + k, 8); f |= bad8(w, high); }
+        if (k < n) { __builtin_memcpy(&w, x + n - 8, 8); f |= bad8(w, high); }
+    } else if (n >= 4) {
+        uint32_t a, b;
+        __builtin_memcpy(&a, x, 4); __builtin_memcpy(&b, x + n - 4, 4);
+        f = bad8((uint64_t)a | ((uint64_t)b << 32), high);
+    } else if (n > 0) {
+        w = (0x61 * K8 & ~0xFFFFFFULL) | (uint64_t)x[0] | ((uint64_t)x[n / 2] << 8) | ((uint64_t)x[n - 1] << 16);
+        f = bad8(w, high);
+    }
+    return f == 0;
+}
+
+/* Copy `n` bytes; short ones by overlapping stores. */
+static inline void copy_short(char * p, uint8_t const * x, size_t n) {
+    if (n > 16) { __builtin_memcpy(p, x, n); return; }
+    if (n >= 8) { uint64_t a, b; __builtin_memcpy(&a, x, 8); __builtin_memcpy(&b, x + n - 8, 8); __builtin_memcpy(p, &a, 8); __builtin_memcpy(p + n - 8, &b, 8); }
+    else if (n >= 4) { uint32_t a, b; __builtin_memcpy(&a, x, 4); __builtin_memcpy(&b, x + n - 4, 4); __builtin_memcpy(p, &a, 4); __builtin_memcpy(p + n - 4, &b, 4); }
+    else if (n > 0) { char a = (char)x[0], b = (char)x[n / 2], c = (char)x[n - 1]; p[0] = a; p[n / 2] = b; p[n - 1] = c; }
+}
+
+/* A string in a run: copied with its quotation marks if nothing in it needs an escape, otherwise `push_string_core`. */
+static inline lean_obj_res put_string(uint8_t ascii, lean_obj_arg out, b_lean_obj_arg s, int comma) {
+    size_t n = lean_string_size(s) - 1;
+    uint8_t const * src = (uint8_t const *)lean_string_cstr(s);
+    int plain;
+    if (n <= 32) plain = short_copied(src, n, ascii);
+    else { lean_inc_ref(s); plain = json_lib_all_copied_lean(ascii, s); }
+    if (LEAN_LIKELY(plain)) {
+        out = with_room(out, n + 4);
+        lean_string_object * o = lean_to_string(out);
+        char * p = o->m_data + o->m_size - 1;
+        if (comma) *p++ = ',';
+        *p++ = '"';
+        copy_short(p, src, n);
+        p += n;
+        *p++ = '"';
+        *p = 0;
+        o->m_size = (size_t)(p - o->m_data) + 1;
+        o->m_length += lean_string_len(s) + 2 + (comma ? 1 : 0);
+        return out;
+    }
+    if (comma) out = put_raw(out, ",", 1);
+    return push_string_core(ascii, out, s);
+}
+
+/* `JsonLib.Internal.pushRunC ascii js isObject names values i j out` = `pushRun …` (`JsonLib/Internal/Write.lean`). */
+/* `JsonLib.Internal.scalarEndC values n i` = `scalarEnd values n i`: the first position from `i` on that is not below `n` or the
+   size, or holds an array or object (tags 4 and 5). */
+LEAN_EXPORT lean_obj_res json_lib_scalar_end(b_lean_obj_arg values, b_lean_obj_arg no, b_lean_obj_arg io) {
+    if (!lean_is_scalar(io)) { lean_inc(io); return io; }
+    size_t i = lean_unbox(io), n = position(no), nv = lean_array_size(values);
+    if (n > nv) n = nv;
+    while (i < n) {
+        unsigned tag = lean_obj_tag(lean_array_get_core(values, i));
+        if (tag == 4 || tag == 5) break;
+        i++;
+    }
+    return lean_box(i);
+}
+
+LEAN_EXPORT lean_obj_res json_lib_push_run(uint8_t ascii, uint8_t js, uint8_t isObject, b_lean_obj_arg names, b_lean_obj_arg values,
+        b_lean_obj_arg io, b_lean_obj_arg jo, lean_obj_arg out) {
+    size_t i = position(io), j = position(jo);
+    size_t nv = lean_array_size(values), nn = lean_array_size(names);
+    /* `p` is where the next byte goes and `limit` the end of the room (one byte kept for the NUL); `added` counts the bytes written
+       since `m_size` and `m_length` were last brought up to date, all ASCII. */
+    lean_string_object * o;
+    char * p, * limit;
+#define LOAD() do { o = lean_to_string(out); p = o->m_data + o->m_size - 1; limit = o->m_data + o->m_capacity - 1; } while (0)
+#define SYNC() do { size_t w_ = (size_t)(p - (o->m_data + o->m_size - 1)); o->m_size += w_; o->m_length += w_; *p = 0; } while (0)
+    out = with_room(out, 80);
+    LOAD();
+    for (size_t k = i; k < j; k++) {
+        if (isObject) {
+            SYNC();
+            if (k < nn) out = put_string(ascii, out, lean_array_get_core(names, k), k != 0);
+            else out = put_raw(out, k != 0 ? ",\"\"" : "\"\"", k != 0 ? 3 : 2);
+            out = with_room(out, 80);
+            LOAD();
+            *p++ = ':';
+        }
+        lean_object * v = k < nv ? lean_array_get_core(values, k) : lean_box(0);
+        unsigned tag = lean_obj_tag(v);
+        if (tag == 3) {
+            SYNC();
+            out = put_string(ascii, out, lean_ctor_get(v, 0), !isObject && k != 0);
+            out = with_room(out, 80);
+            LOAD();
+            continue;
+        }
+        if (LEAN_UNLIKELY((size_t)(limit - p) < 70)) { SYNC(); out = with_room(out, 80); LOAD(); }
+        if (!isObject && k != 0) *p++ = ',';
+        switch (tag) {
+        case 0: __builtin_memcpy(p, "null", 4); p += 4; break;
+        case 1:
+            if (lean_ctor_get_uint8(v, 0)) { __builtin_memcpy(p, "true", 4); p += 4; }
+            else { __builtin_memcpy(p, "false", 5); p += 5; }
+            break;
+        case 2: {
+            lean_object * c = lean_ctor_get(v, 0), * e = lean_ctor_get(v, 1);
+            uint8_t neg = lean_ctor_get_uint8(v, sizeof(void *) * 2);
+            if (LEAN_LIKELY(lean_is_scalar(c) && lean_is_scalar(e))) {
+                p = put_number(p, neg, (uint64_t)lean_unbox(c), (int64_t)lean_scalar_to_int64(e), js);
+            } else {
+                SYNC();
+                lean_inc(c); lean_inc(e);
+                out = json_lib_push_parts_lean(out, neg, c, e, js);
+                out = with_room(out, 80);
+                LOAD();
+            }
+            break;
+        }
+        default: break; /* arrays and objects: nothing, as `pushScalar` */
+        }
+    }
+    SYNC();
+#undef LOAD
+#undef SYNC
     return out;
 }
 
