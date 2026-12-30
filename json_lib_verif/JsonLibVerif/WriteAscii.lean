@@ -36,7 +36,7 @@ theorem ascii_fixedText (c f : Nat) : Ascii (fixedText c f) := by
   unfold fixedText
   split
   · exact ascii_digits toDigits_digits
-  · exact ascii_append.2 ⟨ascii_digits toDigits_digits, ascii_cons.2 ⟨by decide, ascii_digits padded_digits⟩⟩
+  · exact ascii_append.2 ⟨ascii_digits toDigits_digits, ascii_cons.2 ⟨by decide, ascii_digits lastDigits_digits⟩⟩
 
 theorem ascii_scientificText (c : Nat) (x : Int) : Ascii (scientificText c x) := by
   unfold scientificText

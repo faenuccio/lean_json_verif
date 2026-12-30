@@ -737,9 +737,9 @@ theorem fixedText_split {c f : Nat} (hf : 0 < f) (h : f < (Nat.toDigits 10 c).le
       '.' :: (Nat.toDigits 10 c).drop ((Nat.toDigits 10 c).length - f) := by
   have hc : 10 ^ f ≤ c := Nat.le_of_not_lt fun h' => by
     have := (length_toDigits_le hf).2 h'; omega
-  have e := toDigits_split hf hc
+  have e := toDigits_lastDigits f c hc
   have hl := congrArg List.length e
-  rw [List.length_append, padded_length hf (Nat.mod_lt _ (Nat.pow_pos (by decide)))] at hl
+  rw [List.length_append, lastDigits_length] at hl
   have hl : (Nat.toDigits 10 c).length - f = (Nat.toDigits 10 (c / 10 ^ f)).length := by omega
   rw [hl, fixedText, ite_eq_right (by omega), e, List.take_left, List.drop_left]
 
@@ -797,7 +797,7 @@ theorem numberText_canonical (n : JsonNumber) (h : (Nat.toDigits 10 n.coeff).len
           omega]
       · rw [ite_eq_right (by omega), ite_eq_left (by omega)]
         have hc : n.coeff < 10 ^ n.exp.natAbs := (length_toDigits_le (by omega)).1 (by omega)
-        rw [fixedText, ite_eq_right (by omega), Nat.div_eq_of_lt hc, Nat.mod_eq_of_lt hc, padded]
+        rw [fixedText, ite_eq_right (by omega), Nat.div_eq_of_lt hc, lastDigits_eq (by omega) hc]
         rw [show n.exp.natAbs - (Nat.toDigits 10 n.coeff).length =
           (-((Nat.toDigits 10 n.coeff).length + n.exp)).toNat by omega, Nat.toDigits_zero]
         rfl
