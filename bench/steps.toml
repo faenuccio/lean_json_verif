@@ -492,3 +492,22 @@ package = "JsonLib"
 adapter = "new"
 modes = ["tree", "document"]
 pure = true
+
+[[step]]
+commit = "1d30912"
+name = "streaming"
+title = "the streaming reader, and the number writer tidied (#153 to #182)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "1d30912"
+name = "streaming-lean"
+title = "the same version, all in Lean (no routines in C)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+pure = true
