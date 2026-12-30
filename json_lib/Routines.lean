@@ -963,6 +963,11 @@ def run : IO Tally := do
     grown := pushString ascii grown s
     grownRef := stringOf ascii grownRef s
   t ← t.check "pushString growing" (same grown grownRef) fun _ => "a string grown by all the texts"
+  -- long strings whose escapes grow the text past 64 KiB and 640 KiB, where `with_room` jumps, in the middle of the string
+  for s in [String.ofList (List.replicate 40000 '"'), String.ofList (List.replicate 30000 'é'),
+      String.ofList (List.replicate 70000 'a' ++ ['\n']), String.ofList (List.replicate 400000 '\x01')] do
+    for out in ["", String.ofList (List.replicate 65530 'a')] do
+      t ← checkString t out s
   -- floats: edge cases, every power of ten, integers and decimals half-way between two floats and their neighbours, and random
   -- numbers of every length and exponent
   let edges := ["0", "-0", "0.0", "-0.0", "0e5", "0E-5", "-0.000e+10", "0.0000000000000000000000000001", "1", "-1", "0.1", "0.2",

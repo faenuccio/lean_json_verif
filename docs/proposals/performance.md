@@ -3018,6 +3018,34 @@ traced inside the allocator.
 A controlled `[benchmark]` run follows the merge: `write` in the compact layout, with `asciiOnly` and indented, and peak memory
 over repeated writes on decimals_17 and canada.
 
+**The growth traced (#205).** The controlled run (#205, results #207) found the excess on Linux too: after the first write, the
+fast build kept 11.9 MiB more than before W7 on decimals_17 and 6.0 MiB more on records. All in Lean, both versions keep about
+12 MiB on decimals_17. Lean allocates with mimalloc 3. It keeps blocks of up to 512 KiB in pages of 512 KiB or 4 MiB, each page
+for blocks of one size. A text being written passes through several of these sizes, one block of each, and leaves each page
+empty. The page goes back, and the next write may get a page at another address, which it touches for the first time. The
+addresses show it: on decimals_17 the blocks of 119, 238 and 476 KB were each in a page of their own, 4 MiB apart, and at
+other addresses in each of the first three writes. Since then `with_room` takes a string that grows beyond 64 KiB at once to
+640 KiB, past these sizes.
+
+Exploratory, on a Mac (growth after the first of 100 writes in one process, MiB; `number-scan` is before W7, `scalar-runs` is
+W7):
+
+| `write` | number-scan | scalar-runs | now |
+|---|--:|--:|--:|
+| decimals_17 | 0.0 | 8.7 | 0.0 |
+| records | 10.7 | 11.1 | 0.0 |
+| integers | 9.9 | 9.8 | 0.0 |
+| exponents | 10.7 | 12.2 | 0.0 |
+| canada | 2.9 | 3.0 | 0.0 |
+| small_containers | 5.9 | 7.8 | 6.1 |
+| citm_catalog, twitter, strings_plain | ≤ 0.1 | ≤ 0.1 | 0.0 |
+
+The growth that is left on small_containers is that of the runtime: most of its pieces are pushed by Lean, not by `with_room`.
+On arrays of decimals and records from 0.1 to 9 MB, the growth is now at most 4.9 MiB, and never more than 0.3 MiB above
+number-scan; scalar-runs reached 23 MiB. The indented layout grows its text in Lean, and its memory is that of number-scan.
+Time, median of 7 alternating rounds, now ÷ scalar-runs: compact `write` 0.92 (twitter) to 0.99, indented 0.98 to 1.00.
+A controlled run follows the merge.
+
 ### T6. A cursor: records of a known shape in one pass (internal, experimental)
 
 **What was done.** `JsonLib.Internal.Cursor`: steps that read a record whose members come in a known order straight from the text,

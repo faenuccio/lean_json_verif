@@ -383,14 +383,24 @@ LEAN_EXPORT uint8_t json_lib_equal_from(b_lean_obj_arg a, size_t i, b_lean_obj_a
 /* ---- Strings written ---- */
 
 /* `s` with room for `extra` more bytes, not shared: `s` itself if it is not shared and has the room, otherwise a copy whose
-   capacity is the old capacity plus the size wanted, as the runtime grows a string (`string_ensure_capacity`). Used by
-   `push_string_core` (`json_lib_push_string`) and by the routine for runs. */
+   capacity is the old capacity plus the size wanted, as the runtime grows a string (`string_ensure_capacity`), and at least
+   `ROOM_JUMP_TO` once it is beyond `ROOM_JUMP_FROM`. Used by `push_string_core` (`json_lib_push_string`) and by the routine
+   for runs.
+
+   The jump is for the allocator of Lean (mimalloc 3). It keeps blocks of up to 512 KiB in pages of 512 KiB or 4 MiB, each for
+   blocks of one size. A text that is written grows through several of these sizes, one block of each, and leaves each page
+   empty; the allocator gives the page back, and the next write may get a page at another place, which it touches for the first
+   time. So the memory in use grew by up to 12 MiB after the first write of a text of 2 MB (#205). A block above 512 KiB is a page
+   of its own; with the jump, that growth is gone where these routines grow the text (`docs/proposals/performance.md`, W7). */
+#define ROOM_JUMP_FROM ((size_t)64 * 1024)
+#define ROOM_JUMP_TO ((size_t)640 * 1024)
 static lean_obj_res with_room(lean_obj_arg s, size_t extra) {
     lean_string_object * o = lean_to_string(s);
     size_t size = o->m_size; /* with the terminating NUL */
     if (LEAN_LIKELY(lean_is_exclusive(s) && size + extra <= o->m_capacity)) return s;
     size_t want = size + extra, capacity = o->m_capacity + want;
     if (capacity < want) capacity = want;
+    if (capacity > ROOM_JUMP_FROM && capacity < ROOM_JUMP_TO) capacity = ROOM_JUMP_TO;
     lean_object * r = lean_alloc_string(size, capacity, o->m_length);
     __builtin_memcpy(lean_to_string(r)->m_data, o->m_data, size);
     lean_dec_ref(s);
