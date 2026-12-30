@@ -19,31 +19,31 @@ set_option linter.missingDocs false
 namespace JsonLib.Internal
 
 /-- The encoding of a character, by its number. -/
-theorem encode_of_val {c : Char} {n : Nat} (h : c.val.toNat = n) : String.utf8EncodeChar c =
+private theorem encode_of_val {c : Char} {n : Nat} (h : c.val.toNat = n) : String.utf8EncodeChar c =
     if n ≤ 0x7f then [UInt8.ofNat n] else if n ≤ 0x7ff then [UInt8.ofNat (n / 64 % 0x20 + 0xc0), UInt8.ofNat (n % 0x40 + 0x80)]
     else if n ≤ 0xffff then [UInt8.ofNat (n / 4096 % 0x10 + 0xe0), UInt8.ofNat (n / 64 % 0x40 + 0x80), UInt8.ofNat (n % 0x40 + 0x80)]
     else [UInt8.ofNat (n / 262144 % 8 + 0xf0), UInt8.ofNat (n / 4096 % 0x40 + 0x80), UInt8.ofNat (n / 64 % 0x40 + 0x80),
       UInt8.ofNat (n % 0x40 + 0x80)] := by
   subst h; rfl
 
-theorem byte_ofNat_eq {x : UInt8} {n : Nat} (h : n = x.toNat) : UInt8.ofNat n = x := by
+private theorem byte_ofNat_eq {x : UInt8} {n : Nat} (h : n = x.toNat) : UInt8.ofNat n = x := by
   subst h; simp
 
 /-- Every number of a character is that of one. -/
-theorem char_of_nat {n : Nat} (h : n < 0xd800 ∨ (0xdfff < n ∧ n < 0x110000)) : ∃ c : Char, c.val.toNat = n :=
+private theorem char_of_nat {n : Nat} (h : n < 0xd800 ∨ (0xdfff < n ∧ n < 0x110000)) : ∃ c : Char, c.val.toNat = n :=
   ⟨Char.ofNat n, by
     rw [Char.ofNat, dite_eq_left (by simp [Nat.isValidChar]; omega)]
     simp [Char.ofNatAux]⟩
 
 /-- Two bytes in the ranges of RFC 3629 are a character. -/
-theorem two_bytes {w x : UInt8} (hw : 0xC2 ≤ w.toNat ∧ w.toNat ≤ 0xDF) (hx : 0x80 ≤ x.toNat ∧ x.toNat ≤ 0xBF) :
+private theorem two_bytes {w x : UInt8} (hw : 0xC2 ≤ w.toNat ∧ w.toNat ≤ 0xDF) (hx : 0x80 ≤ x.toNat ∧ x.toNat ≤ 0xBF) :
     ∃ c : Char, String.utf8EncodeChar c = [w, x] := by
   obtain ⟨c, hc⟩ := char_of_nat (n := w.toNat % 32 * 64 + x.toNat % 64) (by omega)
   refine ⟨c, ?_⟩
   rw [encode_of_val hc, ite_eq_right (by omega), ite_eq_left (by omega), byte_ofNat_eq (x := w) (by omega), byte_ofNat_eq (x := x) (by omega)]
 
 /-- Three bytes in the ranges of RFC 3629 are a character. -/
-theorem three_bytes {w x y : UInt8} (hw : 0xE0 ≤ w.toNat ∧ w.toNat ≤ 0xEF)
+private theorem three_bytes {w x y : UInt8} (hw : 0xE0 ≤ w.toNat ∧ w.toNat ≤ 0xEF)
     (hx : (if w.toNat = 0xE0 then 0xA0 else 0x80) ≤ x.toNat ∧ x.toNat ≤ (if w.toNat = 0xED then 0x9F else 0xBF))
     (hy : 0x80 ≤ y.toNat ∧ y.toNat ≤ 0xBF) : ∃ c : Char, String.utf8EncodeChar c = [w, x, y] := by
   have h1 : (w.toNat = 0xE0 → 0xA0 ≤ x.toNat) ∧ 0x80 ≤ x.toNat := by split at hx <;> omega
@@ -54,7 +54,7 @@ theorem three_bytes {w x y : UInt8} (hw : 0xE0 ≤ w.toNat ∧ w.toNat ≤ 0xEF)
     byte_ofNat_eq (x := w) (by omega), byte_ofNat_eq (x := x) (by omega), byte_ofNat_eq (x := y) (by omega)]
 
 /-- Four bytes in the ranges of RFC 3629 are a character. -/
-theorem four_bytes {w x y z : UInt8} (hw : 0xF0 ≤ w.toNat ∧ w.toNat ≤ 0xF4)
+private theorem four_bytes {w x y z : UInt8} (hw : 0xF0 ≤ w.toNat ∧ w.toNat ≤ 0xF4)
     (hx : (if w.toNat = 0xF0 then 0x90 else 0x80) ≤ x.toNat ∧ x.toNat ≤ (if w.toNat = 0xF4 then 0x8F else 0xBF))
     (hy : 0x80 ≤ y.toNat ∧ y.toNat ≤ 0xBF) (hz : 0x80 ≤ z.toNat ∧ z.toNat ≤ 0xBF) :
     ∃ c : Char, String.utf8EncodeChar c = [w, x, y, z] := by
@@ -85,7 +85,7 @@ theorem validAt_ascii {a : ByteArray} {i : Nat} (hi : i < a.size) (hb : a[i].toN
   exact validAt_of_char (l := [a[i]]) (ByteArray.extract_add_one hi) c (by
     rw [encode_of_val hc, ite_eq_left (by omega), byte_ofNat_eq (x := a[i]) rfl])
 
-theorem uget_eq {a : ByteArray} {i : USize} (h : i.toNat < a.size) : a.uget i h = a[i.toNat] := rfl
+private theorem uget_eq {a : ByteArray} {i : USize} (h : i.toNat < a.size) : a.uget i h = a[i.toNat] := rfl
 
 /-- What `utf8Rest` accepts: `n + 1` bytes, the first from `lo` to `hi`, the others from 0x80 to 0xBF. -/
 theorem utf8Rest_spec {a : ByteArray} : ∀ (n : Nat) {i : USize} {lo hi : UInt8}, utf8Rest a i lo hi n ≠ 0 →
