@@ -19,7 +19,7 @@ run() {
   echo "(exit $code)"
 }
 {
-  for f in config config-port config-typo config-level config-user; do run config data/$f.json; done
+  for f in config config-port config-typo config-nested-typo config-repeated config-level config-user; do run config data/$f.json; done
   run config data/config.json data/config-local.json
   run config data/config.json data/config-bad-override.json
 } > "$out/config.txt"

@@ -33,10 +33,13 @@ structure Order where
   note? : Option String
   deriving FromJson
 
+/-- The largest body that is read, in bytes. -/
+def maxBody : Nat := 4096
+
 /-- The body of a request comes from anybody. -/
 def options : ReadOptions where
   repeatedNames := .reject
-  limits := { maxBytes := some 4096, maxDepth := some 8 }
+  limits := { maxBytes := some maxBody, maxDepth := some 8 }
 
 /-- An error as JSON: the message, the place as a JSON Pointer, and line and column where there is one. -/
 def problem (message : String) (place : Pointer) (pos : Option Position) : Json :=
@@ -54,7 +57,20 @@ def answer (body : ByteArray) : Nat × Json :=
   | .error (.parse e) => (400, problem e.kind.describe .root (some e.pos))
   | .error (.decode e) => (422, problem e.kind.describe e.pointer e.pos)
 
+/-- At most `n` bytes from the beginning of a file. A service bounds what it reads or receives before the parser sees it:
+`maxBytes` is checked on bytes already in memory. -/
+def readAtMost (path : System.FilePath) (n : Nat) : IO ByteArray := do
+  let h ← IO.FS.Handle.mk path .read
+  let mut body := ByteArray.empty
+  while body.size < n do
+    let piece ← h.read (n - body.size).toUSize
+    if piece.isEmpty then break
+    body := body ++ piece
+  return body
+
 def main (args : List String) : IO Unit := do
   for path in args do
-    let (status, body) := answer (← IO.FS.readBinFile path)
+    -- One byte more than the limit, so that the parser can tell a body that is too large (413) from one that fits.
+    -- This relies on `skipBom` being off, as it is by default.
+    let (status, body) := answer (← readAtMost path (maxBody + 1))
     IO.println s!"{path}: {status} {body}"

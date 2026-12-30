@@ -50,6 +50,32 @@ structure Item where
 #guard toJsonString ({ kind := "a", size? := none } : Item) = "{\"type\":\"a\"}"
 #guard message (fromString? Item "{\"type\": \"a\", \"Size\": 1}") = "line 1, column 15: unknown field \"Size\""
 
+structure Child where
+  port : Nat := 0
+  deriving FromJson
+
+@[json_strict]
+structure Parent where
+  child : Child
+  deriving FromJson
+
+#guard fromString? Parent "{\"child\": {\"prot\": 9}}" matches .ok { child := { port := 0 } }
+#guard fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" matches .ok { child := { port := 2 } }
+#guard message (fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" { repeatedNames := .reject }) =
+  "line 1, column 23: repeated name \"port\""
+
+@[json_strict]
+structure StrictChild where
+  port : Nat := 0
+  deriving FromJson
+
+@[json_strict]
+structure StrictParent where
+  child : StrictChild
+  deriving FromJson
+
+#guard message (fromString? StrictParent "{\"child\": {\"prot\": 9}}") = "line 1, column 12, at child: unknown field \"prot\""
+
 #guard (fromString? (Std.TreeMap String Nat) "{\"b\": 1, \"a\": 2}").toOption.map (·.toList) = some [("a", 2), ("b", 1)]
 #guard message (fromString? (Std.TreeMap String (Array Nat)) "{\"a.b\": [true]}") =
   "line 1, column 10, at \"a.b\"[0]: expected number, found Boolean"
@@ -94,6 +120,14 @@ def sections (d : Doc) : Except String (Array String) := do
 
 #guard onDoc "{\"b\": {}, \"a\": 1, \"c\": {}, \"b\": {}}" sections matches .ok #["b", "c"]
 
+/-- The port of the server, if there is one. -/
+def serverPort (d : Doc) : Except String (Option Nat) := (d.root.decodeAt? Nat #["server", "port"]).mapError toString
+
+#guard onDoc "{\"server\": {\"port\": 80}}" serverPort matches .ok (some 80)
+#guard onDoc "{\"server\": {}}" serverPort matches .ok none
+#guard message (onDoc "{\"server\": [80]}" serverPort) = "line 1, column 12, at server: expected object, found array"
+#guard onDoc "{\"server\": [80]}" (fun d => pure (d.root.lookup? #["server", "port"]).isNone) matches .ok true
+
 #guard onDoc "{\"a\": {\"b\": [ 1.50 ]}, \"c\": 2}" (fun d => do
   let some n ← (d.root.get? "a").mapError (toString ·.locate) | throw "no member"
   return (String.fromUTF8! n.source, toString (← (d.decode? (Std.TreeMap String Json)).mapError toString).size)) matches
@@ -116,6 +150,12 @@ def page (title : String) (sizes : Array Nat) : Json :=
 #guard (Json.parse "{\"a\": 1.0, \"b\": 2}").toOption == (Json.parse "{\"b\": 2, \"a\": 1}").toOption
 #guard (fromJson? Server (json% {"host": "a", "port": 1})) matches .ok { host := "a", port := 1, .. }
 #guard (Json.parse "{\"b\": 1e2, \"a\": \"é\"}").toOption.map (·.writeCanonical.toOption) = some (some "{\"a\":\"é\",\"b\":100}")
+#guard message (json% {n: 9007199254740993}).writeCanonical = "n: the number is not the shortest form of a floating-point number"
+
+#guard (json% {a: {b: 1}}).modify #[.name "a", .name "b"] (fun _ => 2) == some (json% {a: {b: 2}})
+#guard (json% {a: 1}).modify #[.name "b"] (fun _ => 2) == none
+#guard (json% {a: 1}).set "b" 2 == some (json% {a: 1, b: 2})
+#guard (json% {a: 1, b: 2}).mergePatch (json% {b: null}) == json% {a: 1}
 
 #guard (json% {a: 1, b: {c: 2, d: 3}}).mergePatch (json% {b: {c: null}, e: [true]}) == json% {a: 1, b: {d: 3}, e: [true]}
 #guard (json% {port: 8080}).get? "port" >>= (·.nat?) == some 8080

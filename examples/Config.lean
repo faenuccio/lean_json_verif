@@ -9,13 +9,16 @@ inductive Level where
   | debug | info | warn | error
   deriving FromJson, ToJson
 
+/-- `@[json_strict]` does not pass to the types of fields: without it here, a misspelt `"prot"` inside `database` would be
+ignored and the port would take its default. -/
+@[json_strict]
 structure Database where
   host : String
   port : Nat := 5432
   user : String
   deriving FromJson, ToJson
 
-/-- `@[json_strict]`: a misspelt name is an error, not a default taken in silence. -/
+/-- `@[json_strict]`: a misspelt name at the top is an error, not a default taken in silence. -/
 @[json_strict]
 structure Config where
   name : String
@@ -26,8 +29,10 @@ structure Config where
   tags : Array String := #[]
   deriving FromJson, ToJson
 
-/-- A configuration is small; more is a mistake or an attack. -/
-def limits : ReadOptions where
+/-- A configuration is small; more is a mistake or an attack. A name given twice in one object is an error: by default
+the last one would count. -/
+def options : ReadOptions where
+  repeatedNames := .reject
   limits := { maxBytes := some 65536, maxDepth := some 16 }
 
 /-- `over` on top of `base`: objects are merged member by member, anything else is replaced. -/
@@ -39,8 +44,10 @@ partial def merge (base over : Json) : Json :=
       (acc.set k merged).getD acc
   | _, _ => over
 
+/-- A configuration is a local file, so it is read whole; `maxBytes` bounds the parser. A service that receives bodies from
+others bounds what it reads first, as `Orders.lean` does. -/
 def parseFile (path : System.FilePath) : IO Json := do
-  match Json.parseBytes (← IO.FS.readBinFile path) limits with
+  match Json.parseBytes (← IO.FS.readBinFile path) options with
   | .ok j => return j
   | .error e => throw (.userError s!"{path}: {e}")
 
@@ -48,7 +55,7 @@ def load : List System.FilePath → IO Config
   | [] => throw (.userError "usage: config BASE [OVERRIDE…]")
   -- One file: read directly into the type, so that an error has its line and column.
   | [path] => do
-    match fromBytes? Config (← IO.FS.readBinFile path) limits with
+    match fromBytes? Config (← IO.FS.readBinFile path) options with
     | .ok c => return c
     | .error e => throw (.userError s!"{path}: {e}")
   -- Several: merge the trees first. An error then has a path, but no line and column.
