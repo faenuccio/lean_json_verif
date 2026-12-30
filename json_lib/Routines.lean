@@ -6,19 +6,20 @@ import JsonLib.Internal.CRoutine
 
 `slice`, `extractString`, `equalFrom`, `ofBytes`, `pushInteger`, `pushPoint`, `pushString`, `scalarEnd`, `pushRun`, `floatOf`,
 `floatAt`, `stringEnd` and `indexText` (`JsonLib.Internal.Text`, `JsonLib.Internal.Write`, `JsonLib.Internal.Runs`,
-`JsonLib.OfFloat`, `JsonLib.Internal.Digits`, `JsonLib.Internal.Index`) have routines in C, `c/routines.c`, which the compiled program runs in their place (`JsonLib.Internal.CRoutine`). Here each is called, so the
-routine runs, and compared with a definition of the same value written again here from Lean core or from the definitions that have
-no routine, or for `floatAt` with its definition compiled from Lean: on the edge cases (bounds beyond the array, positions that wrap
-around, empty ranges, `i > j`, invalid UTF-8, surrogates, overlong forms, every length up to 70 with a character that is not ASCII at
-every place, every character to escape, strings shared or not and at their capacity, numbers at every power of ten and 2^64 - 1,
-floats half-way between two floats, subnormal and beyond the largest) and on random inputs. The routines for the ends of strings,
-the index and `ofBytes` use vector instructions where the processor has them; they are compared at every level that it has (plain
-C, SSE2, AVX2), on random JSON texts and the same with a byte changed, removed or added, some at every place, texts cut at every
-place, every kind of value, deep nesting, entries too long for a word of the index, every class of UTF-8 error and escapes at every
-place of a block of 16 and 32 bytes. They are in with the fast mode, `lake -R -K fast=true build`. All in Lean, the default, the same
-checks test the definitions in Lean against the second definitions written here. On the same numbers, in both modes,
-`numberScan`, the path of `numberJson` that is written in Lean and proved equal to `number`, is compared with it. `lake test` runs
-them first (`Growth.lean`).
+`JsonLib.OfFloat`, `JsonLib.Internal.Digits`, `JsonLib.Internal.Index`) have routines in C, `c/routines.c`, which the compiled
+program runs in their place (`JsonLib.Internal.CRoutine`). Here each is called, so the routine runs, and compared with a
+definition of the same value written again here from Lean core or from the definitions that have no routine, or for `floatAt` with
+its definition compiled from Lean: on the edge cases (bounds beyond the array, positions that wrap around, empty ranges, `i > j`,
+invalid UTF-8, surrogates, overlong forms, every length up to 70 with a character that is not ASCII at every place, every
+character to escape, strings shared or not and at their capacity, numbers at every power of ten and 2^64 - 1, floats half-way
+between two floats, subnormal and beyond the largest) and on random inputs. The routines for the ends of strings, the index and
+`ofBytes` use vector instructions where the processor has them; they are compared at every level that it has (plain C, SSE2,
+AVX2), on random JSON texts and the same with a byte changed, removed or added, some at every place, texts cut at every place,
+every kind of value, deep nesting, entries too long for a word of the index, every class of UTF-8 error and escapes at every place
+of a block of 16 and 32 bytes. They are in with the fast mode, `lake -R -K fast=true build`. All in Lean, the default, the same
+checks test the definitions in Lean against the second definitions written here. On the same numbers, in both modes, `numberScan`,
+the path of `numberJson` that is written in Lean and proved equal to `number`, is compared with it. `lake test` runs them first
+(`Growth.lean`).
 -/
 
 open JsonLib.Internal
@@ -726,9 +727,9 @@ open JsonLib
 /-! ## Runs of scalars
 
 `pushRun` reads the values of a tree as the compiled program lays out `Json` in memory: the tag of each constructor, the fields of
-`number` (the coefficient and the exponent, then the sign as a byte after them) and of `str` and `bool`. Each constructor is checked
-by itself, then on random trees. The reference here is written again from `pushString` and `pushParts`, and the whole writer is
-compared with `writeFrom`, which has no runs. -/
+`number` (the coefficient and the exponent, then the sign as a byte after them) and of `str` and `bool`. Each constructor is
+checked by itself, then on random trees. The reference here is written again from `pushString` and `pushParts`, and the whole
+writer is compared with `writeValue` in the compact layout, which has no runs. -/
 
 /-- `pushRun`, written again: one value after the other. -/
 def runRef (ascii js isObject : Bool) (names : Array String) (values : Array Json) (i j : Nat) (out : String) : String :=
@@ -804,7 +805,8 @@ partial def randomTree (r : Rng) (depth width : Nat) : Json × Rng :=
       let ns := (List.range n).map (fun i => runStrings[(i * 7) % runStrings.size]! ++ toString i)
       (Json.mkObj (ns.zip vs.toList), r)
 
-/-- The writer with runs (`write`, `appendTo`) against `writeValue` in the compact layout (no runs), with and without `ascii`, and `appendTo` after a text. -/
+/-- The writer with runs (`write`, `appendTo`) against `writeValue` in the compact layout (no runs), with and without `ascii`,
+and `appendTo` after a text. -/
 def checkTree (t : Tally) (j : Json) : IO Tally := do
   let mut t := t
   for ascii in [false, true] do
@@ -833,7 +835,8 @@ def runWriter (t : Tally) (r : Rng) : IO (Tally × Rng) := do
         for js in [false, true] do
           let ns := #["n0", "n1", "n2"]
           for out in outs do
-            t ← t.check s!"layout: {name}" (same (pushRunDirect false js o ns vs 0 vs.size out) (runRef false js o ns vs 0 vs.size out))
+            t ← t.check s!"layout: {name}"
+              (same (pushRunDirect false js o ns vs 0 vs.size out) (runRef false js o ns vs 0 vs.size out))
               fun _ => s!"{o} {js} {repr out}"
   -- every number and every string in runs, at every place of a run, with and without `ascii`, `js`
   let mut vs : Array Json := runNumbers ++ runStrings.map .str
@@ -847,15 +850,18 @@ def runWriter (t : Tally) (r : Rng) : IO (Tally × Rng) := do
   -- bounds: ranges beyond the values and the names, empty, reversed, starting inside
   for (i, j) in [(0, 0), (3, 2), (5, 5), (vs.size - 1, vs.size + 3), (0, ns.size + 5), (7, 40), (vs.size + 2, vs.size + 4)] do
     for o in [false, true] do
-      t ← t.check "pushRun bounds" (same (pushRunDirect false false o #["a", "b"] vs i j "x") (runRef false false o #["a", "b"] vs i j "x"))
+      t ← t.check "pushRun bounds"
+        (same (pushRunDirect false false o #["a", "b"] vs i j "x") (runRef false false o #["a", "b"] vs i j "x"))
         fun _ => s!"{i} {j} {o}"
   for (n, i) in [(0, 0), (5, 0), (5, 3), (vs.size + 5, 0), (3, 10), (vs.size, vs.size)] do
-    t ← t.check "scalarEnd" (scalarEndDirect (vs.push (.arr #[])) n i == scalarEnd (vs.push (.arr #[])) n i) fun _ => s!"{n} {i}"
+    t ← t.check "scalarEnd" (scalarEndDirect (vs.push (.arr #[])) n i == scalarEnd (vs.push (.arr #[])) n i)
+      fun _ => s!"{n} {i}"
   -- shared and not shared texts, and texts whose room ends at every place of a run
   for k in [0:200] do
     let out := String.ofList (List.replicate k 'z')
     let small := #[num true 123 (-1), .str "ab", .null, .bool false, num false (2 ^ 62) 0]
-    t ← t.check "pushRun shared" (same (pushRunDirect false false false #[] small 0 5 out) (runRef false false false #[] small 0 5 out))
+    t ← t.check "pushRun shared"
+      (same (pushRunDirect false false false #[] small 0 5 out) (runRef false false false #[] small 0 5 out))
       fun _ => s!"{k}"
     t ← t.check "pushRun unshared" (same (pushRunDirect false false false #[] small 0 5 (String.ofList out.toList))
       (runRef false false false #[] small 0 5 out)) fun _ => s!"{k}"

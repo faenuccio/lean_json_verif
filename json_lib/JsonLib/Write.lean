@@ -114,15 +114,15 @@ def _root_.JsonLib.Internal.Json.appendToFast (j : @& Json) (out : String) : Str
 @[json_internal, csimp] theorem appendTo_fast : @appendTo = @Internal.Json.appendToFast := by
   funext j out; exact (congrArg Id.run (Internal.writeValueFast_eq (fun _ => Internal.plain_space rfl) j out)).symm
 
-/-- What the compiled program with the routines in C runs for `Json.write`: in the compact layout, runs of scalars are written
+/-- What the compiled program runs in the fast mode for `Json.write`: in the compact layout, runs of scalars are written
 by one call (`Internal.writePlainValue`). -/
 def _root_.JsonLib.Internal.Json.writeRuns (j : @& Json) (o : WriteOptions := {}) : String :=
   if o.layout matches .compact then Internal.writePlainValue o.asciiOnly j "" else Internal.Json.writeFast j o
 
-/-- What the compiled program with the routines in C runs for `Json.appendTo`. -/
+/-- What the compiled program runs in the fast mode for `Json.appendTo`. -/
 def _root_.JsonLib.Internal.Json.appendToRuns (j : @& Json) (out : String) : String := Internal.writePlainValue false j out
 
--- Where the routines in C are in, these take the place of `write_fast` and `appendTo_fast`.
+-- In the fast mode, these take the place of `write_fast` and `appendTo_fast`.
 c_routine @[json_internal, csimp] theorem write_runs : @write = @Internal.Json.writeRuns := by
   funext j o
   obtain ⟨layout, ascii⟩ := o

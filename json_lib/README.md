@@ -38,9 +38,10 @@ see [what has changed](../README.md#if-you-used-the-earlier-library).
 
 By default the library is all in Lean: what runs is what the theorems are about, compiled by Lean, and nothing else has to be
 trusted but Lean's compiler and runtime ([what has to be trusted](#what-has-to-be-trusted)). It has an opt-in fast mode, with
-thirteen small routines in C in place of their definitions in Lean, which reads and writes faster, mainly long strings and numbers;
-the routines are trusted: reviewed and tested against their definitions, not proved ([the routines in C](#the-routines-in-c)). To
-have it, add `options = { fast = "true" }` to the requirement of `JsonLib` above; in a `lakefile.lean`:
+thirteen small routines in C in place of their definitions in Lean, which reads and writes faster, mainly long strings and
+numbers; the routines are trusted: reviewed and tested against their definitions, not proved ([the routines in
+C](#the-routines-in-c)). To have it, add `options = { fast = "true" }` to the requirement of `JsonLib` above; in a
+`lakefile.lean`:
 
 ```
 require JsonLib from git "https://github.com/faenuccio/lean_json_verif" @ "master" / "json_lib"
@@ -1064,7 +1065,7 @@ They are the fast mode, which a build has only if it asks for it: `lake -R -K fa
 `fast` in a requirement (`options = { fast = "true" }`; [installation](#guide)). By default none of this section applies: the
 library is all in Lean, and what is trusted is Lean's kernel, compiler and runtime, as listed above.
 
-`json_lib/c/routines.c`, about 1450 lines, of which about 1140 are code. Each routine is `@[extern]` on a definition in Lean that is
+`json_lib/c/routines.c`, about 1450 lines, about 1140 of them code. Each routine is `@[extern]` on a definition in Lean that is
 the function of the library it replaces, and a `@[csimp]` lemma, proved by `rfl` or by a case split, puts it in place of that
 function in the code compiled after it. So the theorems are about the definitions in Lean, which they do not see change, and what
 is trusted is that each routine gives what its definition gives, for every input:
@@ -1083,24 +1084,27 @@ is trusted is that each routine gives what its definition gives, for every input
 | `json_lib_string_end` | `stringEnd a i esc` | `JsonLib/Internal/Index.lean` | the end of a string and whether it has an escape, UTF-8 checked; called after the first 16 bytes, which Lean looks at (`stringEndWithC`) |
 | `json_lib_index_text` | `indexText a` | `JsonLib/Internal/Index.lean` | the index of a document (`Doc.parse`), token after token as `go` makes it; where a token is not right or its entry does not fit in a word, `go` goes on from the token before (`indexFrom`) |
 | `json_lib_scalar_end` | `scalarEnd values n i` | `JsonLib/Internal/Runs.lean` | the first position from `i` on, below `n` and the size, that holds an array or object: the tag of each value, without a call |
-| `json_lib_push_run` | `pushRun ascii js isObject names values i j out` | `JsonLib/Internal/Runs.lean` | the elements (or members) from `i` to `j - 1` of an array (or object) that are not arrays or objects, in the compact layout, by one call: commas, names and colons, `null`, `true`, `false`, numbers as `pushParts` writes them (the digits eight at a time at their final place; a coefficient or exponent that is not a scalar goes to `pushParts` in Lean), strings as `pushString` (up to 32 bytes looked at by words of 8 and copied by overlapping stores, longer ones checked by `allCopied` in Lean, those with something to escape as `json_lib_push_string`); room is asked for once for each value and grows as the runtime grows a string. `writePlain` uses it for two or more such values in a row; `writePlain_eq` proves that `writePlain` writes what `writeNear` writes. Only with the routines in C (`write_runs`); without them `write` stays `writeNear` |
+| `json_lib_push_run` | `pushRun ascii js isObject names values i j out` | `JsonLib/Internal/Runs.lean` | the elements (or members) from `i` to `j - 1` of an array (or object) that are not arrays or objects, in the compact layout, by one call: commas, names and colons, `null`, `true`, `false`, numbers as `pushParts` writes them (the digits eight at a time at their final place; a coefficient or exponent that is not a scalar goes to `pushParts` in Lean), strings as `pushString` (up to 32 bytes looked at by words of 8 and copied by overlapping stores, longer ones checked by `allCopied` in Lean, those with something to escape as `json_lib_push_string`); room is asked for once for each value and grows as the runtime grows a string. `writePlain` uses it for two or more such values in a row; `writePlain_eq` proves that `writePlain` writes what `writeNear` writes. Only in the fast mode (`write_runs`); all in Lean, the default, `write` stays `writeNear` |
 
 They use only `lean.h` (allocation of a string, an array, a constructor, their fields), `malloc`, `realloc` and `free`, and change a
-string in place only when it is not shared and has room, as `String.push` does. Strings made by `slice`, `extractString` and
+string in place only when it is not shared and has room, as `String.push` does. When a string needs more room, they grow it as
+the runtime does (`string_ensure_capacity`): to its capacity plus the size wanted. Strings made by `slice`, `extractString` and
 `ofBytes` are copied and their characters counted in one pass.
 
-*The layout of `Json` in memory.* `json_lib_scalar_end` and `json_lib_push_run` read the values of a tree directly, so they
-rely on how the compiler lays out the constructors of `Json`, which no header states: `null` is the scalar `lean_box(0)`; the
-other constructors are objects with the tags 1 to 5 in the order of the declaration (`bool`, `number`, `str`, `arr`, `obj`);
-`bool` has no object field and its value as a byte at offset 0 of the scalar area; `number` has the object fields `coeff` (a
-`Nat`) and `exp` (an `Int`), in this order (the proof is erased), and `neg` as a byte after them, at offset `2 * sizeof(void*)`;
-`str` has the `String` as its one field. These are the rules of the compiler for constructors (object fields first, in order,
-then scalars by decreasing size) and what the code it generates for `pushScalar` reads. The coefficient is taken as a machine
-word only if it is a scalar (below 2^63), and the exponent only if it is a scalar `Int`; anything else goes to `pushParts`.
-`Routines.lean` checks each constructor by itself (in arrays and objects, first and not first, with every text before it,
-negative and non-negative numbers, coefficients and exponents that are not scalars), every shape of number and class of string,
-and about 30,000 random trees, deep and wide, against `writeValue`, which has no runs; a change of the layout makes these checks fail. The
-routines check, at compile time, only what `lean.h` says (the size of a field), as Lean does not generate a header for `Json`.
+*The layout of `Json` in memory (fast mode only).* `json_lib_scalar_end` and `json_lib_push_run` read the values of a tree
+directly, so they rely on how the compiler lays out the constructors of `Json`, which no header states: `null` is the scalar
+`lean_box(0)`; the other constructors are objects with the tags 1 to 5 in the order of the declaration (`bool`, `number`, `str`,
+`arr`, `obj`); `bool` has no object field and its value as a byte at offset 0 of the scalar area; `number` has the object fields
+`coeff` (a `Nat`) and `exp` (an `Int`), in this order (the proof is erased), and `neg` as a byte after them, at offset
+`2 * sizeof(void*)`; `str` has the `String` as its one field. These are the rules of the compiler for constructors (object fields
+first, in order, then scalars by decreasing size) and what the code it generates for `pushScalar` reads. The coefficient is taken
+as a machine word only if it is a scalar (below 2^63), and the exponent only if it is a scalar `Int`; anything else goes to
+`pushParts`. `Routines.lean` checks each constructor by itself (in arrays and objects, first and not first, with every text before
+it, negative and non-negative numbers, coefficients and exponents that are not scalars), every shape of number and class of
+string, and about 30,000 random trees, deep and wide, against `writeValue`, which has no runs; a change of the layout makes these
+checks fail. At compile time the routines check only what `lean.h` states: that an object field is one pointer, and that the tags
+up to `JSON_OBJ` are below `LeanMaxCtorTag`; Lean does not generate a header for `Json`. A comment by `inductive Json`
+(`JsonLib/Types.lean`) says that reordering its constructors or the fields of `number` means updating these constants.
 
 *Vector instructions.* Five routines look at many bytes at a time. On x86-64 they use SSE2 (16 bytes), which every such processor
 has, and AVX2 (32 bytes, with POPCNT), where the processor has it: which, is decided at the first call with the instruction CPUID

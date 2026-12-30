@@ -4,10 +4,10 @@
 `JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
 
 In the compact layout, where two or more elements of an array (or members of an object) in a row are neither arrays nor objects,
-the compiled program with the routines in C writes them all with one call of `pushRun`: commas, names with their colons, and
-values. The routine asks for room once for each value and writes with raw stores, the digits of a number eight at a time at their
-final place (`json_lib_push_run` in `c/routines.c`). `writePlain` is `writeNear` with these runs, and `writePlain_eq` says that
-it writes the same text. Without the routines in C, the library keeps `writeNear` (`JsonLib/Write.lean`).
+in the fast mode (`-K fast=true`) the compiled program writes them all with one call of `pushRun`: commas, names with their
+colons, and values. The routine asks for room once for each value and writes with raw stores, the digits of a number eight at a
+time at their final place (`json_lib_push_run` in `c/routines.c`). `writePlain` is `writeNear` with these runs, and
+`writePlain_eq` says that it writes the same text. All in Lean, the default, the library keeps `writeNear` (`JsonLib/Write.lean`).
 -/
 module
 
@@ -34,7 +34,8 @@ def scalarEnd (values : @& Array Json) (n i : @& Nat) : Nat :=
 termination_by n - i
 
 theorem scalarEnd_spec (values : Array Json) (n i : Nat) :
-    i ≤ scalarEnd values n i ∧ (i ≤ n → i ≤ values.size → scalarEnd values n i ≤ n ∧ scalarEnd values n i ≤ values.size) ∧
+    i ≤ scalarEnd values n i ∧
+    (i ≤ n → i ≤ values.size → scalarEnd values n i ≤ n ∧ scalarEnd values n i ≤ values.size) ∧
     ∀ k (hk : k < values.size), i ≤ k → k < scalarEnd values n i → isScalar values[k] = true := by
   induction i using scalarEnd.induct values n with
   | case1 i h hs ih =>
@@ -76,8 +77,8 @@ c_routine @[csimp] theorem pushRun_c : @pushRun = @pushRunC := by funext ascii j
 c_routine @[export json_lib_all_copied_lean] def allCopiedOwned (ascii : Bool) (s : String) : Bool := allCopied ascii s 0
 
 -- `pushParts`, which the routine for runs calls for a number whose coefficient or exponent is not a scalar.
-c_routine @[export json_lib_push_parts_lean] def pushPartsOwned (out : String) (neg : Bool) (coeff : Nat) (exp : Int) (js : Bool) :
-    String := pushParts out neg coeff exp js
+c_routine @[export json_lib_push_parts_lean] def pushPartsOwned (out : String) (neg : Bool) (coeff : Nat) (exp : Int)
+    (js : Bool) : String := pushParts out neg coeff exp js
 
 /-- How far a run may go: the number of elements, or of members (pairs of a name and a value). -/
 @[inline] def runBound (isObject : Bool) (names : @& Array String) (values : @& Array Json) : Nat :=
@@ -91,7 +92,7 @@ theorem sizeOf_drop_le : ∀ (l : List Json) (i j : Nat), i ≤ j → sizeOf (l.
   | _ :: _, 0, 0, _ => Nat.le_refl _
   | a :: l, 0, j + 1, _ => by
     have := sizeOf_drop_le l 0 j (Nat.zero_le _)
-    simp only [List.drop_zero, List.drop_succ_cons] at this ⊢; simp; omega
+    simp only [List.drop_zero, List.drop_succ_cons, List.cons.sizeOf_spec, ge_iff_le] at this ⊢; omega
   | _ :: l, i + 1, j + 1, h => by simpa using sizeOf_drop_le l i j (by omega)
   | _ :: _, _ + 1, 0, h => absurd h (by omega)
 
@@ -136,7 +137,8 @@ decreasing_by
     try rw [‹values[i] = Json.obj _ _›] at e
     try (obtain ⟨vs⟩ := vs)
     try (obtain ⟨es⟩ := es)
-    simp at e ⊢; omega
+    simp only [Json.arr.sizeOf_spec, Json.obj.sizeOf_spec, Array.mk.sizeOf_spec, List.drop_zero, gt_iff_lt] at e ⊢
+    omega
 
 /-- `writeValueFast` in the compact layout, with `pure` for `flush`. -/
 def writePlainValue (ascii : Bool) (j : @& Json) (out : String) : String :=
@@ -162,7 +164,9 @@ theorem writeNear_run {ascii : Bool} {room : Nat} {o : Bool} {ns : Array String}
     intro i j out hm hij hj hn hs
     have hi : i < vs.size := by omega
     have hsi := hs i hi (Nat.le_refl _) (by omega)
-    have hni : o = false ∨ i < ns.size := by cases o <;> simp_all; omega
+    have hni : o = false ∨ i < ns.size := by
+      cases o <;> simp_all only [Std.le_refl, Bool.false_eq_true, Bool.true_eq_false, false_implies, forall_const, true_or,
+        false_or] <;> omega
     rw [pushRun, ite_eq_left (by omega), ← ih (i + 1) j _ (by omega) (by omega) hj hn
       (fun k hk h1 h2 => hs k hk (by omega) h2)]
     rw [writeNear]
@@ -177,7 +181,7 @@ theorem writeNear_run {ascii : Bool} {room : Nat} {o : Bool} {ns : Array String}
       congr 1
       cases o
       · simp [plainSpace]
-      · have hn' : i < ns.size := by simp at hni; exact hni
+      · have hn' : i < ns.size := by simp only [Bool.true_eq_false, false_or] at hni; exact hni
         simp [Array.getD, hn', plainSpace]
 
 theorem writePlain_eq {ascii : Bool} : ∀ (k : Nat) {room : Nat} {o : Bool} {ns : Array String} {vs : Array Json} {i d : Nat}
@@ -187,7 +191,8 @@ theorem writePlain_eq {ascii : Bool} : ∀ (k : Nat) {room : Nat} {o : Bool} {ns
   induction k with
   | zero =>
     intro room o ns vs i d out h
-    have : 0 < sizeOf (vs.toList.drop i) := by cases vs.toList.drop i <;> simp <;> omega
+    have : 0 < sizeOf (vs.toList.drop i) := by
+      cases vs.toList.drop i <;> simp only [List.nil.sizeOf_spec, List.cons.sizeOf_spec, Nat.lt_add_one] <;> omega
     omega
   | succ k ih =>
     intro room o ns vs i d out hk
@@ -199,7 +204,8 @@ theorem writePlain_eq {ascii : Bool} : ∀ (k : Nat) {room : Nat} {o : Bool} {ns
       · next hr =>
         generalize hn : runBound o ns vs = n at hr ⊢
         have hnv : n ≤ vs.size := by subst hn; unfold runBound; split <;> omega
-        have hnn : o = true → n ≤ ns.size := fun ho => by subst hn; simp only [runBound, ho, ite_true]; exact Nat.min_le_right _ _
+        have hnn : o = true → n ≤ ns.size := fun ho => by
+          subst hn; simp only [runBound, ho, ite_true]; exact Nat.min_le_right _ _
         obtain ⟨s1, s2, s3⟩ := scalarEnd_spec vs n (i + 2)
         have ⟨b1, b2⟩ := s2 (by omega) (by omega)
         have hi1 : i + 1 < vs.size := by omega
@@ -229,7 +235,8 @@ theorem writePlain_eq {ascii : Bool} : ∀ (k : Nat) {room : Nat} {o : Bool} {ns
           split
           · next es hes =>
             rw [hes] at hs
-            have he : sizeOf (es.toList.drop 0) + 1 ≤ sizeOf (Json.arr es) := by obtain ⟨es⟩ := es; simp; omega
+            have he : sizeOf (es.toList.drop 0) + 1 ≤ sizeOf (Json.arr es) := by
+              obtain ⟨es⟩ := es; simp only [List.drop_zero, Json.arr.sizeOf_spec, Array.mk.sizeOf_spec]; omega
             cases room with
             | zero =>
               simp only
@@ -246,7 +253,8 @@ theorem writePlain_eq {ascii : Bool} : ∀ (k : Nat) {room : Nat} {o : Bool} {ns
               · next h1 _ => exact (h1 es hes).elim
           · next ns' vs' hes =>
             rw [hes] at hs
-            have he : sizeOf (vs'.toList.drop 0) + 1 ≤ sizeOf (Json.obj ns' vs') := by obtain ⟨es⟩ := vs'; simp; omega
+            have he : sizeOf (vs'.toList.drop 0) + 1 ≤ sizeOf (Json.obj ns' vs') := by
+              obtain ⟨es⟩ := vs'; simp only [List.drop_zero, Json.obj.sizeOf_spec, Array.mk.sizeOf_spec]; omega
             cases room with
             | zero =>
               simp only

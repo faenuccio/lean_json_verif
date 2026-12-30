@@ -382,13 +382,14 @@ LEAN_EXPORT uint8_t json_lib_equal_from(b_lean_obj_arg a, size_t i, b_lean_obj_a
 
 /* ---- Strings written ---- */
 
-/* `s` with room for `extra` more bytes, not shared: `s` itself if it is not shared and has the room, otherwise a copy with at least
-   twice the capacity. */
+/* `s` with room for `extra` more bytes, not shared: `s` itself if it is not shared and has the room, otherwise a copy whose
+   capacity is the old capacity plus the size wanted, as the runtime grows a string (`string_ensure_capacity`). Used by
+   `push_string_core` (`json_lib_push_string`) and by the routine for runs. */
 static lean_obj_res with_room(lean_obj_arg s, size_t extra) {
     lean_string_object * o = lean_to_string(s);
     size_t size = o->m_size; /* with the terminating NUL */
     if (LEAN_LIKELY(lean_is_exclusive(s) && size + extra <= o->m_capacity)) return s;
-    size_t want = size + extra, capacity = o->m_capacity + want; /* as the runtime grows a string (`string_ensure_capacity`) */
+    size_t want = size + extra, capacity = o->m_capacity + want;
     if (capacity < want) capacity = want;
     lean_object * r = lean_alloc_string(size, capacity, o->m_length);
     __builtin_memcpy(lean_to_string(r)->m_data, o->m_data, size);
@@ -564,7 +565,8 @@ static inline char * put_number(char * p, uint8_t neg, uint64_t c, int64_t e, ui
     return put_digits(p, c - q * h, (int)f);
 }
 
-extern lean_obj_res json_lib_push_parts_lean(lean_obj_arg out, uint8_t neg, b_lean_obj_arg coeff, b_lean_obj_arg exp, uint8_t js);
+/* `JsonLib.Internal.pushPartsOwned` (`Runs.lean`): `pushParts`; it takes all its arguments as its own. */
+extern lean_obj_res json_lib_push_parts_lean(lean_obj_arg out, uint8_t neg, lean_obj_arg coeff, lean_obj_arg exp, uint8_t js);
 
 static inline lean_obj_res put_raw(lean_obj_arg out, char const * t, size_t n) {
     out = with_room(out, n + 1);
@@ -575,10 +577,12 @@ static inline lean_obj_res put_raw(lean_obj_arg out, char const * t, size_t n) {
     return out;
 }
 
+/* `JsonLib.Internal.allCopiedOwned` (`Runs.lean`): `allCopied ascii s 0`; it takes `s` as its own. */
 extern uint8_t json_lib_all_copied_lean(uint8_t ascii, lean_obj_arg s);
 
 #define K8 0x0101010101010101ULL
-/* Some byte of `w` needs an escape (`isCopied`): below 0x20, `"`, `\`, or (with `ascii`) from 0x80 on. Exact for whether there is one. */
+/* Some byte of `w` needs an escape (`isCopied`): below 0x20, `"`, `\`, or (with `ascii`) from 0x80 on. Exact for whether there
+   is one. */
 static inline uint64_t bad8(uint64_t w, uint64_t high) {
     uint64_t x2 = w ^ (0x22 * K8), x3 = w ^ (0x5C * K8);
     uint64_t t = ((w - 0x20 * K8) & ~w) | ((x2 - K8) & ~x2) | ((x3 - K8) & ~x3);
@@ -606,8 +610,15 @@ static inline int short_copied(uint8_t const * x, size_t n, uint8_t ascii) {
 /* Copy `n` bytes; short ones by overlapping stores. */
 static inline void copy_short(char * p, uint8_t const * x, size_t n) {
     if (n > 16) { __builtin_memcpy(p, x, n); return; }
-    if (n >= 8) { uint64_t a, b; __builtin_memcpy(&a, x, 8); __builtin_memcpy(&b, x + n - 8, 8); __builtin_memcpy(p, &a, 8); __builtin_memcpy(p + n - 8, &b, 8); }
-    else if (n >= 4) { uint32_t a, b; __builtin_memcpy(&a, x, 4); __builtin_memcpy(&b, x + n - 4, 4); __builtin_memcpy(p, &a, 4); __builtin_memcpy(p + n - 4, &b, 4); }
+    if (n >= 8) {
+        uint64_t a, b;
+        __builtin_memcpy(&a, x, 8); __builtin_memcpy(&b, x + n - 8, 8);
+        __builtin_memcpy(p, &a, 8); __builtin_memcpy(p + n - 8, &b, 8);
+    } else if (n >= 4) {
+        uint32_t a, b;
+        __builtin_memcpy(&a, x, 4); __builtin_memcpy(&b, x + n - 4, 4);
+        __builtin_memcpy(p, &a, 4); __builtin_memcpy(p + n - 4, &b, 4);
+    }
     else if (n > 0) { char a = (char)x[0], b = (char)x[n / 2], c = (char)x[n - 1]; p[0] = a; p[n / 2] = b; p[n - 1] = c; }
 }
 
@@ -636,9 +647,8 @@ static inline lean_obj_res put_string(uint8_t ascii, lean_obj_arg out, b_lean_ob
     return push_string_core(ascii, out, s);
 }
 
-/* `JsonLib.Internal.pushRunC ascii js isObject names values i j out` = `pushRun …` (`JsonLib/Internal/Write.lean`). */
-/* `JsonLib.Internal.scalarEndC values n i` = `scalarEnd values n i`: the first position from `i` on that is not below `n` or the
-   size, or holds an array or object (tags 4 and 5). */
+/* `JsonLib.Internal.scalarEndC values n i` = `scalarEnd values n i` (`JsonLib/Internal/Runs.lean`): the first position from `i`
+   on that is not below `n` or the size, or holds an array or object (tags 4 and 5). */
 LEAN_EXPORT lean_obj_res json_lib_scalar_end(b_lean_obj_arg values, b_lean_obj_arg no, b_lean_obj_arg io) {
     if (!lean_is_scalar(io)) { lean_inc(io); return io; }
     size_t i = lean_unbox(io), n = position(no), nv = lean_array_size(values);
@@ -651,12 +661,14 @@ LEAN_EXPORT lean_obj_res json_lib_scalar_end(b_lean_obj_arg values, b_lean_obj_a
     return lean_box(i);
 }
 
-LEAN_EXPORT lean_obj_res json_lib_push_run(uint8_t ascii, uint8_t js, uint8_t isObject, b_lean_obj_arg names, b_lean_obj_arg values,
-        b_lean_obj_arg io, b_lean_obj_arg jo, lean_obj_arg out) {
+/* `JsonLib.Internal.pushRunC ascii js isObject names values i j out` = `pushRun …` (`JsonLib/Internal/Runs.lean`). */
+LEAN_EXPORT lean_obj_res json_lib_push_run(uint8_t ascii, uint8_t js, uint8_t isObject, b_lean_obj_arg names,
+        b_lean_obj_arg values, b_lean_obj_arg io, b_lean_obj_arg jo, lean_obj_arg out) {
     size_t i = position(io), j = position(jo);
+    if (i >= j) return out; /* nothing to write: `out` as it is, shared or not */
     size_t nv = lean_array_size(values), nn = lean_array_size(names);
-    /* `p` is where the next byte goes and `limit` the end of the room (one byte kept for the NUL); `added` counts the bytes written
-       since `m_size` and `m_length` were last brought up to date, all ASCII. */
+    /* `p` is where the next byte goes and `limit` the end of the room (one byte kept for the NUL). The bytes from the end that
+       `m_size` records to `p` are all ASCII; `SYNC` adds them to `m_size` and `m_length`, `LOAD` reads the string again. */
     lean_string_object * o;
     char * p, * limit;
 #define LOAD() do { o = lean_to_string(out); p = o->m_data + o->m_size - 1; limit = o->m_data + o->m_capacity - 1; } while (0)
