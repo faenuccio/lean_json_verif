@@ -5,7 +5,7 @@ with its behaviour verified against RFC 8259 (Request for Comments 8259, "The Ja
 Notation (JSON) Data Interchange Format"). It records what is open and the plan for it.
 
 Last updated: 2026-12-30. Done: the specification `JsonSpec`, the library `JsonLib` with its proofs (`JsonLibVerif`) and its
-fuzzer (`JsonFuzz`), designed in `docs/proposals/library-design.md`, the benchmark suite, and continuous integration (CI), and
+fuzzer (`JsonFuzz`), designed in `docs/proposals/library-design.md`, the benchmark suite, continuous integration (CI), and
 streams of one array (`JsonLib.Stream`, `docs/proposals/streaming.md`). An earlier library of the same name, derived from Lean
 core's, is in the history until commit 2bf5f23. The history is in git and in the pull requests.
 
@@ -163,7 +163,8 @@ People also read the definitions against the RFC, in parallel. The work does not
 are to be found by extensive reviews and by the tests.
 
 After this stage: [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md). Next are performance (stage C), the precise
-benchmarks, verified assembly as an option (left out for now; it would gain little for the index), and streaming of data larger than memory.
+benchmarks, and verified assembly as an option (left out for now; it would gain little for the index). Streaming of data larger
+than memory is done for the elements of one array (item 6).
 
 At the end, after the precise benchmarks: write a short report that summarises what was achieved in this project, from
 notes that are made along the way.
@@ -172,8 +173,8 @@ notes that are made along the way.
 
 The list is in [`json_lib/README.md`](json_lib/README.md#not-proved). The largest: that derived readers and writers keep to
 the stack; a round trip for data that contain maps or a `Json`; `Doc.parseStream` and `Doc.foldLines`; streams of one array
-(`ArrayReader`, `foldArray`): that the pieces do not matter, that the elements and other members are those of the whole text,
-and that a stop reads no further than the contract says. These need a model of the reader byte by byte.
+(`ArrayReader`, `foldArray`): the guarantees planned in `docs/proposals/streaming.md` (pieces, agreement, errors, stop). The new
+work there is to relate an element read alone to the same bytes inside the whole text, positions included.
 
 ### 5. Performance
 

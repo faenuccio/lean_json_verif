@@ -625,7 +625,8 @@ and the bytes written, also by `writeCanonical`. Verdict and value are compared 
 (cd json_lib_fuzz && .lake/build/bin/json_server FILE)   # what the library and the checker say to one text
 ```
 
-`Doc.parseStream`, `Doc.foldLines` and `Doc.foldLinesOfFile` have no theorem. They are only tested.
+`Doc.parseStream`, `Doc.foldLines`, `Doc.foldLinesOfFile`, `ArrayReader`, `foldArray` and `foldArrayOfFile` have no theorem. They are
+only tested.
 
 ## Proved
 
@@ -811,9 +812,11 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * That the text of a part lies inside the text of the array or object.
 * `Doc.parseStream`, `Doc.foldLines` and `Doc.foldLinesOfFile`: that the stream is read to its end, piece by piece. They pass what they
   read to `Reader` and `LineReader`, to which the theorems apply.
-* Streams of one array (`ArrayReader`, `foldArray`, `foldArrayOfFile`): no theorem yet, neither that the pieces do not matter nor
-  that the elements and other members are those of the whole text. `ExampleArrayStream.lean` compares them with a reference
-  built on `Doc.parseBytes` under every cut, and the fuzzer does so on random texts and options.
+* Streams of one array (`ArrayReader`, `foldArray`, `foldArrayOfFile`): none of the guarantees planned in
+  [`streaming.md`](../docs/proposals/streaming.md#proofs-and-measurements) (pieces, agreement, errors, stop) has a theorem yet.
+  `ExampleArrayStream.lean` compares `ArrayReader` with a reference built on `Doc.parseBytes` under every cut, and checks stops
+  and one file. The fuzzer compares `ArrayReader` whole, in pieces and `foldArray` on a stream with each other, and with the
+  reference on random texts and options: in full where the reference accepts the text, the verdict alone where it refuses it.
 
 The functions without a theorem are tried on small inputs in `Examples.lean`, `ExampleStream.lean` and `ExampleArrayStream.lean` of
 the proof package, and by the fuzzer.
@@ -853,7 +856,8 @@ which no theorem covers.
   `UInt64.toFloat`, `*`, `/`, `<`, negation, `Float.ofBits` and `toBits`. That these follow the standard IEEE 754, as the model does,
   is trusted.
 * **Streams**: that `IO.FS.Stream.read` returns the bytes of the stream in order, and an empty piece only at its end.
-  `Doc.parseStream` and `Doc.foldLines`, which `Doc.foldLinesOfFile` calls, are loops in `IO`, without a theorem.
+  `Doc.parseStream`, `Doc.foldLines`, which `Doc.foldLinesOfFile` calls, and `foldArray`, which `foldArrayOfFile` calls, are loops in
+  `IO`, without a theorem.
 * **Memory and the stack.** In the logic both are unlimited. A program that runs out of one is stopped; it does not return a
   wrong result.
 
