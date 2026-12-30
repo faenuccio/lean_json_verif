@@ -6,6 +6,13 @@ Provisions (https://trustee.ietf.org/documents/trust-legal-provisions/tlp-5/):
 
 Copyright (c) 2017 IETF Trust and the persons identified as authors of the code. All rights reserved.
 
+The ABNF rules of RFC 6901 quoted in json_spec/JsonSpec/Spec/Rfc6901.lean and the JSON document and pointers of its
+section 5 in json_spec/JsonSpec/Tests/Rfc6901.lean are Code Components of RFC 6901
+(https://www.rfc-editor.org/rfc/rfc6901), "JavaScript Object Notation (JSON) Pointer", edited by P. Bryan, K. Zyp and
+M. Nottingham. They are used under the same licence:
+
+Copyright (c) 2013 IETF Trust and the persons identified as authors of the code. All rights reserved.
+
 Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
 following conditions are met:
 

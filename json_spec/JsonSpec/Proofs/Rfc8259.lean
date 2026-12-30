@@ -25,7 +25,7 @@ public import JsonSpec.Proofs.AbnfEquiv
 
 namespace JsonSpec.Rfc8259
 
-open Element
+open Rfc5234.Element Element
 
 /-! ## The readings -/
 
@@ -36,38 +36,38 @@ def Repeated {α : Type} (R : List Char → α → Prop) : List Char → List α
 
 /-- What `Matches` says, with the relations of `JsonSpec.Relations` for the names of the rules. -/
 def Reading {α : Type} : Element α → List Char → α → Prop
-  | .«JSON-text», cs, c => JsonTextWithin NumberLimits.none cs c
-  | .«begin-array», cs, _ => BeginArray cs
-  | .«begin-object», cs, _ => BeginObject cs
-  | .«end-array», cs, _ => EndArray cs
-  | .«end-object», cs, _ => EndObject cs
-  | .«name-separator», cs, _ => NameSeparator cs
-  | .«value-separator», cs, _ => ValueSeparator cs
-  | .ws, cs, _ => Ws cs
-  | .value, cs, c => ValueText NumberLimits.none cs c
-  | .false, cs, c => cs = ['f', 'a', 'l', 's', 'e'] ∧ c = .bool Bool.false
-  | .null, cs, c => cs = ['n', 'u', 'l', 'l'] ∧ c = .null
-  | .true, cs, c => cs = ['t', 'r', 'u', 'e'] ∧ c = .bool Bool.true
-  | .object, cs, ms => ObjectText NumberLimits.none cs ms
-  | .member, cs, m => MemberText NumberLimits.none cs m
-  | .array, cs, es => ArrayText NumberLimits.none cs es
-  | .number, cs, d => NumberText NumberLimits.none cs d
-  | .«decimal-point», cs, _ => cs = ['.']
-  | .«digit1-9», cs, n => ∃ c, cs = [c] ∧ IsDigit19 c ∧ n = digitVal c
-  | .e, cs, _ => ∃ c, cs = [c] ∧ (c = 'e' ∨ c = 'E')
-  | .exp, cs, x => ExpText cs x
-  | .frac, cs, q => ∃ ds, FracText cs ds ∧ q = (digitsVal ds : Rat) / (10 : Rat) ^ ds.length
-  | .int, cs, n => IntText cs ∧ n = digitsVal cs
-  | .minus, cs, s => cs = ['-'] ∧ s = -1
-  | .plus, cs, s => cs = ['+'] ∧ s = 1
-  | .zero, cs, n => cs = ['0'] ∧ n = 0
-  | .string, cs, us => StringText cs us
-  | .char, cs, us => CharText cs us
-  | .escape, cs, _ => cs = ['\\']
-  | .«quotation-mark», cs, _ => cs = ['"']
-  | .unescaped, cs, c => cs = [c] ∧ IsUnescaped c
-  | .DIGIT, cs, n => ∃ c, cs = [c] ∧ IsDigit c ∧ n = digitVal c
-  | .HEXDIG, cs, n => ∃ c, cs = [c] ∧ IsHexDig c ∧ n = hexVal c
+  | .rule .«JSON-text», cs, c => JsonTextWithin NumberLimits.none cs c
+  | .rule .«begin-array», cs, _ => BeginArray cs
+  | .rule .«begin-object», cs, _ => BeginObject cs
+  | .rule .«end-array», cs, _ => EndArray cs
+  | .rule .«end-object», cs, _ => EndObject cs
+  | .rule .«name-separator», cs, _ => NameSeparator cs
+  | .rule .«value-separator», cs, _ => ValueSeparator cs
+  | .rule .ws, cs, _ => Ws cs
+  | .rule .value, cs, c => ValueText NumberLimits.none cs c
+  | .rule .false, cs, c => cs = ['f', 'a', 'l', 's', 'e'] ∧ c = .bool Bool.false
+  | .rule .null, cs, c => cs = ['n', 'u', 'l', 'l'] ∧ c = .null
+  | .rule .true, cs, c => cs = ['t', 'r', 'u', 'e'] ∧ c = .bool Bool.true
+  | .rule .object, cs, ms => ObjectText NumberLimits.none cs ms
+  | .rule .member, cs, m => MemberText NumberLimits.none cs m
+  | .rule .array, cs, es => ArrayText NumberLimits.none cs es
+  | .rule .number, cs, d => NumberText NumberLimits.none cs d
+  | .rule .«decimal-point», cs, _ => cs = ['.']
+  | .rule .«digit1-9», cs, n => ∃ c, cs = [c] ∧ IsDigit19 c ∧ n = digitVal c
+  | .rule .e, cs, _ => ∃ c, cs = [c] ∧ (c = 'e' ∨ c = 'E')
+  | .rule .exp, cs, x => ExpText cs x
+  | .rule .frac, cs, q => ∃ ds, FracText cs ds ∧ q = (digitsVal ds : Rat) / (10 : Rat) ^ ds.length
+  | .rule .int, cs, n => IntText cs ∧ n = digitsVal cs
+  | .rule .minus, cs, s => cs = ['-'] ∧ s = -1
+  | .rule .plus, cs, s => cs = ['+'] ∧ s = 1
+  | .rule .zero, cs, n => cs = ['0'] ∧ n = 0
+  | .rule .string, cs, us => StringText cs us
+  | .rule .char, cs, us => CharText cs us
+  | .rule .escape, cs, _ => cs = ['\\']
+  | .rule .«quotation-mark», cs, _ => cs = ['"']
+  | .rule .unescaped, cs, c => cs = [c] ∧ IsUnescaped c
+  | .rule .DIGIT, cs, n => ∃ c, cs = [c] ∧ IsDigit c ∧ n = digitVal c
+  | .rule .HEXDIG, cs, n => ∃ c, cs = [c] ∧ IsHexDig c ∧ n = hexVal c
   | .chars codes, cs, _ => cs.map Char.toNat = codes
   | .range first last, cs, c => cs = [c] ∧ first ≤ c.toNat ∧ c.toNat ≤ last
   | .quoted c, cs, _ => ∃ d, cs = [d] ∧ d.toLower = c.toLower
@@ -129,7 +129,7 @@ theorem repeated_DIGIT {cs : List Char} {ns : List Nat} :
   repeated_of_char Iff.rfl
 
 theorem reading_many1_DIGIT {cs : List Char} {ns : List Nat} :
-    Reading (many1 .DIGIT) cs ns ↔ cs ≠ [] ∧ (∀ c ∈ cs, IsDigit c) ∧ ns = cs.map digitVal := by
+    Reading (many1 Element.DIGIT) cs ns ↔ cs ≠ [] ∧ (∀ c ∈ cs, IsDigit c) ∧ ns = cs.map digitVal := by
   rw [reading_many1, repeated_DIGIT]
   constructor
   · rintro ⟨h, h', rfl⟩
@@ -149,7 +149,7 @@ theorem reading_structural {n : Nat} (c : Char) (hc : c.toNat = n) {cs : List Ch
   · rintro ⟨w, w', rfl, hw, hw'⟩
     exact ⟨((), (), ()), ⟨w, _, rfl, hw, [c], w', rfl, rfl, hw'⟩, trivial⟩
 
-theorem reading_ws {cs : List Char} {u : Unit} : Reading (definition .ws) cs u ↔ Ws cs := by
+theorem reading_ws {cs : List Char} {u : Unit} : Reading (definition _ .ws) cs u ↔ Ws cs := by
   simp only [definition, Reading]
   have h : ∀ {cs : List Char} {u : Unit}, (cs.map Char.toNat = [0x20] ∨ cs.map Char.toNat = [0x09] ∨
       cs.map Char.toNat = [0x0A] ∨ cs.map Char.toNat = [0x0D]) ↔ ∃ c, cs = [c] ∧ IsWs c ∧ u = nothing c := by
@@ -178,12 +178,12 @@ theorem reading_range {α : Type} {first last : Nat} {f : Char → α} {cs : Lis
   exists_congr fun _ => and_assoc
 
 theorem reading_digit19 {cs : List Char} {n : Nat} :
-    Reading (definition .«digit1-9») cs n ↔ Reading .«digit1-9» cs n := reading_range
+    Reading (definition _ .«digit1-9») cs n ↔ Reading .«digit1-9» cs n := reading_range
 
 theorem reading_DIGIT {cs : List Char} {n : Nat} :
-    Reading (definition .DIGIT) cs n ↔ Reading .DIGIT cs n := reading_range
+    Reading (definition _ .DIGIT) cs n ↔ Reading .DIGIT cs n := reading_range
 
-theorem reading_e {cs : List Char} {u : Unit} : Reading (definition .e) cs u ↔ Reading .e cs u := by
+theorem reading_e {cs : List Char} {u : Unit} : Reading (definition _ .e) cs u ↔ Reading .e cs u := by
   simp only [definition, Reading, map_toNat_iff [0x65] ['e'] rfl, map_toNat_iff [0x45] ['E'] rfl]
   constructor
   · rintro (h | h)
@@ -193,7 +193,7 @@ theorem reading_e {cs : List Char} {u : Unit} : Reading (definition .e) cs u ↔
     · exact .inl rfl
     · exact .inr rfl
 
-theorem reading_int {cs : List Char} {n : Nat} : Reading (definition .int) cs n ↔ Reading .int cs n := by
+theorem reading_int {cs : List Char} {n : Nat} : Reading (definition _ .int) cs n ↔ Reading .int cs n := by
   simp only [definition, Reading]
   constructor
   · rintro (⟨rfl, rfl⟩ | ⟨⟨_, _⟩, ⟨_, ds, rfl, ⟨d, rfl, hd, rfl⟩, h⟩, rfl⟩)
@@ -208,7 +208,7 @@ theorem reading_int {cs : List Char} {n : Nat} : Reading (definition .int) cs n 
         (ofDigits_map (d :: ds)).symm⟩
 
 theorem reading_frac {cs : List Char} {q : Rat} :
-    Reading (definition .frac) cs q ↔ Reading .frac cs q := by
+    Reading (definition _ .frac) cs q ↔ Reading .frac cs q := by
   simp only [definition, Reading, reading_many1_DIGIT]
   constructor
   · rintro ⟨⟨_, _⟩, ⟨_, ds, rfl, rfl, hne, hds, rfl⟩, rfl⟩
@@ -216,7 +216,7 @@ theorem reading_frac {cs : List Char} {q : Rat} :
   · rintro ⟨ds, ⟨rfl, hne, hds⟩, rfl⟩
     exact ⟨((), _), ⟨['.'], ds, rfl, rfl, hne, hds, rfl⟩, by simp only [ofDigits_map, List.length_map]⟩
 
-theorem reading_exp {cs : List Char} {x : Int} : Reading (definition .exp) cs x ↔ ExpText cs x := by
+theorem reading_exp {cs : List Char} {x : Int} : Reading (definition _ .exp) cs x ↔ ExpText cs x := by
   simp only [definition, Reading, reading_many1_DIGIT]
   constructor
   · rintro ⟨⟨_, _, _⟩, ⟨_, _, rfl, ⟨c, rfl, hc⟩, _, ds, rfl, hs, hne, hds, rfl⟩, rfl⟩
@@ -238,7 +238,7 @@ theorem reading_exp {cs : List Char} {x : Int} : Reading (definition .exp) cs x 
         .inr ⟨_, .inl ⟨rfl, rfl⟩, rfl⟩, hne, hds, rfl⟩, by simp [ofDigits_map]⟩
 
 theorem reading_number {cs : List Char} {d : Decimal} :
-    Reading (definition .number) cs d ↔ NumberText NumberLimits.none cs d := by
+    Reading (definition _ .number) cs d ↔ NumberText NumberLimits.none cs d := by
   simp only [definition, Reading]
   constructor
   · rintro ⟨⟨s, i, f, x⟩, ⟨sign, _, rfl, hsign, int, _, rfl, ⟨hint, rfl⟩, fracPart, expPart, rfl, hfrac, hexp⟩, hd⟩
@@ -305,7 +305,7 @@ theorem reading_alt {α : Type} {a b : Element α} {cs : List Char} {x : α} :
     Reading (a // b) cs x ↔ Reading a cs x ∨ Reading b cs x := Iff.rfl
 
 theorem reading_HEXDIG {cs : List Char} {n : Nat} :
-    Reading (definition .HEXDIG) cs n ↔ Reading .HEXDIG cs n := by
+    Reading (definition _ .HEXDIG) cs n ↔ Reading .HEXDIG cs n := by
   have digit : Reading .DIGIT cs n ↔ ∃ c, cs = [c] ∧ IsDigit c ∧ n = hexVal c :=
     exists_congr fun c => and_congr_right fun _ => and_congr_right fun h => by
       rw [hexVal, ite_eq_left (show '0' ≤ c ∧ c ≤ '9' from h), digitVal]
@@ -317,7 +317,7 @@ theorem reading_HEXDIG {cs : List Char} {n : Nat} :
   simp only [Reading, isHexDig_iff, ← exists_or, ← and_or_left, ← or_and_right]
 
 theorem reading_unescaped {cs : List Char} {c : Char} :
-    Reading (definition .unescaped) cs c ↔ Reading .unescaped cs c := by
+    Reading (definition _ .unescaped) cs c ↔ Reading .unescaped cs c := by
   simp only [definition, Reading, ← and_or_left]
   refine and_congr_right fun _ => ?_
   have h₁ : c ≠ '"' ↔ c.toNat ≠ 0x22 := not_congr (Char.toNat_inj (d := '"')).symm
@@ -328,7 +328,7 @@ theorem reading_unescaped {cs : List Char} {c : Char} :
 
 /-- `%x75 4HEXDIG`. -/
 theorem reading_unicode {cs : List Char} {us : List UInt16} :
-    Reading (.chars [0x75] ⬝ four .HEXDIG ⟹ fun (_, ds) => codeUnit (ofDigits 16 ds)) cs us ↔
+    Reading (.chars [0x75] ⬝ four Element.HEXDIG ⟹ fun (_, ds) => codeUnit (ofDigits 16 ds)) cs us ↔
       ∃ n, UEscape ('\\' :: cs) n ∧ us = [.ofNat n] := by
   have value (a b c d : Nat) : ofDigits 16 [a, b, c, d] = ((a * 16 + b) * 16 + c) * 16 + d := by
     simp only [ofDigits, List.foldl_cons, List.foldl_nil]
@@ -346,8 +346,8 @@ theorem reading_unicode {cs : List Char} {us : List UInt16} :
       by simp only [codeUnit, value, hex4]⟩
 
 theorem reading_char {cs : List Char} {us : List UInt16} :
-    Reading (definition .char) cs us ↔ CharText cs us := by
-  have escaped (a : Element (List UInt16)) : Reading (.escape ⬝ a ⟹ fun (_, units) => units) cs us ↔
+    Reading (definition _ .char) cs us ↔ CharText cs us := by
+  have escaped (a : Element (List UInt16)) : Reading (Element.escape ⬝ a ⟹ fun (_, units) => units) cs us ↔
       ∃ y, cs = '\\' :: y ∧ Reading a y us := by
     constructor
     · rintro ⟨⟨_, _⟩, ⟨_, y, rfl, rfl, h⟩, rfl⟩
@@ -407,7 +407,7 @@ theorem exists_repeated_char {cs : List Char} {us : List UInt16} (h : CharsText 
     exact ⟨_ :: uss, ⟨_, _, rfl, h, ih⟩, rfl⟩
 
 theorem reading_string {cs : List Char} {us : List UInt16} :
-    Reading (definition .string) cs us ↔ StringText cs us := by
+    Reading (definition _ .string) cs us ↔ StringText cs us := by
   simp only [definition, Reading]
   constructor
   · rintro ⟨⟨_, uss, _⟩, ⟨_, _, rfl, rfl, body, _, rfl, h, rfl⟩, rfl⟩
@@ -419,7 +419,7 @@ theorem reading_string {cs : List Char} {us : List UInt16} :
 /-! ### §2 to §5: texts, values, objects and arrays -/
 
 theorem reading_text {cs : List Char} {c : Content} :
-    Reading (definition .«JSON-text») cs c ↔ JsonTextWithin NumberLimits.none cs c := by
+    Reading (definition _ .«JSON-text») cs c ↔ JsonTextWithin NumberLimits.none cs c := by
   simp only [definition, Reading]
   constructor
   · rintro ⟨⟨_, _, _⟩, ⟨w₁, _, rfl, h₁, body, w₂, rfl, h, h₂⟩, rfl⟩
@@ -428,7 +428,7 @@ theorem reading_text {cs : List Char} {c : Content} :
     exact ⟨((), c, ()), ⟨w₁, _, List.append_assoc .., h₁, body, w₂, rfl, h, h₂⟩, rfl⟩
 
 theorem reading_value {cs : List Char} {c : Content} :
-    Reading (definition .value) cs c ↔ ValueText NumberLimits.none cs c := by
+    Reading (definition _ .value) cs c ↔ ValueText NumberLimits.none cs c := by
   simp only [definition, Reading]
   constructor
   · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨_, h, rfl⟩ | ⟨_, h, rfl⟩ | ⟨_, h, rfl⟩ | ⟨_, h, rfl⟩)
@@ -450,7 +450,7 @@ theorem reading_value {cs : List Char} {c : Content} :
     | string h => exact .inr (.inr (.inr (.inr (.inr (.inr ⟨_, h, rfl⟩)))))
 
 theorem reading_member {cs : List Char} {m : List UInt16 × Content} :
-    Reading (definition .member) cs m ↔ MemberText NumberLimits.none cs m := by
+    Reading (definition _ .member) cs m ↔ MemberText NumberLimits.none cs m := by
   simp only [definition, Reading]
   constructor
   · rintro ⟨⟨_, _, _⟩, ⟨ks, _, rfl, hk, s, body, rfl, hs, h⟩, rfl⟩
@@ -461,7 +461,7 @@ theorem reading_member {cs : List Char} {m : List UInt16 × Content} :
 
 /-- The sequence `first *( value-separator next )`, with what its elements mean. -/
 def Sequence {α : Type} (a : Element α) (cs : List Char) (xs : List α) : Prop :=
-  ∃ x ys, Reading (a ⬝ .many (.«value-separator» ⬝ a)) cs (x, ys) ∧ xs = x :: ys.map (·.2)
+  ∃ x ys, Reading (a ⬝ .many (Element.«value-separator» ⬝ a)) cs (x, ys) ∧ xs = x :: ys.map (·.2)
 
 theorem sequence_single {α : Type} {a : Element α} {cs : List Char} {x : α} (h : Reading a cs x) :
     Sequence a cs [x] :=
@@ -516,7 +516,7 @@ theorem sequence_member {cs : List Char} {ms : List (List UInt16 × Content)} :
 
 /-- An array or an object. -/
 theorem reading_bracketed {α : Type} {left right : Element Unit} {a : Element α} {cs : List Char} {xs : List α} :
-    Reading (left ⬝ .opt (a ⬝ .many (.«value-separator» ⬝ a)) ⬝ right ⟹ items) cs xs ↔
+    Reading (left ⬝ .opt (a ⬝ .many (Element.«value-separator» ⬝ a)) ⬝ right ⟹ items) cs xs ↔
       ∃ b inner e, cs = b ++ inner ++ e ∧ Reading left b () ∧ Reading right e () ∧
         ((inner = [] ∧ xs = []) ∨ Sequence a inner xs) := by
   constructor
@@ -530,7 +530,7 @@ theorem reading_bracketed {α : Type} {left right : Element Unit} {a : Element �
     · exact ⟨((), some (x, ys), ()), ⟨b, _, List.append_assoc .., hb, inner, e, rfl, .inr ⟨_, h, rfl⟩, he⟩, rfl⟩
 
 theorem reading_array {cs : List Char} {es : List Content} :
-    Reading (definition .array) cs es ↔ ArrayText NumberLimits.none cs es := by
+    Reading (definition _ .array) cs es ↔ ArrayText NumberLimits.none cs es := by
   rw [definition, reading_bracketed]
   constructor
   · rintro ⟨b, inner, e, rfl, hb, he, ⟨rfl, rfl⟩ | h⟩
@@ -543,7 +543,7 @@ theorem reading_array {cs : List Char} {es : List Content} :
     | elements hb h he => exact ⟨_, _, _, rfl, hb, he, .inr (sequence_value.mpr h)⟩
 
 theorem reading_object {cs : List Char} {ms : List (List UInt16 × Content)} :
-    Reading (definition .object) cs ms ↔ ObjectText NumberLimits.none cs ms := by
+    Reading (definition _ .object) cs ms ↔ ObjectText NumberLimits.none cs ms := by
   rw [definition, reading_bracketed]
   constructor
   · rintro ⟨b, inner, e, rfl, hb, he, ⟨rfl, rfl⟩ | h⟩
@@ -557,9 +557,9 @@ theorem reading_object {cs : List Char} {ms : List (List UInt16 × Content)} :
 
 /-- **The comparison rule by rule**: the right-hand side of each rule, with its meaning, reads as the relation for
 that rule. -/
-theorem reading_definition {α : Type} (a : Element α) {cs : List Char} {m : α} :
-    Reading (definition a) cs m ↔ Reading a cs m := by
-  cases a with
+theorem reading_definition {α : Type} (r : Rule α) {cs : List Char} {m : α} :
+    Reading (definition α r) cs m ↔ Reading (.rule r) cs m := by
+  cases r with
   | «JSON-text» => exact reading_text
   | «begin-array» => exact reading_structural '[' rfl
   | «begin-object» => exact reading_structural '{' rfl
@@ -592,7 +592,6 @@ theorem reading_definition {α : Type} (a : Element α) {cs : List Char} {m : α
   | unescaped => exact reading_unescaped
   | DIGIT => exact reading_DIGIT
   | HEXDIG => exact reading_HEXDIG
-  | _ => exact Iff.rfl
 
 /-! ## From the annotated grammar to the relations -/
 
@@ -623,8 +622,8 @@ namespace Below
 
 variable {n : Nat} {α β : Type}
 
-theorem rule {a : Element α} (h : Below n (definition a)) : Below n a :=
-  fun _ _ hn hr => .rule (h _ _ hn ((reading_definition a).mpr hr))
+theorem rule {r : Rule α} (h : Below n (definition α r)) : Below n (.rule r) :=
+  fun _ _ hn hr => .rule (h _ _ hn ((reading_definition r).mpr hr))
 
 theorem chars {codes : List Nat} : Below n (.chars codes) := fun _ _ _ h => .chars h
 
@@ -706,7 +705,7 @@ theorem string : Below n .string :=
 
 theorem bracketed {left right : Element Unit} {a : Element α} (hl : ∀ {cs u}, Reading left cs u → cs ≠ [])
     (hleft : Below (n + 1) left) (hright : Below (n + 1) right) (ha : Below n a) :
-    Below (n + 1) (left ⬝ .opt (a ⬝ .many (.«value-separator» ⬝ a)) ⬝ right ⟹ items) := by
+    Below (n + 1) (left ⬝ .opt (a ⬝ .many (Element.«value-separator» ⬝ a)) ⬝ right ⟹ items) := by
   rintro _ _ hn ⟨⟨_, _, _⟩, ⟨b, _, rfl, hb, inner, e, rfl, h, he⟩, rfl⟩
   have := List.length_pos_iff.mpr (hl hb)
   simp only [List.length_append] at hn
@@ -758,38 +757,38 @@ theorem matches_exp_iff {cs : List Char} {x : Int} : Matches .exp cs x ↔ ExpTe
 
 /-- An element without its meanings. -/
 def erase {α : Type} : Element α → Abnf.Element
-  | .«JSON-text» => .rule .«JSON-text»
-  | .«begin-array» => .rule .«begin-array»
-  | .«begin-object» => .rule .«begin-object»
-  | .«end-array» => .rule .«end-array»
-  | .«end-object» => .rule .«end-object»
-  | .«name-separator» => .rule .«name-separator»
-  | .«value-separator» => .rule .«value-separator»
-  | .ws => .rule .ws
-  | .value => .rule .value
-  | .false => .rule .false
-  | .null => .rule .null
-  | .true => .rule .true
-  | .object => .rule .object
-  | .member => .rule .member
-  | .array => .rule .array
-  | .number => .rule .number
-  | .«decimal-point» => .rule .«decimal-point»
-  | .«digit1-9» => .rule .«digit1-9»
-  | .e => .rule .e
-  | .exp => .rule .exp
-  | .frac => .rule .frac
-  | .int => .rule .int
-  | .minus => .rule .minus
-  | .plus => .rule .plus
-  | .zero => .rule .zero
-  | .string => .rule .string
-  | .char => .rule .char
-  | .escape => .rule .escape
-  | .«quotation-mark» => .rule .«quotation-mark»
-  | .unescaped => .rule .unescaped
-  | .DIGIT => .rule .DIGIT
-  | .HEXDIG => .rule .HEXDIG
+  | .rule .«JSON-text» => .rule .«JSON-text»
+  | .rule .«begin-array» => .rule .«begin-array»
+  | .rule .«begin-object» => .rule .«begin-object»
+  | .rule .«end-array» => .rule .«end-array»
+  | .rule .«end-object» => .rule .«end-object»
+  | .rule .«name-separator» => .rule .«name-separator»
+  | .rule .«value-separator» => .rule .«value-separator»
+  | .rule .ws => .rule .ws
+  | .rule .value => .rule .value
+  | .rule .false => .rule .false
+  | .rule .null => .rule .null
+  | .rule .true => .rule .true
+  | .rule .object => .rule .object
+  | .rule .member => .rule .member
+  | .rule .array => .rule .array
+  | .rule .number => .rule .number
+  | .rule .«decimal-point» => .rule .«decimal-point»
+  | .rule .«digit1-9» => .rule .«digit1-9»
+  | .rule .e => .rule .e
+  | .rule .exp => .rule .exp
+  | .rule .frac => .rule .frac
+  | .rule .int => .rule .int
+  | .rule .minus => .rule .minus
+  | .rule .plus => .rule .plus
+  | .rule .zero => .rule .zero
+  | .rule .string => .rule .string
+  | .rule .char => .rule .char
+  | .rule .escape => .rule .escape
+  | .rule .«quotation-mark» => .rule .«quotation-mark»
+  | .rule .unescaped => .rule .unescaped
+  | .rule .DIGIT => .rule .DIGIT
+  | .rule .HEXDIG => .rule .HEXDIG
   | .chars codes => .chars codes
   | .range first last => .range first last
   | .quoted c => .quoted c
@@ -804,7 +803,7 @@ def erase {α : Type} : Element α → Abnf.Element
 transcription (`JsonSpec.Related.Abnf`) there is an element that is its name, and the definition of that element,
 without the meanings, is the definition of `r`. -/
 theorem erase_rule (r : Abnf.Rule) :
-    ∃ (α : Type) (a : Element α), erase a = .rule r ∧ erase (definition a) = Abnf.definition r := by
+    ∃ (α : Type) (a : Rule α), erase (.rule a) = .rule r ∧ erase (definition α a) = Abnf.definition r := by
   cases r with
   | «JSON-text» => exact ⟨_, .«JSON-text», rfl, rfl⟩
   | «begin-array» => exact ⟨_, .«begin-array», rfl, rfl⟩

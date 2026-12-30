@@ -14,15 +14,16 @@ IETF Trust's Legal Provisions Relating to IETF Documents (https://trustee.ietf.o
 
 **How to read it.** There are three parts.
 
-* `Element` is the notation: the names of the rules, each with the type of what it means, and the forms of
-  ABNF that the RFC uses. Two forms are added to ABNF, which attach a meaning (`⟹` and `⟹ᵈ`). They do not change
-  which texts match. (For `⟹ᵈ`, which is used once, in the rule `number`, this needs that the number is a
-  decimal; it always is, as the theorem `isJsonText_iff_abnf` shows.)
+* `Rule` lists the names of the rules, each with the type of what it means. The notation of ABNF, `Rfc5234.Element`,
+  is in `JsonSpec.Spec.Rfc5234`, which RFC 6901 uses too; `Element` is that notation with these names. Two forms are
+  added to ABNF, which attach a meaning (`⟹` and `⟹ᵈ`). They do not change which texts match. (For `⟹ᵈ`, which is
+  used once, in the rule `number`, this needs that the number is a decimal; it always is, as the theorem
+  `isJsonText_iff_abnf` shows.)
 * `definition` is the grammar. The comment above each rule quotes the RFC, up to line breaks and spacing. The
   line below the comment is the same rule in the notation, and after the arrow stands its meaning, a function
   of what the parts of the rule mean.
-* `Matches` is what the notation means: which texts match an element, as RFC 5234 prescribes, and with what
-  meaning. It has one or two clauses for each form.
+* `Matches` is what the notation means (`Rfc5234.Matches`): which texts match an element, as RFC 5234 prescribes, and
+  with what meaning.
 
 Besides these a reader needs the type `Content` of what a text can say, the numbers `Decimal` (the type, and
 `Decimal.toRat`), and the function `utf16`, which gives the code units of a character in UTF-16, the 16-bit
@@ -67,6 +68,7 @@ module
 
 public import JsonSpec.Spec.Content
 public import JsonSpec.Spec.Utf16
+public import JsonSpec.Spec.Rfc5234
 
 @[expose] public section
 
@@ -74,78 +76,82 @@ namespace JsonSpec.Rfc8259
 
 /-! ## The notation -/
 
-/-- An element of ABNF (RFC 5234, §2.3, §3 and §4). `Element α` is an element whose texts mean something of type
-`α`; the type `Unit` is for elements that mean nothing by themselves, such as a comma. -/
-inductive Element : Type → Type 1
-  /- The names of the rules, in the order of RFC 8259. A member is a pair of a name and a content. -/
-  | «JSON-text» : Element Content
-  | «begin-array» : Element Unit
-  | «begin-object» : Element Unit
-  | «end-array» : Element Unit
-  | «end-object» : Element Unit
-  | «name-separator» : Element Unit
-  | «value-separator» : Element Unit
-  | ws : Element Unit
-  | value : Element Content
-  | false : Element Content
-  | null : Element Content
-  | true : Element Content
-  | object : Element (List (List UInt16 × Content))
-  | member : Element (List UInt16 × Content)
-  | array : Element (List Content)
-  | number : Element Decimal
-  | «decimal-point» : Element Unit
-  | «digit1-9» : Element Nat
-  | e : Element Unit
-  | exp : Element Int
-  | frac : Element Rat
-  | int : Element Nat
-  | minus : Element Int
-  | plus : Element Int
-  | zero : Element Nat
-  | string : Element (List UInt16)
-  | char : Element (List UInt16)
-  | escape : Element Unit
-  | «quotation-mark» : Element Unit
-  | unescaped : Element Char
+/-- The names of the rules, in the order of RFC 8259, each with the type of what it means. A member is a pair of a
+name and a content. -/
+inductive Rule : Type → Type
+  | «JSON-text» : Rule Content
+  | «begin-array» : Rule Unit
+  | «begin-object» : Rule Unit
+  | «end-array» : Rule Unit
+  | «end-object» : Rule Unit
+  | «name-separator» : Rule Unit
+  | «value-separator» : Rule Unit
+  | ws : Rule Unit
+  | value : Rule Content
+  | false : Rule Content
+  | null : Rule Content
+  | true : Rule Content
+  | object : Rule (List (List UInt16 × Content))
+  | member : Rule (List UInt16 × Content)
+  | array : Rule (List Content)
+  | number : Rule Decimal
+  | «decimal-point» : Rule Unit
+  | «digit1-9» : Rule Nat
+  | e : Rule Unit
+  | exp : Rule Int
+  | frac : Rule Rat
+  | int : Rule Nat
+  | minus : Rule Int
+  | plus : Rule Int
+  | zero : Rule Nat
+  | string : Rule (List UInt16)
+  | char : Rule (List UInt16)
+  | escape : Rule Unit
+  | «quotation-mark» : Rule Unit
+  | unescaped : Rule Char
   /- The two core rules of RFC 5234 (appendix B.1) that are used. -/
-  | DIGIT : Element Nat
-  | HEXDIG : Element Nat
-  /- The forms of ABNF. -/
-  /-- `%x66.61.6c`: the characters with these codes, one after the other; `%x5B` is the case of a single one. -/
-  | chars (codes : List Nat) : Element Unit
-  /-- `%x30-39`: one character whose code lies in the range, bounds included. It means that character. -/
-  | range (first last : Nat) : Element Char
-  /-- `"A"`: a quoted letter, which stands for both its cases. -/
-  | quoted (c : Char) : Element Unit
-  /-- `a b`: concatenation, written `a ⬝ b` here. It means the pair of what the two mean. Three elements `a ⬝ b ⬝ c`
-  are `a ⬝ (b ⬝ c)` and mean the pair `(x, (y, z))`, which Lean also writes `(x, y, z)`; likewise for more. -/
-  | concat {α β : Type} (a : Element α) (b : Element β) : Element (α × β)
-  /-- `a / b`: alternatives, written `a // b` here. -/
-  | alt {α : Type} (a b : Element α) : Element α
-  /-- `*a`: any number of repetitions, possibly none. It means the list of what they mean. -/
-  | many {α : Type} (a : Element α) : Element (List α)
-  /-- `[ a ]`: optional. It means `none` if it is absent. -/
-  | opt {α : Type} (a : Element α) : Element (Option α)
-  /- The two forms that attach a meaning. -/
-  /-- `a ⟹ f`: the texts of `a`. Where `a` means `x`, this means `f x`. -/
-  | means {α β : Type} (a : Element α) (f : α → β) : Element β
-  /-- `a ⟹ᵈ f`: the texts of `a`. Where `a` means `x`, this means the decimal that is equal to the number `f x`. -/
-  | meansDecimal {α : Type} (a : Element α) (f : α → Rat) : Element Decimal
+  | DIGIT : Rule Nat
+  | HEXDIG : Rule Nat
+
+/-- An element of ABNF (`Rfc5234.Element`) in which the names of rules are those of RFC 8259. -/
+abbrev Element : Type → Type 1 := Rfc5234.Element Rule
 
 namespace Element
 
-@[inherit_doc] scoped infixr:65 " ⬝ " => concat
-@[inherit_doc] scoped infixl:62 " ⟹ " => means
-@[inherit_doc] scoped infixl:62 " ⟹ᵈ " => meansDecimal
-@[inherit_doc] scoped infixr:60 " // " => alt
+/-! The name of each rule, as an element, written as in the RFC. -/
 
-/-- `1*a`: at least one repetition. It means the list of what the repetitions mean. -/
-def many1 {α : Type} (a : Element α) : Element (List α) := a ⬝ many a ⟹ fun (x, xs) => x :: xs
-
-/-- `4a`: exactly four repetitions. It means the list of what they mean. -/
-def four {α : Type} (a : Element α) : Element (List α) :=
-  a ⬝ a ⬝ a ⬝ a ⟹ fun (x, y, z, w) => [x, y, z, w]
+@[match_pattern, reducible] def «JSON-text» : Element Content := .rule .«JSON-text»
+@[match_pattern, reducible] def «begin-array» : Element Unit := .rule .«begin-array»
+@[match_pattern, reducible] def «begin-object» : Element Unit := .rule .«begin-object»
+@[match_pattern, reducible] def «end-array» : Element Unit := .rule .«end-array»
+@[match_pattern, reducible] def «end-object» : Element Unit := .rule .«end-object»
+@[match_pattern, reducible] def «name-separator» : Element Unit := .rule .«name-separator»
+@[match_pattern, reducible] def «value-separator» : Element Unit := .rule .«value-separator»
+@[match_pattern, reducible] def ws : Element Unit := .rule .ws
+@[match_pattern, reducible] def value : Element Content := .rule .value
+@[match_pattern, reducible] def false : Element Content := .rule .false
+@[match_pattern, reducible] def null : Element Content := .rule .null
+@[match_pattern, reducible] def true : Element Content := .rule .true
+@[match_pattern, reducible] def object : Element (List (List UInt16 × Content)) := .rule .object
+@[match_pattern, reducible] def member : Element (List UInt16 × Content) := .rule .member
+@[match_pattern, reducible] def array : Element (List Content) := .rule .array
+@[match_pattern, reducible] def number : Element Decimal := .rule .number
+@[match_pattern, reducible] def «decimal-point» : Element Unit := .rule .«decimal-point»
+@[match_pattern, reducible] def «digit1-9» : Element Nat := .rule .«digit1-9»
+@[match_pattern, reducible] def e : Element Unit := .rule .e
+@[match_pattern, reducible] def exp : Element Int := .rule .exp
+@[match_pattern, reducible] def frac : Element Rat := .rule .frac
+@[match_pattern, reducible] def int : Element Nat := .rule .int
+@[match_pattern, reducible] def minus : Element Int := .rule .minus
+@[match_pattern, reducible] def plus : Element Int := .rule .plus
+@[match_pattern, reducible] def zero : Element Nat := .rule .zero
+@[match_pattern, reducible] def string : Element (List UInt16) := .rule .string
+@[match_pattern, reducible] def char : Element (List UInt16) := .rule .char
+@[match_pattern, reducible] def escape : Element Unit := .rule .escape
+@[match_pattern, reducible] def «quotation-mark» : Element Unit := .rule .«quotation-mark»
+@[match_pattern, reducible] def unescaped : Element Char := .rule .unescaped
+@[match_pattern, reducible] def DIGIT : Element Nat := .rule .DIGIT
+@[match_pattern, reducible] def HEXDIG : Element Nat := .rule .HEXDIG
 
 end Element
 
@@ -168,80 +174,81 @@ def items {α : Type} : Unit × Option (α × List (Unit × α)) × Unit → Lis
   | (_, none, _) => []
   | (_, some (first, rest), _) => first :: rest.map fun (_, next) => next
 
+open Rfc5234.Element in
 open Element in
 /-- The grammar of RFC 8259: the right-hand side of every rule, and what it means. As in ABNF, concatenation binds
 more tightly than alternatives; `⟹` stands between the two, so that in `a // b ⬝ c ⟹ f` the meaning `f` is
 that of `b ⬝ c`. The rules `false` and `true` are written `Element.false` and `Element.true`, because the short names
 are also those of the two Booleans of Lean. -/
-def definition {α : Type} : Element α → Element α
+def definition : (α : Type) → Rule α → Element α
   /- §2, JSON Grammar -/
   -- JSON-text = ws value ws
-  | «JSON-text» => ws ⬝ value ⬝ ws ⟹ fun (_, c, _) => c
+  | _, .«JSON-text» => ws ⬝ value ⬝ ws ⟹ fun (_, c, _) => c
   -- begin-array     = ws %x5B ws  ; [ left square bracket
-  | «begin-array» => ws ⬝ chars [0x5B] ⬝ ws ⟹ nothing
+  | _, .«begin-array» => ws ⬝ chars [0x5B] ⬝ ws ⟹ nothing
   -- begin-object    = ws %x7B ws  ; { left curly bracket
-  | «begin-object» => ws ⬝ chars [0x7B] ⬝ ws ⟹ nothing
+  | _, .«begin-object» => ws ⬝ chars [0x7B] ⬝ ws ⟹ nothing
   -- end-array       = ws %x5D ws  ; ] right square bracket
-  | «end-array» => ws ⬝ chars [0x5D] ⬝ ws ⟹ nothing
+  | _, .«end-array» => ws ⬝ chars [0x5D] ⬝ ws ⟹ nothing
   -- end-object      = ws %x7D ws  ; } right curly bracket
-  | «end-object» => ws ⬝ chars [0x7D] ⬝ ws ⟹ nothing
+  | _, .«end-object» => ws ⬝ chars [0x7D] ⬝ ws ⟹ nothing
   -- name-separator  = ws %x3A ws  ; : colon
-  | «name-separator» => ws ⬝ chars [0x3A] ⬝ ws ⟹ nothing
+  | _, .«name-separator» => ws ⬝ chars [0x3A] ⬝ ws ⟹ nothing
   -- value-separator = ws %x2C ws  ; , comma
-  | «value-separator» => ws ⬝ chars [0x2C] ⬝ ws ⟹ nothing
+  | _, .«value-separator» => ws ⬝ chars [0x2C] ⬝ ws ⟹ nothing
   -- ws = *(
   --         %x20 /              ; Space
   --         %x09 /              ; Horizontal tab
   --         %x0A /              ; Line feed or New line
   --         %x0D )              ; Carriage return
-  | ws => many (
+  | _, .ws => many (
       chars [0x20] //
       chars [0x09] //
       chars [0x0A] //
       chars [0x0D]) ⟹ nothing
   /- §3, Values -/
   -- value = false / null / true / object / array / number / string
-  | value => Element.false // null // Element.true // object ⟹ Content.object // array ⟹ Content.array //
+  | _, .value => Element.false // null // Element.true // object ⟹ Content.object // array ⟹ Content.array //
       number ⟹ Content.number // string ⟹ Content.string
   -- false = %x66.61.6c.73.65   ; false
-  | Element.false => chars [0x66, 0x61, 0x6c, 0x73, 0x65] ⟹ always (Content.bool Bool.false)
+  | _, .false => chars [0x66, 0x61, 0x6c, 0x73, 0x65] ⟹ always (Content.bool Bool.false)
   -- null  = %x6e.75.6c.6c      ; null
-  | null => chars [0x6e, 0x75, 0x6c, 0x6c] ⟹ always Content.null
+  | _, .null => chars [0x6e, 0x75, 0x6c, 0x6c] ⟹ always Content.null
   -- true  = %x74.72.75.65      ; true
-  | Element.true => chars [0x74, 0x72, 0x75, 0x65] ⟹ always (Content.bool Bool.true)
+  | _, .true => chars [0x74, 0x72, 0x75, 0x65] ⟹ always (Content.bool Bool.true)
   /- §4, Objects -/
   -- object = begin-object [ member *( value-separator member ) ] end-object
-  | object => «begin-object» ⬝ opt (member ⬝ many («value-separator» ⬝ member)) ⬝ «end-object» ⟹ items
+  | _, .object => «begin-object» ⬝ opt (member ⬝ many («value-separator» ⬝ member)) ⬝ «end-object» ⟹ items
   -- member = string name-separator value
-  | member => string ⬝ «name-separator» ⬝ value ⟹ fun (name, _, c) => (name, c)
+  | _, .member => string ⬝ «name-separator» ⬝ value ⟹ fun (name, _, c) => (name, c)
   /- §5, Arrays -/
   -- array = begin-array [ value *( value-separator value ) ] end-array
-  | array => «begin-array» ⬝ opt (value ⬝ many («value-separator» ⬝ value)) ⬝ «end-array» ⟹ items
+  | _, .array => «begin-array» ⬝ opt (value ⬝ many («value-separator» ⬝ value)) ⬝ «end-array» ⟹ items
   /- §6, Numbers -/
   -- number = [ minus ] int [ frac ] [ exp ]
-  | number => opt minus ⬝ int ⬝ opt frac ⬝ opt exp ⟹ᵈ
+  | _, .number => opt minus ⬝ int ⬝ opt frac ⬝ opt exp ⟹ᵈ
       fun (sign, i, f, x) => sign.getD 1 * (i + f.getD 0) * (10 : Rat) ^ x.getD 0
   -- decimal-point = %x2E       ; .
-  | «decimal-point» => chars [0x2E]
+  | _, .«decimal-point» => chars [0x2E]
   -- digit1-9 = %x31-39         ; 1-9
-  | «digit1-9» => range 0x31 0x39 ⟹ fun c => c.toNat - 0x30
+  | _, .«digit1-9» => range 0x31 0x39 ⟹ fun c => c.toNat - 0x30
   -- e = %x65 / %x45            ; e E
-  | e => chars [0x65] // chars [0x45]
+  | _, .e => chars [0x65] // chars [0x45]
   -- exp = e [ minus / plus ] 1*DIGIT
-  | exp => e ⬝ opt (minus // plus) ⬝ many1 DIGIT ⟹ fun (_, sign, ds) => sign.getD 1 * ofDigits 10 ds
+  | _, .exp => e ⬝ opt (minus // plus) ⬝ many1 DIGIT ⟹ fun (_, sign, ds) => sign.getD 1 * ofDigits 10 ds
   -- frac = decimal-point 1*DIGIT
-  | frac => «decimal-point» ⬝ many1 DIGIT ⟹ fun (_, ds) => ofDigits 10 ds / (10 : Rat) ^ ds.length
+  | _, .frac => «decimal-point» ⬝ many1 DIGIT ⟹ fun (_, ds) => ofDigits 10 ds / (10 : Rat) ^ ds.length
   -- int = zero / ( digit1-9 *DIGIT )
-  | int => zero // («digit1-9» ⬝ many DIGIT) ⟹ fun (d, ds) => ofDigits 10 (d :: ds)
+  | _, .int => zero // («digit1-9» ⬝ many DIGIT) ⟹ fun (d, ds) => ofDigits 10 (d :: ds)
   -- minus = %x2D               ; -
-  | minus => chars [0x2D] ⟹ always (-1)
+  | _, .minus => chars [0x2D] ⟹ always (-1)
   -- plus = %x2B                ; +
-  | plus => chars [0x2B] ⟹ always 1
+  | _, .plus => chars [0x2B] ⟹ always 1
   -- zero = %x30                ; 0
-  | zero => chars [0x30] ⟹ always 0
+  | _, .zero => chars [0x30] ⟹ always 0
   /- §7, Strings -/
   -- string = quotation-mark *char quotation-mark
-  | string => «quotation-mark» ⬝ many char ⬝ «quotation-mark» ⟹ fun (_, units, _) => units.flatten
+  | _, .string => «quotation-mark» ⬝ many char ⬝ «quotation-mark» ⟹ fun (_, units, _) => units.flatten
   -- char = unescaped /
   --     escape (
   --         %x22 /          ; "    quotation mark  U+0022
@@ -253,7 +260,7 @@ def definition {α : Type} : Element α → Element α
   --         %x72 /          ; r    carriage return U+000D
   --         %x74 /          ; t    tab             U+0009
   --         %x75 4HEXDIG )  ; uXXXX                U+XXXX
-  | char => unescaped ⟹ utf16 //
+  | _, .char => unescaped ⟹ utf16 //
       escape ⬝ (
         chars [0x22] ⟹ always (codeUnit 0x0022) //
         chars [0x5C] ⟹ always (codeUnit 0x005C) //
@@ -265,61 +272,27 @@ def definition {α : Type} : Element α → Element α
         chars [0x74] ⟹ always (codeUnit 0x0009) //
         chars [0x75] ⬝ four HEXDIG ⟹ fun (_, ds) => codeUnit (ofDigits 16 ds)) ⟹ fun (_, units) => units
   -- escape = %x5C              ; \
-  | escape => chars [0x5C]
+  | _, .escape => chars [0x5C]
   -- quotation-mark = %x22      ; "
-  | «quotation-mark» => chars [0x22]
+  | _, .«quotation-mark» => chars [0x22]
   -- unescaped = %x20-21 / %x23-5B / %x5D-10FFFF
-  | unescaped => range 0x20 0x21 // range 0x23 0x5B // range 0x5D 0x10FFFF
+  | _, .unescaped => range 0x20 0x21 // range 0x23 0x5B // range 0x5D 0x10FFFF
   /- RFC 5234, appendix B.1, Core Rules -/
   -- DIGIT = %x30-39            ; 0-9
-  | DIGIT => range 0x30 0x39 ⟹ fun c => c.toNat - 0x30
+  | _, .DIGIT => range 0x30 0x39 ⟹ fun c => c.toNat - 0x30
   -- HEXDIG = DIGIT / "A" / "B" / "C" / "D" / "E" / "F"
-  | HEXDIG => DIGIT // quoted 'A' ⟹ always 10 // quoted 'B' ⟹ always 11 // quoted 'C' ⟹ always 12 //
+  | _, .HEXDIG => DIGIT // quoted 'A' ⟹ always 10 // quoted 'B' ⟹ always 11 // quoted 'C' ⟹ always 12 //
       quoted 'D' ⟹ always 13 // quoted 'E' ⟹ always 14 // quoted 'F' ⟹ always 15
-  /- Every other element is not the name of a rule, and stands for itself. A rule that had been forgotten above could
-  not hide here: its name would stand for itself only, so that no text would match it, and the theorem `erase_rule`
-  (`JsonSpec.Proofs.Rfc8259`), which compares every rule with `JsonSpec.Related.Abnf`, would fail. -/
-  | a => a
-
 /-! ## What the notation means -/
 
-/-- `Matches a cs m`: the text `cs` matches the element `a`, and then means `m`. -/
-inductive Matches : {α : Type} → Element α → List Char → α → Prop
-  /-- The name of a rule matches what its definition matches, and means the same. (An element that is not the name
-  of a rule is its own definition, so that for it this clause says nothing.) -/
-  | rule {α : Type} {a : Element α} {cs : List Char} {m : α} (h : Matches (definition a) cs m) : Matches a cs m
-  /-- Codes match the characters that have exactly these codes. -/
-  | chars {codes : List Nat} {cs : List Char} (h : cs.map Char.toNat = codes) : Matches (.chars codes) cs ()
-  /-- A range matches one character whose code it contains. -/
-  | range {first last : Nat} {c : Char} (h₁ : first ≤ c.toNat) (h₂ : c.toNat ≤ last) :
-      Matches (.range first last) [c] c
-  /-- A quoted letter matches either of its cases: "ABNF strings are case insensitive" (RFC 5234 §2.3).
-  `Char.toLower` changes only the letters `A` to `Z`. -/
-  | quoted {c d : Char} (h : d.toLower = c.toLower) : Matches (.quoted c) [d] ()
-  /-- Concatenation: a text of the first element followed by one of the second. -/
-  | concat {α β : Type} {a : Element α} {b : Element β} {cs ds : List Char} {x : α} {y : β}
-      (h₁ : Matches a cs x) (h₂ : Matches b ds y) : Matches (.concat a b) (cs ++ ds) (x, y)
-  /-- The first alternative. -/
-  | altLeft {α : Type} {a b : Element α} {cs : List Char} {x : α} (h : Matches a cs x) : Matches (.alt a b) cs x
-  /-- The second alternative. -/
-  | altRight {α : Type} {a b : Element α} {cs : List Char} {x : α} (h : Matches b cs x) : Matches (.alt a b) cs x
-  /-- No repetition. -/
-  | manyNil {α : Type} {a : Element α} : Matches (.many a) [] []
-  /-- One repetition followed by any number of others. -/
-  | manyCons {α : Type} {a : Element α} {cs ds : List Char} {x : α} {xs : List α}
-      (h₁ : Matches a cs x) (h₂ : Matches (.many a) ds xs) : Matches (.many a) (cs ++ ds) (x :: xs)
-  /-- The optional element is absent. -/
-  | optNone {α : Type} {a : Element α} : Matches (.opt a) [] none
-  /-- The optional element is present. -/
-  | optSome {α : Type} {a : Element α} {cs : List Char} {x : α} (h : Matches a cs x) :
-      Matches (.opt a) cs (some x)
-  /-- A meaning attached by `⟹`. -/
-  | means {α β : Type} {a : Element α} {f : α → β} {cs : List Char} {x : α} (h : Matches a cs x) :
-      Matches (.means a f) cs (f x)
-  /-- A meaning attached by `⟹ᵈ`: the decimal `d` is the number `f x`. There is at most one such decimal
-  (`Decimal.toRat_inj`). -/
-  | meansDecimal {α : Type} {a : Element α} {f : α → Rat} {cs : List Char} {x : α} {d : Decimal}
-      (h : Matches a cs x) (hd : d.toRat = f x) : Matches (.meansDecimal a f) cs d
+/-- `Matches a cs m`: the text `cs` matches the element `a`, and then means `m`, as `Rfc5234.Matches` says with the
+rules above. -/
+abbrev Matches {α : Type} (a : Element α) (cs : List Char) (m : α) : Prop := Rfc5234.Matches definition a cs m
+
+/- The clauses of `Rfc5234.Matches`, under the name `Matches`. -/
+namespace Matches
+export Rfc5234.Matches (rule chars range quoted concat altLeft altRight manyNil manyCons optNone optSome means meansDecimal)
+end Matches
 
 end JsonSpec.Rfc8259
 

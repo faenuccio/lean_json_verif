@@ -24,6 +24,7 @@ public import JsonSpec.Proofs.Interoperability
 public import JsonSpec.Proofs.Binary64
 public import JsonSpec.Proofs.Numerals
 public import JsonSpec.Proofs.Conformance
+public import JsonSpec.Proofs.Rfc6901
 public import JsonSpec.Related
 public import JsonSpec.Spec
 
@@ -314,5 +315,45 @@ itself by software that uses binary64 numbers; see `JsonSpec.Related.Interoperab
 example {d : Decimal} (h : d.IsInteroperableInteger) {x : Rat} :
     IsNearestBinary64 x d.toRat ↔ x = d.toRat :=
   h.nearest_iff
+
+/-! ## JSON Pointer (RFC 6901)
+
+The grammar of RFC 6901 and the evaluation of a pointer are in `JsonSpec.Spec.Rfc6901`. -/
+
+/-- `Rfc6901.jsonPointer_iff`. The texts of a pointer are its tokens, encoded as §3 says (`~` as `~0`, `/` as `~1`), each
+behind a `/`. So every list of tokens has a text (`JsonPointer.text`). -/
+example {cs : List Char} {ts : List (List Char)} : JsonPointer cs ts ↔ cs = Rfc6901.text ts :=
+  Rfc6901.jsonPointer_iff
+
+/-- `JsonPointer.unique`. A text has one list of tokens: the grammar is unambiguous. -/
+example {cs : List Char} {ts ts' : List (List Char)} (h : JsonPointer cs ts) (h' : JsonPointer cs ts') : ts = ts' :=
+  h.unique h'
+
+/-- `Rfc6901.referenceToken_iff`. The texts of a token are its characters, encoded. Encoding is thus a bijection
+between tokens and their texts. -/
+example {cs t : List Char} : Rfc6901.Matches .«reference-token» cs t ↔ cs = Rfc6901.encode t :=
+  Rfc6901.referenceToken_iff
+
+/-- `Rfc6901.decode_of_matches`. The decoding of §4, first `~1` to `/` and then `~0` to `~`, gives the meaning of a
+token in the grammar. -/
+example {cs t : List Char} (h : Rfc6901.Matches .«reference-token» cs t) : Rfc6901.decode cs = t :=
+  Rfc6901.decode_of_matches h
+
+/-- `Rfc6901.arrayIndex_iff`. An array index is the decimal numeral of a number, as `toString` writes it. -/
+example {cs : List Char} {i : Nat} : Rfc6901.Matches .«array-index» cs i ↔ cs = (toString i).toList :=
+  Rfc6901.arrayIndex_iff
+
+/-- `Rfc6901.evaluate_iff`. The function `Rfc6901.evaluate` (`JsonSpec.Checker.Rfc6901`) computes the evaluation of §4,
+which thus has exactly one result (`Rfc6901.Evaluates.unique`). -/
+example {n : Rfc6901.NonUniqueNames} {c : Content} {ts : List (List Char)} {r : Rfc6901.Result} :
+    Rfc6901.evaluate n c ts = r ↔ Rfc6901.Evaluates n c ts r :=
+  Rfc6901.evaluate_iff
+
+/-- `Rfc6901.evaluate_content_of_namesDistinct`. In a value whose names are distinct in every object, as in every value
+that a text has under a policy, the declared choice for names that are not unique makes no difference. -/
+example (n n' : Rfc6901.NonUniqueNames) {v : Value} (hv : v.NamesDistinct) (ts : List (List Char)) :
+    Rfc6901.evaluate n v.content ts = Rfc6901.evaluate n' v.content ts ∧
+      Rfc6901.evaluate n v.content ts ≠ .nonUnique :=
+  Rfc6901.evaluate_content_of_namesDistinct n n' hv ts
 
 end JsonSpec

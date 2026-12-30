@@ -29,12 +29,20 @@
     "JsonSpec.rewrite",
     "JsonSpec.exists_parser_conforms",
     "JsonSpec.exists_generator_conforms",
-    "JsonSpec.numerals_denote"
+    "JsonSpec.numerals_denote",
+    "JsonSpec.Rfc6901.jsonPointer_iff",
+    "JsonSpec.JsonPointer.unique",
+    "JsonSpec.Rfc6901.referenceToken_iff",
+    "JsonSpec.Rfc6901.decode_of_matches",
+    "JsonSpec.Rfc6901.arrayIndex_iff",
+    "JsonSpec.Rfc6901.evaluate_iff",
+    "JsonSpec.Rfc6901.evaluate_content_of_namesDistinct"
   ],
   "definition_names": [
     "JsonSpec.checkBytes",
     "JsonSpec.evaluateBytes",
-    "JsonSpec.checkBytesIgnoringMark"
+    "JsonSpec.checkBytesIgnoringMark",
+    "JsonSpec.Rfc6901.evaluate"
   ],
   "permitted_axioms": [
     "propext",
