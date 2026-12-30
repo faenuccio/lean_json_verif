@@ -86,7 +86,8 @@ inductive StreamEnd (β : Type) where
   /-- The whole text has been read and checked, up to its end, and the function has had each of the `count` elements. `others` are
   the other members of the object, in their order, as `repeatedNames` keeps them; for `ArrayAt.root` there are none. -/
   | complete (acc : β) (count : Nat) (others : Array (String × Json))
-  /-- The function asked to stop at the element `count - 1`. Nothing after it has been read, so the text has not been checked. -/
+  /-- The function asked to stop at the element `count - 1`. Nothing after it has been read, but for the byte that ends a number,
+  so the text has not been checked. -/
   | stopped (acc : β) (count : Nat)
 
 namespace Internal.Stream
@@ -96,7 +97,8 @@ set_option linter.missingDocs false
 /-! ## Where the reader is -/
 
 /-- The scan of a value: the open arrays and objects (bit `k` of `kinds` for the one at depth `k + 1`, set for an object; kept up to
-depth 64), whether it is inside a string, and after `\` there, and whether the value is a number or a literal. -/
+depth 64), whether it is inside a string, and after `\` there, and whether the value is a number or a literal. For a literal,
+`depth` counts its bytes still to come, so that it ends at its last byte; a number ends only at the byte after it. -/
 structure Scan where
   depth : Nat
   kinds : UInt64
@@ -232,11 +234,12 @@ structure ScanOut where
   stop : Stop
   deriving Inhabited
 
-/-- The bytes that may stand in a number or a literal, and a few more: what ends one is whitespace or punctuation. -/
+/-- The bytes that may stand in a number or a literal, and a few more: what ends a number is whitespace or punctuation; a literal
+ends at its last byte (see `Scan`). -/
 @[inline] def isScalarByte (b : UInt8) : Bool :=
   isDigit b || (0x61 ≤ b && b ≤ 0x7A) || b = 0x2D || b = 0x2B || b = 0x2E || (0x41 ≤ b && b ≤ 0x5A)
 
-/-- A number or literal from `i` up to `e`: where it ends. -/
+/-- From `i` up to `e`: the end of the bytes that may stand in a number or a literal. -/
 def scalarEnd (a : @& ByteArray) (e i : USize) : USize :=
   if h : i < e ∧ i < a.usize then
     if isScalarByte (a.uget i (lt_size h.2)) then scalarEnd a e (i + 1) else i
@@ -296,8 +299,13 @@ decreasing_by
 def scan (a : @& ByteArray) (e : Nat) (sc : Scan) (i : Nat) : ScanOut :=
   let e' := e.toUSize
   if sc.scalar then
-    let j := scalarEnd a e' i.toUSize
-    ⟨j.toNat, 0, 0, false, false, if j.toNat < e then .closed else .more⟩
+    if sc.depth = 0 then
+      let j := scalarEnd a e' i.toUSize
+      ⟨j.toNat, 0, 0, false, false, if j.toNat < e then .closed else .more⟩
+    else
+      let j := (scalarEnd a (min e (i + sc.depth)).toUSize i.toUSize).toNat
+      if j = i + sc.depth then ⟨j, 0, 0, false, false, .closed⟩
+      else ⟨j, sc.depth - (j - i), 0, false, false, if j < e then .closed else .more⟩
   else if sc.str then
     let (j, esc, closed) := strScan a e' i.toUSize sc.esc
     if closed then
@@ -309,7 +317,8 @@ def scan (a : @& ByteArray) (e : Nat) (sc : Scan) (i : Nat) : ScanOut :=
 /-- The scan after the first byte `b` of a value. -/
 @[inline] def firstScan (b : UInt8) : Scan :=
   if b = 0x5B then ⟨1, 0, false, false, false⟩ else if b = 0x7B then ⟨1, 1, false, false, false⟩
-  else if b = 0x22 then ⟨0, 0, true, false, false⟩ else ⟨0, 0, false, false, true⟩
+  else if b = 0x22 then ⟨0, 0, true, false, false⟩
+  else ⟨if b = 0x74 || b = 0x6E then 3 else if b = 0x66 then 4 else 0, 0, false, false, true⟩
 
 /-- A position inside a value that starts at `at`, moved to the whole text. -/
 def rebase (at' : Position) (p : Position) : Position :=

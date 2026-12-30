@@ -201,6 +201,32 @@ def stopAfter (k : Nat) (ps : List ByteArray) : String :=
   (List.range (a.size + 1)).all fun i => stopAfter 2 [a.extract 0 i, a.extract i a.size] == "stopped #[1, 22] 2"
 #guard stopAfter 1 ["[1]".toUTF8] == "stopped #[1] 1" && stopAfter 1 ["[1".toUTF8, "]".toUTF8] == "stopped #[1] 1"
 
+/-- Stop after the first element, a tree, with the text in the given pieces. -/
+def stopFirst (ps : List ByteArray) (o : StreamOptions := {}) : String :=
+  match Id.run (ArrayReader.foldPieces (m := Id) (fun (xs : Array Json) x => pure (.done (xs.push x))) (.start o) #[] ps) with
+  | .ok (.stopped xs n) => s!"stopped {xs} {n}"
+  | .ok (.complete xs n _) => s!"complete {xs} {n}"
+  | .error e => s!"{repr e}"
+
+-- A literal ends at its last byte, unlike a number: the reader stops after it without the byte that follows, however the text is
+-- cut, also as the first element of a member.
+#guard [("[true", "true"), ("[false", "false"), ("[null", "null"), ("[truex", "true"), ("[nullx", "null")].all
+  fun (s, x) => let a := s.toUTF8
+    (List.range (a.size + 1)).all fun i => stopFirst [a.extract 0 i, a.extract i a.size] == s!"stopped #[{x}] 1"
+#guard let a := "{\"features\": [null".toUTF8
+  (List.range (a.size + 1)).all fun i =>
+    stopFirst [a.extract 0 i, a.extract i a.size] { target := .member "features" } == "stopped #[null] 1"
+-- A literal as long as the size limit fits it; the byte after it is a syntax error, not a value that is too large.
+#guard match ArrayReader.read Json ["[truex]".toUTF8] { maxElementBytes := 4 } with
+  | .error (.parse ⟨⟨5, 1, 6⟩, .unexpected .commaOrBracket (some 0x78)⟩) => true | _ => false
+#guard match ArrayReader.read Json ["{\"a\": truex, \"features\": []}".toUTF8] { target := .member "features", maxOtherBytes := 7 } with
+  | .error (.parse ⟨⟨10, 1, 11⟩, .unexpected .commaOrBrace (some 0x78)⟩) => true | _ => false
+-- Read to the end, a literal, whole, cut short or followed by other bytes, gives what the whole text gives.
+#guard ["[truex]", "[tru]", "[nul", "[falsee, 1]", "[tru e]", "[nulll]", "[trUe]", "[t]", "[true,false,null]", "[n\"]"].all
+  (agrees ·.toUTF8)
+#guard ["{\"a\": truex, \"features\": []}", "{\"features\": [], \"a\": nul}", "{\"a\": false, \"features\": [true]}"].all
+  (agrees ·.toUTF8 { target := .member "features" })
+
 #guard_msgs in #eval show IO Unit from do
   let path : System.FilePath := ".lake/example-array-stream.json"
   IO.FS.writeFile path "{\"type\": \"FeatureCollection\", \"features\": [1, 2, 3]}"
