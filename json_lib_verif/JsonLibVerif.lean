@@ -70,6 +70,7 @@ public import JsonLibVerif.StreamInvariant
 public import JsonLibVerif.StreamShift
 public import JsonLibVerif.StreamAppend
 public import JsonLibVerif.StreamPieces
+public import JsonLibVerif.IndexShift
 public import JsonLibVerif.CanonicalError
 public import JsonLibVerif.Forced
 public import JsonLibVerif.LawfulFields
