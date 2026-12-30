@@ -36,6 +36,20 @@ rev = "master"
 There is no release yet; a commit may replace the branch name. If you used the library that had this name until commit `2bf5f23`,
 see [what has changed](../README.md#if-you-used-the-earlier-library).
 
+By default the library is all in Lean: what runs is what the theorems are about, compiled by Lean, and nothing else has to be
+trusted but Lean's compiler and runtime ([what has to be trusted](#what-has-to-be-trusted)). It has an opt-in fast mode, with
+eleven small routines in C in place of their definitions in Lean, which reads and writes faster, mainly long strings and numbers;
+the routines are trusted: reviewed and tested against their definitions, not proved ([the routines in C](#the-routines-in-c)). To
+have it, add `options = { fast = "true" }` to the requirement of `JsonLib` above; in a `lakefile.lean`:
+
+```
+require JsonLib from git "https://github.com/faenuccio/lean_json_verif" @ "master" / "json_lib"
+  with NameMap.empty.insert `fast "true"
+```
+
+Lake compiles the C with the C compiler of the Lean toolchain; nothing else is needed. It reads the options of a requirement only
+when it configures the workspace, so after a change of them run `lake -R build` once.
+
 A program needs
 
 ```lean
@@ -376,7 +390,7 @@ line. With `skipBom` only the first line may begin with a byte order mark. For i
 holds for each line, and of a line that is too long only `maxBytes + 4` bytes are kept while it is read to its end (see
 **Memory** above); a line without a limit needs about three times its length while it arrives.
 
-| Where the lines are | Use | MB/s, lines of 100 bytes / 1 KB |
+| Where the lines are | Use | MB/s (all in Lean, #38), lines of 100 bytes / 1 KB |
 |---|---|--:|
 | in a file | `Doc.foldLinesOfFile` | 304 / 417 |
 | in a stream that ends by itself, such as a pipe | `Doc.foldLines h f init (blocks := true)` | not measured; the same code |
@@ -402,7 +416,7 @@ Each piece has an operating system thread of its own; the pieces are limited by 
 cores, so a very large `tasks` starts hundreds of threads, and needs more memory (100 MB of short lines: 239 MB with 8 tasks, 349 MB
 with 64).
 
-| MB/s, i7-12700, `f` keeps a number | 1 task | 2 | 4 | 8 |
+| MB/s (all in Lean, #112), i7-12700, `f` keeps a number | 1 task | 2 | 4 | 8 |
 |---|--:|--:|--:|--:|
 | 1 000 000 lines of 100 bytes | 414 | 727 | 1310 | 2103 |
 | 100 000 lines of 1 KB | 693 | 1218 | 2307 | 3651 |
@@ -711,7 +725,7 @@ Helpers that nothing public needs are in the namespace `JsonLib.Internal` (for e
 | `TreeMap` | reading and writing of `Std.TreeMap String α` |
 | `Canonical` | `Json.writeCanonical`, after RFC 8785 (JCS, JSON Canonicalization Scheme) |
 | `Interop` | conversion to and from `Lean.Json`; only with `import JsonLib.Interop` |
-| `Internal.CRoutine` | `c_routine`: whether the routines in C replace their definitions (`lake -R -K pure=true build` leaves them out) |
+| `Internal.CRoutine` | `c_routine`: whether the routines in C replace their definitions (only in the fast mode, `lake -R -K fast=true build`) |
 | `Types`, `Options`, `Errors` | |
 
 ## The main guarantees, and how to check them
@@ -732,7 +746,7 @@ an independent implementation in Python: the verdict, the kind and the place of 
 and the bytes written, also by `writeCanonical`. Verdict and value are compared with the checker of the specification too.
 
 ```
-(cd json_lib_fuzz && lake build && uv run pytest --examples 1000)
+(cd json_lib_fuzz && lake -R build && uv run pytest --examples 1000)   # lake -R -K fast=true build: the fast mode
 (cd json_lib_fuzz && .lake/build/bin/json_server FILE)   # what the library and the checker say to one text
 ```
 
@@ -983,8 +997,9 @@ which no theorem covers.
 
 * **Lean's kernel**, which checks the proofs, and the **specification** `json_spec`, which says what JSON is.
 * **The compiler and the runtime**: the translation to C, the C compiler, reference counting, and the updates in place.
-* **The routines in C of the library**, eleven functions, five of them with vector instructions; [see below](#the-routines-in-c).
-  The library has no `implemented_by`, no `extern` but these, and four `export`s, the definitions in Lean that the routines
+* **In the fast mode only, the routines in C of the library**, eleven functions, five of them with vector instructions;
+  [see below](#the-routines-in-c). By default they are neither compiled nor linked, and the library is all in Lean. The library has
+  no `implemented_by`, no `extern` but these (left out by default), and four `export`s, the definitions in Lean that the routines
   call back: the two for floats, and two with which Lean's index goes on where the routine for the index stops.
 * **Replacements in Lean's core library.** Where the compiled program takes another version of a function (`csimp`), a theorem
   proves the two equal. Core replaces operations
@@ -1003,6 +1018,10 @@ which no theorem covers.
   `maxZeros` can cause (see [Options and untrusted input](#options-and-untrusted-input)).
 
 ### The routines in C
+
+They are the fast mode, which a build has only if it asks for it: `lake -R -K fast=true build` in `json_lib/`, or the option
+`fast` in a requirement (`options = { fast = "true" }`; [installation](#guide)). By default none of this section applies: the
+library is all in Lean, and what is trusted is Lean's kernel, compiler and runtime, as listed above.
 
 `json_lib/c/routines.c`, about 1220 lines, of which about 950 are code. Each routine is `@[extern]` on a definition in Lean that is
 the function of the library it replaces, and a `@[csimp]` lemma, proved by `rfl` or by a case split, puts it in place of that
@@ -1070,8 +1089,8 @@ for coefficients of every size up to beyond 2^64 at every exponent from -380 to 
 values half-way between two floats and their neighbours, and a million random coefficients and exponents, the same 64 bits as
 `floatOf` compiled from Lean. The routines
 for digits and for strings are also called directly, so also on the inputs that the library gives to the code in Lean
-(fewer than seven digits, fewer than eight after the point, strings with nothing to escape). The fuzzer (`json_lib_fuzz`) and every test of the other
-packages run with them. `Routines.lean` also ran once with the routines compiled with AddressSanitizer and
+(fewer than seven digits, fewer than eight after the point, strings with nothing to escape). CI runs the fuzzer (`json_lib_fuzz`) in both modes,
+with them and all in Lean; the other packages are built and tested all in Lean, the default. `Routines.lean` also ran once with the routines compiled with AddressSanitizer and
 UndefinedBehaviorSanitizer, and `equalFrom`, `pushString` and `floatAt` on objects allocated at exactly their size: no fault.
 
 `ofBytes`, the ends of strings and the index are compared with their definitions, or with copies of them that the routines do not
@@ -1086,20 +1105,23 @@ purpose made comparisons fail: a byte taken as whitespace and a surrogate let th
 3,508, whitespace skipped without testing each byte 8,732, `go` taking over in the wrong mode 274,384. The routine tests and the fuzzer were also run with AddressSanitizer and
 UndefinedBehaviorSanitizer on these routines, without a report.
 
-`lake -R -K pure=true build` (in a requirement `options = { pure = "true" }`) builds the library without them, all in Lean: the
-commands marked `c_routine` are left out and `c/routines.c` is neither compiled nor linked (`JsonLib/Internal/CRoutine.lean`). The
-first line of `lake test` says which setting it tests (`routines in C: on` or `off`). CI builds and tests both.
+Without `fast`, the default, the commands marked `c_routine` are left out and `c/routines.c` is neither compiled nor linked
+(`JsonLib/Internal/CRoutine.lean`): the library is all in Lean. `-K pure=true` (`options = { pure = "true" }`) says the same
+explicitly, and wins over `fast` if both are given; scripts from before the routines were opt-in use it. The first line of
+`lake test` says which mode it tests (`routines in C: on` or `off`); all in Lean, `Routines.lean` checks the definitions against
+the second definitions written there. CI builds and tests both modes.
 
-Lake keeps the setting it was last configured with, in both directions: after `lake -R -K pure=true build`, a plain `lake build` is
-still all in Lean, and after a build with the routines, `lake -K pure=true build` without `-R` still builds them. `-R` makes Lake
-read the options again: `lake -R build` for the routines, `lake -R -K pure=true build` for none.
+Lake keeps the options it was last configured with, in both directions: after `lake -R -K fast=true build`, a plain `lake build`
+still has the routines, and after a build without them, `lake -K fast=true build` without `-R` still has none. `-R` makes Lake read
+the options again: `lake -R build` for all in Lean, `lake -R -K fast=true build` for the routines. A requirement is the same: after
+its options change, `lake -R build` once in the project that has it.
 
 `#eval` and `#guard` run the code of the library in the interpreter, which calls a routine in C only if the library is loaded
 compiled. In a package that requires it, Lake builds and loads it so (`precompileLibrary`), and `lake lean File.lean` does as well;
 `lake env lean File.lean` does not, and with the routines there it stops with "Could not find native implementation of external
 declaration 'JsonLib.Internal.extractStringC'" (or `sliceC`, `ofBytesC`, `pushIntegerC`, `pushPointC`, `equalFromC`, `pushStringC`,
 `floatAtC`, `stringEndC`, `indexTextC`). In the modules of the library itself,
-`#eval` of code that reaches a routine fails the same way after its `c_routine` lines. Use `lake lean`, or the pure setting.
+`#eval` of code that reaches a routine fails the same way after its `c_routine` lines. Use `lake lean`, or the default, all in Lean.
 
 ### The stack
 

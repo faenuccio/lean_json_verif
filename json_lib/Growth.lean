@@ -928,7 +928,7 @@ def main (args : List String) : IO UInt32 := do
     return 0
   if (← IO.getEnv "GROWTH_LIMITED").isSome then return ← measureAll args
   let t ← Routines.run
-  IO.println s!"routines in C: {if Routines.inC then "on" else "off (-K pure=true)"}; against their definitions (Routines.lean): \
+  IO.println s!"routines in C: {if Routines.inC then "on" else "off (all in Lean, the default; -K fast=true for them)"}; against their definitions (Routines.lean): \
     {t.count} comparisons, {t.failures} failures"
   if t.failures ≠ 0 then return 1
   let code ← (← IO.Process.spawn {

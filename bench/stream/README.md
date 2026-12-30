@@ -9,7 +9,7 @@ Building Footprints (release 2), 1,346,408,641 bytes with 4,972,497 features, SH
 `be98dc26355e97796b7701ab0799e89a139c4c81b0986cba6c3bb37ee8049c55`.
 
 ```
-lake build
+lake -R build
 .lake/build/bin/streambench typed features NewYork.geojson   # the fold, typed
 .lake/build/bin/streambench check features NewYork.geojson   # the fold, elements checked and dropped
 .lake/build/bin/streambench json features NewYork.geojson    # the fold, trees
@@ -17,6 +17,9 @@ lake build
 .lake/build/bin/streambench lines features NewYork.geojson NewYork.jsonl
 .lake/build/bin/streambench jsonl NewYork.jsonl              # JSON Lines, typed
 ```
+
+The library is built in its fast mode, with its routines in C (`options = { fast = "true" }` in `lakefile.toml`), as it was measured
+before they became opt-in; without that option it is all in Lean. `-R` has Lake read the options again, which it otherwise keeps.
 
 Measure peak memory with `/usr/bin/time -v` (Linux) or `/usr/bin/time -l` (macOS). The whole-text run exits without freeing its
 values, so its time leaves out the deallocation that the fold pays for each element. Controlled runs go through a `[benchmark]`

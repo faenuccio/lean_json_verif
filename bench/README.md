@@ -79,7 +79,9 @@ a copy of `drivers/lean/Harness.lean` without its reads of `/proc` (`WITHOUT_PRO
 Linux the harness is copied as it is. The drivers in C and C++, serde_json's and Python's work on macOS too (RapidJSON with NEON on an ARM
 processor). Node and the JDK of Jackson are pinned for Linux on x86-64, and yojson's driver reads `/proc/self/status`, so these three stay with
 Linux. The workflow `.github/workflows/bench.yml` runs `check` on Linux and on macOS when something in `bench/` changes. The macOS job does
-not block a merge for now, because a hosted macOS runner is often not available; when it did not run, run `check` on a Mac before merging.
+not block a merge for now, because a hosted macOS runner is often not available; when it did not run, run `check` on a Mac before merging. It builds the step `streaming`, which is not
+pure, so with the option `fast`; its lakefile (1d30912) reads only `pure` and so builds the routines in C, as that step was measured
+(see below).
 
 ## Steps of our library
 
@@ -101,7 +103,10 @@ defines the `Library` described in `drivers/lean/Harness.lean`. The steps before
 
 A step with `pure = true` is built all in Lean, without the routines in C that the library has from #122 on (see "The routines in C" in
 [`json_lib/README.md`](../json_lib/README.md)). `build` passes the option `pure` to the library through the requirement in the lakefile of the driver
-package of that step, and has Lake read its options again (`-R`), as Lake keeps the setting it was configured with. Every step has a directory of its
+package of that step, and has Lake read its options again (`-R`), as Lake keeps the setting it was configured with. Every other step is built with the
+option `fast` in the same way: the library is all in Lean by default since the routines in C became an opt-in fast mode (#193), and `fast` puts them in, as
+they were by default from #122 until then. A lakefile from before ignores an option it does not know, so every step in `steps.toml`, old or new, is
+built as it was measured. Every step has a directory of its
 own, so `c-routines` and `c-routines-lean` are the same commit built in two ways, as are `yyjson-routines`, `vector-routines` and `streaming` with `-lean`, and the drivers can be compared: the first has the
 symbols `json_lib_slice`, `json_lib_extract`, `json_lib_push_digits` and `json_lib_push_point` (`nm`), the second none. `speed` draws the steps with `pure` as
 a second line of ours, dashed, beside the solid one: from each of them on it shows that version all in Lean; before the step of the routines the two are one version and one line. `fuzzed` and `placement` take
@@ -652,7 +657,7 @@ the peak of the first call, which is coarse for small documents (1 MB is added t
 `floors/` holds, for each main operation of our library (reading a tree, `Doc.parseBytes`, typed reading, writing), a program that does only the work
 that cannot be avoided, with everything else prepared before the clock starts; `Floors.lean` says what each one does and why. The time of the library
 divided by that of its floor is the room that is left. `floors/run.sh [DATA] [SAMPLES]` builds the programs against `../json_lib` (the working
-tree) and measures on one fast core; DATA is by default `cache/data`. The results and what they mean are in
+tree), in its fast mode with the routines in C (`options = { fast = "true" }` in `floors/lakefile.toml`), and measures on one fast core; DATA is by default `cache/data`. The results and what they mean are in
 [How far from the floor](../docs/proposals/performance.md#how-far-from-the-floor).
 
 ## Where the code lands
