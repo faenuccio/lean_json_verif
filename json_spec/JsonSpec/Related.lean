@@ -21,8 +21,9 @@ Second views of what the specification says, each proved to agree with it:
 
 Advice of the RFC, which is not part of the grammar:
 
-* `JsonSpec.Related.Interoperability`: the numbers on which implementations agree (§6), and rounding to the
-  format binary64, which a parser or a generator may name in its declaration (`RoundsToBinary64`).
+* `JsonSpec.Related.Interoperability`: the numbers on which implementations agree (§6). Rounding to the format
+  binary64, which a parser or a generator may name in its declaration (`RoundsToBinary64`), is in
+  `JsonSpec.Spec.Binary64`, since RFC 8785 requires it; this file imports it.
 -/
 module
 

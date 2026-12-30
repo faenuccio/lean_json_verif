@@ -20,6 +20,10 @@ JSON Pointer (RFC 6901) is tested by [`Rfc6901.lean`](Rfc6901.lean): the documen
 of that RFC, each with what it refers to, and the cases that the RFC describes in words (`~01`, `-`, indices with a
 leading zero, names that are not unique).
 
+The JSON Canonicalization Scheme (RFC 8785) is tested by [`Rfc8785.lean`](Rfc8785.lean): the texts of the finite
+numbers of the table of its appendix B, the example of its sections 3.2.2 to 3.2.4 from the JSON text to the UTF-8
+bytes of its canonical form, and the order of the names of its section 3.2.3.
+
 ## The corpus (`corpus/`)
 
 The corpus is the directory `test_parsing/` of the

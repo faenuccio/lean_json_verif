@@ -1,7 +1,7 @@
 /-
 # Rounding to binary64 is a function
 
-About `RoundsToBinary64` (`JsonSpec.Related.Interoperability`), the rounding of IEEE 754 (the standard for
+About `RoundsToBinary64` (`JsonSpec.Spec.Binary64`), the rounding of IEEE 754 (the standard for
 floating-point numbers) to the nearest number of the format binary64, with ties to even. Each number within the
 range has exactly one result (`exists_roundsToBinary64`, `RoundsToBinary64.unique`), and one beyond the range has
 none.
