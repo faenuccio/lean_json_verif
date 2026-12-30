@@ -6,8 +6,10 @@
 `number` finds the point, the exponent and the zeros at the end in passes of their own, then reads the digits once more. For a
 tree, `numberScan` reads the digits and finds the point and the exponent in one pass, and makes the value at once. It gives the
 same value as `number` for all bytes (`numberScan_eq`). Where it cannot tell the value cheaply it goes the way of `number`
-(`numberWith numberOf`): for more than 18 digits; where the digits before the exponent or the end of the number end in 0; for a
-second point; for a byte that makes no number; and where the end lies beyond the array.
+(`numberWith numberOf`): for more than 18 digits; where a fraction ends in 0 or the digits before an exponent end in 0 (`12.50`,
+`10e3`, `0.00`); for a second point; for a byte of the integer part that is not a digit, a point, `e` or `E`; and where the end
+lies beyond the array. An integer that ends in 0 (`1000`) is made in the one pass, through `makeSlow`. Bytes of the fraction and
+the exponent are not checked: the scan computes from them what `number` computes.
 -/
 module
 
@@ -40,7 +42,8 @@ theorem numberWith_numberOf (a : ByteArray) (i e : USize) : numberWith numberOf 
     · rfl
   · simp only [hc, ↓reduceIte]; rfl
 
-/-- The value `±c · 10^x`, without making a `JsonNumber` where the last digit is not 0; 0 is not made again. -/
+/-- The value `±c · 10^x`, without making a `JsonNumber` where the last digit is not 0; 0 is not made again. Where `c` ends in 0
+(an integer from `scanInteger` such as `1000`) the value is made in lowest terms by `makeSlow`, which allocates. -/
 @[inline] def numberMade (neg : Bool) (c : Nat) (x : Int) : Json :=
   if h : c % 10 ≠ 0 then .number neg c x (.inl h)
   else if c = 0 then jsonZero
