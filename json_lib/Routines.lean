@@ -16,7 +16,9 @@ the index and `ofBytes` use vector instructions where the processor has them; th
 C, SSE2, AVX2), on random JSON texts and the same with a byte changed, removed or added, some at every place, texts cut at every
 place, every kind of value, deep nesting, entries too long for a word of the index, every class of UTF-8 error and escapes at every
 place of a block of 16 and 32 bytes. They are in with the fast mode, `lake -R -K fast=true build`. All in Lean, the default, the same
-checks test the definitions in Lean against the second definitions written here. `lake test` runs them first (`Growth.lean`).
+checks test the definitions in Lean against the second definitions written here. On the same numbers, in both modes, `numberScan`,
+the path of `numberJson` that is written in Lean and proved equal to `number`, is compared with it. `lake test` runs them first
+(`Growth.lean`).
 -/
 
 open JsonLib.Internal
@@ -175,15 +177,28 @@ def checkFloatAt (t : Tally) (a : ByteArray) (i e : Nat) : IO Tally :=
   let got := floatAt a i.toUSize e.toUSize
   t.check "floatAt" (got.toBits == ref.toBits) fun _ => s!"{a} {i} {e}: {got} for {ref}"
 
-/-- `floatAt` on the text `s` of a number, alone and between bytes before and after it (a prefix of 1 to 3 bytes, digits or
-others, and a suffix of digits, `e`, a point or a comma), so that `i > 0` and the bytes after `e` are not read. -/
+/-- `numberScan a i e`, which `numberJson` runs for more than three bytes (`numberJson_fast`), against `number`: the same number.
+It has no routine in C; the theorem `numberScan_eq` says the same, and this checks the compiled program. -/
+def checkScanAt (t : Tally) (a : ByteArray) (i e : Nat) : IO Tally :=
+  let ref := number a i.toUSize e.toUSize
+  match numberScan a i.toUSize e.toUSize with
+  | .number neg c x _ => t.check "numberScan" (neg == ref.neg && c == ref.coeff && x == ref.exp) fun _ =>
+    s!"{a} {i} {e}: {neg} {c} {x} for {ref.neg} {ref.coeff} {ref.exp}"
+  | _ => t.check "numberScan" false fun _ => s!"{a} {i} {e}: not a number"
+
+/-- `floatAt` and `numberScan` on the text `s` of a number, alone and between bytes before and after it (a prefix of 1 to 3 bytes,
+digits or others, and a suffix of digits, `e`, a point or a comma), so that `i > 0` and the bytes after `e` are not read; and
+`numberScan` with `e` beyond the array. -/
 def checkFloat (t : Tally) (s : String) : IO Tally := do
   let a := s.toUTF8
   let mut t ← checkFloatAt t a 0 a.size
+  t ← checkScanAt t a 0 a.size
+  t ← checkScanAt t a 0 (a.size + 1)
   let pre := ByteArray.mk #[0x37, 0x2D, 0x5B]
   for k in [1, 3] do
     let b := pre.extract 0 k ++ a ++ ByteArray.mk #[0x35, 0x65, 0x2E, 0x2C]
     t ← checkFloatAt t b k (k + a.size)
+    t ← checkScanAt t b k (k + a.size)
   return t
 
 /-- `floatOf neg c x` and `toFloat` against the definition compiled from Lean: the same 64 bits, for both signs. -/

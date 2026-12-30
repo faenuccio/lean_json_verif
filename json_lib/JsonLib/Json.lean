@@ -8,6 +8,7 @@ module
 
 public import JsonLib.Doc
 public import JsonLib.Names
+public import JsonLib.Internal.NumberScan
 
 @[expose] public section
 
@@ -146,12 +147,12 @@ def shortNumberFast (a : @& ByteArray) (i e : USize) : Json :=
 @[csimp] theorem shortNumber_fast : @shortNumber = @shortNumberFast := by
   funext a i e; simp only [shortNumber, shortNumberFast, numberWith_numberOf]
 
-/-- `numberJson`, as it is compiled. -/
+/-- `numberJson`, as it is compiled: a number of more than three bytes in one pass. -/
 @[inline] def numberJsonFast (a : @& ByteArray) (i e : USize) : Json :=
-  if 3 < e - i then numberWith numberOf a i e else shortNumber a i e
+  if 3 < e - i then numberScan a i e else shortNumber a i e
 
 @[csimp] theorem numberJson_fast : @numberJson = @numberJsonFast := by
-  funext a i e; simp only [numberJson, numberJsonFast, numberWith_numberOf]
+  funext a i e; simp only [numberJson, numberJsonFast, numberScan_eq]
 
 /-- A value that is not an array or object. -/
 @[inline] def scalar (d : Doc) (p k : Nat) : Except d.Error Json :=
