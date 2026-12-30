@@ -258,8 +258,8 @@ termination_by a.size - i.toNat
 decreasing_by all_goals (have := lt_size h.2; have := toNat_succ h.2; omega)
 
 set_option linter.unusedVariables false in
-/-- Scan an array or object from `i` up to `e`, at `depth`, at least 1, not inside a string. A string that ends in the piece is passed over with `stringEnd`, which checks it as it goes; where
-it gives up, the string is followed byte by byte. -/
+/-- Scan an array or object from `i` up to `e`, at `depth`, at least 1, not inside a string. A string that ends in the piece is
+passed over with `stringEnd`, which checks it as it goes; where it gives up, the string is followed byte by byte. -/
 def scanW (a : @& ByteArray) (e : USize) (i depth : USize) (kinds : UInt64) : ScanOut :=
   if h : i < e ∧ i < a.usize then
     let b := a.uget i (lt_size h.2)

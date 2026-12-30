@@ -343,8 +343,9 @@ refused: to change something only for a complete text, keep the changes aside un
 
 `StreamOptions` bounds an element (`maxElementBytes`, 16 MiB) and the other members together (`maxOtherBytes`, 1 MiB); `read` gives
 the `ReadOptions`, whose `maxBytes` and `maxDepth` hold for the whole text. The reader holds one piece (for `foldArray`, a block of
-64 KB), one element and the other members. An error is the first refusal in the order of the text, where an element counts as one: `Doc.parseBytes`, which checks the whole text first,
-may report a later error of another kind. The contract is in [the proposal](../docs/proposals/streaming.md#contract).
+64 KB), one element and the other members. An error is the first refusal in the order of the text, where an element counts as
+one: `Doc.parseBytes`, which checks the whole text first, may report a later error of another kind. The contract is in
+[the proposal](../docs/proposals/streaming.md#contract).
 
 ```lean
 def pieces : List ByteArray := ["[1, 2".toUTF8, "0, ".toUTF8, "3]".toUTF8]

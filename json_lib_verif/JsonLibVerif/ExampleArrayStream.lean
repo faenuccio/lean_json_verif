@@ -164,6 +164,11 @@ def limited : List String := ["{\"ab\": 1,\n \"features\": [1, 22, 333], \"c\u00
 -- A repeated name stands at its start, before the first byte beyond the limit.
 #guard fails (ArrayReader.read Nat ["{\"a\": 1, \"a\": 2, \"f\": []}".toUTF8]
     { target := .member "f", maxOtherBytes := 5, read := { repeatedNames := .reject } }) (.parse ⟨⟨9, 1, 10⟩, .repeatedName "a"⟩)
+-- A name longer than the limit and the room for the name of the target is refused at the first byte beyond the limit.
+#guard fails (ArrayReader.read Nat ["{\"abcdefghij\": 1, \"abcdefghij\": 2, \"f\": []}".toUTF8]
+    { target := .member "f", maxOtherBytes := 15, read := { repeatedNames := .reject } }) (.otherTooLarge ⟨20, 1, 21⟩ 15)
+#guard fails (ArrayReader.read Nat ["{\"abcdefghij\": 1, \"abcdefghij\": 2, \"f\": []}".toUTF8]
+    { target := .member "f", maxOtherBytes := 20, read := { repeatedNames := .reject } }) (.parse ⟨⟨18, 1, 19⟩, .repeatedName "abcdefghij"⟩)
 
 /-! ## Errors in the order of the text -/
 
