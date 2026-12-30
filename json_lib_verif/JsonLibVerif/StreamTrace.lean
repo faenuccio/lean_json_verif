@@ -14,16 +14,16 @@ The tokens follow the phase (`Shape`): at the root, `[`, then the elements separ
 whose name is the target name, once. The elements handed over are `elemsOf` of the tokens, in their order, and the other members
 kept are those of `keepOther` over `pairsOf` of the tokens (`keepOthers`).
 
-The trace also keeps three checks of the reader that a reading of the whole text makes as well. With
+Three checks of the reader that a reading of the whole text makes as well are kept: two by the trace, one beside it. With
 `repeatedNames := .reject`, the names of the other members are distinct, and the name being read is not among them
 (`Trace.distinct`), as `named` checks with `seen`: `seen` holds the names of the other members only, as `keepOther` adds
 them, and the member with the array, whose name differs from theirs, can come only once (`Members`). Past `[` or `{`, the limit
 on the depth leaves room for it, and past the `[` of the array for the array (`Trace.depth`, `Trace.depthArr`, with
-`tooDeep`). Outside a byte order mark, a reader that goes on is within the limit `maxBytes`, the byte order mark not counted
-(`InLimit`, `feed_inLimit`). Names are compared as the strings that `nameValue` reads them as, and each name, element and
-other member is read with the options of the text (`valueOptions`, `elemOptions`), which carry the limits on numbers and
-strings and the treatment of lone surrogates. The other checks of the reader (`maxElementBytes`, `maxOtherBytes`, the member
-with the array given twice) only refuse more texts, and are not needed here.
+`tooDeep`). Beside the trace, outside a byte order mark, a reader that goes on is within the limit `maxBytes`, the byte order
+mark not counted (`InLimit`, `feed_inLimit`). Names are compared as the strings that `nameValue` reads them as, and each
+name, element and other member is read with the options of the text (`valueOptions`, `elemOptions`), which carry the limits
+on numbers and strings and the treatment of lone surrogates. The other checks of the reader (`maxElementBytes`,
+`maxOtherBytes`, the member with the array given twice) only refuse more texts, and are not needed here.
 
 The trace is kept by each byte (`stepByte_trace`), by each element, name and other member (`feedFrom_trace`), and by `feed`,
 with its byte order mark (`feed_trace`); the piece fed may be any slice of `t`. At the end, `foldPieces_complete` and
@@ -2053,7 +2053,8 @@ theorem inLimit_start (f : β → α → Id (ForInStep β)) (acc0 : β) (hs : t.
   simpa only [start, Nat.zero_add] using this
 
 /-- A fold of the one piece `t` that is complete: the reader is at the end of `t`, after the array, with a trace whose values
-were handed to `f`, from `acc0` to `acc`; `n` counts them, and `others` are the other members kept. -/
+were handed to `f`, from `acc0` to `acc`; `n` counts them, and `others` are the other members kept. Under `maxBytes := some m`,
+`t.size ≤ m + r.bomBytes`. -/
 theorem foldPieces_complete (f : β → α → Id (ForInStep β)) (acc0 : β) (hs : t.size < USize.size) {acc : β} {n : Nat}
     {others : Array (String × Json)} (h : Id.run (foldPieces f (start o) acc0 [t]) = .ok (.complete acc n others)) :
     ∃ r ts w, Trace o t r ts w ∧ r.pos = t.size ∧ r.phase = .after ∧ yields f acc0 (vals ts) = some acc ∧
@@ -2125,7 +2126,8 @@ theorem yields_push (acc : Array α) (xs : List α) :
 
 /-- What `read` gives on one piece `t`: the reader read all of `t`, which is the byte order mark, the tokens `ts` each after
 its whitespace, and the whitespace `w`; the values returned are those of the elements among the tokens, and the other members
-returned are those kept from the other members among the tokens. -/
+returned are those kept from the other members among the tokens. With `repeatedNames := .reject` the names of the other
+members are distinct, and under `maxBytes := some m`, `t.size ≤ m + r.bomBytes`. -/
 theorem read_trace (hs : t.size < USize.size) {xs : Array α} {others : Array (String × Json)}
     (h : ArrayReader.read α [t] o = .ok (xs, others)) :
     ∃ r ts w, Trace o t r ts w ∧ r.pos = t.size ∧ r.phase = .after ∧ t = t.extract 0 r.bomBytes ++ render ts ++ w ∧
@@ -2159,7 +2161,8 @@ theorem read_trace (hs : t.size < USize.size) {xs : Array α} {others : Array (S
 
 /-- What `read` gives on one piece `t`, for the array at the root: `t` is the byte order mark, then `[`, the elements
 separated by `,`, and `]`, with whitespace around each; the elements are read as the values returned, and have no whitespace
-around them. -/
+around them. The limit on the depth leaves room for the array (`tooDeep o 1 = false`), and under `maxBytes := some m`,
+`t.size ≤ m + r.bomBytes`. -/
 theorem read_root (hs : t.size < USize.size) {xs : Array α} {others : Array (String × Json)}
     (h : ArrayReader.read α [t] o = .ok (xs, others)) (hroot : o.target = .root) :
     ∃ r ts w es, Trace o t r ts w ∧ t = t.extract 0 r.bomBytes ++ render ts ++ w ∧
@@ -2180,7 +2183,9 @@ theorem read_root (hs : t.size < USize.size) {xs : Array α} {others : Array (St
 
 /-- What `read` gives on one piece `t`, for the array that is the value of the member `nm`: `t` is the byte order mark, then
 `{`, the members separated by `,`, and `}`, with whitespace around each token; one member is that with the array, named `nm`,
-whose elements are read as the values returned; the others have other names, and those kept are returned. -/
+whose elements are read as the values returned; the others have other names, and those kept are returned. With
+`repeatedNames := .reject` the names of all members are distinct; the limit on the depth leaves room for the object and the
+array (`tooDeep o 2 = false`); and under `maxBytes := some m`, `t.size ≤ m + r.bomBytes`. -/
 theorem read_member (hs : t.size < USize.size) {xs : Array α} {others : Array (String × Json)}
     (h : ArrayReader.read α [t] o = .ok (xs, others)) {nm : String} (hm : o.target = .member nm) :
     ∃ r ts w before x es after, Trace o t r ts w ∧ t = t.extract 0 r.bomBytes ++ render ts ++ w ∧

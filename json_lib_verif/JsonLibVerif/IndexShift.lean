@@ -3,11 +3,11 @@
 
 `run_append`: where a text is `A ++ v ++ R`, the machine expects a value, or a value or the end of an array, at `A.size`, and `R`
 begins with a byte that may follow a value, the machine reads `v` as it reads `v` alone, and then goes on as after a complete
-value. Its index is the index before `v`,
-followed by the index of `v` alone, shifted (`shiftIdx`): with `P = A.size` and `K` the numbers of the index before `v`, the first
-number `8 * i + k` of an entry becomes `8 * (i + P) + k`; the second number grows by `P` for a number or a literal, by `2 * P` for
-a string or a name, and by `K` for an array or an object, where it stays 0 while the array or object is open. The stack of `v`
-alone stands on the stack `S` of the text, its entries shifted by `K` (`liftStack`). The state alone `s` becomes `lift P T S s`.
+value. Its index is the index before `v`, followed by the index of `v` alone, shifted (`shiftIdx`): with `P = A.size` and `K`
+the numbers of the index before `v`, the first number `8 * i + k` of an entry becomes `8 * (i + P) + k`; the second number
+grows by `P` for a number or a literal, by `2 * P` for a string or a name, and by `K` for an array or an object, where it stays
+0 while the array or object is open. The stack of `v` alone stands on the stack `S` of the text, its entries shifted by `K`
+(`liftStack`). The state alone `s` becomes `lift P T S s`.
 
 The core is `step_lift`: a step that succeeds alone succeeds in the same way inside the text, since a step looks at the stack
 outside the value only where alone it refuses the byte. It needs the invariant `Wf`, which the machine keeps from the beginning
@@ -699,7 +699,7 @@ theorem run_value (P : Nat) (T : Array Nat) (S : Stack) {v : ByteArray} {t : Arr
 /-- A byte that may follow a value inside a text: white space, `,`, `]` or `}`. -/
 @[expose] def FollowsValue (b : UInt8) : Prop := isWs b = true ∨ b = 0x2C ∨ b = 0x5D ∨ b = 0x7D
 
-theorem step_none_of_ends {b : UInt8} (hb : FollowsValue b) (ns : NumberState) : ns.step b = none := by
+theorem step_none_of_followsValue {b : UInt8} (hb : FollowsValue b) (ns : NumberState) : ns.step b = none := by
   have : b = 0x20 ∨ b = 0x0A ∨ b = 0x0D ∨ b = 0x09 ∨ b = 0x2C ∨ b = 0x5D ∨ b = 0x7D := by
     rcases hb with h | h
     · simp only [isWs, Bool.or_eq_true, beq_iff_eq] at h
@@ -728,7 +728,7 @@ theorem step_end (P : Nat) (T : Array Nat) (S : Stack) {n : Nat} {s : State} {t 
       cases st with
       | nil =>
         cases hf
-        simp only [lift, liftStack, step, step_none_of_ends hb, ite_eq_left hc]
+        simp only [lift, liftStack, step, step_none_of_followsValue hb, ite_eq_left hc]
         rw [lift_scalar hp (.inl hk) (Nat.add_comm P n)]
       | array => cases hf
       | object => cases hf
