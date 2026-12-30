@@ -5,13 +5,15 @@
 
 `number` finds the point, the exponent and the zeros at the end in passes of their own, then reads the digits once more. For a
 tree, `numberScan` reads the digits and finds the point and the exponent in one pass, and makes the value at once. It gives the
-same value as `number` for all bytes (`numberScan_eq`). Where it cannot tell the value cheaply it goes the way of `number`
-(`numberWith numberOf`): for more than 18 digits; where a fraction ends in 0 or the digits before an exponent end in 0 (`12.50`,
-`10e3`, `0.00`); for a second point; for a byte of the integer part that is not a digit, a point, `e` or `E`; and where the end
-lies beyond the array. An integer that ends in 0 (`1000`) is made in the one pass, through `makeSlow`. Bytes of the fraction and
-the exponent are not checked: the scan computes from them what `number` computes. So on bytes that are not a JSON number, which
-the reader never gives it, `numberScan` either falls back to `number` (a second point, or a byte of the integer part that is not
-a digit, a point, `e` or `E`) or computes what `number` computes; `numberScan_eq` has no hypothesis on the bytes.
+same value as `number` for all bytes (`numberScan_eq`). Where the digits end in 0 (`12.50`, `10e3`, `0.00`) the scan has found the
+point and the end of the digits, and `numberTail` makes the value as `number` does from there: `zerosStart` goes back over the
+zeros, and the digits before them are read again, so the point and the exponent are not looked for a second time. An integer that
+ends in 0 (`1000`) is made in the one pass, through `makeSlow`. Where it cannot tell the value cheaply it goes the way of `number`
+(`numberWith numberOf`): for more than 18 digits; for a point with no digit after it; for a second point; for a byte of the
+integer part that is not a digit, a point, `e` or `E`; and where the end lies beyond the array. Bytes of the fraction and the
+exponent are not checked: the scan computes from them what `number` computes. So on bytes that are not a JSON number, which the
+reader never gives it, `numberScan` either falls back to `number` (a second point, or a byte of the integer part that is not a
+digit, a point, `e` or `E`) or computes what `number` computes; `numberScan_eq` has no hypothesis on the bytes.
 -/
 module
 
@@ -54,14 +56,26 @@ theorem numberWith_numberOf (a : ByteArray) (i e : USize) : numberWith numberOf 
 /-- The number from `i` to `e`, where `numberScan` cannot make it. -/
 @[noinline] def numberSlow (a : @& ByteArray) (i e : USize) : Json := numberWith numberOf a i e
 
+/-- The number with the digits from `j` to `m`, the point at `p` (or `p = m` if there is none) and the exponent `x`, made as
+`number` makes it: the zeros at the end are found by `zerosStart`, and the digits before them are read again. For digits that end
+in 0 (`12.50`, `10e3`, `0.00`). -/
+@[noinline] def numberTail (a : @& ByteArray) (neg : Bool) (j p m : USize) (x : Int) : Json :=
+  let q := zerosStart a j m
+  if q = j then jsonZero
+  else if q ≤ p then numberMade neg (digits64 a j q 0).toNat (x + (p - q).toNat)
+  else numberMade neg (digits64 a j q 0).toNat (x - (q - p - 1).toNat)
+
 /-- After `e` or `E` at `m`; the point is at `p`, or `p = m` if there is none. -/
 @[inline] def scanExponent (a : @& ByteArray) (i e : USize) (neg : Bool) (j p m : USize) (w : UInt64) : Json :=
   let b := byteAt a (m - 1)
-  if b = 0x30 ∨ b = 0x2E then numberSlow a i e
-  else if p = m then
-    if j < m ∧ m - j ≤ 18 then numberMade neg w.toNat (exponent a (m + 1) e) else numberSlow a i e
+  if p = m then
+    if j < m ∧ m - j ≤ 18 then
+      if b = 0x30 ∨ b = 0x2E then numberTail a neg j p m (exponent a (m + 1) e)
+      else numberMade neg w.toNat (exponent a (m + 1) e)
+    else numberSlow a i e
   else if j < p ∧ p + 1 < m ∧ m - j ≤ 19 then
-    numberMade neg w.toNat (exponent a (m + 1) e - (m.toNat - p.toNat - 1 : Nat))
+    if b = 0x30 ∨ b = 0x2E then numberTail a neg j p m (exponent a (m + 1) e)
+    else numberMade neg w.toNat (exponent a (m + 1) e - (m.toNat - p.toNat - 1 : Nat))
   else numberSlow a i e
 
 /-- The digits after the point at `p`, from `k`; `w` holds the digits from `j` to `k`. -/
@@ -72,9 +86,10 @@ def scanFraction (a : @& ByteArray) (i e : USize) (neg : Bool) (j p k : USize) (
     else if b = 0x2E then numberSlow a i e
     else scanFraction a i e neg j p (k + 1) (w * 10 + (b - 0x30).toUInt64)
   else
-    let b := byteAt a (e - 1)
-    if j < p ∧ p + 1 < e ∧ e - j ≤ 19 ∧ ¬ (b = 0x30 ∨ b = 0x2E) then
-      numberMade neg w.toNat (-(e.toNat - p.toNat - 1 : Nat))
+    if j < p ∧ p + 1 < e ∧ e - j ≤ 19 then
+      let b := byteAt a (e - 1)
+      if b = 0x30 ∨ b = 0x2E then numberTail a neg j p e 0
+      else numberMade neg w.toNat (-(e.toNat - p.toNat - 1 : Nat))
     else numberSlow a i e
 termination_by e.toNat - k.toNat
 decreasing_by have := usize_succ h; have := USize.lt_iff_toNat_lt.1 h; omega
@@ -281,6 +296,96 @@ theorem number_fraction (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i +
   unfold number
   simp only [hn, hj, hp, hdot, hpe, and_self, ite_true, hm', zerosStart_stop hjm hlast, hqj, hqp, ite_false, hl, hk]
 
+theorem toNat_19 : (19 : USize).toNat = 19 := USize.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le (by decide) USize.le_size)
+
+/-- `zerosStart` stays between its bounds. -/
+theorem zerosStart_bounds {a : ByteArray} {i : USize} : ∀ (n : Nat) {j : USize}, j.toNat = n → i.toNat ≤ j.toNat →
+    i.toNat ≤ (zerosStart a i j).toNat ∧ (zerosStart a i j).toNat ≤ j.toNat := by
+  intro n
+  induction n with
+  | zero =>
+    intro j hn hij
+    have h : ¬ i < j := by rw [USize.lt_iff_toNat_lt]; omega
+    rw [zerosStart, dite_eq_right h]
+    omega
+  | succ n ih =>
+    intro j hn hij
+    rw [zerosStart]
+    split
+    · next h =>
+      have hj := usize_pred h
+      have hl := USize.lt_iff_toNat_lt.1 h
+      simp only
+      split
+      · have := ih (j := j - 1) (by omega) (by omega)
+        omega
+      · omega
+    · omega
+
+/-- The value of `number` where the integer part ends at `p` and the digits at `m`: `numberTail`. -/
+theorem number_tail (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i + 1 else i) = j) {p m : USize}
+    (hp : pointEnd a j e = p) (hm : (if byteAt a p = 0x2E ∧ p < e then pointEnd a (p + 1) e else p) = m)
+    (hjm : j.toNat ≤ m.toNat) (hl : m.toNat - j.toNat ≤ 19) (hpl : p.toNat - j.toNat ≤ 18) :
+    .num (number a i e) = numberTail a neg j p m (if m < e then exponent a (m + 1) e else 0) := by
+  obtain ⟨h1, h2⟩ := zerosStart_bounds (a := a) _ rfl hjm
+  unfold number numberTail
+  simp only [hn, hj, hp, hm]
+  generalize zerosStart a j m = q at *
+  generalize (if m < e then exponent a (m + 1) e else 0) = x
+  have hjq : j ≤ q := USize.le_iff_toNat_le.2 h1
+  have hq : (q - j).toNat = q.toNat - j.toNat := USize.toNat_sub_of_le _ _ hjq
+  split
+  · rfl
+  split
+  · next hqp =>
+    have hqp' := USize.le_iff_toNat_le.1 hqp
+    have hs : q - j ≤ 18 := by rw [USize.le_iff_toNat_le, hq, toNat_18]; omega
+    rw [numberMade_eq, wholeNumber, digits, ite_eq_left hs]
+  · have hs : q - j ≤ 19 := by
+      rw [USize.le_iff_toNat_le, hq, toNat_19]; omega
+    rw [numberMade_eq, ite_eq_left hs]
+
+/-- At most 18 digits, then an exponent, as `numberTail` gives it. -/
+theorem number_exponent_tail (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i + 1 else i) = j) {m : USize}
+    (hd : OnlyDigits a j m) (hjm : j < m) (hme : m < e) (he : e ≤ a.usize) (hE : byteAt a m = 0x65 ∨ byteAt a m = 0x45)
+    (hl : m - j ≤ 18) :
+    .num (number a i e) = numberTail a neg j m m (exponent a (m + 1) e) := by
+  have hma : m < a.usize := USize.lt_of_lt_of_le hme he
+  have hp : pointEnd a j e = m :=
+    pointEnd_stop (.inr ⟨hme, hma, .inr hE⟩) (Nat.le_of_lt (USize.lt_iff_toNat_lt.1 hjm)) hd.noStop
+  have hb : byteAt a m ≠ 0x2E := by
+    intro h; rcases hE with h' | h' <;> rw [h] at h' <;> exact absurd h' (by decide)
+  have hjm' := USize.lt_iff_toNat_lt.1 hjm
+  have hl' : m.toNat - j.toNat ≤ 18 := by
+    rwa [USize.le_iff_toNat_le, USize.toNat_sub_of_le _ _ (USize.le_of_lt hjm), toNat_18] at hl
+  rw [number_tail (m := m) hn hj hp (by simp [hb]) (by omega) (by omega) (by omega), ite_eq_left hme]
+
+/-- Digits, a point, digits, perhaps an exponent, as `numberTail` gives it. -/
+theorem number_fraction_tail (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i + 1 else i) = j) {p m : USize}
+    (hd : OnlyDigits a j p) (hjp : j < p) (hdot : byteAt a p = 0x2E) (hpa : p < a.usize) (hpm : (p + 1).toNat < m.toNat)
+    (hf : NoStop a (p + 1) m)
+    (hm : m = e ∨ m < e ∧ (byteAt a m = 0x65 ∨ byteAt a m = 0x45)) (he : e ≤ a.usize) (hl : m - j ≤ 19) :
+    .num (number a i e) = numberTail a neg j p m (if m < e then exponent a (m + 1) e else 0) := by
+  have hme : m.toNat ≤ e.toNat := by
+    rcases hm with rfl | ⟨h, -⟩
+    · exact Nat.le_refl _
+    · exact Nat.le_of_lt (USize.lt_iff_toNat_lt.1 h)
+  have hp1 := toNat_succ hpa
+  have hpe : p < e := USize.lt_iff_toNat_lt.2 (by omega)
+  have hp : pointEnd a j e = p :=
+    pointEnd_stop (.inr ⟨hpe, hpa, .inl hdot⟩) (Nat.le_of_lt (USize.lt_iff_toNat_lt.1 hjp)) hd.noStop
+  have hm' : pointEnd a (p + 1) e = m := by
+    refine pointEnd_stop ?_ (by omega) hf
+    rcases hm with rfl | ⟨h1, h2⟩
+    · exact .inl rfl
+    · exact .inr ⟨h1, USize.lt_of_lt_of_le h1 he, .inr h2⟩
+  have hjp' := USize.lt_iff_toNat_lt.1 hjp
+  have hjm : j ≤ m := USize.le_iff_toNat_le.2 (by omega)
+  have hl' : m.toNat - j.toNat ≤ 19 := by
+    rwa [USize.le_iff_toNat_le, USize.toNat_sub_of_le _ _ hjm,
+      toNat_19] at hl
+  exact number_tail hn hj hp (by rw [ite_eq_left ⟨hdot, hpe⟩, hm']) (by omega) hl' (by omega)
+
 /-! The scanner, step by step. -/
 
 theorem scanExponent_eq (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i + 1 else i) = j) {p m : USize} {w : UInt64}
@@ -291,9 +396,6 @@ theorem scanExponent_eq (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i +
   unfold scanExponent
   simp only
   split
-  · exact numberSlow_eq _ _ _
-  next hlast =>
-  split
   · next hp =>
     subst hp
     have hd : OnlyDigits a j p := by
@@ -301,7 +403,10 @@ theorem scanExponent_eq (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i +
       · exact h
       · exact h
     split
-    · next h => rw [numberMade_eq, hw, number_exponent hn hj hd h.1 hme he hE hlast h.2]
+    · next h =>
+      split
+      · exact (number_exponent_tail hn hj hd h.1 hme he hE h.2).symm
+      · next hlast => rw [numberMade_eq, hw, number_exponent hn hj hd h.1 hme he hE hlast h.2]
     · exact numberSlow_eq _ _ _
   · next hp =>
     rcases hpm with ⟨h, -⟩ | ⟨hd, hdot, hpa, -, hf⟩
@@ -309,7 +414,11 @@ theorem scanExponent_eq (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i +
     split
     · next h =>
       have h2 : (p + 1).toNat < m.toNat := USize.lt_iff_toNat_lt.1 h.2.1
-      rw [numberMade_eq, hw, number_fraction hn hj hd h.1 hdot hpa h2 hf (.inr ⟨hme, hE⟩) he hlast h.2.2, ite_eq_left hme]
+      split
+      · rw [number_fraction_tail hn hj hd h.1 hdot hpa h2 hf (.inr ⟨hme, hE⟩) he h.2.2, ite_eq_left hme]
+      · next hlast =>
+        rw [numberMade_eq, hw, number_fraction hn hj hd h.1 hdot hpa h2 hf (.inr ⟨hme, hE⟩) he hlast h.2.2,
+          ite_eq_left hme]
     · exact numberSlow_eq _ _ _
 
 theorem scanFraction_eq (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i + 1 else i) = j) {p : USize} (he : e ≤ a.usize)
@@ -328,10 +437,14 @@ theorem scanFraction_eq (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i +
     simp only
     split
     · next h =>
-      rw [numberMade_eq, hw, number_fraction hn hj hd h.1 hdot hpa (USize.lt_iff_toNat_lt.1 h.2.1) hf (.inl rfl) he
-        h.2.2.2 h.2.2.1, ite_eq_right (USize.lt_irrefl _)]
-      congr 2
-      omega
+      have h2 := USize.lt_iff_toNat_lt.1 h.2.1
+      split
+      · rw [number_fraction_tail hn hj hd h.1 hdot hpa h2 hf (.inl rfl) he h.2.2, ite_eq_right (USize.lt_irrefl _)]
+      · next hlast =>
+        rw [numberMade_eq, hw, number_fraction hn hj hd h.1 hdot hpa h2 hf (.inl rfl) he hlast h.2.2,
+          ite_eq_right (USize.lt_irrefl _)]
+        congr 2
+        omega
     · exact numberSlow_eq _ _ _
   | succ n ih =>
     intro w hk hke hf hw
