@@ -935,8 +935,8 @@ def runBounds (t : Tally) (r : Rng) : IO (Tally × Rng) := do
       for j in ends do
         t ← t.check "slice far" (same (slice a i.toUSize j.toUSize) (sliceRef a i j)) fun _ => s!"{a} {i} {j}"
     -- `extractString` from a `Nat` beyond the array, also one that is not a scalar: the empty string. All in Lean,
-    -- `extractString` runs out of memory for some positions from 2^64 on (here `i` from 2^64 on, and `j` from 2^64 on with an
-    -- empty array), which the library never gives: only the routine is tried there.
+    -- `extractString` runs out of memory for every `i` from 2^64 on, and for some `j` from 2^64 on (here 2^70 for every array,
+    -- and 2^64 too for the empty one), which the library never gives: only the routine is tried there.
     let past : List Nat := if inC then [2 ^ 64, 2 ^ 70] else []
     for i in [a.size, a.size + 1, 2 ^ 32, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 64 - 1] ++ past do
       for j in [0, 1, a.size, a.size + 1, 2 ^ 63, 2 ^ 64 - 1] ++ past do
