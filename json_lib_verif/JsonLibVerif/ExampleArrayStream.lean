@@ -44,7 +44,10 @@ def reference (a : ByteArray) (o : StreamOptions) : Except StreamError (Array Js
         let mut others := #[]
         for (k, v) in ms do
           if !(k.isString t) then
-            others := others.push ((k.str?.toOption.getD ""), ← toJ v)
+            let name ← match k.str? with
+              | .ok n => pure n
+              | .error e => throw (.decode e.locate)
+            others := others.push (name, ← toJ v)
         let keep (i : Nat) : Bool := match o.read.repeatedNames with
           | .keepFirst => !(others.extract 0 i).any (·.1 == others[i]!.1)
           | .keepLast => !(others.extract (i + 1) others.size).any (·.1 == others[i]!.1)
@@ -88,7 +91,8 @@ def wrappers : List ByteArray := [
   "{\"type\": 1}".toUTF8, "{}".toUTF8, "{\"features\": {}}".toUTF8, "{\"features\": 12}".toUTF8, "[1]".toUTF8,
   "{\"features\": [1], \"x\": tru}".toUTF8, "{\"features\": [1] \"x\": 1}".toUTF8, "{\"features\": [1]".toUTF8,
   "{\"features\": [1]} x".toUTF8, "{\"x\" 1, \"features\": []}".toUTF8, "{\"x\": 1,}".toUTF8, "{\"\\uZZ\": 1}".toUTF8,
-  "{\"x\": [1}, \"features\": []}".toUTF8, bom ++ "{\"features\": [1]}".toUTF8]
+  "{\"x\": [1}, \"features\": []}".toUTF8, bom ++ "{\"features\": [1]}".toUTF8, "{\"\\ud800\": 1, \"features\": []}".toUTF8,
+  "{\"features\": [1], \"x\": {\"a\": 1, \"a\": 2}}".toUTF8]
 
 #guard arrays.all (agrees ·)
 #guard arrays.all (agrees · { read := { skipBom := true } })
@@ -106,7 +110,7 @@ def wrappers : List ByteArray := [
   wrappers.all (agrees · { target := .member "features", read := { repeatedNames := p, loneSurrogates := l } })
 -- Where the whole text is JSON: a limit before a later error of syntax is reported first, by the reader only.
 #guard (List.range 5).all fun d =>
-  (wrappers.filter fun w => (Doc.parseBytes w).isOk).all (agrees · { target := .member "features", read := { limits := { maxDepth := some d } } })
+  (wrappers.filter fun w => (reference w { target := .member "features" }).isOk).all (agrees · { target := .member "features", read := { limits := { maxDepth := some d } } })
 
 /-! ## The other members, and typed elements -/
 
@@ -154,6 +158,20 @@ def limited : List String := ["{\"ab\": 1,\n \"features\": [1, 22, 333], \"c\u00
   cutsAgree s { target := .member "features", maxOtherBytes := n, maxElementBytes := k }
 #guard (List.range 24).all fun n => limited.all fun s =>
   cutsAgree s { target := .member "f\u00e9atures", maxOtherBytes := n, read := { limits := { maxBytes := some (n + 10) } } }
+
+-- The limit is counted once for each name, however it is cut.
+#guard cutsAgree "{\"\\qaaaaaaaaa\":1,\"x\":[]}" { target := .member "x", maxOtherBytes := 4 }
+-- A repeated name stands at its start, before the first byte beyond the limit.
+#guard fails (ArrayReader.read Nat ["{\"a\": 1, \"a\": 2, \"f\": []}".toUTF8]
+    { target := .member "f", maxOtherBytes := 5, read := { repeatedNames := .reject } }) (.parse ⟨⟨9, 1, 10⟩, .repeatedName "a"⟩)
+
+/-! ## Errors in the order of the text -/
+
+-- A missing member is found where the object ends, before a later error of syntax.
+#guard fails (readNat "{\"a\": 1} x" { target := .member "features" }) (.missingMember "features")
+#guard fails (readNat "{} x" { target := .member "features" }) (.missingMember "features")
+-- A number at the end of the text is not read: the text is refused there.
+#guard fails (ArrayReader.read String ["[1".toUTF8]) (.parse ⟨⟨2, 1, 3⟩, .unexpected .commaOrBracket none⟩)
 
 /-! ## Stopping, and files -/
 

@@ -23,6 +23,7 @@ module
 public import JsonLib.FromJson
 public import JsonLib.Json
 public import JsonLib.Lines
+public import Std.Data.TreeMap
 
 @[expose] public section
 
@@ -190,13 +191,14 @@ structure ArrayReader where
   isTarget : Bool
   /-- the name of the member being read -/
   current : String
-  /-- the names so far, with `repeatedNames := .reject` -/
-  names : Array String
-  others : Array (String × Json)
+  /-- the other members so far; one that `keepLast` has replaced is `none` -/
+  others : Array (Option (String × Json))
+  /-- for each name of another member, the place of its kept occurrence in `others` -/
+  seen : Std.TreeMap String Nat
   otherBytes : Nat
 attribute [json_internal] ArrayReader.mk ArrayReader.phase ArrayReader.buf ArrayReader.bufStart ArrayReader.bufPos
   ArrayReader.pos ArrayReader.mark ArrayReader.lines ArrayReader.bomBytes ArrayReader.count ArrayReader.found ArrayReader.isTarget
-  ArrayReader.current ArrayReader.names ArrayReader.others ArrayReader.otherBytes ArrayReader.options
+  ArrayReader.current ArrayReader.seen ArrayReader.others ArrayReader.otherBytes ArrayReader.options
 
 namespace Internal.Stream
 
@@ -330,12 +332,16 @@ def rebaseDecode (o : StreamOptions) (at' : Position) (index : Nat) (e : DecodeE
     | .member n => #[.name n, .index index]
   { e with path := pre ++ e.path, pos := e.pos.map (rebase at') }
 
-/-- Keep the member `n`, `v` after `others`, as `repeatedNames` says (a repeated name has already been refused with `reject`). -/
-def keepOther (rule : RepeatedNames) (others : Array (String × Json)) (n : String) (v : Json) : Array (String × Json) :=
-  match rule with
-  | .keepFirst => if others.any (·.1 == n) then others else others.push (n, v)
-  | .keepLast => (others.filter (·.1 != n)).push (n, v)
-  | _ => others.push (n, v)
+/-- Keep the member `n`, `v` after `others`, as `repeatedNames` says (a repeated name has already been refused with `reject`):
+`keepFirst` keeps the first occurrence, `keepLast` the last, each at its own place. -/
+def keepOther (rule : RepeatedNames) (others : Array (Option (String × Json))) (seen : Std.TreeMap String Nat) (n : String)
+    (v : Json) : Array (Option (String × Json)) × Std.TreeMap String Nat :=
+  -- the size is read first, so that `others` is not needed after it is changed, and is changed in place
+  let size := others.size
+  match rule, seen.get? n with
+  | .keepFirst, some _ => (others, seen)
+  | .keepLast, some k => ((others.set! k none).push (some (n, v)), seen.insert n size)
+  | _, _ => (others.push (some (n, v)), seen.insert n size)
 
 end Internal.Stream
 
@@ -347,7 +353,7 @@ set_option linter.missingDocs false
 
 /-- Nothing has been read yet. -/
 def start (o : StreamOptions := {}) : ArrayReader :=
-  ⟨o, .start, .empty, 0, ⟨0, 1, 1⟩, 0, 0, ⟨1, 0, 0⟩, 0, 0, false, false, "", #[], #[], 0⟩
+  ⟨o, .start, .empty, 0, ⟨0, 1, 1⟩, 0, 0, ⟨1, 0, 0⟩, 0, 0, false, false, "", #[], {}, 0⟩
 
 /-- How a piece ended: the reader goes on, or the function asked to stop after `count` elements. -/
 inductive Fed (β : Type) where
@@ -405,27 +411,34 @@ inductive Fed (β : Type) where
   | .error (.decode e) => .error (.decode { e with path := #[.name r.current] ++ e.path, pos := e.pos.map (rebase (at' ())) })
 
 /-- Read the name in `buf`, with its quotes; `at` is the position of the first. -/
-@[json_internal] def nameValue (r : ArrayReader) (at' : Position) : Except StreamError String :=
+@[json_internal] def nameValue (r : ArrayReader) (at' : Unit → Position) : Except StreamError String :=
   match fromBytes? String r.buf (valueOptions r.options 1) with
   | .ok s => .ok s
-  | .error (.parse e) => .error (.parse (rebaseParse at' r.buf.size none false 1 e))
-  | .error (.decode e) => .error (.decode { e with pos := e.pos.map (rebase at') })
+  | .error (.parse e) => .error (.parse (rebaseParse (at' ()) r.buf.size none false 1 e))
+  | .error (.decode e) => .error (.decode { e with pos := e.pos.map (rebase (at' ())) })
 
 /-- A name has been read: is it the one of the array, or another one; is it repeated? -/
-@[json_internal] def named (r : ArrayReader) (at' : Position) (n : String) : Except StreamError ArrayReader :=
+@[json_internal] def named (r : ArrayReader) (at' : Unit → Position) (n : String) : Except StreamError ArrayReader :=
   let isT := match r.options.target with | .member t => n == t | .root => false
-  if isT && r.found then .error (.repeatedMember n at')
-  else if r.options.read.repeatedNames = .reject && r.names.contains n then .error (.parse ⟨at', .repeatedName n⟩)
-  else
-    let names := if r.options.read.repeatedNames = .reject then r.names.push n else r.names
-    .ok { r with phase := .colon, isTarget := isT, found := r.found || isT, current := n, names, buf := .empty }
+  if isT && r.found then .error (.repeatedMember n (at' ()))
+  else if r.options.read.repeatedNames = .reject && r.seen.contains n then .error (.parse ⟨at' (), .repeatedName n⟩)
+  else .ok { r with phase := .colon, isTarget := isT, found := r.found || isT, current := n, buf := .empty }
+
+/-- Keep the value `v` of the member `current`. A function of its own, so that the reader it gets is not shared and the members are
+changed in place. -/
+@[json_internal, noinline] def addOther (r : ArrayReader) (v : Json) : ArrayReader :=
+  let others := r.others
+  let seen := r.seen
+  let r := { r with others := #[], seen := {} }
+  let (others, seen) := keepOther r.options.read.repeatedNames others seen r.current v
+  { r with others, seen }
 
 /-- The bytes `i` to `j` of `a` go to `buf`; the reader is at `j`. -/
 @[json_internal, inline] def take (r : ArrayReader) (a : ByteArray) (i j : Nat) : ArrayReader :=
   { r with buf := if r.buf.size = 0 then a.extract i j else r.buf ++ a.extract i j, pos := r.pos + (j - i) }
 
 /-- A value starts with `b` at `i`. -/
-@[json_internal, inline] def open' (r : ArrayReader) (b : UInt8) (p : Phase) : ArrayReader :=
+@[json_internal, inline] def openValue (r : ArrayReader) (b : UInt8) (p : Phase) : ArrayReader :=
   { r with buf := ByteArray.empty.push b, bufStart := r.pos, pos := r.pos + 1, phase := p }
 
 /-- Where the array ends, the reader goes on after it. -/
@@ -469,29 +482,32 @@ inductive Fed (β : Type) where
       else pure (.error (.parse ⟨⟨0, 1, 1⟩, .unexpected .value (some 0xEF)⟩))
     | .objOpen | .objNext =>
       if isWs b then feedFrom f a base (i + 1) r.skip acc
-      else if b = 0x7D && r.phase = .objOpen then feedFrom f a base (i + 1) { r.skip with phase := .after } acc
-      else if b = 0x22 then feedFrom f a base (i + 1) (r.open' b (.name false)) acc
+      else if b = 0x7D && r.phase = .objOpen then
+        if let .member n := o.target then pure (.error (.missingMember n))
+        else feedFrom f a base (i + 1) { r.skip with phase := .after } acc
+      else if b = 0x22 then feedFrom f a base (i + 1) (r.openValue b (.name false)) acc
       else pure (r.err a base (.unexpected (if r.phase = .objOpen then .nameOrBrace else .name) (some b)))
     | .name esc =>
       -- the name may be that of the array, which does not count
-      let room := r.otherRoom + targetSlack o
+      let room := o.maxOtherBytes - r.otherBytes + targetSlack o - r.buf.size
       let (j, esc', closed) := strScan a (min a.size (i + room + 1)).toUSize i.toUSize esc
       let j := max j.toNat (i + 1)
       let beyond := r.bufStart + (o.maxOtherBytes - r.otherBytes)
       if j - i > room then pure (.error (.otherTooLarge (r.posAt a base beyond) o.maxOtherBytes)) else
       let r' := r.take a i j
       if closed then
-        let at' := r'.bufAt a base
+        let at' := fun (_ : Unit) => r'.bufAt a base
         let over := r'.otherBytes + r'.buf.size > o.maxOtherBytes
         match r'.nameValue at' with
         | .error e =>
           if over && beyond ≤ errOffset e then pure (.error (.otherTooLarge (r.posAt a base beyond) o.maxOtherBytes))
           else pure (.error e)
         | .ok n =>
-          if over && ArrayAt.member n ≠ o.target then pure (.error (.otherTooLarge (r.posAt a base beyond) o.maxOtherBytes)) else
+          -- a repeated name stands at its start, before the first byte beyond the limit
           match r'.named at' n with
           | .error e => pure (.error e)
           | .ok r'' =>
+            if over && !r''.isTarget then pure (.error (.otherTooLarge (r.posAt a base beyond) o.maxOtherBytes)) else
             let r'' := if r''.isTarget then r'' else { r'' with otherBytes := r''.otherBytes + r'.buf.size }
             feedFrom f a base j { r'' with phase := .colon } acc
       else if j < a.size then pure (.error (.otherTooLarge (r.posAt a base beyond) o.maxOtherBytes))
@@ -511,7 +527,7 @@ inductive Fed (β : Type) where
         else pure (r.err a base (.unexpected .value (some b)))
       else if isStart b then
         if r.otherRoom = 0 then pure (.error (.otherTooLarge (r.posIn a base r.pos) o.maxOtherBytes))
-        else feedFrom f a base (i + 1) (r.open' b (.other (firstScan b))) acc
+        else feedFrom f a base (i + 1) (r.openValue b (.other (firstScan b))) acc
       else pure (r.err a base (.unexpected .value (some b)))
     | .other sc =>
       let room := r.otherRoom
@@ -530,20 +546,22 @@ inductive Fed (β : Type) where
         match r'.otherValue (fun _ => r'.bufAt a base) (if s.stop = .closed then next else none) with
         | .error e => pure (.error e)
         | .ok v =>
-          let others := keepOther o.read.repeatedNames r'.others r'.current v
           let ob := r'.otherBytes + r'.buf.size
-          feedFrom f a base j { r' with phase := .objAfter, others, otherBytes := ob, buf := .empty } acc
+          feedFrom f a base j ({ r' with phase := .objAfter, otherBytes := ob, buf := .empty }.addOther v) acc
     | .objAfter =>
       if isWs b then feedFrom f a base (i + 1) r.skip acc
       else if b = 0x2C then feedFrom f a base (i + 1) { r.skip with phase := .objNext } acc
-      else if b = 0x7D then feedFrom f a base (i + 1) { r.skip with phase := .after } acc
+      else if b = 0x7D then
+        match o.target with
+        | .member n => if r.found then feedFrom f a base (i + 1) { r.skip with phase := .after } acc else pure (.error (.missingMember n))
+        | .root => feedFrom f a base (i + 1) { r.skip with phase := .after } acc
       else pure (r.err a base (.unexpected .commaOrBrace (some b)))
     | .arrOpen | .arrNext =>
       if isWs b then feedFrom f a base (i + 1) r.skip acc
       else if b = 0x5D && r.phase = .arrOpen then feedFrom f a base (i + 1) { r.skip with phase := afterArray o } acc
       else if isStart b then
         if o.maxElementBytes = 0 then pure (.error (.elementTooLarge r.count (r.posIn a base r.pos) 0))
-        else feedFrom f a base (i + 1) (r.open' b (.elem (firstScan b))) acc
+        else feedFrom f a base (i + 1) (r.openValue b (.elem (firstScan b))) acc
       else pure (r.err a base (.unexpected (if r.phase = .arrOpen then .valueOrBracket else .value) (some b)))
     | .elem sc =>
       let limit := o.maxElementBytes - r.buf.size
@@ -576,7 +594,7 @@ inductive Fed (β : Type) where
   else pure (.ok (.more (r.leave a base) acc))
 termination_by 2 * (a.size - i) + r.phase.rank
 decreasing_by
-  all_goals simp only [hp, Phase.rank, skip, open', afterArray] at *
+  all_goals simp only [hp, Phase.rank, skip, openValue, afterArray, addOther] at *
   all_goals (try split) <;> (try simp only [Phase.rank]) <;> omega
 
 set_option linter.unusedVariables false in
@@ -627,7 +645,7 @@ def finish {β : Type} (r : ArrayReader) (acc : β) : Except StreamError (Stream
   | .arrAfter => e .commaOrBracket
   | .after =>
     match r.options.target with
-    | .member n => if r.found then .ok (.complete acc r.count r.others) else .error (.missingMember n)
+    | .member n => if r.found then .ok (.complete acc r.count (r.others.filterMap id)) else .error (.missingMember n)
     | .root => .ok (.complete acc r.count #[])
 
 /-- Feed the pieces, then finish. -/
