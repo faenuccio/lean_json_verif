@@ -12,8 +12,8 @@ ends in 0 (`1000`) is made in the one pass, through `makeSlow`. Where it cannot 
 (`numberWith numberOf`): for more than 18 digits; for a point with no digit after it; for a second point; for a byte of the
 integer part that is not a digit, a point, `e` or `E`; and where the end lies beyond the array. Bytes of the fraction and the
 exponent are not checked: the scan computes from them what `number` computes. So on bytes that are not a JSON number, which the
-reader never gives it, `numberScan` either falls back to `number` (a second point, or a byte of the integer part that is not a
-digit, a point, `e` or `E`) or computes what `number` computes; `numberScan_eq` has no hypothesis on the bytes.
+reader never gives it, `numberScan` either falls back to `number` (for example for a second point, or a byte of the integer part
+that is not a digit, a point, `e` or `E`) or computes what `number` computes; `numberScan_eq` has no hypothesis on the bytes.
 -/
 module
 

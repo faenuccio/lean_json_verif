@@ -1,16 +1,6 @@
 import Lake
 open Lake DSL System
 
-package JsonLib where
-  version := v!"0.1.0"
-  license := "Apache-2.0"
-  licenseFiles := #["../LICENSE"]
-  -- No module may need more than 2 GB of memory, the mapped files of its imports included (the largest needs 0.8 GB):
-  -- beyond that `lean` stops.
-  weakLeanArgs := #["-M2048"]
-  testDriver := "growth"
-  leanOptions := #[⟨`autoImplicit, false⟩]
-
 /-- `lake -R -K fast=true build` (in a requirement `options = { fast = "true" }`, or in a `lakefile.lean`
 ``require JsonLib ... with NameMap.empty.insert `fast "true"``): the fast mode, with the routines in C of the library compiled and
 linked, `c/routines.c`, in place of their definitions in Lean (see `JsonLib/Internal/CRoutine.lean`). They are trusted: reviewed
@@ -28,12 +18,41 @@ in both directions: after `lake -R -K fast=true build` a plain `lake build` stil
 `README.md`). -/
 def cRoutines : Bool := fast && !pure
 
+/-- `-K coverage=true`, with `fast`: the routines in C compiled to count the lines and branches that run
+(`-fprofile-instr-generate -fcoverage-mapping`), and the test program linked with the runtime for that. It needs a full clang as
+`LEAN_CC` (the C compiler of the Lean toolchain has no such runtime) and is for the tests only: `scripts/routines_coverage.sh`. -/
+def coverage : Bool := cRoutines && get_config? coverage == some "true"
+
+/-- The flags of the C compiler and the linker for `coverage`. -/
+def instrumentFlags : Array String :=
+  if coverage then #["-fprofile-instr-generate", "-fcoverage-mapping"] else #[]
+
+/-- `-K leanlib=DIR`: the directory of the C libraries of the Lean toolchain (GMP, libuv), `$(lean --print-prefix)/lib`, which
+its own C compiler adds by itself and `LEAN_CC` does not. The scripts pass it. -/
+def leanLib : Option String := get_config? leanlib
+
+/-- The flags of the linker for `coverage`: also `leanlib`. -/
+def instrumentLinkFlags : Array String :=
+  if coverage then instrumentFlags ++ (leanLib.map (#["-L", ·])).getD #[] else #[]
+
+package JsonLib where
+  version := v!"0.1.0"
+  license := "Apache-2.0"
+  licenseFiles := #["../LICENSE"]
+  -- No module may need more than 2 GB of memory, the mapped files of its imports included (the largest needs 0.8 GB):
+  -- beyond that `lean` stops.
+  weakLeanArgs := #["-M2048"]
+  testDriver := "growth"
+  leanOptions := #[⟨`autoImplicit, false⟩]
+  -- The build for the coverage in a directory of its own, so that the usual build is not compiled again.
+  buildDir := if coverage then ".lake/coverage" else defaultBuildDir
+
 /-- The routines in C, compiled by the C compiler of the Lean toolchain, as Lean's own C is. -/
 target routines.o pkg : FilePath := do
   let src ← inputTextFile (pkg.dir / "c" / "routines.c")
   -- Position-independent code off Windows, as Lake compiles Lean's own C.
   let pic := if Platform.isWindows then #[] else #["-fPIC"]
-  buildLeanO (pkg.buildDir / "c" / "routines.o") src #[] (#["-O3", "-DNDEBUG"] ++ pic)
+  buildLeanO (pkg.buildDir / "c" / "routines.o") src #[] (#["-O3", "-DNDEBUG"] ++ instrumentFlags ++ pic)
 
 -- The library, after `docs/proposals/library-design.md`. This package has no dependencies.
 -- `JsonLib.Interop` is compiled too, but `JsonLib` does not import it.
@@ -47,7 +66,8 @@ lean_lib JsonLib where
   moreLinkObjs := if cRoutines then #[routines.o] else #[]
   -- In the fast mode, code that the interpreter runs (`#eval`, `#guard`) in a package that imports the library calls the routines
   -- in C too, so the library is loaded there compiled, with them. All in Lean, the interpreter needs nothing compiled.
-  precompileLibrary := cRoutines
+  -- Not with `coverage`: `lean` could not load a library that needs the runtime of the coverage.
+  precompileLibrary := cRoutines && !coverage
 
 -- `lake test`: in the fast mode the routines in C against their definitions in Lean (`Routines.lean`); all in Lean the same checks
 -- run on the definitions alone, against the second definitions written there. Then whether the time grows linearly. Its first line
@@ -58,6 +78,7 @@ lean_lib Routines where
 
 lean_exe growth where
   root := `Growth
+  moreLinkArgs := instrumentLinkFlags
 
 -- `lake exe arithmetic`: whether numbers are read and written without the library for large integers. The linker counts
 -- the calls, also those that compute the names of derived writers, see `Arithmetic.c`, which the C compiler of Lean translates while
