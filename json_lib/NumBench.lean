@@ -1,4 +1,5 @@
 import JsonLib
+import Std.Data.HashSet
 
 /-!
 # Trial: a binary64 tree with exact machine integers (O7 screen)
@@ -346,6 +347,471 @@ instance wF : WTree FJson where
     | .str s => pushString false out s
     | _ => out
 
+/-! ## Exact, with a compact node for integers in the `Int64` range
+
+`EJson.int n` for every number whose value is an integer `n` with `|n| ≤ 2^63 - 1` (canonical: such a number is never `number`);
+`EJson.number` with the exact parts for every other number. `-0` is the integer 0, as in the exact tree (which keeps no sign
+for 0). `-2^63` is left to `number`, since `wordOf` uses its bits for "no word". -/
+
+inductive EJson where
+  | null
+  | bool (b : Bool)
+  | int (n : Int64)
+  | number (neg : Bool) (coeff : Nat) (exp : Int) (reduced : coeff % 10 ≠ 0 ∨ neg = false ∧ coeff = 0 ∧ exp = 0)
+  | str (s : String)
+  | arr (es : Array EJson)
+  | obj (ns : Names) (vs : Array EJson)
+  deriving Inhabited
+
+def eTrue : EJson := .bool true
+def eFalse : EJson := .bool false
+def eEmpty : EJson := .str ""
+def smallE : Array EJson := Array.ofFn (n := 512) fun i => .int i.val.toInt64
+
+@[inline] def eOfParts (n : Bool) (c : Nat) (x : Int) (h : c % 10 ≠ 0 ∨ n = false ∧ c = 0 ∧ x = 0) : EJson :=
+  let w := wordOf n c x
+  if w ≠ noWord then .int w.toInt64 else .number n c x h
+
+@[noinline] def enumSlow (a : @& ByteArray) (i e : USize) : EJson :=
+  let neg := byteAt a i == 0x2D
+  let j := if neg then i + 1 else i
+  let w := if e - j ≤ 18 then plainDigits a j e 0 else noWord
+  if w ≠ noWord then .int (if neg then -w else w).toInt64
+  else numberWith eOfParts a i e
+
+@[inline] def enum (a : @& ByteArray) (i e : USize) : EJson :=
+  if e - i ≤ 3 then
+    let x := (small a i e).toNat
+    if h : x < smallE.size then smallE[x] else enumSlow a i e
+  else enumSlow a i e
+
+instance treeE : Tree EJson where
+  null := .null
+  bool b := if b then eTrue else eFalse
+  str s := if s.isEmpty then eEmpty else .str s
+  arr vs := .arr vs
+  obj ns vs := .obj ns vs
+  num a i e := enum a i e
+
+/-- The same tree, without the digit pre-scan: every number goes through `number`, then `wordOf`. -/
+structure EJson2 where
+  j : EJson
+  deriving Inhabited
+
+@[noinline] def enumSlow2 (a : @& ByteArray) (i e : USize) : EJson := numberWith eOfParts a i e
+
+instance treeE2 : Tree EJson2 where
+  null := ⟨.null⟩
+  bool b := ⟨if b then eTrue else eFalse⟩
+  str s := ⟨if s.isEmpty then eEmpty else .str s⟩
+  arr vs := ⟨.arr (unsafe unsafeCast vs)⟩
+  obj ns vs := ⟨.obj ns (unsafe unsafeCast vs)⟩
+  num a i e := ⟨if e - i ≤ 3 then
+      let x := (small a i e).toNat
+      if h : x < smallE.size then smallE[x] else enumSlow2 a i e
+    else enumSlow2 a i e⟩
+
+instance wE : WTree EJson where
+  kind | .arr _ => 1 | .obj _ _ => 2 | _ => 0
+  elems | .arr es => es | .obj _ vs => vs | _ => #[]
+  keys | .obj ns _ => ns.keys | _ => #[]
+  scalar out
+    | .null => out ++ "null"
+    | .bool true => out ++ "true"
+    | .bool false => out ++ "false"
+    | .int n => pushInt64 out n
+    | .number n c x _ => pushParts out n c x false
+    | .str s => pushString false out s
+    | _ => out
+
+partial def eToJson : EJson → Json
+  | .null => .null
+  | .bool b => .bool b
+  | .int n => .num (Internal.JsonNumber.ofInt64 n)
+  | .number n c x h => .number n c x h
+  | .str s => .str s
+  | .arr es => .arr (es.map eToJson)
+  | .obj ns vs => .obj ns (vs.map eToJson)
+
+/-- Values, numbers, in-range integers, other numbers, non-canonical numbers (a `number` that should be `int`). -/
+structure ECount where
+  values : Nat := 0
+  numbers : Nat := 0
+  ints : Nat := 0
+  others : Nat := 0
+  bad : Nat := 0
+  deriving Repr
+
+partial def eCount (t : ECount) : EJson → ECount
+  | .int _ => { t with values := t.values + 1, numbers := t.numbers + 1, ints := t.ints + 1 }
+  | .number n c x _ =>
+    { t with values := t.values + 1, numbers := t.numbers + 1, others := t.others + 1,
+             bad := t.bad + (if wordOf n c x ≠ noWord then 1 else 0) }
+  | .arr es => es.foldl eCount { t with values := t.values + 1 }
+  | .obj _ vs => vs.foldl eCount { t with values := t.values + 1 }
+  | _ => { t with values := t.values + 1 }
+
+partial def sumE (acc : Float) : EJson → Float
+  | .int i => acc + i.toFloat
+  | .number n c x _ => acc + Internal.JsonNumber.floatOf n c x
+  | .arr es => es.foldl sumE acc
+  | .obj _ vs => vs.foldl sumE acc
+  | _ => acc
+
+/-- The exact tree, written with a fast path for a number with exponent 0 (the cheap writer alternative). -/
+structure WFast where
+  j : Json
+  deriving Inhabited
+
+instance wFast : WTree WFast where
+  kind w := match w.j with | .arr _ => 1 | .obj _ _ => 2 | _ => 0
+  elems w := match w.j with | .arr es => unsafe unsafeCast es | .obj _ vs => unsafe unsafeCast vs | _ => #[]
+  keys w := match w.j with | .obj ns _ => ns.keys | _ => #[]
+  scalar out w := match w.j with
+    | .number n c x _ =>
+      if x == 0 && c ≤ 0x7FFFFFFFFFFFFFFF then pushInteger (if n then out.push '-' else out) c.toUInt64
+      else pushParts out n c x false
+    | j => pushScalar false false out j
+
+/-! ## Exact, with a packed decimal in one word
+
+`PJson.packed b`: bit 63 the sign, bits 57–62 the exponent plus 32 (−32 … 31), bits 0–56 the coefficient (< 2^57). Used iff the
+value fits, in one of two normal forms: (i) reduced, as the exact tree; (ii) an integer below 2^57 in amount with exponent 0 and
+all its digits, every other number reduced. `noWord` (sign set, coefficient 0, exponent −32) is never a packed number. -/
+
+inductive PJson where
+  | null
+  | bool (b : Bool)
+  | packed (b : UInt64)
+  | number (neg : Bool) (coeff : Nat) (exp : Int) (reduced : coeff % 10 ≠ 0 ∨ neg = false ∧ coeff = 0 ∧ exp = 0)
+  | str (s : String)
+  | arr (es : Array PJson)
+  | obj (ns : Names) (vs : Array PJson)
+  deriving Inhabited
+
+abbrev coeffMask : UInt64 := 0x01FFFFFFFFFFFFFF   -- 2^57 - 1
+
+@[inline] def pack (neg : Bool) (c : UInt64) (x : Int) : UInt64 :=
+  (if neg then (0x8000000000000000 : UInt64) else 0) ||| ((x + 32).toNat.toUInt64 <<< 57) ||| c
+
+/-- The packed form of the reduced number `±c · 10^x`, or `noWord`. -/
+@[inline] def packOf (two : Bool) (n : Bool) (c : Nat) (x : Int) : UInt64 :=
+  let general := if c ≤ 0x01FFFFFFFFFFFFFF ∧ -32 ≤ x ∧ x ≤ 31 then pack n c.toUInt64 x else noWord
+  if two ∧ 0 < x ∧ x ≤ 17 then
+    let k := c * pow10 x.toNat
+    if k ≤ 0x01FFFFFFFFFFFFFF then pack n k.toUInt64 0 else general
+  else general
+
+def unpack (b : UInt64) : Bool × Nat × Int :=
+  (b >>> 63 != 0, (b &&& coeffMask).toNat, (((b >>> 57) &&& 63).toNat : Int) - 32)
+
+def pTrue : PJson := .bool true
+def pFalse : PJson := .bool false
+def pEmpty : PJson := .str ""
+def smallP : Array PJson := Array.ofFn (n := 512) fun i => .packed (pack false i.val.toUInt64 0)
+/-- For normal form (i): reduced. -/
+def smallP1 : Array PJson := Array.ofFn (n := 512) fun i =>
+  let r := JsonNumber.ofInt i.val; .packed (packOf false r.neg r.coeff r.exp)
+
+@[inline] def pOfParts (two : Bool) (n : Bool) (c : Nat) (x : Int) (h : c % 10 ≠ 0 ∨ n = false ∧ c = 0 ∧ x = 0) : PJson :=
+  let b := packOf two n c x
+  if b ≠ noWord then .packed b else .number n c x h
+
+/-- Strip zeros at the end of a word, then pack it (`x` counts the zeros stripped). -/
+partial def stripPack (neg : Bool) (w : UInt64) (x : UInt64) : UInt64 :=
+  if w ≠ 0 ∧ w % 10 = 0 then stripPack neg (w / 10) (x + 1)
+  else (if neg then (0x8000000000000000 : UInt64) else 0) ||| ((x + 32) <<< 57) ||| w
+
+@[specialize] def pnumSlow (two : Bool) (a : @& ByteArray) (i e : USize) : PJson :=
+  let neg := byteAt a i == 0x2D
+  let j := if neg then i + 1 else i
+  let w := if e - j ≤ 17 then plainDigits a j e 0 else noWord
+  if w ≠ noWord then
+    if two then .packed (pack (neg && w ≠ 0) w 0)
+    else .packed (stripPack (neg && w ≠ 0) w 0)
+  else numberWith (pOfParts two) a i e
+
+@[noinline] def pnumSlow1 (a : @& ByteArray) (i e : USize) : PJson := pnumSlow false a i e
+@[noinline] def pnumSlow2 (a : @& ByteArray) (i e : USize) : PJson := pnumSlow true a i e
+
+instance treeP : Tree PJson where
+  null := .null
+  bool b := if b then pTrue else pFalse
+  str s := if s.isEmpty then pEmpty else .str s
+  arr vs := .arr vs
+  obj ns vs := .obj ns vs
+  num a i e := if e - i ≤ 3 then
+      let x := (small a i e).toNat
+      if h : x < smallP1.size then smallP1[x] else pnumSlow1 a i e
+    else pnumSlow1 a i e
+
+/-- Normal form (ii). -/
+structure PJson2 where
+  j : PJson
+  deriving Inhabited
+
+instance treeP2 : Tree PJson2 where
+  null := ⟨.null⟩
+  bool b := ⟨if b then pTrue else pFalse⟩
+  str s := ⟨if s.isEmpty then pEmpty else .str s⟩
+  arr vs := ⟨.arr (unsafe unsafeCast vs)⟩
+  obj ns vs := ⟨.obj ns (unsafe unsafeCast vs)⟩
+  num a i e := ⟨if e - i ≤ 3 then
+      let x := (small a i e).toNat
+      if h : x < smallP.size then smallP[x] else pnumSlow2 a i e
+    else pnumSlow2 a i e⟩
+
+@[inline] def pushPacked (out : String) (b : UInt64) : String :=
+  let neg := b >>> 63 != 0
+  let c := b &&& coeffMask
+  let xb := (b >>> 57) &&& 63
+  if 32 ≤ xb then
+    if xb ≤ 52 then pushMany '0' (xb - 32).toNat (pushInteger (if neg then out.push '-' else out) c)
+    else pushParts out neg c.toNat ((xb - 32).toNat : Int) false
+  else pushDecimal out neg c (32 - xb)
+
+instance wP : WTree PJson where
+  kind | .arr _ => 1 | .obj _ _ => 2 | _ => 0
+  elems | .arr es => es | .obj _ vs => vs | _ => #[]
+  keys | .obj ns _ => ns.keys | _ => #[]
+  scalar out
+    | .null => out ++ "null"
+    | .bool true => out ++ "true"
+    | .bool false => out ++ "false"
+    | .packed b => pushPacked out b
+    | .number n c x _ => pushParts out n c x false
+    | .str s => pushString false out s
+    | _ => out
+
+instance wP2 : WTree PJson2 where
+  kind w := WTree.kind w.j
+  elems w := unsafe unsafeCast (WTree.elems w.j)
+  keys w := WTree.keys w.j
+  scalar out w := WTree.scalar out w.j
+
+partial def pToJson : PJson → Json
+  | .null => .null
+  | .bool b => .bool b
+  | .packed b => let (n, c, x) := unpack b; .num (JsonNumber.make n c x)
+  | .number n c x h => .number n c x h
+  | .str s => .str s
+  | .arr es => .arr (es.map pToJson)
+  | .obj ns vs => .obj ns (vs.map pToJson)
+
+/-- Packed, fallback, and non-canonical nodes (normal form `two`). -/
+partial def pCount (two : Bool) (t : Nat × Nat × Nat) : PJson → Nat × Nat × Nat
+  | .packed b =>
+    let (n, c, x) := unpack b
+    let r := JsonNumber.make n c x
+    (t.1 + 1, t.2.1, t.2.2 + (if packOf two r.neg r.coeff r.exp == b then 0 else 1))
+  | .number n c x _ => (t.1, t.2.1 + 1, t.2.2 + (if packOf two n c x ≠ noWord then 1 else 0))
+  | .arr es => es.foldl (pCount two) t
+  | .obj _ vs => vs.foldl (pCount two) t
+  | _ => t
+
+/-- Numbers of the exact tree that fit a split with `eb` exponent bits and `cb` coefficient bits (reduced form). -/
+partial def fits (eb cb : Nat) (t : Nat) : Json → Nat
+  | .number _ c x _ =>
+    let lo : Int := -((2 ^ (eb - 1) : Nat) : Int)
+    t + (if c < 2 ^ cb ∧ lo ≤ x ∧ x < -lo then 1 else 0)
+  | .arr es => es.foldl (fits eb cb) t
+  | .obj _ vs => vs.foldl (fits eb cb) t
+  | _ => t
+
+/-! ## Exact, with one encoded `Nat` (variant C)
+
+`CJson.number code`: bit 0 the sign; bits 1 … K the zig-zag exponent if it is below `2^K - 1`; otherwise these bits are all ones
+and are followed by `L` ones, a zero and the `L` bits of the zig-zag exponent, `L` its bit length; then the coefficient. Normal
+form (i) reduced; (ii) an integer whose coefficient with exponent 0 keeps the code below 2^63 is stored with exponent 0. -/
+
+abbrev K : Nat := 5
+
+inductive CJson where
+  | null
+  | bool (b : Bool)
+  | number (code : Nat)
+  | str (s : String)
+  | arr (es : Array CJson)
+  | obj (ns : Names) (vs : Array CJson)
+  deriving Inhabited
+
+@[inline] def zig (x : Int) : Nat := if 0 ≤ x then 2 * x.toNat else 2 * (-x).toNat - 1
+@[inline] def unzig (z : Nat) : Int := if z % 2 = 0 then (z / 2 : Nat) else -((z + 1) / 2 : Nat)
+
+def encodeC (neg : Bool) (c : Nat) (x : Int) : Nat :=
+  let s := if neg then 1 else 0
+  let z := zig x
+  if z < 2 ^ K - 1 then s ||| (z <<< 1) ||| (c <<< (K + 1))
+  else
+    let l := Nat.log2 z + 1
+    let esc := (2 ^ K - 1) <<< 1
+    let ones := (2 ^ l - 1) <<< (K + 1)
+    let p := K + 1 + l + 1
+    s ||| esc ||| ones ||| (z <<< p) ||| (c <<< (p + l))
+
+partial def countOnes (n : Nat) (acc : Nat) : Nat := if n % 2 = 1 then countOnes (n / 2) (acc + 1) else acc
+
+def decodeC (code : Nat) : Bool × Nat × Int :=
+  let neg := code % 2 = 1
+  let z := (code >>> 1) % 2 ^ K
+  if z < 2 ^ K - 1 then (neg, code >>> (K + 1), unzig z)
+  else
+    let l := countOnes (code >>> (K + 1)) 0
+    let p := K + 1 + l + 1
+    (neg, code >>> (p + l), unzig ((code >>> p) % 2 ^ l))
+
+/-- The code of the reduced number `±c · 10^x`, in normal form `two`. -/
+@[inline] def codeOf (two : Bool) (n : Bool) (c : Nat) (x : Int) : Nat :=
+  if two ∧ 0 < x ∧ x ≤ 18 then
+    let k := c * pow10 x.toNat
+    if k < 2 ^ (62 - K) then encodeC n k 0 else encodeC n c x
+  else encodeC n c x
+
+/-- Strip zeros at the end of a word, then give the code of variant C. -/
+partial def stripCode (neg : Bool) (w : UInt64) (x : UInt64) : Nat :=
+  if w ≠ 0 ∧ w % 10 = 0 then stripCode neg (w / 10) (x + 1)
+  else if w < 0x0200000000000000 ∧ x < 16 then
+    ((if neg then (1 : UInt64) else 0) ||| ((2 * x) <<< 1) ||| (w <<< 6)).toNat
+  else encodeC neg w.toNat (x.toNat : Int)
+
+def cTrue : CJson := .bool true
+def cFalse : CJson := .bool false
+def cEmpty : CJson := .str ""
+def smallC : Array CJson := Array.ofFn (n := 512) fun i => .number (encodeC false i.val 0)
+/-- For normal form (i): reduced. -/
+def smallC1 : Array CJson := Array.ofFn (n := 512) fun i =>
+  let r := JsonNumber.ofInt i.val; .number (encodeC r.neg r.coeff r.exp)
+
+@[inline] def cOfParts (two : Bool) (n : Bool) (c : Nat) (x : Int) (_ : c % 10 ≠ 0 ∨ n = false ∧ c = 0 ∧ x = 0) : CJson :=
+  if (two = false ∨ x ≤ 0) ∧ c < 0x0200000000000000 ∧ -15 ≤ x ∧ x ≤ 15 then
+    let z : UInt64 := if 0 ≤ x then 2 * x.toNat.toUInt64 else 2 * (-x).toNat.toUInt64 - 1
+    .number ((if n then (1 : UInt64) else 0) ||| (z <<< 1) ||| (c.toUInt64 <<< 6)).toNat
+  else if (two = false ∨ x ≤ 0) ∧ c ≤ 0x7FFFFFFFFFFFFFFF ∧ -100000 ≤ x ∧ x ≤ 100000 then
+    -- the escape, in one word if it fits
+    let z : UInt64 := if 0 ≤ x then 2 * x.toNat.toUInt64 else 2 * (-x).toNat.toUInt64 - 1
+    let l := z.log2 + 1
+    let p := 7 + l
+    let cw := c.toUInt64
+    if p + l < 63 ∧ cw >>> (63 - p - l) = 0 then
+      .number ((if n then (1 : UInt64) else 0) ||| ((31 : UInt64) <<< 1) ||| ((((1 : UInt64) <<< l) - 1) <<< 6) ||| (z <<< p) ||| (cw <<< (p + l))).toNat
+    else .number (codeOf two n c x)
+  else .number (codeOf two n c x)
+
+@[specialize] def cnumSlow (two : Bool) (a : @& ByteArray) (i e : USize) : CJson :=
+  let neg := byteAt a i == 0x2D
+  let j := if neg then i + 1 else i
+  let w := if e - j ≤ 18 then plainDigits a j e 0 else noWord
+  if w ≠ noWord then
+    let neg := neg && w ≠ 0
+    if two ∧ w.toNat < 2 ^ (62 - K) then .number ((if neg then 1 else 0) ||| (w.toNat <<< (K + 1)))
+    else .number (stripCode neg w 0)
+  else numberWith (cOfParts two) a i e
+
+@[noinline] def cnumSlow1 (a : @& ByteArray) (i e : USize) : CJson := cnumSlow false a i e
+@[noinline] def cnumSlow2 (a : @& ByteArray) (i e : USize) : CJson := cnumSlow true a i e
+
+instance treeC : Tree CJson where
+  null := .null
+  bool b := if b then cTrue else cFalse
+  str s := if s.isEmpty then cEmpty else .str s
+  arr vs := .arr vs
+  obj ns vs := .obj ns vs
+  num a i e := if e - i ≤ 3 then
+      let x := (small a i e).toNat
+      if h : x < smallC1.size then smallC1[x] else cnumSlow1 a i e
+    else cnumSlow1 a i e
+
+structure CJson2 where
+  j : CJson
+  deriving Inhabited
+
+instance treeC2 : Tree CJson2 where
+  null := ⟨.null⟩
+  bool b := ⟨if b then cTrue else cFalse⟩
+  str s := ⟨if s.isEmpty then cEmpty else .str s⟩
+  arr vs := ⟨.arr (unsafe unsafeCast vs)⟩
+  obj ns vs := ⟨.obj ns (unsafe unsafeCast vs)⟩
+  num a i e := ⟨if e - i ≤ 3 then
+      let x := (small a i e).toNat
+      if h : x < smallC.size then smallC[x] else cnumSlow2 a i e
+    else cnumSlow2 a i e⟩
+
+partial def trailingOnes (t : UInt64) (acc : UInt64) : UInt64 := if t &&& 1 = 1 then trailingOnes (t >>> 1) (acc + 1) else acc
+
+@[noinline] def pushCodeSlow (out : String) (code : Nat) : String :=
+  let (n, c, x) := decodeC code
+  pushParts out n c x false
+
+@[inline] def pushCode (out : String) (code : Nat) : String :=
+  if code ≤ 0x7FFFFFFFFFFFFFFF then
+    let w := code.toUInt64
+    let z := (w >>> 1) &&& 31
+    if z < 31 then
+      let neg := w &&& 1 != 0
+      let c := w >>> 6
+      if z % 2 = 0 then pushMany '0' (z / 2).toNat (pushInteger (if neg then out.push '-' else out) c)
+      else pushDecimal out neg c ((z + 1) / 2)
+    else
+      -- the escape, still in one word
+      let neg := w &&& 1 != 0
+      let l := trailingOnes (w >>> 6) 0
+      let p := 7 + l
+      let zz := (w >>> p) &&& ((1 <<< l) - 1)
+      let c := w >>> (p + l)
+      if zz % 2 = 0 then
+        if zz / 2 ≤ 20 then pushMany '0' (zz / 2).toNat (pushInteger (if neg then out.push '-' else out) c)
+        else pushParts out neg c.toNat ((zz / 2).toNat : Int) false
+      else pushDecimal out neg c ((zz + 1) / 2)
+  else pushCodeSlow out code
+
+instance wC : WTree CJson where
+  kind | .arr _ => 1 | .obj _ _ => 2 | _ => 0
+  elems | .arr es => es | .obj _ vs => vs | _ => #[]
+  keys | .obj ns _ => ns.keys | _ => #[]
+  scalar out
+    | .null => out ++ "null"
+    | .bool true => out ++ "true"
+    | .bool false => out ++ "false"
+    | .number code => pushCode out code
+    | .str s => pushString false out s
+    | _ => out
+
+instance wC2 : WTree CJson2 where
+  kind w := WTree.kind w.j
+  elems w := unsafe unsafeCast (WTree.elems w.j)
+  keys w := WTree.keys w.j
+  scalar out w := WTree.scalar out w.j
+
+partial def cToJson : CJson → Json
+  | .null => .null
+  | .bool b => .bool b
+  | .number code => let (n, c, x) := decodeC code; .num (JsonNumber.make n c x)
+  | .str s => .str s
+  | .arr es => .arr (es.map cToJson)
+  | .obj ns vs => .obj ns (vs.map cToJson)
+
+/-- Codes below 2^63, codes above, non-canonical codes (normal form `two`). -/
+partial def cCount (two : Bool) (t : Nat × Nat × Nat) : CJson → Nat × Nat × Nat
+  | .number code =>
+    let (n, c, x) := decodeC code
+    let r := JsonNumber.make n c x
+    let ok := codeOf two r.neg r.coeff r.exp == code
+    (t.1 + (if code < 2 ^ 63 then 1 else 0), t.2.1 + (if code < 2 ^ 63 then 0 else 1), t.2.2 + (if ok then 0 else 1))
+  | .arr es => es.foldl (cCount two) t
+  | .obj _ vs => vs.foldl (cCount two) t
+  | _ => t
+
+/-- Numbers of the exact tree whose code with `k` exponent bits is below 2^63 (form (i)). -/
+partial def cFits (k : Nat) (t : Nat) : Json → Nat
+  | .number n c x _ =>
+    let z := zig x
+    let small := z < 2 ^ k - 1 ∧ (c <<< (k + 1)) < 2 ^ 63 ∧ (n = false ∨ true)
+    let big := ¬ (z < 2 ^ k - 1) ∧ (c <<< (k + 1 + 2 * (Nat.log2 z + 1) + 1)) < 2 ^ 63
+    t + (if small ∨ big then 1 else 0)
+  | .arr es => es.foldl (cFits k) t
+  | .obj _ vs => vs.foldl (cFits k) t
+  | _ => t
+
 /-! ## Use: the sum of all numbers as floats -/
 
 partial def sumJ (acc : Float) : Json → Float
@@ -498,6 +964,90 @@ def main (args : List String) : IO UInt32 := do
       ("exact + floatOf   ", delay (fun a => match (readG a : Option Json) with | some j => (sumJ 0 j).toUInt64.toNat | none => 0) a),
       ("binary64          ", delay (fun a => match (readG a : Option FJson) with | some j => (sumF 0 j).toUInt64.toNat | none => 0) a)]
     return 0
+  | ["ctest"] =>
+    let cases : List (Bool × Nat × Int) := Id.run do
+      let mut l := []
+      for c in [0, 1, 7, 2 ^ 31 - 1, 2 ^ 31, 2 ^ 56 - 1, 2 ^ 56, 2 ^ 57 - 1, 2 ^ 57, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 63 + 1, 2 ^ 64 + 3, 10 ^ 40 + 1] do
+        for x in [0, 1, -1, 15, -15, 16, -16, 17, -17, 31, -32, 1000, -1000, 10 ^ 30, -(10 ^ 30)] do
+          for n in [false, true] do
+            l := (n, c, x) :: l
+      return l
+    let mut bad := 0
+    let mut codes : Std.HashSet Nat := {}
+    for (n, c, x) in cases do
+      let code := encodeC n c x
+      if decodeC code != (n, c, x) then bad := bad + 1; IO.println s!"bad {n} {c} {x}"
+      codes := codes.insert code
+    -- the neighbours of 2^63: which stay small
+    for (n, c, x) in [(false, 2 ^ (62 - K) - 1, (0 : Int)), (true, 2 ^ (62 - K) - 1, 0), (false, 2 ^ (62 - K), 0), (false, 2 ^ (57 - K) - 1, 20)] do
+      IO.println s!"code of {n} {c} {x}: {encodeC n c x} < 2^63: {decide (encodeC n c x < 2 ^ 63)}"
+    for code in [2 ^ 63 - 1, 2 ^ 63, 2 ^ 63 + 1, 0, 1, 2 ^ 64 - 1] do
+      let (n, c, x) := decodeC code
+      IO.println s!"decode {code}: {n} {c} {x}; re-encode equal {encodeC n c x == code}"
+    IO.println s!"round trip failures {bad} of {cases.length}, distinct codes {codes.size}"
+    return (if bad = 0 ∧ codes.size = cases.length then 0 else 1)
+  | ["echeck", file] =>
+    let a ← IO.FS.readBinFile file
+    let some lj := (Json.parseBytes a).toOption | IO.println "read failed"; return 1
+    let some xj := (readG a : Option EJson) | IO.println "exact-int read failed"; return 1
+    let some x2 := (readG a : Option EJson2) | IO.println "exact-int (2) read failed"; return 1
+    let c := eCount {} xj
+    let w := writeTop xj
+    let lw := lj.write
+    let back : Option EJson := readG w.toUTF8
+    IO.println s!"{file}: equal to library tree {eToJson xj == lj} (variant 2 {eToJson x2.j == lj}); write byte-identical {w == lw}; re-read equal {back.map (fun b => eToJson b == lj) |>.getD false}"
+    IO.println s!"  counts {repr c}; int share of numbers {if c.numbers = 0 then 0 else c.ints * 1000 / c.numbers}/1000, of values {c.ints * 1000 / c.values}/1000"
+    IO.println s!"  exp-0 writer byte-identical {writeTop (WFast.mk lj) == lw}"
+    let some pj := (readG a : Option PJson) | IO.println "packed read failed"; return 1
+    let some pj2 := (readG a : Option PJson2) | IO.println "packed (ii) read failed"; return 1
+    let pc := pCount false (0, 0, 0) pj
+    let pc2 := pCount true (0, 0, 0) pj2.j
+    IO.println s!"  packed (i): equal {pToJson pj == lj}, write identical {writeTop pj == lw}, packed/fallback/noncanonical {pc}"
+    IO.println s!"  packed (ii): equal {pToJson pj2.j == lj}, write identical {writeTop pj2 == lw}, packed/fallback/noncanonical {pc2}"
+    let some cj := (readG a : Option CJson) | IO.println "C read failed"; return 1
+    let some cj2 := (readG a : Option CJson2) | IO.println "C (ii) read failed"; return 1
+    let cc := cCount false (0, 0, 0) cj
+    let cc2 := cCount true (0, 0, 0) cj2.j
+    IO.println s!"  C (i): equal {cToJson cj == lj}, write identical {writeTop cj == lw}, small/big/noncanonical {cc}"
+    IO.println s!"  C (ii): equal {cToJson cj2.j == lj}, write identical {writeTop cj2 == lw}, small/big/noncanonical {cc2}"
+    IO.println s!"  C fit share by K: {[4,5,6,7].map fun k => (k, cFits k 0 lj)} of {c.numbers}"
+    IO.println s!"  B fit share (exp bits, coeff bits): {[(5,58),(6,57),(7,56),(8,55)].map fun (e, b) => ((e, b), fits e b 0 lj)} of {c.numbers}"
+    return (if cToJson cj == lj && cToJson cj2.j == lj && writeTop cj == lw && writeTop cj2 == lw && cc.2.2 = 0 && cc2.2.2 = 0 && pToJson pj == lj && pToJson pj2.j == lj && writeTop pj == lw && writeTop pj2 == lw && pc.2.2 = 0 && pc2.2.2 = 0 && eToJson xj == lj && eToJson x2.j == lj && w == lw && c.bad = 0 then 0 else 1)
+  | ["etime", file, rounds] =>
+    let a ← IO.FS.readBinFile file
+    let n := rounds.toNat!
+    let some ej := (readG a : Option Json) | return 1
+    let some xj := (readG a : Option EJson) | return 1
+    let some pj := (readG a : Option PJson) | return 1
+    let some pj2 := (readG a : Option PJson2) | return 1
+    let some cj := (readG a : Option CJson) | return 1
+    let some cj2 := (readG a : Option CJson2) | return 1
+    IO.println s!"{file}: read"
+    let _ ← runPairs n #[
+      ("exact Json        ", delay (fun a => sizeOfTop (readG a : Option Json)) a),
+      ("exact-int         ", delay (fun a => sizeOfTop (readG a : Option EJson)) a),
+      ("packed (i)        ", delay (fun a => sizeOfTop (readG a : Option PJson)) a),
+      ("packed (ii)       ", delay (fun a => match (readG a : Option PJson2) with | some _ => 1 | none => 0) a),
+      ("C code (i)        ", delay (fun a => sizeOfTop (readG a : Option CJson)) a),
+      ("C code (ii)       ", delay (fun a => match (readG a : Option CJson2) with | some _ => 1 | none => 0) a)]
+    IO.println s!"{file}: write"
+    let _ ← runPairs n #[
+      ("exact Json        ", delay (fun j => (writeTop j).utf8ByteSize) ej),
+      ("exact-int         ", delay (fun j => (writeTop j).utf8ByteSize) xj),
+      ("exact, exp-0 path ", delay (fun (j : Json) => (writeTop (WFast.mk j)).utf8ByteSize) ej),
+      ("packed (i)        ", delay (fun j => (writeTop j).utf8ByteSize) pj),
+      ("packed (ii)       ", delay (fun j => (writeTop j).utf8ByteSize) pj2),
+      ("C code (i)        ", delay (fun j => (writeTop j).utf8ByteSize) cj),
+      ("C code (ii)       ", delay (fun j => (writeTop j).utf8ByteSize) cj2)]
+    IO.println s!"{file}: read then write"
+    let _ ← runPairs n #[
+      ("exact Json        ", delay (fun a => match (readG a : Option Json) with | some j => (writeTop j).utf8ByteSize | none => 0) a),
+      ("exact-int         ", delay (fun a => match (readG a : Option EJson) with | some j => (writeTop j).utf8ByteSize | none => 0) a),
+      ("packed (i)        ", delay (fun a => match (readG a : Option PJson) with | some j => (writeTop j).utf8ByteSize | none => 0) a),
+      ("packed (ii)       ", delay (fun a => match (readG a : Option PJson2) with | some j => (writeTop j).utf8ByteSize | none => 0) a),
+      ("C code (i)        ", delay (fun a => match (readG a : Option CJson) with | some j => (writeTop j).utf8ByteSize | none => 0) a),
+      ("C code (ii)       ", delay (fun a => match (readG a : Option CJson2) with | some j => (writeTop j).utf8ByteSize | none => 0) a)]
+    return 0
   | ["mem", mode, file] =>
     let a ← IO.FS.readBinFile file
     match mode with
@@ -505,6 +1055,12 @@ def main (args : List String) : IO UInt32 := do
     | "binary64" => let j : Option FJson := readG a; IO.println s!"{sizeOfTop j} {(j.map writeTop).getD "" |>.length}"
     | "exactread" => let j : Option Json := readG a; IO.println s!"{sizeOfTop j}"
     | "exactfastread" => let j : Option ExactFast := readG a; IO.println s!"{j.isSome}"
+    | "file" => IO.println s!"{a.size}"
+    | "packread" => let j : Option PJson := readG a; IO.println s!"{sizeOfTop j}"
+    | "pack2read" => let j : Option PJson2 := readG a; IO.println s!"{j.isSome}"
+    | "cread" => let j : Option CJson := readG a; IO.println s!"{sizeOfTop j}"
+    | "c2read" => let j : Option CJson2 := readG a; IO.println s!"{j.isSome}"
+    | "exintread" => let j : Option EJson := readG a; IO.println s!"{sizeOfTop j}"
     | "binary64read" => let j : Option FJson := readG a; IO.println s!"{sizeOfTop j}"
     | _ => IO.println "mode?"
     return 0
