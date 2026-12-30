@@ -64,3 +64,7 @@ lean_exe arithmetic where
     "-Wl,--wrap=lean_big_uint64_to_nat,--wrap=lean_big_size_t_to_int,--wrap=lean_big_int64_to_int",
     "-Wl,--wrap=lp_JsonLib_JsonLib_Internal_nameText,--wrap=lp_JsonLib_JsonLib_Internal_nextNameText",
     "-Wl,--wrap=lp_JsonLib_JsonLib_Internal_quoted"]
+
+-- Trial (toFloat screen), not for merging.
+lean_exe tfbench where
+  root := `TFBench
