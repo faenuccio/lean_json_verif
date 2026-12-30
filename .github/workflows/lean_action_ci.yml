@@ -117,7 +117,7 @@ jobs:
 
   # The lines and branches of `json_lib/c/routines.c` that the checks of `Routines.lean` run (llvm-cov), in the summary of the
   # job, with each line that no check runs. It reports and does not fail: the lines that cannot run in a test are explained in
-  # `docs/documentation/routines.md`. It needs a full clang as `LEAN_CC`, which the runner has; it builds in `.lake/coverage`.
+  # `docs/documentation/routines.md`. It needs a full clang as `LEAN_CC`, installed here; it builds in `.lake/coverage`.
   coverage:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -128,12 +128,13 @@ jobs:
           lake-package-directory: json_lib
           auto-config: "false"
           use-github-cache: "false"
+      - name: clang, with its runtimes, and the tools of LLVM
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes clang llvm libclang-rt-dev
+          clang --version
       - name: The lines and branches that the checks run
         working-directory: json_lib
-        env:
-          CLANG: clang-18
-          LLVM_PROFDATA: llvm-profdata-18
-          LLVM_COV: llvm-cov-18
         run: |
           set -o pipefail
           scripts/routines_coverage.sh | tee coverage.log
