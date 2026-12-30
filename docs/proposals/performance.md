@@ -2969,6 +2969,36 @@ and left it; here the same gain on integers comes with Lean only, and small_cont
 **Next (O1).** The trial of O1 also wrote runs of scalars in arrays and objects with one C call (`pushRun`): integers 0.67,
 decimals_17 0.72, records 0.71, canada 0.81 (exploratory). It is the next pull request, only in the build with the routines in C.
 
+### T6. A cursor: records of a known shape in one pass (internal, experimental)
+
+**What was done.** `JsonLib.Internal.Cursor`: steps that read a record whose members come in a known order straight from the text,
+without the index, and give up at anything else (another order, an unknown member, a name with an escape, a number with a fraction
+or exponent where an integer is expected, options that ask for checks it does not make). A name that needs no escape is compared
+byte for byte with the text, quote included, without `stringEnd`; that is where most of the time of a member went. The caller reads a
+line on which the cursor gives up in the ordinary way, so the answer and every error are those of `Doc.parseBytes` and a decoder.
+The workload is the con-leche benchmark of `performance-followup.md`: the lines of a `lean4export` file, decoded into con-leche's
+records.
+
+**What was measured** (exploratory, on a Mac, 14 alternating blocks for each file, the front end of the checker in ms; the fast path is
+the earlier adapter that reads each line by `Doc.parseBytes` and a decoder):
+
+| file | con-leche's own reader | JsonLib, parse and decode | JsonLib, cursor |
+|---|---|---|---|
+| init-prelude | 7 | 14 | 8 |
+| grind-ring-5 | 18 | 38 | 18 |
+
+Inside one process, reading every line: 13.7 ms to 6.9 ms and 36.1 ms to 17.3 ms. Reading each line from a copy of it, instead
+of in place, costs about 2.4 ms more on grind-ring-5 (20.2 against 17.8). On the three files the records agree with the other path
+on every line (63,723, 199,196 and 10,398 lines; one line, the header, goes the ordinary way in each), and a review fuzzed 14.84
+million lines with no disagreement, and found the verdicts of the whole checker unchanged. The controlled run on the benchmark
+machine is still to do.
+
+**Proof.** Proved: where a reader built from the steps reads a whole text with options that `fits`, `Doc.parseBytes` accepts the
+text and the root has, in order, the members that the reader expected, each value read as the decoder of its type reads that node
+(`JsonLibVerif/Cursor.lean`). Not proved: a line read in place inside a larger text (a reader looks at no byte past the end of its
+line), and `keyAt` with `Name.is`; these rest on tests (`ExampleCursor.lean`) and on the fuzzing. A malformed line may be scanned
+past its end before the cursor gives up: it costs time, never an answer.
+
 ## The ideas
 
 Each has a letter for its subject. "Proof" says what has to be shown; everywhere the new function is proved equal to the old one,

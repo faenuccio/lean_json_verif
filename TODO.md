@@ -159,6 +159,11 @@ Stage C of [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md): small
 [`bench/`](bench/README.md), and each fast function proved equal to the one that it replaces. The ideas and their order:
 [`docs/proposals/performance.md`](docs/proposals/performance.md).
 
+* The cursor (T6 in `docs/proposals/performance.md`): records of a known shape read in one pass, internal and experimental. Proved for a whole
+  text; still to prove: `line` on a line inside a larger text (a reader reads no byte past the end of its line), then `keyAt`
+  and `Name.is`. Bounding the scan of a malformed line by its end would need the end passed to every step; left until a profile
+  shows malformed lines matter. A public guarantee in `ChallengeLib.lean` when the in-place `line` is proved.
+
 ### 6. Public API and user experience
 
 * Hide what is internal. All definitions are public and exposed; the README lists which names are the interface (§15 of the
