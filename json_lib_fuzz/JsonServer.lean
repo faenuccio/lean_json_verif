@@ -186,16 +186,34 @@ def stopRaw (pieces : List ByteArray) (o : StreamOptions) : IO (Except StreamErr
 def stopAfterFirst (pieces : List ByteArray) (o : StreamOptions) : IO String :=
   return showStop (← stopRaw pieces o)
 
+/-- How many arrays and objects are open after the first `n` bytes of `a`, outside strings. -/
+def openAfter (a : ByteArray) (n : Nat) : Nat := Id.run do
+  let mut depth := 0
+  let mut str := false
+  let mut esc := false
+  for i in [0:min n a.size] do
+    let b := a[i]!
+    if str then
+      if esc then esc := false
+      else if b == 0x5C then esc := true
+      else if b == 0x22 then str := false
+    else if b == 0x22 then str := true
+    else if b == 0x5B || b == 0x7B then depth := depth + 1
+    else if b == 0x5D || b == 0x7D then depth := depth - 1
+  return depth
+
 /-- Whether the first `p` bytes of `a`, where `foldArray` stopped with `r`, end where the contract says: at the last byte of the
-first element, or, for a number, at the byte after it. -/
-def endsRight (a : ByteArray) (p : Nat) (r : Except StreamError (StreamEnd (Array Json))) : Bool :=
+first element, or, for a number, at the byte after it. The element's last byte must also leave open just the containers around
+the array's elements (`level` of them), so that a closing bracket after an element that is an array, as in `[[1]]`, does not
+pass for its last byte. -/
+def endsRight (a : ByteArray) (level p : Nat) (r : Except StreamError (StreamEnd (Array Json))) : Bool :=
   let digit (i : Nat) := match a[i]? with | some b => 0x30 ≤ b && b ≤ 0x39 | none => false
   match r with
   | .ok (.stopped ys _) => match ys[0]? with
     | some x =>
-      let last (b : UInt8) := 1 ≤ p && a[p - 1]? == some b
+      let last (b : UInt8) := 1 ≤ p && a[p - 1]? == some b && openAfter a p == level
       match x with
-      | .number .. => 2 ≤ p && digit (p - 2) && !digit (p - 1)
+      | .number .. => 2 ≤ p && digit (p - 2) && !digit (p - 1) && openAfter a (p - 1) == level
       | .str _ => last 0x22
       | .arr _ => last 0x5D
       | .obj .. => last 0x7D
@@ -317,7 +335,9 @@ def respond (line : String) : IO (Option String) := do
     let whole := ArrayReader.read Json [a] so
     let full ← stopAfterFirst pieces so
     let stop ← do
-      let one ← stopAfterFirst [a] so
+      let oneRaw ← stopRaw [a] so
+      let one := showStop oneRaw
+      let justOne := match oneRaw with | .ok (.stopped ys 1) => ys.size == 1 | _ => false
       let first := match whole with
         | .ok (xs, _) => if h : xs.size = 0 then none else some ("S1" ++ showStream (.ok (#[xs[0]], #[])))
         | .error _ => none
@@ -328,11 +348,12 @@ def respond (line : String) : IO (Option String) := do
         let raw ← stopRaw [a.extract 0 p] so
         let short := showStop raw
         let junk ← stopAfterFirst [a.extract 0 p |>.push 0xff] so
+        let level := match target with | .root => 1 | .member _ => 2
         pure <| if first.any (· != one) then s!"stopped with {one}"
-          else if !one.startsWith "S1" then s!"stopped after more than one element: {one}"
+          else if !justOne then s!"stopped after more than one element: {one}"
           else if full != one then s!"in pieces: {full} against {one}"
           else if short != one then s!"on the first {p} bytes: {short} against {one}"
-          else if !endsRight a p raw then s!"the first {p} bytes, where it stops, do not end at the first element"
+          else if !endsRight a level p raw then s!"the first {p} bytes, where it stops, do not end at the first element"
           else if junk != one then s!"on the first {p} bytes and a byte that is not JSON: {junk} against {one}"
           else "same"
     return some ("|".intercalate [showStream whole, showStream (ArrayReader.read Json pieces so), folded,
