@@ -1,0 +1,4 @@
+{
+  "name": "shop",
+  "database": {"host": "db.local", "user": "shop", "port": 5433, "port": 5434}
+}

@@ -54,7 +54,19 @@ def answer (body : ByteArray) : Nat × Json :=
   | .error (.parse e) => (400, problem e.kind.describe .root (some e.pos))
   | .error (.decode e) => (422, problem e.kind.describe e.pointer e.pos)
 
+/-- At most `n` bytes from the beginning of a file. A service bounds what it reads or receives before the parser sees it:
+`maxBytes` is checked on bytes already in memory. One byte more than the limit is read, so that the parser can tell a body
+that is too large (413) from one that fits. -/
+def readAtMost (path : System.FilePath) (n : Nat) : IO ByteArray := do
+  let h ← IO.FS.Handle.mk path .read
+  let mut body := ByteArray.empty
+  while body.size < n do
+    let piece ← h.read (n - body.size).toUSize
+    if piece.isEmpty then break
+    body := body ++ piece
+  return body
+
 def main (args : List String) : IO Unit := do
   for path in args do
-    let (status, body) := answer (← IO.FS.readBinFile path)
+    let (status, body) := answer (← readAtMost path (options.limits.maxBytes.getD 4096 + 1))
     IO.println s!"{path}: {status} {body}"

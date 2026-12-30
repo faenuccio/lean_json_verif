@@ -20,6 +20,12 @@ stderr: data/config-port.json: line 3, column 44, at database.port: expected num
 $ config data/config-typo.json
 stderr: data/config-typo.json: line 4, column 3: unknown field "worker"
 (exit 1)
+$ config data/config-nested-typo.json
+stderr: data/config-nested-typo.json: line 3, column 52, at database: unknown field "prot"
+(exit 1)
+$ config data/config-repeated.json
+stderr: data/config-repeated.json: line 3, column 66: repeated name "port"
+(exit 1)
 $ config data/config-level.json
 stderr: data/config-level.json: line 4, column 12, at level: unknown constructor "verbose", expected one of "debug", "info", "warn", "error"
 (exit 1)
