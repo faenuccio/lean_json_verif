@@ -1,11 +1,13 @@
 """The state of the machine: which core to use, its frequency, temperature and throttling, and its load.
 
-Everything here is read without root access, from /sys and /proc.
+Everything here is read without root access, from /sys and /proc. Elsewhere than on Linux (macOS) there is nothing of this, and
+`Unwatched` and `describe_elsewhere` stand in for it.
 """
 
 import os
 import platform
 import statistics
+import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -165,6 +167,63 @@ class Watch:
             "together_mhz": statistics.median(all_busy) if (all_busy := [value for value in during if value > 1500]) else None,
             "mhz": [self.frequency, statistics.median(during) if during else None, self.slowest()],
         }
+
+
+class Unwatched:
+    """In place of `Watch` where the state of the machine cannot be read (macOS): the same fields, with nothing seen. Only for
+    rough runs, whose report says that the machine was not controlled."""
+
+    def __init__(self):
+        self.load = os.getloadavg()[0]
+
+    def look(self):
+        pass
+
+    def record(self):
+        return {
+            "load": round(self.load, 2),
+            "busy_elsewhere": 0,
+            "busy_sibling": 0,
+            "throttled": [],
+            "throttle_counts": [{}, {}],
+            "temperature": [None, None],
+            "looks": 0,
+            "lowest_mhz": None,
+            "together_mhz": None,
+            "mhz": [None, None, None],
+        }
+
+
+def sysctl(name):
+    try:
+        return subprocess.run(["sysctl", "-n", name], capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+UNCONTROLLED = "not Linux: no core of its own, no fixed frequency, no limit of memory, no counters of the processor; the times are rough"
+
+
+def describe_elsewhere():
+    """In place of `describe` on macOS. `uncontrolled` says why its results are not comparable, and `merge` refuses to join them with
+    those of Linux."""
+    memory = sysctl("hw.memsize")
+    return {
+        "processor": sysctl("machdep.cpu.brand_string") or platform.machine(),
+        "microcode": None,
+        "memory_gb": round(int(memory) / 1e9, 1) if memory and memory.isdigit() else None,
+        "kernel": platform.release(),
+        "system": f"macOS {platform.mac_ver()[0]}" if platform.mac_ver()[0] else platform.system(),
+        "cpu": None,
+        "cpu_siblings": [],
+        "performance_cpus": [],
+        "governor": None,
+        "turbo": None,
+        "base_mhz": None,
+        "max_mhz": None,
+        "perf_event_paranoid": None,
+        "uncontrolled": UNCONTROLLED,
+    }
 
 
 def settings(cpu):

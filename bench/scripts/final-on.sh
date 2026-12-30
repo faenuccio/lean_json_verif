@@ -12,6 +12,8 @@
 # changes anyway), and `final-off.sh` restores them.
 set -euo pipefail
 
+if [ "$(uname -s)" != Linux ]; then echo "needs Linux: these settings are files of Linux in /sys and /proc" >&2; exit 1; fi
+
 state=/run/json-bench-settings
 settings=(
   /sys/devices/system/cpu/intel_pstate/no_turbo

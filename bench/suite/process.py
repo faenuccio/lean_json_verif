@@ -8,8 +8,8 @@ import signal
 import time
 
 from . import counters
-from .common import CACHE, KEEP_MEMORY, environment
-from .machine import Watch
+from .common import CACHE, KEEP_MEMORY, LINUX, environment
+from .machine import Unwatched, Watch
 
 UNKNOWN = 64  # exit code of a driver that does not know what it is asked for
 STACK = 8 << 20  # bytes; the usual limit of a Linux system
@@ -19,9 +19,11 @@ LEAN_STACK = 1 << 30  # Lean runs its main program on a thread with a stack of i
 def start(command, cpu, memory_gb, lean_stack, out, err, gate, warm_up=True):
     """In the child: take the limits, wait for the parent, become the program."""
     try:
-        os.sched_setaffinity(0, {cpu} if isinstance(cpu, int) else set(cpu))
-        limit = int(memory_gb * 1e9)
-        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        if LINUX:
+            os.sched_setaffinity(0, {cpu} if isinstance(cpu, int) else set(cpu))
+            limit = int(memory_gb * 1e9)
+            resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        # Elsewhere the process is not pinned, and has no limit of memory: macOS refuses one of address space.
         resource.setrlimit(resource.RLIMIT_STACK, (STACK, STACK))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         os.dup2(out, 1)
@@ -52,6 +54,19 @@ def why(status, errors):
     return "crash", last or f"exit code {os.waitstatus_to_exitcode(status)}"
 
 
+def wait_elsewhere(pid, begin, seconds):
+    """Without Linux's `pidfd_open`: wait for the process by asking every 10 ms. Whether it was stopped late, its status and use."""
+    late = False
+    while True:
+        ended, status, usage = os.wait4(pid, os.WNOHANG)
+        if ended:
+            return late, status, usage
+        if not late and time.monotonic() - begin > seconds:
+            late = True
+            os.kill(pid, signal.SIGKILL)
+        time.sleep(0.01)
+
+
 def measure(command, cpu, memory_gb=4, seconds=60, count=False, lean_stack=STACK, warm_up=True):
     """Run a driver; its result, with the state of the machine meanwhile. With `count`, the cycles and
     instructions of the whole process too. `cpu` may be a list: a process with several threads. Every language gets a stack of 8 MiB, unless `lean_stack` says
@@ -60,7 +75,7 @@ def measure(command, cpu, memory_gb=4, seconds=60, count=False, lean_stack=STACK
     temporary.mkdir(parents=True, exist_ok=True)
     with open(temporary / "stdout", "w+b") as out, open(temporary / "stderr", "w+b") as err:
         gate, opener = os.pipe()
-        watch = Watch(cpu)
+        watch = Watch(cpu) if LINUX else Unwatched()
         pid = os.fork()
         if pid == 0:
             start(command, cpu, memory_gb, lean_stack, out.fileno(), err.fileno(), gate, warm_up)
@@ -70,17 +85,21 @@ def measure(command, cpu, memory_gb=4, seconds=60, count=False, lean_stack=STACK
         os.close(opener)
         begin = time.monotonic()
         late = False
-        ended = select.poll()
-        descriptor = os.pidfd_open(pid)
-        ended.register(descriptor, select.POLLIN)
-        while not ended.poll(10):
-            watch.look()
-            if not late and time.monotonic() - begin > seconds:
-                late = True
-                os.kill(pid, signal.SIGKILL)
-        _, status, usage = os.wait4(pid, 0)
-        elapsed = time.monotonic() - begin
-        os.close(descriptor)
+        if LINUX:
+            ended = select.poll()
+            descriptor = os.pidfd_open(pid)
+            ended.register(descriptor, select.POLLIN)
+            while not ended.poll(10):
+                watch.look()
+                if not late and time.monotonic() - begin > seconds:
+                    late = True
+                    os.kill(pid, signal.SIGKILL)
+            _, status, usage = os.wait4(pid, 0)
+            elapsed = time.monotonic() - begin
+            os.close(descriptor)
+        else:
+            late, status, usage = wait_elsewhere(pid, begin, seconds)
+            elapsed = time.monotonic() - begin
         machine = watch.record()
         out.seek(0)
         err.seek(0)
@@ -97,8 +116,9 @@ def measure(command, cpu, memory_gb=4, seconds=60, count=False, lean_stack=STACK
             raise SystemExit(f"{command[0]} was asked for {command[-9]} and measured {result.get('task')}")
         if result["status"] == "rejected" and any(word in result["note"] for word in ("bad_alloc", "MEMALLOC")):
             result["status"] = "memory"
-    result["max_rss_kb"] = usage.ru_maxrss
-    if result["status"] in ("crash", "rejected") and usage.ru_maxrss * 1024 > memory_gb * 1e9 / 2:
+    max_rss_kb = usage.ru_maxrss if LINUX else usage.ru_maxrss // 1024  # macOS counts bytes
+    result["max_rss_kb"] = max_rss_kb
+    if result["status"] in ("crash", "rejected") and max_rss_kb * 1024 > memory_gb * 1e9 / 2:
         # Buffers grow by doubling, and not every library checks whether it got the memory.
         result |= {"status": "memory", "note": f"the limit of {memory_gb:g} GB, most likely"}
     machine["preempted"] = usage.ru_nivcsw

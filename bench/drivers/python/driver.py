@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass
 
 PRIME = 4294967291
+LINUX = sys.platform.startswith("linux")  # elsewhere (macOS) there is no /proc: the fields of memory are 0
 # How a text or a number is refused; the decimal module raises an ArithmeticError.
 REFUSALS = (ValueError, RecursionError, ArithmeticError)
 
@@ -186,6 +187,8 @@ def make_task(library, task, documents, schema, pointer):
 
 def memory(field):
     """A field of /proc/self/status, in kB."""
+    if not LINUX:
+        return 0
     with open("/proc/self/status") as status:
         return next((int(line.split()[1]) for line in status if line.startswith(field)), 0)
 
@@ -214,8 +217,9 @@ def measure(library, task, function, items, writes, samples, least, fixed, want_
             return (time.perf_counter_ns() - start) * calls
         return time.perf_counter_ns() - start
 
-    with open("/proc/self/clear_refs", "w") as file:
-        file.write("5")  # start the peak afresh
+    if LINUX:
+        with open("/proc/self/clear_refs", "w") as file:
+            file.write("5")  # start the peak afresh
     before = memory("VmRSS:")
     start = time.perf_counter_ns()
     try:

@@ -21,6 +21,18 @@ DRIVERS = BENCH / "drivers"
 OPAM = CACHE / "opam"  # the switch of opam that yojson is built with, made by `bench.py fetch yojson`
 RESULTS = BENCH / "results"
 
+# Precise measurement needs Linux: pinning to a core, the frequency, the load of each processor, the counters of the processor and
+# the memory of a process are read from /proc and /sys. Elsewhere (macOS) the suite fetches, builds, checks (`bench.py check`) and
+# makes rough runs, which say that they come from an uncontrolled machine. Every difference is behind this name, and on Linux
+# nothing changes.
+LINUX = sys.platform.startswith("linux")
+
+
+def needs_linux(what):
+    """Stop at once, before anything is measured, where precise measurement is not possible."""
+    if not LINUX:
+        raise SystemExit(f"needs Linux: {what} (see README.md, Linux and elsewhere)")
+
 
 def lock():
     """Only one command at a time may use `cache/`. The lock ends with the process that keeps the file open."""
