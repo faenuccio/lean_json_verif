@@ -11,6 +11,7 @@ For floats from 2^(-37) to 2^52, most that occur, the search is not needed: `sho
 module
 
 public import JsonLib.Number
+import JsonLib.Internal.CRoutine
 
 @[expose] public section
 
@@ -421,6 +422,22 @@ def Internal.powersOfTenLow : Array UInt64 := List.toArray (
   [0x23CC986BC656D553, 0x830A13896B78AAA9, 0x6B43527578C1110F, 0x229C41F793CDA73F,
    0x4EE367F9430AEC32, 0x4B0573286B44AD1D, 0xD59DF5B9EF6A2417, 0x77B191618C54E9AC,
    0x25E8E89C13BB0F7A])
+/-! In C (`c/routines.c`), `floatOf` where the coefficient is a word below 2^63 and the exponent a small integer: the same rounding
+as for `floatAt`, the method of Eisel and Lemire with the two tables above. Where it does not decide, it calls `floatOfLean`,
+compiled from `floatOf` before the `csimp` lemma. The code compiled after the lemma, also `toFloat` (`toFloat_c`), calls the
+routine. -/
+
+c_routine @[export json_lib_float_of_lean] def Internal.JsonNumber.floatOfLean (neg : Bool) (c : Nat) (x : Int) : Float :=
+  Internal.JsonNumber.floatOf neg c x
+c_routine @[extern "json_lib_float_of"]
+def Internal.JsonNumber.floatOfC (_high _low : @& Array UInt64) (neg : Bool) (c : @& Nat) (x : @& Int) : Float :=
+  Internal.JsonNumber.floatOf neg c x
+c_routine @[inline] def Internal.JsonNumber.floatOfWithC (neg : Bool) (c : Nat) (x : Int) : Float :=
+  Internal.JsonNumber.floatOfC Internal.powersOfTenHigh Internal.powersOfTenLow neg c x
+c_routine @[csimp] theorem Internal.JsonNumber.floatOf_c : @Internal.JsonNumber.floatOf = @Internal.JsonNumber.floatOfWithC := rfl
+c_routine @[inline] def Internal.JsonNumber.toFloatWithC (n : JsonNumber) : Float := Internal.JsonNumber.floatOfWithC n.neg n.coeff n.exp
+c_routine @[csimp] theorem Internal.JsonNumber.toFloat_c : @JsonNumber.toFloat = @Internal.JsonNumber.toFloatWithC := rfl
+
 /-- An element of a table, or 0. -/
 @[inline] def Internal.tableWord (t : @& Array UInt64) (i : UInt64) : UInt64 := if h : i.toNat < t.size then t[i.toNat] else 0
 

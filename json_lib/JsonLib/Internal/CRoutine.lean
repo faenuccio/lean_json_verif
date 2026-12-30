@@ -3,9 +3,9 @@
 
 `JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
 
-Ten functions have a routine in C (`c/routines.c`): `slice`, `extractString`, `equalFrom` and `ofBytes`
-(`JsonLib.Internal.Text`), `pushInteger`, `pushPoint` and `pushString` (`JsonLib.Internal.Write`), `floatAt`
-(`JsonLib.Internal.Digits`), and `stringEnd` and `indexText` (`JsonLib.Internal.Index`). Next to each, the routine is `@[extern]` on
+Eleven functions have a routine in C (`c/routines.c`): `slice`, `extractString`, `equalFrom` and `ofBytes`
+(`JsonLib.Internal.Text`), `pushInteger`, `pushPoint` and `pushString` (`JsonLib.Internal.Write`), `floatOf`
+(`JsonLib.OfFloat`), `floatAt` (`JsonLib.Internal.Digits`), and `stringEnd` and `indexText` (`JsonLib.Internal.Index`). Next to each, the routine is `@[extern]` on
 a definition that is the function itself, and a `@[csimp]` lemma, proved by `rfl` or a case split, puts it in place of the function
 in the code compiled after it.
 A command after `c_routine` is elaborated only when the option `JsonLib.Internal.cRoutines` is on, which the lakefile of this package
