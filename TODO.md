@@ -4,10 +4,10 @@ This file tracks the work on a JSON library meant to be used as a component of o
 with its behaviour verified against RFC 8259 (Request for Comments 8259, "The JavaScript Object
 Notation (JSON) Data Interchange Format"). It records what is open and the plan for it.
 
-Last updated: 2026-12-18. Done: the specification `JsonSpec`, the library `JsonLib` with its proofs (`JsonLibVerif`) and
-its fuzzer (`JsonFuzz`), designed in `docs/proposals/library-design.md`, the benchmark suite, and continuous integration
-(CI). An earlier library of the same name, derived from Lean core's, is in the history until commit 2bf5f23. The history is
-in git and in the pull requests.
+Last updated: 2026-12-30. Done: the specification `JsonSpec`, the library `JsonLib` with its proofs (`JsonLibVerif`) and its
+fuzzer (`JsonFuzz`), designed in `docs/proposals/library-design.md`, the benchmark suite, and continuous integration (CI), and
+streams of one array (`JsonLib.Stream`, `docs/proposals/streaming.md`). An earlier library of the same name, derived from Lean
+core's, is in the history until commit 2bf5f23. The history is in git and in the pull requests.
 
 ## Working rules
 
@@ -171,7 +171,9 @@ notes that are made along the way.
 ### 4. Proofs still missing
 
 The list is in [`json_lib/README.md`](json_lib/README.md#not-proved). The largest: that derived readers and writers keep to
-the stack; a round trip for data that contain maps or a `Json`; `Doc.parseStream` and `Doc.foldLines`.
+the stack; a round trip for data that contain maps or a `Json`; `Doc.parseStream` and `Doc.foldLines`; streams of one array
+(`ArrayReader`, `foldArray`): that the pieces do not matter, that the elements and other members are those of the whole text,
+and that a stop reads no further than the contract says. These need a model of the reader byte by byte.
 
 ### 5. Performance
 
@@ -187,7 +189,8 @@ Stage C of [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md): small
 * JSON Pointer (RFC 6901); `find?` with a path of names and indices is there.
 * The walk through all values of a document with `foldMembers` still takes 1.15 to 1.35 times as long as through a tree (V1 in
   `docs/proposals/performance.md`): each name is made again. Only a cache of names in `Doc` was tried and left out (V2).
-* Elements of an array larger than memory (§13.2 of the design), after the precise benchmarks.
+* Elements of an array larger than memory (§13.2 of the design): done in `JsonLib.Stream` (#150, #153), measured in #156 (about
+  70 MiB for a 1.35 GB file, 1.16 times as long as the same features as JSON Lines). Its proofs are under item 4.
 
 ### 7. Release
 

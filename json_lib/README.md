@@ -811,9 +811,12 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * That the text of a part lies inside the text of the array or object.
 * `Doc.parseStream`, `Doc.foldLines` and `Doc.foldLinesOfFile`: that the stream is read to its end, piece by piece. They pass what they
   read to `Reader` and `LineReader`, to which the theorems apply.
+* Streams of one array (`ArrayReader`, `foldArray`, `foldArrayOfFile`): no theorem yet, neither that the pieces do not matter nor
+  that the elements and other members are those of the whole text. `ExampleArrayStream.lean` compares them with a reference
+  built on `Doc.parseBytes` under every cut, and the fuzzer does so on random texts and options.
 
-The functions without a theorem are tried on small inputs in `Examples.lean` and `ExampleStream.lean` of the proof package, and by
-the fuzzer.
+The functions without a theorem are tried on small inputs in `Examples.lean`, `ExampleStream.lean` and `ExampleArrayStream.lean` of
+the proof package, and by the fuzzer.
 
 No theorem says anything about time. `lake test` measures the functions whose time depends on the size of the input,
 for an input and for one four times as long, also for texts that are refused at their end, and fails if the second takes more
