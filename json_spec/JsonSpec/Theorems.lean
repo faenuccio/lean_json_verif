@@ -422,9 +422,9 @@ example {target patch : Value} (h : ∀ ms, target ≠ .object ms) :
 /-- `Rfc7396.lookup_mergePatch`. Member by member, for a patch whose names are distinct, what §1 says: a member with the
 value `null` removes, any other is merged into the member of that name, and the members that the patch does not name stay. -/
 example {target : Option Value} {ps : List (List Char × Value)} (hp : (names ps).Nodup) :
-    ∃ ms, Rfc7396.mergePatch target (.object ps) = .object ms ∧ ∀ k, Value.lookup ms k = match Value.lookup ps k with
-      | none => Value.lookup (Rfc7396.targetMembers target) k
-      | some w => if Rfc7396.isNull w then none
+    ∃ ms, Rfc7396.mergePatch target (.object ps) = .object ms ∧ ∀ k,
+      (Value.lookup ps k = none → Value.lookup ms k = Value.lookup (Rfc7396.targetMembers target) k) ∧
+      ∀ w, Value.lookup ps k = some w → Value.lookup ms k = if Rfc7396.isNull w then none
         else some (Rfc7396.mergePatch (Value.lookup (Rfc7396.targetMembers target) k) w) :=
   Rfc7396.lookup_mergePatch hp
 
@@ -439,10 +439,9 @@ removed or merged, then those that the patch adds, in its order; when the names 
 example {target : Option Value} {ps : List (List Char × Value)} (ht : (names (Rfc7396.targetMembers target)).Nodup)
     (hp : (names ps).Nodup) :
     Rfc7396.mergePatch target (.object ps) = .object (
-      (Rfc7396.targetMembers target).filterMap (fun m => match Value.lookup ps m.1 with
-        | none => some m
-        | some w => if Rfc7396.isNull w then none else some (m.1, Rfc7396.mergePatch (some m.2) w)) ++
-      ps.filterMap (fun p => if Rfc7396.isNull p.2 = true ∨ p.1 ∈ names (Rfc7396.targetMembers target) then none
+      (Rfc7396.targetMembers target).filterMap (fun m => (Value.lookup ps m.1).elim (some m)
+        fun w => if Rfc7396.isNull w then none else some (m.1, Rfc7396.mergePatch (some m.2) w)) ++
+      ps.filterMap (fun p => if Rfc7396.isNull p.2 || (Value.lookup (Rfc7396.targetMembers target) p.1).isSome then none
         else some (p.1, Rfc7396.mergePatch none p.2))) :=
   Rfc7396.mergePatch_object_eq ht hp
 

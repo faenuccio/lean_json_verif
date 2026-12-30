@@ -224,10 +224,12 @@ those members are added. If the target does contain the member, the value is rep
 given special meaning to indicate the removal of existing values in the target." The value that replaces is itself merged,
 as §2 says. -/
 theorem lookup_mergePatch {target : Option Value} {ps : List (List Char × Value)} (hp : (names ps).Nodup) :
-    ∃ ms, mergePatch target (.object ps) = .object ms ∧ ∀ k, lookup ms k = match lookup ps k with
-      | none => lookup (targetMembers target) k
-      | some w => if isNull w then none else some (mergePatch (lookup (targetMembers target) k) w) :=
-  ⟨_, mergePatch_object target ps, fun k => lookup_mergeMembers k _ ps hp⟩
+    ∃ ms, mergePatch target (.object ps) = .object ms ∧ ∀ k,
+      (lookup ps k = none → lookup ms k = lookup (targetMembers target) k) ∧
+      ∀ w, lookup ps k = some w → lookup ms k = if isNull w then none
+        else some (mergePatch (lookup (targetMembers target) k) w) :=
+  ⟨_, mergePatch_object target ps, fun k =>
+    ⟨fun h => by rw [lookup_mergeMembers k _ ps hp, h], fun w h => by rw [lookup_mergeMembers k _ ps hp, h]⟩⟩
 
 theorem mergePatch_ne_null {target : Option Value} {w : Value} (hw : isNull w = false) : mergePatch target w ≠ .null := by
   cases w with
@@ -369,13 +371,26 @@ its order. -/
 theorem mergePatch_object_eq {target : Option Value} {ps : List (List Char × Value)}
     (ht : (names (targetMembers target)).Nodup) (hp : (names ps).Nodup) :
     mergePatch target (.object ps) = .object (
-      (targetMembers target).filterMap (fun m => match lookup ps m.1 with
-        | none => some m
-        | some w => if isNull w then none else some (m.1, mergePatch (some m.2) w)) ++
-      ps.filterMap (fun p => if isNull p.2 = true ∨ p.1 ∈ names (targetMembers target) then none
+      (targetMembers target).filterMap (fun m => (lookup ps m.1).elim (some m)
+        fun w => if isNull w then none else some (m.1, mergePatch (some m.2) w)) ++
+      ps.filterMap (fun p => if isNull p.2 || (lookup (targetMembers target) p.1).isSome then none
         else some (p.1, mergePatch none p.2))) := by
-  rw [mergePatch_object, mergeMembers_eq ps ht hp]
-  rfl
+  have hk : kept ps = fun m => (lookup ps m.1).elim (some m)
+      fun w => if isNull w then none else some (m.1, mergePatch (some m.2) w) := by
+    funext m
+    unfold kept
+    cases lookup ps m.1 <;> rfl
+  have ha : added (targetMembers target) = fun p => if isNull p.2 || (lookup (targetMembers target) p.1).isSome then none
+      else some (p.1, mergePatch none p.2) := by
+    funext p
+    unfold added
+    have e : (isNull p.2 || (lookup (targetMembers target) p.1).isSome) = true ↔
+        (isNull p.2 = true ∨ p.1 ∈ names (targetMembers target)) := by
+      rw [Bool.or_eq_true, ← Option.ne_none_iff_isSome, ne_eq, lookup_eq_none_iff, Classical.not_not]
+    by_cases h : isNull p.2 = true ∨ p.1 ∈ names (targetMembers target)
+    · rw [ite_eq_left h, ite_eq_left (e.2 h)]
+    · rw [ite_eq_right h, ite_eq_right (mt e.1 h)]
+  rw [mergePatch_object, mergeMembers_eq ps ht hp, hk, ha]
 
 /-! ## Distinct names -/
 
