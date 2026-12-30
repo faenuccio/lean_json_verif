@@ -336,7 +336,9 @@ LEAN_EXPORT lean_obj_res json_lib_push_digits(lean_obj_arg s, uint64_t u) {
    and the last `f` digits of `u`, with zeros in front. */
 LEAN_EXPORT lean_obj_res json_lib_push_point(lean_obj_arg s, uint64_t u, b_lean_obj_arg fo) {
     size_t f = position(fo);
-    char buffer[44]; /* at most 20 digits after the point, the point, and the at most 20 digits of `u / 10^f`: 41 */
+    /* at most 22 bytes: with `f = 20`, the point, 20 places and the digit 0 of `u / 10^f` (as `u < 10^20`); with `f < 20`, the
+       `f` places, the point and at most `20 - f` digits, so 21 (beyond 20 places, only the places are in the buffer) */
+    char buffer[44];
     char * end = buffer + 44;
     char * p = end;
     /* The last digits, at most 20 (`u < 10^20`), with zeros in front: two at a time, then one. */
@@ -468,7 +470,7 @@ static inline __attribute__((always_inline)) lean_obj_res push_string_core(uint8
 #define ROOM(k) do { if ((size_t)(limit - p) < (size_t)(k)) { \
         o->m_size = (size_t)(p - o->m_data) + 1; out = with_room(out, (k) + 1); o = lean_to_string(out); \
         p = o->m_data + o->m_size - 1; limit = o->m_data + o->m_capacity - 1; } \
-        assert((size_t)(limit - p) >= (size_t)(k)); } while (0)
+        assert(p <= limit && (size_t)(limit - p) >= (size_t)(k)); } while (0)
     *p++ = '"';
     while (src < end) {
         uint8_t const * run = src;
@@ -1124,8 +1126,9 @@ typedef struct { size_t k, n, j, v; uint8_t mode; lean_object * stack; } resume;
 
 /* The `n` words of the buffer `p` of `cap` words, in one of `2 * cap` on the heap, or 0 if there is no memory (then `p` is kept). */
 static uint64_t * grow(uint64_t * p, size_t n, size_t cap, uint64_t const * own) {
-    /* `cap` is at most twice the number of entries (or open arrays and objects), each at least one byte of a text below 2^38
-       bytes, so below 2^40, and `2 * cap * 8` does not wrap; tested anyway, as no memory (Lean decides) */
+    /* `cap` starts at the larger of 256 and `n / 8 + 64` (entries) or at 64 (open arrays and objects), and doubles only when
+       full; so it is at most twice the larger of that start and the number of entries, each at least one byte of a text below
+       2^38 bytes: below 2^40, and `2 * cap * 8` does not wrap; tested anyway, as no memory (Lean decides) */
     if (cap > SIZE_MAX / (2 * sizeof(uint64_t))) return 0;
     if (p != own) return (uint64_t *)realloc(p, 2 * cap * sizeof(uint64_t));
     uint64_t * q = (uint64_t *)malloc(2 * cap * sizeof(uint64_t));
