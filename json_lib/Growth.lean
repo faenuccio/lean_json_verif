@@ -1,6 +1,7 @@
 import JsonLib
 import JsonLib.Interop
 import Routines
+import Parity
 
 /-!
 # Do the time and the memory grow linearly?
@@ -948,7 +949,7 @@ def main (args : List String) : IO UInt32 := do
   if (← IO.getEnv "GROWTH_LIMITED").isSome then return ← measureAll args
   if let ["fuzz", seconds, seed] := args then
     return if (← Routines.fuzz seconds.toNat! seed.toNat!).failures = 0 then 0 else 1
-  let t ← Routines.run
+  let t ← Parity.run (← Routines.run)
   IO.println s!"routines in C: {if Routines.inC then "on" else "off (all in Lean, the default; -K fast=true for them)"}; against their definitions (Routines.lean): \
     {t.count} comparisons, {t.failures} failures"
   if t.failures ≠ 0 then return 1

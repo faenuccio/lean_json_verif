@@ -34,7 +34,17 @@ that, what the C assumes of its inputs and of Lean's runtime, and how it is chec
   level`, `fuzz pushRun`, `fuzz pushRun owned` and `fuzz scalarEnd`, and for `floatAt`, `floatOf`, `ofBytes`, `pushInteger`,
   `pushPoint`, `pushString` and `indexText` the checks of the comparisons themselves (their names without `fuzz`). It is
   deterministic for a seed. It is not guided by coverage (libFuzzer would need its own `main` and a runtime that the Lean
-  toolchain does not have); the coverage above says what the comparisons already reach.
+  toolchain does not have); the coverage above says what the comparisons already reach. The job `base` runs it all in Lean for
+  30 seconds too, with positions anywhere below 2^64.
+* **Parity of the two builds** (`json_lib/Parity.lean`, run after the comparisons in both modes): vectors whose expected values
+  were found outside the library, with Python 3 (`float()`, `float.hex`, `repr`, `decimal`, `json.dumps`) or by exact arithmetic
+  on integers: floats read from texts (zeros, underflow to ±0, the subnormals at both ends and the halves around the smallest,
+  the boundary of overflow, ties to even at 2^53 and after 54 digits, more than 19 digits), floats and numbers written (the
+  thresholds 10^21 and 10^-6, coefficients at 2^63, exponents at the bounds of a scalar `Int`, the longest number written in
+  place), layouts (indents 0, 2 and 4, `asciiOnly`, every escape), errors with their place (where the index hands its stack to
+  Lean), and trees read through the index. Both builds must give the same values, so a change in the C or in the Lean of either
+  cannot hide behind an unchanged theorem. The reference of `pushRun` (`runRef`) is written from `toString` and `stringOf`, with
+  no routine in C in it.
 
 The counts below are those of one run of `lake exe growth routines` on arm64 (macOS), where only level 0 exists; on x86-64 with
 AVX2 the checks "at a level" run three times as often. In all, 37.5 million comparisons.
@@ -72,15 +82,16 @@ compiled on each machine; on arm64 the code for x86-64 (SSE2 and AVX2) is not co
 
 | machine | lines | branches | functions |
 |---|---|---|---|
-| arm64 (macOS), level 0 | 839 of 845 (99.3 %) | 727 of 741 (98.1 %) | 63 of 65 |
-| x86-64 (CI, `coverage`, clang 21), levels 0 to 2 | 1,045 of 1,049 (99.6 %) | 826 of 843 (98.0 %) | 82 of 82 |
+| arm64 (macOS), level 0 | 843 of 849 (99.3 %) | 728 of 743 (98.0 %) | 63 of 65 |
+| x86-64 (CI, `coverage`, clang 21), levels 0 to 2 | 1,049 of 1,053 (99.6 %) | 827 of 845 (97.9 %) | 82 of 82 |
 
 The lines and branches that no test runs:
 
 * where an allocation fails: `grow` and `PUSH_OR` without memory (`open_failed`), and `index_text` when the
-  first buffer cannot be had; a test cannot make `malloc` fail.
+  first buffer cannot be had; a test cannot make `malloc` fail. And `grow` with a capacity whose double would not fit in a
+  `size_t`: the stack is at most one entry for each byte of a text below 2^38 bytes.
 * texts of 2^38 bytes and more, which `index_text` leaves to Lean (`n >= POSITIONS`).
-* `with_room` when the capacity plus the size wanted overflows a `size_t`.
+* `with_room` when the capacity plus the size wanted overflows a `size_t` (saturated): sizes are below 2^63.
 * in `float_of_word`, `be <= 0`: a power in the tables (`q ≥ -292`) times a word from 1 on is above the smallest normal float, so
   it cannot be reached; and the size of `low` tested apart from that of `high`, which are always equal.
 * on arm64, level 1 (`string_end_level1`, `entries_level1`) and `at_most` with a level below the one found: only level 0 exists
@@ -88,6 +99,35 @@ The lines and branches that no test runs:
 * on x86-64, the ways of `detect_level` that the processor of the machine does not take (no CPUID leaf 7, no AVX, no OSXSAVE, no
   AVX2, no POPCNT, registers not saved by the system): a machine has one set of features.
 * closing braces after a `break` or a `return`, which llvm-cov counts as lines (two).
+
+## Sizes and offsets
+
+Each computation in `routines.c` of a size, a capacity or an offset, with the bound that keeps it from wrapping around; the same
+bound is a comment beside the code. The routines are for 64-bit targets only (`_Static_assert`), as all of Lean's releases are:
+a scalar `Nat` then holds up to 2^63 - 1, and `size_t` has 64 bits. Where a bound is an invariant, an `assert` of `lean.h` checks
+it in the build with the sanitizers (`-K sanitize=true`, CI job `sanitize`); the usual builds compile it away.
+
+| where | computation | bound | guard | test |
+|---|---|---|---|---|
+| `position` | a `Nat` as `size_t` | a scalar is below 2^63; a `Nat` that is not one becomes `SIZE_MAX`, beyond every array | the test `lean_is_scalar` | `slice far`, `extractString far`, `scalarEnd far`, `pushRun far` |
+| `json_lib_slice`, `json_lib_extract` | `j - i`, `d + n` | `j` is cut to the size first, and `n > 0` only if `i < j <= size` | the comparisons before the subtraction | `slice`, `slice far`, `extractString far` |
+| `make_string` | `n + 1` bytes | `n` is the size of a byte array that exists, below 2^63 | `lean_alloc_string` adds its header with `lean_usize_add_checked` | every check of `slice`, `extractString`, `ofBytes` |
+| `json_lib_equal_from` | `n - j`, `size - i`, `i + k` | `j < n` before `n - j`; `size - i` only for `i <= size`; `i + k` wraps at 2^64 on purpose, as `USize` does in the definition | the comparisons | `equalFrom` (positions just below 2^64 that wrap into the array) |
+| `push_ascii` | `size + n <= m_capacity` | `n <= 44` (the callers' buffers), `size <= m_capacity` < 2^63 | none needed | `pushInteger…`, `pushPoint…`, `pushIntegerC owned`, `pushPointC owned` |
+| `json_lib_push_digits`, `json_lib_push_point` | digits into `buffer[20]`, `buffer[44]` | a `uint64_t` has at most 20 digits; with a point and up to 20 places, at most 22 (`f = 20`: the point, 20 places and `0`) | none needed | every number up to 2^64 - 1 with up to 25 places |
+| `with_room` | `extra <= m_capacity - size`, `size + extra`, `m_capacity + want`, the jump from 64 KiB to 640 KiB | `size <= m_capacity` for every string, so the test does not add and a large `extra` cannot pass it; `size + extra` is checked (`lean_usize_add_checked`, which stops the program as Lean does where an addition of sizes overflows); `m_capacity + want` saturates to `want`; the jump only raises a capacity between the two bounds | the form of the test (new), the checked addition (new), the saturation | `pushString growing`, the long strings past 64 KiB and 640 KiB, `pushRun long` |
+| `push_string_core` (`ROOM`) | `limit - p` as `size_t`, `p - m_data` | `p <= limit` always: room for `n + 2` bytes is made first, and `ROOM(k)` before each `k` bytes (a run plus 1, or 13 for an escape) | `assert` (new) | `pushString…`, `pushStringC owned` (the end of the room at every place), `pushString growing` |
+| `put_number` | at most 40 bytes | a coefficient below 2^63 (19 digits) and an exponent of a scalar `Int`, -2^31 to 2^31 - 1 | the caller makes 70 bytes of room; `assert` after each value (new) | `parity: number written`: 2^63 - 1 with the exponents 2^31 - 1 and -2^31 and beyond, `-` with 19 digits and 20 zeros |
+| `json_lib_push_run` (`LOAD`, `SYNC`, the room of 70) | `limit - p`, `p - (m_data + m_size - 1)` | as in `push_string_core`; at least 70 bytes before a number or a literal | `assert` (new) | `layout: …`, `pushRun…`, `write, runs` |
+| `float_of_word` | `324 - q`, `q * 1741647` | `q` from a scalar `Int` (\|q\| <= 2^31) or from 26 bytes with an exponent of six digits (\|q\| < 10^6 + 26); past the test against the size of the tables, `q` is from -292 to 324 | the test `q > 324 \|\| 324 - q >= size` | `floatAt`, `floatOf`, `parity: float …` |
+| `string_end` | `2 * (j + 1) + esc` | `j < n` < 2^63, so below 2^64; `lean_usize_to_nat` makes a large `Nat` if it is 2^63 or more | none needed | `stringEnd`, `stringEnd far` |
+| `grow` | `2 * cap * 8` bytes | `cap` starts at the larger of 256 and `n / 8 + 64` (entries) or at 64 (open arrays and objects) and doubles when full, so it is at most twice the larger of that start and the entries, each at least one byte of a text below 2^38 bytes: below 2^40 | `cap > SIZE_MAX / 16` gives no memory, and Lean decides (new) | the buffers grow in every long text (`indexText` on texts of 2 MB and more); the guard cannot be reached |
+| `index_text` | `n / 8 + 64` words, `n - rs.k`, the capacity of the array | `n < 2^38` (`POSITIONS`, tested first); `rs.k <= n`, as every `k` is a position or the end; the capacity is below 2^39 entries, multiplied by 8 in `lean_alloc_array` with `lean_usize_mul_checked` | `n >= POSITIONS` goes to Lean; `assert(rs.k <= n)` (new) | `indexText` (texts cut at every place, 2^21 and 2^22 bytes) |
+| `entries` | the packed entry `8 * j + kind + (length << 41)` | `j < 2^38` and a length below 2^22 (`STRINGS`, `SCALARS`, tested before each push), so below 2^63, a scalar `Nat` | the tests of `STRINGS` and `SCALARS`; `assert` before `lean_box` (new) | `indexText` at the bounds 2^21 and 2^22 |
+| `entries` (the stack) | `lean_alloc_ctor(1 + (unsigned)(sp[i] & 1), 2, 0)`, `sp[i] / 2` | the tag is 1 or 2; `sp[i] / 2` is an entry number below 2^38 | none needed | `indexText` on texts that are not JSON (the stack compared), `parity: error` |
+
+The push of the digits after the point for a `Nat` that is not a scalar (`json_lib_push_point` with `f = SIZE_MAX`) would write
+about 2^64 zeros, as the definition would write at least 2^63; the library never gives such an `f`.
 
 ## What the checks cannot see
 
