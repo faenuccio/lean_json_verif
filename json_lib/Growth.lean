@@ -8,10 +8,14 @@ import Routines
 The theorems say nothing about time. This program measures every function whose time depends on the size of its input, for inputs of size `n` and `4 * n` and fails if
 the second takes more than 10 times as long: about 4 is linear, 16 is quadratic. The usual cause of the latter is an
 array that is copied at every `push` because there is a second reference to it. A failure is measured again with the same
-sizes, so that a busy moment of the machine does not count, and if it fails again, for four and sixteen times the size (unless
-the sizes of the case are fixed, or would pass its largest size): an input that no longer fits into the cache of the processor
-makes one step slower, most of all while other programs use the memory, but a quadratic time makes every step slower. Above half
-a second the cache cannot explain it, and a failure counts at once.
+sizes, so that a busy moment of the machine does not count, and if it fails again, for four and sixteen times the size: an input
+that no longer fits into the cache of the processor makes one step slower, most of all while other programs use the memory, but a
+quadratic time makes every step slower. If the sizes of the case are fixed it fails then; if four and sixteen times the size would
+pass its largest size, it is measured instead for a quarter of the size and the size, with each run repeated until the pair takes some
+milliseconds, so that both inputs stay in the cache: a walk from entry to entry through an index that leaves the cache, such as `at?`
+and `foldElems` on many objects, takes 14 times as long for 4 times the size on some machines of the CI, and again when measured
+again, while a quadratic time is 16 times as long for any size. Above half a second the cache cannot explain it, and a failure counts
+at once.
 
 Before that it checks that no function gives 0 for all its texts, as it does if the input is not what was meant, and
 one text in which the entries of the index do not fit into 63 bits (`JsonLib.Internal.Packed`), since the other tests
@@ -41,7 +45,8 @@ structure Case where
   size : Nat := 10000
   /-- Whether a larger size may be taken if the time is short. -/
   grows : Bool := true
-  /-- The largest size to measure again for, or 0 for none: beyond it the input is not what is meant, or leaves the cache. -/
+  /-- The largest size to measure again for, or 0 for none: beyond it the input is not what is meant, or leaves the cache. A case
+  that cannot be measured again for larger sizes is measured again for smaller ones. -/
   largest : Nat := 0
 
 @[noinline] def delay {α : Type} (f : α → Nat) (x : α) : Unit → Nat := fun _ => f x
@@ -231,7 +236,9 @@ def documents : List Case := texts.flatMap fun (t, text) =>
    node "members?" fun d => size (·.size) d.root.members?,
    node "allMembers?" fun d => size (·.size) d.root.allMembers?,
    node "get?" fun d => size (fun m => m.elim 0 (·.start)) (d.root.get? "0"),
-   -- 34 times as long from 640000 to 2560000 objects: the index leaves the cache, and `at?` goes from entry to entry.
+   -- 34 times as long from 640000 to 2560000 objects: from 838861 objects on the array has 2^22 entries or more, so its own entry
+   -- does not fit into 63 bits (`JsonLib.Internal.Packed`), and `at?.find` computes `stopSlot` from it, a division of a large
+   -- number, at every step: 29 ns for each element in place of 2. Still linear, so the check stops before that size.
    { node "at?" fun d => size (fun m => m.elim 0 (·.start)) (d.root.at? (d.packed.size / 2)) with largest := 640000 },
    node "str?" fun d => size String.utf8ByteSize d.root.str?,
    node "units?" fun d => size Array.size d.root.units?,
@@ -565,21 +572,22 @@ def cases : List Case := parsing ++ direct ++ repeated ++ trees ++ documents ++ 
 
 @[noinline] def run (f : Unit → Nat) : IO Nat := pure (f ())
 
-/-- The shortest of three runs, in microseconds. -/
-def time (f : Unit → Nat) (sum : IO.Ref Nat) : IO Nat := do
+/-- The shortest of three runs, each of which calls `f` `times` times, in microseconds. -/
+def time (f : Unit → Nat) (sum : IO.Ref Nat) (times : Nat := 1) : IO Nat := do
   let mut best := 0
   for i in [0:3] do
     let start ← IO.monoNanosNow
-    let r ← run f
+    let mut r := 0
+    for _ in [0:times] do r := r + (← run f)
     let t := ((← IO.monoNanosNow) - start) / 1000
     sum.modify (· + r)
     best := if i = 0 then t else min best t
     if 1000000 < t then break
   return best
 
-/-- The times for `n` and `4 * n`. -/
-def pair (c : Case) (n : Nat) (sum : IO.Ref Nat) : IO (Nat × Nat × Nat) := do
-  return (n, ← time (← c.prepare n) sum, ← time (← c.prepare (4 * n)) sum)
+/-- The times for `n` and `4 * n`, each run calling the function `times` times. -/
+def pair (c : Case) (n : Nat) (sum : IO.Ref Nat) (times : Nat := 1) : IO (Nat × Nat × Nat) := do
+  return (n, ← time (← c.prepare n) sum times, ← time (← c.prepare (4 * n)) sum times)
 
 /-- The times for `n` and `4 * n`, where `n` is large enough to measure. -/
 partial def measure (c : Case) (n : Nat) (sum : IO.Ref Nat) : IO (Nat × Nat × Nat) := do
@@ -902,14 +910,22 @@ def measureAll (args : List String) : IO UInt32 := do
     let (n, t, t') ← measure c c.size sum
     if args.contains "-v" then IO.println s!"{c.name}: {n}: {t} µs, {4 * n}: {t'} µs"
     if tooSlow t t' then
-      let mut tries := [(n, t, t')]
+      let mut tries := [(n, t, t', 1)]
       if t' ≤ 500000 then
         let again ← pair c n sum
-        tries := tries ++ [again]
-        if tooSlow again.2.1 again.2.2 && c.grows && (c.largest = 0 || 16 * n ≤ c.largest) then
-          tries := tries ++ [← pair c (4 * n) sum]
-      let (_, u, u') := tries.getLast!
-      let times := "; ".intercalate (tries.map fun (m, u, u') => s!"{u} µs for {m}, {u'} µs for {4 * m}")
+        tries := tries ++ [(again.1, again.2.1, again.2.2, 1)]
+        if tooSlow again.2.1 again.2.2 && c.grows then
+          if c.largest = 0 || 16 * n ≤ c.largest then
+            let (m, v, v') ← pair c (4 * n) sum
+            tries := tries ++ [(m, v, v', 1)]
+          else if c.size ≤ n / 4 then
+            -- A quarter of the size and the size, each run repeated until the size takes 4 ms (at most 1000 times).
+            let k := min 1000 (4000 / (again.2.1 + 1) + 1)
+            let (_, v, v') ← pair c (n / 4) sum k
+            tries := tries ++ [(n / 4, v, v', k)]
+      let (_, u, u', _) := tries.getLast!
+      let times := "; ".intercalate (tries.map fun (m, u, u', k) =>
+        s!"{u} µs for {m}, {u'} µs for {4 * m}{if k = 1 then "" else s!" ({k} runs each)"}")
       if tooSlow u u' then
         failed := failed + 1
         IO.eprintln s!"not linear: {c.name}: {times}"
