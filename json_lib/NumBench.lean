@@ -458,6 +458,10 @@ partial def sumE (acc : Float) : EJson → Float
   | .obj _ vs => vs.foldl sumE acc
   | _ => acc
 
+@[noinline] def pushRest (out : String) (n : Bool) (c : @& Nat) (x : @& Int) : String :=
+  if x < 0 ∧ -1000 < x ∧ c ≤ 0x7FFFFFFFFFFFFFFF then pushDecimal out n c.toUInt64 (-x).toNat.toUInt64
+  else pushParts out n c x false
+
 /-- The exact tree, written with a fast path for a number with exponent 0 (the cheap writer alternative). -/
 structure WFast where
   j : Json
@@ -470,7 +474,7 @@ instance wFast : WTree WFast where
   scalar out w := match w.j with
     | .number n c x _ =>
       if x == 0 && c ≤ 0x7FFFFFFFFFFFFFFF then pushInteger (if n then out.push '-' else out) c.toUInt64
-      else pushParts out n c x false
+      else pushRest out n c x
     | j => pushScalar false false out j
 
 /-! ## Exact, with a packed decimal in one word
@@ -812,6 +816,147 @@ partial def cFits (k : Nat) (t : Nat) : Json → Nat
   | .obj _ vs => vs.foldl (cFits k) t
   | _ => t
 
+/-! ## B(ii) with a one-pass scanner
+
+The bytes of the number (already delimited by `integerEnd`) are read once: the significant digits into a word (at most 18 of
+them), the number of digits after the point, and the exponent. The packed word is made from these; any number with more
+significant digits, or an exponent of more than four digits, goes to the exact `number`. -/
+
+@[noinline] def onepassSlow (a : @& ByteArray) (i e : USize) : PJson := numberWith (pOfParts true) a i e
+
+/-- Strip zeros at the end of `w ≠ 0`, then the node of `±w · 10^x` in form (ii); the exact `number` if it does not fit. -/
+partial def finishPack (neg : Bool) (w : UInt64) (x : Int64) : PJson :=
+  if w % 10 = 0 then finishPack neg (w / 10) (x + 1)
+  else if 0 ≤ x ∧ x ≤ 17 ∧ w ≤ coeffMask / (pow10 x.toNatClampNeg).toUInt64 then
+    .packed (pack neg (w * (pow10 x.toNatClampNeg).toUInt64) 0)
+  else if w ≤ coeffMask ∧ -32 ≤ x ∧ x ≤ 31 then .packed (pack neg w x.toInt)
+  else if h : w.toNat % 10 ≠ 0 then .number neg w.toNat x.toInt (.inl h)
+  else .null   -- not reached: the zeros are stripped
+
+@[inline] def finishP (_a : @& ByteArray) (_i _e : USize) (neg : Bool) (w : UInt64) (x : Int64) : PJson :=
+  if w = 0 then smallP[0]! else finishPack neg w x
+
+/-- The exponent digits from `k`. -/
+partial def expDigits (a : @& ByteArray) (i e : USize) (neg : Bool) (w : UInt64) (f : Int64) (xneg : Bool) (k : USize)
+    (x : Int64) : PJson :=
+  if k < e then
+    if x ≥ 1000 then onepassSlow a i e
+    else expDigits a i e neg w f xneg (k + 1) (x * 10 + (byteAt a k - 0x30).toUInt64.toInt64)
+  else finishP a i e neg w ((if xneg then -x else x) - f)
+
+/-- The digits from `k`; `f` counts those after the point, `sig` the significant ones. -/
+partial def scanDigits (a : @& ByteArray) (i e : USize) (neg : Bool) (k : USize) (w : UInt64) (sig : UInt64) (f : Int64)
+    (frac : Bool) : PJson :=
+  if k < e then
+    let b := byteAt a k
+    if isDigit b then
+      if w ≥ 100000000000000000 then onepassSlow a i e
+      else
+        let w := w * 10 + (b - 0x30).toUInt64
+        scanDigits a i e neg (k + 1) w sig (if frac then f + 1 else f) frac
+    else if b = 0x2E then scanDigits a i e neg (k + 1) w sig f true
+    else
+      -- `e` or `E`, then perhaps a sign
+      let s := byteAt a (k + 1)
+      if s = 0x2D then expDigits a i e neg w f true (k + 2) 0
+      else if s = 0x2B then expDigits a i e neg w f false (k + 2) 0
+      else expDigits a i e neg w f false (k + 1) 0
+  else if frac then finishP a i e neg w (-f)
+  else if w ≤ coeffMask then .packed (pack (neg && w ≠ 0) w 0)   -- an integer: form (ii) keeps all its digits
+  else onepassSlow a i e
+
+/-- The integer digits from `k`: a tighter loop, which goes on with `scanDigits` at a point or an exponent. -/
+partial def intDigits (a : @& ByteArray) (i e : USize) (neg : Bool) (k : USize) (w : UInt64) : PJson :=
+  if k < e then
+    let b := byteAt a k
+    if isDigit b then
+      if w ≥ 100000000000000000 then onepassSlow a i e
+      else intDigits a i e neg (k + 1) (w * 10 + (b - 0x30).toUInt64)
+    else scanDigits a i e neg k w 0 0 false
+  else if w ≤ coeffMask then .packed (pack (neg && w ≠ 0) w 0)
+  else onepassSlow a i e
+
+structure PJson3 where
+  j : PJson
+  deriving Inhabited
+
+@[noinline] def onepass (a : @& ByteArray) (i e : USize) : PJson :=
+  let neg := byteAt a i == 0x2D
+  intDigits a i e neg (if neg then i + 1 else i) 0
+
+instance treeP3 : Tree PJson3 where
+  null := ⟨.null⟩
+  bool b := ⟨if b then pTrue else pFalse⟩
+  str s := ⟨if s.isEmpty then pEmpty else .str s⟩
+  arr vs := ⟨.arr (unsafe unsafeCast vs)⟩
+  obj ns vs := ⟨.obj ns (unsafe unsafeCast vs)⟩
+  num a i e := ⟨if e - i ≤ 3 then
+      let x := (small a i e).toNat
+      if h : x < smallP.size then smallP[x] else onepass a i e
+    else onepass a i e⟩
+
+instance wP3 : WTree PJson3 where
+  kind w := WTree.kind w.j
+  elems w := unsafe unsafeCast (WTree.elems w.j)
+  keys w := WTree.keys w.j
+  scalar out w := WTree.scalar out w.j
+
+/-! ## Control: the same one-pass scanner, building today's exact `Json.number` -/
+
+@[noinline] def onepassSlowJ (a : @& ByteArray) (i e : USize) : Json := numberJson a i e
+
+partial def finishJ (neg : Bool) (w : UInt64) (x : Int64) : Json :=
+  if w = 0 then jsonZero
+  else if w % 10 = 0 then finishJ neg (w / 10) (x + 1)
+  else if h : w.toNat % 10 ≠ 0 then .number neg w.toNat x.toInt (.inl h)
+  else .null
+
+partial def expDigitsJ (a : @& ByteArray) (i e : USize) (neg : Bool) (w : UInt64) (f : Int64) (xneg : Bool) (k : USize)
+    (x : Int64) : Json :=
+  if k < e then
+    if x ≥ 1000 then onepassSlowJ a i e
+    else expDigitsJ a i e neg w f xneg (k + 1) (x * 10 + (byteAt a k - 0x30).toUInt64.toInt64)
+  else finishJ neg w ((if xneg then -x else x) - f)
+
+partial def scanDigitsJ (a : @& ByteArray) (i e : USize) (neg : Bool) (k : USize) (w : UInt64) (f : Int64) (frac : Bool) : Json :=
+  if k < e then
+    let b := byteAt a k
+    if isDigit b then
+      if w ≥ 100000000000000000 then onepassSlowJ a i e
+      else scanDigitsJ a i e neg (k + 1) (w * 10 + (b - 0x30).toUInt64) (if frac then f + 1 else f) frac
+    else if b = 0x2E then scanDigitsJ a i e neg (k + 1) w f true
+    else
+      let s := byteAt a (k + 1)
+      if s = 0x2D then expDigitsJ a i e neg w f true (k + 2) 0
+      else if s = 0x2B then expDigitsJ a i e neg w f false (k + 2) 0
+      else expDigitsJ a i e neg w f false (k + 1) 0
+  else finishJ neg w (-f)
+
+partial def intDigitsJ (a : @& ByteArray) (i e : USize) (neg : Bool) (k : USize) (w : UInt64) : Json :=
+  if k < e then
+    let b := byteAt a k
+    if isDigit b then
+      if w ≥ 100000000000000000 then onepassSlowJ a i e
+      else intDigitsJ a i e neg (k + 1) (w * 10 + (b - 0x30).toUInt64)
+    else scanDigitsJ a i e neg k w 0 false
+  else finishJ neg w 0
+
+@[noinline] def onepassJ (a : @& ByteArray) (i e : USize) : Json :=
+  let neg := byteAt a i == 0x2D
+  intDigitsJ a i e neg (if neg then i + 1 else i) 0
+
+structure ExactOne where
+  j : Json
+  deriving Inhabited
+
+instance treeExactOne : Tree ExactOne where
+  null := ⟨.null⟩
+  bool b := ⟨if b then jsonTrue else jsonFalse⟩
+  str s := ⟨if s.isEmpty then jsonEmpty else .str s⟩
+  arr vs := ⟨.arr (unsafe unsafeCast vs)⟩
+  obj ns vs := ⟨.obj ns (unsafe unsafeCast vs)⟩
+  num a i e := ⟨if e - i ≤ 3 then shortNumber a i e else onepassJ a i e⟩
+
 /-! ## Use: the sum of all numbers as floats -/
 
 partial def sumJ (acc : Float) : Json → Float
@@ -1006,13 +1151,17 @@ def main (args : List String) : IO UInt32 := do
     IO.println s!"  packed (ii): equal {pToJson pj2.j == lj}, write identical {writeTop pj2 == lw}, packed/fallback/noncanonical {pc2}"
     let some cj := (readG a : Option CJson) | IO.println "C read failed"; return 1
     let some cj2 := (readG a : Option CJson2) | IO.println "C (ii) read failed"; return 1
+    let some pj3 := (readG a : Option PJson3) | IO.println "one-pass read failed"; return 1
+    let pc3 := pCount true (0, 0, 0) pj3.j
+    IO.println s!"  exact one-pass control: equal {((readG a : Option ExactOne).map (·.j == lj)).getD false}"
+    IO.println s!"  B(ii) one-pass: equal {pToJson pj3.j == lj}, write identical {writeTop pj3 == lw}, packed/fallback/noncanonical {pc3}"
     let cc := cCount false (0, 0, 0) cj
     let cc2 := cCount true (0, 0, 0) cj2.j
     IO.println s!"  C (i): equal {cToJson cj == lj}, write identical {writeTop cj == lw}, small/big/noncanonical {cc}"
     IO.println s!"  C (ii): equal {cToJson cj2.j == lj}, write identical {writeTop cj2 == lw}, small/big/noncanonical {cc2}"
     IO.println s!"  C fit share by K: {[4,5,6,7].map fun k => (k, cFits k 0 lj)} of {c.numbers}"
     IO.println s!"  B fit share (exp bits, coeff bits): {[(5,58),(6,57),(7,56),(8,55)].map fun (e, b) => ((e, b), fits e b 0 lj)} of {c.numbers}"
-    return (if cToJson cj == lj && cToJson cj2.j == lj && writeTop cj == lw && writeTop cj2 == lw && cc.2.2 = 0 && cc2.2.2 = 0 && pToJson pj == lj && pToJson pj2.j == lj && writeTop pj == lw && writeTop pj2 == lw && pc.2.2 = 0 && pc2.2.2 = 0 && eToJson xj == lj && eToJson x2.j == lj && w == lw && c.bad = 0 then 0 else 1)
+    return (if pToJson pj3.j == lj && writeTop pj3 == lw && pc3.2.2 = 0 && cToJson cj == lj && cToJson cj2.j == lj && writeTop cj == lw && writeTop cj2 == lw && cc.2.2 = 0 && cc2.2.2 = 0 && pToJson pj == lj && pToJson pj2.j == lj && writeTop pj == lw && writeTop pj2 == lw && pc.2.2 = 0 && pc2.2.2 = 0 && eToJson xj == lj && eToJson x2.j == lj && w == lw && c.bad = 0 then 0 else 1)
   | ["etime", file, rounds] =>
     let a ← IO.FS.readBinFile file
     let n := rounds.toNat!
@@ -1048,6 +1197,27 @@ def main (args : List String) : IO UInt32 := do
       ("C code (i)        ", delay (fun a => match (readG a : Option CJson) with | some j => (writeTop j).utf8ByteSize | none => 0) a),
       ("C code (ii)       ", delay (fun a => match (readG a : Option CJson2) with | some j => (writeTop j).utf8ByteSize | none => 0) a)]
     return 0
+  | ["otime", file, rounds] =>
+    let a ← IO.FS.readBinFile file
+    let n := rounds.toNat!
+    let some ej := (readG a : Option Json) | return 1
+    let some pj := (readG a : Option PJson3) | return 1
+    IO.println s!"{file}: read"
+    let _ ← runPairs n #[
+      ("exact Json        ", delay (fun a => sizeOfTop (readG a : Option Json)) a),
+      ("B(ii) one-pass    ", delay (fun a => match (readG a : Option PJson3) with | some _ => 1 | none => 0) a),
+      ("exact, one-pass   ", delay (fun a => match (readG a : Option ExactOne) with | some _ => 1 | none => 0) a)]
+    IO.println s!"{file}: write"
+    let _ ← runPairs n #[
+      ("exact Json        ", delay (fun j => (writeTop j).utf8ByteSize) ej),
+      ("B(ii) one-pass    ", delay (fun j => (writeTop j).utf8ByteSize) pj),
+      ("exact, writer fast", delay (fun (j : Json) => (writeTop (WFast.mk j)).utf8ByteSize) ej)]
+    IO.println s!"{file}: read then write"
+    let _ ← runPairs n #[
+      ("exact Json        ", delay (fun a => match (readG a : Option Json) with | some j => (writeTop j).utf8ByteSize | none => 0) a),
+      ("B(ii) one-pass    ", delay (fun a => match (readG a : Option PJson3) with | some j => (writeTop j).utf8ByteSize | none => 0) a),
+      ("exact, both fast  ", delay (fun a => match (readG a : Option ExactOne) with | some j => (writeTop (WFast.mk j.j)).utf8ByteSize | none => 0) a)]
+    return 0
   | ["mem", mode, file] =>
     let a ← IO.FS.readBinFile file
     match mode with
@@ -1058,6 +1228,7 @@ def main (args : List String) : IO UInt32 := do
     | "file" => IO.println s!"{a.size}"
     | "packread" => let j : Option PJson := readG a; IO.println s!"{sizeOfTop j}"
     | "pack2read" => let j : Option PJson2 := readG a; IO.println s!"{j.isSome}"
+    | "onepassread" => let j : Option PJson3 := readG a; IO.println s!"{j.isSome}"
     | "cread" => let j : Option CJson := readG a; IO.println s!"{sizeOfTop j}"
     | "c2read" => let j : Option CJson2 := readG a; IO.println s!"{j.isSome}"
     | "exintread" => let j : Option EJson := readG a; IO.println s!"{sizeOfTop j}"
