@@ -160,8 +160,9 @@ Stage C of [`docs/proposals/next-stage.md`](docs/proposals/next-stage.md): small
 [`docs/proposals/performance.md`](docs/proposals/performance.md).
 
 * The cursor (T6 in `docs/proposals/performance.md`): records of a known shape read in one pass, internal and
-  experimental. Proved for a whole text; still to prove: `line` on a line inside a larger text (the bytes after the line are
-  read only as terminators or white space, and can only cause a refusal), then `keyAt` and `Name.is`.
+  experimental. Proved for a whole text; still to prove: `line` on a line inside a larger text (for a reader that ends by
+  `stop`, the bytes after the line are read only as terminators or white space, and can only cause a refusal), then `keyAt`
+  and `Name.is`.
   Bounding the scan of a malformed line by its end would need the end passed to every step; left until a profile
   shows malformed lines matter. A public guarantee in `ChallengeLib.lean` when the in-place `line` is proved.
 

@@ -547,9 +547,9 @@ What is proved (`JsonLibVerif/Cursor.lean`): where a reader built from these ste
 accepts the text, and the members of the root are, in order and no others, those that the reader expected, each value read
 as the decoder of its field reads that node. This is member by member, not a statement about a decoder of the whole record
 such as a derived `FromJson`. Not proved, and resting on tests and on fuzzing: `line` on a line inside a larger text (the
-claim is that the bytes after the line are read only as terminators or white space, so that they can only cause a refusal),
-and `keyAt` with `Name.is`, which a caller uses to dispatch on a name. A caller that skips unknown members with `keyAt` and
-`skipAt` has to refuse repeated names itself.
+claim is that for a reader that ends by `stop`, the bytes after the line are read only as terminators or white space, so
+that they can only cause a refusal), and `keyAt` with `Name.is`, which a caller uses to dispatch on a name. A caller that
+skips unknown members with `keyAt` and `skipAt` has to refuse repeated names itself.
 
 ### What is proved for your type
 

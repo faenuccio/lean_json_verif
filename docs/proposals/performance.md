@@ -2998,10 +2998,10 @@ machine is still to do.
 `Doc.parseBytes` accepts the text and the root has, in order and no others, the members that the reader expected, each value
 read as the decoder of its field reads that node (`JsonLibVerif/Cursor.lean`). The statement is member by member; it is not tied
 to a decoder of the whole record such as a derived `FromJson`, which agrees where the names are distinct, with no theorem for
-it. Not proved: a line read in place inside a larger text (the bytes after the line are read only as terminators or white
-space, and can only cause a refusal, never change a value), and `keyAt` with `Name.is`; these rest on tests
-(`ExampleCursor.lean`) and on the fuzzing. A malformed line may be scanned
-past its end before the cursor gives up: it costs time, never an answer.
+it. Not proved: a line read in place inside a larger text (for a reader that ends by `stop`, the bytes after the line are
+read only as terminators or white space, and can only cause a refusal, never change a value), and `keyAt` with `Name.is`;
+these rest on tests (`ExampleCursor.lean`) and on the fuzzing. A malformed line may be scanned past its end before the
+cursor gives up: it costs time, never an answer.
 
 ## The ideas
 

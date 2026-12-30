@@ -26,9 +26,9 @@ as a derived `FromJson` (with distinct names the two agree, but no theorem here 
 `optField` found absent is missing from the object; the description of the rest says which members follow. The laws hold for
 readers whose `first` flags are `true` exactly for the first member of an object, as `At` demands.
 
-What is not proved: `line` on a line inside a larger text (the bytes from `stop` on are read only as terminators or white
-space, so that they can only cause a refusal, which the tests and the fuzzing of a caller check); `keyAt` and the comparisons
-of names it serves (`Name.is`).
+What is not proved: `line` on a line inside a larger text (for a reader that ends by `stop`, the bytes from `stop` on are read
+only as terminators or white space, so that they can only cause a refusal, which the tests and the fuzzing of a caller check);
+`keyAt` and the comparisons of names it serves (`Name.is`).
 -/
 module
 

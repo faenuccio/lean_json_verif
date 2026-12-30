@@ -43,10 +43,10 @@ byte answers as `nameAt` does (`key_eq`).
 
 What is not proved, and rests on tests (`ExampleCursor.lean`) and on the fuzzing of a caller: `line` on a line inside a larger
 text (`start` not 0, or `stop` not the end). The readers check positions against the size of the whole text, not against `stop`.
-The claim is that the bytes from `stop` on are read only as terminators or white space (the byte after a number, `skipWs` in
-`ends`), so that they can only cause a refusal, never change a value: the line is read as a copy of it would be, or refused. On
-a malformed line a reader may scan on into the following lines before it gives up, which costs time and never changes an
-answer. Nor are `keyAt` and `Name.is` proved.
+The claim is that for a reader that ends by `stop`, the bytes from `stop` on are read only as terminators or white space (the
+byte after a number, `skipWs` in `ends`), so that they can only cause a refusal, never change a value: the line is read as a
+copy of it would be, or refused. On a malformed line a reader may scan on into the following lines before it gives up, which
+costs time and never changes an answer. Nor are `keyAt` and `Name.is` proved.
 
 Repeated names: no step here skips a member whose name it does not expect (`skipAt` and `skip` skip a value, not a member, and
 `keyAt` gives the name for the caller to compare). A reader that expects distinct names, each once, thus refuses an object with
