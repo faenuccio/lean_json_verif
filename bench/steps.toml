@@ -614,3 +614,23 @@ package = "JsonLib"
 adapter = "new"
 modes = ["tree", "document"]
 pure = true
+
+# A text that outgrows 64 KiB goes at once to 640 KiB in the fast mode (#215, the memory of #205): only the build with the routines in C changes; the second, all in Lean, is a control.
+[[step]]
+commit = "f924e34"
+name = "room-jump"
+title = "a text that outgrows 64 KiB goes at once to 640 KiB (#215)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "f924e34"
+name = "room-jump-lean"
+title = "the same version, all in Lean (no routines in C)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+pure = true
