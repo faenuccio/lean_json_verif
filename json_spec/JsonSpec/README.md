@@ -12,7 +12,9 @@ theorems with their proofs, and [`../ChallengeSpec.lean`](../ChallengeSpec.lean)
 Which statements of the RFC are formalised, and which are not, is listed in
 [`../RFC8259-COVERAGE.md`](../RFC8259-COVERAGE.md). JSON Pointer (RFC 6901) is formalised in
 [`Spec/Rfc6901.lean`](Spec/Rfc6901.lean), see [JSON Pointer](#json-pointer-specrfc6901lean) below, and its coverage
-is listed in [`../RFC6901-COVERAGE.md`](../RFC6901-COVERAGE.md).
+is listed in [`../RFC6901-COVERAGE.md`](../RFC6901-COVERAGE.md). The JSON Canonicalization Scheme (RFC 8785) is
+formalised in [`Spec/Rfc8785.lean`](Spec/Rfc8785.lean), see [JCS](#the-json-canonicalization-scheme-specrfc8785lean)
+below, and its coverage is listed in [`../RFC8785-COVERAGE.md`](../RFC8785-COVERAGE.md).
 
 ## Setting
 
@@ -128,6 +130,32 @@ leading zeros (`Rfc6901.arrayIndex_iff`); a computable evaluation agrees with th
 result (`Rfc6901.evaluate_iff`, `Rfc6901.Evaluates.unique`); in the content of a value with distinct names the
 choice does not matter and no name is found twice (`Rfc6901.evaluate_content_of_namesDistinct`). The examples of
 §5 are in `Tests/Rfc6901.lean`.
+
+## The JSON Canonicalization Scheme (`Spec/Rfc8785.lean`)
+
+RFC 8785 defines one text for each JSON value: no whitespace, strings with fixed escapes, numbers as ECMAScript writes
+them, and the members of every object sorted by the UTF-16 code units of their names. The RFC has no grammar, so the
+file quotes its prose rule by rule.
+
+| RFC 8785 | Definition |
+|---|---|
+| §3.1, the input (I-JSON, RFC 7493) | `Rfc8785.InputData`: distinct names, binary64 numbers; `Rfc7493.IsMessage` for the whole of I-JSON |
+| §3.2.2.2, strings | `Rfc8785.escape`, `Rfc8785.quote` |
+| §3.2.2.3, numbers (ECMA-262 §7.1.12.1 with Note 2) | `Rfc8785.Shortest` (step 5), `Rfc8785.layout` (steps 6 to 10), `Rfc8785.NumberText` |
+| §3.2.3, the order of names | `Rfc8785.Precedes` |
+| §3.2.1, §3.2.4 and the whole | `Rfc8785.Canonical`, `Rfc8785.CanonicalBytes`, `Rfc8785.Canonicalizes` |
+
+The binary64 numbers and rounding to them are in `Spec/Binary64.lean`: `IsBinary64`, and `RatRoundsToBinary64`,
+rounding to the nearest with ties to even. "The Number value for x" of ECMAScript is `RatRoundsToBinary64 x`.
+
+What is proved (`Proofs/Rfc8785Rounding.lean`, `Proofs/Rfc8785Numbers.lean`, `Proofs/Rfc8785.lean`): the numbers
+rounded to a positive binary64 number `M · 2^E` are those between the two half-way points to its neighbours
+(`Rfc8785.ratRoundsToBinary64_iff`); the digits of step 5 are unique (`Rfc8785.Shortest.unique`), so that a number
+has at most one text (`Rfc8785.NumberText.unique`), and every binary64 number has one (`Rfc8785.exists_numberText_iff`);
+a computable function finds it (`Rfc8785.numberText?_iff`); the same for values (`Rfc8785.canonical?_iff`,
+`Rfc8785.Canonical.unique`), which have a canonical text exactly when they are `Rfc8785.InputData`
+(`Rfc8785.exists_canonical_iff`); `Rfc8785.Precedes` is the order `<` of Lean on lists (`Rfc8785.precedes_iff_lt`).
+The examples of appendix B and of §3.2.2 to §3.2.4 are in `Tests/Rfc8785.lean`.
 
 ## The grammar as relations (`Relations/`)
 
@@ -247,7 +275,7 @@ core proves about strings applies.
   limits can be rounded (`exists_parser_conforms`, `exists_generator_conforms`), and for exact numbers by parsers
   that can be run (`referenceParse_conforms`, `referenceParseBytes_conforms`). Programs that do not conform are
   in `Tests/Conformance.lean`, and what conformance does not exclude is in `Tests/Warnings.lean`.
-* *Rounding to binary64* (`Proofs/Binary64.lean`; the definition is in `Related/Interoperability.lean`). A number
+* *Rounding to binary64* (`Proofs/Binary64.lean`; the definition is in `Spec/Binary64.lean`). A number
   within the range of binary64 is rounded to exactly one number (`exists_roundsToBinary64`,
   `RoundsToBinary64.unique`), and a number of the format to itself (`roundsToBinary64_self_iff`).
 * *The numbers of a text* (`Proofs/Numerals.lean`). The function `numerals`, by which limits on numbers are stated,

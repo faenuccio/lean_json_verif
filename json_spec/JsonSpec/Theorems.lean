@@ -25,6 +25,7 @@ public import JsonSpec.Proofs.Binary64
 public import JsonSpec.Proofs.Numerals
 public import JsonSpec.Proofs.Conformance
 public import JsonSpec.Proofs.Rfc6901
+public import JsonSpec.Proofs.Rfc8785
 public import JsonSpec.Related
 public import JsonSpec.Spec
 
@@ -300,7 +301,7 @@ example (L : Limits) [L.Decides] (t : Treatment) (mark : Bool) :
 
 /-- `exists_roundsToBinary64`, `RoundsToBinary64.unique`. A number within the range of binary64 is rounded to exactly
 one number; one beyond the range to none, by the definition of `RoundsToBinary64`
-(`JsonSpec.Related.Interoperability`). -/
+(`JsonSpec.Spec.Binary64`). -/
 example {d : Decimal} (h : d.InBinary64Range) :
     ∃ d', RoundsToBinary64 d d' ∧ ∀ d'', RoundsToBinary64 d d'' → d'' = d' :=
   (exists_roundsToBinary64 h).imp fun _ h => ⟨h, fun _ h' => h'.unique h⟩
@@ -355,5 +356,51 @@ example (n n' : Rfc6901.NonUniqueNames) {v : Value} (hv : v.NamesDistinct) (ts :
     Rfc6901.evaluate n v.content ts = Rfc6901.evaluate n' v.content ts ∧
       Rfc6901.evaluate n v.content ts ≠ .nonUnique :=
   Rfc6901.evaluate_content_of_namesDistinct n n' hv ts
+
+/-! ## The JSON Canonicalization Scheme (RFC 8785)
+
+The canonical text of a value is defined in `JsonSpec.Spec.Rfc8785`, binary64 numbers and rounding in
+`JsonSpec.Spec.Binary64`. -/
+
+/-- `Rfc8785.precedes_iff_lt`. The order of the names of §3.2.3, on UTF-16 code units, is the lexicographic order of Lean
+on lists. -/
+example {a b : List UInt16} : Rfc8785.Precedes a b ↔ a < b := Rfc8785.precedes_iff_lt
+
+/-- `Rfc8785.ratRoundsToBinary64_iff`. The numbers rounded to a positive binary64 number are those between the two
+half-way points to its neighbours, and these points too if its last binary digit is 0. -/
+example {M : Nat} {E : Int} (h : Rfc8785.Normal M E) {q : Rat} :
+    RatRoundsToBinary64 q (Rfc8785.bin M E) ↔ Rfc8785.roundsTo M E q = true :=
+  Rfc8785.ratRoundsToBinary64_iff h
+
+/-- `Rfc8785.Shortest.unique`. The digits of step 5 of ECMA-262 §7.1.12.1, with Note 2, are unique for a positive
+number. -/
+example {x : Rat} {n n' : Int} {k k' s s' : Nat} (hx : 0 < x) (h : Rfc8785.Shortest x n k s)
+    (h' : Rfc8785.Shortest x n' k' s') : n = n' ∧ k = k' ∧ s = s' :=
+  Rfc8785.Shortest.unique hx h h'
+
+/-- `Rfc8785.NumberText.unique`. A number has at most one text. -/
+example {x : Rat} {a b : List Char} (ha : Rfc8785.NumberText x a) (hb : Rfc8785.NumberText x b) : a = b :=
+  ha.unique hb
+
+/-- `Rfc8785.exists_numberText_iff`. The numbers that have a text are exactly the binary64 numbers. -/
+example {x : Rat} : (∃ cs, Rfc8785.NumberText x cs) ↔ IsBinary64 x := Rfc8785.exists_numberText_iff
+
+/-- `Rfc8785.numberText?_iff`. The function `Rfc8785.numberText?` (`JsonSpec.Checker.Rfc8785`) computes the text of a
+number. -/
+example {d : Decimal} {cs : List Char} : Rfc8785.numberText? d = some cs ↔ Rfc8785.NumberText d.toRat cs :=
+  Rfc8785.numberText?_iff
+
+/-- `Rfc8785.Canonical.unique`. A value has at most one canonical text. -/
+example {v : Value} {a b : List Char} (ha : Rfc8785.Canonical v a) (hb : Rfc8785.Canonical v b) : a = b :=
+  ha.unique hb
+
+/-- `Rfc8785.exists_canonical_iff`. A value has a canonical text exactly when no name is repeated in an object and every
+number is a binary64 number. -/
+example {v : Value} : (∃ cs, Rfc8785.Canonical v cs) ↔ Rfc8785.InputData v := Rfc8785.exists_canonical_iff
+
+/-- `Rfc8785.canonical?_iff`. The function `Rfc8785.canonical?` (`JsonSpec.Checker.Rfc8785`) computes the canonical
+text. -/
+example {v : Value} {cs : List Char} : Rfc8785.canonical? v = some cs ↔ Rfc8785.Canonical v cs :=
+  Rfc8785.canonical?_iff
 
 end JsonSpec

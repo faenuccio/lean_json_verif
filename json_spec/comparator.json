@@ -36,13 +36,22 @@
     "JsonSpec.Rfc6901.decode_of_matches",
     "JsonSpec.Rfc6901.arrayIndex_iff",
     "JsonSpec.Rfc6901.evaluate_iff",
-    "JsonSpec.Rfc6901.evaluate_content_of_namesDistinct"
+    "JsonSpec.Rfc6901.evaluate_content_of_namesDistinct",
+    "JsonSpec.Rfc8785.precedes_iff_lt",
+    "JsonSpec.Rfc8785.NumberText.unique",
+    "JsonSpec.Rfc8785.exists_numberText_iff",
+    "JsonSpec.Rfc8785.numberText?_iff",
+    "JsonSpec.Rfc8785.Canonical.unique",
+    "JsonSpec.Rfc8785.exists_canonical_iff",
+    "JsonSpec.Rfc8785.canonical?_iff"
   ],
   "definition_names": [
     "JsonSpec.checkBytes",
     "JsonSpec.evaluateBytes",
     "JsonSpec.checkBytesIgnoringMark",
-    "JsonSpec.Rfc6901.evaluate"
+    "JsonSpec.Rfc6901.evaluate",
+    "JsonSpec.Rfc8785.numberText?",
+    "JsonSpec.Rfc8785.canonical?"
   ],
   "permitted_axioms": [
     "propext",

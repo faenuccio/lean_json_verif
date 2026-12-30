@@ -119,7 +119,7 @@ structure ParserDeclaration (I : Type) where
   /-- How numbers are rounded (§6): `rounding d d'` means that `d'` may be returned for the number `d`. A number
   that is related to nothing must be refused, and the limits have to say so: if such a number is within them, no
   parser conforms. For rounding to the format binary64 there is `RoundsToBinary64`
-  (`JsonSpec.Related.Interoperability`), with the limit `Decimal.InBinary64Range`.
+  (`JsonSpec.Spec.Binary64`), with the limit `Decimal.InBinary64Range`.
 
   A relation that allows several results for one number gives weaker theorems: two parsers may then differ, and
   a number that is written and read again may change. And rounding sees the number, not how it is written.

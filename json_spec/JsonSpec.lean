@@ -40,5 +40,7 @@ public import JsonSpec.Proofs.Binary64
 public import JsonSpec.Proofs.Rfc5234
 public import JsonSpec.Checker.Rfc6901
 public import JsonSpec.Proofs.Rfc6901
+public import JsonSpec.Checker.Rfc8785
+public import JsonSpec.Proofs.Rfc8785
 
 @[expose] public section

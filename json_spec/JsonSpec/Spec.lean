@@ -2,10 +2,11 @@
 # The specification: everything that has to be believed, and nothing else
 
 The directory `JsonSpec/Spec/` contains the definitions of the specification of JSON according to RFC 8259 (Request
-for Comments 8259, "The JavaScript Object Notation (JSON) Data Interchange Format"), and of JSON Pointer according to
-RFC 6901, with their explanations and without proofs. Whoever has read these files, in the order below, knows what the
-specification says, and has read everything in this package that has to be believed. No theorem can show that
-definitions say what the RFCs say; a reader has to compare them.
+for Comments 8259, "The JavaScript Object Notation (JSON) Data Interchange Format"), of JSON Pointer according to
+RFC 6901, and of the JSON Canonicalization Scheme according to RFC 8785, with their explanations and without proofs.
+Whoever has read these files, in the order below, knows what the specification says, and has read everything in this
+package that has to be believed. No theorem can show that definitions say what the RFCs say; a reader has to compare
+them.
 
 What a JSON text says:
 
@@ -38,13 +39,18 @@ Standards built on JSON:
 
 12. `JsonSpec.Spec.Rfc6901`: JSON Pointer (RFC 6901), its grammar with the meaning of each rule, and the evaluation
     of a pointer in what a text says; `JsonPointer`, `Rfc6901.Evaluates`. This is the file to compare with that RFC.
+13. `JsonSpec.Spec.Binary64`: the finite numbers of the format IEEE 754 binary64, and rounding to them;
+    `IsBinary64`, `RoundsToBinary64`.
+14. `JsonSpec.Spec.Rfc8785`: the JSON Canonicalization Scheme (RFC 8785): the canonical text of a value, with its
+    numbers as ECMAScript writes them; `Rfc8785.Canonical`, `Rfc8785.NumberText`. This is the file to compare with that
+    RFC.
 
 Every file uses only files that precede it. A few of the docstrings name theorems, which are proved in
 `JsonSpec/Proofs/`; the main ones are collected in `JsonSpec.Theorems`. Those named `Warnings.…` are in
 `JsonSpec/Tests/Warnings.lean`: they show what the definitions do not exclude.
 
 To understand a theorem about a particular program, a reader also has to read what it supplies: its declaration and its
-`view`, and what they name (`RoundsToBinary64`, for instance, is in `JsonSpec.Related.Interoperability`).
+`view`, and what they name (`RoundsToBinary64`, for instance, is in `JsonSpec.Spec.Binary64`).
 
 `JsonSpec.Related` contains definitions on which nothing here depends: a second transcription of the grammar,
 without meanings, as a check on the first, and advice of the RFC. `JsonSpec.Relations` contains the grammar once
@@ -65,5 +71,7 @@ public import JsonSpec.Spec.Treatment
 public import JsonSpec.Spec.Limits
 public import JsonSpec.Spec.Conformance
 public import JsonSpec.Spec.Rfc6901
+public import JsonSpec.Spec.Binary64
+public import JsonSpec.Spec.Rfc8785
 
 @[expose] public section

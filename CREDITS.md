@@ -128,6 +128,13 @@ measure against are listed at the end.
 * **RFC 6901**: its grammar, in ABNF, is quoted rule by rule in `json_spec/JsonSpec/Spec/Rfc6901.lean`, and the JSON document
   and pointers of its §5 are tested in `json_spec/JsonSpec/Tests/Rfc6901.lean`. They are Code Components used under the same
   licence. Copyright (c) 2013 IETF Trust and the persons identified as authors of the code. All rights reserved.
+* **RFC 8785**: sentences of its §3 are quoted in `json_spec/JsonSpec/Spec/Rfc8785.lean` and `json_spec/RFC8785-COVERAGE.md`,
+  and its examples (appendix B, §3.2.2 to §3.2.4) are tested in `json_spec/JsonSpec/Tests/Rfc8785.lean`. It is an Independent
+  Submission, not an IETF stream document, so the Revised BSD License for Code Components is not claimed for it; the
+  quotations are short and cited, with the section numbers. Copyright (c) 2020 IETF Trust and the persons identified as the
+  document authors. All rights reserved.
+* **ECMA-262**, 10th edition (June 2019), ECMAScript 2019, of Ecma International: the steps of §7.1.12.1 (NumberToString)
+  and its Note 2 are quoted in `json_spec/JsonSpec/Spec/Rfc8785.lean`, which RFC 8785 makes normative for numbers.
 
 ## Specifications
 
@@ -139,7 +146,10 @@ measure against are listed at the end.
 * **RFC 3629**, UTF-8 (the 8-bit Unicode Transformation Format), its table of valid bytes (§4). `json_spec/JsonSpec/Spec/`, and the
   checks of `json_lib/JsonLib/Internal/Machine.lean` and `Internal/Index.lean`.
 * **RFC 2781**, UTF-16 and its surrogate pairs. `json_spec/JsonSpec/Spec/Utf16.lean`.
-* **RFC 8785**, JCS (JSON Canonicalization Scheme), with `Number::toString` of ECMAScript for numbers. `json_lib/JsonLib/Canonical.lean`.
+* **RFC 8785**, JCS (JSON Canonicalization Scheme), [rfc-editor.org/rfc/rfc8785](https://www.rfc-editor.org/rfc/rfc8785), with
+  `Number::toString` of ECMAScript for numbers (ECMA-262, 10th edition, §7.1.12.1): formalised in
+  `json_spec/JsonSpec/Spec/Rfc8785.lean` (`json_spec/RFC8785-COVERAGE.md`); `json_lib/JsonLib/Canonical.lean`.
+* **RFC 7493**, I-JSON, the input of RFC 8785: `Rfc7493.IsMessage` in `json_spec/JsonSpec/Spec/Rfc8785.lean`.
 * **IEEE 754**, binary floating-point numbers, through Lean's `Float`. `json_lib/JsonLib/Number.lean` and `OfFloat.lean`.
 * **RFC 7396**, JSON Merge Patch: `Json.mergePatch` in `json_lib/JsonLib/Edit.lean`, its algorithm (section 2) as a theorem
   (`Json.mergePatch_obj` in `json_lib_verif/JsonLibVerif/TreeAccess.lean`), and the examples of its appendix A as checks in

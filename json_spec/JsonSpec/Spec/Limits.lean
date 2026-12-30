@@ -30,7 +30,7 @@ accepted and `1.000…0` is not, although both are the same number. A limit on n
 the number as it is written, and also the decimal that it denotes. Examples:
 
 * `fun n _ => n.length ≤ 1000`: at most a thousand characters;
-* `fun _ d => d.InBinary64Range` (`JsonSpec.Related.Interoperability`): not too large for the format binary64
+* `fun _ d => d.InBinary64Range` (`JsonSpec.Spec.Binary64`): not too large for the format binary64
   of IEEE 754, the standard for floating-point numbers;
 * `fun n _ => ∃ neg int frac exp, NumberParts n neg int frac exp ∧ exp ≤ 4300`: an exponent of at most 4300.
   `NumberParts` takes a number text apart: the sign, the digits before and after the point, the exponent.

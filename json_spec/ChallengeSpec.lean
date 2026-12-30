@@ -244,3 +244,43 @@ theorem JsonSpec.Rfc6901.evaluate_content_of_namesDistinct (n n' : Rfc6901.NonUn
     (hv : v.NamesDistinct) (ts : List (List Char)) :
     Rfc6901.evaluate n v.content ts = Rfc6901.evaluate n' v.content ts ∧
       Rfc6901.evaluate n v.content ts ≠ .nonUnique := sorry
+
+/-! ## The JSON Canonicalization Scheme (RFC 8785)
+
+The canonical text of a value and the text of a number are defined in `Spec/Rfc8785.lean`, binary64 numbers and rounding
+in `Spec/Binary64.lean`. -/
+
+/-- The order of the names of §3.2.3 is the lexicographic order of Lean on lists of UTF-16 code units. -/
+theorem JsonSpec.Rfc8785.precedes_iff_lt {a b : List UInt16} : Rfc8785.Precedes a b ↔ a < b := sorry
+
+/-- A number has at most one text: the digits of step 5 of ECMA-262 §7.1.12.1, with Note 2, are unique. -/
+theorem JsonSpec.Rfc8785.NumberText.unique {x : Rat} {a b : List Char} (ha : Rfc8785.NumberText x a)
+    (hb : Rfc8785.NumberText x b) : a = b := sorry
+
+/-- The numbers that have a text are exactly the binary64 numbers. -/
+theorem JsonSpec.Rfc8785.exists_numberText_iff {x : Rat} : (∃ cs, Rfc8785.NumberText x cs) ↔ IsBinary64 x := sorry
+
+/-- The text of a number, if it is a binary64 number. The definition is left out, since the next theorem says what it
+computes. -/
+def JsonSpec.Rfc8785.numberText? : Decimal → Option (List Char) := sorry
+
+/-- `numberText?` computes the text of a number. -/
+theorem JsonSpec.Rfc8785.numberText?_iff {d : Decimal} {cs : List Char} :
+    Rfc8785.numberText? d = some cs ↔ Rfc8785.NumberText d.toRat cs := sorry
+
+/-- A value has at most one canonical text. -/
+theorem JsonSpec.Rfc8785.Canonical.unique {v : Value} {a b : List Char} (ha : Rfc8785.Canonical v a)
+    (hb : Rfc8785.Canonical v b) : a = b := sorry
+
+/-- A value has a canonical text exactly when it is data for RFC 8785: no name is repeated in an object, and every
+number is a binary64 number. -/
+theorem JsonSpec.Rfc8785.exists_canonical_iff {v : Value} : (∃ cs, Rfc8785.Canonical v cs) ↔ Rfc8785.InputData v :=
+  sorry
+
+/-- The canonical text of a value, if it has one. The definition is left out, since the next theorem says what it
+computes. -/
+def JsonSpec.Rfc8785.canonical? : Value → Option (List Char) := sorry
+
+/-- `canonical?` computes the canonical text. -/
+theorem JsonSpec.Rfc8785.canonical?_iff {v : Value} {cs : List Char} :
+    Rfc8785.canonical? v = some cs ↔ Rfc8785.Canonical v cs := sorry
