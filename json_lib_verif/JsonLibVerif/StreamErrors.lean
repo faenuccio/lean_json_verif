@@ -90,7 +90,8 @@ theorem calm_ws {q : Q} {b : UInt8} (hq : Calm q) (hb : isWs b = true) :
   obtain ⟨c, st⟩ := q
   rcases hq with h | h | h | h | h | h | ⟨ns, h, hc⟩
   all_goals simp only at h; subst h
-  any_goals (simp [astep, aAfter, settle, Calm, hb]; done)
+  any_goals (simp only [astep, hb, ↓reduceIte, settle, Calm, reduceCtorEq, false_and, exists_false, or_self, or_false, ne_eq,
+    not_false_eq_true, implies_true, and_self, or_true, aAfter]; done)
   have hn : ns.step b = none := by
     cases h : ns.step b with
     | none => rfl
@@ -150,7 +151,7 @@ theorem punct_calm {c : Control} {st : List Bool} {q1 : Q} {b : UInt8} (hc : Set
   rcases hp with rfl | rfl | rfl | rfl | rfl | rfl <;>
   rcases hc with rfl | rfl | rfl | rfl | rfl | rfl <;>
   rcases st with _ | ⟨_ | _, r⟩ <;>
-  simp [astep, aAfter, aValue, isWs, isDigit] at h <;>
+  simp +decide only [astep, ↓reduceIte, aValue, Option.some.injEq, Prod.mk.injEq, reduceCtorEq, aAfter, List.nil_eq] at h <;>
   (try obtain ⟨rfl, -⟩ := h) <;> simp [Settled]
 
 /-! ## The tokens, byte by byte -/
@@ -158,7 +159,8 @@ theorem punct_calm {c : Control} {st : List Bool} {q1 : Q} {b : UInt8} (hc : Set
 /-- In a string read alone, or after it. -/
 @[expose] def InD (q : Q) : Prop := q = (.after, []) ∨ ∃ e ss, q = (.string false e ss, [])
 
-theorem d_step {q q1 : Q} {b : UInt8} (hq : InD q) (h : astep q b = some q1) :
+/-- A step from a string read alone, or after it, ends in such a state, and the machine for a name takes the same step. -/
+theorem inD_step {q q1 : Q} {b : UInt8} (hq : InD q) (h : astep q b = some q1) :
     InD q1 ∧ astep (nameMap q) b = some (nameMap q1) := by
   rcases hq with rfl | ⟨e, ss, rfl⟩
   · simp only [astep] at h
@@ -176,7 +178,8 @@ theorem d_step {q q1 : Q} {b : UInt8} (hq : InD q) (h : astep q b = some q1) :
     · exact .inr ⟨e', ss', rfl⟩
     · simp only [Bool.false_eq_true, ↓reduceIte] at h3; subst h3; exact .inl rfl
 
-theorem d_fold : ∀ (l : List UInt8) {q q1 : Q}, InD q → afold l q = some q1 →
+/-- `inD_step` over a list of bytes. -/
+theorem inD_fold : ∀ (l : List UInt8) {q q1 : Q}, InD q → afold l q = some q1 →
     InD q1 ∧ afold l (nameMap q) = some (nameMap q1)
   | [], _, _, hq, h => by cases h; exact ⟨hq, rfl⟩
   | b :: l, q, q1, hq, h => by
@@ -186,16 +189,16 @@ theorem d_fold : ∀ (l : List UInt8) {q q1 : Q}, InD q → afold l q = some q1 
     | none => intro h; cases h
     | some q2 =>
       intro h
-      obtain ⟨hd, hs⟩ := d_step hq h1
+      obtain ⟨hd, hs⟩ := inD_step hq h1
       rw [hs]
-      exact d_fold l hd h
+      exact inD_fold l hd h
 
 theorem ws_list_fold {c : Control} {st : List Bool} (hc : c = .value ∨ c = .name ∨ c = .nameOrClose) :
     ∀ (w : List UInt8), (∀ b ∈ w, isWs b = true) → afold w (c, st) = some (c, st)
   | [], _ => rfl
   | b :: w, hw => by
     have hb := hw b (List.mem_cons_self ..)
-    have : astep (c, st) b = some (c, st) := by rcases hc with rfl | rfl | rfl <;> simp [astep, hb]
+    have : astep (c, st) b = some (c, st) := by rcases hc with rfl | rfl | rfl <;> simp only [astep, hb, ↓reduceIte]
     simp only [afold, this]
     exact ws_list_fold hc w (fun b' h => hw b' (List.mem_cons_of_mem _ h))
 
@@ -225,14 +228,15 @@ theorem name_fold {x : ByteArray} {p : ReadOptions} {n : String} (hb : p.skipBom
     | none => intro h; cases h
     | some q1 => intro h; exact ⟨q1, rfl, h⟩
   obtain ⟨q1, hq1, hf⟩ := hR
-  obtain ⟨hd, hm⟩ := d_fold R (.inr ⟨_, _, rfl⟩) hq1
+  obtain ⟨hd, hm⟩ := inD_fold R (.inr ⟨_, _, rfl⟩) hq1
   have hq1' : q1 = (.after, []) := by
     rcases hd with h | ⟨e, ss, rfl⟩
     · exact h
     · cases hf
   subst hq1'
   have h1 : afold (W ++ 0x22 :: R) (cn, [true]) = some (.colon, [true]) := by
-    rw [afold_append, ws_list_fold (by rcases hcn with rfl | rfl <;> simp) W hw, Option.bind_some, afold, name_first hcn]
+    rw [afold_append, ws_list_fold (by rcases hcn with rfl | rfl <;> simp only [reduceCtorEq, or_false, or_true]) W hw,
+      Option.bind_some, afold, name_first hcn]
     exact hm
   exact afold_lift S _ h1 (st := [true])
 
@@ -256,7 +260,7 @@ theorem value_fold {β : Type} [FromJson β] {x : ByteArray} {p : ReadOptions} {
       intro hl; have := congrArg List.length hl
       simp only [Array.length_toList, ByteArray.size_data, List.length_nil] at this; omega
     obtain ⟨y, l, hl⟩ := List.exists_cons_of_ne_nil hne
-    have : x[0] = y := by rw [get_toList h0]; simp [hl]
+    have : x[0] = y := by rw [get_toList h0]; simp only [hl, List.getElem_cons_zero]
     rw [this, hl]; rfl
   rw [hx] at hr ⊢
   generalize x.data.toList.tail = xs at hr ⊢
@@ -317,7 +321,8 @@ theorem tok_fold1 [FromJson α] {o : StreamOptions} {q q1 : Q} {w : ByteArray} {
     simp only [tokNext] at h
     by_cases hp : IsPunct b
     · simp only [hp, ↓reduceIte] at h
-      have e : (Tok.bytes (α := α) (.punct b)).data.toList = [b] := by simp [Tok.bytes]
+      have e : (Tok.bytes (α := α) (.punct b)).data.toList = [b] := by simp only [Tok.bytes, ByteArray.data_push,
+        ByteArray.data_empty, List.push_toArray, List.nil_append]
       rw [e]
       obtain ⟨c1, hq1, hs1⟩ := punct_calm hset hp h
       obtain ⟨h1, h2⟩ := settled_calm (st := q1.2) hs1
@@ -332,11 +337,11 @@ theorem tok_fold1 [FromJson α] {o : StreamOptions} {q q1 : Q} {w : ByteArray} {
     · simp only [hn, and_self, ↓reduceIte, Option.some.injEq] at h
       subst h
       obtain ⟨hcn, hh⟩ := hn
-      have hq2 := settle_ne_after hsc (by rcases hcn with rfl | rfl <;> simp)
+      have hq2 := settle_ne_after hsc (by rcases hcn with rfl | rfl <;> simp only [ne_eq, reduceCtorEq, not_false_eq_true])
       obtain ⟨S, hS⟩ : ∃ S, q2.2 = true :: S := by
         cases h2 : q2.2 with
         | nil => rw [h2] at hh; cases hh
-        | cons y S => rw [h2] at hh; simp at hh; exact ⟨S, by rw [hh]⟩
+        | cons y S => rw [h2] at hh; simp only [List.head?_cons, Option.some.injEq] at hh; exact ⟨S, by rw [hh]⟩
       rw [hq2, hS]
       refine ⟨_, name_fold rfl hk hcn S, by simp [Calm], rfl, fun ns h => by cases h⟩
     · simp only [hn, ↓reduceIte] at h; cases h
@@ -355,12 +360,15 @@ theorem tok_fold1 [FromJson α] {o : StreamOptions} {q q1 : Q} {w : ByteArray} {
     by_cases hv : c = .value ∨ c = .valueOrClose
     · simp only [hv, ↓reduceIte, Option.some.injEq] at h
       subst h
-      have hq2 := settle_ne_after hsc (by rcases hv with rfl | rfl <;> simp)
+      have hq2 := settle_ne_after hsc (by rcases hv with rfl | rfl <;> simp only [ne_eq, reduceCtorEq, not_false_eq_true])
       rw [hq2]
       obtain ⟨q', h1, h2, h3, h4⟩ := value_fold rfl hk.1 hk.2 hv q2.2
       exact ⟨q', h1, h2, h3, fun ns hn => .inl ⟨x, v, rfl, h4 ns hn⟩⟩
     · simp only [hv, ↓reduceIte] at h; cases h
 
+/-- **The machine over rendered tokens**: if the tokens take the settled state `settle q` to `q1`, then their bytes, with
+whitespace between them, take `q` to a calm state that settles to `q1`. It is in a number only if there are no tokens or the
+last one is a number. -/
 theorem tok_fold [FromJson α] {o : StreamOptions} : ∀ (ts : List (ByteArray × Tok α)) {q q1 : Q}, Calm q →
     (∀ p ∈ ts, AllWs p.1) → (∀ p ∈ ts, p.2.Valid o) → tokFold (ts.map (·.2)) (settle q) = some q1 →
     ∃ q', afold (render ts).data.toList q = some q' ∧ Calm q' ∧ settle q' = q1 ∧
@@ -434,7 +442,7 @@ theorem elems_fold (S : List Bool) (es : List (ByteArray × α)) {c : Control} (
   · subst he; rfl
   · simp only [he, ↓reduceIte, elemsTok]
     refine fold_joinSep (P := fun q => q = (.value, false :: S) ∨ q = (.valueOrClose, false :: S)) (.inl rfl) rfl ?_
-      (by rcases hc with rfl | rfl <;> simp) (by simpa using he)
+      (by rcases hc with rfl | rfl <;> simp only [Prod.mk.injEq, reduceCtorEq, and_true, or_false, or_true]) (by simpa using he)
     intro l hl q hq
     obtain ⟨e, -, rfl⟩ := List.mem_map.1 hl
     rcases hq with rfl | rfl <;> rfl
@@ -499,7 +507,8 @@ theorem head_fold {r : ArrayReader} {hd : List (Tok α)} (h : Head r hd) :
     obtain ⟨c, h1, hc, -⟩ := objStart_fold ms
     rw [tokFold_append, h1, Option.bind_some]
     simp only [tokFold]
-    rw [show tokNext ((c, [true]) : Q) (.name x n : Tok α) = some (.colon, [true]) by simp [tokNext, hc]]
+    rw [show tokNext ((c, [true]) : Q) (.name x n : Tok α) = some (.colon, [true]) by simp only [tokNext, hc, List.head?_cons,
+      and_self, ↓reduceIte]]
     rfl
 
 /-- The state of the machine after the tokens of each phase. -/
@@ -518,6 +527,7 @@ theorem head_fold {r : ArrayReader} {hd : List (Tok α)} (h : Head r hd) :
   | .arrAfter => qs = (.after, false :: outerSt r.options)
   | .after => qs = (.after, [])
 
+/-- **The tokens of a shape**, from the start, take the machine to the state that `PhaseQ` gives for the phase. -/
 theorem shape_fold {r : ArrayReader} {ks : List (Tok α)} (h : Shape r ks) :
     ∃ qs, tokFold ks (.value, []) = some qs ∧ PhaseQ r qs := by
   unfold Shape at h
@@ -551,7 +561,7 @@ theorem shape_fold {r : ArrayReader} {ks : List (Tok α)} (h : Shape r ks) :
       tokFold_append, hname, Option.bind_some]
     rfl
   · obtain ⟨-, ms, hm, -, rfl⟩ := h
-    exact ⟨_, by rw [objPre_fold]; simp [hm], rfl⟩
+    exact ⟨_, by rw [objPre_fold]; simp only [hm, ↓reduceIte], rfl⟩
   · exact ⟨_, head_fold h, rfl⟩
   · obtain ⟨hd, es, hh, he, rfl⟩ := h
     refine ⟨_, ?_, rfl⟩
@@ -585,7 +595,8 @@ theorem aValue_none {b : UInt8} (st : List Bool) (h : isStart b = false) : aValu
   unfold isStart at h
   simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
-  have h0 : b ≠ 0x30 := by intro e; subst e; simp [isDigit] at h5
+  have h0 : b ≠ 0x30 := by intro e; subst e; simp only [isDigit, Std.le_refl, decide_true, UInt8.reduceLE, Bool.and_self,
+    Bool.true_eq_false] at h5
   simp [aValue, h1, h2, h3, h4, h5, h6, h7, h8, h0]
 
 /-- **Where the reader refuses a byte outside a name, an element or another member**, with an unexpected byte, the machine
@@ -596,7 +607,7 @@ theorem step_refuses {r : ArrayReader} {b : UInt8} {p pe : Position} {x : Expect
   unfold stepByte at hs
   unfold PhaseQ at hq
   cases hph : r.phase <;> simp only [hph] at hs hq hb
-  case bom => simp [Phase.isBom] at hb
+  case bom => simp only [Phase.isBom, Bool.true_eq_false] at hb
   all_goals first | (obtain ⟨c, rfl, hc⟩ := hq) | subst hq
   all_goals (repeat' split at hs) <;> (try simp only [reduceCtorEq, Except.error.injEq, StreamError.parse.injEq,
     ParseError.mk.injEq] at hs) <;> simp_all [astep, aAfter, aValue_none]
@@ -664,7 +675,8 @@ theorem bom_eq {t : ByteArray} (h3 : 3 ≤ t.size) (h0 : t[0] = 0xEF) (h1 : t[1]
   apply ByteArray.ext
   simp only [ByteArray.data_extract, Internal.bom]
   apply Array.ext
-  · simp; omega
+  · simp only [Array.size_extract, ByteArray.size_data, Nat.sub_zero, List.size_toArray, List.length_cons, List.length_nil,
+      Nat.zero_add, Nat.reduceAdd]; omega
   · intro i hi _
     simp only [Array.size_extract, ByteArray.size_data] at hi
     simp only [Array.getElem_extract, Nat.zero_add]
@@ -689,7 +701,7 @@ theorem body_of_trace [FromJson α] {o : StreamOptions} {t : ByteArray} {r : Arr
     have hl : 3 ≤ t.size := by
       have := congrArg List.length hr
       simp only [Array.length_toList, ByteArray.size_data, List.length_append, byteOrderMark_eq] at this
-      simp at this; omega
+      simp only [List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd] at this; omega
     have hEF : t[0] = 0xEF := by
       rw [get_toList (by omega)]; simp only [hr, byteOrderMark_eq]; rfl
     by_cases hp : r.phase = .start ∧ r.pos = 0
@@ -740,7 +752,7 @@ theorem list_split {L Y : List UInt8} {m B : Nat} (hB : B ≤ L.length) (h : L.t
   have e := List.take_append_drop m L
   rw [h, List.append_assoc] at e
   conv => lhs; rw [← e]
-  exact List.drop_left' (by simp; omega)
+  exact List.drop_left' (by simp only [List.length_take]; omega)
 
 /-- **The body, cut where the reader stands**, outside a name, an element or another member. -/
 theorem body_split [FromJson α] {o : StreamOptions} {t : ByteArray} {r : ArrayReader} {ts : List (ByteArray × Tok α)}
@@ -757,6 +769,7 @@ theorem body_split [FromJson α] {o : StreamOptions} {t : ByteArray} {r : ArrayR
   rw [← toList_append] at e2
   exact list_split (by simpa using hB) e2
 
+/-- The machine refuses a list when it refuses a byte after some prefix. -/
 theorem arun_refuse {A R : List UInt8} {q q1 : Q} {b : UInt8} (hA : afold A q = some q1) (hb : astep q1 b = none) :
     arun (A ++ b :: R) q = false := by
   rw [arun, afold_append, hA, Option.bind_some, afold, hb]
@@ -780,9 +793,11 @@ theorem rank0_finish [FromJson α] {o : StreamOptions} {t : ByteArray} {r : Arra
     (hbody : Doc.body t o.read = t.extract r.bomBytes t.size) (ha : r.phase ≠ .after) :
     arun (Doc.body t o.read).data.toList (.value, []) = false := by
   obtain ⟨q', qs, hf, hq, hfin, -⟩ := trace_q ht h0
-  rw [body_split ht h0 hb hbody, List.drop_eq_nil_of_le (by simp; omega), List.append_nil, arun_of_afold hf, hfin]
+  rw [body_split ht h0 hb hbody, List.drop_eq_nil_of_le (by simp only [Array.length_toList, ByteArray.size_data]; omega),
+    List.append_nil, arun_of_afold hf, hfin]
   unfold PhaseQ at hq
-  cases hph : r.phase <;> simp only [hph] at hq hb h0 ha <;> simp [Phase.isBom, Phase.rank] at hb h0 ha
+  cases hph : r.phase <;> simp only [hph] at hq hb h0 ha <;> simp only [Phase.isBom, Phase.rank, ne_eq, reduceCtorEq,
+    not_false_eq_true, Bool.true_eq_false, Nat.succ_ne_self, not_true_eq_false] at hb h0 ha
   all_goals first | (obtain ⟨c, rfl, hc⟩ := hq; rcases hc with rfl | rfl <;> rfl) | (subst hq; rfl)
 
 /-! ## The kinds of errors -/
@@ -807,7 +822,7 @@ is refused by the machine. -/
 theorem parse_refused {x : ByteArray} {p : ReadOptions} {e : ParseError} (hb : p.skipBom = false)
     (hm : p.limits.maxBytes = none) (hs : x.size < USize.size) (h : Doc.parseBytes x p = .error e) (hk : Covered e.kind) :
     arun x.data.toList (.value, []) = false := by
-  have hbody : Doc.body x p = x := by unfold Doc.body; simp [hb]
+  have hbody : Doc.body x p = x := by unfold Doc.body; simp only [hb, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   have hc := Doc.parse_cases x p
   rw [h, hbody] at hc
   cases hc with
@@ -828,6 +843,8 @@ theorem parse_refused {x : ByteArray} {p : ReadOptions} {e : ParseError} (hb : p
     · rcases Internal.refused?_kind h4 with ⟨_, rfl, _⟩ | ⟨_, rfl, _⟩ <;>
         rcases hk with ⟨_, _, h⟩ | ⟨_, h⟩ | h | ⟨_, h⟩ <;> cases h
 
+/-- **A refusal by `fromBytes?` of a covered kind**, with no byte order mark skipped and no `maxBytes`, is a refusal by the
+machine. -/
 theorem fromBytes_refused {β : Type} [FromJson β] {x : ByteArray} {p : ReadOptions} {e : ParseError} (hb : p.skipBom = false)
     (hm : p.limits.maxBytes = none) (hs : x.size < USize.size) (h : fromBytes? β x p = .error (.parse e))
     (hk : Covered e.kind) : arun x.data.toList (.value, []) = false := by
@@ -869,7 +886,9 @@ theorem shape_last {r : ArrayReader} {ks : List (Tok α)} (h : Shape r ks) (h1 :
     · simp only [he, ↓reduceIte, List.append_nil]; exact ⟨_, head_last hh⟩
     · simp [he]
 
-theorem trace_q1 [FromJson α] {o : StreamOptions} {t : ByteArray} {r : ArrayReader} {ts : List (ByteArray × Tok α)}
+/-- **The machine after what the reader has read**, inside a name, an element or another member: the bytes before the value
+so far take it to the state that `PhaseQ` gives. -/
+theorem trace_q_rank1 [FromJson α] {o : StreamOptions} {t : ByteArray} {r : ArrayReader} {ts : List (ByteArray × Tok α)}
     {w : ByteArray} (ht : Trace o t r ts w) (h1 : r.phase.rank = 1) :
     ∃ qs, afold (render ts ++ w).data.toList (.value, []) = some qs ∧ PhaseQ r qs := by
   obtain ⟨qs, hf, hq⟩ := shape_fold ht.shape
@@ -882,7 +901,8 @@ theorem trace_q1 [FromJson α] {o : StreamOptions} {t : ByteArray} {r : ArrayRea
     exact hxp c rfl
   exact ⟨qs, by rw [hf', ← hs, this], hq⟩
 
-theorem body_split1 [FromJson α] {o : StreamOptions} {t : ByteArray} {r : ArrayReader} {ts : List (ByteArray × Tok α)}
+/-- **The body, cut where the reader stands**, inside a name, an element or another member: its bytes so far are in `buf`. -/
+theorem body_split_rank1 [FromJson α] {o : StreamOptions} {t : ByteArray} {r : ArrayReader} {ts : List (ByteArray × Tok α)}
     {w : ByteArray} {base : Nat} (ht : Trace o t r ts w) (hi : Inside t base r) (h1 : r.phase.rank = 1)
     (hbody : Doc.body t o.read = t.extract r.bomBytes t.size) :
     (Doc.body t o.read).data.toList = (render ts ++ w).data.toList ++ r.buf.data.toList ++ t.data.toList.drop r.pos := by
@@ -896,7 +916,7 @@ theorem body_split1 [FromJson α] {o : StreamOptions} {t : ByteArray} {r : Array
   simp only [toList_extract, List.drop_zero, Nat.sub_zero, ByteArray.append_assoc, toList_append] at e2
   rw [hbody, toList_extract, List.take_of_length_le (by simp)]
   rw [← toList_append] at e2
-  rw [list_split (by simp; omega) e2, hbuf, toList_extract, List.append_assoc]
+  rw [list_split (by simp only [Array.length_toList, ByteArray.size_data]; omega) e2, hbuf, toList_extract, List.append_assoc]
   congr 1
   have := List.take_append_drop (r.pos - r.bufStart) (t.data.toList.drop r.bufStart)
   rw [List.drop_drop, show r.bufStart + (r.pos - r.bufStart) = r.pos by omega] at this
@@ -919,12 +939,13 @@ theorem scanStep_stop0 {s s' : Scan} {b : UInt8} {st : Stop} (h : scanStep s b =
     repeat' split at h
     all_goals simp_all
 
-theorem bytes_cons' {x : ByteArray} (h0 : 0 < x.size) : x.data.toList = x[0] :: x.data.toList.tail := by
+/-- The bytes of a nonempty array are its first byte and the rest. -/
+theorem toList_head_cons {x : ByteArray} (h0 : 0 < x.size) : x.data.toList = x[0] :: x.data.toList.tail := by
   have hne : x.data.toList ≠ [] := by
     intro hl; have := congrArg List.length hl
     simp only [Array.length_toList, ByteArray.size_data, List.length_nil] at this; omega
   obtain ⟨y, l, hl⟩ := List.exists_cons_of_ne_nil hne
-  have : x[0] = y := by rw [get_toList h0]; simp [hl]
+  have : x[0] = y := by rw [get_toList h0]; simp only [hl, List.getElem_cons_zero]
   rw [this, hl]; rfl
 
 /-- The scan of the bytes `x` of a value so far, as a scan of a list. -/
@@ -936,10 +957,11 @@ theorem scanOf_list {x : ByteArray} {sc : Scan} (h : ScanOf x sc) :
   have e : (x.data.toList.drop 1).take (x.size - 1) = x.data.toList.tail := by
     rw [List.drop_one, List.take_of_length_le (by simp)]
   rw [scanRef_eq_scanL, e] at hm hs
-  exact ⟨h0, bytes_cons' h0, hm, hs⟩
+  exact ⟨h0, toList_head_cons h0, hm, hs⟩
 
-theorem arun_refuse2 {A B R : List UInt8} {q q1 : Q} {b : UInt8} (hA : afold A q = some q1) (hB : afold (B ++ [b]) q1 = none) :
-    arun (A ++ B ++ b :: R) q = false := by
+/-- The machine refuses a list when, after some prefix, it refuses a piece that ends with `b`. -/
+theorem arun_refuse_append {A B R : List UInt8} {q q1 : Q} {b : UInt8} (hA : afold A q = some q1)
+    (hB : afold (B ++ [b]) q1 = none) : arun (A ++ B ++ b :: R) q = false := by
   rw [arun, show A ++ B ++ b :: R = A ++ (B ++ [b]) ++ R by simp, afold_append, afold_append, hA, Option.bind_some, hB]
   rfl
 
@@ -953,7 +975,7 @@ theorem close_refuse {A R : List UInt8} {x : ByteArray} {sc : Scan} {c : Control
   obtain ⟨h0, hl, hm, hs⟩ := scanOf_list hx
   rw [hs] at hstop
   rw [hl] at hbad ⊢
-  refine arun_refuse2 hA ?_
+  refine arun_refuse_append hA ?_
   exact value_close hcv (hw h0) (h5 h0) hm hstop hbad
 
 /-- **A value that the machine reads**, followed by a byte that cannot follow it. -/
@@ -973,7 +995,7 @@ theorem extract_one_list {a : ByteArray} (ha : a.size = 1) (n : Nat) (hn : n ≤
   rw [toList_extract, List.drop_zero, Nat.sub_zero]
   rcases (by omega : n = 0 ∨ n = 1) with rfl | rfl
   · simp
-  · rw [bytes_cons' (by omega : 0 < a.size)]
+  · rw [toList_head_cons (by omega : 0 < a.size)]
     simp only [List.take_succ_cons, List.take_zero, ↓reduceIte]
 
 /-- The first byte of an element is not `]`. -/
@@ -996,9 +1018,9 @@ theorem elem_one [FromJson α] {β : Type} (f : β → α → Id (ForInStep β))
     (h : Id.run (feedFrom f a r.pos 0 r acc) = .error (.parse e)) (hk : Covered e.kind) :
     arun (Doc.body t o.read).data.toList (.value, []) = false := by
   have h1 : r.phase.rank = 1 := by rw [hp]; rfl
-  obtain ⟨qs, hA, hq⟩ := trace_q1 ht h1
+  obtain ⟨qs, hA, hq⟩ := trace_q_rank1 ht h1
   unfold PhaseQ at hq; rw [hp] at hq; obtain ⟨c, rfl, hcv⟩ := hq
-  rw [body_split1 ht hi h1 hbody, List.drop_eq_getElem_cons (by simpa using hpt)]
+  rw [body_split_rank1 ht hi h1 hbody, List.drop_eq_getElem_cons (by simpa using hpt)]
   have hget : t.data.toList[r.pos]'(by simpa using hpt) = a[0]'(by omega) := by rw [hab]; exact (get_toList hpt).symm
   rw [hget]
   obtain ⟨hbuf, hB, hlt, -⟩ := hi.buf h1
@@ -1095,9 +1117,9 @@ theorem other_one [FromJson α] {β : Type} (f : β → α → Id (ForInStep β)
     (h : Id.run (feedFrom f a r.pos 0 r acc) = .error (.parse e)) (hk : Covered e.kind) :
     arun (Doc.body t o.read).data.toList (.value, []) = false := by
   have h1 : r.phase.rank = 1 := by rw [hp]; rfl
-  obtain ⟨qs, hA, hq⟩ := trace_q1 ht h1
+  obtain ⟨qs, hA, hq⟩ := trace_q_rank1 ht h1
   unfold PhaseQ at hq; rw [hp] at hq; subst hq
-  rw [body_split1 ht hi h1 hbody, List.drop_eq_getElem_cons (by simpa using hpt)]
+  rw [body_split_rank1 ht hi h1 hbody, List.drop_eq_getElem_cons (by simpa using hpt)]
   have hget : t.data.toList[r.pos]'(by simpa using hpt) = a[0]'(by omega) := by rw [hab]; exact (get_toList hpt).symm
   rw [hget]
   obtain ⟨hbuf, hB, hlt, -⟩ := hi.buf h1
@@ -1166,7 +1188,7 @@ theorem other_one [FromJson α] {β : Type} (f : β → α → Id (ForInStep β)
         have hb3 : a[0]'(by omega) ≠ 0x7D := by
           intro hh
           rw [hh] at hsb
-          simp [isWs] at hsb
+          simp +decide only [↓reduceIte] at hsb
           split at hsb
           · split at hsb <;> cases hsb
           · cases hsb
@@ -1190,7 +1212,7 @@ theorem scanStep_name_stop {esc : Bool} {b : UInt8} {n : Nat} {st : Stop} {s'' :
   unfold scanStep at h
   simp only [Bool.false_eq_true, ↓reduceIte] at h
   cases esc with
-  | true => simp at h
+  | true => simp only [↓reduceIte, reduceCtorEq] at h
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte] at h
     by_cases h5 : b = 0x5C
@@ -1215,9 +1237,9 @@ theorem name_one [FromJson α] {β : Type} (f : β → α → Id (ForInStep β))
     (h : Id.run (feedFrom f a r.pos 0 r acc) = .error (.parse e)) (hk : Covered e.kind) :
     arun (Doc.body t o.read).data.toList (.value, []) = false := by
   have h1 : r.phase.rank = 1 := by rw [hp]; rfl
-  obtain ⟨qs, hA, hq⟩ := trace_q1 ht h1
+  obtain ⟨qs, hA, hq⟩ := trace_q_rank1 ht h1
   unfold PhaseQ at hq; rw [hp] at hq; obtain ⟨c, rfl, hcn⟩ := hq
-  rw [body_split1 ht hi h1 hbody, List.drop_eq_getElem_cons (by simpa using hpt)]
+  rw [body_split_rank1 ht hi h1 hbody, List.drop_eq_getElem_cons (by simpa using hpt)]
   have hget : t.data.toList[r.pos]'(by simpa using hpt) = a[0]'(by omega) := by rw [hab]; exact (get_toList hpt).symm
   rw [hget]
   obtain ⟨hbuf, hB, hlt, -⟩ := hi.buf h1
@@ -1278,7 +1300,7 @@ theorem name_one [FromJson α] {β : Type} (f : β → α → Id (ForInStep β))
         rw [norm_str] at hsc
         rw [hl] at hbad ⊢
         rw [h22] at hbad hm hsc ⊢
-        exact arun_refuse2 hA (name_close hcn hm hsc.symm hbad)
+        exact arun_refuse_append hA (name_close hcn hm hsc.symm hbad)
       · cases hel
     | ok nm =>
       simp only [hel] at h
@@ -1343,6 +1365,8 @@ theorem feedFrom_one [FromJson α] {β : Type} (f : β → α → Id (ForInStep 
 
 /-! ## A byte order mark cut short -/
 
+/-- **A byte order mark cut short**: a text that starts with `0xEF` but not with the byte order mark is refused by the
+machine. -/
 theorem bom_refuse {t : ByteArray} {p : ReadOptions} (h0 : 0 < t.size) (hEF : t[0] = 0xEF)
     (hn : t.extract 0 3 ≠ Internal.bom) : arun (Doc.body t p).data.toList (.value, []) = false := by
   have hb : Doc.body t p = t := by
@@ -1350,7 +1374,7 @@ theorem bom_refuse {t : ByteArray} {p : ReadOptions} (h0 : 0 < t.size) (hEF : t[
     refine ite_eq_right_iff.2 fun hc => absurd ?_ hn
     simp only [Bool.and_eq_true, beq_iff_eq] at hc
     exact hc.2
-  rw [hb, bytes_cons' h0, hEF]
+  rw [hb, toList_head_cons h0, hEF]
   rfl
 
 theorem bom_get {t : ByteArray} (h : t.extract 0 3 = Internal.bom) :
@@ -1359,7 +1383,7 @@ theorem bom_get {t : ByteArray} (h : t.extract 0 3 = Internal.bom) :
   have hl : 3 ≤ t.size := by
     have := congrArg List.length hr
     simp only [Array.length_toList, ByteArray.size_data, List.length_append, byteOrderMark_eq] at this
-    simp at this; omega
+    simp only [List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd] at this; omega
   refine ⟨hl, ?_, ?_⟩
   · rw [get_toList (by omega)]; simp only [hr, byteOrderMark_eq]; rfl
   · rw [get_toList (by omega)]; simp only [hr, byteOrderMark_eq]; rfl
@@ -1427,7 +1451,8 @@ theorem feed_one [FromJson α] {β : Type} (f : β → α → Id (ForInStep β))
         rw [← hab]; simpa [ha] using hEF
       have hEF0 : t[0]'(by omega) = 0xEF := by simpa [hp0] using hEF'
       simp only [hp0] at hs
-      simp [isWs, hEF0] at hs
+      simp +decide only [isWs, hEF0, Bool.false_eq_true, ↓reduceIte, decide_true, Bool.and_true, decide_false,
+        Bool.false_and] at hs
       simp [hsk] at hs
     | _ => rw [hph] at hc; simp [Phase.isBom] at hc
   · -- no byte order mark is read
@@ -1478,7 +1503,8 @@ theorem finish_refuse [FromJson α] {β : Type} {o : StreamOptions} {t : ByteArr
     obtain ⟨h3, -⟩ := bom_get heq
     omega
   | false =>
-  have hbody := body_of_trace ht hbm (fun _ hp0 hc => by obtain ⟨_, h0, _⟩ := hc; rw [hp0] at hp; rw [← hp] at h0; exact Nat.lt_irrefl 0 h0)
+  have hbody := body_of_trace ht hbm (fun _ hp0 hc => by
+    obtain ⟨_, h0, _⟩ := hc; rw [hp0] at hp; rw [← hp] at h0; exact Nat.lt_irrefl 0 h0)
   rcases Nat.lt_or_ge r.phase.rank 1 with h0 | h1
   · have h0 : r.phase.rank = 0 := by omega
     refine rank0_finish ht h0 hbm hp hbody fun ha => ?_
@@ -1489,8 +1515,9 @@ theorem finish_refuse [FromJson α] {β : Type} {o : StreamOptions} {t : ByteArr
     · split at h <;> cases h
     · cases h
   · have h1 : r.phase.rank = 1 := by have := Phase.rank_le r.phase; omega
-    rw [body_split1 ht hi h1 hbody, List.drop_eq_nil_of_le (by simp; omega), List.append_nil]
-    obtain ⟨qs, hA, hq⟩ := trace_q1 ht h1
+    rw [body_split_rank1 ht hi h1 hbody, List.drop_eq_nil_of_le (by simp only [Array.length_toList, ByteArray.size_data]; omega),
+      List.append_nil]
+    obtain ⟨qs, hA, hq⟩ := trace_q_rank1 ht h1
     rw [arun_append hA]
     obtain ⟨hbuf, -, hlt, -⟩ := hi.buf h1
     have hw : ∀ h : 0 < r.buf.size, isWs r.buf[0] = false := fun h => by obtain ⟨_, h'⟩ := ht.first h1; exact h'

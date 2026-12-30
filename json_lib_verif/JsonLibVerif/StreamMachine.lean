@@ -196,12 +196,14 @@ theorem aString_proj (i : Nat) (b : UInt8) (nm esc : Bool) (s : StringState) (t 
   | hex n =>
     simp only
     by_cases h1 : isHex b = true
-    · simp [h1, proj, Except.toOption]; cases n <;> rfl
+    · simp only [Except.toOption, h1, ↓reduceIte, Option.map_some, proj, Option.some.injEq, Prod.mk.injEq, Control.string.injEq,
+        true_and, and_true]; cases n <;> rfl
     · simp [h1, Except.toOption]
   | utf8 n lo hi =>
     simp only
     by_cases h1 : lo ≤ b ∧ b ≤ hi
-    · simp only [h1, and_self, ↓reduceIte]; simp [proj, Except.toOption]; cases n <;> rfl
+    · simp only [h1, and_self, ↓reduceIte]; simp only [Except.toOption, Option.map_some, proj, Option.some.injEq, Prod.mk.injEq,
+        Control.string.injEq, true_and, and_true]; cases n <;> rfl
     · simp only [h1, ↓reduceIte]; simp [Except.toOption]
 
 theorem astep_proj (i : Nat) (b : UInt8) (s : State) : (step i b s).toOption.map proj = astep (proj s) b := by
@@ -241,7 +243,7 @@ theorem astep_proj (i : Nat) (b : UInt8) (s : State) : (step i b s).toOption.map
   | number s =>
     simp only [step, proj, astep]
     cases h : s.step b with
-    | some s' => simp [Except.toOption, proj]
+    | some s' => simp only [Except.toOption, Option.map_some, proj]
     | none =>
       simp only
       split
@@ -249,7 +251,7 @@ theorem astep_proj (i : Nat) (b : UInt8) (s : State) : (step i b s).toOption.map
       · simp [Except.toOption]
   | literal rest =>
     cases rest with
-    | nil => simp [step, proj, astep, Except.toOption]
+    | nil => simp only [Except.toOption, step, Option.map_none, astep, proj]
     | cons x r =>
       simp only [step, proj, astep]
       split
@@ -275,7 +277,7 @@ theorem run_ok_iff (a : ByteArray) : ∀ (i : Nat) (s : State), (run a i s).isOk
   | zero =>
     intro s
     have hi : ¬ i < a.size := by omega
-    have hd : a.data.toList.drop i = [] := List.drop_eq_nil_of_le (by simp; omega)
+    have hd : a.data.toList.drop i = [] := List.drop_eq_nil_of_le (by simp only [Array.length_toList, ByteArray.size_data]; omega)
     rw [run, dite_eq_right_iff.2 (fun h => absurd h hi), hd, arun, afold]
     have := afinish_proj i s
     revert this
@@ -344,9 +346,10 @@ theorem aString_lift (b : UInt8) (nm esc : Bool) (s : StringState) (st S : List 
     simp only
     repeat' (split <;> try simp_all [lift])
   | escape => simp only; repeat' (split <;> try simp_all [lift])
-  | hex n => simp only; split <;> simp [lift]
+  | hex n => simp only; split <;> simp only [lift, Option.map_some, Option.map_none]
   | utf8 n lo hi => simp only; split <;> simp [lift]
 
+/-- A step of the machine does not look at the stack below what it reads: it is the same on a longer stack. -/
 theorem astep_lift {c c' : Control} {st st' : List Bool} {b : UInt8} (S : List Bool) (h : astep (c, st) b = some (c', st')) :
     astep (c, st ++ S) b = some (c', st' ++ S) := by
   have hv : ∀ {st0}, aValue b st0 = some (c', st') → aValue b (st0 ++ S) = some (c', st' ++ S) := fun h => by
@@ -407,7 +410,7 @@ theorem astep_lift {c c' : Control} {st st' : List Bool} {b : UInt8} (S : List B
       · simp only [hc, Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at h
   | literal rest =>
     cases rest with
-    | nil => simp [astep] at h
+    | nil => simp only [astep, reduceCtorEq] at h
     | cons x r =>
       simp only [astep] at h ⊢
       by_cases hx : b = x
@@ -479,7 +482,7 @@ theorem astep_lift_none {c : Control} {st : List Bool} {b : UInt8} (S : List Boo
       · simp only [hc, Bool.false_eq_true, ↓reduceIte]
   | literal rest =>
     cases rest with
-    | nil => simp [astep]
+    | nil => simp only [astep]
     | cons x r =>
       simp only [astep] at h ⊢
       by_cases hx : b = x
@@ -491,14 +494,17 @@ theorem astep_lift_none {c : Control} {st : List Bool} {b : UInt8} (S : List Boo
 
 theorem bit_iff (k : UInt64) (i : Nat) (hi : i < 64) :
     ((k >>> i.toUInt64) &&& 1 = 1) ↔ k.toNat.testBit i = true := by
-  have hi' : (i.toUInt64).toNat % 64 = i := by simp; omega
+  have hi' : (i.toUInt64).toNat % 64 = i := by simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.reducePow, Nat.reduceDvd,
+    Nat.mod_mod_of_dvd, Nat.mod_succ_eq_iff_lt, Nat.succ_eq_add_one, Nat.reduceAdd]; omega
   rw [← UInt64.toNat_inj, UInt64.toNat_and, UInt64.toNat_shiftRight, hi', Nat.testBit]
   simp [Nat.shiftRight_eq_div_pow]
 
 theorem one_shl (j : Nat) (hj : j < 64) : ((1 : UInt64) <<< j.toUInt64).toNat = 2 ^ j := by
-  have hj' : (j.toUInt64).toNat % 64 = j := by simp; omega
+  have hj' : (j.toUInt64).toNat % 64 = j := by simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.reducePow, Nat.reduceDvd,
+    Nat.mod_mod_of_dvd, Nat.mod_succ_eq_iff_lt, Nat.succ_eq_add_one, Nat.reduceAdd]; omega
   rw [UInt64.toNat_shiftLeft, hj']
-  simp [Nat.shiftLeft_eq]
+  simp only [UInt64.reduceToNat, Nat.shiftLeft_eq, Nat.one_mul, Nat.reducePow, Nat.mod_succ_eq_iff_lt, Nat.succ_eq_add_one,
+    Nat.reduceAdd, gt_iff_lt]
   exact Nat.pow_lt_pow_right (by omega) hj
 
 theorem bit_or (k : UInt64) (i j : Nat) (hj : j < 64) :
@@ -549,12 +555,12 @@ theorem aAfter_some {b : UInt8} {st : List Bool} {q' : Q} (h : aAfter b st = som
       · by_cases h1 : b = 0x2C
         · simp only [h1, ↓reduceIte, Option.some.injEq] at h; exact .inl ⟨h1, by rw [← h]; rfl⟩
         · by_cases h2 : b = 0x5D
-          · subst h2; simp at h; exact .inr ⟨rfl, h.symm⟩
+          · subst h2; simp +decide only [↓reduceIte, Option.some.injEq] at h; exact .inr ⟨rfl, h.symm⟩
           · simp [h1, h2] at h
       · by_cases h1 : b = 0x2C
         · simp only [h1, ↓reduceIte, Option.some.injEq] at h; exact .inl ⟨h1, by rw [← h]; rfl⟩
         · by_cases h2 : b = 0x7D
-          · subst h2; simp at h; exact .inr ⟨rfl, h.symm⟩
+          · subst h2; simp +decide only [↓reduceIte, Option.some.injEq] at h; exact .inr ⟨rfl, h.symm⟩
           · simp [h1, h2] at h
 
 theorem aValue_some {b : UInt8} {st : List Bool} {q' : Q} (h : aValue b st = some q') :
@@ -565,26 +571,26 @@ theorem aValue_some {b : UInt8} {st : List Bool} {q' : Q} (h : aValue b st = som
         (b = 0x66 ∧ q' = (.literal [0x61, 0x6C, 0x73, 0x65], st)))) := by
   unfold aValue at h
   by_cases h1 : b = 0x22
-  · subst h1; simp at h; exact .inl ⟨rfl, h.symm⟩
+  · subst h1; simp only [↓reduceIte, Option.some.injEq] at h; exact .inl ⟨rfl, h.symm⟩
   by_cases h2 : b = 0x5B
-  · subst h2; simp at h; exact .inr (.inl ⟨rfl, h.symm⟩)
+  · subst h2; simp +decide only [↓reduceIte, Option.some.injEq] at h; exact .inr (.inl ⟨rfl, h.symm⟩)
   by_cases h3 : b = 0x7B
-  · subst h3; simp at h; exact .inr (.inr (.inl ⟨rfl, h.symm⟩))
+  · subst h3; simp +decide only [↓reduceIte, Option.some.injEq] at h; exact .inr (.inr (.inl ⟨rfl, h.symm⟩))
   simp only [h1, h2, h3, ↓reduceIte] at h
   refine .inr (.inr (.inr ?_))
   by_cases h4 : b = 0x2D
-  · subst h4; simp at h; exact ⟨by decide, .inl ⟨_, h.symm⟩⟩
+  · subst h4; simp only [↓reduceIte, Option.some.injEq] at h; exact ⟨by decide, .inl ⟨_, h.symm⟩⟩
   by_cases h5 : b = 0x30
-  · subst h5; simp at h; exact ⟨by decide, .inl ⟨_, h.symm⟩⟩
+  · subst h5; simp +decide only [↓reduceIte, Option.some.injEq] at h; exact ⟨by decide, .inl ⟨_, h.symm⟩⟩
   by_cases h6 : isDigit b = true
   · simp only [h4, h5, h6, ↓reduceIte, Option.some.injEq] at h
     exact ⟨by simp [isScalarByte, h6], .inl ⟨_, h.symm⟩⟩
   by_cases h7 : b = 0x6E
-  · subst h7; simp [isDigit] at h; exact ⟨by decide, .inr (.inl ⟨rfl, h.symm⟩)⟩
+  · subst h7; simp +decide only [↓reduceIte, Option.some.injEq] at h; exact ⟨by decide, .inr (.inl ⟨rfl, h.symm⟩)⟩
   by_cases h8 : b = 0x74
-  · subst h8; simp [isDigit] at h; exact ⟨by decide, .inr (.inr (.inl ⟨rfl, h.symm⟩))⟩
+  · subst h8; simp +decide only [↓reduceIte, Option.some.injEq] at h; exact ⟨by decide, .inr (.inr (.inl ⟨rfl, h.symm⟩))⟩
   by_cases h9 : b = 0x66
-  · subst h9; simp [isDigit] at h; exact ⟨by decide, .inr (.inr (.inr ⟨rfl, h.symm⟩))⟩
+  · subst h9; simp +decide only [↓reduceIte, Option.some.injEq] at h; exact ⟨by decide, .inr (.inr (.inr ⟨rfl, h.symm⟩))⟩
   simp [h4, h5, h6, h7, h8, h9] at h
 
 /-- Not a string. -/
@@ -626,7 +632,8 @@ theorem cls_value {b : UInt8} {st : List Bool} {q' : Q} (ha : aValue b st = some
         (intro l hl; simp only at hl; cases hl <;> decide)
 
 theorem cls_same {b : UInt8} {st : List Bool} {c : Control} (hc : NotStr c) (hl : LitOk c) (h1 : b ≠ 0x22) (h2 : b ≠ 0x5B)
-    (h3 : b ≠ 0x7B) (h4 : b ≠ 0x5D) (h5 : b ≠ 0x7D) : Cls b st (c, st) := .inr (.inr (.inr (.inr ⟨h1, h2, h3, h4, h5, rfl, hc, hl⟩)))
+    (h3 : b ≠ 0x7B) (h4 : b ≠ 0x5D) (h5 : b ≠ 0x7D) : Cls b st (c, st) :=
+  .inr (.inr (.inr (.inr ⟨h1, h2, h3, h4, h5, rfl, hc, hl⟩)))
 
 theorem astep_class {c : Control} {st : List Bool} {b : UInt8} {q' : Q} (hc : NotStr c) (hl : LitOk c)
     (h : astep (c, st) b = some q') :
@@ -677,7 +684,9 @@ theorem astep_class {c : Control} {st : List Bool} {b : UInt8} {q' : Q} (hc : No
     · simp only [h0, Bool.false_eq_true, ↓reduceIte] at h
       split at h
       · simp only [Option.some.injEq] at h; subst h
-        rename_i hb; subst hb; exact cls_same (fun _ _ _ h => by cases h) (fun _ h => by cases h) (by decide) (by decide) (by decide) (by decide) (by decide)
+        rename_i hb; subst hb
+        exact cls_same (fun _ _ _ h => by cases h) (fun _ h => by cases h) (by decide) (by decide) (by decide) (by decide)
+          (by decide)
       · cases h
   | after => exact cls_after h
   | string nm e ss => exact absurd rfl (hc nm e ss)
@@ -695,7 +704,7 @@ theorem astep_class {c : Control} {st : List Bool} {b : UInt8} {q' : Q} (hc : No
       · cases h
   | literal rest =>
     cases rest with
-    | nil => simp [astep] at h
+    | nil => simp only [astep, reduceCtorEq] at h
     | cons x r =>
       simp only [astep] at h
       split at h
@@ -721,11 +730,13 @@ and objects as the scan counts, with their kinds in the bits of the scan. -/
     q.2.length = s.depth ∧ KindsOk s.kinds q.2
   else s.esc = false ∧ 0 < s.depth ∧ q.2.length = s.depth ∧ KindsOk s.kinds q.2 ∧ NotStr q.1 ∧ LitOk q.1
 
-theorem getD_append_left {l : List Bool} {i : Nat} (x : Bool) (h : i < l.length) : (l ++ [x])[i]?.getD false = l[i]?.getD false := by
+theorem getD_append_left {l : List Bool} {i : Nat} (x : Bool) (h : i < l.length) :
+    (l ++ [x])[i]?.getD false = l[i]?.getD false := by
   rw [List.getElem?_append_left h]
 
 theorem kinds_push {k : UInt64} {st : List Bool} (hk : KindsOk k st) (b : UInt8) :
-    KindsOk (if st.length < 64 && b = 0x7B then k ||| ((1 : UInt64) <<< st.length.toUInt64) else k) (decide (b = 0x7B) :: st) := by
+    KindsOk (if st.length < 64 && b = 0x7B then k ||| ((1 : UInt64) <<< st.length.toUInt64) else k)
+      (decide (b = 0x7B) :: st) := by
   intro i hi
   rw [List.reverse_cons]
   have hr : st.reverse.length = st.length := List.length_reverse
@@ -733,7 +744,7 @@ theorem kinds_push {k : UInt64} {st : List Bool} (hk : KindsOk k st) (b : UInt8)
   · rw [List.getElem?_append_left (by omega), ← hk i hi]
     split
     · rename_i hc; simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-      rw [bit_or _ _ _ hc.1]; simp; omega
+      rw [bit_or _ _ _ hc.1]; simp only [Bool.or_eq_left_iff_imp, decide_eq_true_eq]; omega
     · rfl
   · subst h
     rw [List.getElem?_append_right (by omega), hr, Nat.sub_self]
@@ -746,12 +757,13 @@ theorem kinds_push {k : UInt64} {st : List Bool} (hk : KindsOk k st) (b : UInt8)
       rw [bit_or _ _ _ hc.1, hc.2]; simp
     · rename_i hc; simp only [Bool.and_eq_true, decide_eq_true_eq, not_and] at hc
       rw [h0]; simp [hc hi]
-  · rw [List.getElem?_eq_none (by simp; omega)]
+  · rw [List.getElem?_eq_none
+      (by simp only [List.length_append, List.length_reverse, List.length_cons, List.length_nil, Nat.zero_add]; omega)]
     have h0 := hk i hi
     rw [List.getElem?_eq_none (by omega)] at h0
     split
     · rename_i hc; simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-      rw [bit_or _ _ _ hc.1, h0]; simp; omega
+      rw [bit_or _ _ _ hc.1, h0]; simp only [Option.getD_none, Bool.false_or, decide_eq_false_iff_not, ne_eq]; omega
     · exact h0
 
 theorem kinds_top {k : UInt64} {x : Bool} {r : List Bool} (hk : KindsOk k (x :: r)) (h : r.length < 64) :
@@ -789,10 +801,11 @@ theorem kinds_pop {k : UInt64} {x : Bool} {r : List Bool} (hk : KindsOk k (x :: 
       rw [bit_iff _ _ hi, h0] at this
       simpa using this
   · rw [List.getElem?_eq_none (by omega)]
-    rw [List.getElem?_eq_none (by simp; omega)] at h0
+    rw [List.getElem?_eq_none
+      (by simp only [List.length_append, List.length_reverse, List.length_cons, List.length_nil, Nat.zero_add]; omega)] at h0
     split
     · rename_i hc; simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-      rw [bit_xor _ _ _ hc.1, h0]; simp; omega
+      rw [bit_xor _ _ _ hc.1, h0]; simp only [Option.getD_none, Bool.false_bne, decide_eq_false_iff_not, ne_eq]; omega
     · exact h0
 
 
@@ -823,7 +836,7 @@ theorem aString_some {b : UInt8} {nm e : Bool} {ss : StringState} {st : List Boo
     by_cases h1 : b = 0x22
     · simp only [h1, ↓reduceIte, Option.some.injEq] at h; exact .inl ⟨rfl, h1, h.symm⟩
     by_cases h2 : b = 0x5C
-    · subst h2; simp at h
+    · subst h2; simp +decide only [↓reduceIte, Option.some.injEq] at h
       exact .inr ⟨_, _, h.symm, by simp, .inr h1, fun _ _ _ h => by cases h⟩
     by_cases h3 : isPlain b = true
     · simp only [h1, h2, h3, ↓reduceIte, Option.some.injEq] at h
@@ -853,7 +866,7 @@ theorem aString_some {b : UInt8} {nm e : Bool} {ss : StringState} {st : List Boo
     · simp only [h1, ↓reduceIte, Option.some.injEq] at h
       exact .inr ⟨_, _, h.symm, by simp, .inl rfl, fun _ _ _ h => by cases h⟩
     by_cases h2 : b = 0x75
-    · subst h2; simp [isSimpleEscape] at h
+    · subst h2; simp +decide only [↓reduceIte, Option.some.injEq] at h
       exact .inr ⟨_, _, h.symm, by simp, .inl rfl, fun _ _ _ h => by cases h⟩
     · simp [h1, h2] at h
   | hex n =>
@@ -862,7 +875,8 @@ theorem aString_some {b : UInt8} {nm e : Bool} {ss : StringState} {st : List Boo
     · simp only [h1, ↓reduceIte, Option.some.injEq] at h
       have hb : b ≠ 0x5C := by rintro rfl; revert h1; decide
       have hb' : b ≠ 0x22 := by rintro rfl; revert h1; decide
-      refine .inr ⟨_, _, h.symm, by cases n <;> simp [hb], .inr hb', fun _ _ _ h => by cases n <;> cases h⟩
+      refine .inr ⟨_, _, h.symm, by cases n <;> simp only [reduceCtorEq, ne_eq, not_false_eq_true, hb, and_false], .inr hb',
+        fun _ _ _ h => by cases n <;> cases h⟩
     · simp [h1] at h
   | utf8 n lo hi =>
     simp only at h
@@ -871,7 +885,7 @@ theorem aString_some {b : UInt8} {nm e : Bool} {ss : StringState} {st : List Boo
       have hl := hss n lo hi rfl
       have hb : b ≠ 0x5C := by rintro rfl; have := h1.1; revert hl this; generalize lo = x; revert x; decide
       have hb' : b ≠ 0x22 := by rintro rfl; have := h1.1; revert hl this; generalize lo = x; revert x; decide
-      refine .inr ⟨_, _, h.symm, by cases n <;> simp [hb], .inr hb', ?_⟩
+      refine .inr ⟨_, _, h.symm, by cases n <;> simp only [reduceCtorEq, ne_eq, not_false_eq_true, hb, and_false], .inr hb', ?_⟩
       intro n' lo' hi' he; cases n <;> simp only [StringState.utf8.injEq, reduceCtorEq] at he
       obtain ⟨-, rfl, -⟩ := he; decide
     · simp only [h1, ↓reduceIte, reduceCtorEq] at h
@@ -928,12 +942,13 @@ theorem corr_go {s s' : Scan} {q q' : Q} {b : UInt8} (hc : Corr s q) (hg : scanS
         · simp [hd1] at hg
         simp only [hd1, ↓reduceIte, Step.go.injEq] at hg; subst hg
         simp only [astep] at hq
-        have hr : r ≠ [] := by rintro rfl; simp at hlen; omega
+        have hr : r ≠ [] := by rintro rfl; simp only [List.length_nil, Nat.zero_add] at hlen; omega
         by_cases hx : b = x
         · simp only [hx, hr, ↓reduceIte, Option.some.injEq] at hq; subst hq
           rw [corr_scalar]
           obtain ⟨y, r', rfl⟩ := List.exists_cons_of_ne_nil hr
-          exact ⟨rfl, .inr ⟨y, r', rfl, by simp at hlen ⊢; omega, fun z hz => hall z (List.mem_cons_of_mem _ hz)⟩⟩
+          exact ⟨rfl, .inr ⟨y, r', rfl, by simp only [List.length_cons] at hlen ⊢; omega,
+            fun z hz => hall z (List.mem_cons_of_mem _ hz)⟩⟩
         · simp [hx] at hq
     · simp [hsb] at hg
   | false =>
@@ -951,9 +966,10 @@ theorem corr_go {s s' : Scan} {q q' : Q} {b : UInt8} (hc : Corr s q) (hg : scanS
       simp only [Bool.false_eq_true, ↓reduceIte] at hg
       by_cases hd : d = 0
       · simp [hd] at hg
-      simp [hd] at hg; subst hg
+      simp +decide only [↓reduceIte, hd, Step.go.injEq] at hg; subst hg
       rw [corr_out]
-      exact ⟨rfl, by omega, hl, hk, (by cases nm <;> exact fun _ _ _ h => by cases h), (by cases nm <;> exact fun _ h => by cases h)⟩
+      exact ⟨rfl, by omega, hl, hk, (by cases nm <;> exact fun _ _ _ h => by cases h),
+        (by cases nm <;> exact fun _ h => by cases h)⟩
     · cases esc with
       | true =>
         simp only [↓reduceIte, Step.go.injEq] at hg; subst hg
@@ -968,7 +984,7 @@ theorem corr_go {s s' : Scan} {q q' : Q} {b : UInt8} (hc : Corr s q) (hg : scanS
           rw [corr_str]
           exact ⟨⟨nm, e', ss', rfl, (by simp [hss', hne', h5]), hnm, hok⟩, hl, hk⟩
         · have h2 : b ≠ 0x22 := hne.resolve_left hne'
-          simp [h5, h2] at hg; subst hg
+          simp only [h5, ↓reduceIte, h2, Step.go.injEq] at hg; subst hg
           rw [corr_str]
           exact ⟨⟨nm, e', ss', rfl, (by simp [hss', h5]), hnm, hok⟩, hl, hk⟩
   | false =>
@@ -983,15 +999,17 @@ theorem corr_go {s s' : Scan} {q q' : Q} {b : UInt8} (hc : Corr s q) (hg : scanS
     · simp only [↓reduceIte, Step.go.injEq] at hg; subst hg
       obtain ⟨c', st'⟩ := q'; simp only at h1 h2; subst h1 h2
       rw [corr_str]
-      exact ⟨⟨nm, false, .plain, rfl, (by simp), (fun h => by subst h; simp at hl; omega), (fun _ _ _ h => by cases h)⟩, hl, hk⟩
-    · simp at hg; subst hg
+      exact ⟨⟨nm, false, .plain, rfl, (by simp), (fun h => by subst h; simp only [List.length_nil] at hl; omega),
+        (fun _ _ _ h => by cases h)⟩, hl, hk⟩
+    · simp +decide only [↓reduceIte, decide_false, Bool.and_false, Bool.false_eq_true, Step.go.injEq] at hg; subst hg
       obtain ⟨c', st'⟩ := q'; simp only at h1 h2; subst h1 h2
       rw [corr_out]
       refine ⟨rfl, by omega, (by simp [hl]), ?_, (fun _ _ _ h => by cases h), (fun _ h => by cases h)⟩
       have := kinds_push hk 0x5B
       rw [hl] at this
       simpa using this
-    · simp at hg; subst hg
+    · simp +decide only [↓reduceIte, decide_true, Bool.and_true, decide_eq_true_eq, Nat.toUInt64_eq,
+        Step.go.injEq] at hg; subst hg
       obtain ⟨c', st'⟩ := q'; simp only at h1 h2; subst h1 h2
       rw [corr_out]
       refine ⟨rfl, by omega, (by simp [hl]), ?_, (fun _ _ _ h => by cases h), (fun _ h => by cases h)⟩
@@ -1010,7 +1028,7 @@ theorem corr_go {s s' : Scan} {q q' : Q} {b : UInt8} (hc : Corr s q) (hg : scanS
       · simp only [h0, ↓reduceIte, Step.go.injEq] at hg; subst hg
         rw [corr_out]
         exact ⟨rfl, by omega, rfl, hpop, (fun _ _ _ h => by cases h), (fun _ h => by cases h)⟩
-    · simp [h1, h2, h3, h4, h5] at hg; subst hg
+    · simp only [h1, ↓reduceIte, h2, decide_false, h3, Bool.or_self, Bool.false_eq_true, h4, h5, Step.go.injEq] at hg; subst hg
       obtain ⟨c', st'⟩ := q'; simp only at h6 h7 h8; subst h6
       rw [corr_out]
       exact ⟨rfl, hd, hl, hk, h7, h8⟩
@@ -1058,7 +1076,7 @@ theorem corr_stop {s s' : Scan} {q : Q} {b : UInt8} {n : Nat} {st : Stop} (hc : 
     simp only at hc1; subst hc1
     simp only [scanStep, Bool.false_eq_true, ↓reduceIte] at hg
     cases esc with
-    | true => simp at hg
+    | true => simp only [↓reduceIte, reduceCtorEq] at hg
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte] at hg
       by_cases h5 : b = 0x5C
@@ -1151,10 +1169,12 @@ theorem corr_first {b : UInt8} {q : Q} (hw : isWs b = false) (h : astep (.value,
       generalize (firstScan b).norm = sc at hd hsc ⊢
       obtain ⟨d', k', st', e', sc'⟩ := sc
       simp only at hd hsc; subst hd hsc; exact corr_scalar
-    have hsc : (firstScan b).norm.scalar = true := by simp [firstScan, Scan.norm, h4, h5, h6]
+    have hsc : (firstScan b).norm.scalar = true := by simp only [Scan.norm, firstScan, h5, ↓reduceIte, h6, h4, Bool.or_eq_true,
+      decide_eq_true_eq]
     rcases he with ⟨ns, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     · have hn : b ≠ 0x74 ∧ b ≠ 0x6E ∧ b ≠ 0x66 := by
-        refine ⟨?_, ?_, ?_⟩ <;> (rintro rfl; simp [aValue, isDigit] at h)
+        refine ⟨?_, ?_, ?_⟩ <;> (rintro rfl; simp +decide only [aValue, ↓reduceIte, Option.some.injEq, Prod.mk.injEq,
+          reduceCtorEq, and_true] at h)
       rw [hf 0 (by simp [firstScan, Scan.norm, h4, h5, h6, hn.1, hn.2.1, hn.2.2]) hsc]
       exact ⟨rfl, .inl ⟨rfl, ns, rfl⟩⟩
     · rw [hf 3 (by decide) hsc]; exact ⟨rfl, .inr ⟨_, _, rfl, rfl, by decide⟩⟩
@@ -1163,8 +1183,8 @@ theorem corr_first {b : UInt8} {q : Q} (hw : isWs b = false) (h : astep (.value,
 
 
 /-- A byte that the scan takes, refused by the machine on the value alone, is refused inside arrays and objects. -/
-theorem corr_lift_none {s : Scan} {q : Q} {b : UInt8} (S : List Bool) (hc : Corr s q) (hb : s.scalar = true → isScalarByte b = true)
-    (h : astep q b = none) : astep (lift q S) b = none := by
+theorem corr_lift_none {s : Scan} {q : Q} {b : UInt8} (S : List Bool) (hc : Corr s q)
+    (hb : s.scalar = true → isScalarByte b = true) (h : astep q b = none) : astep (lift q S) b = none := by
   obtain ⟨d, k, str, esc, scl⟩ := s
   obtain ⟨c, st⟩ := q
   apply astep_lift_none S h
@@ -1181,7 +1201,7 @@ theorem corr_lift_none {s : Scan} {q : Q} {b : UInt8} (S : List Bool) (hc : Corr
     | false =>
       rw [corr_out] at hc
       obtain ⟨-, hd, hl, -⟩ := hc
-      exact .inl fun h => by simp only at hl h; rw [h] at hl; simp at hl; omega
+      exact .inl fun h => by simp only at hl h; rw [h] at hl; simp only [List.length_nil] at hl; omega
 
 /-- A number or a literal that the machine has not completed, followed by a byte that cannot stand in it, is refused, inside
 any arrays and objects. -/
@@ -1246,7 +1266,7 @@ theorem scanRef_eq_scanL (a : ByteArray) (e : Nat) :
   intro s i
   induction h : a.size - i generalizing s i with
   | zero =>
-    have hd : a.data.toList.drop i = [] := List.drop_eq_nil_of_le (by simp; omega)
+    have hd : a.data.toList.drop i = [] := List.drop_eq_nil_of_le (by simp only [Array.length_toList, ByteArray.size_data]; omega)
     rw [hd, List.take_nil, scanL, scanRef_end (by omega)]
   | succ n ih =>
     by_cases he : i < e
@@ -1420,7 +1440,7 @@ theorem aString_nm (b : UInt8) (e : Bool) (ss : StringState) (st : List Bool) :
     simp only
     repeat' (split <;> try simp_all [nameMap])
   | escape => simp only; repeat' (split <;> try simp_all [nameMap])
-  | hex n => simp only; split <;> simp [nameMap]
+  | hex n => simp only; split <;> simp only [Option.map_some, nameMap, Option.map_none]
   | utf8 n lo hi => simp only; split <;> simp [nameMap]
 
 theorem name_comm (s : Scan) (q : Q) (b : UInt8) (hg : s.str = true ∧ s.depth = 0 ∧ s.scalar = false) (hc : Corr s q) :
@@ -1438,21 +1458,22 @@ theorem name_comm (s : Scan) (q : Q) (b : UInt8) (hg : s.str = true ∧ s.depth 
   simp only [nameMap, astep]
   rw [show ([] : List Bool) ++ [true] = [] ++ [true] from rfl, aString_nm]
 
-theorem name_G (s : Scan) (b : UInt8) (s' : Scan) (hg : s.str = true ∧ s.depth = 0 ∧ s.scalar = false)
+/-- A step of the scan inside a string outside arrays and objects stays inside a string outside arrays and objects. -/
+theorem topStr_go (s : Scan) (b : UInt8) (s' : Scan) (hg : s.str = true ∧ s.depth = 0 ∧ s.scalar = false)
     (h : scanStep s b = .go s') : s'.str = true ∧ s'.depth = 0 ∧ s'.scalar = false := by
   obtain ⟨d, k, str, esc, scl⟩ := s
   obtain ⟨h1, h2, h3⟩ := hg
   simp only at h1 h2 h3; subst h1 h2 h3
   simp only [scanStep, Bool.false_eq_true, ↓reduceIte] at h
   cases esc with
-  | true => simp at h; subst h; simp
+  | true => simp only [↓reduceIte, Step.go.injEq] at h; subst h; simp only [and_self]
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte] at h
     by_cases h5 : b = 0x5C
-    · simp [h5] at h; subst h; simp
+    · simp only [h5, ↓reduceIte, Step.go.injEq] at h; subst h; simp
     by_cases h2 : b = 0x22
     · simp [h2] at h
-    · simp [h5, h2] at h; subst h; simp
+    · simp only [h5, ↓reduceIte, h2, Step.go.injEq] at h; subst h; simp
 
 theorem name_first {cn : Control} (hcn : cn = .name ∨ cn = .nameOrClose) :
     astep (cn, [true]) 0x22 = some (nameMap (.string false false .plain, [])) := by
@@ -1469,7 +1490,7 @@ theorem name_close {xs : List UInt8} {cn : Control} (hcn : cn = .name ∨ cn = .
   simp only [arun, List.cons_append, afold, show astep (.value, []) 0x22 = some (.string false false .plain, []) from rfl]
     at hbad
   have hc0 : Corr (firstScan 0x22).norm (.string false false .plain, []) := corr_first (by decide) rfl
-  obtain ⟨hF, hC⟩ := corr_fold nameMap (fun s => s.str = true ∧ s.depth = 0 ∧ s.scalar = false) name_G
+  obtain ⟨hF, hC⟩ := corr_fold nameMap (fun s => s.str = true ∧ s.depth = 0 ∧ s.scalar = false) topStr_go
     (fun s q b hg hc _ => name_comm s q b hg hc) xs _ _ 1 (by decide) hc0 hm
   rw [afold_append, hF]
   rw [afold_append] at hbad
@@ -1481,7 +1502,8 @@ theorem name_close {xs : List UInt8} {cn : Control} (hcn : cn = .name ∨ cn = .
     rw [hsc] at hc1
     simp only [Option.map_some, Option.bind_some, afold]
     rw [name_comm _ q1 0x22 (by decide) hc1]
-    obtain ⟨-, hcl, -, -⟩ := corr_stop hc1 (show scanStep ⟨0, 0, true, false, false⟩ 0x22 = .stop 1 .closed ⟨0, 0, false, false, false⟩ from rfl)
+    obtain ⟨-, hcl, -, -⟩ := corr_stop hc1
+      (show scanStep ⟨0, 0, true, false, false⟩ 0x22 = .stop 1 .closed ⟨0, 0, false, false, false⟩ from rfl)
     cases h2 : astep q1 0x22 with
     | none => rfl
     | some q2 =>
@@ -1494,7 +1516,7 @@ theorem name_finish {xs : List UInt8} {cn : Control} (hcn : cn = .name ∨ cn = 
     (hm : (scanL (firstScan 0x22).norm xs 1).stop = .more) : arun (0x22 :: xs) (cn, [true]) = false := by
   simp only [arun, afold, name_first hcn]
   have hc0 : Corr (firstScan 0x22).norm (.string false false .plain, []) := corr_first (by decide) rfl
-  obtain ⟨hF, -⟩ := corr_fold nameMap (fun s => s.str = true ∧ s.depth = 0 ∧ s.scalar = false) name_G
+  obtain ⟨hF, -⟩ := corr_fold nameMap (fun s => s.str = true ∧ s.depth = 0 ∧ s.scalar = false) topStr_go
     (fun s q b hg hc _ => name_comm s q b hg hc) xs _ _ 1 (by decide) hc0 hm
   rw [hF]
   cases afold xs (.string false false .plain, []) with
@@ -1505,7 +1527,8 @@ theorem name_finish {xs : List UInt8} {cn : Control} (hcn : cn = .name ∨ cn = 
 
 /-- Outside arrays and objects, after the first byte of a value that is not a number, the machine is never in a number, nor
 expecting a value or a name. -/
-@[expose] def NoNum (q : Q) : Prop := LitOk q.1 ∧ (q.2 = [] → q.1 = .after ∨ (∃ l, q.1 = .literal l) ∨ ∃ e ss, q.1 = .string false e ss)
+@[expose] def NoNum (q : Q) : Prop :=
+  LitOk q.1 ∧ (q.2 = [] → q.1 = .after ∨ (∃ l, q.1 = .literal l) ∨ ∃ e ss, q.1 = .string false e ss)
 
 theorem aString_shape {b : UInt8} {nm e : Bool} {ss : StringState} {st : List Bool} {q' : Q}
     (h : aString b nm e ss st = some q') :
@@ -1585,8 +1608,8 @@ theorem astep_noNum {q q' : Q} {b : UInt8} (hq : NoNum q) (h : astep q b = some 
           split at h
           · rename_i hx; subst hx; exact absurd this (by decide)
           · cases h
-    · exact ⟨(by rw [h1]; exact fun _ h => by cases h), by rw [h2]; simp⟩
-    · exact ⟨(by rw [h1]; exact fun _ h => by cases h), by rw [h2]; simp⟩
+    · exact ⟨(by rw [h1]; exact fun _ h => by cases h), by rw [h2]; simp only [reduceCtorEq, Bool.exists_bool, false_implies]⟩
+    · exact ⟨(by rw [h1]; exact fun _ h => by cases h), by rw [h2]; simp only [reduceCtorEq, Bool.exists_bool, false_implies]⟩
     · exact ⟨(by rw [h1]; exact fun _ h => by cases h), fun _ => .inl h1⟩
     · refine ⟨h4, fun h0 => ?_⟩
       rw [h2] at h0

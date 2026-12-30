@@ -630,7 +630,7 @@ theorem lastOk_scan {buf a : ByteArray} (ha : a.size < USize.size) {e i : Nat} {
 
 theorem scanOf_one {b : UInt8} {sc : Scan} (h : sc.norm = (firstScan b).norm) : ScanOf (ByteArray.empty.push b) sc := by
   have e : (ByteArray.empty.push b)[0]'(by simp [ByteArray.size_push]) = b := rfl
-  have hz : (ByteArray.empty.push b).size = 1 := by simp [ByteArray.size_push]
+  have hz : (ByteArray.empty.push b).size = 1 := by simp only [ByteArray.size_push, ByteArray.size_empty, Nat.zero_add]
   refine ⟨by omega, ?_, ?_⟩
   · rw [scanRef_end (by omega)]; rfl
   · rw [scanRef_end (by omega), e, carry_out]; exact h
@@ -657,7 +657,8 @@ theorem scanOf_append {x y : ByteArray} {sc : Scan} (h : ScanOf x sc) (hy : 0 < 
     rw [scanRef_append (a := x) y _ _ (by omega)]
     have e0 : scanRef x (x ++ y).size (firstScan x[0]).norm 1 = scanRef x x.size (firstScan x[0]).norm 1 := by
       rw [← scanRef_min (a := x) (x ++ y).size, Nat.min_eq_left (by omega)]
-    rw [e0, ite_eq_left (show _ ∧ x.size < (x ++ y).size from ⟨hR, by omega⟩), ← hs, show (x ++ y).size - x.size = y.size by omega]
+    rw [e0, ite_eq_left (show _ ∧ x.size < (x ++ y).size from ⟨hR, by omega⟩), ← hs,
+      show (x ++ y).size - x.size = y.size by omega]
   refine ⟨by omega, ?_, ?_⟩
   · rw [hx0, e1]; exact hm
   · rw [hx0, e1, hsc']
@@ -722,8 +723,12 @@ theorem numStart_left {x y : ByteArray} (h : NumStart (x ++ y)) (hx : 0 < x.size
   obtain ⟨_, h1⟩ := h
   exact ⟨hx, by rw [ByteArray.getElem_append_left hx] at h1; exact h1⟩
 
-theorem extract_split' (a : ByteArray) {i : Nat} (hi : i ≤ a.size) : a = a.extract 0 i ++ a.extract i a.size := by
-  rw [ByteArray.extract_append_extract, Nat.min_eq_left (Nat.zero_le _), Nat.max_eq_right hi, ByteArray.extract_zero_size]
+theorem extract_split (t : ByteArray) {i j k : Nat} (hij : i ≤ j) (hjk : j ≤ k) :
+    t.extract i j ++ t.extract j k = t.extract i k := by
+  rw [ByteArray.extract_append_extract, Nat.min_eq_left hij, Nat.max_eq_right hjk]
+
+theorem extract_whole (t : ByteArray) {k : Nat} (hk : k ≤ t.size) : t.extract 0 k ++ t.extract k t.size = t := by
+  rw [extract_split t (Nat.zero_le _) hk, ByteArray.extract_zero_size]
 
 /-- The reference scan of `a` from `i` to its end is that of the bytes from `i`. -/
 theorem scanRef_from {a : ByteArray} {i : Nat} (hi : i ≤ a.size) (s : Scan) :
@@ -731,7 +736,7 @@ theorem scanRef_from {a : ByteArray} {i : Nat} (hi : i ≤ a.size) (s : Scan) :
   have hA : (a.extract 0 i).size = i := by rw [ByteArray.size_extract]; omega
   have hY : (a.extract i a.size).size = a.size - i := by rw [ByteArray.size_extract]; omega
   have := scanRef_append_right (a := a.extract 0 i) (a.extract i a.size) (a.size - i) s 0
-  rw [← extract_split' a hi, hA, Nat.add_zero, show i + (a.size - i) = a.size by omega] at this
+  rw [extract_whole a hi, hA, Nat.add_zero, show i + (a.size - i) = a.size by omega] at this
   rw [this, hY]
 
 /-- The bytes that the scan of an element or another member takes up to the end of the piece, without stopping. -/
@@ -1261,7 +1266,8 @@ theorem stepByte_trace {base : Nat} {r r' : ArrayReader} {ts : List (ByteArray �
     refine ⟨_, _, ht.punctByte hk hb hpU rfl rfl rfl rfl rfl rfl rfl rfl ?_ ?_ ?_ ?_, hpe⟩
     rw [hB, ‹B = 123›]
     simp only [Shape, ArrayReader.skip]
-    refine ⟨⟨fun h => ?_, [], by rw [hsh.2]; exact members_nil _, by rw [hsh.1]; simp [objStart]⟩, by rw [hsh.1]; rfl⟩
+    refine ⟨⟨fun h => ?_, [], by rw [hsh.2]; exact members_nil _, by rw [hsh.1]; simp only [List.nil_append, objStart,
+      ↓reduceIte]⟩, by rw [hsh.1]; rfl⟩
     rw [‹r.options.target = ArrayAt.member _›] at h; cases h
     · rw [← ht.options]; simpa using ‹¬tooDeep r.options 1 = true›
     · intro h; rw [hB, ‹B = 123›] at h; exact absurd h (by decide)
@@ -1328,7 +1334,8 @@ theorem stepByte_trace {base : Nat} {r r' : ArrayReader} {ts : List (ByteArray �
     obtain ⟨h1, ms, hne, h3, h4⟩ := hsh
     simp only [Shape, ArrayReader.skip]
     refine ⟨⟨h1, ms, h3, by rw [h4]; simp only [objStart, hne, ↓reduceIte]⟩, ?_⟩
-    rw [h4]; unfold objPre; intro h; simp at h
+    rw [h4]; unfold objPre; intro h; simp only [List.cons_append, List.cons.injEq, List.append_eq_nil_iff, List.cons_ne_self,
+      and_false] at h
     · exact ht.depth (by rw [hph]; nofun) hb
     · intro h; rw [hB, ‹B = 44›] at h; exact absurd h (by decide)
     · intro _ sc h; simp at h
