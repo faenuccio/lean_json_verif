@@ -380,18 +380,19 @@ theorem person_ok_mark {s : String} {o : ReadOptions} {x : Person}
 
 /-! ## What is written comes back
 
-`simp` shows that all data of a type without `Float` come back; for a recursive type by an induction. -/
+`simp` shows that all data of a type without `Float` come back; for a recursive type by an induction. Types with `Nat` or
+`Int` inside are read without a limit on zeros here; with the default limit their numbers need at most 5000 zeros. -/
 
 /-- Every `Optional` that is written is read back, if its text fits into the memory. -/
 theorem optional_back (x : Optional) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Optional (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs
+    fromString? Optional (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (by simp) hs
 
 /-- Every `OptionalArgs` that is written is read back, if its text fits into the memory. -/
 theorem optionalArgs_back (x : OptionalArgs) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? OptionalArgs (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs
+    fromString? OptionalArgs (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (by simp) hs
 
 theorem wide_back (x : Wide50) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Wide50 (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs
+    fromString? Wide50 (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (by simp) hs
 
 /-- A measured value comes back exactly under the condition on its number. -/
 theorem measured_ok (x : Measured Nat) : Ok none x ↔ x.value ≠ -0.0 := by simp
@@ -407,10 +408,10 @@ theorem expr_ok : ∀ x : Expr, Ok none x
 
 /-- The same for expressions, of any depth. -/
 theorem expr_back (x : Expr) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Expr (toJsonString x) = .ok x := fromString?_toJsonString_default x (expr_ok x) hs
+    fromString? Expr (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (expr_ok x) hs
 
 /-- All persons come back, however the bosses and teams are nested. -/
-theorem person_all_ok : ∀ x : Person, Ok none x
+theorem person_all_ok {z : Option Nat} : ∀ x : Person, Ok z x
   | ⟨_, boss, team⟩ => by
     simp only [Person.ok_mk, ok_string, ok_option, ok_list, ok_prod, true_and]
     refine ⟨fun y hy => ?_, fun m hm => ?_⟩

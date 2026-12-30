@@ -408,4 +408,64 @@ theorem toISize?_eq {n : JsonNumber} {u : ISize} : n.toISize? = some u ↔ n.dec
   toIntOfBits?_map (fun u => ⟨u.two_pow_numBits_le_toInt, u.toInt_lt_two_pow_numBits⟩) ISize.ofInt_toInt
     fun _ h h' => ISize.toInt_ofInt_of_two_pow_numBits_le h h'
 
+/-! ## Whether a number is an integer, and how many digits it has -/
+
+theorem isInteger_iff {n : JsonNumber} : n.isInteger = true ↔ ∃ i : Int, n.decimal.toRat = i := by
+  simp only [isInteger, decide_eq_true_eq, toRat_eq_int, exists_and_left, exists_eq, and_true]
+
+theorem digitsFrom_spec (c k : Nat) :
+    k ≤ digitsFrom c k ∧ c < 10 ^ digitsFrom c k ∧ ∀ d, k ≤ d → c < 10 ^ d → digitsFrom c k ≤ d := by
+  fun_induction digitsFrom c k with
+  | case1 k h =>
+    simp only [pow10_eq] at h
+    exact ⟨Nat.le_refl _, h, fun d hd _ => hd⟩
+  | case2 k h ih =>
+    simp only [pow10_eq] at h
+    obtain ⟨h1, h2, h3⟩ := ih
+    refine ⟨by omega, h2, fun d hd hc => ?_⟩
+    rcases Nat.eq_or_lt_of_le hd with rfl | hd'
+    · exact absurd hc h
+    · exact h3 d hd' hc
+
+/-- `digitCount c` is the least `d` with `c < 10^d`. -/
+theorem digitCount_spec (c : Nat) : c < 10 ^ digitCount c ∧ ∀ d, c < 10 ^ d → digitCount c ≤ d := by
+  unfold digitCount
+  dsimp only
+  split
+  · obtain ⟨_, h2, h3⟩ := digitsFrom_spec c 0
+    exact ⟨h2, fun d hc => h3 d (Nat.zero_le _) hc⟩
+  · next h =>
+    simp only [pow10_eq] at h
+    obtain ⟨_, h2, h3⟩ := digitsFrom_spec c ((c.log2 * 1233) >>> 12)
+    refine ⟨h2, fun d hc => ?_⟩
+    by_cases hd : (c.log2 * 1233) >>> 12 ≤ d
+    · exact h3 d hd hc
+    · exact absurd (Nat.lt_of_lt_of_le hc (Nat.pow_le_pow_right (by decide) (by omega))) h
+
+/-- A coefficient other than 0 has at least `digitCount c - 1` digits. -/
+theorem digitCount_le {c : Nat} (hc : c ≠ 0) : 0 < digitCount c ∧ 10 ^ (digitCount c - 1) ≤ c := by
+  obtain ⟨h1, h2⟩ := digitCount_spec c
+  have hp : 0 < digitCount c := by
+    apply Nat.pos_of_ne_zero; intro h; rw [h] at h1; omega
+  refine ⟨hp, Nat.le_of_not_lt fun h => ?_⟩
+  have := h2 _ h
+  omega
+
+/-- **The digits of an integer**: `integerDigits` is the number of its digits, for an integer other than 0. -/
+theorem integerDigits_spec {n : JsonNumber} {i : Int} (h : n.decimal.toRat = i) :
+    i.natAbs < 10 ^ n.integerDigits.toNat ∧ (i ≠ 0 → 10 ^ (n.integerDigits.toNat - 1) ≤ i.natAbs) := by
+  obtain ⟨he, rfl⟩ := toRat_eq_int.1 h
+  have hs : (Internal.JsonNumber.signed n).natAbs = n.coeff := by unfold signed; split <;> simp
+  have ht : n.integerDigits.toNat = digitCount n.coeff + n.exp.toNat := by unfold integerDigits; omega
+  rw [Int.natAbs_mul, hs, Int.natAbs_pow, ht]
+  simp only [Int.reduceAbs]
+  refine ⟨?_, fun hi => ?_⟩
+  · rw [Nat.pow_add]
+    exact Nat.mul_lt_mul_of_lt_of_le (digitCount_spec _).1 (Nat.le_refl _) (Nat.pow_pos (by decide))
+  · have hc : n.coeff ≠ 0 := by
+      intro e; apply hi; rw [Int.natAbs_eq_zero.1 (hs.trans e), Int.zero_mul]
+    obtain ⟨hp, hle⟩ := digitCount_le hc
+    rw [show digitCount n.coeff + n.exp.toNat - 1 = (digitCount n.coeff - 1) + n.exp.toNat by omega, Nat.pow_add]
+    exact Nat.mul_le_mul_right _ hle
+
 end JsonLib.JsonNumber

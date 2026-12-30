@@ -276,7 +276,7 @@ theorem num?_number {d : Doc} {p : Nat} {j e : USize} (k : kindAt d.packed p = k
 
 /-- The natural number from `j` to `e`, as a word where it fits. -/
 @[inline] def natWord (o : ReadOptions) (a : @& ByteArray) (j e : USize) : TextResult Nat :=
-  if o.maxZeros.isNone ∧ e - j ≤ 18 then
+  if wordZeros o.maxZeros ∧ e - j ≤ 18 then
     let w := wordAt a j e
     if w < 0x8000000000000000 then .ok w.toNat e else natFromTextSlow o a j e
   else natFromTextSlow o a j e
@@ -290,14 +290,13 @@ theorem natWord_spec {o : ReadOptions} {a : ByteArray} {j e e' : USize} {x : Nat
     · next n hn => cases h; exact ⟨rfl, hn⟩
     · cases h
   unfold natWord at h
-  by_cases hc : o.maxZeros.isNone = true ∧ e - j ≤ 18
+  by_cases hc : wordZeros o.maxZeros = true ∧ e - j ≤ 18
   · rw [ite_eq_left hc] at h
     dsimp only at h
     by_cases hw : wordAt a j e < 0x8000000000000000
     · rw [ite_eq_left hw] at h
       cases h
-      have hz : o.maxZeros = none := by simpa using hc.1
-      exact ⟨rfl, by rw [hz]; exact toNat?_word (n := number a j e) rfl hw⟩
+      exact ⟨rfl, toNat?_word (n := number a j e) rfl hw hc.1⟩
     · rw [ite_eq_right hw] at h
       exact slow h
   · rw [ite_eq_right hc] at h
@@ -341,7 +340,7 @@ theorem natFromText_law : TextLaw (fun n => n.nat?) natFromText := by
 
 /-- The integer from `j` to `e`, as a word where it fits. -/
 @[inline] def intWord (o : ReadOptions) (a : @& ByteArray) (j e : USize) : TextResult Int :=
-  if o.maxZeros.isNone ∧ e - j ≤ 18 then
+  if wordZeros o.maxZeros ∧ e - j ≤ 18 then
     let w := wordAt a j e
     if w = noWord then intFromTextSlow o a j e else .ok w.toInt64.toInt e
   else intFromTextSlow o a j e
@@ -355,7 +354,7 @@ theorem intWord_spec {o : ReadOptions} {a : ByteArray} {j e e' : USize} {x : Int
     · next n hn => cases h; exact ⟨rfl, hn⟩
     · cases h
   unfold intWord at h
-  by_cases hc : o.maxZeros.isNone = true ∧ e - j ≤ 18
+  by_cases hc : wordZeros o.maxZeros = true ∧ e - j ≤ 18
   · rw [ite_eq_left hc] at h
     dsimp only at h
     by_cases hw : wordAt a j e = noWord
@@ -363,8 +362,7 @@ theorem intWord_spec {o : ReadOptions} {a : ByteArray} {j e e' : USize} {x : Int
       exact slow h
     · rw [ite_eq_right hw] at h
       cases h
-      have hz : o.maxZeros = none := by simpa using hc.1
-      exact ⟨rfl, by rw [hz]; exact toInt?_word (n := number a j e) rfl hw⟩
+      exact ⟨rfl, toInt?_word (n := number a j e) rfl hw hc.1⟩
   · rw [ite_eq_right hc] at h
     exact slow h
 

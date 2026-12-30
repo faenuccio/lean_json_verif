@@ -291,13 +291,13 @@ def elems? : Json → Option (Array Json)
 
 /-- The number as an integer; `none` if `j` is no number or the number is no integer.
 
-**Untrusted input**: without `maxZeros`, a short number can become a very large `Int`, see `ReadOptions.maxZeros`; with it, a
-number with more zeros at its end gives `none`. -/
-def int? (j : Json) (maxZeros : Option Nat := none) : Option Int :=
+A number that would need more than `maxZeros` zeros after its digits gives `none`; by default 5000, as for
+`ReadOptions.maxZeros`. **Untrusted input**: with `none`, a short number can become a very large `Int`, or end the program. -/
+def int? (j : Json) (maxZeros : Option Nat := some 5000) : Option Int :=
   j.num?.bind fun x => (x.toIntUpTo? maxZeros).toOption
 
 /-- The number as a natural number; `none` if `j` is no number or the number is no natural number. `maxZeros` as for `int?`. -/
-def nat? (j : Json) (maxZeros : Option Nat := none) : Option Nat :=
+def nat? (j : Json) (maxZeros : Option Nat := some 5000) : Option Nat :=
   j.num?.bind fun x => (x.toNatUpTo? maxZeros).toOption
 
 end Json

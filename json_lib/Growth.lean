@@ -456,8 +456,9 @@ def others : List Case :=
    onRoot "int?, many digits" digits fun d => d.root.int?.toOption.elim 0 fun i => (i % 10).toNat,
    onRoot "nat?, many digits" digits fun d => d.root.nat?.toOption.elim 0 (· % 10),
    onRoot "float?, many digits" digits fun d => d.root.float?.toOption.elim 0 (·.toBits.toNat % 10),
-   onRoot "int? and nat?, many zeros to write out" (fun n => s!"7e{n}") fun d =>
-     (d.root.int?.toOption.elim 0 fun i => (i % 11).toNat) + d.root.nat?.toOption.elim 0 (· % 11),
+   -- without a limit, as with one the number is refused
+   case "int? and nat?, many zeros to write out" (fun n => (Doc.parse s!"7e{n}" { maxZeros := none }).toOption)
+     (·.elim 0 fun d => (d.root.int?.toOption.elim 0 fun i => (i % 11).toNat) + d.root.nat?.toOption.elim 0 (· % 11)),
    onRoot "find?, long path" (fun n => "".pushn '[' n ++ "0" ++ "".pushn ']' n) fun d =>
      ((d.root.find? (Array.replicate (d.bytes.size / 2) (.index 0))).toOption.bind id).elim 0 (·.start),
    number "toInt? and toNat?, many digits" (fun x => x.toInt?.toOption.elim 0 (·.toNat % 10) + x.toNat?.toOption.elim 0 (· % 10)) digits,

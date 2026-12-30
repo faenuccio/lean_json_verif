@@ -400,7 +400,9 @@ The conversions come in two forms:
 
 * *Without a limit:* `toInt?`, `toNat?`, `toRat`. This is the default everywhere, and no theorem
   about it has a hypothesis about size. The docstring of each warns: 12 characters of input can take
-  400 MB, a few more all memory, so **whoever reads untrusted input sets a limit**.
+  400 MB, a few more all memory, so **whoever reads untrusted input sets a limit**. (Changed later, in #200: the
+  option `maxZeros` and the limit arguments of the trees are `some 5000` by default; the conversions of
+  a single number without a limit keep their names.)
 * *With a limit set by the caller:* `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`. They may append at
   most `maxZeros` zeros. The only additional outcome is the error `tooManyZeros`, and a theorem says
   exactly when it occurs.

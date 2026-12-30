@@ -133,6 +133,16 @@ theorem JsonLib.Guarantee.node_integer {d : Doc} {n : d.Node} {c : Content} (h :
     ∀ i : Nat, n.nat? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧
       ∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z := sorry
 
+/-- With a limit, `maxZeros = some z`, a number that is an integer is given as exactly this integer by `int?` if it has at
+most `z` zeros at its end, and otherwise refused with the error `tooManyZeros z`; nothing else can happen to it. The same
+for `nat?` and a natural number. -/
+theorem JsonLib.Guarantee.node_integer_limit {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Nat}
+    (hz : d.options.maxZeros = some z) {x : Decimal} (hc : c = .number x) :
+    ((∃ i : Int, x.toRat = i) → (x.exponent.toNat ≤ z ∧ ∃ i : Int, n.int? = .ok i ∧ x.toRat = i) ∨
+        (z < x.exponent.toNat ∧ n.int? = n.fail (.tooManyZeros z))) ∧
+    ((∃ i : Nat, x.toRat = i) → (x.exponent.toNat ≤ z ∧ ∃ i : Nat, n.nat? = .ok i ∧ x.toRat = i) ∨
+        (z < x.exponent.toNat ∧ n.nat? = n.fail (.tooManyZeros z))) := sorry
+
 /-- `elems?` returns the elements of an array, all of them and in order. -/
 theorem JsonLib.Guarantee.node_elements {d : Doc} {n : d.Node} {cs : List Content} (h : n.Says (.array cs)) :
     ∃ ns, n.elems? = .ok ns ∧ ns.size = cs.length ∧ ∀ i (h : i < ns.size) (h' : i < cs.length), ns[i].Says cs[i] :=

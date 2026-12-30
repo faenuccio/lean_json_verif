@@ -330,7 +330,7 @@ So does `toJsonString x o`, for typed data; with options other than the default 
 | `repeatedNames` | `keepLast`: the last counts | `keepFirst`; `reject`: error; `keepAll`: error when the name is looked up |
 | `loneSurrogates`, as in `"\ud800"` | `onAccess`: error when that string is asked for | `reject`: error; `replace`: by U+FFFD |
 | `limits` | none | `maxBytes`, `maxDepth`, `maxDigits`, `maxStringLength` |
-| `maxZeros` | none | the most zeros that a conversion to an integer writes out (see below) |
+| `maxZeros` | 5000 | the most zeros that a conversion to an integer writes out; `none`: no limit (see below) |
 | `skipBom` | `false`: a byte order mark is an error | `true` |
 
 A tree cannot hold repeated names or lone surrogates, so for `Json.parse` `keepAll` and `onAccess` mean `reject`.
@@ -345,7 +345,8 @@ def careful : ReadOptions where
 #guard message (Json.parse "{\"a\": 1, \"a\": 2}" careful) = "line 1, column 10: repeated name \"a\""
 #guard message (Json.parse ("".pushn '[' 100) careful) = "line 1, column 101: expected a value or ']', found the end of the text"
 #guard message (Json.parse ("".pushn '[' 100 ++ "".pushn ']' 100) careful) = "line 1, column 65: more than 64 levels of nesting"
-#guard message (fromString? Nat "1e1000000000" careful) = "line 1, column 1: more than 100 zeros to write out"
+#guard message (fromString? Nat "1e1000000000" careful) =
+  "line 1, column 1: the integer would need more than 100 zeros after its digits (maxZeros)"
 ```
 
 **Memory.** Set `maxBytes` for input from others. It is checked before the parser reads or copies the bytes, also where a byte
@@ -361,17 +362,25 @@ index takes at most 4 bytes for each byte of text. While `[[[…]]]` is read, mo
 measured at a depth of 4 million. Beyond that depth it grows further: 26 at 20 million (a text of 40 MB, 1.2 GB in all) and 30
 at 60 million.
 
-**Numbers.** `maxZeros` is `none` by default, and then a short number can stop the program. `1e1000000000` has 12 characters
-and becomes an integer of about 400 MB (more is needed while it is computed), larger exponents exhaust the memory, and an
-exponent of 2^32 or more on a coefficient other than 0, such as in `1e5000000000`, makes `Nat.pow` panic, which cannot be
-caught and ends the program. No error can be returned instead without a limit: the theorems say that without one every
-integer is converted. Reading the text is harmless, and so are `JsonNumber`, `Float` and the integers of fixed size: their
-time grows with the length of the text only. A program that converts numbers from texts written by others to `Int` or `Nat` has to
-set a limit on the zeros that are written out: the option `maxZeros`, which counts in every conversion from a text or a
-document, `int?` and `nat?` included; for a tree the second argument of `fromJson?`. Zeros that stand in the text count
-too, so a limit of 0 refuses also `80`. There is no conversion to `Rat` from a text, so the option does not apply to it; for
-a single number `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?` and `toLeanUpTo?` take the limit, and `toInt?`, `toNat?`, `toRat`
-and `toLean` have none.
+**Numbers.** Reading a text is harmless: a number is kept exactly as a `JsonNumber`, a coefficient and an exponent, and
+`JsonNumber`, `Float` and the integers of fixed size take time that grows with the length of the text only. A conversion to
+`Int` or `Nat` writes out the zeros of the exponent, and the option `maxZeros` limits how many: by default 5000, more than
+the 4300 digits to which Python limits the conversion of a text to `int`. It counts in every conversion from a text or a
+document, `int?`, `nat?`, `decode?` and `fromString?` included; for a tree the last argument of `fromJson?`, `Json.int?` and
+`Json.nat?` has the same default. A number with more zeros is refused with the error `tooManyZeros`, "the integer would need
+more than 5000 zeros after its digits (maxZeros)"; it is never cut or rounded. Zeros that stand in the text count too, so a
+limit of 0 refuses also `80`. With the default an integer takes at most about 2 KB more than its digits, and an array of such
+numbers, decoded as integers, about 450 bytes for each byte of its text (321 MB were measured for 100000 of them, a text of
+700 KB).
+
+`maxZeros := none` is no limit, for texts that are trusted: then `1e1000000000`, 12 characters, becomes an integer of about
+400 MB (more is needed while it is computed), larger exponents exhaust the memory, and an exponent of 2^32 or more on a
+coefficient other than 0, as in `1e5000000000`, makes `Nat.pow` panic, which cannot be caught and ends the program. No error
+can be returned instead: the theorems say that without a limit every integer is converted. For larger numbers keep the
+`JsonNumber`: it is compared, hashed and written exactly, without its zeros being written out; `isInteger` says whether it is
+an integer, and `integerDigits` how many digits it would have. For a single number `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`
+and `toLeanUpTo?` take the limit, and `toInt?`, `toNat?`, `toRat` and `toLean` have none. There is no conversion to `Rat` from
+a text.
 
 `-0` and `-0.0` are read as the float 0.0, because as numbers they are 0. `-1e-400` is not 0 and is rounded to -0.0.
 
@@ -582,15 +591,18 @@ deriving instance FromJsonSpec, FromJsonErrors, LawfulJson for Server
 theorem server_read {s : String} {x : Server} (h : fromString? Server s = .ok x) :
     ∃ c, JsonSpec.JsonText s.toList c ∧ Means {} c x := fromString?_ok h
 
-/-- What was written is read back. -/
+/-- What was written is read back, without a limit on zeros. With the default limit the port has to have at most 5000
+zeros at its end (`fromString?_toJsonString_default`). -/
 theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Server (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs
+    fromString? Server (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (by simp) hs
 ```
 
 * `FromJsonSpec`: the reader returns exactly what is right for the text. What that is, `Means`, is defined from the fields, as
   `Server.Right` (printed below). `FromJsonErrors`: the kinds of its errors are true.
 * `LawfulJson`: what is written comes back, for data with `Ok z x`, where `z` is the limit on zeros with which they are read,
-  and `none` is no limit. `simp` knows what `Ok` is for the types of the library and for derived types.
+  and `none` is no limit. `simp` knows what `Ok` is for the types of the library and for derived types. For most types it does
+  not depend on `z`; for `Int` and `Nat` with the default limit, `some 5000`, it says that the number has at most 5000 zeros at
+  its end, so a type with such fields is shown to come back for all data only without a limit, as `server_back` does.
 
 `fromString?_ok` holds for all options `o`, with `o.textIn s` in place of `s.toList`: the characters of `s`, without a byte order mark
 at the beginning if `o` skips it.
@@ -645,7 +657,7 @@ theorem shape_ok : ∀ x : Shape, Ok none x
 
 /-- The same for a recursive type, where `Ok` needs an induction. -/
 theorem shape_back (x : Shape) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Shape (toJsonString x) = .ok x := fromString?_toJsonString_default x (shape_ok x) hs
+    fromString? Shape (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (shape_ok x) hs
 ```
 
 `deriving LawfulJson` refuses types with parts that may not come back: `Option (Option α)`, where both kinds of nothing are
@@ -1038,8 +1050,8 @@ which no theorem covers.
   by `repeatM` of Lean's core, which the compiled program runs as `repeatM.erased` (`implemented_by`), a recursion of the same
   body.
 * **Memory and the stack.** In the logic both are unlimited. A program that runs out of one is stopped; it does not return a
-  wrong result. So is a program in which `Nat.pow` gets an exponent of 2^32 or more, which a number converted without
-  `maxZeros` can cause (see [Options and untrusted input](#options-and-untrusted-input)).
+  wrong result. So is a program in which `Nat.pow` gets an exponent of 2^32 or more, which a number converted with
+  `maxZeros := none` can cause (see [Options and untrusted input](#options-and-untrusted-input)).
 
 ### The routines in C
 

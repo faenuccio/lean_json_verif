@@ -546,11 +546,27 @@ theorem word_natural {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w <
     rw [show UInt64.size = 18446744073709551616 from rfl] at h'
     omega
 
-theorem toNat?_word {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w < 0x8000000000000000) :
-    n.toNatUpTo? none = .ok w.toNat := by
-  obtain ⟨h1, h2, _, h4⟩ := word_natural hw h
-  rw [JsonNumber.toNatUpTo?, ite_eq_right (by omega), h1]
-  simp [Internal.JsonNumber.limited, h4]
+/-- Whether the limit `b` on the zeros allows every number that is a word: such a number has at most 18 zeros. (9e18 < 2^63
+< 1e19, so 18 is tight.) -/
+@[inline] def wordZeros (b : Option Nat) : Bool :=
+  match b with
+  | none => true
+  | some z => decide (18 ≤ z)
+
+theorem limited_word {α : Type} {b : Option Nat} (hb : wordZeros b = true) {k : Nat} (hk : k ≤ 18) (v : Unit → α) :
+    Internal.JsonNumber.limited b k v = .ok (v ()) := by
+  unfold Internal.JsonNumber.limited
+  cases b with
+  | none => rfl
+  | some z =>
+    have : 18 ≤ z := by simpa [wordZeros] using hb
+    simp only [ite_eq_left (Nat.le_trans hk this)]
+
+theorem toNat?_word {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w < 0x8000000000000000) {b : Option Nat}
+    (hb : wordZeros b = true) : n.toNatUpTo? b = .ok w.toNat := by
+  obtain ⟨h1, h2, h3, h4⟩ := word_natural hw h
+  rw [JsonNumber.toNatUpTo?, ite_eq_right (by omega), h1, limited_word hb (by omega)]
+  simp [h4]
 
 theorem toUInt64?_word {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w < 0x8000000000000000) : n.toUInt64? = some w := by
   obtain ⟨h1, h2, h3, h4⟩ := word_natural hw h
@@ -575,11 +591,11 @@ theorem toInt64?_word {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w 
   · rw [ite_eq_left (by omega)]
   · rw [ite_eq_left (by omega)]
 
-theorem toInt?_word {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w ≠ noWord) :
-    n.toIntUpTo? none = .ok w.toInt64.toInt := by
+theorem toInt?_word {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w ≠ noWord) {b : Option Nat}
+    (hb : wordZeros b = true) : n.toIntUpTo? b = .ok w.toInt64.toInt := by
   obtain ⟨h1, h2, h3, h4⟩ := word_integer hw h
-  rw [h4, JsonNumber.toIntUpTo?, ite_eq_right (by omega)]
-  simp only [Internal.JsonNumber.limited, Internal.JsonNumber.signed, pow10_eq]
+  rw [h4, JsonNumber.toIntUpTo?, ite_eq_right (by omega), limited_word hb (by omega)]
+  simp only [Internal.JsonNumber.signed, pow10_eq]
   split
   · rw [Int64.toInt_neg_ofNat_of_le (by omega)]; simp [Int.neg_mul]
   · rw [Int64.toInt_ofNat_of_lt (by omega)]; simp

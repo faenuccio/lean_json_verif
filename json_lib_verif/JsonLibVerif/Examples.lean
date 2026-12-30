@@ -261,7 +261,7 @@ def servers (s : String) (o : ReadOptions := {}) : String :=
 #guard servers "[{\"host\":\"a\",\"port\":1.5}]" = "line 1, column 21, at [0].port: not a value of type Nat"
 #guard servers "[{\"host\":\"a\",\"port\":1e5000}]" = s!"a:{10 ^ 5000}#[]none"
 #guard servers "[{\"host\":\"a\",\"port\":1e5}]" { maxZeros := some 4 } =
-  "line 1, column 21, at [0].port: more than 4 zeros to write out"
+  "line 1, column 21, at [0].port: the integer would need more than 4 zeros after its digits (maxZeros)"
 
 /-- What the functions without an argument for the limit return for the number in `s`. -/
 def zeros (s : String) (o : ReadOptions) : String × String × String × String × String :=
@@ -275,7 +275,7 @@ def zeros (s : String) (o : ReadOptions) : String × String × String × String 
 
 -- The option limits every conversion from a text or a document, and nothing else: parsing, and numbers without conversion.
 #guard zeros "1e9" { maxZeros := some 8 } =
-  let e := "line 1, column 1: more than 8 zeros to write out"
+  let e := "line 1, column 1: the integer would need more than 8 zeros after its digits (maxZeros)"
   (e, e, e, e, "1000000000")
 #guard zeros "1e9" { maxZeros := some 9 } =
   ("1000000000", "1000000000", "1000000000", "1000000000", "1000000000")
@@ -284,7 +284,7 @@ def zeros (s : String) (o : ReadOptions) : String × String × String × String 
 -- With a limit, an exponent of any size is refused before a power is computed. (Without one, an exponent of 2^32 or more
 -- makes `Nat.pow` panic.)
 #guard zeros "1e99999999999999999999" { maxZeros := some 1000 } =
-  let e := "line 1, column 1: more than 1000 zeros to write out"
+  let e := "line 1, column 1: the integer would need more than 1000 zeros after its digits (maxZeros)"
   (e, e, e, e, "1e+99999999999999999999")
 #guard (fromString? Int "-1e99999999999999999999" { maxZeros := some 1000 }).toOption = none
 #guard match (JsonNumber.make false 1 99999999999999999999).toIntUpTo? (some 1000),
@@ -295,8 +295,28 @@ def zeros (s : String) (o : ReadOptions) : String × String × String × String 
 -- For a tree, which has no options, it is an argument.
 #guard (fromJson? Nat (json% 1e9) (maxZeros := some 8)).toOption = none && (fromJson? Nat (json% 1e9)).isOk
 -- Zeros that stand in the text count too: `80` is 8 with one zero.
-#guard (zeros "80" { maxZeros := some 0 }).1 = "line 1, column 1: more than 0 zeros to write out"
+#guard (zeros "80" { maxZeros := some 0 }).1 =
+  "line 1, column 1: the integer would need more than 0 zeros after its digits (maxZeros)"
 #guard (zeros "80" { maxZeros := some 1 }).1 = "80" && (zeros "808" { maxZeros := some 0 }).1 = "808"
+-- By default the limit is 5000: `1e5000` is converted, `1e5001` refused; `none` is no limit.
+#guard (zeros "1e5000" {}).1 = toString (10 ^ 5000) && (zeros "-1e5000" {}).1 = toString (-(10 ^ 5000) : Int)
+#guard zeros "1e5001" {} =
+  let e := "line 1, column 1: the integer would need more than 5000 zeros after its digits (maxZeros)"
+  (e, e, e, e, "1e+5001")
+#guard (zeros "1e5001" { maxZeros := none }).1 = toString (10 ^ 5001)
+#guard (json% 1e5000).nat? = some (10 ^ 5000) && (json% 1e5001).nat? = none && (json% 1e5001).nat? none = some (10 ^ 5001)
+#guard (fromJson? Nat (json% 1e5001)).toOption = none && (fromJson? Nat (json% 1e5001) (maxZeros := none)).isOk
+-- Numbers that fit in a word have at most 18 zeros, so any limit from 18 on gives the same as no limit.
+#guard (zeros "100000000000000000" { maxZeros := some 17 }).1 = "100000000000000000" &&
+  (zeros "-100000000000000000" { maxZeros := some 18 }).2.2.1 = "line 1, column 1: not a value of type Nat" &&
+  (zeros "100000000000000000" { maxZeros := some 16 }).1 =
+    "line 1, column 1: the integer would need more than 16 zeros after its digits (maxZeros)"
+-- Without a conversion: whether a number is an integer, and how many digits it has before the point.
+#guard (JsonNumber.make false 15 (-1)).isInteger = false && (JsonNumber.make false 150 (-1)).isInteger = true
+#guard [(1, 3), (125, 0), (5, -2), (5, -1), (15, -1), (0, 7), (12, 99999999999999999999)].map
+    (fun (c, x) => (JsonNumber.make false c x).integerDigits) = [4, 3, -1, 0, 1, 0, 100000000000000000001]
+#guard (JsonNumber.make false (10 ^ 4000 - 1) 0).integerDigits = 4000 &&
+  (JsonNumber.make false (10 ^ 4000) 0).integerDigits = 4001
 
 #guard servers "[{\"host\":\"a\"" = "line 1, column 13: expected ',' or '}', found the end of the text"
 

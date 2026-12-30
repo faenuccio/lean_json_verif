@@ -146,14 +146,14 @@ instance JsonLib.Json.instOfNat : (n : Nat) → OfNat JsonLib.Json n
 instance JsonLib.Json.instOfScientific : OfScientific JsonLib.Json
 instance JsonLib.Json.instRepr : Repr JsonLib.Json
 instance JsonLib.Json.instToString : ToString JsonLib.Json
-def JsonLib.Json.int? : JsonLib.Json → optParam (Option Nat) none → Option Int
+def JsonLib.Json.int? : JsonLib.Json → optParam (Option Nat) (some 5000) → Option Int
 def JsonLib.Json.isNull : JsonLib.Json → Bool
 def JsonLib.Json.kind : JsonLib.Json → JsonLib.JsonKind
 def JsonLib.Json.members : JsonLib.Json → Array (String × JsonLib.Json)
 def JsonLib.Json.mergePatch : JsonLib.Json → JsonLib.Json → JsonLib.Json
 def JsonLib.Json.mkObj : List (String × JsonLib.Json) → JsonLib.Json
 def JsonLib.Json.modify : JsonLib.Json → Array JsonLib.PathSegment → (JsonLib.Json → JsonLib.Json) → Option JsonLib.Json
-def JsonLib.Json.nat? : JsonLib.Json → optParam (Option Nat) none → Option Nat
+def JsonLib.Json.nat? : JsonLib.Json → optParam (Option Nat) (some 5000) → Option Nat
 ctor JsonLib.Json.null : JsonLib.Json
 theorem JsonLib.Json.null_ne_num : ∀ (n : JsonLib.JsonNumber), JsonLib.Json.null ≠ JsonLib.Json.num n
 def JsonLib.Json.num : JsonLib.JsonNumber → JsonLib.Json
@@ -205,6 +205,8 @@ instance JsonLib.JsonNumber.instOfScientific : OfScientific JsonLib.JsonNumber
 instance JsonLib.JsonNumber.instOrd : Ord JsonLib.JsonNumber
 instance JsonLib.JsonNumber.instRepr : Repr JsonLib.JsonNumber
 instance JsonLib.JsonNumber.instToString : ToString JsonLib.JsonNumber
+def JsonLib.JsonNumber.integerDigits : JsonLib.JsonNumber → Int
+def JsonLib.JsonNumber.isInteger : JsonLib.JsonNumber → Bool
 def JsonLib.JsonNumber.isShortest : JsonLib.JsonNumber → Bool
 theorem JsonLib.JsonNumber.isShortest_mk : ∀ (neg : Bool) (c : Nat) (x : Int) (h : c % 10 ≠ 0 ∨ neg = false ∧ c = 0 ∧ x = 0), { neg := neg, coeff := c, exp := x, reduced := h }.isShortest = JsonLib.Internal.JsonNumber.isShortestParts neg c x
 def JsonLib.JsonNumber.make : Bool → Nat → Int → JsonLib.JsonNumber
@@ -350,7 +352,7 @@ def JsonLib.describePath : Array JsonLib.PathSegment → String
 def JsonLib.foldArray : (α : Type) → [JsonLib.FromJson α] → {β : Type} → IO.FS.Stream → (β → α → IO (ForInStep β)) → β → optParam JsonLib.StreamOptions { } → optParam Nat 65536 → IO (Except JsonLib.StreamError (JsonLib.StreamEnd β))
 def JsonLib.foldArrayOfFile : (α : Type) → [JsonLib.FromJson α] → {β : Type} → System.FilePath → (β → α → IO (ForInStep β)) → β → optParam JsonLib.StreamOptions { } → optParam Nat 65536 → IO (Except JsonLib.StreamError (JsonLib.StreamEnd β))
 def JsonLib.fromBytes? : (α : Type) → [JsonLib.FromJson α] → ByteArray → optParam JsonLib.ReadOptions { } → Except JsonLib.ReadError α
-def JsonLib.fromJson? : (α : Type) → [JsonLib.FromJson α] → JsonLib.Json → optParam (Option Nat) none → Except JsonLib.DecodeError α
+def JsonLib.fromJson? : (α : Type) → [JsonLib.FromJson α] → JsonLib.Json → optParam (Option Nat) (some 5000) → Except JsonLib.DecodeError α
 def JsonLib.fromString? : (α : Type) → [JsonLib.FromJson α] → String → optParam JsonLib.ReadOptions { } → Except JsonLib.ReadError α
 instance JsonLib.instCoeNatPathSegment : Coe Nat JsonLib.PathSegment
 instance JsonLib.instCoeStringPathSegment : Coe String JsonLib.PathSegment

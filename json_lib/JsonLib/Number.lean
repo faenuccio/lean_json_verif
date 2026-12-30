@@ -223,12 +223,13 @@ def toIntUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError In
   if n.exp < 0 then .error .notInteger
   else Internal.JsonNumber.limited maxZeros n.exp.toNat fun _ => (Internal.JsonNumber.signed n) * pow10 n.exp.toNat
 
-/-- The number as an integer, whatever its size; the only error is that it is none.
+/-- The number as an integer, whatever its size, without a limit; the only error is that it is none. For texts from others
+use `toIntUpTo? (some 5000)`, the limit that `ReadOptions` sets by default.
 
 **Untrusted input**: `1e1000000000` has 12 characters and becomes an integer of about 400 MB; larger exponents
 exhaust the memory or stop the program
 (an exponent of 2^32 or more on a coefficient other than 0 makes `Nat.pow` panic, which cannot be caught and ends
-the program). The theorems do not cover this. Set a limit with `toIntUpTo?` there. -/
+the program). The theorems do not cover this. -/
 def toInt? (n : JsonNumber) : Except ConvertError Int := n.toIntUpTo? none
 
 /-- The number as a natural number, if it is one and needs at most `maxZeros` zeros after its coefficient; `none`
@@ -238,26 +239,50 @@ def toNatUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Na
   else if n.neg then .error .negative
   else Internal.JsonNumber.limited maxZeros n.exp.toNat fun _ => n.coeff * pow10 n.exp.toNat
 
-/-- The number as a natural number, whatever its size; the only errors are that it is no integer, or
-negative.
+/-- The number as a natural number, whatever its size, without a limit; the only errors are that it is no integer, or
+negative. For texts from others use `toNatUpTo? (some 5000)`, the limit that `ReadOptions` sets by default.
 
 **Untrusted input**: `1e1000000000` has 12 characters and becomes an integer of about 400 MB; larger exponents
 exhaust the memory or stop the program
 (an exponent of 2^32 or more on a coefficient other than 0 makes `Nat.pow` panic, which cannot be caught and ends
-the program). The theorems do not cover this. Set a limit with `toNatUpTo?` there. -/
+the program). The theorems do not cover this. -/
 def toNat? (n : JsonNumber) : Except ConvertError Nat := n.toNatUpTo? none
 
 /-- The number as a fraction, if its exponent is at most `maxZeros` in absolute value; `none` is no limit. -/
 def toRatUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Rat :=
   Internal.JsonNumber.limited maxZeros n.exp.natAbs fun _ => (Internal.JsonNumber.signed n) * (10 : Rat) ^ n.exp
 
-/-- The number as a fraction, whatever its size.
+/-- The number as a fraction, whatever its size, without a limit. For texts from others use `toRatUpTo? (some 5000)`.
 
 **Untrusted input**: `1e1000000000` and `1e-1000000000` become fractions of about 400 MB; larger exponents exhaust the
 memory or stop the program
 (an exponent of 2^32 or more on a coefficient other than 0 makes `Nat.pow` panic, which cannot be caught and ends
-the program). The theorems do not cover this. Set a limit with `toRatUpTo?` there. -/
+the program). The theorems do not cover this. -/
 def toRat (n : JsonNumber) : Rat := (Internal.JsonNumber.signed n) * (10 : Rat) ^ n.exp
+
+/-- The least `d` from `k` on with `c < 10^d`. -/
+def _root_.JsonLib.Internal.JsonNumber.digitsFrom (c k : Nat) : Nat :=
+  if c < pow10 k then k else Internal.JsonNumber.digitsFrom c (k + 1)
+termination_by c - k
+decreasing_by
+  have : k < 10 ^ k := Nat.lt_pow_self (by decide)
+  simp only [pow10_eq] at *
+  omega
+
+/-- The number of decimal digits of `c`, 0 for 0. The search begins at `log2 c · 1233 / 4096`, less than the number of
+digits; if `c` were below `10` to that power, it would begin at 0. -/
+def _root_.JsonLib.Internal.JsonNumber.digitCount (c : Nat) : Nat :=
+  let s := (c.log2 * 1233) >>> 12
+  if c < pow10 s then Internal.JsonNumber.digitsFrom c 0 else Internal.JsonNumber.digitsFrom c s
+
+/-- Whether the number is an integer, such as `5`, `-12`, `1e3` or `1.50e2`, but not `1.5`. -/
+def isInteger (n : JsonNumber) : Bool := decide (0 ≤ n.exp)
+
+/-- The place of the first digit: for an integer other than 0, the number of its digits, which `toIntUpTo?` writes out
+(`1e3`: 4, `-125`: 3); for a fraction the places after the point before it, counted negatively (`0.05`: -1, `0.5`: 0;
+`1.5`: 1). 0 has 0. Without a conversion, it tells how large a number is: a limit on it is a limit on the memory that
+`toInt?` would need, about `integerDigits · 0.42` bytes. -/
+def integerDigits (n : JsonNumber) : Int := (Internal.JsonNumber.digitCount n.coeff : Int) + n.exp
 
 /-- The number as an integer in the range `-2^bits ≤ i < 2^bits`. A number other than 0 with an exponent
 over `bits` is outside, so no larger power is computed. -/
