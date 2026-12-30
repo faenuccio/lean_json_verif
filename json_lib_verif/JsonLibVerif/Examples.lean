@@ -692,6 +692,46 @@ def canonical (s : String) : String :=
 #guard canonical "{\"a\":[1,{\"b\":[65.613616999999977]}]}" =
   "a[1].b[0]: the number is not the shortest form of a floating-point number"
 
+-- RFC 8785, §3.2.3, at the boundary of the Basic Multilingual Plane. U+10000 is the code units 0xD800 0xDC00 in UTF-16, so
+-- it comes before U+E000 and U+FFFD, although its scalar value and its UTF-8 bytes are larger. The same for U+10FFFF
+-- (0xDBFF 0xDFFF) and U+FFFF.
+#guard canonical "{\"\\ue000\":1,\"\\ufffd\":2,\"\\ud800\\udc00\":3}" = "{\"𐀀\":3,\"\uE000\":1,\"\uFFFD\":2}"
+#guard canonical "{\"\\uffff\":1,\"\\udbff\\udfff\":2}" = "{\"􏿿\":2,\"\uFFFF\":1}"
+
+-- The canonical writer takes exactly the numbers that are the shortest form of a float, and does not round. The ordinary
+-- writer writes 2^53 + 1 unchanged; the canonical writer refuses it, since its float, 2^53, is written 9007199254740992. A
+-- program that turns every number into a float first would write 9007199254740992 for both.
+#guard (Json.parse "9007199254740993").toOption.map (·.write) = some "9007199254740993"
+#guard (canonical "9007199254740993").endsWith "the number is not the shortest form of a floating-point number"
+#guard canonical "9007199254740992" = "9007199254740992"
+
+/-! ## From bytes to the canonical text
+
+With the default options the last of two members with the same name is kept, and names are compared after their escapes
+are decoded, so `{"a":true,"\u0061":false}` is canonicalized as `{"a":false}`. The strict options refuse it, a lone
+surrogate, and a byte order mark, before a tree is built. When reading and writing both succeed, the text is the canonical
+form of the bytes (`Json.canonicalizes`, in `Rfc8785.lean`). -/
+
+def strictCanonical (bs : ByteArray) : Except String String :=
+  match Json.parseBytes bs { repeatedNames := .reject, loneSurrogates := .reject } with
+  | .error e => .error s!"read: {e}"
+  | .ok j => j.writeCanonical.mapError fun e => s!"write: {e}"
+
+def isReadError : Except String String → Bool
+  | .error e => e.startsWith "read: "
+  | .ok _ => false
+
+#guard canonical "{\"a\":true,\"\\u0061\":false}" = "{\"a\":false}"
+#guard isReadError (strictCanonical "{\"a\":true,\"\\u0061\":false}".toUTF8)
+#guard isReadError (strictCanonical "{\"\\ud800\":1}".toUTF8)
+#guard isReadError (strictCanonical "[\"\\udc00\"]".toUTF8)
+#guard isReadError (strictCanonical (ByteArray.mk #[0xEF, 0xBB, 0xBF] ++ "1".toUTF8))
+#guard (strictCanonical "{\"b\":[1,2.50],\"\\u0061\":\"\\u20ac\"}".toUTF8).toOption = some "{\"a\":\"€\",\"b\":[1,2.5]}"
+#guard (strictCanonical "{ \"b\" : 2.0, \"a\" : 1 }".toUTF8).toOption = some "{\"a\":1,\"b\":2}"
+-- A number outside the domain is an error of the writer, not of the reader.
+#guard match strictCanonical "[9007199254740993]".toUTF8 with
+  | .error e => e.startsWith "write: " | .ok _ => false
+
 /-! ## Nodes cannot be made by hand -/
 
 /-- error: Invalid `⟨...⟩` notation: Constructor for `JsonLib.Doc.Node` is marked as private -/

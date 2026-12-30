@@ -132,6 +132,16 @@ shortTitle := "Guarantees"
 
 {guarantee JsonLib.Guarantee.canonical_exists}
 
+The three statements below compare the canonical text with the specification of RFC 8785 in
+`json_spec/JsonSpec/Spec/Rfc8785.lean`, and rest on it: `Rfc8785.Canonical`, `Rfc8785.RoundsNumbers` and
+`Rfc8785.Canonicalizes`, with the numbers of ECMA-262 §7.1.12.1 and its Note 2.
+
+{guarantee JsonLib.Guarantee.canonical_rfc8785}
+
+{guarantee JsonLib.Guarantee.canonical_strict_read}
+
+{guarantee JsonLib.Guarantee.canonical_bytes}
+
 # Typed data
 
 {guarantee JsonLib.Guarantee.typed_right}

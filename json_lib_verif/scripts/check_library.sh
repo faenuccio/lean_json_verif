@@ -16,7 +16,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 # The comparator passes over a theorem that its configuration does not list.
 (cd "$root/json_spec" && lean --run scripts/check_listed.lean "$root/json_lib_verif" ChallengeLib JsonLibVerif \
   JsonLibVerif.{First,Members,Found,WriteAscii,CanonicalError,Forced,Lines,ExampleTypes,Lookup} \
-  JsonLibVerif.{Pointer,PointerSpec,TreeAccess} JsonLib.Stream)
+  JsonLibVerif.{Pointer,PointerSpec,TreeAccess} JsonLib.Stream JsonSpec.Spec.Rfc8785)
 
 copy=$(mktemp -d)
 trap 'rm -rf "$copy"' EXIT

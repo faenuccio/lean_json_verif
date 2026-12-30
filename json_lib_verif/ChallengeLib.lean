@@ -13,6 +13,7 @@ public import JsonLibVerif.Lookup
 public import JsonLibVerif.Pointer
 public import JsonLibVerif.PointerSpec
 public import JsonLib.Stream
+public import JsonSpec.Spec.Rfc8785
 
 /-!
 # What is proved about the library
@@ -362,6 +363,29 @@ theorem JsonLib.Guarantee.canonical_equal
 `writeCanonical` gives an error, and does not round. -/
 theorem JsonLib.Guarantee.canonical_exists {j : Json} : (∃ s, j.writeCanonical = .ok s) ↔
     ∀ x ∈ j.value.content.numbers, ∃ f n, JsonNumber.ofFloat? f = some n ∧ n.decimal = x := sorry
+
+/-! ### Against the specification of RFC 8785
+
+`Rfc8785.Canonical`, `Rfc8785.RoundsNumbers` and `Rfc8785.Canonicalizes` are defined in `json_spec/JsonSpec/Spec/Rfc8785.lean`,
+with the numbers of ECMA-262 §7.1.12.1 and its Note 2, independently of the library. -/
+
+/-- The canonical text is the canonical text of RFC 8785 of the tree's value, once its numbers are rounded to binary64, up
+to the order of the members. -/
+theorem JsonLib.Guarantee.canonical_rfc8785 {j : Json} {s : String} (h : j.writeCanonical = .ok s) :
+    ∃ v w, Value.Equiv v j.value ∧ Rfc8785.RoundsNumbers v w ∧ Rfc8785.Canonical w s.toList := sorry
+
+/-- With the strict options a text is read only if it is a JSON text with no lone surrogate and no repeated name, after
+the escapes are decoded, and with no byte order mark. So `{"a":true,"\u0061":false}` is refused before a tree is built. -/
+theorem JsonLib.Guarantee.canonical_strict_read {a : ByteArray} {j : Json}
+    (hp : Json.parseBytes a { repeatedNames := .reject, loneSurrogates := .reject } = .ok j) :
+    ∃ v, StrictBytes a.data.toList v ∧ Value.Equiv v j.value := sorry
+
+/-- **From bytes to the canonical text.** If the bytes are read with the strict options and the tree has a canonical text,
+then the text, in UTF-8, is the canonical form of the bytes by RFC 8785. Two texts with equivalent values give the same
+canonical text (`canonical_equal`). -/
+theorem JsonLib.Guarantee.canonical_bytes {a : ByteArray} {j : Json} {s : String}
+    (hp : Json.parseBytes a { repeatedNames := .reject, loneSurrogates := .reject } = .ok j)
+    (hw : j.writeCanonical = .ok s) : Rfc8785.Canonicalizes a.data.toList (utf8String s.toList) := sorry
 
 /-! ## Typed data -/
 
@@ -826,7 +850,8 @@ floats also `JsonSpec/Related/Interoperability.lean`. Then, of this package (dir
   (`Kinds.lean`), `Doc.Leads` (`Locate.lean`), `Doc.Node.Stands` (`Source.lean`), `lastLine` (`Position.lean`), and
   `Internal.Json.treeOptions` of the library (`JsonLib/Json.lean`): the options that count for a tree. Each with the
   definitions that stand before it in the same file and that it uses.
-* For the canonical form: `CanonicalText` (`Canonical.lean`), and `floatValue` (`Float.lean`). `JsonNumber.ofFloat?` of the
+* For the canonical form: `CanonicalText` (`Canonical.lean`), and `floatValue` (`Float.lean`); against RFC 8785, the
+  definitions of `json_spec/JsonSpec/Spec/Rfc8785.lean` and `json_spec/JsonSpec/Spec/Binary64.lean`. `JsonNumber.ofFloat?` of the
   library, in `Doc.Error.IsTrue`, is described by the section on floats.
 * *For typed data* `Means` (`Read.lean`, `TreeMap.lean`), with `MeansField` and `ReadOptions.member` (`Fields.lean`):
   which datum is right for which content. And `Ok` (`Lawful.lean`): which data come back when they are written and read.

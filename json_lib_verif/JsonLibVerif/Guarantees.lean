@@ -25,6 +25,7 @@ public import JsonLibVerif.StreamOthers
 public import JsonLibVerif.StreamStop
 public import JsonLibVerif.StreamErrors
 public import JsonLibVerif.StreamLoop
+public import JsonLibVerif.Rfc8785
 
 public section
 
@@ -388,6 +389,21 @@ theorem canonical_equal {a b : Json} {s t : String} (ha : a.writeCanonical = .ok
 
 theorem canonical_exists {j : Json} : (∃ s, j.writeCanonical = .ok s) ↔
     ∀ x ∈ j.value.content.numbers, ∃ f n, JsonNumber.ofFloat? f = some n ∧ n.decimal = x := Json.writeCanonical_exists
+
+theorem canonical_rfc8785 {j : Json} {s : String} (h : j.writeCanonical = .ok s) :
+    ∃ v w, Value.Equiv v j.value ∧ Rfc8785.RoundsNumbers v w ∧ Rfc8785.Canonical w s.toList :=
+  Json.writeCanonical_rfc8785 h
+
+theorem canonical_strict_read {a : ByteArray} {j : Json}
+    (hp : Json.parseBytes a { repeatedNames := .reject, loneSurrogates := .reject } = .ok j) :
+    ∃ v, StrictBytes a.data.toList v ∧ Value.Equiv v j.value := by
+  obtain ⟨v, hv, he⟩ := Fuzz.parse_value_checker rfl hp
+  exact ⟨v, evaluateBytes_iff.1 hv, he⟩
+
+theorem canonical_bytes {a : ByteArray} {j : Json} {s : String}
+    (hp : Json.parseBytes a { repeatedNames := .reject, loneSurrogates := .reject } = .ok j)
+    (hw : j.writeCanonical = .ok s) : Rfc8785.Canonicalizes a.data.toList (utf8String s.toList) :=
+  Json.canonicalizes hp hw
 
 /-! ## Typed data -/
 
