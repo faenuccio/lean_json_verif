@@ -283,6 +283,23 @@ def readParallel {β : Type} (a : ByteArray) (f : Nat → Except ParseError Doc 
     let rs := readTasks f o a ps (counts.map Task.get) 1
     rs.foldl (fun out t => out ++ t.get) #[]
 
+/-- The lines of the pieces that `next` gives, one after the other, until it gives an empty piece, which ends the text; each
+line goes to `f` as soon as its end has arrived. This is the loop of `Doc.foldLines`, for any monad `m`; `f` runs in a monad `n`
+that `m` lifts, such as `m` itself. With the pieces of a list, `f` gets what `read` gives for this list, in order. If `next`
+never gives an empty piece, the loop does not end. -/
+@[specialize] def foldSource {m n : Type → Type} [Monad m] [Monad n] [MonadLiftT n m] {β : Type} (next : m ByteArray)
+    (f : β → Nat → Except ParseError Doc → n β) (r : LineReader) (acc : β) : m β :=
+  haveI : Nonempty β := ⟨acc⟩
+  repeatM (a := (r, acc)) fun (r, acc) => do
+    let piece ← next
+    if piece.isEmpty then
+      match r.finish with
+      | some (k, l) => return .inr (← liftM (f acc k l))
+      | none => return .inr acc
+    else
+      let (acc, r) ← liftM (r.foldPiece f piece acc)
+      return .inl (r, acc)
+
 end LineReader
 
 /-- The next piece of a stream: up to the end of the line, or 64 KB. `read` with a larger number would wait until as many bytes have
@@ -305,21 +322,9 @@ lines of 100 bytes or more; but from a stream that stays open a line may then co
 
 To stop early, `f` can throw an error. `f` should not read from `h` itself: the lines it takes are not counted, and with `blocks := true`
 it gets what stands behind the block. -/
-partial def Doc.foldLines {β : Type} (h : IO.FS.Stream) (f : β → Nat → Except ParseError Doc → IO β) (init : β)
+def Doc.foldLines {β : Type} (h : IO.FS.Stream) (f : β → Nat → Except ParseError Doc → IO β) (init : β)
     (o : ReadOptions := {}) (blocks : Bool := false) : IO β :=
-  go (.start o) init
-where
-  /-- The rest of the stream. -/
-  go (r : LineReader) (acc : β) : IO β := do
-    let piece ← if blocks then h.read 65536 else readLinePiece h
-    if piece.isEmpty then
-      match r.finish with
-      | some (n, l) => f acc n l
-      | none => return acc
-    else
-      let (acc, r) ← r.foldPiece f piece acc
-      go r acc
-attribute [json_internal] JsonLib.Doc.foldLines.go
+  LineReader.foldSource (if blocks then h.read 65536 else readLinePiece h) f (.start o) init
 
 /-- Read JSON Lines from the ordinary file `path`, and go through them with `f`, as `Doc.foldLines` does, in blocks of 64 KB. One
 block and one line are in memory, and the document of this line. If the file cannot be opened, or an error occurs while it is read, this is an error in `IO`;

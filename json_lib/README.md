@@ -424,6 +424,12 @@ with 64).
 
 `Doc.parseStream` waits for the end of the stream; where it stays open, use one line for each text and `Doc.foldLines`.
 
+Pieces from another source than an `IO.FS.Stream`, such as a socket: `Reader.readSource`, `LineReader.foldSource` and
+`ArrayReader.foldSource` take them from an action `next`, in any monad, until it gives an empty piece. `Doc.parseStream`,
+`Doc.foldLines` and `foldArray` are these loops with reads of the stream (the guarantees `pieces_io`, `lines_io`,
+`stream_io`), and given the pieces of a list, each loop gives what its reader gives for the list (`pieces_source`,
+`lines_source`, `stream_source`).
+
 One large array can also be larger than memory: the text itself (`ArrayAt.root`), or the value of one member of an object
 (`ArrayAt.member "features"`, as in a GeoJSON FeatureCollection). `foldArrayOfFile α path f init o` goes through its elements as
 values of `α` (`Json` for trees), `foldArray` through those of a stream that ends, and `ArrayReader` takes the text in pieces cut
@@ -666,7 +672,7 @@ and the change shows in the diff of the pull request.
 | Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseBytes`, `Doc.parseStream`, `Doc.root`, `Doc.node?`, `Doc.decode?` |
 | Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `lookup?`, `decodeAt?`, `decode?`, `size`, `isString`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
 | Results | `Doc.Decode`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
-| Streams | `Reader` (`start`, `feed`, `finish`, `read`), `LineReader` (`start`, `feed`, `finish`, `read`, `readParallel`), `Doc.foldLines`, `Doc.foldLinesOfFile`; `ArrayReader` (`start`, `feed`, `finish`, `foldPieces`, `read`, `Fed`), `foldArray`, `foldArrayOfFile`, `ArrayAt`, `StreamOptions`, `StreamError`, `StreamEnd` |
+| Streams | `Reader` (`start`, `feed`, `finish`, `read`, `readSource`), `LineReader` (`start`, `feed`, `finish`, `read`, `readParallel`, `foldSource`), `Doc.foldLines`, `Doc.foldLinesOfFile`; `ArrayReader` (`start`, `feed`, `finish`, `foldPieces`, `read`, `foldSource`, `Fed`), `foldArray`, `foldArrayOfFile`, `ArrayAt`, `StreamOptions`, `StreamError`, `StreamEnd` |
 | Trees, `Json` | `null`, `bool`, `number`, `str`, `arr`, `obj`; `num`, `num?`, `kind`, `bool?`, `str?`, `nat?`, `int?`, `elems?`; for proofs `casesNum` (what `cases` gives: a case `num n`), `num_or_not`, and the simp lemmas `num_inj`, `num?_num`, `number_eq_num`, `forall_ne_num`, `JsonNumber.forall_ne`, `num_ne_null` and the like; `parse`, `parseBytes`, `mkObj`, `members`, `get?`, `at?`, `find?`, `set`, `erase`, `modify`, `mergePatch`, `write`, `writeBytes`, `writeTo`, `appendTo`, `writeCanonical`, `isNull`; `==`, `hash`, coercions and literals, `json%`; `Names` (`keys`, `distinct`), `Names.ofKeys?` |
 | Numbers, `JsonNumber` | `neg`, `coeff`, `exp`, `reduced`; `make`, `ofInt`, `ofFloat?`, `zero`, `toInt?`, `toNat?`, `toRat`, `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`, `toUInt8?`, `toUInt16?`, `toUInt32?`, `toUInt64?`, `toUSize?`, `toInt8?`, `toInt16?`, `toInt32?`, `toInt64?`, `toISize?`, `toFloat`, `isShortest`; `compare`, `<`, `≤`, coercions from `Nat` and `Int`; `ConvertError` |
 | `JsonLib.Interop` | `Json.toLean`, `Json.toLeanUpTo?`, `Json.ofLean`, the same three for `JsonNumber`, `ToJson.ofLean`, `FromJson.ofLean` |
@@ -750,9 +756,11 @@ and the bytes written, also by `writeCanonical`. Verdict and value are compared 
 (cd json_lib_fuzz && .lake/build/bin/json_server FILE)   # what the library and the checker say to one text
 ```
 
-`Doc.parseStream`, `Doc.foldLines`, `Doc.foldLinesOfFile`, `foldArray` and `foldArrayOfFile` have no theorem. They are only
-tested. Of `ArrayReader`, it is proved that the cuts do not matter, and that the elements and the other members of a text it
-reads to its end are those of `Doc.parseBytes`.
+`Doc.parseStream`, `Doc.foldLines` and `foldArray` are loops over any monad (`Reader.readSource`, `LineReader.foldSource`,
+`ArrayReader.foldSource`) that take their pieces from reads of the stream. Given the pieces of a list, each loop is proved to give
+what its reader gives for this list; that a read gives the next bytes of the stream is only tested. Of `ArrayReader`, it is proved
+that the cuts do not matter, and that the elements and the other members of a text it reads to its end are those of
+`Doc.parseBytes`.
 
 ## Proved
 
@@ -890,6 +898,15 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   by `fromBytes?` as a `Json`, of which `repeatedNames` keeps those returned (`keepFirst`: the first of each name; `keepLast`:
   the last, at its own place; `reject` and `keepAll`: all). On the way: `keepOthers_kept` (what the reader keeps, by the rule)
   and `StreamMember.member_setup` (the members of the root, their names and the bytes of their values).
+* The loops that read a stream (`StreamLoop.lean`): `Doc.parseStream`, `Doc.foldLines` and `foldArray` are, by definition,
+  `Reader.readSource`, `LineReader.foldSource` and `ArrayReader.foldSource` with reads of the stream as the source of the pieces
+  (`pieces_io`, `lines_io`, `stream_io`; `Doc.foldLinesOfFile` and `foldArrayOfFile` call them on the file). These loops are
+  written once for any monad, with `repeatM` of Lean's core, which unfolds in a monad with `Lean.Order.MonadTail`. Given the
+  pieces of a list by a state monad, and then an empty piece, each gives what its reader gives for the list, if no piece is
+  empty: `Reader.read` (`pieces_source`), the lines of `LineReader.read`, given to `f` in order (`lines_source`), and the calls
+  of `f` and the end of `foldPieces` (`stream_source`). `lines_source` and `stream_source` hold in every lawful monad with
+  `MonadTail`, `IO` among them; `pieces_source`, whose loop calls no function with effects, is stated in `StateM`. So the
+  theorems on the readers hold for the loops, given the bytes of the stream in pieces.
 * The order of members in the tree of a text (`Json.parse_ordered`, `Says.toJson_ordered`): in every object that in which the names
   first occur, whichever of the members with a name is kept.
 * Changing a tree, for every tree: `mkObj` gives the value of the members with the last of repeated names
@@ -955,8 +972,11 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * The cursor (`JsonLib.Internal.Cursor`, internal): `line` on a line inside a larger text, and `keyAt` with `Name.is`.
   Proved is the whole text (`line_whole` in `JsonLibVerif/Cursor.lean`). `ExampleCursor.lean` compares the cursor with
   `Doc.parseBytes` and a decoder, on a line alone and inside other lines.
-* `Doc.parseStream`, `Doc.foldLines` and `Doc.foldLinesOfFile`: that the stream is read to its end, piece by piece. They pass what they
-  read to `Reader` and `LineReader`, to which the theorems apply.
+* The streams themselves: that `IO.FS.Stream.read` gives the next bytes of the stream, and an empty piece only at its end, and
+  that `Internal.readLinePiece` (a `partial def`), from which `Doc.foldLines` without `blocks` takes its pieces, gives them up
+  to the end of a line. The loops of `Doc.parseStream`, `Doc.foldLines` and `foldArray` are proved for pieces given by a
+  state monad from a list (`pieces_source`, `lines_source`, `stream_source`), not for a stream: Lean's logic does not
+  describe what a read in `IO` returns. Nor is it proved that a loop ends: a stream need not end.
 * Streams of one array (`ArrayReader`, `foldArray`, `foldArrayOfFile`): of the guarantees planned in
   [`streaming.md`](../docs/proposals/streaming.md#proofs-and-measurements), pieces is proved (`stream_pieces`,
   `stream_pieces_fold`: the cuts do not matter), and agreement (`stream_agree`: a text that the reader reads to its end is
@@ -966,8 +986,10 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   number). Not proved: the converse of agreement (the reader refuses some texts that
   `Doc.parseBytes` accepts, for example by `maxElementBytes`, `maxOtherBytes`, a repeated target name, a name with a lone
   surrogate under `onAccess`, another member whose value a `Json` tree cannot hold, or an element that its instance does not
-  decode); errors. `foldArray` and `foldArrayOfFile` are loops in `IO`, without a
-  theorem. `ExampleArrayStream.lean` compares `ArrayReader` with a reference built on `Doc.parseBytes` under every cut, and
+  decode); errors. `foldArray` and `foldArrayOfFile` are their loop `ArrayReader.foldSource` with reads of the stream
+  (`stream_io`); the loop is proved for a list of pieces (`stream_source`), not for what the stream returns (see the bullet
+  on streams above).
+  `ExampleArrayStream.lean` compares `ArrayReader` with a reference built on `Doc.parseBytes` under every cut, and
   checks stops and one file. The fuzzer compares `ArrayReader` whole, in pieces and `foldArray` on a stream with each other, and
   with the reference on random texts and options: in full where the reference accepts the text, the verdict alone where it
   refuses it.
@@ -1010,9 +1032,11 @@ which no theorem covers.
 * **`Float`.** The theorems are about the model `Float.Model` in core. A compiled program calculates with the processor: here
   `UInt64.toFloat`, `*`, `/`, `<`, negation, `Float.ofBits` and `toBits`. That these follow the standard IEEE 754, as the model does,
   is trusted.
-* **Streams**: that `IO.FS.Stream.read` returns the bytes of the stream in order, and an empty piece only at its end.
-  `Doc.parseStream`, `Doc.foldLines`, which `Doc.foldLinesOfFile` calls, and `foldArray`, which `foldArrayOfFile` calls, are loops in
-  `IO`, without a theorem.
+* **Streams**: that `IO.FS.Stream.read` returns the bytes of the stream in order, and an empty piece only at its end, and that
+  `Internal.readLinePiece` (a `partial def`) returns them up to the end of a line. The loops of `Doc.parseStream`,
+  `Doc.foldLines` and `foldArray` are proved for a list of pieces (`pieces_source`, `lines_source`, `stream_source`); they loop
+  by `repeatM` of Lean's core, which the compiled program runs as `repeatM.erased` (`implemented_by`), a recursion of the same
+  body.
 * **Memory and the stack.** In the logic both are unlimited. A program that runs out of one is stopped; it does not return a
   wrong result. So is a program in which `Nat.pow` gets an exponent of 2^32 or more, which a number converted without
   `maxZeros` can cause (see [Options and untrusted input](#options-and-untrusted-input)).

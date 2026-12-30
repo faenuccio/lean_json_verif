@@ -23,10 +23,13 @@ of Lean, `propext`, `Classical.choice` and `Quot.sound`. Each name is explained 
 [on GitHub](https://github.com/faenuccio/lean_json_verif/blob/master/json_lib_verif/ChallengeLib.lean).
 
 **What the theorems are not about.** They are about functions as Lean defines them, and not about compiled code, time,
-memory or the stack. Nothing is proved about `Doc.parseStream` and `Doc.foldLines`, which read from a stream; they use
-the functions of the section on texts in pieces. Nor is anything proved about `foldArray` and `foldArrayOfFile`, which read
-the elements of an array from a stream; they use `ArrayReader`, which is in that section too. Where a text has to be shorter
-than `USize.size`, this is the number of bytes that the machine can address (2^64 or 2^32), so no text in memory is excluded.
+memory or the stack. `Doc.parseStream`, `Doc.foldLines` and `foldArray`, which read from a stream, are loops over any
+monad that take their pieces from reads of the stream (`pieces_io`, `lines_io`, `stream_io`). What is proved is what these
+loops give for the pieces of a list (`pieces_source`, `lines_source`, `stream_source`): what the readers of the section on texts
+in pieces give for the list. That a read of the stream gives its next bytes, and an empty piece only at its end, is not proved,
+since the logic does not describe what a read in `IO` returns; nor that the loop ends, since a stream need not end. Where a
+text has to be shorter than `USize.size`, this is the number of bytes that the machine can address (2^64 or 2^32), so no
+text in memory is excluded.
 
 This is a choice of the main theorems. The head of each file in `JsonLibVerif/` says what else is proved. How the
 proofs are checked, and which definitions a reader has to trust, is said in the last two sections.
@@ -568,6 +571,62 @@ theorem JsonLib.Guarantee.stream_stop {α β : Type} [FromJson α] (f : β → �
               some a ∧ Id.run (f a y) = .done acc) ∧
           ns.back? = some m ∧ (∃ A, (join ps).extract 0 q = A ++ m.source) ∧
           (p = q ∨ (p = q + 1 ∧ ∃ b, m.source[0]? = some b ∧ (b = 0x2D ∨ (0x30 ≤ b ∧ b ≤ 0x39)))) := sorry
+
+/-! ## The loops that read a stream -/
+
+/-- `Doc.parseStream` is `Reader.readSource` with reads of 64 KB from the stream as its pieces: it asks for pieces until one is
+empty, which is the end of the stream. -/
+theorem JsonLib.Guarantee.pieces_io (h : IO.FS.Stream) (o : ReadOptions) :
+    Doc.parseStream h o = Reader.readSource (h.read 65536) (Reader.start o) := sorry
+
+/-- Given the pieces of a list one after the other, by a state monad, and then an empty piece, `Reader.readSource` gives what
+`Reader.read` gives for this list, if no piece in it is empty. So, with `pieces_io` and `pieces_document`, `Doc.parseStream` gives
+what `Doc.parseBytes` gives for the bytes of the stream, if each read gives the next bytes of the stream, and an empty piece only
+at its end. This is stated in `StateM` only, since `Reader.readSource` calls no function that could have effects; the loops
+with a function `f` are stated for every monad of `lines_source`. -/
+theorem JsonLib.Guarantee.pieces_source {ps : List ByteArray} (o : ReadOptions) (hp : ∀ p ∈ ps, 0 < p.size) :
+    ((Reader.readSource (modifyGet fun ps => (ps.headD .empty, ps.tail) : StateM (List ByteArray) ByteArray)
+      (Reader.start o)).run' ps).run = Reader.read ps o := sorry
+
+/-- `Doc.foldLines` is `LineReader.foldSource` with pieces from the stream: blocks of 64 KB with `blocks := true`, and otherwise
+the pieces of `Internal.readLinePiece`, which reads one byte at a time up to the end of a line or 64 KB. `Doc.foldLinesOfFile`
+is `Doc.foldLines` on the file, with `blocks := true`. -/
+theorem JsonLib.Guarantee.lines_io {β : Type} (h : IO.FS.Stream) (f : β → Nat → Except ParseError Doc → IO β) (init : β)
+    (o : ReadOptions) (blocks : Bool) :
+    Doc.foldLines h f init o blocks =
+        LineReader.foldSource (if blocks then h.read 65536 else Internal.readLinePiece h) f (LineReader.start o) init ∧
+      ∀ path, Doc.foldLinesOfFile path f init o =
+        IO.FS.withFile path .read fun h => Doc.foldLines (.ofHandle h) f init o (blocks := true) := sorry
+
+/-- Given the pieces of a list one after the other, by a state monad, and then an empty piece, `LineReader.foldSource` gives
+`f` what `LineReader.read` gives for this list, in order, if no piece in it is empty: `f` is called on these lines and on no
+others, with the same effects. This holds in each monad `m` that obeys the monad laws and has `Lean.Order.MonadTail`, in which the
+loop can be unfolded, such as `Id`, `Option`, `Except ε`, `IO`, and `StateT`, `ReaderT`, `ExceptT` and `OptionT` over these. -/
+theorem JsonLib.Guarantee.lines_source {m : Type → Type} [Monad m] [LawfulMonad m] [Lean.Order.MonadTail m] {β : Type}
+    (f : β → Nat → Except ParseError Doc → m β) (init : β) (o : ReadOptions) {ps : List ByteArray}
+    (hp : ∀ p ∈ ps, 0 < p.size) :
+    (LineReader.foldSource (modifyGet fun ps => (ps.headD .empty, ps.tail) : StateT (List ByteArray) m ByteArray) f
+      (LineReader.start o) init).run' ps = (LineReader.read ps o).foldlM (fun acc r => f acc r.1 r.2) init := sorry
+
+/-- `foldArray` is `ArrayReader.foldSource` with reads of `blockSize` bytes (at least 1) from the stream as its pieces: it asks
+for pieces until one is empty, which is the end of the stream, or until the fold ends. `foldArrayOfFile` is `foldArray` on the
+file. -/
+theorem JsonLib.Guarantee.stream_io {α β : Type} [FromJson α] (h : IO.FS.Stream) (f : β → α → IO (ForInStep β))
+    (init : β) (o : StreamOptions) (blockSize : Nat) :
+    foldArray α h f init o blockSize =
+        ArrayReader.foldSource (h.read (max blockSize 1).toUSize) f (ArrayReader.start o) init ∧
+      ∀ path, foldArrayOfFile α path f init o blockSize =
+        IO.FS.withFile path .read fun h => foldArray α (.ofHandle h) f init o blockSize := sorry
+
+/-- Given the pieces of a list one after the other, by a state monad, and then an empty piece, `ArrayReader.foldSource` gives
+what `foldPieces` gives for this list, if no piece in it is empty: `f` gets the same elements in the same order, with the same
+effects, and the fold ends in the same way. In the monads of `lines_source`. So, with `stream_io`, the theorems on `foldPieces`
+hold for `foldArray`, if each read gives the next bytes of the stream, and an empty piece only at its end. -/
+theorem JsonLib.Guarantee.stream_source {m : Type → Type} [Monad m] [LawfulMonad m] [Lean.Order.MonadTail m] {α β : Type}
+    [FromJson α] (f : β → α → m (ForInStep β)) (init : β) (o : StreamOptions) {ps : List ByteArray}
+    (hp : ∀ p ∈ ps, 0 < p.size) :
+    (ArrayReader.foldSource (modifyGet fun ps => (ps.headD .empty, ps.tail) : StateT (List ByteArray) m ByteArray) f
+      (ArrayReader.start o) init).run' ps = ArrayReader.foldPieces f (ArrayReader.start o) init ps := sorry
 
 /-! ## JSON Pointer (RFC 6901) -/
 
