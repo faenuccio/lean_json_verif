@@ -190,6 +190,7 @@ theorem feed_ok {r r' : Reading} {p : ByteArray} (hr : r.Sound) (h : r.feed p = 
   split at h
   · cases h
   · next ht =>
+    rw [← ByteArray.size_append] at ht
     split at h
     · next hs =>
       cases h
@@ -204,7 +205,7 @@ theorem feed_error {r : Reading} {p : ByteArray} {e : ParseError} (hr : r.Sound)
     (hf : Fits r.options (r.bytes ++ p ++ rest)) : Doc.parseFrom (r.bytes ++ p ++ rest) r.options r.offset = .error e := by
   obtain ⟨bytes, c, st, o, offset⟩ := r
   simp only [feed] at h
-  have ht := tooLong?_le (m := (bytes ++ p).size) (by simp only [ByteArray.size_append]; omega) hf.2
+  have ht := tooLong?_le (m := bytes.size + p.size) (by simp only [ByteArray.size_append]; omega) hf.2
   rw [ht] at h
   simp only at h
   split at h

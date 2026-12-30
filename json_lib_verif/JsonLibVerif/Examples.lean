@@ -66,6 +66,19 @@ def tree (s : String) (o : ReadOptions := {}) : String :=
 #guard tree "[\"\\u0061bc\"]" { limits := { maxStringLength := some 3 } } = "[\"abc\"]"
 #guard tree "[1,2]" { limits := { maxBytes := some 4 } } = "line 1, column 5: more than 4 bytes"
 #guard tree "\uFEFF[1]" { limits := { maxBytes := some 3 }, skipBom := true } = "[1e0]"
+-- the limit is tested before the byte order mark is skipped and the rest copied; the place is that of the first byte too many
+#guard tree "\uFEFF[1,2]" { limits := { maxBytes := some 3 }, skipBom := true } = "line 1, column 4: more than 3 bytes"
+#guard (Doc.parseBytes ("\uFEFF[1,2]".toUTF8) { limits := { maxBytes := some 3 }, skipBom := true }).toOption.isNone &&
+  match Doc.parseBytes ("\uFEFF[1,2]".toUTF8) { limits := { maxBytes := some 3 }, skipBom := true } with
+  | .error e => e.pos.offset == 6 | .ok _ => false
+-- `Reader` tests the limit before it appends a piece; the error is the same as for the whole text
+#guard (match Reader.read ["[1,".toUTF8, "22,3]".toUTF8] { limits := { maxBytes := some 5 } } with
+  | .error e => toString e | .ok _ => "") = "line 1, column 6: more than 5 bytes"
+#guard (match Reader.read ["\uFEFF[1,".toUTF8, "2]".toUTF8] { limits := { maxBytes := some 3 }, skipBom := true } with
+  | .error e => toString e | .ok _ => "") = "line 1, column 4: more than 3 bytes"
+#guard (match Reader.read ["[1,2]".toUTF8, "  ".toUTF8] { limits := { maxBytes := some 5 } } with
+  | .error e => toString e | .ok _ => "") = "line 1, column 6: more than 5 bytes"
+#guard (Reader.read ["[1,".toUTF8, "2]".toUTF8] { limits := { maxBytes := some 5 } }).isOk
 -- a text that is not JSON is reported as such; of several violations of limits the first is reported
 #guard tree "[[[1" { limits := { maxDepth := some 2 } } = "line 1, column 5: expected ',' or ']', found the end of the text"
 #guard tree "[123,[[1]]]" { limits := { maxDepth := some 2, maxDigits := some 2 } } =
@@ -259,6 +272,17 @@ def zeros (s : String) (o : ReadOptions) : String × String × String × String 
   ("1000000000", "1000000000", "1000000000", "1000000000", "1000000000")
 #guard zeros "1e9" {} = ("1000000000", "1000000000", "1000000000", "1000000000", "1000000000")
 #guard (fromString? (Array JsonNumber) "[1e1000000000]" { maxZeros := some 0 }).isOk
+-- With a limit, an exponent of any size is refused before a power is computed. (Without one, an exponent of 2^32 or more
+-- makes `Nat.pow` panic.)
+#guard zeros "1e99999999999999999999" { maxZeros := some 1000 } =
+  let e := "line 1, column 1: more than 1000 zeros to write out"
+  (e, e, e, e, "1e+99999999999999999999")
+#guard (fromString? Int "-1e99999999999999999999" { maxZeros := some 1000 }).toOption = none
+#guard match (JsonNumber.make false 1 99999999999999999999).toIntUpTo? (some 1000),
+    (JsonNumber.make false 1 99999999999999999999).toRatUpTo? (some 1000),
+    (JsonNumber.make false 1 (-99999999999999999999)).toRatUpTo? (some 1000) with
+  | .error (.tooManyZeros 1000), .error (.tooManyZeros 1000), .error (.tooManyZeros 1000) => true
+  | _, _, _ => false
 -- For a tree, which has no options, it is an argument.
 #guard (fromJson? Nat (json% 1e9) (maxZeros := some 8)).toOption = none && (fromJson? Nat (json% 1e9)).isOk
 -- Zeros that stand in the text count too: `80` is 8 with one zero.

@@ -56,14 +56,16 @@ def tooLong? (o : ReadOptions) (size : Nat) : Option Nat :=
 
 /-- If `pass` finds something wrong, the machine says what it is. For a few bytes the machine alone is faster.
 
-The number of bytes is taken before the piece is appended, so that the bytes are not copied each time. -/
+The number of bytes is taken before the piece is appended, so that the bytes are not copied each time. The limit on the size
+is tested before the piece is appended: a piece that goes beyond it is not appended, and only its bytes up to the limit are copied,
+for the line and column of the error. -/
 def feed : Reading → ByteArray → Except ParseError Reading
   | ⟨bytes, c, st, o, offset⟩, piece =>
     let n := bytes.size
-    let all := bytes ++ piece
-    match tooLong? o all.size with
-    | some m => .error ⟨position all offset m, .overLimit .bytes m⟩
+    match tooLong? o (n + piece.size) with
+    | some m => .error ⟨position (bytes ++ piece.extract 0 (m - n)) offset m, .overLimit .bytes m⟩
     | none =>
+      let all := bytes ++ piece
       match if 16 ≤ piece.size ∧ all.size < USize.size then pass all n.toUSize c st else none with
       | some (c', st') => .ok ⟨all, c', st', o, offset⟩
       | none =>

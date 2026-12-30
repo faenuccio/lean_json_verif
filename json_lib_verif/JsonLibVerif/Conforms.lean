@@ -13,6 +13,7 @@ module
 
 public import JsonLibVerif.Resume
 public import JsonLibVerif.Refuse
+public import JsonLibVerif.Position
 public import JsonLib.Read
 public import JsonSpec.Proofs.Properties
 
@@ -109,7 +110,28 @@ theorem Doc.Node.Says.str?_treat {d : Doc} {n : d.Node} {c c' : Content} (h : n.
 namespace Doc
 
 theorem parse_eq (a : ByteArray) (o : ReadOptions) : parseBytes a o = parseFrom (body a o) o (bodyStart a o) := by
-  unfold parseBytes body bodyStart; split <;> rfl
+  unfold parseBytes body bodyStart
+  by_cases hc : (o.skipBom && a.extract 0 3 == bom) = true
+  · simp only [hc, ite_true]
+    split
+    · next n hn =>
+      split
+      · next h =>
+        have hs : n < (a.extract 3 a.size).size := by rw [ByteArray.size_extract]; omega
+        rw [parseFrom, hn]
+        simp only [ite_eq_left hs]
+        have e : ((a.extract 3 (n + 3)).data.toList.take n) = (a.extract 3 a.size).data.toList.take n := by
+          simp only [ByteArray.data_extract, Array.toList_extract, List.extract_eq_take_drop, List.take_take]
+          congr 1 <;> omega
+        rw [position_bytes, position_bytes, e]
+      · rfl
+    · rfl
+  · simp only [hc, Bool.false_eq_true, ite_false]
+
+/-- `parseBytes` as if it skipped the byte order mark before it tested the limit on the size. -/
+theorem parseBytes_split (a : ByteArray) (o : ReadOptions) : parseBytes a o =
+    if o.skipBom && a.extract 0 3 == bom then parseFrom (a.extract 3 a.size) o 3 else parseFrom a o 0 := by
+  rw [parse_eq]; unfold body bodyStart; split <;> rfl
 
 theorem utf8Array_eq {T : List Char} {a : ByteArray} :
     Encoding.utf8Array.encode T = a ↔ utf8String T = a.data.toList := by

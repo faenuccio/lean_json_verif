@@ -129,7 +129,7 @@ namespace JsonNumber
 
 **Untrusted input**: `1e1000000000` has 12 characters and becomes an integer of about 400 MB; larger exponents
 exhaust the memory or stop the program
-(an exponent beyond 2^64 makes `Nat.pow` panic, which cannot be caught). Set a limit with `toLeanUpTo?` there. -/
+(an exponent of 2^32 or more makes `Nat.pow` panic, which cannot be caught and ends the program). Set a limit with `toLeanUpTo?` there. -/
 @[inline] def toLean (n : JsonNumber) : Lean.JsonNumber :=
   if n.exp ≤ 0 then ⟨(Internal.JsonNumber.signed n), n.exp.natAbs⟩ else ⟨(Internal.JsonNumber.signed n) * pow10 n.exp.toNat, 0⟩
 
@@ -169,7 +169,7 @@ def toLeanUpTo? (maxZeros : Option Nat) (j : Json) : Except ConvertError Lean.Js
 
 **Untrusted input**: `1e1000000000` has 12 characters and becomes an integer of about 400 MB; larger exponents
 exhaust the memory or stop the program
-(an exponent beyond 2^64 makes `Nat.pow` panic, which cannot be caught). Set a limit with `toLeanUpTo?` there. -/
+(an exponent of 2^32 or more makes `Nat.pow` panic, which cannot be caught and ends the program). Set a limit with `toLeanUpTo?` there. -/
 def toLean (j : Json) : Lean.Json :=
   match convert (ε := Empty) (Internal.Json.parts fun n => .ok n.toLean) Internal.Json.leanOf j with
   | .ok l => l
