@@ -209,7 +209,7 @@ theorem isNumeral_iff {s : String} : isNumeral s = true ↔ ∃ k : Nat, s = toS
     simpa using h2
   · rintro ⟨k, rfl⟩
     have hl : (toString k).toList = Nat.toDigits 10 k := Nat.toList_repr
-    rw [utf8ByteSize_digits hl, hl]
+    rw [show (toString k).utf8ByteSize = (Nat.toDigits 10 k).length from repr_size k, hl]
     refine ⟨⟨Nat.toDigits_ne_nil, ?_⟩, fun c hc => Nat.isDigit_of_mem_toDigits (by decide) (by decide) hc⟩
     by_cases h : (Nat.toDigits 10 k).head? = some '0'
     · rw [toDigits_head h]; exact .inr (by rw [Nat.toDigits_zero]; rfl)
@@ -243,7 +243,8 @@ theorem Doc.Node.Says.natInString? {d : Doc} {n : d.Node} {c : Content} (h : n.S
     unfold Doc.Node.natInString?
     rw [hs]
     simp only
-    rw [utf8ByteSize_digits (s := toString k) Nat.toList_repr, show (toString k).toNat? = some k from Nat.toNat?_repr k]
+    rw [show (toString k).utf8ByteSize = (Nat.toDigits 10 k).length from repr_size k,
+      show (toString k).toNat? = some k from Nat.toNat?_repr k]
     simp only [belowPow2_iff]
     split
     · next hl =>

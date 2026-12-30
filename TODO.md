@@ -54,16 +54,9 @@ In [`docs/proposals/`](docs/proposals/index.md). `library-design.md` has been ca
   * `pushCut` uses `String.Pos.Raw.extract`, and `extract_go₁`, `extract_go₂` and `extract_digits` unfold its internal
     functions, which may change with any Lean release. Use `String.extract` on valid positions (every byte position of an ASCII
     string is one), proved as `extract_copied` is; it also compiles to the faster `lean_string_utf8_extract_fast`.
-  * The library and `json_lib_verif` prove the same things twice: `decimalDigits_eq` and `decimalDigits_toList`,
-    `pushPadded_list` and `pushPadded_toList`, `pushHalves_list` and `pushHalves_toList`, `pushMany_list` and
-    `pushMany_toList`, `repr_size`/`digits_size` and `utf8ByteSize_digits`/`decimalDigits_size`; `lastDigits` and `padded` are
-    the same definition, `toDigits_lastDigits` and `toDigits_split` the same lemma; `repr_toList` restates `Nat.toList_repr`.
-    Keep the library's versions.
-  * `decimalDigits_word` is a special case of `decimalDigits_eq`; its uses can take the general lemma.
   * The general lemmas about digits (`digit_size`, `digits_size`, `repr_digits`, `lastDigits_length`, `lastDigits_add`,
     `toDigits_lastDigits`) belong in a module of lemmas, not among the writer.
-  * Names: `_toList` everywhere in place of `_list`; `pushPadded_18` as `pushPadded_nil`; `pushFixedOnce` and
-    `pushScientificBig` after one pattern (`pushFixedBig`).
+  * Names: `pushFixedOnce` and `pushScientificBig` after one pattern (`pushFixedBig`).
   * `pushFixedFast` tests `f ≠ 0` twice: first `f = 0`, then whether `c` is a word, would be simpler.
   * The docstring of `pushCut` should say what it appends, as the other `push` functions do; several lines are 132 to 151
     characters long.

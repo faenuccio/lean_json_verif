@@ -50,151 +50,34 @@ theorem digits_ext : ∀ {a b : List Char}, (∀ c ∈ a, IsDigit c) → (∀ c 
 theorem length_toDigits_le {n k : Nat} (h : 0 < k) : (Nat.toDigits 10 n).length ≤ k ↔ n < 10 ^ k :=
   Nat.length_toDigits_le_iff (by decide) h
 
-/-- `n` with at least `w` digits. -/
-@[expose] def padded (w n : Nat) : List Char :=
-  List.replicate (w - (Nat.toDigits 10 n).length) '0' ++ Nat.toDigits 10 n
+/-- The last `f` digits of `n`, as zeros and then the digits of `n % 10^f`. -/
+theorem lastDigits_pad {f : Nat} (n : Nat) (hf : 0 < f) :
+    lastDigits n f = List.replicate (f - (Nat.toDigits 10 (n % 10 ^ f)).length) '0' ++ Nat.toDigits 10 (n % 10 ^ f) := by
+  rw [← lastDigits_mod, lastDigits_eq hf (Nat.mod_lt _ (Nat.pow_pos (by decide)))]
 
-theorem padded_digits {w n : Nat} : ∀ c ∈ padded w n, IsDigit c := by
+theorem lastDigits_digits {f n : Nat} : ∀ c ∈ lastDigits n f, IsDigit c := by
   intro c hc
+  rcases Nat.eq_zero_or_pos f with rfl | hf
+  · simp [List.eq_nil_of_length_eq_zero (lastDigits_length 0 n)] at hc
+  rw [lastDigits_pad n hf] at hc
   rcases List.mem_append.1 hc with hc | hc
   · rw [List.eq_of_mem_replicate hc]; decide
   · exact toDigits_digits c hc
 
-theorem padded_val {w n : Nat} : digitsVal (padded w n) = n := by
-  rw [padded, digitsVal_append, digitsVal_toDigits, digitsVal_zeros fun c hc => List.eq_of_mem_replicate hc]; simp
-
-theorem padded_length {w n : Nat} (hw : 0 < w) (h : n < 10 ^ w) : (padded w n).length = w := by
-  have := (length_toDigits_le hw).2 h
-  rw [padded, List.length_append, List.length_replicate]; omega
-
-theorem padded_split {w n : Nat} (hw : 0 < w) (h : n < 10 ^ (2 * w)) :
-    padded (2 * w) n = padded w (n / 10 ^ w) ++ padded w (n % 10 ^ w) := by
-  have hp : 0 < 10 ^ w := Nat.pow_pos (by decide)
-  have h1 : n / 10 ^ w < 10 ^ w := Nat.div_lt_of_lt_mul (by rwa [← Nat.pow_add, ← Nat.two_mul])
-  have h2 := Nat.mod_lt n hp
-  refine digits_ext padded_digits (fun c hc => ?_) ?_ ?_
-  · rcases List.mem_append.1 hc with hc | hc <;> exact padded_digits c hc
-  · rw [List.length_append, padded_length hw h1, padded_length hw h2, padded_length (by omega) h]; omega
-  · rw [digitsVal_append, padded_val, padded_val, padded_val, padded_length hw h2, Nat.div_add_mod']
-
-theorem toDigits_split {w n : Nat} (hw : 0 < w) (h : 10 ^ w ≤ n) :
-    Nat.toDigits 10 n = Nat.toDigits 10 (n / 10 ^ w) ++ padded w (n % 10 ^ w) := by
-  have hp : 0 < 10 ^ w := Nat.pow_pos (by decide)
-  have h2 := Nat.mod_lt n hp
-  have hq : 0 < n / 10 ^ w := Nat.div_pos h hp
-  have hlq : 0 < (Nat.toDigits 10 (n / 10 ^ w)).length := Nat.length_toDigits_pos
-  refine digits_ext toDigits_digits (fun c hc => ?_) ?_ ?_
-  · rcases List.mem_append.1 hc with hc | hc
-    · exact toDigits_digits c hc
-    · exact padded_digits c hc
-  · rw [List.length_append, padded_length hw h2]
-    have key : ∀ k, 0 < k → ((Nat.toDigits 10 n).length ≤ k + w ↔ (Nat.toDigits 10 (n / 10 ^ w)).length ≤ k) := by
-      intro k hk
-      rw [length_toDigits_le (by omega), length_toDigits_le hk, Nat.div_lt_iff_lt_mul hp, Nat.pow_add]
-    have hlt : w < (Nat.toDigits 10 n).length := by
-      rw [← Nat.not_le, length_toDigits_le hw]; omega
-    have h1 := (key _ hlq).2 (Nat.le_refl _)
-    have h3 := (key ((Nat.toDigits 10 n).length - w) (by omega)).1 (by omega)
-    omega
-  · rw [digitsVal_append, digitsVal_toDigits, digitsVal_toDigits, padded_val, padded_length hw h2, Nat.div_add_mod']
-
-/-! ## By halves -/
-
-theorem repr_toList (n : Nat) : n.repr.toList = Nat.toDigits 10 n := Nat.toList_repr
+theorem lastDigits_val {f n : Nat} : digitsVal (lastDigits n f) = n % 10 ^ f := by
+  rcases Nat.eq_zero_or_pos f with rfl | hf
+  · simp [List.eq_nil_of_length_eq_zero (lastDigits_length 0 n), Nat.mod_one]
+  rw [lastDigits_pad n hf, digitsVal_append, digitsVal_toDigits, digitsVal_zeros fun c hc => List.eq_of_mem_replicate hc]; simp
 
 theorem utf8ByteSize_ascii {s : String} (h : ∀ c ∈ s.toList, c.toNat < 128) : s.utf8ByteSize = s.toList.length := by
   rw [← String.size_toByteArray, show s.toByteArray.size = s.toByteArray.data.toList.length from Array.length_toList.symm,
     ← utf8String_toList, utf8String_ascii h, List.length_map]
 
-theorem utf8ByteSize_digits {s : String} {n : Nat} (h : s.toList = Nat.toDigits 10 n) :
-    s.utf8ByteSize = (Nat.toDigits 10 n).length := by
-  rw [utf8ByteSize_ascii, h]
-  intro c hc
-  rw [h] at hc
-  exact digit_ascii (toDigits_digits c hc)
-
-theorem pushMany_toList (c : Char) : ∀ (n : Nat) (out : String),
-    (pushMany c n out).toList = out.toList ++ List.replicate n c
-  | 0, out => by simp [pushMany]
-  | n + 1, out => by rw [pushMany, pushMany_toList c n]; simp [List.replicate_succ]
-
-/-- The powers for two pieces of `w` digits each, and for one piece of `w` digits. -/
-theorem Powers.cases' {p : Nat} {ps : List Nat} {w : Nat} (h : Powers (p :: ps) w) : 0 < w ∧ p = 10 ^ w ∧
-    ((w = 18 ∧ ps = []) ∨ ∃ v, w = 2 * v ∧ Powers ps v) := by
-  have pos : ∀ {ps w}, Powers ps w → 0 < w := by intro ps w h; induction h <;> omega
-  refine ⟨pos h, ?_⟩
-  generalize e : p :: ps = l at h
-  cases h with
-  | one => cases e; exact ⟨rfl, .inl ⟨rfl, rfl⟩⟩
-  | double h => cases e; exact ⟨rfl, .inr ⟨_, rfl, h⟩⟩
-
-theorem Powers.ne_nil {w : Nat} (h : Powers [] w) : False := by
-  generalize e : ([] : List Nat) = l at h
-  cases h <;> cases e
-
-theorem pushPadded_nil {out : String} {n : Nat} : (pushPadded out n []).toList = out.toList ++ padded 18 n := by
-  rw [pushPadded]
-  simp only [String.toList_append, pushMany_toList, repr_toList, utf8ByteSize_digits (repr_toList n), padded,
-    List.append_assoc]
-
-theorem pushPadded_toList : ∀ {ps : List Nat} {w : Nat}, Powers ps w → ∀ {out : String} {n : Nat}, n < 10 ^ (2 * w) →
-    (pushPadded out n ps).toList = out.toList ++ padded (2 * w) n
-  | [], _, h, _, _, _ => h.ne_nil.elim
-  | p :: ps, w, h, out, n, hn => by
-    obtain ⟨hw, hp, hc⟩ := h.cases'
-    subst hp
-    have h1 : n / 10 ^ w < 10 ^ w := Nat.div_lt_of_lt_mul (by rwa [← Nat.pow_add, ← Nat.two_mul])
-    have h2 := Nat.mod_lt n (Nat.pow_pos (n := w) (by decide : 0 < 10))
-    rw [pushPadded, padded_split hw hn]
-    rcases hc with ⟨rfl, rfl⟩ | ⟨v, rfl, hv⟩
-    · rw [pushPadded_nil, pushPadded_nil, List.append_assoc]
-    · rw [pushPadded_toList hv h2, pushPadded_toList hv h1, List.append_assoc]
-
-theorem pushHalves_toList : ∀ {ps : List Nat} {w : Nat}, Powers ps w → ∀ {out : String} {n : Nat}, n < 10 ^ (2 * w) →
-    (pushHalves out n ps).toList = out.toList ++ Nat.toDigits 10 n
-  | [], _, h, _, _, _ => h.ne_nil.elim
-  | p :: ps, w, h, out, n, hn => by
-    obtain ⟨hw, hp, hc⟩ := h.cases'
-    subst hp
-    have h1 : n / 10 ^ w < 10 ^ w := Nat.div_lt_of_lt_mul (by rwa [← Nat.pow_add, ← Nat.two_mul])
-    have h2 := Nat.mod_lt n (Nat.pow_pos (n := w) (by decide : 0 < 10))
-    rw [pushHalves]
-    split
-    · next h' =>
-      rcases hc with ⟨rfl, rfl⟩ | ⟨v, rfl, hv⟩
-      · rw [pushHalves, String.toList_append, repr_toList]
-      · exact pushHalves_toList hv h'
-    · next h' =>
-      rw [toDigits_split hw (Nat.le_of_not_lt h')]
-      rcases hc with ⟨rfl, rfl⟩ | ⟨v, rfl, hv⟩
-      · rw [pushPadded_nil, pushHalves, String.toList_append, repr_toList, List.append_assoc]
-      · rw [pushPadded_toList hv h2, pushHalves_toList hv h1, List.append_assoc]
-
-/-- The digits of a number, however long. -/
-theorem decimalDigits_toList (n : Nat) : (decimalDigits n).toList = Nat.toDigits 10 n := by
-  unfold decimalDigits
-  split
-  · exact repr_toList n
-  · next hn =>
-    have hn0 : n ≠ 0 := by rintro rfl; exact hn (by decide)
-    rw [log2_eq]
-    obtain ⟨h, hw⟩ := powers_spec (n := n.log2 / 3 + 1) n.log2 (w := 18) .one rfl
-      (by have := Nat.lt_two_pow_self (n := n.log2); omega) rfl
-    rw [pushHalves_toList h, String.toList_empty, List.nil_append]
-    have h1 : n < 2 ^ (n.log2 + 1) := Nat.lt_log2_self
-    have h2 : 2 ^ (n.log2 + 1) ≤ 2 ^ (3 * (n.log2 / 3 + 1)) := Nat.pow_le_pow_right (by decide) (by omega)
-    have h3 : 2 ^ (3 * (n.log2 / 3 + 1)) ≤ 10 ^ (n.log2 / 3 + 1) := by
-      rw [Nat.pow_mul]; exact Nat.pow_le_pow_left (by decide) _
-    exact Nat.lt_of_lt_of_le h1 (Nat.le_trans h2 (Nat.le_trans h3 (Nat.pow_le_pow_right (by decide) hw)))
-
-theorem decimalDigits_size (n : Nat) : (decimalDigits n).utf8ByteSize = (Nat.toDigits 10 n).length :=
-  utf8ByteSize_digits (decimalDigits_toList n)
-
 /-! ## The text -/
 
 /-- `c · 10^(-f)`, with exactly `f` digits after the point. -/
 @[expose] def fixedText (c f : Nat) : List Char :=
-  if f = 0 then Nat.toDigits 10 c else Nat.toDigits 10 (c / 10 ^ f) ++ '.' :: padded f (c % 10 ^ f)
+  if f = 0 then Nat.toDigits 10 c else Nat.toDigits 10 (c / 10 ^ f) ++ '.' :: lastDigits c f
 
 /-- `c · 10^x` with one digit before the point. -/
 @[expose] def scientificText (c : Nat) (x : Int) : List Char :=
@@ -219,18 +102,16 @@ instance (c f : Nat) : Decidable (Tiny c f) := inferInstanceAs (Decidable (_ ∧
     else if Tiny n.coeff n.exp.natAbs then scientificText n.coeff n.exp
     else fixedText n.coeff n.exp.natAbs
 
-theorem pushFixed_toList (out : String) (c f : Nat) : (pushFixed out c f).toList = out.toList ++ fixedText c f := by
-  unfold pushFixed fixedText
-  simp only [pow10_eq]
+theorem pushFixed_fixedText (out : String) (c f : Nat) : (pushFixed out c f).toList = out.toList ++ fixedText c f := by
+  unfold fixedText
   split
-  · rw [String.toList_append, decimalDigits_toList]
-  · simp only [String.toList_append, pushMany_toList, String.toList_push, decimalDigits_toList, decimalDigits_size,
-      padded, List.append_assoc, List.cons_append, List.nil_append]
+  · next hf => rw [pushFixed, ite_eq_left hf, pushDigits, String.toList_append, decimalDigits_eq, Nat.toList_repr]
+  · next hf => rw [pushFixed_toList out hf, List.append_assoc]
 
 theorem pushScientific_toList (out : String) (c : Nat) (x : Int) :
     (pushScientific out c x).toList = out.toList ++ scientificText c x := by
-  simp only [pushScientific, scientificText, String.toList_append, pushFixed_toList, decimalDigits_toList,
-    decimalDigits_size, List.append_assoc]
+  simp only [pushScientific, scientificText, String.toList_append, pushFixed_fixedText, decimalDigits_eq, Nat.toList_repr,
+    repr_size, List.append_assoc]
   split <;> simp
 
 theorem isTiny_iff {c f : Nat} : isTiny c f = true ↔ Tiny c f := by
@@ -250,10 +131,10 @@ theorem pushNumber_toList (out : String) (n : JsonNumber) (js : Bool := false) :
   have e : (if n.neg then out.push '-' else out).toList = out.toList ++ signText n.neg := by
     unfold signText; split <;> simp
   unfold pushNumber pushParts numberText
-  simp only [isTiny_iff, decimalDigits_size]
+  simp only [isTiny_iff, decimalDigits_eq, repr_size]
   generalize (if n.neg then out.push '-' else out) = out' at e ⊢
   repeat' split
-  all_goals simp [e, pushFixed_toList, pushScientific_toList, pushMany_toList, decimalDigits_toList]
+  all_goals simp [e, pushFixed_fixedText, pushScientific_toList, pushMany_toList, decimalDigits_eq, Nat.toList_repr]
 
 /-! ## Its meaning -/
 
@@ -261,12 +142,11 @@ theorem toDigits_replicate {c : Nat} (hc : c ≠ 0) : ∀ k, Nat.toDigits 10 c +
   | 0 => by simp
   | k + 1 => by
     have hp : 0 < 10 ^ (k + 1) := Nat.pow_pos (by decide)
-    rw [toDigits_split (w := k + 1) (n := c * 10 ^ (k + 1)) (by omega)
-      (Nat.le_mul_of_pos_left _ (by omega)), Nat.mul_div_cancel _ hp, Nat.mul_mod_left]
+    rw [toDigits_lastDigits (k + 1) (c * 10 ^ (k + 1)) (Nat.le_mul_of_pos_left _ (by omega)), Nat.mul_div_cancel _ hp]
     congr 1
-    refine digits_ext (fun c hc => by rw [List.eq_of_mem_replicate hc]; decide) padded_digits ?_ ?_
-    · rw [padded_length (by omega) hp, List.length_replicate]
-    · rw [padded_val, digitsVal_zeros fun c hc => List.eq_of_mem_replicate hc]
+    refine digits_ext (fun c hc => by rw [List.eq_of_mem_replicate hc]; decide) lastDigits_digits ?_ ?_
+    · rw [lastDigits_length, List.length_replicate]
+    · rw [lastDigits_val, Nat.mul_mod_left, digitsVal_zeros fun c hc => List.eq_of_mem_replicate hc]
 
 /-- A coefficient with `f` digits after the point, followed by an exponent. -/
 theorem fixedText_number {neg : Bool} {c f : Nat} {expPart : List Char} {x : Int} {d : Decimal}
@@ -284,16 +164,15 @@ theorem fixedText_number {neg : Bool} {c f : Nat} {expPart : List Char} {x : Int
         grind)
     simpa [signText] using this
   · next hf =>
-    have hp : 0 < 10 ^ f := Nat.pow_pos (by decide)
-    have hl := padded_length (Nat.pos_of_ne_zero hf) (Nat.mod_lt c hp)
-    have := NumberText.mk (L := .none) neg (Nat.toDigits 10 (c / 10 ^ f)) ('.' :: padded f (c % 10 ^ f))
-      (padded f (c % 10 ^ f)) expPart x d (intText_toDigits _)
-      (.inr ⟨rfl, fun h => hf (by rw [← hl, h]; rfl), padded_digits⟩) hx
+    have hl := lastDigits_length f c
+    have := NumberText.mk (L := .none) neg (Nat.toDigits 10 (c / 10 ^ f)) ('.' :: lastDigits c f)
+      (lastDigits c f) expPart x d (intText_toDigits _)
+      (.inr ⟨rfl, fun h => hf (by rw [← hl, h]; rfl), lastDigits_digits⟩) hx
       (fun _ h => nomatch h) (fun _ _ h => nomatch h) (by
         have e : (c : Rat) = ((c / 10 ^ f : Nat) : Rat) * (10 : Rat) ^ f + ((c % 10 ^ f : Nat) : Rat) := by
           exact_mod_cast congrArg (Nat.cast (R := Rat)) (Nat.div_add_mod' c (10 ^ f)).symm
         have hz : (10 : Rat) ^ f ≠ 0 := by rw [← Rat.zpow_natCast]; exact Decimal.ten_zpow_ne_zero _
-        rw [hd, numeralValue, digitsVal_toDigits, padded_val, hl, Int.sub_eq_add_neg, Decimal.ten_zpow_add,
+        rw [hd, numeralValue, digitsVal_toDigits, lastDigits_val, hl, Int.sub_eq_add_neg, Decimal.ten_zpow_add,
           Rat.zpow_neg, Rat.zpow_natCast, e]
         unfold JsonNumber.sign
         generalize ((c / 10 ^ f : Nat) : Rat) = a
