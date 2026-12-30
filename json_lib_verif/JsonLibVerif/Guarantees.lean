@@ -19,6 +19,7 @@ public import JsonLibVerif.TreeAccess
 public import JsonLibVerif.Lookup
 public import JsonLibVerif.Pointer
 public import JsonLibVerif.StreamPieces
+public import JsonLibVerif.StreamMember
 
 public section
 
@@ -512,6 +513,28 @@ theorem stream_pieces_fold {m : Type → Type} [Monad m] [LawfulMonad m] {α β 
     (f : β → α → m (ForInStep β)) (init : β) {ps : List ByteArray} {o : StreamOptions} (hs : (join ps).size < USize.size) :
     ArrayReader.foldPieces f (ArrayReader.start o) init ps = ArrayReader.foldPieces f (ArrayReader.start o) init [join ps] :=
   ArrayReader.foldPieces_join f o init ps hs
+
+theorem stream_agree {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {xs : Array α}
+    {others : Array (String × Json)} (hs : (join ps).size < USize.size) (h : ArrayReader.read α ps o = .ok (xs, others)) :
+    ∃ d, Doc.parseBytes (join ps) o.read = .ok d ∧ ∃ (arr : d.Node) (ns : Array d.Node), arr.elems? = .ok ns ∧
+      (match o.target with
+        | .root => arr = d.root
+        | .member name => ∃ ms, d.root.allMembers? = .ok ms ∧
+            (ms.filter fun m => m.1.str?.toOption == some name).map (·.2) = #[arr]) ∧
+      ns.mapM (fun n => fromBytes? α n.source { o.read with
+        skipBom := false
+        limits := { o.read.limits with
+          maxBytes := none
+          maxDepth := o.read.limits.maxDepth.map (· - match o.target with | .root => 1 | .member _ => 2) } }) =
+        .ok xs := by
+  rw [ArrayReader.read_join α ps o hs] at h
+  rcases ht : o.target with _ | nm
+  · obtain ⟨d, ns, hd, hns, hx⟩ := StreamAccept.read_root_decode hs h ht
+    rw [StreamTrace.elemOptions_eq, StreamTrace.outer_root ht] at hx
+    exact ⟨d, hd, d.root, ns, hns, rfl, hx⟩
+  · obtain ⟨d, ms, arr, ns, hd, hms, harr, hns, hx⟩ := StreamMember.read_member_decode hs h ht
+    rw [StreamTrace.elemOptions_eq, StreamTrace.outer_member ht] at hx
+    exact ⟨d, hd, arr, ns, hns, ⟨ms, hms, harr⟩, hx⟩
 
 theorem pointer_text (p : Pointer) (s : String) :
     Pointer.parse? (toString p) = some p ∧ (Pointer.parse? s = some p → toString p = s) :=
