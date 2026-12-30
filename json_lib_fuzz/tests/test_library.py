@@ -231,6 +231,46 @@ def test_lines(texts, o, where):
     same(file, expected, "Doc.foldLinesOfFile")
 
 
+arrays = st.lists(st.one_of(json_texts(SMALL), near_json(SMALL)), max_size=4).map(lambda xs: b"[" + b",".join(xs) + b"]")
+
+
+@st.composite
+def wrappers(draw) -> bytes:
+    """An object with the member `features`, a few others around it, and sometimes a second `features` or a mutation."""
+    others = draw(st.lists(st.tuples(st.sampled_from([b'"type"', b'"a"', b'"\\u0061"', b'"feat\\u0075res"', b'"x"']),
+                                     st.one_of(json_texts(SMALL), near_json(SMALL))), max_size=3))
+    members = [k + b":" + v for k, v in others]
+    members.insert(draw(st.integers(0, len(members))), b'"features":' + draw(arrays))
+    return b"{" + b",".join(members) + b"}"
+
+
+def check_array(a: bytes, o: Options, target: str | None, element: int | None, other: int | None, where: list[float]) -> None:
+    t = "-" if target is None else target.encode().hex()
+    whole, pieces, stream, expected = ask("array", o, t, "-" if element is None else element, "-" if other is None else other,
+                                          a.hex(), places(a, where)).split("|")
+    assert pieces == whole, f"in pieces: {pieces} against {whole}"
+    assert stream == whole, f"from a stream: {stream} against {whole}"
+    # Where the reference accepts the text, the reader gives the same elements and members; where it refuses it, the reader
+    # may report another refusal that stands earlier in the text (see docs/proposals/streaming.md, "Precedence").
+    if not expected.startswith("E"):
+        assert whole == expected or whole.startswith("E"), f"{whole} against {expected}"
+        if element is None and other is None:
+            assert whole == expected, f"{whole} against {expected}"
+
+
+sizes = st.one_of(st.none(), st.integers(0, 40))
+
+
+@given(st.one_of(arrays, any_input(SMALL)), few(options()), sizes, cuts)
+def test_array(a, o, element, where):
+    check_array(a, o, None, element, None, where)
+
+
+@given(st.one_of(wrappers(), any_input(SMALL)), few(options()), sizes, sizes, cuts)
+def test_array_member(a, o, element, other, where):
+    check_array(a, o, "features", element, other, where)
+
+
 def test_open_pipe():
     """Each line is answered as soon as it is complete, though the pipe stays open."""
     with subprocess.Popen([server.exe, "lines"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,

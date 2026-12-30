@@ -8,6 +8,9 @@ any bytes pass through. The commands, with the options `O` (see `options`) and p
                         separated by `|`
   write O <hex> L A     the tree of the text as it is written with the layout `L` (`-` or a width) and `A` (1: ASCII only), as it is
                         written canonically, and 1 if the tests of `writeAll` hold
+  array O T E M <hex> C one array read element by element (`T`: `-` for the text, or the name of a member in hexadecimal; `E` and
+                        `M`: `maxElementBytes` and `maxOtherBytes`, or `-`): `ArrayReader.read` of the whole text, of its pieces,
+                        `foldArray` on a stream, and a reference that reads the whole text with `Doc.parseBytes`; separated by `|`
   lines O <hex> C       JSON Lines: the results of `LineReader.read`, those of `Doc.foldLines` line by line and in
                      blocks, and those of `Doc.foldLinesOfFile`
   equal O <hex> <hex>   1 or 0: whether two trees are equal, and whether their hashes are
@@ -160,6 +163,53 @@ def streamOf (pieces : List ByteArray) : IO (IO.FS.Stream × IO.Ref String) := d
                 left.set (if n = p.size then ps else p.extract n p.size :: ps)
                 return p.extract 0 n }, written)
 
+/-! ## One array, element by element -/
+
+def showStream : Except StreamError (Array Json × Array (String × Json)) → String
+  | .ok (xs, os) => showJson [.node (.arr xs)] "" ++ ";" ++ os.foldl (fun s (k, v) => s ++ " s" ++ hex k ++ showJson [.node v] "") ""
+  | .error e => s!"E {repr e}".replace "\n" " "
+
+/-- What the whole text says: the elements of the array, and the other members as `repeatedNames` keeps them. -/
+def reference (a : ByteArray) (o : StreamOptions) : Except StreamError (Array Json × Array (String × Json)) :=
+  match Doc.parseBytes a o.read with
+  | .error e => match e.kind, o.target with
+    | .repeatedName n, .member t => if n == t then .error (.repeatedMember t e.pos) else .error (.parse e)
+    | _, _ => .error (.parse e)
+  | .ok d =>
+    let toJ (n : d.Node) : Except StreamError Json :=
+      match FromJson.read (α := Json) n with
+      | .ok j => .ok j
+      | .error e => .error (.decode e.locate)
+    let elemsOf (n : d.Node) : Except StreamError (Array Json) :=
+      match n.elems? with
+      | .ok ns => ns.mapM toJ
+      | .error _ => .error (.notArray n.position)
+    let r := d.root
+    match o.target with
+    | .root => if r.kind ≠ .array then .error (.notArray r.position) else (elemsOf r).map (·, #[])
+    | .member t =>
+      if r.kind ≠ .object then .error (.notObject r.position) else
+      match r.allMembers? with
+      | .error _ => .error (.notObject r.position)
+      | .ok ms => do
+        let hits := ms.filter fun (k, _) => k.isString t
+        if h : 1 < hits.size then throw (.repeatedMember t hits[1].1.position)
+        let some (_, v) := hits[0]? | throw (.missingMember t)
+        if v.kind ≠ .array then throw (.notArray v.position)
+        let xs ← elemsOf v
+        let mut others := #[]
+        for (k, v) in ms do
+          if !(k.isString t) then
+            let name ← match k.str? with
+              | .ok n => pure n
+              | .error e => throw (.decode e.locate)
+            others := others.push (name, ← toJ v)
+        let keep (i : Nat) : Bool := match o.read.repeatedNames with
+          | .keepFirst => !(others.extract 0 i).any (·.1 == others[i]!.1)
+          | .keepLast => !(others.extract (i + 1) others.size).any (·.1 == others[i]!.1)
+          | _ => true
+        return (xs, (List.range others.size).toArray.filterMap fun i => if keep i then some others[i]! else none)
+
 /-! ## Requests -/
 
 /-- `repeatedNames,loneSurrogates,maxBytes,maxDepth,maxDigits,maxStringLength,skipBom,maxZeros`: for the first two the place of the
@@ -202,6 +252,25 @@ def respond (line : String) : IO (Option String) := do
     let w : WriteOptions := { layout := match l.toNat? with | some n => .indent n | none => .compact, asciiOnly := s == "1" }
     let canonical := match j.writeCanonical with | .ok s => hex s | .error e => showPath e.path
     return some s!"{hex (j.write w)}|{canonical}|{if ← writeAll j o w then 1 else 0}"
+  | ["array", o, t, e, m, a, c] =>
+    let some o := options o | return none
+    let some a := unhex a.toUTF8 | return none
+    let target ← if t == "-" then pure ArrayAt.root else
+      match unhex t.toUTF8 >>= fun b => String.fromUTF8? b with
+      | some n => pure (ArrayAt.member n)
+      | none => return none
+    let so : StreamOptions := { target, read := o }
+    let so := match e.toNat? with | some n => { so with maxElementBytes := n } | none => so
+    let so := match m.toNat? with | some n => { so with maxOtherBytes := n } | none => so
+    let pieces := cut a c
+    let (stream, _) ← streamOf pieces
+    let folded ← foldArray Json stream (fun xs x => return .yield (xs.push x)) #[] so (blockSize := 7)
+    let folded := match folded with
+      | .ok (.complete xs _ os) => .ok (xs, os)
+      | .ok (.stopped xs _) => .ok (xs, #[])
+      | .error err => .error err
+    return some ("|".intercalate [showStream (ArrayReader.read Json [a] so), showStream (ArrayReader.read Json pieces so),
+      showStream folded, showStream (reference a so)])
   | ["lines", o, a, c] =>
     let some o := options o | return none
     let some a := unhex a.toUTF8 | return none
