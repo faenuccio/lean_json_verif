@@ -11,6 +11,7 @@ Several functions have a faster version, which the compiled program runs (`pushF
 -/
 module
 
+public import JsonLib.Internal.Decimal
 public import JsonLib.Internal.Digits
 public import JsonLib.Types
 import all Init.Data.Repr
@@ -537,46 +538,10 @@ c_routine @[inline] def pushPointWithC (out : String) (u : UInt64) (f : Nat) : S
 c_routine @[csimp] theorem pushPoint_c : @pushPoint = @pushPointWithC := by
   funext out u f; unfold pushPointWithC pushPointC pushPoint; split <;> simp [*]
 
-theorem toDigits_two {n : Nat} (h1 : 10 ≤ n) (h2 : n < 100) : Nat.toDigits 10 n = [(n / 10).digitChar, (n % 10).digitChar] := by
-  rw [Nat.toDigits_of_base_le (by decide) h1, Nat.toDigits_of_lt_base (by omega : n / 10 < 10)]; rfl
-
-theorem toDigits_hundred {n : Nat} (h : 100 ≤ n) :
-    Nat.toDigits 10 n = Nat.toDigits 10 (n / 100) ++ [(n / 10 % 10).digitChar, (n % 10).digitChar] := by
-  rw [Nat.toDigits_of_base_le (by decide) (by omega : 10 ≤ n), Nat.toDigits_of_base_le (by decide) (by omega : 10 ≤ n / 10),
-    Nat.div_div_eq_div_mul]
-  simp
-
-/-- The last `f` digits of `n`. -/
-def lastDigits (n : Nat) : (f : Nat) → List Char
-  | 0 => []
-  | f + 1 => lastDigits (n / 10) f ++ [(n % 10).digitChar]
-
 theorem pushTwo_toList (out : String) {r : UInt64} (h : r.toNat < 100) :
     (pushTwo out r).toList = out.toList ++ [(r.toNat / 10).digitChar, (r.toNat % 10).digitChar] := by
   rw [pushTwo, String.toList_push, String.toList_push, digitOf_eq (by rw [toNat_div_ten]; omega), digitOf_mod, toNat_div_ten]
   simp
-
-theorem lastDigits_mod : ∀ (f n : Nat), lastDigits (n % 10 ^ f) f = lastDigits n f
-  | 0, _ => rfl
-  | f + 1, n => by
-    rw [lastDigits, lastDigits, Nat.pow_succ, Nat.mul_comm, Nat.mod_mul_right_div_self, lastDigits_mod f,
-      Nat.mod_mul_right_mod]
-
-theorem lastDigits_add (a : Nat) : ∀ (b n : Nat), lastDigits n (a + b) = lastDigits (n / 10 ^ b) a ++ lastDigits n b
-  | 0, n => by simp [lastDigits]
-  | b + 1, n => by
-    rw [← Nat.add_assoc, lastDigits, lastDigits_add a b, lastDigits, Nat.div_div_eq_div_mul, ← Nat.pow_succ', List.append_assoc]
-
-theorem toDigits_lastDigits : ∀ (f n : Nat), 10 ^ f ≤ n → Nat.toDigits 10 n = Nat.toDigits 10 (n / 10 ^ f) ++ lastDigits n f
-  | 0, n, _ => by simp [lastDigits]
-  | f + 1, n, h => by
-    have hp : 0 < 10 ^ f := Nat.pow_pos (by decide)
-    rw [Nat.pow_succ] at h
-    rw [Nat.toDigits_of_base_le (by decide) (by omega), toDigits_lastDigits f (n / 10) ((Nat.le_div_iff_mul_le (by decide)).2 h),
-      Nat.div_div_eq_div_mul, ← Nat.pow_succ', lastDigits, List.append_assoc]
-
-theorem lastDigits_two (n : Nat) : lastDigits n 2 = [(n / 10 % 10).digitChar, (n % 10).digitChar] := by
-  simp [lastDigits]
 
 theorem pushTwo_last (out : String) {r : UInt64} (h : r.toNat < 100) :
     (pushTwo out r).toList = out.toList ++ lastDigits r.toNat 2 := by
@@ -764,51 +729,13 @@ theorem pushPoint_toList (out : String) (f : Nat) (u : UInt64) : (pushPoint out 
   · exact pushPairs_toList out f u
   · exact pushBlocks_toList out f u (by omega)
 
-theorem lastDigits_zero : ∀ f, lastDigits 0 f = List.replicate f '0'
-  | 0 => rfl
-  | f + 1 => by rw [lastDigits, Nat.zero_div, lastDigits_zero f, List.replicate_succ', Nat.zero_mod,
-    show Nat.digitChar 0 = '0' by decide +kernel]
-
-theorem lastDigits_eq : ∀ {f n : Nat}, 0 < f → n < 10 ^ f →
-    lastDigits n f = List.replicate (f - (Nat.toDigits 10 n).length) '0' ++ Nat.toDigits 10 n
-  | f + 1, n, _, h => by
-    rw [lastDigits]
-    by_cases hn : n < 10
-    · rw [Nat.div_eq_of_lt hn, lastDigits_zero, Nat.toDigits_of_lt_base hn, Nat.mod_eq_of_lt hn]; simp
-    · have hf : 0 < f := Nat.pos_of_ne_zero fun h0 => by subst h0; omega
-      rw [lastDigits_eq hf (Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm, ← Nat.pow_succ])),
-        Nat.toDigits_of_base_le (by decide) (by omega : 10 ≤ n)]
-      simp
-
 theorem pushMany_toList (c : Char) : ∀ (n : Nat) (out : String), (pushMany c n out).toList = out.toList ++ List.replicate n c
   | 0, out => by simp [pushMany]
   | n + 1, out => by rw [pushMany, pushMany_toList c n]; simp [List.replicate_succ]
 
-theorem digit_size {c : Char} (h : c.isDigit) : c.utf8Size = 1 := by
-  simp only [Char.isDigit, Bool.and_eq_true, decide_eq_true_eq] at h
-  have h2 : c.val ≤ 0x7f := UInt32.le_trans h.2 (by decide)
-  simp [Char.utf8Size, h2]
-
-theorem digits_size : ∀ {l : List Char}, (∀ c ∈ l, c.isDigit) → (String.ofList l).utf8ByteSize = l.length
-  | [], _ => rfl
-  | c :: l, h => by
-    rw [String.ofList_cons, String.utf8ByteSize_append, String.utf8ByteSize_singleton, digit_size (h c (by simp)),
-      digits_size fun c h' => h c (by simp [h'])]
-    simp; omega
-
-theorem repr_digits (n : Nat) : ∀ c ∈ n.repr.toList, c.isDigit := by
-  rw [Nat.toList_repr]; exact fun _ h => Nat.isDigit_of_mem_toDigits (by decide) (by decide) h
-
-theorem repr_size (n : Nat) : n.repr.utf8ByteSize = (Nat.toDigits 10 n).length := by
-  rw [← String.ofList_toList (s := n.repr), digits_size (repr_digits n), Nat.toList_repr]
-
 theorem toNat_word {n : Nat} (h : n ≤ 0x7FFFFFFFFFFFFFFF) : n.toUInt64.toNat = n := by
   show (UInt64.ofNat n).toNat = n
   rw [UInt64.toNat_ofNat']; omega
-
-theorem lastDigits_length : ∀ (f n : Nat), (lastDigits n f).length = f
-  | 0, _ => rfl
-  | f + 1, n => by rw [lastDigits, List.length_append, lastDigits_length f]; rfl
 
 theorem pushPadded_nil (out : String) {n : Nat} (h : n < 10 ^ 18) :
     (pushPadded out n []).toList = out.toList ++ lastDigits n 18 := by
@@ -893,32 +820,6 @@ theorem pushFixed_toList (out : String) {c f : Nat} (hf : f ≠ 0) :
 /-- Append `s` with a point inserted at `p`. -/
 @[inline] def pushCut (out s : String) (p : s.Pos) : String :=
   ((out ++ s.extract s.startPos p).push '.') ++ s.extract p s.endPos
-
-theorem extract_splits {s : String} {p : s.Pos} {T U : String} (h : p.Splits T U) :
-    s.extract s.startPos p = T ∧ s.extract p s.endPos = U := by
-  constructor <;> rw [← String.toByteArray_inj, String.toByteArray_extract]
-  · rw [h.toByteArray_left_eq]; rfl
-  · rw [h.toByteArray_right_eq]; rfl
-
-/-- Every byte position of a string of digits is valid. -/
-theorem digits_isValid {s : String} (h : ∀ c ∈ s.toList, c.isDigit) {k : Nat} (hk : k ≤ s.utf8ByteSize) :
-    (⟨k⟩ : String.Pos.Raw).IsValid s := by
-  have hl : s.toList.length = s.utf8ByteSize := by rw [← digits_size h, String.ofList_toList]
-  refine String.Pos.Raw.isValid_iff_exists_take_toList.2 ⟨k, ?_⟩
-  rw [digits_size fun c hc => h c (List.mem_of_mem_take hc), List.length_take]
-  dsimp only
-  omega
-
-theorem digits_splits {s : String} (h : ∀ c ∈ s.toList, c.isDigit) {k : Nat} (hk : (⟨k⟩ : String.Pos.Raw).IsValid s) :
-    (s.pos ⟨k⟩ hk).Splits (.ofList (s.toList.take k)) (.ofList (s.toList.drop k)) where
-  eq_append := by rw [← String.ofList_append, List.take_append_drop, String.ofList_toList]
-  offset_eq_rawEndPos := by
-    have hl : s.toList.length = s.utf8ByteSize := by rw [← digits_size h, String.ofList_toList]
-    have : k ≤ s.utf8ByteSize := hk.le_utf8ByteSize
-    refine String.Pos.Raw.ext ?_
-    rw [String.byteIdx_rawEndPos, digits_size fun c hc => h c (List.mem_of_mem_take hc), List.length_take]
-    simp only [String.offset_pos]
-    omega
 
 theorem decimalDigits_digits (n : Nat) : ∀ c ∈ (decimalDigits n).toList, c.isDigit := by
   rw [decimalDigits_eq]; exact repr_digits n
@@ -1017,14 +918,6 @@ more than 21 digits before the point. -/
   pushParts out n.neg n.coeff n.exp js
 
 /-! An integer is written without its `JsonNumber`, for which zeros at the end would be removed and then written again. -/
-
-theorem toDigits_zeros {c : Nat} (hc : c ≠ 0) : ∀ k, Nat.toDigits 10 (c * 10 ^ k) = Nat.toDigits 10 c ++ List.replicate k '0'
-  | 0 => by simp
-  | k + 1 => by
-    have : 0 < c * 10 ^ k := Nat.mul_pos (Nat.pos_of_ne_zero hc) (Nat.pow_pos (by decide))
-    rw [Nat.pow_succ, ← Nat.mul_assoc, Nat.toDigits_of_base_le (by decide) (by omega), Nat.mul_div_cancel _ (by decide),
-      Nat.mul_mod_left, toDigits_zeros hc k, List.replicate_succ', List.append_assoc,
-      show Nat.digitChar 0 = '0' by decide +kernel]
 
 theorem pushNumber_stripOne (out : String) (neg : Bool) (c : Nat) (x : Int) (h : c ≠ 0) (e : Nat) (hx : x = e)
     (hw : c * 10 ^ e < 2 ^ 64) : (pushNumber out (Internal.JsonNumber.stripOne neg c x h)).toList =
