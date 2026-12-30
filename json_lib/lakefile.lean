@@ -27,12 +27,13 @@ def coverage : Bool := cRoutines && get_config? coverage == some "true"
 def instrumentFlags : Array String :=
   if coverage then #["-fprofile-instr-generate", "-fcoverage-mapping"] else #[]
 
-/-- The flags of the linker for `coverage`: also the directory of the C libraries of the Lean toolchain (GMP, libuv), which its
-own C compiler adds by itself and `LEAN_CC` does not. -/
+/-- `-K leanlib=DIR`: the directory of the C libraries of the Lean toolchain (GMP, libuv), `$(lean --print-prefix)/lib`, which
+its own C compiler adds by itself and `LEAN_CC` does not. The scripts pass it. -/
+def leanLib : Option String := get_config? leanlib
+
+/-- The flags of the linker for `coverage`: also `leanlib`. -/
 def instrumentLinkFlags : Array String :=
-  if coverage then
-    instrumentFlags ++ #["-L", run_io do return ((← Lean.findSysroot) / "lib").toString]
-  else #[]
+  if coverage then instrumentFlags ++ (leanLib.map (#["-L", ·])).getD #[] else #[]
 
 package JsonLib where
   version := v!"0.1.0"

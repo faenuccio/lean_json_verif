@@ -72,9 +72,9 @@ workspace. [The guide](json_lib/README.md#guide) shows how to read, change and w
 
 By default the library is all in Lean: only Lean (its kernel, compiler, runtime and core library) and the specification are
 trusted ([what has to be trusted](json_lib/README.md#what-has-to-be-trusted)). It has an opt-in fast mode with a few routines in C
-(`json_lib/c/routines.c`, which Lake then compiles and links for you); then these are trusted too, with the layout of `Json` in
-memory that two of them read. They are reviewed and tested against their definitions in Lean but not proved; see [the routines
-in C](json_lib/README.md#the-routines-in-c). To have it, add
+(`json_lib/c/routines.c`, which Lake then compiles and links for you); then these are trusted too, with the layouts in memory that
+they rely on: of `Json` (for runs of scalars) and of `Stack`, `Indexed` and `Mode` (for the index). They are reviewed and tested
+against their definitions in Lean but not proved; see [the routines in C](json_lib/README.md#the-routines-in-c). To have it, add
 `options = { fast = "true" }` to the requirement (in a `lakefile.lean`: ``require JsonLib from git ... with NameMap.empty.insert `fast "true"``),
 and run `lake -R build` once, so that Lake reads the options again.
 

@@ -39,8 +39,9 @@ see [what has changed](../README.md#if-you-used-the-earlier-library).
 By default the library is all in Lean: what runs is what the theorems are about, compiled by Lean, and nothing else has to be
 trusted but Lean itself (its kernel, compiler, runtime and core library) and the specification ([what has to be
 trusted](#what-has-to-be-trusted)). It has an opt-in fast mode, with thirteen small routines in C in place of their definitions in
-Lean, which reads and writes faster, mainly long strings and numbers; then the routines are trusted too, with the layout of `Json`
-in memory that the two routines for runs of scalars read: reviewed and tested against their definitions, not proved ([the routines
+Lean, which reads and writes faster, mainly long strings and numbers; then the routines are trusted too, with the layouts in
+memory that they rely on, of `Json` (the two routines for runs of scalars) and of `Stack`, `Indexed` and `Mode` (the routine for
+the index): reviewed and tested against their definitions, not proved ([the routines
 in C](#the-routines-in-c)). To have it, add `options = { fast = "true" }` to the requirement of `JsonLib` above; in a
 `lakefile.lean`:
 
@@ -1070,8 +1071,9 @@ which no theorem covers.
   no `implemented_by`, no `extern` but these (left out by default), and six `export`s, the definitions in Lean that the routines
   call back: the two for floats, two with which Lean's index goes on where the routine for the index stops, and two that the
   routine for runs of scalars calls (`pushParts` and `allCopied`).
-* **In the fast mode only, the layout of `Json` in memory**, which the two routines for runs of scalars (`json_lib_scalar_end`,
-  `json_lib_push_run`) read; [see below](#the-routines-in-c).
+* **In the fast mode only, layouts in memory**: of `Json`, which the two routines for runs of scalars (`json_lib_scalar_end`,
+  `json_lib_push_run`) read, and of `Stack`, `Indexed` and `Mode`, which the routine for the index (`json_lib_index_text`) builds
+  and passes; [see below](#the-routines-in-c).
 * **Replacements in Lean's core library.** Where the compiled program takes another version of a function (`csimp`), a theorem
   proves the two equal. Core replaces operations
   by C code: those of `Nat` and `Int`, for large numbers with the library GMP (GNU Multiple Precision Arithmetic Library); of
@@ -1127,7 +1129,7 @@ the runtime does (`string_ensure_capacity`): to its capacity plus the size wante
 to 640 KiB, past the sizes that the allocator keeps in shared pages (see `with_room`). Strings made by `slice`, `extractString`
 and `ofBytes` are copied and their characters counted in one pass.
 
-*The layout of `Json` in memory (fast mode only).* `json_lib_scalar_end` and `json_lib_push_run` read the values of a tree
+*The layouts in memory (fast mode only).* `json_lib_scalar_end` and `json_lib_push_run` read the values of a tree
 directly, so they rely on how the compiler lays out the constructors of `Json`, which no header states: `null` is the scalar
 `lean_box(0)`; the other constructors are objects with the tags 1 to 5 in the order of the declaration (`bool`, `number`, `str`,
 `arr`, `obj`); `bool` has no object field and its value as a byte at offset 0 of the scalar area; `number` has the object fields
@@ -1141,9 +1143,11 @@ string, and about 30,000 random trees, deep and wide, against `writeValue`, whic
 checks fail. At compile time the routines check only what `lean.h` states: that an object field is one pointer, and that the tags
 up to `JSON_OBJ` are below `LeanMaxCtorTag`; Lean does not generate a header for `Json`. A comment by `inductive Json`
 (`JsonLib/Types.lean`) says that reordering its constructors or the fields of `number` means updating these constants. The routine
-for the index builds, where `go` takes over, the open arrays and objects as a `Stack` (`array` tag 1, `object` tag 2, the entry as
-a boxed `Nat` and the rest) and passes the `Mode` as a byte; the comparisons of the index check the stack of every text that is
-not JSON.
+for the index (`json_lib_index_text`) relies on the layouts of three more types, which no header states either. Where `go` takes
+over, it builds the open arrays and objects as a `Stack`: `Stack.nil` is the scalar `lean_box(0)`, `array` has tag 1 and `object`
+tag 2, each with the entry as a boxed `Nat` and the rest as fields. It returns a whole text as `Indexed.complete`, tag 0 with one
+field, and passes the `Mode` as a byte in the order `value`, `after`, `name`. The comparisons of the index check the result and
+the stack of every text that is not JSON.
 
 *Vector instructions.* Five routines look at many bytes at a time. On x86-64 they use SSE2 (16 bytes), which every such processor
 has, and AVX2 (32 bytes, with POPCNT), where the processor has it: which, is decided at the first call with the instruction CPUID

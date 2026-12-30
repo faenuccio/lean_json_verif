@@ -19,7 +19,7 @@ else
   profdata=${LLVM_PROFDATA:-llvm-profdata}
   cov=${LLVM_COV:-llvm-cov}
 fi
-lake -R -K fast=true -K coverage=true build growth
+lake -R -K fast=true -K coverage=true -K leanlib="$(lean --print-prefix)/lib" build growth
 bin=.lake/coverage/bin/growth
 dir=.lake/coverage/profile
 rm -rf "$dir"

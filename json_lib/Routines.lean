@@ -53,6 +53,15 @@ def pushRunDirect : Bool → Bool → Bool → Array String → Array JsonLib.Js
 /-- `scalarEnd`, with the routine in C where it is in. -/
 def scalarEndDirect : Array JsonLib.Json → Nat → Nat → Nat := in_c% scalarEndC else scalarEnd
 
+/-- `scalarEnd`, written again. In the fast mode `scalarEnd` itself is compiled to the routine in C (`@[csimp]`), so a check
+against it would compare the routine with itself. -/
+partial def scalarEndRef (values : Array JsonLib.Json) (n i : Nat) : Nat :=
+  if i < n ∧ i < values.size then
+    match values.getD i .null with
+    | .arr _ | .obj _ _ => i
+    | _ => scalarEndRef values n (i + 1)
+  else i
+
 /-- A small generator of pseudo-random numbers (xorshift). -/
 structure Rng where
   /-- The state. -/
@@ -119,9 +128,8 @@ def Tally.breakdown (t : Tally) : List String :=
 /-- The same string: the same characters, and the same length and size in the object (which the routines in C set). -/
 def same (s t : String) : Bool := s == t && s.length == t.length && s.utf8ByteSize == t.utf8ByteSize
 
-/-- `slice` and `extractString` on every range `i, j` up to two bytes beyond the array, and ranges far beyond it. (From 2^63 on a
-`Nat` is not a scalar, which the C takes as beyond every array; Lean core runs out of memory in `ByteArray.extract` there, so
-those are not compared.) -/
+/-- `slice` and `extractString` on every range `i, j` up to two bytes beyond the array, and ranges far beyond it, up to 2^62
+(`runBounds` tries positions from 2^63 on, which are not scalars). -/
 def checkBytes (t : Tally) (a : ByteArray) : IO Tally := do
   let mut t := t
   let ends := (List.range (a.size + 3)) ++ [2 ^ 32, 2 ^ 62]
@@ -843,6 +851,8 @@ def runWriter (t : Tally) (r : Rng) : IO (Tally × Rng) := do
     ("object", Json.mkObj [("a", .null)])]
   for (name, v) in layout do
     for vs in [#[v], #[v, v], #[.null, v, .bool true]] do
+      for i in [0:vs.size + 1] do
+        t ← t.check "scalarEnd layout" (scalarEndDirect vs vs.size i == scalarEndRef vs vs.size i) fun _ => s!"{name} {i}"
       for o in [false, true] do
         for js in [false, true] do
           let ns := #["n0", "n1", "n2"]
@@ -866,8 +876,9 @@ def runWriter (t : Tally) (r : Rng) : IO (Tally × Rng) := do
         (same (pushRunDirect false false o #["a", "b"] vs i j "x") (runRef false false o #["a", "b"] vs i j "x"))
         fun _ => s!"{i} {j} {o}"
   for (n, i) in [(0, 0), (5, 0), (5, 3), (vs.size + 5, 0), (3, 10), (vs.size, vs.size)] do
-    t ← t.check "scalarEnd" (scalarEndDirect (vs.push (.arr #[])) n i == scalarEnd (vs.push (.arr #[])) n i)
-      fun _ => s!"{n} {i}"
+    let ws := vs.push (.arr #[])
+    t ← t.check "scalarEnd" (scalarEndDirect ws n i == scalarEndRef ws n i) fun _ => s!"{n} {i}"
+    t ← t.check "scalarEnd" (scalarEnd ws n i == scalarEndRef ws n i) fun _ => s!"{n} {i}"
   -- shared and not shared texts, and texts whose room ends at every place of a run
   for k in [0:200] do
     let out := String.ofList (List.replicate k 'z')
@@ -913,9 +924,8 @@ def runBounds (t : Tally) (r : Rng) : IO (Tally × Rng) := do
   let t0 := t
   let mut t := t
   let mut r := r
-  -- From 2^63 on a position is not a scalar `Nat`, which `ByteArray.extract` of Lean core takes as a size to allocate: all in Lean,
-  -- `slice` and `extractString` run out of memory there (the library never gives such positions), so only the routines are tried.
-  let far : List Nat := [2 ^ 32, 2 ^ 63 - 1] ++ (if inC then [2 ^ 63, 2 ^ 64 - 2, 2 ^ 64 - 1] else [])
+  -- Positions near the largest `USize`; from 2^63 on a position is not a scalar `Nat`.
+  let far : List Nat := [2 ^ 32, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 64 - 2, 2 ^ 64 - 1]
   let arrays : List ByteArray := [ByteArray.empty, "a".toUTF8, "é€😀 ok".toUTF8, ByteArray.mk #[0x61, 0xFF, 0x62],
     (String.ofList (List.replicate 40 'x')).toUTF8]
   for a in arrays do
@@ -924,9 +934,12 @@ def runBounds (t : Tally) (r : Rng) : IO (Tally × Rng) := do
     for i in ends do
       for j in ends do
         t ← t.check "slice far" (same (slice a i.toUSize j.toUSize) (sliceRef a i j)) fun _ => s!"{a} {i} {j}"
-    -- `extractString` from a `Nat` beyond the array, also one that is not a scalar: the empty string
-    for i in [a.size, a.size + 1, 2 ^ 32] ++ (if inC then [2 ^ 63 - 1, 2 ^ 63, 2 ^ 64, 2 ^ 70] else []) do
-      for j in [0, 1, a.size, a.size + 1] ++ (if inC then [2 ^ 63, 2 ^ 64, 2 ^ 70] else []) do
+    -- `extractString` from a `Nat` beyond the array, also one that is not a scalar: the empty string. All in Lean,
+    -- `extractString` runs out of memory for some positions from 2^64 on (here `i` from 2^64 on, and `j` from 2^64 on with an
+    -- empty array), which the library never gives: only the routine is tried there.
+    let past : List Nat := if inC then [2 ^ 64, 2 ^ 70] else []
+    for i in [a.size, a.size + 1, 2 ^ 32, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 64 - 1] ++ past do
+      for j in [0, 1, a.size, a.size + 1, 2 ^ 63, 2 ^ 64 - 1] ++ past do
         if hi : a.size ≤ i then
           have h : (a.extract i j).IsValidUTF8 := by
             rw [ByteArray.extract_eq_empty_iff.2 (Nat.le_trans (Nat.min_le_right _ _) hi)]
@@ -953,7 +966,7 @@ def runBounds (t : Tally) (r : Rng) : IO (Tally × Rng) := do
   let vs : Array Json := #[.null, .bool true, num false 1 0, .str "s", .arr #[], .null]
   for n in [0, 3, 6, 7, 2 ^ 63, 2 ^ 64, 2 ^ 70] do
     for i in [0, 1, 4, 5, 6, 7, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 64, 2 ^ 70] do
-      t ← t.check "scalarEnd far" (scalarEndDirect vs n i == scalarEnd vs n i) fun _ => s!"{n} {i}"
+      t ← t.check "scalarEnd far" (scalarEndDirect vs n i == scalarEndRef vs n i) fun _ => s!"{n} {i}"
   -- `pushRun` on an object with fewer names than values, from the first member: `""` for the names that are missing
   for names in [#[], #["a"]] do
     t ← t.check "pushRun without names"
