@@ -39,13 +39,6 @@ theorem exists_min (P : Nat → Prop) : ∀ N, P N → ∃ K ≤ N, P K ∧ ∀ 
       exact ⟨K, by omega, h1, h2⟩
     · exact ⟨N, Nat.le_refl _, h, fun j hj' hp => hj ⟨j, hj', hp⟩⟩
 
-theorem extract_split (t : ByteArray) {i j k : Nat} (hij : i ≤ j) (hjk : j ≤ k) :
-    t.extract i j ++ t.extract j k = t.extract i k := by
-  rw [ByteArray.extract_append_extract, Nat.min_eq_left hij, Nat.max_eq_right hjk]
-
-theorem extract_whole (t : ByteArray) {k : Nat} (hk : k ≤ t.size) : t.extract 0 k ++ t.extract k t.size = t := by
-  rw [extract_split t (Nat.zero_le _) hk, ByteArray.extract_zero_size]
-
 variable [FromJson α]
 
 theorem foldPieces_two (f : β → α → Id (ForInStep β)) (r : ArrayReader) (acc : β) (a b : ByteArray) :

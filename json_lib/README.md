@@ -451,7 +451,9 @@ pieces give the same elements, other members and errors as the text in one piece
 `stream_agree`), and the other members those of the root, as `repeatedNames` keeps them (`stream_agree_others`). `f` may stop
 with `.done`: the result is then `StreamEnd.stopped`, and nothing after that element has been read but the byte that ends a
 number; for `f` in `Id`, the text up to that element, with the array closed, is accepted by `Doc.parseBytes` with no
-limit on the bytes (the guarantee `stream_stop`).
+limit on the bytes (the guarantee `stream_stop`). When the reader refuses the text with an error of syntax that also says a
+text is not JSON, or because it is longer than `maxBytes`, `Doc.parseBytes` refuses it too (the guarantee `stream_errors`,
+which does not say that the two errors are the same).
 `StreamEnd.complete` comes only after the end of the text, with the other members of the object, as `repeatedNames`
 keeps them. Before that, `f` may have had the elements of a text that is then refused: to change something only for a complete
 text, keep the changes aside until `complete`.
@@ -995,16 +997,16 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   accepted by `Doc.parseBytes`, and the elements are those of the target array; `stream_agree_others`: the other members are
   those of the root, kept as `repeatedNames` says), and stop (`stream_stop`: if `f` stops the fold, the bytes up to the last
   element, with the array closed, are accepted by `Doc.parseBytes`, and nothing after them was read but the byte that ends a
-  number). Not proved: the converse of agreement (the reader refuses some texts that
+  number), and errors in a first form (`stream_errors`: an error of syntax, of a kind that also says a text is not JSON, or over
+  `maxBytes`, is a refusal of `Doc.parseBytes` too). Not proved: the converse of agreement (the reader refuses some texts that
   `Doc.parseBytes` accepts, for example by `maxElementBytes`, `maxOtherBytes`, a repeated target name, a name with a lone
   surrogate under `onAccess`, another member whose value a `Json` tree cannot hold, or an element that its instance does not
-  decode); errors. `foldArray` and `foldArrayOfFile` are their loop `ArrayReader.foldSource` with reads of the stream
-  (`stream_io`); the loop is proved for a list of pieces (`stream_source`), not for what the stream returns (see the bullet
-  on streams above).
-  `ExampleArrayStream.lean` compares `ArrayReader` with a reference built on `Doc.parseBytes` under every cut, and
-  checks stops and one file. The fuzzer compares `ArrayReader` whole, in pieces and `foldArray` on a stream with each other, and
-  with the reference on random texts and options: in full where the reference accepts the text, the verdict alone where it
-  refuses it.
+  decode); errors in full (the same kind and position, and the refusals of JSON texts by the options inside an element).
+  `foldArray` and `foldArrayOfFile` are their loop `ArrayReader.foldSource` with reads of the stream (`stream_io`); the loop is
+  proved for a list of pieces (`stream_source`), not for what the stream returns (see the bullet on streams above).
+  `ExampleArrayStream.lean` compares `ArrayReader` with a reference built on `Doc.parseBytes` under every cut, and checks stops
+  and one file. The fuzzer compares `ArrayReader` whole, in pieces and `foldArray` on a stream with each other, and with the
+  reference on random texts and options: in full where the reference accepts the text, the verdict alone where it refuses it.
 
 The functions without a theorem are tried on small inputs in `Examples.lean`, `ExampleStream.lean` and `ExampleArrayStream.lean` of
 the proof package, and by the fuzzer.

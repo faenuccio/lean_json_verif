@@ -582,6 +582,19 @@ theorem JsonLib.Guarantee.stream_stop {α β : Type} [FromJson α] (f : β → �
           ns.back? = some m ∧ (∃ A, (join ps).extract 0 q = A ++ m.source) ∧
           (p = q ∨ (p = q + 1 ∧ ∃ b, m.source[0]? = some b ∧ (b = 0x2D ∨ (0x30 ≤ b ∧ b ≤ 0x39)))) := sorry
 
+/-- **Errors.** If `ArrayReader` refuses the text with an error of syntax, of a kind that `Doc.parseBytes` also makes for a
+text that is not JSON (an unexpected byte or end, a control character in a string, bytes that are not UTF-8), or because it is
+longer than `maxBytes`, and the text is shorter than `USize.size`, then `Doc.parseBytes` with the same options refuses it too.
+The kind and the place of the error need not be the same. The errors that only the reader makes are not covered: those beyond
+`maxElementBytes` or `maxOtherBytes`, a repeated target name, a missing member, a root of the wrong kind, an element that its
+instance does not decode; nor the refusals of JSON texts by the options (a limit on the depth, the digits or the length of a
+string, a repeated name, a lone surrogate), for which that `Doc.parseBytes` refuses too is left for later. -/
+theorem JsonLib.Guarantee.stream_errors {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {e : ParseError}
+    (hs : (join ps).size < USize.size) (h : ArrayReader.read α ps o = .error (.parse e))
+    (hk : (∃ x f, e.kind = .unexpected x f) ∨ (∃ b, e.kind = .controlCharacter b) ∨ e.kind = .invalidUtf8 ∨
+      ∃ n, e.kind = .overLimit .bytes n) :
+    ∃ e', Doc.parseBytes (join ps) o.read = .error e' := sorry
+
 /-! ## The loops that read a stream -/
 
 /-- `Doc.parseStream` is `Reader.readSource` with reads of 64 KB from the stream as its pieces: it asks for pieces until one is

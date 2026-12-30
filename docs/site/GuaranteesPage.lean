@@ -190,6 +190,8 @@ shortTitle := "Guarantees"
 
 {guarantee JsonLib.Guarantee.stream_stop}
 
+{guarantee JsonLib.Guarantee.stream_errors}
+
 # The loops that read a stream
 
 {guarantee JsonLib.Guarantee.pieces_io}

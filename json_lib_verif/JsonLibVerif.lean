@@ -77,6 +77,8 @@ public import JsonLibVerif.StreamAccept
 public import JsonLibVerif.StreamMember
 public import JsonLibVerif.StreamOthers
 public import JsonLibVerif.StreamStop
+public import JsonLibVerif.StreamMachine
+public import JsonLibVerif.StreamErrors
 public import JsonLibVerif.Cursor
 public import JsonLibVerif.StreamLoop
 public import JsonLibVerif.CanonicalError
