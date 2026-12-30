@@ -513,3 +513,84 @@ package = "JsonLib"
 adapter = "new"
 modes = ["tree", "document"]
 pure = true
+
+# The steps of a focused run of #191, #195, #200 and #199. The first is the last version before #191; it is built as it was then,
+# with the routines in C by default, and the second all in Lean.
+[[step]]
+commit = "c272374"
+name = "bounded-copy"
+title = "`maxBytes` tested before a text is copied (#192), the version before #191"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "c272374"
+name = "bounded-copy-lean"
+title = "the same version, all in Lean (no routines in C)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+pure = true
+
+# Integers below 2^63 written at once (#191); from here on the routines in C are the opt-in fast mode (#193), which a step without `pure` builds.
+[[step]]
+commit = "400e52d"
+name = "fast-opt-in"
+title = "integers below 2^63 written at once (#191); the routines in C opt-in (#193)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "400e52d"
+name = "fast-opt-in-lean"
+title = "the same version, all in Lean (no routines in C)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+pure = true
+
+# The numbers of a tree in one pass (#195), and `maxZeros` 5000 by default (#200).
+[[step]]
+commit = "e2b9de9"
+name = "number-scan"
+title = "the numbers of a tree read in one pass (#195)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "e2b9de9"
+name = "number-scan-lean"
+title = "the same version, all in Lean (no routines in C)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+pure = true
+
+# Runs of scalars written by one call to C (#199): only the build with the routines in C changes; the second, all in Lean, is a control.
+[[step]]
+commit = "4daac34"
+name = "scalar-runs"
+title = "runs of scalars written by one call to C (#199)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "4daac34"
+name = "scalar-runs-lean"
+title = "the same version, all in Lean (no routines in C)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+pure = true
