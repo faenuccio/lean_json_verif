@@ -1,30 +1,34 @@
 /-
 # The cursor reads what the document holds
 
-`JsonLib.Internal.Cursor` reads a value of a known shape in one pass over the text. This module proves that where a reader built
-from its steps reads a whole text, `Doc.parseBytes` accepts the text, and the document holds what the reader read.
+`JsonLib.Internal.Cursor` reads a value of a known shape in one pass over the text. This module proves that where a reader
+built from its steps reads a whole text, `Doc.parseBytes` accepts the text, and the document holds what the reader read.
 
-The laws are those of the readers from the text (`JsonLib.Internal.FromText`): a `TextLaw` relates a reader to the indexer `go`
-and to a decoder on the nodes of every document of the text. Here a law may say more than "the decoder gives the value": a
-`TextProp` relates a reader to any property of the node and the value, so that an object reader can say which members the object
-has. The steps of an object are composed in the style of the cursor, continuation by continuation: a `MemberLaw` says what the rest
-of an object reader does from a place between two members (`At`, from `JsonLib.Internal.FromFields`), as a description `D` of the
-members from that place to the end of the object. `field_law`, `optField_law` and `close_law` build these descriptions, and
-`obj_law` turns one into a `TextProp` of the object.
+The laws are those of the readers from the text (`JsonLib.Internal.FromText`): a `TextLaw` relates a reader to the indexer
+`go` and to a decoder on the nodes of every document of the text. Here a law may say more than "the decoder gives the value":
+a `TextProp` relates a reader to any property of the node and the value, so that an object reader can say which members the
+object has. The steps of an object are composed in the style of the cursor, continuation by continuation: a `MemberLaw` says
+what the rest of an object reader does from a place between two members (`At`, from `JsonLib.Internal.FromFields`), as a
+description `D` of the members from that place to the end of the object. `field_law`, `optField_law` and `close_law` build
+these descriptions, and `obj_law` turns one into a `TextProp` of the object.
 
-* values: `natAt_law` and `intAt_law` (the reads `nat?` and `int?`), `natsAt_law` and `listAt_law` (as `FromJson` reads a list),
-  `exact_law` (`isString`), `skip_law`, and the laws of `FromText` for strings and Booleans (`textProp_of_law`);
+* values: `natAt_law` and `intAt_law` (the reads `nat?` and `int?`), `natsAt_law` and `listAt_law` (as `FromJson` reads a
+  list), `exact_law` (`isString`), `skip_law`, and the laws of `FromText` for strings and Booleans (`textProp_of_law`);
 * names: `key_eq`: where `key` answers, it answers as `nameAt` does, also for a `plainName` compared byte for byte;
-* the whole text: `line_whole`: where `line` reads the whole text with options that `fits`, `Doc.parseBytes` gives a document whose
-  root has the property of the reader;
+* the whole text: `line_whole`: where `line` reads the whole text (and so the options `fit`), `Doc.parseBytes` gives a
+  document whose root has the property of the reader;
 * an example: `demo_law` and `demo_whole`, for a record of five members, one of them optional.
 
-The descriptions name the members by their entries: the member at the entry `p` has its name at `p` and its value at `p + 1`, and
-the next member begins after the entries of that value. They do not say that a member that `optField` found absent is missing
-from the object; the description of the rest says which members follow.
+The descriptions name the members by their entries: the member at the entry `p` has its name at `p` and its value at `p + 1`,
+and the next member begins after the entries of that value. They are member by member, against the decoder of each field on
+its node, with the order of the members and the list of all of them; they say nothing of a decoder of the whole record, such
+as a derived `FromJson` (with distinct names the two agree, but no theorem here says so). They do not say that a member that
+`optField` found absent is missing from the object; the description of the rest says which members follow. The laws hold for
+readers whose `first` flags are `true` exactly for the first member of an object, as `At` demands.
 
-What is not proved: `line` on a line inside a larger text (the reader looks only at the bytes of the line, which the tests and the
-fuzzing of a caller check); `keyAt` and the comparisons of names it serves (`Name.is`).
+What is not proved: `line` on a line inside a larger text (the bytes from `stop` on are read only as terminators or white
+space, so that they can only cause a refusal, which the tests and the fuzzing of a caller check); `keyAt` and the comparisons
+of names it serves (`Name.is`).
 -/
 module
 
@@ -71,7 +75,8 @@ theorem bytes_of_equalFrom {a : ByteArray} {s : String} {p : USize} (hs : a.size
   rw [getElem?_pos a _ hlt, getElem?_pos s.toByteArray _ (by simpa using hm)] at this
   exact Option.some.inj this
 
-theorem plain_bytes {s : String} (hp : plainName s = true) : ∀ m (h : m < s.toByteArray.size), isPlain s.toByteArray[m] = true := by
+theorem plain_bytes {s : String} (hp : plainName s = true) :
+    ∀ m (h : m < s.toByteArray.size), isPlain s.toByteArray[m] = true := by
   intro m h
   simp only [plainName, Array.all_eq_true] at hp
   exact hp m h
@@ -326,7 +331,8 @@ def CloseD {β : Type} (x : β) (_ : Doc) (p stop : Nat) (y : β) : Prop := p = 
 
 /-- From `p`: a member named `s` whose value has the property `P` of a value `x`, and after it the members that `Dk x`
 describes. -/
-def FieldD {α β : Type} (P : (d : Doc) → d.Node → α → Prop) (s : String) (Dk : α → (d : Doc) → Nat → Nat → β → Prop)
+def FieldD {α β : Type} (P : (d : Doc) → d.Node → α → Prop) (s : String)
+    (Dk : α → (d : Doc) → Nat → Nat → β → Prop)
     (d : Doc) (p stop : Nat) (y : β) : Prop :=
   p + 1 < stop ∧ (node d p).isString s = true ∧
     ∃ x, P d (node d (p + 1)) x ∧ Dk x d (p + 1 + sizeAt d.packed (p + 1)) stop y
@@ -337,6 +343,7 @@ def OptFieldD {α β : Type} (P : (d : Doc) → d.Node → α → Prop) (s : Str
   (p + 1 < stop ∧ (node d p).isString s = true ∧
     ∃ x, P d (node d (p + 1)) x ∧ Dk (some x) d (p + 1 + sizeAt d.packed (p + 1)) stop y) ∨ Dk none d p stop y
 
+/-- `close`: the object ends here, and the value is `x`. -/
 theorem close_law {β : Type} {o : ReadOptions} {a : ByteArray} {first : Bool} (x : β) :
     MemberLaw o a first (fun cur => close a cur x) (CloseD x) := by
   intro cur y e i0 t0 tk h hs hat
@@ -382,12 +389,13 @@ theorem member_step {α β : Type} {P : (d : Doc) → d.Node → α → Prop} {r
   have l2 := hg.lt
   simp only [Array.size_push] at l2
   have hat2 : At a i0 t0 e1 false t2 := .next hj hb (by omega)
-    (fun q hq => by rw [hg.keep q (by simp; omega), entryAt_push_lt (by omega), hkeep0 q hq])
+    (fun q hq => by rw [hg.keep q (by simp only [Array.size_push]; omega), entryAt_push_lt (by omega), hkeep0 q hq])
     (fun st => by rw [hgo0, hgo2])
   obtain ⟨t', hcl, hle', hkeep', hD⟩ := hk h hs hat2
   have hsz : sizeAt t' (tk.size + 1) = t2.size - (tk.size + 1) := by
     rw [sizeAt_congr (hkeep' _ (by omega) (by omega)), show tk.size + 1 = (tk.push y0).size by simp, hg.size]
-  refine ⟨t', hcl, by omega, fun q h1 h2 => by rw [hkeep' q h1 (by omega), hg.keep q (by simp; omega), entryAt_push_lt h2],
+  refine ⟨t', hcl, by omega, fun q h1 h2 => by
+    rw [hkeep' q h1 (by omega), hg.keep q (by simp only [Array.size_push]; omega), entryAt_push_lt h2],
     fun d hd ho hh => ?_⟩
   have hh2 : Holds d t2 (tk.size + 1) := holds_mono hh (by omega) (by omega) fun q h1 h2 => hkeep' q (by omega) h2
   have hpx := hr2 d hd ho (by simpa using hh2)
@@ -398,6 +406,8 @@ theorem member_step {α β : Type} {P : (d : Doc) → d.Node → α → Prop} {r
     rw [hsd, show tk.size + 1 + (t2.size - (tk.size + 1)) = t2.size by omega]; exact hD d hd ho hh⟩
   rw [hh.2 _ (by omega) (by omega), hkeep' _ (by omega) (by omega), hg.keep _ (by simp), entryAt_push, ite_eq_left rfl]
 
+/-- `field`: the next member is named `s`, its value has the property `P` of the value `r` reads, and the rest is as `k`
+says. -/
 theorem field_law {α β : Type} {P : (d : Doc) → d.Node → α → Prop} {r : TextReader α} (hr : TextProp P r)
     {o : ReadOptions} {a : ByteArray} {first : Bool} {s : String} {k : α → USize → TextResult β}
     {Dk : α → (d : Doc) → Nat → Nat → β → Prop} (hk : ∀ x, MemberLaw o a false (k x) (Dk x)) :
@@ -416,9 +426,12 @@ theorem field_law {α β : Type} {P : (d : Doc) → d.Node → α → Prop} {r :
   exact ⟨t', hcl, hle, hkeep, fun d hd ho hh => by
     obtain ⟨h1, h2, h3, h4⟩ := hD d hd ho hh; exact ⟨h1, h2, x, h3, h4⟩⟩
 
+/-- `optField`: as `field_law` where the next member is named `s`; otherwise the rest, from the same place, is as `k none`
+says. -/
 theorem optField_law {α β : Type} {P : (d : Doc) → d.Node → α → Prop} {r : TextReader α} (hr : TextProp P r)
     {o : ReadOptions} {a : ByteArray} {first : Bool} {s : String} {k : Option α → USize → Bool → TextResult β}
-    {Dk : Option α → (d : Doc) → Nat → Nat → β → Prop} (hnone : MemberLaw o a first (fun c => k none c first) (Dk none))
+    {Dk : Option α → (d : Doc) → Nat → Nat → β → Prop}
+    (hnone : MemberLaw o a first (fun c => k none c first) (Dk none))
     (hsome : ∀ x, MemberLaw o a false (fun c => k (some x) c false) (Dk (some x))) :
     MemberLaw o a first (fun cur => optField r o a cur first s k) (OptFieldD P s Dk) := by
   intro cur y e i0 t0 tk h hs hat
@@ -439,7 +452,8 @@ theorem optField_law {α β : Type} {P : (d : Doc) → d.Node → α → Prop} {
 
 /-- An object reader: the node is an object, and its members, from the entry after its own to its end, are as `D` describes
 them. -/
-theorem obj_law {β : Type} {k : ReadOptions → ByteArray → USize → TextResult β} {D : (d : Doc) → Nat → Nat → β → Prop}
+theorem obj_law {β : Type} {k : ReadOptions → ByteArray → USize → TextResult β}
+    {D : (d : Doc) → Nat → Nat → β → Prop}
     (hk : ∀ o a, MemberLaw o a true (k o a) D) :
     TextProp (fun d n y => n.code = kObject ∧ D d (n.slot + 1) (n.slot + 1 + n.entriesInside) y)
       (fun o a i => obj a i (k o a)) := by
@@ -547,12 +561,15 @@ theorem directFits_of_fits {o : ReadOptions} {a : ByteArray} (h : fits o a = tru
   obtain ⟨⟨⟨⟨hl, hls⟩, hrn⟩, hbom⟩, hs⟩ := h
   simp [directFits, hl, hls, hrn, hbom, hs]
 
-/-- Where `line` reads the whole text with options that `fits`, `Doc.parseBytes` accepts the text, and the root of the document
-has the property of the reader with the value read. -/
+/-- Where `line` reads the whole text (which it does only with options that `fits`), `Doc.parseBytes` accepts the text, and the
+root of the document has the property of the reader with the value read. -/
 theorem line_whole {α : Type} {P : (d : Doc) → d.Node → α → Prop} {f : TextReader α} (hf : TextProp P f)
-    {o : ReadOptions} {a : ByteArray} {x : α} (hfits : fits o a = true) (h : line f o a 0 a.usize = some x) :
+    {o : ReadOptions} {a : ByteArray} {x : α} (h : line f o a 0 a.usize = some x) :
     ∃ d : Doc, Doc.parseBytes a o = .ok d ∧ P d d.root x := by
   simp only [line] at h
+  split at h
+  case isFalse => cases h
+  next hfits =>
   split at h
   case h_2 => cases h
   next x' e hx =>
@@ -633,8 +650,8 @@ theorem demo_law : TextProp (fun d n y => n.code = kObject ∧
       exact close_law _
 
 /-- Where the reader of the example reads a whole text, `Doc.parseBytes` accepts it, and its root is as `demo_law` says. -/
-theorem demo_whole {o : ReadOptions} {a : ByteArray} {y : Demo} (hfits : fits o a = true)
-    (h : line demo o a 0 a.usize = some y) : ∃ d : Doc, Doc.parseBytes a o = .ok d ∧ d.root.code = kObject ∧
+theorem demo_whole {o : ReadOptions} {a : ByteArray} {y : Demo} (h : line demo o a 0 a.usize = some y) :
+    ∃ d : Doc, Doc.parseBytes a o = .ok d ∧ d.root.code = kObject ∧
     FieldD (fun _ n x => n.nat? = .ok x) "a" (fun a =>
     FieldD (fun _ n x => n.str? = .ok x) "b" (fun b =>
     FieldD (fun _ n x => FromJson.read (α := List Nat) n = .ok x) "c" (fun c =>
@@ -642,7 +659,7 @@ theorem demo_whole {o : ReadOptions} {a : ByteArray} {y : Demo} (hfits : fits o 
     FieldD (fun _ n x => n.int? = .ok x) "e" (fun e =>
     CloseD (Demo.mk a b c dd e))))))
       d (d.root.slot + 1) (d.root.slot + 1 + d.root.entriesInside) y := by
-  obtain ⟨d, h1, h2⟩ := line_whole demo_law hfits h
+  obtain ⟨d, h1, h2⟩ := line_whole demo_law h
   exact ⟨d, h1, h2⟩
 
 end JsonLib.Internal.Cursor

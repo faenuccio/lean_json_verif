@@ -39,13 +39,13 @@ def readR : TextReader R := fun o t i =>
 
 /-- The cursor on the whole text. -/
 def cursor (t : ByteArray) (o : ReadOptions := {}) : Option R :=
-  if fits o t then line readR o t 0 t.size.toUSize else none
+  line readR o t 0 t.size.toUSize
 
 /-- The cursor on the text as the second of three lines. -/
 def cursorInside (t : ByteArray) (o : ReadOptions := {}) : Option R :=
   let pre := "{\"x\":1}\n".toUTF8
   let all := pre ++ t ++ "\n{\"a\":9,\"b\":\"\",\"c\":[],\"e\":0}\n".toUTF8
-  if fits o all then line readR o all pre.size.toUSize (pre.size + t.size).toUSize else none
+  line readR o all pre.size.toUSize (pre.size + t.size).toUSize
 
 /-- Digits, with no fraction or exponent, after an optional `-` if `neg`. -/
 def plain (s : ByteArray) (neg : Bool) : Bool :=
@@ -100,7 +100,8 @@ def s (x : String) : ByteArray := x.toUTF8
 #guard reference (s "{\"\\u0061\":1,\"b\":\"x\",\"c\":[],\"e\":1}") == some ⟨1, "x", [], none, 1⟩
 -- numbers: large ones are read; a sign where none may stand, a fraction, an exponent or a leading zero is not
 #guard agrees (s "{\"a\":123456789012345678,\"b\":\"\",\"c\":[18446744073709551616],\"e\":-9223372036854775809}") true
-#guard cursor (s "{\"a\":1234567890123456789012345,\"b\":\"\",\"c\":[],\"e\":0}") == some ⟨1234567890123456789012345, "", [], none, 0⟩
+#guard cursor (s "{\"a\":1234567890123456789012345,\"b\":\"\",\"c\":[],\"e\":0}") ==
+  some ⟨1234567890123456789012345, "", [], none, 0⟩
 #guard agrees (s "{\"a\":-1,\"b\":\"\",\"c\":[],\"e\":0}") false
 #guard agrees (s "{\"a\":-0,\"b\":\"\",\"c\":[],\"e\":0}") false
 #guard agrees (s "{\"a\":01,\"b\":\"\",\"c\":[],\"e\":0}") false
@@ -165,7 +166,9 @@ def s (x : String) : ByteArray := x.toUTF8
 #guard key (s "{\"q\\\"\":1}") 1 true "q\"" == 0
 #guard key (s "{\"é\":1}") 1 true "é" == 6 && key (s "{\"é\":1}") 1 true "e" == 0
 #guard key (s "{\"a\":1, \"é\":2}") 6 false "é" == 13 && key (s "{\"a\":1, \"é\":2}") 6 false "e" == 0
--- names that `keyAt` gives, compared by `Name.is`, also names that are not plain
+-- with `first` true in a later place `key` does not look for the comma: the caller has to keep the rule
+#guard key (s "{\"a\":1 \"b\":2}") 6 true "b" == 11 && key (s "{\"a\":1 \"b\":2}") 6 false "b" == 0
+-- names that `keyAt` gives, compared by `Name.is` (also names that are not plain), and names with escapes, which it refuses
 #guard (keyAt (s "{\"é\":1}") 1 true).is (s "{\"é\":1}") "é"
 #guard !(keyAt (s "{\"é\":1}") 1 true).is (s "{\"é\":1}") "e"
 #guard !(keyAt (s "{\"é\":1}") 1 true).is (s "{\"é\":1}") "éé"
@@ -174,8 +177,10 @@ def s (x : String) : ByteArray := x.toUTF8
 #guard (keyAt (s "{\"ab\":1, \"x\":2}") 7 false).value == 13
 #guard (keyAt (s "{\"ab\":1 \"x\":2}") 7 false).value == 0
 -- the readers alone
+/-- The reader gave `x` and ended at `e`. -/
 def okAt {α : Type} [BEq α] (r : TextResult α) (x : α) (e : USize) : Bool :=
   match r with | .ok y f => y == x && f == e | .fail => false
+/-- The reader gave up. -/
 def fails {α : Type} (r : TextResult α) : Bool := match r with | .ok _ _ => false | .fail => true
 #guard okAt (intAt {} (s " -12,") 0) (-12) 4
 #guard okAt (intAt {} (s "-0]") 0) 0 2

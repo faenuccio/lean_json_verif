@@ -24,23 +24,29 @@ comes with the position after it in a `TextResult`.
 
 What the cursor checks is what the index checks for the bytes that it reads: the strings by `stringEnd` and `scanned?`
 (UTF-8, escapes, control characters, and lone surrogates under the options), the numbers by the grammar of JSON, white space,
-and `true` and `false`. It gives up where the options ask for more than it checks (`fits`): limits, a byte order mark to skip,
-a refused lone surrogate or repeated name. A repeated name never reaches the caller: the names that a reader expects in one
-object must be distinct, and each is expected at most once, so an object with a repeated name has a member that is not the one
-expected. Names with escapes make it give up too.
+and `true` and `false`. `line` gives up where the options ask for more than it checks (`fits`, tested once for each line, in
+constant time): limits, a byte order mark to skip, a refused lone surrogate or repeated name. Names with escapes make it give up
+too.
 
-What is proved (`JsonLibVerif/Cursor.lean` in the proof package): where a reader built from these steps reads a whole text (`line`
-from 0 to the end) with options that `fits`, `Doc.parseBytes` accepts the text, and the root of the document is what the reader
-says: for an object reader, the members in order, each name equal to the one expected and each value read as the decoder of its
-type reads that node (`line_whole`, `obj_law`, `field_law`, `optField_law`, `close_law`). The values: `natAt`, `intAt`, `natsAt`
-and `listAt` of a reader with a law, `exact`, `skip`, and the readers of `FromText`. A `plainName` compared byte for byte answers
-as `nameAt` does (`key_eq`). The descriptions require that `first` is `true` exactly for the first member read in an object.
+The `first` flags are a rule for the caller: `first` is `true` exactly for the first member read in an object. With `first`
+`true` in another place, `key` does not look for the comma, and `{"a":1 "b":2}` is read as if the comma were there. The laws
+hold only for readers that keep this rule (`At` demands it); a reader that is not proved has to keep it by construction.
+
+What is proved (`JsonLibVerif/Cursor.lean` in the proof package): where a reader built from these steps reads a whole text
+(`line` from 0 to the end), `Doc.parseBytes` accepts the text with the same options, and the root of the document is what the
+reader says (`line_whole`). For an object reader that is a statement member by member (`obj_law`, `field_law`, `optField_law`,
+`close_law`): the members of the object in order, and no others, each name equal to the one expected, and each value read as
+the decoder of its field reads that node. It is not a statement about a decoder of the whole record, such as a derived
+`FromJson`: that the two agree follows where the names are distinct, but no theorem says it. The values: `natAt`, `intAt`,
+`natsAt` and `listAt` of a reader with a law, `exact`, `skip`, and the readers of `FromText`. A `plainName` compared byte for
+byte answers as `nameAt` does (`key_eq`).
 
 What is not proved, and rests on tests (`ExampleCursor.lean`) and on the fuzzing of a caller: `line` on a line inside a larger
-text (`start` not 0, or `stop` not the end). The readers check positions against the size of the whole text, not against `stop`,
-so the claim is that a reader that ends at `e ≤ stop` has looked at no byte from `stop` on, and so reads the line as it reads a
-copy of it; a reader that runs past `stop` is refused by `ends`, but on a malformed line it may scan on into the following lines
-before it gives up, which costs time and never changes an answer. Nor are `keyAt` and `Name.is` proved.
+text (`start` not 0, or `stop` not the end). The readers check positions against the size of the whole text, not against `stop`.
+The claim is that the bytes from `stop` on are read only as terminators or white space (the byte after a number, `skipWs` in
+`ends`), so that they can only cause a refusal, never change a value: the line is read as a copy of it would be, or refused. On
+a malformed line a reader may scan on into the following lines before it gives up, which costs time and never changes an
+answer. Nor are `keyAt` and `Name.is` proved.
 
 Repeated names: no step here skips a member whose name it does not expect (`skipAt` and `skip` skip a value, not a member, and
 `keyAt` gives the name for the caller to compare). A reader that expects distinct names, each once, thus refuses an object with
@@ -248,7 +254,7 @@ value, not a member: used to skip the value of an unknown member, it leaves the 
   if p = 0 then .fail else k p
 
 /-- The member `s` next (after the `{` if `first`), with its value read by `r`; then `k` with the value and the position
-after it. -/
+after it. `first` must be `true` exactly for the first member of an object: elsewhere the comma is not looked for. -/
 @[inline] def field {α β : Type} (r : TextReader α) (o : ReadOptions) (a : @& ByteArray) (cur : USize) (first : Bool)
     (s : @& String) (k : α → USize → TextResult β) : TextResult β :=
   let p := key a cur first s
@@ -258,7 +264,7 @@ after it. -/
     | .fail => .fail
 
 /-- `field` for a member that may be absent: `k` with `none`, `cur` and `first` if the next member is not `s`; otherwise with
-its value, the position after it, and `false`. -/
+its value, the position after it, and `false`. The rule for `first` is that of `field`. -/
 @[inline] def optField {α β : Type} (r : TextReader α) (o : ReadOptions) (a : @& ByteArray) (cur : USize) (first : Bool)
     (s : @& String) (k : Option α → USize → Bool → TextResult β) : TextResult β :=
   let p := key a cur first s
@@ -272,12 +278,15 @@ its value, the position after it, and `false`. -/
   let e := closeObj a cur
   if e = 0 then .fail else .ok x e
 
-/-- The reader `r` on the line from `start` to `stop`: its value if it reads one value there, followed only by white space.
-`stop` is the position of the newline, or the end of the text. Proved for the whole text (`start` 0, `stop` the end); on a line
-inside a larger text it rests on tests (see the head of this module). -/
+/-- The reader `r` on the line from `start` to `stop`: its value if it reads one value there, followed only by white space, and
+`none` where the options ask for more than the cursor checks (`fits`, constant time). `stop` is the position of the newline, or
+the end of the text. Proved for the whole text (`start` 0, `stop` the end); on a line inside a larger text it rests on tests
+(see the head of this module). -/
 @[inline] def line {α : Type} (r : TextReader α) (o : ReadOptions) (a : @& ByteArray) (start stop : USize) : Option α :=
-  match r o a start with
-  | .ok x e => if ends a e stop then some x else none
-  | .fail => none
+  if fits o a then
+    match r o a start with
+    | .ok x e => if ends a e stop then some x else none
+    | .fail => none
+  else none
 
 end JsonLib.Internal.Cursor

@@ -2972,15 +2972,16 @@ decimals_17 0.72, records 0.71, canada 0.81 (exploratory). It is the next pull r
 ### T6. A cursor: records of a known shape in one pass (internal, experimental)
 
 **What was done.** `JsonLib.Internal.Cursor`: steps that read a record whose members come in a known order straight from the text,
-without the index, and give up at anything else (another order, an unknown member, a name with an escape, a number with a fraction
-or exponent where an integer is expected, options that ask for checks it does not make). A name that needs no escape is compared
-byte for byte with the text, quote included, without `stringEnd`; that is where most of the time of a member went. The caller reads a
-line on which the cursor gives up in the ordinary way, so the answer and every error are those of `Doc.parseBytes` and a decoder.
+without the index, and give up at anything else (another order, an unknown member, a name with an escape, a number with a
+fraction or exponent where an integer is expected, options that ask for checks it does not make). A name that needs no escape
+is compared byte for byte with the text, quote included, without `stringEnd`; that is where most of the time of a member went.
+The caller reads a line on which the cursor gives up in the ordinary way, so the answer and every error are those of
+`Doc.parseBytes` and a decoder.
 The workload is the con-leche benchmark of `performance-followup.md`: the lines of a `lean4export` file, decoded into con-leche's
 records.
 
-**What was measured** (exploratory, on a Mac, 14 alternating blocks for each file, the front end of the checker in ms; the fast path is
-the earlier adapter that reads each line by `Doc.parseBytes` and a decoder):
+**What was measured** (exploratory, on a Mac, 14 alternating blocks for each file, the front end of the checker in ms; the
+fast path is the earlier adapter that reads each line by `Doc.parseBytes` and a decoder):
 
 | file | con-leche's own reader | JsonLib, parse and decode | JsonLib, cursor |
 |---|---|---|---|
@@ -2993,10 +2994,13 @@ on every line (63,723, 199,196 and 10,398 lines; one line, the header, goes the 
 million lines with no disagreement, and found the verdicts of the whole checker unchanged. The controlled run on the benchmark
 machine is still to do.
 
-**Proof.** Proved: where a reader built from the steps reads a whole text with options that `fits`, `Doc.parseBytes` accepts the
-text and the root has, in order, the members that the reader expected, each value read as the decoder of its type reads that node
-(`JsonLibVerif/Cursor.lean`). Not proved: a line read in place inside a larger text (a reader looks at no byte past the end of its
-line), and `keyAt` with `Name.is`; these rest on tests (`ExampleCursor.lean`) and on the fuzzing. A malformed line may be scanned
+**Proof.** Proved: where a reader built from the steps reads a whole text (which `line` does only with options that `fits`),
+`Doc.parseBytes` accepts the text and the root has, in order and no others, the members that the reader expected, each value
+read as the decoder of its field reads that node (`JsonLibVerif/Cursor.lean`). The statement is member by member; it is not tied
+to a decoder of the whole record such as a derived `FromJson`, which agrees where the names are distinct, with no theorem for
+it. Not proved: a line read in place inside a larger text (the bytes after the line are read only as terminators or white
+space, and can only cause a refusal, never change a value), and `keyAt` with `Name.is`; these rest on tests
+(`ExampleCursor.lean`) and on the fuzzing. A malformed line may be scanned
 past its end before the cursor gives up: it costs time, never an answer.
 
 ## The ideas
