@@ -283,10 +283,10 @@ def readParallel {β : Type} (a : ByteArray) (f : Nat → Except ParseError Doc 
     let rs := readTasks f o a ps (counts.map Task.get) 1
     rs.foldl (fun out t => out ++ t.get) #[]
 
-/-- The lines of the pieces that `next` gives, one after the other, until it gives an empty piece, which ends the text; each
-line goes to `f` as soon as its end has arrived. This is the loop of `Doc.foldLines`, for any monad `m`; `f` runs in a monad `n`
-that `m` lifts, such as `m` itself. With the pieces of a list, `f` gets what `read` gives for this list, in order. If `next`
-never gives an empty piece, the loop does not end. -/
+/-- The lines of the pieces that `next` gives, one after the other, until it gives an empty piece, which ends the text; each line
+goes to `f` as soon as its end has arrived. This is the loop of `Doc.foldLines`, for any monad `m`; `f` runs in a monad `n` that
+`m` lifts, such as `m` itself. With the pieces of a list, if no piece in it is empty, `f` gets what `read` gives for this list, in
+order. If `next` never gives an empty piece, the loop does not end. -/
 @[specialize] def foldSource {m n : Type → Type} [Monad m] [Monad n] [MonadLiftT n m] {β : Type} (next : m ByteArray)
     (f : β → Nat → Except ParseError Doc → n β) (r : LineReader) (acc : β) : m β :=
   haveI : Nonempty β := ⟨acc⟩

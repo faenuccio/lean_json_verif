@@ -682,10 +682,10 @@ def read (α : Type) [FromJson α] (pieces : List ByteArray) (o : StreamOptions 
   | .ok (.stopped xs _) => .ok (xs, #[])
   | .error e => .error e
 
-/-- `foldPieces` over the pieces that `next` gives, one after the other, until it gives an empty piece, which ends the text.
-This is the loop of `foldArray`, for any monad `m`; `f` runs in a monad `n` that `m` lifts, such as `m` itself. With the pieces
-of a list, it gives what `foldPieces` gives for this list. After an error or a stop of `f`, `next` is not asked for more. If
-`next` never gives an empty piece, and the fold neither fails nor stops, the loop does not end. -/
+/-- `foldPieces` over the pieces that `next` gives, one after the other, until it gives an empty piece, which ends the text. This
+is the loop of `foldArray`, for any monad `m`; `f` runs in a monad `n` that `m` lifts, such as `m` itself. With the pieces of a
+list, if no piece in it is empty, it gives what `foldPieces` gives for this list. After an error or a stop of `f`, `next` is not
+asked for more. If `next` never gives an empty piece, and the fold neither fails nor stops, the loop does not end. -/
 @[specialize] def foldSource {m n : Type → Type} [Monad m] [Monad n] [MonadLiftT n m] {α β : Type} [FromJson α]
     (next : m ByteArray) (f : β → α → n (ForInStep β)) (r : ArrayReader) (acc : β) :
     m (Except StreamError (StreamEnd β)) :=

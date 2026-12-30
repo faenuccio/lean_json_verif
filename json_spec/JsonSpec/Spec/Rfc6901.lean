@@ -14,7 +14,7 @@ Section 4.c of the IETF Trust's Legal Provisions Relating to IETF Documents (htt
 in their version of 2013 named it the Simplified BSD License; the text is in `LICENSES/IETF-Revised-BSD.txt` at the root of
 the repository.
 
-**How to read it.** There are four parts.
+**How to read it.** There are five parts.
 
 * `Rule` lists the names of the five rules, each with the type of what it means, and `definition` gives each rule, with
   the RFC quoted in the comment above it, up to line breaks and spacing. A pointer means the list of its reference
@@ -28,6 +28,8 @@ the repository.
 * `NonUniqueNames` is the one choice that is left open, by §4 itself: what is done when the name of a token is not
   unique in an object. The RFC says that "evaluation fails"; an implementation may declare that it takes the first or
   the last member of that name instead.
+* `PointerRefers n cs c r` puts these together: the text `cs` is a JSON Pointer, and evaluated in `c` with the choice
+  `n` it gives `r`. The RFC itself is the choice `.fail`.
 
 Besides these a reader needs the type `Content` of what a JSON text says (`JsonSpec.Spec.Content`), and the function
 `characters` (`JsonSpec.Spec.Utf16`), which gives the code points of a string of UTF-16 code units, with each lone
@@ -266,10 +268,5 @@ namespace JsonSpec
 with the choice `n` for names that are not unique. -/
 def PointerRefers (n : Rfc6901.NonUniqueNames) (cs : List Char) (c : Content) (r : Rfc6901.Result) : Prop :=
   ∃ ts, JsonPointer cs ts ∧ Rfc6901.Evaluates n c ts r
-
-/-- `PointerRefersRfc cs c r`: the same as the RFC says it, with no declared choice: where a name is not unique, evaluation
-fails (`Rfc6901.NonUniqueNames.fail`). -/
-abbrev PointerRefersRfc (cs : List Char) (c : Content) (r : Rfc6901.Result) : Prop :=
-  PointerRefers .fail cs c r
 
 end JsonSpec

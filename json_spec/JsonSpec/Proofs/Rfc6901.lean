@@ -4,7 +4,8 @@
 About the definitions of `JsonSpec.Spec.Rfc6901`:
 
 * the texts of the grammar are exactly the tokens encoded as §3 says, each behind a `/` (`Rfc6901.jsonPointer_iff`), so
-  that a text has one list of tokens (`JsonPointer.unique`) and every list of tokens has one text;
+  that a text has one list of tokens (`JsonPointer.unique`) and every list of tokens is that of the text
+  `Rfc6901.text` (`JsonPointer.text`);
 * the decoding of §4, first `~1` and then `~0`, gives the meaning of a token in the grammar (`Rfc6901.decode_of_matches`);
 * an `array-index` is the decimal numeral of a number, as `toString` writes it (`Rfc6901.arrayIndex_iff`);
 * `Rfc6901.evaluate` computes the evaluation (`Rfc6901.evaluate_iff`), so that it has exactly one result;
@@ -143,7 +144,6 @@ theorem replace_tilde1_encode : ∀ t : List Char,
       | nil => rw [e] at ih; simp [replace, ← ih]
       | cons y r =>
         rw [e] at ih
-        have : y ≠ '~' ∨ True := .inr trivial
         simp [replace, ← ih]
     · by_cases h2 : c = '/'
       · subst h2

@@ -9,7 +9,9 @@ same value as `number` for all bytes (`numberScan_eq`). Where it cannot tell the
 (`numberWith numberOf`): for more than 18 digits; where a fraction ends in 0 or the digits before an exponent end in 0 (`12.50`,
 `10e3`, `0.00`); for a second point; for a byte of the integer part that is not a digit, a point, `e` or `E`; and where the end
 lies beyond the array. An integer that ends in 0 (`1000`) is made in the one pass, through `makeSlow`. Bytes of the fraction and
-the exponent are not checked: the scan computes from them what `number` computes.
+the exponent are not checked: the scan computes from them what `number` computes. So on bytes that are not a JSON number, which
+the reader never gives it, `numberScan` either falls back to `number` (a second point, or a byte of the integer part that is not
+a digit, a point, `e` or `E`) or computes what `number` computes; `numberScan_eq` has no hypothesis on the bytes.
 -/
 module
 
@@ -90,7 +92,8 @@ def scanInteger (a : @& ByteArray) (i e : USize) (neg : Bool) (j k : USize) (w :
 termination_by e.toNat - k.toNat
 decreasing_by have := usize_succ h; have := USize.lt_iff_toNat_lt.1 h; omega
 
-/-- The number from `i` to `e`, as `number` gives it (`numberScan_eq`). -/
+/-- The number from `i` to `e`, as `number` gives it (`numberScan_eq`), for all bytes: where they are not a JSON number, it
+falls back to `number` (`numberSlow`) or computes what `number` computes. -/
 def numberScan (a : @& ByteArray) (i e : USize) : Json :=
   if e ≤ a.usize then
     let neg := byteAt a i == 0x2D

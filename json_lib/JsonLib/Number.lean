@@ -278,10 +278,13 @@ def _root_.JsonLib.Internal.JsonNumber.digitCount (c : Nat) : Nat :=
 /-- Whether the number is an integer, such as `5`, `-12`, `1e3` or `1.50e2`, but not `1.5`. -/
 def isInteger (n : JsonNumber) : Bool := decide (0 ≤ n.exp)
 
-/-- The place of the first digit: for an integer other than 0, the number of its digits, which `toIntUpTo?` writes out
-(`1e3`: 4, `-125`: 3); for a fraction the places after the point before it, counted negatively (`0.05`: -1, `0.5`: 0;
-`1.5`: 1). 0 has 0. Without a conversion, it tells how large a number is: a limit on it is a limit on the memory that
-`toInt?` would need, about `integerDigits · 0.42` bytes. -/
+/-- The place of the first digit: the digits of the coefficient and the exponent added, so that `10^(d-1) ≤ |n| < 10^d` for
+`d = integerDigits n` and `n` other than 0; 0 has 0. For a number whose value is an integer, however it is written (`1e3`,
+`-125`, `1.50e2`), it is the number of its digits, which `toIntUpTo?` writes out (4, 3, 3); this is `integerDigits_spec` in
+`JsonLibVerif/Number.lean`. For a number that is not an integer it is the number of digits before the point if `1 ≤ |n|`
+(`1.5`: 1), and otherwise 0 less the zeros between the point and the first digit (`0.5`: 0, `0.05`: -1); no theorem is about
+these. Without a conversion, it tells how large a number is: a limit on it is a limit on the memory that `toInt?` would need,
+about `integerDigits · 0.42` bytes. -/
 def integerDigits (n : JsonNumber) : Int := (Internal.JsonNumber.digitCount n.coeff : Int) + n.exp
 
 /-- The number as an integer in the range `-2^bits ≤ i < 2^bits`. A number other than 0 with an exponent

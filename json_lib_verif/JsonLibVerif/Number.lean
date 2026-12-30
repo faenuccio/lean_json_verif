@@ -451,7 +451,9 @@ theorem digitCount_le {c : Nat} (hc : c ≠ 0) : 0 < digitCount c ∧ 10 ^ (digi
   have := h2 _ h
   omega
 
-/-- **The digits of an integer**: `integerDigits` is the number of its digits, for an integer other than 0. -/
+/-- **The digits of an integer**: where the value of `n` is an integer `i`, also when `n` is written with a fraction or an
+exponent (`1.50e2`, `1e3`), `|i| < 10^d` for `d = n.integerDigits`, and `10^(d-1) ≤ |i|` if `i` is not 0: `d` is the number of
+digits of `i`. Nothing is said of a number whose value is not an integer. -/
 theorem integerDigits_spec {n : JsonNumber} {i : Int} (h : n.decimal.toRat = i) :
     i.natAbs < 10 ^ n.integerDigits.toNat ∧ (i ≠ 0 → 10 ^ (n.integerDigits.toNat - 1) ≤ i.natAbs) := by
   obtain ⟨he, rfl⟩ := toRat_eq_int.1 h

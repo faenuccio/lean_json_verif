@@ -24,13 +24,13 @@ of Lean, `propext`, `Classical.choice` and `Quot.sound`. Each name is explained 
 [on GitHub](https://github.com/faenuccio/lean_json_verif/blob/master/json_lib_verif/ChallengeLib.lean).
 
 **What the theorems are not about.** They are about functions as Lean defines them, and not about compiled code, time,
-memory or the stack. `Doc.parseStream`, `Doc.foldLines` and `foldArray`, which read from a stream, are loops over any
-monad that take their pieces from reads of the stream (`pieces_io`, `lines_io`, `stream_io`). What is proved is what these
-loops give for the pieces of a list (`pieces_source`, `lines_source`, `stream_source`): what the readers of the section on texts
-in pieces give for the list. That a read of the stream gives its next bytes, and an empty piece only at its end, is not proved,
-since the logic does not describe what a read in `IO` returns; nor that the loop ends, since a stream need not end. Where a
-text has to be shorter than `USize.size`, this is the number of bytes that the machine can address (2^64 or 2^32), so no
-text in memory is excluded.
+memory or the stack. `Doc.parseStream`, `Doc.foldLines` and `foldArray`, which read from a stream, are loops over any monad
+that take their pieces from reads of the stream (`pieces_io`, `lines_io`, `stream_io`). What is proved is what these loops
+give for the pieces of a list, if no piece in it is empty (`pieces_source`, `lines_source`, `stream_source`): what the
+readers of the section on texts in pieces give for the list. That a read of the stream gives its next bytes, and an empty
+piece only at its end, is not proved, since the logic does not describe what a read in `IO` returns; nor that the loop ends,
+since a stream need not end. Where a text has to be shorter than `USize.size`, this is the number of bytes that the machine
+can address (2^64 or 2^32), so no text in memory is excluded.
 
 This is a choice of the main theorems. The head of each file in `JsonLibVerif/` says what else is proved. How the
 proofs are checked, and which definitions a reader has to trust, is said in the last two sections.
