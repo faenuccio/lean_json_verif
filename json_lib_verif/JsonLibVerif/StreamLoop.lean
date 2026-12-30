@@ -3,9 +3,9 @@
 
 `foldArray`, `Doc.parseStream` and `Doc.foldLines` are `ArrayReader.foldSource`, `Reader.readSource` and
 `LineReader.foldSource` with a read of the stream as the source of pieces. These are loops over any monad, by `repeatM`,
-which unfolds in a monad with `Lean.Order.MonadTail` (`repeatM.Internal.eq_of_monadTail`). Given the pieces of a list, one
-after the other in a state monad (`popPiece`), and an empty piece at its end, each loop gives what the reader gives for this
-list: `foldPieces`, `Reader.read`, and `LineReader.read` with `f` applied to each line in order.
+which unfolds in a monad with `Lean.Order.MonadTail` (`repeatM.Internal.eq_of_monadTail`). Given the pieces of a list, none
+of them empty, one after the other in a state monad (`popPiece`), and an empty piece at its end, each loop gives what the
+reader gives for this list: `foldPieces`, `Reader.read`, and `LineReader.read` with `f` applied to each line in order.
 
 Why `repeatM`: a `partial def` cannot be unfolded in proofs, and a loop over any monad need not end, so it cannot be defined
 by well-founded recursion. `partial_fixpoint` would need its tactic to use the monotonicity of `bind` in a `MonadTail` monad,
@@ -55,7 +55,7 @@ theorem ArrayReader.foldSource_eq {m n : Type → Type} [Monad m] [Monad n] [Law
 
 variable {n : Type → Type} [Monad n] [LawfulMonad n] [MonadTail n]
 
-/-- Given the pieces of a list, `foldSource` gives what `foldPieces` gives. -/
+/-- Given the pieces of a list, if no piece in it is empty, `foldSource` gives what `foldPieces` gives. -/
 theorem ArrayReader.foldSource_pop {α β : Type} [FromJson α] (f : β → α → n (ForInStep β)) :
     ∀ (r : ArrayReader) (acc : β) (ps : List ByteArray), (∀ p ∈ ps, 0 < p.size) →
       (foldSource popPiece f r acc).run' ps = foldPieces f r acc ps := by
@@ -96,7 +96,7 @@ theorem Reader.readSource_eq {m : Type → Type} [Monad m] [LawfulMonad m] [Mona
   · simp
   · cases e : r.feed piece <;> simp [readSource]
 
-/-- Given the pieces of a list, `readSource` gives what `read` gives. -/
+/-- Given the pieces of a list, if no piece in it is empty, `readSource` gives what `read` gives. -/
 theorem Reader.readSource_pop : ∀ (r : Reader) (ps : List ByteArray), (∀ p ∈ ps, 0 < p.size) →
     (readSource popPiece r).run' ps =
       (pure (match ps.foldlM feed r with | .ok r => r.finish | .error e => .error e) : n _) := by
@@ -153,7 +153,7 @@ theorem LineReader.readFrom_append (r : LineReader) (out : Array (Nat × Except 
   | nil => simp [readFrom]
   | cons p ps ih => simp only [readFrom]; rw [ih, ih (out := #[] ++ _)]; simp
 
-/-- Given the pieces of a list, `foldSource` gives `f` what `readFrom` gives, in order. -/
+/-- Given the pieces of a list, if no piece in it is empty, `foldSource` gives `f` what `readFrom` gives, in order. -/
 theorem LineReader.foldSource_pop {β : Type} (f : β → Nat → Except ParseError Doc → n β) :
     ∀ (r : LineReader) (acc : β) (ps : List ByteArray), (∀ p ∈ ps, 0 < p.size) →
       (foldSource popPiece f r acc).run' ps = (readFrom r #[] ps).foldlM (fun acc x => f acc x.1 x.2) acc := by

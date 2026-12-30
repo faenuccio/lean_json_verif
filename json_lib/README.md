@@ -37,10 +37,11 @@ There is no release yet; a commit may replace the branch name. If you used the l
 see [what has changed](../README.md#if-you-used-the-earlier-library).
 
 By default the library is all in Lean: what runs is what the theorems are about, compiled by Lean, and nothing else has to be
-trusted but Lean's compiler and runtime ([what has to be trusted](#what-has-to-be-trusted)). It has an opt-in fast mode, with
-thirteen small routines in C in place of their definitions in Lean, which reads and writes faster, mainly long strings and
-numbers; the routines are trusted: reviewed and tested against their definitions, not proved ([the routines in
-C](#the-routines-in-c)). To have it, add `options = { fast = "true" }` to the requirement of `JsonLib` above; in a
+trusted but Lean itself (its kernel, compiler, runtime and core library) and the specification ([what has to be
+trusted](#what-has-to-be-trusted)). It has an opt-in fast mode, with thirteen small routines in C in place of their definitions in
+Lean, which reads and writes faster, mainly long strings and numbers; then the routines are trusted too, with the layout of `Json`
+in memory that the two routines for runs of scalars read: reviewed and tested against their definitions, not proved ([the routines
+in C](#the-routines-in-c)). To have it, add `options = { fast = "true" }` to the requirement of `JsonLib` above; in a
 `lakefile.lean`:
 
 ```
@@ -441,8 +442,8 @@ with 64).
 Pieces from another source than an `IO.FS.Stream`, such as a socket: `Reader.readSource`, `LineReader.foldSource` and
 `ArrayReader.foldSource` take them from an action `next`, in any monad, until it gives an empty piece. `Doc.parseStream`,
 `Doc.foldLines` and `foldArray` are these loops with reads of the stream (the guarantees `pieces_io`, `lines_io`,
-`stream_io`), and given the pieces of a list, each loop gives what its reader gives for the list (`pieces_source`,
-`lines_source`, `stream_source`).
+`stream_io`), and given the pieces of a list, if no piece in it is empty, each loop gives what its reader gives for the list
+(`pieces_source`, `lines_source`, `stream_source`).
 
 One large array can also be larger than memory: the text itself (`ArrayAt.root`), or the value of one member of an object
 (`ArrayAt.member "features"`, as in a GeoJSON FeatureCollection). `foldArrayOfFile α path f init o` goes through its elements as
@@ -776,10 +777,10 @@ and the bytes written, also by `writeCanonical`. Verdict and value are compared 
 ```
 
 `Doc.parseStream`, `Doc.foldLines` and `foldArray` are loops over any monad (`Reader.readSource`, `LineReader.foldSource`,
-`ArrayReader.foldSource`) that take their pieces from reads of the stream. Given the pieces of a list, each loop is proved to give
-what its reader gives for this list; that a read gives the next bytes of the stream is only tested. Of `ArrayReader`, it is proved
-that the cuts do not matter, and that the elements and the other members of a text it reads to its end are those of
-`Doc.parseBytes`.
+`ArrayReader.foldSource`) that take their pieces from reads of the stream. Given the pieces of a list, if no piece in it is empty,
+each loop is proved to give what its reader gives for this list; that a read gives the next bytes of the stream is only tested. Of
+`ArrayReader`, it is proved that the cuts do not matter, and that the elements and the other members of a text it reads to its end
+are those of `Doc.parseBytes`.
 
 ## Proved
 
@@ -995,14 +996,14 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   reader returns. For a node in a member that the option for repeated names drops,
   `find?` with the path of the error may lead to another node or to nothing.
 * That the text of a part lies inside the text of the array or object.
-* The cursor (`JsonLib.Internal.Cursor`, internal): `line` on a line inside a larger text, and `keyAt` with `Name.is`.
-  Proved is the whole text (`line_whole` in `JsonLibVerif/Cursor.lean`). `ExampleCursor.lean` compares the cursor with
-  `Doc.parseBytes` and a decoder, on a line alone and inside other lines.
+* The cursor (`JsonLib.Internal.Cursor`, internal and experimental): `line` on a line inside a larger text, and `keyAt` with
+  `Name.is`. Proved is the whole text (`line_whole` in `JsonLibVerif/Cursor.lean`). `ExampleCursor.lean` compares the cursor
+  with `Doc.parseBytes` and a decoder, on a line alone and inside other lines.
 * The streams themselves: that `IO.FS.Stream.read` gives the next bytes of the stream, and an empty piece only at its end, and
   that `Internal.readLinePiece` (a `partial def`), from which `Doc.foldLines` without `blocks` takes its pieces, gives them up
   to the end of a line. The loops of `Doc.parseStream`, `Doc.foldLines` and `foldArray` are proved for pieces given by a
-  state monad from a list (`pieces_source`, `lines_source`, `stream_source`), not for a stream: Lean's logic does not
-  describe what a read in `IO` returns. Nor is it proved that a loop ends: a stream need not end.
+  state monad from a list with no empty piece (`pieces_source`, `lines_source`, `stream_source`), not for a stream: Lean's
+  logic does not describe what a read in `IO` returns. Nor is it proved that a loop ends: a stream need not end.
 * Streams of one array (`ArrayReader`, `foldArray`, `foldArrayOfFile`): of the guarantees planned in
   [`streaming.md`](../docs/proposals/streaming.md#proofs-and-measurements), pieces is proved (`stream_pieces`,
   `stream_pieces_fold`: the cuts do not matter), and agreement (`stream_agree`: a text that the reader reads to its end is
@@ -1015,7 +1016,7 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   surrogate under `onAccess`, another member whose value a `Json` tree cannot hold, or an element that its instance does not
   decode); errors in full (the same kind and position, and the refusals of JSON texts by the options inside an element).
   `foldArray` and `foldArrayOfFile` are their loop `ArrayReader.foldSource` with reads of the stream (`stream_io`); the loop is
-  proved for a list of pieces (`stream_source`), not for what the stream returns (see the bullet on streams above).
+  proved for a list of nonempty pieces (`stream_source`), not for what the stream returns (see the bullet on streams above).
   `ExampleArrayStream.lean` compares `ArrayReader` with a reference built on `Doc.parseBytes` under every cut, and checks stops
   and one file. The fuzzer compares `ArrayReader` whole, in pieces and `foldArray` on a stream with each other, and with the
   reference on random texts and options: in full where the reference accepts the text, the verdict alone where it refuses it.
@@ -1063,9 +1064,9 @@ which no theorem covers.
   is trusted.
 * **Streams**: that `IO.FS.Stream.read` returns the bytes of the stream in order, and an empty piece only at its end, and that
   `Internal.readLinePiece` (a `partial def`) returns them up to the end of a line. The loops of `Doc.parseStream`,
-  `Doc.foldLines` and `foldArray` are proved for a list of pieces (`pieces_source`, `lines_source`, `stream_source`); they loop
-  by `repeatM` of Lean's core, which the compiled program runs as `repeatM.erased` (`implemented_by`), a recursion of the same
-  body.
+  `Doc.foldLines` and `foldArray` are proved for a list of nonempty pieces (`pieces_source`, `lines_source`,
+  `stream_source`); they loop by `repeatM` of Lean's core, which the compiled program runs as `repeatM.erased`
+  (`implemented_by`), a recursion of the same body.
 * **Memory and the stack.** In the logic both are unlimited. A program that runs out of one is stopped; it does not return a
   wrong result. So is a program in which `Nat.pow` gets an exponent of 2^32 or more, which a number converted with
   `maxZeros := none` can cause (see [Options and untrusted input](#options-and-untrusted-input)).

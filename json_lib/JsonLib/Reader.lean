@@ -127,8 +127,9 @@ def read (pieces : List ByteArray) (o : ReadOptions := {}) : Except ParseError D
   | .error e => .error e
 
 /-- `read` over the pieces that `next` gives, one after the other, until it gives an empty piece, which ends the text. This is the
-loop of `Doc.parseStream`, for any monad: with the pieces of a list, it gives what `read` gives for this list. After an error,
-`next` is not asked for more. If `next` never gives an empty piece, and no error is found, the loop does not end. -/
+loop of `Doc.parseStream`, for any monad: with the pieces of a list, if no piece in it is empty, it gives what `read` gives for
+this list. After an error, `next` is not asked for more. If `next` never gives an empty piece, and no error is found, the loop
+does not end. -/
 @[specialize] def readSource {m : Type → Type} [Monad m] (next : m ByteArray) (r : Reader) : m (Except ParseError Doc) :=
   haveI : Nonempty (Except ParseError Doc) := ⟨r.finish⟩
   repeatM (a := r) fun r => do
