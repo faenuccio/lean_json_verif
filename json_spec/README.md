@@ -9,13 +9,15 @@ independent of any implementation, and of the standards built on it:
 | [8259](https://www.rfc-editor.org/rfc/rfc8259) | The JavaScript Object Notation (JSON) Data Interchange Format | [`Spec/Rfc8259.lean`](JsonSpec/Spec/Rfc8259.lean) | [`RFC8259-COVERAGE.md`](RFC8259-COVERAGE.md) |
 | [6901](https://www.rfc-editor.org/rfc/rfc6901) | JavaScript Object Notation (JSON) Pointer | [`Spec/Rfc6901.lean`](JsonSpec/Spec/Rfc6901.lean) | [`RFC6901-COVERAGE.md`](RFC6901-COVERAGE.md) |
 | [8785](https://www.rfc-editor.org/rfc/rfc8785) | JSON Canonicalization Scheme (JCS) | [`Spec/Rfc8785.lean`](JsonSpec/Spec/Rfc8785.lean) | [`RFC8785-COVERAGE.md`](RFC8785-COVERAGE.md) |
+| [7396](https://www.rfc-editor.org/rfc/rfc7396) | JSON Merge Patch | [`Spec/Rfc7396.lean`](JsonSpec/Spec/Rfc7396.lean) | [`RFC7396-COVERAGE.md`](RFC7396-COVERAGE.md) |
 
 Both grammars are written in one reading of ABNF (Augmented Backus–Naur Form, [RFC 5234](https://www.rfc-editor.org/rfc/rfc5234)),
 [`Spec/Rfc5234.lean`](JsonSpec/Spec/Rfc5234.lean). Unlike RFC 8259, RFC 6901 has no separate transcription of its grammar
 without meanings; its grammar is checked against the prose of the RFC (`text`, `encode`, `decode`) and, for
 `array-index`, against `toString`. RFC 8785 has no grammar: it is stated as rules beside its prose, and the text of a
 number by the steps of ECMA-262 §7.1.12.1 (10th edition, with its Note 2), as a property of the digits rather than a
-method to find them. The package has no dependencies: it imports only Lean core.
+method to find them. RFC 7396 has no grammar either: its function `MergePatch`, in pseudocode, is transcribed line by line
+as a Lean function on values. The package has no dependencies: it imports only Lean core.
 
 ## What is proved
 
@@ -31,7 +33,10 @@ their meaning; the evaluation has one result, which does not depend on the decla
 where names are distinct. For the JSON Canonicalization Scheme: a number has at most one text, and the binary64 numbers
 are exactly those that have one; a value has at most one canonical text, and has one exactly when it is data for the RFC
 (no repeated names, binary64 numbers); computable functions find both; the order of §3.2.3 is the lexicographic order on
-UTF-16 code units. [`JsonSpec/Theorems.lean`](JsonSpec/Theorems.lean)
+UTF-16 code units. For JSON Merge Patch: a patch that is no object replaces the target; member by member, a `null` removes
+and any other value is merged; a patch cannot set a member to `null`; the order of the members of the result is the one
+declared; distinct names stay distinct; a patch applied twice gives what it gives once.
+[`JsonSpec/Theorems.lean`](JsonSpec/Theorems.lean)
 states these and further theorems with their proofs.
 
 ## What has to be trusted
@@ -39,10 +44,11 @@ states these and further theorems with their proofs.
 **The directory [`JsonSpec/Spec/`](JsonSpec/Spec).** Nothing else in this package enters the meaning of `Spec`. But a
 theorem that a program conforms has to be read with two things that the program supplies: its *declaration*, with what
 it names (such as `RoundsToBinary64`, in `Related/`), and its *view*, which says what its data mean. The directory holds
-the definitions, about 2150 lines, of which some 770 are Lean and the rest comments, and no theorems. No proof can show that they say what the
+the definitions, about 2250 lines, of which some 810 are Lean and the rest comments, and no theorems. No proof can show that they say what the
 RFCs say; a reader has to compare the two. **The files to compare with the RFCs are
-[`Rfc8259.lean`](JsonSpec/Spec/Rfc8259.lean), [`Rfc6901.lean`](JsonSpec/Spec/Rfc6901.lean) and
-[`Rfc8785.lean`](JsonSpec/Spec/Rfc8785.lean)**: each quotes each rule of its grammar, or each statement of its prose, with
+[`Rfc8259.lean`](JsonSpec/Spec/Rfc8259.lean), [`Rfc6901.lean`](JsonSpec/Spec/Rfc6901.lean),
+[`Rfc8785.lean`](JsonSpec/Spec/Rfc8785.lean) and [`Rfc7396.lean`](JsonSpec/Spec/Rfc7396.lean)**: each quotes each rule of
+its grammar, each statement of its prose, or each line of its pseudocode, with
 the same rule in Lean below it and its meaning beside it. Each file uses only files that precede it in
 this table:
 
@@ -67,6 +73,7 @@ this table:
 | 12 | [`Rfc6901.lean`](JsonSpec/Spec/Rfc6901.lean) | **JSON Pointer (RFC 6901)**: its grammar, line by line, with the meaning of each rule; the escapes; the evaluation of a pointer on a `Content`, with the declared choice for names that are not unique: `JsonPointer`, `Rfc6901.Evaluates`, `PointerRefers`. |
 | 13 | [`Binary64.lean`](JsonSpec/Spec/Binary64.lean) | The finite binary64 numbers of IEEE 754, as rationals, and rounding to the nearest, ties to even: `IsBinary64`, `RatRoundsToBinary64`, `RoundsToBinary64`. |
 | 14 | [`Rfc8785.lean`](JsonSpec/Spec/Rfc8785.lean) | **The JSON Canonicalization Scheme (RFC 8785)**: its input (I-JSON, RFC 7493), the escapes of strings, the text of a number by ECMA-262 §7.1.12.1 with Note 2, the order of names on UTF-16 code units, and the canonical text and bytes: `Rfc8785.InputData`, `Rfc8785.NumberText`, `Rfc8785.Canonical`, `Rfc8785.Canonicalizes`. |
+| 15 | [`Rfc7396.lean`](JsonSpec/Spec/Rfc7396.lean) | **JSON Merge Patch (RFC 7396)**: the function `MergePatch` of §2, line by line, on values, with the declared choices for what the RFC leaves open (the order of the members of the result, names repeated in target or patch): `Rfc7396.mergePatch`. |
 
 A file for a further standard on JSON goes into the last part of the table, and its coverage into the table at the top.
 
@@ -74,8 +81,8 @@ Some of the theorems compare the specification with definitions in [`JsonSpec/Re
 The proofs and the checker need not be read. Lean's kernel is trusted throughout, with the axioms `propext`,
 `Classical.choice` and `Quot.sound`.
 
-[`RFC8259-COVERAGE.md`](RFC8259-COVERAGE.md), [`RFC6901-COVERAGE.md`](RFC6901-COVERAGE.md) and
-[`RFC8785-COVERAGE.md`](RFC8785-COVERAGE.md) go through the RFCs
+[`RFC8259-COVERAGE.md`](RFC8259-COVERAGE.md), [`RFC6901-COVERAGE.md`](RFC6901-COVERAGE.md),
+[`RFC8785-COVERAGE.md`](RFC8785-COVERAGE.md) and [`RFC7396-COVERAGE.md`](RFC7396-COVERAGE.md) go through the RFCs
 statement by statement and say what is formalised and what is not. [`JsonSpec/README.md`](JsonSpec/README.md) explains the definitions and lists what has been proved about them.
 
 **Other ways to check it.** The directory [`JsonSpec/Related/`](JsonSpec/Related) holds further definitions,
@@ -164,6 +171,10 @@ the content of the file is checked when the theorems are generated, and not by t
   §3.2.2.2, numbers as ECMAScript writes them (`Rfc8785.NumberText`), and the members of every object sorted by the
   UTF-16 code units of their names. `Rfc8785.Canonicalizes bs out` goes from the bytes of a JSON text to those of its
   canonical form: the text is read strictly, its numbers are rounded to binary64, and the result is written in UTF-8.
+* **JSON Merge Patch** (RFC 7396) is `Rfc7396.mergePatch target patch`, the function `MergePatch` of §2, where the target
+  may be undefined (`none`). The RFC leaves open the order of the members of the result and what happens to names that
+  are repeated; both are declared in `Spec/Rfc7396.lean`, and on values whose names are distinct only the order remains,
+  which `Value.Equiv` disregards.
 
 `JSON.parse` of JavaScript and the module `json` of Python keep lone surrogates, but only the last of repeated names. No
 `Policy` describes this, since the strings of a `Value` consist of characters; a `Treatment` does, which makes the same
@@ -180,7 +191,7 @@ choices on the `Content`.
 | `JsonSpec.Checker.*` | The reference checker: `check` and `evaluate` compute what a text says and its value under a policy (`.Decide`), `checkBytes` and `evaluateBytes` the same for bytes (`.Bytes`), by functions that the kernel can evaluate. Reference parsers for any limits and any treatment (`.Conformance`). The evaluation of a JSON Pointer, `Rfc6901.evaluate` (`.Rfc6901`). The canonical text of RFC 8785, `Rfc8785.canonical?` and `Rfc8785.numberText?` (`.Rfc8785`). |
 | `JsonSpec.Relations.*` | The grammar once more, as inductive relations that carry limits on numbers: a tool for proofs about parsers and printers, proved to say the same as the specification. |
 | `JsonSpec.Proofs.*` | The proofs. [`JsonSpec/README.md`](JsonSpec/README.md) says which file proves what. |
-| `JsonSpec.Tests.*` | The corpus, and examples of contents, values, parsers and generators, and the examples of RFC 6901 and RFC 8785; see [`JsonSpec/Tests/README.md`](JsonSpec/Tests/README.md). |
+| `JsonSpec.Tests.*` | The corpus, and examples of contents, values, parsers and generators, and the examples of RFC 6901, RFC 8785 and RFC 7396; see [`JsonSpec/Tests/README.md`](JsonSpec/Tests/README.md). |
 
 The Lean namespace is `JsonSpec`; the corpus theorems are in `JsonSpec.Tests`.
 

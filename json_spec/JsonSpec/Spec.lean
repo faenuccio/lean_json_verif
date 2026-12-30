@@ -3,10 +3,10 @@
 
 The directory `JsonSpec/Spec/` contains the definitions of the specification of JSON according to RFC 8259 (Request
 for Comments 8259, "The JavaScript Object Notation (JSON) Data Interchange Format"), of JSON Pointer according to
-RFC 6901, and of the JSON Canonicalization Scheme according to RFC 8785, with their explanations and without proofs.
-Whoever has read these files, in the order below, knows what the specification says, and has read everything in this
-package that has to be believed. No theorem can show that definitions say what the RFCs say; a reader has to compare
-them.
+RFC 6901, of the JSON Canonicalization Scheme according to RFC 8785, and of JSON Merge Patch according to RFC 7396,
+with their explanations and without proofs. Whoever has read these files, in the order below, knows what the
+specification says, and has read everything in this package that has to be believed. No theorem can show that
+definitions say what the RFCs say; a reader has to compare them.
 
 What a JSON text says:
 
@@ -44,6 +44,9 @@ Standards built on JSON:
 14. `JsonSpec.Spec.Rfc8785`: the JSON Canonicalization Scheme (RFC 8785): the canonical text of a value, with its
     numbers as ECMAScript writes them; `Rfc8785.Canonical`, `Rfc8785.NumberText`. This is the file to compare with that
     RFC.
+15. `JsonSpec.Spec.Rfc7396`: JSON Merge Patch (RFC 7396): the function `MergePatch` of §2, line by line, on values, with
+    the declared choices for what the RFC leaves open (the order of the members, repeated names); `Rfc7396.mergePatch`.
+    This is the file to compare with that RFC.
 
 Every file uses only files that precede it. A few of the docstrings name theorems, which are proved in
 `JsonSpec/Proofs/`; the main ones are collected in `JsonSpec.Theorems`. Those named `Warnings.…` are in
@@ -73,5 +76,6 @@ public import JsonSpec.Spec.Conformance
 public import JsonSpec.Spec.Rfc6901
 public import JsonSpec.Spec.Binary64
 public import JsonSpec.Spec.Rfc8785
+public import JsonSpec.Spec.Rfc7396
 
 @[expose] public section
