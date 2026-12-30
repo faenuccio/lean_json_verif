@@ -55,8 +55,9 @@ structure ReadOptions where
   skipBom : Bool := false
   /-- How many zeros may follow the coefficient of a number that is turned into an `Int` or `Nat`; `none`: no limit. It has an
   effect only on these conversions, never on what is parsed: `1e1000000000` is read whatever is set here, but as an integer
-  it needs about 400 MB. Zeros that stand in the text count as well: `80` is 8 with one zero, and is refused with the
-  limit 0. The integers of fixed size and `Float` need no limit. -/
+  it needs about 400 MB, and an exponent of 2^32 or more on a coefficient other than 0 makes `Nat.pow` panic, which ends the
+  program. So the default is not safe for texts from others. Zeros that stand in the text count as well: `80` is 8 with
+  one zero, and is refused with the limit 0. The integers of fixed size and `Float` need no limit. -/
   maxZeros : Option Nat := none
   deriving DecidableEq, Repr
 

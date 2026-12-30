@@ -190,6 +190,7 @@ theorem feed_ok {r r' : Reading} {p : ByteArray} (hr : r.Sound) (h : r.feed p = 
   split at h
   · cases h
   · next ht =>
+    rw [← ByteArray.size_append] at ht
     split at h
     · next hs =>
       cases h
@@ -204,7 +205,7 @@ theorem feed_error {r : Reading} {p : ByteArray} {e : ParseError} (hr : r.Sound)
     (hf : Fits r.options (r.bytes ++ p ++ rest)) : Doc.parseFrom (r.bytes ++ p ++ rest) r.options r.offset = .error e := by
   obtain ⟨bytes, c, st, o, offset⟩ := r
   simp only [feed] at h
-  have ht := tooLong?_le (m := (bytes ++ p).size) (by simp only [ByteArray.size_append]; omega) hf.2
+  have ht := tooLong?_le (m := bytes.size + p.size) (by simp only [ByteArray.size_append]; omega) hf.2
   rw [ht] at h
   simp only at h
   split at h
@@ -301,6 +302,16 @@ theorem extract_append {a b : ByteArray} (h : 3 ≤ a.size) : (a ++ b).extract 0
     · rw [List.length_append, List.length_drop, ByteArray.size_append]
       show a.size - 3 + b.size ≤ _; omega
 
+/-- The first three bytes, from `held` and the start of `p` only. -/
+theorem head_eq {held p : ByteArray} :
+    (held ++ p.extract 0 (3 - held.size)).extract 0 3 = (held ++ p).extract 0 3 := by
+  apply ByteArray.ext; apply Array.toList_inj.1
+  simp only [ByteArray.data_extract, Array.toList_extract, List.extract_eq_take_drop, ByteArray.data_append,
+    Array.toList_append, List.drop_zero, List.take_append, List.take_take]
+  have hl : held.data.toList.length = held.size := rfl
+  congr 2
+  rw [hl]; congr 1; omega
+
 theorem waiting_spec {o : ReadOptions} (ho : o.skipBom = true) : ∀ {ps : List ByteArray} {held : ByteArray},
     (Fits o (Doc.body (held ++ join ps) o) →
       (match ps.foldlM feed (.waiting o held) with | .ok r => r.finish | .error e => .error e) =
@@ -312,31 +323,50 @@ theorem waiting_spec {o : ReadOptions} (ho : o.skipBom = true) : ∀ {ps : List 
     exact ⟨fun _ => rfl, fun d hd => parseFrom_fits ((Doc.parse_eq held o).symm.trans hd)⟩
   | p :: ps, held => by
     rw [join, ← ByteArray.append_assoc, List.foldlM_cons, feed]
-    by_cases hs : (held ++ p).size < 3
+    by_cases hs : held.size + p.size < 3
     · simp only [ite_eq_left hs]
       exact waiting_spec ho (ps := ps) (held := held ++ p)
     · simp only [ite_eq_right hs]
-      obtain ⟨e1, e2⟩ := extract_append (b := join ps) (Nat.le_of_not_lt hs)
-      rw [Doc.parse_eq]
-      unfold Doc.body Doc.bodyStart
-      rw [ho, e1, e2]
-      have key : ∀ offset x, (match (match (Reading.start o offset).feed x with
-          | .ok r => Except.ok (Reader.reading r) | .error e => .error e) >>= (ps.foldlM feed ·) with
-          | .ok r => r.finish | .error e => .error e) = (Reading.start o offset).read (x :: ps) := by
-        intro offset x
-        rw [Reading.read_cons]
-        cases (Reading.start o offset).feed x with
-        | ok r => exact read_reading
-        | error e => rfl
-      by_cases hb : ((held ++ p).extract 0 3 == bom) = true
-      · simp only [hb, Bool.true_and, ite_true]
-        have := start_spec o 3 (((held ++ p).extract 3 (held ++ p).size) :: ps)
-        rw [← key, join] at this
-        exact this
-      · simp only [Bool.not_eq_true _ ▸ hb, Bool.true_and, Bool.false_eq_true, ite_false]
-        have := start_spec o 0 ((held ++ p) :: ps)
-        rw [← key, join] at this
-        exact this
+      have hs' : 3 ≤ (held ++ p).size := by rw [ByteArray.size_append]; omega
+      obtain ⟨e1, e2⟩ := extract_append (b := join ps) hs'
+      rw [head_eq]
+      cases hm : Reading.tooLong? o (held.size + p.size - if (held ++ p).extract 0 3 == bom then 3 else 0) with
+      | some m =>
+        simp only
+        refine ⟨fun hf => ?_, fun d hd => by cases hd⟩
+        have hle : held.size + p.size - (if (held ++ p).extract 0 3 == bom then 3 else 0) ≤
+            (Doc.body (held ++ p ++ join ps) o).size := by
+          unfold Doc.body
+          rw [ho, e1]
+          split
+          · next hb =>
+            simp only [hb, Bool.and_self, ↓reduceIte, ByteArray.size_extract, ByteArray.size_append]; omega
+          · next hb =>
+            simp only [hb, Bool.and_false, Bool.false_eq_true, ↓reduceIte, ByteArray.size_append]; omega
+        rw [tooLong?_le hle hf.2] at hm
+        cases hm
+      | none =>
+        simp only
+        rw [Doc.parse_eq]
+        unfold Doc.body Doc.bodyStart
+        rw [ho, e1, e2]
+        have key : ∀ offset x, (match (match (Reading.start o offset).feed x with
+            | .ok r => Except.ok (Reader.reading r) | .error e => .error e) >>= (ps.foldlM feed ·) with
+            | .ok r => r.finish | .error e => .error e) = (Reading.start o offset).read (x :: ps) := by
+          intro offset x
+          rw [Reading.read_cons]
+          cases (Reading.start o offset).feed x with
+          | ok r => exact read_reading
+          | error e => rfl
+        by_cases hb : ((held ++ p).extract 0 3 == bom) = true
+        · simp only [hb, Bool.true_and, ite_true]
+          have := start_spec o 3 (((held ++ p).extract 3 (held ++ p).size) :: ps)
+          rw [← key, join] at this
+          exact this
+        · simp only [Bool.not_eq_true _ ▸ hb, Bool.true_and, Bool.false_eq_true, ite_false]
+          have := start_spec o 0 ((held ++ p) :: ps)
+          rw [← key, join] at this
+          exact this
 
 theorem read_spec (ps : List ByteArray) (o : ReadOptions) :
     (Fits o (Doc.body (join ps) o) → read ps o = Doc.parseBytes (join ps) o) ∧

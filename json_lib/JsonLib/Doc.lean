@@ -770,9 +770,16 @@ where
   simp only [go]
 
 /-- Check a JSON text and index it. By default every JSON text is accepted. A text that is not JSON is always reported
-as such, unless it is longer than `maxBytes`. -/
+as such, unless it is longer than `maxBytes`; such a text is refused at once: at most the bytes up to the limit are read
+and copied, for the line and column of the error. -/
 def parseBytes (input : ByteArray) (o : ReadOptions := {}) : Except ParseError Doc :=
-  if o.skipBom && input.extract 0 3 == bom then parseFrom (input.extract 3 input.size) o 3
+  if o.skipBom && input.extract 0 3 == bom then
+    -- the limit first, so that a text that is too long is not copied without the mark
+    match o.limits.maxBytes with
+    | some n =>
+      if n + 3 < input.size then .error ⟨position (input.extract 3 (n + 3)) 3 n, .overLimit .bytes n⟩
+      else parseFrom (input.extract 3 input.size) o 3
+    | none => parseFrom (input.extract 3 input.size) o 3
   else parseFrom input o 0
 
 /-- Check a JSON text given as a `String`: `parseBytes` of its UTF-8 bytes. -/

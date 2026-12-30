@@ -56,14 +56,16 @@ def tooLong? (o : ReadOptions) (size : Nat) : Option Nat :=
 
 /-- If `pass` finds something wrong, the machine says what it is. For a few bytes the machine alone is faster.
 
-The number of bytes is taken before the piece is appended, so that the bytes are not copied each time. -/
+The number of bytes is taken before the piece is appended, so that the bytes are not copied each time. The limit on the
+size is tested before the piece is appended: a piece that goes beyond it is not appended, and what is copied for the line
+and column of the error is bounded by the limit. -/
 def feed : Reading → ByteArray → Except ParseError Reading
   | ⟨bytes, c, st, o, offset⟩, piece =>
     let n := bytes.size
-    let all := bytes ++ piece
-    match tooLong? o all.size with
-    | some m => .error ⟨position all offset m, .overLimit .bytes m⟩
+    match tooLong? o (n + piece.size) with
+    | some m => .error ⟨position (bytes ++ piece.extract 0 (m - n)) offset m, .overLimit .bytes m⟩
     | none =>
+      let all := bytes ++ piece
       match if 16 ≤ piece.size ∧ all.size < USize.size then pass all n.toUSize c st else none with
       | some (c', st') => .ok ⟨all, c', st', o, offset⟩
       | none =>
@@ -99,12 +101,19 @@ def feed (r : Reader) (piece : ByteArray) : Except ParseError Reader :=
   match r with
   | .reading r => match r.feed piece with | .ok r => .ok (.reading r) | .error e => .error e
   | .waiting o held =>
-    let held := held ++ piece
-    if held.size < 3 then .ok (.waiting o held)
+    if held.size + piece.size < 3 then .ok (.waiting o (held ++ piece))
     else
-      let r := if held.extract 0 3 == bom then (Reading.start o 3).feed (held.extract 3 held.size)
-        else (Reading.start o 0).feed held
-      match r with | .ok r => .ok (.reading r) | .error e => .error e
+      -- whether there is a byte order mark, and the limit, before anything as long as the piece is made
+      let skip := if (held ++ piece.extract 0 (3 - held.size)).extract 0 3 == bom then 3 else 0
+      match Reading.tooLong? o (held.size + piece.size - skip) with
+      | some m =>
+        let text := (held ++ piece.extract 0 (m + skip - held.size)).extract skip (m + skip)
+        .error ⟨position text skip m, .overLimit .bytes m⟩
+      | none =>
+        let held := held ++ piece
+        let r := if held.extract 0 3 == bom then (Reading.start o 3).feed (held.extract 3 held.size)
+          else (Reading.start o 0).feed held
+        match r with | .ok r => .ok (.reading r) | .error e => .error e
 
 /-- The text is complete. -/
 def finish : Reader → Except ParseError Doc

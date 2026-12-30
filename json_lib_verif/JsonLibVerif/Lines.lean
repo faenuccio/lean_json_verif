@@ -176,7 +176,7 @@ theorem parse_cut {o : ReadOptions} {n : Nat} (hn : o.limits.maxBytes = some n) 
     simp only
     rw [ite_eq_left h, ite_eq_left (by rw [ByteArray.size_append]; omega), position_append (Nat.le_of_lt h)]
   refine ⟨?_, ?_, ?_⟩
-  · unfold Doc.parseBytes
+  · rw [Doc.parseBytes_split, Doc.parseBytes_split]
     rw [e1, e2, key (by rw [ByteArray.size_extract]; omega), key (by omega)]
   · unfold skipped
     simp only
@@ -345,7 +345,7 @@ theorem parse_line {a : ByteArray} {o : ReadOptions} (h : 0x0A ∉ a.data.toList
       · exact ⟨fun e h' => by cases h'; exact position_line h _ _, fun d h' => by cases h'⟩
       · exact go
     · exact go
-  unfold Doc.parseBytes
+  rw [Doc.parseBytes_split]
   split
   · refine key fun h' => h ?_
     rw [extract_toList] at h'
