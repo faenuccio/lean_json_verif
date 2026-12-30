@@ -850,9 +850,9 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   total, and only equal numbers compare as equal (`Std.TransOrd`, `Std.LawfulEqOrd`).
 * `toFloat` and `float?`: the result is the number rounded to the nearest float, with two nearest the even one, and an
   infinity beyond the range (`toFloat_rounds`, `toFloat_overflow`). The float has the sign of the number, so a negative
-  number that is rounded to zero, such as `-1e-400`, becomes -0.0 (`toFloat_sign`). The theorem is about the model of `Float` in Lean's
-  core library; that compiled code agrees with it is trusted. The reader of `Float` also takes the strings `"Infinity"`,
-  `"-Infinity"` and `"NaN"`.
+  number that is rounded to zero, such as `-1e-400`, becomes -0.0 (`toFloat_sign`). The theorem is about the model of
+  `Float` in Lean's core library; that compiled code agrees with it is trusted. The reader of `Float` also takes the
+  strings `"Infinity"`, `"-Infinity"` and `"NaN"`.
 * Typed reading: `JsonMeans α` says for each type of the library which data are right for which content, and
   `FromJsonSpec α` that the reader returns only these, and returns one wherever there is one. `fromBytes?_ok`,
   `fromBytes?_exists`, `fromString?_ok` and `fromString?_exists` say it for a text. For `UInt64` and `USize` the content is a number with
@@ -964,8 +964,9 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   the strict reading is that of the tree. `write_conforms`, `writeBytes_conforms`: a conforming JSON generator that
   declares nothing. `writeTo_eq`: `writeTo` puts the same text in pieces, in order. `write_ascii`: with `asciiOnly`
   nothing beyond U+007F. `Json.write_layout`: the text is exactly that of the model `Json.layoutText`, which says where
-  each layout puts line breaks and spaces, and nowhere else. `Json.text_valueText` holds for whatever whitespace is inserted, so a new layout needs
-  only the proof that it inserts nothing else.
+  each layout puts line breaks and spaces, and nowhere else. `Json.text_valueText` holds for whatever whitespace is
+  inserted, so a new layout needs the proof that it inserts nothing else, and, for `write_layout`, its case in
+  `Layout.gap` and `Layout.afterColon` of the model.
 * `Json.parse_write`: what was written is read back as an equal tree, if the text is shorter than `USize.size` bytes.
 * `Json.beq_iff`: `a == b` exactly if `a` and `b` are the same JSON value, whatever the order of members.
   `Json.hash_eq`: then their hashes are equal.

@@ -741,7 +741,7 @@ theorem fixedText_split {c f : Nat} (hf : 0 < f) (h : f < (Nat.toDigits 10 c).le
   have hl := congrArg List.length e
   rw [List.length_append, lastDigits_length] at hl
   have hl : (Nat.toDigits 10 c).length - f = (Nat.toDigits 10 (c / 10 ^ f)).length := by omega
-  rw [hl, fixedText, ite_eq_right (by omega), e, List.take_left, List.drop_left]
+  rw [hl, fixedText_eq, ite_eq_right (by omega), e, List.take_left, List.drop_left]
 
 theorem numberText_canonical (n : JsonNumber) (h : (Nat.toDigits 10 n.coeff).length ≤ 21) : numberText n true =
     (if n.neg then ['-'] else []) ++
@@ -764,7 +764,7 @@ theorem numberText_canonical (n : JsonNumber) (h : (Nat.toDigits 10 n.coeff).len
     have e1 : fixedText n.coeff ((Nat.toDigits 10 n.coeff).length - 1) = (Nat.toDigits 10 n.coeff).take 1 ++
         (if (Nat.toDigits 10 n.coeff).length = 1 then [] else '.' :: (Nat.toDigits 10 n.coeff).drop 1) := by
       by_cases h1 : (Nat.toDigits 10 n.coeff).length = 1
-      · rw [ite_eq_left h1, h1, fixedText, ite_eq_left rfl, List.append_nil, List.take_of_length_le (by omega)]
+      · rw [ite_eq_left h1, h1, fixedText_eq, ite_eq_left rfl, List.append_nil, List.take_of_length_le (by omega)]
       · rw [ite_eq_right h1, fixedText_split (by omega) (by omega),
           show (Nat.toDigits 10 n.coeff).length - ((Nat.toDigits 10 n.coeff).length - 1) = 1 by omega]
     rw [e1]
@@ -797,7 +797,7 @@ theorem numberText_canonical (n : JsonNumber) (h : (Nat.toDigits 10 n.coeff).len
           omega]
       · rw [ite_eq_right (by omega), ite_eq_left (by omega)]
         have hc : n.coeff < 10 ^ n.exp.natAbs := (length_toDigits_le (by omega)).1 (by omega)
-        rw [fixedText, ite_eq_right (by omega), Nat.div_eq_of_lt hc, lastDigits_eq (by omega) hc]
+        rw [fixedText_eq, ite_eq_right (by omega), Nat.div_eq_of_lt hc, lastDigits_eq (by omega) hc]
         rw [show n.exp.natAbs - (Nat.toDigits 10 n.coeff).length =
           (-((Nat.toDigits 10 n.coeff).length + n.exp)).toNat by omega, Nat.toDigits_zero]
         rfl
