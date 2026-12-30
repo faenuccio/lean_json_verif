@@ -3,10 +3,11 @@
 
 `JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
 
-`number` finds the point, the exponent and the zeros at the end in passes of their own, then reads the digits once more. For a tree,
-`numberScan` reads the digits and finds the point and the exponent in one pass, and makes the value at once. It gives the same value
-as `number` for all bytes (`numberScan_eq`): where it cannot tell this cheaply, it calls `number`. That is so for more than 18 digits,
-for a fraction or an exponent after a digit 0, and for bytes that do not make a number.
+`number` finds the point, the exponent and the zeros at the end in passes of their own, then reads the digits once more. For a
+tree, `numberScan` reads the digits and finds the point and the exponent in one pass, and makes the value at once. It gives the
+same value as `number` for all bytes (`numberScan_eq`). Where it cannot tell the value cheaply it goes the way of `number`
+(`numberWith numberOf`): for more than 18 digits; where the digits before the exponent or the end of the number end in 0; for a
+second point; for a byte that makes no number; and where the end lies beyond the array.
 -/
 module
 
@@ -20,12 +21,33 @@ set_option linter.missingDocs false
 
 namespace JsonLib.Internal
 
-/-- The value `±c · 10^x`, without making a `JsonNumber` where the last digit is not 0. -/
+/-- The number 0, made once. -/
+def jsonZero : Json := .num JsonNumber.zero
+
+/-- The number with these parts; 0 is not made again. -/
+@[inline] def numberOf (neg : Bool) (c : Nat) (x : Int) (h : c % 10 ≠ 0 ∨ neg = false ∧ c = 0 ∧ x = 0) : Json :=
+  if c = 0 then jsonZero else .number neg c x h
+
+theorem numberWith_numberOf (a : ByteArray) (i e : USize) : numberWith numberOf a i e = .num (number a i e) := by
+  unfold numberWith inline
+  generalize number a i e = n
+  obtain ⟨neg, c, x, h⟩ := n
+  show (if c = 0 then jsonZero else .number neg c x h) = _
+  by_cases hc : c = 0
+  · subst hc
+    rcases h with h | ⟨rfl, -, rfl⟩
+    · exact absurd rfl h
+    · rfl
+  · simp only [hc, ↓reduceIte]; rfl
+
+/-- The value `±c · 10^x`, without making a `JsonNumber` where the last digit is not 0; 0 is not made again. -/
 @[inline] def numberMade (neg : Bool) (c : Nat) (x : Int) : Json :=
-  if h : c % 10 ≠ 0 then .number neg c x (.inl h) else .num (Internal.JsonNumber.makeSlow neg c x)
+  if h : c % 10 ≠ 0 then .number neg c x (.inl h)
+  else if c = 0 then jsonZero
+  else .num (Internal.JsonNumber.makeSlow neg c x)
 
 /-- The number from `i` to `e`, where `numberScan` cannot make it. -/
-@[noinline] def numberSlow (a : @& ByteArray) (i e : USize) : Json := .num (number a i e)
+@[noinline] def numberSlow (a : @& ByteArray) (i e : USize) : Json := numberWith numberOf a i e
 
 /-- After `e` or `E` at `m`; the point is at `p`, or `p = m` if there is none. -/
 @[inline] def scanExponent (a : @& ByteArray) (i e : USize) (neg : Bool) (j p m : USize) (w : UInt64) : Json :=
@@ -75,14 +97,22 @@ def numberScan (a : @& ByteArray) (i e : USize) : Json :=
 
 /-! ## The proof -/
 
-theorem numberMade_eq (neg : Bool) (c : Nat) (x : Int) : numberMade neg c x = .num (JsonNumber.make neg c x) := by
-  unfold numberMade JsonNumber.make
-  split <;> rfl
+theorem make_zero (neg : Bool) (x : Int) : JsonNumber.make neg 0 x = JsonNumber.zero := by
+  rw [JsonNumber.make, dite_eq_right (by decide), Internal.JsonNumber.makeSlow, dite_eq_left rfl]
 
-theorem numberSlow_eq (a : ByteArray) (i e : USize) : numberSlow a i e = .num (number a i e) := rfl
+theorem numberMade_eq (neg : Bool) (c : Nat) (x : Int) : numberMade neg c x = .num (JsonNumber.make neg c x) := by
+  unfold numberMade
+  split
+  · next h => rw [JsonNumber.make, dite_eq_left h]; rfl
+  split
+  · next h0 => subst h0; rw [make_zero]; rfl
+  · next h _ => rw [JsonNumber.make, dite_eq_right h]
+
+theorem numberSlow_eq (a : ByteArray) (i e : USize) : numberSlow a i e = .num (number a i e) := numberWith_numberOf a i e
 
 theorem stripOne_shift {neg : Bool} {c : Nat} (hc : c % 10 ≠ 0) :
-    ∀ (k : Nat) (x : Int) (h : c * 10 ^ k ≠ 0), Internal.JsonNumber.stripOne neg (c * 10 ^ k) x h = ⟨neg, c, x + k, .inl hc⟩ := by
+    ∀ (k : Nat) (x : Int) (h : c * 10 ^ k ≠ 0),
+      Internal.JsonNumber.stripOne neg (c * 10 ^ k) x h = ⟨neg, c, x + k, .inl hc⟩ := by
   intro k
   induction k with
   | zero => intro x h; rw [Internal.JsonNumber.stripOne]; simp [hc]
@@ -112,9 +142,6 @@ theorem make_shift {neg : Bool} {c : Nat} {x : Int} (k : Nat) (hc : c % 10 ≠ 0
       ite_eq_left (isWord_iff.2 hw)]
     exact stripOne_shift hc _ _ _
 
-theorem make_zero (neg : Bool) (x : Int) : JsonNumber.make neg 0 x = JsonNumber.zero := by
-  rw [JsonNumber.make, dite_eq_right (by decide), Internal.JsonNumber.makeSlow, dite_eq_left rfl]
-
 /-- From `i` to `k` there is no point, `e` or `E`. -/
 def NoStop (a : ByteArray) (i k : USize) : Prop :=
   ∀ t : USize, i.toNat ≤ t.toNat → t.toNat < k.toNat →
@@ -124,9 +151,6 @@ theorem OnlyDigits.noStop {a : ByteArray} {i k : USize} (h : OnlyDigits a i k) :
   intro t h1 h2
   obtain ⟨h3, h4⟩ := h t h1 h2
   refine ⟨h3, ?_, ?_, ?_⟩ <;> intro e <;> rw [e] at h4 <;> exact absurd h4 (by decide)
-
-theorem byteAt_of_lt {a : ByteArray} {k : USize} (h : k < a.usize) : byteAt a k = a.uget k (lt_size h) := by
-  rw [byteAt, dite_eq_left h]
 
 /-- One byte more at the end. -/
 theorem digits64_snoc {a : ByteArray} {k : USize} (hk : k < a.usize) : ∀ {i : USize} {acc : UInt64}, i.toNat ≤ k.toNat →
@@ -179,13 +203,11 @@ theorem pointEnd_stop {a : ByteArray} {e p : USize} (hp : p = e ∨ p < e ∧ p 
     exact ih (by omega) (by omega) fun t ht ht' => hd t (by omega) ht'
 
 /-- `zerosStart` stops at once after a digit that is not 0. -/
-theorem zerosStart_stop {a : ByteArray} {j m : USize} (h : j < m) (hb : ¬ (byteAt a (m - 1) = 0x30 ∨ byteAt a (m - 1) = 0x2E)) :
+theorem zerosStart_stop {a : ByteArray} {j m : USize} (h : j < m)
+    (hb : ¬ (byteAt a (m - 1) = 0x30 ∨ byteAt a (m - 1) = 0x2E)) :
     zerosStart a j m = m := by
   rw [zerosStart, dite_eq_left h]
   simp only [hb, ite_false]
-
-theorem usize_sub_toNat {x y : USize} (h : y.toNat ≤ x.toNat) : (x - y).toNat = x.toNat - y.toNat :=
-  USize.toNat_sub_of_le _ _ (USize.le_iff_toNat_le.2 h)
 
 variable {a : ByteArray} {i e j : USize} {neg : Bool}
 
@@ -194,23 +216,17 @@ theorem number_integer (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i + 
     (hje : j < e) (hl : e - j ≤ 18) : number a i e = JsonNumber.make neg (digits64 a j e 0).toNat 0 := by
   have hje' := USize.lt_iff_toNat_lt.1 hje
   have hn' : e.toNat - j.toNat ≤ 18 := by
-    rwa [USize.le_iff_toNat_le, usize_sub_toNat (by omega), toNat_18] at hl
+    rwa [USize.le_iff_toNat_le, USize.toNat_sub_of_le _ _ (USize.le_of_lt hje), toNat_18] at hl
   obtain ⟨h2, h3⟩ := zerosStart_digits _ rfl hn' hd
   have h4 := (digits64_lt _ rfl hn' hd).1
   have h5 : (10 : Nat) ^ (e.toNat - j.toNat) ≤ 10 ^ 18 := Nat.pow_le_pow_right (by decide) hn'
-  unfold number
-  simp only [hn, hj, pointEnd_digits hd, USize.lt_irrefl, and_false, ite_false]
+  rw [number_plain hn hj hd hn']
   generalize zerosStart a j e = q at *
   rcases h3 with rfl | ⟨h3, h6, h7⟩
   · have e0 : (digits64 a q e 0).toNat = 0 := by
       rw [h2, digits64]; simp [USize.lt_irrefl]
     rw [e0, make_zero, ite_eq_left rfl]
-  · have h3' := USize.lt_iff_toNat_lt.1 h3
-    have hq := USize.le_iff_toNat_le.2 h6
-    have hs : q - j ≤ 18 := by
-      rw [USize.le_iff_toNat_le, usize_sub_toNat (by omega), toNat_18]; omega
-    rw [ite_eq_right (fun h => by rw [h] at h3; exact USize.lt_irrefl _ h3), ite_eq_left hq, wholeNumber, digits, ite_eq_left hs, h2,
-      make_shift _ h7 (by omega), usize_sub_toNat h6]
+  · rw [ite_eq_right (fun h => by rw [h] at h3; exact USize.lt_irrefl _ h3), h2, make_shift _ h7 (by omega), Int.zero_add]
 
 /-- At most 18 digits, then an exponent. -/
 theorem number_exponent (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i + 1 else i) = j) {m : USize}
@@ -253,9 +269,9 @@ theorem number_fraction (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i +
   have hjm : j < m := USize.lt_iff_toNat_lt.2 (by have := USize.lt_iff_toNat_lt.1 hjp; omega)
   have hqj : ¬ m = j := fun h => by rw [h] at hjm; exact USize.lt_irrefl _ hjm
   have hqp : ¬ m ≤ p := fun h => by have := USize.le_iff_toNat_le.1 h; omega
-  have h1 : (m - p).toNat = m.toNat - p.toNat := usize_sub_toNat (by omega)
+  have h1 : (m - p).toNat = m.toNat - p.toNat := USize.toNat_sub_of_le _ _ (USize.le_iff_toNat_le.2 (by omega))
   have hk : (m - p - 1).toNat = m.toNat - p.toNat - 1 := by
-    rw [usize_sub_toNat (by rw [h1, USize.toNat_one]; omega), h1, USize.toNat_one]
+    rw [USize.toNat_sub_of_le _ _ (USize.le_iff_toNat_le.2 (by rw [h1, USize.toNat_one]; omega)), h1, USize.toNat_one]
   unfold number
   simp only [hn, hj, hp, hdot, hpe, and_self, ite_true, hm', zerosStart_stop hjm hlast, hqj, hqp, ite_false, hl, hk]
 
@@ -269,7 +285,7 @@ theorem scanExponent_eq (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i +
   unfold scanExponent
   simp only
   split
-  · rfl
+  · exact numberSlow_eq _ _ _
   next hlast =>
   split
   · next hp =>
@@ -280,7 +296,7 @@ theorem scanExponent_eq (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i +
       · exact h
     split
     · next h => rw [numberMade_eq, hw, number_exponent hn hj hd h.1 hme he hE hlast h.2]
-    · rfl
+    · exact numberSlow_eq _ _ _
   · next hp =>
     rcases hpm with ⟨h, -⟩ | ⟨hd, hdot, hpa, -, hf⟩
     · exact absurd h hp
@@ -288,11 +304,12 @@ theorem scanExponent_eq (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i +
     · next h =>
       have h2 : (p + 1).toNat < m.toNat := USize.lt_iff_toNat_lt.1 h.2.1
       rw [numberMade_eq, hw, number_fraction hn hj hd h.1 hdot hpa h2 hf (.inr ⟨hme, hE⟩) he hlast h.2.2, ite_eq_left hme]
-    · rfl
+    · exact numberSlow_eq _ _ _
 
 theorem scanFraction_eq (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i + 1 else i) = j) {p : USize} (he : e ≤ a.usize)
     (hd : OnlyDigits a j p) (hdot : byteAt a p = 0x2E) (hpa : p < a.usize) (hjp : j.toNat ≤ p.toNat) :
-    ∀ {k : USize} {w : UInt64}, (p + 1).toNat ≤ k.toNat → k.toNat ≤ e.toNat → NoStop a (p + 1) k → w = digits64 a j k 0 →
+    ∀ {k : USize} {w : UInt64}, (p + 1).toNat ≤ k.toNat → k.toNat ≤ e.toNat → NoStop a (p + 1) k →
+      w = digits64 a j k 0 →
       scanFraction a i e neg j p k w = .num (number a i e) := by
   have hp1 := toNat_succ hpa
   intro k
@@ -309,7 +326,7 @@ theorem scanFraction_eq (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i +
         h.2.2.2 h.2.2.1, ite_eq_right (USize.lt_irrefl _)]
       congr 2
       omega
-    · rfl
+    · exact numberSlow_eq _ _ _
   | succ n ih =>
     intro w hk hke hf hw
     have hke' : k < e := USize.lt_iff_toNat_lt.2 (by omega)
@@ -320,7 +337,7 @@ theorem scanFraction_eq (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i +
     split
     · next hE => exact scanExponent_eq hn hj he hke' hE hw (.inr ⟨hd, hdot, hpa, hk, hf⟩)
     split
-    · rfl
+    · exact numberSlow_eq _ _ _
     next hE hdot' =>
     refine ih (by omega) (by omega) (by omega) (fun t ht ht' => ?_) ?_
     · by_cases htk : t.toNat < k.toNat
@@ -342,7 +359,7 @@ theorem scanInteger_eq (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i + 
     rw [scanInteger, dite_eq_right (USize.lt_irrefl _)]
     split
     · next h => rw [numberMade_eq, hw, number_integer hn hj hd h.1 h.2]
-    · rfl
+    · exact numberSlow_eq _ _ _
   | succ n ih =>
     intro w hk hke hd hw
     have hke' : k < e := USize.lt_iff_toNat_lt.2 (by omega)
@@ -366,7 +383,7 @@ theorem scanInteger_eq (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i + 
       rw [digits64_snoc hka hk, ite_eq_left hdot, hw]
     split
     · next hE => exact scanExponent_eq hn hj he hke' hE hw (.inl ⟨rfl, hd⟩)
-    · rfl
+    · exact numberSlow_eq _ _ _
 
 theorem numberScan_eq (a : ByteArray) (i e : USize) : numberScan a i e = .num (number a i e) := by
   unfold numberScan
@@ -378,7 +395,7 @@ theorem numberScan_eq (a : ByteArray) (i e : USize) : numberScan a i e = .num (n
     · exact scanInteger_eq rfl rfl he (Nat.le_refl _) hje (fun t h1 h2 => by omega) hj0.symm
     · rw [scanInteger, dite_eq_right (fun h => hje (Nat.le_of_lt (USize.lt_iff_toNat_lt.1 h))),
         ite_eq_right (fun h => hje (Nat.le_of_lt (USize.lt_iff_toNat_lt.1 h.1)))]
-      rfl
-  · rfl
+      exact numberSlow_eq _ _ _
+  · exact numberSlow_eq _ _ _
 
 end JsonLib.Internal

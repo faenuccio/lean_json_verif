@@ -24,6 +24,9 @@ namespace JsonLib.Internal
 @[inline] def byteAt (a : @& ByteArray) (i : USize) : UInt8 :=
   if h : i < a.usize then a.uget i (lt_size h) else 0
 
+theorem byteAt_of_lt {a : ByteArray} {k : USize} (h : k < a.usize) : byteAt a k = a.uget k (lt_size h) := by
+  rw [byteAt, dite_eq_left h]
+
 /-- The bytes from `i` on and `acc`, joined by "or". The C compiler joins many bytes at a time. -/
 def joinBits (b : @& ByteArray) (i : USize) (acc : UInt8) : UInt8 :=
   if h : i < b.usize then joinBits b (i + 1) (acc ||| b.uget i (lt_size h)) else acc

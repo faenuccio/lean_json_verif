@@ -120,25 +120,6 @@ def shortNumber (a : @& ByteArray) (i e : USize) : Json :=
 @[inline] def numberJson (a : @& ByteArray) (i e : USize) : Json :=
   if 3 < e - i then .num (number a i e) else shortNumber a i e
 
-/-- The number 0, made once. -/
-def jsonZero : Json := .num JsonNumber.zero
-
-/-- The number with these parts; 0 is not made again. -/
-@[inline] def numberOf (neg : Bool) (c : Nat) (x : Int) (h : c % 10 ≠ 0 ∨ neg = false ∧ c = 0 ∧ x = 0) : Json :=
-  if c = 0 then jsonZero else .number neg c x h
-
-theorem numberWith_numberOf (a : ByteArray) (i e : USize) : numberWith numberOf a i e = .num (number a i e) := by
-  unfold numberWith inline
-  generalize number a i e = n
-  obtain ⟨neg, c, x, h⟩ := n
-  show (if c = 0 then jsonZero else .number neg c x h) = _
-  by_cases hc : c = 0
-  · subst hc
-    rcases h with h | ⟨rfl, -, rfl⟩
-    · exact absurd rfl h
-    · rfl
-  · simp only [hc, ↓reduceIte]; rfl
-
 /-- `shortNumber`, as it is compiled: no `JsonNumber` is made. -/
 def shortNumberFast (a : @& ByteArray) (i e : USize) : Json :=
   let x := (small a i e).toNat

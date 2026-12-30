@@ -455,6 +455,25 @@ theorem zerosStart_digits {a : ByteArray} {i : USize} : ∀ (n : Nat) {j : USize
       have := isDigit_le h2
       omega
 
+/-- `number` for at most 18 digits and nothing else: the digits before the zeros at the end, and as many zeros in the exponent. -/
+theorem number_plain {a : ByteArray} {i e j : USize} {neg : Bool} (hn : (byteAt a i == 0x2D) = neg)
+    (hj : (if neg then i + 1 else i) = j) (hd : OnlyDigits a j e) (hl : e.toNat - j.toNat ≤ 18) :
+    number a i e = if zerosStart a j e = j then JsonNumber.zero
+      else JsonNumber.make neg (digits64 a j (zerosStart a j e) 0).toNat (e.toNat - (zerosStart a j e).toNat : Nat) := by
+  obtain ⟨-, h3⟩ := zerosStart_digits _ rfl hl hd
+  unfold number
+  simp only [hn, hj, pointEnd_digits hd, USize.lt_irrefl, and_false, ite_false]
+  generalize zerosStart a j e = q at *
+  rcases h3 with rfl | ⟨h3, h6, -⟩
+  · simp
+  · have h3' := USize.lt_iff_toNat_lt.1 h3
+    have hq := USize.le_iff_toNat_le.2 h6
+    have hs : q - j ≤ 18 := by
+      rw [USize.le_iff_toNat_le, USize.toNat_sub_of_le _ _ (USize.le_of_lt h3), toNat_18]; omega
+    have hqj : q ≠ j := fun h => by rw [h] at h3; exact USize.lt_irrefl _ h3
+    rw [ite_eq_right hqj, ite_eq_right hqj, ite_eq_left hq, wholeNumber, digits, ite_eq_left hs, USize.toNat_sub_of_le _ _ hq,
+      Int.zero_add]
+
 @[csimp] theorem wordAt_fast : @wordAt = @wordAtFast := by
   funext a i e
   unfold wordAtFast
@@ -476,23 +495,18 @@ theorem zerosStart_digits {a : ByteArray} {i : USize} : ∀ (n : Nat) {j : USize
   obtain ⟨h2, h3⟩ := zerosStart_digits _ rfl hn hd
   have h4 := (digits64_lt _ rfl hn hd).1
   have h5 : (10 : Nat) ^ (e.toNat - j.toNat) ≤ 10 ^ 18 := Nat.pow_le_pow_right (by decide) hn
-  unfold wordAt number
-  simp only [hg, hj, pointEnd_digits hd, USize.lt_irrefl, and_false, ite_false, inline]
+  unfold wordAt
+  rw [show inline (number a i e) = number a i e from rfl, number_plain hg hj hd hn]
   generalize zerosStart a j e = q at *
   rcases h3 with rfl | ⟨h3, h6, h7⟩
   · have e0 : digits64 a q e 0 = 0 := by
       rw [← UInt64.toNat_inj, h2, digits64]; simp [USize.lt_irrefl]
-    rw [e0]
+    rw [e0, ite_eq_left rfl]
     cases neg <;> simp [wordOf, JsonNumber.zero]
   · have h3' := USize.lt_iff_toNat_lt.1 h3
-    have hq := USize.le_iff_toNat_le.2 h6
-    have hs : q - j ≤ 18 := by
-      rw [USize.le_iff_toNat_le, USize.toNat_sub_of_le _ _ (USize.le_of_lt h3), toNat_18]; omega
-    rw [ite_eq_right (fun h => by rw [h] at h3; exact USize.lt_irrefl _ h3), ite_eq_left hq, wholeNumber, digits, ite_eq_left hs,
-      JsonNumber.make, dite_eq_left h7, USize.toNat_sub_of_le _ _ hq]
+    rw [ite_eq_right (fun h => by rw [h] at h3; exact USize.lt_irrefl _ h3), JsonNumber.make, dite_eq_left h7]
     simp only [wordOf]
-    rw [ite_eq_right (by omega), pow10_eq, show ((0 : Int) + (e.toNat - q.toNat : Nat)).toNat = e.toNat - q.toNat by omega, ← h2,
-      ite_eq_left (by omega), Nat.toUInt64, UInt64.ofNat_toNat]
+    rw [ite_eq_right (by omega), pow10_eq, Int.toNat_natCast, ← h2, ite_eq_left (by omega), Nat.toUInt64, UInt64.ofNat_toNat]
 
 /-! What a word says about the number. -/
 

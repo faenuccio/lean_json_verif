@@ -2,7 +2,7 @@ import JsonLib
 import JsonLib.Internal.CRoutine
 
 /-!
-# The routines in C against their definitions
+# The routines in C against their definitions, and `numberScan` against `number`
 
 `slice`, `extractString`, `equalFrom`, `ofBytes`, `pushInteger`, `pushPoint`, `pushString`, `floatOf`, `floatAt`, `stringEnd` and
 `indexText` (`JsonLib.Internal.Text`, `JsonLib.Internal.Write`, `JsonLib.Internal.Digits`, `JsonLib.Internal.Index`) have routines
