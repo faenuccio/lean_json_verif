@@ -441,12 +441,13 @@ the command names the tests that it leaves out, except those that a library refu
 
 The checker of Lean exports con-leche, built with a JsonLib reader in seven controlled trials, against the same checker with its
 own reader (upstream) in the same blocks: each point is the median of the ratio of their times in each block, the whiskers its
-range, lower is better. The inputs are con-leche's own fixtures `good/init-prelude.ndjson`, `good/perf/grind-ring-5.ndjson` and
-the control `good/perf/let-ladder.ndjson`, on one core at a fixed frequency. From #148 on both are diagnostic builds that print
-the time of their phases (`-ms`), and their whole-process numbers apply to these builds only. The sources are the requests #142,
-#144, #146, #148, #151, #157 and #190 and their results #143, #145, #147, #149, #152, #158 and #194
-(`results/followup-con-leche-*`). `uv run bench/con-leche/chart.py` writes [`con-leche/trials.csv`](con-leche/trials.csv) from
-their raw data and draws the picture.
+range (the slow runs that the reports kept included), lower is better, on a log scale, so halving and doubling are the same
+distance. The inputs are con-leche's own fixtures `good/init-prelude.ndjson`, `good/perf/grind-ring-5.ndjson` and the control
+`good/perf/let-ladder.ndjson`, on one core at a fixed frequency. From #148 on both are diagnostic builds that print the time of
+their phases (`-ms`), and their whole-process numbers apply to these builds only. Their front-end times are whole milliseconds, so
+the ratio of the let-ladder control (3 to 4 ms) moves in steps of 25 to 33 %. The sources are the requests #142, #144, #146, #148,
+#151, #157 and #190 and their results #143, #145, #147, #149, #152, #158 and #194 (`results/followup-con-leche-*`). `uv run
+bench/con-leche/chart.py` writes [`con-leche/trials.csv`](con-leche/trials.csv) from their raw data and draws the picture.
 
 ### The reference run and the first comparison
 

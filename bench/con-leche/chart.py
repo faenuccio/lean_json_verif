@@ -66,7 +66,9 @@ def table():
                 blocks = {}
                 for row in timed:
                     if row["fixture"] == fixture and value(row, field) is not None:
-                        blocks.setdefault(row.get("block", row.get("pair")), {})[row["build"]] = value(row, field)
+                        block = blocks.setdefault(row.get("block", row.get("pair")), {})
+                        assert row["build"] not in block, f"{directory}: two timed rows of {row['build']} on {fixture} in one block"
+                        block[row["build"]] = value(row, field)
                 pairs = [(b[ours], b[theirs]) for b in blocks.values() if ours in b and theirs in b]
                 if not pairs:
                     continue
@@ -134,18 +136,23 @@ def draw(rows, path):
             ax.spines[side].set_color(EDGE)
         ax.tick_params(colors=QUIET, labelcolor=INK, labelsize=9)
         ax.set_title(title, color=INK, fontsize=11, loc="left", pad=10)
-        ax.set_ylabel("JsonLib build ÷ upstream, same blocks (lower is better)", color=QUIET, fontsize=9)
+        ax.set_ylabel("build ÷ upstream, same blocks (log scale; lower is better)", color=QUIET, fontsize=9)
         ax.text(-0.45, 1, "upstream", color=QUIET, fontsize=8.5, va="bottom", ha="left")
         # Direct labels at the ends, with the values of the latest trial, moved apart so that they do not collide.
         span = math.log(top * 1.15) - math.log(bottom / 1.12)
-        heights = spread([math.log(e[1]) for e in ends], 0.085 * span)
+        gap = 0.085 * span
+        heights = spread([math.log(e[1]) for e in ends], gap)
+        # No label on the line of parity: if one is near it, all move up together until it is half a gap above it.
+        closest = min(heights, key=abs)
+        if abs(closest) < gap / 2:
+            heights = [h + gap / 2 - closest for h in heights]
         for (ex, ey, label, r), h in zip(ends, heights):
             ax.annotate(f"{label}  {float(r['ratio_median']):.3f}", (ex, ey), xytext=(len(trials) - 1 + 0.32, math.exp(h)), textcoords="data",
                         color=INK, fontsize=9, va="center", ha="left", bbox={"facecolor": "white", "edgecolor": "none", "pad": 1},
                         arrowprops={"arrowstyle": "-", "color": EDGE, "linewidth": 0.8, "shrinkA": 0, "shrinkB": 5})  # fmt: skip
         if measure == "elapsed":
             # The production builds and the diagnostic builds that print their phases.
-            ax.axvline(2.5, color=GRID, linewidth=1, zorder=0)
+            ax.axvline(2.5, color=EDGE, linewidth=1, zorder=0)
             for at, text in ((1, "production builds"), (4.5, "diagnostic builds (phases timed)")):
                 ax.text(at, 1.0, text, color=QUIET, fontsize=8.5, ha="center", va="bottom", transform=ax.get_xaxis_transform())
     handles = [Line2D([], [], color=c, marker=m, linewidth=2, markersize=8, markeredgecolor="white", label=l) for _, l, c, m in FIXTURES]
@@ -153,9 +160,10 @@ def draw(rows, path):
     figure.legend(handles=handles, loc="lower center", ncol=4, frameon=False, fontsize=9, labelcolor=INK, bbox_to_anchor=(0.5, -0.01))
     title = "con-leche with a JsonLib reader against con-leche's own reader, trial by trial"
     figure.suptitle(title, color=INK, fontsize=13, x=0.06, ha="left", y=0.99)
-    note = "Median of the per-block ratio, whiskers the range over 7 or 8 blocks; one core, fixed frequency. Pull requests under each trial."
-    figure.text(0.06, 0.915, note, color=QUIET, fontsize=9, ha="left")
-    figure.subplots_adjust(left=0.06, right=0.99, top=0.84, bottom=0.17)
+    note = ("Log scale. Median of the per-block ratio, whiskers the range over 7 or 8 blocks, slow runs kept; one core, fixed frequency. "
+            "Pull requests under each trial.\nFront-end times are whole milliseconds, so the let-ladder control (3–4 ms) moves in steps of 25–33 %.")
+    figure.text(0.06, 0.885, note, color=QUIET, fontsize=9, ha="left", linespacing=1.4)
+    figure.subplots_adjust(left=0.06, right=0.99, top=0.82, bottom=0.17)
     figure.savefig(path, dpi=110, facecolor="white")
 
 
