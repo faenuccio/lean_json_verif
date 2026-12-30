@@ -44,6 +44,8 @@ partial def merge (base over : Json) : Json :=
       (acc.set k merged).getD acc
   | _, _ => over
 
+/-- A configuration is a local file, so it is read whole; `maxBytes` bounds the parser. A service that receives bodies from
+others bounds what it reads first, as `Orders.lean` does. -/
 def parseFile (path : System.FilePath) : IO Json := do
   match Json.parseBytes (← IO.FS.readBinFile path) options with
   | .ok j => return j
@@ -51,7 +53,7 @@ def parseFile (path : System.FilePath) : IO Json := do
 
 def load : List System.FilePath → IO Config
   | [] => throw (.userError "usage: config BASE [OVERRIDE…]")
-  -- One file: read directly into the type, so that an error has its line and column.
+  -- One file: read directly into the type, so that an error has its line and column. Read whole, as in `parseFile`.
   | [path] => do
     match fromBytes? Config (← IO.FS.readBinFile path) options with
     | .ok c => return c

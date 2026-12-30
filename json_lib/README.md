@@ -112,8 +112,8 @@ structure Item where
 #guard message (fromString? Item "{\"type\": \"a\", \"Size\": 1}") = "line 1, column 15: unknown field \"Size\""
 ```
 
-`@[json_strict]` holds for the type that has it, not for the types of its fields: a misspelt name inside `child` is an error only
-if the type of `child` is strict too. A name given twice in one object is no error by default: the last one counts.
+`@[json_strict]` passes to structures that extend the type, but not to the types of its fields: a misspelt name inside `child`
+is an error only if the type of `child` is strict too. A name given twice in one object is no error by default: the last one counts.
 `repeatedNames := .reject` makes it one (see [the options](#options-and-untrusted-input)).
 [`examples/Config.lean`](../examples/Config.lean) does both.
 
@@ -131,6 +131,18 @@ structure Parent where
 #guard fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" matches .ok { child := { port := 2 } }
 #guard message (fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" { repeatedNames := .reject }) =
   "line 1, column 23: repeated name \"port\""
+
+@[json_strict]
+structure StrictChild where
+  port : Nat := 0
+  deriving FromJson
+
+@[json_strict]
+structure StrictParent where
+  child : StrictChild
+  deriving FromJson
+
+#guard message (fromString? StrictParent "{\"child\": {\"prot\": 9}}") = "line 1, column 12, at child: unknown field \"prot\""
 ```
 
 An object whose names are data is read as a map:
@@ -209,11 +221,11 @@ def sections (d : Doc) : Except String (Array String) := do
 #guard onDoc "{\"b\": {}, \"a\": 1, \"c\": {}, \"b\": {}}" sections matches .ok #["b", "c"]
 ```
 
-To take one value at a path:
+To take one value at a path (strings for names, numbers for indices):
 
 * `n.decodeAt? α path` for typed data: `none` if a name or index on the way does not exist, and an error for a value that is no
-  `α` (`null` included), for a name looked up in something that is no object, an index in something that is no array, and, under
-  `.keepAll`, a name that is repeated.
+  `α` (`null` included, unless `α` is an `Option`), for a name looked up in something that is no object, an index in something
+  that is no array, and, under `.keepAll`, a name that is repeated.
 * `n.find? path` for the node there, with the same errors, and nothing decoded.
 * `n.lookup? path` where those errors do not matter: it gives `none` for them too.
 
@@ -228,15 +240,15 @@ def serverPort (d : Doc) : Except String (Option Nat) := (d.root.decodeAt? Nat #
 ```
 
 `n.source` is the text of a node, `n.position` its line and column, `allMembers?` gives all members, repeated names
-included, and `size` counts the elements, or the members as they are written, repeated names included. A path is written with
-strings for names and numbers for indices. `n.decode? α` reads typed data from any node. A JSON Pointer (RFC 6901), such as `/servers/2/port`, is
-read by `Pointer.parse?` and written by `toString`; `n.atPointer? p` and `j.atPointer? p` find what it points to, where each token is
-a name in an object and an index in an array. `Pointer.root` is the empty pointer, the whole document. `e.pointer` is the place of
-a `DecodeError` as a pointer. A pointer in a URI fragment (`#/a/b`, RFC 6901, section 6) is not read: decode the fragment first. `get?` and `at?` go through the members or elements one after the other (with `keepFirst` `get?` stops at the first
-match); whoever looks up many names in a large object reads it as a map, or takes `members?`. A document is the choice for a
-few lookups in a text: it is parsed in a quarter to a half of the time of a tree, but each lookup takes longer. Beyond about 50 to
-2,000 lookups in the same text (fewer for elements far into a large array) a tree is faster. `d.decode? α` reads typed data from a
-document, as `d.root.decode? α`.
+included, and `size` counts the elements, or the members as they are written, repeated names included. `n.decode? α` reads
+typed data from any node. A JSON Pointer (RFC 6901), such as `/servers/2/port`, is read by `Pointer.parse?` and written by
+`toString`; `n.atPointer? p` and `j.atPointer? p` find what it points to, where each token is a name in an object and an index in
+an array. `Pointer.root` is the empty pointer, the whole document. `e.pointer` is the place of a `DecodeError` as a pointer. A
+pointer in a URI fragment (`#/a/b`, RFC 6901, section 6) is not read: decode the fragment first. `get?` and `at?` go through the
+members or elements one after the other (with `keepFirst` `get?` stops at the first match); whoever looks up many names in a
+large object reads it as a map, or takes `members?`. A document is the choice for a few lookups in a text: it is parsed in a
+quarter to a half of the time of a tree, but each lookup takes longer. Beyond about 50 to 2,000 lookups in the same text (fewer
+for elements far into a large array) a tree is faster. `d.decode? α` reads typed data from a document, as `d.root.decode? α`.
 
 An error of an accessor (`d.Error`) is only a node and a reason; `locate` computes the path and the position.
 
@@ -261,12 +273,14 @@ def page (title : String) (sizes : Array Nat) : Json :=
 #guard message (json% {n: 9007199254740993}).writeCanonical = "n: the number is not the shortest form of a floating-point number"
 ```
 
-`writeCanonical` writes each number as the shortest form of the nearest binary64 float (RFC 8785). Where that would change the
-value, as for the integer 9007199254740993 (2^53 + 1), it gives an error instead.
+`writeCanonical` gives the text that RFC 8785 prescribes for signatures: each number is written as the shortest form of the
+nearest binary64 float. Where that would change the value, as for the integer 9007199254740993 (2^53 + 1), it gives an error
+instead.
 
-To change a tree:
+To change a tree (a path for a tree is an array of `.name k` and `.index i`):
 
-* `j.set name v` adds the member `name`, or replaces its value; `none` if `j` is no object.
+* `j.set name v` adds the member `name`, or replaces its value; `none` if `j` is no object. Adding copies the names, so build a
+  large object with `mkObj`.
 * `j.modify path f` changes a value that is there; `none` if the path does not exist, so it never adds one.
 * `j.mergePatch patch` makes several changes at once (RFC 7396); a member whose value in the patch is `null` is removed.
 
@@ -280,12 +294,11 @@ To change a tree:
 In `json%` a term stands in parentheses, or after `$`, and names need no quotation marks: `json% {title: $title}`.
 
 The members keep the order of the text. `==` ignores it, and compares numbers by value, so two equal trees may be written
-differently; `writeCanonical` sorts the names. `find?` returns `none` where there is no such path. `set` copies the names when it adds one, so a large object is
-built with `mkObj`. `str?`, `bool?`, `nat?`, `int?` and `elems?` give a part of a tree, or `none` for a value of another kind, and
-`kind` says which kind it is; `nat?` and `int?` take `maxZeros` as a second argument. `target.mergePatch patch` changes a tree as
-RFC 7396 (JSON Merge Patch) says: a patch that is an object changes the target member by member, `null` removes a member, and
-anything else replaces the target. The result has the members of the target in their order, each merged member in its place,
-and then the new names in the order of the patch; the time is linear in the sizes of target and patch. `fromJson?` reads typed data from a tree and `toJson` makes a tree of them.
+differently; `writeCanonical` sorts the names. `find?` returns `none` where there is no such path. `str?`, `bool?`, `nat?`,
+`int?` and `elems?` give a part of a tree, or `none` for a value of another kind, and `kind` says which kind it is; `nat?` and
+`int?` take `maxZeros` as a second argument. In `mergePatch`, a patch that is no object replaces the target. The result has the
+members of the target in their order, each merged member in its place, and then the new names in the order of the patch; the
+time is linear in the sizes of target and patch. `fromJson?` reads typed data from a tree and `toJson` makes a tree of them.
 
 ```lean
 #guard (json% {a: 1, b: {c: 2, d: 3}}).mergePatch (json% {b: {c: null}, e: [true]}) == json% {a: 1, b: {d: 3}, e: [true]}
@@ -294,7 +307,7 @@ and then the new names in the order of the patch; the time is linear in the size
 
 `write` takes `WriteOptions`: `layout := .indent 4`, and `asciiOnly := true` for `\u` escapes instead of characters beyond ASCII.
 So does `toJsonString x o`, for typed data; with options other than the default it writes through the tree.
-`writeBytes` gives bytes, `writeTo` writes to a stream. `writeCanonical` gives the text that RFC 8785 prescribes for signatures.
+`writeBytes` gives bytes, `writeTo` writes to a stream.
 
 ### Options and untrusted input
 
@@ -322,8 +335,9 @@ def careful : ReadOptions where
 ```
 
 **Memory.** Set `maxBytes` for input from others. It is checked before a text is read, and the index grows with the length of the
-text. It applies to bytes that are already in memory: a program that reads a file or receives a request bounds what it reads
-first, as [`examples/Orders.lean`](../examples/Orders.lean) does, and `maxBytes` then bounds the work of the parser. The other
+text. For `parseBytes` and `fromBytes?` it applies to bytes already in memory, so bound what you read or receive first, as
+[`examples/Orders.lean`](../examples/Orders.lean) does; `maxBytes` then bounds the work of the parser. `Doc.parseStream` and
+`Reader` stop within one piece of the limit. The other
 limits are checked when the index is complete, so `maxDepth` protects the program that uses the document, but does
 not bound the memory for the index. For most texts the finished index takes at most 4 bytes for each byte of text. While `[[[…]]]`
 is read, more is needed: 16 bytes for each byte of text were measured at a depth of 4 million. Beyond that depth it grows further:
@@ -442,10 +456,11 @@ def lineSums (a : ByteArray) : Array (Nat × Option Nat) :=
 
 What changes on the wire, and in your files:
 
-* `UInt64` and `USize`: Lean core writes them as strings and reads only strings. Here numbers are written, which core does not read,
-  and both forms are read.
+* `UInt64` and `USize`: Lean core writes them as strings and reads only strings. Here they are written as numbers, which core does
+  not read; numbers and strings are both read.
 * A field `a? : Option Nat := some 7`: Lean core leaves it out when it is `none`, and reads an absent field as `none`. Here `none` is
-  written as `null`, and an absent field takes its default, so what core writes for `none` is read as `some 7`, without an error.
+  written as `null`, and an absent field takes its default, so a field that core left out for `none` is read as `some 7`, without an
+  error.
 * An instance made by `.ofLean` (below) writes and reads as Lean core does, `UInt64` included.
 * Where both `Lean` and `JsonLib` are open, write `deriving JsonLib.FromJson, JsonLib.ToJson`.
 
@@ -463,7 +478,7 @@ instance : FromJson Old := .ofLean
 #guard (Json.ofLean (json% {"b": 1.0, "a": 2}).toLean).write = "{\"a\":2,\"b\":1}"
 ```
 
-Otherwise deriving gives the form of Lean core, and reads what core writes as the same datum. `some none`, for
+Apart from the differences above, deriving gives the form of Lean core, and reads what core writes as the same datum. `some none`, for
 `Option (Option α)`, is written as `null` by both libraries, and both read `none`. Lean core writes a float with six decimals,
 so the digits after them are lost there.
 

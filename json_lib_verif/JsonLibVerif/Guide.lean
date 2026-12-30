@@ -64,6 +64,18 @@ structure Parent where
 #guard message (fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" { repeatedNames := .reject }) =
   "line 1, column 23: repeated name \"port\""
 
+@[json_strict]
+structure StrictChild where
+  port : Nat := 0
+  deriving FromJson
+
+@[json_strict]
+structure StrictParent where
+  child : StrictChild
+  deriving FromJson
+
+#guard message (fromString? StrictParent "{\"child\": {\"prot\": 9}}") = "line 1, column 12, at child: unknown field \"prot\""
+
 #guard (fromString? (Std.TreeMap String Nat) "{\"b\": 1, \"a\": 2}").toOption.map (·.toList) = some [("a", 2), ("b", 1)]
 #guard message (fromString? (Std.TreeMap String (Array Nat)) "{\"a.b\": [true]}") =
   "line 1, column 10, at \"a.b\"[0]: expected number, found Boolean"
