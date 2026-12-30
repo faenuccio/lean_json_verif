@@ -15,7 +15,7 @@ from collections import Counter
 from . import build as building
 from .build import built
 from .check import EQUAL, NEAREST, WRONG, check_output
-from .common import BUILD, CACHE, DATA, LATER, REFERENCES, REPOSITORY, driver_command, environment, steps
+from .common import BUILD, CACHE, DATA, LATER, REFERENCES, REPOSITORY, driver_command, environment, python_executable, steps
 from .points import POINTS, STREAMED
 from .report import table
 
@@ -33,6 +33,7 @@ POINTS_CHECKED = [
     "lines_1KB",
 ]
 SECONDS = 120  # for one process; a single call takes milliseconds
+WRITING = ("write", "write-indented", "write-typed", "update")  # the tasks that write their output to the file given
 
 
 def libraries_of(names):
@@ -80,6 +81,8 @@ def run_once(library, task, point, output):
         done = subprocess.run(command, capture_output=True, text=True, timeout=SECONDS, env=environment())
     except subprocess.TimeoutExpired:
         return {"status": "failed", "note": f"no answer in {SECONDS} s"}
+    except OSError as error:
+        return {"status": "failed", "note": f"cannot start {command[0]}: {error.strerror} (`bench.py fetch`, `bench.py build`?)"}
     if done.returncode != 0:
         last = next((line for line in reversed(done.stderr.splitlines()) if line.strip()), f"exit code {done.returncode}")
         return {"status": "failed", "note": last[:150]}
@@ -98,6 +101,8 @@ def check(arguments):
         make(libraries)
     for library in libraries:
         built(library)  # stops with a hint if a driver is missing or out of date
+        if REFERENCES.get(library) == "python" and not python_executable():
+            raise SystemExit(f"{library}: the pinned Python is not in cache/python: run `bench.py fetch`")
     patterns = arguments.points or POINTS_CHECKED
     points = [point for point in POINTS if any(fnmatch.fnmatch(point.name, pattern) for pattern in patterns)]
     if not points:
@@ -107,13 +112,17 @@ def check(arguments):
     place.mkdir(parents=True)
     DATA.mkdir(parents=True, exist_ok=True)  # the points are generated, so `bench.py fetch` is not needed
     print(f"checking {', '.join(libraries)} on {', '.join(point.name for point in points)}", flush=True)
-    rows, problems = [], []
+    rows, problems, answered = [], [], set()
     for point in points:
         file = point.prepare()
         documents = sum(1 for line in file.open("rb") if line.strip()) if point.lines else 1
         tasks = [task for task in point.tasks if not arguments.tasks or any(fnmatch.fnmatch(task, p) for p in arguments.tasks)]
         for task in tasks:
             cells, outcomes, ours = {}, {}, {}
+
+            def problem(library, text):
+                problems.append(f"{library} {point.name} {task}: {text}")
+
             for library in libraries:
                 if task in STREAMED and not library.startswith("ours:"):
                     cells[library] = ""
@@ -123,41 +132,63 @@ def check(arguments):
                 status = result["status"]
                 cells[library] = {"ok": "ok", "unsupported": "-"}.get(status, status)
                 if status == "failed":
-                    problems.append(f"{library} {point.name} {task}: failed: {result['note']}")
+                    problem(library, f"failed: {result['note']}")
                     cells[library] = "FAILED"
                     continue
                 if status == "unsupported":
                     continue
+                if status == "ok":
+                    answered.add(library)
                 outcomes[library] = (status, result.get("digest", ""))
                 if library.startswith("ours:"):
                     ours[library] = [status, result.get("digest", ""), result.get("out_bytes"), None]
+                    # Every point is valid JSON, of the type of its schema: our library must accept it.
+                    if status != "ok":
+                        problem(library, f"{status} a valid input: {result.get('note', '')}")
+                        cells[library] = status.upper()
                 if task in STREAMED and status == "ok" and result["out_bytes"] != documents:  # these count the documents
-                    problems.append(f"{library} {point.name} {task}: {result['out_bytes']} documents of {documents}")
+                    problem(library, f"{result['out_bytes']} documents of {documents}")
                     cells[library] = "WRONG"
-                if status == "ok" and output.exists():
+                if status == "ok" and task in WRITING and not output.exists():
+                    problem(library, "wrote no file")
+                    cells[library] = "NO FILE"
+                elif status == "ok" and output.exists():
                     verdict = check_output(output, point, task, point.resolve_pointer())
                     if verdict.startswith(WRONG):
-                        problems.append(f"{library} {point.name} {task}: what it wrote is not the input: {verdict}")
+                        problem(library, f"what it wrote is not the input: {verdict}")
                         cells[library] = "WRONG"
                     elif verdict != EQUAL:
                         cells[library] = "ok r" if verdict == NEAREST else "ok R"
                     if library in ours:
                         ours[library][3] = hashlib.sha256(output.read_bytes()).hexdigest()
                     output.unlink()
-            # Our library: every step and mode must give the same outcome, digest, length and written bytes.
-            usual = Counter(map(tuple, ours.values())).most_common(1)[0][0] if ours else None
+            # Our library: every step and mode must give the same outcome, digest, length and written bytes. Those that differ from
+            # the value most of them give are named; if no value has more than every other, all the groups are named, and none is
+            # taken as right.
+            groups = {}
             for library, value in ours.items():
-                if tuple(value) != usual:
-                    other = next(name for name, found in ours.items() if tuple(found) == usual)
+                groups.setdefault(tuple(value), []).append(library)
+            sizes = sorted((len(names) for names in groups.values()), reverse=True)
+            usual = max(groups, key=lambda value: len(groups[value])) if groups and (len(sizes) == 1 or sizes[0] > sizes[1]) else None
+            if len(groups) > 1 and usual is None:
+                sides = " against ".join(", ".join(names) for names in groups.values())
+                problems.append(f"{point.name} {task}: our steps are split evenly, none taken as right: {sides}")
+                for library in ours:
+                    cells[library] = "DIFFERS"
+            for library, value in ours.items():
+                if usual is not None and tuple(value) != usual:
                     what = [name for name, a, b in zip(("outcome", "digest", "length", "written bytes"), value, usual) if a != b]
                     differ = "differ from those" if len(what) > 1 else "differs from that"
-                    problems.append(f"{library} {point.name} {task}: its {' and '.join(what)} {differ} of {other}")
+                    problem(library, f"its {' and '.join(what)} {differ} of {', '.join(groups[usual])}")
                     cells[library] = "DIFFERS"
             # The others beside it: the same outcome and digest, but they may reject what is beyond their limits, and round numbers
-            # (the last part of the digest), as a run shows in its report.
-            reference = usual[:2] if usual else Counter(outcomes.values()).most_common(1)[0][0] if outcomes else None
+            # (the last part of the digest), as a run shows in its report. Where ours are split, there is nothing to compare with.
+            if ours and usual is None:
+                reference = None
+            else:
+                reference = usual[:2] if usual else Counter(outcomes.values()).most_common(1)[0][0] if outcomes else None
             for library, (status, digest) in outcomes.items():
-                if library in ours or (status, digest) == reference:
+                if library in ours or reference is None or (status, digest) == reference:
                     continue
                 if status != reference[0]:
                     cells[library] = f"{status} (not {reference[0]})" if status != "rejected" else "rejected"
@@ -166,12 +197,16 @@ def check(arguments):
                     cells[library] = "ok n"
                 else:
                     other = next(name for name, found in outcomes.items() if found == reference)
-                    problems.append(f"{library} {point.name} {task}: its digest differs from that of {other}")
+                    problem(library, f"its digest differs from that of {other}")
                     cells[library] = "DIFFERS"
             if any(cell not in ("", "-") for cell in cells.values()):
                 rows.append([point.name, task, *(cells[library] for library in libraries)])
+    if not rows:
+        problems.append("nothing was compared: no driver has any of these tasks on these points")
+    problems += [f"{library}: never answered ok on these points and tasks" for library in libraries if library not in answered]
     print(table(["point", "task", *(name.removeprefix("ours:") for name in libraries)], rows))
-    print("`-`: the library has no such task. Our library's steps must agree in everything; the other libraries in their digests, apart from numbers.")
+    print("`-`: the library has no such task. Our library's steps must accept every point and agree in outcome, digest, length and written bytes;")
+    print("the other libraries must give the same digest apart from numbers, or reject. Every task that writes must write a file that is the input.")
     print("`r`: what it wrote is the input after rounding to 64 bits; `R`: rounded otherwise; `n`: the numbers of its digest differ.")
     if problems:
         print("\n".join(["", "PROBLEMS:", *problems]))

@@ -63,10 +63,11 @@ their own memory from `/proc/self`. On macOS, and on any other system, the rest 
 * `fetch`, `build`, `list`, `features`, `report` and `speed`.
 * `check`, which measures nothing. It builds what is missing or out of date (with `--no-build` it only uses what is built), then runs each driver
   once on a few small generated points (`small_containers`, the strings with escapes, the numbers, `records`, `orders` and `lines_1KB`; `--points`
-  for others), for every task that it has. The steps and modes of our library must agree in everything: whether they accept the input, the
-  digest, the length of what they write and its bytes. Other libraries named beside them must give the same digest, apart from the numbers, which
-  they may round; what any library writes must be the input, as in a run. `check` prints a table, and if a driver fails or a result differs it
-  lists the problems and ends with exit code 1. Without names it checks the last two steps of `steps.toml`. Before a final run,
+  for others), for every task that it has. Every point is valid input, so the steps and modes of our library must accept it, and agree in the digest, the
+  length of what they write and its bytes. Where they are split evenly, `check` names both sides and takes neither as right. Other libraries named
+  beside them must give the same digest, apart from the numbers, which they may round, or reject the input (a library may have limits). A task
+  that writes must leave a file, and what it wrote must be the input, as in a run. `check` prints a table. If a driver fails or a result differs,
+  if nothing at all is compared, or if a driver named never answers `ok`, it lists the problems and ends with exit code 1. Without names it checks the last two steps of `steps.toml`. Before a final run,
   `bench/bench.py check streaming vector-routines` shows, on any machine, that the drivers of these steps build and give the same results.
 * `run` without `--final`: a rough run in which nothing is pinned or limited, and the peak memory is that of the whole process (`getrusage`).
   Its report says at the top, in bold, that it comes from an uncontrolled machine, and `merge` never joins it with runs from Linux.

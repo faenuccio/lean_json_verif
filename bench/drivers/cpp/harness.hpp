@@ -415,6 +415,7 @@ inline long page_faults() {
 // Keep this thread on the processor number `i` of those that the process may use, so that no two share one.
 inline void pin(size_t i) {
 #ifndef __linux__
+  (void)i;
   throw std::runtime_error("cannot pin a thread on this system");
 #else
   cpu_set_t all, one;

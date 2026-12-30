@@ -47,4 +47,4 @@ jobs:
       - name: The pinned Python
         run: uv python install --quiet --no-bin --install-dir bench/cache/python "$(sed -n 's/^python = "\([^"]*\)".*/\1/p' bench/sources.toml)"
       - name: bench.py check
-        run: uv run --no-project python bench/bench.py check vector-routines python serde --points small_containers records
+        run: uv run --no-project python bench/bench.py check streaming python serde --points small_containers records
