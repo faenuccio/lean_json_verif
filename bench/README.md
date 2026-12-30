@@ -440,6 +440,20 @@ Every run is scaled by its own measurement of the four libraries, so runs of dif
 Python does not change from step to step, so one run with `python` among the libraries is enough; it is drawn where it was measured. So a new step has to be measured on all these points, and a new point at all steps;
 the command names the tests that it leaves out, except those that a library refuses. The final measurement replaces the rough one: delete the old `results/speed-*` then, and measure `python` with it.
 
+### con-leche against upstream
+
+![con-leche with a JsonLib reader against con-leche's own reader, trial by trial](con-leche.png)
+
+The checker of Lean exports con-leche, built with a JsonLib reader in seven controlled trials, against the same checker with its
+own reader (upstream) in the same blocks: each point is the median of the ratio of their times in each block, the whiskers its
+range (the slow runs that the reports kept included), lower is better, on a log scale, so halving and doubling are the same
+distance. The inputs are con-leche's own fixtures `good/init-prelude.ndjson`, `good/perf/grind-ring-5.ndjson` and the control
+`good/perf/let-ladder.ndjson`, on one core at a fixed frequency. From #148 on both are diagnostic builds that print the time of
+their phases (`-ms`), and their whole-process numbers apply to these builds only. Their front-end times are whole milliseconds, so
+the ratio of the let-ladder control (3 to 4 ms) moves in steps of 25 to 33 %. The sources are the requests #142, #144, #146, #148,
+#151, #157 and #190 and their results #143, #145, #147, #149, #152, #158 and #194 (`results/followup-con-leche-*`). `uv run
+bench/con-leche/chart.py` writes [`con-leche/trials.csv`](con-leche/trials.csv) from their raw data and draws the picture.
+
 ### The reference run and the first comparison
 
 The results below were measured on 2026-12-17 on a quiet machine, with the new library at commit 2bf5f23 (step `new`) and the earlier one (step `baseline`). The processor was free to raise its
