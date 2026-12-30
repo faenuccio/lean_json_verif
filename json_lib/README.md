@@ -258,7 +258,11 @@ included, and `size` counts the elements, or the members as they are written, re
 typed data from any node. A JSON Pointer (RFC 6901), such as `/servers/2/port`, is read by `Pointer.parse?` and written by
 `toString`; `n.atPointer? p` and `j.atPointer? p` find what it points to, where each token is a name in an object and an index in
 an array. `Pointer.root` is the empty pointer, the whole document. `e.pointer` is the place of a `DecodeError` as a pointer. A
-pointer in a URI fragment (`#/a/b`, RFC 6901, section 6) is not read: decode the fragment first. `get?` and `at?` go through the
+pointer in a URI fragment (`#/a/b`, RFC 6901, section 6) is not read: decode the fragment first. Pointers follow the
+specification of RFC 6901 in `json_spec/JsonSpec/Spec/Rfc6901.lean`, with two deviations that the guarantees state: under
+`keepFirst` or `keepLast` a repeated name finds the member that is kept, where the RFC leaves the member undefined and says
+that evaluation fails (under `keepAll` it is an error, as the RFC says); and under `loneSurrogates := .replace` a name with a
+lone surrogate, read as U+FFFD, can be found by a pointer that by the RFC matches nothing. `get?` and `at?` go through the
 members or elements one after the other (with `keepFirst` `get?` stops at the first match); whoever looks up many names in a
 large object reads it as a map, or takes `members?`. A document is the choice for a few lookups in a text: it is parsed in a
 quarter to a half of the time of a tree, but each lookup takes longer. Beyond about 50 to 2,000 lookups in the same text (fewer
@@ -886,7 +890,14 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `Doc.Node.atPointer?_step`: what a pointer finds in a document, token by token; `Doc.Node.atPointer?_error`: an error comes
   only from a name repeated under `.keepAll`. Tokens that are long numbers take time about linear in their length
   (`Internal.digitsValue_eq`). Guarantees `pointer_text`, `pointer_escapes`, `pointer_step`, `pointer_node` and
-  `pointer_path`.
+  `pointer_path`. Against the specification of RFC 6901 (`json_spec/JsonSpec/Spec/Rfc6901.lean`), in `PointerSpec.lean`:
+  `pointer_parse_rfc`, `Pointer.parse?` reads exactly the texts of the grammar, with their decoded tokens;
+  `pointer_toString_rfc`, `toString` writes a text of the grammar; `pointer_tree_rfc`, `Json.atPointer?` evaluates as
+  section 4 says; `pointer_doc_rfc`, so does `Doc.Node.atPointer?`. Two deviations are stated there: under `keepFirst` or
+  `keepLast` a repeated name finds the member that is kept, where the RFC leaves the member undefined and evaluation
+  fails (`keepAll` gives an error, which is the specification's `fail`); and under `loneSurrogates := .replace` the
+  statement for documents does not hold, hence its hypothesis `hs`: a name with a lone surrogate, read as U+FFFD, can be
+  found by a pointer that by the RFC matches nothing.
 * Texts in pieces, wherever they are cut: `Reader.read_ok`: the pieces give a document exactly if `Doc.parseBytes` gives one for the
   whole text, and the same. `Reader.read_eq`: the errors are the same too, if the text is not longer than `maxBytes` and
   `USize.size`. (For a longer text `Doc.parseBytes` reports only its length; a reader may have found another error before.)

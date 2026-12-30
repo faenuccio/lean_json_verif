@@ -729,9 +729,10 @@ theorem JsonLib.Guarantee.pointer_tree_rfc (n : Rfc6901.NonUniqueNames) (j : Jso
 /-- **In a document, `atPointer?` evaluates a pointer as RFC 6901 says** (section 4), in what the node says: a node that it
 finds says what the pointer refers to, `.ok none` means that the pointer refers to nothing, and an error that a name on the
 way is not unique. Where a name is not unique, RFC 6901 says that evaluation fails: the library does so under the option
-`keepAll`, and otherwise declares a choice, the first member under `keepFirst` and the last under `keepLast` (and under
-`reject`, where no name is repeated). Names are compared as code points if lone surrogates are not replaced: replaced by
-U+FFFD, `"\uD800"` would be found by the token `"\uFFFD"`. -/
+`keepAll`, and otherwise declares a choice, the first member under `keepFirst` and the last under `keepLast`. Under
+`reject` a text with a repeated name is refused, so the choice of the last, which the statement names for it, is never
+used. Names are compared as code points if lone surrogates are not replaced: replaced by U+FFFD, `"\uD800"` would be found
+by the token `"\uFFFD"`, which the RFC says matches nothing. -/
 theorem JsonLib.Guarantee.pointer_doc_rfc {d : Doc} {m : d.Node} {c : Content} (h : m.Says c)
     (hs : d.options.loneSurrogates ≠ .replace) (p : Pointer) :
     let n : Rfc6901.NonUniqueNames := match d.options.repeatedNames with

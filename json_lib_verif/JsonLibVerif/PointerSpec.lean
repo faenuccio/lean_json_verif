@@ -26,8 +26,8 @@ namespace JsonLib
 open JsonSpec Internal
 
 /-- **The choice for names that are not unique** (`Rfc6901.NonUniqueNames`) that a document makes, by its option for repeated
-names. `keepAll` fails, as RFC 6901 says; `keepFirst` takes the first member of the name, `keepLast` the last. Under `reject`
-no document has a repeated name, since the text is refused; the library takes the last, as for `keepLast`. -/
+names. `keepAll` fails, as RFC 6901 says; `keepFirst` takes the first member of the name, `keepLast` the last. Under
+`reject` a text with a repeated name is refused, so the choice of the last, named here for it, is never used. -/
 @[expose] def ReadOptions.nonUniqueNames (o : ReadOptions) : Rfc6901.NonUniqueNames :=
   match o.repeatedNames with
   | .keepFirst => .first
@@ -305,10 +305,30 @@ theorem nodeStep_answers {m : d.Node} {c : Content} (h : m.Says c) (hs : d.optio
         simp only [hr] at hg ⊢
         rw [List.getLast?_eq_some_getLast (List.cons_ne_nil _ _), List.getLast_cons (List.cons_ne_nil _ _)] at hg
         exact answers_some_some hg
-  | null => have := codeOf_ne (c := .null) nofun nofun; unfold nodeStep; rw [ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.1)), ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.2))]; rfl
-  | bool b => have := codeOf_ne (c := .bool b) nofun nofun; unfold nodeStep; rw [ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.1)), ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.2))]; rfl
-  | number x => have := codeOf_ne (c := .number x) nofun nofun; unfold nodeStep; rw [ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.1)), ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.2))]; rfl
-  | string us => have := codeOf_ne (c := .string us) nofun nofun; unfold nodeStep; rw [ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.1)), ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.2))]; rfl
+  | null =>
+    have := codeOf_ne (c := .null) nofun nofun
+    unfold nodeStep
+    rw [ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.1)),
+      ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.2))]
+    rfl
+  | bool b =>
+    have := codeOf_ne (c := .bool b) nofun nofun
+    unfold nodeStep
+    rw [ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.1)),
+      ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.2))]
+    rfl
+  | number x =>
+    have := codeOf_ne (c := .number x) nofun nofun
+    unfold nodeStep
+    rw [ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.1)),
+      ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.2))]
+    rfl
+  | string us =>
+    have := codeOf_ne (c := .string us) nofun nofun
+    unfold nodeStep
+    rw [ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.1)),
+      ite_eq_right_of_eq_false _ _ (eq_false (hc ▸ this.2))]
+    rfl
 
 /-- What `atPointer?` gives, against what the pointer refers to by RFC 6901. -/
 @[expose] def PointerAnswers (x : Except d.Error (Option d.Node)) (ts : List (List Char)) (c : Content) : Prop :=
