@@ -76,6 +76,7 @@ public import JsonLibVerif.StreamTrace
 public import JsonLibVerif.StreamAccept
 public import JsonLibVerif.StreamMember
 public import JsonLibVerif.StreamOthers
+public import JsonLibVerif.StreamStop
 public import JsonLibVerif.CanonicalError
 public import JsonLibVerif.Forced
 public import JsonLibVerif.LawfulFields

@@ -186,6 +186,8 @@ shortTitle := "Guarantees"
 
 {guarantee JsonLib.Guarantee.stream_agree_others}
 
+{guarantee JsonLib.Guarantee.stream_stop}
+
 # JSON Pointer (RFC 6901)
 
 {guarantee JsonLib.Guarantee.pointer_text}

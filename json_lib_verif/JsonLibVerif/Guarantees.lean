@@ -21,6 +21,7 @@ public import JsonLibVerif.Pointer
 public import JsonLibVerif.StreamPieces
 public import JsonLibVerif.StreamMember
 public import JsonLibVerif.StreamOthers
+public import JsonLibVerif.StreamStop
 
 public section
 
@@ -554,6 +555,40 @@ theorem stream_agree_others {α : Type} [FromJson α] {ps : List ByteArray} {o :
           | _ => true).map (·.1) := by
   rw [ArrayReader.read_join α ps o hs] at h
   exact StreamOthers.read_others hs h
+
+theorem stream_stop {α β : Type} [FromJson α] (f : β → α → Id (ForInStep β)) (init : β) {ps : List ByteArray}
+    {o : StreamOptions} {acc : β} {n : Nat} (hs : (join ps).size + 2 < USize.size)
+    (h : Id.run (ArrayReader.foldPieces f (ArrayReader.start o) init ps) = .ok (.stopped acc n)) :
+    ∃ q p, q ≤ p ∧ p ≤ (join ps).size ∧
+      (∀ ps' : List ByteArray, (join ps').size < USize.size → (join ps').extract 0 p = (join ps).extract 0 p →
+        Id.run (ArrayReader.foldPieces f (ArrayReader.start o) init ps') = .ok (.stopped acc n)) ∧
+      ∃ d, Doc.parseBytes ((join ps).extract 0 q ++ (match o.target with | .root => "]" | .member _ => "]}").toUTF8)
+          { o.read with limits := { o.read.limits with maxBytes := none } } = .ok d ∧
+        ∃ (arr : d.Node) (ns : Array d.Node) (vs : Array α) (m : d.Node), arr.elems? = .ok ns ∧
+          (match o.target with
+            | .root => arr = d.root
+            | .member name => ∃ ms, d.root.allMembers? = .ok ms ∧
+                (ms.filter fun m => m.1.str?.toOption == some name).map (·.2) = #[arr]) ∧
+          ns.mapM (fun n => fromBytes? α n.source { o.read with
+            skipBom := false
+            limits := { o.read.limits with
+              maxBytes := none
+              maxDepth := o.read.limits.maxDepth.map (· - match o.target with | .root => 1 | .member _ => 2) } }) =
+            .ok vs ∧ n = vs.size ∧
+          (∃ (ys : Array α) (y : α) (a : β), vs = ys.push y ∧
+            ys.toList.foldlM (fun b y => match Id.run (f b y) with | .yield b' => some b' | .done _ => none) init =
+              some a ∧ Id.run (f a y) = .done acc) ∧
+          ns.back? = some m ∧ (∃ A, (join ps).extract 0 q = A ++ m.source) ∧
+          (p = q ∨ (p = q + 1 ∧ ∃ b, m.source[0]? = some b ∧ (b = 0x2D ∨ (0x30 ≤ b ∧ b ≤ 0x39)))) := by
+  obtain ⟨q, p, hqp, hp, hfold, d, hd, arr, ns, vs, m, hns, harr, hvs, rest⟩ := StreamStop.stop f init hs h
+  rw [StreamTrace.elemOptions_eq] at hvs
+  rcases ht : o.target with _ | nm
+  · rw [StreamTrace.outer_root ht] at hvs
+    simp only [ht] at hd harr ⊢
+    exact ⟨q, p, hqp, hp, hfold, d, hd, arr, ns, vs, m, hns, harr, hvs, rest⟩
+  · rw [StreamTrace.outer_member ht] at hvs
+    simp only [ht] at hd harr ⊢
+    exact ⟨q, p, hqp, hp, hfold, d, hd, arr, ns, vs, m, hns, harr, hvs, rest⟩
 
 theorem pointer_text (p : Pointer) (s : String) :
     Pointer.parse? (toString p) = some p ∧ (Pointer.parse? s = some p → toString p = s) :=

@@ -150,8 +150,8 @@ notes that are made along the way.
 
 The list is in [`json_lib/README.md`](json_lib/README.md#not-proved). The largest: that derived readers and writers keep to
 the stack; a round trip for data that contain maps or a `Json`; `Doc.parseStream` and `Doc.foldLines`; streams of one array
-(`ArrayReader`, `foldArray`): the guarantees planned in `docs/proposals/streaming.md` (errors and stop; pieces is proved,
-`stream_pieces` and `stream_pieces_fold`, and agreement, `stream_agree` and `stream_agree_others`).
+(`ArrayReader`, `foldArray`): the guarantees planned in `docs/proposals/streaming.md` (errors; pieces is proved,
+`stream_pieces` and `stream_pieces_fold`, agreement, `stream_agree` and `stream_agree_others`, and stop, `stream_stop`).
 
 ### 5. Performance
 

@@ -328,34 +328,58 @@ theorem size_within {o : ReadOptions} {X : List Char} {n B : Nat} (hl : (utf8Str
   · omega
   · next k hk => have := hm k hk; omega
 
-/-- **What the reader reads at the root, a document reads**: where `read` reads one piece `t` with the array at the root,
-`Doc.parseBytes` accepts `t` with the same options. -/
-theorem read_root_accepted [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : t.size < USize.size) {xs : Array α}
+/-- A text with the array at the root, in the form in which `read_root` gives it: the byte order mark, of `B` bytes, the tokens
+`ts`, each after its white space, and the white space `w`. The tokens are `[`, the elements `es` separated by `,`, and `]`; each
+element is read as its value, and has no white space around it. The limit on the depth leaves room for the array, and the text
+is within the limit `maxBytes`, the byte order mark not counted. -/
+structure RootForm [FromJson α] (o : StreamOptions) (t : ByteArray) (B : Nat) (ts : List (ByteArray × Tok α)) (w : ByteArray)
+    (es : List (ByteArray × α)) : Prop where
+  root : o.target = .root
+  bom : B = 0 ∨ (B = 3 ∧ o.read.skipBom = true ∧ ∃ h : 3 ≤ t.size, t[0] = 0xEF ∧ t[1] = 0xBB ∧ t[2] = 0xBF)
+  ws : ∀ p ∈ ts, AllWs p.1
+  ws_end : AllWs w
+  text : t = t.extract 0 B ++ render ts ++ w
+  toks : ts.map (·.2) = .punct 0x5B :: elemsTok es ++ [.punct 0x5D]
+  valid : ∀ e ∈ es, fromBytes? α e.1 (elemOptions o) = .ok e.2 ∧ Tight e.1
+  depth : tooDeep o 1 = false
+  limit : ∀ m, o.read.limits.maxBytes = some m → t.size ≤ m + B
+
+/-- What `read` reads at the root is in this form, and the values returned are those of the elements. -/
+theorem root_form [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : t.size < USize.size) {xs : Array α}
     {others : Array (String × Json)} (h : ArrayReader.read α [t] o = .ok (xs, others)) (hroot : o.target = .root) :
+    ∃ B ts w es, RootForm o t B ts w es ∧ xs.toList = es.map (·.2) := by
+  obtain ⟨r, ts, w, es, ht, htext, hks, hxs, hval, -, hdeep, hlim⟩ := read_root hs h hroot
+  exact ⟨r.bomBytes, ts, w, es, ⟨hroot, ht.bom, ht.ws, ht.ws_end, htext, hks, hval, hdeep, hlim⟩, hxs⟩
+
+/-- **A text with the array at the root, in this form, is a document**: `Doc.parseBytes` accepts it with the options of the
+reader. -/
+theorem RootForm.accepted [FromJson α] {o : StreamOptions} {t : ByteArray} {B : Nat} {ts : List (ByteArray × Tok α)}
+    {w : ByteArray} {es : List (ByteArray × α)} (F : RootForm o t B ts w es) (hs : t.size < USize.size) :
     ∃ d, Doc.parseBytes t o.read = .ok d := by
-  obtain ⟨r, ts, w, es, ht, htext, hks, -, hval, -, hdeep, hlim⟩ := read_root hs h hroot
+  have hks := F.toks
+  have htext := F.text
   obtain ⟨w0, ts1, rfl, -⟩ := snd_cons hks
   rw [ByteArray.append_assoc] at htext
-  obtain ⟨hX, hsz⟩ := body_eq (o := o.read) htext ht.bom (head_ne (b := 0x5B) (ts := ts1) (w := w)
-    (ht.ws _ List.mem_cons_self) (by decide))
+  obtain ⟨hX, hsz⟩ := body_eq (o := o.read) htext F.bom (head_ne (b := 0x5B) (ts := ts1) (w := w)
+    (F.ws _ List.mem_cons_self) (by decide))
   have hes : ∀ e ∈ es, ∃ c, Val o.read.limits.maxDigits e.1.data.toList c ∧ Fine (elemOptions o) c := fun e he => by
-    obtain ⟨d, hd, -⟩ := parse_of_fromBytes (hval e he).1
+    obtain ⟨d, hd, -⟩ := parse_of_fromBytes (F.valid e he).1
     obtain ⟨c, hv, hf, -⟩ := part_of_parse rfl hd
     exact ⟨c, hv, hf⟩
-  obtain ⟨W, R, cs, hW, hWR, hR, hdR, hQ⟩ := array_text _ _ es _ hks ht.ws hes
-  obtain ⟨hw1, hw2⟩ := wsChars_ok ht.ws_end
+  obtain ⟨W, R, cs, hW, hWR, hR, hdR, hQ⟩ := array_text _ _ es _ hks F.ws hes
+  obtain ⟨hw1, hw2⟩ := wsChars_ok F.ws_end
   have hj : JsonText (W ++ R ++ wsChars w) (.array cs) := jsonText_iff.mpr ⟨W, R, wsChars w, hW, hw1, rfl, hR⟩
   have hT : utf8String (W ++ R ++ wsChars w) = (Doc.body t o.read).data.toList := by
     rw [hX, ByteArray.toList_data_append, utf8String_append, hWR, hw2]
   have hdm : (elemOptions o).limits.maxDepth = o.read.limits.maxDepth.map (· - 1) := by
-    rw [elemOptions_eq, outer_root hroot]
+    rw [elemOptions_eq, outer_root F.root]
   refine (Doc.accepted_iff (Doc.declaration_says.2 ⟨hT, hj⟩)).2 ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩
-  · refine size_within (n := (render ((w0, .punct 0x5B) :: ts1) ++ w).size) (B := r.bomBytes) ?_ (by omega)
-      (fun m hm => by have := hlim m hm; omega)
+  · refine size_within (n := (render ((w0, .punct 0x5B) :: ts1) ++ w).size) (B := B) ?_ (by omega)
+      (fun m hm => by have := F.limit m hm; omega)
     rw [hT, hX]; simp
   · intro m hm
     replace hm : o.read.limits.maxDepth = some m := hm
-    have h1 : ¬ m < 1 := by simpa [Stream.tooDeep, hm] using hdeep
+    have h1 : ¬ m < 1 := by simpa [Stream.tooDeep, hm] using F.depth
     have : Content.depthElements cs ≤ m - 1 := Content.depthElements_le.2 fun c hc =>
       (hQ c hc).1 (m - 1) (by rw [hdm, hm]; rfl)
     simp only [Content.depth]
@@ -368,6 +392,14 @@ theorem read_root_accepted [FromJson α] {o : StreamOptions} {t : ByteArray} (hs
     exact (hQ c hc).2.1 us hu
   · simp only [Content.treat?, Option.isSome_map]
     exact treatElements_isSome fun c hc => (hQ c hc).2.2
+
+/-- **What the reader reads at the root, a document reads**: where `read` reads one piece `t` with the array at the root,
+`Doc.parseBytes` accepts `t` with the same options. -/
+theorem read_root_accepted [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : t.size < USize.size) {xs : Array α}
+    {others : Array (String × Json)} (h : ArrayReader.read α [t] o = .ok (xs, others)) (hroot : o.target = .root) :
+    ∃ d, Doc.parseBytes t o.read = .ok d := by
+  obtain ⟨B, ts, w, es, F, -⟩ := root_form hs h hroot
+  exact F.accepted hs
 
 open Internal.Machine in
 theorem blank_mid {A w R : ByteArray} (hw : AllWs w) : Blank (A ++ w ++ R) A.size (A.size + w.size) := by
@@ -467,27 +499,26 @@ theorem array_bytes (es : List (ByteArray × α)) (A Rest w0 : ByteArray) (ts1 :
 theorem tight_iff_bare {x : ByteArray} : Tight x ↔ Internal.Machine.Bare x := Iff.rfl
 
 open Internal.Machine in
-/-- **What the reader reads at the root, a document reads, with the same elements**: where `read` reads one piece `t` with
-the array at the root, `Doc.parseBytes` accepts `t` with the same options; the root is an array whose elements have, in their
-order, the texts `es.map Prod.fst`, from which `fromBytes?` reads the values returned. -/
-theorem read_root_elems [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : t.size < USize.size) {xs : Array α}
-    {others : Array (String × Json)} (h : ArrayReader.read α [t] o = .ok (xs, others)) (hroot : o.target = .root) :
-    ∃ (d : Doc) (ns : Array d.Node) (es : List (ByteArray × α)), Doc.parseBytes t o.read = .ok d ∧ d.root.elems? = .ok ns ∧
-      ns.map Doc.Node.source = (es.map Prod.fst).toArray ∧ xs.toList = es.map Prod.snd ∧
-      ∀ e ∈ es, fromBytes? α e.1 (elemOptions o) = .ok e.2 := by
-  obtain ⟨d, hd⟩ := read_root_accepted hs h hroot
-  obtain ⟨r, ts, w, es, ht, htext, hks, hxs, hval, -, -, -⟩ := read_root hs h hroot
+/-- **A text with the array at the root, in this form, is a document with the same elements**: `Doc.parseBytes` accepts it
+with the options of the reader, and the root is an array whose elements have, in their order, the texts `es.map Prod.fst`. -/
+theorem RootForm.sources [FromJson α] {o : StreamOptions} {t : ByteArray} {B : Nat} {ts : List (ByteArray × Tok α)}
+    {w : ByteArray} {es : List (ByteArray × α)} (F : RootForm o t B ts w es) (hs : t.size < USize.size) :
+    ∃ (d : Doc) (ns : Array d.Node), Doc.parseBytes t o.read = .ok d ∧ d.root.elems? = .ok ns ∧
+      ns.map Doc.Node.source = (es.map Prod.fst).toArray := by
+  obtain ⟨d, hd⟩ := F.accepted hs
+  have hks := F.toks
+  have htext := F.text
   obtain ⟨w0, ts1, rfl, hts1⟩ := snd_cons hks
   rw [ByteArray.append_assoc] at htext
-  obtain ⟨hX, -⟩ := body_eq (o := o.read) htext ht.bom (head_ne (b := 0x5B) (ts := ts1) (w := w)
-    (ht.ws _ List.mem_cons_self) (by decide))
+  obtain ⟨hX, -⟩ := body_eq (o := o.read) htext F.bom (head_ne (b := 0x5B) (ts := ts1) (w := w)
+    (F.ws _ List.mem_cons_self) (by decide))
   have hb : d.bytes = ByteArray.empty ++ render ((w0, .punct 0x5B) :: ts1) ++ w := by
     rw [(Doc.parse_says hd).2.1, hX, ByteArray.empty_append]
   obtain ⟨ps, E, hps, hA⟩ := array_bytes es ByteArray.empty w w0 ts1 hts1
-    (fun p hp => ht.ws p (List.mem_cons_of_mem _ hp))
+    (fun p hp => F.ws p (List.mem_cons_of_mem _ hp))
   have hw : Blank d.bytes 0 w0.size := by
     have := blank_mid (A := ByteArray.empty) (R := ByteArray.empty.push 0x5B ++ render ts1 ++ w)
-      (ht.ws _ List.mem_cons_self)
+      (F.ws _ List.mem_cons_self)
     rw [hb]
     simp only [render, Tok.bytes, ByteArray.append_assoc, ByteArray.size_empty, Nat.zero_add] at this ⊢
     exact this
@@ -496,11 +527,23 @@ theorem read_root_elems [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : 
     have hm : p.2 ∈ es.map Prod.fst := hps ▸ List.mem_map_of_mem hp
     obtain ⟨e, he, he2⟩ := List.mem_map.1 hm
     rw [← he2]
-    exact ⟨(doc_of_fromBytes rfl (hval e he).1).choose, (doc_of_fromBytes rfl (hval e he).1).choose_spec,
-      tight_iff_bare.1 (hval e he).2⟩
+    exact ⟨(doc_of_fromBytes rfl (F.valid e he).1).choose, (doc_of_fromBytes rfl (F.valid e he).1).choose_spec,
+      tight_iff_bare.1 (F.valid e he).2⟩
   obtain ⟨-, -, ns, hns, hsz, hpl⟩ := root_elems hw hA hdocs
-  refine ⟨d, ns, es, hd, hns, ?_, hxs, fun e he => (hval e he).1⟩
+  refine ⟨d, ns, hd, hns, ?_⟩
   rw [sources_eq hsz hpl, hps]
+
+/-- **What the reader reads at the root, a document reads, with the same elements**: where `read` reads one piece `t` with
+the array at the root, `Doc.parseBytes` accepts `t` with the same options; the root is an array whose elements have, in their
+order, the texts `es.map Prod.fst`, from which `fromBytes?` reads the values returned. -/
+theorem read_root_elems [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : t.size < USize.size) {xs : Array α}
+    {others : Array (String × Json)} (h : ArrayReader.read α [t] o = .ok (xs, others)) (hroot : o.target = .root) :
+    ∃ (d : Doc) (ns : Array d.Node) (es : List (ByteArray × α)), Doc.parseBytes t o.read = .ok d ∧ d.root.elems? = .ok ns ∧
+      ns.map Doc.Node.source = (es.map Prod.fst).toArray ∧ xs.toList = es.map Prod.snd ∧
+      ∀ e ∈ es, fromBytes? α e.1 (elemOptions o) = .ok e.2 := by
+  obtain ⟨B, ts, w, es, F, hxs⟩ := root_form hs h hroot
+  obtain ⟨d, ns, hd, hns, hsrc⟩ := F.sources hs
+  exact ⟨d, ns, es, hd, hns, hsrc, hxs, fun e he => (F.valid e he).1⟩
 
 /-- The bytes `x` are a name `K`, the string `us`, with white space around it. -/
 @[expose] def NameB (md : Option Nat) (x : List UInt8) (us : List UInt16) : Prop :=
@@ -705,12 +748,49 @@ theorem treat_object {o : StreamOptions} {ms : List (StreamTrace.Member α)} {ps
     simp [hrej, RepeatedNames.apply, this]
   · simp [hrej]
 
-/-- **What the reader reads in a member, a document reads**: where `read` reads one piece `t` with the array as the value of a
-member, `Doc.parseBytes` accepts `t` with the same options. -/
-theorem read_member_accepted [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : t.size < USize.size) {xs : Array α}
+/-- A text with the array in a member, in the form in which `read_member` gives it: the byte order mark, of `B` bytes, the tokens
+`ts`, each after its white space, and the white space `w`. The tokens are `{`, the members separated by `,`, and `}`; one member
+is that with the array, named `nm`, with the elements `es`; the others have other names. Each name is read as its string, each
+other member as its tree and each element as its value, with no white space around them. With `repeatedNames := .reject` the
+names are distinct; the limit on the depth leaves room for the object and the array, and the text is within the limit
+`maxBytes`, the byte order mark not counted. -/
+structure MemberForm [FromJson α] (o : StreamOptions) (t : ByteArray) (B : Nat) (ts : List (ByteArray × Tok α)) (w : ByteArray)
+    (before : List (StreamTrace.Member α)) (x : ByteArray) (nm : String) (es : List (ByteArray × α))
+    (after : List (StreamTrace.Member α)) : Prop where
+  target : o.target = .member nm
+  bom : B = 0 ∨ (B = 3 ∧ o.read.skipBom = true ∧ ∃ h : 3 ≤ t.size, t[0] = 0xEF ∧ t[1] = 0xBB ∧ t[2] = 0xBF)
+  ws : ∀ p ∈ ts, AllWs p.1
+  ws_end : AllWs w
+  text : t = t.extract 0 B ++ render ts ++ w
+  toks : ts.map (·.2) = objPre (before ++ .target x nm es :: after) ++ [.punct 0x7D]
+  fit : ∀ m ∈ before ++ after, m.isTarget = false ∧ m.Fits o
+  valid : ∀ m ∈ before ++ .target x nm es :: after, m.Valid o
+  distinct : o.read.repeatedNames = .reject → ((before ++ .target x nm es :: after).map StreamTrace.Member.name).Nodup
+  depth : tooDeep o 2 = false
+  limit : ∀ m, o.read.limits.maxBytes = some m → t.size ≤ m + B
+
+/-- What `read` reads in a member is in this form; the values returned are those of the elements, and the other members
+returned are those kept. -/
+theorem member_form [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : t.size < USize.size) {xs : Array α}
     {others : Array (String × Json)} (h : ArrayReader.read α [t] o = .ok (xs, others)) {nm : String}
-    (hm : o.target = .member nm) : ∃ d, Doc.parseBytes t o.read = .ok d := by
-  obtain ⟨r, ts, w, before, x, es, after, ht, htext, hks, -, hval, -, -, hnd, hdeep, hlim⟩ := read_member hs h hm
+    (hm : o.target = .member nm) :
+    ∃ B ts w before x es after, MemberForm o t B ts w before x nm es after ∧ xs.toList = es.map (·.2) ∧
+      others = (keepOthers o.read.repeatedNames ((before ++ after).flatMap Member.pairs)).1.filterMap id := by
+  obtain ⟨r, ts, w, before, x, es, after, ht, htext, hks, hfit, hval, hxs, ho, hnd, hdeep, hlim⟩ := read_member hs h hm
+  exact ⟨r.bomBytes, ts, w, before, x, es, after,
+    ⟨hm, ht.bom, ht.ws, ht.ws_end, htext, hks, hfit, hval, hnd, hdeep, hlim⟩, hxs, ho⟩
+
+/-- **A text with the array in a member, in this form, is a document**: `Doc.parseBytes` accepts it with the options of the
+reader. -/
+theorem MemberForm.accepted [FromJson α] {o : StreamOptions} {t : ByteArray} {B : Nat} {ts : List (ByteArray × Tok α)}
+    {w : ByteArray} {before after : List (StreamTrace.Member α)} {x : ByteArray} {nm : String} {es : List (ByteArray × α)}
+    (F : MemberForm o t B ts w before x nm es after) (hs : t.size < USize.size) : ∃ d, Doc.parseBytes t o.read = .ok d := by
+  have hm := F.target
+  have hdeep := F.depth
+  have hks := F.toks
+  have hval := F.valid
+  have hnd := F.distinct
+  have htext := F.text
   obtain ⟨m0, ms0, hms⟩ : ∃ m0 ms0, before ++ StreamTrace.Member.target x nm es :: after = m0 :: ms0 := by
     cases before with
     | nil => exact ⟨_, _, rfl⟩
@@ -720,16 +800,16 @@ theorem read_member_accepted [FromJson α] {o : StreamOptions} {t : ByteArray} (
   simp only [objPre, List.cons_append] at hks'
   obtain ⟨w0, ts1, rfl, -⟩ := snd_cons hks'
   rw [ByteArray.append_assoc] at htext
-  obtain ⟨hX, hsz⟩ := body_eq (o := o.read) htext ht.bom (head_ne (b := 0x7B) (ts := ts1) (w := w)
-    (ht.ws _ List.mem_cons_self) (by decide))
-  obtain ⟨W, R, ps, hW, hWR, hR, hdR, hg⟩ := object_text hm hdeep m0 ms0 _ hks ht.ws hval
-  obtain ⟨hw1, hw2⟩ := wsChars_ok ht.ws_end
+  obtain ⟨hX, hsz⟩ := body_eq (o := o.read) htext F.bom (head_ne (b := 0x7B) (ts := ts1) (w := w)
+    (F.ws _ List.mem_cons_self) (by decide))
+  obtain ⟨W, R, ps, hW, hWR, hR, hdR, hg⟩ := object_text hm hdeep m0 ms0 _ hks F.ws hval
+  obtain ⟨hw1, hw2⟩ := wsChars_ok F.ws_end
   have hj : JsonText (W ++ R ++ wsChars w) (.object ps) := jsonText_iff.mpr ⟨W, R, wsChars w, hW, hw1, rfl, hR⟩
   have hT : utf8String (W ++ R ++ wsChars w) = (Doc.body t o.read).data.toList := by
     rw [hX, ByteArray.toList_data_append, utf8String_append, hWR, hw2]
   refine (Doc.accepted_iff (Doc.declaration_says.2 ⟨hT, hj⟩)).2 ⟨⟨?_, ?_, ?_, ?_⟩, treat_object hg hnd⟩
-  · refine size_within (n := (render ((w0, .punct 0x7B) :: ts1) ++ w).size) (B := r.bomBytes) ?_ (by omega)
-      (fun m hm => by have := hlim m hm; omega)
+  · refine size_within (n := (render ((w0, .punct 0x7B) :: ts1) ++ w).size) (B := B) ?_ (by omega)
+      (fun m hm => by have := F.limit m hm; omega)
     rw [hT, hX]; simp
   · intro m hm'
     replace hm' : o.read.limits.maxDepth = some m := hm'
@@ -748,6 +828,14 @@ theorem read_member_accepted [FromJson α] {o : StreamOptions} {t : ByteArray} (
     rcases hu with rfl | hu
     · exact hgp.1.1
     · exact hgp.2.2.1 us hu
+
+/-- **What the reader reads in a member, a document reads**: where `read` reads one piece `t` with the array as the value of a
+member, `Doc.parseBytes` accepts `t` with the same options. -/
+theorem read_member_accepted [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : t.size < USize.size) {xs : Array α}
+    {others : Array (String × Json)} (h : ArrayReader.read α [t] o = .ok (xs, others)) {nm : String}
+    (hm : o.target = .member nm) : ∃ d, Doc.parseBytes t o.read = .ok d := by
+  obtain ⟨B, ts, w, before, x, es, after, F, -, -⟩ := member_form hs h hm
+  exact F.accepted hs
 
 theorem mapM_ok {β γ ε : Type} (g : β → Except ε γ) : ∀ es : List (β × γ), (∀ e ∈ es, g e.1 = .ok e.2) →
     (es.map Prod.fst).mapM g = .ok (es.map Prod.snd)
