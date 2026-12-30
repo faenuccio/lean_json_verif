@@ -49,9 +49,9 @@ theorem index_succ {s : String} {i : USize} (h : i < s.utf8ByteSize.toUSize) : (
 
 /-- The flags of the bytes from `i` on and `acc`, joined by "or".
 
-The C compiler joins 32 bytes at a time, but only if there is one test in each round. So the end is computed from the size of the string
-here in the loop, where it also proves that the position is inside the string. With a second test for that, each byte is looked at by
-itself, which takes about twelve times as long. No theorem shows this; `lake test` compares the time. -/
+The C compiler joins 32 bytes at a time, but only if there is one test in each round. So the end is computed from the size of the
+string here in the loop, where it also proves that the position is inside the string. With a second test for that, each byte is
+looked at by itself, which takes about twelve times as long. No theorem shows this; `lake test` compares the time. -/
 def joinFlags (m : UInt8) (s : @& String) (i : USize) (acc : UInt8) : UInt8 :=
   if h : i < s.utf8ByteSize.toUSize then
     joinFlags m s (i + 1) (acc ||| escapeFlag m (s.getUTF8Byte ⟨i.toNat⟩ (index_lt h)))
@@ -67,12 +67,14 @@ def allCopiedFast (ascii : Bool) (s : @& String) (i : Nat) : Bool :=
 
 theorem escapeFlag_eq_zero (ascii : Bool) (b : UInt8) :
     escapeFlag (if ascii then 0x80 else 0) b = 0 ↔ isCopied ascii b = true := by
-  have : ∀ a : Bool, ∀ n < 256, escapeFlag (if a then 0x80 else 0) (.ofNat n) = 0 ↔ isCopied a (.ofNat n) = true := by decide +kernel
+  have : ∀ a : Bool, ∀ n < 256, escapeFlag (if a then 0x80 else 0) (.ofNat n) = 0 ↔ isCopied a (.ofNat n) = true := by
+    decide +kernel
   simpa using this ascii b.toNat b.toNat_lt
 
 theorem joinFlags_eq_zero {ascii : Bool} {s : String} {i : USize} {acc : UInt8} :
     joinFlags (if ascii then 0x80 else 0) s i acc = 0 ↔ acc = 0 ∧
-      ∀ j, i.toNat ≤ j → j < s.utf8ByteSize.toUSize.toNat → ∀ hj : j < s.utf8ByteSize, isCopied ascii (s.getUTF8Byte ⟨j⟩ hj) = true := by
+      ∀ j, i.toNat ≤ j → j < s.utf8ByteSize.toUSize.toNat → ∀ hj : j < s.utf8ByteSize,
+        isCopied ascii (s.getUTF8Byte ⟨j⟩ hj) = true := by
   fun_induction joinFlags (if ascii then 0x80 else 0) s i acc with
   | case1 i acc h ih =>
     rw [ih, UInt8.or_eq_zero_iff, escapeFlag_eq_zero, index_succ h, and_assoc]
@@ -134,9 +136,9 @@ def pushString (ascii : Bool) (out : String) (s : @& String) : String :=
   let out := if allCopied ascii s 0 then out ++ s else s.foldl (pushEscaped ascii) out
   out.push '"'
 
-/-! In the compiled program, the text between two escapes is copied as a whole if the string has few of them. A copy costs more than a
-few characters one by one, so it pays only if there is less than about one escape in 64 bytes. Ordinary text in lines of 40 or 50
-characters has more. No theorem is about this choice; the output is the same either way. -/
+/-! In the compiled program, the text between two escapes is copied as a whole if the string has few of them. A copy costs more
+than a few characters one by one, so it pays only if there is less than about one escape in 64 bytes. Ordinary text in lines of 40
+or 50 characters has more. No theorem is about this choice; the output is the same either way. -/
 
 /-- `e`, but at most the size of the string. -/
 @[inline] def endIn (s : @& String) (e : USize) : USize :=
@@ -147,8 +149,8 @@ theorem lt_endIn {s : String} {i e : USize} : i < endIn s e ↔ i.toNat < e.toNa
   simp only [endIn, USize.lt_iff_toNat_lt]
   split <;> omega
 
-/-- The number of bytes from `i` to `e` that are not copied, and `acc`; right up to 255. As in `joinFlags`, the C compiler takes many
-bytes at a time, and only because there is one test in each round. -/
+/-- The number of bytes from `i` to `e` that are not copied, and `acc`; right up to 255. As in `joinFlags`, the C compiler takes
+many bytes at a time, and only because there is one test in each round. -/
 def addFlags (m : UInt8) (s : @& String) (i e : USize) (acc : UInt8) : UInt8 :=
   if h : i < endIn s e then
     addFlags m s (i + 1) e (acc + (escapeFlag m (s.getUTF8Byte ⟨i.toNat⟩ (index_lt (lt_endIn.1 h).2)) != 0).toUInt8)
@@ -182,14 +184,15 @@ theorem addFlags_eq_zero {ascii : Bool} {s : String} {i e : USize} {acc : UInt8}
   | case2 i acc h =>
     exact ⟨h0, fun j hij hj hw _ => absurd (lt_endIn.2 ⟨by omega, USize.lt_iff_toNat_lt.2 (by omega)⟩) h⟩
 
-/-- `n` and the number of bytes from `i` on that are not copied. They are added in blocks of 128, whose number fits into a byte. -/
+/-- `n` and the number of bytes from `i` on that are not copied. They are added in blocks of 128, whose number fits into
+a byte. -/
 def countEscapes (m : UInt8) (s : @& String) (i n : Nat) : Nat :=
   if i < s.utf8ByteSize then countEscapes m s (i + 128) (n + (addFlags m s i.toUSize (i + 128).toUSize 0).toNat) else n
 termination_by s.utf8ByteSize - i
 decreasing_by omega
 
-/-- The string has more than 96 bytes, and less than one in 64 needs an escape. In a shorter one to count takes up to a tenth of the time
-of writing, and is in vain if there are two. -/
+/-- The string has more than 96 bytes, and less than one in 64 needs an escape. In a shorter one to count takes up to a tenth of
+the time of writing, and is in vain if there are two. -/
 @[inline] def isSparse (ascii : Bool) (s : @& String) : Bool :=
   96 < s.utf8ByteSize && countEscapes (if ascii then 0x80 else 0) s 0 0 * 64 < s.utf8ByteSize
 
@@ -235,7 +238,8 @@ theorem copiedEnd_spec (ascii : Bool) (s : String) (i : Nat) : i ≤ copiedEnd a
     · exact ih.2 j (by omega) hj hs
   | case2 | case3 => exact ⟨Nat.le_refl _, fun j _ _ => by omega⟩
 
-/-- The first byte from `i` on that is not copied, or the end: `copiedEnd`, but in blocks of 64 bytes as long as they are copied. -/
+/-- The first byte from `i` on that is not copied, or the end: `copiedEnd`, but in blocks of 64 bytes as long as they are
+copied. -/
 def runEnd (ascii : Bool) (s : @& String) (i : Nat) : Nat := copiedEnd ascii s (copiedBlocks ascii s i)
 
 theorem runEnd_spec (ascii : Bool) (s : String) (i : Nat) : i ≤ runEnd ascii s i ∧
@@ -255,8 +259,9 @@ theorem le_runEnd (ascii : Bool) {s : String} (p : s.Pos) :
 
 /-- Append the characters from `p` on: the text up to the next escape is copied as a whole, then comes the escape.
 
-The text always ends between two characters, since the bytes of one character are all copied or begin with one that is not. This is
-tested and not proved: the branch `else p` is never expected to run. It would be right too, and then one character is written. -/
+The text always ends between two characters, since the bytes of one character are all copied or begin with one that is not. This
+is tested and not proved: the branch `else p` is never expected to run. It would be right too, and then one character is
+written. -/
 def pushRuns (ascii : Bool) (s : @& String) (p : s.Pos) (out : String) : String :=
   let k := runEnd ascii s p.offset.byteIdx
   let q := if hk : (⟨k⟩ : String.Pos.Raw).IsValid s then s.pos ⟨k⟩ hk else p
@@ -312,7 +317,8 @@ theorem foldl_copied {ascii : Bool} : ∀ {l : List Char}, (∀ c ∈ l, ∀ b �
 
 /-- If all bytes from `p` to `q` are copied, the text from `p` on is written by copying it up to `q` and writing the rest. -/
 theorem extract_copied {ascii : Bool} {s : String} {p q : s.Pos} {A B : String} (h : p.Splits A B) (hpq : p ≤ q)
-    (hc : ∀ j, p.offset.byteIdx ≤ j → j < q.offset.byteIdx → ∀ hj : j < s.utf8ByteSize, isCopied ascii (s.getUTF8Byte ⟨j⟩ hj) = true)
+    (hc : ∀ j, p.offset.byteIdx ≤ j → j < q.offset.byteIdx → ∀ hj : j < s.utf8ByteSize,
+      isCopied ascii (s.getUTF8Byte ⟨j⟩ hj) = true)
     (out : String) : ∃ A' B', q.Splits A' B' ∧
       B.toList.foldl (pushEscaped ascii) out = B'.toList.foldl (pushEscaped ascii) (out ++ s.extract p q) := by
   refine ⟨_, _, q.splits, ?_⟩
@@ -343,7 +349,8 @@ theorem extract_copied {ascii : Bool} {s : String} {p q : s.Pos} {A B : String} 
 theorem pushRuns_eq {ascii : Bool} {s : String} {p : s.Pos} {out A B : String} (h : p.Splits A B) :
     pushRuns ascii s p out = B.toList.foldl (pushEscaped ascii) out := by
   have hc : ∀ p : s.Pos, let q := if hk : (⟨runEnd ascii s p.offset.byteIdx⟩ : String.Pos.Raw).IsValid s then s.pos _ hk else p
-      ∀ j, p.offset.byteIdx ≤ j → j < q.offset.byteIdx → ∀ hj : j < s.utf8ByteSize, isCopied ascii (s.getUTF8Byte ⟨j⟩ hj) = true := by
+      ∀ j, p.offset.byteIdx ≤ j → j < q.offset.byteIdx → ∀ hj : j < s.utf8ByteSize,
+        isCopied ascii (s.getUTF8Byte ⟨j⟩ hj) = true := by
     intro p q j hj hq
     by_cases hk : (⟨runEnd ascii s p.offset.byteIdx⟩ : String.Pos.Raw).IsValid s
     · simp only [q, dite_eq_left hk] at hq
@@ -400,8 +407,8 @@ def decimalDigits (n : Nat) : String :=
   if isWord n then n.repr
   else pushHalves "" n (powers (log2 n / 3 + 1) 18 (10 ^ 18) [] (log2 n)).1
 
-/-! The compiled program pushes the digits of a machine word straight into the output: `Nat.repr` makes a string for them, which is
-appended and dropped. -/
+/-! The compiled program pushes the digits of a machine word straight into the output: `Nat.repr` makes a string for them, which
+is appended and dropped. -/
 
 @[inline] def digitOf (u : UInt64) : Char := .ofUInt8 (48 + u.toUInt8)
 
@@ -461,7 +468,8 @@ theorem pushWord_toList (out : String) (u : UInt64) : (pushWord out u).toList = 
 /-- The four digits of `x < 10000`, with zeros in front. -/
 @[inline] def pushFour (out : String) (x : UInt64) : String := pushTwo (pushTwo out (x / 100)) (x % 100)
 
-/-- The eight digits of `x < 10^8`, with zeros in front: all of them written one after the other, by divisions by constants that do not wait for each other. -/
+/-- The eight digits of `x < 10^8`, with zeros in front: all of them written one after the other, by divisions by constants that
+do not wait for each other. -/
 @[inline] def pushEight (out : String) (x : UInt64) : String := pushFour (pushFour out (x / 10000)) (x % 10000)
 
 /-- The digits of `u < 10^4`, without a call. -/
@@ -481,7 +489,9 @@ theorem pushWord_toList (out : String) (u : UInt64) : (pushWord out u).toList = 
 /-- The digits of `u ≥ 10^6`: the last four or eight at a time. -/
 def pushLarge (out : String) (u : UInt64) : String :=
   if u < 100000000 then pushFour (pushSmall out (u / 10000)) (u % 10000)
-  else pushEight (if u / 100000000 < 1000000 then pushSmall out (u / 100000000) else pushLarge out (u / 100000000)) (u % 100000000)
+  else
+    pushEight (if u / 100000000 < 1000000 then pushSmall out (u / 100000000) else pushLarge out (u / 100000000))
+      (u % 100000000)
 termination_by u.toNat
 decreasing_by
   rename_i h _
@@ -624,8 +634,8 @@ theorem pushTiny_toList (out : String) {u : UInt64} (h4 : u.toNat < 10000) :
       have e2 : (u % 100).toNat = u.toNat % 100 := by rw [UInt64.toNat_mod]; rfl
       have q1 : u.toNat % 100 / 10 = u.toNat / 10 % 10 := by omega
       have q2 : u.toNat % 100 % 10 = u.toNat % 10 := by omega
-      rw [pushTwo_toList (r := u % 100) _ (by rw [e2]; omega), pushTwo_toList (r := u / 100) _ (by rw [e1]; omega), e1, e2, toDigits_hundred h2,
-        toDigits_two (by omega : 10 ≤ u.toNat / 100) (by omega)]
+      rw [pushTwo_toList (r := u % 100) _ (by rw [e2]; omega), pushTwo_toList (r := u / 100) _ (by rw [e1]; omega), e1, e2,
+        toDigits_hundred h2, toDigits_two (by omega : 10 ≤ u.toNat / 100) (by omega)]
       simp only [List.append_assoc, List.cons_append, List.nil_append, q1, q2]
 
 theorem pushSix_toList (out : String) {u : UInt64} (h4 : 10000 ≤ u.toNat) (hu : u.toNat < 1000000) :
@@ -647,8 +657,9 @@ theorem pushSix_toList (out : String) {u : UInt64} (h4 : 10000 ≤ u.toNat) (hu 
       have h5 : 100000 ≤ u.toNat := by simp [UInt64.lt_iff_toNat_lt] at h5; omega
       rw [pushTwo_toList (r := u / 10000) _ (by rw [e1]; omega), e1, toDigits_two (by omega : 10 ≤ u.toNat / 10000) (by omega)]
   simp only
-  rw [pushTwo_toList (r := u % 10000 % 100) _ (by rw [r2]; omega), pushTwo_toList (r := u % 10000 / 100) _ (by rw [r1]; omega), head, r1, r2, toDigits_hundred (by omega : 100 ≤ u.toNat),
-    toDigits_hundred (by omega : 100 ≤ u.toNat / 100), Nat.div_div_eq_div_mul]
+  rw [pushTwo_toList (r := u % 10000 % 100) _ (by rw [r2]; omega), pushTwo_toList (r := u % 10000 / 100) _ (by rw [r1]; omega),
+    head, r1, r2, toDigits_hundred (by omega : 100 ≤ u.toNat), toDigits_hundred (by omega : 100 ≤ u.toNat / 100),
+    Nat.div_div_eq_div_mul]
   have q1 : u.toNat % 100 / 10 = u.toNat / 10 % 10 := by omega
   have q2 : u.toNat % 100 % 10 = u.toNat % 10 := by omega
   have q3 : u.toNat / 100 % 100 / 10 = u.toNat / 100 / 10 % 10 := by omega
@@ -704,7 +715,8 @@ theorem pushInteger_toList (out : String) (u : UInt64) : (pushInteger out u).toL
   · next h => exact pushTiny_toList out (by simpa [UInt64.lt_iff_toNat_lt] using h)
   · next h =>
     split
-    · next h6 => exact pushSix_toList out (by simp [UInt64.lt_iff_toNat_lt] at h; omega) (by simpa [UInt64.lt_iff_toNat_lt] using h6)
+    · next h6 =>
+      exact pushSix_toList out (by simp [UInt64.lt_iff_toNat_lt] at h; omega) (by simpa [UInt64.lt_iff_toNat_lt] using h6)
     · next h6 => exact pushLarge_toList out u (by simp [UInt64.lt_iff_toNat_lt] at h6; omega)
 
 theorem pushInteger_eq (out : String) (u : UInt64) : pushInteger out u = pushWord out u := by
@@ -798,7 +810,8 @@ theorem lastDigits_length : ∀ (f n : Nat), (lastDigits n f).length = f
   | 0, _ => rfl
   | f + 1, n => by rw [lastDigits, List.length_append, lastDigits_length f]; rfl
 
-theorem pushPadded_nil (out : String) {n : Nat} (h : n < 10 ^ 18) : (pushPadded out n []).toList = out.toList ++ lastDigits n 18 := by
+theorem pushPadded_nil (out : String) {n : Nat} (h : n < 10 ^ 18) :
+    (pushPadded out n []).toList = out.toList ++ lastDigits n 18 := by
   rw [pushPadded, lastDigits_eq (by decide) h]
   simp only [String.toList_append, pushMany_toList, Nat.toList_repr, repr_size, List.append_assoc]
 
@@ -830,8 +843,9 @@ theorem pushHalves_toList {ps : List Nat} {w : Nat} (h : Powers ps w) :
     rw [pushHalves]
     split
     · exact ih ‹_›
-    · rw [pushPadded_toList h (Nat.mod_lt _ (Nat.pow_pos (by decide))), ih (Nat.div_lt_of_lt_mul (by rwa [← Nat.pow_add, ← Nat.two_mul])),
-        lastDigits_mod, List.append_assoc, ← toDigits_lastDigits _ n (by omega)]
+    · rw [pushPadded_toList h (Nat.mod_lt _ (Nat.pow_pos (by decide))),
+        ih (Nat.div_lt_of_lt_mul (by rwa [← Nat.pow_add, ← Nat.two_mul])), lastDigits_mod, List.append_assoc,
+        ← toDigits_lastDigits _ n (by omega)]
 
 theorem decimalDigits_eq (n : Nat) : decimalDigits n = n.repr := by
   rw [← String.toList_inj, Nat.toList_repr]
@@ -871,11 +885,12 @@ def pushFixed (out : String) (c f : Nat) : String :=
 
 theorem pushFixed_toList (out : String) {c f : Nat} (hf : f ≠ 0) :
     (pushFixed out c f).toList = out.toList ++ Nat.toDigits 10 (c / 10 ^ f) ++ '.' :: lastDigits c f := by
-  rw [← lastDigits_mod, lastDigits_eq (Nat.pos_of_ne_zero hf) (Nat.mod_lt _ (Nat.pow_pos (by decide))), pushFixed, ite_eq_right hf]
+  rw [← lastDigits_mod, lastDigits_eq (Nat.pos_of_ne_zero hf) (Nat.mod_lt _ (Nat.pow_pos (by decide))), pushFixed,
+    ite_eq_right hf]
   simp only [pow10_eq, decimalDigits_eq, String.toList_append, pushMany_toList, String.toList_push, Nat.toList_repr, repr_size,
     List.append_assoc, List.cons_append, List.nil_append]
 
-/-- `s` with a point at `p`. -/
+/-- Append `s` with a point inserted at `p`. -/
 @[inline] def pushCut (out s : String) (p : s.Pos) : String :=
   ((out ++ s.extract s.startPos p).push '.') ++ s.extract p s.endPos
 
@@ -920,15 +935,15 @@ theorem pushFixed_cut (out : String) {c f k : Nat} (hf : 0 < f) (hk0 : 0 < k) (h
   have hk' : (Nat.toDigits 10 (c / 10 ^ f)).length = k := by omega
   simp [List.take_left' hk', List.drop_left' hk']
 
-/-- `pushFixed` with the digits of `c` computed once. -/
-@[noinline] def pushFixedOnce (out : String) (c f : Nat) : String :=
+/-- `pushFixed` for a large `c` and `f ≠ 0`, with the digits of `c` computed once. -/
+@[noinline] def pushFixedBig (out : String) (c f : Nat) : String :=
   let s := decimalDigits c
   let n := s.utf8ByteSize
   if f < n then pushCut out s (s.pos ⟨n - f⟩ (digits_isValid (decimalDigits_digits c) (Nat.sub_le _ _)))
   else pushMany '0' (f - n) ((out.push '0').push '.') ++ s
 
-theorem pushFixedOnce_eq (out : String) {c f : Nat} (hf : f ≠ 0) : pushFixedOnce out c f = pushFixed out c f := by
-  simp only [pushFixedOnce, decimalDigits_eq, repr_size]
+theorem pushFixedBig_eq (out : String) {c f : Nat} (hf : f ≠ 0) : pushFixedBig out c f = pushFixed out c f := by
+  simp only [pushFixedBig, decimalDigits_eq, repr_size]
   split
   · next h => exact (pushFixed_cut out (Nat.pos_of_ne_zero hf) (Nat.sub_pos_of_lt h) (Nat.sub_add_cancel (Nat.le_of_lt h)) _).symm
   · next h =>
@@ -938,17 +953,19 @@ theorem pushFixedOnce_eq (out : String) {c f : Nat} (hf : f ≠ 0) : pushFixedOn
 
 /-- `pushFixed` in the compiled program. -/
 def pushFixedFast (out : String) (c f : Nat) : String :=
-  if f ≠ 0 ∧ c ≤ 0x7FFFFFFFFFFFFFFF then pushPoint out c.toUInt64 f
-  else if f ≠ 0 then pushFixedOnce out c f else pushFixed out c f
+  if f = 0 then pushDigits out c
+  else if c ≤ 0x7FFFFFFFFFFFFFFF then pushPoint out c.toUInt64 f
+  else pushFixedBig out c f
 
 @[csimp] theorem pushFixed_fast : @pushFixed = @pushFixedFast := by
   funext out c f
   unfold pushFixedFast
   split
-  · next h => rw [← String.toList_inj, pushPoint_toList, toNat_word h.2, pushFixed_toList out h.1]
-  · split
-    · next hf => exact (pushFixedOnce_eq out hf).symm
-    · rfl
+  · next hf => rw [pushFixed, ite_eq_left hf]
+  · next hf =>
+    split
+    · next h => rw [← String.toList_inj, pushPoint_toList, toNat_word h, pushFixed_toList out hf]
+    · exact (pushFixedBig_eq out hf).symm
 
 /-- `c · 10^x` with one digit before the point: `d.ddde±y`. -/
 def pushScientific (out : String) (c : Nat) (x : Int) : String :=
@@ -987,7 +1004,7 @@ def isTiny (c f : Nat) : Bool :=
 def pushParts (out : String) (neg : Bool) (coeff : @& Nat) (exp : @& Int) (js : Bool) : String :=
   let out := if neg then out.push '-' else out
   if 0 ≤ exp then
-    if exp ≤ 20 ∧ (js = false ∨ (decimalDigits coeff).utf8ByteSize + exp.toNat ≤ 21) then
+    if exp ≤ 20 ∧ (js = false ∨ coeff < pow10 (21 - exp.toNat)) then
       pushMany '0' exp.toNat (pushDigits out coeff)
     else pushScientific out coeff exp
   else if isTiny coeff exp.natAbs then pushScientific out coeff exp
@@ -1006,7 +1023,8 @@ theorem toDigits_zeros {c : Nat} (hc : c ≠ 0) : ∀ k, Nat.toDigits 10 (c * 10
   | k + 1 => by
     have : 0 < c * 10 ^ k := Nat.mul_pos (Nat.pos_of_ne_zero hc) (Nat.pow_pos (by decide))
     rw [Nat.pow_succ, ← Nat.mul_assoc, Nat.toDigits_of_base_le (by decide) (by omega), Nat.mul_div_cancel _ (by decide),
-      Nat.mul_mod_left, toDigits_zeros hc k, List.replicate_succ', List.append_assoc, show Nat.digitChar 0 = '0' by decide +kernel]
+      Nat.mul_mod_left, toDigits_zeros hc k, List.replicate_succ', List.append_assoc,
+      show Nat.digitChar 0 = '0' by decide +kernel]
 
 theorem pushNumber_stripOne (out : String) (neg : Bool) (c : Nat) (x : Int) (h : c ≠ 0) (e : Nat) (hx : x = e)
     (hw : c * 10 ^ e < 2 ^ 64) : (pushNumber out (Internal.JsonNumber.stripOne neg c x h)).toList =
@@ -1022,8 +1040,8 @@ theorem pushNumber_stripOne (out : String) (neg : Bool) (c : Nat) (x : Int) (h :
     have hc : c ≤ c * 10 ^ e := Nat.le_mul_of_pos_right _ (Nat.pow_pos (by decide))
     have hc : isWord c = true := isWord_iff.2 (by omega)
     simp only [pushNumber, pushParts, toDigits_zeros h, Int.natCast_nonneg, ite_true, Int.toNat_natCast]
-    rw [ite_eq_left ⟨by omega, .inl trivial⟩, pushMany_toList, String.toList_append, decimalDigits, ite_eq_left hc, Nat.toList_repr,
-      List.append_assoc]
+    rw [ite_eq_left ⟨by omega, .inl trivial⟩, pushMany_toList, String.toList_append, decimalDigits, ite_eq_left hc,
+      Nat.toList_repr, List.append_assoc]
   | case2 c x h h' ih =>
     have hd : c / 10 * 10 = c := by omega
     have he : c / 10 * 10 ^ (e + 1) = c * 10 ^ e := by rw [Nat.pow_succ, Nat.mul_comm (10 ^ e), ← Nat.mul_assoc, hd]
@@ -1034,7 +1052,8 @@ theorem pushNumber_make (out : String) (neg : Bool) (u : UInt64) : pushNumber ou
   have hu := u.toNat_lt
   rw [← String.toList_inj, pushWord_toList]
   by_cases h0 : u.toNat = 0
-  · rw [h0]; simp [JsonNumber.make, Internal.JsonNumber.makeSlow, JsonNumber.zero, pushNumber, pushParts, decimalDigits, isWord, pushMany]
+  · rw [h0]
+    simp [JsonNumber.make, Internal.JsonNumber.makeSlow, JsonNumber.zero, pushNumber, pushParts, decimalDigits, isWord, pushMany]
   · have e := pushNumber_stripOne out neg u.toNat 0 h0 0 rfl (by omega)
     rw [Nat.pow_zero, Nat.mul_one] at e
     have : JsonNumber.make neg u.toNat 0 = Internal.JsonNumber.stripOne neg u.toNat 0 h0 := by
@@ -1128,12 +1147,12 @@ def pushDecimalFast (out : String) (neg : Bool) (c f : UInt64) : String :=
     simp only [pushNumber, pushParts, ite_eq_right he, Int.natAbs_neg, Int.natAbs_natCast]
     split
     · rfl
-    · rw [pushFixed_fast, pushFixedFast, ite_eq_left ⟨hf, hw⟩]; simp
+    · rw [pushFixed_fast, pushFixedFast, ite_eq_right hf, ite_eq_left hw]; simp
 
 /-! ## Arrays and objects -/
 
-/-- The whitespace that is inserted, and the form of numbers. The numbers are depths: that of the elements for `first`, `next`, and that of
-the array or object itself for `last`. An array or object without elements is written as `[]` or `{}`. -/
+/-- The whitespace that is inserted, and the form of numbers. The numbers are depths: that of the elements for `first`, `next`,
+and that of the array or object itself for `last`. An array or object without elements is written as `[]` or `{}`. -/
 structure Space where
   /-- before the first element or member -/
   first : Nat → String
@@ -1218,9 +1237,9 @@ decreasing_by
 /-! ## The writer of the compiled program
 
 `writeFrom` holds its place in the tree in a stack, and so counts one more reference to each array and object on its way, and to
-each name. The functions here follow the tree by recursion and count nothing, which matters if several threads write one tree. They go
-`room` levels down; for what is deeper they call `writeFrom`, so nesting is still limited by memory only. If there is no whitespace
-(`plain`), they do not ask for it. -/
+each name. The functions here follow the tree by recursion and count nothing, which matters if several threads write one tree.
+They go `room` levels down; for what is deeper they call `writeFrom`, so nesting is still limited by memory only. If there is no
+whitespace (`plain`), they do not ask for it. -/
 
 /-- `writeFrom` for what is at most `room` levels below. -/
 @[specialize] def writeNear {m : Type → Type} [Monad m] (flush : String → m String) (sp : @& Space) (plain ascii : Bool)

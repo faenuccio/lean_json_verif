@@ -130,8 +130,12 @@ theorem pushNumber_toList (out : String) (n : JsonNumber) (js : Bool := false) :
     (pushNumber out n js).toList = out.toList ++ numberText n js := by
   have e : (if n.neg then out.push '-' else out).toList = out.toList ++ signText n.neg := by
     unfold signText; split <;> simp
+  have hd : ∀ {x : Int}, (x ≤ 20 ∧ (js = false ∨ n.coeff < pow10 (21 - x.toNat))) ↔
+      (x ≤ 20 ∧ (js = false ∨ (Nat.toDigits 10 n.coeff).length + x.toNat ≤ 21)) := fun {x} =>
+    and_congr_right fun hx => or_congr_right (by
+      rw [pow10_eq, ← Nat.length_toDigits_le_iff (by decide) (by omega)]; omega)
   unfold pushNumber pushParts numberText
-  simp only [isTiny_iff, decimalDigits_eq, repr_size]
+  simp only [isTiny_iff, hd]
   generalize (if n.neg then out.push '-' else out) = out' at e ⊢
   repeat' split
   all_goals simp [e, pushFixed_fixedText, pushScientific_toList, pushMany_toList, decimalDigits_eq, Nat.toList_repr]
