@@ -74,7 +74,7 @@ defines the `Library` described in `drivers/lean/Harness.lean`. The steps before
 A step with `pure = true` is built all in Lean, without the routines in C that the library has from #122 on (see "The routines in C" in
 [`json_lib/README.md`](../json_lib/README.md)). `build` passes the option `pure` to the library through the requirement in the lakefile of the driver
 package of that step, and has Lake read its options again (`-R`), as Lake keeps the setting it was configured with. Every step has a directory of its
-own, so `c-routines` and `c-routines-lean` are the same commit built in two ways, as are `yyjson-routines` with `-lean` and `vector-routines` with `-lean`, and the drivers can be compared: the first has the
+own, so `c-routines` and `c-routines-lean` are the same commit built in two ways, as are `yyjson-routines`, `vector-routines` and `streaming` with `-lean`, and the drivers can be compared: the first has the
 symbols `json_lib_slice`, `json_lib_extract`, `json_lib_push_digits` and `json_lib_push_point` (`nm`), the second none. `speed` draws the steps with `pure` as
 a second line of ours, dashed, beside the solid one: from each of them on it shows that version all in Lean; before the step of the routines the two are one version and one line. `fuzzed` and `placement` take
 `REVISION:pure` for a revision built so, for instance `bench.py fuzzed 147f3b6 147f3b6:pure`.
@@ -286,10 +286,10 @@ and `write-typed`), five processes for each result. The times below are estimate
 | 1 | `latest`: `c-routines` and `c-routines-lean` (the latest version, with and without the routines in C), both modes, beside Lean core, serde_json, yyjson, simdjson, Python's `json`, RapidJSON and nlohmann/json, all tasks; then `later`: yojson, Node and Jackson, all tasks; then `closing` | 5,500 | about 2 to 2.5 h |
 | 2 | the milestones 1 to 11, our library only: `baseline`, `new`, `writer`, `half-index`, `strings`, `index-16`, `direct`, `flat-numbers`, `name-hashes`, `direct-typed-2`, `zmij-floats` | 4,500 | 75 min, 7 min for each |
 | 3 | the other 34 steps | 14,000 | about 4 h |
-| 4 | the steps since pass 3, our library only: `yyjson-routines` (#133) and `vector-routines` (#134, the final version), each with the routines in C and all in Lean (`-lean`) | 1,700 | about 35 to 40 min, 9 for each |
+| 4 | the steps since pass 3, our library only: `yyjson-routines` (#133) and `vector-routines` (#134, the last version of the final measurement), each with the routines in C and all in Lean (`-lean`) | 1,700 | about 35 to 40 min, 9 for each |
 
 The milestones are 1 the earlier library, UTF-8 corrected; 2 the new library (#28); 3 #34, the writer; 4 #39, the index of half the size; 5 #51, strings eight bytes at a time; 6 #61, texts indexed 16 bytes at a time; 7 #65,
-trees read straight from the text; 8 #74, numbers one object in the tree; 9 #85, a table of hash values of names; 10 #107, derived structures read straight from the text; 11 #113, floats written with a table of powers of ten; the 12th is the latest version of pass 1, `c-routines`. Pass 4 adds the two steps that followed, #133 and #134.
+trees read straight from the text; 8 #74, numbers one object in the tree; 9 #85, a table of hash values of names; 10 #107, derived structures read straight from the text; 11 #113, floats written with a table of powers of ten; the 12th is the latest version of pass 1, `c-routines`. Pass 4 adds the two steps that followed, #133 and #134. The steps `streaming` and `streaming-lean` (#153 to #182) came after the final measurement and are measured only in focused runs; until a pass measures them, `speed` draws the others with `--steps`.
 A step with two modes is measured in two chunks: `-tree` for `read` and `write`, `-document` for the typed tasks, which is what the charts draw. Only the first chunk of pass 1 has the four libraries that scale the charts (see
 [Results so far](#results-so-far)), so all results are scaled by that one measurement. RapidJSON and nlohmann/json are about 15 minutes of pass 1. The chunk `later` (yojson, Node and Jackson) is roughly 50 to 70 minutes: each process of Node and Jackson warms up for 1 to 5 s before its samples, which the estimate of 0.85 s for a process does not include.
 
