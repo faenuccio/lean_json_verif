@@ -33,7 +33,8 @@ theorem toNat_lt_of_char (c : Char) : c.toNat < 0x110000 := by
   omega
 
 /-- A quoted character that is no letter stands for itself only. -/
-theorem toLower_eq_iff {x y : Char} (hy : ¬ (65 ≤ y.toNat ∧ y.toNat ≤ 90)) (hy' : ¬ (97 ≤ y.toNat ∧ y.toNat ≤ 122)) :
+theorem toLower_eq_iff {x y : Char} (hy : ¬ (65 ≤ y.toNat ∧ y.toNat ≤ 90))
+    (hy' : ¬ (97 ≤ y.toNat ∧ y.toNat ≤ 122)) :
     x.toLower = y.toLower ↔ x = y := by
   rw [← Char.toNat_inj, Abnf.toNat_toLower, Abnf.toNat_toLower, ← Char.toNat_inj]
   split <;> (try split) <;> constructor <;> intro <;> omega
@@ -72,7 +73,8 @@ theorem matches_escaped {cs : List Char} {c : Char} :
     apply toLower_eq_iff <;> rcases hy with rfl | rfl | rfl <;> decide
   simp only [q _ '~' (.inl rfl), q _ '0' (.inr (.inl rfl)), q _ '1' (.inr (.inr rfl))]
   constructor
-  · rintro ⟨⟨u, c'⟩, ⟨y, z, rfl, ⟨x, rfl, rfl⟩, ⟨v, ⟨w, rfl, rfl⟩, rfl⟩ | ⟨v, ⟨w, rfl, rfl⟩, rfl⟩⟩, rfl⟩
+  · rintro ⟨⟨u, c'⟩, ⟨y, z, rfl, ⟨x, rfl, rfl⟩,
+      ⟨v, ⟨w, rfl, rfl⟩, rfl⟩ | ⟨v, ⟨w, rfl, rfl⟩, rfl⟩⟩, rfl⟩
     · exact .inl ⟨rfl, rfl⟩
     · exact .inr ⟨rfl, rfl⟩
   · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
@@ -308,7 +310,8 @@ theorem matches_arrayIndex_iff_intText {cs : List Char} {i : Nat} :
         | cons d ds =>
           obtain ⟨rfl, rfl⟩ := List.cons.inj e
           have hd := h x (List.mem_cons_self ..)
-          refine ⟨[x], xs, rfl, matches_range.mpr ⟨rfl, ?_, ?_⟩, ih.mpr ⟨fun c hc => h c (List.mem_cons_of_mem _ hc), rfl⟩⟩
+          refine ⟨[x], xs, rfl, matches_range.mpr ⟨rfl, ?_, ?_⟩,
+            ih.mpr ⟨fun c hc => h c (List.mem_cons_of_mem _ hc), rfl⟩⟩
           · have := hd.1; simpa [le] using this
           · have := hd.2; simpa [le] using this
   simp only [digits]

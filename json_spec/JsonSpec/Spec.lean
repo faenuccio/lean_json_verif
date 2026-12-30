@@ -1,11 +1,11 @@
 /-
 # The specification: everything that has to be believed, and nothing else
 
-The directory `JsonSpec/Spec/` contains the definitions of the specification of JSON according to RFC 8259
-(Request for Comments 8259, "The JavaScript Object Notation (JSON) Data Interchange Format"), and of JSON Pointer
-according to RFC 6901, with their explanations and without proofs. Whoever has read these files, in the order below, knows what the
-specification says, and has read everything in this package that has to be believed. No theorem can show
-that definitions say what the RFCs say; a reader has to compare them.
+The directory `JsonSpec/Spec/` contains the definitions of the specification of JSON according to RFC 8259 (Request
+for Comments 8259, "The JavaScript Object Notation (JSON) Data Interchange Format"), and of JSON Pointer according to
+RFC 6901, with their explanations and without proofs. Whoever has read these files, in the order below, knows what the
+specification says, and has read everything in this package that has to be believed. No theorem can show that
+definitions say what the RFCs say; a reader has to compare them.
 
 What a JSON text says:
 

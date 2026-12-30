@@ -57,6 +57,11 @@ errors, `Result.nonexistent` and `Result.nonUnique`, and a text that is not a po
 behind a `/` (`Rfc6901.jsonPointer_iff`), so that every list of tokens has exactly one text; the decoding of §4 gives
 the meaning of a token (`Rfc6901.decode_of_matches`); an `array-index` is the decimal numeral of a number
 (`Rfc6901.arrayIndex_iff`); and an evaluation has exactly one result (`Rfc6901.evaluate_iff`).
+
+**No second transcription.** Unlike RFC 8259, whose grammar is transcribed a second time without meanings
+(`JsonSpec.Related.Abnf`) as a check on the first, RFC 6901 has no such separate transcription. Its grammar is checked
+instead against the prose of the RFC, `text`, `encode` and `decode` above (`Rfc6901.jsonPointer_iff`,
+`Rfc6901.decode_of_matches`), and the rule `array-index` against `toString` (`Rfc6901.arrayIndex_iff`).
 -/
 module
 
@@ -224,7 +229,10 @@ inductive Step (n : NonUniqueNames) : Content → List Char → Result → Prop
       Step n (.array es) t .nonexistent
   /-- "or exactly the single character "-", making the new referenced value the (nonexistent) member after the last array
   element." "Note that the use of the "-" character to index an array will always result in such an error condition
-  because by definition it refers to a nonexistent array element." -/
+  because by definition it refers to a nonexistent array element." So `-` refers to nothing in every array, the empty one
+  included, and its result is the same `nonexistent` as that of an index past the end: what an application such as JSON
+  Patch makes of `-` is outside this RFC ("applications of JSON Pointer need to specify how that character is to be
+  handled"). -/
   | afterLast {es : List Content} : Step n (.array es) ['-'] .nonexistent
   /-- Any other token in an array: "For example, if an array is referenced with a non-numeric token, an error condition
   will be raised." -/
@@ -258,5 +266,10 @@ namespace JsonSpec
 with the choice `n` for names that are not unique. -/
 def PointerRefers (n : Rfc6901.NonUniqueNames) (cs : List Char) (c : Content) (r : Rfc6901.Result) : Prop :=
   ∃ ts, JsonPointer cs ts ∧ Rfc6901.Evaluates n c ts r
+
+/-- `PointerRefersRfc cs c r`: the same as the RFC says it, with no declared choice: where a name is not unique, evaluation
+fails (`Rfc6901.NonUniqueNames.fail`). -/
+abbrev PointerRefersRfc (cs : List Char) (c : Content) (r : Rfc6901.Result) : Prop :=
+  PointerRefers .fail cs c r
 
 end JsonSpec

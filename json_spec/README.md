@@ -10,7 +10,9 @@ independent of any implementation, and of the standards built on it:
 | [6901](https://www.rfc-editor.org/rfc/rfc6901) | JavaScript Object Notation (JSON) Pointer | [`Spec/Rfc6901.lean`](JsonSpec/Spec/Rfc6901.lean) | [`RFC6901-COVERAGE.md`](RFC6901-COVERAGE.md) |
 
 Both grammars are written in one reading of ABNF (Augmented Backus–Naur Form, [RFC 5234](https://www.rfc-editor.org/rfc/rfc5234)),
-[`Spec/Rfc5234.lean`](JsonSpec/Spec/Rfc5234.lean). The package has no dependencies: it imports only Lean core.
+[`Spec/Rfc5234.lean`](JsonSpec/Spec/Rfc5234.lean). Unlike RFC 8259, RFC 6901 has no separate transcription of its grammar
+without meanings; its grammar is checked against the prose of the RFC (`text`, `encode`, `decode`) and, for
+`array-index`, against `toString`. The package has no dependencies: it imports only Lean core.
 
 ## What is proved
 
