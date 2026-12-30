@@ -8,6 +8,10 @@ After `lake build` in `json_lib_fuzz/`, which builds the server, run there:
 The texts are JSON, JSON after one mutation, arbitrary bytes, and the fixed ones
 with the JSON Test Suite. The options, and the places where a text is cut into pieces, are random. Each test compares whole
 answers: verdict, kind and place of an error, all values, positions, order of members, and the bytes that are written.
+
+The tests of one array read element by element compare the reader with itself (whole, in pieces, from a stream) and
+with a reference built on `Doc.parseBytes`. Against the reference they compare whole answers where it accepts the text,
+and only the verdict where it refuses it, since the reader may report a refusal that stands earlier.
 """
 
 import select
@@ -231,42 +235,72 @@ def test_lines(texts, o, where):
     same(file, expected, "Doc.foldLinesOfFile")
 
 
-arrays = st.lists(st.one_of(json_texts(SMALL), near_json(SMALL)), max_size=4).map(lambda xs: b"[" + b",".join(xs) + b"]")
+@st.composite
+def values(draw, most: int) -> list[bytes]:
+    """Up to `most` JSON texts, one of them sometimes mutated, so that most arrays and objects made of them are accepted
+    and their answers compared in full."""
+    xs = draw(st.lists(json_texts(SMALL), max_size=most))
+    if xs and draw(st.integers(0, 2)) == 0:
+        xs[draw(st.integers(0, len(xs) - 1))] = draw(near_json(SMALL))
+    return xs
+
+
+spaces = st.sampled_from([b"", b"", b" ", b"\n\t", b"\r\n "])
+
+
+@st.composite
+def framed(draw, inner: bytes) -> bytes:
+    """`inner`, sometimes with its frame broken: an end cut off, junk after it, a trailing comma, or a BOM before it."""
+    match draw(st.integers(0, 15)):
+        case 0: return inner[:-1]
+        case 1: return inner + draw(st.sampled_from([b"x", b",", b"]", b"}", b" 1", b"{}"]))
+        case 2: return inner[:-1] + b"," + inner[-1:]
+        case 3: return model.BOM + inner
+        case _: return inner
+
+
+@st.composite
+def arrays(draw) -> bytes:
+    """An array of a few values, mostly JSON, with spaces around them."""
+    return b"[" + b",".join(draw(spaces) + x + draw(spaces) for x in draw(values(4))) + draw(spaces) + b"]"
 
 
 @st.composite
 def wrappers(draw) -> bytes:
     """An object with the member `features`, a few others around it, and sometimes a second `features` or a mutation."""
-    others = draw(st.lists(st.tuples(st.sampled_from([b'"type"', b'"a"', b'"\\u0061"', b'"feat\\u0075res"', b'"x"']),
-                                     st.one_of(json_texts(SMALL), near_json(SMALL))), max_size=3))
-    members = [k + b":" + v for k, v in others]
-    members.insert(draw(st.integers(0, len(members))), b'"features":' + draw(arrays))
-    return b"{" + b",".join(members) + b"}"
+    names = st.sampled_from([b'"type"', b'"a"', b'"\\u0061"', b'"feat\\u0075res"', b'"x"'])
+    members = [draw(names) + draw(spaces) + b":" + draw(spaces) + v for v in draw(values(3))]
+    members.insert(draw(st.integers(0, len(members))), b'"features":' + draw(spaces) + draw(arrays()))
+    return b"{" + b",".join(draw(spaces) + m + draw(spaces) for m in members) + b"}"
 
 
 def check_array(a: bytes, o: Options, target: str | None, element: int | None, other: int | None, where: list[float]) -> None:
     t = "-" if target is None else target.encode().hex()
-    whole, pieces, stream, expected = ask("array", o, t, "-" if element is None else element, "-" if other is None else other,
-                                          a.hex(), places(a, where)).split("|")
+    whole, pieces, stream, expected, stop = ask("array", o, t, "-" if element is None else element,
+                                                "-" if other is None else other, a.hex(), places(a, where)).split("|")
     assert pieces == whole, f"in pieces: {pieces} against {whole}"
     assert stream == whole, f"from a stream: {stream} against {whole}"
-    # Where the reference accepts the text, the reader gives the same elements and members; where it refuses it, the reader
-    # may report another refusal that stands earlier in the text (see docs/proposals/streaming.md, "Precedence").
-    if not expected.startswith("E"):
-        assert whole == expected or whole.startswith("E"), f"{whole} against {expected}"
-        if element is None and other is None:
-            assert whole == expected, f"{whole} against {expected}"
+    assert stop in ("same", "-"), f"stopping after the first element: {stop}"
+    # The reference reads no size limit. Where it refuses the text, the reader refuses it too, perhaps with a refusal that
+    # stands earlier in the text (see docs/proposals/streaming.md, "Precedence"). Where it accepts the text, the reader
+    # gives the same elements and members, or, under a size limit, refuses an element or a member that is too large.
+    if expected.startswith("E"):
+        assert whole.startswith("E"), f"{whole} against {expected}"
+    elif element is None and other is None:
+        assert whole == expected, f"{whole} against {expected}"
+    else:
+        assert whole == expected or "TooLarge" in whole, f"{whole} against {expected}"
 
 
 sizes = st.one_of(st.none(), st.integers(0, 40))
 
 
-@given(st.one_of(arrays, any_input(SMALL)), few(options()), sizes, cuts)
+@given(st.one_of(arrays().flatmap(framed), arrays().flatmap(framed), any_input(SMALL)), few(options()), sizes, cuts)
 def test_array(a, o, element, where):
     check_array(a, o, None, element, None, where)
 
 
-@given(st.one_of(wrappers(), any_input(SMALL)), few(options()), sizes, sizes, cuts)
+@given(st.one_of(wrappers().flatmap(framed), wrappers().flatmap(framed), any_input(SMALL)), few(options()), sizes, sizes, cuts)
 def test_array_member(a, o, element, other, where):
     check_array(a, o, "features", element, other, where)
 

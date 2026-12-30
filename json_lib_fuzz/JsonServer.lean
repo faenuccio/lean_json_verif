@@ -10,7 +10,9 @@ any bytes pass through. The commands, with the options `O` (see `options`) and p
                         written canonically, and 1 if the tests of `writeAll` hold
   array O T E M <hex> C one array read element by element (`T`: `-` for the text, or the name of a member in hexadecimal; `E` and
                         `M`: `maxElementBytes` and `maxOtherBytes`, or `-`): `ArrayReader.read` of the whole text, of its pieces,
-                        `foldArray` on a stream, and a reference that reads the whole text with `Doc.parseBytes`; separated by `|`
+                        `foldArray` on a stream, a reference that reads the whole text with `Doc.parseBytes`, and `same`, `-` or
+                        what differs when `foldArray` stops after the first element (`-`: the whole text gives no element);
+                        separated by `|`
   lines O <hex> C       JSON Lines: the results of `LineReader.read`, those of `Doc.foldLines` line by line and in
                      blocks, and those of `Doc.foldLinesOfFile`
   equal O <hex> <hex>   1 or 0: whether two trees are equal, and whether their hashes are
@@ -169,7 +171,9 @@ def showStream : Except StreamError (Array Json × Array (String × Json)) → S
   | .ok (xs, os) => showJson [.node (.arr xs)] "" ++ ";" ++ os.foldl (fun s (k, v) => s ++ " s" ++ hex k ++ showJson [.node v] "") ""
   | .error e => s!"E {repr e}".replace "\n" " "
 
-/-- What the whole text says: the elements of the array, and the other members as `repeatedNames` keeps them. -/
+/-- What the whole text says: the elements of the array, and the other members as `repeatedNames` keeps them. Only
+whether it refuses is compared, not which refusal it gives. A copy of `JsonLib.ExampleArrayStream.reference`; change both
+together. -/
 def reference (a : ByteArray) (o : StreamOptions) : Except StreamError (Array Json × Array (String × Json)) :=
   match Doc.parseBytes a o.read with
   | .error e => match e.kind, o.target with
@@ -264,13 +268,24 @@ def respond (line : String) : IO (Option String) := do
     let so := match m.toNat? with | some n => { so with maxOtherBytes := n } | none => so
     let pieces := cut a c
     let (stream, _) ← streamOf pieces
-    let folded ← foldArray Json stream (fun xs x => return .yield (xs.push x)) #[] so (blockSize := 7)
-    let folded := match folded with
-      | .ok (.complete xs _ os) => .ok (xs, os)
-      | .ok (.stopped xs _) => .ok (xs, #[])
-      | .error err => .error err
-    return some ("|".intercalate [showStream (ArrayReader.read Json [a] so), showStream (ArrayReader.read Json pieces so),
-      showStream folded, showStream (reference a so)])
+    let folded := match ← foldArray Json stream (fun xs x => return .yield (xs.push x)) #[] so (blockSize := 7) with
+      | .ok (.complete xs n os) => if n == xs.size then showStream (.ok (xs, os)) else s!"count {n} for {xs.size} elements"
+      | .ok (.stopped xs n) => s!"stopped after {n} of {xs.size}"
+      | .error err => showStream (.error err)
+    let whole := ArrayReader.read Json [a] so
+    let (stream, _) ← streamOf pieces
+    let stopped ← foldArray Json stream (fun xs x => return .done (xs.push x)) #[] so (blockSize := 7)
+    let stop := match whole with
+      | .error _ => "-"
+      | .ok (xs, _) => if h : xs.size = 0 then "-" else
+        let first := showStream (.ok (#[xs[0]], #[]))
+        match stopped with
+        | .ok (.stopped ys 1) => if showStream (.ok (ys, #[])) == first then "same" else s!"stopped with {showStream (.ok (ys, #[]))}"
+        | .ok (.stopped _ n) => s!"stopped after {n}"
+        | .ok (.complete ys _ _) => s!"did not stop: {showStream (.ok (ys, #[]))}"
+        | .error e => s!"did not stop: {showStream (.error e)}"
+    return some ("|".intercalate [showStream whole, showStream (ArrayReader.read Json pieces so), folded,
+      showStream (reference a so), stop])
   | ["lines", o, a, c] =>
     let some o := options o | return none
     let some a := unhex a.toUTF8 | return none
