@@ -1,6 +1,6 @@
 #!/bin/sh
 # The lines and branches of the routines in C (`c/routines.c`) that the checks of `Routines.lean` run: a summary, then each line
-# that no check runs. The figures, and why those lines do not run, are in `docs/documentation/routines.md`.
+# that no check runs, and each branch that goes only one way. The figures, and why those lines do not run, are in `docs/documentation/routines.md`.
 #
 #   json_lib/scripts/routines_coverage.sh
 #
@@ -30,3 +30,6 @@ $cov report "$bin" -instr-profile="$dir/routines.profdata" -show-branch-summary 
 echo "Lines that no check runs (line number, then the line):"
 $cov show "$bin" -instr-profile="$dir/routines.profdata" -show-line-counts c/routines.c |
   awk -F'|' '$2 ~ /^ *0$/ { sub(/^ */, "", $1); print $1 ":" $3 }'
+echo "Branches that go only one way (line:column of the condition, then the counts):"
+$cov show "$bin" -instr-profile="$dir/routines.profdata" -show-branches=count c/routines.c |
+  grep -E "Branch \([0-9]+:[0-9]+\): \[True: 0,|, False: 0\]" | sed 's/^ *| *//' | sort -u

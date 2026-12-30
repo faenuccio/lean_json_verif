@@ -57,7 +57,7 @@ compiled on each machine; on arm64 the code for x86-64 (SSE2 and AVX2) is not co
 | machine | lines | branches | functions |
 |---|---|---|---|
 | arm64 (macOS), level 0 | 838 of 844 (99.3 %) | 723 of 737 (98.1 %) | 63 of 65 |
-| x86-64 (CI, `coverage`), levels 0 to 2 | see the summary of the job `coverage` | | |
+| x86-64 (CI, `coverage`, clang 21), levels 0 to 2 | 1,044 of 1,048 (99.6 %) | 822 of 839 (98.0 %) | 82 of 82 |
 
 The lines and branches that no test runs:
 
@@ -69,6 +69,8 @@ The lines and branches that no test runs:
   it cannot be reached; and the size of `low` tested apart from that of `high`, which are always equal.
 * on arm64, level 1 (`string_end_level1`, `entries_level1`) and `at_most` with a level below the one found: only level 0 exists
   there. On x86-64 they run.
+* on x86-64, the ways of `detect_level` that the processor of the machine does not take (no CPUID leaf 7, no AVX, no OSXSAVE, no
+  POPCNT, registers not saved by the system): a machine has one set of features.
 * closing braces after a `break` or a `return`, which llvm-cov counts as lines (two).
 
 ## What the checks cannot see
