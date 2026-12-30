@@ -100,6 +100,7 @@
     "JsonLib.Guarantee.tree_integer",
     "JsonLib.Guarantee.merge_patch_replace",
     "JsonLib.Guarantee.merge_patch",
+    "JsonLib.Guarantee.merge_patch_rfc7396",
     "JsonLib.Guarantee.typed_write_options"
   ],
   "permitted_axioms": [

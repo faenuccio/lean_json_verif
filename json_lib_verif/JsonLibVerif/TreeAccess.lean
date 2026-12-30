@@ -69,7 +69,7 @@ theorem nat?_eq_some {j : Json} {z : Option Nat} {i : Nat} :
 /-! ## JSON Merge Patch -/
 
 /-- One member of a patch. -/
-def patchStep (t : Json) (k : String) (v : Json) : Json :=
+@[expose] def patchStep (t : Json) (k : String) (v : Json) : Json :=
   if v.isNull then t.erase k else (t.set k (((t.get? k).getD .null).mergePatch v)).getD t
 
 theorem erase_obj (ns : Names) (vs : Array Json) (k : String) : ∃ ns' vs', (obj ns vs).erase k = obj ns' vs' := by
@@ -133,7 +133,7 @@ theorem foldl_patchStep : ∀ (l : List (String × Json)) (t : Json) (g : String
       | some v => rw [hget]; simp [hk]
 
 /-- What a patch that is an object starts from. -/
-def patchStart (target : Json) : Json :=
+@[expose] def patchStart (target : Json) : Json :=
   match target with
   | .obj .. => target
   | _ => .obj ⟨#[], by simp⟩ #[]

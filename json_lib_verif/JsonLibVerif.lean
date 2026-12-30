@@ -96,3 +96,4 @@ public import JsonLibVerif.ExampleInterop
 public import JsonLibVerif.Guarantees
 public import JsonLibVerif.FuzzProperties
 public import JsonLibVerif.Rfc8785
+public import JsonLibVerif.Rfc7396

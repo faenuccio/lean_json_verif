@@ -250,6 +250,11 @@ The four statements below compare the pointers of the library with the specifica
 
 {guarantee JsonLib.Guarantee.merge_patch}
 
+The statement below compares `mergePatch` with the specification of RFC 7396 in `json_spec/JsonSpec/Spec/Rfc7396.lean`, and
+rests on it: `Rfc7396.mergePatch`, the pseudocode of its section 2.
+
+{guarantee JsonLib.Guarantee.merge_patch_rfc7396}
+
 {guarantee JsonLib.Guarantee.typed_write_options}
 
 

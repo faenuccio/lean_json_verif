@@ -14,6 +14,7 @@ public import JsonLibVerif.Pointer
 public import JsonLibVerif.PointerSpec
 public import JsonLib.Stream
 public import JsonSpec.Spec.Rfc8785
+public import JsonSpec.Spec.Rfc7396
 
 /-!
 # What is proved about the library
@@ -802,6 +803,13 @@ theorem JsonLib.Guarantee.merge_patch (target : Json) (ns : Names) (vs : Array J
         | none => target.get? k
         | some v => if v.isNull then none else some (((target.get? k).getD .null).mergePatch v) := sorry
 
+/-- **`mergePatch` is the function `MergePatch` of RFC 7396** (section 2), as `Rfc7396.mergePatch` in
+`json_spec/JsonSpec/Spec/Rfc7396.lean` transcribes its pseudocode: the value of the result is exactly what the function gives
+for the values of target and patch, the order of the members included. There is no condition: the names of a tree are
+distinct, so the cases that the RFC leaves undefined never arise. -/
+theorem JsonLib.Guarantee.merge_patch_rfc7396 (target patch : Json) :
+    (target.mergePatch patch).value = Rfc7396.mergePatch (some target.value) patch.value := sorry
+
 /-- `toJsonString` with options writes the tree that `toJson` gives, with these options. (With the default options it builds
 no tree, `typed_write`.) -/
 theorem JsonLib.Guarantee.typed_write_options {α : Type} [ToJson α] (x : α) (o : WriteOptions) :
@@ -877,5 +885,6 @@ return is stated in the section "What a document returns". For JSON Pointer, the
 is a list of tokens; the statements say what its text is, relate `toString` and `Pointer.parse?` to each other, say what
 `atPointer?` finds, token by token, and relate it to `find?`. The four statements that end in `_rfc` also rest on the
 specification of RFC 6901, `json_spec/JsonSpec/Spec/Rfc6901.lean` (`JsonPointer`, `IsJsonPointer`, `Rfc6901.Evaluates`),
-and on `Json.value` and `Doc.Node.Says` above.
+and on `Json.value` and `Doc.Node.Says` above. `merge_patch_rfc7396` rests on the specification of RFC 7396,
+`json_spec/JsonSpec/Spec/Rfc7396.lean` (`Rfc7396.mergePatch`), and on `Json.value`.
 -/
