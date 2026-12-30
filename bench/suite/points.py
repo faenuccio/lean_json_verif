@@ -121,6 +121,7 @@ POINTS = [
     Point("exponents", "numbers", "conversion over the whole range of 64-bit floating point", generate.exponents),
     Point("integers_20_to_40", "numbers", "integers beyond 64 bits", generate.integers_long),
     Point("decimals_1000", "numbers", "long decimals", generate.decimals_long),
+    Point("prices", "numbers", "250 000 prices of two decimals, half ending in 0", generate.prices, rough=False),
     Point("orders", "typed", "types in each other, absent fields and null", generate.orders, schema="orders"),
     Point("products", "typed", "a type of 25 fields of mixed kinds", generate.products, schema="products"),
     Point("events", "typed", "a type with five alternatives", generate.events, schema="events"),

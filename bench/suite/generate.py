@@ -214,6 +214,16 @@ def exponents(rng):
     return array(lambda: f"{rng.randrange(1, 10)}.{rng.randrange(1000):03d}e{rng.randrange(-300, 301)}")
 
 
+def prices(rng, count=250_000):
+    """Prices with two decimals, as in `12.50`, from 0.00 to 9999.99: the fraction of half of them ends in 0."""
+
+    def price():
+        cents = 10 * rng.randrange(10) + (0 if rng.random() < 0.5 else rng.randrange(1, 10))
+        return f"{rng.randrange(10_000)}.{cents:02d}"
+
+    return ("[" + ",".join(price() for _ in range(count)) + "]").encode()
+
+
 # Size
 
 
