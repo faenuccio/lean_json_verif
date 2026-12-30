@@ -171,7 +171,8 @@ def careful : ReadOptions where
 #guard message (Json.parse "{\"a\": 1, \"a\": 2}" careful) = "line 1, column 10: repeated name \"a\""
 #guard message (Json.parse ("".pushn '[' 100) careful) = "line 1, column 101: expected a value or ']', found the end of the text"
 #guard message (Json.parse ("".pushn '[' 100 ++ "".pushn ']' 100) careful) = "line 1, column 65: more than 64 levels of nesting"
-#guard message (fromString? Nat "1e1000000000" careful) = "line 1, column 1: more than 100 zeros to write out"
+#guard message (fromString? Nat "1e1000000000" careful) =
+  "line 1, column 1: the integer would need more than 100 zeros after its digits (maxZeros)"
 
 /-! ## Streams -/
 
@@ -249,9 +250,10 @@ deriving instance FromJsonSpec, FromJsonErrors, LawfulJson for Server
 theorem server_read {s : String} {x : Server} (h : fromString? Server s = .ok x) :
     ∃ c, JsonSpec.JsonText s.toList c ∧ Means {} c x := fromString?_ok h
 
-/-- What was written is read back. -/
+/-- What was written is read back, without a limit on zeros. With the default limit the port has to have at most 5000
+zeros at its end (`fromString?_toJsonString_default`). -/
 theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Server (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs
+    fromString? Server (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (by simp) hs
 
 /--
 info: def Guide.Server.Right : ReadOptions → JsonSpec.Content → Server → Prop :=
@@ -289,7 +291,7 @@ theorem shape_ok : ∀ x : Shape, Ok none x
 
 /-- The same for a recursive type, where `Ok` needs an induction. -/
 theorem shape_back (x : Shape) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Shape (toJsonString x) = .ok x := fromString?_toJsonString_default x (shape_ok x) hs
+    fromString? Shape (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (shape_ok x) hs
 
 /-- info: 'Guide.shape_back' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms shape_back

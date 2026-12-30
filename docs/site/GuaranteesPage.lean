@@ -56,6 +56,8 @@ shortTitle := "Guarantees"
 
 {guarantee JsonLib.Guarantee.node_integer}
 
+{guarantee JsonLib.Guarantee.node_integer_limit}
+
 {guarantee JsonLib.Guarantee.node_elements}
 
 {guarantee JsonLib.Guarantee.node_element}

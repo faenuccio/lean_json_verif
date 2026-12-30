@@ -419,6 +419,10 @@ variable {z : Option Nat} {α β : Type} [JsonOk α] [JsonOk β]
 @[simp] theorem ok_unit {x : Unit} : Ok z x ↔ True := .rfl
 @[simp] theorem ok_int {x : Int} : Ok none x ↔ True := by simp [Ok, JsonNumber.allows_none]
 @[simp] theorem ok_nat {x : Nat} : Ok none x ↔ True := by simp [Ok, JsonNumber.allows_none]
+@[simp] theorem ok_int_some {x : Int} {z : Nat} : Ok (some z) x ↔ (JsonNumber.ofInt x).exp.toNat ≤ z := by
+  simp [Ok, JsonNumber.Allows]
+@[simp] theorem ok_nat_some {x : Nat} {z : Nat} : Ok (some z) x ↔ (JsonNumber.ofInt x).exp.toNat ≤ z := by
+  simp [Ok, JsonNumber.Allows]
 @[simp] theorem ok_float {x : Float} : Ok z x ↔ x ≠ -0.0 := .rfl
 @[simp] theorem ok_array {xs : Array α} : Ok z xs ↔ ∀ x ∈ xs, Ok z x := .rfl
 @[simp] theorem ok_list {xs : List α} : Ok z xs ↔ ∀ x ∈ xs, Ok z x := .rfl
@@ -466,10 +470,17 @@ theorem fromString?_toJsonString {α : Type} [ToJson α] [FromJson α] [JsonOk �
   simp only
   rw [LawfulJson.read_toJson h ⟨_, (Json.value_namesDistinct _).value?_content _, .refl _⟩ (by rw [ho]; exact ha)]
 
-/-- The same without a limit on zeros and with the default options. -/
+/-- The same with the default options, whose limit on zeros is 5000. For most types `Ok` does not depend on the limit;
+for `Int` and `Nat` it says that the number has at most 5000 zeros at its end. -/
 theorem fromString?_toJsonString_default {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (a : α)
-    (ha : Ok none a) (hs : (toJsonString a).utf8ByteSize < USize.size) :
+    (ha : Ok (some 5000) a) (hs : (toJsonString a).utf8ByteSize < USize.size) :
     fromString? α (toJsonString a) = .ok a :=
   fromString?_toJsonString a (r := {}) ha hs rfl
+
+/-- The same without a limit on zeros: every datum for which `Ok none` holds comes back. -/
+theorem fromString?_toJsonString_unlimited {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (a : α)
+    (ha : Ok none a) (hs : (toJsonString a).utf8ByteSize < USize.size) :
+    fromString? α (toJsonString a) { maxZeros := none } = .ok a :=
+  fromString?_toJsonString a (r := { maxZeros := none }) ha hs rfl
 
 end JsonLib

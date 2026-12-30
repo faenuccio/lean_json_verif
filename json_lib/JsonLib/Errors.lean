@@ -92,7 +92,7 @@ inductive DecodeError.Kind where
   | unknownField (name : String)
   /-- 1.5 as `Nat`, 300 as `UInt8`, the string `"18446744073709551616"` as `UInt64` -/
   | outOfRange (type : String)
-  /-- an integer, but with more zeros to write out than the option `maxZeros` allows -/
+  /-- an integer, but with more zeros after its digits than the option `maxZeros` allows -/
   | tooManyZeros (bound : Nat)
   /-- no constructor of the inductive type has this name -/
   | unknownConstructor (found : String) (expected : Array String)
@@ -186,7 +186,7 @@ def DecodeError.Kind.describe : DecodeError.Kind → String
   | .missingField k => s!"missing field {k.quote}"
   | .unknownField k => s!"unknown field {k.quote}"
   | .outOfRange t => s!"not a value of type {t}"
-  | .tooManyZeros b => s!"more than {b} zeros to write out"
+  | .tooManyZeros b => s!"the integer would need more than {b} zeros after its digits (maxZeros)"
   | .unknownConstructor f e => s!"unknown constructor {f.quote}, expected one of {", ".intercalate (e.toList.map String.quote)}"
   | .wrongLength e f => s!"expected {e} elements, found {f}"
   | .notOneName => "expected an object with one name"

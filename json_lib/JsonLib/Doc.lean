@@ -894,12 +894,12 @@ a second time. So this is not tried. -/
 
 /-- `int?`, as it is compiled. -/
 @[json_internal, inline] def intFast? (n : d.Node) : Except d.Error Int :=
-  let w := if d.options.maxZeros.isNone then n.word else noWord
+  let w := if wordZeros d.options.maxZeros then n.word else noWord
   if w = noWord then n.intSlow? else .ok w.toInt64.toInt
 
 /-- `nat?`, as it is compiled. -/
 @[json_internal, inline] def natFast? (n : d.Node) : Except d.Error Nat :=
-  let w := if d.options.maxZeros.isNone then n.word else noWord
+  let w := if wordZeros d.options.maxZeros then n.word else noWord
   if w < 0x8000000000000000 then .ok w.toNat else n.natSlow?
 
 /-- `float?`, as it is compiled. -/
@@ -926,28 +926,28 @@ a second time. So this is not tried. -/
 @[json_internal, csimp] theorem int?_fast : @int? = @intFast? := by
   funext d n
   unfold intFast? intSlow?
-  cases hz : d.options.maxZeros with
-  | some z => rfl
-  | none =>
-    simp only [Option.isNone_none, ite_true]
+  by_cases hz : wordZeros d.options.maxZeros = true
+  · simp only [hz, ite_true]
     split
     · rfl
     · next h =>
       obtain ⟨x, h1, h2⟩ := word_eq h
-      simp only [int?, h1, hz, toInt?_word h2 h]
+      simp only [int?, h1, toInt?_word h2 h hz]
+  · simp only [hz, Bool.false_eq_true, ite_false]
+    rfl
 
 @[json_internal, csimp] theorem nat?_fast : @nat? = @natFast? := by
   funext d n
   unfold natFast? natSlow?
-  cases hz : d.options.maxZeros with
-  | some z => rfl
-  | none =>
-    simp only [Option.isNone_none, ite_true]
+  by_cases hz : wordZeros d.options.maxZeros = true
+  · simp only [hz, ite_true]
     split
     · next h =>
       obtain ⟨x, h1, h2⟩ := word_eq (n := n) fun e => by rw [e] at h; exact absurd h (by decide)
-      simp only [nat?, h1, hz, toNat?_word h2 h]
+      simp only [nat?, h1, toNat?_word h2 h hz]
     · rfl
+  · simp only [hz, Bool.false_eq_true, ite_false]
+    rfl
 
 @[json_internal, csimp] theorem float?_fast : @float? = @floatFast? := by
   funext d n

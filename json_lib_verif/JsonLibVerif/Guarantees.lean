@@ -115,6 +115,22 @@ theorem node_integer {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
     ∀ i : Nat, n.nat? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧
       ∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z := ⟨fun _ => h.int?_ok, fun _ => h.nat?_ok⟩
 
+theorem node_integer_limit {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Nat}
+    (hz : d.options.maxZeros = some z) {x : Decimal} (hc : c = .number x) :
+    ((∃ i : Int, x.toRat = i) → (x.exponent.toNat ≤ z ∧ ∃ i : Int, n.int? = .ok i ∧ x.toRat = i) ∨
+        (z < x.exponent.toNat ∧ n.int? = n.fail (.tooManyZeros z))) ∧
+    ((∃ i : Nat, x.toRat = i) → (x.exponent.toNat ≤ z ∧ ∃ i : Nat, n.nat? = .ok i ∧ x.toRat = i) ∨
+        (z < x.exponent.toNat ∧ n.nat? = n.fail (.tooManyZeros z))) := by
+  have allows : JsonNumber.Allows d.options.maxZeros x.exponent.toNat ↔ x.exponent.toNat ≤ z := by
+    rw [hz]; exact ⟨fun h => h z rfl, fun h z' e => by cases e; exact h⟩
+  refine ⟨fun ⟨i, hi⟩ => ?_, fun ⟨i, hi⟩ => ?_⟩
+  · by_cases hle : x.exponent.toNat ≤ z
+    · exact .inl ⟨hle, i, h.int?_ok.2 ⟨x, hc, hi, allows.2 hle⟩, hi⟩
+    · exact .inr ⟨Nat.lt_of_not_le hle, h.int?_tooManyZeros.2 ⟨x, hc, ⟨i, hi⟩, hz, Nat.lt_of_not_le hle⟩⟩
+  · by_cases hle : x.exponent.toNat ≤ z
+    · exact .inl ⟨hle, i, h.nat?_ok.2 ⟨x, hc, hi, allows.2 hle⟩, hi⟩
+    · exact .inr ⟨Nat.lt_of_not_le hle, h.nat?_tooManyZeros.2 ⟨x, hc, ⟨i, hi⟩, hz, Nat.lt_of_not_le hle⟩⟩
+
 theorem node_elements {d : Doc} {n : d.Node} {cs : List Content} (h : n.Says (.array cs)) :
     ∃ ns, n.elems? = .ok ns ∧ ns.size = cs.length ∧ ∀ i (h : i < ns.size) (h' : i < cs.length), ns[i].Says cs[i] := h.elems?
 
