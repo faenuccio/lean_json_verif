@@ -18,11 +18,11 @@ literal or a string to its end (`ScalarAt`), and for an array or an object `root
 brackets. `node_placed` then turns the shifted entries of an element into the node: of the same kind and size in the index, at
 `Pi`, with the end `Pi + xi.size`, where for an array or an object `close_at` counts the same brackets inside the larger text.
 
-For the later steps: a datum that `fromBytes?` reads from `xi`, with no byte order mark to skip, gives the document that the
-hypothesis of `elems_placed` asks for (`doc_of_fromBytes`); `ns[i].source = xi` then lets `fromBytes?` read `ns[i].source` as it
-reads `xi`, with the same options. For an object at the root, `elems_after` needs the state of the machine after the text before
-the value of the member, `runPiece A 0 0 .init = .ok ⟨c, T, S⟩`, which is still to be traced through the names and values of the
-members before it.
+For the later steps: a datum that `fromBytes?` reads from `xi`, with no byte order mark to skip, gives the document part of the
+hypothesis of `elems_placed` (`doc_of_fromBytes`); that `xi` is `Bare` must come from elsewhere. `ns[i].source = xi` then lets
+`fromBytes?` read `ns[i].source` as it reads `xi`, with the same options. For an object at the root, `elems_after` needs the
+state of the machine after the text before the value of the member, `runPiece A 0 0 .init = .ok ⟨c, T, S⟩`, which is still to
+be traced through the names and values of the members before it.
 -/
 module
 
@@ -43,14 +43,16 @@ namespace JsonLib.Internal.Machine
 @[expose] def BytesAt (a : ByteArray) (P : Nat) (x : ByteArray) : Prop := ∃ A R, a = A ++ x ++ R ∧ A.size = P
 
 /-- From the position `i` on, `a` has the elements `es` of an array, each with its position, with white space around them and
-commas between them, and then the `]` that closes the array, just before `E`. -/
+commas between them, and then the `]` that closes the array, just before `E`. The bytes of an element may be any, even none:
+only the hypotheses of `elems_placed` (a document, `Bare`) make them a value. -/
 inductive Elems (a : ByteArray) : Nat → List (Nat × ByteArray) → Nat → Prop
   | last {i P q : Nat} {x : ByteArray} (h1 : Blank a i P) (h2 : BytesAt a P x) (h3 : Blank a (P + x.size) q)
       (h4 : a[q]? = some 0x5D) : Elems a i [(P, x)] (q + 1)
   | cons {i P q E : Nat} {x : ByteArray} {es : List (Nat × ByteArray)} (h1 : Blank a i P) (h2 : BytesAt a P x)
       (h3 : Blank a (P + x.size) q) (h4 : a[q]? = some 0x2C) (h : Elems a (q + 1) es E) : Elems a i ((P, x) :: es) E
 
-/-- The text `a` has at `P` an array with the elements `es`, each with its position, which ends just before `E`. -/
+/-- The text `a` has at `P` an array with the elements `es`, each with its position, which ends just before `E`. As for
+`Elems`, the elements are pinned down only by the hypotheses of `elems_placed`. -/
 inductive ArrayIn (a : ByteArray) (P : Nat) : List (Nat × ByteArray) → Nat → Prop
   | empty {q : Nat} (h0 : a[P]? = some 0x5B) (h1 : Blank a (P + 1) q) (h2 : a[q]? = some 0x5D) : ArrayIn a P [] (q + 1)
   | elems {es : List (Nat × ByteArray)} {E : Nat} (h0 : a[P]? = some 0x5B) (h : Elems a (P + 1) es E) : ArrayIn a P es E
@@ -240,7 +242,7 @@ theorem array_index {a : ByteArray} {P E : Nat} {es : List (Nat × ByteArray)} (
 @[expose] def Bare (v : ByteArray) : Prop :=
   ∃ h : 0 < v.size, isWs (v[0]'h) = false ∧ isWs (v[v.size - 1]'(by omega)) = false
 
-/-- Where a number, a literal or a string with the entry `k`, `e` ends. -/
+/-- Where a number, a literal or a string ends whose entry has the numbers `k` and `e`. -/
 @[expose] def scalarStop (k e : Nat) : Nat := if k % 8 = kString then e / 2 else e
 
 /-- The machine on a text that is a number, a literal or a string with the first number `k`, at the position `i`. -/
@@ -630,7 +632,7 @@ theorem node_placed {d d' : Doc} {P q : Nat} (hx : BytesAt d.bytes P d'.bytes) (
 
 /-! ## The elements of an array in a document -/
 
-/-- The elemSlots of the elements `es`, each with its position, where the index before them is `V`. -/
+/-- The slots of the elements `es`, each with its position, where the index before them is `V`. -/
 @[expose] def elemSlots (V : Array Nat) : List (Nat × ByteArray) → List Nat
   | [] => []
   | e :: es => V.size / 2 :: elemSlots (V ++ shiftIdx e.1 V.size (alone e.2)) es
