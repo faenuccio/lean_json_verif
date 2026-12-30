@@ -35,7 +35,8 @@ only if it is the shortest form of a float, `ofFloat? x = some n` for some float
 rounding each to binary64 first, so `Rfc8785.Canonicalizes` relates `333333333.33333329` to
 `333333333.3333333`, where the library returns the error `notCanonical`, whose path leads to the
 number (`Json.writeCanonical_error`). The parse errors of the strict options are of other kinds, so
-the three cases are told apart: a repeated name, a lone surrogate, and a number outside the domain.
+the four cases are told apart: a repeated name, a lone surrogate and a byte order mark, refused while
+the text is read, and a number outside the domain, refused while it is written.
 The domain is exact: `9007199254740993` is written unchanged by `Json.write`, and is refused by
 `Json.writeCanonical`, since the nearest float, 2^53, is written `9007199254740992`. A program that
 turns every number into a float first would write `9007199254740992` for both texts. For every

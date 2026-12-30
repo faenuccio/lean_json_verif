@@ -13,8 +13,9 @@ has the kernel check the proofs again. `lake build` does not build this file, an
 
 **What has to be read.** The statements below, and the definitions that they use. These are the definitions of the
 specification, in `JsonSpec/Spec/`, and where the comment above a theorem says so those of `JsonSpec/Related/`.
-Nothing else is imported. Whether the definitions say what RFC 8259 (Request for Comments 8259) says is for a reader
-to judge. The theorems are evidence that they say what was intended.
+Nothing else is imported. Whether the definitions say what RFC 8259 (Request for Comments 8259), and in the last three
+sections RFC 6901 (JSON Pointer), RFC 8785 (JSON Canonicalization Scheme) and RFC 7396 (JSON Merge Patch), say is for a
+reader to judge. The theorems are evidence that they say what was intended.
 
 This is a choice of the main theorems. `JsonSpec/Theorems.lean` states these and others with their proofs, and
 explains them.

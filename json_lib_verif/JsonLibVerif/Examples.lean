@@ -790,7 +790,7 @@ private def repeatedAt (r : RepeatedNames) : String :=
 #guard repeatedAt .keepLast = "2"
 #guard (Json.null).atPointer? Pointer.root == some .null && toString Pointer.root == ""
 
-/-! ## The examples of RFC 7396 (JSON Merge Patch), appendix A -/
+/-! ## The examples of RFC 7396 (JSON Merge Patch): appendix A, section 3, and the order of the members -/
 
 private def merged (target patch : Json) : String := (target.mergePatch patch).write
 

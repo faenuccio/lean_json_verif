@@ -58,9 +58,9 @@ here has no white space, and its numbers are exact (`JsonSpec.Decimal`). The res
 **What is proved about it** (`JsonSpec.Proofs.Rfc7396`): where the names of target and patch are distinct, the result is
 the object whose members are those of the target, each removed, merged or kept as the patch says, followed by the members
 that the patch adds (`Rfc7396.mergePatch_object_eq`); for a patch whose names are distinct, member by member what the prose
-of §1 says (`Rfc7396.lookup_mergePatch`); a patch
-cannot set a member to `null` (`Rfc7396.lookup_mergePatch_ne_null`); applying a patch twice gives what applying it once gives
-(`Rfc7396.mergePatch_idem`); and names that are distinct stay distinct (`Rfc7396.namesDistinct_mergePatch`).
+of §1 says (`Rfc7396.lookup_mergePatch`); a patch cannot set a member to `null`
+(`Rfc7396.lookup_mergePatch_ne_null`); applying a patch twice gives what applying it once gives (`Rfc7396.mergePatch_idem`);
+and names that are distinct stay distinct (`Rfc7396.namesDistinct_mergePatch`).
 
 **What is not here.** §4 registers the media type `application/merge-patch+json`, and §5 is about the security of HTTP
 PATCH; neither is a property of values. That a patch and a target are JSON texts, and what values they have, is RFC 8259

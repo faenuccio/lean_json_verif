@@ -9,8 +9,9 @@ same value as `number` for all bytes (`numberScan_eq`). Where the digits end in 
 point and the end of the digits, and `numberTail` makes the value as `number` does from there: `zerosStart` goes back over the
 zeros, and the digits before them are read again, so the point and the exponent are not looked for a second time. An integer that
 ends in 0 (`1000`) is made in the one pass, through `makeSlow`. Where it cannot tell the value cheaply it goes the way of `number`
-(`numberWith numberOf`): for more than 18 digits; for a point with no digit after it; for a second point; for a byte of the
-integer part that is not a digit, a point, `e` or `E`; and where the end lies beyond the array. Bytes of the fraction and the
+(`numberWith numberOf`): for more than 18 digits; for no digit before the point, the exponent or the end; for a point with no
+digit after it; for a second point; for a byte of the integer part that is not a digit, a point, `e` or `E`; and where the end
+lies beyond the array. Bytes of the fraction and the
 exponent are not checked: the scan computes from them what `number` computes. So on bytes that are not a JSON number, which the
 reader never gives it, `numberScan` either falls back to `number` (a second point, or a byte of the integer part that is not a
 digit, a point, `e` or `E`) or computes what `number` computes; `numberScan_eq` has no hypothesis on the bytes.
@@ -58,7 +59,8 @@ theorem numberWith_numberOf (a : ByteArray) (i e : USize) : numberWith numberOf 
 
 /-- The number with the digits from `j` to `m`, the point at `p` (or `p = m` if there is none) and the exponent `x`, made as
 `number` makes it: the zeros at the end are found by `zerosStart`, and the digits before them are read again. For digits that end
-in 0 (`12.50`, `10e3`, `0.00`). -/
+in 0 (`12.50`, `10e3`, `0.00`). `@[noinline]`, as `numberSlow`: it is called from three places, two of them in `scanExponent`,
+which is inlined, and is kept out of the loops of the scan. -/
 @[noinline] def numberTail (a : @& ByteArray) (neg : Bool) (j p m : USize) (x : Int) : Json :=
   let q := zerosStart a j m
   if q = j then jsonZero
