@@ -17,8 +17,7 @@ the reader refuses as well, comparing the strings that the names stand for (`tre
 the document. For the elements at the root, `array_bytes` puts the elements in the bytes as `root_elems` asks for them, and
 the elements, which have no white space around them (`Tight`, which is `Bare`: `tight_iff_bare`), are texts of documents.
 
-For an array in a member, the placement of the elements in the document still needs the state of the machine just before the
-value of the member, through the names and values of the members before it (`elems_after`).
+For an array in a member, `StreamMember` places the elements in the document (`read_member_decode`).
 -/
 module
 
@@ -121,11 +120,6 @@ theorem render_cons (w : ByteArray) (k : Tok α) (ts : List (ByteArray × Tok α
 theorem punct_bytes (b : UInt8) : (Tok.punct b : Tok α).bytes.data.toList = [b] := rfl
 
 theorem utf8String_cons (c : Char) (cs : List Char) : utf8String (c :: cs) = utf8 c ++ utf8String cs := List.flatMap_cons
-
-theorem ws_append {w w' : List Char} (h : Ws w) (h' : Ws w') : Ws (w ++ w') := fun c hc => by
-  rcases List.mem_append.1 hc with hc | hc
-  · exact h c hc
-  · exact h' c hc
 
 /-- The numbers of two values with a separator between them. -/
 theorem digits_sep {md : Option Nat} {a s b : List Char} {ch : Char} (ha : Closed a) (hs : Structural ch s)
@@ -252,7 +246,7 @@ theorem treatElements_isSome {T : Treatment} : ∀ {cs : List Content}, (∀ c �
     obtain ⟨cs', hcs⟩ := Option.isSome_iff_exists.1 (treatElements_isSome fun c hc => h c (List.mem_cons_of_mem _ hc))
     simp only [Content.treatElements?, hc, hcs, Option.isSome_some]
 
-theorem toList_inj {a b : ByteArray} (h : a.data.toList = b.data.toList) : a = b := by
+theorem bytes_toList_inj {a b : ByteArray} (h : a.data.toList = b.data.toList) : a = b := by
   rw [ByteArray.ext_iff, ← Array.toList_inj, h]
 
 theorem toList_extract (t : ByteArray) (i j : Nat) :
@@ -280,7 +274,9 @@ theorem body_eq {t X : ByteArray} {B : Nat} {o : ReadOptions} (ht : t = t.extrac
   · have hE : (t.extract 0 3).data.toList = [0xEF, 0xBB, 0xBF] := by
       rw [toList_extract, List.drop_zero]
       apply List.ext_getElem
-      · simp only [List.length_take, Array.length_toList, ByteArray.size_data]; simp; omega
+      · simp only [List.length_take, Array.length_toList, ByteArray.size_data, Nat.sub_zero, List.length_cons,
+          List.length_nil, Nat.zero_add, Nat.reduceAdd]
+        omega
       · intro n hn1 hn2
         simp only [List.getElem_take, Array.getElem_toList]
         have : n < 3 := by simpa using hn2
@@ -288,18 +284,19 @@ theorem body_eq {t X : ByteArray} {B : Nat} {o : ReadOptions} (ht : t = t.extrac
         · exact h0
         · exact h1
         · exact h2
-    have hb : t.extract 0 3 = bom := toList_inj (by rw [hE]; rfl)
+    have hb : t.extract 0 3 = bom := bytes_toList_inj (by rw [hE]; rfl)
     have hsz3 : (t.extract 0 3).size = 3 := by
       have := congrArg List.length hE
       simpa using this
     refine ⟨?_, by omega⟩
     unfold Doc.body
     rw [ite_eq_left_iff.2 fun hc => absurd (by simp [hs, hb]) hc]
-    apply toList_inj
+    apply bytes_toList_inj
     rw [toList_extract]
     conv => lhs; rw [ht]
     rw [ByteArray.toList_data_append, hE]
-    simp [Nat.min_eq_left h3]
+    simp only [ByteArray.size_append, ByteArray.size_extract, Nat.min_eq_left h3, Nat.sub_zero,
+      Nat.add_sub_cancel_left, List.cons_append, List.nil_append, List.drop_succ_cons, List.drop_zero]
     exact List.take_of_length_le (by simp)
 
 theorem head_ne {w0 w : ByteArray} {b : UInt8} {ts : List (ByteArray × Tok α)} (hw : AllWs w0) (hb : b ≠ 0xEF) :
@@ -534,14 +531,14 @@ theorem name_of_fromBytes {x : ByteArray} {p : ReadOptions} {n : String} (hb : p
   · exact hst
 
 /-- What is known of a member of the object, given as its name and what it says. -/
-@[expose] def Good (o : StreamOptions) (m : StreamTrace.Member α) (p : List UInt16 × Content) : Prop :=
+@[expose] def GoodParts (o : StreamOptions) (m : StreamTrace.Member α) (p : List UInt16 × Content) : Prop :=
   NameOk o.read p.1 m.name ∧ Fine (valueOptions o 1) p.2
 
 /-- Each member with what is known of it. -/
 inductive Goods (o : StreamOptions) : List (StreamTrace.Member α) → List (List UInt16 × Content) → Prop
   | nil : Goods o [] []
   | cons {m : StreamTrace.Member α} {p : List UInt16 × Content} {ms : List (StreamTrace.Member α)}
-      {ps : List (List UInt16 × Content)} (h : Good o m p) (hs : Goods o ms ps) : Goods o (m :: ms) (p :: ps)
+      {ps : List (List UInt16 × Content)} (h : GoodParts o m p) (hs : Goods o ms ps) : Goods o (m :: ms) (p :: ps)
 
 /-- The array as the value of a member is within the limits for such a value. -/
 theorem array_fine {o : StreamOptions} {nm : String} (hm : o.target = .member nm) (hdeep : tooDeep o 2 = false)
@@ -564,7 +561,7 @@ theorem member_text [FromJson α] {o : StreamOptions} {nm : String} (hm : o.targ
     (hdeep : tooDeep o 2 = false) (m : StreamTrace.Member α) (ts : List (ByteArray × Tok α)) (hts : ts.map (·.2) = m.toks)
     (hws : ∀ p ∈ ts, AllWs p.1) (hv : m.Valid o) :
     ∃ L M Tr p, Ws L ∧ Ws Tr ∧ utf8String (L ++ M ++ Tr) = (render ts).data.toList ∧ MemberText .none M p ∧
-      DigitsIn o.read.limits.maxDigits M ∧ Good o m p := by
+      DigitsIn o.read.limits.maxDigits M ∧ GoodParts o m p := by
   cases m with
   | other x n y v =>
     obtain ⟨hn, hy, -⟩ := hv
@@ -668,7 +665,7 @@ theorem object_text [FromJson α] {o : StreamOptions} {nm : String} (hm : o.targ
   rfl
 
 theorem Goods.mem {o : StreamOptions} {ms : List (StreamTrace.Member α)} {ps : List (List UInt16 × Content)}
-    (h : Goods o ms ps) : ∀ p ∈ ps, ∃ m ∈ ms, Good o m p := by
+    (h : Goods o ms ps) : ∀ p ∈ ps, ∃ m ∈ ms, GoodParts o m p := by
   induction h with
   | nil => intro p hp; cases hp
   | cons hg _ ih =>
