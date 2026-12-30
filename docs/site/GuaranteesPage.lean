@@ -218,6 +218,17 @@ shortTitle := "Guarantees"
 
 {guarantee JsonLib.Guarantee.pointer_path}
 
+The four statements below compare the pointers of the library with the specification of RFC 6901 in
+`json_spec/JsonSpec/Spec/Rfc6901.lean`, and rest on it: its grammar, `JsonPointer`, and its evaluation, `Rfc6901.Evaluates`.
+
+{guarantee JsonLib.Guarantee.pointer_parse_rfc}
+
+{guarantee JsonLib.Guarantee.pointer_toString_rfc}
+
+{guarantee JsonLib.Guarantee.pointer_tree_rfc}
+
+{guarantee JsonLib.Guarantee.pointer_doc_rfc}
+
 # Trees: accessors, JSON Merge Patch, and writing typed data with options
 
 {guarantee JsonLib.Guarantee.tree_accessors}

@@ -61,6 +61,7 @@ public import JsonLibVerif.Edit
 public import JsonLibVerif.TreeAccess
 public import JsonLibVerif.Lookup
 public import JsonLibVerif.Pointer
+public import JsonLibVerif.PointerSpec
 public import JsonLibVerif.Compare
 public import JsonLibVerif.Reader
 public import JsonLibVerif.Lines
