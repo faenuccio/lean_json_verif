@@ -18,22 +18,56 @@ set_option linter.missingDocs false
 
 namespace JsonLib.Internal
 
-/-- The encoding of a character, by its number. -/
+/-- A number masked to its low `k` bits, or a number whose low `k` bits are clear: a sum. -/
+private theorem mask_or {x m b k : Nat} (hm : m + 1 = 2 ^ k) (hb : b % 2 ^ k = 0) : x &&& m ||| b = x % (m + 1) + b := by
+  rw [hm, ← Nat.and_two_pow_sub_one_eq_mod, ← hm, Nat.add_sub_cancel, Nat.or_comm, ← Nat.div_add_mod b (2 ^ k), hb,
+    Nat.add_zero, ← Nat.two_pow_add_eq_or_of_lt (hm ▸ Nat.lt_succ_of_le Nat.and_le_right), Nat.add_comm]
+
+/-- The encoding of a character, by its number: from core's lemmas for each length of encoding, not from the definition. -/
 private theorem encode_of_val {c : Char} {n : Nat} (h : c.val.toNat = n) : String.utf8EncodeChar c =
     if n ≤ 0x7f then [UInt8.ofNat n] else if n ≤ 0x7ff then [UInt8.ofNat (n / 64 % 0x20 + 0xc0), UInt8.ofNat (n % 0x40 + 0x80)]
     else if n ≤ 0xffff then [UInt8.ofNat (n / 4096 % 0x10 + 0xe0), UInt8.ofNat (n / 64 % 0x40 + 0x80), UInt8.ofNat (n % 0x40 + 0x80)]
     else [UInt8.ofNat (n / 262144 % 8 + 0xf0), UInt8.ofNat (n / 4096 % 0x40 + 0x80), UInt8.ofNat (n / 64 % 0x40 + 0x80),
       UInt8.ofNat (n % 0x40 + 0x80)] := by
-  subst h; rfl
+  rcases Char.utf8Size_eq c with hs | hs | hs | hs
+  · have hv := Char.utf8Size_eq_one_iff.1 hs
+    simp only [UInt32.le_iff_toNat_le, UInt32.reduceToNat, h] at hv
+    rw [String.utf8EncodeChar_eq_singleton hs, ite_eq_left hv, List.cons.injEq, ← UInt8.toNat_inj]
+    simp only [UInt32.toNat_toUInt8, UInt8.toNat_ofNat', h, and_true]
+  · have hv := Char.utf8Size_eq_two_iff.1 hs
+    simp only [UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le, UInt32.reduceToNat, h] at hv
+    rw [String.utf8EncodeChar_eq_cons_cons hs, ite_eq_right (by omega), ite_eq_left (by omega)]
+    simp only [List.cons.injEq, ← UInt8.toNat_inj, UInt8.toNat_or, UInt8.toNat_and, UInt32.toNat_toUInt8,
+      UInt32.toNat_shiftRight, UInt8.toNat_ofNat', UInt8.reduceToNat, UInt32.reduceToNat, Nat.reduceMod, h, and_true]
+    rw [mask_or (k := 5) (by decide) (by decide), mask_or (k := 6) (by decide) (by decide), Nat.shiftRight_eq_div_pow]
+    omega
+  · have hv := Char.utf8Size_eq_three_iff.1 hs
+    simp only [UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le, UInt32.reduceToNat, h] at hv
+    rw [String.utf8EncodeChar_eq_cons_cons_cons hs, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left (by omega)]
+    simp only [List.cons.injEq, ← UInt8.toNat_inj, UInt8.toNat_or, UInt8.toNat_and, UInt32.toNat_toUInt8,
+      UInt32.toNat_shiftRight, UInt8.toNat_ofNat', UInt8.reduceToNat, UInt32.reduceToNat, Nat.reduceMod, h, and_true]
+    rw [mask_or (k := 4) (by decide) (by decide), mask_or (k := 6) (by decide) (by decide),
+      mask_or (k := 6) (by decide) (by decide), Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow]
+    omega
+  · have hv := Char.utf8Size_eq_four_iff.1 hs
+    simp only [UInt32.lt_iff_toNat_lt, UInt32.reduceToNat, h] at hv
+    rw [String.utf8EncodeChar_eq_cons_cons_cons_cons hs, ite_eq_right (by omega), ite_eq_right (by omega),
+      ite_eq_right (by omega)]
+    simp only [List.cons.injEq, ← UInt8.toNat_inj, UInt8.toNat_or, UInt8.toNat_and, UInt32.toNat_toUInt8,
+      UInt32.toNat_shiftRight, UInt8.toNat_ofNat', UInt8.reduceToNat, UInt32.reduceToNat, Nat.reduceMod, h, and_true]
+    rw [mask_or (k := 3) (by decide) (by decide), mask_or (k := 6) (by decide) (by decide),
+      mask_or (k := 6) (by decide) (by decide), mask_or (k := 6) (by decide) (by decide), Nat.shiftRight_eq_div_pow,
+      Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow]
+    omega
 
 private theorem byte_ofNat_eq {x : UInt8} {n : Nat} (h : n = x.toNat) : UInt8.ofNat n = x := by
-  subst h; simp
+  subst h; exact UInt8.ofNat_toNat
 
 /-- Every number of a character is that of one. -/
 private theorem char_of_nat {n : Nat} (h : n < 0xd800 ∨ (0xdfff < n ∧ n < 0x110000)) : ∃ c : Char, c.val.toNat = n :=
   ⟨Char.ofNat n, by
-    rw [Char.ofNat, dite_eq_left (by simp [Nat.isValidChar]; omega)]
-    simp [Char.ofNatAux]⟩
+    rw [Char.ofNat, dite_eq_left (by simp only [Nat.isValidChar]; omega)]
+    simp only [Char.ofNatAux, UInt32.ofBitVec_ofNatLT, UInt32.toNat_ofNatLT]⟩
 
 /-- Two bytes in the ranges of RFC 3629 are a character. -/
 private theorem two_bytes {w x : UInt8} (hw : 0xC2 ≤ w.toNat ∧ w.toNat ≤ 0xDF) (hx : 0x80 ≤ x.toNat ∧ x.toNat ≤ 0xBF) :
@@ -179,12 +213,12 @@ theorem utf8End_valid {a : ByteArray} {j : USize} (hj : j < a.usize) (h : utf8En
     rcases leadSays hb with ⟨rfl, hlo, hhi, hw⟩ | ⟨rfl, hlo, hhi, hw⟩ | ⟨rfl, hlo, hhi, hw⟩
     · exact validAt_two (by omega) hw ⟨by omega, by omega⟩
     · have := b3 1 (by omega)
-      simp only [UInt8.toNat_ofNat] at this
-      exact validAt_three (by omega) hw ⟨by omega, by omega⟩ ⟨by simpa using this.1, by simpa using this.2⟩
+      simp only [UInt8.toNat_ofNat, Nat.reducePow, Nat.reduceMod] at this
+      exact validAt_three (by omega) hw ⟨by omega, by omega⟩ this
     · have x1 := b3 1 (by omega)
       have x2 := b3 2 (by omega)
-      exact validAt_four (by omega) hw ⟨by omega, by omega⟩ ⟨by simpa [Nat.add_assoc] using x1.1, by simpa [Nat.add_assoc] using x1.2⟩
-        ⟨by simpa [Nat.add_assoc] using x2.1, by simpa [Nat.add_assoc] using x2.2⟩
+      simp only [UInt8.reduceToNat, Nat.add_assoc, Nat.reduceAdd] at x1 x2
+      exact validAt_four (by omega) hw ⟨by omega, by omega⟩ x1 x2
   · exact absurd rfl h
 
 /-- The bytes that `plainEnd` passes are ASCII. -/
