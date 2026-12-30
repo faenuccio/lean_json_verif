@@ -875,56 +875,62 @@ theorem pushFixed_toList (out : String) {c f : Nat} (hf : f ≠ 0) :
   simp only [pow10_eq, decimalDigits_eq, String.toList_append, pushMany_toList, String.toList_push, Nat.toList_repr, repr_size,
     List.append_assoc, List.cons_append, List.nil_append]
 
-/-- `s` with a point after `k` bytes. -/
-@[inline] def pushCut (out s : String) (k : Nat) : String :=
-  ((out ++ String.Pos.Raw.extract s ⟨0⟩ ⟨k⟩).push '.') ++ String.Pos.Raw.extract s ⟨k⟩ ⟨s.utf8ByteSize⟩
+/-- `s` with a point at `p`. -/
+@[inline] def pushCut (out s : String) (p : s.Pos) : String :=
+  ((out ++ s.extract s.startPos p).push '.') ++ s.extract p s.endPos
 
-theorem extract_go₂ : ∀ {l : List Char}, (∀ c ∈ l, c.isDigit) → ∀ {i e : Nat}, i ≤ e →
-    String.Pos.Raw.extract.go₂ l ⟨i⟩ ⟨e⟩ = l.take (e - i)
-  | [], _, _, _, _ => by simp [String.Pos.Raw.extract.go₂]
-  | c :: l, h, i, e, hie => by
-    rw [String.Pos.Raw.extract.go₂]
-    by_cases hi : i = e
-    · simp [hi]
-    · rw [ite_eq_right (by simpa using hi), show String.Pos.Raw.mk i + c = ⟨i + 1⟩ from String.Pos.Raw.ext (by simp [digit_size (h c (by simp))]),
-        extract_go₂ (fun c h' => h c (by simp [h'])) (by omega), show e - i = e - (i + 1) + 1 by omega, List.take_succ_cons]
+theorem extract_splits {s : String} {p : s.Pos} {T U : String} (h : p.Splits T U) :
+    s.extract s.startPos p = T ∧ s.extract p s.endPos = U := by
+  constructor <;> rw [← String.toByteArray_inj, String.toByteArray_extract]
+  · rw [h.toByteArray_left_eq]; rfl
+  · rw [h.toByteArray_right_eq]; rfl
 
-theorem extract_go₁ : ∀ {l : List Char}, (∀ c ∈ l, c.isDigit) → ∀ {i b e : Nat}, i ≤ b → b ≤ e →
-    String.Pos.Raw.extract.go₁ l ⟨i⟩ ⟨b⟩ ⟨e⟩ = (l.drop (b - i)).take (e - b)
-  | [], _, _, _, _, _, _ => by simp [String.Pos.Raw.extract.go₁]
-  | c :: l, h, i, b, e, hib, hbe => by
-    rw [String.Pos.Raw.extract.go₁]
-    by_cases hi : i = b
-    · simp [hi, extract_go₂ h hbe]
-    · rw [ite_eq_right (by simpa using hi), show String.Pos.Raw.mk i + c = ⟨i + 1⟩ from String.Pos.Raw.ext (by simp [digit_size (h c (by simp))]),
-        extract_go₁ (fun c h' => h c (by simp [h'])) (by omega) hbe, show b - i = b - (i + 1) + 1 by omega, List.drop_succ_cons]
+/-- Every byte position of a string of digits is valid. -/
+theorem digits_isValid {s : String} (h : ∀ c ∈ s.toList, c.isDigit) {k : Nat} (hk : k ≤ s.utf8ByteSize) :
+    (⟨k⟩ : String.Pos.Raw).IsValid s := by
+  have hl : s.toList.length = s.utf8ByteSize := by rw [← digits_size h, String.ofList_toList]
+  refine String.Pos.Raw.isValid_iff_exists_take_toList.2 ⟨k, ?_⟩
+  rw [digits_size fun c hc => h c (List.mem_of_mem_take hc), List.length_take]
+  dsimp only
+  omega
 
-theorem extract_digits {s : String} (h : ∀ c ∈ s.toList, c.isDigit) {i j : Nat} (hij : i ≤ j) :
-    (String.Pos.Raw.extract s ⟨i⟩ ⟨j⟩).toList = (s.toList.drop i).take (j - i) := by
-  rw [String.Pos.Raw.extract]
-  split
-  · next h' => simp [show j - i = 0 by simp at h'; omega]
-  · rw [String.toList_ofList, show (0 : String.Pos.Raw) = ⟨0⟩ from rfl, extract_go₁ h (Nat.zero_le _) hij, Nat.sub_zero]
+theorem digits_splits {s : String} (h : ∀ c ∈ s.toList, c.isDigit) {k : Nat} (hk : (⟨k⟩ : String.Pos.Raw).IsValid s) :
+    (s.pos ⟨k⟩ hk).Splits (.ofList (s.toList.take k)) (.ofList (s.toList.drop k)) where
+  eq_append := by rw [← String.ofList_append, List.take_append_drop, String.ofList_toList]
+  offset_eq_rawEndPos := by
+    have hl : s.toList.length = s.utf8ByteSize := by rw [← digits_size h, String.ofList_toList]
+    have : k ≤ s.utf8ByteSize := hk.le_utf8ByteSize
+    refine String.Pos.Raw.ext ?_
+    rw [String.byteIdx_rawEndPos, digits_size fun c hc => h c (List.mem_of_mem_take hc), List.length_take]
+    simp only [String.offset_pos]
+    omega
 
-theorem pushFixed_cut (out : String) {c f : Nat} (hf : 0 < f) (h : f < (Nat.toDigits 10 c).length) :
-    pushFixed out c f = pushCut out c.repr ((Nat.toDigits 10 c).length - f) := by
+theorem decimalDigits_digits (n : Nat) : ∀ c ∈ (decimalDigits n).toList, c.isDigit := by
+  rw [decimalDigits_eq]; exact repr_digits n
+
+theorem pushFixed_cut (out : String) {c f k : Nat} (hf : 0 < f) (hk0 : 0 < k) (hk : k + f = (Nat.toDigits 10 c).length)
+    (hv : (⟨k⟩ : String.Pos.Raw).IsValid (decimalDigits c)) :
+    pushFixed out c f = pushCut out (decimalDigits c) ((decimalDigits c).pos ⟨k⟩ hv) := by
   have e := toDigits_lastDigits f c (Nat.le_of_not_lt fun h' => by
     have := (Nat.length_toDigits_le_iff (by decide) hf).2 h'; omega)
-  rw [← String.toList_inj, pushFixed_toList out (Nat.ne_of_gt hf), pushCut, String.toList_append, String.toList_push,
-    String.toList_append, repr_size, extract_digits (repr_digits c) (Nat.zero_le _), extract_digits (repr_digits c) (by omega),
-    Nat.toList_repr, e]
-  simp [lastDigits_length, List.take_of_length_le (Nat.le_of_eq (lastDigits_length f c))]
+  obtain ⟨e1, e2⟩ := extract_splits (digits_splits (decimalDigits_digits c) hv)
+  rw [← String.toList_inj, pushFixed_toList out (Nat.ne_of_gt hf), pushCut, e1, e2, String.toList_append, String.toList_push,
+    String.toList_append, String.toList_ofList, String.toList_ofList, decimalDigits_eq, Nat.toList_repr, e]
+  rw [e, List.length_append, lastDigits_length] at hk
+  have hk' : (Nat.toDigits 10 (c / 10 ^ f)).length = k := by omega
+  simp [List.take_left' hk', List.drop_left' hk']
 
 /-- `pushFixed` with the digits of `c` computed once. -/
 @[noinline] def pushFixedOnce (out : String) (c f : Nat) : String :=
   let s := decimalDigits c
   let n := s.utf8ByteSize
-  if f < n then pushCut out s (n - f) else pushMany '0' (f - n) ((out.push '0').push '.') ++ s
+  if f < n then pushCut out s (s.pos ⟨n - f⟩ (digits_isValid (decimalDigits_digits c) (Nat.sub_le _ _)))
+  else pushMany '0' (f - n) ((out.push '0').push '.') ++ s
 
 theorem pushFixedOnce_eq (out : String) {c f : Nat} (hf : f ≠ 0) : pushFixedOnce out c f = pushFixed out c f := by
   simp only [pushFixedOnce, decimalDigits_eq, repr_size]
   split
-  · next h => rw [pushFixed_cut out (Nat.pos_of_ne_zero hf) h]
+  · next h => exact (pushFixed_cut out (Nat.pos_of_ne_zero hf) (Nat.sub_pos_of_lt h) (Nat.sub_add_cancel (Nat.le_of_lt h)) _).symm
   · next h =>
     have hc : c < 10 ^ f := (Nat.length_toDigits_le_iff (by decide) (Nat.pos_of_ne_zero hf)).1 (by omega)
     rw [← String.toList_inj, pushFixed_toList out hf, Nat.div_eq_of_lt hc, lastDigits_eq (Nat.pos_of_ne_zero hf) hc]
@@ -954,7 +960,9 @@ def pushScientific (out : String) (c : Nat) (x : Int) : String :=
 @[noinline] def pushScientificBig (out : String) (c : Nat) (x : Int) : String :=
   let s := decimalDigits c
   let y := x + (s.utf8ByteSize - 1 : Nat)
-  (pushCut out s 1 ++ (if y < 0 then "e-" else "e+")) ++ decimalDigits y.natAbs
+  let p := s.pos ⟨1⟩ (digits_isValid (decimalDigits_digits c) (by
+    rw [decimalDigits_eq, repr_size]; exact Nat.length_toDigits_pos))
+  (pushCut out s p ++ (if y < 0 then "e-" else "e+")) ++ decimalDigits y.natAbs
 
 /-- `pushScientific` in the compiled program. -/
 @[inline] def pushScientificFast (out : String) (c : Nat) (x : Int) : String :=
@@ -969,7 +977,7 @@ def pushScientific (out : String) (c : Nat) (x : Int) : String :=
     have h2 : 1 < (Nat.toDigits 10 c).length := Nat.lt_of_not_le fun h' => by
       have := (Nat.length_toDigits_le_iff (by decide) Nat.one_pos).1 h'; omega
     simp only [pushScientific, pushScientificBig, decimalDigits_eq, repr_size]
-    rw [pushFixed_cut out (by omega) (by omega), Nat.sub_sub_self (by omega)]
+    rw [pushFixed_cut out (c := c) (f := (Nat.toDigits 10 c).length - 1) (by omega) Nat.one_pos (by omega)]
 
 /-- The number `c · 10^(-f)` is less than `10^(-6)`. No large power is computed. -/
 def isTiny (c f : Nat) : Bool :=
