@@ -63,8 +63,9 @@ def fits (o : ReadOptions) (a : ByteArray) : Bool :=
     if a.uget j (lt_size h) = 0x7B then j + 1 else 0
   else 0
 
-/-- No byte of `s` is a control character, `"` or `\`: the text `"s"` is a string without escapes, and it is `s`. -/
-def plainName (s : @& String) : Bool := s.toUTF8.data.all fun b => 0x20 ≤ b && b != 0x22 && b != 0x5C
+/-- Every byte of `s` stands for itself in a string (`isPlain`: ASCII, and no control character, `"` or `\`): the text
+`"s"` is a string without escapes, and it is `s`; `plainEnd` runs over it to the quote. -/
+def plainName (s : @& String) : Bool := s.toUTF8.data.all isPlain
 
 /-- After the quote at `q`, the bytes of `s`, a quote, and a colon: the position after the colon; 0 if not. For a `plainName`
 this is `nameFrom`, with no call of `stringEnd`: the quote ends the string, and the bytes between are those of `s`, valid

@@ -163,6 +163,7 @@ def s (x : String) : ByteArray := x.toUTF8
 #guard key (s "{\"a\" :1}") 1 true "a" == 6
 #guard key (s "{\"a\"") 1 true "a" == 0
 #guard key (s "{\"q\\\"\":1}") 1 true "q\"" == 0
+#guard key (s "{\"é\":1}") 1 true "é" == 6 && key (s "{\"é\":1}") 1 true "e" == 0
 #guard ends (s "{} \n{}") 2 4 && !ends (s "{} x\n") 2 4 && !ends (s "{}\n") 3 2
 
 end JsonLib.ExampleCursor
