@@ -186,11 +186,13 @@ def stopRaw (pieces : List ByteArray) (o : StreamOptions) : IO (Except StreamErr
 def stopAfterFirst (pieces : List ByteArray) (o : StreamOptions) : IO String :=
   return showStop (← stopRaw pieces o)
 
-/-- How many arrays and objects are open after the first `n` bytes of `a`, outside strings. -/
-def openAfter (a : ByteArray) (n : Nat) : Nat := Id.run do
+/-- Whether the first `n` bytes of `a` end at the end of the first element of the array that is open at depth `level`: they end
+outside strings, just `level` arrays and objects are open, and there is no comma at that depth since the array was opened. -/
+def firstElementEnds (a : ByteArray) (level n : Nat) : Bool := Id.run do
   let mut depth := 0
   let mut str := false
   let mut esc := false
+  let mut comma := false
   for i in [0:min n a.size] do
     let b := a[i]!
     if str then
@@ -198,22 +200,25 @@ def openAfter (a : ByteArray) (n : Nat) : Nat := Id.run do
       else if b == 0x5C then esc := true
       else if b == 0x22 then str := false
     else if b == 0x22 then str := true
-    else if b == 0x5B || b == 0x7B then depth := depth + 1
+    else if b == 0x5B || b == 0x7B then
+      depth := depth + 1
+      if depth == level then comma := false
     else if b == 0x5D || b == 0x7D then depth := depth - 1
-  return depth
+    else if b == 0x2C && depth == level then comma := true
+  return !str && depth == level && !comma
 
 /-- Whether the first `p` bytes of `a`, where `foldArray` stopped with `r`, end where the contract says: at the last byte of the
-first element, or, for a number, at the byte after it. The element's last byte must also leave open just the containers around
-the array's elements (`level` of them), so that a closing bracket after an element that is an array, as in `[[1]]`, does not
-pass for its last byte. -/
+first element, or, for a number, at the byte after it. The element's last byte must also end the first element of the array, which
+is open at depth `level` (`firstElementEnds`): a closing bracket after an element that is an array, as in `[[1]]`, does not pass
+for its last byte, nor does the end of a later element. -/
 def endsRight (a : ByteArray) (level p : Nat) (r : Except StreamError (StreamEnd (Array Json))) : Bool :=
   let digit (i : Nat) := match a[i]? with | some b => 0x30 ≤ b && b ≤ 0x39 | none => false
   match r with
   | .ok (.stopped ys _) => match ys[0]? with
     | some x =>
-      let last (b : UInt8) := 1 ≤ p && a[p - 1]? == some b && openAfter a p == level
+      let last (b : UInt8) := 1 ≤ p && a[p - 1]? == some b && firstElementEnds a level p
       match x with
-      | .number .. => 2 ≤ p && digit (p - 2) && !digit (p - 1) && openAfter a (p - 1) == level
+      | .number .. => 2 ≤ p && digit (p - 2) && !digit (p - 1) && firstElementEnds a level (p - 1)
       | .str _ => last 0x22
       | .arr _ => last 0x5D
       | .obj .. => last 0x7D
