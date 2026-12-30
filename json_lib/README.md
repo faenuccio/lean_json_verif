@@ -340,10 +340,11 @@ checked as by `Doc.parseBytes`, and errors have their place in the whole text. W
 pieces give the same elements, other members and errors as the text in one piece, and `f` gets the same calls (the guarantees
 `stream_pieces` and `stream_pieces_fold`, for a text shorter than `USize.size`). When the reader reads the whole text,
 `Doc.parseBytes` accepts it, and the elements are those of the target array, each read alone from its bytes (the guarantee
-`stream_agree`). `f` may stop with `.done`: the result is then `StreamEnd.stopped`, and nothing after that element has been
-read but the byte that ends a number. `StreamEnd.complete` comes only after the end of the text, with the other members of the
-object, as `repeatedNames` keeps them. Before that, `f` may have had the elements of a text that is then refused: to change
-something only for a complete text, keep the changes aside until `complete`.
+`stream_agree`), and the other members those of the root, as `repeatedNames` keeps them (`stream_agree_others`). `f` may stop
+with `.done`: the result is then `StreamEnd.stopped`, and nothing after that element has been read but the byte that ends a
+number. `StreamEnd.complete` comes only after the end of the text, with the other members of the object, as `repeatedNames`
+keeps them. Before that, `f` may have had the elements of a text that is then refused: to change something only for a complete
+text, keep the changes aside until `complete`.
 
 `StreamOptions` bounds an element (`maxElementBytes`, 16 MiB) and the other members together (`maxOtherBytes`, 1 MiB); `read` gives
 the `ReadOptions`, whose `maxBytes` and `maxDepth` hold for the whole text. The reader holds one piece (for `foldArray`, a block of
@@ -630,8 +631,8 @@ and the bytes written, also by `writeCanonical`. Verdict and value are compared 
 ```
 
 `Doc.parseStream`, `Doc.foldLines`, `Doc.foldLinesOfFile`, `foldArray` and `foldArrayOfFile` have no theorem. They are only
-tested. Of `ArrayReader`, it is proved that the cuts do not matter, and that the elements of a text it reads to its end are
-those of `Doc.parseBytes`.
+tested. Of `ArrayReader`, it is proved that the cuts do not matter, and that the elements and the other members of a text it
+reads to its end are those of `Doc.parseBytes`.
 
 ## Proved
 
@@ -763,6 +764,12 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   way: `StreamTrace.read_root` and `read_member` (what the reader has read, token by token), `elems_placed` (where the elements
   of an array stand in the index of a document, `Placement.lean`), `Internal.Machine.run_append` (a value read alone and inside
   a text gives the same index, shifted, `IndexShift.lean`).
+* One array, the other members, against the document: `StreamOthers.read_others`: when `read` reads one piece shorter than
+  `USize.size` to its end, there are no other members for the array at the root; for the array in a member, the members of the
+  root with another name, as `str?` reads names, give in their order the names and the values, each read alone from its bytes
+  by `fromBytes?` as a `Json`, of which `repeatedNames` keeps those returned (`keepFirst`: the first of each name; `keepLast`:
+  the last, at its own place; `reject` and `keepAll`: all). On the way: `keepOthers_kept` (what the reader keeps, by the rule)
+  and `StreamMember.member_setup` (the members of the root, their names and the bytes of their values).
 * The order of members in the tree of a text (`Json.parse_ordered`, `Says.toJson_ordered`): in every object that in which the names
   first occur, whichever of the members with a name is kept.
 * Changing a tree, for every tree: `mkObj` gives the value of the members with the last of repeated names
@@ -829,9 +836,9 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   read to `Reader` and `LineReader`, to which the theorems apply.
 * Streams of one array (`ArrayReader`, `foldArray`, `foldArrayOfFile`): of the guarantees planned in
   [`streaming.md`](../docs/proposals/streaming.md#proofs-and-measurements), pieces is proved (`stream_pieces`,
-  `stream_pieces_fold`: the cuts do not matter), and agreement for the elements (`stream_agree`: a text that the reader reads to
-  its end is accepted by `Doc.parseBytes`, and the elements are those of the target array). Not proved: that the other members
-  are those of the root, kept as `repeatedNames` says; the converse of agreement (the reader refuses some texts that
+  `stream_pieces_fold`: the cuts do not matter), and agreement (`stream_agree`: a text that the reader reads to its end is
+  accepted by `Doc.parseBytes`, and the elements are those of the target array; `stream_agree_others`: the other members are
+  those of the root, kept as `repeatedNames` says). Not proved: the converse of agreement (the reader refuses some texts that
   `Doc.parseBytes` accepts, for example by `maxElementBytes`, `maxOtherBytes`, a repeated target name, a name with a lone
   surrogate under `onAccess`, another member whose value a `Json` tree cannot hold, or an element that its instance does not
   decode); errors and stop. `foldArray` and `foldArrayOfFile` are loops in `IO`, without a

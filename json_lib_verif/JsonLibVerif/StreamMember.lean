@@ -9,14 +9,15 @@ Where `read` reads one piece `t` with the array as the value of the member `nm` 
 The names: the root says the object that `object_text` puts together from the members that the reader read, so that each
 name of the document says the code units that the reader read as its string, and `str?` gives that string
 (`str?_of_name`, with `stringTreatment_of` for the treatment of lone surrogates). Only the member of the target has the name
-`nm` (`name_ne`, from `Fits`). The value: the node of the member is found through the machine. `run_name` reads a name as the
-machine reads the same bytes alone as a string (`named`, `runPiece_named`): the flag of a name changes only where the string
-ends, which leads to `:`; `run_member` and `run_members` read the members of an object, given in the text by `MembersIn`, as
-`run_elems` reads the elements of an array, and `object_index` reads off the index. At the root, `root_members` gives the slots
-of the members (`memberSlots`), as `allMembers?` finds them (`memberStarts_slots`, with `node_placed` for the size of each
-value), and the state of the machine just before each value, from which `elems_placed` places the elements of the array.
-`members_bytes` puts the members that the reader read into the bytes, and `target_doc` makes the array of the target, from its
-`[`, the text of a document, as `node_placed` asks.
+`nm` (`name_ne`, from `Fits`). The value: the node of the member is found through the machine. `run_name` reads a name as
+the machine reads the same bytes alone as a string (`nameState`, `runPiece_nameState`): the flag of a name changes only
+where the string ends, which leads to `:`; `run_member` and `run_members` read the members of an object, given in the text
+by `MembersIn`, as `run_elems` reads the elements of an array, and `object_index` reads off the index. At the root,
+`root_members` gives the slots of the members (`placedSlots`), as `allMembers?` finds them (`memberStarts_slots`, with
+`node_placed` for the size of each value), the state of the machine just before each value, from which `elems_placed` places
+the elements of the array, and the source of each value. `members_bytes` puts the members that the reader read into the
+bytes, and `target_doc` makes the array of the target, from its `[`, the text of a document, as `node_placed` asks.
+`member_setup` puts these together, for the array here and for the other members (`StreamOthers.lean`).
 -/
 module
 
@@ -32,7 +33,7 @@ open Internal Internal.Machine
 /-- The state of the machine on a name, from the state on the same bytes read alone as a value: where the value alone is
 still to begin, the name is (`c0`, `.name` or `.nameOrClose`); the string is read with the flag of a name; and where the
 string alone has ended, the name is followed by `:`. -/
-@[expose] def named (c0 : Control) (s : State) : State :=
+@[expose] def nameState (c0 : Control) (s : State) : State :=
   ⟨match s.control with
     | .value => c0
     | .string _ e ss => .string true e ss
@@ -48,46 +49,46 @@ string alone has ended, the name is followed by `:`. -/
 @[expose] def Lead (x : ByteArray) : Prop :=
   ∀ j (h : j < x.size), isWs x[j] = false → (∀ l (h' : l < x.size), l < j → isWs x[l] = true) → x[j] = 0x22
 
-theorem stepString_named (c0 : Control) {i : Nat} {b : UInt8} {e : Bool} {ss : StringState} {t : Array Nat} {s' : State}
+theorem stepString_nameState (c0 : Control) {i : Nat} {b : UInt8} {e : Bool} {ss : StringState} {t : Array Nat} {s' : State}
     (h : stepString i b false e ss t .nil = .ok s') :
     (s'.stack = .nil ∧ ((s'.control = .after ∧ s'.index.size = t.size + 1) ∨
       (∃ e' ss', s'.control = .string false e' ss') ∧ s'.index = t)) ∧
-      stepString i b true e ss t .nil = .ok (named c0 s') := by
+      stepString i b true e ss t .nil = .ok (nameState c0 s') := by
   cases ss with
   | plain =>
     simp only [stepString] at h ⊢
     split at h
-    · cases h; exact ⟨⟨rfl, .inl ⟨rfl, Array.size_push ..⟩⟩, by simp_all [named]⟩
+    · cases h; exact ⟨⟨rfl, .inl ⟨rfl, Array.size_push ..⟩⟩, by simp_all [nameState]⟩
     · split at h
-      · cases h; exact ⟨⟨rfl, .inr ⟨⟨_, _, rfl⟩, rfl⟩⟩, by simp_all [named]⟩
+      · cases h; exact ⟨⟨rfl, .inr ⟨⟨_, _, rfl⟩, rfl⟩⟩, by simp_all [nameState]⟩
       · split at h
-        · cases h; exact ⟨⟨rfl, .inr ⟨⟨_, _, rfl⟩, rfl⟩⟩, by simp_all [named]⟩
+        · cases h; exact ⟨⟨rfl, .inr ⟨⟨_, _, rfl⟩, rfl⟩⟩, by simp_all [nameState]⟩
         · split at h
           · cases h
           · split at h
-            · cases h; exact ⟨⟨rfl, .inr ⟨⟨_, _, rfl⟩, rfl⟩⟩, by simp_all [named]⟩
+            · cases h; exact ⟨⟨rfl, .inr ⟨⟨_, _, rfl⟩, rfl⟩⟩, by simp_all [nameState]⟩
             · cases h
   | escape =>
     simp only [stepString] at h ⊢
     split at h
-    · cases h; exact ⟨⟨rfl, .inr ⟨⟨_, _, rfl⟩, rfl⟩⟩, by simp_all [named]⟩
+    · cases h; exact ⟨⟨rfl, .inr ⟨⟨_, _, rfl⟩, rfl⟩⟩, by simp_all [nameState]⟩
     · split at h
-      · cases h; exact ⟨⟨rfl, .inr ⟨⟨_, _, rfl⟩, rfl⟩⟩, by simp_all [named]⟩
+      · cases h; exact ⟨⟨rfl, .inr ⟨⟨_, _, rfl⟩, rfl⟩⟩, by simp_all [nameState]⟩
       · cases h
   | hex n =>
     simp only [stepString] at h ⊢
     split at h
-    · cases h; exact ⟨⟨rfl, .inr ⟨⟨_, _, rfl⟩, rfl⟩⟩, by simp_all [named]⟩
+    · cases h; exact ⟨⟨rfl, .inr ⟨⟨_, _, rfl⟩, rfl⟩⟩, by simp_all [nameState]⟩
     · cases h
   | utf8 n lo hi =>
     simp only [stepString] at h ⊢
     split at h
-    · cases h; exact ⟨⟨rfl, .inr ⟨⟨_, _, rfl⟩, rfl⟩⟩, by simp_all [named]⟩
+    · cases h; exact ⟨⟨rfl, .inr ⟨⟨_, _, rfl⟩, rfl⟩⟩, by simp_all [nameState]⟩
     · cases h
 
-theorem step_named {x : ByteArray} {j : Nat} {s s' : State} {c0 : Control} (hc0 : c0 = .name ∨ c0 = .nameOrClose)
+theorem step_nameState {x : ByteArray} {j : Nat} {s s' : State} {c0 : Control} (hc0 : c0 = .name ∨ c0 = .nameOrClose)
     (hL : Lead x) (hj : j < x.size) (hI : OnString x j s) (h : step j x[j] s = .ok s') :
-    OnString x (j + 1) s' ∧ step j x[j] (named c0 s) = .ok (named c0 s') := by
+    OnString x (j + 1) s' ∧ step j x[j] (nameState c0 s) = .ok (nameState c0 s') := by
   obtain ⟨c, t, st⟩ := s
   obtain ⟨hst, hI⟩ := hI
   simp only at hst hI
@@ -100,33 +101,33 @@ theorem step_named {x : ByteArray} {j : Nat} {s s' : State} {c0 : Control} (hc0 
       · rcases Nat.lt_succ_iff_lt_or_eq.1 hlj with hlj | rfl
         · exact hw l hl hlj
         · exact hb
-      · rcases hc0 with rfl | rfl <;> simp only [named, step, hb, ite_true]
+      · rcases hc0 with rfl | rfl <;> simp only [nameState, step, hb, ite_true]
     · have hq := hL j hj (by simpa using hb) fun l hl hlj => hw l hl hlj
       have h34 : isWs 0x22 = false := by decide
       simp only [step, hq, h34, stepValue, Bool.false_eq_true, ite_false, ite_true, Except.ok.injEq] at h
       subst h
       refine ⟨⟨rfl, .inr (.inr ⟨⟨_, _, rfl⟩, rfl⟩)⟩, ?_⟩
-      rcases hc0 with rfl | rfl <;> simp only [named, step, hq, h34, Bool.false_eq_true, ite_false, ite_true] <;> rfl
+      rcases hc0 with rfl | rfl <;> simp only [nameState, step, hq, h34, Bool.false_eq_true, ite_false, ite_true] <;> rfl
   · simp only [step, stepAfter] at h
     split at h
     · next hb =>
       cases h
-      exact ⟨⟨rfl, .inr (.inl ⟨rfl, h2⟩)⟩, by simp only [named, step, hb, ite_true]⟩
+      exact ⟨⟨rfl, .inr (.inl ⟨rfl, h2⟩)⟩, by simp only [nameState, step, hb, ite_true]⟩
     · cases h
   · simp only [step] at h
-    obtain ⟨⟨h3, h4⟩, h5⟩ := stepString_named c0 h
+    obtain ⟨⟨h3, h4⟩, h5⟩ := stepString_nameState c0 h
     refine ⟨⟨h3, .inr ?_⟩, h5⟩
     rcases h4 with ⟨h6, h7⟩ | ⟨h6, h7⟩
     · exact .inl ⟨h6, by rw [h7, h1]⟩
     · exact .inr ⟨h6, by rw [h7, h1]⟩
 
-theorem runPiece_named {x : ByteArray} {c0 : Control} (hc0 : c0 = .name ∨ c0 = .nameOrClose) (hL : Lead x) {j : Nat}
+theorem runPiece_nameState {x : ByteArray} {c0 : Control} (hc0 : c0 = .name ∨ c0 = .nameOrClose) (hL : Lead x) {j : Nat}
     {s s' : State} (hI : OnString x j s) (h : runPiece x 0 j s = .ok s') :
-    OnString x x.size s' ∧ runPiece x 0 j (named c0 s) = .ok (named c0 s') := by
+    OnString x x.size s' ∧ runPiece x 0 j (nameState c0 s) = .ok (nameState c0 s') := by
   fun_induction runPiece x 0 j s with
   | case1 j s hj s1 hs ih =>
     rw [Nat.zero_add] at hs
-    obtain ⟨h1, h2⟩ := step_named hc0 hL hj hI hs
+    obtain ⟨h1, h2⟩ := step_nameState hc0 hL hj hI hs
     obtain ⟨h3, h4⟩ := ih h1 h
     refine ⟨h3, ?_⟩
     rw [runPiece, dite_eq_left_of_eq_true (eq_true hj), Nat.zero_add, h2]
@@ -142,7 +143,7 @@ theorem runPiece_named {x : ByteArray} {c0 : Control} (hc0 : c0 = .name ∨ c0 =
     · exact .inr (.inl h2)
     · exact .inr (.inr h2)
 
-theorem wf_named {c0 : Control} (hc0 : c0 = .name ∨ c0 = .nameOrClose) : Wf ⟨c0, #[], .nil⟩ := by
+theorem wf_nameState {c0 : Control} (hc0 : c0 = .name ∨ c0 = .nameOrClose) : Wf ⟨c0, #[], .nil⟩ := by
   rcases hc0 with rfl | rfl <;> exact ⟨rfl, trivial, trivial⟩
 
 /-- **A name inside a text**: where the machine accepts the bytes `x` alone, with a string as the first that is not white
@@ -158,7 +159,7 @@ theorem run_name {a : ByteArray} {N : Nat} {x : ByteArray} (hx : BytesAt a N x) 
     split at hr
     · next t' hf =>
       cases hr
-      obtain ⟨hI, hn⟩ := runPiece_named hc0 hL (s := .init)
+      obtain ⟨hI, hn⟩ := runPiece_nameState hc0 hL (s := .init)
         ⟨rfl, .inl ⟨rfl, rfl, fun _ _ h => absurd h (Nat.not_lt_zero _)⟩⟩ hs
       obtain ⟨c, t, st⟩ := s
       obtain ⟨hst, hI⟩ := hI
@@ -171,7 +172,7 @@ theorem run_name {a : ByteArray} {N : Nat} {x : ByteArray} (hx : BytesAt a N x) 
         · simp only [finish, reduceCtorEq] at hf
       simp only [finish, Except.ok.injEq] at hf
       subst hf
-      have hl := (runPiece_lift A.size T S (wf_named hc0)
+      have hl := (runPiece_lift A.size T S (wf_nameState hc0)
         (show runPiece x 0 0 ⟨c0, #[], .nil⟩ = .ok ⟨.colon, t, .nil⟩ from hn)).2
       simp only [lift, shiftIdx_empty, Array.append_empty, liftStack] at hl
       have e := runPiece_eq A x R 0 ⟨c0, T, S⟩ (Nat.zero_le _)
@@ -411,28 +412,28 @@ theorem object_index {a : ByteArray} {P E : Nat} {ms : List ((Nat × ByteArray) 
     exact keep _ _ (by omega) (by omega) (getElem?_placed_element T2 hk hj)
 
 /-- The slots of the names of the members `ms`, where the index before them is `V`. -/
-@[expose] def memberSlots (V : Array Nat) : List ((Nat × ByteArray) × (Nat × ByteArray)) → List Nat
+@[expose] def placedSlots (V : Array Nat) : List ((Nat × ByteArray) × (Nat × ByteArray)) → List Nat
   | [] => []
-  | m :: ms => V.size / 2 :: memberSlots (placed V [m.1, m.2]) ms
+  | m :: ms => V.size / 2 :: placedSlots (placed V [m.1, m.2]) ms
 
-theorem length_memberSlots : ∀ (V : Array Nat) (ms : List ((Nat × ByteArray) × (Nat × ByteArray))),
-    (memberSlots V ms).length = ms.length
+theorem length_placedSlots : ∀ (V : Array Nat) (ms : List ((Nat × ByteArray) × (Nat × ByteArray))),
+    (placedSlots V ms).length = ms.length
   | _, [] => rfl
-  | V, m :: ms => by rw [memberSlots, List.length_cons, length_memberSlots, List.length_cons]
+  | V, m :: ms => by rw [placedSlots, List.length_cons, length_placedSlots, List.length_cons]
 
-theorem getElem_memberSlots : ∀ (V : Array Nat) (ms : List ((Nat × ByteArray) × (Nat × ByteArray))) (k : Nat)
-    (hk : k < (memberSlots V ms).length), (memberSlots V ms)[k] = (placed V (parts (ms.take k))).size / 2
-  | _, [], _, hk => by simp [memberSlots] at hk
+theorem getElem_placedSlots : ∀ (V : Array Nat) (ms : List ((Nat × ByteArray) × (Nat × ByteArray))) (k : Nat)
+    (hk : k < (placedSlots V ms).length), (placedSlots V ms)[k] = (placed V (parts (ms.take k))).size / 2
+  | _, [], _, hk => by simp [placedSlots] at hk
   | V, m :: ms, 0, _ => rfl
   | V, m :: ms, k + 1, hk => by
-    simp only [memberSlots, List.getElem_cons_succ, List.take_succ_cons, parts, List.flatMap_cons, placed_append]
-    exact getElem_memberSlots _ ms k _
+    simp only [placedSlots, List.getElem_cons_succ, List.take_succ_cons, parts, List.flatMap_cons, placed_append]
+    exact getElem_placedSlots _ ms k _
 
 theorem memberStarts_slots {t : Array Nat} : ∀ {V : Array Nat} {ms : List ((Nat × ByteArray) × (Nat × ByteArray))},
     V.size % 2 = 0 → (∀ k (hk : k < ms.length), (placed V (parts (ms.take k))).size / 2 < t.size ∧
       (alone ms[k].1.2).size = 2 ∧ sizeAt t ((placed V (parts (ms.take k))).size / 2 + 1) = (alone ms[k].2.2).size / 2 ∧
         (alone ms[k].2.2).size % 2 = 0) →
-    memberStarts t (V.size / 2) ((placed V (parts ms)).size / 2) = memberSlots V ms
+    memberStarts t (V.size / 2) ((placed V (parts ms)).size / 2) = placedSlots V ms
   | V, [], _, _ => memberStarts_end
   | V, m :: ms, hV, H => by
     obtain ⟨h1, h2, h3, h4⟩ := H 0 (by simp)
@@ -444,22 +445,25 @@ theorem memberStarts_slots {t : Array Nat} : ∀ {V : Array Nat} {ms : List ((Na
     have ha : after t (V.size / 2 + 1) = (placed V [m.1, m.2]).size / 2 := by rw [after, h3, hs]; omega
     have e : parts (m :: ms) = [m.1, m.2] ++ parts ms := rfl
     rw [memberStarts, e, placed_append, ite_eq_left (by omega), dite_eq_left ⟨by rw [ha]; omega, h1⟩, ha,
-      memberStarts_slots hV' fun k hk => ?_, memberSlots]
+      memberStarts_slots hV' fun k hk => ?_, placedSlots]
     have := H (k + 1) (by simp only [List.length_cons]; omega)
     simpa only [List.take_succ_cons, parts, List.flatMap_cons, placed_append, List.getElem_cons_succ] using this
 
 /-- **The members of an object at the root**: where the text of the document is white space, then an object whose names are
 each accepted alone, strings after white space, and whose values are each, alone, the text of a document without white space
-around it, the root has the members at the slots of `memberSlots`; and the machine reaches the value of each member with the
-index of the names and values before it, and of its name. -/
+around it, the root has the members at the slots of `placedSlots`; the machine reaches the value of each member with the
+index of the names and values before it, and of its name; and the value of each member, at the slot after that of its name,
+has the bytes of the value as its source. -/
 theorem root_members {d : Doc} {P E : Nat} {ms : List ((Nat × ByteArray) × (Nat × ByteArray))} (hw : Blank d.bytes 0 P)
     (h0 : d.bytes[P]? = some 0x7B) (h : MembersIn d.bytes (P + 1) ms E) (hr : ∀ m ∈ ms, PartOk m)
     (hd : ∀ m ∈ ms, ∃ d' : Doc, d'.bytes = m.2.2 ∧ Bare m.2.2) :
-    d.root.allMembers? = .ok ((memberSlots #[8 * P + kObject, 0] ms).map fun p =>
+    d.root.allMembers? = .ok ((placedSlots #[8 * P + kObject, 0] ms).map fun p =>
         ((node d p, node d (p + 1)) : d.Node × d.Node)).toArray ∧
       (∀ k (hk : k < ms.length), run d.bytes ms[k].2.1
         ⟨.value, placed #[8 * P + kObject, 0] (parts (ms.take k) ++ [ms[k].1]), .object 0 .nil⟩ = .ok d.index) ∧
-      ∀ k, (placed #[8 * P + kObject, 0] (parts (ms.take k))).size % 2 = 0 := by
+      (∀ k, (placed #[8 * P + kObject, 0] (parts (ms.take k))).size % 2 = 0) ∧
+      ∀ k (hk : k < ms.length), (node d ((placedSlots #[8 * P + kObject, 0] ms)[k]'(by rw [length_placedSlots]; exact hk) +
+        1)).source = ms[k].2.2 := by
   have hu := run_doc d
   rw [State.init, run_ws hw.1 hw.2 (.inl rfl)] at hu
   have hu' := hu
@@ -494,9 +498,10 @@ theorem root_members {d : Doc} {P E : Nat} {ms : List ((Nat × ByteArray) × (Na
       (by rw [← Doc.index, show 2 * 0 + 1 = 1 from rfl, e1]; omega)
     rw [← Doc.index, show 2 * 0 + 1 = 1 from rfl, e1] at this
     rw [Doc.Node.stopSlot, Doc.root, node_slot]; omega
-  have hst : memberStarts d.packed (d.root.slot + 1) d.root.stopSlot = memberSlots #[8 * P + kObject, 0] ms := by
-    rw [hstop, show d.root.slot + 1 = (#[8 * P + kObject, 0] : Array Nat).size / 2 by simp [Doc.root]]
-    refine memberStarts_slots (by simp) fun k hk => ?_
+  have hslot : ∀ k (hk : k < ms.length), (placed #[8 * P + kObject, 0] (parts (ms.take k))).size / 2 < d.packed.size ∧
+      sizeAt d.packed ((placed #[8 * P + kObject, 0] (parts (ms.take k))).size / 2 + 1) = (alone ms[k].2.2).size / 2 ∧
+      (node d ((placed #[8 * P + kObject, 0] (parts (ms.take k))).size / 2 + 1)).source = ms[k].2.2 := by
+    intro k hk
     have hm := List.getElem_mem hk
     obtain ⟨d', h1, hb⟩ := hd _ hm
     have h2k : 2 * k + 1 < (parts ms).length := by rw [length_parts]; omega
@@ -515,14 +520,21 @@ theorem root_members {d : Doc} {P E : Nat} {ms : List ((Nat × ByteArray) × (Na
     rw [hv, ha, hW] at j1
     have hx : BytesAt d.bytes ms[k].2.1 d'.bytes := h1 ▸ (h.bytesAt _ hm).2
     generalize hWk : (placed #[8 * P + kObject, 0] (parts (ms.take k))).size = W at j0 j1 hq ⊢
-    obtain ⟨r1, r2, -, -, -, -⟩ := node_placed (q := W / 2 + 1) hx (h1 ▸ hb)
+    obtain ⟨r1, r2, -, -, -, r6⟩ := node_placed (q := W / 2 + 1) hx (h1 ▸ hb)
       (by rw [show 2 * (W / 2 + 1) = W + 2 by omega]; exact j0)
       (by rw [show 2 * (W / 2 + 1) = W + 2 by omega]; exact j1)
-    refine ⟨by omega, alone_name (hr _ hm), ?_, (heven _ hm).2.1⟩
+    refine ⟨by omega, ?_, by rw [r6, h1]⟩
     rw [r2, ha, Doc.index, size_unpack]
     omega
-  refine ⟨?_, fun k hk => (run_members_at h hr (.inr rfl) _ 0 .nil k hk).symm.trans hu', hpe⟩
-  rw [allMembers?_starts, ite_eq_left hcode, hst]
+  have hst : memberStarts d.packed (d.root.slot + 1) d.root.stopSlot = placedSlots #[8 * P + kObject, 0] ms := by
+    rw [hstop, show d.root.slot + 1 = (#[8 * P + kObject, 0] : Array Nat).size / 2 by simp [Doc.root]]
+    refine memberStarts_slots (by simp) fun k hk => ?_
+    have hm := List.getElem_mem hk
+    exact ⟨(hslot k hk).1, alone_name (hr _ hm), (hslot k hk).2.1, (heven _ hm).2.1⟩
+  refine ⟨?_, fun k hk => (run_members_at h hr (.inr rfl) _ 0 .nil k hk).symm.trans hu', hpe, fun k hk => ?_⟩
+  · rw [allMembers?_starts, ite_eq_left hcode, hst]
+  · rw [getElem_placedSlots]
+    exact (hslot k hk).2.2
 
 /-! ## The members that the reader reads, in bytes -/
 
@@ -887,48 +899,36 @@ theorem name_ne {o : StreamOptions} {nm : String} (hm : o.target = .member nm) {
     exact h2
   | target => cases h.1
 
-/-- **The array of the member, read from the document**: where `read` reads one piece `t` with the array as the value of the
-member `nm`, the root of the document that `Doc.parseBytes` reads from `t` has, among all its members, exactly one named
-`nm`; its value is an array whose elements give, read by `fromBytes?` with the options of the elements, the values that
-`read` returns. -/
-theorem read_member_decode [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : t.size < USize.size) {xs : Array α}
+/-- What the array of the member and the other members share: where `read` reads one piece `t` with the array as the value
+of the member `nm`, the members `L` that the reader read, the document `d` that `Doc.parseBytes` reads from `t`, and the
+members `pms` in its bytes: the members of the root are at the slots of `placedSlots`, each name of the document is read by
+`str?` as the string that the reader read, each member is placed in the bytes, the machine reaches the value of each, and the
+value of each has as its source the bytes that the reader read. -/
+theorem member_setup [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : t.size < USize.size) {xs : Array α}
     {others : Array (String × Json)} (h : ArrayReader.read α [t] o = .ok (xs, others)) {nm : String}
     (hm : o.target = .member nm) :
-    ∃ (d : Doc) (ms : Array (d.Node × d.Node)) (arr : d.Node) (ns : Array d.Node), Doc.parseBytes t o.read = .ok d ∧
-      d.root.allMembers? = .ok ms ∧ (ms.filter fun m => m.1.str?.toOption == some nm).map (·.2) = #[arr] ∧
-      arr.elems? = .ok ns ∧ ns.mapM (fun n => fromBytes? α n.source (elemOptions o)) = .ok xs := by
-  obtain ⟨r, ts, w, before, x, es, after, ht, htext, hks, hfit, hval, hxs, -, -, hdeep, -⟩ := read_member hs h hm
+    ∃ (before after : List (StreamTrace.Member α)) (x : ByteArray) (es : List (ByteArray × α))
+      (L : List (StreamTrace.Member α)) (d : Doc) (P : Nat) (ms : Array (d.Node × d.Node))
+      (pms : List ((Nat × ByteArray) × (Nat × ByteArray))),
+      L = before ++ .target x nm es :: after ∧ (∀ m ∈ before ++ after, m.isTarget = false ∧ m.Fits o) ∧
+      (∀ m ∈ L, m.Valid o) ∧ xs.toList = es.map (·.2) ∧
+      others = (keepOthers o.read.repeatedNames ((before ++ after).flatMap Member.pairs)).1.filterMap id ∧
+      Doc.parseBytes t o.read = .ok d ∧ d.root.allMembers? = .ok ms ∧
+      ms = ((placedSlots #[8 * P + kObject, 0] pms).map fun p => ((node d p, node d (p + 1)) : d.Node × d.Node)).toArray ∧
+      L.length = pms.length ∧ (∀ i (h1 : i < L.length) (h2 : i < pms.length), Placed d.bytes L[i] pms[i]) ∧
+      (∀ i (h1 : i < ms.size) (h2 : i < L.length), ms[i].1.str? = .ok L[i].name) ∧ (∀ pm ∈ pms, PartOk pm) ∧
+      (∀ k (hk : k < pms.length), run d.bytes pms[k].2.1
+        ⟨.value, placed #[8 * P + kObject, 0] (parts (pms.take k) ++ [pms[k].1]), .object 0 .nil⟩ = .ok d.index) ∧
+      (∀ k, (placed #[8 * P + kObject, 0] (parts (pms.take k))).size % 2 = 0) ∧
+      ∀ k (hk : k < pms.length), (node d ((placedSlots #[8 * P + kObject, 0] pms)[k]'(by rw [length_placedSlots]; exact hk) +
+        1)).source = pms[k].2.2 := by
+  obtain ⟨r, ts, w, before, x, es, after, ht, htext, hks, hfit, hval, hxs, ho, -, hdeep, -⟩ := read_member hs h hm
   obtain ⟨d, hd⟩ := read_member_accepted hs h hm
   have hopt : d.options = o.read := (Doc.parse_says hd).1
-  -- the members, and the target among them
-  have hnames : ∀ i (hi : i < (before ++ StreamTrace.Member.target x nm es :: after).length),
-      (before ++ StreamTrace.Member.target x nm es :: after)[i].name = nm ↔ i = before.length := by
-    intro i hi
-    rcases Nat.lt_trichotomy i before.length with hl | rfl | hl
-    · rw [List.getElem_append_left hl]
-      exact iff_of_false (name_ne hm (hfit _ (List.mem_append_left _ (List.getElem_mem hl)))) (by omega)
-    · simp only [List.getElem_append_right (Nat.le_refl _), Nat.sub_self, List.getElem_cons_zero,
-        StreamTrace.Member.name]
-    · obtain ⟨j, rfl⟩ : ∃ j, i = before.length + 1 + j := ⟨i - before.length - 1, by omega⟩
-      have hj : j < after.length := by simp only [List.length_append, List.length_cons] at hi; omega
-      rw [List.getElem_append_right (by omega)]
-      simp only [show before.length + 1 + j - before.length = j + 1 by omega, List.getElem_cons_succ]
-      exact iff_of_false (name_ne hm (hfit _ (List.mem_append_right _ (List.getElem_mem hj)))) (by omega)
-  have htarget : (before ++ StreamTrace.Member.target x nm es :: after)[before.length]'(by simp) =
-      .target x nm es := by
-    simp only [List.getElem_append_right (Nat.le_refl _), Nat.sub_self, List.getElem_cons_zero]
-  have hvt := hval _ (List.mem_append_right _ List.mem_cons_self)
   obtain ⟨m0, ms0, hms⟩ : ∃ m0 ms0, before ++ StreamTrace.Member.target x nm es :: after = m0 :: ms0 := by
     cases before with
     | nil => exact ⟨_, _, rfl⟩
     | cons m ms => exact ⟨m, _, rfl⟩
-  have hk : before.length < (m0 :: ms0).length := by rw [← hms]; simp
-  replace hnames : ∀ i (hi : i < (m0 :: ms0).length), (m0 :: ms0)[i].name = nm ↔ i = before.length := by
-    intro i hi
-    have := hnames i (by rw [hms]; exact hi)
-    simpa only [hms] using this
-  replace htarget : (m0 :: ms0)[before.length] = .target x nm es := by
-    simpa only [hms] using htarget
   rw [hms] at hks hval
   -- the text
   have hks' := hks
@@ -967,10 +967,44 @@ theorem read_member_decode [FromJson α] {o : StreamOptions} {t : ByteArray} (hs
   have h0 : d.bytes[w0.size]? = some 0x7B := get_of (A := w0) (by rw [hbytes]; simp only [ByteArray.append_assoc]; rfl) rfl
   rw [show (w0 ++ ByteArray.empty.push 0x7B).size = w0.size + 1 by
     simp only [ByteArray.size_append, ByteArray.size_push, ByteArray.size_empty]] at hM
-  obtain ⟨hall, hrun, hpe⟩ := root_members hw h0 hM (fun pm h => (hok pm h).1) (fun pm h => (hok pm h).2)
+  obtain ⟨hall, hrun, hpe, hsrc⟩ := root_members hw h0 hM (fun pm h => (hok pm h).1) (fun pm h => (hok pm h).2)
   have e := hmsS.symm.trans hall
   simp only [Except.ok.injEq] at e
+  exact ⟨before, after, x, es, m0 :: ms0, d, w0.size, msS, pms, hms.symm, hfit, hval, hxs, ho, hd, hmsS, e, hlenP, hPl,
+    hstr, fun pm h => (hok pm h).1, hrun, hpe, hsrc⟩
+
+/-- **The array of the member, read from the document**: where `read` reads one piece `t` with the array as the value of the
+member `nm`, the root of the document that `Doc.parseBytes` reads from `t` has, among all its members, exactly one named
+`nm`; its value is an array whose elements give, read by `fromBytes?` with the options of the elements, the values that
+`read` returns. -/
+theorem read_member_decode [FromJson α] {o : StreamOptions} {t : ByteArray} (hs : t.size < USize.size) {xs : Array α}
+    {others : Array (String × Json)} (h : ArrayReader.read α [t] o = .ok (xs, others)) {nm : String}
+    (hm : o.target = .member nm) :
+    ∃ (d : Doc) (ms : Array (d.Node × d.Node)) (arr : d.Node) (ns : Array d.Node), Doc.parseBytes t o.read = .ok d ∧
+      d.root.allMembers? = .ok ms ∧ (ms.filter fun m => m.1.str?.toOption == some nm).map (·.2) = #[arr] ∧
+      arr.elems? = .ok ns ∧ ns.mapM (fun n => fromBytes? α n.source (elemOptions o)) = .ok xs := by
+  obtain ⟨before, after, x, es, L, d, P, ms, pms, hL, hfit, hval, hxs, -, hd, hmsS, e, hlenP, hPl, hstr, hok, hrun, hpe,
+    -⟩ := member_setup hs h hm
   subst e
+  -- the target among the members
+  have hk : before.length < L.length := by rw [hL]; simp
+  have hnames : ∀ i (hi : i < L.length), L[i].name = nm ↔ i = before.length := by
+    subst hL
+    intro i hi
+    rcases Nat.lt_trichotomy i before.length with hl | rfl | hl
+    · rw [List.getElem_append_left hl]
+      exact iff_of_false (name_ne hm (hfit _ (List.mem_append_left _ (List.getElem_mem hl)))) (by omega)
+    · simp only [List.getElem_append_right (Nat.le_refl _), Nat.sub_self, List.getElem_cons_zero,
+        StreamTrace.Member.name]
+    · obtain ⟨j, rfl⟩ : ∃ j, i = before.length + 1 + j := ⟨i - before.length - 1, by omega⟩
+      have hj : j < after.length := by simp only [List.length_append, List.length_cons] at hi; omega
+      rw [List.getElem_append_right (by omega)]
+      simp only [show before.length + 1 + j - before.length = j + 1 by omega, List.getElem_cons_succ]
+      exact iff_of_false (name_ne hm (hfit _ (List.mem_append_right _ (List.getElem_mem hj)))) (by omega)
+  have htarget : L[before.length] = .target x nm es := by
+    subst hL
+    simp only [List.getElem_append_right (Nat.le_refl _), Nat.sub_self, List.getElem_cons_zero]
+  have hvt := hval _ (htarget ▸ List.getElem_mem hk)
   -- the target, in the bytes
   have hkP : before.length < pms.length := by omega
   have hPk := hPl before.length hk hkP
@@ -980,14 +1014,14 @@ theorem read_member_decode [FromJson α] {o : StreamOptions} {t : ByteArray} (hs
     have hm' : e.2 ∈ es.map Prod.fst := hps' ▸ List.mem_map_of_mem he
     obtain ⟨e', he', he2⟩ := List.mem_map.1 hm'
     rw [← he2]
-    exact ⟨(doc_of_fromBytes rfl (hvt.2 e' he').1).choose, (doc_of_fromBytes rfl (hvt.2 e' he').1).choose_spec,
-      tight_iff_bare.1 (hvt.2 e' he').2⟩
+    obtain ⟨d', hd'⟩ := doc_of_fromBytes rfl (hvt.2 e' he').1
+    exact ⟨d', hd', tight_iff_bare.1 (hvt.2 e' he').2⟩
   have hq := hpe before.length
-  have hW : (placed #[8 * w0.size + kObject, 0] (parts (pms.take before.length) ++ [pms[before.length].1])).size =
-      (placed #[8 * w0.size + kObject, 0] (parts (pms.take before.length))).size + 2 := by
+  have hW : (placed #[8 * P + kObject, 0] (parts (pms.take before.length) ++ [pms[before.length].1])).size =
+      (placed #[8 * P + kObject, 0] (parts (pms.take before.length))).size + 2 := by
     rw [placed_append]
-    simp only [placed, Array.size_append, size_shiftIdx, alone_name (hok _ (List.getElem_mem hkP)).1]
-  have hS : StackOk (placed #[8 * w0.size + kObject, 0] (parts (pms.take before.length) ++ [pms[before.length].1]))
+    simp only [placed, Array.size_append, size_shiftIdx, alone_name (hok _ (List.getElem_mem hkP))]
+  have hS : StackOk (placed #[8 * P + kObject, 0] (parts (pms.take before.length) ++ [pms[before.length].1]))
       (.object 0 .nil) := by
     refine ⟨rfl, by rw [hW]; omega, ?_, trivial⟩
     rw [getElem?_placed (by simp)]
@@ -996,13 +1030,13 @@ theorem read_member_decode [FromJson α] {o : StreamOptions} {t : ByteArray} (hs
   obtain ⟨-, -, ns, hns, hnsz, hpl⟩ := elems_placed hA hdocs (.inl rfl) (by rw [hW]; omega) hS (hrun _ hkP)
   rw [hW] at hns
   refine ⟨d, _, _, ns, hd, hmsS, ?_, hns, ?_⟩
-  · have hlenL : ((memberSlots #[8 * w0.size + kObject, 0] pms).map fun p =>
-        ((node d p, node d (p + 1)) : d.Node × d.Node)).length = (m0 :: ms0).length := by
-      rw [List.length_map, length_memberSlots, ← hlenP]
+  · have hlenL : ((placedSlots #[8 * P + kObject, 0] pms).map fun p =>
+        ((node d p, node d (p + 1)) : d.Node × d.Node)).length = L.length := by
+      rw [List.length_map, length_placedSlots, ← hlenP]
     rw [List.filter_toArray, filter_single (k := before.length) (by omega) fun i hi => ?_]
-    · simp only [List.map_toArray, List.map_cons, List.map_nil, List.getElem_map, getElem_memberSlots]
-      rw [show (placed #[8 * w0.size + kObject, 0] (parts (pms.take before.length))).size / 2 + 1 =
-        ((placed #[8 * w0.size + kObject, 0] (parts (pms.take before.length))).size + 2) / 2 by omega]
+    · simp only [List.map_toArray, List.map_cons, List.map_nil, List.getElem_map, getElem_placedSlots]
+      rw [show (placed #[8 * P + kObject, 0] (parts (pms.take before.length))).size / 2 + 1 =
+        ((placed #[8 * P + kObject, 0] (parts (pms.take before.length))).size + 2) / 2 by omega]
     · have := hstr i (by simpa using hi) (by omega)
       simp only [List.getElem_toArray] at this
       rw [this, ← hnames i (by omega)]

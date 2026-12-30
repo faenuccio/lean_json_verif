@@ -498,7 +498,7 @@ direction only: the reader refuses some texts that `Doc.parseBytes` accepts, for
 members beyond `maxElementBytes` or `maxOtherBytes`, with the target name repeated, with a name that has a lone surrogate under
 `onAccess` (the reader reads names as strings), with another member whose value a `Json` tree cannot hold (a lone surrogate
 under `onAccess`, a repeated name under `keepAll`), or with an element that its instance does not decode. The other members
-are not yet covered. -/
+are those of `stream_agree_others`. -/
 theorem JsonLib.Guarantee.stream_agree {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {xs : Array α}
     {others : Array (String × Json)} (hs : (join ps).size < USize.size) (h : ArrayReader.read α ps o = .ok (xs, others)) :
     ∃ d, Doc.parseBytes (join ps) o.read = .ok d ∧ ∃ (arr : d.Node) (ns : Array d.Node), arr.elems? = .ok ns ∧
@@ -512,6 +512,29 @@ theorem JsonLib.Guarantee.stream_agree {α : Type} [FromJson α] {ps : List Byte
           maxBytes := none
           maxDepth := o.read.limits.maxDepth.map (· - match o.target with | .root => 1 | .member _ => 2) } }) =
         .ok xs := sorry
+
+/-- If `ArrayReader` reads the whole text, and the text is shorter than `USize.size`, then the other members that it returns
+are those of the document that `Doc.parseBytes` reads with the same options. For the array at the root there are none. For the
+array that is the value of the member `name`, take the other members of the root, those whose name, as `str?` reads it, is
+not `name`, in their order: each name is read by `str?`, and each value, read alone from its bytes by `fromBytes?` as a
+`Json`, with the options of the text without a byte order mark and a limit on the bytes, and with a limit on the depth that
+is lower by 1. Of these pairs, the reader returns those that `repeatedNames` keeps: with `keepFirst` the first of each name,
+with `keepLast` the last of each name, at its own place, and with `reject` and `keepAll` all of them. -/
+theorem JsonLib.Guarantee.stream_agree_others {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {xs : Array α}
+    {others : Array (String × Json)} (hs : (join ps).size < USize.size) (h : ArrayReader.read α ps o = .ok (xs, others)) :
+    match o.target with
+    | .root => others = #[]
+    | .member name => ∃ (d : Doc) (ms : Array (d.Node × d.Node)) (pairs : List (String × Json)),
+        Doc.parseBytes (join ps) o.read = .ok d ∧ d.root.allMembers? = .ok ms ∧
+        (ms.toList.filter fun m => m.1.str?.toOption != some name).map (fun m => (m.1.str?, fromBytes? Json m.2.source
+          { o.read with
+            skipBom := false
+            limits := { o.read.limits with maxBytes := none, maxDepth := o.read.limits.maxDepth.map (· - 1) } })) =
+          pairs.map (fun p => (.ok p.1, .ok p.2)) ∧
+        others.toList = (pairs.zipIdx.filter fun q => match o.read.repeatedNames with
+          | .keepFirst => !(pairs.take q.2).any (·.1 == q.1.1)
+          | .keepLast => !(pairs.drop (q.2 + 1)).any (·.1 == q.1.1)
+          | _ => true).map (·.1) := sorry
 
 /-! ## JSON Pointer (RFC 6901) -/
 

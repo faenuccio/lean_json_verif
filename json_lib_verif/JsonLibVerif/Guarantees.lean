@@ -20,6 +20,7 @@ public import JsonLibVerif.Lookup
 public import JsonLibVerif.Pointer
 public import JsonLibVerif.StreamPieces
 public import JsonLibVerif.StreamMember
+public import JsonLibVerif.StreamOthers
 
 public section
 
@@ -535,6 +536,24 @@ theorem stream_agree {α : Type} [FromJson α] {ps : List ByteArray} {o : Stream
   · obtain ⟨d, ms, arr, ns, hd, hms, harr, hns, hx⟩ := StreamMember.read_member_decode hs h ht
     rw [StreamTrace.elemOptions_eq, StreamTrace.outer_member ht] at hx
     exact ⟨d, hd, arr, ns, hns, ⟨ms, hms, harr⟩, hx⟩
+
+theorem stream_agree_others {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {xs : Array α}
+    {others : Array (String × Json)} (hs : (join ps).size < USize.size) (h : ArrayReader.read α ps o = .ok (xs, others)) :
+    match o.target with
+    | .root => others = #[]
+    | .member name => ∃ (d : Doc) (ms : Array (d.Node × d.Node)) (pairs : List (String × Json)),
+        Doc.parseBytes (join ps) o.read = .ok d ∧ d.root.allMembers? = .ok ms ∧
+        (ms.toList.filter fun m => m.1.str?.toOption != some name).map (fun m => (m.1.str?, fromBytes? Json m.2.source
+          { o.read with
+            skipBom := false
+            limits := { o.read.limits with maxBytes := none, maxDepth := o.read.limits.maxDepth.map (· - 1) } })) =
+          pairs.map (fun p => (.ok p.1, .ok p.2)) ∧
+        others.toList = (pairs.zipIdx.filter fun q => match o.read.repeatedNames with
+          | .keepFirst => !(pairs.take q.2).any (·.1 == q.1.1)
+          | .keepLast => !(pairs.drop (q.2 + 1)).any (·.1 == q.1.1)
+          | _ => true).map (·.1) := by
+  rw [ArrayReader.read_join α ps o hs] at h
+  exact StreamOthers.read_others hs h
 
 theorem pointer_text (p : Pointer) (s : String) :
     Pointer.parse? (toString p) = some p ∧ (Pointer.parse? s = some p → toString p = s) :=
