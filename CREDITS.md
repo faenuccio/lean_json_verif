@@ -155,7 +155,8 @@ measure against are listed at the end.
   (section 2) formalised in `json_spec/JsonSpec/Spec/Rfc7396.lean` (`json_spec/RFC7396-COVERAGE.md`), with the examples of its
   sections 1 and 3 and appendix A in `json_spec/JsonSpec/Tests/Rfc7396.lean`. `Json.mergePatch` in
   `json_lib/JsonLib/Edit.lean`, its algorithm (section 2) as a theorem (`Json.mergePatch_obj` in
-  `json_lib_verif/JsonLibVerif/TreeAccess.lean`), and the examples of its appendix A as checks in
+  `json_lib_verif/JsonLibVerif/TreeAccess.lean`), equal to the function of the specification (`Json.mergePatch_rfc7396` in
+  `json_lib_verif/JsonLibVerif/Rfc7396.lean`), and the examples of its appendix A as checks in
   `json_lib_verif/JsonLibVerif/Examples.lean`.
 * **RFC 6901**, JSON Pointer, [rfc-editor.org/rfc/rfc6901](https://www.rfc-editor.org/rfc/rfc6901), and its
   [errata](https://www.rfc-editor.org/errata/rfc6901): formalised in `json_spec/JsonSpec/Spec/Rfc6901.lean`

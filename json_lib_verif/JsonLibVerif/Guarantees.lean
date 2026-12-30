@@ -26,6 +26,7 @@ public import JsonLibVerif.StreamStop
 public import JsonLibVerif.StreamErrors
 public import JsonLibVerif.StreamLoop
 public import JsonLibVerif.Rfc8785
+public import JsonLibVerif.Rfc7396
 
 public section
 
@@ -761,6 +762,10 @@ theorem merge_patch (target : Json) (ns : Names) (vs : Array Json) :
         | none => target.get? k
         | some v => if v.isNull then none else some (((target.get? k).getD .null).mergePatch v) :=
   Json.mergePatch_obj target ns vs
+
+theorem merge_patch_rfc7396 (target patch : Json) :
+    (target.mergePatch patch).value = Rfc7396.mergePatch (some target.value) patch.value :=
+  Json.mergePatch_rfc7396 patch target
 
 theorem typed_write_options {α : Type} [ToJson α] (x : α) (o : WriteOptions) :
     toJsonString x o = (toJson x).write o :=

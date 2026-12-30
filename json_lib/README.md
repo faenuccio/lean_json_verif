@@ -333,8 +333,9 @@ The members keep the order of the text. `==` ignores it, and compares numbers by
 differently; `writeCanonical` sorts the names. `find?` returns `none` where there is no such path. `str?`, `bool?`, `nat?`,
 `int?` and `elems?` give a part of a tree, or `none` for a value of another kind, and `kind` says which kind it is; `nat?` and
 `int?` take `maxZeros` as a second argument. In `mergePatch`, a patch that is no object replaces the target. The result has the
-members of the target in their order, each merged member in its place, and then the new names in the order of the patch; the
-time is linear in the sizes of target and patch. `fromJson?` reads typed data from a tree and `toJson` makes a tree of them.
+members of the target in their order, each merged member in its place, and then the new names in the order of the patch
+(this is the function of RFC 7396 exactly, `merge_patch_rfc7396`); the time is linear in the sizes of target and patch.
+`fromJson?` reads typed data from a tree and `toJson` makes a tree of them.
 
 ```lean
 #guard (json% {a: 1, b: {c: 2, d: 3}}).mergePatch (json% {b: {c: null}, e: [true]}) == json% {a: 1, b: {d: 3}, e: [true]}
@@ -983,6 +984,10 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `mergePatch_not_obj`: a patch that is no object replaces the target. `toJsonString_eq`: `toJsonString` with options writes
   the tree of `toJson` with these options. Guarantees `tree_accessors`, `tree_integer`, `merge_patch_replace`, `merge_patch`
   and `typed_write_options`.
+* JSON Merge Patch against RFC 7396 (`Rfc7396.lean`): `Json.mergePatch_rfc7396`, the value of `target.mergePatch patch` is
+  `Rfc7396.mergePatch` of the values of target and patch, the function of section 2 of the RFC as
+  `json_spec/JsonSpec/Spec/Rfc7396.lean` transcribes it, exactly, the order of the members included. It has no hypothesis,
+  since the names of a tree are distinct. Guarantee `merge_patch_rfc7396`.
 * Derived writers: `deriving ToJson` also proves that the text written without a tree is that of the tree, and what the tree
   is (`instToJsonT.eq`). A field `a? : Option α` is left out for `none`, unless its default is another value.
   `deriving LawfulJson` proves `LawfulJson T`, with `simp` lemmas that say what `Ok` is for the type (`T.ok`, `T.ok_c`). It refuses
