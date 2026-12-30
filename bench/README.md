@@ -78,7 +78,8 @@ Elsewhere they stop at once, with `needs Linux:` and the reason. Every differenc
 a copy of `drivers/lean/Harness.lean` without its reads of `/proc` (`WITHOUT_PROC` in `suite/build.py`), and their fields of memory are 0; on
 Linux the harness is copied as it is. The drivers in C and C++, serde_json's and Python's work on macOS too (RapidJSON with NEON on an ARM
 processor). Node and the JDK of Jackson are pinned for Linux on x86-64, and yojson's driver reads `/proc/self/status`, so these three stay with
-Linux. The workflow `.github/workflows/bench.yml` runs `check` on Linux and on macOS when something in `bench/` changes.
+Linux. The workflow `.github/workflows/bench.yml` runs `check` on Linux and on macOS when something in `bench/` changes. The macOS job does
+not block a merge for now, because a hosted macOS runner is often not available; when it did not run, run `check` on a Mac before merging.
 
 ## Steps of our library
 
