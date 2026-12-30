@@ -77,6 +77,7 @@ public import JsonLibVerif.StreamAccept
 public import JsonLibVerif.StreamMember
 public import JsonLibVerif.StreamOthers
 public import JsonLibVerif.StreamStop
+public import JsonLibVerif.Cursor
 public import JsonLibVerif.CanonicalError
 public import JsonLibVerif.Forced
 public import JsonLibVerif.LawfulFields
@@ -86,6 +87,7 @@ public import JsonLibVerif.Examples
 public import JsonLibVerif.ExampleTree
 public import JsonLibVerif.ExampleStream
 public import JsonLibVerif.ExampleArrayStream
+public import JsonLibVerif.ExampleCursor
 public import JsonLibVerif.ExampleInterop
 public import JsonLibVerif.Guarantees
 public import JsonLibVerif.FuzzProperties
