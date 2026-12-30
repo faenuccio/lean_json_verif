@@ -15,7 +15,7 @@ from collections import Counter
 from . import build as building
 from .build import built
 from .check import EQUAL, NEAREST, WRONG, check_output
-from .common import BUILD, CACHE, LATER, REFERENCES, REPOSITORY, driver_command, environment, steps
+from .common import BUILD, CACHE, DATA, LATER, REFERENCES, REPOSITORY, driver_command, environment, steps
 from .points import POINTS, STREAMED
 from .report import table
 
@@ -105,6 +105,7 @@ def check(arguments):
     place = CACHE / "tmp/check"
     shutil.rmtree(place, ignore_errors=True)
     place.mkdir(parents=True)
+    DATA.mkdir(parents=True, exist_ok=True)  # the points are generated, so `bench.py fetch` is not needed
     print(f"checking {', '.join(libraries)} on {', '.join(point.name for point in points)}", flush=True)
     rows, problems = [], []
     for point in points:
