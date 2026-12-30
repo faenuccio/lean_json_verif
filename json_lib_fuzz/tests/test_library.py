@@ -270,7 +270,7 @@ def wrappers(draw) -> bytes:
     """An object with the member `features`, a few others around it, and sometimes a second `features` or a mutation."""
     names = st.sampled_from([b'"type"', b'"a"', b'"\\u0061"', b'"feat\\u0075res"', b'"x"'])
     members = [draw(names) + draw(spaces) + b":" + draw(spaces) + v for v in draw(values(3))]
-    members.insert(draw(st.integers(0, len(members))), b'"features":' + draw(spaces) + draw(arrays()))
+    members.insert(draw(st.integers(0, len(members))), b'"features"' + draw(spaces) + b":" + draw(spaces) + draw(arrays()))
     return b"{" + b",".join(draw(spaces) + m + draw(spaces) for m in members) + b"}"
 
 
@@ -300,7 +300,12 @@ def test_array(a, o, element, where):
     check_array(a, o, None, element, None, where)
 
 
-@given(st.one_of(wrappers().flatmap(framed), wrappers().flatmap(framed), any_input(SMALL)), few(options()), sizes, sizes, cuts)
+# A string limit below 8 always refuses the name `features`; half of such limits are raised by 8.
+member_options = few(options()).flatmap(lambda o: st.just(o) if o.max_string is None or o.max_string >= 8
+                                        else st.sampled_from([o, replace(o, max_string=o.max_string + 8)]))
+
+
+@given(st.one_of(wrappers().flatmap(framed), wrappers().flatmap(framed), any_input(SMALL)), member_options, sizes, sizes, cuts)
 def test_array_member(a, o, element, other, where):
     check_array(a, o, "features", element, other, where)
 
