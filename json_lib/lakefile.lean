@@ -95,6 +95,8 @@ lean_lib JsonLib where
 -- run on the definitions alone, against the second definitions written there. Then whether the time grows linearly. Its first line
 -- says which mode it tests.
 lean_lib Routines where
+  -- `Parity.lean`: the vectors whose expected values were found outside the library, in both builds.
+  roots := #[`Routines, `Parity]
   -- So that `lake test` tests the mode that the library is built in, and says which.
   leanOptions := #[⟨`weak.JsonLib.Internal.cRoutines, cRoutines⟩]
 

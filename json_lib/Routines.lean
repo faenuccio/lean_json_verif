@@ -748,20 +748,41 @@ open JsonLib
 
 `pushRun` reads the values of a tree as the compiled program lays out `Json` in memory: the tag of each constructor, the fields of
 `number` (the coefficient and the exponent, then the sign as a byte after them) and of `str` and `bool`. Each constructor is
-checked by itself, then on random trees. The reference here is written again from `pushString` and `pushParts`, and the whole
-writer is compared with `writeValue` in the compact layout, which has no runs. -/
+checked by itself, then on random trees. The reference here is written again from `toString` and `stringOf`, with no routine in
+C, and the whole writer is compared with `writeValue` in the compact layout, which has no runs. -/
 
-/-- `pushRun`, written again: one value after the other. -/
+/-- `pushParts out neg c x js`, written again from `toString` of Lean core, so with no routine in C (in the fast mode `pushParts`
+itself calls `pushInteger`): the digits and up to 20 zeros (with `js` only below 10^21), else `d.ddde±y`; with places, below
+10^-6 and more than six places `d.ddde-y`, else the places after `0.` or among the digits. -/
+def partsRef (neg : Bool) (c : Nat) (x : Int) (js : Bool) : String :=
+  let ds := toString c
+  let n := ds.length
+  let zeros (k : Nat) := String.ofList (List.replicate k '0')
+  let sci : String :=
+    let y := x + ((n - 1 : Nat) : Int)
+    (if n = 1 then ds else String.ofList (ds.toList.take 1) ++ "." ++ String.ofList (ds.toList.drop 1)) ++
+      (if y < 0 then "e-" else "e+") ++ toString y.natAbs
+  (if neg then "-" else "") ++
+    if 0 ≤ x then
+      if x ≤ 20 ∧ (js = false ∨ c < 10 ^ (21 - x.toNat)) then ds ++ zeros x.toNat else sci
+    else
+      let f := x.natAbs
+      if 6 < f ∧ n ≤ f - 6 then sci -- `c < 10^(f - 6)`
+      else if n ≤ f then "0." ++ zeros (f - n) ++ ds
+      else String.ofList (ds.toList.take (n - f)) ++ "." ++ String.ofList (ds.toList.drop (n - f))
+
+/-- `pushRun`, written again: one value after the other, with `stringOf` and `partsRef`, so that no routine in C is in the
+reference (`pushString` and `pushParts` are themselves routines, or call them, in the fast mode). -/
 def runRef (ascii js isObject : Bool) (names : Array String) (values : Array Json) (i j : Nat) (out : String) : String :=
   (List.range (j - i)).foldl (init := out) fun out d =>
     let k := i + d
-    let out := if k = 0 then out else out.push ','
-    let out := if isObject then (pushString ascii out (names.getD k "")).push ':' else out
+    let out := if k = 0 then out else out ++ ","
+    let out := if isObject then stringOf ascii out (names.getD k "") ++ ":" else out
     match values.getD k .null with
     | .null => out ++ "null"
     | .bool b => out ++ (if b then "true" else "false")
-    | .number n c x _ => pushParts out n c x js
-    | .str s => pushString ascii out s
+    | .number n c x _ => out ++ partsRef n c x js
+    | .str s => stringOf ascii out s
     | _ => out
 
 /-- A number from its parts. -/
