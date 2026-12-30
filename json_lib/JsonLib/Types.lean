@@ -23,6 +23,8 @@ structure Names where
 /-- A JSON value as a tree, for building and changing data. Every tree can be written. `==` compares values and ignores the order
 of members. -/
 inductive Json where
+  -- The routine for runs in C (fast mode) reads this layout: reordering the constructors or the fields of `number` means
+  -- updating `JSON_NULL` to `JSON_OBJ` and `JSON_NEG_OFFSET` in `c/routines.c` (see "What has to be trusted" in `README.md`).
   /-- `null` -/
   | null
   /-- `true` or `false` -/

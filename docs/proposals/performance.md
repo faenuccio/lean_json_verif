@@ -1,6 +1,6 @@
 # Performance: the plan for stage C
 
-Status: third version, 2026-12-20. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4, F4b, S1, N2, F5, D3, D4, D5, D6 (not adopted), D7 (a summary of exploration I) and W6 (#191), and T5 was measured and designed, with its stages 1, 2 and 3a done (#106, #107, #114) and stage 2b measured and left (#109); their
+Status: third version, 2026-12-20. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4, F4b, S1, N2, F5, D3, D4, D5, D6 (not adopted), D7 (a summary of exploration I), W6 (#191) and W7 (#199), and T5 was measured and designed, with its stages 1, 2 and 3a done (#106, #107, #114) and stage 2b measured and left (#109); their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.
 
@@ -2970,8 +2970,53 @@ Lean; the rest is unchanged. The text written is the same, byte for byte, on all
 the benchmark machine follows the merge. D7 had measured integers written by one C call (integers 0.91, small_containers 1.08)
 and left it; here the same gain on integers comes with Lean only, and small_containers does not get slower.
 
-**Next (O1).** The trial of O1 also wrote runs of scalars in arrays and objects with one C call (`pushRun`): integers 0.67,
-decimals_17 0.72, records 0.71, canada 0.81 (exploratory). It is the next pull request, only in the build with the routines in C.
+**Next (O1).** The trial of O1 also wrote runs of scalars in arrays and objects with one C call (`pushRun`); that is W7.
+
+### W7. Runs of scalars written by one call, in the fast mode (#199)
+
+**Why.** After W6 the profile of the compact writer was spread over the walk of the tree, the cases of each value, and a check of
+capacity and a store for each piece: on `records` strings 46 %, the walk 26 %, copies 13 %. yyjson writes into one buffer with
+room asked once per value. A Lean `String` can be that buffer (`lean_string_push` is an inline exclusivity and capacity check);
+a `ByteArray` would cost a copy and a UTF-8 count at the end (`String.ofByteArray` copies and counts, about 0.25 ms per MB).
+
+**Now.** `writePlain` (`Internal/Runs.lean`) is `writeNear` for the compact layout, except that two or more scalars in a row in an
+array or object go to `pushRun`, one call that writes the commas, names, colons and values. Its routine in C,
+`json_lib_push_run`, reads the values of the tree as the compiler lays out `Json` (see "What has to be trusted" in
+`json_lib/README.md`), writes integers eight digits at a time at their place, short strings (32 bytes or fewer) checked by words
+of 8 and copied by overlapping stores, longer ones checked by `allCopied` in Lean (the scan in C did not vectorize as well on
+ARM), and calls `pushParts` in Lean for a coefficient or exponent that is not a scalar. Room is asked for once per value and grows
+as the runtime grows a string (capacity + size + what is asked); before, `with_room` doubled the capacity, so the same change
+applies to `json_lib_push_string`, which grows the string with it. `writePlain_eq` proves that `writePlain` writes what
+`writeNear` writes, and `write_runs` and `appendTo_runs` (`csimp`, behind `c_routine`) put it in place of `write` and `appendTo`
+in the fast mode (`-K fast=true`). All in Lean, the default, nothing changes: `write` still writes with `writeNear`. About 90
+lines of Lean code and 170 of proof, no `sorry`; about 235 lines of C.
+
+**What was measured** (exploratory: one macOS laptop, 9 alternating rounds of 30 writes, median ratio new ÷ master):
+
+| `write` | W6 | W6 + W7 |
+|---|---|---|
+| integers | 0.872 | 0.678 (0.662–0.698) |
+| canada | 1.002 | 0.810 (0.798–0.817) |
+| decimals_17 | 0.997 | 0.726 (0.709–0.736) |
+| records | 0.994 | 0.716 (0.705–0.724) |
+| citm_catalog | 0.949 | 0.909 (0.898–0.918) |
+| twitter | 0.991 | 0.841 (0.819–0.868) |
+| strings_plain | 0.998 | 0.992 (0.978–1.013) |
+| small_containers | 0.919 | 0.898 (0.884–0.907) |
+
+`asciiOnly` records 0.72, twitter 0.95; the indented layout and typed `write` are unchanged (0.97 to 1.00). All in Lean, the
+default build measures the same as W6 on all eight files.
+
+Peak memory of one write is within 3 % of master (decimals_17 52.3 against 50.9 MB). Over ten writes in one process
+decimals_17 keeps 11 MB more (62.0 against 50.9 MB), integers 3.3 MB more (72.1 against 68.8 MB), and records 3.9 MB less
+(62.8 against 66.7 MB); the other files are within 2 %. The growth is that of the runtime. Doubling the capacity instead moves
+the excess from decimals_17 to canada (canada 65.5 MB, decimals_17 50.4 MB), and capacity + size + 5 lies between. We infer that
+this is memory the allocator keeps between writes, depending on where the last growth falls, and not a leak: the excess stays
+flat from 10 to 200 writes, and the settings `MIMALLOC_PURGE_DELAY` and arena commit did not change it. It has not been
+traced inside the allocator.
+
+A controlled `[benchmark]` run follows the merge: `write` in the compact layout, with `asciiOnly` and indented, and peak memory
+over repeated writes on decimals_17 and canada.
 
 ### T6. A cursor: records of a known shape in one pass (internal, experimental)
 

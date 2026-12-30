@@ -7,8 +7,10 @@ alone, and numbers are written exactly. A document has no writer; `Doc.Node.toJs
 module
 
 public import JsonLib.Internal.Write
+public import JsonLib.Internal.Runs
 public import JsonLib.Options
 import all Init.System.ST
+import JsonLib.Internal.CRoutine
 public meta import JsonLib.Internal.Tag
 
 @[expose] public section
@@ -76,6 +78,18 @@ theorem Internal.lawfulIO : LawfulMonad IO :=
     (bind_assoc := fun x _ _ => funext fun s => by
       show EST.bind (EST.bind _ _) _ s = EST.bind _ _ s; simp only [EST.bind]; cases x s <;> rfl)
 
+/-- The writer with runs of scalars writes what `writeValue` writes in the compact layout. -/
+theorem Internal.writePlainValue_eq (ascii : Bool) (j : Json) (out : String) :
+    Internal.writePlainValue ascii j out = Id.run (Internal.writeValue pure (Internal.Layout.space .compact) ascii j out) := by
+  have hs : Internal.Layout.space .compact = Internal.plainSpace := rfl
+  have hp : true = true → Internal.plainSpace.IsPlain := fun _ => ⟨fun _ => ⟨rfl, rfl, rfl⟩, rfl⟩
+  rw [hs, ← Internal.writeValueFast_eq (flush := pure) hp]
+  unfold Internal.writePlainValue Internal.writeValueFast
+  cases j with
+  | arr es => exact Internal.writePlain_eq _ (Nat.le_refl _)
+  | obj ns vs => exact Internal.writePlain_eq _ (Nat.le_refl _)
+  | _ => rfl
+
 namespace Json
 
 /-- The text of a tree. -/
@@ -99,6 +113,25 @@ def _root_.JsonLib.Internal.Json.appendToFast (j : @& Json) (out : String) : Str
   Id.run (Internal.writeValueFast pure (Internal.Layout.space Layout.compact) true false j out)
 @[json_internal, csimp] theorem appendTo_fast : @appendTo = @Internal.Json.appendToFast := by
   funext j out; exact (congrArg Id.run (Internal.writeValueFast_eq (fun _ => Internal.plain_space rfl) j out)).symm
+
+/-- What the compiled program runs in the fast mode for `Json.write`: in the compact layout, runs of scalars are written
+by one call (`Internal.writePlainValue`). -/
+def _root_.JsonLib.Internal.Json.writeRuns (j : @& Json) (o : WriteOptions := {}) : String :=
+  if o.layout matches .compact then Internal.writePlainValue o.asciiOnly j "" else Internal.Json.writeFast j o
+
+/-- What the compiled program runs in the fast mode for `Json.appendTo`. -/
+def _root_.JsonLib.Internal.Json.appendToRuns (j : @& Json) (out : String) : String := Internal.writePlainValue false j out
+
+-- In the fast mode, these take the place of `write_fast` and `appendTo_fast`.
+c_routine @[json_internal, csimp] theorem write_runs : @write = @Internal.Json.writeRuns := by
+  funext j o
+  obtain ⟨layout, ascii⟩ := o
+  cases layout with
+  | compact => simp only [Internal.Json.writeRuns]; rw [Internal.writePlainValue_eq]; rfl
+  | indent w => simp only [Internal.Json.writeRuns]; rw [write_fast]; rfl
+
+c_routine @[json_internal, csimp] theorem appendTo_runs : @appendTo = @Internal.Json.appendToRuns := by
+  funext j out; unfold Internal.Json.appendToRuns; rw [Internal.writePlainValue_eq]; rfl
 
 /-- The text of a tree in UTF-8. -/
 def writeBytes (j : Json) (o : WriteOptions := {}) : ByteArray := (j.write o).toUTF8

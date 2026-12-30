@@ -4,21 +4,22 @@ import JsonLib.Internal.CRoutine
 /-!
 # The routines in C against their definitions, and `numberScan` against `number`
 
-`slice`, `extractString`, `equalFrom`, `ofBytes`, `pushInteger`, `pushPoint`, `pushString`, `floatOf`, `floatAt`, `stringEnd` and
-`indexText` (`JsonLib.Internal.Text`, `JsonLib.Internal.Write`, `JsonLib.Internal.Digits`, `JsonLib.Internal.Index`) have routines
-in C, `c/routines.c`, which the compiled program runs in their place (`JsonLib.Internal.CRoutine`). Here each is called, so the
-routine runs, and compared with a definition of the same value written again here from Lean core or from the definitions that have
-no routine, or for `floatAt` with its definition compiled from Lean: on the edge cases (bounds beyond the array, positions that wrap
-around, empty ranges, `i > j`, invalid UTF-8, surrogates, overlong forms, every length up to 70 with a character that is not ASCII at
-every place, every character to escape, strings shared or not and at their capacity, numbers at every power of ten and 2^64 - 1,
-floats half-way between two floats, subnormal and beyond the largest) and on random inputs. The routines for the ends of strings,
-the index and `ofBytes` use vector instructions where the processor has them; they are compared at every level that it has (plain
-C, SSE2, AVX2), on random JSON texts and the same with a byte changed, removed or added, some at every place, texts cut at every
-place, every kind of value, deep nesting, entries too long for a word of the index, every class of UTF-8 error and escapes at every
-place of a block of 16 and 32 bytes. They are in with the fast mode, `lake -R -K fast=true build`. All in Lean, the default, the same
-checks test the definitions in Lean against the second definitions written here. On the same numbers, in both modes,
-`numberScan`, the path of `numberJson` that is written in Lean and proved equal to `number`, is compared with it. `lake test` runs
-them first (`Growth.lean`).
+`slice`, `extractString`, `equalFrom`, `ofBytes`, `pushInteger`, `pushPoint`, `pushString`, `scalarEnd`, `pushRun`, `floatOf`,
+`floatAt`, `stringEnd` and `indexText` (`JsonLib.Internal.Text`, `JsonLib.Internal.Write`, `JsonLib.Internal.Runs`,
+`JsonLib.OfFloat`, `JsonLib.Internal.Digits`, `JsonLib.Internal.Index`) have routines in C, `c/routines.c`, which the compiled
+program runs in their place (`JsonLib.Internal.CRoutine`). Here each is called, so the routine runs, and compared with a
+definition of the same value written again here from Lean core or from the definitions that have no routine, or for `floatAt` with
+its definition compiled from Lean: on the edge cases (bounds beyond the array, positions that wrap around, empty ranges, `i > j`,
+invalid UTF-8, surrogates, overlong forms, every length up to 70 with a character that is not ASCII at every place, every
+character to escape, strings shared or not and at their capacity, numbers at every power of ten and 2^64 - 1, floats half-way
+between two floats, subnormal and beyond the largest) and on random inputs. The routines for the ends of strings, the index and
+`ofBytes` use vector instructions where the processor has them; they are compared at every level that it has (plain C, SSE2,
+AVX2), on random JSON texts and the same with a byte changed, removed or added, some at every place, texts cut at every place,
+every kind of value, deep nesting, entries too long for a word of the index, every class of UTF-8 error and escapes at every place
+of a block of 16 and 32 bytes. They are in with the fast mode, `lake -R -K fast=true build`. All in Lean, the default, the same
+checks test the definitions in Lean against the second definitions written here. On the same numbers, in both modes, `numberScan`,
+the path of `numberJson` that is written in Lean and proved equal to `number`, is compared with it. `lake test` runs them first
+(`Growth.lean`).
 -/
 
 open JsonLib.Internal
@@ -44,6 +45,13 @@ def pushStringDirect : Bool → String → String → String := in_c% pushString
 
 /-- `floatOf` compiled from its definition in Lean, where the routines in C are in; compiled here, `floatOf` is the routine. -/
 def floatOfRef : Bool → Nat → Int → Float := in_c% JsonNumber.floatOfLean else JsonNumber.floatOf
+
+/-- The routine in C for runs of scalars itself, where it is in. -/
+def pushRunDirect : Bool → Bool → Bool → Array String → Array JsonLib.Json → Nat → Nat → String → String :=
+  in_c% pushRunC else pushRun
+
+/-- `scalarEnd`, with the routine in C where it is in. -/
+def scalarEndDirect : Array JsonLib.Json → Nat → Nat → Nat := in_c% scalarEndC else scalarEnd
 
 /-- A small generator of pseudo-random numbers (xorshift). -/
 structure Rng where
@@ -713,6 +721,168 @@ def runVectors (r : Rng) : IO (IndexTally × Tally × Tally) := do
   let b ← runOfBytes {}
   return (x, s, b)
 
+section
+open JsonLib
+
+/-! ## Runs of scalars
+
+`pushRun` reads the values of a tree as the compiled program lays out `Json` in memory: the tag of each constructor, the fields of
+`number` (the coefficient and the exponent, then the sign as a byte after them) and of `str` and `bool`. Each constructor is
+checked by itself, then on random trees. The reference here is written again from `pushString` and `pushParts`, and the whole
+writer is compared with `writeValue` in the compact layout, which has no runs. -/
+
+/-- `pushRun`, written again: one value after the other. -/
+def runRef (ascii js isObject : Bool) (names : Array String) (values : Array Json) (i j : Nat) (out : String) : String :=
+  (List.range (j - i)).foldl (init := out) fun out d =>
+    let k := i + d
+    let out := if k = 0 then out else out.push ','
+    let out := if isObject then (pushString ascii out (names.getD k "")).push ':' else out
+    match values.getD k .null with
+    | .null => out ++ "null"
+    | .bool b => out ++ (if b then "true" else "false")
+    | .number n c x _ => pushParts out n c x js
+    | .str s => pushString ascii out s
+    | _ => out
+
+/-- A number from its parts. -/
+def num (neg : Bool) (c : Nat) (e : Int) : Json := .num (JsonNumber.make neg c e)
+
+/-- Numbers of every shape the routine distinguishes: integers at every power of ten and around 2^63 and 2^64, beyond 64 bits,
+zeros at the end up to 21 (exponent above 20), points at every place, tiny numbers, exponents that are not scalars. -/
+def runNumbers : Array Json := Id.run do
+  let mut a : Array Json := #[num false 0 0, num true 0 0]
+  for k in [0:21] do
+    for c in [10 ^ k - 1, 10 ^ k, 10 ^ k + 1, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 64 - 1, 2 ^ 64, 10 ^ 30 + 7, 123456789] do
+      for neg in [false, true] do
+        a := a.push (num neg c 0)
+        a := a.push (num neg c (k : Int))
+        a := a.push (num neg c (-(k : Int)))
+        a := a.push (num neg c (-(k : Int) - 6))
+  for e in [21, 22, 25, 30, 300, -300, -400, 400, 2 ^ 31, -(2 ^ 31), 2 ^ 40, -(2 ^ 40), 2 ^ 70, -(2 ^ 70)] do
+    for c in [1, 7, 12345, 2 ^ 63 - 1, 2 ^ 64 + 3] do
+      a := a.push (num false c e)
+      a := a.push (num true c e)
+  return a
+
+/-- Strings of every class: empty, plain and short, plain of every length up to 40 (the routine looks at up to 32 bytes by words
+of 8), long, with each escape at every place, not ASCII, characters from U+10000 (two halves with `ascii`), U+2028. -/
+def runStrings : Array String := Id.run do
+  let mut a : Array String := #["", "a", "id", "name", "\u2028", "a\u2029b", "😀", "é", "日本語", "\\", "\"", "\n\t\r\u0008\u000c",
+    "\u0000", "\u001f", "\u007f", String.ofList (List.replicate 300 'x'), String.ofList (List.replicate 1000 'é')]
+  for n in [0:41] do
+    a := a.push (String.ofList (List.replicate n 'q'))
+    for c in ['"', '\\', '\n', '\x01', '\x1f', 'é', '😀', '\u2028', '\x7f', ' ', '~'] do
+      for p in [0:n+1:5] do
+        a := a.push (String.ofList (List.replicate p 'q' ++ [c] ++ List.replicate (n - p) 'q'))
+  return a
+
+/-- A random scalar. -/
+def randomScalar (r : Rng) : Json × Rng :=
+  let (k, r) := r.below 10
+  match k with
+  | 0 => (.null, r)
+  | 1 => let (b, r) := r.below 2; (.bool (b = 1), r)
+  | 2 | 3 => let (i, r) := r.below runStrings.size; (.str runStrings[i]!, r)
+  | 4 | 5 => let (i, r) := r.below runNumbers.size; (runNumbers[i]!, r)
+  | _ =>
+    let (x, r) := r.next
+    let (d, r) := r.below 64
+    let (e, r) := r.below 60
+    let (n, r) := r.below 2
+    (num (n = 1) (x >>> d.toUInt64).toNat (Int.ofNat e - 30), r)
+
+/-- A random tree: arrays and objects up to `depth` levels, of up to `width` elements, runs of scalars of every length. -/
+partial def randomTree (r : Rng) (depth width : Nat) : Json × Rng :=
+  let (k, r) := r.below 5
+  if depth = 0 || k < 2 then randomScalar r
+  else
+    let (n, r) := r.below (width + 1)
+    let (vs, r) := (List.range n).foldl (init := (#[], r)) fun (vs, r) _ =>
+      let (v, r) := randomTree r (depth - 1) width
+      (vs.push v, r)
+    if k = 2 then (.arr vs, r)
+    else
+      let ns := (List.range n).map (fun i => runStrings[(i * 7) % runStrings.size]! ++ toString i)
+      (Json.mkObj (ns.zip vs.toList), r)
+
+/-- The writer with runs (`write`, `appendTo`) against `writeValue` in the compact layout (no runs), with and without `ascii`,
+and `appendTo` after a text. -/
+def checkTree (t : Tally) (j : Json) : IO Tally := do
+  let mut t := t
+  for ascii in [false, true] do
+    let ref := Id.run (writeValue pure (Layout.space .compact) ascii j "")
+    t ← t.check "write, runs" (same (j.write { asciiOnly := ascii }) ref) fun _ => s!"{ascii} {ref}"
+  let ref := Id.run (writeValue pure (Layout.space .compact) false j "é€")
+  t ← t.check "appendTo, runs" (same (j.appendTo "é€") ref) fun _ => ref
+  return t
+
+/-- The routines for runs of scalars and the writer that uses them. -/
+def runWriter (t : Tally) (r : Rng) : IO (Tally × Rng) := do
+  let t0 := t
+  let mut t := t
+  let mut r := r
+  let outs := ["", "x", "é€", String.ofList (List.replicate 7 'a'), String.ofList (List.replicate 79 'a'),
+    String.ofList (List.replicate 100 'c')]
+  -- every constructor by itself, in an array and in an object, first and not first: tags, fields, the sign after the fields
+  let layout : List (String × Json) := [("null", .null), ("true", .bool true), ("false", .bool false),
+    ("number", num false 12345 0), ("negative number", num true 12345 0), ("number with a point", num true 12345 (-2)),
+    ("number with an exponent", num false 5 (-30)), ("coefficient that is not a scalar", num true (2 ^ 64 + 1) (-3)),
+    ("exponent that is not a scalar", num true 7 (2 ^ 70)), ("string", .str "a\"b"), ("array", .arr #[.null]),
+    ("object", Json.mkObj [("a", .null)])]
+  for (name, v) in layout do
+    for vs in [#[v], #[v, v], #[.null, v, .bool true]] do
+      for o in [false, true] do
+        for js in [false, true] do
+          let ns := #["n0", "n1", "n2"]
+          for out in outs do
+            t ← t.check s!"layout: {name}"
+              (same (pushRunDirect false js o ns vs 0 vs.size out) (runRef false js o ns vs 0 vs.size out))
+              fun _ => s!"{o} {js} {repr out}"
+  -- every number and every string in runs, at every place of a run, with and without `ascii`, `js`
+  let mut vs : Array Json := runNumbers ++ runStrings.map .str
+  let ns : Array String := runStrings ++ runStrings
+  for ascii in [false, true] do
+    for js in [false, true] do
+      for o in [false, true] do
+        for out in outs do
+          t ← t.check "pushRun" (same (pushRunDirect ascii js o ns vs 0 vs.size out) (runRef ascii js o ns vs 0 vs.size out))
+            fun _ => s!"{ascii} {js} {o} {repr out}"
+  -- bounds: ranges beyond the values and the names, empty, reversed, starting inside
+  for (i, j) in [(0, 0), (3, 2), (5, 5), (vs.size - 1, vs.size + 3), (0, ns.size + 5), (7, 40), (vs.size + 2, vs.size + 4)] do
+    for o in [false, true] do
+      t ← t.check "pushRun bounds"
+        (same (pushRunDirect false false o #["a", "b"] vs i j "x") (runRef false false o #["a", "b"] vs i j "x"))
+        fun _ => s!"{i} {j} {o}"
+  for (n, i) in [(0, 0), (5, 0), (5, 3), (vs.size + 5, 0), (3, 10), (vs.size, vs.size)] do
+    t ← t.check "scalarEnd" (scalarEndDirect (vs.push (.arr #[])) n i == scalarEnd (vs.push (.arr #[])) n i)
+      fun _ => s!"{n} {i}"
+  -- shared and not shared texts, and texts whose room ends at every place of a run
+  for k in [0:200] do
+    let out := String.ofList (List.replicate k 'z')
+    let small := #[num true 123 (-1), .str "ab", .null, .bool false, num false (2 ^ 62) 0]
+    t ← t.check "pushRun shared"
+      (same (pushRunDirect false false false #[] small 0 5 out) (runRef false false false #[] small 0 5 out))
+      fun _ => s!"{k}"
+    t ← t.check "pushRun unshared" (same (pushRunDirect false false false #[] small 0 5 (String.ofList out.toList))
+      (runRef false false false #[] small 0 5 out)) fun _ => s!"{k}"
+  -- one long run that grows the text many times
+  let mut long : Array Json := #[]
+  for _ in [0:100000] do
+    let (v, r1) := randomScalar r; r := r1
+    long := long.push v
+  t ← t.check "pushRun long" (same (pushRunDirect false false false #[] long 0 long.size "")
+    (runRef false false false #[] long 0 long.size "")) fun _ => "a run of 100000 scalars"
+  t ← checkTree t (.arr long)
+  -- random trees: deep and narrow, shallow and wide
+  for (depth, width, count) in [(8, 4, 15000), (3, 30, 5000), (20, 2, 10000), (2, 200, 500), (1, 3000, 50)] do
+    for _ in [0:count] do
+      let (j, r1) := randomTree r depth width; r := r1
+      t ← checkTree t j
+  IO.println s!"runs of scalars in the writer: {t.count - t0.count} comparisons, {t.failures - t0.failures} failures"
+  return (t, r)
+
+end
+
 /-- All checks: the number of comparisons and of failures. -/
 def run : IO Tally := do
   let mut t : Tally := {}
@@ -891,6 +1061,9 @@ def run : IO Tally := do
   for u in numbers do
     s := pushPointDirect (pushIntegerDirect s u) u (u.toNat % 23)
   t ← t.check "growing, the routines themselves" (same s ref) fun _ => "a string grown by all the numbers"
+  -- runs of scalars in the writer
+  let (t', r') ← runWriter t r
+  t := t'; r := r'
   -- the routines with vector instructions
   let (x, se, ob) ← runVectors r
   IO.println s!"routines with vector instructions, at the levels {levels}: indexText {x.t.count} comparisons ({x.json} texts JSON, \
