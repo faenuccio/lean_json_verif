@@ -20,9 +20,8 @@ brackets. `node_placed` then turns the shifted entries of an element into the no
 
 For the later steps: a datum that `fromBytes?` reads from `xi`, with no byte order mark to skip, gives the document part of the
 hypothesis of `elems_placed` (`doc_of_fromBytes`); that `xi` is `Bare` must come from elsewhere. `ns[i].source = xi` then lets
-`fromBytes?` read `ns[i].source` as it reads `xi`, with the same options. For an object at the root, `elems_after` needs the
-state of the machine after the text before the value of the member, `runPiece A 0 0 .init = .ok ⟨c, T, S⟩`, which is still to
-be traced through the names and values of the members before it.
+`fromBytes?` read `ns[i].source` as it reads `xi`, with the same options. For an object at the root, `StreamMember` traces the
+machine through the names and values of the members before the value (`root_members`) and then applies `elems_placed`.
 -/
 module
 
