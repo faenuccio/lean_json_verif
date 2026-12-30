@@ -2,7 +2,7 @@
 
 #151 (results #152) adopted direct-ms as the serial baseline. It left a front-end gap to upstream of +78 ms on `init-prelude` and +182 ms on `grind-ring-5`.
 
-This run measures fast-ms against direct-ms and upstream-ms. fast-ms adds a first reader in front of direct-ms: it walks the JsonLib document in lean4export's key order, and defers any line it is unsure of, and the `meta` header, to the direct-ms path. Whole-process numbers apply to these diagnostic builds only.
+This run measures fast-ms against direct-ms and upstream-ms. fast-ms adds a first reader in front of direct-ms: it walks the JsonLib document in lean4export's key order, and defers any line it is unsure of, and the `meta` header, to the direct-ms path, which sends the header to the tree decoder. Whole-process numbers apply to these diagnostic builds only.
 
 ## Pins
 
@@ -47,7 +47,7 @@ fast-ms/.lake/build/bin/json-lib-bench FILE
 
 - **Progress and limits:** progress disabled, and a 120 s limit per invocation.
 - **Warm-up:** one run of each build per fixture, not recorded.
-- **Timed blocks:** 8 per fixture, each running the three builds once. The orders rotate through the six permutations in this sequence, with blocks 6 and 7 repeating the first two:
+- **Timed blocks:** 8 per fixture, each running the three builds once. The orders rotate through the six permutations in this sequence, with blocks 6 and 7 repeating the first two (blocks are numbered from 0):
   1. upstream-ms, fast-ms, direct-ms
   2. fast-ms, direct-ms, upstream-ms
   3. direct-ms, upstream-ms, fast-ms
@@ -100,6 +100,8 @@ Four timed runs took more than 3 % longer than the median of their build and fix
 | `init-prelude` | fast-ms | 5, 0 | 358.5 | 52, 3, 290, 13.5 | front end normal |
 | `grind-ring-5` | upstream-ms | 3, 0 | 2030.8 | 64, 6, 1948, 12.8 | front end normal |
 | `let-ladder` | direct-ms | 6, 2 | 434.4 | 11, 1, 408, 14.4 | front end normal |
+
+Two counted runs of direct-ms were also slow in their check phase: `grind-ring-5` block 2, position 0 (check 1967 ms, elapsed 2231.6 ms), against 1843–1848 ms in the other counted blocks; and `let-ladder` block 1, position 1 (check 506 ms, elapsed 531.6 ms), against 392–394 ms. Counted rows enter only the instruction medians below.
 
 User-space instructions, median of the counted blocks, ×10⁹ (upstream-ms / direct-ms / fast-ms): `init-prelude` 1.27 / 1.88 / 1.50, `grind-ring-5` 8.71 / 10.21 / 9.39, `let-ladder` 2.59 / 2.66 / 2.63.
 
