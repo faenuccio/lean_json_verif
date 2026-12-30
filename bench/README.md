@@ -11,6 +11,7 @@ libraries most used elsewhere: simdjson, yyjson, RapidJSON and nlohmann/json (C 
 bench/bench.py fetch       # download the pinned libraries and data files
 bench/bench.py build       # build all drivers, and our library at each step of steps.toml
 bench/bench.py build --pass 3   # build everything that pass 3 of passes.toml measures
+bench/bench.py check streaming vector-routines   # on any system: each driver once on small points; the results must agree
 bench/bench.py run         # a rough run of the main points on one core; several hours with all steps
 bench/bench.py pass 1      # a pass of the final measurement, in chunks that can be stopped and continued, see "A final run in passes"
 bench/bench.py memory --name my-memory      # the memory of every operation, about 5 minutes
@@ -40,8 +41,8 @@ bench/bench.py run --name then-and-now \
 `bench.py list` lists the points, tasks, libraries and steps, and `bench.py features` tests what each
 library does not do ([`results/features.md`](results/features.md)); `bench.py features LIBRARY...` only prints the table of those named.
 
-Needed: Linux, Python 3.11 or later, gcc and g++ with C++20, cargo 1.88 or later, [uv](https://docs.astral.sh/uv/), elan, git
-and rsync. Everything downloaded, built or generated is in `cache/`, which git ignores and which may be
+Needed: Python 3.11 or later, gcc and g++ (or clang) with C++20, cargo 1.88 or later, [uv](https://docs.astral.sh/uv/), elan, git
+and rsync; and for measuring, Linux (see [Linux and elsewhere](#linux-and-elsewhere)). Everything downloaded, built or generated is in `cache/`, which git ignores and which may be
 deleted; it takes about 1 GB, and 200 MB more for each step of our library.
 
 **Limit the memory of the whole suite.** Some inputs are there to show how a library fails, and a machine that runs out of memory stops other
@@ -52,6 +53,33 @@ systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=1G bench/bench.py ru
 ```
 
 Beyond the limit the system stops a process of the group (exit code 137). Beside this, the suite gives each measured process a limit of its own.
+
+### Linux and elsewhere
+
+Measuring precisely needs Linux. The suite keeps each process on a core of its own, reads the frequency, the temperature and the load of the
+processors from `/sys` and `/proc`, counts cycles and instructions with `perf_event_open`, and limits the memory of each process; the drivers read
+their own memory from `/proc/self`. On macOS, and on any other system, the rest of the suite works:
+
+* `fetch`, `build`, `list`, `features`, `report` and `speed`.
+* `check`, which measures nothing. It builds what is missing or out of date (with `--no-build` it only uses what is built), then runs each driver
+  once on a few small generated points (`small_containers`, the strings with escapes, the numbers, `records`, `orders` and `lines_1KB`; `--points`
+  for others), for every task that it has. Every point is valid input, so the steps and modes of our library must accept it, and agree in the digest, the
+  length of what they write and its bytes. Where they are split evenly, `check` names both sides and takes neither as right. Other libraries named
+  beside them must give the same digest, apart from the numbers, which they may round, or reject the input (a library may have limits). A task
+  that writes must leave a file, and what it wrote must be the input, as in a run. `check` prints a table. If a driver fails or a result differs,
+  if nothing at all is compared, or if a driver named never answers `ok`, it lists the problems and ends with exit code 1. Without names it checks the last two steps of `steps.toml`. Before a final run,
+  `bench/bench.py check streaming vector-routines` shows, on any machine, that the drivers of these steps build and give the same results.
+* `run` without `--final`: a rough run in which nothing is pinned or limited, and the peak memory is that of the whole process (`getrusage`).
+  Its report says at the top, in bold, that it comes from an uncontrolled machine, and `merge` never joins it with runs from Linux.
+
+Only on Linux: `run --final` and `run --cpu`, `pass`, `memory`, `cores`, `placement`, `fuzzed`, `floors/run.sh` and `scripts/final-on.sh`.
+Elsewhere they stop at once, with `needs Linux:` and the reason. Every difference is behind a test of the system (`LINUX` in `suite/common.py`,
+`#ifdef __APPLE__` or `__linux__` in C, `cfg(target_os)` in Rust), so on Linux the suite does what it did. On macOS the Lean drivers are built from
+a copy of `drivers/lean/Harness.lean` without its reads of `/proc` (`WITHOUT_PROC` in `suite/build.py`), and their fields of memory are 0; on
+Linux the harness is copied as it is. The drivers in C and C++, serde_json's and Python's work on macOS too (RapidJSON with NEON on an ARM
+processor). Node and the JDK of Jackson are pinned for Linux on x86-64, and yojson's driver reads `/proc/self/status`, so these three stay with
+Linux. The workflow `.github/workflows/bench.yml` runs `check` on Linux and on macOS when something in `bench/` changes. The macOS job does
+not block a merge for now, because a hosted macOS runner is often not available; when it did not run, run `check` on a Mac before merging.
 
 ## Steps of our library
 

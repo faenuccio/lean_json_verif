@@ -17,8 +17,10 @@
 // A task whose member is missing is reported as unsupported.
 #pragma once
 
+#ifdef __linux__  // macOS has neither: see `settle` and `pin`
 #include <malloc.h>
 #include <sched.h>
+#endif
 #include <sys/resource.h>
 #include <time.h>
 
@@ -372,11 +374,15 @@ void measure_memory(const std::string& library, const std::string& task, const s
   if constexpr (requires { driver.keep_trees(); }) driver.keep_trees();
   std::string status = "ok", note;
   // Give free memory back; the bytes in use, and the memory that the process has.
+#ifdef __linux__
   auto settle = [] {
     malloc_trim(0);
     struct mallinfo2 now = mallinfo2();
     return std::pair<size_t, long>(now.uordblks + now.hblkhd, memory("VmRSS:"));
   };
+#else
+  auto settle = [] { return std::pair<size_t, long>(0, 0); };  // nothing is known without `mallinfo2` and /proc
+#endif
   std::pair<size_t, long> before, after;
   long peak = 0;
   try {
@@ -408,12 +414,17 @@ inline long page_faults() {
 
 // Keep this thread on the processor number `i` of those that the process may use, so that no two share one.
 inline void pin(size_t i) {
+#ifndef __linux__
+  (void)i;
+  throw std::runtime_error("cannot pin a thread on this system");
+#else
   cpu_set_t all, one;
   sched_getaffinity(0, sizeof all, &all);
   CPU_ZERO(&one);
   for (int cpu = 0; cpu < CPU_SETSIZE; cpu++)
     if (CPU_ISSET(cpu, &all) && i-- == 0) CPU_SET(cpu, &one);
   if (sched_setaffinity(0, sizeof one, &one) != 0) throw std::runtime_error("cannot pin a thread");
+#endif
 }
 
 // Every thread makes at least so many calls, whatever the number of threads.

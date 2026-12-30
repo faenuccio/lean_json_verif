@@ -7,6 +7,7 @@ and is what a run records. A driver is built again when anything in it changes.
 import hashlib
 import json
 import os
+import platform
 import shutil
 import subprocess
 import tarfile
@@ -16,6 +17,7 @@ from .common import (
     BUILD,
     DRIVERS,
     LATER,
+    LINUX,
     OPAM,
     REFERENCES,
     REPOSITORY,
@@ -44,7 +46,8 @@ INCLUDES = {
 EXTRA = {
     "simdjson": ["-DSIMDJSON_EXCEPTIONS=1", SOURCES / "simdjson/singleheader/simdjson.cpp"],
     "yyjson": [BUILD / "yyjson.o"],
-    "rapidjson": ["-DRAPIDJSON_SSE42"],
+    # SSE 4.2 is only on x86; on an ARM processor elsewhere than on Linux (a Mac), NEON in its place. Linux keeps SSE 4.2.
+    "rapidjson": ["-DRAPIDJSON_SSE42" if LINUX or platform.machine() in ("x86_64", "AMD64") else "-DRAPIDJSON_NEON"],
     "nlohmann": [],
 }
 RUSTFLAGS = "-C target-cpu=native"
@@ -247,13 +250,35 @@ def update_text(file, text):
         file.write_text(text)
 
 
+# The Lean harness reads the memory of its process from /proc/self, which only Linux has. Elsewhere, and only there, the driver is
+# built from a copy of the harness without these reads, and its fields of memory are 0; on Linux the harness is copied as it is, so
+# that its driver is the same program, byte for byte, as before.
+WITHOUT_PROC = {
+    '(← IO.FS.readFile "/proc/self/status")': '("" : String)',
+    'IO.FS.writeFile "/proc/self/clear_refs" "5"': "pure ()",
+}
+
+
+def harness_without_proc():
+    """The text of the harness for a system without /proc."""
+    text = (DRIVERS / "lean/Harness.lean").read_text()
+    for old, new in WITHOUT_PROC.items():
+        if old not in text:
+            raise SystemExit(f"drivers/lean/Harness.lean no longer has {old}: change WITHOUT_PROC in suite/build.py to fit it")
+        text = text.replace(old, new)
+    return text
+
+
 def build_lean(library, adapter, directory, toolchain, package=None, pure=False, **source):
     """Build a driver in Lean. Lake finds out itself what must be built again. `package` is that of our library, which
     also has a module of this name; without one, the library is that of Lean core. With `pure`, our library is built
     all in Lean: the driver package passes the option `pure` to it (`options` of its requirement), and Lake reads the
     options again (`-R`), as it keeps the setting that it was last configured with."""
     directory.mkdir(parents=True, exist_ok=True)
-    update(DRIVERS / "lean/Harness.lean", directory / "Harness.lean")
+    if LINUX:
+        update(DRIVERS / "lean/Harness.lean", directory / "Harness.lean")
+    else:
+        update_text(directory / "Harness.lean", harness_without_proc())
     update(DRIVERS / "lean/Main.lean", directory / "Main.lean")
     update(DRIVERS / "lean" / adapter / "Adapter.lean", directory / "Adapter.lean")
     # What the adapter imports, so that an adapter fits the library under any name.

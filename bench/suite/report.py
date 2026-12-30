@@ -268,6 +268,23 @@ def memory_table(summary):
         yield table(["bytes per byte", *libraries], rows) + "\n"
 
 
+def peak_table(summary):
+    """In place of `memory_table` on an uncontrolled machine, where the drivers cannot read the memory of their process: the peak of
+    the whole process (`getrusage`), program and text included."""
+    rows = []
+    libraries = [name for name in summary.libraries if any(key[1:] == ("read", name) for key in summary.groups)]
+    for point in [point for point in POINTS if any((point.name, "read", name) in summary.groups for name in libraries)]:
+        row = [point.name]
+        for name in libraries:
+            good = [r for r in summary.groups.get((point.name, "read", name), []) if r["status"] == "ok"]
+            row.append(three(statistics.median(r["max_rss_kb"] * 1024 / r["bytes"] for r in good)) if good else "")
+        if any(row[1:]):
+            rows.append(row)
+    if rows:
+        yield "### Peak memory of the process of `read` (getrusage), in bytes for each byte of text, program included\n"
+        yield table(["bytes per byte", *libraries], rows) + "\n"
+
+
 def counter_tables(summary):
     for event in ("instructions", "cycles"):
         rows = []
@@ -363,7 +380,7 @@ def series_tables(records, libraries):
                 )
 
 
-def problems(summary, records):
+def problems(summary, records, uncontrolled=False):
     """What a reader must know before using the numbers."""
     checks = Counter()
     noted = {}
@@ -397,7 +414,10 @@ def problems(summary, records):
     busy = [record["machine"]["busy_elsewhere"] for record in records]
     speeds = [record["machine"]["mhz"][1] for record in records if record["machine"]["mhz"][1]]
     warm = [record["machine"]["temperature"][1] for record in records if record["machine"]["temperature"][1]]
-    yield f"* Other programs kept {statistics.median(busy):.1f} processors busy (median; at most {max(busy):.1f})."
+    if uncontrolled:  # not Linux: the load of the other processors is not read
+        yield "* How busy other programs kept the processors: not measured."
+    else:
+        yield f"* Other programs kept {statistics.median(busy):.1f} processors busy (median; at most {max(busy):.1f})."
     if speeds:
         yield f"* Frequency while measuring: {min(speeds):.0f} to {max(speeds):.0f} MHz, median {statistics.median(speeds):.0f}. Temperature: {min(warm, default=0):.0f} to {max(warm, default=0):.0f} °C."
 
@@ -444,15 +464,21 @@ def write_report(directory):
         yield "**This run is not complete**: " + "; ".join(environment["missing"]) + ".\n"
     if "commands" in environment:
         yield "Measured by:\n\n```\n" + "\n".join(environment["commands"]) + "\n```\n"
-    kernel = " and ".join(environment["kernels"]) + " (joined after a step measured again under both)" if environment.get("kernels") else machine["kernel"]
-    yield f"* {machine['processor']}, {machine['memory_gb']} GB, {machine['system']}, Linux {kernel}; processor {machine['cpu']}."
-    yield f"* Governor {machine['governor']}; turbo {'on' if machine['turbo'] else 'off'}; base frequency {machine['base_mhz']} MHz, highest {machine['max_mhz']} MHz."
-    yield f"* {' or '.join(map(str, environment.get('rounds_per_result', [plan['rounds']])))} processes for each result, {plan['samples']} samples in each, of at least {plan['microseconds'] / 1000:g} ms; limits {plan['memory_gb']} GB and {plan['seconds']} s. The suite itself used at most {environment.get('suite_memory_mb', 0)} MB."
-    if "allocator" in environment:
+    if "uncontrolled" in machine:  # not Linux: see machine.describe_elsewhere
+        yield f"**Measured on an uncontrolled machine** ({machine['uncontrolled']}). Exploratory only: not to be compared with the results of Linux, nor published.\n"
+        yield f"* {machine['processor']}, {machine['memory_gb']} GB, {machine['system']} (kernel {machine['kernel']}); no processor of its own."
+    else:
+        kernel = " and ".join(environment["kernels"]) + " (joined after a step measured again under both)" if environment.get("kernels") else machine["kernel"]
+        yield f"* {machine['processor']}, {machine['memory_gb']} GB, {machine['system']}, Linux {kernel}; processor {machine['cpu']}."
+        yield f"* Governor {machine['governor']}; turbo {'on' if machine['turbo'] else 'off'}; base frequency {machine['base_mhz']} MHz, highest {machine['max_mhz']} MHz."
+    limits = f"no limit of memory, a limit of {plan['seconds']} s" if "uncontrolled" in machine else f"limits {plan['memory_gb']} GB and {plan['seconds']} s"
+    yield f"* {' or '.join(map(str, environment.get('rounds_per_result', [plan['rounds']])))} processes for each result, {plan['samples']} samples in each, of at least {plan['microseconds'] / 1000:g} ms; {limits}. The suite itself used at most {environment.get('suite_memory_mb', 0)} MB."
+    if "allocator" in environment and "uncontrolled" not in machine:
         yield f"* The allocator of the C library keeps free memory (`{environment['allocator']['GLIBC_TUNABLES']}`), see README.md."
     yield "* Stack: 8 MiB, but 1 GiB for the Lean programs, which is their default. For the adversarial inputs 8 MiB for all."
-    yield f"* Cycles and instructions: {'counted' if environment['counters'] else 'not available (perf_event_paranoid is ' + str(machine['perf_event_paranoid']) + ')'}."
-    yield from problems(summary, records)
+    if "uncontrolled" not in machine:
+        yield f"* Cycles and instructions: {'counted' if environment['counters'] else 'not available (perf_event_paranoid is ' + str(machine['perf_event_paranoid']) + ')'}."
+    yield from problems(summary, records, "uncontrolled" in machine)
     yield "\n## Libraries\n"
     built = environment["libraries"]
     rows = [
@@ -466,7 +492,7 @@ def write_report(directory):
         yield from speed_tables(summary, [record for record in records if "size" not in record])
         yield from number_table(environment["numbers"])
         yield from size_tables(summary)
-        yield from memory_table(summary)
+        yield from (peak_table(summary) if "uncontrolled" in machine else memory_table(summary))
         yield from first_call_table(summary)
         yield from counter_tables(summary)
     if any("size" in record for record in records):

@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 from . import counters, machine
 from .build import built
 from .check import WRONG, check_digests, check_output, check_series, number_kinds
-from .common import CACHE, KEEP_MEMORY, LATER, REFERENCES, REPOSITORY, RESULTS, driver_command, new_results, output, steps, this_command, write_lines
+from .common import CACHE, KEEP_MEMORY, LATER, LINUX, REFERENCES, REPOSITORY, RESULTS, driver_command, new_results, output, steps, this_command, write_lines
 from .points import DIGEST_LIMIT, POINTS, SERIES, STREAMED, TASKS
 from .process import LEAN_STACK, STACK, measure
 from .report import read_run, typical
@@ -45,10 +45,13 @@ def chosen(names, patterns):
 class Run:
     def __init__(self, plan, name, cpu=None):
         self.plan = plan
-        self.cpu = machine.choose_cpu() if cpu is None else cpu
-        # The suite itself keeps away from the core that it measures on.
-        others = set(os.sched_getaffinity(0)) - set(machine.siblings(self.cpu))
-        os.sched_setaffinity(0, others - set(machine.performance_cpus()) or others)
+        if LINUX:
+            self.cpu = machine.choose_cpu() if cpu is None else cpu
+            # The suite itself keeps away from the core that it measures on.
+            others = set(os.sched_getaffinity(0)) - set(machine.siblings(self.cpu))
+            os.sched_setaffinity(0, others - set(machine.performance_cpus()) or others)
+        else:
+            self.cpu = None  # not pinned: the machine is not controlled
         self.directory = RESULTS / name
         self.counting = counters.available()
         self.records = []
@@ -61,7 +64,7 @@ class Run:
             "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
             "plan": asdict(plan),
             "suite_commit": output("git", "-C", REPOSITORY, "describe", "--always", "--dirty", "--abbrev=40"),
-            "machine": machine.describe(self.cpu),
+            "machine": machine.describe(self.cpu) if LINUX else machine.describe_elsewhere(),
             "counters": self.counting,
             "complete": False,  # set at the end
             "missing": ["it was interrupted"],  # why a run is not complete; until the end, this
@@ -222,7 +225,8 @@ class Run:
         check_digests([record for record in self.records if "size" not in record])
         self.environment["finished"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
         self.environment["disturbed"] = sum(bool(record["disturbed"]) for record in self.records)
-        self.environment["suite_memory_mb"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        self.environment["suite_memory_mb"] = peak // 1024 if LINUX else peak // 2**20  # macOS counts bytes
         write(self.directory, self.environment, self.records)
 
 
@@ -246,6 +250,9 @@ def merge(name, parts, replace=False, other_kernel=False):
         for key in ("plan", "allocator"):
             if other.get(key) != environment.get(key):
                 raise SystemExit(f"{part} is a run of another kind than {parts[0]}: {key} {other.get(key)}, not {environment.get(key)}")
+        # Results of an uncontrolled machine (not Linux) have this key; those of Linux do not, and are never joined with them.
+        if other["machine"].get("uncontrolled") != environment["machine"].get("uncontrolled"):
+            raise SystemExit(f"{part} and {parts[0]} are not both from an uncontrolled machine (not Linux): they cannot be joined")
         for key in ("processor", "kernel", "turbo", "governor", "base_mhz", "max_mhz"):
             if key == "kernel" and other_kernel:
                 continue
@@ -311,9 +318,12 @@ def run(arguments):
             this.plan.kind = this.environment["plan"]["kind"] = "final with turbo"
         if obstacles:
             raise SystemExit("not a final run now: " + "; ".join(obstacles) + " (see README.md, A final run)")
-    print(
-        f"{plan.kind} run on processor {this.cpu}, cycles and instructions {'counted' if this.counting else 'not available'}"
-    )
+    if LINUX:
+        print(
+            f"{plan.kind} run on processor {this.cpu}, cycles and instructions {'counted' if this.counting else 'not available'}"
+        )
+    else:
+        print(f"{plan.kind} run on an uncontrolled machine (not Linux): not pinned, for orientation only")
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # as Ctrl-C: keep what was measured
     try:
         this.points(names, tasks, libraries)

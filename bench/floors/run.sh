@@ -2,6 +2,7 @@
 # run.sh [DATA] [SAMPLES]: build the floor programs and measure each operation of the library against its floor, on one fast core.
 # DATA is the directory of the test files (by default ../cache/data, which `bench.py` fills).
 set -e
+if [ "$(uname -s)" != Linux ]; then echo "needs Linux: the floors are measured on one core, pinned with taskset" >&2; exit 1; fi
 here=$(dirname "$0")
 data=${1:-$here/../cache/data}
 samples=${2:-15}

@@ -1,0 +1,55 @@
+name: Benchmark suite
+
+# `bench.py check` on Linux and on macOS: the suite builds our library at one step, with the drivers of Python and of serde_json,
+# runs each driver once on two small points, and compares their results (see "Linux and elsewhere" in bench/README.md). Nothing is
+# timed: this shows that the general part of the suite works on both systems, not how fast anything is. It runs only when
+# something in bench/ or this file changes, and takes a few minutes.
+on:
+  pull_request:
+    paths: ["bench/**", ".github/workflows/bench.yml"]
+  push:
+    branches: [master]
+    paths: ["bench/**", ".github/workflows/bench.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops the run for the previous one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    # The macOS job does not block a merge, for now because GitHub often has no hosted macOS runner free for it: the job then
+    # waits about 15 minutes and is cancelled with no runner and no steps ("not acquired by Runner of type hosted"). A real
+    # failure shows a runner and a failing step. When the job did not run, run `bench.py check` on a Mac before merging a change
+    # to bench/. Make it blocking again once macOS runners are reliably available.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    timeout-minutes: 30
+    steps:
+      # A step is built from its commit, which `git archive` takes from the history.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+      # Only installs elan and the toolchain; the step is built with the toolchain that it names.
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: json_lib
+          auto-config: "false"
+          use-github-cache: "false"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.0"
+          python-version: "3.13"
+      # The interpreter whose `json` the Python driver measures, as `bench.py fetch` installs it.
+      - name: The pinned Python
+        run: uv python install --quiet --no-bin --install-dir bench/cache/python "$(sed -n 's/^python = "\([^"]*\)".*/\1/p' bench/sources.toml)"
+      - name: bench.py check
+        run: uv run --no-project python bench/bench.py check streaming python serde --points small_containers records

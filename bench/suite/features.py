@@ -10,11 +10,11 @@ import re
 import struct
 
 from .build import built
-from .common import CACHE, REFERENCES, RESULTS, driver_command, steps
+from .common import CACHE, LINUX, REFERENCES, RESULTS, driver_command, steps
 from .process import measure
 from .report import table
 
-CPU = max(os.sched_getaffinity(0))  # nothing is timed here
+CPU = max(os.sched_getaffinity(0)) if LINUX else None  # nothing is timed here; elsewhere nothing is pinned
 DEPTH_LIMIT = 10_000_000
 NUMERAL = re.compile(rb"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?")
 

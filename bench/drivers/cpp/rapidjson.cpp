@@ -121,7 +121,7 @@ template <unsigned flags, bool with_length = false> struct Driver {
   }
   Tree read(std::string_view text) {
     auto tree = std::make_unique<Document>(shared.get());
-    if constexpr (with_length) tree->Parse<flags>(text.data(), text.size()); else tree->Parse<flags>(text.data());
+    if constexpr (with_length) tree->template Parse<flags>(text.data(), text.size()); else tree->template Parse<flags>(text.data());
     check(*tree);
     return tree;
   }

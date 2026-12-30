@@ -17,6 +17,12 @@ def main():
     build.add_argument("steps", nargs="*", help="steps of our library, `libraries` (the others, and Lean core), or yojson, node, jackson (see README.md)")
     build.add_argument("--pass", dest="pass_number", type=int, metavar="N", help="also everything that pass N of passes.toml measures")
     commands.add_parser("list", help="list the points, adversarial series, tasks, libraries and steps")
+    check = commands.add_parser("check", help="before a run, on any system: each driver once on small points; the results must agree")
+    check.add_argument("names", nargs="*", metavar="NAME", help="steps of our library (all their modes), or libraries such as ours:STEP-MODE, "
+                       "lean-core or serde (default: the last two steps of steps.toml)")  # fmt: skip
+    check.add_argument("--points", nargs="+", metavar="P", help="points (patterns; default: a few small ones of every kind, see README.md)")
+    check.add_argument("--tasks", nargs="+", metavar="T", help="tasks (patterns; default: all that each point has)")
+    check.add_argument("--no-build", action="store_true", help="use the drivers as they are built; stop if one is missing or out of date")
     features = commands.add_parser("features", help="test what each library does and does not do")
     features.add_argument("libraries", nargs="*", metavar="LIBRARY", help="only these, and print the table (such as yojson node jackson)")
     run = commands.add_parser("run", help="measure, and write results/NAME/results.jsonl.gz and report.md")
@@ -103,6 +109,7 @@ def main():
     place.add_argument("--adapter", default="new", help="the directory in drivers/lean/, taken as each revision has it (default new)")
     place.add_argument("--cpu", type=int, help="the processor to measure on (default: an idle fast core)")
     arguments = parser.parse_args()
+    linux_only(arguments)
     if arguments.command not in ("list", "report", "speed", "pass"):
         from suite.common import lock
 
@@ -122,6 +129,10 @@ def main():
             names = list(dict.fromkeys([*names, *needs(arguments.pass_number)]))
             print("building", " ".join(names), flush=True)
         build(names)
+    elif arguments.command == "check":
+        from suite.preflight import check
+
+        check(arguments)
     elif arguments.command == "list":
         from suite.report import overview
 
@@ -169,6 +180,25 @@ def main():
 
         report(arguments.run)
         charts(arguments.run)
+
+
+def linux_only(arguments):
+    """Precise measurement needs Linux: stop at once elsewhere, with the reason, before anything is built or measured."""
+    from suite.common import needs_linux
+
+    reasons = {
+        "memory": "memory reads the memory of each process from /proc/self/status and /proc/self/clear_refs",
+        "cores": "cores pins each thread to a core of its own",
+        "placement": "placement measures on one pinned core",
+        "fuzzed": "fuzzed measures on one pinned core",
+        "pass": "pass measures every chunk on the same pinned core",
+    }
+    if arguments.command in reasons:
+        needs_linux(reasons[arguments.command])
+    if arguments.command == "run" and arguments.final:
+        needs_linux("run --final measures on a pinned core, at a fixed frequency, and reads its load and temperature")
+    if arguments.command == "run" and arguments.cpu is not None:
+        needs_linux("run --cpu pins the measured processes to a processor")
 
 
 if __name__ == "__main__":

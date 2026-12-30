@@ -577,6 +577,7 @@ fn measure(mut task: Task, mut samples: u64, least: f64, fixed: u64, want_digest
 }
 
 /// What the C library, whose allocator Rust uses, says about its memory (`man mallinfo2`).
+#[cfg(target_os = "linux")]
 #[repr(C)]
 struct Mallinfo {
     fields: [usize; 10],
@@ -588,15 +589,34 @@ struct Timespec {
     nanoseconds: i64,
 }
 
+// Of these only `clock_gettime` is on macOS; there the others are left out, with the functions that use them (`bench.py check` needs
+// none of them).
 unsafe extern "C" {
+    #[cfg(target_os = "linux")]
     fn mallinfo2() -> Mallinfo;
+    #[cfg(target_os = "linux")]
     fn malloc_trim(pad: usize) -> i32;
     fn clock_gettime(clock: i32, now: *mut Timespec) -> i32;
+    #[cfg(target_os = "linux")]
     fn sched_getaffinity(thread: i32, size: usize, set: *mut [u64; 16]) -> i32;
+    #[cfg(target_os = "linux")]
     fn sched_setaffinity(thread: i32, size: usize, set: *const [u64; 16]) -> i32;
 }
 
+/// Without `malloc_trim` and `mallinfo2` (macOS): nothing is known.
+#[cfg(not(target_os = "linux"))]
+fn settle() -> (usize, u64) {
+    (0, 0)
+}
+
+/// Without `sched_setaffinity` (macOS) no thread can be pinned.
+#[cfg(not(target_os = "linux"))]
+fn pin(_i: usize) {
+    panic!("cannot pin a thread on this system");
+}
+
 /// Give free memory back; the bytes in use, and the memory that the process has (in kB).
+#[cfg(target_os = "linux")]
 fn settle() -> (usize, u64) {
     // SAFETY: functions of the C library without conditions.
     let now = unsafe {
@@ -607,6 +627,7 @@ fn settle() -> (usize, u64) {
 }
 
 /// Keep this thread on the processor number `i` of those that the process may use, so that no two share one.
+#[cfg(target_os = "linux")]
 fn pin(i: usize) {
     let (mut all, mut one) = ([0u64; 16], [0u64; 16]);
     // SAFETY: both functions get a set of the size that is given; 0 is the calling thread.
