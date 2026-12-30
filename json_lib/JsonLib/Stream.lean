@@ -394,9 +394,16 @@ inductive Fed (β : Type) where
 @[json_internal] def err {β : Type} (r : ArrayReader) (a : @& ByteArray) (base : Nat) (k : ParseError.Kind) : Except StreamError β :=
   .error (.parse ⟨r.posIn a base r.pos, k⟩)
 
-/-- The piece `a`, whose byte 0 is at `base`, has been read up to its end. -/
+/-- Whether a scan that started at `i` in the state `sc` and stopped, closed, at `j` read the byte at `j`: it did for a number,
+which ends at the byte after it, and for a literal cut short by a byte that cannot stand in it; a string, an array, an object and
+a complete literal end at their last byte. Only then is that byte passed on to say what was found after the value. -/
+@[json_internal, inline] def readsNext (sc : Scan) (i j : Nat) : Bool := sc.scalar && (sc.depth = 0 || j < i + sc.depth)
+
+/-- The piece `a`, whose byte 0 is at `base`, has been read up to its end. Outside a name, an element or another member the
+position of the start of the buffer is not used, and is set back to that of `start`, so that the reader after a piece depends
+only on the bytes read so far, not on where the pieces were cut. -/
 @[json_internal] def leave (r : ArrayReader) (a : @& ByteArray) (base : Nat) : ArrayReader :=
-  let bufPos := if r.phase.rank = 1 && r.mark ≤ r.bufStart then r.posIn a base r.bufStart else r.bufPos
+  let bufPos := if r.phase.rank = 1 then (if r.mark ≤ r.bufStart then r.posIn a base r.bufStart else r.bufPos) else ⟨0, 1, 1⟩
   let e := base + a.size
   if r.mark ≤ e then { r with bufPos, mark := e, lines := advance a base (r.mark - base) a.size r.lines } else { r with bufPos }
 
@@ -552,7 +559,7 @@ changed in place. -/
         pure (.ok (.more ({ r' with phase := .other sc' }.leave a base) acc))
       | _ =>
         let next := if h : j < a.size then some a[j] else none
-        match r'.otherValue (fun _ => r'.bufAt a base) (if s.stop = .closed then next else none) with
+        match r'.otherValue (fun _ => r'.bufAt a base) (if s.stop = .closed && readsNext sc i j then next else none) with
         | .error e => pure (.error e)
         | .ok v =>
           let ob := r'.otherBytes + r'.buf.size
@@ -586,7 +593,7 @@ changed in place. -/
         pure (.ok (.more ({ r' with phase := .elem sc' }.leave a base) acc))
       | _ =>
         let next := if h : j < a.size then some a[j] else none
-        match r'.element (α := α) (fun _ => r'.bufAt a base) (if s.stop = .closed then next else none) with
+        match r'.element (α := α) (fun _ => r'.bufAt a base) (if s.stop = .closed && readsNext sc i j then next else none) with
         | .error e => pure (.error e)
         | .ok x => do
           match ← f acc x with
