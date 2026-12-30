@@ -4,7 +4,7 @@ import JsonLib.Internal.CRoutine
 /-!
 # The routines in C against their definitions
 
-`slice`, `extractString`, `equalFrom`, `ofBytes`, `pushInteger`, `pushPoint`, `pushString`, `floatAt`, `stringEnd` and
+`slice`, `extractString`, `equalFrom`, `ofBytes`, `pushInteger`, `pushPoint`, `pushString`, `floatOf`, `floatAt`, `stringEnd` and
 `indexText` (`JsonLib.Internal.Text`, `JsonLib.Internal.Write`, `JsonLib.Internal.Digits`, `JsonLib.Internal.Index`) have routines
 in C, `c/routines.c`, which the compiled program runs in their place (`JsonLib.Internal.CRoutine`). Here each is called, so the
 routine runs, and compared with a definition of the same value written again here from Lean core or from the definitions that have
@@ -39,6 +39,9 @@ def pushPointDirect : String → UInt64 → Nat → String := in_c% pushPointC e
 
 /-- The routine in C for strings itself, where it is in: the library calls it only for strings with a character to escape. -/
 def pushStringDirect : Bool → String → String → String := in_c% pushStringC else pushString
+
+/-- `floatOf` compiled from its definition in Lean, where the routines in C are in; compiled here, `floatOf` is the routine. -/
+def floatOfRef : Bool → Nat → Int → Float := in_c% JsonNumber.floatOfLean else JsonNumber.floatOf
 
 /-- A small generator of pseudo-random numbers (xorshift). -/
 structure Rng where
@@ -168,7 +171,7 @@ def checkString (t : Tally) (out s : String) : IO Tally := do
 
 /-- `floatAt a i e` against its definition compiled from Lean: the same 64 bits. -/
 def checkFloatAt (t : Tally) (a : ByteArray) (i e : Nat) : IO Tally :=
-  let ref := match number a i.toUSize e.toUSize with | ⟨neg, c, x, _⟩ => JsonNumber.floatOf neg c x
+  let ref := match number a i.toUSize e.toUSize with | ⟨neg, c, x, _⟩ => floatOfRef neg c x
   let got := floatAt a i.toUSize e.toUSize
   t.check "floatAt" (got.toBits == ref.toBits) fun _ => s!"{a} {i} {e}: {got} for {ref}"
 
@@ -181,6 +184,18 @@ def checkFloat (t : Tally) (s : String) : IO Tally := do
   for k in [1, 3] do
     let b := pre.extract 0 k ++ a ++ ByteArray.mk #[0x35, 0x65, 0x2E, 0x2C]
     t ← checkFloatAt t b k (k + a.size)
+  return t
+
+/-- `floatOf neg c x` and `toFloat` against the definition compiled from Lean: the same 64 bits, for both signs. -/
+def checkFloatOf (t : Tally) (c : Nat) (x : Int) : IO Tally := do
+  let mut t := t
+  for neg in [false, true] do
+    let ref := floatOfRef neg c x
+    let got := JsonNumber.floatOf neg c x
+    t ← t.check "floatOf" (got.toBits == ref.toBits) fun _ => s!"{neg} {c} {x}: {got} for {ref}"
+    if c % 10 ≠ 0 then
+      let n := JsonLib.JsonNumber.make neg c x
+      t ← t.check "toFloat" (n.toFloat.toBits == ref.toBits) fun _ => s!"{neg} {c} {x}: {n.toFloat} for {ref}"
   return t
 
 /-- `n` random digits, the first not 0 if `lead`. -/
@@ -805,6 +820,31 @@ def run : IO Tally := do
   for _ in [0:1000000] do
     let (s, r1) := randomNumber r; r := r1
     t ← checkFloat t s
+  -- `floatOf` on its parts: coefficients of every size up to beyond 2^64 at every exponent in and beyond the tables, half-way cases
+  -- and their neighbours, and random coefficients and exponents
+  let coeffs : List Nat := [0, 1, 2, 5, 9, 10, 2 ^ 53 - 1, 2 ^ 53, 2 ^ 53 + 1, 2 ^ 54 + 1, 2 ^ 62, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 63 + 1,
+    2 ^ 64 - 1, 2 ^ 64, 2 ^ 64 + 1, 10 ^ 18 + 1, 10 ^ 19 - 1, 10 ^ 19 + 1, 10 ^ 20 - 1, 12345678901234567, 1234567890123456789,
+    17976931348623157, 17976931348623158, 17976931348623159, 49406564584124654, 24703282292062327, 24703282292062328,
+    22250738585072014, 22250738585072011, 9007199254740993, 72057594037927933, 4503599627370497]
+  for c in coeffs do
+    for k in [0:761] do
+      t ← checkFloatOf t c (Int.ofNat k - 380)
+    for x in [(-1000000 : Int), -100000, -2147483649, -2147483648, 2147483647, 2147483648, 1000000, 9223372036854775807] do
+      t ← checkFloatOf t c x
+  for _ in [0:4000] do
+    let (x, r1) := r.next; r := r1
+    let m := (x >>> 10 ||| (1 : UInt64) <<< 53 ||| 1).toNat
+    for j in [0:11] do
+      for d in [0, 1, 2] do
+        t ← checkFloatOf t (m * 2 ^ j + d - 1) 0
+    for k in [1:4] do
+      t ← checkFloatOf t (m * 5 ^ k) (-(k : Int))
+      t ← checkFloatOf t (m * 5 ^ k + 1) (-(k : Int))
+  for _ in [0:1000000] do
+    let (x, r1) := r.next; r := r1
+    let (b, r2) := r.below 65; r := r2
+    let (e, r3) := r.below 700; r := r3
+    t ← checkFloatOf t (x >>> b.toUInt64).toNat (Int.ofNat e - 350)
   -- numbers: every power of ten and its neighbours, 2^63 and 2^64 - 1, every number of digits, `f` from 0 to 24, after strings
   -- of every length around a capacity, empty, and with characters that are not ASCII
   let mut numbers : Array UInt64 := #[0, 1, 9, 10, 11, 99, 100, 101, 2 ^ 32 - 1, 2 ^ 32, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 64 - 1, 2 ^ 64 - 2]

@@ -487,6 +487,50 @@ extern double json_lib_float_at_lean(lean_obj_arg a, size_t i, size_t e);
 static double const exact_powers[23] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
     1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
 
+/* The float nearest to `±w · 10^q`, for `w ≠ 0`; or NaN, which is no such float, where this does not decide. If `w` and the power of ten are
+   exact as floats, one operation of the processor, which rounds correctly; otherwise the method of Eisel and Lemire (D. Lemire,
+   "Number Parsing at a Gigabyte per Second", 2021) with the first 128 binary digits of the power, `powerOfTen128 (324 - q)`, from the
+   tables in Lean `high = powersOfTenHigh` and `low = powersOfTenLow` (`JsonLib/OfFloat.lean`). It gives 0 near half-way between two
+   floats, for powers beyond the tables (`q` above 324 or below -292), and for subnormal numbers and those beyond the largest float. */
+static inline __attribute__((always_inline)) double float_of_word(b_lean_obj_arg high, b_lean_obj_arg low, int neg, uint64_t w,
+                                                                 int64_t q) {
+    if (w < (1ULL << 53) && q >= -22 && q <= 22) {
+        double d = (double)w;
+        d = q < 0 ? d / exact_powers[-q] : d * exact_powers[q];
+        return neg ? -d : d;
+    }
+    /* The entry `K = 324 - q` of the tables, for `q` from 324 down to -292. */
+    if (q > 324 || 324 - q >= (int64_t)lean_array_size(high) || 324 - q >= (int64_t)lean_array_size(low)) return __builtin_nan("");
+    {
+        size_t K = (size_t)(324 - q);
+        uint64_t th = lean_unbox_uint64(lean_array_get_core(high, K)), tl = lean_unbox_uint64(lean_array_get_core(low, K));
+        /* ⌊q · log₂ 10⌋, as `powerOfTen128` computes it */
+        int64_t l2 = q >= 0 ? (q * 1741647) >> 19 : -((((-q) * 1741647) >> 19) + 1);
+        int lz = __builtin_clzll(w);
+        uint64_t wn = w << lz;
+        unsigned __int128 p1 = (unsigned __int128)wn * th, p2 = (unsigned __int128)wn * tl;
+        uint64_t hi = (uint64_t)(p1 >> 64), mid = (uint64_t)p1, add = (uint64_t)(p2 >> 64);
+        mid += add;
+        hi += mid < add;
+        /* The exact product differs from (hi, mid) by less than 2 units of `mid`: less than 1 from the digits of the power cut off,
+           and less than 1 from the lowest word of the product, left out. */
+        int u = (int)(hi >> 63);
+        int shift = 9 + u;
+        uint64_t m = hi >> shift; /* 53 binary digits and the one for rounding */
+        uint64_t rest = hi & ((1ULL << shift) - 1);
+        if ((m & 1) && rest == 0 && mid <= 2) return __builtin_nan("");
+        if (!(m & 1) && rest == (1ULL << shift) - 1 && mid >= UINT64_MAX - 2) return __builtin_nan("");
+        uint64_t mant = (m + 1) >> 1;
+        int64_t be = 63 + u - lz + l2 + 1023;
+        if (mant == (1ULL << 53)) { mant >>= 1; be++; }
+        if (be <= 0 || be >= 2047) return __builtin_nan("");
+        uint64_t bits = ((uint64_t)be << 52) | (mant & ((1ULL << 52) - 1)) | ((uint64_t)(neg != 0) << 63);
+        double d;
+        __builtin_memcpy(&d, &bits, 8);
+        return d;
+    }
+}
+
 /* `JsonLib.Internal.floatAtC high low a i e` = `floatAt a i e` (`JsonLib/Internal/Digits.lean`): the float nearest to the number
    from `i` to `e`, which the indexer has accepted. As yyjson reads numbers: the digits into one word; if it and the power of ten are
    exact as floats, one operation of the processor, which rounds correctly; otherwise the method of Eisel and Lemire (D. Lemire,
@@ -536,44 +580,32 @@ LEAN_EXPORT double json_lib_float_at(b_lean_obj_arg high, b_lean_obj_arg low, b_
     if (p != end) goto slow;
     /* Zero, also written -0, 0.0 or 0e5: `number` gives `JsonNumber.zero`, which is not negative, so +0.0. */
     if (w == 0) return 0.0;
-    if (w < (1ULL << 53) && q >= -22 && q <= 22) {
-        double d = (double)w;
-        d = q < 0 ? d / exact_powers[-q] : d * exact_powers[q];
-        return neg ? -d : d;
-    }
-    /* The entry `K = 324 - q` of the tables, for `q` from 324 down to -292. */
-    if (q > 324 || 324 - q >= (int64_t)lean_array_size(high) || 324 - q >= (int64_t)lean_array_size(low)) goto slow;
-    {
-        size_t K = (size_t)(324 - q);
-        uint64_t th = lean_unbox_uint64(lean_array_get_core(high, K)), tl = lean_unbox_uint64(lean_array_get_core(low, K));
-        /* ⌊q · log₂ 10⌋, as `powerOfTen128` computes it */
-        int64_t l2 = q >= 0 ? (q * 1741647) >> 19 : -((((-q) * 1741647) >> 19) + 1);
-        int lz = __builtin_clzll(w);
-        uint64_t wn = w << lz;
-        unsigned __int128 p1 = (unsigned __int128)wn * th, p2 = (unsigned __int128)wn * tl;
-        uint64_t hi = (uint64_t)(p1 >> 64), mid = (uint64_t)p1, add = (uint64_t)(p2 >> 64);
-        mid += add;
-        hi += mid < add;
-        /* The exact product differs from (hi, mid) by less than 2 units of `mid`: less than 1 from the digits of the power cut off,
-           and less than 1 from the lowest word of the product, left out. */
-        int u = (int)(hi >> 63);
-        int shift = 9 + u;
-        uint64_t m = hi >> shift; /* 53 binary digits and the one for rounding */
-        uint64_t rest = hi & ((1ULL << shift) - 1);
-        if ((m & 1) && rest == 0 && mid <= 2) goto slow;
-        if (!(m & 1) && rest == (1ULL << shift) - 1 && mid >= UINT64_MAX - 2) goto slow;
-        uint64_t mant = (m + 1) >> 1;
-        int64_t be = 63 + u - lz + l2 + 1023;
-        if (mant == (1ULL << 53)) { mant >>= 1; be++; }
-        if (be <= 0 || be >= 2047) goto slow;
-        uint64_t bits = ((uint64_t)be << 52) | (mant & ((1ULL << 52) - 1)) | ((uint64_t)neg << 63);
-        double d;
-        __builtin_memcpy(&d, &bits, 8);
-        return d;
-    }
+    double d = float_of_word(high, low, neg, w, q);
+    if (d == d) return d;
 slow:
     lean_inc(a);
     return json_lib_float_at_lean(a, i, e);
+}
+
+/* `JsonLib.Internal.floatOfLean`, which is `floatOf` compiled from its definition in Lean: it decides where the routine does not. It
+   takes `c` and `x` as its own. */
+extern double json_lib_float_of_lean(uint8_t neg, lean_obj_arg c, lean_obj_arg x);
+
+/* `JsonLib.Internal.JsonNumber.floatOfC high low neg c x` = `floatOf neg c x` (`JsonLib/Number.lean`): the float nearest to
+   `±c · 10^x`, by `float_of_word` where `c` is a small natural number (below 2^63), not 0, and `x` a small integer. Elsewhere, and
+   where `float_of_word` does not decide, `floatOf` itself. */
+LEAN_EXPORT double json_lib_float_of(b_lean_obj_arg high, b_lean_obj_arg low, uint8_t neg, b_lean_obj_arg c, b_lean_obj_arg x) {
+    if (lean_is_scalar(c) && lean_is_scalar(x)) {
+        uint64_t w = (uint64_t)lean_unbox(c);
+        int64_t q = lean_scalar_to_int64(x);
+        if (w != 0) {
+            double d = float_of_word(high, low, neg, w, q);
+            if (d == d) return d;
+        }
+    }
+    lean_inc(c);
+    lean_inc(x);
+    return json_lib_float_of_lean(neg, c, x);
 }
 
 /* ---- Ends of strings ---- */

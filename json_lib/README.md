@@ -872,9 +872,9 @@ which no theorem covers.
 
 * **Lean's kernel**, which checks the proofs, and the **specification** `json_spec`, which says what JSON is.
 * **The compiler and the runtime**: the translation to C, the C compiler, reference counting, and the updates in place.
-* **The routines in C of the library**, ten functions, five of them with vector instructions; [see below](#the-routines-in-c).
-  The library has no `implemented_by`, no `extern` but these, and three `export`s, the definitions in Lean that the routines
-  call back: the one for floats, and two with which Lean's index goes on where the routine for the index stops.
+* **The routines in C of the library**, eleven functions, five of them with vector instructions; [see below](#the-routines-in-c).
+  The library has no `implemented_by`, no `extern` but these, and four `export`s, the definitions in Lean that the routines
+  call back: the two for floats, and two with which Lean's index goes on where the routine for the index stops.
 * **Replacements in Lean's core library.** Where the compiled program takes another version of a function (`csimp`), a theorem
   proves the two equal. Core replaces operations
   by C code: those of `Nat` and `Int`, for large numbers with the library GMP (GNU Multiple Precision Arithmetic Library); of
@@ -892,7 +892,7 @@ which no theorem covers.
 
 ### The routines in C
 
-`json_lib/c/routines.c`, about 1170 lines, of which about 920 are code. Each routine is `@[extern]` on a definition in Lean that is
+`json_lib/c/routines.c`, about 1220 lines, of which about 950 are code. Each routine is `@[extern]` on a definition in Lean that is
 the function of the library it replaces, and a `@[csimp]` lemma, proved by `rfl` or by a case split, puts it in place of that
 function in the code compiled after it. So the theorems are about the definitions in Lean, which they do not see change, and what
 is trusted is that each routine gives what its definition gives, for every input:
@@ -906,6 +906,7 @@ is trusted is that each routine gives what its definition gives, for every input
 | `json_lib_equal_from` | `equalFrom a i s j` | `JsonLib/Internal/Text.lean` | whether the bytes of a name `s` from `j` on stand in `a` from `i` on (a byte beyond the end of `a` is 0, positions wrap around): two loads of 4 or 8 bytes up to 16 bytes, `memcmp` beyond |
 | `json_lib_push_string` | `pushString ascii out s` | `JsonLib/Internal/Write.lean` | a string with its quotation marks and escapes: room made once, the runs that need no escape found 16 bytes at a time and copied, each escape from a table; used only for strings with something to escape (`pushString_c` proves that the rest are copied as before) |
 | `json_lib_float_at` | `floatAt a i e`, that is `(number a i e).toFloat` | `JsonLib/Internal/Digits.lean` | the float nearest to a number of the text: up to 19 digits into one word, then one operation of the processor where the word and the power of ten are exact as floats, otherwise the method of Eisel and Lemire with the tables `powersOfTenHigh` and `powersOfTenLow` of `JsonLib/OfFloat.lean`, which it is given; zero (also -0) is +0.0 at once; near half-way, for more than 19 digits or 26 bytes, exponents of more than six digits, powers beyond the tables (`q` above 324 or below -292), subnormal numbers and beyond the largest float it calls `floatAt` compiled from Lean (`floatAtLean`) |
+| `json_lib_float_of` | `floatOf neg c x`, so also `JsonNumber.toFloat` (`toFloat_c`) | `JsonLib/OfFloat.lean` | the float nearest to `±c · 10^x`, for the numbers of a tree: where `c` is a small natural number (below 2^63, not 0) and `x` a small integer, the same rounding as `json_lib_float_at` (one function, `float_of_word`, serves both); otherwise, and where that does not decide, it calls `floatOf` compiled from Lean (`floatOfLean`) |
 | `json_lib_of_bytes` | `ofBytes b` | `JsonLib/Internal/Text.lean` | the bytes as a string, or `""` if they are not UTF-8; ends the decoding of strings with escapes |
 | `json_lib_string_end` | `stringEnd a i esc` | `JsonLib/Internal/Index.lean` | the end of a string and whether it has an escape, UTF-8 checked; called after the first 16 bytes, which Lean looks at (`stringEndWithC`) |
 | `json_lib_index_text` | `indexText a` | `JsonLib/Internal/Index.lean` | the index of a document (`Doc.parse`), token after token as `go` makes it; where a token is not right or its entry does not fit in a word, `go` goes on from the token before (`indexFrom`) |
@@ -941,7 +942,7 @@ cost. Where a token is not right, or its entry does not fit in a word, `go`, the
 (`indexFrom`), with the entries and the open arrays and objects up to there; so the positions and stacks of a text that is not JSON
 are always Lean's.
 
-*Tests.* `lake test` compares each with Lean core or with its definition on 31 million inputs (`Routines.lean`): every range of arrays up to
+*Tests.* `lake test` compares each with Lean core or with its definition on 32 million inputs (`Routines.lean`): every range of arrays up to
 70 bytes and beyond their end, `i > j`, empty ones, invalid UTF-8 (bytes that never occur, continuation bytes alone, cut sequences,
 overlong forms, surrogates, above U+10FFFF) at every place, characters of every length at every place, the length and size of the
 result; every number of digits and power of ten, `2^64 - 1`, 0 to 24 digits after the point, after strings shared or not, at and
@@ -952,7 +953,10 @@ pair above U+FFFF, the length of the result); floats from a million random numbe
 every power of ten from 10^-350 to 10^350, integers and decimals half-way between two floats and their neighbours, and edge cases
 (zero and -0, the smallest subnormal and half of it, the smallest normal float, the largest float and the first number that rounds
 to infinity, 19 and 20 digits, exponents of more than six digits, zero in every form), each also after a prefix and before a
-suffix, and texts that are not numbers, the same 64 bits as `floatAt` compiled from Lean. The routines
+suffix, and texts that are not numbers, the same 64 bits as `floatAt` compiled from Lean; and `floatOf` and `toFloat`, of both signs,
+for coefficients of every size up to beyond 2^64 at every exponent from -380 to 380 and beyond the range of `Int` in a word,
+values half-way between two floats and their neighbours, and a million random coefficients and exponents, the same 64 bits as
+`floatOf` compiled from Lean. The routines
 for digits and for strings are also called directly, so also on the inputs that the library gives to the code in Lean
 (fewer than seven digits, fewer than eight after the point, strings with nothing to escape). The fuzzer (`json_lib_fuzz`) and every test of the other
 packages run with them. `Routines.lean` also ran once with the routines compiled with AddressSanitizer and
