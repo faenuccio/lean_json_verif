@@ -1,6 +1,6 @@
 # Direct decoding of con-leche records after #148 (#151)
 
-#148 (results #149) placed almost all of the remaining serial gap to upstream in `frontend-and-prepare`. This run measures a trial that reads name, level and expression lines straight from the JsonLib document, sending every other line through the unchanged tree decoder. It compares the trial against the two #148 diagnostic builds. Whole-process numbers apply to these diagnostic builds only.
+#148 (results #149) placed almost all of the remaining serial gap to upstream in `frontend-and-prepare`. This run measures a trial that reads name, level and expression lines straight from the JsonLib document, sending every other line, and every line it is unsure of, through the unchanged tree decoder. It compares the trial against the two #148 diagnostic builds. Whole-process numbers apply to these diagnostic builds only.
 
 ## Pins
 
@@ -40,7 +40,7 @@ direct-ms/.lake/build/bin/json-lib-bench FILE
 
 - **Progress and limits:** progress disabled (no `--progress`; the bench program passes `.off`), and a 120 s limit per invocation.
 - **Warm-up:** one run of each build per fixture, not recorded.
-- **Timed blocks:** 8 per fixture, each running the three builds once. The orders rotate through the six permutations in this sequence, with blocks 6 and 7 repeating the first two:
+- **Timed blocks:** 8 per fixture, each running the three builds once. The orders rotate through the six permutations in this sequence, with blocks 6 and 7 repeating the first two (blocks are numbered from 0):
   1. upstream-ms, runtime-ms, direct-ms
   2. runtime-ms, direct-ms, upstream-ms
   3. direct-ms, upstream-ms, runtime-ms
@@ -81,18 +81,20 @@ Milliseconds unless marked, median (range) over the 8 timed blocks. The delta is
 | | residual | 13.5 (12.9–14.3) | 13.6 (12.9–14.5) | 0.0 (−0.9–1.0) |
 | | peak RSS, MiB | 228.7 (228.6–228.8) | 228.8 (228.8–229.1) | 0.2 (0.0–0.3) |
 
-Two runs were slow in their check phase, and both are kept:
+Two timed runs were slow in their check phase, and both are kept:
 - direct-ms on `grind-ring-5`, block 5, position 2: check 1967 ms, elapsed 2232 ms;
 - runtime-ms on `let-ladder`, block 7, position 0: check 509 ms, elapsed 568 ms.
 
-They account for the far ends of the check and elapsed ranges above. In each case the front end and the other phases of the same run are normal.
+They account for the far ends of the check and elapsed ranges above. In each case the front end and the other phases of the same run are normal. In the remaining-gap table, the low ends of the `grind-ring-5` elapsed (174.5) and check (−9.0) ranges come from upstream-ms block 0, whose check took 1854 ms against 1837–1841 ms in the other blocks.
+
+Two counted runs of runtime-ms on `grind-ring-5` were also slow in their check phase: block 3 (check 1964 ms, elapsed 2683.5 ms) and block 7 (check 1962 ms, elapsed 2680.8 ms), against 1849–1859 ms in the other counted blocks. Counted rows enter only the instruction medians below.
 
 User-space instructions, median of the counted blocks, ×10⁹ (upstream-ms / runtime-ms / direct-ms): `init-prelude` 1.27 / 3.47 / 1.88, `grind-ring-5` 8.71 / 13.19 / 10.21, `let-ladder` 2.59 / 2.88 / 2.66.
 
 ## Decision checks
 
 - **On both targets the adoption criterion is met.** The front-end delta of direct-ms against runtime-ms is negative in every block: −238 to −241 ms on `init-prelude`, −446 to −462 ms on `grind-ring-5`. The median elapsed delta is negative: −239.4 ms and −460.5 ms. All requirements were met. Direct-ms removes 75 % and 71 % of the elapsed gap to upstream that runtime-ms had in this run.
-- **The control shows no regression.** Against runtime-ms, direct-ms is faster in every block: front end −33 ms, elapsed −38.8 ms median. Peak RSS is equal within 0.3 MiB.
+- **The control shows no regression.** Against runtime-ms, direct-ms is faster in every block: front end −33 to −35 ms, elapsed −38.8 ms median. Peak RSS is equal within 0.3 MiB.
 - **Peak RSS on `init-prelude`** rises by 2.2 MiB against runtime-ms, but stays 0.8 MiB below upstream.
 
 ## The remaining gap: direct-ms against upstream-ms
