@@ -65,9 +65,8 @@ private theorem byte_ofNat_eq {x : UInt8} {n : Nat} (h : n = x.toNat) : UInt8.of
 
 /-- Every number of a character is that of one. -/
 private theorem char_of_nat {n : Nat} (h : n < 0xd800 ∨ (0xdfff < n ∧ n < 0x110000)) : ∃ c : Char, c.val.toNat = n :=
-  ⟨Char.ofNat n, by
-    rw [Char.ofNat, dite_eq_left (by simp only [Nat.isValidChar]; omega)]
-    simp only [Char.ofNatAux, UInt32.ofBitVec_ofNatLT, UInt32.toNat_ofNatLT]⟩
+  ⟨⟨UInt32.ofNatLT n (by unfold UInt32.size; omega), by
+    simp only [UInt32.isValidChar, UInt32.toNat_ofNatLT, Nat.isValidChar]; omega⟩, UInt32.toNat_ofNatLT⟩
 
 /-- Two bytes in the ranges of RFC 3629 are a character. -/
 private theorem two_bytes {w x : UInt8} (hw : 0xC2 ≤ w.toNat ∧ w.toNat ≤ 0xDF) (hx : 0x80 ≤ x.toNat ∧ x.toNat ≤ 0xBF) :

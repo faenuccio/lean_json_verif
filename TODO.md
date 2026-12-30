@@ -46,8 +46,6 @@ In [`docs/proposals/`](docs/proposals/index.md). `library-design.md` has been ca
 
 * The settings of the local development tools have stale entries (`bash scripts/*`,
   `python3 scripts/check_copy.py`); the script is now `json_spec/scripts/fetch_json_test_suite.sh`.
-* `json_lib/JsonLib/Internal/Valid.lean`: `char_of_nat` unfolds `Char.ofNatAux`, as core has no lemma for the value of
-  `Char.ofNat`; use one when core has it.
 * Clean up the proofs about writing numbers, in `json_lib/JsonLib/Internal/Write.lean` and
   `json_lib_verif/JsonLibVerif/WriteNumber.lean` (found when #64 was reviewed):
   * The general lemmas about digits (`digit_size`, `digits_size`, `repr_digits`, `lastDigits_length`, `lastDigits_add`,
