@@ -9,7 +9,7 @@ inductive Level where
   | debug | info | warn | error
   deriving FromJson, ToJson
 
-/-- `@[json_strict]` holds for the type that has it only. Without it here, a misspelt `"prot"` inside `database` would be
+/-- `@[json_strict]` does not pass to the types of fields: without it here, a misspelt `"prot"` inside `database` would be
 ignored and the port would take its default. -/
 @[json_strict]
 structure Database where
@@ -53,7 +53,7 @@ def parseFile (path : System.FilePath) : IO Json := do
 
 def load : List System.FilePath → IO Config
   | [] => throw (.userError "usage: config BASE [OVERRIDE…]")
-  -- One file: read directly into the type, so that an error has its line and column. Read whole, as in `parseFile`.
+  -- One file: read directly into the type, so that an error has its line and column.
   | [path] => do
     match fromBytes? Config (← IO.FS.readBinFile path) options with
     | .ok c => return c

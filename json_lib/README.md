@@ -112,7 +112,7 @@ structure Item where
 #guard message (fromString? Item "{\"type\": \"a\", \"Size\": 1}") = "line 1, column 15: unknown field \"Size\""
 ```
 
-`@[json_strict]` passes to structures that extend the type, but not to the types of its fields: a misspelt name inside `child`
+`@[json_strict]` does not pass to the types of fields: a misspelt name inside a field `child`
 is an error only if the type of `child` is strict too. A name given twice in one object is no error by default: the last one counts.
 `repeatedNames := .reject` makes it one (see [the options](#options-and-untrusted-input)).
 [`examples/Config.lean`](../examples/Config.lean) does both.
@@ -279,8 +279,8 @@ instead.
 
 To change a tree (a path for a tree is an array of `.name k` and `.index i`):
 
-* `j.set name v` adds the member `name`, or replaces its value; `none` if `j` is no object. Adding copies the names, so build a
-  large object with `mkObj`.
+* `j.set name v` adds the member `name`, or replaces its value; `none` if `j` is no object. Adding searches the names one by one, so
+  build a large object with `mkObj`.
 * `j.modify path f` changes a value that is there; `none` if the path does not exist, so it never adds one.
 * `j.mergePatch patch` makes several changes at once (RFC 7396); a member whose value in the patch is `null` is removed.
 

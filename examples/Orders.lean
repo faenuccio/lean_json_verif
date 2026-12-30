@@ -71,5 +71,6 @@ def readAtMost (path : System.FilePath) (n : Nat) : IO ByteArray := do
 def main (args : List String) : IO Unit := do
   for path in args do
     -- One byte more than the limit, so that the parser can tell a body that is too large (413) from one that fits.
+    -- This relies on `skipBom` being off, as it is by default.
     let (status, body) := answer (← readAtMost path (maxBody + 1))
     IO.println s!"{path}: {status} {body}"
