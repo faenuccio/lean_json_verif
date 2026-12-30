@@ -3019,18 +3019,19 @@ A controlled `[benchmark]` run follows the merge: `write` in the compact layout,
 over repeated writes on decimals_17 and canada.
 
 **The growth traced (#205).** The controlled run (#205, results #207) found the excess on Linux too: after the first write, the
-fast build kept 11.9 MiB more than before W7 on decimals_17 and 6.0 MiB more on records. All in Lean, both versions keep about
-12 MiB on decimals_17. Lean allocates with mimalloc 3. It keeps blocks of up to 512 KiB in pages of 512 KiB or 4 MiB, each page
+fast build kept 11.9 MiB more than before W7 on decimals_17 and 6.0 MiB more on records. All in Lean, both versions also grew
+by about 12 MiB after the first write on decimals_17 (12.1 MiB, #207). Lean allocates with mimalloc 3. It keeps blocks of up to 512 KiB in pages of 512 KiB or 4 MiB, each page
 for blocks of one size. A text being written passes through several of these sizes, one block of each, and leaves each page
 empty. The page goes back, and the next write may get a page at another address, which it touches for the first time. The
 addresses show it: on decimals_17 the blocks of 119, 238 and 476 KB were each in a page of their own, 4 MiB apart, and at
-other addresses in each of the first three writes. Since then `with_room` takes a string that grows beyond 64 KiB at once to
-640 KiB, past these sizes.
+other addresses in each of the first three writes. Since then (#215) `with_room` makes a new capacity beyond 64 KiB (and below
+640 KiB) 640 KiB, past these sizes. The bounds follow the sizes of mimalloc 3; they are to be checked again when Lean updates
+its allocator.
 
 Exploratory, on a Mac (growth after the first of 100 writes in one process, MiB; `number-scan` is before W7, `scalar-runs` is
-W7):
+W7, `room-jump` is #215):
 
-| `write` | number-scan | scalar-runs | now |
+| `write` | number-scan | scalar-runs | room-jump |
 |---|--:|--:|--:|
 | decimals_17 | 0.0 | 8.7 | 0.0 |
 | records | 10.7 | 11.1 | 0.0 |
@@ -3042,8 +3043,9 @@ W7):
 
 The growth that is left on small_containers is that of the runtime: most of its pieces are pushed by Lean, not by `with_room`.
 On arrays of decimals and records from 0.1 to 9 MB, the growth is now at most 4.9 MiB, and never more than 0.3 MiB above
-number-scan; scalar-runs reached 23 MiB. The indented layout grows its text in Lean, and its memory is that of number-scan.
-Time, median of 7 alternating rounds, now ÷ scalar-runs: compact `write` 0.92 (twitter) to 0.99, indented 0.98 to 1.00.
+number-scan; scalar-runs reached 23 MiB. The indented layout grows its text mostly in Lean (only strings with something to
+escape go through `with_room`), and its memory is that of number-scan. Time, median of 7 alternating rounds, room-jump ÷
+scalar-runs: compact `write` 0.92 (twitter) to 0.99, indented 0.98 to 1.00.
 A controlled run follows the merge.
 
 ### T6. A cursor: records of a known shape in one pass (internal, experimental)

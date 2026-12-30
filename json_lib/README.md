@@ -987,8 +987,9 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   and `typed_write_options`.
 * JSON Merge Patch against RFC 7396 (`Rfc7396.lean`): `Json.mergePatch_rfc7396`, the value of `target.mergePatch patch` is
   `Rfc7396.mergePatch` of the values of target and patch, the function of section 2 of the RFC as
-  `json_spec/JsonSpec/Spec/Rfc7396.lean` transcribes it, exactly, the order of the members included. It has no hypothesis,
-  since the names of a tree are distinct. Guarantee `merge_patch_rfc7396`.
+  `json_spec/JsonSpec/Spec/Rfc7396.lean` transcribes it, exactly, the order of the members included; so it says more than
+  `merge_patch`, which leaves the order unsaid. It has no hypothesis, since the names of a tree are distinct. Guarantee
+  `merge_patch_rfc7396`.
 * Derived writers: `deriving ToJson` also proves that the text written without a tree is that of the tree, and what the tree
   is (`instToJsonT.eq`). A field `a? : Option α` is left out for `none`, unless its default is another value.
   `deriving LawfulJson` proves `LawfulJson T`, with `simp` lemmas that say what `Ok` is for the type (`T.ok`, `T.ok_c`). It refuses
@@ -1130,8 +1131,8 @@ C](../docs/documentation/routines.md).
 
 They use only `lean.h` (allocation of a string, an array, a constructor, their fields), `malloc`, `realloc` and `free`, and change a
 string in place only when it is not shared and has room, as `String.push` does. When a string needs more room, they grow it as
-the runtime does (`string_ensure_capacity`): to its capacity plus the size wanted; a string that grows beyond 64 KiB goes at once
-to 640 KiB, past the sizes that the allocator keeps in shared pages (see `with_room`). Strings made by `slice`, `extractString`
+the runtime does (`string_ensure_capacity`): to its capacity plus the size wanted; a new capacity beyond 64 KiB (and below
+640 KiB) becomes 640 KiB, past the sizes that the allocator keeps in shared pages (see `with_room`). Strings made by `slice`, `extractString`
 and `ofBytes` are copied and their characters counted in one pass.
 
 *The layouts in memory (fast mode only).* `json_lib_scalar_end` and `json_lib_push_run` read the values of a tree

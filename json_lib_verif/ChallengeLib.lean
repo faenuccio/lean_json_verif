@@ -370,8 +370,9 @@ theorem JsonLib.Guarantee.canonical_exists {j : Json} : (∃ s, j.writeCanonical
 `Rfc8785.Canonical`, `Rfc8785.RoundsNumbers` and `Rfc8785.Canonicalizes` are defined in `json_spec/JsonSpec/Spec/Rfc8785.lean`,
 with the numbers of ECMA-262 §7.1.12.1 and its Note 2, independently of the library. -/
 
-/-- The canonical text is the canonical text of RFC 8785 of the tree's value, once its numbers are rounded to binary64, up
-to the order of the members. -/
+/-- The canonical text is the canonical text of RFC 8785 of the tree's value, up to the order of the members. RFC 8785
+rounds the numbers to binary64 first (`RoundsNumbers`); `writeCanonical` does not round, and refuses a number that is not
+the shortest form of a float with the error `notCanonical` (`canonical_exists`). -/
 theorem JsonLib.Guarantee.canonical_rfc8785 {j : Json} {s : String} (h : j.writeCanonical = .ok s) :
     ∃ v w, Value.Equiv v j.value ∧ Rfc8785.RoundsNumbers v w ∧ Rfc8785.Canonical w s.toList := sorry
 
@@ -805,8 +806,9 @@ theorem JsonLib.Guarantee.merge_patch (target : Json) (ns : Names) (vs : Array J
 
 /-- **`mergePatch` is the function `MergePatch` of RFC 7396** (section 2), as `Rfc7396.mergePatch` in
 `json_spec/JsonSpec/Spec/Rfc7396.lean` transcribes its pseudocode: the value of the result is exactly what the function gives
-for the values of target and patch, the order of the members included. There is no condition: the names of a tree are
-distinct, so the cases that the RFC leaves undefined never arise. -/
+for the values of target and patch, the order of the members included. So it says more than `merge_patch`, which leaves the
+order of the members unsaid. There is no condition: the names of a tree are distinct, so the cases that the RFC leaves
+undefined never arise. -/
 theorem JsonLib.Guarantee.merge_patch_rfc7396 (target patch : Json) :
     (target.mergePatch patch).value = Rfc7396.mergePatch (some target.value) patch.value := sorry
 
