@@ -126,6 +126,18 @@ def read (pieces : List ByteArray) (o : ReadOptions := {}) : Except ParseError D
   | .ok r => r.finish
   | .error e => .error e
 
+/-- `read` over the pieces that `next` gives, one after the other, until it gives an empty piece, which ends the text. This is the
+loop of `Doc.parseStream`, for any monad: with the pieces of a list, it gives what `read` gives for this list. After an error,
+`next` is not asked for more. If `next` never gives an empty piece, and no error is found, the loop does not end. -/
+@[specialize] def readSource {m : Type → Type} [Monad m] (next : m ByteArray) (r : Reader) : m (Except ParseError Doc) :=
+  haveI : Nonempty (Except ParseError Doc) := ⟨r.finish⟩
+  repeatM (a := r) fun r => do
+    let piece ← next
+    if piece.isEmpty then return .inr r.finish
+    match r.feed piece with
+    | .ok r => return .inl r
+    | .error e => return .inr (.error e)
+
 end Reader
 
 /-- Read a text from a stream to its end. If there is an error of syntax, the stream is not read further than the piece of 64 KB in
@@ -134,16 +146,7 @@ which it stands.
 This waits for the end of the stream, also after a value that is complete, since more could follow; and an error is found only when
 64 KB have arrived, or the stream ends. Where the other side keeps the stream open and waits for an answer, use one line for each text, and
 `Doc.foldLines`. -/
-partial def Doc.parseStream (h : IO.FS.Stream) (o : ReadOptions := {}) : IO (Except ParseError Doc) :=
-  go (.start o)
-where
-  /-- The rest of the stream. -/
-  go (r : Reader) : IO (Except ParseError Doc) := do
-    let piece ← h.read 65536
-    if piece.isEmpty then return r.finish
-    match r.feed piece with
-    | .ok r => go r
-    | .error e => return .error e
-attribute [json_internal] JsonLib.Doc.parseStream.go
+def Doc.parseStream (h : IO.FS.Stream) (o : ReadOptions := {}) : IO (Except ParseError Doc) :=
+  Reader.readSource (h.read 65536) (.start o)
 
 end JsonLib

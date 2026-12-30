@@ -682,25 +682,31 @@ def read (α : Type) [FromJson α] (pieces : List ByteArray) (o : StreamOptions 
   | .ok (.stopped xs _) => .ok (xs, #[])
   | .error e => .error e
 
+/-- `foldPieces` over the pieces that `next` gives, one after the other, until it gives an empty piece, which ends the text.
+This is the loop of `foldArray`, for any monad `m`; `f` runs in a monad `n` that `m` lifts, such as `m` itself. With the pieces
+of a list, it gives what `foldPieces` gives for this list. After an error or a stop of `f`, `next` is not asked for more. If
+`next` never gives an empty piece, and the fold neither fails nor stops, the loop does not end. -/
+@[specialize] def foldSource {m n : Type → Type} [Monad m] [Monad n] [MonadLiftT n m] {α β : Type} [FromJson α]
+    (next : m ByteArray) (f : β → α → n (ForInStep β)) (r : ArrayReader) (acc : β) :
+    m (Except StreamError (StreamEnd β)) :=
+  haveI : Nonempty (Except StreamError (StreamEnd β)) := ⟨.ok (.stopped acc 0)⟩
+  repeatM (a := (r, acc)) fun (r, acc) => do
+    let piece ← next
+    if piece.isEmpty then return .inr (r.finish acc)
+    match ← liftM (r.feed f piece acc) with
+    | .error e => return .inr (.error e)
+    | .ok (.stopped acc n) => return .inr (.ok (.stopped acc n))
+    | .ok (.more r acc) => return .inl (r, acc)
+
 end ArrayReader
 
 /-- Read the array of a stream element by element, in blocks of `blockSize` bytes, and go through the elements with `f`, as values
 of `α`; `f` can stop with `.done`. One block and one element are in memory, with the other members of the object. Before
 `StreamEnd.complete`, `f` may have had elements of a text that is then refused: to change something only for a complete text, keep
 the changes aside and make them after it. -/
-partial def foldArray (α : Type) [FromJson α] {β : Type} (h : IO.FS.Stream) (f : β → α → IO (ForInStep β)) (init : β)
+def foldArray (α : Type) [FromJson α] {β : Type} (h : IO.FS.Stream) (f : β → α → IO (ForInStep β)) (init : β)
     (o : StreamOptions := {}) (blockSize : Nat := 65536) : IO (Except StreamError (StreamEnd β)) :=
-  go (.start o) init
-where
-  /-- The rest of the stream. -/
-  go (r : ArrayReader) (acc : β) : IO (Except StreamError (StreamEnd β)) := do
-    let piece ← h.read (max blockSize 1).toUSize
-    if piece.isEmpty then return r.finish acc
-    match ← r.feed f piece acc with
-    | .error e => return .error e
-    | .ok (.stopped acc n) => return .ok (.stopped acc n)
-    | .ok (.more r acc) => go r acc
-attribute [json_internal] JsonLib.foldArray.go
+  ArrayReader.foldSource (h.read (max blockSize 1).toUSize) f (.start o) init
 
 /-- `foldArray` on the ordinary file `path`. If the file cannot be opened, or an error occurs while it is read, this is an error in
 `IO`; `f` has then had the elements that ended before. -/

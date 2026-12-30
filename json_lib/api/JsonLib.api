@@ -8,6 +8,7 @@ ctor JsonLib.ArrayReader.Fed.stopped : {β : Type} → β → Nat → JsonLib.Ar
 def JsonLib.ArrayReader.feed : {m : Type → Type} → [Monad m] → {α β : Type} → [JsonLib.FromJson α] → (β → α → m (ForInStep β)) → JsonLib.ArrayReader → ByteArray → β → m (Except JsonLib.StreamError (JsonLib.ArrayReader.Fed β))
 def JsonLib.ArrayReader.finish : {β : Type} → JsonLib.ArrayReader → β → Except JsonLib.StreamError (JsonLib.StreamEnd β)
 def JsonLib.ArrayReader.foldPieces : {m : Type → Type} → [Monad m] → {α β : Type} → [JsonLib.FromJson α] → (β → α → m (ForInStep β)) → JsonLib.ArrayReader → β → List ByteArray → m (Except JsonLib.StreamError (JsonLib.StreamEnd β))
+def JsonLib.ArrayReader.foldSource : {m n : Type → Type} → [Monad m] → [Monad n] → [MonadLiftT n m] → {α β : Type} → [JsonLib.FromJson α] → m ByteArray → (β → α → n (ForInStep β)) → JsonLib.ArrayReader → β → m (Except JsonLib.StreamError (JsonLib.StreamEnd β))
 def JsonLib.ArrayReader.read : (α : Type) → [JsonLib.FromJson α] → List ByteArray → optParam JsonLib.StreamOptions { } → Except JsonLib.StreamError (Array α × Array (String × JsonLib.Json))
 def JsonLib.ArrayReader.start : optParam JsonLib.StreamOptions { } → JsonLib.ArrayReader
 inductive JsonLib.ConvertError : Type
@@ -251,6 +252,7 @@ ctor JsonLib.Limits.mk : Option Nat → Option Nat → Option Nat → Option Nat
 inductive JsonLib.LineReader : Type
 def JsonLib.LineReader.feed : JsonLib.LineReader → ByteArray → Array (Nat × Except JsonLib.ParseError JsonLib.Doc) × JsonLib.LineReader
 def JsonLib.LineReader.finish : JsonLib.LineReader → Option (Nat × Except JsonLib.ParseError JsonLib.Doc)
+def JsonLib.LineReader.foldSource : {m n : Type → Type} → [Monad m] → [Monad n] → [MonadLiftT n m] → {β : Type} → m ByteArray → (β → Nat → Except JsonLib.ParseError JsonLib.Doc → n β) → JsonLib.LineReader → β → m β
 def JsonLib.LineReader.read : List ByteArray → optParam JsonLib.ReadOptions { } → Array (Nat × Except JsonLib.ParseError JsonLib.Doc)
 def JsonLib.LineReader.readParallel : {β : Type} → ByteArray → (Nat → Except JsonLib.ParseError JsonLib.Doc → β) → optParam JsonLib.ReadOptions { } → optParam Nat 8 → Array β
 def JsonLib.LineReader.start : optParam JsonLib.ReadOptions { } → JsonLib.LineReader
@@ -308,6 +310,7 @@ inductive JsonLib.Reader : Type
 def JsonLib.Reader.feed : JsonLib.Reader → ByteArray → Except JsonLib.ParseError JsonLib.Reader
 def JsonLib.Reader.finish : JsonLib.Reader → Except JsonLib.ParseError JsonLib.Doc
 def JsonLib.Reader.read : List ByteArray → optParam JsonLib.ReadOptions { } → Except JsonLib.ParseError JsonLib.Doc
+def JsonLib.Reader.readSource : {m : Type → Type} → [Monad m] → m ByteArray → JsonLib.Reader → m (Except JsonLib.ParseError JsonLib.Doc)
 def JsonLib.Reader.start : optParam JsonLib.ReadOptions { } → JsonLib.Reader
 inductive JsonLib.RepeatedNames : Type
 ctor JsonLib.RepeatedNames.keepAll : JsonLib.RepeatedNames

@@ -188,6 +188,20 @@ shortTitle := "Guarantees"
 
 {guarantee JsonLib.Guarantee.stream_stop}
 
+# The loops that read a stream
+
+{guarantee JsonLib.Guarantee.pieces_io}
+
+{guarantee JsonLib.Guarantee.pieces_source}
+
+{guarantee JsonLib.Guarantee.lines_io}
+
+{guarantee JsonLib.Guarantee.lines_source}
+
+{guarantee JsonLib.Guarantee.stream_io}
+
+{guarantee JsonLib.Guarantee.stream_source}
+
 # JSON Pointer (RFC 6901)
 
 {guarantee JsonLib.Guarantee.pointer_text}

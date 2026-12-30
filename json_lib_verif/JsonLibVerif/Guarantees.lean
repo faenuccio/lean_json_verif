@@ -22,6 +22,7 @@ public import JsonLibVerif.StreamPieces
 public import JsonLibVerif.StreamMember
 public import JsonLibVerif.StreamOthers
 public import JsonLibVerif.StreamStop
+public import JsonLibVerif.StreamLoop
 
 public section
 
@@ -589,6 +590,42 @@ theorem stream_stop {α β : Type} [FromJson α] (f : β → α → Id (ForInSte
   · rw [StreamTrace.outer_member ht] at hvs
     simp only [ht] at hd harr ⊢
     exact ⟨q, p, hqp, hp, hfold, d, hd, arr, ns, vs, m, hns, harr, hvs, rest⟩
+
+theorem pieces_io (h : IO.FS.Stream) (o : ReadOptions) :
+    Doc.parseStream h o = Reader.readSource (h.read 65536) (Reader.start o) := rfl
+
+theorem pieces_source {ps : List ByteArray} (o : ReadOptions) (hp : ∀ p ∈ ps, 0 < p.size) :
+    ((Reader.readSource (modifyGet fun ps => (ps.headD .empty, ps.tail) : StateM (List ByteArray) ByteArray)
+      (Reader.start o)).run' ps).run = Reader.read ps o :=
+  Reader.readSource_pop (n := Id) (Reader.start o) ps hp
+
+theorem lines_io {β : Type} (h : IO.FS.Stream) (f : β → Nat → Except ParseError Doc → IO β) (init : β)
+    (o : ReadOptions) (blocks : Bool) :
+    Doc.foldLines h f init o blocks =
+        LineReader.foldSource (if blocks then h.read 65536 else Internal.readLinePiece h) f (LineReader.start o) init ∧
+      ∀ path, Doc.foldLinesOfFile path f init o =
+        IO.FS.withFile path .read fun h => Doc.foldLines (.ofHandle h) f init o (blocks := true) := ⟨rfl, fun _ => rfl⟩
+
+theorem lines_source {m : Type → Type} [Monad m] [LawfulMonad m] [Lean.Order.MonadTail m] {β : Type}
+    (f : β → Nat → Except ParseError Doc → m β) (init : β) (o : ReadOptions) {ps : List ByteArray}
+    (hp : ∀ p ∈ ps, 0 < p.size) :
+    (LineReader.foldSource (modifyGet fun ps => (ps.headD .empty, ps.tail) : StateT (List ByteArray) m ByteArray) f
+      (LineReader.start o) init).run' ps = (LineReader.read ps o).foldlM (fun acc r => f acc r.1 r.2) init :=
+  LineReader.foldSource_pop f (LineReader.start o) init ps hp
+
+theorem stream_io {α β : Type} [FromJson α] (h : IO.FS.Stream) (f : β → α → IO (ForInStep β))
+    (init : β) (o : StreamOptions) (blockSize : Nat) :
+    foldArray α h f init o blockSize =
+        ArrayReader.foldSource (h.read (max blockSize 1).toUSize) f (ArrayReader.start o) init ∧
+      ∀ path, foldArrayOfFile α path f init o blockSize =
+        IO.FS.withFile path .read fun h => foldArray α (.ofHandle h) f init o blockSize := ⟨rfl, fun _ => rfl⟩
+
+theorem stream_source {m : Type → Type} [Monad m] [LawfulMonad m] [Lean.Order.MonadTail m] {α β : Type}
+    [FromJson α] (f : β → α → m (ForInStep β)) (init : β) (o : StreamOptions) {ps : List ByteArray}
+    (hp : ∀ p ∈ ps, 0 < p.size) :
+    (ArrayReader.foldSource (modifyGet fun ps => (ps.headD .empty, ps.tail) : StateT (List ByteArray) m ByteArray) f
+      (ArrayReader.start o) init).run' ps = ArrayReader.foldPieces f (ArrayReader.start o) init ps :=
+  ArrayReader.foldSource_pop f (ArrayReader.start o) init ps hp
 
 theorem pointer_text (p : Pointer) (s : String) :
     Pointer.parse? (toString p) = some p ∧ (Pointer.parse? s = some p → toString p = s) :=
