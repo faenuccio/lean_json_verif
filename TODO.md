@@ -50,9 +50,6 @@ In [`docs/proposals/`](docs/proposals/index.md). `library-design.md` has been ca
   `String.utf8EncodeChar` and breaks if core changes it. (Its generic helper lemmas are private now.)
 * Clean up the proofs about writing numbers, in `json_lib/JsonLib/Internal/Write.lean` and
   `json_lib_verif/JsonLibVerif/WriteNumber.lean` (found when #64 was reviewed):
-  * `pushCut` uses `String.Pos.Raw.extract`, and `extract_go₁`, `extract_go₂` and `extract_digits` unfold its internal
-    functions, which may change with any Lean release. Use `String.extract` on valid positions (every byte position of an ASCII
-    string is one), proved as `extract_copied` is; it also compiles to the faster `lean_string_utf8_extract_fast`.
   * The general lemmas about digits (`digit_size`, `digits_size`, `repr_digits`, `lastDigits_length`, `lastDigits_add`,
     `toDigits_lastDigits`) belong in a module of lemmas, not among the writer.
   * Names: `pushFixedOnce` and `pushScientificBig` after one pattern (`pushFixedBig`).
