@@ -337,9 +337,10 @@ values of `α` (`Json` for trees), `foldArray` through those of a stream that en
 anywhere (`start`, `feed`, `finish`; `read` for a list of pieces). Each element is found by a scan that follows strings and
 brackets, and then read alone by `fromBytes?`; what lies between and around the elements is checked byte by byte, so the text is
 checked as by `Doc.parseBytes`, and errors have their place in the whole text. `f` may stop with `.done`: the result is then
-`StreamEnd.stopped`, and nothing after that element has been read. `StreamEnd.complete` comes only after the end of the text, with
-the other members of the object, as `repeatedNames` keeps them. Before that, `f` may have had the elements of a text that is then
-refused: to change something only for a complete text, keep the changes aside until `complete`.
+`StreamEnd.stopped`, and nothing after that element has been read but the byte that ends a number. `StreamEnd.complete` comes
+only after the end of the text, with the other members of the object, as `repeatedNames` keeps them. Before that, `f` may have
+had the elements of a text that is then refused: to change something only for a complete text, keep the changes aside until
+`complete`.
 
 `StreamOptions` bounds an element (`maxElementBytes`, 16 MiB) and the other members together (`maxOtherBytes`, 1 MiB); `read` gives
 the `ReadOptions`, whose `maxBytes` and `maxDepth` hold for the whole text. The reader holds one piece (for `foldArray`, a block of

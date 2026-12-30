@@ -86,7 +86,8 @@ inductive StreamEnd (β : Type) where
   /-- The whole text has been read and checked, up to its end, and the function has had each of the `count` elements. `others` are
   the other members of the object, in their order, as `repeatedNames` keeps them; for `ArrayAt.root` there are none. -/
   | complete (acc : β) (count : Nat) (others : Array (String × Json))
-  /-- The function asked to stop at the element `count - 1`. Nothing after it has been read, so the text has not been checked. -/
+  /-- The function asked to stop at the element `count - 1`. Nothing after it has been read, but for the byte that ends a number,
+  so the text has not been checked. -/
   | stopped (acc : β) (count : Nat)
 
 namespace Internal.Stream
@@ -233,11 +234,12 @@ structure ScanOut where
   stop : Stop
   deriving Inhabited
 
-/-- The bytes that may stand in a number or a literal, and a few more: what ends one is whitespace or punctuation. -/
+/-- The bytes that may stand in a number or a literal, and a few more: what ends a number is whitespace or punctuation; a literal
+ends at its last byte (see `Scan`). -/
 @[inline] def isScalarByte (b : UInt8) : Bool :=
   isDigit b || (0x61 ≤ b && b ≤ 0x7A) || b = 0x2D || b = 0x2B || b = 0x2E || (0x41 ≤ b && b ≤ 0x5A)
 
-/-- A number or literal from `i` up to `e`: where it ends. -/
+/-- From `i` up to `e`: the end of the bytes that may stand in a number or a literal. -/
 def scalarEnd (a : @& ByteArray) (e i : USize) : USize :=
   if h : i < e ∧ i < a.usize then
     if isScalarByte (a.uget i (lt_size h.2)) then scalarEnd a e (i + 1) else i
