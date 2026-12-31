@@ -90,7 +90,7 @@ class Jobs(unittest.TestCase):
     def test_twins_share_a_job(self):
         jobs = entries(select(["bench/drivers/lean/new/Adapter.lean"]))
         pair = next(job for job in jobs if job.id == f"step-{latest()[0]}")
-        self.assertEqual(pair.checks, [latest() + ["python"]])
+        self.assertEqual(pair.checks, [latest() + ["lean-core", "python"]])
 
     def test_output(self):
         with tempfile.TemporaryDirectory() as place:

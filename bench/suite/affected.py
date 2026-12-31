@@ -279,7 +279,8 @@ def entries(chosen):
         run = [f"ours:{first.name}" + ("-tree" if any(s.mode for s in steps() if s.name == first.name) else "")]
         why = sorted({reason for name in names for reason in keys[f"step:{name}"]})
         builds = files_digest("bench/drivers/lean/**/*") + "-" + commit
-        found.append(Entry(f"step-{names[0]}", "lean", [names + ["python"]], run, why, "", builds))
+        # Lean core beside the step: it reads typed data, which Python's driver does not, so no typed task has one driver alone.
+        found.append(Entry(f"step-{names[0]}", "lean", [names + ["lean-core", "python"]], run, why, "", builds))
     return found
 
 

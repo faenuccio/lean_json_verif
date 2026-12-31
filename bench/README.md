@@ -110,8 +110,8 @@ It measures nothing; no time it sees is kept or compared, and a hosted runner co
   selects the library as it is in this checkout. The code that `check` and `fetch` run, `bench.py` and the workflow select every language.
   Weekly, after a push to master that affects a driver, and on demand, everything is selected: every driver of every language, one step of
   each adapter and toolchain, the latest step in both builds, and the library in this checkout with Lean core.
-* For each language or step a job of its own builds what was selected, runs `check` on it beside Python's driver (and
-  yyjson's and simdjson's for another language, so that every typed task has two drivers), then a tiny run of each driver through the timing harness. `check current current-lean` takes the library as it is in this
+* For each language or step a job of its own builds what was selected, runs `check` on it beside Python's driver, and
+  beside Lean core for a step of ours or yyjson and simdjson for another language, so that every typed task has two drivers, then a tiny run of each driver through the timing harness. `check current current-lean` takes the library as it is in this
   checkout, in both builds, with the adapter `new`: the names `current` and `current-lean` stand for that, and for no step of `steps.toml`.
 
 A pull request is checked on Linux only; on master, weekly and on demand also on macOS (the drivers in C and C++, serde_json, Python, the
