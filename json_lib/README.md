@@ -1297,9 +1297,9 @@ entries that just fit in a word and just do not, also where `go` takes over insi
 purpose made comparisons fail: a byte taken as whitespace and a surrogate let through in the tables 29,031, `-01` taken as a number
 3,508, whitespace skipped without testing each byte 8,732, `go` taking over in the wrong mode 274,384.
 
-Without `fast`, the default, the commands marked `c_routine` are left out and `c/routines.c` is neither compiled nor linked
+Without `cRoutines`, the default, the commands marked `c_routine` are left out and `c/routines.c` is neither compiled nor linked
 (`JsonLib/Internal/CRoutine.lean`): the library is all in Lean. `-K pure=true` (`options = { pure = "true" }`) says the same
-explicitly, and wins over `fast` if both are given; scripts from before the routines were opt-in use it. The first line of
+explicitly, and wins over `cRoutines` if both are given; scripts from before the routines were opt-in use it. The first line of
 `lake test` says which mode it tests (`routines in C: on` or `off`); all in Lean, `Routines.lean` checks the definitions against
 the second definitions written there. CI builds and tests both modes.
 

@@ -111,8 +111,9 @@ defines the `Library` described in `drivers/lean/Harness.lean`. The steps before
 A step with `pure = true` is built all in Lean, without the routines in C that the library has from #122 on (see "The routines in C" in
 [`json_lib/README.md`](../json_lib/README.md)). `build` passes the option `pure` to the library through the requirement in the lakefile of the driver
 package of that step, and has Lake read its options again (`-R`), as Lake keeps the setting it was configured with. Every other step is built with the
-option `fast` in the same way: the library is all in Lean by default since the routines in C became an opt-in fast mode (#193), and `fast` puts them in, as
-they were by default from #122 until then. A lakefile from before ignores an option it does not know, so every step in `steps.toml`, old or new, is
+option that puts the routines in C in, in the same way: the library is all in Lean by default since the routines in C became an opt-in fast mode (#193), and
+the option puts them in, as they were by default from #122 until then. It is `cRoutines` for a revision whose lakefile reads it (`get_config? cRoutines`,
+#249 on) and `fast` for older ones, as `suite/build.py` decides. A lakefile from before ignores an option it does not know, so every step in `steps.toml`, old or new, is
 built as it was measured. Every step has a directory of its
 own, so `c-routines` and `c-routines-lean` are the same commit built in two ways, as are `yyjson-routines`, `vector-routines`, `streaming`, `bounded-copy`, `fast-opt-in`, `number-scan`, `scalar-runs`, `zero-tail`, `room-jump` and `usual-runs` with `-lean`, and the drivers can be compared: the first has the
 symbols `json_lib_slice`, `json_lib_extract`, `json_lib_push_digits` and `json_lib_push_point` (`nm`), the second none. `speed` draws the steps with `pure` as
