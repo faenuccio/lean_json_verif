@@ -6,7 +6,7 @@
 #
 # It needs a clang with the runtimes of the sanitizers (`CLANG`, default `clang`; the C compiler of the Lean toolchain has none),
 # which compiles all the C of this build (`LEAN_CC`). The build is in `.lake/sanitize`, apart from the usual one; afterwards
-# `lake -R build` (or `lake -R -K fast=true build`) configures the usual build again.
+# `lake -R build` (or `lake -R -K cRoutines=true build`) configures the usual build again.
 set -eu
 cd "$(dirname "$0")/.."
 seconds=${1:-60}
@@ -14,7 +14,7 @@ seed=${2:-1}
 case $seconds in ''|*[!0-9]*|0) echo "SECONDS must be a whole number from 1 on" >&2; exit 2 ;; esac
 case $seed in ''|*[!0-9]*) echo "SEED must be a whole number" >&2; exit 2 ;; esac
 export LEAN_CC="${CLANG:-clang}"
-lake -R -K fast=true -K sanitize=true -K leanlib="$(lean --print-prefix)/lib" build growth
+lake -R -K cRoutines=true -K sanitize=true -K leanlib="$(lean --print-prefix)/lib" build growth
 # A leak report is not a fault of the routines: the runtime of Lean does not free what lives to the end of the program.
 export ASAN_OPTIONS="detect_leaks=0:abort_on_error=1:halt_on_error=1:detect_stack_use_after_return=1:strict_string_checks=1"
 export UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1"

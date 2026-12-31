@@ -7,7 +7,7 @@
 # It needs a clang with its runtime for profiles (`CLANG`, default `clang`; the C compiler of the Lean toolchain has none), which
 # compiles all the C of this build (`LEAN_CC`), and the `llvm-profdata` and `llvm-cov` of the same version (`LLVM_PROFDATA`,
 # `LLVM_COV`; on macOS `xcrun` finds them). The build is in `.lake/coverage`, apart from the usual one; afterwards `lake -R build`
-# (or `lake -R -K fast=true build`) configures the usual build again. On x86-64 the routines with AVX2 run only if the processor
+# (or `lake -R -K cRoutines=true build`) configures the usual build again. On x86-64 the routines with AVX2 run only if the processor
 # has it; elsewhere the code for x86-64 is not compiled, and not counted.
 set -eu
 cd "$(dirname "$0")/.."
@@ -19,7 +19,7 @@ else
   profdata=${LLVM_PROFDATA:-llvm-profdata}
   cov=${LLVM_COV:-llvm-cov}
 fi
-lake -R -K fast=true -K coverage=true -K leanlib="$(lean --print-prefix)/lib" build growth
+lake -R -K cRoutines=true -K coverage=true -K leanlib="$(lean --print-prefix)/lib" build growth
 bin=.lake/coverage/bin/growth
 dir=.lake/coverage/profile
 rm -rf "$dir"

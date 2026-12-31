@@ -13,8 +13,8 @@ core's, is in the history until commit 2bf5f23. The history is in git and in the
 
 * Single-line shell commands; no heredocs and no `2>&1`. Run one `lake build` at a time.
 * `lake` is run inside a package directory (`json_spec/`, `json_lib/`, `json_lib_verif/`, `json_lib_fuzz/`), as
-  `cd <dir> && lake build`. There is no lakefile and no `lean-toolchain` at the root, so `lake -d <dir> build` from there uses
-  elan's default toolchain, not the package's.
+  `cd <dir> && lake build`. There is no lakefile at the root. The `lean-toolchain` there is the packages' one, kept equal to
+  theirs by CI, so that tools started at the root (an editor, `lean-beam` through elan) get the same Lean.
 * Indentation makes a text grow with the square of the depth: write deeply nested data with `indent 0` or compact.
 * `autoImplicit = false` throughout.
 
@@ -154,10 +154,9 @@ stack; a round trip for data that contain maps or a `Json`; the reads of a strea
 guarantees planned for them in `docs/proposals/streaming.md`:
 
 - Proved: pieces (`stream_pieces`, `stream_pieces_fold`), agreement (`stream_agree`, `stream_agree_others`), its converse
-  at the root (`stream_agree_root`), stop (`stream_stop`), and errors in a first form (`stream_errors`: an error of syntax or
+  at the root (`stream_agree_root`) and for the array in a member (`stream_agree_member`), stop (`stream_stop`), and errors in a first form (`stream_errors`: an error of syntax or
   over `maxBytes` is a refusal of `Doc.parseBytes` too).
-- Remaining: the converse of agreement for the array in a member (with the refusals of names, other members and the target
-  name as hypotheses); errors in full, that is the same kind and position, and the refusals of JSON texts by the options.
+- Remaining: errors in full, that is the same kind and position, and the refusals of JSON texts by the options.
 
 ### 5. Performance
 

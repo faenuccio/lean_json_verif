@@ -1,4 +1,4 @@
-/* For the sanitizers only (`lake -R -K fast=true -K sanitize=true build`, `scripts/routines_sanitize.sh`); never in a library
+/* For the sanitizers only (`lake -R -K cRoutines=true -K sanitize=true build`, `scripts/routines_sanitize.sh`); never in a library
    that is used. Lean allocates its objects with mimalloc, whose blocks AddressSanitizer does not see: a routine reading past the
    end of a byte array of Lean would read the next object, without a report. So here each routine with an array or a string that
    it only reads (borrowed) is called on a copy of it in memory from `malloc`, of exactly its size, which AddressSanitizer

@@ -223,13 +223,11 @@ def toIntUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError In
   if n.exp < 0 then .error .notInteger
   else Internal.JsonNumber.limited maxZeros n.exp.toNat fun _ => (Internal.JsonNumber.signed n) * pow10 n.exp.toNat
 
-/-- The number as an integer, whatever its size, without a limit; the only error is that it is none. For texts from others
-use `toIntUpTo? (some 5000)`, the limit that `ReadOptions` sets by default.
+/-- Convert to an integer without a size limit. Returns an error if the value is not an integer.
 
-**Untrusted input**: `1e1000000000` has 12 characters and becomes an integer of about 400 MB; larger exponents
-exhaust the memory or stop the program
-(an exponent of 2^32 or more on a coefficient other than 0 makes `Nat.pow` panic, which cannot be caught and ends
-the program). The theorems do not cover this. -/
+If you don't control the input, use a bounded conversion such as `toIntUpTo? (some 5000)`.
+Converting `1e1000000000` expands a 12-character number into an integer of about 400 MB.
+Larger exponents can exhaust memory or terminate the program. -/
 def toInt? (n : JsonNumber) : Except ConvertError Int := n.toIntUpTo? none
 
 /-- The number as a natural number, if it is one and needs at most `maxZeros` zeros after its coefficient; `none`
@@ -239,25 +237,22 @@ def toNatUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Na
   else if n.neg then .error .negative
   else Internal.JsonNumber.limited maxZeros n.exp.toNat fun _ => n.coeff * pow10 n.exp.toNat
 
-/-- The number as a natural number, whatever its size, without a limit; the only errors are that it is no integer, or
-negative. For texts from others use `toNatUpTo? (some 5000)`, the limit that `ReadOptions` sets by default.
+/-- Convert to a natural number without a size limit. Returns an error for a fractional or negative value.
 
-**Untrusted input**: `1e1000000000` has 12 characters and becomes an integer of about 400 MB; larger exponents
-exhaust the memory or stop the program
-(an exponent of 2^32 or more on a coefficient other than 0 makes `Nat.pow` panic, which cannot be caught and ends
-the program). The theorems do not cover this. -/
+If you don't control the input, use a bounded conversion such as `toNatUpTo? (some 5000)`.
+Converting `1e1000000000` expands a 12-character number into an integer of about 400 MB.
+Larger exponents can exhaust memory or terminate the program. -/
 def toNat? (n : JsonNumber) : Except ConvertError Nat := n.toNatUpTo? none
 
 /-- The number as a fraction, if its exponent is at most `maxZeros` in absolute value; `none` is no limit. -/
 def toRatUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Rat :=
   Internal.JsonNumber.limited maxZeros n.exp.natAbs fun _ => (Internal.JsonNumber.signed n) * (10 : Rat) ^ n.exp
 
-/-- The number as a fraction, whatever its size, without a limit. For texts from others use `toRatUpTo? (some 5000)`.
+/-- Convert to a rational without a size limit.
 
-**Untrusted input**: `1e1000000000` and `1e-1000000000` become fractions of about 400 MB; larger exponents exhaust the
-memory or stop the program
-(an exponent of 2^32 or more on a coefficient other than 0 makes `Nat.pow` panic, which cannot be caught and ends
-the program). The theorems do not cover this. -/
+If you don't control the input, use a bounded conversion such as `toRatUpTo? (some 5000)`.
+Converting `1e1000000000` or `1e-1000000000` expands the numerator or denominator to about 400 MB.
+Larger exponents can exhaust memory or terminate the program. -/
 def toRat (n : JsonNumber) : Rat := (Internal.JsonNumber.signed n) * (10 : Rat) ^ n.exp
 
 /-- The least `d` from `k` on with `c < 10^d`. -/

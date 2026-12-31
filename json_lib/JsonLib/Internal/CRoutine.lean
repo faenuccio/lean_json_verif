@@ -10,7 +10,7 @@ Thirteen functions have a routine in C (`c/routines.c`): `slice`, `extractString
 a definition that is the function itself, and a `@[csimp]` lemma, proved by `rfl` or a case split, puts it in place of the function
 in the code compiled after it.
 A command after `c_routine` is elaborated only when the option `JsonLib.Internal.cRoutines` is on, which the lakefile of this package
-sets in the fast mode (`lake -R -K fast=true build`), as it compiles and links `c/routines.c`; by default it does neither, and the
+sets in the fast mode (`lake -R -K cRoutines=true build`), as it compiles and links `c/routines.c`; by default it does neither, and the
 library is all in Lean.
 Elsewhere (a copy of the sources built by another lakefile, as `json_lib_verif/scripts/check_library.sh` does) the option is
 off. Proofs see the definitions in Lean in both settings, and no statement depends on the setting.

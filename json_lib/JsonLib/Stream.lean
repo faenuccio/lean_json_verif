@@ -366,7 +366,9 @@ def start (o : StreamOptions := {}) : ArrayReader :=
 
 /-- How a piece ended: the reader goes on, or the function asked to stop after `count` elements. -/
 inductive Fed (β : Type) where
+  /-- Continue with this reader and accumulator. At the end of input, pass them to `finish`. -/
   | more (r : ArrayReader) (acc : β)
+  /-- The callback stopped after `count` elements and returned this accumulator. -/
   | stopped (acc : β) (count : Nat)
 
 /-- The position of `p`, in the piece `a` whose byte 0 is at `base`, or at its end. -/
@@ -700,10 +702,12 @@ asked for more. If `next` never gives an empty piece, and the fold neither fails
 
 end ArrayReader
 
-/-- Read the array of a stream element by element, in blocks of `blockSize` bytes, and go through the elements with `f`, as values
-of `α`; `f` can stop with `.done`. One block and one element are in memory, with the other members of the object. Before
-`StreamEnd.complete`, `f` may have had elements of a text that is then refused: to change something only for a complete text, keep
-the changes aside and make them after it. -/
+/-- Read the array of a stream element by element, in blocks of `blockSize` bytes, and pass the decoded elements to `f`.
+The reader keeps one block, one element and the other members of the object. The accumulator and any values the
+callback retains also use memory.
+
+The callback can stop with `.done`, leaving the suffix unchecked. A later error can arrive after earlier elements
+have been delivered. Stage effects until `StreamEnd.complete` if the whole input must pass before you act. -/
 def foldArray (α : Type) [FromJson α] {β : Type} (h : IO.FS.Stream) (f : β → α → IO (ForInStep β)) (init : β)
     (o : StreamOptions := {}) (blockSize : Nat := 65536) : IO (Except StreamError (StreamEnd β)) :=
   ArrayReader.foldSource (h.read (max blockSize 1).toUSize) f (.start o) init

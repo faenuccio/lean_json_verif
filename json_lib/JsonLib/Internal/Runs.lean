@@ -4,7 +4,7 @@
 `JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
 
 In the compact layout, where two or more elements of an array (or members of an object) in a row are neither arrays nor objects,
-in the fast mode (`-K fast=true`) the compiled program writes them all with one call of `pushRun`: commas, names with their
+in the fast mode (`-K cRoutines=true`) the compiled program writes them all with one call of `pushRun`: commas, names with their
 colons, and values. The routine asks for room once for each value and writes with raw stores, the digits of a number eight at a
 time at their final place (`json_lib_push_run` in `c/routines.c`). `writePlain` is `writeNear` with these runs, and
 `writePlain_eq` says that it writes the same text. All in Lean, the default, the library keeps `writeNear` (`JsonLib/Write.lean`).

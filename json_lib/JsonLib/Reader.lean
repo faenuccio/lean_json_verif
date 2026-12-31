@@ -144,9 +144,9 @@ end Reader
 /-- Read a text from a stream to its end. If there is an error of syntax, the stream is not read further than the piece of 64 KB in
 which it stands.
 
-This waits for the end of the stream, also after a value that is complete, since more could follow; and an error is found only when
-64 KB have arrived, or the stream ends. Where the other side keeps the stream open and waits for an answer, use one line for each text, and
-`Doc.foldLines`. -/
+This keeps the whole document in memory and indexes it after reaching the end of the stream. It waits for the end
+even after a value is complete, since more could follow. A syntax error is detected when its block arrives.
+For messages on a stream that stays open, use one line per text and `Doc.foldLines`. -/
 def Doc.parseStream (h : IO.FS.Stream) (o : ReadOptions := {}) : IO (Except ParseError Doc) :=
   Reader.readSource (h.read 65536) (.start o)
 

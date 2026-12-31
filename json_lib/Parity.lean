@@ -7,7 +7,7 @@ import Routines
 Each vector below has its expected value written down: the 64 bits of a float, or a text. None was computed by the library. They
 were computed with Python 3 (`float()`, which rounds correctly as IEEE 754 asks, `float.hex` and `struct` for the bits, `repr`
 for the shortest digits, `json.dumps` for the layouts) or by exact arithmetic on integers, as the comment of each table says. The
-same vectors run in both builds (`lake test` all in Lean and with `-K fast=true`), so a change in either build, in the routines
+same vectors run in both builds (`lake test` all in Lean and with `-K cRoutines=true`), so a change in either build, in the routines
 in C or in the code in Lean, cannot pass behind an unchanged theorem: both must give these values. They reach the routines for
 floats (`floatAt` through `Doc.Node.float?`, `floatOf` through `JsonNumber.toFloat`), for the digits of numbers (`pushRun`,
 `pushInteger`, `pushPoint`, `pushParts`), for strings (`pushString`, `slice`, `ofBytes`), for runs of scalars (`scalarEnd`,

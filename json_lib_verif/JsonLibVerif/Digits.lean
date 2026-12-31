@@ -503,8 +503,10 @@ theorem number_toRat {x : List Char} {d : Decimal} (h : Piece a i j x) (hx : Num
         have h : Piece a i j (c :: (int ++ (fracPart ++ expPart))) := h
         rw [h.byteAt, beq_eq_false_iff_ne]
         exact digit_ne (hi c List.mem_cons_self) (c' := '-') (by decide)
+  have he : j ≤ a.usize := by
+    rw [USize.le_iff_toNat_le, ByteArray.usize, Nat.toUSize, USize.toNat_ofNat_of_lt' h.small]; exact h.le.2
   rw [hv, number]
-  simp only [hs.1]
+  simp only [he, ite_true, hs.1]
   replace h := hs.2
   generalize (if neg then i + 1 else i) = i at h ⊢
   have haf := ExpText_after hexp
