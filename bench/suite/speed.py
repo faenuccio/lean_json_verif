@@ -85,7 +85,8 @@ CHARTS = [
     ("speed", "Speed in each test, higher is faster", "relative speed", "log", (0.07, 4), [0.1, 0.2, 0.5, 1, 2, 4], False, "Logarithmic"),
     ("time", "Time in each test, lower is faster", "relative time", "linear", (0, 12), [0, 1, 2, 4, 6, 8, 10, 12], True, "Linear"),
 ]
-LENGTH, ENDS, MOVES = 15000, 1500, 4  # milliseconds of the whole animation and of its first and last pictures; pictures between two steps
+LENGTH, ENDS, MOVES = 15000, 1500, 4  # milliseconds of the whole animation and of its first picture; pictures between two steps
+HOLD = 5000  # milliseconds the last picture is held before the animation starts again
 plt.rcParams |= {"font.family": "sans-serif", "font.size": 10}
 
 
@@ -278,8 +279,8 @@ def draw(speeds, steps, leans, groups, chart):
 
 def animate(figure, moving, stage, axis, steps, target):
     """One picture for each step, shown for a while, and a few between, in `LENGTH` milliseconds whatever the number of steps. All have the
-    same colours, so that only what changes is stored. It plays once and stops on the last picture: without `loop` Pillow writes no
-    NETSCAPE2.0 block, and a GIF without one is not repeated."""
+    same colours, so that only what changes is stored. It holds the last picture for `HOLD` milliseconds, so that the final result can be
+    read, and then starts again: `loop=0` makes Pillow write a NETSCAPE2.0 block that repeats it forever."""
     figure.set_dpi(75)
     pictures, durations = [], []
 
@@ -297,7 +298,7 @@ def animate(figure, moving, stage, axis, steps, target):
     each = (LENGTH - 2 * ENDS) / max(last, 1)  # for each step after the first: the pictures that lead to it, then it
     move = round(0.4 * each / MOVES, -1)  # a GIF counts in hundredths of a second
     for i in range(len(steps)):
-        picture(i, i, 0, ENDS if i in (0, last) else round(each - MOVES * move, -1))
+        picture(i, i, 0, HOLD if i == last else ENDS if i == 0 else round(each - MOVES * move, -1))
         if i < last:
             for j in range(1, MOVES + 1):
                 picture(i, i + 1, (1 - math.cos(math.pi * j / (MOVES + 1))) / 2, move)
@@ -306,7 +307,7 @@ def animate(figure, moving, stage, axis, steps, target):
     for p in pictures:  # the background is the nearest colour of the palette, which is not quite white
         colors, background = p.getpalette(), 3 * p.getpixel((0, 0))
         p.putpalette(colors[:background] + [255, 255, 255] + colors[background + 3 :])
-    pictures[0].save(target, save_all=True, append_images=pictures[1:], duration=durations, optimize=True)
+    pictures[0].save(target, save_all=True, append_images=pictures[1:], duration=durations, loop=0, optimize=True)
 
 
 def main():
