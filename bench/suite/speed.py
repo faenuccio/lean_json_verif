@@ -11,7 +11,7 @@ Run by `bench.py speed`, or
 
 where each RUN is a directory of results. Each test has a scale of its own: in each run, the geometric mean of the two middle ones of the four
 other libraries of `OTHERS`. It does not depend on ours, one extreme result does not move it, and as it comes from the same run, results of several days fit together.
-A test is shown if all five libraries have it, ours at every step. From the step of the routines in C on, ours has two lines: the version all in Lean, the default build (solid; the steps of `steps.toml` with `pure = true`, each the version of its commit all in Lean), and the same version with the routines in C, the opt-in fast mode (dashed). The libraries of `ALSO` are drawn on the same scale, which they do not change, where they were measured.
+A test is shown if all five libraries have it, ours at every step. From the step of the routines in C on, ours has two lines: the version all in Lean, the default build (solid; the steps of `steps.toml` with `pure = true`, each the version of its commit all in Lean), and the same version with the routines in C (dashed; the default build before #193, the opt-in fast mode since). The libraries of `ALSO` are drawn on the same scale, which they do not change, where they were measured.
 """
 
 import argparse
@@ -28,6 +28,7 @@ import matplotlib
 matplotlib.use("agg")
 import matplotlib.pyplot as plt
 import numpy
+from matplotlib.legend_handler import HandlerLine2D
 from matplotlib.lines import Line2D
 from PIL import Image
 
@@ -39,11 +40,32 @@ OTHERS = [("lean-core", "Lean core", "#ec4647", "s"), ("serde", "serde_json", "#
 ALSO = [("python", "Python json", "#3e2723", "X"), ("rapidjson", "RapidJSON", "#7fb800", "P"), ("nlohmann", "nlohmann/json", "#00a8cc", "h")]
 OURS, INK, QUIET, GRID, EDGE, SURFACE = "#257de0", "#1c1c1c", "#5c5c5c", "#e4e4e2", "#b5b5b2", "#ffffff"
 # Ours is drawn twice from the step of the routines in C on, the step that is pure (steps.toml) being the same version all in Lean: solid all in
-# Lean, the default build (`-K fast=true` puts the routines in since #193), dashed with the routines in C; before, they are one version and one line.
+# Lean, the default build since #193, dashed with the routines in C (the default before #193, `-K fast=true` since); before, they are one version and one line.
 LEAN_LABEL, FAST_LABEL, FAST_STYLE = "ours, all in Lean", "ours, fast (C)", {"linestyle": (0, (3.5, 2)), "marker": "p"}
 FADED = 0.6  # how far the colours of the others are mixed with the background, so that ours stands out
 # The libraries measured only when named (see "Three more drivers" in README.md), drawn as those of ALSO where a run has them.
 ALSO += [("yojson", "yojson", "#d9622b", "<"), ("node", "Node", "#c51b7d", "*"), ("jackson", "Jackson", "#546e7a", ">")]
+
+
+class MarkFirst(HandlerLine2D):
+    """The legend of the two lines of ours: the mark at the left end of the handle, so that the line beside it shows whether it is solid or dashed
+    (a mark in the middle of a short handle leaves two stubs, and solid looks dashed)."""
+
+    def create_artists(self, legend, orig_handle, xdescent, ydescent, width, height, fontsize, trans):
+        y = height / 2 - ydescent
+        line = Line2D([-xdescent, -xdescent + width], [y, y])
+        mark = Line2D([-xdescent + 0.2 * width], [y])
+        self.update_prop(line, orig_handle, legend)
+        self.update_prop(mark, orig_handle, legend)
+        line.set_marker("None")
+        mark.set_linestyle("None")
+        for artist in (line, mark):
+            artist.set_transform(trans)
+        return [line, mark]
+
+
+# The dashes of the line of ours with the routines in C in the legend: shorter than on the chart, so that a short handle shows several.
+LEGEND_DASHES = (0, (1.2, 0.8))
 
 
 def faded(color):
@@ -243,8 +265,11 @@ def draw(speeds, steps, leans, groups, chart):
         middle = (tests[0][1] + tests[-1][1]) / 2
         both[0].text(middle, 1.09, name, transform=both[0].get_xaxis_transform(), ha="center", color=QUIET, fontsize=10.5)
     names = [solid, *([FAST_LABEL] if lean else [])] + [label for _, label, _, _ in OTHERS + ALSO if label in legend]
+    if lean:
+        legend[FAST_LABEL].set_linestyle(LEGEND_DASHES)
     # In one row under the name of the step, which may be long, so that neither covers the other.
-    figure.legend([legend[name] for name in names], names, loc="upper left", ncol=len(names), frameon=False, bbox_to_anchor=(0.05, 0.925), fontsize=9.5, columnspacing=1.0, handlelength=2.0)
+    figure.legend([legend[name] for name in names], names, loc="upper left", ncol=len(names), frameon=False, bbox_to_anchor=(0.05, 0.925), fontsize=9.5, columnspacing=1.0, handlelength=2.0,
+                  handler_map={legend[name]: MarkFirst() for name in names[:2] if lean})  # fmt: skip
     figure.text(0.055, 0.965, heading, fontsize=16, fontweight="bold", color=INK)
     stage = figure.text(0.055, 0.933, f"Ours, after: {steps[-1]['title']}", color=OURS, fontsize=12, fontweight="bold")
     figure.text(0.055, 0.012, note(speeds.environments, words), color=QUIET, fontsize=9)
@@ -310,7 +335,7 @@ def main():
     print(f"wrote speed.png, speed.gif, time.png and time.gif: {2 * sum(len(tests) for _, _, tests in groups)} tests, {len(steps)} steps")
     for task in TASKS:
         means = [statistics.geometric_mean(speeds.ours(p, task + s, step) for _, s, tests in groups if not s for p, _ in tests) for step in (steps[0], *leans[-1:], steps[-1])]
-        now = f"{means[1]:.2f} now all in Lean, {means[2]:.2f} in the fast mode" if leans else f"{means[1]:.2f} now"
+        now = f"{means[1]:.2f} now all in Lean, {means[2]:.2f} with the routines in C" if leans else f"{means[1]:.2f} now"
         print(f"  {task}, trees: {means[0]:.2f} at the start, {now}")
 
 
