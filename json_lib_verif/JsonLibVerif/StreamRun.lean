@@ -207,11 +207,16 @@ theorem read_eq (α : Type) [FromJson α] (ps : List ByteArray) (o : StreamOptio
   p = .start ∨ p = .objOpen ∨ p = .objNext ∨ p = .colon ∨ p = .value ∨ p = .objAfter ∨ p = .arrOpen ∨ p = .arrNext ∨
     p = .arrAfter ∨ p = .after
 
-theorem wsPhase_arrOpen : WsPhase .arrOpen := .inr (.inr (.inr (.inr (.inr (.inr (.inl rfl))))))
-theorem wsPhase_arrNext : WsPhase .arrNext := .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl rfl)))))))
-theorem wsPhase_arrAfter : WsPhase .arrAfter := .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl rfl))))))))
-theorem wsPhase_after : WsPhase .after := .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr rfl))))))))
-theorem wsPhase_start : WsPhase .start := .inl rfl
+theorem wsPhase_arrOpen : WsPhase .arrOpen := by
+  simp only [WsPhase, eq_self, or_true, true_or]
+theorem wsPhase_arrNext : WsPhase .arrNext := by
+  simp only [WsPhase, eq_self, or_true, true_or]
+theorem wsPhase_arrAfter : WsPhase .arrAfter := by
+  simp only [WsPhase, eq_self, or_true, true_or]
+theorem wsPhase_after : WsPhase .after := by
+  simp only [WsPhase, eq_self, or_true]
+theorem wsPhase_start : WsPhase .start := by
+  simp only [WsPhase, eq_self, true_or]
 
 theorem WsPhase.rank {p : Phase} (h : WsPhase p) : p.rank = 0 := by
   rcases h with h | h | h | h | h | h | h | h | h | h <;> (subst h; rfl)

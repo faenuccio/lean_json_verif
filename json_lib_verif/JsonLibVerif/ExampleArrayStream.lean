@@ -153,8 +153,11 @@ def nested (s : String) : Except StreamError (Array (Array Nat) × Array (String
 
 -- Neither hypothesis on the elements in `stream_agree_root` can be left out: `Doc.parseBytes` accepts these texts, and the
 -- reader refuses them, for an element beyond `maxElementBytes` and for an element that its instance does not decode.
-#guard (Doc.parse "[1, 22, 333]").isOk && !(readNat "[1, 22, 333]" { maxElementBytes := 2 }).isOk
-#guard (Doc.parse "[1, \"a\"]").isOk && !(readNat "[1, \"a\"]").isOk
+#guard (Doc.parse "[1, 22, 333]").isOk &&
+  fails (readNat "[1, 22, 333]" { maxElementBytes := 2 }) (.elementTooLarge 2 ⟨8, 1, 9⟩ 2)
+#guard (Doc.parse "[1, \"a\"]").isOk && match readNat "[1, \"a\"]" with
+  | .error (.decode e) => e.kind = .wrongType "number" .string && e.path = #[.index 1] && e.pos == some ⟨4, 1, 5⟩
+  | _ => false
 
 def limited : List String := ["{\"ab\": 1,\n \"features\": [1, 22, 333], \"c\u00e9\": [4]}", "{\"f\u00e9atures\": [1]}",
   "{\"abcdefgh\": 1}", "{\"x\": \"\u00e9\u00e9\u00e9\", \"features\": []}", "{\"\u00e9\n\u00e9\u00e9\": 1, \"features\": []}"]

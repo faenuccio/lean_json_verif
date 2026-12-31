@@ -537,7 +537,9 @@ pieces give the same elements, other members and errors as the text in one piece
 `Doc.parseBytes` accepts it, and the elements are those of the target array, each read alone from its bytes (the guarantee
 `stream_agree`), and the other members those of the root, as `repeatedNames` keeps them (`stream_agree_others`). For the
 array at the root, the converse holds: a text that `Doc.parseBytes` accepts, whose elements are within `maxElementBytes` and
-decoded by their instance, the reader reads to its end, with these elements (the guarantee `stream_agree_root`). `f` may stop
+decoded by their instance, the reader reads to its end, with these elements (the guarantee `stream_agree_root`). It is proved
+for `read`, the fold that collects every element, and reaches `foldArray` through the equivalence of #197; it says nothing
+about a callback that stops early. `f` may stop
 with `.done`: the result is then `StreamEnd.stopped`, and nothing after that element has been read but the byte that ends a
 number; for `f` in `Id`, the text up to that element, with the array closed, is accepted by `Doc.parseBytes` with no
 limit on the bytes (the guarantee `stream_stop`). When the reader refuses the text with an error of syntax that also says a
