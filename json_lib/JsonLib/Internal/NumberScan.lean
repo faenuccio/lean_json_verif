@@ -67,20 +67,23 @@ which is inlined, and is kept out of the loops of the scan. -/
   else if q ≤ p then numberMade neg (digits64 a j q 0).toNat (x + (p - q).toNat)
   else numberMade neg (digits64 a j q 0).toNat (x - (q - p - 1).toNat)
 
-/-- After `e` or `E` at `m`; the point is at `p`, or `p = m` if there is none. -/
+/-- After `e` or `E` at `m`; the point is at `p`, or `p = m` if there is none. The byte before `m` is never a point: it is a
+digit of `scanInteger`, or a byte after the point that `scanFraction` passed, and `scanFraction` stops at a second point. So
+only a 0 there leaves zeros at the end of the digits for `numberTail`. -/
 @[inline] def scanExponent (a : @& ByteArray) (i e : USize) (neg : Bool) (j p m : USize) (w : UInt64) : Json :=
   let b := byteAt a (m - 1)
   if p = m then
     if j < m ∧ m - j ≤ 18 then
-      if b = 0x30 ∨ b = 0x2E then numberTail a neg j p m (exponent a (m + 1) e)
+      if b = 0x30 then numberTail a neg j p m (exponent a (m + 1) e)
       else numberMade neg w.toNat (exponent a (m + 1) e)
     else numberSlow a i e
   else if j < p ∧ p + 1 < m ∧ m - j ≤ 19 then
-    if b = 0x30 ∨ b = 0x2E then numberTail a neg j p m (exponent a (m + 1) e)
+    if b = 0x30 then numberTail a neg j p m (exponent a (m + 1) e)
     else numberMade neg w.toNat (exponent a (m + 1) e - (m.toNat - p.toNat - 1 : Nat))
   else numberSlow a i e
 
-/-- The digits after the point at `p`, from `k`; `w` holds the digits from `j` to `k`. -/
+/-- The digits after the point at `p`, from `k`; `w` holds the digits from `j` to `k`. No byte after the point is a point, as
+`scanExponent` uses. -/
 def scanFraction (a : @& ByteArray) (i e : USize) (neg : Bool) (j p k : USize) (w : UInt64) : Json :=
   if h : k < e then
     let b := byteAt a k
@@ -90,7 +93,7 @@ def scanFraction (a : @& ByteArray) (i e : USize) (neg : Bool) (j p k : USize) (
   else
     if j < p ∧ p + 1 < e ∧ e - j ≤ 19 then
       let b := byteAt a (e - 1)
-      if b = 0x30 ∨ b = 0x2E then numberTail a neg j p e 0
+      if b = 0x30 then numberTail a neg j p e 0
       else numberMade neg w.toNat (-(e.toNat - p.toNat - 1 : Nat))
     else numberSlow a i e
 termination_by e.toNat - k.toNat
@@ -254,16 +257,21 @@ theorem number_integer (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i + 
 /-- At most 18 digits, then an exponent. -/
 theorem number_exponent (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i + 1 else i) = j) {m : USize}
     (hd : OnlyDigits a j m) (hjm : j < m) (hme : m < e) (he : e ≤ a.usize) (hE : byteAt a m = 0x65 ∨ byteAt a m = 0x45)
-    (hlast : ¬ (byteAt a (m - 1) = 0x30 ∨ byteAt a (m - 1) = 0x2E)) (hl : m - j ≤ 18) :
+    (hlast : byteAt a (m - 1) ≠ 0x30) (hl : m - j ≤ 18) :
     number a i e = JsonNumber.make neg (digits64 a j m 0).toNat (exponent a (m + 1) e) := by
   have hma : m < a.usize := USize.lt_of_lt_of_le hme he
+  have hlast : ¬ (byteAt a (m - 1) = 0x30 ∨ byteAt a (m - 1) = 0x2E) := by
+    have hm1 := usize_pred hjm
+    have := USize.lt_iff_toNat_lt.1 hjm
+    have hdig := (hd (m - 1) (by omega) (by omega)).2
+    exact fun h => h.elim hlast fun h' => by rw [h'] at hdig; exact absurd hdig (by decide)
   have hp : pointEnd a j e = m :=
     pointEnd_stop (.inr ⟨hme, hma, .inr hE⟩) (Nat.le_of_lt (USize.lt_iff_toNat_lt.1 hjm)) hd.noStop
   have hb : byteAt a m ≠ 0x2E := by
     intro h; rcases hE with h' | h' <;> rw [h] at h' <;> exact absurd h' (by decide)
   have hqj : ¬ m = j := fun h => by rw [h] at hjm; exact USize.lt_irrefl _ hjm
   unfold number
-  simp only [hn, hj, hp, hb, false_and, ite_false, hme, ite_true, zerosStart_stop hjm hlast, hqj, USize.le_refl]
+  simp only [he, hn, hj, hp, hb, false_and, ite_false, hme, ite_true, zerosStart_stop hjm hlast, hqj, USize.le_refl]
   rw [wholeNumber, digits, ite_eq_left hl]
   simp
 
@@ -272,9 +280,12 @@ theorem number_fraction (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i +
     (hd : OnlyDigits a j p) (hjp : j < p) (hdot : byteAt a p = 0x2E) (hpa : p < a.usize) (hpm : (p + 1).toNat < m.toNat)
     (hf : NoStop a (p + 1) m)
     (hm : m = e ∨ m < e ∧ (byteAt a m = 0x65 ∨ byteAt a m = 0x45)) (he : e ≤ a.usize)
-    (hlast : ¬ (byteAt a (m - 1) = 0x30 ∨ byteAt a (m - 1) = 0x2E)) (hl : m - j ≤ 19) :
+    (hlast : byteAt a (m - 1) ≠ 0x30) (hl : m - j ≤ 19) :
     number a i e = JsonNumber.make neg (digits64 a j m 0).toNat
       ((if m < e then exponent a (m + 1) e else 0) - (m.toNat - p.toNat - 1 : Nat)) := by
+  have hlast : ¬ (byteAt a (m - 1) = 0x30 ∨ byteAt a (m - 1) = 0x2E) := by
+    have hm1 := usize_pred (USize.lt_iff_toNat_lt.2 hpm)
+    exact fun h => h.elim hlast (hf (m - 1) (by omega) (by omega)).2.1
   have hme : m.toNat ≤ e.toNat := by
     rcases hm with rfl | ⟨h, -⟩
     · exact Nat.le_refl _
@@ -296,7 +307,7 @@ theorem number_fraction (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i +
   have hk : (m - p - 1).toNat = m.toNat - p.toNat - 1 := by
     rw [USize.toNat_sub_of_le _ _ (USize.le_iff_toNat_le.2 (by rw [h1, USize.toNat_one]; omega)), h1, USize.toNat_one]
   unfold number
-  simp only [hn, hj, hp, hdot, hpe, and_self, ite_true, hm', zerosStart_stop hjm hlast, hqj, hqp, ite_false, hl, hk]
+  simp only [he, hn, hj, hp, hdot, hpe, and_self, ite_true, hm', zerosStart_stop hjm hlast, hqj, hqp, ite_false, hl, hk]
 
 theorem toNat_19 : (19 : USize).toNat = 19 := USize.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le (by decide) USize.le_size)
 
@@ -326,12 +337,12 @@ theorem zerosStart_bounds {a : ByteArray} {i : USize} : ∀ (n : Nat) {j : USize
 
 /-- The value of `number` where the integer part ends at `p` and the digits at `m`: `numberTail`. -/
 theorem number_tail (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i + 1 else i) = j) {p m : USize}
-    (hp : pointEnd a j e = p) (hm : (if byteAt a p = 0x2E ∧ p < e then pointEnd a (p + 1) e else p) = m)
+    (he : e ≤ a.usize) (hp : pointEnd a j e = p) (hm : (if byteAt a p = 0x2E ∧ p < e then pointEnd a (p + 1) e else p) = m)
     (hjm : j.toNat ≤ m.toNat) (hl : m.toNat - j.toNat ≤ 19) (hpl : p.toNat - j.toNat ≤ 18) :
     .num (number a i e) = numberTail a neg j p m (if m < e then exponent a (m + 1) e else 0) := by
   obtain ⟨h1, h2⟩ := zerosStart_bounds (a := a) _ rfl hjm
   unfold number numberTail
-  simp only [hn, hj, hp, hm]
+  simp only [he, ite_true, hn, hj, hp, hm]
   generalize zerosStart a j m = q at *
   generalize (if m < e then exponent a (m + 1) e else 0) = x
   have hjq : j ≤ q := USize.le_iff_toNat_le.2 h1
@@ -360,7 +371,7 @@ theorem number_exponent_tail (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg the
   have hjm' := USize.lt_iff_toNat_lt.1 hjm
   have hl' : m.toNat - j.toNat ≤ 18 := by
     rwa [USize.le_iff_toNat_le, USize.toNat_sub_of_le _ _ (USize.le_of_lt hjm), toNat_18] at hl
-  rw [number_tail (m := m) hn hj hp (by simp [hb]) (by omega) (by omega) (by omega), ite_eq_left hme]
+  rw [number_tail (m := m) hn hj he hp (by simp [hb]) (by omega) (by omega) (by omega), ite_eq_left hme]
 
 /-- Digits, a point, digits, perhaps an exponent, as `numberTail` gives it. -/
 theorem number_fraction_tail (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg then i + 1 else i) = j) {p m : USize}
@@ -386,7 +397,7 @@ theorem number_fraction_tail (hn : (byteAt a i == 0x2D) = neg) (hj : (if neg the
   have hl' : m.toNat - j.toNat ≤ 19 := by
     rwa [USize.le_iff_toNat_le, USize.toNat_sub_of_le _ _ hjm,
       toNat_19] at hl
-  exact number_tail hn hj hp (by rw [ite_eq_left ⟨hdot, hpe⟩, hm']) (by omega) hl' (by omega)
+  exact number_tail hn hj he hp (by rw [ite_eq_left ⟨hdot, hpe⟩, hm']) (by omega) hl' (by omega)
 
 /-! The scanner, step by step. -/
 

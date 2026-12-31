@@ -406,7 +406,8 @@ with the numbers of ECMA-262 §7.1.12.1 and its Note 2, independently of the lib
 
 /-- The canonical text is the canonical text of RFC 8785 of the tree's value, up to the order of the members. RFC 8785
 rounds the numbers to binary64 first (`RoundsNumbers`); `writeCanonical` does not round, and refuses a number that is not
-the shortest form of a float with the error `notCanonical` (`canonical_exists`). -/
+the shortest form of a float (`canonical_exists`). Its error is then `notCanonical`, with a path to such a number: that is
+`Json.writeCanonical_error`, proved in `JsonLibVerif.CanonicalError` but not one of the statements compared here. -/
 theorem JsonLib.Guarantee.canonical_rfc8785 {j : Json} {s : String} (h : j.writeCanonical = .ok s) :
     ∃ v w, Value.Equiv v j.value ∧ Rfc8785.RoundsNumbers v w ∧ Rfc8785.Canonical w s.toList := sorry
 

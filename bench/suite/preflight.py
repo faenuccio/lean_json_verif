@@ -3,6 +3,20 @@
 Nothing is timed, so this runs on any system, macOS too. Before a run it shows that the drivers are built, start, and give the same
 results: for each point and task, every library that reads must give the same digest, and every step of our library that writes must
 write the same bytes. What a library writes is also compared with the input, as a run does (`check.check_output`).
+
+Two things that could pass unseen are refused:
+
+* A digest compared with nothing. One driver alone is refused at once, and a digest that only one driver gave for a point and task (the
+  others have no such task) is a problem: name another step, mode or library, such as `python`, for that task. There is no stored
+  reference to compare with instead: the digest of each task is computed by the drivers themselves (`read`, `read-use` and `read-typed`
+  differ), and a second copy of that code here would be one more thing to check. Python's driver is the independent reference.
+* A lost task: one that a driver was expected to answer for a point but did not (no result, or `unsupported`). Expected are: `read`,
+  `read-use` and `lookup` from every step of ours, whose harness always has them (`makeTask` in `drivers/lean/Harness.lean`); a task that
+  another step of ours built from the same adapter and mode answers; and a task that the same driver answers on another point of the same
+  kind (same documents per line, and for typed tasks the same schema). A pattern of `--points` or `--tasks` that selects nothing is
+  refused before anything runs.
+
+`bench.py check --self-test` plants each of these cases in fake drivers and shows that it is caught; it builds and runs nothing.
 """
 
 import fnmatch
@@ -34,6 +48,8 @@ POINTS_CHECKED = [
 ]
 SECONDS = 120  # for one process; a single call takes milliseconds
 WRITING = ("write", "write-indented", "write-typed", "update")  # the tasks that write their output to the file given
+ALWAYS_OURS = ("read", "read-use", "lookup")  # every step of ours has these: `makeTask` in drivers/lean/Harness.lean
+TYPED = ("read-typed", "write-typed")
 
 
 def libraries_of(names):
@@ -95,24 +111,68 @@ def run_once(library, task, point, output):
     return result
 
 
+def kind(point, task):
+    """What a driver's having a task may depend on, beside the task: documents per line, and for a typed task the schema."""
+    return point.lines, point.schema if task in TYPED else None
+
+
+def lost_tasks(planned, answers, points):
+    """The planned (point, task, library) that a driver was expected to answer but did not, each with the reason it was expected."""
+    had = {key for key, status in answers.items() if status in ("ok", "rejected")}
+    driver = {step.library: (step.adapter, step.mode) for step in steps()}
+    found = []
+    for point_name, task, library in planned:
+        if answers.get((point_name, task, library)) not in (None, "unsupported"):
+            continue
+        point = points[point_name]
+        reasons = []
+        if library.startswith("ours:") and task in ALWAYS_OURS:
+            reasons.append("every step of ours has it")
+        reasons += [
+            f"{other} has it, built from the same adapter and mode"
+            for p, t, other in sorted(had)
+            if (p, t) == (point_name, task) and other != library and other in driver and driver.get(library) == driver[other]
+        ]
+        reasons += [
+            f"it has it on {p}"
+            for p, t, other in sorted(had)
+            if (t, other) == (task, library) and p != point_name and kind(points[p], t) == kind(point, task)
+        ]
+        if reasons:
+            what = "no result" if (point_name, task, library) not in answers else "unsupported"
+            found.append((point_name, task, library, f"lost: {what}, but {reasons[0]}"))
+    return found
+
+
 def check(arguments):
     libraries = libraries_of(arguments.names)
+    if len(libraries) == 1:
+        raise SystemExit(
+            f"{libraries[0]} alone: its digests would be compared with nothing. Name a second step, mode or library, such as python "
+            "(a step's name checks all its modes)"
+        )
+    patterns = arguments.points or POINTS_CHECKED
+    points = [point for point in POINTS if any(fnmatch.fnmatch(point.name, pattern) for pattern in patterns)]
+    if not points:
+        raise SystemExit("no such point: see `bench.py list`")
+    # A pattern that selects nothing would leave out what it was meant to check, unseen.
+    if unused := [p for p in patterns if not any(fnmatch.fnmatch(point.name, p) for point in points)]:
+        raise SystemExit(f"no point matches {', '.join(unused)}: see `bench.py list`")
+    if unused := [p for p in arguments.tasks or [] if not any(fnmatch.fnmatch(t, p) for point in points for t in point.tasks)]:
+        raise SystemExit(f"no task of these points matches {', '.join(unused)}: see `bench.py list`")
     if not arguments.no_build:
         make(libraries)
     for library in libraries:
         built(library)  # stops with a hint if a driver is missing or out of date
         if REFERENCES.get(library) == "python" and not python_executable():
             raise SystemExit(f"{library}: the pinned Python is not in cache/python: run `bench.py fetch`")
-    patterns = arguments.points or POINTS_CHECKED
-    points = [point for point in POINTS if any(fnmatch.fnmatch(point.name, pattern) for pattern in patterns)]
-    if not points:
-        raise SystemExit("no such point: see `bench.py list`")
     place = CACHE / "tmp/check"
     shutil.rmtree(place, ignore_errors=True)
     place.mkdir(parents=True)
     DATA.mkdir(parents=True, exist_ok=True)  # the points are generated, so `bench.py fetch` is not needed
     print(f"checking {', '.join(libraries)} on {', '.join(point.name for point in points)}", flush=True)
-    rows, problems, answered = [], [], set()
+    rows, problems, answered = {}, [], set()
+    planned, answers = set(), {}  # (point, task, library) that must give a result, and the status of each result
     for point in points:
         file = point.prepare()
         documents = sum(1 for line in file.open("rb") if line.strip()) if point.lines else 1
@@ -127,9 +187,11 @@ def check(arguments):
                 if task in STREAMED and not library.startswith("ours:"):
                     cells[library] = ""
                     continue
+                planned.add((point.name, task, library))
                 output = place / f"{library.replace(':', '-')}.{point.name}.{task}.json"
                 result = run_once(library, task, point, output)
                 status = result["status"]
+                answers[(point.name, task, library)] = status
                 cells[library] = {"ok": "ok", "unsupported": "-"}.get(status, status)
                 if status == "failed":
                     problem(library, f"failed: {result['note']}")
@@ -199,8 +261,16 @@ def check(arguments):
                     other = next(name for name, found in outcomes.items() if found == reference)
                     problem(library, f"its digest differs from that of {other}")
                     cells[library] = "DIFFERS"
-            if any(cell not in ("", "-") for cell in cells.values()):
-                rows.append([point.name, task, *(cells[library] for library in libraries)])
+            # A digest that no other driver gave for this point and task was compared with nothing.
+            if len(alone := [library for library, (_, digest) in outcomes.items() if digest]) == 1:
+                problem(alone[0], "its digest is compared with nothing: no other driver gave one for this task; "
+                        "name another step, mode or library, such as python")
+                cells[alone[0]] = "ALONE"
+            rows[(point.name, task)] = [point.name, task, *(cells[library] for library in libraries)]
+    for point_name, task, library, text in lost_tasks(planned, answers, {point.name: point for point in points}):
+        problems.append(f"{library} {point_name} {task}: {text}")
+        rows[(point_name, task)][2 + libraries.index(library)] = "LOST"
+    rows = [row for row in rows.values() if any(cell not in ("", "-") for cell in row[2:])]
     if not rows:
         problems.append("nothing was compared: no driver has any of these tasks on these points")
     problems += [f"{library}: never answered ok on these points and tasks" for library in libraries if library not in answered]
@@ -208,6 +278,7 @@ def check(arguments):
     print("`-`: the library has no such task. Our library's steps must accept every point and agree in outcome, digest, length and written bytes;")
     print("the other libraries must give the same digest apart from numbers, or reject. Every task that writes must write a file that is the input.")
     print("`r`: what it wrote is the input after rounding to 64 bits; `R`: rounded otherwise; `n`: the numbers of its digest differ.")
+    print("`ALONE`: no other driver gave a digest to compare with; `LOST`: a task the driver was expected to answer gave no result.")
     if problems:
         print("\n".join(["", "PROBLEMS:", *problems]))
         raise SystemExit(1)
