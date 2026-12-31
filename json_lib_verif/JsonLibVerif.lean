@@ -2,6 +2,7 @@ module
 
 public import JsonLibVerif.Packed
 public import JsonLibVerif.Index
+public import JsonLibVerif.IndexSize
 public import JsonLibVerif.Resume
 public import JsonLibVerif.Pieces
 public import JsonLibVerif.Feed
@@ -34,6 +35,7 @@ public import JsonLibVerif.Shape
 public import JsonLibVerif.Access
 public import JsonLibVerif.Digits
 public import JsonLibVerif.Numbers
+public import JsonLibVerif.Budget
 public import JsonLibVerif.Tree
 public import JsonLibVerif.Ordered
 public import JsonLibVerif.Build

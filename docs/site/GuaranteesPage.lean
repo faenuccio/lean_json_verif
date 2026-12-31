@@ -90,6 +90,10 @@ shortTitle := "Guarantees"
 
 {guarantee JsonLib.Guarantee.error_limit_bytes}
 
+{guarantee JsonLib.Guarantee.index_size}
+
+{guarantee JsonLib.Guarantee.doc_nodes}
+
 {guarantee JsonLib.Guarantee.error_option_first}
 
 {guarantee JsonLib.Guarantee.error_line}
@@ -173,6 +177,10 @@ The three statements below compare the canonical text with the specification of 
 {guarantee JsonLib.Guarantee.node_decode_at}
 
 {guarantee JsonLib.Guarantee.node_decode_at_error}
+
+{guarantee JsonLib.Guarantee.node_decode_within}
+
+{guarantee JsonLib.Guarantee.typed_within}
 
 # Derived instances
 

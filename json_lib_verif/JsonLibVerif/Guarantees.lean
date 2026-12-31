@@ -7,6 +7,7 @@ is stated here again under a name of its own, and where possible in simpler word
 module
 
 public import JsonLibVerif.First
+public import JsonLibVerif.IndexSize
 public import JsonLibVerif.Members
 public import JsonLibVerif.Found
 public import JsonLibVerif.WriteAscii
@@ -29,6 +30,7 @@ public import JsonLibVerif.StreamLoop
 public import JsonLibVerif.StreamConverse
 public import JsonLibVerif.Rfc8785
 public import JsonLibVerif.Rfc7396
+public import JsonLibVerif.Budget
 
 public section
 
@@ -265,6 +267,13 @@ theorem error_limit_bytes {a : ByteArray} {o : ReadOptions} {p : Position} {n : 
       (o.limits.maxBytes = some n ∧ p.offset = Doc.bodyStart a o + n ∨ n = USize.size - 1 ∧ p.offset = 0) :=
   have h' := Doc.parse_limit_bytes h
   ⟨h'.1, h'.2.imp (And.imp_right (congrArg Position.offset ·)) (And.imp_right (congrArg Position.offset ·))⟩
+
+theorem index_size (a : ByteArray) (hs : a.size < USize.size) :
+    (Internal.indexText a).entries ≤ a.size ∧ (Internal.indexText a).depth ≤ (Internal.indexText a).entries :=
+  Internal.indexText_size a hs
+
+theorem doc_nodes (d : Doc) (e : Nat) (h : (d.node? e).isSome) : e < 2 * d.bytes.size :=
+  Doc.node?_lt d e h
 
 theorem error_option_first {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parseBytes a o = .error e)
     (hk : (∃ s, e.kind = .repeatedName s) ∨ ∃ u, e.kind = .loneSurrogate u) :
@@ -512,6 +521,21 @@ theorem node_decode_at_error {α : Type} [FromJson α] [FromJsonErrors α] {d : 
   located (by
     obtain ⟨_, hs⟩ := found_says hn
     exact Doc.Node.decodeAt?_error hs (Doc.IsValue.root.find? hn) he)
+
+theorem node_decode_within {α : Type} [FromJson α] {d : Doc} {n : d.Node} {b : Nat} :
+    (n.zeros ≤ b → n.decodeWithin? α b = n.decode? α) ∧
+    (b < n.zeros → ∃ m : d.Node, Doc.Error.IsTrue ⟨m, .expansionBudget b⟩ ∧
+      n.decodeWithin? α b = .error (Doc.Error.locate ⟨m, .expansionBudget b⟩)) ∧
+    ∀ c : Content, n.Says c → n.zeros = c.zeros :=
+  ⟨Doc.Node.decodeWithin?_of_le, Doc.Node.decodeWithin?_of_lt, fun _ h => h.zeros⟩
+
+theorem typed_within {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions} {b : Nat} :
+    (∀ e, fromBytesWithin? α a b o = .error (.parse e) ↔ Doc.parseBytes a o = .error e) ∧
+    ∀ d, Doc.parseBytes a o = .ok d →
+      (d.root.zeros ≤ b → fromBytesWithin? α a b o = fromBytes? α a o) ∧
+      (b < d.root.zeros → ∃ e : DecodeError, fromBytesWithin? α a b o = .error (.decode e) ∧
+        e.kind = .expansionBudget b) :=
+  ⟨fun _ => fromBytesWithin?_parse, fun _ hd => ⟨fromBytesWithin?_of_le hd, fromBytesWithin?_of_lt hd⟩⟩
 
 /-! ## Derived instances -/
 

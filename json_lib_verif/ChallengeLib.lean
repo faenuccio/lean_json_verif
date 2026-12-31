@@ -1,6 +1,7 @@
 module
 
 public import JsonLibVerif.First
+public import JsonLibVerif.IndexSize
 public import JsonLibVerif.Members
 public import JsonLibVerif.Found
 public import JsonLibVerif.WriteAscii
@@ -13,6 +14,7 @@ public import JsonLibVerif.TreeAccess
 public import JsonLibVerif.Lookup
 public import JsonLibVerif.Pointer
 public import JsonLibVerif.PointerSpec
+public import JsonLibVerif.Budget
 public import JsonLib.Stream
 public import JsonSpec.Spec.Rfc8785
 public import JsonSpec.Spec.Rfc7396
@@ -264,6 +266,22 @@ theorem JsonLib.Guarantee.error_limit_bytes {a : ByteArray} {o : ReadOptions} {p
     (h : Doc.parseBytes a o = .error ⟨p, .overLimit .bytes n⟩) : n < (Doc.body a o).size ∧
       (o.limits.maxBytes = some n ∧ p.offset = Doc.bodyStart a o + n ∨ n = USize.size - 1 ∧ p.offset = 0) := sorry
 
+/-- **The index of a text of `n` bytes has at most `n` entries**, whether the text is JSON or not. `Doc.parseBytes` checks
+`maxBytes` first; then it indexes the text with `Internal.indexText`, and only after that checks the other limits and the
+options. The indexer returns at most one entry for each byte of the text, and where it stops at an error, at most as many open
+arrays and objects as entries (for a complete index the depth is 0 by definition, so this part says something only where the
+indexer stops). The statement is about the index returned; the proof (`go_size` in `JsonLibVerif/IndexSize.lean`)
+keeps the bounds as an invariant of each step, and since the indexer only appends entries, no index it holds on the way is
+larger than the one it returns. This is about the definition: in the fast mode the routine in C is trusted to give the same
+index, and what an entry costs in memory is not proved (see `json_lib/README.md`, "Options and untrusted input"). -/
+theorem JsonLib.Guarantee.index_size (a : ByteArray) (hs : a.size < USize.size) :
+    (Internal.indexText a).entries ≤ a.size ∧ (Internal.indexText a).depth ≤ (Internal.indexText a).entries := sorry
+
+/-- **A document has at most one node for each byte of its text.** `Doc.node?` accepts only even entries (`Doc.Node.entry` is
+twice the place of the node in the index), so an entry below `2 * d.bytes.size` for every node means at most `d.bytes.size`
+nodes, values and names together. -/
+theorem JsonLib.Guarantee.doc_nodes (d : Doc) (e : Nat) (h : (d.node? e).isSome) : e < 2 * d.bytes.size := sorry
+
 /-- If a text is refused for a repeated name or a lone surrogate, the reported place is the first at which the options
 refuse it. -/
 theorem JsonLib.Guarantee.error_option_first
@@ -483,6 +501,27 @@ theorem JsonLib.Guarantee.node_decode_at_error {α : Type} [FromJson α] [FromJs
     {p q : Array PathSegment} (hn : d.root.find? p = .ok (some n)) {e : DecodeError} (he : n.decodeAt? α q = .error e) :
     ∃ m : d.Node, Doc.Error.IsTrue ⟨m, e.kind⟩ ∧ (∃ A x B, m.Stands A x B ∧ e.pos = some m.position) ∧
       (d.Leads e.path m ∨ ∃ m' ms v, d.Leads e.path m' ∧ m'.allMembers? = .ok ms ∧ (m, v) ∈ ms) := sorry
+
+/-- **A budget for the zeros of all integers.** `maxZeros` bounds the zeros that a conversion to `Int` or `Nat` writes out for
+one number; `decodeWithin?` also bounds their sum. It adds up the zeros of all numbers in the value, `n.zeros`, and holds them
+against the budget `b`: within it, it gives what `decode?` gives; beyond it, the error `expansionBudget b` at a number that
+needs zeros (`IsTrue`). `n.zeros` is `Content.zeros` of what the node says: the sum over all its numbers, also those under a
+name that is repeated; for a single number its exponent, the zeros that `maxZeros` counts (`node_integer_limit`). That the
+reader of `α` does not run beyond the budget, so that no integer is computed, holds by construction and is not stated here. -/
+theorem JsonLib.Guarantee.node_decode_within {α : Type} [FromJson α] {d : Doc} {n : d.Node} {b : Nat} :
+    (n.zeros ≤ b → n.decodeWithin? α b = n.decode? α) ∧
+    (b < n.zeros → ∃ m : d.Node, Doc.Error.IsTrue ⟨m, .expansionBudget b⟩ ∧
+      n.decodeWithin? α b = .error (Doc.Error.locate ⟨m, .expansionBudget b⟩)) ∧
+    ∀ c : Content, n.Says c → n.zeros = c.zeros := sorry
+
+/-- The same for a text: `fromBytesWithin?` reports what `Doc.parseBytes` reports, and otherwise gives what `fromBytes?`
+gives if the numbers of the document need at most `b` zeros in all, and the error `expansionBudget b` if they need more. -/
+theorem JsonLib.Guarantee.typed_within {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions} {b : Nat} :
+    (∀ e, fromBytesWithin? α a b o = .error (.parse e) ↔ Doc.parseBytes a o = .error e) ∧
+    ∀ d, Doc.parseBytes a o = .ok d →
+      (d.root.zeros ≤ b → fromBytesWithin? α a b o = fromBytes? α a o) ∧
+      (b < d.root.zeros → ∃ e : DecodeError, fromBytesWithin? α a b o = .error (.decode e) ∧
+        e.kind = .expansionBudget b) := sorry
 
 /-! ## Derived instances -/
 
@@ -895,6 +934,9 @@ floats also `JsonSpec/Related/Interoperability.lean`. Then, of this package (dir
 * For the canonical form: `CanonicalText` (`Canonical.lean`), and `floatValue` (`Float.lean`); against RFC 8785, the
   definitions of `json_spec/JsonSpec/Spec/Rfc8785.lean` and `json_spec/JsonSpec/Spec/Binary64.lean`. `JsonNumber.ofFloat?` of the
   library, in `Doc.Error.IsTrue`, is described by the section on floats.
+* *For the budget of zeros*: `Content.zeros` (`Budget.lean`), the zeros of all numbers of a content. `node_decode_within`
+  says that `Doc.Node.zeros` of the library, which `typed_within` holds against the budget, is `Content.zeros` of what the node
+  says, so the code of `Doc.Node.zeros`, which goes through the index, need not be read.
 * *For typed data* `Means` (`Read.lean`, `TreeMap.lean`), with `MeansField` and `ReadOptions.member` (`Fields.lean`):
   which datum is right for which content. And `Ok` (`Lawful.lean`): which data come back when they are written and read.
   Both are defined for each type. Whoever writes an instance by hand can define them too weakly, and then the theorems
@@ -914,12 +956,15 @@ floats also `JsonSpec/Related/Interoperability.lean`. Then, of this package (dir
   own: `Float.toBits` is of Lean's core library.
 * For pieces and lines: `join` (`Reader.lean`), `splitLines` and `Internal.Line.results` (`Lines.lean`), which uses
   `Line.result?` of the library (`JsonLib/Lines.lean`).
+* For the size of the index: `Internal.Stack.depth`, `Internal.Indexed.entries` and `Internal.Indexed.depth`
+  (`IndexSize.lean`), with `Internal.indexText` of the library (`JsonLib/Internal/Index.lean`), the indexer that
+  `Doc.parseBytes` runs (`Doc.parseFrom`, `JsonLib/Doc.lean`).
 
 Of the library itself the types are needed: the options (`Options.lean`), the errors (`Errors.lean`), the tree
 (`Types.lean`), `JsonNumber` (`Number.lean`), and the byte order mark `Internal.bom` (`Doc.lean`). The functions that
 read and write need not be read, though some of the definitions above use them: `Doc.Contains`, `Doc.Leads`,
 `Doc.OverLimitAt`, `Doc.RefusedAt`, `Doc.Error.IsTrue` and `Doc.Node.Stands` speak of a document by means of the
-accessors of its nodes, `elems?`, `allMembers?`, `units?`, `str?`, `kind`, `start`, `source` and `position`. What these
+accessors of its nodes, `elems?`, `allMembers?`, `units?`, `str?`, `num?`, `kind`, `start`, `source` and `position`. What these
 return is stated in the section "What a document returns". For JSON Pointer, the type `Pointer` (`JsonLib/Pointer.lean`)
 is a list of tokens; the statements say what its text is, relate `toString` and `Pointer.parse?` to each other, say what
 `atPointer?` finds, token by token, and relate it to `find?`. The four statements that end in `_rfc` also rest on the
