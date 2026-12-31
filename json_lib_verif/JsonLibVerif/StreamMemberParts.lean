@@ -44,16 +44,29 @@ structure GItem where
 
 /-- The text of a name, from the grammar, is a name. -/
 theorem nameText_of {ks : List Char} {us : List UInt16} (h : StringText ks us) : NameText (bytesOf ks) := by
-  sorry
+  obtain ⟨body, rfl, hb⟩ := h
+  refine ⟨body, us, hb, ?_⟩
+  rw [bytesOf_toList, List.cons_append, ← List.cons_append, utf8String_append]
+  rfl
 
 /-- **Another member**: a member whose name is read as `n`, which is not the target, and whose value is read as a tree, is
 as `MItem.Ok` asks, laid out with the white space of the grammar. -/
+theorem mp_allWs_of {W : List Char} (h : Ws W) : AllWs (bytesOf W) := allWs_bytesOf h
+
 theorem other_ok [FromJson α] {o : StreamOptions} {g : GItem} {n : String} (hg : g.Ok)
     (hn : fromBytes? String (bytesOf g.ks) (valueOptions o 1) = .ok n) (ht : isTargetName o n = false)
     (hj : (fromBytes? Json (bytesOf g.V) (valueOptions o 1)).isOk) (hsz : (bytesOf g.V).size < USize.size) :
     MItem.Ok o (⟨bytesOf g.pre, bytesOf g.ks, bytesOf g.mid, bytesOf g.vpre, .other (bytesOf g.V), bytesOf g.post⟩ :
       MItem α) n := by
-  sorry
+  obtain ⟨hpre, hk, hmid, hvpre, hV, he, hpost⟩ := hg
+  obtain ⟨dv, hdv⟩ := elem_doc ⟨g.V, _, rfl, hV, he⟩ hsz
+  obtain ⟨v, hv⟩ : ∃ v, fromBytes? Json (bytesOf g.V) (valueOptions o 1) = .ok v := by
+    revert hj
+    cases fromBytes? Json (bytesOf g.V) (valueOptions o 1) with
+    | ok v => exact fun _ => ⟨v, rfl⟩
+    | error e => exact fun h => nomatch h
+  refine ⟨mp_allWs_of hpre, mp_allWs_of hmid, mp_allWs_of hvpre, mp_allWs_of hpost, nameText_of hk, hn, ht, ?_⟩
+  exact ⟨tight_bytesOf he, hdv ▸ elem_arun dv, v, hv⟩
 
 /-- **The target member**: where the value of the member `k` of the root is an array whose elements are within
 `maxElementBytes` and decoded by their instance as `xs`, the value with the white space around it is laid out as `arrToks`
@@ -73,10 +86,40 @@ theorem target_item [FromJson α] {o : StreamOptions} {d : Doc} {P E : Nat}
 
 /-- **The names are different**: under `repeatedNames := .reject`, where the treatment does not refuse an object, the
 strings that its names are treated as are different. -/
+theorem mp_treatMembers_names {t : Treatment} {f : String → List UInt16} :
+    ∀ {ps ps' : List (List UInt16 × Content)} {ns : List String}, Content.treatMembers? t ps = some ps' →
+      ps.length = ns.length → (∀ q ∈ ps.zip ns, t.string q.1.1 = some (f q.2)) → names ps' = ns.map f
+  | [], ps', [], h, _, _ => by
+    simp only [Content.treatMembers?, Option.some.injEq] at h
+    subst h; rfl
+  | [], _, _ :: _, _, hl, _ => by simp only [List.length_nil, List.length_cons] at hl; omega
+  | _ :: _, _, [], _, hl, _ => by simp only [List.length_nil, List.length_cons] at hl; omega
+  | (k, c) :: ps, ps', n :: ns, h, hl, hn => by
+    have hk : t.string k = some (f n) := hn ((k, c), n) List.mem_cons_self
+    simp only [Content.treatMembers?, hk] at h
+    split at h
+    · next k' c' ms' hk' _ hm =>
+      simp only [Option.some.injEq] at h hk'
+      subst h hk'
+      have ih := mp_treatMembers_names hm (by simp only [List.length_cons] at hl; omega)
+        (fun q hq => hn q (List.mem_cons_of_mem _ hq))
+      rw [names, List.map_cons, List.map_cons, ← names, ih]
+    · cases h
+
 theorem names_distinct {p : ReadOptions} {ps : List (List UInt16 × Content)} {ns : List String}
     (htr : ((Content.object ps).treat? p.treatment).isSome) (hrej : p.repeatedNames = .reject)
     (hl : ps.length = ns.length)
     (hn : ∀ q ∈ ps.zip ns, p.treatment.string q.1.1 = some (utf16String q.2.toList)) : ns.Nodup := by
-  sorry
+  obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 htr
+  have hr : p.treatment.repeatedNames = some .reject := by
+    simp only [ReadOptions.treatment, hrej]; rfl
+  simp only [Content.treat?, Option.map_eq_some_iff, Option.bind_eq_some_iff] at hc
+  obtain ⟨ms'', ⟨ms', h1, h2⟩, -⟩ := hc
+  simp only [Treatment.members, hr] at h2
+  have hnd := (RepeatedNames.apply_nodup h2).1
+  rw [RepeatedNames.reject_apply_iff] at h2
+  obtain ⟨rfl, -⟩ := h2
+  rw [mp_treatMembers_names (f := fun s => utf16String s.toList) h1 hl hn] at hnd
+  exact List.Pairwise.of_map _ (fun _ _ h e => h (congrArg (fun s : String => utf16String s.toList) e)) hnd
 
 end JsonLib.StreamMemberParts
