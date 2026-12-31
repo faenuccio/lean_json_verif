@@ -17,7 +17,7 @@ these descriptions, and `obj_law` turns one into a `TextProp` of the object.
 * names: `key_eq`: where `key` answers, it answers as `nameAt` does, also for a `plainName` compared byte for byte; the end
   of such a name, computed in `USize`, is its end in `Nat` (`rawNameFrom_eq`, `rawStringFrom_eq`);
 * the whole text: `line_whole`: where `line` reads the whole text (and so the options `fit`), `Doc.parseBytes` gives a
-  document whose root has the property of the reader;
+  document whose root has the property of the reader; `fits_iff` says what `fits` tests, field by field;
 * an example: `demo_law` and `demo_whole`, for a record of five members, one of them optional.
 
 The descriptions name the members by their entries: the member at the entry `p` has its name at `p` and its value at `p + 1`,
@@ -122,7 +122,7 @@ theorem raw_end {a : ByteArray} (hs : a.size < USize.size) (q : USize) (m : Nat)
     (q.toNat + 1 + m < a.size → q + 1 + m.toUSize = (q.toNat + 1 + m).toUSize) := by
   have hq := q.toNat_lt_size
   have ha : a.usize.toNat = a.size := by simp [ByteArray.usize, Nat.toUSize, USize.toNat_ofNat_of_lt' hs]
-  have h1 : (1 : USize).toNat = 1 := by simp
+  have h1 : (1 : USize).toNat = 1 := USize.toNat_one
   have hk : ∀ hm : m < USize.size, (q + 1 + m.toUSize).toNat =
       if q.toNat + 1 < USize.size then
         (if q.toNat + 1 + m < USize.size then q.toNat + 1 + m else q.toNat + 1 + m - USize.size)
@@ -644,15 +644,26 @@ theorem exact_law (s : String) : TextProp (fun _ n _ => n.isString s = true) (ex
 
 /-! ## The whole text -/
 
+/-- What `fits` tests, field by field: none of the four limits, no lone surrogate or repeated name to refuse, no byte order mark
+to skip, and positions in a `USize`. -/
+theorem fits_iff {o : ReadOptions} {a : ByteArray} :
+    fits o a = true ↔
+      o.limits.maxBytes = none ∧ o.limits.maxDepth = none ∧ o.limits.maxDigits = none ∧ o.limits.maxStringLength = none ∧
+      o.loneSurrogates ≠ .reject ∧ o.repeatedNames ≠ .reject ∧ o.skipBom = false ∧ a.size < USize.size := by
+  rcases o with ⟨rn, ls, ⟨b, d, g, st⟩, bom⟩
+  cases rn <;> cases ls <;>
+    simp only [fits, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, Option.isNone_iff_eq_none, ne_eq,
+      reduceCtorEq, not_false_eq_true, not_true_eq_false, Bool.false_eq_true, and_true, and_false, false_and, true_and,
+      and_assoc]
+
 theorem directFits_of_fits {o : ReadOptions} {a : ByteArray} (h : fits o a = true) : directFits a o = true := by
-  simp only [fits, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨hb, hd⟩, hg⟩, hst⟩, hls⟩, hrn⟩, hbom⟩, hs⟩ := h
+  obtain ⟨hb, hd, hg, hst, hls, hrn, hbom, hs⟩ := fits_iff.1 h
   have hl : o.limits = {} := by
-    rcases o with ⟨_, _, ⟨_, _, _, _⟩, _, _⟩
-    simp_all [Option.isNone_iff_eq_none]
-  have hls' : o.loneSurrogates ≠ .reject := by intro e; simp [e] at hls
-  have hrn' : o.repeatedNames ≠ .reject := by intro e; simp [e] at hrn
-  simp [directFits, hl, hls', hrn', hbom, hs]
+    rcases hlim : o.limits with ⟨_, _, _, _⟩
+    simp only [hlim] at hb hd hg hst
+    subst hb hd hg hst
+    rfl
+  simp [directFits, hl, hls, hrn, hbom, hs]
 
 /-- Where `line` reads the whole text (which it does only with options that `fits`), `Doc.parseBytes` accepts the text, and the
 root of the document has the property of the reader with the value read. -/
