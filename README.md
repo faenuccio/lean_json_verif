@@ -176,7 +176,7 @@ and open `docs/site/.lake/build/site/index.html` through a web server, for insta
 `python3 -m http.server -d docs/site/.lake/build/site`, as the pages load their data with `fetch`.
 
 Explanations of the design, findings about `Lean.Data.Json`, and proposals are in [`docs/`](docs/README.md). What is open is
-in [`TODO.md`](TODO.md).
+in [`ROADMAP.md`](ROADMAP.md).
 
 ## Credits
 
