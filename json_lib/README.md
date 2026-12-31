@@ -417,11 +417,11 @@ derived ones do. A reader written by hand is charged the same way inside these f
 of the value converted through the conversions of its nodes: not a node converted twice, not numbers outside the node that
 it reaches from the root or by a lookup (under `decodeWithin?` on a part of a document), and not integers it makes otherwise,
 such as from the digits in a string or with `JsonNumber.toInt?`, which has no limit. With a budget of 10000 the text above is
-refused at its third number, in about 1 ms (measured). These functions read through the index, also where `fromBytes?` would
-read straight from the text, and go through the numbers once more: for 8 MB of records they took about twice as long as
-`fromBytes?` (measured). Called directly, outside these functions, `fromBytes?`, `decode?`, `int?` and `nat?` have no budget,
-only `maxZeros`. Each call has a budget of its own; for many documents, such as lines, subtract the `zeros` of each from what
-is left.
+refused at its third number, in about 1 ms (measured). They are slower than `fromBytes?`: about 2× on 8 MB of records and up
+to about 3.4× on arrays of plain integers (measured). The time goes mostly to reading through the index, where `fromBytes?`
+reads straight from the text; the extra pass over the numbers comes second. Called directly, outside these functions,
+`fromBytes?`, `decode?`, `int?` and `nat?` have no budget, only `maxZeros`. Each call has a budget of its own; for many
+documents, such as lines, subtract the `zeros` of each from what is left.
 
 ```lean
 #guard message (fromStringWithin? (Array Int) "[1e5000, 1e5000, 1e5000]" 10000) =

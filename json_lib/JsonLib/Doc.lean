@@ -961,8 +961,9 @@ answer. -/
 @[json_internal, noinline] def zerosOfSlow (n : d.Node) : Nat := n.zerosOf
 
 /-- Internal, not part of the interface, and may change: `zerosOf`, as it is compiled. What is no number needs no zeros, and
-neither does a number that is a word and does not end in the digit 0, whatever its sign; this is most integers, and no
-`JsonNumber` is made for them. -/
+neither does a number that is a word and does not end in the digit 0, whatever its sign: no `JsonNumber` is made for these.
+The others take the slow path, such as about one in ten of arbitrary integers (those that end in 0), so the pass costs more
+on arrays of plain integers than on records. -/
 @[json_internal, inline] def zerosOfFast (n : d.Node) : Nat :=
   if n.code = kNumber then
     let w := n.word
