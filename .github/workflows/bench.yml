@@ -3,13 +3,16 @@ name: Benchmark suite
 # `bench.py check` on Linux and on macOS: the suite builds our library at one step, with the drivers of Python and of serde_json,
 # runs each driver once on two small points, and compares their results (see "Linux and elsewhere" in bench/README.md). Nothing is
 # timed: this shows that the general part of the suite works on both systems, not how fast anything is. It runs only when
-# something in bench/ or this file changes, and takes a few minutes.
+# something in bench/ or this file changes, but not when only results do (bench/results/ holds data, not the suite), and takes a
+# few minutes. A pull request is checked on Linux only; macOS runs on master after a change, every Monday, and on demand.
 on:
   pull_request:
-    paths: ["bench/**", ".github/workflows/bench.yml"]
+    paths: ["bench/**", "!bench/results/**", ".github/workflows/bench.yml"]
   push:
     branches: [master]
-    paths: ["bench/**", ".github/workflows/bench.yml"]
+    paths: ["bench/**", "!bench/results/**", ".github/workflows/bench.yml"]
+  schedule:
+    - cron: "0 5 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -25,12 +28,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS is left out of pull requests: GitHub often has no hosted macOS runner free, and the job then waits about 15
+        # minutes and is cancelled with no runner and no steps ("not acquired by Runner of type hosted"), which marks the pull
+        # request as failed. It runs on master, weekly and on demand instead, so a change that breaks the suite on macOS is
+        # found within days. A real failure shows a runner and a failing step.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
-    # The macOS job does not block a merge, for now because GitHub often has no hosted macOS runner free for it: the job then
-    # waits about 15 minutes and is cancelled with no runner and no steps ("not acquired by Runner of type hosted"). A real
-    # failure shows a runner and a failing step. When the job did not run, run `bench.py check` on a Mac before merging a change
-    # to bench/. Make it blocking again once macOS runners are reliably available.
+    # On master the macOS job still does not fail the run, for the same reason.
     continue-on-error: ${{ matrix.os == 'macos-latest' }}
     timeout-minutes: 30
     steps:
