@@ -648,6 +648,33 @@ theorem JsonLib.Guarantee.stream_agree_root {α : Type} [FromJson α] {ps : List
       limits := { o.read.limits with maxBytes := none, maxDepth := o.read.limits.maxDepth.map (· - 1) } }) = .ok xs) :
     ArrayReader.read α ps o = .ok (xs, #[]) := sorry
 
+/-- The converse of `stream_agree`, for the array in the member `name`: if `Doc.parseBytes` accepts the text with the options
+of the reader, and the text is shorter than `USize.size`, if the root is an object whose names are all read by `str?`, exactly
+one of which is `name`, with an array as its value, if each element of this array is within `maxElementBytes` and, read alone
+from its bytes by `fromBytes?` with the options of `stream_agree`, gives a value, if the value of each other member, read alone
+from its bytes by `fromBytes?` as a `Json` with the options of `stream_agree_others`, gives a tree, and if the names, with their
+quotation marks, and the values of the other members are within `maxOtherBytes` together, then `ArrayReader` reads the whole
+text and returns these values, in order; the other members are those of `stream_agree_others`. The hypotheses are the refusals
+of the reader that concern the array in a member: a missing or repeated target name, or a target that is not an array, a name
+that `str?` refuses (a lone surrogate under `onAccess`), another value that a tree cannot hold (a lone surrogate under
+`onAccess`, a repeated name under `keepAll`), other members beyond `maxOtherBytes`, an element beyond `maxElementBytes`, and
+an element that its instance does not decode. -/
+theorem JsonLib.Guarantee.stream_agree_member {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {name : String} {d : Doc}
+    {ms : Array (d.Node × d.Node)} {arr : d.Node} {ns : Array d.Node} {xs : Array α} (hs : (join ps).size < USize.size)
+    (ht : o.target = .member name) (hd : Doc.parseBytes (join ps) o.read = .ok d) (hms : d.root.allMembers? = .ok ms)
+    (hnames : ∀ m ∈ ms, m.1.str?.isOk)
+    (harr : (ms.filter fun m => m.1.str?.toOption == some name).map (·.2) = #[arr]) (hns : arr.elems? = .ok ns)
+    (hsize : ∀ n ∈ ns, n.source.size ≤ o.maxElementBytes)
+    (hx : ns.mapM (fun n => fromBytes? α n.source { o.read with
+      skipBom := false
+      limits := { o.read.limits with maxBytes := none, maxDepth := o.read.limits.maxDepth.map (· - 2) } }) = .ok xs)
+    (hothers : ∀ m ∈ ms, m.1.str?.toOption != some name → (fromBytes? Json m.2.source { o.read with
+      skipBom := false
+      limits := { o.read.limits with maxBytes := none, maxDepth := o.read.limits.maxDepth.map (· - 1) } }).isOk)
+    (hroom : ((ms.toList.filter fun m => m.1.str?.toOption != some name).map
+      fun m => m.1.source.size + m.2.source.size).sum ≤ o.maxOtherBytes) :
+    ∃ others, ArrayReader.read α ps o = .ok (xs, others) := sorry
+
 /-- If `f` stops the fold of `ArrayReader` over the pieces `ps`, after `n` elements, then the reader looked at only the
 first `p` bytes: any pieces that begin with these bytes stop the fold in the same way. The first `q` bytes, closed by `]` (or
 by `]}` for the array in a member), make a text that `Doc.parseBytes` accepts, with the same options but no limit on the
