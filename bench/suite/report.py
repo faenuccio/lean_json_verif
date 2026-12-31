@@ -161,8 +161,9 @@ def fastest(summary, point, task, libraries, way=None):
     return f"{ratio(mine / times[best])} {best}"
 
 
-def speed_tables(summary, records):
-    """For each task, the throughput of every library on every point."""
+def speed_tables(summary, records, ratios=None):
+    """For each task, the throughput of every library on every point, and a second table of ratios of times where there is one to
+    compare; the name of the task of each second table is appended to `ratios`."""
     size = {record["point"]: record["bytes"] for record in records}
     for task, meaning in TASKS.items():
         points = [
@@ -210,6 +211,8 @@ def speed_tables(summary, records):
         # Columns without a number (no Lean core, no reference of that group) are left out.
         keep = [0] + [i for i in range(1, len(header)) if any(row[i] for row in rows)]
         if len(keep) > 1:
+            if ratios is not None:
+                ratios.append(task)
             yield table([header[i] for i in keep], [[row[i] for i in keep] for row in rows]) + "\n"
 
 
@@ -406,7 +409,8 @@ def repeated(records, causes, repeats=None):
         which = f" ({', '.join(most)}{more})" if len(by_library) > 1 else f" (all {next(iter(by_library))})"
         yield (
             f"* Processes measured: {len(records)}. The harness measures a disturbed process again{upto} and keeps only its last try: "
-            f"{len(again)} were measured again{which}, and for {kept} of them the try kept is undisturbed; {stayed}."
+            f"{len(again)} were measured again{which}, and "
+            + (f"for {kept} of them the try kept is undisturbed; {stayed}." if disturbed else "the try kept is undisturbed for all of them.")
         )
     elif disturbed:
         yield f"* Processes measured: {len(records)}. None was measured again; {stayed}."
@@ -457,7 +461,7 @@ def problems(summary, records, uncontrolled=False, repeats=None):
 
 
 SPEED = """In MB (10^6 bytes) of *input text* per second, for writing too. More is better. The libraries do not
-all do the same work, so the marks and the second table of each task keep them apart by what they do with numbers:
+all do the same work, so the marks{second} keep them apart by what they do with numbers:
 
 * no mark: the numbers of this input are held exactly;
 * `r`: some are rounded, each to the nearest 64-bit floating-point number; `R`: rounded, and in this run not always to the nearest;
@@ -467,8 +471,8 @@ all do the same work, so the marks and the second table of each task keep them a
 by `read-use`**. Writing to a longer text is more work: see the lengths of the outputs below.
 """
 
-# The second table of each task: every ratio is of times, new ÷ old, with three decimals.
-RATIOS = """In the second table every ratio is of *times*, new ÷ old: below 1 the first named is faster. The first columns are each later step
+# The second table of each task: every ratio is of times, first named ÷ second named, with three decimals.
+RATIOS = """In the second table every ratio is of *times*, first named ÷ second named: below 1 the first named is faster. The first columns are each later step
 (or mode) of our library ÷ the first one. `(t)` after the name of ours: its numbers are not converted in this task, so a comparison
 with a library that converts them flatters ours."""
 RATIOS_CORE = "`... ÷ core` is the last step of ours that has the task ÷ Lean's library."
@@ -487,18 +491,22 @@ processes. It is context only, and not used elsewhere.
 """
 
 
-def speed_text(summary):
-    """The explanations of the speed tables, only those that this run needs."""
+def speed_text(summary, ratios):
+    """The explanations of the speed tables, only those that this run needs; those of the second tables only if `ratios`, if there
+    is at least one."""
     libraries = summary.libraries
-    yield SPEED
-    yield RATIOS
-    if "lean-core" in libraries:
-        yield RATIOS_CORE
-    if any(not name.startswith("ours") and name != "lean-core" for name in libraries):
-        yield RATIOS_REFERENCES
-    yield ""
+    second = " and the second table of each task" if ratios else ""
+    yield SPEED.format(second=second)
+    # The marks too depend on which kinds of numbers count, so this is said with or without a second table.
     twitter = ": `twitter` contains a single decimal" if any(point == "twitter" for point, _, _ in summary.groups) else ""
-    yield f"Kinds of numbers that are less than 1 in 1000 of those of the input are neglected for this{twitter}.\n"
+    yield f"Kinds of numbers that are less than 1 in 1000 of those of the input are neglected for the marks{second}{twitter}.\n"
+    if ratios:
+        yield RATIOS
+        if "lean-core" in libraries:
+            yield RATIOS_CORE
+        if any(not name.startswith("ours") and name != "lean-core" for name in libraries):
+            yield RATIOS_REFERENCES
+        yield ""
     yield MARKS
     if any(name in COLD for name in libraries):
         yield COLD_TEXT
@@ -546,8 +554,10 @@ def write_report(directory):
         yield table(["library", "version", "commit", "compiler", "built with"], rows) + "\n"
     if summary.groups:
         yield "## Speed\n"
-        yield from speed_text(summary)
-        yield from speed_tables(summary, [record for record in records if "size" not in record])
+        ratios = []
+        tables = list(speed_tables(summary, [record for record in records if "size" not in record], ratios))
+        yield from speed_text(summary, ratios)
+        yield from tables
         yield from number_table(environment["numbers"])
         yield from size_tables(summary)
         yield from (peak_table(summary) if "uncontrolled" in machine else memory_table(summary))
