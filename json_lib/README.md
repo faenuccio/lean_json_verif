@@ -373,6 +373,11 @@ def careful : ReadOptions where
   "line 1, column 1: the integer would need more than 100 zeros after its digits (maxZeros)"
 ```
 
+**Places of errors.** The offset of a `ParseError` is that of the first byte after which no JSON text can follow (or the end
+of the text). The column counts characters: one plus the number of bytes since the last line feed that start one, that is, are
+not `0x80` to `0xBF`; in bytes that are not UTF-8 each such byte counts, so `E2 82` cut short counts as one. A lone surrogate
+refused by `loneSurrogates := .reject` is reported at the `\` of its escape.
+
 **Memory.** Set `maxBytes` for input from others. It is checked before the parser reads or copies the bytes, also where a byte
 order mark is skipped; a `String` (`Doc.parse`, `Json.parse`, `fromString?`) is first turned into bytes, which is one full copy.
 For `parseBytes` and `fromBytes?` the limit applies to bytes already in memory, so bound what you read or receive first, as
@@ -418,9 +423,37 @@ the 4300 digits to which Python limits the conversion of a text to `int`. It cou
 document, `int?`, `nat?`, `decode?` and `fromString?` included; for a tree the last argument of `fromJson?`, `Json.int?` and
 `Json.nat?` has the same default. A number with more zeros is refused with the error `tooManyZeros`, "the integer would need
 more than 5000 zeros after its digits (maxZeros)"; it is never cut or rounded. Zeros that stand in the text count too, so a
-limit of 0 refuses also `80`. With the default an integer takes at most about 2 KB more than its digits, and an array of such
-numbers, decoded as integers, about 450 bytes for each byte of its text (321 MB were measured for 100000 of them, a text of
-700 KB).
+limit of 0 refuses also `80`. That much is proved (`node_integer_limit`): which numbers are refused, and that the others give
+exactly their integers. What the integers cost in memory is not, and is measured: with the default an integer takes at most
+about 2 KB more than its digits, but `maxZeros` bounds each number and not their sum, so an array of such numbers, decoded as
+integers, takes about 450 bytes for each byte of its text (321 MB were measured for 100000 of them, a text of 700 KB).
+
+**A budget for all integers.** `fromBytesWithin?`, `fromStringWithin?` and `Doc.Node.decodeWithin?` take a budget for the zeros
+of all numbers of the value together. Before anything is decoded they add up the zeros of each number in it, in the order of the
+text, in the unit of `maxZeros` (`Doc.Node.zeros`: `1e5000` needs 5000, `80` one, `12` and `1.5` none). If the sum comes to more
+than the budget, the error is `expansionBudget` at the number where it does; otherwise the result is that of `fromBytes?` or
+`decode?`. That is proved (`typed_within`, `node_decode_within`), and so is what is added up: the zeros of every number that the
+value says, over all its elements and members (`Content.zeros`). Every number of the value counts, also one that the type skips,
+one under a name that is repeated, and one read as a `Float` or a `JsonNumber`. Two things follow by construction and are not
+stated as theorems: when the budget is exceeded the reader of the type does not run, so no integer is computed; and, as the
+digits of the coefficients stand in the text, the integers that the reader computes from the numbers of the value have in all
+at most the budget more digits than the text has bytes, if it converts each number once. The readers of the library and the
+derived ones do. A reader written by hand is charged the same way inside these functions, but the budget covers only numbers
+of the value converted through the conversions of its nodes: not a node converted twice, not numbers outside the node that
+it reaches from the root or by a lookup (under `decodeWithin?` on a part of a document), and not integers it makes otherwise,
+such as from the digits in a string or with `JsonNumber.toInt?`, which has no limit. With a budget of 10000 the text above is
+refused at its third number, in about 1 ms (measured). They are slower than `fromBytes?`: about 2× on 8 MB of records and up
+to about 3.4× on arrays of plain integers (measured). The time goes to two things: reading through the index, where
+`fromBytes?` reads straight from the text, which is most of it on records; and the extra pass over the numbers, which is most
+of it on plain integers, where one that ends in 0 takes a slower path. Called directly, outside these functions,
+`fromBytes?`, `decode?`, `int?` and `nat?` have no budget, only `maxZeros`. Each call has a budget of its own; for many
+documents, such as lines, subtract the `zeros` of each from what is left.
+
+```lean
+#guard message (fromStringWithin? (Array Int) "[1e5000, 1e5000, 1e5000]" 10000) =
+  "line 1, column 18, at [2]: the numbers up to here would need more than 10000 zeros after their digits in all (budget)"
+#guard (fromStringWithin? (Array Int) "[1e5000, 1e5000]" 10000).toOption.map (·.size) = some 2
+```
 
 `maxZeros := none` is no limit, for texts that are trusted: then `1e1000000000`, 12 characters, becomes an integer of about
 400 MB (more is needed while it is computed), larger exponents exhaust the memory, and an exponent of 2^32 or more on a
@@ -432,6 +465,11 @@ and `toLeanUpTo?` take the limit, and `toInt?`, `toNat?`, `toRat` and `toLean` h
 a text.
 
 `-0` and `-0.0` are read as the float 0.0, because as numbers they are 0. `-1e-400` is not 0 and is rounded to -0.0.
+
+`write` puts a number in a form that depends on its value only: all its digits, with no exponent, unless that takes more than 20
+zeros at the end (`1.2e21` is `1200000000000000000000`, `1.2e22` is `1.2e+22`) or its absolute value is below 10^-6 with more
+than six places (`1e-7`, `-1e-7`). A number whose value is 0, as `0e5`, `-0` or `0.0e-30`, is written `0`. `writeCanonical`
+follows ECMAScript instead, which writes an exponent from 10^21 on (`1.2e+21`).
 
 ### Streams
 
@@ -880,9 +918,9 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   total, and only equal numbers compare as equal (`Std.TransOrd`, `Std.LawfulEqOrd`).
 * `toFloat` and `float?`: the result is the number rounded to the nearest float, with two nearest the even one, and an
   infinity beyond the range (`toFloat_rounds`, `toFloat_overflow`). The float has the sign of the number, so a negative
-  number that is rounded to zero, such as `-1e-400`, becomes -0.0 (`toFloat_sign`). The theorem is about the model of `Float` in Lean's
-  core library; that compiled code agrees with it is trusted. The reader of `Float` also takes the strings `"Infinity"`,
-  `"-Infinity"` and `"NaN"`.
+  number that is rounded to zero, such as `-1e-400`, becomes -0.0 (`toFloat_sign`). The theorem is about the model of
+  `Float` in Lean's core library; that compiled code agrees with it is trusted. The reader of `Float` also takes the
+  strings `"Infinity"`, `"-Infinity"` and `"NaN"`.
 * Typed reading: `JsonMeans α` says for each type of the library which data are right for which content, and
   `FromJsonSpec α` that the reader returns only these, and returns one wherever there is one. `fromBytes?_ok`,
   `fromBytes?_exists`, `fromString?_ok` and `fromString?_exists` say it for a text. For `UInt64` and `USize` the content is a number with
@@ -994,8 +1032,9 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   the strict reading is that of the tree. `write_conforms`, `writeBytes_conforms`: a conforming JSON generator that
   declares nothing. `writeTo_eq`: `writeTo` puts the same text in pieces, in order. `write_ascii`: with `asciiOnly`
   nothing beyond U+007F. `Json.write_layout`: the text is exactly that of the model `Json.layoutText`, which says where
-  each layout puts line breaks and spaces, and nowhere else. `Json.text_valueText` holds for whatever whitespace is inserted, so a new layout needs
-  only the proof that it inserts nothing else.
+  each layout puts line breaks and spaces, and nowhere else. `Json.text_valueText` holds for whatever whitespace is
+  inserted, so a new layout needs the proof that it inserts nothing else, and, for `write_layout`, its case in
+  `Layout.gap` and `Layout.afterColon` of the model.
 * `Json.parse_write`: what was written is read back as an equal tree, if the text is shorter than `USize.size` bytes.
 * `Json.beq_iff`: `a == b` exactly if `a` and `b` are the same JSON value, whatever the order of members.
   `Json.hash_eq`: then their hashes are equal.
@@ -1155,7 +1194,7 @@ is trusted is that each routine gives what its definition gives, for every input
 | `json_lib_string_end` | `stringEnd a i esc` | `JsonLib/Internal/Index.lean` | the end of a string and whether it has an escape, UTF-8 checked; called after the first 16 bytes, which Lean looks at (`stringEndWithC`) |
 | `json_lib_index_text` | `indexText a` | `JsonLib/Internal/Index.lean` | the index of a document (`Doc.parse`), token after token as `go` makes it; where a token is not right or its entry does not fit in a word, `go` goes on from the token before (`indexFrom`) |
 | `json_lib_scalar_end` | `scalarEnd values n i` | `JsonLib/Internal/Runs.lean` | the first position from `i` on, below `n` and the size, that holds an array or object: the tag of each value, without a call |
-| `json_lib_push_run` | `pushRun ascii js isObject names values i j out` | `JsonLib/Internal/Runs.lean` | the elements (or members) from `i` to `j - 1` of an array (or object) that are not arrays or objects, in the compact layout, by one call: commas, names and colons, `null`, `true`, `false`, numbers as `pushParts` writes them (the digits eight at a time at their final place; a coefficient or exponent that is not a scalar goes to `pushParts` in Lean), strings as `pushString` (up to 32 bytes looked at by words of 8 and copied by overlapping stores, longer ones checked by `allCopied` in Lean, those with something to escape as `json_lib_push_string`); room is asked for once for each value and grows as the runtime grows a string (from 64 KiB, at once to 640 KiB). `writePlain` uses it for two or more such values in a row; `writePlain_eq` proves that `writePlain` writes what `writeNear` writes. Only in the fast mode (`write_runs`); all in Lean, the default, `write` stays `writeNear` |
+| `json_lib_push_run` | `pushRun ascii isObject names values i j out` | `JsonLib/Internal/Runs.lean` | the elements (or members) from `i` to `j - 1` of an array (or object) that are not arrays or objects, in the compact layout, by one call: commas, names and colons, `null`, `true`, `false`, numbers as `pushParts` writes them in the usual form (`writeCanonical` writes the form of ECMAScript in Lean; the digits eight at a time at their final place; a coefficient or exponent that is not a scalar goes to `pushParts` in Lean), strings as `pushString` (up to 32 bytes looked at by words of 8 and copied by overlapping stores, longer ones checked by `allCopied` in Lean, those with something to escape as `json_lib_push_string`); room is asked for once for each value and grows as the runtime grows a string (from 64 KiB, at once to 640 KiB). `writePlain` uses it for two or more such values in a row; `writePlain_eq` proves that `writePlain` writes what `writeNear` writes. Only in the fast mode (`write_runs`); all in Lean, the default, `write` stays `writeNear` |
 
 For each routine, what the C assumes of its inputs and of the runtime, the theorem about the definition it replaces, its checks
 with their counts, and the lines and branches of `routines.c` that the checks run: [the routines in

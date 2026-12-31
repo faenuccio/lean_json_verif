@@ -56,12 +56,26 @@ document = ["read-typed", "write-typed"]
 
 # Pass 4: the steps since pass 3, our library only, with the same tests and five processes for each, joined with pass 3: the routines in C after yyjson
 # (#133) and the vector instructions (#134, the final version), each with the routines and all in Lean. The results are scaled by the measurement of the
-# four libraries in pass 1. The charts have every step, and the dashed line follows the version all in Lean of each.
+# four libraries in pass 1. The charts have every step, and a second line follows the version all in Lean of each.
 [pass.4]
 rounds = 5
 points = ["scanning", "structure", "typed", "whole", "integers", "decimals_17", "exponents", "documents_100k", "size_1KB", "size_100KB", "size_10MB"]
 tasks = ["read", "write", "read-typed", "write-typed"]
 milestones = ["yyjson-routines", "yyjson-routines-lean", "vector-routines", "vector-routines-lean"]
 [pass.4.modes]
+tree = ["read", "write"]
+document = ["read-typed", "write-typed"]
+
+# Pass 5: the steps since pass 4, so far measured only in focused runs, our library only, with the same tests and five processes for each, joined with
+# pass 4: the streaming reader (#153 to #182), the steps of the focused run of #191, #195, #200 and #199, #213, #215 and the library on master (#234),
+# each with the routines in C (the fast mode since #193) and all in Lean (the default build since #193). The results are scaled by the measurement of the four
+# libraries in pass 1. The charts have every step; the solid line follows the version all in Lean of each, the dashed one the build with the routines in C.
+[pass.5]
+rounds = 5
+points = ["scanning", "structure", "typed", "whole", "integers", "decimals_17", "exponents", "documents_100k", "size_1KB", "size_100KB", "size_10MB"]
+tasks = ["read", "write", "read-typed", "write-typed"]
+milestones = ["streaming", "streaming-lean", "bounded-copy", "bounded-copy-lean", "fast-opt-in", "fast-opt-in-lean", "number-scan", "number-scan-lean",
+              "scalar-runs", "scalar-runs-lean", "zero-tail", "zero-tail-lean", "room-jump", "room-jump-lean", "usual-runs", "usual-runs-lean"]
+[pass.5.modes]
 tree = ["read", "write"]
 document = ["read-typed", "write-typed"]

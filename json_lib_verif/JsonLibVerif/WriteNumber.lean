@@ -75,9 +75,21 @@ theorem utf8ByteSize_ascii {s : String} (h : ∀ c ∈ s.toList, c.toNat < 128) 
 
 /-! ## The text -/
 
+/-- The last `f` digits of `c`: the digits of `c % 10^f`, with zeros in front up to `f` digits. -/
+@[expose] def fractionDigits (c f : Nat) : List Char :=
+  List.replicate (f - (Nat.toDigits 10 (c % 10 ^ f)).length) '0' ++ Nat.toDigits 10 (c % 10 ^ f)
+
 /-- `c · 10^(-f)`, with exactly `f` digits after the point. -/
 @[expose] def fixedText (c f : Nat) : List Char :=
-  if f = 0 then Nat.toDigits 10 c else Nat.toDigits 10 (c / 10 ^ f) ++ '.' :: lastDigits c f
+  if f = 0 then Nat.toDigits 10 c else Nat.toDigits 10 (c / 10 ^ f) ++ '.' :: fractionDigits c f
+
+/-- `fixedText` with the digits after the point as the library computes them. -/
+theorem fixedText_eq (c f : Nat) :
+    fixedText c f = if f = 0 then Nat.toDigits 10 c else Nat.toDigits 10 (c / 10 ^ f) ++ '.' :: lastDigits c f := by
+  unfold fixedText
+  split
+  · rfl
+  · next hf => rw [fractionDigits, ← lastDigits_pad c (Nat.pos_of_ne_zero hf)]
 
 /-- `c · 10^x` with one digit before the point. -/
 @[expose] def scientificText (c : Nat) (x : Int) : List Char :=
@@ -103,7 +115,7 @@ instance (c f : Nat) : Decidable (Tiny c f) := inferInstanceAs (Decidable (_ ∧
     else fixedText n.coeff n.exp.natAbs
 
 theorem pushFixed_fixedText (out : String) (c f : Nat) : (pushFixed out c f).toList = out.toList ++ fixedText c f := by
-  unfold fixedText
+  rw [fixedText_eq]
   split
   · next hf => rw [pushFixed, ite_eq_left hf, pushDigits, String.toList_append, decimalDigits_eq, Nat.toList_repr]
   · next hf => rw [pushFixed_toList out hf, List.append_assoc]
@@ -157,7 +169,7 @@ theorem fixedText_number {neg : Bool} {c f : Nat} {expPart : List Char} {x : Int
     (hx : (expPart = [] ∧ x = 0) ∨ ExpText expPart x)
     (hd : d.toRat = JsonNumber.sign neg * (c * (10 : Rat) ^ (x - f))) :
     NumberText .none (signText neg ++ fixedText c f ++ expPart) d := by
-  unfold fixedText
+  rw [fixedText_eq]
   split
   · next hf =>
     subst hf

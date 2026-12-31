@@ -19,7 +19,9 @@ structure Position where
   offset : Nat
   /-- from 1 -/
   line : Nat
-  /-- in characters, from 1 -/
+  /-- In characters, from 1: one plus the number of bytes after the last line feed before `offset` that start a character,
+  that is, that are not `0x80` to `0xBF`. In bytes that are not UTF-8 each such byte counts as one, so a sequence cut short,
+  as `E2 82`, counts as one character (`Doc.positionFrom`). -/
   column : Nat
   deriving DecidableEq, Repr
 
@@ -48,7 +50,8 @@ inductive ParseError.Kind where
   | overLimit (which : LimitKind) (bound : Nat)
   /-- The options refuse repeated names, and an object has this name twice; the position is that of the later one. A lone surrogate in the name is shown as U+FFFD. -/
   | repeatedName (name : String)
-  /-- The options refuse surrogates that stand alone, and an escape such as `\ud800` denotes one, with this code unit. -/
+  /-- The options refuse surrogates that stand alone, and an escape such as `\ud800` denotes one, with this code unit. The
+  position is that of the `\` of that escape. -/
   | loneSurrogate (unit : UInt16)
   deriving DecidableEq, Repr
 
@@ -94,6 +97,11 @@ inductive DecodeError.Kind where
   | outOfRange (type : String)
   /-- an integer, but with more zeros after its digits than the option `maxZeros` allows -/
   | tooManyZeros (bound : Nat)
+  /-- Only from `decodeWithin?` and `fromBytesWithin?`: the numbers of the value, up to and including this one, need more zeros
+  after their digits in all than the budget, as integers. Proved for those functions (`node_decode_within`): what
+  `Doc.Error.IsTrue` says of this kind, that the node is a number whose `num?` has a positive exponent, and that the zeros of the
+  value are more than the budget. -/
+  | expansionBudget (bound : Nat)
   /-- no constructor of the inductive type has this name -/
   | unknownConstructor (found : String) (expected : Array String)
   /-- an array with another number of elements than the pair or constructor needs -/
@@ -187,6 +195,7 @@ def DecodeError.Kind.describe : DecodeError.Kind → String
   | .unknownField k => s!"unknown field {k.quote}"
   | .outOfRange t => s!"not a value of type {t}"
   | .tooManyZeros b => s!"the integer would need more than {b} zeros after its digits (maxZeros)"
+  | .expansionBudget b => s!"the numbers up to here would need more than {b} zeros after their digits in all (budget)"
   | .unknownConstructor f e => s!"unknown constructor {f.quote}, expected one of {", ".intercalate (e.toList.map String.quote)}"
   | .wrongLength e f => s!"expected {e} elements, found {f}"
   | .notOneName => "expected an object with one name"

@@ -99,12 +99,12 @@ LEAN_EXPORT lean_obj_res json_lib_scalar_end(b_lean_obj_arg values, b_lean_obj_a
     return r;
 }
 
-lean_obj_res json_lib_push_run_unguarded(uint8_t ascii, uint8_t js, uint8_t isObject, b_lean_obj_arg names,
+lean_obj_res json_lib_push_run_unguarded(uint8_t ascii, uint8_t isObject, b_lean_obj_arg names,
         b_lean_obj_arg values, b_lean_obj_arg io, b_lean_obj_arg jo, lean_obj_arg out);
-LEAN_EXPORT lean_obj_res json_lib_push_run(uint8_t ascii, uint8_t js, uint8_t isObject, b_lean_obj_arg names,
+LEAN_EXPORT lean_obj_res json_lib_push_run(uint8_t ascii, uint8_t isObject, b_lean_obj_arg names,
         b_lean_obj_arg values, b_lean_obj_arg io, b_lean_obj_arg jo, lean_obj_arg out) {
     lean_object * n = copy(names), * v = copy(values);
-    lean_obj_res r = json_lib_push_run_unguarded(ascii, js, isObject, n, v, io, jo, out);
+    lean_obj_res r = json_lib_push_run_unguarded(ascii, isObject, n, v, io, jo, out);
     release(n, "json_lib_push_run");
     release(v, "json_lib_push_run");
     return r;

@@ -178,6 +178,10 @@ The three statements below compare the canonical text with the specification of 
 
 {guarantee JsonLib.Guarantee.node_decode_at_error}
 
+{guarantee JsonLib.Guarantee.node_decode_within}
+
+{guarantee JsonLib.Guarantee.typed_within}
+
 # Derived instances
 
 {guarantee JsonLib.Guarantee.derived_right}

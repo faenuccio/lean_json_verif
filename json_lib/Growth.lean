@@ -479,6 +479,8 @@ def others : List Case :=
    case "Names.ofKeys?" (fun n => (Array.range n).map toString) fun ks => (Names.ofKeys? ks).elim 0 (·.keys.size),
    typed "Array UInt8" (Array UInt8) Array.size fun n => array n fun i => toString (i % 256),
    typed "Array Int64" (Array Int64) Array.size fun n => array n fun i => s!"-{i}",
+   case "fromStringWithin?: Array Int, each with zeros" (fun n => array n fun i => s!"{i}e3") fun s =>
+     resultSize Array.size (fromStringWithin? (Array Int) s 1000000000),
    typed "Array UInt64, in strings" (Array UInt64) Array.size fun n => array n fun i => s!"\"{i}\"",
    typed "UInt64, a long string of digits" UInt64 UInt64.toNat fun n => "\"".pushn '7' (100 * n) ++ "\"",
    typed "Array Nat" (Array Nat) Array.size fun n => array n toString,
@@ -799,6 +801,24 @@ def lastHolds (_ : Unit) : Bool :=
   let numbers := "[" ++ list 100 toString ++ "]"
   place numbers = some (numbers.utf8ByteSize - 3, 1) && place ("".pushn '[' 100 ++ "".pushn ']' 100) = some (99, 99)
 
+/-- The kind and path of an error of decoding, or `none`. -/
+def decodeKind {α : Type} : Except ReadError α → Option (DecodeError.Kind × Array PathSegment)
+  | .error (.decode e) => some (e.kind, e.path)
+  | _ => none
+
+/-- The budget for the zeros of all integers, as compiled: 100000 times `1e5000` (700 KB) is refused at the third number with a
+budget of 10000 zeros, before an integer is computed; exactly at the budget, and with ordinary numbers, the result is that of
+`fromBytes?`. -/
+def budgetHolds (_ : Unit) : Bool :=
+  let large (k : Nat) : String := "[" ++ ",".intercalate (List.replicate k "1e5000") ++ "]"
+  let ordinary := "[" ++ list 1000 (fun i => s!"\{\"id\":{i},\"price\":{i}.5,\"count\":{i * 10}}") ++ "]"
+  decodeKind (fromStringWithin? (Array Int) (large 100000) 10000) == some (.expansionBudget 10000, #[.index 2]) &&
+  decodeKind (fromStringWithin? (Array Int) (large 2) 9999) == some (.expansionBudget 9999, #[.index 1]) &&
+  (fromStringWithin? (Array Int) (large 2) 10000).toOption == (fromString? (Array Int) (large 2)).toOption &&
+  (fromStringWithin? (Array Int) (large 2) 10000).toOption.isSome &&
+  (fromStringWithin? (Array Json) ordinary 10000).toOption == (fromString? (Array Json) ordinary).toOption &&
+  (fromStringWithin? (Array Json) ordinary 10000).toOption.isSome
+
 /-- The functions that give 0 for each of their texts. Every result is made to be different from 0 for one text at least, so the
 input of such a function is not what was meant. -/
 def empty : IO (List String) := do
@@ -882,6 +902,31 @@ def memoryOf (k n : Nat) (fault : Bool) : IO (Nat × Nat) := do
   IO.FS.removeFile path
   return (m, m')
 
+/-- 100000 times `1e5000`, 700 KB, as bytes. -/
+def manyLarge (_ : Unit) : ByteArray := ("[" ++ ",".intercalate (List.replicate 100000 "1e5000") ++ "]").toUTF8
+
+/-- In a process of its own: the peak of memory in kB while `fromBytesWithin?` refuses `manyLarge` with a budget of 10000, beyond
+that of the text. Reading it with `fromBytes?` takes about 320 MB; refused before an integer is computed, only the index. -/
+def budgetMemoryOne : IO Nat := do
+  let a := manyLarge ()
+  if a.size = 0 then IO.print ""
+  IO.FS.writeFile "/proc/self/clear_refs" "5"
+  let before ← hwm
+  let r ← run (delay (fun a => match fromBytesWithin? (Array Int) a 10000 with | .ok x => x.size | .error _ => 1) a)
+  let after ← hwm
+  if r = 0 then IO.print ""
+  return after - before
+
+/-- The peak of `budgetMemoryOne`, in a new process; `none` where there is no `/proc/self/status` to measure it (Linux only). -/
+def budgetMemory : IO (Option Nat) := do
+  unless (← System.FilePath.pathExists "/proc/self/status") do return none
+  let app := (← IO.appPath).toString
+  let env := #[("GROWTH_LIMITED", some "1")]
+  let child ← IO.Process.spawn { cmd := app, args := #["budget-memory"], env, stdout := .piped, stderr := .null }
+  let out ← child.stdout.readToEnd
+  let _ ← child.wait
+  return some ((out.toList.filter Char.isDigit |> String.ofList).toNat?.getD (2 ^ 40))
+
 /-- More than 8 MB for the larger input, and more than 8 times as much as for the smaller. -/
 def tooLarge (m m' : Nat) : Bool := 8192 < m' && 8 * m < m'
 
@@ -935,6 +980,9 @@ def measureAll (args : List String) : IO UInt32 := do
     for (name, ratio, least, question) in slow do
       IO.eprintln s!"slow: {name}: {ratio} times as fast as the comparison, at least {least} is expected; {question}"
     return 3
+  unless budgetHolds () do
+    IO.eprintln "wrong: the budget for the zeros of all integers"
+    return 3
   unless lastHolds () do
     IO.eprintln "wrong: the last entry of a document is not the one that is meant"
     return 3
@@ -971,6 +1019,13 @@ def measureAll (args : List String) : IO UInt32 := do
       else if args.contains "-v" then
         IO.println s!"again: {c.name}: {times}"
   IO.println s!"{cases.length} measurements, {failed} not linear ({(← sum.get) % 10})"
+  -- `fromBytesWithin?` checks the budget before it computes an integer: the peak stays near that of the index (about 6 MB),
+  -- where computing the integers first would take 320 MB.
+  if let some m ← budgetMemory then
+    if args.contains "-v" then IO.println s!"memory: fromBytesWithin? on 100000 times 1e5000, budget 10000: {m} kB"
+    if 32768 < m then
+      IO.eprintln s!"memory: fromBytesWithin? on 100000 times 1e5000 with a budget of 10000 took {m} kB, more than 32 MB"
+      return 3
   let large ← memoryFailures (args.contains "-v")
   for f in large do IO.eprintln s!"memory {f}"
   IO.println s!"{2 * memoryTexts.length} measurements of memory, {large.length} too large"
@@ -979,6 +1034,9 @@ def measureAll (args : List String) : IO UInt32 := do
 /-- The measurements run in a process of their own that may use 5 GiB of memory, so that a mistake does not take all of the machine's:
 3 GiB are reserved for stacks at the start, and 0.5 GB are needed, 0.95 GB if every case is measured again. -/
 def main (args : List String) : IO UInt32 := do
+  if args == ["budget-memory"] then
+    IO.println (← Growth.budgetMemoryOne)
+    return 0
   if let ["memory", path, index] := args then
     IO.println (← Growth.memoryOne path (index == "true"))
     return 0

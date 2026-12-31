@@ -634,3 +634,24 @@ package = "JsonLib"
 adapter = "new"
 modes = ["tree", "document"]
 pure = true
+
+# The library on master at the time of pass 5 (#234, the last change to json_lib before it): runs of scalars write numbers in the usual form only,
+# a small gain of the writer in the fast mode; since `room-jump` also #210 to #233 (writeCanonical and mergePatch against their specifications, guarantees, tests).
+[[step]]
+commit = "228cd35"
+name = "usual-runs"
+title = "runs of scalars write numbers in the usual form only (#234)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "228cd35"
+name = "usual-runs-lean"
+title = "the same version, all in Lean (no routines in C)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+pure = true

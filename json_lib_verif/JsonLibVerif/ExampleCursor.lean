@@ -74,10 +74,11 @@ def reference (t : ByteArray) (o : ReadOptions := {}) : Option R := do
   | _, _ => none
 
 /-- Where the cursor reads a value it is the reference's, and the cursor answers exactly when `answers`, the same alone and
-inside other lines. -/
+inside other lines, and the same by `lineUnchecked` where the options fit. -/
 def agrees (t : ByteArray) (answers : Bool) (o : ReadOptions := {}) : Bool :=
   let c := cursor t o
-  c.isSome == answers && (c.isNone || c == reference t o) && cursorInside t o == c
+  c.isSome == answers && (c.isNone || c == reference t o) && cursorInside t o == c &&
+    (!fits o t || lineUnchecked readR o t 0 t.size.toUSize == c)
 
 def s (x : String) : ByteArray := x.toUTF8
 
@@ -149,6 +150,11 @@ def s (x : String) : ByteArray := x.toUTF8
 #guard agrees (s "{\"a\":1,\"b\":\"\",\"c\":[],\"e\":0}") false { limits := { maxDepth := some 4 } }
 #guard agrees (s "{\"a\":1,\"b\":\"\",\"c\":[],\"e\":0}") false { repeatedNames := .reject }
 #guard agrees (s "{\"a\":1,\"b\":\"\",\"c\":[],\"e\":0}") false { loneSurrogates := .reject }
+#guard agrees (s "{\"a\":1,\"b\":\"\",\"c\":[],\"e\":0}") false { limits := { maxBytes := some 100 } }
+#guard agrees (s "{\"a\":1,\"b\":\"\",\"c\":[],\"e\":0}") false { limits := { maxDigits := some 100 } }
+#guard agrees (s "{\"a\":1,\"b\":\"\",\"c\":[],\"e\":0}") false { limits := { maxStringLength := some 100 } }
+#guard agrees (s "{\"a\":1,\"b\":\"\",\"c\":[],\"e\":0}") false { skipBom := true }
+#guard agrees (s "{\"a\":1,\"b\":\"\",\"c\":[],\"e\":0}") true { repeatedNames := .keepFirst, loneSurrogates := .replace }
 
 -- the steps alone
 #guard (keyAt (s "{ \"name\" : 1}") 1 true).value == 10
