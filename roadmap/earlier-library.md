@@ -14,7 +14,8 @@ listed in the README under [If you used the earlier library](../README.md#if-you
     version of core adds.
   - To obtain a `Lean.Json`, write `(json% …).toLean` (`JsonLib.Interop`).
 * **Walking every value of a document** with `foldMembers` takes 1.15 to 1.35 times as long as walking a tree, because each name
-  is made again (V1 in `docs/proposals/performance.md`). A cache of names in `Doc` was tried and left out (V2).
+  is made again (V1 in `docs/proposals/performance.md`). A cache of names in `Doc` was tried and left out (V2): see
+  [`docs/trials/document-name-cache.md`](../docs/trials/document-name-cache.md).
 
 ## Reopen when
 
