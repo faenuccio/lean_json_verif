@@ -207,7 +207,7 @@ theorem zerosIn_entries {T : List Char} (hT : d.HasText T) : ∀ N : Nat,
   refine ⟨entry, ?_, ?_⟩
   · intro p es cs hN h hl q hq
     rcases h.uncons with ⟨rfl, rfl⟩ | ⟨e, r, c, cs, rfl, rfl, h1, h2⟩
-    · rw [zerosIn_eq, ite_eq_right (by simp at hq; omega)]; rfl
+    · rw [zerosIn_eq, ite_eq_right (by simp only [List.length_nil, Nat.add_zero] at hq; omega)]; rfl
     · have hl1 := (List.prefix_append e r).trans hl
       have he := sizeAt_eq h1 hl1
       have h2l := h1.two_le
@@ -220,7 +220,7 @@ theorem zerosIn_entries {T : List Char} (hT : d.HasText T) : ∀ N : Nat,
       rfl
   · intro p es ms hN h hl q hq
     rcases h.uncons with ⟨rfl, rfl⟩ | ⟨k₁, k₂, e, r, k, c, ms, rfl, rfl, hk, h1, h2⟩
-    · rw [zerosIn_eq, ite_eq_right (by simp at hq; omega)]; rfl
+    · rw [zerosIn_eq, ite_eq_right (by simp only [List.length_nil, Nat.add_zero] at hq; omega)]; rfl
     · have hl0 : e ++ r <+: d.index.toList.drop (2 * (p + 1)) := prefix_tail (l := [k₁, k₂]) hl
       have hl1 := (List.prefix_append e r).trans hl0
       have h1' : Entry T (2 * (p + 1)) e c := by simpa [Nat.mul_add] using h1

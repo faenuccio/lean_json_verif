@@ -418,8 +418,9 @@ of the value converted through the conversions of its nodes: not a node converte
 it reaches from the root or by a lookup (under `decodeWithin?` on a part of a document), and not integers it makes otherwise,
 such as from the digits in a string or with `JsonNumber.toInt?`, which has no limit. With a budget of 10000 the text above is
 refused at its third number, in about 1 ms (measured). They are slower than `fromBytes?`: about 2× on 8 MB of records and up
-to about 3.4× on arrays of plain integers (measured). The time goes mostly to reading through the index, where `fromBytes?`
-reads straight from the text; the extra pass over the numbers comes second. Called directly, outside these functions,
+to about 3.4× on arrays of plain integers (measured). The time goes to two things: reading through the index, where
+`fromBytes?` reads straight from the text, which is most of it on records; and the extra pass over the numbers, which is most
+of it on plain integers, where one that ends in 0 takes a slower path. Called directly, outside these functions,
 `fromBytes?`, `decode?`, `int?` and `nat?` have no budget, only `maxZeros`. Each call has a budget of its own; for many
 documents, such as lines, subtract the `zeros` of each from what is left.
 
