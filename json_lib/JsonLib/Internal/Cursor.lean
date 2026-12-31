@@ -283,7 +283,14 @@ its value, the position after it, and `false`. The rule for `first` is that of `
   if e = 0 then .fail else .ok x e
 
 /-- `line` without the test of `fits`, for a caller that has tested `fits o a` once for the text `a`, such as a buffer of many
-lines: where `fits o a` is `false` it may give a value that `Doc.parseBytes` would refuse (it ignores the limits, for one). -/
+lines. Where `fits o a` is `false` its answer may differ from that of `Doc.parseBytes`:
+
+* the limits are ignored, so a text over one of them can give a value;
+* `repeatedNames := .reject` is not enforced: a repeated name is accepted;
+* `loneSurrogates := .reject` is not enforced: a lone surrogate in a string can be accepted;
+* `skipBom := true` with a byte order mark at the start fails, where `Doc.parseBytes` skips the mark;
+* for a buffer of `USize.size` bytes or more, positions can wrap around, which gives results that are logically wrong. Memory
+  stays safe, since each access is a checked `uget`; and on 64-bit no buffer is that large. -/
 @[inline] def lineUnchecked {α : Type} (r : TextReader α) (o : ReadOptions) (a : @& ByteArray) (start stop : USize) :
     Option α :=
   match r o a start with
