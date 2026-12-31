@@ -7,20 +7,21 @@ later.
 
 ## Decided
 
-A request runs only once its issue carries the label `bench-approved`, added by someone with write access. The approval covers
-the issue text as it was when the label was added: an edit after that lapses it. The machine reads only the issue text, never
-comments, and polls GitHub rather than accepting connections.
+A request runs only once its issue carries the label `bench-approved`. The machine checks in the issue's timeline who added it
+(who may do so is question 4). The approval covers the issue text as it was when the label was added: an edit after that lapses
+it. The machine reads only the issue text, never comments, and polls GitHub rather than accepting connections.
 
 ## Proposed
 
 * **What it builds:** exact commits only, from an allowlist of repositories, with toolchains and inputs pinned by hash.
 * **How it runs:** as an unprivileged user, with no credential present while code is built or run. A separate step uploads the
-  results with a token that can only open results pull requests. The machine is never a self-hosted Actions runner.
+  results with a token whose only rights are to push to the machine's fork and open pull requests from it. The machine is never
+  a self-hosted Actions runner.
 * **How much:** one queue, a budget per request, and a cap per job and per day; a second label, `bench-long`, allows more.
-* **Provenance:** results pull requests come from an identity kept for the machine. Each results folder holds a manifest of
-  file hashes, the approved issue and the commits built, signed with a key that never leaves the machine (a file, not a commit
-  signature, since squash merges drop those). A CI check verifies the signature and the hashes on every change to
-  `bench/results/`.
+* **Provenance:** results pull requests come from an identity kept for the machine. Each results folder holds a manifest of file
+  hashes, the approved issue and the commits built, signed with a key that never leaves the machine (a file, not a commit
+  signature, since squash merges drop those). A CI check, with the public key kept outside `bench/results/`, verifies the
+  signature and the hashes of new results folders. It leaves out files written by people and results from before the cut-off.
 * **Machine files and human files apart:** the generated report is never edited; conclusions written by people go in a separate
   file, such as `findings.md`.
 
@@ -33,8 +34,10 @@ comments, and polls GitHub rather than accepting connections.
 5. **Earlier results:** keep those before a cut-off date as unsigned history?
 6. **Operator code:** where does the code that runs the machine live, and who reviews it?
 7. **Outsiders:** should the machine refuse issues opened by non-collaborators, even when labelled?
+8. **Code from forks:** GitHub serves a fork's commits by hash through this repository. Must the commits built be reachable from
+   a protected branch, or does the label mean that the approver has read the code?
 
 ## Done when
 
-The questions are answered, the machine follows these rules, and the CI check of the signed manifests runs on every change to
-`bench/results/`.
+The questions are answered, the machine follows these rules, and the CI check of the signed manifests runs on every new results
+folder.

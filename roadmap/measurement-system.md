@@ -25,7 +25,8 @@ is built:
 * **Applications as experiments.** Whole programs such as the con-leche checker, with their phases timed, inside the system
   rather than in separate branches.
 * **Requests that cannot overload or misuse the machine.**
-  - A run starts only after a maintainer approves it, best by merging its experiment file.
+  - A run starts only after a maintainer approves it, best by merging its experiment file; until then, by the label
+    `bench-approved`.
   - Only exact commits from known repositories are built, by an unprivileged user without credentials, with the network used
     only to fetch.
   - One queue, a declared budget for each request with a cap, a time limit for each job, and the state of each request visible
