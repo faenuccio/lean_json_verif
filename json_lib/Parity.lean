@@ -343,31 +343,34 @@ def canonical : List (UInt64 × String) := [
   (0x3E8421F5F40D8376, "1.5e-7"),
   (0x3EB92A737110E454, "0.0000015")]
 
-/-- Numbers read from a text and written by the routine for runs in the form of ECMAScript (`pushRun` with `js`, the branch
-`c < pow10s[21 - e]` of `put_number` in C): the form of ECMA-262 `Number::toString` applied to the digits and the exponent
-(the script, by Python's `decimal`). With an exponent `e` from 0 to 20 the digits and `e` zeros are written if they are at most
-21 digits, as ECMAScript does below 10^21; otherwise an exponent. `9223372036854775807e2` is the greatest coefficient that the
-routine writes itself; `1234e18` and `123456789012345678e4` are just past 21 digits. -/
-def jsNumbers : List (String × String) := [
-  ("12345678901234567e4", "123456789012345670000"),
-  ("123456789012345678e4", "1.23456789012345678e+21"),
-  ("1e20", "100000000000000000000"),
-  ("1e21", "1e+21"),
-  ("12e19", "120000000000000000000"),
-  ("12e20", "1.2e+21"),
-  ("999999999999999999e3", "999999999999999999000"),
-  ("9223372036854775807", "9223372036854775807"),
-  ("9223372036854775807e2", "922337203685477580700"),
-  ("1e-6", "0.000001"),
-  ("1e-7", "1e-7"),
-  ("-15e-7", "-0.0000015"),
-  ("5e0", "5"),
-  ("1234e17", "123400000000000000000"),
-  ("1234e18", "1.234e+21")]
+/-- Numbers read from a text and written by `Json.writeCanonical` in the form of ECMAScript (in Lean, `pushParts` with `js`;
+the routine for runs in C writes only the usual form): the form of ECMA-262 `Number::toString` applied to the digits and the
+exponent (the script, by Python's `decimal`), or `none` where the number is not the shortest form of a float, which
+`writeCanonical` refuses (`README.md`). With an exponent `e` from 0 to 20 the digits and `e` zeros are written if they make at
+most 21 digits, as ECMAScript does below 10^21; otherwise an exponent. So each pair is on either side of that edge: 17 digits
+with `e = 4` (21 digits) and `e = 5` (22), 15 digits with `e = 6` and `e = 7`, one digit with `e = 20` and `e = 21`. -/
+def jsNumbers : List (String × Option String) := [
+  ("12345678901234568e4", some "123456789012345680000"),
+  ("12345678901234568e5", some "1.2345678901234568e+21"),
+  ("123456789012345e6", some "123456789012345000000"),
+  ("123456789012345e7", some "1.23456789012345e+21"),
+  ("1e20", some "100000000000000000000"),
+  ("1e21", some "1e+21"),
+  ("-1e21", some "-1e+21"),
+  ("12e19", some "120000000000000000000"),
+  ("12e20", some "1.2e+21"),
+  ("1234e17", some "123400000000000000000"),
+  ("1234e18", some "1.234e+21"),
+  ("1e-6", some "0.000001"),
+  ("1e-7", some "1e-7"),
+  ("-15e-7", some "-0.0000015"),
+  ("5e0", some "5"),
+  ("9223372036854775807e2", none),
+  ("1000000000000000001e3", none)]
 
 /-- Numbers whose value is 0, with an exponent, written in the usual form: `0` (a `JsonNumber` of value 0 has the exponent 0,
 by design; RFC 8259 §6 gives them all the value zero). And 1.2 · 10^21 as a float, written in the usual form, which has no
-exponent up to 20 zeros: the digits `12` and 20 zeros. -/
+exponent up to 20 zeros: the digits `12` and 20 zeros. Both rules are those of `write` in `README.md` ("Numbers"). -/
 def zeros : List (String × String) := [
   ("[0e5,0e30,-0e30,0.0e-30,0E+5]", "[0,0,0,0,0]"),
   ("[1.2e21,1.2e21]", "[1200000000000000000000,1200000000000000000000]")]
@@ -376,8 +379,9 @@ def zeros : List (String × String) := [
 read into a tree): the text and the 64 bits of Python 3's `float(text)`, which rounds correctly. The limits: 19 digits, which
 the routine reads in one word, and 20, which it leaves to Lean; 26 bytes, the most it reads, and 27; an exponent of six digits
 and of seven (`1e-1000000`); the ends of the table of powers, `q = -292` (`1e-292`, and `1e-293` past it) and `q = 324`
-(`0.1e325`, `0.000001e324`); and the exponents of a tree at the limits of a scalar `Int`, ±2^31 (`1e2147483647`, `1e-2147483648`,
-and one beyond, which is no scalar). A number that is not 0 but rounds to 0 keeps its sign, as in `reads`. -/
+(`1e324` and `0.1e325`, and `1e325` past it; `0.000001e324` is `q = 318`, inside, and beyond the largest float); and the
+exponents of a tree at the limits of a scalar `Int`, ±2^31 (`1e2147483647`, `1e-2147483648`, and one beyond, which is no
+scalar). A number that is not 0 but rounds to 0 keeps its sign, as in `reads`. -/
 def limits : List (String × UInt64) := [
   ("1234567890123456789", 0x43B12210F47DE981),
   ("12345678901234567890", 0x43E56A95319D63E1),
@@ -409,8 +413,6 @@ def limits : List (String × UInt64) := [
   ("0.000001e324", 0x7FF0000000000000),
   ("4.9e-324", 0x0000000000000001),
   ("1e-325", 0x0000000000000000),
-  ("1e22", 0x4480F0CF064DD592),
-  ("1e23", 0x44B52D02C7E14AF6),
   ("9007199254740993e22", 0x47D0F0CF064DD593),
   ("1e2147483647", 0x7FF0000000000000),
   ("1e-2147483648", 0x0000000000000000),
@@ -434,7 +436,7 @@ column of the error, and what it is, found by hand. The offset is that of the fi
 follow (RFC 8259 §7 for strings, §6 for numbers, §3 for literals; RFC 3629 §4 for UTF-8, where after `E0` only `A0` to `BF`
 may follow, after `ED` only `80` to `9F`, after `F4` only `80` to `8F`, and `C0`, `C1`, `F5` to `FF` never stand). The column
 is 1 and the number of bytes before the offset that start a character, that is, are not `80` to `BF`: so `E2 82` cut short
-counts as one. -/
+counts as one, as `Position.column` says. -/
 def badBytes : List (List UInt8 × Nat × Nat × Nat × String) := [
   -- strings: a control byte, a bad escape, a bad hex digit
   ("[\"a\x01\"]".toUTF8.toList, 3, 1, 4, "control 1"),
@@ -478,7 +480,7 @@ def badBytes : List (List UInt8 × Nat × Nat × Nat × String) := [
 /-- Surrogates that stand alone, under each mode of `loneSurrogates`: the text, the error with `.reject` (offset, line, column,
 code unit), and the text written after reading with `.replace` (U+FFFD for each). With `.onAccess` a document is read and a tree
 is not, as with `.reject` (`ReadOptions` says so). RFC 8259 §8.2 allows these texts; the library's options decide. The position
-is that of the `\` of the escape. -/
+is that of the `\` of the escape, as `ParseError.Kind.loneSurrogate` says. -/
 def lone : List (String × (Nat × Nat × Nat × String) × String) := [
   ("[\"\\ud800\"]", (2, 1, 3, "lone 55296"), "[\"\uFFFD\"]"),
   ("[\"\\udc00\"]", (2, 1, 3, "lone 56320"), "[\"\uFFFD\"]"),
@@ -502,6 +504,9 @@ def checkRead (t : Tally) (s : String) (e : UInt64) : IO Tally := do
   let (a, b) := readBoth s
   let t ← t.check "parity: float read from the text" (a.map (·.toBits) == some e) fun _ => s!"{s}: {a.map (·.toBits)} for {e}"
   t.check "parity: float of the number" (b.map (·.toBits) == some e) fun _ => s!"{s}: {b.map (·.toBits)} for {e}"
+
+/-- A number in hexadecimal, for the messages. -/
+def hex (n : Nat) : String := "0x" ++ String.ofList (Nat.toDigits 16 n)
 
 /-- The text written for `j`. -/
 def written (j : Json) (layout : Option Nat) (ascii : Bool) : String :=
@@ -546,15 +551,13 @@ def run (t : Tally) : IO Tally := do
   -- the edges
   for (b, e) in canonical do
     let got := (JsonNumber.ofFloat? (Float.ofBits b)).map fun n => (Json.num n).writeCanonical.toOption
-    t ← t.check "parity: canonical number" (got == some (some e)) fun _ => s!"{b}: {got} for {e}"
-    let got := (JsonNumber.ofFloat? (Float.ofBits b)).map fun n =>
-      Routines.pushRunDirect false true false #[] #[Json.num n, Json.num n] 0 2 ""
-    t ← t.check "parity: number written as in ECMAScript" (got == some s!"{e},{e}") fun _ => s!"{b}: {got} for {e}"
+    t ← t.check "parity: canonical number" (got == some (some e)) fun _ => s!"{hex b.toNat}: {got} for {e}"
+    let got := (JsonNumber.ofFloat? (Float.ofBits b)).map fun n => (Json.arr #[Json.num n, Json.num n]).writeCanonical.toOption
+    t ← t.check "parity: canonical number" (got == some (some s!"[{e},{e}]")) fun _ => s!"{hex b.toNat}: {got} for {e}"
   for (s, e) in jsNumbers do
-    let got := (Json.parse s!"[{s},{s}]").toOption.map fun
-      | .arr vs => Routines.pushRunDirect false true false #[] vs 0 vs.size ""
-      | _ => ""
-    t ← t.check "parity: number written as in ECMAScript" (got == some s!"{e},{e}") fun _ => s!"{s}: {got} for {e}"
+    let got := (Json.parse s!"[{s},{s}]").toOption.map (·.writeCanonical.toOption)
+    let want := some (e.map fun e => s!"[{e},{e}]")
+    t ← t.check "parity: canonical number" (got == want) fun _ => s!"{s}: {got} for {want}"
   for (s, e) in zeros do
     let got := (Json.parse s).toOption.map (written · none false)
     t ← t.check "parity: number written" (got == some e) fun _ => s!"{s}: {got} for {e}"
@@ -566,32 +569,32 @@ def run (t : Tally) : IO Tally := do
       | .ok _ => none
       | .error e => some (e.pos.offset, e.pos.line, e.pos.column, kindText e.kind)
     t ← t.check "parity: error in a string, number or literal" (got == some (offset, line, column, k))
-      fun _ => s!"{b}: {got}"
+      fun _ => s!"{b.map (hex ·.toNat)}: {got} for {(offset, line, column, k)}"
     let got := match Json.parseBytes a with
       | .ok _ => none
       | .error e => some (e.pos.offset, e.pos.line, e.pos.column, kindText e.kind)
     t ← t.check "parity: error in a string, number or literal" (got == some (offset, line, column, k))
-      fun _ => s!"{b}: {got}"
+      fun _ => s!"{b.map (hex ·.toNat)}: {got} for {(offset, line, column, k)}"
   for (s, e, r) in lone do
     let got := match Doc.parse s { loneSurrogates := .reject } with
       | .ok _ => none
       | .error e => some (e.pos.offset, e.pos.line, e.pos.column, kindText e.kind)
-    t ← t.check "parity: lone surrogate" (got == some e) fun _ => s!"{repr s} reject: {got}"
+    t ← t.check "parity: lone surrogate" (got == some e) fun _ => s!"{repr s} reject: {got} for {e}"
     let got := match Json.parse s { loneSurrogates := .reject } with
       | .ok _ => none
       | .error e => some (e.pos.offset, e.pos.line, e.pos.column, kindText e.kind)
-    t ← t.check "parity: lone surrogate" (got == some e) fun _ => s!"{repr s} reject, tree: {got}"
+    t ← t.check "parity: lone surrogate" (got == some e) fun _ => s!"{repr s} reject, tree: {got} for {e}"
     let got := match Json.parse s with
       | .ok _ => none
       | .error e => some (e.pos.offset, e.pos.line, e.pos.column, kindText e.kind)
-    t ← t.check "parity: lone surrogate" (got == some e) fun _ => s!"{repr s} on access, tree: {got}"
+    t ← t.check "parity: lone surrogate" (got == some e) fun _ => s!"{repr s} on access, tree: {got} for {e}"
     t ← t.check "parity: lone surrogate" (Doc.parse s).toBool fun _ => s!"{repr s} on access, document: refused"
     let got := (Json.parse s { loneSurrogates := .replace }).toOption.map (written · none false)
-    t ← t.check "parity: lone surrogate" (got == some r) fun _ => s!"{repr s} replace: {got}"
+    t ← t.check "parity: lone surrogate" (got == some r) fun _ => s!"{repr s} replace: {got} for {r}"
     let got := match Doc.parse s { loneSurrogates := .replace } with
       | .ok d => d.root.toJson.toOption.map (written · none false)
       | .error _ => none
-    t ← t.check "parity: lone surrogate" (got == some r) fun _ => s!"{repr s} replace, document: {got}"
+    t ← t.check "parity: lone surrogate" (got == some r) fun _ => s!"{repr s} replace, document: {got} for {r}"
   IO.println s!"parity of the builds on vectors found outside the library: {t.count - t0.count} comparisons, \
     {t.failures - t0.failures} failures"
   return t

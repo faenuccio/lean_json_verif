@@ -19,7 +19,9 @@ structure Position where
   offset : Nat
   /-- from 1 -/
   line : Nat
-  /-- in characters, from 1 -/
+  /-- In characters, from 1: one plus the number of bytes after the last line feed before `offset` that start a character,
+  that is, that are not `0x80` to `0xBF`. In bytes that are not UTF-8 each such byte counts as one, so a sequence cut short,
+  as `E2 82`, counts as one character (`Doc.positionFrom`). -/
   column : Nat
   deriving DecidableEq, Repr
 
@@ -48,7 +50,8 @@ inductive ParseError.Kind where
   | overLimit (which : LimitKind) (bound : Nat)
   /-- The options refuse repeated names, and an object has this name twice; the position is that of the later one. A lone surrogate in the name is shown as U+FFFD. -/
   | repeatedName (name : String)
-  /-- The options refuse surrogates that stand alone, and an escape such as `\ud800` denotes one, with this code unit. -/
+  /-- The options refuse surrogates that stand alone, and an escape such as `\ud800` denotes one, with this code unit. The
+  position is that of the `\` of that escape. -/
   | loneSurrogate (unit : UInt16)
   deriving DecidableEq, Repr
 

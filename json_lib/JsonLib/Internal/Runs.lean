@@ -57,28 +57,29 @@ c_routine @[extern "json_lib_scalar_end"] def scalarEndC (values : @& Array Json
 c_routine @[csimp] theorem scalarEnd_c : @scalarEnd = @scalarEndC := by funext vs n i; rfl
 
 /-- The elements (or members) from `i` to `j - 1` in the compact layout: a comma before each but the first of the array or
-object, for a member its name and a colon, then the value as `pushScalar` writes it. -/
-def pushRun (ascii js isObject : Bool) (names : @& Array String) (values : @& Array Json) (i j : @& Nat) (out : String) :
+object, for a member its name and a colon, then the value as `pushScalar` writes it, in the usual form of numbers (not that of
+ECMAScript, which only `writeCanonical` uses, and which does not go through runs). -/
+def pushRun (ascii isObject : Bool) (names : @& Array String) (values : @& Array Json) (i j : @& Nat) (out : String) :
     String :=
   if i < j then
     let out := if i = 0 then out else out.push ','
     let out := if isObject then (pushString ascii out (names.getD i "")).push ':' else out
-    pushRun ascii js isObject names values (i + 1) j (pushScalar ascii js out (values.getD i .null))
+    pushRun ascii isObject names values (i + 1) j (pushScalar ascii false out (values.getD i .null))
   else out
 termination_by j - i
 
 -- `pushRun` in C (`json_lib_push_run`). The routine reads the values as the compiled program lays out `Json` in memory; see
 -- "What has to be trusted" in `README.md`.
-c_routine @[extern "json_lib_push_run"] def pushRunC (ascii js isObject : Bool) (names : @& Array String)
-    (values : @& Array Json) (i j : @& Nat) (out : String) : String := pushRun ascii js isObject names values i j out
-c_routine @[csimp] theorem pushRun_c : @pushRun = @pushRunC := by funext ascii js o ns vs i j out; rfl
+c_routine @[extern "json_lib_push_run"] def pushRunC (ascii isObject : Bool) (names : @& Array String)
+    (values : @& Array Json) (i j : @& Nat) (out : String) : String := pushRun ascii isObject names values i j out
+c_routine @[csimp] theorem pushRun_c : @pushRun = @pushRunC := by funext ascii o ns vs i j out; rfl
 
 -- `allCopied` from the start, which the routine for runs calls for strings of more than 32 bytes.
 c_routine @[export json_lib_all_copied_lean] def allCopiedOwned (ascii : Bool) (s : String) : Bool := allCopied ascii s 0
 
 -- `pushParts`, which the routine for runs calls for a number whose coefficient or exponent is not a scalar.
-c_routine @[export json_lib_push_parts_lean] def pushPartsOwned (out : String) (neg : Bool) (coeff : Nat) (exp : Int)
-    (js : Bool) : String := pushParts out neg coeff exp js
+c_routine @[export json_lib_push_parts_lean] def pushPartsOwned (out : String) (neg : Bool) (coeff : Nat) (exp : Int) :
+    String := pushParts out neg coeff exp false
 
 /-- How far a run may go: the number of elements, or of members (pairs of a name and a value). -/
 @[inline] def runBound (isObject : Bool) (names : @& Array String) (values : @& Array Json) : Nat :=
@@ -104,7 +105,7 @@ def writePlain (ascii : Bool) (room : Nat) (isObject : Bool) (names : @& Array S
         isScalar (values.getD (i + 1) .null) = true then
       writePlain ascii room isObject names values
         (scalarEnd values (runBound isObject names values) (i + 2)) depth
-        (pushRun ascii false isObject names values i
+        (pushRun ascii isObject names values i
           (scalarEnd values (runBound isObject names values) (i + 2)) out)
     else
       let out := if i = 0 then out else out.push ','
@@ -152,7 +153,7 @@ theorem writeNear_run {ascii : Bool} {room : Nat} {o : Bool} {ns : Array String}
     ∀ (m i j : Nat) (out : String), j - i = m → i ≤ j → j ≤ vs.size → (o = true → j ≤ ns.size) →
     (∀ k (hk : k < vs.size), i ≤ k → k < j → isScalar vs[k] = true) →
     writeNear (m := Id) pure plainSpace true ascii room o ns vs i d out =
-      writeNear (m := Id) pure plainSpace true ascii room o ns vs j d (pushRun ascii false o ns vs i j out) := by
+      writeNear (m := Id) pure plainSpace true ascii room o ns vs j d (pushRun ascii o ns vs i j out) := by
   intro m
   induction m with
   | zero =>

@@ -373,6 +373,11 @@ def careful : ReadOptions where
   "line 1, column 1: the integer would need more than 100 zeros after its digits (maxZeros)"
 ```
 
+**Places of errors.** The offset of a `ParseError` is that of the first byte after which no JSON text can follow (or the end
+of the text). The column counts characters: one plus the number of bytes since the last line feed that start one, that is, are
+not `0x80` to `0xBF`; in bytes that are not UTF-8 each such byte counts, so `E2 82` cut short counts as one. A lone surrogate
+refused by `loneSurrogates := .reject` is reported at the `\` of its escape.
+
 **Memory.** Set `maxBytes` for input from others. It is checked before the parser reads or copies the bytes, also where a byte
 order mark is skipped; a `String` (`Doc.parse`, `Json.parse`, `fromString?`) is first turned into bytes, which is one full copy.
 For `parseBytes` and `fromBytes?` the limit applies to bytes already in memory, so bound what you read or receive first, as
@@ -407,6 +412,11 @@ and `toLeanUpTo?` take the limit, and `toInt?`, `toNat?`, `toRat` and `toLean` h
 a text.
 
 `-0` and `-0.0` are read as the float 0.0, because as numbers they are 0. `-1e-400` is not 0 and is rounded to -0.0.
+
+`write` puts a number in a form that depends on its value only: all its digits, with no exponent, unless that takes more than 20
+zeros at the end (`1.2e21` is `1200000000000000000000`, `1.2e22` is `1.2e+22`) or the number is below 10^-6 with more than six
+places (`1e-7`). A number whose value is 0, as `0e5`, `-0` or `0.0e-30`, is written `0`. `writeCanonical` follows ECMAScript
+instead, which writes an exponent from 10^21 on (`1.2e+21`).
 
 ### Streams
 
@@ -1125,7 +1135,7 @@ is trusted is that each routine gives what its definition gives, for every input
 | `json_lib_string_end` | `stringEnd a i esc` | `JsonLib/Internal/Index.lean` | the end of a string and whether it has an escape, UTF-8 checked; called after the first 16 bytes, which Lean looks at (`stringEndWithC`) |
 | `json_lib_index_text` | `indexText a` | `JsonLib/Internal/Index.lean` | the index of a document (`Doc.parse`), token after token as `go` makes it; where a token is not right or its entry does not fit in a word, `go` goes on from the token before (`indexFrom`) |
 | `json_lib_scalar_end` | `scalarEnd values n i` | `JsonLib/Internal/Runs.lean` | the first position from `i` on, below `n` and the size, that holds an array or object: the tag of each value, without a call |
-| `json_lib_push_run` | `pushRun ascii js isObject names values i j out` | `JsonLib/Internal/Runs.lean` | the elements (or members) from `i` to `j - 1` of an array (or object) that are not arrays or objects, in the compact layout, by one call: commas, names and colons, `null`, `true`, `false`, numbers as `pushParts` writes them (the digits eight at a time at their final place; a coefficient or exponent that is not a scalar goes to `pushParts` in Lean), strings as `pushString` (up to 32 bytes looked at by words of 8 and copied by overlapping stores, longer ones checked by `allCopied` in Lean, those with something to escape as `json_lib_push_string`); room is asked for once for each value and grows as the runtime grows a string (from 64 KiB, at once to 640 KiB). `writePlain` uses it for two or more such values in a row; `writePlain_eq` proves that `writePlain` writes what `writeNear` writes. Only in the fast mode (`write_runs`); all in Lean, the default, `write` stays `writeNear` |
+| `json_lib_push_run` | `pushRun ascii isObject names values i j out` | `JsonLib/Internal/Runs.lean` | the elements (or members) from `i` to `j - 1` of an array (or object) that are not arrays or objects, in the compact layout, by one call: commas, names and colons, `null`, `true`, `false`, numbers as `pushParts` writes them in the usual form (`writeCanonical` writes the form of ECMAScript in Lean; the digits eight at a time at their final place; a coefficient or exponent that is not a scalar goes to `pushParts` in Lean), strings as `pushString` (up to 32 bytes looked at by words of 8 and copied by overlapping stores, longer ones checked by `allCopied` in Lean, those with something to escape as `json_lib_push_string`); room is asked for once for each value and grows as the runtime grows a string (from 64 KiB, at once to 640 KiB). `writePlain` uses it for two or more such values in a row; `writePlain_eq` proves that `writePlain` writes what `writeNear` writes. Only in the fast mode (`write_runs`); all in Lean, the default, `write` stays `writeNear` |
 
 For each routine, what the C assumes of its inputs and of the runtime, the theorem about the definition it replaces, its checks
 with their counts, and the lines and branches of `routines.c` that the checks run: [the routines in
