@@ -12,6 +12,7 @@ public import JsonLibVerif.TreeAccess
 public import JsonLibVerif.Lookup
 public import JsonLibVerif.Pointer
 public import JsonLibVerif.PointerSpec
+public import JsonLibVerif.Budget
 public import JsonLib.Stream
 public import JsonSpec.Spec.Rfc8785
 public import JsonSpec.Spec.Rfc7396
