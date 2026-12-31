@@ -20,8 +20,9 @@ it. The machine reads only the issue text, never comments, and polls GitHub rath
 * **How much:** one queue, a budget per request, and a cap per job and per day; a second label, `bench-long`, allows more.
 * **Provenance:** results pull requests come from an identity kept for the machine. Each results folder holds a manifest of file
   hashes, the approved issue and the commits built, signed with a key that never leaves the machine (a file, not a commit
-  signature, since squash merges drop those). A CI check, with the public key kept outside `bench/results/`, verifies the
-  signature and the hashes of new results folders. It leaves out files written by people and results from before the cut-off.
+  signature, since squash merges drop those). A CI check, with the public key kept where only maintainers may change it,
+  verifies the signature and the hashes on every change to a signed results folder. It leaves out files written by people and
+  any unsigned earlier results (question 5).
 * **Machine files and human files apart:** the generated report is never edited; conclusions written by people go in a separate
   file, such as `findings.md`.
 
@@ -39,5 +40,5 @@ it. The machine reads only the issue text, never comments, and polls GitHub rath
 
 ## Done when
 
-The questions are answered, the machine follows these rules, and the CI check of the signed manifests runs on every new results
-folder.
+The questions are answered, the machine follows these rules, and the CI check of the signed manifests runs on every change to a
+signed results folder.
