@@ -34,6 +34,8 @@
     "JsonLib.Guarantee.error_found",
     "JsonLib.Guarantee.error_limit_first",
     "JsonLib.Guarantee.error_limit_bytes",
+    "JsonLib.Guarantee.index_size",
+    "JsonLib.Guarantee.doc_nodes",
     "JsonLib.Guarantee.error_option_first",
     "JsonLib.Guarantee.error_line",
     "JsonLib.Guarantee.json_error",

@@ -385,11 +385,36 @@ For `parseBytes` and `fromBytes?` the limit applies to bytes already in memory, 
 that would go beyond the limit before it appends it, so it keeps at most the limit; `Doc.parseStream` reads each piece of 64 KB
 from the stream before it feeds it, so it reads at most one piece beyond the limit. `Doc.foldLines` and `LineReader` keep at
 most `maxBytes + 4` bytes of a line (and with `blocks := true` one block of 64 KB), but read a line that is too long to its end
-before they report it. The index grows with the length of the text. The other limits are checked when the index is complete, so
-`maxDepth` protects the program that uses the document, but does not bound the memory for the index. For most texts the finished
-index takes at most 4 bytes for each byte of text. While `[[[…]]]` is read, more is needed: 16 bytes for each byte of text were
-measured at a depth of 4 million. Beyond that depth it grows further: 26 at 20 million (a text of 40 MB, 1.2 GB in all) and 30
-at 60 million.
+before they report it.
+
+**The index, proved and measured.** `maxBytes` is the only limit checked before the text is indexed; the other limits are
+checked when the index is complete, so `maxDepth`, `maxDigits` and `maxStringLength` protect the program that uses the document
+but do not bound the memory for the index. (A text that is not JSON is reported as such before any of them, wherever the error
+stands; `maxBytes` comes before both.) What bounds the index is the length of the text. Proved (`index_size`): the index that
+the indexer returns for a text of `n` bytes has at most `n` entries, and where it stops at an error, at most as many arrays and
+objects are open as there are entries (for a text that is JSON the depth is 0 by definition, so this says something only where
+the indexer stops), whether the text is JSON or not. The proof keeps these bounds as an invariant of each
+step, and since the indexer only appends entries, no index it holds on the way is larger than the one it returns. A document has
+at most one node for each byte (`doc_nodes`). Not proved, but read from the code: in the default build an entry is one word of
+an array (8 bytes), and a big number of about 32 bytes more for an array or object with 2^22 entries or more inside it, for a
+string or number of 2^21 or 2^22 bytes or more, and for any value or name that begins at 2^38 bytes or later; an open array or
+object is a cell of 24 bytes. For a text of 1 MiB (2^20 bytes) or more room for `n + 2` words is reserved at once and the array never grows (the
+operating system provides only the part that is written); a shorter text starts with `n / 8 + 1` words, and the array doubles,
+the old copy held while the new one is filled. The routine of the fast mode keeps entries and open arrays in buffers of its own
+that double, and copies the entries into an array at the end ([sizes](../docs/documentation/routines.md#sizes-and-offsets)).
+So indexing a text of `n` bytes takes at most about `32 n` bytes beyond the text in the default build, and `48 n` in the fast
+mode; with `maxBytes := some m`, a fixed bound for every request. The peaks reach these bounds only for arrays that are opened
+and never closed; for common documents they are a few bytes for each byte. Peak resident memory of `Doc.parseBytes` beyond
+that of reading the file, in bytes for each byte of a text of 40 MB (measured on one machine, Apple Silicon, macOS):
+
+| text | default | fast mode |
+|---|---|---|
+| `[[[…[` never closed (not JSON) | 32.1 | 48.1 |
+| `[[[…]]]`, 20 million deep | 28.7 | 34.3 |
+| `{"a":{"a":…0}}`, 6.7 million deep | 10.4 | 13.1 |
+| `[1,1,…,1]`, 20 million numbers; also cut, or wrong at the end | 4.0 | 8.0 |
+| `[[],[],…]` | 2.7 | 5.3 |
+| records of 48 bytes (`{"id":…,"name":…,"tags":[…]}`) | 1.5 | 3.0 |
 
 **Numbers.** Reading a text is harmless: a number is kept exactly as a `JsonNumber`, a coefficient and an exponent, and
 `JsonNumber`, `Float` and the integers of fixed size take time that grows with the length of the text only. A conversion to
@@ -864,6 +889,11 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   at its beginning.
 * `Doc.parse_error`, `Json.parse_error`: where a text is not JSON, the bytes before the reported offset can be
   continued to a JSON text, and with the next byte they cannot; or the text ends there too early.
+* `Internal.indexText_size`, `Internal.go_size` (`IndexSize.lean`): the index that the indexer returns for a text of `n` bytes
+  has at most `n` entries, and where it stops at an error at most as many open arrays and objects as entries (for a complete
+  index the depth is 0 by definition), whether the text is JSON or not; the proof keeps the bounds as an invariant of each step, and the indexer only appends entries, so no index on
+  the way is larger than the one returned. A document has at most one node for each byte (`Doc.node?_lt`). What that costs in memory is measured, not proved (see
+  [Options and untrusted input](#options-and-untrusted-input)).
 * `toJson` (`Says.toJson`): the tree of a node is the value that the policy gives to what the node says, and an error
   exactly if it gives none.
 * Nodes: the constructor of `Doc.Node` is private, so that nobody makes a node by accident of a number that is none. This is no

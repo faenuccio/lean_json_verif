@@ -7,6 +7,7 @@ is stated here again under a name of its own, and where possible in simpler word
 module
 
 public import JsonLibVerif.First
+public import JsonLibVerif.IndexSize
 public import JsonLibVerif.Members
 public import JsonLibVerif.Found
 public import JsonLibVerif.WriteAscii
@@ -265,6 +266,13 @@ theorem error_limit_bytes {a : ByteArray} {o : ReadOptions} {p : Position} {n : 
       (o.limits.maxBytes = some n ∧ p.offset = Doc.bodyStart a o + n ∨ n = USize.size - 1 ∧ p.offset = 0) :=
   have h' := Doc.parse_limit_bytes h
   ⟨h'.1, h'.2.imp (And.imp_right (congrArg Position.offset ·)) (And.imp_right (congrArg Position.offset ·))⟩
+
+theorem index_size (a : ByteArray) (hs : a.size < USize.size) :
+    (Internal.indexText a).entries ≤ a.size ∧ (Internal.indexText a).depth ≤ (Internal.indexText a).entries :=
+  Internal.indexText_size a hs
+
+theorem doc_nodes (d : Doc) (e : Nat) (h : (d.node? e).isSome) : e < 2 * d.bytes.size :=
+  Doc.node?_lt d e h
 
 theorem error_option_first {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parseBytes a o = .error e)
     (hk : (∃ s, e.kind = .repeatedName s) ∨ ∃ u, e.kind = .loneSurrogate u) :

@@ -90,6 +90,10 @@ shortTitle := "Guarantees"
 
 {guarantee JsonLib.Guarantee.error_limit_bytes}
 
+{guarantee JsonLib.Guarantee.index_size}
+
+{guarantee JsonLib.Guarantee.doc_nodes}
+
 {guarantee JsonLib.Guarantee.error_option_first}
 
 {guarantee JsonLib.Guarantee.error_line}

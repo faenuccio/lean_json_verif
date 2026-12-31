@@ -135,6 +135,18 @@ it in the build with the sanitizers (`-K sanitize=true`, CI job `sanitize`); the
 The push of the digits after the point for a `Nat` that is not a scalar (`json_lib_push_point` with `f = SIZE_MAX`) would write
 about 2^64 zeros, as the definition would write at least 2^63; the library never gives such an `f`.
 
+The memory of `index_text`, in entries `e` and open arrays and objects `d` of a text of `n` bytes: the index of the definition has
+`e <= n` and `d <= e` for the index returned, and since entries are only appended, no index on the way is larger (`index_size`,
+proved for `indexText`, which the routine computes). The entries are words in a
+buffer that starts at the larger of 256 and `n / 8 + 64` words and doubles when full (with `realloc`, so the old and the new
+buffer can be held at once: at most three times the words at the moment it grows), and are copied at the end into an array of
+`e` words while the buffer is still held. The open arrays and objects are one word each in a second buffer that starts at 64 words
+on the machine stack and doubles in the same way; it is freed before the copy. Where the routine stops (a text that is not JSON,
+or an entry that does not fit in a word), each open array or object becomes a `Stack` cell of 24 bytes, and the array is made
+with room for the entries `go` may still push (`reserved`). So the routine holds at most about 24 bytes for each entry and 24
+for each open array or object, and never more than about 48 bytes for each byte of the text; this is read from the code, not
+proved, and measured in `json_lib/README.md` ("Options and untrusted input").
+
 ## What the checks cannot see
 
 * Lean allocates its objects with mimalloc, whose blocks AddressSanitizer does not see. Under the sanitizers the arrays and
