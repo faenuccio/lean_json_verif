@@ -18,6 +18,9 @@ What makes the repository harder to read is set out below, roughly in order. Eac
   `json_spec/JsonSpec/Tests/Rfc7396.lean` point to it too, so it and `CREDITS.md` need a paragraph for RFC 7396.
 * The optional C routines are called "the fast mode" in `json_lib/README.md` and `docs/documentation/`, but `cRoutines` in the
   README. `docs/proposals/performance.md` gives `-K fast=true`, which is now ignored (#249).
+* Some text still describes the standalone guarantees page that the usage guide replaced: `README.md` (line 7), the header of
+  `.github/workflows/docs.yml`, `docs/site/scripts/pages.lean` and `CREDITS.md`. `docs/proposals/api-stage.md` ("As TODO.md §7
+  notes") refers to the old `TODO.md` as if it were current.
 * `docs/proposals/index.md` does not list `yyjson-study.md`. `docs/proposals/` mostly holds finished designs; `design/` may be a
   better name.
 * `README.md`:
@@ -60,7 +63,8 @@ What makes the repository harder to read is set out below, roughly in order. Eac
 
 ## Scripts
 
-* `bench/bench.py` needs Python 3.11 (for `tomllib`) and says so nowhere; add a PEP 723 header and a version check.
+* The suite needs Python 3.11 (for `tomllib`, in `bench/suite/`). `bench/README.md` says so, but `bench/bench.py` has neither a
+  PEP 723 header nor a version check, so an older Python fails with an unclear error.
 * `bench/floors/run.sh` fixes CPU 2 of the reference machine and leaves an argument unquoted.
 * `examples/run.sh` misuses `$@` and leaves its temporary folder behind when a check fails.
 * `bench/scripts/reject_inputs.py` was written for one investigation and fails without an argument.

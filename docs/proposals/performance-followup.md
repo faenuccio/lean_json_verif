@@ -104,7 +104,7 @@ The initial local work is **the con-leche feasibility check and preparation of O
 
 ### Parallel work on the development machine
 
-Use the available agent slots for independent work. The coordinator assigns a branch or worktree to each agent making edits and gives reviewers a specific revision. Source investigation, proof review, documentation, and independent edits can overlap. Keep the existing rule of one `lake build` at a time, including across worktrees. Queue CPU- or memory-heavy checks with the coordinator. Before a local A/B timing run, pause other builds and heavy tests so both variants get comparable conditions. Agents can continue light review and writing during the run. [Roadmap](../../ROADMAP.md)
+Use the available agent slots for independent work. The coordinator assigns a branch or worktree to each agent making edits and gives reviewers a specific revision. Source investigation, proof review, documentation, and independent edits can overlap. Keep the existing rule of one `lake build` at a time, including across worktrees. Queue CPU- or memory-heavy checks with the coordinator. Before a local A/B timing run, pause other builds and heavy tests so both variants get comparable conditions. Agents can continue light review and writing during the run. [Contributing guide, planned](../../roadmap/contributing-guide.md)
 
 ### Precise benchmark request queue
 

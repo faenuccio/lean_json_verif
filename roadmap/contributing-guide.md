@@ -8,7 +8,8 @@ What it must cover:
 * **Layout.** The packages `json_spec`, `json_lib`, `json_lib_verif` and `json_lib_fuzz`, `examples/`, `bench/`, `docs/`. Each
   has its own lakefile: run `lake` inside the package directory. There is no lakefile at the root. The root `lean-toolchain`
   is the packages' one, which CI keeps equal to theirs, so that editors and tools started at the root get the same Lean.
-* **Building.** The default build is all Lean. The C routines are opt-in with `-K cRoutines=true`, and `pure` wins over it.
+* **Building.** The default build is all Lean. The C routines are opt-in with `-K cRoutines=true`. The option `pure`, which
+  forces an all-Lean build, takes precedence if both are given.
 * **Testing.**
   - `lake test`;
   - the growth checks (`ulimit -d` is not available on macOS; `GROWTH_LIMITED`);

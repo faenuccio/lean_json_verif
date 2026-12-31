@@ -1,6 +1,6 @@
 # Toolchain upgrades
 
-**Planned, ongoing.** The packages use Lean `v4.37.0` and need nothing beyond the toolchain. CI fails on warnings and checks that
+**Planned; ongoing.** The packages use Lean `v4.37.0` and need nothing beyond the toolchain. CI fails on warnings and checks that
 the `lean-toolchain` files agree.
 
 Upgrade early and regularly: the cost grows with the amount of proof. The points of friction are known:

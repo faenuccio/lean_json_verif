@@ -13,7 +13,7 @@
   malformed lines matter.
 * **Derived readers and writers keep to the stack.** A recursive type is read by a recursive function; today the advice is
   to give `maxDepth` for texts from others.
-* **Round trips with maps or a `Json`** inside derived types.
+* **Round trips with maps or a `Json`** inside derived types (listed under "Not there yet" in the same README).
 * **Errors:** that `expected` lists all that could stand at the position, and which of several errors a reader returns.
 
 What cannot be proved inside Lean's logic, and stays trusted: that a read in `IO` returns the next bytes of the stream.

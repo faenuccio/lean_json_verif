@@ -1,6 +1,6 @@
 # Measurement system
 
-**Planned, later.** The present suite in [`bench/`](../bench/README.md) is well controlled, but each experiment is written by
+**Planned; later.** The present suite in [`bench/`](../bench/README.md) is well controlled, but each experiment is written by
 hand. A request is a long issue in prose, the number of processes is fixed in advance, and merged passes are copies of the ones
 before. A successor would keep the controls and remove the hand work. The ideas, to be turned into a proposal before any of it
 is built:
