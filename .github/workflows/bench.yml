@@ -1,16 +1,25 @@
-name: Benchmark suite
+name: Benchmark setup check
 
-# `bench.py test`, the tests of the suite itself, then `bench.py check` on Linux and on macOS: the suite builds our library at one step,
-# with the drivers of Python and of serde_json, runs each driver once on two small points, and compares their results (see "Linux and elsewhere" in bench/README.md). Nothing is
-# timed: this shows that the general part of the suite works on both systems, not how fast anything is. It runs only when
-# something in bench/ or this file changes, but not when only results do (bench/results/ holds data, not the suite), and takes a
-# few minutes. A pull request is checked on Linux only; macOS runs on master after a change, every Monday, and on demand.
+# This workflow checks that the benchmark suite in bench/ works. It measures nothing: no time it sees is kept, compared or reported, and a
+# hosted runner could not give a time worth keeping. Speed is measured by hand, on a quiet Linux machine (see bench/README.md). Here:
+#
+# * suite: lint the code of the suite, then `bench.py test`, the tests of the suite itself (configuration, statistics, reports on stored
+#   results, a tiny run of the pinned Python). Seconds.
+# * plan: `bench.py affected` decides which drivers the change can break (suite/affected.py prints each with the reason), and
+# * check: builds each of them and runs `bench.py check` on small points, in one job for each language or step, so that a failure names its
+#   driver and the builds run side by side; then a tiny run of each, through the timing harness. On a pull request only the drivers
+#   affected; weekly, after a push to master that affects a driver, and on demand every driver, on Linux and those that build there on macOS
+#   (see "Linux and elsewhere" in bench/README.md).
+#
+# Builds are cached, keyed by what they are made from; the suite itself rebuilds whatever is out of date (`bench.py build` compares each
+# driver with its sources). Caches are saved only on master, so a pull request cannot put anything into them. json_lib/ is in the paths
+# because the library as it is (`current`, in both builds) is checked too, against the adapter of the drivers.
 on:
   pull_request:
-    paths: ["bench/**", "!bench/results/**", ".github/workflows/bench.yml"]
+    paths: ["bench/**", "!bench/results/**", "json_lib/**", ".github/workflows/bench.yml"]
   push:
     branches: [master]
-    paths: ["bench/**", "!bench/results/**", ".github/workflows/bench.yml"]
+    paths: ["bench/**", "!bench/results/**", "json_lib/**", ".github/workflows/bench.yml"]
   schedule:
     - cron: "0 5 * * 1"
   workflow_dispatch:
@@ -23,49 +32,208 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Caches are written only on master: by a push, the weekly run, or a run on demand there.
+  SAVE_CACHE: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' }}
+
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        # macOS is left out of pull requests: GitHub often has no hosted macOS runner free, and the job then waits about 15
-        # minutes and is cancelled with no runner and no steps ("not acquired by Runner of type hosted"), which marks the pull
-        # request as failed. It runs on master, weekly and on demand instead, so a change that breaks the suite on macOS is
-        # found within days. A real failure shows a runner and a failing step.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
-    runs-on: ${{ matrix.os }}
-    # On master the macOS job still does not fail the run, for the same reason.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
-    timeout-minutes: 30
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      # A step is built from its commit, which `git archive` takes from the history.
+      # The history: steps.toml names commits, and the tests look for them.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
-      # Only installs elan and the toolchain; the step is built with the toolchain that it names.
-      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
-        with:
-          lake-package-directory: json_lib
-          auto-config: "false"
-          use-github-cache: "false"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.0"
           python-version: "3.13"
+          enable-cache: true
+          save-cache: ${{ env.SAVE_CACHE }}
+          cache-dependency-glob: "bench/suite/speed.py\nbench/suite/plot.py"
+          ignore-nothing-to-cache: true
+      - name: Lint
+        run: |
+          uv run --no-project python -m py_compile bench/bench.py bench/suite/*.py bench/tests/*.py bench/drivers/python/*.py
+          uvx ruff@0.14.10 check --isolated --output-format github bench/bench.py bench/suite bench/tests bench/drivers/python
+      - id: python
+        run: echo "version=$(sed -n 's/^python = "\([^"]*\)".*/\1/p' bench/sources.toml)" >> "$GITHUB_OUTPUT"
       # The interpreter whose `json` the Python driver measures, as `bench.py fetch` installs it.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: python-cache
+        with:
+          path: bench/cache/python
+          key: bench-python-${{ runner.os }}-${{ steps.python.outputs.version }}
       - name: The pinned Python
-        run: uv python install --quiet --no-bin --install-dir bench/cache/python "$(sed -n 's/^python = "\([^"]*\)".*/\1/p' bench/sources.toml)"
-      # The tests of the suite itself (bench/tests): steps.toml, passes.toml and sources.toml, the statistics and the rules of `check`
-      # against known answers, report, merge and speed on stored results, and a tiny run of the pinned Python. Under a minute.
+        if: steps.python-cache.outputs.cache-hit != 'true'
+        env:
+          VERSION: ${{ steps.python.outputs.version }}
+        run: uv python install --quiet --no-bin --install-dir bench/cache/python "$VERSION"
+      - if: env.SAVE_CACHE == 'true' && steps.python-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: bench/cache/python
+          key: ${{ steps.python-cache.outputs.cache-primary-key }}
       - name: bench.py test
         run: uv run --no-project python bench/bench.py test
       # Fake drivers with planted faults (a digest compared with nothing, a lost task): check must refuse each. Builds and runs nothing.
       - name: bench.py check --self-test
         run: uv run --no-project python bench/bench.py check --self-test
-      - name: bench.py check
-        run: uv run --no-project python bench/bench.py check streaming python serde --points small_containers records
-      # One process of the step that check has just built, through the timing harness of every run, and the fields of its results.
-      - name: A tiny run of our library
+
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.affected.outputs.matrix }}
+      any: ${{ steps.affected.outputs.any }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+      # Only the standard library: the Python of the runner is enough.
+      - name: bench.py affected
+        id: affected
         env:
-          BENCH_TEST_RUN: ours:streaming-tree
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            python3 bench/bench.py affected --base "$BASE" --github-output "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = push ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            python3 bench/bench.py affected --base "$BEFORE" --push --github-output "$GITHUB_OUTPUT"
+          else
+            python3 bench/bench.py affected --all --github-output "$GITHUB_OUTPUT"
+          fi
+
+  check:
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
+    name: ${{ matrix.id }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    # GitHub often has no hosted macOS runner free: the job then waits and is cancelled with no runner and no steps. macOS runs only on
+    # master, weekly and on demand, and a macOS job that fails does not fail the run; a real failure shows a runner and a failing step.
+    # A job cancelled while it waits for a runner still marks the run as cancelled or failed: then look at the Linux jobs.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    timeout-minutes: 45
+    steps:
+      - name: What and why
+        env:
+          CHECKS: ${{ matrix.checks }}
+          WHY: ${{ matrix.why }}
+        run: |
+          echo "$CHECKS" | tr '|' '\n' | sed 's/^/bench.py check /'
+          echo "$WHY" | sed 's/; /\n/g' | sed 's/^/because /'
+      # A step is built from its commit, which `git archive` takes from the history.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: ${{ matrix.family == 'lean' && '0' || '1' }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.0"
+          python-version: "3.13"
+          enable-cache: false
+      - id: python
+        run: echo "version=$(sed -n 's/^python = "\([^"]*\)".*/\1/p' bench/sources.toml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: python-cache
+        with:
+          path: bench/cache/python
+          key: bench-python-${{ runner.os }}-${{ steps.python.outputs.version }}
+      - name: The pinned Python
+        if: steps.python-cache.outputs.cache-hit != 'true'
+        env:
+          VERSION: ${{ steps.python.outputs.version }}
+        run: uv python install --quiet --no-bin --install-dir bench/cache/python "$VERSION"
+      # Every build of the suite: those of the drivers, the steps of our library, the sources fetched, the generated points, the crates
+      # of Rust. The key says from what they were built; another key of the same job is restored if
+      # this one is missing, and the suite rebuilds what changed. The Lean toolchains are not kept: about 800 MB each, they would fill
+      # the 10 GB that GitHub keeps for the repository, and elan downloads one in about 15 s.
+      # The drivers in C, C++ and Rust are built for the processor they are built on (`-march=native`), and one built on a runner with
+      # a newer processor stops with an illegal instruction on an older one: so the processor is part of their key. The Lean drivers
+      # are not (Lake builds without -march), so their caches serve every runner.
+      - name: The processor
+        id: cpu
+        run: |
+          model=$(grep -m1 '^model name' /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string)
+          echo "$model"
+          echo "id=$(printf '%s' "$model" | python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:10])')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: builds
+        with:
+          path: |
+            ~/.cargo/registry
+            bench/cache
+            !bench/cache/python
+            !bench/cache/opam
+            !bench/cache/lock
+            !bench/cache/tmp
+          key: bench-${{ matrix.id }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.family == 'lean' && 'any' || steps.cpu.outputs.id }}-${{ matrix.builds }}
+          restore-keys: bench-${{ matrix.id }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.family == 'lean' && 'any' || steps.cpu.outputs.id }}-
+      # The switch of opam for yojson takes about 6 minutes to make, and fits every processor: a cache of its own, by its pins.
+      - if: contains(matrix.fetch, 'yojson')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: opam-cache
+        with:
+          path: |
+            ~/.opam
+            bench/cache/opam
+          key: bench-opam-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/sources.toml') }}
+          restore-keys: bench-opam-${{ runner.os }}-${{ runner.arch }}-
+      # Elan and the toolchain of the library; a step is built with the toolchain that it names.
+      - if: matrix.family == 'lean'
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: json_lib
+          auto-config: "false"
+          use-github-cache: "false"
+      - name: opam
+        if: contains(matrix.fetch, 'yojson')
+        run: |
+          sudo apt-get update && sudo apt-get install --yes opam
+          [ -d ~/.opam ] || opam init --bare --disable-sandboxing --no-setup --yes
+      - name: bench.py fetch
+        if: matrix.fetch != ''
+        env:
+          FETCH: ${{ matrix.fetch }}
+        run: |
+          for what in $FETCH; do
+            if [ "$what" = default ]; then uv run --no-project python bench/bench.py fetch; else uv run --no-project python bench/bench.py fetch "$what"; fi
+          done
+      - name: bench.py check
+        env:
+          CHECKS: ${{ matrix.checks }}
+        run: |
+          IFS='|' read -ra checks <<< "$CHECKS"
+          for names in "${checks[@]}"; do
+            echo "::group::bench.py check $names"
+            uv run --no-project python bench/bench.py check $names
+            echo "::endgroup::"
+          done
+      # One process of each driver checked, through the timing harness of every run, and the fields of its results.
+      - name: A tiny run
+        env:
+          BENCH_TEST_RUN: ${{ matrix.run }}
         run: uv run --no-project python bench/bench.py test test_run
+      - if: always() && env.SAVE_CACHE == 'true' && contains(matrix.fetch, 'yojson') && steps.opam-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.opam
+            bench/cache/opam
+          key: ${{ steps.opam-cache.outputs.cache-primary-key }}
+      - if: always() && env.SAVE_CACHE == 'true' && steps.builds.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            bench/cache
+            !bench/cache/python
+            !bench/cache/opam
+            !bench/cache/lock
+            !bench/cache/tmp
+          key: ${{ steps.builds.outputs.cache-primary-key }}

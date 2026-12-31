@@ -36,6 +36,7 @@ class TinyRun(unittest.TestCase):
     def setUpClass(cls):
         if not NAMED and not python_executable():
             raise unittest.SkipTest("the pinned Python is not in cache/python (`bench.py fetch`); or name built drivers in BENCH_TEST_RUN")
+        common.use_current(LIBRARIES)  # ours:current-tree and the like: the library in this checkout
         for library in LIBRARIES:
             if REFERENCES.get(library) == "python" and not python_executable():
                 raise AssertionError(f"{library}: the pinned Python is not in cache/python")

@@ -149,10 +149,34 @@ class Step:
         return BUILD / "steps" / self.name
 
 
+# Our library as it is in this checkout, in both builds: `bench.py check current current-lean`. They are not in steps.toml, so nothing
+# measures or draws them by default; a command that names them adds them to the steps (`use_current`). The adapter `new` fits the
+# interface now, so if the library changes its interface, checking them fails until the adapter follows.
+CURRENT = {
+    "current": {"title": "the library in this checkout"},
+    "current-lean": {"title": "the library in this checkout, all in Lean", "pure": True},
+}
+current_used = set()  # the names of CURRENT that this command uses
+
+
+def use_current(names):
+    """Add the steps of CURRENT that `names` (steps or libraries) name to those that `steps` gives, for the rest of this command."""
+    for name in names:
+        step = name.removeprefix("ours:").removesuffix("-tree").removesuffix("-document")
+        if step in CURRENT:
+            current_used.add(step)
+
+
 def steps():
     """The steps, each once for each of its modes."""
     found = []
-    for step in load("steps.toml")["step"]:
+    entries = load("steps.toml")["step"]
+    entries += [
+        {"commit": ".", "name": name, "directory": "json_lib", "package": "JsonLib", "adapter": "new", "modes": ["tree", "document"]} | CURRENT[name]
+        for name in CURRENT
+        if name in current_used
+    ]
+    for step in entries:
         place = step.pop("directory")
         found += [Step(**step, directory_in_repository=place, mode=mode) for mode in step.pop("modes", [None])]
     return found

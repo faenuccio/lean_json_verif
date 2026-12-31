@@ -95,11 +95,30 @@ Elsewhere they stop at once, with `needs Linux:` and the reason. Every differenc
 a copy of `drivers/lean/Harness.lean` without its reads of `/proc` (`WITHOUT_PROC` in `suite/build.py`), and their fields of memory are 0; on
 Linux the harness is copied as it is. The drivers in C and C++, serde_json's and Python's work on macOS too (RapidJSON with NEON on an ARM
 processor). Node and the JDK of Jackson are pinned for Linux on x86-64, and yojson's driver reads `/proc/self/status`, so these three stay with
-Linux. The workflow `.github/workflows/bench.yml` runs `test` and `check` when something in `bench/` other than `bench/results/` changes: on Linux
-for a pull request, and also on macOS on master, every Monday and on demand, since a hosted macOS runner is often not available. Run `check`
-on a Mac before merging a change to the suite that may behave differently there. It builds the step `streaming`, which is not
-pure, so with the option `fast`; its lakefile (1d30912) reads only `pure` and so builds the routines in C, as that step was measured
-(see below).
+Linux.
+
+### The workflow: a check of the setup, not a measurement
+
+The workflow `.github/workflows/bench.yml` ("Benchmark setup check") checks that the suite works: that the drivers build, run and agree.
+It measures nothing; no time it sees is kept or compared, and a hosted runner could not give one worth keeping. It runs when something in
+`bench/` other than `bench/results/`, or in `json_lib/`, changes, and every Monday:
+
+* `bench.py test`, after a lint of the code of the suite (`ruff`, pinned).
+* `bench.py affected` decides which drivers the change can break, and prints each with the reason (`suite/affected.py`): a driver's own
+  files select it, the files shared by a language select all of it, a pin in `sources.toml` selects its library, a new or changed step in
+  `steps.toml` selects that step, a file of `drivers/lean/` selects one step of each adapter and toolchain that uses it, and `json_lib/`
+  selects the library as it is in this checkout. The code that `check`, `fetch` and the tiny run use, `bench.py` and the workflow select
+  every language.
+  Weekly, after a push to master that affects a driver, and on demand, everything is selected: every driver of every language, one step of
+  each adapter and toolchain, the latest step in both builds, and the library in this checkout with Lean core.
+* For each language or step a job of its own builds what was selected, runs `check` on it beside Python's driver, and
+  beside Lean core for a step of ours or yyjson and simdjson for another language, so that every typed task has two drivers, then a tiny run of each driver through the timing harness. `check current current-lean` takes the library as it is in this
+  checkout, in both builds, with the adapter `new`: the names `current` and `current-lean` stand for that, and for no step of `steps.toml`.
+
+A pull request is checked on Linux only; on master, weekly and on demand also on macOS (the drivers in C and C++, serde_json, Python, the
+latest step and the library in this checkout), where a job that fails does not fail the run, since a hosted macOS runner is often not available; a job cancelled while it waits for a runner still marks the run as cancelled or failed. Run
+`check` on a Mac before merging a change to the suite that may behave differently there. Builds are cached by what they are made from, and those in C, C++
+and Rust also by the processor, for which they are built (`-march=native`); they are saved only on master; the suite rebuilds whatever is out of date, as it does anywhere.
 
 ## Steps of our library
 

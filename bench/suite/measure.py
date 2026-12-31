@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 from . import counters, machine
 from .build import built
 from .check import WRONG, check_digests, check_output, check_series, number_kinds
-from .common import CACHE, KEEP_MEMORY, LATER, LINUX, REFERENCES, REPOSITORY, RESULTS, driver_command, new_results, output, steps, this_command, write_lines
+from .common import CACHE, KEEP_MEMORY, LATER, LINUX, REFERENCES, REPOSITORY, RESULTS, driver_command, new_results, output, steps, this_command, use_current, write_lines
 from .points import DIGEST_LIMIT, POINTS, SERIES, STREAMED, TASKS
 from .process import LEAN_STACK, STACK, measure
 from .report import read_run, typical
@@ -291,6 +291,7 @@ def run(arguments):
         **asdict(plan),
         **{name: getattr(arguments, name) for name in ("rounds", "samples", "seconds", "memory_gb", "repeats") if getattr(arguments, name) is not None},
     })  # fmt: skip
+    use_current(arguments.libraries or [])
     libraries = chosen([step.library for step in steps()] + list(REFERENCES), arguments.libraries)
     libraries += [name for name in LATER if name in (arguments.libraries or [])]  # only by their full name
     default = [point.name for point in POINTS if point.rough or arguments.final]

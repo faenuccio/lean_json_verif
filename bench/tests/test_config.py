@@ -11,7 +11,7 @@ from argparse import Namespace
 from unittest import mock
 
 from suite import passes
-from suite.common import BENCH, DRIVERS, LATER, LINUX, REFERENCES, REPOSITORY, load, steps
+from suite.common import BENCH, CURRENT, DRIVERS, LATER, LINUX, REFERENCES, REPOSITORY, load, steps
 from suite.measure import chosen
 from suite.points import POINTS, SERIES, TASKS
 
@@ -46,7 +46,7 @@ class Steps(unittest.TestCase):
                 self.assertNotIn(entry["name"], names, "two steps of this name")
                 names.add(entry["name"])
                 self.assertRegex(entry["name"], r"^[a-z0-9][a-z0-9-]*$")
-                self.assertNotIn(entry["name"], [*REFERENCES, *LATER, "libraries"], "the name of a library: `check` and `build` could not tell them apart")
+                self.assertNotIn(entry["name"], [*REFERENCES, *LATER, *CURRENT, "libraries"], "a name that `check` and `build` give another meaning")
                 self.assertTrue((DRIVERS / "lean" / entry["adapter"] / "Adapter.lean").is_file(), f"no adapter drivers/lean/{entry['adapter']}")
                 self.assertIsInstance(entry.get("pure", False), bool)
                 self.assertIsInstance(entry.get("title", ""), str)
