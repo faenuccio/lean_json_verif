@@ -111,7 +111,7 @@ class Reporting(unittest.TestCase):
     @unittest.skipUnless(shutil.which("uv"), "the charts need uv (it installs matplotlib for them)")
     def test_charts(self):
         target = self.merged()
-        report.charts(target)
+        self.quietly(report.charts, target)
         charts = sorted(path.name for path in (target / "charts").glob("*.svg"))
         self.assertEqual(charts, sorted(f"{point}-{task}.svg" for point in ("records", "small_containers") for task in ("read", "write")))
         for chart in (target / "charts").glob("*.svg"):
@@ -122,7 +122,7 @@ class Reporting(unittest.TestCase):
         target = self.merged()
         drawn = self.place / "drawn"
         drawn.mkdir()
-        report.speed([target], ["usual-runs", "usual-runs-lean"], drawn)
+        self.quietly(report.speed, [target], ["usual-runs", "usual-runs-lean"], drawn)
         for name, start in (("speed.png", b"\x89PNG"), ("time.png", b"\x89PNG"), ("speed.gif", b"GIF8"), ("time.gif", b"GIF8")):
             self.assertTrue((drawn / name).read_bytes().startswith(start), name)
 

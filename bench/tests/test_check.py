@@ -1,5 +1,5 @@
-"""How results are compared (`check.py`), the agreement rules of `bench.py check` on fake drivers (`selfcheck.py`), and what the drivers are
-built from (`build.py`)."""
+"""How results are compared (`check.py`), the agreement rules of `bench.py check` on fake drivers (`selfcheck.py`), and what the
+drivers are built from (`build.py`)."""
 
 import contextlib
 import io
@@ -98,12 +98,15 @@ class AdversarialInputs(unittest.TestCase):
         series = self.series(reason="too deep")
         with tempfile.TemporaryDirectory() as place:
             file, output = self.files(place, b"[]", None)
-            self.assertEqual(check.check_series(series, "read-with", file, {"status": "rejected", "note": "too deep at 3"}, output), check.EQUAL)
-            self.assertTrue(check.check_series(series, "read-with", file, {"status": "rejected", "note": "other"}, output).startswith(check.WRONG))
+            refused = check.check_series(series, "read-with", file, {"status": "rejected", "note": "too deep at 3"}, output)
+            self.assertEqual(refused, check.EQUAL)
+            other = check.check_series(series, "read-with", file, {"status": "rejected", "note": "other"}, output)
+            self.assertTrue(other.startswith(check.WRONG))
 
 
 class Agreement(unittest.TestCase):
-    """The rules of `bench.py check`, beyond the planted cases of `check --self-test`: each case is run through `preflight.check` as it is."""
+    """The rules of `bench.py check`, beyond the planted cases of `check --self-test`: each case is run through `preflight.check`
+    as it is."""
 
     def outcome(self, case):
         with tempfile.TemporaryDirectory() as place:
@@ -126,7 +129,8 @@ class Agreement(unittest.TestCase):
 
     def test_the_odd_step_out_is_named(self):
         answers = {(B, "plain_1", "read"): {"status": "ok", "digest": "1:2:3:9"}}
-        self.assert_refused(Case("", [A, B, OURS_C, "python"], [ONE], answers=answers), f"{B} plain_1 read: its digest differs from that of {A}, {OURS_C}")
+        message = f"{B} plain_1 read: its digest differs from that of {A}, {OURS_C}"
+        self.assert_refused(Case("", [A, B, OURS_C, "python"], [ONE], answers=answers), message)
 
     def test_steps_split_evenly(self):
         answers = {(B, "plain_1", "read"): {"status": "ok", "digest": "1:2:3:9"}}

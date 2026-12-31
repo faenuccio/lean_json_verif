@@ -37,10 +37,10 @@ SHARED_LEAN = ("Harness.lean", "Main.lean", "lakefile.toml", "native.c")
 # What is in bench/ but is no part of the drivers or of the code that checks them.
 NOT_DRIVERS = ("bench/results/", "bench/con-leche/", "bench/stream/", "bench/floors/", "bench/scripts/", "bench/tests/")
 DOCUMENTS = (".md", ".png", ".gif", ".svg")
-# The drivers checked beside those of another language: Python's is the independent reference, and yyjson's reads typed data of every
-# schema, which Python's does not (one driver alone on a task would be compared with nothing). Python's own is checked beside yyjson and
-# simdjson, for the same reason.
-BESIDE = ["python", "yyjson"]
+# The drivers checked beside those of another language: Python's is the independent reference, and yyjson and simdjson read typed data of
+# every schema, which Python's does not; two of them, so that no typed task is left to one driver alone, which `check` refuses (a digest
+# compared with nothing).
+BESIDE = ["python", "yyjson", "simdjson"]
 LANGUAGES = {
     "rust": ["serde", "serde-roundtrip", "serde-exact"],
     "python": ["python", "python-exact"],
@@ -260,7 +260,7 @@ def entries(chosen):
         found.append(Entry("rust", "rust", [LANGUAGES["rust"] + BESIDE], LANGUAGES["rust"], keys["rust"], "default",
                            files_digest("bench/drivers/rust/**/*", "bench/sources.toml")))  # fmt: skip
     if "python" in keys:
-        found.append(Entry("python", "python", [LANGUAGES["python"] + ["yyjson", "simdjson"]], LANGUAGES["python"], keys["python"], "default",
+        found.append(Entry("python", "python", [LANGUAGES["python"] + BESIDE[1:]], LANGUAGES["python"], keys["python"], "default",
                            files_digest("bench/drivers/python/*", "bench/drivers/cpp/*", "bench/sources.toml")))  # fmt: skip
     for name, directory in [(name, d) for d, name in LATER_DIRECTORIES.items()]:
         if name in keys:
