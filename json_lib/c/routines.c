@@ -3,8 +3,16 @@
    (`lake test`). Only the fast mode, `lake -R -K fast=true build`, compiles this file; by default the library is all in Lean. The
    style is that of the C of Lean core for `ByteArray.copySlice` (`lean_byte_array_copy_slice`): borrowed arguments, `size_t` for
    `USize`, objects only through `lean.h`.
-   Some routines use vector instructions of x86-64; see "Vector instructions" below. */
+   Some routines use vector instructions of x86-64; see "Vector instructions" below.
+
+   Sizes and offsets: each computation of a size, a capacity or an offset says beside it why it cannot wrap around
+   (docs/documentation/routines.md, "Sizes and offsets"). `assert` is that of `lean.h`: it checks only without `-DNDEBUG`, which
+   is the build with the sanitizers (`-K sanitize=true`). */
 #include <lean/lean.h>
+
+/* A 64-bit target: positions and sizes are `size_t` of 64 bits, a scalar `Nat` holds up to 2^63 - 1, so that the entries of the
+   index (below 2^63) are boxed as they are, and the bounds below hold. Lean's own releases are all for such targets. */
+_Static_assert(sizeof(size_t) == 8 && sizeof(void *) == 8, "the routines in C are for 64-bit targets");
 
 /* ---- Vector instructions ----
 
@@ -171,6 +179,7 @@ static size_t copy_count(uint8_t * o, uint8_t const * d, size_t n, int lv) {
 /* The `n` bytes at `d`, which are UTF-8, as a new string: one allocation and one pass, which copies the bytes and counts the
    characters, that is the bytes that are not 10xxxxxx. */
 static lean_obj_res make_string(uint8_t const * d, size_t n, int lv) {
+    /* `n` is at most the size of a byte array that exists, below 2^63, so `n + 1` does not wrap */
     lean_object * r = lean_alloc_string(n + 1, n + 1, 0);
     uint8_t * o = (uint8_t *)lean_to_string(r)->m_data;
     size_t c = copy_count(o, d, n, lv);
@@ -240,6 +249,7 @@ static int is_utf8(uint8_t const * d, size_t n, int lv) {
    is beyond it, none if `i ≥ j`) as a string if they are UTF-8, otherwise "". */
 LEAN_EXPORT __attribute__((flatten)) lean_obj_res json_lib_slice(b_lean_obj_arg a, size_t i, size_t j) {
     size_t size = lean_sarray_size(a);
+    /* `j` cut to the size, then `i < j <= size` whenever `n > 0`: `j - i` does not wrap, and `d + n` stays in the array */
     if (j > size) j = size;
     size_t n = i < j ? j - i : 0;
     uint8_t const * d = lean_sarray_cptr(a) + (n ? i : 0);
@@ -248,7 +258,8 @@ LEAN_EXPORT __attribute__((flatten)) lean_obj_res json_lib_slice(b_lean_obj_arg 
     return make_string(d, n, lv);
 }
 
-/* A position given as `Nat`: one that is not a scalar is beyond every array. */
+/* A position given as `Nat`: one that is not a scalar is beyond every array. A scalar is below 2^63, so `lean_unbox` gives it
+   exactly as a `size_t`; SIZE_MAX is beyond every array, as no array has 2^64 - 1 bytes. */
 static inline size_t position(b_lean_obj_arg n) { return lean_is_scalar(n) ? lean_unbox(n) : SIZE_MAX; }
 
 /* `JsonLib.Internal.extractStringC a i j h` = `extractString a i j h` = `String.fromUTF8 (a.extract i j) h`
@@ -256,7 +267,7 @@ static inline size_t position(b_lean_obj_arg n) { return lean_is_scalar(n) ? lea
 LEAN_EXPORT __attribute__((flatten)) lean_obj_res json_lib_extract(b_lean_obj_arg a, b_lean_obj_arg i, b_lean_obj_arg j) {
     size_t size = lean_sarray_size(a);
     size_t b = position(i), e = position(j);
-    if (e > size) e = size;
+    if (e > size) e = size; /* as in `json_lib_slice` */
     size_t n = b < e ? e - b : 0;
     return make_string(lean_sarray_cptr(a) + (n ? b : 0), n, level());
 }
@@ -286,6 +297,7 @@ static lean_obj_res push_ascii(lean_obj_arg s, char const * p, size_t n) {
     if (LEAN_LIKELY(lean_is_exclusive(s))) {
         lean_string_object * o = lean_to_string(s);
         size_t size = o->m_size; /* with the terminating NUL */
+        /* `n` is at most 44 (the callers' buffers) and `size <= m_capacity` < 2^63: no wrap */
         if (LEAN_LIKELY(size + n <= o->m_capacity)) {
             __builtin_memcpy(o->m_data + size - 1, p, n);
             o->m_data[size - 1 + n] = 0;
@@ -315,7 +327,7 @@ static char * digits(char * end, uint64_t u) {
 
 /* `JsonLib.Internal.pushIntegerC s u` = `pushInteger s u` (`JsonLib/Internal/Write.lean`): `s` and the decimal digits of `u`. */
 LEAN_EXPORT lean_obj_res json_lib_push_digits(lean_obj_arg s, uint64_t u) {
-    char buffer[20];
+    char buffer[20]; /* a `uint64_t` has at most 20 digits */
     char * p = digits(buffer + 20, u);
     return push_ascii(s, p, (size_t)(buffer + 20 - p));
 }
@@ -324,6 +336,8 @@ LEAN_EXPORT lean_obj_res json_lib_push_digits(lean_obj_arg s, uint64_t u) {
    and the last `f` digits of `u`, with zeros in front. */
 LEAN_EXPORT lean_obj_res json_lib_push_point(lean_obj_arg s, uint64_t u, b_lean_obj_arg fo) {
     size_t f = position(fo);
+    /* at most 22 bytes: with `f = 20`, the point, 20 places and the digit 0 of `u / 10^f` (as `u < 10^20`); with `f < 20`, the
+       `f` places, the point and at most `20 - f` digits, so 21 (beyond 20 places, only the places are in the buffer) */
     char buffer[44];
     char * end = buffer + 44;
     char * p = end;
@@ -353,6 +367,7 @@ LEAN_EXPORT uint8_t json_lib_equal_from(b_lean_obj_arg a, size_t i, b_lean_obj_a
     size_t size = lean_sarray_size(a);
     uint8_t const * d = lean_sarray_cptr(a);
     uint8_t const * t = (uint8_t const *)lean_string_cstr(s) + j;
+    /* `j < n` so `m = n - j` does not wrap; `size - i` is computed only for `i <= size`, without an addition that could wrap */
     if (i <= size && m <= size - i) {
         /* Most names are short: two loads that overlap where the length is not a power of two, and no call. */
         uint8_t const * x = d + i;
@@ -374,7 +389,7 @@ LEAN_EXPORT uint8_t json_lib_equal_from(b_lean_obj_arg a, size_t i, b_lean_obj_a
         return r == 0;
     }
     for (size_t k = 0; k < m; k++) {
-        size_t p = i + k;
+        size_t p = i + k; /* wraps around at 2^64 on purpose, as `USize` addition in the definition does */
         if ((p < size ? d[p] : 0) != t[k]) return 0;
     }
     return 1;
@@ -396,10 +411,15 @@ LEAN_EXPORT uint8_t json_lib_equal_from(b_lean_obj_arg a, size_t i, b_lean_obj_a
 #define ROOM_JUMP_TO ((size_t)640 * 1024)
 static lean_obj_res with_room(lean_obj_arg s, size_t extra) {
     lean_string_object * o = lean_to_string(s);
-    size_t size = o->m_size; /* with the terminating NUL */
-    if (LEAN_LIKELY(lean_is_exclusive(s) && size + extra <= o->m_capacity)) return s;
-    size_t want = size + extra, capacity = o->m_capacity + want;
+    size_t size = o->m_size; /* with the terminating NUL; 1 <= size <= m_capacity, as for every string of Lean */
+    /* `m_capacity - size` cannot wrap (size <= m_capacity), and the comparison does not add, so a large `extra` cannot pass */
+    if (LEAN_LIKELY(lean_is_exclusive(s) && extra <= o->m_capacity - size)) return s;
+    /* the sizes and capacities of strings that exist are below 2^63 (memory), and `extra` is the size of a string plus a few
+       bytes, so `want` does not wrap; the capacity is saturated, and `lean_alloc_string` adds its header with a checked addition,
+       which stops the program (as for every allocation of Lean) where it would wrap */
+    size_t want = lean_usize_add_checked(size, extra), capacity = o->m_capacity + want;
     if (capacity < want) capacity = want;
+    /* the jump only raises a capacity between the two bounds, so `capacity >= want` still holds */
     if (capacity > ROOM_JUMP_FROM && capacity < ROOM_JUMP_TO) capacity = ROOM_JUMP_TO;
     lean_object * r = lean_alloc_string(size, capacity, o->m_length);
     __builtin_memcpy(lean_to_string(r)->m_data, o->m_data, size);
@@ -444,9 +464,13 @@ static inline __attribute__((always_inline)) lean_obj_res push_string_core(uint8
     size_t length = o->m_length, before = o->m_size;
     char * p = o->m_data + o->m_size - 1;
     char * limit = o->m_data + o->m_capacity - 1; /* room for the NUL */
+    /* `p <= limit` always: `with_room` above made room for `n + 2` bytes after the NUL, and `ROOM(k)` makes room for `k` before
+       `k` bytes are written; so `limit - p` is not negative, and the cast to `size_t` is exact. `k` is at most a run of `s`
+       plus 1, or 13. `p - o->m_data` is below the capacity. */
 #define ROOM(k) do { if ((size_t)(limit - p) < (size_t)(k)) { \
         o->m_size = (size_t)(p - o->m_data) + 1; out = with_room(out, (k) + 1); o = lean_to_string(out); \
-        p = o->m_data + o->m_size - 1; limit = o->m_data + o->m_capacity - 1; } } while (0)
+        p = o->m_data + o->m_size - 1; limit = o->m_data + o->m_capacity - 1; } \
+        assert(p <= limit && (size_t)(limit - p) >= (size_t)(k)); } while (0)
     *p++ = '"';
     while (src < end) {
         uint8_t const * run = src;
@@ -551,12 +575,15 @@ static inline char * put_scientific(char * p, uint64_t c, int n, int64_t x) {
     return put_digits(p, a, count_digits(a));
 }
 
-/* `pushParts` for `c < 2^63` and a small `e`: at most 64 bytes. */
-static inline char * put_number(char * p, uint8_t neg, uint64_t c, int64_t e, uint8_t js) {
+/* `pushParts … false` for `c < 2^63` and a small `e`, a scalar `Int`, so -2^31 <= e < 2^31: at most 40 bytes. `c` has at
+   most 19 digits. With `e >= 0`: `-`, 19 digits and at most 20 zeros (40), or `-d.` with 18 digits, `e`, a sign and the at most
+   10 digits of `|e + 18| < 2^31 + 18` (33). With `e < 0` and `f = -e`: tiny, as with `e >= 0` (33); `-0.` and `f <= 24` digits
+   (`c >= 10^(f - 6)`, as it is not tiny) (27); or the digits of `c` with a point, and zeros in front if `c < 10^f` (22). */
+static inline char * put_number(char * p, uint8_t neg, uint64_t c, int64_t e) {
     if (neg) *p++ = '-';
     int n = count_digits(c);
     if (e >= 0) {
-        if (e <= 20 && (!js || 21 - e >= 20 || c < pow10s[21 - e])) {
+        if (e <= 20) {
             p = put_digits(p, c, n);
             if (e) { for (int64_t k = 0; k < e; k++) *p++ = '0'; }
             return p;
@@ -576,7 +603,7 @@ static inline char * put_number(char * p, uint8_t neg, uint64_t c, int64_t e, ui
 }
 
 /* `JsonLib.Internal.pushPartsOwned` (`Runs.lean`): `pushParts`; it takes all its arguments as its own. */
-extern lean_obj_res json_lib_push_parts_lean(lean_obj_arg out, uint8_t neg, lean_obj_arg coeff, lean_obj_arg exp, uint8_t js);
+extern lean_obj_res json_lib_push_parts_lean(lean_obj_arg out, uint8_t neg, lean_obj_arg coeff, lean_obj_arg exp);
 
 static inline lean_obj_res put_raw(lean_obj_arg out, char const * t, size_t n) {
     out = with_room(out, n + 1);
@@ -671,8 +698,9 @@ LEAN_EXPORT lean_obj_res json_lib_scalar_end(b_lean_obj_arg values, b_lean_obj_a
     return lean_box(i);
 }
 
-/* `JsonLib.Internal.pushRunC ascii js isObject names values i j out` = `pushRun …` (`JsonLib/Internal/Runs.lean`). */
-LEAN_EXPORT lean_obj_res json_lib_push_run(uint8_t ascii, uint8_t js, uint8_t isObject, b_lean_obj_arg names,
+/* `JsonLib.Internal.pushRunC ascii isObject names values i j out` = `pushRun …` (`JsonLib/Internal/Runs.lean`): numbers in the
+   usual form only; that of ECMAScript (`writeCanonical`) is written in Lean. */
+LEAN_EXPORT lean_obj_res json_lib_push_run(uint8_t ascii, uint8_t isObject, b_lean_obj_arg names,
         b_lean_obj_arg values, b_lean_obj_arg io, b_lean_obj_arg jo, lean_obj_arg out) {
     size_t i = position(io), j = position(jo);
     if (i >= j) return out; /* nothing to write: `out` as it is, shared or not */
@@ -703,6 +731,8 @@ LEAN_EXPORT lean_obj_res json_lib_push_run(uint8_t ascii, uint8_t js, uint8_t is
             LOAD();
             continue;
         }
+        /* `p <= limit` (as in `push_string_core`), and at least 70 bytes of room here for `,` and a number by `put_number`, which
+           writes at most 40 bytes (see there) */
         if (LEAN_UNLIKELY((size_t)(limit - p) < 70)) { SYNC(); out = with_room(out, 80); LOAD(); }
         if (!isObject && k != 0) *p++ = ',';
         switch (tag) {
@@ -715,11 +745,11 @@ LEAN_EXPORT lean_obj_res json_lib_push_run(uint8_t ascii, uint8_t js, uint8_t is
             lean_object * c = lean_ctor_get(v, 0), * e = lean_ctor_get(v, 1);
             uint8_t neg = lean_ctor_get_uint8(v, JSON_NEG_OFFSET);
             if (LEAN_LIKELY(lean_is_scalar(c) && lean_is_scalar(e))) {
-                p = put_number(p, neg, (uint64_t)lean_unbox(c), (int64_t)lean_scalar_to_int64(e), js);
+                p = put_number(p, neg, (uint64_t)lean_unbox(c), (int64_t)lean_scalar_to_int64(e));
             } else {
                 SYNC();
                 lean_inc(c); lean_inc(e);
-                out = json_lib_push_parts_lean(out, neg, c, e, js);
+                out = json_lib_push_parts_lean(out, neg, c, e);
                 out = with_room(out, 80);
                 LOAD();
             }
@@ -727,6 +757,7 @@ LEAN_EXPORT lean_obj_res json_lib_push_run(uint8_t ascii, uint8_t js, uint8_t is
         }
         default: break; /* arrays and objects: nothing, as `pushScalar` */
         }
+        assert(p <= limit);
     }
     SYNC();
 #undef LOAD
@@ -755,7 +786,9 @@ static inline __attribute__((always_inline)) double float_of_word(b_lean_obj_arg
         d = q < 0 ? d / exact_powers[-q] : d * exact_powers[q];
         return neg ? -d : d;
     }
-    /* The entry `K = 324 - q` of the tables, for `q` from 324 down to -292. */
+    /* The entry `K = 324 - q` of the tables, for `q` from 324 down to -292. `q` comes from a scalar `Int` (`float_of`, so
+       |q| <= 2^31) or from at most 26 bytes with an exponent of at most six digits (`float_at`, so |q| < 10^6 + 26): `324 - q`
+       does not wrap, and past the test `q` is within the tables, so `q * 1741647` is below 2^30. */
     if (q > 324 || 324 - q >= (int64_t)lean_array_size(high) || 324 - q >= (int64_t)lean_array_size(low)) return __builtin_nan("");
     {
         size_t K = (size_t)(324 - q);
@@ -1061,6 +1094,8 @@ static inline lean_obj_res string_end(b_lean_obj_arg a, size_t i, uint8_t esc, i
 #endif
     if (lv == 1) r = string_end_level1(d, n, i, esc);
     else r = string_end_level0(d, n, i, esc);
+    /* `r` is 0 or `2 * (j + 1) + esc` with `j < n` < 2^63: no wrap in `size_t`; `lean_usize_to_nat` boxes it if it is below
+       2^63, as it is for texts below 2^62 bytes, and makes a large `Nat` otherwise */
     return lean_usize_to_nat(r);
 }
 
@@ -1092,6 +1127,10 @@ typedef struct { size_t k, n, j, v; uint8_t mode; lean_object * stack; } resume;
 
 /* The `n` words of the buffer `p` of `cap` words, in one of `2 * cap` on the heap, or 0 if there is no memory (then `p` is kept). */
 static uint64_t * grow(uint64_t * p, size_t n, size_t cap, uint64_t const * own) {
+    /* `cap` starts at the larger of 256 and `n / 8 + 64` (entries) or at 64 (open arrays and objects), and doubles only when
+       full; so it is at most twice the larger of that start and the number of entries, each at least one byte of a text below
+       2^38 bytes: below 2^40, and `2 * cap * 8` does not wrap; tested anyway, as no memory (Lean decides) */
+    if (cap > SIZE_MAX / (2 * sizeof(uint64_t))) return 0;
     if (p != own) return (uint64_t *)realloc(p, 2 * cap * sizeof(uint64_t));
     uint64_t * q = (uint64_t *)malloc(2 * cap * sizeof(uint64_t));
     if (q) __builtin_memcpy(q, p, n * sizeof(uint64_t));
@@ -1395,6 +1434,7 @@ done:
         lean_object * st = lean_box(0);
         for (size_t i = 0; i < depth; i++) {
             /* `Stack.array` or `Stack.object`, the innermost first */
+            /* tag 1 or 2 (`Stack.array`, `Stack.object`); `sp[i] / 2` is an entry number, below 2^38, so a scalar */
             lean_object * c = lean_alloc_ctor(1 + (unsigned)(sp[i] & 1), 2, 0);
             lean_ctor_set(c, 0, lean_box(sp[i] / 2));
             lean_ctor_set(c, 1, st);
@@ -1426,6 +1466,7 @@ static lean_obj_res index_text(b_lean_obj_arg a, int lv) {
     /* about one entry for each 8 bytes in common documents; the buffer grows if there are more */
     uint64_t own[256];
     words es = {own, 0, 256, own};
+    /* n < 2^38, so `es.cap * 8` < 2^36 + 512 */
     if (n / 8 + 64 > es.cap) {
         es.cap = n / 8 + 64;
         es.p = (uint64_t *)malloc(es.cap * sizeof(uint64_t));
@@ -1441,10 +1482,14 @@ static lean_obj_res index_text(b_lean_obj_arg a, int lv) {
     if (lv == 1) ok = entries_level1(d, n, &es, &rs);
     else ok = entries_level0(d, n, &es, &rs);
     size_t m = ok ? es.n : rs.n, big = !ok && rs.v;
+    /* `rs.k <= n`: every value of `k` in `entries` is a position in the text or its end; so `n - rs.k` does not wrap, and the
+       capacity is at most `m + 1 + n + 2` < 2^39 entries, which `lean_alloc_array` multiplies by 8 with a checked product */
+    assert(ok || rs.k <= n);
     /* `go` may push more entries: room for them, as `reserved` gives it (one for every byte left in a text of 1 MB or more) */
     lean_object * t = lean_alloc_array(m + big, ok ? m : m + big + (n >= 1048576 ? n - rs.k + 2 : (n - rs.k) / 8 + 1));
     lean_object ** p = lean_array_cptr(t);
-    for (size_t k = 0; k < m; k++) p[k] = lean_box(es.p[k]);
+    /* each entry is below 2^63 (position below 2^41 plus a length below 2^22 shifted by 41), so it is a scalar `Nat` */
+    for (size_t k = 0; k < m; k++) { assert(es.p[k] >> 63 == 0); p[k] = lean_box(es.p[k]); }
     if (big) p[m] = json_lib_string_entry(rs.j, rs.v / 2, rs.v);
     if (es.p != es.own) free(es.p);
     if (!ok) {

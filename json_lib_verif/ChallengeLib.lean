@@ -4,6 +4,7 @@ public import JsonLibVerif.First
 public import JsonLibVerif.Members
 public import JsonLibVerif.Found
 public import JsonLibVerif.WriteAscii
+public import JsonLibVerif.WriteLayout
 public import JsonLibVerif.CanonicalError
 public import JsonLibVerif.Forced
 public import JsonLibVerif.Lines
@@ -315,6 +316,15 @@ theorem JsonLib.Guarantee.write_ascii
     (j : Json) {o : WriteOptions} (ho : o.asciiOnly = true) : ∀ c ∈ (j.write o).toList, c.toNat < 0x80 :=
   sorry
 
+/-- **`write` puts whitespace where the options say, and nowhere else.** The text is exactly that of the model
+`Json.layoutText`: in the compact layout no whitespace at all. With `indent w` each element and member stands on a line
+of its own, after `w` spaces for each level of depth, the closing bracket of an array or object with elements on a line
+of its own, at the depth of the opening one, and one space follows each colon. With `indent 0` the line breaks stay,
+without spaces. An empty array or object is `[]` or `{}`. Strings and names are written by `stringText`, with
+`asciiOnly` the characters from U+0080 on as `\u` escapes, and numbers by `numberText`. -/
+theorem JsonLib.Guarantee.write_layout (j : Json) (o : WriteOptions) :
+    (j.write o).toList = j.layoutText o.layout o.asciiOnly 0 := sorry
+
 /-- `==` says that two trees mean the same value. The order of members does not count. -/
 theorem JsonLib.Guarantee.equal_iff {a b : Json} : (a == b) = true ↔ Value.Equiv a.value b.value := sorry
 
@@ -333,6 +343,12 @@ theorem JsonLib.Guarantee.float_rounds {n : JsonNumber} (h : n.decimal.InBinary6
 /-- A number beyond this range becomes an infinity with its sign. -/
 theorem JsonLib.Guarantee.float_overflow {n : JsonNumber} (h : ¬ n.decimal.InBinary64Range) :
     n.toFloat = if n.neg then -Float.inf else Float.inf := sorry
+
+/-- The float has the sign of the number: its sign bit, bit 63 of `Float.toBits`, is set exactly for a negative number. So a
+negative number that is rounded to zero, such as `-1e-400`, becomes -0.0, not 0.0. With the value that `float_rounds` gives
+this determines the float, since two floats with a value are equal if their values and signs are. A `JsonNumber` that is 0 is
+never negative, so the text `-0` becomes 0.0. -/
+theorem JsonLib.Guarantee.float_sign (n : JsonNumber) : n.toFloat.toBits >>> 63 = if n.neg then 1 else 0 := sorry
 
 /-- `ofFloat?` makes a number of every float except the infinities and NaN ("not a number"), which have no value. -/
 theorem JsonLib.Guarantee.float_number {x : Float} : (∃ n, JsonNumber.ofFloat? x = some n) ↔ ∃ v, floatValue x = some v := sorry
@@ -900,6 +916,11 @@ floats also `JsonSpec/Related/Interoperability.lean`. Then, of this package (dir
   which bounds the size `Internal.Doc.Node.rest` of the node, for recursive types; `Doc.Decode` is the type of what a reader
   returns. They are hypotheses: they decide to which types a theorem applies. The library has instances for its types,
   `deriving` makes them for others, and `derived_instances` shows it for one.
+* *For the layout of what is written*: `Json.layoutText` (`WriteLayout.lean`), with the definitions before it in that
+  file: where `write` puts line breaks and spaces. It writes strings and names with `stringText` (`WriteText.lean`) and
+  numbers with `numberText` (`WriteNumber.lean`), each with the definitions before it in its file that it uses, which
+  use only Lean's core library (`Nat.toDigits`) and the specification (`utf16`). `float_sign` needs no definition of its
+  own: `Float.toBits` is of Lean's core library.
 * For pieces and lines: `join` (`Reader.lean`), `splitLines` and `Internal.Line.results` (`Lines.lean`), which uses
   `Line.result?` of the library (`JsonLib/Lines.lean`).
 

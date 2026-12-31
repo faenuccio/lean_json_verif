@@ -52,6 +52,11 @@ jobs:
           # For this package alone: in the other jobs these two look only at the modules of the package built there.
           axiom-audit: "true"
           leanchecker: "true"
+      # The fuzzer of `Routines.lean` all in Lean, with positions anywhere below 2^64
+      # (the job `sanitize` runs it in the fast mode).
+      - name: The random differential fuzzer, all in Lean
+        working-directory: json_lib
+        run: lake exe growth fuzz 30 ${{ github.run_number }}
       # Counts calls, so it does not depend on the speed of the machine (`Arithmetic.lean`).
       - name: Numbers must be read and written without the library for large integers
         working-directory: json_lib

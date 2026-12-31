@@ -10,6 +10,7 @@ public import JsonLibVerif.First
 public import JsonLibVerif.Members
 public import JsonLibVerif.Found
 public import JsonLibVerif.WriteAscii
+public import JsonLibVerif.WriteLayout
 public import JsonLibVerif.CanonicalError
 public import JsonLibVerif.Forced
 public import JsonLibVerif.Lines
@@ -348,6 +349,9 @@ theorem writeTo_pieces (h : IO.FS.Stream) (j : Json) (o : WriteOptions) :
 theorem write_ascii (j : Json) {o : WriteOptions} (ho : o.asciiOnly = true) : ∀ c ∈ (j.write o).toList, c.toNat < 0x80 :=
   Json.write_ascii j ho
 
+theorem write_layout (j : Json) (o : WriteOptions) : (j.write o).toList = j.layoutText o.layout o.asciiOnly 0 :=
+  Json.write_layout j o
+
 theorem equal_iff {a b : Json} : (a == b) = true ↔ Value.Equiv a.value b.value := Json.beq_iff
 
 theorem write_parse (j : Json) (o : WriteOptions) {r : ReadOptions} (hr : r.limits = {})
@@ -361,6 +365,8 @@ theorem float_rounds {n : JsonNumber} (h : n.decimal.InBinary64Range) :
 
 theorem float_overflow {n : JsonNumber} (h : ¬ n.decimal.InBinary64Range) :
     n.toFloat = if n.neg then -Float.inf else Float.inf := JsonNumber.toFloat_overflow h
+
+theorem float_sign (n : JsonNumber) : n.toFloat.toBits >>> 63 = if n.neg then 1 else 0 := JsonNumber.toFloat_sign n
 
 theorem float_number {x : Float} : (∃ n, JsonNumber.ofFloat? x = some n) ↔ ∃ v, floatValue x = some v := by
   have h := not_congr (JsonNumber.ofFloat?_eq_none (x := x))

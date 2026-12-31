@@ -33,7 +33,7 @@ theorem ascii_ws {cs : List Char} (h : Ws cs) : Ascii cs := by
 theorem ascii_digits {cs : List Char} (h : ∀ c ∈ cs, IsDigit c) : Ascii cs := fun c hc => digit_ascii (h c hc)
 
 theorem ascii_fixedText (c f : Nat) : Ascii (fixedText c f) := by
-  unfold fixedText
+  rw [fixedText_eq]
   split
   · exact ascii_digits toDigits_digits
   · exact ascii_append.2 ⟨ascii_digits toDigits_digits, ascii_cons.2 ⟨by decide, ascii_digits lastDigits_digits⟩⟩

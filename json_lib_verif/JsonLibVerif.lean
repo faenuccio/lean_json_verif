@@ -46,6 +46,7 @@ public import JsonLibVerif.WriteNumber
 public import JsonLibVerif.WriteText
 public import JsonLibVerif.WriteValid
 public import JsonLibVerif.WriteAscii
+public import JsonLibVerif.WriteLayout
 public import JsonLibVerif.Equal
 public import JsonLibVerif.Hash
 public import JsonLibVerif.RoundTrip
@@ -95,6 +96,7 @@ public import JsonLibVerif.ExampleArrayStream
 public import JsonLibVerif.ExampleCursor
 public import JsonLibVerif.ExampleInterop
 public import JsonLibVerif.Guarantees
+public import JsonLibVerif.ContractWitnesses
 public import JsonLibVerif.FuzzProperties
 public import JsonLibVerif.Rfc8785
 public import JsonLibVerif.Rfc7396

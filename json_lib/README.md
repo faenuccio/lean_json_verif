@@ -373,6 +373,11 @@ def careful : ReadOptions where
   "line 1, column 1: the integer would need more than 100 zeros after its digits (maxZeros)"
 ```
 
+**Places of errors.** The offset of a `ParseError` is that of the first byte after which no JSON text can follow (or the end
+of the text). The column counts characters: one plus the number of bytes since the last line feed that start one, that is, are
+not `0x80` to `0xBF`; in bytes that are not UTF-8 each such byte counts, so `E2 82` cut short counts as one. A lone surrogate
+refused by `loneSurrogates := .reject` is reported at the `\` of its escape.
+
 **Memory.** Set `maxBytes` for input from others. It is checked before the parser reads or copies the bytes, also where a byte
 order mark is skipped; a `String` (`Doc.parse`, `Json.parse`, `fromString?`) is first turned into bytes, which is one full copy.
 For `parseBytes` and `fromBytes?` the limit applies to bytes already in memory, so bound what you read or receive first, as
@@ -434,6 +439,11 @@ and `toLeanUpTo?` take the limit, and `toInt?`, `toNat?`, `toRat` and `toLean` h
 a text.
 
 `-0` and `-0.0` are read as the float 0.0, because as numbers they are 0. `-1e-400` is not 0 and is rounded to -0.0.
+
+`write` puts a number in a form that depends on its value only: all its digits, with no exponent, unless that takes more than 20
+zeros at the end (`1.2e21` is `1200000000000000000000`, `1.2e22` is `1.2e+22`) or its absolute value is below 10^-6 with more
+than six places (`1e-7`, `-1e-7`). A number whose value is 0, as `0e5`, `-0` or `0.0e-30`, is written `0`. `writeCanonical`
+follows ECMAScript instead, which writes an exponent from 10^21 on (`1.2e+21`).
 
 ### Streams
 
@@ -876,9 +886,10 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * The order of `JsonNumber` is that of the numbers (`compare_lt`, `compare_eq`, `compare_gt`, `lt_iff`, `le_iff`), so it is
   total, and only equal numbers compare as equal (`Std.TransOrd`, `Std.LawfulEqOrd`).
 * `toFloat` and `float?`: the result is the number rounded to the nearest float, with two nearest the even one, and an
-  infinity beyond the range (`toFloat_rounds`, `toFloat_overflow`). The theorem is about the model of `Float` in Lean's
-  core library; that compiled code agrees with it is trusted. The reader of `Float` also takes the strings `"Infinity"`,
-  `"-Infinity"` and `"NaN"`.
+  infinity beyond the range (`toFloat_rounds`, `toFloat_overflow`). The float has the sign of the number, so a negative
+  number that is rounded to zero, such as `-1e-400`, becomes -0.0 (`toFloat_sign`). The theorem is about the model of
+  `Float` in Lean's core library; that compiled code agrees with it is trusted. The reader of `Float` also takes the
+  strings `"Infinity"`, `"-Infinity"` and `"NaN"`.
 * Typed reading: `JsonMeans α` says for each type of the library which data are right for which content, and
   `FromJsonSpec α` that the reader returns only these, and returns one wherever there is one. `fromBytes?_ok`,
   `fromBytes?_exists`, `fromString?_ok` and `fromString?_exists` say it for a text. For `UInt64` and `USize` the content is a number with
@@ -989,8 +1000,10 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * Writing, for every tree and all options: `Json.write_strict`, `writeBytes_strict`: the text is JSON, and its value in
   the strict reading is that of the tree. `write_conforms`, `writeBytes_conforms`: a conforming JSON generator that
   declares nothing. `writeTo_eq`: `writeTo` puts the same text in pieces, in order. `write_ascii`: with `asciiOnly`
-  nothing beyond U+007F. `Json.text_valueText` holds for whatever whitespace is inserted, so a new layout needs
-  only the proof that it inserts nothing else.
+  nothing beyond U+007F. `Json.write_layout`: the text is exactly that of the model `Json.layoutText`, which says where
+  each layout puts line breaks and spaces, and nowhere else. `Json.text_valueText` holds for whatever whitespace is
+  inserted, so a new layout needs the proof that it inserts nothing else, and, for `write_layout`, its case in
+  `Layout.gap` and `Layout.afterColon` of the model.
 * `Json.parse_write`: what was written is read back as an equal tree, if the text is shorter than `USize.size` bytes.
 * `Json.beq_iff`: `a == b` exactly if `a` and `b` are the same JSON value, whatever the order of members.
   `Json.hash_eq`: then their hashes are equal.
@@ -1150,7 +1163,7 @@ is trusted is that each routine gives what its definition gives, for every input
 | `json_lib_string_end` | `stringEnd a i esc` | `JsonLib/Internal/Index.lean` | the end of a string and whether it has an escape, UTF-8 checked; called after the first 16 bytes, which Lean looks at (`stringEndWithC`) |
 | `json_lib_index_text` | `indexText a` | `JsonLib/Internal/Index.lean` | the index of a document (`Doc.parse`), token after token as `go` makes it; where a token is not right or its entry does not fit in a word, `go` goes on from the token before (`indexFrom`) |
 | `json_lib_scalar_end` | `scalarEnd values n i` | `JsonLib/Internal/Runs.lean` | the first position from `i` on, below `n` and the size, that holds an array or object: the tag of each value, without a call |
-| `json_lib_push_run` | `pushRun ascii js isObject names values i j out` | `JsonLib/Internal/Runs.lean` | the elements (or members) from `i` to `j - 1` of an array (or object) that are not arrays or objects, in the compact layout, by one call: commas, names and colons, `null`, `true`, `false`, numbers as `pushParts` writes them (the digits eight at a time at their final place; a coefficient or exponent that is not a scalar goes to `pushParts` in Lean), strings as `pushString` (up to 32 bytes looked at by words of 8 and copied by overlapping stores, longer ones checked by `allCopied` in Lean, those with something to escape as `json_lib_push_string`); room is asked for once for each value and grows as the runtime grows a string (from 64 KiB, at once to 640 KiB). `writePlain` uses it for two or more such values in a row; `writePlain_eq` proves that `writePlain` writes what `writeNear` writes. Only in the fast mode (`write_runs`); all in Lean, the default, `write` stays `writeNear` |
+| `json_lib_push_run` | `pushRun ascii isObject names values i j out` | `JsonLib/Internal/Runs.lean` | the elements (or members) from `i` to `j - 1` of an array (or object) that are not arrays or objects, in the compact layout, by one call: commas, names and colons, `null`, `true`, `false`, numbers as `pushParts` writes them in the usual form (`writeCanonical` writes the form of ECMAScript in Lean; the digits eight at a time at their final place; a coefficient or exponent that is not a scalar goes to `pushParts` in Lean), strings as `pushString` (up to 32 bytes looked at by words of 8 and copied by overlapping stores, longer ones checked by `allCopied` in Lean, those with something to escape as `json_lib_push_string`); room is asked for once for each value and grows as the runtime grows a string (from 64 KiB, at once to 640 KiB). `writePlain` uses it for two or more such values in a row; `writePlain_eq` proves that `writePlain` writes what `writeNear` writes. Only in the fast mode (`write_runs`); all in Lean, the default, `write` stays `writeNear` |
 
 For each routine, what the C assumes of its inputs and of the runtime, the theorem about the definition it replaces, its checks
 with their counts, and the lines and branches of `routines.c` that the checks run: [the routines in

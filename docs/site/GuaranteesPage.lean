@@ -108,6 +108,8 @@ shortTitle := "Guarantees"
 
 {guarantee JsonLib.Guarantee.write_ascii}
 
+{guarantee JsonLib.Guarantee.write_layout}
+
 {guarantee JsonLib.Guarantee.equal_iff}
 
 {guarantee JsonLib.Guarantee.write_parse}
@@ -117,6 +119,8 @@ shortTitle := "Guarantees"
 {guarantee JsonLib.Guarantee.float_rounds}
 
 {guarantee JsonLib.Guarantee.float_overflow}
+
+{guarantee JsonLib.Guarantee.float_sign}
 
 {guarantee JsonLib.Guarantee.float_number}
 
