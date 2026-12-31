@@ -592,10 +592,10 @@ are compared through their bytes (`source`), since an instance of `FromJson` may
 direction only: the reader refuses some texts that `Doc.parseBytes` accepts, for example those with an element or other
 members beyond `maxElementBytes` or `maxOtherBytes`, with the target name repeated, with a name that has a lone surrogate under
 `onAccess` (the reader reads names as strings), with another member whose value a `Json` tree cannot hold (a lone surrogate
-under `onAccess`, a repeated name under `keepAll`), or with an element that its instance does not decode. Only the first and the last of these
-refusals, an element beyond `maxElementBytes` and an element that its instance does not decode, concern the array at the
-root, and there they are the only ones: `stream_agree_root` is the converse there. The other members are those of
-`stream_agree_others`. -/
+under `onAccess`, a repeated name under `keepAll`), or with an element that its instance does not decode. For the array at the
+root, of these refusals only an element beyond `maxElementBytes` and an element that its instance does not decode can
+occur, and they are the only ones: `stream_agree_root` is the converse there. For the array in a member, these are the only
+refusals: `stream_agree_member` is the converse there. The other members are those of `stream_agree_others`. -/
 theorem JsonLib.Guarantee.stream_agree {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {xs : Array α}
     {others : Array (String × Json)} (hs : (join ps).size < USize.size) (h : ArrayReader.read α ps o = .ok (xs, others)) :
     ∃ d, Doc.parseBytes (join ps) o.read = .ok d ∧ ∃ (arr : d.Node) (ns : Array d.Node), arr.elems? = .ok ns ∧
