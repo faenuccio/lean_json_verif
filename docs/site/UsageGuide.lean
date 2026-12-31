@@ -25,7 +25,7 @@ For streamed input, read a document in chunks, process JSON Lines, or fold over 
 
 *Read policies.* The JSON specification leaves room for different handling of repeated object names, unpaired surrogate escapes, and a leading byte order mark. `ReadOptions` lets you choose how to handle these cases and set input limits. See {ref "options-and-errors"}[Policies, limits, and errors].
 
-*Conformance.* The Lean parsers and writers are proved to conform to [JsonSpec](https://github.com/faenuccio/lean_json_verif/blob/master/json_spec/README.md), the formal specification of JSON (RFC 8259), under their declared policies and limits. Expand a guarantee beside the relevant API entry or task to see its Lean statement. See the {ref "proof-scope"}[scope of the proofs].
+*Conformance.* The document and tree parsers and the tree writers are proved to conform to [JsonSpec](https://github.com/faenuccio/lean_json_verif/blob/master/json_spec/README.md), the formal specification of JSON (RFC 8259), under their declared policies and limits. Expand a guarantee beside the relevant API entry or task to see its Lean statement. See the {ref "proof-scope"}[scope of the proofs].
 
 # Typed data
 %%%
@@ -83,7 +83,9 @@ The expansion budget counts zeros after the coefficient across all numbers in th
 
 ## Define the wire format for a type
 
-An absent field in a derived record uses its default, or `none` for an `Option` field without a default. An explicit `null` goes through the field decoder. Use `@[json_names]` to rename fields or constructors. Apply `@[json_strict]` to each record type that should reject unknown fields. {ref "options-and-errors"}[Read policies] control repeated names separately.
+An absent field in a derived record uses its declared default, then `FromJson.onMissing` if available, or gives a missing-field error. The standard `Option` instance supplies `none`. An explicit `null` goes through the field decoder. Use `@[json_names]` to rename fields or constructors. Apply `@[json_strict]` to each record type that should reject unknown fields. {ref "options-and-errors"}[Read policies] control repeated names separately.
+
+For guarantees about a derived reader or writer, `JsonLibVerif` supplies [deriving handlers for the proof instances](https://github.com/faenuccio/lean_json_verif/blob/master/json_lib/README.md#what-is-proved-for-your-type).
 
 {docstring JsonLib.FromJson +hideFields +hideStructureConstructor}
 
