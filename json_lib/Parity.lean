@@ -488,6 +488,9 @@ def lone : List (String × (Nat × Nat × Nat × String) × String) := [
   ("[\"\\ud800\\ud800\\udc00\"]", (2, 1, 3, "lone 55296"), "[\"\uFFFD𐀀\"]"),
   ("{\"\\udfff\":1}", (2, 1, 3, "lone 57343"), "{\"\uFFFD\":1}")]
 
+/-- A number in hexadecimal, for the messages. -/
+def hex (n : Nat) : String := "0x" ++ String.ofList (Nat.toDigits 16 n)
+
 /-- The float of a number as `Doc.Node.float?` reads it from the text (`floatAt`), and as `JsonNumber.toFloat` makes it from the
 number read into a tree (`floatOf`); `none` if the text is not one number. -/
 def readBoth (s : String) : Option Float × Option Float :=
@@ -506,9 +509,6 @@ def checkRead (t : Tally) (s : String) (e : UInt64) : IO Tally := do
     fun _ => s!"{s}: {a.map (hex ·.toBits.toNat)} for {hex e.toNat}"
   t.check "parity: float of the number" (b.map (·.toBits) == some e)
     fun _ => s!"{s}: {b.map (hex ·.toBits.toNat)} for {hex e.toNat}"
-
-/-- A number in hexadecimal, for the messages. -/
-def hex (n : Nat) : String := "0x" ++ String.ofList (Nat.toDigits 16 n)
 
 /-- The text written for `j`. -/
 def written (j : Json) (layout : Option Nat) (ascii : Bool) : String :=
