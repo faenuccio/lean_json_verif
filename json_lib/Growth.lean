@@ -11,18 +11,26 @@ inputs of size `n` and `4 * n`, and fails if the second takes more than 10 times
 The usual cause of the latter is an array that is copied at every `push` because there is a second reference to it. A failure
 is measured again with the same sizes, so that a busy moment of the machine does not count, and if it fails again, for other
 sizes: an input that no longer fits into the cache of the processor makes one step slower, most of all while other programs use
-the memory, but a quadratic time makes every step slower. A walk from entry to entry through an index that leaves the cache,
-such as `at?`, `for` and `foldElems` on many objects, takes 10 to 16 times as long for 4 times the size on some machines of the
-CI, and again when measured again, while a quadratic time is 16 times as long for any size. Larger sizes do not help there: the
-same index of 640000 objects took 3774 µs in one measurement and 12420 µs in another of the same job, and 2560000 objects 13 times as
-long as 640000, as the memory those machines share with others is fast at one moment and slow at the next. So the case is
-measured for a quarter of the size and the size, so that both inputs stay in the cache, with each timed run repeated `k` times,
-`k` computed from the time of the size in the measurement before so that the size takes about 4 ms, and fails if the size takes
-more than 6.4 times as long: every quadratic time that is more than 10 times as long for four times the size is
-(`tooSlowSmaller`), and a linear time is 4 times as long. If a quarter of the size is below the size the case begins with, it is
-measured for four and sixteen times the size instead, unless that would pass its largest size. If the sizes of the case are
-fixed, or neither can be measured, it fails after the second measurement. Above half a second the cache cannot explain it, and a
-failure counts at once.
+the memory, but a quadratic time makes every step slower. So the case is measured for four and sixteen times the size, and fails
+if that also takes more than 10 times as long: whatever sum of powers of the size `m` fails for the size fails there too, as its
+ratio for `m` and `4 * m` only grows with `m`.
+
+That is not done where sixteen times the size would pass the largest size of the case (`Case.largest`): for the objects whose
+names have the same hash, of which there are 65536, and for the walks from entry to entry through the index (`at?`, `for`,
+`foldElems`). For those walks on many objects, the index of 640000 objects (25.6 MB) fits into the last level of the cache of some
+machines of the CI only at some moments, as they share it with others, and that of 2560000 objects (102 MB) does not. There the
+same walk over 640000 objects took 3774 µs in one measurement and 12420 µs in another of the same job, and over 2560000 objects 13
+times as long as over 640000 (19 to 22 ns for each object, against 4.7 to 6.9 ns for 160000). So four and sixteen times the size
+measure the memory of the machine more than the walk, and failed. Such a case is measured instead for a quarter of the size and
+the size (40000 and 160000 objects, 1.6 and 6.4 MB of index), with each timed run repeated `k` times so that the size takes at
+least 4 ms, and fails if the size takes more than 6.4 times as long (`tooSlowSmaller`). That guarantee is weaker, and only for
+times `a * m + b * m ^ 2`: each of them that is more than 10 times as long for four times the size is more than 6.4 times as long
+for the size as for a quarter of it, and a linear time is about 4 times as long (4.0 to 4.5 on a Mac). A higher power that fails
+for the size can pass there: a time `a * m + d * m ^ 3` that is 10 to 28 times as long for four times the size is less than 6.4
+times as long for the size as for a quarter of it, and the bound that would catch it, about 4.4, is within what linear times
+measure. If the sizes of the case are fixed, or neither pair can be measured, it fails after the second measurement. Above half a
+second the cache cannot explain it, and a failure counts at once. Every pair measured after a failure is printed (`again:`), also
+when the case passes.
 
 Before that it checks that no function gives 0 for all its texts, as it does if the input is not what was meant, and
 one text in which the entries of the index do not fit into 63 bits (`JsonLib.Internal.Packed`), since the other tests
@@ -53,7 +61,8 @@ structure Case where
   /-- Whether a larger size may be taken if the time is short. -/
   grows : Bool := true
   /-- The largest size to measure again for, or 0 for none: beyond it the input is not what is meant, or leaves the cache. A case
-  is measured again for smaller sizes where it can be, and for larger ones only where it cannot. -/
+  that cannot be measured again for four and sixteen times the size is measured again for a quarter of the size and the size,
+  which catches quadratic times but not all higher powers (see the top of this file). -/
   largest : Nat := 0
 
 @[noinline] def delay {α : Type} (f : α → Nat) (x : α) : Unit → Nat := fun _ => f x
@@ -226,11 +235,13 @@ def documents : List Case := texts.flatMap fun (t, text) =>
   let size {d : Doc} {α : Type} (f : α → Nat) : Except d.Error α → Nat | .ok x => f x | .error e => errorSize e.locate
   [node "toJson" fun d => size (·.members.size) d.root.toJson,
    node "elems?" fun d => size (·.foldl (fun k m => k + m.start) 0) d.root.elems?,
-   node "for" fun d => size id (show Except d.Error Nat from do
-     let mut k := 0
-     for m in d.root do k := k + m.start
-     return k),
-   node "foldElems" fun d => size id (d.root.foldElems (fun k m => .ok (k + m.start)) 0),
+   -- `for`, `foldElems` and `at?` walk from entry to entry through the index: four and sixteen times the size of many objects
+   -- (640000 and 2560000) measure the memory of the machines of the CI more than the walk (see the top of this file).
+   { node "for" fun d => size id (show Except d.Error Nat from do
+       let mut k := 0
+       for m in d.root do k := k + m.start
+       return k) with largest := 640000 },
+   { node "foldElems" fun d => size id (d.root.foldElems (fun k m => .ok (k + m.start)) 0) with largest := 640000 },
    node "foldMembers" fun d => size id (d.root.foldMembers (fun k m v => .ok (k + m.start + v.start)) 0),
    node "num?, int?, nat? and float? of the elements" fun d => size id (show Except d.Error Nat from do
      let mut k := 0
@@ -245,7 +256,8 @@ def documents : List Case := texts.flatMap fun (t, text) =>
    node "get?" fun d => size (fun m => m.elim 0 (·.start)) (d.root.get? "0"),
    -- Much slower from 640000 to 2560000 objects: from 838861 objects on the array has 2^22 entries or more, so its own entry
    -- does not fit into 63 bits (`JsonLib.Internal.Packed`), and `at?.find` computes `stopSlot` from it, a division of a large
-   -- number, at every step: 29 ns for each element in place of 2. Still linear, so the check stops before that size.
+   -- number, at every step: 29 ns for each element in place of 2. Still linear, so the check stops before that size (and the
+   -- walk leaves the cache there, as for `for`).
    { node "at?" fun d => size (fun m => m.elim 0 (·.start)) (d.root.at? (d.packed.size / 2)) with largest := 640000 },
    node "str?" fun d => size String.utf8ByteSize d.root.str?,
    node "units?" fun d => size Array.size d.root.units?,
@@ -596,6 +608,13 @@ def time (f : Unit → Nat) (sum : IO.Ref Nat) (times : Nat := 1) : IO Nat := do
 def pair (c : Case) (n : Nat) (sum : IO.Ref Nat) (times : Nat := 1) : IO (Nat × Nat × Nat) := do
   return (n, ← time (← c.prepare n) sum times, ← time (← c.prepare (4 * n)) sum times)
 
+/-- `pair c n sum k`, with `k` multiplied until the time of `4 * n` is at least 4 ms (or `k` is 1000), so that a slow moment of
+the measurement that chose `k` does not leave it under the 2 ms that say nothing. Returns `k` and the two times. -/
+partial def pairRepeated (c : Case) (n : Nat) (sum : IO.Ref Nat) (k : Nat) : IO (Nat × Nat × Nat) := do
+  let (_, v, v') ← pair c n sum k
+  if v' < 4000 && k < 1000 then pairRepeated c n sum (min 1000 (k * (4000 / (v' + 1) + 1)))
+  else return (k, v, v')
+
 /-- The times for `n` and `4 * n`, where `n` is large enough to measure. -/
 partial def measure (c : Case) (n : Nat) (sum : IO.Ref Nat) : IO (Nat × Nat × Nat) := do
   let t ← time (← c.prepare n) sum
@@ -606,9 +625,11 @@ partial def measure (c : Case) (n : Nat) (sum : IO.Ref Nat) : IO (Nat × Nat × 
 def tooSlow (t t' : Nat) : Bool := 2000 < t' && 10 * t < t'
 
 /-- The same for a quarter of the size and the size, measured after `tooSlow` for the size and four times the size: more than 6.4
-times as long. A time `a * m + b * m ^ 2` is more than 10 times as long for `4 * n` as for `n` if and only if `b * n > a`, and then
-more than 6.4 times as long for `n` as for `n / 4`: `16 * (a + b * n) / (4 * a + b * n)`. So whatever quadratic time fails for
-the size fails here too, while a linear time is 4 times as long. -/
+times as long. A time `a * m + b * m ^ 2` is more than 10 times as long for `4 * n` as for `n` if and only if `b * n > a`, and
+the ratio for `n` and `n / 4`, `16 * (a + b * n) / (4 * a + b * n)`, is more than 6.4 if and only if `b * n > a` too. So
+whatever quadratic time fails for the size fails here too, while a linear time is 4 times as long. A cubic time
+`a * m + d * m ^ 3` fails for the size if `d * n ^ 2 > a / 9`, but here only if `d * n ^ 2 > 2 * a / 3`: the ratio is
+`64 * (a + d * n ^ 2) / (16 * a + d * n ^ 2)`. -/
 def tooSlowSmaller (t t' : Nat) : Bool := 2000 < t' && 32 * t < 5 * t'
 
 /-! ## Entries that go very far -/
@@ -929,22 +950,21 @@ def measureAll (args : List String) : IO UInt32 := do
         let again ← pair c n sum
         tries := tries ++ [(again.1, again.2.1, again.2.2, 1, false)]
         if tooSlow again.2.1 again.2.2 && c.grows then
-          if c.size ≤ n / 4 then
-            -- A quarter of the size and the size, each run repeated `k` times (at most 1000), `k` computed from the time of the
-            -- size in the measurement before, so that the size takes about 4 ms.
-            let k := min 1000 (4000 / (again.2.1 + 1) + 1)
-            let (_, v, v') ← pair c (n / 4) sum k
-            tries := tries ++ [(n / 4, v, v', k, true)]
-          else if c.largest = 0 || 16 * n ≤ c.largest then
+          if c.largest = 0 || 16 * n ≤ c.largest then
             let (m, v, v') ← pair c (4 * n) sum
             tries := tries ++ [(m, v, v', 1, false)]
+          else if c.size ≤ n / 4 then
+            -- A quarter of the size and the size, each run repeated `k` times, `k` chosen so that the size takes at least 4 ms
+            -- (`pairRepeated`), beginning with the time of the size in the measurement before.
+            let (k, v, v') ← pairRepeated c (n / 4) sum (min 1000 (4000 / (again.2.1 + 1) + 1))
+            tries := tries ++ [(n / 4, v, v', k, true)]
       let (_, u, u', _, smaller) := tries.getLast!
       let times := "; ".intercalate (tries.map fun (m, u, u', k, _) =>
         s!"{u} µs for {m}, {u'} µs for {4 * m}{if k = 1 then "" else s!" ({k} runs each)"}")
       if if smaller then tooSlowSmaller u u' else tooSlow u u' then
         failed := failed + 1
         IO.eprintln s!"not linear: {c.name}: {times}"
-      else if args.contains "-v" then
+      else
         IO.println s!"again: {c.name}: {times}"
   IO.println s!"{cases.length} measurements, {failed} not linear ({(← sum.get) % 10})"
   let large ← memoryFailures (args.contains "-v")
