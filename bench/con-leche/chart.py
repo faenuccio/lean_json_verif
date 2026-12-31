@@ -36,6 +36,10 @@ TRIALS = [
     ("direct-ms", "followup-con-leche-direct", "direct-ms", "upstream-ms", 151, 152),
     ("fast-ms", "followup-con-leche-fast", "fast-ms", "upstream-ms", 157, 158),
     ("cursor-ms", "followup-con-leche-cursor", "cursor-ms", "upstream-ms", 190, 194),
+    ("cursor-lean", "followup-con-leche-lean", "cursor-lean", "upstream-ms", 230, 231),
+    ("cursor-C", "followup-con-leche-lean", "cursor-fast", "upstream-ms", 230, 231),
+    ("fits-lean", "followup-con-leche-fits", "fits-lean", "upstream-ms", 239, 252),
+    ("fits-C", "followup-con-leche-fits", "fits-fast", "upstream-ms", 239, 252),
 ]
 # Name in the results, name shown, colour, marker: in the fixed order of the palette.
 FIXTURES = [
