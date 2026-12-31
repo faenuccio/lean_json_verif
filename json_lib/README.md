@@ -1130,9 +1130,9 @@ No theorem says anything about time. `lake test` measures the functions whose ti
 for an input and for one four times as long, also for texts that are refused at their end, and fails if the second takes more
 than ten times as long, also when measured again and then for four and sixteen times the size, so that a slower step when
 the input leaves the cache of the processor does not count as a failure; this catches every sum of powers of the size that fails
-for the first pair. Where sixteen times the size would pass the largest size of the case (the walks through the index of many
-objects, whose index leaves the cache of the CI machines there, and the names of the same hash), it is measured instead for a
-quarter of the size and the size with each run repeated, and fails there above 6.4 times as long (`Growth.lean`). That catches
+for the first pair. Where sixteen times the size would pass the largest size of the case (`for`, `foldElems` and `at?` on many
+objects, whose index leaves the cache of the CI machines there, `at?` on every text, and the names of the same hash), it is
+measured instead for a quarter of the size and the size with each run repeated, and fails there above 6.4 times as long (`Growth.lean`). That catches
 every time `a·m + b·m²` that fails for the first pair, but not every higher power: a cubic time that is 10 to 28 times as long
 for four times the size passes it.
 It also fails if the loops that should take many bytes at a time do not, which depends on the C

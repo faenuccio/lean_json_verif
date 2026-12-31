@@ -16,8 +16,9 @@ if that also takes more than 10 times as long: whatever sum of powers of the siz
 ratio for `m` and `4 * m` only grows with `m`.
 
 That is not done where sixteen times the size would pass the largest size of the case (`Case.largest`): for the objects whose
-names have the same hash, of which there are 65536, and for the walks from entry to entry through the index (`at?`, `for`,
-`foldElems`). For those walks on many objects, the index of 640000 objects (25.6 MB) fits into the last level of the cache of some
+names have the same hash, of which there are 65536, for `at?` on every text (on many objects it becomes slower from 838861 on, see
+the case), and for the walks from entry to entry through the index of many objects (`at?`, `for`, `foldElems`), not of the other
+texts. For those walks on many objects, the index of 640000 objects (25.6 MB) fits into the last level of the cache of some
 machines of the CI only at some moments, as they share it with others, and that of 2560000 objects (102 MB) does not. There the
 same walk over 640000 objects took 3774 µs in one measurement and 12420 µs in another of the same job, and over 2560000 objects 13
 times as long as over 640000 (19 to 22 ns for each object, against 4.7 to 6.9 ns for 160000). So four and sixteen times the size
@@ -232,16 +233,17 @@ def lastNode (d : Doc) : Option d.Node := d.node? (2 * (d.packed.size - 1))
 def documents : List Case := texts.flatMap fun (t, text) =>
   let node (name : String) (f : (d : Doc) → Nat) : Case :=
     case s!"{name}: {t}" (fun n => docOf (text n)) (·.elim 0 f)
+  -- `for` and `foldElems` walk from entry to entry through the index: four and sixteen times the size of many objects (640000
+  -- and 2560000) measure the memory of the machines of the CI more than the walk (see the top of this file). Only there.
+  let walk : Nat := if t = "many objects" then 640000 else 0
   let size {d : Doc} {α : Type} (f : α → Nat) : Except d.Error α → Nat | .ok x => f x | .error e => errorSize e.locate
   [node "toJson" fun d => size (·.members.size) d.root.toJson,
    node "elems?" fun d => size (·.foldl (fun k m => k + m.start) 0) d.root.elems?,
-   -- `for`, `foldElems` and `at?` walk from entry to entry through the index: four and sixteen times the size of many objects
-   -- (640000 and 2560000) measure the memory of the machines of the CI more than the walk (see the top of this file).
    { node "for" fun d => size id (show Except d.Error Nat from do
        let mut k := 0
        for m in d.root do k := k + m.start
-       return k) with largest := 640000 },
-   { node "foldElems" fun d => size id (d.root.foldElems (fun k m => .ok (k + m.start)) 0) with largest := 640000 },
+       return k) with largest := walk },
+   { node "foldElems" fun d => size id (d.root.foldElems (fun k m => .ok (k + m.start)) 0) with largest := walk },
    node "foldMembers" fun d => size id (d.root.foldMembers (fun k m v => .ok (k + m.start + v.start)) 0),
    node "num?, int?, nat? and float? of the elements" fun d => size id (show Except d.Error Nat from do
      let mut k := 0
