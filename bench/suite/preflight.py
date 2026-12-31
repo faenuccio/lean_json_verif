@@ -75,6 +75,7 @@ def make(libraries):
     """Build what is missing or out of date; a driver that is up to date is kept as it is."""
     names = dict.fromkeys(step.name for step in steps() if step.library in libraries)
     names |= dict.fromkeys(name for name in libraries if name in LATER)
+    BUILD.mkdir(parents=True, exist_ok=True)  # also when no step is built first
     if names:
         building.build(list(names))
     for library in libraries:

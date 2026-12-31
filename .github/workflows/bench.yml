@@ -167,7 +167,7 @@ jobs:
           auto-config: "false"
           use-github-cache: "false"
       - name: opam
-        if: matrix.fetch == 'yojson'
+        if: contains(matrix.fetch, 'yojson')
         run: |
           sudo apt-get update && sudo apt-get install --yes opam
           [ -d ~/.opam ] || opam init --bare --disable-sandboxing --no-setup --yes
@@ -175,7 +175,10 @@ jobs:
         if: matrix.fetch != ''
         env:
           FETCH: ${{ matrix.fetch }}
-        run: uv run --no-project python bench/bench.py fetch $([ "$FETCH" = default ] || echo "$FETCH")
+        run: |
+          for what in $FETCH; do
+            if [ "$what" = default ]; then uv run --no-project python bench/bench.py fetch; else uv run --no-project python bench/bench.py fetch "$what"; fi
+          done
       - name: bench.py check
         env:
           CHECKS: ${{ matrix.checks }}

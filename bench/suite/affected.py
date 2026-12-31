@@ -37,7 +37,10 @@ SHARED_LEAN = ("Harness.lean", "Main.lean", "lakefile.toml", "native.c")
 # What is in bench/ but is no part of the drivers or of the code that checks them.
 NOT_DRIVERS = ("bench/results/", "bench/con-leche/", "bench/stream/", "bench/floors/", "bench/scripts/", "bench/tests/")
 DOCUMENTS = (".md", ".png", ".gif", ".svg")
-# The second driver beside each family's own: Python's is the independent reference, and Python's own is compared with yyjson.
+# The drivers checked beside those of another language: Python's is the independent reference, and yyjson's reads typed data of every
+# schema, which Python's does not (one driver alone on a task would be compared with nothing). Python's own is checked beside yyjson and
+# simdjson, for the same reason.
+BESIDE = ["python", "yyjson"]
 LANGUAGES = {
     "rust": ["serde", "serde-roundtrip", "serde-exact"],
     "python": ["python", "python-exact"],
@@ -239,7 +242,7 @@ class Entry:
     checks: list  # each a list of names for `bench.py check`
     run: list  # libraries for the tiny run (`BENCH_TEST_RUN`)
     why: list
-    fetch: str = ""  # `default` for `bench.py fetch`, or a library of LATER
+    fetch: str = ""  # what to fetch, in turn: `default` for `bench.py fetch`, a library of LATER for `bench.py fetch LIBRARY`
     builds: str = ""  # a checksum of what its builds are made from, for the key of its cache
     linux_only: bool = False
 
@@ -254,14 +257,15 @@ def entries(chosen):
         why = sorted({reason for name in cpp for reason in keys[f"cpp:{name}"]})
         found.append(Entry("cpp", "cpp", [libraries + ["python"]], libraries, why, "default", files_digest("bench/drivers/cpp/*", "bench/sources.toml")))
     if "rust" in keys:
-        found.append(Entry("rust", "rust", [LANGUAGES["rust"] + ["python"]], LANGUAGES["rust"], keys["rust"], "default",
+        found.append(Entry("rust", "rust", [LANGUAGES["rust"] + BESIDE], LANGUAGES["rust"], keys["rust"], "default",
                            files_digest("bench/drivers/rust/**/*", "bench/sources.toml")))  # fmt: skip
     if "python" in keys:
-        found.append(Entry("python", "python", [LANGUAGES["python"] + ["yyjson"]], LANGUAGES["python"], keys["python"], "default",
+        found.append(Entry("python", "python", [LANGUAGES["python"] + ["yyjson", "simdjson"]], LANGUAGES["python"], keys["python"], "default",
                            files_digest("bench/drivers/python/*", "bench/drivers/cpp/*", "bench/sources.toml")))  # fmt: skip
     for name, directory in [(name, d) for d, name in LATER_DIRECTORIES.items()]:
         if name in keys:
-            found.append(Entry(name, "later", [[name, "python"]], [name], keys[name], name, files_digest(f"bench/drivers/{directory}/*", "bench/sources.toml"), True))
+            digest = files_digest(f"bench/drivers/{directory}/*", "bench/drivers/cpp/*", "bench/sources.toml")
+            found.append(Entry(name, "later", [[name, *BESIDE]], [name], keys[name], f"default {name}", digest, True))
     if "current" in keys:
         found.append(Entry("current", "lean", [["current", "current-lean", "lean-core", "python"]], ["ours:current-tree", "ours:current-lean-tree", "lean-core"],
                            keys["current"], "", files_digest("bench/drivers/lean/**/*", "json_lib/**/*")))  # fmt: skip
