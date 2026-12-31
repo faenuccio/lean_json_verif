@@ -28,6 +28,7 @@ public import JsonLibVerif.StreamStop
 public import JsonLibVerif.StreamErrors
 public import JsonLibVerif.StreamLoop
 public import JsonLibVerif.StreamConverse
+public import JsonLibVerif.StreamAgreeMember
 public import JsonLibVerif.Rfc8785
 public import JsonLibVerif.Rfc7396
 public import JsonLibVerif.Budget
@@ -634,6 +635,25 @@ theorem stream_agree_root {α : Type} [FromJson α] {ps : List ByteArray} {o : S
   rw [ArrayReader.read_join α ps o hs]
   rw [← StreamTrace.outer_root hroot, ← StreamTrace.elemOptions_eq] at hx
   exact StreamConverse.read_of_doc_root hs hroot hd hns hsize hx
+
+theorem stream_agree_member {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {name : String} {d : Doc}
+    {ms : Array (d.Node × d.Node)} {arr : d.Node} {ns : Array d.Node} {xs : Array α} (hs : (join ps).size < USize.size)
+    (ht : o.target = .member name) (hd : Doc.parseBytes (join ps) o.read = .ok d) (hms : d.root.allMembers? = .ok ms)
+    (hnames : ∀ m ∈ ms, m.1.str?.isOk)
+    (harr : (ms.filter fun m => m.1.str?.toOption == some name).map (·.2) = #[arr]) (hns : arr.elems? = .ok ns)
+    (hsize : ∀ n ∈ ns, n.source.size ≤ o.maxElementBytes)
+    (hx : ns.mapM (fun n => fromBytes? α n.source { o.read with
+      skipBom := false
+      limits := { o.read.limits with maxBytes := none, maxDepth := o.read.limits.maxDepth.map (· - 2) } }) = .ok xs)
+    (hothers : ∀ m ∈ ms, m.1.str?.toOption != some name → (fromBytes? Json m.2.source { o.read with
+      skipBom := false
+      limits := { o.read.limits with maxBytes := none, maxDepth := o.read.limits.maxDepth.map (· - 1) } }).isOk)
+    (hroom : ((ms.toList.filter fun m => m.1.str?.toOption != some name).map
+      fun m => m.1.source.size + m.2.source.size).sum ≤ o.maxOtherBytes) :
+    ∃ others, ArrayReader.read α ps o = .ok (xs, others) := by
+  rw [ArrayReader.read_join α ps o hs]
+  rw [← StreamTrace.outer_member ht, ← StreamTrace.elemOptions_eq] at hx
+  exact StreamAgreeMember.read_of_doc_member hs ht hd hms hnames harr hns hsize hx hothers hroom
 
 theorem stream_stop {α β : Type} [FromJson α] (f : β → α → Id (ForInStep β)) (init : β) {ps : List ByteArray}
     {o : StreamOptions} {acc : β} {n : Nat} (hs : (join ps).size + 2 < USize.size)
