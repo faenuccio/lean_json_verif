@@ -105,7 +105,7 @@ def spread(values, gap):
 
 def draw(rows, path):
     widths = [sum(1 for t in TRIALS if any(r["trial"] == t[0] and r["measure"] == m for r in rows)) for _, m, _, _ in MEASURES]
-    figure, axes = plt.subplots(1, 2, figsize=(13.5, 5.4), gridspec_kw={"width_ratios": [w + 2 for w in widths], "wspace": 0.28})
+    figure, axes = plt.subplots(1, 2, figsize=(13.5, 5.9), gridspec_kw={"width_ratios": [w + 2 for w in widths], "wspace": 0.28})
     figure.patch.set_facecolor("white")
     for ax, (_, measure, title, choices) in zip(axes, MEASURES):
         trials = [t for t in TRIALS if any(r["trial"] == t[0] and r["measure"] == measure for r in rows)]
@@ -131,7 +131,8 @@ def draw(rows, path):
         ax.yaxis.set_major_locator(FixedLocator(ticks))
         ax.yaxis.set_minor_locator(NullLocator())
         ax.set_yticklabels([f"{t:g}×" for t in ticks])
-        ax.set_xticks(range(len(trials)), [f"{t[0]}\n#{t[5]}" for t in trials])
+        ax.set_xticks(range(len(trials)), [f"{t[0]}\n#{t[5]}" for t in trials], rotation=40, ha="right",
+                      rotation_mode="anchor")
         ax.set_xlim(-0.5, len(trials) - 0.5 + 2)
         ax.grid(axis="y", color=GRID, linewidth=0.8, zorder=0)
         for side in ("top", "right"):
