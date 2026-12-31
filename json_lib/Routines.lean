@@ -47,7 +47,7 @@ def pushStringDirect : Bool → String → String → String := in_c% pushString
 def floatOfRef : Bool → Nat → Int → Float := in_c% JsonNumber.floatOfLean else JsonNumber.floatOf
 
 /-- The routine in C for runs of scalars itself, where it is in. -/
-def pushRunDirect : Bool → Bool → Bool → Array String → Array JsonLib.Json → Nat → Nat → String → String :=
+def pushRunDirect : Bool → Bool → Array String → Array JsonLib.Json → Nat → Nat → String → String :=
   in_c% pushRunC else pushRun
 
 /-- `scalarEnd`, with the routine in C where it is in. -/
@@ -772,8 +772,9 @@ def partsRef (neg : Bool) (c : Nat) (x : Int) (js : Bool) : String :=
       else String.ofList (ds.toList.take (n - f)) ++ "." ++ String.ofList (ds.toList.drop (n - f))
 
 /-- `pushRun`, written again: one value after the other, with `stringOf` and `partsRef`, so that no routine in C is in the
-reference (`pushString` and `pushParts` are themselves routines, or call them, in the fast mode). -/
-def runRef (ascii js isObject : Bool) (names : Array String) (values : Array Json) (i j : Nat) (out : String) : String :=
+reference (`pushString` and `pushParts` are themselves routines, or call them, in the fast mode). Numbers in the usual form,
+as `pushRun` writes them. -/
+def runRef (ascii isObject : Bool) (names : Array String) (values : Array Json) (i j : Nat) (out : String) : String :=
   (List.range (j - i)).foldl (init := out) fun out d =>
     let k := i + d
     let out := if k = 0 then out else out ++ ","
@@ -781,7 +782,7 @@ def runRef (ascii js isObject : Bool) (names : Array String) (values : Array Jso
     match values.getD k .null with
     | .null => out ++ "null"
     | .bool b => out ++ (if b then "true" else "false")
-    | .number n c x _ => out ++ partsRef n c x js
+    | .number n c x _ => out ++ partsRef n c x false
     | .str s => stringOf ascii out s
     | _ => out
 
@@ -875,26 +876,24 @@ def runWriter (t : Tally) (r : Rng) : IO (Tally × Rng) := do
       for i in [0:vs.size + 1] do
         t ← t.check "scalarEnd layout" (scalarEndDirect vs vs.size i == scalarEndRef vs vs.size i) fun _ => s!"{name} {i}"
       for o in [false, true] do
-        for js in [false, true] do
-          let ns := #["n0", "n1", "n2"]
-          for out in outs do
-            t ← t.check s!"layout: {name}"
-              (same (pushRunDirect false js o ns vs 0 vs.size out) (runRef false js o ns vs 0 vs.size out))
-              fun _ => s!"{o} {js} {repr out}"
-  -- every number and every string in runs, at every place of a run, with and without `ascii`, `js`
+        let ns := #["n0", "n1", "n2"]
+        for out in outs do
+          t ← t.check s!"layout: {name}"
+            (same (pushRunDirect false o ns vs 0 vs.size out) (runRef false o ns vs 0 vs.size out))
+            fun _ => s!"{o} {repr out}"
+  -- every number and every string in runs, at every place of a run, with and without `ascii`
   let mut vs : Array Json := runNumbers ++ runStrings.map .str
   let ns : Array String := runStrings ++ runStrings
   for ascii in [false, true] do
-    for js in [false, true] do
-      for o in [false, true] do
-        for out in outs do
-          t ← t.check "pushRun" (same (pushRunDirect ascii js o ns vs 0 vs.size out) (runRef ascii js o ns vs 0 vs.size out))
-            fun _ => s!"{ascii} {js} {o} {repr out}"
+    for o in [false, true] do
+      for out in outs do
+        t ← t.check "pushRun" (same (pushRunDirect ascii o ns vs 0 vs.size out) (runRef ascii o ns vs 0 vs.size out))
+          fun _ => s!"{ascii} {o} {repr out}"
   -- bounds: ranges beyond the values and the names, empty, reversed, starting inside
   for (i, j) in [(0, 0), (3, 2), (5, 5), (vs.size - 1, vs.size + 3), (0, ns.size + 5), (7, 40), (vs.size + 2, vs.size + 4)] do
     for o in [false, true] do
       t ← t.check "pushRun bounds"
-        (same (pushRunDirect false false o #["a", "b"] vs i j "x") (runRef false false o #["a", "b"] vs i j "x"))
+        (same (pushRunDirect false o #["a", "b"] vs i j "x") (runRef false o #["a", "b"] vs i j "x"))
         fun _ => s!"{i} {j} {o}"
   for (n, i) in [(0, 0), (5, 0), (5, 3), (vs.size + 5, 0), (3, 10), (vs.size, vs.size)] do
     let ws := vs.push (.arr #[])
@@ -905,17 +904,17 @@ def runWriter (t : Tally) (r : Rng) : IO (Tally × Rng) := do
     let out := String.ofList (List.replicate k 'z')
     let small := #[num true 123 (-1), .str "ab", .null, .bool false, num false (2 ^ 62) 0]
     t ← t.check "pushRun shared"
-      (same (pushRunDirect false false false #[] small 0 5 out) (runRef false false false #[] small 0 5 out))
+      (same (pushRunDirect false false #[] small 0 5 out) (runRef false false #[] small 0 5 out))
       fun _ => s!"{k}"
-    t ← t.check "pushRun unshared" (same (pushRunDirect false false false #[] small 0 5 (String.ofList out.toList))
-      (runRef false false false #[] small 0 5 out)) fun _ => s!"{k}"
+    t ← t.check "pushRun unshared" (same (pushRunDirect false false #[] small 0 5 (String.ofList out.toList))
+      (runRef false false #[] small 0 5 out)) fun _ => s!"{k}"
   -- one long run that grows the text many times
   let mut long : Array Json := #[]
   for _ in [0:100000] do
     let (v, r1) := randomScalar r; r := r1
     long := long.push v
-  t ← t.check "pushRun long" (same (pushRunDirect false false false #[] long 0 long.size "")
-    (runRef false false false #[] long 0 long.size "")) fun _ => "a run of 100000 scalars"
+  t ← t.check "pushRun long" (same (pushRunDirect false false #[] long 0 long.size "")
+    (runRef false false #[] long 0 long.size "")) fun _ => "a run of 100000 scalars"
   t ← checkTree t (.arr long)
   -- random trees: deep and narrow, shallow and wide
   for (depth, width, count) in [(8, 4, 15000), (3, 30, 5000), (20, 2, 10000), (2, 200, 500), (1, 3000, 50)] do
@@ -991,11 +990,11 @@ def runBounds (t : Tally) (r : Rng) : IO (Tally × Rng) := do
   -- `pushRun` on an object with fewer names than values, from the first member: `""` for the names that are missing
   for names in [#[], #["a"]] do
     t ← t.check "pushRun without names"
-      (same (pushRunDirect false false true names vs 0 4 "x") (runRef false false true names vs 0 4 "x")) fun _ => s!"{names}"
+      (same (pushRunDirect false true names vs 0 4 "x") (runRef false true names vs 0 4 "x")) fun _ => s!"{names}"
   -- `pushRun` with `i ≥ j`, also not scalars: `out` as it is
   for (i, j) in [(2 ^ 64, 2 ^ 64), (2 ^ 64, 3), (2 ^ 70, 2 ^ 64), (2 ^ 63, 2 ^ 63), (7, 2)] do
     for o in [false, true] do
-      t ← t.check "pushRun far" (same (pushRunDirect false false o #["a"] vs i j "x") (runRef false false o #["a"] vs i j "x"))
+      t ← t.check "pushRun far" (same (pushRunDirect false o #["a"] vs i j "x") (runRef false o #["a"] vs i j "x"))
         fun _ => s!"{i} {j} {o}"
   -- texts that only these calls hold, of every length up to 80, so that the end of their room falls at every place of what is
   -- written: the digits, a point, a string with escapes that make the room grow in the middle, a run
@@ -1016,8 +1015,8 @@ def runBounds (t : Tally) (r : Rng) : IO (Tally × Rng) := do
           fun _ => s!"{k} {ascii} {repr s}"
     for o in [false, true] do
       t ← t.check "pushRun owned"
-        (same (pushRunDirect true true o #["n", escapesOnly] run 0 run.size (String.ofList out.toList))
-          (runRef true true o #["n", escapesOnly] run 0 run.size out)) fun _ => s!"{k} {o}"
+        (same (pushRunDirect true o #["n", escapesOnly] run 0 run.size (String.ofList out.toList))
+          (runRef true o #["n", escapesOnly] run 0 run.size out)) fun _ => s!"{k} {o}"
   -- `ofBytes` and `slice` on long arrays, whose bytes are copied and checked 32 at a time: valid, and with one error near the end
   for n in [31, 32, 33, 63, 64, 65, 1023, 1024, 1025, 4097] do
     let (str, r1) := randomText r n; r := r1
@@ -1160,12 +1159,14 @@ def fuzzOne (t : Tally) (r : Rng) (k : Nat) : IO (Tally × Rng × String) := do
     let (k, r7) := r.below 90; r := r7
     let ns := (List.range (n / 2)).toArray.map fun q => runStrings[(q * 13) % runStrings.size]!
     let out := String.ofList (List.replicate k 'z')
-    let (ascii, js, o) := (bits % 2 == 1, bits / 2 % 2 == 1, bits / 4 == 1)
-    t ← t.check "fuzz pushRun" (same (pushRunDirect ascii js o ns vs i j out) (runRef ascii js o ns vs i j out))
-      fun _ => s!"{ascii} {js} {o} {i} {j}"
+    -- the bit `bits / 2 % 2` chose the form of ECMAScript, which runs no longer have; still drawn, so that a seed gives the
+    -- same inputs as before
+    let (ascii, o) := (bits % 2 == 1, bits / 4 == 1)
+    t ← t.check "fuzz pushRun" (same (pushRunDirect ascii o ns vs i j out) (runRef ascii o ns vs i j out))
+      fun _ => s!"{ascii} {o} {i} {j}"
     t ← t.check "fuzz pushRun owned"
-      (same (pushRunDirect ascii js o ns vs i j (String.ofList out.toList)) (runRef ascii js o ns vs i j out))
-      fun _ => s!"{ascii} {js} {o} {i} {j}"
+      (same (pushRunDirect ascii o ns vs i j (String.ofList out.toList)) (runRef ascii o ns vs i j out))
+      fun _ => s!"{ascii} {o} {i} {j}"
     let (m, r8) := r.below (n + 2); r := r8
     t ← t.check "fuzz scalarEnd" (scalarEndDirect vs m i == scalarEndRef vs m i) fun _ => s!"{m} {i}"
     return (t, r, "pushRun, scalarEnd")

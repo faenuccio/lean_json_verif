@@ -575,15 +575,15 @@ static inline char * put_scientific(char * p, uint64_t c, int n, int64_t x) {
     return put_digits(p, a, count_digits(a));
 }
 
-/* `pushParts` for `c < 2^63` and a small `e`, a scalar `Int`, so -2^31 <= e < 2^31: at most 40 bytes. `c` has at most 19
-   digits. With `e >= 0`: `-`, 19 digits and at most 20 zeros (40), or `-d.` with 18 digits, `e`, a sign and the at most 10
-   digits of `|e + 18| < 2^31 + 18` (33). With `e < 0` and `f = -e`: tiny, as with `e >= 0` (33); `-0.` and `f <= 24` digits
+/* `pushParts … false` for `c < 2^63` and a small `e`, a scalar `Int`, so -2^31 <= e < 2^31: at most 40 bytes. `c` has at
+   most 19 digits. With `e >= 0`: `-`, 19 digits and at most 20 zeros (40), or `-d.` with 18 digits, `e`, a sign and the at most
+   10 digits of `|e + 18| < 2^31 + 18` (33). With `e < 0` and `f = -e`: tiny, as with `e >= 0` (33); `-0.` and `f <= 24` digits
    (`c >= 10^(f - 6)`, as it is not tiny) (27); or the digits of `c` with a point, and zeros in front if `c < 10^f` (22). */
-static inline char * put_number(char * p, uint8_t neg, uint64_t c, int64_t e, uint8_t js) {
+static inline char * put_number(char * p, uint8_t neg, uint64_t c, int64_t e) {
     if (neg) *p++ = '-';
     int n = count_digits(c);
     if (e >= 0) {
-        if (e <= 20 && (!js || 21 - e >= 20 || c < pow10s[21 - e])) {
+        if (e <= 20) {
             p = put_digits(p, c, n);
             if (e) { for (int64_t k = 0; k < e; k++) *p++ = '0'; }
             return p;
@@ -603,7 +603,7 @@ static inline char * put_number(char * p, uint8_t neg, uint64_t c, int64_t e, ui
 }
 
 /* `JsonLib.Internal.pushPartsOwned` (`Runs.lean`): `pushParts`; it takes all its arguments as its own. */
-extern lean_obj_res json_lib_push_parts_lean(lean_obj_arg out, uint8_t neg, lean_obj_arg coeff, lean_obj_arg exp, uint8_t js);
+extern lean_obj_res json_lib_push_parts_lean(lean_obj_arg out, uint8_t neg, lean_obj_arg coeff, lean_obj_arg exp);
 
 static inline lean_obj_res put_raw(lean_obj_arg out, char const * t, size_t n) {
     out = with_room(out, n + 1);
@@ -698,8 +698,9 @@ LEAN_EXPORT lean_obj_res json_lib_scalar_end(b_lean_obj_arg values, b_lean_obj_a
     return lean_box(i);
 }
 
-/* `JsonLib.Internal.pushRunC ascii js isObject names values i j out` = `pushRun …` (`JsonLib/Internal/Runs.lean`). */
-LEAN_EXPORT lean_obj_res json_lib_push_run(uint8_t ascii, uint8_t js, uint8_t isObject, b_lean_obj_arg names,
+/* `JsonLib.Internal.pushRunC ascii isObject names values i j out` = `pushRun …` (`JsonLib/Internal/Runs.lean`): numbers in the
+   usual form only; that of ECMAScript (`writeCanonical`) is written in Lean. */
+LEAN_EXPORT lean_obj_res json_lib_push_run(uint8_t ascii, uint8_t isObject, b_lean_obj_arg names,
         b_lean_obj_arg values, b_lean_obj_arg io, b_lean_obj_arg jo, lean_obj_arg out) {
     size_t i = position(io), j = position(jo);
     if (i >= j) return out; /* nothing to write: `out` as it is, shared or not */
@@ -744,11 +745,11 @@ LEAN_EXPORT lean_obj_res json_lib_push_run(uint8_t ascii, uint8_t js, uint8_t is
             lean_object * c = lean_ctor_get(v, 0), * e = lean_ctor_get(v, 1);
             uint8_t neg = lean_ctor_get_uint8(v, JSON_NEG_OFFSET);
             if (LEAN_LIKELY(lean_is_scalar(c) && lean_is_scalar(e))) {
-                p = put_number(p, neg, (uint64_t)lean_unbox(c), (int64_t)lean_scalar_to_int64(e), js);
+                p = put_number(p, neg, (uint64_t)lean_unbox(c), (int64_t)lean_scalar_to_int64(e));
             } else {
                 SYNC();
                 lean_inc(c); lean_inc(e);
-                out = json_lib_push_parts_lean(out, neg, c, e, js);
+                out = json_lib_push_parts_lean(out, neg, c, e);
                 out = with_room(out, 80);
                 LOAD();
             }
