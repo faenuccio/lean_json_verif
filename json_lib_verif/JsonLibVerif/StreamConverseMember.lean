@@ -197,6 +197,52 @@ theorem members_in : ∀ (g : GItem) (gs : List GItem) {a A R : ByteArray}, (∀
       (get_of (A := A ++ bytesOf g.text) (R := bytesOf (gtext h hs) ++ R) (by rw [ha']; simp only [ByteArray.append_assoc])
         (by sizes)) ih
 
+theorem gpms_length : ∀ (i : Nat) (g : GItem) (gs : List GItem), (gpms i g gs).length = (g :: gs).length
+  | _, _, [] => rfl
+  | i, g, h :: hs => by
+    simp only [gpms, List.length_cons, gpms_length _ h hs]
+
+theorem gpms_get : ∀ (i : Nat) (g : GItem) (gs : List GItem) (k : Nat) (hk : k < (g :: gs).length),
+    ((gpms i g gs)[k]'(by rw [gpms_length]; exact hk)).1.2 = bytesOf (g :: gs)[k].ks ∧
+      ((gpms i g gs)[k]'(by rw [gpms_length]; exact hk)).2.2 = bytesOf (g :: gs)[k].V
+  | i, g, [], 0, _ => ⟨rfl, rfl⟩
+  | i, g, h :: hs, 0, _ => ⟨rfl, rfl⟩
+  | i, g, [], k + 1, hk => by simp only [List.length_cons, List.length_nil] at hk; omega
+  | i, g, h :: hs, k + 1, hk => by
+    simp only [gpms, List.getElem_cons_succ]
+    exact gpms_get _ h hs k (by simp only [List.length_cons] at hk ⊢; omega)
+
+theorem gpms_mem : ∀ (i : Nat) (g : GItem) (gs : List GItem), ∀ pm ∈ gpms i g gs,
+    ∃ x ∈ g :: gs, pm.1.2 = bytesOf x.ks ∧ pm.2.2 = bytesOf x.V
+  | i, g, [], pm, h => by
+    simp only [gpms, List.mem_cons, List.not_mem_nil, or_false] at h
+    exact ⟨g, List.mem_cons_self, by rw [h]; rfl, by rw [h]; rfl⟩
+  | i, g, h :: hs, pm, hm => by
+    rcases List.mem_cons.1 hm with rfl | hm
+    · exact ⟨g, List.mem_cons_self, rfl, rfl⟩
+    · obtain ⟨x, hx, e⟩ := gpms_mem _ h hs pm hm
+      exact ⟨x, List.mem_cons_of_mem _ hx, e⟩
+
+theorem ends_string {ks : List Char} {us : List UInt16} (h : StringText ks us) : Ends ks := by
+  obtain ⟨body, rfl, -⟩ := h
+  exact ends_of body (by decide) (by decide)
+
+/-- The name and the value of a member are each, alone, the text of a document, without white space around it. -/
+theorem part_ok {g : GItem} (hg : g.Ok) (h1 : (bytesOf g.ks).size < USize.size) (h2 : (bytesOf g.V).size < USize.size)
+    {pm : (Nat × ByteArray) × (Nat × ByteArray)} (e1 : pm.1.2 = bytesOf g.ks) (e2 : pm.2.2 = bytesOf g.V) :
+    PartOk pm ∧ (∃ d' : Doc, d'.bytes = pm.2.2 ∧ Bare pm.2.2) ∧ Bare pm.1.2 := by
+  obtain ⟨-, hk, -, -, hV, he, -⟩ := hg
+  obtain ⟨⟨N, x⟩, ⟨M, y⟩⟩ := pm
+  simp only at e1 e2
+  subst e1 e2
+  have hke := ends_string hk
+  obtain ⟨dk, hdk⟩ := elem_doc ⟨g.ks, _, rfl, .string hk, hke⟩ h1
+  obtain ⟨dv, hdv⟩ := elem_doc ⟨g.V, _, rfl, hV, he⟩ h2
+  refine ⟨⟨⟨_, hdk ▸ run_doc dk⟩, lead_of (W1 := []) (W2 := []) (fun _ h => nomatch h)
+    (by simp only [List.nil_append, List.append_nil]; rfl) hk, ⟨_, hdv ▸ run_doc dv⟩⟩, ⟨dv, hdv, ?_⟩, ?_⟩
+  · exact tight_iff_bare.1 (tight_bytesOf he)
+  · exact tight_iff_bare.1 (tight_bytesOf hke)
+
 /-- **A document with the array in a member is in the form of `ObjForm`**, under the hypotheses of `stream_agree_member`,
 with the values of the elements of the array. -/
 theorem objform_of_doc [FromJson α] {o : StreamOptions} {t : ByteArray} {name : String} {d : Doc}
@@ -211,6 +257,43 @@ theorem objform_of_doc [FromJson α] {o : StreamOptions} {t : ByteArray} {name :
       fun m => m.1.source.size + m.2.source.size).sum ≤ o.maxOtherBytes) :
     ∃ (B : Nat) (w0 w : ByteArray) (p : MItem α × String) (ps : List (MItem α × String)),
       ObjForm o t B w0 w p ps ∧ mvalues p ps = xs.toList := by
+  have hopt : d.options = o.read := (Doc.parse_says hd).1
+  have hne : 0 < ms.size := by
+    refine Nat.pos_of_ne_zero fun h0 => ?_
+    have : ms = #[] := Array.eq_empty_of_size_eq_zero h0
+    subst this
+    have h2 : (Array.filter (fun m : d.Node × d.Node => m.1.str?.toOption == some name) #[]) = #[] := rfl
+    rw [h2] at harr
+    have := congrArg Array.size harr
+    rw [Array.size_map] at this
+    simp only [Array.size_empty, List.size_toArray, List.length_cons, List.length_nil] at this
+    omega
+  obtain ⟨B, W0, Wz, g, gs, hbom, hW0, hWz, hok, htext, htsz, hbytes, hsays, hadm, htr⟩ := doc_layout hd hms hne
+  -- the members of the root, at their slots
+  have hM := members_in g gs (a := d.bytes) (A := bytesOf (W0 ++ ['{'])) (R := bytesOf Wz) hok
+    (by rw [hbytes]; simp only [bytesOf_append, ByteArray.append_assoc])
+  have hP1 : (bytesOf (W0 ++ ['{'])).size = (bytesOf W0).size + 1 := by
+    simp only [bytesOf_append, bytesOf_open]; sizes
+  rw [hP1] at hM
+  have hw : Blank d.bytes 0 (bytesOf W0).size := blank_of (A := ByteArray.empty) (w := bytesOf W0)
+    (R := ByteArray.empty.push 0x7B ++ bytesOf (gtext g gs) ++ bytesOf Wz)
+    (by rw [hbytes]; simp only [bytesOf_append, bytesOf_open, ByteArray.empty_append, ByteArray.append_assoc])
+    (allWs_of hW0) rfl (by simp only [ByteArray.size_empty, Nat.zero_add])
+  have h0 : d.bytes[(bytesOf W0).size]? = some 0x7B := get_of (A := bytesOf W0) (R := bytesOf (gtext g gs) ++ bytesOf Wz)
+    (by rw [hbytes]; simp only [bytesOf_append, bytesOf_open, ByteArray.append_assoc]) rfl
+  have hparts : ∀ pm ∈ gpms ((bytesOf W0).size + 1) g gs,
+      PartOk pm ∧ (∃ d' : Doc, d'.bytes = pm.2.2 ∧ Bare pm.2.2) ∧ Bare pm.1.2 := fun pm hpm => by
+    obtain ⟨x, hx, e1, e2⟩ := gpms_mem _ g gs pm hpm
+    obtain ⟨⟨A1, R1, ha1, -⟩, ⟨A2, R2, ha2, -⟩⟩ := hM.bytesAt pm hpm
+    have hs := d.small
+    refine part_ok (hok x hx) ?_ ?_ e1 e2
+    · rw [← e1]; rw [ha1] at hs; simp only [ByteArray.size_append] at hs; omega
+    · rw [← e2]; rw [ha2] at hs; simp only [ByteArray.size_append] at hs; omega
+  obtain ⟨hall, hrun, hpe, hsrc⟩ := root_members hw h0 hM (fun pm h => (hparts pm h).1) (fun pm h => (hparts pm h).2.1)
+  rw [hms] at hall
+  obtain ⟨msS, hmsS, hszS, hnS⟩ := hsays.allMembers?
+  rw [hms] at hmsS
+  cases hmsS
   sorry
 
 end JsonLib.StreamConverseMember
