@@ -258,8 +258,8 @@ theorem fromBytesWithin?_parse {e : ParseError} :
     fromBytesWithin? α a b o = .error (.parse e) ↔ Doc.parseBytes a o = .error e := by
   unfold fromBytesWithin?
   split
-  · next h => simp [h]
-  · next h => split <;> simp [h]
+  · next h => simp only [h, Except.error.injEq, ReadError.parse.injEq]
+  · next h => split <;> simp only [h, reduceCtorEq, Except.error.injEq]
 
 /-- Within the budget, `fromBytesWithin?` gives what `fromBytes?` gives. -/
 theorem fromBytesWithin?_of_le {d : Doc} (hd : Doc.parseBytes a o = .ok d) (h : d.root.zeros ≤ b) :
