@@ -49,10 +49,10 @@ theorem nameText_of {ks : List Char} {us : List UInt16} (h : StringText ks us) :
   rw [bytesOf_toList, List.cons_append, ← List.cons_append, utf8String_append]
   rfl
 
-/-- **Another member**: a member whose name is read as `n`, which is not the target, and whose value is read as a tree, is
-as `MItem.Ok` asks, laid out with the white space of the grammar. -/
 theorem mp_allWs_of {W : List Char} (h : Ws W) : AllWs (bytesOf W) := allWs_bytesOf h
 
+/-- **Another member**: a member whose name is read as `n`, which is not the target, and whose value is read as a tree, is
+as `MItem.Ok` asks, laid out with the white space of the grammar. -/
 theorem other_ok [FromJson α] {o : StreamOptions} {g : GItem} {n : String} (hg : g.Ok)
     (hn : fromBytes? String (bytesOf g.ks) (valueOptions o 1) = .ok n) (ht : isTargetName o n = false)
     (hj : (fromBytes? Json (bytesOf g.V) (valueOptions o 1)).isOk) (hsz : (bytesOf g.V).size < USize.size) :
