@@ -17,17 +17,20 @@ people involved are, not because anything shows it. That will not last once more
 
 ## 1. Who may ask
 
-**Proposal.** A run is described by a request file under `bench/requests/`, and it starts only when that file is merged to
-`master`. The rules that protect `master` then decide who can approve a run, with no extra mechanism.
+**Decided: a label.** A request stays an issue titled `[benchmark]`. The machine runs it only once the issue carries the label
+`bench-approved`, and only after checking that the label was added properly:
 
-* An issue remains the place to discuss a request. The machine never reads issue text, so a stranger's issue cannot start
-  anything.
-* The machine polls `master` for new request files. It needs no webhook and no open port.
-* A request file names its builds, its inputs, its design, its analysis and its budget (section 4). It is reviewed like any
-  other change.
+* **Who added it:** the machine reads the issue's timeline and checks that the label was added by someone with write access to
+  this repository. A label added by anyone else is ignored.
+* **What was approved:** the approval covers the issue text as it was when the label was added. The machine records a hash of
+  that text. If the text is edited after the label was added, the approval lapses: the machine does not run the request and
+  says so on the issue, and a maintainer must remove the label and add it again.
+* **Comments are not instructions.** The machine reads only the issue text, never its comments.
+* **No inbound connections.** The machine polls GitHub for labelled issues. It needs no webhook and no open port.
+* **Visible approval:** when it starts, the machine comments with the hash of the text it is running and who approved it.
 
-*Alternative:* the machine acts on issues that carry a label, after checking that whoever added the label has write access.
-This is quicker for small runs, but the approval then lives in an issue event instead of the history of `master`.
+The label can be added by anyone with write access, so who may approve is the question of who has that access (decision 4
+below).
 
 ## 2. What it will build
 
@@ -50,9 +53,9 @@ This is quicker for small runs, but the approval then lives in an issue event in
 ## 4. How much it does
 
 **Proposal.**
-* **One queue:** jobs run one at a time, in the order their request files were merged.
-* **A budget per request:** each request file declares the number of processes and an estimated time.
-* **Caps:** about 3 hours per job and 12 hours per day. A maintainer can approve more by marking a request as long.
+* **One queue:** jobs run one at a time, in the order they were approved.
+* **A budget per request:** each request declares the number of processes and an estimated time.
+* **Caps:** about 3 hours per job and 12 hours per day. A maintainer can approve more with a second label, `bench-long`.
 * **Overruns:** a job that exceeds its budget is stopped. What it measured is kept and marked as partial.
 * **Visible states:** the machine reports each request's state (queued, running, done, failed) in a comment on the linked
   issue.
@@ -64,8 +67,8 @@ This is quicker for small runs, but the approval then lives in an issue event in
 1. **An identity of its own.** Results pull requests come from an account or GitHub App kept for the machine, not from a
    person. That separates the machine from people, but it only proves who held the token.
 2. **A signed manifest in every results folder.**
-   - **What it lists:** the SHA-256 hash of every file the machine wrote; the request file and its hash; the exact commits
-     built, the toolchain and the machine profile; and when the job started and ended.
+   - **What it lists:** the SHA-256 hash of every file the machine wrote; the issue number and the hash of its approved
+     text; the exact commits built, the toolchain and the machine profile; and when the job started and ended.
    - **How it is signed:** the machine signs it with `ssh-keygen -Y sign`, using a key that never leaves the machine, best
      held in hardware so that it cannot be copied.
    - **How it is checked:** the public key is kept in the repository, in an allowed-signers file.
@@ -74,7 +77,7 @@ This is quicker for small runs, but the approval then lives in an issue event in
 3. **A check in CI on every change under `bench/results/`.** It:
    - verifies the signature against the key in the repository;
    - checks the hash of every file the manifest lists;
-   - checks that the request file the manifest names is the one on `master`;
+   - checks that the issue the manifest names carries `bench-approved`, and that the hash matches its text at approval;
    - regenerates the report from the raw data and requires an exact match.
 
    Any later edit of a file the machine wrote, by anyone, fails the check.
@@ -90,12 +93,12 @@ the machine, so they can be checked by running again elsewhere.
 
 ## Decisions to make
 
-1. **Gate:** merged request files (proposed), or labelled issues?
-2. **Identity:** a GitHub App (fine-grained, revocable, clearly a bot) or a separate account (simpler to set up)?
-3. **Key:** held in hardware from the start, or a key file at first?
-4. **Budgets:** are 3 hours per job and 12 hours per day right?
-5. **Approvers:** anyone with write access, or named maintainers only?
-6. **Earlier results:** keep everything before a cut-off date as unsigned history, and require signatures after it?
+1. **Identity:** a GitHub App (fine-grained, revocable, clearly a bot) or a separate account (simpler to set up)?
+2. **Key:** held in hardware from the start, or a key file at first?
+3. **Budgets:** are 3 hours per job and 12 hours per day right?
+4. **Approvers:** anyone with write access, or named maintainers only? Named maintainers would need a list on `master` that
+   the machine checks besides write access.
+5. **Earlier results:** keep everything before a cut-off date as unsigned history, and require signatures after it?
 
 ## Done when
 
