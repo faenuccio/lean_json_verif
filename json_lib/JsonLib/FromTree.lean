@@ -13,14 +13,11 @@ public import JsonLib.Write
 
 namespace JsonLib
 
-/-- Read a datum of type `α` from a tree: `fromJson? Config j`. This writes the tree to bytes and indexes them for the decoder.
-An error gives a path without an original source position. If you have the original input bytes or a document node, use
-`fromBytes?` or `Doc.Node.decode?` directly.
+/-- Decode a JSON tree by writing it to UTF-8 and indexing the result. Decode errors give a path without an original
+source position. If the original input bytes or a document node are available, use `fromBytes?` or `Doc.Node.decode?`.
 
-A tree whose text has `USize.size` bytes or more cannot be read; it does not fit into the memory either.
-
-`maxZeros` limits the conversions to `Int` and `Nat`, by default to 5000 zeros, as `ReadOptions.maxZeros`. **Untrusted
-input**: with `none`, a short number can become a very large `Int` or `Nat`, or end the program. -/
+The generated text must be shorter than `USize.size`. `maxZeros` caps the zeros appended per `Int` or `Nat`
+conversion and defaults to 5000. Keep a limit if you don't control the input. -/
 def fromJson? (α : Type) [FromJson α] (j : Json) (maxZeros : Option Nat := some 5000) : Except DecodeError α :=
   match Doc.parseBytes j.writeBytes { maxZeros } with
   | .ok d =>

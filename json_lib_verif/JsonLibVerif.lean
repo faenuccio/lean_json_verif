@@ -109,3 +109,11 @@ public import JsonLibVerif.ContractWitnesses
 public import JsonLibVerif.FuzzProperties
 public import JsonLibVerif.Rfc8785
 public import JsonLibVerif.Rfc7396
+
+/-!
+# JsonLib verification
+
+Proofs about the Lean definitions in `JsonLib` and tools for proving properties of typed readers and writers.
+The [JsonLib guide](../usage/) presents the public guarantees alongside the associated operations.
+See [the verified statements](JsonLibVerif/Guarantees.html) and their source proofs.
+-/

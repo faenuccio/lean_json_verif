@@ -249,7 +249,7 @@ termination_by piece.size - i
     LineReader → ByteArray → β → m (β × LineReader)
   | ⟨o, number, line⟩, piece, acc => foldFrom f o piece 0 number line acc
 
-/-- The text is complete. This gives the last line, if it did not end in 0x0A and is not only whitespace. -/
+/-- Return the result for the final unterminated line, if any. Whitespace-only lines within `maxBytes` are skipped. -/
 def finish (r : LineReader) : Option (Nat × Except ParseError Doc) := Line.result? r.options r.number r.line
 
 /-- Feed the pieces, then finish; the results are put after `out`. -/
@@ -311,17 +311,14 @@ partial def Internal.readLinePiece (h : IO.FS.Stream) (piece : ByteArray := .emp
   if b[0]! = 0x0A || 65536 ≤ piece.size then return piece
   readLinePiece h piece
 
-/-- Read JSON Lines from a stream to its end, and go through them with `f`, which gets the number of each line, from 1, and its
-document or its error. Each line is given to `f` as soon as its end has arrived, so that a program at the other end of the stream
-can wait for an answer before it goes on. Only one line is in memory, and of a line over the limit `maxBytes` no more than this limit and
-64 KB.
+/-- Fold over JSON Lines. `f` receives the line number, starting at 1, and either a document or a parse error.
+`maxBytes` applies to each line. Errors affect only that line, and their byte offsets are relative to its start.
+Whitespace-only lines within the limit are skipped. The reader keeps the current line and input chunk: of a line over
+`maxBytes`, no more than this limit and 64 KB are held. The callback can retain additional data.
 
-By default every byte is asked for alone, which is slow. `blocks := true` reads 64 KB at a time, at 8 to 10 times the speed for
-lines of 100 bytes or more; but from a stream that stays open a line may then come only when 64 KB have arrived. For a file there is
-`Doc.foldLinesOfFile`.
-
-To stop early, `f` can throw an error. `f` should not read from `h` itself: the lines it takes are not counted, and with `blocks := true`
-it gets what stands behind the block. -/
+By default the reader delivers a line as soon as its end arrives. Use `blocks := true` for higher throughput when
+delivery can wait for a 64 KiB read. Use `Doc.foldLinesOfFile` for files. The callback can stop by throwing an error.
+It should leave reads from `h` to the fold. -/
 def Doc.foldLines {β : Type} (h : IO.FS.Stream) (f : β → Nat → Except ParseError Doc → IO β) (init : β)
     (o : ReadOptions := {}) (blocks : Bool := false) : IO β :=
   LineReader.foldSource (if blocks then h.read 65536 else readLinePiece h) f (.start o) init

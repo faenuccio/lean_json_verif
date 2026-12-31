@@ -33,19 +33,20 @@ inductive LoneSurrogates where
 
 /-- Limits on a text; `none`: no limit. A text beyond one of them is refused. -/
 structure Limits where
-  /-- Without a byte order mark that is skipped. Checked first, before the text is copied or indexed; the index of a text has
-  at most one entry for each byte (`index_size`), so this limit also bounds the index. The other limits are checked when the
-  index is complete. -/
+  /-- Maximum input bytes, excluding a skipped byte order mark. `Doc.parseBytes` checks this before building the index,
+  which has at most one entry per byte. The other text limits are checked after indexing. For input from a connection,
+  bound the bytes received separately. -/
   maxBytes : Option Nat := none
   /-- of nested arrays and objects; `[]` has depth 1 -/
   maxDepth : Option Nat := none
-  /-- of one number as it is written, its exponent included -/
+  /-- Maximum digits in one number as written, including exponent digits. Signs and punctuation do not count. -/
   maxDigits : Option Nat := none
   /-- of one string or name, in UTF-16 code units -/
   maxStringLength : Option Nat := none
   deriving DecidableEq, Repr
 
-/-- How a text is read. Every field has a default; with the defaults every JSON text is accepted by `Doc.parseBytes`. -/
+/-- Policies and limits for reading JSON. Document parsing can retain repeated names and unpaired surrogate escapes.
+Tree parsing requires distinct names and valid Lean strings. -/
 structure ReadOptions where
   /-- which of several members with the same name counts -/
   repeatedNames : RepeatedNames := .keepLast
@@ -55,23 +56,18 @@ structure ReadOptions where
   limits : Limits := {}
   /-- Skip a byte order mark at the start (RFC 8259 §8.1 allows it). -/
   skipBom : Bool := false
-  /-- How many zeros may follow the digits of a number that is turned into an `Int` or `Nat`. A number with more is refused
-  with the error `tooManyZeros`; it is never rounded or cut. It has an effect only on these conversions, never on what is
-  parsed: `1e1000000000` is read whatever is set here, and stays exact as a `JsonNumber`. Zeros that stand in the text count
-  as well: `80` is 8 with one zero. The integers of fixed size and `Float` need no limit.
+  /-- Maximum zeros appended per conversion to `Int` or `Nat`. This includes zeros present in the input. For example,
+  `80` has coefficient 8 and exponent 1. Conversions over the limit return `tooManyZeros`. Parsing still stores the
+  number exactly, and fixed-width integer and `Float` conversions are unaffected.
 
-  By default 5000, more than the 4300 digits to which Python limits the conversion of a text to `int`. With it an integer
-  takes at most about 2 KB more than its digits, so an array of numbers such as `1e5000`, decoded as integers, needs about
-  450 bytes for each byte of its text (measured: 321 MB for 100000 of them, a text of 700 KB); `fromBytesWithin?` also bounds
-  the sum of the zeros of all numbers. `none` is no limit: then
-  `1e1000000000` becomes an integer of about 400 MB, and an exponent of 2^32 or more on a coefficient other than 0 makes
-  `Nat.pow` panic, which ends the program; so `none` is not safe for texts from others. -/
+  Defaults to 5000. With `none`, a short number can expand into a very large integer. Keep a limit if you don't control
+  the input, and use `fromBytesWithin?` to also bound total expansion across the input. -/
   maxZeros : Option Nat := some 5000
   deriving DecidableEq, Repr
 
 /-- Where whitespace stands. -/
 inductive Layout where
-  /-- nowhere -/
+  /-- No whitespace between tokens. -/
   | compact
   /-- Each element and member stands on a line of its own, `width` spaces further to the right than what it belongs to. The size
   of the text can grow with the square of the depth. -/

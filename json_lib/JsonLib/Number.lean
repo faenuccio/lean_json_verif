@@ -205,7 +205,8 @@ def _root_.JsonLib.Internal.JsonNumber.floatOf (neg : Bool) (c : Nat) (x : Int) 
     else Internal.JsonNumber.anyFloat c x
   if neg then -y else y
 
-/-- The nearest floating-point number. The time grows little faster than the number of digits, whatever the exponent. -/
+/-- Round to the nearest binary64 value, with ties to even. Overflow returns signed infinity, and underflow can
+produce signed zero. -/
 def toFloat (n : JsonNumber) : Float := Internal.JsonNumber.floatOf n.neg n.coeff n.exp
 
 /-- The coefficient with its sign. -/
@@ -273,13 +274,11 @@ def _root_.JsonLib.Internal.JsonNumber.digitCount (c : Nat) : Nat :=
 /-- Whether the number is an integer, such as `5`, `-12`, `1e3` or `1.50e2`, but not `1.5`. -/
 def isInteger (n : JsonNumber) : Bool := decide (0 ≤ n.exp)
 
-/-- The place of the first digit: the digits of the coefficient and the exponent added, so that `10^(d-1) ≤ |n| < 10^d` for
-`d = integerDigits n` and `n` other than 0; 0 has 0. For a number whose value is an integer, however it is written (`1e3`,
-`-125`, `1.50e2`), it is the number of its digits, which `toIntUpTo?` writes out (4, 3, 3); this is `integerDigits_spec` in
-`JsonLibVerif/Number.lean`. For a number that is not an integer it is the number of digits before the point if `1 ≤ |n|`
-(`1.5`: 1), and otherwise 0 less the zeros between the point and the first digit (`0.5`: 0, `0.05`: -1); no theorem is about
-these. Without a conversion, it tells how large a number is: a limit on it is a limit on the memory that `toInt?` would need,
-about `integerDigits · 0.42` bytes. -/
+/-- The decimal magnitude of `n`. For a nonzero value, the result `d` satisfies `10^(d-1) ≤ |n| < 10^d`.
+Zero gives 0. For a nonzero integer, the result is its number of decimal digits, regardless of how it was written.
+
+Use this to estimate the size of an integer before converting it. Its magnitude needs about 0.42 bytes per digit,
+with additional storage overhead and working memory during conversion. -/
 def integerDigits (n : JsonNumber) : Int := (Internal.JsonNumber.digitCount n.coeff : Int) + n.exp
 
 /-- The number as an integer in the range `-2^bits ≤ i < 2^bits`. A number other than 0 with an exponent

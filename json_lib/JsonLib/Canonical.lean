@@ -165,11 +165,11 @@ def Internal.Json.canonical? (j : Json) : Except DecodeError Json :=
   | .number n c x h => if JsonNumber.isShortest ⟨n, c, x, h⟩ then .ok (.number n c x h) else .error (Internal.notCanonical [])
   | j => .ok j
 
-/-- Write canonical JSON according to RFC 8785 without rounding the tree's numbers. If the shortest rendering of a
-number's nearest binary64 value would change its exact value, return an error whose path identifies that number.
+/-- Write canonical JSON according to RFC 8785. Each number must have the same exact value as the shortest decimal
+rendering of a finite binary64 value. Otherwise return an error whose path identifies the number.
 
-When canonicalizing original input, reject repeated names and lone surrogates during parsing so the tree cannot
-hide them. -/
+To canonicalize received bytes, reject repeated names, unpaired surrogate escapes, and a leading byte order mark during
+parsing. -/
 def Json.writeCanonical (j : Json) : Except DecodeError String :=
   match (Internal.Json.canonical? j) with
   | .ok j => .ok (Id.run (Internal.writeValue pure Internal.canonicalSpace false j ""))

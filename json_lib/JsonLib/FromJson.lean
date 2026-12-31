@@ -22,7 +22,7 @@ universe u
 class FromJson (α : Type u) where
   /-- The datum that the node says, or an error. -/
   read : {d : Doc} → d.Node → d.Decode α
-  /-- The value of a field of this type that is absent; `none`: the field is required. -/
+  /-- Value to use for an absent field of this type when the field has no declared default. `none` means the field is required. -/
   onMissing : Option α := none
   /-- Internal, not part of the interface, and may change: a reader straight from the text, with its law against `read`, which
   `fromBytes?` tries first. An instance written by hand need not give one: the instance of low priority gives up at once, and the
@@ -291,11 +291,9 @@ def Doc.Node.decode? {d : Doc} (n : d.Node) (α : Type) [FromJson α] : Except D
 /-- Typed data from a document that has been read: `d.root.decode? α`. (`fromBytes?` does both.) -/
 def Doc.decode? (d : Doc) (α : Type) [FromJson α] : Except DecodeError α := d.root.decode? α
 
-/-- The value at the end of `path`, as typed data: `none` if a name or index on the way does not exist, and an error if
-there is a value but it is not one of `α`, or if `find?` gives an error (a name looked up in something that is no object, an
-index in something that is no array, or, under `.keepAll`, a name that is repeated). Unlike `lookup?`, it shows that error.
-`d.root.decodeAt? String #["http", "method"]`. With a target type of `Option α`, a missing path gives `.ok none` and
-an explicit JSON null gives `.ok (some none)`. A value that the decoder refuses gives a decode error. -/
+/-- Decode the value at `path`. A missing name or index gives `.ok none`. Errors from `find?` or from the decoder
+are returned as decode errors. With the standard `FromJson (Option α)` instance, an explicit JSON `null` gives
+`.ok (some none)`. -/
 def Doc.Node.decodeAt? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (path : Array PathSegment) :
     Except DecodeError (Option α) :=
   match n.find? path with
@@ -303,18 +301,14 @@ def Doc.Node.decodeAt? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (path : 
   | .ok (some m) => (m.decode? α).map some
   | .error e => .error e.locate
 
-/-- `decode?`, with a budget for the zeros that conversions to `Int` and `Nat` write out, in all. `maxZeros` bounds the zeros of
-one number; many numbers each within it can still need much memory together, as 100000 times `1e5000`. Here the numbers of
-`n` are gone through first, in the order of the text, and their zeros added up (`Node.zeros`): if they come to more than
-`budget`, the error is `expansionBudget budget` at the number where they do; otherwise the result is that of `decode?` (both
-proved, `node_decode_within`). Every number in `n` counts, also one that the type of `α` skips or reads as a `Float`.
+/-- Before decoding, sum the zeros after the coefficients of all numbers in `n` in source order (`Node.zeros`). This
+includes numbers the decoder skips or reads as `Float`. If the sum exceeds `budget`, return `expansionBudget budget`
+at the number that crossed it, without invoking the decoder. Otherwise return the result of `decode?` with the usual
+per-number limit `ReadOptions.maxZeros`.
 
-By construction, not stated as a theorem: beyond the budget the reader of `α` does not run, so no integer is computed; and as
-the digits of the coefficients stand in the text, the integers that the reader computes from the numbers of `n` have at most
-`budget` more digits in all than the text of `n` has bytes, if it converts each number through the conversions of its nodes
-once, as the readers of the library and the derived ones do. A reader written by hand that converts a node twice, reaches
-numbers outside `n` (from the root, or by a lookup), or makes integers otherwise (from a string, with `JsonNumber.toInt?`) is
-not bounded by it. -/
+For decoders that use the node conversions once per number, the resulting integers have at most the byte length of
+`n`'s source text plus `budget` decimal digits in total. A custom decoder can allocate more by converting a number
+repeatedly, accessing numbers outside `n`, or constructing integers from other sources. -/
 def Doc.Node.decodeWithin? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (budget : Nat) : Except DecodeError α :=
   match Internal.overZeros? d budget n.slot (Internal.after d.packed n.slot) 0 with
   | some p => .error (Doc.Error.locate ⟨Internal.node d p, .expansionBudget budget⟩)
@@ -322,11 +316,13 @@ def Doc.Node.decodeWithin? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (bud
 
 /-! ## From a text -/
 
-/-- Read a datum from a JSON text.
+/-- Decode typed data from UTF-8 JSON bytes. Returns a parse error for refused input or a decode error for a value
+the target decoder cannot read.
 
-The option `maxZeros` limits conversions to `Int` and `Nat` to 5000 zeros per number by default. Keep a limit if you don't
-control the input. With `maxZeros := none`, converting `1e1000000000` to an integer uses about 400 MB. Larger exponents
-can exhaust memory or terminate the program. Use `fromBytesWithin?` to limit expansion across the complete input. -/
+`ReadOptions.maxZeros` limits the zeros appended per `Int` or `Nat` conversion. Keep a limit if you don't control the
+input. With `maxZeros := none`, converting `1e1000000000` creates an integer of about 400 MB. Larger exponents can
+exhaust memory or terminate the program. Use `fromBytesWithin?` to check the total zero expansion in input numbers
+before decoding. -/
 def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions := {}) :
     Except ReadError α :=
   match Doc.parseBytes input o with
@@ -377,7 +373,7 @@ def Internal.fromBytesFast? (α : Type) [inst : FromJson α] (input : ByteArray)
     · rfl
   · rfl
 
-/-- Read a datum from a JSON text: `fromBytes?` for a `String`, with the same warning for untrusted input. -/
+/-- Decode typed data from a `String` using `fromBytes?` on its UTF-8 bytes. The same numeric limits apply. -/
 def fromString? (α : Type) [FromJson α] (input : String) (o : ReadOptions := {}) :
     Except ReadError α := fromBytes? α input.toUTF8 o
 

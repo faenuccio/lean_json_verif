@@ -10,9 +10,9 @@ Such names are public only because public definitions, derived code or proofs ne
 page of its module (the declaration, a field or constructor, its line in the list of names; of the constructor of a structure
 only the `id`), links to it from the pages of `JsonLib`, `JsonLibVerif` and `JsonSpec` become their text, and the name goes
 from `declarations/declaration-data.bmp`, which the search reads. That file is written as Python's `json.dumps` wrote it:
-compact, every non-ASCII character as `\uXXXX`. A name that the page of the guarantees links to stays, and is printed.
+compact, every non-ASCII character as `\uXXXX`. A name that the guide links to stays and is printed.
 
-It fails if the page of the guarantees links to no name in the API reference, if no marked name is in the search data, if one
+It fails if the guide links to no name in the API reference, if no marked name is in the search data, if one
 has no entry that can be removed, or if a removed name is still found afterwards.
 
 Pages are handled as bytes, as everything looked for is ASCII.
