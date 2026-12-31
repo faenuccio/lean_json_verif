@@ -25,7 +25,7 @@ Local exploratory screens with exact record parity, as recorded in the con-leche
 - Fused dispatch improved Init (0.778×) but missed grind (0.976×).
 - Newline scanning passed all 13 cases of records split across input chunks and exact declarations on five fixtures, but missed both timing targets
   (0.971× and 0.995×).
-- A narrower import of modules left local peak resident memory essentially unchanged.
+- A narrow legacy import (as #44 records it) left local peak resident memory essentially unchanged.
 
 ## Decision and reason
 
