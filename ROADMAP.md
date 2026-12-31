@@ -18,7 +18,7 @@ that whoever takes it up does not start again.
 | [Contributing guide](roadmap/contributing-guide.md) | `CONTRIBUTING.md`: how to build, test, prove, review, merge and measure |
 | [Proofs still missing](roadmap/missing-proofs.md) | Streams in full, the cursor inside a larger text, derived readers on the stack, round trips with maps |
 | [Measurement system](roadmap/measurement-system.md) | A successor to `bench/`: experiments as files, statistics built in, results stored once, requests approved before they run |
-| [Application evaluation](roadmap/application-evaluation.md) | Compare JsonLib adoption effort, correctness and end-to-end performance in existing Lean tools |
+| [Application evaluation](roadmap/application-evaluation.md) | JsonLib in nine existing Lean tools: integration effort, correctness and end-to-end performance |
 | [First release](roadmap/first-release.md) | Version 0.1.0, a tag, and a listing on Reservoir |
 | [Site and API presentation](roadmap/site-and-api.md) | A rework of the documentation site and the README |
 | [Toolchain upgrades](roadmap/toolchain.md) | Follow new versions of Lean early and regularly |
