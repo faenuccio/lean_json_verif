@@ -502,8 +502,10 @@ def readBoth (s : String) : Option Float × Option Float :=
 /-- The bits of both readings against `e`. -/
 def checkRead (t : Tally) (s : String) (e : UInt64) : IO Tally := do
   let (a, b) := readBoth s
-  let t ← t.check "parity: float read from the text" (a.map (·.toBits) == some e) fun _ => s!"{s}: {a.map (·.toBits)} for {e}"
-  t.check "parity: float of the number" (b.map (·.toBits) == some e) fun _ => s!"{s}: {b.map (·.toBits)} for {e}"
+  let t ← t.check "parity: float read from the text" (a.map (·.toBits) == some e)
+    fun _ => s!"{s}: {a.map (hex ·.toBits.toNat)} for {hex e.toNat}"
+  t.check "parity: float of the number" (b.map (·.toBits) == some e)
+    fun _ => s!"{s}: {b.map (hex ·.toBits.toNat)} for {hex e.toNat}"
 
 /-- A number in hexadecimal, for the messages. -/
 def hex (n : Nat) : String := "0x" ++ String.ofList (Nat.toDigits 16 n)
@@ -551,13 +553,17 @@ def run (t : Tally) : IO Tally := do
   -- the edges
   for (b, e) in canonical do
     let got := (JsonNumber.ofFloat? (Float.ofBits b)).map fun n => (Json.num n).writeCanonical.toOption
-    t ← t.check "parity: canonical number" (got == some (some e)) fun _ => s!"{hex b.toNat}: {got} for {e}"
+    t ← t.check "parity: canonical number alone" (got == some (some e)) fun _ => s!"{hex b.toNat} alone: {got} for {e}"
     let got := (JsonNumber.ofFloat? (Float.ofBits b)).map fun n => (Json.arr #[Json.num n, Json.num n]).writeCanonical.toOption
-    t ← t.check "parity: canonical number" (got == some (some s!"[{e},{e}]")) fun _ => s!"{hex b.toNat}: {got} for {e}"
+    t ← t.check "parity: canonical number in an array" (got == some (some s!"[{e},{e}]"))
+      fun _ => s!"{hex b.toNat} in [x,x]: {got} for [{e},{e}]"
   for (s, e) in jsNumbers do
-    let got := (Json.parse s!"[{s},{s}]").toOption.map (·.writeCanonical.toOption)
-    let want := some (e.map fun e => s!"[{e},{e}]")
-    t ← t.check "parity: canonical number" (got == want) fun _ => s!"{s}: {got} for {want}"
+    -- the text written, or `notCanonical` for the error that `writeCanonical` must give where `e` is `none`
+    let got := (Json.parse s!"[{s},{s}]").toOption.map fun j => match j.writeCanonical with
+      | .ok w => w
+      | .error err => match err.kind with | .notCanonical => "notCanonical" | k => s!"another error: {k.describe}"
+    let want := some ((e.map fun e => s!"[{e},{e}]").getD "notCanonical")
+    t ← t.check "parity: canonical number read" (got == want) fun _ => s!"{s} in [x,x]: {got} for {want}"
   for (s, e) in zeros do
     let got := (Json.parse s).toOption.map (written · none false)
     t ← t.check "parity: number written" (got == some e) fun _ => s!"{s}: {got} for {e}"
