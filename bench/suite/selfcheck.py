@@ -39,6 +39,7 @@ class Case:
     libraries: list
     points: list
     unsupported: set = field(default_factory=set)  # (library, point, task) answered `unsupported`
+    answers: dict = field(default_factory=dict)  # (library, point, task): what the driver answers there, in place of `ok` with DIGEST
     tasks: list | None = None  # --tasks
     caught_by: str | None = None  # a part of the message that refuses it; None: the case must pass
 
@@ -101,6 +102,8 @@ def outcome(case, place):
     def run_once(library, task, point, output):
         if (library, point.name, task) in case.unsupported:
             return {"task": task, "status": "unsupported"}
+        if (library, point.name, task) in case.answers:
+            return {"task": task, "note": "", "digest": "", "out_bytes": 0} | case.answers[(library, point.name, task)]
         return {"task": task, "status": "ok", "note": "", "digest": DIGEST, "out_bytes": 0}
 
     arguments = argparse.Namespace(names=case.libraries, no_build=True, points=[p.name for p in case.points], tasks=case.tasks)

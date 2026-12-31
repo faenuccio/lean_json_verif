@@ -58,6 +58,7 @@ class Point:
         if self.make is None:
             raise SystemExit(f"{self.file} is missing: run `bench.py fetch`")
         part = self.file.with_suffix(".part")
+        part.parent.mkdir(parents=True, exist_ok=True)  # a generated point needs no `bench.py fetch`
         with open(part, "wb") as file:
             if self.streamed:
                 self.make(file)

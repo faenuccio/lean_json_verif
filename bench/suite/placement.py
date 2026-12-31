@@ -112,6 +112,14 @@ def once(driver, step, mode, task, file, schema, cpu, samples, microseconds, poi
     return statistics.median(result["samples_ns"]), (result.get("status"), result.get("note", ""))
 
 
+def compare_layouts(base, new):
+    """The times of the new build ÷ those of the base, from the least to the greatest ratio over all pairs of layouts, and the verdict:
+    a difference counts as real only if every layout of one is slower than every layout of the other."""
+    low, high = min(new) / max(base), max(new) / min(base)
+    verdict = "slower in every layout" if min(new) > max(base) else "faster in every layout" if max(new) < min(base) else "placement"
+    return low, high, verdict
+
+
 def placement(arguments):
     if len(arguments.revisions) > 2:
         raise SystemExit("give one or two revisions")
@@ -156,8 +164,7 @@ def placement(arguments):
             per = [[each[(k, layout)] for layout in layouts] for k in range(len(steps))]
             cells = [" ".join(f"{t / 1000:.2f}" for t in row) for row in per]
             if len(steps) == 2:
-                low, high = min(per[1]) / max(per[0]), max(per[1]) / min(per[0])
-                verdict = "slower in every layout" if min(per[1]) > max(per[0]) else "faster in every layout" if max(per[1]) < min(per[0]) else "placement"
+                low, high, verdict = compare_layouts(per[0], per[1])
                 lines.append(f"| {name} | {task} | {cells[0]} | {cells[1]} | {low:.3f} to {high:.3f} | {verdict} |")
             else:
                 lines.append(f"| {name} | {task} | {cells[0]} | {max(per[0]) / min(per[0]):.3f} |")

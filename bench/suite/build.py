@@ -303,6 +303,15 @@ def check_c_routines(binary, library, pure):
     return found
 
 
+def library_option(config, pure):
+    """The option that the driver package passes to our library: `pure` for a step all in Lean; otherwise the one that puts the
+    routines in C in, `cRoutines` where the lakefile reads it (#249 on) and `fast` for older revisions, which also build the routines
+    by default (a lakefile ignores an option that it does not know)."""
+    if pure:
+        return "pure"
+    return "cRoutines" if config.is_file() and "get_config? cRoutines" in config.read_text() else "fast"
+
+
 def build_lean(library, adapter, directory, toolchain, package=None, pure=False, **source):
     """Build a driver in Lean. Lake finds out itself what must be built again. `package` is that of our library, which
     also has a module of this name; without one, the library is that of Lean core. With `pure`, our library is built
@@ -320,11 +329,7 @@ def build_lean(library, adapter, directory, toolchain, package=None, pure=False,
     update_text(directory / "Measured.lean", f"import {package or 'Lean.Data.Json'}\n")
     require = ""
     if package:
-        option = "pure"
-        if not pure:
-            config = directory / "library" / "lakefile.lean"
-            # Historical revisions use fast or build the C routines by default.
-            option = "cRoutines" if config.is_file() and "get_config? cRoutines" in config.read_text() else "fast"
+        option = library_option(directory / "library" / "lakefile.lean", pure)
         require = f'\n[[require]]\nname = "{package}"\npath = "library"\noptions = {{ {option} = "true" }}\n'
     update_text(directory / "lakefile.toml", (DRIVERS / "lean/lakefile.toml").read_text() + require)
     update(toolchain, directory / "lean-toolchain")

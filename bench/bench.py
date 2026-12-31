@@ -8,7 +8,8 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 
-def main():
+def make_parser():
+    """The commands and their options; `tests/` parses with it too."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     fetch = commands.add_parser("fetch", help="download the pinned libraries and data files")
@@ -109,14 +110,26 @@ def main():
     place.add_argument("--microseconds", type=int, default=4000, help="least duration of a sample (default 4000)")
     place.add_argument("--adapter", default="new", help="the directory in drivers/lean/, taken as each revision has it (default new)")
     place.add_argument("--cpu", type=int, help="the processor to measure on (default: an idle fast core)")
-    arguments = parser.parse_args()
+    test = commands.add_parser("test", help="the tests of the suite itself, in tests/: builds nothing, measures nothing that counts (see README.md)")
+    test.add_argument("modules", nargs="*", metavar="MODULE", help="only these modules of tests/, such as test_run (default: all)")
+    test.add_argument("--quiet", action="store_true", help="print only failures and the summary")
+    return parser
+
+
+def main():
+    arguments = make_parser().parse_args()
     linux_only(arguments)
+    # `test` holds the lock too: its tiny run uses cache/tmp and the generated points, as a run does.
     if arguments.command not in ("list", "report", "speed", "pass"):
         from suite.common import lock
 
         locked = lock()  # noqa: F841 (held until the end)
 
-    if arguments.command == "fetch":
+    if arguments.command == "test":
+        from tests import run_tests
+
+        raise SystemExit(run_tests(arguments.modules, arguments.quiet))
+    elif arguments.command == "fetch":
         from suite.fetch import fetch
 
         fetch(arguments.later)

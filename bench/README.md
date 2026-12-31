@@ -19,6 +19,7 @@ bench/bench.py cores --name my-cores        # 1, 2, 4 and 8 cores, about 25 minu
 bench/bench.py report bench/results/NAME    # write the report again, and draw the charts
 bench/bench.py speed       # draw speed.png, speed.gif, time.png and time.gif, see "Results so far"
 bench/bench.py fuzzed master my-branch      # experimental: two builds on random documents, see "Random documents"
+bench/bench.py test        # the tests of the suite itself, in seconds; they measure nothing, see "Linux and elsewhere"
 ```
 
 `run` writes `results/NAME/results.jsonl.gz` (the raw data, one line of JSON for each process) and `results/NAME/report.md`. The report says with which command it was made. An earlier run of the same
@@ -76,6 +77,15 @@ their own memory from `/proc/self`. On macOS, and on any other system, the rest 
   adapter and mode answers, and a task that the same driver answers on another point of the same kind. A pattern of `--points` or `--tasks`
   that selects nothing is refused. `check --self-test` builds and runs nothing: it plants each of these cases in fake drivers
   (`suite/selfcheck.py`) and fails if one is not caught; the workflow runs it before `check`.
+* `test`, the tests of the suite itself, in `tests/`, with the standard library's `unittest` (`python -m unittest discover -s bench/tests -t bench`
+  does the same; `bench.py test test_check` runs one module). They check that the setup of the benchmarks is sound, and measure nothing:
+  every step of `steps.toml` names a commit of the history, with valid options and the files that `build` takes from it; every pass of
+  `passes.toml` names what exists, and the runs that `pass --dry-run` prints parse; everything that `sources.toml` downloads has a commit or a
+  checksum, and so has every crate of `Cargo.lock`; `list` works. The statistics (medians and spreads over rounds, growth, drift, the
+  comparison of layouts), the rules for a disturbed process and its repetition, and the agreement rules of `check` are tested against answers
+  worked out by hand. `report`, `merge` and `speed` run on a few KB of results cut from `results/final-5` (`tests/fixtures/`). Last, a tiny
+  real run: one process of each library in `BENCH_TEST_RUN` (default the pinned Python) on `small_containers`, one round of one sample, and
+  the fields of its results and its report. The charts need uv; without it, or without the pinned Python, those tests are skipped and say so.
 * `run` without `--final`: a rough run in which nothing is pinned or limited, and the peak memory is that of the whole process (`getrusage`).
   Its report says at the top, in bold, that it comes from an uncontrolled machine, and `merge` never joins it with runs from Linux.
 
@@ -85,7 +95,7 @@ Elsewhere they stop at once, with `needs Linux:` and the reason. Every differenc
 a copy of `drivers/lean/Harness.lean` without its reads of `/proc` (`WITHOUT_PROC` in `suite/build.py`), and their fields of memory are 0; on
 Linux the harness is copied as it is. The drivers in C and C++, serde_json's and Python's work on macOS too (RapidJSON with NEON on an ARM
 processor). Node and the JDK of Jackson are pinned for Linux on x86-64, and yojson's driver reads `/proc/self/status`, so these three stay with
-Linux. The workflow `.github/workflows/bench.yml` runs `check` when something in `bench/` other than `bench/results/` changes: on Linux
+Linux. The workflow `.github/workflows/bench.yml` runs `test` and `check` when something in `bench/` other than `bench/results/` changes: on Linux
 for a pull request, and also on macOS on master, every Monday and on demand, since a hosted macOS runner is often not available. Run `check`
 on a Mac before merging a change to the suite that may behave differently there. It builds the step `streaming`, which is not
 pure, so with the option `fast`; its lakefile (1d30912) reads only `pure` and so builds the routines in C, as that step was measured
