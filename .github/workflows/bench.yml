@@ -144,7 +144,7 @@ jobs:
         if: steps.python-cache.outputs.cache-hit != 'true'
         run: uv python install --quiet --no-bin --install-dir bench/cache/python "${{ steps.python.outputs.version }}"
       # Every build of the suite: those of the drivers, the steps of our library, the sources fetched, the generated points, the crates
-      # of Rust, and the switch of opam for yojson. The key says from what they were built; another key of the same job is restored if
+      # of Rust. The key says from what they were built; another key of the same job is restored if
       # this one is missing, and the suite rebuilds what changed. The Lean toolchains are not kept: about 800 MB each, they would fill
       # the 10 GB that GitHub keeps for the repository, and elan downloads one in about 15 s.
       # The drivers in C, C++ and Rust are built for the processor they are built on (`-march=native`), and one built on a runner with
@@ -161,14 +161,24 @@ jobs:
         with:
           path: |
             ~/.cargo/registry
-            ~/.opam
             bench/cache
             !bench/cache/python
+            !bench/cache/opam
             !bench/cache/lock
             !bench/cache/tmp
           key: bench-${{ matrix.id }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.family == 'lean' && 'any' || steps.cpu.outputs.id }}-${{ matrix.builds }}
           restore-keys: bench-${{ matrix.id }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.family == 'lean' && 'any' || steps.cpu.outputs.id }}-
-      # Elan, if the cache did not bring it, and the toolchain of the library; a step is built with the toolchain that it names.
+      # The switch of opam for yojson takes about 6 minutes to make, and fits every processor: a cache of its own, by its pins.
+      - if: contains(matrix.fetch, 'yojson')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: opam-cache
+        with:
+          path: |
+            ~/.opam
+            bench/cache/opam
+          key: bench-opam-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/sources.toml') }}
+          restore-keys: bench-opam-${{ runner.os }}-${{ runner.arch }}-
+      # Elan and the toolchain of the library; a step is built with the toolchain that it names.
       - if: matrix.family == 'lean'
         uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
@@ -203,14 +213,21 @@ jobs:
         env:
           BENCH_TEST_RUN: ${{ matrix.run }}
         run: uv run --no-project python bench/bench.py test test_run
+      - if: always() && env.SAVE_CACHE == 'true' && contains(matrix.fetch, 'yojson') && steps.opam-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.opam
+            bench/cache/opam
+          key: ${{ steps.opam-cache.outputs.cache-primary-key }}
       - if: always() && env.SAVE_CACHE == 'true' && steps.builds.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
-            ~/.opam
             bench/cache
             !bench/cache/python
+            !bench/cache/opam
             !bench/cache/lock
             !bench/cache/tmp
           key: ${{ steps.builds.outputs.cache-primary-key }}
