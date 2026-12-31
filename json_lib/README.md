@@ -482,7 +482,9 @@ checked as by `Doc.parseBytes`, and errors have their place in the whole text. W
 pieces give the same elements, other members and errors as the text in one piece, and `f` gets the same calls (the guarantees
 `stream_pieces` and `stream_pieces_fold`, for a text shorter than `USize.size`). When the reader reads the whole text,
 `Doc.parseBytes` accepts it, and the elements are those of the target array, each read alone from its bytes (the guarantee
-`stream_agree`), and the other members those of the root, as `repeatedNames` keeps them (`stream_agree_others`). `f` may stop
+`stream_agree`), and the other members those of the root, as `repeatedNames` keeps them (`stream_agree_others`). For the
+array at the root, the converse holds: a text that `Doc.parseBytes` accepts, whose elements are within `maxElementBytes` and
+decoded by their instance, the reader reads to its end, with these elements (the guarantee `stream_agree_root`). `f` may stop
 with `.done`: the result is then `StreamEnd.stopped`, and nothing after that element has been read but the byte that ends a
 number; for `f` in `Id`, the text up to that element, with the array closed, is accepted by `Doc.parseBytes` with no
 limit on the bytes (the guarantee `stream_stop`). When the reader refuses the text with an error of syntax that also says a
@@ -1049,10 +1051,12 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   those of the root, kept as `repeatedNames` says), and stop (`stream_stop`: if `f` stops the fold, the bytes up to the last
   element, with the array closed, are accepted by `Doc.parseBytes`, and nothing after them was read but the byte that ends a
   number), and errors in a first form (`stream_errors`: an error of syntax, of a kind that also says a text is not JSON, or over
-  `maxBytes`, is a refusal of `Doc.parseBytes` too). Not proved: the converse of agreement (the reader refuses some texts that
-  `Doc.parseBytes` accepts, for example by `maxElementBytes`, `maxOtherBytes`, a repeated target name, a name with a lone
-  surrogate under `onAccess`, another member whose value a `Json` tree cannot hold, or an element that its instance does not
-  decode); errors in full (the same kind and position, and the refusals of JSON texts by the options inside an element).
+  `maxBytes`, is a refusal of `Doc.parseBytes` too), and the converse of agreement for the array at the root
+  (`stream_agree_root`: if `Doc.parseBytes` accepts the text, the root is an array, and each element is within
+  `maxElementBytes` and decoded by its instance, the reader reads the whole text and returns these elements). Not proved: the
+  converse of agreement for the array in a member (the reader refuses some texts that `Doc.parseBytes` accepts, for example by
+  `maxElementBytes`, `maxOtherBytes`, a repeated target name, a name with a lone surrogate under `onAccess`, another member
+  whose value a `Json` tree cannot hold, or an element that its instance does not decode); errors in full (the same kind and position, and the refusals of JSON texts by the options inside an element).
   `foldArray` and `foldArrayOfFile` are their loop `ArrayReader.foldSource` with reads of the stream (`stream_io`); the loop is
   proved for a list of nonempty pieces (`stream_source`), not for what the stream returns (see the bullet on streams above).
   `ExampleArrayStream.lean` compares `ArrayReader` with a reference built on `Doc.parseBytes` under every cut, and checks stops

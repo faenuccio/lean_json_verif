@@ -26,6 +26,7 @@ public import JsonLibVerif.StreamOthers
 public import JsonLibVerif.StreamStop
 public import JsonLibVerif.StreamErrors
 public import JsonLibVerif.StreamLoop
+public import JsonLibVerif.StreamConverse
 public import JsonLibVerif.Rfc8785
 public import JsonLibVerif.Rfc7396
 
@@ -597,6 +598,18 @@ theorem stream_agree_others {α : Type} [FromJson α] {ps : List ByteArray} {o :
           | _ => true).map (·.1) := by
   rw [ArrayReader.read_join α ps o hs] at h
   exact StreamOthers.read_others hs h
+
+theorem stream_agree_root {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {d : Doc}
+    {ns : Array d.Node} {xs : Array α} (hs : (join ps).size < USize.size) (hroot : o.target = .root)
+    (hd : Doc.parseBytes (join ps) o.read = .ok d) (hns : d.root.elems? = .ok ns)
+    (hsize : ∀ n ∈ ns, n.source.size ≤ o.maxElementBytes)
+    (hx : ns.mapM (fun n => fromBytes? α n.source { o.read with
+      skipBom := false
+      limits := { o.read.limits with maxBytes := none, maxDepth := o.read.limits.maxDepth.map (· - 1) } }) = .ok xs) :
+    ArrayReader.read α ps o = .ok (xs, #[]) := by
+  rw [ArrayReader.read_join α ps o hs]
+  rw [← StreamTrace.outer_root hroot, ← StreamTrace.elemOptions_eq] at hx
+  exact StreamConverse.read_of_doc_root hs hroot hd hns hsize hx
 
 theorem stream_stop {α β : Type} [FromJson α] (f : β → α → Id (ForInStep β)) (init : β) {ps : List ByteArray}
     {o : StreamOptions} {acc : β} {n : Nat} (hs : (join ps).size + 2 < USize.size)
