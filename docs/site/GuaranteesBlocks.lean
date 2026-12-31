@@ -1,15 +1,13 @@
 /-
-Two block commands of Verso for the page of the guarantees (`GuaranteesPage.lean`). Both quote
-`json_lib_verif/ChallengeLib.lean`, so that nothing of it is copied into the page:
+Verso block commands for the guide. They quote
+`json_lib_verif/ChallengeLib.lean`, so its text is kept in one place:
 
-* `{guarantee NAME}` shows a theorem in a box of Verso's manual genre, as `{docstring NAME}` does: its docstring, then its
-  statement. The statement is its source text as written, highlighted by SubVerso with the type and docstring of each name
-  on hover: the item of `.lake/build/highlighted/ChallengeLib.json` (`lake build +ChallengeLib:highlighted`) that defines
-  `NAME`, without its docstring, without the `:= sorry` at its end and Lean's warning about it, and with the name of the
-  theorem shown without `JsonLib.Guarantee.`.
 * `{challengeProse "TITLE"}` shows the module doc of `ChallengeLib.lean` whose heading is `TITLE`, without the heading.
+* The `guarantees` and `guaranteesFor` directives group `{guaranteeDetails NAME}` entries in the usage guide.
+  The statement is read from the SubVerso highlight data, with `:= sorry` and its warning removed.
 
-Either fails, and the build with it, if what it quotes is not there or not as described.
+The build fails if the quoted material is missing or does not have the expected form.
+Each comparator theorem has one entry in the guide. Use `{guaranteeRef NAME}[link text]` from other locations.
 -/
 import VersoManual
 import SubVerso.Module
@@ -95,26 +93,99 @@ structure GuaranteeConfig where
 
 instance : FromArgs GuaranteeConfig DocElabM := ⟨GuaranteeConfig.mk <$> .positional `name .documentableName⟩
 
-@[block_command]
-def guarantee : BlockCommandOf GuaranteeConfig
-  | ⟨(x, name)⟩ => do
-    let some item := (← items).find? (·.defines.contains name)
-      | throwErrorAt x "{name} is not defined in {challenge}"
-    let hl ← match statement name item.code with
-      | .ok hl => pure hl
-      | .error e => throwErrorAt x "the statement of {name} in {challenge}: {e}"
-    let some docs ← findDocString? (← getEnv) name | throwErrorAt x "{name} has no docstring"
-    let some md := MD4Lean.parse docs | throwErrorAt x "the docstring of {name} is not Markdown"
-    let blocks ← md.blocks.mapM (blockFromMarkdownWithLean [name])
-    let declType ← Block.Docstring.DeclType.ofName name
-    let signature : Signature := { wide := hl, narrow := hl }
-    ``(Verso.Doc.Block.other
-        (Verso.Genre.Manual.Block.docstring $(quote name) $(quote declType) $(quote signature) none #[]) #[$blocks,*])
-
 structure ProseConfig where
   title : String
 
 instance : FromArgs ProseConfig DocElabM := ⟨ProseConfig.mk <$> .positional `title .string⟩
+
+def theoremProse (ref : Ident) (name : Name) : DocElabM (Array Term) := do
+  let some docs ← findDocString? (← getEnv) name
+    | throwErrorAt ref "{name} has no docstring"
+  let some md := MD4Lean.parse docs
+    | throwErrorAt ref "the docstring of {name} is not Markdown"
+  md.blocks.mapM (blockFromMarkdownWithLean [name])
+
+def theoremStatement (ref : Ident) (name : Name) : DocElabM Highlighted := do
+  let some item := (← items).find? (·.defines.contains name)
+    | throwErrorAt ref "{name} is not defined in {challenge}"
+  match statement name item.code with
+  | .ok hl => pure hl
+  | .error e => throwErrorAt ref "the statement of {name} in {challenge}: {e}"
+
+block_extension guaranteeDisclosure (label : String) (method : Bool) where
+  data := toJson (label, method)
+  traverse _ _ _ := pure none
+  toHtml :=
+    open Verso.Output.Html in
+    some <| fun _ render _ data content => do
+      let .ok (label, method) := fromJson? (α := String × Bool) data
+        | reportError "Expected a guarantee disclosure label" *> pure .empty
+      let title := if method then html%{Guarantees for <code>{Lean.Html.ofString true label}</code>}
+        else Lean.Html.ofString true label
+      pure html%{
+        <details class="guide-guarantees">
+          <summary>{title}</summary>
+          {← content.mapM render}
+        </details>
+      }
+  toTeX := none
+  extraCss := ["
+    .guide-guarantees > article + article {
+      border-block-start: 1px solid currentColor;
+      margin-block-start: 1.25rem;
+    }
+  "]
+
+@[directive]
+meta def guarantees : DirectiveExpanderOf ProseConfig
+  | ⟨title⟩, content => do
+    let blocks ← content.mapM elabBlock
+    ``(Verso.Doc.Block.other (guaranteeDisclosure $(quote title) false) #[$blocks,*])
+
+@[directive]
+meta def guaranteesFor : DirectiveExpanderOf GuaranteeConfig
+  | ⟨(_, name)⟩, content => do
+    let title := (name.toString.dropPrefix? "JsonLib.").map (·.toString) |>.getD name.toString
+    let blocks ← content.mapM elabBlock
+    ``(Verso.Doc.Block.other (guaranteeDisclosure $(quote title) true) #[$blocks,*])
+
+block_extension guaranteeEntry (name : Name) where
+  data := toJson name
+  traverse id data _ := do
+    let .ok name := fromJson? (α := Name) data
+      | reportError "Expected a guarantee theorem name" *> pure none
+    let path ← (·.path) <$> read
+    let _ ← externalTag id path name.toString
+    modify (·.saveDomainObject docstringDomain name.toString id)
+    pure none
+  toHtml :=
+    open Verso.Doc.Html in
+    open Verso.Output.Html in
+    some <| fun _ render id _ content => do
+      let attrs := (← HtmlT.state).htmlId id
+      pure html%{
+        <article {...attrs}>
+          {← content.mapM render}
+        </article>
+      }
+  toTeX := none
+
+def highlightedStatement (hl : Highlighted) : Verso.Genre.Manual.Block :=
+  { Verso.Genre.Manual.InlineLean.Block.signature with data := toJson hl }
+
+@[block_command]
+def guaranteeDetails : BlockCommandOf GuaranteeConfig
+  | ⟨(ref, name)⟩ => do
+    let blocks ← theoremProse ref name
+    let hl ← theoremStatement ref name
+    let signature ← ``(Verso.Doc.Block.other (highlightedStatement $(quote hl)) #[])
+    ``(Verso.Doc.Block.other (guaranteeEntry $(quote name)) #[$[$blocks],*, $signature])
+
+@[role]
+meta def guaranteeRef : RoleExpanderOf GuaranteeConfig
+  | ⟨(_, name)⟩, content => do
+    let inlines ← content.mapM elabInline
+    ``(Verso.Doc.Inline.other (Inline.ref $(quote name.toString) (some $(quote docstringDomain)) none) #[$inlines,*])
 
 @[block_command]
 def challengeProse : BlockCommandOf ProseConfig

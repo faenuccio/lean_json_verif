@@ -47,12 +47,12 @@ open JsonSpec
 
 /-! ## The parsers -/
 
-/-- `Doc.parseBytes`, which returns a document, is a parser that conforms to RFC 8259 (Request for Comments 8259) §9, for all
-options, with the choices that `Doc.declaration` states for them. -/
+/-- `Doc.parseBytes`, which returns a document, is a parser that conforms to RFC 8259 §9 for all options,
+with the choices that `Doc.declaration` states for them. -/
 theorem JsonLib.Guarantee.doc_conforms (o : ReadOptions) :
     Parser.Conforms (Doc.declaration o) Doc.view (fun a => outcome (Doc.parseBytes a o)) := sorry
 
-/-- `Json.parseBytes`, which returns a tree, is one too, with the choices that `Json.declaration` states. -/
+/-- `Json.parseBytes` conforms to RFC 8259 §9 with the choices declared by `Json.declaration`. -/
 theorem JsonLib.Guarantee.json_conforms (o : ReadOptions) :
     Parser.Conforms (Json.declaration o) (fun j => some j.value.content) (fun a => outcome (Json.parseBytes a o)) :=
   sorry
@@ -62,7 +62,7 @@ theorem JsonLib.Guarantee.doc_enforces
     (o : ReadOptions) : Parser.Enforces (Doc.declaration o) (fun a => outcome (Doc.parseBytes a o)) :=
   sorry
 
-/-- Nor is a tree. -/
+/-- `Json.parseBytes` refuses JSON text that exceeds a declared limit. -/
 theorem JsonLib.Guarantee.json_enforces
     (o : ReadOptions) : Parser.Enforces (Json.declaration o) (fun a => outcome (Json.parseBytes a o)) :=
   sorry
@@ -74,7 +74,8 @@ theorem JsonLib.Guarantee.doc_choices_forced {o : ReadOptions} (ho : o.AdmitsSho
     (h : Parser.Conforms { Doc.declaration o with ignoresMark := m, treatment := t }
       Doc.view (fun a => outcome (Doc.parseBytes a o))) : m = o.skipBom ∧ t = o.treatment := sorry
 
-/-- Nor does `Json.parseBytes`. -/
+/-- If the limits admit the short inputs in `ReadOptions.AdmitsShort`, `Json.parseBytes` cannot conform to a different
+choice for the byte order mark or the treatment of repeated names and lone surrogates. -/
 theorem JsonLib.Guarantee.json_choices_forced {o : ReadOptions} (ho : o.AdmitsShort) {m : Bool} {t : Treatment}
     (h : Parser.Conforms { Json.declaration o with ignoresMark := m, treatment := t }
       (fun j => some j.value.content) (fun a => outcome (Json.parseBytes a o))) :
@@ -87,7 +88,8 @@ theorem JsonLib.Guarantee.doc_limits_forced {o : ReadOptions} {L : JsonSpec.Limi
     (h' : Parser.Enforces { Doc.declaration o with limits := L } (fun a => outcome (Doc.parseBytes a o))) {T : List Char}
     {c : Content} (hT : JsonText T c) (ht : (c.treat? o.treatment).isSome) : L.Admits T c ↔ o.limit.Admits T c := sorry
 
-/-- The same for `Json.parseBytes`. -/
+/-- Any other limits that `Json.parseBytes` conforms to and enforces admit the same JSON texts among those its treatment
+accepts. -/
 theorem JsonLib.Guarantee.json_limits_forced {o : ReadOptions} {L : JsonSpec.Limits}
     (h : Parser.Conforms { Json.declaration o with limits := L } (fun j => some j.value.content) (fun a => outcome (Json.parseBytes a o)))
     (h' : Parser.Enforces { Json.declaration o with limits := L } (fun a => outcome (Json.parseBytes a o))) {T : List Char}
@@ -170,7 +172,7 @@ theorem JsonLib.Guarantee.node_members {d : Doc} {n : d.Node} {cs : List (List U
 /-- The node of a name is a string like any other. So all statements about `Says` hold for it. -/
 theorem JsonLib.Guarantee.node_name {d : Doc} {n : d.Node} {us : List UInt16} : n.SaysString us ↔ n.Says (.string us) := sorry
 
-/-- Only arrays have elements, and only objects members. (For `get?` the next theorem says it.) -/
+/-- Only arrays have elements, and only objects have members. -/
 theorem JsonLib.Guarantee.node_parts {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
     ((∃ ns, n.elems? = .ok ns) ↔ ∃ cs, c = .array cs) ∧ (∀ i, (∃ r, n.at? i = .ok r) ↔ ∃ cs, c = .array cs) ∧
     ((∃ ms, n.allMembers? = .ok ms) ↔ ∃ cs, c = .object cs) ∧
@@ -272,8 +274,8 @@ options. The indexer returns at most one entry for each byte of the text, and wh
 arrays and objects as entries (for a complete index the depth is 0 by definition, so this part says something only where the
 indexer stops). The statement is about the index returned; the proof (`go_size` in `JsonLibVerif/IndexSize.lean`)
 keeps the bounds as an invariant of each step, and since the indexer only appends entries, no index it holds on the way is
-larger than the one it returns. This is about the definition: in the fast mode the routine in C is trusted to give the same
-index, and what an entry costs in memory is not proved (see `json_lib/README.md`, "Options and untrusted input"). -/
+larger than the one it returns. The bound counts entries. With `cRoutines`, the C routine is trusted to give the same index
+(see `json_lib/README.md`, "Options and untrusted input"). -/
 theorem JsonLib.Guarantee.index_size (a : ByteArray) (hs : a.size < USize.size) :
     (Internal.indexText a).entries ≤ a.size ∧ (Internal.indexText a).depth ≤ (Internal.indexText a).entries := sorry
 
@@ -320,7 +322,7 @@ means, with its numbers exactly. -/
 theorem JsonLib.Guarantee.write_conforms (o : WriteOptions) :
     Generator.Conforms .string (fun j : Json => some j.value.content) (fun j => some (j.write o)) := sorry
 
-/-- The same for the bytes in UTF-8. -/
+/-- `writeBytes` writes the tree's value as UTF-8 JSON according to RFC 8259 §10, with its numbers exactly. -/
 theorem JsonLib.Guarantee.writeBytes_conforms (o : WriteOptions) :
     Generator.Conforms .utf8Array (fun j : Json => some j.value.content) (fun j => some (j.writeBytes o)) := sorry
 
@@ -515,7 +517,7 @@ theorem JsonLib.Guarantee.node_decode_within {α : Type} [FromJson α] {d : Doc}
       n.decodeWithin? α b = .error (Doc.Error.locate ⟨m, .expansionBudget b⟩)) ∧
     ∀ c : Content, n.Says c → n.zeros = c.zeros := sorry
 
-/-- The same for a text: `fromBytesWithin?` reports what `Doc.parseBytes` reports, and otherwise gives what `fromBytes?`
+/-- `fromBytesWithin?` reports the same parse errors as `Doc.parseBytes`, and otherwise gives what `fromBytes?`
 gives if the numbers of the document need at most `b` zeros in all, and the error `expansionBudget b` if they need more. -/
 theorem JsonLib.Guarantee.typed_within {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions} {b : Nat} :
     (∀ e, fromBytesWithin? α a b o = .error (.parse e) ↔ Doc.parseBytes a o = .error e) ∧
@@ -533,8 +535,7 @@ theorem JsonLib.Guarantee.derived_right {o : ReadOptions} {c : Content} {x : Exa
     Means o c x ↔ MeansField o c "name" none x.name ∧ MeansField o c "boss" (some none) x.boss ∧
       MeansField o c "team" (some []) x.team := sorry
 
-/-- What deriving proves for this type: its instances satisfy the three conditions of the section before, so those
-theorems hold for it. -/
+/-- Deriving the proof instances for `Person` gives `FromJsonSpec`, `FromJsonErrors`, and `LawfulJson`. -/
 theorem JsonLib.Guarantee.derived_instances : FromJsonSpec ExampleTypes.Person ∧ FromJsonErrors ExampleTypes.Person ∧
     LawfulJson ExampleTypes.Person := sorry
 
@@ -577,8 +578,8 @@ text in one piece, if the text is shorter than `USize.size`. -/
 theorem JsonLib.Guarantee.stream_pieces {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions}
     (hs : (join ps).size < USize.size) : ArrayReader.read α ps o = ArrayReader.read α [join ps] o := sorry
 
-/-- More: the function given to the fold gets the same elements, in the same order, and the fold ends in the same way, in any
-monad that obeys the monad laws. So the same calls of the function are made, with the same effects. -/
+/-- How the input is split into chunks does not affect the elements or their order, the final result, or the effects of the
+callback to `ArrayReader.foldPieces` in a lawful monad. -/
 theorem JsonLib.Guarantee.stream_pieces_fold {m : Type → Type} [Monad m] [LawfulMonad m] {α β : Type} [FromJson α]
     (f : β → α → m (ForInStep β)) (init : β) {ps : List ByteArray} {o : StreamOptions} (hs : (join ps).size < USize.size) :
     ArrayReader.foldPieces f (ArrayReader.start o) init ps = ArrayReader.foldPieces f (ArrayReader.start o) init [join ps] :=
