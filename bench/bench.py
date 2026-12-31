@@ -23,6 +23,7 @@ def main():
     check.add_argument("--points", nargs="+", metavar="P", help="points (patterns; default: a few small ones of every kind, see README.md)")
     check.add_argument("--tasks", nargs="+", metavar="T", help="tasks (patterns; default: all that each point has)")
     check.add_argument("--no-build", action="store_true", help="use the drivers as they are built; stop if one is missing or out of date")
+    check.add_argument("--self-test", action="store_true", help="build and run nothing: show on fake drivers that check refuses the cases planted in suite/selfcheck.py")
     features = commands.add_parser("features", help="test what each library does and does not do")
     features.add_argument("libraries", nargs="*", metavar="LIBRARY", help="only these, and print the table (such as yojson node jackson)")
     run = commands.add_parser("run", help="measure, and write results/NAME/results.jsonl.gz and report.md")
@@ -130,9 +131,14 @@ def main():
             print("building", " ".join(names), flush=True)
         build(names)
     elif arguments.command == "check":
-        from suite.preflight import check
+        if arguments.self_test:
+            from suite.selfcheck import self_test
 
-        check(arguments)
+            self_test()
+        else:
+            from suite.preflight import check
+
+            check(arguments)
     elif arguments.command == "list":
         from suite.report import overview
 

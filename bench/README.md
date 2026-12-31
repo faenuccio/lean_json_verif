@@ -69,6 +69,13 @@ their own memory from `/proc/self`. On macOS, and on any other system, the rest 
   that writes must leave a file, and what it wrote must be the input, as in a run. `check` prints a table. If a driver fails or a result differs,
   if nothing at all is compared, or if a driver named never answers `ok`, it lists the problems and ends with exit code 1. Without names it checks the last two steps of `steps.toml`. Before a final run,
   `bench/bench.py check streaming vector-routines` shows, on any machine, that the drivers of these steps build and give the same results.
+  Two more things fail it. A digest compared with nothing: one driver alone is refused at once, and a digest that only one driver gave for a
+  point and task is a problem (`ALONE`); name another step, mode or library, such as `python`. There is no stored reference digest: Python's
+  driver is the independent one. A lost task (`LOST`): one that a driver was expected to answer but gave no result or `unsupported` for. Expected
+  are `read`, `read-use` and `lookup` from every step of ours (its harness always has them), a task that another step of ours from the same
+  adapter and mode answers, and a task that the same driver answers on another point of the same kind. A pattern of `--points` or `--tasks`
+  that selects nothing is refused. `check --self-test` builds and runs nothing: it plants each of these cases in fake drivers
+  (`suite/selfcheck.py`) and fails if one is not caught; the workflow runs it before `check`.
 * `run` without `--final`: a rough run in which nothing is pinned or limited, and the peak memory is that of the whole process (`getrusage`).
   Its report says at the top, in bold, that it comes from an uncontrolled machine, and `merge` never joins it with runs from Linux.
 
