@@ -769,9 +769,11 @@ where
   unfold parseFrom parseFromChecked
   simp only [go]
 
-/-- Check a JSON text and index it. By default every JSON text is accepted. A text that is not JSON is always reported
-as such, unless it is longer than `maxBytes`; such a text is refused at once: at most the bytes up to the limit are read
-and copied, for the line and column of the error. -/
+/-- Parse UTF-8 bytes and return an indexed document. The default options accept every JSON text shorter than
+`USize.size`, including repeated object names and unpaired surrogate escapes.
+
+The byte limit is checked before indexing, so an input beyond `maxBytes` yields a byte-limit error even if it is
+syntactically invalid. -/
 def parseBytes (input : ByteArray) (o : ReadOptions := {}) : Except ParseError Doc :=
   if o.skipBom && input.extract 0 3 == bom then
     -- the limit first, so that a text that is too long is not copied without the mark
@@ -1030,7 +1032,8 @@ termination_by t.size - p
 /-- The elements of an array. `foldElems` goes through them without making an array of them. -/
 def elems? (n : d.Node) : Except d.Error (Array d.Node) := n.foldElems (fun ns m => .ok (ns.push m)) #[]
 
-/-- The element `i`, counted from 0. Returns `none` if there are fewer. Walks the preceding elements in order. -/
+/-- Return the element at zero-based index `i`. Walks the preceding elements in order. Returns `.ok none` for an
+out-of-bounds index and an error if the node is not an array. -/
 def at? (n : d.Node) (i : Nat) : Except d.Error (Option d.Node) :=
   if n.code = kArray then .ok (find (n.slot + 1) i) else n.wrongType "array"
 where
@@ -1083,7 +1086,8 @@ names demands. An entry 0 stands for "none": it is the root, which is no member.
     | .keepAll => k.fail (.repeatedName (k.str?.toOption.getD ""))
     | _ => .ok v.slot
 
-/-- The member with this name, or `none` if absent. Scans the members in order. -/
+/-- Find a member by name, scanning the members in order and applying the repeated-name policy. Returns `.ok none`
+for an absent name. A non-object or a repeated match under `.keepAll` gives an error. -/
 def get? (n : d.Node) (name : String) : Except d.Error (Option d.Node) := do
   let p ← n.foldMembers (fun old k v => if k.isString name then choose old k v else .ok old) 0
   return if p = 0 then none else some (Internal.node d p)

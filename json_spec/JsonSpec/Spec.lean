@@ -78,4 +78,12 @@ public import JsonSpec.Spec.Binary64
 public import JsonSpec.Spec.Rfc8785
 public import JsonSpec.Spec.Rfc7396
 
+/-!
+# Specification definitions
+
+Start with the [JSON grammar and its semantics](JsonSpec/Spec/Rfc8259.html), then see
+[parser and writer conformance](JsonSpec/Spec/Conformance.html) for how implementations are compared with the specification.
+This module contains definitions. The proofs and executable checker are available through `JsonSpec`.
+-/
+
 @[expose] public section

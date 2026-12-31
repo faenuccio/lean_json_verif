@@ -49,28 +49,11 @@ public import JsonLib.Stream
 /-!
 # JsonLib
 
-A JSON library for Lean 4, with proofs that it follows RFC 8259 (Request for Comments 8259, the standard for JSON). It
-depends on nothing. `import JsonLib` and `open JsonLib`; the conversions to and from `Lean.Json` are in `JsonLib.Interop`.
+JSON reading and writing for Lean. Use typed data when you know the shape, an indexed `Doc` for selected values and
+original input bytes, or a `Json` tree to construct and edit values. Streaming readers work with documents, JSON Lines,
+and array elements.
 
-There are three ways to read a text. All three check the whole text first, so that a text is either refused with an error
-that gives its place, or read.
-
-* **Typed data.** `deriving FromJson, ToJson` on your types; `fromString? α s` reads a value of type `α`, and
-  `toJsonString x` writes one. `fromBytes? α b` reads bytes, and `fromJson? α j` a tree. An error says where and why: a
-  `ParseError` gives the place in the text, a `DecodeError` the place in the value (a path, or `DecodeError.pointer` for
-  a JSON Pointer).
-* **A document**, `Doc`. `Doc.parse s` checks the text and writes a compact index; values are decoded only when asked for.
-  From `d.root`, a node, `get?`, `at?`, `find?`, `lookup?` and `atPointer?` reach the nodes inside, `str?`, `num?`, `nat?`
-  and the like read a node, and `n.decode? α` or `n.decodeAt? α path` read it as typed data. For a stream: `Reader`, and
-  `LineReader` for one value on each line.
-* **A tree**, `Json`, which can be changed. `Json.parse s` reads it; `get?`, `at?`, `find?`, `atPointer?`, `str?`, `nat?`
-  and the like look into it; `set`, `erase`, `modify` and `mergePatch` (RFC 7396) change it; `write`, `writeCanonical`
-  (RFC 8785) and `writeTo` write it. `json% {"a": [1, 2.5, (x)]}` is a tree in the notation of JSON.
-
-`ReadOptions` set limits for input that is not trusted, and what to do with repeated names and lone surrogates;
-`WriteOptions` choose the layout.
-
-The [JsonLib guide](../usage/) shows what is proved about each operation and explains how to check the proofs.
-Names in `JsonLib.Internal` and `JsonLib.Deriving` are not
-part of the interface, and may change without notice.
+The [JsonLib guide](../usage/) groups the public operations by task and gives their guarantees. `JsonLib.Interop`
+provides conversions for Lean's core JSON types. Names in `JsonLib.Internal` and `JsonLib.Deriving` are implementation
+details.
 -/

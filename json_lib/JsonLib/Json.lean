@@ -232,7 +232,8 @@ def _root_.JsonLib.Internal.Json.treeOptions (o : ReadOptions) : ReadOptions whe
   skipBom := o.skipBom
   maxZeros := o.maxZeros
 
-/-- Read a tree. -/
+/-- Parse UTF-8 bytes as a JSON tree. Trees require distinct member names and valid Lean strings, so `.keepAll` for
+repeated names and `.onAccess` for unpaired surrogates behave as `.reject`. -/
 def parseBytes (input : ByteArray) (o : ReadOptions := {}) : Except ParseError Json :=
   match Doc.parseBytes input o with
   | .error e => .error e
@@ -244,12 +245,12 @@ def parseBytes (input : ByteArray) (o : ReadOptions := {}) : Except ParseError J
       | some (i, k) => .error ⟨Internal.position d.bytes d.offset i, k⟩
       | none => .error ⟨⟨0, 1, 1⟩, .unexpected .value none⟩       -- does not occur
 
-/-- The value `null`. -/
+/-- Whether the value is JSON `null`. -/
 def isNull : Json → Bool
   | .null => true
   | _ => false
 
-/-- The members of an object, none for other values. -/
+/-- The members of an object in tree order. Returns an empty array for other values. -/
 def members : Json → Array (String × Json)
   | .obj names values => names.keys.zip values
   | _ => #[]
@@ -290,10 +291,9 @@ def elems? : Json → Option (Array Json)
   | .arr es => some es
   | _ => none
 
-/-- The number as an integer; `none` if `j` is no number or the number is no integer.
-
-A number that would need more than `maxZeros` zeros after its digits gives `none`; by default 5000, as for
-`ReadOptions.maxZeros`. **Untrusted input**: with `none`, a short number can become a very large `Int`, or end the program. -/
+/-- Convert a JSON number to `Int`. Returns `none` if the value is not a number, is fractional, or requires more than
+`maxZeros` zeros after its coefficient. The default limit is 5000. With `maxZeros := none`, a short input can expand into
+a very large integer. Keep a limit if you don't control the input. -/
 def int? (j : Json) (maxZeros : Option Nat := some 5000) : Option Int :=
   j.num?.bind fun x => (x.toIntUpTo? maxZeros).toOption
 

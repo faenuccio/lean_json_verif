@@ -125,12 +125,8 @@ namespace JsonNumber
   if n.exp ≤ 0 then .ok ⟨(Internal.JsonNumber.signed n), n.exp.natAbs⟩
   else Internal.JsonNumber.limited maxZeros n.exp.toNat fun _ => ⟨(Internal.JsonNumber.signed n) * pow10 n.exp.toNat, 0⟩
 
-/-- The same number, without a limit. For texts from others use `toLeanUpTo? (some 5000)`.
-
-**Untrusted input**: `1e1000000000` has 12 characters and becomes an integer of about 400 MB; larger exponents
-exhaust the memory or stop the program
-(an exponent of 2^32 or more on a coefficient other than 0 makes `Nat.pow` panic, which cannot be caught and ends
-the program). -/
+/-- Convert to `Lean.JsonNumber` exactly, expanding positive exponents into the integer mantissa. For example,
+`1e1000000000` creates a mantissa of about 400 MB. Use `toLeanUpTo?` with a finite limit if you don't control the input. -/
 @[inline] def toLean (n : JsonNumber) : Lean.JsonNumber :=
   if n.exp ≤ 0 then ⟨(Internal.JsonNumber.signed n), n.exp.natAbs⟩ else ⟨(Internal.JsonNumber.signed n) * pow10 n.exp.toNat, 0⟩
 
@@ -166,13 +162,9 @@ members are no longer in the order of the text. -/
 def toLeanUpTo? (maxZeros : Option Nat) (j : Json) : Except ConvertError Lean.Json :=
   convert (Internal.Json.parts (·.toLeanUpTo? maxZeros)) Internal.Json.leanOf j
 
-/-- The same value as a `Lean.Json`, without a limit. The members are no longer in the order of the text. For texts from
-others use `toLeanUpTo? (some 5000)`.
-
-**Untrusted input**: `1e1000000000` has 12 characters and becomes an integer of about 400 MB; larger exponents
-exhaust the memory or stop the program
-(an exponent of 2^32 or more on a coefficient other than 0 makes `Nat.pow` panic, which cannot be caught and ends
-the program). -/
+/-- Convert to `Lean.Json` without limiting numeric expansion. The result uses Lean's key order for object members.
+Each positive exponent can expand its mantissa, as in `JsonNumber.toLean`. Use `toLeanUpTo?` with a finite limit if you
+don't control the input. -/
 def toLean (j : Json) : Lean.Json :=
   match convert (ε := Empty) (Internal.Json.parts fun n => .ok n.toLean) Internal.Json.leanOf j with
   | .ok l => l
@@ -194,7 +186,7 @@ def toLean (j : Json) : Lean.Json :=
 def _root_.JsonLib.Internal.Json.ofParts (isObject : Bool) (ms : List (String × Json)) : Json :=
   if isObject then mkObj ms else .arr (ms.map (·.2)).toArray
 
-/-- The same value as a `Lean.Json`; the members of objects are in the order of their names. -/
+/-- Convert a `Lean.Json` value to a tree, with object members in key order. -/
 def ofLean (l : Lean.Json) : Json :=
   match convert Internal.Json.leanParts Internal.Json.ofParts l with
   | .ok j => j
@@ -209,8 +201,9 @@ changed: `instance : ToJson T := .ofLean` and `instance : FromJson T := .ofLean`
 /-- The instance that writes what the one of Lean's core library gives. -/
 @[reducible] def ToJson.ofLean {α : Type} [Lean.ToJson α] : ToJson α := { toJson := fun a => .ofLean (Lean.toJson a) }
 
-/-- The instance that reads with the one of Lean's core library. Its errors are those of that library, as `custom`, at the
-node of the whole value; a number with too many zeros is one too. -/
+/-- Read with the core `Lean.FromJson` instance after converting the node to `Lean.Json`. Core decoder errors become
+`custom` errors at the input node. Conversion errors are returned separately, including `tooManyZeros` when the
+document's `maxZeros` limit is exceeded. -/
 @[reducible] def FromJson.ofLean {α : Type} [Lean.FromJson α] : FromJson α where
   read {d} n := match n.toJson with
     | .error e => .error e

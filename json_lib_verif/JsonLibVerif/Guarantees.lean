@@ -1,9 +1,3 @@
-/-
-# The main guarantees
-
-The theorems that `ChallengeLib.lean` states, with their proofs. Each follows in a few lines from a theorem in another file; it
-is stated here again under a name of its own, and where possible in simpler words. The explanations are in `ChallengeLib.lean`.
--/
 module
 
 public import JsonLibVerif.First
@@ -32,6 +26,13 @@ public import JsonLibVerif.StreamAgreeMember
 public import JsonLibVerif.Rfc8785
 public import JsonLibVerif.Rfc7396
 public import JsonLibVerif.Budget
+
+/-!
+# Proofs of the public guarantees
+
+These proofs discharge the statements in `ChallengeLib.lean`. Each uses lemmas from the verification modules.
+The [JsonLib guide](../usage/) explains the statements by task and gives the scope of the proofs.
+-/
 
 public section
 

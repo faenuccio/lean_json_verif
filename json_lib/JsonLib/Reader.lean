@@ -141,12 +141,11 @@ does not end. -/
 
 end Reader
 
-/-- Read a text from a stream to its end. If there is an error of syntax, the stream is not read further than the piece of 64 KB in
-which it stands.
+/-- Read one JSON text from a stream in chunks of up to 64 KiB. Stop reading when a syntax error is detected.
+An incomplete value is a syntax error only at EOF.
 
-This keeps the whole document in memory and indexes it after reaching the end of the stream. It waits for the end
-even after a value is complete, since more could follow. A syntax error is detected when its block arrives.
-For messages on a stream that stays open, use one line per text and `Doc.foldLines`. -/
+On success the reader retains the input and builds the document index at EOF. It waits for EOF even after a complete value
+so it can check for trailing input. For messages on a stream that stays open, use one line per text and `Doc.foldLines`. -/
 def Doc.parseStream (h : IO.FS.Stream) (o : ReadOptions := {}) : IO (Except ParseError Doc) :=
   Reader.readSource (h.read 65536) (.start o)
 
