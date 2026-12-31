@@ -414,9 +414,9 @@ a text.
 `-0` and `-0.0` are read as the float 0.0, because as numbers they are 0. `-1e-400` is not 0 and is rounded to -0.0.
 
 `write` puts a number in a form that depends on its value only: all its digits, with no exponent, unless that takes more than 20
-zeros at the end (`1.2e21` is `1200000000000000000000`, `1.2e22` is `1.2e+22`) or its absolute value is below 10^-6 with more than
-six places (`1e-7`, `-1e-7`). A number whose value is 0, as `0e5`, `-0` or `0.0e-30`, is written `0`. `writeCanonical` follows ECMAScript
-instead, which writes an exponent from 10^21 on (`1.2e+21`).
+zeros at the end (`1.2e21` is `1200000000000000000000`, `1.2e22` is `1.2e+22`) or its absolute value is below 10^-6 with more
+than six places (`1e-7`, `-1e-7`). A number whose value is 0, as `0e5`, `-0` or `0.0e-30`, is written `0`. `writeCanonical`
+follows ECMAScript instead, which writes an exponent from 10^21 on (`1.2e+21`).
 
 ### Streams
 

@@ -576,8 +576,8 @@ static inline char * put_scientific(char * p, uint64_t c, int n, int64_t x) {
 }
 
 /* `pushParts … false` for `c < 2^63` and a small `e`, a scalar `Int`, so -2^31 <= e < 2^31: at most 40 bytes. `c` has at
-   most 19 digits. With `e >= 0`: `-`, 19 digits and at most 20 zeros (40), or `-d.` with 18 digits, `e`, a sign and the at most 10
-   digits of `|e + 18| < 2^31 + 18` (33). With `e < 0` and `f = -e`: tiny, as with `e >= 0` (33); `-0.` and `f <= 24` digits
+   most 19 digits. With `e >= 0`: `-`, 19 digits and at most 20 zeros (40), or `-d.` with 18 digits, `e`, a sign and the at most
+   10 digits of `|e + 18| < 2^31 + 18` (33). With `e < 0` and `f = -e`: tiny, as with `e >= 0` (33); `-0.` and `f <= 24` digits
    (`c >= 10^(f - 6)`, as it is not tiny) (27); or the digits of `c` with a point, and zeros in front if `c < 10^f` (22). */
 static inline char * put_number(char * p, uint8_t neg, uint64_t c, int64_t e) {
     if (neg) *p++ = '-';
