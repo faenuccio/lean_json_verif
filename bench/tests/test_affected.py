@@ -55,6 +55,9 @@ class Rules(unittest.TestCase):
         self.assertLessEqual({f"cpp:{name}" for name in INCLUDES} | {"rust", "python", "current"} | set(LATER), shared)
         self.assertLessEqual({f"step:{name}" for name in latest()}, shared)
         self.assertEqual(keys("bench/suite/common.py"), shared)  # imported by preflight
+        # The tiny run of every job goes through measure.py and process.py, which hold the stacks of Lean and OCaml.
+        for module in ("measure", "process", "machine", "counters", "__init__"):
+            self.assertEqual(keys(f"bench/suite/{module}.py"), shared, module)
         self.assertEqual(keys("bench/suite/speed.py"), set())  # only charts: bench.py test covers it
         self.assertEqual(keys("bench/suite/memory.py"), set())
         self.assertEqual(keys("bench/somewhere-new.txt"), shared, "unknown files count as code of the suite")

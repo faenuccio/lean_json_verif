@@ -10,10 +10,11 @@ only those that the changed files can affect are checked. A file affects:
   lakefile, `native.c`) affect one step of each adapter and toolchain (`representatives`), and the library in this checkout;
 * an entry of `sources.toml`: the library that it pins; `steps.toml`: the steps that are new or changed;
 * `json_lib/`: our library as it is in this checkout, in both builds (`current`, `current-lean`), checked beside Lean core;
-* the code of the suite that `check` and `fetch` run (found by following the imports of `preflight.py` and `fetch.py`), `bench.py` and the
+* the code of the suite that every job runs (`check`, `fetch`, and the tiny run through `measure.py` and `process.py`, which hold settings
+  of each language such as the stacks of Lean and OCaml; found by following their imports), `suite/__init__.py`, `bench.py` and the
   workflow: every language, and of ours the latest step in both builds and the library in this checkout;
-* the rest of the suite (reports, charts, passes, measuring) is covered by `bench.py test`, which runs on every change, and the
-  documentation, the results and the other directories of `bench/` (`con-leche/`, `stream/`, `floors/`, `scripts/`) affect no driver.
+* the rest of the suite (reports, charts, passes, the other measuring commands) is covered by `bench.py test`, which runs on every change,
+  and the documentation, the results and the other directories of `bench/` (`con-leche/`, `stream/`, `floors/`, `scripts/`) affect no driver.
 
 A file in `bench/` that none of these rules knows counts as code of the suite, to be safe. Weekly, on a push to master that affects a
 driver, and on demand everything is checked (`--all`): every driver, one step of each adapter and toolchain, on Linux; on macOS the
@@ -57,8 +58,9 @@ def modes_of(driver):
 
 
 def suite_modules():
-    """The modules of the suite that `check` and `fetch` run: those that `preflight.py` and `fetch.py` import, and so on."""
-    found, todo = set(), ["preflight", "fetch"]
+    """The modules of the suite that every job of the workflow runs: `check` (`preflight.py`), `fetch` and the tiny run (`measure.py`),
+    and those that they import, and so on."""
+    found, todo = set(), ["preflight", "fetch", "measure", "__init__"]
     while todo:
         name = todo.pop()
         if name in found:
@@ -209,7 +211,7 @@ def select(paths, base=None):
         elif path.startswith("bench/suite/") and path.endswith(".py"):
             module_names = module_names or suite_modules()
             if path.rsplit("/", 1)[1].removesuffix(".py") in module_names:
-                chosen.add_shared(f"{path}: run by check or fetch, for every driver")
+                chosen.add_shared(f"{path}: run by check, fetch or the tiny run, for every driver")
             # Otherwise only reports, charts and measuring use it: bench.py test covers it.
         else:
             chosen.add_shared(f"{path}: in bench/, not known to these rules")
@@ -223,10 +225,14 @@ def everything():
     return chosen
 
 
+# What every build depends on beside the drivers: the flags and the commands of build.py, and the points that the checks generate.
+SUITE_BUILD = ("bench/suite/build.py", "bench/suite/common.py", "bench/suite/points.py", "bench/suite/generate.py")
+
+
 def files_digest(*patterns):
     """A short checksum of the files of the repository that match the patterns: part of the key of a cache of builds."""
     total = hashlib.sha256()
-    for pattern in patterns:
+    for pattern in (*patterns, *SUITE_BUILD):
         for file in sorted(REPOSITORY.glob(pattern)):
             if file.is_file() and ".lake" not in file.parts:
                 total.update(str(file.relative_to(REPOSITORY)).encode() + hashlib.sha256(file.read_bytes()).digest())

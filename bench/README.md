@@ -107,7 +107,8 @@ It measures nothing; no time it sees is kept or compared, and a hosted runner co
 * `bench.py affected` decides which drivers the change can break, and prints each with the reason (`suite/affected.py`): a driver's own
   files select it, the files shared by a language select all of it, a pin in `sources.toml` selects its library, a new or changed step in
   `steps.toml` selects that step, a file of `drivers/lean/` selects one step of each adapter and toolchain that uses it, and `json_lib/`
-  selects the library as it is in this checkout. The code that `check` and `fetch` run, `bench.py` and the workflow select every language.
+  selects the library as it is in this checkout. The code that `check`, `fetch` and the tiny run use, `bench.py` and the workflow select
+  every language.
   Weekly, after a push to master that affects a driver, and on demand, everything is selected: every driver of every language, one step of
   each adapter and toolchain, the latest step in both builds, and the library in this checkout with Lean core.
 * For each language or step a job of its own builds what was selected, runs `check` on it beside Python's driver, and
@@ -115,7 +116,7 @@ It measures nothing; no time it sees is kept or compared, and a hosted runner co
   checkout, in both builds, with the adapter `new`: the names `current` and `current-lean` stand for that, and for no step of `steps.toml`.
 
 A pull request is checked on Linux only; on master, weekly and on demand also on macOS (the drivers in C and C++, serde_json, Python, the
-latest step and the library in this checkout), where a job does not fail the run, since a hosted macOS runner is often not available. Run
+latest step and the library in this checkout), where a job that fails does not fail the run, since a hosted macOS runner is often not available; a job cancelled while it waits for a runner still marks the run as cancelled or failed. Run
 `check` on a Mac before merging a change to the suite that may behave differently there. Builds are cached by what they are made from, and those in C, C++
 and Rust also by the processor, for which they are built (`-march=native`); they are saved only on master; the suite rebuilds whatever is out of date, as it does anywhere.
 

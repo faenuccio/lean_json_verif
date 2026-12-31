@@ -67,7 +67,9 @@ jobs:
           key: bench-python-${{ runner.os }}-${{ steps.python.outputs.version }}
       - name: The pinned Python
         if: steps.python-cache.outputs.cache-hit != 'true'
-        run: uv python install --quiet --no-bin --install-dir bench/cache/python "${{ steps.python.outputs.version }}"
+        env:
+          VERSION: ${{ steps.python.outputs.version }}
+        run: uv python install --quiet --no-bin --install-dir bench/cache/python "$VERSION"
       - if: env.SAVE_CACHE == 'true' && steps.python-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -114,7 +116,8 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     # GitHub often has no hosted macOS runner free: the job then waits and is cancelled with no runner and no steps. macOS runs only on
-    # master, weekly and on demand, and does not fail the run; a real failure shows a runner and a failing step.
+    # master, weekly and on demand, and a macOS job that fails does not fail the run; a real failure shows a runner and a failing step.
+    # A job cancelled while it waits for a runner still marks the run as cancelled or failed: then look at the Linux jobs.
     continue-on-error: ${{ matrix.os == 'macos-latest' }}
     timeout-minutes: 45
     steps:
@@ -133,6 +136,7 @@ jobs:
         with:
           version: "0.13.0"
           python-version: "3.13"
+          enable-cache: false
       - id: python
         run: echo "version=$(sed -n 's/^python = "\([^"]*\)".*/\1/p' bench/sources.toml)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -142,7 +146,9 @@ jobs:
           key: bench-python-${{ runner.os }}-${{ steps.python.outputs.version }}
       - name: The pinned Python
         if: steps.python-cache.outputs.cache-hit != 'true'
-        run: uv python install --quiet --no-bin --install-dir bench/cache/python "${{ steps.python.outputs.version }}"
+        env:
+          VERSION: ${{ steps.python.outputs.version }}
+        run: uv python install --quiet --no-bin --install-dir bench/cache/python "$VERSION"
       # Every build of the suite: those of the drivers, the steps of our library, the sources fetched, the generated points, the crates
       # of Rust. The key says from what they were built; another key of the same job is restored if
       # this one is missing, and the suite rebuilds what changed. The Lean toolchains are not kept: about 800 MB each, they would fill
