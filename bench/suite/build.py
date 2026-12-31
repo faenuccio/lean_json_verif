@@ -31,6 +31,7 @@ from .common import (
     output,
     run,
     steps,
+    use_current,
 )
 
 CXX = os.environ.get("CXX", "g++")
@@ -413,6 +414,7 @@ def build(only_steps=None):
     is among the names), and the drivers of the libraries named that are measured only when named."""
     BUILD.mkdir(parents=True, exist_ok=True)
     names = only_steps or []
+    use_current(names)
     for name in names:
         if name in LATER:
             build_later(name)

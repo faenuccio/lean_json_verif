@@ -29,7 +29,7 @@ from collections import Counter
 from . import build as building
 from .build import built
 from .check import EQUAL, NEAREST, WRONG, check_output
-from .common import BUILD, CACHE, DATA, LATER, REFERENCES, REPOSITORY, driver_command, environment, python_executable, steps
+from .common import BUILD, CACHE, DATA, LATER, REFERENCES, REPOSITORY, driver_command, environment, python_executable, steps, use_current
 from .points import POINTS, STREAMED
 from .report import table
 
@@ -54,6 +54,7 @@ TYPED = ("read-typed", "write-typed")
 
 def libraries_of(names):
     """The libraries that the names given stand for: steps (in all their modes), `libraries`, or the names of libraries."""
+    use_current(names)
     every = steps()
     if not names:
         names = list(dict.fromkeys(step.name for step in every))[-2:]
