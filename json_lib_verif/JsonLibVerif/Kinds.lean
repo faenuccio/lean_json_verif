@@ -88,9 +88,9 @@ variable {d : Doc}
         ¬ InRange type k
   -- the node is an integer that needs more than `z` zeros after its coefficient
   | .tooManyZeros z => ∃ x, e.node.Says (.number x) ∧ (∃ i : Int, x.toRat = i) ∧ z < x.exponent.toNat
-  -- the node is an integer that needs at least one zero after its coefficient (that the zeros of the numbers up to it come to
-  -- more than the budget is said by the theorems on `decodeWithin?`, `Doc.Node.decodeWithin?_of_lt`)
-  | .expansionBudget _ => ∃ x, e.node.Says (.number x) ∧ (∃ i : Int, x.toRat = i) ∧ 0 < x.exponent.toNat
+  -- the node is a number that needs at least one zero after its coefficient as an integer (that the zeros of the value come to
+  -- more than the budget is said by the theorems on `decodeWithin?`, `node_decode_within`)
+  | .expansionBudget _ => ∃ x : JsonNumber, e.node.num? = .ok x ∧ 0 < x.exp
   -- the node is an array of `found` elements, and that is not the number expected
   | .wrongLength expected found => ∃ cs, e.node.Says (.array cs) ∧ cs.length = found ∧ found ≠ expected
   -- the node is the name of a member of an object, an earlier member has the same name, and the options do not say

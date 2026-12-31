@@ -469,15 +469,16 @@ theorem JsonLib.Guarantee.node_decode_at_error {α : Type} [FromJson α] [FromJs
       (d.Leads e.path m ∨ ∃ m' ms v, d.Leads e.path m' ∧ m'.allMembers? = .ok ms ∧ (m, v) ∈ ms) := sorry
 
 /-- **A budget for the zeros of all integers.** `maxZeros` bounds the zeros that a conversion to `Int` or `Nat` writes out for
-one number; `decodeWithin?` also bounds their sum. Before it decodes anything, it adds up the zeros of all numbers in the value,
-`n.zeros`, and holds them against the budget `b`: within it, it gives what `decode?` gives; beyond it, the error
-`expansionBudget b` at a number that needs zeros, and no integer is computed. For a single number `n.zeros` is the exponent
-that it says, the zeros that `maxZeros` counts (`node_integer_limit`). -/
+one number; `decodeWithin?` also bounds their sum. It adds up the zeros of all numbers in the value, `n.zeros`, and holds them
+against the budget `b`: within it, it gives what `decode?` gives; beyond it, the error `expansionBudget b` at a number that
+needs zeros (`IsTrue`). `n.zeros` is `Content.zeros` of what the node says: the sum over all its numbers, also those under a
+name that is repeated; for a single number its exponent, the zeros that `maxZeros` counts (`node_integer_limit`). That the
+reader of `α` does not run beyond the budget, so that no integer is computed, holds by construction and is not stated here. -/
 theorem JsonLib.Guarantee.node_decode_within {α : Type} [FromJson α] {d : Doc} {n : d.Node} {b : Nat} :
     (n.zeros ≤ b → n.decodeWithin? α b = n.decode? α) ∧
-    (b < n.zeros → ∃ (m : d.Node) (x : JsonNumber), m.num? = .ok x ∧ 0 < x.exp ∧
+    (b < n.zeros → ∃ m : d.Node, Doc.Error.IsTrue ⟨m, .expansionBudget b⟩ ∧
       n.decodeWithin? α b = .error (Doc.Error.locate ⟨m, .expansionBudget b⟩)) ∧
-    ∀ x : Decimal, n.Says (.number x) → n.zeros = x.exponent.toNat := sorry
+    ∀ c : Content, n.Says c → n.zeros = c.zeros := sorry
 
 /-- The same for a text: `fromBytesWithin?` reports what `Doc.parseBytes` reports, and otherwise gives what `fromBytes?`
 gives if the numbers of the document need at most `b` zeros in all, and the error `expansionBudget b` if they need more. -/
@@ -883,8 +884,9 @@ floats also `JsonSpec/Related/Interoperability.lean`. Then, of this package (dir
 * For the canonical form: `CanonicalText` (`Canonical.lean`), and `floatValue` (`Float.lean`); against RFC 8785, the
   definitions of `json_spec/JsonSpec/Spec/Rfc8785.lean` and `json_spec/JsonSpec/Spec/Binary64.lean`. `JsonNumber.ofFloat?` of the
   library, in `Doc.Error.IsTrue`, is described by the section on floats.
-* *For the budget of zeros*: `Doc.Node.zeros` of the library (`JsonLib/Doc.lean`), the zeros of all numbers inside a
-  node, which `node_decode_within` and `typed_within` hold against the budget; for a single number they state what it is.
+* *For the budget of zeros*: `Content.zeros` (`Budget.lean`), the zeros of all numbers of a content. `node_decode_within`
+  says that `Doc.Node.zeros` of the library, which `typed_within` holds against the budget, is `Content.zeros` of what the node
+  says, so the code of `Doc.Node.zeros`, which goes through the index, need not be read.
 * *For typed data* `Means` (`Read.lean`, `TreeMap.lean`), with `MeansField` and `ReadOptions.member` (`Fields.lean`):
   which datum is right for which content. And `Ok` (`Lawful.lean`): which data come back when they are written and read.
   Both are defined for each type. Whoever writes an instance by hand can define them too weakly, and then the theorems
@@ -904,7 +906,7 @@ Of the library itself the types are needed: the options (`Options.lean`), the er
 (`Types.lean`), `JsonNumber` (`Number.lean`), and the byte order mark `Internal.bom` (`Doc.lean`). The functions that
 read and write need not be read, though some of the definitions above use them: `Doc.Contains`, `Doc.Leads`,
 `Doc.OverLimitAt`, `Doc.RefusedAt`, `Doc.Error.IsTrue` and `Doc.Node.Stands` speak of a document by means of the
-accessors of its nodes, `elems?`, `allMembers?`, `units?`, `str?`, `kind`, `start`, `source` and `position`. What these
+accessors of its nodes, `elems?`, `allMembers?`, `units?`, `str?`, `num?`, `kind`, `start`, `source` and `position`. What these
 return is stated in the section "What a document returns". For JSON Pointer, the type `Pointer` (`JsonLib/Pointer.lean`)
 is a list of tokens; the statements say what its text is, relate `toString` and `Pointer.parse?` to each other, say what
 `atPointer?` finds, token by token, and relate it to `find?`. The four statements that end in `_rfc` also rest on the

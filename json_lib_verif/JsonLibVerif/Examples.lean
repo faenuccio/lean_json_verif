@@ -313,7 +313,8 @@ def manyLarge (k : Nat) : String := "[" ++ ",".intercalate (List.replicate k "1e
 #guard budgetError (fromStringWithin? (Array Int) (manyLarge 1000) 10000) = some (.expansionBudget 10000, #[.index 2])
 #guard (match fromStringWithin? (Array Int) (manyLarge 1000) 10000 with
   | .error e => toString e
-  | .ok _ => "") = "line 1, column 16, at [2]: the numbers up to here would need more than 10000 zeros after their digits in all (budget)"
+  | .ok _ => "") =
+    "line 1, column 16, at [2]: the numbers up to here would need more than 10000 zeros after their digits in all (budget)"
 -- exactly at the budget: the same as `fromString?`
 #guard (fromStringWithin? (Array Int) (manyLarge 2) 10000).toOption == (fromString? (Array Int) (manyLarge 2)).toOption
 #guard (fromStringWithin? (Array Int) (manyLarge 2) 10000).toOption == some #[10 ^ 5000, 10 ^ 5000]
@@ -334,6 +335,8 @@ def manyLarge (k : Nat) : String := "[" ++ ",".intercalate (List.replicate k "1e
 #guard (match fromStringWithin? Nat "[1e5000" 0 with | .error (.parse _) => true | _ => false)
 -- `zeros` adds up the zeros of the numbers in a value, and `decodeWithin?` holds only those of its node against the budget
 #guard (Doc.parse "[1e3, 80, 1.5, 12, {\"a\": 1e2}]").toOption.map (·.root.zeros) = some 6
+-- a member under a name that is repeated counts too, though the tree keeps only the last (`Content.zeros`)
+#guard (Doc.parse "{\"a\": 1e3, \"a\": 1e2}").toOption.map (·.root.zeros) = some 5
 #guard (match Doc.parse "{\"a\": [1e5000], \"b\": 7}" with
   | .ok d => match d.root.lookup? #["b"] with
     | some n => (n.decodeWithin? Nat 0).toOption == some 7 && (d.root.decodeWithin? Json 4999).toOption.isNone

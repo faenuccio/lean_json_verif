@@ -509,10 +509,10 @@ theorem node_decode_at_error {α : Type} [FromJson α] [FromJsonErrors α] {d : 
 
 theorem node_decode_within {α : Type} [FromJson α] {d : Doc} {n : d.Node} {b : Nat} :
     (n.zeros ≤ b → n.decodeWithin? α b = n.decode? α) ∧
-    (b < n.zeros → ∃ (m : d.Node) (x : JsonNumber), m.num? = .ok x ∧ 0 < x.exp ∧
+    (b < n.zeros → ∃ m : d.Node, Doc.Error.IsTrue ⟨m, .expansionBudget b⟩ ∧
       n.decodeWithin? α b = .error (Doc.Error.locate ⟨m, .expansionBudget b⟩)) ∧
-    ∀ x : Decimal, n.Says (.number x) → n.zeros = x.exponent.toNat :=
-  ⟨Doc.Node.decodeWithin?_of_le, Doc.Node.decodeWithin?_of_lt, fun _ h => h.zeros_number⟩
+    ∀ c : Content, n.Says c → n.zeros = c.zeros :=
+  ⟨Doc.Node.decodeWithin?_of_le, Doc.Node.decodeWithin?_of_lt, fun _ h => h.zeros⟩
 
 theorem typed_within {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions} {b : Nat} :
     (∀ e, fromBytesWithin? α a b o = .error (.parse e) ↔ Doc.parseBytes a o = .error e) ∧

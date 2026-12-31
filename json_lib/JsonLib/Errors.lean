@@ -94,9 +94,10 @@ inductive DecodeError.Kind where
   | outOfRange (type : String)
   /-- an integer, but with more zeros after its digits than the option `maxZeros` allows -/
   | tooManyZeros (bound : Nat)
-  /-- Only from `decodeWithin?` and `fromBytesWithin?`: the numbers of the value, up to and including this one, need more zeros after
-  their digits in all than the budget, as integers. Proved of the error is that this node is an integer that needs at least one zero;
-  that the sum is over the budget is said by the theorems on those functions. -/
+  /-- Only from `decodeWithin?` and `fromBytesWithin?`: the numbers of the value, up to and including this one, need more zeros
+  after their digits in all than the budget, as integers. Proved for those functions (`node_decode_within`): what
+  `Doc.Error.IsTrue` says of this kind, that the node is a number whose `num?` has a positive exponent, and that the zeros of the
+  value are more than the budget. -/
   | expansionBudget (bound : Nat)
   /-- no constructor of the inductive type has this name -/
   | unknownConstructor (found : String) (expected : Array String)

@@ -305,11 +305,15 @@ def Doc.Node.decodeAt? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (path : 
 /-- `decode?`, with a budget for the zeros that conversions to `Int` and `Nat` write out, in all. `maxZeros` bounds the zeros of
 one number; many numbers each within it can still need much memory together, as 100000 times `1e5000`. Here the numbers of
 `n` are gone through first, in the order of the text, and their zeros added up (`Node.zeros`): if they come to more than
-`budget`, the error is `expansionBudget budget` at the number where they do, and nothing is decoded, so no integer is computed.
-Otherwise the result is that of `decode?`. Every number in `n` counts, also one that the type of `α` skips or reads as a
-`Float`, so the budget bounds the zeros of every reader of `n`, whichever numbers it converts, provided that it converts each
-at most once, as the readers of the library and those that are derived do. With the zeros of the coefficients, which stand
-in the text, the digits of all those integers are at most `budget` more than there are bytes in the text of `n`. -/
+`budget`, the error is `expansionBudget budget` at the number where they do; otherwise the result is that of `decode?` (both
+proved, `node_decode_within`). Every number in `n` counts, also one that the type of `α` skips or reads as a `Float`.
+
+By construction, not stated as a theorem: beyond the budget the reader of `α` does not run, so no integer is computed; and as
+the digits of the coefficients stand in the text, the integers that the reader computes from the numbers of `n` have at most
+`budget` more digits in all than the text of `n` has bytes, if it converts each number through the conversions of its nodes
+once, as the readers of the library and the derived ones do. A reader written by hand that converts a node twice, reaches
+numbers outside `n` (from the root, or by a lookup), or makes integers otherwise (from a string, with `JsonNumber.toInt?`) is
+not bounded by it. -/
 def Doc.Node.decodeWithin? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (budget : Nat) : Except DecodeError α :=
   match Internal.overZeros? d budget n.slot (Internal.after d.packed n.slot) 0 with
   | some p => .error (Doc.Error.locate ⟨Internal.node d p, .expansionBudget budget⟩)

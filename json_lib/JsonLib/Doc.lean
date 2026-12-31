@@ -956,7 +956,8 @@ a second time. So this is not tried. -/
   · simp only [hz, Bool.false_eq_true, ite_false]
     rfl
 
-/-- Internal, not part of the interface, and may change: `zerosOf`, which the compiled program calls when the word does not answer. -/
+/-- Internal, not part of the interface, and may change: `zerosOf`, which the compiled program calls when the word does not
+answer. -/
 @[json_internal, noinline] def zerosOfSlow (n : d.Node) : Nat := n.zerosOf
 
 /-- Internal, not part of the interface, and may change: `zerosOf`, as it is compiled. What is no number needs no zeros, and

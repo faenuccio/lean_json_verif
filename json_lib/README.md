@@ -401,16 +401,22 @@ integers, takes about 450 bytes for each byte of its text (321 MB were measured 
 **A budget for all integers.** `fromBytesWithin?`, `fromStringWithin?` and `Doc.Node.decodeWithin?` take a budget for the zeros
 of all numbers of the value together. Before anything is decoded they add up the zeros of each number in it, in the order of the
 text, in the unit of `maxZeros` (`Doc.Node.zeros`: `1e5000` needs 5000, `80` one, `12` and `1.5` none). If the sum comes to more
-than the budget, the error is `expansionBudget` at the number where it does, and no integer is computed; otherwise the result is
-that of `fromBytes?` or `decode?`. Both are proved (`typed_within`, `node_decode_within`). Every number of the value counts, also
-one that the type skips, one under a name that is repeated, and one read as a `Float` or a `JsonNumber`; so the check is the
-same for every type, and the integers that a reader computes have in all at most the budget more digits than the text has
-bytes, if it converts each number at most once, as the readers of the library and the derived ones do. With a budget of 10000
-the text above is refused at its third number, at once (in about 1 ms). These functions read through the index, also where
-`fromBytes?` would read straight from the text, and go through the numbers once more: for 8 MB of records they took about twice
-as long as `fromBytes?` (measured). The budget is not an option: `fromBytes?`, `decode?`, `int?`, `nat?` and the
-conversions in a reader written by hand do not hold against it. Each call has a budget of its own; for many documents, such as
-lines, subtract the `zeros` of each from what is left.
+than the budget, the error is `expansionBudget` at the number where it does; otherwise the result is that of `fromBytes?` or
+`decode?`. That is proved (`typed_within`, `node_decode_within`), and so is what is added up: the zeros of every number that the
+value says, over all its elements and members (`Content.zeros`). Every number of the value counts, also one that the type skips,
+one under a name that is repeated, and one read as a `Float` or a `JsonNumber`. Two things follow by construction and are not
+stated as theorems: when the budget is exceeded the reader of the type does not run, so no integer is computed; and, as the
+digits of the coefficients stand in the text, the integers that the reader computes from the numbers of the value have in all
+at most the budget more digits than the text has bytes, if it converts each number once. The readers of the library and the
+derived ones do. A reader written by hand is charged the same way inside these functions, but the budget covers only numbers
+of the value converted through the conversions of its nodes: not a node converted twice, not numbers outside the node that
+it reaches from the root or by a lookup (under `decodeWithin?` on a part of a document), and not integers it makes otherwise,
+such as from the digits in a string or with `JsonNumber.toInt?`, which has no limit. With a budget of 10000 the text above is
+refused at its third number, in about 1 ms (measured). These functions read through the index, also where `fromBytes?` would
+read straight from the text, and go through the numbers once more: for 8 MB of records they took about twice as long as
+`fromBytes?` (measured). Called directly, outside these functions, `fromBytes?`, `decode?`, `int?` and `nat?` have no budget,
+only `maxZeros`. Each call has a budget of its own; for many documents, such as lines, subtract the `zeros` of each from what
+is left.
 
 ```lean
 #guard message (fromStringWithin? (Array Int) "[1e5000, 1e5000, 1e5000]" 10000) =
