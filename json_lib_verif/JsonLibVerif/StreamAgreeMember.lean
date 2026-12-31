@@ -27,7 +27,7 @@ theorem read_of_doc_member {α : Type} [FromJson α] {o : StreamOptions} {t : By
     (hroom : ((ms.toList.filter fun m => m.1.str?.toOption != some name).map
       fun m => m.1.source.size + m.2.source.size).sum ≤ o.maxOtherBytes) :
     ∃ others, ArrayReader.read α [t] o = .ok (xs, others) := by
-  obtain ⟨B, w0, w, p, ps, F, hv⟩ := objform_of_doc hs ht hd hms hnames harr hns hsize hx hothers hroom
+  obtain ⟨B, w0, w, p, ps, F, hv⟩ := objform_of_doc ht hd hms hnames harr hns hsize hx hothers hroom
   obtain ⟨others, h⟩ := read_of_objform hs ht F
   refine ⟨others, ?_⟩
   rw [h, hv, Array.toArray_toList]

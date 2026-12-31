@@ -325,7 +325,7 @@ theorem depth_le_members : ∀ (ms : List (List UInt16 × Content)), ∀ q ∈ m
 with the values of the elements of the array. -/
 theorem objform_of_doc [FromJson α] {o : StreamOptions} {t : ByteArray} {name : String} {d : Doc}
     {ms : Array (d.Node × d.Node)} {arr : d.Node} {ns : Array d.Node} {xs : Array α}
-    (hs : t.size < USize.size) (ht : o.target = .member name) (hd : Doc.parseBytes t o.read = .ok d)
+    (ht : o.target = .member name) (hd : Doc.parseBytes t o.read = .ok d)
     (hms : d.root.allMembers? = .ok ms) (hnames : ∀ m ∈ ms, m.1.str?.isOk)
     (harr : (ms.filter fun m => m.1.str?.toOption == some name).map (·.2) = #[arr]) (hns : arr.elems? = .ok ns)
     (hsize : ∀ n ∈ ns, n.source.size ≤ o.maxElementBytes)
@@ -407,6 +407,142 @@ theorem objform_of_doc [FromJson α] {o : StreamOptions} {t : ByteArray} {name :
     rw [ha2, hg.2] at hs2
     simp only [ByteArray.size_append] at hs1 hs2
     omega
-  sorry
+  -- each member, as `MItem`
+  have hQ : ∀ k, k < (g :: gs).length → ∃ c : MItem α × String, ∀ (h1 : k < ms.size) (h2 : k < (g :: gs).length),
+      ms[k].1.str? = .ok c.2 ∧ c.1.Ok o c.2 ∧ c.1.bytes = bytesOf (g :: gs)[k].text ∧ c.1.isT = (c.2 == name) ∧
+      c.1.otherSize = (if c.2 != name then ms[k].1.source.size + ms[k].2.source.size else 0) ∧
+      c.1.values = (if c.1.isT then xs.toList else []) ∧
+      o.read.treatment.string (g :: gs)[k].us = some (utf16String c.2.toList) ∧
+      (c.1.isT = true → ∃ es, (g :: gs)[k].c = .array es) := by
+    intro k h2
+    have h1 : k < ms.size := by rw [hmsz]; exact h2
+    have h3 : k < (gpms ((bytesOf W0).size + 1) g gs).length := by rw [hGl]; exact h2
+    obtain ⟨hs1, hs2, hSS, hSV⟩ := hfacts k h1 h2
+    have hgk := hok _ (List.getElem_mem h2)
+    obtain ⟨s, hs⟩ : ∃ s, ms[k].1.str? = .ok s := by
+      have := hnames _ (Array.getElem_mem h1)
+      cases h : ms[k].1.str? with
+      | error e => rw [h] at this; cases this
+      | ok s => exact ⟨s, rfl⟩
+    have hmem : (g :: gs)[k].us ∈ (Content.object ((g :: gs).map fun x => (x.us, x.c))).strings := by
+      rw [Content.strings]
+      exact mem_stringsMembers _ ((g :: gs)[k].us, (g :: gs)[k].c)
+        (List.mem_map.2 ⟨(g :: gs)[k], List.getElem_mem h2, rfl⟩)
+    have hN : NameOk o.read (g :: gs)[k].us s := by
+      rw [← hopt]
+      exact nameOk_of_str? hSS hs (fun m hm => by rw [hopt] at hm; exact hadm.string _ hmem m hm)
+    have hfb : fromBytes? String (bytesOf (g :: gs)[k].ks) (valueOptions o 1) = .ok s :=
+      fromBytes_name hgk.2.1 hN rfl (hsmall k h2).1 (fun _ h => nomatch h)
+    by_cases hsn : s = name
+    · -- the target
+      subst hsn
+      have harr' : ms[k].2 = arr := by
+        have : ms[k].2 ∈ (ms.filter fun m => m.1.str?.toOption == some s).map (·.2) :=
+          Array.mem_map.2 ⟨ms[k], Array.mem_filter.2 ⟨Array.getElem_mem h1, by
+            simp only [hs, Except.toOption]; exact beq_self_eq_true _⟩, rfl⟩
+        rw [harr] at this
+        simpa only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] using this
+      have hns' : ms[k].2.elems? = .ok ns := by rw [harr']; exact hns
+      have hc := code_array (hSV.code.symm.trans (Doc.Node.elems?_code hns').1)
+      rw [hget k h1 h3] at hns'
+      obtain ⟨w0, wk, w, is, hw0, hwk, hww, hj, he, hb, hv⟩ := target_item hw h0 hM (fun pm h => (hparts pm h).1)
+        (fun pm h => (hparts pm h).2.1) h3 hgk hc (gpms_get _ g gs k h2).2 hns' hsize hx
+      refine ⟨(⟨bytesOf (g :: gs)[k].pre, bytesOf (g :: gs)[k].ks, bytesOf (g :: gs)[k].mid, w0, .target wk is, w⟩, s),
+        fun _ _ => ⟨hs, ?_, ?_, ?_, ?_, ?_, hN.2, fun _ => hc⟩⟩
+      · refine ⟨allWs_of hgk.1, allWs_of hgk.2.2.1, hw0, hww, nameText_of hgk.2.1, hfb, ?_, hwk, hj, he, ?_⟩
+        · simp only [isTargetName, ht, MItem.isT, beq_self_eq_true]
+        · simp only [targetSlack, ht]
+          rw [bytesOf_size]
+          exact name_slack hgk.2.1 hN.2
+      · simp only [MItem.bytes, MVal.bytes, text_bytes, ByteArray.append_assoc] at hb ⊢
+        rw [hb]
+      · simp only [MItem.isT, beq_self_eq_true]
+      · simp only [MItem.otherSize, bne_self_eq_false, Bool.false_eq_true, ite_false]
+      · simp only [MItem.values, MItem.isT, ite_true, hv]
+    · -- another member
+      have hne' : (s == name) = false := by simpa only [beq_eq_false_iff_ne, ne_eq] using hsn
+      have hj : (fromBytes? Json (bytesOf (g :: gs)[k].V) (valueOptions o 1)).isOk := by
+        rw [← hs2]
+        exact hothers _ (Array.getElem_mem h1) (by
+          simp only [hs, Except.toOption]
+          show (!(some s == some name)) = true
+          rw [show (some s == some name) = (s == name) from rfl, hne']; rfl)
+      have hOk := other_ok (α := α) hgk hfb (by simp only [isTargetName, ht, hne']) hj (hsmall k h2).2
+      refine ⟨(⟨bytesOf (g :: gs)[k].pre, bytesOf (g :: gs)[k].ks, bytesOf (g :: gs)[k].mid, bytesOf (g :: gs)[k].vpre,
+        .other (bytesOf (g :: gs)[k].V), bytesOf (g :: gs)[k].post⟩, s),
+        fun _ _ => ⟨hs, hOk, ?_, ?_, ?_, ?_, hN.2, fun h => nomatch h⟩⟩
+      · simp only [MItem.bytes, MVal.bytes, text_bytes, ByteArray.append_assoc]
+      · simp only [MItem.isT, hne']
+      · simp only [MItem.otherSize, hs1, hs2, bne, hne', Bool.not_false, ↓reduceIte]
+      · simp only [MItem.values, MItem.isT, Bool.false_eq_true, ite_false]
+  -- the members, in a list
+  obtain ⟨C, hCl, hC⟩ := list_build _ _ hQ
+  obtain ⟨p, ps, rfl⟩ : ∃ p ps, C = p :: ps := by
+    cases C with
+    | nil => simp only [List.length_nil, List.length_cons] at hCl; omega
+    | cons p ps => exact ⟨p, ps, rfl⟩
+  have hl1 : ∀ k, k < (p :: ps).length → k < ms.size := fun k hk => by rw [hmsz, ← hCl]; exact hk
+  have hl2 : ∀ k, k < (p :: ps).length → k < (g :: gs).length := fun k hk => by rw [← hCl]; exact hk
+  have hmsl : ms.toList.length = (p :: ps).length := by rw [Array.length_toList, hmsz, hCl]
+  have hcount : (p :: ps).countP (fun q => q.1.isT) = 1 := by
+    rw [countP_idx (fun q => q.1.isT) (fun m => m.1.str?.toOption == some name) (p :: ps) ms.toList hmsl.symm
+      (fun k h1 h2 => by
+        obtain ⟨hs, -, -, hT, -⟩ := hC k h1 (hl1 k h1) (hl2 k h1)
+        simp only [Array.getElem_toList, hs, Except.toOption, hT]; rfl)]
+    have := congrArg Array.size harr
+    rw [Array.size_map, ← Array.length_toList, Array.toList_filter] at this
+    simp only [List.size_toArray, List.length_cons, List.length_nil, Nat.zero_add] at this
+    exact this
+  have hdeep : ∀ m, o.read.limits.maxDepth = some m → 2 ≤ m := by
+    intro m hm
+    obtain ⟨q, hq, hqT⟩ := List.countP_pos_iff.1 (show 0 < (p :: ps).countP (fun q => q.1.isT) by omega)
+    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hq
+    obtain ⟨es, hes⟩ := (hC k hk (hl1 k hk) (hl2 k hk)).2.2.2.2.2.2.2 hqT
+    have h1 := hadm.depth m hm
+    have h2 := depth_le_members ((g :: gs).map fun x => (x.us, x.c)) ((g :: gs)[k].us, (g :: gs)[k].c)
+      (List.mem_map.2 ⟨(g :: gs)[k], List.getElem_mem (hl2 k hk), rfl⟩)
+    simp only [hes, Content.depth] at h1 h2
+    omega
+  have hTD : ∀ n, n ≤ 2 → tooDeep o n = false := by
+    intro n hn
+    unfold Stream.tooDeep
+    cases hm : o.read.limits.maxDepth with
+    | none => rfl
+    | some m =>
+      have := hdeep m hm
+      simp only [decide_eq_false_iff_not]
+      omega
+  have hmb : mbytes p ps = bytesOf (gtext g gs) := by
+    have hl := hCl
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+    exact mbytes_eq p ps g gs hl fun k h1 h2 => (hC k h1 (hl1 k h1) h2).2.2.1
+  refine ⟨B, bytesOf W0, bytesOf Wz, p, ps, ⟨hbom, ?_, allWs_of hW0, allWs_of hWz, ?_, hcount, ?_, ?_,
+    hTD 1 (by omega), hTD 2 (by omega), ?_⟩, ?_⟩
+  · rw [hmb]
+    refine htext.trans ?_
+    simp only [bytesOf_append, bytesOf_open, ByteArray.append_assoc]
+  · intro q hq
+    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hq
+    exact (hC k hk (hl1 k hk) (hl2 k hk)).2.1
+  · intro hrej
+    refine names_distinct htr hrej (by rw [List.length_map, List.length_map, hCl]) fun q hq => ?_
+    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hq
+    simp only [List.length_zip, List.length_map] at hk
+    have hk' : k < (p :: ps).length := by omega
+    simp only [List.getElem_zip, List.getElem_map]
+    exact (hC k hk' (hl1 k hk') (hl2 k hk')).2.2.2.2.2.2.1
+  · rw [sum_idx (fun q => q.1.otherSize) (fun m => m.1.str?.toOption != some name)
+      (fun m => m.1.source.size + m.2.source.size) (p :: ps) ms.toList hmsl.symm (fun k h1 h2 => by
+        obtain ⟨hs, -, -, -, hO, -⟩ := hC k h1 (hl1 k h1) (hl2 k h1)
+        simp only [Array.getElem_toList, hs, Except.toOption, hO]; rfl)]
+    exact hroom
+  · intro m hm
+    have := hadm.size _ rfl
+    rw [htsz, bytesOf_size]
+    simp only [hm] at this
+    omega
+  · exact flatten_one (fun q => q.1.isT) (fun q => q.1.values) xs.toList (p :: ps) hcount fun b hb => by
+      obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hb
+      exact (hC k hk (hl1 k hk) (hl2 k hk)).2.2.2.2.2.1
 
 end JsonLib.StreamConverseMember
