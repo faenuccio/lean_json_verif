@@ -123,18 +123,16 @@ theorem text_bytes (g : GItem) : bytesOf g.text = bytesOf g.pre ++ bytesOf g.ks 
   | i, g, [] => [gpm i g]
   | i, g, h :: hs => gpm i g :: gpms (i + (bytesOf g.text).size + 1) h hs
 
-theorem allWs_of {W : List Char} (h : Ws W) : AllWs (bytesOf W) := allWs_bytesOf h
-
 /-- A member, in bytes, as `MemberAt` says. -/
 theorem member_at {a A R : ByteArray} {g : GItem} (hg : g.Ok) (ha : a = A ++ bytesOf g.text ++ R) :
     MemberAt a A.size (gpm A.size g) (A.size + (bytesOf g.text).size) := by
   obtain ⟨hpre, -, hmid, hvpre, -, -, hpost⟩ := hg
   rw [text_bytes] at ha ⊢
   simp only [gpm]
-  have hP := allWs_of hpre
-  have hM := allWs_of hmid
-  have hW := allWs_of hvpre
-  have hQ := allWs_of hpost
+  have hP := mp_allWs_of hpre
+  have hM := mp_allWs_of hmid
+  have hW := mp_allWs_of hvpre
+  have hQ := mp_allWs_of hpost
   generalize bytesOf g.pre = P at ha hP ⊢
   generalize bytesOf g.ks = K at ha ⊢
   generalize bytesOf g.mid = M at ha hM ⊢
@@ -356,7 +354,7 @@ theorem objform_of_doc [FromJson α] {o : StreamOptions} {t : ByteArray} {name :
   have hw : Blank d.bytes 0 (bytesOf W0).size := blank_of (A := ByteArray.empty) (w := bytesOf W0)
     (R := ByteArray.empty.push 0x7B ++ bytesOf (gtext g gs) ++ bytesOf Wz)
     (by rw [hbytes]; simp only [bytesOf_append, bytesOf_open, ByteArray.empty_append, ByteArray.append_assoc])
-    (allWs_of hW0) rfl (by simp only [ByteArray.size_empty, Nat.zero_add])
+    (mp_allWs_of hW0) rfl (by simp only [ByteArray.size_empty, Nat.zero_add])
   have h0 : d.bytes[(bytesOf W0).size]? = some 0x7B := get_of (A := bytesOf W0) (R := bytesOf (gtext g gs) ++ bytesOf Wz)
     (by rw [hbytes]; simp only [bytesOf_append, bytesOf_open, ByteArray.append_assoc]) rfl
   have hparts : ∀ pm ∈ gpms ((bytesOf W0).size + 1) g gs,
@@ -449,7 +447,7 @@ theorem objform_of_doc [FromJson α] {o : StreamOptions} {t : ByteArray} {name :
         (fun pm h => (hparts pm h).2.1) h3 hgk hc (gpms_get _ g gs k h2).2 hns' hsize hx
       refine ⟨(⟨bytesOf (g :: gs)[k].pre, bytesOf (g :: gs)[k].ks, bytesOf (g :: gs)[k].mid, w0, .target wk is, w⟩, s),
         fun _ _ => ⟨hs, ?_, ?_, ?_, ?_, ?_, hN.2, fun _ => hc⟩⟩
-      · refine ⟨allWs_of hgk.1, allWs_of hgk.2.2.1, hw0, hww, nameText_of hgk.2.1, hfb, ?_, hwk, hj, he, ?_⟩
+      · refine ⟨mp_allWs_of hgk.1, mp_allWs_of hgk.2.2.1, hw0, hww, nameText_of hgk.2.1, hfb, ?_, hwk, hj, he, ?_⟩
         · simp only [isTargetName, ht, MItem.isT, beq_self_eq_true]
         · simp only [targetSlack, ht]
           rw [bytesOf_size]
@@ -516,7 +514,7 @@ theorem objform_of_doc [FromJson α] {o : StreamOptions} {t : ByteArray} {name :
     have hl := hCl
     simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
     exact mbytes_eq p ps g gs hl fun k h1 h2 => (hC k h1 (hl1 k h1) h2).2.2.1
-  refine ⟨B, bytesOf W0, bytesOf Wz, p, ps, ⟨hbom, ?_, allWs_of hW0, allWs_of hWz, ?_, hcount, ?_, ?_,
+  refine ⟨B, bytesOf W0, bytesOf Wz, p, ps, ⟨hbom, ?_, mp_allWs_of hW0, mp_allWs_of hWz, ?_, hcount, ?_, ?_,
     hTD 1 (by omega), hTD 2 (by omega), ?_⟩, ?_⟩
   · rw [hmb]
     refine htext.trans ?_
