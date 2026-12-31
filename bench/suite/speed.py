@@ -85,8 +85,8 @@ CHARTS = [
     ("speed", "Speed in each test, higher is faster", "relative speed", "log", (0.07, 4), [0.1, 0.2, 0.5, 1, 2, 4], False, "Logarithmic"),
     ("time", "Time in each test, lower is faster", "relative time", "linear", (0, 12), [0, 1, 2, 4, 6, 8, 10, 12], True, "Linear"),
 ]
-LENGTH, ENDS, MOVES = 15000, 1500, 4  # milliseconds of the whole animation and of its first picture; pictures between two steps
-HOLD = 5000  # milliseconds the last picture is held before the animation starts again
+LENGTH, ENDS, MOVES = 15000, 1500, 4  # milliseconds of the animation if its last picture lasted ENDS, and of its first; pictures between two steps
+HOLD = 5000  # milliseconds the last picture is in fact held, in place of ENDS, before the animation starts again
 plt.rcParams |= {"font.family": "sans-serif", "font.size": 10}
 
 
@@ -278,9 +278,9 @@ def draw(speeds, steps, leans, groups, chart):
 
 
 def animate(figure, moving, stage, axis, steps, target):
-    """One picture for each step, shown for a while, and a few between, in `LENGTH` milliseconds whatever the number of steps. All have the
-    same colours, so that only what changes is stored. It holds the last picture for `HOLD` milliseconds, so that the final result can be
-    read, and then starts again: `loop=0` makes Pillow write a NETSCAPE2.0 block that repeats it forever."""
+    """One picture for each step, shown for a while, and a few between, reaching the last in `LENGTH - ENDS` milliseconds whatever the
+    number of steps. All have the same colours, so that only what changes is stored. It holds the last picture for `HOLD` milliseconds,
+    so that the final result can be read, and then starts again: `loop=0` makes Pillow write a NETSCAPE2.0 block that repeats it forever."""
     figure.set_dpi(75)
     pictures, durations = [], []
 
