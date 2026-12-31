@@ -9,37 +9,18 @@ read by `str?`, whose other values are read as trees, within `maxOtherBytes` tog
 module
 
 public import JsonLibVerif.StreamObjForm
-public import JsonLibVerif.StreamNameSlot
+public import JsonLibVerif.StreamMemberParts
 
 public section
 
 namespace JsonLib.StreamConverseMember
 open Internal Internal.Stream Internal.Machine StreamTrace StreamMachine ArrayReader JsonSpec StreamAccept StreamRun
-  StreamConverse StreamObject StreamMember StreamNameSlot
+  StreamConverse StreamObject StreamMember StreamNameSlot StreamMemberParts
 
 variable {α : Type}
 
 
 /-! ## The members, from the grammar -/
-
-/-- A member, from the grammar: white space, the name, white space, `:`, white space, the value without white space around
-it, and white space; with the code units of the name and the content of the value. -/
-structure GItem where
-  pre : List Char
-  ks : List Char
-  mid : List Char
-  vpre : List Char
-  V : List Char
-  post : List Char
-  us : List UInt16
-  c : Content
-
-/-- The text of a member. -/
-@[expose] def GItem.text (g : GItem) : List Char := g.pre ++ g.ks ++ g.mid ++ [':'] ++ g.vpre ++ g.V ++ g.post
-
-/-- What the grammar says of a member. -/
-@[expose] def GItem.Ok (g : GItem) : Prop :=
-  Ws g.pre ∧ StringText g.ks g.us ∧ Ws g.mid ∧ Ws g.vpre ∧ ValueText .none g.V g.c ∧ Ends g.V ∧ Ws g.post
 
 /-- The text of members, each followed by `,`, and the last by `}`. -/
 @[expose] def gtext : GItem → List GItem → List Char
