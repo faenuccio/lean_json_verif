@@ -224,6 +224,103 @@ theorem part_ok {g : GItem} (hg : g.Ok) (h1 : (bytesOf g.ks).size < USize.size) 
   · exact tight_iff_bare.1 (tight_bytesOf he)
   · exact tight_iff_bare.1 (tight_bytesOf hke)
 
+/-! ## Lists built member by member -/
+
+theorem list_build {γ : Type} (n : Nat) (Q : Nat → γ → Prop) (h : ∀ k, k < n → ∃ c, Q k c) :
+    ∃ C : List γ, C.length = n ∧ ∀ k (hk : k < C.length), Q k C[k] := by
+  refine ⟨List.ofFn fun i : Fin n => Classical.choose (h i i.2), List.length_ofFn, fun k hk => ?_⟩
+  rw [List.getElem_ofFn]
+  exact Classical.choose_spec (h k (by rw [List.length_ofFn] at hk; exact hk))
+
+theorem mbytes_eq : ∀ (p : MItem α × String) (ps : List (MItem α × String)) (g : GItem) (gs : List GItem),
+    ps.length = gs.length → (∀ k (h1 : k < (p :: ps).length) (h2 : k < (g :: gs).length),
+      (p :: ps)[k].1.bytes = bytesOf (g :: gs)[k].text) → mbytes p ps = bytesOf (gtext g gs)
+  | p, [], g, [], _, h => by
+    have h0 := h 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _)
+    simp only [List.getElem_cons_zero] at h0
+    rw [mbytes, gtext, bytesOf_append, h0, bytesOf_close]
+  | p, q :: qs, g, x :: xs, hl, h => by
+    have h0 := h 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _)
+    simp only [List.getElem_cons_zero] at h0
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+    rw [mbytes, gtext, bytesOf_append, bytesOf_append, h0, bytesOf_comma,
+      mbytes_eq q qs x xs hl fun k h1 h2 => h (k + 1) (by simp only [List.length_cons] at h1 ⊢; omega)
+        (by simp only [List.length_cons] at h2 ⊢; omega)]
+  | _, [], _, _ :: _, hl, _ => by simp only [List.length_nil, List.length_cons] at hl; omega
+  | _, _ :: _, _, [], hl, _ => by simp only [List.length_nil, List.length_cons] at hl; omega
+
+theorem countP_idx {β γ : Type} (f : β → Bool) (q : γ → Bool) : ∀ (A : List β) (Bs : List γ), A.length = Bs.length →
+    (∀ k (h1 : k < A.length) (h2 : k < Bs.length), f A[k] = q Bs[k]) → A.countP f = (Bs.filter q).length
+  | [], [], _, _ => rfl
+  | a :: A, b :: Bs, hl, h => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+    have h0 : f a = q b := h 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _)
+    have ih := countP_idx f q A Bs hl fun k h1 h2 => h (k + 1) (by simp only [List.length_cons]; omega)
+      (by simp only [List.length_cons]; omega)
+    rw [List.countP_cons, List.filter_cons, h0, ih]
+    cases q b <;> simp only [Bool.false_eq_true, ite_false, ite_true, Nat.add_zero, List.length_cons]
+  | [], _ :: _, hl, _ => by simp only [List.length_nil, List.length_cons] at hl; omega
+  | _ :: _, [], hl, _ => by simp only [List.length_nil, List.length_cons] at hl; omega
+
+theorem sum_idx {β γ : Type} (F : β → Nat) (q : γ → Bool) (s : γ → Nat) : ∀ (A : List β) (Bs : List γ),
+    A.length = Bs.length → (∀ k (h1 : k < A.length) (h2 : k < Bs.length), F A[k] = if q Bs[k] then s Bs[k] else 0) →
+    (A.map F).sum = ((Bs.filter q).map s).sum
+  | [], [], _, _ => rfl
+  | a :: A, b :: Bs, hl, h => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+    have h0 : F a = if q b then s b else 0 := h 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _)
+    have ih := sum_idx F q s A Bs hl fun k h1 h2 => h (k + 1) (by simp only [List.length_cons]; omega)
+      (by simp only [List.length_cons]; omega)
+    rw [List.map_cons, List.sum_cons, List.filter_cons, h0, ih]
+    cases q b <;> simp only [Bool.false_eq_true, ite_false, ite_true, Nat.zero_add, List.map_cons, List.sum_cons]
+  | [], _ :: _, hl, _ => by simp only [List.length_nil, List.length_cons] at hl; omega
+  | _ :: _, [], hl, _ => by simp only [List.length_nil, List.length_cons] at hl; omega
+
+theorem flatten_none {β γ : Type} (T : β → Bool) (V : β → List γ) (X : List γ) : ∀ A : List β,
+    (∀ b ∈ A, T b = false) → (∀ b ∈ A, V b = if T b then X else []) → (A.map V).flatten = []
+  | [], _, _ => rfl
+  | b :: A, hT, hV => by
+    rw [List.map_cons, List.flatten_cons, hV b List.mem_cons_self, hT b List.mem_cons_self,
+      flatten_none T V X A (fun c hc => hT c (List.mem_cons_of_mem _ hc)) (fun c hc => hV c (List.mem_cons_of_mem _ hc))]
+    rfl
+
+theorem flatten_one {β γ : Type} (T : β → Bool) (V : β → List γ) (X : List γ) : ∀ A : List β, A.countP T = 1 →
+    (∀ b ∈ A, V b = if T b then X else []) → (A.map V).flatten = X
+  | [], h, _ => by simp only [List.countP_nil] at h; omega
+  | b :: A, h, hV => by
+    have hA : ∀ c ∈ A, V c = if T c then X else [] := fun c hc => hV c (List.mem_cons_of_mem _ hc)
+    rw [List.map_cons, List.flatten_cons, hV b List.mem_cons_self]
+    rw [List.countP_cons] at h
+    cases hb : T b with
+    | true =>
+      rw [hb] at h
+      simp only [ite_true] at h ⊢
+      have h0 : A.countP T = 0 := by omega
+      rw [flatten_none T V X A (fun c hc => by
+        have := List.countP_eq_zero.1 h0 c hc
+        simpa only [Bool.not_eq_true] using this) hA, List.append_nil]
+    | false =>
+      rw [hb] at h
+      simp only [Bool.false_eq_true, ite_false, Nat.add_zero] at h ⊢
+      rw [List.nil_append]
+      exact flatten_one T V X A h hA
+
+theorem mem_stringsMembers : ∀ (ms : List (List UInt16 × Content)), ∀ q ∈ ms, q.1 ∈ Content.stringsMembers ms
+  | [], _, h => nomatch h
+  | (k, c) :: ms, q, h => by
+    rw [Content.stringsMembers]
+    rcases List.mem_cons.1 h with rfl | h
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (List.mem_append_right _ (mem_stringsMembers ms q h))
+
+theorem depth_le_members : ∀ (ms : List (List UInt16 × Content)), ∀ q ∈ ms, q.2.depth ≤ Content.depthMembers ms
+  | [], _, h => nomatch h
+  | (k, c) :: ms, q, h => by
+    rw [Content.depthMembers]
+    rcases List.mem_cons.1 h with rfl | h
+    · exact Nat.le_max_left _ _
+    · exact Nat.le_trans (depth_le_members ms q h) (Nat.le_max_right _ _)
+
 /-- **A document with the array in a member is in the form of `ObjForm`**, under the hypotheses of `stream_agree_member`,
 with the values of the elements of the array. -/
 theorem objform_of_doc [FromJson α] {o : StreamOptions} {t : ByteArray} {name : String} {d : Doc}
@@ -247,7 +344,7 @@ theorem objform_of_doc [FromJson α] {o : StreamOptions} {t : ByteArray} {name :
     rw [h2] at harr
     have := congrArg Array.size harr
     rw [Array.size_map] at this
-    simp only [Array.size_empty, List.size_toArray, List.length_cons, List.length_nil] at this
+    simp only [List.size_toArray, List.length_cons, List.length_nil] at this
     omega
   obtain ⟨B, W0, Wz, g, gs, hbom, hW0, hWz, hok, htext, htsz, hbytes, hsays, hadm, htr⟩ := doc_layout hd hms hne
   -- the members of the root, at their slots
@@ -270,11 +367,46 @@ theorem objform_of_doc [FromJson α] {o : StreamOptions} {t : ByteArray} {name :
     refine part_ok (hok x hx) ?_ ?_ e1 e2
     · rw [← e1]; rw [ha1] at hs; simp only [ByteArray.size_append] at hs; omega
     · rw [← e2]; rw [ha2] at hs; simp only [ByteArray.size_append] at hs; omega
-  obtain ⟨hall, hrun, hpe, hsrc⟩ := root_members hw h0 hM (fun pm h => (hparts pm h).1) (fun pm h => (hparts pm h).2.1)
+  obtain ⟨hall, -, -, hsrc⟩ := root_members hw h0 hM (fun pm h => (hparts pm h).1) (fun pm h => (hparts pm h).2.1)
+  have hnm := root_names hw h0 hM (fun pm h => (hparts pm h).1) (fun pm h => (hparts pm h).2.1)
+    (fun pm h => (hparts pm h).2.2)
   rw [hms] at hall
   obtain ⟨msS, hmsS, hszS, hnS⟩ := hsays.allMembers?
   rw [hms] at hmsS
   cases hmsS
+  injection hall with hmsE
+  have hGl : (gpms ((bytesOf W0).size + 1) g gs).length = (g :: gs).length := gpms_length _ g gs
+  have hmsz : ms.size = (g :: gs).length := by rw [hszS, List.length_map]
+  -- each member: its nodes, their sources, and what they say
+  have hget : ∀ k (h1 : k < ms.size) (h2 : k < (gpms ((bytesOf W0).size + 1) g gs).length),
+      ms[k] = (node d ((placedSlots #[8 * (bytesOf W0).size + kObject, 0] (gpms ((bytesOf W0).size + 1) g gs))[k]'(by
+        rw [length_placedSlots]; exact h2)), node d ((placedSlots #[8 * (bytesOf W0).size + kObject, 0]
+          (gpms ((bytesOf W0).size + 1) g gs))[k]'(by rw [length_placedSlots]; exact h2) + 1)) := by
+    intro k h1 h2
+    subst hmsE
+    simp only [List.getElem_toArray, List.getElem_map]
+  have hfacts : ∀ k (h1 : k < ms.size) (h2 : k < (g :: gs).length),
+      ms[k].1.source = bytesOf (g :: gs)[k].ks ∧ ms[k].2.source = bytesOf (g :: gs)[k].V ∧
+      ms[k].1.SaysString (g :: gs)[k].us ∧ ms[k].2.Says (g :: gs)[k].c := by
+    intro k h1 h2
+    have h3 : k < (gpms ((bytesOf W0).size + 1) g gs).length := by rw [hGl]; exact h2
+    have hg := gpms_get ((bytesOf W0).size + 1) g gs k h2
+    have hn := hnS k h1 (by rw [List.length_map]; exact h2)
+    simp only [List.getElem_map] at hn
+    rw [hget k h1 h3] at hn ⊢
+    exact ⟨(hnm k h3).trans hg.1, (hsrc k h3).trans hg.2, hn.1, hn.2⟩
+  have hsmall : ∀ k (h2 : k < (g :: gs).length),
+      (bytesOf (g :: gs)[k].ks).size < USize.size ∧ (bytesOf (g :: gs)[k].V).size < USize.size := by
+    intro k h2
+    have h3 : k < (gpms ((bytesOf W0).size + 1) g gs).length := by rw [hGl]; exact h2
+    have hg := gpms_get ((bytesOf W0).size + 1) g gs k h2
+    obtain ⟨⟨A1, R1, ha1, -⟩, ⟨A2, R2, ha2, -⟩⟩ := hM.bytesAt _ (List.getElem_mem h3)
+    have hs1 := d.small
+    have hs2 := d.small
+    rw [ha1, hg.1] at hs1
+    rw [ha2, hg.2] at hs2
+    simp only [ByteArray.size_append] at hs1 hs2
+    omega
   sorry
 
 end JsonLib.StreamConverseMember
