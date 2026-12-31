@@ -4,6 +4,7 @@
 # Usage, from anywhere: bash docs/site/build.sh
 #
 #   index.html     the landing page (docs/site/index.html)
+#   usage/        the task-oriented user guide (UsageGuide.lean)
 #   guarantees/    the theorems of json_lib_verif/ChallengeLib.lean, in a document of Verso (GuaranteesPage.lean)
 #   api/           the API reference of JsonLib, JsonSpec and JsonLibVerif, made by doc-gen4
 #
@@ -16,7 +17,7 @@ site=$build/site
 
 # The libraries first, alone. Asked for together with the facets below, Lake can build the same module twice at once, and
 # one of the two then fails to write its file (seen in CI for `JsonSpec.Proofs.Weakening`).
-lake build JsonSpec JsonLib +JsonLib.Interop JsonLibVerif ChallengeLib guarantees-page
+lake build JsonSpec JsonLib +JsonLib.Interop JsonLibVerif ChallengeLib guarantees-page usage-guide
 
 # The data of each module for doc-gen4. For JsonSpec only its root module and what it imports: the corpus theorems
 # (`JsonSpec.Tests`) are left out.
@@ -31,6 +32,10 @@ rm -rf "$site"
 mkdir -p "$site"
 cp index.html "$site/"
 cp -r "$build/doc" "$site/api"
+# The usage guide renders the signatures and docstrings directly from Lean declarations.
+rm -rf "$build/usage"
+lake exe usage-guide --output "$build/usage"
+cp -r "$build/usage/html-multi" "$site/usage"
 # The page of the guarantees, with links to the API reference; it fails unless the page shows exactly the theorems of
 # comparator.json (GuaranteesMain.lean says what it does).
 rm -rf "$build/guarantees"

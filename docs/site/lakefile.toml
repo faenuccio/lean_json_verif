@@ -45,3 +45,11 @@ root = "GuaranteesMain"
 name = "pages"
 root = "pages"
 srcDir = "scripts"
+
+# The task-oriented usage guide. Its API entries are rendered from Lean declarations.
+[[lean_lib]]
+name = "UsageGuide"
+
+[[lean_exe]]
+name = "usage-guide"
+root = "UsageMain"
