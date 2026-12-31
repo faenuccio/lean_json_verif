@@ -30,6 +30,8 @@ is built:
     only to fetch.
   - One queue, a declared budget for each request with a cap, a time limit for each job, and the state of each request visible
     on the issue.
+  - The rules proposed for the machine, and for checking that results came from it, are in
+    [Policy for the benchmark machine](bench-machine-policy.md).
 
 ## Done when
 
