@@ -313,8 +313,8 @@ partial def Internal.readLinePiece (h : IO.FS.Stream) (piece : ByteArray := .emp
 
 /-- Fold over JSON Lines. `f` receives the line number, starting at 1, and either a document or a parse error.
 `maxBytes` applies to each line. Errors affect only that line, and their byte offsets are relative to its start.
-Whitespace-only lines within the limit are skipped. The reader keeps the current line and input chunk, and the callback
-can retain additional data.
+Whitespace-only lines within the limit are skipped. The reader keeps the current line and input chunk: of a line over
+`maxBytes`, no more than this limit and 64 KB are held. The callback can retain additional data.
 
 By default the reader delivers a line as soon as its end arrives. Use `blocks := true` for higher throughput when
 delivery can wait for a 64 KiB read. Use `Doc.foldLinesOfFile` for files. The callback can stop by throwing an error.

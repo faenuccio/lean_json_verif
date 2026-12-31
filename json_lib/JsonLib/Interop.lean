@@ -126,7 +126,8 @@ namespace JsonNumber
   else Internal.JsonNumber.limited maxZeros n.exp.toNat fun _ => ⟨(Internal.JsonNumber.signed n) * pow10 n.exp.toNat, 0⟩
 
 /-- Convert to `Lean.JsonNumber` exactly, expanding positive exponents into the integer mantissa. For example,
-`1e1000000000` creates a mantissa of about 400 MB. Use `toLeanUpTo?` with a finite limit if you don't control the input. -/
+`1e1000000000` creates a mantissa of about 400 MB, and an exponent of 2^32 or more on a nonzero coefficient makes `Nat.pow`
+panic, which cannot be caught and ends the program. Use `toLeanUpTo?` with a finite limit if you don't control the input. -/
 @[inline] def toLean (n : JsonNumber) : Lean.JsonNumber :=
   if n.exp ≤ 0 then ⟨(Internal.JsonNumber.signed n), n.exp.natAbs⟩ else ⟨(Internal.JsonNumber.signed n) * pow10 n.exp.toNat, 0⟩
 
@@ -163,8 +164,8 @@ def toLeanUpTo? (maxZeros : Option Nat) (j : Json) : Except ConvertError Lean.Js
   convert (Internal.Json.parts (·.toLeanUpTo? maxZeros)) Internal.Json.leanOf j
 
 /-- Convert to `Lean.Json` without limiting numeric expansion. The result uses Lean's key order for object members.
-Each positive exponent can expand its mantissa, as in `JsonNumber.toLean`. Use `toLeanUpTo?` with a finite limit if you
-don't control the input. -/
+Each positive exponent can expand its mantissa, as in `JsonNumber.toLean`; an exponent of 2^32 or more on a nonzero coefficient
+makes `Nat.pow` panic and ends the program. Use `toLeanUpTo?` with a finite limit if you don't control the input. -/
 def toLean (j : Json) : Lean.Json :=
   match convert (ε := Empty) (Internal.Json.parts fun n => .ok n.toLean) Internal.Json.leanOf j with
   | .ok l => l
