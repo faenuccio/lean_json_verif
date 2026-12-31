@@ -592,8 +592,10 @@ are compared through their bytes (`source`), since an instance of `FromJson` may
 direction only: the reader refuses some texts that `Doc.parseBytes` accepts, for example those with an element or other
 members beyond `maxElementBytes` or `maxOtherBytes`, with the target name repeated, with a name that has a lone surrogate under
 `onAccess` (the reader reads names as strings), with another member whose value a `Json` tree cannot hold (a lone surrogate
-under `onAccess`, a repeated name under `keepAll`), or with an element that its instance does not decode. The other members
-are those of `stream_agree_others`. -/
+under `onAccess`, a repeated name under `keepAll`), or with an element that its instance does not decode. Only the first and the last of these
+refusals, an element beyond `maxElementBytes` and an element that its instance does not decode, concern the array at the
+root, and there they are the only ones: `stream_agree_root` is the converse there. The other members are those of
+`stream_agree_others`. -/
 theorem JsonLib.Guarantee.stream_agree {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {xs : Array α}
     {others : Array (String × Json)} (hs : (join ps).size < USize.size) (h : ArrayReader.read α ps o = .ok (xs, others)) :
     ∃ d, Doc.parseBytes (join ps) o.read = .ok d ∧ ∃ (arr : d.Node) (ns : Array d.Node), arr.elems? = .ok ns ∧
@@ -630,6 +632,21 @@ theorem JsonLib.Guarantee.stream_agree_others {α : Type} [FromJson α] {ps : Li
           | .keepFirst => !(pairs.take q.2).any (·.1 == q.1.1)
           | .keepLast => !(pairs.drop (q.2 + 1)).any (·.1 == q.1.1)
           | _ => true).map (·.1) := sorry
+
+/-- The converse of `stream_agree`, for the array at the root: if `Doc.parseBytes` accepts the text with the options of the
+reader, and the text is shorter than `USize.size`, if the root is an array, each of its elements is within `maxElementBytes`,
+and each element, read alone from its bytes by `fromBytes?` with the options of `stream_agree`, gives a value, then
+`ArrayReader` reads the whole text and returns these values, in order, and no other members. The two hypotheses on the
+elements are the refusals of the reader that concern the array at the root: an element beyond `maxElementBytes`, and an
+element that its instance does not decode. -/
+theorem JsonLib.Guarantee.stream_agree_root {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {d : Doc}
+    {ns : Array d.Node} {xs : Array α} (hs : (join ps).size < USize.size) (hroot : o.target = .root)
+    (hd : Doc.parseBytes (join ps) o.read = .ok d) (hns : d.root.elems? = .ok ns)
+    (hsize : ∀ n ∈ ns, n.source.size ≤ o.maxElementBytes)
+    (hx : ns.mapM (fun n => fromBytes? α n.source { o.read with
+      skipBom := false
+      limits := { o.read.limits with maxBytes := none, maxDepth := o.read.limits.maxDepth.map (· - 1) } }) = .ok xs) :
+    ArrayReader.read α ps o = .ok (xs, #[]) := sorry
 
 /-- If `f` stops the fold of `ArrayReader` over the pieces `ps`, after `n` elements, then the reader looked at only the
 first `p` bytes: any pieces that begin with these bytes stop the fold in the same way. The first `q` bytes, closed by `]` (or

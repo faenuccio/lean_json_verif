@@ -83,6 +83,8 @@ public import JsonLibVerif.StreamOthers
 public import JsonLibVerif.StreamStop
 public import JsonLibVerif.StreamMachine
 public import JsonLibVerif.StreamErrors
+public import JsonLibVerif.StreamRun
+public import JsonLibVerif.StreamConverse
 public import JsonLibVerif.Cursor
 public import JsonLibVerif.StreamLoop
 public import JsonLibVerif.CanonicalError

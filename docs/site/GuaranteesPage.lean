@@ -210,6 +210,8 @@ The three statements below compare the canonical text with the specification of 
 
 {guarantee JsonLib.Guarantee.stream_agree_others}
 
+{guarantee JsonLib.Guarantee.stream_agree_root}
+
 {guarantee JsonLib.Guarantee.stream_stop}
 
 {guarantee JsonLib.Guarantee.stream_errors}
