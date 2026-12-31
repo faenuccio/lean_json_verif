@@ -213,7 +213,8 @@ decreasing_by
 end Internal
 
 open Internal in
-/-- The tree of a value. -/
+/-- Build a tree for this value using the document's read policies. A tree cannot represent repeated names or lone
+surrogates. Returns an error if the chosen policies leave either in the value. Use `Doc.Node.source` to get its original bytes. -/
 def Doc.Node.toJson {d : Doc} (n : d.Node) : Except d.Error Json :=
   let k := n.code
   if k = kArray ∨ k = kObject then
@@ -253,13 +254,13 @@ def members : Json → Array (String × Json)
   | .obj names values => names.keys.zip values
   | _ => #[]
 
-/-- The value of the member with this name; `none` if there is none or `j` is no object. -/
+/-- The value of the member with this name. Returns `none` if there is no match or `j` is not an object. Scans the keys in order. -/
 def get? (j : Json) (name : String) : Option Json :=
   match j with
   | .obj names values => (names.keys.idxOf? name).bind (values[·]?)
   | _ => none
 
-/-- The element `i`, counted from 0; `none` if there are fewer or `j` is no array. -/
+/-- The element `i`, counted from 0. Indexes the array directly. Returns `none` if the index is out of bounds or `j` is not an array. -/
 def at? (j : Json) (i : Nat) : Option Json :=
   match j with
   | .arr elems => elems[i]?

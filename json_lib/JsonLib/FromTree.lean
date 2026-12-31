@@ -13,8 +13,9 @@ public import JsonLib.Write
 
 namespace JsonLib
 
-/-- Read a datum of type `α` from a tree: `fromJson? Config j`. An error has a path but no position, since there is no text
-that the caller knows.
+/-- Read a datum of type `α` from a tree: `fromJson? Config j`. This writes the tree to bytes and indexes them for the decoder.
+An error gives a path without an original source position. If you have the original input bytes or a document node, use
+`fromBytes?` or `Doc.Node.decode?` directly.
 
 A tree whose text has `USize.size` bytes or more cannot be read; it does not fit into the memory either.
 

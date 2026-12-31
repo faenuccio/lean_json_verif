@@ -1030,7 +1030,7 @@ termination_by t.size - p
 /-- The elements of an array. `foldElems` goes through them without making an array of them. -/
 def elems? (n : d.Node) : Except d.Error (Array d.Node) := n.foldElems (fun ns m => .ok (ns.push m)) #[]
 
-/-- The element `i`, counted from 0; `none` if there are fewer. -/
+/-- The element `i`, counted from 0. Returns `none` if there are fewer. Walks the preceding elements in order. -/
 def at? (n : d.Node) (i : Nat) : Except d.Error (Option d.Node) :=
   if n.code = kArray then .ok (find (n.slot + 1) i) else n.wrongType "array"
 where
@@ -1083,7 +1083,7 @@ names demands. An entry 0 stands for "none": it is the root, which is no member.
     | .keepAll => k.fail (.repeatedName (k.str?.toOption.getD ""))
     | _ => .ok v.slot
 
-/-- The member with this name; `none` if there is none. -/
+/-- The member with this name, or `none` if absent. Scans the members in order. -/
 def get? (n : d.Node) (name : String) : Except d.Error (Option d.Node) := do
   let p ← n.foldMembers (fun old k v => if k.isString name then choose old k v else .ok old) 0
   return if p = 0 then none else some (Internal.node d p)
@@ -1231,7 +1231,7 @@ where
       else close (i + 1) depth fuel
 
 -- As `RawValue` of serde_json (https://docs.rs/serde_json/latest/serde_json/value/struct.RawValue.html); see CREDITS.md.
-/-- The bytes of the value as they are written. -/
+/-- A copy of the value's original bytes. For an array or object, scans its text to find the closing delimiter. -/
 def source (n : d.Node) : ByteArray := d.bytes.extract n.start n.stop
 
 /-- Where the value starts. The time is proportional to the text before it. -/

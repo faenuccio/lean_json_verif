@@ -294,7 +294,8 @@ def Doc.decode? (d : Doc) (α : Type) [FromJson α] : Except DecodeError α := d
 /-- The value at the end of `path`, as typed data: `none` if a name or index on the way does not exist, and an error if
 there is a value but it is not one of `α`, or if `find?` gives an error (a name looked up in something that is no object, an
 index in something that is no array, or, under `.keepAll`, a name that is repeated). Unlike `lookup?`, it shows that error.
-`d.root.decodeAt? String #["http", "method"]`. -/
+`d.root.decodeAt? String #["http", "method"]`. With a target type of `Option α`, a missing path gives `.ok none` and
+an explicit JSON null gives `.ok (some none)`. A value that the decoder refuses gives a decode error. -/
 def Doc.Node.decodeAt? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (path : Array PathSegment) :
     Except DecodeError (Option α) :=
   match n.find? path with
@@ -323,11 +324,9 @@ def Doc.Node.decodeWithin? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (bud
 
 /-- Read a datum from a JSON text.
 
-The option `maxZeros` limits the conversions to `Int` and `Nat`, by default to 5000 zeros. **Untrusted input**: with
-`maxZeros := none`, a number such as `1e1000000000` in the place of an `Int` or `Nat` becomes an integer of about 400 MB;
-larger exponents exhaust the memory or stop the program
-(an exponent of 2^32 or more on a coefficient other than 0 makes `Nat.pow` panic, which cannot be caught and ends
-the program). The theorems do not cover this. -/
+The option `maxZeros` limits conversions to `Int` and `Nat` to 5000 zeros per number by default. Keep a limit if you don't
+control the input. With `maxZeros := none`, converting `1e1000000000` to an integer uses about 400 MB. Larger exponents
+can exhaust memory or terminate the program. Use `fromBytesWithin?` to limit expansion across the complete input. -/
 def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions := {}) :
     Except ReadError α :=
   match Doc.parseBytes input o with
