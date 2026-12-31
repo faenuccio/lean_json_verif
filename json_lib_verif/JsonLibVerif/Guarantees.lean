@@ -7,6 +7,7 @@ is stated here again under a name of its own, and where possible in simpler word
 module
 
 public import JsonLibVerif.First
+public import JsonLibVerif.IndexSize
 public import JsonLibVerif.Members
 public import JsonLibVerif.Found
 public import JsonLibVerif.WriteAscii
@@ -26,8 +27,10 @@ public import JsonLibVerif.StreamOthers
 public import JsonLibVerif.StreamStop
 public import JsonLibVerif.StreamErrors
 public import JsonLibVerif.StreamLoop
+public import JsonLibVerif.StreamConverse
 public import JsonLibVerif.Rfc8785
 public import JsonLibVerif.Rfc7396
+public import JsonLibVerif.Budget
 
 public section
 
@@ -264,6 +267,13 @@ theorem error_limit_bytes {a : ByteArray} {o : ReadOptions} {p : Position} {n : 
       (o.limits.maxBytes = some n ∧ p.offset = Doc.bodyStart a o + n ∨ n = USize.size - 1 ∧ p.offset = 0) :=
   have h' := Doc.parse_limit_bytes h
   ⟨h'.1, h'.2.imp (And.imp_right (congrArg Position.offset ·)) (And.imp_right (congrArg Position.offset ·))⟩
+
+theorem index_size (a : ByteArray) (hs : a.size < USize.size) :
+    (Internal.indexText a).entries ≤ a.size ∧ (Internal.indexText a).depth ≤ (Internal.indexText a).entries :=
+  Internal.indexText_size a hs
+
+theorem doc_nodes (d : Doc) (e : Nat) (h : (d.node? e).isSome) : e < 2 * d.bytes.size :=
+  Doc.node?_lt d e h
 
 theorem error_option_first {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parseBytes a o = .error e)
     (hk : (∃ s, e.kind = .repeatedName s) ∨ ∃ u, e.kind = .loneSurrogate u) :
@@ -512,6 +522,21 @@ theorem node_decode_at_error {α : Type} [FromJson α] [FromJsonErrors α] {d : 
     obtain ⟨_, hs⟩ := found_says hn
     exact Doc.Node.decodeAt?_error hs (Doc.IsValue.root.find? hn) he)
 
+theorem node_decode_within {α : Type} [FromJson α] {d : Doc} {n : d.Node} {b : Nat} :
+    (n.zeros ≤ b → n.decodeWithin? α b = n.decode? α) ∧
+    (b < n.zeros → ∃ m : d.Node, Doc.Error.IsTrue ⟨m, .expansionBudget b⟩ ∧
+      n.decodeWithin? α b = .error (Doc.Error.locate ⟨m, .expansionBudget b⟩)) ∧
+    ∀ c : Content, n.Says c → n.zeros = c.zeros :=
+  ⟨Doc.Node.decodeWithin?_of_le, Doc.Node.decodeWithin?_of_lt, fun _ h => h.zeros⟩
+
+theorem typed_within {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions} {b : Nat} :
+    (∀ e, fromBytesWithin? α a b o = .error (.parse e) ↔ Doc.parseBytes a o = .error e) ∧
+    ∀ d, Doc.parseBytes a o = .ok d →
+      (d.root.zeros ≤ b → fromBytesWithin? α a b o = fromBytes? α a o) ∧
+      (b < d.root.zeros → ∃ e : DecodeError, fromBytesWithin? α a b o = .error (.decode e) ∧
+        e.kind = .expansionBudget b) :=
+  ⟨fun _ => fromBytesWithin?_parse, fun _ hd => ⟨fromBytesWithin?_of_le hd, fromBytesWithin?_of_lt hd⟩⟩
+
 /-! ## Derived instances -/
 
 theorem derived_right {o : ReadOptions} {c : Content} {x : ExampleTypes.Person} :
@@ -597,6 +622,18 @@ theorem stream_agree_others {α : Type} [FromJson α] {ps : List ByteArray} {o :
           | _ => true).map (·.1) := by
   rw [ArrayReader.read_join α ps o hs] at h
   exact StreamOthers.read_others hs h
+
+theorem stream_agree_root {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {d : Doc}
+    {ns : Array d.Node} {xs : Array α} (hs : (join ps).size < USize.size) (hroot : o.target = .root)
+    (hd : Doc.parseBytes (join ps) o.read = .ok d) (hns : d.root.elems? = .ok ns)
+    (hsize : ∀ n ∈ ns, n.source.size ≤ o.maxElementBytes)
+    (hx : ns.mapM (fun n => fromBytes? α n.source { o.read with
+      skipBom := false
+      limits := { o.read.limits with maxBytes := none, maxDepth := o.read.limits.maxDepth.map (· - 1) } }) = .ok xs) :
+    ArrayReader.read α ps o = .ok (xs, #[]) := by
+  rw [ArrayReader.read_join α ps o hs]
+  rw [← StreamTrace.outer_root hroot, ← StreamTrace.elemOptions_eq] at hx
+  exact StreamConverse.read_of_doc_root hs hroot hd hns hsize hx
 
 theorem stream_stop {α β : Type} [FromJson α] (f : β → α → Id (ForInStep β)) (init : β) {ps : List ByteArray}
     {o : StreamOptions} {acc : β} {n : Nat} (hs : (join ps).size + 2 < USize.size)

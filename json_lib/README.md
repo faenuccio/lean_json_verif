@@ -385,11 +385,36 @@ For `parseBytes` and `fromBytes?` the limit applies to bytes already in memory, 
 that would go beyond the limit before it appends it, so it keeps at most the limit; `Doc.parseStream` reads each piece of 64 KB
 from the stream before it feeds it, so it reads at most one piece beyond the limit. `Doc.foldLines` and `LineReader` keep at
 most `maxBytes + 4` bytes of a line (and with `blocks := true` one block of 64 KB), but read a line that is too long to its end
-before they report it. The index grows with the length of the text. The other limits are checked when the index is complete, so
-`maxDepth` protects the program that uses the document, but does not bound the memory for the index. For most texts the finished
-index takes at most 4 bytes for each byte of text. While `[[[…]]]` is read, more is needed: 16 bytes for each byte of text were
-measured at a depth of 4 million. Beyond that depth it grows further: 26 at 20 million (a text of 40 MB, 1.2 GB in all) and 30
-at 60 million.
+before they report it.
+
+**The index, proved and measured.** `maxBytes` is the only limit checked before the text is indexed; the other limits are
+checked when the index is complete, so `maxDepth`, `maxDigits` and `maxStringLength` protect the program that uses the document
+but do not bound the memory for the index. (A text that is not JSON is reported as such before any of them, wherever the error
+stands; `maxBytes` comes before both.) What bounds the index is the length of the text. Proved (`index_size`): the index that
+the indexer returns for a text of `n` bytes has at most `n` entries, and where it stops at an error, at most as many arrays and
+objects are open as there are entries (for a text that is JSON the depth is 0 by definition, so this says something only where
+the indexer stops), whether the text is JSON or not. The proof keeps these bounds as an invariant of each
+step, and since the indexer only appends entries, no index it holds on the way is larger than the one it returns. A document has
+at most one node for each byte (`doc_nodes`). Not proved, but read from the code: in the default build an entry is one word of
+an array (8 bytes), and a big number of about 32 bytes more for an array or object with 2^22 entries or more inside it, for a
+string or number of 2^21 or 2^22 bytes or more, and for any value or name that begins at 2^38 bytes or later; an open array or
+object is a cell of 24 bytes. For a text of 1 MiB (2^20 bytes) or more room for `n + 2` words is reserved at once and the array never grows (the
+operating system provides only the part that is written); a shorter text starts with `n / 8 + 1` words, and the array doubles,
+the old copy held while the new one is filled. The routine of the fast mode keeps entries and open arrays in buffers of its own
+that double, and copies the entries into an array at the end ([sizes](../docs/documentation/routines.md#sizes-and-offsets)).
+So indexing a text of `n` bytes takes at most about `32 n` bytes beyond the text in the default build, and `48 n` in the fast
+mode; with `maxBytes := some m`, a fixed bound for every request. The peaks reach these bounds only for arrays that are opened
+and never closed; for common documents they are a few bytes for each byte. Peak resident memory of `Doc.parseBytes` beyond
+that of reading the file, in bytes for each byte of a text of 40 MB (measured on one machine, Apple Silicon, macOS):
+
+| text | default | fast mode |
+|---|---|---|
+| `[[[…[` never closed (not JSON) | 32.1 | 48.1 |
+| `[[[…]]]`, 20 million deep | 28.7 | 34.3 |
+| `{"a":{"a":…0}}`, 6.7 million deep | 10.4 | 13.1 |
+| `[1,1,…,1]`, 20 million numbers; also cut, or wrong at the end | 4.0 | 8.0 |
+| `[[],[],…]` | 2.7 | 5.3 |
+| records of 48 bytes (`{"id":…,"name":…,"tags":[…]}`) | 1.5 | 3.0 |
 
 **Numbers.** Reading a text is harmless: a number is kept exactly as a `JsonNumber`, a coefficient and an exponent, and
 `JsonNumber`, `Float` and the integers of fixed size take time that grows with the length of the text only. A conversion to
@@ -398,9 +423,37 @@ the 4300 digits to which Python limits the conversion of a text to `int`. It cou
 document, `int?`, `nat?`, `decode?` and `fromString?` included; for a tree the last argument of `fromJson?`, `Json.int?` and
 `Json.nat?` has the same default. A number with more zeros is refused with the error `tooManyZeros`, "the integer would need
 more than 5000 zeros after its digits (maxZeros)"; it is never cut or rounded. Zeros that stand in the text count too, so a
-limit of 0 refuses also `80`. With the default an integer takes at most about 2 KB more than its digits, and an array of such
-numbers, decoded as integers, about 450 bytes for each byte of its text (321 MB were measured for 100000 of them, a text of
-700 KB).
+limit of 0 refuses also `80`. That much is proved (`node_integer_limit`): which numbers are refused, and that the others give
+exactly their integers. What the integers cost in memory is not, and is measured: with the default an integer takes at most
+about 2 KB more than its digits, but `maxZeros` bounds each number and not their sum, so an array of such numbers, decoded as
+integers, takes about 450 bytes for each byte of its text (321 MB were measured for 100000 of them, a text of 700 KB).
+
+**A budget for all integers.** `fromBytesWithin?`, `fromStringWithin?` and `Doc.Node.decodeWithin?` take a budget for the zeros
+of all numbers of the value together. Before anything is decoded they add up the zeros of each number in it, in the order of the
+text, in the unit of `maxZeros` (`Doc.Node.zeros`: `1e5000` needs 5000, `80` one, `12` and `1.5` none). If the sum comes to more
+than the budget, the error is `expansionBudget` at the number where it does; otherwise the result is that of `fromBytes?` or
+`decode?`. That is proved (`typed_within`, `node_decode_within`), and so is what is added up: the zeros of every number that the
+value says, over all its elements and members (`Content.zeros`). Every number of the value counts, also one that the type skips,
+one under a name that is repeated, and one read as a `Float` or a `JsonNumber`. Two things follow by construction and are not
+stated as theorems: when the budget is exceeded the reader of the type does not run, so no integer is computed; and, as the
+digits of the coefficients stand in the text, the integers that the reader computes from the numbers of the value have in all
+at most the budget more digits than the text has bytes, if it converts each number once. The readers of the library and the
+derived ones do. A reader written by hand is charged the same way inside these functions, but the budget covers only numbers
+of the value converted through the conversions of its nodes: not a node converted twice, not numbers outside the node that
+it reaches from the root or by a lookup (under `decodeWithin?` on a part of a document), and not integers it makes otherwise,
+such as from the digits in a string or with `JsonNumber.toInt?`, which has no limit. With a budget of 10000 the text above is
+refused at its third number, in about 1 ms (measured). They are slower than `fromBytes?`: about 2× on 8 MB of records and up
+to about 3.4× on arrays of plain integers (measured). The time goes to two things: reading through the index, where
+`fromBytes?` reads straight from the text, which is most of it on records; and the extra pass over the numbers, which is most
+of it on plain integers, where one that ends in 0 takes a slower path. Called directly, outside these functions,
+`fromBytes?`, `decode?`, `int?` and `nat?` have no budget, only `maxZeros`. Each call has a budget of its own; for many
+documents, such as lines, subtract the `zeros` of each from what is left.
+
+```lean
+#guard message (fromStringWithin? (Array Int) "[1e5000, 1e5000, 1e5000]" 10000) =
+  "line 1, column 18, at [2]: the numbers up to here would need more than 10000 zeros after their digits in all (budget)"
+#guard (fromStringWithin? (Array Int) "[1e5000, 1e5000]" 10000).toOption.map (·.size) = some 2
+```
 
 `maxZeros := none` is no limit, for texts that are trusted: then `1e1000000000`, 12 characters, becomes an integer of about
 400 MB (more is needed while it is computed), larger exponents exhaust the memory, and an exponent of 2^32 or more on a
@@ -482,7 +535,11 @@ checked as by `Doc.parseBytes`, and errors have their place in the whole text. W
 pieces give the same elements, other members and errors as the text in one piece, and `f` gets the same calls (the guarantees
 `stream_pieces` and `stream_pieces_fold`, for a text shorter than `USize.size`). When the reader reads the whole text,
 `Doc.parseBytes` accepts it, and the elements are those of the target array, each read alone from its bytes (the guarantee
-`stream_agree`), and the other members those of the root, as `repeatedNames` keeps them (`stream_agree_others`). `f` may stop
+`stream_agree`), and the other members those of the root, as `repeatedNames` keeps them (`stream_agree_others`). For the
+array at the root, the converse holds: a text that `Doc.parseBytes` accepts, whose elements are within `maxElementBytes` and
+decoded by their instance, the reader reads to its end, with these elements (the guarantee `stream_agree_root`). It is proved
+for `read`, the fold that collects every element, and reaches `foldArray` through the equivalence of #197; it says nothing
+about a callback that stops early. `f` may stop
 with `.done`: the result is then `StreamEnd.stopped`, and nothing after that element has been read but the byte that ends a
 number; for `f` in `Id`, the text up to that element, with the array closed, is accepted by `Doc.parseBytes` with no
 limit on the bytes (the guarantee `stream_stop`). When the reader refuses the text with an error of syntax that also says a
@@ -836,6 +893,11 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   at its beginning.
 * `Doc.parse_error`, `Json.parse_error`: where a text is not JSON, the bytes before the reported offset can be
   continued to a JSON text, and with the next byte they cannot; or the text ends there too early.
+* `Internal.indexText_size`, `Internal.go_size` (`IndexSize.lean`): the index that the indexer returns for a text of `n` bytes
+  has at most `n` entries, and where it stops at an error at most as many open arrays and objects as entries (for a complete
+  index the depth is 0 by definition), whether the text is JSON or not; the proof keeps the bounds as an invariant of each step, and the indexer only appends entries, so no index on
+  the way is larger than the one returned. A document has at most one node for each byte (`Doc.node?_lt`). What that costs in memory is measured, not proved (see
+  [Options and untrusted input](#options-and-untrusted-input)).
 * `toJson` (`Says.toJson`): the tree of a node is the value that the policy gives to what the node says, and an error
   exactly if it gives none.
 * Nodes: the constructor of `Doc.Node` is private, so that nobody makes a node by accident of a number that is none. This is no
@@ -1049,10 +1111,12 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   those of the root, kept as `repeatedNames` says), and stop (`stream_stop`: if `f` stops the fold, the bytes up to the last
   element, with the array closed, are accepted by `Doc.parseBytes`, and nothing after them was read but the byte that ends a
   number), and errors in a first form (`stream_errors`: an error of syntax, of a kind that also says a text is not JSON, or over
-  `maxBytes`, is a refusal of `Doc.parseBytes` too). Not proved: the converse of agreement (the reader refuses some texts that
-  `Doc.parseBytes` accepts, for example by `maxElementBytes`, `maxOtherBytes`, a repeated target name, a name with a lone
-  surrogate under `onAccess`, another member whose value a `Json` tree cannot hold, or an element that its instance does not
-  decode); errors in full (the same kind and position, and the refusals of JSON texts by the options inside an element).
+  `maxBytes`, is a refusal of `Doc.parseBytes` too), and the converse of agreement for the array at the root
+  (`stream_agree_root`: if `Doc.parseBytes` accepts the text, the root is an array, and each element is within
+  `maxElementBytes` and decoded by its instance, the reader reads the whole text and returns these elements). Not proved: the
+  converse of agreement for the array in a member (the reader refuses some texts that `Doc.parseBytes` accepts, for example by
+  `maxElementBytes`, `maxOtherBytes`, a repeated target name, a name with a lone surrogate under `onAccess`, another member
+  whose value a `Json` tree cannot hold, or an element that its instance does not decode); errors in full (the same kind and position, and the refusals of JSON texts by the options inside an element).
   `foldArray` and `foldArrayOfFile` are their loop `ArrayReader.foldSource` with reads of the stream (`stream_io`); the loop is
   proved for a list of nonempty pieces (`stream_source`), not for what the stream returns (see the bullet on streams above).
   `ExampleArrayStream.lean` compares `ArrayReader` with a reference built on `Doc.parseBytes` under every cut, and checks stops

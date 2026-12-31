@@ -25,8 +25,8 @@ comes with the position after it in a `TextResult`.
 What the cursor checks is what the index checks for the bytes that it reads: the strings by `stringEnd` and `scanned?`
 (UTF-8, escapes, control characters, and lone surrogates under the options), the numbers by the grammar of JSON, white space,
 and `true` and `false`. `line` gives up where the options ask for more than it checks (`fits`, tested once for each line, in
-constant time): limits, a byte order mark to skip, a refused lone surrogate or repeated name. Names with escapes make it give up
-too.
+constant time; `lineUnchecked` leaves the test to its caller, once for a text of many lines): limits, a byte order mark to
+skip, a refused lone surrogate or repeated name. Names with escapes make it give up too.
 
 The `first` flags are a rule for the caller: `first` is `true` exactly for the first member read in an object. With `first`
 `true` in another place, `key` does not look for the comma, and `{"a":1 "b":2}` is read as if the comma were there. The laws
@@ -65,9 +65,12 @@ set_option linter.missingDocs false
 namespace JsonLib.Internal.Cursor
 
 /-- The options and texts for which the cursor is tried: no limits, nothing refused that it does not check, no byte order mark
-to skip, positions in a `USize`. -/
-def fits (o : ReadOptions) (a : ByteArray) : Bool :=
-  o.limits == {} && o.loneSurrogates != .reject && o.repeatedNames != .reject && !o.skipBom && decide (a.size < USize.size)
+to skip, positions in a `USize`. Each field is tested on its own, with no comparison of structures: `line` tests this for
+every line it reads. -/
+@[inline] def fits (o : ReadOptions) (a : ByteArray) : Bool :=
+  o.limits.maxBytes.isNone && o.limits.maxDepth.isNone && o.limits.maxDigits.isNone && o.limits.maxStringLength.isNone &&
+    (match o.loneSurrogates with | .reject => false | _ => true) &&
+    (match o.repeatedNames with | .reject => false | _ => true) && !o.skipBom && decide (a.size < USize.size)
 
 /-! ## Structure -/
 
@@ -84,12 +87,13 @@ def plainName (s : @& String) : Bool := s.toUTF8.data.all isPlain
 
 /-- After the quote at `q`, the bytes of `s`, a quote, and a colon: the position after the colon; 0 if not. For a `plainName`
 this is `nameFrom`, with no call of `stringEnd`: the quote ends the string, and the bytes between are those of `s`, without
-escapes. The end is computed in `Nat`, where it cannot wrap around. -/
+escapes. The end is computed in `USize`: the size of `s` below that of `a` and `q < k` rule out that it wraps around where
+`a.size < USize.size` (which `fits` tests), so that `k` is the end in `Nat` (`rawNameFrom_eq` in the proof package). -/
 @[inline] def rawNameFrom (a : @& ByteArray) (q : USize) (s : @& String) : USize :=
-  let n := q.toNat + 1 + s.utf8ByteSize
-  if h : n < a.size then
-    if a[n] = 0x22 ∧ equalFrom a (q + 1) s 0 then
-      let c := skipWs a (n.toUSize + 1)
+  let k := q + 1 + s.utf8ByteSize.toUSize
+  if h : s.utf8ByteSize < a.size ∧ q < k ∧ k < a.usize then
+    if a.uget k (lt_size h.2.2) = 0x22 ∧ equalFrom a (q + 1) s 0 then
+      let c := skipWs a (k + 1)
       if hc : c < a.usize then
         if a.uget c (lt_size hc) = 0x3A then c + 1 else 0
       else 0
@@ -201,11 +205,11 @@ exponent. A leading 0 ends the integer; the byte after it is then not a `,`, `]`
   else .fail
 
 /-- After the quote at `j`, the bytes of `s` and a quote: the position after it; 0 if not. For a `plainName` this is the
-string `s` without escapes. -/
+string `s` without escapes. The end is computed in `USize`, as in `rawNameFrom`. -/
 @[inline] def rawStringFrom (a : @& ByteArray) (j : USize) (s : @& String) : USize :=
-  let n := j.toNat + 1 + s.utf8ByteSize
-  if h : n < a.size then
-    if a[n] = 0x22 ∧ equalFrom a (j + 1) s 0 then n.toUSize + 1 else 0
+  let k := j + 1 + s.utf8ByteSize.toUSize
+  if h : s.utf8ByteSize < a.size ∧ j < k ∧ k < a.usize then
+    if a.uget k (lt_size h.2.2) = 0x22 ∧ equalFrom a (j + 1) s 0 then k + 1 else 0
   else 0
 
 /-- After `i` the string `s`, without escapes: the position after it; 0 if not. A `plainName` is compared byte for byte. -/
@@ -278,15 +282,26 @@ its value, the position after it, and `false`. The rule for `first` is that of `
   let e := closeObj a cur
   if e = 0 then .fail else .ok x e
 
+/-- `line` without the test of `fits`, for a caller that has tested `fits o a` once for the text `a`, such as a buffer of many
+lines. Where `fits o a` is `false` its answer may differ from that of `Doc.parseBytes`:
+
+* the limits are ignored, so a text over one of them can give a value;
+* `repeatedNames := .reject` is not enforced: a repeated name is accepted;
+* `loneSurrogates := .reject` is not enforced: a lone surrogate in a string can be accepted;
+* `skipBom := true` with a byte order mark at the start fails, where `Doc.parseBytes` skips the mark;
+* for a buffer of `USize.size` bytes or more, positions can wrap around, which gives results that are logically wrong. Memory
+  stays safe, since each access is a checked `uget`; and on 64-bit no buffer is that large. -/
+@[inline] def lineUnchecked {α : Type} (r : TextReader α) (o : ReadOptions) (a : @& ByteArray) (start stop : USize) :
+    Option α :=
+  match r o a start with
+  | .ok x e => if ends a e stop then some x else none
+  | .fail => none
+
 /-- The reader `r` on the line from `start` to `stop`: its value if it reads one value there, followed only by white space, and
 `none` where the options ask for more than the cursor checks (`fits`, constant time). `stop` is the position of the newline, or
 the end of the text. Proved for the whole text (`start` 0, `stop` the end); on a line inside a larger text it rests on tests
-(see the head of this module). -/
+(see the head of this module). A caller that reads many lines of one text tests `fits` once and calls `lineUnchecked`. -/
 @[inline] def line {α : Type} (r : TextReader α) (o : ReadOptions) (a : @& ByteArray) (start stop : USize) : Option α :=
-  if fits o a then
-    match r o a start with
-    | .ok x e => if ends a e stop then some x else none
-    | .fail => none
-  else none
+  if fits o a then lineUnchecked r o a start stop else none
 
 end JsonLib.Internal.Cursor

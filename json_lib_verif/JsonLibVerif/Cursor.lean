@@ -14,9 +14,10 @@ these descriptions, and `obj_law` turns one into a `TextProp` of the object.
 
 * values: `natAt_law` and `intAt_law` (the reads `nat?` and `int?`), `natsAt_law` and `listAt_law` (as `FromJson` reads a
   list), `exact_law` (`isString`), `skip_law`, and the laws of `FromText` for strings and Booleans (`textProp_of_law`);
-* names: `key_eq`: where `key` answers, it answers as `nameAt` does, also for a `plainName` compared byte for byte;
+* names: `key_eq`: where `key` answers, it answers as `nameAt` does, also for a `plainName` compared byte for byte; the end
+  of such a name, computed in `USize`, is its end in `Nat` (`rawNameFrom_eq`, `rawStringFrom_eq`);
 * the whole text: `line_whole`: where `line` reads the whole text (and so the options `fit`), `Doc.parseBytes` gives a
-  document whose root has the property of the reader;
+  document whose root has the property of the reader; `fits_iff` says what `fits` tests, field by field;
 * an example: `demo_law` and `demo_whole`, for a record of five members, one of them optional.
 
 The descriptions name the members by their entries: the member at the entry `p` has its name at `p` and its value at `p + 1`,
@@ -108,11 +109,99 @@ theorem toUSize_succ_nat {a : ByteArray} (hs : a.size < USize.size) {n : Nat} (h
     rw [USize.lt_iff_toNat_lt, usize_toNat_lt hs h]; simpa [ByteArray.usize, Nat.toUSize, USize.toNat_ofNat_of_lt' hs] using h
   rw [h1, toNat_succ hk, usize_toNat_lt hs h]
 
+theorem add_mod_size {x y S : Nat} (hx : x < S) (hy : y < S) : (x + y) % S = if x + y < S then x + y else x + y - S := by
+  split
+  · exact Nat.mod_eq_of_lt (by assumption)
+  · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
+
+/-- The end `q + 1 + m` of a name computed in `USize`, as `rawNameFrom` and `rawStringFrom` do: where `a.size < USize.size`,
+their test (`m` below the size of `a`, no wrap around, below the size of `a`) is that the end in `Nat` is below the size of `a`,
+and then the two ends are the same. -/
+theorem raw_end {a : ByteArray} (hs : a.size < USize.size) (q : USize) (m : Nat) :
+    ((m < a.size ∧ q < q + 1 + m.toUSize ∧ q + 1 + m.toUSize < a.usize) ↔ q.toNat + 1 + m < a.size) ∧
+    (q.toNat + 1 + m < a.size → q + 1 + m.toUSize = (q.toNat + 1 + m).toUSize) := by
+  have hq := q.toNat_lt_size
+  have ha : a.usize.toNat = a.size := by simp [ByteArray.usize, Nat.toUSize, USize.toNat_ofNat_of_lt' hs]
+  have h1 : (1 : USize).toNat = 1 := USize.toNat_one
+  have hk : ∀ hm : m < USize.size, (q + 1 + m.toUSize).toNat =
+      if q.toNat + 1 < USize.size then
+        (if q.toNat + 1 + m < USize.size then q.toNat + 1 + m else q.toNat + 1 + m - USize.size)
+      else m := by
+    intro hm
+    rw [USize.toNat_add, USize.toNat_add, h1, Nat.toUSize, USize.toNat_ofNat_of_lt' hm]
+    have e : (2 : Nat) ^ System.Platform.numBits = USize.size := rfl
+    simp only [e]
+    by_cases c1 : q.toNat + 1 < USize.size
+    · simp only [c1, ↓reduceIte, Nat.mod_eq_of_lt c1, add_mod_size c1 hm]
+    · rw [show q.toNat + 1 = USize.size by omega, Nat.mod_self, Nat.zero_add, Nat.mod_eq_of_lt hm, ite_eq_right
+        (Nat.lt_irrefl _)]
+  constructor
+  · constructor
+    · rintro ⟨hm, hlt, hka⟩
+      have hm' : m < USize.size := by omega
+      rw [USize.lt_iff_toNat_lt, hk hm'] at hlt
+      rw [USize.lt_iff_toNat_lt, hk hm', ha] at hka
+      by_cases c1 : q.toNat + 1 < USize.size <;> by_cases c2 : q.toNat + 1 + m < USize.size <;>
+        simp only [c1, c2, ↓reduceIte] at hlt hka <;> omega
+    · intro h
+      have hm' : m < USize.size := by omega
+      have c1 : q.toNat + 1 < USize.size := by omega
+      have c2 : q.toNat + 1 + m < USize.size := by omega
+      refine ⟨by omega, ?_, ?_⟩
+      · rw [USize.lt_iff_toNat_lt, hk hm']; simp only [c1, c2, ↓reduceIte]; omega
+      · rw [USize.lt_iff_toNat_lt, hk hm', ha]; simp only [c1, c2, ↓reduceIte]; omega
+  · intro h
+    have hm' : m < USize.size := by omega
+    have c1 : q.toNat + 1 < USize.size := by omega
+    have c2 : q.toNat + 1 + m < USize.size := by omega
+    apply USize.toNat_inj.1
+    rw [hk hm', Nat.toUSize, USize.toNat_ofNat_of_lt' c2]; simp only [c1, c2, ↓reduceIte]
+
+theorem uget_of_toNat {a : ByteArray} {n : Nat} : ∀ (i : USize) (h : i.toNat < a.size), i.toNat = n →
+    ∃ hn : n < a.size, a.uget i h = a[n] := by
+  intro i h e; subst e; exact ⟨h, rfl⟩
+
+/-- `rawNameFrom`, with its end in `Nat`. -/
+theorem rawNameFrom_eq {a : ByteArray} (hs : a.size < USize.size) (q : USize) (s : String) :
+    rawNameFrom a q s =
+      if h : q.toNat + 1 + s.utf8ByteSize < a.size then
+        if a[q.toNat + 1 + s.utf8ByteSize] = 0x22 ∧ equalFrom a (q + 1) s 0 then
+          let c := skipWs a ((q.toNat + 1 + s.utf8ByteSize).toUSize + 1)
+          if hc : c < a.usize then
+            if a.uget c (lt_size hc) = 0x3A then c + 1 else 0
+          else 0
+        else 0
+      else 0 := by
+  obtain ⟨hiff, heq⟩ := raw_end hs q s.utf8ByteSize
+  unfold rawNameFrom
+  dsimp only
+  by_cases hn : q.toNat + 1 + s.utf8ByteSize < a.size
+  · rw [dite_eq_left (hiff.2 hn), dite_eq_left hn]
+    have hu : (q.toNat + 1 + s.utf8ByteSize).toUSize.toNat = q.toNat + 1 + s.utf8ByteSize := usize_toNat_lt hs hn
+    simp only [heq hn, (uget_of_toNat _ (by rw [hu]; exact hn) hu).2]
+  · rw [dite_eq_right (mt hiff.1 hn), dite_eq_right hn]
+
+/-- `rawStringFrom`, with its end in `Nat`. -/
+theorem rawStringFrom_eq {a : ByteArray} (hs : a.size < USize.size) (j : USize) (s : String) :
+    rawStringFrom a j s =
+      if h : j.toNat + 1 + s.utf8ByteSize < a.size then
+        if a[j.toNat + 1 + s.utf8ByteSize] = 0x22 ∧ equalFrom a (j + 1) s 0 then (j.toNat + 1 + s.utf8ByteSize).toUSize + 1
+        else 0
+      else 0 := by
+  obtain ⟨hiff, heq⟩ := raw_end hs j s.utf8ByteSize
+  unfold rawStringFrom
+  dsimp only
+  by_cases hn : j.toNat + 1 + s.utf8ByteSize < a.size
+  · rw [dite_eq_left (hiff.2 hn), dite_eq_left hn]
+    have hu : (j.toNat + 1 + s.utf8ByteSize).toUSize.toNat = j.toNat + 1 + s.utf8ByteSize := usize_toNat_lt hs hn
+    simp only [heq hn, (uget_of_toNat _ (by rw [hu]; exact hn) hu).2]
+  · rw [dite_eq_right (mt hiff.1 hn), dite_eq_right hn]
+
 /-- `rawNameFrom` is `nameFrom` for a plain name, where it answers. -/
 theorem nameFrom_raw {a : ByteArray} {i : USize} {s : String} (hs : a.size < USize.size) (hp : plainName s = true)
     (hq : skipWs a i < a.usize) (hb : a.uget (skipWs a i) (lt_size hq) = 0x22) (h : rawNameFrom a (skipWs a i) s ≠ 0) :
     nameFrom a i s = rawNameFrom a (skipWs a i) s := by
-  unfold rawNameFrom at h ⊢
+  rw [rawNameFrom_eq hs] at h ⊢
   dsimp only at h ⊢
   split at h
   case isFalse => exact absurd rfl h
@@ -504,8 +593,7 @@ theorem stringIs_spec {a : ByteArray} {i : USize} {s : String} (hs : a.size < US
   refine ⟨hj, hb, ?_⟩
   split at h0
   next hp =>
-    unfold rawStringFrom at h0
-    dsimp only at h0
+    rw [rawStringFrom_eq hs] at h0
     split at h0
     case isFalse => exact absurd rfl h0
     next hn =>
@@ -523,7 +611,7 @@ theorem stringIs_spec {a : ByteArray} {i : USize} {s : String} (hs : a.size < US
     refine ⟨hlt, ?_, ?_⟩
     · simp only [textIs, hv, Bool.and_eq_true, beq_iff_eq, toNat_succ hj]
       exact ⟨⟨by omega, by omega⟩, hc.2⟩
-    · simp only [stringIs, rawStringFrom]
+    · simp only [stringIs, rawStringFrom_eq hs]
       rw [dite_eq_left hj, ite_eq_left hb, ite_eq_left hp, dite_eq_left hn, ite_eq_left hc, he]
   next hp =>
     split at h0
@@ -556,9 +644,25 @@ theorem exact_law (s : String) : TextProp (fun _ n _ => n.isString s = true) (ex
 
 /-! ## The whole text -/
 
+/-- What `fits` tests, field by field: none of the four limits, no lone surrogate or repeated name to refuse, no byte order mark
+to skip, and positions in a `USize`. -/
+theorem fits_iff {o : ReadOptions} {a : ByteArray} :
+    fits o a = true ↔
+      o.limits.maxBytes = none ∧ o.limits.maxDepth = none ∧ o.limits.maxDigits = none ∧ o.limits.maxStringLength = none ∧
+      o.loneSurrogates ≠ .reject ∧ o.repeatedNames ≠ .reject ∧ o.skipBom = false ∧ a.size < USize.size := by
+  rcases o with ⟨rn, ls, ⟨b, d, g, st⟩, bom⟩
+  cases rn <;> cases ls <;>
+    simp only [fits, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, Option.isNone_iff_eq_none, ne_eq,
+      reduceCtorEq, not_false_eq_true, not_true_eq_false, Bool.false_eq_true, and_true, and_false, false_and, true_and,
+      and_assoc]
+
 theorem directFits_of_fits {o : ReadOptions} {a : ByteArray} (h : fits o a = true) : directFits a o = true := by
-  simp only [fits, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, Bool.not_eq_true', decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨hl, hls⟩, hrn⟩, hbom⟩, hs⟩ := h
+  obtain ⟨hb, hd, hg, hst, hls, hrn, hbom, hs⟩ := fits_iff.1 h
+  have hl : o.limits = {} := by
+    rcases hlim : o.limits with ⟨_, _, _, _⟩
+    simp only [hlim] at hb hd hg hst
+    subst hb hd hg hst
+    rfl
   simp [directFits, hl, hls, hrn, hbom, hs]
 
 /-- Where `line` reads the whole text (which it does only with options that `fits`), `Doc.parseBytes` accepts the text, and the
@@ -566,7 +670,7 @@ root of the document has the property of the reader with the value read. -/
 theorem line_whole {α : Type} {P : (d : Doc) → d.Node → α → Prop} {f : TextReader α} (hf : TextProp P f)
     {o : ReadOptions} {a : ByteArray} {x : α} (h : line f o a 0 a.usize = some x) :
     ∃ d : Doc, Doc.parseBytes a o = .ok d ∧ P d d.root x := by
-  simp only [line] at h
+  simp only [line, lineUnchecked] at h
   split at h
   case isFalse => cases h
   next hfits =>

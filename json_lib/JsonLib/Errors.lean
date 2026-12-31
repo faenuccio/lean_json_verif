@@ -97,6 +97,11 @@ inductive DecodeError.Kind where
   | outOfRange (type : String)
   /-- an integer, but with more zeros after its digits than the option `maxZeros` allows -/
   | tooManyZeros (bound : Nat)
+  /-- Only from `decodeWithin?` and `fromBytesWithin?`: the numbers of the value, up to and including this one, need more zeros
+  after their digits in all than the budget, as integers. Proved for those functions (`node_decode_within`): what
+  `Doc.Error.IsTrue` says of this kind, that the node is a number whose `num?` has a positive exponent, and that the zeros of the
+  value are more than the budget. -/
+  | expansionBudget (bound : Nat)
   /-- no constructor of the inductive type has this name -/
   | unknownConstructor (found : String) (expected : Array String)
   /-- an array with another number of elements than the pair or constructor needs -/
@@ -190,6 +195,7 @@ def DecodeError.Kind.describe : DecodeError.Kind → String
   | .unknownField k => s!"unknown field {k.quote}"
   | .outOfRange t => s!"not a value of type {t}"
   | .tooManyZeros b => s!"the integer would need more than {b} zeros after its digits (maxZeros)"
+  | .expansionBudget b => s!"the numbers up to here would need more than {b} zeros after their digits in all (budget)"
   | .unknownConstructor f e => s!"unknown constructor {f.quote}, expected one of {", ".intercalate (e.toList.map String.quote)}"
   | .wrongLength e f => s!"expected {e} elements, found {f}"
   | .notOneName => "expected an object with one name"

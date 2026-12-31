@@ -183,6 +183,10 @@ def careful : ReadOptions where
 #guard message (fromString? Nat "1e1000000000" careful) =
   "line 1, column 1: the integer would need more than 100 zeros after its digits (maxZeros)"
 
+#guard message (fromStringWithin? (Array Int) "[1e5000, 1e5000, 1e5000]" 10000) =
+  "line 1, column 18, at [2]: the numbers up to here would need more than 10000 zeros after their digits in all (budget)"
+#guard (fromStringWithin? (Array Int) "[1e5000, 1e5000]" 10000).toOption.map (·.size) = some 2
+
 /-! ## Streams -/
 
 def pieces : List ByteArray := ["[1, 2".toUTF8, "0, ".toUTF8, "3]".toUTF8]

@@ -30,6 +30,11 @@ def three(value):
     return f"{value:.{max(0, 2 - math.floor(math.log10(abs(value))))}f}"
 
 
+def ratio(value):
+    """A ratio of times, always with three decimals, so that every ratio of a report is rounded alike (1.000, not 1.00 beside 0.999)."""
+    return f"{value:.3f}"
+
+
 def duration(nanoseconds):
     for unit, size in (("s", 1e9), ("ms", 1e6), ("µs", 1e3)):
         if nanoseconds >= size:
@@ -141,7 +146,7 @@ def first_call(summary, size, point, task, library):
 
 
 def fastest(summary, point, task, libraries, way=None):
-    """How many times faster than ours (the first library) the fastest of the others is, and its name."""
+    """The time of ours (the first library) ÷ that of the fastest of the others, and its name."""
     ours, *others = libraries
     times = {
         name: time
@@ -153,7 +158,7 @@ def fastest(summary, point, task, libraries, way=None):
     if not times or not mine:
         return ""
     best = min(times, key=times.get)
-    return f"{three(mine / times[best])} {best}"
+    return f"{ratio(mine / times[best])} {best}"
 
 
 def speed_tables(summary, records):
@@ -190,20 +195,22 @@ def speed_tables(summary, records):
             return name.removeprefix("ours:") + (" (t)" if deferred else "")
 
         last, base_name = label(ours), label(first)
-        ways = {"exact": "exact", "rounded": "rounding", "text": "text"} if task in TREES else {None: "fastest"}
+        ways = {"exact": "fastest exact", "rounded": "fastest rounding", "text": "fastest text"} if task in TREES else {None: "fastest"}
         rows = []
         for point in points:
             mine, core = summary.time(point, task, ours), summary.time(point, task, "lean-core")
-            rows.append([point, three(core / mine) if mine and core else ""])
+            rows.append([point, ratio(mine / core) if mine and core else ""])
             rows[-1] += [fastest(summary, point, task, [ours, *libraries], way) for way in ways]
         for row, point in zip(rows, points, strict=True):
             base = summary.time(point, task, first)
-            faster = [(time := summary.time(point, task, name)) and base and base / time for name in later]
-            row[1:1] = [three(value) if value else "" for value in faster]
-        compared = [f"{label(name)} : {base_name}" for name in later]
-        header = [f"`{task}`", *compared, f"{last} : core", *(f"{name} : {last}" for name in ways.values())]
-        if any(any(row[1:]) for row in rows):
-            yield table(header, rows) + "\n"
+            slower = [(time := summary.time(point, task, name)) and base and time / base for name in later]
+            row[1:1] = [ratio(value) if value else "" for value in slower]
+        compared = [f"{label(name)} ÷ {base_name}" for name in later]
+        header = [f"`{task}`, time", *compared, f"{last} ÷ core", *(f"{last} ÷ {name}" for name in ways.values())]
+        # Columns without a number (no Lean core, no reference of that group) are left out.
+        keep = [0] + [i for i in range(1, len(header)) if any(row[i] for row in rows)]
+        if len(keep) > 1:
+            yield table([header[i] for i in keep], [[row[i] for i in keep] for row in rows]) + "\n"
 
 
 def first_call_table(summary):
@@ -380,7 +387,34 @@ def series_tables(records, libraries):
                 )
 
 
-def problems(summary, records, uncontrolled=False):
+def repeated(records, causes, repeats=None):
+    """How many processes the harness measured again because a try was disturbed, and which try it kept: always the last, so a retry
+    that was not disturbed replaces the first try, and one that stayed disturbed is kept and marked."""
+    disturbed = sum(bool(r["disturbed"]) for r in records)
+    why = ", ".join(f"{name}: {count}" for name, count in causes.most_common())
+    stayed = f"{disturbed} stayed disturbed after every try, and are kept and marked ({why})" if disturbed else "none stayed disturbed"
+    if not any("attempt" in r for r in records):
+        yield f"* Processes measured: {len(records)}; whether a try was repeated is not recorded in these results; {stayed}."
+        return
+    again = [r for r in records if r.get("attempt", 0) > 0]
+    by_library = Counter(r["library"] for r in again)
+    upto = f", up to {repeats} more times," if repeats else ""
+    if again:
+        kept = sum(not r["disturbed"] for r in again)
+        most = [f"{name}: {count}" for name, count in by_library.most_common(5)]
+        more = f", and {len(by_library) - 5} more libraries" if len(by_library) > 5 else ""
+        which = f" ({', '.join(most)}{more})" if len(by_library) > 1 else f" (all {next(iter(by_library))})"
+        yield (
+            f"* Processes measured: {len(records)}. The harness measures a disturbed process again{upto} and keeps only its last try: "
+            f"{len(again)} were measured again{which}, and for {kept} of them the try kept is undisturbed; {stayed}."
+        )
+    elif disturbed:
+        yield f"* Processes measured: {len(records)}. None was measured again; {stayed}."
+    else:
+        yield f"* Processes measured: {len(records)}. None was disturbed, so none was measured again."
+
+
+def problems(summary, records, uncontrolled=False, repeats=None):
     """What a reader must know before using the numbers."""
     checks = Counter()
     noted = {}
@@ -401,7 +435,7 @@ def problems(summary, records, uncontrolled=False):
         yield f"  * {library}, {check}: {', '.join(dict.fromkeys(places))}"
     spreads = [spread for key in summary.groups if (spread := summary.spread(*key)) is not None]
     if spreads:
-        yield f"* Standard deviation between rounds, relative to the mean: {statistics.median(spreads):.1%} typically; more than 5 % for {sum(s > 0.05 for s in spreads)} of {len(spreads)} results."
+        yield f"* Standard deviation between rounds, relative to the mean: {statistics.median(spreads) * 100:.1f} % typically; more than 5 % for {sum(s > 0.05 for s in spreads)} of {len(spreads)} results."
     paged = Counter(key[2] for key in summary.groups if summary.paging(*key) > 0.05)
     yield f"* Results in which new pages of memory took more than 5 % of the time, so that the allocator is measured too (marked `p`): {sum(paged.values())} of {len(summary.groups)}" + (
         f" ({', '.join(f'{name}: {count}' for name, count in paged.most_common())})." if paged else "."
@@ -410,7 +444,7 @@ def problems(summary, records, uncontrolled=False):
     alone = [" ".join(key) for key in summary.groups if summary.disturbed(*key)]
     if alone:
         yield f"* Results without any undisturbed round (marked `!`): {len(alone)} of {len(summary.groups)}."
-    yield f"* Processes measured: {len(records)}; {sum(bool(r['disturbed']) for r in records)} disturbed, also when repeated ({', '.join(f'{name}: {count}' for name, count in causes.most_common()) or 'no causes'})."
+    yield from repeated(records, causes, repeats)
     busy = [record["machine"]["busy_elsewhere"] for record in records]
     speeds = [record["machine"]["mhz"][1] for record in records if record["machine"]["mhz"][1]]
     warm = [record["machine"]["temperature"][1] for record in records if record["machine"]["temperature"][1]]
@@ -431,24 +465,43 @@ all do the same work, so the marks and the second table of each task keep them a
 
 `read` does not touch the result, so a library that leaves work for later looks fast in it; **compare designs
 by `read-use`**. Writing to a longer text is more work: see the lengths of the outputs below.
+"""
 
-In the second table, the first columns say how many times faster each later step (or mode) of our library is than the first.
-The others are about the last one that has the task: `... : core` above 1 means that it is faster than Lean's library;
-`exact : ...`, `rounding : ...` and `text : ...` say how many times faster than it the fastest reference of that
-group is, and which it is. `(t)` after the name of ours: its numbers are not converted in this task, so a comparison with a library
-that converts them flatters ours. Where no number matters (`validate`, `lookup`) or the type decides (`read-typed`, `write-typed`)
-there is one column, `fastest : ...`.
+# The second table of each task: every ratio is of times, new ÷ old, with three decimals.
+RATIOS = """In the second table every ratio is of *times*, new ÷ old: below 1 the first named is faster. The first columns are each later step
+(or mode) of our library ÷ the first one. `(t)` after the name of ours: its numbers are not converted in this task, so a comparison
+with a library that converts them flatters ours."""
+RATIOS_CORE = "`... ÷ core` is the last step of ours that has the task ÷ Lean's library."
+RATIOS_REFERENCES = """`... ÷ fastest exact`, `... ÷ fastest rounding` and `... ÷ fastest text` are the last step of ours ÷ the fastest reference that
+holds numbers that way, whose name follows the ratio; where no number matters (`validate`, `lookup`) or the type decides (`read-typed`,
+`write-typed`) there is one column, `... ÷ fastest`."""
 
-Kinds of numbers that are less than 1 in 1000 of those of the input are neglected for this: `twitter` contains a single decimal.
-
-`~`: the standard deviation between the rounds is over 5 %. `p`: the process got so many new pages of memory from the system that they
+MARKS = """`~`: the standard deviation between the rounds is over 5 %. `p`: the process got so many new pages of memory from the system that they
 took more than 5 % of the time (about 0.8 µs each). `!`: every round was disturbed. An empty place: the library has no such function.
 Disturbed rounds are left out where there are others.
+"""
 
-`node, cold first call` and `jackson, cold first call`: Node and the JVM compile code while it runs, and their result is that of warm
+COLD_TEXT = """`node, cold first call` and `jackson, cold first call`: Node and the JVM compile code while it runs, and their result is that of warm
 calls; this column is the first call of each process, before any warm-up (the start of the process is not in it), the median over the
 processes. It is context only, and not used elsewhere.
 """
+
+
+def speed_text(summary):
+    """The explanations of the speed tables, only those that this run needs."""
+    libraries = summary.libraries
+    yield SPEED
+    yield RATIOS
+    if "lean-core" in libraries:
+        yield RATIOS_CORE
+    if any(not name.startswith("ours") and name != "lean-core" for name in libraries):
+        yield RATIOS_REFERENCES
+    yield ""
+    twitter = ": `twitter` contains a single decimal" if any(point == "twitter" for point, _, _ in summary.groups) else ""
+    yield f"Kinds of numbers that are less than 1 in 1000 of those of the input are neglected for this{twitter}.\n"
+    yield MARKS
+    if any(name in COLD for name in libraries):
+        yield COLD_TEXT
 
 
 def write_report(directory):
@@ -478,17 +531,22 @@ def write_report(directory):
     yield "* Stack: 8 MiB, but 1 GiB for the Lean programs, which is their default. For the adversarial inputs 8 MiB for all."
     if "uncontrolled" not in machine:
         yield f"* Cycles and instructions: {'counted' if environment['counters'] else 'not available (perf_event_paranoid is ' + str(machine['perf_event_paranoid']) + ')'}."
-    yield from problems(summary, records, "uncontrolled" in machine)
+    yield from problems(summary, records, "uncontrolled" in machine, plan.get("repeats"))
     yield "\n## Libraries\n"
     built = environment["libraries"]
     rows = [
         [name, b["version"], f"`{b['commit'][:10]}`" if b.get("commit") else "", b["compiler"], b["flags"]]
         for name, b in built.items()
     ]
-    yield table(["library", "version", "commit", "compiler", "built with"], rows) + "\n"
+    # The same compiler and flags for every library are said once, not in each row.
+    if len(rows) > 1 and len({tuple(row[3:]) for row in rows}) == 1:
+        yield table(["library", "version", "commit"], [row[:3] for row in rows]) + "\n"
+        yield f"All built by {rows[0][3]}, with {rows[0][4]}.\n"
+    else:
+        yield table(["library", "version", "commit", "compiler", "built with"], rows) + "\n"
     if summary.groups:
         yield "## Speed\n"
-        yield SPEED
+        yield from speed_text(summary)
         yield from speed_tables(summary, [record for record in records if "size" not in record])
         yield from number_table(environment["numbers"])
         yield from size_tables(summary)
