@@ -269,11 +269,46 @@ def harness_without_proc():
     return text
 
 
+# A routine in C of our library, in `c/routines.c` from #122 (147f3b6) on and at every revision since. A driver built with the
+# routines has it, one built all in Lean does not; so a wrong choice of option (`cRoutines` or `fast`, see `build_lean`) shows.
+C_ROUTINE = "json_lib_slice"
+
+
+def has_c_routine(binary):
+    """Whether `binary` defines `C_ROUTINE`, by `nm` (on macOS with a leading underscore); None if there is no `nm`."""
+    if shutil.which("nm") is None:
+        return None
+    for line in output("nm", binary).splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[-2] in ("T", "t") and fields[-1] in (C_ROUTINE, "_" + C_ROUTINE):
+            return True
+    return False
+
+
+def check_c_routines(binary, library, pure):
+    """Whether the driver of our library has its routines in C, checked against what it should have: the routines when the
+    library at that revision has them (`C_ROUTINE` in its `c/routines.c`) and the step is not pure, none otherwise. Stops if
+    they differ. None if `nm` is missing."""
+    found = has_c_routine(binary)
+    if found is None:
+        print(f"no nm: whether {binary} has the routines in C is not checked", flush=True)
+        return None
+    routines = library / "c" / "routines.c"
+    expected = not pure and routines.is_file() and C_ROUTINE in routines.read_text()
+    if found != expected:
+        raise SystemExit(
+            f"{binary} {'has' if found else 'lacks'} the routine in C {C_ROUTINE}, but should {'' if expected else 'not '}have it: "
+            "the option given to the library in build_lean (suite/build.py) does not fit this revision"
+        )
+    return found
+
+
 def build_lean(library, adapter, directory, toolchain, package=None, pure=False, **source):
     """Build a driver in Lean. Lake finds out itself what must be built again. `package` is that of our library, which
     also has a module of this name; without one, the library is that of Lean core. With `pure`, our library is built
     all in Lean: the driver package passes the option `pure` to it. Otherwise it enables the C routines with the option
-    supported by that revision. Lake reads the options again (`-R`), as it keeps the setting that it was last configured with."""
+    supported by that revision. Lake reads the options again (`-R`), as it keeps the setting that it was last configured with.
+    Then `check_c_routines` makes sure the driver has the routines in C exactly when it should, and the note says which."""
     directory.mkdir(parents=True, exist_ok=True)
     if LINUX:
         update(DRIVERS / "lean/Harness.lean", directory / "Harness.lean")
@@ -302,10 +337,11 @@ def build_lean(library, adapter, directory, toolchain, package=None, pure=False,
         run(CC, "-O2", "-fPIC", "-I", include, "-c", "native.c", "-o", "native.o", cwd=directory)
         binary.unlink(missing_ok=True)
     run("lake", "-R", "build", "--wfail", "--quiet", cwd=directory)
+    routines = check_c_routines(binary, directory / "library", pure) if package else None
     note = {
         "version": toolchain.read_text().strip(),
         **source,
-        **({"routines_in_c": False} if pure else {}),
+        **({"routines_in_c": routines} if routines is not None else {"routines_in_c": False} if pure else {}),
         "compiler": output("lean", "--version", cwd=directory),
         "flags": "lake build (release: -O3, no -march)",
         "driver": digest(*driver_sources(library, adapter)),

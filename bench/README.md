@@ -116,7 +116,10 @@ the option puts them in, as they were by default from #122 until then. It is `cR
 #249 on) and `fast` for older ones, as `suite/build.py` decides. A lakefile from before ignores an option it does not know, so every step in `steps.toml`, old or new, is
 built as it was measured. Every step has a directory of its
 own, so `c-routines` and `c-routines-lean` are the same commit built in two ways, as are `yyjson-routines`, `vector-routines`, `streaming`, `bounded-copy`, `fast-opt-in`, `number-scan`, `scalar-runs`, `zero-tail`, `room-jump` and `usual-runs` with `-lean`, and the drivers can be compared: the first has the
-symbols `json_lib_slice`, `json_lib_extract`, `json_lib_push_digits` and `json_lib_push_point` (`nm`), the second none. `speed` draws the steps with `pure` as
+symbols `json_lib_slice`, `json_lib_extract`, `json_lib_push_digits` and `json_lib_push_point` (`nm`), the second none. `build` checks this
+with `nm` for `json_lib_slice` after building each step, and stops if a driver has it and should not, or lacks it and should (the library at that
+commit has it in `c/routines.c` and the step is not pure): so a wrong choice between `cRoutines` and `fast` cannot be measured unnoticed. The
+note of the driver says what was found (`routines_in_c`); without `nm` the check is skipped, and says so. `speed` draws the steps with `pure` as
 the solid line of ours, the default build since #193: from each of them on it shows that version all in Lean; the other steps, from the step of the routines on, are a second line, dashed,
 the build with the routines in C (the default before #193, opt-in on later revisions); before the step of the routines the two are one version and one line. `fuzzed` and `placement` take
 `REVISION:pure` for a revision built so, for instance `bench.py fuzzed 147f3b6 147f3b6:pure`.
