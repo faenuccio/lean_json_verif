@@ -274,8 +274,8 @@ options. The indexer returns at most one entry for each byte of the text, and wh
 arrays and objects as entries (for a complete index the depth is 0 by definition, so this part says something only where the
 indexer stops). The statement is about the index returned; the proof (`go_size` in `JsonLibVerif/IndexSize.lean`)
 keeps the bounds as an invariant of each step, and since the indexer only appends entries, no index it holds on the way is
-larger than the one it returns. The bound counts entries. With `cRoutines`, the C routine is trusted to give the same index
-(see `json_lib/README.md`, "Options and untrusted input"). -/
+larger than the one it returns. The bound counts entries; what an entry costs in memory is not proved. With `cRoutines`, the
+C routine is trusted to give the same index (see `json_lib/README.md`, "Options and untrusted input"). -/
 theorem JsonLib.Guarantee.index_size (a : ByteArray) (hs : a.size < USize.size) :
     (Internal.indexText a).entries ≤ a.size ∧ (Internal.indexText a).depth ≤ (Internal.indexText a).entries := sorry
 
