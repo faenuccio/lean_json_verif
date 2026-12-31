@@ -9,6 +9,7 @@ read by `str?`, whose other values are read as trees, within `maxOtherBytes` tog
 module
 
 public import JsonLibVerif.StreamObjForm
+public import JsonLibVerif.StreamNameSlot
 
 public section
 
