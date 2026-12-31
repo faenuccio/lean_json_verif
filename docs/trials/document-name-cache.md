@@ -15,8 +15,10 @@ A quick version without proof, with the table passed by hand, while `members?` w
 
 ## How it was measured
 
-The walk of the suite's `read-use` task and a program of its own, lower quartile of 15 runs
-([V2](../proposals/performance.md#v2-walking-a-document-members-without-a-search-tree)).
+Time of the walk with `foldMembers`, against the walk without the cache
+([V2](../proposals/performance.md#v2-walking-a-document-members-without-a-search-tree)). The record does not state the method for
+these figures; the rest of V2 was measured with the walk of the suite's `read-use` task and a program of its own, lower quartile
+of 15 runs.
 
 ## Result
 

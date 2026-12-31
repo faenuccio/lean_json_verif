@@ -18,7 +18,7 @@ A diagnostic at `3a523ee` that counts retries and how far each got. No optimisat
 
 All 72 stock products, orders and events arrays at 64 KB and 2 MB across 12 seeds per schema, variants with members out of order,
 extra members or in canonical order, and arrays at 1 KB, as recorded in the Done section of
-[issue #44](https://github.com/faenuccio/lean_json_verif/issues/44). An independent check of the raw logs reproduced the counts.
+[issue #44](https://github.com/faenuccio/lean_json_verif/issues/44). The counts below are those recorded there.
 
 ## Result
 

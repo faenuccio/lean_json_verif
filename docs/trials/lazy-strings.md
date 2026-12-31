@@ -32,7 +32,7 @@ Rejected:
 - it changes `Json.str`, which users match on, and every proof about trees;
 - the text stays in memory as long as one node refers to it: a string of 30 bytes kept from a text of 10 MB keeps 10 MB.
 
-S6 took the part of the gain that needs none of this: the second check of UTF-8.
+[S6](../proposals/performance.md#s6-strings-in-a-tree-are-checked-once) took the part of the gain that needs none of this: the second check of UTF-8.
 
 ## Reopen when
 

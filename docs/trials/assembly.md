@@ -15,8 +15,8 @@ it. The commit is not recorded.
 
 ## How it was measured
 
-Time for each scan at four lengths, against loops in pure Lean (table E10 in
-[`library-design.md`](../proposals/library-design.md#33-inner-loops)). Later, the gain of marks for 64 bytes was measured with C
+Time for each scan at four lengths, against loops in pure Lean (table [E10](../proposals/library-design.md#33-inner-loops) in
+`library-design.md`). Later, the gain of marks for 64 bytes was measured with C
 in place of assembly ([Verified assembly, later](../proposals/performance.md#verified-assembly-later)).
 
 ## Result
@@ -24,7 +24,7 @@ in place of assembly ([Verified assembly, later](../proposals/performance.md#ver
 - Assembly was about 1.4 times as fast as four words per step for long strings, 2.5 times as fast as one word per step, and
   slower for very short strings, where the call costs more than the scan.
 - With the flag on, a small program grew from 7 MB to 140 MB, the build needed LLVM 15, and `#guard` on such a function failed.
-- After the library came to compare 16 bytes at a time in pure Lean (S4), marks for 64 bytes in C took 3 % less time than S4 for
+- After the library came to compare 16 bytes at a time in pure Lean ([S4](../proposals/performance.md#s4-ends-are-found-16-bytes-at-a-time)), marks for 64 bytes in C took 3 % less time than S4 for
   twitter and records, 9 % for citm_catalog and strings of a few words.
 
 ## Decision and reason

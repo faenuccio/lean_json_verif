@@ -36,6 +36,6 @@ compounds with depth.
 
 ## Reopen when
 
-The narrower flat-schema experiment of O6, with a bound on rereads and no comparable cost in code size
+The narrower flat-schema experiment of [O6](../proposals/performance-followup.md#opportunities-worth-testing), with a bound on rereads and no comparable cost in code size
 ([X5](../proposals/performance-followup.md#ideas-to-leave-closed-with-the-evidence-we-have)). See also
 [the typed fallback](typed-fallback.md).

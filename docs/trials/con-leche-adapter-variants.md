@@ -5,7 +5,7 @@
 ## Idea and expected gain
 
 The con-leche benchmark reads the lines of a `lean4export` file with JsonLib and decodes them into con-leche's records
-([Con-leche benchmark](../proposals/performance-followup.md#con-leche-benchmark)). After the app dispatch became the baseline,
+([Con-leche benchmark](../proposals/performance-followup.md#con-leche-benchmark)). After a direct path for `app` records (the app dispatch) became the baseline,
 several changes to the adapter were screened to close the gap to upstream con-leche, each with a target on `init-prelude` (Init)
 and `grind-ring-5` (grind) and a budget on the `let-ladder` control.
 
@@ -21,11 +21,11 @@ Local exploratory screens with exact record parity, as recorded in the con-leche
 ## Result
 
 - Two direct-document app trials missed the Init target: 1.003× and 0.994×.
-- Separate `lam`/`forallE` dispatch missed the let-ladder control budget: 1.041×.
+- Direct paths of their own for `lam` and `forallE` records missed the let-ladder control budget: 1.041×.
 - Fused dispatch improved Init (0.778×) but missed grind (0.976×).
-- Newline scanning passed all 13 split-boundary cases and exact declarations on five fixtures, but missed both timing targets
+- Newline scanning passed all 13 cases of records split across input chunks and exact declarations on five fixtures, but missed both timing targets
   (0.971× and 0.995×).
-- A narrow legacy import left local peak RSS essentially unchanged.
+- A narrower import of modules left local peak resident memory essentially unchanged.
 
 ## Decision and reason
 

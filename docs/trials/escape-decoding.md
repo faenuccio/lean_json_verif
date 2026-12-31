@@ -5,7 +5,7 @@
 ## Idea and expected gain
 
 Generic `strings_unicode_escapes` was read at 138 MB/s, against 469 for Jackson, 440 for yyjson and 282 for CPython. Since the end
-of a string is already found fast (D5), the candidate was the decoding itself: runs of Unicode escapes, and copying the ordinary
+of a string is already found fast ([D5](../proposals/performance.md#d5-vector-instructions-in-the-routines-in-c-ends-of-strings-ofbytes-the-index)), the candidate was the decoding itself: runs of Unicode escapes, and copying the ordinary
 bytes around them ([O3](../proposals/performance-followup.md#opportunities-worth-testing)).
 
 ## What was built

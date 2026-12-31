@@ -23,11 +23,11 @@ Rough runs on one core, new ÷ old time
 | trial | result |
 |---|---|
 | D3: finding a byte (`memchr`), comparing names (`memcmp`), appending a word of bytes | 0 to 4 % gained, or lost on short inputs |
-| D4 A: names compared by `memcmp` at every length | about half the gain of A2, the words that were kept |
-| D4 A3: A2 with names of up to 3 bytes left to Lean | 1.07 to 1.12 on those names |
-| D4 B: every string written in C | 1.2 to 1.7 times as slow on long plain and non-ASCII strings |
-| D4 B2: B with room as needed, 16 bytes at a time | still slower on short and non-ASCII strings |
-| D4 C: integers written by one routine | integers 0.91, small_containers 1.08 |
+| D4: names compared by `memcmp` at every length | about half the gain of the loads of 4 or 8 bytes that were kept |
+| D4: the kept loads, with names of up to 3 bytes left to Lean | 1.07 to 1.12 on those names |
+| D4: every string written in C | 1.2 to 1.7 times as slow on long plain and non-ASCII strings |
+| D4: every string in C, with room as needed and 16 bytes at a time | still slower on short and non-ASCII strings |
+| D4: integers written by one routine | integers 0.91, small_containers 1.08 |
 | D5 trial 4: the first block of a string in C | 16 bytes: strings of 17–20 bytes 1.32, texts_short 1.15; 16 then 32: strings of 1–12 bytes 1.22 to 1.25, empty strings 1.24 |
 
 ## Decision and reason

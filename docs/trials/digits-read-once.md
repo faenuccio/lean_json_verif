@@ -14,7 +14,7 @@ commits are not recorded.
 
 ## How it was measured
 
-Rough runs of `read` and `read typed`, new ÷ old time
+Rough runs of `read` and `read typed`, given as the speed against fafd05a (old ÷ new time; above 1 is faster)
 ([P2](../proposals/performance.md#p2-each-digit-read-once-rejected)).
 
 ## Result
@@ -26,7 +26,7 @@ Rough runs of `read` and `read typed`, new ÷ old time
 | decimals_17 | 1.07 | 1.06-1.07 | 1.07 | 1.06 |
 | exponents | 1.03-1.04 | 1.00-1.01 | 0.99 | 0.99 |
 
-The other files did not change. [Issue #44](https://github.com/faenuccio/lean_json_verif/issues/44) records it as a gain of only
+No version is more than 8 % faster, and on exponents the eight-digit one is 1 % slower. The other files did not change. [Issue #44](https://github.com/faenuccio/lean_json_verif/issues/44) records it as a gain of only
 2 to 7 %.
 
 ## Decision and reason

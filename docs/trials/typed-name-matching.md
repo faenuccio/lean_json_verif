@@ -34,7 +34,7 @@ Rough runs, new ÷ old time
 Left out: below the 10 % asked for on records, or a loss elsewhere, each with bounds or generated code to prove. The key table was
 kept as an option for later, if its loss can be removed. Length first was taken instead
 ([T4](../proposals/performance.md#t4-names-the-length-first)). Reading from the text without an index was done later, with proofs,
-as T5 (#106, #107, #114).
+as [T5](../proposals/performance.md#t5-typed-data-straight-from-the-text-a-quick-version-not-proved) (#106, #107, #114).
 
 ## Reopen when
 

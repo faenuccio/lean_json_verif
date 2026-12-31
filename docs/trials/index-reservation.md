@@ -34,8 +34,9 @@ Rough runs of `Doc.parse`, time and memory kept in bytes for each byte of text (
 
 ## Decision and reason
 
-Rejected: each form trades one small cost for another, time for memory
-([Doubts](../proposals/performance.md#doubts)).
+Rejected: each form traded one small cost for another ([Doubts](../proposals/performance.md#doubts)). M1 and the entry for
+every 32 bytes gained time and kept more memory. The count after S4 cost small documents 5 %; the count after S5 gained only on
+twitter, and would count a text with an early error to its end.
 
 ## Reopen when
 

@@ -27,7 +27,7 @@ The scanning loops stay at 16 bytes, as they are built from blocks of 16 bytes, 
 ## Decision and reason
 
 Not adopted. Lean code has one compiled version and cannot choose an instruction set at run time; a C routine can, by testing
-the processor at its first call. The AVX2 routines of D5 (#134) get the gain on strings without the flag, and a binary built
+the processor at its first call. The AVX2 routines of [D5](../proposals/performance.md#d5-vector-instructions-in-the-routines-in-c-ends-of-strings-ofbytes-the-index) (#134) get the gain on strings without the flag, and a binary built
 with the flag does not run on older processors
 ([D7](../proposals/performance.md#d7-exploration-i-vector-instructions-and-the-ideas-of-yyjson)).
 
