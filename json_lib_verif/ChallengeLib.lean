@@ -316,10 +316,11 @@ theorem JsonLib.Guarantee.write_ascii
   sorry
 
 /-- **`write` puts whitespace where the options say, and nowhere else.** The text is exactly that of the model
-`Json.layoutText`: in the compact layout no whitespace at all. With `indent w` each element and member stands on a line of its
-own, after `w` spaces for each level of depth, the closing bracket of an array or object with elements on a line of its own,
-at the depth of the opening one, and one space follows each colon. An empty array or object is `[]` or `{}`. Strings and names
-are written by `stringText`, with `asciiOnly` the characters from U+0080 on as `\u` escapes, and numbers by `numberText`. -/
+`Json.layoutText`: in the compact layout no whitespace at all. With `indent w` each element and member stands on a line
+of its own, after `w` spaces for each level of depth, the closing bracket of an array or object with elements on a line
+of its own, at the depth of the opening one, and one space follows each colon. With `indent 0` the line breaks stay,
+without spaces. An empty array or object is `[]` or `{}`. Strings and names are written by `stringText`, with
+`asciiOnly` the characters from U+0080 on as `\u` escapes, and numbers by `numberText`. -/
 theorem JsonLib.Guarantee.write_layout (j : Json) (o : WriteOptions) :
     (j.write o).toList = j.layoutText o.layout o.asciiOnly 0 := sorry
 
@@ -892,9 +893,9 @@ floats also `JsonSpec/Related/Interoperability.lean`. Then, of this package (dir
   `deriving` makes them for others, and `derived_instances` shows it for one.
 * *For the layout of what is written*: `Json.layoutText` (`WriteLayout.lean`), with the definitions before it in that
   file: where `write` puts line breaks and spaces. It writes strings and names with `stringText` (`WriteText.lean`) and
-  numbers with `numberText` (`WriteNumber.lean`), each with the definitions before it in its file that it uses;
-  `numberText` also uses `Internal.lastDigits` of the library (`JsonLib/Internal/Decimal.lean`), the last digits of a
-  number with zeros in front. `float_sign` needs no definition of its own: `Float.toBits` is of Lean's core library.
+  numbers with `numberText` (`WriteNumber.lean`), each with the definitions before it in its file that it uses, which
+  use only Lean's core library (`Nat.toDigits`) and the specification (`utf16`). `float_sign` needs no definition of its
+  own: `Float.toBits` is of Lean's core library.
 * For pieces and lines: `join` (`Reader.lean`), `splitLines` and `Internal.Line.results` (`Lines.lean`), which uses
   `Line.result?` of the library (`JsonLib/Lines.lean`).
 
