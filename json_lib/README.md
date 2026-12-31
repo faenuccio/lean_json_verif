@@ -537,7 +537,10 @@ pieces give the same elements, other members and errors as the text in one piece
 `Doc.parseBytes` accepts it, and the elements are those of the target array, each read alone from its bytes (the guarantee
 `stream_agree`), and the other members those of the root, as `repeatedNames` keeps them (`stream_agree_others`). For the
 array at the root, the converse holds: a text that `Doc.parseBytes` accepts, whose elements are within `maxElementBytes` and
-decoded by their instance, the reader reads to its end, with these elements (the guarantee `stream_agree_root`). It is proved
+decoded by their instance, the reader reads to its end, with these elements (the guarantee `stream_agree_root`). For the
+array in a member, the converse holds too when, in addition, the root is an object whose names `str?` reads, the target name
+is there once with an array as its value, each other value can be read as a `Json` tree, and the other members are within
+`maxOtherBytes` (the guarantee `stream_agree_member`). Both are proved
 for `read`, the fold that collects every element, and reaches `foldArray` through the equivalence of #197; it says nothing
 about a callback that stops early. `f` may stop
 with `.done`: the result is then `StreamEnd.stopped`, and nothing after that element has been read but the byte that ends a
@@ -1113,10 +1116,10 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   number), and errors in a first form (`stream_errors`: an error of syntax, of a kind that also says a text is not JSON, or over
   `maxBytes`, is a refusal of `Doc.parseBytes` too), and the converse of agreement for the array at the root
   (`stream_agree_root`: if `Doc.parseBytes` accepts the text, the root is an array, and each element is within
-  `maxElementBytes` and decoded by its instance, the reader reads the whole text and returns these elements). Not proved: the
-  converse of agreement for the array in a member (the reader refuses some texts that `Doc.parseBytes` accepts, for example by
-  `maxElementBytes`, `maxOtherBytes`, a repeated target name, a name with a lone surrogate under `onAccess`, another member
-  whose value a `Json` tree cannot hold, or an element that its instance does not decode); errors in full (the same kind and position, and the refusals of JSON texts by the options inside an element).
+  `maxElementBytes` and decoded by its instance, the reader reads the whole text and returns these elements), and for the array in a member (`stream_agree_member`:
+  the same, when also the names are read by `str?`, the target name is there once with an array as its value, each other value
+  can be read as a `Json` tree, and the other members are within `maxOtherBytes`; each of these hypotheses is a refusal of the
+  reader). Not proved: errors in full (the same kind and position, and the refusals of JSON texts by the options inside an element).
   `foldArray` and `foldArrayOfFile` are their loop `ArrayReader.foldSource` with reads of the stream (`stream_io`); the loop is
   proved for a list of nonempty pieces (`stream_source`), not for what the stream returns (see the bullet on streams above).
   `ExampleArrayStream.lean` compares `ArrayReader` with a reference built on `Doc.parseBytes` under every cut, and checks stops

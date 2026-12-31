@@ -595,8 +595,9 @@ members beyond `maxElementBytes` or `maxOtherBytes`, with the target name repeat
 `onAccess` (the reader reads names as strings), with another member whose value a `Json` tree cannot hold (a lone surrogate
 under `onAccess`, a repeated name under `keepAll`), or with an element that its instance does not decode. For the array at the
 root, of these refusals only an element beyond `maxElementBytes` and an element that its instance does not decode can
-occur, and they are the only ones: `stream_agree_root` is the converse there. For the array in a member, these are the only
-refusals: `stream_agree_member` is the converse there. The other members are those of `stream_agree_others`. -/
+occur, and they are the only ones: `stream_agree_root` is the converse there. For the array in a member, these, with a root that is
+not an object, a missing target name and a target that is not an array, are the only refusals: `stream_agree_member` is the
+converse there. The other members are those of `stream_agree_others`. -/
 theorem JsonLib.Guarantee.stream_agree {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions} {xs : Array α}
     {others : Array (String × Json)} (hs : (join ps).size < USize.size) (h : ArrayReader.read α ps o = .ok (xs, others)) :
     ∃ d, Doc.parseBytes (join ps) o.read = .ok d ∧ ∃ (arr : d.Node) (ns : Array d.Node), arr.elems? = .ok ns ∧
@@ -656,7 +657,7 @@ from its bytes by `fromBytes?` with the options of `stream_agree`, gives a value
 from its bytes by `fromBytes?` as a `Json` with the options of `stream_agree_others`, gives a tree, and if the names, with their
 quotation marks, and the values of the other members are within `maxOtherBytes` together, then `ArrayReader` reads the whole
 text and returns these values, in order; the other members are those of `stream_agree_others`. The hypotheses are the refusals
-of the reader that concern the array in a member: a missing or repeated target name, or a target that is not an array, a name
+of the reader that concern the array in a member: a root that is not an object, a missing or repeated target name, or a target that is not an array, a name
 that `str?` refuses (a lone surrogate under `onAccess`), another value that a tree cannot hold (a lone surrogate under
 `onAccess`, a repeated name under `keepAll`), other members beyond `maxOtherBytes`, an element beyond `maxElementBytes`, and
 an element that its instance does not decode. -/
