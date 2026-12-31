@@ -33,7 +33,9 @@ inductive LoneSurrogates where
 
 /-- Limits on a text; `none`: no limit. A text beyond one of them is refused. -/
 structure Limits where
-  /-- without a byte order mark that is skipped -/
+  /-- Without a byte order mark that is skipped. Checked first, before the text is copied or indexed; the index of a text has
+  at most one entry for each byte (`index_size`), so this limit also bounds the index. The other limits are checked when the
+  index is complete. -/
   maxBytes : Option Nat := none
   /-- of nested arrays and objects; `[]` has depth 1 -/
   maxDepth : Option Nat := none

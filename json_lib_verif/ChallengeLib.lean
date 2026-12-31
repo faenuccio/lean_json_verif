@@ -1,6 +1,7 @@
 module
 
 public import JsonLibVerif.First
+public import JsonLibVerif.IndexSize
 public import JsonLibVerif.Members
 public import JsonLibVerif.Found
 public import JsonLibVerif.WriteAscii
@@ -263,6 +264,17 @@ theorem JsonLib.Guarantee.error_limit_first {a : ByteArray} {o : ReadOptions} {p
 theorem JsonLib.Guarantee.error_limit_bytes {a : ByteArray} {o : ReadOptions} {p : Position} {n : Nat}
     (h : Doc.parseBytes a o = .error ⟨p, .overLimit .bytes n⟩) : n < (Doc.body a o).size ∧
       (o.limits.maxBytes = some n ∧ p.offset = Doc.bodyStart a o + n ∨ n = USize.size - 1 ∧ p.offset = 0) := sorry
+
+/-- **The index of a text of `n` bytes has at most `n` entries**, whether the text is JSON or not. `Doc.parseBytes` checks
+`maxBytes` first; then it indexes the text with `Internal.indexText`, and only after that checks the other limits and the
+options. The indexer returns at most one entry for each byte of the text, and where it stops at an error, at most as many open
+arrays and objects as entries. It never removes an entry, so the same bounds hold at every step (`go_size` in
+`JsonLibVerif/IndexSize.lean`). So a document has at most one node for each byte. This is about the definition: in the fast
+mode the routine in C is trusted to give the same index, and what an entry costs in memory is not proved (see
+`json_lib/README.md`, "Options and untrusted input"). -/
+theorem JsonLib.Guarantee.index_size (a : ByteArray) (hs : a.size < USize.size) :
+    (Internal.indexText a).entries ≤ a.size ∧ (Internal.indexText a).depth ≤ (Internal.indexText a).entries ∧
+      ∀ (d : Doc) (e : Nat), (d.node? e).isSome → e < 2 * d.bytes.size := sorry
 
 /-- If a text is refused for a repeated name or a lone surrogate, the reported place is the first at which the options
 refuse it. -/
@@ -897,6 +909,9 @@ floats also `JsonSpec/Related/Interoperability.lean`. Then, of this package (dir
   number with zeros in front. `float_sign` needs no definition of its own: `Float.toBits` is of Lean's core library.
 * For pieces and lines: `join` (`Reader.lean`), `splitLines` and `Internal.Line.results` (`Lines.lean`), which uses
   `Line.result?` of the library (`JsonLib/Lines.lean`).
+* For the size of the index: `Internal.Stack.depth`, `Internal.Indexed.entries` and `Internal.Indexed.depth`
+  (`IndexSize.lean`), with `Internal.indexText` of the library (`JsonLib/Internal/Index.lean`), the indexer that
+  `Doc.parseBytes` runs (`Doc.parseFrom`, `JsonLib/Doc.lean`).
 
 Of the library itself the types are needed: the options (`Options.lean`), the errors (`Errors.lean`), the tree
 (`Types.lean`), `JsonNumber` (`Number.lean`), and the byte order mark `Internal.bom` (`Doc.lean`). The functions that

@@ -676,6 +676,37 @@ def endsHold (_ : Unit) : Bool :=
       (List.range 256).all fun b => [20, 33, 34, 35].all fun k => check ((all 40).set! k b.toUInt8)
   holds plainEnd isPlain 0x61 [0x1f, 0x22, 0x5c, 0x80] && holds skipWs isWs 0x20 [0x08, 0x0b, 0x21] && holds digitsEnd isDigit 0x30 [0x2f, 0x3a]
 
+/-- The number of open arrays and objects. -/
+def depth : JsonLib.Internal.Stack → Nat
+  | .nil => 0
+  | .array _ r => depth r + 1
+  | .object _ r => depth r + 1
+
+/-- The bounds of `index_size`, in the build that runs (in the fast mode the routine in C): the index of a text of `n` bytes has at
+most `n` entries, and where the indexer stops, at most as many open arrays and objects as entries; on texts nested deeply, with
+many small values, and cut or broken at the end, in the middle and at the start. For some the numbers are known exactly. -/
+def sizesHold (_ : Unit) : Bool :=
+  open JsonLib.Internal in
+  let sizes (a : ByteArray) : Nat × Nat := match indexText a with
+    | .complete t => (t.size, 0)
+    | .stopped _ _ t st => (t.size, depth st)
+  let within (a : ByteArray) : Bool := let (e, d) := sizes a; e ≤ a.size && d ≤ e
+  let n := 200000
+  let deep := ("".pushn '[' n ++ "".pushn ']' n).toUTF8
+  let objects := (String.join (List.replicate n "{\"a\":") ++ "0" ++ "".pushn '}' n).toUTF8
+  let small := ("[" ++ list n (fun _ => "1") ++ "]").toUTF8
+  let empties := ("[" ++ list n (fun _ => "[]") ++ "]").toUTF8
+  let x := "x".toUTF8
+  let cut (a : ByteArray) (i : Nat) : ByteArray := a.extract 0 i
+  let broken (a : ByteArray) : List ByteArray :=
+    let k := a.size
+    [a, cut a (k - 1), cut a (k / 2), x ++ a, cut a (k / 2) ++ x ++ a.extract (k / 2) k, a ++ x]
+  ([deep, objects, small, empties].all fun a => (broken a).all within) &&
+    -- never closed: every `[` but the last has its entry, and stays open
+    sizes ("".pushn '[' n).toUTF8 == (n - 1, n - 1) &&
+    sizes deep == (n, 0) && sizes small == (n + 1, 0) && sizes (cut small (small.size - 1)) == (n + 1, 1) &&
+    sizes (cut deep (deep.size - 1)) == (n, 1)
+
 /-- `n` steps that each need the result of the one before, with `lowestBit` or without. -/
 def chain (marks : Bool) : Nat → UInt64 → UInt64
   | 0, x => x
@@ -879,6 +910,9 @@ open Growth in
 def measureAll (args : List String) : IO UInt32 := do
   unless farHolds () do
     IO.eprintln "wrong: a text with entries that do not fit into 63 bits"
+    return 3
+  unless sizesHold () do
+    IO.eprintln "wrong: an index with more entries than the text has bytes, or more open arrays and objects than entries"
     return 3
   unless placesHold () do
     IO.eprintln "wrong: a string with a byte that is not ASCII"
