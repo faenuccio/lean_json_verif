@@ -90,7 +90,8 @@ def passes(arguments):
     # What is finished is joined, also after a stop, with the earlier passes if they were joined.
     joined = prefix
     earlier = [f"{arguments.prefix}-{number}" for number in range(arguments.number - 1, 0, -1) if environment(f"{arguments.prefix}-{number}")]
-    execute("merge", "--name", joined, "--replace", *earlier[:1], *done)
+    # In a dry run before any chunk is finished, "..." stands for the chunks, as for the steps below.
+    execute("merge", "--name", joined, "--replace", *earlier[:1], *(done or ["..."]))
     # In a dry run the joined results of an earlier call, if any, stand in for those that the merge would write.
     drawn = [name for name in dict.fromkeys(step.name for step in steps()) if has_all(joined, name)] if environment(joined) else []
     execute("speed", "--steps", *(drawn or ["..."]), "--to", RESULTS / joined, RESULTS / joined)

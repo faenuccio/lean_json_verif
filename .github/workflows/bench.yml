@@ -1,7 +1,7 @@
 name: Benchmark suite
 
-# `bench.py check` on Linux and on macOS: the suite builds our library at one step, with the drivers of Python and of serde_json,
-# runs each driver once on two small points, and compares their results (see "Linux and elsewhere" in bench/README.md). Nothing is
+# `bench.py test`, the tests of the suite itself, then `bench.py check` on Linux and on macOS: the suite builds our library at one step,
+# with the drivers of Python and of serde_json, runs each driver once on two small points, and compares their results (see "Linux and elsewhere" in bench/README.md). Nothing is
 # timed: this shows that the general part of the suite works on both systems, not how fast anything is. It runs only when
 # something in bench/ or this file changes, but not when only results do (bench/results/ holds data, not the suite), and takes a
 # few minutes. A pull request is checked on Linux only; macOS runs on master after a change, every Monday, and on demand.
@@ -55,8 +55,17 @@ jobs:
       # The interpreter whose `json` the Python driver measures, as `bench.py fetch` installs it.
       - name: The pinned Python
         run: uv python install --quiet --no-bin --install-dir bench/cache/python "$(sed -n 's/^python = "\([^"]*\)".*/\1/p' bench/sources.toml)"
+      # The tests of the suite itself (bench/tests): steps.toml, passes.toml and sources.toml, the statistics and the rules of `check`
+      # against known answers, report, merge and speed on stored results, and a tiny run of the pinned Python. Under a minute.
+      - name: bench.py test
+        run: uv run --no-project python bench/bench.py test
       # Fake drivers with planted faults (a digest compared with nothing, a lost task): check must refuse each. Builds and runs nothing.
       - name: bench.py check --self-test
         run: uv run --no-project python bench/bench.py check --self-test
       - name: bench.py check
         run: uv run --no-project python bench/bench.py check streaming python serde --points small_containers records
+      # One process of the step that check has just built, through the timing harness of every run, and the fields of its results.
+      - name: A tiny run of our library
+        env:
+          BENCH_TEST_RUN: ours:streaming-tree
+        run: uv run --no-project python bench/bench.py test test_run
