@@ -214,14 +214,28 @@ def checkScanAt (t : Tally) (a : ByteArray) (i e : Nat) : IO Tally :=
     s!"{a} {i} {e}: {neg} {c} {x} for {ref.neg} {ref.coeff} {ref.exp}"
   | _ => t.check "numberScan" false fun _ => s!"{a} {i} {e}: not a number"
 
+/-- An end `e` far beyond the array, up to `USize.size - 1`, is taken as its size: `number`, `floatAt`, `wordAt` and `numberScan`
+give at once what they give for `e = a.size`. Before, `number` went on to read about `e` positions for the digits. -/
+def checkFarEnd (t : Tally) (a : ByteArray) : IO Tally := do
+  let mut t := t
+  let ref := number a 0 a.usize
+  for e in [a.size + 1000, USize.size / 2, USize.size - 1] do
+    let n := number a 0 e.toUSize
+    t ← t.check "number, end far beyond" (n.neg == ref.neg && n.coeff == ref.coeff && n.exp == ref.exp) fun _ => s!"{a} {e}"
+    t ← t.check "floatAt, end far beyond" ((floatAt a 0 e.toUSize).toBits == (floatAt a 0 a.usize).toBits) fun _ => s!"{a} {e}"
+    t ← t.check "wordAt, end far beyond" (wordAt a 0 e.toUSize == wordAt a 0 a.usize) fun _ => s!"{a} {e}"
+    t ← checkScanAt t a 0 e
+  return t
+
 /-- `floatAt` and `numberScan` on the text `s` of a number, alone and between bytes before and after it (a prefix of 1 to 3 bytes,
 digits or others, and a suffix of digits, `e`, a point or a comma), so that `i > 0` and the bytes after `e` are not read; and
-`numberScan` with `e` beyond the array. -/
+`numberScan` with `e` beyond the array, also far beyond (`checkFarEnd`). -/
 def checkFloat (t : Tally) (s : String) : IO Tally := do
   let a := s.toUTF8
   let mut t ← checkFloatAt t a 0 a.size
   t ← checkScanAt t a 0 a.size
   t ← checkScanAt t a 0 (a.size + 1)
+  t ← checkFarEnd t a
   let pre := ByteArray.mk #[0x37, 0x2D, 0x5B]
   for k in [1, 3] do
     let b := pre.extract 0 k ++ a ++ ByteArray.mk #[0x35, 0x65, 0x2E, 0x2C]

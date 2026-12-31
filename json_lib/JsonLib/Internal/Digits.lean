@@ -217,8 +217,10 @@ theorem longNumber_eq (neg : Bool) (a : ByteArray) (i j : USize) (x : Int) : lon
 
 /-! ## The number -/
 
-/-- The number from `i` to `e`. -/
+/-- The number from `i` to `e`. An end beyond the array is taken as its size, so that the work is bounded by the size of the array
+whatever `e` is; the readers never give such an end. -/
 def number (a : @& ByteArray) (i e : USize) : JsonNumber :=
+  let e := if e ≤ a.usize then e else a.usize
   let neg := byteAt a i == 0x2D
   let i := if neg then i + 1 else i
   -- the end of the integer digits, and of all digits
@@ -461,8 +463,23 @@ theorem number_plain {a : ByteArray} {i e j : USize} {neg : Bool} (hn : (byteAt 
     number a i e = if zerosStart a j e = j then JsonNumber.zero
       else JsonNumber.make neg (digits64 a j (zerosStart a j e) 0).toNat (e.toNat - (zerosStart a j e).toNat : Nat) := by
   obtain ⟨-, h3⟩ := zerosStart_digits _ rfl hl hd
+  by_cases he : e ≤ a.usize
+  case neg =>
+    -- then nothing is from `j` to `e`, and the end taken is the size of the array
+    have hje : ¬ j < e := fun h => he (USize.le_iff_toNat_le.2 (by
+      have h1 := USize.lt_iff_toNat_lt.1 h
+      have h2 := usize_pred h
+      have := USize.lt_iff_toNat_lt.1 (hd (e - 1) (by omega) (by omega)).1
+      omega))
+    have hja : ¬ j < a.usize := by
+      rw [USize.le_iff_toNat_le] at he; rw [USize.lt_iff_toNat_lt] at hje ⊢; omega
+    have hz : zerosStart a j e = j := by rw [zerosStart, dite_eq_right hje]
+    have hz' : zerosStart a j a.usize = j := by rw [zerosStart, dite_eq_right hja]
+    have hp : pointEnd a j a.usize = a.usize := by rw [pointEnd, dite_eq_right hja]
+    unfold number
+    simp only [he, hn, hj, hp, hz, hz', USize.lt_irrefl, and_false, ite_false, ite_true]
   unfold number
-  simp only [hn, hj, pointEnd_digits hd, USize.lt_irrefl, and_false, ite_false]
+  simp only [he, ite_true, hn, hj, pointEnd_digits hd, USize.lt_irrefl, and_false, ite_false]
   generalize zerosStart a j e = q at *
   rcases h3 with rfl | ⟨h3, h6, -⟩
   · simp
