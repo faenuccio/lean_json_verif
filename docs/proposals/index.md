@@ -2,8 +2,8 @@
 
 Designs, each with its alternatives, a recommendation, an estimate of the effort and the decisions left open.
 `library-design.md` has been carried out: it describes the library in `json_lib/`, and its §15 says where the library differs.
-The last three are about the earlier library, last at commit 2bf5f23, and are superseded by it. The plan they belong to is
-[`TODO.md`](../../TODO.md). Each of the three states the commit it was written against; its line
+The last three are about the earlier library, last at commit 2bf5f23, and are superseded by it. The plan they belong to was
+`TODO.md` (now [`ROADMAP.md`](../../ROADMAP.md)). Each of the three states the commit it was written against; its line
 numbers refer to that commit.
 
 | File | Subject |
