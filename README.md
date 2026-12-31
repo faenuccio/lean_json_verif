@@ -162,8 +162,8 @@ print a number that is not JSON and that the parser rejects, for instance on the
 
 ## Documentation
 
-The documentation site has the guarantees on one page, each in one sentence with its statement in Lean, and the API
-(application programming interface) reference of `JsonLib`, `JsonSpec` and `JsonLibVerif`. CI builds it for every pull
+The [JsonLib guide](https://faenuccio.github.io/lean_json_verif/usage/) groups operations and their guarantees by task.
+The site also has an API reference for `JsonLib`, `JsonSpec`, and `JsonLibVerif`. CI builds it for every pull
 request, as the artifact `site` of the workflow Documentation, and publishes it from `master` at
 [faenuccio.github.io/lean_json_verif](https://faenuccio.github.io/lean_json_verif/). To build it locally (the first time
 takes about 6 minutes with 8 threads):

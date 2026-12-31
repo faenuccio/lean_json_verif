@@ -70,7 +70,7 @@ that gives its place, or read.
 `ReadOptions` set limits for input that is not trusted, and what to do with repeated names and lone surrogates;
 `WriteOptions` choose the layout.
 
-**What is proved**: [the guarantees](../guarantees/), the statements that the proof package proves about these names, in
-one page; the README of the repository says how to check them. Names in `JsonLib.Internal` and `JsonLib.Deriving` are not
+The [JsonLib guide](../usage/) shows what is proved about each operation and explains how to check the proofs.
+Names in `JsonLib.Internal` and `JsonLib.Deriving` are not
 part of the interface, and may change without notice.
 -/

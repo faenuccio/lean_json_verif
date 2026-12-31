@@ -3,7 +3,7 @@
 
 A step of `docs/site/build.sh` (`lake exe pages`, a `lean_exe` of this package):
 
-    pages hide-internal MARKED-NAMES API-DIRECTORY GUARANTEES-PAGE
+    pages hide-internal MARKED-NAMES API-DIRECTORY GUIDE-DIRECTORY
 
 Such names are public only because public definitions, derived code or proofs need them (`json_lib/scripts/api_dump.lean
 --marked` lists them). doc-gen4 cannot leave names out, so its pages are changed: the entry of each marked name goes from the
@@ -181,7 +181,7 @@ def apiLinks (t : B) : List String := Id.run do
     p := j
   return out
 
-def hideInternal (markedFile api guarantees : String) : IO UInt32 := do
+def hideInternal (markedFile api guide : String) : IO UInt32 := do
   let failH {α : Type} (message : String) : IO α := fail s!"hide_internal: {message}"
   let apiDir := System.FilePath.mk api
   let marked := dedup (((← IO.FS.readFile markedFile).splitOn "\n").map (·.trimAscii.toString) |>.filter (!·.isEmpty))
@@ -189,11 +189,11 @@ def hideInternal (markedFile api guarantees : String) : IO UInt32 := do
   let dataPath := apiDir / "declarations" / "declaration-data.bmp"
   let data ← IO.FS.readBinFile dataPath
   let decls ← declarations data
-  -- The names that the page of the guarantees links to: each `../api/PAGE#NAME`, in an `href` or in the list of links of a
-  -- name that has several (`data-verso-links`, where `"` is written `&quot;`).
-  let page ← IO.FS.readBinFile (System.FilePath.mk guarantees)
-  let linked : Std.HashSet String := Std.HashSet.ofList (apiLinks page)
-  if linked.isEmpty then failH s!"{guarantees} links to no name in the API reference"
+  -- Keep the names that guide links point to, including the links in the theorem statements.
+  let mut linked : Std.HashSet String := {}
+  for page in ← htmlBelow (System.FilePath.mk guide) do
+    linked := linked.insertMany (apiLinks (← IO.FS.readBinFile page))
+  if linked.isEmpty then failH s!"{guide} links to no name in the API reference"
   let present := marked.filter decls.contains
   let kept := sorted (present.filter linked.contains)
   let removed := sorted (present.filter (!linked.contains ·))
@@ -241,11 +241,11 @@ def hideInternal (markedFile api guarantees : String) : IO UInt32 := do
     if data[e]? == some (byte ',') then (s, e + 1, ByteArray.empty)
     else ((if s > 0 && data[s - 1]! == byte ',' then s - 1 else s), e, ByteArray.empty)
   IO.FS.writeBinFile dataPath (asciiOnly (splice data edits))
-  IO.println s!"{apiDir}: {removed.length} marked names removed, {unlinked} links to them turned into text; kept, as the guarantees link to them: {if kept.isEmpty then "none" else ", ".intercalate kept}"
+  IO.println s!"{apiDir}: {removed.length} marked names removed, {unlinked} links to them turned into text; kept, as the guide links to them: {if kept.isEmpty then "none" else ", ".intercalate kept}"
   return 0
 
 def main (args : List String) : IO UInt32 := do
   match args with
-  | ["hide-internal", marked, api, guarantees] => hideInternal marked api guarantees
+  | ["hide-internal", marked, api, guide] => hideInternal marked api guide
   | _ => throw (IO.userError
-      "Usage: pages hide-internal MARKED-NAMES API-DIRECTORY GUARANTEES-PAGE")
+      "Usage: pages hide-internal MARKED-NAMES API-DIRECTORY GUIDE-DIRECTORY")

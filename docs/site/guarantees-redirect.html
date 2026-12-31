@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guarantees in the JsonLib guide</title>
+</head>
+<body>
+<p>Find the guarantees in the <a id="guide" href="../usage/options-and-errors/#proof-scope">JsonLib guide</a>.</p>
+<script>
+  const theorem = /^#JsonLib___Guarantee___([A-Za-z0-9_]+)$/.exec(window.location.hash);
+  const guide = document.getElementById("guide");
+  if (theorem) {
+    const target = new URL("../usage/find/", window.location.href);
+    target.searchParams.set("domain", "Verso.Genre.Manual.doc");
+    target.searchParams.set("name", "JsonLib.Guarantee." + theorem[1]);
+    guide.href = target.href;
+  }
+  window.location.replace(guide.href);
+</script>
+</body>
+</html>

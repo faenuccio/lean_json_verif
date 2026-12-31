@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>JsonLib: a verified JSON library for Lean 4</title>
+<title>JsonLib</title>
 <style>
   body { font-family: "Helvetica Neue", "Segoe UI", Roboto, Arial, sans-serif; line-height: 1.6; color: #1f2328;
          max-width: 46rem; margin: 3rem auto; padding: 0 1.5rem; }
@@ -30,29 +30,17 @@
 </head>
 <body>
 <h1>JsonLib</h1>
-<p class="lead">A JSON library for Lean 4, with proofs in Lean that it follows RFC 8259 (Request for Comments 8259, the
-standard for JSON).</p>
-
-<p>It reads JSON into documents that are decoded where they are read, or into trees; it reads and writes typed data, with
-deriving handlers; it writes JSON, also in the canonical form of RFC 8785; and it reads texts in pieces and JSON Lines.
-The theorems say that its parsers and writers conform to the RFC for all options, that its errors are true and say where
-a text goes wrong, and that typed data are read rightly and come back after writing.</p>
+<p class="lead">A fast, full-featured JSON library for Lean.</p>
 
 <div class="cards">
-  <a class="card" href="guarantees/">
-    <h2>Guarantees</h2>
-    <p>What is proved about the interface, section by section: each guarantee in one sentence, then its exact statement
-    in Lean. Hover over a name to see its type and its documentation.</p>
+  <a class="card" href="usage/">
+    <h2>JsonLib guide</h2>
+    <p>Find the operations and guarantees for each task, with signatures and documentation from the Lean source.</p>
   </a>
   <a class="card" href="api/JsonLib.html">
     <h2>API reference</h2>
-    <p>Every module, type and function of the library <code>JsonLib</code>, with its documentation, made by doc-gen4;
-    also those of the specification <code>JsonSpec</code> and of the proofs <code>JsonLibVerif</code>, in which the
-    guarantees are stated.</p>
-  </a>
-  <a class="card" href="https://github.com/faenuccio/lean_json_verif/blob/master/json_lib/README.md#guide">
-    <h2>Guide</h2>
-    <p>How to add the library to a project, and how to read, change and write JSON, with examples.</p>
+    <p>Modules and declarations for <code>JsonLib</code>, the specification <code>JsonSpec</code>, and the proofs
+    in <code>JsonLibVerif</code>.</p>
   </a>
   <a class="card" href="https://github.com/faenuccio/lean_json_verif">
     <h2>Source</h2>
@@ -60,6 +48,9 @@ a text goes wrong, and that typed data are read rightly and come back after writ
   </a>
 </div>
 
-<footer>Licensed under the Apache License 2.0. The pages are built from the branch <code>master</code>.</footer>
+<footer>
+  <p>Licensed under the Apache License 2.0. The pages are built from the branch <code>master</code>.</p>
+  <p>This project is fully supported by the Beneficial AI Foundation.</p>
+</footer>
 </body>
 </html>
