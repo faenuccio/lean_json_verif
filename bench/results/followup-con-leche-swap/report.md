@@ -11,14 +11,21 @@ The run is diagnostic, with no pass or fail decision. Whole-process numbers appl
 - **On `init-prelude` the all-Lean gap is half reader, half program.** B − A is +5.2 ms (+1.66 %).
   - **The reader (B − C):** +2.4 ms, slower in all 10 blocks. That is +2.0 ms in the front end, also in all 10 blocks, with 1.87 % more instructions.
   - **The binary and driver around the same reader (C − A):** +2.6 ms, mostly in the check phase (+2.0 ms) and the residual (+0.4 ms). The front end is equal (median 0).
-- **The C reader is faster than upstream's reader in the front end:** D − E is −1.0 ms on `init-prelude` (never above 0) and −3.0 ms on `grind-ring-5` (below 0 in all 10 blocks).
-- **On `grind-ring-5`, the check-phase gaps come from layout, not from reading.** The check phase is the same code in every configuration, yet it moves with changes that do not touch it:
-  - **linking JsonLib's routines in C without calling them (E − C):** check +9.0 ms, above 0 in all 10 blocks;
-  - **swapping only the reader, same binary (B − C):** check +6.0 ms in all 10 blocks;
-  - **the other way round on the control (E − C on `let-ladder`):** check −4.0 ms.
+- **JsonLib's reader with the routines in C, in the front end (D − E):** −3.0 ms on `grind-ring-5`, below 0 in all 10 blocks; −1.0 ms on
+  `init-prelude`, one tick of the 1 ms phase timer (7 blocks below 0, 3 equal). Elapsed time is not faster: +0.2 and +1.8 ms.
+- **On `grind-ring-5`, the check phase moves with changes that do not touch its code.** The check phase is the same code in every
+  configuration:
+  - **linking JsonLib's routines in C without calling them (E − C):** check +9.0 ms, above 0 in all 10 blocks, with no change in
+    instructions (+0.00 %); on the control (`let-ladder`) the same change is −4.0 ms. This is a layout effect.
+  - **swapping only the reader, same binary (B − C):** check +6.0 ms in all 10 blocks. Here the whole process also runs about 53
+    million more instructions (+0.62 %, +49 to +57 million in every counted block), about 11 ms of work at this run's rate. The
+    front end, at +1.0 ms, cannot hold most of them. So part of this check delta may be extra work in the check caused by JsonLib's
+    reader (for example through the shape of the records it produces), and part may be layout. Instructions are counted for the
+    whole process only, so the run cannot separate the two.
 
-  These moves have the size of the check-phase gap #252 reported (+8.0 ms), in both directions. The reader that ran first, or the code linked beside the check, changes how fast the same check runs. The instruction counts move by 0.00 % to 0.62 %.
-- **The all-Lean reader's own front-end cost on `grind-ring-5` is +1.0 ms** (B − C; above 0 in 9 of 10 blocks).
+  These moves have the size of the check-phase gap #252 reported (+8.0 ms).
+- **The all-Lean reader on `grind-ring-5` (B − C):** the front end is +1.0 ms (above 0 in 9 of 10 blocks); the whole process is
+  +7.1 ms (above 0 in all 10).
 - **The headline varies from run to run.** In this run, B − A on `grind-ring-5` is +4.6 ms (+0.24 %), against +10.9 ms (+0.57 %) for fits-lean in #252. B is #252's fits-lean binary plus the code of the new flag. Its check phase is 1840.5 ms here, against 1845.5 ms in #252.
 - **The control shows no regression:** no comparison has a median elapsed delta above +0.5 % on `let-ladder`. The largest is C − A, at +0.35 %.
 
