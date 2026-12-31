@@ -14,7 +14,7 @@ that whoever takes it up does not start again.
 | Item | In short |
 |---|---|
 | [Presentability](roadmap/presentability.md) | Tidy the repository: internal text out of the documents, the layout of the Lean packages, the benchmark results, small script fixes |
-| [Record of trials](roadmap/trials-record.md) | One tidy record of what was tried and not adopted, with the evidence and what would reopen each |
+| [Record of trials](docs/trials/README.md) | **Done:** one file for each idea that was measured and not adopted, in `docs/trials/`, with an index by area |
 | [Contributing guide](roadmap/contributing-guide.md) | `CONTRIBUTING.md`: how to build, test, prove, review, merge and measure |
 | [Proofs still missing](roadmap/missing-proofs.md) | Streams in full, the cursor inside a larger text, derived readers on the stack, round trips with maps |
 | [Measurement system](roadmap/measurement-system.md) | A successor to `bench/`: experiments as files, statistics built in, results stored once, requests approved before they run |

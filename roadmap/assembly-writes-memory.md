@@ -9,7 +9,8 @@ would help is writing:
 - the whole index in one routine;
 - digits and escaped strings written directly.
 
-That needs an `asm_extern` that can write memory.
+That needs an `asm_extern` that can write memory. The experiment is recorded in
+[`docs/trials/assembly.md`](../docs/trials/assembly.md).
 
 ## Reopen when
 

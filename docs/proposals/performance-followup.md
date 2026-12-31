@@ -65,6 +65,8 @@ Treat the parser swap as a benchmark fork until its connection to con-leche’s 
 
 ## Ideas to leave closed with the evidence we have
 
+Each of these, and the later trials that were not adopted, has a file in the [record of trials](../trials/README.md).
+
 | Claim | Evidence and reason to leave it closed | What would justify revisiting |
 | --- | --- | --- |
 | **X1. Copy simdjson’s two-stage index everywhere** | D5 trial 6 improved `twitter` and `citm_catalog` vs trial 5, but long plain strings and 1–4 KB strings took 3.48× and 3.72× as long. Masks cover bytes that the one-stage scanner skips in blocks. The adopted one-stage C index improved the measured document workload more consistently. [D5 trials](performance.md#d5-vector-instructions-in-the-routines-in-c-ends-of-strings-ofbytes-the-index) | A purpose-built representation or demonstrably cheap selector on structure-dense workloads, with the long strings and number cases kept as controls. |

@@ -1,5 +1,8 @@
 # Performance: the plan for stage C
 
+This file stays as the history of the work, in the order it happened. The ideas that were measured and not adopted are
+collected, one file each, in the [record of trials](../trials/README.md).
+
 Status: third version, 2026-12-20. The first four steps are done (#32 to #35), O2, L1, I1, D1, R1 for `Reader`, P1, N1, S2, S3, S4, W4, W5, C1, F2, T2, T3, S5, T4, F3, E1, E2, S6, E3, L2, N3, S8, V1, S9, V2, L3, F4, F4b, S1, N2, F5, D3, D4, D5, D6 (not adopted), D7 (a summary of exploration I), W6 (#191), W7 (#199) and T6 (#196; the cursor, internal and experimental), and T5 was measured and designed, with its stages 1, 2 and 3a done (#106, #107, #114) and stage 2b measured and left (#109); their
 results, and what was tried and rejected, are under [Done](#done). The other ideas are as the review left them, in a [new order](#order). They
 were written against commit d9cacd1, and their line numbers refer to it.

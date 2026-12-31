@@ -1,7 +1,7 @@
 # Documentation of `lean_json_verif`
 
 This directory holds the documents that explain the project, as distinct from the Lean sources
-and from the READMEs of the individual libraries. It is divided into three parts, each with its own
+and from the READMEs of the individual libraries. It is divided into four parts, each with its own
 index.
 
 * [`documentation/`](documentation/index.md) contains explanations of the notions, the structure
@@ -14,6 +14,8 @@ index.
   [`findings/index.md`](findings/index.md).
 * [`proposals/`](proposals/index.md) contains designs, with their alternatives and open decisions: for
   work not yet done, and that of the present library, which has been carried out. Its files are listed in [`proposals/index.md`](proposals/index.md).
+* [`trials/`](trials/README.md) records the ideas for speed that were built, measured and not adopted: one file for each, with
+  its evidence and what would make it worth trying again. Its files are listed in [`trials/README.md`](trials/README.md).
 
 Beside them, [`blog-draft.md`](blog-draft.md) collects notes for a post about the project.
 
