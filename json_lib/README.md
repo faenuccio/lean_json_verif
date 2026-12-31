@@ -1064,9 +1064,10 @@ the proof package, and by the fuzzer.
 
 No theorem says anything about time. `lake test` measures the functions whose time depends on the size of the input,
 for an input and for one four times as long, also for texts that are refused at their end, and fails if the second takes more
-than ten times as long, also when measured again and then for four and sixteen times the size, or, where that would pass the
-largest size of the case, for a quarter of the size and the size with each run repeated (`Growth.lean`), so that a slower step
-when the input leaves the cache of the processor does not count as a failure.
+than ten times as long, also when measured again and then for a quarter of the size and the size with each run repeated (there
+more than 6.4 times as long, as any quadratic time that fails for the size is), or, where a quarter of the size is too small, for
+four and sixteen times the size (`Growth.lean`), so that a slower step when the input leaves the cache of the processor does not
+count as a failure.
 It also fails if the loops that should take many bytes at a time do not, which depends on the C
 compiler: Lean 4.35 to 4.37 on x86-64 are known to be right, Lean 4.34 and before, gcc and builds without optimisation are not. `lake exe arithmetic` counts the calls of the functions for large integers (GMP) when usual numbers
 are read and written, and fails if there are more than the number given for each case (`Arithmetic.lean`). The count does not depend

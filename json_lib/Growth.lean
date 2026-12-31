@@ -12,12 +12,17 @@ The usual cause of the latter is an array that is copied at every `push` because
 is measured again with the same sizes, so that a busy moment of the machine does not count, and if it fails again, for other
 sizes: an input that no longer fits into the cache of the processor makes one step slower, most of all while other programs use
 the memory, but a quadratic time makes every step slower. A walk from entry to entry through an index that leaves the cache,
-such as `at?` and `foldElems` on many objects, takes 14 times as long for 4 times the size on some machines of the CI, and
-again when measured again, while a quadratic time is 16 times as long for any size. So the case is measured for four and
-sixteen times the size (as `foldElems` is); if that would pass its largest size (as for `at?`), it is measured instead for a
-quarter of the size and the size, so that both inputs stay in the cache, with each timed run repeated `k` times, `k` computed
-from the time of the size in the measurement before so that the size takes about 4 ms. If the sizes of the case are fixed it
-fails after the second measurement. Above half a second the cache cannot explain it, and a failure counts at once.
+such as `at?`, `for` and `foldElems` on many objects, takes 10 to 16 times as long for 4 times the size on some machines of the
+CI, and again when measured again, while a quadratic time is 16 times as long for any size. Larger sizes do not help there: the
+same index of 640000 objects took 3774 µs in one measurement and 12420 µs in another of the same job, and 2560000 objects 13 times as
+long as 640000, as the memory those machines share with others is fast at one moment and slow at the next. So the case is
+measured for a quarter of the size and the size, so that both inputs stay in the cache, with each timed run repeated `k` times,
+`k` computed from the time of the size in the measurement before so that the size takes about 4 ms, and fails if the size takes
+more than 6.4 times as long: every quadratic time that is more than 10 times as long for four times the size is
+(`tooSlowSmaller`), and a linear time is 4 times as long. If a quarter of the size is below the size the case begins with, it is
+measured for four and sixteen times the size instead, unless that would pass its largest size. If the sizes of the case are
+fixed, or neither can be measured, it fails after the second measurement. Above half a second the cache cannot explain it, and a
+failure counts at once.
 
 Before that it checks that no function gives 0 for all its texts, as it does if the input is not what was meant, and
 one text in which the entries of the index do not fit into 63 bits (`JsonLib.Internal.Packed`), since the other tests
@@ -48,7 +53,7 @@ structure Case where
   /-- Whether a larger size may be taken if the time is short. -/
   grows : Bool := true
   /-- The largest size to measure again for, or 0 for none: beyond it the input is not what is meant, or leaves the cache. A case
-  that cannot be measured again for larger sizes is measured again for smaller ones. -/
+  is measured again for smaller sizes where it can be, and for larger ones only where it cannot. -/
   largest : Nat := 0
 
 @[noinline] def delay {α : Type} (f : α → Nat) (x : α) : Unit → Nat := fun _ => f x
@@ -600,6 +605,12 @@ partial def measure (c : Case) (n : Nat) (sum : IO.Ref Nat) : IO (Nat × Nat × 
 /-- Less than 2 ms for the larger input says nothing. -/
 def tooSlow (t t' : Nat) : Bool := 2000 < t' && 10 * t < t'
 
+/-- The same for a quarter of the size and the size, measured after `tooSlow` for the size and four times the size: more than 6.4
+times as long. A time `a * m + b * m ^ 2` is more than 10 times as long for `4 * n` as for `n` if and only if `b * n > a`, and then
+more than 6.4 times as long for `n` as for `n / 4`: `16 * (a + b * n) / (4 * a + b * n)`. So whatever quadratic time fails for
+the size fails here too, while a linear time is 4 times as long. -/
+def tooSlowSmaller (t t' : Nat) : Bool := 2000 < t' && 32 * t < 5 * t'
+
 /-! ## Entries that go very far -/
 
 /-- A string and a name of more than 2^21 bytes, an array of 2^22 numbers, and a number of more than 2^22 bytes, each an entry that does
@@ -912,24 +923,25 @@ def measureAll (args : List String) : IO UInt32 := do
     let (n, t, t') ← measure c c.size sum
     if args.contains "-v" then IO.println s!"{c.name}: {n}: {t} µs, {4 * n}: {t'} µs"
     if tooSlow t t' then
-      let mut tries := [(n, t, t', 1)]
+      -- each try: the size, the two times, the runs of each, and whether it is the pair below the size
+      let mut tries := [(n, t, t', 1, false)]
       if t' ≤ 500000 then
         let again ← pair c n sum
-        tries := tries ++ [(again.1, again.2.1, again.2.2, 1)]
+        tries := tries ++ [(again.1, again.2.1, again.2.2, 1, false)]
         if tooSlow again.2.1 again.2.2 && c.grows then
-          if c.largest = 0 || 16 * n ≤ c.largest then
-            let (m, v, v') ← pair c (4 * n) sum
-            tries := tries ++ [(m, v, v', 1)]
-          else if c.size ≤ n / 4 then
+          if c.size ≤ n / 4 then
             -- A quarter of the size and the size, each run repeated `k` times (at most 1000), `k` computed from the time of the
             -- size in the measurement before, so that the size takes about 4 ms.
             let k := min 1000 (4000 / (again.2.1 + 1) + 1)
             let (_, v, v') ← pair c (n / 4) sum k
-            tries := tries ++ [(n / 4, v, v', k)]
-      let (_, u, u', _) := tries.getLast!
-      let times := "; ".intercalate (tries.map fun (m, u, u', k) =>
+            tries := tries ++ [(n / 4, v, v', k, true)]
+          else if c.largest = 0 || 16 * n ≤ c.largest then
+            let (m, v, v') ← pair c (4 * n) sum
+            tries := tries ++ [(m, v, v', 1, false)]
+      let (_, u, u', _, smaller) := tries.getLast!
+      let times := "; ".intercalate (tries.map fun (m, u, u', k, _) =>
         s!"{u} µs for {m}, {u'} µs for {4 * m}{if k = 1 then "" else s!" ({k} runs each)"}")
-      if tooSlow u u' then
+      if if smaller then tooSlowSmaller u u' else tooSlow u u' then
         failed := failed + 1
         IO.eprintln s!"not linear: {c.name}: {times}"
       else if args.contains "-v" then
