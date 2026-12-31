@@ -439,14 +439,20 @@ theorem toList_push_append (acc : Array α) (v : α) (l : List α) : (acc.push v
 macro "sizes" : tactic =>
   `(tactic| (simp only [ByteArray.size_append, ByteArray.size_push, ByteArray.size_empty] <;> omega))
 
+/-- What the array leaves as it was: whether the member with the array has been found, the names seen, and the bytes of other
+members counted. -/
+@[expose] def Kept (r r' : ArrayReader) : Prop := r'.found = r.found ∧ r'.seen = r.seen ∧ r'.otherBytes = r.otherBytes
+
+theorem Kept.trans {r r' r'' : ArrayReader} (h : Kept r r') (h' : Kept r' r'') : Kept r r'' :=
+  ⟨h'.1.trans h.1, h'.2.1.trans h.2.1, h'.2.2.trans h.2.2⟩
+
 /-- The elements of the array and the `]` after them. -/
-theorem elems_run [FromJson α] {a : ByteArray} (hs : a.size < USize.size) {base : Nat} {o : StreamOptions}
-    (hroot : o.target = .root) :
+theorem elems_run [FromJson α] {a : ByteArray} (hs : a.size < USize.size) {base : Nat} {o : StreamOptions} :
     ∀ (es : List (ByteArray × α)) (e : ByteArray × α) (A Rest : ByteArray) (ts : List (ByteArray × Tok α))
       (r : ArrayReader) (acc : Array α) (i : Nat), a = A ++ render ts ++ Rest → A.size = i →
       ts.map (·.2) = .elem e.1 e.2 :: sepTail es ++ [.punct 0x5D] → (∀ p ∈ ts, AllWs p.1) →
       (r.phase = .arrOpen ∨ r.phase = .arrNext) → r.options = o → (∀ e' ∈ e :: es, ElemOk o e') →
-      ∃ (r' : ArrayReader) (acc' : Array α), r'.phase = .after ∧ r'.options = o ∧
+      ∃ (r' : ArrayReader) (acc' : Array α), r'.phase = afterArray o ∧ r'.options = o ∧ Kept r r' ∧
         acc'.toList = acc.toList ++ (e :: es).map (·.2) ∧
         feedFrom (pushF α) a base i r acc = feedFrom (pushF α) a base (i + (render ts).size) r' acc'
   | [], e, A, Rest, ts, r, acc, i, ha, hi, hts, hws, hph, ho, hok => by
@@ -477,10 +483,12 @@ theorem elems_run [FromJson α] {a : ByteArray} (hs : a.size < USize.size) {base
       (by rw [ha]; simp only [ByteArray.append_assoc]) (by sizes) _ (by simp only [hp2]; rfl)
       (step_close (r := { r2 with pos := r2.pos + w2.size }) hp2),
       show i + w1.size + e.1.size + w2.size + 1 = i + (w1 ++ e.1 ++ (w2 ++ ByteArray.empty.push 0x5D)).size by sizes]
-    refine ⟨_, _, ?_, ?_, by rw [Array.toList_push]; rfl, rfl⟩
-    · show afterArray r2.options = .after
-      rw [ho2, afterArray_root hroot]
+    have hk2 : Kept r r2 := by subst hr2; exact ⟨rfl, rfl, rfl⟩
+    refine ⟨_, _, ?_, ?_, ?_, by rw [Array.toList_push]; rfl, rfl⟩
+    · show afterArray r2.options = afterArray o
+      rw [ho2]
     · exact ho2
+    · exact hk2
   | e' :: es, e, A, Rest, ts, r, acc, i, ha, hi, hts, hws, hph, ho, hok => by
     obtain ⟨w1, ts1, rfl, hts1⟩ := snd_cons hts
     rw [sepTail_cons] at hts1
@@ -509,14 +517,15 @@ theorem elems_run [FromJson α] {a : ByteArray} (hs : a.size < USize.size) {base
       byte_run (pushF α) (A := A ++ w1 ++ e.1 ++ w2) (b := 0x2C) (R := render ts2 ++ Rest)
       (by rw [ha]; simp only [ByteArray.append_assoc]) (by sizes) _ (by simp only [hp2]; rfl)
       (step_comma (r := { r2 with pos := r2.pos + w2.size }) hp2)]
-    obtain ⟨r', acc', hp', ho', hacc', hrun'⟩ := elems_run hs hroot es e' (A ++ w1 ++ e.1 ++ w2 ++ ByteArray.empty.push 0x2C)
+    have hk2 : Kept r r2 := by subst hr2; exact ⟨rfl, rfl, rfl⟩
+    obtain ⟨r', acc', hp', ho', hk', hacc', hrun'⟩ := elems_run hs es e' (A ++ w1 ++ e.1 ++ w2 ++ ByteArray.empty.push 0x2C)
       Rest ts2 { { r2 with pos := r2.pos + w2.size }.skip with phase := .arrNext } (acc.push e.2)
       (i + w1.size + e.1.size + w2.size + 1) (by rw [ha]; simp only [ByteArray.append_assoc]) (by sizes)
       (by rw [hts2]; rfl) (fun p hp => hws p (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hp))) (.inr rfl) ho2
       (fun x hx => hok x (List.mem_cons_of_mem _ hx))
     rw [hrun', show i + w1.size + e.1.size + w2.size + 1 + (render ts2).size =
         i + (w1 ++ e.1 ++ (w2 ++ ByteArray.empty.push 0x2C ++ render ts2)).size by sizes]
-    exact ⟨r', acc', hp', ho', by rw [hacc', toList_push_append]; rfl, rfl⟩
+    exact ⟨r', acc', hp', ho', hk2.trans hk', by rw [hacc', toList_push_append]; rfl, rfl⟩
 
 /-- **The array at the root, in one piece.** From the start, the reader reads the tokens of an array at the root and the white
 space after them to the end of the piece, and hands over the elements in their order. -/
@@ -564,9 +573,10 @@ theorem array_run [FromJson α] {a A w : ByteArray} (hs : a.size < USize.size) {
       · exact ho1
     | cons e es =>
       rw [elemsTok_cons] at hts1
-      exact elems_run hs (base := base) hroot es e (A ++ w0 ++ ByteArray.empty.push 0x5B) w ts1 r1 acc _
-        (by rw [ha]; simp only [ByteArray.append_assoc]) (by sizes) hts1
+      obtain ⟨r2, acc2, hp2, ho2, -, hacc2, hrun2⟩ := elems_run hs (base := base) es e (A ++ w0 ++ ByteArray.empty.push 0x5B)
+        w ts1 r1 acc (A.size + w0.size + 1) (by rw [ha]; simp only [ByteArray.append_assoc]) (by sizes) hts1
         (fun p hp => hws p (List.mem_cons_of_mem _ hp)) (.inl hp1) ho1 hok
+      exact ⟨r2, acc2, by rw [hp2, afterArray_root hroot], ho2, hacc2, hrun2⟩
   rw [hrun2, ws_run (pushF α) (A := A ++ w0 ++ ByteArray.empty.push 0x5B ++ render ts1) (w := w) (R := ByteArray.empty)
     (by rw [ha, ByteArray.append_empty]; simp only [ByteArray.append_assoc]) (by sizes) hw acc2 (hp2 ▸ wsPhase_after),
     feedFrom_end (pushF α) (by rw [ha]; simp only [ByteArray.size_append, ByteArray.size_push, ByteArray.size_empty]; omega)]
@@ -578,6 +588,9 @@ theorem leave_fields (r : ArrayReader) (a : ByteArray) (base : Nat) :
     (r.leave a base).phase = r.phase ∧ (r.leave a base).pos = r.pos ∧ (r.leave a base).options = r.options ∧
       (r.leave a base).bomBytes = r.bomBytes := by
   by_cases h : r.mark ≤ base + a.size <;> simp only [ArrayReader.leave, h, ↓reduceIte, and_self]
+
+theorem leave_kept (r : ArrayReader) (a : ByteArray) (base : Nat) : Kept r (r.leave a base) := by
+  by_cases h : r.mark ≤ base + a.size <;> simp only [ArrayReader.leave, h, ↓reduceIte] <;> exact ⟨rfl, rfl, rfl⟩
 
 section
 variable {m : Type → Type} [Monad m] {β : Type} [FromJson α] (f : β → α → m (ForInStep β))
@@ -593,7 +606,7 @@ theorem feed_nil (r : ArrayReader) (acc : β) :
 /-- A byte of a byte order mark, alone in a piece. -/
 theorem feed_bomByte [LawfulMonad m] {r r' : ArrayReader} {b : UInt8} (acc : β) (hb : StartsBom r (ByteArray.empty.push b))
     (hs : ∀ p, stepByte r b p = .ok r') :
-    ∃ R : ArrayReader, (R.phase = r'.phase ∧ R.pos = r'.pos ∧ R.options = r'.options ∧ R.bomBytes = r'.bomBytes) ∧
+    ∃ R : ArrayReader, (R.phase = r'.phase ∧ R.pos = r'.pos ∧ R.options = r'.options ∧ R.bomBytes = r'.bomBytes) ∧ Kept r' R ∧
       ArrayReader.feed f r (ByteArray.empty.push b) acc = pure (.ok (.more R acc)) := by
   have e1 : (ByteArray.empty.push b).extract 0 1 = ByteArray.empty.push b := by
     apply bytes_toList_inj; rw [toList_extract]; rfl
@@ -608,7 +621,7 @@ theorem feed_bomByte [LawfulMonad m] {r r' : ArrayReader} {b : UInt8} (acc : β)
   obtain ⟨h1, h2, h3, h4⟩ := leave_fields r' (ByteArray.empty.push b) r.pos
   obtain ⟨h1', h2', h3', h4'⟩ := leave_fields (r'.leave (ByteArray.empty.push b) r.pos) ByteArray.empty
     (r'.leave (ByteArray.empty.push b) r.pos).pos
-  exact ⟨_, ⟨h1'.trans h1, h2'.trans h2, h3'.trans h3, h4'.trans h4⟩, rfl⟩
+  exact ⟨_, ⟨h1'.trans h1, h2'.trans h2, h3'.trans h3, h4'.trans h4⟩, (leave_kept _ _ _).trans (leave_kept _ _ _), rfl⟩
 
 /-- A piece in which no byte order mark is looked for, within `maxBytes`, is read whole. -/
 theorem feed_whole {r : ArrayReader} {p : ByteArray} (acc : β) (hb : ¬ StartsBom r p)
@@ -624,6 +637,118 @@ end
 theorem finish_after {β : Type} {r : ArrayReader} (acc : β) (hp : r.phase = .after) (hroot : r.options.target = .root) :
     r.finish acc = .ok (.complete acc r.count #[]) := by
   simp only [ArrayReader.finish, hp, hroot]
+
+theorem leave_found (r : ArrayReader) (a : ByteArray) (base : Nat) : (r.leave a base).found = r.found := by
+  by_cases h : r.mark ≤ base + a.size <;> simp only [ArrayReader.leave, h, ↓reduceIte]
+
+/-- **The reader on a text, from its body**: where the text `t` is a byte order mark of `B` bytes and a body `X` that does not
+begin with one, within `maxBytes`, and the reader from the start reads `X` to the phase after the value, with the member with
+the array found, and the values `L`, `read` returns `L`, and no other members at the root. -/
+theorem read_of_body [FromJson α] {o : StreamOptions} {t X : ByteArray} {B : Nat} {L : List α} (hs : t.size < USize.size)
+    (hbom : B = 0 ∨ (B = 3 ∧ o.read.skipBom = true ∧ ∃ h : 3 ≤ t.size, t[0] = 0xEF ∧ t[1] = 0xBB ∧ t[2] = 0xBF))
+    (ht : t = t.extract 0 B ++ X) (hX0 : X[0]? ≠ some 0xEF)
+    (hlim : ∀ m, o.read.limits.maxBytes = some m → t.size ≤ m + B)
+    (body : ∀ (r : ArrayReader), r.phase = .start → r.options = o → r.found = false → r.otherBytes = 0 → r.seen = {} →
+      ∀ base, ∃ (r' : ArrayReader) (acc' : Array α),
+      r'.phase = .after ∧ r'.options = o ∧ (o.target = .root ∨ r'.found = true) ∧ acc'.toList = L ∧
+      feedFrom (pushF α) X base 0 r #[] = pure (.ok (.more (r'.leave X base) acc'))) :
+    ∃ others, read α [t] o = .ok (L.toArray, others) ∧ (o.target = .root → others = #[]) := by
+  have hB : B ≤ t.size := by rcases hbom with rfl | ⟨rfl, -, h3, -⟩ <;> omega
+  have hXsz : t.size = B + X.size := by
+    conv => lhs; rw [ht]
+    rw [ByteArray.size_append, ByteArray.size_extract]
+    omega
+  -- the end
+  have fin : ∀ (r' : ArrayReader) (acc' : Array α) base, r'.phase = .after → r'.options = o →
+      (o.target = .root ∨ r'.found = true) → acc'.toList = L →
+      ∃ others, (match Id.run (foldPieces (pushF α) (r'.leave X base) acc' []) with
+        | .ok (.complete xs _ others) => (.ok (xs, others) : Except StreamError (Array α × Array (String × Json)))
+        | .ok (.stopped xs _) => .ok (xs, #[])
+        | .error e => .error e) = .ok (L.toArray, others) ∧ (o.target = .root → others = #[]) := by
+    intro r' acc' base hp ho hf hacc
+    obtain ⟨h1, -, h3, -⟩ := leave_fields r' X base
+    have hacc' : acc' = L.toArray := by rw [← Array.toList_inj, hacc, List.toList_toArray]
+    rw [ArrayReader.foldPieces.eq_1]
+    simp only [ArrayReader.finish, h1, hp, h3, ho, leave_found, hacc']
+    cases hto : o.target with
+    | root => exact ⟨#[], rfl, fun _ => rfl⟩
+    | member n =>
+      rw [hto] at hf
+      have hf' : r'.found = true := by
+        rcases hf with h | h
+        · cases h
+        · exact h
+      simp only [hf', ↓reduceIte]
+      exact ⟨_, rfl, fun h => by cases h⟩
+  rcases hbom with rfl | ⟨rfl, hsk, h3, h0, h1, h2⟩
+  · -- no byte order mark: the text is the body
+    have htX : t = X := by
+      rw [ht, show t.extract 0 0 = ByteArray.empty from bytes_toList_inj (by rw [toList_extract]; rfl),
+        ByteArray.empty_append]
+    have hnb : ¬ StartsBom (start o) X := fun h => by
+      have h3 := h.2.2
+      simp only [start, Phase.isBom, Bool.false_or, decide_true, Bool.true_and, decide_eq_true_eq] at h3
+      exact hX0 h3
+    rw [htX, read_eq, ArrayReader.foldPieces.eq_2,
+      feed_whole (pushF α) #[] hnb (fun n hn => by have := hlim n hn; simp only [start]; omega)]
+    obtain ⟨r', acc', hp', ho', hf', hacc, hrun⟩ := body (start o) rfl rfl rfl rfl rfl 0
+    rw [show (start o).pos = 0 from rfl, hrun]
+    exact fin r' acc' 0 hp' ho' hf' hacc
+  · -- the byte order mark, one byte at a time, then the body
+    have e3 : t.extract 0 3 = ByteArray.empty.push 0xEF ++ ByteArray.empty.push 0xBB ++ ByteArray.empty.push 0xBF := by
+      rw [← extract_split t (i := 0) (j := 2) (k := 3) (by omega) (by omega),
+        ← extract_split t (i := 0) (j := 1) (k := 2) (by omega) (by omega),
+        extract_one (p := 0) (by omega), extract_one (p := 1) (by omega), extract_one (p := 2) (by omega), h0, h1, h2]
+    have hjoin : t = join [ByteArray.empty.push 0xEF, ByteArray.empty.push 0xBB, ByteArray.empty.push 0xBF, X] := by
+      simp only [join, ByteArray.append_empty]
+      rw [ht, e3]
+      simp only [ByteArray.append_assoc]
+    rw [hjoin, ← read_join α _ o (by rw [← hjoin]; exact hs), read_eq, ArrayReader.foldPieces.eq_2]
+    have hw1 : isWs 0xEF = false := by decide
+    obtain ⟨R1, ⟨p1, q1, o1, b1⟩, k1, hf1⟩ := feed_bomByte (pushF α) (r := start o) (b := 0xEF)
+      (r' := { start o with phase := .bom 2, pos := 1 }) #[]
+      ⟨by simp only [ByteArray.size_push, ByteArray.size_empty]; omega, hsk, rfl⟩
+      (fun p => by simp only [stepByte, start, hw1, hsk, Bool.true_and, decide_true, ↓reduceIte, Bool.false_eq_true])
+    replace p1 : R1.phase = .bom 2 := p1
+    replace o1 : R1.options = o := o1
+    rw [hf1]
+    simp only [pure_bind]
+    rw [ArrayReader.foldPieces.eq_2]
+    obtain ⟨R2, ⟨p2, q2, o2, b2⟩, k2, hf2⟩ := feed_bomByte (pushF α) (r := R1) (b := 0xBB)
+      (r' := { R1 with phase := .bom 1, pos := R1.pos + 1 }) #[]
+      ⟨by simp only [ByteArray.size_push, ByteArray.size_empty]; omega, by rw [o1]; exact hsk, by rw [p1]; rfl⟩
+      (fun p => by simp only [stepByte, p1, ↓reduceIte])
+    replace p2 : R2.phase = .bom 1 := p2
+    replace o2 : R2.options = o := o2.trans o1
+    rw [hf2]
+    simp only [pure_bind]
+    rw [ArrayReader.foldPieces.eq_2]
+    obtain ⟨R3, ⟨p3, q3, o3, b3⟩, k3, hf3⟩ := feed_bomByte (pushF α) (r := R2) (b := 0xBF)
+      (r' := { R2 with phase := .start, pos := 3, bomBytes := 3, mark := 3, lines := ⟨1, 3, 0⟩ }) #[]
+      ⟨by simp only [ByteArray.size_push, ByteArray.size_empty]; omega, by rw [o2]; exact hsk, by rw [p2]; rfl⟩
+      (fun p => by simp only [stepByte, p2, show ¬ ((1 : Nat) = 2) by decide, ↓reduceIte])
+    replace p3 : R3.phase = .start := p3
+    replace q3 : R3.pos = 3 := q3
+    replace b3 : R3.bomBytes = 3 := b3
+    replace o3 : R3.options = o := o3.trans o2
+    rw [hf3]
+    simp only [pure_bind]
+    rw [ArrayReader.foldPieces.eq_2]
+    have hnb : ¬ StartsBom R3 X := fun h => by
+      have h3 := h.2.2
+      rw [p3, q3] at h3
+      simp only [Phase.isBom, decide_true, Bool.true_and, Bool.false_or, show ¬ ((3 : Nat) = 0) by decide, decide_false,
+        Bool.false_and, Bool.false_eq_true] at h3
+    rw [feed_whole (pushF α) #[] hnb (fun n hn => by
+      have := hlim n (by rw [o3] at hn; exact hn); rw [b3, q3]; omega)]
+    have k3' : Kept (start o) R3 := ((show Kept (start o) { start o with phase := .bom 2, pos := 1 } from ⟨rfl, rfl, rfl⟩).trans
+      k1).trans ((show Kept R1 { R1 with phase := .bom 1, pos := R1.pos + 1 } from ⟨rfl, rfl, rfl⟩).trans k2) |>.trans
+      ((show Kept R2 { R2 with phase := .start, pos := 3, bomBytes := 3, mark := 3, lines := ⟨1, 3, 0⟩ } from
+        ⟨rfl, rfl, rfl⟩).trans k3)
+    obtain ⟨r', acc', hp', ho', hf', hacc, hrun⟩ := body R3 p3 o3 k3'.1 k3'.2.2 k3'.2.1 R3.pos
+    rw [hrun]
+    exact fin r' acc' R3.pos hp' ho' hf' hacc
+
 
 /-- **The reader on a text in the form of `RootForm`**, with each element within `maxElementBytes` and accepted alone by the
 machine, gives the values of the elements. -/
@@ -646,94 +771,16 @@ theorem read_of_form [FromJson α] {o : StreamOptions} {t : ByteArray} {B : Nat}
       · rw [getElem?_neg X 0 h, List.head?_eq_getElem?, List.getElem?_eq_none (by simp only [Array.length_toList, ByteArray.size_data]; omega)]]
     exact hhd
   have ht : t = t.extract 0 B ++ X := by rw [← hXd, ← ByteArray.append_assoc]; exact htext
-  have hB : B ≤ t.size := by rcases hbom with rfl | ⟨rfl, -, h3, -⟩ <;> omega
   have hXsz : t.size = B + X.size := by
+    have hB : B ≤ t.size := by rcases hbom with rfl | ⟨rfl, -, h3, -⟩ <;> omega
     conv => lhs; rw [ht]
     rw [ByteArray.size_append, ByteArray.size_extract]
     omega
-  -- the body, read from a reader at the start
-  have body : ∀ (r : ArrayReader), r.phase = .start → r.options = o → ∀ base, ∃ (r' : ArrayReader) (acc' : Array α),
-      r'.phase = .after ∧ r'.options = o ∧ acc'.toList = es.map (·.2) ∧
-      feedFrom (pushF α) X base 0 r #[] = pure (.ok (.more (r'.leave X base) acc')) := by
-    intro r hp ho base
+  obtain ⟨others, h, h0⟩ := read_of_body (L := es.map (·.2)) hs hbom ht hX0 hlim fun r hp ho _ _ _ base => by
     obtain ⟨r', acc', hp', ho', hacc, hrun⟩ := array_run (A := ByteArray.empty) (a := X) (w := w) (by omega) (base := base)
       hroot hdeep (ts := ts) (es := es) (by rw [ByteArray.empty_append, hXd]) hts hws hw hok #[] hp ho
     rw [ByteArray.size_empty] at hrun
-    exact ⟨r', acc', hp', ho', by rw [hacc]; rfl, hrun⟩
-  -- the end
-  have fin : ∀ (r' : ArrayReader) (acc' : Array α) base, r'.phase = .after → r'.options = o → acc'.toList = es.map (·.2) →
-      (match Id.run (foldPieces (pushF α) (r'.leave X base) acc' []) with
-        | .ok (.complete xs _ others) => (.ok (xs, others) : Except StreamError (Array α × Array (String × Json)))
-        | .ok (.stopped xs _) => .ok (xs, #[])
-        | .error e => .error e) = .ok ((es.map (·.2)).toArray, #[]) := by
-    intro r' acc' base hp ho hacc
-    obtain ⟨h1, -, h3, -⟩ := leave_fields r' X base
-    have hacc' : acc' = (es.map (·.2)).toArray := by rw [← Array.toList_inj, hacc, List.toList_toArray]
-    rw [ArrayReader.foldPieces.eq_1, finish_after acc' (h1.trans hp) (by rw [h3, ho, hroot]), hacc']
-    rfl
-  rcases hbom with rfl | ⟨rfl, hsk, h3, h0, h1, h2⟩
-  · -- no byte order mark: the text is the body
-    have htX : t = X := by
-      rw [ht, show t.extract 0 0 = ByteArray.empty from bytes_toList_inj (by rw [toList_extract]; rfl),
-        ByteArray.empty_append]
-    have hnb : ¬ StartsBom (start o) X := fun h => by
-      have h3 := h.2.2
-      simp only [start, Phase.isBom, Bool.false_or, decide_true, Bool.true_and, decide_eq_true_eq] at h3
-      exact hX0 h3
-    rw [htX, read_eq, ArrayReader.foldPieces.eq_2,
-      feed_whole (pushF α) #[] hnb (fun n hn => by have := hlim n hn; simp only [start]; omega)]
-    obtain ⟨r', acc', hp', ho', hacc, hrun⟩ := body (start o) rfl rfl 0
-    rw [show (start o).pos = 0 from rfl, hrun]
-    exact fin r' acc' 0 hp' ho' hacc
-  · -- the byte order mark, one byte at a time, then the body
-    have e3 : t.extract 0 3 = ByteArray.empty.push 0xEF ++ ByteArray.empty.push 0xBB ++ ByteArray.empty.push 0xBF := by
-      rw [← extract_split t (i := 0) (j := 2) (k := 3) (by omega) (by omega),
-        ← extract_split t (i := 0) (j := 1) (k := 2) (by omega) (by omega),
-        extract_one (p := 0) (by omega), extract_one (p := 1) (by omega), extract_one (p := 2) (by omega), h0, h1, h2]
-    have hjoin : t = join [ByteArray.empty.push 0xEF, ByteArray.empty.push 0xBB, ByteArray.empty.push 0xBF, X] := by
-      simp only [join, ByteArray.append_empty]
-      rw [ht, e3]
-      simp only [ByteArray.append_assoc]
-    rw [hjoin, ← read_join α _ o (by rw [← hjoin]; exact hs), read_eq, ArrayReader.foldPieces.eq_2]
-    have hw1 : isWs 0xEF = false := by decide
-    obtain ⟨R1, ⟨p1, q1, o1, b1⟩, hf1⟩ := feed_bomByte (pushF α) (r := start o) (b := 0xEF)
-      (r' := { start o with phase := .bom 2, pos := 1 }) #[]
-      ⟨by simp only [ByteArray.size_push, ByteArray.size_empty]; omega, hsk, rfl⟩
-      (fun p => by simp only [stepByte, start, hw1, hsk, Bool.true_and, decide_true, ↓reduceIte, Bool.false_eq_true])
-    replace p1 : R1.phase = .bom 2 := p1
-    replace o1 : R1.options = o := o1
-    rw [hf1]
-    simp only [pure_bind]
-    rw [ArrayReader.foldPieces.eq_2]
-    obtain ⟨R2, ⟨p2, q2, o2, b2⟩, hf2⟩ := feed_bomByte (pushF α) (r := R1) (b := 0xBB)
-      (r' := { R1 with phase := .bom 1, pos := R1.pos + 1 }) #[]
-      ⟨by simp only [ByteArray.size_push, ByteArray.size_empty]; omega, by rw [o1]; exact hsk, by rw [p1]; rfl⟩
-      (fun p => by simp only [stepByte, p1, ↓reduceIte])
-    replace p2 : R2.phase = .bom 1 := p2
-    replace o2 : R2.options = o := o2.trans o1
-    rw [hf2]
-    simp only [pure_bind]
-    rw [ArrayReader.foldPieces.eq_2]
-    obtain ⟨R3, ⟨p3, q3, o3, b3⟩, hf3⟩ := feed_bomByte (pushF α) (r := R2) (b := 0xBF)
-      (r' := { R2 with phase := .start, pos := 3, bomBytes := 3, mark := 3, lines := ⟨1, 3, 0⟩ }) #[]
-      ⟨by simp only [ByteArray.size_push, ByteArray.size_empty]; omega, by rw [o2]; exact hsk, by rw [p2]; rfl⟩
-      (fun p => by simp only [stepByte, p2, show ¬ ((1 : Nat) = 2) by decide, ↓reduceIte])
-    replace p3 : R3.phase = .start := p3
-    replace q3 : R3.pos = 3 := q3
-    replace b3 : R3.bomBytes = 3 := b3
-    replace o3 : R3.options = o := o3.trans o2
-    rw [hf3]
-    simp only [pure_bind]
-    rw [ArrayReader.foldPieces.eq_2]
-    have hnb : ¬ StartsBom R3 X := fun h => by
-      have h3 := h.2.2
-      rw [p3, q3] at h3
-      simp only [Phase.isBom, decide_true, Bool.true_and, Bool.false_or, show ¬ ((3 : Nat) = 0) by decide, decide_false,
-        Bool.false_and, Bool.false_eq_true] at h3
-    rw [feed_whole (pushF α) #[] hnb (fun n hn => by
-      have := hlim n (by rw [o3] at hn; exact hn); rw [b3, q3]; omega)]
-    obtain ⟨r', acc', hp', ho', hacc, hrun⟩ := body R3 p3 o3 R3.pos
-    rw [hrun]
-    exact fin r' acc' R3.pos hp' ho' hacc
+    exact ⟨r', acc', hp', ho', .inl hroot, by rw [hacc]; rfl, hrun⟩
+  rw [h, h0 hroot]
 
 end JsonLib.StreamRun

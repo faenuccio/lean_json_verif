@@ -147,8 +147,10 @@ def lost_tasks(planned, answers, points):
 def check(arguments):
     libraries = libraries_of(arguments.names)
     if len(libraries) == 1:
+        # An example with another driver than the one named (python-exact has python's).
+        example = "serde" if REFERENCES.get(libraries[0]) == "python" else "python"
         raise SystemExit(
-            f"{libraries[0]} alone: its digests would be compared with nothing. Name a second step, mode or library, such as python "
+            f"{libraries[0]} alone: its digests would be compared with nothing. Name a second step, mode or library, such as {example} "
             "(a step's name checks all its modes)"
         )
     patterns = arguments.points or POINTS_CHECKED

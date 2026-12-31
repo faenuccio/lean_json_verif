@@ -848,5 +848,7 @@ Select the root array or an array under a named member of the root object. The f
 
 {guaranteeDetails JsonLib.Guarantee.stream_agree_root}
 
+{guaranteeDetails JsonLib.Guarantee.stream_agree_member}
+
 {guaranteeDetails JsonLib.Guarantee.stream_errors}
 :::

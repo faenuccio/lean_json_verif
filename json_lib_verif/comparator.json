@@ -86,6 +86,7 @@
     "JsonLib.Guarantee.stream_agree",
     "JsonLib.Guarantee.stream_agree_others",
     "JsonLib.Guarantee.stream_agree_root",
+    "JsonLib.Guarantee.stream_agree_member",
     "JsonLib.Guarantee.stream_stop",
     "JsonLib.Guarantee.stream_errors",
     "JsonLib.Guarantee.pieces_io",

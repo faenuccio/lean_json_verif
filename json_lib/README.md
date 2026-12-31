@@ -537,7 +537,10 @@ pieces give the same elements, other members and errors as the text in one piece
 `Doc.parseBytes` accepts it, and the elements are those of the target array, each read alone from its bytes (the guarantee
 `stream_agree`), and the other members those of the root, as `repeatedNames` keeps them (`stream_agree_others`). For the
 array at the root, the converse holds: a text that `Doc.parseBytes` accepts, whose elements are within `maxElementBytes` and
-decoded by their instance, the reader reads to its end, with these elements (the guarantee `stream_agree_root`). It is proved
+decoded by their instance, the reader reads to its end, with these elements (the guarantee `stream_agree_root`). For the
+array in a member, the converse holds too when, in addition, the root is an object whose names `str?` reads, the target name
+is there once with an array as its value, each other value can be read as a `Json` tree, and the other members are within
+`maxOtherBytes` (the guarantee `stream_agree_member`). Both are proved
 for `read`, the fold that collects every element, and reaches `foldArray` through the equivalence of #197; it says nothing
 about a callback that stops early. `f` may stop
 with `.done`: the result is then `StreamEnd.stopped`, and nothing after that element has been read but the byte that ends a
@@ -1113,10 +1116,10 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   number), and errors in a first form (`stream_errors`: an error of syntax, of a kind that also says a text is not JSON, or over
   `maxBytes`, is a refusal of `Doc.parseBytes` too), and the converse of agreement for the array at the root
   (`stream_agree_root`: if `Doc.parseBytes` accepts the text, the root is an array, and each element is within
-  `maxElementBytes` and decoded by its instance, the reader reads the whole text and returns these elements). Not proved: the
-  converse of agreement for the array in a member (the reader refuses some texts that `Doc.parseBytes` accepts, for example by
-  `maxElementBytes`, `maxOtherBytes`, a repeated target name, a name with a lone surrogate under `onAccess`, another member
-  whose value a `Json` tree cannot hold, or an element that its instance does not decode); errors in full (the same kind and position, and the refusals of JSON texts by the options inside an element).
+  `maxElementBytes` and decoded by its instance, the reader reads the whole text and returns these elements), and for the array in a member (`stream_agree_member`:
+  the same, when also the names are read by `str?`, the target name is there once with an array as its value, each other value
+  can be read as a `Json` tree, and the other members are within `maxOtherBytes`; each of these hypotheses is a refusal of the
+  reader). Not proved: errors in full (the same kind and position, and the refusals of JSON texts by the options inside an element).
   `foldArray` and `foldArrayOfFile` are their loop `ArrayReader.foldSource` with reads of the stream (`stream_io`); the loop is
   proved for a list of nonempty pieces (`stream_source`), not for what the stream returns (see the bullet on streams above).
   `ExampleArrayStream.lean` compares `ArrayReader` with a reference built on `Doc.parseBytes` under every cut, and checks stops
@@ -1128,9 +1131,13 @@ the proof package, and by the fuzzer.
 
 No theorem says anything about time. `lake test` measures the functions whose time depends on the size of the input,
 for an input and for one four times as long, also for texts that are refused at their end, and fails if the second takes more
-than ten times as long, also when measured again and then for four and sixteen times the size, or, where that would pass the
-largest size of the case, for a quarter of the size and the size with each run repeated (`Growth.lean`), so that a slower step
-when the input leaves the cache of the processor does not count as a failure.
+than ten times as long, also when measured again and then for four and sixteen times the size, so that a slower step when
+the input leaves the cache of the processor does not count as a failure; this catches every sum of powers of the size that fails
+for the first pair. Where sixteen times the size would pass the largest size of the case (`for`, `foldElems` and `at?` on many
+objects, whose index leaves the cache of the CI machines there, `at?` on every text, and the names of the same hash), it is
+measured instead for a quarter of the size and the size with each run repeated, and fails there above 6.4 times as long (`Growth.lean`). That catches
+every time `a·m + b·m²` that fails for the first pair, but not every higher power: a cubic time that is 10 to 28 times as long
+for four times the size passes it.
 It also fails if the loops that should take many bytes at a time do not, which depends on the C
 compiler: Lean 4.35 to 4.37 on x86-64 are known to be right, Lean 4.34 and before, gcc and builds without optimisation are not. `lake exe arithmetic` counts the calls of the functions for large integers (GMP) when usual numbers
 are read and written, and fails if there are more than the number given for each case (`Arithmetic.lean`). The count does not depend
@@ -1294,9 +1301,9 @@ entries that just fit in a word and just do not, also where `go` takes over insi
 purpose made comparisons fail: a byte taken as whitespace and a surrogate let through in the tables 29,031, `-01` taken as a number
 3,508, whitespace skipped without testing each byte 8,732, `go` taking over in the wrong mode 274,384.
 
-Without `fast`, the default, the commands marked `c_routine` are left out and `c/routines.c` is neither compiled nor linked
+Without `cRoutines`, the default, the commands marked `c_routine` are left out and `c/routines.c` is neither compiled nor linked
 (`JsonLib/Internal/CRoutine.lean`): the library is all in Lean. `-K pure=true` (`options = { pure = "true" }`) says the same
-explicitly, and wins over `fast` if both are given; scripts from before the routines were opt-in use it. The first line of
+explicitly, and wins over `cRoutines` if both are given; scripts from before the routines were opt-in use it. The first line of
 `lake test` says which mode it tests (`routines in C: on` or `off`); all in Lean, `Routines.lean` checks the definitions against
 the second definitions written there. CI builds and tests both modes.
 

@@ -40,7 +40,7 @@ OTHERS = [("lean-core", "Lean core", "#ec4647", "s"), ("serde", "serde_json", "#
 ALSO = [("python", "Python json", "#3e2723", "X"), ("rapidjson", "RapidJSON", "#7fb800", "P"), ("nlohmann", "nlohmann/json", "#00a8cc", "h")]
 OURS, INK, QUIET, GRID, EDGE, SURFACE = "#257de0", "#1c1c1c", "#5c5c5c", "#e4e4e2", "#b5b5b2", "#ffffff"
 # Ours is drawn twice from the step of the routines in C on, the step that is pure (steps.toml) being the same version all in Lean: solid all in
-# Lean, the default build since #193, dashed with the routines in C (the default before #193, `-K fast=true` since); before, they are one version and one line.
+# Lean, the default build since #193, dashed with the routines in C (the default before #193, opt-in since: `-K fast=true`, `-K cRoutines=true` from #249 on); before, they are one version and one line.
 LEAN_LABEL, FAST_LABEL, FAST_STYLE = "ours, all in Lean", "ours, fast (C)", {"linestyle": (0, (3.5, 2)), "marker": "p"}
 FADED = 0.6  # how far the colours of the others are mixed with the background, so that ours stands out
 # The libraries measured only when named (see "Three more drivers" in README.md), drawn as those of ALSO where a run has them.
