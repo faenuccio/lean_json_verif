@@ -116,8 +116,8 @@ It measures nothing; no time it sees is kept or compared, and a hosted runner co
 
 A pull request is checked on Linux only; on master, weekly and on demand also on macOS (the drivers in C and C++, serde_json, Python, the
 latest step and the library in this checkout), where a job does not fail the run, since a hosted macOS runner is often not available. Run
-`check` on a Mac before merging a change to the suite that may behave differently there. Builds are cached by what they are made from and
-saved only on master; the suite rebuilds whatever is out of date, as it does anywhere.
+`check` on a Mac before merging a change to the suite that may behave differently there. Builds are cached by what they are made from, and those in C, C++
+and Rust also by the processor, for which they are built (`-march=native`); they are saved only on master; the suite rebuilds whatever is out of date, as it does anywhere.
 
 ## Steps of our library
 

@@ -148,7 +148,8 @@ jobs:
       # this one is missing, and the suite rebuilds what changed. The Lean toolchains are not kept: about 800 MB each, they would fill
       # the 10 GB that GitHub keeps for the repository, and elan downloads one in about 15 s.
       # The drivers in C, C++ and Rust are built for the processor they are built on (`-march=native`), and one built on a runner with
-      # a newer processor stops with an illegal instruction on an older one: so the processor is part of the key.
+      # a newer processor stops with an illegal instruction on an older one: so the processor is part of their key. The Lean drivers
+      # are not (Lake builds without -march), so their caches serve every runner.
       - name: The processor
         id: cpu
         run: |
@@ -165,8 +166,8 @@ jobs:
             !bench/cache/python
             !bench/cache/lock
             !bench/cache/tmp
-          key: bench-${{ matrix.id }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.cpu.outputs.id }}-${{ matrix.builds }}
-          restore-keys: bench-${{ matrix.id }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.cpu.outputs.id }}-
+          key: bench-${{ matrix.id }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.family == 'lean' && 'any' || steps.cpu.outputs.id }}-${{ matrix.builds }}
+          restore-keys: bench-${{ matrix.id }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.family == 'lean' && 'any' || steps.cpu.outputs.id }}-
       # Elan, if the cache did not bring it, and the toolchain of the library; a step is built with the toolchain that it names.
       - if: matrix.family == 'lean'
         uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
