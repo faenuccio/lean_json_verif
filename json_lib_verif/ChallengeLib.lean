@@ -268,13 +268,18 @@ theorem JsonLib.Guarantee.error_limit_bytes {a : ByteArray} {o : ReadOptions} {p
 /-- **The index of a text of `n` bytes has at most `n` entries**, whether the text is JSON or not. `Doc.parseBytes` checks
 `maxBytes` first; then it indexes the text with `Internal.indexText`, and only after that checks the other limits and the
 options. The indexer returns at most one entry for each byte of the text, and where it stops at an error, at most as many open
-arrays and objects as entries. It never removes an entry, so the same bounds hold at every step (`go_size` in
-`JsonLibVerif/IndexSize.lean`). So a document has at most one node for each byte. This is about the definition: in the fast
-mode the routine in C is trusted to give the same index, and what an entry costs in memory is not proved (see
-`json_lib/README.md`, "Options and untrusted input"). -/
+arrays and objects as entries (for a complete index the depth is 0 by definition, so this part says something only where the
+indexer stops). The statement is about the index returned; the proof (`go_size` in `JsonLibVerif/IndexSize.lean`)
+keeps the bounds as an invariant of each step, and since the indexer only appends entries, no index it holds on the way is
+larger than the one it returns. This is about the definition: in the fast mode the routine in C is trusted to give the same
+index, and what an entry costs in memory is not proved (see `json_lib/README.md`, "Options and untrusted input"). -/
 theorem JsonLib.Guarantee.index_size (a : ByteArray) (hs : a.size < USize.size) :
-    (Internal.indexText a).entries ≤ a.size ∧ (Internal.indexText a).depth ≤ (Internal.indexText a).entries ∧
-      ∀ (d : Doc) (e : Nat), (d.node? e).isSome → e < 2 * d.bytes.size := sorry
+    (Internal.indexText a).entries ≤ a.size ∧ (Internal.indexText a).depth ≤ (Internal.indexText a).entries := sorry
+
+/-- **A document has at most one node for each byte of its text.** `Doc.node?` accepts only even entries (`Doc.Node.entry` is
+twice the place of the node in the index), so an entry below `2 * d.bytes.size` for every node means at most `d.bytes.size`
+nodes, values and names together. -/
+theorem JsonLib.Guarantee.doc_nodes (d : Doc) (e : Nat) (h : (d.node? e).isSome) : e < 2 * d.bytes.size := sorry
 
 /-- If a text is refused for a repeated name or a lone surrogate, the reported place is the first at which the options
 refuse it. -/

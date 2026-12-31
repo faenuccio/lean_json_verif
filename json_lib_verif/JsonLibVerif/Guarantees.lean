@@ -267,9 +267,11 @@ theorem error_limit_bytes {a : ByteArray} {o : ReadOptions} {p : Position} {n : 
   ⟨h'.1, h'.2.imp (And.imp_right (congrArg Position.offset ·)) (And.imp_right (congrArg Position.offset ·))⟩
 
 theorem index_size (a : ByteArray) (hs : a.size < USize.size) :
-    (Internal.indexText a).entries ≤ a.size ∧ (Internal.indexText a).depth ≤ (Internal.indexText a).entries ∧
-      ∀ (d : Doc) (e : Nat), (d.node? e).isSome → e < 2 * d.bytes.size :=
-  ⟨(Internal.indexText_size a hs).1, (Internal.indexText_size a hs).2, Doc.node?_lt⟩
+    (Internal.indexText a).entries ≤ a.size ∧ (Internal.indexText a).depth ≤ (Internal.indexText a).entries :=
+  Internal.indexText_size a hs
+
+theorem doc_nodes (d : Doc) (e : Nat) (h : (d.node? e).isSome) : e < 2 * d.bytes.size :=
+  Doc.node?_lt d e h
 
 theorem error_option_first {a : ByteArray} {o : ReadOptions} {e : ParseError} (h : Doc.parseBytes a o = .error e)
     (hk : (∃ s, e.kind = .repeatedName s) ∨ ∃ u, e.kind = .loneSurrogate u) :

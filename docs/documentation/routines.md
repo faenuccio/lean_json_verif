@@ -133,7 +133,8 @@ The push of the digits after the point for a `Nat` that is not a scalar (`json_l
 about 2^64 zeros, as the definition would write at least 2^63; the library never gives such an `f`.
 
 The memory of `index_text`, in entries `e` and open arrays and objects `d` of a text of `n` bytes: the index of the definition has
-`e <= n` and `d <= e` at every step (`index_size`, proved for `indexText`, which the routine computes). The entries are words in a
+`e <= n` and `d <= e` for the index returned, and since entries are only appended, no index on the way is larger (`index_size`,
+proved for `indexText`, which the routine computes). The entries are words in a
 buffer that starts at the larger of 256 and `n / 8 + 64` words and doubles when full (with `realloc`, so the old and the new
 buffer can be held at once: at most three times the words at the moment it grows), and are copied at the end into an array of
 `e` words while the buffer is still held. The open arrays and objects are one word each in a second buffer that starts at 64 words

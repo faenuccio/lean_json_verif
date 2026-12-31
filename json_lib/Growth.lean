@@ -701,6 +701,8 @@ def sizesHold (_ : Unit) : Bool :=
   let broken (a : ByteArray) : List ByteArray :=
     let k := a.size
     [a, cut a (k - 1), cut a (k / 2), x ++ a, cut a (k / 2) ++ x ++ a.extract (k / 2) k, a ++ x]
+  -- `within` only catches a count far above the right one (more than twice as many entries for these texts); the exact counts
+  -- below are what pin the results down
   ([deep, objects, small, empties].all fun a => (broken a).all within) &&
     -- never closed: every `[` but the last has its entry, and stays open
     sizes ("".pushn '[' n).toUTF8 == (n - 1, n - 1) &&

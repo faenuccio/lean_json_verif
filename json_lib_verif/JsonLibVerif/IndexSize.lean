@@ -3,9 +3,9 @@
 
 `indexText_size`: the indexer keeps at most one entry for each byte of the text, whether the text is JSON or not, and at most
 as many open arrays and objects as entries. Each entry is pushed at the first byte of its token, and the indexer goes on after
-that byte, so the entries never outnumber the bytes read (`go_size`). The indexer never removes an entry (`setRest` changes
-one in place), so the number of entries it returns bounds the number at every step, and the open arrays and objects at a step are
-at most the entries at that step.
+that byte, so the entries never outnumber the bytes read (`go_size`, whose induction keeps the bounds as an invariant of each
+step). What is stated is the index returned; since the indexer never removes an entry (`setRest` changes one in place), no index
+it holds on the way is larger.
 
 This is about the definitions: how much memory an entry and an open array take in the compiled program is said in
 `json_lib/README.md` ("Options and untrusted input") and, for the routine in C, in `docs/documentation/routines.md`.
@@ -180,7 +180,8 @@ a text that is JSON and for one that is not. -/
 theorem indexText_size (a : ByteArray) (hsz : a.size < USize.size) :
     (indexText a).entries ≤ a.size ∧ (indexText a).depth ≤ (indexText a).entries := by
   have h := go_size (m := .value) (i := 0) (t := Array.mkEmpty (reserved a.size)) (st := .nil) hsz
-    (by simp) (by simp) (by simp [Stack.depth])
+    (by simp only [USize.toNat_zero, Nat.zero_le]) (by simp only [Array.mkEmpty, Array.size, List.length_nil, USize.toNat_zero, Nat.le_refl])
+    (by simp only [Stack.depth, Nat.zero_le])
   cases hg : go a .value 0 (Array.mkEmpty (reserved a.size)) .nil with
   | complete t =>
     rw [hg] at h
@@ -212,7 +213,7 @@ theorem Doc.node?_lt (d : Doc) (e : Nat) (h : (d.node? e).isSome) : e < 2 * d.by
     unfold JsonLib.Doc.node? at h
     split at h
     · next hn => omega
-    · simp at h
+    · simp only [Option.isSome_none, Bool.false_eq_true] at h
   · cases hv
 
 end JsonLib
