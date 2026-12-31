@@ -12,7 +12,7 @@ autoImplicit = false
 [[require]]
 name = "JsonLib"
 path = "../../json_lib"
-options = { fast = "true" }
+options = { cRoutines = "true" }
 
 # `lake exe streambench`: one large array read element by element, next to JSON Lines and the whole text. See `README.md`.
 [[lean_exe]]

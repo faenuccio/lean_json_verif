@@ -86,7 +86,7 @@ jobs:
           axiom-audit: "true"
           axiom-audit-root: JsonLib.Interop
 
-  # The fast mode: `-K fast=true` compiles and links the routines in C of the library (`json_lib/c/routines.c`). `lake test`
+  # The fast mode: `-K cRoutines=true` compiles and links the routines in C of the library (`json_lib/c/routines.c`). `lake test`
   # compares each routine with its definition in Lean (`Routines.lean`), at every level of vector instructions that the runner
   # has, then measures the growth of the time as the job base does; `lake exe arithmetic` counts the calls as there. The fuzzer
   # runs in this mode too (job fuzz).
@@ -103,16 +103,16 @@ jobs:
       - name: The library with its routines in C, and its tests
         working-directory: json_lib
         run: |
-          lake -R -K fast=true build --wfail
+          lake -R -K cRoutines=true build --wfail
           set -o pipefail
           # Its first line says which mode it tests.
-          lake -K fast=true test | tee test.log
+          lake -K cRoutines=true test | tee test.log
           grep -q "^routines in C: on;" test.log
-          lake -K fast=true exe arithmetic
+          lake -K cRoutines=true exe arithmetic
           # The routines are linked.
-          nm .lake/build/bin/growth | grep -q json_lib_index_text || { echo "::error::-K fast=true did not link the routines in C"; exit 1; }
+          nm .lake/build/bin/growth | grep -q json_lib_index_text || { echo "::error::-K cRoutines=true did not link the routines in C"; exit 1; }
       # The declarations under `c_routine` (the `@[extern]` definitions and their `@[csimp]` theorems) are elaborated in this mode
-      # only: the axioms and the kernel check of the job base do not see them. Lake keeps `fast=true` from the build above.
+      # only: the axioms and the kernel check of the job base do not see them. Lake keeps `cRoutines=true` from the build above.
       - name: The axioms and the kernel check in the fast mode
         uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
@@ -252,7 +252,7 @@ jobs:
   # The fuzzer: `lake build` in json_lib_fuzz/ builds the Lean server (with the library and the specification), then
   # pytest compares the library with an implementation in Python and with the reference checker. It needs no theorem,
   # so it does not wait for the job verif. Twice, at the same time: the library all in Lean (the default), and in the fast mode,
-  # with its routines in C (`-K fast=true`, which json_lib_fuzz/lakefile.lean passes on to the library).
+  # with its routines in C (`-K cRoutines=true`, which json_lib_fuzz/lakefile.lean passes on to the library).
   fuzz:
     strategy:
       fail-fast: false
@@ -271,7 +271,7 @@ jobs:
       - name: The server
         working-directory: json_lib_fuzz
         run: |
-          lake -R -K fast=${{ matrix.mode == 'fast' }} build --wfail
+          lake -R -K cRoutines=${{ matrix.mode == 'fast' }} build --wfail
           # The server has the routines in C in the fast mode only.
           if nm .lake/build/bin/json_server | grep -q json_lib_index_text; then linked=true; else linked=false; fi
           test "$linked" = "${{ matrix.mode == 'fast' }}" || { echo "::error::routines in C linked: $linked"; exit 1; }

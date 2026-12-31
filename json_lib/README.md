@@ -38,16 +38,16 @@ see [what has changed](../README.md#if-you-used-the-earlier-library).
 
 By default the library is all in Lean: what runs is what the theorems are about, compiled by Lean, and nothing else has to be
 trusted but Lean itself (its kernel, compiler, runtime and core library) and the specification ([what has to be
-trusted](#what-has-to-be-trusted)). It has an opt-in fast mode, with thirteen small routines in C in place of their definitions in
-Lean, which reads and writes faster, mainly long strings and numbers; then the routines are trusted too, with the layouts in
+trusted](#what-has-to-be-trusted)). The optional C routines can improve performance, especially for long strings and numbers.
+When enabled, the routines replace their Lean implementations and are trusted along with the layouts in
 memory that they rely on, of `Json` (the two routines for runs of scalars) and of `Stack`, `Indexed` and `Mode` (the routine for
 the index): reviewed and tested against their definitions, not proved ([the routines
-in C](#the-routines-in-c)). To have it, add `options = { fast = "true" }` to the requirement of `JsonLib` above; in a
+in C](#the-routines-in-c)). To have it, add `options = { cRoutines = "true" }` to the requirement of `JsonLib` above; in a
 `lakefile.lean`:
 
 ```
 require JsonLib from git "https://github.com/faenuccio/lean_json_verif" @ "master" / "json_lib"
-  with NameMap.empty.insert `fast "true"
+  with NameMap.empty.insert `cRoutines "true"
 ```
 
 Lake compiles the C with the C compiler of the Lean toolchain; nothing else is needed. It reads the options of a requirement only
@@ -836,7 +836,7 @@ Helpers that nothing public needs are in the namespace `JsonLib.Internal` (for e
 | `TreeMap` | reading and writing of `Std.TreeMap String α` |
 | `Canonical` | `Json.writeCanonical`, after RFC 8785 (JCS, JSON Canonicalization Scheme) |
 | `Interop` | conversion to and from `Lean.Json`; only with `import JsonLib.Interop` |
-| `Internal.CRoutine` | `c_routine`: whether the routines in C replace their definitions (only in the fast mode, `lake -R -K fast=true build`) |
+| `Internal.CRoutine` | `c_routine`: whether the routines in C replace their definitions (only in the fast mode, `lake -R -K cRoutines=true build`) |
 | `Types`, `Options`, `Errors` | |
 
 ## The main guarantees, and how to check them
@@ -857,7 +857,7 @@ an independent implementation in Python: the verdict, the kind and the place of 
 and the bytes written, also by `writeCanonical`. Verdict and value are compared with the checker of the specification too.
 
 ```
-(cd json_lib_fuzz && lake -R build && uv run pytest --examples 1000)   # lake -R -K fast=true build: the fast mode
+(cd json_lib_fuzz && lake -R build && uv run pytest --examples 1000)   # lake -R -K cRoutines=true build: the fast mode
 (cd json_lib_fuzz && .lake/build/bin/json_server FILE)   # what the library and the checker say to one text
 ```
 
@@ -1177,9 +1177,9 @@ which no theorem covers.
 
 ### The routines in C
 
-They are the fast mode, which a build has only if it asks for it: `lake -R -K fast=true build` in `json_lib/`, or the option
-`fast` in a requirement (`options = { fast = "true" }`; [installation](#guide)). By default none of this section applies: the
-library is all in Lean, and what is trusted is Lean's kernel, compiler and runtime, as listed above.
+Enable the optional C routines with `lake -R -K cRoutines=true build` in `json_lib/` or
+`options = { cRoutines = "true" }` in a requirement. By default, JsonLib uses the Lean implementations. See the [build
+setup](#guide) and the trust assumptions above.
 
 `json_lib/c/routines.c`, about 1450 lines, about 1140 of them code. Each routine is `@[extern]` on a definition in Lean that is
 the function of the library it replaces, and a `@[csimp]` lemma, proved by `rfl` or by a case split, puts it in place of that
@@ -1300,9 +1300,9 @@ explicitly, and wins over `fast` if both are given; scripts from before the rout
 `lake test` says which mode it tests (`routines in C: on` or `off`); all in Lean, `Routines.lean` checks the definitions against
 the second definitions written there. CI builds and tests both modes.
 
-Lake keeps the options it was last configured with, in both directions: after `lake -R -K fast=true build`, a plain `lake build`
-still has the routines, and after a build without them, `lake -K fast=true build` without `-R` still has none. `-R` makes Lake read
-the options again: `lake -R build` for all in Lean, `lake -R -K fast=true build` for the routines. A requirement is the same: after
+Lake keeps the options it was last configured with, in both directions: after `lake -R -K cRoutines=true build`, a plain `lake build`
+still has the routines, and after a build without them, `lake -K cRoutines=true build` without `-R` still has none. `-R` makes Lake read
+the options again: `lake -R build` for all in Lean, `lake -R -K cRoutines=true build` for the routines. A requirement is the same: after
 its options change, `lake -R build` once in the project that has it.
 
 `#eval` and `#guard` run the code of the library in the interpreter, which calls a routine in C only if the library is loaded

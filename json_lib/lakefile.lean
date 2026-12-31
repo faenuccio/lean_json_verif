@@ -1,29 +1,19 @@
 import Lake
 open Lake DSL System
 
-/-- `lake -R -K fast=true build` (in a requirement `options = { fast = "true" }`, or in a `lakefile.lean`
-``require JsonLib ... with NameMap.empty.insert `fast "true"``): the fast mode, with the routines in C of the library compiled and
-linked, `c/routines.c`, in place of their definitions in Lean (see `JsonLib/Internal/CRoutine.lean`). They are trusted: reviewed
-and tested against their definitions (`lake test`), not proved. By default the library is all in Lean, and nothing from `c/` is
-compiled or linked. -/
-def fast : Bool := get_config? fast == some "true"
-
-/-- `-K pure=true` (in a requirement `options = { pure = "true" }`): all in Lean, the default, said explicitly. It wins over
-`fast`, so that older scripts that ask for it get it. -/
+/-- `-K pure=true` selects the default all-Lean build explicitly and overrides `cRoutines`. -/
 def pure : Bool := get_config? pure == some "true"
 
-/-- Whether the routines in C are in. Lake keeps the options it was last configured with until it is configured again with `-R`,
-in both directions: after `lake -R -K fast=true build` a plain `lake build` still has the routines, and after a build without them
-`lake -K fast=true build` still has none. `lake -R build` for all in Lean, `lake -R -K fast=true build` for the routines (see
-`README.md`). -/
-def cRoutines : Bool := fast && !pure
+/-- `lake -R -K cRoutines=true build` (or `options = { cRoutines = "true" }` in a requirement) enables the optional C
+routines in place of their Lean implementations. Lake keeps the configured choice until reconfigured with `-R`. -/
+def cRoutines : Bool := get_config? cRoutines == some "true" && !pure
 
-/-- `-K coverage=true`, with `fast`: the routines in C compiled to count the lines and branches that run
+/-- `-K coverage=true`, with `cRoutines`: the routines in C compiled to count the lines and branches that run
 (`-fprofile-instr-generate -fcoverage-mapping`), and the test program linked with the runtime for that. It needs a full clang as
 `LEAN_CC` (the C compiler of the Lean toolchain has no such runtime) and is for the tests only: `scripts/routines_coverage.sh`. -/
 def coverage : Bool := cRoutines && get_config? coverage == some "true"
 
-/-- `-K sanitize=true`, with `fast`: the routines in C compiled with AddressSanitizer and UndefinedBehaviorSanitizer, which stop
+/-- `-K sanitize=true`, with `cRoutines`: the routines in C compiled with AddressSanitizer and UndefinedBehaviorSanitizer, which stop
 the program at the first report, and without `-DNDEBUG`, so with the assertions of `lean.h`; each routine that borrows an array or
 a string called on a copy that AddressSanitizer sees (`c/guard.c`); the test program linked with the runtimes of the sanitizers.
 Like `coverage` it needs a full clang as `LEAN_CC` and is for the tests only: `scripts/routines_sanitize.sh`. -/

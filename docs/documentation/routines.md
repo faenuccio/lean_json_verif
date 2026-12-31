@@ -1,6 +1,6 @@
 # The routines in C: what each assumes, and how it is checked
 
-The fast mode of `JsonLib` (`lake -R -K fast=true build`) puts thirteen routines in C, `json_lib/c/routines.c`, in place of
+The fast mode of `JsonLib` (`lake -R -K cRoutines=true build`) puts thirteen routines in C, `json_lib/c/routines.c`, in place of
 definitions in Lean. No theorem is about the C. Each routine is `@[extern]` on a definition in Lean, and a `@[csimp]` lemma puts
 it in place of the function of the library; the theorems are about the definitions. So what is trusted is that each routine gives
 what its definition gives, for every input. [What has to be trusted](../../json_lib/README.md#what-has-to-be-trusted) says where

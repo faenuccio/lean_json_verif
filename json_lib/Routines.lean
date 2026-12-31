@@ -16,7 +16,7 @@ between two floats, subnormal and beyond the largest) and on random inputs. The 
 `ofBytes` use vector instructions where the processor has them; they are compared at every level that it has (plain C, SSE2,
 AVX2), on random JSON texts and the same with a byte changed, removed or added, some at every place, texts cut at every place,
 every kind of value, deep nesting, entries too long for a word of the index, every class of UTF-8 error and escapes at every place
-of a block of 16 and 32 bytes. They are in with the fast mode, `lake -R -K fast=true build`. All in Lean, the default, the same
+of a block of 16 and 32 bytes. They are in with the fast mode, `lake -R -K cRoutines=true build`. All in Lean, the default, the same
 checks test the definitions in Lean against the second definitions written here. On the same numbers, in both modes, `numberScan`,
 the path of `numberJson` that is written in Lean and proved equal to `number`, is compared with it. `lake test` runs them first
 (`Growth.lean`).
@@ -31,7 +31,7 @@ the library), otherwise `b`. -/
 elab "in_c% " a:term:max " else " b:term:max : term <= type => do
   Lean.Elab.Term.elabTerm (if cRoutines.get (← Lean.getOptions) then a else b) type
 
-/-- Whether the routines in C are in: `lake -R -K fast=true build` and the library is built with them, `lake -R build` without. -/
+/-- Whether the routines in C are in: `lake -R -K cRoutines=true build` and the library is built with them, `lake -R build` without. -/
 def inC : Bool := in_c% true else false
 
 /-- The routine in C for the digits itself, where it is in: the library calls it only from seven digits on. -/

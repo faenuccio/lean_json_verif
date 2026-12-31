@@ -12,10 +12,8 @@ package JsonFuzz where
 
 require JsonSpec from "../json_spec"
 
--- The library as it is built by default, all in Lean. `lake -R -K fast=true build` passes the option on to it, so that the
--- server runs the library in its fast mode, with its routines in C (see "The routines in C" in `json_lib/README.md`). Lake keeps
--- the setting until it is configured again with `-R`: `lake -R build` for all in Lean.
-require JsonLib from "../json_lib" with NameMap.empty.insert `fast ((get_config? fast).getD "false")
+-- `lake -R -K cRoutines=true build` enables the optional C routines in JsonLib. Use `lake -R build` for all Lean.
+require JsonLib from "../json_lib" with NameMap.empty.insert `cRoutines ((get_config? cRoutines).getD "false")
 
 -- It answers the Python tests in `tests/` with what `JsonLib` and the reference checker `JsonSpec.evaluateBytes` do.
 @[default_target]
