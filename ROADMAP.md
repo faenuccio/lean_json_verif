@@ -18,6 +18,7 @@ that whoever takes it up does not start again.
 | [Contributing guide](roadmap/contributing-guide.md) | `CONTRIBUTING.md`: how to build, test, prove, review, merge and measure |
 | [Proofs still missing](roadmap/missing-proofs.md) | Streams in full, the cursor inside a larger text, derived readers on the stack, round trips with maps |
 | [Measurement system](roadmap/measurement-system.md) | A successor to `bench/`: experiments as files, statistics built in, results stored once, requests approved before they run |
+| [Derived cursor readers](roadmap/derived-cursor-readers.md) | Measure and prove a specialised path for records read with `deriving FromJson` |
 | [Application evaluation](roadmap/application-evaluation.md) | JsonLib in nine existing Lean tools: integration effort, correctness and end-to-end performance |
 | [Policy for the benchmark machine](roadmap/bench-machine-policy.md) | Who may ask for a run, what the machine builds and how much, and how to check that results came from it (a draft, questions open) |
 | [First release](roadmap/first-release.md) | Version 0.1.0, a tag, and a listing on Reservoir |
