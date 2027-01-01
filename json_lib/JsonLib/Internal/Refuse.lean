@@ -16,6 +16,7 @@ public import JsonLib.Errors
 public import JsonLib.Options
 public import Std.Data.TreeSet
 public import Std.Data.TreeSet.Lemmas
+import JsonLib.Internal.CRoutine
 
 @[expose] public section
 
@@ -745,34 +746,79 @@ theorem refusedChecked?_eq {a : ByteArray} {o : ReadOptions} {t : Array Nat} (hs
   fun_induction refused? a o t p found <;>
     rw [refusedChecked?] <;> first | rw [ite_eq_right (by omega)] | simp_all +zetaDelta [repeatedNameIn?_eq hs]
 
-/-- `refusedChecked?` where only repeated names are refused: only objects are looked at, until one has a repeated name. -/
+/-- The first object from the entry `p` on of which `scanNames` does not see that its names are distinct, and `t.size` if there is
+none. -/
+def unsureObject (a : @& ByteArray) (t : @& Array Nat) (p : Nat) : Nat :=
+  if p < t.size then
+    if kindAt t p = kObject ∧ scanNames a t (p + 1) (stopAt t p) (p + 1) 0 0 ≠ 0 then p else unsureObject a t (p + 1)
+  else t.size
+termination_by t.size - p
+
+/-! In C (`c/routines.c`): the walk over the entries and `scanNames` with its mask in words of the machine, the names compared with
+`memcmp`. Where an entry is not a scalar, or a name reaches beyond the text, it calls `unsureObjectLean`, compiled from
+`unsureObject` before the `csimp` lemma. -/
+
+c_routine @[export json_lib_unsure_object_lean] def unsureObjectLean (a : ByteArray) (t : Array Nat) (p : Nat) : Nat :=
+  unsureObject a t p
+c_routine @[extern "json_lib_unsure_object"] def unsureObjectC (a : @& ByteArray) (t : @& Array Nat) (p : @& Nat) : Nat :=
+  unsureObject a t p
+c_routine @[csimp] theorem unsureObject_c : @unsureObject = @unsureObjectC := rfl
+
+theorem unsureObject_lt {a : ByteArray} {t : Array Nat} {p : Nat} (h : unsureObject a t p < t.size) :
+    p ≤ unsureObject a t p ∧ kindAt t (unsureObject a t p) = kObject := by
+  fun_induction unsureObject a t p with
+  | case1 p _ hk => exact ⟨Nat.le_refl p, hk.1⟩
+  | case2 p _ _ ih => have := ih h; exact ⟨by omega, this.2⟩
+  | case3 => omega
+
+/-- `refusedChecked?` where only repeated names are refused: only objects are looked at, until one has a repeated name, and of
+those only the ones `unsureObject` stops at are looked at again. -/
 def refusedNamesFast? (a : @& ByteArray) (o : ReadOptions) (t : @& Array Nat) (hs : StringsEnd a t) (p : Nat) :
     Option (Nat × ParseError.Kind) :=
-  if p < t.size then
-    if kindAt t p = kObject then
-      match repeatedNameIn? a (o.loneSurrogates == .replace) t hs (p + 1) (stopAt t p) with
-      | none => refusedNamesFast? a o t hs (p + 1)
-      | some _ => refusedChecked? a o t hs p none
-    else refusedNamesFast? a o t hs (p + 1)
+  let q := unsureObject a t p
+  if _ : q < t.size then
+    match repeatedNameIn? a (o.loneSurrogates == .replace) t hs (q + 1) (stopAt t q) with
+    | none => refusedNamesFast? a o t hs (q + 1)
+    | some _ => refusedChecked? a o t hs q none
   else none
 termination_by t.size - p
+decreasing_by have := (unsureObject_lt ‹_›).1; omega
+
+theorem refusedChecked?_unsure {a : ByteArray} {o : ReadOptions} {t : Array Nat} (hs : StringsEnd a t)
+    (hl : o.loneSurrogates ≠ .reject) (hr : o.repeatedNames = .reject) (p : Nat) :
+    refusedChecked? a o t hs p none = refusedChecked? a o t hs (unsureObject a t p) none := by
+  have hl' : (o.loneSurrogates == .reject) = false := by simpa using hl
+  fun_induction unsureObject a t p with
+  | case1 => rfl
+  | case2 p hp hk ih =>
+    rw [← ih, refusedChecked?.eq_1 a o t hs p, ite_eq_left hp]
+    by_cases ho : kindAt t p = kObject
+    · have hz : scanNames a t (p + 1) (stopAt t p) (p + 1) 0 0 = 0 := by
+        exact Decidable.byContradiction fun hne => hk ⟨ho, hne⟩
+      have hn : repeatedNameIn? a (o.loneSurrogates == .replace) t hs (p + 1) (stopAt t p) = none := by
+        simp only [repeatedNameIn?, hz, ite_true]
+      have hs' : kindAt t p ≠ kString := by rw [ho]; decide
+      simp only [hs', ho, hr, hn, ite_true, ite_false, beq_self_eq_true, Option.map_none, earlier]
+      rfl
+    · simp only [ho, hl', Bool.false_and, ite_false, earlier]
+      split <;> rfl
+  | case3 p hp =>
+    rw [refusedChecked?.eq_1 a o t hs p, ite_eq_right hp, refusedChecked?.eq_1 a o t hs t.size,
+      ite_eq_right (Nat.lt_irrefl _)]
 
 theorem refusedNamesFast?_eq {a : ByteArray} {o : ReadOptions} {t : Array Nat} (hs : StringsEnd a t)
     (hl : o.loneSurrogates ≠ .reject) (hr : o.repeatedNames = .reject) (p : Nat) :
     refusedNamesFast? a o t hs p = refusedChecked? a o t hs p none := by
-  have hl' : (o.loneSurrogates == .reject) = false := by simpa using hl
   fun_induction refusedNamesFast? a o t hs p with
-  | case1 p hp hk hn ih =>
-    rw [ih, refusedChecked?.eq_1 a o t hs p, ite_eq_left hp]
-    simp only [hk, hr, hn, ite_true, beq_self_eq_true, Option.map_none, earlier]
+  | case1 p q hq hn ih =>
+    have hk : kindAt t q = kObject := (unsureObject_lt hq).2
+    have hs' : kindAt t q ≠ kString := by rw [hk]; decide
+    rw [ih, refusedChecked?_unsure hs hl hr p, refusedChecked?.eq_1 a o t hs q, ite_eq_left hq]
+    simp only [hs', hk, hr, hn, ite_true, beq_self_eq_true, Option.map_none, earlier]
     rfl
-  | case2 p hp hk q hq => rfl
-  | case3 p hp hk ih =>
-    rw [ih, refusedChecked?.eq_1 a o t hs p, ite_eq_left hp]
-    simp only [hk, hl', Bool.false_and, ite_false, earlier]
-    split <;> rfl
-  | case4 p hp =>
-    rw [refusedChecked?.eq_1 a o t hs p, ite_eq_right hp]
+  | case2 p q hq _ _ => rw [refusedChecked?_unsure hs hl hr p]
+  | case3 p q hq =>
+    rw [refusedChecked?_unsure hs hl hr p, refusedChecked?.eq_1 a o t hs q, ite_eq_right hq]
 
 /-- `objection?`, for the index `t` of `a`. -/
 def objectionChecked? (a : @& ByteArray) (o : ReadOptions) (t : @& Array Nat) (hs : StringsEnd a t) :

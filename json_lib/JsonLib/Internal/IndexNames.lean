@@ -332,12 +332,11 @@ theorem fresh_none (hs : StringsEnd a T) (replace : Bool) {o : Nat} (h : Fresh a
 theorem refusedNamesFast?_none {o : ReadOptions} (hs : StringsEnd a T)
     (h : ∀ p < T.size, kindAt T p = kObject → Fresh a T p) (p : Nat) : refusedNamesFast? a o T hs p = none := by
   fun_induction refusedNamesFast? a o T hs p with
-  | case1 p hp hk hn ih => exact ih
-  | case2 p hp hk q hq =>
-    rw [repeatedNameIn?_eq, fresh_none hs _ (h p hp hk)] at hq
-    cases hq
-  | case3 p hp hk ih => exact ih
-  | case4 p hp => rfl
+  | case1 p q hq hn ih => exact ih
+  | case2 p q hq _ hsome =>
+    rw [repeatedNameIn?_eq, fresh_none hs _ (h q hq (unsureObject_lt hq).2)] at hsome
+    cases hsome
+  | case3 p q hq => rfl
 
 /-- The names before `lim` of the object whose first name is at `first` are without escapes, distinct, and not empty. -/
 def ChainOk (a : ByteArray) (T : Array Nat) (first lim : Nat) : Prop :=

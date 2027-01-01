@@ -395,6 +395,121 @@ LEAN_EXPORT uint8_t json_lib_equal_from(b_lean_obj_arg a, size_t i, b_lean_obj_a
     return 1;
 }
 
+/* ---- Repeated names ----
+
+   `JsonLib.Internal.unsureObjectC a t p` = `unsureObject a t p` (`JsonLib/Internal/Refuse.lean`): the first object from the entry
+   `p` on of which `scanNames` does not see that its names are distinct, and the size of `t` if there is none. The entries are read
+   as the words they box: every scalar entry is below 2^63, where `restOf x` is `x >> 41` and `firstOf x` is `x & (2^41 - 1)`.
+   Where an entry is not a scalar, where `p` is not, or where a name that is compared reaches beyond the text, it calls
+   `unsureObjectLean`, which is `unsureObject` compiled from Lean, from the entry it has come to: `unsureObject a t p` is
+   `unsureObject a t (p + 1)` for each entry `p` that it passes. Positions are below the size of `t`, and each `rest` below 2^22, so
+   that no sum below wraps around. */
+
+extern lean_obj_res json_lib_unsure_object_lean(lean_obj_arg a, lean_obj_arg t, lean_obj_arg p);
+
+/* `sizeAt t q` from the entry `y` at `q` (0 beyond the end): its `rest` for an array or an object, else 1. */
+static inline size_t names_size(uint64_t y) { uint64_t k = y & 7; return (k == 2 || k == 3) ? (size_t)(y >> 41) : 1; }
+
+/* `after t (q + 1)`: the name after the one at `q`, past its value. `q + 1 <= n`. */
+static inline size_t names_next(lean_object * const * e, size_t n, size_t q, int * bad) {
+    size_t v = q + 1;
+    if (v >= n) return v + 1;
+    lean_object * o = e[v];
+    if (!lean_is_scalar(o)) { *bad = 1; return 0; }
+    return v + names_size(lean_unbox(o));
+}
+
+/* `compareNames a t p q` for the entries `x` at `p` and `y` at `q`: 1 if the two names have the same length and bytes, else 0. */
+static inline size_t names_compare(uint8_t const * d, size_t size, uint64_t x, uint64_t y, int * bad) {
+    size_t i = (size_t)((x & 0x1FFFFFFFFFFULL) >> 3) + 1;
+    size_t j = (size_t)((y & 0x1FFFFFFFFFFULL) >> 3) + 1;
+    size_t sx = (size_t)(2 * (i - 1) + (x >> 41)) / 2, sy = (size_t)(2 * (j - 1) + (y >> 41)) / 2;
+    size_t m = (sx ? sx - 1 : 0) - i; /* wraps around as `USize` subtraction in the definition does */
+    if (m != (sy ? sy - 1 : 0) - j) return 0;
+    if (i > size || m > size - i || j > size || m > size - j) { *bad = 1; return 0; }
+    return __builtin_memcmp(d + i, d + j, m) == 0;
+}
+
+/* `earlierSameFast a t p first` for the entry `x` at `p`: 1 if a name before it is the same, 2 if two names of the same length of
+   more than 126 bytes would have to be compared, else 0. */
+static inline size_t names_earlier(uint8_t const * d, size_t size, lean_object * const * e, size_t n, size_t p, uint64_t x,
+        size_t q, int * bad) {
+    uint64_t rp = x >> 41;
+    while (q < p) {
+        lean_object * o = e[q]; /* q < p < n */
+        if (!lean_is_scalar(o)) { *bad = 1; return 0; }
+        uint64_t y = lean_unbox(o);
+        uint64_t rq = y >> 41;
+        if (rq != rp && rq != 0 && rp != 0) { q = names_next(e, n, q, bad); if (*bad) return 0; continue; }
+        if (rp >= 256) return 2;
+        size_t c = names_compare(d, size, x, y, bad);
+        if (*bad) return 0;
+        if (c) return 1;
+        q = names_next(e, n, q, bad);
+        if (*bad) return 0;
+    }
+    return 0;
+}
+
+/* `scanNames a t first stop first 0 0`: 0 if the names are distinct, 1 if undecided, `p + 2` if the name at `p` stands before. */
+static inline size_t names_scan(uint8_t const * d, size_t size, lean_object * const * e, size_t n, size_t first, size_t stop,
+        int * bad) {
+    uint64_t mask = 0;
+    size_t count = 0;
+    size_t p = first;
+    while (p < stop && p < n) {
+        lean_object * o = e[p];
+        if (!lean_is_scalar(o)) { *bad = 1; return 0; }
+        uint64_t x = lean_unbox(o);
+        uint64_t r = x >> 41;
+        uint64_t v = 2 * ((x & 0x1FFFFFFFFFFULL) >> 3) + r; /* `stringAt` */
+        if (!((x & 7) == 1 && v % 2 == 0 && v != 0 && r != 0 && count < 64)) return 1;
+        /* `nameSig` */
+        size_t i = (size_t)((x & 0x1FFFFFFFFFFULL) >> 3) + 1;
+        uint64_t len = r / 2 >= 2 ? r / 2 - 2 : 0;
+        uint64_t sig = r;
+        if (len != 0) {
+            size_t k = i + (size_t)(len - 1);
+            sig += 7 * (uint64_t)(i < size ? d[i] : 0) + 31 * (uint64_t)(k < size ? d[k] : 0);
+        }
+        sig %= 63;
+        size_t next = names_next(e, n, p, bad);
+        if (*bad) return 0;
+        if ((mask >> sig) & 1) {
+            size_t c = names_earlier(d, size, e, n, p, x, first, bad);
+            if (*bad) return 0;
+            if (c == 1) return p + 2;
+            if (c != 0) return 1;
+        } else mask |= (uint64_t)1 << sig;
+        count++;
+        p = next;
+    }
+    return 0;
+}
+
+LEAN_EXPORT lean_obj_res json_lib_unsure_object(b_lean_obj_arg a, b_lean_obj_arg t, b_lean_obj_arg po) {
+    size_t n = lean_array_size(t);
+    if (!lean_is_scalar(po)) { lean_inc(a); lean_inc(t); lean_inc(po); return json_lib_unsure_object_lean(a, t, po); }
+    size_t p = lean_unbox(po);
+    lean_object * const * e = lean_array_cptr(t);
+    uint8_t const * d = lean_sarray_cptr(a);
+    size_t size = lean_sarray_size(a);
+    for (; p < n; p++) {
+        lean_object * o = e[p];
+        if (!lean_is_scalar(o)) goto slow;
+        uint64_t x = lean_unbox(o);
+        if ((x & 7) != 3) continue;
+        int bad = 0;
+        size_t r = names_scan(d, size, e, n, p + 1, p + (size_t)(x >> 41), &bad);
+        if (bad) goto slow;
+        if (r != 0) return lean_usize_to_nat(p);
+    }
+    return lean_usize_to_nat(n);
+slow:
+    lean_inc(a); lean_inc(t);
+    return json_lib_unsure_object_lean(a, t, lean_usize_to_nat(p));
+}
+
 /* ---- Strings written ---- */
 
 /* `s` with room for `extra` more bytes, not shared: `s` itself if it is not shared and has the room, otherwise a copy whose

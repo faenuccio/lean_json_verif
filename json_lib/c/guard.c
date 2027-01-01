@@ -83,6 +83,15 @@ LEAN_EXPORT uint8_t json_lib_equal_from(b_lean_obj_arg a, size_t i, b_lean_obj_a
     return r;
 }
 
+lean_obj_res json_lib_unsure_object_unguarded(b_lean_obj_arg a, b_lean_obj_arg t, b_lean_obj_arg po);
+LEAN_EXPORT lean_obj_res json_lib_unsure_object(b_lean_obj_arg a, b_lean_obj_arg t, b_lean_obj_arg po) {
+    lean_object * c = copy(a), * d = copy(t);
+    lean_obj_res r = json_lib_unsure_object_unguarded(c, d, po);
+    release(c, "json_lib_unsure_object");
+    release(d, "json_lib_unsure_object");
+    return r;
+}
+
 lean_obj_res json_lib_push_string_unguarded(uint8_t ascii, lean_obj_arg out, b_lean_obj_arg s);
 LEAN_EXPORT lean_obj_res json_lib_push_string(uint8_t ascii, lean_obj_arg out, b_lean_obj_arg s) {
     lean_object * d = copy(s);

@@ -26,7 +26,7 @@ def instrumentFlags : Array String :=
 
 /-- The routines that `c/guard.c` calls on copies of what they borrow, under `sanitize`. -/
 def guarded : Array String := #["json_lib_slice", "json_lib_extract", "json_lib_of_bytes", "json_lib_of_bytes_at",
-  "json_lib_equal_from", "json_lib_push_string", "json_lib_scalar_end", "json_lib_push_run", "json_lib_float_at",
+  "json_lib_equal_from", "json_lib_unsure_object", "json_lib_push_string", "json_lib_scalar_end", "json_lib_push_run", "json_lib_float_at",
   "json_lib_float_of", "json_lib_string_end", "json_lib_string_end_at", "json_lib_index_text", "json_lib_index_text_at"]
 
 /-- `-K leanlib=DIR`: the directory of the C libraries of the Lean toolchain (GMP, libuv), `$(lean --print-prefix)/lib`, which

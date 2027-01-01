@@ -46,6 +46,10 @@ def pushStringDirect : Bool → String → String → String := in_c% pushString
 /-- `floatOf` compiled from its definition in Lean, where the routines in C are in; compiled here, `floatOf` is the routine. -/
 def floatOfRef : Bool → Nat → Int → Float := in_c% JsonNumber.floatOfLean else JsonNumber.floatOf
 
+/-- `unsureObject` compiled from its definition in Lean, where the routines in C are in; compiled here, `unsureObject` is the
+routine. -/
+def unsureRef : ByteArray → Array Nat → Nat → Nat := in_c% unsureObjectLean else unsureObject
+
 /-- The routine in C for runs of scalars itself, where it is in. -/
 def pushRunDirect : Bool → Bool → Array String → Array JsonLib.Json → Nat → Nat → String → String :=
   in_c% pushRunC else pushRun
@@ -1049,6 +1053,112 @@ def runBounds (t : Tally) (r : Rng) : IO (Tally × Rng) := do
   IO.println s!"direct tests at the bounds: {t.count - t0.count} comparisons, {t.failures - t0.failures} failures"
   return (t, r)
 
+/-! ## The first object whose names are not seen to be distinct
+
+`unsureObject` (`json_lib_unsure_object`) walks the index after the names of each object. Texts with many names: names from a few
+letters, which repeat and share the number that `scanNames` keeps for them; names of 127 and 128 bytes, the same length beyond 126
+bytes, which leave an object undecided; escapes; objects of up to 70 names, beyond the 64 that `scanNames` looks at. Then the index
+with an entry changed (to a `Nat` that is not a scalar, a longer name, another kind) and the text cut, so that a name reaches
+beyond it: the routine hands these to Lean. -/
+
+/-- A name with its quotation marks. -/
+def namePool : Array (Array UInt8) :=
+  #["\"a\"", "\"b\"", "\"ab\"", "\"ba\"", "\"abc\"", "\"acb\"", "\"\"", "\"id\"", "\"ID\"", "\"a\\n\"", "\"\\u0061\""].map bytes ++
+  #[bytes ("\"" ++ String.ofList (List.replicate 127 'a') ++ "\""), bytes ("\"" ++ String.ofList (List.replicate 128 'a') ++ "\""),
+    bytes ("\"" ++ String.ofList (List.replicate 127 'a') ++ "b\""), bytes ("\"b" ++ String.ofList (List.replicate 127 'a') ++ "\""),
+    bytes ("\"" ++ String.ofList (List.replicate 60 'a') ++ "\"")]
+
+/-- A text with many names, nested up to `depth`. -/
+partial def namesJson (r : Rng) (depth : Nat) : Array UInt8 × Rng := Id.run do
+  let mut r := r
+  let (k, r1) := r.below (if depth = 0 then 2 else 6); r := r1
+  if k = 0 then return (bytes "1", r)
+  if k = 1 then return (bytes "\"v\"", r)
+  let (wide, r2) := r.below 6; r := r2
+  let (n, r3) := r.below (if wide = 0 then 71 else 9); r := r3
+  let (letters, r4) := r.below 3; r := r4
+  let isArray := k = 5
+  let mut out : Array UInt8 := if isArray then #[0x5B] else #[0x7B]
+  for c in [0:n] do
+    if c > 0 then out := out.push 0x2C
+    if !isArray then
+      let (m, r5) := r.below 3; r := r5
+      if m = 0 then
+        let (name, r6) := r.pick namePool; r := r6
+        out := out ++ name
+      else
+        let (len, r6) := r.below (if wide = 0 then 4 else 7); r := r6
+        out := out.push 0x22
+        for _ in [0:len] do
+          let (l, r7) := r.below (letters + 2); r := r7
+          out := out.push (0x61 + l.toUInt8)
+        out := out.push 0x22
+      out := out.push 0x3A
+    let (v, r8) := namesJson r (depth - 1); r := r8
+    out := out ++ v
+  out := out.push (if isArray then 0x5D else 0x7D)
+  return (out, r)
+
+/-- `unsureObject` on the index `t` of `a` from every entry and from entries far beyond. -/
+def checkUnsure (t : Tally) (a : ByteArray) (tbl : Array Nat) : IO Tally := do
+  let mut t := t
+  for p in (List.range (tbl.size + 3)) ++ [2 ^ 63 - 1, 2 ^ 63, 2 ^ 64 + 5] do
+    t ← t.check "unsureObject" (unsureObject a tbl p == unsureRef a tbl p) fun _ => s!"{a} {tbl} {p}"
+  return t
+
+/-- The index of `a`, complete or not. -/
+def tableOf (a : ByteArray) : Array Nat :=
+  match indexText a with
+  | .complete t => t
+  | .stopped _ _ t _ => t
+
+/-- `unsureObject` on `count` texts with many names, each also with an entry of its index changed and cut. -/
+def runUnsure (t : Tally) (r : Rng) (count : Nat) : IO (Tally × Rng) := do
+  let mut t := t
+  let mut r := r
+  for _ in [0:count] do
+    let (depth, r1) := r.below 4; r := r1
+    let (txt, r2) := namesJson r (depth + 1); r := r2
+    let a : ByteArray := ⟨txt⟩
+    let tbl := tableOf a
+    t ← checkUnsure t a tbl
+    -- an entry changed
+    if tbl.size > 0 then
+      let (q, r3) := r.below tbl.size; r := r3
+      let (how, r4) := r.below 5; r := r4
+      let (x, r5) := r.next; r := r5
+      let e := tbl[q]!
+      let e' := if how = 0 then 2 ^ 63 + x.toNat else if how = 1 then e + (x.toNat % 300) * 2 ^ 41
+        else if how = 2 then (e - e % 8) + x.toNat % 8 else if how = 3 then x.toNat % 2 ^ 63 else 0
+      t ← checkUnsure t a (tbl.set! q e')
+    -- the text cut, the index kept
+    let (cut, r6) := r.below (txt.size + 1); r := r6
+    t ← checkUnsure t ⟨txt.extract 0 cut⟩ tbl
+  return (t, r)
+
+/-- `unsureObject` at the bounds: no entries, an index of entries that are not scalars, positions beyond, and an index of random
+numbers. -/
+def runUnsureBounds (t : Tally) (r : Rng) : IO (Tally × Rng) := do
+  let mut t := t
+  let mut r := r
+  t ← checkUnsure t ByteArray.empty #[]
+  t ← checkUnsure t ⟨bytes "{\"a\":1}"⟩ #[2 ^ 64, 2 ^ 63]
+  for _ in [0:2000] do
+    let (n, r1) := r.below 12; r := r1
+    let mut tbl : Array Nat := #[]
+    for _ in [0:n] do
+      let (x, r2) := r.next; r := r2
+      let (k, r3) := r.below 4; r := r3
+      -- small positions and lengths, so that the entries point into the text
+      tbl := tbl.push (if k = 0 then x.toNat else (x.toNat % 64) * 8 + (if k = 1 then 3 else 1) + (x.toNat / 64 % 16) * 2 ^ 41)
+    let (m, r4) := r.below 80; r := r4
+    let mut a : Array UInt8 := #[]
+    for _ in [0:m] do
+      let (x, r5) := r.next; r := r5
+      a := a.push (if x % 3 = 0 then 0x22 else if x % 3 = 1 then 0x61 else x.toUInt8)
+    t ← checkUnsure t ⟨a⟩ tbl
+  return (t, r)
+
 /-! ## A random differential fuzzer
 
 `lake exe growth fuzz <seconds> <seed>` calls the routines for that long on inputs drawn from the seed, each against the same
@@ -1166,6 +1276,9 @@ def fuzzOne (t : Tally) (r : Rng) (k : Nat) : IO (Tally × Rng × String) := do
       txt := if p < txt.size then txt.set! p x.toUInt8 else txt.push x.toUInt8
     let x ← checkIndex { t } ⟨txt⟩
     return (x.t, r, "indexText")
+  | 10 =>
+    let (t', r') ← runUnsure t r 1
+    return (t', r', "unsureObject")
   | _ =>
     let (n, r1) := r.below 40; r := r1
     let mut vs : Array Json := #[]
@@ -1199,14 +1312,14 @@ def fuzz (seconds seed : Nat) : IO Tally := do
   let mut counts : Counts := {}
   let mut rounds := 0
   while (← IO.monoMsNow) - start < seconds * 1000 do
-    for k in [0:10] do
+    for k in [0:11] do
       let (t', r', name) ← fuzzOne t r k
       t := t'; r := r'
       counts := counts.insert name (counts.getD name 0 + 1)
     rounds := rounds + 1
     if t.failures ≥ 20 then break
   let parts := counts.toList.mergeSort (fun a b => a.1 ≤ b.1) |>.map fun (n, c) => s!"{n} {c}"
-  IO.println s!"fuzz (routines in C: {if inC then "on" else "off"}, seed {seed}, levels {levels}): {rounds * 10} inputs \
+  IO.println s!"fuzz (routines in C: {if inC then "on" else "off"}, seed {seed}, levels {levels}): {rounds * 11} inputs \
     ({", ".intercalate parts}), {t.count} comparisons, {t.failures} failures"
   return t
 
@@ -1404,6 +1517,11 @@ def run : IO Tally := do
   t ← t.check "growing, the routines themselves" (same s ref) fun _ => "a string grown by all the numbers"
   -- runs of scalars in the writer
   let (t', r') ← runWriter t r
+  t := t'; r := r'
+  -- the first object whose names are not seen to be distinct
+  let (t', r') ← runUnsure t r 4000
+  t := t'; r := r'
+  let (t', r') ← runUnsureBounds t r
   t := t'; r := r'
   -- the bounds that the checks above do not reach
   let (t', r') ← runBounds t r
