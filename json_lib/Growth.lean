@@ -1103,9 +1103,6 @@ def measureAll (args : List String) : IO UInt32 := do
   unless lastHolds () do
     IO.eprintln "wrong: the last entry of a document is not the one that is meant"
     return 3
-  unless typedHold () do
-    IO.eprintln "wrong: typed lines or a part of a text read in place"
-    return 3
   let nothing ← empty
   unless nothing.isEmpty do
     IO.eprintln s!"these measure nothing: {nothing}"
@@ -1171,6 +1168,11 @@ def main (args : List String) : IO UInt32 := do
   if args == ["routines"] then
     IO.println s!"by check:\n{"\n".intercalate t.breakdown}"
     return 0
+  -- Here, not in the process under the limit of memory: `readLinesParallel` with several tasks starts threads, which the limit
+  -- leaves no room for. The measurements there read typed lines with one task, which starts none.
+  unless Growth.typedHold () do
+    IO.eprintln "wrong: typed lines or a part of a text read in place"
+    return 1
   let code ← (← IO.Process.spawn {
     cmd := "sh", args := #["-c", "ulimit -d 5242880 && exec \"$0\" \"$@\"", (← IO.appPath).toString] ++ args
     env := #[("GROWTH_LIMITED", some "1")] }).wait

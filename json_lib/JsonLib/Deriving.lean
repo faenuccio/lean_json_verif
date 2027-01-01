@@ -22,11 +22,10 @@ give the name of a field to which its parents give different names.
 Not derived, with an error that says so: types defined by mutual recursion, families of types, types with proofs or with a part
 whose type depends on another part, types outside `Type`, and types with a default that a tactic finds, `a : Nat := by …`.
 
-The generated definition contains the term `jsonReader% n in f`, which is elaborated here; its parts are in `Fields.lean`. A structure
-that is not recursive also gets a reader from the text, `jsonText% f`, with the proof of its law, `jsonTextLaw% f`; their parts are in
-`Internal/FromFields.lean`, and the proof that it reads in a window as in the text, `jsonTextLocal% f`
-    (`Internal/DerivedWindow.lean`). The
-other types read from the text give up at once, and are read by way of the index.
+The generated definition contains the term `jsonReader% n in f`, which is elaborated here; its parts are in `Fields.lean`. A
+structure that is not recursive also gets a reader from the text, `jsonText% f`, with the proof of its law, `jsonTextLaw% f`, whose
+parts are in `Internal/FromFields.lean`, and the proof that it reads in a window as in the text, `jsonTextLocal% f`, whose parts
+are in `Internal/DerivedWindow.lean`. The other types read from the text give up at once, and are read by way of the index.
 -/
 module
 

@@ -522,10 +522,12 @@ Typed lines give each line as a value of a type `α` with `FromJson`, or its err
 `foldLines α h f init o blocks` for a stream and `readLinesParallel α a f o tasks` for a text in memory, with `tasks := 1` for no
 task. They give `f` exactly what the loops over documents give, with each document decoded by `Doc.decode?` (the guarantee
 `lines_typed`): the same values, the same errors, and positions with the line of the whole text. Where a line lies inside one
-piece and the options allow it (no limits, `repeatedNames` and `loneSurrogates` not `.reject`, no `skipBom`), the reader from the
-text of the instance reads the line in place, with no copy and no index; where it does not read the whole line, the line is read as
-`Doc.foldLines` reads it. `fromSlice? α a start stop o` is the same for one part of a text: it gives what `fromBytes? α
-(a.extract start stop) o` gives (`slice_bytes`), and reads the part in place where it can. That reading in place gives the value of
+piece and the options allow it (no limits, `repeatedNames` and `loneSurrogates` not `.reject`, and with `skipBom` not the first
+line), the reader from the text of the instance reads the line in place, with no copy and no index; where it does not read the
+whole line, the line is read as `Doc.foldLines` reads it. The checks for a blank line and for white space after the value look at
+no byte beyond the line, so runs of blank lines take time in proportion to their length. `fromSlice? α a start stop o` is the same
+for one part of a text, with no `skipBom`: it gives what `fromBytes? α (a.extract start stop) o` gives (`slice_bytes`), and reads
+the part in place where it can. That reading in place gives the value of
 the copy is proved for the reader of every instance, derived, of the library or written by hand (`slice_text`).
 
 | ns for each line, 200 000 records (Apple M5 Pro, all in Lean) | 4 fields, 45 bytes | 10 fields, 168 bytes |

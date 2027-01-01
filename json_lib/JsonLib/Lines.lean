@@ -212,12 +212,14 @@ def decodeIn? (α : Type) [FromJson α] (o : ReadOptions) (number : Nat) (line p
 /-- `decodeIn?`, as it is compiled: if the line lies inside `piece` and is not blank, and the options allow it (`sliceFits`),
 the reader from the text reads it in place; where it does not read the whole line, the line is copied and read by way of the
 index. The tests for a blank line and for white space after the value look at no byte from `j` on (`wsTo`), so that a run of
-blank lines costs time in proportion to its length. `sliceFits` asks for no byte order mark to skip, so that the options of the
-line are `o` (`options_of_fits`), and no copy of them is made for each line. -/
+blank lines costs time in proportion to its length. The options of the line are `options o number`, which skip no byte order
+mark after the first line; where `o` skips none, they are `o` itself (`options_of_noBom`), and no copy of them is made for each
+line. -/
 def decodeInFast? (α : Type) [inst : FromJson α] (o : ReadOptions) (number : Nat) (line piece : ByteArray) (i j : Nat) :
     Option (Nat × Except ReadError α) :=
-  if line.size == 0 && sliceFits piece i j o && !wsTo piece i j then
-    match inst.fromText.text o piece i.toUSize with
+  let o' := if o.skipBom then options o number else o
+  if line.size == 0 && sliceFits piece i j o' && !wsTo piece i j then
+    match inst.fromText.text o' piece i.toUSize with
     | .ok x e => if e.toNat ≤ j && wsTo piece e.toNat j then some (number, .ok x) else decodeIn? α o number line piece i j
     | .fail => decodeIn? α o number line piece i j
   else decodeIn? α o number line piece i j
@@ -225,10 +227,7 @@ def decodeInFast? (α : Type) [inst : FromJson α] (o : ReadOptions) (number : N
 theorem options_limits_tl (o : ReadOptions) (k : Nat) : (options o k).limits = o.limits := by
   unfold options; split <;> rfl
 
-theorem options_of_fits {piece : ByteArray} {i j : Nat} {o : ReadOptions} (h : sliceFits piece i j o = true) (k : Nat) :
-    options o k = o := by
-  simp only [sliceFits, Bool.and_eq_true, Bool.not_eq_true'] at h
-  have hb : o.skipBom = false := h.1.1.1.2
+theorem options_of_noBom {o : ReadOptions} (hb : o.skipBom = false) (k : Nat) : options o k = o := by
   unfold options; split
   · rfl
   · rcases o with ⟨_, _, _, _, _⟩; simp only at hb; subst hb; rfl
@@ -278,18 +277,21 @@ theorem decodeIn?_of_text {α : Type} [inst : FromJson α] {o : ReadOptions} {nu
 
 @[csimp] theorem decodeIn?_fast : @decodeIn? = @decodeInFast? := by
   funext α inst o number line piece i j
-  simp only [decodeInFast?]
+  have ho : (if o.skipBom = true then options o number else o) = options o number := by
+    rcases hb : o.skipBom with _ | _
+    · rw [ite_eq_right (by simp)]; exact (options_of_noBom hb number).symm
+    · rw [ite_eq_left rfl]
+  dsimp only [decodeInFast?]
+  rw [ho]
   split
   · next hc =>
     simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hc
     obtain ⟨⟨hl, hf⟩, hk⟩ := hc
-    have ho := options_of_fits hf number
     split
     · next x e h =>
       split
       · next hc2 =>
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hc2
-        rw [← ho] at hf h
         exact decodeIn?_of_text hl hf hk h hc2.1 hc2.2
       · rfl
     · rfl
