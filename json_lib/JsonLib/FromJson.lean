@@ -10,6 +10,7 @@ module
 public import JsonLib.Json
 public import JsonLib.Internal.Checked
 public import JsonLib.Internal.FromText
+public import JsonLib.Internal.TextWindow
 public meta import JsonLib.Internal.Tag
 
 @[expose] public section
@@ -143,16 +144,16 @@ end Doc.Node
 
 @[always_inline] instance : FromJson Bool where
   read n := n.bool?
-  fromText := ⟨Internal.boolFromText, by exact Internal.boolFromText_law⟩
+  fromText := ⟨Internal.boolFromText, by exact Internal.boolFromText_law, Internal.boolFromText_local⟩
 @[always_inline] instance : FromJson String where
   read n := n.str?
-  fromText := ⟨Internal.stringFromText, by exact Internal.stringFromText_law⟩
+  fromText := ⟨Internal.stringFromText, by exact Internal.stringFromText_law, Internal.stringFromText_local⟩
 @[always_inline] instance : FromJson Nat where
   read n := n.nat?
-  fromText := ⟨Internal.natFromText, by exact Internal.natFromText_law⟩
+  fromText := ⟨Internal.natFromText, by exact Internal.natFromText_law, Internal.natFromText_local⟩
 @[always_inline] instance : FromJson Int where
   read n := n.int?
-  fromText := ⟨Internal.intFromText, by exact Internal.intFromText_law⟩
+  fromText := ⟨Internal.intFromText, by exact Internal.intFromText_law, Internal.intFromText_local⟩
 /-- A number, or one of the strings `"Infinity"`, `"-Infinity"` and `"NaN"`. The accessor `float?` takes only numbers. -/
 @[always_inline] instance : FromJson Float where
   read n := match n.float? with
@@ -166,7 +167,7 @@ end Doc.Node
           simp only [hk, ite_true, his]
           exact hx
         simp only [Doc.Node.float?, Doc.Node.num?, hk, show ¬ Internal.kString = Internal.kNumber by decide, ite_false,
-          Doc.Node.wrongType, Doc.Node.fail, hn]⟩
+          Doc.Node.wrongType, Doc.Node.fail, hn], Internal.floatFromText_local⟩
 @[always_inline] instance : FromJson JsonNumber := ⟨fun n => n.num?, none⟩
 @[always_inline] instance : FromJson Json := ⟨fun n => n.toJson, none⟩
 
@@ -242,13 +243,15 @@ theorem Internal.readArray_eq {α : Type} [FromJson α] {d : Doc} (n : d.Node) (
 
 @[always_inline] instance {α : Type} [FromJson α] : FromJson (Array α) where
   read n := n.readArray α
-  fromText := ⟨Internal.arrayFromText (FromJson.fromText (α := α)).text, by exact Internal.arrayFromText_law (FromJson.fromText (α := α)).law Internal.readStep_pushes Internal.readArray_eq⟩
+  fromText := ⟨Internal.arrayFromText (FromJson.fromText (α := α)).text, by exact Internal.arrayFromText_law (FromJson.fromText (α := α)).law Internal.readStep_pushes Internal.readArray_eq,
+    Internal.arrayFromText_local (FromJson.fromText (α := α)).loc⟩
 
 @[always_inline] instance {α : Type} [FromJson α] : FromJson (List α) where
   read n := match n.readArray α with | .ok xs => .ok xs.toList | .error e => .error e
   fromText := ⟨(FromJson.fromText (α := Array α)).text.map Array.toList,
     Internal.TextLaw.map (FromJson.fromText (α := Array α)).law Array.toList
-      (fun n xs h => by simp only [show n.readArray α = .ok xs from h])⟩
+      (fun n xs h => by simp only [show n.readArray α = .ok xs from h]),
+    Internal.map_local (FromJson.fromText (α := Array α)).loc Array.toList⟩
 
 /-- `null` is `none`. -/
 @[always_inline] instance {α : Type} [FromJson α] : FromJson (Option α) where
@@ -257,7 +260,8 @@ theorem Internal.readArray_eq {α : Type} [FromJson α] {d : Doc} (n : d.Node) (
   onMissing := some none
   fromText := ⟨Internal.optionFromText (FromJson.fromText (α := α)).text,
     Internal.optionFromText_law (FromJson.fromText (α := α)).law (fun n h => by simp only [h, ite_true])
-      (fun n x h hx => by simp only [h, hx]; rfl)⟩
+      (fun n x h hx => by simp only [h, hx]; rfl),
+    Internal.optionFromText_local (FromJson.fromText (α := α)).loc⟩
 
 /-- An array of two. -/
 @[always_inline] instance {α β : Type} [FromJson α] [FromJson β] : FromJson (α × β) where
@@ -277,7 +281,8 @@ theorem Internal.readArray_eq {α : Type} [FromJson α] {d : Doc} (n : d.Node) (
     else n.wrongType "array"
   fromText := ⟨Internal.pairFromText (FromJson.fromText (α := α)).text (FromJson.fromText (α := β)).text,
     Internal.pairFromText_law (FromJson.fromText (α := α)).law (FromJson.fromText (α := β)).law
-      (fun n hk h1 h2 h3 x y hx hy => by simp only [hk, ite_true, h1, h2, h3, and_self, hx, hy])⟩
+      (fun n hk h1 h2 h3 x y hx hy => by simp only [hk, ite_true, h1, h2, h3, and_self, hx, hy]),
+    Internal.pairFromText_local (FromJson.fromText (α := α)).loc (FromJson.fromText (α := β)).loc⟩
 
 /-! ## From a node -/
 

@@ -9,7 +9,7 @@ and its value is where `keyAt` says (`keyAt_nameAt`, `keyAt_key`); and where the
 -/
 module
 
-public import JsonLibVerif.CursorWinString
+public import JsonLibVerif.CursorWin
 
 public section
 

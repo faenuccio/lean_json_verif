@@ -57,18 +57,41 @@ structure TextLaw {α : Type u} (read : {d : Doc} → d.Node → d.Decode α) (f
     ∀ t : Array Nat, ∃ t' : Array Nat, Grows a i t t' ∧ (∀ st, go a .value i t st = go a .after e t' st) ∧
       ∀ d : Doc, d.bytes = a → d.options = o → Holds d t' t.size → read (node d t.size) = .ok x
 
-/-- A reader from the text for `α`, with its law against the reader `read` of an instance of `FromJson`. -/
+/-- `b` is the part of `a` from `s` on, of the size of `b`: the bytes of `b` are those of `a` from `s`, as `a.extract s stop`
+is (`JsonLib.Internal.TextWindow`). -/
+structure Win (a b : ByteArray) (s : USize) : Prop where
+  small : a.size < USize.size
+  le : s.toNat + b.size ≤ a.size
+  get : ∀ k (h : k < b.size), b[k] = a[s.toNat + k]'(by omega)
+
+/-- A reader that reads in a window as in the text where it ends inside the window: its end is not before where it starts, nor
+beyond the text, and in the window `b` of `a` from `s` it reads the same value, with the positions shifted by `s`. So it reads a
+line inside a larger text as it reads a copy of the line (`fromSlice?`). -/
+structure Local {α : Type u} (f : TextReader α) : Prop where
+  bound : ∀ {o : ReadOptions} {a : ByteArray} {i e : USize} {x : α}, f o a i = .ok x e → a.size < USize.size →
+    i.toNat ≤ e.toNat ∧ e.toNat ≤ a.size
+  win : ∀ {o : ReadOptions} {a b : ByteArray} {s i e : USize} {x : α}, Win a b s → s.toNat ≤ i.toNat → f o a i = .ok x e →
+    e.toNat ≤ s.toNat + b.size → f o b (i - s) = .ok x (e - s)
+
+/-- A reader from the text for `α`, with its law against the reader `read` of an instance of `FromJson`, and the proof that it
+reads in a window as in the text (`Local`). -/
 class FromText (α : Type u) (read : {d : Doc} → d.Node → d.Decode α) : Type u where
   text : TextReader α
   law : TextLaw read text
+  loc : Local text
 
 /-- A reader that gives up at once obeys every law. -/
 theorem TextLaw.fail {α : Type u} (read : {d : Doc} → d.Node → d.Decode α) : TextLaw read fun _ _ _ => .fail :=
   ⟨fun h => by cases h⟩
 
+/-- A reader that gives up at once reads in every window as in the text. -/
+theorem Local.fail {α : Type u} : Local (α := α) fun _ _ _ => .fail where
+  bound h := by cases h
+  win _ _ h := by cases h
+
 /-- The reader of every instance of `FromJson` that has no other: it gives up at once, and the index is made. -/
 instance (priority := low) FromText.giveUp {α : Type u} {read : {d : Doc} → d.Node → d.Decode α} : FromText α read :=
-  ⟨fun _ _ _ => .fail, TextLaw.fail read⟩
+  ⟨fun _ _ _ => .fail, TextLaw.fail read, Local.fail⟩
 
 /-! ## The whole text -/
 
@@ -497,7 +520,8 @@ theorem byteKind_null {b : UInt8} (h : byteKind b = kNull) : b = 0x6E := by
   split at h; · cases h
   cases h
 
-/-- `null`, or a value of the reader `f`. -/
+/-- `null`, or a value of the reader `f`, which ends after the white space before it: so the reader reads in a window as in the
+text (`optionFromText_local`) whatever `f` does at the end of the window. -/
 @[inline] def optionFromText {α : Type u} (f : TextReader α) : TextReader (Option α) := fun o a i =>
   let j := skipWs a i
   if h : j < a.usize then
@@ -506,7 +530,7 @@ theorem byteKind_null {b : UInt8} (h : byteKind b = kNull) : b = 0x6E := by
       if i < e then .ok none e else .fail
     else
       match f o a i with
-      | .ok x e => .ok (some x) e
+      | .ok x e => if j < e then .ok (some x) e else .fail
       | .fail => .fail
   else .fail
 
@@ -536,6 +560,8 @@ theorem optionFromText_law {α : Type u} {rd : {d : Doc} → d.Node → d.Decode
   · next hb =>
     split at h
     · next y e' hy =>
+      split at h
+      case isFalse => cases h
       cases h
       obtain ⟨t', hg, hgo, hr⟩ := hf.holds hy hs t
       refine ⟨t', hg, hgo, fun d hd ho hh => ?_⟩
