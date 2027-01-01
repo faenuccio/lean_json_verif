@@ -656,3 +656,43 @@ package = "JsonLib"
 adapter = "new"
 modes = ["tree", "document"]
 pure = true
+
+# #270: derived readers compare the expected next member name byte for byte, integerEnd inline, fromBytes? options field by field (#268).
+# The baseline is master just before #268.
+[[step]]
+commit = "9e7db3e"
+name = "before-name-bytes"
+title = "master just before #268"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "9e7db3e"
+name = "before-name-bytes-lean"
+title = "the same version, all in Lean (no routines in C)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+pure = true
+
+[[step]]
+commit = "4c896c7"
+name = "name-bytes"
+title = "derived readers compare member names byte for byte (#268)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "4c896c7"
+name = "name-bytes-lean"
+title = "the same version, all in Lean (no routines in C)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+pure = true
