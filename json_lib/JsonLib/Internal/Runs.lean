@@ -64,7 +64,7 @@ def pushRun (ascii isObject : Bool) (names : @& Array String) (values : @& Array
   if i < j then
     let out := if i = 0 then out else out.push ','
     let out := if isObject then (pushString ascii out (names.getD i "")).push ':' else out
-    pushRun ascii isObject names values (i + 1) j (pushScalar ascii false out (values.getD i .null))
+    pushRun ascii isObject names values (i + 1) j (pushScalar ascii false (some 5000) out (values.getD i .null))
   else out
 termination_by j - i
 
@@ -79,14 +79,14 @@ c_routine @[export json_lib_all_copied_lean] def allCopiedOwned (ascii : Bool) (
 
 -- `pushParts`, which the routine for runs calls for a number whose coefficient or exponent is not a scalar.
 c_routine @[export json_lib_push_parts_lean] def pushPartsOwned (out : String) (neg : Bool) (coeff : Nat) (exp : Int) :
-    String := pushParts out neg coeff exp false
+    String := pushParts out neg coeff exp false (some 5000)
 
 /-- How far a run may go: the number of elements, or of members (pairs of a name and a value). -/
 @[inline] def runBound (isObject : Bool) (names : @& Array String) (values : @& Array Json) : Nat :=
   if isObject then min values.size names.size else values.size
 
 /-- The whitespace of the compact layout. -/
-def plainSpace : Space := ⟨fun _ => "", fun _ => "", fun _ => "", "", false⟩
+def plainSpace : Space := ⟨fun _ => "", fun _ => "", fun _ => "", "", false, some 5000⟩
 
 theorem sizeOf_drop_le : ∀ (l : List Json) (i j : Nat), i ≤ j → sizeOf (l.drop j) ≤ sizeOf (l.drop i)
   | [], _, _, _ => by simp
@@ -123,7 +123,7 @@ def writePlain (ascii : Bool) (room : Nat) (isObject : Bool) (names : @& Array S
           | 0 => Id.run (writeFrom pure plainSpace ascii true ns.keys vs 0 (depth + 1) .nil (out.push '{'))
           | room + 1 => writePlain ascii room true ns.keys vs 0 (depth + 1) (out.push '{')
         writePlain ascii room isObject names values (i + 1) depth out
-      | v => writePlain ascii room isObject names values (i + 1) depth (pushScalar ascii false out v)
+      | v => writePlain ascii room isObject names values (i + 1) depth (pushScalar ascii false (some 5000) out v)
   else out.push (if isObject then '}' else ']')
 termination_by sizeOf (values.toList.drop i)
 decreasing_by
@@ -146,7 +146,7 @@ def writePlainValue (ascii : Bool) (j : @& Json) (out : String) : String :=
   match j with
   | .arr es => writePlain ascii nearRoom false #[] es 0 1 (out.push '[')
   | .obj ns vs => writePlain ascii nearRoom true ns.keys vs 0 1 (out.push '{')
-  | j => pushScalar ascii false out j
+  | j => pushScalar ascii false (some 5000) out j
 
 /-- Writing a run of scalars from `i` to `j` is writing them one after the other. -/
 theorem writeNear_run {ascii : Bool} {room : Nat} {o : Bool} {ns : Array String} {vs : Array Json} {d : Nat} :
@@ -229,7 +229,8 @@ theorem writePlain_eq {ascii : Bool} : ∀ (k : Nat) {room : Nat} {o : Bool} {ns
         have e2 : ∀ d, plainSpace.next d = "" := fun _ => rfl
         have e3 : plainSpace.colon = "" := rfl
         have e4 : plainSpace.js = false := rfl
-        simp only [pure_bind, dite_eq_left h, ite_true, e1, e2, e3, e4, String.append_empty]
+        have e5 : plainSpace.zeros = some 5000 := rfl
+        simp only [pure_bind, dite_eq_left h, ite_true, e1, e2, e3, e4, e5, String.append_empty]
         generalize (if i = 0 then out else out.push ',') = out0
         cases o <;> simp only [Bool.false_eq_true, ↓reduceDIte]
         all_goals

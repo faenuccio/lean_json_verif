@@ -136,7 +136,8 @@ Write `| .number neg coeff exp _ => …`, which makes no object, or `match j.num
 * A tree refuses a lone surrogate, which was replaced, unless the option `loneSurrogates := .replace` is given.
 
 **What is written differently, with the same meaning:** the members of an object keep their order and are no longer sorted; a float has
-all its digits (`0.3333333333333333`, not `0.333333`); large numbers have an exponent (`1e+30`).
+all its digits (`0.3333333333333333`, not `0.333333`); an integer is written in plain digits up to 5000 zeros at its end (the
+option `plainZeros`), and with an exponent beyond (`1e+5001`).
 
 **What is missing:**
 

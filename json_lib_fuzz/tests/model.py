@@ -585,13 +585,13 @@ def quote(s: str, ascii_only: bool = False) -> str:
     return '"' + "".join(out) + '"'
 
 
-def number_text(sign: bool, digits: str, exp: int, canonical: bool = False) -> str:
-    """All digits, unless the number is under 10^-6, or has more than 20 zeros at its end, or canonically more than 21 digits before
-    the point (ECMAScript, Number::toString)."""
+def number_text(sign: bool, digits: str, exp: int, canonical: bool = False, plain_zeros: int | None = 5000) -> str:
+    """All digits, unless the number is under 10^-6, or has more than `plain_zeros` zeros at its end (the option `plainZeros`, by
+    default 5000), or canonically more than 20 zeros at its end or 21 digits before the point (ECMAScript, Number::toString)."""
     out, n = "-" if sign else "", len(digits) + exp
     if digits == "0":
         return "0"
-    if 0 <= exp and (n <= 21 if canonical else exp <= 20):
+    if 0 <= exp and (n <= 21 if canonical else plain_zeros is None or exp <= plain_zeros):
         return out + digits + "0" * exp
     if exp < 0 and 0 < n and (n <= 21 or not canonical):
         return out + digits[:n] + "." + digits[n:]

@@ -901,11 +901,21 @@ def pushScientific (out : String) (c : Nat) (x : Int) : String :=
 def isTiny (c f : Nat) : Bool :=
   6 < f && if f ≤ 256 then c < pow10 (f - 6) else log2 c < f - 6 || c < 10 ^ (f - 6)
 
+/-- Whether `e` zeros at the end are written out (the option `plainZeros`): always with `none`, with `some z` up to `z`. -/
+@[inline] def zerosFit : Option Nat → Nat → Bool
+  | none, _ => true
+  | some z, e => e ≤ z
+
+/-- An integer `coeff · 10^exp` is written in plain digits: as ECMAScript does (`js`), with at most 21 digits, otherwise with
+at most `zeros` zeros at the end. -/
+@[inline] def plainFits (js : Bool) (zeros : Option Nat) (coeff : Nat) (exp : Int) : Bool :=
+  if js then exp ≤ 20 ∧ coeff < pow10 (21 - exp.toNat) else zerosFit zeros exp.toNat
+
 /-- The number `±coeff · 10^exp` as `pushNumber` writes it, from its parts: a number of a tree has no `JsonNumber`. -/
-def pushParts (out : String) (neg : Bool) (coeff : @& Nat) (exp : @& Int) (js : Bool) : String :=
+def pushParts (out : String) (neg : Bool) (coeff : @& Nat) (exp : @& Int) (js : Bool) (zeros : @& Option Nat) : String :=
   let out := if neg then out.push '-' else out
   if 0 ≤ exp then
-    if exp ≤ 20 ∧ (js = false ∨ coeff < pow10 (21 - exp.toNat)) then
+    if plainFits js zeros coeff exp then
       pushMany '0' exp.toNat (pushDigits out coeff)
     else pushScientific out coeff exp
   else if isTiny coeff exp.natAbs then pushScientific out coeff exp
@@ -913,17 +923,17 @@ def pushParts (out : String) (neg : Bool) (coeff : @& Nat) (exp : @& Int) (js : 
 
 /-- `pushParts` in the compiled program: an integer below 2^63 (exponent 0) goes straight to `pushInteger`, without the other
 cases. The test is inside the case `0 ≤ exp`, so that a number with a negative exponent pays nothing for it. -/
-def pushPartsFast (out : String) (neg : Bool) (coeff : @& Nat) (exp : @& Int) (js : Bool) : String :=
+def pushPartsFast (out : String) (neg : Bool) (coeff : @& Nat) (exp : @& Int) (js : Bool) (zeros : @& Option Nat) : String :=
   let out := if neg then out.push '-' else out
   if 0 ≤ exp then
     if exp == 0 && coeff ≤ 0x7FFFFFFFFFFFFFFF then pushInteger out coeff.toUInt64
-    else if exp ≤ 20 ∧ (js = false ∨ coeff < pow10 (21 - exp.toNat)) then
+    else if plainFits js zeros coeff exp then
       pushMany '0' exp.toNat (pushDigits out coeff)
     else pushScientific out coeff exp
   else if isTiny coeff exp.natAbs then pushScientific out coeff exp
   else pushFixed out coeff exp.natAbs
 @[csimp] theorem pushParts_fast : @pushParts = @pushPartsFast := by
-  funext out neg coeff exp js
+  funext out neg coeff exp js zeros
   simp only [pushParts, pushPartsFast]
   by_cases h : exp = 0 ∧ coeff ≤ 0x7FFFFFFFFFFFFFFF
   · obtain ⟨rfl, hc⟩ := h
@@ -931,18 +941,22 @@ def pushPartsFast (out : String) (neg : Bool) (coeff : @& Nat) (exp : @& Int) (j
       rw [pow10_eq, Int.toNat_zero, Nat.sub_zero]; exact Nat.lt_of_le_of_lt hc (by decide)
     have hf : ((0 : Int) == 0 && decide (coeff ≤ 0x7FFFFFFFFFFFFFFF)) = true := by
       rw [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]; exact ⟨rfl, hc⟩
-    rw [ite_eq_left (Int.le_refl 0), ite_eq_left (Int.le_refl 0), ite_eq_left hf, ite_eq_left ⟨by decide, Or.inr hp⟩,
+    have hz : plainFits js zeros coeff 0 = true := by
+      unfold plainFits zerosFit; split
+      · exact decide_eq_true ⟨by decide, hp⟩
+      · split <;> simp
+    rw [ite_eq_left (Int.le_refl 0), ite_eq_left (Int.le_refl 0), ite_eq_left hf, ite_eq_left hz,
       Int.toNat_zero, pushMany.eq_1, pushDigits_fast]
     unfold pushDigitsFast; rw [ite_eq_left hc]
   · have hf : (exp == 0 && decide (coeff ≤ 0x7FFFFFFFFFFFFFFF)) = false := by
       rw [Bool.eq_false_iff, ne_eq, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]; exact h
     rw [hf]; rfl
 
-/-- A number, in a form that depends on the number only: with all its digits, unless this takes more than 20
-zeros at the end or it is less than `10^(-6)`. If `js`, then as ECMAScript writes it: with an exponent also if there are
-more than 21 digits before the point. -/
-@[inline] def pushNumber (out : String) (n : @& JsonNumber) (js : Bool := false) : String :=
-  pushParts out n.neg n.coeff n.exp js
+/-- A number, in a form that depends on the number only: with all its digits, unless this takes more than `zeros` zeros at
+the end (the option `plainZeros`, by default 5000) or it is less than `10^(-6)`. If `js`, then as ECMAScript writes it: with
+an exponent if there are more than 20 zeros at the end or more than 21 digits before the point. -/
+@[inline] def pushNumber (out : String) (n : @& JsonNumber) (js : Bool := false) (zeros : Option Nat := some 5000) : String :=
+  pushParts out n.neg n.coeff n.exp js zeros
 
 /-! An integer is written without its `JsonNumber`, for which zeros at the end would be removed and then written again. -/
 
@@ -952,15 +966,15 @@ theorem pushNumber_stripOne (out : String) (neg : Bool) (c : Nat) (x : Int) (h :
   fun_induction Internal.JsonNumber.stripOne neg c x h generalizing e with
   | case1 c x h h' =>
     subst hx
-    have he : e ≤ 20 := by
+    have he : e ≤ 5000 := by
       refine Nat.le_of_not_lt fun h20 => ?_
-      have h1 : 10 ^ 21 ≤ 10 ^ e := Nat.pow_le_pow_right (by decide) h20
+      have h1 : 10 ^ 21 ≤ 10 ^ e := Nat.pow_le_pow_right (by decide) (by omega)
       have h2 : 10 ^ e ≤ c * 10 ^ e := Nat.le_mul_of_pos_left _ (Nat.pos_of_ne_zero h)
       omega
     have hc : c ≤ c * 10 ^ e := Nat.le_mul_of_pos_right _ (Nat.pow_pos (by decide))
     have hc : isWord c = true := isWord_iff.2 (by omega)
     simp only [pushNumber, pushParts, toDigits_zeros h, Int.natCast_nonneg, ite_true, Int.toNat_natCast]
-    rw [ite_eq_left ⟨by omega, .inl trivial⟩, pushMany_toList, String.toList_append, decimalDigits, ite_eq_left hc,
+    rw [ite_eq_left (by simp [plainFits, zerosFit]; omega), pushMany_toList, String.toList_append, decimalDigits, ite_eq_left hc,
       Nat.toList_repr, List.append_assoc]
   | case2 c x h h' ih =>
     have hd : c / 10 * 10 = c := by omega
@@ -973,7 +987,7 @@ theorem pushNumber_make (out : String) (neg : Bool) (u : UInt64) : pushNumber ou
   rw [← String.toList_inj, pushWord_toList]
   by_cases h0 : u.toNat = 0
   · rw [h0]
-    simp [JsonNumber.make, Internal.JsonNumber.makeSlow, JsonNumber.zero, pushNumber, pushParts, decimalDigits, isWord, pushMany]
+    simp [JsonNumber.make, Internal.JsonNumber.makeSlow, JsonNumber.zero, pushNumber, pushParts, plainFits, zerosFit, decimalDigits, isWord, pushMany]
   · have e := pushNumber_stripOne out neg u.toNat 0 h0 0 rfl (by omega)
     rw [Nat.pow_zero, Nat.mul_one] at e
     have : JsonNumber.make neg u.toNat 0 = Internal.JsonNumber.stripOne neg u.toNat 0 h0 := by
@@ -1084,6 +1098,8 @@ structure Space where
   colon : String
   /-- Numbers are written as by ECMAScript (`pushNumber`). -/
   js : Bool := false
+  /-- The most zeros at the end of a number in plain digits, unless `js` (the option `plainZeros`). -/
+  zeros : Option Nat := some 5000
 
 /-- The arrays and objects around the innermost one, and how many of their elements are written. -/
 inductive Around where
@@ -1096,11 +1112,11 @@ noncomputable def Around.remaining : Around → Nat
   | .cons _ _ vs i rest => sizeOf (vs.toList.drop i) + 1 + rest.remaining
 
 /-- A value that is not an array or object. -/
-@[inline] def pushScalar (ascii js : Bool) (out : String) : Json → String
+@[inline] def pushScalar (ascii js : Bool) (zeros : Option Nat) (out : String) : Json → String
   | .null => out ++ "null"
   | .bool true => out ++ "true"
   | .bool false => out ++ "false"
-  | .number n c x _ => pushParts out n c x js
+  | .number n c x _ => pushParts out n c x js zeros
   | .str s => pushString ascii out s
   | _ => out
 
@@ -1122,7 +1138,7 @@ the pairs of names and values at equal positions. `flush` may take the text writ
       writeFrom flush sp ascii false #[] es 0 (depth + 1) (.cons isObject names values (i + 1) rest) (out.push '[')
     | .obj ns vs =>
       writeFrom flush sp ascii true ns.keys vs 0 (depth + 1) (.cons isObject names values (i + 1) rest) (out.push '{')
-    | v => writeFrom flush sp ascii isObject names values (i + 1) depth rest (pushScalar ascii sp.js out v)
+    | v => writeFrom flush sp ascii isObject names values (i + 1) depth rest (pushScalar ascii sp.js sp.zeros out v)
   else
     let out := if i = 0 then out else out ++ sp.last (depth - 1)
     let out := out.push (if isObject then '}' else ']')
@@ -1152,7 +1168,7 @@ decreasing_by
   match j with
   | .arr es => writeFrom flush sp ascii false #[] es 0 1 .nil (out.push '[')
   | .obj ns vs => writeFrom flush sp ascii true ns.keys vs 0 1 .nil (out.push '{')
-  | j => pure (pushScalar ascii sp.js out j)
+  | j => pure (pushScalar ascii sp.js sp.zeros out j)
 
 /-! ## The writer of the compiled program
 
@@ -1185,7 +1201,7 @@ whitespace (`plain`), they do not ask for it. -/
         | 0 => writeFrom flush sp ascii true ns.keys vs 0 (depth + 1) .nil (out.push '{')
         | room + 1 => writeNear flush sp plain ascii room true ns.keys vs 0 (depth + 1) (out.push '{')
       writeNear flush sp plain ascii room isObject names values (i + 1) depth out
-    | v => writeNear flush sp plain ascii room isObject names values (i + 1) depth (pushScalar ascii sp.js out v)
+    | v => writeNear flush sp plain ascii room isObject names values (i + 1) depth (pushScalar ascii sp.js sp.zeros out v)
   else
     let out := if i = 0 || plain then out else out ++ sp.last (depth - 1)
     return out.push (if isObject then '}' else ']')
@@ -1208,7 +1224,7 @@ def nearRoom : Nat := 100
   match j with
   | .arr es => writeNear flush sp plain ascii nearRoom false #[] es 0 1 (out.push '[')
   | .obj ns vs => writeNear flush sp plain ascii nearRoom true ns.keys vs 0 1 (out.push '{')
-  | j => pure (pushScalar ascii sp.js out j)
+  | j => pure (pushScalar ascii sp.js sp.zeros out j)
 
 /-- There is no whitespace. -/
 def Space.IsPlain (sp : Space) : Prop := (∀ d, sp.first d = "" ∧ sp.next d = "" ∧ sp.last d = "") ∧ sp.colon = ""

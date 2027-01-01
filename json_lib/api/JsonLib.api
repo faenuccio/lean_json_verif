@@ -358,7 +358,8 @@ def JsonLib.ToJson.toJson : {α : Type u} → [self : JsonLib.ToJson α] → α 
 inductive JsonLib.WriteOptions : Type
 def JsonLib.WriteOptions.asciiOnly : JsonLib.WriteOptions → Bool
 def JsonLib.WriteOptions.layout : JsonLib.WriteOptions → JsonLib.Layout
-ctor JsonLib.WriteOptions.mk : JsonLib.Layout → Bool → JsonLib.WriteOptions
+ctor JsonLib.WriteOptions.mk : JsonLib.Layout → Bool → Option Nat → JsonLib.WriteOptions
+def JsonLib.WriteOptions.plainZeros : JsonLib.WriteOptions → Option Nat
 def JsonLib.describePath : Array JsonLib.PathSegment → String
 def JsonLib.foldArray : (α : Type) → [JsonLib.FromJson α] → {β : Type} → IO.FS.Stream → (β → α → IO (ForInStep β)) → β → optParam JsonLib.StreamOptions { } → optParam Nat 65536 → IO (Except JsonLib.StreamError (JsonLib.StreamEnd β))
 def JsonLib.foldArrayOfFile : (α : Type) → [JsonLib.FromJson α] → {β : Type} → System.FilePath → (β → α → IO (ForInStep β)) → β → optParam JsonLib.StreamOptions { } → optParam Nat 65536 → IO (Except JsonLib.StreamError (JsonLib.StreamEnd β))

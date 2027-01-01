@@ -106,7 +106,7 @@ theorem Json.text_valueText (hs : sp.Ok) (ascii : Bool) (d : Nat) :
   | .null => .null_
   | .bool true => .true_
   | .bool false => .false_
-  | .number n c x h => .number (numberText_numberText ⟨n, c, x, h⟩ sp.js)
+  | .number n c x h => .number (numberText_numberText ⟨n, c, x, h⟩ sp.js sp.zeros)
   | .str s => .string (stringText_stringText ascii s)
   | .arr ⟨[]⟩ => .array (.empty (.of_char '[') (.of_char ']'))
   | .arr ⟨v :: vs⟩ => by
@@ -194,6 +194,10 @@ theorem Layout.space_ok (l : Layout) : (Internal.Layout.space l).Ok := by
       · exact .inl (List.eq_of_mem_replicate h)
     exact ⟨fun _ => line _, fun _ => line _, fun _ => line _, by intro c h; exact .inl (by simpa [Internal.Layout.space] using h)⟩
 
+theorem WriteOptions.space_ok (o : WriteOptions) : (Internal.WriteOptions.space o).Ok :=
+  have h := o.layout.space_ok
+  ⟨h.first, h.next, h.last, h.colon⟩
+
 namespace Json
 
 theorem writeValue_toList (sp : Space) (ascii : Bool) (j : Json) (out : String) :
@@ -204,13 +208,13 @@ theorem writeValue_toList (sp : Space) (ascii : Bool) (j : Json) (out : String) 
   rw [e, ← h']; rfl
 
 /-- The text is that of the model. -/
-theorem write_toList (j : Json) (o : WriteOptions) : (j.write o).toList = j.text (Internal.Layout.space o.layout) o.asciiOnly 0 := by
+theorem write_toList (j : Json) (o : WriteOptions) : (j.write o).toList = j.text (Internal.WriteOptions.space o) o.asciiOnly 0 := by
   rw [write, writeValue_toList]; simp
 
 /-- **What is written is a JSON text, and says exactly what the tree means**, for every tree and all options. -/
 theorem write_jsonText (j : Json) (o : WriteOptions) : JsonText (j.write o).toList j.value.content := by
   rw [write_toList]
-  have := Json.text_valueText (o.layout.space_ok) o.asciiOnly 0 j
+  have := Json.text_valueText o.space_ok o.asciiOnly 0 j
   exact (show JsonTextWithin .none _ _ from ⟨[], _, [], .nil, .nil, by rw [List.nil_append, List.append_nil], this⟩).jsonText
 
 /-- **Theorem 7.** In the strict reading the text has the value of the tree: no name is repeated and no surrogate stands
@@ -224,7 +228,7 @@ theorem writeBytes_strict (j : Json) (o : WriteOptions) : StrictBytes (j.writeBy
 
 /-- `appendTo` appends what `write` returns without options. -/
 theorem appendTo_eq (j : Json) (out : String) : j.appendTo out = out ++ j.write := by
-  rw [← toList_inj, String.toList_append, write_toList, appendTo, writeValue_toList]
+  rw [← toList_inj, String.toList_append, write_toList, appendTo, writeValue_toList]; rfl
 
 theorem treat?_value (j : Json) : j.value.content.treat? .strict = some j.value.content := by
   rw [show Treatment.strict = Policy.strict.treatment from rfl, Content.treat?_ofPolicy,
@@ -250,7 +254,7 @@ theorem writeBytes_conforms (o : WriteOptions) :
 theorem writeTo_eq (h : IO.FS.Stream) (j : Json) (o : WriteOptions) :
     ∃ ps : List String, ps.flatMap String.toList = (j.write o).toList ∧ j.writeTo h o = ps.forM h.putStr := by
   have := io_lawful
-  obtain ⟨ps, s, _, e, h'⟩ := writeValue_yields (m := IO) (put := h.putStr) (silent := False) (sp := (Internal.Layout.space o.layout))
+  obtain ⟨ps, s, _, e, h'⟩ := writeValue_yields (m := IO) (put := h.putStr) (silent := False) (sp := (Internal.WriteOptions.space o))
     (ascii := o.asciiOnly) (flush := fun out => if 65536 < out.utf8ByteSize then do h.putStr out; return "" else return out)
     (fun s => by
       split

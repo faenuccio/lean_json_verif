@@ -1266,6 +1266,49 @@ theorem plainAt_win (w : Win a b s) {j e : USize} (h1 : s.toNat ≤ j.toNat) (hj
     rw [byteAt_win w (by omega) (by omega)]
   · simp [hke]
 
+/-- `plainDigits` inside the window. -/
+theorem plainDigits_win (w : Win a b s) : ∀ (n : Nat) {i j : USize} (acc : UInt64), j.toNat - i.toNat = n →
+    s.toNat ≤ i.toNat → s.toNat ≤ j.toNat → j.toNat ≤ s.toNat + b.size →
+    plainDigits b (i - s) (j - s) acc = plainDigits a i j acc
+  | n, i, j, acc, hn, h1, hj1, hj => by
+    by_cases hlt : i < j
+    · have hi' := USize.lt_iff_toNat_lt.1 hlt
+      have hi : i.toNat < s.toNat + b.size := by omega
+      have hb := (w.lt_iff h1).2 hi
+      have ha := w.a_lt hi
+      have hs := toNat_succ ha
+      have hlt' : i - s < j - s := (sub_lt_sub_wn h1 hj1).2 hlt
+      rw [plainDigits.eq_1 b, ite_eq_left hlt', dite_eq_left hb, w.uget h1 hb ha, plainDigits.eq_1 a, ite_eq_left hlt,
+        dite_eq_left ha, ← Win.succ_sub]
+      dsimp only
+      split
+      · exact plainDigits_win w (n - 1) _ (by omega) (by omega) hj1 hj
+      · rfl
+    · have : ¬ i - s < j - s := fun h => hlt ((sub_lt_sub_wn h1 hj1).1 h)
+      rw [plainDigits.eq_1 b, ite_eq_right this, plainDigits.eq_1 a, ite_eq_right hlt]
+
+/-- `plainWordAt` inside the window. -/
+theorem plainWordAt_win (w : Win a b s) {j e : USize} (h1 : s.toNat ≤ j.toNat) (hje : j.toNat < e.toNat)
+    (he : e.toNat ≤ s.toNat + b.size) : plainWordAt b (j - s) (e - s) = plainWordAt a j e := by
+  have hsm := w.small
+  have hsz := w.le
+  unfold plainWordAt
+  dsimp only
+  rw [byteAt_win w h1 (by omega)]
+  have hj1 : (j + 1).toNat = j.toNat + 1 := by
+    rw [USize.toNat_add, USize.toNat_one]; exact Nat.mod_eq_of_lt (by simp only [USize.size] at *; omega)
+  generalize hk : (if (byteAt a j == 0x2D) = true then j + 1 else j) = k
+  have hk' : (if (byteAt a j == 0x2D) = true then j - s + 1 else j - s) = k - s := by
+    rw [← hk]; split <;> simp [Win.succ_sub]
+  have hkj : j.toNat ≤ k.toNat ∧ k.toNat ≤ e.toNat := by rw [← hk]; split <;> omega
+  simp only [hk']
+  rw [show e - s - (k - s) = e - k from sub_sub_sub_wn _ _ _, plainDigits_win w _ 0 rfl (by omega) (by omega) he]
+  by_cases hke : k < e
+  · have : k - s < e - s := (sub_lt_sub_wn (by omega) (by omega)).2 hke
+    simp only [hke, this, true_and]
+  · have : ¬ k - s < e - s := fun h => hke ((sub_lt_sub_wn (by omega) (by omega)).1 h)
+    simp only [hke, this, false_and, ite_false]
+
 /-- `zerosStart` inside the window: it looks only at bytes from `i` to `j`. -/
 theorem zerosStart_win (w : Win a b s) : ∀ (n : Nat) {i j : USize}, j.toNat = n → s.toNat ≤ i.toNat →
     i.toNat ≤ j.toNat →
@@ -1418,9 +1461,9 @@ theorem natWord_win (w : Win a b s) {o : ReadOptions} {j e e' : USize} {x : Nat}
     (hje : j.toNat < e.toNat) (he : e.toNat ≤ s.toNat + b.size) (h : natWord o a j e = .ok x e') :
     natWord o b (j - s) (e - s) = .ok x (e' - s) := by
   obtain ⟨rfl, -⟩ := natWord_spec h
-  unfold natWord natFromTextSlow at h ⊢
+  unfold natWord natFromTextSlow natPlainSlow at h ⊢
   rw [sub_sub_sub_wn, wordAt_win w h1 hje he, number_win w h1 hje he, plainAt_win w h1 hje he, byteAt_win w h1 (by omega),
-    digits_win w h1 (by omega) he]
+    digits_win w h1 (by omega) he, plainWordAt_win w h1 hje he]
   split at h
   · next hwh =>
     rw [ite_eq_left hwh]
@@ -1442,9 +1485,14 @@ theorem natWord_win (w : Win a b s) {o : ReadOptions} {j e e' : USize} {x : Nat}
       · cases h
   · next hwh =>
     rw [ite_eq_right hwh]
+    dsimp only at h ⊢
     split at h
-    · next hp => rw [ite_eq_left hp]; cases h; rfl
-    · cases h
+    · next hw => rw [ite_eq_left hw]; cases h; rfl
+    · next hw =>
+      rw [ite_eq_right hw]
+      split at h
+      · next hp => rw [ite_eq_left hp]; cases h; rfl
+      · cases h
 
 /-- `plainInt` in the window. -/
 theorem plainInt_win (w : Win a b s) {j e : USize} (h1 : s.toNat ≤ j.toNat) (hje : j.toNat < e.toNat)
@@ -1461,8 +1509,9 @@ theorem intWord_win (w : Win a b s) {o : ReadOptions} {j e e' : USize} {x : Int}
     (hje : j.toNat < e.toNat) (he : e.toNat ≤ s.toNat + b.size) (h : intWord o a j e = .ok x e') :
     intWord o b (j - s) (e - s) = .ok x (e' - s) := by
   obtain ⟨rfl, -⟩ := intWord_spec h
-  unfold intWord intFromTextSlow at h ⊢
-  rw [sub_sub_sub_wn, wordAt_win w h1 hje he, number_win w h1 hje he, plainAt_win w h1 hje he, plainInt_win w h1 hje he]
+  unfold intWord intFromTextSlow intPlainSlow at h ⊢
+  rw [sub_sub_sub_wn, wordAt_win w h1 hje he, number_win w h1 hje he, plainAt_win w h1 hje he, plainInt_win w h1 hje he,
+    plainWordAt_win w h1 hje he]
   split at h
   · next hwh =>
     rw [ite_eq_left hwh]
@@ -1484,9 +1533,14 @@ theorem intWord_win (w : Win a b s) {o : ReadOptions} {j e e' : USize} {x : Int}
       · cases h
   · next hwh =>
     rw [ite_eq_right hwh]
+    dsimp only at h ⊢
     split at h
-    · next hp => rw [ite_eq_left hp]; cases h; rfl
-    · cases h
+    · next hw =>
+      rw [ite_eq_left hw]
+      split at h
+      · next hp => rw [ite_eq_left hp]; cases h; rfl
+      · cases h
+    · next hw => rw [ite_eq_right hw]; cases h; rfl
 
 /-! ## The readers of numbers -/
 

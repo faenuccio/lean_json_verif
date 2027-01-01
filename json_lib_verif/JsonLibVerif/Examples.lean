@@ -445,7 +445,17 @@ def uint64 (s : String) (o : ReadOptions := { integers := .whole, digitStrings :
 -- what the comment on `JsonOk Int` says
 #guard toJsonString (1000 : Nat) = "1000" && (fromString? Nat "1000" { integers := .whole, maxZeros := some 2 }).toOption = none &&
   (fromString? Nat "1000" { integers := .whole, maxZeros := some 3 }).isOk
-#guard toJsonString (10 ^ 20) = "100000000000000000000" && toJsonString (10 ^ 21) = "1e+21"
+-- An integer is written in plain digits up to `plainZeros` zeros at its end, by default 5000, with an exponent beyond.
+#guard toJsonString (10 ^ 21) = "1000000000000000000000" && toJsonString (10 ^ 5000) = "1".pushn '0' 5000 &&
+  toJsonString (10 ^ 5001) = "1e+5001" && toJsonString (-7 * 10 ^ 5001 : Int) = "-7e+5001"
+#guard toJsonString (10 ^ 20) { plainZeros := some 20 } = "100000000000000000000" &&
+  toJsonString (10 ^ 21) { plainZeros := some 20 } = "1e+21" && toJsonString (1000 : Nat) { plainZeros := some 0 } = "1e+3" &&
+  toJsonString (1234 : Nat) { plainZeros := some 0 } = "1234" && toJsonString (10 ^ 5001) { plainZeros := none } = "1".pushn '0' 5001
+#guard (json% [1e3, 1.5e30, 1e-7, 12e5001]).write { plainZeros := some 2 } = "[1e+3,1.5e+30,1e-7,1.2e+5002]"
+-- Each setting gives one form for each number: the text is read back as the same number, with the setting of the writer as
+-- the limit of the reader with `integers := .whole`.
+#guard [some 0, some 20, some 5000, none].all fun z => [0, 7, 1000, 10 ^ 21, 123 * 10 ^ 4000].all fun n : Nat =>
+  (fromString? Nat (toJsonString n { plainZeros := z }) { integers := .whole, maxZeros := none }).toOption == some n
 
 /-! ## A reader that leaves its node
 
@@ -688,11 +698,12 @@ def rewrite (s : String) (o : WriteOptions := {}) : String :=
   "{\"a\":[1,2.5,{}],\"b\":\"é/\\u0001\\n\\\"\"}"
 #guard rewrite "{\"a\":[1,[]],\"b\":{\"é😀\":null}}" { layout := .indent, asciiOnly := true } =
   "{\n  \"a\": [\n    1,\n    []\n  ],\n  \"b\": {\n    \"\\u00e9\\ud83d\\ude00\": null\n  }\n}"
-#guard rewrite "[1e20,1e21,1.5e30,0.000001,0.0000001,0.000000123,-0,-1.50,65.613616999999977,1e-1000000000]" =
-  "[100000000000000000000,1e+21,1.5e+30,0.000001,1e-7,1.23e-7,0,-1.5,65.613616999999977,1e-1000000000]"
+#guard rewrite "[1e20,1e21,1.5e30,0.000001,0.0000001,0.000000123,-0,-1.50,65.613616999999977,1e-1000000000,2e5001]" =
+  "[100000000000000000000,1000000000000000000000,1500000000000000000000000000000,0.000001,1e-7,1.23e-7,0,-1.5,65.613616999999977,\
+  1e-1000000000,2e+5001]"
 -- Numbers of more than 18 digits are converted by halves.
 #guard [17, 18, 19, 36, 37, 300, 1000].all fun k => [10 ^ k - 1, 10 ^ k, 10 ^ k + 1, 7 ^ k].all fun n =>
-  (Json.num (.ofInt n)).write == (if n % 10 ^ 21 = 0 then s!"1e+{k}" else n.repr)
+  (Json.num (.ofInt n)).write == n.repr
 -- More names than values, and more values than names.
 #guard (Json.obj ⟨#["a", "b"], by decide⟩ #[.null]).write = "{\"a\":null}"
 #guard (Json.obj ⟨#["a"], by decide⟩ #[.null, .null]).write { layout := .indent 1 } = "{\n \"a\": null\n}"
@@ -700,8 +711,11 @@ def rewrite (s : String) (o : WriteOptions := {}) : String :=
 /-! ## Typed writing -/
 
 -- The text is that of Python's `repr`, up to the form of the exponent.
-#guard toJsonString [0.1, -2.5, 100.0, 1e21, 1e22, 5e-324, 2.0 ^ (-44), 1.7976931348623157e308, 0.1 + 0.2, 1.0 / 3.0] =
-  "[0.1,-2.5,100,1e+21,1e+22,5e-324,5.684341886080802e-14,1.7976931348623157e+308,0.30000000000000004,0.3333333333333333]"
+#guard toJsonString [0.1, -2.5, 100.0, 1e21, 1e22, 5e-324, 2.0 ^ (-44), 0.1 + 0.2, 1.0 / 3.0] =
+  "[0.1,-2.5,100,1000000000000000000000,10000000000000000000000,5e-324,5.684341886080802e-14,0.30000000000000004,\
+  0.3333333333333333]"
+#guard toJsonString 1.7976931348623157e308 = "17976931348623157".pushn '0' 292 &&
+  toJsonString 1.7976931348623157e308 { plainZeros := some 20 } = "1.7976931348623157e+308"
 #guard toJsonString [9007199254740993.0, 5e-324, -0.0, 0.0, Float.inf, -Float.inf, Float.nan] =
   "[9007199254740992,5e-324,0,0,\"Infinity\",\"-Infinity\",\"NaN\"]"
 #guard toJsonString #[(some "a\n", [(1 : Nat), 20]), (none, [])] = "[[\"a\\n\",[1,20]],[null,[]]]"

@@ -30,43 +30,44 @@ depth. -/
 
 mutual
 /-- **The text of a tree at depth `d`** in the layout `l`; with `ascii` the characters from U+0080 on are written as `\u`
-escapes. The tree that is written is at depth 0, and the elements and members of an array or object at depth `d` are at
+escapes, and numbers in plain digits with at most `zeros` zeros at their end (`numberText`, the option `plainZeros`). The tree that is written is at depth 0, and the elements and members of an array or object at depth `d` are at
 depth `d + 1`. Strings and names are written by `stringText`, numbers by `numberText`. -/
-@[expose] def Json.layoutText (l : Layout) (ascii : Bool) (d : Nat) : Json → List Char
+@[expose] def Json.layoutText (l : Layout) (ascii : Bool) (zeros : Option Nat) (d : Nat) : Json → List Char
   | .null => ['n', 'u', 'l', 'l']
   | .bool true => ['t', 'r', 'u', 'e']
   | .bool false => ['f', 'a', 'l', 's', 'e']
-  | .number n c x h => numberText ⟨n, c, x, h⟩
+  | .number n c x h => numberText ⟨n, c, x, h⟩ false zeros
   | .str s => stringText ascii s
-  | .arr ⟨vs⟩ => Json.arrayText l ascii d vs
-  | .obj ns ⟨vs⟩ => Json.objectText l ascii d ns.keys.toList vs
+  | .arr ⟨vs⟩ => Json.arrayText l ascii zeros d vs
+  | .obj ns ⟨vs⟩ => Json.objectText l ascii zeros d ns.keys.toList vs
 
 /-- An array at depth `d`: `[]` if it is empty. Otherwise `[`, the gap of depth `d + 1` and the first element, then for each
 further element a comma, the gap and the element, and at the end the gap of depth `d` and `]`. -/
-@[expose] def Json.arrayText (l : Layout) (ascii : Bool) (d : Nat) : List Json → List Char
+@[expose] def Json.arrayText (l : Layout) (ascii : Bool) (zeros : Option Nat) (d : Nat) : List Json → List Char
   | [] => ['[', ']']
   | v :: vs =>
-    '[' :: l.gap (d + 1) ++ Json.layoutText l ascii (d + 1) v ++ Json.elementsRest l ascii (d + 1) vs ++ l.gap d ++ [']']
+    '[' :: l.gap (d + 1) ++ Json.layoutText l ascii zeros (d + 1) v ++ Json.elementsRest l ascii zeros (d + 1) vs ++ l.gap d ++
+      [']']
 
 /-- The elements after the first, at depth `d`: each after a comma and the gap. -/
-@[expose] def Json.elementsRest (l : Layout) (ascii : Bool) (d : Nat) : List Json → List Char
+@[expose] def Json.elementsRest (l : Layout) (ascii : Bool) (zeros : Option Nat) (d : Nat) : List Json → List Char
   | [] => []
-  | v :: vs => ',' :: l.gap d ++ Json.layoutText l ascii d v ++ Json.elementsRest l ascii d vs
+  | v :: vs => ',' :: l.gap d ++ Json.layoutText l ascii zeros d v ++ Json.elementsRest l ascii zeros d vs
 
 /-- An object at depth `d`, with the names `ks` and the values `vs`, in pairs: as an array, with the members in place of the
 elements. A member is its name, `:`, `afterColon` and its value. If there are more names than values or the other way
 round, the surplus is not written. -/
-@[expose] def Json.objectText (l : Layout) (ascii : Bool) (d : Nat) : List String → List Json → List Char
+@[expose] def Json.objectText (l : Layout) (ascii : Bool) (zeros : Option Nat) (d : Nat) : List String → List Json → List Char
   | k :: ks, v :: vs =>
-    '{' :: l.gap (d + 1) ++ stringText ascii k ++ ':' :: l.afterColon ++ Json.layoutText l ascii (d + 1) v ++
-      Json.membersRest l ascii (d + 1) ks vs ++ l.gap d ++ ['}']
+    '{' :: l.gap (d + 1) ++ stringText ascii k ++ ':' :: l.afterColon ++ Json.layoutText l ascii zeros (d + 1) v ++
+      Json.membersRest l ascii zeros (d + 1) ks vs ++ l.gap d ++ ['}']
   | _, _ => ['{', '}']
 
 /-- The members after the first, at depth `d`: each after a comma and the gap. -/
-@[expose] def Json.membersRest (l : Layout) (ascii : Bool) (d : Nat) : List String → List Json → List Char
+@[expose] def Json.membersRest (l : Layout) (ascii : Bool) (zeros : Option Nat) (d : Nat) : List String → List Json → List Char
   | k :: ks, v :: vs =>
-    ',' :: l.gap d ++ stringText ascii k ++ ':' :: l.afterColon ++ Json.layoutText l ascii d v ++
-      Json.membersRest l ascii d ks vs
+    ',' :: l.gap d ++ stringText ascii k ++ ':' :: l.afterColon ++ Json.layoutText l ascii zeros d v ++
+      Json.membersRest l ascii zeros d ks vs
   | _, _ => []
 end
 
@@ -87,34 +88,37 @@ theorem Layout.colon_space (l : Layout) : (Layout.space l).colon.toList = l.afte
 theorem Layout.js_space (l : Layout) : (Layout.space l).js = false := by
   cases l <;> rfl
 
-variable (l : Layout) (ascii : Bool)
+variable (l : Layout) (ascii : Bool) (zeros : Option Nat)
 
 mutual
-theorem Json.text_layout (d : Nat) : ∀ j : Json, j.text (Layout.space l) ascii d = j.layoutText l ascii d
+theorem Json.text_layout (d : Nat) :
+    ∀ j : Json, j.text { Layout.space l with zeros } ascii d = j.layoutText l ascii zeros d
   | .null => rfl
   | .bool true => rfl
   | .bool false => rfl
-  | .number n c x h => by rw [Json.text, Json.layoutText, Layout.js_space]
+  | .number n c x h => by rw [Json.text, Json.layoutText, show ({ Layout.space l with zeros } : Space).js = false from Layout.js_space l]
   | .str s => rfl
   | .arr ⟨vs⟩ => by rw [Json.text, Json.layoutText]; exact Json.elementsText_layout d vs
   | .obj ns ⟨vs⟩ => by rw [Json.text, Json.layoutText]; exact Json.membersText_layout d ns.keys.toList vs
 
 theorem Json.elementsText_layout (d : Nat) :
-    ∀ vs : List Json, '[' :: Json.elementsText (Layout.space l) ascii (d + 1) true vs = Json.arrayText l ascii d vs
+    ∀ vs : List Json,
+      '[' :: Json.elementsText { Layout.space l with zeros } ascii (d + 1) true vs = Json.arrayText l ascii zeros d vs
   | [] => rfl
   | v :: vs => by
     rw [Json.elementsText, Json.text_layout (d + 1) v, Json.elementsText_rest (d + 1) vs, Json.arrayText]
     simp [Space.before, (Layout.gap_space l _).1]
 
 theorem Json.elementsText_rest (d : Nat) : ∀ vs : List Json,
-    Json.elementsText (Layout.space l) ascii d false vs = Json.elementsRest l ascii d vs ++ l.gap (d - 1) ++ [']']
+    Json.elementsText { Layout.space l with zeros } ascii d false vs =
+      Json.elementsRest l ascii zeros d vs ++ l.gap (d - 1) ++ [']']
   | [] => by simp [Json.elementsText, Json.elementsRest, Space.closing, (Layout.gap_space l _).2.2]
   | v :: vs => by
     rw [Json.elementsText, Json.text_layout d v, Json.elementsText_rest d vs, Json.elementsRest]
     simp [Space.before, (Layout.gap_space l _).2.1]
 
 theorem Json.membersText_layout (d : Nat) : ∀ (ks : List String) (vs : List Json),
-    '{' :: Json.membersText (Layout.space l) ascii (d + 1) true ks vs = Json.objectText l ascii d ks vs
+    '{' :: Json.membersText { Layout.space l with zeros } ascii (d + 1) true ks vs = Json.objectText l ascii zeros d ks vs
   | _, [] => by cases ‹List String› <;> rfl
   | [], _ :: _ => rfl
   | k :: ks, v :: vs => by
@@ -122,7 +126,8 @@ theorem Json.membersText_layout (d : Nat) : ∀ (ks : List String) (vs : List Js
     simp [Space.before, (Layout.gap_space l _).1, Layout.colon_space]
 
 theorem Json.membersText_rest (d : Nat) : ∀ (ks : List String) (vs : List Json),
-    Json.membersText (Layout.space l) ascii d false ks vs = Json.membersRest l ascii d ks vs ++ l.gap (d - 1) ++ ['}']
+    Json.membersText { Layout.space l with zeros } ascii d false ks vs =
+      Json.membersRest l ascii zeros d ks vs ++ l.gap (d - 1) ++ ['}']
   | ks, [] => by
     cases ks <;> simp [Json.membersText, Json.membersRest, Space.closing, (Layout.gap_space l _).2.2]
   | [], _ :: _ => by simp [Json.membersText, Json.membersRest, Space.closing, (Layout.gap_space l _).2.2]
@@ -132,7 +137,8 @@ theorem Json.membersText_rest (d : Nat) : ∀ (ks : List String) (vs : List Json
 end
 
 /-- **What `write` gives is the text of the model**, for every tree and all options. -/
-theorem Json.write_layout (j : Json) (o : WriteOptions) : (j.write o).toList = j.layoutText o.layout o.asciiOnly 0 := by
-  rw [write_toList, Json.text_layout]
+theorem Json.write_layout (j : Json) (o : WriteOptions) :
+    (j.write o).toList = j.layoutText o.layout o.asciiOnly o.plainZeros 0 := by
+  rw [write_toList, ← Json.text_layout]; rfl
 
 end JsonLib

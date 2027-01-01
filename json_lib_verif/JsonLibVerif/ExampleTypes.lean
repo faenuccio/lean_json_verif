@@ -401,20 +401,21 @@ theorem person_ok_mark {s : String} {o : ReadOptions} {x : Person}
 
 `simp` shows that all data of a type without `Float` come back; for a recursive type by an induction. With the default options
 integers are read in plain digits, whatever their size; with `integers := .whole` and the default limit their numbers need at most
-5000 zeros. (INTERIM: `hw`, that the integers of the text are written in plain digits, is to be proved from the writer.) -/
+5000 zeros. The condition `hw`: each number of the tree has at most 5000 zeros at its end, so that the writer puts its integers
+in plain digits. -/
 
 /-- Every `Optional` that is written is read back, if its text fits into the memory. -/
 theorem optional_back (x : Optional) (hs : (toJsonString x).utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    (hw : (toJson x).ZerosWithin (some 5000)) :
     fromString? Optional (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs hw
 
 /-- Every `OptionalArgs` that is written is read back, if its text fits into the memory. -/
 theorem optionalArgs_back (x : OptionalArgs) (hs : (toJsonString x).utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    (hw : (toJson x).ZerosWithin (some 5000)) :
     fromString? OptionalArgs (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs hw
 
 theorem wide_back (x : Wide50) (hs : (toJsonString x).utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    (hw : (toJson x).ZerosWithin (some 5000)) :
     fromString? Wide50 (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs hw
 
 /-- A measured value comes back exactly under the condition on its number. -/
@@ -431,7 +432,7 @@ theorem expr_ok : ∀ x : Expr, Ok none x
 
 /-- The same for expressions, of any depth. -/
 theorem expr_back (x : Expr) (hs : (toJsonString x).utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    (hw : (toJson x).ZerosWithin (some 5000)) :
     fromString? Expr (toJsonString x) = .ok x := fromString?_toJsonString_default x (expr_ok x) hs hw
 
 /-- All persons come back, however the bosses and teams are nested. -/

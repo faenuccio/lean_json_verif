@@ -743,7 +743,7 @@ theorem fixedText_split {c f : Nat} (hf : 0 < f) (h : f < (Nat.toDigits 10 c).le
   have hl : (Nat.toDigits 10 c).length - f = (Nat.toDigits 10 (c / 10 ^ f)).length := by omega
   rw [hl, fixedText_eq, ite_eq_right (by omega), e, List.take_left, List.drop_left]
 
-theorem numberText_canonical (n : JsonNumber) (h : (Nat.toDigits 10 n.coeff).length ≤ 21) : numberText n true =
+theorem numberText_canonical (n : JsonNumber) (h : (Nat.toDigits 10 n.coeff).length ≤ 21) (zeros : Option Nat) : numberText n true zeros =
     (if n.neg then ['-'] else []) ++
       ecmaScriptNumber (Nat.toDigits 10 n.coeff) ((Nat.toDigits 10 n.coeff).length + n.exp) := by
   have hk : 0 < (Nat.toDigits 10 n.coeff).length := Nat.length_toDigits_pos
@@ -778,9 +778,9 @@ theorem numberText_canonical (n : JsonNumber) (h : (Nat.toDigits 10 n.coeff).len
   by_cases he : 0 ≤ n.exp
   · rw [ite_eq_left he]
     by_cases h' : (Nat.toDigits 10 n.coeff).length + n.exp.toNat ≤ 21
-    · rw [ite_eq_left ⟨by omega, .inr h'⟩, ecmaScriptNumber, ite_eq_left (by omega)]
+    · rw [ite_eq_left (by simp only [PlainFits, ite_true]; omega), ecmaScriptNumber, ite_eq_left (by omega)]
       congr 2; omega
-    · rw [ite_eq_right (by simp only [reduceCtorEq, false_or]; omega)]
+    · rw [ite_eq_right (by simp only [PlainFits, ite_true]; omega)]
       exact sci _ (by omega)
   · rw [ite_eq_right he]
     by_cases ht : Tiny n.coeff n.exp.natAbs

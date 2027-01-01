@@ -272,10 +272,10 @@ deriving instance FromJsonSpec, FromJsonErrors, LawfulJson for Server
 theorem server_read {s : String} {x : Server} (h : fromString? Server s = .ok x) :
     ∃ c, JsonSpec.JsonText s.toList c ∧ Means {} c x := fromString?_ok h
 
-/-- What was written is read back, with the default options, which read integers in plain digits whatever their size.
-(INTERIM: `hw`, that the integers of the text are written in plain digits, is to be proved from the writer.) -/
+/-- What was written is read back, with the default options, which read integers in plain digits whatever their size. The
+condition `hw`: each number of the tree has at most 5000 zeros at its end, so that the writer puts its integers in plain digits. -/
 theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    (hw : (toJson x).ZerosWithin (some 5000)) :
     fromString? Server (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs hw
 
 /--
@@ -299,7 +299,7 @@ structure Pixel where
 
 /-- A float comes back unless it is `-0.0`. -/
 theorem pixel_back (x : Pixel) (h : x.level ≠ -0.0) (hs : (toJsonString x).utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    (hw : (toJson x).ZerosWithin (some 5000)) :
     fromString? Pixel (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp [h]) hs hw
 
 /-- If `simp` does not close a part, the cases are distinguished by hand. -/
@@ -317,7 +317,7 @@ theorem shape_ok : ∀ x : Shape, Ok none x
 
 /-- The same for a recursive type, where `Ok` needs an induction. -/
 theorem shape_back (x : Shape) (hs : (toJsonString x).utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    (hw : (toJson x).ZerosWithin (some 5000)) :
     fromString? Shape (toJsonString x) = .ok x := fromString?_toJsonString_default x (shape_ok x) hs hw
 
 /-- info: 'Guide.shape_back' depends on axioms: [propext, Classical.choice, Quot.sound] -/

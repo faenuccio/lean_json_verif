@@ -357,9 +357,10 @@ theorem JsonLib.Guarantee.write_ascii
 of its own, after `w` spaces for each level of depth, the closing bracket of an array or object with elements on a line
 of its own, at the depth of the opening one, and one space follows each colon. With `indent 0` the line breaks stay,
 without spaces. An empty array or object is `[]` or `{}`. Strings and names are written by `stringText`, with
-`asciiOnly` the characters from U+0080 on as `\u` escapes, and numbers by `numberText`. -/
+`asciiOnly` the characters from U+0080 on as `\u` escapes, and numbers by `numberText`: in plain digits with at most
+`plainZeros` zeros at their end, else with an exponent. -/
 theorem JsonLib.Guarantee.write_layout (j : Json) (o : WriteOptions) :
-    (j.write o).toList = j.layoutText o.layout o.asciiOnly 0 := sorry
+    (j.write o).toList = j.layoutText o.layout o.asciiOnly o.plainZeros 0 := sorry
 
 /-- `==` says that two trees mean the same value. The order of members does not count. -/
 theorem JsonLib.Guarantee.equal_iff {a b : Json} : (a == b) = true ↔ Value.Equiv a.value b.value := sorry
@@ -482,12 +483,12 @@ theorem JsonLib.Guarantee.typed_write {α : Type} [ToJson α] (x : α) :
 
 /-- What was written is read back as the same datum, if `Ok` holds for it, with all options that set no limit on the
 text. (`Ok` takes into account the zeros that the options allow, `zerosAllowed`: with `integers := .whole` those of `maxZeros`,
-which limit the conversion to `Int` and `Nat`.) INTERIM: `hw`, that the integers of the text are written as the option
-`integers` asks, is to be proved from the writer. -/
+which limit the conversion to `Int` and `Nat`.) `hw`: the options read integers as `.whole`, or each number of the tree has at
+most 5000 zeros at its end, so that the writer puts its integers in plain digits (`WriteOptions.plainZeros`). -/
 theorem JsonLib.Guarantee.typed_back
     {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (x : α) {r : ReadOptions}
     (hx : Ok r.zerosAllowed x) (hr : r.limits = {}) (hs : (toJsonString x).utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJsonString x) r = .ok d → d.PlainIntegers) :
+    (hw : r.integers = .whole ∨ (toJson x).ZerosWithin (some 5000)) :
     fromString? α (toJsonString x) r = .ok x := sorry
 
 /-! ## Typed data from a node, and lookups by a path -/
@@ -564,9 +565,10 @@ theorem JsonLib.Guarantee.derived_right {o : ReadOptions} {c : Content} {x : Exa
 theorem JsonLib.Guarantee.derived_instances : FromJsonSpec ExampleTypes.Person ∧ FromJsonErrors ExampleTypes.Person ∧
     LawfulJson ExampleTypes.Person := sorry
 
-/-- Every person that is written is read back, however the persons are nested. (INTERIM: `hw`, to be proved from the writer.) -/
+/-- Every person that is written is read back, however the persons are nested, if each number of the tree has at most 5000 zeros at
+its end (`hw`). -/
 theorem JsonLib.Guarantee.derived_back (x : ExampleTypes.Person) (hs : (toJsonString x).utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    (hw : (toJson x).ZerosWithin (some 5000)) :
     fromString? ExampleTypes.Person (toJsonString x) = .ok x := sorry
 
 /-! ## Texts in pieces, and JSON Lines -/
@@ -1027,6 +1029,8 @@ floats also `JsonSpec/Related/Interoperability.lean`. Then, of this package (dir
   `Internal.pos`, `Describes.lean`, the number of bytes of a text). `Doc.PlainIntegers` (`Numbers.lean`): every integer of a
   document is so written, or the option `integers` is `.whole`; a hypothesis where something has to be read. `ReadOptions.zerosAllowed`
   (`Numbers.lean`), with `Internal.JsonNumber.zeroBound` of the library: the zeros that `Ok` counts for `Int` and `Nat`.
+  `Json.ZerosWithin` (`WrittenPlain.lean`), with `Json.AllNumbers` and `Internal.ZerosFit` (`WriteNumber.lean`): each number of a
+  tree has at most so many zeros at its end, the condition under which the writer puts an integer in plain digits.
 * *For typed data* `Means` (`Read.lean`, `TreeMap.lean`), with `MeansField`, `ReadOptions.member` and `ReadOptions.Only` (`Fields.lean`):
   which datum is right for which content. And `Ok` (`Lawful.lean`): which data come back when they are written and read.
   Both are defined for each type. Whoever writes an instance by hand can define them too weakly, and then the theorems

@@ -93,6 +93,36 @@ theorem Entry.number_inv {T : List Char} {b : Nat} {es : List Nat} {d : Decimal}
     ∃ A x B, T = A ++ x ++ B ∧ NumberText .none x d ∧ es = [8 * pos A + kNumber, pos (A ++ x)] := by
   cases h with | number _ h => exact ⟨_, _, _, rfl, Rfc8259.matches_number_iff.1 h, rfl⟩
 
+/-- The text of a number is one of the numbers of the text (`numerals`): a number stands between a character that opens a value
+(`BeforeValue`) and one that ends a number (`AfterNumber`). -/
+theorem numerals_mem {A x B : List Char} {L : NumberLimits} {d : Decimal} (hA : BeforeValue A) (hx : NumberText L x d)
+    (hB : AfterNumber B) : x ∈ numerals (A ++ x ++ B) := by
+  have hxB : x ∈ numerals (x ++ B) := by
+    cases B with
+    | nil => rw [List.append_nil, hx.numerals]; simp
+    | cons c B =>
+      have hc := hB c rfl
+      rw [show x ++ c :: B = x ++ [c] ++ B by simp,
+        numerals_append_separator hx.closed (by simp) (by simpa using hc.1) (by simpa using hc.2), hx.numerals]
+      simp
+  rcases hA with rfl | ⟨A', s, rfl, hA', hs⟩
+  · simpa using hxB
+  · have hs' : ¬ IsNumberChar s ∧ s ≠ '"' := by
+      rcases hs with hs | rfl | rfl | rfl | rfl
+      · exact hs.not_special
+      all_goals decide
+    rw [show A' ++ [s] ++ x ++ B = A' ++ [s] ++ (x ++ B) by simp,
+      numerals_append_separator hA' (by simp) (by simpa using hs'.1) (by simpa using hs'.2)]
+    exact List.mem_append_right _ hxB
+
+/-- `Entry.number_inv`, with the number one of the numbers of the text. -/
+theorem Entry.number_numerals {T : List Char} {b : Nat} {es : List Nat} {d : Decimal} (h : Entry T b es (.number d)) :
+    ∃ A x B, T = A ++ x ++ B ∧ NumberText .none x d ∧ es = [8 * pos A + kNumber, pos (A ++ x)] ∧ x ∈ numerals T := by
+  cases h with
+  | number _ h hb he =>
+    have hx := Rfc8259.matches_number_iff.1 h
+    exact ⟨_, _, _, rfl, hx, rfl, numerals_mem hb hx he⟩
+
 theorem Entry.string_inv {T : List Char} {b : Nat} {es : List Nat} {us : List UInt16} (h : Entry T b es (.string us)) :
     ∃ k₁ k₂, es = [k₁, k₂] ∧ StringEntry T k₁ k₂ us := by
   cases h with | string _ h => exact ⟨_, _, rfl, h⟩

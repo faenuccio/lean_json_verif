@@ -573,11 +573,11 @@ theorem read_toJson_treeMap {d : Doc} {n : d.Node} {c : Content} {v : Value} (h 
 /-- **A map that is written is read back with the same members**, under all options without limits. -/
 theorem fromString?_toJsonString_treeMap (hs : (toJsonString m).utf8ByteSize < USize.size) {r : ReadOptions}
     (ha : ∀ (k : String) (a : α), m[k]? = some a → Ok r.zerosAllowed a) (hr : r.limits = {})
-    (hw : ∀ d, Doc.parse (toJsonString m) r = .ok d → d.PlainIntegers) :
+    (hw : r.integers = .whole ∨ (toJson m).ZerosWithin (some 5000)) :
     ∃ m' : Std.TreeMap String α, fromString? _ (toJsonString m) r = .ok m' ∧ m'.Equiv m := by
-  rw [toJsonString_eq] at hs hw ⊢
+  rw [toJsonString_eq] at hs ⊢
   obtain ⟨d, hd, ho, h⟩ := (toJson m).parse_written hs hr
-  obtain ⟨m', h1, h2⟩ := read_toJson_treeMap h (hw d hd) ((Json.value_namesDistinct _).value?_content _) (.refl _) (ho ▸ ha)
+  obtain ⟨m', h1, h2⟩ := read_toJson_treeMap h ((toJson m).written_plainIntegers hd hw) ((Json.value_namesDistinct _).value?_content _) (.refl _) (ho ▸ ha)
   exact ⟨m', by unfold fromString? fromBytes?; rw [hd]; simp only; rw [h1], h2⟩
 
 theorem fromJson?_toJson_treeMap (hs : (toJson m).write.utf8ByteSize < USize.size) {z : Option Nat}

@@ -217,6 +217,19 @@ theorem Says.numberText {x : Decimal} (h : n.Says (.number x)) :
   rw [e, e']
   exact piece_of d.small hT fun c hc => numberChar_ascii (hx.numberChars.1 c hc)
 
+/-- The text of a number node is one of the numbers of the text of the document (`numerals`). -/
+theorem Says.numerals_mem {x : Decimal} (h : n.Says (.number x)) :
+    ∃ t T, n.TextIs t ∧ NumberText .none t x ∧ d.HasText T ∧ t ∈ numerals T := by
+  have hc := h.code
+  obtain ⟨T, hT, es, hl, h⟩ := h
+  obtain ⟨A, t, B, rfl, hx, rfl, hm⟩ := h.number_numerals
+  have h0 := (entryAt_prefix hl (i := 0) (by simp)).2
+  have h1 := (entryAt_prefix hl (i := 1) (by simp)).2
+  simp only [Nat.add_zero, List.getElem_cons_succ, List.getElem_cons_zero] at h0 h1
+  have e : n.start = pos A := by rw [n.start_eq, h0]; omega
+  have e' : n.endOf = pos (A ++ t) := (Node.endOf_eq (n.code_eq.symm.trans hc)).trans h1
+  exact ⟨t, _, ⟨_, A, B, hT, rfl, e, e'⟩, hx, hT, hm⟩
+
 theorem TextIs.unique {t t' : List Char} (h : n.TextIs t) (h' : n.TextIs t') : t = t' := by
   obtain ⟨T, A, B, hT, hTe, e1, e2⟩ := h
   obtain ⟨T', A', B', hT', hTe', e1', e2'⟩ := h'

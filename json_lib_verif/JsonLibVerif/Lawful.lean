@@ -13,6 +13,7 @@ public import JsonLibVerif.OfFloat
 public import JsonLibVerif.Fixed
 public import JsonLibVerif.RoundTrip
 public import JsonLib.ToJson
+public import JsonLibVerif.WrittenPlain
 
 public section
 
@@ -477,26 +478,28 @@ theorem Json.parse_written (j : Json) {o : WriteOptions} (hs : (j.write o).utf8B
   obtain ⟨ho, _, _, h⟩ := Doc.parse_says hd
   exact ⟨d, hd, ho, h hT⟩
 
-/-- **Theorem 14.** What `toJsonString` writes is read back, under all options without limits, if `Ok` holds for the datum and the
-integers of the text are written as the option `integers` asks (`hw`; INTERIM: to be proved from the writer). The only other
-condition is that the text fits into the memory that a machine can address. -/
+/-- **Theorem 14.** What `toJsonString` writes is read back, under all options without limits, if `Ok` holds for the datum and
+either the options read integers as `.whole` or each number of the tree has at most 5000 zeros at its end (`hw`), the rule of the
+writer for plain digits (`WriteOptions.plainZeros`). The only other condition is that the text fits into the memory that a machine
+can address. -/
 theorem fromString?_toJsonString {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (a : α)
     {r : ReadOptions} (ha : Ok r.zerosAllowed a) (hs : (toJsonString a).utf8ByteSize < USize.size) (hr : r.limits = {})
-    (hw : ∀ d, Doc.parse (toJsonString a) r = .ok d → d.PlainIntegers) :
+    (hw : r.integers = .whole ∨ (toJson a).ZerosWithin (some 5000)) :
     fromString? α (toJsonString a) r = .ok a := by
-  rw [toJsonString_eq] at hs hw ⊢
+  rw [toJsonString_eq] at hs ⊢
   obtain ⟨d, hd, ho, h⟩ := (toJson a).parse_written hs hr
   unfold fromString? fromBytes?
   rw [hd]
   simp only
-  rw [LawfulJson.read_toJson h (hw d hd) ⟨_, (Json.value_namesDistinct _).value?_content _, .refl _⟩ (by rw [ho]; exact ha)]
+  rw [LawfulJson.read_toJson h ((toJson a).written_plainIntegers hd hw) ⟨_, (Json.value_namesDistinct _).value?_content _, .refl _⟩ (by rw [ho]; exact ha)]
 
-/-- The same with the default options, which read integers in plain digits: `Ok none` is what is asked, true of all integers. -/
+/-- The same with the default options, which read integers in plain digits: `Ok none` is what is asked, true of all integers, and
+each number of the tree has at most 5000 zeros at its end. -/
 theorem fromString?_toJsonString_default {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (a : α)
     (ha : Ok none a) (hs : (toJsonString a).utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJsonString a) = .ok d → d.PlainIntegers) :
+    (hw : (toJson a).ZerosWithin (some 5000)) :
     fromString? α (toJsonString a) = .ok a :=
-  fromString?_toJsonString a (r := {}) ha hs rfl hw
+  fromString?_toJsonString a (r := {}) ha hs rfl (.inr hw)
 
 /-- The same with `integers := .whole` and the limit of 5000 zeros: for `Int` and `Nat` `Ok` says that the number has at most
 5000 zeros at its end. -/
@@ -504,6 +507,6 @@ theorem fromString?_toJsonString_whole {α : Type} [ToJson α] [FromJson α] [Js
     (ha : Ok (some 5000) a) (hs : (toJsonString a).utf8ByteSize < USize.size) :
     fromString? α (toJsonString a) { integers := .whole } = .ok a :=
   fromString?_toJsonString a (r := { integers := .whole }) (by rw [show ({ integers := .whole } : ReadOptions).zerosAllowed = some 5000 by rfl]; exact ha) hs rfl
-    fun _ hd => .inl (by rw [(Doc.parse_says hd).1])
+    (.inl rfl)
 
 end JsonLib

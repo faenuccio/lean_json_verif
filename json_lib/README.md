@@ -355,9 +355,14 @@ argument; strings of digits are not read as `UInt64` or `USize`.
 #guard (json% {port: 8080}).get? "port" >>= (·.nat?) == some 8080
 ```
 
-`write` takes `WriteOptions`: `layout := .indent 4`, and `asciiOnly := true` for `\u` escapes instead of characters beyond ASCII.
-So does `toJsonString x o`, for typed data; with options other than the default it writes through the tree.
-`writeBytes` gives bytes, `writeTo` writes to a stream.
+`write` takes `WriteOptions`. So does `toJsonString x o`, for typed data; with options other than the default it writes through
+the tree. `writeBytes` gives bytes, `writeTo` writes to a stream.
+
+| Option | Default | Others |
+|---|---|---|
+| `layout` | `compact`: no whitespace | `indent w`: each element and member on a line of its own, `w` spaces further in |
+| `asciiOnly` | `false`: characters as they are | `true`: from U+0080 on as `\u` escapes |
+| `plainZeros` | 5000: an integer in plain digits with up to 5000 zeros at its end, else with an exponent | `none`: always in plain digits; `some z`: up to `z` zeros |
 
 ### Options and untrusted input
 
@@ -482,9 +487,12 @@ a text.
 
 `-0` and `-0.0` are read as the float 0.0, because as numbers they are 0. `-1e-400` is not 0 and is rounded to -0.0.
 
-`write` puts a number in a form that depends on its value only: all its digits, with no exponent, unless that takes more than 20
-zeros at the end (`1.2e21` is `1200000000000000000000`, `1.2e22` is `1.2e+22`) or its absolute value is below 10^-6 with more
-than six places (`1e-7`, `-1e-7`). A number whose value is 0, as `0e5`, `-0` or `0.0e-30`, is written `0`. `writeCanonical`
+`write` puts a number in a form that depends on its value only: all its digits, with no exponent, unless that takes more zeros
+at the end than the option `plainZeros` allows (by default 5000, the default `maxZeros` of the reader: `1.2e21` is
+`1200000000000000000000`, `1e5001` is `1e+5001`) or its absolute value is below 10^-6 with more than six places (`1e-7`, `-1e-7`).
+With `plainZeros := none` an integer is always written in plain digits, with `some 0` never with zeros at the end (`1000` is
+`1e+3`), and `some 20` is the rule of the earlier versions. So an integer written with the default is read back by the default
+reader, in plain digits, whenever it has at most 5000 zeros at its end. A number whose value is 0, as `0e5`, `-0` or `0.0e-30`, is written `0`. `writeCanonical`
 follows ECMAScript instead, which writes an exponent from 10^21 on (`1.2e+21`).
 
 ### Streams
@@ -750,10 +758,10 @@ deriving instance FromJsonSpec, FromJsonErrors, LawfulJson for Server
 theorem server_read {s : String} {x : Server} (h : fromString? Server s = .ok x) :
     ∃ c, JsonSpec.JsonText s.toList c ∧ Means {} c x := fromString?_ok h
 
-/-- What was written is read back, with the default options, which read integers in plain digits whatever their size.
-(INTERIM: `hw`, that the integers of the text are written in plain digits, is to be proved from the writer.) -/
+/-- What was written is read back, with the default options, which read integers in plain digits whatever their size. The
+condition `hw`: each number of the tree has at most 5000 zeros at its end, so that the writer puts its integers in plain digits. -/
 theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    (hw : (toJson x).ZerosWithin (some 5000)) :
     fromString? Server (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs hw
 ```
 
@@ -800,7 +808,7 @@ structure Pixel where
 
 /-- A float comes back unless it is `-0.0`. -/
 theorem pixel_back (x : Pixel) (h : x.level ≠ -0.0) (hs : (toJsonString x).utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    (hw : (toJson x).ZerosWithin (some 5000)) :
     fromString? Pixel (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp [h]) hs hw
 
 /-- If `simp` does not close a part, the cases are distinguished by hand. -/
@@ -822,7 +830,7 @@ theorem shape_ok : ∀ x : Shape, Ok none x
 
 /-- The same for a recursive type, where `Ok` needs an induction. -/
 theorem shape_back (x : Shape) (hs : (toJsonString x).utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    (hw : (toJson x).ZerosWithin (some 5000)) :
     fromString? Shape (toJsonString x) = .ok x := fromString?_toJsonString_default x (shape_ok x) hs hw
 ```
 

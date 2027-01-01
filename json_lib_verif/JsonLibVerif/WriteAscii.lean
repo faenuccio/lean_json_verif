@@ -42,7 +42,7 @@ theorem ascii_scientificText (c : Nat) (x : Int) : Ascii (scientificText c x) :=
   unfold scientificText
   exact ascii_append.2 ⟨ascii_fixedText _ _, ascii_cons.2 ⟨by decide, ascii_cons.2 ⟨by split <;> decide, ascii_digits toDigits_digits⟩⟩⟩
 
-theorem ascii_numberText (n : JsonNumber) (js : Bool) : Ascii (numberText n js) := by
+theorem ascii_numberText (n : JsonNumber) (js : Bool) (zeros : Option Nat) : Ascii (numberText n js zeros) := by
   unfold numberText
   refine ascii_append.2 ⟨by unfold signText; split <;> simp [Ascii], ?_⟩
   repeat' split
@@ -103,7 +103,7 @@ variable {sp : Space}
 mutual
 theorem Json.ascii_text (hs : sp.Ok) (d : Nat) : ∀ j : Json, Ascii (j.text sp true d)
   | .null | .bool true | .bool false => by rw [Json.text]; decide
-  | .number n c x h => ascii_numberText ⟨n, c, x, h⟩ sp.js
+  | .number n c x h => ascii_numberText ⟨n, c, x, h⟩ sp.js sp.zeros
   | .str s => ascii_stringText s
   | .arr ⟨es⟩ => ascii_cons.2 ⟨by decide, Json.ascii_elementsText hs _ _ es⟩
   | .obj ns ⟨vs⟩ => ascii_cons.2 ⟨by decide, Json.ascii_membersText hs _ _ vs _⟩
@@ -128,6 +128,6 @@ end
 /-- **With `asciiOnly` nothing beyond U+007F is written.** -/
 theorem Json.write_ascii (j : Json) {o : WriteOptions} (ho : o.asciiOnly = true) : Ascii (j.write o).toList := by
   rw [write_toList, ho]
-  exact j.ascii_text o.layout.space_ok 0
+  exact j.ascii_text o.space_ok 0
 
 end JsonLib

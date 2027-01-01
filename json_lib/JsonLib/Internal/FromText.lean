@@ -459,15 +459,21 @@ theorem num?_number {d : Doc} {p : Nat} {j e : USize} (k : kindAt d.packed p = k
   | .ok n => .ok n e
   | .error _ => .fail
 
+/-- A natural number in plain digits, for those that `plainWordAt` does not compute as a word. -/
+@[noinline] def natPlainSlow (a : @& ByteArray) (j e : USize) : TextResult Nat :=
+  if plainAt a j e ∧ byteAt a j ≠ 0x2D then .ok (digits a j e) e else .fail
+
 /-- The natural number from `j` to `e`: with `integers := .whole` as a word where it fits; with `integers := .plain` only if it is
-written in plain digits. -/
+written in plain digits, in one pass where it has at most 18 digits (`plainWordAt`). -/
 @[inline] def natWord (o : ReadOptions) (a : @& ByteArray) (j e : USize) : TextResult Nat :=
   if o.integers = .whole then
     if wordZeros o.maxZeros ∧ e - j ≤ 18 then
       let w := wordAt a j e
       if w < 0x8000000000000000 then .ok w.toNat e else natFromTextSlow o a j e
     else natFromTextSlow o a j e
-  else if plainAt a j e ∧ byteAt a j ≠ 0x2D then .ok (digits a j e) e else .fail
+  else
+    let w := plainWordAt a j e
+    if w < 0x8000000000000000 then .ok w.toNat e else natPlainSlow a j e
 
 theorem natWord_spec {o : ReadOptions} {a : ByteArray} {j e e' : USize} {x : Nat} (h : natWord o a j e = .ok x e') :
     e' = e ∧ (o.integers = .whole → (number a j e).toNatUpTo? o.maxZeros = .ok x) ∧
@@ -494,9 +500,19 @@ theorem natWord_spec {o : ReadOptions} {a : ByteArray} {j e e' : USize} {x : Nat
     · rw [ite_eq_right hc] at h
       exact slow h
   · rw [ite_eq_right hwh] at h
+    dsimp only at h
     split at h
-    · next hp => cases h; exact ⟨rfl, fun h => absurd h hwh, fun _ => ⟨hp.1, hp.2, rfl⟩⟩
-    · cases h
+    · next hw =>
+      cases h
+      have hne : plainWordAt a j e ≠ noWord := fun e' => by rw [e'] at hw; exact absurd hw (by decide)
+      obtain ⟨hp, -⟩ := plainWordAt_spec hne
+      obtain ⟨-, hv, hn⟩ := plainWordAt_value hne
+      have hb : byteAt a j ≠ 0x2D := fun e' => hn e' hw
+      exact ⟨rfl, fun h => absurd h hwh, fun _ => ⟨hp, hb, (hv hb).1.symm⟩⟩
+    · unfold natPlainSlow at h
+      split at h
+      · next hp => cases h; exact ⟨rfl, fun h => absurd h hwh, fun _ => ⟨hp.1, hp.2, rfl⟩⟩
+      · cases h
 
 /-- A natural number: digits, as a word where it fits. -/
 @[inline] def natFromText : TextReader Nat := fun o a i =>
@@ -543,6 +559,10 @@ theorem natFromText_law : TextLaw (fun n => n.nat?) natFromText := by
 @[inline] def plainInt (a : @& ByteArray) (j e : USize) : Int :=
   if byteAt a j = 0x2D then -(digits a (j + 1) e : Int) else (digits a j e : Int)
 
+/-- An integer in plain digits, for those that `plainWordAt` does not compute as a word. -/
+@[noinline] def intPlainSlow (a : @& ByteArray) (j e : USize) : TextResult Int :=
+  if plainAt a j e then .ok (plainInt a j e) e else .fail
+
 /-- The integer from `j` to `e`, as for `natWord`. -/
 @[inline] def intWord (o : ReadOptions) (a : @& ByteArray) (j e : USize) : TextResult Int :=
   if o.integers = .whole then
@@ -550,7 +570,9 @@ theorem natFromText_law : TextLaw (fun n => n.nat?) natFromText := by
       let w := wordAt a j e
       if w = noWord then intFromTextSlow o a j e else .ok w.toInt64.toInt e
     else intFromTextSlow o a j e
-  else if plainAt a j e then .ok (plainInt a j e) e else .fail
+  else
+    let w := plainWordAt a j e
+    if w = noWord then intPlainSlow a j e else .ok w.toInt64.toInt e
 
 theorem intWord_spec {o : ReadOptions} {a : ByteArray} {j e e' : USize} {x : Int} (h : intWord o a j e = .ok x e') :
     e' = e ∧ (o.integers = .whole → (number a j e).toIntUpTo? o.maxZeros = .ok x) ∧
@@ -577,9 +599,16 @@ theorem intWord_spec {o : ReadOptions} {a : ByteArray} {j e e' : USize} {x : Int
     · rw [ite_eq_right hc] at h
       exact slow h
   · rw [ite_eq_right hwh] at h
+    dsimp only at h
     split at h
-    · next hp => cases h; exact ⟨rfl, fun h => absurd h hwh, fun _ => ⟨hp, rfl⟩⟩
-    · cases h
+    · unfold intPlainSlow at h
+      split at h
+      · next hp => cases h; exact ⟨rfl, fun h => absurd h hwh, fun _ => ⟨hp, rfl⟩⟩
+      · cases h
+    · next hne =>
+      cases h
+      obtain ⟨hp, -⟩ := plainWordAt_spec hne
+      exact ⟨rfl, fun h => absurd h hwh, fun _ => ⟨hp, (plainWordAt_value hne).1.symm⟩⟩
 
 /-- An integer, as a word where it fits. -/
 @[inline] def intFromText : TextReader Int := fun o a i =>

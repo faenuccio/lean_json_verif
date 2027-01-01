@@ -389,7 +389,7 @@ theorem writeTo_pieces (h : IO.FS.Stream) (j : Json) (o : WriteOptions) :
 theorem write_ascii (j : Json) {o : WriteOptions} (ho : o.asciiOnly = true) : ∀ c ∈ (j.write o).toList, c.toNat < 0x80 :=
   Json.write_ascii j ho
 
-theorem write_layout (j : Json) (o : WriteOptions) : (j.write o).toList = j.layoutText o.layout o.asciiOnly 0 :=
+theorem write_layout (j : Json) (o : WriteOptions) : (j.write o).toList = j.layoutText o.layout o.asciiOnly o.plainZeros 0 :=
   Json.write_layout j o
 
 theorem equal_iff {a b : Json} : (a == b) = true ↔ Value.Equiv a.value b.value := Json.beq_iff
@@ -492,7 +492,7 @@ theorem typed_write {α : Type} [ToJson α] (x : α) :
 
 theorem typed_back {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (x : α) {r : ReadOptions}
     (hx : Ok r.zerosAllowed x) (hr : r.limits = {}) (hs : (toJsonString x).utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJsonString x) r = .ok d → d.PlainIntegers) :
+    (hw : r.integers = .whole ∨ (toJson x).ZerosWithin (some 5000)) :
     fromString? α (toJsonString x) r = .ok x := fromString?_toJsonString x hx hs hr hw
 
 /-! ## Typed data from a node, and lookups by a path -/
@@ -583,7 +583,7 @@ theorem derived_instances : FromJsonSpec ExampleTypes.Person ∧ FromJsonErrors 
     LawfulJson ExampleTypes.Person := ⟨inferInstance, inferInstance, inferInstance⟩
 
 theorem derived_back (x : ExampleTypes.Person) (hs : (toJsonString x).utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    (hw : (toJson x).ZerosWithin (some 5000)) :
     fromString? ExampleTypes.Person (toJsonString x) = .ok x :=
   fromString?_toJsonString_default x (ExampleTypes.person_all_ok x) hs hw
 

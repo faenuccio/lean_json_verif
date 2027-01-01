@@ -100,6 +100,10 @@ structure WriteOptions where
   layout : Layout := .compact
   /-- Write the characters from U+0080 on as `\u` escapes. -/
   asciiOnly : Bool := false
+  /-- The most zeros at its end with which a number is written in plain digits, such as `1000`; a number that needs more is written
+  with an exponent, such as `1e+5001`. `none`: always in plain digits. The default, 5000, is the default `maxZeros` of the reader.
+  Each setting gives one form for each number. `Json.writeCanonical` has its own rule, that of ECMAScript. -/
+  plainZeros : Option Nat := some 5000
   deriving DecidableEq, Repr
 
 end JsonLib

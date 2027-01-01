@@ -158,12 +158,137 @@ theorem structural_snoc {d : Char} {S : List Char} {c : Char} (h : Structural d 
   obtain ⟨w, w', rfl, hw, hw'⟩ := h
   exact ⟨w, w' ++ [c], by simp, hw, ws_snoc hw' hc⟩
 
+/-! ## Where numbers begin and end -/
+
+theorem afterNumber_ws {w : List Char} (hw : Ws w) : AfterNumber w := by
+  cases w with
+  | nil => intro c hc; cases hc
+  | cons c w =>
+    intro d hd
+    cases hd
+    exact (hw c List.mem_cons_self).not_special
+
+theorem afterNumber_ws_char {w : List Char} (hw : Ws w) {d : Char} (hd : ¬ IsNumberChar d ∧ d ≠ '"') : AfterNumber (w ++ [d]) := by
+  cases w with
+  | nil => intro c hc; cases hc; exact hd
+  | cons c w => exact afterNumber_ws (w := c :: w) hw
+
+theorem ws_one {c : Char} (hc : IsWs c) : Ws [c] := fun d hd => by rw [List.mem_singleton.1 hd]; exact hc
+
+theorem closed_ws {w : List Char} (hw : Ws w) : Closed w := .of_forall fun c hc => (hw c hc).not_special.2
+
+theorem BeforeValue.closed {A : List Char} (h : BeforeValue A) : Closed A := by
+  rcases h with rfl | ⟨A', s, rfl, hA, hs⟩
+  · exact .of_forall fun _ h => nomatch h
+  · refine hA.append (.of_forall fun c hc => ?_)
+    rw [List.mem_singleton.1 hc]
+    rcases hs with hs | rfl | rfl | rfl | rfl
+    · exact hs.not_special.2
+    all_goals decide
+
+theorem BeforeValue.noNumberAtEnd {A : List Char} (h : BeforeValue A) : NoNumberAtEnd A := by
+  rcases h with rfl | ⟨A', s, rfl, -, hs⟩
+  · intro c hc; cases hc
+  · intro c hc
+    simp only [List.getLast?_append, List.getLast?_singleton, Option.some_or, Option.mem_def, Option.some.injEq] at hc
+    subst hc
+    rcases hs with hs | rfl | rfl | rfl | rfl
+    · exact hs.not_special.1
+    all_goals decide
+
+/-- A text that opens, then characters of which the last is whitespace or one of `[`, `{`, `,`, `:`, and no quotation mark. -/
+theorem BeforeValue.extend {A : List Char} (hA : Closed A) {u : List Char} (hu : ∀ c ∈ u, c ≠ '"') (hne : u ≠ [])
+    (hl : ∀ c ∈ u.getLast?, IsWs c ∨ c = '[' ∨ c = '{' ∨ c = ',' ∨ c = ':') : BeforeValue (A ++ u) := by
+  refine .inr ⟨A ++ u.dropLast, u.getLast hne, ?_, hA.append (.of_forall fun c hc => hu c (List.dropLast_subset _ hc)), ?_⟩
+  · rw [List.append_assoc, List.dropLast_concat_getLast]
+  · exact hl _ (by simp [List.getLast?_eq_some_getLast hne])
+
+theorem ws_last {w : List Char} (hw : Ws w) : ∀ c ∈ w.getLast?, IsWs c ∨ c = '[' ∨ c = '{' ∨ c = ',' ∨ c = ':' := by
+  intro c hc
+  exact .inl (hw c (List.mem_of_getLast? hc))
+
+theorem last_char_ws {d : Char} {w : List Char} (hw : Ws w) (hd : IsWs d ∨ d = '[' ∨ d = '{' ∨ d = ',' ∨ d = ':') :
+    ∀ c ∈ (d :: w).getLast?, IsWs c ∨ c = '[' ∨ c = '{' ∨ c = ',' ∨ c = ':' := by
+  intro c hc
+  cases w with
+  | nil => simp at hc; subst hc; exact hd
+  | cons e w =>
+    rw [List.getLast?_cons_cons] at hc
+    exact ws_last (w := e :: w) hw c hc
+
+theorem structural_closed {d : Char} {S : List Char} (h : Structural d S) (hd : d ≠ '"') : ∀ c ∈ S, c ≠ '"' := by
+  obtain ⟨w, w', rfl, hw, hw'⟩ := h
+  intro c hc
+  rcases List.mem_append.1 hc with hc | hc
+  · exact (hw c hc).not_special.2
+  · rcases List.mem_cons.1 hc with rfl | hc
+    · exact hd
+    · exact (hw' c hc).not_special.2
+
+theorem structural_last {d : Char} {S : List Char} (h : Structural d S)
+    (hd : IsWs d ∨ d = '[' ∨ d = '{' ∨ d = ',' ∨ d = ':') :
+    S ≠ [] ∧ ∀ c ∈ S.getLast?, IsWs c ∨ c = '[' ∨ c = '{' ∨ c = ',' ∨ c = ':' := by
+  obtain ⟨w, w', rfl, hw, hw'⟩ := h
+  refine ⟨by simp, fun c hc => ?_⟩
+  rw [List.getLast?_append] at hc
+  have h' : (d :: w').getLast? = some ((d :: w').getLast (by simp)) := List.getLast?_eq_some_getLast _
+  rw [h'] at hc
+  simp only [Option.some_or, Option.mem_def, Option.some.injEq] at hc
+  subst hc
+  exact last_char_ws hw' hd _ (by rw [h']; rfl)
+
+theorem BeforeValue.append {A U : List Char} (hA : BeforeValue A) (hU : BeforeValue U) : BeforeValue (A ++ U) := by
+  rcases hU with rfl | ⟨U', s, rfl, hU', hs⟩
+  · rwa [List.append_nil]
+  · exact .inr ⟨A ++ U', s, by simp, hA.closed.append hU', hs⟩
+
+theorem BeforeValue.of_ws {w : List Char} (hw : Ws w) : BeforeValue w := by
+  rcases List.eq_nil_or_concat w with rfl | ⟨w, c, rfl⟩
+  · exact .inl rfl
+  · simp only [List.concat_eq_append] at hw ⊢
+    exact .inr ⟨w, c, rfl, closed_ws fun d hd => hw d (by simp [hd]), .inl (hw c (by simp))⟩
+
+theorem BeforeValue.structural {A S : List Char} (hA : Closed A) {d : Char} (h : Structural d S)
+    (hd : d = '[' ∨ d = '{' ∨ d = ',' ∨ d = ':') : BeforeValue (A ++ S) := by
+  have hd' : d ≠ '"' := by rcases hd with rfl | rfl | rfl | rfl <;> decide
+  obtain ⟨hne, hl⟩ := structural_last h (.inr hd)
+  exact BeforeValue.extend hA (structural_closed h hd') hne hl
+
+theorem ElementsBefore.opens {U : List Char} {cs : List Content} (h : ElementsBefore U cs) : BeforeValue U := by
+  rcases h with ⟨rfl, -⟩ | ⟨V, S, rfl, hV, hS⟩
+  · exact .inl rfl
+  · exact BeforeValue.structural hV.numbered.closed hS (by simp)
+
+theorem MembersBefore.opens {U : List Char} {ms : List Member} (h : MembersBefore U ms) : BeforeValue U := by
+  rcases h with ⟨rfl, -⟩ | ⟨V, S, rfl, hV, hS⟩
+  · exact .inl rfl
+  · exact BeforeValue.structural hV.numbered.closed hS (by simp)
+
+theorem opens_bracket {T w U : List Char} (hT : BeforeValue T) {o : Char} (ho : o = '[' ∨ o = '{') (hw : Ws w)
+    (hU : BeforeValue U) : BeforeValue (T ++ o :: (w ++ U)) := by
+  have : T ++ o :: (w ++ U) = (T ++ ([o] ++ w)) ++ U := by simp
+  rw [this]
+  refine BeforeValue.append ?_ hU
+  have := BeforeValue.structural (A := T) (S := [] ++ o :: w) hT.closed ⟨[], w, rfl, ws_nil, hw⟩ (by rcases ho with rfl | rfl <;> simp)
+  simpa using this
+
+mutual
+/-- Where a value is expected, what has been read opens (`BeforeValue`). -/
+theorem ValueAt.opens : ∀ {T : List Char} {t : List Nat} {st : Stack}, ValueAt T t st → BeforeValue T
+  | _, _, _, .top h => BeforeValue.of_ws h
+  | _, _, _, .element h hw hU _ => opens_bracket h.opens (.inl rfl) hw hU.opens
+  | _, _, _, .member h hk hS _ => BeforeValue.structural (h.opens.closed.append hk.closed) hS (by simp)
+/-- Where a name is expected, what has been read opens. -/
+theorem NameAt.opens : ∀ {T : List Char} {t : List Nat} {st : Stack} {ms : List Member}, NameAt T t st ms → BeforeValue T
+  | _, _, _, _, .mk h hw hU _ => opens_bracket h.opens (.inr rfl) hw hU.opens
+end
+
 theorem ValueAt.ws {T : List Char} {t : List Nat} {st : Stack} (h : ValueAt T t st) {c : Char} (hc : IsWs c) :
     ValueAt (T ++ [c]) t st := by
   cases h with
   | top h => exact .top (ws_snoc h hc)
   | @element T U t st cs es h w hw hU he =>
-    have he' := he.append [c]
+    have he' := he.append [c] (.inl (afterNumber_ws (ws_one hc)))
     rcases hU with ⟨rfl, rfl⟩ | ⟨V, S, rfl, hV, hS⟩
     · have := ValueAt.element h (ws_snoc hw hc) (.inl ⟨rfl, rfl⟩) (by simpa using he')
       simpa using this
@@ -176,7 +301,7 @@ theorem NameAt.ws {T : List Char} {t : List Nat} {st : Stack} {ms : List Member}
     {c : Char} (hc : IsWs c) : NameAt (T ++ [c]) t st ms := by
   cases h with
   | @mk T U t st ms es h w hw hU he =>
-    have he' := he.append [c]
+    have he' := he.append [c] (.inl (afterNumber_ws (ws_one hc)))
     rcases hU with ⟨rfl, rfl⟩ | ⟨V, S, rfl, hV, hS⟩
     · have := NameAt.mk h (ws_snoc hw hc) (.inl ⟨rfl, rfl⟩) (by simpa using he')
       simpa using this
@@ -233,7 +358,7 @@ theorem AfterValue.inArray {T : List Char} {t : List Nat} {o : Nat} {st : Stack}
   | member h => cases h
   | @element T₀ U t₀ _ cs es h w hw₀ hU hes =>
     refine ⟨T₀, t₀, w, U ++ V, w', cs ++ [c], es ++ e, h, hw₀, hw, by simp, hU.add hV, rfl, by simp, ?_⟩
-    have := (hes.append V).snoc (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using he)
+    have := (hes.append V (.inr (opens_bracket h.opens (.inl rfl) hw₀ hU.opens).noNumberAtEnd)).snoc (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using he)
     simpa using this
 
 theorem AfterValue.inObject {T : List Char} {t : List Nat} {o : Nat} {st : Stack}
@@ -249,7 +374,7 @@ theorem AfterValue.inObject {T : List Char} {t : List Nat} {o : Nat} {st : Stack
     | @mk T₀ U t₀ _ _ es h w hw₀ hU hes =>
       refine ⟨T₀, t₀, w, U ++ (K ++ S ++ V), w', ms ++ [(k, c)], es ++ k₁ :: k₂ :: e, h, hw₀, hw, by simp,
         hU.add (.mk hk hS hV), rfl, by simp, ?_⟩
-      have := (hes.append (K ++ S ++ V)).snoc (k₁ := k₁) (k₂ := k₂) (k := k) (e := e) (c := c)
+      have := (hes.append (K ++ S ++ V) (.inr (opens_bracket h.opens (.inr rfl) hw₀ hU.opens).noNumberAtEnd)).snoc (k₁ := k₁) (k₂ := k₂) (k := k) (e := e) (c := c)
         (by simpa using hke.append V)
         (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using he)
       simpa using this
@@ -260,7 +385,7 @@ theorem set_second (t₀ : List Nat) (a b n : Nat) (es : List Nat) :
   simp [show t₀.length + 1 - t₀.length = 1 by omega]
 
 theorem close_array {T : List Char} {t₀ es : List Nat} {st : Stack} {w V w' : List Char} {cs : List Content}
-    (h : ValueAt T t₀ st) (hV : ValueText .none ('[' :: (w ++ V ++ w' ++ [']'])) (.array cs))
+    (hw' : Ws w') (h : ValueAt T t₀ st) (hV : ValueText .none ('[' :: (w ++ V ++ w' ++ [']'])) (.array cs))
     (he : Elements (T ++ '[' :: (w ++ V)) (t₀.length + 2) es cs) {t : Array Nat}
     (e : t.toList = t₀ ++ (8 * pos T + kArray) :: 0 :: es) :
     Inv (utf8String (T ++ '[' :: (w ++ V ++ w') ++ [']'])) (close t₀.length t st) := by
@@ -268,7 +393,7 @@ theorem close_array {T : List Char} {t₀ es : List Nat} {st : Stack} {w V w' : 
   have hs : t.size = t₀.length + 2 + es.length := by rw [← Array.length_toList, e]; simp; omega
   have hE : Entry (T ++ '[' :: (w ++ V ++ w' ++ [']'])) t₀.length
       ((8 * pos T + kArray) :: (t₀.length + 2 + es.length) :: es) (.array cs) := by
-    have := Entry.array (T₂ := []) hV (by simpa using he.append (w' ++ [']']))
+    have := Entry.array (T₂ := []) hV (by simpa using he.append (w' ++ [']']) (.inl (afterNumber_ws_char hw' (by decide))))
     simpa using this
   have := AfterValue.mk h hV ws_nil hE
   have e' : (t.setIfInBounds (t₀.length + 1) t.size).toList =
@@ -277,7 +402,7 @@ theorem close_array {T : List Char} {t₀ es : List Nat} {st : Stack} {w V w' : 
   rw [e']
   simpa using this
 theorem close_object {T : List Char} {t₀ es : List Nat} {st : Stack} {w V w' : List Char} {ms : List Member}
-    (h : ValueAt T t₀ st) (hV : ValueText .none ('{' :: (w ++ V ++ w' ++ ['}'])) (.object ms))
+    (hw' : Ws w') (h : ValueAt T t₀ st) (hV : ValueText .none ('{' :: (w ++ V ++ w' ++ ['}'])) (.object ms))
     (he : Members (T ++ '{' :: (w ++ V)) (t₀.length + 2) es ms) {t : Array Nat}
     (e : t.toList = t₀ ++ (8 * pos T + kObject) :: 0 :: es) :
     Inv (utf8String (T ++ '{' :: (w ++ V ++ w') ++ ['}'])) (close t₀.length t st) := by
@@ -285,7 +410,7 @@ theorem close_object {T : List Char} {t₀ es : List Nat} {st : Stack} {w V w' :
   have hs : t.size = t₀.length + 2 + es.length := by rw [← Array.length_toList, e]; simp; omega
   have hE : Entry (T ++ '{' :: (w ++ V ++ w' ++ ['}'])) t₀.length
       ((8 * pos T + kObject) :: (t₀.length + 2 + es.length) :: es) (.object ms) := by
-    have := Entry.object (T₂ := []) hV (by simpa using he.append (w' ++ ['}']))
+    have := Entry.object (T₂ := []) hV (by simpa using he.append (w' ++ ['}']) (.inl (afterNumber_ws_char hw' (by decide))))
     simpa using this
   have := AfterValue.mk h hV ws_nil hE
   have e' : (t.setIfInBounds (t₀.length + 1) t.size).toList =
@@ -320,13 +445,13 @@ theorem stepAfter_inv {T : List Char} {t : Array Nat} {st : Stack} (h : AfterVal
       refine .value ?_
       rw [e]
       have := ValueAt.element (U := V ++ (w' ++ [','])) hT hw
-        (.inr ⟨V, w' ++ [','], rfl, hV, w', [], rfl, hw', ws_nil⟩) (by simpa using he.append (w' ++ [',']))
+        (.inr ⟨V, w' ++ [','], rfl, hV, w', [], rfl, hw', ws_nil⟩) (by simpa using he.append (w' ++ [',']) (.inl (afterNumber_ws_char hw' (by decide))))
       simpa using this
     · split at hs
       · next hb =>
         cases hs; subst hb
         rw [← show utf8 ']' = [0x5D] from byte ']', ← utf8String_snoc]
-        refine close_array hT ?_ he e
+        refine close_array hw' hT ?_ he e
         have := ValueText.array (.elements (b := '[' :: w) ⟨[], w, rfl, ws_nil, hw⟩ hV
           (e := w' ++ [']']) ⟨w', [], rfl, hw', ws_nil⟩)
         simpa using this
@@ -341,13 +466,13 @@ theorem stepAfter_inv {T : List Char} {t : Array Nat} {st : Stack} (h : AfterVal
       refine .name (ms := cs) ?_
       rw [e]
       have := NameAt.mk (U := V ++ (w' ++ [','])) hT hw
-        (.inr ⟨V, w' ++ [','], rfl, hV, w', [], rfl, hw', ws_nil⟩) (by simpa using he.append (w' ++ [',']))
+        (.inr ⟨V, w' ++ [','], rfl, hV, w', [], rfl, hw', ws_nil⟩) (by simpa using he.append (w' ++ [',']) (.inl (afterNumber_ws_char hw' (by decide))))
       simpa using this
     · split at hs
       · next hb =>
         cases hs; subst hb
         rw [← show utf8 '}' = [0x7D] from byte '}', ← utf8String_snoc]
-        refine close_object hT ?_ he e
+        refine close_object hw' hT ?_ he e
         have := ValueText.object (.members (b := '{' :: w) ⟨[], w, rfl, ws_nil, hw⟩ hV
           (e := w' ++ ['}']) ⟨w', [], rfl, hw', ws_nil⟩)
         simpa using this
@@ -764,7 +889,9 @@ theorem number_after {T x : List Char} {t₀ : List Nat} {t : Array Nat} {st : S
     (h : ValueAt T t₀ st) (hx : NumberAt s x) (hc : s.complete = true)
     (e : t.toList = t₀ ++ [8 * pos T + kNumber]) : AfterValue (T ++ x) (t.push (pos (T ++ x))).toList st := by
   obtain ⟨d, hd⟩ := hx.number hc
-  have := AfterValue.mk h (.number hd) ws_nil (by simpa using Entry.number (T₁ := T) (T₂ := []) t₀.length (Rfc8259.matches_number_iff.2 hd))
+  have := AfterValue.mk h (.number hd) ws_nil (by
+    simpa using Entry.number (T₁ := T) (T₂ := []) t₀.length (Rfc8259.matches_number_iff.2 hd) h.opens
+      (fun _ h => nomatch h))
   simpa [e] using this
 
 theorem Inv.step {w : List UInt8} {s s' : State} (h : Inv w s) {b : UInt8}
@@ -794,7 +921,7 @@ theorem Inv.step {w : List UInt8} {s s' : State} (h : Inv w s) {b : UInt8}
           ite_true, ite_false, Bool.false_eq_true] at hs
         cases hs
         rw [← show utf8 ']' = [0x5D] from byte ']', ← utf8String_snoc]
-        have := close_array (V := []) (w' := []) (w := w) (cs := []) (es := []) h
+        have := close_array (V := []) (w' := []) (w := w) (cs := []) (es := []) ws_nil h
           (by
             have := ValueText.array (L := .none) (.empty (b := '[' :: w) ⟨[], w, rfl, ws_nil, hw⟩
               (e := [']']) ⟨[], [], rfl, ws_nil, ws_nil⟩)
@@ -818,7 +945,7 @@ theorem Inv.step {w : List UInt8} {s s' : State} (h : Inv w s) {b : UInt8}
           ite_true, ite_false, Bool.false_eq_true] at hs
         cases hs
         rw [← show utf8 '}' = [0x7D] from byte '}', ← utf8String_snoc]
-        have := close_object (V := []) (w' := []) (w := w) (ms := []) (es := []) h
+        have := close_object (V := []) (w' := []) (w := w) (ms := []) (es := []) ws_nil h
           (by
             have := ValueText.object (L := .none) (.empty (b := '{' :: w) ⟨[], w, rfl, ws_nil, hw⟩
               (e := ['}']) ⟨[], [], rfl, ws_nil, ws_nil⟩)
@@ -936,7 +1063,7 @@ theorem run_sound {a : ByteArray} {t : Array Nat} (h : run a 0 .init = .ok t) :
     cases h with
     | @mk T V w t es _ c h hV hw he =>
       cases h with
-      | top h => exact ⟨c, jsonText_iff.2 ⟨T, V, w, h, hw, rfl, hV⟩, by simpa using he.append w⟩
+      | top h => exact ⟨c, jsonText_iff.2 ⟨T, V, w, h, hw, rfl, hV⟩, by simpa using he.append w (.inl (afterNumber_ws hw))⟩
       | element => cases hn
       | member h => cases h; cases hn
   have hlen : a.size = a.data.toList.length := Array.length_toList.symm
