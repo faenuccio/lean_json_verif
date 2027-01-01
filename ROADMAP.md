@@ -25,7 +25,6 @@ that whoever takes it up does not start again.
 | [Site and API presentation](roadmap/site-and-api.md) | A rework of the documentation site and the README |
 | [Toolchain upgrades](roadmap/toolchain.md) | Follow new versions of Lean early and regularly |
 | [Upstream reports](roadmap/upstream.md) | Small reports to Lean core |
-| [A short report](roadmap/report.md) | What the project achieved, how fast the library is, and what it took |
 | [A repository for planning](roadmap/separate-repository.md) | Move this roadmap and the planning out of the code repository |
 
 ## Parked
