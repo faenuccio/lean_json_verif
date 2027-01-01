@@ -92,6 +92,13 @@ public import JsonLibVerif.StreamObject
 public import JsonLibVerif.StreamConverseMember
 public import JsonLibVerif.StreamAgreeMember
 public import JsonLibVerif.Cursor
+public import JsonLibVerif.CursorWin
+public import JsonLibVerif.CursorWinString
+public import JsonLibVerif.CursorWinNumber
+public import JsonLibVerif.CursorWinSkip
+public import JsonLibVerif.CursorKeyAt
+public import JsonLibVerif.CursorUnwin
+public import JsonLibVerif.CursorLine
 public import JsonLibVerif.StreamLoop
 public import JsonLibVerif.CanonicalError
 public import JsonLibVerif.Forced

@@ -671,9 +671,12 @@ the comma. An example with tests is `JsonLibVerif/ExampleCursor.lean`.
 What is proved (`JsonLibVerif/Cursor.lean`): where a reader built from these steps reads a whole text, `Doc.parseBytes`
 accepts the text, and the members of the root are, in order and no others, those that the reader expected, each value read
 as the decoder of its field reads that node. This is member by member, not a statement about a decoder of the whole record
-such as a derived `FromJson`. Not proved, and resting on tests and on fuzzing: `line` on a line inside a larger text (the
-claim is that for a reader that ends by `stop`, the bytes after the line are read only as terminators or white space, so
-that they can only cause a refusal), and `keyAt` with `Name.is`, which a caller uses to dispatch on a name. A caller that
+such as a derived `FromJson`. On a line inside a larger text, `line` reads the line as it reads a copy of it
+(`line_inside` and `line_extract` in `JsonLibVerif/CursorLine.lean`): the bytes after the line are read only as terminators
+or white space, so that they can only cause a refusal. This holds for every reader that reads in a part of a text as in the
+text (`Local`), which is proved for the steps, for `natAt`, `intAt`, `natsAt`, `listAt`, `exact` and `skip`, and for the
+readers of strings, natural numbers, integers, Booleans and arrays of `FromText`. `keyAt` with `Name.is`, which a caller uses to dispatch on a
+name, finds a member where `key` finds it, and only there (`keyAt_key`, `nameAt_keyAt` in `JsonLibVerif/CursorKeyAt.lean`). A caller that
 skips unknown members with `keyAt` and `skipAt` has to refuse repeated names itself.
 
 ### What is proved for your type
@@ -1099,9 +1102,10 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   reader returns. For a node in a member that the option for repeated names drops,
   `find?` with the path of the error may lead to another node or to nothing.
 * That the text of a part lies inside the text of the array or object.
-* The cursor (`JsonLib.Internal.Cursor`, internal and experimental): `line` on a line inside a larger text, and `keyAt` with
-  `Name.is`. Proved is the whole text (`line_whole` in `JsonLibVerif/Cursor.lean`). `ExampleCursor.lean` compares the cursor
-  with `Doc.parseBytes` and a decoder, on a line alone and inside other lines.
+* The cursor (`JsonLib.Internal.Cursor`, internal and experimental): a guarantee in `ChallengeLib.lean`, which is about the
+  public interface only; the cursor has none yet. `line` on a whole text and on a line inside a larger text, and `keyAt` with
+  `Name.is`, are proved (`JsonLibVerif/Cursor.lean`, `CursorLine.lean`, `CursorKeyAt.lean`). That a malformed line is given
+  up within its own bytes is not proved, and not true: a reader may scan on into the following lines.
 * The streams themselves: that `IO.FS.Stream.read` gives the next bytes of the stream, and an empty piece only at its end, and
   that `Internal.readLinePiece` (a `partial def`), from which `Doc.foldLines` without `blocks` takes its pieces, gives them up
   to the end of a line. The loops of `Doc.parseStream`, `Doc.foldLines` and `foldArray` are proved for pieces given by a

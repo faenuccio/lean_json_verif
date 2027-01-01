@@ -27,9 +27,8 @@ as a derived `FromJson` (with distinct names the two agree, but no theorem here 
 `optField` found absent is missing from the object; the description of the rest says which members follow. The laws hold for
 readers whose `first` flags are `true` exactly for the first member of an object, as `At` demands.
 
-What is not proved: `line` on a line inside a larger text (for a reader that ends by `stop`, the bytes from `stop` on are read
-only as terminators or white space, so that they can only cause a refusal, which the tests and the fuzzing of a caller check);
-`keyAt` and the comparisons of names it serves (`Name.is`).
+`line` on a line inside a larger text, and `keyAt` with the comparisons of names it serves (`Name.is`), are proved in
+`JsonLibVerif/CursorLine.lean` and `JsonLibVerif/CursorKeyAt.lean`.
 -/
 module
 
@@ -523,7 +522,7 @@ structure Demo where
   e : Int
 
 /-- The members of the example, from after the `{`: `"a"`, `"b"`, `"c"`, an optional `"d"` and `"e"`, in this order. -/
-def demoBody (o : ReadOptions) (t : ByteArray) : USize → TextResult Demo := fun p =>
+@[expose] def demoBody (o : ReadOptions) (t : ByteArray) : USize → TextResult Demo := fun p =>
   field natAt o t p true "a" fun a p =>
   field stringFromText o t p false "b" fun b p =>
   field natsAt o t p false "c" fun c p =>
@@ -532,7 +531,7 @@ def demoBody (o : ReadOptions) (t : ByteArray) : USize → TextResult Demo := fu
   close t p ⟨a, b, c, d, e⟩
 
 /-- The reader of the example. -/
-def demo : TextReader Demo := fun o t i => obj t i (demoBody o t)
+@[expose] def demo : TextReader Demo := fun o t i => obj t i (demoBody o t)
 
 /-- What the reader of the example reads: an object whose members are, in order, `"a"` with a natural number, `"b"` with a
 string, `"c"` with an array of natural numbers, `"d"` with a Boolean or no such member, and `"e"` with an integer, and nothing
