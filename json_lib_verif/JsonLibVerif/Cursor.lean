@@ -14,8 +14,9 @@ these descriptions, and `obj_law` turns one into a `TextProp` of the object.
 
 * values: `natAt_law` and `intAt_law` (the reads `nat?` and `int?`), `natsAt_law` and `listAt_law` (as `FromJson` reads a
   list), `exact_law` (`isString`), `skip_law`, and the laws of `FromText` for strings and Booleans (`textProp_of_law`);
-* names: `key_eq`: where `key` answers, it answers as `nameAt` does, also for a `plainName` compared byte for byte; the end
-  of such a name, computed in `USize`, is its end in `Nat` (`rawNameFrom_eq`, `rawStringFrom_eq`);
+* names: `key_eq`: where `key` answers, it answers as `nameAt` does, also for a `plainName` compared byte for byte
+  (`RawName.plainNameAt_eq` in `JsonLib.Internal.FromFields`); the end of such a name, computed in `USize`, is its end in `Nat`
+  (`RawName.rawNameFrom_eq` there, `rawStringFrom_eq` here);
 * the whole text: `line_whole`: where `line` reads the whole text (and so the options `fit`), `Doc.parseBytes` gives a
   document whose root has the property of the reader; `fits_iff` says what `fits` tests, field by field;
 * an example: `demo_law` and `demo_whole`, for a record of five members, one of them optional.
