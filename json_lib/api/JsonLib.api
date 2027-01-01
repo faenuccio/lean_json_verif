@@ -399,6 +399,7 @@ instance JsonLib.instFromJsonJsonNumber : JsonLib.FromJson JsonLib.JsonNumber
 instance JsonLib.instFromJsonList : {α : Type} → [JsonLib.FromJson α] → JsonLib.FromJson (List α)
 instance JsonLib.instFromJsonNat : JsonLib.FromJson Nat
 instance JsonLib.instFromJsonOption : {α : Type} → [JsonLib.FromJson α] → JsonLib.FromJson (Option α)
+instance JsonLib.instFromJsonOptionField : {α : Type} → [JsonLib.FromJson α] → JsonLib.FromJson (JsonLib.Internal.OptionField α)
 instance JsonLib.instFromJsonProd : {α β : Type} → [JsonLib.FromJson α] → [JsonLib.FromJson β] → JsonLib.FromJson (α × β)
 instance JsonLib.instFromJsonString : JsonLib.FromJson String
 instance JsonLib.instFromJsonTreeMapString : {α : Type} → [JsonLib.FromJson α] → JsonLib.FromJson (Std.TreeMap String α compare)
@@ -444,6 +445,7 @@ instance JsonLib.instToJsonJsonNumber : JsonLib.ToJson JsonLib.JsonNumber
 instance JsonLib.instToJsonList : {α : Type} → [JsonLib.ToJson α] → JsonLib.ToJson (List α)
 instance JsonLib.instToJsonNat : JsonLib.ToJson Nat
 instance JsonLib.instToJsonOption : {α : Type} → [JsonLib.ToJson α] → JsonLib.ToJson (Option α)
+instance JsonLib.instToJsonOptionField : {α : Type} → [JsonLib.ToJson α] → JsonLib.ToJson (JsonLib.Internal.OptionField α)
 instance JsonLib.instToJsonProd : {α β : Type} → [JsonLib.ToJson α] → [JsonLib.ToJson β] → JsonLib.ToJson (α × β)
 instance JsonLib.instToJsonString : JsonLib.ToJson String
 instance JsonLib.instToJsonTreeMapString : {α : Type} → [JsonLib.ToJson α] → JsonLib.ToJson (Std.TreeMap String α compare)
