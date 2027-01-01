@@ -696,3 +696,23 @@ package = "JsonLib"
 adapter = "new"
 modes = ["tree", "document"]
 pure = true
+
+# #275: the number scan reads the byte after the digits of an integer once (#274).
+[[step]]
+commit = "0a0bf07"
+name = "number-scan-once"
+title = "the number scan looks once at the byte after the digits (#274)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+
+[[step]]
+commit = "0a0bf07"
+name = "number-scan-once-lean"
+title = "the same version, all in Lean (no routines in C)"
+directory = "json_lib"
+package = "JsonLib"
+adapter = "new"
+modes = ["tree", "document"]
+pure = true
