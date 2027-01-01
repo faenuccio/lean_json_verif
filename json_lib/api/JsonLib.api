@@ -355,9 +355,12 @@ ctor JsonLib.WriteOptions.mk : JsonLib.Layout → Bool → JsonLib.WriteOptions
 def JsonLib.describePath : Array JsonLib.PathSegment → String
 def JsonLib.foldArray : (α : Type) → [JsonLib.FromJson α] → {β : Type} → IO.FS.Stream → (β → α → IO (ForInStep β)) → β → optParam JsonLib.StreamOptions { } → optParam Nat 65536 → IO (Except JsonLib.StreamError (JsonLib.StreamEnd β))
 def JsonLib.foldArrayOfFile : (α : Type) → [JsonLib.FromJson α] → {β : Type} → System.FilePath → (β → α → IO (ForInStep β)) → β → optParam JsonLib.StreamOptions { } → optParam Nat 65536 → IO (Except JsonLib.StreamError (JsonLib.StreamEnd β))
+def JsonLib.foldLines : (α : Type) → [JsonLib.FromJson α] → {β : Type} → IO.FS.Stream → (β → Nat → Except JsonLib.ReadError α → IO β) → β → optParam JsonLib.ReadOptions { } → optParam Bool false → IO β
+def JsonLib.foldLinesOfFile : (α : Type) → [JsonLib.FromJson α] → {β : Type} → System.FilePath → (β → Nat → Except JsonLib.ReadError α → IO β) → β → optParam JsonLib.ReadOptions { } → IO β
 def JsonLib.fromBytes? : (α : Type) → [JsonLib.FromJson α] → ByteArray → optParam JsonLib.ReadOptions { } → Except JsonLib.ReadError α
 def JsonLib.fromBytesWithin? : (α : Type) → [JsonLib.FromJson α] → ByteArray → Nat → optParam JsonLib.ReadOptions { } → Except JsonLib.ReadError α
 def JsonLib.fromJson? : (α : Type) → [JsonLib.FromJson α] → JsonLib.Json → optParam (Option Nat) (some 5000) → Except JsonLib.DecodeError α
+def JsonLib.fromSlice? : (α : Type) → [JsonLib.FromJson α] → ByteArray → Nat → Nat → optParam JsonLib.ReadOptions { } → Except JsonLib.ReadError α
 def JsonLib.fromString? : (α : Type) → [JsonLib.FromJson α] → String → optParam JsonLib.ReadOptions { } → Except JsonLib.ReadError α
 def JsonLib.fromStringWithin? : (α : Type) → [JsonLib.FromJson α] → String → Nat → optParam JsonLib.ReadOptions { } → Except JsonLib.ReadError α
 instance JsonLib.instCoeNatPathSegment : Coe Nat JsonLib.PathSegment
@@ -458,6 +461,7 @@ def JsonLib.jsonName.quot : Lean.ParserDescr
 def JsonLib.jsonName_ : Lean.ParserDescr
 def JsonLib.jsonTree.quot : Lean.ParserDescr
 def JsonLib.jsonTree_ : Lean.ParserDescr
+def JsonLib.readLinesParallel : (α : Type) → [JsonLib.FromJson α] → {β : Type} → ByteArray → (Nat → Except JsonLib.ReadError α → β) → optParam JsonLib.ReadOptions { } → optParam Nat 8 → Array β
 def JsonLib.toJsonString : {α : Type} → [JsonLib.ToJson α] → α → optParam JsonLib.WriteOptions { } → String
 def JsonLib.«jsonName(_)» : Lean.ParserDescr
 def JsonLib.«jsonTree(_:_)» : Lean.ParserDescr

@@ -474,7 +474,7 @@ order. If `next` never gives an empty piece, the loop does not end. -/
   else pure (acc, ⟨o, number, Line.extend o line piece i j⟩)
 termination_by piece.size - i
 
-theorem foldFromAs_eq (α : Type) [FromJson α] {m : Type → Type} [Monad m] {β : Type}
+@[json_internal] theorem foldFromAs_eq (α : Type) [FromJson α] {m : Type → Type} [Monad m] {β : Type}
     (f : β → Nat → Except ReadError α → m β) (o : ReadOptions) (piece : ByteArray) (i number : Nat) (line : ByteArray)
     (acc : β) :
     foldFromAs α f o piece i number line acc = foldFrom (fun acc n r => f acc n (Line.decode α r)) o piece i number line
@@ -503,7 +503,8 @@ theorem foldFromAs_eq (α : Type) [FromJson α] {m : Type → Type} [Monad m] {�
   | ⟨o, number, line⟩, piece, acc => foldFromAs α f o piece 0 number line acc
 
 /-- `foldSource`, with each line decoded (`foldSourceAs_eq`). -/
-@[specialize] def foldSourceAs (α : Type) [FromJson α] {m n : Type → Type} [Monad m] [Monad n] [MonadLiftT n m] {β : Type}
+@[json_internal, specialize] def foldSourceAs (α : Type) [FromJson α] {m n : Type → Type} [Monad m] [Monad n] [MonadLiftT n m]
+    {β : Type}
     (next : m ByteArray) (f : β → Nat → Except ReadError α → n β) (r : LineReader) (acc : β) : m β :=
   haveI : Nonempty β := ⟨acc⟩
   repeatM (a := (r, acc)) fun (r, acc) => do
@@ -516,7 +517,8 @@ theorem foldFromAs_eq (α : Type) [FromJson α] {m : Type → Type} [Monad m] {�
       let (acc, r) ← liftM (r.foldPieceAs α f piece acc)
       return .inl (r, acc)
 
-theorem foldSourceAs_eq (α : Type) [FromJson α] {m n : Type → Type} [Monad m] [Monad n] [MonadLiftT n m] {β : Type}
+@[json_internal] theorem foldSourceAs_eq (α : Type) [FromJson α] {m n : Type → Type} [Monad m] [Monad n] [MonadLiftT n m]
+    {β : Type}
     (next : m ByteArray) (f : β → Nat → Except ReadError α → n β) (r : LineReader) (acc : β) :
     foldSourceAs α next f r acc = foldSource next (fun acc k l => f acc k (Line.decode α l)) r acc := by
   have e : ∀ (r : LineReader) piece (acc : β), r.foldPieceAs α f piece acc =
