@@ -332,23 +332,36 @@ def earlierSameFast (a : @& ByteArray) (t : @& Array Nat) (p q : Nat) : Nat :=
 termination_by p - q
 decreasing_by all_goals (have := lt_nextName t q; omega)
 
+/-- A number below 63 for the name at the entry `q`, from its length and its first and last bytes: two names that are the same have
+the same number (`nameSig_eq`). -/
+@[inline] def nameSig (a : @& ByteArray) (t : @& Array Nat) (q : Nat) : Nat :=
+  let r := restOf (entryAt t q)
+  let i := (startAt t q + 1).toUSize
+  let n := r / 2 - 2
+  (if n = 0 then r else r + 7 * (byteAt a (i + (0 : Nat).toUSize)).toNat + 31 * (byteAt a (i + (n - 1).toUSize)).toNat) % 63
+
 /-- 0 if the names from the entry `p` to `stop` are distinct, 1 if this cannot be seen without decoding, and `p' + 2` if the name
-at `p'` stands before in the same object, which has its first name at `first`. -/
-def scanNames (a : @& ByteArray) (t : @& Array Nat) (first stop p : Nat) : Nat :=
+at `p'` stands before in the same object, which has its first name at `first`. `mask` has the bits `nameSig` of the names before
+`p`, of which there are `count`; a name is compared with those before it only if its bit is there already. After 64 names the
+object is left undecided. -/
+def scanNames (a : @& ByteArray) (t : @& Array Nat) (first stop p mask count : Nat) : Nat :=
   if _ : p < stop ∧ p < t.size then
-    if PlainName t p then
-      match earlierSameFast a t p first with
-      | 0 => scanNames a t first stop (after t (p + 1))
-      | 1 => p + 2
-      | _ => 1
+    if PlainName t p ∧ restOf (entryAt t p) ≠ 0 ∧ count < 64 then
+      let b := nameSig a t p
+      if mask.testBit b then
+        match earlierSameFast a t p first with
+        | 0 => scanNames a t first stop (after t (p + 1)) mask (count + 1)
+        | 1 => p + 2
+        | _ => 1
+      else scanNames a t first stop (after t (p + 1)) (mask ||| 1 <<< b) (count + 1)
     else 1
   else 0
 termination_by t.size - p
-decreasing_by have := lt_nextName t p; omega
+decreasing_by all_goals (have := lt_nextName t p; omega)
 
 /-- `repeatedNameChecked?` from the first name, with the names compared in the text. -/
 def repeatedNameIn? (a : @& ByteArray) (replace : Bool) (t : @& Array Nat) (hs : StringsEnd a t) (p stop : Nat) : Option Nat :=
-  let r := if stop - p ≤ 32 then scanNames a t p stop p else 1
+  let r := scanNames a t p stop p 0 0
   if r = 0 then none
   else if r = 1 then repeatedNameChecked? a replace t hs p stop {}
   else some (r - 2)
@@ -633,22 +646,46 @@ def SeenOk (a : ByteArray) (replace : Bool) (t : Array Nat) (first p : Nat) (see
   (∀ q ∈ chainList t p first, PlainName t q) ∧
     ∀ s, s ∈ seen.strings ↔ ∃ q ∈ chainList t p first, string? a replace (startAt t q + 1).toUSize (stringAt t q) = some s
 
-theorem scanNames_spec (hs : StringsEnd a t) (replace : Bool) (first stop p : Nat) (seen : NameSet)
-    (hc : OnChain t first p) (hseen : SeenOk a replace t first p seen) :
-    (scanNames a t first stop p = 0 → repeatedName? a replace t p stop seen = none) ∧
-      (∀ r, scanNames a t first stop p = r + 2 → repeatedName? a replace t p stop seen = some r) := by
+theorem nameSig_eq (hs : StringsEnd a t) {p q : Nat} (hp : PlainName t p) (hq : PlainName t q)
+    (rp : restOf (entryAt t p) ≠ 0) (rq : restOf (entryAt t q) ≠ 0) (e : nameBytes a t p = nameBytes a t q) :
+    nameSig a t p = nameSig a t q := by
+  have sp := plainName_size hs hp rp
+  have sq := plainName_size hs hq rq
+  have hsz := congrArg ByteArray.size e
+  have p1 := hp.2.1
+  have p2 := hq.2.1
+  have s1 : stringAt t p = 2 * startAt t p + restOf (entryAt t p) := rfl
+  have s2 : stringAt t q = 2 * startAt t q + restOf (entryAt t q) := rfl
+  have hr : restOf (entryAt t p) = restOf (entryAt t q) := by omega
+  have byte : ∀ k, k < (nameBytes a t p).size →
+      byteAt a ((startAt t p + 1).toUSize + k.toUSize) = byteAt a ((startAt t q + 1).toUSize + k.toUSize) := by
+    intro k hk
+    have hk' : k < (nameBytes a t q).size := hsz ▸ hk
+    have h1 := hk
+    have h2 := hk'
+    rw [nameBytes_size hs hp] at h1
+    rw [nameBytes_size hs hq] at h2
+    rw [← nameBytes_get hs hp h1 hk, ← nameBytes_get hs hq h2 hk']
+    exact getElem_congr_coll e
+  unfold nameSig
+  dsimp only
+  rw [hr]
+  split
+  · rfl
+  · next hn => rw [byte 0 (by omega), byte _ (by omega)]
+
+theorem scanNames_spec (hs : StringsEnd a t) (replace : Bool) (first stop p mask count : Nat) (seen : NameSet)
+    (hc : OnChain t first p) (hseen : SeenOk a replace t first p seen)
+    (hmask : ∀ x ∈ chainList t p first, restOf (entryAt t x) ≠ 0 ∧ mask.testBit (nameSig a t x) = true) :
+    (scanNames a t first stop p mask count = 0 → repeatedName? a replace t p stop seen = none) ∧
+      (∀ r, scanNames a t first stop p mask count = r + 2 → repeatedName? a replace t p stop seen = some r) := by
   by_cases hr : p < stop ∧ p < t.size
-  · by_cases hpl : PlainName t p
-    · obtain ⟨-, -, hv, hsome⟩ := plainName_facts hs replace hpl
+  · by_cases hpl : PlainName t p ∧ restOf (entryAt t p) ≠ 0 ∧ count < 64
+    · obtain ⟨hpl, hp0, hcount⟩ := hpl
+      obtain ⟨-, -, hv, hsome⟩ := plainName_facts hs replace hpl
       obtain ⟨hall, hmem⟩ := hseen
-      obtain ⟨hn0, hn1⟩ := earlierSameFast_spec hs hpl first hall
       have hsnoc := chainList_snoc hc
       have hlt := lt_nextName t p
-      have hscan : scanNames a t first stop p = match earlierSameFast a t p first with
-          | 0 => scanNames a t first stop (after t (p + 1))
-          | 1 => p + 2
-          | _ => 1 := by
-        rw [scanNames, dite_eq_left hr, ite_eq_left hpl]
       have hrep : repeatedName? a replace t p stop seen =
           if String.fromUTF8 (nameBytes a t p) hv ∈ seen.strings then some p
           else repeatedName? a replace t (after t (p + 1)) stop
@@ -658,70 +695,92 @@ theorem scanNames_spec (hs : StringsEnd a t) (replace : Bool) (first stop p : Na
         split
         · rfl
         · first | rfl | rw [dite_eq_left hlt]
+      -- the set and the mask after the name at `p`
+      have hseen' : SeenOk a replace t first (after t (p + 1))
+          { seen with strings := seen.strings.insert (String.fromUTF8 (nameBytes a t p) hv) } := by
+        refine ⟨?_, ?_⟩
+        · intro x hx
+          rw [hsnoc] at hx
+          rcases List.mem_append.1 hx with hx | hx
+          · exact hall x hx
+          · rw [List.mem_singleton.1 hx]; exact hpl
+        · intro s'
+          simp only [Std.TreeSet.mem_insert, Std.compare_eq_iff_eq, hsnoc, List.mem_append, List.mem_singleton]
+          constructor
+          · rintro (rfl | h)
+            · exact ⟨p, Or.inr rfl, hsome⟩
+            · obtain ⟨x, hx, ex⟩ := (hmem _).1 h
+              exact ⟨x, Or.inl hx, ex⟩
+          · rintro ⟨x, hx | rfl, ex⟩
+            · exact Or.inr ((hmem _).2 ⟨x, hx, ex⟩)
+            · rw [hsome] at ex; exact Or.inl (Option.some.inj ex)
+      have hnot_of : (∀ x ∈ chainList t p first, nameBytes a t x ≠ nameBytes a t p) →
+          String.fromUTF8 (nameBytes a t p) hv ∉ seen.strings := fun hn hm => by
+        obtain ⟨x, hx, ex⟩ := (hmem _).1 hm
+        exact hn x hx ((names_eq_iff hs replace (hall x hx) hpl).1 (by rw [ex, hsome]))
+      have hnext : ∀ m : Nat, m.testBit (nameSig a t p) = true → (∀ x ∈ chainList t p first, m.testBit (nameSig a t x) = true) →
+          ∀ x ∈ chainList t (after t (p + 1)) first, restOf (entryAt t x) ≠ 0 ∧ m.testBit (nameSig a t x) = true := by
+        intro m hm hm' x hx
+        rw [hsnoc] at hx
+        rcases List.mem_append.1 hx with hx | hx
+        · exact ⟨(hmask x hx).1, hm' x hx⟩
+        · rw [List.mem_singleton.1 hx]; exact ⟨hp0, hm⟩
       rw [hrep]
-      rcases hes : earlierSameFast a t p first with _ | _ | c
-      · -- no earlier name is the same
-        have hnot : String.fromUTF8 (nameBytes a t p) hv ∉ seen.strings := by
-          intro hm
-          obtain ⟨x, hx, ex⟩ := (hmem _).1 hm
-          have := (names_eq_iff hs replace (hall x hx) hpl).1 (by
-            rw [ex, hsome])
-          exact hn0 hes x hx this
-        rw [ite_eq_right hnot, show scanNames a t first stop p = scanNames a t first stop (after t (p + 1)) by rw [hscan, hes] <;> rfl]
-        have hseen' : SeenOk a replace t first (after t (p + 1)) { seen with strings := seen.strings.insert (String.fromUTF8 (nameBytes a t p) hv) } := by
-          refine ⟨?_, ?_⟩
-          · intro x hx
-            rw [hsnoc] at hx
-            rcases List.mem_append.1 hx with hx | hx
-            · exact hall x hx
-            · rw [List.mem_singleton.1 hx]; exact hpl
-          · intro s'
-            simp only [Std.TreeSet.mem_insert, Std.compare_eq_iff_eq, hsnoc, List.mem_append, List.mem_singleton]
-            constructor
-            · rintro (rfl | h)
-              · exact ⟨p, Or.inr rfl, hsome⟩
-              · obtain ⟨x, hx, ex⟩ := (hmem _).1 h
-                exact ⟨x, Or.inl hx, ex⟩
-            · rintro ⟨x, hx | rfl, ex⟩
-              · exact Or.inr ((hmem _).2 ⟨x, hx, ex⟩)
-              · rw [hsome] at ex; exact Or.inl (Option.some.inj ex)
-        have ih := scanNames_spec hs replace first stop (after t (p + 1)) _ hc.snoc hseen'
-        exact ih
-      · -- the same name stands before
-        obtain ⟨x, hx, ex⟩ := hn1 hes
-        have hm : String.fromUTF8 (nameBytes a t p) hv ∈ seen.strings := by
-          rw [hmem]
-          refine ⟨x, hx, ?_⟩
-          rw [(names_eq_iff hs replace (hall x hx) hpl).2 ex, hsome]
-        rw [ite_eq_left hm, show scanNames a t first stop p = p + 2 by rw [hscan, hes] <;> rfl]
-        exact ⟨fun h => absurd h (by omega), fun r h => congrArg some (by omega)⟩
-      · -- not decided
-        rw [show scanNames a t first stop p = 1 by rw [hscan, hes] <;> rfl]
-        exact ⟨fun h => absurd h (by omega), fun r h => absurd h (by omega)⟩
-    · have : scanNames a t first stop p = 1 := by rw [scanNames, dite_eq_left hr, ite_eq_right hpl]
+      by_cases hbit : mask.testBit (nameSig a t p) = true
+      · obtain ⟨hn0, hn1⟩ := earlierSameFast_spec hs hpl first hall
+        have hscan : scanNames a t first stop p mask count = match earlierSameFast a t p first with
+            | 0 => scanNames a t first stop (after t (p + 1)) mask (count + 1)
+            | 1 => p + 2
+            | _ => 1 := by
+          rw [scanNames, dite_eq_left hr, ite_eq_left ⟨hpl, hp0, hcount⟩]
+          simp only [hbit, ite_true]
+        rcases hes : earlierSameFast a t p first with _ | _ | c
+        · have hnot := hnot_of (hn0 hes)
+          rw [ite_eq_right hnot, show scanNames a t first stop p mask count =
+            scanNames a t first stop (after t (p + 1)) mask (count + 1) by rw [hscan, hes] <;> rfl]
+          exact scanNames_spec hs replace first stop (after t (p + 1)) mask (count + 1) _ hc.snoc hseen'
+            (hnext mask hbit fun x hx => (hmask x hx).2)
+        · obtain ⟨x, hx, ex⟩ := hn1 hes
+          have hm : String.fromUTF8 (nameBytes a t p) hv ∈ seen.strings := by
+            rw [hmem]
+            refine ⟨x, hx, ?_⟩
+            rw [(names_eq_iff hs replace (hall x hx) hpl).2 ex, hsome]
+          rw [ite_eq_left hm, show scanNames a t first stop p mask count = p + 2 by rw [hscan, hes] <;> rfl]
+          exact ⟨fun h => absurd h (by omega), fun r h => congrArg some (by omega)⟩
+        · rw [show scanNames a t first stop p mask count = 1 by rw [hscan, hes] <;> rfl]
+          exact ⟨fun h => absurd h (by omega), fun r h => absurd h (by omega)⟩
+      · -- no name before has the same number, so none is the same
+        have hnot : String.fromUTF8 (nameBytes a t p) hv ∉ seen.strings := hnot_of fun x hx e =>
+          hbit (by rw [← nameSig_eq hs (hall x hx) hpl (hmask x hx).1 hp0 e]; exact (hmask x hx).2)
+        have hscan : scanNames a t first stop p mask count =
+            scanNames a t first stop (after t (p + 1)) (mask ||| 1 <<< nameSig a t p) (count + 1) := by
+          rw [scanNames, dite_eq_left hr, ite_eq_left ⟨hpl, hp0, hcount⟩]
+          simp only [hbit, Bool.false_eq_true, ite_false]
+        rw [ite_eq_right hnot, hscan]
+        exact scanNames_spec hs replace first stop (after t (p + 1)) _ (count + 1) _ hc.snoc hseen'
+          (hnext _ (by simp [Nat.testBit_or, Nat.one_shiftLeft, Nat.testBit_two_pow_self])
+            fun x hx => by simp [Nat.testBit_or, (hmask x hx).2])
+    · have : scanNames a t first stop p mask count = 1 := by rw [scanNames, dite_eq_left hr, ite_eq_right hpl]
       rw [this]
       exact ⟨fun h => absurd h (by omega), fun r h => absurd h (by omega)⟩
-  · have : scanNames a t first stop p = 0 := by rw [scanNames, dite_eq_right hr]
+  · have : scanNames a t first stop p mask count = 0 := by rw [scanNames, dite_eq_right hr]
     rw [this, repeatedName?, dite_eq_right hr]
     exact ⟨fun _ => rfl, fun r h => absurd h (by omega)⟩
 termination_by t.size - p
-decreasing_by have := lt_nextName t p; omega
+decreasing_by all_goals (have := lt_nextName t p; omega)
 
 theorem repeatedNameIn?_eq (hs : StringsEnd a t) (replace : Bool) (p stop : Nat) :
     repeatedNameIn? a replace t hs p stop = repeatedName? a replace t p stop {} := by
   have hnil : chainList t p p = [] := by rw [chainList, ite_eq_right (Nat.lt_irrefl p)]
-  have spec := scanNames_spec hs replace p stop p {} (.refl p)
-    ⟨by rw [hnil]; simp, fun s => by rw [hnil]; simp⟩
+  have spec := scanNames_spec hs replace p stop p 0 0 {} (.refl p)
+    ⟨by rw [hnil]; simp, fun s => by rw [hnil]; simp⟩ (by rw [hnil]; simp)
   have hc := repeatedNameChecked?_eq hs (replace := replace) p stop {}
   unfold repeatedNameIn?
-  by_cases hle : stop - p ≤ 32
-  · rw [ite_eq_left hle]
-    rcases h : scanNames a t p stop p with _ | _ | r
-    · exact (spec.1 h).symm
-    · exact hc
-    · exact (spec.2 r h).symm
-  · rw [ite_eq_right hle]
-    exact hc
+  dsimp only
+  rcases h : scanNames a t p stop p 0 0 with _ | _ | r
+  · exact (spec.1 h).symm
+  · exact hc
+  · exact (spec.2 r h).symm
 
 end Scan
 
