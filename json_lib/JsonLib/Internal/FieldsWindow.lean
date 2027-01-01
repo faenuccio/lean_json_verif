@@ -1407,6 +1407,27 @@ theorem key_zero_win (w : Win a b s) {cur : USize} {first : Bool} {str : String}
   omega
 
 
+/-- `skipAt` in the window, where the value ends inside the window: the fuel in the window, smaller than in the text, is
+enough. -/
+theorem skipAt_win (w : Win a b s) {i : USize} (h1 : s.toNat ≤ i.toNat) (h0 : skipAt a i ≠ 0)
+    (hE : (skipAt a i).toNat ≤ s.toNat + b.size) : skipAt b (i - s) = skipAt a i - s := by
+  have hsm := w.small
+  have hle := w.le
+  have hbs : b.size < USize.size := by omega
+  unfold skipAt at h0 hE ⊢
+  have bd := skipFrom_bound hsm _ _ _ _ h0
+  generalize hp : skipFrom a (2 * a.size + 2) 1023 .value i = p at h0 hE bd
+  have ef := skipFrom_fuel hsm _ _ _ _ (p.toNat - i.toNat + 1) (by rw [hp]; exact h0) (by rw [hp]; omega)
+  rw [hp] at ef
+  have ew := skipFrom_win w _ _ _ _ h1 (by rw [ef]; exact h0) (by rw [ef]; exact hE)
+  rw [ef] at ew
+  have hps : (p - s).toNat = p.toNat - s.toNat := Win.sub_toNat (by omega)
+  have his : (i - s).toNat = i.toNat - s.toNat := Win.sub_toNat h1
+  have e2 := skipFrom_fuel hbs _ _ _ _ (2 * b.size + 2) (by rw [ew]; exact sub_ne_zero_wk (by omega) (by omega))
+    (by rw [ew, hps, his]; omega)
+  rw [e2, ew]
+
+
 end
 
 end JsonLib.Internal

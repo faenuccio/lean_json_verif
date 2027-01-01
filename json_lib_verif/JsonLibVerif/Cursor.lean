@@ -39,7 +39,7 @@ public section
 
 namespace JsonLib.Internal.Cursor
 
-open JsonLib.Internal
+open JsonLib.Internal JsonLib.Internal.RawName
 
 /-! ## Laws of readers -/
 
@@ -421,6 +421,8 @@ theorem exact_law (s : String) : TextProp (fun _ n _ => n.isString s = true) (ex
   exact htx
 
 /-! ## The whole text -/
+
+/-- Where `line` reads the whole text (which it does only with options that `fits`), `Doc.parseBytes` accepts the text, and the
 root of the document has the property of the reader with the value read. -/
 theorem line_whole {α : Type} {P : (d : Doc) → d.Node → α → Prop} {f : TextReader α} (hf : TextProp P f)
     {o : ReadOptions} {a : ByteArray} {x : α} (h : line f o a 0 a.usize = some x) :

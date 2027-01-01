@@ -2049,11 +2049,11 @@ theorem pairFromText_local {α β : Type} {f : TextReader α} {g : TextReader β
     have hg' := hg.win w (i := skipWs a e1 + 1) (by omega) hy1 (by omega)
     obtain ⟨hmb', em, um⟩ := skipWs_byte_cl w (i := e2) (by omega) hm (by omega)
     simp only [pairFromText]
-    rw [dite_eq_left hjb', uj, if_pos hjb, ej, ← Win.succ_sub, dite_eq_left hkb', uk, if_neg hkb, ek, hf']
+    rw [dite_eq_left hjb', uj, ite_eq_left hjb, ej, ← Win.succ_sub, dite_eq_left hkb', uk, ite_eq_right hkb, ek, hf']
     dsimp only
-    rw [dite_eq_left hcb', uc, if_pos hcb, ec, ← Win.succ_sub, hg']
+    rw [dite_eq_left hcb', uc, ite_eq_left hcb, ec, ← Win.succ_sub, hg']
     dsimp only
-    rw [dite_eq_left hmb', um, if_pos hmb]
+    rw [dite_eq_left hmb', um, ite_eq_left hmb]
     simp only [em, ← Win.succ_sub]
 
 end
