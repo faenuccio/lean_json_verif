@@ -9,7 +9,7 @@ namespace JsonLib
 
 /-- Which member counts if a name is repeated in an object. -/
 inductive RepeatedNames where
-  /-- none: the text is refused -/
+  /-- none: the text is refused; the default -/
   | reject
   /-- the first -/
   | keepFirst
@@ -48,8 +48,8 @@ structure Limits where
 /-- Policies and limits for reading JSON. Document parsing can retain repeated names and unpaired surrogate escapes.
 Tree parsing requires distinct names and valid Lean strings. -/
 structure ReadOptions where
-  /-- which of several members with the same name counts -/
-  repeatedNames : RepeatedNames := .keepLast
+  /-- which of several members with the same name counts; by default none: a text with a repeated name is refused -/
+  repeatedNames : RepeatedNames := .reject
   /-- what is done with half of a surrogate pair, such as `"\ud800"`, which is no character -/
   loneSurrogates : LoneSurrogates := .onAccess
   /-- what is refused as too large; by default nothing -/

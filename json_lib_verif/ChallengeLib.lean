@@ -95,9 +95,16 @@ theorem JsonLib.Guarantee.json_limits_forced {o : ReadOptions} {L : JsonSpec.Lim
     (h' : Parser.Enforces { Json.declaration o with limits := L } (fun a => outcome (Json.parseBytes a o))) {T : List Char}
     {c : Content} (hT : JsonText T c) (ht : (c.treat? o.policy.treatment).isSome) : L.Admits T c ↔ o.limit.Admits T c := sorry
 
-/-- Without options `Doc.parseBytes` accepts exactly the JSON texts in UTF-8, if they are shorter than `USize.size`. -/
-theorem JsonLib.Guarantee.doc_accepts
-    (a : ByteArray) : (∃ d, Doc.parseBytes a = .ok d) ↔ IsJsonBytes a.data.toList ∧ a.size < USize.size :=
+/-- Without options `Doc.parseBytes` accepts exactly the JSON texts in UTF-8 in which no name is repeated in an object, if
+they are shorter than `USize.size`. -/
+theorem JsonLib.Guarantee.doc_accepts (a : ByteArray) : (∃ d, Doc.parseBytes a = .ok d) ↔
+    (∃ c, JsonBytes a.data.toList c ∧ (c.treat? ⟨none, some .reject⟩).isSome) ∧ a.size < USize.size :=
+  sorry
+
+/-- With `repeatedNames := .keepAll` `Doc.parseBytes` accepts exactly the JSON texts in UTF-8, if they are shorter than
+`USize.size`. -/
+theorem JsonLib.Guarantee.doc_accepts_all (a : ByteArray) :
+    (∃ d, Doc.parseBytes a { repeatedNames := .keepAll } = .ok d) ↔ IsJsonBytes a.data.toList ∧ a.size < USize.size :=
   sorry
 
 /-- The functions for a `String` do the same as those for its bytes. -/

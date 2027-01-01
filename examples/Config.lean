@@ -27,10 +27,9 @@ structure Config where
   tags : Array String := #[]
   deriving FromJson, ToJson
 
-/-- A configuration is small; more is a mistake or an attack. A name given twice in one object is an error: by default
-the last one would count. -/
+/-- A configuration is small; more is a mistake or an attack. A name given twice in one object is an error, as by
+default. -/
 def options : ReadOptions where
-  repeatedNames := .reject
   limits := { maxBytes := some 65536, maxDepth := some 16 }
 
 /-- `over` on top of `base`: objects are merged member by member, anything else is replaced. -/

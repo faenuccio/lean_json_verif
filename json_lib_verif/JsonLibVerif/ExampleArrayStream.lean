@@ -123,7 +123,9 @@ def fails {α : Type} (x : Except StreamError α) (e : StreamError) : Bool := ma
 def repeated : String := "{\"a\": 1, \"a\": 2, \"features\": [3], \"a\": 4}"
 
 #guard others repeated { target := .member "features", read := { repeatedNames := .keepFirst } } == some #[("a", (1 : Json))]
-#guard others repeated { target := .member "features" } == some #[("a", (4 : Json))]
+#guard others repeated { target := .member "features", read := { repeatedNames := .keepLast } } == some #[("a", (4 : Json))]
+-- by default a repeated name is refused
+#guard others repeated { target := .member "features" } == none
 #guard others repeated { target := .member "features", read := { repeatedNames := .keepAll } } == some #[("a", 1), ("a", 2), ("a", 4)]
 #guard ((readNat "[1, 2, 30]").toOption.map (·.1)) == some #[1, 2, 30]
 

@@ -35,7 +35,7 @@ def _root_.JsonLib.Internal.Json.parseBytesFast (input : ByteArray) (o : ReadOpt
     · rfl
   · rfl
 
-/-- Read a tree from a text. By default the last of repeated names counts, and a lone surrogate is an error. -/
+/-- Read a tree from a text. By default a repeated name and a lone surrogate are errors. -/
 def parse (input : String) (o : ReadOptions := {}) : Except ParseError Json := parseBytes input.toUTF8 o
 
 end JsonLib.Json

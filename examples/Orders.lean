@@ -37,7 +37,6 @@ def maxBody : Nat := 4096
 
 /-- The body of a request comes from anybody. -/
 def options : ReadOptions where
-  repeatedNames := .reject
   limits := { maxBytes := some maxBody, maxDepth := some 8 }
 
 /-- An error as JSON: the message, the place as a JSON Pointer, and line and column where there is one. -/

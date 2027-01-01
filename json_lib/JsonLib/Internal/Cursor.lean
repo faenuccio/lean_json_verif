@@ -69,8 +69,8 @@ set_option linter.missingDocs false
 
 namespace JsonLib.Internal.Cursor
 
-/-- The options and texts for which the cursor is tried: no limits, nothing refused that it does not check, no byte order mark
-to skip, positions in a `USize`. Each field is tested on its own, with no comparison of structures: `line` tests this for
+/-- The options and texts for which the cursor is tried: no limits, nothing refused that it does not check (so not the default
+`repeatedNames := .reject`), no byte order mark to skip, positions in a `USize`. Each field is tested on its own, with no comparison of structures: `line` tests this for
 every line it reads. -/
 @[inline] def fits (o : ReadOptions) (a : ByteArray) : Bool :=
   o.limits.maxBytes.isNone && o.limits.maxDepth.isNone && o.limits.maxDigits.isNone && o.limits.maxStringLength.isNone &&

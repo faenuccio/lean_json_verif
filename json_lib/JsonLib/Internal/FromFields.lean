@@ -250,6 +250,18 @@ decreasing_by
 
 /-! ## The reader -/
 
+/-- Whether unknown members are skipped: if the type skips them, and the options do not refuse repeated names. A skipped member could
+have the name of another member, or could contain an object with a repeated name, and neither is seen without the index. So with
+`repeatedNames := .reject` a reader from the text gives up on an unknown member, and the reader from the index reads it. -/
+@[inline] def skipFor (o : ReadOptions) (skip : Bool) : Bool :=
+  skip && (match o.repeatedNames with | .reject => false | _ => true)
+
+theorem skipFor_reject {o : ReadOptions} {skip : Bool} (h : o.repeatedNames = .reject) : skipFor o skip = false := by
+  simp [skipFor, h]
+
+theorem skip_of_skipFor {o : ReadOptions} {skip : Bool} (h : skipFor o skip = true) : skip = true := by
+  simp only [skipFor, Bool.and_eq_true] at h; exact h.1
+
 /-- The rest of a reader of an object, at the next member: its value at `v`, and the place `k` of its name; or, if `k` is
 `names.size`, the end of the object before `v`. -/
 abbrev Cont (γ : Type) : Type := USize → Nat → TextResult γ
@@ -269,7 +281,7 @@ field costs a comparison. -/
       let c := match next with
         | some s => plainNameAt a e false s
         | none => closeAt a e
-      if c ≠ 0 then k x c (i + 1) else withNext (nextMember a names skip (i + 1) e false) (k x)
+      if c ≠ 0 then k x c (i + 1) else withNext (nextMember a names (skipFor o skip) (i + 1) e false) (k x)
     | .fail => .fail
   else
     match dflt with
@@ -300,7 +312,7 @@ computed once. -/
               match dflts with
               | some x => .ok x e
               | none => .fail
-            else withNext (nextMember a names skip 0 (j + 1) true) (body o a)
+            else withNext (nextMember a names (skipFor o skip) 0 (j + 1) true) (body o a)
         else .fail
       else .fail
     else .fail
@@ -322,9 +334,17 @@ structure Closed (a : ByteArray) (i0 : USize) (t0 : Array Nat) (e : USize) (t' :
   kind : kindAt t' t0.size = kObject
   rest : restOf (entryAt t' t0.size) = t'.size - t0.size
 
-/-- The entry `p` of `t` is a name that is `s`, in every document of the text `a` that has this entry. -/
+/-- The entry `p` of `t` is a name that is `s`, as `repeatedName?` reads it, with either treatment of lone surrogates. -/
+def NameStr (a : ByteArray) (t : Array Nat) (p : Nat) (s : String) : Prop :=
+  ∀ r, string? a r (startAt t p + 1).toUSize (stringAt t p) = some s
+
+/-- `y` is the entry of a name that is `s`, wherever it stands. -/
+def NameEntry (a : ByteArray) (y : Nat) (s : String) : Prop :=
+  ∀ (T : Array Nat) (p : Nat), entryAt T p = y → kindAt T p = kString ∧ NameStr a T p s
+
+/-- The entry `p` of `t` is a name that is `s`, in every document of the text `a` that has this entry, and for `repeatedName?`. -/
 def NameIs (a : ByteArray) (t : Array Nat) (p : Nat) (s : String) : Prop :=
-  ∀ d : Doc, d.bytes = a → entryAt d.packed p = entryAt t p → (node d p).isString s = true
+  (∀ d : Doc, d.bytes = a → entryAt d.packed p = entryAt t p → (node d p).isString s = true) ∧ NameStr a t p s
 
 /-- The entry `p` of `t` is a name that is none of `names`, in every document of the text `a` that has this entry. -/
 def NotName (a : ByteArray) (names : Array String) (t : Array Nat) (p : Nat) : Prop :=
@@ -367,6 +387,7 @@ abbrev Result {γ : Type} (o : ReadOptions) (a : ByteArray) (names : Array Strin
     (kr : {d : Doc} → d.Node → Array Nat → d.Decode γ) (i0 : USize) (t0 tk : Array Nat) (e : USize) (y : γ) : Prop :=
   ∃ t' : Array Nat, ∃ ks : List (Option Nat), tk.size ≤ t'.size ∧ (∀ q < tk.size, t0.size < q → entryAt t' q = entryAt tk q) ∧
     Closed a i0 t0 e t' ∧ ReadMembers a names skip t' tk.size i ks ∧
+    (o.repeatedNames = .reject → skip = false → Fresh a (o.loneSurrogates == .replace) t' tk.size t'.size) ∧
     ∀ d : Doc, d.bytes = a → d.options = o → Holds d t' t0.size → ∀ s, FitsSlots t' i s tk.size ks → kr (node d t0.size) s = .ok y
 
 /-- At the next member `k`, with its value at `v`, of the object that begins at `skipWs a i0`, after the entries `tk`: after unknown
@@ -376,7 +397,7 @@ def Next (a : ByteArray) (names : Array String) (skip : Bool) (i0 : USize) (t0 t
     (∀ q < tk.size, entryAt tu q = entryAt tk q) ∧ Unknowns a names tu tk.size tu.size ∧ (tk.size < tu.size → skip = true) ∧
     k ≤ names.size ∧ (k = names.size → Closed a i0 t0 v (setRest tu t0.size (tu.size - t0.size))) ∧
     ∀ h : k < names.size, ∃ y : Nat, (∀ (d : Doc) (p : Nat), d.bytes = a → entryAt d.packed p = y → (node d p).isString names[k] = true) ∧
-      ∀ st, go a .value i0 t0 st = go a .value v (tu.push y) (.object t0.size st)
+      NameEntry a y names[k] ∧ ∀ st, go a .value i0 t0 st = go a .value v (tu.push y) (.object t0.size st)
 
 /-- `next` is the name of the field `i`, or none if there are `i` fields. -/
 def NameOrEnd (names : Array String) (i : Nat) : Option String → Prop
@@ -747,7 +768,9 @@ theorem stringIs_even {r : Bool} {j : USize} {v : Nat} {s : String} (h : v % 2 =
 theorem memberFrom_spec {i : USize} {ok : USize → Nat → Bool} (h : memberFrom a i ok ≠ 0) (hs : a.size < USize.size) :
     ∃ y : Nat, ∃ j : USize, ∃ v : Nat, ok j v = true ∧
       (∀ t st, go a .name i t st = go a .value (memberFrom a i ok) (t.push y) st) ∧
-      ∀ (d : Doc) (p : Nat), d.bytes = a → entryAt d.packed p = y → ∀ s, (node d p).isString s = stringIs a d.replaces (j + 1) v s := by
+      (∀ (d : Doc) (p : Nat), d.bytes = a → entryAt d.packed p = y → ∀ s, (node d p).isString s = stringIs a d.replaces (j + 1) v s) ∧
+      ∀ (T : Array Nat) (p : Nat), entryAt T p = y → kindAt T p = kString ∧ startAt T p = j.toNat ∧ stringAt T p = v ∧
+        v / 2 ≤ a.size := by
   have hn := h
   simp only [memberFrom] at hn
   split at hn
@@ -768,21 +791,27 @@ theorem memberFrom_spec {i : USize} {ok : USize → Nat → Bool} (h : memberFro
   have hv : memberFrom a i ok = skipWs a (stringEnd a (skipWs a i + 1) false / 2).toUSize + 1 := by
     simp only [memberFrom]
     rw [dite_eq_left hj, ite_eq_left hb, ite_eq_left hm, dite_eq_left hc, ite_eq_left hcb]
-  obtain ⟨he, hje, -⟩ := string_end hs hj hm.1
+  obtain ⟨he, hje, hle⟩ := string_end hs hj hm.1
   refine ⟨stringEntry (skipWs a i) (stringEnd a (skipWs a i + 1) false / 2).toUSize (stringEnd a (skipWs a i + 1) false),
     skipWs a i, stringEnd a (skipWs a i + 1) false, hm.2, fun t st => by rw [hv, go_name rfl hj hb rfl rfl hm.1 rfl hc hcb],
-    fun d p hd hp s => ?_⟩
+    fun d p hd hp s => ?_, fun T p hp => by
+      have k := decode_string (T := T) (p := p) hp he hje
+      exact ⟨k.1, k.2.1, k.2.2, hle⟩⟩
   have k := decode_string (T := d.packed) (p := p) hp he hje
   simp only [Doc.Node.isString, Doc.Node.start, Doc.Node.second, node_slot, k.2.1, k.2.2, toUSize_succ, hd]
 
 theorem nameFrom_spec {i : USize} {s : String} (h : nameFrom a i s ≠ 0) (hs : a.size < USize.size) :
     ∃ y : Nat, (∀ t st, go a .name i t st = go a .value (nameFrom a i s) (t.push y) st) ∧
-      ∀ (d : Doc) (p : Nat), d.bytes = a → entryAt d.packed p = y → (node d p).isString s = true := by
-  obtain ⟨y, j, v, hok, hgo, hstr⟩ := memberFrom_spec h hs
-  refine ⟨y, hgo, fun d p hd hp => ?_⟩
+      (∀ (d : Doc) (p : Nat), d.bytes = a → entryAt d.packed p = y → (node d p).isString s = true) ∧ NameEntry a y s := by
+  obtain ⟨y, j, v, hok, hgo, hstr, hT⟩ := memberFrom_spec h hs
   have hv : v % 2 = 0 := by simp only [nameIs, Bool.and_eq_true, beq_iff_eq] at hok; exact hok.1.1
-  rw [hstr d p hd hp, stringIs_even hv]
-  exact hok
+  refine ⟨y, hgo, fun d p hd hp => ?_, fun T p hp => ?_⟩
+  · rw [hstr d p hd hp, stringIs_even hv]
+    exact hok
+  · obtain ⟨k0, k1, k2, hle⟩ := hT T p hp
+    refine ⟨k0, fun r => ?_⟩
+    rw [k1, k2, toUSize_succ]
+    exact string?_of_stringIs (by rw [stringIs_even hv]; exact hok) hle hs
 
 theorem memberAt_spec {i0 cur : USize} {first : Bool} {t0 tk : Array Nat} {f : USize → USize} (hat : At a i0 t0 cur first tk)
     (h : memberAt a cur first f ≠ 0) :
@@ -811,12 +840,12 @@ theorem memberAt_spec {i0 cur : USize} {first : Bool} {t0 tk : Array Nat} {f : U
 theorem nameAt_spec {i0 cur : USize} {first : Bool} {t0 tk : Array Nat} {s : String} (hat : At a i0 t0 cur first tk)
     (h : nameAt a cur first s ≠ 0) (hs : a.size < USize.size) :
     ∃ y : Nat, (∀ st, go a .value i0 t0 st = go a .value (nameAt a cur first s) (tk.push y) (.object t0.size st)) ∧
-      ∀ (d : Doc) (p : Nat), d.bytes = a → entryAt d.packed p = y → (node d p).isString s = true := by
+      (∀ (d : Doc) (p : Nat), d.bytes = a → entryAt d.packed p = y → (node d p).isString s = true) ∧ NameEntry a y s := by
   obtain ⟨i, hi, hgo⟩ := memberAt_spec (f := fun i => nameFrom a i s) hat h
   have hi' : nameAt a cur first s = nameFrom a i s := hi
   rw [hi'] at h ⊢
-  obtain ⟨y, hgo1, hname⟩ := nameFrom_spec h hs
-  exact ⟨y, fun st => by rw [hgo, hgo1], hname⟩
+  obtain ⟨y, hgo1, hname, hent⟩ := nameFrom_spec h hs
+  exact ⟨y, fun st => by rw [hgo, hgo1], hname, hent⟩
 
 theorem skipScalar_spec {i e : USize} (h : skipScalar a i = e) (he : e ≠ 0) (hs : a.size < USize.size) (t : Array Nat) :
     ∃ y, Grows a i t (t.push y) ∧ ∀ st, go a .value i t st = go a .after e (t.push y) st := by
@@ -840,8 +869,8 @@ theorem skipScalar_spec {i e : USize} (h : skipScalar a i = e) (he : e ≠ 0) (h
     case isFalse => exact absurd h.symm he
     next hie =>
     subst h
-    obtain ⟨hg, hgo, -⟩ := number_step (t := t) hj (by simpa using hd) rfl hie
-    exact ⟨_, hg, hgo⟩
+    obtain ⟨hg, hgo, -⟩ := number_step (o := {}) (t := t) hj (by simpa using hd) rfl hie
+    exact ⟨_, hg.toGrows, hgo⟩
   split at h
   · next hb =>
     split at h
@@ -1043,6 +1072,18 @@ theorem name_entry (hs : a.size < USize.size) {i q : USize} (hq : q < a.usize)
   rw [← stringIs_even (r := d.replaces) hv]
   simp only [Doc.Node.isString, Doc.Node.start, Doc.Node.second, node_slot, k.2.1, k.2.2, toUSize_succ, hd]
 
+/-- The name at `q`, for `repeatedName?`, if it is `s` without escapes. -/
+theorem name_entry_str (hs : a.size < USize.size) {i q : USize} (hq : q < a.usize)
+    (hie : i < (stringEnd a (q + 1) false / 2).toUSize) (hv : stringEnd a (q + 1) false % 2 = 0) {s : String}
+    (hn : nameIs a q (stringEnd a (q + 1) false) s = true) :
+    NameEntry a (stringEntry q (stringEnd a (q + 1) false / 2).toUSize (stringEnd a (q + 1) false)) s := by
+  intro T p hp
+  obtain ⟨he, hje, hle⟩ := string_end hs hq hie
+  have k := decode_string (T := T) (p := p) hp he hje
+  refine ⟨k.1, fun r => ?_⟩
+  rw [k.2.1, k.2.2, toUSize_succ]
+  exact string?_of_stringIs (by rw [stringIs_even hv]; exact hn) hle hs
+
 theorem close_next {i0 cur : USize} {first : Bool} {t0 tk : Array Nat} (hat : At a i0 t0 cur first tk) (hc : closeAt a cur ≠ 0) :
     Next a names skip i0 t0 tk (closeAt a cur) names.size := by
   have h := hc
@@ -1068,10 +1109,10 @@ theorem name_next {i0 cur : USize} {first : Bool} {t0 tk : Array Nat} {i : Nat} 
     (hat : At a i0 t0 cur first tk) (hn : names[i]? = some s) (hc : nameAt a cur first s ≠ 0) :
     Next a names skip i0 t0 tk (nameAt a cur first s) i := by
   obtain ⟨hi, hni⟩ := Array.getElem?_eq_some_iff.1 hn
-  obtain ⟨y, hgo, hname⟩ := nameAt_spec hat hc hs
+  obtain ⟨y, hgo, hname, hent⟩ := nameAt_spec hat hc hs
   obtain ⟨-, -, hlt0, -⟩ := hat.base
   exact ⟨tk, cur, first, hat, hlt0, Nat.le_refl _, fun _ _ => rfl, .refl _, fun h => absurd h (by omega), Nat.le_of_lt hi,
-    fun h => absurd h (by omega), fun _ => ⟨y, fun d p hd hp => by rw [hni]; exact hname d p hd hp, hgo⟩⟩
+    fun h => absurd h (by omega), fun _ => ⟨y, fun d p hd hp => by rw [hni]; exact hname d p hd hp, by rw [hni]; exact hent, hgo⟩⟩
 
 theorem key_next {i0 cur : USize} {first : Bool} {t0 tk : Array Nat} {i : Nat} {s : String} (hs : a.size < USize.size)
     (hat : At a i0 t0 cur first tk) (hn : names[i]? = some s) (hc : plainNameAt a cur first s ≠ 0) :
@@ -1135,7 +1176,7 @@ theorem nextMember_spec (hs : a.size < USize.size) {hint : Nat} (hh : hint ≤ n
     subst hp
     refine ⟨_, _, rfl, by omega, pk.2.1 hh, tk, cur, first, hat, hlt0, Nat.le_refl _, fun _ _ => rfl, .refl _,
       fun h => absurd h (Nat.lt_irrefl _), Nat.le_of_lt hk, fun h => absurd h (by omega), fun h => ⟨_, fun d p hd hp => ?_,
-      fun st => by rw [hgoM, hgoN]⟩⟩
+      name_entry_str hs hq hm.1 hm.2 (by rw [nameIs_eq hm.2]; exact pk.1 h h), fun st => by rw [hgoM, hgoN]⟩⟩
     rw [hname d p hd hp, nameIs_eq hm.2]; exact pk.1 h h
   rw [ite_eq_right hk] at hp
   by_cases hu : (skip && fieldOf a (skipWs a i + 1) (stringEnd a (skipWs a i + 1) false / 2 - 1 - (skipWs a i + 1).toNat) names 0 hint == hint) = true
@@ -1180,17 +1221,18 @@ theorem result_unknowns {γ : Type} {o : ReadOptions} {i : Nat} {kr : {d : Doc} 
     {t0 tk tu : Array Nat} {y : γ} (hlt0 : t0.size < tk.size) (hsk : tk.size < tu.size → skip = true) (hu : Unknowns a names tu tk.size tu.size)
     (hle : tk.size ≤ tu.size) (hkeep : ∀ q < tk.size, entryAt tu q = entryAt tk q)
     (h : Result o a names skip i kr i0 t0 tu e y) : Result o a names skip i kr i0 t0 tk e y := by
-  obtain ⟨t', ks, hle', hkeep', hcl, hm, hread⟩ := h
+  obtain ⟨t', ks, hle', hkeep', hcl, hm, hfr, hread⟩ := h
   rcases Nat.eq_or_lt_of_le hle with he | hlt
-  · rw [← he] at hm
-    exact ⟨t', ks, by omega, fun q h1 h2 => by rw [hkeep' q (by omega) h2, hkeep q h1], hcl, hm, by rw [he]; exact hread⟩
+  · rw [← he] at hm hfr
+    exact ⟨t', ks, by omega, fun q h1 h2 => by rw [hkeep' q (by omega) h2, hkeep q h1], hcl, hm, hfr, by rw [he]; exact hread⟩
   have hu' := unknowns_congr hu hle' fun r h1 h2 => hkeep' r h2 (by omega)
   obtain ⟨ks', hm', hsl⟩ := unknowns_prepend (hsk hlt) hu' hm
   exact ⟨t', ks', by omega, fun q h1 h2 => by rw [hkeep' q (by omega) h2, hkeep q h1], hcl, hm',
+    fun _ hsf => absurd (hsk hlt) (by rw [hsf]; decide),
     fun d hd ho hh s hfit => hread d hd ho hh s fun k hk => by rw [hfit k hk, hsl k]⟩
 
 theorem closeLaw {γ : Type} {o : ReadOptions} {i : Nat} (x : γ) :
-    RestLaw o a names skip i (closeText names x) (fun _ _ => Doc.Decode.done x) := by
+    RestLaw o a names (skipFor o skip) i (closeText names x) (fun _ _ => Doc.Decode.done x) := by
   refine ⟨fun {v k y e} h hs _ {i0 t0 tk} _ hnx => ?_⟩
   simp only [closeText] at h
   split at h
@@ -1200,13 +1242,14 @@ theorem closeLaw {γ : Type} {o : ReadOptions} {i : Nat} (x : γ) :
   obtain ⟨tu, cur, first, hat, hlt0, hle, hkeep, hu, hsk, -, hcl, -⟩ := hnx
   obtain ⟨-, -, hlt0', -⟩ := hat.base
   refine result_unknowns hlt0 hsk hu hle hkeep ⟨setRest tu t0.size (tu.size - t0.size), [], by simp,
-    fun q h1 h2 => by rw [entryAt_setRest_ne (by omega)], hcl hk, by simp [ReadMembers], fun _ _ _ _ _ _ => rfl⟩
+    fun q h1 h2 => by rw [entryAt_setRest_ne (by omega)], hcl hk, by simp [ReadMembers],
+    fun _ _ => by rw [size_setRest]; exact Fresh.empty, fun _ _ _ _ _ _ => rfl⟩
 
 theorem fieldLaw {β γ : Type} [FromJson β] {o : ReadOptions} {i : Nat} {name : String} (hn : names[i]? = some name)
     {nx : Option String} (hnxt : NameOrEnd names (i + 1) nx)
     {dflt : Option β} {k : β → Cont γ} {kr : β → {d : Doc} → d.Node → Array Nat → d.Decode γ}
-    (hk : ∀ x, RestLaw o a names skip (i + 1) (k x) (kr x)) :
-    RestLaw o a names skip i (fieldText o a names skip i nx (FromJson.fromText (α := β)).text dflt k)
+    (hk : ∀ x, RestLaw o a names (skipFor o skip) (i + 1) (k x) (kr x)) :
+    RestLaw o a names (skipFor o skip) i (fieldText o a names skip i nx (FromJson.fromText (α := β)).text dflt k)
       (fun n s => Doc.Decode.andThen (n.fieldAt β name (s.getD i 0) dflt) (fun x => kr x n s)) := by
   refine ⟨fun {v n y e} h hs hn32 {i0 t0 tk} hin hnx => ?_⟩
   obtain ⟨hi, hni⟩ := Array.getElem?_eq_some_iff.1 hn
@@ -1218,7 +1261,7 @@ theorem fieldLaw {β γ : Type} [FromJson β] {o : ReadOptions} {i : Nat} {name 
     case h_2 => cases h
     next x e1 hx =>
     obtain ⟨tu, cur, first, hat, hlt0, hle, hkeep, hu, hsk, -, -, hnm⟩ := hnx
-    obtain ⟨y0, hname, hgo0⟩ := hnm hi
+    obtain ⟨y0, hname, hent, hgo0⟩ := hnm hi
     obtain ⟨hj, hb, hlt0', hkeep0⟩ := hat.base
     obtain ⟨t2, hg, hgo2, hr⟩ := (FromJson.fromText (α := β)).law.holds hx hs (tu.push y0)
     have l2 := hg.lt
@@ -1226,14 +1269,14 @@ theorem fieldLaw {β γ : Type} [FromJson β] {o : ReadOptions} {i : Nat} {name 
     have hat2 : At a i0 t0 e1 false t2 := .next hj hb (by omega)
       (fun q hq => by rw [hg.keep q (by simp; omega), entryAt_push_lt (by omega), hkeep0 q hq])
       (fun st => by rw [hgo0, hgo2])
-    have hstep : ∃ c k', k x c k' = .ok y e ∧ n + 1 ≤ k' ∧ Next a names skip i0 t0 t2 c k' := by
+    have hstep : ∃ c k', k x c k' = .ok y e ∧ n + 1 ≤ k' ∧ Next a names (skipFor o skip) i0 t0 t2 c k' := by
       cases nx with
       | some s =>
         simp only at h
         split at h
         · next hc => exact ⟨_, _, h, Nat.le_refl _, key_next hs hat2 hnxt hc⟩
         · next hc0 =>
-          have hne : nextMember a names skip (n + 1) e1 false ≠ 0 := by
+          have hne : nextMember a names (skipFor o skip) (n + 1) e1 false ≠ 0 := by
             intro h0; simp only [withNext, h0, ite_true] at h; cases h
           obtain ⟨c, k', heq, hc0, hhk, hnx2⟩ := nextMember_spec hs hi e1 false hat2 hne
           have hkn : k' < 4294967296 := by
@@ -1248,7 +1291,7 @@ theorem fieldLaw {β γ : Type} [FromJson β] {o : ReadOptions} {i : Nat} {name 
           have hnx' : n + 1 = names.size := hnxt.symm
           exact ⟨_, _, h, Nat.le_refl _, by rw [hnx']; exact close_next hat2 hc⟩
         · next hc0 =>
-          have hne : nextMember a names skip (n + 1) e1 false ≠ 0 := by
+          have hne : nextMember a names (skipFor o skip) (n + 1) e1 false ≠ 0 := by
             intro h0; simp only [withNext, h0, ite_true] at h; cases h
           obtain ⟨c, k', heq, hc0, hhk, hnx2⟩ := nextMember_spec hs hi e1 false hat2 hne
           have hkn : k' < 4294967296 := by
@@ -1257,15 +1300,22 @@ theorem fieldLaw {β γ : Type} [FromJson β] {o : ReadOptions} {i : Nat} {name 
           rw [heq, withNext_pack hc0 hkn] at h
           exact ⟨c, k', h, hhk, hnx2⟩
     obtain ⟨c, k', h, hhk, hnx2⟩ := hstep
-    obtain ⟨t', ks, hle', hkeep', hcl, hm, hread⟩ := (hk x).holds h hs hn32 hhk hnx2
+    obtain ⟨t', ks, hle', hkeep', hcl, hm, hfr, hread⟩ := (hk x).holds h hs hn32 hhk hnx2
     have hsz : sizeAt t' (tu.size + 1) = t2.size - (tu.size + 1) := by
       rw [sizeAt_congr (hkeep' _ (by omega) (by omega)), show tu.size + 1 = (tu.push y0).size by simp, hg.size]
     have hnext : tu.size + 1 + sizeAt t' (tu.size + 1) = t2.size := by rw [hsz]; omega
+    have hy0 : entryAt t' tu.size = y0 := by
+      rw [hkeep' _ (by omega) (by omega), hg.keep _ (by simp), entryAt_push, ite_eq_left rfl]
     refine result_unknowns hlt0 hsk hu hle hkeep ⟨t', some n :: ks, by omega, fun q h1 h2 => by
       rw [hkeep' q (by omega) h2, hg.keep q (by simp; omega), entryAt_push_lt h1], hcl,
-      ⟨Nat.le_refl _, hi, by omega, fun d hd hp => ?_, by rw [hnext]; exact hm⟩, fun d hd ho hh s hfit => ?_⟩
-    · rw [hkeep' _ (by omega) (by omega), hg.keep _ (by simp), entryAt_push, ite_eq_left rfl] at hp
+      ⟨Nat.le_refl _, hi, by omega, ⟨fun d hd hp => ?_, (hent t' tu.size hy0).2⟩, by rw [hnext]; exact hm⟩,
+      fun hr hsf => ?_, fun d hd ho hh s hfit => ?_⟩
+    · rw [hy0] at hp
       exact hname d _ hd hp
+    · refine Fresh.cons (by rw [(hent t' tu.size hy0).1]; decide) ?_
+      have f2 := (hg.fresh hr).congr (t' := t') (Nat.le_refl _) (by omega) (fun q h1 h2 => hkeep' q h2 (by simp at h1; omega))
+      simp only [Array.size_push] at f2
+      exact f2.append (hfr hr hsf) (by omega)
     · have hs1 : s.getD n 0 = tu.size + 1 := by rw [hfit n (Nat.le_refl _), slotOf, ite_eq_left rfl]
       have hh2 : Holds d t2 (tu.size + 1) := holds_mono hh (by omega) (by omega) fun q h1 h2 => hkeep' q (by omega) (by omega)
       have hx' : FromJson.read (node d (tu.push y0).size) = .ok x := hr d hd ho (by simpa using hh2)
@@ -1278,8 +1328,8 @@ theorem fieldLaw {β γ : Type} [FromJson β] {o : ReadOptions} {i : Nat} {name 
     split at h
     case h_2 => cases h
     next x =>
-    obtain ⟨t', ks, hle, hkeep, hcl, hm, hread⟩ := (hk x).holds h hs hn32 (by omega) hnx
-    refine ⟨t', ks, hle, hkeep, hcl, members_mono hm (Nat.le_succ i), fun d hd ho hh s hfit => ?_⟩
+    obtain ⟨t', ks, hle, hkeep, hcl, hm, hfr, hread⟩ := (hk x).holds h hs hn32 (by omega) hnx
+    refine ⟨t', ks, hle, hkeep, hcl, members_mono hm (Nat.le_succ i), hfr, fun d hd ho hh s hfit => ?_⟩
     have hs0 : s.getD i 0 = 0 := by rw [hfit i (Nat.le_refl _)]; exact slotOf_lt hm (Nat.lt_succ_self i)
     simp only [Doc.Decode.andThen, Doc.Node.fieldAt, hs0, ite_true]
     exact hread d hd ho hh s fun k hk => hfit k (by omega)
@@ -1318,7 +1368,7 @@ theorem fold_members {d : Doc} {t : Array Nat} {q0 : Nat} (hd : d.bytes = a) (hh
     have hge := members_ge hm
     rw [Doc.Node.foldMembersFrom]
     simp only [show 0 < t.size - p by omega, ite_true, hsz, show p < d.packed.size by have := hh.1; omega, dite_true]
-    rw [hf s p k hk (by omega) (hz k (by simp)) (by rw [getElem!_pos names k hk]; exact hname d hd (hh.2 p hp (by omega)))]
+    rw [hf s p k hk (by omega) (hz k (by simp)) (by rw [getElem!_pos names k hk]; exact hname.1 d hd (hh.2 p hp (by omega)))]
     simp only
     rw [show t.size - p - 1 - sizeAt t (p + 1) = t.size - (p + 1 + sizeAt t (p + 1)) by omega, slots]
     exact fold_members hd hh hf hn (by omega) hm (by simp [hs]) fun k' hk' => by
@@ -1365,8 +1415,39 @@ theorem entries_members {d : Doc} {t : Array Nat} {q0 : Nat} (hd : d.bytes = a) 
       Doc.Node.place_none (fun l hl h => by rw [hnot l hl] at h; exact Bool.false_ne_true h) 0
     simp only [hpl, hs, Nat.lt_irrefl, dite_false, hu hsk]
 
+/-- The members that a strict reader reads have distinct names: `repeatedName?` finds none after those before them, which are
+names of fields before the place `i`. -/
+theorem members_fresh {t : Array Nat} (hnd : names.toList.Nodup) {r : Bool} :
+    ∀ {p i : Nat} {ks : List (Option Nat)} {seen : NameSet}, ReadMembers a names false t p i ks →
+      (∀ x ∈ seen.strings, ∃ j, ∃ h : j < names.size, j < i ∧ names[j] = x) →
+      repeatedName? a r t p t.size seen = none
+  | p, _, [], seen, hm, _ => by
+    simp only [ReadMembers] at hm
+    exact repeatedName?_past (by omega)
+  | p, i, some k :: ks, seen, ⟨hik, hk, hlt, hname, hm⟩, hs => by
+    unfold repeatedName?
+    rw [dite_eq_left ⟨by omega, by omega⟩]
+    simp only
+    rw [hname.2 r]
+    simp only
+    have hnot : names[k] ∉ seen.strings := fun hmem => by
+      obtain ⟨j, hj, hji, hjk⟩ := hs _ hmem
+      have := (List.Nodup.getElem_inj hnd (i := j) (j := k) (hi := by simpa using hj) (hj := by simpa using hk)).1
+        (by simpa using hjk)
+      omega
+    rw [ite_eq_right hnot]
+    have hq : p < after t (p + 1) := by simp only [after]; omega
+    rw [dite_eq_left hq]
+    exact members_fresh hnd hm fun x hx => by
+      rw [Std.TreeSet.mem_insert] at hx
+      rcases hx with hx | hx
+      · exact ⟨k, hk, Nat.lt_succ_self k, (Std.LawfulEqCmp.eq_of_compare hx).symm ▸ rfl⟩
+      · obtain ⟨j, hj, hji, hjx⟩ := hs x hx
+        exact ⟨j, hj, by omega, hjx⟩
+  | _, _, none :: _, _, ⟨hsk, _⟩, _ => nomatch hsk
+
 theorem objectLaw {γ : Type} {unknown : Option (String → DecodeError.Kind)} {body : ReadOptions → ByteArray → Cont γ}
-    {kr : {d : Doc} → d.Node → Array Nat → d.Decode γ} (hb : ∀ o a, RestLaw o a names skip 0 (body o a) kr)
+    {kr : {d : Doc} → d.Node → Array Nat → d.Decode γ} (hb : ∀ o a, RestLaw o a names (skipFor o skip) 0 (body o a) kr)
     (hu : skip = true → unknown = none) {first : Option String} (hfirst : NameOrEnd names 0 first) {dflts : Option γ}
     (hd : ∀ o a v, body o a v names.size = match dflts with | some x => .ok x v | none => .fail) :
     TextLaw (fun n => Doc.Decode.andThen (n.entries names unknown) (kr n)) (objectText names skip first dflts body) := by
@@ -1383,10 +1464,10 @@ theorem objectLaw {γ : Type} {unknown : Option (String → DecodeError.Kind)} {
   next hdist =>
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hdist
   have hat := At.first (t0 := t) hj hbr
-  have hstep : ∃ c k, body o a c k = .ok x e ∧ Next a names skip i t (t.push (openEntry (skipWs a i) 3)) c k := by
-    have hslow : withNext (nextMember a names skip 0 (skipWs a i + 1) true) (body o a) = .ok x e →
-        ∃ c k, body o a c k = .ok x e ∧ Next a names skip i t (t.push (openEntry (skipWs a i) 3)) c k := fun h => by
-      have hne : nextMember a names skip 0 (skipWs a i + 1) true ≠ 0 := by
+  have hstep : ∃ c k, body o a c k = .ok x e ∧ Next a names (skipFor o skip) i t (t.push (openEntry (skipWs a i) 3)) c k := by
+    have hslow : withNext (nextMember a names (skipFor o skip) 0 (skipWs a i + 1) true) (body o a) = .ok x e →
+        ∃ c k, body o a c k = .ok x e ∧ Next a names (skipFor o skip) i t (t.push (openEntry (skipWs a i) 3)) c k := fun h => by
+      have hne : nextMember a names (skipFor o skip) 0 (skipWs a i + 1) true ≠ 0 := by
         intro h0; simp only [withNext, h0, ite_true] at h; cases h
       obtain ⟨c, k, heq, hc0, -, hnx⟩ := nextMember_spec hs (Nat.zero_le _) _ true hat hne
       have hkn : k < 4294967296 := by
@@ -1396,8 +1477,8 @@ theorem objectLaw {γ : Type} {unknown : Option (String → DecodeError.Kind)} {
       exact ⟨c, k, h, hnx⟩
     have hclose : (if closeAt a (skipWs a i + 1) ≠ 0 then
           (match dflts with | some x => TextResult.ok x (closeAt a (skipWs a i + 1)) | none => .fail)
-        else withNext (nextMember a names skip 0 (skipWs a i + 1) true) (body o a)) = .ok x e →
-        ∃ c k, body o a c k = .ok x e ∧ Next a names skip i t (t.push (openEntry (skipWs a i) 3)) c k := fun h => by
+        else withNext (nextMember a names (skipFor o skip) 0 (skipWs a i + 1) true) (body o a)) = .ok x e →
+        ∃ c k, body o a c k = .ok x e ∧ Next a names (skipFor o skip) i t (t.push (openEntry (skipWs a i) 3)) c k := fun h => by
       split at h
       · next hc => exact ⟨_, _, by rw [hd]; exact h, close_next hat hc⟩
       · exact hslow h
@@ -1411,17 +1492,25 @@ theorem objectLaw {γ : Type} {unknown : Option (String → DecodeError.Kind)} {
       simp only [ne_eq, not_true_eq_false, ite_false] at h
       exact hclose h
   obtain ⟨c, k, h, hnx⟩ := hstep
-  obtain ⟨t', ks, hle, -, hcl, hm, hread⟩ := (hb o a).holds h hs hdist.2 (Nat.zero_le _) hnx
-  refine ⟨t', hcl.grows, hcl.go, fun d hd ho hh => ?_⟩
+  obtain ⟨t', ks, hle, -, hcl, hm, hfr, hread⟩ := (hb o a).holds h hs hdist.2 (Nat.zero_le _) hnx
   have hnd : names.toList.Nodup := by simpa [Doc.Node.distinctNames] using hdist.1
+  simp only [Array.size_push] at hm hfr
+  refine ⟨t', ⟨hcl.grows, fun hr => fun q h1 h2 hk => ?_⟩, hcl.go, fun d hd ho hh => ?_⟩
+  · have hlt := hcl.grows.lt
+    by_cases hq : q = t.size
+    · subst hq
+      have hstop : stopAt t' t.size = t'.size := by simp only [stopAt, hcl.rest]; omega
+      rw [hstop]
+      have hm' : ReadMembers a names false t' (t.size + 1) 0 ks := by rw [skipFor_reject hr] at hm; exact hm
+      exact ⟨Nat.le_refl _, members_fresh hnd hm' fun x hx => by simp at hx⟩
+    · exact hfr hr (skipFor_reject hr) q (by omega) h2 hk
   have e0 : entryAt d.packed t.size = entryAt t' t.size := hh.2 t.size (Nat.le_refl _) hcl.grows.lt
   have hcode : (node d t.size).code = kObject := by
     simp only [Doc.Node.code, node_slot, kindAt, e0]; have := hcl.kind; simp only [kindAt] at this; exact this
   have hin : (node d t.size).entriesInside = t'.size - (t.size + 1) := by
     simp only [Doc.Node.entriesInside, node_slot, e0, hcl.rest]; omega
-  simp only [Array.size_push] at hm
   show Doc.Decode.andThen ((node d t.size).entries names unknown) (kr (node d t.size)) = _
-  rw [entries_members hd hh hnd hcode hin hm hu]
+  rw [entries_members hd hh hnd hcode hin hm fun h => hu (skip_of_skipFor h)]
   exact hread d hd ho hh _ (by simpa using fits_slots hm)
 
 end

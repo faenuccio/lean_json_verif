@@ -770,7 +770,8 @@ where
   simp only [go]
 
 /-- Parse UTF-8 bytes and return an indexed document. The default options accept every JSON text shorter than
-`USize.size`, including repeated object names and unpaired surrogate escapes.
+`USize.size` in which no name is repeated in an object, unpaired surrogate escapes included; with
+`repeatedNames := .keepAll` repeated names are accepted too.
 
 The byte limit is checked before indexing, so an input beyond `maxBytes` yields a byte-limit error even if it is
 syntactically invalid. -/

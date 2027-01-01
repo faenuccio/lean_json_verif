@@ -71,9 +71,9 @@ structure Parent where
 
 #guard fromString? Parent "{\"child\": {\"prot\": 9}}" matches .ok { child := { port := 0 } }
 #guard message (fromString? Parent "{\"prot\": 9, \"child\": {}}") = "line 1, column 2: unknown field \"prot\""
-#guard fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" matches .ok { child := { port := 2 } }
-#guard message (fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" { repeatedNames := .reject }) =
-  "line 1, column 23: repeated name \"port\""
+#guard message (fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}") = "line 1, column 23: repeated name \"port\""
+#guard fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" { repeatedNames := .keepLast } matches
+  .ok { child := { port := 2 } }
 
 #guard (fromString? (Std.TreeMap String Nat) "{\"b\": 1, \"a\": 2}").toOption.map (·.toList) = some [("a", 2), ("b", 1)]
 #guard message (fromString? (Std.TreeMap String (Array Nat)) "{\"a.b\": [true]}") =
@@ -117,7 +117,7 @@ def sections (d : Doc) : Except String (Array String) := do
   let ms ← d.root.members?.mapError (toString ·.locate)
   return ms.filterMap fun (name, n) => if n.kind == .object then some name else none
 
-#guard onDoc "{\"b\": {}, \"a\": 1, \"c\": {}, \"b\": {}}" sections matches .ok #["b", "c"]
+#guard onDoc "{\"b\": {}, \"a\": 1, \"c\": {}}" sections matches .ok #["b", "c"]
 
 /-- The port of the server, if there is one. -/
 def serverPort (d : Doc) : Except String (Option Nat) := (d.root.decodeAt? Nat #["server", "port"]).mapError toString
@@ -158,7 +158,7 @@ def canonicalize (input : ByteArray) : Except String String :=
 
 #guard canonicalize "{\"b\": [1, 2.50], \"\\u0061\": \"x\"}".toUTF8 matches .ok "{\"a\":\"x\",\"b\":[1,2.5]}"
 #guard canonicalize "{\"a\": true, \"\\u0061\": false}".toUTF8 matches .error _
-#guard (Json.parse "{\"a\": true, \"\\u0061\": false}").toOption.map (·.writeCanonical.toOption) = some (some "{\"a\":false}")
+#guard (Json.parse "{\"a\": true, \"\\u0061\": false}" { repeatedNames := .keepLast }).toOption.map (·.writeCanonical.toOption) = some (some "{\"a\":false}")
 
 #guard (json% {a: {b: 1}}).modify #[.name "a", .name "b"] (fun _ => 2) == some (json% {a: {b: 2}})
 #guard (json% {a: 1}).modify #[.name "b"] (fun _ => 2) == none
@@ -171,7 +171,6 @@ def canonicalize (input : ByteArray) : Except String String :=
 /-! ## Options and untrusted input -/
 
 def careful : ReadOptions where
-  repeatedNames := .reject
   loneSurrogates := .reject
   limits := { maxBytes := some 1_000_000, maxDepth := some 64 }
   maxZeros := some 100

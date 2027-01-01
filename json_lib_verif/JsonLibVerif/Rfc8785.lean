@@ -18,9 +18,9 @@ is `Rfc8785.layout` (`ecmaScriptNumber_eq`). The digits of `ofFloat?` are those 
 ECMA-262 §7.1.12.1 with Note 2, `Rfc8785.Shortest` (`shortest_of_ofFloat?`), by `ofFloat?_shortest`
 and `ofFloat?_nearest`.
 
-**The text is not a certificate of the input.** With the default options a tree can be canonicalized
+**The text is not a certificate of the input.** With lenient options a tree can be canonicalized
 after choices that the canonical text does not show. `{"a":true,"\u0061":false}` has two members
-named `a`; `keepLast`, the default, keeps the second, and the canonical text is `{"a":false}`. With
+named `a`; `keepLast` keeps the second, and the canonical text is `{"a":false}` (the default refuses the text). With
 `loneSurrogates := .replace` a name with a lone surrogate and a name with U+FFFD become the same
 name. Only the strict options give `Json.canonicalizes`: they refuse such texts while they are read,
 before any tree is built.

@@ -366,14 +366,14 @@ theorem array_items {V : List Char} {cs : List Content} (h : ArrayText .none V c
 theorem elem_doc {x : ByteArray} (h : ElemText x) (hs : x.size < USize.size) : ∃ d : Doc, d.bytes = x := by
   obtain ⟨V, c, rfl, hV, -⟩ := h
   have hj : JsonText V c := jsonText_iff.2 ⟨[], V, [], ws_nil, ws_nil, by simp only [List.nil_append, List.append_nil], hV⟩
-  have hT : utf8String V = (Doc.body (bytesOf V) {}).data.toList := rfl
-  have hsize : Limits.within ({} : ReadOptions).limit.size (utf8String V).length := by
+  have hT : utf8String V = (Doc.body (bytesOf V) { repeatedNames := .keepLast }).data.toList := rfl
+  have hsize : Limits.within ({ repeatedNames := .keepLast } : ReadOptions).limit.size (utf8String V).length := by
     intro m hm
     have hm : some (USize.size - 1) = some m := hm
     cases hm
     show (bytesOf V).size ≤ _
     omega
-  have htreat : (c.treat? ({} : ReadOptions).treatment).isSome := by
+  have htreat : (c.treat? ({ repeatedNames := .keepLast } : ReadOptions).treatment).isSome := by
     show (c.treat? .keepAll).isSome
     rw [Content.treat?_keepAll]
     rfl

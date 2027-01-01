@@ -278,4 +278,22 @@ theorem limits_beq_default (l : Limits) :
   simp only [directFits, directFitsFast, limits_beq_default, Bool.and_assoc]
   cases rn <;> cases ls <;> rfl
 
+/-- The options and texts for which the readers from the text of typed data are tried: as `directFits`, but repeated names may be
+refused, since where one of these readers gives a value, it shows that no object in it has a repeated name
+(`Internal.GrowsR`). -/
+def textFits (a : ByteArray) (o : ReadOptions) : Bool :=
+  o.limits == {} && o.loneSurrogates != .reject && !(o.skipBom && a.extract 0 3 == bom) && decide (a.size < USize.size)
+
+/-- `textFits`, as it is compiled. -/
+@[inline] def textFitsFast (a : ByteArray) (o : ReadOptions) : Bool :=
+  o.limits.maxBytes.isNone && o.limits.maxDepth.isNone && o.limits.maxDigits.isNone && o.limits.maxStringLength.isNone &&
+    (match o.loneSurrogates with | .reject => false | _ => true) && !(o.skipBom && a.extract 0 3 == bom) &&
+    decide (a.size < USize.size)
+
+@[csimp] theorem textFits_fast : @textFits = @textFitsFast := by
+  funext a o
+  rcases o with ⟨rn, ls, l, sb⟩
+  simp only [textFits, textFitsFast, limits_beq_default, Bool.and_assoc]
+  cases ls <;> rfl
+
 end JsonLib.Internal

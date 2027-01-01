@@ -140,6 +140,8 @@ Parsing a `Doc` checks and indexes the whole input. Use its nodes to inspect the
 
 {guaranteeDetails JsonLib.Guarantee.doc_accepts}
 
+{guaranteeDetails JsonLib.Guarantee.doc_accepts_all}
+
 {guaranteeDetails JsonLib.Guarantee.doc_enforces}
 
 {guaranteeDetails JsonLib.Guarantee.doc_choices_forced}
@@ -622,7 +624,7 @@ file := "options-and-errors"
 number := false
 %%%
 
-By default, looking up a repeated name selects its last occurrence. Set `repeatedNames := .reject` to reject repeated names while parsing. To inspect every occurrence, use a `Doc`. A `Doc` can also expose unpaired surrogate escapes as UTF-16 code units. A `Json` tree requires distinct names and Lean strings.
+By default, a repeated name in an object is an error while parsing. Set `repeatedNames := .keepLast` to let its last occurrence count, or `.keepFirst` for its first. To inspect every occurrence, use a `Doc`. A `Doc` can also expose unpaired surrogate escapes as UTF-16 code units. A `Json` tree requires distinct names and Lean strings.
 
 ## Read policies and limits
 

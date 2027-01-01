@@ -784,11 +784,11 @@ theorem fromString?_exists {s : String} {c : Content} (h : JsonText (o.textIn s)
     ∃ x, fromString? α s o = .ok x :=
   fromBytes?_exists (Doc.declaration_says_string.2 ⟨rfl, h⟩) hl ht hx
 
-/-- The same with the default options, which have no limits and refuse nothing. -/
+/-- The same with the default options, which have no limits and refuse only repeated names: for a content without them. -/
 theorem fromString?_exists_default {s : String} {c : Content} (hs : s.utf8ByteSize < USize.size)
-    (h : JsonText s.toList c) (hx : ∃ x : α, Means {} c x) : ∃ x, fromString? α s = .ok x :=
-  fromString?_exists h (ReadOptions.admits_of_no_limits rfl (Nat.lt_of_le_of_lt (ReadOptions.textIn_length {} s) hs))
-    (by show (c.treat? .keepAll).isSome; rw [Content.treat?_keepAll]; rfl) hx
+    (h : JsonText s.toList c) (hr : (c.treat? ({} : ReadOptions).treatment).isSome) (hx : ∃ x : α, Means {} c x) :
+    ∃ x, fromString? α s = .ok x :=
+  fromString?_exists h (ReadOptions.admits_of_no_limits rfl (Nat.lt_of_le_of_lt (ReadOptions.textIn_length {} s) hs)) hr hx
 end
 
 end JsonLib

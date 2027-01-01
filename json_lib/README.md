@@ -147,8 +147,8 @@ structure Loose where
 ```
 
 `@[json_allow_unknown]` does not pass to the types of fields: each type decides for its own members. A name given twice in
-one object is no error by default: the last one counts. `repeatedNames := .reject` makes it one (see
-[the options](#options-and-untrusted-input)). [`examples/Config.lean`](../examples/Config.lean) refuses both.
+one object is an error by default, in every type; with `repeatedNames := .keepLast` the last one counts (see
+[the options](#options-and-untrusted-input)).
 
 ```lean
 @[json_allow_unknown]
@@ -162,9 +162,9 @@ structure Parent where
 
 #guard fromString? Parent "{\"child\": {\"prot\": 9}}" matches .ok { child := { port := 0 } }
 #guard message (fromString? Parent "{\"prot\": 9, \"child\": {}}") = "line 1, column 2: unknown field \"prot\""
-#guard fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" matches .ok { child := { port := 2 } }
-#guard message (fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" { repeatedNames := .reject }) =
-  "line 1, column 23: repeated name \"port\""
+#guard message (fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}") = "line 1, column 23: repeated name \"port\""
+#guard fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" { repeatedNames := .keepLast } matches
+  .ok { child := { port := 2 } }
 ```
 
 An object whose names are data is read as a map:
@@ -240,7 +240,7 @@ def sections (d : Doc) : Except String (Array String) := do
   let ms ← d.root.members?.mapError (toString ·.locate)
   return ms.filterMap fun (name, n) => if n.kind == .object then some name else none
 
-#guard onDoc "{\"b\": {}, \"a\": 1, \"c\": {}, \"b\": {}}" sections matches .ok #["b", "c"]
+#guard onDoc "{\"b\": {}, \"a\": 1, \"c\": {}}" sections matches .ok #["b", "c"]
 ```
 
 To take one value at a path (strings for names, numbers for indices):
@@ -304,9 +304,9 @@ nearest binary64 float. Where that would change the value, as for the integer 90
 instead. So it takes exactly the numbers that are the shortest form of a float, and does not round. A program that turns
 every number into a float first would write 9007199254740992 for that integer; `write` writes it unchanged.
 
-The canonical text does not certify the text it came from. With the default options `{"a":true,"\u0061":false}` is read
-as `{"a":false}`, since the escape `\u0061` is `a` and the last member is kept. To canonicalize bytes received from others,
-read them strictly, and write the tree:
+The canonical text does not certify the text it came from. With `repeatedNames := .keepLast` `{"a":true,"\u0061":false}`
+is read as `{"a":false}`, since the escape `\u0061` is `a` and the last member is kept; the default options refuse it. To
+canonicalize bytes received from others, read them strictly, and write the tree:
 
 ```lean
 def canonicalize (input : ByteArray) : Except String String :=
@@ -356,7 +356,7 @@ So does `toJsonString x o`, for typed data; with options other than the default 
 
 | Option | Default | Others |
 |---|---|---|
-| `repeatedNames` | `keepLast`: the last counts | `keepFirst`; `reject`: error; `keepAll`: error when the name is looked up |
+| `repeatedNames` | `reject`: error | `keepLast`: the last counts; `keepFirst`; `keepAll`: error when the name is looked up |
 | `loneSurrogates`, as in `"\ud800"` | `onAccess`: error when that string is asked for | `reject`: error; `replace`: by U+FFFD |
 | `limits` | none | `maxBytes`, `maxDepth`, `maxDigits`, `maxStringLength` |
 | `maxZeros` | 5000 | the most zeros that a conversion to an integer writes out; `none`: no limit (see below) |
@@ -366,7 +366,6 @@ A tree cannot hold repeated names or lone surrogates, so for `Json.parse` `keepA
 
 ```lean
 def careful : ReadOptions where
-  repeatedNames := .reject
   loneSurrogates := .reject
   limits := { maxBytes := some 1_000_000, maxDepth := some 64 }
   maxZeros := some 100
@@ -633,6 +632,8 @@ What changes on the wire, and in your files:
 * `UInt64` and `USize`: Lean core writes them as strings and reads only strings. Here they are written as numbers, which core does
   not read; numbers and strings are both read.
 * Unknown members: Lean core ignores them; here they are errors, unless the type has `@[json_allow_unknown]`.
+* Repeated names: Lean core keeps the last member of a name; here a repeated name is an error, unless the options say
+  `repeatedNames := .keepLast`.
 * A field or named argument of a type `Option`: Lean core writes `none` as `null`, except in a field with a question mark at
   the end of its name, which it leaves out, and reads both `null` and absence as `none`. Here `none` is left out and `null` is
   an error, unless the type has `@[json_null_as_none]`, which gives the form of core. Core reads what is written here for a
@@ -694,7 +695,9 @@ that always gives up, so that its text is read by way of the index, as before. T
 and derived types with alternatives that are not recursive; a constructor with several arguments without names is read by way of the
 index. An object whose members, unknown ones aside, are not in the order in which the fields are read, or have
 names with escapes, is read by way of the index; that order is the one of the declaration, except that a field whose default depends
-on later fields comes after them.
+on later fields comes after them. Under `repeatedNames := .reject`, the default, an unknown member in a type with
+`@[json_allow_unknown]` sends the object by way of the index too, since a member that is skipped could repeat a name; this
+reader shows, where it gives a value, that no object in the text has a repeated name.
 An instance made from one of these with another `read`, `{ inst with read := … }`, needs `fromText := Internal.FromText.giveUp`
 too, since the reader of `inst` agrees with the old `read` only; without it Lean refuses the instance.
 
@@ -706,7 +709,8 @@ text, without the index. A reader is written in continuation-passing style from 
 readers of values such as `natAt`, `intAt` and `natsAt` and, from `JsonLib.Internal` (so with `open JsonLib.Internal`),
 `stringFromText` and `boolFromText`; `line` runs it on one line of a larger text. The cursor gives up (`none`) on anything
 outside the shape it expects: another order of members, an unknown member, a name with an escape, a number with a fraction or
-exponent where `natAt` or `intAt` stands, and options that ask for more than it checks (`line` tests `fits`). The caller then
+exponent where `natAt` or `intAt` stands, and options that ask for more than it checks (`line` tests `fits`), among them the
+default `repeatedNames := .reject`: a caller of the cursor passes another choice, such as `.keepLast`. The caller then
 reads that line in the ordinary way, with `Doc.parseBytes` and a decoder, which is also the answer for every error. The flag
 `first` of `field` and `optField` must be `true` exactly for the first member of an object: elsewhere it skips the check of
 the comma. An example with tests is `JsonLibVerif/ExampleCursor.lean`.
@@ -927,9 +931,10 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 
 * `Doc.parse_conforms`, `Json.parse_conforms`: whatever the options, `Doc.parseBytes` and `Json.parseBytes` are conforming
   JSON parsers in the sense of the specification. With the default options `Doc.parseBytes` accepts exactly the
-  JSON texts shorter than `USize.size` bytes, and the document says what the text says, repeated names and lone
-  surrogates included. `Json.parseBytes` returns the value of the text under the policy that the options name; by
-  default the last of repeated names wins, and a lone surrogate is an error.
+  JSON texts shorter than `USize.size` bytes in which no name is repeated in an object (`doc_accepts`), and with
+  `repeatedNames := .keepAll` all of them (`doc_accepts_all`); the document says what the text says, lone surrogates
+  included. `Json.parseBytes` returns the value of the text under the policy that the options name; by default a
+  repeated name and a lone surrogate are errors.
 * The options are declared in the terms of the specification (`Doc.declaration`, `Json.declaration`): limits,
   `reject`, `replace`, `skipBom`. `Doc.parse_enforces`, `Json.parse_enforces`: what is over a limit is refused.
   The declarations do not say too little. If the limits admit two short texts (`ReadOptions.AdmitsShort`), no other treatment and no other choice on the byte order mark describes what the

@@ -11,6 +11,7 @@
     "JsonLib.Guarantee.doc_limits_forced",
     "JsonLib.Guarantee.json_limits_forced",
     "JsonLib.Guarantee.doc_accepts",
+    "JsonLib.Guarantee.doc_accepts_all",
     "JsonLib.Guarantee.strings_as_bytes",
     "JsonLib.Guarantee.doc_root",
     "JsonLib.Guarantee.node_kind",

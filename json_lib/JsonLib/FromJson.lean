@@ -368,10 +368,10 @@ def Internal.endsLike (a : @& ByteArray) : Bool :=
   else true
 
 /-- Internal, not part of the interface, and may change: `fromBytes?`, as it is compiled. Where the options allow it
-(`Internal.directFits`) and the end of the text fits (`Internal.endsLike`), the reader from the text of the instance runs first;
+(`Internal.textFits`: no limits, lone surrogates not refused, no byte order mark to skip; repeated names may be refused) and the end of the text fits (`Internal.endsLike`), the reader from the text of the instance runs first;
 where it does not read the whole text, the text is read by way of the index, which also gives every error. -/
 def Internal.fromBytesFast? (α : Type) [inst : FromJson α] (input : ByteArray) (o : ReadOptions := {}) : Except ReadError α :=
-  if Internal.directFits input o && Internal.endsLike input then
+  if Internal.textFits input o && Internal.endsLike input then
     match inst.fromText.text o input 0 with
     | .ok x e => if Internal.skipWs input e < input.usize then fromBytes? α input o else .ok x
     | .fail => fromBytes? α input o

@@ -90,7 +90,8 @@ def map (s : String) (o : ReadOptions := {}) : String :=
   | .error (.decode e) => toString { e with pos := none }
   | .error e => toString e
 
-#guard map "{\"b\":[1],\"\\u0061\":[],\"b\":[2,3]}" = "{\"a\":[],\"b\":[2,3]}"
+#guard map "{\"b\":[1],\"\\u0061\":[],\"b\":[2,3]}" = "line 1, column 22: repeated name \"b\""
+#guard map "{\"b\":[1],\"\\u0061\":[],\"b\":[2,3]}" { repeatedNames := .keepLast } = "{\"a\":[],\"b\":[2,3]}"
 #guard map "{\"b\":[1],\"a\":[],\"b\":null}" { repeatedNames := .keepFirst } = "{\"a\":[],\"b\":[1]}"
 #guard map "{\"b\":[1],\"a\":[],\"b\":[2]}" { repeatedNames := .keepAll } = "repeated name \"b\""
 #guard map "{\"b\":[1,\"x\"],\"a\":[2,null]}" = "a[1]: expected number, found null"

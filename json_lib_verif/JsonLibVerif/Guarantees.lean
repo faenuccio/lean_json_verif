@@ -77,7 +77,25 @@ theorem json_limits_forced {o : ReadOptions} {L : JsonSpec.Limits}
     {c : Content} (hT : JsonText T c) (ht : (c.treat? o.policy.treatment).isSome) : L.Admits T c ↔ o.limit.Admits T c :=
   Json.limits_forced h h' hT ht
 
-theorem doc_accepts (a : ByteArray) : (∃ d, Doc.parseBytes a = .ok d) ↔ IsJsonBytes a.data.toList ∧ a.size < USize.size := by
+theorem doc_accepts (a : ByteArray) : (∃ d, Doc.parseBytes a = .ok d) ↔
+    (∃ c, JsonBytes a.data.toList c ∧ (c.treat? ⟨none, some .reject⟩).isSome) ∧ a.size < USize.size := by
+  constructor
+  · rintro ⟨d, h⟩
+    obtain ⟨_, hb, _⟩ := Doc.parse_says h
+    obtain ⟨c, T, hT, hj⟩ := Doc.declaration_isJson.1 (Doc.parse_isJson h)
+    have hs := Doc.declaration_says.2 ⟨hT, hj⟩
+    exact ⟨⟨c, ⟨T, hT, hj⟩, ((Doc.accepted_iff hs).1 ⟨d, h⟩).2⟩, by rw [show a = d.bytes from hb.symm]; exact d.small⟩
+  · rintro ⟨⟨c, ⟨T, hT, hj⟩, hr⟩, hs⟩
+    refine (Doc.accepted_iff (Doc.declaration_says.2 ⟨hT, hj⟩)).2 ⟨⟨?_, fun _ h => (nomatch h),
+      fun _ _ _ _ _ h => (nomatch h), fun _ _ _ h => (nomatch h)⟩, hr⟩
+    intro m hm
+    have hm : some (USize.size - 1) = some m := hm
+    cases hm
+    rw [hT, Array.length_toList]
+    show a.size ≤ _; omega
+
+theorem doc_accepts_all (a : ByteArray) :
+    (∃ d, Doc.parseBytes a { repeatedNames := .keepAll } = .ok d) ↔ IsJsonBytes a.data.toList ∧ a.size < USize.size := by
   constructor
   · rintro ⟨d, h⟩
     obtain ⟨_, hb, _⟩ := Doc.parse_says h

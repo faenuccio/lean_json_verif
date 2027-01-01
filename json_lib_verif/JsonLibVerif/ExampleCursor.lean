@@ -37,12 +37,16 @@ def readR : TextReader R := fun o t i =>
   field intAt o t p false "e" fun e p =>
   close t p ⟨a, b, c, d, e⟩
 
+/-- The options of these examples: the cursor does not check for repeated names, so it gives up where they are refused, which
+they are by default. -/
+def lenient : ReadOptions := { repeatedNames := .keepLast }
+
 /-- The cursor on the whole text. -/
-def cursor (t : ByteArray) (o : ReadOptions := {}) : Option R :=
+def cursor (t : ByteArray) (o : ReadOptions := lenient) : Option R :=
   line readR o t 0 t.size.toUSize
 
 /-- The cursor on the text as the second of three lines. -/
-def cursorInside (t : ByteArray) (o : ReadOptions := {}) : Option R :=
+def cursorInside (t : ByteArray) (o : ReadOptions := lenient) : Option R :=
   let pre := "{\"x\":1}\n".toUTF8
   let all := pre ++ t ++ "\n{\"a\":9,\"b\":\"\",\"c\":[],\"e\":0}\n".toUTF8
   line readR o all pre.size.toUSize (pre.size + t.size).toUSize
@@ -54,7 +58,7 @@ def plain (s : ByteArray) (neg : Bool) : Bool :=
   !l.isEmpty && l.all fun b => 0x30 ≤ b && b ≤ 0x39
 
 /-- The reference: the whole text parsed, then the document decoded, with the names in this order. -/
-def reference (t : ByteArray) (o : ReadOptions := {}) : Option R := do
+def reference (t : ByteArray) (o : ReadOptions := lenient) : Option R := do
   let d ← (Doc.parseBytes t o).toOption
   let ms ← d.root.allMembers?.toOption
   let names ← ms.toList.mapM fun (k, _) => k.str?.toOption
@@ -75,7 +79,7 @@ def reference (t : ByteArray) (o : ReadOptions := {}) : Option R := do
 
 /-- Where the cursor reads a value it is the reference's, and the cursor answers exactly when `answers`, the same alone and
 inside other lines, and the same by `lineUnchecked` where the options fit. -/
-def agrees (t : ByteArray) (answers : Bool) (o : ReadOptions := {}) : Bool :=
+def agrees (t : ByteArray) (answers : Bool) (o : ReadOptions := lenient) : Bool :=
   let c := cursor t o
   c.isSome == answers && (c.isNone || c == reference t o) && cursorInside t o == c &&
     (!fits o t || lineUnchecked readR o t 0 t.size.toUSize == c)
@@ -92,7 +96,7 @@ def s (x : String) : ByteArray := x.toUTF8
 #guard agrees (s "{\"a\":1,\"b\":\"x\\ty\\u00e9\\ud83d\\ude00\\\"\\\\\\/\",\"c\":[],\"e\":1}") true
 #guard agrees (s "{\"a\":1,\"b\":\"caf\u00e9 \u2200\",\"c\":[],\"e\":1}") true
 #guard agrees (s "{\"a\":1,\"b\":\"\\ud800\",\"c\":[],\"e\":1}") false
-#guard agrees (s "{\"a\":1,\"b\":\"\\ud800\",\"c\":[],\"e\":1}") true { loneSurrogates := .replace }
+#guard agrees (s "{\"a\":1,\"b\":\"\\ud800\",\"c\":[],\"e\":1}") true { lenient with loneSurrogates := .replace }
 #guard agrees (s "{\"a\":1,\"b\":\"\\x\",\"c\":[],\"e\":1}") false
 #guard agrees (s "{\"a\":1,\"b\":\"\\u12\",\"c\":[],\"e\":1}") false
 #guard agrees (s "{\"a\":1,\"b\":\"a\tb\",\"c\":[],\"e\":1}") false
@@ -149,6 +153,8 @@ def s (x : String) : ByteArray := x.toUTF8
 -- options that ask for more than the cursor checks: it gives up
 #guard agrees (s "{\"a\":1,\"b\":\"\",\"c\":[],\"e\":0}") false { limits := { maxDepth := some 4 } }
 #guard agrees (s "{\"a\":1,\"b\":\"\",\"c\":[],\"e\":0}") false { repeatedNames := .reject }
+-- which is the default
+#guard agrees (s "{\"a\":1,\"b\":\"\",\"c\":[],\"e\":0}") false {}
 #guard agrees (s "{\"a\":1,\"b\":\"\",\"c\":[],\"e\":0}") false { loneSurrogates := .reject }
 #guard agrees (s "{\"a\":1,\"b\":\"\",\"c\":[],\"e\":0}") false { limits := { maxBytes := some 100 } }
 #guard agrees (s "{\"a\":1,\"b\":\"\",\"c\":[],\"e\":0}") false { limits := { maxDigits := some 100 } }

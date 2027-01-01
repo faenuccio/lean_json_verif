@@ -95,7 +95,9 @@ def tree (s : String) (o : ReadOptions := {}) : String :=
 
 /-! ## Repeated names and lone surrogates -/
 
-#guard tree "{\"a\":1,\"b\":2,\"a\":3}" = "{\"a\":3e0,\"b\":2e0}"
+-- by default a repeated name is refused; with `.keepLast` the last one counts
+#guard tree "{\"a\":1,\"b\":2,\"a\":3}" = "line 1, column 14: repeated name \"a\""
+#guard tree "{\"a\":1,\"b\":2,\"a\":3}" { repeatedNames := .keepLast } = "{\"a\":3e0,\"b\":2e0}"
 #guard tree "{\"a\":1,\"b\":2,\"a\":3}" { repeatedNames := .keepFirst } = "{\"a\":1e0,\"b\":2e0}"
 #guard tree "{\"a\":1,\"\\u0061\":3}" { repeatedNames := .reject } = "line 1, column 8: repeated name \"a\""
 #guard tree "{\"a\":1,\"a\":3}" { repeatedNames := .keepAll } = "line 1, column 8: repeated name \"a\""
@@ -116,11 +118,11 @@ def members (s : String) (o : ReadOptions := {}) : String :=
     | .error e => toString e
   | .error e => toString e
 
-#guard members "{\"b\":1,\"a\":[2],\"\\u0062\":3,\"c\":4}" = "b=3 a=[2] c=4"
+#guard members "{\"b\":1,\"a\":[2],\"\\u0062\":3,\"c\":4}" { repeatedNames := .keepLast } = "b=3 a=[2] c=4"
 #guard members "{\"b\":1,\"a\":[2],\"\\u0062\":3}" { repeatedNames := .keepFirst } = "b=1 a=[2]"
 #guard members "{\"b\":1,\"a\":2,\"b\":3}" { repeatedNames := .keepAll } = "line 1, column 14: repeated name \"b\""
 #guard members "{\"b\":1,\"\\ud800\":2}" = "line 1, column 8: lone surrogate"
-#guard members "{\"\\ud800\":1,\"\\udc00\":2}" { loneSurrogates := .replace } = "\uFFFD=2"
+#guard members "{\"\\ud800\":1,\"\\udc00\":2}" { repeatedNames := .keepLast, loneSurrogates := .replace } = "\uFFFD=2"
 #guard members "{}" = "" && members "[]" = "line 1, column 1: expected object, found array"
 
 /-- The numbers before the first 0. -/
@@ -256,7 +258,7 @@ def servers (s : String) (o : ReadOptions := {}) : String :=
 #guard servers "[{\"host\":\"a\",\"x\":[{}]}]" = "line 1, column 14, at [0]: unknown field \"x\""
 -- `null` is not absence for an `Option` field either: `note` is a string when it is there
 #guard servers "[{\"host\":\"a\",\"note\":null}]" = "line 1, column 21, at [0].note: expected string, found null"
-#guard servers "[{\"host\":\"a\",\"port\":\"x\",\"port\":1}]" = "a:1#[]none"
+#guard servers "[{\"host\":\"a\",\"port\":\"x\",\"port\":1}]" { repeatedNames := .keepLast } = "a:1#[]none"
 #guard servers "[{\"host\":\"a\"},{\"port\":\"x\",\"host\":\"b\"}]" =
   "line 1, column 23, at [1].port: expected number, found string"
 #guard servers "[{\"port\":1}]" = "line 1, column 2, at [0]: missing field \"host\""
@@ -341,7 +343,7 @@ def manyLarge (k : Nat) : String := "[" ++ ",".intercalate (List.replicate k "1e
 -- `zeros` adds up the zeros of the numbers in a value, and `decodeWithin?` holds only those of its node against the budget
 #guard (Doc.parse "[1e3, 80, 1.5, 12, {\"a\": 1e2}]").toOption.map (·.root.zeros) = some 6
 -- a member under a name that is repeated counts too, though the tree keeps only the last (`Content.zeros`)
-#guard (Doc.parse "{\"a\": 1e3, \"a\": 1e2}").toOption.map (·.root.zeros) = some 5
+#guard (Doc.parse "{\"a\": 1e3, \"a\": 1e2}" { repeatedNames := .keepLast }).toOption.map (·.root.zeros) = some 5
 #guard (match Doc.parse "{\"a\": [1e5000], \"b\": 7}" with
   | .ok d => match d.root.lookup? #["b"] with
     | some n => (n.decodeWithin? Nat 0).toOption == some 7 && (d.root.decodeWithin? Json 4999).toOption.isNone
@@ -511,11 +513,12 @@ def read (α : Type) [FromJson α] [Repr α] (s : String) (o : ReadOptions := {}
 
 -- repeated names
 def twice := "{\"a\":1,\"a\":2}"
-#guard read Single twice = "{ a := 2 }"
+#guard read Single twice = "line 1, column 8: repeated name \"a\""
+#guard read Single twice { repeatedNames := .keepLast } = "{ a := 2 }"
 #guard read Single twice { repeatedNames := .keepFirst } = "{ a := 1 }"
 #guard read Single twice { repeatedNames := .keepAll } = "line 1, column 8: repeated name \"a\""
 #guard read Single twice { repeatedNames := .reject } = "line 1, column 8: repeated name \"a\""
-#guard read Single "{\"a\":\"x\",\"a\":2}" = "{ a := 2 }"
+#guard read Single "{\"a\":\"x\",\"a\":2}" { repeatedNames := .keepLast } = "{ a := 2 }"
 -- a repeated name of no field is skipped with the rest of its members, in a type with `@[json_allow_unknown]`
 #guard read SingleLenient "{\"b\":1,\"b\":2,\"a\":3}" { repeatedNames := .keepAll } = "{ a := 3 }"
 -- A name in a path stands in quotation marks if it is empty or could be taken for something else.
@@ -524,7 +527,7 @@ def twice := "{\"a\":1,\"a\":2}"
   "line 1, column 13, at \"a.b\".c: not a value of type Nat"
 #guard describePath #[.index 0, .name "", .index 1, .name "a b", .name "x\"", .name "é-1", .name "[0]", .name "\n"] =
   "[0].\"\"[1].\"a b\".\"x\\\"\".é-1.\"[0]\".\"\\n\""
-#guard read (Outcome Nat) "{\"later\":1,\"later\":2}" = "Outcome.later (some 2)"
+#guard read (Outcome Nat) "{\"later\":1,\"later\":2}" { repeatedNames := .keepLast } = "Outcome.later (some 2)"
 #guard read (Outcome Nat) "{\"later\":1,\"later\":2}" { repeatedNames := .keepAll } =
   "line 1, column 12: repeated name \"later\""
 
@@ -598,7 +601,10 @@ def fromText? (α : Type) [FromJson α] (s : String) : Bool :=
 #guard fromText? Defaults "{ \n }"
 #guard fromText? Defaults "{\"a\":2, \"c\":3}"
 #guard fromText? Both "{\"z\":1,\"X\":7,\"w\":4,\"y\":4}"
-#guard fromText? SingleLenient "{\"a\":1,\"other\":{\"X\":[true]}}"
+-- under the default `repeatedNames := .reject` the reader from the text gives up on an unknown member, which might repeat a
+-- name, and the reader from the index reads it
+#guard !fromText? SingleLenient "{\"a\":1,\"other\":{\"X\":[true]}}"
+#guard (fromString? (α := SingleLenient) "{\"a\":1,\"other\":{\"X\":[true]}}").isOk
 #guard fromText? KnownMore "{\"a\":1,\"c\":2}"
 #guard fromText? (Pair Nat (Pair Bool String)) "{\"fst\":1,\"snd\":{\"fst\":true,\"snd\":\"s\"}}"
 #guard fromText? Wide20 "{\"f0\":0,\"f3\":true,\"f5\":5,\"f8\":false,\"f10\":10,\"f13\":true,\"f15\":15,\"f18\":false}"
@@ -745,7 +751,7 @@ def object (ks : List Nat) : String := "{" ++ ",".intercalate (ks.map fun k => s
 #guard !same (object (List.range 40)) (object ((List.range 39).reverse ++ [40]))
 
 -- The order of members is that of the first occurrences of their names, whichever is kept.
-#guard (tree "{\"b\":1,\"a\":{\"y\":1,\"x\":2,\"y\":3},\"b\":2}") = tree "{\"b\":2,\"a\":{\"y\":3,\"x\":2}}"
+#guard (tree "{\"b\":1,\"a\":{\"y\":1,\"x\":2,\"y\":3},\"b\":2}" { repeatedNames := .keepLast }) = tree "{\"b\":2,\"a\":{\"y\":3,\"x\":2}}"
 #guard (tree "{\"b\":1,\"a\":0,\"b\":2}" { repeatedNames := .keepFirst }) = tree "{\"b\":1,\"a\":0}"
 
 /-! ## Canonical text -/
@@ -784,9 +790,9 @@ def canonical (s : String) : String :=
 
 /-! ## From bytes to the canonical text
 
-With the default options the last of two members with the same name is kept, and names are compared after their escapes
-are decoded, so `{"a":true,"\u0061":false}` is canonicalized as `{"a":false}`. The strict options refuse it, a lone
-surrogate, and a byte order mark, before a tree is built. When reading and writing both succeed, the text is the canonical
+With the default options two members with the same name are refused, and names are compared after their escapes are
+decoded, so `{"a":true,"\u0061":false}` is refused. The strict options refuse it too, a lone surrogate, and a byte order mark,
+before a tree is built. When reading and writing both succeed, the text is the canonical
 form of the bytes (`Json.canonicalizes`, in `Rfc8785.lean`). -/
 
 def strictCanonical (bs : ByteArray) : Except String String :=
@@ -798,7 +804,7 @@ def isReadError : Except String String → Bool
   | .error e => e.startsWith "read: "
   | .ok _ => false
 
-#guard canonical "{\"a\":true,\"\\u0061\":false}" = "{\"a\":false}"
+#guard canonical "{\"a\":true,\"\\u0061\":false}" = "line 1, column 11: repeated name \"a\""
 #guard isReadError (strictCanonical "{\"a\":true,\"\\u0061\":false}".toUTF8)
 #guard isReadError (strictCanonical "{\"\\ud800\":1}".toUTF8)
 #guard isReadError (strictCanonical "[\"\\udc00\"]".toUTF8)
