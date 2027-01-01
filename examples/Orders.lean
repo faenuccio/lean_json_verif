@@ -25,7 +25,6 @@ inductive Delivery where
   | courier (address : String)
   deriving FromJson
 
-@[json_strict]
 structure Order where
   customer : String
   lines : Array Line

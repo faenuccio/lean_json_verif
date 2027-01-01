@@ -646,6 +646,13 @@ instance {b : Nat} {α : Type} [FromJson α] [FromJsonErrorsBelow b α] : FromJs
       · cases he
       · next hr => cases he; exact FromJsonErrorsBelow.read_error h hb hn hr
 
+instance {b : Nat} {α : Type} [FromJson α] [FromJsonErrorsBelow b α] : FromJsonErrorsBelow b (Internal.OptionField α) where
+  read_error {d n c} h hb hn {e} he := by
+    have he : (match FromJson.read (α := α) n with | .ok x => .ok (some x) | .error e => .error e) = Except.error e := he
+    split at he
+    · cases he
+    · next hr => cases he; exact FromJsonErrorsBelow.read_error h hb hn hr
+
 instance {b : Nat} {α β : Type} [FromJson α] [FromJson β] [FromJsonErrorsBelow b α] [FromJsonErrorsBelow b β] :
     FromJsonErrorsBelow b (α × β) where
   read_error {d n c} h hb hn {e} he := by

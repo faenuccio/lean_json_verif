@@ -41,7 +41,7 @@ inductive Shape where
 
 #guard toJsonString (Shape.group #[.dot, .circle 2]) = "{\"group\":{\"parts\":[\"dot\",{\"circle\":{\"radius\":2}}]}}"
 
-@[json_strict, json_names kind => "type"]
+@[json_names kind => "type"]
 structure Item where
   kind : String
   size? : Option Nat
@@ -49,32 +49,31 @@ structure Item where
 
 #guard toJsonString ({ kind := "a", size? := none } : Item) = "{\"type\":\"a\"}"
 #guard message (fromString? Item "{\"type\": \"a\", \"Size\": 1}") = "line 1, column 15: unknown field \"Size\""
+#guard message (fromString? Item "{\"type\": \"a\", \"size\": null}") =
+  "line 1, column 23, at size: expected number, found null"
 
+@[json_null_as_none, json_allow_unknown]
+structure Loose where
+  size : Option Nat
+  deriving FromJson, ToJson
+
+#guard fromString? Loose "{\"size\": null, \"other\": 1}" matches .ok { size := none }
+#guard toJsonString ({ size := none } : Loose) = "{\"size\":null}"
+
+@[json_allow_unknown]
 structure Child where
   port : Nat := 0
   deriving FromJson
 
-@[json_strict]
 structure Parent where
   child : Child
   deriving FromJson
 
 #guard fromString? Parent "{\"child\": {\"prot\": 9}}" matches .ok { child := { port := 0 } }
+#guard message (fromString? Parent "{\"prot\": 9, \"child\": {}}") = "line 1, column 2: unknown field \"prot\""
 #guard fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" matches .ok { child := { port := 2 } }
 #guard message (fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" { repeatedNames := .reject }) =
   "line 1, column 23: repeated name \"port\""
-
-@[json_strict]
-structure StrictChild where
-  port : Nat := 0
-  deriving FromJson
-
-@[json_strict]
-structure StrictParent where
-  child : StrictChild
-  deriving FromJson
-
-#guard message (fromString? StrictParent "{\"child\": {\"prot\": 9}}") = "line 1, column 12, at child: unknown field \"prot\""
 
 #guard (fromString? (Std.TreeMap String Nat) "{\"b\": 1, \"a\": 2}").toOption.map (·.toList) = some [("a", 2), ("b", 1)]
 #guard message (fromString? (Std.TreeMap String (Array Nat)) "{\"a.b\": [true]}") =
@@ -277,7 +276,9 @@ theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.siz
 /--
 info: def Guide.Server.Right : ReadOptions → JsonSpec.Content → Server → Prop :=
 fun o c x =>
-  MeansField o c "host" absent x.host ∧ MeansField o c "port" (some 80) x.port ∧ MeansField o c "tags" (some #[]) x.tags
+  o.Only c #["host", "port", "tags"] ∧
+    MeansField o c "host" absent x.host ∧
+      MeansField o c "port" (some 80) x.port ∧ MeansField o c "tags" (some #[]) x.tags
 -/
 #guard_msgs in
 #print Server.Right

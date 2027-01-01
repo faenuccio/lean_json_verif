@@ -542,7 +542,8 @@ theorem typed_within {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions}
 /-! ## Derived instances -/
 
 theorem derived_right {o : ReadOptions} {c : Content} {x : ExampleTypes.Person} :
-    Means o c x ↔ MeansField o c "name" none x.name ∧ MeansField o c "boss" (some none) x.boss ∧
+    Means o c x ↔ o.Only c #["name", "boss", "team"] ∧ MeansField o c "name" none x.name ∧
+      MeansField (α := Internal.OptionField ExampleTypes.Person) o c "boss" (some none) x.boss ∧
       MeansField o c "team" (some []) x.team := by
   show ExampleTypes.Person.Right o c x ↔ _
   rw [ExampleTypes.Person.Right.eq_def]

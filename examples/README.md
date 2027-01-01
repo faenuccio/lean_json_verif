@@ -6,7 +6,7 @@ prints in `expected/`. The package requires the library by path; a project of yo
 
 | Program | Source | What it shows |
 |---|---|---|
-| `config` | [`Config.lean`](Config.lean) | typed data with defaults, `@[json_strict]` on a nested type too, repeated names refused, errors with line and column; files merged as trees |
+| `config` | [`Config.lean`](Config.lean) | typed data with defaults, unknown names refused at every level, repeated names refused, errors with line and column; files merged as trees |
 | `logs` | [`Logs.lean`](Logs.lean) | JSON Lines from a file or the standard input, a few values looked up in a document, one member read as typed data |
 | `orders` | [`Orders.lean`](Orders.lean) | request bodies read up to a bound, then as typed data; a check in a reader, errors answered in JSON with a JSON Pointer (RFC 6901) |
 

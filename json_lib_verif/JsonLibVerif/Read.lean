@@ -578,6 +578,25 @@ instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b
     · obtain ⟨y', hy'⟩ := FromJsonSpecBelow.reads_exists h hb ⟨y, hy⟩
       exact ⟨some y', by rw [ite_eq_right (mt h.isNull.1 hc), hy']⟩
 
+/-- A field of a type `Option α` of a derived type (`Internal.OptionField α`): a member that is present has to be right for the type
+inside, and an absent one is `none`. -/
+instance {α : Type} [JsonMeans α] : JsonMeans (Internal.OptionField α) where
+  Means o c x := ∃ y, x = some y ∧ Means o c y
+  absent := some none
+
+instance {b : Nat} {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpecBelow b α] : FromJsonSpecBelow b (Internal.OptionField α) where
+  reads_ok {d n c} h hb {x} hx := by
+    have hx : (match FromJson.read (α := α) n with | .ok x => .ok (some x) | .error e => .error e) = Except.ok x := hx
+    split at hx
+    · next y hy => cases hx; exact ⟨y, rfl, FromJsonSpecBelow.reads_ok h hb hy⟩
+    · cases hx
+  reads_exists {d n c} h hb := by
+    rintro ⟨_, y, _, hy⟩
+    obtain ⟨y', hy'⟩ := FromJsonSpecBelow.reads_exists h hb ⟨y, hy⟩
+    refine ⟨some y', ?_⟩
+    show (match FromJson.read (α := α) n with | .ok x => .ok (some x) | .error e => .error e) = Except.ok (some y')
+    rw [hy']
+
 /-- The entry after that of `n` and all that is in it. -/
 theorem Doc.Node.Says.next {d : Doc} {p : Nat} {c : Content} (h : Node.Says (d := d) (Internal.node d p) c) :
     after d.packed p = p + (nodesOf 0 c).length := by

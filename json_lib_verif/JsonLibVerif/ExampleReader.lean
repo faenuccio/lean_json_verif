@@ -67,8 +67,9 @@ In a section with `@[expose]` other modules, too, can unfold what is generated. 
 
 @[expose] section
 
-/-- The same data, for the derived reader. -/
-structure FastServer extends Server
+/-- The same data, for the derived reader. By default a derived reader refuses unknown members and reads a member of an `Option`
+field as the type inside; the two attributes give it the behaviour of the reader written by hand. -/
+@[json_allow_unknown, json_null_as_none] structure FastServer extends Server
   deriving FromJson, FromJsonSpec, FromJsonErrors
 
 /-- The definition that `FromJsonSpec` generates for a structure. -/
@@ -93,7 +94,8 @@ inductive Shape where
 theorem shape_right {o : ReadOptions} {c : Content} {s : Shape} :
     Shape.Right o c s = match s with
       | .empty => Means o c "empty"
-      | .circle r l => ∃ c', o.Tagged c "circle" c' ∧ MeansField o c' "radius" absent r ∧ MeansField o c' "label" absent l
+      | .circle r l => ∃ c', o.Tagged c "circle" c' ∧ o.Only c' #["radius", "label"] ∧ MeansField o c' "radius" absent r ∧
+          MeansField (α := Internal.OptionField String) o c' "label" absent l
       | .square a => ∃ c', o.Tagged c "square" c' ∧ Means o c' a
       | .box a b => ∃ c', o.Tagged c "box" c' ∧ MeansItem o c' 2 0 a ∧ MeansItem o c' 2 1 b := rfl
 
@@ -106,7 +108,7 @@ inductive Tree where
 theorem tree_right {o : ReadOptions} {c : Content} {t : Tree} :
     Tree.Right o c t = match t with
       | .leaf => Means o c "leaf"
-      | .node v ts => ∃ c', o.Tagged c "node" c' ∧ MeansField o c' "value" absent v ∧
+      | .node v ts => ∃ c', o.Tagged c "node" c' ∧ o.Only c' #["value", "children"] ∧ MeansField o c' "value" absent v ∧
           MeansField o c' "children" absent ts := by
   rw [Tree.Right.eq_def]
 

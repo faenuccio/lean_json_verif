@@ -50,7 +50,7 @@ def meansFields (o c : Expr) (strict : Bool) (fields : Array (Field × Expr)) (v
 
 /-- What is right for a structure. -/
 def meansStructure (type o c x : Expr) : MetaM Expr := do
-  let fields ← structureFields type
+  let fields ← readTypes type.getAppFn.constName! (← structureFields type)
   let vals ← fields.mapM fun (f, _) => mkProjection x f.name
   let look (n : Name) := (fields.findIdx? (·.1.name == n)).bind (vals[·]?)
   return mkConj (← meansFields o c (← isStrict type.getAppFn.constName!) fields vals
@@ -64,7 +64,7 @@ def meansCtor (type : Expr) (i : Nat) (o c : Expr) (xs : Array Expr) : MetaM Exp
     let ps ← match ct.fields? with
       | some fs =>
         let strict ← isStrict type.getAppFn.constName!
-        meansFields o c' strict (fs.zip ct.types) xs fun f =>
+        meansFields o c' strict (← readTypes type.getAppFn.constName! (fs.zip ct.types)) xs fun f =>
           return f.default?.map (·.beta (xs.take (fs.findIdx (·.name == f.name))))
       | none =>
         if xs.size = 1 then pure #[← mkAppM ``Means #[o, c', xs[0]!]]

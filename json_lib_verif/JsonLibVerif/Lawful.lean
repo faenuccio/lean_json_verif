@@ -373,6 +373,17 @@ instance {α β : Type} [ToJson α] [ToJson β] : NeverNull (α × β) := ⟨nof
 
 instance {α : Type} [JsonOk α] : JsonOk (Option α) := ⟨fun z x => ∀ a, x = some a → Ok z a⟩
 
+/-- A field of a type `Option α` of a derived type, which is left out for `none`: what is written is `some` of a datum that comes
+back. -/
+instance {α : Type} [JsonOk α] : JsonOk (Internal.OptionField α) := ⟨fun z x => ∃ a, x = some a ∧ Ok z a⟩
+
+/-- Also for `Option (Option α)`: `none` is not written. -/
+instance {b : Nat} {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJsonBelow b α] : LawfulJsonBelow b (Internal.OptionField α) where
+  read_toJson {x d n c} h hb hg hx := by
+    obtain ⟨a, rfl, ha⟩ := hx
+    show (match FromJson.read (α := α) n with | .ok x => .ok (some x) | .error e => .error e) = Except.ok (some a)
+    rw [LawfulJsonBelow.read_toJson (a := a) h hb hg ha]
+
 /-- Not for `Option (Option α)`, where `none` and `some none` are both `null`. -/
 instance {b : Nat} {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJsonBelow b α] [NeverNull α] :
     LawfulJsonBelow b (Option α) where

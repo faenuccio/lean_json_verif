@@ -50,6 +50,9 @@ instance : ToJson Int16 := ⟨fun n => toJson n.toInt, fun n => ToJson.append n.
 instance : ToJson Int32 := ⟨fun n => toJson n.toInt, fun n => ToJson.append n.toInt, fun _ => ToJson.append_eq _⟩
 instance : ToJson ISize := ⟨fun n => toJson n.toInt, fun n => ToJson.append n.toInt, fun _ => ToJson.append_eq _⟩
 
+/-- Internal, not part of the interface, and may change: as `Option α`. A derived writer leaves a field of such a type out for `none`. -/
+instance {α : Type} [ToJson α] : ToJson (Internal.OptionField α) := inferInstanceAs (ToJson (Option α))
+
 instance : FromJson Unit where
   read n := match n.allMembers? with
     | .ok ms => if h : 0 < ms.size then ms[0].1.fail (.unknownField ms[0].1.display) else .ok ()

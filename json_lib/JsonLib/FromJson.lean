@@ -264,6 +264,20 @@ theorem Internal.readArray_eq {α : Type} [FromJson α] {d : Doc} (n : d.Node) (
       (fun n x h hx => by simp only [h, hx]; rfl),
     Internal.optionFromText_local (FromJson.fromText (α := α)).loc⟩
 
+/-- Internal, not part of the interface, and may change: the type with which a derived reader reads a field of the type `Option α`
+(`JsonLib.Deriving`): an absent member is `none`, and a member that is present is read as `α`, so that `null` is an error unless
+`α` reads it. The same data as `Option α`, with other instances. -/
+def Internal.OptionField (α : Type u) : Type u := Option α
+
+/-- Internal, not part of the interface, and may change: the value as an `Option α`, which it is. -/
+@[reducible] def Internal.OptionField.get {α : Type u} (x : Internal.OptionField α) : Option α := x
+
+@[always_inline] instance {α : Type} [FromJson α] : FromJson (Internal.OptionField α) where
+  read n := match FromJson.read (α := α) n with | .ok x => .ok (some x) | .error e => .error e
+  onMissing := some none
+  fromText := ⟨(FromJson.fromText (α := α)).text.map (fun x => (some x : Option α)),
+    Internal.TextLaw.map (FromJson.fromText (α := α)).law _ (fun n x h => by simp only [h])⟩
+
 /-- An array of two. -/
 @[always_inline] instance {α β : Type} [FromJson α] [FromJson β] : FromJson (α × β) where
   read {d} n :=

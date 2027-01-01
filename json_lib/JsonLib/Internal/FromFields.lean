@@ -7,7 +7,7 @@ The reader from the text of a derived structure goes through the members in the 
 its value begins, and the place of its name in `names`, or that the object ends. If that is the field, the value is read with the
 reader from the text of the field, and the member after it is found. Otherwise the field is absent and takes its default, or the
 reader gives up; an absent field costs a comparison. The next member is found by `nextMember`, which skips the members with names,
-without escapes, that are not of any field, values of every kind included (`skipFrom`), unless the type is `json_strict`, and looks
+without escapes, that are not of any field, values of every kind included (`skipFrom`), if the type has `json_allow_unknown`, and looks
 for the place of the name from the field on. After a value, if the member has the name of the next field, or the object ends, the
 reader does not search. A member that is out of order or repeated, or has an escape in its name, makes the reader give up, and the
 text is read by way of the index, which also gives every error.

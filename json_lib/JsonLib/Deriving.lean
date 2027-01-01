@@ -14,8 +14,8 @@
 
 `@[json_names kind => "type" size => "n"]` on the type gives the fields `kind` and `size` other names in JSON, and
 likewise constructors (`c => "…"`) and their named arguments (`c.x => "…"`); Lean allows no attributes on fields. Fields
-keep the name when they are inherited. `@[json_strict]` on the type makes a member with an unknown name an error,
-also in structures that inherit from it. Both attributes have to stand before the type is derived for, and `json_names` only
+keep the name when they are inherited. A member with an unknown name is an error, unless the type has
+`@[json_allow_unknown]`, which skips such members, also in structures that inherit from it. Both attributes have to stand before the type is derived for, and `json_names` only
 once for each type, with all names; a structure that inherits can have its own, for its new fields and for inherited ones. It must
 give the name of a field to which its parents give different names.
 
@@ -86,14 +86,40 @@ initialize jsonNamesAttr : ParametricAttribute (Array (Name × String)) ← regi
       return (xs.map (·.getId)).zip (ss.map (·.getString))
     | _ => throwError "expected `name => \"name in JSON\"`" }
 
-/-- Members with unknown names are errors. -/
-initialize jsonStrictAttr : TagAttribute ←
-  registerTagAttribute `json_strict "members with unknown names are errors when this type is read from JSON"
-    (validate := fun T => (checkFirst `json_strict T).run')
+/-- Members with unknown names are skipped; without it they are errors. -/
+initialize jsonAllowUnknownAttr : TagAttribute ←
+  registerTagAttribute `json_allow_unknown "members with unknown names are skipped when this type is read from JSON"
+    (validate := fun T => (checkFirst `json_allow_unknown T).run')
 
-/-- Whether the type has `json_strict`, or inherits it from a structure. -/
+/-- Whether a member with an unknown name is an error: unless the type has `json_allow_unknown`, or inherits it from a
+structure. -/
 def isStrict (T : Name) : MetaM Bool := do
-  return (← withParents T).any (jsonStrictAttr.hasTag (← getEnv))
+  return !(← withParents T).any (jsonAllowUnknownAttr.hasTag (← getEnv))
+
+/-- `null` is `none` for a field of a type `Option α`, as an absent member is, and a derived writer writes `none` as `null`, as Lean
+core does: except for a field with a question mark at the end of its name, which is left out. -/
+initialize jsonNullAsNoneAttr : TagAttribute ←
+  registerTagAttribute `json_null_as_none
+    "`null` and an absent member are both `none` for a field of a type `Option α`, and `none` is written as in Lean core"
+    (validate := fun T => (checkFirst `json_null_as_none T).run')
+
+/-- Whether the type has `json_null_as_none`, or inherits it from a structure. -/
+def nullAsNone (T : Name) : MetaM Bool := do
+  return (← withParents T).any (jsonNullAsNoneAttr.hasTag (← getEnv))
+
+/-- The type inside, for a field or named argument of the type `T` of a type `Option α` that is read as `Internal.OptionField α`
+and left out for `none`: unless `T` has `json_null_as_none`. -/
+def optionInner? (T : Name) (t : Expr) : MetaM (Option Expr) := do
+  if ← nullAsNone T then return none
+  let_expr Option α := ← whnfR t | return none
+  return some α
+
+/-- The type with which a field or named argument of the type `t` of the type `T` is read: `Internal.OptionField α` for an
+`Option α` (`optionInner?`), otherwise `t`. -/
+def readType (T : Name) (t : Expr) : MetaM Expr := do
+  match ← optionInner? T t with
+  | some α => mkAppM ``Internal.OptionField #[α]
+  | none => return t
 
 /-! ## What is read -/
 
@@ -106,6 +132,10 @@ structure Field where
   /-- It may depend on the values of other fields. -/
   default? : Option Expr
   deriving Inhabited
+
+/-- The fields with the types with which they are read (`readType`). -/
+def readTypes (T : Name) (fields : Array (Field × Expr)) : MetaM (Array (Field × Expr)) :=
+  fields.mapM fun (f, t) => return (f, ← readType T t)
 
 structure Ctor where
   name : Name
@@ -245,6 +275,33 @@ def constructors (type : Expr) : MetaM (Array Ctor) := do
   checkNames T (cs.map (·.json))
   return cs
 
+/-- For a type without `json_null_as_none`, a field or named argument of a type `Option α` with a default other than `none` is
+refused: `none` is written by leaving the member out, and an absent member is `none`, so such a default could never be read, nor
+`none` written. A default that depends on other parts counts as another one than `none`. -/
+def checkOptionDefaults (type : Expr) : MetaM Unit := do
+  let .const T _ := type.getAppFn | return
+  if ← nullAsNone T then return
+  let refuse (what : MessageData) : MetaM Unit :=
+    throwError "cannot derive for `{T}`: {what} has a type `Option _` and a default other than `none`. An absent member is \
+      `none`, and `none` is written by leaving the member out, so that this default would never be read. Leave the default out, \
+      make it `none`, or give the type `@[json_null_as_none]`, with which an absent member takes the default"
+  let env ← getEnv
+  if isStructure env T then
+    for (f, t) in ← structureFields type do
+      if (← optionInner? T t).isNone || (getEffectiveDefaultFnForField? env T f.name).isNone then continue
+      match ← observing? (default? type f.name fun _ => none) with
+      | some (some d) => unless (← whnf d).isAppOf ``Option.none do refuse m!"the field `{f.name}`"
+      | some none => pure ()
+      | none => refuse m!"the field `{f.name}`"
+  else
+    for c in ← constructors type do
+      let some fs := c.fields? | continue
+      for f in fs, t in c.types do
+        let some d := f.default? | continue
+        if (← optionInner? T t).isNone then continue
+        unless ← lambdaTelescope d fun _ b => return (← whnf b).isAppOf ``Option.none do
+          refuse m!"the argument `{f.name}` of `{c.name}`"
+
 /-- The places of the constructors: first those without arguments, then the others. -/
 def split (cs : Array Ctor) : Array Ctor × Array Ctor := (cs.filter (·.types.isEmpty), cs.filter (!·.types.isEmpty))
 
@@ -296,6 +353,12 @@ def callPart (part : Name) (d result : Expr) (args : Array Expr) : MetaM Expr :=
     if kind.isInstImplicit then m.mvarId!.assign (← synthInstance (← instantiateMVars (← inferType m)))
   instantiateMVars (mkAppN f ms)
 
+/-- The values `xs` of the fields, each of the type of its field: a value read as `Internal.OptionField α` is given as
+`Internal.OptionField.get x`, of the type `Option α`. -/
+def asFields (result : Expr) (fields : Array (Field × Expr)) (xs : Array Expr) : MetaM (Array Expr) :=
+  (xs.zip fields).mapM fun (x, _, t) => do
+    if (← optionInner? result.getAppFn.constName! t).isSome then mkAppM ``Internal.OptionField.get #[x] else return x
+
 /-- Read the fields of the object `n` and go on with their values. `dflt i xs`: the default of the field `i`. `part? i`: the
 function that reads from the field `i` on, if there is one. With `start?` this is itself the body of such a function. -/
 partial def readFields (d n result : Expr) (strict : Bool) (fields : Array (Field × Expr))
@@ -311,11 +374,12 @@ partial def readFields (d n result : Expr) (strict : Bool) (fields : Array (Fiel
         if i > first then if let some part ← part? i then return ← callPart part d result (#[n, s] ++ xs)
         let (f, t) := fields[i]
         let p := mkApp4 (mkConst ``Array.getD [0]) nat s (mkNatLit i) (mkNatLit 0)
-        let inst ← synthInstance (← mkAppM ``FromJson #[t])
-        let r := mkAppN (mkConst ``Doc.Node.fieldAt) #[d, n, t, inst, mkStrLit f.json, p, ← orMissing t (← dflt f xs)]
+        let rt ← readType result.getAppFn.constName! t
+        let inst ← synthInstance (← mkAppM ``FromJson #[rt])
+        let r := mkAppN (mkConst ``Doc.Node.fieldAt) #[d, n, rt, inst, mkStrLit f.json, p, ← orMissing rt (← dflt f xs)]
         withLocalDeclD f.name.eraseMacroScopes t fun x => do
-          return mkAppN (mkConst ``Doc.Decode.andThen) #[d, t, result, r, ← mkLambdaFVars #[x] (← go (i + 1) (xs.push x))]
-      else return mkAppN (mkConst ``Doc.Decode.done) #[d, result, ← k xs]
+          return mkAppN (mkConst ``Doc.Decode.andThen) #[d, rt, result, r, ← mkLambdaFVars #[x] (← go (i + 1) (xs.push x))]
+      else return mkAppN (mkConst ``Doc.Decode.done) #[d, result, ← k (← asFields result fields xs)]
     go first xs
   if let some b := start? then return ← rest b.i b.s b.xs
   let rest ← withLocalDeclD `s (← mkAppM ``Array #[nat]) fun s => do mkLambdaFVars #[s] (← rest 0 s #[])
@@ -489,7 +553,7 @@ def mkPlanOf (fn : Name) (cut : Bool) (result : Expr) (c : Name) : MetaM Plan :=
 
 namespace Plan
 
-/-- Whether unknown members are skipped: unless the type is `json_strict`. -/
+/-- Whether unknown members are skipped: if the type has `json_allow_unknown`. -/
 def skip (p : Plan) : Expr := toExpr !p.strict
 
 /-- The part of the reader from the index that begins at the field `i`. -/
@@ -502,8 +566,12 @@ def textPart? (p : Plan) (i : Nat) : MetaM (Option Name) := do
   if !p.cut || i = 0 || i % partSize != 0 then return none
   resolved? (← textPartName p.fn p.ctor i)
 
+/-- The type with which a field of the type `t` is read (`readType`). -/
+def readType (p : Plan) (t : Expr) : MetaM Expr := JsonLib.Deriving.readType p.result.getAppFn.constName! t
+
 /-- The reader from the text of the type of the field `t`, and the value of the field when it is absent. -/
 def fieldParts (p : Plan) (f : Field) (t : Expr) (xs : Array Expr) : MetaM (Expr × Expr × Expr) := do
+  let t ← p.readType t
   let inst ← synthInstance (← mkAppM ``FromJson #[t])
   let r ← mkAppOptM ``Internal.FromText.text #[some t, none, some (mkAppN (mkConst ``FromJson.fromText [Level.zero]) #[t, inst])]
   return (inst, r, ← orMissing t (← p.dflt f xs))
@@ -528,8 +596,9 @@ partial def textFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr) :
     let (_, r, dv) ← p.fieldParts f t xs
     let k ← withLocalDeclD f.name.eraseMacroScopes t fun x => do
       mkLambdaFVars #[x] (← p.textFrom o a start (i + 1) (xs.push x))
-    return mkAppN (mkConst ``Internal.fieldText) #[t, p.result, o, a, p.names, p.skip, mkNatLit i, ← p.nextName (i + 1), r, dv, k]
-  else return mkAppN (mkConst ``Internal.closeText) #[p.result, p.names, ← p.done xs]
+    return mkAppN (mkConst ``Internal.fieldText)
+      #[← p.readType t, p.result, o, a, p.names, p.skip, mkNatLit i, ← p.nextName (i + 1), r, dv, k]
+  else return mkAppN (mkConst ``Internal.closeText) #[p.result, p.names, ← p.done (← asFields p.result p.fields xs)]
 
 /-- The result with the fields from `i` on absent: their defaults, in the order of the fields; none if one has none. -/
 partial def defaultsFrom (p : Plan) (i : Nat) (xs : Array Expr) : MetaM Expr := do
@@ -538,8 +607,8 @@ partial def defaultsFrom (p : Plan) (i : Nat) (xs : Array Expr) : MetaM Expr := 
     let (_, _, dv) ← p.fieldParts f t xs
     let rest ← withLocalDeclD f.name.eraseMacroScopes t fun x => do
       mkLambdaFVars #[x] (← p.defaultsFrom (i + 1) (xs.push x))
-    mkAppOptM ``Option.bind #[t, p.result, dv, rest]
-  else mkAppM ``some #[← p.done xs]
+    mkAppOptM ``Option.bind #[← p.readType t, p.result, dv, rest]
+  else mkAppM ``some #[← p.done (← asFields p.result p.fields xs)]
 
 /-- The rest of the reader from the index, from the field `i` on, for every document, node and entries. -/
 def readFrom (p : Plan) (start i : Nat) (xs : Array Expr) : MetaM Expr := do
@@ -568,8 +637,10 @@ partial def lawFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr) : 
     let nx ← p.nextName (i + 1)
     let hnx ← p.nameProof (i + 1)
     return mkAppN (mkConst ``Internal.fieldLaw)
-      #[a, p.names, p.skip, t, p.result, inst, o, mkNatLit i, name, hn, nx, hnx, dv, k, kr, hk]
-  else return mkAppN (mkConst ``Internal.closeLaw) #[a, p.names, p.skip, p.result, o, mkNatLit i, ← p.done xs]
+      #[a, p.names, p.skip, ← p.readType t, p.result, inst, o, mkNatLit i, name, hn, nx, hnx, dv, k, kr, hk]
+  else
+    let x ← p.done (← asFields p.result p.fields xs)
+    return mkAppN (mkConst ``Internal.closeLaw) #[a, p.names, p.skip, p.result, o, mkNatLit i, x]
 
 /-- The proof that the rest of the reader from the text, from the field `i` on, gives the defaults where every field is absent. -/
 partial def absentFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr) : MetaM Expr := do
@@ -584,8 +655,8 @@ partial def absentFrom (p : Plan) (o a : Expr) (start i : Nat) (xs : Array Expr)
     let dk ← lam fun x => p.defaultsFrom (i + 1) (xs.push x)
     let hk ← lam fun x => p.absentFrom o a start (i + 1) (xs.push x)
     return mkAppN (mkConst ``Internal.fieldAbsent)
-      #[a, p.names, p.skip, t, p.result, o, mkNatLit i, hi, ← p.nextName (i + 1), r, dv, k, dk, hk]
-  else return mkAppN (mkConst ``Internal.closeAbsent) #[p.names, p.result, ← p.done xs]
+      #[a, p.names, p.skip, ← p.readType t, p.result, o, mkNatLit i, hi, ← p.nextName (i + 1), r, dv, k, dk, hk]
+  else return mkAppN (mkConst ``Internal.closeAbsent) #[p.names, p.result, ← p.done (← asFields p.result p.fields xs)]
 
 /-- A function of the options and the text. -/
 def withText (k : Expr → Expr → MetaM Expr) : MetaM Expr :=
@@ -789,6 +860,8 @@ def hasPrivatePart (env : Environment) (info : InductiveVal) : Bool :=
 the instance with the first only. `cut`: with separate functions for the parts of a reader of many fields. -/
 def mkFromJson (T : Name) (cut : Bool) : TermElabM (Array Command × Array Command × Command × Command) := do
   let info ← checkInductive T
+  forallTelescope info.type fun ps _ =>
+    checkOptionDefaults (mkAppN (Lean.mkConst T (info.levelParams.map mkLevelParam)) ps)
   let ctx ← mkContext ``FromJson "read" T
   let header ← mkHeader ``FromJson 0 info
   let fn := mkIdent ctx.auxFunNames[0]!

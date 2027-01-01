@@ -11,7 +11,9 @@ inside, and `Ok z x` for every limit `z` if there is no `Int` or `Nat` inside ei
 induction. An inductive type of this kind also has the lemma `T.ok_all`, `Ok z x` for all `z` or else `Ok none x`.
 
 Refused, with a message: a part whose type has no such instance. These are `Option α` where a datum of `α` is written as
-`null`, as in `Option (Option Nat)`; maps, which come back with the same members but maybe as another tree; and `Json`.
+`null`, as in `Option (Option Nat)`, except as a field or named argument of a type without `json_null_as_none`, which is read as
+`Internal.OptionField α` and left out for `none`; maps, which come back with the same members but maybe as another tree; and
+`Json`.
 -/
 module
 
@@ -137,8 +139,10 @@ def getWritten (info : Info) : TermElabM Written := do
       let bound ← elabTerm b none
       let type ← whnfR (← elabType T)
       let parts ← if info.isStructure then
-          pure <| (← structureFields type).map fun (f, t) => (m!"the field `{f.name}`", t)
-        else pure ((← constructors type).flatMap fun c => c.types.map fun t => (m!"an argument of `{c.name}`", t))
+          (← readTypes info.indVal.name (← structureFields type)).mapM fun (f, t) => return (m!"the field `{f.name}`", t)
+        else (← constructors type).flatMapM fun c => do
+          let ts ← if c.fields?.isSome then c.types.mapM (fun t => readType info.indVal.name t) else pure c.types
+          return ts.map fun t => (m!"an argument of `{c.name}`", t)
       for (what, t) in parts do
         if (← observing? do synthInstance (← mkAppOptM ``LawfulJsonBelow #[bound, t, none, none, none])).isNone then
           let lctx := (← getLCtx).foldl (fun l x => l.setUserName x.fvarId x.userName.eraseMacroScopes) (← getLCtx)
@@ -155,7 +159,8 @@ def getWritten (info : Info) : TermElabM Written := do
     let type := mkAppN (Lean.mkConst info.indVal.name (info.indVal.levelParams.map mkLevelParam)) ps
     if info.isStructure then
       return #[← (← writtenFields type).mapM fun (f, t) => return (f.json, (← Walk.leftOut? type f t).isSome)]
-    return (← constructors type).map fun c => (c.fields?.getD #[]).map fun f => (f.json, false)
+    (← constructors type).mapM fun c => ((c.fields?.getD #[]).zip c.types).mapM fun (f, t) =>
+      return (f.json, (← optionInner? info.indVal.name t).isSome)
   let ok := privateToUserName info.indVal.name ++ `Ok
   return { inst, never, fields, ok := mkIdent ok, okDecl := mkIdent (`_root_ ++ ok) }
 
@@ -270,8 +275,9 @@ def anonPat (xs : Array Ident) : TermElabM (TSyntax ``Parser.Tactic.rcasesPatMed
   `(Parser.Tactic.rcasesPatMed| ⟨$ps,*⟩)
 
 /-- Prove that the reader of the parts of `m` returns them. In the context: `hs : m.Says c'`, `hg` about the tree of the parts, and
-`ha`, their `Ok`. `written`: the names in the order of the writer, and whether the field is left out for `none`. -/
-def eqParts (written : Array (String × Bool)) : Shape → TermElabM (Array Tac)
+`ha`, their `Ok`. `written`: the names in the order of the writer, and whether the field is left out for `none`. `null`: whether
+the type has `json_null_as_none`, so that a field that is left out is read as an `Option`, not as an `Internal.OptionField`. -/
+def eqParts (written : Array (String × Bool)) (null : Bool) : Shape → TermElabM (Array Tac)
   | .plain => return #[← `(tactic| exact rfl)]
   | .single => return #[← `(tactic| exact Doc.Decode.andThen_eq (Doc.Node.Says.read_eq hs hm hg ha) rfl)]
   | .fields names strict => do
@@ -291,7 +297,9 @@ def eqParts (written : Array (String × Bool)) : Shape → TermElabM (Array Tac)
       ← `(tactic| obtain ⟨_, _, hg, _⟩ := Doc.Node.Says.entries_ok hs $(← distinct names) he)]
     for (s, _) in names, i in [0:k] do
       let j := place s
-      let one ← if written[j]!.2 then
+      let one ← if written[j]!.2 && null then
+          `(Doc.Node.Says.fieldAt_optionNull (name := $(quote s)) hs (hg $(quote i) (by decide)) $(gives j) $(isOk j) rfl)
+        else if written[j]!.2 then
           `(Doc.Node.Says.fieldAt_option (name := $(quote s)) hs (hg $(quote i) (by decide)) $(gives j) $(isOk j) rfl)
         else `(Doc.Node.Says.fieldAt_eq (name := $(quote s)) hs (hg $(quote i) (by decide)) $(gives j) $(isOk j))
       ts := ts.push (← `(tactic| refine Doc.Decode.andThen_eq $one ?_))
@@ -327,7 +335,7 @@ def mkLawful (info : Info) (w : Written) : TermElabM Command := do
     -- for a recursive structure `⟨x.a, x.b⟩` is not `x` by definition
     if info.recursive then ts := ts.push (← `(tactic| cases x))
     ts := ts ++ (← start c) ++ #[← `(tactic| have hs := h)] ++
-      (← eqParts w.fields[0]! info.ctors[0]!.2.2)
+      (← eqParts w.fields[0]! (← nullAsNone info.indVal.name) info.ctors[0]!.2.2)
   else
     let alts ← order.mapIdxM fun j ((c, _, shape), i) => do
       let skip ← (Array.range j).mapM fun _ => `(tactic| refine Doc.Decode.skip_eq (by rw [hv']; decide) ?_)
@@ -342,7 +350,7 @@ def mkLawful (info : Info) (w : Written) : TermElabM Command := do
             ← `(tactic| have : ∀ {β : Type} [ToJson β] {_ : FromJson β} [JsonOk β] [LawfulJsonBelow (JsonLib.Internal.Doc.Node.rest n) β],
                 LawfulJsonBelow (JsonLib.Internal.Doc.Node.rest (Prod.snd v)) β := fun {_ _ _ _ i} => i.mono (Nat.le_of_lt hm))]
       let body ← seq ((← start c) ++ find ++ #[← `(tactic| refine Doc.Decode.andThen_eq hv ?_)] ++ skip ++ take ++
-        (← eqParts w.fields[i]! shape))
+        (← eqParts w.fields[i]! (← nullAsNone info.indVal.name) shape))
       return (i, ← `(tactic| · $body:tacticSeq))
     ts := ts.push (← `(tactic| cases x)) ++ (alts.qsort (·.1 < ·.1)).map (·.2)
   `(instance $(info.inst "LawfulJson"):ident {$b:ident : Nat} $bs:bracketedBinder* : LawfulJsonBelow $b $T := by

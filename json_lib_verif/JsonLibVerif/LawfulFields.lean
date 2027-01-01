@@ -2,7 +2,7 @@
 # The parts of derived proofs that data come back
 
 What `deriving LawfulJson` composes. `ReadOptions.Gives.fields` says for each member of `Internal.object`, the tree that derived
-writers make, what the content says under its name; `Says.fieldAt_eq`, `fieldAt_option`, `variant_plain_eq` and so on say what the
+writers make, what the content says under its name; `Says.fieldAt_eq`, `fieldAt_option`, `fieldAt_optionNull`, `variant_plain_eq` and so on say what the
 derived reader then returns.
 -/
 module
@@ -242,8 +242,29 @@ theorem Says.fieldAt_eq [LawfulJsonBelow (Internal.Doc.Node.rest n) α] (h : n.S
   simp only [ite_eq_right h0]
   exact LawfulJsonBelow.read_toJson hs hi h2 hx
 
-/-- So does that of a field that is left out for `none`, if `none` is also what an absent field gives. -/
-theorem Says.fieldAt_option {default? : Option (Option α)} [LawfulJsonBelow (Internal.Doc.Node.rest n) α] [NeverNull α] (h : n.Says c)
+/-- So does that of a field of a type `Option α` that is left out for `none` and read as `Internal.OptionField α`, if `none` is
+also what an absent field gives. -/
+theorem Says.fieldAt_option {default? : Option (Internal.OptionField α)} [LawfulJsonBelow (Internal.Doc.Node.rest n) α] (h : n.Says c)
+    (hp : n.get? name = .ok (ofEntry d p)) {x : Option α}
+    (hg : GivesField d.options c name (optionMap x fun y _ => ToJson.toJson y)) (hx : Ok d.options.maxZeros x)
+    (hd : default? = some none) :
+    n.fieldAt (Internal.OptionField α) name p default? = .ok x := by
+  cases x with
+  | some a => exact h.fieldAt_eq (α := Internal.OptionField α) (x := some a) hp hg ⟨a, rfl, hx a rfl⟩
+  | none =>
+    have hg : d.options.member c name = some none := hg
+    have ha := h.get? name
+    rw [step_name, hg, hp] at ha
+    have hm := Except.ok.inj (Doc.Answers.of_none ha)
+    have h0 : p = 0 := by
+      apply Classical.byContradiction; intro h0
+      rw [ofEntry, ite_eq_right h0] at hm; cases hm
+    unfold Node.fieldAt
+    simp only [ite_eq_left h0, hd]
+
+/-- So does that of a field that is left out for `none`, if `none` is also what an absent field gives: in a type with
+`json_null_as_none`, where the field is read as an `Option α`. -/
+theorem Says.fieldAt_optionNull {default? : Option (Option α)} [LawfulJsonBelow (Internal.Doc.Node.rest n) α] [NeverNull α] (h : n.Says c)
     (hp : n.get? name = .ok (ofEntry d p)) {x : Option α}
     (hg : GivesField d.options c name (optionMap x fun y _ => ToJson.toJson y)) (hx : Ok d.options.maxZeros x)
     (hd : default? = some none) :
@@ -327,6 +348,11 @@ variable {γ : Type u} [PartialOrder γ] {α β : Type} {z : Option Nat}
 @[partial_fixpoint_monotone] theorem ok_grows_option (i : γ → JsonOk α) (x : Option α)
     (h : ∀ z x, Grows (fun f => @Ok _ (i f) z x)) : Grows (fun f => @Ok (Option α) (@instJsonOkOption α (i f)) z x) :=
   fun a b hab h1 y hy => h _ _ a b hab (h1 y hy)
+
+@[partial_fixpoint_monotone] theorem ok_grows_optionField (i : γ → JsonOk α) (x : Internal.OptionField α)
+    (h : ∀ z x, Grows (fun f => @Ok _ (i f) z x)) :
+    Grows (fun f => @Ok (Internal.OptionField α) (@instJsonOkOptionField α (i f)) z x) :=
+  fun a b hab ⟨y, h1, h2⟩ => ⟨y, h1, h _ _ a b hab h2⟩
 
 @[partial_fixpoint_monotone] theorem ok_grows_prod (i : γ → JsonOk α) (j : γ → JsonOk β) (x : α × β)
     (h : ∀ z x, Grows (fun f => @Ok _ (i f) z x)) (h' : ∀ z x, Grows (fun f => @Ok _ (j f) z x)) :

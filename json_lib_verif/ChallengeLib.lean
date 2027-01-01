@@ -529,10 +529,13 @@ theorem JsonLib.Guarantee.typed_within {α : Type} [FromJson α] {a : ByteArray}
 /-! ## Derived instances -/
 
 /-- What `deriving FromJsonSpec` defines, for the example `structure Person where (name : String) (boss : Option Person)
-(team : List (String × Person) := [])`: a person is right for a content if each field is right for the member with its
-name. If there is no such member, the third argument counts: `none` is an error, `some y` is the default `y`. -/
+(team : List (String × Person) := [])`: a person is right for a content if the content is an object with no member
+of another name, and each field is right for the member with its name. If there is no such member, the third argument
+counts: `none` is an error, `some y` is the default `y`. The field `boss` of type `Option Person` is read as
+`Internal.OptionField Person`: a member is read as a `Person`, so that `null` is an error, and no member is `none`. -/
 theorem JsonLib.Guarantee.derived_right {o : ReadOptions} {c : Content} {x : ExampleTypes.Person} :
-    Means o c x ↔ MeansField o c "name" none x.name ∧ MeansField o c "boss" (some none) x.boss ∧
+    Means o c x ↔ o.Only c #["name", "boss", "team"] ∧ MeansField o c "name" none x.name ∧
+      MeansField (α := Internal.OptionField ExampleTypes.Person) o c "boss" (some none) x.boss ∧
       MeansField o c "team" (some []) x.team := sorry
 
 /-- Deriving the proof instances for `Person` gives `FromJsonSpec`, `FromJsonErrors`, and `LawfulJson`. -/

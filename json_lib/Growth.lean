@@ -362,7 +362,7 @@ structure Pair where
 instance : FromJson Pair where
   read n := return { a := ← n.field Nat "a", b := ← n.field (Option Nat) "b" }
 
-/-- Two types that differ only in the number of fields, and the same with `json_strict`. -/
+/-- Two types that differ only in the number of fields, and the same extended, which refuse an unknown member as well. -/
 structure Fields32 where
   (f0 f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 f16 f17 f18 f19 f20 f21 f22 f23 f24 f25 f26 f27 f28 f29 f30 f31 : Option Nat)
   deriving FromJson
@@ -373,8 +373,8 @@ structure Fields128 where
    f98 f99 f100 f101 f102 f103 f104 f105 f106 f107 f108 f109 f110 f111 f112 f113 f114 f115 f116 f117 f118 f119 f120 f121 f122 f123
    f124 f125 f126 f127 : Option Nat)
   deriving FromJson
-@[json_strict] structure Strict32 extends Fields32 deriving FromJson
-@[json_strict] structure Strict128 extends Fields128 deriving FromJson
+structure Strict32 extends Fields32 deriving FromJson
+structure Strict128 extends Fields128 deriving FromJson
 
 /-- The number of elements in which there is an error. -/
 def errorsIn (α : Type) [FromJson α] (d : Option Doc) : Nat :=

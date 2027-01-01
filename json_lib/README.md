@@ -79,8 +79,8 @@ structure Server where
 #guard toJsonString ({ host := "a" } : Server) = "{\"host\":\"a\",\"port\":80,\"tags\":[]}"
 ```
 
-A field that is absent takes its default value; a field of type `Option` without a default becomes `none`; otherwise the
-absence is an error. Unknown members are ignored. Errors say where they are:
+A field that is absent takes its default value; a field of type `Option` becomes `none`; otherwise the absence is an
+error. A member whose name is of no field is an error too. Errors say where they are:
 
 ```lean
 /-- The text of an error. -/
@@ -95,7 +95,7 @@ def message {ε α : Type} [ToString ε] : Except ε α → String
 #guard message (fromString? Server "{\"host\": \"a\", }") = "line 1, column 15: expected a name, found '}'"
 ```
 
-`null` at a field with a default is an error, as the third example shows, not absence.
+`null` at a field with a default is an error, as the second example shows, not absence.
 
 Inductive types have the form that Lean's core library gives them. A type may be recursive.
 
@@ -109,17 +109,24 @@ inductive Shape where
 #guard toJsonString (Shape.group #[.dot, .circle 2]) = "{\"group\":{\"parts\":[\"dot\",{\"circle\":{\"radius\":2}}]}}"
 ```
 
-`@[json_strict]` makes an unknown member an error, and `@[json_names]` gives fields and constructors other names in JSON.
-`@[json_strict]` is inherited, like `@[json_names]`. Both must stand before `deriving`; a late one is an error.
+`@[json_names]` gives fields and constructors other names in JSON, and `@[json_allow_unknown]` lets a type skip the members
+whose names are of no field. Both are inherited, and both must stand before `deriving`; a late one is an error.
 One `json_names` has to give all names of a type: a second one is an error too. If two parents of a structure give a field
 different names, its own `json_names` has to name the field. A name that only one parent gives counts.
 
-As in Lean core, a question mark at the end of the name of a field is left out in JSON, and such a field is not written when it is
-`none`; here only if it has no default other than `none`, which the reader would take. An argument of a constructor keeps its question
-mark, `{"c": {"x?": null}}` for `c (x? : Option Nat)`, and is always written. A default `:= by …` is refused; `:= (by …)` is accepted.
+A field of type `Option α` is `none` if its member is absent, and `some x` if the member is there and is read as `x` of type
+`α`. So `null` is an error, unless `α` itself reads it: for `Option (Option Nat)` absence is `none` and `null` is `some none`.
+The writer leaves out a field that is `none` and writes `some x` as `x`, so that what it writes is read back. Such a field
+cannot have a default other than `none`, which the reader would never take; deriving refuses one. The same holds for an
+argument of a constructor with a name. `@[json_null_as_none]` on a type gives the form of Lean core: both `null` and absence
+are `none` (absence takes the default, if there is one), and `none` is written as `null`, except in a field with a question
+mark at the end of its name and no default other than `none`, which is left out. As in Lean core, a question mark at the end of the name of a
+field is left out in JSON. An argument of a constructor keeps its question mark: `{"c": {"x?": 1}}` for `c (x? : Option Nat)`.
+An `Option` elsewhere, in an array or as an argument without a name, is `null` for `none`. A default `:= by …` is refused;
+`:= (by …)` is accepted.
 
 ```lean
-@[json_strict, json_names kind => "type"]
+@[json_names kind => "type"]
 structure Item where
   kind : String
   size? : Option Nat
@@ -127,39 +134,37 @@ structure Item where
 
 #guard toJsonString ({ kind := "a", size? := none } : Item) = "{\"type\":\"a\"}"
 #guard message (fromString? Item "{\"type\": \"a\", \"Size\": 1}") = "line 1, column 15: unknown field \"Size\""
+#guard message (fromString? Item "{\"type\": \"a\", \"size\": null}") =
+  "line 1, column 23, at size: expected number, found null"
+
+@[json_null_as_none, json_allow_unknown]
+structure Loose where
+  size : Option Nat
+  deriving FromJson, ToJson
+
+#guard fromString? Loose "{\"size\": null, \"other\": 1}" matches .ok { size := none }
+#guard toJsonString ({ size := none } : Loose) = "{\"size\":null}"
 ```
 
-`@[json_strict]` does not pass to the types of fields: a misspelt name inside a field `child`
-is an error only if the type of `child` is strict too. A name given twice in one object is no error by default: the last one counts.
-`repeatedNames := .reject` makes it one (see [the options](#options-and-untrusted-input)).
-[`examples/Config.lean`](../examples/Config.lean) does both.
+`@[json_allow_unknown]` does not pass to the types of fields: each type decides for its own members. A name given twice in
+one object is no error by default: the last one counts. `repeatedNames := .reject` makes it one (see
+[the options](#options-and-untrusted-input)). [`examples/Config.lean`](../examples/Config.lean) refuses both.
 
 ```lean
+@[json_allow_unknown]
 structure Child where
   port : Nat := 0
   deriving FromJson
 
-@[json_strict]
 structure Parent where
   child : Child
   deriving FromJson
 
 #guard fromString? Parent "{\"child\": {\"prot\": 9}}" matches .ok { child := { port := 0 } }
+#guard message (fromString? Parent "{\"prot\": 9, \"child\": {}}") = "line 1, column 2: unknown field \"prot\""
 #guard fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" matches .ok { child := { port := 2 } }
 #guard message (fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" { repeatedNames := .reject }) =
   "line 1, column 23: repeated name \"port\""
-
-@[json_strict]
-structure StrictChild where
-  port : Nat := 0
-  deriving FromJson
-
-@[json_strict]
-structure StrictParent where
-  child : StrictChild
-  deriving FromJson
-
-#guard message (fromString? StrictParent "{\"child\": {\"prot\": 9}}") = "line 1, column 12, at child: unknown field \"prot\""
 ```
 
 An object whose names are data is read as a map:
@@ -627,9 +632,14 @@ What changes on the wire, and in your files:
 
 * `UInt64` and `USize`: Lean core writes them as strings and reads only strings. Here they are written as numbers, which core does
   not read; numbers and strings are both read.
-* A field `a? : Option Nat := some 7`: Lean core leaves it out when it is `none`, and reads an absent field as `none`. Here `none` is
-  written as `null`, and an absent field takes its default, so a field that core left out for `none` is read as `some 7`, without an
-  error.
+* Unknown members: Lean core ignores them; here they are errors, unless the type has `@[json_allow_unknown]`.
+* A field or named argument of a type `Option`: Lean core writes `none` as `null`, except in a field with a question mark at
+  the end of its name, which it leaves out, and reads both `null` and absence as `none`. Here `none` is left out and `null` is
+  an error, unless the type has `@[json_null_as_none]`, which gives the form of core. Core reads what is written here for a
+  field, but not for an argument of a constructor, which it needs to be there.
+* With `@[json_null_as_none]`, a field `a? : Option Nat := some 7`: Lean core leaves it out when it is `none`, and reads an
+  absent field as `none`. Here `none` is written as `null`, and an absent field takes its default, so a field that core left
+  out for `none` is read as `some 7`, without an error. Without the attribute such a default is refused.
 * An instance made by `.ofLean` (below) writes and reads as Lean core does, `UInt64` included.
 * Where both `Lean` and `JsonLib` are open, write `deriving JsonLib.FromJson, JsonLib.ToJson`.
 
@@ -647,8 +657,9 @@ instance : FromJson Old := .ofLean
 #guard (Json.ofLean (json% {"b": 1.0, "a": 2}).toLean).write = "{\"a\":2,\"b\":1}"
 ```
 
-Apart from the differences above, deriving gives the form of Lean core, and reads what core writes as the same datum. `some none`, for
-`Option (Option α)`, is written as `null` by both libraries, and both read `none`. Lean core writes a float with six decimals,
+Apart from the differences above, deriving with `@[json_null_as_none]` gives the form of Lean core, and reads what core writes
+as the same datum. `some none`, for `Option (Option α)`, is then written as `null` by both libraries, and both read `none`;
+without the attribute a field of this type is left out for `none`, and `null` is `some none`, so that it comes back. Lean core writes a float with six decimals,
 so the digits after them are lost there.
 
 The value stays the same. Lost are the order of the members, since an object of `Lean.Json` is a map, and the form of the
@@ -743,13 +754,16 @@ at the beginning if `o` skips it.
 /--
 info: def Guide.Server.Right : ReadOptions → JsonSpec.Content → Server → Prop :=
 fun o c x =>
-  MeansField o c "host" absent x.host ∧ MeansField o c "port" (some 80) x.port ∧ MeansField o c "tags" (some #[]) x.tags
+  o.Only c #["host", "port", "tags"] ∧
+    MeansField o c "host" absent x.host ∧
+      MeansField o c "port" (some 80) x.port ∧ MeansField o c "tags" (some #[]) x.tags
 -/
 #guard_msgs in
 #print Server.Right
 ```
 
-The third argument of `MeansField` is the value for an absent member. If the type stands in a `module`, derive in a section with
+`o.Only c names` says that `c` is an object with no member of another name; a type with `@[json_allow_unknown]` leaves it
+out. The third argument of `MeansField` is the value for an absent member. If the type stands in a `module`, derive in a section with
 `@[expose]`; otherwise other modules see the name `Server.Right`, but not what it says.
 
 **Read what `Ok` says for your type.** It is part of the statement: with an instance of `JsonOk` written by hand that is
@@ -792,8 +806,9 @@ theorem shape_back (x : Shape) (hs : (toJsonString x).utf8ByteSize < USize.size)
     fromString? Shape (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (shape_ok x) hs
 ```
 
-`deriving LawfulJson` refuses types with parts that may not come back: `Option (Option α)`, where both kinds of nothing are
-`null`; maps, which come back with the same members but maybe as another tree; and `Json`, where the order of members may
+`deriving LawfulJson` refuses types with parts that may not come back: `Option (Option α)` in an array, an argument without a
+name or a type with `@[json_null_as_none]`, where both kinds of nothing are `null` (a field of a derived type without the
+attribute comes back, since `none` is left out); maps, which come back with the same members but maybe as another tree; and `Json`, where the order of members may
 change.
 
 ## Public names
@@ -812,7 +827,7 @@ and the change shows in the diff of the pull request.
 
 | | |
 |---|---|
-| Typed data | `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `fromSlice?`, `fromJson?`, `toJsonString`; `deriving FromJson, ToJson`, `@[json_names]`, `@[json_strict]` |
+| Typed data | `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `fromSlice?`, `fromJson?`, `toJsonString`; `deriving FromJson, ToJson`, `@[json_names]`, `@[json_allow_unknown]`, `@[json_null_as_none]` |
 | Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseBytes`, `Doc.parseStream`, `Doc.root`, `Doc.node?`, `Doc.decode?` |
 | Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `lookup?`, `decodeAt?`, `decode?`, `size`, `isString`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
 | Results | `Doc.Decode`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
@@ -972,11 +987,12 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `Json.parse_exists` hold for all options. The text is `o.textIn s`.
 * `fromJson?_ok`, `fromJson?_exists`: the same for a tree, by its value. `fromJson?_toJson`: what `toJson` gives is read
   back, for the types with `LawfulJson`. The last two hold for trees whose text is shorter than `USize.size` bytes. Errors of `fromJson?` have no position (`fromJson?_pos`).
-* Derived readers: a field `shape?` is the member `"shape"`, as in Lean's core library; a member `"shape?"` is ignored, or
-  refused with `@[json_strict]`. Two fields `a` and `a?` are refused. An argument `x?` of a constructor is the member `"x?"`. `deriving FromJsonSpec` defines what is right for the type, `T.Right`, and proves that the derived
+* Derived readers: a field `shape?` is the member `"shape"`, as in Lean's core library; a member `"shape?"` is refused, or
+  ignored with `@[json_allow_unknown]`. Two fields `a` and `a?` are refused. An argument `x?` of a constructor is the member `"x?"`. `deriving FromJsonSpec` defines what is right for the type, `T.Right`, and proves that the derived
   reader does it; `deriving FromJsonErrors` proves that its errors are true. What is right for a structure is the
-  conjunction of `MeansField` over its fields, and with `@[json_strict]` also that there are no other members
-  (`ReadOptions.Only`); for an inductive type there is one case for each constructor. The proofs are made anew for each
+  conjunction of `MeansField` over its fields and, without `@[json_allow_unknown]`, that there are no other members
+  (`ReadOptions.Only`). A field of a type `Option α` is read as `Internal.OptionField α`, which is `none` for an absent
+  member and reads the type `α` for a member that is there; with `@[json_null_as_none]` it is read as `Option α`; for an inductive type there is one case for each constructor. The proofs are made anew for each
   type, so deriving can fail, but it cannot prove something false. `JsonLibVerif/ExampleReader.lean` shows what is
   generated, and the same for a reader written by hand with `field`; `ExampleTypes.lean` has types of all kinds.
 * Line and column (`position_text`): one plus the number of line feeds before the offset, and one plus the number of

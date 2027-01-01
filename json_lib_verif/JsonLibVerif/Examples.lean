@@ -250,8 +250,12 @@ def servers (s : String) (o : ReadOptions := {}) : String :=
   | .ok xs => ", ".intercalate (xs.toList.map fun x => s!"{x.host}:{x.port}{x.tags}{x.note}")
   | .error e => toString e
 
-#guard servers "[{\"host\":\"a\"},{\"x\":[{}],\"port\":1e3,\"host\":\"b\",\"tags\":[\"c\"],\"note\":\"d\"}]" =
+#guard servers "[{\"host\":\"a\"},{\"port\":1000,\"host\":\"b\",\"tags\":[\"c\"],\"note\":\"d\"}]" =
   "a:80#[]none, b:1000#[c](some d)"
+-- a member of no field is an error, unless the type has `@[json_allow_unknown]`
+#guard servers "[{\"host\":\"a\",\"x\":[{}]}]" = "line 1, column 14, at [0]: unknown field \"x\""
+-- `null` is not absence for an `Option` field either: `note` is a string when it is there
+#guard servers "[{\"host\":\"a\",\"note\":null}]" = "line 1, column 21, at [0].note: expected string, found null"
 #guard servers "[{\"host\":\"a\",\"port\":\"x\",\"port\":1}]" = "a:1#[]none"
 #guard servers "[{\"host\":\"a\"},{\"port\":\"x\",\"host\":\"b\"}]" =
   "line 1, column 23, at [1].port: expected number, found string"
@@ -326,7 +330,8 @@ def manyLarge (k : Nat) : String := "[" ++ ",".intercalate (List.replicate k "1e
 -- every number counts, also one that is skipped or read as a `Float`
 #guard budgetError (fromStringWithin? ExampleTypes.Single "{\"a\": 1, \"skip\": 1e5000}" 4999) =
   some (.expansionBudget 4999, #[.name "skip"])
-#guard (fromStringWithin? ExampleTypes.Single "{\"a\": 1, \"skip\": 1e5000}" 5000).toOption.map (·.a) = some 1
+#guard budgetError (fromStringWithin? ExampleTypes.Single "{\"a\": 1, \"skip\": 1e5000}" 5000) =
+  some (.unknownField "skip", #[])
 #guard budgetError (fromStringWithin? (Array Float) "[1e5000]" 4999) = some (.expansionBudget 4999, #[.index 0])
 -- the budget is held against before anything is decoded, so it comes before an error of the type
 #guard budgetError (fromStringWithin? (Array Int) "[\"x\", 1e5000]" 0) = some (.expansionBudget 0, #[.index 1])
@@ -452,7 +457,7 @@ def twoWays (s : String) (r : RepeatedNames := .keepLast) : String × Bool :=
 
 open ExampleTypes
 
-deriving instance Repr for NoField, NoFieldStrict, Single, Inner, Defaults, Named, Known, KnownMore, KnownMost,
+deriving instance Repr for NoField, NoFieldLenient, Single, SingleLenient, Optional, OptionalNull, Inner, Defaults, Named, Known, KnownMore, KnownMost,
   Pair, Labelled, Color, Outcome, OnlyArguments, Person, Expr, Around, Rose, Wide20, Wide50
 
 /-- The data read from `s`, in short form, or the error. -/
@@ -461,12 +466,14 @@ def read (α : Type) [FromJson α] [Repr α] (s : String) (o : ReadOptions := {}
   | .ok x => ((((reprPrec x 0).pretty 100000).replace "JsonLib.ExampleTypes." "").replace "\n" " ").replace "  " " "
   | .error e => toString e
 
-#guard read NoField "{\"a\":1}" = "{ }"
+#guard read NoField "{}" = "{ }"
 #guard read NoField "[]" = "line 1, column 1: expected object, found array"
-#guard read NoFieldStrict "{}" = "{ }"
-#guard read NoFieldStrict "{\"a\":1}" = "line 1, column 2: unknown field \"a\""
-#guard read Single "{\"b\":[],\"a\":1}" = "{ a := 1 }"
-#guard read Single "{\"b\":1}" = "line 1, column 1: missing field \"a\""
+#guard read NoField "{\"a\":1}" = "line 1, column 2: unknown field \"a\""
+#guard read NoFieldLenient "{\"a\":1}" = "{ }"
+#guard read Single "{\"a\":1}" = "{ a := 1 }"
+#guard read Single "{}" = "line 1, column 1: missing field \"a\""
+#guard read Single "{\"b\":[],\"a\":1}" = "line 1, column 2: unknown field \"b\""
+#guard read SingleLenient "{\"b\":[],\"a\":1}" = "{ a := 1 }"
 #guard read Inner "{\"one\":{\"a\":1},\"ones\":[[\"x\",{\"a\":2}]],\"no\":{}}" =
   "{ one := { a := 1 }, ones := #[(\"x\", { a := 2 })], no := some { } }"
 #guard read Inner "{\"one\":{\"a\":1},\"ones\":[[\"x\",{\"a\":2}],[\"y\",{\"a\":\"z\"}]]}" =
@@ -477,16 +484,17 @@ def read (α : Type) [FromJson α] [Repr α] (s : String) (o : ReadOptions := {}
 #guard read Defaults "{\"a\":5}" = "{ c := 7, a := 5, b := 6 }"
 #guard read Defaults "{\"b\":5}" = "{ c := 6, a := 1, b := 5 }"
 #guard (fromString? Both "{\"z\":1}").toOption.map (fun b => (b.x, b.y, b.z, b.w)) = some (2, 3, 1, 3)
-#guard (fromString? Both "{\"z\":1,\"X\":7,\"w\":4,\"x\":0}").toOption.map (fun b => (b.x, b.y, b.z, b.w)) = some (7, 4, 1, 4)
+#guard (fromString? Both "{\"z\":1,\"X\":7,\"w\":4}").toOption.map (fun b => (b.x, b.y, b.z, b.w)) = some (7, 4, 1, 4)
 
 -- other names in JSON, escaped or not in the text
-#guard read Named "{\"type\":\"t\",\"a\\\"b\\\\\\u00e9\\n\":1,\"\":2,\"large\":true,\"kind\":0}" =
+#guard read Named "{\"type\":\"t\",\"a\\\"b\\\\\\u00e9\\n\":1,\"\":2,\"large\":true}" =
   "{ kind := \"t\", quoted := 1, empty := 2, large? := true }"
-#guard read Named "{\"type\":\"t\",\"large?\":true}" = "{ kind := \"t\", quoted := 0, empty := 0, large? := false }"
+#guard read Named "{\"type\":\"t\",\"large?\":true}" = "line 1, column 13: unknown field \"large?\""
 #guard read Named "{\"t\\u0079pe\":\"t\"}" = "{ kind := \"t\", quoted := 0, empty := 0, large? := false }"
-#guard read Named "{\"kind\":\"t\"}" = "line 1, column 1: missing field \"type\""
+#guard read Named "{}" = "line 1, column 1: missing field \"type\""
+#guard read Named "{\"kind\":\"t\"}" = "line 1, column 2: unknown field \"kind\""
 
--- `@[json_strict]`; a lone surrogate is equal to no string, unless it is replaced
+-- unknown names; a lone surrogate is equal to no string, unless it is replaced
 #guard read Known "{\"a\":1,\"\uFFFD\":2}" = "{ a := 1, b := 2 }"
 #guard read Known "{\"a\":1,\"c\":{}}" = "line 1, column 8: unknown field \"c\""
 #guard read Known "{\"a\":1,\"\\ud800\":2}" = "line 1, column 8: unknown field \"�\""
@@ -494,7 +502,7 @@ def read (α : Type) [FromJson α] [Repr α] (s : String) (o : ReadOptions := {}
 #guard read KnownMore "{\"a\":1,\"d\":2}" = "line 1, column 8: unknown field \"d\""
 #guard read KnownMost "{\"a\":1,\"d\":2}" = "line 1, column 8: unknown field \"d\""
 #guard (fromString? KnownMost "{\"a\":1,\"c\":2}").toOption.map (fun x => (x.a, x.b, x.c)) = some (1, 0, 2)
-#guard read Single "{\"a\":1,\"\\ud800\":2}" = "{ a := 1 }"
+#guard read SingleLenient "{\"a\":1,\"\\ud800\":2}" = "{ a := 1 }"
 
 -- parameters
 #guard read (Pair Nat (Pair Bool String)) "{\"fst\":1,\"snd\":{\"fst\":true}}" =
@@ -508,7 +516,8 @@ def twice := "{\"a\":1,\"a\":2}"
 #guard read Single twice { repeatedNames := .keepAll } = "line 1, column 8: repeated name \"a\""
 #guard read Single twice { repeatedNames := .reject } = "line 1, column 8: repeated name \"a\""
 #guard read Single "{\"a\":\"x\",\"a\":2}" = "{ a := 2 }"
-#guard read Single "{\"b\":1,\"b\":2,\"a\":3}" { repeatedNames := .keepAll } = "{ a := 3 }"
+-- a repeated name of no field is skipped with the rest of its members, in a type with `@[json_allow_unknown]`
+#guard read SingleLenient "{\"b\":1,\"b\":2,\"a\":3}" { repeatedNames := .keepAll } = "{ a := 3 }"
 -- A name in a path stands in quotation marks if it is empty or could be taken for something else.
 #guard read (Std.TreeMap String (Std.TreeMap String Nat)) "{\"\":{\"a\":1.5}}" = "line 1, column 10, at \"\".a: not a value of type Nat"
 #guard read (Std.TreeMap String (Std.TreeMap String Nat)) "{\"a.b\":{\"c\":1.5}}" =
@@ -542,9 +551,12 @@ def twice := "{\"a\":1,\"a\":2}"
 #guard read OnlyArguments "\"a\"" = "line 1, column 1: constructor \"a\" needs arguments"
 
 -- recursive types
-#guard read Person "{\"name\":\"a\",\"boss\":{\"name\":\"b\",\"boss\":null},\"team\":[[\"x\",{\"name\":\"c\"}]]}" =
+#guard read Person "{\"name\":\"a\",\"boss\":{\"name\":\"b\"},\"team\":[[\"x\",{\"name\":\"c\"}]]}" =
   "{ name := \"a\", boss := some { name := \"b\", boss := none, team := [] }, \
   team := [(\"x\", { name := \"c\", boss := none, team := [] })] }"
+-- a field of an `Option` type is `none` if its member is not there; `null` is not a person
+#guard read Person "{\"name\":\"a\",\"boss\":{\"name\":\"b\",\"boss\":null}}" =
+  "line 1, column 39, at boss.boss: expected object, found null"
 #guard read Person "{\"name\":\"a\",\"team\":[[\"x\",{\"name\":\"c\",\"boss\":{}}]]}" =
   "line 1, column 45, at team[0][1].boss: missing field \"name\""
 #guard read Expr "{\"add\":[{\"neg\":{\"lit\":1}},{\"call\":{\"f\":\"g\",\"args\":[\"zero\"]}}]}" =
@@ -586,14 +598,15 @@ def fromText? (α : Type) [FromJson α] (s : String) : Bool :=
 #guard fromText? Defaults "{ \n }"
 #guard fromText? Defaults "{\"a\":2, \"c\":3}"
 #guard fromText? Both "{\"z\":1,\"X\":7,\"w\":4,\"y\":4}"
-#guard fromText? Both "{\"z\":1,\"other\":{\"X\":[true]}}"
+#guard fromText? SingleLenient "{\"a\":1,\"other\":{\"X\":[true]}}"
 #guard fromText? KnownMore "{\"a\":1,\"c\":2}"
 #guard fromText? (Pair Nat (Pair Bool String)) "{\"fst\":1,\"snd\":{\"fst\":true,\"snd\":\"s\"}}"
-#guard fromText? Wide20 "{\"f0\":0,\"f3\":true,\"f5\":5,\"u\":[1,{\"v\":null}],\"f8\":false,\"f10\":10,\"f13\":true,\"f15\":15,\"f18\":false}"
+#guard fromText? Wide20 "{\"f0\":0,\"f3\":true,\"f5\":5,\"f8\":false,\"f10\":10,\"f13\":true,\"f15\":15,\"f18\":false}"
 #guard fromText? Named "{\"type\":\"t\"}"
--- it gives up on members out of order, unknown members of a `json_strict` type and names with escapes
+-- it gives up on members out of order, unknown members of a type without `@[json_allow_unknown]` and names with escapes
 #guard !fromText? Defaults "{\"b\":2,\"a\":1}"
 #guard !fromText? KnownMore "{\"a\":1,\"d\":2}"
+#guard !fromText? Single "{\"a\":1,\"other\":{\"X\":[true]}}"
 #guard !fromText? Single "{\"\\u0061\":1}"
 #guard !fromText? Named "{\"type\":\"t\",\"a\\\"b\\\\é\\n\":1}"
 
@@ -663,36 +676,56 @@ section
 open ExampleTypes
 
 #guard toJsonString ({} : NoField) = "{}"
-#guard toJsonString (⟨⟨1⟩, #[("a", ⟨2⟩)], none⟩ : Inner) = "{\"one\":{\"a\":1},\"ones\":[[\"a\",{\"a\":2}]],\"no\":null}"
+-- a field of an `Option` type that is `none` is left out
+#guard toJsonString (⟨⟨1⟩, #[("a", ⟨2⟩)], none⟩ : Inner) = "{\"one\":{\"a\":1},\"ones\":[[\"a\",{\"a\":2}]]}"
 -- in the order of the declaration, whatever the defaults depend on
 #guard toJsonString ({} : Defaults) = "{\"c\":3,\"a\":1,\"b\":2}"
 #guard toJsonString ({ kind := "x" } : Named) = "{\"type\":\"x\",\"a\\\"b\\\\é\\n\":0,\"\":0,\"large\":false}"
-#guard toJsonString ({ a? := none, c? := none, d := none } : Optional) = "{\"c\":null,\"d\":null}"
-#guard toJsonString ({ a? := none, b? := some #[], d := some 1 } : Optional) = "{\"b\":[],\"c\":7,\"d\":1}"
-#guard toJsonString #[OptionalArgs.one none, .one (some 1), .more 1 none none none none 2, .more 1 (some #[]) (some 3) (some 4) (some 5) 6, .given none,
-    .given (some 1)] =
-  "[{\"one\":{\"o?\":null}},{\"one\":{\"o?\":1}},{\"more\":{\"a\":1,\"b?\":null,\"c?\":null,\"d\":null,\"e?\":null,\"f?\":2}}," ++
-    "{\"more\":{\"a\":1,\"b?\":[],\"c?\":3,\"d\":4,\"e?\":5,\"f?\":6}},{\"given\":{\"y?\":null}},{\"given\":{\"y?\":1}}]"
+-- `some x` is written as `x`; for `Option (Option α)`, `some none` is `null`
+#guard toJsonString ({ a? := none, d := none, e := none } : Optional) = "{}"
+#guard toJsonString ({ a? := none, d := none, e := some none } : Optional) = "{\"e\":null}"
+#guard toJsonString ({ a? := some 1, b? := some #[], d := some 1, e := some (some 2) } : Optional) =
+  "{\"a\":1,\"b\":[],\"d\":1,\"e\":2}"
+#guard read Optional "{}" = "{ a? := none, b? := none, d := none, e := none }"
+#guard read Optional "{\"e\":null}" = "{ a? := none, b? := none, d := none, e := some none }"
+#guard read Optional "{\"d\":null}" = "line 1, column 6, at d: expected number, found null"
+-- with `@[json_null_as_none]`, the form of Lean core: `null` is `none` too, an absent member takes the default, and `none` is
+-- written as `null`, except in a field with a question mark and no default other than `none`, which is left out
+#guard toJsonString ({ a? := none, d := none } : OptionalNull) = "{\"c\":7,\"d\":null}"
+#guard toJsonString ({ a? := none, c? := none, d := none } : OptionalNull) = "{\"c\":null,\"d\":null}"
+#guard read OptionalNull "{\"d\":null}" = "{ a? := none, c? := some 7, d := none }"
+#guard read OptionalNull "{\"c\":null}" = "{ a? := none, c? := none, d := none }"
+#guard toJsonString #[OptionalArgs.one none, .one (some 1), .more 1 none none none 2, .more 1 (some #[]) (some 3) (some (some 4)) 6,
+    .more 1 none none (some none) 2, .given none, .given (some 1), .plain none 1, .plain (some 2) 3] =
+  "[{\"one\":{}},{\"one\":{\"o?\":1}},{\"more\":{\"a\":1,\"f?\":2}},{\"more\":{\"a\":1,\"b?\":[],\"d\":3,\"e\":4,\"f?\":6}}," ++
+    "{\"more\":{\"a\":1,\"e\":null,\"f?\":2}},{\"given\":{}},{\"given\":{\"y?\":1}},{\"plain\":[null,1]},{\"plain\":[2,3]}]"
 #guard (fromString? OptionalArgs "{\"one\":{\"o?\":1}}").toOption = some (.one (some 1))
 #guard (fromString? OptionalArgs "{\"one\":{}}").toOption = some (.one none)
-#guard (fromString? OptionalArgs "{\"more\":{\"a\":1,\"d\":null,\"f?\":2}}").toOption = some (.more 1 none (some 7) none (some 1) 2)
+#guard (fromString? OptionalArgs "{\"more\":{\"a\":1,\"e\":null,\"f?\":2}}").toOption = some (.more 1 none none (some none) 2)
+#guard read OptionalArgs "{\"more\":{\"a\":1,\"d\":null,\"f?\":2}}" = "line 1, column 20, at more.d: expected number, found null"
+-- arguments without names are elements of an array, where `null` is `none`
+#guard (fromString? OptionalArgs "{\"plain\":[null,1]}").toOption = some (.plain none 1)
+#guard toJsonString #[OptionalArgsNull.more 1 none none none, .more 1 (some 7) (some 2) (some 1)] =
+  "[{\"more\":{\"a\":1,\"c?\":null,\"d\":null,\"e?\":null}},{\"more\":{\"a\":1,\"c?\":7,\"d\":2,\"e?\":1}}]"
+#guard (fromString? OptionalArgsNull "{\"more\":{\"a\":1,\"d\":null}}").toOption = some (.more 1 (some 7) none (some 1))
+#guard (fromString? OptionalArgsNull "{\"more\":{\"a\":1,\"c?\":null,\"d\":2}}").toOption = some (.more 1 none (some 2) (some 1))
 -- for an argument of a constructor the name without the question mark is an unknown one
-#guard read OptionalArgs "{\"one\":{\"o\":null}}" = "line 1, column 9, at one: unknown field \"o\""
+#guard read OptionalArgs "{\"one\":{\"o\":1}}" = "line 1, column 9, at one: unknown field \"o\""
 #guard toJsonString ({ z := 1 } : Both) = "{\"X\":2,\"y\":3,\"z\":1,\"w\":3}"
 #guard toJsonString #[Color.red, .blue] = "[\"red\",\"blue\"]"
 #guard toJsonString #[Outcome.none, .ok true, .error "e" 3, .later none] =
   "[\"\\n\",{\"Ok\":{\"the value\":true,\"weight\":1}},{\"error\":[\"e\",3]},{\"later\":null}]"
 #guard toJsonString ({ name := "a", boss := some { name := "b", boss := none } } : Person) =
-  "{\"name\":\"a\",\"boss\":{\"name\":\"b\",\"boss\":null,\"team\":[]},\"team\":[]}"
+  "{\"name\":\"a\",\"boss\":{\"name\":\"b\",\"team\":[]},\"team\":[]}"
 #guard toJsonString (Expr.add (.lit 1) (.call "f" #[.zero, .neg .zero])) =
   "{\"add\":[{\"lit\":1},{\"call\":{\"f\":\"f\",\"args\":[\"zero\",{\"neg\":\"zero\"}]}}]}"
 #guard toJsonString (Around.result (.ok (.pair { fst := .stop, snd := some 1 }))) =
   "{\"result\":{\"Ok\":{\"the value\":{\"pair\":{\"p\":{\"fst\":\"stop\",\"snd\":1,\"size\":2}}},\"weight\":1}}}"
-#guard hiddenText 1 none = "{\"a\":1,\"b\":null}"
+#guard hiddenText 1 none = "{\"a\":1}" && hiddenText 1 (some 2) = "{\"a\":1,\"b\":2}"
 -- the text without a tree is that of the tree
 #guard (toJson (Rose.rose 1 [.rose 2 [], .rose 3 []])).write = toJsonString (Rose.rose 1 [.rose 2 [], .rose 3 []])
-#guard (fromString? Optional (toJsonString ({ a? := none, c? := none, d := none } : Optional))).toOption =
-  some { a? := none, c? := none, d := none }
+#guard (fromString? Optional (toJsonString ({ a? := none, d := none, e := some none } : Optional))).toOption =
+  some { a? := none, d := none, e := some none }
 end
 
 /-! ## Equality -/
