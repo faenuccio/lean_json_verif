@@ -63,6 +63,41 @@ def integerEnd (a : @& ByteArray) (i : USize) : USize :=
     else 0
   else 0
 
+/-- `fraction?`, inline where the byte after the digits is not `.`, `e` or `E`, as in most numbers. -/
+@[inline] def fractionFast? (a : @& ByteArray) (i : USize) : USize :=
+  if h : i < a.usize then
+    let b := a.uget i (lt_size h)
+    if b = 0x2E ∨ b = 0x65 ∨ b = 0x45 then fraction? a i else i
+  else i
+
+theorem fractionFast?_eq (a : ByteArray) (i : USize) : fractionFast? a i = fraction? a i := by
+  by_cases h : i < a.usize
+  · by_cases hc : a.uget i (lt_size h) = 0x2E ∨ a.uget i (lt_size h) = 0x65 ∨ a.uget i (lt_size h) = 0x45
+    · simp only [fractionFast?, dite_eq_left h, ite_eq_left hc]
+    · have h1 : ¬ a.uget i (lt_size h) = 0x2E := fun e => hc (.inl e)
+      have h2 : ¬ (a.uget i (lt_size h) = 0x65 ∨ a.uget i (lt_size h) = 0x45) := fun e => hc (.inr e)
+      rw [fractionFast?, dite_eq_left h]
+      dsimp only
+      rw [ite_eq_right hc, fraction?, dite_eq_left h]
+      dsimp only
+      rw [ite_eq_right h1, exponent?, dite_eq_left h]
+      dsimp only
+      rw [ite_eq_right h2]
+  · rw [fractionFast?, fraction?, dite_eq_right h, dite_eq_right h]
+
+/-- `integerEnd`, as it is compiled: inline, with a call only for a fraction or an exponent. -/
+@[inline] def integerEndFast (a : @& ByteArray) (i : USize) : USize :=
+  if h : i < a.usize then
+    let b := a.uget i (lt_size h)
+    if b = 0x30 then fractionFast? a (i + 1)
+    else if isDigit b then fractionFast? a (digitsEnd a (i + 1))
+    else 0
+  else 0
+
+@[csimp] theorem integerEnd_fast : @integerEnd = @integerEndFast := by
+  funext a i
+  simp only [integerEnd, integerEndFast, fractionFast?_eq]
+
 /-! ## Strings -/
 
 /-- `n` hexadecimal digits. -/
