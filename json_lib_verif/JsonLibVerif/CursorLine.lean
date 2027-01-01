@@ -3,13 +3,15 @@
 
 `Cursor.line r o a start stop` runs the reader `r` in place on the part of the text `a` from `start` to `stop`. Where it gives a
 value, it gives what it gives on a copy of that part, `a.extract start stop`, read from 0 to its end (`line_extract`); so
-`Doc.parseBytes` accepts the copy, and its root has the property of the reader (`line_inside`). The bytes from `stop` on are read
+`Doc.parseBytes` accepts the copy, and its root has the property of the reader (`line_inside`). The bytes from `stop` on are
+read
 only where they end a token or are white space, so that they can only make the reader give up, never change a value.
 
-This holds for every reader that reads in a window as in the text (`Local`, from `JsonLibVerif.CursorWin`): here for the steps
-of the cursor (`openObj`, `key`, `closeObj`) and its composition (`obj_local`, `field_local`, `optField_local`, `close_local`),
-and for the values `natAt`, `intAt`, `natsAt`, `listAt` of such a reader, `exact`, the readers of strings, Booleans and numbers
-of `FromText`, and `arrayFromText` of such a reader.
+This holds for every reader that reads in a window as in the text (`Local`, a field of `FromText` in the library, which proves
+it for its readers and for derived ones in `JsonLib.Internal.TextWindow`, `FieldsWindow` and `DerivedWindow`). Here it is proved
+for the steps of the cursor (`openObj`, `key`, `closeObj`) and its composition (`obj_local`, `field_local`, `optField_local`,
+`close_local`); `natAt`, `intAt`, `exact` and `skip` are in `JsonLibVerif.CursorWin`, and `natsAt` and `listAt` here. A caller
+that tests `fits` once and then calls `lineUnchecked` has the same (`lineUnchecked_line`, `lineUnchecked_inside`).
 -/
 module
 
@@ -172,6 +174,7 @@ theorem natsAt_local : Local natsAt := map_local (arrayFromText_local natAt_loca
 
 /-! ## A line inside a larger text -/
 
+/-- `skipWs` ends at its start or inside the text. -/
 theorem skipWs_le_cl (a : ByteArray) (i : USize) : (skipWs a i).toNat ≤ max i.toNat a.size := by
   fun_induction skipWs a i with
   | case1 i h _ ih => have := toNat_succ h; have := lt_size h; omega

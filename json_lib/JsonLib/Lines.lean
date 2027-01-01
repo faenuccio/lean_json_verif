@@ -196,8 +196,8 @@ reader from the text of the instance reads the line in place, with no copy and n
 
 namespace Line
 
-/-- What decoding makes of the result of a line: its parse error, or the value of its document, or the error of decoding, with the
-line of the whole text in its position, as `Doc.decode?` gives it. -/
+/-- What decoding makes of the result of a line: its parse error, or the value of its document, or the error of decoding, with
+the line of the whole text in its position, as `Doc.decode?` gives it. -/
 def decode (α : Type) [FromJson α] : Except ParseError Doc → Except ReadError α
   | .error e => .error (.parse e)
   | .ok d => match d.decode? α with
@@ -209,19 +209,28 @@ def decodeIn? (α : Type) [FromJson α] (o : ReadOptions) (number : Nat) (line p
     Option (Nat × Except ReadError α) :=
   (result? o number (extend o line piece i j)).map fun r => (r.1, decode α r.2)
 
-/-- `decodeIn?`, as it is compiled: if the line lies inside `piece` and is not blank, and the options allow it (`sliceFits`), the
-reader from the text reads it in place; where it does not read the whole line, the line is copied and read by way of the index. -/
+/-- `decodeIn?`, as it is compiled: if the line lies inside `piece` and is not blank, and the options allow it (`sliceFits`),
+the reader from the text reads it in place; where it does not read the whole line, the line is copied and read by way of the
+index. `sliceFits` asks for no byte order mark to skip, so that the options of the line are `o` (`options_of_fits`), and no copy
+of them is made for each line. -/
 def decodeInFast? (α : Type) [inst : FromJson α] (o : ReadOptions) (number : Nat) (line piece : ByteArray) (i j : Nat) :
     Option (Nat × Except ReadError α) :=
-  let o' := options o number
-  if line.size == 0 && sliceFits piece i j o' && decide ((skipWs piece i.toUSize).toNat < j) then
-    match inst.fromText.text o' piece i.toUSize with
+  if line.size == 0 && sliceFits piece i j o && decide ((skipWs piece i.toUSize).toNat < j) then
+    match inst.fromText.text o piece i.toUSize with
     | .ok x e => if e.toNat ≤ j && j ≤ (skipWs piece e).toNat then some (number, .ok x) else decodeIn? α o number line piece i j
     | .fail => decodeIn? α o number line piece i j
   else decodeIn? α o number line piece i j
 
 theorem options_limits_tl (o : ReadOptions) (k : Nat) : (options o k).limits = o.limits := by
   unfold options; split <;> rfl
+
+theorem options_of_fits {piece : ByteArray} {i j : Nat} {o : ReadOptions} (h : sliceFits piece i j o = true) (k : Nat) :
+    options o k = o := by
+  simp only [sliceFits, Bool.and_eq_true, Bool.not_eq_true'] at h
+  have hb : o.skipBom = false := h.1.1.1.2
+  unfold options; split
+  · rfl
+  · rcases o with ⟨_, _, _, _, _⟩; simp only at hb; subst hb; rfl
 
 theorem skipWs_end_tl (a : ByteArray) (i : USize) (h : skipWs a i < a.usize) :
     isWs (a.uget (skipWs a i) (lt_size h)) = false := by
@@ -285,11 +294,13 @@ theorem decodeIn?_of_text {α : Type} [inst : FromJson α] {o : ReadOptions} {nu
   · next hc =>
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
     obtain ⟨⟨hl, hf⟩, hk⟩ := hc
+    have ho := options_of_fits hf number
     split
     · next x e h =>
       split
       · next hc2 =>
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hc2
+        rw [← ho] at hf h
         exact decodeIn?_of_text hl hf hk h hc2.1 hc2.2
       · rfl
     · rfl
@@ -466,7 +477,8 @@ termination_by piece.size - i
 theorem foldFromAs_eq (α : Type) [FromJson α] {m : Type → Type} [Monad m] {β : Type}
     (f : β → Nat → Except ReadError α → m β) (o : ReadOptions) (piece : ByteArray) (i number : Nat) (line : ByteArray)
     (acc : β) :
-    foldFromAs α f o piece i number line acc = foldFrom (fun acc n r => f acc n (Line.decode α r)) o piece i number line acc := by
+    foldFromAs α f o piece i number line acc = foldFrom (fun acc n r => f acc n (Line.decode α r)) o piece i number line
+        acc := by
   fun_induction foldFromAs α f o piece i number line acc with
   | case1 i number line acc j h _ n r hr ih =>
     rw [foldFrom.eq_1 _ _ _ i, dite_eq_left h]
@@ -545,11 +557,11 @@ def Doc.foldLinesOfFile {β : Type} (path : System.FilePath) (f : β → Nat →
 
 /-! ## Typed JSON Lines -/
 
-/-- Fold over JSON Lines, with the value of type `α` of each line: `f` receives the line number, from 1, and the value or the error
-of the line, as `Doc.foldLines` and then `Doc.decode?` give them (`Internal.Line.decode`): a parse error, or an error of decoding,
-has this number as the line of its position, and its offset is counted from the beginning of the line. A line that lies inside one
-read is read in place, with no copy and no index, where the options allow it and the reader from the text of the instance reads the
-whole line; otherwise it is read as `Doc.foldLines` reads it. The other remarks of `Doc.foldLines` hold. -/
+/-- Fold over JSON Lines, with the value of type `α` of each line: `f` receives the line number, from 1, and the value or the
+error of the line, as `Doc.foldLines` and then `Doc.decode?` give them (`Internal.Line.decode`): a parse error, or an error of
+decoding, has this number as the line of its position, and its offset is counted from the beginning of the line. A line that
+lies inside one read is read in place, with no copy and no index, where the options allow it and the reader from the text of the
+instance reads the whole line; otherwise it is read as `Doc.foldLines` reads it. The other remarks of `Doc.foldLines` hold. -/
 def foldLines (α : Type) [FromJson α] {β : Type} (h : IO.FS.Stream) (f : β → Nat → Except ReadError α → IO β) (init : β)
     (o : ReadOptions := {}) (blocks : Bool := false) : IO β :=
   Doc.foldLines h (fun acc k r => f acc k (Line.decode α r)) init o blocks
@@ -570,10 +582,10 @@ def foldLinesOfFile (α : Type) [FromJson α] {β : Type} (path : System.FilePat
     (init : β) (o : ReadOptions := {}) : IO β :=
   IO.FS.withFile path .read fun h => foldLines α (.ofHandle h) f init o (blocks := true)
 
-/-- Read all lines of a text with up to `tasks` tasks at once, as `LineReader.readParallel` does, and apply `f` to the number and
-the value of type `α` of each line, or its error, as `Doc.decode?` gives it. `tasks := 1` reads with no task. Each line is read in
-place where the options allow it and the reader from the text of the instance reads the whole line; otherwise it is copied and
-read by way of the index. The remarks of `LineReader.readParallel` on what `f` keeps and captures hold. -/
+/-- Read all lines of a text with up to `tasks` tasks at once, as `LineReader.readParallel` does, and apply `f` to the number
+and the value of type `α` of each line, or its error, as `Doc.decode?` gives it. `tasks := 1` reads with no task. Each line is
+read in place where the options allow it and the reader from the text of the instance reads the whole line; otherwise it is
+copied and read by way of the index. The remarks of `LineReader.readParallel` on what `f` keeps and captures hold. -/
 def readLinesParallel (α : Type) [FromJson α] {β : Type} (a : ByteArray) (f : Nat → Except ReadError α → β)
     (o : ReadOptions := {}) (tasks : Nat := 8) : Array β :=
   LineReader.readParallel a (fun k r => f k (Line.decode α r)) o tasks

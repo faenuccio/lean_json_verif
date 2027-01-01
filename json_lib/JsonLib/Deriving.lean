@@ -24,7 +24,8 @@ whose type depends on another part, types outside `Type`, and types with a defau
 
 The generated definition contains the term `jsonReader% n in f`, which is elaborated here; its parts are in `Fields.lean`. A structure
 that is not recursive also gets a reader from the text, `jsonText% f`, with the proof of its law, `jsonTextLaw% f`; their parts are in
-`Internal/FromFields.lean`, and the proof that it reads in a window as in the text, `jsonTextLocal% f` (`Internal/DerivedWindow.lean`). The
+`Internal/FromFields.lean`, and the proof that it reads in a window as in the text, `jsonTextLocal% f`
+    (`Internal/DerivedWindow.lean`). The
 other types read from the text give up at once, and are read by way of the index.
 -/
 module
@@ -592,8 +593,8 @@ def withText (k : Expr → Expr → MetaM Expr) : MetaM Expr :=
   withLocalDeclD `o (mkConst ``ReadOptions) fun o => withLocalDeclD `a (mkConst ``ByteArray) fun a => do
     mkLambdaFVars #[o, a] (← k o a)
 
-/-- The proof that the rest of the reader from the text, from the field `i` on, reads in a window as in the text (`LocalC`). A part
-is unfolded, as in `lawFrom`. -/
+/-- The proof that the rest of the reader from the text, from the field `i` on, reads in a window as in the text (`LocalC`). A
+part is unfolded, as in `lawFrom`. -/
 partial def localFrom (p : Plan) (start i : Nat) (xs : Array Expr) : MetaM Expr := do
   if h : i < p.fields.size then
     if i > start then if (← p.textPart? i).isSome then return ← p.localFrom i i xs
@@ -603,7 +604,8 @@ partial def localFrom (p : Plan) (start i : Nat) (xs : Array Expr) : MetaM Expr 
       withLocalDeclD f.name.eraseMacroScopes t fun x => do mkLambdaFVars #[x] (← g x)
     let k ← Plan.withText fun o a => lam fun x => p.textFrom o a start (i + 1) (xs.push x)
     let hk ← lam fun x => p.localFrom start (i + 1) (xs.push x)
-    let hr ← mkAppOptM ``Internal.FromText.loc #[some t, none, some (mkAppN (mkConst ``FromJson.fromText [Level.zero]) #[t, inst])]
+    let hr ← mkAppOptM ``Internal.FromText.loc #[some t, none, some (mkAppN (mkConst ``FromJson.fromText [Level.zero]) #[t,
+        inst])]
     let hn ← mkDecideProof (← mkAppM ``LT.lt #[← mkAppM ``Array.size #[p.names], mkNatLit 4294967296])
     return mkAppN (mkConst ``Internal.fieldText_local)
       #[t, p.result, p.names, p.skip, mkNatLit i, ← p.nextName (i + 1), r, dv, k, hn, hr, hk]
@@ -676,7 +678,8 @@ def variantParts (fn : Name) (cut : Bool) (result : Expr) : MetaM (Expr × Expr 
       let r ← mkAppOptM ``Internal.FromText.text #[some t, none, some (mkAppN (Lean.mkConst ``FromJson.fromText [Level.zero]) #[t, inst])]
       readers := readers.push (← mkAppOptM ``Internal.TextReader.map #[t, result, g, r])
       laws := laws.push (some (← mkAppOptM ``Internal.argLaw #[t, result, inst, g]))
-      let hr ← mkAppOptM ``Internal.FromText.loc #[some t, none, some (mkAppN (Lean.mkConst ``FromJson.fromText [Level.zero]) #[t, inst])]
+      let hr ← mkAppOptM ``Internal.FromText.loc #[some t, none, some (mkAppN (Lean.mkConst ``FromJson.fromText
+          [Level.zero]) #[t, inst])]
       locals := locals.push (← mkAppOptM ``Internal.map_local #[t, result, r, hr, g])
     else
       readers := readers.push (← mkAppOptM ``Internal.giveUp #[result])
@@ -827,7 +830,8 @@ def mkFromJson (T : Name) (cut : Bool) : TermElabM (Array Command × Array Comma
       else pure (← `(jsonText% $fn), ← `(jsonTextLaw% $fn), ← `(jsonTextLocal% $fn))
     pure #[← `(def $textFn:ident $header.binders:bracketedBinder* : Internal.TextReader $header.targetType := $text),
       ← `(theorem $lawFn:ident $header.binders:bracketedBinder* : $lawType := $law),
-      ← `(theorem $localFn:ident $header.binders:bracketedBinder* : Internal.Local (α := $header.targetType) $textFn:ident := $loc)]
+      ← `(theorem $localFn:ident $header.binders:bracketedBinder* : Internal.Local (α := $header.targetType)
+          $textFn:ident := $loc)]
   let body ← if cut then `(jsonReader% n in $fn) else `(jsonReader% n)
   let def_ ← if recursive then
     `(def $fn:ident $header.binders:bracketedBinder* {d : Doc} (n : Doc.Node d) : Doc.Decode d $header.targetType :=

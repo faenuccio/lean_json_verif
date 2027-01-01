@@ -1,9 +1,12 @@
 /-
 # The name of the next member, for the caller to compare
 
-`Cursor.keyAt` gives the name of the next member, without escapes, and `Name.is` compares it with a string. This module proves that
-the two answer as `nameAt` does: where `keyAt` gives a name that `Name.is` finds equal to `str`, the next member has the name `str`
-and its value is where `keyAt` says (`keyAt_nameAt`, `keyAt_key`); and where the next member has the name `str`, `keyAt` gives it
+`Cursor.keyAt` gives the name of the next member, without escapes, and `Name.is` compares it with a string. This module
+proves that
+the two answer as `nameAt` does: where `keyAt` gives a name that `Name.is` finds equal to `str`, the next member has the
+name `str`
+and its value is where `keyAt` says (`keyAt_nameAt`, `keyAt_key`); and where the next member has the name `str`, `keyAt`
+gives it
 (`nameAt_keyAt`). So a caller that chooses a field with `keyAt` and `Name.is` reads what `field` would read, and the laws of
 `field_law` apply.
 -/
@@ -39,7 +42,8 @@ theorem name_length_ka (hs : a.size < USize.size) {q : USize} (hq : q < a.usize)
     rw [USize.toNat_sub_of_le _ _ (USize.le_iff_toNat_le.2 (by rw [e, USize.toNat_one]; omega)), e, USize.toNat_one]
   rw [USize.toNat_sub_of_le _ _ (USize.le_iff_toNat_le.2 (by rw [e1]; omega)), e1]
 
-/-- The test of `keyAt` with the string of `memberFrom`: after `i`, the name of `keyAt` is `str` exactly where `nameIs` says so. -/
+/-- The test of `keyAt` with the string of `memberFrom`: after `i`, the name of `keyAt` is `str` exactly where `nameIs` says
+so. -/
 theorem nameIs_iff_ka (hs : a.size < USize.size) {i q c : USize} {str : String} (hq : q < a.usize)
     (hie : i < (stringEnd a (q + 1) false / 2).toUSize) (hev : stringEnd a (q + 1) false % 2 = 0) :
     nameIs a q (stringEnd a (q + 1) false) str =
@@ -69,6 +73,7 @@ def nameRest_ka (a : ByteArray) (i : USize) : Name :=
 section
 variable {a : ByteArray}
 
+/-- `keyAt`, unfolded: white space, a comma or the start, then the name. -/
 theorem keyAt_eq_ka (cur : USize) (first : Bool) :
     keyAt a cur first =
       if h : skipWs a cur < a.usize then
@@ -78,6 +83,7 @@ theorem keyAt_eq_ka (cur : USize) (first : Bool) :
       else .none := by
   unfold keyAt nameRest_ka; rfl
 
+/-- Where the rest of a name is read, a quotation mark stands after the white space. -/
 theorem nameRest_quote_ka {i : USize} (h0 : (nameRest_ka a i).value ≠ 0) :
     ∃ hq : skipWs a i < a.usize, a.uget (skipWs a i) (lt_size hq) = 0x22 := by
   unfold nameRest_ka at h0
@@ -149,6 +155,7 @@ theorem rest_of_memberFrom_ka (hs : a.size < USize.size) {i : USize} {str : Stri
   refine ⟨rfl, ?_⟩
   rw [← nameIs_iff_ka hs hq hc.1 hev]; exact hc.2
 
+/-- Where the rest of a name is read after white space, a quotation mark stands there. -/
 theorem quote_at_ka {cur : USize} (hj : skipWs a cur < a.usize) (h0 : (nameRest_ka a (skipWs a cur)).value ≠ 0) :
     a.uget (skipWs a cur) (lt_size hj) = 0x22 := by
   obtain ⟨hq, hb⟩ := nameRest_quote_ka h0

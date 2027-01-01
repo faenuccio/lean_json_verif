@@ -3,11 +3,14 @@
 
 `JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
 
-The readers from the text of derived structures and inductive types (`JsonLib.Internal.FromFields`, `JsonLib.Internal.FromVariants`)
-read in a window of a text as in the text (`Local`, see `JsonLib.Internal.TextWindow`), where their readers of the fields do. Their
+The readers from the text of derived structures and inductive types (`JsonLib.Internal.FromFields`,
+`JsonLib.Internal.FromVariants`)
+read in a window of a text as in the text (`Local`, see `JsonLib.Internal.TextWindow`), where their readers of the fields
+do. Their
 steps do: the names of members (`memberFrom_win`, `nameAt_win`, `plainNameAt_win`), values skipped (`skipFrom_win`), the next
 member (`nextMember_win`), and the end of an object (`closeAt_win`). Where a step finds nothing in the text, it finds nothing in
-the window either (`memberFrom_unwin`, `plainNameAt_zero_win`, `nextMember_zero_win`): for that the other direction is proved, from
+the window either (`memberFrom_unwin`, `plainNameAt_zero_win`, `nextMember_zero_win`): for that the other direction is
+proved, from
 the window to the text. The readers are composed field by field (`fieldText_local`, `closeText_local`, `objectText_local`) and
 constructor by constructor (`variantText_local`), as their laws are; the deriving handler generates the proof from these parts.
 -/
@@ -281,6 +284,7 @@ theorem rawStringFrom_win {a b : ByteArray} {s : USize} (w : Win a b s) {j : USi
   rw [hus, USize.toNat_add, toUSize_toNat_ws (by omega), USize.toNat_one, Nat.mod_eq_of_lt (by omega)]
   omega
 
+/-- Where `rawStringFrom` reads a name, it ends after its start and inside the text. -/
 theorem rawStringFrom_bound_ws {a : ByteArray} {j : USize} {str : String} (hs : a.size < USize.size)
     (h0 : rawStringFrom a j str ≠ 0) : j.toNat < (rawStringFrom a j str).toNat := by
   have hpow : USize.size = 2 ^ System.Platform.numBits := rfl
@@ -333,7 +337,8 @@ theorem skipScalar_bound (hs : a.size < USize.size) {i : USize} (h0 : skipScalar
     · simp only [hm, ite_false] at hne ⊢
       have := later_pos_wn (later_integerEnd (a := a) _) hne; omega
   rw [ite_eq_right c2] at h0 ⊢
-  have lit : ∀ (x : UInt8) (r : List UInt8), (if i < literalEnd a (J + 1) (x :: r) then literalEnd a (J + 1) (x :: r) else 0) ≠ 0 →
+  have lit : ∀ (x : UInt8) (r : List UInt8), (if i < literalEnd a (J + 1) (x :: r) then literalEnd a (J + 1) (x :: r)
+      else 0) ≠ 0 →
       J.toNat < (if i < literalEnd a (J + 1) (x :: r) then literalEnd a (J + 1) (x :: r) else 0).toNat ∧
       (if i < literalEnd a (J + 1) (x :: r) then literalEnd a (J + 1) (x :: r) else 0).toNat ≤ a.size := by
     intro x r h
@@ -404,7 +409,8 @@ theorem skipScalar_win (w : Win a b s) {i : USize} (h1 : s.toNat ≤ i.toNat) (h
     · simp only [hm, ite_false] at hne hE ⊢
       exact integerEnd_win w (by omega) hne hE
   rw [ite_eq_right c2] at h0 hE bd; rw [ite_eq_right c2, ite_eq_right c2]
-  have lit : ∀ (x : UInt8) (r : List UInt8), (if i < literalEnd a (J + 1) (x :: r) then literalEnd a (J + 1) (x :: r) else 0) ≠ 0 →
+  have lit : ∀ (x : UInt8) (r : List UInt8), (if i < literalEnd a (J + 1) (x :: r) then literalEnd a (J + 1) (x :: r)
+      else 0) ≠ 0 →
       (if i < literalEnd a (J + 1) (x :: r) then literalEnd a (J + 1) (x :: r) else 0).toNat ≤ s.toNat + b.size →
       (if i - s < literalEnd b (J - s + 1) (x :: r) then literalEnd b (J - s + 1) (x :: r) else 0) =
       (if i < literalEnd a (J + 1) (x :: r) then literalEnd a (J + 1) (x :: r) else 0) - s := by
@@ -472,6 +478,7 @@ def skipBody_wk (a : ByteArray) (rec : Nat → SkipMode → USize → USize) (de
           else if b = 0x7D then j + 1 else 0
         else 0
 
+/-- `skipFrom` with one more unit of fuel is one step of `skipBody_wk`, with `n` units for what it skips inside. -/
 theorem skipFrom_succ_wk (a : ByteArray) (n d : Nat) (m : SkipMode) (i : USize) :
     skipFrom a (n + 1) d m i = skipBody_wk a (skipFrom a n) d m i := by
   cases m <;> rw [skipFrom] <;> rfl
@@ -653,7 +660,8 @@ theorem skipBody_win (w : Win a b s) {ra rb : Nat → SkipMode → USize → USi
     · rw [ite_eq_left c2] at hP; rw [ite_eq_left c2, ← hP, Win.succ_sub]
     rw [ite_eq_right c2] at hP; exact absurd hP.symm h0
 
-/-- A step of `skipFrom`: where it skips something, it ends after `i` and not beyond the text, if the calls one step further do. -/
+/-- A step of `skipFrom`: where it skips something, it ends after `i` and not beyond the text, if the calls one step further
+do. -/
 theorem skipBody_bound (hs : a.size < USize.size) {ra : Nat → SkipMode → USize → USize} {d : Nat} {m : SkipMode} {i : USize}
     (hbd : ∀ d' m' j, ra d' m' j ≠ 0 → j.toNat < (ra d' m' j).toNat ∧ (ra d' m' j).toNat ≤ a.size)
     (h0 : skipBody_wk a ra d m i ≠ 0) :
@@ -767,7 +775,8 @@ theorem win_self_wk (hs : a.size < USize.size) : Win a a 0 where
   le := by simp
   get := fun k h => by simp
 
-/-- `skipFrom` needs no more fuel than the number of bytes it skips, plus one: with any fuel from there on, it gives the same. -/
+/-- `skipFrom` needs no more fuel than the number of bytes it skips, plus one: with any fuel from there on, it gives the
+same. -/
 theorem skipFrom_fuel (hs : a.size < USize.size) : ∀ (n d : Nat) (m : SkipMode) (i : USize) (n' : Nat),
     skipFrom a n d m i ≠ 0 → (skipFrom a n d m i).toNat - i.toNat + 1 ≤ n' → skipFrom a n' d m i = skipFrom a n d m i
   | 0, d, m, i, _, h0, _ => by cases m <;> simp [skipFrom] at h0
@@ -795,14 +804,17 @@ variable {a b : ByteArray} {s : USize}
 
 /-! ## Positions -/
 
+/-- Back from the window to the text: adding `s` to a position inside the window does not overflow. -/
 theorem addNat_uw (w : Win a b s) {j : USize} (hj : j.toNat ≤ b.size) : (j + s).toNat = j.toNat + s.toNat := by
   have := w.le; have := w.small
   rw [USize.toNat_add]; exact Nat.mod_eq_of_lt (by have : USize.size = 2 ^ System.Platform.numBits := rfl; omega)
 
+/-- A position inside the window, shifted by `s`, is inside the text. -/
 theorem lt_uw (w : Win a b s) {j : USize} (hj : j < b.usize) : j + s < a.usize := by
   have := lt_size hj
   rw [USize.lt_iff_toNat_lt, w.ausize_toNat, addNat_uw w (by omega)]; have := w.le; omega
 
+/-- The byte at a position of the window is the byte of the text at that position shifted by `s`. -/
 theorem uget_uw (w : Win a b s) {j : USize} (hj : j < b.usize) :
     a.uget (j + s) (lt_size (lt_uw w hj)) = b.uget j (lt_size hj) := by
   have := lt_size hj
@@ -812,12 +824,15 @@ theorem uget_uw (w : Win a b s) {j : USize} (hj : j < b.usize) :
   rw [← e]
   simp only [USize.add_sub_cancel]
 
+/-- `+ 1` and `+ s` commute on `USize`. -/
 theorem succ_add_uw (j s : USize) : j + 1 + s = j + s + 1 := by
   rw [USize.add_assoc, USize.add_comm 1, ← USize.add_assoc]
 
+/-- A position of the window that is not before its end is its end. -/
 theorem not_lt_uw (w : Win a b s) {j : USize} (hj : j.toNat ≤ b.size) (h : ¬ j < b.usize) : j.toNat = b.size := by
   rw [USize.lt_iff_toNat_lt, w.usize_toNat] at h; omega
 
+/-- Two `USize` with the same value are equal. -/
 theorem usize_eq_uw {x y : USize} (h : x.toNat = y.toNat) : x = y := USize.toNat_inj.1 h
 
 /-- `skipWs` back in the text, where it stops inside the window. -/
@@ -919,6 +934,7 @@ theorem utf8End_unwin (w : Win a b s) {j : USize} (c : UInt8) (hj : j.toNat ≤ 
     · next n lo hi e => exact absurd e (hn n lo hi)
     · exact absurd rfl h0
 
+/-- A position given by a reader that is not 0 lies after the start and inside the window. -/
 theorem later_pos_uw {x y : USize} (h : Later b x y) (h0 : y ≠ 0) : x.toNat < y.toNat ∧ y.toNat ≤ b.size := by
   rcases h with h | h
   · exact absurd h h0

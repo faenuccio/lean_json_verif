@@ -31,6 +31,7 @@ structure LocalK {β : Type} (k : ByteArray → USize → TextResult β) : Prop 
 
 /-! ## A given string -/
 
+/-- `textIs` and `nameIs` are the same test. -/
 theorem textIs_nameIs_ws (a : ByteArray) (j : USize) (v : Nat) (str : String) : textIs a j v str = nameIs a j v str := rfl
 
 /-- Where `stringIs` finds the string, the position after it is after `i` and not beyond the text. -/

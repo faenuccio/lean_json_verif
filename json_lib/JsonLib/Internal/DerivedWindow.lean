@@ -3,8 +3,10 @@
 
 `JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
 
-The readers from the text of derived structures and inductive types (`JsonLib.Internal.FromFields`, `JsonLib.Internal.FromVariants`)
-read in a window of a text as in the text (`Local`), where the readers of their fields do. The next member is found in the window
+The readers from the text of derived structures and inductive types (`JsonLib.Internal.FromFields`,
+`JsonLib.Internal.FromVariants`)
+read in a window of a text as in the text (`Local`), where the readers of their fields do. The next member is found in the
+window
 where it is found in the text (`nextMember_win`), and so is the place of a name among those of the fields (`fieldOf_win`). The
 readers are composed field by field (`fieldText_local`, `closeText_local`, `objectText_local`) and constructor by constructor
 (`caseText_local`, `variantText_local`), as their laws are; the deriving handler generates the proof from these parts.
@@ -163,21 +165,28 @@ theorem nextMember_win (w : Win a b s) {names : Array String} {skip : Bool} {hin
     exact skipWs_byte_cl w (i := (stringEnd a (skipWs a I + 1) false / 2).toUSize) (by omega) hcc (by omega)
   have hV2 : stringEnd a (skipWs a I + 1) false % 2 = 0 := hie.2
   have hl : ∀ hE : (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat < s.toNat + b.size,
-      (stringEnd a (skipWs a I + 1) false - 2 * s.toNat) / 2 - 1 - (skipWs a I - s + 1).toNat = (stringEnd a (skipWs a I + 1) false / 2 - 1 - (skipWs a I + 1).toNat) := by
+      (stringEnd a (skipWs a I + 1) false - 2 * s.toNat) / 2 - 1 - (skipWs a I - s + 1).toNat = (stringEnd a (skipWs a I +
+          1) false / 2 - 1 - (skipWs a I + 1).toNat) := by
     intro hE
     have : (skipWs a I - s + 1).toNat = (skipWs a I).toNat - s.toNat + 1 := by
       rw [← Win.succ_sub, Win.sub_toNat (by omega), hq1]; omega
     rw [this, hq1]; omega
   have hfo : ∀ hE : (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat < s.toNat + b.size, ∀ k m,
-      fieldOf b (skipWs a I - s + 1) (stringEnd a (skipWs a I + 1) false / 2 - 1 - (skipWs a I + 1).toNat) names k m = fieldOf a (skipWs a I + 1) (stringEnd a (skipWs a I + 1) false / 2 - 1 - (skipWs a I + 1).toNat) names k m := by
+      fieldOf b (skipWs a I - s + 1) (stringEnd a (skipWs a I + 1) false / 2 - 1 - (skipWs a I + 1).toNat) names k m =
+          fieldOf a (skipWs a I + 1) (stringEnd a (skipWs a I + 1) false / 2 - 1 - (skipWs a I + 1).toNat) names k m := by
     intro hE k m
     rw [← Win.succ_sub (skipWs a I)]
     exact fieldOf_win w (by omega) (by omega) names k m
-  have hjb : (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat < s.toNat + b.size → skipWs a cur - s < b.usize := fun hE => (w.lt_iff (by omega)).2 (by omega)
-  have hqb : (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat < s.toNat + b.size → skipWs a I - s < b.usize := fun hE => (w.lt_iff (by omega)).2 (by omega)
-  have hcb : (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat < s.toNat + b.size → skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize - s < b.usize := fun hE => (w.lt_iff (by omega)).2 (by omega)
-  have hlt : (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat < s.toNat + b.size → I - s < (stringEnd a (skipWs a I + 1) false / 2).toUSize - s := fun hE => usub_lt_ws (by omega) (by omega) hie.1
-  by_cases hk : fieldOf a (skipWs a I + 1) (stringEnd a (skipWs a I + 1) false / 2 - 1 - (skipWs a I + 1).toNat) names hint names.size < names.size
+  have hjb : (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat < s.toNat + b.size → skipWs a cur - s <
+      b.usize := fun hE => (w.lt_iff (by omega)).2 (by omega)
+  have hqb : (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat < s.toNat + b.size → skipWs a I - s <
+      b.usize := fun hE => (w.lt_iff (by omega)).2 (by omega)
+  have hcb : (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat < s.toNat + b.size → skipWs a (stringEnd a
+      (skipWs a I + 1) false / 2).toUSize - s < b.usize := fun hE => (w.lt_iff (by omega)).2 (by omega)
+  have hlt : (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat < s.toNat + b.size → I - s < (stringEnd a
+      (skipWs a I + 1) false / 2).toUSize - s := fun hE => usub_lt_ws (by omega) (by omega) hie.1
+  by_cases hk : fieldOf a (skipWs a I + 1) (stringEnd a (skipWs a I + 1) false / 2 - 1 - (skipWs a I + 1).toNat) names hint
+      names.size < names.size
   · simp only [ite_eq_left hk]
     refine ⟨_, _, rfl, by omega, by omega, by omega, fun hE => ?_⟩
     obtain ⟨hb, eb, ub, hIs, hqb', eq', uq, se, heB, hcb', ecb, ucb⟩ := inWin (by omega)
@@ -185,33 +194,44 @@ theorem nextMember_win (w : Win a b s) {names : Array String} {skip : Bool} {hin
     simp only [eb, hjb hE', dite_true, w.uget (show s.toNat ≤ (skipWs a cur).toNat by omega) (hjb hE') hj, hc, ite_false, hf,
       ite_true, hIs, eq', hqb hE', w.uget (show s.toNat ≤ (skipWs a I).toNat by omega) (hqb hE') hq, hqq, se, heB, hlt hE',
       show (stringEnd a (skipWs a I + 1) false - 2 * s.toNat) % 2 = 0 by omega, and_self, ecb, hcb hE',
-      w.uget (show s.toNat ≤ (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat by omega) (hcb hE') hcc, hco, hl hE', hfo hE', hk, Win.succ_sub]
+      w.uget (show s.toNat ≤ (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat by omega) (hcb hE') hcc, hco,
+          hl hE', hfo hE', hk, Win.succ_sub]
   · simp only [ite_eq_right hk] at h0 ⊢
-    by_cases hsk : (skip && fieldOf a (skipWs a I + 1) (stringEnd a (skipWs a I + 1) false / 2 - 1 - (skipWs a I + 1).toNat) names 0 hint == hint) = true
+    by_cases hsk : (skip && fieldOf a (skipWs a I + 1) (stringEnd a (skipWs a I + 1) false / 2 - 1 - (skipWs a I + 1).toNat)
+        names 0 hint == hint) = true
     case neg => simp only [ite_eq_right hsk] at h0; exact absurd rfl h0
     simp only [ite_eq_left hsk] at h0 ⊢
-    by_cases hst : skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize + 1) ≠ 0 ∧ cur < skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize + 1)
+    by_cases hst : skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize + 1) ≠
+        0 ∧ cur < skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize + 1)
     case neg => simp only [dite_eq_right hst] at h0; exact absurd rfl h0
     simp only [dite_eq_left hst] at h0 ⊢
     have hstB := skipFrom_bound hsm _ _ _ _ hst.1
     have hcs := USize.lt_iff_toNat_lt.1 hst.2
-    have hlt' := USize.toNat_lt_size (skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize + 1))
-    obtain ⟨c, k, e, hcA, hc2, hk2, hw⟩ := ih (USize.size - (skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize + 1)).toNat) (by omega) _ false rfl (by omega) h0
+    have hlt' := USize.toNat_lt_size (skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false
+        / 2).toUSize + 1))
+    obtain ⟨c, k, e, hcA, hc2, hk2, hw⟩ := ih (USize.size - (skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a
+        (skipWs a I + 1) false / 2).toUSize + 1)).toNat) (by omega) _ false rfl (by omega) h0
     refine ⟨c, k, e, by omega, hc2, hk2, fun hE => ?_⟩
     obtain ⟨hb, eb, ub, hIs, hqb', eq', uq, se, heB, hcb', ecb, ucb⟩ := inWin (by omega)
-    have hE' : (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat < s.toNat + b.size := by rw [hc1] at hstB; omega
-    have hsw : skipFrom b (2 * b.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize - s + 1) = skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize + 1) - s := by
+    have hE' : (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat < s.toNat + b.size :=
+        by rw [hc1] at hstB; omega
+    have hsw : skipFrom b (2 * b.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize - s + 1) =
+        skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize + 1) - s := by
       have hs1 : s.toNat ≤ (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize + 1).toNat := by rw [hc1]; omega
-      have hs2 : (skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize + 1)).toNat ≤ s.toNat + b.size := by omega
+      have hs2 : (skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize +
+          1)).toNat ≤ s.toNat + b.size := by omega
       have := skipAt_win w (i := skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize + 1) hs1 hst.1 hs2
       unfold skipAt at this
       rw [← Win.succ_sub]; exact this
-    have hne : skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize + 1) - s ≠ 0 ∧ cur - s < skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize + 1) - s :=
+    have hne : skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize + 1) - s ≠
+        0 ∧ cur - s < skipFrom a (2 * a.size + 2) 1023 .value (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize +
+            1) - s :=
       ⟨sub_ne_zero_cl (by omega) (by omega), (sub_lt_sub_wn h1 (by omega)).2 hst.2⟩
     simp only [eb, hjb hE', dite_true, w.uget (show s.toNat ≤ (skipWs a cur).toNat by omega) (hjb hE') hj, hc, ite_false, hf,
       ite_true, hIs, eq', hqb hE', w.uget (show s.toNat ≤ (skipWs a I).toNat by omega) (hqb hE') hq, hqq, se, heB, hlt hE',
       show (stringEnd a (skipWs a I + 1) false - 2 * s.toNat) % 2 = 0 by omega, and_self, ecb, hcb hE',
-      w.uget (show s.toNat ≤ (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat by omega) (hcb hE') hcc, hco, hl hE', hfo hE', hk, hsk, hsw, hne.2]
+      w.uget (show s.toNat ≤ (skipWs a (stringEnd a (skipWs a I + 1) false / 2).toUSize).toNat by omega) (hcb hE') hcc, hco,
+          hl hE', hfo hE', hk, hsk, hsw, hne.2]
     rw [dite_eq_left ⟨hne.1, trivial⟩]
     exact hw hE
 

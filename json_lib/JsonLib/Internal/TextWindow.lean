@@ -5,7 +5,8 @@
 
 `Win a b s`: `b` is the part of the text `a` from `s` on, as `a.extract s stop` is. A reader that reads from a position in the
 window, and ends inside it, reads in `b` as in `a`, with its positions shifted by `s` (`Local`, part of `FromText`). This module
-proves it for the steps of the readers from the text (white space, digits, strings, numbers, literals) and for the readers of the
+proves it for the steps of the readers from the text (white space, digits, strings, numbers, literals) and for the readers
+of the
 instances of `FromJson` of the library: strings, natural numbers, integers, Booleans, floats, `Option`, arrays and lists, pairs
 (`stringFromText_local` and the others). The readers of derived types are in `JsonLib.Internal.FieldsWindow`.
 
@@ -64,7 +65,8 @@ theorem a_lt (w : Win a b s) {j : USize} (h : j.toNat < s.toNat + b.size) : j < 
   rw [USize.lt_iff_toNat_lt, w.ausize_toNat]; have := w.le; omega
 
 /-- The window of `a` from `s` to `stop`. -/
-theorem extract {stop : Nat} (hs : a.size < USize.size) (h1 : s.toNat ≤ stop) (h2 : stop ≤ a.size) : Win a (a.extract s.toNat stop) s where
+theorem extract {stop : Nat} (hs : a.size < USize.size) (h1 : s.toNat ≤ stop) (h2 : stop ≤ a.size) : Win a (a.extract
+    s.toNat stop) s where
   small := hs
   le := by simp only [ByteArray.size_extract]; omega
   get := fun k h => by
@@ -164,12 +166,15 @@ theorem plainEnd_win {a b : ByteArray} {s : USize} (w : Win a b s) (i : USize) (
 
 /-! ## Positions -/
 
+/-- A `USize` whose value is `y - s` is `y - s`, where `s ≤ y`. -/
 theorem usub_eq_ws {x y s : USize} (hs : s.toNat ≤ y.toNat) (h : x.toNat = y.toNat - s.toNat) : x = y - s :=
   USize.toNat_inj.1 (by rw [Win.sub_toNat hs]; exact h)
 
+/-- Subtracting the same `s`, not above either side, keeps `<`. -/
 theorem usub_lt_ws {x y s : USize} (hx : s.toNat ≤ x.toNat) (hy : s.toNat ≤ y.toNat) (h : x < y) : x - s < y - s := by
   rw [USize.lt_iff_toNat_lt] at h ⊢; rw [Win.sub_toNat hx, Win.sub_toNat hy]; omega
 
+/-- A `USize` above another is not 0. -/
 theorem ne_zero_ws {e : USize} {i : USize} (h : i < e) : e ≠ 0 := by
   intro h0; rw [h0, USize.lt_iff_toNat_lt] at h; simp at h
 
@@ -178,6 +183,7 @@ theorem ne_zero_ws {e : USize} {i : USize} (h : i < e) : e ≠ 0 := by
 section
 variable {a b : ByteArray} {s : USize}
 
+/-- Where `hexEnd` does not give up (0), it ends at or after its start. -/
 theorem hexEnd_ge_ws (a : ByteArray) : ∀ (n : Nat) (i : USize), hexEnd a i n ≠ 0 → i.toNat ≤ (hexEnd a i n).toNat
   | 0, i, _ => by simp [hexEnd]
   | n + 1, i, h => by
@@ -289,6 +295,7 @@ theorem stringEnd_bound (a : ByteArray) (i : USize) (esc : Bool) (h : stringEnd 
     have := ih h; have := USize.lt_iff_toNat_lt.1 hk; omega
   | _ => exact absurd rfl h
 
+/-- `plainEnd` in the window, where it stops inside the window: the position in the text, shifted. -/
 theorem plainEnd_eq_ws {a b : ByteArray} {s : USize} (w : Win a b s) {i : USize} (h1 : s.toNat ≤ i.toNat)
     (h2 : (plainEnd a i).toNat < s.toNat + b.size) : plainEnd b (i - s) = plainEnd a i - s := by
   have := le_plainEnd a i
@@ -379,15 +386,18 @@ theorem equalFrom_win {a b : ByteArray} {s : USize} (w : Win a b s) {str : Strin
 
 /-! ## Names -/
 
+/-- `skipWs` in the window, where it stops inside the window: the position in the text, shifted. -/
 theorem skipWs_eq_ws {a b : ByteArray} {s : USize} (w : Win a b s) {i : USize} (h1 : s.toNat ≤ i.toNat)
     (h2 : (skipWs a i).toNat < s.toNat + b.size) : skipWs b (i - s) = skipWs a i - s := by
   have := le_skipWs a i
   have e := skipWs_win w i h1 (by omega)
   exact usub_eq_ws (by omega) (by rw [e]; omega)
 
+/-- A number below `USize.size` is kept by `toUSize`. -/
 theorem toUSize_toNat_ws {n : Nat} (h : n < USize.size) : n.toUSize.toNat = n := USize.toNat_ofNat_of_lt' h
 /-! ## The contents of a string -/
 
+/-- `x - s + c = x + c - s` on `USize`. -/
 theorem sub_add_ws (x s c : USize) : x - s + c = x + c - s := by
   rw [USize.sub_eq_add_neg, USize.sub_eq_add_neg, USize.add_assoc, USize.add_comm (-s), ← USize.add_assoc]
 
@@ -426,6 +436,7 @@ theorem escapeStart_win {a b : ByteArray} {s : USize} (w : Win a b s) (p e : USi
     have hb' : ¬ i - s < b.usize := fun e => h (w.a_lt ((w.lt_iff h1).1 e))
     rw [escapeStart, dite_eq_right hb']
 
+/-- The bytes before `plainEnd` are plain, so none is a backslash. -/
 theorem plainEnd_noBs_ws (a : ByteArray) (p : USize) :
     ∀ m, p.toNat ≤ m → m < (plainEnd a p).toNat → ∀ hm : m < a.size, a[m] ≠ 0x5C := by
   fun_induction plainEnd a p with
@@ -440,6 +451,7 @@ theorem plainEnd_noBs_ws (a : ByteArray) (p : USize) :
     · exact ih m (by omega) h2 hm
   | _ => intro m h1 h2; omega
 
+/-- `escapeStart` skips bytes that are no backslash: started anywhere before the first backslash, it gives the same. -/
 theorem escapeStart_skip_ws {a : ByteArray} {e : USize} :
     ∀ (p k : USize), (∀ m, p.toNat ≤ m → m < k.toNat → ∀ hm : m < a.size, a[m] ≠ 0x5C) → p.toNat ≤ k.toNat →
       k.toNat ≤ e.toNat → escapeStart a p e = escapeStart a k e := by
@@ -527,9 +539,11 @@ theorem utf8End_noBs_ws (a : ByteArray) (i : USize) (c : UInt8) (h0 : utf8End a 
   · next n lo hi e => exact utf8Rest_noBs_ws a n i lo hi (utf8Lead_lo_ws e) h0
   · exact absurd rfl h0
 
+/-- `escapeStart` from a position to itself is that position. -/
 theorem escapeStart_self_ws (a : ByteArray) (e : USize) : escapeStart a e e = e := by
   rw [escapeStart]; split <;> first | rfl | rw [ite_eq_right (USize.lt_irrefl _)]
 
+/-- `plainEnd` at a byte that is not plain is that position. -/
 theorem plainEnd_self_ws {a : ByteArray} {j : USize} (h : j < a.usize) (hp : isPlain (a.uget j (lt_size h)) = false) :
     plainEnd a j = j := by
   rw [plainEnd, dite_eq_left h, ite_eq_right (by rw [hp]; decide)]
@@ -592,12 +606,15 @@ theorem escapeStart_walk_ws (a : ByteArray) (e : USize) (p : USize) (esc : Bool)
 
 /-! ## Escapes -/
 
+/-- A number below `2 ^ 32` is kept by `USize.ofNat`. -/
 theorem usz_ws {n : Nat} (h : n < 2 ^ 32) : (USize.ofNat n).toNat = n :=
   USize.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le h USize.le_size)
 
+/-- Addition on `USize` does not overflow where the sum of the values is below `USize.size`. -/
 theorem add_toNat_ws {p c : USize} (h : p.toNat + c.toNat < USize.size) : (p + c).toNat = p.toNat + c.toNat := by
   rw [USize.toNat_add]; exact Nat.mod_eq_of_lt h
 
+/-- Where `hexEnd` does not give up (0), it ends `n` bytes after its start. -/
 theorem hexEnd_val_ws (a : ByteArray) : ∀ (n : Nat) (i : USize), a.size < USize.size → hexEnd a i n ≠ 0 →
     (hexEnd a i n).toNat = i.toNat + n
   | 0, i, _, _ => by simp [hexEnd]
@@ -619,7 +636,9 @@ theorem stringEnd_bs_ws {a : ByteArray} {p : USize} {esc : Bool} (hp : p < a.usi
   dsimp only
   rw [dite_eq_left hp, ite_eq_right (by rw [hbs]; decide), ite_eq_left hbs]
 
-theorem byteAt_pos_ws {a : ByteArray} {p : USize} (h : byteAt a p = 0x5C) : ∃ hp : p < a.usize, a.uget p (lt_size hp) = 0x5C := by
+/-- Where `byteAt` gives a backslash, the position is inside the text and the byte is there. -/
+theorem byteAt_pos_ws {a : ByteArray} {p : USize} (h : byteAt a p = 0x5C) : ∃ hp : p < a.usize, a.uget p (lt_size hp) =
+    0x5C := by
   by_cases hp : p < a.usize
   · exact ⟨hp, by rw [byteAt_of_lt hp] at h; exact h⟩
   · rw [byteAt, dite_eq_right hp] at h; exact absurd h (by decide)
@@ -679,7 +698,8 @@ theorem escapeAt_win {a b : ByteArray} {s : USize} (w : Win a b s) {p : USize} {
     rw [ite_eq_right (by rw [hu]; decide), ite_eq_left hu] at hK1
     have hK1v := hexEnd_val_ws a 4 (p + 1 + 1) hsm (by rw [← hK1]; exact ne_zero_ws hk1)
     rw [← hK1, toNat_succ hp1lt] at hK1v
-    have hK16 : escapeEnd a (p + 1) = p + 6 := USize.toNat_inj.1 (by rw [hK1v, add_toNat_ws (p := p) (c := 6) (by omega)]; omega)
+    have hK16 : escapeEnd a (p + 1) = p + 6 := USize.toNat_inj.1
+        (by rw [hK1v, add_toNat_ws (p := p) (c := 6) (by omega)]; omega)
     have e6 : (p + 6).toNat = p.toNat + 6 := by rw [← hK16, hK1v, hp1]
     rw [hK16] at h0 hE bd1 ⊢
     have e2 := add_toNat_ws (p := p) (c := 2) (by omega)
@@ -694,7 +714,8 @@ theorem escapeAt_win {a b : ByteArray} {s : USize} (w : Win a b s) {p : USize} {
         by_cases hk2 : p + 6 < escapeEnd a (p + 6 + 1)
         case neg => rw [ite_eq_right hk2] at h0; exact absurd rfl h0
         rw [ite_eq_left hk2] at h0 hE
-        have h67 : p + 6 + 1 = p + 7 := USize.toNat_inj.1 (by rw [toNat_succ hp6, add_toNat_ws (p := p) (c := 7) (by omega)]; omega)
+        have h67 : p + 6 + 1 = p + 7 := USize.toNat_inj.1
+            (by rw [toNat_succ hp6, add_toNat_ws (p := p) (c := 7) (by omega)]; omega)
         rw [h67] at h0 hE hk2
         have bd2 := stringEnd_bound a _ true h0
         have e7 := add_toNat_ws (p := p) (c := 7) (by omega)
@@ -711,7 +732,8 @@ theorem escapeAt_win {a b : ByteArray} {s : USize} (w : Win a b s) {p : USize} {
             rw [ite_eq_right (by rw [c7]; decide), ite_eq_left c7]
           have hK2v := hexEnd_val_ws a 4 (p + 7 + 1) hsm (by rw [← hK2]; exact ne_zero_ws hk2)
           rw [← hK2, toNat_succ hp7] at hK2v
-          have hK212 : escapeEnd a (p + 7) = p + 12 := USize.toNat_inj.1 (by rw [hK2v, add_toNat_ws (p := p) (c := 12) (by omega)]; omega)
+          have hK212 : escapeEnd a (p + 7) = p + 12 := USize.toNat_inj.1
+              (by rw [hK2v, add_toNat_ws (p := p) (c := 12) (by omega)]; omega)
           have e12 : (p + 12).toNat = p.toNat + 12 := by rw [← hK212, hK2v, e7]; omega
           rw [hK212] at h0 hE bd2
           have e8 := add_toNat_ws (p := p) (c := 8) (by omega)
@@ -732,7 +754,8 @@ theorem escapeAt_win {a b : ByteArray} {s : USize} (w : Win a b s) {p : USize} {
     rw [hB1a] at hu
     by_cases hsim : isSimpleEscape (a.uget (p + 1) (lt_size hp1lt)) = true
     · rw [ite_eq_left hsim] at hK1
-      have h2 : p + 1 + 1 = p + 2 := USize.toNat_inj.1 (by rw [toNat_succ hp1lt, add_toNat_ws (p := p) (c := 2) (by omega)]; omega)
+      have h2 : p + 1 + 1 = p + 2 := USize.toNat_inj.1
+          (by rw [toNat_succ hp1lt, add_toNat_ws (p := p) (c := 2) (by omega)]; omega)
       rw [hK1, h2] at h0 hE ⊢
       have e2 := add_toNat_ws (p := p) (c := 2) (by omega)
       refine ⟨?_, ?_, ?_⟩ <;> first | trivial | rfl | (dsimp only; omega) | omega
@@ -782,7 +805,8 @@ theorem decodeFrom_win {a b : ByteArray} {s : USize} (w : Win a b s) (r : Bool) 
       obtain ⟨hx1, hx2, hx3⟩ := escapeAt_win w (by omega) hbs hP0 (by rw [hse', hV]; omega)
       have hpb : P - s < b.usize := (w.lt_iff (by omega)).2 (by omega)
       rw [decodeFrom.eq_1 a, decodeFrom.eq_1 b, dite_eq_left (show P < a.usize ∧ P < e from ⟨hpa, hlt⟩),
-        dite_eq_left (show P - s < b.usize ∧ P - s < e - s from ⟨hpb, usub_lt_ws (by omega) hse hlt⟩), byteAt_win w (by omega) (by omega), ite_eq_left hbs,
+        dite_eq_left (show P - s < b.usize ∧ P - s < e - s from ⟨hpb, usub_lt_ws (by omega) hse hlt⟩), byteAt_win w
+            (by omega) (by omega), ite_eq_left hbs,
         ite_eq_left hbs, hx1]
       generalize hX : escapeAt a P = X at hx2 hx3
       obtain ⟨x, k⟩ := X
@@ -884,17 +908,22 @@ theorem stringFromText_local : Local stringFromText where
 section
 variable {a b : ByteArray} {s : USize}
 
+/-- A `USize` whose value is `y - s` is `y - s`, where `s ≤ y`. -/
 theorem eq_sub_wn {x y : USize} (h : s.toNat ≤ y.toNat) (hx : x.toNat = y.toNat - s.toNat) : x = y - s :=
   USize.toNat_inj.1 (by rw [Win.sub_toNat h]; exact hx)
 
+/-- Subtracting the same `s`, not above either side, keeps and reflects `<`. -/
 theorem sub_lt_sub_wn {x y : USize} (hx : s.toNat ≤ x.toNat) (hy : s.toNat ≤ y.toNat) : x - s < y - s ↔ x < y := by
   rw [USize.lt_iff_toNat_lt, USize.lt_iff_toNat_lt, Win.sub_toNat hx, Win.sub_toNat hy]; omega
 
+/-- Subtracting the same `s`, not above either side, keeps and reflects `≤`. -/
 theorem sub_le_sub_wn {x y : USize} (hx : s.toNat ≤ x.toNat) (hy : s.toNat ≤ y.toNat) : x - s ≤ y - s ↔ x ≤ y := by
   rw [USize.le_iff_toNat_le, USize.le_iff_toNat_le, Win.sub_toNat hx, Win.sub_toNat hy]; omega
 
+/-- `(x - s) - (y - s) = x - y` on `USize`. -/
 theorem sub_sub_sub_wn (x y s : USize) : x - s - (y - s) = x - y := by grind
 
+/-- Subtracting the same `s` is injective on `USize`. -/
 theorem sub_eq_sub_wn {x y : USize} : x - s = y - s ↔ x = y := by
   constructor
   · intro h; grind
@@ -902,6 +931,7 @@ theorem sub_eq_sub_wn {x y : USize} : x - s = y - s ↔ x = y := by
 
 /-! ## The end of an integer -/
 
+/-- A position given by a reader that is not 0 lies after the start and inside the text. -/
 theorem later_pos_wn {i e : USize} (h : Later a i e) (h0 : e ≠ 0) : i.toNat < e.toNat ∧ e.toNat ≤ a.size := by
   rcases h with h | h
   · exact absurd h h0
@@ -914,6 +944,7 @@ theorem digits1_gt_wn {i : USize} (h : digits1 a i ≠ 0) : i < digits1 a i := b
   · rw [ite_eq_left hl]; exact hl
   · rw [ite_eq_right hl] at h; exact absurd rfl h
 
+/-- `digitsEnd` in the window, where it stops inside the window: the position in the text, shifted. -/
 theorem digitsEnd_eq_wn (w : Win a b s) {i : USize} (h1 : s.toNat ≤ i.toNat) (h2 : i.toNat ≤ s.toNat + b.size)
     (hE : (digitsEnd a i).toNat ≤ s.toNat + b.size) : digitsEnd b (i - s) = digitsEnd a i - s := by
   have := digitsEnd_win w i h1 h2
@@ -1108,6 +1139,7 @@ theorem integerEnd_win (w : Win a b s) {i : USize} (h1 : s.toNat ≤ i.toNat) (h
     · next hd => rw [ite_eq_right hd] at h0; exact absurd rfl h0
 /-! ## The number between two positions -/
 
+/-- `pointEnd` from a position not before its end is that end. -/
 theorem pointEnd_stop_wn (x : ByteArray) {i e : USize} (h : ¬ i < e) : pointEnd x i e = e := by
   rw [pointEnd.eq_1]; split <;> simp_all
 
@@ -1123,7 +1155,8 @@ theorem pointEnd_win (w : Win a b s) : ∀ (n : Nat) {i e : USize}, e.toNat - i.
       have ha := w.a_lt hi
       have hs := toNat_succ ha
       have hlt' : i - s < e - s := (sub_lt_sub_wn h1 (by omega)).2 hlt
-      rw [pointEnd.eq_1 b, dite_eq_left hb, ite_eq_left hlt', w.uget h1 hb ha, pointEnd.eq_1 a, dite_eq_left ha, ite_eq_left hlt]
+      rw [pointEnd.eq_1 b, dite_eq_left hb, ite_eq_left hlt', w.uget h1 hb ha, pointEnd.eq_1 a, dite_eq_left ha, ite_eq_left
+          hlt]
       dsimp only
       split
       · exact ⟨rfl, Nat.le_refl _, by omega⟩
@@ -1155,6 +1188,7 @@ theorem digits64_win (w : Win a b s) : ∀ (n : Nat) {i j : USize} (acc : UInt64
     · have : ¬ i - s < j - s := fun h => hlt ((sub_lt_sub_wn h1 hj1).1 h)
       rw [digits64_stop_wn _ _ hlt, digits64_stop_wn _ _ this]
 
+/-- `toUSize` of a difference of numbers below `USize.size` is the difference of the `USize`. -/
 theorem toUSize_sub_wn {i k : Nat} (hi : i < USize.size) (hk : k ≤ i) : (i - k).toUSize = i.toUSize - k.toUSize := by
   apply USize.toNat_inj.1
   have e1 : (i - k).toUSize.toNat = i - k := USize.toNat_ofNat_of_lt' (by omega)
@@ -1184,7 +1218,8 @@ theorem pieces_win (w : Win a b s) : ∀ (n : Nat) {i j : Nat}, j - i = n → s.
 /-- The digits from `i` to `j` inside the window. -/
 theorem digits_win (w : Win a b s) {i j : USize} (h1 : s.toNat ≤ i.toNat) (hij : i.toNat ≤ j.toNat)
     (hj : j.toNat ≤ s.toNat + b.size) : digits b (i - s) (j - s) = digits a i j := by
-  rw [digits_pieces (USize.le_iff_toNat_le.2 hij), digits_pieces ((sub_le_sub_wn h1 (by omega)).2 (USize.le_iff_toNat_le.2 hij)),
+  rw [digits_pieces (USize.le_iff_toNat_le.2 hij), digits_pieces ((sub_le_sub_wn h1 (by omega)).2 (USize.le_iff_toNat_le.2
+      hij)),
     Win.sub_toNat h1, Win.sub_toNat (by omega)]
   exact pieces_win w _ rfl h1 hij hj
 
@@ -1213,10 +1248,12 @@ theorem zerosStart_win (w : Win a b s) : ∀ (n : Nat) {i j : USize}, j.toNat = 
       rw [zerosStart.eq_1 b, dite_eq_right hlt', zerosStart.eq_1 a, dite_eq_right hlt]
       exact ⟨rfl, Nat.le_refl _, hij⟩
 
+/-- No digits between a position and itself. -/
 theorem digits_self_wn (x : ByteArray) (e : USize) : digits x e e = 0 := by
   rw [digits, ite_eq_left (by rw [USize.sub_self]; decide), digits64_stop_wn _ _ (USize.lt_irrefl e)]
   rfl
 
+/-- No digits from one after a position to that position. -/
 theorem digits_succ_self_wn (x : ByteArray) {e : USize} (h : e.toNat + 1 < USize.size) : digits x (e + 1) e = 0 := by
   have h1 : (e + 1).toNat = e.toNat + 1 := by
     rw [USize.toNat_add, USize.toNat_one]; exact Nat.mod_eq_of_lt h
@@ -1228,6 +1265,7 @@ theorem digits_succ_self_wn (x : ByteArray) {e : USize} (h : e.toNat + 1 < USize
     rw [longDigits_pieces, pieces, ite_eq_left (by omega), e, e, digits64_stop_wn _ _ hn]
     rfl
 
+/-- No exponent between a position and itself. -/
 theorem exponent_self_wn (x : ByteArray) {e : USize} (hs : x.size < USize.size) :
     exponent x e e = 0 := by
   unfold exponent
@@ -1650,9 +1688,11 @@ theorem literalEnd_win (w : Win a b s) : ∀ (r : List UInt8) {i : USize}, s.toN
 
 /-! ## A string, number or literal -/
 
+/-- A position after `s`, shifted by `s`, is not 0. -/
 theorem sub_ne_zero_wk {x s : USize} (hs : s.toNat ≤ x.toNat) (h : s.toNat < x.toNat) : x - s ≠ 0 := by
   intro e; have := congrArg USize.toNat e; rw [Win.sub_toNat hs] at this; simp at this; omega
 
+/-- A number below `USize.size` is kept by `toUSize`. -/
 theorem toUSize_toNat_wk {n : Nat} (h : n < USize.size) : n.toUSize.toNat = n := USize.toNat_ofNat_of_lt' h
 /-- `boolFromText` reads in a window as in the text. -/
 theorem boolFromText_local : Local boolFromText where
@@ -1723,9 +1763,11 @@ end
 section
 variable {a b : ByteArray} {s : USize}
 
+/-- A position after `s`, shifted by `s`, is not 0. -/
 theorem sub_ne_zero_cl {x s : USize} (hs : s.toNat ≤ x.toNat) (h : s.toNat < x.toNat) : x - s ≠ 0 := by
   intro e; have := congrArg USize.toNat e; rw [Win.sub_toNat hs] at this; simp at this; omega
 
+/-- A position inside the text plus one does not overflow. -/
 theorem succ_toNat_cl {j : USize} (hj : j < a.usize) : (j + 1).toNat = j.toNat + 1 := toNat_succ hj
 
 /-- After white space, a byte inside the window: the same position, shifted, and the same byte in the window. -/

@@ -23,8 +23,8 @@ over JsonLib’s [current compiled path](../json_lib/JsonLib/FromJson.lean) for 
 3. Generate a proof alongside each reader. Show that every successful cursor read yields the same whole record as
    the ordinary decoder. Prove that the combined path preserves the result of `fromBytes?`, including errors, for
    every input and option. Use the [cursor laws](../json_lib_verif/JsonLibVerif/Cursor.lean) and the existing derived
-   reader proofs. Start with whole inputs. Reading a line in place also needs the [proof for a line inside a larger
-   buffer](missing-proofs.md).
+   reader proofs. Start with whole inputs. Reading a line in place is proved for every instance (`slice_text`), and typed lines and
+   `fromSlice?` use it; what remains is listed in [the missing proofs](missing-proofs.md).
 4. If the results justify extending the generator, consider optional fields, defaults, renamed fields and nested
    records. Use the [application evaluation](application-evaluation.md) to check the effect on a real workload.
 

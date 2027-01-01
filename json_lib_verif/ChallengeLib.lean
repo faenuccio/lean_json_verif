@@ -577,8 +577,8 @@ theorem JsonLib.Guarantee.lines_parallel {β : Type} (a : ByteArray) (f : Nat �
 theorem JsonLib.Guarantee.slice_bytes {α : Type} [FromJson α] (a : ByteArray) (start stop : Nat) (o : ReadOptions) :
     fromSlice? α a start stop o = fromBytes? α (a.extract start stop) o := sorry
 
-/-- **Reading in place**: for every instance of `FromJson`, derived, of the library or written by hand, where its reader from the
-text, started at `start` in `a`, reads a value that ends by `stop` and is followed by nothing but white space up to `stop`,
+/-- **Reading in place**: for every instance of `FromJson`, derived, of the library or written by hand, where its reader from
+the text, started at `start` in `a`, reads a value that ends by `stop` and is followed by nothing but white space up to `stop`,
 `fromBytes?` gives this value for the copy of the part from `start` to `stop`, if the options allow this reader
 (`Internal.sliceFits`). This is what `fromSlice?`, `foldLines`, `foldLinesOfFile` and `readLinesParallel` do to read a part or a
 line in place, with no copy. -/

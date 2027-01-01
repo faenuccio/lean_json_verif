@@ -518,6 +518,30 @@ with 64).
 | 100 000 lines of 1 KB | 693 | 1218 | 2307 | 3651 |
 | 1 GB of mixed lines, up to 100 KB | 763 | 1435 | 2778 | 5096 |
 
+Typed lines give each line as a value of a type `α` with `FromJson`, or its error: `foldLinesOfFile α path f init o` for a file,
+`foldLines α h f init o blocks` for a stream and `readLinesParallel α a f o tasks` for a text in memory, with `tasks := 1` for no
+task. They give `f` exactly what the loops over documents give, with each document decoded by `Doc.decode?` (the guarantee
+`lines_typed`): the same values, the same errors, and positions with the line of the whole text. Where a line lies inside one
+piece and the options allow it (no limits, `repeatedNames` and `loneSurrogates` not `.reject`, no `skipBom`), the reader from the
+text of the instance reads the line in place, with no copy and no index; where it does not read the whole line, the line is read as
+`Doc.foldLines` reads it. `fromSlice? α a start stop o` is the same for one part of a text: it gives what `fromBytes? α
+(a.extract start stop) o` gives (`slice_bytes`), and reads the part in place where it can. That reading in place gives the value of
+the copy is proved for the reader of every instance, derived, of the library or written by hand (`slice_text`).
+
+| ns for each line, 200 000 records (Apple M5 Pro, all in Lean) | 4 fields, 45 bytes | 10 fields, 168 bytes |
+|---|--:|--:|
+| `readLinesParallel α a f {} 1` | 86 | 224 |
+| `foldLines α h f init (blocks := true)` | 90 | 229 |
+| `readLinesParallel α a f` (8 tasks) | 23 | 47 |
+| `LineReader.readParallel a f {} 1`, then `Doc.decode?` | 228 | 498 |
+| `Doc.foldLines` in blocks, then `Doc.decode?` | 233 | 505 |
+| `fromBytes?` on a copy of each line, ends known | 83 | 221 |
+| `fromSlice?` on each line, ends known | 71 | 207 |
+| a cursor written by hand, ends known | 70 | 193 |
+
+With the routines in C the typed lines take 76 and 161 ns, the documents 192 and 412 ns. Where the options do not allow the reader
+from the text, typed lines take as long as the documents and `Doc.decode?`.
+
 `Doc.parseStream` waits for the end of the stream; where it stays open, use one line for each text and `Doc.foldLines`.
 
 Pieces from another source than an `IO.FS.Stream`, such as a socket: `Reader.readSource`, `LineReader.foldSource` and
@@ -587,6 +611,12 @@ def lineSums (a : ByteArray) : Array (Nat × Option Nat) :=
   LineReader.readParallel a fun n r => (n, r.toOption.bind fun d => (d.decode? (Array Nat)).toOption.map (·.sum))
 
 #guard lineSums "[1,2]\n\n[3]\n[\"4\"]".toUTF8 = #[(1, some 3), (3, some 3), (4, none)]
+
+/-- The same, with typed lines: each line is read as `Array Nat`, in place where it can be. -/
+def lineSumsTyped (a : ByteArray) : Array (Nat × Option Nat) :=
+  readLinesParallel (Array Nat) a fun n r => (n, r.toOption.map (·.sum))
+
+#guard lineSumsTyped "[1,2]\n\n[3]\n[\"4\"]".toUTF8 = #[(1, some 3), (3, some 3), (4, none)]
 ```
 
 ### Changing over from `Lean.Json`
@@ -672,10 +702,11 @@ What is proved (`JsonLibVerif/Cursor.lean`): where a reader built from these ste
 accepts the text, and the members of the root are, in order and no others, those that the reader expected, each value read
 as the decoder of its field reads that node. This is member by member, not a statement about a decoder of the whole record
 such as a derived `FromJson`. On a line inside a larger text, `line` reads the line as it reads a copy of it
-(`line_inside` and `line_extract` in `JsonLibVerif/CursorLine.lean`): the bytes after the line are read only as terminators
-or white space, so that they can only cause a refusal. This holds for every reader that reads in a part of a text as in the
-text (`Local`), which is proved for the steps, for `natAt`, `intAt`, `natsAt`, `listAt`, `exact` and `skip`, and for the
-readers of strings, natural numbers, integers, Booleans and arrays of `FromText`. `keyAt` with `Name.is`, which a caller uses to dispatch on a
+(`line_inside` and `line_extract` in `JsonLibVerif/CursorLine.lean`, and `lineUnchecked_inside` after one test of `fits`): the
+bytes after the line are read only as terminators or white space, so that they can only cause a refusal. This holds for every
+reader that reads in a part of a text as in the text (`Local`), which is proved for the steps, for `natAt`, `intAt`, `natsAt`,
+`listAt`, `exact` and `skip`, and, as part of every instance of `FromJson`, for the readers from the text of the library and of
+derived types. `keyAt` with `Name.is`, which a caller uses to dispatch on a
 name, finds a member where `key` finds it, and only there (`keyAt_key`, `nameAt_keyAt` in `JsonLibVerif/CursorKeyAt.lean`). A caller that
 skips unknown members with `keyAt` and `skipAt` has to refuse repeated names itself.
 
@@ -779,11 +810,11 @@ and the change shows in the diff of the pull request.
 
 | | |
 |---|---|
-| Typed data | `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `fromJson?`, `toJsonString`; `deriving FromJson, ToJson`, `@[json_names]`, `@[json_strict]` |
+| Typed data | `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `fromSlice?`, `fromJson?`, `toJsonString`; `deriving FromJson, ToJson`, `@[json_names]`, `@[json_strict]` |
 | Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseBytes`, `Doc.parseStream`, `Doc.root`, `Doc.node?`, `Doc.decode?` |
 | Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `lookup?`, `decodeAt?`, `decode?`, `size`, `isString`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
 | Results | `Doc.Decode`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
-| Streams | `Reader` (`start`, `feed`, `finish`, `read`, `readSource`), `LineReader` (`start`, `feed`, `finish`, `read`, `readParallel`, `foldSource`), `Doc.foldLines`, `Doc.foldLinesOfFile`; `ArrayReader` (`start`, `feed`, `finish`, `foldPieces`, `read`, `foldSource`, `Fed`), `foldArray`, `foldArrayOfFile`, `ArrayAt`, `StreamOptions`, `StreamError`, `StreamEnd` |
+| Streams | `Reader` (`start`, `feed`, `finish`, `read`, `readSource`), `LineReader` (`start`, `feed`, `finish`, `read`, `readParallel`, `foldSource`), `Doc.foldLines`, `Doc.foldLinesOfFile`, `foldLines`, `foldLinesOfFile`, `readLinesParallel`; `ArrayReader` (`start`, `feed`, `finish`, `foldPieces`, `read`, `foldSource`, `Fed`), `foldArray`, `foldArrayOfFile`, `ArrayAt`, `StreamOptions`, `StreamError`, `StreamEnd` |
 | Trees, `Json` | `null`, `bool`, `number`, `str`, `arr`, `obj`; `num`, `num?`, `kind`, `bool?`, `str?`, `nat?`, `int?`, `elems?`; for proofs `casesNum` (what `cases` gives: a case `num n`), `num_or_not`, and the simp lemmas `num_inj`, `num?_num`, `number_eq_num`, `forall_ne_num`, `JsonNumber.forall_ne`, `num_ne_null` and the like; `parse`, `parseBytes`, `mkObj`, `members`, `get?`, `at?`, `find?`, `set`, `erase`, `modify`, `mergePatch`, `write`, `writeBytes`, `writeTo`, `appendTo`, `writeCanonical`, `isNull`; `==`, `hash`, coercions and literals, `json%`; `Names` (`keys`, `distinct`), `Names.ofKeys?` |
 | Numbers, `JsonNumber` | `neg`, `coeff`, `exp`, `reduced`; `make`, `ofInt`, `ofFloat?`, `zero`, `toInt?`, `toNat?`, `toRat`, `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`, `toUInt8?`, `toUInt16?`, `toUInt32?`, `toUInt64?`, `toUSize?`, `toInt8?`, `toInt16?`, `toInt32?`, `toInt64?`, `toISize?`, `toFloat`, `isShortest`; `compare`, `<`, `≤`, coercions from `Nat` and `Int`; `ConvertError` |
 | `JsonLib.Interop` | `Json.toLean`, `Json.toLeanUpTo?`, `Json.ofLean`, the same three for `JsonNumber`, `ToJson.ofLean`, `FromJson.ofLean` |
@@ -1031,6 +1062,14 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   of `f` and the end of `foldPieces` (`stream_source`). `lines_source` and `stream_source` hold in every lawful monad with
   `MonadTail`, `IO` among them; `pieces_source`, whose loop calls no function with effects, is stated in `StateM`. So the
   theorems on the readers hold for the loops, given the bytes of the stream in pieces.
+* Typed lines and parts of a text (`Guarantees.lean`, `JsonLib/Lines.lean`, `JsonLib/FromJson.lean`): `foldLines`,
+  `foldLinesOfFile` and `readLinesParallel` give what `Doc.foldLines`, `Doc.foldLinesOfFile` and `LineReader.read` give, with
+  each document decoded by `Doc.decode?` (`lines_typed`), so `lines`, `lines_position` and `lines_source` hold for them too;
+  `fromSlice?` gives what `fromBytes?` gives for the copy of the part (`slice_bytes`). Their compiled code reads a line or a part
+  in place, by theorems marked `csimp`, which rest on `slice_text`: for the reader from the text of every instance, if it reads a
+  value from `start` that ends by `stop`, followed by white space only, `fromBytes?` gives this value for the copy. This needs
+  that the reader reads in a part of a text as in the text (`Internal.Local`), which is a field of `Internal.FromText`: the
+  library proves it for its instances, and `deriving FromJson` for each derived type, with no obligation for the user.
 * The order of members in the tree of a text (`Json.parse_ordered`, `Says.toJson_ordered`): in every object that in which the names
   first occur, whichever of the members with a name is kept.
 * Changing a tree, for every tree: `mkObj` gives the value of the members with the last of repeated names
@@ -1102,10 +1141,10 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   reader returns. For a node in a member that the option for repeated names drops,
   `find?` with the path of the error may lead to another node or to nothing.
 * That the text of a part lies inside the text of the array or object.
-* The cursor (`JsonLib.Internal.Cursor`, internal and experimental): a guarantee in `ChallengeLib.lean`, which is about the
-  public interface only; the cursor has none yet. `line` on a whole text and on a line inside a larger text, and `keyAt` with
-  `Name.is`, are proved (`JsonLibVerif/Cursor.lean`, `CursorLine.lean`, `CursorKeyAt.lean`). That a malformed line is given
-  up within its own bytes is not proved, and not true: a reader may scan on into the following lines.
+* The cursor (`JsonLib.Internal.Cursor`, internal and experimental) is proved in `JsonLibVerif/Cursor.lean`, `CursorLine.lean` and
+  `CursorKeyAt.lean`, but has no guarantee in `ChallengeLib.lean`, since it is not part of the interface. Reading in place, which
+  typed lines and `fromSlice?` do, has one (`slice_text`). Not proved, and not true: that a reader gives up on a malformed line
+  within its own bytes; it may scan on into the following lines before it gives up.
 * The streams themselves: that `IO.FS.Stream.read` gives the next bytes of the stream, and an empty piece only at its end, and
   that `Internal.readLinePiece` (a `partial def`), from which `Doc.foldLines` without `blocks` takes its pieces, gives them up
   to the end of a line. The loops of `Doc.parseStream`, `Doc.foldLines` and `foldArray` are proved for pieces given by a

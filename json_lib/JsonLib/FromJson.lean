@@ -243,7 +243,8 @@ theorem Internal.readArray_eq {α : Type} [FromJson α] {d : Doc} (n : d.Node) (
 
 @[always_inline] instance {α : Type} [FromJson α] : FromJson (Array α) where
   read n := n.readArray α
-  fromText := ⟨Internal.arrayFromText (FromJson.fromText (α := α)).text, by exact Internal.arrayFromText_law (FromJson.fromText (α := α)).law Internal.readStep_pushes Internal.readArray_eq,
+  fromText := ⟨Internal.arrayFromText (FromJson.fromText (α := α)).text,
+    by exact Internal.arrayFromText_law (FromJson.fromText (α := α)).law Internal.readStep_pushes Internal.readArray_eq,
     Internal.arrayFromText_local (FromJson.fromText (α := α)).loc⟩
 
 @[always_inline] instance {α : Type} [FromJson α] : FromJson (List α) where
@@ -404,11 +405,12 @@ theorem Internal.directFits_of_sliceFits {input : ByteArray} {start stop : Nat} 
   cases rn <;> cases ls <;> simp_all [Internal.directFits]
 
 /-- Internal, not part of the interface, and may change: where the reader from the text, started at `start` in `input`, reads a
-value that ends by `stop`, followed by nothing but white space up to `stop`, it reads the same value in the copy of the part from
-`start` to `stop`, and reads it all. -/
+value that ends by `stop`, followed by nothing but white space up to `stop`, it reads the same value in the copy of the part
+from `start` to `stop`, and reads it all. -/
 theorem Internal.text_of_slice {α : Type} [inst : FromJson α] {input : ByteArray} {start stop : Nat} {o : ReadOptions}
     {x : α} {e : USize} (hf : Internal.sliceFits input start stop o = true)
-    (h : inst.fromText.text o input start.toUSize = .ok x e) (he : e.toNat ≤ stop) (hw : stop ≤ (Internal.skipWs input e).toNat) :
+    (h : inst.fromText.text o input start.toUSize = .ok x e) (he : e.toNat ≤ stop) (hw : stop ≤ (Internal.skipWs input
+        e).toNat) :
     inst.fromText.text o (input.extract start stop) 0 = .ok x (e - start.toUSize) ∧
       ¬ Internal.skipWs (input.extract start stop) (e - start.toUSize) < (input.extract start stop).usize := by
   have hf' := hf
@@ -432,7 +434,8 @@ part from `start` to `stop`. This needs only that the reader reads in a window a
 reader from the text has. -/
 theorem Internal.fromBytes?_of_slice {α : Type} [inst : FromJson α] {input : ByteArray} {start stop : Nat} {o : ReadOptions}
     {x : α} {e : USize} (hf : Internal.sliceFits input start stop o = true)
-    (h : inst.fromText.text o input start.toUSize = .ok x e) (he : e.toNat ≤ stop) (hw : stop ≤ (Internal.skipWs input e).toNat) :
+    (h : inst.fromText.text o input start.toUSize = .ok x e) (he : e.toNat ≤ stop) (hw : stop ≤ (Internal.skipWs input
+        e).toNat) :
     fromBytes? α (input.extract start stop) o = .ok x := by
   obtain ⟨h', hend⟩ := Internal.text_of_slice hf h he hw
   obtain ⟨d, hp, hr⟩ := Internal.parseBytes_of_text inst.fromText.law (Internal.directFits_of_sliceFits hf) h' hend
@@ -440,13 +443,14 @@ theorem Internal.fromBytes?_of_slice {α : Type} [inst : FromJson α] {input : B
   simp only [fromBytes?, hp, hr']
 
 /-- Internal, not part of the interface, and may change: `fromSlice?`, as it is compiled. Where the options allow it
-(`Internal.sliceFits`), the reader from the text runs in place; where it does not read the whole part, the part is copied and read
-by `fromBytes?`. -/
+(`Internal.sliceFits`), the reader from the text runs in place; where it does not read the whole part, the part is copied and
+read by `fromBytes?`. -/
 def Internal.fromSliceFast? (α : Type) [inst : FromJson α] (input : ByteArray) (start stop : Nat) (o : ReadOptions := {}) :
     Except ReadError α :=
   if Internal.sliceFits input start stop o then
     match inst.fromText.text o input start.toUSize with
-    | .ok x e => if e.toNat ≤ stop && stop ≤ (Internal.skipWs input e).toNat then .ok x else fromBytes? α (input.extract start stop) o
+    | .ok x e => if e.toNat ≤ stop && stop ≤ (Internal.skipWs input e).toNat then .ok x else fromBytes? α (input.extract
+        start stop) o
     | .fail => fromBytes? α (input.extract start stop) o
   else fromBytes? α (input.extract start stop) o
 
