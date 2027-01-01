@@ -63,27 +63,26 @@ def integerEnd (a : @& ByteArray) (i : USize) : USize :=
     else 0
   else 0
 
-/-- `fraction?`, inline where the byte after the digits is not `.`, `e` or `E`, as in most numbers. -/
+/-- `fraction?` at a `.`: the digits of the fraction, then perhaps an exponent. -/
+def fractionDot (a : @& ByteArray) (i : USize) : USize :=
+  let j := digits1 a (i + 1)
+  if j = 0 then 0 else exponent? a j
+
+/-- `fraction?`, inline where the byte after the digits is not `.`, `e` or `E`, as in most numbers. Where it is, one call, which
+does not look at that byte again. -/
 @[inline] def fractionFast? (a : @& ByteArray) (i : USize) : USize :=
   if h : i < a.usize then
     let b := a.uget i (lt_size h)
-    if b = 0x2E ∨ b = 0x65 ∨ b = 0x45 then fraction? a i else i
+    if b = 0x2E then fractionDot a i
+    else if b = 0x65 ∨ b = 0x45 then exponentEnd a (i + 1)
+    else i
   else i
 
 theorem fractionFast?_eq (a : ByteArray) (i : USize) : fractionFast? a i = fraction? a i := by
+  unfold fractionFast? fraction? fractionDot exponent?
   by_cases h : i < a.usize
-  · by_cases hc : a.uget i (lt_size h) = 0x2E ∨ a.uget i (lt_size h) = 0x65 ∨ a.uget i (lt_size h) = 0x45
-    · simp only [fractionFast?, dite_eq_left h, ite_eq_left hc]
-    · have h1 : ¬ a.uget i (lt_size h) = 0x2E := fun e => hc (.inl e)
-      have h2 : ¬ (a.uget i (lt_size h) = 0x65 ∨ a.uget i (lt_size h) = 0x45) := fun e => hc (.inr e)
-      rw [fractionFast?, dite_eq_left h]
-      dsimp only
-      rw [ite_eq_right hc, fraction?, dite_eq_left h]
-      dsimp only
-      rw [ite_eq_right h1, exponent?, dite_eq_left h]
-      dsimp only
-      rw [ite_eq_right h2]
-  · rw [fractionFast?, fraction?, dite_eq_right h, dite_eq_right h]
+  · simp only [dite_eq_left h]
+  · simp only [dite_eq_right h]
 
 /-- `integerEnd`, as it is compiled: inline, with a call only for a fraction or an exponent. -/
 @[inline] def integerEndFast (a : @& ByteArray) (i : USize) : USize :=
