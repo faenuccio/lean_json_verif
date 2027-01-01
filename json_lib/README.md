@@ -146,7 +146,8 @@ structure Loose where
 #guard toJsonString ({ size := none } : Loose) = "{\"size\":null}"
 ```
 
-`@[json_allow_unknown]` does not pass to the types of fields: each type decides for its own members. A name given twice in
+Both attributes may also be given to a type of another module, with `attribute [json_allow_unknown] T`, before its instances are
+derived. `@[json_allow_unknown]` does not pass to the types of fields: each type decides for its own members. A name given twice in
 one object is an error by default, in every type; with `repeatedNames := .keepLast` the last one counts (see
 [the options](#options-and-untrusted-input)).
 

@@ -443,4 +443,9 @@ theorem person_all_ok {z : Option Nat} : ∀ x : Person, Ok z x
 /-- What the private type `Hidden` is written as. -/
 def hiddenText (a : Nat) (b : Option Nat) : String := toJsonString (Hidden.mk a b)
 
+/-- A type without instances, to which a later module gives attributes and instances (`Examples.lean`). -/
+structure Elsewhere where
+  size : Option Nat
+  deriving Repr
+
 end JsonLib.ExampleTypes

@@ -37,7 +37,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(keys("bench/drivers/lean/Harness.lean"), everyone)
         v2 = keys("bench/drivers/lean/v2/Adapter.lean")
         self.assertTrue(v2 and all(next(s for s in steps() if f"step:{s.name}" == key).adapter == "v2" for key in v2))
-        self.assertIn("current", keys("bench/drivers/lean/new/Adapter.lean"))
+        self.assertIn("current", keys("bench/drivers/lean/strict/Adapter.lean"))
         self.assertEqual(keys("json_lib/JsonLib.lean"), {"current"})
 
     def test_representatives_cover_every_adapter_and_toolchain(self):

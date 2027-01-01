@@ -921,4 +921,10 @@ private def merged (target patch : Json) : String := (target.mergePatch patch).w
 #guard (json% {}).kind == .object && (json% null).kind == .null && (json% 1).kind == .number
 #guard toJsonString [1, 2] { layout := .indent } == "[\n  1,\n  2\n]" && toJsonString "é" { asciiOnly := true } == "\"\\u00e9\""
 
+-- `json_allow_unknown` and `json_null_as_none` may stand on a type of another module, before its instances are derived
+attribute [json_allow_unknown, json_null_as_none] ExampleTypes.Elsewhere
+deriving instance FromJson, ToJson for ExampleTypes.Elsewhere
+#guard read ExampleTypes.Elsewhere "{\"size\":null,\"other\":1}" = "{ size := none }"
+#guard toJsonString ({ size := none } : ExampleTypes.Elsewhere) = "{\"size\":null}"
+
 end JsonLib.Examples

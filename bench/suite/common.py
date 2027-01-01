@@ -150,7 +150,7 @@ class Step:
 
 
 # Our library as it is in this checkout, in both builds: `bench.py check current current-lean`. They are not in steps.toml, so nothing
-# measures or draws them by default; a command that names them adds them to the steps (`use_current`). The adapter `new` fits the
+# measures or draws them by default; a command that names them adds them to the steps (`use_current`). The adapter `strict` fits the
 # interface now, so if the library changes its interface, checking them fails until the adapter follows.
 CURRENT = {
     "current": {"title": "the library in this checkout"},
@@ -172,7 +172,7 @@ def steps():
     found = []
     entries = load("steps.toml")["step"]
     entries += [
-        {"commit": ".", "name": name, "directory": "json_lib", "package": "JsonLib", "adapter": "new", "modes": ["tree", "document"]} | CURRENT[name]
+        {"commit": ".", "name": name, "directory": "json_lib", "package": "JsonLib", "adapter": "strict", "modes": ["tree", "document"]} | CURRENT[name]
         for name in CURRENT
         if name in current_used
     ]

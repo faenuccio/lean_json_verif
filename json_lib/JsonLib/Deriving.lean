@@ -86,26 +86,44 @@ initialize jsonNamesAttr : ParametricAttribute (Array (Name × String)) ← regi
       return (xs.map (·.getId)).zip (ss.map (·.getString))
     | _ => throwError "expected `name => \"name in JSON\"`" }
 
-/-- Members with unknown names are skipped; without it they are errors. -/
-initialize jsonAllowUnknownAttr : TagAttribute ←
-  registerTagAttribute `json_allow_unknown "members with unknown names are skipped when this type is read from JSON"
-    (validate := fun T => (checkFirst `json_allow_unknown T).run')
+/-- The types that carry a tag: kept in an extension of their own, so that the tag can be given to a type of another module,
+before its instances are derived. -/
+def registerTypeTag (name extName : Name) (descr : String) : IO (SimplePersistentEnvExtension Name NameSet) := do
+  let ext ← registerSimplePersistentEnvExtension {
+    name := extName
+    addEntryFn := fun s n => s.insert n
+    addImportedFn := fun as => as.foldl (fun s a => a.foldl (fun s n => s.insert n) s) {} }
+  registerBuiltinAttribute {
+    name := name
+    descr := descr
+    add := fun T _ kind => do
+      unless kind == .global do throwError "`{name}` has to be global"
+      (checkFirst name T).run'
+      modifyEnv (ext.addEntry · T) }
+  return ext
+
+/-- Members with unknown names are skipped; without it they are errors. It may stand on a type of another module, with
+`attribute [json_allow_unknown] T`, before the instances of `T` are derived. -/
+initialize jsonAllowUnknownExt : SimplePersistentEnvExtension Name NameSet ←
+  registerTypeTag `json_allow_unknown `JsonLib.Deriving.jsonAllowUnknownExt "members with unknown names are skipped when this type is read from JSON"
 
 /-- Whether a member with an unknown name is an error: unless the type has `json_allow_unknown`, or inherits it from a
 structure. -/
 def isStrict (T : Name) : MetaM Bool := do
-  return !(← withParents T).any (jsonAllowUnknownAttr.hasTag (← getEnv))
+  let tagged := jsonAllowUnknownExt.getState (← getEnv)
+  return !(← withParents T).any tagged.contains
 
 /-- `null` is `none` for a field of a type `Option α`, as an absent member is, and a derived writer writes `none` as `null`, as Lean
-core does: except for a field with a question mark at the end of its name, which is left out. -/
-initialize jsonNullAsNoneAttr : TagAttribute ←
-  registerTagAttribute `json_null_as_none
+core does: except for a field with a question mark at the end of its name, which is left out. It may stand on a type of another
+module, as `json_allow_unknown` may. -/
+initialize jsonNullAsNoneExt : SimplePersistentEnvExtension Name NameSet ←
+  registerTypeTag `json_null_as_none `JsonLib.Deriving.jsonNullAsNoneExt
     "`null` and an absent member are both `none` for a field of a type `Option α`, and `none` is written as in Lean core"
-    (validate := fun T => (checkFirst `json_null_as_none T).run')
 
 /-- Whether the type has `json_null_as_none`, or inherits it from a structure. -/
 def nullAsNone (T : Name) : MetaM Bool := do
-  return (← withParents T).any (jsonNullAsNoneAttr.hasTag (← getEnv))
+  let tagged := jsonNullAsNoneExt.getState (← getEnv)
+  return (← withParents T).any tagged.contains
 
 /-- The type inside, for a field or named argument of the type `T` of a type `Option α` that is read as `Internal.OptionField α`
 and left out for `none`: unless `T` has `json_null_as_none`. -/
