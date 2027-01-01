@@ -104,6 +104,15 @@ def tree (s : String) (o : ReadOptions := {}) : String :=
 #guard tree "[1,\"x\\ud800\"]" = "line 1, column 6: lone surrogate (code unit 55296)"
 #guard tree "\"x\\ud800\\ud83d\\ude00\"" { loneSurrogates := .replace } = "\"x\uFFFD😀\""
 #guard (Doc.parse "{\"\\ud800\":1,\"\\udc00\":2}" { repeatedNames := .reject }).isOk
+-- the check of names in the text: objects of many names, names of one length, long names, and names with escapes
+#guard let names (n : Nat) := (List.range n).map fun i => s!"\"k{i}\":{i}"
+  (List.range 80).all fun m => let n := m + 1
+    (Doc.parse ("{" ++ ",".intercalate (names n) ++ "}")).isOk &&
+      !(Doc.parse ("{" ++ ",".intercalate (names n ++ [s!"\"k{n / 2}\":0"]) ++ "}")).isOk
+#guard !(Doc.parse "{\"ab\":1,\"ba\":2,\"ab\":3}").isOk && (Doc.parse "{\"ab\":1,\"ba\":2,\"aa\":3}").isOk
+#guard let long (c : Char) := "".pushn 'x' 200 |>.push c
+  (Doc.parse s!"\{\"{long 'a'}\":1,\"{long 'b'}\":2}").isOk && !(Doc.parse s!"\{\"{long 'a'}\":1,\"{long 'a'}\":2}").isOk
+#guard !(Doc.parse "{\"a\":1,\"b\":{\"c\":1},\"\\u0061\":2}").isOk && (Doc.parse "{\"\":1,\"a\":{\"\":2}}").isOk
 #guard !(Doc.parse "{\"\\ud800\":1,\"\\uD800\":2}" { repeatedNames := .reject }).isOk
 #guard !(Doc.parse "{\"\\ud800\":1,\"\\udc00\":2}"
   { repeatedNames := .reject, loneSurrogates := .replace }).isOk
