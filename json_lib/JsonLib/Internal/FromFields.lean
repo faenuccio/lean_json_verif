@@ -76,6 +76,42 @@ there is none. -/
     if a.uget j (lt_size h) = 0x7D then j + 1 else 0
   else 0
 
+/-- Every byte of `s` stands for itself in a string (`isPlain`: ASCII, and no control character, `"` or `\`): the text
+`"s"` is a string without escapes, and it is `s`. -/
+def plainName (s : @& String) : Bool := s.toUTF8.data.all isPlain
+
+/-- After the quote at `q`, the bytes of `s`, a quote, and a colon: the position after the colon; 0 if not. For a `plainName`
+this is `nameFrom`, with no call of `stringEnd`: the quote ends the string, and the bytes between are those of `s`, without
+escapes. The end is computed in `USize`: the size of `s` below that of `a` and `q < k` rule out that it wraps around where
+`a.size < USize.size`, so that `k` is the end in `Nat` (`rawNameFrom_eq`). -/
+@[inline] def rawNameFrom (a : @& ByteArray) (q : USize) (s : @& String) : USize :=
+  let k := q + 1 + s.utf8ByteSize.toUSize
+  if h : s.utf8ByteSize < a.size ∧ q < k ∧ k < a.usize then
+    if a.uget k (lt_size h.2.2) = 0x22 ∧ equalFrom a (q + 1) s 0 then
+      let c := skipWs a (k + 1)
+      if hc : c < a.usize then
+        if a.uget c (lt_size hc) = 0x3A then c + 1 else 0
+      else 0
+    else 0
+  else 0
+
+/-- `nameAt`, where it answers, for a name `s` without escapes in the text: the next member has the name `s`, and the position
+of its value; 0 if not, or if the name in the text has escapes. After the `{` if `first`, else after a value, so that a `,`
+comes first. A `plainName` is compared byte for byte (`rawNameFrom`), with no call of `stringEnd`; any other name as `nameAt`
+compares it. Where it answers, it answers as `nameAt` does (`plainNameAt_eq`). -/
+@[inline] def plainNameAt (a : @& ByteArray) (cur : USize) (first : Bool) (s : @& String) : USize :=
+  if plainName s then
+    let j := skipWs a cur
+    if h : j < a.usize then
+      if first || a.uget j (lt_size h) == 0x2C then
+        let q := if first then j else skipWs a (j + 1)
+        if hq : q < a.usize then
+          if a.uget q (lt_size hq) = 0x22 then rawNameFrom a q s else 0
+        else 0
+      else 0
+    else 0
+  else nameAt a cur first s
+
 /-! ## Skipping a value -/
 
 /-- After `i` a string, number, `null`, `true` or `false`: the position after it; 0 if there is none. -/
@@ -231,7 +267,7 @@ field costs a comparison. -/
     match r o a v with
     | .ok x e =>
       let c := match next with
-        | some s => nameAt a e false s
+        | some s => plainNameAt a e false s
         | none => closeAt a e
       if c ≠ 0 then k x c (i + 1) else withNext (nextMember a names skip (i + 1) e false) (k x)
     | .fail => .fail
@@ -255,7 +291,7 @@ computed once. -/
       if a.uget j (lt_size h) = 0x7B then
         if Doc.Node.distinctNames names && names.size < 4294967296 then
           let c := match first with
-            | some s => nameAt a (j + 1) true s
+            | some s => plainNameAt a (j + 1) true s
             | none => 0
           if c ≠ 0 then body o a c 0
           else
@@ -358,6 +394,216 @@ theorem ignoresUnknown {α : Type} : true = true → (none : Option α) = none :
 
 /-- No member is skipped. -/
 theorem skipsNone {α : Type} (u : Option α) : false = true → u = none := fun h => nomatch h
+
+/-! ## Names compared byte for byte -/
+
+namespace RawName
+
+theorem uget_eq {a : ByteArray} {i : USize} (h : i < a.usize) : a.uget i (lt_size h) = a[i.toNat]'(lt_size h) := rfl
+
+theorem usize_toNat_lt {a : ByteArray} (hs : a.size < USize.size) {n : Nat} (h : n < a.size) : n.toUSize.toNat = n :=
+  USize.toNat_ofNat_of_lt' (by omega)
+
+/-- `plainEnd` runs over plain bytes to the first byte that is not. -/
+theorem plainEnd_run {a : ByteArray} : ∀ (n : Nat) {i k : USize}, k.toNat = i.toNat + n →
+    (∀ m, i.toNat ≤ m → m < k.toNat → ∃ h : m < a.size, isPlain a[m] = true) →
+    ∀ (hk : k < a.usize), isPlain (a.uget k (lt_size hk)) = false → plainEnd a i = k
+  | 0, i, k, e, _, hk, hb => by
+    have : k = i := USize.toNat_inj.1 (by omega)
+    subst this
+    rw [plainEnd, dite_eq_left hk, ite_eq_right (by simp [hb])]
+  | n + 1, i, k, e, hp, hk, hb => by
+    obtain ⟨hi, hbi⟩ := hp i.toNat (Nat.le_refl _) (by omega)
+    have hiu : i < a.usize := by
+      rw [USize.lt_iff_toNat_lt] at hk ⊢; omega
+    rw [plainEnd, dite_eq_left hiu, ite_eq_left (by rw [uget_eq hiu]; exact hbi)]
+    exact plainEnd_run n (by rw [toNat_succ hiu]; omega)
+      (fun m h1 h2 => hp m (by rw [toNat_succ hiu] at h1; omega) h2) hk hb
+
+/-- The bytes of `s` stand at `p`, where `equalFrom` says so. -/
+theorem bytes_of_equalFrom {a : ByteArray} {s : String} {p : USize} (hs : a.size < USize.size) (h : equalFrom a p s 0 = true)
+    (hn : p.toNat + s.utf8ByteSize ≤ a.size) :
+    ∀ m (hm : m < s.utf8ByteSize), ∃ h : p.toNat + m < a.size, a[p.toNat + m] = s.toByteArray[m]'(by simpa using hm) := by
+  intro m hm
+  have hlt : p.toNat + m < a.size := by omega
+  refine ⟨hlt, ?_⟩
+  have := equalFrom_get h hs m (Nat.zero_le _) hm (by simpa using hlt)
+  simp only [Nat.sub_zero] at this
+  rw [getElem?_pos a _ hlt, getElem?_pos s.toByteArray _ (by simpa using hm)] at this
+  exact Option.some.inj this
+
+theorem plain_bytes {s : String} (hp : plainName s = true) :
+    ∀ m (h : m < s.toByteArray.size), isPlain s.toByteArray[m] = true := by
+  intro m h
+  simp only [plainName, Array.all_eq_true] at hp
+  exact hp m h
+
+/-- A plain name `s` at `p`, followed by a quote at `n`: the string from `p` ends there, without escapes. -/
+theorem stringEnd_plain {a : ByteArray} {s : String} {p : USize} {n : Nat} (hs : a.size < USize.size) (hp : plainName s = true)
+    (hn : n = p.toNat + s.utf8ByteSize) (hlt : n < a.size) (hq : a[n] = 0x22) (he : equalFrom a p s 0 = true) :
+    stringEnd a p false = 2 * (n + 1) := by
+  have hnu : n.toUSize.toNat = n := usize_toNat_lt hs hlt
+  have hk : n.toUSize < a.usize := by
+    rw [USize.lt_iff_toNat_lt, hnu]; simpa [ByteArray.usize, Nat.toUSize, USize.toNat_ofNat_of_lt' hs] using hlt
+  have hb : a.uget n.toUSize (lt_size hk) = 0x22 := by rw [uget_eq hk]; simp only [hnu]; exact hq
+  have hpl : plainEnd a p = n.toUSize := by
+    refine plainEnd_run s.utf8ByteSize (by rw [hnu]; omega) (fun m h1 h2 => ?_) hk (by rw [hb]; decide)
+    rw [hnu] at h2
+    obtain ⟨hm, hv⟩ := bytes_of_equalFrom hs he (by omega) (m - p.toNat) (by omega)
+    refine ⟨by omega, ?_⟩
+    have e : p.toNat + (m - p.toNat) = m := by omega
+    simp only [e] at hv
+    rw [hv]; exact plain_bytes hp _ _
+  rw [stringEnd, hpl, dite_eq_left hk, ite_eq_left hb, toNat_succ hk, hnu]
+  simp
+
+theorem toUSize_succ_nat {a : ByteArray} (hs : a.size < USize.size) {n : Nat} (h : n < a.size) :
+    (n + 1).toUSize = n.toUSize + 1 := by
+  apply USize.toNat_inj.1
+  have h1 : (n + 1).toUSize.toNat = n + 1 := USize.toNat_ofNat_of_lt' (by omega)
+  have hk : n.toUSize < a.usize := by
+    rw [USize.lt_iff_toNat_lt, usize_toNat_lt hs h]; simpa [ByteArray.usize, Nat.toUSize, USize.toNat_ofNat_of_lt' hs] using h
+  rw [h1, toNat_succ hk, usize_toNat_lt hs h]
+
+theorem add_mod_size {x y S : Nat} (hx : x < S) (hy : y < S) : (x + y) % S = if x + y < S then x + y else x + y - S := by
+  split
+  · exact Nat.mod_eq_of_lt (by assumption)
+  · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
+
+/-- The end `q + 1 + m` of a name computed in `USize`, as `rawNameFrom` and `rawStringFrom` do: where `a.size < USize.size`,
+their test (`m` below the size of `a`, no wrap around, below the size of `a`) is that the end in `Nat` is below the size of `a`,
+and then the two ends are the same. -/
+theorem raw_end {a : ByteArray} (hs : a.size < USize.size) (q : USize) (m : Nat) :
+    ((m < a.size ∧ q < q + 1 + m.toUSize ∧ q + 1 + m.toUSize < a.usize) ↔ q.toNat + 1 + m < a.size) ∧
+    (q.toNat + 1 + m < a.size → q + 1 + m.toUSize = (q.toNat + 1 + m).toUSize) := by
+  have hq := q.toNat_lt_size
+  have ha : a.usize.toNat = a.size := by simp [ByteArray.usize, Nat.toUSize, USize.toNat_ofNat_of_lt' hs]
+  have h1 : (1 : USize).toNat = 1 := USize.toNat_one
+  have hk : ∀ hm : m < USize.size, (q + 1 + m.toUSize).toNat =
+      if q.toNat + 1 < USize.size then
+        (if q.toNat + 1 + m < USize.size then q.toNat + 1 + m else q.toNat + 1 + m - USize.size)
+      else m := by
+    intro hm
+    rw [USize.toNat_add, USize.toNat_add, h1, Nat.toUSize, USize.toNat_ofNat_of_lt' hm]
+    have e : (2 : Nat) ^ System.Platform.numBits = USize.size := rfl
+    simp only [e]
+    by_cases c1 : q.toNat + 1 < USize.size
+    · simp only [c1, ↓reduceIte, Nat.mod_eq_of_lt c1, add_mod_size c1 hm]
+    · rw [show q.toNat + 1 = USize.size by omega, Nat.mod_self, Nat.zero_add, Nat.mod_eq_of_lt hm, ite_eq_right
+        (Nat.lt_irrefl _)]
+  constructor
+  · constructor
+    · rintro ⟨hm, hlt, hka⟩
+      have hm' : m < USize.size := by omega
+      rw [USize.lt_iff_toNat_lt, hk hm'] at hlt
+      rw [USize.lt_iff_toNat_lt, hk hm', ha] at hka
+      by_cases c1 : q.toNat + 1 < USize.size <;> by_cases c2 : q.toNat + 1 + m < USize.size <;>
+        simp only [c1, c2, ↓reduceIte] at hlt hka <;> omega
+    · intro h
+      have hm' : m < USize.size := by omega
+      have c1 : q.toNat + 1 < USize.size := by omega
+      have c2 : q.toNat + 1 + m < USize.size := by omega
+      refine ⟨by omega, ?_, ?_⟩
+      · rw [USize.lt_iff_toNat_lt, hk hm']; simp only [c1, c2, ↓reduceIte]; omega
+      · rw [USize.lt_iff_toNat_lt, hk hm', ha]; simp only [c1, c2, ↓reduceIte]; omega
+  · intro h
+    have hm' : m < USize.size := by omega
+    have c1 : q.toNat + 1 < USize.size := by omega
+    have c2 : q.toNat + 1 + m < USize.size := by omega
+    apply USize.toNat_inj.1
+    rw [hk hm', Nat.toUSize, USize.toNat_ofNat_of_lt' c2]; simp only [c1, c2, ↓reduceIte]
+
+theorem uget_of_toNat {a : ByteArray} {n : Nat} : ∀ (i : USize) (h : i.toNat < a.size), i.toNat = n →
+    ∃ hn : n < a.size, a.uget i h = a[n] := by
+  intro i h e; subst e; exact ⟨h, rfl⟩
+
+/-- `rawNameFrom`, with its end in `Nat`. -/
+theorem rawNameFrom_eq {a : ByteArray} (hs : a.size < USize.size) (q : USize) (s : String) :
+    rawNameFrom a q s =
+      if h : q.toNat + 1 + s.utf8ByteSize < a.size then
+        if a[q.toNat + 1 + s.utf8ByteSize] = 0x22 ∧ equalFrom a (q + 1) s 0 then
+          let c := skipWs a ((q.toNat + 1 + s.utf8ByteSize).toUSize + 1)
+          if hc : c < a.usize then
+            if a.uget c (lt_size hc) = 0x3A then c + 1 else 0
+          else 0
+        else 0
+      else 0 := by
+  obtain ⟨hiff, heq⟩ := raw_end hs q s.utf8ByteSize
+  unfold rawNameFrom
+  dsimp only
+  by_cases hn : q.toNat + 1 + s.utf8ByteSize < a.size
+  · rw [dite_eq_left (hiff.2 hn), dite_eq_left hn]
+    have hu : (q.toNat + 1 + s.utf8ByteSize).toUSize.toNat = q.toNat + 1 + s.utf8ByteSize := usize_toNat_lt hs hn
+    simp only [heq hn, (uget_of_toNat _ (by rw [hu]; exact hn) hu).2]
+  · rw [dite_eq_right (mt hiff.1 hn), dite_eq_right hn]
+
+/-- `rawNameFrom` is `nameFrom` for a plain name, where it answers. -/
+theorem nameFrom_raw {a : ByteArray} {i : USize} {s : String} (hs : a.size < USize.size) (hp : plainName s = true)
+    (hq : skipWs a i < a.usize) (hb : a.uget (skipWs a i) (lt_size hq) = 0x22) (h : rawNameFrom a (skipWs a i) s ≠ 0) :
+    nameFrom a i s = rawNameFrom a (skipWs a i) s := by
+  rw [rawNameFrom_eq hs] at h ⊢
+  dsimp only at h ⊢
+  split at h
+  case isFalse => exact absurd rfl h
+  next hn =>
+  split at h
+  case isFalse => exact absurd rfl h
+  next hc =>
+  rw [dite_eq_left hn, ite_eq_left hc]
+  have hv := stringEnd_plain hs hp (p := skipWs a i + 1) (n := (skipWs a i).toNat + 1 + s.utf8ByteSize)
+    (by rw [toNat_succ hq]) hn hc.1 hc.2
+  have he : (stringEnd a (skipWs a i + 1) false / 2).toUSize = ((skipWs a i).toNat + 1 + s.utf8ByteSize).toUSize + 1 := by
+    rw [hv, show 2 * ((skipWs a i).toNat + 1 + s.utf8ByteSize + 1) / 2 = (skipWs a i).toNat + 1 + s.utf8ByteSize + 1 by omega,
+      toUSize_succ_nat hs hn]
+  have hlt : i < (stringEnd a (skipWs a i + 1) false / 2).toUSize := by
+    rw [he, USize.lt_iff_toNat_lt, ← toUSize_succ_nat hs hn, USize.toNat_ofNat_of_lt' (by omega)]
+    have := le_skipWs a i; omega
+  have hname : nameIs a (skipWs a i) (stringEnd a (skipWs a i + 1) false) s = true := by
+    simp only [nameIs, hv, Bool.and_eq_true, beq_iff_eq, toNat_succ hq]
+    refine ⟨⟨by omega, by omega⟩, hc.2⟩
+  simp only [nameFrom, memberFrom]
+  rw [dite_eq_left hq, ite_eq_left hb, ite_eq_left ⟨hlt, hname⟩, he]
+
+/-- Where `plainNameAt` answers, it answers as `nameAt` does. -/
+theorem plainNameAt_eq {a : ByteArray} {cur : USize} {first : Bool} {s : String} (hs : a.size < USize.size)
+    (h : plainNameAt a cur first s ≠ 0) : plainNameAt a cur first s = nameAt a cur first s := by
+  by_cases hp : plainName s = true
+  case neg => simp only [plainNameAt, hp, Bool.false_eq_true, ite_false]
+  simp only [plainNameAt, hp, ite_true] at h ⊢
+  split at h
+  case isFalse => exact absurd rfl h
+  next hj =>
+  simp only [nameAt, memberAt]
+  rw [dite_eq_left hj]
+  cases first with
+  | true =>
+    simp only [Bool.true_or, ite_true, dite_eq_left hj] at h ⊢
+    by_cases hb : a.uget (skipWs a cur) (lt_size hj) = 0x22
+    case neg => rw [ite_eq_right hb] at h; exact absurd rfl h
+    rw [ite_eq_left hb] at h ⊢
+    have hw : skipWs a (skipWs a cur) = skipWs a cur := by
+      rw [skipWs, dite_eq_left hj, ite_eq_right (by rw [hb]; decide)]
+    have hnb : ¬ a.uget (skipWs a cur) (lt_size hj) = 0x7D := by rw [hb]; decide
+    rw [ite_eq_right hnb]
+    have hq' : skipWs a (skipWs a cur) < a.usize := by rw [hw]; exact hj
+    have hb' : a.uget (skipWs a (skipWs a cur)) (lt_size hq') = 0x22 := by simp only [hw]; exact hb
+    have h' : rawNameFrom a (skipWs a (skipWs a cur)) s ≠ 0 := by simp only [hw]; exact h
+    rw [nameFrom_raw hs hp hq' hb' h', hw]
+  | false =>
+    simp only [Bool.false_or, Bool.false_eq_true, ite_false] at h ⊢
+    split at h
+    case isFalse => exact absurd rfl h
+    next hf =>
+    split at h
+    case isFalse => exact absurd rfl h
+    next hq =>
+    split at h
+    case isFalse => exact absurd rfl h
+    next hb =>
+    rw [ite_eq_left hf, dite_eq_left hq, ite_eq_left hb, dite_eq_left hj,
+      ite_eq_left (beq_iff_eq.mp hf), nameFrom_raw hs hp hq hb h]
+
+end RawName
 
 /-! ## Lemmas -/
 
@@ -827,6 +1073,13 @@ theorem name_next {i0 cur : USize} {first : Bool} {t0 tk : Array Nat} {i : Nat} 
   exact ⟨tk, cur, first, hat, hlt0, Nat.le_refl _, fun _ _ => rfl, .refl _, fun h => absurd h (by omega), Nat.le_of_lt hi,
     fun h => absurd h (by omega), fun _ => ⟨y, fun d p hd hp => by rw [hni]; exact hname d p hd hp, hgo⟩⟩
 
+theorem key_next {i0 cur : USize} {first : Bool} {t0 tk : Array Nat} {i : Nat} {s : String} (hs : a.size < USize.size)
+    (hat : At a i0 t0 cur first tk) (hn : names[i]? = some s) (hc : plainNameAt a cur first s ≠ 0) :
+    Next a names skip i0 t0 tk (plainNameAt a cur first s) i := by
+  have e := RawName.plainNameAt_eq hs hc
+  rw [e] at hc ⊢
+  exact name_next hs hat hn hc
+
 theorem nextMember_spec (hs : a.size < USize.size) {hint : Nat} (hh : hint ≤ names.size) {i0 : USize} {t0 : Array Nat}
     (cur : USize) (first : Bool) {tk : Array Nat} (hat : At a i0 t0 cur first tk)
     (hne : nextMember a names skip hint cur first ≠ 0) :
@@ -978,7 +1231,7 @@ theorem fieldLaw {β γ : Type} [FromJson β] {o : ReadOptions} {i : Nat} {name 
       | some s =>
         simp only at h
         split at h
-        · next hc => exact ⟨_, _, h, Nat.le_refl _, name_next hs hat2 hnxt hc⟩
+        · next hc => exact ⟨_, _, h, Nat.le_refl _, key_next hs hat2 hnxt hc⟩
         · next hc0 =>
           have hne : nextMember a names skip (n + 1) e1 false ≠ 0 := by
             intro h0; simp only [withNext, h0, ite_true] at h; cases h
@@ -1152,7 +1405,7 @@ theorem objectLaw {γ : Type} {unknown : Option (String → DecodeError.Kind)} {
     | some s =>
       simp only at h
       split at h
-      · next hc => exact ⟨_, _, h, name_next hs hat hfirst hc⟩
+      · next hc => exact ⟨_, _, h, key_next hs hat hfirst hc⟩
       · exact hclose h
     | none =>
       simp only [ne_eq, not_true_eq_false, ite_false] at h

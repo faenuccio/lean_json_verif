@@ -81,40 +81,10 @@ every line it reads. -/
     if a.uget j (lt_size h) = 0x7B then j + 1 else 0
   else 0
 
-/-- Every byte of `s` stands for itself in a string (`isPlain`: ASCII, and no control character, `"` or `\`): the text
-`"s"` is a string without escapes, and it is `s`; `plainEnd` runs over it to the quote. -/
-def plainName (s : @& String) : Bool := s.toUTF8.data.all isPlain
-
-/-- After the quote at `q`, the bytes of `s`, a quote, and a colon: the position after the colon; 0 if not. For a `plainName`
-this is `nameFrom`, with no call of `stringEnd`: the quote ends the string, and the bytes between are those of `s`, without
-escapes. The end is computed in `USize`: the size of `s` below that of `a` and `q < k` rule out that it wraps around where
-`a.size < USize.size` (which `fits` tests), so that `k` is the end in `Nat` (`rawNameFrom_eq` in the proof package). -/
-@[inline] def rawNameFrom (a : @& ByteArray) (q : USize) (s : @& String) : USize :=
-  let k := q + 1 + s.utf8ByteSize.toUSize
-  if h : s.utf8ByteSize < a.size ∧ q < k ∧ k < a.usize then
-    if a.uget k (lt_size h.2.2) = 0x22 ∧ equalFrom a (q + 1) s 0 then
-      let c := skipWs a (k + 1)
-      if hc : c < a.usize then
-        if a.uget c (lt_size hc) = 0x3A then c + 1 else 0
-      else 0
-    else 0
-  else 0
-
 /-- The next member has the name `s`, without escapes: the position of its value; 0 if not. After the `{` if `first`, else
 after a value, so that a `,` comes first. A `plainName` is compared byte for byte (`rawNameFrom`); any other name as
-`nameAt` compares it. -/
-@[inline] def key (a : @& ByteArray) (cur : USize) (first : Bool) (s : @& String) : USize :=
-  if plainName s then
-    let j := skipWs a cur
-    if h : j < a.usize then
-      if first || a.uget j (lt_size h) == 0x2C then
-        let q := if first then j else skipWs a (j + 1)
-        if hq : q < a.usize then
-          if a.uget q (lt_size hq) = 0x22 then rawNameFrom a q s else 0
-        else 0
-      else 0
-    else 0
-  else nameAt a cur first s
+`nameAt` compares it (`JsonLib.Internal.plainNameAt`). -/
+@[inline] def key (a : @& ByteArray) (cur : USize) (first : Bool) (s : @& String) : USize := plainNameAt a cur first s
 
 /-- The object ends after `cur`: the position after the `}`; 0 if not. -/
 @[inline] def closeObj (a : @& ByteArray) (cur : USize) : USize := closeAt a cur

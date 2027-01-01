@@ -253,4 +253,29 @@ def directFits (a : ByteArray) (o : ReadOptions) : Bool :=
   o.limits == {} && o.loneSurrogates != .reject && o.repeatedNames != .reject && !(o.skipBom && a.extract 0 3 == bom) &&
     decide (a.size < USize.size)
 
+/-- `directFits`, as it is compiled: each field tested on its own, with no comparison of structures, as `Cursor.fits` does. -/
+@[inline] def directFitsFast (a : ByteArray) (o : ReadOptions) : Bool :=
+  o.limits.maxBytes.isNone && o.limits.maxDepth.isNone && o.limits.maxDigits.isNone && o.limits.maxStringLength.isNone &&
+    (match o.loneSurrogates with | .reject => false | _ => true) &&
+    (match o.repeatedNames with | .reject => false | _ => true) && !(o.skipBom && a.extract 0 3 == bom) &&
+    decide (a.size < USize.size)
+
+theorem limits_beq_default (l : Limits) :
+    (l == {}) = (l.maxBytes.isNone && l.maxDepth.isNone && l.maxDigits.isNone && l.maxStringLength.isNone) := by
+  rcases l with ⟨b, d, g, st⟩
+  rw [Bool.eq_iff_iff]
+  simp only [beq_iff_eq, Bool.and_eq_true, Option.isNone_iff_eq_none]
+  constructor
+  · intro h
+    cases h
+    exact ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩
+  · rintro ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩
+    rfl
+
+@[csimp] theorem directFits_fast : @directFits = @directFitsFast := by
+  funext a o
+  rcases o with ⟨rn, ls, l, sb⟩
+  simp only [directFits, directFitsFast, limits_beq_default, Bool.and_assoc]
+  cases rn <;> cases ls <;> rfl
+
 end JsonLib.Internal
