@@ -342,7 +342,7 @@ theorem fieldText_eq {β γ : Type} (o : ReadOptions) (a : ByteArray) (names : A
         match r o a v with
         | .ok x e =>
           if nameOrClose a e next ≠ 0 then k x (nameOrClose a e next) (i + 1)
-          else withNext (nextMember a names skip (i + 1) e false) (k x)
+          else withNext (nextMember a names (skipFor o skip) (i + 1) e false) (k x)
         | .fail => .fail
       else
         match dflt with
@@ -443,7 +443,7 @@ theorem objectText_eq {γ : Type} (names : Array String) (skip : Bool) (first : 
                 match dflts with
                 | some x => .ok x (closeAt a (skipWs a i + 1))
                 | none => .fail
-              else withNext (nextMember a names skip 0 (skipWs a i + 1) true) (body o a)
+              else withNext (nextMember a names (skipFor o skip) 0 (skipWs a i + 1) true) (body o a)
           else .fail
         else .fail
       else .fail := by

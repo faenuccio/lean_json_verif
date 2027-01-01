@@ -251,11 +251,11 @@ theorem decodeIn?_of_text {α : Type} [inst : FromJson α] {o : ReadOptions} {nu
   have hf0 := hf
   simp only [sliceFits, Bool.and_eq_true, decide_eq_true_eq] at hf0
   obtain ⟨h', hend⟩ := text_of_slice hf h he (skipWs_of_wsTo hf0.1.1.2 hf0.2 hw)
-  obtain ⟨d, hp, hr⟩ := parseBytes_of_text_above inst.fromText.law (directFits_of_sliceFits hf) h' hend
+  obtain ⟨d, hp, hr⟩ := parseBytes_of_text_above inst.fromText.law (textFits_of_sliceFits hf) h' hend
   have hsf := hf
   simp only [sliceFits, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', options_limits_tl,
     Option.isNone_iff_eq_none] at hsf
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hm, -⟩, -⟩, -⟩, -⟩, -⟩, hbom⟩, hs⟩, h1⟩, h2⟩ := hsf
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hm, -⟩, -⟩, -⟩, -⟩, hbom⟩, hs⟩, h1⟩, h2⟩ := hsf
   have hx : extend o line piece i j = piece.extract i j := by
     simp only [extend, hm, join, hl, ite_true]
   have hi : i.toUSize.toNat = i := USize.toNat_ofNat_of_lt' (by omega)

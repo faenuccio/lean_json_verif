@@ -43,7 +43,7 @@ last bytes. -/
   else (n.toUInt64 * 5 + (byteAt a (j + 1)).toUInt64 * 7 + (byteAt a (e - 2)).toUInt64 * 31) &&& 63
 
 /-- The first entry of the innermost open object. -/
-@[inline] def firstName (st : Stack) : Nat :=
+@[inline] def openFirstName (st : Stack) : Nat :=
   match st with
   | .object o _ => o + 1
   | _ => 0
@@ -102,7 +102,7 @@ def goNames (a : @& ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stac
               if v % 2 = 0 ∧ mask != 0xFFFFFFFFFFFFFFFF then
                 let s := wordSig a j e
                 if (mask >>> s) &&& 1 != 0 then
-                  if earlierSameFast a t p (firstName st) = 0 then goNames a .value (c + 1) t st mask saved
+                  if earlierSameFast a t p (openFirstName st) = 0 then goNames a .value (c + 1) t st mask saved
                   else (go a .value (c + 1) t st, false)
                 else goNames a .value (c + 1) t st (mask ||| (1 <<< s)) saved
               else (go a .value (c + 1) t st, false)

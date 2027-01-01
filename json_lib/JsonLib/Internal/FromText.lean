@@ -248,15 +248,16 @@ theorem parseBytes_of_text {α : Type u} {read : {d : Doc} → d.Node → d.Deco
 /-- `parseBytes_of_text`, also for the document with any number of lines above it, as a line of JSON Lines has: `read` does
 not look at the lines above, where it reads a value that the reader from the text read. -/
 theorem parseBytes_of_text_above {α : Type u} {read : {d : Doc} → d.Node → d.Decode α} {f : TextReader α} (hf : TextLaw read f)
-    {a : ByteArray} {o : ReadOptions} {x : α} {e : USize} (hfit : directFits a o = true) (h : f o a 0 = .ok x e)
+    {a : ByteArray} {o : ReadOptions} {x : α} {e : USize} (hfit : textFits a o = true) (h : f o a 0 = .ok x e)
     (hend : ¬ skipWs a e < a.usize) :
     ∃ d : Doc, Doc.parseBytes a o = .ok d ∧ ∀ k, read ({ d with above := k } : Doc).root = .ok x := by
-  simp only [directFits, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, Bool.not_eq_true', decide_eq_true_eq] at hfit
-  obtain ⟨⟨⟨⟨hl, hls⟩, hrn⟩, hbom⟩, hs⟩ := hfit
-  obtain ⟨T, -, hgo, hread⟩ := hf.holds h hs (Array.mkEmpty (reserved a.size))
+  simp only [textFits, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, Bool.not_eq_true', decide_eq_true_eq] at hfit
+  obtain ⟨⟨⟨hl, hls⟩, hbom⟩, hs⟩ := hfit
+  obtain ⟨T, hgr, hgo, hread⟩ := hf.holds h hs (Array.mkEmpty (reserved a.size))
   have hidx : indexText a = .complete T := by rw [indexText, hgo .nil, go_textEnd hend]; simp
   have hobj : objection? a o T = none := by
-    simp [objection?, overLimit?, hl, earlier, hls, hrn]
+    have hr := refused?_fresh (a := a) (o := o) (t := T) hls (fun hr => by simpa using hgr.fresh hr) 0 none rfl
+    simp [objection?, overLimit?, hl, earlier, hr]
   refine ⟨⟨a, T, o, 0, 0, hs, by rw [Internal.index, hidx]⟩, ?_, fun k => ?_⟩
   · rw [Doc.parseBytes, hbom]
     simp only [Bool.false_eq_true, ite_false]

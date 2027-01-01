@@ -276,7 +276,8 @@ def Internal.OptionField (α : Type u) : Type u := Option α
   read n := match FromJson.read (α := α) n with | .ok x => .ok (some x) | .error e => .error e
   onMissing := some none
   fromText := ⟨(FromJson.fromText (α := α)).text.map (fun x => (some x : Option α)),
-    Internal.TextLaw.map (FromJson.fromText (α := α)).law _ (fun n x h => by simp only [h])⟩
+    Internal.TextLaw.map (FromJson.fromText (α := α)).law _ (fun n x h => by simp only [h]),
+    Internal.map_local (FromJson.fromText (α := α)).loc _⟩
 
 /-- An array of two. -/
 @[always_inline] instance {α β : Type} [FromJson α] [FromJson β] : FromJson (α × β) where
@@ -401,22 +402,22 @@ def fromSlice? (α : Type) [FromJson α] (input : ByteArray) (start stop : Nat) 
   fromBytes? α (input.extract start stop) o
 
 /-- Internal, not part of the interface, and may change: the options and the part of `input` from `start` to `stop` for which
-the reader from the text runs in place: those of `Internal.directFits`, with no byte order mark to skip. -/
+the reader from the text runs in place: those of `Internal.textFits`, with no byte order mark to skip. Repeated names may be
+refused, since where the reader gives a value, no object in it has a repeated name. -/
 @[inline] def Internal.sliceFits (input : @& ByteArray) (start stop : Nat) (o : ReadOptions) : Bool :=
   o.limits.maxBytes.isNone && o.limits.maxDepth.isNone && o.limits.maxDigits.isNone && o.limits.maxStringLength.isNone &&
-    (match o.loneSurrogates with | .reject => false | _ => true) &&
-    (match o.repeatedNames with | .reject => false | _ => true) && !o.skipBom &&
+    (match o.loneSurrogates with | .reject => false | _ => true) && !o.skipBom &&
     decide (input.size < USize.size) && decide (start ≤ stop) && decide (stop ≤ input.size)
 
-theorem Internal.directFits_of_sliceFits {input : ByteArray} {start stop : Nat} {o : ReadOptions}
-    (h : Internal.sliceFits input start stop o = true) : Internal.directFits (input.extract start stop) o = true := by
+theorem Internal.textFits_of_sliceFits {input : ByteArray} {start stop : Nat} {o : ReadOptions}
+    (h : Internal.sliceFits input start stop o = true) : Internal.textFits (input.extract start stop) o = true := by
   rcases o with ⟨rn, ls, ⟨b, d, g, st⟩, sb, z⟩
   simp only [Internal.sliceFits, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hb, hd⟩, hg⟩, hst⟩, hls⟩, hrn⟩, hsb⟩, hs⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hb, hd⟩, hg⟩, hst⟩, hls⟩, hsb⟩, hs⟩, -⟩, -⟩ := h
   simp only [Option.isNone_iff_eq_none] at hb hd hg hst
   subst hb hd hg hst hsb
   have : (input.extract start stop).size < USize.size := by simp only [ByteArray.size_extract]; omega
-  cases rn <;> cases ls <;> simp_all [Internal.directFits]
+  cases ls <;> simp_all [Internal.textFits]
 
 /-- Internal, not part of the interface, and may change: where the reader from the text, started at `start` in `input`, reads a
 value that ends by `stop`, followed by nothing but white space up to `stop`, it reads the same value in the copy of the part
@@ -452,7 +453,7 @@ theorem Internal.fromBytes?_of_slice {α : Type} [inst : FromJson α] {input : B
         e).toNat) :
     fromBytes? α (input.extract start stop) o = .ok x := by
   obtain ⟨h', hend⟩ := Internal.text_of_slice hf h he hw
-  obtain ⟨d, hp, hr⟩ := Internal.parseBytes_of_text inst.fromText.law (Internal.directFits_of_sliceFits hf) h' hend
+  obtain ⟨d, hp, hr⟩ := Internal.parseBytes_of_text inst.fromText.law (Internal.textFits_of_sliceFits hf) h' hend
   have hr' : FromJson.read d.root = .ok x := hr
   simp only [fromBytes?, hp, hr']
 
