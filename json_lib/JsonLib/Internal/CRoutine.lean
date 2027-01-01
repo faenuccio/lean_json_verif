@@ -11,7 +11,8 @@ a definition that is the function itself, and a `@[csimp]` lemma, proved by `rfl
 in the code compiled after it.
 A command after `c_routine` is elaborated only when the option `JsonLib.Internal.cRoutines` is on, which the lakefile of this package
 sets in the fast mode (`lake -R -K cRoutines=true build`), as it compiles and links `c/routines.c`; by default it does neither, and the
-library is all in Lean.
+library is all in Lean. A command after `lean_routine` is elaborated only when the option is off: where a way of doing something suits
+the code in Lean better than the routines (`parseFromFused`, `JsonLib.Doc`).
 Elsewhere (a copy of the sources built by another lakefile, as `json_lib_verif/scripts/check_library.sh` does) the option is
 off. Proofs see the definitions in Lean in both settings, and no statement depends on the setting.
 -/
@@ -37,5 +38,12 @@ syntax (name := cRoutine) "c_routine " command : command
 
 @[command_elab cRoutine, inherit_doc cRoutine] def elabCRoutine : CommandElab := fun stx => do
   if cRoutines.get (← getOptions) then elabCommand stx[1]
+
+/-- `lean_routine cmd`: `cmd` if the routines in C are not in (`JsonLib.Internal.cRoutines`): a choice that suits the code in Lean
+and not the routines. -/
+syntax (name := leanRoutine) "lean_routine " command : command
+
+@[command_elab leanRoutine, inherit_doc leanRoutine] def elabLeanRoutine : CommandElab := fun stx => do
+  unless cRoutines.get (← getOptions) do elabCommand stx[1]
 
 end JsonLib.Internal
