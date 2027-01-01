@@ -211,13 +211,14 @@ def decodeIn? (α : Type) [FromJson α] (o : ReadOptions) (number : Nat) (line p
 
 /-- `decodeIn?`, as it is compiled: if the line lies inside `piece` and is not blank, and the options allow it (`sliceFits`),
 the reader from the text reads it in place; where it does not read the whole line, the line is copied and read by way of the
-index. `sliceFits` asks for no byte order mark to skip, so that the options of the line are `o` (`options_of_fits`), and no copy
-of them is made for each line. -/
+index. The tests for a blank line and for white space after the value look at no byte from `j` on (`wsTo`), so that a run of
+blank lines costs time in proportion to its length. `sliceFits` asks for no byte order mark to skip, so that the options of the
+line are `o` (`options_of_fits`), and no copy of them is made for each line. -/
 def decodeInFast? (α : Type) [inst : FromJson α] (o : ReadOptions) (number : Nat) (line piece : ByteArray) (i j : Nat) :
     Option (Nat × Except ReadError α) :=
-  if line.size == 0 && sliceFits piece i j o && decide ((skipWs piece i.toUSize).toNat < j) then
+  if line.size == 0 && sliceFits piece i j o && !wsTo piece i j then
     match inst.fromText.text o piece i.toUSize with
-    | .ok x e => if e.toNat ≤ j && j ≤ (skipWs piece e).toNat then some (number, .ok x) else decodeIn? α o number line piece i j
+    | .ok x e => if e.toNat ≤ j && wsTo piece e.toNat j then some (number, .ok x) else decodeIn? α o number line piece i j
     | .fail => decodeIn? α o number line piece i j
   else decodeIn? α o number line piece i j
 
@@ -232,13 +233,6 @@ theorem options_of_fits {piece : ByteArray} {i j : Nat} {o : ReadOptions} (h : s
   · rfl
   · rcases o with ⟨_, _, _, _, _⟩; simp only at hb; subst hb; rfl
 
-theorem skipWs_end_tl (a : ByteArray) (i : USize) (h : skipWs a i < a.usize) :
-    isWs (a.uget (skipWs a i) (lt_size h)) = false := by
-  fun_induction skipWs a i with
-  | case1 i h' hb ih => exact ih h
-  | case2 i h' hb => simpa using hb
-  | case3 i h' => exact absurd h h'
-
 theorem blankFrom_ws {a : ByteArray} {m : Nat} : blankFrom a m = true → ∀ t, m ≤ t → (h : t < a.size) → isWs a[t] = true := by
   fun_induction blankFrom a m with
   | case1 m h1 hw ih =>
@@ -252,10 +246,12 @@ theorem blankFrom_ws {a : ByteArray} {m : Nat} : blankFrom a m = true → ∀ t,
 /-- Where the reader from the text reads the line in place, `decodeIn?` gives its value. -/
 theorem decodeIn?_of_text {α : Type} [inst : FromJson α] {o : ReadOptions} {number : Nat} {line piece : ByteArray} {i j : Nat}
     {x : α} {e : USize} (hl : line.size = 0) (hf : sliceFits piece i j (options o number) = true)
-    (hk : (skipWs piece i.toUSize).toNat < j) (h : inst.fromText.text (options o number) piece i.toUSize = .ok x e)
-    (he : e.toNat ≤ j) (hw : j ≤ (skipWs piece e).toNat) :
+    (hk : wsTo piece i j = false) (h : inst.fromText.text (options o number) piece i.toUSize = .ok x e)
+    (he : e.toNat ≤ j) (hw : wsTo piece e.toNat j = true) :
     decodeIn? α o number line piece i j = some (number, .ok x) := by
-  obtain ⟨h', hend⟩ := text_of_slice hf h he hw
+  have hf0 := hf
+  simp only [sliceFits, Bool.and_eq_true, decide_eq_true_eq] at hf0
+  obtain ⟨h', hend⟩ := text_of_slice hf h he (skipWs_of_wsTo hf0.1.1.2 hf0.2 hw)
   obtain ⟨d, hp, hr⟩ := parseBytes_of_text_above inst.fromText.law (directFits_of_sliceFits hf) h' hend
   have hsf := hf
   simp only [sliceFits, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', options_limits_tl,
@@ -268,18 +264,11 @@ theorem decodeIn?_of_text {α : Type} [inst : FromJson α] {o : ReadOptions} {nu
     rcases hbl : blankFrom (piece.extract i j) 0 with _ | _
     · rfl
     · exfalso
-      have hle := le_skipWs piece i.toUSize
-      rw [hi] at hle
-      have hus : piece.usize.toNat = piece.size := by simp [ByteArray.usize, Nat.toUSize, USize.toNat_ofNat_of_lt' hs]
-      have hkl : skipWs piece i.toUSize < piece.usize := by
-        rw [USize.lt_iff_toNat_lt, hus]; omega
-      have := blankFrom_ws hbl ((skipWs piece i.toUSize).toNat - i) (Nat.zero_le _)
-        (by simp only [ByteArray.size_extract]; omega)
+      obtain ⟨k, hik, hkj, hk', hnw⟩ := wsTo_not_ws hk
+      have := blankFrom_ws hbl (k - i) (Nat.zero_le _) (by simp only [ByteArray.size_extract]; omega)
       rw [ByteArray.getElem_extract] at this
-      have hend2 := skipWs_end_tl piece i.toUSize hkl
-      rw [uget_eq_tw hkl] at hend2
-      simp only [show i + ((skipWs piece i.toUSize).toNat - i) = (skipWs piece i.toUSize).toNat by omega] at this
-      rw [this] at hend2; cases hend2
+      simp only [show i + (k - i) = k by omega] at this
+      rw [this] at hnw; cases hnw
   have hsk : skipped (options o number) (piece.extract i j) = false := by
     simp only [skipped, hbom, Bool.false_and, Bool.false_eq_true, ite_false, hblank, Bool.and_false]
   have hr' := hr (number - 1)
@@ -292,7 +281,7 @@ theorem decodeIn?_of_text {α : Type} [inst : FromJson α] {o : ReadOptions} {nu
   simp only [decodeInFast?]
   split
   · next hc =>
-    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hc
     obtain ⟨⟨hl, hf⟩, hk⟩ := hc
     have ho := options_of_fits hf number
     split

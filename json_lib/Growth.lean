@@ -436,6 +436,32 @@ def streams : List Case := texts.map fun (t, text) =>
   case s!"parseStream: {t}" (fun n => (text n).toUTF8) <| reading fun h => do
     match ← Doc.parseStream h with | .ok d => return d.packed.size | .error e => return parseErrorSize e
 
+/-- Typed lines and `fromSlice?` on runs of blank lines and of white space, whose tests for a blank line and for white space
+after a value must not look beyond the line (#271). -/
+def typedLineCases : List Case :=
+  let count (acc : Nat) (k : Nat) (r : Except ReadError (Array Nat)) : Nat :=
+    acc + k + match r with | .ok xs => xs.size | .error _ => 1
+  let texts : List (String × (Nat → String)) := [
+    ("blank lines", fun n => "".pushn '\n' n),
+    ("lines of one space", fun n => String.join (List.replicate n " \n")),
+    ("lines of CR LF", fun n => String.join (List.replicate n "\r\n")),
+    ("values with white space after them", fun n => String.join (List.replicate n "[1]   \n\n\n")),
+    ("a value and then blank lines", fun n => "[1]" ++ "".pushn '\n' n ++ "[2]")]
+  (texts.flatMap fun (name, text) =>
+    [case s!"readLinesParallel, one task: {name}" (fun n => (text n).toUTF8) fun a =>
+       (readLinesParallel (Array Nat) a Prod.mk {} 1).foldl (fun acc (k, r) => count acc k r) 0] ++
+    [false, true].map fun blocks =>
+      case s!"typed foldLines{if blocks then " in blocks" else ""}: {name}" (fun n => (text n).toUTF8) <| reading fun h =>
+        foldLines (Array Nat) h (fun acc k r => return count acc k r) 0 (blocks := blocks)) ++
+  [case "fromSlice?: a value followed by a long run of white space outside the part, read many times"
+     (fun n => ("[1]" ++ "".pushn ' ' n).toUTF8) fun a =>
+     (List.range (a.size / 4)).foldl (fun acc _ => acc + match fromSlice? (Array Nat) a 0 3 with
+       | .ok xs => xs.size | .error _ => 0) 0,
+   case "fromSlice?: a value and then white space up to the end of the part"
+     (fun n => ("[1]" ++ "".pushn ' ' n ++ "\n" ++ "".pushn ' ' n).toUTF8) fun a =>
+     (List.range 100).foldl (fun acc _ => acc + match fromSlice? (Array Nat) a 0 (a.size / 2) with
+       | .ok xs => xs.size | .error _ => 0) 0]
+
 /-- JSON Lines, in pieces of `size` bytes, and from a stream, line by line and in blocks. -/
 def lineCases : List Case :=
   let lines (name : String) (size : Nat) (o : ReadOptions) (text : Nat → String) : Case :=
@@ -459,7 +485,7 @@ def lineCases : List Case :=
    lines "a long line of white space" 10 {} fun n => "".pushn ' ' (10 * n)] ++
   folds "many lines" {} many ++ folds "many lines, all over the limit" (bound 2) many ++
   folds "a long line" {} (long · "]") ++ folds "a long line, over the limit" (bound 1000) (long · "]") ++
-  folds "a long line with an error at its end" {} (long · "x")
+  folds "a long line with an error at its end" {} (long · "x") ++ typedLineCases
 
 /-- Functions with inputs of their own. -/
 def others : List Case :=

@@ -442,15 +442,70 @@ theorem Internal.fromBytes?_of_slice {α : Type} [inst : FromJson α] {input : B
   have hr' : FromJson.read d.root = .ok x := hr
   simp only [fromBytes?, hp, hr']
 
+/-- Internal, not part of the interface, and may change: whether the bytes of `a` from `i` to `j` are all white space. It looks
+at no byte from `j` on, so that a check after a value, or of a blank line, costs no more than the bytes up to `j`. -/
+def Internal.wsTo (a : @& ByteArray) (i j : Nat) : Bool :=
+  if i < j then
+    if h : i < a.size then Internal.isWs a[i] && Internal.wsTo a (i + 1) j else true
+  else true
+termination_by j - i
+
+theorem Internal.wsTo_ws {a : ByteArray} {i j : Nat} (h : Internal.wsTo a i j = true) :
+    ∀ k, i ≤ k → k < j → (hk : k < a.size) → Internal.isWs a[k] = true := by
+  fun_induction Internal.wsTo a i j with
+  | case1 i hij hi ih =>
+    simp only [Bool.and_eq_true] at h
+    intro k hik hkj hk
+    by_cases e : k = i
+    · subst e; exact h.1
+    · exact ih h.2 k (by omega) hkj hk
+  | case2 i hij hi => intro k hik hkj hk; omega
+  | case3 i hij => intro k hik hkj hk; omega
+
+/-- Where `wsTo a i j` is false, a byte from `i` to `j` is not white space. -/
+theorem Internal.wsTo_not_ws {a : ByteArray} {i j : Nat} (h : Internal.wsTo a i j = false) :
+    ∃ k, i ≤ k ∧ k < j ∧ ∃ hk : k < a.size, Internal.isWs a[k] = false := by
+  fun_induction Internal.wsTo a i j with
+  | case1 i hij hi ih =>
+    rcases hw : Internal.isWs a[i] with _ | _
+    · exact ⟨i, Nat.le_refl _, hij, hi, hw⟩
+    · rw [hw, Bool.true_and] at h
+      obtain ⟨k, h1, h2, h3⟩ := ih h
+      exact ⟨k, by omega, h2, h3⟩
+  | case2 i hij hi => cases h
+  | case3 i hij => cases h
+
+/-- Where the bytes from `e` to `stop` are white space, `skipWs` from `e` goes at least to `stop`. -/
+theorem Internal.skipWs_of_wsTo {a : ByteArray} {e : USize} {stop : Nat} (hs : a.size < USize.size) (h2 : stop ≤ a.size)
+    (h : Internal.wsTo a e.toNat stop = true) : stop ≤ (Internal.skipWs a e).toNat := by
+  have hu : a.usize.toNat = a.size := by simp [ByteArray.usize, Nat.toUSize, USize.toNat_ofNat_of_lt' hs]
+  have hw := Internal.wsTo_ws h
+  clear h
+  fun_induction Internal.skipWs a e with
+  | case1 i hi hb ih =>
+    have hs1 := Internal.toNat_succ hi
+    by_cases hlt : i.toNat < stop
+    · exact ih (fun k h1 h3 hk => hw k (by omega) h3 hk)
+    · have := Internal.le_skipWs a (i + 1); omega
+  | case2 i hi hb =>
+    by_cases hlt : i.toNat < stop
+    · have hl := Internal.lt_size hi
+      have := hw i.toNat (Nat.le_refl _) hlt hl
+      rw [Internal.uget_eq_tw hi] at hb
+      rw [this] at hb; exact absurd rfl hb
+    · omega
+  | case3 i hi =>
+    rw [USize.lt_iff_toNat_lt, hu] at hi; omega
+
 /-- Internal, not part of the interface, and may change: `fromSlice?`, as it is compiled. Where the options allow it
 (`Internal.sliceFits`), the reader from the text runs in place; where it does not read the whole part, the part is copied and
-read by `fromBytes?`. -/
+read by `fromBytes?`. The check after the value looks at no byte from `stop` on (`Internal.wsTo`). -/
 def Internal.fromSliceFast? (α : Type) [inst : FromJson α] (input : ByteArray) (start stop : Nat) (o : ReadOptions := {}) :
     Except ReadError α :=
   if Internal.sliceFits input start stop o then
     match inst.fromText.text o input start.toUSize with
-    | .ok x e => if e.toNat ≤ stop && stop ≤ (Internal.skipWs input e).toNat then .ok x else fromBytes? α (input.extract
-        start stop) o
+    | .ok x e =>
+      if e.toNat ≤ stop && Internal.wsTo input e.toNat stop then .ok x else fromBytes? α (input.extract start stop) o
     | .fail => fromBytes? α (input.extract start stop) o
   else fromBytes? α (input.extract start stop) o
 
@@ -464,7 +519,9 @@ def Internal.fromSliceFast? (α : Type) [inst : FromJson α] (input : ByteArray)
       split
       · next hc =>
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-        exact Internal.fromBytes?_of_slice hf h hc.1 hc.2
+        have hf' := hf
+        simp only [Internal.sliceFits, Bool.and_eq_true, decide_eq_true_eq] at hf'
+        exact Internal.fromBytes?_of_slice hf h hc.1 (Internal.skipWs_of_wsTo hf'.1.1.2 hf'.2 hc.2)
       · rfl
     · rfl
   · rfl
