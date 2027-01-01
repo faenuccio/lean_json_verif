@@ -247,17 +247,15 @@ def directOf (a : ByteArray) (o : ReadOptions) : Option Json :=
   let rule : UInt8 := if o.repeatedNames = .keepLast then 0 else if o.repeatedNames = .keepFirst then 1 else 2
   direct a rule (o.loneSurrogates == .replace) .value 0 0 #[] #[] default false 0 .nil 0 16 #[] #[]
 
-/-- The options and texts for which `direct` is tried: no limits, nothing refused that `direct` does not check, no byte order mark
-skipped. -/
+/-- The options and texts for which `direct` is tried: no limits, lone surrogates not refused, no byte order mark skipped.
+Repeated names may be refused: `direct` then makes an object only of distinct names (`Internal.DirectFresh.direct_fresh`). -/
 def directFits (a : ByteArray) (o : ReadOptions) : Bool :=
-  o.limits == {} && o.loneSurrogates != .reject && o.repeatedNames != .reject && !(o.skipBom && a.extract 0 3 == bom) &&
-    decide (a.size < USize.size)
+  o.limits == {} && o.loneSurrogates != .reject && !(o.skipBom && a.extract 0 3 == bom) && decide (a.size < USize.size)
 
 /-- `directFits`, as it is compiled: each field tested on its own, with no comparison of structures, as `Cursor.fits` does. -/
 @[inline] def directFitsFast (a : ByteArray) (o : ReadOptions) : Bool :=
   o.limits.maxBytes.isNone && o.limits.maxDepth.isNone && o.limits.maxDigits.isNone && o.limits.maxStringLength.isNone &&
-    (match o.loneSurrogates with | .reject => false | _ => true) &&
-    (match o.repeatedNames with | .reject => false | _ => true) && !(o.skipBom && a.extract 0 3 == bom) &&
+    (match o.loneSurrogates with | .reject => false | _ => true) && !(o.skipBom && a.extract 0 3 == bom) &&
     decide (a.size < USize.size)
 
 theorem limits_beq_default (l : Limits) :
@@ -276,7 +274,7 @@ theorem limits_beq_default (l : Limits) :
   funext a o
   rcases o with ⟨rn, ls, l, sb⟩
   simp only [directFits, directFitsFast, limits_beq_default, Bool.and_assoc]
-  cases rn <;> cases ls <;> rfl
+  cases ls <;> rfl
 
 /-- The options and texts for which the readers from the text of typed data are tried: as `directFits`, but repeated names may be
 refused, since where one of these readers gives a value, it shows that no object in it has a repeated name

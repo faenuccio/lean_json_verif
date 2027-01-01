@@ -3,7 +3,8 @@
 
 `JsonLib.Internal`: not part of the interface of the library, and it may change without notice.
 
-`parseBytes_of_directOf`: where `direct` reads the text `a` to the end with a tree, `Json.parseBytes` gives the same tree.
+`direct_go`: where `direct` reads the text `a` to the end with a tree, `buildFrom` gives the same tree from the index; the whole
+text is in `JsonLib.Internal.DirectFresh` (`parseBytes_of_directOf`).
 
 The proof (`direct_go`) follows `direct` step by step, beside the indexer `go`. At each step the index is not yet complete; what
 `buildFrom` will give from there on in the final index (`Goal`) is stated with the entries that `go` has written so far, which stay
@@ -1092,33 +1093,5 @@ theorem direct_go {a : ByteArray} {rule : UInt8} {replace : Bool} {m : Mode} {i 
     | object => simp [stackKind] at hkd
     | nil => exact ⟨t, go_textEnd hj, fun d hd hdT hr hrep => h⟩
 
-
-/-! ## The whole text -/
-
-/-- Where `direct` gives a tree, it is the tree that `Json.parseBytes` gives. -/
-theorem parseBytes_of_directOf {a : ByteArray} {o : ReadOptions} {j : Json} (hf : directFits a o = true)
-    (h : directOf a o = some j) : Json.parseBytes a o = .ok j := by
-  simp only [directFits, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, Bool.not_eq_true', decide_eq_true_eq] at hf
-  obtain ⟨⟨⟨⟨hl, hls⟩, hrn⟩, hbom⟩, hs⟩ := hf
-  obtain ⟨T, hgo, hG⟩ := direct_go hs h (Array.mkEmpty (reserved a.size)) .nil trivial rfl rfl (by simp [Inner])
-  have hidx : indexText a = .complete T := by rw [indexText, hgo]; simp
-  have hobj : objection? a o T = none := by
-    simp [objection?, overLimit?, hl, earlier, hls, hrn]
-  have hparse : Doc.parseBytes a o = .ok ⟨a, T, o, 0, 0, hs, by rw [Internal.index, hidx]⟩ := by
-    rw [Doc.parseBytes, hbom]
-    simp only [Bool.false_eq_true, ite_false]
-    unfold Doc.parseFrom
-    rw [hl]
-    show Doc.parseFrom.go a o 0 = _
-    unfold Doc.parseFrom.go
-    rw [dite_eq_left hs]
-    split
-    · next heq => rw [hidx] at heq; cases heq
-    · next t heq =>
-      rw [hidx] at heq; cases heq
-      rw [hobj]
-  rw [Json.parseBytes, hparse]
-  simp only
-  rw [hG _ rfl rfl rfl rfl]
 
 end JsonLib.Internal

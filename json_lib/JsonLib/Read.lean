@@ -8,7 +8,7 @@ the same tree is proved (`JsonLib.Internal.parseBytes_of_directOf`).
 -/
 module
 
-public import JsonLib.Internal.DirectProof
+public import JsonLib.Internal.DirectFresh
 public meta import JsonLib.Internal.Tag
 
 @[expose] public section

@@ -65,13 +65,13 @@ theorem fits_iff {o : ReadOptions} {a : ByteArray} :
       and_assoc]
 
 theorem directFits_of_fits {o : ReadOptions} {a : ByteArray} (h : fits o a = true) : directFits a o = true := by
-  obtain ⟨hb, hd, hg, hst, hls, hrn, hbom, hs⟩ := fits_iff.1 h
+  obtain ⟨hb, hd, hg, hst, hls, -, hbom, hs⟩ := fits_iff.1 h
   have hl : o.limits = {} := by
     rcases hlim : o.limits with ⟨_, _, _, _⟩
     simp only [hlim] at hb hd hg hst
     subst hb hd hg hst
     rfl
-  simp [directFits, hl, hls, hrn, hbom, hs]
+  simp [directFits, hl, hls, hbom, hs]
 
 
 /-- `memberFrom` in the window, for tests `okA` in the text and `okB` in the window that agree on names that end inside the

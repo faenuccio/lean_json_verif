@@ -445,7 +445,8 @@ theorem line_whole {α : Type} {P : (d : Doc) → d.Node → α → Prop} {f : T
     rw [USize.le_iff_toNat_le] at this; rw [USize.lt_iff_toNat_lt] at hlt; omega
   have hfit := directFits_of_fits hfits
   simp only [directFits, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, Bool.not_eq_true', decide_eq_true_eq] at hfit
-  obtain ⟨⟨⟨⟨hl, hls⟩, hrn⟩, hbom⟩, hs⟩ := hfit
+  obtain ⟨⟨⟨hl, hls⟩, hbom⟩, hs⟩ := hfit
+  obtain ⟨-, -, -, -, -, hrn, -, -⟩ := fits_iff.1 hfits
   obtain ⟨T, -, hgo, hread⟩ := hf.holds hx hs (Array.mkEmpty (reserved a.size))
   have hidx : indexText a = .complete T := by rw [indexText, hgo .nil, go_textEnd hend]; simp
   have hobj : objection? a o T = none := by
