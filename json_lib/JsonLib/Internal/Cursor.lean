@@ -41,12 +41,17 @@ the decoder of its field reads that node. It is not a statement about a decoder 
 `natsAt` and `listAt` of a reader with a law, `exact`, `skip`, and the readers of `FromText`. A `plainName` compared byte for
 byte answers as `nameAt` does (`key_eq`).
 
-What is not proved, and rests on tests (`ExampleCursor.lean`) and on the fuzzing of a caller: `line` on a line inside a larger
-text (`start` not 0, or `stop` not the end). The readers check positions against the size of the whole text, not against `stop`.
-The claim is that for a reader that ends by `stop`, the bytes from `stop` on are read only as terminators or white space (the
-byte after a number, `skipWs` in `ends`), so that they can only cause a refusal, never change a value: the line is read as a
-copy of it would be, or refused. On a malformed line a reader may scan on into the following lines before it gives up, which
-costs time and never changes an answer. Nor are `keyAt` and `Name.is` proved.
+On a line inside a larger text (`start` not 0, or `stop` not the end), the readers check positions against the size of the
+whole text, not against `stop`; the bytes from `stop` on are read only as terminators or white space (the byte after a number,
+`skipWs` in `ends`), so that they can only cause a refusal, never change a value. This is proved too (`line_inside` and
+`line_extract` in `JsonLibVerif/CursorLine.lean`): where `line` gives a value on the part from `start` to `stop`, it gives the
+same on a copy of that part, `a.extract start stop`, read whole, so that `Doc.parseBytes` accepts the copy and its root has the
+property of the reader. It holds for every reader that reads in a part of a text as in the text (`Local`): the steps above,
+`natAt`, `intAt`, `natsAt`, `listAt`, `exact`, `skip`, and the readers of strings, natural numbers, integers, Booleans and arrays of
+`FromText`. On a malformed line a reader may scan on into the following lines before it gives up, which costs time and never
+changes an answer. `keyAt` and `Name.is` are proved against `key`: where `keyAt` gives a name that `Name.is` says is `s`, the
+position of its value is what `key` and `nameAt` give for `s` (`keyAt_key` in `JsonLibVerif/CursorKeyAt.lean`), and the
+converse holds.
 
 Repeated names: no step here skips a member whose name it does not expect (`skipAt` and `skip` skip a value, not a member, and
 `keyAt` gives the name for the caller to compare). A reader that expects distinct names, each once, thus refuses an object with
@@ -111,7 +116,8 @@ structure Name where
 @[inline] def Name.length (n : Name) : USize := n.stop - n.start
 
 /-- The name of the next member, without escapes, after the `{` if `first`, else after a value (a `,` first); `Name.none` if
-there is none. Not proved. A caller that skips the members whose names it does not expect must itself refuse a repeated
+there is none. Where it gives a name that `Name.is` says is `s`, its value is where `key` finds the member `s` (`keyAt_key` in
+the proof package). A caller that skips the members whose names it does not expect must itself refuse a repeated
 name (see the head of this module). -/
 @[inline] def keyAt (a : @& ByteArray) (cur : USize) (first : Bool) : Name :=
   let j := skipWs a cur
@@ -269,8 +275,8 @@ lines. Where `fits o a` is `false` its answer may differ from that of `Doc.parse
 
 /-- The reader `r` on the line from `start` to `stop`: its value if it reads one value there, followed only by white space, and
 `none` where the options ask for more than the cursor checks (`fits`, constant time). `stop` is the position of the newline, or
-the end of the text. Proved for the whole text (`start` 0, `stop` the end); on a line inside a larger text it rests on tests
-(see the head of this module). A caller that reads many lines of one text tests `fits` once and calls `lineUnchecked`. -/
+the end of the text. It reads the line as it reads a copy of it (`line_extract` in the proof package; see the head of this
+module). A caller that reads many lines of one text tests `fits` once and calls `lineUnchecked`. -/
 @[inline] def line {α : Type} (r : TextReader α) (o : ReadOptions) (a : @& ByteArray) (start stop : USize) : Option α :=
   if fits o a then lineUnchecked r o a start stop else none
 

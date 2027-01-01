@@ -14,8 +14,9 @@ these descriptions, and `obj_law` turns one into a `TextProp` of the object.
 
 * values: `natAt_law` and `intAt_law` (the reads `nat?` and `int?`), `natsAt_law` and `listAt_law` (as `FromJson` reads a
   list), `exact_law` (`isString`), `skip_law`, and the laws of `FromText` for strings and Booleans (`textProp_of_law`);
-* names: `key_eq`: where `key` answers, it answers as `nameAt` does, also for a `plainName` compared byte for byte; the end
-  of such a name, computed in `USize`, is its end in `Nat` (`rawNameFrom_eq`, `rawStringFrom_eq`);
+* names: `key_eq`: where `key` answers, it answers as `nameAt` does, also for a `plainName` compared byte for byte
+  (`RawName.plainNameAt_eq` in `JsonLib.Internal.FromFields`); the end of such a name, computed in `USize`, is its end in `Nat`
+  (`RawName.rawNameFrom_eq` there, `rawStringFrom_eq` here);
 * the whole text: `line_whole`: where `line` reads the whole text (and so the options `fit`), `Doc.parseBytes` gives a
   document whose root has the property of the reader; `fits_iff` says what `fits` tests, field by field;
 * an example: `demo_law` and `demo_whole`, for a record of five members, one of them optional.
@@ -27,9 +28,8 @@ as a derived `FromJson` (with distinct names the two agree, but no theorem here 
 `optField` found absent is missing from the object; the description of the rest says which members follow. The laws hold for
 readers whose `first` flags are `true` exactly for the first member of an object, as `At` demands.
 
-What is not proved: `line` on a line inside a larger text (for a reader that ends by `stop`, the bytes from `stop` on are read
-only as terminators or white space, so that they can only cause a refusal, which the tests and the fuzzing of a caller check);
-`keyAt` and the comparisons of names it serves (`Name.is`).
+`line` on a line inside a larger text, and `keyAt` with the comparisons of names it serves (`Name.is`), are proved in
+`JsonLibVerif/CursorLine.lean` and `JsonLibVerif/CursorKeyAt.lean`.
 -/
 module
 
@@ -523,7 +523,7 @@ structure Demo where
   e : Int
 
 /-- The members of the example, from after the `{`: `"a"`, `"b"`, `"c"`, an optional `"d"` and `"e"`, in this order. -/
-def demoBody (o : ReadOptions) (t : ByteArray) : USize → TextResult Demo := fun p =>
+@[expose] def demoBody (o : ReadOptions) (t : ByteArray) : USize → TextResult Demo := fun p =>
   field natAt o t p true "a" fun a p =>
   field stringFromText o t p false "b" fun b p =>
   field natsAt o t p false "c" fun c p =>
@@ -532,7 +532,7 @@ def demoBody (o : ReadOptions) (t : ByteArray) : USize → TextResult Demo := fu
   close t p ⟨a, b, c, d, e⟩
 
 /-- The reader of the example. -/
-def demo : TextReader Demo := fun o t i => obj t i (demoBody o t)
+@[expose] def demo : TextReader Demo := fun o t i => obj t i (demoBody o t)
 
 /-- What the reader of the example reads: an object whose members are, in order, `"a"` with a natural number, `"b"` with a
 string, `"c"` with an array of natural numbers, `"d"` with a Boolean or no such member, and `"e"` with an integer, and nothing
