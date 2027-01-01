@@ -576,6 +576,14 @@ theorem lines_parallel {β : Type} (a : ByteArray) (f : Nat → Except ParseErro
     (tasks : Nat) : LineReader.readParallel a f o tasks = (LineReader.read [a] o).map fun r => f r.1 r.2 :=
   LineReader.readParallel_eq a f o tasks
 
+theorem slice_bytes {α : Type} [FromJson α] (a : ByteArray) (start stop : Nat) (o : ReadOptions) :
+    fromSlice? α a start stop o = fromBytes? α (a.extract start stop) o := rfl
+
+theorem slice_text {α : Type} [inst : FromJson α] {a : ByteArray} {start stop : Nat} {o : ReadOptions}
+    {x : α} {e : USize} (hf : Internal.sliceFits a start stop o = true)
+    (h : inst.fromText.text o a start.toUSize = .ok x e) (he : e.toNat ≤ stop) (hw : stop ≤ (Internal.skipWs a e).toNat) :
+    fromBytes? α (a.extract start stop) o = .ok x := Internal.fromBytes?_of_slice hf h he hw
+
 theorem stream_pieces {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions}
     (hs : (join ps).size < USize.size) : ArrayReader.read α ps o = ArrayReader.read α [join ps] o :=
   ArrayReader.read_join α ps o hs
@@ -721,6 +729,14 @@ theorem lines_source {m : Type → Type} [Monad m] [LawfulMonad m] [Lean.Order.M
     (LineReader.foldSource (modifyGet fun ps => (ps.headD .empty, ps.tail) : StateT (List ByteArray) m ByteArray) f
       (LineReader.start o) init).run' ps = (LineReader.read ps o).foldlM (fun acc r => f acc r.1 r.2) init :=
   LineReader.foldSource_pop f (LineReader.start o) init ps hp
+
+theorem lines_typed {α β γ : Type} [FromJson α] (h : IO.FS.Stream) (f : β → Nat → Except ReadError α → IO β)
+    (init : β) (o : ReadOptions) (blocks : Bool) (a : ByteArray) (g : Nat → Except ReadError α → γ) (tasks : Nat) :
+    foldLines α h f init o blocks = Doc.foldLines h (fun acc k r => f acc k (Internal.Line.decode α r)) init o blocks ∧
+      (∀ path, foldLinesOfFile α path f init o =
+        Doc.foldLinesOfFile path (fun acc k r => f acc k (Internal.Line.decode α r)) init o) ∧
+      readLinesParallel α a g o tasks = (LineReader.read [a] o).map fun r => g r.1 (Internal.Line.decode α r.2) :=
+  ⟨rfl, fun _ => rfl, LineReader.readParallel_eq a _ o tasks⟩
 
 theorem stream_io {α β : Type} [FromJson α] (h : IO.FS.Stream) (f : β → α → IO (ForInStep β))
     (init : β) (o : StreamOptions) (blockSize : Nat) :

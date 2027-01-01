@@ -225,6 +225,19 @@ theorem line_inside {α : Type} {P : (d : Doc) → d.Node → α → Prop} {f : 
     ∃ d : Doc, Doc.parseBytes (a.extract start.toNat stop.toNat) o = .ok d ∧ P d d.root x :=
   line_whole hf (line_extract hl h).2.2
 
+/-- `line_extract` and `line_inside` for `lineUnchecked`, which a caller that reads many lines of one text calls after it has
+tested `fits` once: with the test passed, `lineUnchecked` is `line`. -/
+theorem lineUnchecked_line {α : Type} {f : TextReader α} {o : ReadOptions} {a : ByteArray} {start stop : USize} {x : α}
+    (hfits : fits o a = true) (h : lineUnchecked f o a start stop = some x) : line f o a start stop = some x := by
+  simp only [line, hfits, ite_true]; exact h
+
+/-- `line_inside` for `lineUnchecked`, once `fits` has been tested. -/
+theorem lineUnchecked_inside {α : Type} {P : (d : Doc) → d.Node → α → Prop} {f : TextReader α} (hl : Local f)
+    (hf : TextProp P f) {o : ReadOptions} {a : ByteArray} {start stop : USize} {x : α} (hfits : fits o a = true)
+    (h : lineUnchecked f o a start stop = some x) :
+    ∃ d : Doc, Doc.parseBytes (a.extract start.toNat stop.toNat) o = .ok d ∧ P d d.root x :=
+  line_inside hl hf (lineUnchecked_line hfits h)
+
 /-! ## The example of `JsonLibVerif.Cursor` -/
 
 /-- The reader of the example, a record of five members, reads in a window as in the text. -/

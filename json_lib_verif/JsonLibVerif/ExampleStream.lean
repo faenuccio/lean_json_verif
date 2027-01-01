@@ -248,4 +248,38 @@ def brokenStream (first : ByteArray) : IO IO.FS.Stream := do
     try Doc.foldLinesOfFile path (fun _ _ _ => return) (); return false catch _ => return true
   IO.FS.withTempDir fun dir => return (← fails (dir / "absent")) && (← fails dir)
 
+/-! ## Typed JSON Lines -/
+
+structure Point where
+  x : Nat
+  y : Nat := 0
+  deriving FromJson
+
+def point : Nat × Except ReadError Point → String
+  | (n, .ok p) => s!"{n}: ({p.x}, {p.y})"
+  | (n, .error e) => s!"{n}: {e}"
+
+def pointLines : ByteArray := "{\"x\":1,\"y\":2}\n\n {\"y\":4, \"x\":3} \r\n{\"y\":1}\n[1]\n{\"x\":5}".toUTF8
+
+-- Each line is decoded; errors have the line of the whole text in their positions, as with `Doc.foldLines` and `Doc.decode?`.
+/-- info: ["1: (1, 2)", "3: (3, 4)", "4: line 4, column 1: missing field \"x\"",
+  "5: line 5, column 1: expected object, found array", "6: (5, 0)"] -/
+#guard_msgs in #eval (readLinesParallel Point pointLines Prod.mk).toList.map point
+
+-- The same from a stream, line by line and in blocks, and from a file.
+/-- info: true -/
+#guard_msgs in #eval show IO Bool from do
+  let want := (readLinesParallel Point pointLines Prod.mk).toList.map point
+  let stream (blocks : Bool) : IO (List String) := do
+    let h := IO.FS.Stream.ofBuffer (← IO.mkRef { data := pointLines })
+    return (← foldLines Point h (fun acc n r => return acc.push (n, r)) #[] (blocks := blocks)).toList.map point
+  let file ← IO.FS.withTempFile fun h path => do
+    h.write pointLines; h.flush
+    return (← foldLinesOfFile Point path (fun acc n r => return acc.push (n, r)) #[]).toList.map point
+  return (← stream false) == want && (← stream true) == want && file == want
+
+-- A part of a text: a copy need not be made.
+#guard match fromSlice? Point pointLines 16 33 with | .ok p => p.x == 3 && p.y == 4 | .error _ => false
+#guard match fromSlice? Point pointLines 0 5 with | .error (.parse _) => true | _ => false
+
 end JsonLib.ExampleStream

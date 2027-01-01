@@ -573,6 +573,20 @@ and a result, in the same order, whatever the number of tasks. -/
 theorem JsonLib.Guarantee.lines_parallel {β : Type} (a : ByteArray) (f : Nat → Except ParseError Doc → β) (o : ReadOptions)
     (tasks : Nat) : LineReader.readParallel a f o tasks = (LineReader.read [a] o).map fun r => f r.1 r.2 := sorry
 
+/-- `fromSlice?` reads the part of a text from `start` to `stop` as `fromBytes?` reads a copy of it. -/
+theorem JsonLib.Guarantee.slice_bytes {α : Type} [FromJson α] (a : ByteArray) (start stop : Nat) (o : ReadOptions) :
+    fromSlice? α a start stop o = fromBytes? α (a.extract start stop) o := sorry
+
+/-- **Reading in place**: for every instance of `FromJson`, derived, of the library or written by hand, where its reader from the
+text, started at `start` in `a`, reads a value that ends by `stop` and is followed by nothing but white space up to `stop`,
+`fromBytes?` gives this value for the copy of the part from `start` to `stop`, if the options allow this reader
+(`Internal.sliceFits`). This is what `fromSlice?`, `foldLines`, `foldLinesOfFile` and `readLinesParallel` do to read a part or a
+line in place, with no copy. -/
+theorem JsonLib.Guarantee.slice_text {α : Type} [inst : FromJson α] {a : ByteArray} {start stop : Nat} {o : ReadOptions}
+    {x : α} {e : USize} (hf : Internal.sliceFits a start stop o = true)
+    (h : inst.fromText.text o a start.toUSize = .ok x e) (he : e.toNat ≤ stop) (hw : stop ≤ (Internal.skipWs a e).toNat) :
+    fromBytes? α (a.extract start stop) o = .ok x := sorry
+
 /-- However a text is cut into pieces, `ArrayReader` gives the same elements and other members, or the same error, as for the
 text in one piece, if the text is shorter than `USize.size`. -/
 theorem JsonLib.Guarantee.stream_pieces {α : Type} [FromJson α] {ps : List ByteArray} {o : StreamOptions}
@@ -759,6 +773,17 @@ theorem JsonLib.Guarantee.lines_source {m : Type → Type} [Monad m] [LawfulMona
     (hp : ∀ p ∈ ps, 0 < p.size) :
     (LineReader.foldSource (modifyGet fun ps => (ps.headD .empty, ps.tail) : StateT (List ByteArray) m ByteArray) f
       (LineReader.start o) init).run' ps = (LineReader.read ps o).foldlM (fun acc r => f acc r.1 r.2) init := sorry
+
+/-- The typed loops over JSON Lines give `f` what the loops over documents give, with each document decoded as `Doc.decode?`
+decodes it (`Internal.Line.decode`): `foldLines` what `Doc.foldLines` gives, and `foldLinesOfFile` what `Doc.foldLinesOfFile`
+gives; so `lines_io` and `lines_source` hold for them, with `f` after `Internal.Line.decode`. `readLinesParallel` gives what
+`LineReader.read` gives for the whole text, decoded, whatever the number of tasks. -/
+theorem JsonLib.Guarantee.lines_typed {α β γ : Type} [FromJson α] (h : IO.FS.Stream) (f : β → Nat → Except ReadError α → IO β)
+    (init : β) (o : ReadOptions) (blocks : Bool) (a : ByteArray) (g : Nat → Except ReadError α → γ) (tasks : Nat) :
+    foldLines α h f init o blocks = Doc.foldLines h (fun acc k r => f acc k (Internal.Line.decode α r)) init o blocks ∧
+      (∀ path, foldLinesOfFile α path f init o =
+        Doc.foldLinesOfFile path (fun acc k r => f acc k (Internal.Line.decode α r)) init o) ∧
+      readLinesParallel α a g o tasks = (LineReader.read [a] o).map fun r => g r.1 (Internal.Line.decode α r.2) := sorry
 
 /-- `foldArray` is `ArrayReader.foldSource` with reads of `blockSize` bytes (at least 1) from the stream as its pieces: it asks
 for pieces until one is empty, which is the end of the stream, or until the fold ends. `foldArrayOfFile` is `foldArray` on the
@@ -986,7 +1011,9 @@ floats also `JsonSpec/Related/Interoperability.lean`. Then, of this package (dir
   use only Lean's core library (`Nat.toDigits`) and the specification (`utf16`). `float_sign` needs no definition of its
   own: `Float.toBits` is of Lean's core library.
 * For pieces and lines: `join` (`Reader.lean`), `splitLines` and `Internal.Line.results` (`Lines.lean`), which uses
-  `Line.result?` of the library (`JsonLib/Lines.lean`).
+  `Line.result?` of the library (`JsonLib/Lines.lean`). For typed lines, `Internal.Line.decode` of the library, which is
+  `Doc.decode?`. For reading in place, `Internal.sliceFits` (`JsonLib/FromJson.lean`), the options that allow it, and the reader
+  from the text of an instance, `FromJson.fromText`, which need not be read: `slice_text` holds for every reader.
 * For the size of the index: `Internal.Stack.depth`, `Internal.Indexed.entries` and `Internal.Indexed.depth`
   (`IndexSize.lean`), with `Internal.indexText` of the library (`JsonLib/Internal/Index.lean`), the indexer that
   `Doc.parseBytes` runs (`Doc.parseFrom`, `JsonLib/Doc.lean`).

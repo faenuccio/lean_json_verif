@@ -824,6 +824,63 @@ def treesHold (_ : Unit) : Bool :=
     ((text n).toUTF8 :: ("\uFEFF" ++ text n).toUTF8 :: faults.map (·.2 (text n))).all fun a =>
       options.all fun o => same (Json.parseBytes a o) (treeOfIndex a o)
 
+/-! ## Typed lines and parts of a text -/
+
+/-- A record for the typed lines. -/
+structure Rec where
+  a : Nat
+  b : String
+  c : Option Int := none
+  d : Array Bool
+  deriving FromJson, DecidableEq
+
+/-- Lines that are read in place, and lines that are not: blank, with a repeated or an unknown name, wrong, or cut short. -/
+def recLines : List String := [
+  "{\"a\":1,\"b\":\"x\",\"c\":-3,\"d\":[true]}", "  {\"b\":\"y\",\"a\":2,\"d\":[]}  \r", "", "   ",
+  "{\"a\":1,\"b\":\"x\",\"a\":2,\"d\":[]}", "{\"a\":1}", "{\"a\":1,\"b\":\"x\",\"d\":[]} x", "[1,2]",
+  "{\"a\":1,\"b\":\"\\u00e9\\n\\ud800\",\"d\":[false,true],\"c\":null}", "{\"a\":1e2,\"b\":\"x\",\"d\":[]}",
+  "{\"a\":1,\"b\":\"x\",\"d\":[],\"e\":{\"f\":[1,{}]}}", "{\"a\":1,\"b\":\"x\"", "{\"a\":18446744073709551616,\"b\":\"\",\"d\":[]}"]
+
+/-- Equal results. -/
+def sameResult : Except ReadError Rec → Except ReadError Rec → Bool
+  | .ok x, .ok y => x == y
+  | .error e, .error e' => e == e'
+  | _, _ => false
+
+/-- Equal lists of results. -/
+def sameResults (xs ys : Array (Nat × Except ReadError Rec)) : Bool :=
+  xs.size == ys.size && (xs.zip ys).all fun (x, y) => x.1 == y.1 && sameResult x.2 y.2
+
+/-- What the loops over documents give, decoded: what the typed loops have to give. -/
+def decoded (r : Nat × Except ParseError Doc) : Nat × Except ReadError Rec :=
+  (r.1, match r.2 with
+    | .error e => .error (.parse e)
+    | .ok d => match d.decode? Rec with | .ok x => .ok x | .error e => .error (.decode e))
+
+/-- The typed loops give what the loops over documents give, decoded, and `fromSlice?` what `fromBytes?` gives for a copy: for
+texts of these lines in several orders, with and without a byte order mark and a last 0x0A, under several options, and for a
+text large enough for several tasks. -/
+def typedHold (_ : Unit) : Bool :=
+  let optionsList : List ReadOptions := [{}, { repeatedNames := .reject }, { repeatedNames := .keepFirst }, { skipBom := true },
+    { limits := { maxBytes := some 30 } }, { loneSurrogates := .reject }, { skipBom := true, limits := { maxDepth := some 2 } }]
+  let n := recLines.length
+  let texts : List String := (List.range n).flatMap fun k =>
+    let ls := recLines.drop k ++ recLines.take k
+    let t := "\n".intercalate ls
+    [t, t ++ "\n", "\uFEFF" ++ t]
+  let big := String.join (List.replicate 12000 ("\n".intercalate recLines ++ "\n"))
+  let same (o : ReadOptions) (a : ByteArray) (tasks : Nat) : Bool :=
+    let want := (LineReader.read [a] o).map decoded
+    let runs (blocks : Bool) := unsafe unsafeEIO do
+      let h := IO.FS.Stream.ofBuffer (← IO.mkRef { data := a })
+      foldLines Rec h (fun acc k r => pure (acc.push (k, r))) #[] o blocks
+    sameResults (readLinesParallel Rec a Prod.mk o tasks) want &&
+      [false, true].all fun blocks => match runs blocks with | .ok got => sameResults got want | .error _ => false
+  let slices (o : ReadOptions) (a : ByteArray) : Bool :=
+    (List.range (min a.size 60)).all fun i => [i, i + 1, i + 7, i + 20, i + 40, a.size].all fun j =>
+      sameResult (fromSlice? Rec a i j o) (fromBytes? Rec (a.extract i j) o)
+  optionsList.all fun o => texts.all (fun t => same o t.toUTF8 1 && slices o t.toUTF8) && same o big.toUTF8 4
+
 /-! ## Measurements that measure nothing -/
 
 /-- `lastNode` is the node that is meant: here the number 99, and the innermost array. -/
@@ -1019,6 +1076,9 @@ def measureAll (args : List String) : IO UInt32 := do
     return 3
   unless lastHolds () do
     IO.eprintln "wrong: the last entry of a document is not the one that is meant"
+    return 3
+  unless typedHold () do
+    IO.eprintln "wrong: typed lines or a part of a text read in place"
     return 3
   let nothing ← empty
   unless nothing.isEmpty do

@@ -827,7 +827,7 @@ def mkFromJson (T : Name) (cut : Bool) : TermElabM (Array Command × Array Comma
       else pure (← `(jsonText% $fn), ← `(jsonTextLaw% $fn), ← `(jsonTextLocal% $fn))
     pure #[← `(def $textFn:ident $header.binders:bracketedBinder* : Internal.TextReader $header.targetType := $text),
       ← `(theorem $lawFn:ident $header.binders:bracketedBinder* : $lawType := $law),
-      ← `(theorem $localFn:ident $header.binders:bracketedBinder* : Internal.Local $textFn:ident := $loc)]
+      ← `(theorem $localFn:ident $header.binders:bracketedBinder* : Internal.Local (α := $header.targetType) $textFn:ident := $loc)]
   let body ← if cut then `(jsonReader% n in $fn) else `(jsonReader% n)
   let def_ ← if recursive then
     `(def $fn:ident $header.binders:bracketedBinder* {d : Doc} (n : Doc.Node d) : Doc.Decode d $header.targetType :=
