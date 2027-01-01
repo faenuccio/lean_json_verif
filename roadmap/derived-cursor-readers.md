@@ -5,8 +5,9 @@
 
 The [existing derivation](../json_lib/JsonLib/Deriving.lean) already generates a proved reader that can decode a record
 directly from bytes. It tries the next expected field first. The [experimental cursor](../json_lib/JsonLib/Internal/Cursor.lean)
-lets a caller write a more specialised sequence of field checks and reads. The [con-leche results](../bench/results/followup-con-leche-swap/report.md)
-motivate the experiment. They do not measure the gain over the existing derived reader on the same records.
+lets a caller write a more specialised sequence of field checks and reads. The [con-leche benchmark](../bench/results/followup-con-leche-swap/report.md)
+compared a hand-written cursor with con-leche’s own parser. The open question is how much a generated cursor gains
+over JsonLib’s [current compiled path](../json_lib/JsonLib/FromJson.lean) for the same type.
 
 ## Experiment
 
@@ -14,9 +15,10 @@ motivate the experiment. They do not measure the gain over the existing derived 
    from the same field information as the ordinary reader. Have the generator handle separators and check that the
    options permit the fast path. Keep the existing reader for unsupported types and options. On any mismatch, retry
    with the existing reader so that it reports errors as usual.
-2. Compare the current derived reader, a hand-written cursor and the generated cursor on identical inputs. Measure
+2. Compare the current compiled `fromBytes?` with two variants, one using a hand-written cursor and one using
+   the generated cursor. Give both the same fallback. Check exact values and errors before timing. Measure
    complete decoding, including fallback. Try records in the expected order, shuffled and escaped names, missing,
-   extra and repeated fields, and malformed input near the end. Count how often the cursor succeeds. Check the cost
+   extra and repeated fields, missing commas, trailing data and late syntax errors. Count how often the cursor succeeds. Check the cost
    of trying the cursor before a reader that may itself fall back to the index.
 3. Generate a proof alongside each reader. Show that every successful cursor read yields the same whole record as
    the ordinary decoder. Prove that the combined path preserves the result of `fromBytes?`, including errors, for
@@ -28,8 +30,8 @@ motivate the experiment. They do not measure the gain over the existing derived 
 
 ## Done when
 
-Record the decision and the evidence. Before enabling the optimisation, review the generated proofs and request
-[controlled measurements](../.github/ISSUE_TEMPLATE/precise-benchmark.md) of elapsed time and peak memory in both
-the all-Lean and `cRoutines` builds. Include build time and binary size. Set thresholds for worthwhile gains and
-acceptable regressions before the runs. If the gain over the existing reader does not justify the costs, record
-the findings in the [trials](../docs/trials/README.md).
+Record the decision and the evidence. Enable the optimisation only after independent proof review and
+[controlled measurements](../.github/ISSUE_TEMPLATE/precise-benchmark.md) show a worthwhile gain on a real
+workload within agreed regression limits. Set these thresholds before the runs. Measure elapsed time and peak
+memory in both the all-Lean and `cRoutines` builds, and report build time and binary size. If the costs outweigh
+the gains, record the findings in the [trials](../docs/trials/README.md).
