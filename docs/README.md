@@ -1,7 +1,7 @@
 # Documentation of `lean_json_verif`
 
 This directory holds the documents that explain the project, as distinct from the Lean sources
-and from the READMEs of the individual libraries. It is divided into four parts, each with its own
+and from the READMEs of the individual libraries. It is divided into five parts, each with its own
 index.
 
 * [`documentation/`](documentation/index.md) contains explanations of the notions, the structure
@@ -16,6 +16,8 @@ index.
   work not yet done, and that of the present library, which has been carried out. Its files are listed in [`proposals/index.md`](proposals/index.md).
 * [`trials/`](trials/README.md) records the ideas for speed that were built, measured and not adopted: one file for each, with
   its evidence and what would make it worth trying again. Its files are listed in [`trials/README.md`](trials/README.md).
+* [`reports/`](reports/index.md) contains write-ups of the project for readers outside it, each fixed at the date it gives.
+  Its files are listed in [`reports/index.md`](reports/index.md).
 
 Beside them, [`blog-draft.md`](blog-draft.md) collects notes for a post about the project.
 
@@ -35,7 +37,8 @@ Verso, and the API reference, made by doc-gen4. `bash docs/site/build.sh` builds
 ## Rules for adding a document
 
 1. A file of `documentation/` is named by its subject, a file of `findings/` by the behaviour it
-   records; no file name contains a date, dates being given, where relevant, in the text.
+   records; no file name contains a date, dates being given, where relevant, in the text. The exception is `reports/`:
+   a report is not updated after publication, so its file is named by its month, as `report-YYYY-MM.md`.
 2. A new explanation is added as a section of the existing file on its subject when there is one;
    a new file is created only for a subject that no existing file treats.
 3. Every new file is entered in the `index.md` of its directory in the same commit.
