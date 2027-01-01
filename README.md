@@ -7,6 +7,9 @@ toolchain `leanprover/lean4:v4.37.0`.
 The [documentation site](https://faenuccio.github.io/lean_json_verif/) has every guarantee in one sentence with its
 statement in Lean, and the API reference.
 
+[Write all production software in Lean!](docs/reports/report-2027-01.md) is our January 2027 report on building,
+verifying and benchmarking JsonLib.
+
 ## What is proved
 
 * *About the library.* Its parsers and writers conform to the RFC, for all options; the writer puts whitespace exactly
