@@ -279,7 +279,7 @@ def anonPat (xs : Array Ident) : TermElabM (TSyntax ``Parser.Tactic.rcasesPatMed
 the type has `json_null_as_none`, so that a field that is left out is read as an `Option`, not as an `Internal.OptionField`. -/
 def eqParts (written : Array (String × Bool)) (null : Bool) : Shape → TermElabM (Array Tac)
   | .plain => return #[← `(tactic| exact rfl)]
-  | .single => return #[← `(tactic| exact Doc.Decode.andThen_eq (Doc.Node.Says.read_eq hs hm hg ha) rfl)]
+  | .single => return #[← `(tactic| exact Doc.Decode.andThen_eq (Doc.Node.Says.read_eq hs hm hpi hg ha) rfl)]
   | .fields names strict => do
     let k := names.size
     let place (s : String) : Nat := written.findIdx (·.1 == s)
@@ -298,10 +298,10 @@ def eqParts (written : Array (String × Bool)) (null : Bool) : Shape → TermEla
     for (s, _) in names, i in [0:k] do
       let j := place s
       let one ← if written[j]!.2 && null then
-          `(Doc.Node.Says.fieldAt_optionNull (name := $(quote s)) hs (hg $(quote i) (by decide)) $(gives j) $(isOk j) rfl)
+          `(Doc.Node.Says.fieldAt_optionNull (name := $(quote s)) hs (hg $(quote i) (by decide)) hpi $(gives j) $(isOk j) rfl)
         else if written[j]!.2 then
-          `(Doc.Node.Says.fieldAt_option (name := $(quote s)) hs (hg $(quote i) (by decide)) $(gives j) $(isOk j) rfl)
-        else `(Doc.Node.Says.fieldAt_eq (name := $(quote s)) hs (hg $(quote i) (by decide)) $(gives j) $(isOk j))
+          `(Doc.Node.Says.fieldAt_option (name := $(quote s)) hs (hg $(quote i) (by decide)) hpi $(gives j) $(isOk j) rfl)
+        else `(Doc.Node.Says.fieldAt_eq (name := $(quote s)) hs (hg $(quote i) (by decide)) hpi $(gives j) $(isOk j))
       ts := ts.push (← `(tactic| refine Doc.Decode.andThen_eq $one ?_))
     return ts.push (← `(tactic| exact rfl))
   | .items k => do
@@ -311,7 +311,7 @@ def eqParts (written : Array (String × Bool)) (null : Bool) : Shape → TermEla
       ← `(tactic| obtain $(← anonPat ((Array.range k).map gives ++ #[mkIdent `g])) := (ReadOptions.Gives.items hg).2),
       ← `(tactic| obtain $(← anonPat ((Array.range k).map isOk)) := ha)]
     for i in [0:k] do
-      ts := ts.push (← `(tactic| refine Doc.Decode.andThen_eq (Doc.Node.Items.read_eq hi (k := $(quote k)) (i := $(quote i)) (by decide) $(gives i)
+      ts := ts.push (← `(tactic| refine Doc.Decode.andThen_eq (Doc.Node.Items.read_eq hi (k := $(quote k)) (i := $(quote i)) (by decide) hpi $(gives i)
         $(isOk i)) ?_))
     return ts.push (← `(tactic| exact rfl))
 
@@ -322,7 +322,7 @@ def mkLawful (info : Info) (w : Written) : TermElabM Command := do
   let (order, plain, tagged) := info.order
   let plain' : Array Term := plain.map quote
   let tagged' : Array Term := tagged.map quote
-  let mut ts := #[← `(tactic| refine LawfulJsonBelow.intro ?_), ← `(tactic| intro x d n c h hb ih hg ha),
+  let mut ts := #[← `(tactic| refine LawfulJsonBelow.intro ?_), ← `(tactic| intro x d n c h hb ih hpi hg ha),
     ← `(tactic| have : ∀ {β : Type} [ToJson β] [FromJson β] [JsonOk β] [LawfulJsonBelow b β], LawfulJsonBelow (JsonLib.Internal.Doc.Node.rest n) β :=
         fun {_ _ _ _ i} => i.mono (Nat.le_of_lt hb))]
   if info.recursive then

@@ -36,7 +36,7 @@ inductive ConvertError where
   | notInteger
   /-- an integer, asked for as `Nat` -/
   | negative
-  /-- The number is of the type asked for, but needs more zeros than the limit that the caller has set. -/
+  /-- The number is of the type asked for, but needs more zeros than the limit that the caller has set, or than `2^32 - 1`. -/
   | tooManyZeros (bound : Nat)
   deriving DecidableEq, Repr
 
@@ -212,14 +212,23 @@ def toFloat (n : JsonNumber) : Float := Internal.JsonNumber.floatOf n.neg n.coef
 /-- The coefficient with its sign. -/
 @[inline] def _root_.JsonLib.Internal.JsonNumber.signed (n : JsonNumber) : Int := if n.neg then -n.coeff else n.coeff
 
-/-- `v`, unless `zeros` is more than the limit. -/
-@[inline] def _root_.JsonLib.Internal.JsonNumber.limited {α : Type} (maxZeros : Option Nat) (zeros : Nat) (v : Unit → α) : Except ConvertError α :=
+/-- The most zeros that a conversion to an integer writes out, whatever its limit: `2^32 - 1`. With more, `Nat.pow` would end the
+program. -/
+def _root_.JsonLib.Internal.JsonNumber.zeroCap : Nat := 4294967295
+
+/-- The limit on zeros that applies: `maxZeros`, and in any case `zeroCap`. -/
+@[inline] def _root_.JsonLib.Internal.JsonNumber.zeroBound (maxZeros : Option Nat) : Nat :=
   match maxZeros with
-  | none => .ok (v ())
-  | some z => if zeros ≤ z then .ok (v ()) else .error (.tooManyZeros z)
+  | none => Internal.JsonNumber.zeroCap
+  | some z => min z Internal.JsonNumber.zeroCap
+
+/-- `v`, unless `zeros` is more than the limit, or than `zeroCap`. -/
+@[inline] def _root_.JsonLib.Internal.JsonNumber.limited {α : Type} (maxZeros : Option Nat) (zeros : Nat) (v : Unit → α) : Except ConvertError α :=
+  if zeros ≤ Internal.JsonNumber.zeroBound maxZeros then .ok (v ())
+  else .error (.tooManyZeros (Internal.JsonNumber.zeroBound maxZeros))
 
 /-- The number as an integer, if it is one and needs at most `maxZeros` zeros after its coefficient; `none` is no
-limit. -/
+limit but `2^32 - 1` zeros, beyond which `tooManyZeros` is given in any case. -/
 def toIntUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Int :=
   if n.exp < 0 then .error .notInteger
   else Internal.JsonNumber.limited maxZeros n.exp.toNat fun _ => (Internal.JsonNumber.signed n) * pow10 n.exp.toNat
@@ -227,12 +236,12 @@ def toIntUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError In
 /-- Convert to an integer without a size limit. Returns an error if the value is not an integer.
 
 If you don't control the input, use a bounded conversion such as `toIntUpTo? (some 5000)`.
-Converting `1e1000000000` expands a 12-character number into an integer of about 400 MB.
-Larger exponents can exhaust memory or terminate the program. -/
+Converting `1e1000000000` expands a 12-character number into an integer of about 400 MB. An exponent of more than
+`2^32 - 1` gives `tooManyZeros`. -/
 def toInt? (n : JsonNumber) : Except ConvertError Int := n.toIntUpTo? none
 
 /-- The number as a natural number, if it is one and needs at most `maxZeros` zeros after its coefficient; `none`
-is no limit. -/
+is no limit but `2^32 - 1` zeros, as for `toIntUpTo?`. -/
 def toNatUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Nat :=
   if n.exp < 0 then .error .notInteger
   else if n.neg then .error .negative
@@ -241,11 +250,12 @@ def toNatUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Na
 /-- Convert to a natural number without a size limit. Returns an error for a fractional or negative value.
 
 If you don't control the input, use a bounded conversion such as `toNatUpTo? (some 5000)`.
-Converting `1e1000000000` expands a 12-character number into an integer of about 400 MB.
-Larger exponents can exhaust memory or terminate the program. -/
+Converting `1e1000000000` expands a 12-character number into an integer of about 400 MB. An exponent of more than
+`2^32 - 1` gives `tooManyZeros`. -/
 def toNat? (n : JsonNumber) : Except ConvertError Nat := n.toNatUpTo? none
 
-/-- The number as a fraction, if its exponent is at most `maxZeros` in absolute value; `none` is no limit. -/
+/-- The number as a fraction, if its exponent is at most `maxZeros` in absolute value; `none` is no limit but `2^32 - 1`, beyond
+which `tooManyZeros` is given in any case. -/
 def toRatUpTo? (maxZeros : Option Nat) (n : JsonNumber) : Except ConvertError Rat :=
   Internal.JsonNumber.limited maxZeros n.exp.natAbs fun _ => (Internal.JsonNumber.signed n) * (10 : Rat) ^ n.exp
 

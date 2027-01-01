@@ -293,7 +293,8 @@ def elems? : Json → Option (Array Json)
 
 /-- Convert a JSON number to `Int`. Returns `none` if the value is not a number, is fractional, or requires more than
 `maxZeros` zeros after its coefficient. The default limit is 5000. With `maxZeros := none`, a short input can expand into
-a very large integer. Keep a limit if you don't control the input. -/
+a very large integer, with at most `2^32 - 1` zeros. Keep a limit if you don't control the input. A tree does not say how its
+numbers were written: `1e3` is the integer 1000 here. -/
 def int? (j : Json) (maxZeros : Option Nat := some 5000) : Option Int :=
   j.num?.bind fun x => (x.toIntUpTo? maxZeros).toOption
 

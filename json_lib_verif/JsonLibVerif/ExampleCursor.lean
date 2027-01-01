@@ -90,7 +90,9 @@ def s (x : String) : ByteArray := x.toUTF8
 #guard agrees (s "{\"a\":1,\"b\":\"x\",\"c\":[1,2,3],\"e\":-4}") true
 #guard cursor (s "{\"a\":1,\"b\":\"x\",\"c\":[1,2,3],\"e\":-4}") == some ⟨1, "x", [1, 2, 3], none, -4⟩
 #guard agrees (s "{\"a\":0,\"b\":\"\",\"c\":[],\"d\":true,\"e\":0}") true
-#guard agrees (s "{\"a\":0,\"b\":\"\",\"c\":[],\"d\":false,\"e\":-0}") true
+-- `-0` is no integer in plain digits: refused by default, read as 0 with `integers := .whole`
+#guard agrees (s "{\"a\":0,\"b\":\"\",\"c\":[],\"d\":false,\"e\":-0}") false
+#guard agrees (s "{\"a\":0,\"b\":\"\",\"c\":[],\"d\":false,\"e\":-0}") true { lenient with integers := .whole }
 #guard agrees (s " {\n \"a\" : 7 ,\t\"b\" : \"y\" , \"c\" : [ 1 , 2 ] , \"e\" : 5 } \r\n ") true
 -- escapes in values are read, with their checks
 #guard agrees (s "{\"a\":1,\"b\":\"x\\ty\\u00e9\\ud83d\\ude00\\\"\\\\\\/\",\"c\":[],\"e\":1}") true
@@ -195,8 +197,9 @@ def okAt {α : Type} [BEq α] (r : TextResult α) (x : α) (e : USize) : Bool :=
 /-- The reader gave up. -/
 def fails {α : Type} (r : TextResult α) : Bool := match r with | .ok _ _ => false | .fail => true
 #guard okAt (intAt {} (s " -12,") 0) (-12) 4
-#guard okAt (intAt {} (s "-0]") 0) 0 2
-#guard okAt (intAt {} (s "-01") 0) 0 2
+#guard fails (intAt {} (s "-0]") 0) && fails (intAt {} (s "-01") 0)
+#guard okAt (intAt { integers := .whole } (s "-0]") 0) 0 2
+#guard okAt (intAt { integers := .whole } (s "-01") 0) 0 2
 #guard okAt (intAt {} (s "-9223372036854775809") 0) (-9223372036854775809) 20
 #guard fails (intAt {} (s "-") 0) && fails (intAt {} (s "-1.5") 0) && fails (intAt {} (s "1e3") 0) && fails (intAt {} (s "+1") 0)
 #guard okAt (natAt {} (s "0,") 0) 0 1 && fails (natAt {} (s "-1") 0) && fails (natAt {} (s "2E1") 0)

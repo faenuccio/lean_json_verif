@@ -44,11 +44,11 @@ instance {b : Nat} : FromJsonSpecBelow b Server where
     obtain ⟨_, h3, hx⟩ := bind_ok.1 hx
     cases pure_ok.1 hx
     exact ⟨h.field_ok h1, h.field_ok h2, h.field_ok h3⟩
-  reads_exists {_ _ _} h _ := by
+  reads_exists {_ _ _} h _ hp := by
     rintro ⟨s, h1, h2, h3⟩
-    obtain ⟨_, h1⟩ := h.field_exists (default? := none) h1
-    obtain ⟨_, h2⟩ := h.field_exists (default? := some 80) h2
-    obtain ⟨_, h3⟩ := h.field_exists (default? := none) h3
+    obtain ⟨_, h1⟩ := h.field_exists (default? := none) hp h1
+    obtain ⟨_, h2⟩ := h.field_exists (default? := some 80) hp h2
+    obtain ⟨_, h3⟩ := h.field_exists (default? := none) hp h3
     exact ⟨_, bind_ok.2 ⟨_, h1, bind_ok.2 ⟨_, h2, bind_ok.2 ⟨_, h3, pure_ok.2 rfl⟩⟩⟩⟩
 
 instance {b : Nat} : FromJsonErrorsBelow b Server where
@@ -150,7 +150,7 @@ theorem means_str {o : ReadOptions} {s x : String} : Means o (str s) x ↔ x = s
   simp [str, text_utf16, eq_comm]
 
 theorem means_num {o : ReadOptions} {k x : Nat} {h} : Means o (num k h) x ↔ x = k := by
-  show (∃ y, num k h = .number y ∧ y.toRat = x ∧ JsonNumber.Allows o.maxZeros y.exponent.toNat) ↔ _
+  show (∃ y, num k h = .number y ∧ y.toRat = x ∧ (o.integers = .whole → JsonNumber.Allows o.maxZeros y.exponent.toNat)) ↔ _
   simp only [num, Content.number.injEq, exists_eq_left']
   simp [Decimal.toRat, JsonNumber.Allows, eq_comm]
   norm_cast

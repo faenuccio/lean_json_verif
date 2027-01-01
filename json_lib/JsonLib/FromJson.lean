@@ -125,16 +125,23 @@ not below, and is not computed. -/
       | some k => if Internal.belowPow2 k bits then some (ofNat k) else none
       | none => none                                              -- does not occur
 
-/-- Why the value is neither a number of the type nor the string of its digits: it is out of range, or neither a number nor such a string.
-In the second case the error says that a number is expected, since that is usual. -/
+/-- Why the value is neither a number of the type nor the string of its digits: it is out of range, it is a number not in plain
+digits (with `integers := .plain`), or it is neither a number nor such a string. In the last case the error says that a number
+is expected, since that is usual. -/
 @[json_internal] def notNat (n : d.Node) (type : String) : DecodeError.Kind :=
-  if n.code = Internal.kNumber ∨ n.numeral?.isSome then .outOfRange type else .wrongType "number" n.kind
+  if n.code = Internal.kNumber then
+    if d.options.integers = .whole ∨ Internal.plainAt d.bytes n.start.toUSize n.endOf.toUSize then .outOfRange type
+    else .notPlainInteger type
+  else if d.options.integers = .whole ∧ n.numeral?.isSome then .outOfRange type else .wrongType "number" n.kind
 
-/-- A natural number below `2^bits`, as a number or as the string of its digits, with the conversions from both to the type `α`. Both
-give an `Option` to the same `match`: with a `match` for each, a compiled loop would allocate a second box for each `UInt64`. -/
+/-- A natural number below `2^bits`, as a number or, with `integers := .whole`, as the string of its digits, with the conversions
+from both to the type `α`. Both give an `Option` to the same `match`: with a `match` for each, a compiled loop would allocate a
+second box for each `UInt64`. -/
 @[json_internal, inline] def natOrDigits? {α : Type} (n : d.Node) (bits : Nat) (type : String) (ofNumber? : JsonNumber → Option α)
     (ofNat : Nat → α) : Except d.Error α :=
-  match (match n.num? with | .ok y => ofNumber? y | .error _ => n.natInString? bits ofNat) with
+  match (match n.intNum? type with
+    | .ok y => ofNumber? y
+    | .error _ => if d.options.integers = .whole then n.natInString? bits ofNat else none) with
   | some x => .ok x
   | none => n.fail (n.notNat type)
 
@@ -175,11 +182,11 @@ namespace Doc.Node
 
 variable {d : Doc}
 
-/-- A number, or the string of its digits, see the instance. -/
+/-- A number, or with `integers := .whole` the string of its digits, see the instance. -/
 @[json_internal, inline] def uint64? (n : d.Node) : Except d.Error UInt64 := n.natOrDigits? 64 "UInt64" (·.toUInt64?) .ofNat
 /-- Internal, not part of the interface, and may change: the `Int64` that a number stands for, for the instance. -/
 @[json_internal, inline] def int64? (n : d.Node) : Except d.Error Int64 :=
-  match n.num? with
+  match n.intNum? "Int64" with
   | .ok x => match x.toInt64? with | some x => .ok x | none => n.fail (.outOfRange "Int64")
   | .error e => .error e
 
@@ -191,12 +198,31 @@ variable {d : Doc}
 @[json_internal, noinline] def int64Slow? (n : d.Node) : Except d.Error Int64 := n.int64?
 /-- Internal, not part of the interface, and may change: what the compiled program runs for `uint64?`. -/
 @[json_internal, inline] def uint64Fast? (n : d.Node) : Except d.Error UInt64 :=
-  let w := n.word
+  let w := n.intWord
   if w < 0x8000000000000000 then .ok w else n.uint64Slow?
 /-- Internal, not part of the interface, and may change: what the compiled program runs for `int64?`. -/
 @[json_internal, inline] def int64Fast? (n : d.Node) : Except d.Error Int64 :=
-  let w := n.word
+  let w := n.intWord
   if w = Internal.noWord then n.int64Slow? else .ok w.toInt64
+
+/-- A word that the readers of integers use is that of the number that they read. -/
+@[json_internal] theorem intWord_eq {n : d.Node} (h : n.intWord ≠ Internal.noWord) :
+    ∃ x, (∀ t, n.intNum? t = .ok x) ∧ Internal.wordOf x.neg x.coeff x.exp = n.intWord := by
+  unfold intWord at h ⊢
+  by_cases hw : d.options.integers = .whole
+  · simp only [hw, ite_true] at h ⊢
+    obtain ⟨x, h1, h2⟩ := word_eq h
+    exact ⟨x, fun t => by rw [intNum?_whole hw, h1], h2⟩
+  · simp only [hw, ite_false] at h ⊢
+    unfold plainWord at h ⊢
+    split at h
+    · next hk =>
+      obtain ⟨hp, hwd⟩ := Internal.plainWordAt_spec h
+      refine ⟨Internal.number d.bytes n.start.toUSize n.endOf.toUSize, fun t => ?_, ?_⟩
+      · unfold intNum?
+        rw [ite_eq_left hk, ite_eq_left (.inr hp)]
+      · rw [ite_eq_left hk, ← hwd]; rfl
+    · exact absurd rfl h
 
 @[json_internal, csimp] theorem uint64?_fast : @uint64? = @uint64Fast? := by
   funext d n
@@ -204,7 +230,7 @@ variable {d : Doc}
   simp only
   split
   · next h =>
-    obtain ⟨x, h1, h2⟩ := word_eq (n := n) fun e => by rw [e] at h; exact absurd h (by decide)
+    obtain ⟨x, h1, h2⟩ := intWord_eq (n := n) fun e => by rw [e] at h; exact absurd h (by decide)
     simp only [uint64?, natOrDigits?, h1, Internal.toUInt64?_word h2 h]
   · rfl
 
@@ -215,13 +241,14 @@ variable {d : Doc}
   split
   · rfl
   · next h =>
-    obtain ⟨x, h1, h2⟩ := word_eq h
+    obtain ⟨x, h1, h2⟩ := intWord_eq h
     simp only [int64?, h1, Internal.toInt64?_word h2 h]
 
 end Doc.Node
 
-/-- A number, or the string of its digits, such as `"18446744073709551615"`: many programs write integers of this size as strings,
-since JavaScript rounds numbers above 2^53. The accessors `num?` and `nat?` take only numbers, and `toJson` gives a number. -/
+/-- A number in plain digits, as `18446744073709551615`. With `integers := .whole`, any number of the range, or the string of its
+digits, such as `"18446744073709551615"`: many programs write integers of this size as strings, since JavaScript rounds numbers
+above 2^53, and Lean's own `Lean.ToJson` does so. The accessors `num?` and `nat?` take only numbers, and `toJson` gives a number. -/
 @[always_inline] instance : FromJson UInt64 := ⟨fun n => n.uint64?, none⟩
 
 @[always_inline] instance : FromJson Int64 := ⟨fun n => n.int64?, none⟩
@@ -340,10 +367,11 @@ def Doc.Node.decodeWithin? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (bud
 /-- Decode typed data from UTF-8 JSON bytes. Returns a parse error for refused input or a decode error for a value
 the target decoder cannot read.
 
-`ReadOptions.maxZeros` limits the zeros appended per `Int` or `Nat` conversion. Keep a limit if you don't control the
-input. With `maxZeros := none`, converting `1e1000000000` creates an integer of about 400 MB. Larger exponents can
-exhaust memory or terminate the program. Use `fromBytesWithin?` to check the total zero expansion in input numbers
-before decoding. -/
+By default (`ReadOptions.integers := .plain`) an integer is read only from plain digits, `-?(0|[1-9][0-9]*)` without `-0`, and
+never expanded from an exponent. With `integers := .whole`, `ReadOptions.maxZeros` limits the zeros appended per `Int` or `Nat`
+conversion. Keep a limit if you don't control the input. With `maxZeros := none`, converting `1e1000000000` creates an integer of
+about 400 MB; more than `2^32 - 1` zeros are refused in any case. Use `fromBytesWithin?` to check the total zero expansion in
+input numbers before decoding. -/
 def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions := {}) :
     Except ReadError α :=
   match Doc.parseBytes input o with

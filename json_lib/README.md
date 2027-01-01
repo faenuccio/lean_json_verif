@@ -184,13 +184,16 @@ number") are the strings `"Infinity"`, `"-Infinity"` and `"NaN"`.
 
 **Integers above 2^53.** JavaScript, and other programs that keep every number as a float, round them. So many programs write
 integers of 64 bits as strings, Lean core and the JSON format of Protocol Buffers among them. `UInt64` and `USize` are written
-as numbers here, and read from a number or from the string of its digits:
+as numbers here, and read from a number; with the option `integers := .whole` also from the string of its digits:
 
 ```lean
 #guard toJsonString (18446744073709551615 : UInt64) = "18446744073709551615"
-#guard (fromString? (Array UInt64) "[18446744073709551615, \"18446744073709551615\"]").toOption =
+#guard (fromString? (Array UInt64) "[18446744073709551615, 7]").toOption = some #[18446744073709551615, 7]
+-- the string of the digits, as core writes it, only with `integers := .whole`
+#guard message (fromString? UInt64 "\"18446744073709551615\"") = "line 1, column 1: expected number, found string"
+#guard (fromString? (Array UInt64) "[18446744073709551615, \"18446744073709551615\"]" { integers := .whole }).toOption =
   some #[18446744073709551615, 18446744073709551615]
-#guard message (fromString? UInt64 "\"18446744073709551616\"") = "line 1, column 1: not a value of type UInt64"
+#guard message (fromString? UInt64 "\"18446744073709551616\"" { integers := .whole }) = "line 1, column 1: not a value of type UInt64"
 #guard message (fromString? UInt64 "\"007\"") = "line 1, column 1: expected number, found string"
 ```
 
@@ -234,7 +237,8 @@ where
     return s
 
 #guard onDoc "[1, 2, -5]" total matches .ok (-2)
-#guard message (onDoc "[1, 2.5]" total) = "line 1, column 5, at [1]: not a value of type Int"
+#guard message (onDoc "[1, 2.5]" total) = "line 1, column 5, at [1]: expected an integer of type Int in plain digits (option integers)"
+#guard message (onDoc "[1, 2.5]" total { integers := .whole }) = "line 1, column 5, at [1]: not a value of type Int"
 
 /-- The names of the members whose value is an object. -/
 def sections (d : Doc) : Except String (Array String) := do
@@ -360,7 +364,8 @@ So does `toJsonString x o`, for typed data; with options other than the default 
 | `repeatedNames` | `reject`: error | `keepLast`: the last counts; `keepFirst`; `keepAll`: error when the name is looked up |
 | `loneSurrogates`, as in `"\ud800"` | `onAccess`: error when that string is asked for | `reject`: error; `replace`: by U+FFFD |
 | `limits` | none | `maxBytes`, `maxDepth`, `maxDigits`, `maxStringLength` |
-| `maxZeros` | 5000 | the most zeros that a conversion to an integer writes out; `none`: no limit (see below) |
+| `integers` | `plain`: an integer only in plain digits, `-?(0\|[1-9][0-9]*)`, not `-0` | `whole`: every number whose value is an integer, and for `UInt64` and `USize` also the string of its digits |
+| `maxZeros` | 5000 | with `integers := .whole`, the most zeros that a conversion to an integer writes out; `none`: no limit but 2^32 - 1 (see below) |
 | `skipBom` | `false`: a byte order mark is an error | `true` |
 
 A tree cannot hold repeated names or lone surrogates, so for `Json.parse` `keepAll` and `onAccess` mean `reject`.
@@ -369,6 +374,7 @@ A tree cannot hold repeated names or lone surrogates, so for `Json.parse` `keepA
 def careful : ReadOptions where
   loneSurrogates := .reject
   limits := { maxBytes := some 1_000_000, maxDepth := some 64 }
+  integers := .whole
   maxZeros := some 100
 
 #guard message (Json.parse "{\"a\": 1, \"a\": 2}" careful) = "line 1, column 10: repeated name \"a\""
@@ -422,7 +428,9 @@ that of reading the file, in bytes for each byte of a text of 40 MB (measured on
 | records of 48 bytes (`{"id":…,"name":…,"tags":[…]}`) | 1.5 | 3.0 |
 
 **Numbers.** Reading a text is harmless: a number is kept exactly as a `JsonNumber`, a coefficient and an exponent, and
-`JsonNumber`, `Float` and the integers of fixed size take time that grows with the length of the text only. A conversion to
+`JsonNumber`, `Float` and the integers of fixed size take time that grows with the length of the text only. By default
+(`integers := .plain`) an integer is read only from plain digits, and nothing is written out: `1e3`, `1.0` and `-0` are refused with
+the error `notPlainInteger`, whatever the type (`node_integer_plain`). With `integers := .whole` a conversion to
 `Int` or `Nat` writes out the zeros of the exponent, and the option `maxZeros` limits how many: by default 5000, more than
 the 4300 digits to which Python limits the conversion of a text to `int`. It counts in every conversion from a text or a
 document, `int?`, `nat?`, `decode?` and `fromString?` included; for a tree the last argument of `fromJson?`, `Json.int?` and
@@ -457,13 +465,13 @@ documents, such as lines, subtract the `zeros` of each from what is left.
 ```lean
 #guard message (fromStringWithin? (Array Int) "[1e5000, 1e5000, 1e5000]" 10000) =
   "line 1, column 18, at [2]: the numbers up to here would need more than 10000 zeros after their digits in all (budget)"
-#guard (fromStringWithin? (Array Int) "[1e5000, 1e5000]" 10000).toOption.map (·.size) = some 2
+#guard (fromStringWithin? (Array Int) "[1e5000, 1e5000]" 10000 { integers := .whole }).toOption.map (·.size) = some 2
 ```
 
-`maxZeros := none` is no limit, for texts that are trusted: then `1e1000000000`, 12 characters, becomes an integer of about
-400 MB (more is needed while it is computed), larger exponents exhaust the memory, and an exponent of 2^32 or more on a
-coefficient other than 0, as in `1e5000000000`, makes `Nat.pow` panic, which cannot be caught and ends the program. No error
-can be returned instead: the theorems say that without a limit every integer is converted. For larger numbers keep the
+`maxZeros := none` is no limit but one, for texts that are trusted: then `1e1000000000`, 12 characters, becomes an integer of about
+400 MB (more is needed while it is computed), and larger exponents exhaust the memory. More than 2^32 - 1 zeros, as in
+`1e5000000000`, are refused with `tooManyZeros` in any case, since `Nat.pow` would panic, which cannot be caught and ends the
+program. For larger numbers keep the
 `JsonNumber`: it is compared, hashed and written exactly, without its zeros being written out; `isInteger` says whether it is
 an integer, and `integerDigits` how many digits it would have. For a single number `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`
 and `toLeanUpTo?` take the limit, and `toInt?`, `toNat?`, `toRat` and `toLean` have none. There is no conversion to `Rat` from
@@ -739,18 +747,20 @@ deriving instance FromJsonSpec, FromJsonErrors, LawfulJson for Server
 theorem server_read {s : String} {x : Server} (h : fromString? Server s = .ok x) :
     ∃ c, JsonSpec.JsonText s.toList c ∧ Means {} c x := fromString?_ok h
 
-/-- What was written is read back, without a limit on zeros. With the default limit the port has to have at most 5000
-zeros at its end (`fromString?_toJsonString_default`). -/
-theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Server (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (by simp) hs
+/-- What was written is read back, with the default options, which read integers in plain digits whatever their size.
+(INTERIM: `hw`, that the integers of the text are written in plain digits, is to be proved from the writer.) -/
+theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    fromString? Server (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs hw
 ```
 
 * `FromJsonSpec`: the reader returns exactly what is right for the text. What that is, `Means`, is defined from the fields, as
   `Server.Right` (printed below). `FromJsonErrors`: the kinds of its errors are true.
-* `LawfulJson`: what is written comes back, for data with `Ok z x`, where `z` is the limit on zeros with which they are read,
-  and `none` is no limit. `simp` knows what `Ok` is for the types of the library and for derived types. For most types it does
-  not depend on `z`; for `Int` and `Nat` with the default limit, `some 5000`, it says that the number has at most 5000 zeros at
-  its end, so a type with such fields is shown to come back for all data only without a limit, as `server_back` does.
+* `LawfulJson`: what is written comes back, for data with `Ok z x`, where `z` is the limit on zeros with which they are read
+  (`ReadOptions.zerosAllowed`: `none` with the default `integers := .plain`, which reads integers whatever their size, and the
+  limit of `maxZeros` with `.whole`). `simp` knows what `Ok` is for the types of the library and for derived types. For most
+  types it does not depend on `z`; for `Int` and `Nat` with a limit `some z` it says that the number has at most `z` zeros at
+  its end, so with the default options a type with such fields comes back for all data, as `server_back` shows.
 
 `fromString?_ok` holds for all options `o`, with `o.textIn s` in place of `s.toList`: the characters of `s`, without a byte order mark
 at the beginning if `o` skips it.
@@ -786,8 +796,9 @@ structure Pixel where
   deriving FromJson, ToJson, LawfulJson
 
 /-- A float comes back unless it is `-0.0`. -/
-theorem pixel_back (x : Pixel) (h : x.level ≠ -0.0) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Pixel (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp [h]) hs
+theorem pixel_back (x : Pixel) (h : x.level ≠ -0.0) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    fromString? Pixel (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp [h]) hs hw
 
 /-- If `simp` does not close a part, the cases are distinguished by hand. -/
 example (x : Pixel) (h : x.level ≠ -0.0) : Ok none x := by
@@ -807,8 +818,9 @@ theorem shape_ok : ∀ x : Shape, Ok none x
     exact fun x _ => shape_ok x
 
 /-- The same for a recursive type, where `Ok` needs an induction. -/
-theorem shape_back (x : Shape) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Shape (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (shape_ok x) hs
+theorem shape_back (x : Shape) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    fromString? Shape (toJsonString x) = .ok x := fromString?_toJsonString_default x (shape_ok x) hs hw
 ```
 
 `deriving LawfulJson` refuses types with parts that may not come back: `Option (Option α)` in an array, an argument without a

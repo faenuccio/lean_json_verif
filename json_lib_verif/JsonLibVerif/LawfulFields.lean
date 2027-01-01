@@ -226,8 +226,9 @@ section
 variable {α : Type} {_ : FromJson α} [ToJson α] [JsonOk α] {name : String} {p : Nat} {default? : Option α}
 
 /-- The value of a field that is written comes back. -/
-theorem Says.fieldAt_eq [LawfulJsonBelow (Internal.Doc.Node.rest n) α] (h : n.Says c) (hp : n.get? name = .ok (ofEntry d p)) {x : α}
-    (hg : GivesField d.options c name (some (ToJson.toJson x))) (hx : Ok d.options.maxZeros x) :
+theorem Says.fieldAt_eq [LawfulJsonBelow (Internal.Doc.Node.rest n) α] (h : n.Says c) (hp : n.get? name = .ok (ofEntry d p))
+    (hpi : d.PlainIntegers) {x : α}
+    (hg : GivesField d.options c name (some (ToJson.toJson x))) (hx : Ok d.options.zerosAllowed x) :
     n.fieldAt α name p default? = .ok x := by
   obtain ⟨c', h1, h2⟩ := hg
   have ha := h.get? name
@@ -240,17 +241,17 @@ theorem Says.fieldAt_eq [LawfulJsonBelow (Internal.Doc.Node.rest n) α] (h : n.S
   cases hm
   unfold Node.fieldAt
   simp only [ite_eq_right h0]
-  exact LawfulJsonBelow.read_toJson hs hi h2 hx
+  exact LawfulJsonBelow.read_toJson hs hi hpi h2 hx
 
 /-- So does that of a field of a type `Option α` that is left out for `none` and read as `Internal.OptionField α`, if `none` is
 also what an absent field gives. -/
 theorem Says.fieldAt_option {default? : Option (Internal.OptionField α)} [LawfulJsonBelow (Internal.Doc.Node.rest n) α] (h : n.Says c)
-    (hp : n.get? name = .ok (ofEntry d p)) {x : Option α}
-    (hg : GivesField d.options c name (optionMap x fun y _ => ToJson.toJson y)) (hx : Ok d.options.maxZeros x)
+    (hp : n.get? name = .ok (ofEntry d p)) (hpi : d.PlainIntegers) {x : Option α}
+    (hg : GivesField d.options c name (optionMap x fun y _ => ToJson.toJson y)) (hx : Ok d.options.zerosAllowed x)
     (hd : default? = some none) :
     n.fieldAt (Internal.OptionField α) name p default? = .ok x := by
   cases x with
-  | some a => exact h.fieldAt_eq (α := Internal.OptionField α) (x := some a) hp hg ⟨a, rfl, hx a rfl⟩
+  | some a => exact h.fieldAt_eq (α := Internal.OptionField α) (x := some a) hp hpi hg ⟨a, rfl, hx a rfl⟩
   | none =>
     have hg : d.options.member c name = some none := hg
     have ha := h.get? name
@@ -265,12 +266,12 @@ theorem Says.fieldAt_option {default? : Option (Internal.OptionField α)} [Lawfu
 /-- So does that of a field that is left out for `none`, if `none` is also what an absent field gives: in a type with
 `json_null_as_none`, where the field is read as an `Option α`. -/
 theorem Says.fieldAt_optionNull {default? : Option (Option α)} [LawfulJsonBelow (Internal.Doc.Node.rest n) α] [NeverNull α] (h : n.Says c)
-    (hp : n.get? name = .ok (ofEntry d p)) {x : Option α}
-    (hg : GivesField d.options c name (optionMap x fun y _ => ToJson.toJson y)) (hx : Ok d.options.maxZeros x)
+    (hp : n.get? name = .ok (ofEntry d p)) (hpi : d.PlainIntegers) {x : Option α}
+    (hg : GivesField d.options c name (optionMap x fun y _ => ToJson.toJson y)) (hx : Ok d.options.zerosAllowed x)
     (hd : default? = some none) :
     n.fieldAt (Option α) name p default? = .ok x := by
   cases x with
-  | some a => exact h.fieldAt_eq (x := some a) hp hg hx
+  | some a => exact h.fieldAt_eq (x := some a) hp hpi hg hx
   | none =>
     have hg : d.options.member c name = some none := hg
     have ha := h.get? name
@@ -282,18 +283,19 @@ theorem Says.fieldAt_optionNull {default? : Option (Option α)} [LawfulJsonBelow
     unfold Node.fieldAt
     simp only [ite_eq_left h0, hd]
 
-theorem Says.read_eq {m : d.Node} {c' : Content} [LawfulJsonBelow (Internal.Doc.Node.rest n) α] (h : m.Says c') (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n)) {x : α}
-    (hg : d.options.Gives c' (ToJson.toJson x)) (hx : Ok d.options.maxZeros x) : FromJson.read m = .ok x :=
-  LawfulJsonBelow.read_toJson h hm hg hx
+theorem Says.read_eq {m : d.Node} {c' : Content} [LawfulJsonBelow (Internal.Doc.Node.rest n) α] (h : m.Says c') (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n))
+    (hpi : d.PlainIntegers) {x : α}
+    (hg : d.options.Gives c' (ToJson.toJson x)) (hx : Ok d.options.zerosAllowed x) : FromJson.read m = .ok x :=
+  LawfulJsonBelow.read_toJson h hm hpi hg hx
 
 theorem Items.read_eq [LawfulJsonBelow (Internal.Doc.Node.rest n) α] {k i : Nat} {ms : Array d.Node} {m₀ : d.Node} (h : Items n c k ms) (hi : i < k)
-    {x : α} (hg : GivesItem d.options c k i (ToJson.toJson x)) (hx : Ok d.options.maxZeros x) :
+    (hpi : d.PlainIntegers) {x : α} (hg : GivesItem d.options c k i (ToJson.toJson x)) (hx : Ok d.options.zerosAllowed x) :
     FromJson.read (ms.getD i m₀) = .ok x := by
   obtain ⟨_, c', e, h2, h3⟩ := h.says i hi m₀
   obtain ⟨cs, rfl, _, c'', h4, h5⟩ := hg
   cases e
   cases h2.symm.trans h4
-  exact LawfulJsonBelow.read_toJson h3 (h.inside i hi m₀) h5 hx
+  exact LawfulJsonBelow.read_toJson h3 (h.inside i hi m₀) hpi h5 hx
 end
 
 end Node
@@ -303,8 +305,8 @@ end Doc
 
 /-- To prove an instance for a node, it may be used for the nodes inside. -/
 theorem LawfulJsonBelow.intro {b : Nat} {α : Type} [ToJson α] [FromJson α] [JsonOk α] (h : ∀ {a : α} {d : Doc} {n : d.Node}
-    {c : Content}, n.Says c → (Internal.Doc.Node.rest n) < b → LawfulJsonBelow (Internal.Doc.Node.rest n) α → d.options.Gives c (toJson a) → Ok d.options.maxZeros a →
-      FromJson.read n = .ok a) : LawfulJsonBelow b α := by
+    {c : Content}, n.Says c → (Internal.Doc.Node.rest n) < b → LawfulJsonBelow (Internal.Doc.Node.rest n) α → d.PlainIntegers → d.options.Gives c (toJson a) →
+      Ok d.options.zerosAllowed a → FromJson.read n = .ok a) : LawfulJsonBelow b α := by
   have key : ∀ k, k ≤ b → LawfulJsonBelow k α := by
     intro k
     induction k using Nat.strongRecOn with
@@ -318,10 +320,10 @@ theorem LawfulJsonBelow.inside {α : Type} [ToJson α] [FromJson α] [JsonOk α]
     {go : {d' : Doc} → (m : d'.Node) → (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n) → d'.Decode α} (h : LawfulJsonBelow (Internal.Doc.Node.rest n) α)
     (hgo : ∀ {d' : Doc} (m : d'.Node) (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n)), go m hm = FromJson.read m) :
     @LawfulJsonBelow (Internal.Doc.Node.rest n) α _ (Doc.Decode.inside n go) _ :=
-  @LawfulJsonBelow.mk _ _ _ (Doc.Decode.inside n go) _ (fun {a d' m c} h' hb hg hx => by
+  @LawfulJsonBelow.mk _ _ _ (Doc.Decode.inside n go) _ (fun {a d' m c} h' hb hpi hg hx => by
     show (if h : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n) then go m h else _) = _
     rw [dite_eq_left hb, hgo]
-    exact h.read_toJson h' hb hg hx)
+    exact h.read_toJson h' hb hpi hg hx)
 
 /-! `Ok` for a recursive type is the least relation that holds for a datum if it holds for the parts, as with `Means` in
 `Monotone.lean`. -/

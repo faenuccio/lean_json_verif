@@ -265,7 +265,7 @@ def okParts : Shape → TermElabM (Array Tac)
 def existsParts : Shape → TermElabM (Array Tac)
   | .plain => return #[← `(tactic| exact ⟨_, rfl⟩)]
   | .single =>
-    return #[← `(tactic| exact Doc.Decode.andThen_exists (Doc.Node.Says.read_exists hs hm $(fact 0)) fun _ _ => ⟨_, rfl⟩)]
+    return #[← `(tactic| exact Doc.Decode.andThen_exists (Doc.Node.Says.read_exists hs hm hpi $(fact 0)) fun _ _ => ⟨_, rfl⟩)]
   | .fields names strict => do
     let obj ← if names.isEmpty then `(hobj) else `(MeansField.isObject $(fact 0))
     let gets ← (Array.range names.size).foldrM (init := ← `(trivial)) fun i t =>
@@ -276,15 +276,15 @@ def existsParts : Shape → TermElabM (Array Tac)
       ← `(tactic| obtain ⟨_, _, hg, _⟩ := Doc.Node.Says.entries_ok hs $(← distinct names) he)]
     for (s, dflt) in names, i in [0:names.size] do
       let one ← if dflt then
-          `(Doc.Node.Says.fieldAt_exists (name := $(quote s)) hs (hg $(quote i) (by decide)) $(fact i) rfl)
-        else `(Doc.Node.Says.fieldAt_exists_absent (name := $(quote s)) hs (hg $(quote i) (by decide)) $(fact i))
+          `(Doc.Node.Says.fieldAt_exists (name := $(quote s)) hs (hg $(quote i) (by decide)) hpi $(fact i) rfl)
+        else `(Doc.Node.Says.fieldAt_exists_absent (name := $(quote s)) hs (hg $(quote i) (by decide)) hpi $(fact i))
       ts := ts.push (← `(tactic| refine Doc.Decode.andThen_exists $one fun _ _ => ?_))
     return ts.push (← `(tactic| exact ⟨_, rfl⟩))
   | .items n => do
     let mut ts := #[← `(tactic| refine Doc.Decode.andThen_exists (Doc.Node.Says.items_of_means hs $(fact 0)) fun _ he => ?_),
       ← `(tactic| have hi := Doc.Node.Says.items_ok hs he)]
     for i in [0:n] do
-      ts := ts.push (← `(tactic| refine Doc.Decode.andThen_exists (Doc.Node.Items.exists_ hi (by decide) $(fact i)) fun _ _ => ?_))
+      ts := ts.push (← `(tactic| refine Doc.Decode.andThen_exists (Doc.Node.Items.exists_ hi (by decide) hpi $(fact i)) fun _ _ => ?_))
     return ts.push (← `(tactic| exact ⟨_, rfl⟩))
 
 /-- From `he : r = .error e`, with `r` the reader of the parts, and `hn : d.IsValue m`: the error is true. -/
@@ -366,7 +366,7 @@ def mkSpec (info : Info) : TermElabM Command := do
     ← `(tactic| replace hx : $(info.read) n = .ok x := hx),
     ← `(tactic| rw [$(info.read):ident] at hx),
     ← `(tactic| show $(info.right) d.options c x)]
-  let mut ex := #[← `(tactic| intro x hx),
+  let mut ex := #[← `(tactic| intro hpi x hx),
     ← `(tactic| show ∃ x, $(info.read) n = .ok x),
     ← `(tactic| rw [$(info.read):ident]),
     ← `(tactic| replace hx : $(info.right) d.options c x := hx)]

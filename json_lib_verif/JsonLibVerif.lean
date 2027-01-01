@@ -35,6 +35,7 @@ public import JsonLibVerif.Shape
 public import JsonLibVerif.Access
 public import JsonLibVerif.Digits
 public import JsonLibVerif.Numbers
+public import JsonLibVerif.Plain
 public import JsonLibVerif.Budget
 public import JsonLibVerif.Tree
 public import JsonLibVerif.Ordered

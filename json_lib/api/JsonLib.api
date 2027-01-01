@@ -26,6 +26,7 @@ ctor JsonLib.DecodeError.Kind.loneSurrogate : JsonLib.DecodeError.Kind
 ctor JsonLib.DecodeError.Kind.missingField : String → JsonLib.DecodeError.Kind
 ctor JsonLib.DecodeError.Kind.notCanonical : JsonLib.DecodeError.Kind
 ctor JsonLib.DecodeError.Kind.notOneName : JsonLib.DecodeError.Kind
+ctor JsonLib.DecodeError.Kind.notPlainInteger : String → JsonLib.DecodeError.Kind
 ctor JsonLib.DecodeError.Kind.outOfRange : String → JsonLib.DecodeError.Kind
 ctor JsonLib.DecodeError.Kind.repeatedName : String → JsonLib.DecodeError.Kind
 ctor JsonLib.DecodeError.Kind.tooManyZeros : Nat → JsonLib.DecodeError.Kind
@@ -114,6 +115,10 @@ ctor JsonLib.FromJson.mk : {α : Type u} → (read : {d : JsonLib.Doc} → d.Nod
 def JsonLib.FromJson.ofLean : {α : Type} → [Lean.FromJson α] → JsonLib.FromJson α
 def JsonLib.FromJson.onMissing : {α : Type u} → [self : JsonLib.FromJson α] → Option α
 def JsonLib.FromJson.read : {α : Type u} → [self : JsonLib.FromJson α] → {d : JsonLib.Doc} → d.Node → d.Decode α
+inductive JsonLib.Integers : Type
+def JsonLib.Integers.ofNat : Nat → JsonLib.Integers
+ctor JsonLib.Integers.plain : JsonLib.Integers
+ctor JsonLib.Integers.whole : JsonLib.Integers
 inductive JsonLib.Json : Type
 def JsonLib.Json.appendTo : JsonLib.Json → String → String
 ctor JsonLib.Json.arr : Array JsonLib.Json → JsonLib.Json
@@ -306,10 +311,11 @@ inductive JsonLib.ReadError : Type
 ctor JsonLib.ReadError.decode : JsonLib.DecodeError → JsonLib.ReadError
 ctor JsonLib.ReadError.parse : JsonLib.ParseError → JsonLib.ReadError
 inductive JsonLib.ReadOptions : Type
+def JsonLib.ReadOptions.integers : JsonLib.ReadOptions → JsonLib.Integers
 def JsonLib.ReadOptions.limits : JsonLib.ReadOptions → JsonLib.Limits
 def JsonLib.ReadOptions.loneSurrogates : JsonLib.ReadOptions → JsonLib.LoneSurrogates
 def JsonLib.ReadOptions.maxZeros : JsonLib.ReadOptions → Option Nat
-ctor JsonLib.ReadOptions.mk : JsonLib.RepeatedNames → JsonLib.LoneSurrogates → JsonLib.Limits → Bool → Option Nat → JsonLib.ReadOptions
+ctor JsonLib.ReadOptions.mk : JsonLib.RepeatedNames → JsonLib.LoneSurrogates → JsonLib.Limits → Bool → Option Nat → JsonLib.Integers → JsonLib.ReadOptions
 def JsonLib.ReadOptions.repeatedNames : JsonLib.ReadOptions → JsonLib.RepeatedNames
 def JsonLib.ReadOptions.skipBom : JsonLib.ReadOptions → Bool
 inductive JsonLib.Reader : Type
@@ -368,6 +374,7 @@ instance JsonLib.instCoeStringPathSegment : Coe String JsonLib.PathSegment
 instance JsonLib.instDecidableEqArrayAt : DecidableEq JsonLib.ArrayAt
 instance JsonLib.instDecidableEqConvertError : DecidableEq JsonLib.ConvertError
 instance JsonLib.instDecidableEqDecodeError : DecidableEq JsonLib.DecodeError
+instance JsonLib.instDecidableEqIntegers : DecidableEq JsonLib.Integers
 instance JsonLib.instDecidableEqJsonKind : DecidableEq JsonLib.JsonKind
 instance JsonLib.instDecidableEqJsonNumber : DecidableEq JsonLib.JsonNumber
 instance JsonLib.instDecidableEqLayout : DecidableEq JsonLib.Layout
@@ -416,6 +423,7 @@ instance JsonLib.instOfNatPathSegment : {i : Nat} → OfNat JsonLib.PathSegment 
 instance JsonLib.instReprArrayAt : Repr JsonLib.ArrayAt
 instance JsonLib.instReprConvertError : Repr JsonLib.ConvertError
 instance JsonLib.instReprDecodeError : Repr JsonLib.DecodeError
+instance JsonLib.instReprIntegers : Repr JsonLib.Integers
 instance JsonLib.instReprJsonKind : Repr JsonLib.JsonKind
 instance JsonLib.instReprLayout : Repr JsonLib.Layout
 instance JsonLib.instReprLimitKind : Repr JsonLib.LimitKind

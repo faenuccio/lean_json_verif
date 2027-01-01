@@ -95,7 +95,10 @@ inductive DecodeError.Kind where
   | unknownField (name : String)
   /-- 1.5 as `Nat`, 300 as `UInt8`, the string `"18446744073709551616"` as `UInt64` -/
   | outOfRange (type : String)
-  /-- an integer, but with more zeros after its digits than the option `maxZeros` allows -/
+  /-- A number where an integer of this type was asked for, not written in plain digits, as `1e3`, `1.0`, `1.5` or `-0`, while the
+  options ask for plain digits (`integers := .plain`, the default). -/
+  | notPlainInteger (type : String)
+  /-- an integer, but with more zeros after its digits than the option `maxZeros` allows, or than `2^32 - 1` -/
   | tooManyZeros (bound : Nat)
   /-- Only from `decodeWithin?` and `fromBytesWithin?`: the numbers of the value, up to and including this one, need more zeros
   after their digits in all than the budget, as integers. Proved for those functions (`node_decode_within`): what
@@ -194,6 +197,7 @@ def DecodeError.Kind.describe : DecodeError.Kind → String
   | .missingField k => s!"missing field {k.quote}"
   | .unknownField k => s!"unknown field {k.quote}"
   | .outOfRange t => s!"not a value of type {t}"
+  | .notPlainInteger t => s!"expected an integer of type {t} in plain digits (option integers)"
   | .tooManyZeros b => s!"the integer would need more than {b} zeros after its digits (maxZeros)"
   | .expansionBudget b => s!"the numbers up to here would need more than {b} zeros after their digits in all (budget)"
   | .unknownConstructor f e => s!"unknown constructor {f.quote}, expected one of {", ".intercalate (e.toList.map String.quote)}"

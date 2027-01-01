@@ -45,7 +45,7 @@ theorem kind_eq (j : Json) :
   | _ => simp [kind]
 
 theorem int?_eq_some {j : Json} {z : Option Nat} {i : Int} :
-    j.int? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧ ∀ k, z = some k → x.exp.toNat ≤ k := by
+    j.int? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧ JsonNumber.Allows z x.exp.toNat := by
   cases j with
   | num x =>
     simp only [int?, num?_num, Option.bind_some]
@@ -56,7 +56,7 @@ theorem int?_eq_some {j : Json} {z : Option Nat} {i : Int} :
   | _ => simp [int?, num?]
 
 theorem nat?_eq_some {j : Json} {z : Option Nat} {i : Nat} :
-    j.nat? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧ ∀ k, z = some k → x.exp.toNat ≤ k := by
+    j.nat? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧ JsonNumber.Allows z x.exp.toNat := by
   cases j with
   | num x =>
     simp only [nat?, num?_num, Option.bind_some]

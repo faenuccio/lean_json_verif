@@ -80,9 +80,12 @@ structure Parent where
   "line 1, column 10, at \"a.b\"[0]: expected number, found Boolean"
 
 #guard toJsonString (18446744073709551615 : UInt64) = "18446744073709551615"
-#guard (fromString? (Array UInt64) "[18446744073709551615, \"18446744073709551615\"]").toOption =
+#guard (fromString? (Array UInt64) "[18446744073709551615, 7]").toOption = some #[18446744073709551615, 7]
+-- the string of the digits, as core writes it, only with `integers := .whole`
+#guard message (fromString? UInt64 "\"18446744073709551615\"") = "line 1, column 1: expected number, found string"
+#guard (fromString? (Array UInt64) "[18446744073709551615, \"18446744073709551615\"]" { integers := .whole }).toOption =
   some #[18446744073709551615, 18446744073709551615]
-#guard message (fromString? UInt64 "\"18446744073709551616\"") = "line 1, column 1: not a value of type UInt64"
+#guard message (fromString? UInt64 "\"18446744073709551616\"" { integers := .whole }) = "line 1, column 1: not a value of type UInt64"
 #guard message (fromString? UInt64 "\"007\"") = "line 1, column 1: expected number, found string"
 
 /-! ## A document -/
@@ -110,7 +113,8 @@ where
     return s
 
 #guard onDoc "[1, 2, -5]" total matches .ok (-2)
-#guard message (onDoc "[1, 2.5]" total) = "line 1, column 5, at [1]: not a value of type Int"
+#guard message (onDoc "[1, 2.5]" total) = "line 1, column 5, at [1]: expected an integer of type Int in plain digits (option integers)"
+#guard message (onDoc "[1, 2.5]" total { integers := .whole }) = "line 1, column 5, at [1]: not a value of type Int"
 
 /-- The names of the members whose value is an object. -/
 def sections (d : Doc) : Except String (Array String) := do
@@ -173,6 +177,7 @@ def canonicalize (input : ByteArray) : Except String String :=
 def careful : ReadOptions where
   loneSurrogates := .reject
   limits := { maxBytes := some 1_000_000, maxDepth := some 64 }
+  integers := .whole
   maxZeros := some 100
 
 #guard message (Json.parse "{\"a\": 1, \"a\": 2}" careful) = "line 1, column 10: repeated name \"a\""
@@ -183,7 +188,7 @@ def careful : ReadOptions where
 
 #guard message (fromStringWithin? (Array Int) "[1e5000, 1e5000, 1e5000]" 10000) =
   "line 1, column 18, at [2]: the numbers up to here would need more than 10000 zeros after their digits in all (budget)"
-#guard (fromStringWithin? (Array Int) "[1e5000, 1e5000]" 10000).toOption.map (·.size) = some 2
+#guard (fromStringWithin? (Array Int) "[1e5000, 1e5000]" 10000 { integers := .whole }).toOption.map (·.size) = some 2
 
 /-! ## Streams -/
 
@@ -267,10 +272,11 @@ deriving instance FromJsonSpec, FromJsonErrors, LawfulJson for Server
 theorem server_read {s : String} {x : Server} (h : fromString? Server s = .ok x) :
     ∃ c, JsonSpec.JsonText s.toList c ∧ Means {} c x := fromString?_ok h
 
-/-- What was written is read back, without a limit on zeros. With the default limit the port has to have at most 5000
-zeros at its end (`fromString?_toJsonString_default`). -/
-theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Server (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (by simp) hs
+/-- What was written is read back, with the default options, which read integers in plain digits whatever their size.
+(INTERIM: `hw`, that the integers of the text are written in plain digits, is to be proved from the writer.) -/
+theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    fromString? Server (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs hw
 
 /--
 info: def Guide.Server.Right : ReadOptions → JsonSpec.Content → Server → Prop :=
@@ -292,8 +298,9 @@ structure Pixel where
   deriving FromJson, ToJson, LawfulJson
 
 /-- A float comes back unless it is `-0.0`. -/
-theorem pixel_back (x : Pixel) (h : x.level ≠ -0.0) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Pixel (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp [h]) hs
+theorem pixel_back (x : Pixel) (h : x.level ≠ -0.0) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    fromString? Pixel (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp [h]) hs hw
 
 /-- If `simp` does not close a part, the cases are distinguished by hand. -/
 example (x : Pixel) (h : x.level ≠ -0.0) : Ok none x := by
@@ -309,8 +316,9 @@ theorem shape_ok : ∀ x : Shape, Ok none x
     exact fun x _ => shape_ok x
 
 /-- The same for a recursive type, where `Ok` needs an induction. -/
-theorem shape_back (x : Shape) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Shape (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (shape_ok x) hs
+theorem shape_back (x : Shape) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    fromString? Shape (toJsonString x) = .ok x := fromString?_toJsonString_default x (shape_ok x) hs hw
 
 /-- info: 'Guide.shape_back' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms shape_back

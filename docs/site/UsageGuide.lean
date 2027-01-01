@@ -211,6 +211,8 @@ See also {guaranteeRef JsonLib.Guarantee.doc_root}[what a returned document repr
 {guaranteeDetails JsonLib.Guarantee.node_integer}
 
 {guaranteeDetails JsonLib.Guarantee.node_integer_limit}
+
+{guaranteeDetails JsonLib.Guarantee.node_integer_plain}
 :::
 
 {docstring JsonLib.Doc.Node.float?}

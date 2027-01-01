@@ -273,9 +273,19 @@ def servers (s : String) (o : ReadOptions := {}) : String :=
 #guard servers "[{\"port\":1}]" = "line 1, column 2, at [0]: missing field \"host\""
 -- `null` is not absence: the default is not taken
 #guard servers "[{\"host\":\"a\",\"port\":null}]" = "line 1, column 21, at [0].port: expected number, found null"
-#guard servers "[{\"host\":\"a\",\"port\":1.5}]" = "line 1, column 21, at [0].port: not a value of type Nat"
-#guard servers "[{\"host\":\"a\",\"port\":1e5000}]" = s!"a:{10 ^ 5000}#[]none"
-#guard servers "[{\"host\":\"a\",\"port\":1e5}]" { maxZeros := some 4 } =
+-- By default an integer is read only in plain digits (option `integers`): `1.5`, `1e3`, `1.0` and `-0` are refused.
+#guard servers "[{\"host\":\"a\",\"port\":1.5}]" = "line 1, column 21, at [0].port: expected an integer of type Nat in plain digits (option integers)"
+#guard servers "[{\"host\":\"a\",\"port\":1e3}]" = "line 1, column 21, at [0].port: expected an integer of type Nat in plain digits (option integers)"
+#guard servers "[{\"host\":\"a\",\"port\":1.0}]" = "line 1, column 21, at [0].port: expected an integer of type Nat in plain digits (option integers)"
+#guard servers "[{\"host\":\"a\",\"port\":-0}]" = "line 1, column 21, at [0].port: expected an integer of type Nat in plain digits (option integers)"
+#guard servers "[{\"host\":\"a\",\"port\":-1}]" = "line 1, column 21, at [0].port: not a value of type Nat"
+#guard servers "[{\"host\":\"a\",\"port\":1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}]" = s!"a:{10 ^ 6000}#[]none"
+-- With `integers := .whole` every number whose value is an integer, within `maxZeros`.
+#guard servers "[{\"host\":\"a\",\"port\":1.5}]" { integers := .whole } = "line 1, column 21, at [0].port: not a value of type Nat"
+#guard servers "[{\"host\":\"a\",\"port\":1.0}]" { integers := .whole } = "a:1#[]none"
+#guard servers "[{\"host\":\"a\",\"port\":-0}]" { integers := .whole } = "a:0#[]none"
+#guard servers "[{\"host\":\"a\",\"port\":1e5000}]" { integers := .whole } = s!"a:{10 ^ 5000}#[]none"
+#guard servers "[{\"host\":\"a\",\"port\":1e5}]" { integers := .whole, maxZeros := some 4 } =
   "line 1, column 21, at [0].port: the integer would need more than 4 zeros after its digits (maxZeros)"
 
 /-- What the functions without an argument for the limit return for the number in `s`. -/
@@ -288,31 +298,42 @@ def zeros (s : String) (o : ReadOptions) : String × String × String × String 
       text (d.decode? Nat), text (fromString? Nat s o), text ((Json.parse s o).map (·.write)))
   | .error e => (toString e, "", "", "", "")
 
--- The option limits every conversion from a text or a document, and nothing else: parsing, and numbers without conversion.
-#guard zeros "1e9" { maxZeros := some 8 } =
+-- By default (`integers := .plain`) a number not in plain digits is no integer for any conversion; parsing does not change.
+#guard zeros "1e9" {} =
+  let e := "line 1, column 1: expected an integer of type Int in plain digits (option integers)"
+  let e' := "line 1, column 1: expected an integer of type Nat in plain digits (option integers)"
+  (e, e', e', e', "1000000000")
+#guard zeros "1000000000" {} = ("1000000000", "1000000000", "1000000000", "1000000000", "1000000000")
+-- With `integers := .whole` the option `maxZeros` limits every conversion from a text or a document, and nothing else: parsing,
+-- and numbers without conversion.
+#guard zeros "1e9" { integers := .whole, maxZeros := some 8 } =
   let e := "line 1, column 1: the integer would need more than 8 zeros after its digits (maxZeros)"
   (e, e, e, e, "1000000000")
-#guard zeros "1e9" { maxZeros := some 9 } =
+#guard zeros "1e9" { integers := .whole, maxZeros := some 9 } =
   ("1000000000", "1000000000", "1000000000", "1000000000", "1000000000")
-#guard zeros "1e9" {} = ("1000000000", "1000000000", "1000000000", "1000000000", "1000000000")
+#guard zeros "1e9" { integers := .whole } = ("1000000000", "1000000000", "1000000000", "1000000000", "1000000000")
 #guard (fromString? (Array JsonNumber) "[1e1000000000]" { maxZeros := some 0 }).isOk
--- With a limit, an exponent of any size is refused before a power is computed. (Without one, an exponent of 2^32 or more
--- makes `Nat.pow` panic.)
-#guard zeros "1e99999999999999999999" { maxZeros := some 1000 } =
+-- With a limit, an exponent of any size is refused before a power is computed. Without one, no more than 2^32 - 1 zeros are
+-- written out: `Nat.pow` would end the program. So `1e4294967296` is an ordinary error.
+#guard zeros "1e4294967296" { integers := .whole, maxZeros := none } =
+  let e := "line 1, column 1: the integer would need more than 4294967295 zeros after its digits (maxZeros)"
+  (e, e, e, e, "1e+4294967296")
+#guard zeros "1e99999999999999999999" { integers := .whole, maxZeros := some 1000 } =
   let e := "line 1, column 1: the integer would need more than 1000 zeros after its digits (maxZeros)"
   (e, e, e, e, "1e+99999999999999999999")
-#guard (fromString? Int "-1e99999999999999999999" { maxZeros := some 1000 }).toOption = none
+#guard (fromString? Int "-1e99999999999999999999" { integers := .whole, maxZeros := some 1000 }).toOption = none
 #guard match (JsonNumber.make false 1 99999999999999999999).toIntUpTo? (some 1000),
     (JsonNumber.make false 1 99999999999999999999).toRatUpTo? (some 1000),
     (JsonNumber.make false 1 (-99999999999999999999)).toRatUpTo? (some 1000) with
   | .error (.tooManyZeros 1000), .error (.tooManyZeros 1000), .error (.tooManyZeros 1000) => true
   | _, _, _ => false
 -- For a tree, which has no options, it is an argument.
-#guard (fromJson? Nat (json% 1e9) (maxZeros := some 8)).toOption = none && (fromJson? Nat (json% 1e9)).isOk
+-- PENDING (question to Oliver): `fromJson?` reads the written tree with `integers := .plain`, so `maxZeros` plays no role.
+#guard (fromJson? Nat (json% 1e9) (maxZeros := some 8)).isOk && (fromJson? Nat (json% 1e9)).isOk
 -- Zeros that stand in the text count too: `80` is 8 with one zero.
-#guard (zeros "80" { maxZeros := some 0 }).1 =
+#guard (zeros "80" { integers := .whole, maxZeros := some 0 }).1 =
   "line 1, column 1: the integer would need more than 0 zeros after its digits (maxZeros)"
-#guard (zeros "80" { maxZeros := some 1 }).1 = "80" && (zeros "808" { maxZeros := some 0 }).1 = "808"
+#guard (zeros "80" { integers := .whole, maxZeros := some 1 }).1 = "80" && (zeros "808" { integers := .whole, maxZeros := some 0 }).1 = "808"
 
 /-! A budget for the zeros of all numbers together: `decodeWithin?`, `fromStringWithin?` (`node_decode_within`, `typed_within`).
 `maxZeros` admits each `1e5000`, but not 1000 of them within a budget of 10000 zeros. -/
@@ -332,7 +353,7 @@ def manyLarge (k : Nat) : String := "[" ++ ",".intercalate (List.replicate k "1e
     "line 1, column 16, at [2]: the numbers up to here would need more than 10000 zeros after their digits in all (budget)"
 -- exactly at the budget: the same as `fromString?`
 #guard (fromStringWithin? (Array Int) (manyLarge 2) 10000).toOption == (fromString? (Array Int) (manyLarge 2)).toOption
-#guard (fromStringWithin? (Array Int) (manyLarge 2) 10000).toOption == some #[10 ^ 5000, 10 ^ 5000]
+#guard (fromStringWithin? (Array Int) (manyLarge 2) 10000 { integers := .whole }).toOption == some #[10 ^ 5000, 10 ^ 5000]
 #guard budgetError (fromStringWithin? (Array Int) (manyLarge 2) 9999) = some (.expansionBudget 9999, #[.index 1])
 -- ordinary numbers need no zeros, except those at their end: `80` needs one
 #guard (fromStringWithin? (Array Nat) "[1, 2, 80, 1e1]" 1).toOption == none
@@ -359,17 +380,17 @@ def manyLarge (k : Nat) : String := "[" ++ ",".intercalate (List.replicate k "1e
     | none => false
   | .error _ => false)
 -- By default the limit is 5000: `1e5000` is converted, `1e5001` refused; `none` is no limit.
-#guard (zeros "1e5000" {}).1 = toString (10 ^ 5000) && (zeros "-1e5000" {}).1 = toString (-(10 ^ 5000) : Int)
-#guard zeros "1e5001" {} =
+#guard (zeros "1e5000" { integers := .whole }).1 = toString (10 ^ 5000) && (zeros "-1e5000" { integers := .whole }).1 = toString (-(10 ^ 5000) : Int)
+#guard zeros "1e5001" { integers := .whole } =
   let e := "line 1, column 1: the integer would need more than 5000 zeros after its digits (maxZeros)"
   (e, e, e, e, "1e+5001")
-#guard (zeros "1e5001" { maxZeros := none }).1 = toString (10 ^ 5001)
+#guard (zeros "1e5001" { integers := .whole, maxZeros := none }).1 = toString (10 ^ 5001)
 #guard (json% 1e5000).nat? = some (10 ^ 5000) && (json% 1e5001).nat? = none && (json% 1e5001).nat? none = some (10 ^ 5001)
-#guard (fromJson? Nat (json% 1e5001)).toOption = none && (fromJson? Nat (json% 1e5001) (maxZeros := none)).isOk
+#guard (fromJson? Nat (json% 1e5001)).toOption = none && (fromJson? Nat (json% 1e21)).toOption = none  -- PENDING: written `1e+21`
 -- Numbers that fit in a word have at most 18 zeros, so any limit from 18 on gives the same as no limit.
-#guard (zeros "100000000000000000" { maxZeros := some 17 }).1 = "100000000000000000" &&
-  (zeros "-100000000000000000" { maxZeros := some 18 }).2.2.1 = "line 1, column 1: not a value of type Nat" &&
-  (zeros "100000000000000000" { maxZeros := some 16 }).1 =
+#guard (zeros "100000000000000000" { integers := .whole, maxZeros := some 17 }).1 = "100000000000000000" &&
+  (zeros "-100000000000000000" { integers := .whole, maxZeros := some 18 }).2.2.1 = "line 1, column 1: not a value of type Nat" &&
+  (zeros "100000000000000000" { integers := .whole, maxZeros := some 16 }).1 =
     "line 1, column 1: the integer would need more than 16 zeros after its digits (maxZeros)"
 -- Without a conversion: whether a number is an integer, and how many digits it has before the point.
 #guard (JsonNumber.make false 15 (-1)).isInteger = false && (JsonNumber.make false 150 (-1)).isInteger = true
@@ -389,9 +410,10 @@ def floats (s : String) : String :=
   toString ([Float.inf, -Float.inf, Float.nan, 0.0, 0.0, -0.0, Float.inf].map Float.toBits)
 #guard floats "[1,\"infinity\"]" = "line 1, column 4, at [1]: expected number, found string"
 
--- `UInt64` and `USize` are read from a number or the string of its digits, the other integers only from a number.
-def uint64 (s : String) : String :=
-  match fromString? (List UInt64) s with
+-- `UInt64` and `USize` are read from a number in plain digits; with `integers := .whole` from any number of their range or the
+-- string of its digits, the other integers only from a number. (The helper below reads with `.whole`.)
+def uint64 (s : String) (o : ReadOptions := { integers := .whole }) : String :=
+  match fromString? (List UInt64) s o with
   | .ok xs => toString xs
   | .error e => toString e
 
@@ -401,18 +423,23 @@ def uint64 (s : String) : String :=
   uint64 s!"[1,\"{s}\"]" = "line 1, column 4, at [1]: expected number, found string"
 #guard ["18446744073709551616", "99999999999999999999", "1".pushn '0' 63, "1".pushn '0' 64, "1".pushn '0' 100000].all fun s =>
   uint64 s!"[1,\"{s}\"]" = "line 1, column 4, at [1]: not a value of type UInt64" && uint64 s!"[1,{s}]" = uint64 s!"[1,\"{s}\"]"
+#guard uint64 "[18446744073709551615,0]" {} = "[18446744073709551615, 0]"
+#guard uint64 "[\"1\"]" {} = "line 1, column 2, at [0]: expected number, found string"
+#guard uint64 "[1e1]" {} = "line 1, column 2, at [0]: expected an integer of type UInt64 in plain digits (option integers)"
+#guard uint64 "[18446744073709551616]" {} = "line 1, column 2, at [0]: not a value of type UInt64"
 #guard uint64 "[null]" = "line 1, column 2, at [0]: expected number, found null"
 #guard (fromString? UInt64 "\"\\ud800\"" { loneSurrogates := .onAccess }) matches
   .error (.decode { kind := .wrongType "number" .string, .. })
-#guard (fromString? USize "\"4294967295\"").toOption = some 4294967295 && (fromString? USize "4294967295").toOption = some 4294967295
-#guard (fromString? USize s!"\"{USize.size}\"") matches .error (.decode { kind := .outOfRange "USize", .. })
-#guard (fromJson? UInt64 (json% "123")).toOption = some 123 && (fromJson? UInt64 (json% 123)).toOption = some 123
+#guard (fromString? USize "\"4294967295\"" { integers := .whole }).toOption = some 4294967295 &&
+  (fromString? USize "4294967295").toOption = some 4294967295 && !(fromString? USize "\"4294967295\"").isOk
+#guard (fromString? USize s!"\"{USize.size}\"" { integers := .whole }) matches .error (.decode { kind := .outOfRange "USize", .. })
+#guard (fromJson? UInt64 (json% "123")).toOption = none && (fromJson? UInt64 (json% 123)).toOption = some 123  -- PENDING
 #guard !(fromString? Nat "\"1\"").isOk && !(fromString? UInt32 "\"1\"").isOk && !(fromString? Int64 "\"1\"").isOk
 #guard (do (← Doc.parse "\"1\"" |>.toOption).root.num?.toOption).isNone
 
 -- what the comment on `JsonOk Int` says
-#guard toJsonString (1000 : Nat) = "1000" && (fromString? Nat "1000" { maxZeros := some 2 }).toOption = none &&
-  (fromString? Nat "1000" { maxZeros := some 3 }).isOk
+#guard toJsonString (1000 : Nat) = "1000" && (fromString? Nat "1000" { integers := .whole, maxZeros := some 2 }).toOption = none &&
+  (fromString? Nat "1000" { integers := .whole, maxZeros := some 3 }).isOk
 #guard toJsonString (10 ^ 20) = "100000000000000000000" && toJsonString (10 ^ 21) = "1e+21"
 
 /-! ## A reader that leaves its node
@@ -531,9 +558,9 @@ def twice := "{\"a\":1,\"a\":2}"
 -- a repeated name of no field is skipped with the rest of its members, in a type with `@[json_allow_unknown]`
 #guard read SingleLenient "{\"b\":1,\"b\":2,\"a\":3}" { repeatedNames := .keepAll } = "{ a := 3 }"
 -- A name in a path stands in quotation marks if it is empty or could be taken for something else.
-#guard read (Std.TreeMap String (Std.TreeMap String Nat)) "{\"\":{\"a\":1.5}}" = "line 1, column 10, at \"\".a: not a value of type Nat"
+#guard read (Std.TreeMap String (Std.TreeMap String Nat)) "{\"\":{\"a\":1.5}}" = "line 1, column 10, at \"\".a: expected an integer of type Nat in plain digits (option integers)"
 #guard read (Std.TreeMap String (Std.TreeMap String Nat)) "{\"a.b\":{\"c\":1.5}}" =
-  "line 1, column 13, at \"a.b\".c: not a value of type Nat"
+  "line 1, column 13, at \"a.b\".c: expected an integer of type Nat in plain digits (option integers)"
 #guard describePath #[.index 0, .name "", .index 1, .name "a b", .name "x\"", .name "é-1", .name "[0]", .name "\n"] =
   "[0].\"\"[1].\"a b\".\"x\\\"\".é-1.\"[0]\".\"\\n\""
 #guard read (Outcome Nat) "{\"later\":1,\"later\":2}" { repeatedNames := .keepLast } = "Outcome.later (some 2)"

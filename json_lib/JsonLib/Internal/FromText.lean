@@ -459,15 +459,19 @@ theorem num?_number {d : Doc} {p : Nat} {j e : USize} (k : kindAt d.packed p = k
   | .ok n => .ok n e
   | .error _ => .fail
 
-/-- The natural number from `j` to `e`, as a word where it fits. -/
+/-- The natural number from `j` to `e`: with `integers := .whole` as a word where it fits; with `integers := .plain` only if it is
+written in plain digits. -/
 @[inline] def natWord (o : ReadOptions) (a : @& ByteArray) (j e : USize) : TextResult Nat :=
-  if wordZeros o.maxZeros ∧ e - j ≤ 18 then
-    let w := wordAt a j e
-    if w < 0x8000000000000000 then .ok w.toNat e else natFromTextSlow o a j e
-  else natFromTextSlow o a j e
+  if o.integers = .whole then
+    if wordZeros o.maxZeros ∧ e - j ≤ 18 then
+      let w := wordAt a j e
+      if w < 0x8000000000000000 then .ok w.toNat e else natFromTextSlow o a j e
+    else natFromTextSlow o a j e
+  else if plainAt a j e ∧ byteAt a j ≠ 0x2D then .ok (digits a j e) e else .fail
 
 theorem natWord_spec {o : ReadOptions} {a : ByteArray} {j e e' : USize} {x : Nat} (h : natWord o a j e = .ok x e') :
-    e' = e ∧ (number a j e).toNatUpTo? o.maxZeros = .ok x := by
+    e' = e ∧ (o.integers = .whole → (number a j e).toNatUpTo? o.maxZeros = .ok x) ∧
+      (o.integers ≠ .whole → plainAt a j e = true ∧ byteAt a j ≠ 0x2D ∧ digits a j e = x) := by
   have slow : natFromTextSlow o a j e = .ok x e' → e' = e ∧ (number a j e).toNatUpTo? o.maxZeros = .ok x := by
     intro h
     simp only [natFromTextSlow] at h
@@ -475,17 +479,24 @@ theorem natWord_spec {o : ReadOptions} {a : ByteArray} {j e e' : USize} {x : Nat
     · next n hn => cases h; exact ⟨rfl, hn⟩
     · cases h
   unfold natWord at h
-  by_cases hc : wordZeros o.maxZeros = true ∧ e - j ≤ 18
-  · rw [ite_eq_left hc] at h
-    dsimp only at h
-    by_cases hw : wordAt a j e < 0x8000000000000000
-    · rw [ite_eq_left hw] at h
-      cases h
-      exact ⟨rfl, toNat?_word (n := number a j e) rfl hw hc.1⟩
-    · rw [ite_eq_right hw] at h
+  by_cases hwh : o.integers = .whole
+  · rw [ite_eq_left hwh] at h
+    suffices e' = e ∧ (number a j e).toNatUpTo? o.maxZeros = .ok x from ⟨this.1, fun _ => this.2, fun h => absurd hwh h⟩
+    by_cases hc : wordZeros o.maxZeros = true ∧ e - j ≤ 18
+    · rw [ite_eq_left hc] at h
+      dsimp only at h
+      by_cases hw : wordAt a j e < 0x8000000000000000
+      · rw [ite_eq_left hw] at h
+        cases h
+        exact ⟨rfl, toNat?_word (n := number a j e) rfl hw hc.1⟩
+      · rw [ite_eq_right hw] at h
+        exact slow h
+    · rw [ite_eq_right hc] at h
       exact slow h
-  · rw [ite_eq_right hc] at h
-    exact slow h
+  · rw [ite_eq_right hwh] at h
+    split at h
+    · next hp => cases h; exact ⟨rfl, fun h => absurd h hwh, fun _ => ⟨hp.1, hp.2, rfl⟩⟩
+    · cases h
 
 /-- A natural number: digits, as a word where it fits. -/
 @[inline] def natFromText : TextReader Nat := fun o a i =>
@@ -509,13 +520,18 @@ theorem natFromText_law : TextLaw (fun n => n.nat?) natFromText := by
   split at h
   case isFalse => cases h
   next hie =>
-  obtain ⟨rfl, hx⟩ := natWord_spec h
+  obtain ⟨rfl, hx, hx'⟩ := natWord_spec h
   have hne : a.uget (skipWs a i) (lt_size hj) ≠ 0x2D := by intro h; rw [h] at hd; revert hd; decide
   have hend : integerEnd a (if a.uget (skipWs a i) (lt_size hj) = 0x2D then skipWs a i + 1 else skipWs a i) =
       integerEnd a (skipWs a i) := by rw [ite_eq_right hne]
   obtain ⟨hg, hgo, hk⟩ := number_step (t := t) hj (.inr hd) hend hie
   refine ⟨_, hg, hgo, fun d hd' ho hh => ?_⟩
-  simp only [Doc.Node.nat?, num?_number (hk d hh), hd', ho, hx]
+  by_cases hwh : o.integers = .whole
+  · simp only [Doc.Node.nat?, num?_number (hk d hh), hd', ho, hx hwh, hwh, ite_true]
+  · obtain ⟨hp, hn, hv⟩ := hx' hwh
+    have k := hk d hh
+    simp only [Doc.Node.nat?, ho, hwh, ite_false, Doc.Node.natPlain?, Doc.Node.code, Doc.Node.start, Doc.Node.endOf, node_slot,
+      k.1, k.2.1, k.2.2, toUSize_toNat, hd', hp, hn, hv, ite_true]
 
 /-- `toIntUpTo?`, for the numbers that `intWord` does not compute as a word. -/
 @[noinline] def intFromTextSlow (o : ReadOptions) (a : @& ByteArray) (j e : USize) : TextResult Int :=
@@ -523,15 +539,22 @@ theorem natFromText_law : TextLaw (fun n => n.nat?) natFromText := by
   | .ok n => .ok n e
   | .error _ => .fail
 
-/-- The integer from `j` to `e`, as a word where it fits. -/
+/-- The integer of plain digits from `j` to `e`. -/
+@[inline] def plainInt (a : @& ByteArray) (j e : USize) : Int :=
+  if byteAt a j = 0x2D then -(digits a (j + 1) e : Int) else (digits a j e : Int)
+
+/-- The integer from `j` to `e`, as for `natWord`. -/
 @[inline] def intWord (o : ReadOptions) (a : @& ByteArray) (j e : USize) : TextResult Int :=
-  if wordZeros o.maxZeros ∧ e - j ≤ 18 then
-    let w := wordAt a j e
-    if w = noWord then intFromTextSlow o a j e else .ok w.toInt64.toInt e
-  else intFromTextSlow o a j e
+  if o.integers = .whole then
+    if wordZeros o.maxZeros ∧ e - j ≤ 18 then
+      let w := wordAt a j e
+      if w = noWord then intFromTextSlow o a j e else .ok w.toInt64.toInt e
+    else intFromTextSlow o a j e
+  else if plainAt a j e then .ok (plainInt a j e) e else .fail
 
 theorem intWord_spec {o : ReadOptions} {a : ByteArray} {j e e' : USize} {x : Int} (h : intWord o a j e = .ok x e') :
-    e' = e ∧ (number a j e).toIntUpTo? o.maxZeros = .ok x := by
+    e' = e ∧ (o.integers = .whole → (number a j e).toIntUpTo? o.maxZeros = .ok x) ∧
+      (o.integers ≠ .whole → plainAt a j e = true ∧ plainInt a j e = x) := by
   have slow : intFromTextSlow o a j e = .ok x e' → e' = e ∧ (number a j e).toIntUpTo? o.maxZeros = .ok x := by
     intro h
     simp only [intFromTextSlow] at h
@@ -539,17 +562,24 @@ theorem intWord_spec {o : ReadOptions} {a : ByteArray} {j e e' : USize} {x : Int
     · next n hn => cases h; exact ⟨rfl, hn⟩
     · cases h
   unfold intWord at h
-  by_cases hc : wordZeros o.maxZeros = true ∧ e - j ≤ 18
-  · rw [ite_eq_left hc] at h
-    dsimp only at h
-    by_cases hw : wordAt a j e = noWord
-    · rw [ite_eq_left hw] at h
+  by_cases hwh : o.integers = .whole
+  · rw [ite_eq_left hwh] at h
+    suffices e' = e ∧ (number a j e).toIntUpTo? o.maxZeros = .ok x from ⟨this.1, fun _ => this.2, fun h => absurd hwh h⟩
+    by_cases hc : wordZeros o.maxZeros = true ∧ e - j ≤ 18
+    · rw [ite_eq_left hc] at h
+      dsimp only at h
+      by_cases hw : wordAt a j e = noWord
+      · rw [ite_eq_left hw] at h
+        exact slow h
+      · rw [ite_eq_right hw] at h
+        cases h
+        exact ⟨rfl, toInt?_word (n := number a j e) rfl hw hc.1⟩
+    · rw [ite_eq_right hc] at h
       exact slow h
-    · rw [ite_eq_right hw] at h
-      cases h
-      exact ⟨rfl, toInt?_word (n := number a j e) rfl hw hc.1⟩
-  · rw [ite_eq_right hc] at h
-    exact slow h
+  · rw [ite_eq_right hwh] at h
+    split at h
+    · next hp => cases h; exact ⟨rfl, fun h => absurd h hwh, fun _ => ⟨hp, rfl⟩⟩
+    · cases h
 
 /-- An integer, as a word where it fits. -/
 @[inline] def intFromText : TextReader Int := fun o a i =>
@@ -574,11 +604,17 @@ theorem intFromText_law : TextLaw (fun n => n.int?) intFromText := by
   split at h
   case isFalse => cases h
   next hie =>
-  obtain ⟨rfl, hx⟩ := intWord_spec h
-  simp only [numberEnd] at hx hie ⊢
+  obtain ⟨rfl, hx, hx'⟩ := intWord_spec h
+  simp only [numberEnd] at hx hx' hie ⊢
   obtain ⟨hg, hgo, hk⟩ := number_step (t := t) hj hd rfl hie
   refine ⟨_, hg, hgo, fun d hd' ho hh => ?_⟩
-  simp only [Doc.Node.int?, num?_number (hk d hh), hd', ho, hx]
+  by_cases hwh : o.integers = .whole
+  · simp only [Doc.Node.int?, num?_number (hk d hh), hd', ho, hx hwh, hwh, ite_true]
+  · obtain ⟨hp, hv⟩ := hx' hwh
+    have k := hk d hh
+    simp only [Doc.Node.int?, ho, hwh, ite_false, Doc.Node.intPlain?, Doc.Node.code, Doc.Node.start, Doc.Node.endOf, node_slot,
+      k.1, k.2.1, k.2.2, toUSize_toNat, hd', hp, ite_true, ← hv, plainInt]
+    split <;> rfl
 
 /-- The string at `j` (its quote), with the second number `v`, is `s`, without escapes. -/
 @[inline] def textIs (a : @& ByteArray) (j : USize) (v : Nat) (s : @& String) : Bool :=

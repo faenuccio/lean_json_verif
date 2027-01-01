@@ -118,12 +118,16 @@ Write `| .number neg coeff exp _ => …`, which makes no object, or `match j.num
 
 **What changes the meaning of data that are already stored:**
 
-* `UInt64` and `USize` are written as numbers; the earlier library wrote them as strings. Both forms are read, so data that it wrote
-  with such fields are read as before. But it reads only strings, so **it does not read such fields from data written now**.
+* `UInt64` and `USize` are written as numbers; the earlier library wrote them as strings. By default only numbers are read. With the
+  option `integers := .whole` strings are read too, so data that it wrote with such fields are read as before. But it reads only
+  strings, so **it does not read such fields from data written now**.
 * **The default of a field counts when the field is absent.** Before, an absent `b : Option Nat := some 3` was `none`, and is now
   `some 3`; an absent `port : Nat := 80` was an error, and is now 80. The earlier library left out a field `e? : Option Nat := some 7`
   that was `none`, so such a datum is now read as `some 7`, without an error. (Now `null` is written for it.)
-* `1.0` and `100e-2` are read as a `Nat` or an `Int`, and `==` on trees compares numbers by value, so `1.0 == 1`. Both were not so.
+* **An integer is read only in plain digits** by default, as `-?(0|[1-9][0-9]*)` without `-0`: `1.0`, `1e3` and `-0` are refused as a
+  `Nat`, an `Int` or another integer type, with the error `notPlainInteger`. The option `integers := .whole` reads every number whose
+  value is an integer, as `1.0` and `100e-2`, within the option `maxZeros` (and never more than `2^32 - 1` zeros). `==` on trees
+  compares numbers by value, so `1.0 == 1`, which was not so.
 * An absent argument of a constructor is treated like an absent field; it was an error. An absent field of type `Json` is an error; it
   was `null`.
 * A constructor `a` without arguments is read only from `"a"`, no longer from `{"a": 1}`. A structure without fields, or

@@ -110,10 +110,11 @@ theorem decode?_ok {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] (h
   · next y hy => cases hx; exact FromJsonSpec.reads_ok h hy
   · cases hx
 
-/-- `decode?` returns something wherever something is right. -/
-theorem decode?_exists {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] (h : n.Says c)
+/-- `decode?` returns something wherever something is right, if the integers of the document are written as the option
+`integers` asks. -/
+theorem decode?_exists {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] (h : n.Says c) (hp : d.PlainIntegers)
     (hx : ∃ x : α, Means d.options c x) : ∃ x : α, n.decode? α = .ok x := by
-  obtain ⟨x, hx⟩ := FromJsonSpec.reads_exists h hx
+  obtain ⟨x, hx⟩ := FromJsonSpec.reads_exists h hp hx
   exact ⟨x, by unfold decode?; rw [hx]⟩
 
 /-- An error of `decode?` on a value of the document is true of a node of the document, and its path and position are
@@ -248,8 +249,9 @@ theorem decodeAt?_none_iff {α : Type} [FromJson α] (h : n.Says c) {path : Arra
     | none => intro ha; rw [answers_none.1 ha]; simp
     | some m => intro ha; obtain ⟨c', hw, -⟩ := answers_some.1 ha; simp [hw]
 
-/-- `decodeAt?` returns something wherever the content has something at the end of the path and something is right for it. -/
-theorem decodeAt?_exists {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] (h : n.Says c) {path : Array PathSegment}
+/-- `decodeAt?` returns something wherever the content has something at the end of the path and something is right for it, if
+the integers of the document are written as the option `integers` asks. -/
+theorem decodeAt?_exists {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] (h : n.Says c) (hp : d.PlainIntegers) {path : Array PathSegment}
     {c' : Content} (hw : d.walk path.toList c = some (some c')) (hx : ∃ x : α, Means d.options c' x) :
     ∃ x : α, n.decodeAt? α path = .ok (some x) := by
   have ha := h.find? path
@@ -264,7 +266,7 @@ theorem decodeAt?_exists {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec 
       intro ha
       obtain ⟨_, he, hs⟩ := answers_some.1 ha
       cases he
-      obtain ⟨x, hx⟩ := decode?_exists hs hx
+      obtain ⟨x, hx⟩ := decode?_exists hs hp hx
       exact ⟨x, decodeAt?_some.2 ⟨m, hf, hx⟩⟩
 
 /-- An error of `decodeAt?` from a value of the document is true of a node of the document: an error of `find?` on the way,

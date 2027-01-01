@@ -629,7 +629,7 @@ variable {α : Type} [BEq α] [ToJson α] [FromJson α] [Lean.ToJson α] [Lean.F
 /-- Core's text of `x` has the value of `toJson x`. -/
 def sameValue (x : α) : Bool := (Json.parse (Lean.toJson x).compress).toOption == some (toJson x)
 /-- What is read here from core's text of `x`. -/
-def fromCore (x : α) : Except ReadError α := fromString? α (Lean.toJson x).compress
+def fromCore (x : α) (o : ReadOptions := {}) : Except ReadError α := fromString? α (Lean.toJson x).compress o
 def toCore (x : α) : Except String α := Lean.Json.parse (toJsonString x) >>= Lean.fromJson?
 
 def asCore (x : α) : Bool := sameValue x && (fromCore x).toOption == some x && (toCore x).toOption == some x
@@ -663,11 +663,14 @@ def somes : WithDefaults := { a? := some 1, b := some 2, c := 1, d? := some 3, e
 #guard fromCore ({ a? := none } : Deviating) matches .ok { a? := some 7 }
 #guard toJsonString ({ a? := none } : Deviating) = "{\"a\":null}" && toCore ({ a? := none } : Deviating) matches .ok { a? := none }
 
--- `UInt64` and `USize` are strings in core: they are read here, and core does not read the numbers written here
+-- `UInt64` and `USize` are strings in core: they are read here with `integers := .whole` (not by default), and core does not
+-- read the numbers written here
 #guard (Lean.toJson (18446744073709551615 : UInt64)).compress = "\"18446744073709551615\""
 #guard toJsonString (18446744073709551615 : UInt64) = "18446744073709551615"
-#guard [0, 5, 9007199254740993, 18446744073709551615].all fun x : UInt64 => (fromCore x).toOption == some x && toCore x matches .error _
-#guard [0, 5, 4294967295, USize.ofNat (USize.size - 1)].all fun x : USize => (fromCore x).toOption == some x && toCore x matches .error _
+#guard [0, 5, 9007199254740993, 18446744073709551615].all fun x : UInt64 => (fromCore x { integers := .whole }).toOption == some x && (fromCore x).toOption == none &&
+  toCore x matches .error _
+#guard [0, 5, 4294967295, USize.ofNat (USize.size - 1)].all fun x : USize =>
+  (fromCore x { integers := .whole }).toOption == some x && (fromCore x).toOption == none && toCore x matches .error _
 
 -- core writes a float with six decimals, so some are lost there
 #guard (Lean.toJson (1 / 3 : Float)).compress = "0.333333" && asCore (2.5 : Float) && (toCore (1 / 3 : Float)).toOption == some (1 / 3)

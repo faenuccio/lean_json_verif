@@ -525,6 +525,193 @@ theorem number_plain {a : ByteArray} {i e j : USize} {neg : Bool} (hn : (byteAt 
     simp only [wordOf]
     rw [ite_eq_right (by omega), pow10_eq, Int.toNat_natCast, ← h2, ite_eq_left (by omega), Nat.toUInt64, UInt64.ofNat_toNat]
 
+/-! ## Integers in plain digits
+
+With the option `integers := .plain`, the readers of integers take only a number written `-?(0|[1-9][0-9]*)` and not `-0`.
+For the text of a number, which has no zero in front of other digits, this is: an optional minus sign, then digits only, and
+not the minus sign with the single digit 0. -/
+
+/-- From `i` to `e` there are only digits. -/
+def allDigits (a : @& ByteArray) (i e : USize) : Bool :=
+  if i < e then
+    if h : i < a.usize then isDigit (a.uget i (lt_size h)) && allDigits a (i + 1) e else false
+  else true
+termination_by a.size - i.toNat
+decreasing_by have := lt_size h; have := toNat_succ h; omega
+
+/-- The number from `i` to `e` is written in plain digits: a minus sign or none, then one digit or more and nothing else, and
+it is not `-0`. -/
+def plainAt (a : @& ByteArray) (i e : USize) : Bool :=
+  let neg := byteAt a i == 0x2D
+  let j := if neg then i + 1 else i
+  decide (j < e) && allDigits a j e && !(neg && e - j == 1 && byteAt a j == 0x30)
+
+/-- The word of a number in plain digits, of at most 18 digits after the sign; `noWord` for every other. -/
+def plainWordAt (a : @& ByteArray) (i e : USize) : UInt64 :=
+  let neg := byteAt a i == 0x2D
+  let j := if neg then i + 1 else i
+  if j < e ∧ e - j ≤ 18 then
+    let w := plainDigits a j e 0
+    if w = noWord then noWord else if neg then (if w = 0 then noWord else -w) else w
+  else noWord
+
+theorem allDigits_of_only {a : ByteArray} {e : USize} : ∀ {i : USize}, OnlyDigits a i e → allDigits a i e = true := by
+  intro i
+  induction hn : e.toNat - i.toNat generalizing i with
+  | zero =>
+    intro _
+    have h : ¬ i < e := by rw [USize.lt_iff_toNat_lt]; omega
+    rw [allDigits, ite_eq_right h]
+  | succ n ih =>
+    intro hd
+    have h : i < e := by rw [USize.lt_iff_toNat_lt]; omega
+    obtain ⟨h1, h2⟩ := hd i (Nat.le_refl _) (by omega)
+    rw [byteAt, dite_eq_left h1] at h2
+    rw [allDigits, ite_eq_left h, dite_eq_left h1, h2, Bool.true_and]
+    exact ih (by rw [usize_succ h]; omega) fun k hk => hd k (by rw [usize_succ h] at hk; omega)
+
+theorem only_of_allDigits {a : ByteArray} {e : USize} : ∀ {i : USize}, allDigits a i e = true → OnlyDigits a i e := by
+  intro i
+  induction hn : e.toNat - i.toNat generalizing i with
+  | zero => intro _ k _ _; omega
+  | succ n ih =>
+    intro hd
+    have h : i < e := by rw [USize.lt_iff_toNat_lt]; omega
+    rw [allDigits, ite_eq_left h] at hd
+    split at hd
+    · next h1 =>
+      rw [Bool.and_eq_true] at hd
+      have h3 := ih (by rw [usize_succ h]; omega) hd.2
+      intro k hk hk'
+      by_cases hki : k = i
+      · subst hki; exact ⟨h1, by rw [byteAt, dite_eq_left h1]; exact hd.1⟩
+      · have : k.toNat ≠ i.toNat := fun h => hki (USize.toNat_inj.1 h)
+        exact h3 k (by rw [usize_succ h]; omega) hk'
+    · cases hd
+
+/-- The single digit 0 is the number 0. -/
+theorem digits64_zero {a : ByteArray} {j e : USize} (hj : j < e) (h1 : e - j = 1) (hd : OnlyDigits a j e) (h0 : byteAt a j = 0x30) :
+    digits64 a j e 0 = 0 := by
+  have hj' := USize.lt_iff_toNat_lt.1 hj
+  have e1 : e.toNat = j.toNat + 1 := by
+    have := congrArg USize.toNat h1
+    rw [USize.toNat_sub_of_le _ _ (USize.le_of_lt hj), USize.toNat_one] at this; omega
+  have e2 : e - 1 = j := by rw [← USize.toNat_inj, usize_pred hj]; omega
+  rw [digits64_last hj hd, e2, h0, digits64, dite_eq_left (hd j (Nat.le_refl _) hj').1]
+  simp [USize.lt_irrefl]
+
+/-- A word of `plainWordAt` is that of a number in plain digits, the same as `wordAt`. -/
+theorem plainWordAt_spec {a : ByteArray} {i e : USize} (h : plainWordAt a i e ≠ noWord) :
+    plainAt a i e = true ∧ wordAt a i e = plainWordAt a i e := by
+  unfold plainWordAt at h ⊢
+  dsimp only at h ⊢
+  generalize hg : (byteAt a i == 0x2D) = neg at h ⊢
+  generalize hj : (if neg then i + 1 else i) = j at h ⊢
+  split at h
+  case isFalse => exact absurd rfl h
+  next hl =>
+  rw [ite_eq_left hl]
+  split at h
+  · exact absurd rfl h
+  next hw =>
+  obtain ⟨hd, -⟩ := plainDigits_spec hw
+  refine ⟨?_, ?_⟩
+  · unfold plainAt
+    simp only [hg, hj, decide_eq_true hl.1, allDigits_of_only hd, Bool.true_and, Bool.not_eq_true', Bool.and_eq_false_iff]
+    cases neg with
+    | false => exact .inl (.inl rfl)
+    | true =>
+      simp only [ite_true] at h
+      by_cases h1 : e - j = 1
+      · by_cases h0 : byteAt a j = 0x30
+        · obtain ⟨-, hv⟩ := plainDigits_spec hw
+          rw [hv, digits64_zero hl.1 h1 hd h0] at h
+          exact absurd rfl h
+        · exact .inr (by simp [h0])
+      · exact .inl (.inr (by simp [h1]))
+  · rw [wordAt_fast]
+    unfold wordAtFast
+    simp only [hg, hj, ite_eq_left hl.2, ite_eq_right hw]
+    cases neg with
+    | false => rfl
+    | true =>
+      simp only [ite_true] at h ⊢
+      split at h
+      · exact absurd rfl h
+      · next h0 => rw [ite_eq_right h0]
+
+theorem toInt_of_word {w : UInt64} (h : w.toNat < 2 ^ 63) : w.toInt64.toInt = w.toNat := by
+  rw [UInt64.toInt64, Int64.toInt]
+  simp only [BitVec.toInt]
+  have : ({ toUInt64 := w } : Int64).toBitVec.toNat = w.toNat := rfl
+  simp only [this]
+  omega
+
+theorem toInt_of_neg_word {w : UInt64} (h : w.toNat < 2 ^ 63) (h0 : 0 < w.toNat) : (-w).toInt64.toInt = -(w.toNat : Int) := by
+  rw [UInt64.toInt64, Int64.toInt]
+  simp only [BitVec.toInt]
+  have : ({ toUInt64 := -w } : Int64).toBitVec.toNat = (-w).toNat := rfl
+  simp only [this, UInt64.toNat_neg]
+  rw [show UInt64.size = 18446744073709551616 from rfl, Nat.mod_eq_of_lt (by omega)]
+  omega
+
+/-- The value of a word of `plainWordAt`: that of the digits. -/
+theorem plainWordAt_value {a : ByteArray} {i e : USize} (h : plainWordAt a i e ≠ noWord) :
+    (plainWordAt a i e).toInt64.toInt =
+      (if byteAt a i = 0x2D then -(digits a (i + 1) e : Int) else (digits a i e : Int)) ∧
+    (byteAt a i ≠ 0x2D → (plainWordAt a i e).toNat = digits a i e ∧ plainWordAt a i e < 0x8000000000000000) ∧
+    (byteAt a i = 0x2D → ¬ plainWordAt a i e < 0x8000000000000000) := by
+  unfold plainWordAt at h ⊢
+  dsimp only at h ⊢
+  have key : ∀ j, j < e ∧ e - j ≤ 18 → plainDigits a j e 0 ≠ noWord →
+      (plainDigits a j e 0).toNat = digits a j e ∧ (plainDigits a j e 0).toNat < 10 ^ 18 := by
+    intro j hl hw
+    obtain ⟨hd, hv⟩ := plainDigits_spec hw
+    have hn : e.toNat - j.toNat ≤ 18 := by
+      rw [USize.le_iff_toNat_le, USize.toNat_sub_of_le _ _ (USize.le_of_lt hl.1), toNat_18] at hl; exact hl.2
+    have h4 := (digits64_lt _ rfl hn hd).1
+    have h5 : (10 : Nat) ^ (e.toNat - j.toNat) ≤ 10 ^ 18 := Nat.pow_le_pow_right (by decide) hn
+    rw [hv, digits, ite_eq_left hl.2]
+    exact ⟨rfl, by omega⟩
+  by_cases hg : byteAt a i = 0x2D
+  · have hg' : (byteAt a i == 0x2D) = true := by simp [hg]
+    simp only [hg', ite_true] at h ⊢
+    split at h
+    case isFalse => exact absurd rfl h
+    next hl =>
+    rw [ite_eq_left hl]
+    split at h
+    · exact absurd rfl h
+    next hw =>
+    rw [ite_eq_right hw]
+    split at h
+    · exact absurd rfl h
+    next h0 =>
+    rw [ite_eq_right h0]
+    obtain ⟨k1, k2⟩ := key _ hl hw
+    have : 0 < (plainDigits a (i + 1) e 0).toNat := by
+      rcases Nat.eq_zero_or_pos (plainDigits a (i + 1) e 0).toNat with e0 | e0
+      · exact absurd (UInt64.toNat_inj.1 (by rw [e0]; rfl)) h0
+      · exact e0
+    refine ⟨?_, fun h => absurd hg h, fun _ hlt => ?_⟩
+    · rw [toInt_of_neg_word (by omega) this, k1, ite_eq_left hg]
+    · have := UInt64.lt_iff_toNat_lt.1 hlt
+      rw [UInt64.toNat_neg, show UInt64.size = 18446744073709551616 from rfl, Nat.mod_eq_of_lt (by omega)] at this
+      simp at this; omega
+  · have hg' : (byteAt a i == 0x2D) = false := by simp [hg]
+    simp only [hg', Bool.false_eq_true, ite_false] at h ⊢
+    split at h
+    case isFalse => exact absurd rfl h
+    next hl =>
+    rw [ite_eq_left hl]
+    split at h
+    · exact absurd rfl h
+    next hw =>
+    rw [ite_eq_right hw]
+    obtain ⟨k1, k2⟩ := key _ hl hw
+    refine ⟨by rw [toInt_of_word (by omega), k1, ite_eq_right hg], fun _ => ⟨k1, UInt64.lt_iff_toNat_lt.2 (by simp; omega)⟩,
+      fun h => absurd h hg⟩
+
 /-! What a word says about the number. -/
 
 theorem wordOf_spec {neg : Bool} {c : Nat} {x : Int} (h : wordOf neg c x ≠ noWord) :
@@ -572,12 +759,12 @@ theorem word_natural {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w <
 
 theorem limited_word {α : Type} {b : Option Nat} (hb : wordZeros b = true) {k : Nat} (hk : k ≤ 18) (v : Unit → α) :
     Internal.JsonNumber.limited b k v = .ok (v ()) := by
-  unfold Internal.JsonNumber.limited
+  unfold Internal.JsonNumber.limited Internal.JsonNumber.zeroBound
   cases b with
-  | none => rfl
+  | none => rw [ite_eq_left (by unfold Internal.JsonNumber.zeroCap; dsimp only; omega)]
   | some z =>
     have : 18 ≤ z := by simpa [wordZeros] using hb
-    simp only [ite_eq_left (Nat.le_trans hk this)]
+    rw [ite_eq_left (by unfold Internal.JsonNumber.zeroCap; dsimp only; omega)]
 
 theorem toNat?_word {w : UInt64} (hw : wordOf n.neg n.coeff n.exp = w) (h : w < 0x8000000000000000) {b : Option Nat}
     (hb : wordZeros b = true) : n.toNatUpTo? b = .ok w.toNat := by

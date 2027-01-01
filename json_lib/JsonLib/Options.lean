@@ -31,6 +31,19 @@ inductive LoneSurrogates where
   | replace
   deriving DecidableEq, Repr
 
+/-- How an integer must be written to be read as a value of an integer type (`Nat`, `Int`, `UInt8` to `UInt64`, `Int8` to
+`Int64`, `USize`, `ISize`). -/
+inductive Integers where
+  /-- Digits after an optional `-`, with no `0` before another digit, as `toJsonString` writes integers and as most other software
+  reads them: `0`, `-7`, `1000`. `-0`, a fraction and an exponent are refused, as in `1.0`, `1e3` and `-0`, and so are the strings
+  of digits that `whole` accepts for `UInt64` and `USize`. The option `maxZeros` does not apply: the zeros are in the text. The
+  default. -/
+  | plain
+  /-- Any number whose value is a whole number of the type, as `1.0`, `1e3` or `-0`; for `UInt64` and `USize` also the string of
+  its digits, such as `"18446744073709551615"`. For `Nat` and `Int`, at most `maxZeros` zeros after the digits. -/
+  | whole
+  deriving DecidableEq, Repr
+
 /-- Limits on a text; `none`: no limit. A text beyond one of them is refused. -/
 structure Limits where
   /-- Maximum input bytes, excluding a skipped byte order mark. `Doc.parseBytes` checks this before building the index,
@@ -56,13 +69,17 @@ structure ReadOptions where
   limits : Limits := {}
   /-- Skip a byte order mark at the start (RFC 8259 §8.1 allows it). -/
   skipBom : Bool := false
-  /-- Maximum zeros appended per conversion to `Int` or `Nat`. This includes zeros present in the input. For example,
-  `80` has coefficient 8 and exponent 1. Conversions over the limit return `tooManyZeros`. Parsing still stores the
-  number exactly, and fixed-width integer and `Float` conversions are unaffected.
+  /-- With `integers := .whole`: maximum zeros appended per conversion to `Int` or `Nat`. This includes zeros present in the
+  input. For example, `80` has coefficient 8 and exponent 1. Conversions over the limit return `tooManyZeros`. Parsing still
+  stores the number exactly, and fixed-width integer and `Float` conversions are unaffected. With `integers := .plain`, the
+  default, it does not apply, since the zeros are written out in the text.
 
   Defaults to 5000. With `none`, a short number can expand into a very large integer. Keep a limit if you don't control
-  the input, and use `fromBytesWithin?` to also bound total expansion across the input. -/
+  the input, and use `fromBytesWithin?` to also bound total expansion across the input. Whatever the limit, a number that would
+  need more than `2^32 - 1` zeros is refused with `tooManyZeros`. -/
   maxZeros : Option Nat := some 5000
+  /-- How an integer must be written to be read as an integer type; by default in plain digits. -/
+  integers : Integers := .plain
   deriving DecidableEq, Repr
 
 /-- Where whitespace stands. -/

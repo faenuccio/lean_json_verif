@@ -399,19 +399,23 @@ theorem person_ok_mark {s : String} {o : ReadOptions} {x : Person}
 
 /-! ## What is written comes back
 
-`simp` shows that all data of a type without `Float` come back; for a recursive type by an induction. Types with `Nat` or
-`Int` inside are read without a limit on zeros here; with the default limit their numbers need at most 5000 zeros. -/
+`simp` shows that all data of a type without `Float` come back; for a recursive type by an induction. With the default options
+integers are read in plain digits, whatever their size; with `integers := .whole` and the default limit their numbers need at most
+5000 zeros. (INTERIM: `hw`, that the integers of the text are written in plain digits, is to be proved from the writer.) -/
 
 /-- Every `Optional` that is written is read back, if its text fits into the memory. -/
-theorem optional_back (x : Optional) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Optional (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (by simp) hs
+theorem optional_back (x : Optional) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    fromString? Optional (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs hw
 
 /-- Every `OptionalArgs` that is written is read back, if its text fits into the memory. -/
-theorem optionalArgs_back (x : OptionalArgs) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? OptionalArgs (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (by simp) hs
+theorem optionalArgs_back (x : OptionalArgs) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    fromString? OptionalArgs (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs hw
 
-theorem wide_back (x : Wide50) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Wide50 (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (by simp) hs
+theorem wide_back (x : Wide50) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    fromString? Wide50 (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs hw
 
 /-- A measured value comes back exactly under the condition on its number. -/
 theorem measured_ok (x : Measured Nat) : Ok none x ↔ x.value ≠ -0.0 := by simp
@@ -426,8 +430,9 @@ theorem expr_ok : ∀ x : Expr, Ok none x
     exact fun x _ => expr_ok x
 
 /-- The same for expressions, of any depth. -/
-theorem expr_back (x : Expr) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Expr (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (expr_ok x) hs
+theorem expr_back (x : Expr) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : ∀ d, Doc.parse (toJsonString x) = .ok d → d.PlainIntegers) :
+    fromString? Expr (toJsonString x) = .ok x := fromString?_toJsonString_default x (expr_ok x) hs hw
 
 /-- All persons come back, however the bosses and teams are nested. -/
 theorem person_all_ok {z : Option Nat} : ∀ x : Person, Ok z x

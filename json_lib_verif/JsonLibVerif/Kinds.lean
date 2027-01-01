@@ -86,6 +86,9 @@ variable {d : Doc}
   | .outOfRange type => (type ∈ integerTypes ∧ ∃ x, e.node.Says (.number x) ∧ ¬ OfType type x) ∨
       type ∈ typesInStrings ∧ ∃ us, ∃ k : Nat, e.node.Says (.string us) ∧ d.options.text us = some (toString k) ∧
         ¬ InRange type k
+  -- the option `integers` asks for plain digits, and the node is a number not written so
+  | .notPlainInteger type => d.options.integers ≠ .whole ∧ type ∈ integerTypes ∧
+      ∃ x, e.node.Says (.number x) ∧ ¬ e.node.WrittenPlain
   -- the node is an integer that needs more than `z` zeros after its coefficient
   | .tooManyZeros z => ∃ x, e.node.Says (.number x) ∧ (∃ i : Int, x.toRat = i) ∧ z < x.exponent.toNat
   -- the node is a number that needs at least one zero after its coefficient as an integer (that the zeros of the value come to
@@ -205,40 +208,70 @@ theorem Says.bool?_holds (h : n.Says c) (hn : d.IsValue n) (he : n.bool? = .erro
 
 theorem Says.int?_holds (h : n.Says c) (hn : d.IsValue n) (he : n.int? = .error e) : e.Holds := by
   have key := he
-  unfold Node.int? at he
-  split at he
-  · split at he
-    · cases he
-    · next e' _ =>
-      cases e' with
-      | tooManyZeros k =>
-        cases he
-        obtain ⟨x, rfl, h1, _, h2⟩ := h.int?_tooManyZeros.1 key
-        exact ⟨⟨x, h, h1, h2⟩, hn.contains⟩
-      | _ =>
-        cases he
-        obtain ⟨x, rfl, h1⟩ := h.int?_outOfRange.1 key
-        exact ⟨.inl ⟨by simp [integerTypes], x, h, fun ⟨i, hi, _⟩ => h1 ⟨i, hi⟩⟩, hn.contains⟩
-  · next hx => cases he; exact h.num?_holds hn hx
+  by_cases hw : d.options.integers = .whole
+  · rw [int?_whole hw] at he
+    split at he
+    · split at he
+      · cases he
+      · next e' _ =>
+        cases e' with
+        | tooManyZeros k =>
+          cases he
+          obtain ⟨-, x, rfl, h1, _, h2⟩ := h.int?_tooManyZeros.1 key
+          exact ⟨⟨x, h, h1, h2⟩, hn.contains⟩
+        | _ =>
+          cases he
+          obtain ⟨-, x, rfl, h1⟩ := h.int?_outOfRange.1 key
+          exact ⟨.inl ⟨by simp [integerTypes], x, h, fun ⟨i, hi, _⟩ => h1 ⟨i, hi⟩⟩, hn.contains⟩
+    · next hx => cases he; exact h.num?_holds hn hx
+  · rw [int?_plain hw] at he
+    unfold Node.intPlain? at he
+    split at he
+    · split at he
+      · split at he <;> cases he
+      · cases he
+        obtain ⟨hw', x, rfl, h1⟩ := h.int?_notPlain.1 key
+        exact ⟨⟨hw', by simp [integerTypes], x, h, h1⟩, hn.contains⟩
+    · next hk => exact wrongType_holds hn (h.not_named hk (by simp)) he
 
 theorem Says.nat?_holds (h : n.Says c) (hn : d.IsValue n) (he : n.nat? = .error e) : e.Holds := by
   have key := he
-  unfold Node.nat? at he
-  split at he
-  · split at he
-    · cases he
-    · next e' _ =>
-      cases e' with
-      | tooManyZeros k =>
-        cases he
-        obtain ⟨x, rfl, ⟨i, hi⟩, _, h2⟩ := h.nat?_tooManyZeros.1 key
-        exact ⟨⟨x, h, ⟨i, by rw [hi, Rat.intCast_natCast]⟩, h2⟩, hn.contains⟩
-      | _ =>
-        cases he
-        obtain ⟨x, rfl, h1⟩ := h.nat?_outOfRange.1 key
-        refine ⟨.inl ⟨by simp [integerTypes], x, h, fun ⟨i, hi, h0⟩ => h1 ⟨i.toNat, ?_⟩⟩, hn.contains⟩
-        rw [hi, ← Rat.intCast_natCast, Int.toNat_of_nonneg (by simpa [InRange] using h0)]
-  · next hx => cases he; exact h.num?_holds hn hx
+  have range : n.nat? = n.fail (.outOfRange "Nat") → e.Holds := fun e1 => by
+    rw [key] at e1; cases e1
+    obtain ⟨x, rfl, h1, -⟩ := h.nat?_outOfRange.1 key
+    refine ⟨.inl ⟨by simp [integerTypes], x, h, fun ⟨i, hi, h0⟩ => h1 ⟨i.toNat, ?_⟩⟩, hn.contains⟩
+    rw [hi, ← Rat.intCast_natCast, Int.toNat_of_nonneg (by simpa [InRange] using h0)]
+  by_cases hw : d.options.integers = .whole
+  · rw [nat?_whole hw] at he
+    split at he
+    · split at he
+      · cases he
+      · next e' _ =>
+        cases e' with
+        | tooManyZeros k =>
+          cases he
+          obtain ⟨-, x, rfl, ⟨i, hi⟩, _, h2⟩ := h.nat?_tooManyZeros.1 key
+          exact ⟨⟨x, h, ⟨i, by rw [hi, Rat.intCast_natCast]⟩, h2⟩, hn.contains⟩
+        | _ => cases he; exact range key
+    · next hx => cases he; exact h.num?_holds hn hx
+  · rw [nat?_plain hw] at he
+    unfold Node.natPlain? at he
+    split at he
+    · split at he
+      · split at he
+        · cases he; exact range key
+        · cases he
+      · cases he
+        obtain ⟨hw', x, rfl, h1⟩ := h.nat?_notPlain.1 key
+        exact ⟨⟨hw', by simp [integerTypes], x, h, h1⟩, hn.contains⟩
+    · next hk => exact wrongType_holds hn (h.not_named hk (by simp)) he
+
+/-- The errors of the number of a node for a reader of integers. -/
+theorem Says.intNum?_holds (h : n.Says c) (hn : d.IsValue n) {type : String} (ht : type ∈ integerTypes)
+    (he : n.intNum? type = .error e) : e.Holds := by
+  obtain ⟨e1, ⟨hk, hw, x, rfl, h1⟩ | ⟨-, h2⟩⟩ := h.intNum?_notPlain he
+  · exact ⟨by unfold Error.IsTrue; rw [hk, e1]; exact ⟨hw, ht, x, h, h1⟩, e1 ▸ hn.contains⟩
+  · exact h.num?_holds hn h2
 
 /-! ## Arrays -/
 
@@ -509,28 +542,35 @@ theorem Doc.Node.Says.natOrDigits?_holds {d : Doc} {n : d.Node} {c : Content} (h
     cases he
     refine ⟨?_, hn.contains⟩
     by_cases hk : n.code = kNumber
-    · have e : n.notNat type = .outOfRange type := ite_eq_left (.inl hk)
-      rw [e]
-      obtain ⟨y, hy⟩ : ∃ y, n.num? = .ok y := ⟨_, ite_eq_left hk⟩
-      rw [hy] at hx
+    · obtain ⟨y, hy⟩ : ∃ y, n.num? = .ok y := ⟨_, ite_eq_left hk⟩
       cases h.num?_ok.1 hy
-      refine .inl ⟨ht.1, _, h, ?_⟩
-      rintro ⟨i, hi, h2⟩
-      have hi' := toNat_bits (hr i h2).1 (hr i h2).2
-      have := hc (y := y) (x := f i.toNat) |>.2 (by rw [hi, hf _ hi'.1, ← Rat.intCast_natCast, hi'.2])
-      simp only [this] at hx
-      cases hx
-    · have hw : n.num? = n.wrongType "number" := ite_eq_right hk
-      cases hs : n.numeral? with
-      | some s =>
-        have e : n.notNat type = .outOfRange type := ite_eq_left (.inr (by rw [hs]; rfl))
+      by_cases hp : d.options.integers = .whole ∨ Internal.plainAt d.bytes n.start.toUSize n.endOf.toUSize = true
+      · have e : n.notNat type = .outOfRange type := by unfold Doc.Node.notNat; rw [ite_eq_left hk, ite_eq_left hp]
         rw [e]
-        obtain ⟨us, k, rfl, h1, rfl⟩ := h.numeral?.1 hs
+        have hy' : n.intNum? type = .ok y := by
+          unfold Doc.Node.intNum?; rw [ite_eq_left hk, ite_eq_left hp]; unfold Doc.Node.num? at hy; rw [ite_eq_left hk] at hy; exact hy
+        rw [hy'] at hx
+        refine .inl ⟨ht.1, _, h, ?_⟩
+        rintro ⟨i, hi, h2⟩
+        have hi' := toNat_bits (hr i h2).1 (hr i h2).2
+        have := hc (y := y) (x := f i.toNat) |>.2 (by rw [hi, hf _ hi'.1, ← Rat.intCast_natCast, hi'.2])
+        simp only [this] at hx
+        cases hx
+      · have e : n.notNat type = .notPlainInteger type := by unfold Doc.Node.notNat; rw [ite_eq_left hk, ite_eq_right hp]
+        rw [e]
+        exact ⟨fun hw => hp (.inl hw), ht.1, _, h, fun hw => hp (.inr (h.plainAt.1.2 hw))⟩
+    · have hw : n.num? = n.wrongType "number" := ite_eq_right hk
+      have hi : n.intNum? type = n.wrongType "number" := by unfold Doc.Node.intNum?; rw [ite_eq_right hk]
+      rw [hi] at hx
+      by_cases hs : d.options.integers = .whole ∧ n.numeral?.isSome
+      · have e : n.notNat type = .outOfRange type := by unfold Doc.Node.notNat; rw [ite_eq_right hk, ite_eq_left hs]
+        rw [e]
+        obtain ⟨s, hs'⟩ := Option.isSome_iff_exists.1 hs.2
+        obtain ⟨us, k, rfl, h1, rfl⟩ := h.numeral?.1 hs'
         refine .inr ⟨ht.2, us, k, h, h1, fun h2 => ?_⟩
-        rw [hw] at hx
+        simp only [Doc.Node.wrongType, Doc.Node.fail, ite_eq_left hs.1] at hx
         cases ((h.natInString? hb).2 ⟨us, k, rfl, h1, by exact_mod_cast (hr _ h2).2, rfl⟩).symm.trans hx
-      | none =>
-        have e : n.notNat type = .wrongType "number" n.kind := ite_eq_right (by rw [hs]; simpa using hk)
+      · have e : n.notNat type = .wrongType "number" n.kind := by unfold Doc.Node.notNat; rw [ite_eq_right hk, ite_eq_right hs]
         rw [e]
         exact (h.num?_holds hn (e := ⟨n, .wrongType "number" n.kind⟩) hw).isTrue
 
@@ -547,13 +587,13 @@ instance {b : Nat} : FromJsonErrorsBelow b Int64 where
       · cases he
       · next hx =>
         cases he
-        cases h.num?_ok.1 hy
+        cases (h.intNum?_ok.1 hy).1
         refine ⟨.inl ⟨by simp [integerTypes], _, h, ?_⟩, hn.contains⟩
         rintro ⟨i, hi, hr⟩
         have hr : -2 ^ 63 ≤ i ∧ i < 2 ^ 63 := by simpa [InRange] using hr
         rw [JsonNumber.toInt64?_eq (u := .ofInt i) |>.2 (by rw [hi, Int64.toInt_ofInt_of_le hr.1 hr.2])] at hx
         cases hx
-    · next hx => cases he; exact h.num?_holds hn hx
+    · next hx => cases he; exact h.intNum?_holds hn (by simp [integerTypes]) hx
 
 /-- An integer that `intOfBits?` refuses is not in the range of the type. -/
 theorem Doc.Node.Says.intOfBits?_holds {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hn : d.IsValue n)
@@ -568,9 +608,10 @@ theorem Doc.Node.Says.intOfBits?_holds {d : Doc} {n : d.Node} {c : Content} (h :
     rw [hi] at key
     unfold Doc.Node.intOfBits? at hi
     split at hi
-    · next hx => cases hi; exact h.num?_holds hn hx
+    · next hx => cases hi; exact h.intNum?_holds hn ht hx
     · next y hy =>
-      cases h.num?_ok.1 hy
+      obtain ⟨e1, hw⟩ := h.intNum?_ok.1 hy
+      cases e1
       have hx : n.fail (α := Int) (.outOfRange type) = .error e := by
         split at hi
         · split at hi
@@ -578,7 +619,7 @@ theorem Doc.Node.Says.intOfBits?_holds {d : Doc} {n : d.Node} {c : Content} (h :
           · exact hi
         · exact hi
       cases hx
-      exact ⟨.inl ⟨ht, _, h, fun ⟨i, h1, h2⟩ => nomatch key i ⟨_, rfl, h1, hr i h2⟩⟩, hn.contains⟩
+      exact ⟨.inl ⟨ht, _, h, fun ⟨i, h1, h2⟩ => nomatch key i ⟨⟨_, rfl, h1, hr i h2⟩, hw⟩⟩, hn.contains⟩
 
 instance {b : Nat} : FromJsonErrorsBelow b UInt8 where
   read_error {_ _ _} h _ hn {_} he := h.intOfBits?_holds hn (by simp [integerTypes]) (by simp [InRange]) (natOfBits?_map.symm.trans he)

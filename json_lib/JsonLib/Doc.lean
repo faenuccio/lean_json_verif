@@ -310,18 +310,57 @@ def units? (n : d.Node) : Except d.Error (Array UInt16) :=
   | .tooManyZeros z => n.fail (.tooManyZeros z)
   | _ => n.fail (.outOfRange type)
 
-/-- The number as an integer, as `JsonNumber.toIntUpTo?` with the limit `maxZeros` of the options, by default 5000 zeros. A
-number with more is refused with `tooManyZeros`; for the danger of `maxZeros := none` see `JsonNumber.toInt?`. -/
-@[inline] def int? (n : d.Node) : Except d.Error Int :=
-  match n.num? with
-  | .ok x => match x.toIntUpTo? d.options.maxZeros with | .ok i => .ok i | .error e => n.convertError "Int" e
-  | .error e => .error e
+/-- The number at the node, for a reader of integers of the type `type`: with the option `integers := .plain`, the default, it
+must be written in plain digits, otherwise the error is `notPlainInteger`. -/
+@[json_internal, inline] def intNum? (n : d.Node) (type : String) : Except d.Error JsonNumber :=
+  if n.code = kNumber then
+    if d.options.integers = .whole ∨ plainAt d.bytes n.start.toUSize n.endOf.toUSize then
+      .ok (number d.bytes n.start.toUSize n.endOf.toUSize)
+    else n.fail (.notPlainInteger type)
+  else n.wrongType "number"
 
-/-- The number as a natural number, with the same limit as for `int?`. -/
+@[json_internal] theorem intNum?_whole {n : d.Node} {type : String} (h : d.options.integers = .whole) : n.intNum? type = n.num? := by
+  unfold intNum? num?
+  split
+  · rw [ite_eq_left (.inl h)]
+  · rfl
+
+/-- `int?` with `integers := .plain`: the integer of the digits, which need no conversion of a `JsonNumber`. -/
+@[json_internal] def intPlain? (n : d.Node) : Except d.Error Int :=
+  if n.code = kNumber then
+    if plainAt d.bytes n.start.toUSize n.endOf.toUSize then
+      if byteAt d.bytes n.start.toUSize = 0x2D then .ok (-(digits d.bytes (n.start.toUSize + 1) n.endOf.toUSize : Int))
+      else .ok (digits d.bytes n.start.toUSize n.endOf.toUSize)
+    else n.fail (.notPlainInteger "Int")
+  else n.wrongType "number"
+
+/-- `nat?` with `integers := .plain`. -/
+@[json_internal] def natPlain? (n : d.Node) : Except d.Error Nat :=
+  if n.code = kNumber then
+    if plainAt d.bytes n.start.toUSize n.endOf.toUSize then
+      if byteAt d.bytes n.start.toUSize = 0x2D then n.fail (.outOfRange "Nat")
+      else .ok (digits d.bytes n.start.toUSize n.endOf.toUSize)
+    else n.fail (.notPlainInteger "Nat")
+  else n.wrongType "number"
+
+/-- The number as an integer. With the option `integers := .plain`, the default, it must be written in plain digits, as `-7`;
+`1.0`, `1e3` and `-0` are refused with `notPlainInteger`. With `integers := .whole`, every number whose value is an integer, as
+`JsonNumber.toIntUpTo?` with the limit `maxZeros` of the options, by default 5000 zeros: a number with more is refused with
+`tooManyZeros`; for the danger of `maxZeros := none` see `JsonNumber.toInt?`. -/
+@[inline] def int? (n : d.Node) : Except d.Error Int :=
+  if d.options.integers = .whole then
+    match n.num? with
+    | .ok x => match x.toIntUpTo? d.options.maxZeros with | .ok i => .ok i | .error e => n.convertError "Int" e
+    | .error e => .error e
+  else n.intPlain?
+
+/-- The number as a natural number, as for `int?`. -/
 @[inline] def nat? (n : d.Node) : Except d.Error Nat :=
-  match n.num? with
-  | .ok x => match x.toNatUpTo? d.options.maxZeros with | .ok i => .ok i | .error e => n.convertError "Nat" e
-  | .error e => .error e
+  if d.options.integers = .whole then
+    match n.num? with
+    | .ok x => match x.toNatUpTo? d.options.maxZeros with | .ok i => .ok i | .error e => n.convertError "Nat" e
+    | .error e => .error e
+  else n.natPlain?
 
 /-- The zeros that `int?` and `nat?` write out after the coefficient of the number `n`: its exponent, or 0 for a number that
 is no integer, and for anything that is no number. -/
@@ -355,14 +394,22 @@ a second time. So this is not tried. -/
 /-- Internal, not part of the interface, and may change: `nat?`, which the compiled program calls when the word does not answer. -/
 @[json_internal, noinline] def natSlow? (n : d.Node) : Except d.Error Nat := n.nat?
 
+/-- The word of the number at the node if it is written in plain digits, with at most 18 digits; `noWord` otherwise. -/
+@[json_internal] def plainWord (n : d.Node) : UInt64 :=
+  if n.code = kNumber then plainWordAt d.bytes n.start.toUSize n.endOf.toUSize else noWord
+
+/-- The word that the readers of integers use: `word`, or with `integers := .plain` that of plain digits. -/
+@[json_internal, inline] def intWord (n : d.Node) : UInt64 :=
+  if d.options.integers = .whole then n.word else n.plainWord
+
 /-- `int?`, as it is compiled. -/
 @[json_internal, inline] def intFast? (n : d.Node) : Except d.Error Int :=
-  let w := if wordZeros d.options.maxZeros then n.word else noWord
+  let w := if d.options.integers = .whole then (if wordZeros d.options.maxZeros then n.word else noWord) else n.plainWord
   if w = noWord then n.intSlow? else .ok w.toInt64.toInt
 
 /-- `nat?`, as it is compiled. -/
 @[json_internal, inline] def natFast? (n : d.Node) : Except d.Error Nat :=
-  let w := if wordZeros d.options.maxZeros then n.word else noWord
+  let w := if d.options.integers = .whole then (if wordZeros d.options.maxZeros then n.word else noWord) else n.plainWord
   if w < 0x8000000000000000 then .ok w.toNat else n.natSlow?
 
 /-- `float?`, as it is compiled. -/
@@ -389,28 +436,59 @@ a second time. So this is not tried. -/
 @[json_internal, csimp] theorem int?_fast : @int? = @intFast? := by
   funext d n
   unfold intFast? intSlow?
-  by_cases hz : wordZeros d.options.maxZeros = true
-  · simp only [hz, ite_true]
+  by_cases hw : d.options.integers = .whole
+  · simp only [hw, ite_true]
+    by_cases hz : wordZeros d.options.maxZeros = true
+    · simp only [hz, ite_true]
+      split
+      · rfl
+      · next h =>
+        obtain ⟨x, h1, h2⟩ := word_eq h
+        simp only [int?, hw, ite_true, h1, toInt?_word h2 h hz]
+    · simp only [hz, Bool.false_eq_true, ite_false]
+      rfl
+  · simp only [hw, ite_false]
     split
     · rfl
     · next h =>
-      obtain ⟨x, h1, h2⟩ := word_eq h
-      simp only [int?, h1, toInt?_word h2 h hz]
-  · simp only [hz, Bool.false_eq_true, ite_false]
-    rfl
+      unfold plainWord at h ⊢
+      split at h
+      · next hk =>
+        obtain ⟨hp, -⟩ := plainWordAt_spec h
+        obtain ⟨hv, -, -⟩ := plainWordAt_value h
+        simp only [int?, hw, ite_false, intPlain?, hk, hp, ite_true]
+        rw [hv]
+        split <;> rfl
+      · exact absurd rfl h
 
 @[json_internal, csimp] theorem nat?_fast : @nat? = @natFast? := by
   funext d n
   unfold natFast? natSlow?
-  by_cases hz : wordZeros d.options.maxZeros = true
-  · simp only [hz, ite_true]
+  by_cases hw : d.options.integers = .whole
+  · simp only [hw, ite_true]
+    by_cases hz : wordZeros d.options.maxZeros = true
+    · simp only [hz, ite_true]
+      split
+      · next h =>
+        obtain ⟨x, h1, h2⟩ := word_eq (n := n) fun e => by rw [e] at h; exact absurd h (by decide)
+        simp only [nat?, hw, ite_true, h1, toNat?_word h2 h hz]
+      · rfl
+    · simp only [hz, Bool.false_eq_true, ite_false]
+      rfl
+  · simp only [hw, ite_false]
     split
     · next h =>
-      obtain ⟨x, h1, h2⟩ := word_eq (n := n) fun e => by rw [e] at h; exact absurd h (by decide)
-      simp only [nat?, h1, toNat?_word h2 h hz]
+      unfold plainWord at h ⊢
+      split at h
+      · next hk =>
+        have h' : plainWordAt d.bytes n.start.toUSize n.endOf.toUSize ≠ noWord := fun e => by
+          rw [e] at h; exact absurd h (by decide)
+        obtain ⟨hp, -⟩ := plainWordAt_spec h'
+        obtain ⟨-, hv, hn⟩ := plainWordAt_value h'
+        have hg : byteAt d.bytes n.start.toUSize ≠ 0x2D := fun e => hn e h
+        simp only [nat?, hw, ite_false, natPlain?, hk, hp, ite_true, ite_false, hg, (hv hg).1]
+      · exact absurd h (by decide)
     · rfl
-  · simp only [hz, Bool.false_eq_true, ite_false]
-    rfl
 
 /-- Internal, not part of the interface, and may change: `zerosOf`, which the compiled program calls when the word does not
 answer. -/

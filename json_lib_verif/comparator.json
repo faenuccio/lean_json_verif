@@ -20,6 +20,7 @@
     "JsonLib.Guarantee.node_number",
     "JsonLib.Guarantee.node_integer",
     "JsonLib.Guarantee.node_integer_limit",
+    "JsonLib.Guarantee.node_integer_plain",
     "JsonLib.Guarantee.node_elements",
     "JsonLib.Guarantee.node_element",
     "JsonLib.Guarantee.node_members",
