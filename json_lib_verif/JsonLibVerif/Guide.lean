@@ -81,11 +81,11 @@ structure Parent where
 
 #guard toJsonString (18446744073709551615 : UInt64) = "18446744073709551615"
 #guard (fromString? (Array UInt64) "[18446744073709551615, 7]").toOption = some #[18446744073709551615, 7]
--- the string of the digits, as core writes it, only with `integers := .whole`
+-- the string of the digits, as core writes it, only with `digitStrings := true`
 #guard message (fromString? UInt64 "\"18446744073709551615\"") = "line 1, column 1: expected number, found string"
-#guard (fromString? (Array UInt64) "[18446744073709551615, \"18446744073709551615\"]" { integers := .whole }).toOption =
+#guard (fromString? (Array UInt64) "[18446744073709551615, \"18446744073709551615\"]" { digitStrings := true }).toOption =
   some #[18446744073709551615, 18446744073709551615]
-#guard message (fromString? UInt64 "\"18446744073709551616\"" { integers := .whole }) = "line 1, column 1: not a value of type UInt64"
+#guard message (fromString? UInt64 "\"18446744073709551616\"" { digitStrings := true }) = "line 1, column 1: not a value of type UInt64"
 #guard message (fromString? UInt64 "\"007\"") = "line 1, column 1: expected number, found string"
 
 /-! ## A document -/

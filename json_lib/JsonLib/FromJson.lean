@@ -132,16 +132,16 @@ is expected, since that is usual. -/
   if n.code = Internal.kNumber then
     if d.options.integers = .whole ∨ Internal.plainAt d.bytes n.start.toUSize n.endOf.toUSize then .outOfRange type
     else .notPlainInteger type
-  else if d.options.integers = .whole ∧ n.numeral?.isSome then .outOfRange type else .wrongType "number" n.kind
+  else if d.options.digitStrings ∧ n.numeral?.isSome then .outOfRange type else .wrongType "number" n.kind
 
-/-- A natural number below `2^bits`, as a number or, with `integers := .whole`, as the string of its digits, with the conversions
+/-- A natural number below `2^bits`, as a number or, with `digitStrings := true`, as the string of its digits, with the conversions
 from both to the type `α`. Both give an `Option` to the same `match`: with a `match` for each, a compiled loop would allocate a
 second box for each `UInt64`. -/
 @[json_internal, inline] def natOrDigits? {α : Type} (n : d.Node) (bits : Nat) (type : String) (ofNumber? : JsonNumber → Option α)
     (ofNat : Nat → α) : Except d.Error α :=
   match (match n.intNum? type with
     | .ok y => ofNumber? y
-    | .error _ => if d.options.integers = .whole then n.natInString? bits ofNat else none) with
+    | .error _ => if d.options.digitStrings then n.natInString? bits ofNat else none) with
   | some x => .ok x
   | none => n.fail (n.notNat type)
 
@@ -182,7 +182,7 @@ namespace Doc.Node
 
 variable {d : Doc}
 
-/-- A number, or with `integers := .whole` the string of its digits, see the instance. -/
+/-- A number, or with `digitStrings := true` the string of its digits, see the instance. -/
 @[json_internal, inline] def uint64? (n : d.Node) : Except d.Error UInt64 := n.natOrDigits? 64 "UInt64" (·.toUInt64?) .ofNat
 /-- Internal, not part of the interface, and may change: the `Int64` that a number stands for, for the instance. -/
 @[json_internal, inline] def int64? (n : d.Node) : Except d.Error Int64 :=
@@ -246,8 +246,8 @@ variable {d : Doc}
 
 end Doc.Node
 
-/-- A number in plain digits, as `18446744073709551615`. With `integers := .whole`, any number of the range, or the string of its
-digits, such as `"18446744073709551615"`: many programs write integers of this size as strings, since JavaScript rounds numbers
+/-- A number in plain digits, as `18446744073709551615`; with `integers := .whole`, any number of the range. With
+`digitStrings := true` also the string of its digits, such as `"18446744073709551615"`: many programs write integers of this size as strings, since JavaScript rounds numbers
 above 2^53, and Lean's own `Lean.ToJson` does so. The accessors `num?` and `nat?` take only numbers, and `toJson` gives a number. -/
 @[always_inline] instance : FromJson UInt64 := ⟨fun n => n.uint64?, none⟩
 

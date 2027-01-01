@@ -288,17 +288,17 @@ theorem Doc.Node.Says.natInString? {d : Doc} {n : d.Node} {c : Content} (h : n.S
   · rintro ⟨us, k, h1, h2, hk, rfl⟩
     rw [key (h.numeral?.2 ⟨us, k, h1, h2, rfl⟩), ite_eq_left hk]
 
-/-- The content is a number with the value `k`, or, with `integers := .whole`, the string of the digits of `k`, as `toString` writes
-them. This is what is right for the types `UInt64` and `USize`. -/
+/-- The content is a number with the value `k`, or, with `digitStrings := true`, the string of the digits of `k`, as `toString`
+writes them. This is what is right for the types `UInt64` and `USize`. -/
 @[expose] def IsNatOrDigits (o : ReadOptions) (c : Content) (k : Nat) : Prop :=
-  (∃ x, c = .number x ∧ x.toRat = k) ∨ o.integers = .whole ∧ ∃ us, c = .string us ∧ o.text us = some (toString k)
+  (∃ x, c = .number x ∧ x.toRat = k) ∨ o.digitStrings = true ∧ ∃ us, c = .string us ∧ o.text us = some (toString k)
 
 /-- The readers of `UInt64` and `USize`, with `f` and `g` inverse to each other in the range and `conv` the conversion of a number. -/
 theorem Doc.Node.Says.natOrDigits? {α : Type} {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {bits : Nat} (hb : 0 < bits)
     {type : String} {conv : JsonNumber → Option α} {f : Nat → α} {g : α → Nat} (hc : ∀ {y x}, conv y = some x ↔ y.decimal.toRat = g x)
     (hr : ∀ x, g x < 2 ^ bits) (hg : ∀ x, f (g x) = x) (hf : ∀ k, k < 2 ^ bits → g (f k) = k) {x : α} :
     n.natOrDigits? bits type conv f = .ok x ↔
-      IsNatOrDigits d.options c (g x) ∧ (d.options.integers = .whole ∨ n.WrittenPlain) := by
+      IsNatOrDigits d.options c (g x) ∧ (∀ x, c = .number x → d.options.integers = .whole ∨ n.WrittenPlain) := by
   unfold Doc.Node.natOrDigits?
   constructor
   · intro h'
@@ -308,31 +308,33 @@ theorem Doc.Node.Says.natOrDigits? {α : Type} {d : Doc} {n : d.Node} {c : Conte
       split at hx
       · next y hy =>
         obtain ⟨e, hw⟩ := h.intNum?_ok.1 hy
-        exact ⟨.inl ⟨_, e, hc.1 hx⟩, hw⟩
+        exact ⟨.inl ⟨_, e, hc.1 hx⟩, fun _ _ => hw⟩
       · split at hx
         · next hw =>
           obtain ⟨us, k, h1, h2, hk, rfl⟩ := (h.natInString? hb).1 hx
-          exact ⟨.inr ⟨hw, us, h1, by rw [hf k hk]; exact h2⟩, .inl hw⟩
+          exact ⟨.inr ⟨hw, us, h1, by rw [hf k hk]; exact h2⟩, fun _ e => nomatch h1.symm.trans e⟩
         · cases hx
     · cases h'
   · rintro ⟨⟨x, rfl, hx⟩ | ⟨hw, us, rfl, hs⟩, hp⟩
     · obtain ⟨y, -, rfl⟩ := h.number
-      rw [h.intNum?_ok.2 ⟨rfl, hp⟩]; simp only; rw [hc.2 hx]
+      rw [h.intNum?_ok.2 ⟨rfl, hp _ rfl⟩]; simp only; rw [hc.2 hx]
     · cases hy : n.intNum? type with
       | ok y => cases (h.intNum?_ok.1 hy).1
       | error e => simp only; rw [ite_eq_left hw, (h.natInString? hb).2 ⟨us, _, rfl, hs, hr x, hg x⟩]
 
 /-- In a document where integers are written as the options ask, the second condition of `natOrDigits?` follows from the first. -/
 theorem IsNatOrDigits.plain {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hp : d.PlainIntegers) {k : Nat}
-    (hk : IsNatOrDigits d.options c k) : d.options.integers = .whole ∨ n.WrittenPlain := by
+    (hk : IsNatOrDigits d.options c k) : ∀ x, c = .number x → d.options.integers = .whole ∨ n.WrittenPlain := by
+  intro x hx
   rcases hp with hp | hp
   · exact .inl hp
-  · rcases hk with ⟨x, rfl, hx⟩ | ⟨hw, -⟩
-    · exact .inr (hp _ x h ⟨k, by rw [hx]; rfl⟩)
-    · exact .inl hw
+  · subst hx
+    rcases hk with ⟨y, e, hy⟩ | ⟨-, us, e, -⟩
+    · cases e; exact .inr (hp _ _ h ⟨k, by rw [hy]; rfl⟩)
+    · cases e
 
 theorem read_uint64_ok {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {u : UInt64} :
-    FromJson.read n = .ok u ↔ IsNatOrDigits d.options c u.toNat ∧ (d.options.integers = .whole ∨ n.WrittenPlain) :=
+    FromJson.read n = .ok u ↔ IsNatOrDigits d.options c u.toNat ∧ (∀ x, c = .number x → d.options.integers = .whole ∨ n.WrittenPlain) :=
   h.natOrDigits? (by decide) JsonNumber.toUInt64?_eq UInt64.toNat_lt (fun _ => UInt64.ofNat_toNat)
     fun _ h => UInt64.toNat_ofNat_of_lt' h
 

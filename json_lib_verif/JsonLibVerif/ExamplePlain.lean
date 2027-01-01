@@ -663,14 +663,14 @@ def somes : WithDefaults := { a? := some 1, b := some 2, c := 1, d? := some 3, e
 #guard fromCore ({ a? := none } : Deviating) matches .ok { a? := some 7 }
 #guard toJsonString ({ a? := none } : Deviating) = "{\"a\":null}" && toCore ({ a? := none } : Deviating) matches .ok { a? := none }
 
--- `UInt64` and `USize` are strings in core: they are read here with `integers := .whole` (not by default), and core does not
+-- `UInt64` and `USize` are strings in core: they are read here with `digitStrings := true` (not by default), and core does not
 -- read the numbers written here
 #guard (Lean.toJson (18446744073709551615 : UInt64)).compress = "\"18446744073709551615\""
 #guard toJsonString (18446744073709551615 : UInt64) = "18446744073709551615"
-#guard [0, 5, 9007199254740993, 18446744073709551615].all fun x : UInt64 => (fromCore x { integers := .whole }).toOption == some x && (fromCore x).toOption == none &&
+#guard [0, 5, 9007199254740993, 18446744073709551615].all fun x : UInt64 => (fromCore x { digitStrings := true }).toOption == some x && (fromCore x).toOption == none &&
   toCore x matches .error _
 #guard [0, 5, 4294967295, USize.ofNat (USize.size - 1)].all fun x : USize =>
-  (fromCore x { integers := .whole }).toOption == some x && (fromCore x).toOption == none && toCore x matches .error _
+  (fromCore x { digitStrings := true }).toOption == some x && (fromCore x).toOption == none && toCore x matches .error _
 
 -- core writes a float with six decimals, so some are lost there
 #guard (Lean.toJson (1 / 3 : Float)).compress = "0.333333" && asCore (2.5 : Float) && (toCore (1 / 3 : Float)).toOption == some (1 / 3)

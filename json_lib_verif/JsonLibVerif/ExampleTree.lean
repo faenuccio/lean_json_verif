@@ -80,8 +80,9 @@ def read (α : Type) [FromJson α] [ToString α] (j : Json) (z : Option Nat := n
 
 #guard read (Array (String × Nat)) (json% [["a", 1], ["é", 2]]) = "#[(a, 1), (é, 2)]"
 #guard read (Array (String × Nat)) (json% [["a", 1], ["b", "x"]]) = "[1][1]: expected number, found string"
--- the tree is written in plain digits and read so: `maxZeros` applies only with `integers := .whole`
-#guard read Nat (json% 1e5) (some 4) = "100000"
+-- a tree's integers are read by value, so `maxZeros` applies: `1e5` has five zeros
+#guard read Nat (json% 1e5) (some 5) = "100000"
+#guard read Nat (json% 1e5) (some 4) = "the integer would need more than 4 zeros after its digits (maxZeros)"
 
 /-! ## Maps -/
 

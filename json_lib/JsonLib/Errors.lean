@@ -85,7 +85,7 @@ says of the value is true (`Doc.Error.IsTrue`). It is not proved, for the kinds 
 accepted if that were changed. -/
 inductive DecodeError.Kind where
   /-- A value of the kind `found`, which is none of those in `expected`. The message names what is usual, not all that is accepted: a `Float`
-  can also be one of three strings, a `UInt64` or `USize` the string of its digits, and an `Option` can be `null`. -/
+  can also be one of three strings, a `UInt64` or `USize` the string of its digits (with `digitStrings := true`), and an `Option` can be `null`. -/
   | wrongType (expected : String) (found : JsonKind)
   /-- An object without a member of this name. That the type needs one is known from the reader, and not part of what is proved of
   the error. -/

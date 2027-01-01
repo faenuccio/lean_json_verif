@@ -184,16 +184,16 @@ number") are the strings `"Infinity"`, `"-Infinity"` and `"NaN"`.
 
 **Integers above 2^53.** JavaScript, and other programs that keep every number as a float, round them. So many programs write
 integers of 64 bits as strings, Lean core and the JSON format of Protocol Buffers among them. `UInt64` and `USize` are written
-as numbers here, and read from a number; with the option `integers := .whole` also from the string of its digits:
+as numbers here, and read from a number; with the option `digitStrings := true` also from the string of its digits:
 
 ```lean
 #guard toJsonString (18446744073709551615 : UInt64) = "18446744073709551615"
 #guard (fromString? (Array UInt64) "[18446744073709551615, 7]").toOption = some #[18446744073709551615, 7]
--- the string of the digits, as core writes it, only with `integers := .whole`
+-- the string of the digits, as core writes it, only with `digitStrings := true`
 #guard message (fromString? UInt64 "\"18446744073709551615\"") = "line 1, column 1: expected number, found string"
-#guard (fromString? (Array UInt64) "[18446744073709551615, \"18446744073709551615\"]" { integers := .whole }).toOption =
+#guard (fromString? (Array UInt64) "[18446744073709551615, \"18446744073709551615\"]" { digitStrings := true }).toOption =
   some #[18446744073709551615, 18446744073709551615]
-#guard message (fromString? UInt64 "\"18446744073709551616\"" { integers := .whole }) = "line 1, column 1: not a value of type UInt64"
+#guard message (fromString? UInt64 "\"18446744073709551616\"" { digitStrings := true }) = "line 1, column 1: not a value of type UInt64"
 #guard message (fromString? UInt64 "\"007\"") = "line 1, column 1: expected number, found string"
 ```
 
@@ -346,7 +346,9 @@ differently; `writeCanonical` sorts the names. `find?` returns `none` where ther
 `int?` take `maxZeros` as a second argument. In `mergePatch`, a patch that is no object replaces the target. The result has the
 members of the target in their order, each merged member in its place, and then the new names in the order of the patch
 (this is the function of RFC 7396 exactly, `merge_patch_rfc7396`); the time is linear in the sizes of target and patch.
-`fromJson?` reads typed data from a tree and `toJson` makes a tree of them.
+`fromJson?` reads typed data from a tree and `toJson` makes a tree of them. A tree keeps each number by its value and not by
+its form, so `fromJson?` reads its integers by value, as with `integers := .whole`, with the limit `maxZeros` as its last
+argument; strings of digits are not read as `UInt64` or `USize`.
 
 ```lean
 #guard (json% {a: 1, b: {c: 2, d: 3}}).mergePatch (json% {b: {c: null}, e: [true]}) == json% {a: 1, b: {d: 3}, e: [true]}
@@ -364,8 +366,9 @@ So does `toJsonString x o`, for typed data; with options other than the default 
 | `repeatedNames` | `reject`: error | `keepLast`: the last counts; `keepFirst`; `keepAll`: error when the name is looked up |
 | `loneSurrogates`, as in `"\ud800"` | `onAccess`: error when that string is asked for | `reject`: error; `replace`: by U+FFFD |
 | `limits` | none | `maxBytes`, `maxDepth`, `maxDigits`, `maxStringLength` |
-| `integers` | `plain`: an integer only in plain digits, `-?(0\|[1-9][0-9]*)`, not `-0` | `whole`: every number whose value is an integer, and for `UInt64` and `USize` also the string of its digits |
+| `integers` | `plain`: an integer only in plain digits, `-?(0\|[1-9][0-9]*)`, not `-0` | `whole`: every number whose value is an integer |
 | `maxZeros` | 5000 | with `integers := .whole`, the most zeros that a conversion to an integer writes out; `none`: no limit but 2^32 - 1 (see below) |
+| `digitStrings` | `false`: `UInt64` and `USize` only from a number | `true`: also from the string of its digits, such as `"18446744073709551615"` |
 | `skipBom` | `false`: a byte order mark is an error | `true` |
 
 A tree cannot hold repeated names or lone surrogates, so for `Json.parse` `keepAll` and `onAccess` mean `reject`.

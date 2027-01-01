@@ -562,7 +562,7 @@ theorem Doc.Node.Says.natOrDigits?_holds {d : Doc} {n : d.Node} {c : Content} (h
     · have hw : n.num? = n.wrongType "number" := ite_eq_right hk
       have hi : n.intNum? type = n.wrongType "number" := by unfold Doc.Node.intNum?; rw [ite_eq_right hk]
       rw [hi] at hx
-      by_cases hs : d.options.integers = .whole ∧ n.numeral?.isSome
+      by_cases hs : d.options.digitStrings = true ∧ n.numeral?.isSome
       · have e : n.notNat type = .outOfRange type := by unfold Doc.Node.notNat; rw [ite_eq_right hk, ite_eq_left hs]
         rw [e]
         obtain ⟨s, hs'⟩ := Option.isSome_iff_exists.1 hs.2

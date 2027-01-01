@@ -328,8 +328,8 @@ def zeros (s : String) (o : ReadOptions) : String × String × String × String 
   | .error (.tooManyZeros 1000), .error (.tooManyZeros 1000), .error (.tooManyZeros 1000) => true
   | _, _, _ => false
 -- For a tree, which has no options, it is an argument.
--- PENDING (question to Oliver): `fromJson?` reads the written tree with `integers := .plain`, so `maxZeros` plays no role.
-#guard (fromJson? Nat (json% 1e9) (maxZeros := some 8)).isOk && (fromJson? Nat (json% 1e9)).isOk
+-- `fromJson?` reads the integers of a tree by value (`integers := .whole`), so `maxZeros` applies.
+#guard !(fromJson? Nat (json% 1e9) (maxZeros := some 8)).isOk && (fromJson? Nat (json% 1e9)).isOk
 -- Zeros that stand in the text count too: `80` is 8 with one zero.
 #guard (zeros "80" { integers := .whole, maxZeros := some 0 }).1 =
   "line 1, column 1: the integer would need more than 0 zeros after its digits (maxZeros)"
@@ -386,7 +386,7 @@ def manyLarge (k : Nat) : String := "[" ++ ",".intercalate (List.replicate k "1e
   (e, e, e, e, "1e+5001")
 #guard (zeros "1e5001" { integers := .whole, maxZeros := none }).1 = toString (10 ^ 5001)
 #guard (json% 1e5000).nat? = some (10 ^ 5000) && (json% 1e5001).nat? = none && (json% 1e5001).nat? none = some (10 ^ 5001)
-#guard (fromJson? Nat (json% 1e5001)).toOption = none && (fromJson? Nat (json% 1e21)).toOption = none  -- PENDING: written `1e+21`
+#guard (fromJson? Nat (json% 1e5001)).toOption = none && (fromJson? Nat (json% 1e21)).toOption = some (10 ^ 21)
 -- Numbers that fit in a word have at most 18 zeros, so any limit from 18 on gives the same as no limit.
 #guard (zeros "100000000000000000" { integers := .whole, maxZeros := some 17 }).1 = "100000000000000000" &&
   (zeros "-100000000000000000" { integers := .whole, maxZeros := some 18 }).2.2.1 = "line 1, column 1: not a value of type Nat" &&
@@ -410,9 +410,10 @@ def floats (s : String) : String :=
   toString ([Float.inf, -Float.inf, Float.nan, 0.0, 0.0, -0.0, Float.inf].map Float.toBits)
 #guard floats "[1,\"infinity\"]" = "line 1, column 4, at [1]: expected number, found string"
 
--- `UInt64` and `USize` are read from a number in plain digits; with `integers := .whole` from any number of their range or the
--- string of its digits, the other integers only from a number. (The helper below reads with `.whole`.)
-def uint64 (s : String) (o : ReadOptions := { integers := .whole }) : String :=
+-- `UInt64` and `USize` are read from a number in plain digits; with `integers := .whole` from any number of their range, and with
+-- `digitStrings := true` also from the string of its digits. The other integers are read only from a number. (The helper below
+-- reads with both settings.)
+def uint64 (s : String) (o : ReadOptions := { integers := .whole, digitStrings := true }) : String :=
   match fromString? (List UInt64) s o with
   | .ok xs => toString xs
   | .error e => toString e
@@ -430,10 +431,14 @@ def uint64 (s : String) (o : ReadOptions := { integers := .whole }) : String :=
 #guard uint64 "[null]" = "line 1, column 2, at [0]: expected number, found null"
 #guard (fromString? UInt64 "\"\\ud800\"" { loneSurrogates := .onAccess }) matches
   .error (.decode { kind := .wrongType "number" .string, .. })
-#guard (fromString? USize "\"4294967295\"" { integers := .whole }).toOption = some 4294967295 &&
-  (fromString? USize "4294967295").toOption = some 4294967295 && !(fromString? USize "\"4294967295\"").isOk
-#guard (fromString? USize s!"\"{USize.size}\"" { integers := .whole }) matches .error (.decode { kind := .outOfRange "USize", .. })
-#guard (fromJson? UInt64 (json% "123")).toOption = none && (fromJson? UInt64 (json% 123)).toOption = some 123  -- PENDING
+#guard (fromString? USize "\"4294967295\"" { digitStrings := true }).toOption = some 4294967295 &&
+  (fromString? USize "4294967295").toOption = some 4294967295 && !(fromString? USize "\"4294967295\"").isOk &&
+  !(fromString? USize "\"4294967295\"" { integers := .whole }).isOk
+#guard (fromString? USize s!"\"{USize.size}\"" { digitStrings := true }) matches .error (.decode { kind := .outOfRange "USize", .. })
+-- digit strings and the number forms are separate settings: strings in plain digits, numbers by value
+#guard uint64 "[\"1\",1e1]" { digitStrings := true } = "line 1, column 6, at [1]: expected an integer of type UInt64 in plain digits (option integers)"
+#guard (fromJson? UInt64 (json% "123")).toOption = none && (fromJson? UInt64 (json% 123)).toOption = some 123 &&
+  (fromJson? UInt64 (json% 1.5e3)).toOption = some 1500
 #guard !(fromString? Nat "\"1\"").isOk && !(fromString? UInt32 "\"1\"").isOk && !(fromString? Int64 "\"1\"").isOk
 #guard (do (← Doc.parse "\"1\"" |>.toOption).root.num?.toOption).isNone
 

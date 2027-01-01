@@ -489,8 +489,8 @@ def lineCases : List Case :=
 
 /-- Functions with inputs of their own. -/
 def others : List Case :=
-  let typed (name : String) (α : Type) [FromJson α] (f : α → Nat) (text : Nat → String) : Case :=
-    case s!"fromString?: {name}" text fun s => resultSize f (fromString? α s)
+  let typed (name : String) (α : Type) [FromJson α] (f : α → Nat) (text : Nat → String) (o : ReadOptions := {}) : Case :=
+    case s!"fromString?: {name}" text fun s => resultSize f (fromString? α s o)
   let array (n : Nat) (f : Nat → String) : String := "[" ++ list n f ++ "]"
   let writes (name : String) {α : Type} [ToJson α] (x : Nat → α) : Case :=
     case s!"toJsonString: {name}" x fun x => (toJsonString x).utf8ByteSize
@@ -526,8 +526,8 @@ def others : List Case :=
    typed "Array Int64" (Array Int64) Array.size fun n => array n fun i => s!"-{i}",
    case "fromStringWithin?: Array Int, each with zeros" (fun n => array n fun i => s!"{i}e3") fun s =>
      resultSize Array.size (fromStringWithin? (Array Int) s 1000000000),
-   typed "Array UInt64, in strings" (Array UInt64) Array.size fun n => array n fun i => s!"\"{i}\"",
-   typed "UInt64, a long string of digits" UInt64 UInt64.toNat fun n => "\"".pushn '7' (100 * n) ++ "\"",
+   typed "Array UInt64, in strings" (Array UInt64) Array.size (fun n => array n fun i => s!"\"{i}\"") { digitStrings := true },
+   typed "UInt64, a long string of digits" UInt64 UInt64.toNat (fun n => "\"".pushn '7' (100 * n) ++ "\"") { digitStrings := true },
    typed "Array Nat" (Array Nat) Array.size fun n => array n toString,
    typed "Array Nat, last one wrong" (Array Nat) Array.size fun n => array n fun i => if i + 1 = n then "-1" else "1",
    typed "List Float" (List Float) List.length fun n => array n fun i => s!"{i}.5",

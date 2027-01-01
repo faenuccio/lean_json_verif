@@ -311,11 +311,12 @@ inductive JsonLib.ReadError : Type
 ctor JsonLib.ReadError.decode : JsonLib.DecodeError → JsonLib.ReadError
 ctor JsonLib.ReadError.parse : JsonLib.ParseError → JsonLib.ReadError
 inductive JsonLib.ReadOptions : Type
+def JsonLib.ReadOptions.digitStrings : JsonLib.ReadOptions → Bool
 def JsonLib.ReadOptions.integers : JsonLib.ReadOptions → JsonLib.Integers
 def JsonLib.ReadOptions.limits : JsonLib.ReadOptions → JsonLib.Limits
 def JsonLib.ReadOptions.loneSurrogates : JsonLib.ReadOptions → JsonLib.LoneSurrogates
 def JsonLib.ReadOptions.maxZeros : JsonLib.ReadOptions → Option Nat
-ctor JsonLib.ReadOptions.mk : JsonLib.RepeatedNames → JsonLib.LoneSurrogates → JsonLib.Limits → Bool → Option Nat → JsonLib.Integers → JsonLib.ReadOptions
+ctor JsonLib.ReadOptions.mk : JsonLib.RepeatedNames → JsonLib.LoneSurrogates → JsonLib.Limits → Bool → Option Nat → JsonLib.Integers → Bool → JsonLib.ReadOptions
 def JsonLib.ReadOptions.repeatedNames : JsonLib.ReadOptions → JsonLib.RepeatedNames
 def JsonLib.ReadOptions.skipBom : JsonLib.ReadOptions → Bool
 inductive JsonLib.Reader : Type

@@ -35,12 +35,11 @@ inductive LoneSurrogates where
 `Int64`, `USize`, `ISize`). -/
 inductive Integers where
   /-- Digits after an optional `-`, with no `0` before another digit, as `toJsonString` writes integers and as most other software
-  reads them: `0`, `-7`, `1000`. `-0`, a fraction and an exponent are refused, as in `1.0`, `1e3` and `-0`, and so are the strings
-  of digits that `whole` accepts for `UInt64` and `USize`. The option `maxZeros` does not apply: the zeros are in the text. The
-  default. -/
+  reads them: `0`, `-7`, `1000`. `-0`, a fraction and an exponent are refused, as in `1.0`, `1e3` and `-0`. The option `maxZeros`
+  does not apply: the zeros are in the text. The default. -/
   | plain
-  /-- Any number whose value is a whole number of the type, as `1.0`, `1e3` or `-0`; for `UInt64` and `USize` also the string of
-  its digits, such as `"18446744073709551615"`. For `Nat` and `Int`, at most `maxZeros` zeros after the digits. -/
+  /-- Any number whose value is a whole number of the type, as `1.0`, `1e3` or `-0`. For `Nat` and `Int`, at most `maxZeros` zeros
+  after the digits. -/
   | whole
   deriving DecidableEq, Repr
 
@@ -80,6 +79,10 @@ structure ReadOptions where
   maxZeros : Option Nat := some 5000
   /-- How an integer must be written to be read as an integer type; by default in plain digits. -/
   integers : Integers := .plain
+  /-- Whether `UInt64` and `USize` are also read from the string of their digits, such as `"18446744073709551615"`, as Lean core
+  and other programs write integers above 2^53; by default not. The string has to be what `toString` gives: no sign, space,
+  exponent or zero in front. -/
+  digitStrings : Bool := false
   deriving DecidableEq, Repr
 
 /-- Where whitespace stands. -/

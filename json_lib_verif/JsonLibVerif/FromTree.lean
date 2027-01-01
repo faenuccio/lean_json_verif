@@ -20,11 +20,11 @@ variable {α : Type} [FromJson α] {j : Json} {z : Option Nat}
 /-- What `fromJson?` does if the text of the tree is short enough: it reads the root of a document that says the value of the
 tree. -/
 theorem fromJson?_eq (hs : j.write.utf8ByteSize < USize.size) :
-    ∃ d : Doc, Doc.parse j.write { maxZeros := z } = .ok d ∧ d.options = { maxZeros := z } ∧ d.root.Says j.value.content ∧
+    ∃ d : Doc, Doc.parse j.write { integers := .whole, maxZeros := z } = .ok d ∧ d.options = { integers := .whole, maxZeros := z } ∧ d.root.Says j.value.content ∧
     fromJson? α j z = match FromJson.read d.root with
       | .ok x => .ok x
       | .error e => .error { e.locate with pos := none } := by
-  obtain ⟨d, hd, ho, h⟩ := j.parse_written hs (r := { maxZeros := z }) rfl
+  obtain ⟨d, hd, ho, h⟩ := j.parse_written hs (r := { integers := .whole, maxZeros := z }) rfl
   refine ⟨d, hd, ho, h, ?_⟩
   unfold fromJson? Json.writeBytes
   rw [hd]
@@ -41,7 +41,7 @@ section
 variable [JsonMeans α] [FromJsonSpec α]
 
 /-- **What `fromJson?` returns** is right for the value of the tree. -/
-theorem fromJson?_ok {x : α} (h : fromJson? α j z = .ok x) : Means { maxZeros := z } j.value.content x := by
+theorem fromJson?_ok {x : α} (h : fromJson? α j z = .ok x) : Means { integers := .whole, maxZeros := z } j.value.content x := by
   unfold fromJson? at h
   split at h
   · next d hd =>
@@ -55,24 +55,21 @@ theorem fromJson?_ok {x : α} (h : fromJson? α j z = .ok x) : Means { maxZeros 
     · cases h
   · cases h
 
-/-- **It returns something** if there is something right, the integers of the text of the tree are written in plain digits (`hw`;
-INTERIM: to be proved from the writer), and the text fits into the memory that a machine can address. -/
+/-- **It returns something** if there is something right, and the text of the tree fits into the memory that a machine can
+address. -/
 theorem fromJson?_exists (hs : j.write.utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse j.write { maxZeros := z } = .ok d → d.PlainIntegers)
-    (hx : ∃ x : α, Means { maxZeros := z } j.value.content x) :
+    (hx : ∃ x : α, Means { integers := .whole, maxZeros := z } j.value.content x) :
     ∃ x : α, fromJson? α j z = .ok x := by
   obtain ⟨d, hd, ho, h, e⟩ := fromJson?_eq (α := α) (z := z) hs
-  obtain ⟨x, hx⟩ := FromJsonSpec.reads_exists h (hw d hd) (ho ▸ hx)
+  obtain ⟨x, hx⟩ := FromJsonSpec.reads_exists h (.inl (by rw [ho])) (ho ▸ hx)
   exact ⟨x, by rw [e, hx]⟩
 
 end
 
-/-- What `toJson` gives is read back, if `Ok` holds for the datum, its integers are written in plain digits (`hw`; INTERIM), and
-the text of the tree fits into the memory. -/
-theorem fromJson?_toJson [ToJson α] [JsonOk α] [LawfulJson α] (a : α) (ha : Ok none a)
-    (hs : (toJson a).write.utf8ByteSize < USize.size)
-    (hw : ∀ d, Doc.parse (toJson a).write { maxZeros := z } = .ok d → d.PlainIntegers) : fromJson? α (toJson a) z = .ok a := by
+/-- What `toJson` gives is read back, if `Ok` holds for the datum and the text of the tree fits into the memory. -/
+theorem fromJson?_toJson [ToJson α] [JsonOk α] [LawfulJson α] (a : α) (ha : Ok (some (Internal.JsonNumber.zeroBound z)) a)
+    (hs : (toJson a).write.utf8ByteSize < USize.size) : fromJson? α (toJson a) z = .ok a := by
   obtain ⟨d, hd, ho, h, e⟩ := fromJson?_eq (α := α) (z := z) hs
-  rw [e, LawfulJson.read_toJson h (hw d hd) ⟨_, (Json.value_namesDistinct _).value?_content _, .refl _⟩ (by rw [ho]; exact ha)]
+  rw [e, LawfulJson.read_toJson h (.inl (by rw [ho])) ⟨_, (Json.value_namesDistinct _).value?_content _, .refl _⟩ (by rw [ho]; exact ha)]
 
 end JsonLib

@@ -146,7 +146,7 @@ instance {b : Nat} : FromJsonSpecBelow b UInt32 where
   reads_exists h _ hp := fun ⟨x, hx⟩ => ⟨x, (read_uint32 h).2 ⟨hx, hp.at h hx⟩⟩
 
 theorem read_usize {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {x : USize} :
-    FromJson.read n = .ok x ↔ IsNatOrDigits d.options c x.toNat ∧ (d.options.integers = .whole ∨ n.WrittenPlain) :=
+    FromJson.read n = .ok x ↔ IsNatOrDigits d.options c x.toNat ∧ (∀ y, c = .number y → d.options.integers = .whole ∨ n.WrittenPlain) :=
   h.natOrDigits? System.Platform.numBits_pos JsonNumber.toUSize?_eq USize.toNat_lt_two_pow_numBits (fun _ => USize.ofNat_toNat)
     fun _ h => USize.toNat_ofNat_of_lt' h
 
